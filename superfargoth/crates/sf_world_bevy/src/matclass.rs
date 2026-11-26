@@ -641,4 +641,70 @@ mod tests {
         assert!(full.intersects(StandardMaterialKey::DEPTH_BIAS) && full.contains(StandardMaterialKey::CULL_BACK));
         assert_eq!(pipeline_key(&mapped, shadow) & kept.bits(), (full & kept).bits(), "culling and depth bias stay");
     }
+
+    /// The vendored `superfargoth patch (own: depth-only no material)`: with the startup switch on,
+    /// an opaque `StandardMaterial`'s shadow and depth-only prepass keys carry neither
+    /// `PREPASS_READS_MATERIAL` nor `MAY_DISCARD` (the draw path then takes the layout with an empty
+    /// group 3 and the depth-only draw function); an alpha-masked one keeps `MAY_DISCARD` and its
+    /// prepass fragment shader, so the material path. Off or absent, the bit is set as in stock Bevy.
+    #[test]
+    fn depth_only_opaque_keys_skip_the_material_only_with_the_switch_on() {
+        use bevy_material::{MaterialProperties, labels::ShaderLabel};
+        use bevy_mesh::{BaseMeshPipelineKey, PrimitiveTopology};
+        use bevy_pbr::precache::{EntityKeyFlags, prepass_mesh_key, shadow_mesh_key, shadow_view_key};
+        use bevy_pbr::{DepthOnlyMaterialSettings, MeshPipelineKey, PrepassFragmentShader, mark_depth_only_no_material};
+        use bevy_render::view::Msaa;
+
+        // What `prepare_asset` builds for a `StandardMaterial` (it has a prepass fragment shader),
+        // with the shader list as `MaterialPlugin::finish` leaves it under `settings`.
+        let props = |alpha_mode: AlphaMode, settings: Option<DepthOnlyMaterialSettings>| {
+            let mut p = MaterialProperties {
+                alpha_mode,
+                render_method: OpaqueRendererMethod::Forward,
+                shadows_enabled: true,
+                prepass_enabled: true,
+                ..Default::default()
+            };
+            p.shaders.push((PrepassFragmentShader.intern(), Handle::default()));
+            mark_depth_only_no_material::<StandardMaterial>(&mut p.shaders, settings.as_ref());
+            p
+        };
+        let tri = BaseMeshPipelineKey::from_primitive_topology_and_strip_index(PrimitiveTopology::TriangleList, None);
+        let depth_view = MeshPipelineKey::from_msaa_samples(1) | MeshPipelineKey::DEPTH_PREPASS;
+        // A sun cascade, a lamp face or spot, and a prepass with depth only.
+        let keys = |p: &MaterialProperties| {
+            let caster = EntityKeyFlags::SHADOW_CASTER;
+            [
+                shadow_mesh_key(shadow_view_key(true), &tri, p, caster).expect("casts a shadow"),
+                shadow_mesh_key(shadow_view_key(false), &tri, p, caster).expect("casts a shadow"),
+                prepass_mesh_key(depth_view, &tri, p, &Msaa::from_samples(1), false, false, caster).expect("has a prepass"),
+            ]
+        };
+        let on = Some(DepthOnlyMaterialSettings { skip_material: true });
+        let off = Some(DepthOnlyMaterialSettings::default());
+        let reads = MeshPipelineKey::PREPASS_READS_MATERIAL;
+
+        // On, opaque: neither bit that selects the material path; nothing else in the key moved.
+        let opaque_on = keys(&props(AlphaMode::Opaque, on));
+        let opaque_off = keys(&props(AlphaMode::Opaque, off));
+        for (with, without) in opaque_on.iter().zip(&opaque_off) {
+            assert!(!with.intersects(reads | MeshPipelineKey::MAY_DISCARD), "{with:?}");
+            assert_eq!(*with | reads, *without, "only that bit differs");
+        }
+        // On, alpha-masked: `MAY_DISCARD` keeps the material path, and the fragment shader is still
+        // found (the marker hides nothing).
+        let masked = props(AlphaMode::Mask(0.5), on);
+        assert!(masked.get_shader(PrepassFragmentShader).is_some());
+        for key in keys(&masked) {
+            assert!(key.contains(MeshPipelineKey::MAY_DISCARD), "{key:?}");
+        }
+        // Off or absent: the bit is set as in stock Bevy, whatever the alpha mode.
+        for settings in [off, None] {
+            for alpha in [AlphaMode::Opaque, AlphaMode::Mask(0.5)] {
+                for key in keys(&props(alpha, settings)) {
+                    assert!(key.contains(reads), "{alpha:?} {settings:?} {key:?}");
+                }
+            }
+        }
+    }
 }

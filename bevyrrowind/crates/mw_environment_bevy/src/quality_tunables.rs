@@ -81,9 +81,29 @@ pub const TEXTURE_MAX_SIZE: Def<u32> = def!(count "texture.max_size_px" = 0)
     .group(Group::Textures)
     .lifetime(Lifetime::Restart);
 
+/// `render.depth_only.skip_material`: `bevy_pbr::DepthOnlyMaterialSettings::skip_material` (vendored
+/// `material.rs`, own patch "depth-only no material"): opaque `StandardMaterial` draws in shadow views
+/// and in a prepass with depth only bind no material group (Bevy's stock material-less depth-only
+/// path). Read at start (`Restart`): Bevy reads it once when its material plugin finishes, and the
+/// pipelines and draw functions of a run must all agree.
+pub const DEPTH_ONLY_SKIP_MATERIAL: Def<bool> = def!(bool "render.depth_only.skip_material" = false)
+    .help("Opaque shadow and depth-only draws bind no material group (alpha-masked ones keep it); read at start")
+    .source(Source::Owner("2026-11-15: a change stays opt-in, off, until its interleaved A/B wins"))
+    .group(Group::Shadows)
+    .lifetime(Lifetime::Restart);
+
 /// This module's tunables.
-pub const TUNABLES: &[&dyn AnyDef] =
-    &[&BLOOM, &BLOOM_INTENSITY, &WATER_QUALITY, &CLOUD_MAP_PER_SAMPLE, &PUDDLES, &SHELTER, &GI_PROBES, &TEXTURE_MAX_SIZE];
+pub const TUNABLES: &[&dyn AnyDef] = &[
+    &BLOOM,
+    &BLOOM_INTENSITY,
+    &WATER_QUALITY,
+    &CLOUD_MAP_PER_SAMPLE,
+    &PUDDLES,
+    &SHELTER,
+    &GI_PROBES,
+    &TEXTURE_MAX_SIZE,
+    &DEPTH_ONLY_SKIP_MATERIAL,
+];
 
 pub use sf_water_bevy::WaterQuality;
 
