@@ -172,6 +172,84 @@ material's debris record (`mw_debris_*`), `SpillContents` for containers only; `
 factor)` rows for the shell. Tunables `mw.rules.interaction.break` + `break_*_hp` / factor `Guess` rows
 (`BreakParams`). The cook's counts and the script facts from the `mw_script` index are the shell's (IN38b1). 6 tests.
 
+## Bashing (IN37c)
+
+The game side of interaction-destruction.md "Bashing (IN37)": the shell (`sf_interaction_bevy/src/bash.rs`, IN37b)
+queues and lands blows; this section says who fills its two inputs, which defs offer `bash`, and what each `Bashed`
+does to the basher and the contents. Bevy, crate and industry checks are IN37-S's (that section's table and [1]-[2]);
+nothing new is reused or invented here. Modern only: `mw.rules.interaction.bash` (bool, default on, Owner "modern
+first"; the Classic preset turns it off: no `bash` verb on any def and `BashBlows` stays the default `None`, so nothing
+runs). The two `activation::ROWS` bash rows (`CONT`/`DOOR`, `Condition::Locked`, `Switch::Bash`) become `Offered`.
+
+**Who offers `bash`.** One verb `VerbDef { verb: bash, priority: BASH_PRIORITY = POSE_VERB_PRIORITY - 1, requires: all
+[locked] }`: last on the hold list, below the class verb (`open`) and whatever priority crime gives `pick`/`probe`
+(crime-locks.md "The gate"), so a locked door's press still says "Locked" and bash is a deliberate hold-list pick (no
+escalation, crime-locks.md). `with_bash(def)` appends it; it goes on every non-organic `DOOR` and `CONT` placement in R0:
+- swing doors (`door_def`, `mw_interaction_bevy/src/door.rs` activation), census containers (`FurnitureDefs` whose
+  class is `CONT`) and breakable containers (`breakable.rs` `attach`: a locked crate is bashed *and* breaks, the shell's
+  Land sends it `PropDamage` too, destruction "Shell");
+- every other `DOOR` (travel doors) and `CONT` (chests, closets, desks) gets a slotless `bash_def(base, class)`: the
+  class verb (`class_verb`: `open`) + `bash`, indexed on R0 activation by a hook in the `light.rs` pattern. Its prompt
+  stays `activatable`'s ("Open", `input.rs` `prompt`: a def'd target whose best verb is its class's primary use), so a
+  travel door travels as today (`UseApproved` `open`, IN32c2). Organic containers (`inventory::is_organic`) get none.
+- Any door or container, not just refs with a CELL `lock_level`: MWScript `Lock` can lock any of them, and the
+  `requires` hides the verb while unlocked. **`locked` is crime's tag** (`sf_crime_bevy` mirrors `LockState` into
+  `InteractionStateTags`, crime-locks.md "The gate", LW6, not built): IN37c never sets it, its tests set it by hand,
+  and live play waits for LW6 (destruction "Live play needs crime LW6"). No owner check until then.
+- **Material.** The shell's threshold reads `def.material`. `bash_def` and the door def take `material::classify(base)`
+  only when it is `metal` or `stone` (no fuel row: a dwemer door clangs and resists, a wooden door never becomes fire
+  fuel, material.rs "Doors and lights ... stay `None`"); wood stays `None`, whose threshold is wood's own 0.
+
+**`InteractionBashRules`** (`bash_rules(&BashParams)`, refilled on a tunable change): `bare_kind = Some(kind::HAND)`;
+`kind_factor` {blunt 1.0, blade 0.5, hand 1.0} (`mw.rules.interaction.bash_<kind>`, ratio 0-4); `threshold` {metal 10,
+stone 15} (`bash_threshold_<m>`, force 0-100; wood, cloth, straw, clay, glass have no row = 0): a max-14 blunt weapon at
+Strength 50 forces a dwemer door, a blade (x0.5 = 7) does not; `self_per_force` 0.25 (`bash_self_per_force`, health per
+force 0-2: a Strength-50 punch costs 1 health); `wear_per_force` = GMST `fWeaponDamageMult` (content, not a tunable:
+OpenMW `reduceWeaponCondition`, `apps/openmw/mwmechanics/combat.cpp`, commit `c5fbd66f`); `contents_risk_per_force`
+0.005 and `contents_risk_max` 0.2 (`bash_contents_risk_*`, ratio: a 14 blow risks 7 % per fragile piece, eight blows to
+force a level-50 lock keep about 56 % of the potions). All `Guess`, Gameplay, `Lifetime::Live`.
+
+**`BashBlows`** (`blow(&BlowFacts, &BashParams) -> Blow`, pure). The shell's closure cannot read the world, so a game
+system (`Update`, `.before(BashSystems::Press)`) recomputes the host player's blow each frame and, when it differs from
+the last, replaces `BashBlows` with a closure returning it for `PLAYER_USER` and `None` for anyone else (NPC bashing is
+the AI lane's, later). `BlowFacts { strength, drawn, weapon: Option<(WeaponType, best_max, condition, max_condition)>,
+str_base, str_mult }`:
+- `str_term = str_base + strength x str_mult x 0.1` (GMSTs `fDamageStrengthBase`, `fDamageStrengthMult`, OpenMW
+  `adjustWeaponDamage`, the same term as combat-adapter.md "Physical packet"; 1.0 at Strength 50 with 0.5 / 0.1, U:
+  the vanilla values not read from Morrowind.esm here; `MwGmst` gains the two plus `fWeaponDamageMult`). Strength is
+  the sheet's modified value (`Stats` view `modified`, `PlayerCharacter`).
+- **Armed** when the avatar's `CharacterReadiness` is `Drawn` and `CarriedRight` holds a melee `WEAP` (not bow,
+  crossbow, thrown, arrow, bolt) with condition > 0: `force = best_max x condition / max_condition x str_term`,
+  `best_max` = max of chop / slash / thrust max (a bash is a full swing), condition = the stack's `mw.health` attr
+  (absent = full, `mw_rpg::ATTR_HEALTH`), max = the record's `health`; kind `blunt` for blunt 1H / 2H close / 2H wide,
+  `blade` for short blade, long blades, axes and spears.
+- **Fists** otherwise (sheathed, empty hand, a marksman weapon or a broken one: OpenMW unequips at 0): `force =
+  bash_fist_force x str_term` (`Guess` 4, force 0-20: a level-10 lock, 20 hp, in five punches), kind `hand`. Never `None`
+  while the switch is on, so the press always swings (departs from OpenMW, which has no bash: owner IN37 "by strength").
+
+**Applying `Bashed`** (`mw_rpg_bevy/src/bash.rs`, `FixedUpdate` `.after(BashSystems::Land)`, the `apply_breaks`
+precedent: the game's RPG state lives there; `mw_interaction_bevy` cannot depend on `mw_rpg_bevy`). For the host player:
+- `self_damage > 0`: one `StatCommand` (`StatOwner::Player(HOST_KEY)`, `CauseKind::Combat`, `PoolAdjust { health,
+  -min(self_damage, current - 1) }`): punching a door hurts, never kills.
+- `weapon_wear > 0`: the `CarriedRight` stack loses `wear_points(wear, condition) = min(max(1, floor(wear)), condition)`
+  (OpenMW: `max(1, fWeaponDamageMult x damage)` truncated) through `RpgCommand::SetStackAttr` `mw.health`; at 0 the
+  slot is unequipped (`Loadout::unequip`).
+- `contents_risk > 0` on a `CONT`: the store (`container_store`, seeded first if never opened, as the spill does): each
+  fragile stack i keeps `breakable::kept_count(count, risk, spill_draw(seed, i, 0), false)`, the rest removed
+  (`RpgCommand::RemoveItem`); broken pieces vanish (no shards yet). `fragile(kind, id)`: every `ALCH`, and `MISC` whose
+  `breakable::class_of(Misc, id)` is `Glass` or `Pottery`. One `debug!` line per blow with the losses.
+- Lock hp, `Forced`, trespass and vandalism stay crime's (LW6 reads the same `Bashed`). Nothing is saved: health,
+  condition and the store save with their owners.
+
+**Rows:**
+
+| Row | Deliverable | Claims | Test (exact) |
+|---|---|---|---|
+| IN37c1 | core: `mw_interaction::bash` (`BlowFacts`, `blow`, `weapon_kind`, `BashParams` + `bash_rules`, `fragile`, `wear_points`, `BASH_PRIORITY`, `with_bash`, `bash_def`), 10 tunables (`mw.rules.interaction.bash` + `bash_*`), the two `ROWS` bash rows `Offered` | `mw_interaction/src/{bash.rs,tunables.rs,activation.rs,lib.rs,tests_bash.rs}` (+ `tests_activation.rs`, `tests_defs.rs` if they list rows/names) | Str 50 + max-14 blunt full condition -> force 14, blunt, armed; half condition -> 7; Str 100 -> 21; sheathed, marksman, condition 0 -> fists 4.0 `hand` bare; `bash_rules` maps every tunable, wear = the GMST passed; `fragile`: potion, glass, redware yes, weapon and `misc_dwrv_*` no; `wear_points(1.4, 50) = 1`, `(0.2, 50) = 1`, `(5, 3) = 3`; `with_bash` appends one verb at `BASH_PRIORITY` requiring `locked` |
+| IN37c2 | shell defs: `with_bash` on swing door, census `CONT` and breakable `CONT` defs; `bash_def` hook for the other `DOOR`/`CONT` in R0 (switch on, non-organic), metal/stone material; log line `interact: bash: N doors, M containers` | `mw_interaction_bevy/src/{bash.rs,door.rs,breakable.rs,lib.rs,tests_bash.rs}` | headless: a travel door, a chest and a swing door each offer `bash` only with `locked` set by hand; an organic container none; switch off none; the travel door's prompt stays "Open"; a metal-token chest's def has `metal`, a wooden one `None` |
+| IN37c3 | blows + rules fill: `MwGmst` + 3 GMSTs; `InteractionBashRules` bound from tunables; the `BashBlows` refresh system | `mw_stats/src/gmst.rs`, `mw_rpg_bevy/src/{bash.rs,lib.rs,tests_bash.rs}` | headless: Str 50 player, a max-14 club drawn at full condition -> `BashBlows(PLAYER_USER)` = 14 blunt; sheathed -> 4 hand; an actor key -> `None`; switch off -> `None`; rules after a tunable change carry it |
+| IN37c4 | apply `Bashed`: self damage, weapon wear + unequip at 0, contents rolls | `mw_rpg_bevy/src/{bash.rs,tests_bash.rs}` | headless: a fist `Bashed` with `self_damage` 1 -> health -1, at 1 health stays 1; `weapon_wear` 1.4 on condition 3 -> 2, on 1 -> 0 and unequipped; a container with 3 potions, a glass and a sword at risk 1.0 -> the sword only, at risk 0 -> all, same seed same result |
+
 ## Host fills (INHF: IN41a, IN14c, IN1d)
 
 Three shell resources wait for the game (empty today: impacts use the reference reach, fire has no candidates,
