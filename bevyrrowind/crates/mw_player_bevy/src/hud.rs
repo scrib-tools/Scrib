@@ -12,6 +12,9 @@
 //!   layout). Colours are the Morrowind.ini `[FontColor]` `color_health/magic/fatigue` tokens,
 //!   in the theme sheet. Labels are localized (`hud-bar-<id>`), hidden by the Morrowind theme as
 //!   vanilla draws none.
+//! - **Breath**: a fourth bar, `breath`, while the player's body holds less than a full breath
+//!   ([`Breath`], written by `mw_environment_bevy::breath`; swimming.md SW-9; GTA, Cyberpunk and
+//!   Skyrim show it only then). Fill = the share left, in whole percent (the HUD resyncs per step).
 //! - **Compass**: the camera's heading (`heading_label`) in the `hud.compass` slot, bottom right
 //!   where vanilla draws its minimap. Scaffold until the local map lands.
 //! - **Crosshair**: first person only (owner 2026-11-12, as souls-likes: no reticle in free
@@ -31,6 +34,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_camera::visibility::Visibility;
 use bevy_transform::prelude::*;
+use mw_game_core::breath::Breath;
 use mw_game_core::player::{HOST_KEY, PlayerCharacter};
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
@@ -54,6 +58,15 @@ pub(crate) const PLAYER_RECORD: &str = "player";
 pub const BARS: [(&str, Role); 3] = [("health", Role::Health), ("magicka", Role::Mana), ("fatigue", Role::Stamina)];
 /// The bar ids of [`BARS`].
 pub const BAR_IDS: [&str; 3] = [BARS[0].0, BARS[1].0, BARS[2].0];
+/// The breath bar's id (`.sf-hud-bar.breath`, `hud-bar-breath`), shown after [`BARS`].
+pub const BREATH_BAR: &str = "breath";
+
+/// The breath bar's (current, max) in whole percent, while the body holds less than a full
+/// breath; `None` (no bar) when dry or full.
+#[must_use]
+pub fn breath_value(breath: Option<&Breath>) -> Option<(f32, f32)> {
+    breath.filter(|b| b.is_short()).map(|b| ((b.share() * 100.0).round(), 100.0))
+}
 
 /// The bars' (id, current, max) from the local player's sheet (stats.md "Consumers": roles
 /// `Health`, `Mana`, `Stamina`); the current in whole numbers, as Morrowind shows it (and the HUD
@@ -100,7 +113,7 @@ fn localized(localizer: Option<&UiLocalizer>, key: &str, fallback: &str) -> Stri
 /// read the local player's sheet ([`bar_values`]); without one there are none.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn drive_hud(
-    mode: Res<PlayerMode>,
+    (mode, breaths): (Res<PlayerMode>, Query<&Breath>),
     focus: Res<Focus>,
     (table, players): (Option<Res<StatTableRes>>, Query<(&PlayerCharacter, &Stats)>),
     localizer: Option<Res<UiLocalizer>>,
@@ -110,7 +123,9 @@ fn drive_hud(
 ) {
     let localizer = localizer.as_deref();
     let sheet = players.iter().find(|(p, _)| p.key == HOST_KEY).map(|(_, s)| s);
-    let values = table.as_ref().zip(sheet).map(|(t, s)| bar_values(&t.0, s)).unwrap_or_default();
+    let mut values = table.as_ref().zip(sheet).map(|(t, s)| bar_values(&t.0, s)).unwrap_or_default();
+    let breath = mode.body.and_then(|b| breaths.get(b).ok());
+    values.extend(breath_value(breath).map(|(current, max)| (BREATH_BAR, current, max)));
     let bars = values
         .into_iter()
         .map(|(id, current, max)| HudBar { id: id.to_owned(), label: localized(localizer, &format!("hud-bar-{id}"), id), current, max })
@@ -388,6 +403,38 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         frames(&mut app, 3);
         assert_eq!(marker(&mut app), Visibility::Hidden, "released: no marker");
         assert!(shown(&app, crosshair), "released: the crosshair is back");
+    }
+
+    /// The breath bar (SW-9): none dry, shown at half a breath with fill 0.5 after the vitals,
+    /// gone again once the body holds a full breath.
+    #[test]
+    fn the_breath_bar_shows_only_while_short_of_breath() {
+        let mut app = app();
+        let breath_bar = |app: &App| app.world().resource::<HudView>().bars.iter().find(|b| b.id == BREATH_BAR).cloned();
+        assert!(breath_bar(&app).is_none(), "dry: no breath bar");
+
+        let body = app.world().resource::<PlayerMode>().body.expect("body");
+        app.world_mut().entity_mut(body).insert(Breath { left_s: 10.0, hold_s: 20.0 });
+        frames(&mut app, 2);
+        let bar = breath_bar(&app).expect("half a breath: the bar");
+        assert_eq!(bar.current / bar.max, 0.5);
+        assert_eq!(bar.label, "Breath", "localized");
+        let ids: Vec<String> = app.world().resource::<HudView>().bars.iter().map(|b| b.id.clone()).collect();
+        assert_eq!(ids, [BAR_IDS[0], BAR_IDS[1], BAR_IDS[2], BREATH_BAR], "after the vitals");
+        let (root, _) = hud_root(&mut app);
+        assert!(app.world().get::<HudParts>(root).expect("parts").bar(BREATH_BAR).is_some(), "a bar entity");
+
+        app.world_mut().entity_mut(body).insert(Breath { left_s: 20.0, hold_s: 20.0 });
+        frames(&mut app, 2);
+        assert!(breath_bar(&app).is_none(), "full: hidden");
+        app.world_mut().entity_mut(body).insert(Breath { left_s: 5.0, hold_s: 20.0 });
+        frames(&mut app, 2);
+        assert!(breath_bar(&app).is_some());
+        app.world_mut().entity_mut(body).remove::<Breath>();
+        frames(&mut app, 2);
+        assert!(breath_bar(&app).is_none(), "component gone: hidden");
+        let (root, _) = hud_root(&mut app);
+        assert!(app.world().get::<HudParts>(root).expect("parts").bar(BREATH_BAR).is_none(), "its entity despawned");
     }
 
     #[test]

@@ -63,10 +63,10 @@ impl Default for BreathSettings {
     }
 }
 
-/// On a body that is under water or still refilling: its breath (`sf_water::breath::Breath`).
+/// On a body that is under water or still refilling: its breath (`sf_water::breath::Breath`'s
+/// seconds left, and the hold they count from), in `mw_game_core` so the HUD reads it (SW-9).
 /// Removed once full out of the water.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub struct Breath(pub breath::Breath);
+pub use mw_game_core::breath::Breath;
 
 /// The breath game settings, when the records have them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -153,11 +153,11 @@ fn tick_one(p: &BreathParams, submerged: bool, held: Option<&Breath>, water_brea
     if held.is_none() && !submerged {
         return None;
     }
-    let mut b = held.map_or_else(|| breath::Breath::full(p), |h| h.0);
+    let mut b = held.map_or_else(|| breath::Breath::full(p), |h| breath::Breath { left_s: h.left_s });
     let input = BreathInput { submerged, water_breathing, knocked_out_in_water: false };
     let damage = breath::step(&mut b, input, p, dt);
     let keep = submerged || !b.is_full(p);
-    Some((keep.then_some(Breath(b)), damage))
+    Some((keep.then_some(Breath { left_s: b.left_s, hold_s: p.hold_s }), damage))
 }
 
 /// The breath rule on every drowning body (module docs).

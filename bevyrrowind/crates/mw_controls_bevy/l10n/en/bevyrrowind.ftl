@@ -217,6 +217,7 @@ mw-month-11 = Evening Star
 hud-bar-health = Health
 hud-bar-magicka = Magicka
 hud-bar-fatigue = Fatigue
+hud-bar-breath = Breath
 hud-use-talk = Talk
 hud-use-open = Open
 hud-use-use = Use

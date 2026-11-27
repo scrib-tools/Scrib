@@ -136,7 +136,7 @@ fn health(app: &App, e: Entity) -> f32 {
 }
 
 fn breath(app: &App, e: Entity) -> Option<f32> {
-    app.world().get::<Breath>(e).map(|b| b.0.left_s)
+    app.world().get::<Breath>(e).map(|b| b.left_s)
 }
 
 /// 20 s of breath, then 3 health per second: nothing for the first 1279 ticks, 85 (+- one tick's

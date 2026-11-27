@@ -89,9 +89,10 @@ Ctrl dives only while held, and the toggle returns on land once the key is up. T
 Breath (`sf_water/src/breath.rs` rule, SW-7; `mw_environment_bevy/src/breath.rs` system, SW-8): a submerged player or
 NPC body (never a creature) holds `swim.breath.hold_s`, then loses `swim.breath.damage_per_s` health every tick at 0
 (a `StatCommand` before `StatSystems::Apply`), refills over `swim.breath.refill_s` out of the water; a `Breath`
-component exists only while submerged or refilling; `fHoldBreathTime`, `fSuffocationDamage`, `fSwimHeightScale` set
+component (`mw_game_core/src/breath.rs`, seconds left + hold) exists only while submerged or refilling, and the HUD
+(`mw_player_bevy/src/hud.rs`, SW-9) shows a `breath` bar after the vitals while it holds less than a full breath; `fHoldBreathTime`, `fSuffocationDamage`, `fSwimHeightScale` set
 the Mod layer. Water breathing is read from the sheet's effects, but the game's effect table has no `WaterBreathing`
-def yet. Not built: the breath bar (SW-9), strokes (ROADMAP 3.6). Guide rivers are wade-deep: their surface lies ~0.6 m above uncarved 18 m ground (no bed
+def yet. Not built: strokes (ROADMAP 3.6); the bar has no theme colour yet (look: SW-11). Guide rivers are wade-deep: their surface lies ~0.6 m above uncarved 18 m ground (no bed
 yet), so swimming happens in the sea, lakes and pools.
 
 **Floating (buoyancy BY-6, `mw_environment_bevy/src/float.rs`; spec `superfargoth/docs/specs/buoyancy.md`).** The
