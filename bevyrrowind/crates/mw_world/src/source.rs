@@ -26,13 +26,14 @@ pub const CONTAINER: PlacementClass = PlacementClass::Custom(1);
 /// Activators: placed like statics, but the content pack spawns them (scripts, activation).
 pub const ACTIVATOR: PlacementClass = PlacementClass::Custom(2);
 /// Generated library rocks (`sf_rockgen` variants, model id `rockgen/<class>/<index>`): the rock spawner draws them
-/// (spec `rockgen.md` "(f) Placement in the game"). Not in [`MOVER_SOLID`] until their shape source lands (RG-P5b).
+/// (spec `rockgen.md` "(f) Placement in the game"). In [`MOVER_SOLID`]: their collision is the variant hull
+/// (`mw_walkers_bevy` `physics_rocks.rs`, RG-P5b).
 pub const ROCK_LIBRARY: PlacementClass = PlacementClass::Custom(3);
 /// The classes the mover collides with: the physics hook gives them static bodies
 /// (`mw_walkers_bevy` `physics.rs` `hook`) and the navmesh bake takes their `collision.cook`
 /// shapes as geometry (`mw_bake::nav::is_solid`). One list, so the two never disagree.
 pub const MOVER_SOLID: &[PlacementClass] =
-    &[PlacementClass::Static, PlacementClass::Door, PlacementClass::Dynamic, CONTAINER, ACTIVATOR];
+    &[PlacementClass::Static, PlacementClass::Door, PlacementClass::Dynamic, CONTAINER, ACTIVATOR, ROCK_LIBRARY];
 
 /// A reference's base record: its kind tag, placement class, and model.
 #[derive(Clone, Debug, PartialEq, Eq)]

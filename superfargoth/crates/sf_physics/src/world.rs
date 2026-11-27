@@ -379,6 +379,12 @@ impl PhysicsWorld {
             }
         }
         self.engine.remove_body(live);
+        // Its scaled mesh copy goes once no other body holds it (RG-P5b: the cache stays bounded by the live bodies).
+        if let Some(l) = self.live(id)
+            && let Some(mesh) = &l.mesh
+        {
+            mesh.release_scale(l.scale);
+        }
         let slot = &mut self.slots[id.index as usize];
         slot.live = None;
         slot.generation = slot.generation.wrapping_add(1);

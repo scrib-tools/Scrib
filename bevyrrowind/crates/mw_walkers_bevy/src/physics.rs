@@ -41,6 +41,11 @@
 //!   force: walking into a ball lying on the street is no hit.
 //! - `BEVYRROWIND_AUTO` ([`Auto`]): scripted kills, throws and screenshots
 //!   for agents verifying without a keyboard.
+//! - Library rocks (`rockgen/<class>/<index>` ids, RG-P5b): [`add_rock_shapes`] answers them from the variant hulls.
+
+#[path = "physics_rocks.rs"]
+mod rocks;
+pub use rocks::{add_rock_shapes, rock_shape, rock_shapes};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};

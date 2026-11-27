@@ -272,6 +272,8 @@ pub(crate) fn add(app: &mut App, ext: &WorldspaceId, setup: &WorldgenSetup, stor
             if !app.is_plugin_added::<RockgenPlugin>() {
                 app.add_plugins(RockgenPlugin);
             }
+            // RG-P5b: solid through the physics shape source (added before; `--off physics`: none to wrap).
+            mw_walkers_bevy::physics::add_rock_shapes(app, libs.clone());
             app.insert_resource(RockLibrarySource(libs))
                 .add_systems(Startup, register_rock_spawner.after(crate::exterior::SpawnersSetup));
         }

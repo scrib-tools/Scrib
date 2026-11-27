@@ -36,7 +36,10 @@ drain time only, the owner removes its entry. Proxies: `proxies.rs`. Carry: `car
 **Collision from NIF** (`mw_bake/src/collision.rs:1-30`, `collision.cook`): OpenMW `bulletnifloader.cpp` rules (commit
 4e718b50): skinned models none; `NC` markers; non-empty `RootCollisionNode` subtree; models `mesh.cook` skips and
 markers use the rest-pose geometry; everything else all NIF triangles (not the render LOD). `.glb` derives from LOD0.
-`StaticProbe` reads the products.
+`StaticProbe` reads the products. Generated library rocks (`rockgen/<class>/<index>`) have no cook: the game's shape
+source answers them with the variant's convex hull (`mw_walkers_bevy/src/physics_rocks.rs`, RG-P5b). A scaled static
+uses a scaled copy of its model's mesh (`MeshShape`, `sf_physics/src/shape.rs`), built off-thread and cached while a
+body holds it: `PhysicsWorld::remove` releases it (`release_scale`), so the cache is bounded by the live bodies.
 
 **Items** (`mw_bake/src/body.rs`, `mw_physics/src/lib.rs`): `body.cook` fits per model (`sf_physics/src/cook.rs`: authored
 hulls, then a covering primitive, one hull, else V-HACD), `items.check` settles placed items. Which placements are items

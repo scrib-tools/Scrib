@@ -630,3 +630,31 @@ fn flat_characters_get_a_cylinder() {
     let human = BodyDesc::character(feet, crate::character::CharacterShape { radius: 0.3, height: 1.8 }, &push);
     assert!(matches!(human.shape, ShapeRef::Capsule { .. }));
 }
+
+/// RG-P5b: a scaled mesh copy lives while a body holds it. Three bodies at three scales build three copies; removing
+/// two drops their copies and keeps exactly the third (still held); a release at a held scale drops nothing.
+#[test]
+fn scaled_copies_go_with_their_last_body() {
+    let anchor = WorldPos::new(IVec3::ZERO, Vec3::ZERO);
+    let mut w = PhysicsWorld::new(anchor, PhysicsParams::default());
+    let ms = MeshShape::new(&room_mesh()).unwrap();
+    let scales = [Vec3::splat(0.7), Vec3::splat(1.3), Vec3::new(1.0, 0.8, 1.3)];
+    let ids: Vec<BodyId> = scales
+        .iter()
+        .enumerate()
+        .map(|(i, &scale)| {
+            let t = WorldTransform { pos: anchor.offset(Vec3::new(i as f32 * 12.0, 0.0, 0.0)), rotation: Quat::IDENTITY, scale };
+            w.insert(&BodyDesc::fixed(t, ShapeRef::Mesh(ms.clone()), Layer::STATIC))
+        })
+        .collect();
+    assert_eq!(ms.scaled_count(), 3);
+    assert!(!ms.release_scale(scales[2]), "a held copy stays");
+    assert!(w.remove(ids[0]) && w.remove(ids[1]));
+    assert_eq!(ms.scaled_count(), 1);
+    assert!(ms.has_scale(scales[2]) && !ms.has_scale(scales[0]) && !ms.has_scale(scales[1]));
+    // A copy built ahead of its body (`prepare_scale`) is held by the cache alone until released.
+    ms.prepare_scale(scales[0]);
+    assert!(ms.release_scale(scales[0]) && ms.scaled_count() == 1);
+    assert!(w.remove(ids[2]));
+    assert_eq!(ms.scaled_count(), 0);
+}

@@ -238,7 +238,7 @@ Status: **awaiting owner** (launch after `wt/ecosystems` merges to main and `bev
 libraries; log `worldgen rocks library: N classes baked`). Arm: the WG-E2 folder `x10hs-b2w-e2` (its `scatter/` product
 serves both checks). It has no `geology/` product: no placed fault scarps, talus only from faces >= 50 deg, each region's
 largest unit share (West Gash capped sediment, Red Mountain basalt flow). Pack rock models and library rocks mix at the
-default `scatter.rock.pack_model_share` 0.5. Library rocks are not solid yet (RG-P5b parked).
+default `scatter.rock.pack_model_share` 0.5. Library rocks are solid (RG-P5b: their convex hull; walk into one to feel it, not a question).
 Launch: `owner_launch.sh view "world:C:/cargo-target/scrib/worldgen/x10hs-b2w-e2" --hour 12 --camera -2950,+20,-1300,-2700,+5,-1050`
 (West Gash: foot of a steep face, its talus). Other places (`--camera`): densest library-rock km2 (RG-P6)
 `-2650,+25,-2650,-2500,+3,-2500`; Red Mountain basalt face `1680,+20,-5600,1760,+5,-5900`; Grazelands open ground

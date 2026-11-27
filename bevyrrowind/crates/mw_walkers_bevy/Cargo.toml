@@ -59,6 +59,8 @@ sf_physics = { workspace = true, features = ["bake"] }
 sf_physics_bevy = { workspace = true, features = ["debug", "controller", "ragdoll"] }
 sf_ragdoll.workspace = true
 sf_records.workspace = true
+# RG-P5b `physics_rocks`: library rocks' collision from the variant hulls (`Libraries`; Bevy-free, no features).
+sf_rockgen.workspace = true
 # `light_inputs` (MA16): `CurrentSky`, the sky state from clock and weather NPC light perception reads.
 sf_sky_bevy.workspace = true
 # `visibility` (MA18): the player's sheet (Sneak skill, Chameleon) for sight's stat modifiers.

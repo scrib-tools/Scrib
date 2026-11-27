@@ -640,3 +640,10 @@ stand-in library seed, no towns): of 16,286 budgeted rocks (2.21 M before the 20
 placed (0 dropped), 128 variants (16 x 8 classes; block 2,970 ... talus 75); index +9,628 placements, +2,647 cells, +1
 page, +1.0 MB (18.4 -> 19.4), build +0.00 s; at most 22 per km2 (1,352 km2 occupied), 23-41 within 1 km of the densest,
 p90 and p50 km2. Frame cost goes with the WG-E3 sitting.
+
+**RG-P5b (2026-11-27).** `ROCK_LIBRARY` is in `MOVER_SOLID`. `mw_walkers_bevy` `physics_rocks.rs` (a `#[path]` module of
+`physics.rs`): `rock_shapes(inner, libs)` answers `parse_model_id` ids with the variant hull as a `CollisionMesh` in the
+spawner's axes ((x, y, z) -> (x, z, -y), `SurfaceId::DEFAULT`); other ids go to `inner`; no hull / variant / class =
+`None`. `add_rock_shapes` wraps the app's `PhysicsShapeSource` from `worldgen::add` (no physics: nothing). Scaled copies:
+`MeshShape::release_scale` drops a copy only the cache holds, called by `PhysicsWorld::remove` for the removed body's
+scale, so the cache is bounded by live bodies (pack statics too: a reloaded scaled static rebuilds its copy off-thread).
