@@ -589,3 +589,14 @@ fn displaced(p: WaterParams, tex: texture_2d_array<f32>, s: sampler, x0: vec2<f3
     // xyz: position; w: displaced height (crest scattering).
     return vec4(x0.x + disp.x * fade, p.clip.w + disp.y * fade, x0.y + disp.z * fade, disp.y * fade);
 }
+
+// The drawn surface over Lagrangian point `x0` (water-underwater.md U4a): the FFT cascades scaled by
+// the shore field, plus the shore waves over the bed slope at this frame's time (`misc2.x`). xyz: the
+// render-space position; w: the displaced height (crest scattering). The water draw's vertex shader
+// and the waterline grid both call it, so the drawn surface and the grid cannot drift.
+fn surface_at(p: WaterParams, disp: texture_2d_array<f32>, wave_s: sampler, shore: texture_2d<f32>, shore_s: sampler, bed: texture_2d<f32>, x0: vec2<f32>, camera: vec2<f32>) -> vec4<f32> {
+    let sh = shore_at(p, shore, shore_s, x0);
+    let scales = shore_scales(p, sh.xy);
+    let g = shore_wave_offset(p, sh, shore_slope(p, bed, shore_s, x0), x0, camera, p.misc2.x);
+    return displaced(p, disp, wave_s, x0, camera, scales) + vec4(g, g.y);
+}

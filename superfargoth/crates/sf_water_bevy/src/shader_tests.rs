@@ -197,6 +197,28 @@ fn mesh_body_path_links_and_skips_the_clipmap() {
     assert!(src.contains(&format!("@if({def})")) && src.contains(&format!("@if(!{def})")), "the shader's def is not the key's");
 }
 
+/// U4a2: the drawn surface is one shared function, `water_common::surface_at`, which the waterline
+/// grid samples too, so the two cannot drift. The clipmap vertex shader calls it and no longer
+/// chains the cascades and shore waves itself; the flat mesh path links none of it.
+#[test]
+fn clipmap_vertex_draws_the_shared_surface() {
+    let clipmap = compile("sf_water_bevy::shaders::water_material", &[]).expect("compiles");
+    let mesh = compile("sf_water_bevy::shaders::water_material", &[crate::material::WATER_MESH_DEF]).expect("compiles");
+    assert!(clipmap.contains("surface_at"), "the clipmap draw does not link surface_at");
+    assert!(!mesh.contains("surface_at"), "the flat mesh path links the displaced surface");
+    let common = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_common.wesl")).expect("source");
+    let body = common.split("fn surface_at(").nth(1).expect("water_common defines surface_at");
+    let body = &body[..body.find("\n}").expect("surface_at ends")];
+    for step in ["shore_at(", "shore_scales(", "shore_slope(", "shore_wave_offset(", "displaced("] {
+        assert!(body.contains(step), "surface_at skips {step}");
+    }
+    let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_material.wesl")).expect("source");
+    let vertex = src.split("fn vertex(v: WaterVertex)").nth(1).expect("the clipmap vertex shader");
+    let vertex = &vertex[..vertex.find("\n}").expect("vertex ends")];
+    assert!(vertex.contains("surface_at("), "the clipmap vertex shader does not call surface_at");
+    assert!(!vertex.contains("displaced(") && !vertex.contains("shore_wave_offset("), "the vertex shader still builds its own surface");
+}
+
 /// River flow (`flow.rs`): the water draw links on the flowing mesh path (`WATER_MESH` +
 /// `WATER_FLOW`, as `material::specialize_water` pushes them) with and without an environment map;
 /// its vertex stage reads the flow at the Rust side's `FLOW_LOCATION` and passes it on; the

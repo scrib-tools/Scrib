@@ -15,7 +15,7 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WaterParams, clipmap_xz, covered_by_finer, cascade_uv, cascade_scale, displaced, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_wave_offset, shore_waves, surf_birth, surf_foam, sw_cells, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WaterParams, clipmap_xz, covered_by_finer, cascade_uv, cascade_scale, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, surf_foam, surface_at, sw_cells, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
 import bevy_pbr::render::mesh_view_bindings::view;
 @if(WATER_RIVERNESS) import bevy_pbr::render::mesh_view_bindings::globals;
@@ -73,11 +73,9 @@ struct WaterVarying {
 fn vertex(v: WaterVertex) -> WaterVarying {
     let camera = view.world_position.xz;
     let x0 = clipmap_xz(water, v.position.xz, v.position.y, camera);
-    let sh = shore_at(water, shore_field, shore_sampler, x0);
-    let scales = shore_scales(water, sh.xy);
-    // FFT cascades, plus the shore waves where the swell fades (W-GERSTNER).
-    let g = shore_wave_offset(water, sh, shore_slope(water, shore_bed, shore_sampler, x0), x0, camera, water.misc2.x);
-    let p = displaced(water, displacement, wave_sampler, x0, camera, scales) + vec4(g, g.y);
+    // FFT cascades, plus the shore waves where the swell fades (W-GERSTNER); the waterline grid
+    // samples the same function (U4a).
+    let p = surface_at(water, displacement, wave_sampler, shore_field, shore_sampler, shore_bed, x0, camera);
     var out: WaterVarying;
     out.world_position = vec4(p.xyz, 1.0);
     out.position = view.clip_from_world * out.world_position;

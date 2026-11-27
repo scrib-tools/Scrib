@@ -163,6 +163,10 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   (rows `ceil(grid / aspect)`, at least 2; bad aspect = 1); defs `WATERLINE_GRID` / `WATERLINE_ITERATIONS` in
   `waterline::TUNABLES`, not registered yet (U4a3 binds them). Tests `waterline_tests.rs` (7): the spec's cases plus a
   Gerstner wave (k·A 0.4) whose inversion error shrinks to < 1 cm by 4 steps.
+- **As built U4a2 (2026-11-28).** `water_common.wesl` `surface_at(p, disp, wave_s, shore, shore_s, bed, x0, camera)`
+  (WGSL takes the textures as arguments; time = `p.misc2.x`) = the chain the clipmap vertex shader ran (shore sample,
+  scales, bed slope, shore waves, cascades); `water_material.wesl` `vertex` now calls it, same maths, no picture change.
+  `water_velocity.wesl` keeps its own chain (two frames, previous cascades). Test `clipmap_vertex_draws_the_shared_surface`.
 
 ## U4b: no double fog, plane exit distance
 
