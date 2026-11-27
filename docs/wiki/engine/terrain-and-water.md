@@ -149,7 +149,7 @@ direction): the occlusion term is the one that saves in streets and valleys; the
 
 Terrain layer arrays are RGBA8 at 256² (`mw_bake/src/world.rs` `LAYER_ARRAY_SIZE`): BC7/BC5 and size per preset are T6;
 layer height for the height blend comes from the albedo's alpha only (a pack's `_nh` height isn't used). Far shadow map upload cost was a walk stutter source (see [perf ledger](../../ledger/perf.md); water history in the
-[water ledger](../../ledger/water.md)). Underwater: U1 camera medium built (`sf_water::medium`, `WaterMedium` per `WaterCamera`, cues; interior pools are not in the CPU query, so interiors read Above); the post, waterline and caustics are U3-U5. Rivers, the rest of underwater and
+[water ledger](../../ledger/water.md)). Underwater: U1 camera medium built (`sf_water::medium`, `WaterMedium` per `WaterCamera`, cues; interior pools are not in the CPU query, so interiors read Above); the U3 post fogs a camera fully under; U4a (`sf_water_bevy` `render.rs` `underwater_pass`) fogs a split camera below the waterline only: an R16Float grid of the near plane's height over the drawn waves (`water_waterline.wesl`, ocean) or a flat line (other bodies), a 1 px ramp; live switch `water.waterline` (part `waterline`). Still to build: U4b-d (no double fog, meniscus, band drive), U2 (surface from below), lens drops, caustics. Rivers, the rest of underwater and
 wading are specced (`water.md`); check the code before assuming they are wired. SSPR only mirrors what is on screen
 and opaque (no translucents, nothing off screen: the environment map fills in; the dynamic probe is specced, not built).
 

@@ -600,3 +600,34 @@ fn surface_at(p: WaterParams, disp: texture_2d_array<f32>, wave_s: sampler, shor
     let g = shore_wave_offset(p, sh, shore_slope(p, bed, shore_s, x0), x0, camera, p.misc2.x);
     return displaced(p, disp, wave_s, x0, camera, scales) + vec4(g, g.y);
 }
+
+// `medium.rs` `UnderwaterUniform` (field order is the layout): the underwater post (U3) and the
+// waterline grid (U4a) read it.
+struct Underwater {
+    // Per metre, linear RGB (the body's optics, as its surface draw reads them).
+    absorption: vec4<f32>,
+    scattering: vec4<f32>,
+    // Radiance-like light at the surface (before exposure): the directional lights'
+    // `sf_water::sun_term`, and the ambient plus the sky fill.
+    sun: vec4<f32>,
+    ambient: vec4<f32>,
+    // (camera depth below the surface m, >= 0; Kd scale; 0; 0).
+    params: vec4<f32>,
+    // The waterline (U4a): (mode, `medium.rs` LINE_*: 0 whole view, 1 grid, 2 flat; a flat body's
+    // level, render-space y; the grid's fixed-point steps; the grid's texels across).
+    line: vec4<f32>,
+    // The grid's size (w, h, 1/(w-1), 1/(h-1)).
+    grid: vec4<f32>,
+}
+
+// Signed height of the near-plane point `p0` over the drawn surface (> 0 above): the twin of
+// `sf_water::waterline::waterline_s`. Fixed-point inversion of the horizontal displacement
+// (`x0 <- p0.xz - D(x0).xz`, `steps` times; 0 = none), then the surface height at `x0`.
+fn waterline_s(p: WaterParams, disp: texture_2d_array<f32>, wave_s: sampler, shore: texture_2d<f32>, shore_s: sampler, bed: texture_2d<f32>, p0: vec3<f32>, steps: u32, camera: vec2<f32>) -> f32 {
+    var x0 = p0.xz;
+    for (var k = 0u; k < steps; k++) {
+        let d = surface_at(p, disp, wave_s, shore, shore_s, bed, x0, camera);
+        x0 = p0.xz - (d.xz - x0);
+    }
+    return p0.y - surface_at(p, disp, wave_s, shore, shore_s, bed, x0, camera).y;
+}

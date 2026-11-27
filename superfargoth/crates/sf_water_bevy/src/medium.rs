@@ -7,7 +7,8 @@
 //! [`UnderwaterUniform`] (its body's optics, the light at the surface, its depth) and
 //! [`bevy_pbr::SkyOccluded`] on its render entity, so the post draws (`render.rs`
 //! `underwater_pass`) and the sky, the aerial perspective and the `sf_atmos` composite skip it
-//! ([`post_on`]).
+//! ([`post_on`]). Slice U4a (the waterline): a camera split by the surface gets the uniform too,
+//! without [`bevy_pbr::SkyOccluded`] ([`sky_occluded`]); the post fogs only below the line.
 //!
 //! The CPU water query belongs to the host (it steps it with its physics), so the host runs the
 //! update: a system in [`crate::WaterSystems::Medium`] taking [`WaterMediums`] and calling
@@ -46,6 +47,28 @@ pub const UNDERWATER: FeatureSwitch = FeatureSwitch::new(&WATER_UNDERWATER)
     .effect(Effect::Skips)
     .cost(&[Cost::Gpu("water_underwater")])
     .at(file!(), line!());
+
+/// `water.waterline`: [`WaterMediumSettings::waterline`], the waterline in the post (U4a) on a camera
+/// split by the water surface.
+pub const WATER_WATERLINE: Def<bool> = def!(bool "water.waterline" = true)
+    .help("Draw the underwater fog below the waterline on a camera split by the surface; off = a split camera draws as above the water")
+    .source(Source::Industry("HDRP / Crest underwater: per-pixel mask from the surface height at the near plane (water-underwater.md U4a)"))
+    .group(Group::Water);
+
+/// The feature switch on [`WATER_WATERLINE`] (the host registers it beside the tunable; live).
+/// Off: today's per-view rule, a split camera draws nothing under the water.
+pub const WATERLINE: FeatureSwitch = FeatureSwitch::new(&WATER_WATERLINE)
+    .label("Waterline")
+    .effect(Effect::Skips)
+    .cost(&[Cost::Gpu("water_underwater"), Cost::Gpu("water_waterline")])
+    .at(file!(), line!());
+
+/// [`UnderwaterUniform::line`]`.x`: the whole view is under the water (state 2).
+pub const LINE_WHOLE: f32 = 0.0; // tunables: const (format: shader mode code)
+/// [`UnderwaterUniform::line`]`.x`: split, the signed height comes from the waterline grid (waves).
+pub const LINE_GRID: f32 = 1.0; // tunables: const (format: shader mode code)
+/// [`UnderwaterUniform::line`]`.x`: split by a flat body, the signed height is `P0.y - line.y`.
+pub const LINE_FLAT: f32 = 2.0; // tunables: const (format: shader mode code)
 
 /// `water.medium.hysteresis_m`: a near-plane point flips above or under only this far past the surface.
 pub const WATER_MEDIUM_HYSTERESIS_M: Def<f32> = def!(float "water.medium.hysteresis_m" = 0.01)
@@ -97,6 +120,12 @@ pub struct WaterMediumSettings {
     pub kd_scale: f32,
     /// Sky light as a share of the sun's ([`WATER_UNDERWATER_SKY_FILL`]).
     pub sky_fill: f32,
+    /// The waterline in the post (U4a, [`WATER_WATERLINE`]): a split camera fogs the pixels below the line.
+    pub waterline: bool,
+    /// Waterline grid texels across the near plane (`sf_water::waterline::WATERLINE_GRID`).
+    pub waterline_grid: u32,
+    /// Fixed-point steps of the grid's inversion (`sf_water::waterline::WATERLINE_ITERATIONS`).
+    pub waterline_iterations: u32,
 }
 
 impl Default for WaterMediumSettings {
@@ -107,6 +136,9 @@ impl Default for WaterMediumSettings {
             post: WATER_UNDERWATER_POST.default_value(),
             kd_scale: WATER_UNDERWATER_KD_SCALE.default_value(),
             sky_fill: WATER_UNDERWATER_SKY_FILL.default_value(),
+            waterline: WATER_WATERLINE.default_value(),
+            waterline_grid: sf_water::waterline::WATERLINE_GRID.default_value(),
+            waterline_iterations: sf_water::waterline::WATERLINE_ITERATIONS.default_value(),
         }
     }
 }
@@ -184,20 +216,55 @@ pub struct UnderwaterUniform {
     pub ambient: Vec4,
     /// (camera depth below the surface m, 0 to [`NO_WATER_DEPTH_M`]; `Kd` scale; 0; 0).
     pub params: Vec4,
+    /// The waterline (U4a): (mode [`LINE_WHOLE`] / [`LINE_GRID`] / [`LINE_FLAT`]; a flat body's level,
+    /// render-space y; the grid's fixed-point steps; the grid's texels across).
+    pub line: Vec4,
+    /// The grid's size (w, h, 1/(w−1), 1/(h−1)); the render world fills it from the view's aspect.
+    pub grid: Vec4,
 }
 
 impl UnderwaterUniform {
-    /// From the camera's medium, its body's look, the light at the surface and the settings.
+    /// From the camera's medium, its body's look, the light at the surface and the settings. A split
+    /// camera (U4a) gets the waterline: the grid over the ocean (waves), a flat line at the surface
+    /// over any other body (`eye_y` + the depth below it).
     #[must_use]
-    pub fn new(m: &WaterMedium, look: &WaterLook, sun: Vec3, ambient: Vec3, settings: &WaterMediumSettings) -> Self {
+    pub fn new(m: &WaterMedium, look: &WaterLook, sun: Vec3, ambient: Vec3, settings: &WaterMediumSettings, eye_y: f32) -> Self {
         let depth = if m.medium.depth > 0.0 { m.medium.depth.min(NO_WATER_DEPTH_M) } else { 0.0 };
+        let split = m.medium.state == MediumState::Split;
+        let mode = match (split, m.medium.kind) {
+            (false, _) => LINE_WHOLE,
+            (true, Some(WaterKind::Ocean)) => LINE_GRID,
+            (true, _) => LINE_FLAT,
+        };
+        #[allow(clippy::cast_precision_loss)] // small counts
+        let line = Vec4::new(mode, eye_y + m.medium.depth.clamp(-NO_WATER_DEPTH_M, NO_WATER_DEPTH_M), settings.waterline_iterations as f32, settings.waterline_grid as f32);
         Self {
             absorption: look.absorption.extend(0.0),
             scattering: look.scattering.extend(0.0),
             sun: sun.extend(0.0),
             ambient: (ambient + sun * settings.sky_fill.max(0.0)).extend(0.0),
             params: Vec4::new(depth, settings.kd_scale.max(0.0), 0.0, 0.0),
+            line,
+            grid: Vec4::ZERO,
         }
+    }
+
+    /// The grid's size for a view of `aspect` (width / height): `sf_water::waterline::grid_dims` of
+    /// `line.w`, stored in [`Self::grid`]; returns (w, h).
+    #[must_use]
+    pub fn with_grid(mut self, aspect: f32) -> (Self, (u32, u32)) {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a positive count
+        let (w, h) = sf_water::waterline::grid_dims(self.line.w.max(0.0) as u32, aspect);
+        #[allow(clippy::cast_precision_loss)]
+        let (fw, fh) = (w as f32, h as f32);
+        self.grid = Vec4::new(fw, fh, 1.0 / (fw - 1.0), 1.0 / (fh - 1.0));
+        (self, (w, h))
+    }
+
+    /// The post draws the waterline grid first (split camera over waves).
+    #[must_use]
+    pub fn uses_grid(&self) -> bool {
+        self.line.x == LINE_GRID
     }
 
     /// The same medium for the CPU reference (`sf_water::underwater_colour`).
@@ -208,10 +275,18 @@ impl UnderwaterUniform {
 }
 
 /// The underwater post draws for this camera: the post is on and the camera's medium is
-/// [`MediumState::Under`] (uniform state 2). Split (1) is the waterline's (U4), above (0) nothing.
+/// [`MediumState::Under`] (uniform state 2), or [`MediumState::Split`] (1) with the waterline on
+/// (U4a: the post fogs the pixels below the line); above (0) nothing.
 #[must_use]
 pub fn post_on(settings: &WaterMediumSettings, medium: &WaterMediumUniform) -> bool {
-    settings.post && medium.state == MediumState::Under.as_u32()
+    settings.post && (medium.state == MediumState::Under.as_u32() || (settings.waterline && medium.state == MediumState::Split.as_u32()))
+}
+
+/// The sky, the aerial perspective and the `sf_atmos` composite skip this camera
+/// ([`SkyOccluded`]): only fully under the water; a split camera sees the sky above the line.
+#[must_use]
+pub fn sky_occluded(medium: &WaterMediumUniform) -> bool {
+    medium.state == MediumState::Under.as_u32()
 }
 
 /// The light at the surface: Σ over the directional lights of `sf_water::sun_term` (illuminance ×
@@ -338,9 +413,15 @@ fn extract(
         e.insert(uniform);
         if post_on(&settings, &uniform) {
             let sun = *sun.get_or_insert_with(|| surface_sun(lights.iter()));
-            let look = body_look(m, transform.translation(), &ocean, &regions, surfaces.iter());
+            let eye = transform.translation();
+            let look = body_look(m, eye, &ocean, &regions, surfaces.iter());
             let ambient = view_ambient(ambient, global_ambient.as_deref());
-            e.insert((UnderwaterUniform::new(m, &look, sun, ambient, &settings), SkyOccluded));
+            e.insert(UnderwaterUniform::new(m, &look, sun, ambient, &settings, eye.y));
+            if sky_occluded(&uniform) {
+                e.insert(SkyOccluded);
+            } else {
+                e.remove::<SkyOccluded>();
+            }
         } else {
             e.remove::<(UnderwaterUniform, SkyOccluded, crate::render::UnderwaterBindings)>();
         }

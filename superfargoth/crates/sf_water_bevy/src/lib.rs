@@ -64,8 +64,8 @@ pub use flow::{
 pub use rain::{WaterRain, WaterRainSettings, RAIN_CLOCK_WRAP_S, WATER_RAIN_RIPPLE_FADE_FAR_M, WATER_RAIN_RIPPLE_FADE_NEAR_M, WATER_RAIN_RIPPLE_STRENGTH};
 pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOXES, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
 pub use medium::{
-    post_on, MediumCue, UnderwaterUniform, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, NO_WATER_DEPTH_M, UNDERWATER, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER,
-    WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL,
+    post_on, sky_occluded, MediumCue, UnderwaterUniform, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
+    UNDERWATER, WATERLINE, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL, WATER_WATERLINE,
 };
 
 /// This crate's tunables (the host binds them: [`WaterGateSettings`], [`WaterMediumSettings`],
@@ -78,6 +78,9 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_MEDIUM_HYSTERESIS_M,
     &WATER_UNDERWATER_KD_SCALE,
     &WATER_UNDERWATER_SKY_FILL,
+    &WATER_WATERLINE,
+    &sf_water::waterline::WATERLINE_GRID,
+    &sf_water::waterline::WATERLINE_ITERATIONS,
     &WATER_RAIN_RIPPLE_STRENGTH,
     &WATER_RAIN_RIPPLE_FADE_NEAR_M,
     &WATER_RAIN_RIPPLE_FADE_FAR_M,
@@ -493,6 +496,7 @@ impl Plugin for WaterPlugin {
         embedded_asset!(app, "shaders/water_sspr.wesl");
         embedded_asset!(app, "shaders/water_velocity.wesl");
         embedded_asset!(app, "shaders/water_underwater.wesl");
+        embedded_asset!(app, "shaders/water_waterline.wesl");
         app.init_resource::<OceanSpectrum>()
             .init_resource::<WaterFrame>()
             .init_resource::<WaterWind>()

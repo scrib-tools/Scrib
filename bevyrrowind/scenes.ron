@@ -892,6 +892,16 @@
             checks: ["WA-18"],
         ),
         (
+            name: "wa-waterline",
+            cell: "Seyda Neen",
+            camera: "-129.6,+0.1,1053.0,-125.9,+0.1,1051.4",
+            hour: 12.0,
+            flags: ["--weather", "clear"],
+            description: "The waterline through the lens (water-underwater.md U4a-d, U2): WA-18's camera off ex_de_docks_center lowered to 0.1 m over the sea, so the waves cross the near plane; the Features panel's Waterline switch is the live A/B",
+            look_for: "the screen splits at the water: fog only below the line, which follows the passing waves; no fog band above it, no hard gap below it",
+            checks: ["WA-11"],
+        ),
+        (
             name: "wa-vivec-waterfront",
             cell: "Ebonheart",
             camera: "200,+70,1540,449,+5,1073",

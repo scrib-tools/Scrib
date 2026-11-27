@@ -167,6 +167,18 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   (WGSL takes the textures as arguments; time = `p.misc2.x`) = the chain the clipmap vertex shader ran (shore sample,
   scales, bed slope, shore waves, cascades); `water_material.wesl` `vertex` now calls it, same maths, no picture change.
   `water_velocity.wesl` keeps its own chain (two frames, previous cascades). Test `clipmap_vertex_draws_the_shared_surface`.
+- **As built U4a3 (2026-11-28).** The grid is a **fragment pass**, not a compute dispatch: `R16Float` is a render attachment
+  on every adapter but a storage texture only with an optional feature (wgpu-types 29 `format.rs`). `render.rs`
+  `underwater_pass` draws `water_waterline.wesl` (`waterline_s` in `water_common.wesl`, the twin of `sf_water`'s, through
+  `surface_at`) into the view's grid (`GRID_FORMAT`, re-made on a resize), then the post. `UnderwaterUniform` gains `line`
+  (mode `LINE_WHOLE` / `LINE_GRID` / `LINE_FLAT`, flat level, steps, grid) and `grid` (size + texel steps, filled in prepare
+  from the view's aspect). Grid = camera in the ocean, with the passes' params (`WaterRender::params`, the ocean's when
+  shown); any other body takes the flat line (`eye.y + depth`) per pixel, no grid draw (a wavy clipmap lake would be
+  flat: noted, none ships). A split view with no grid yet (pipeline compiling) gets no post that frame. `post_on` = Under,
+  or Split with `water.waterline`; `sky_occluded` only Under. Switch `WATERLINE` (costs `water_underwater` +
+  `water_waterline`), part `waterline` (`Kind::CommandLine`: live in the Features panel); grid tunables bound live.
+  Scene `wa-waterline`. Tests `waterline_grid_and_post_match_their_rust_side`, `split_camera_uniform_carries_the_waterline`,
+  `underwater_post_is_gated_on_the_medium`, `waterline_switch_registered_and_live`, perf `Off` "waterline".
 
 ## U4b: no double fog, plane exit distance
 

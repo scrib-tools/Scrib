@@ -197,6 +197,11 @@ fn bind_medium(app: &mut App) {
     let _band = app.add_tunable(&WATER_MEDIUM_HYSTERESIS_M).bind_resource(|m: &mut WaterMediumSettings, v| m.hysteresis_m = v);
     let _kd = app.add_tunable(&WATER_UNDERWATER_KD_SCALE).bind_resource(|m: &mut WaterMediumSettings, v| m.kd_scale = v);
     let _fill = app.add_tunable(&WATER_UNDERWATER_SKY_FILL).bind_resource(|m: &mut WaterMediumSettings, v| m.sky_fill = v);
+    // U4a: the waterline on a split camera (live switch; `--off waterline` writes it off), its grid.
+    let _line = app.add_tunable(&sf_water_bevy::WATER_WATERLINE).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline = v);
+    app.add_feature_switch(&sf_water_bevy::WATERLINE);
+    let _grid = app.add_tunable(&sf_water::waterline::WATERLINE_GRID).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline_grid = v);
+    let _steps = app.add_tunable(&sf_water::waterline::WATERLINE_ITERATIONS).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline_iterations = v);
 }
 
 /// River flow shading (`sf_water_bevy::flow`): `water.flow.*` live both ways into `WaterFlowSettings` (the
@@ -648,6 +653,26 @@ mod tests {
         app.update();
         assert!(!running(&app));
         assert!(!app.world().resource::<sf_water_bevy::WaterMediumSettings>().enabled);
+    }
+
+    /// U4a: the waterline switch is registered beside the medium's and follows a set live (the
+    /// dev panel's toggle), and the grid's tunables reach the settings.
+    #[test]
+    fn waterline_switch_registered_and_live() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<sf_water_bevy::WaterMediumSettings>();
+        super::bind_medium(&mut app);
+        app.update();
+        let switches = app.world().resource::<FeatureSwitches>();
+        assert_eq!(switches.get("water.waterline"), Some(&sf_water_bevy::WATERLINE), "registered");
+        assert!(app.world().resource::<sf_water_bevy::WaterMediumSettings>().waterline, "on by default");
+        for (name, value) in [("water.waterline", "off"), ("water.waterline.grid", "128"), ("water.waterline.iterations", "2")] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let s = *app.world().resource::<sf_water_bevy::WaterMediumSettings>();
+        assert!(!s.waterline);
+        assert_eq!((s.waterline_grid, s.waterline_iterations), (128, 2));
     }
 }
 

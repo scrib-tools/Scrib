@@ -16,10 +16,11 @@ const BLOOM: Def<bool> = def!(bool "render.bloom" = true);
 const SHELTER: Def<bool> = def!(bool "surface.shelter" = true);
 const PUDDLES: Def<bool> = def!(bool "surface.puddles" = true);
 const UNDERWATER: Def<bool> = def!(bool "water.underwater" = true);
+const WATERLINE: Def<bool> = def!(bool "water.waterline" = true);
 const GI: Def<bool> = def!(bool "render.gi" = false);
 
 static GROUNDCOVER_SW: FeatureSwitch = FeatureSwitch::new(&GROUNDCOVER);
-static STAND_INS: [FeatureSwitch; 11] = [
+static STAND_INS: [FeatureSwitch; 12] = [
     FeatureSwitch::new(&FROXELS),
     FeatureSwitch::new(&SUN_VIS),
     FeatureSwitch::new(&SHAFTS),
@@ -31,13 +32,14 @@ static STAND_INS: [FeatureSwitch; 11] = [
     FeatureSwitch::new(&SHELTER),
     FeatureSwitch::new(&PUDDLES),
     FeatureSwitch::new(&UNDERWATER),
+    FeatureSwitch::new(&WATERLINE),
 ];
 
 /// An app with the mapped switches registered as the game's plugins would (stand-in defs under
 /// the same names); `groundcover` false leaves its switch out (as `--off groundcover` does).
 fn app(groundcover: bool) -> App {
     let mut app = App::new();
-    app.register_tunables(&[&FROXELS, &SUN_VIS, &SHAFTS, &AERIAL, &SSAO, &CONTACT, &SOFT, &BLOOM, &SHELTER, &PUDDLES, &UNDERWATER]);
+    app.register_tunables(&[&FROXELS, &SUN_VIS, &SHAFTS, &AERIAL, &SSAO, &CONTACT, &SOFT, &BLOOM, &SHELTER, &PUDDLES, &UNDERWATER, &WATERLINE]);
     for switch in &STAND_INS {
         app.add_feature_switch(switch);
     }
@@ -70,7 +72,7 @@ fn availability(app: &App, name: &str) -> Option<String> {
 #[test]
 fn every_part_is_mapped_or_has_a_row() {
     let parts: Vec<Part> = Part::all().collect();
-    assert_eq!(parts.len(), 83, "a new Part needs a row in PART_ROWS (and maybe MAPPED)");
+    assert_eq!(parts.len(), 84, "a new Part needs a row in PART_ROWS (and maybe MAPPED)");
     assert_eq!(PART_ROWS.len(), parts.len());
     for (row, part) in PART_ROWS.iter().zip(&parts) {
         assert_eq!(row.part, *part, "PART_ROWS in Part order");
