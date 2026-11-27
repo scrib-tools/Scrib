@@ -186,6 +186,24 @@ pub const PIT_TOP_COS: Def<f32> = def!(float "rockgen.boulder.pit_top_cos" = 0.7
     .net(Net::Gameplay)
     .lifetime(Lifetime::Bake);
 
+// --- RG-9d: bedded (differential erosion of sedimentary beds) ---
+
+pub const BEDS: Def<u32> = def!(count "rockgen.boulder.beds" = 0)
+    .range(0, 12)
+    .unit(Unit::Count)
+    .help("Bed bands the joint block is split into along its short axis (0 or 1 = one block; ignored by a column cluster); each band has its own hardness")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const BED_RECESS: Def<f32> = def!(float "rockgen.boulder.bed_recess" = 0.04)
+    .range(0.0, 0.2)
+    .unit(Unit::Ratio)
+    .help("How far a soft bed's sides sit inside the block, as a fraction of the rock's size (moved in by recess x (1 - hardness): a ledge per hard bed, Peytavie et al. 2009 layer hardness)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
 pub const COLUMNS: Def<u32> = def!(count "rockgen.boulder.columns" = 0)
     .range(0, 40)
     .unit(Unit::Count)
@@ -323,6 +341,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &PIT_SIZE_SPREAD,
     &PIT_SIDE_BIAS,
     &PIT_TOP_COS,
+    &BEDS,
+    &BED_RECESS,
     &COLUMNS,
     &COLUMN_JITTER,
     &COLUMN_GROOVE,

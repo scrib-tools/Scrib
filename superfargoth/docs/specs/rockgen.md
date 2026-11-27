@@ -616,6 +616,15 @@ const, default 0.6), `pit_side_bias` (0) and `pit_top_cos` (0.7, ~45 deg; Guess)
 bias 0.9, spread 0.25, and pits 0.12 x 0.5 (soft_block's 0.05 is under the grid's 2.5 cells at 2 m: no pits). Tests: the 9
 classes at bias 0 / spread 0.6 / another top cosine give the recorded hashes; bias 1 keeps no top pit over 16 seeds (exact).
 
+**RG-9d (2026-11-27, ecosystems loop).** `boulder.rs` `bed_bands`: `beds` (0, Guess) >= 2 splits the joint block into
+equal bands over the block's z half-extent (1 = one block, so it never just shrinks a rock); bed planes are `hard`,
+exactly negated between neighbours; each band's hardness comes from its own stream (`BED_STREAM`: bedding never moves
+joints or chips) and its side planes (after the bedding family's 2) move in by `bed_recess` (0.04, Guess) x (1 - h),
+at most half the narrowest side's support (`MAX_BED_INSET_FRACTION`); the ellipsoid is not moved. Chips go to the cap.
+Class `bedded` (slab look, aspect [0.7, 0.5], 4 beds, recess 0.06). Tests: beds 0 and 1 give the recorded hashes; over
+16 seeds every side plane is the block's minus `recess x (1 - h)` (exact), neighbours' bed planes negated, field 0 on an
+inner band's recessed side; closed via the class validity tests. Rock lab: 19 columns (floor 440 m), camera `bedded`.
+
 **RG-9j (2026-11-27, ecosystems loop).** `scatter_species`: `[rock_regimes]` (class -> regime, classes checked
 against the file's class table, <= 255 regimes, ids = sorted names), `[rock_units."<u>".regime."<r>"]` (`RegimeOverride`:
 optional `field_stone_per_ha`, per-context lists that replace the unit's, `[]` = none), `entries_in` / `field_stone_in`;

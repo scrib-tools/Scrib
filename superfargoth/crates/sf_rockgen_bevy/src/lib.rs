@@ -118,6 +118,8 @@ pub fn params_from_tunables(store: &sf_tunables::Tunables) -> BoulderParams {
         pit_size_spread: read(store, &boulder::PIT_SIZE_SPREAD),
         pit_side_bias: read(store, &boulder::PIT_SIDE_BIAS),
         pit_top_cos: read(store, &boulder::PIT_TOP_COS),
+        beds: read(store, &boulder::BEDS),
+        bed_recess: read(store, &boulder::BED_RECESS),
         columns: read(store, &boulder::COLUMNS),
         column_jitter: read(store, &boulder::COLUMN_JITTER),
         column_groove: read(store, &boulder::COLUMN_GROOVE),

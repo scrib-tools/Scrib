@@ -1,6 +1,6 @@
 //! RG-9a tests (rockgen.md Build plan "RG-9a"): exact. The built-in rows reproduce the presets that were Rust
 //! consts bit for bit (hashes recorded from those consts on 2026-11-27, before the move), and the parser rejects
-//! what an adapter file must not carry. RG-9c tests (pit law): exact.
+//! what an adapter file must not carry. RG-9c tests (pit law) and RG-9d tests (bed bands): exact.
 
 use super::{ClassTable, FIELDS, FIELD_PREFIX, Family};
 use crate::boulder::tunables::TUNABLES;
@@ -28,7 +28,7 @@ const TYPOLOGY: [&str; 8] =
     ["frost_block", "bomb", "column_segment", "beach_column", "soft_block", "ventifact", "river_cobble", "crust_plate"];
 
 /// The parameter classes (rockgen.md "(e)": one per RG-9c-9f row once it lands), after the typology rows.
-const PARAMETER_CLASSES: [&str; 1] = ["tafoni"];
+const PARAMETER_CLASSES: [&str; 2] = ["tafoni", "bedded"];
 
 #[test]
 fn builtin_rows_reproduce_the_recorded_hashes() {
@@ -168,4 +168,81 @@ fn size_spread_sets_the_smallest_pit() {
     assert!(!radii.is_empty());
     assert!(radii.iter().all(|r| *r <= largest * 1.000_01 && *r >= tafoni.pit_size_spread * largest * 0.999_99));
     assert!(radii.iter().any(|r| *r < 0.6 * largest), "some pits below the old law's smallest");
+}
+
+/// RG-9d: no beds (0, or 1: one band is the block) is the mesh every recorded class had, whatever the recess.
+#[test]
+fn no_beds_give_the_recorded_hashes() {
+    let table = ClassTable::builtin();
+    std::thread::scope(|scope| {
+        for (name, hashes) in FIXTURE {
+            let class = table.get(name).expect("recorded class");
+            scope.spawn(move || {
+                for beds in [0, 1] {
+                    let p = BoulderParams { beds, bed_recess: 0.2, ..class.params(BoulderParams::default()) };
+                    assert_eq!(generate_boulder(&p, 1).hash, hashes[0], "{name} seed 1, beds {beds}");
+                }
+            });
+        }
+    });
+}
+
+/// RG-9d, on the raw field (planes only, rounding 0, no weathering): every band's side plane is the unsplit block's
+/// moved in by exactly `bed_recess × (1 - h)`, its bed-family planes are the block's, neighbours share their bed
+/// plane exactly negated, and the field is zero on an inner band's recessed side.
+#[test]
+#[allow(clippy::float_cmp)] // the same operations give the same floats
+fn bed_sides_sit_recess_times_softness_inside_the_block() {
+    use crate::boulder::{bed_bands, bed_family_faces, bed_stream, joint_block, shape_stream, unit_half};
+    use crate::sdf::{Solid, Weathering};
+    use glam::Vec3;
+
+    let bedded = ClassTable::builtin().get("bedded").expect("bedded row").params(BoulderParams::default()).clamped();
+    assert!(bedded.beds >= 3, "the class has inner bands");
+    let faces = bed_family_faces(&bedded);
+    for seed in 0..16 {
+        let half = unit_half(&bedded, seed);
+        let (block, reach) = joint_block(&bedded, half, &mut shape_stream(seed));
+        let mut beds = bed_stream(seed);
+        let (bands, hardness) = bed_bands(&block, faces, half.z, bedded.beds, bedded.bed_recess, &mut beds);
+        assert_eq!(bands.len(), bedded.beds as usize);
+        for (b, (band, h)) in bands.iter().zip(&hardness).enumerate() {
+            assert!((0.0..1.0).contains(h));
+            let inset = bedded.bed_recess * (1.0 - h);
+            assert_eq!(band.planes.len(), block.planes.len());
+            for (i, (mine, theirs)) in band.planes.iter().zip(&block.planes).enumerate() {
+                assert_eq!(mine.n, theirs.n, "seed {seed} band {b} plane {i}");
+                let want = if i < faces { theirs.d } else { theirs.d - inset };
+                assert_eq!(mine.d, want, "seed {seed} band {b} plane {i}: recess not {inset}");
+            }
+            assert_eq!(band.ellipsoid, block.ellipsoid);
+            if let Some(above) = bands.get(b + 1) {
+                let (top, bottom) = (band.hard.last().expect("top bed"), above.hard.first().expect("bottom bed"));
+                assert_eq!((top.n, top.d), (-bottom.n, -bottom.d), "seed {seed}: bed {b} shared exactly negated");
+            }
+        }
+        let voxel = 1.0 / 64.0;
+        let solid = Solid::new(bands.clone(), 0.0, Weathering::default(), reach, voxel, false, seed);
+        #[allow(clippy::cast_precision_loss)] // a handful of beds
+        let thickness = 2.0 * half.z / bedded.beds as f32;
+        let inner = bands.len() - 2;
+        for (b, band) in bands.iter().enumerate().skip(1).take(inner) {
+            #[allow(clippy::cast_precision_loss)] // a handful of beds
+            let mid = Vec3::Z * (-half.z + (b as f32 + 0.5) * thickness);
+            for plane in &band.planes[faces..] {
+                let on_face = mid + plane.n * (plane.d - plane.n.dot(mid));
+                let d = solid.eval(on_face);
+                assert!(d.abs() < 1e-5, "seed {seed} band {b}: field {d} on its recessed side");
+            }
+        }
+    }
+}
+
+/// RG-9d: a bedded rock is a union of bands (the mesher's shared-face pass runs), its meshes are covered by the
+/// per-class validity tests (`tests.rs` `classes()`: closed, finite, in its size box).
+#[test]
+fn bedded_rock_is_a_union_of_bands() {
+    let bedded = ClassTable::builtin().get("bedded").expect("bedded row").params(BoulderParams::default());
+    assert!(boulder_solid(&bedded, 3).has_shared_faces());
+    assert!(!boulder_solid(&BoulderParams { beds: 0, ..bedded }, 3).has_shared_faces());
 }

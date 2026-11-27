@@ -26,6 +26,16 @@ Look for: each reads as its analogue (Bryce hoodoo, aiguille, Old Harry, Devils 
 foot, no holes or spikes; boulder columns now mix long, stubby and flat rocks (`set rockgen.boulder.aspect_spread 0` = old).
 Known: arch rib faceted; pinnacle tip and neck joints soft at `resolution_max` 128 (192 sharpens).
 
+### RG-9d: bedded rock class in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera bedded`; built 2026-11-27 on `wt/ecosystems`)
+
+Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b/RG-9c in the same launch).
+Scene: since RG-9d 19 class columns (eroded x -198..-132, sharp -110..-22, typology 0..154, tafoni 176, bedded 198; floor
+440 m); camera `bedded` (also `tafoni`, `typology`); hour 9, clear. Keys Z class, R seed, I info. Bedded = a slab-look block split
+into 4 beds of random hardness, soft beds recessed by up to 0.06 of the size (`beds`, `bed_recess`; Guess).
+1. Do the bedded rocks show horizontal layers, harder beds standing out as ledges over recessed softer ones? (yes/no)
+2. Do they read as layered sedimentary rock (sandstone/siltstone outcrop), not stacked separate slabs? (yes/no)
+3. No holes, slits or spikes along the bed lines? (yes/no)
+
 ### RG-9c: tafoni rock class in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera tafoni`; built 2026-11-27 on `wt/ecosystems`)
 
 Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b in the same launch).

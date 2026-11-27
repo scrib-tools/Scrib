@@ -299,6 +299,8 @@ static FIELDS: &[Field] = &[
     Field::F(&t::PIT_SIZE_SPREAD, |p| &mut p.pit_size_spread),
     Field::F(&t::PIT_SIDE_BIAS, |p| &mut p.pit_side_bias),
     Field::F(&t::PIT_TOP_COS, |p| &mut p.pit_top_cos),
+    Field::U(&t::BEDS, |p| &mut p.beds),
+    Field::F(&t::BED_RECESS, |p| &mut p.bed_recess),
     Field::U(&t::COLUMNS, |p| &mut p.columns),
     Field::F(&t::COLUMN_JITTER, |p| &mut p.column_jitter),
     Field::F(&t::COLUMN_GROOVE, |p| &mut p.column_groove),

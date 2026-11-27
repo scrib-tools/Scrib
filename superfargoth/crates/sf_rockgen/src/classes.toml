@@ -261,3 +261,24 @@ pit_density = 0.5
 pit_size = 0.12
 pit_side_bias = 0.9
 pit_size_spread = 0.25
+
+# RG-9d parameter class (rockgen.md "(e)"): bed bands, soft beds recessed between hard ones.
+
+[[class]]
+name = "bedded"
+family = "sharp"
+analogue = "bedded sandstone / siltstone outcrop block: square joints, hard beds stand out as ledges over recessed soft ones (differential erosion)"
+source = "Guess over slab (thicker, so 4 beds are 5 cells each at the base resolution; recess 2.4 cells at most)"
+tint = 1.0
+aspect = [0.7, 0.5]
+joint_sets = 3
+joint_jitter_deg = 6.0
+chips = 2
+chip_depth = 0.1
+chip_spread = 0.4
+rounding = 0.0
+weather_amp = 0.004
+weather_wavelength = 0.5
+weather_octaves = 2
+beds = 4
+bed_recess = 0.06

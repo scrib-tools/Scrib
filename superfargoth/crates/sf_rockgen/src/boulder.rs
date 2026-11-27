@@ -30,10 +30,16 @@ const MIN_ROUNDING_CELLS: f32 = 2.0;
 /// different block, not a chip (definition, not a look value: the look is `chip_depth`).
 // tunables: const (definition of a chip; the look value is chip_depth)
 const MAX_CHIP_FRACTION: f32 = 0.5;
+/// A bed's sides never move in by more than this fraction of the block's narrowest side support (definition of a
+/// recessed bed: past it the bed vanishes and the beds above float; the look value is `bed_recess`).
+// tunables: const (definition of a recessed bed; the look value is bed_recess)
+const MAX_BED_INSET_FRACTION: f32 = 0.5;
 /// Stream purpose (any distinct word): shape draws and noise lattice never share numbers.
 const SHAPE_STREAM: u64 = 0x5a4e_0001;
 /// Stream purpose of the per-rock proportions (its own stream: a spread change never reshuffles the shape draws).
 const ASPECT_STREAM: u64 = 0x5a4e_0002;
+/// Stream purpose of the bed hardnesses (its own stream: bedding a block never moves its joints or chips).
+const BED_STREAM: u64 = 0x5a4e_0004;
 
 /// One rock class's parameters. Defaults are the `rockgen.boulder.*` tunables; an adapter fills per-type values
 /// as data ([`crate::classes`] holds the viewer presets). Ratios are fractions of the rock's size.
@@ -62,6 +68,8 @@ pub struct BoulderParams {
     pub pit_size_spread: f32,
     pub pit_side_bias: f32,
     pub pit_top_cos: f32,
+    pub beds: u32,
+    pub bed_recess: f32,
     pub columns: u32,
     pub column_jitter: f32,
     pub column_groove: f32,
@@ -101,6 +109,8 @@ impl Default for BoulderParams {
             pit_size_spread: t::PIT_SIZE_SPREAD.default_value(),
             pit_side_bias: t::PIT_SIDE_BIAS.default_value(),
             pit_top_cos: t::PIT_TOP_COS.default_value(),
+            beds: t::BEDS.default_value(),
+            bed_recess: t::BED_RECESS.default_value(),
             columns: t::COLUMNS.default_value(),
             column_jitter: t::COLUMN_JITTER.default_value(),
             column_groove: t::COLUMN_GROOVE.default_value(),
@@ -159,6 +169,8 @@ impl BoulderParams {
             pit_size_spread: clamp_f(&t::PIT_SIZE_SPREAD, self.pit_size_spread),
             pit_side_bias: clamp_f(&t::PIT_SIDE_BIAS, self.pit_side_bias),
             pit_top_cos: clamp_f(&t::PIT_TOP_COS, self.pit_top_cos),
+            beds: clamp_u(&t::BEDS, self.beds),
+            bed_recess: clamp_f(&t::BED_RECESS, self.bed_recess),
             columns: clamp_u(&t::COLUMNS, self.columns),
             column_jitter: clamp_f(&t::COLUMN_JITTER, self.column_jitter),
             column_groove: clamp_f(&t::COLUMN_GROOVE, self.column_groove),
@@ -209,16 +221,31 @@ fn sign(x: f32) -> f32 {
     if x < 0.0 { -1.0 } else { 1.0 }
 }
 
-/// The boulder's solid (unit frame): a joint-set block cut by chips, or a column cluster (`columns` > 0) whose
-/// union is cut by the chips and its floor once ([`Solid::with_cap`]); then pits and weathering.
+/// The shape stream of a rock: the first draws go to its joint block or column cluster, then its chips.
+pub(crate) fn shape_stream(seed: u64) -> Stream {
+    Stream::new(seed, SHAPE_STREAM)
+}
+
+/// The bed hardness stream of a rock ([`bed_bands`]).
+pub(crate) fn bed_stream(seed: u64) -> Stream {
+    Stream::new(seed, BED_STREAM)
+}
+
+/// The rock's half extents in the unit frame, long to short (x long, z short): its spread aspect, sorted.
+pub(crate) fn unit_half(p: &BoulderParams, seed: u64) -> Vec3 {
+    let mut aspect = spread_aspect(p.aspect, p.aspect_spread, seed);
+    aspect.sort_by(|a, b| b.total_cmp(a));
+    Vec3::new(0.5, 0.5 * aspect[0], 0.5 * aspect[1]) * UNIT_LONG_AXIS
+}
+
+/// The boulder's solid (unit frame): a joint-set block cut by chips (`beds` ≥ 2: split into bed bands whose union
+/// the chips cut once), or a column cluster (`columns` > 0) whose union is cut by the chips and its floor once
+/// ([`Solid::with_cap`]); then pits and weathering.
 pub fn boulder_solid(params: &BoulderParams, seed: u64) -> Solid {
     let p = params.clamped();
     let voxel = p.voxel();
-    let mut rng = Stream::new(seed, SHAPE_STREAM);
-    // Half extents, long to short: x long, z short.
-    let mut aspect = spread_aspect(p.aspect, p.aspect_spread, seed);
-    aspect.sort_by(|a, b| b.total_cmp(a));
-    let half = Vec3::new(0.5, 0.5 * aspect[0], 0.5 * aspect[1]) * UNIT_LONG_AXIS;
+    let mut rng = shape_stream(seed);
+    let half = unit_half(&p, seed);
 
     let (mut pieces, mut cap, reach, ellipsoid) = if p.columns > 0 {
         let spec = ColumnSpec {
@@ -232,12 +259,18 @@ pub fn boulder_solid(params: &BoulderParams, seed: u64) -> Solid {
         let (pieces, cap, reach) = column_cluster(&spec, half, voxel, &mut rng);
         (pieces, cap, reach, reach)
     } else {
-        let (piece, reach) = joint_block(&p, half, &mut rng);
-        let ellipsoid = piece.ellipsoid.unwrap_or(reach);
-        (vec![piece], Vec::new(), reach, ellipsoid)
+        let (block, reach) = joint_block(&p, half, &mut rng);
+        let ellipsoid = block.ellipsoid.unwrap_or(reach);
+        let pieces = if p.beds >= 2 {
+            let mut beds = bed_stream(seed);
+            bed_bands(&block, bed_family_faces(&p), half.z, p.beds, p.bed_recess * UNIT_LONG_AXIS, &mut beds).0
+        } else {
+            vec![block]
+        };
+        (pieces, Vec::new(), reach, ellipsoid)
     };
-    // A block's chips are its own planes; a cluster's cut the union once (rounded across the columns).
-    let shared_chips = p.columns > 0;
+    // A block's chips are its own planes; a cluster's (columns, beds) cut the union once (rounded across it).
+    let shared_chips = p.columns > 0 || pieces.len() > 1;
     for _ in 0..p.chips {
         // Toward a random corner, weighted so the cut is symmetric relative to the extents.
         let corner = Vec3::new(sign(rng.signed()), sign(rng.signed()), sign(rng.signed()));
@@ -276,7 +309,7 @@ pub fn boulder_solid(params: &BoulderParams, seed: u64) -> Solid {
 
 /// The joint-set block (RG-1): three near-orthogonal families of near-parallel faces (fewer: the ellipsoid
 /// bounds the remaining axes), and the half-extent its solid can reach.
-fn joint_block(p: &BoulderParams, half: Vec3, rng: &mut Stream) -> (Piece, Vec3) {
+pub(crate) fn joint_block(p: &BoulderParams, half: Vec3, rng: &mut Stream) -> (Piece, Vec3) {
     let axes = [Vec3::X, Vec3::Y, Vec3::Z];
     let jointed = |k: usize| k + (p.joint_sets as usize) >= 3; // short axis (z) first
     let ellipsoid = Vec3::from_array([0, 1, 2].map(|k| if jointed(k) { half[k] * 3f32.sqrt() } else { half[k] }));
@@ -300,6 +333,49 @@ fn joint_block(p: &BoulderParams, half: Vec3, rng: &mut Stream) -> (Piece, Vec3)
         solid_reach[k] = solid_reach[k].min(face_reach);
     }
     (Piece { planes, ellipsoid: Some(ellipsoid), hard: Vec::new() }, solid_reach)
+}
+
+/// How many of [`joint_block`]'s planes, from the first, are the short-axis (z, bedding) family: it pushes that
+/// family's two faces first whenever it has any joint set.
+pub(crate) fn bed_family_faces(p: &BoulderParams) -> usize {
+    if p.joint_sets > 0 { 2 } else { 0 }
+}
+
+/// Bed bands (RG-9d; the `formations.rs` `Stack` band pattern on a block): `block` split along its short axis into
+/// `beds` bands of equal thickness over `[-half_z, half_z]` (the bottom and top bands keep the block's own faces
+/// beyond). Neighbours share their bed plane as a `hard` plane (exactly negated values, never rounded, so the union
+/// has no seam); each band draws a hardness `h` in [0, 1) and moves its side planes (every plane after the first
+/// `bed_faces`, the bedding family) in by `recess × (1 - h)`: a soft bed recessed between hard ones, a ledge per
+/// hard bed. All faces stay planes (the Lipschitz bound and the snap's planes are unchanged); the ellipsoid is not
+/// moved (with fewer than 3 joint sets the ellipsoid sides get no ledge). Returns the bands and their hardnesses,
+/// bottom first.
+pub(crate) fn bed_bands(block: &Piece, bed_faces: usize, half_z: f32, beds: u32, recess: f32, rng: &mut Stream) -> (Vec<Piece>, Vec<f32>) {
+    let beds = beds.max(1);
+    #[allow(clippy::cast_precision_loss)] // beds ≤ 12
+    let bed_z = |b: u32| -half_z + 2.0 * half_z * b as f32 / beds as f32;
+    // A band never loses more than this share of its narrowest side's support: past it the band would vanish and
+    // leave the beds above floating.
+    let narrowest = block.planes.iter().skip(bed_faces).map(|plane| plane.d).fold(f32::INFINITY, f32::min);
+    let max_inset = MAX_BED_INSET_FRACTION * narrowest;
+    let mut bands = Vec::new();
+    let mut hardness = Vec::new();
+    for b in 0..beds {
+        let h = rng.unit();
+        let inset = (recess * (1.0 - h)).min(max_inset);
+        let mut band = block.clone();
+        for plane in band.planes.iter_mut().skip(bed_faces) {
+            plane.d -= inset;
+        }
+        if b > 0 {
+            band.hard.push(Plane { n: Vec3::NEG_Z, d: -bed_z(b) });
+        }
+        if b + 1 < beds {
+            band.hard.push(Plane { n: Vec3::Z, d: bed_z(b + 1) });
+        }
+        bands.push(band);
+        hardness.push(h);
+    }
+    (bands, hardness)
 }
 
 /// Generates one boulder: the LOD chain, bounds and content hash. Deterministic in (`params`, `seed`).
