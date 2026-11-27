@@ -369,7 +369,7 @@ pub fn sky_occluded(medium: &WaterMediumUniform) -> bool {
 
 /// The light at the surface: Σ over the directional lights of `sf_water::sun_term` (illuminance ×
 /// linear colour, toward the light = the light's +Z).
-fn surface_sun<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a GlobalTransform)>) -> Vec3 {
+pub(crate) fn surface_sun<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a GlobalTransform)>) -> Vec3 {
     lights
         .map(|(l, t)| {
             let c = l.color.to_linear();
@@ -380,7 +380,7 @@ fn surface_sun<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a Globa
 
 /// The flat ambient that lights the camera's surfaces (`color × brightness`): the camera's own
 /// [`AmbientLight`], else the [`GlobalAmbientLight`] (Bevy's rule; `sf_atmos_bevy::view_ambient`).
-fn view_ambient(camera: Option<&AmbientLight>, global: Option<&GlobalAmbientLight>) -> Vec3 {
+pub(crate) fn view_ambient(camera: Option<&AmbientLight>, global: Option<&GlobalAmbientLight>) -> Vec3 {
     let (color, brightness) = match (camera, global) {
         (Some(a), _) => (a.color, a.brightness),
         (None, Some(g)) => (g.color, g.brightness),

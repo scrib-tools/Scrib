@@ -68,8 +68,21 @@ struct WaterParams {
     // The surface seen from below (U2, `medium.rs` `WaterBelow::slot`): (light at the surface the
     // medium in-scatters, before exposure; Snell + TIR on the back faces 0/1, `water.below`).
     below: vec4<f32>,
+    // Caustics from above (U5c, `caustics.rs` `WaterCausticsSlots`): (strength × the direct share
+    // s_dir; the body's own look caustics; planes drawn, 0 = off; 0).
+    caustics: vec4<f32>,
+    // (unit direction toward the key light; 0).
+    caustics2: vec4<f32>,
+    // (the flat sea's refracted direction t0; 0).
+    caustics3: vec4<f32>,
+    // (fade in m, fade start m, depth max m; 0).
+    caustics4: vec4<f32>,
+    // (view fade start m, view fade end m; 0, 0).
+    caustics5: vec4<f32>,
+    // Plane depths, m (plane k = caustics_depths[k / 4][k % 4]).
+    caustics_depths: array<vec4<f32>, 2>,
     // Optics table for the map, 3 vec4 per entry: (absorption, whitecaps), (scattering, contact
-    // depth), (roughness, shore foam, 0, 0).
+    // depth), (roughness, shore foam, caustics, 0).
     looks: array<vec4<f32>, 24>,
 }
 
@@ -669,4 +682,75 @@ fn snell(cos_i_in: f32) -> vec2<f32> {
 fn medium_at_infinity(absorption: vec3<f32>, scattering: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
     let sigma_t = max(absorption + scattering, vec3(MEDIUM_MIN_EXTINCTION));
     return max(scattering, vec3(0.0)) / sigma_t * light;
+}
+
+// Caustics (U5, `water-caustics.md` "Lookup" / "Apply"); the water draw applies them from above
+// (U5c), the underwater post from below (U5d). `sf_water::caustics::MIN_DESCENT`.
+// tunables: const (maths: a division guard on t.y, mirrors sf_water caustics MIN_DESCENT)
+const CAUSTICS_MIN_DESCENT: f32 = 1e-4;
+
+// `smoothstep` with a hard step where the edges meet (twin `sf_water::caustics` `smoothstep`).
+fn caustics_step(e0: f32, e1: f32, x: f32) -> f32 {
+    if e1 <= e0 {
+        return step(e0, x);
+    }
+    return smoothstep(e0, e1, x);
+}
+
+// The depth fade (twin `sf_water::caustics::fade`): `f` = (fade in, fade start, depth max).
+fn caustics_fade(d: f32, f: vec3<f32>) -> f32 {
+    return caustics_step(0.0, f.x, d) * (1.0 - caustics_step(f.y, f.z, d));
+}
+
+// The view-distance fade (twin `sf_water::caustics::view_fade`): `f` = (start, end).
+fn caustics_view_fade(distance: f32, f: vec2<f32>) -> f32 {
+    return 1.0 - caustics_step(f.x, f.y, distance);
+}
+
+// The receiver's uv in the caustics array (twin `sf_water::caustics::lookup_uv`): render-space
+// `xz` at depth `d`, the finest cascade's origin `phase` and tile `size`, the flat refracted `t0`,
+// the other cascades' slopes `grad_long` (∂η/∂x, ∂η/∂z).
+fn caustics_uv(xz: vec2<f32>, d: f32, phase: vec2<f32>, size: f32, t0: vec3<f32>, grad_long: vec2<f32>) -> vec2<f32> {
+    let sun_offset = t0.xz * (d / max(-t0.y, CAUSTICS_MIN_DESCENT));
+    let swell = grad_long * (d * (1.0 - 1.0 / WATER_IOR));
+    return fract((xz + phase - sun_offset - swell) / size);
+}
+
+// Which planes a receiver `d` deep reads (twin `sf_water::caustics::PlaneMix::at`): (lo, hi, t),
+// lo −1 = the surface (ratio 1); linear in d above the first plane, in log d between two, the
+// last plane alone past it. `depths` ascending, `planes` ≥ 1.
+fn caustics_mix(d: f32, d0: vec4<f32>, d1: vec4<f32>, planes: u32) -> vec3<f32> {
+    var depths = array<vec4<f32>, 2>(d0, d1);
+    let last = planes - 1u;
+    let first = depths[0][0];
+    if d <= first {
+        return vec3(-1.0, 0.0, clamp(d / first, 0.0, 1.0));
+    }
+    let deepest = depths[last / 4u][last % 4u];
+    if d >= deepest {
+        return vec3(f32(last), f32(last), 1.0);
+    }
+    var hi = last;
+    for (var k = 1u; k < planes; k++) {
+        if depths[k / 4u][k % 4u] >= d {
+            hi = k;
+            break;
+        }
+    }
+    let a = depths[(hi - 1u) / 4u][(hi - 1u) % 4u];
+    let b = depths[hi / 4u][hi % 4u];
+    return vec3(f32(hi - 1u), f32(hi), log(d / a) / log(b / a));
+}
+
+// The caustic ratio minus 1 at render-space `xz`, `d` below the surface (spec "Lookup"): the two
+// planes of `caustics_mix` blended (`PlaneMix::apply`), each read at `caustics_uv`.
+fn caustics_at(tex: texture_2d_array<f32>, s: sampler, xz: vec2<f32>, d: f32, phase: vec2<f32>, size: f32, t0: vec3<f32>, grad_long: vec2<f32>, d0: vec4<f32>, d1: vec4<f32>, planes: u32) -> f32 {
+    let uv = caustics_uv(xz, d, phase, size, t0, grad_long);
+    let pm = caustics_mix(d, d0, d1, planes);
+    var a = 1.0;
+    if pm.x >= 0.0 {
+        a = textureSampleLevel(tex, s, uv, i32(pm.x), 0.0).r;
+    }
+    let b = textureSampleLevel(tex, s, uv, i32(pm.y), 0.0).r;
+    return a + (b - a) * pm.z - 1.0;
 }

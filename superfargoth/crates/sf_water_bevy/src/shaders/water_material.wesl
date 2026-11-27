@@ -15,9 +15,12 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WATER_IOR, WaterParams, clipmap_xz, covered_by_finer, cascade_uv, cascade_scale, medium_at_infinity, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, medium_at_infinity, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
-import bevy_pbr::render::mesh_view_bindings::view;
+import bevy_pbr::render::mesh_view_bindings::{lights, view};
+@if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
+import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT;
+import bevy_pbr::render::shadows::fetch_directional_shadow;
 @if(WATER_RIVERNESS) import bevy_pbr::render::mesh_view_bindings::globals;
 @if(WATER_RIVERNESS) import bevy_pbr::render::utils::interleaved_gradient_noise;
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
@@ -41,6 +44,10 @@ import bevy_pbr::render::clustered_forward::{view_fragment_cluster_index, unpack
 @group(constants::MATERIAL_BIND_GROUP) @binding(112) var region_map: texture_2d<u32>;
 // Bed slope β (W-GERSTNER-DEPTH, `sf_water::ShoreField::encode_slope_r16f`), sampled with `shore_sampler`.
 @group(constants::MATERIAL_BIND_GROUP) @binding(113) var shore_bed: texture_2d<f32>;
+// The caustics array (U5b1, `caustics.rs`: one ratio layer per depth plane, R16Float) and its
+// repeat + linear sampler.
+@group(constants::MATERIAL_BIND_GROUP) @binding(114) var caustics_array: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(115) var caustics_sampler: sampler;
 
 struct WaterVertex {
     @location(0) position: vec3<f32>,
@@ -126,6 +133,7 @@ struct Look {
     contact: f32,
     roughness: f32,
     shore_foam: f32,
+    caustics: f32,
 }
 
 fn table_look(i: u32) -> Look {
@@ -133,22 +141,22 @@ fn table_look(i: u32) -> Look {
     let a = water.looks[j];
     let b = water.looks[j + 1u];
     let c = water.looks[j + 2u];
-    return Look(a.xyz, b.xyz, a.w, b.w, c.x, c.y);
+    return Look(a.xyz, b.xyz, a.w, b.w, c.x, c.y, c.z);
 }
 
 fn scaled(l: Look, w: f32) -> Look {
-    return Look(l.absorption * w, l.scattering * w, l.whitecaps * w, l.contact * w, l.roughness * w, l.shore_foam * w);
+    return Look(l.absorption * w, l.scattering * w, l.whitecaps * w, l.contact * w, l.roughness * w, l.shore_foam * w, l.caustics * w);
 }
 
 fn added(a: Look, b: Look) -> Look {
-    return Look(a.absorption + b.absorption, a.scattering + b.scattering, a.whitecaps + b.whitecaps, a.contact + b.contact, a.roughness + b.roughness, a.shore_foam + b.shore_foam);
+    return Look(a.absorption + b.absorption, a.scattering + b.scattering, a.whitecaps + b.whitecaps, a.contact + b.contact, a.roughness + b.roughness, a.shore_foam + b.shore_foam, a.caustics + b.caustics);
 }
 
 // The optics at render-space `xz`: the body's own, or the region map's entries blended
 // bilinearly between cell centres (water-adapter.md "Optics by region": the border blend).
 fn look_at(xz: vec2<f32>) -> Look {
     if water.regions.w < 0.5 {
-        return Look(water.absorption.rgb, water.scattering.rgb, water.foam.x, water.foam.y, water.foam.w, water.misc2.w);
+        return Look(water.absorption.rgb, water.scattering.rgb, water.foam.x, water.foam.y, water.foam.w, water.misc2.w, water.caustics.y);
     }
     let dims = vec2<i32>(textureDimensions(region_map));
     let g = (xz - water.regions.xy) * water.regions.z;
@@ -162,6 +170,77 @@ fn look_at(xz: vec2<f32>) -> Look {
         out = added(out, scaled(table_look(textureLoad(region_map, q, 0).r), w));
     }
     return out;
+}
+
+// The key light's directional light: the one toward `to_light` (`water.caustics2`, the CPU's
+// `sf_water::caustics::key_light`), as `sf_atmos_bevy`'s `sun_vis_march.wesl` finds the sun; none
+// (0xffffffff) when it is not among the view's lights.
+fn key_light_index(to_light: vec3<f32>) -> u32 {
+    var best = 0.999;
+    var li = 0xffffffffu;
+    for (var i = 0u; i < lights.n_directional_lights; i += 1u) {
+        let c = dot(lights.directional_lights[i].direction_to_light.xyz, to_light);
+        if c > best {
+            best = c;
+            li = i;
+        }
+    }
+    return li;
+}
+
+// The key light's visibility at receiver `r` (spec "Apply" `V_csm`): Bevy's cascaded shadow map
+// there (the receiver's own view z picks the cascade; `up` stands in for the bed's normal, which
+// only sets the bias), times the light's texture (the cloud shadow cookie, `pbr_lighting.wesl`'s
+// `LIGHT_TEXTURES` rule) where Bevy binds one.
+fn key_light_visibility(li: u32, r: vec3<f32>, frag: vec2<f32>) -> f32 {
+    var v = 1.0;
+    if (lights.directional_lights[li].flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+        let view_z = (view.view_from_world * vec4(r, 1.0)).z;
+        v = fetch_directional_shadow(li, vec4(r, 1.0), vec3(0.0, 1.0, 0.0), view_z, frag);
+    }
+    @if(LIGHT_TEXTURES) {
+        let decal = lights.directional_lights[li].decal_index;
+        if decal != 0xFFFFFFFFu {
+            let local = (clustered_decals.decals[decal].local_from_world * vec4(r, 1.0)).xyz;
+            let uv = local.xy * vec2(-0.5, 0.5) + 0.5;
+            if clustered_decals.decals[decal].tag != 0u || all(clamp(uv, vec2(0.0), vec2(1.0)) == uv) {
+                let image = clustered_decals.decals[decal].base_color_texture_index;
+                v *= textureSampleLevel(clustered_decal_textures[image], clustered_decal_sampler, uv - floor(uv), 0.0).r;
+            } else {
+                v = 0.0;
+            }
+        }
+    }
+    return v;
+}
+
+// The caustics factor on the scene behind the water at receiver `r` (U5c, spec "Apply" / "From
+// above"): `max(0, 1 + k (c − 1))`, `k` = strength × s_dir (CPU) × the look's caustics × the chop
+// scale × V_csm × the depth and view fades, `d` = the surface's height above `r`. The swell term
+// reads the pixel's own long-cascade slopes `s_long` (they vary over tens of metres; the receiver
+// lies within `depth_max` of the surface point): no extra taps. 1 where nothing applies.
+fn caustics_from_above(r: vec3<f32>, surface_y: f32, camera: vec3<f32>, look_caustics: f32, s_long: vec2<f32>, rpx: vec2<i32>) -> f32 {
+    let planes = u32(water.caustics.z);
+    let k0 = water.caustics.x * look_caustics * water.waves.y;
+    if planes == 0u || k0 <= 0.0 {
+        return 1.0;
+    }
+    let d = surface_y - r.y;
+    let fade = caustics_fade(d, water.caustics4.xyz) * caustics_view_fade(distance(camera, r), water.caustics5.xy);
+    if fade <= 0.0 {
+        return 1.0;
+    }
+    let li = key_light_index(water.caustics2.xyz);
+    if li == 0xffffffffu {
+        return 1.0;
+    }
+    let k = k0 * fade * key_light_visibility(li, r, vec2<f32>(rpx));
+    if k <= 0.0 {
+        return 1.0;
+    }
+    let f = u32(water.misc.x) - 1u;
+    let c = caustics_at(caustics_array, caustics_sampler, r.xz, d, cascade_phase(water, f), water.sizes[f], water.caustics3.xyz, s_long, water.caustics_depths[0], water.caustics_depths[1], planes);
+    return max(0.0, 1.0 + k * c);
 }
 
 // The environment-map specular `apply_pbr_lighting` added for `pbr` (pre-exposure), recomputed as
@@ -319,6 +398,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         }
     }
     var s = vec4(0.0);
+    // The longer cascades' slopes (all but the finest, which the caustics are drawn from): the
+    // swell term of the caustics lookup (U5c).
+    var s_long = vec2(0.0);
     var whitecap = 0.0;
     var lost = 0.0;
     let n_cascades = u32(water.misc.x);
@@ -330,7 +412,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         lost += smoothstep(0.0, 4.0, lod) * cascade_scale(c, nscales);
         for (var k = 0u; k < taps; k++) {
             let uv = cascade_uv(water, c, in.lagrangian + offsets[k]);
-            s += weights[k] * cascade_scale(c, nscales) * textureSampleLevel(slopes, wave_sampler, uv, i32(c), lod);
+            let tap = weights[k] * cascade_scale(c, nscales) * textureSampleLevel(slopes, wave_sampler, uv, i32(c), lod);
+            s += tap;
+            s_long += select(vec2(0.0), tap.xy, c + 1u < n_cascades);
             // Whitecaps from the long cascades only (the short ones fold constantly at chop scale).
             // (The displacement has no mips: foam fades out once it would alias.)
             whitecap += weights[k] * f32(c < 2u) * textureSampleLevel(displacement, wave_sampler, uv, i32(c), 0.0).w * scales.x * (1.0 - smoothstep(2.0, 5.0, lod));
@@ -390,7 +474,12 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         behind = textureLoad(snapshot_color, rpx, 0).rgb;
         path = path0;
         if depth > 0.0 {
-            path = distance(scene_point(vec2<f32>(rpx) + 0.5, depth), in.world_position.xyz);
+            let r = scene_point(vec2<f32>(rpx) + 0.5, depth);
+            path = distance(r, in.world_position.xyz);
+            // Caustics on the bed seen from above (U5c): the camera looks down through the front face.
+            if is_front {
+                behind *= caustics_from_above(r, in.world_position.y, camera, look.caustics, s_long, rpx);
+            }
         } else {
             path = 1e6;
         }

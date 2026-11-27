@@ -73,7 +73,7 @@ pub use rain::{WaterRain, WaterRainSettings, RAIN_CLOCK_WRAP_S, WATER_RAIN_RIPPL
 pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOXES, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
 pub use caustics::{
     CausticsArray, CausticsDims, CausticsFrame, CausticsGuard, CausticsUniform, WaterCausticsSettings, CAUSTICS, CAUSTICS_TUNABLES, MAX_CAUSTICS_PLANES, WATER_CAUSTICS, WATER_CAUSTICS_MARGIN_M,
-    WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES,
+    WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_STRENGTH, WaterCausticsSlots,
 };
 pub use lens::{LensUniform, WaterLens, WaterLensSettings, LENS, WATER_LENS};
 pub use medium::{
@@ -271,6 +271,8 @@ pub struct WaterLook {
     pub foam_threshold: f32,
     pub foam_gain: f32,
     pub foam_decay: f32,
+    /// Caustics scale on the bed (U5c, `WaterOptics::caustics`; 0 = none, 1 = physical).
+    pub caustics: f32,
 }
 
 impl Default for WaterLook {
@@ -293,11 +295,15 @@ impl WaterLook {
             foam_threshold: 0.35,
             foam_gain: 1.5,
             foam_decay: 2.5,
+            caustics: o.caustics,
         }
     }
 
+    /// The look's three entries in the optics table (`WaterParams::looks`, `water_material.wesl`
+    /// `table_look`).
+    #[must_use]
     fn table(&self) -> [Vec4; 3] {
-        [self.absorption.extend(self.whitecaps), self.scattering.extend(self.contact_depth), Vec4::new(self.roughness, self.shore_foam, 0.0, 0.0)]
+        [self.absorption.extend(self.whitecaps), self.scattering.extend(self.contact_depth), Vec4::new(self.roughness, self.shore_foam, self.caustics, 0.0)]
     }
 }
 
@@ -495,6 +501,11 @@ pub struct WaterImages {
     pub shore_bed: Handle<Image>,
     /// The optics map (`R8Uint`) or a 1×1 zero.
     pub regions: Handle<Image>,
+    /// The caustics array (U5b1 draws it, U5c reads it; `caustics::caustics_image`), sized by
+    /// `caustics::size_caustics`; a 1×1×1 stand-in of 1 while no tier draws caustics.
+    pub caustics: Handle<Image>,
+    /// Its size (`None`: the stand-in).
+    pub caustics_dims: Option<CausticsDims>,
     /// FFT grid of the wave images.
     pub resolution: usize,
     snapshot_size: UVec2,
@@ -543,7 +554,7 @@ impl Plugin for WaterPlugin {
             .add_systems(PreStartup, create_images)
             .add_systems(
                 PostUpdate,
-                (depth_usages, size_waves, follow_wind, upload_spectrum, upload_bakes, size_targets, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, drive).chain().in_set(WaterSystems::Drive),
+                (depth_usages, size_waves, follow_wind, upload_spectrum, upload_bakes, size_targets, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, drive).chain().in_set(WaterSystems::Drive),
             );
         medium::build(app);
         lens::build(app);
@@ -676,6 +687,8 @@ fn create_images(mut commands: Commands, mut images: ResMut<Assets<Image>>, qual
         shore: images.add(shore_image(1, 1, open_sea_texel())),
         shore_bed: images.add(bed_image(1, 1, beach_slope_texel(ShoreSettings::default().beach_slope))),
         regions: images.add(regions_image(1, 1, vec![0])),
+        caustics: images.add(caustics::caustics_image(None)),
+        caustics_dims: None,
         resolution: n,
         snapshot_size: UVec2::ONE,
         reflection_size: UVec2::ONE,
@@ -1021,6 +1034,8 @@ struct Shared<'a> {
     flow: [Vec4; 3],
     /// The surface seen from below (U2, `WaterBelow::slot`): (light rgb, on).
     below: Vec4,
+    /// Caustics from above this frame (U5c, [`WaterCausticsSlots`]; the body's look goes in per body).
+    caustics: WaterCausticsSlots,
 }
 
 /// Render-space XZ of world XZ `p` under the floating origin.
@@ -1068,6 +1083,7 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> Water
         looks[i * 3..i * 3 + 3].copy_from_slice(&l.table());
     }
     let shape = sw.map_or([Vec4::ZERO; 3], |w| surf_shape_slots(&w.surf));
+    let c = s.caustics.with_look(look.caustics);
     WaterParams {
         phase01: Vec4::new(phase[0].x, phase[0].y, phase[1].x, phase[1].y),
         phase23: Vec4::new(phase[2].x, phase[2].y, phase[3].x, phase[3].y),
@@ -1107,6 +1123,12 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> Water
         flow2: s.flow[1],
         flow3: s.flow[2],
         below: s.below,
+        caustics: c[0],
+        caustics2: c[1],
+        caustics3: c[2],
+        caustics4: c[3],
+        caustics5: c[4],
+        caustics_depths: [c[5], c[6]],
         shape: shape[0],
         shape2: shape[1],
         shape3: shape[2],
@@ -1156,7 +1178,7 @@ fn shore_waves_now(spectrum: &OceanSpectrum, settings: ShoreSettings, w: f32, ca
 #[allow(clippy::too_many_arguments, clippy::similar_names, clippy::type_complexity, clippy::too_many_lines)]
 fn drive(
     (frame, spectrum, look, clip, quality): (Res<WaterFrame>, Res<OceanSpectrum>, Res<WaterLook>, Res<ClipmapSettings>, Res<WaterQuality>),
-    (shore, regions, reflections, surf): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>),
+    (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),
     (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>), With<WaterCamera>>, Res<WaterGateSettings>),
     (rain_input, rain_settings, flow_settings, below): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<WaterBelow>),
     images: Option<Res<WaterImages>>,
@@ -1203,6 +1225,7 @@ fn drive(
         rain: rain::slots(frame.time, *rain_input, *rain_settings),
         flow: flow::slots(frame.time, &flow_settings),
         below: below.slot(),
+        caustics: *caustics,
     };
     let mut primary: Option<(u8, WaterParams)> = None;
     let mut any = false;
@@ -1240,6 +1263,7 @@ fn drive(
                 || e.shore != images.shore
                 || e.shore_bed != images.shore_bed
                 || e.regions != images.regions
+                || e.caustics != images.caustics
         });
         if stale && let Some(mut m) = materials.get_mut(&handle.0) {
             m.extension = WaterExt::new(&images, p).with_mesh(m.extension.mesh);

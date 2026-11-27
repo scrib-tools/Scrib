@@ -135,6 +135,16 @@ Reviewed against the code (U5-V, 2026-11-28): lookup signs, frame guard, sun sha
   `bind_quality` `WaterQuality`. Part `caustics` (`mw_game_core` `Part::Caustics`) maps to the switch as `Kind::Live(&[])`
   (`--off caustics` writes it off at `CommandLine`, the panel brings it back). Both tunables lists are in the devtools
   catalog. Tests: `caustics_switch_and_tunables_live`, `off_caustics_writes_its_live_switch_off`, the `perf.rs` flag test.
+- **As built U5c** (2026-11-28): the array is a main-world image now, `WaterImages::caustics` (`caustics_image`: every texel 1
+  until the raster runs, array view, repeat + linear; `size_caustics` follows the tier, the stand-in 1x1x1 on Low), which the
+  raster draws into by layer and the material binds at 114/115. `water_common.wesl` `caustics_at` / `caustics_uv` / `caustics_mix`
+  / `caustics_fade` / `caustics_view_fade` (twins of `lookup_uv`, `PlaneMix`, `fade`, `view_fade`); `water_material.wesl`
+  `caustics_from_above` on the front face. Changes vs above: `∇η_long` is the pixel's own surface point's long-cascade slopes
+  (no extra taps; the swell varies over tens of metres), `V_csm` × the light's cookie under `LIGHT_TEXTURES` (Bevy's rule
+  copied); slots in `WaterCausticsSlots` (`caustics_light`: `s_dir` from `surface_sun` and `view_ambient` + sky fill), new
+  tunable `water.caustics.strength`. Fixed a U5b1 bug: the raster took `fft.count - 1`, cascade 2 (16 m) on High, where the
+  FFT skips a swell cascade each frame; now the last layer. Tests: `caustics_slots_carry_the_frame`,
+  `look_carries_the_optics_caustics`, `caustics_image_follows_its_dims`, `caustics_apply_from_above_matches_its_rust_side`.
 
 ## Tunables
 

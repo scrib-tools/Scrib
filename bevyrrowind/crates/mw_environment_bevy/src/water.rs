@@ -249,12 +249,13 @@ fn bind_lens(app: &mut App) {
 fn bind_caustics(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     use sf_water::caustics::{DEPTH_MAX_M, DEPTH_MIN_M, FADE_IN_M, FADE_START_M, VIEW_FADE_END_M, VIEW_FADE_START_M};
-    use sf_water_bevy::{WaterCausticsSettings as C, WATER_CAUSTICS, WATER_CAUSTICS_MARGIN_M, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES};
+    use sf_water_bevy::{WaterCausticsSettings as C, WATER_CAUSTICS, WATER_CAUSTICS_MARGIN_M, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_STRENGTH};
     let _on = app.add_tunable(&WATER_CAUSTICS).bind_resource(|c: &mut C, v| c.enabled = v);
     app.add_feature_switch(&sf_water_bevy::CAUSTICS);
     let _planes = app.add_tunable(&WATER_CAUSTICS_PLANES).bind_resource(|c: &mut C, v| c.planes = v);
     let _clamp = app.add_tunable(&WATER_CAUSTICS_MAX_RATIO).bind_resource(|c: &mut C, v| c.max_ratio = v);
     let _margin = app.add_tunable(&WATER_CAUSTICS_MARGIN_M).bind_resource(|c: &mut C, v| c.margin_m = v);
+    let _strength = app.add_tunable(&WATER_CAUSTICS_STRENGTH).bind_resource(|c: &mut C, v| c.strength = v);
     let _min = app.add_tunable(&DEPTH_MIN_M).bind_resource(|c: &mut C, v| c.look.depth_min_m = v);
     let _max = app.add_tunable(&DEPTH_MAX_M).bind_resource(|c: &mut C, v| c.look.depth_max_m = v);
     let _in = app.add_tunable(&FADE_IN_M).bind_resource(|c: &mut C, v| c.look.fade_in_m = v);
@@ -795,6 +796,7 @@ mod tests {
             ("water.caustics.planes", "3"),
             ("water.caustics.max_ratio", "16"),
             ("water.caustics.margin_m", "2"),
+            ("water.caustics.strength", "1.5"),
             ("water.caustics.depth_min_m", "1"),
             ("water.caustics.depth_max_m", "10"),
             ("water.caustics.fade_in_m", "0.5"),
@@ -807,7 +809,7 @@ mod tests {
         app.update();
         let c = *app.world().resource::<C>();
         assert!(!c.enabled);
-        assert_eq!((c.planes, c.max_ratio, c.margin_m), (3, 16.0, 2.0));
+        assert_eq!((c.planes, c.max_ratio, c.margin_m, c.strength), (3, 16.0, 2.0, 1.5));
         let l = c.look;
         assert_eq!((l.depth_min_m, l.depth_max_m, l.fade_in_m, l.fade_start_m), (1.0, 10.0, 0.5, 5.0));
         assert_eq!((l.view_fade_start_m, l.view_fade_end_m), (40.0, 120.0));

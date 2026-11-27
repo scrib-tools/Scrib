@@ -98,3 +98,58 @@ fn caustics_uniform_carries_the_twins_quantities() {
     assert_eq!(u.flat.w, sf_water::caustics::MIN_DESCENT);
     assert_eq!([u.depths[0].x, u.depths[0].y, u.depths[0].z, u.depths[0].w], [f.depths[0], f.depths[1], f.depths[2], f.depths[3]]);
 }
+
+/// U5c: the water draw's slots are all zero (0 planes: no apply) without a frame; with one they
+/// carry strength × `s_dir`, the planes, the key light, the twin's `t0`, the fades and the plane
+/// depths, and each body puts its own look in slot 0's y.
+#[test]
+fn caustics_slots_carry_the_frame() {
+    use crate::WaterCausticsSlots;
+    let settings = WaterCausticsSettings { strength: 1.5, ..WaterCausticsSettings::default() };
+    assert_eq!(WaterCausticsSlots::new(None, &settings, 0.8), WaterCausticsSlots::default());
+    assert_eq!(WaterCausticsSlots::default().with_look(1.0)[0].z, 0.0, "off: 0 planes");
+    let frame = CausticsFrame::of(&settings, WaterQuality::High, &sky(0.8), 1).expect("noon");
+    let s = WaterCausticsSlots::new(Some(&frame), &settings, 0.8);
+    let l = settings.look;
+    assert!((s.0[0].x - 1.2).abs() < 1e-6, "strength x s_dir");
+    assert_eq!((s.0[0].y, s.0[0].z), (0.0, 4.0));
+    assert_eq!(s.0[1].truncate(), frame.to_sun);
+    assert_eq!(s.0[2].truncate(), flat_refracted(frame.to_sun));
+    assert_eq!(s.0[3].truncate(), Vec3::new(l.fade_in_m, l.fade_start_m, l.depth_max_m));
+    assert_eq!((s.0[4].x, s.0[4].y), (l.view_fade_start_m, l.view_fade_end_m));
+    let depths = plane_depths(4, l.depth_min_m, l.depth_max_m);
+    assert_eq!([s.0[5].x, s.0[5].y, s.0[5].z, s.0[5].w], [depths[0], depths[1], depths[2], depths[3]]);
+    assert_eq!(s.0[6], bevy_math::Vec4::ZERO, "unused planes");
+    let body = s.with_look(0.2);
+    assert_eq!(body[0].y, 0.2, "the body's look");
+    assert_eq!(s.with_look(-1.0)[0].y, 0.0, "no negative look");
+    assert_eq!(WaterCausticsSlots::new(Some(&frame), &settings, 2.0).0[0].x, 1.5, "s_dir at most 1");
+}
+
+/// U5c: `WaterLook` copies `WaterOptics::caustics` and packs it into the optics table's free `c.z`.
+#[test]
+fn look_carries_the_optics_caustics() {
+    let optics = sf_water::WaterOptics { caustics: 0.2, ..sf_water::WaterOptics::default() };
+    let look = crate::WaterLook::from_optics(&optics);
+    assert_eq!(look.caustics, 0.2);
+    assert_eq!(look.table()[2].z, 0.2);
+    assert_eq!(crate::WaterLook::default().caustics, sf_water::WaterOptics::default().caustics);
+}
+
+/// U5c: the array image the material binds is the frame's size (the stand-in 1×1×1 without one),
+/// every texel 1 (a flat bed before the first raster), an array view even with one layer, drawable.
+#[test]
+fn caustics_image_follows_its_dims() {
+    use bevy_render::render_resource::{TextureUsages, TextureViewDimension};
+    let one = crate::f16_bits(1.0).to_le_bytes();
+    for (dims, side, layers) in [(None, 1, 1), (Some(CausticsDims { planes: 4, grid: 256 }), 256, 4)] {
+        let image = crate::caustics::caustics_image(dims);
+        let size = image.texture_descriptor.size;
+        assert_eq!((size.width, size.height, size.depth_or_array_layers), (side, side, layers));
+        assert_eq!(image.texture_view_descriptor.as_ref().and_then(|v| v.dimension), Some(TextureViewDimension::D2Array));
+        assert!(image.texture_descriptor.usage.contains(TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST));
+        let data = image.data.as_ref().expect("filled");
+        assert_eq!(data.len(), 2 * (side * side * layers) as usize);
+        assert!(data.chunks(2).all(|t| t == one), "every texel 1");
+    }
+}

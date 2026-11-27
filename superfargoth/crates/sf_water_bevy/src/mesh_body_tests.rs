@@ -70,6 +70,7 @@ fn world() -> (World, Schedule) {
     world.init_resource::<WaterRainSettings>();
     world.init_resource::<crate::WaterFlowSettings>();
     world.init_resource::<crate::WaterBelow>();
+    world.init_resource::<crate::WaterCausticsSlots>();
     world.init_resource::<ClipmapSettings>();
     world.init_resource::<gate::WetTilesCache>();
     world.init_resource::<render::WaterRender>();

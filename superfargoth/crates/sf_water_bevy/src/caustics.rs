@@ -18,20 +18,21 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_app::App;
-use bevy_asset::{load_embedded_asset, Handle};
+use bevy_asset::{load_embedded_asset, Assets, Handle, RenderAssetUsages};
 use bevy_core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy_core_pipeline::FullscreenShader;
 use bevy_ecs::prelude::*;
-use bevy_light::DirectionalLight;
+use bevy_image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy_light::{AmbientLight, DirectionalLight, GlobalAmbientLight};
 use bevy_math::{UVec4, Vec3, Vec4};
 use bevy_render::diagnostic::RecordDiagnostics;
 use bevy_render::render_asset::RenderAssets;
 use bevy_render::render_resource::binding_types::{texture_2d, texture_2d_array, uniform_buffer};
 use bevy_render::render_resource::{
-    AddressMode, BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent, BlendFactor, BlendOperation, BlendState, CachedRenderPipelineId,
-    ColorTargetState, ColorWrites, Extent3d, FilterMode, FragmentState, LoadOp, Operations, PipelineCache, PrimitiveState, PrimitiveTopology, RenderPassColorAttachment,
-    RenderPassDescriptor, RenderPipelineDescriptor, Sampler, SamplerDescriptor, ShaderStages, ShaderType, StoreOp, TextureDescriptor, TextureDimension, TextureFormat,
-    TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension, UniformBuffer, VertexState,
+    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent, BlendFactor, BlendOperation, BlendState, CachedRenderPipelineId,
+    ColorTargetState, ColorWrites, Extent3d, FragmentState, LoadOp, Operations, PipelineCache, PrimitiveState, PrimitiveTopology, RenderPassColorAttachment,
+    RenderPassDescriptor, RenderPipelineDescriptor, Sampler, ShaderStages, ShaderType, StoreOp, TextureDescriptor, TextureDimension, TextureFormat,
+    TextureId, TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension, UniformBuffer, VertexState,
 };
 use bevy_render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy_render::texture::GpuImage;
@@ -39,11 +40,12 @@ use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, Re
 use bevy_shader::Shader;
 use bevy_transform::components::GlobalTransform;
 use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Lifetime, Scope, Source, Unit};
-use sf_water::caustics::{flat_refracted, key_light, plane_depths, CausticsSettings, MIN_DESCENT};
+use sf_water::caustics::{flat_refracted, key_light, plane_depths, sun_share, CausticsSettings, MIN_DESCENT};
 use sf_water::underwater::WATER_IOR;
 
+use crate::medium::{surface_sun, view_ambient};
 use crate::render::{WaterRender, WaterView};
-use crate::WaterQuality;
+use crate::{WaterCamera, WaterImages, WaterMediumSettings, WaterQuality};
 
 /// `water.caustics`: [`WaterCausticsSettings::enabled`], the caustics raster and its applies.
 pub const WATER_CAUSTICS: Def<bool> = def!(bool "water.caustics" = true)
@@ -88,9 +90,19 @@ pub const WATER_CAUSTICS_MARGIN_M: Def<f32> = def!(float "water.caustics.margin_
     .lifetime(Lifetime::Live)
     .group(Group::Water);
 
+/// `water.caustics.strength`: [`WaterCausticsSettings::strength`].
+pub const WATER_CAUSTICS_STRENGTH: Def<f32> = def!(float "water.caustics.strength" = 1.0)
+    .range(0.0, 3.0)
+    .unit(Unit::Ratio)
+    .help("Caustics: pattern strength on the bed (1 = physical: the direct light times the focus ratio; 0 = none)")
+    .source(Source::Industry("physics: direct irradiance x Wallace's area ratio (water-caustics.md Apply)"))
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Live)
+    .group(Group::Water);
+
 /// This module's tunables (the host registers and binds them, U5b2), with
 /// `sf_water::caustics::TUNABLES` (depths and fades).
-pub const CAUSTICS_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&WATER_CAUSTICS, &WATER_CAUSTICS_PLANES, &WATER_CAUSTICS_MAX_RATIO, &WATER_CAUSTICS_MARGIN_M];
+pub const CAUSTICS_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&WATER_CAUSTICS, &WATER_CAUSTICS_PLANES, &WATER_CAUSTICS_MAX_RATIO, &WATER_CAUSTICS_MARGIN_M, &WATER_CAUSTICS_STRENGTH];
 
 /// Most planes the uniform carries (`water_caustics.wesl` `depths`: two vec4).
 pub const MAX_CAUSTICS_PLANES: usize = 8; // tunables: const (capacity: the uniform's depth array)
@@ -110,6 +122,8 @@ pub struct WaterCausticsSettings {
     pub max_ratio: f32,
     /// The landing margin, m ([`WATER_CAUSTICS_MARGIN_M`]).
     pub margin_m: f32,
+    /// The applies' strength ([`WATER_CAUSTICS_STRENGTH`], 1 = physical).
+    pub strength: f32,
     /// Plane depths and fades (`sf_water::caustics`).
     pub look: CausticsSettings,
 }
@@ -121,6 +135,7 @@ impl Default for WaterCausticsSettings {
             planes: WATER_CAUSTICS_PLANES.default_value(),
             max_ratio: WATER_CAUSTICS_MAX_RATIO.default_value(),
             margin_m: WATER_CAUSTICS_MARGIN_M.default_value(),
+            strength: WATER_CAUSTICS_STRENGTH.default_value(),
             look: CausticsSettings::default(),
         }
     }
@@ -186,6 +201,103 @@ impl CausticsFrame {
         }
         Some(Self { to_sun, key, dims, depths, max_ratio: settings.max_ratio, margin_m: settings.margin_m, tick })
     }
+}
+
+/// The water draw's caustics slots (U5c, `WaterParams::caustics` to `caustics_depths`; main world,
+/// kept by [`caustics_light`] from the same [`CausticsFrame::of`] the render world draws): all
+/// zero (0 planes: no apply) while the raster is off.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct WaterCausticsSlots(pub [Vec4; 7]);
+
+impl WaterCausticsSlots {
+    /// The slots for `frame` (`None`: off), `s_dir` the direct share of the light
+    /// (`sf_water::caustics::sun_share`): (strength × `s_dir`, the body's look (per body,
+    /// [`Self::with_look`]), planes, 0), (toward the key light, 0), (`t0`, 0), (fade in, fade start,
+    /// depth max, 0), (view fade start, end, 0, 0), the plane depths.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn new(frame: Option<&CausticsFrame>, settings: &WaterCausticsSettings, s_dir: f32) -> Self {
+        let Some(f) = frame else { return Self::default() };
+        let l = &settings.look;
+        let d = f.depths;
+        Self([
+            Vec4::new(settings.strength.max(0.0) * s_dir.clamp(0.0, 1.0), 0.0, f.dims.planes as f32, 0.0),
+            f.to_sun.extend(0.0),
+            flat_refracted(f.to_sun).extend(0.0),
+            Vec4::new(l.fade_in_m, l.fade_start_m, l.depth_max_m, 0.0),
+            Vec4::new(l.view_fade_start_m, l.view_fade_end_m, 0.0, 0.0),
+            Vec4::new(d[0], d[1], d[2], d[3]),
+            Vec4::new(d[4], d[5], d[6], d[7]),
+        ])
+    }
+
+    /// The slots with a body's own [`crate::WaterLook::caustics`] in slot 0's y.
+    #[must_use]
+    pub fn with_look(self, caustics: f32) -> [Vec4; 7] {
+        let mut s = self.0;
+        s[0].y = caustics.max(0.0);
+        s
+    }
+}
+
+/// The caustics array image the material binds (U5c) and the raster draws into (U5b1): `dims`
+/// (`None`: a 1×1×1 stand-in), every texel 1 (a flat bed until the raster has run), a
+/// `texture_2d_array` view even with one layer, repeat + linear.
+#[must_use]
+pub fn caustics_image(dims: Option<CausticsDims>) -> Image {
+    let (side, layers) = dims.map_or((1, 1), |d| (d.grid, d.planes));
+    let one = crate::f16_bits(1.0).to_le_bytes();
+    let mut image = Image::new_fill(Extent3d { width: side, height: side, depth_or_array_layers: layers }, TextureDimension::D2, &one, CAUSTICS_FORMAT, RenderAssetUsages::RENDER_WORLD);
+    image.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT;
+    image.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..TextureViewDescriptor::default() });
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        ..ImageSamplerDescriptor::default()
+    });
+    image
+}
+
+/// Keeps [`WaterImages::caustics`] at this tier's [`CausticsDims`] while the switch is on (kept as
+/// it is while off, so a toggle re-makes nothing); the stand-in on Low.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn size_caustics(settings: Res<WaterCausticsSettings>, quality: Res<WaterQuality>, images: Option<ResMut<WaterImages>>, mut assets: ResMut<Assets<Image>>) {
+    let Some(mut images) = images else { return };
+    let dims = quality.caustics(settings.planes);
+    if (settings.enabled || dims.is_none()) && dims != images.caustics_dims {
+        images.caustics = assets.add(caustics_image(dims));
+        images.caustics_dims = dims;
+    }
+}
+
+/// Keeps [`WaterCausticsSlots`]: this frame's [`CausticsFrame::of`] (as the render world's
+/// `extract` makes it) and the direct share of the light, `sun_share(Σ sun_term, ambient + sky
+/// fill)`, the underwater post's inputs (`medium.rs` `UnderwaterUniform::new`).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn caustics_light(
+    (settings, quality, medium): (Res<WaterCausticsSettings>, Res<WaterQuality>, Res<WaterMediumSettings>),
+    lights: Query<(&DirectionalLight, &GlobalTransform)>,
+    global: Option<Res<GlobalAmbientLight>>,
+    cameras: Query<Option<&AmbientLight>, With<WaterCamera>>,
+    mut slots: ResMut<WaterCausticsSlots>,
+) {
+    let pairs = light_pairs(lights.iter());
+    let frame = CausticsFrame::of(&settings, *quality, &pairs, 0);
+    let sun = surface_sun(lights.iter());
+    let ambient = view_ambient(cameras.iter().next().flatten(), global.as_deref()) + sun * medium.sky_fill.max(0.0);
+    slots.set_if_neq(WaterCausticsSlots::new(frame.as_ref(), &settings, sun_share(sun, ambient)));
+}
+
+/// `(illuminance × linear colour, unit direction toward it)` per directional light (toward = its +Z).
+fn light_pairs<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a GlobalTransform)>) -> Vec<(Vec3, Vec3)> {
+    lights
+        .map(|(l, t)| {
+            let c = l.color.to_linear();
+            (Vec3::new(c.red, c.green, c.blue) * l.illuminance, t.rotation() * Vec3::Z)
+        })
+        .collect()
 }
 
 /// The margin in texels for a tile of `size` m on a `grid`² grid: `ceil(min(margin_m, size)·grid/size)`
@@ -256,7 +368,7 @@ impl CausticsUniform {
 }
 
 pub(crate) fn build(app: &mut App) {
-    app.init_resource::<WaterCausticsSettings>();
+    app.init_resource::<WaterCausticsSettings>().init_resource::<WaterCausticsSlots>();
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
     render_app
         .init_resource::<CausticsGpu>()
@@ -280,13 +392,7 @@ pub(crate) fn extract(
     mut tick: Local<u64>,
 ) {
     *tick += 1;
-    let lights: Vec<(Vec3, Vec3)> = lights
-        .iter()
-        .map(|(l, t)| {
-            let c = l.color.to_linear();
-            (Vec3::new(c.red, c.green, c.blue) * l.illuminance, t.rotation() * Vec3::Z)
-        })
-        .collect();
+    let lights = light_pairs(lights.iter());
     match CausticsFrame::of(&settings, **quality, &lights, *tick) {
         Some(frame) => commands.insert_resource(frame),
         None => commands.remove_resource::<CausticsFrame>(),
@@ -384,9 +490,9 @@ pub(crate) fn queue(pipeline: Option<Res<CausticsPipeline>>, cache: Res<Pipeline
     }
 }
 
-/// The targets of one size (re-made when the grid, the planes or the margin change).
+/// The targets of one size (re-made when the grid, the planes, the margin or the array image change).
 struct Targets {
-    key: (CausticsDims, u32),
+    key: (CausticsDims, u32, TextureId),
     margin: TextureView,
     layers: Vec<TextureView>,
     array: CausticsArray,
@@ -396,18 +502,20 @@ struct Targets {
 #[derive(Resource, Default)]
 pub(crate) struct CausticsGpu {
     targets: Option<Targets>,
-    sampler: Option<Sampler>,
     /// (raster, resolve) bind groups, vertices per plane, planes; `None`: nothing to draw.
     draw: Option<(BindGroup, BindGroup, u32, u32)>,
 }
 
 impl CausticsGpu {
-    fn targets(device: &RenderDevice, key: (CausticsDims, u32), sampler: &Sampler, depths: [f32; MAX_CAUSTICS_PLANES]) -> Targets {
-        let (dims, m) = key;
-        let texture = |label, side, layers| {
-            device.create_texture(&TextureDescriptor {
-                label: Some(label),
-                size: Extent3d { width: side, height: side, depth_or_array_layers: layers },
+    /// The margin target and one attachment view per layer of the array image (`WaterImages::caustics`,
+    /// which the material binds whole).
+    fn targets(device: &RenderDevice, key: (CausticsDims, u32, TextureId), image: &GpuImage, depths: [f32; MAX_CAUSTICS_PLANES]) -> Targets {
+        let (dims, m, _) = key;
+        let side = dims.grid + 2 * m;
+        let margin = device
+            .create_texture(&TextureDescriptor {
+                label: Some("water_caustics_margin"),
+                size: Extent3d { width: side, height: side, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: TextureDimension::D2,
@@ -415,12 +523,10 @@ impl CausticsGpu {
                 usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             })
-        };
-        let margin = texture("water_caustics_margin", dims.grid + 2 * m, 1).create_view(&TextureViewDescriptor::default());
-        let array = texture("water_caustics_array", dims.grid, dims.planes);
+            .create_view(&TextureViewDescriptor::default());
         let layers = (0..dims.planes)
             .map(|k| {
-                array.create_view(&TextureViewDescriptor {
+                image.texture.create_view(&TextureViewDescriptor {
                     label: Some("water_caustics_layer"),
                     dimension: Some(TextureViewDimension::D2),
                     base_array_layer: k,
@@ -429,15 +535,14 @@ impl CausticsGpu {
                 })
             })
             .collect();
-        let view = array.create_view(&TextureViewDescriptor { label: Some("water_caustics_array"), dimension: Some(TextureViewDimension::D2Array), ..TextureViewDescriptor::default() });
-        Targets { key, margin, layers, array: CausticsArray { view, sampler: sampler.clone(), dims, depths } }
+        Targets { key, margin, layers, array: CausticsArray { view: image.texture_view.clone(), sampler: image.sampler.clone(), dims, depths } }
     }
 }
 
 /// The targets (made on a size change), the uniform and both bind groups for this frame's
 /// [`CausticsFrame`]; the [`CausticsArray`] resource follows the targets. Nothing to draw while
-/// the frame is off, the wave images are missing or the FFT grid differs from the array's (a tier
-/// change not yet applied to the images).
+/// the frame is off, the wave images are missing, the FFT grid differs from the array's (a tier
+/// change not yet applied to the images) or the array image is not yet at the frame's size.
 #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
 pub(crate) fn prepare(
     mut commands: Commands,
@@ -451,39 +556,32 @@ pub(crate) fn prepare(
     mut gpu: ResMut<CausticsGpu>,
 ) {
     gpu.draw = None;
-    let ready = frame.as_deref().filter(|f| state.active && state.fft.count > 0 && state.fft.n == f.dims.grid);
+    let ready = frame.as_deref().filter(|f| state.active && state.layers > 0 && state.fft.n == f.dims.grid);
     let (Some(frame), Some(p), Some(ids)) = (ready, pipeline, state.images) else {
         if gpu.targets.take().is_some() {
             commands.remove_resource::<CausticsArray>();
         }
         return;
     };
-    let (Some(disp), Some(slopes)) = (images.get(ids.displacement), images.get(ids.slopes)) else { return };
-    let layer = state.fft.count - 1;
+    let (Some(disp), Some(slopes), Some(image)) = (images.get(ids.displacement), images.get(ids.slopes), images.get(ids.caustics)) else { return };
+    let size = image.texture_descriptor.size;
+    if size.width != frame.dims.grid || size.depth_or_array_layers != frame.dims.planes {
+        return;
+    }
+    // The finest drawn cascade: the last layer (`WaterRender::layers`; `fft.count` drops the swell
+    // cascade High skips this frame, so it is not an index).
+    let layer = state.layers - 1;
     let size = state.fft.sizes[layer as usize];
     let uniform = CausticsUniform::new(frame, layer, size);
-    let key = (frame.dims, uniform.grid.y);
+    let key = (frame.dims, uniform.grid.y, image.texture.id());
     if gpu.targets.as_ref().is_none_or(|t| t.key != key || t.array.depths.map(f32::to_bits) != frame.depths.map(f32::to_bits)) {
-        let sampler = gpu
-            .sampler
-            .get_or_insert_with(|| {
-                device.create_sampler(&SamplerDescriptor {
-                    label: Some("water_caustics"),
-                    address_mode_u: AddressMode::Repeat,
-                    address_mode_v: AddressMode::Repeat,
-                    mag_filter: FilterMode::Linear,
-                    min_filter: FilterMode::Linear,
-                    ..SamplerDescriptor::default()
-                })
-            })
-            .clone();
         let targets = match gpu.targets.take() {
             // Depths alone changed: same textures, new depths for the receivers.
             Some(mut t) if t.key == key => {
                 t.array.depths = frame.depths;
                 t
             }
-            _ => CausticsGpu::targets(&device, key, &sampler, frame.depths),
+            _ => CausticsGpu::targets(&device, key, image, frame.depths),
         };
         commands.insert_resource(targets.array.clone());
         gpu.targets = Some(targets);

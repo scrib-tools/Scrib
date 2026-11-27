@@ -105,7 +105,7 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 21] = [
+    let jobs: [(&str, &[&str]); 22] = [
         ("sf_water_bevy::shaders::water_caustics", &[]),
         ("sf_water_bevy::shaders::water_caustics", &["RESOLVE"]),
         ("sf_water_bevy::shaders::water_lens", &[]),
@@ -122,6 +122,7 @@ fn water_shaders_compile() {
         ("sf_water_bevy::shaders::water_material", &["ENVIRONMENT_MAP"]),
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH"]),
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "ENVIRONMENT_MAP"]),
+        ("sf_water_bevy::shaders::water_material", &["CLUSTERED_DECALS_ARE_USABLE", "LIGHT_TEXTURES"]),
         ("sf_water_bevy::shaders::water_underwater", &[]),
         ("sf_water_bevy::shaders::water_underwater", &["MULTISAMPLED"]),
         ("sf_water_bevy::shaders::water_underwater", &["DUAL_SOURCE_BLENDING"]),
@@ -939,4 +940,65 @@ fn caustics_pass_matches_its_rust_side() {
     ] {
         assert!(rust.contains(line), "caustics.rs: {line}");
     }
+}
+
+/// U5c: the water draw applies the caustics from above. The material binds the array at 114 (a
+/// `texture_2d_array`) and its sampler at 115, as `WaterExt` declares; the WGSL lookup is the twin
+/// of `sf_water::caustics` line by line (`lookup_uv`, `PlaneMix::at` / `apply`, `fade`,
+/// `view_fade`, the hard step where the edges meet); the apply multiplies the refracted scene on the
+/// front face only, by `max(0, 1 + k (c − 1))` with the CSM at the receiver's own view z, on the key
+/// light found by direction; the raster draws the finest cascade (the last layer, not `fft.count`).
+#[test]
+fn caustics_apply_from_above_matches_its_rust_side() {
+    let wgsl = compile("sf_water_bevy::shaders::water_material", &[]).expect("compiles");
+    let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+    let global = |binding: u32| {
+        module.global_variables.iter().find_map(|(_, g)| (g.binding.as_ref().is_some_and(|b| b.group == 3 && b.binding == binding)).then(|| module.types[g.ty].inner.clone()))
+    };
+    assert!(matches!(global(114), Some(naga::TypeInner::Image { dim: naga::ImageDimension::D2, arrayed: true, .. })), "caustics array at 114");
+    assert!(matches!(global(115), Some(naga::TypeInner::Sampler { comparison: false })), "its sampler at 115");
+
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let common = read("src/shaders/water_common.wesl");
+    for line in [
+        // `lookup_uv`.
+        "let sun_offset = t0.xz * (d / max(-t0.y, CAUSTICS_MIN_DESCENT));",
+        "let swell = grad_long * (d * (1.0 - 1.0 / WATER_IOR));",
+        "return fract((xz + phase - sun_offset - swell) / size);",
+        // `PlaneMix::at`: linear above the first plane, the last alone past it, log between two.
+        "return vec3(-1.0, 0.0, clamp(d / first, 0.0, 1.0));",
+        "return vec3(f32(last), f32(last), 1.0);",
+        "return vec3(f32(hi - 1u), f32(hi), log(d / a) / log(b / a));",
+        // `PlaneMix::apply` (1 stands in for the surface), minus 1.
+        "return a + (b - a) * pm.z - 1.0;",
+        // `fade`, `view_fade` and the twin's `smoothstep`.
+        "return caustics_step(0.0, f.x, d) * (1.0 - caustics_step(f.y, f.z, d));",
+        "return 1.0 - caustics_step(f.x, f.y, distance);",
+        "if e1 <= e0 {\n        return step(e0, x);",
+        "const CAUSTICS_MIN_DESCENT: f32 = 1e-4;",
+    ] {
+        assert!(common.contains(line), "water_common.wesl: {line}");
+    }
+    assert_eq!(sf_water::caustics::MIN_DESCENT.to_bits(), 1e-4_f32.to_bits(), "CAUSTICS_MIN_DESCENT mirrors the twin");
+    let material = read("src/shaders/water_material.wesl");
+    for line in [
+        "if is_front {\n                behind *= caustics_from_above(r, in.world_position.y, camera, look.caustics, s_long, rpx);",
+        "let k0 = water.caustics.x * look_caustics * water.waves.y;",
+        "let d = surface_y - r.y;",
+        "let view_z = (view.view_from_world * vec4(r, 1.0)).z;",
+        "v = fetch_directional_shadow(li, vec4(r, 1.0), vec3(0.0, 1.0, 0.0), view_z, frag);",
+        "let c = dot(lights.directional_lights[i].direction_to_light.xyz, to_light);",
+        "let f = u32(water.misc.x) - 1u;",
+        "return max(0.0, 1.0 + k * c);",
+        "s_long += select(vec2(0.0), tap.xy, c + 1u < n_cascades);",
+        "return Look(a.xyz, b.xyz, a.w, b.w, c.x, c.y, c.z);",
+    ] {
+        assert!(material.contains(line), "water_material.wesl: {line}");
+    }
+    let rust = read("src/material.rs");
+    assert!(rust.contains("#[texture(114, dimension = \"2d_array\")]\n    #[sampler(115)]\n    pub caustics: Handle<Image>,"), "material.rs: the binding");
+    let pass = read("src/caustics.rs");
+    assert!(pass.contains("let layer = state.layers - 1;"), "caustics.rs: the finest cascade");
+    let snapshot = read("src/shaders/water_snapshot.wesl");
+    assert!(snapshot.contains("before the sky, clouds and fog"), "the snapshot header says when it is taken");
 }

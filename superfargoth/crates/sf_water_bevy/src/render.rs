@@ -94,6 +94,7 @@ pub(crate) struct ImageIds {
     reflection: AssetId<Image>,
     shore: AssetId<Image>,
     shore_bed: AssetId<Image>,
+    pub(crate) caustics: AssetId<Image>,
 }
 
 impl ImageIds {
@@ -108,6 +109,7 @@ impl ImageIds {
             reflection: i.reflection.id(),
             shore: i.shore.id(),
             shore_bed: i.shore_bed.id(),
+            caustics: i.caustics.id(),
         }
     }
 }
