@@ -41,7 +41,7 @@ fn asset() -> Arc<AnimAsset> {
     let skeleton = biped();
     let clip = walk_clip(&skeleton);
     let ron = r#"(
-        params: [(name: "moving", kind: Bool(false)), (name: "on_ground", kind: Bool(true)), (name: "jumping", kind: Bool(false))],
+        params: [(name: "moving", kind: Bool(false)), (name: "on_ground", kind: Bool(true)), (name: "jumping", kind: Bool(false)), (name: "swimming", kind: Bool(false))],
         clips: {"walk": (source: "walk"), "traverse.mantle.waist": (source: "climb"),
                 "attack.sword_1h.light1": (source: "a1"), "attack.sword_1h.light1_rec": (source: "a1r"),
                 "seat.chair.b48.enter.front": (source: "se"), "seat.chair.b48.exit.front": (source: "sx")},
@@ -315,6 +315,34 @@ fn a_jump_flags_jumping_with_the_launch_and_clears_on_touchdown() {
     println!("jump: launch frame {launch}, touchdown frame {land}");
     assert!(frames[launch..land].iter().all(|f| f.jumping && !f.on_ground), "JUMP, never FALL, in the air");
     assert!(frames[land..].iter().all(|f| f.on_ground && !f.jumping), "grounded after touchdown");
+}
+
+/// SW-6 (swimming.md): the graph's `swimming` reads true the tick the body is in `Swim`, and
+/// false again back on `Ground`.
+#[test]
+fn the_graph_swims_with_the_body() {
+    use sf_controller::MoverMode;
+    let (mut app, player) = app(60);
+    app.add_systems(PostUpdate, avatar::feed::<Statics>);
+    let animator = app.world_mut().spawn((Animator::new(asset()), Transform::default())).id();
+    let mut feed = PlayerFeed::default();
+    feed.animator = Some(animator);
+    app.world_mut().entity_mut(player).insert((PlayerBody, feed));
+    for _ in 0..30 {
+        app.update();
+    }
+    let swimming = |app: &App| {
+        let a = app.world().get::<Animator>(animator).unwrap();
+        a.instance.params.get(a.param(mw_graphs::build::params::SWIMMING).expect("param"))[0] > 0.5
+    };
+    let set_mode = |app: &mut App, mode: MoverMode| app.world_mut().get_mut::<ActionBody>(player).unwrap().loco.mode = mode;
+    assert!(!swimming(&app), "dry on land");
+    set_mode(&mut app, MoverMode::Swim { surface: 1.0 });
+    app.update();
+    assert!(swimming(&app), "swims the tick the body is in Swim");
+    set_mode(&mut app, MoverMode::Ground);
+    app.update();
+    assert!(!swimming(&app), "dry again back on Ground");
 }
 
 /// A Clip move's chain (attack, then recovery): each slot plays from the chain progress minus

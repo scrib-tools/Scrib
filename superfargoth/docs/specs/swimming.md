@@ -279,6 +279,9 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
     `sneak_toggle_clears_in_water_and_holds_there` (`tests.rs`).
 - **SW-6** graph hook, `mw_player_bevy/src/avatar.rs` (+ `tests_avatar.rs`): `swimming` set from the mode. Test: the
   player's graph reads `swimming == true` the tick its body is in `Swim`, false back on `Ground`.
+  - *As built (2026-11-27):* `avatar.rs` `feed` sets `gp::SWIMMING` from `matches!(loco.mode, MoverMode::Swim { .. })`
+    beside `on_ground`, every frame. Test `the_graph_swims_with_the_body` (`tests_avatar.rs`; its test graph gained the
+    `swimming` param): dry on land, true the tick after the mode is set to `Swim`, false the tick after `Ground`.
 - **SW-7** breath rule, `sf_water/src/breath.rs` + `breath_tests.rs` + `lib.rs` mod/TUNABLES. Exact tests: hold 20 s at
   `dt = 1/64` s (binary-exact, so tick counts are exact in f32): no damage for 1279 ticks, tick 1280 (where `left_s`
   reaches 0) returns `3 / 64`, every later tick too; refill 2 s from 0: full after 128 ticks, half after 64; refill 0:
