@@ -8,6 +8,9 @@
 pub mod body_mesh;
 #[cfg(test)]
 mod body_mesh_tests;
+pub mod breath;
+#[cfg(test)]
+mod breath_tests;
 pub mod buoyancy;
 #[cfg(test)]
 mod buoyancy_tests;
@@ -41,6 +44,7 @@ mod wet_tiles_tests;
 mod tests;
 
 pub use body_mesh::{BodyAabb, BodyMesh, LakeMeshParams, RiverMeshParams, RiverSample, lake_mesh, river_mesh, river_samples};
+pub use breath::{Breath, BreathInput, BreathParams};
 pub use joins::{Join, JoinEnd, JoinLake, JoinRiver, JoinSettings, JoinStart, resolve as resolve_joins};
 pub use medium::{CameraMedium, MediumCues, MediumState, NearPlane, optics_index_at};
 pub use query::{
@@ -86,6 +90,10 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &shore::SURF_FOAM_SWASH_RESIDUE_RAD,
     &shore::SURF_FOAM_SWASH_SPREAD,
     &shore::SHORE_FOAM_FULL_BREAKING,
+    &breath::HOLD_S,
+    &breath::REFILL_S,
+    &breath::DAMAGE_PER_S,
+    &breath::SUBMERGED_FRACTION,
 ];
 
 /// Default CPU twin grid (water.md: 64²).

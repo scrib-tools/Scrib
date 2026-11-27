@@ -288,6 +288,11 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
   full in one tick; water breathing submerged: no countdown, no damage; knocked out with the feet in water (not
   submerged): `left_s` 0 and `3 / 64` that tick; `submerged`: depth 2.0 of a 1.8 m capsule at 1.1 -> true, 1.95 ->
   false (clear of the f32 edge at 1.98); `hold_s` lowered below `left_s` clamps.
+  - *As built (2026-11-27):* `sf_water/src/breath.rs` (`BreathParams`, `Breath { left_s }` with `full`/`is_full`,
+    `BreathInput`, `submerged`, `step`; four `swim.breath.*` Defs in `breath::TUNABLES` and the crate's `TUNABLES`).
+    `step` order: water breathing refills and never damages (even knocked out), else knocked out in water empties at
+    once with damage, else submerged counts down and damages from the tick it is 0, else refills. 8 tests in
+    `breath_tests.rs`. Not wired yet (SW-8 registers the keys in the game's table).
 - **SW-8** breath system, `mw_environment_bevy/src/breath.rs` (+ `lib`/`water::add` wiring, manifest: `sf_stats_bevy`,
   `sf_effects_bevy`, `mw_effects` if not reachable already; `deny`, `hakari`, `bevy_variants`). Test (headless, the
   float/swim test water): an action body with `Stats` (health 100) held 3 m under a lake loses `3 x (t - 20)` health
