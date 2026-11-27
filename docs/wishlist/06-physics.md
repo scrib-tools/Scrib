@@ -86,7 +86,7 @@ only, so all external claims are U** (not read in full).
 |---|---|---|---|---|---|---|---|
 | CPU water query shared by gameplay and render, currents | Crest, UE | built | `sf/sf_water/src/query.rs` | V | interior pools not in the query | S | |
 | Surface swimming and wading in currents | all | partial | `mw/mw_environment_bevy/src/swim.rs`, `MoverMode::Swim` | V | owner: no swim animation (WA-16); interiors | M | 05 |
-| Diving, breath, drowning, underwater movement | TotK, AC, KCD2 | missing | | V/D | swimmer stays at float depth | M | 3.6 |
+| Diving, breath, drowning, underwater movement | TotK, AC, KCD2 | specced | ROADMAP 3.6 | V/D | swimmer stays at float depth | M | 3.7 |
 | Underwater view | all | partial | `water_underwater.wesl`, `sf_water_bevy/src/medium.rs` | V | surface from below, waterline polish, caustics, shafts (U2, U4-U6) | M | 02 |
 | Buoyancy: floating items, corpses, boats | Sea of Thieves, RDR2 | specced | `water.md` "Buoyancy" (pontoons, W6; ROADMAP 3.7) | V (no force or pontoon code) | everything sinks or ignores water | M | |
 | Bodies disturb water: wakes, rings, splashes | Crimson Desert, RDR2 | specced | FL wading rings, dynamic ripples (W5) | D/V (only rain ripples found) | | M | 02 |
@@ -96,7 +96,7 @@ only, so all external claims are U** (not read in full).
 
 | Feature | Best in class | Status | Where | Ev | Gap | Size | Depends on |
 |---|---|---|---|---|---|---|---|
-| Fall damage | all | missing | `sf_action` computes landing speed; no damage found | V | falls are free | S | 08 |
+| Fall damage | all | specced | action.md Air row; `sf_action` computes landing speed, no damage found | V | falls are free | S | 08 |
 | Levitation, slow fall, water walking, water breathing effects | Morrowind | missing | effect records only (`mw_effects/src/mgef.rs`) | V | no movement effect | M | 08, 09 |
 | Replicated physics (host simulates, clients interpolate) | The Finals | specced | `net.md` replication table, N5 | D | no `sf_net` | L | 15 |
 
