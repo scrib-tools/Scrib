@@ -448,7 +448,7 @@ fn underwater_post_is_gated_on_the_medium() {
     }
     let medium = std::fs::read_to_string(PathBuf::from(CRATE).join("src/medium.rs")).expect("source");
     assert!(medium.contains("if post_on(&settings, &uniform) {"), "the extract does not gate on post_on");
-    assert!(medium.contains("e.insert(UnderwaterUniform::new(m, &look, sun, ambient, &settings, eye.y));"), "no uniform for the post");
+    assert!(medium.contains("e.insert(UnderwaterUniform::new(m, &look, sun, ambient, &settings, eye.y).with_quality(**quality));"), "no uniform for the post");
     assert!(medium.contains("if sky_occluded(&uniform) {\n                e.insert(SkyOccluded);\n            } else {\n                e.remove::<SkyOccluded>();"), "the sky gate does not follow the state");
     assert!(medium.contains("e.remove::<(UnderwaterUniform, SkyOccluded, crate::render::UnderwaterBindings)>();"), "the post is not removed when the camera surfaces");
     let render = std::fs::read_to_string(PathBuf::from(CRATE).join("src/render.rs")).expect("source");
@@ -650,7 +650,7 @@ fn waterline_grid_and_post_match_their_rust_side() {
         assert!(e.trim_start().split('\n').nth(1).is_some_and(|l| l.trim() == "let f = fog(in);"), "{entry} does not take the fog first (uniform control flow)");
     }
     let blend = post.split("fn underwater(").nth(1).expect("the post");
-    assert!(blend.contains("let inscatter = f.inscatter * f.under;") && blend.contains("mix(vec3(1.0), f.transmittance, f.under)"), "the fog is not weighted by the line");
+    assert!(blend.contains("let fog_in = f.inscatter * f.under;") && blend.contains("mix(vec3(1.0), f.transmittance, f.under)"), "the fog is not weighted by the line");
     for (name, value) in [("LINE_WHOLE", crate::LINE_WHOLE), ("LINE_GRID", crate::LINE_GRID), ("LINE_FLAT", crate::LINE_FLAT)] {
         assert!(post.contains(&format!("const {name}: f32 = {value:?};")), "{name} differs from medium.rs");
     }
@@ -690,7 +690,7 @@ fn replace_pass_matches_its_rust_side() {
     let fog = post.split("fn fog(").nth(1).expect("the fog");
     assert!(fog.contains("if medium.line.x != LINE_WHOLE {") && fog.contains("d = t0 + fog_distance(scene_d - t0, s, dir.y);"), "the exit is not on split views only");
     let replace = post.split("fn underwater_replace(").nth(1).expect("the replace pass");
-    assert!(replace.contains("if snapshot_args[1] > 0u && from_snapshot(") && replace.contains("return vec4(mix(live.rgb, fogged, f.under), live.a);"), "not mix(live, fogged, under) from the drawn snapshot");
+    assert!(replace.contains("if snapshot_args[1] > 0u && from_snapshot(") && replace.contains("let c = mix(above, fogged, f.under);"), "not mix(live, fogged, under) from the drawn snapshot");
     let gate = read("src/shaders/water_gate.wesl");
     assert!(gate.contains("args[1] = k;") && crate::render::GATE_ARGS_SNAPSHOT == 0, "the snapshot's instance count is not at args[1]");
 
@@ -740,4 +740,55 @@ fn split_camera_uniform_carries_the_waterline() {
     assert_eq!(sized.grid.y, 32.0);
     assert_eq!(sized.grid.z, 1.0 / 63.0);
     assert_eq!(sized.grid.w, 1.0 / 31.0);
+}
+
+/// U4c: the meniscus. The shader's `meniscus_weight` and `refract_offset` are the twins of
+/// `sf_water::waterline`'s; the film is mixed over the result on both paths (as a blend on the
+/// blend path: in-scatter mixed toward the film, transmittance scaled by 1 - w), the refraction only
+/// on the replace path, read filtered from the live colour away from the line; the uniform carries
+/// the settings and the water quality tier zeroes the refraction below High.
+#[test]
+#[allow(clippy::float_cmp)] // exact: copies of the settings
+fn meniscus_film_and_refraction_match_their_rust_side() {
+    use crate::{UnderwaterUniform, WaterLook, WaterMedium, WaterMediumSettings, WaterQuality};
+    use bevy_math::Vec3;
+    use bevy_render::render_resource::{BindingType, TextureSampleType};
+    use sf_water::{MediumState, WaterKind};
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let post = read("src/shaders/water_underwater.wesl");
+    let body = |name: &str| {
+        let b = post.split(&format!("fn {name}(")).nth(1).unwrap_or_else(|| panic!("no {name} twin"));
+        b[..b.find("\n}\n").expect("end")].to_string()
+    };
+    let weight = body("meniscus_weight");
+    assert!(weight.contains("if w <= 0.0 {") && weight.contains("return (1.0 - smoothstep(0.0, w, abs(d_px))) * strength;"), "not sf_water::meniscus_weight");
+    let offset = body("refract_offset");
+    assert!(offset.contains("if !(d_px > 0.0 && d_px < band) {") && offset.contains("let k = 1.0 - d_px / band;") && offset.contains("return px * k * k;"), "not sf_water::refract_offset");
+    let fog = body("fog");
+    assert!(fog.contains("out.film_w = meniscus_weight(d_px, medium.meniscus.x, medium.meniscus.y);"), "the film is not weighted from the line");
+    assert!(fog.contains("mix(vec3(1.0), albedo, medium.meniscus.z)") && fog.contains("(medium.ambient.rgb + medium.sun.rgb) * view.exposure"), "the film is not the light at the surface, tinted");
+    assert!(fog.contains("out.refract = grad / grad_len * refract_offset(d_px, medium.refract.y, medium.refract.x);"), "the refraction does not move away from the line");
+    let blend = body("underwater");
+    assert!(blend.contains("let inscatter = mix(fog_in, f.film, f.film_w);") && blend.contains("let transmittance = fog_t * (1.0 - f.film_w);"), "the blend path has no film");
+    assert!(!blend.contains("f.refract"), "the blend path cannot read the source");
+    let replace = body("underwater_replace");
+    assert!(replace.contains("textureSampleLevel(live_colour, grid_sampler, uv, 0.0)") && replace.contains("(in.position.xy + f.refract) / view.viewport.zw"), "no refracted read");
+    assert!(replace.contains("return vec4(mix(c, f.film, f.film_w), live.a);"), "the replace path has no film");
+    let layout = crate::render::underwater_replace_layout();
+    assert!(matches!(layout.entries[5].ty, BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, .. }), "the live colour is not filterable");
+
+    let settings = WaterMediumSettings { meniscus_px: 4.0, film_strength: 0.6, film_tint: 0.2, refract_px: 1.5, refract_band_px: 10.0, ..WaterMediumSettings::default() };
+    let mut m = WaterMedium::default();
+    m.medium.state = MediumState::Split;
+    m.medium.kind = Some(WaterKind::Ocean);
+    let u = UnderwaterUniform::new(&m, &WaterLook::default(), Vec3::ONE, Vec3::ZERO, &settings, 2.0);
+    assert_eq!((u.meniscus.x, u.meniscus.y, u.meniscus.z), (4.0, 0.6, 0.2));
+    assert_eq!((u.refract.x, u.refract.y), (1.5, 10.0));
+    for (q, on) in [(WaterQuality::Low, false), (WaterQuality::Medium, false), (WaterQuality::High, true), (WaterQuality::Ultra, true)] {
+        let g = u.with_quality(q);
+        assert_eq!(g.refract.x, if on { 1.5 } else { 0.0 }, "{q:?}");
+        assert_eq!((g.refract.y, g.meniscus), (10.0, u.meniscus), "{q:?} keeps the film");
+    }
+    let d = WaterMediumSettings::default();
+    assert_eq!((d.meniscus_px, d.film_strength, d.film_tint, d.refract_px, d.refract_band_px), (3.0, 0.5, 0.3, 2.0, 8.0));
 }

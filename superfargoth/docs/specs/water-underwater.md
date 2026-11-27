@@ -220,6 +220,11 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   Low/Medium (`sg.water`) to stay in budget.
 - **Test.** `sf_water::waterline::meniscus_weight(d_px, w, strength)` and `refract_offset(d_px, band, px)`, exact at
   `d_px` = 0, ±w/2, ±w, beyond; offset 0 below the line and at `band`, `px` at 0+.
+- **As built U4c (2026-11-28).** `sf_water::waterline` `meniscus_weight` / `refract_offset` (exact tests, + the strip
+  reads above the line in order) and the five tunables; `water_underwater.wesl` twins, film on both paths (blend path:
+  in-scatter mixed toward the film, transmittance × (1 − w)), refraction on the replace path only, live colour now
+  filterable and read with the grid sampler. `sg.water` membership is `WaterQuality::waterline_refraction` (High/Ultra),
+  applied in the extract (`UnderwaterUniform::with_quality`). Test `meniscus_film_and_refraction_match_their_rust_side`.
 
 ## U4d: CPU/GPU agreement, band from the wave height
 

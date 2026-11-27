@@ -32,7 +32,7 @@ use sf_coords::WorldPos;
 use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Scope, Source, Unit};
 use sf_water::{optics_index_at, sun_term, CameraMedium, MediumState, NearPlane, WaterKind, WaterSample};
 
-use crate::{WaterCamera, WaterLook, WaterRegionsInput, WaterSurface, WaterSystems};
+use crate::{WaterCamera, WaterLook, WaterQuality, WaterRegionsInput, WaterSurface, WaterSystems};
 
 /// `water.underwater`: track each water camera's medium (the underwater pass's switch; off = always above).
 pub const WATER_UNDERWATER: Def<bool> = def!(bool "water.underwater" = true)
@@ -126,6 +126,17 @@ pub struct WaterMediumSettings {
     pub waterline_grid: u32,
     /// Fixed-point steps of the grid's inversion (`sf_water::waterline::WATERLINE_ITERATIONS`).
     pub waterline_iterations: u32,
+    /// The meniscus film (U4c): its width each side of the line, px (`sf_water::waterline::MENISCUS_PX`).
+    pub meniscus_px: f32,
+    /// The film's opacity at the line (`sf_water::waterline::FILM_STRENGTH`).
+    pub film_strength: f32,
+    /// The film's tint toward the medium's albedo (`sf_water::waterline::FILM_TINT`).
+    pub film_tint: f32,
+    /// The film's refraction above the line, px at the line (`sf_water::waterline::REFRACT_PX`; the
+    /// water quality tier zeroes it below High, [`UnderwaterUniform::with_quality`]).
+    pub refract_px: f32,
+    /// The refracted strip's height above the line, px (`sf_water::waterline::REFRACT_BAND_PX`).
+    pub refract_band_px: f32,
 }
 
 impl Default for WaterMediumSettings {
@@ -139,6 +150,11 @@ impl Default for WaterMediumSettings {
             waterline: WATER_WATERLINE.default_value(),
             waterline_grid: sf_water::waterline::WATERLINE_GRID.default_value(),
             waterline_iterations: sf_water::waterline::WATERLINE_ITERATIONS.default_value(),
+            meniscus_px: sf_water::waterline::MENISCUS_PX.default_value(),
+            film_strength: sf_water::waterline::FILM_STRENGTH.default_value(),
+            film_tint: sf_water::waterline::FILM_TINT.default_value(),
+            refract_px: sf_water::waterline::REFRACT_PX.default_value(),
+            refract_band_px: sf_water::waterline::REFRACT_BAND_PX.default_value(),
         }
     }
 }
@@ -221,6 +237,10 @@ pub struct UnderwaterUniform {
     pub line: Vec4,
     /// The grid's size (w, h, 1/(w−1), 1/(h−1)); the render world fills it from the view's aspect.
     pub grid: Vec4,
+    /// The meniscus film (U4c): (width each side px, strength, tint toward the albedo, 0).
+    pub meniscus: Vec4,
+    /// The film's refraction above the line (U4c): (px at the line, 0 below High water; band px; 0; 0).
+    pub refract: Vec4,
 }
 
 impl UnderwaterUniform {
@@ -246,7 +266,19 @@ impl UnderwaterUniform {
             params: Vec4::new(depth, settings.kd_scale.max(0.0), 0.0, 0.0),
             line,
             grid: Vec4::ZERO,
+            meniscus: Vec4::new(settings.meniscus_px.max(0.0), settings.film_strength.clamp(0.0, 1.0), settings.film_tint.clamp(0.0, 1.0), 0.0),
+            refract: Vec4::new(settings.refract_px.max(0.0), settings.refract_band_px.max(0.0), 0.0, 0.0),
         }
+    }
+
+    /// The water quality tier's share (U4c): the film refracts the strip above the line on High and
+    /// Ultra only ([`WaterQuality::waterline_refraction`]).
+    #[must_use]
+    pub fn with_quality(mut self, quality: WaterQuality) -> Self {
+        if !quality.waterline_refraction() {
+            self.refract.x = 0.0;
+        }
+        self
     }
 
     /// The grid's size for a view of `aspect` (width / height): `sf_water::waterline::grid_dims` of
@@ -395,6 +427,7 @@ type CameraItem = (RenderEntity, Option<&'static WaterMedium>, Has<WaterCamera>,
 fn extract(
     mut commands: Commands,
     settings: Extract<Res<WaterMediumSettings>>,
+    quality: Extract<Res<WaterQuality>>,
     ocean: Extract<Res<WaterLook>>,
     regions: Extract<Res<WaterRegionsInput>>,
     global_ambient: Extract<Option<Res<GlobalAmbientLight>>>,
@@ -416,7 +449,7 @@ fn extract(
             let eye = transform.translation();
             let look = body_look(m, eye, &ocean, &regions, surfaces.iter());
             let ambient = view_ambient(ambient, global_ambient.as_deref());
-            e.insert(UnderwaterUniform::new(m, &look, sun, ambient, &settings, eye.y));
+            e.insert(UnderwaterUniform::new(m, &look, sun, ambient, &settings, eye.y).with_quality(**quality));
             if sky_occluded(&uniform) {
                 e.insert(SkyOccluded);
             } else {

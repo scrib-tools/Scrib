@@ -192,6 +192,13 @@ impl WaterQuality {
             Self::High | Self::Ultra => Some(1),
         }
     }
+
+    /// The meniscus film refracts the strip above the waterline (`water-underwater.md` U4c): High and
+    /// Ultra only (`sg.water`'s Extremely Low to Medium keep the post in its 0.1 ms row).
+    #[must_use]
+    pub fn waterline_refraction(self) -> bool {
+        matches!(self, Self::High | Self::Ultra)
+    }
 }
 
 /// Local reflections on the water (water.md "Water pass, refraction, reflections"): screen-space

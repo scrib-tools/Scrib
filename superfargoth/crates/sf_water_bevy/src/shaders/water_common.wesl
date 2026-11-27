@@ -618,6 +618,10 @@ struct Underwater {
     line: vec4<f32>,
     // The grid's size (w, h, 1/(w-1), 1/(h-1)).
     grid: vec4<f32>,
+    // The meniscus film (U4c): (width each side px, strength, tint toward the albedo, 0).
+    meniscus: vec4<f32>,
+    // The film's refraction above the line (U4c): (px at the line, 0 below High water; band px; 0; 0).
+    refract: vec4<f32>,
 }
 
 // Signed height of the near-plane point `p0` over the drawn surface (> 0 above): the twin of

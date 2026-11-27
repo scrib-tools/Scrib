@@ -5,7 +5,10 @@
 
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 
-use crate::waterline::{grid_dims, grid_ndc, waterline_s, WATERLINE_GRID, WATERLINE_ITERATIONS};
+use crate::waterline::{
+    grid_dims, grid_ndc, meniscus_weight, refract_offset, waterline_s, FILM_STRENGTH, FILM_TINT, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX,
+    WATERLINE_GRID, WATERLINE_ITERATIONS,
+};
 
 const LEVEL: f32 = 2.5;
 const NEAR: f32 = 0.1;
@@ -168,4 +171,54 @@ fn tunables_match_the_spec_table() {
     assert_eq!(WATERLINE_ITERATIONS.bounds(), Some((1, 4)));
     assert_eq!(WATERLINE_GRID.name(), "water.waterline.grid");
     assert_eq!(WATERLINE_ITERATIONS.name(), "water.waterline.iterations");
+}
+
+/// U4c "Test": the film's weight is `strength` on the line, half of it at ±w/2, 0 at ±w and beyond;
+/// no film at w = 0.
+#[test]
+fn meniscus_weight_exact_at_the_band() {
+    let (w, k) = (3.0, 0.5);
+    for side in [1.0, -1.0] {
+        assert_eq!(meniscus_weight(0.0 * side, w, k), 0.5, "on the line");
+        assert_eq!(meniscus_weight(1.5 * side, w, k), 0.25, "at w/2");
+        assert_eq!(meniscus_weight(3.0 * side, w, k), 0.0, "at w");
+        assert_eq!(meniscus_weight(10.0 * side, w, k), 0.0, "beyond");
+    }
+    assert!(meniscus_weight(0.5, w, k) > meniscus_weight(1.0, w, k), "falls away from the line");
+    assert_eq!(meniscus_weight(0.0, 0.0, k), 0.0, "w = 0: no film");
+    assert_eq!(meniscus_weight(f32::NAN, w, k), 0.0, "no line in view");
+}
+
+/// U4c "Test": the refraction offset is 0 below the line and from the band's top on, `px` just
+/// above the line, `px (1 - d/band)²` between, and keeps the source above the line.
+#[test]
+fn refract_offset_exact_at_the_band() {
+    let (band, px) = (8.0, 2.0);
+    assert_eq!(refract_offset(-1.0, band, px), 0.0, "below the line");
+    assert_eq!(refract_offset(0.0, band, px), 0.0, "on the line (the film covers it)");
+    assert!((refract_offset(1e-4, band, px) - px).abs() < 1e-4, "px at 0+");
+    assert_eq!(refract_offset(4.0, band, px), 0.5, "px / 4 halfway");
+    assert_eq!(refract_offset(8.0, band, px), 0.0, "at the band");
+    assert_eq!(refract_offset(20.0, band, px), 0.0, "beyond");
+    assert_eq!(refract_offset(2.0, 0.0, px), 0.0, "no band");
+    let mut last = 0.0;
+    for i in 1..80 {
+        let d = i as f32 * 0.1;
+        let src = d + refract_offset(d, band, px);
+        assert!(src > last && src >= px, "the strip reads above the line, in order ({d} -> {src})");
+        last = src;
+    }
+}
+
+#[test]
+fn meniscus_tunables_match_the_spec_table() {
+    for (def, name, default, lo, hi) in [
+        (&MENISCUS_PX, "water.waterline.meniscus_px", 3.0, 0.0, 8.0),
+        (&FILM_STRENGTH, "water.waterline.film_strength", 0.5, 0.0, 1.0),
+        (&FILM_TINT, "water.waterline.film_tint", 0.3, 0.0, 1.0),
+        (&REFRACT_PX, "water.waterline.refract_px", 2.0, 0.0, 6.0),
+        (&REFRACT_BAND_PX, "water.waterline.refract_band_px", 8.0, 0.0, 24.0),
+    ] {
+        assert_eq!((def.name(), def.default_value(), def.bounds()), (name, default, Some((lo, hi))));
+    }
 }

@@ -985,7 +985,7 @@ pub(crate) fn underwater_layout(ms: bool) -> BindGroupLayoutDescriptor {
 }
 
 /// The replace pass's bind group layout (`water_underwater.wesl` with `REPLACE`, U4b): the
-/// single-sample post's entries, then the live colour, the snapshot's colour and depth
+/// single-sample post's entries, then the live colour (filterable: U4c's refraction samples it), the snapshot's colour and depth
 /// (`R32Float`, unfilterable) and its draw arguments (read-only storage).
 pub(crate) fn underwater_replace_layout() -> BindGroupLayoutDescriptor {
     let unfiltered = TextureSampleType::Float { filterable: false };
@@ -999,7 +999,8 @@ pub(crate) fn underwater_replace_layout() -> BindGroupLayoutDescriptor {
                 texture_depth_2d(),
                 texture_2d(TextureSampleType::Float { filterable: true }),
                 sampler(SamplerBindingType::Filtering),
-                texture_2d(unfiltered),
+                // The live colour, filtered: the meniscus refraction (U4c) reads it between pixels.
+                texture_2d(TextureSampleType::Float { filterable: true }),
                 texture_2d(unfiltered),
                 texture_2d(unfiltered),
                 storage_buffer_read_only_sized(false, None),

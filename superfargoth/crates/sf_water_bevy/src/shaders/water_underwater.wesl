@@ -11,7 +11,9 @@
 // replace pass (`REPLACE`, `underwater_replace`): a below-line pixel with no water in front is fogged
 // from the opaque snapshot (taken before the atmosphere composite: no air fog on a water path). The
 // CPU reference and its exact tests are `sf_water::underwater` (`underwater_colour`, `fog_distance`,
-// `below_source`) and `sf_water::waterline` (the line).
+// `below_source`) and `sf_water::waterline` (the line). Along the line (U4c) a thin bright film is
+// mixed over the result on both paths, and on the replace path the film refracts the strip just
+// above the line (`meniscus_weight`, `refract_offset`).
 
 import super::water_common::Underwater;
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
@@ -31,6 +33,7 @@ enable dual_source_blending;
 // the opaque snapshot's colour and depth (`water_snapshot.wesl`), and the gate's draw arguments (the
 // snapshot draw first: its instance count is 0 when the gate skipped it; `render.rs` binds an
 // always-drawn copy when the view has no gate).
+// The live colour is filterable: the film's refraction reads it between pixels (with `grid_sampler`).
 @if(REPLACE) @group(0) @binding(5) var live_colour: texture_2d<f32>;
 @if(REPLACE) @group(0) @binding(6) var snapshot_colour: texture_2d<f32>;
 @if(REPLACE) @group(0) @binding(7) var snapshot_depth: texture_2d<f32>;
@@ -63,11 +66,16 @@ struct UnderwaterOut {
 }
 
 // The medium over one pixel's ray, not yet weighted by the line: `under` (0 above the line, 1
-// below, a 1 px ramp), the transmittance and the exposed in-scatter.
+// below, a 1 px ramp), the transmittance and the exposed in-scatter; the meniscus film (U4c): its
+// exposed radiance and weight, and where the replace path reads the source above the line (pixels
+// away from the line, 0 outside the refracted strip).
 struct Fog {
     under: f32,
     transmittance: vec3<f32>,
     inscatter: vec3<f32>,
+    film: vec3<f32>,
+    film_w: f32,
+    refract: vec2<f32>,
 }
 
 // Metres from the lens to the scene point at viewport `uv` with reverse-Z `depth` (> 0).
@@ -114,10 +122,31 @@ fn from_snapshot(live_depth: f32, snap_depth: f32) -> bool {
     return live_depth <= snap_depth;
 }
 
+// The film's weight `d_px` pixels from the line, either side: the twin of
+// `sf_water::waterline::meniscus_weight` (WGSL's smoothstep is the same cubic).
+fn meniscus_weight(d_px: f32, w: f32, strength: f32) -> f32 {
+    if w <= 0.0 {
+        return 0.0;
+    }
+    return (1.0 - smoothstep(0.0, w, abs(d_px))) * strength;
+}
+
+// Pixels the source read moves away from the line `d_px` above it: the twin of
+// `sf_water::waterline::refract_offset` (0 below the line and from the band's top on).
+fn refract_offset(d_px: f32, band: f32, px: f32) -> f32 {
+    if !(d_px > 0.0 && d_px < band) {
+        return 0.0;
+    }
+    let k = 1.0 - d_px / band;
+    return px * k * k;
+}
+
 fn fog(in: FullscreenVertexOutput) -> Fog {
     // The waterline (U4a): pixels from the line, a 1 px ramp; derivatives before any branch.
     let s = signed_height(in.uv);
-    let d_px = s / max(length(vec2(dpdx(s), dpdy(s))), MIN_GRADIENT);
+    let grad = vec2(dpdx(s), dpdy(s));
+    let grad_len = max(length(grad), MIN_GRADIENT);
+    let d_px = s / grad_len;
     let under = saturate(0.5 - d_px);
     // Sample 0 under MSAA, as the snapshot: one path per pixel.
     let depth = textureLoad(scene_depth, vec2<i32>(in.position.xy), 0);
@@ -146,6 +175,11 @@ fn fog(in: FullscreenVertexOutput) -> Fog {
     out.under = under;
     out.transmittance = transmittance;
     out.inscatter = albedo * (medium.ambient.rgb + medium.sun.rgb) * falloff * (1.0 - transmittance) * view.exposure;
+    // The meniscus (U4c): the light at the surface, tinted toward the medium's albedo; a whole view
+    // under the water has no line (`d_px` ~ -1e9: no film, no refraction).
+    out.film = (medium.ambient.rgb + medium.sun.rgb) * view.exposure * mix(vec3(1.0), albedo, medium.meniscus.z);
+    out.film_w = meniscus_weight(d_px, medium.meniscus.x, medium.meniscus.y);
+    out.refract = grad / grad_len * refract_offset(d_px, medium.refract.y, medium.refract.x);
     return out;
 }
 
@@ -154,8 +188,11 @@ fn fog(in: FullscreenVertexOutput) -> Fog {
 @fragment
 fn underwater(in: FullscreenVertexOutput) -> UnderwaterOut {
     let f = fog(in);
-    let inscatter = f.inscatter * f.under;
-    let transmittance = mix(vec3(1.0), f.transmittance, f.under);
+    let fog_in = f.inscatter * f.under;
+    let fog_t = mix(vec3(1.0), f.transmittance, f.under);
+    // The film over it (U4c), `mix(c, film, w)` as a blend: c (1 - w) + film w.
+    let inscatter = mix(fog_in, f.film, f.film_w);
+    let transmittance = fog_t * (1.0 - f.film_w);
 
     var out: UnderwaterOut;
     @if(DUAL_SOURCE_BLENDING) {
@@ -170,7 +207,8 @@ fn underwater(in: FullscreenVertexOutput) -> UnderwaterOut {
 
 // The replace path (U4b "Source", single-sample split views): every pixel written, `mix(live,
 // fogged, under)`; below the line the fog starts from the snapshot where it drew this frame and
-// nothing nearer was drawn after it, else from the live colour.
+// nothing nearer was drawn after it, else from the live colour. Just above the line the live colour
+// is read a little further from it (U4c: the film magnifies the strip), then the film over all.
 @if(REPLACE)
 @fragment
 fn underwater_replace(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
@@ -182,5 +220,11 @@ fn underwater_replace(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         base = textureLoad(snapshot_colour, p, 0).rgb;
     }
     let fogged = base * f.transmittance + f.inscatter;
-    return vec4(mix(live.rgb, fogged, f.under), live.a);
+    var above = live.rgb;
+    if any(f.refract != vec2(0.0)) {
+        let uv = (in.position.xy + f.refract) / view.viewport.zw;
+        above = textureSampleLevel(live_colour, grid_sampler, uv, 0.0).rgb;
+    }
+    let c = mix(above, fogged, f.under);
+    return vec4(mix(c, f.film, f.film_w), live.a);
 }

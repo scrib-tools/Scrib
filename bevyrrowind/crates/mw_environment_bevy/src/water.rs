@@ -191,6 +191,7 @@ fn bind_gate(app: &mut App) {
 /// underwater post's light falloff and sky fill (U3), live too.
 fn bind_medium(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
+    use sf_water::waterline::{FILM_STRENGTH, FILM_TINT, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX};
     use sf_water_bevy::{WaterMediumSettings, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL};
     let _on = app.add_tunable(&WATER_UNDERWATER).bind_resource(|m: &mut WaterMediumSettings, v| m.enabled = v);
     app.add_feature_switch(&sf_water_bevy::UNDERWATER);
@@ -202,6 +203,13 @@ fn bind_medium(app: &mut App) {
     app.add_feature_switch(&sf_water_bevy::WATERLINE);
     let _grid = app.add_tunable(&sf_water::waterline::WATERLINE_GRID).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline_grid = v);
     let _steps = app.add_tunable(&sf_water::waterline::WATERLINE_ITERATIONS).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline_iterations = v);
+    // U4c: the meniscus film and its refraction above the line (the water quality tier zeroes the
+    // refraction below High in the render world).
+    let _film_w = app.add_tunable(&MENISCUS_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.meniscus_px = v);
+    let _film_k = app.add_tunable(&FILM_STRENGTH).bind_resource(|m: &mut WaterMediumSettings, v| m.film_strength = v);
+    let _film_tint = app.add_tunable(&FILM_TINT).bind_resource(|m: &mut WaterMediumSettings, v| m.film_tint = v);
+    let _refract = app.add_tunable(&REFRACT_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.refract_px = v);
+    let _band = app.add_tunable(&REFRACT_BAND_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.refract_band_px = v);
 }
 
 /// River flow shading (`sf_water_bevy::flow`): `water.flow.*` live both ways into `WaterFlowSettings` (the
@@ -673,6 +681,28 @@ mod tests {
         let s = *app.world().resource::<sf_water_bevy::WaterMediumSettings>();
         assert!(!s.waterline);
         assert_eq!((s.waterline_grid, s.waterline_iterations), (128, 2));
+    }
+
+    /// U4c: the meniscus tunables reach the settings live (dev panel / console).
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: parsed small decimals
+    fn meniscus_tunables_live() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<sf_water_bevy::WaterMediumSettings>();
+        super::bind_medium(&mut app);
+        app.update();
+        for (name, value) in [
+            ("water.waterline.meniscus_px", "5"),
+            ("water.waterline.film_strength", "0.75"),
+            ("water.waterline.film_tint", "0.5"),
+            ("water.waterline.refract_px", "1"),
+            ("water.waterline.refract_band_px", "12"),
+        ] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let s = *app.world().resource::<sf_water_bevy::WaterMediumSettings>();
+        assert_eq!((s.meniscus_px, s.film_strength, s.film_tint, s.refract_px, s.refract_band_px), (5.0, 0.75, 0.5, 1.0, 12.0));
     }
 }
 
