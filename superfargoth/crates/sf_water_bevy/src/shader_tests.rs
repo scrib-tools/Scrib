@@ -105,7 +105,9 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 19] = [
+    let jobs: [(&str, &[&str]); 21] = [
+        ("sf_water_bevy::shaders::water_caustics", &[]),
+        ("sf_water_bevy::shaders::water_caustics", &["RESOLVE"]),
         ("sf_water_bevy::shaders::water_lens", &[]),
         ("sf_water_bevy::shaders::water_waterline", &[]),
         ("sf_water_bevy::shaders::water_gate", &[]),
@@ -883,4 +885,58 @@ fn lens_pass_matches_its_rust_side() {
     assert!(rust.contains("lens_pass.after(Core3dSystems::EarlyPostProcess).before(Core3dSystems::PostProcess)"), "after TAA / DLSS, before bloom");
     assert!(rust.contains("pass_span(&mut pass, \"water_lens\")"), "GPU-timed");
     assert!(rust.contains("target.post_process_write()"), "reads the frame, writes the other target");
+}
+
+/// U5b1: the caustics raster and resolve match their Rust layouts binding by binding, read
+/// `Caustics` at the size of its Rust mirror, have their entry points, land with the twin's maths
+/// (`sf_water::caustics::landing`, the material's normal, the anchored run), and run after the FFT,
+/// before the main pass, cull none, additive, GPU-timed as `water_caustics`.
+#[test]
+fn caustics_pass_matches_its_rust_side() {
+    use bevy_render::render_resource::ShaderType;
+    assert_group_matches("sf_water_bevy::shaders::water_caustics", &[], &crate::caustics::raster_layout());
+    assert_group_matches("sf_water_bevy::shaders::water_caustics", &["RESOLVE"], &crate::caustics::resolve_layout());
+    for (defs, entries) in [(&[][..], &[("raster_vertex", naga::ShaderStage::Vertex), ("raster_fragment", naga::ShaderStage::Fragment)][..]), (&["RESOLVE"][..], &[("resolve", naga::ShaderStage::Fragment)][..])] {
+        let wgsl = compile("sf_water_bevy::shaders::water_caustics", defs).expect("compiles");
+        let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+        for (name, stage) in entries {
+            assert!(module.entry_points.iter().any(|e| e.name == *name && e.stage == *stage), "entry point {name} {defs:?}");
+        }
+        let span = module.types.iter().find_map(|(_, ty)| match &ty.inner {
+            naga::TypeInner::Struct { members, span } if members.iter().any(|m| m.name.as_deref() == Some("depths")) => Some(u64::from(*span)),
+            _ => None,
+        });
+        assert_eq!(span, Some(crate::CausticsUniform::min_size().get()), "Caustics layout {defs:?}");
+    }
+
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let shader = read("src/shaders/water_caustics.wesl");
+    for line in [
+        // The material's normal (twin `normal_from_slopes`).
+        "normalize(vec3(-s.x / max(1.0 + s.z, 0.2), 1.0, -s.y / max(1.0 + s.w, 0.2)))",
+        // The anchored landing (twin `landing`).
+        "let run = t.xz * ((z + d.y) / max(-t.y, caustics.flat.w)) - t0.xz * (z / max(-t0.y, caustics.flat.w));",
+        "return vec2<f32>(f32(i), f32(j)) * caustics.tile.y + d.xz + run;",
+        // The twin's two triangles per cell: (i,j)(i+1,j)(i+1,j+1) and (i,j)(i+1,j+1)(i,j+1).
+        "let ob = select(vec2(1u, 1u), vec2(1u, 0u), first);",
+        "let oc = select(vec2(0u, 1u), vec2(1u, 1u), first);",
+        // Wallace's ratio, clamped.
+        "out.ratio = min(caustics.tile.z / max(abs(area), 1e-12), caustics.tile.w);",
+        // The fold: the margin target's aliases modulo N, clamped.
+        "let q = p + vec2(a, b) * n;",
+        "return vec4(min(sum, caustics.tile.w), 0.0, 0.0, 1.0);",
+    ] {
+        assert!(shader.contains(line), "water_caustics.wesl: {line}");
+    }
+    let rust = read("src/caustics.rs");
+    for line in [
+        "caustics_pass.after(crate::render::fft_pass).before(Core3dSystems::MainPass)",
+        "time_span(ctx.command_encoder(), \"water_caustics\")",
+        "cull_mode: None",
+        "BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add }",
+        "if !guard.claim(frame.tick)",
+        "if !state.fft_run",
+    ] {
+        assert!(rust.contains(line), "caustics.rs: {line}");
+    }
 }

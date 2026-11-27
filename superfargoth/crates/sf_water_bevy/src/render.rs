@@ -86,9 +86,9 @@ struct VelocityUniform {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ImageIds {
     h0: AssetId<Image>,
-    displacement: AssetId<Image>,
+    pub(crate) displacement: AssetId<Image>,
     prev_displacement: AssetId<Image>,
-    slopes: AssetId<Image>,
+    pub(crate) slopes: AssetId<Image>,
     snapshot_color: AssetId<Image>,
     snapshot_depth: AssetId<Image>,
     reflection: AssetId<Image>,
@@ -137,7 +137,7 @@ pub(crate) struct WaterRender {
 
 /// Render-world marker: this view draws the water.
 #[derive(Component)]
-struct WaterView;
+pub(crate) struct WaterView;
 
 #[derive(Component)]
 struct WaterViewBindings {
@@ -388,7 +388,7 @@ pub(crate) fn build(app: &mut App) {
 /// opaque pass and before the water draws in Bevy's transmissive pass; the sky, clouds and fog
 /// run after the water (render-order.md "Frame graph", W-ORDER).
 pub(crate) fn finish(app: &mut App) {
-    let mine = [fft_pass.into_system_set().intern(), velocity_pass.into_system_set().intern()];
+    let mine = [fft_pass.into_system_set().intern(), velocity_pass.into_system_set().intern(), crate::caustics::caustics_pass.into_system_set().intern()];
     sf_render_order_bevy::add_pass(app, PassStage::Snapshot, snapshot_pass.into_system_set().intern(), &mine, snapshot_pass);
     // SSPR (W-SSPR): after the snapshot it reads, before the water samples it.
     sf_render_order_bevy::add_pass(app, PassStage::Reflection, sspr_pass.into_system_set().intern(), &mine, sspr_pass);
@@ -757,7 +757,7 @@ fn sspr_pass(view: ViewQuery<(&WaterViewBindings, &ViewUniformOffset)>, gpu: Res
 
 /// GPU-timed compute pass (`render/<label>/elapsed_gpu`).
 #[allow(clippy::cast_possible_truncation)]
-fn fft_pass(_view: ViewQuery<&WaterView>, gpu: Res<WaterGpu>, state: Res<WaterRender>, ids: Res<WaterPipelineIds>, cache: Res<PipelineCache>, images: Res<RenderAssets<GpuImage>>, mut ctx: RenderContext) {
+pub(crate) fn fft_pass(_view: ViewQuery<&WaterView>, gpu: Res<WaterGpu>, state: Res<WaterRender>, ids: Res<WaterPipelineIds>, cache: Res<PipelineCache>, images: Res<RenderAssets<GpuImage>>, mut ctx: RenderContext) {
     // The visibility gate idles the FFT while no camera sees water (CW-10a; always runs without it).
     if !state.fft_run {
         return;

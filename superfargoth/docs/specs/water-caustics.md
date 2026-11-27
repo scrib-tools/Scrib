@@ -122,6 +122,14 @@ Reviewed against the code (U5-V, 2026-11-28): lookup signs, frame guard, sun sha
   triangles `(i,j)(i+1,j)(i+1,j+1)` and `(i,j)(i+1,j+1)(i,j+1)`. Also `PlaneMix` (the receiver's plane blend), `refract`,
   `normal_from_slopes`, `flat_refracted`, `view_fade`. The fold test shifts the sine half a cell (cell midpoint on the
   crest) so the finite difference folds at 1.0065 × the focus; `caustics::TUNABLES` holds the six U5a rows.
+- **As built U5b1** (2026-11-28): `sf_water_bevy/src/caustics.rs` + `shaders/water_caustics.wesl` (raster, and the resolve
+  under the `RESOLVE` def: its own two-entry layout, as the margin target is the raster's attachment). Per plane: clear the
+  margin target, draw `6N²` vertices with the plane as `instance_index`, resolve into array layer `k` (a fullscreen
+  draw: `R16Float` is not a storage format). Tier: `WaterQuality::caustics(planes)` (spec's `caustics()` takes the tunable:
+  Medium caps at 2, High/Ultra at 8). Frame guard: `CausticsGuard` keeps an extract tick (`CausticsFrame::tick`), not
+  `FrameCount` (no `bevy_diagnostic` dependency; same once-per-frame effect). Key light found in `extract` from the
+  `(DirectionalLight, GlobalTransform)` query. Not host-bound yet (U5b2): defaults on. Tests: `caustics_tests.rs` (5) +
+  `shader_tests.rs` `caustics_pass_matches_its_rust_side`.
 
 ## Tunables
 

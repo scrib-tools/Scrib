@@ -19,6 +19,9 @@
 //!
 //! Wave and optics code follows bevy-aqua (MIT OR Apache-2.0; `THIRD_PARTY_NOTICES.md`).
 
+mod caustics;
+#[cfg(test)]
+mod caustics_tests;
 mod flow;
 #[cfg(test)]
 mod flow_tests;
@@ -68,6 +71,10 @@ pub use flow::{
 };
 pub use rain::{WaterRain, WaterRainSettings, RAIN_CLOCK_WRAP_S, WATER_RAIN_RIPPLE_FADE_FAR_M, WATER_RAIN_RIPPLE_FADE_NEAR_M, WATER_RAIN_RIPPLE_STRENGTH};
 pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOXES, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
+pub use caustics::{
+    CausticsArray, CausticsDims, CausticsFrame, CausticsGuard, CausticsUniform, WaterCausticsSettings, CAUSTICS, CAUSTICS_TUNABLES, MAX_CAUSTICS_PLANES, WATER_CAUSTICS, WATER_CAUSTICS_MARGIN_M,
+    WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES,
+};
 pub use lens::{LensUniform, WaterLens, WaterLensSettings, LENS, WATER_LENS};
 pub use medium::{
     post_on, sky_occluded, surface_light, MediumCue, UnderwaterUniform, WaterBelow, BELOW, WATER_BELOW, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
@@ -541,6 +548,7 @@ impl Plugin for WaterPlugin {
         medium::build(app);
         lens::build(app);
         render::build(app);
+        caustics::build(app);
     }
 
     fn finish(&self, app: &mut App) {
