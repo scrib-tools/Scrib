@@ -60,6 +60,7 @@ fn world() -> (World, Schedule) {
     world.init_resource::<Assets<WaterMaterial>>();
     world.init_resource::<WaterQuality>();
     world.init_resource::<OceanSpectrum>();
+    world.init_resource::<crate::WaterWaveHeight>();
     world.init_resource::<WaterLook>();
     world.init_resource::<WaterShoreInput>();
     world.init_resource::<WaterRegionsInput>();

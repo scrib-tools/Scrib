@@ -191,7 +191,7 @@ fn bind_gate(app: &mut App) {
 /// underwater post's light falloff and sky fill (U3), live too.
 fn bind_medium(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
-    use sf_water::waterline::{FILM_STRENGTH, FILM_TINT, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX};
+    use sf_water::waterline::{CREST_HS, FILM_STRENGTH, FILM_TINT, MARGIN_M, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX};
     use sf_water_bevy::{WaterMediumSettings, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL};
     let _on = app.add_tunable(&WATER_UNDERWATER).bind_resource(|m: &mut WaterMediumSettings, v| m.enabled = v);
     app.add_feature_switch(&sf_water_bevy::UNDERWATER);
@@ -210,6 +210,9 @@ fn bind_medium(app: &mut App) {
     let _film_tint = app.add_tunable(&FILM_TINT).bind_resource(|m: &mut WaterMediumSettings, v| m.film_tint = v);
     let _refract = app.add_tunable(&REFRACT_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.refract_px = v);
     let _band = app.add_tunable(&REFRACT_BAND_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.refract_band_px = v);
+    // U4d: the drive band (the post runs wherever a wave may cross the lens).
+    let _crest = app.add_tunable(&CREST_HS).bind_resource(|m: &mut WaterMediumSettings, v| m.crest_hs = v);
+    let _margin = app.add_tunable(&MARGIN_M).bind_resource(|m: &mut WaterMediumSettings, v| m.margin_m = v);
 }
 
 /// River flow shading (`sf_water_bevy::flow`): `water.flow.*` live both ways into `WaterFlowSettings` (the
@@ -683,7 +686,7 @@ mod tests {
         assert_eq!((s.waterline_grid, s.waterline_iterations), (128, 2));
     }
 
-    /// U4c: the meniscus tunables reach the settings live (dev panel / console).
+    /// U4c + U4d: the meniscus and drive band tunables reach the settings live (dev panel / console).
     #[test]
     #[allow(clippy::float_cmp)] // exact: parsed small decimals
     fn meniscus_tunables_live() {
@@ -697,12 +700,15 @@ mod tests {
             ("water.waterline.film_tint", "0.5"),
             ("water.waterline.refract_px", "1"),
             ("water.waterline.refract_band_px", "12"),
+            ("water.waterline.crest_hs", "1.5"),
+            ("water.waterline.margin_m", "0.25"),
         ] {
             app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
         }
         app.update();
         let s = *app.world().resource::<sf_water_bevy::WaterMediumSettings>();
         assert_eq!((s.meniscus_px, s.film_strength, s.film_tint, s.refract_px, s.refract_band_px), (5.0, 0.75, 0.5, 1.0, 12.0));
+        assert_eq!((s.crest_hs, s.margin_m), (1.5, 0.25));
     }
 }
 

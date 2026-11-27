@@ -27,6 +27,8 @@ mod gate;
 mod gate_tests;
 mod material;
 mod medium;
+#[cfg(test)]
+mod medium_tests;
 mod rain;
 pub mod mesh;
 #[cfg(test)]
@@ -64,7 +66,7 @@ pub use flow::{
 pub use rain::{WaterRain, WaterRainSettings, RAIN_CLOCK_WRAP_S, WATER_RAIN_RIPPLE_FADE_FAR_M, WATER_RAIN_RIPPLE_FADE_NEAR_M, WATER_RAIN_RIPPLE_STRENGTH};
 pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOXES, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
 pub use medium::{
-    post_on, sky_occluded, MediumCue, UnderwaterUniform, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
+    post_on, sky_occluded, MediumCue, UnderwaterUniform, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
     UNDERWATER, WATERLINE, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL, WATER_WATERLINE,
 };
 
@@ -508,6 +510,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<WaterFrame>()
             .init_resource::<WaterWind>()
             .init_resource::<H0Cache>()
+            .init_resource::<WaterWaveHeight>()
             .init_resource::<WaterLook>()
             .init_resource::<WaterShoreInput>()
             .init_resource::<WaterRegionsInput>()
@@ -831,12 +834,14 @@ fn follow_wind(
 /// Uploads `h0` when the sea state or the grid changes: layers `0..MAX_CASCADES` the sea state,
 /// `MAX_CASCADES..` the one a transition comes from (water.md "Weather changes": the FFT blends
 /// them, `FftParams::blend`). Layers come from [`H0Cache`] (the wind worker's, the last sea state)
-/// or are generated here.
+/// or are generated here. The same layers give the waterline drive its wave height (U4d,
+/// [`WaterWaveHeight::hs`]): the larger of the two sea states' through a transition.
 fn upload_spectrum(
     spectrum: Res<OceanSpectrum>,
     images: Option<Res<WaterImages>>,
     mut assets: ResMut<Assets<Image>>,
     mut cache: ResMut<H0Cache>,
+    mut height: ResMut<WaterWaveHeight>,
     mut done: Local<Option<(OceanSpectrum, usize)>>,
 ) {
     let Some(images) = images else { return };
@@ -846,6 +851,10 @@ fn upload_spectrum(
     }
     let to = cache.get_or_generate(&H0Key::of(&spectrum, spectrum.params, n));
     let from = spectrum.from_params().map(|f| cache.get_or_generate(&H0Key::of(&spectrum, f, n)));
+    let hs = |bytes: &[u8]| sf_water::waterline::significant_height(texel_variance(bytes));
+    let hs = from.as_deref().map_or(0.0, |f| hs(f)).max(hs(&to));
+    let shore_amp = height.shore_amp;
+    height.set_if_neq(WaterWaveHeight { hs, shore_amp });
     let mut data = Vec::with_capacity(to.len() * 2);
     data.extend_from_slice(&to);
     data.extend_from_slice(from.as_deref().unwrap_or(&to));
@@ -853,6 +862,14 @@ fn upload_spectrum(
         image.data = Some(data);
     }
     *done = Some((spectrum.clone(), n));
+}
+
+/// The height variance of `h0` layers as [`H0Key::generate`] lays them out (`H0::gpu_texels`:
+/// `[re, im, cycles, 0]` little-endian f32 per texel): `2·Σ(re² + im²)`, as
+/// `sf_water::H0::realized_variance` summed over the layers.
+fn texel_variance(bytes: &[u8]) -> f64 {
+    let f = |b: &[u8]| f64::from(f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    2.0 * bytes.as_chunks::<16>().0.iter().map(|t| f(&t[0..4]).powi(2) + f(&t[4..8]).powi(2)).sum::<f64>()
 }
 
 /// Uploads the shore field and the optics map when the host changes them.
@@ -1129,6 +1146,7 @@ fn drive(
     mut state: ResMut<render::WaterRender>,
     mut clock: Local<(u64, [Option<f64>; MAX_CASCADES])>,
     (mut last_time, mut shore_waves, mut fft_clock): (Local<Option<f64>>, Local<Option<(OceanSpectrum, ShoreSettings, [ShoreWaves; 2])>>, Local<gate::FftClock>),
+    mut height: ResMut<WaterWaveHeight>,
 ) {
     let Some(images) = images else { return };
     let cascades = spectrum.cascades.len().min(MAX_CASCADES).min(quality.cascades());
@@ -1146,6 +1164,10 @@ fn drive(
     // The shore waves follow the sea state, blended through a transition as the FFT is (W-WIND).
     let weight = spectrum.weight(frame.time);
     let sw = shore.field.as_ref().map(|f| shore_waves_now(&spectrum, f.settings, weight, &mut shore_waves));
+    // The waterline drive's shore term (U4d): the trains' offshore amplitude, 0 with no field.
+    let shore_amp = sw.map_or(0.0, |w| w.amplitude.max(0.0));
+    let hs = height.hs;
+    height.set_if_neq(WaterWaveHeight { hs, shore_amp });
     let prev_time = last_time.replace(frame.time).unwrap_or(frame.time);
     let reflection = plane.zip(sspr_scale(*quality, *reflections)).map(|(level, scale)| (level, scale, reflections.wave_distortion));
     let shared = Shared {

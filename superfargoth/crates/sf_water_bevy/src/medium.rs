@@ -30,6 +30,7 @@ use bevy_transform::components::GlobalTransform;
 use bevy_transform::TransformSystems;
 use sf_coords::WorldPos;
 use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Scope, Source, Unit};
+use sf_water::waterline::Drive;
 use sf_water::{optics_index_at, sun_term, CameraMedium, MediumState, NearPlane, WaterKind, WaterSample};
 
 use crate::{WaterCamera, WaterLook, WaterQuality, WaterRegionsInput, WaterSurface, WaterSystems};
@@ -137,6 +138,30 @@ pub struct WaterMediumSettings {
     pub refract_px: f32,
     /// The refracted strip's height above the line, px (`sf_water::waterline::REFRACT_BAND_PX`).
     pub refract_band_px: f32,
+    /// The drive band's share of the significant wave height (U4d, `sf_water::waterline::CREST_HS`).
+    pub crest_hs: f32,
+    /// The drive band's fixed metres (U4d, `sf_water::waterline::MARGIN_M`).
+    pub margin_m: f32,
+}
+
+/// The sea's wave height for the waterline drive (U4d "Band"), kept by the water plugin: `hs` the
+/// significant wave height of the generated cascades (`sf_water::waterline::significant_height` of
+/// their realized variance; through a sea-state transition the larger of both ends), `shore_amp`
+/// the shore waves' offshore amplitude (0 with no shore field). Metres.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct WaterWaveHeight {
+    pub hs: f32,
+    pub shore_amp: f32,
+}
+
+impl WaterWaveHeight {
+    /// The drive band of a body of `kind` (`sf_water::waterline::band`): the ocean's from the
+    /// waves, any other body's (the waterline draws it flat) the margin alone.
+    #[must_use]
+    pub fn band(&self, kind: Option<WaterKind>, settings: &WaterMediumSettings) -> f32 {
+        let (hs, shore) = if kind == Some(WaterKind::Ocean) { (self.hs, self.shore_amp) } else { (0.0, 0.0) };
+        sf_water::waterline::band(hs, shore, settings.crest_hs, settings.margin_m)
+    }
 }
 
 impl Default for WaterMediumSettings {
@@ -155,6 +180,8 @@ impl Default for WaterMediumSettings {
             film_tint: sf_water::waterline::FILM_TINT.default_value(),
             refract_px: sf_water::waterline::REFRACT_PX.default_value(),
             refract_band_px: sf_water::waterline::REFRACT_BAND_PX.default_value(),
+            crest_hs: sf_water::waterline::CREST_HS.default_value(),
+            margin_m: sf_water::waterline::MARGIN_M.default_value(),
         }
     }
 }
@@ -167,6 +194,9 @@ pub struct WaterMedium {
     /// The optics table index ([`WaterRegionsInput::looks`]) at the near plane's centre: the region's
     /// in the ocean, 0 in other bodies (their look is their `WaterSurface::look`) or with no map.
     pub optics: u32,
+    /// What the picture does (U4d, `sf_water::waterline::drive` of the near plane's gaps against the
+    /// body's band): the post and its sky gate follow it, not [`Self::state`] (audio, optics, cues).
+    pub drive: Drive,
 }
 
 impl WaterMedium {
@@ -193,10 +223,10 @@ pub struct WaterMediumCue {
 }
 
 /// What the render world reads (on the camera's render entity, extracted every frame). The
-/// underwater post (U3) is gated on its `state` ([`post_on`]); the waterline (U4) will bind it.
+/// underwater post (U3, U4) is gated on its `state` ([`post_on`]).
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, ShaderType)]
 pub struct WaterMediumUniform {
-    /// [`MediumState::as_u32`]: 0 above, 1 split, 2 under.
+    /// The picture's drive ([`WaterMedium::drive`], [`Drive::as_u32`]): 0 off, 1 waterline, 2 deep.
     pub state: u32,
     /// Optics table index ([`WaterMedium::optics`]).
     pub optics: u32,
@@ -209,7 +239,7 @@ pub struct WaterMediumUniform {
 impl From<&WaterMedium> for WaterMediumUniform {
     fn from(m: &WaterMedium) -> Self {
         Self {
-            state: m.medium.state.as_u32(),
+            state: m.drive.as_u32(),
             optics: m.optics,
             depth: m.medium.depth.clamp(-NO_WATER_DEPTH_M, NO_WATER_DEPTH_M),
             column: m.medium.column.clamp(0.0, NO_WATER_DEPTH_M),
@@ -244,13 +274,13 @@ pub struct UnderwaterUniform {
 }
 
 impl UnderwaterUniform {
-    /// From the camera's medium, its body's look, the light at the surface and the settings. A split
-    /// camera (U4a) gets the waterline: the grid over the ocean (waves), a flat line at the surface
+    /// From the camera's medium, its body's look, the light at the surface and the settings. A camera
+    /// on the waterline drive (U4a, U4d) gets the waterline: the grid over the ocean (waves), a flat line at the surface
     /// over any other body (`eye_y` + the depth below it).
     #[must_use]
     pub fn new(m: &WaterMedium, look: &WaterLook, sun: Vec3, ambient: Vec3, settings: &WaterMediumSettings, eye_y: f32) -> Self {
         let depth = if m.medium.depth > 0.0 { m.medium.depth.min(NO_WATER_DEPTH_M) } else { 0.0 };
-        let split = m.medium.state == MediumState::Split;
+        let split = m.drive == Drive::Waterline;
         let mode = match (split, m.medium.kind) {
             (false, _) => LINE_WHOLE,
             (true, Some(WaterKind::Ocean)) => LINE_GRID,
@@ -306,19 +336,19 @@ impl UnderwaterUniform {
     }
 }
 
-/// The underwater post draws for this camera: the post is on and the camera's medium is
-/// [`MediumState::Under`] (uniform state 2), or [`MediumState::Split`] (1) with the waterline on
-/// (U4a: the post fogs the pixels below the line); above (0) nothing.
+/// The underwater post draws for this camera: the post is on and the camera's drive (U4d) is
+/// [`Drive::Deep`] (uniform state 2), or [`Drive::Waterline`] (1) with the waterline on (U4a: the
+/// post fogs the pixels below the line); off (0) nothing.
 #[must_use]
 pub fn post_on(settings: &WaterMediumSettings, medium: &WaterMediumUniform) -> bool {
-    settings.post && (medium.state == MediumState::Under.as_u32() || (settings.waterline && medium.state == MediumState::Split.as_u32()))
+    settings.post && (medium.state == Drive::Deep.as_u32() || (settings.waterline && medium.state == Drive::Waterline.as_u32()))
 }
 
 /// The sky, the aerial perspective and the `sf_atmos` composite skip this camera
-/// ([`SkyOccluded`]): only fully under the water; a split camera sees the sky above the line.
+/// ([`SkyOccluded`]): only on the deep drive; a waterline camera may see the sky above the line.
 #[must_use]
 pub fn sky_occluded(medium: &WaterMediumUniform) -> bool {
-    medium.state == MediumState::Under.as_u32()
+    medium.state == Drive::Deep.as_u32()
 }
 
 /// The light at the surface: Σ over the directional lights of `sf_water::sun_term` (illuminance ×
@@ -370,6 +400,7 @@ fn body_look<'a>(m: &WaterMedium, eye: Vec3, ocean: &WaterLook, regions: &WaterR
 pub struct WaterMediums<'w, 's> {
     settings: Res<'w, WaterMediumSettings>,
     regions: Res<'w, WaterRegionsInput>,
+    height: Res<'w, WaterWaveHeight>,
     cameras: Query<'w, 's, (Entity, &'static GlobalTransform, Option<&'static Projection>, &'static mut WaterMedium), With<WaterCamera>>,
     cues: MessageWriter<'w, WaterMediumCue>,
 }
@@ -399,6 +430,9 @@ impl WaterMediums<'_, '_> {
             let map = self.regions.map.as_ref().filter(|_| medium.medium.kind == Some(WaterKind::Ocean));
             let optics = map.map_or(0, |m| u32::from(optics_index_at(m, medium.medium.centre_xz)));
             medium.optics = optics;
+            // U4d: the picture runs wherever the surface may cross the lens (gaps vs the band).
+            let band = self.height.band(medium.medium.kind, &settings);
+            medium.drive = sf_water::waterline::drive(medium.medium.gap_lo, medium.medium.gap_hi, band);
             if let Some(entered) = cues.underwater {
                 self.cues.write(WaterMediumCue { camera, cue: MediumCue::Underwater { entered } });
             }

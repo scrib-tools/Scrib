@@ -6,8 +6,8 @@
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 
 use crate::waterline::{
-    grid_dims, grid_ndc, meniscus_weight, refract_offset, waterline_s, FILM_STRENGTH, FILM_TINT, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX,
-    WATERLINE_GRID, WATERLINE_ITERATIONS,
+    band, drive, grid_dims, grid_ndc, meniscus_weight, refract_offset, significant_height, waterline_s, Drive, CREST_HS, FILM_STRENGTH, FILM_TINT,
+    MARGIN_M, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX, WATERLINE_GRID, WATERLINE_ITERATIONS,
 };
 
 const LEVEL: f32 = 2.5;
@@ -219,6 +219,54 @@ fn meniscus_tunables_match_the_spec_table() {
         (&REFRACT_PX, "water.waterline.refract_px", 2.0, 0.0, 6.0),
         (&REFRACT_BAND_PX, "water.waterline.refract_band_px", 8.0, 0.0, 24.0),
     ] {
+        assert_eq!((def.name(), def.default_value(), def.bounds()), (name, default, Some((lo, hi))));
+    }
+}
+
+/// U4d "Drive": above the band off, below it deep, anything touching it the waterline; both edges
+/// belong to the waterline (strict comparisons), no water (`+inf` gaps) is off.
+#[test]
+fn drive_exact_at_both_band_edges() {
+    let b = 0.6;
+    assert_eq!(drive(0.61, 2.0, b), Drive::Off, "whole lens above the band");
+    assert_eq!(drive(-2.0, -0.61, b), Drive::Deep, "whole lens below the band");
+    assert_eq!(drive(-0.2, 0.3, b), Drive::Waterline, "the CPU line crosses the lens");
+    assert_eq!(drive(0.3, 0.5, b), Drive::Waterline, "CPU above, a crest may reach the lens");
+    assert_eq!(drive(-0.5, -0.3, b), Drive::Waterline, "CPU under, a trough may open the lens");
+    assert_eq!(drive(0.6, 1.0, b), Drive::Waterline, "upper edge: gap_lo = band");
+    assert_eq!(drive(-1.0, -0.6, b), Drive::Waterline, "lower edge: gap_hi = -band");
+    assert_eq!(drive(f32::INFINITY, f32::INFINITY, b), Drive::Off, "no water");
+    assert_eq!(drive(-0.1, f32::INFINITY, b), Drive::Waterline, "water under part of the lens only");
+    assert_eq!([Drive::Off, Drive::Waterline, Drive::Deep].map(Drive::as_u32), [0, 1, 2], "MediumState's codes");
+}
+
+/// U4d "Band": `crest_hs × Hs + shore_amp + margin`; a flat body gets the margin alone; Hs of a
+/// single-mode spectrum is `4·√m0` with `m0` the realized variance (2|h0|²), summed over cascades.
+#[test]
+fn band_and_significant_height_exact() {
+    assert_eq!(band(0.0, 0.0, 1.0, 0.1), 0.1, "flat body = margin");
+    assert_eq!(band(2.0, 0.25, 1.5, 0.125), 3.375);
+    assert_eq!(band(-1.0, -1.0, 1.0, 0.1), 0.1, "negative terms count as 0");
+    let mode = |c: f32| crate::H0 {
+        n: 4,
+        size: 16,
+        cascade: 0,
+        h0: (0..16).map(|i| if i == 5 { rustfft::num_complex::Complex32::new(c, 0.0) } else { rustfft::num_complex::Complex32::new(0.0, 0.0) }).collect(),
+        variance: 0.0,
+    };
+    let one = mode(0.5);
+    let m0 = one.realized_variance();
+    assert_eq!(m0, 0.5, "2|h0|^2");
+    assert!((significant_height(m0) - 4.0 * 0.5_f32.sqrt()).abs() < 1e-6, "4 sqrt(m0)");
+    let two = mode(1.5).realized_variance();
+    assert!((significant_height(m0 + two) - 4.0 * 5.0_f32.sqrt()).abs() < 1e-5, "variances add across cascades");
+    assert_eq!(significant_height(0.0), 0.0);
+    assert_eq!(significant_height(f64::NAN), 0.0);
+}
+
+#[test]
+fn drive_tunables_match_the_spec_table() {
+    for (def, name, default, lo, hi) in [(&CREST_HS, "water.waterline.crest_hs", 1.0, 0.5, 2.0), (&MARGIN_M, "water.waterline.margin_m", 0.1, 0.0, 0.5)] {
         assert_eq!((def.name(), def.default_value(), def.bounds()), (name, default, Some((lo, hi))));
     }
 }

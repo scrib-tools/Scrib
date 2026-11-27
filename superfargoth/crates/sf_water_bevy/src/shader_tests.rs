@@ -431,14 +431,16 @@ fn underwater_post_matches_its_rust_side() {
 #[test]
 fn underwater_post_is_gated_on_the_medium() {
     use crate::{post_on, sky_occluded, WaterMedium, WaterMediumSettings, WaterMediumUniform};
+    use sf_water::waterline::Drive;
     use sf_water::MediumState;
     let on = WaterMediumSettings::default();
     assert!(on.post && on.waterline, "the post and the waterline are on by default");
     let off = WaterMediumSettings { post: false, ..on };
     let no_line = WaterMediumSettings { waterline: false, ..on };
-    for (state, code) in [(MediumState::Above, 0), (MediumState::Split, 1), (MediumState::Under, 2)] {
-        let mut m = WaterMedium::default();
-        m.medium.state = state;
+    for (state, code) in [(Drive::Off, 0), (Drive::Waterline, 1), (Drive::Deep, 2)] {
+        let mut m = WaterMedium { drive: state, ..WaterMedium::default() };
+        // U4d: the CPU state does not gate the picture, the drive does.
+        m.medium.state = MediumState::Above;
         let u = WaterMediumUniform::from(&m);
         assert_eq!(u.state, code);
         assert_eq!(post_on(&on, &u), code >= 1, "{state:?}");
@@ -712,25 +714,25 @@ fn replace_pass_matches_its_rust_side() {
 fn split_camera_uniform_carries_the_waterline() {
     use crate::{UnderwaterUniform, WaterLook, WaterMedium, WaterMediumSettings, LINE_FLAT, LINE_GRID, LINE_WHOLE};
     use bevy_math::Vec3;
-    use sf_water::{MediumState, WaterKind};
+    use sf_water::waterline::Drive;
+    use sf_water::WaterKind;
     let settings = WaterMediumSettings::default();
     let uniform = |state, kind, depth| {
-        let mut m = WaterMedium::default();
-        m.medium.state = state;
+        let mut m = WaterMedium { drive: state, ..WaterMedium::default() };
         m.medium.kind = kind;
         m.medium.depth = depth;
         UnderwaterUniform::new(&m, &WaterLook::default(), Vec3::ONE, Vec3::ZERO, &settings, 2.0)
     };
-    let ocean = uniform(MediumState::Split, Some(WaterKind::Ocean), -0.02);
+    let ocean = uniform(Drive::Waterline, Some(WaterKind::Ocean), -0.02);
     assert_eq!(ocean.line.x, LINE_GRID);
     assert!(ocean.uses_grid());
     assert_eq!(ocean.line.z, 3.0, "iterations");
     assert_eq!(ocean.line.w, 64.0, "grid");
-    let lake = uniform(MediumState::Split, Some(WaterKind::Lake), 0.25);
+    let lake = uniform(Drive::Waterline, Some(WaterKind::Lake), 0.25);
     assert_eq!(lake.line.x, LINE_FLAT);
     assert_eq!(lake.line.y, 2.25, "the lake's level = eye + depth below the surface");
     assert!(!lake.uses_grid());
-    let under = uniform(MediumState::Under, Some(WaterKind::Ocean), 3.0);
+    let under = uniform(Drive::Deep, Some(WaterKind::Ocean), 3.0);
     assert_eq!(under.line.x, LINE_WHOLE);
     assert!(!under.uses_grid());
     let (sized, dims) = ocean.with_grid(2.0);
@@ -753,7 +755,8 @@ fn meniscus_film_and_refraction_match_their_rust_side() {
     use crate::{UnderwaterUniform, WaterLook, WaterMedium, WaterMediumSettings, WaterQuality};
     use bevy_math::Vec3;
     use bevy_render::render_resource::{BindingType, TextureSampleType};
-    use sf_water::{MediumState, WaterKind};
+    use sf_water::waterline::Drive;
+    use sf_water::WaterKind;
     let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
     let post = read("src/shaders/water_underwater.wesl");
     let body = |name: &str| {
@@ -778,8 +781,7 @@ fn meniscus_film_and_refraction_match_their_rust_side() {
     assert!(matches!(layout.entries[5].ty, BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, .. }), "the live colour is not filterable");
 
     let settings = WaterMediumSettings { meniscus_px: 4.0, film_strength: 0.6, film_tint: 0.2, refract_px: 1.5, refract_band_px: 10.0, ..WaterMediumSettings::default() };
-    let mut m = WaterMedium::default();
-    m.medium.state = MediumState::Split;
+    let mut m = WaterMedium { drive: Drive::Waterline, ..WaterMedium::default() };
     m.medium.kind = Some(WaterKind::Ocean);
     let u = UnderwaterUniform::new(&m, &WaterLook::default(), Vec3::ONE, Vec3::ZERO, &settings, 2.0);
     assert_eq!((u.meniscus.x, u.meniscus.y, u.meniscus.z), (4.0, 0.6, 0.2));

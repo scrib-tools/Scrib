@@ -238,6 +238,12 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   low-pass, optics, `surface_break`); the GPU test is the truth for the picture.
 - **Test.** `drive` exact for the three cases and both band edges; `Hs` of a single-mode synthetic spectrum = 4·√m0;
   band of a flat body = margin.
+- **As built U4d (2026-11-28).** `sf_water::waterline` `Drive {Off, Waterline, Deep}`, `drive` (edges inclusive to the
+  waterline), `band`, `significant_height(m0)` + `crest_hs`, `margin_m`; `CameraMedium` keeps `gap_lo`/`gap_hi` (`+inf`
+  = no water). `Hs` is read from the uploaded `h0` bytes (`texel_variance`, max of a transition's two ends) into
+  `WaterWaveHeight`, the shore term from the blended `ShoreWaves`; no `× WaveTerms.amplitude`: `SpectrumParams.amplitude`
+  is already in `h0` and the GPU applies no body scale. Non-ocean bodies (drawn flat) get the margin. No hysteresis: the
+  band's edges are where the line is off the lens. Tests `waterline_tests`, `drive_follows_the_band_not_the_cpu_state`.
 
 ## U2: surface seen from below (Snell window, TIR)
 

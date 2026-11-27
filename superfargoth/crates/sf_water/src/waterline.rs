@@ -88,10 +88,87 @@ pub const REFRACT_BAND_PX: Def<f32> = def!(float "water.waterline.refract_band_p
     .lifetime(Lifetime::Live)
     .group(Group::Water);
 
-/// The waterline tunables (the host registers and binds them with the grid pass, slice U4a3, and
-/// the meniscus, U4c).
+/// `water.waterline.crest_hs`: the drive band's wave part, in significant wave heights (U4d).
+pub const CREST_HS: Def<f32> = def!(float "water.waterline.crest_hs" = 1.0)
+    .range(0.5, 2.0)
+    .unit(Unit::Ratio)
+    .help("Waterline: how far from the CPU surface the lens still runs the waterline post, in significant wave heights (crests the CPU twin does not model)")
+    .source(Source::Industry("Rayleigh crest statistics: the highest of ~1000 waves is about 0.93 Hs above the mean level"))
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Live)
+    .group(Group::Water);
+
+/// `water.waterline.margin_m`: the drive band's fixed part, metres (all a flat body gets; U4d).
+pub const MARGIN_M: Def<f32> = def!(float "water.waterline.margin_m" = 0.1)
+    .range(0.0, 0.5)
+    .unit(Unit::Meters)
+    .help("Waterline: extra metres past the wave band before the post turns off above or goes fully under (flat water: the whole band)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Live)
+    .group(Group::Water);
+
+/// The waterline tunables (the host registers and binds them with the grid pass, slice U4a3, the
+/// meniscus, U4c, and the drive band, U4d).
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] =
-    &[&WATERLINE_GRID, &WATERLINE_ITERATIONS, &MENISCUS_PX, &FILM_STRENGTH, &FILM_TINT, &REFRACT_PX, &REFRACT_BAND_PX];
+    &[&WATERLINE_GRID, &WATERLINE_ITERATIONS, &MENISCUS_PX, &FILM_STRENGTH, &FILM_TINT, &REFRACT_PX, &REFRACT_BAND_PX, &CREST_HS, &MARGIN_M];
+
+/// What the picture does for one camera this frame (U4d "Drive"): the GPU's waterline test is the
+/// truth for the picture, so the post runs wherever the surface may cross the lens, not only where
+/// the CPU height says it does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Drive {
+    /// The whole near plane is more than the band above the surface: no post.
+    #[default]
+    Off,
+    /// The surface may cross the lens: the waterline grid and the per-pixel post, the sky drawn.
+    Waterline,
+    /// The whole near plane is more than the band below the surface: the U3 post, the sky occluded.
+    Deep,
+}
+
+impl Drive {
+    /// The GPU's code (`MediumState`'s): 0 off (above), 1 waterline (split), 2 deep (under).
+    #[must_use]
+    pub const fn as_u32(self) -> u32 {
+        match self {
+            Self::Off => 0,
+            Self::Waterline => 1,
+            Self::Deep => 2,
+        }
+    }
+}
+
+/// The drive from the near plane's gaps (U4d): `gap_lo` / `gap_hi` = the lowest / highest
+/// near-plane point's height over the CPU surface (`+inf` where there is no water). Above the band
+/// (`gap_lo > band`) the post is off; below it (`gap_hi < -band`) fully under; else the waterline.
+/// A NaN gap counts as on the band (the waterline: its per-pixel test decides).
+#[must_use]
+pub fn drive(gap_lo: f32, gap_hi: f32, band: f32) -> Drive {
+    if gap_lo > band {
+        Drive::Off
+    } else if gap_hi < -band {
+        Drive::Deep
+    } else {
+        Drive::Waterline
+    }
+}
+
+/// The drive band, metres (U4d "Band"): `crest_hs × hs + shore_amp + margin`, each term at least 0.
+/// A flat body passes `hs = shore_amp = 0` and gets the margin alone.
+#[must_use]
+pub fn band(hs: f32, shore_amp: f32, crest_hs: f32, margin: f32) -> f32 {
+    crest_hs.max(0.0) * hs.max(0.0) + shore_amp.max(0.0) + margin.max(0.0)
+}
+
+/// Significant wave height `Hs = 4·√m0`, metres, from the height variance `m0` (m²) the cascades
+/// produce (the sum of `crate::H0::realized_variance` over them; the spectrum's amplitude scale is
+/// already in `h0`). A negative or non-finite variance gives 0.
+#[must_use]
+#[allow(clippy::cast_possible_truncation)] // metres of wave height
+pub fn significant_height(m0: f64) -> f32 {
+    if m0.is_finite() && m0 > 0.0 { (4.0 * m0.sqrt()) as f32 } else { 0.0 }
+}
 
 /// The film's weight at `d_px` pixels from the line (either side; U4c "Film"):
 /// `(1 - smoothstep(0, w, |d_px|)) × strength`, so `strength` on the line, half of it at `w/2`, 0
