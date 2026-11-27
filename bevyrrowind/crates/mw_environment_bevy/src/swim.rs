@@ -91,7 +91,7 @@ pub(crate) fn transition(from: MoverMode, to: MoverMode) -> Option<bool> {
 }
 
 /// The worldspace whose water the movers are in: the active one, the exterior when none is set.
-fn worldspace<'a>(active: &'a ActiveWorldspace, exterior: &'a mut Option<WorldspaceId>) -> &'a WorldspaceId {
+pub(crate) fn worldspace<'a>(active: &'a ActiveWorldspace, exterior: &'a mut Option<WorldspaceId>) -> &'a WorldspaceId {
     match &active.0 {
         Some(ws) => ws,
         None => exterior.get_or_insert_with(ids::exterior),
@@ -108,7 +108,7 @@ fn medium_of(water: &Water, ws: &WorldspaceId, settings: &SwimSettings, loco: &L
 }
 
 /// Swim state and current of every awake, non-flying mover from the water of the active worldspace.
-fn swim(
+pub(crate) fn swim(
     water: Res<Water>,
     active: Res<ActiveWorldspace>,
     settings: Res<SwimSettings>,
@@ -130,7 +130,7 @@ fn swim(
 
 /// The same rule for every non-flying action body (the player's is one: it has no [`Mover`]), with
 /// one log line when a body starts or stops swimming.
-fn swim_bodies(
+pub(crate) fn swim_bodies(
     water: Res<Water>,
     active: Res<ActiveWorldspace>,
     settings: Res<SwimSettings>,

@@ -299,6 +299,14 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
   (+- one tick) by `t = 25 s`, none before 20 s; with a running Water Breathing effect none; a creature body held the
   same way gets no `Breath` and loses nothing; lifted out it refills and its `Breath` is removed when full; the GMSTs
   land on the `Mod` layer when the records have them.
+  - *As built (2026-11-27):* `mw_environment_bevy/src/breath.rs` `breathe` (`FixedUpdate`, after `swim`/`swim_bodies`,
+    before `StatSystems::Apply`: damage lands the same tick); `Breath(sf_water::Breath)` component; drowns = player body
+    (sheet on `PlayerCharacter` `HOST_KEY`) or an `NPC_` `Character` on the body or a child (sheet there); `BreathSettings`
+    carries `WaterBreathing`'s key (`mw_effects::effect_key`). Knocked out is always false (no knockout state yet). GMSTs
+    read in `WaterInputs::build`. Deps: `sf_stats_bevy`, `sf_effects_bevy`, `mw_effects`, `mw_actors` (all in the app
+    graph; Bevy variants one group). 5 tests in `breath_tests.rs` at 64 Hz (85 +- 3/64 health at 25 s). **Gap:** the
+    game's effect table has no `WaterBreathing` def (`mw_effects/src/mgef.rs` `archetype` covers slice A1 only), so a
+    Water Breathing spell never runs in game yet; the test casts a stand-in `MagnitudeStat` def under the same key.
 - **SW-9** breath bar, `mw_player_bevy/src/hud.rs` (+ test): shown iff the player's `Breath.left_s < hold_s`, fill =
   share left. Test: hidden dry, shown at 50 % with fill 0.5, hidden again when full. Look: owner check in SW-11.
 - **SW-10** climb out, `sf_action/src/traversal_rules.ron` (after SW-4's latch). Test (`sf_action_bevy` headless
