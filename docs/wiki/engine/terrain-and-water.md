@@ -80,7 +80,10 @@ below that top with no vertical intent floats up to it at `move.swim.rise_mps` (
 movers (pure-swimmer creature scaffold, noclip) are skipped. The action layer senses the swim (`Sense::swim`, filled by
 `sf_action_bevy` from `MoverMode::Swim`, none while traversing): `Phase::Swimming` runs base rule `loco.swim`, never
 `air.fall` or a coyote jump; water entry ends `air.jump` (touchdown edge, no landing band); a Jump press in water
-latches for swim-state rules; Sneak held there is no sneak gait (SW-4). Not built: dive, breath, strokes, the graph's
+latches for swim-state rules; Sneak held there is no sneak gait (SW-4). Steering (`sf_action` `step.rs` `swim_intent`,
+SW-5): Jump held rises and Sneak held dives at `move.swim.vertical_ratio` x the run forward speed, stick or not; once the
+feet are `move.swim.pitch_below_m` under the top, the stroke along the view follows the view pitch (flat at the top).
+Not built: breath, strokes, the graph's
 `swimming` parameter (ROADMAP 3.6). Guide rivers are wade-deep: their surface lies ~0.6 m above uncarved 18 m ground (no bed
 yet), so swimming happens in the sea, lakes and pools.
 

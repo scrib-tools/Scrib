@@ -975,3 +975,71 @@ fn sneak_held_in_water_is_no_sneak_gait() {
     assert_ne!(sim.run(stroke).intent.gait, sf_controller::Gait::Sneak);
     assert_eq!(sim.state.mode.mode, Mode::Normal);
 }
+
+// ---- Dive and pitch steering (swimming.md SW-5) ------------------------------------------
+
+/// A swimmer whose feet are `depth` under the swim top (the stand-in's water surface at y = 0).
+fn swimmer_at(depth: f32) -> Sim {
+    let mut body = Body::at(-depth);
+    body.grounded = false;
+    body.water = 0.0;
+    Sim::base(body)
+}
+
+fn held(classes: &[ActionClass]) -> Command {
+    let mut cmd = Command::default();
+    for &c in classes {
+        cmd.buttons.held.insert(c);
+    }
+    cmd
+}
+
+/// Forward along the view (yaw 0 = +Z), looking 45 degrees down.
+fn forward_looking_down() -> Command {
+    Command { stick: Vec2::new(0.0, 1.0), view: ViewDir { yaw: 0.0, pitch: -std::f32::consts::FRAC_PI_4 }, ..Command::default() }
+}
+
+fn planar(v: Vec3) -> f32 {
+    Vec2::new(v.x, v.z).length()
+}
+
+#[test]
+fn at_the_top_sneak_held_dives_with_no_stick() {
+    let mut sim = swimmer_at(0.1);
+    let v = sim.run(held(&[ActionClass::Sneak])).intent.desired_velocity;
+    assert!(v.y < 0.0, "Sneak held dives: {v}");
+    assert!(planar(v) < 1e-6, "no stick, no stroke: {v}");
+}
+
+#[test]
+fn at_the_top_the_view_pitch_does_not_steer() {
+    let mut sim = swimmer_at(0.1);
+    let v = sim.run(forward_looking_down()).intent.desired_velocity;
+    assert!(planar(v) > 1.0, "the stroke goes forward: {v}");
+    assert!(v.y.abs() < 1e-6, "no accidental dive at the surface: {v}");
+}
+
+#[test]
+fn under_the_top_the_stroke_follows_the_view_pitch() {
+    let mut sim = swimmer_at(1.0);
+    let v = sim.run(forward_looking_down()).intent.desired_velocity;
+    assert!(planar(v) > 1.0, "{v}");
+    assert!((v.y / planar(v) + 1.0).abs() < 1e-3, "45 degrees down: {v}");
+}
+
+#[test]
+fn jump_and_sneak_held_together_neither_rise_nor_dive() {
+    let mut sim = swimmer_at(1.0);
+    assert!(sim.run(held(&[ActionClass::Jump, ActionClass::Sneak])).intent.desired_velocity.y.abs() < 1e-6, "both held: neither");
+    assert!(sim.run(held(&[ActionClass::Jump])).intent.desired_velocity.y > 0.0, "Jump held rises");
+}
+
+#[test]
+fn on_land_the_swim_keys_and_the_pitch_do_nothing() {
+    let mut sim = Sim::base(Body::at(0.0));
+    let mut cmd = forward_looking_down();
+    cmd.buttons.held.insert(ActionClass::Sneak);
+    let v = sim.run(cmd).intent.desired_velocity;
+    assert!(v.y.abs() < 1e-6, "{v}");
+    assert!(planar(v) > 0.5, "{v}");
+}

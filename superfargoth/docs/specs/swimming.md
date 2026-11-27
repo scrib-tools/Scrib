@@ -263,6 +263,11 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
 - **SW-5** dive and pitch steering, `sf_action/src/step.rs` `intent()` + tunables. Tests: at the top, Sneak held and no
   stick -> `y < 0`, horizontal 0; at the top, view pitch -45 deg + forward stick -> `y == 0`; 1 m under the top, same
   input -> `y / horizontal = -1 +- 1e-3`; Jump + Sneak held -> `y == 0`; on land nothing changes (existing tests).
+  - *As built (2026-11-27):* `SWIM_VERTICAL_RATIO` (`move.swim.vertical_ratio` 0.6) and `SWIM_PITCH_BELOW_M`
+    (`move.swim.pitch_below_m` 0.3 m), both Guess, `Live`, in `sf_action/src/state.rs` as `CharacterParams` fields,
+    re-exported. `step.rs` `swim_intent` replaces the dispatch while `Sense::swim` is some and the rule steers: the land
+    intent (or `rest`), its part along the view yaw pitched by the view below the threshold, plus the Jump/Sneak term x
+    the run gait's forward speed. Tests (`tests.rs`): the four above + `on_land_the_swim_keys_and_the_pitch_do_nothing`.
 - **SW-5b** sneak toggle off in water, `mw_player_bevy` (the toggle's owner; `tests.rs:318` harness): the player's
   sneak toggle clears on the tick its body starts swimming. Test: toggle on, body enters `Swim` -> the command's Sneak
   bit is up the next tick; a Ctrl press in water holds it only while held (dive), and on land the toggle works as

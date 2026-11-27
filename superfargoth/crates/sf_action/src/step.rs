@@ -554,11 +554,13 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
 
     // 9. Move (Sim owner): the mover's intent, slowed with the clock under hit-stop. Locked on,
     // the body faces the target, standing still too.
+    // Swimming, the swim keys steer with no stick too (swimming.md SW-5).
     let lock = lock_facing(sense, facts.mode);
-    out.intent = match (stick_active, cur.is_none_or(|i| steers(rules.at(i)))) {
-        (true, true) => intent(p, facts.mode, stick, sense.yaw, lock),
-        (false, true) => rest(facts.mode, lock),
-        (_, false) => rest(facts.mode, None),
+    out.intent = match (sense.swim, stick_active, cur.is_none_or(|i| steers(rules.at(i)))) {
+        (Some(swim), _, true) => swim_intent(p, facts.mode, stick_active.then_some(stick), cmd, swim.below_top, sense.yaw, lock),
+        (None, true, true) => intent(p, facts.mode, stick, sense.yaw, lock),
+        (None, false, true) => rest(facts.mode, lock),
+        (_, _, false) => rest(facts.mode, None),
     };
     if let Some(walk) = approach::intent(ctx, state, cur, sense, facts.mode) {
         out.intent = walk;
@@ -1078,6 +1080,32 @@ fn intent(p: &CharacterParams, mode: Mode, stick: Vec2, yaw: f32, lock: Option<f
     };
     let v = p.gaits.get(gait).velocity(input, yaw) * p.profile(mode).speed_scale;
     LocomotionIntent { desired_velocity: v, desired_facing: lock, gait }
+}
+
+/// In water (swimming.md SW-5): the stick as on land; once the feet are
+/// [`CharacterParams::swim_pitch_below`] under the swim top, its part along the view is pitched with
+/// the view (look down + forward = deeper; at the top it stays flat, so no accidental dive). Then
+/// Jump held rises and Sneak held dives at [`CharacterParams::swim_vertical_ratio`] x the run
+/// forward speed, with or without the stick (both held: neither). The mover applies the swim scale.
+fn swim_intent(p: &CharacterParams, mode: Mode, stick: Option<Vec2>, cmd: &Command, below_top: f32, yaw: f32, lock: Option<f32>) -> LocomotionIntent {
+    let mut out = match stick {
+        Some(s) => intent(p, mode, s, yaw, lock),
+        None => rest(mode, lock),
+    };
+    if below_top > p.swim_pitch_below {
+        let view = Vec3::new(cmd.view.yaw.sin(), 0.0, cmd.view.yaw.cos());
+        let v = out.desired_velocity;
+        let along = v.dot(view);
+        let (sin, cos) = cmd.view.pitch.sin_cos();
+        out.desired_velocity = v + view * (along * (cos - 1.0)) + Vec3::Y * (along * sin);
+    }
+    let vertical = match (cmd.held(ActionClass::Jump), cmd.held(ActionClass::Sneak)) {
+        (true, false) => 1.0,
+        (false, true) => -1.0,
+        _ => 0.0,
+    };
+    out.desired_velocity.y += vertical * p.swim_vertical_ratio * p.gaits.get(Gait::Run).forward;
+    out
 }
 
 /// At rest (no stick, or a move that does not steer): zero velocity, and the stance holds:
