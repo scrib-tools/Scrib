@@ -8,6 +8,9 @@
 pub mod body_mesh;
 #[cfg(test)]
 mod body_mesh_tests;
+pub mod buoyancy;
+#[cfg(test)]
+mod buoyancy_tests;
 pub mod joins;
 #[cfg(test)]
 mod joins_tests;

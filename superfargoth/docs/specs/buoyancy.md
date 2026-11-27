@@ -252,7 +252,11 @@ maths. Owner looks register in `bevyrrowind/docs/visual-checks/water.md`.
 
 ## As built
 
-(none yet)
+- **BY-1** (2026-11-27) `sf_water/src/buoyancy.rs`: `submerged_fraction`, `pontoon_radius`, `stability_radius`,
+  `heave_omega`, `pontoon_impulse(&BuoyancyParams, &PontoonInput, g, dt) -> PontoonImpulse { impulse, fraction }`
+  (input: volume, radius, mass share, `rho_b`, depth below the surface, `v_rel`), `submerged_share`, `angular_factor`;
+  six `Def`s in `buoyancy::TUNABLES` (not yet in the crate list: BY-4 wires them, like `swim::TUNABLES`). The drag
+  clamp sums the per-axis rates (heave on y only) and caps the sum at 1. Tests `buoyancy_tests.rs` (12).
 
 ## Review (BY-V, 2026-11-27)
 
