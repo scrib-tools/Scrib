@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy_time::TimeUpdateStrategy;
-use sf_controller::{CollisionMesh, GroundHit, GroundProbe, ProbeQuery, StaticShape, StaticWorld, SurfaceId};
+use sf_controller::{CollisionMesh, GroundHit, GroundProbe, MoverMode, ProbeQuery, StaticShape, StaticWorld, SurfaceId};
 use sf_coords::WorldTransform;
 use sf_level::Level;
 
@@ -321,6 +321,51 @@ fn sneak_holds_by_default_and_toggles_when_set() {
     let toggle = keymap_with(r#"sneak = { press = "toggle" }"#);
     assert_eq!(toggle.press_mode(&mw_controls_bevy::Control::Sneak.id()), Some(sf_ui::PressMode::Toggle));
     assert_eq!(sneak_modes(&toggle, 2), [(Sneak, Sneak), (Normal, Normal)], "toggle: a press on, the next off");
+}
+
+/// SW-5b (swimming.md): a toggled sneak clears when the body starts swimming; in water Ctrl is
+/// the dive key, held only while held; on land (once the key is up) the toggle works as before.
+#[test]
+fn sneak_toggle_clears_in_water_and_holds_there() {
+    let toggle = keymap_with(r#"sneak = { press = "toggle" }"#);
+    let (mut app, player) = app_setup(60, &toggle, |app| {
+        app.add_systems(Update, swim_keys::swim_sneak_hold);
+    });
+    let held = |app: &App| app.world().get::<ActionCharacter>(player).unwrap().command.held(ActionClass::Sneak);
+    let set_mode = |app: &mut App, mode: MoverMode| app.world_mut().get_mut::<ActionBody>(player).unwrap().loco.mode = mode;
+    let run = |app: &mut App, ctrl: bool| {
+        hold_key(app, KeyCode::ControlLeft, ctrl);
+        for _ in 0..3 {
+            app.update();
+        }
+    };
+    for _ in 0..10 {
+        app.update();
+    }
+    run(&mut app, true);
+    run(&mut app, false);
+    assert!(held(&app), "on land a press toggles sneak on");
+
+    set_mode(&mut app, MoverMode::Swim { surface: 1.0 });
+    run(&mut app, false);
+    assert!(!held(&app), "the toggle clears once the body swims");
+    run(&mut app, true);
+    assert!(held(&app), "in water Ctrl held dives");
+    run(&mut app, false);
+    assert!(!held(&app), "in water the release stops the dive (no toggle)");
+
+    run(&mut app, true);
+    set_mode(&mut app, MoverMode::Ground);
+    run(&mut app, true);
+    assert!(held(&app), "climbing out with Ctrl down: held, as a hold");
+    run(&mut app, false);
+    assert!(!held(&app), "released on land: no toggle turned on by the held key");
+    run(&mut app, true);
+    run(&mut app, false);
+    assert!(held(&app), "on land the toggle is back: a press on");
+    run(&mut app, true);
+    run(&mut app, false);
+    assert!(!held(&app), "the next press off");
 }
 
 /// ROADMAP 2.1f: Ctrl held standing still (the real key, bindings and `sf_action` step) gives

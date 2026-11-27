@@ -83,6 +83,8 @@ movers (pure-swimmer creature scaffold, noclip) are skipped. The action layer se
 latches for swim-state rules; Sneak held there is no sneak gait (SW-4). Steering (`sf_action` `step.rs` `swim_intent`,
 SW-5): Jump held rises and Sneak held dives at `move.swim.vertical_ratio` x the run forward speed, stick or not; once the
 feet are `move.swim.pitch_below_m` under the top, the stroke along the view follows the view pitch (flat at the top).
+A sneak set to toggle is parked while the player swims (`mw_player_bevy/src/swim_keys.rs`, SW-5b): it clears on entry,
+Ctrl dives only while held, and the toggle returns on land once the key is up.
 Not built: breath, strokes, the graph's
 `swimming` parameter (ROADMAP 3.6). Guide rivers are wade-deep: their surface lies ~0.6 m above uncarved 18 m ground (no bed
 yet), so swimming happens in the sea, lakes and pools.

@@ -272,6 +272,11 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
   sneak toggle clears on the tick its body starts swimming. Test: toggle on, body enters `Swim` -> the command's Sneak
   bit is up the next tick; a Ctrl press in water holds it only while held (dive), and on land the toggle works as
   before.
+  - *As built (2026-11-27):* `mw_player_bevy/src/swim_keys.rs` `swim_sneak_hold` (Update, after `rebind`): while the
+    body is in `MoverMode::Swim` the sneak action's `bevy_enhanced_input` `Toggle` condition is removed (the toggle
+    clears, the key then fires while held) and a `ParkedToggle` marker set; on land it returns once the action is not
+    `Fired`, so climbing out with Ctrl down never toggles sneak on. Hold mode has no condition and is untouched. Test
+    `sneak_toggle_clears_in_water_and_holds_there` (`tests.rs`).
 - **SW-6** graph hook, `mw_player_bevy/src/avatar.rs` (+ `tests_avatar.rs`): `swimming` set from the mode. Test: the
   player's graph reads `swimming == true` the tick its body is in `Swim`, false back on `Ground`.
 - **SW-7** breath rule, `sf_water/src/breath.rs` + `breath_tests.rs` + `lib.rs` mod/TUNABLES. Exact tests: hold 20 s at
