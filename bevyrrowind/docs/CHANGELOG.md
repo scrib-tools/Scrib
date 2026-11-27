@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-11-27 (npc-ai loop, MA17): at dusk NPCs no longer see as if it were pitch dark the moment the sun sets: the sky's light fades through twilight (still light a quarter hour after sunset, dark about 40 minutes after on a clear day, sooner when overcast). A lamp a script disables stops lighting you the next tick. Branch `wt/npc-ai`.
 - 2026-11-27 (npc-ai loop, AI8j): guards on post and scripted test-level actors now step around each other while they search or walk back to their post, as wandering NPCs already did; standing on post they stay put. Branch `wt/npc-ai`.
 - 2026-11-27 (ecosystems loop, WG-E3 check): the owner check of the 10x world's rocks is registered (awaiting owner, after the merge and a bake): five places on the WG-E2 world (talus below a West Gash face, the densest generated-rock square km, a Red Mountain basalt face, Grazelands, a road beside steep ground) and five yes/no questions. Branch `wt/ecosystems`.
 - 2026-11-27 (ecosystems loop, RG-P1-P5a): the 10x world now also draws the generated rocks (the rock lab's boulders and formations, baked once by `bevyrrowind bake`) where the rock scatter picks them instead of a Morrowind rock model, with the rock lab's triplanar stone texture and LODs. No collision yet (RG-P5b, after the NPC AI lane merges). `--off rocklibrary` leaves them out. Branch `wt/ecosystems`.

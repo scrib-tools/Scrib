@@ -479,6 +479,14 @@ from `CurrentSky` (weather dims it; the renderer's night ambient floor left out)
 off, lifted 0.3 m off the base), carried lights at the carrier's chest. Tunables `mw.ai.light.*` (5). Known: with
 light-only visibility (until crime LW4) pitch dark = unseen by sight; no light spells; dusk drops fast (MA17).
 
+As built (MA17, 2026-11-27): `light_inputs.rs` `twilight_lux`: the sun's term outdoors never reads below the clear-sky
+twilight curve, log-linear in the sun's depth from `mw.ai.light.twilight_horizon_lux` (400 lx at 0°) to
+`mw.ai.light.twilight_civil_lux` (3.4 lx at -6°, end of civil twilight; Schlyter / IES), the horizon value as a floor
+above it, 0 past -18°; cloud cover dims it by the sun's own weather factor (`SkyState` sun over `SkyConfig` sun).
+Scripts switching lights: Morrowind's switch is `Disable`/`Enable`, which leaves/enters R0 through the spawner
+(`OpenMW` `World::disable` removes the object from the scene), so `LightHook` drops the lamp next tick; DQ-7's world
+functions must take that path. `level:` interiors not changed (a greybox reads outdoors).
+
 As built (AI8f2, 2026-11-25): `mw_walkers_bevy/src/search.rs` `Searcher` (required by `Walker`): `arbitrate` picks
 search when the strongest entry is Searching (start at its `LastSeen`; restart only on fresher evidence outside the
 radius, another target, or after give-up), `step` runs `SearchGoal`s through the wander vocabulary's MoveTo/Face

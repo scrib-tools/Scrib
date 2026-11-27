@@ -15,6 +15,13 @@
 //!   `saturate(ln(E / dark) / ln(day / dark))` with [`SKY_DARK_LUX`] (0) and [`SKY_DAY_LUX`] (1).
 //!   The sky's ambient floor (`SkyState::ambient`, a readability calibration of the renderer) is
 //!   left out, so a moonless night reads 0. No [`CurrentSky`] (headless, no sky plugin): 1, day.
+//! - **Twilight** ([`twilight_lux`], MA17): the sky model's single-scattering fill is 0 once the
+//!   sun is down, so dusk would read dark at sunset. The sun's term never reads below the measured
+//!   twilight curve: log-linear in the sun's depth below the horizon through
+//!   [`TWILIGHT_HORIZON_LUX`] at 0 deg and [`TWILIGHT_CIVIL_LUX`] at the end of civil twilight
+//!   ([`CIVIL_TWILIGHT_DEG`]), 0 past astronomical twilight ([`ASTRONOMICAL_TWILIGHT_DEG`]); above
+//!   the horizon the horizon value is a floor. Cloud cover dims it as it dims the sun
+//!   ([`weather_dimming`]: the state's sun over [`SkyConfig`]'s unclouded sun; no config: 1).
 //! - **Sky, indoors** ([`interior_sky`]): the cell's `AMBI` ambient, linearised from sRGB, its
 //!   Rec. 709 luminance over [`INTERIOR_AMBIENT_REF`], clamped to 0..1. A cell without `AMBI`
 //!   takes [`MISSING_AMBIENT`], the renderer's fallback for the same case.
@@ -37,8 +44,13 @@
 //!   `OFF_BY_DEFAULT` (carried lights burn), radius from the item's light. Carriers: NPCs (their
 //!   mover, in the active worldspace) and the player's avatar (its parent's action body).
 //!
-//! Not covered: light spells (no magic effects yet), scripts switching a light on or off, the
-//! carried light's exact hand position.
+//! - **Scripts switching lights.** Morrowind's only switch is `Disable`/`Enable` on the reference
+//!   (`OpenMW` `World::disable` removes the object from the scene, `World::enable` adds it back,
+//!   `apps/openmw/mwworld/worldimp.cpp`): the placement leaves R0 through the spawner's
+//!   `deactivate` (and comes back through `activate`), so [`LightHook`] drops it and the next
+//!   tick's inputs have no source. The script host's world functions (DQ-7) must take that path.
+//!
+//! Not covered: light spells (no magic effects yet), the carried light's exact hand position.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -57,8 +69,8 @@ use sf_character_bevy::{CharacterReadiness, HeldProps};
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
 use sf_records::RecordDb;
-use sf_sky_bevy::CurrentSky;
-use sf_sky_bevy::sf_sky::{SkyLight, SkyState, luminance};
+use sf_sky_bevy::sf_sky::{SkyLight, SkySettings, SkyState, luminance};
+use sf_sky_bevy::{CurrentSky, SkyConfig};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_world::{IndexedPlacement, PlacementClass, PlacementFlags, PlacementId, WorldspaceId};
@@ -119,8 +131,45 @@ pub const LAMP_INTENSITY: Def<f32> = def!(float "mw.ai.light.lamp_intensity" = 1
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `mw.ai.light.twilight_horizon_lux`: [`LightInputSettings::twilight_horizon_lux`].
+pub const TWILIGHT_HORIZON_LUX: Def<f32> = def!(float "mw.ai.light.twilight_horizon_lux" = 400.0)
+    .range(1.0, 5000.0)
+    .unit(Unit::Lux)
+    .help("Horizontal sky illuminance with the sun on the horizon, clear sky (the twilight curve's top)")
+    .source(Source::Reference("sunrise or sunset on a clear day, about 400 lux (Schlyter, Radiometry and photometry in astronomy)"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `mw.ai.light.twilight_civil_lux`: [`LightInputSettings::twilight_civil_lux`].
+pub const TWILIGHT_CIVIL_LUX: Def<f32> = def!(float "mw.ai.light.twilight_civil_lux" = 3.4)
+    .range(0.01, 100.0)
+    .unit(Unit::Lux)
+    .help("Horizontal sky illuminance at the end of civil twilight (sun 6 deg down), clear sky")
+    .source(Source::Reference("dark limit of civil twilight under a clear sky, about 3.4 lux (Schlyter; IES Lighting Handbook)"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// The light inputs' live tunables (`mw.ai.light.*`).
-pub const TUNABLES: &[&dyn AnyDef] = &[&SKY_DARK_LUX, &SKY_DAY_LUX, &INTERIOR_AMBIENT_REF, &SOURCE_LIFT_M, &LAMP_INTENSITY];
+pub const TUNABLES: &[&dyn AnyDef] = &[
+    &SKY_DARK_LUX,
+    &SKY_DAY_LUX,
+    &INTERIOR_AMBIENT_REF,
+    &SOURCE_LIFT_M,
+    &LAMP_INTENSITY,
+    &TWILIGHT_HORIZON_LUX,
+    &TWILIGHT_CIVIL_LUX,
+];
+
+/// The sun's depth below the horizon at which civil twilight ends, degrees.
+// tunables: const (definition of civil twilight, not a trade-off)
+pub const CIVIL_TWILIGHT_DEG: f32 = 6.0;
+
+/// The sun's depth below the horizon past which no scattered sunlight is left (astronomical
+/// twilight ends), degrees.
+// tunables: const (definition of astronomical twilight, not a trade-off)
+pub const ASTRONOMICAL_TWILIGHT_DEG: f32 = 18.0;
 
 /// An interior cell's ambient without `AMBI` (sRGB grey): the renderer's fallback for the same case
 /// (`mw_doors_bevy::interior_look`).
@@ -135,6 +184,8 @@ pub struct LightInputSettings {
     pub interior_ambient_ref: f32,
     pub source_lift_m: f32,
     pub lamp_intensity: f32,
+    pub twilight_horizon_lux: f32,
+    pub twilight_civil_lux: f32,
 }
 
 impl Default for LightInputSettings {
@@ -145,6 +196,8 @@ impl Default for LightInputSettings {
             interior_ambient_ref: INTERIOR_AMBIENT_REF.default_value(),
             source_lift_m: SOURCE_LIFT_M.default_value(),
             lamp_intensity: LAMP_INTENSITY.default_value(),
+            twilight_horizon_lux: TWILIGHT_HORIZON_LUX.default_value(),
+            twilight_civil_lux: TWILIGHT_CIVIL_LUX.default_value(),
         }
     }
 }
@@ -276,9 +329,32 @@ pub fn log_level(lux: f32, dark: f32, day: f32) -> f32 {
     ((lux / dark).ln() / (day / dark).ln()).clamp(0.0, 1.0)
 }
 
-/// The outdoor sky level of `state` (module docs "Sky, outdoors").
-pub fn exterior_sky(state: &SkyState, settings: &LightInputSettings) -> f32 {
-    let lux = horizontal_lux(&state.sun) + horizontal_lux(&state.moon);
+/// Clear-sky horizontal illuminance of twilight with the sun at `sun_elevation_deg`, lux (module
+/// docs "Twilight"): log-linear in the depth below the horizon through the horizon and civil-limit
+/// values, the horizon value at and above it, 0 past astronomical twilight or for bad input.
+pub fn twilight_lux(sun_elevation_deg: f32, settings: &LightInputSettings) -> f32 {
+    let (top, civil) = (settings.twilight_horizon_lux, settings.twilight_civil_lux);
+    let valid = |v: f32| v.is_finite() && v > 0.0;
+    if !sun_elevation_deg.is_finite() || !valid(top) || !valid(civil) || sun_elevation_deg <= -ASTRONOMICAL_TWILIGHT_DEG {
+        return 0.0;
+    }
+    let depth = (-sun_elevation_deg).max(0.0);
+    top * (civil / top).powf(depth / CIVIL_TWILIGHT_DEG)
+}
+
+/// How much the weather dims the sun in `state`, 0..1: its illuminance over `config`'s unclouded
+/// sun (the sky applies `Weather::direct_light_factor` to it); 1 without a config.
+pub fn weather_dimming(state: &SkyState, config: Option<&SkySettings>) -> f32 {
+    let Some(full) = config.map(|c| c.sun_illuminance).filter(|v| v.is_finite() && *v > 0.0) else { return 1.0 };
+    let dim = state.sun.illuminance / full;
+    if dim.is_finite() { dim.clamp(0.0, 1.0) } else { 1.0 }
+}
+
+/// The outdoor sky level of `state` (module docs "Sky, outdoors" and "Twilight"), the weather
+/// dimming the twilight by `dimming` ([`weather_dimming`]).
+pub fn exterior_sky(state: &SkyState, dimming: f32, settings: &LightInputSettings) -> f32 {
+    let twilight = twilight_lux(state.sun.elevation.to_degrees(), settings) * dimming.clamp(0.0, 1.0);
+    let lux = horizontal_lux(&state.sun).max(twilight) + horizontal_lux(&state.moon);
     log_level(lux, settings.sky_dark_lux, settings.sky_day_lux)
 }
 
@@ -310,16 +386,18 @@ pub fn write_light_inputs(
     placed: Res<PlacedLights>,
     active: Option<Res<ActiveWorldspace>>,
     sky: Option<Res<CurrentSky>>,
+    sky_config: Option<Res<SkyConfig>>,
     mut inputs: ResMut<AiLightInputs>,
     carriers: Query<(&HeldProps, Option<&CharacterReadiness>, Option<&Mover>, Option<&ActorSpace>, Option<&ChildOf>)>,
     bodies: Query<&ActionBody>,
 ) {
     let active = active.and_then(|a| a.0.clone());
     let interior = active.as_ref().and_then(|ws| records.interiors.get(ws));
+    let config = sky_config.as_deref().map(|c| &c.0);
     let (sky_level, is_interior) = match interior {
         Some(ambient) => (interior_sky(*ambient, &settings), true),
         // tunables: const (no sky state: day, as the held-torch rule reads it)
-        None => (sky.map_or(1.0, |s| exterior_sky(&s.0, &settings)), false),
+        None => (sky.map_or(1.0, |s| exterior_sky(&s.0, weather_dimming(&s.0, config), &settings)), false),
     };
     let lift = if settings.source_lift_m.is_finite() { settings.source_lift_m.max(0.0) } else { 0.0 };
     let intensity = settings.lamp_intensity;
@@ -383,6 +461,10 @@ pub fn add(app: &mut App) {
         .bind_resource(|s: &mut LightInputSettings, v| s.interior_ambient_ref = v);
     let _lift = app.add_tunable(&SOURCE_LIFT_M).bind_resource(|s: &mut LightInputSettings, v| s.source_lift_m = v);
     let _intensity = app.add_tunable(&LAMP_INTENSITY).bind_resource(|s: &mut LightInputSettings, v| s.lamp_intensity = v);
+    let _horizon = app
+        .add_tunable(&TWILIGHT_HORIZON_LUX)
+        .bind_resource(|s: &mut LightInputSettings, v| s.twilight_horizon_lux = v);
+    let _civil = app.add_tunable(&TWILIGHT_CIVIL_LUX).bind_resource(|s: &mut LightInputSettings, v| s.twilight_civil_lux = v);
 }
 
 /// Inserts the content's [`LightRecords`] (the host's record db) and logs their counts.

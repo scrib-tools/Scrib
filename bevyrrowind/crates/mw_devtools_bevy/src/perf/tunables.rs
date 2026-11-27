@@ -322,7 +322,10 @@ mod tests {
             "asleep_wake_m", "groggy_s", "max_entries", "distraction_ttl_s", "alert_alertness", "groggy_alertness",
             "notify_speed_mps", "notify_react_s", "notify_confidence_mul", "notify_max_hops",
         ];
-        const LIGHT: &[&str] = &["sky_dark_lux", "sky_day_lux", "interior_ambient_ref", "source_lift_m", "lamp_intensity"];
+        const LIGHT: &[&str] = &[
+            "sky_dark_lux", "sky_day_lux", "interior_ambient_ref", "source_lift_m", "lamp_intensity", "twilight_horizon_lux",
+            "twilight_civil_lux",
+        ];
         const NOISE: &[&str] = &[
             "sneak_step_m", "walk_step_m", "run_step_m", "sprint_step_m", "sneak_stride_m", "walk_stride_m",
             "run_stride_m", "sprint_stride_m", "land_min_drop_m", "land_base_m", "land_per_drop", "land_max_m",
