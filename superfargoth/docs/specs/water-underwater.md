@@ -363,6 +363,10 @@ One Bevy-free exact test per slice (in its section) plus the naga shader tests p
   Water); reachable per the app's ignored `scenes::waterline_reach_tests` (the scene camera on real `LAND`, drive
   Waterline on every frame of 120 s of CPU-twin waves, clear Hs 0.46 m and storm Hs 2.27 m). Awaiting owner.
 - **WA-12** lens droplets (after W-LENS): same scene, surfacing after 2 s and after a short dip, A/B `--off lensdrops`.
+  As built (2026-11-28): live toggle on the Features panel (Ctrl+F3, Water, "Lens droplets"); reachable per the app's
+  ignored `scenes::waterline_reach_tests` `wa_waterline_camera_wets_the_lens_on_surfacing` (the scene camera flown 1.5 m
+  under and back up over the real clear sea at 64 fps: one dive and one surfacing cue, wet 1.0 after 2 s, `min_wet`
+  after 0.1 s, dry after wet x `duration_s`). Awaiting owner.
 - Entries: `bevyrrowind/docs/visual-checks/terrain-water.md`. DLSS may smear a fast-moving line (research §7 note);
   if WA-11 shows it, a follow-up slice moves the meniscus after the upscale.
 

@@ -2354,6 +2354,7 @@ dependencies = [
  "sf_terrain",
  "sf_vfs",
  "sf_water",
+ "sf_water_bevy",
  "sf_world",
  "sf_worldgen",
  "tes3",

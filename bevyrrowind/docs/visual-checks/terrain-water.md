@@ -139,11 +139,18 @@ haze painted over the underwater part.
 
 ### WA-12: Lens droplets after surfacing (W-LENS; `scene wa-waterline`)
 
-Status: planned (after W-LENS).
-Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-waterline`; A/B `--off lensdrops`.
-Do: first and third person, stay under ~2 s and come up; then a quick dip in and out; then come up half way and hold.
-Look for: droplets on the lens right after surfacing that run down in streaks and clear one by one in ~4 s (fewer after
-the quick dip), the image bent and slightly blurred through each drop, none below the waterline while half in.
+Status: awaiting owner (built 2026-11-28, `wt/buoyancy`; same launch as WA-11, can share the sitting).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-waterline` (Seyda Neen dock end, noon, clear; free camera 0.1 m
+over the sea). Toggle: Ctrl+F3 Features panel, Water: "Lens droplets" (the row shows on/off).
+Do: fly the free camera (Ctrl down) ~1.5 m under, stay ~2 s, come up (Space) ~1.5 m over and hold still; then a quick
+dip in and out; then come up only half way and hold. Again in third person (F11 + Tab, orbit through the surface).
+Yes/no: (1) after 2 s under, drops on the lens that run down in streaks and clear one by one, gone in ~4 s? (2) fewer
+drops after the quick dip, gone sooner? (3) the image bent and slightly blurred through each drop (not a flat tint)?
+(4) half in, no drops below the waterline?
+Reachable: app `scenes::waterline_reach_tests` `wa_waterline_camera_wets_the_lens_on_surfacing` (`--ignored`, needs the
+install): this camera on the real clear sea, flown 1.5 m under and back up frame by frame (64 fps, game hysteresis), the
+medium gives one dive and one surfacing cue, the lens is fully wet after 2 s under, `min_wet` 0.3 after 0.1 s, and dry
+after wet x 4 s; the switch: `mw_environment_bevy` `lens_switch_and_tunables_live`. Not proven headless: the picture.
 Bad: a uniform blur or tint, drops that pop off together, drops sliding upward or sideways, a visible grid pattern,
 drops still there after ~5 s, any hitch when they start.
 
