@@ -59,16 +59,21 @@ fn spawn(app: &mut App) -> bevy_ecs::entity::Entity {
 /// A stationary NPC as `attach` makes one with `AI_W` distance 0 (a guard on post): mover,
 /// corridor, reactions and sight, no `Walker`; facing `yaw`.
 fn spawn_stationary(app: &mut App, yaw: f32) -> bevy_ecs::entity::Entity {
+    spawn_stationary_at(app, home(), yaw, 2)
+}
+
+/// [`spawn_stationary`] on post at `post`, actor key `key`.
+fn spawn_stationary_at(app: &mut App, post: WorldPos, yaw: f32, key: u128) -> bevy_ecs::entity::Entity {
     let ws = nav_ws();
     let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
     app.world_mut()
         .spawn((
-            Mover::new(home(), yaw, MoverParams::default(), WorldPos::ORIGIN),
+            Mover::new(post, yaw, MoverParams::default(), WorldPos::ORIGIN),
             MoveIntent::default(),
             ActorSpace(ws.clone()),
-            NavCorridor::new(ActorKey(2), mw_bake::nav::HUMANOID, ws, SPEED).with_filter(filter),
+            NavCorridor::new(ActorKey(key), mw_bake::nav::HUMANOID, ws, SPEED).with_filter(filter),
             Reaction::new(SPEED),
-            AiActor(ActorKey(2)),
+            AiActor(ActorKey(key)),
             crate::sight::observer(MoverParams::default().height),
         ))
         .id()
@@ -469,4 +474,94 @@ fn a_stationary_npc_faces_a_curious_stimulus_steps_toward_a_suspicious_one_then_
     assert_eq!(r.phase(), Phase::Routine);
     assert!(back <= 0.5, "{back:.2} m from the post");
     assert!(yaw_off <= tol + 0.02, "facing {yaw_off:.3} rad off the post's (tolerance {tol})");
+}
+
+/// Two guards on post 3 m apart searching the same LKP 6 m away, with avoidance on or off: the
+/// smallest planar distance between them over the search and the walk back, whether both walked
+/// with a lent `Avoider`, and whether both had it back off after the hand-back.
+fn two_guards_search_one_lkp(avoidance: bool) -> (f32, bool, bool) {
+    let mut app = app(false);
+    app.world_mut().resource_mut::<sf_controller_bevy::ControllerSettings>().avoidance = avoidance;
+    let guards = [
+        spawn_stationary_at(&mut app, home().offset(Vec3::new(0.0, 0.0, -1.5)), 0.0, 2),
+        spawn_stationary_at(&mut app, home().offset(Vec3::new(0.0, 0.0, 1.5)), 0.0, 3),
+    ];
+    for _ in 0..30 {
+        app.update();
+    }
+    for &g in &guards {
+        raise(&mut app, g, AwarenessBand::Searching);
+    }
+    let (mut min, mut lent) = (f32::MAX, [false; 2]);
+    for tick in 0..(TTL_TICKS + 30 * HZ) {
+        app.update();
+        let (a, _) = sane(&app, guards[0], tick);
+        let (b, _) = sane(&app, guards[1], tick);
+        min = min.min(planar(a, b));
+        for (i, &g) in guards.iter().enumerate() {
+            lent[i] |= app.world().get::<sf_controller_bevy::Avoider>(g).is_some();
+        }
+    }
+    let world = app.world();
+    let handed_back = guards.iter().all(|&g| {
+        let r = world.get::<Reaction>(g).unwrap();
+        r.phase() == Phase::Routine && !r.lent_avoider() && world.get::<sf_controller_bevy::Avoider>(g).is_none()
+    });
+    (min, lent == [true; 2], handed_back)
+}
+
+#[test]
+fn two_guards_searching_one_lkp_avoid_each_other_and_give_the_avoider_back() {
+    // AI8j: a stationary NPC's reaction walks borrow an `Avoider` (ORCA, reactive) as a wanderer
+    // walks with one, so two guards sent to the same LKP never walk through each other; the
+    // control run without avoidance overlaps (the test can fail).
+    let radius = MoverParams::default().radius;
+    let (min_on, lent, handed_back) = two_guards_search_one_lkp(true);
+    let (min_off, ..) = two_guards_search_one_lkp(false);
+    println!("AI8j: two guards, one LKP: min distance {min_on:.3} m with avoidance, {min_off:.3} m without (radii sum {:.2})", 2.0 * radius);
+    assert!(lent, "a guard walked without a lent Avoider");
+    assert!(handed_back, "the lent Avoider outlived the hand-back");
+    assert!(min_on >= 2.0 * radius - 0.05, "the guards overlapped: {min_on:.3} m < {:.2} m", 2.0 * radius);
+    assert!(min_off < 2.0 * radius - 0.05, "control: without avoidance they never overlapped ({min_off:.3} m)");
+}
+
+/// Ticks per measured arm of [`reaction_crowd_tick_cost`].
+const CROWD_TICKS: usize = 300;
+
+/// Mean wall time of `CROWD_TICKS` updates (one fixed tick each), µs.
+fn us_per_tick(app: &mut App) -> f64 {
+    let t = std::time::Instant::now();
+    for _ in 0..CROWD_TICKS {
+        app.update();
+    }
+    t.elapsed().as_secs_f64() * 1.0e6 / f64::from(u16::try_from(CROWD_TICKS).unwrap())
+}
+
+#[test]
+#[ignore = "measurement: per-tick cost of a Balmora-sized crowd of stationary NPCs (idle corridors, react)"]
+fn reaction_crowd_tick_cost() {
+    // AI8j: 60 NPCs on post (roughly Balmora's awake exterior crowd) in an 8 x 8 grid 2.5 m apart:
+    // their idle corridors and `react` every tick, then all searching one LKP (corridors walking,
+    // lent avoiders). Whole-app update time minus the empty app's, test profile.
+    let mut app = app(true);
+    let empty = us_per_tick(&mut app);
+    let mut crowd = Vec::new();
+    for i in 0..60_u16 {
+        let (x, z) = (f32::from(i % 8) * 2.5 - 8.75, f32::from(i / 8) * 2.5 - 8.75);
+        crowd.push(spawn_stationary_at(&mut app, home().offset(Vec3::new(x, 0.0, z)), 0.0, 100 + u128::from(i)));
+    }
+    for _ in 0..30 {
+        app.update();
+    }
+    let idle = us_per_tick(&mut app);
+    for &e in &crowd {
+        raise(&mut app, e, AwarenessBand::Searching);
+    }
+    let searching = us_per_tick(&mut app);
+    let lent = crowd.iter().filter(|&&e| app.world().get::<sf_controller_bevy::Avoider>(e).is_some()).count();
+    println!(
+        "AI8j crowd (60 on post, test profile): empty {empty:.0} us/tick, idle {idle:.0} us/tick (+{:.1} us/NPC), all searching {searching:.0} us/tick (+{:.1} us/NPC), {lent} lent avoiders",
+        (idle - empty) / 60.0,
+        (searching - empty) / 60.0,
+    );
 }

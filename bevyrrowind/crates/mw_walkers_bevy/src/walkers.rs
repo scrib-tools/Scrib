@@ -626,8 +626,14 @@ pub(crate) fn new_walker(
     };
     (
         Walker { driver, variant: None, key, held_intent: None, on_navmesh: None },
-        Avoider { max_speed: walk_speed * 1.5, ..Avoider::default() },
+        walk_avoider(walk_speed),
     )
+}
+
+/// The local avoidance of an actor walking at `walk_speed` (a wanderer's, a reaction's walks,
+/// `AI8j`): ORCA may ask for up to 1.5 times the walk speed to get out of the way.
+pub(crate) fn walk_avoider(walk_speed: f32) -> Avoider {
+    Avoider { max_speed: walk_speed * 1.5, ..Avoider::default() }
 }
 
 /// Movers an outside system owns ([`Held`]: dead, knocked down, a physics

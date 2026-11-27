@@ -506,7 +506,12 @@ distance-0 NPCs, scripted level actors): Searching pre-empts the routine and rec
 pre-emption), runs the search, then walks back to the anchor and turns to its yaw, then hands back; a new Searching
 episode can pre-empt the return. Routines read `Reaction::owns` (wander and level scripts pause);
 `apply_reaction_intent` keeps a standing reaction's facing; level path drives run after the corridor. Off the navmesh:
-no reaction. `ReactionStats` preempted / returns / returned / return_failed. Not yet: avoidance for non-wanderers (AI8j).
+no reaction. `ReactionStats` preempted / returns / returned / return_failed.
+
+As built (AI8j, 2026-11-27): a reaction's walks avoid other actors (ORCA, reactive) for every reacting actor. One with
+no `Avoider` (AI_W distance 0, scripted level actor) gets `walkers::walk_avoider` lent on its first reaction `MoveTo` and
+keeps it through the reaction's stands; at the hand-back it is removed (`Reaction::lent_avoider`; a `Walker`'s own
+`Avoider` is never taken), so stands on post and scripted paths stay non-reactive.
 
 As built (AI8h2, 2026-11-25): `Phase::React` in the same layer. `Reaction` keeps a `sf_ai::ReactState` (+ the revision its
 `OpRunner` started with); `ReactState::update` runs every tick for every actor with awareness and a perception setup, even
