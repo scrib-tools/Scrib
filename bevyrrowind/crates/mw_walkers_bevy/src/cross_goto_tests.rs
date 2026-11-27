@@ -1,13 +1,15 @@
 //! `AI12d`: a `GoTo` into another worldspace walks its route's first leg (`sf_ai::leg_operators`:
-//! `MoveTo(depart)`, `Traverse`) and holds at the door (no crossing host yet), on the directive
-//! drive's harness ([`super::directive_drive_tests`]: a flat 40 m navmesh room in `nav_room`) with
-//! one fade door from the room to an interior `inside`.
+//! `MoveTo(depart)`, `Traverse`) and holds at the door while a player sees it (`AI12e2`: crosses
+//! the first tick it is unseen), on the directive drive's harness ([`super::directive_drive_tests`]:
+//! a flat 40 m navmesh room in `nav_room`) with one fade door from the room to an interior
+//! `inside`. No `Streaming` here: the host ([`crate::link_cross`]) moves nothing and counts each
+//! crossing as unmoved.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy_app::App;
-use bevy_math::{DVec3, Vec2, Vec3};
+use bevy_math::{DVec3, Quat, Vec2, Vec3};
 use sf_ai::{DirectiveKind, DirectiveStatus, ExecGait, OperatorKind, leg_operators};
 use sf_character::CharacterState;
 use sf_character_bevy::Character;
@@ -17,11 +19,14 @@ use sf_nav::{DoorState, LinkFlags, LinkSide, WorldGraph};
 use sf_nav_bevy::{NavDoorStates, NavWorldGraph};
 use sf_records::{RecordDb, RecordId};
 use sf_world::{DoorLink, LinkEnd, LinkId, Location, WorldspaceId};
+use sf_world_bevy::ActiveWorldspace;
 use tes3::esp::Creature;
 
 use super::directive_drive_tests::{HZ, spawn, stack};
 use super::drive_tests::{SPEED, home, nav_ws};
 use crate::directive_drive::DirectiveDrive;
+use crate::in_view::{AiViewer, View};
+use crate::link_cross::LinkCrossStats;
 use crate::walkers::WalkerContent;
 
 /// The door's front in the room: 6 m east of home.
@@ -54,25 +59,34 @@ fn graph() -> (WorldGraph, LinkId) {
     (WorldGraph::build(&[link], approach, |_: &DoorLink| LinkFlags::empty()), id)
 }
 
-/// The harness with the door graph, its link in `state`.
+/// The harness with the door graph, its link in `state`; the player's worldspace is the room.
 fn app(state: DoorState) -> (App, LinkId) {
     let (graph, id) = graph();
     let app = super::drive_tests::app_with(|app| {
-        app.insert_resource(NavWorldGraph(graph)).insert_resource(NavDoorStates(HashMap::from([(id, state)])));
+        app.insert_resource(NavWorldGraph(graph))
+            .insert_resource(NavDoorStates(HashMap::from([(id, state)])))
+            .insert_resource(ActiveWorldspace(Some(nav_ws())));
     });
     (app, id)
+}
+
+/// A player 10 m south of the door front, looking north at it.
+fn watch_the_door(app: &mut App) -> bevy_ecs::entity::Entity {
+    let eye = door_front().pos.offset(Vec3::new(0.0, 1.6, 10.0));
+    app.world_mut().spawn(AiViewer(View { eye, rotation: Quat::IDENTITY, fov_y: 1.0, aspect: 1.5 })).id()
 }
 
 fn drive(app: &App, e: bevy_ecs::entity::Entity) -> &DirectiveDrive {
     app.world().get::<DirectiveDrive>(e).unwrap()
 }
 
-/// An NPC (no creature record) with an `AI_T` into the interior walks to the door and holds there:
-/// its walk is exactly `[MoveTo(depart), Traverse]`, the Traverse runs at the door, and the `GoTo`
-/// keeps serving (never done, nothing crossed).
+/// An NPC (no creature record) with an `AI_T` into the interior walks to the door and, the door
+/// seen, holds there: its walk is exactly `[MoveTo(depart), Traverse]`, the Traverse runs at the
+/// door, and the `GoTo` keeps serving (never done, nothing crossed).
 #[test]
 fn a_go_to_into_another_worldspace_walks_to_the_door_and_holds() {
     let (mut app, link) = app(DoorState::Closed);
+    watch_the_door(&mut app);
     let (e, ids) = spawn(&mut app, 1, vec![DirectiveKind::GoTo(goal())]);
     app.update();
     let leg = drive(&app, e).go_to_leg().cloned().expect("the go_to routed a leg");
@@ -101,6 +115,38 @@ fn a_go_to_into_another_worldspace_walks_to_the_door_and_holds() {
     let off = pos.delta_f32(door_front().pos).with_y(0.0).length();
     assert!(off <= 1.5, "holds {off} m from the door front");
     assert_eq!(stack(&app, 1).status(ids[0]), DirectiveStatus::Serving, "the stack keeps the go_to");
+}
+
+/// `AI12e2`: a seen door end holds the crossing however long it lasts; the first tick nobody
+/// sees either end, it crosses (one `AiLinkCrossed` per crossing reaches the host), and the
+/// `GoTo` keeps serving.
+#[test]
+fn a_seen_door_holds_the_crossing_until_it_is_unseen() {
+    let (mut app, link) = app(DoorState::Open);
+    let viewer = watch_the_door(&mut app);
+    let (e, ids) = spawn(&mut app, 4, vec![DirectiveKind::GoTo(goal())]);
+    for tick in 0..(12 * HZ) {
+        app.update();
+        assert_eq!(drive(&app, e).stats.goto_crossings, 0, "tick {tick}: crossed in view");
+    }
+    assert_eq!(drive(&app, e).go_to_traversing(), Some((link, LinkSide::A)), "holds at the door");
+
+    app.world_mut().despawn(viewer);
+    let mut crossed_after = None;
+    for tick in 1..=3 {
+        app.update();
+        if drive(&app, e).stats.goto_crossings > 0 {
+            crossed_after = Some(tick);
+            break;
+        }
+    }
+    // One fixed tick per frame, give or take the accumulator's rounding.
+    assert!(crossed_after.is_some_and(|t| t <= 2), "crosses on the first unseen tick: {crossed_after:?}");
+    let d = drive(&app, e);
+    assert_eq!((d.stats.goto_crossings, d.stats.goto_finished), (1, 0));
+    let host = *app.world().resource::<LinkCrossStats>();
+    assert_eq!(host, LinkCrossStats { moved: 0, unmoved: 1 }, "the host got the one crossing (no streaming: unmoved)");
+    assert_eq!(stack(&app, 4).status(ids[0]), DirectiveStatus::Serving, "a crossing does not finish the go_to");
 }
 
 /// A mudcrab (a creature without the Biped or Weapon flag: `OpenMW`'s `canOpenDoors`) takes no

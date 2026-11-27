@@ -88,7 +88,6 @@ impl ResidentActors {
     }
 
     /// The placement kept for `id` when its cell left Active (`AI10c3c2a`), with its worldspace.
-    #[cfg(test)]
     pub(crate) fn kept_placement(&self, id: PlacementId) -> Option<&(WorldspaceId, Placement)> {
         self.away.get(&id)
     }

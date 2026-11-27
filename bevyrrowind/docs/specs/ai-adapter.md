@@ -443,6 +443,13 @@ cell's near group or one of its batches) and gets back the entry that left the A
 despawns with it. Refuses also for a Near-only cell (no list). Tests: `tests.rs` `despawn_from_*` (3); the covered-id
 refusal is checked in code, not by a test (needs a scene fixture with an Active cell).
 
+**As built (AI12e2, 2026-11-27):** `directive_drive` feeds a running Traverse `seen` = `logical::seen_at` (the promotion's
+worldspace-filtered view test, now shared) at `depart` or `arrive` with `body_radius_m`, and writes `AiLinkCrossed` on a cross.
+`link_cross::cross_bodies` (exclusive, `FixedUpdate` after the drive) reads it: `despawn_from` (placement from
+`CharacterPlacement`, cell from `BodyCell`), the kept placement (the away map's, else the listed one) `move_to` `arrive` +
+away map, `AiLogical::demote` there. Refusals stay put and re-cross (`LinkCrossStats { moved, unmoved }`). Kept rotation
+unchanged (gap). Tests: `link_cross_tests.rs` (2, real `Streaming`), `cross_goto_tests.rs` seen-hold test.
+
 Followers keep vanilla's teleport with the player (`actionteleport.cpp` 82-108: within 800 units, not in combat with
 them, `stayoutside` respected) until AI38/MA9 walk them through; MA9 ports it.
 

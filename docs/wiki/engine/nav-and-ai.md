@@ -48,7 +48,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   seen })` each tick; `Locked` fails `LinkRefused`, seen (or no feed) holds with `Stop`, the first unseen tick sets
   `ExecOutput::cross` and succeeds. `AiExecPlugin` steps it for `AiExecutor`s (AI12b, below); the game's `GoTo` runs
   it for a goal in another worldspace (AI12d, `directive_drive.rs` `cross_leg`: first route leg, creatures without
-  Biped/Weapon flag take none) but feeds `seen` until the crossing host (AI12e2), so the NPC holds at the door.
+  Biped/Weapon flag take none), fed `seen` = a player's view (`logical::seen_at`, the promotion's test) holds the
+  body at `depart` or `arrive` (AI12e2): it holds at the door while seen, crosses when unseen and writes
+  `AiLinkCrossed`; the host `link_cross::cross_bodies` (exclusive, after the drive) takes the body off its cell with
+  `Streaming::despawn_from`, moves the kept placement to `arrive` (overlay + away map) and demotes it there, so an
+  Active arrival gets one body through the bodiless spawn, an unloaded one stays tier 0 (`LinkCrossStats`).
 - **AI shell** (`sf_ai_bevy`): `AiPlugin`, trace store, `AiLibrary` loaded from records, `ai.select`, optional gizmos,
   and `AiExecPlugin` (`exec.rs:242`: `AiExecutor`, `AiSystems::Execute` in `FixedUpdate` inside
   `ControllerSystems::Drive` before `NavSystems::Corridor`, tunables `ai.exec.*`). A running `Traverse` gets an

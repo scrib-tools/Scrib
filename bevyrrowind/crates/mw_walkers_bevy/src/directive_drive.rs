@@ -36,8 +36,11 @@
 //!   over the worldspace graph (`NavWorldGraph`, at the walk speed, `NavDoorStates`, no lock
 //!   opened, as tier 0's `WorldGraphEnv`), its first leg run as `sf_ai::leg_operators`
 //!   (`MoveTo(depart)`, `Traverse`): the range check measures to `depart`, the end condition is
-//!   off (never `Done`: a crossing leaves the directive serving). The Traverse is fed `seen` until
-//!   the crossing host exists (`AI12e2`), so the actor walks to the door and holds there. A
+//!   off (never `Done`: a crossing leaves the directive serving). The Traverse is fed the door's
+//!   state and `seen` (`AI12e2`): any player's view in either end's worldspace holds the body's
+//!   sphere at `depart` or at `arrive` ([`crate::logical::seen_at`], the promotion's own test), so
+//!   the actor holds at the door while seen and crosses the first tick both ends are unseen; the
+//!   cross is written as an [`AiLinkCrossed`] message for the host ([`crate::link_cross`]). A
 //!   refused door (locked since the route) fails the walk; it re-routes after
 //!   [`TRAVEL_RETRY_S`]. No route, or a creature without `OpenMW`'s `canOpenDoors`
 //!   ([`crate::walkers::record_opens_doors`]): the routine keeps the actor, routed again after
@@ -72,7 +75,7 @@ use sf_ai::{
     DirectiveId, DirectiveKind, DirectiveStack, ExecConfig, ExecContext, ExecGait, FaceTarget, GameTime, LinkCross, LinkInput,
     NavCommand, OperatorKind, leg_operators,
 };
-use sf_ai_bevy::{AiActor, AiDirectives, AiExecSettings, AiLogicalBody};
+use sf_ai_bevy::{AiActor, AiDirectives, AiExecSettings, AiLinkCrossed, AiLogicalBody};
 use sf_controller::LocomotionIntent;
 use sf_character_bevy::Character;
 use sf_controller_bevy::{Avoider, Dormant, MoveIntent, Mover, MoverMode};
@@ -83,8 +86,11 @@ use sf_sky_bevy::GameClock;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_world::{LinkId, Location};
+use sf_world_bevy::ActiveWorldspace;
 
 use crate::directives::{AiPackageExtras, Renewing};
+use crate::in_view::{AiViewer, InViewSettings, ViewRules};
+use crate::logical::{WorldView, body_radius_m, seen_at, view_snapshot};
 use crate::reaction::{OpRunner, Reaction, RunStep};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::walkers::{
@@ -163,15 +169,26 @@ pub(crate) fn add_travel_tunables(app: &mut App) {
     let _retry = app.add_tunable(&TRAVEL_RETRY_S).bind_resource(|s: &mut TravelSettings, v| s.retry_s = v);
 }
 
-/// The worldspace graph a cross-worldspace `GoTo` routes over (`AI12d`; each part optional).
+/// The worldspace graph a cross-worldspace `GoTo` routes over (`AI12d`; each part optional) and
+/// the players' views its door crossings wait out (`AI12e2`).
 #[derive(SystemParam)]
-pub(crate) struct GoToLinks<'w> {
+pub(crate) struct GoToLinks<'w, 's> {
     graph: Option<Res<'w, NavWorldGraph>>,
     doors: Option<Res<'w, NavDoorStates>>,
     tunables: Option<Res<'w, sf_tunables_bevy::Tunables>>,
+    viewers: Query<'w, 's, &'static AiViewer>,
+    view_settings: Option<Res<'w, InViewSettings>>,
+    active: Option<Res<'w, ActiveWorldspace>>,
+    crossed: MessageWriter<'w, AiLinkCrossed>,
 }
 
-impl GoToLinks<'_> {
+impl GoToLinks<'_, '_> {
+    /// This tick's views ([`view_snapshot`]) and the live view rules.
+    fn views(&self) -> (Vec<WorldView>, ViewRules) {
+        let views = view_snapshot(self.viewers.iter(), self.active.as_ref().and_then(|a| a.0.as_ref()));
+        (views, self.view_settings.as_ref().map_or_else(ViewRules::default, |s| s.rules))
+    }
+
     /// The state of link `id` (`Closed` without `NavDoorStates`, as the tier-0 env reads it).
     fn door(&self, id: LinkId) -> DoorState {
         self.doors.as_ref().map_or(DoorState::Closed, |d| d.state(id))
@@ -322,7 +339,8 @@ enum GoToStep {
     Failed,
     /// Arrived.
     Done,
-    /// A `Traverse` crossed its door link (`AI12d`): not done, the host moves the body (`AI12e2`).
+    /// A `Traverse` crossed its door link (`AI12d`): not done, the host moves the body (`AI12e2`,
+    /// [`crate::link_cross`]).
     Crossed(LinkCross),
 }
 
@@ -340,7 +358,7 @@ pub(crate) fn drive_directives(
     mut queries: Option<ResMut<NavQueries>>,
     runs: Option<ResMut<AiRuns>>,
     content: Option<Res<WalkerContent>>,
-    links: GoToLinks,
+    mut links: GoToLinks,
     mut commands: Commands,
     mut logged: Local<BTreeSet<&'static str>>,
     mut actors: Query<(
@@ -370,6 +388,7 @@ pub(crate) fn drive_directives(
     let mut events = Vec::new();
     let mut ran = Vec::new();
     let policy = Renewing::default();
+    let (views, view_rules) = links.views();
     for (
         ((entity, actor, mover, space, mut drive, mut extras, dormant), logical),
         (reaction, mut walker, mut nav, mut intent, avoider, character, greeting),
@@ -467,7 +486,8 @@ pub(crate) fn drive_directives(
             let half_height = 0.5 * mover.params.height;
             let ctx = ExecContext { location: Location::new(space.0.clone(), pos), yaw, dt, nav: nav_move_state(nav), decide: true };
             let door = |id: LinkId| links.door(id);
-            let walk = Walk { cfg: &exec_cfg, ops, travel: &travel, speed, half_height, door: &door };
+            let sight = Sight { views: &views, rules: view_rules, radius_m: body_radius_m(mover) };
+            let walk = Walk { cfg: &exec_cfg, ops, travel: &travel, speed, half_height, door: &door, sight };
             let step = step_goto(g, &ctx, &walk, nav, &mut intent, queries.as_deref_mut());
             match step {
                 GoToStep::Walking => {
@@ -490,9 +510,10 @@ pub(crate) fn drive_directives(
                 }
                 GoToStep::Failed => drive.stats.goto_failed_walks += 1,
                 GoToStep::Crossed(cross) => {
-                    // AI12e2 moves the body to `cross.arrive`; until then the leg starts again.
+                    // AI12e2: the host (`crate::link_cross`) moves the body to `cross.arrive`.
                     drive.stats.goto_crossings += 1;
-                    debug!("directives: a go_to crossed link {:?}; no crossing host yet", cross.link);
+                    let LinkCross { link, side, arrive } = cross;
+                    links.crossed.write(AiLinkCrossed { entity, key: Some(actor.0), link, side, arrive });
                 }
                 GoToStep::Standing => {}
             }
@@ -611,7 +632,8 @@ fn cross_leg(
 }
 
 /// What a `GoTo` step walks with: the executor config, the move operators, the travel tunables,
-/// the walk speed (m/s), half the actor's height (m) and the door states (`AI12d`).
+/// the walk speed (m/s), half the actor's height (m), the door states (`AI12d`) and the views a
+/// door crossing waits out (`AI12e2`).
 struct Walk<'a> {
     cfg: &'a ExecConfig,
     ops: sf_ai::MoveOperatorIds,
@@ -619,6 +641,22 @@ struct Walk<'a> {
     speed: f32,
     half_height: f32,
     door: &'a dyn Fn(LinkId) -> DoorState,
+    sight: Sight<'a>,
+}
+
+/// The players' views a crossing waits out (`AI12e2`) and the actor's body radius (m,
+/// [`body_radius_m`]).
+struct Sight<'a> {
+    views: &'a [WorldView],
+    rules: ViewRules,
+    radius_m: f32,
+}
+
+impl Sight<'_> {
+    /// Whether a player sees the body at either end of `leg` (module docs).
+    fn holds(&self, leg: &RouteLeg) -> bool {
+        [&leg.depart, &leg.arrive].into_iter().any(|at| seen_at(self.views, self.rules, at, self.radius_m))
+    }
 }
 
 /// One tick of a `GoTo` walk ([`GoToStep`]; arrival: module docs).
@@ -665,8 +703,9 @@ fn step_goto(
         g.running = true;
     }
     if let Some((link, _)) = g.runner.active_link() {
-        // Until the crossing host (AI12e2) feeds the views, every door is seen: the actor holds there.
-        g.runner.feed_link(LinkInput { state: (walk.door)(link), seen: true });
+        // AI12e2: held while a player sees either end; a leg-less Traverse never crosses blind.
+        let seen = g.leg.as_ref().is_none_or(|leg| walk.sight.holds(leg));
+        g.runner.feed_link(LinkInput { state: (walk.door)(link), seen });
     }
     match g.runner.step(ctx, walk.cfg, walk.ops) {
         RunStep::Running(out) => {

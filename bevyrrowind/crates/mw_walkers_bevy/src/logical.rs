@@ -273,9 +273,16 @@ pub struct ViewsEnv<'a> {
 
 impl PlayerViews for ViewsEnv<'_> {
     fn seen_by_any(&self, at: &Location, radius_m: f32) -> bool {
-        let centre = at.pos.offset(Vec3::Y * radius_m);
-        self.views.iter().filter(|v| v.worldspace == at.worldspace).any(|v| sees(&v.view, centre, radius_m, self.rules))
+        seen_at(self.views, self.rules, at, radius_m)
     }
+}
+
+/// Whether any of `views` in `at`'s worldspace [`sees`] a body of `radius_m` standing at `at`
+/// (the sphere centred `radius_m` above the feet point): [`ViewsEnv`]'s `seen_by_any`, also the
+/// door crossing's view test (`crate::link_cross`, `AI12e2`).
+pub(crate) fn seen_at(views: &[WorldView], rules: ViewRules, at: &Location, radius_m: f32) -> bool {
+    let centre = at.pos.offset(Vec3::Y * radius_m);
+    views.iter().filter(|v| v.worldspace == at.worldspace).any(|v| sees(&v.view, centre, radius_m, rules))
 }
 
 impl PromoteEnv for ViewsEnv<'_> {
