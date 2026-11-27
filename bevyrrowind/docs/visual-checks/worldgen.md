@@ -26,10 +26,20 @@ Look for: each reads as its analogue (Bryce hoodoo, aiguille, Old Harry, Devils 
 foot, no holes or spikes; boulder columns now mix long, stubby and flat rocks (`set rockgen.boulder.aspect_spread 0` = old).
 Known: arch rib faceted; pinnacle tip and neck joints soft at `resolution_max` 128 (192 sharpens).
 
+### RG-9c: tafoni rock class in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera tafoni`; built 2026-11-27 on `wt/ecosystems`)
+
+Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b in the same launch).
+Scene: since RG-9c 18 class columns (eroded x -187..-121, sharp -99..-11, typology 11..165, tafoni 187); camera
+`tafoni` (also `typology`); hour 9, clear. Keys Z class, R seed, I info. Tafoni = soft_block with cavities of many sizes
+weighted to the sides and under overhangs (`pit_side_bias` 0.9, `pit_size_spread` 0.25, pits 0.12 x 0.5; Guess).
+1. Do the tafoni rocks show cavities mostly on their sides and undersides, few on top? (yes/no)
+2. Do they read as honeycomb/cavernous weathered soft rock rather than scoria? (yes/no)
+3. No holes through the rock or spikes at the cavity rims? (yes/no)
+
 ### RG-9b: eight typology rock classes in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera typology`; built 2026-11-27 on `wt/ecosystems`)
 
 Status: awaiting owner (needs `wt/ecosystems` merged; batch with WG-E3).
-Scene: 17 class columns 22 m apart (eroded x -176..-110, sharp -88..0, typology 22..176 in the order frost_block, bomb,
+Scene: 17 class columns 22 m apart (since RG-9c 18: eroded x -187..-121, sharp -99..-11, typology 11..165 in the order frost_block, bomb,
 column_segment, beach_column, soft_block, ventifact, river_cobble, crust_plate); cameras `typology`, `typology_near`
 (also `eroded`, `sharp`, re-aimed); hour 9, clear. Keys Z class, R seed, X texture, I info. Numbers are Guess
 (`sf_rockgen/src/classes.toml`). Known: ventifact facets are not biased to one side; HUD class list still names the first 9.
@@ -44,7 +54,7 @@ Status: owner 2026-11-22: "they look amazing, excited to see more types"; edge s
 edges) "much better" than snapped hard edges -> flip `rockgen.boulder.edge_snap` default to false (queued slice);
 crease normals (`N`, `rockgen.boulder.crease_deg` 35) no verdict. Columnar skipped (budget bug) -> fixed 2026-11-22 (RG-4b): owner re-look 2026-11-22 "they're fine" (columnar (floor and chips now
 rounded once across the columns, LOD0 ~1.4 k triangles instead of the raw net)); snap default now off. Owner asks for parallax on rocks/terrain (queued question).
-Scene: one column per class 22 m apart (since RG-9b 17 columns: eroded x -176..-110, sharp -88..0, typology 22..176),
+Scene: one column per class 22 m apart (since RG-9c 18 columns: eroded x -187..-121, sharp -99..-11, typology 11..165, tafoni 187),
 cameras `sharp`, `sharp_near`, `eroded`. Keys N crease, Q edge snap, Z class, R seed, X texture, I info.
 Look for: flat fracture faces and crisp-reading edges on the sharp classes, scoria pits + darker tint, no holes or
 spikes, eroded family unchanged. Known: 1-9 % wrong-way LOD0 triangles on sharp classes with snap on only (0 with snap off).

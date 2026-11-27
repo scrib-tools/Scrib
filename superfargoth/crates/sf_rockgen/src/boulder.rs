@@ -16,7 +16,7 @@ use sf_tunables::Def;
 use crate::columns::{ColumnSpec, column_cluster};
 use crate::mesher::{MeshSettings, mesh_solid};
 use crate::noise::Stream;
-use crate::sdf::{Piece, Plane, Solid, Weathering};
+use crate::sdf::{Piece, PitLaw, Plane, Solid, Weathering};
 use crate::{Aabb, RockLods, RockMesh, content_hash};
 
 /// Long axis of the unit frame the field is built in.
@@ -59,6 +59,9 @@ pub struct BoulderParams {
     pub crease_deg: f32,
     pub pit_density: f32,
     pub pit_size: f32,
+    pub pit_size_spread: f32,
+    pub pit_side_bias: f32,
+    pub pit_top_cos: f32,
     pub columns: u32,
     pub column_jitter: f32,
     pub column_groove: f32,
@@ -95,6 +98,9 @@ impl Default for BoulderParams {
             crease_deg: t::CREASE.default_value(),
             pit_density: t::PIT_DENSITY.default_value(),
             pit_size: t::PIT_SIZE.default_value(),
+            pit_size_spread: t::PIT_SIZE_SPREAD.default_value(),
+            pit_side_bias: t::PIT_SIDE_BIAS.default_value(),
+            pit_top_cos: t::PIT_TOP_COS.default_value(),
             columns: t::COLUMNS.default_value(),
             column_jitter: t::COLUMN_JITTER.default_value(),
             column_groove: t::COLUMN_GROOVE.default_value(),
@@ -150,6 +156,9 @@ impl BoulderParams {
             crease_deg: clamp_f(&t::CREASE, self.crease_deg),
             pit_density: clamp_f(&t::PIT_DENSITY, self.pit_density),
             pit_size: clamp_f(&t::PIT_SIZE, self.pit_size),
+            pit_size_spread: clamp_f(&t::PIT_SIZE_SPREAD, self.pit_size_spread),
+            pit_side_bias: clamp_f(&t::PIT_SIDE_BIAS, self.pit_side_bias),
+            pit_top_cos: clamp_f(&t::PIT_TOP_COS, self.pit_top_cos),
             columns: clamp_u(&t::COLUMNS, self.columns),
             column_jitter: clamp_f(&t::COLUMN_JITTER, self.column_jitter),
             column_groove: clamp_f(&t::COLUMN_GROOVE, self.column_groove),
@@ -257,7 +266,12 @@ pub fn boulder_solid(params: &BoulderParams, seed: u64) -> Solid {
         wavelength: p.weather_wavelength * UNIT_LONG_AXIS,
         octaves: p.weather_octaves,
     };
-    Solid::new(pieces, rounding, weathering, reach, voxel, snap_wanted, seed).with_cap(cap).with_pits(p.pit_density, p.pit_size * UNIT_LONG_AXIS, seed)
+    Solid::new(pieces, rounding, weathering, reach, voxel, snap_wanted, seed).with_cap(cap).with_pits(
+        p.pit_density,
+        p.pit_size * UNIT_LONG_AXIS,
+        PitLaw { min_fraction: p.pit_size_spread, side_bias: p.pit_side_bias, top_cos: p.pit_top_cos },
+        seed,
+    )
 }
 
 /// The joint-set block (RG-1): three near-orthogonal families of near-parallel faces (fewer: the ellipsoid

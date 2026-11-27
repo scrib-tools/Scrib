@@ -1,9 +1,10 @@
 //! RG-9a tests (rockgen.md Build plan "RG-9a"): exact. The built-in rows reproduce the presets that were Rust
 //! consts bit for bit (hashes recorded from those consts on 2026-11-27, before the move), and the parser rejects
-//! what an adapter file must not carry.
+//! what an adapter file must not carry. RG-9c tests (pit law): exact.
 
 use super::{ClassTable, FIELDS, FIELD_PREFIX, Family};
 use crate::boulder::tunables::TUNABLES;
+use crate::boulder::boulder_solid;
 use crate::{BoulderParams, generate_boulder};
 
 /// `RockLods::hash` of every built-in class at seeds 1-4 over `BoulderParams::default()`, recorded from the
@@ -26,12 +27,17 @@ const FIXTURE: [(&str, [u64; 4]); 9] = [
 const TYPOLOGY: [&str; 8] =
     ["frost_block", "bomb", "column_segment", "beach_column", "soft_block", "ventifact", "river_cobble", "crust_plate"];
 
+/// The parameter classes (rockgen.md "(e)": one per RG-9c-9f row once it lands), after the typology rows.
+const PARAMETER_CLASSES: [&str; 1] = ["tafoni"];
+
 #[test]
 fn builtin_rows_reproduce_the_recorded_hashes() {
     let table = ClassTable::builtin();
     let names: Vec<&str> = table.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names[..FIXTURE.len()], FIXTURE.map(|(n, _)| n), "the recorded classes come first, in order");
-    assert_eq!(names[FIXTURE.len()..], TYPOLOGY, "then the RG-9b typology rows");
+    let typology_end = FIXTURE.len() + TYPOLOGY.len();
+    assert_eq!(names[FIXTURE.len()..typology_end], TYPOLOGY, "then the RG-9b typology rows");
+    assert_eq!(names[typology_end..], PARAMETER_CLASSES, "then the parameter classes");
     std::thread::scope(|scope| {
         for (class, (name, hashes)) in table.iter().zip(FIXTURE) {
             scope.spawn(move || {
@@ -112,4 +118,54 @@ fn adapter_adds_a_row_and_overrides_one_by_name() {
     }
     let twice = format!("{}{}", row(""), row(""));
     assert!(base.clone().with_adapter(&twice).is_err(), "a name twice in the adapter file");
+}
+
+/// RG-9c: side bias 0 with the old size law (spread 0.6) is the mesh every recorded class had, whatever the top
+/// cosine (the gradient is never read at bias 0).
+#[test]
+fn pit_law_defaults_give_the_recorded_hashes() {
+    let table = ClassTable::builtin();
+    std::thread::scope(|scope| {
+        for (name, hashes) in FIXTURE {
+            let class = table.get(name).expect("recorded class");
+            scope.spawn(move || {
+                let p = BoulderParams { pit_side_bias: 0.0, pit_size_spread: 0.6, pit_top_cos: 0.2, ..class.params(BoulderParams::default()) };
+                assert_eq!(generate_boulder(&p, 1).hash, hashes[0], "{name} seed 1");
+            });
+        }
+    });
+}
+
+/// RG-9c: at side bias 1 no kept pit sits on a top face (its union normal's z below the top cosine), exact; at
+/// bias 0 the same seeds do keep some there (the bias, not the shape, removed them), and side pits remain.
+#[test]
+fn full_side_bias_keeps_no_pit_on_a_top_face() {
+    let tafoni = ClassTable::builtin().get("tafoni").expect("tafoni row").params(BoulderParams::default());
+    let (mut side, mut top_at_bias_0) = (0, 0);
+    for seed in 0..16 {
+        let p = BoulderParams { pit_side_bias: 1.0, ..tafoni };
+        let solid = boulder_solid(&p, seed);
+        for (c, _) in solid.pit_list() {
+            let up = solid.union_up(c);
+            assert!(up < p.pit_top_cos, "seed {seed}: pit at {c} on a top face (n_z {up})");
+            side += 1;
+        }
+        let open = boulder_solid(&BoulderParams { pit_side_bias: 0.0, ..tafoni }, seed);
+        top_at_bias_0 += open.pit_list().iter().filter(|(c, _)| open.union_up(*c) >= p.pit_top_cos).count();
+    }
+    assert!(side > 0, "side pits are kept");
+    assert!(top_at_bias_0 > 0, "without the bias some pits sit on top faces");
+}
+
+/// RG-9c: pit radii fill [spread, 1] × the largest (a low spread gives small cavities beside large ones).
+#[test]
+fn size_spread_sets_the_smallest_pit() {
+    // At 12 m the grid resolves pits down to well under the spread's smallest (at 2 m it drops those under 2.5 cells).
+    let d = BoulderParams { size_m: 12.0, ..BoulderParams::default() };
+    let tafoni = ClassTable::builtin().get("tafoni").expect("tafoni row").params(d);
+    let largest = tafoni.pit_size; // the unit frame's long axis is 1
+    let radii: Vec<f32> = (0..16).flat_map(|seed| boulder_solid(&tafoni, seed).pit_list()).map(|(_, r)| r).collect();
+    assert!(!radii.is_empty());
+    assert!(radii.iter().all(|r| *r <= largest * 1.000_01 && *r >= tafoni.pit_size_spread * largest * 0.999_99));
+    assert!(radii.iter().any(|r| *r < 0.6 * largest), "some pits below the old law's smallest");
 }

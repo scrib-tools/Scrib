@@ -246,3 +246,18 @@ rounding = 0.0
 weather_amp = 0.02
 weather_wavelength = 0.5
 weather_octaves = 2
+
+# RG-9c parameter class (rockgen.md "(e)"): pits weighted to the sides.
+
+[[class]]
+name = "tafoni"
+family = "eroded"
+analogue = "tafoni (cavernous weathering of tuff and sandstone): soft block, cavities of many sizes on the sides and under overhangs, few on top"
+source = "Guess over soft_block (pits larger and denser: soft_block's 0.05 is under the grid's 2.5 cells at 2 m)"
+tint = 1.0
+chips = 2
+rounding = 0.12
+pit_density = 0.5
+pit_size = 0.12
+pit_side_bias = 0.9
+pit_size_spread = 0.25

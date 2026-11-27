@@ -1,25 +1,26 @@
 // Synthetic test level (docs/specs/test-levels.md, "Rock lab"; rockgen.md slices RG-3, RG-4): the
 // procedural rock viewer. A big grey plate, a 30 deg ramp (`slope`, the game reads it) onto a
 // plateau, under a morning sun. The game adds one column of `sf_rockgen` boulders per class
-// (17, in `classes.toml` order), 22 m apart centred on x = 0: eroded block, platy, cobble, chipped
-// at x = -176..-110, sharp talus, jagged, columnar, scoria, slab at x = -88..0, the RG-9b typology
+// (18, in `classes.toml` order), 22 m apart centred on x = 0: eroded block, platy, cobble, chipped
+// at x = -187..-121, sharp talus, jagged, columnar, scoria, slab at x = -99..-11, the RG-9b typology
 // frost_block, bomb, column_segment, beach_column, soft_block, ventifact, river_cobble,
-// crust_plate at x = 22..176; sizes 0.5 to 12 m on a power law
+// crust_plate at x = 11..165, the RG-9c tafoni at x = 187; sizes 0.5 to 12 m on a power law
 // from z = 24 toward -z, plus two rocks on the slope face and two at its toe per class
 // (mw_exterior_bevy level/rock_lab.rs), then a row of hero formations beyond the plateau (cameras forms*, arch). Meters, y up, x east, z south; `at` = footprint center
 // at the bottom.
 (
     name: "rock-lab",
-    description: "procedural boulders (sf_rockgen) of 17 classes (4 eroded, 5 sharp, 8 RG-9b typology) at 0.5-12 m on flat ground and against a 30 deg slope, triplanar PBR rock material (rockgen RG-3/RG-4/RG-9b viewer)",
+    description: "procedural boulders (sf_rockgen) of 18 classes (4 eroded, 5 sharp, 8 RG-9b typology, RG-9c tafoni) at 0.5-12 m on flat ground and against a 30 deg slope, triplanar PBR rock material (rockgen RG-3/RG-4/RG-9b/RG-9c viewer)",
     cameras: [
         (name: "wide", eye: (0.0, 22.0, 70.0), target: (0.0, 2.0, -10.0)),
-        (name: "eroded", eye: (-143.0, 10.0, 40.0), target: (-143.0, 2.0, -4.0)),
-        (name: "sharp", eye: (-44.0, 10.0, 40.0), target: (-44.0, 2.0, -4.0)),
-        (name: "sharp_near", eye: (-48.0, 3.0, 22.0), target: (-44.0, 1.0, 10.0)),
+        (name: "eroded", eye: (-154.0, 10.0, 40.0), target: (-154.0, 2.0, -4.0)),
+        (name: "sharp", eye: (-55.0, 10.0, 40.0), target: (-55.0, 2.0, -4.0)),
+        (name: "sharp_near", eye: (-59.0, 3.0, 22.0), target: (-55.0, 1.0, 10.0)),
         (name: "typology", eye: (99.0, 14.0, 62.0), target: (99.0, 2.0, -4.0)),
         (name: "typology_near", eye: (95.0, 3.0, 22.0), target: (99.0, 1.0, 10.0)),
-        (name: "small", eye: (-24.0, 2.5, 30.0), target: (-24.0, 0.3, 17.0)),
-        (name: "big", eye: (0.0, 7.0, 16.0), target: (0.0, 4.0, -12.0)),
+        (name: "tafoni", eye: (180.0, 3.0, 20.0), target: (187.0, 1.0, 8.0)),
+        (name: "small", eye: (-35.0, 2.5, 30.0), target: (-35.0, 0.3, 17.0)),
+        (name: "big", eye: (-11.0, 7.0, 16.0), target: (-11.0, 4.0, -12.0)),
         (name: "slope", eye: (0.0, 9.0, -20.0), target: (0.0, 6.0, -52.0)),
         (name: "far", eye: (0.0, 40.0, 220.0), target: (0.0, 0.0, -20.0)),
         (name: "top", eye: (0.0, 120.0, 30.0), target: (0.0, 0.0, -25.0)),

@@ -507,7 +507,7 @@ P3 and P4 need only P1. Then the WG-E3 owner check (`visual-checks/worldgen.md`)
   library placements, dropped, index build seconds and MB with and without them, library rocks per 1 km ring at three
   points. Ledger line. Frame cost (`perf ab` on `--off rocklibrary`) goes with the WG-E3 owner sitting.
 
-**Typology rows (RG-9, "(e) Typology"; specced 2026-11-27; built: 9a, 9b, 9j).** Order: data first (9a, 9b), then the
+**Typology rows (RG-9, "(e) Typology"; specced 2026-11-27; built: 9a, 9b, 9c, 9j).** Order: data first (9a, 9b), then the
 scatter key and the adapter (9j, 9k), then parameters and recipes (9c-9g), then the cover (9h, 9i). Each new boulder
 parameter joins `library_key` (exhaustive destructuring, `library.rs:169-171`) and `TUNABLES`; its default must leave
 every existing class's `RockLods.hash` unchanged (fixture: today's 9 class hashes at seed 1-4, recorded in 9a; only
@@ -609,6 +609,12 @@ out whole from its parent with the "(e)" changes (`bomb`, `soft_block` light pit
 `column_segment` is a stubby 1-3 prism piece (aspect [0.5, 0.45]), not a fallen long column (a pose, later). The fixture
 test keeps the 9 hashes and checks the 8 names in order; `sf_rockgen_bevy`'s short-axis check allows a 2 % tie (`bomb`'s
 round section). Rock lab: 17 columns, slope/plateau 400 m wide, cameras `typology`, `typology_near`.
+
+**RG-9c (2026-11-27, ecosystems loop).** `PitLaw` (`sdf.rs`) carries `pit_size_spread` (replaces the `PIT_MIN_FRACTION`
+const, default 0.6), `pit_side_bias` (0) and `pit_top_cos` (0.7, ~45 deg; Guess) into `with_pits`; the up test is
+`Solid::union_up` (central difference of the union, read only when the bias is > 0). Class `tafoni` = `soft_block` with
+bias 0.9, spread 0.25, and pits 0.12 x 0.5 (soft_block's 0.05 is under the grid's 2.5 cells at 2 m: no pits). Tests: the 9
+classes at bias 0 / spread 0.6 / another top cosine give the recorded hashes; bias 1 keeps no top pit over 16 seeds (exact).
 
 **RG-9j (2026-11-27, ecosystems loop).** `scatter_species`: `[rock_regimes]` (class -> regime, classes checked
 against the file's class table, <= 255 regimes, ids = sorted names), `[rock_units."<u>".regime."<r>"]` (`RegimeOverride`:

@@ -160,6 +160,32 @@ pub const PIT_SIZE: Def<f32> = def!(float "rockgen.boulder.pit_size" = 0.04)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Bake);
 
+// --- RG-9c: tafoni (pits on the sides and under overhangs, a wide range of sizes) ---
+
+pub const PIT_SIZE_SPREAD: Def<f32> = def!(float "rockgen.boulder.pit_size_spread" = 0.6)
+    .range(0.05, 1.0)
+    .unit(Unit::Ratio)
+    .help("Smallest pit radius as a fraction of the largest (radii uniform in between): 0.6 = vesicles of one size, low = tafoni's wide range of cavity sizes")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const PIT_SIDE_BIAS: Def<f32> = def!(float "rockgen.boulder.pit_side_bias" = 0.0)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Share of the pit chance removed on up-facing surfaces (normal z >= pit_top_cos): 0 = pits everywhere, 1 = only on sides and under overhangs (tafoni: salt weathering where the face stays damp)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const PIT_TOP_COS: Def<f32> = def!(float "rockgen.boulder.pit_top_cos" = 0.7)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("A pit centre whose surface normal has z at least this (cosine from straight up; 0.7 = within ~45 deg) is on a top face, where pit_side_bias thins pits")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
 pub const COLUMNS: Def<u32> = def!(count "rockgen.boulder.columns" = 0)
     .range(0, 40)
     .unit(Unit::Count)
@@ -294,6 +320,9 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &CREASE,
     &PIT_DENSITY,
     &PIT_SIZE,
+    &PIT_SIZE_SPREAD,
+    &PIT_SIDE_BIAS,
+    &PIT_TOP_COS,
     &COLUMNS,
     &COLUMN_JITTER,
     &COLUMN_GROOVE,

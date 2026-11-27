@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-11-27 (ecosystems loop, RG-9c): a new generated rock type, tafoni: soft rock hollowed by cavities of many sizes, mostly on its sides and under overhangs, shown in the rock lab (`--camera tafoni`); every existing rock is unchanged.
 - 2026-11-27 (ecosystems loop, RG-9b): eight new generated rock types for different geology and climates (frost-shattered blocks, volcanic bombs, basalt column pieces, surf-worn columns, soft tuff blocks, wind-cut stones, flat river cobbles, lava crust plates), shown side by side in the rock lab (`--camera typology`); the existing nine are unchanged.
 - 2026-11-27 (ecosystems loop, RG-9a): the rock classes (block, talus, columnar, scoria, ...) are now a data file in the framework (`sf_rockgen` `classes.toml`) instead of Rust code, and a game can add or replace classes with its own file. The rocks themselves are unchanged (same meshes, checked bit for bit). Branch `wt/ecosystems`.
 - 2026-11-27 (ecosystems loop, RG-P5b): the generated library rocks in the 10x world are now solid: the player and NPCs collide with each rock's convex hull (the hull the rock bake already makes). Scaled collision copies now go away with their last body, so walking far no longer piles them up in memory.
