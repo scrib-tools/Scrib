@@ -21,7 +21,7 @@ use sf_water::{JoinSettings, WaterWorld, WorldspaceWater};
 use sf_world_bevy::ActiveWorldspace;
 use sf_worldgen::water::{GuideWater, River};
 
-use super::{SwimSettings, add};
+use super::{SwimSettings, add, transition};
 use crate::water::Water;
 use crate::worldgen_water::{RiverFlow, guide_bodies, resolved, river_speeds};
 
@@ -170,4 +170,14 @@ fn swim_height_scale_sets_enter_fraction() {
         a.update();
         assert_eq!(a.world().resource::<SwimSettings>().0.enter_fraction, want, "{scale:?}");
     }
+}
+
+/// SW-1: only entering or leaving the water logs; a wave moving a swimmer's surface does not.
+#[test]
+fn swim_log_fires_on_real_changes_only() {
+    let swim = |surface| MoverMode::Swim { surface };
+    assert_eq!(transition(swim(1.0), swim(1.1)), None);
+    assert_eq!(transition(MoverMode::Ground, swim(1.0)), Some(true));
+    assert_eq!(transition(swim(1.0), MoverMode::Ground), Some(false));
+    assert_eq!(transition(MoverMode::Ground, MoverMode::Ground), None);
 }

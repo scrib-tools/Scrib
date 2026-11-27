@@ -223,6 +223,9 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
   (`Some(true)` starts, `Some(false)` stops, `None` for Swim -> Swim and the rest) used by `swim_bodies`. Test
   (`swim_tests.rs`): `Swim{1.0} -> Swim{1.1}` None, `Ground -> Swim` Some(true), `Swim -> Ground` Some(false),
   `Ground -> Ground` None.
+  - *As built (2026-11-27):* `transition` in `swim.rs` compares only "is Swim" on both sides; `swim_bodies` logs by
+    its result, so a wave moving a swimmer's surface no longer logs "stops swimming". Test
+    `swim_log_fires_on_real_changes_only` (the four cases above). `swim` (movers) never logged and is unchanged.
 - **SW-2** surface return, `sf_controller/src/mover.rs` (+ `tests.rs`): `MoverParams::swim_rise`, `move.swim.rise_mps`.
   Test `idle_swimmers_rise_to_the_top`: a swimmer 2 m under its top (flat water, no floor near) with zero intent
   reaches the top within `2 / 0.8 + 1` s and then stays within 1 cm of it for 2 s, never above it; with intent Y -1 it

@@ -68,7 +68,7 @@ interiors at `WHGT`), optics by region (`optics::*`), `SEA_FETCH_M` 20 km, shore
 **Swimming (FL-5c, 2026-11-26):** `mw_environment_bevy/src/swim.rs`, `FixedUpdate` in `ControllerSystems::Drive`
 after the water's `step`: every awake `Mover` not in `Fly` (NPCs, creatures; system `swim`) and every
 `sf_action_bevy::ActionBody` not in `Fly` (the player; system `swim_bodies`, before `ActionSystems::Move`, logs
-`swim: body ... starts / stops swimming`) asks `WaterQuery::immersion` for its capsule in the active
+`swim: body ... starts / stops swimming` only on entering or leaving the water, `swim.rs` `transition`) asks `WaterQuery::immersion` for its capsule in the active
 worldspace, the pure rule `sf_water::swim::medium` decides (`swim.enter_fraction`, `swim.exit_fraction` hysteresis), and the
 system writes `MoverMode::Swim { surface }` or back to `Ground`, and `Locomotion::current` (the sample's horizontal
 velocity x `swim.current.gain`, x `swim.current.wade_gain` x submerged share when wading, capped at

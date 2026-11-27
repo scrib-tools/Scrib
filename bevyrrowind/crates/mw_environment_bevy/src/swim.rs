@@ -79,6 +79,17 @@ pub(crate) fn next_mode(mode: MoverMode, medium: &SwimMedium) -> MoverMode {
     }
 }
 
+/// What a mode change means for the swim log: `Some(true)` when a body starts swimming,
+/// `Some(false)` when it stops, `None` otherwise (Swim -> Swim with a moved surface included, which
+/// every wave produces).
+pub(crate) fn transition(from: MoverMode, to: MoverMode) -> Option<bool> {
+    match (matches!(from, MoverMode::Swim { .. }), matches!(to, MoverMode::Swim { .. })) {
+        (false, true) => Some(true),
+        (true, false) => Some(false),
+        _ => None,
+    }
+}
+
 /// The worldspace whose water the movers are in: the active one, the exterior when none is set.
 fn worldspace<'a>(active: &'a ActiveWorldspace, exterior: &'a mut Option<WorldspaceId>) -> &'a WorldspaceId {
     match &active.0 {
@@ -132,12 +143,12 @@ fn swim_bodies(
         let mode = body.loco.mode;
         let next = next_mode(mode, &medium);
         if next != mode {
-            match (mode, next) {
-                (MoverMode::Swim { .. }, _) => info!("swim: body {entity} stops swimming"),
-                (_, MoverMode::Swim { surface }) => {
-                    info!("swim: body {entity} starts swimming (water {surface:.2} m above its feet, current {:.2} m/s)", medium.current.length());
+            match transition(mode, next) {
+                Some(false) => info!("swim: body {entity} stops swimming"),
+                Some(true) => {
+                    info!("swim: body {entity} starts swimming (water {:.2} m above its feet, current {:.2} m/s)", medium.surface, medium.current.length());
                 }
-                _ => {}
+                None => {}
             }
             body.loco.mode = next;
         }
