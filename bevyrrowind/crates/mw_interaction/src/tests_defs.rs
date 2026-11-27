@@ -346,6 +346,22 @@ fn params_default_to_the_declarations() {
             "mw.interact.measure.headboard_above_m",
             "mw.interact.measure.bed_end_share",
             "mw.interact.measure.head_share",
+            "mw.interact.material.wood.impact_reach_m",
+            "mw.interact.material.cloth.impact_reach_m",
+            "mw.interact.material.straw.impact_reach_m",
+            "mw.interact.material.clay.impact_reach_m",
+            "mw.interact.material.glass.impact_reach_m",
+            "mw.interact.material.metal.impact_reach_m",
+            "mw.interact.material.stone.impact_reach_m",
+            "mw.interact.material.grass.impact_reach_m",
+            "mw.interact.material.wood.ignite_heat",
+            "mw.interact.material.cloth.ignite_heat",
+            "mw.interact.material.straw.ignite_heat",
+            "mw.interact.material.grass.ignite_heat",
+            "mw.interact.material.wood.fuel_s",
+            "mw.interact.material.cloth.fuel_s",
+            "mw.interact.material.straw.fuel_s",
+            "mw.interact.material.grass.fuel_s",
         ]
     );
     // Every number has a range: the shell's registration accepts the whole list.

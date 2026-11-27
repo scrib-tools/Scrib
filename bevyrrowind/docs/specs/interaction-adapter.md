@@ -521,6 +521,12 @@ daedric unmapped; debris sets are model space, walls tile without overlap, the c
 `apply_breaks` is named and pieces get the worldspace parent and layers. Unverified here (U): OpenMW `isOwned`
 line range, Source `propdata.txt` key names (from memory of the SDK, not re-read).
 
+**As built (IN41a1, 2026-11-27).** `mw_interaction/src/material.rs`: `Material` (8 variants, table order: `tag`,
+`noise`, `flammable`, `of_tag`), `MaterialParams { reach_m, burn }` with `set(MaterialField, v)` (burn values of a
+non-flammable material are ignored), `material_defs`, `classify` (unmapped tokens checked first, then cloth, straw,
+metal, stone, else wood). 16 `Live` tunables in `tunables.rs` plus `MATERIAL_FIELDS` (def -> field) for the shell's
+bind loop; `MaterialParams::default` reads the declarations through it. 4 exact tests `tests_material.rs`.
+
 Rows (one deliverable + test each, in order):
 
 - **IN41a1** core `material.rs` + tunables: exact table (each tag's def from defaults, a changed tunable reaches its

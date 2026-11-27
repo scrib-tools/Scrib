@@ -208,6 +208,85 @@ pub const HEAD_SHARE: Def<f32> = measuring(def!(float "mw.interact.measure.head_
     .unit(Unit::Ratio)
     .help("The end with at least this share of the two ends' board area is a bed's head; neither = the fallback (+ long axis)"));
 
+/// A material's value (`crate::material`, `IN41a`; net `Gameplay`: fire and AI hearing read it,
+/// scope `Dev`, source `Guess`, lifetime `Live`: the shell rewrites the material defs on a change).
+/// Scale: `interact.fire.heat_per_s` 0.5/s at contact, `interact.noise.material_ref_m` 10 m.
+const fn materials(d: Def<f32>) -> Def<f32> {
+    d.source(Source::Guess).scope(Scope::Dev).net(Net::Gameplay).lifetime(Lifetime::Live)
+}
+
+/// An impact's noise reach on a material at the reference speed, m (0 = silent).
+const fn impact_reach(d: Def<f32>) -> Def<f32> {
+    materials(d.range(0.0, 50.0).unit(Unit::Meters))
+}
+
+/// The heat at which a material ignites, ratio (heat grows `heat_per_s x (1 - d / r)` near a fire).
+const fn ignite_heat(d: Def<f32>) -> Def<f32> {
+    materials(d.range(0.05, 20.0).unit(Unit::Ratio))
+}
+
+/// How long a material burns before it is spent, s.
+const fn fuel(d: Def<f32>) -> Def<f32> {
+    materials(d.range(1.0, 1200.0).unit(Unit::Seconds))
+}
+
+pub const MATERIAL_WOOD_REACH_M: Def<f32> = impact_reach(def!(float "mw.interact.material.wood.impact_reach_m" = 10.0)
+    .help("How far an impact on wood is heard (at the reference speed)"));
+pub const MATERIAL_CLOTH_REACH_M: Def<f32> = impact_reach(def!(float "mw.interact.material.cloth.impact_reach_m" = 4.0)
+    .help("How far an impact on cloth (rugs, bedrolls, sacks) is heard"));
+pub const MATERIAL_STRAW_REACH_M: Def<f32> = impact_reach(def!(float "mw.interact.material.straw.impact_reach_m" = 3.0)
+    .help("How far an impact on straw (hay, baskets) is heard"));
+pub const MATERIAL_CLAY_REACH_M: Def<f32> = impact_reach(def!(float "mw.interact.material.clay.impact_reach_m" = 12.0)
+    .help("How far an impact on clay (urns, pottery) is heard"));
+pub const MATERIAL_GLASS_REACH_M: Def<f32> = impact_reach(def!(float "mw.interact.material.glass.impact_reach_m" = 14.0)
+    .help("How far an impact on glass is heard"));
+pub const MATERIAL_METAL_REACH_M: Def<f32> = impact_reach(def!(float "mw.interact.material.metal.impact_reach_m" = 16.0)
+    .help("How far an impact on metal (Dwemer and iron furniture) is heard"));
+pub const MATERIAL_STONE_REACH_M: Def<f32> = impact_reach(def!(float "mw.interact.material.stone.impact_reach_m" = 10.0)
+    .help("How far an impact on stone is heard"));
+pub const MATERIAL_GRASS_REACH_M: Def<f32> = impact_reach(def!(float "mw.interact.material.grass.impact_reach_m" = 0.0)
+    .help("How far an impact on grass is heard (0 = silent)"));
+pub const MATERIAL_WOOD_IGNITE: Def<f32> = ignite_heat(def!(float "mw.interact.material.wood.ignite_heat" = 3.0)
+    .help("Heat at which wood ignites (6 s touching a fire, 12 s at half its spread radius)"));
+pub const MATERIAL_CLOTH_IGNITE: Def<f32> = ignite_heat(def!(float "mw.interact.material.cloth.ignite_heat" = 1.0)
+    .help("Heat at which cloth ignites"));
+pub const MATERIAL_STRAW_IGNITE: Def<f32> = ignite_heat(def!(float "mw.interact.material.straw.ignite_heat" = 0.5)
+    .help("Heat at which straw ignites (1 s touching a fire)"));
+pub const MATERIAL_GRASS_IGNITE: Def<f32> = ignite_heat(def!(float "mw.interact.material.grass.ignite_heat" = 0.75)
+    .help("Heat at which grass ignites"));
+pub const MATERIAL_WOOD_FUEL_S: Def<f32> = fuel(def!(float "mw.interact.material.wood.fuel_s" = 120.0)
+    .help("How long burning wood lasts before it is spent"));
+pub const MATERIAL_CLOTH_FUEL_S: Def<f32> = fuel(def!(float "mw.interact.material.cloth.fuel_s" = 40.0)
+    .help("How long burning cloth lasts before it is spent"));
+pub const MATERIAL_STRAW_FUEL_S: Def<f32> = fuel(def!(float "mw.interact.material.straw.fuel_s" = 20.0)
+    .help("How long burning straw lasts before it is spent"));
+pub const MATERIAL_GRASS_FUEL_S: Def<f32> = fuel(def!(float "mw.interact.material.grass.fuel_s" = 15.0)
+    .help("How long burning grass lasts before it is spent"));
+
+/// Every material tunable and the [`crate::material::MaterialParams`] value it sets (the shell binds
+/// them in a loop; `MaterialParams::default` reads the declarations through it).
+pub const MATERIAL_FIELDS: [(&Def<f32>, crate::material::MaterialField); 16] = {
+    use crate::material::{Material as M, MaterialField as F};
+    [
+        (&MATERIAL_WOOD_REACH_M, F::Reach(M::Wood)),
+        (&MATERIAL_CLOTH_REACH_M, F::Reach(M::Cloth)),
+        (&MATERIAL_STRAW_REACH_M, F::Reach(M::Straw)),
+        (&MATERIAL_CLAY_REACH_M, F::Reach(M::Clay)),
+        (&MATERIAL_GLASS_REACH_M, F::Reach(M::Glass)),
+        (&MATERIAL_METAL_REACH_M, F::Reach(M::Metal)),
+        (&MATERIAL_STONE_REACH_M, F::Reach(M::Stone)),
+        (&MATERIAL_GRASS_REACH_M, F::Reach(M::Grass)),
+        (&MATERIAL_WOOD_IGNITE, F::Ignite(M::Wood)),
+        (&MATERIAL_CLOTH_IGNITE, F::Ignite(M::Cloth)),
+        (&MATERIAL_STRAW_IGNITE, F::Ignite(M::Straw)),
+        (&MATERIAL_GRASS_IGNITE, F::Ignite(M::Grass)),
+        (&MATERIAL_WOOD_FUEL_S, F::Fuel(M::Wood)),
+        (&MATERIAL_CLOTH_FUEL_S, F::Fuel(M::Cloth)),
+        (&MATERIAL_STRAW_FUEL_S, F::Fuel(M::Straw)),
+        (&MATERIAL_GRASS_FUEL_S, F::Fuel(M::Grass)),
+    ]
+};
+
 /// The crate's tunables, for the shell to register.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &SIT,
@@ -245,6 +324,22 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &HEADBOARD_ABOVE_M,
     &BED_END_SHARE,
     &HEAD_SHARE,
+    &MATERIAL_WOOD_REACH_M,
+    &MATERIAL_CLOTH_REACH_M,
+    &MATERIAL_STRAW_REACH_M,
+    &MATERIAL_CLAY_REACH_M,
+    &MATERIAL_GLASS_REACH_M,
+    &MATERIAL_METAL_REACH_M,
+    &MATERIAL_STONE_REACH_M,
+    &MATERIAL_GRASS_REACH_M,
+    &MATERIAL_WOOD_IGNITE,
+    &MATERIAL_CLOTH_IGNITE,
+    &MATERIAL_STRAW_IGNITE,
+    &MATERIAL_GRASS_IGNITE,
+    &MATERIAL_WOOD_FUEL_S,
+    &MATERIAL_CLOTH_FUEL_S,
+    &MATERIAL_STRAW_FUEL_S,
+    &MATERIAL_GRASS_FUEL_S,
 ];
 
 /// The values [`crate::defs::def_for`] reads, as plain fields (the shell binds them from

@@ -11,6 +11,9 @@
 //! - [`breakable`]: [`classify`](breakable::classify) crates, barrels, urns, sacks, pottery and
 //!   glass (refusing organic and scripted records), their [`destructible_def`] and the
 //!   [`damage_rules`] rows, `IN38a`.
+//! - [`material`](mod@material): the eight material tags, their [`MaterialDef`](sf_interaction::MaterialDef)s
+//!   ([`material_defs`]: impact noise and reach, how they burn) and a furniture id's material
+//!   ([`material::classify`]), `IN41a`.
 //! - [`activation`]: the per-record-class activation table ([`ROWS`]): verb, default action and
 //!   Classic behaviour; today's prompts unchanged, unbuilt actions listed but never offered;
 //!   [`runs_default`], whether a default handler acts on an approved use's verb.
@@ -27,6 +30,7 @@ pub mod breakable;
 pub mod defs;
 pub mod furniture;
 pub mod light;
+pub mod material;
 pub mod measure;
 pub mod tunables;
 
@@ -43,6 +47,7 @@ pub use defs::{
 };
 pub use furniture::{Kind, classify};
 pub use light::{LIGHT_INTENSITY, LIGHT_SLOT, LightFacts, TAKE_PRIORITY, light_def, light_interactable};
+pub use material::{Burn, Material, MaterialField, MaterialParams, material_defs};
 pub use measure::measure;
 /// The def types [`def_for`] fills (re-exported so the bake needs no `sf_interaction` dependency).
 pub use sf_interaction::{InteractableDef, Side, SlotDef, TagId};
@@ -56,5 +61,7 @@ mod tests_breakable;
 mod tests_defs;
 #[cfg(test)]
 mod tests_light;
+#[cfg(test)]
+mod tests_material;
 #[cfg(test)]
 mod tests_measure;
