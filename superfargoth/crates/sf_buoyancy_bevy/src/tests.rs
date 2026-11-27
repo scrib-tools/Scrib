@@ -1,5 +1,6 @@
-//! BY-4: the floaters system in a headless app (`docs/specs/buoyancy.md` "Build rows"): a test
-//! water everywhere at y 0 (calm or bobbing), a fixed box bed at y -3, 60 Hz fixed steps.
+//! BY-4/BY-5: the floaters system in a headless app (`docs/specs/buoyancy.md` "Build rows"): a test
+//! water everywhere at y 0 (calm or bobbing) or a real `sf_water` river ribbon (FL-5a), a fixed box bed
+//! at y -3, 60 Hz fixed steps.
 
 use std::f64::consts::TAU;
 use std::time::Duration;
@@ -7,13 +8,13 @@ use std::time::Duration;
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
-use glam::Vec3;
+use glam::{DVec2, Vec3};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_physics::{BodyDesc, BodyId, BodyKind, Layer, PhysicsWorld, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsFocus, PhysicsPlugin};
 use sf_records::RecordId;
 use sf_water::buoyancy::{stability_radius, submerged_fraction};
-use sf_water::{WaterKind, WaterQuery, WaterSample};
+use sf_water::{RiverPoint, WaterBody, WaterKind, WaterQuery, WaterSample, WaterShape, WaterWorld, WaveTerms, WorldspaceWater};
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
@@ -74,14 +75,49 @@ fn ws() -> WorldspaceId {
     WorldspaceId::new("test")
 }
 
+/// A real water query (BY-5): one straight river ribbon along +X at y 0, 40 m wide, `flow` m/s downstream.
+#[derive(Resource)]
+struct RiverWater(WaterWorld);
+
+impl RiverWater {
+    fn new(flow: f32) -> Self {
+        let point = |x: f64| RiverPoint { center: DVec2::new(x, 0.0), width: 40.0, height: 0.0, flow_speed: flow, river_ness: 1.0 };
+        let river = WaterBody {
+            id: RecordId::new("test_river"),
+            worldspace: ws(),
+            kind: WaterKind::River,
+            shape: WaterShape::Ribbon { spline: vec![point(-50.0), point(250.0)] },
+            level: 0.0,
+            priority: 0,
+            optics: None,
+            waves: WaveTerms::for_kind(WaterKind::River),
+            flow: None,
+        };
+        let mut world = WaterWorld::new();
+        world.insert(ws(), WorldspaceWater::new(vec![river]));
+        Self(world)
+    }
+}
+
+impl FloatWater for RiverWater {
+    fn query(&self) -> &dyn WaterQuery {
+        &self.0
+    }
+}
+
 fn app(water: TestWater) -> App {
+    let mut app = app_on(water);
+    app.add_systems(FixedUpdate, advance.before(BuoyancySystems::Apply));
+    app
+}
+
+fn app_on<W: FloatWater>(water: W) -> App {
     let mut app = App::new();
-    app.add_plugins((TimePlugin, PhysicsPlugin::default(), BuoyancyPlugin::<TestWater>::default()))
+    app.add_plugins((TimePlugin, PhysicsPlugin::default(), BuoyancyPlugin::<W>::default()))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / HZ)))
         .insert_resource(ActiveWorldspace(Some(ws())))
         .insert_resource(PhysicsFocus(Some(WorldPos::ORIGIN)))
-        .insert_resource(water)
-        .add_systems(FixedUpdate, advance.before(BuoyancySystems::Apply));
+        .insert_resource(water);
     let bed = WorldTransform::from_pos(WorldPos::ORIGIN.offset(Vec3::new(0.0, -3.5, 0.0)));
     app.world_mut().resource_mut::<Physics>().insert(&ws(), &BodyDesc::fixed(bed, ShapeRef::Box(Vec3::new(100.0, 0.5, 100.0)), Layer::STATIC));
     // The first frame binds the tunables (tests change settings after it).
@@ -224,4 +260,45 @@ fn budget_freezes_the_farthest_in_water_only() {
     assert!(!body_state(&app, far).frozen(), "the near one left: it wakes");
     assert!(body_state(&app, far).floated());
     assert_eq!(world(&app).is_sleeping(far_id), Some(false));
+}
+
+/// BY-5: the river (1 m/s along +X) carries a floating crate downstream through drag alone (heave damping
+/// is vertical); it keeps its line across the flow.
+#[test]
+fn river_carries_a_floating_crate_downstream() {
+    const FLOW: f32 = 1.0;
+    let mut app = app_on(RiverWater::new(FLOW));
+    // At its draft (400 kg/m3, 1 m: centre 0.1 m above the surface), at rest.
+    let (e, id) = floater(&mut app, BodyKind::Dynamic { asleep: false }, CRATE, Vec3::new(0.0, 0.1, 0.0), 400.0);
+    let start = world(&app).pose(id).unwrap().pos;
+    let mut max_cross: f64 = 0.0;
+    run(&mut app, 10.0, |app| {
+        let d = start.delta(world(app).pose(id).unwrap().pos);
+        assert!(d.is_finite(), "no NaN");
+        max_cross = max_cross.max(d.z.abs());
+    });
+    let v = world(&app).velocity(id).unwrap().0;
+    let d = start.delta(world(&app).pose(id).unwrap().pos);
+    println!("after 10 s: vx {:.4} m/s (flow {FLOW}), drift {:.3} m, max cross-flow {max_cross:.4} m, y {:.3}", v.x, d.x, d.y);
+    assert!((v.x - FLOW).abs() <= 0.1 * FLOW, "at the river speed: vx {}", v.x);
+    assert!(d.x > 0.5 * f64::from(FLOW) * 10.0, "downstream: {} m", d.x);
+    assert!(max_cross < 0.05, "cross-flow {max_cross}");
+    assert!(d.y.abs() < 0.5, "still afloat: dy {}", d.y);
+    assert!(body_state(&app, e).floated());
+    assert_eq!(world(&app).is_sleeping(id), Some(false), "moving water keeps it awake");
+}
+
+/// BY-5: the same river with no flow: the crate stays where it was put.
+#[test]
+fn still_water_holds_a_floating_crate_in_place() {
+    let mut app = app_on(RiverWater::new(0.0));
+    let (_, id) = floater(&mut app, BodyKind::Dynamic { asleep: false }, CRATE, Vec3::new(0.0, 0.1, 0.0), 400.0);
+    let start = world(&app).pose(id).unwrap().pos;
+    let mut max_drift: f64 = 0.0;
+    run(&mut app, 10.0, |app| {
+        let d = start.delta(world(app).pose(id).unwrap().pos);
+        max_drift = max_drift.max(d.x.hypot(d.z));
+    });
+    println!("still water: max horizontal drift {max_drift:.5} m over 10 s");
+    assert!(max_drift < 0.01, "drift {max_drift}");
 }

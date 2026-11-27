@@ -276,6 +276,10 @@ maths. Owner looks register in `bevyrrowind/docs/visual-checks/water.md`.
   bob's water speed dips under the wake threshold for ~1 s at each crest, longer than rapier's sleep time. The tick
   is skipped when the step will be dropped (`PhysicsStats::steps >= max_steps_per_frame`). A body frozen before it
   ever floated still competes. Tests `tests.rs` (6, headless app).
+- **BY-5** (2026-11-27) drift tests in `sf_buoyancy_bevy/src/tests.rs` over a real `sf_water::WaterWorld` (one
+  straight FL-5a ribbon, 40 m wide, harness `app_on::<W>`): a 400 kg/m3 1 m crate at rest in a 1 m/s river reaches
+  vx 0.992 m/s after 10 s (8.25 m downstream, 0 cross-flow); at flow 0 it drifts 0 m. The default
+  `buoyancy.drag.linear_per_s` 1.0 couples drift to the flow within the spec's 10 %: no change.
 
 ## Review (BY-V, 2026-11-27)
 
