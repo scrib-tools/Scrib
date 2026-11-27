@@ -126,7 +126,8 @@ all external claims are U** (not read in full).
 1. **Measure the cost first:** AIM, NVM and a fresh crowd run in Balmora and Vivec. The 2026-11-12 run put ~1.1 of the
    1.45 ms NPC cost on ~26 near animated characters, so skin skip, pose sharing and GPU time come before proxy tiers.
 2. **A day in town:** doors (AI12), slot use (AI14), schedules (AI11), free time and shelter (AI27), the Morrowind
-   schedule pack (MA8). Owner already ordered living world before tactics.
+   schedule pack (MA8). The AI lane already orders living world before tactics (`roadmaps/ai.md` decision 4,
+   research-based).
 3. **Streets that answer:** barks (AI30), personal space (AI50), witnesses and guards (AI22, AI29).
 4. **Roads in use:** load the route graph (NV12f), then travellers and operators (AI45, AI46).
 5. **Crowd rendering as density demands:** CROWD-2/3, then bone-texture far crowds (CROWD-4); net-safe by design (tiers

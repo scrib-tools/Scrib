@@ -39,6 +39,8 @@ How to read the numbers:
 ## Tiers
 
 A tier is this synthesis's recommendation, not an owner decision. Order inside a tier follows the roadmap below.
+It differs from the cross-lane order of 2026-11-26 (`docs/roadmaps/order.md`), which has a day in town in wave 1 and
+the fight in wave 2; here the fight is P0 and the day in town P1.
 
 | Tier | Meaning |
 |---|---|
