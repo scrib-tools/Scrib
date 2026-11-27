@@ -85,7 +85,9 @@ game runs `sf_buoyancy_bevy::BuoyancyPlugin<Water>` after the water step. Every 
 the CPU query has water for (the exterior; interior pools are not in it) gets a `Floater`: items at the adapter's
 density from the record weight (`item_density`: weight x 0.5 kg over the body volume, weightless 400 kg/m3, never the
 0.2-60 kg simulated clamp), other bodies (dev balls `V`) at mass over volume. Items that never woke stay where they were
-placed, even under water. Switch `buoyancy.enabled`.
+placed, even under water. Corpses (BY-7, `attach_corpses`): a death ragdoll (`sf_ragdoll`, not Delirium's) gets one
+`Floater` of all its bones at `mw.buoyancy.corpse_density` (970 kg/m3: torso at the surface), gone with the ragdoll.
+Switch `buoyancy.enabled`.
 
 ## Bevy features used
 

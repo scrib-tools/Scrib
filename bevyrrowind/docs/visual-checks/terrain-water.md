@@ -225,3 +225,6 @@ Reachable: `mw_environment_bevy` `float_tests` (`a_thrown_ball_floats_at_its_mas
 and floats; items at their record density). Not proven headless: the real sea at this camera and the item carry path
 (need the install). A/B: dev tunables panel `buoyancy.enabled` off = they sink.
 Bad: balls sinking or sitting on top of the water, jitter on the waves, items in the sea that never moved now floating.
+Corpses (BY-7, floating death ragdolls): not asked here. Proven headless on the fixture biped (`float_tests`
+`a_corpse_dropped_in_deep_water...`), but no reachable corpse in this scene is proven: Delirium takes human deaths (its
+own physics, no floating), and a creature with a ragdoll killed by the water needs the install's records and bake.

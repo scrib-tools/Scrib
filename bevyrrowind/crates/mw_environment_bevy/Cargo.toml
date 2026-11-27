@@ -56,7 +56,8 @@ sf_character_bevy.workspace = true
 # Movers the water makes swim and carries (`swim`, FL-5c); already in the app's graph.
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
-sf_physics_bevy.workspace = true
+# `ragdoll`: death ragdolls float (`float`, buoyancy BY-7); already on in the app's graph (mw_walkers_bevy).
+sf_physics_bevy = { workspace = true, features = ["ragdoll"] }
 sf_records.workspace = true
 sf_shadow_cache_bevy.workspace = true
 sf_sky_bevy.workspace = true
@@ -73,6 +74,13 @@ sf_world_bevy.workspace = true
 sf_worldgen.workspace = true
 tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
+
+[dev-dependencies]
+# The floating-corpse test (BY-7): the fixture biped, a compiled walk graph, its rig, as sf_physics_bevy's R0 test.
+sf_anim.workspace = true
+sf_anim_bevy.workspace = true
+sf_anim_graph = { workspace = true, features = ["bake"] }
+sf_bake.workspace = true
 
 [lints]
 workspace = true

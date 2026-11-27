@@ -289,6 +289,13 @@ maths. Owner looks register in `bevyrrowind/docs/visual-checks/water.md`.
   cooked by `fit_render`, the bake's path for items without authored collision, as real cooked shapes need the
   install): weightless 0.6 m crate rho 400, share 0.388; 90 kg barrel (simulated 60) rho 397.9, share 0.388; anvil on
   the bed; never-woken sunk crate unmoved and asleep; dev ball floats; no floaters in a worldspace without water.
+- **BY-7** (2026-11-27) `float.rs` `attach_corpses` (FixedUpdate, after the step): a live `Ragdolls` entry whose
+  `Ragdoll` is `RagdollMode::Death` (crumpling or limp: the crumple's powered first second floats too; knockdowns
+  don't, they get up) gets one `Floater` of all its bones on the `Animator` entity, each at `mw.buoyancy.corpse_density`
+  (970, live: a change re-densities floating corpses), marked `CorpseFloater`, removed with the ragdoll. Needs
+  `sf_physics_bevy/ragdoll` (already on in the app). Delirium's corpses (human deaths, default on) are in its own
+  physics and don't float. Test: the fixture biped (75 kg, 16 bones) killed 0.5 m over the lake: torso -0.048 m after
+  10 s, stretch 0, all bones finite and over the bed; floater gone with the `Ragdoll`.
 
 ## Review (BY-V, 2026-11-27)
 

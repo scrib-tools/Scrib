@@ -10,6 +10,12 @@
 //! Item weights come from [`FloatItemsHook`], wrapped around the item classes' spawners: R0
 //! activation notes the placement's record weight, deactivation drops it. The floaters system runs
 //! after the water's step, so every pontoon of a tick sees the water of that tick.
+//!
+//! Corpses (BY-7): a live death ragdoll (`RagdollMode::Death`, crumpling or limp) in a worldspace
+//! with CPU water gets one [`Floater`] on its `Animator` entity, every bone a body at
+//! [`CORPSE_DENSITY`] (just under water's: corpses rise, torso at the surface, as in `OpenMW`), with
+//! [`CorpseFloater`]; it goes when the ragdoll does. Knockdowns don't float (they get up), and
+//! Delirium's corpses live in its own physics, not here.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -22,7 +28,9 @@ use sf_buoyancy_bevy::{BuoyancyPlugin, BuoyancySettings, BuoyancySystems, FloatB
 /// The floaters' tunables (`buoyancy.*`), for the app's tunables catalog.
 pub use sf_buoyancy_bevy::TUNABLES;
 use sf_physics_bevy::sf_physics::{BodyId, BodyKind, PhysicsEvent, PhysicsWorld, PontoonParams};
-use sf_physics_bevy::{ItemPivot, Physics, PhysicsBody, PhysicsEvents, PhysicsStreaming, PhysicsSystems};
+use sf_physics_bevy::{ItemPivot, Physics, PhysicsBody, PhysicsEvents, PhysicsStreaming, PhysicsSystems, Ragdoll, RagdollMode, Ragdolls};
+use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Lifetime, Net, Scope, Source, Unit, def};
 use sf_water::WaterQuery;
 use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementId, WorldspaceId};
 use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx};
@@ -32,6 +40,39 @@ use crate::water::Water;
 #[cfg(test)]
 #[path = "float_tests.rs"]
 mod tests;
+
+/// `mw.buoyancy.corpse_density`: a corpse's bones float at this density, kg/m³.
+pub const CORPSE_DENSITY: Def<f32> = def!(float "mw.buoyancy.corpse_density" = 970.0)
+    .range(900.0, 1100.0)
+    .unit(Unit::None)
+    .help("Floating corpses: density of a dead body's ragdoll bones in kg/m3 (under the water's 1000: corpses rise, torso at the surface)")
+    .source(Source::Reference(
+        "buoyancy research 2026-11-27 §5.5: living bodies 980-1050 kg/m3, all men of a 1977 study float at full lungs; OpenMW corpses rise",
+    ))
+    .group(Group::Water)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// This module's own tunables (the floaters' are [`TUNABLES`]), for the app's catalog.
+pub const CORPSE_TUNABLES: &[&dyn AnyDef] = &[&CORPSE_DENSITY];
+
+/// The corpses' density, bound live from [`CORPSE_DENSITY`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct CorpseFloat {
+    /// kg/m³.
+    pub density: f32,
+}
+
+impl Default for CorpseFloat {
+    fn default() -> Self {
+        Self { density: CORPSE_DENSITY.default_value() }
+    }
+}
+
+/// The [`Floater`] on this `Animator` entity floats its death ragdoll ([`attach_corpses`]).
+#[derive(Component, Clone, Copy, Debug)]
+pub struct CorpseFloater;
 
 impl FloatWater for Water {
     fn query(&self) -> &dyn WaterQuery {
@@ -110,16 +151,18 @@ impl PlacementSpawner for FloatItemsHook {
 }
 
 /// Adds the floaters over [`Water`] (needs `PhysicsPlugin`: nothing without physics, `--off
-/// physics`), the item weights from `items`, and [`attach`] after the step.
+/// physics`), the item weights from `items`, and [`attach`] and [`attach_corpses`] after the step.
 pub(crate) fn add(app: &mut App, items: ItemRecords) {
     if !app.world().contains_resource::<Physics>() {
         return;
     }
     app.add_plugins(BuoyancyPlugin::<Water>::default())
         .insert_resource(FloatItems::new(items))
+        .init_resource::<CorpseFloat>()
         .configure_sets(FixedUpdate, BuoyancySystems::Apply.after(crate::water::step))
         .add_systems(PostStartup, hook)
-        .add_systems(FixedUpdate, attach.after(PhysicsSystems::Step));
+        .add_systems(FixedUpdate, (attach, attach_corpses).after(PhysicsSystems::Step));
+    let _density = app.add_tunable(&CORPSE_DENSITY).bind_resource(|s: &mut CorpseFloat, v| s.density = v);
 }
 
 /// Wraps the item classes' spawners (the classes `mw_physics::is_item` gives bodies) with
@@ -197,6 +240,51 @@ fn attach(
         }
         if let Some(f) = floater_for(world, ws, body.id, &params, None) {
             commands.entity(entity).insert(f);
+        }
+    }
+}
+
+/// What [`attach_corpses`] reads of a character with a ragdoll or a corpse floater.
+type Deaths<'w, 's> = Query<'w, 's, (Entity, Option<&'static Ragdoll>, Option<&'static mut Floater>, Has<CorpseFloater>), Or<(With<Ragdoll>, With<CorpseFloater>)>>;
+
+/// Death ragdolls (live, `RagdollMode::Death`) in a worldspace with CPU water get one [`Floater`]
+/// of their bones at [`CorpseFloat::density`] (live: a change re-densities the floating ones); a
+/// [`CorpseFloater`] whose ragdoll is gone (removed, despawned, no longer a death) loses it.
+#[allow(clippy::needless_pass_by_value)]
+fn attach_corpses(
+    physics: Res<Physics>,
+    water: Res<Water>,
+    ragdolls: Res<Ragdolls>,
+    settings: Res<BuoyancySettings>,
+    corpse: Res<CorpseFloat>,
+    mut deaths: Deaths,
+    mut commands: Commands,
+) {
+    let params = settings.pontoon_params();
+    for (entity, ragdoll, floater, ours) in &mut deaths {
+        let dead = ragdoll.is_some_and(|r| matches!(r.mode, RagdollMode::Death { .. }));
+        let live = ragdolls.iter().find(|(e, ..)| *e == entity).filter(|_| dead);
+        let Some((_, ws, instance)) = live else {
+            if ours {
+                commands.entity(entity).remove::<(Floater, CorpseFloater)>();
+            }
+            continue;
+        };
+        if let Some(mut f) = floater.filter(|f| f.worldspace == *ws && f.bodies.first().map(|b| b.id) == instance.bodies.first().copied()) {
+            if corpse.is_changed() {
+                for b in &mut f.bodies {
+                    b.density = Some(corpse.density);
+                }
+            }
+            continue;
+        }
+        if !settings.enabled || water.world.get(ws).is_none() {
+            continue;
+        }
+        let Some(world) = physics.worlds.get(ws) else { continue };
+        let bodies: Vec<FloatBody> = instance.bodies.iter().filter_map(|&id| FloatBody::from_world(world, id, &params, Some(corpse.density))).collect();
+        if !bodies.is_empty() {
+            commands.entity(entity).insert((Floater { worldspace: ws.clone(), bodies }, CorpseFloater));
         }
     }
 }

@@ -1,7 +1,8 @@
 //! BY-6: item bodies that wake over the game's water get a floater at the adapter's density (record
 //! weight over the body's volume, not the clamped simulated mass) and float; heavy items sink to the
 //! bed; a placed item that never woke stays where it was; other dynamic bodies (the dev balls) float
-//! at their mass; a worldspace without CPU water gets no floaters.
+//! at their mass; a worldspace without CPU water gets no floaters. BY-7: a death ragdoll dropped in the lake
+//! floats its torso at the surface and loses its floater with the ragdoll.
 //!
 //! Item shapes are cooked the way the bake cooks items without authored collision
 //! (`sf_physics::cook::fit_render`, the `body.cook` product): a 0.6 m crate, a 24-sided barrel
@@ -13,21 +14,28 @@ use std::time::Duration;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
+use bevy_transform::components::Transform;
 use glam::{DVec2, IVec3, Vec3};
 use mw_physics::{ItemRecords, item_mass};
+use sf_anim::fixtures::{biped, gait};
+use sf_anim::{ClipRules, CookSettings, Looping, RigHints, RootMotionMode, RootMotionRules, cook_clip, detect_profile};
+use sf_anim_bevy::{AnimAsset, AnimLod, AnimRootMotion, AnimTier, Animator, SfAnimPlugin, spawn_rig};
+use sf_anim_graph::{CompileSource, compile_str};
+use sf_bake::ProductKey;
 use sf_buoyancy_bevy::Floater;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_physics_bevy::sf_physics::cook::{FitSettings, fit_render};
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyId, BodyKind, BodyShape, Layer, PhysicsWorld, ShapeRef};
-use sf_physics_bevy::{ItemPivot, Physics, PhysicsBody, PhysicsFocus, PhysicsPlugin, PhysicsStreaming};
+use sf_physics_bevy::sf_ragdoll::{CookParams, cook};
+use sf_physics_bevy::{ItemPivot, Physics, PhysicsBody, PhysicsFocus, PhysicsPlugin, PhysicsStreaming, Ragdoll, RagdollMode, RagdollSource, Ragdolls};
 use sf_records::{RecordDb, RecordId};
 use sf_water::buoyancy::{stability_radius, submerged_fraction};
 use sf_water::{WaterBody, WaterKind, WaterShape, WaterWorld, WaveTerms, WorldspaceWater};
 use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
-use sf_world_bevy::{ActivateCx, ActiveWorldspace, PlacementSpawner, SpawnCx};
+use sf_world_bevy::{ActivateCx, ActiveWorldspace, PlacementSpawner, SpawnCx, WorldspaceRoot};
 use tes3::esp::MiscItem;
 
-use super::{FloatItemsHook, add, item_density};
+use super::{CORPSE_DENSITY, CorpseFloater, FloatItemsHook, add, item_density};
 use crate::water::Water;
 
 const HZ: f64 = 60.0;
@@ -274,4 +282,95 @@ fn no_floaters_where_the_query_has_no_water() {
     let (e, _) = ball(&mut app, &interior);
     run(&mut app, 2.0);
     assert!(floater(&app, e).is_none());
+}
+
+// --- BY-7: corpses ------------------------------------------------------------------------------
+
+struct Walk(sf_anim::Clip);
+
+impl CompileSource for Walk {
+    fn clip(&mut self, reference: &str) -> Result<(ProductKey, sf_anim::Clip), String> {
+        Ok((ProductKey::new("anim.cook", reference), self.0.clone()))
+    }
+    fn subgraph(&mut self, _: &str) -> Result<sf_anim_graph::asset::GraphAsset, String> {
+        Err("none".into())
+    }
+}
+
+/// The fixture biped walking (as `sf_physics_bevy`'s R0 ragdoll test).
+fn walk_asset() -> Arc<AnimAsset> {
+    let skeleton = biped();
+    let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
+    let rules = ClipRules { looping: Looping::Whole, root_motion: RootMotionRules { mode: RootMotionMode::Drive, ..RootMotionRules::default() }, ..ClipRules::default() };
+    let clip = cook_clip(&skeleton, &src, &rules, &CookSettings::default()).unwrap();
+    let ron = r#"(nodes: {"walk": Clip(clip: "walk")}, layers: [(node: "walk")])"#;
+    let graph = compile_str("walk", ron, &skeleton, &mut Walk(clip.clone())).unwrap();
+    let clips = graph.clips.iter().map(|_| Arc::new(clip.clone())).collect();
+    Arc::new(AnimAsset::new(Arc::new(skeleton), Arc::new(graph), clips).unwrap())
+}
+
+/// The lake app with animation and a 75 kg biped whose feet are `drop` m over the water, killed the
+/// way the game kills (`mw_walkers_bevy` `kill`: the death clip, then the crumpling death ragdoll).
+fn corpse_app(drop: f32) -> (App, Entity) {
+    let ws = exterior();
+    let mut app = App::new();
+    app.add_plugins((TimePlugin, PhysicsPlugin::default(), SfAnimPlugin))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / HZ)))
+        .insert_resource(ActiveWorldspace(Some(ws.clone())))
+        .insert_resource(PhysicsFocus(Some(WorldPos::ORIGIN)))
+        .insert_resource(Water { world: lake(&ws), time: 0.0 });
+    add(&mut app, records());
+    let asset = walk_asset();
+    let profile = detect_profile(&asset.skeleton, &RigHints::default()).unwrap();
+    let def = Arc::new(cook(&asset.skeleton, &profile, &CookParams { total_mass: Some(75.0), ..CookParams::default() }).unwrap());
+    app.insert_resource(RagdollSource(Arc::new(move |_| Some(def.clone()))));
+    let bed = WorldTransform::from_pos(WorldPos::ORIGIN.offset(Vec3::Y * (BED_TOP - 0.5)));
+    app.world_mut().resource_mut::<Physics>().insert(&ws, &BodyDesc::fixed(bed, ShapeRef::Box(Vec3::new(100.0, 0.5, 100.0)), Layer::STATIC));
+
+    let grid = app.world_mut().spawn(WorldspaceRoot { id: ws, layer: 0 }).id();
+    let (cell, t) = sf_world_bevy::to_grid(WorldPos::ORIGIN.offset(Vec3::Y * drop));
+    let root = app.world_mut().spawn((cell, t, ChildOf(grid))).id();
+    let body = app
+        .world_mut()
+        .spawn((Transform::IDENTITY, Animator::new(asset.clone()), AnimLod::forced(AnimTier::A0), AnimRootMotion { apply: true, ..Default::default() }, ChildOf(root)))
+        .id();
+    let world = app.world_mut();
+    let mut commands = world.commands();
+    spawn_rig(&mut commands, body, &asset.skeleton);
+    world.flush();
+    app.world_mut().entity_mut(body).insert(Ragdoll { skeleton: "biped".into(), delay: 0.4, mode: RagdollMode::Death { crumple: true } });
+    app.update();
+    (app, body)
+}
+
+#[test]
+fn a_corpse_dropped_in_deep_water_floats_with_its_torso_at_the_surface() {
+    let (mut app, body) = corpse_app(0.5);
+    run(&mut app, 10.0);
+
+    let f = floater(&app, body).expect("the corpse floats").clone();
+    assert!(app.world().get::<CorpseFloater>(body).is_some());
+    let w = world(&app);
+    let ragdolls = app.world().resource::<Ragdolls>();
+    let (_, _, instance) = ragdolls.iter().find(|(e, ..)| *e == body).expect("a live ragdoll");
+    assert_eq!(f.bodies.len(), instance.bodies.len(), "every bone floats");
+    assert!(f.bodies.iter().all(|b| b.density == Some(CORPSE_DENSITY.default_value())));
+    for &id in &instance.bodies {
+        let p = w.pose(id).unwrap().pos.to_f64();
+        assert!(p.is_finite(), "bone {id:?} at {p}");
+        assert!(p.y > f64::from(BED_TOP), "bone {id:?} through the bed: {p}");
+    }
+    // The torso: the heaviest bone.
+    let torso = *instance.bodies.iter().max_by(|a, b| w.mass(**a).unwrap().total_cmp(&w.mass(**b).unwrap())).unwrap();
+    let torso_y = y(&app, torso);
+    let stretch = instance.max_stretch(w);
+    let lowest = instance.bodies.iter().map(|&id| y(&app, id)).fold(f64::INFINITY, f64::min);
+    println!("corpse: torso y {torso_y:.3}, lowest bone {lowest:.3}, joint stretch {stretch:.4} m, {} bones", instance.bodies.len());
+    assert!(torso_y.abs() < 0.3, "torso within 0.3 m of the surface: {torso_y}");
+    assert!(stretch < 0.05, "joint error {stretch}");
+
+    // The ragdoll goes (the corpse is removed): so does its floater.
+    app.world_mut().entity_mut(body).remove::<Ragdoll>();
+    run(&mut app, 0.1);
+    assert!(floater(&app, body).is_none() && app.world().get::<CorpseFloater>(body).is_none());
 }
