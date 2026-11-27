@@ -89,6 +89,8 @@ placed, even under water. Corpses (BY-7, `attach_corpses`): a death ragdoll (`sf
 `Floater` of all its bones at `mw.buoyancy.corpse_density` (970 kg/m3: torso at the surface), gone with the ragdoll.
 Switch `buoyancy.enabled`. A floating body going into the water writes one `sf_buoyancy_bevy::EnteredWater` (surface
 point, downward speed, real mass; BY-8) for splash sound and VFX, none while it bobs; nothing reads it yet.
+Cost (BY-9, release): 0.10 ms per tick at the full 256-pontoon budget (32 crates on a 12 m/s ocean), 136 us to
+build a cooked hull's pontoons at attach.
 
 ## Bevy features used
 

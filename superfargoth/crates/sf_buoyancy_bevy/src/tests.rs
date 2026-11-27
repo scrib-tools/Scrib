@@ -346,3 +346,197 @@ fn dropped_crate_enters_the_water_once() {
     assert!((m.mass - 400.0 * volume).abs() < 1e-2, "mass {} vs {}", m.mass, 400.0 * volume);
     assert!(body_state(&app, e).wet(), "still floating");
 }
+
+// --- BY-9 measurement ---------------------------------------------------------------------------
+
+/// The ocean as the game builds it (`mw_environment_bevy` `water.rs`: one cascade, 64² CPU twin) at a
+/// 12 m/s wind, sea level 0; the host's twin step timed per tick.
+#[derive(Resource)]
+struct OceanWater {
+    world: WaterWorld,
+    t: f64,
+    step_us: Vec<f64>,
+}
+
+impl OceanWater {
+    fn new(wind: f32) -> Self {
+        let mut w = sf_world::Worldspace::new("test");
+        w.has_terrain = true;
+        w.sea_level = Some(0.0);
+        let params = sf_water::SpectrumParams { wind: sf_water::WindInput { speed: wind, toward: glam::Vec2::new(0.6, 0.8) }, ..sf_water::SpectrumParams::default() };
+        let mut water = WorldspaceWater::new(vec![WaterBody::from_worldspace(&ws(), &w).expect("a sea level")]);
+        water.set_waves(Some(sf_water::WaveTwin::new(&params, &sf_water::Cascades::default(), 1, 1, sf_water::TWIN_RESOLUTION)));
+        let mut world = WaterWorld::new();
+        world.insert(ws(), water);
+        world.step(0.0);
+        Self { world, t: 0.0, step_us: Vec::new() }
+    }
+}
+
+impl FloatWater for OceanWater {
+    fn query(&self) -> &dyn WaterQuery {
+        &self.world
+    }
+}
+
+fn step_ocean(mut ocean: ResMut<OceanWater>) {
+    ocean.t += 1.0 / HZ;
+    let t = ocean.t;
+    let start = std::time::Instant::now();
+    ocean.world.step(t);
+    let us = start.elapsed().as_secs_f64() * 1e6;
+    ocean.step_us.push(us);
+}
+
+/// Per tick: the whole floaters tick (`tick::run`: probes, ranking, samples, maths, pushes), then the
+/// same tick's pontoon samples alone and the maths alone, microseconds.
+#[derive(Resource, Default)]
+struct Timings {
+    run: Vec<f64>,
+    samples: Vec<f64>,
+    maths: Vec<f64>,
+    stats: Vec<BuoyancyStats>,
+}
+
+type Probe = (Vec<WorldPos>, Vec<Option<WaterSample>>, Vec<sf_water::buoyancy::PontoonInput>);
+
+/// The plugin's `apply` (switched off) with clocks around `tick::run`; after it (poses only change in
+/// the step), the tick's pontoon points sampled again on their own and their impulses computed again.
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+fn timed_apply(
+    mut physics: ResMut<Physics>,
+    water: Res<OceanWater>,
+    focus: Res<PhysicsFocus>,
+    settings: Res<BuoyancySettings>,
+    mut floaters: Query<&mut Floater>,
+    mut timings: ResMut<Timings>,
+    mut scratch: Local<crate::tick::Scratch>,
+    mut probe: Local<Probe>,
+) {
+    use std::hint::black_box;
+    use std::time::Instant;
+    let ws = ws();
+    let world = physics.world_mut(&ws).unwrap();
+    let settings = BuoyancySettings { enabled: true, ..*settings };
+    let cx = crate::tick::Cx { water: water.query(), ws: &ws, settings: &settings, focus: focus.0 };
+    let mut list: Vec<Mut<Floater>> = floaters.iter_mut().collect();
+    let start = Instant::now();
+    let stats = crate::tick::run(world, &cx, &mut list, &mut scratch);
+    timings.run.push(start.elapsed().as_secs_f64() * 1e6);
+    timings.stats.push(stats);
+
+    let (points, samples, inputs) = &mut *probe;
+    points.clear();
+    for f in &list {
+        for b in &f.bodies {
+            let pose = world.pose(b.id).unwrap();
+            points.extend(b.pontoons.iter().map(|p| pose.pos.offset(pose.rotation * p.center)));
+        }
+    }
+    samples.clear();
+    samples.resize(points.len(), None);
+    let start = Instant::now();
+    water.world.sample_many(&ws, black_box(points), samples);
+    timings.samples.push(start.elapsed().as_secs_f64() * 1e6);
+
+    inputs.clear();
+    for (at, s) in points.iter().zip(samples.iter()) {
+        let s = s.as_ref().unwrap();
+        #[allow(clippy::cast_possible_truncation)]
+        let depth = (s.height - at.to_f64().y) as f32;
+        inputs.push(sf_water::buoyancy::PontoonInput { volume: 0.125, radius: 0.25, mass: 50.0, body_density: 400.0, depth, v_rel: -s.velocity });
+    }
+    let g = -world.params().gravity.y;
+    let start = Instant::now();
+    for input in inputs.iter() {
+        black_box(sf_water::buoyancy::pontoon_impulse(&settings.maths, black_box(input), g, DT));
+    }
+    timings.maths.push(start.elapsed().as_secs_f64() * 1e6);
+}
+
+/// Median, p99 and max of `v`.
+fn spread(v: &[f64]) -> (f64, f64, f64) {
+    let mut s = v.to_vec();
+    s.sort_by(f64::total_cmp);
+    (s[s.len() / 2], s[s.len() * 99 / 100], s[s.len() - 1])
+}
+
+/// Microseconds per call of `FloatBody::from_world` for one body of `shape` (its pontoon count too).
+fn pontoon_build_us(app: &mut App, shape: ShapeRef) -> (usize, f64) {
+    const ROUNDS: u32 = 200;
+    let params = app.world().resource::<BuoyancySettings>().pontoon_params();
+    let desc = BodyDesc::new(BodyKind::Dynamic { asleep: true }, WorldTransform::from_pos(WorldPos::ORIGIN.offset(Vec3::new(0.0, 50.0, 0.0))), shape, Layer::PROP);
+    let id = app.world_mut().resource_mut::<Physics>().insert(&ws(), &desc);
+    let w = world(app);
+    let count = FloatBody::from_world(w, id, &params, None).expect("it floats").pontoons.len();
+    let start = std::time::Instant::now();
+    for _ in 0..ROUNDS {
+        std::hint::black_box(FloatBody::from_world(w, std::hint::black_box(id), &params, None));
+    }
+    let us = start.elapsed().as_secs_f64() * 1e6 / f64::from(ROUNDS);
+    app.world_mut().resource_mut::<Physics>().world_mut(&ws()).unwrap().remove(id);
+    (count, us)
+}
+
+/// BY-9: 32 one-metre crates (8 pontoons each: the 256-sample budget exactly) floating on the ocean at
+/// a 12 m/s wind, all within 25 m of the focus; 2 s to settle, then 600 ticks timed. Prints the
+/// floaters' tick, the samples and the maths alone, the host's twin step, and the pontoon build cost
+/// per body by shape. Sanity only: nothing frozen, nothing lost or NaN.
+#[test]
+#[ignore = "measurement: floaters' CPU per tick on the ocean (cargo test --release -p sf_buoyancy_bevy floaters_cost -- --ignored --nocapture)"]
+#[allow(clippy::cast_precision_loss)]
+fn floaters_cost_on_the_ocean() {
+    use sf_physics::cook::{FitSettings, fit_render};
+    use std::sync::Arc;
+
+    let mut app = app_on(OceanWater::new(12.0));
+    settings(&mut app).enabled = false;
+    app.init_resource::<Timings>().add_systems(
+        FixedUpdate,
+        (step_ocean.before(BuoyancySystems::Apply), timed_apply.in_set(BuoyancySystems::Apply).after(crate::apply::<OceanWater>)),
+    );
+
+    // Pontoon build cost per body (once, at attach), before the floaters go in.
+    let cone = {
+        let mut pts: Vec<Vec3> = (0..48_u16).map(|i| (f32::from(i) / 48.0 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| Vec3::new(0.4 * c, 0.0, 0.4 * s)).collect();
+        pts.push(Vec3::Y);
+        let tris: Vec<[u32; 3]> = (0..48).map(|i| [48, i, (i + 1) % 48]).collect();
+        ShapeRef::Body(Arc::new(fit_render(&pts, &tris, &FitSettings::default()).unwrap()))
+    };
+    let shapes = [("1 m crate (box)", CRATE), ("capsule bone r 0.1 half 0.4", ShapeRef::Capsule { r: 0.1, half: 0.4 }), ("0.8 x 1 m cone hull", cone), ("0.2 m box", ShapeRef::Box(Vec3::splat(0.1)))];
+    for (name, shape) in shapes {
+        let (count, us) = pontoon_build_us(&mut app, shape);
+        println!("pontoon build, {name}: {count} pontoons, {us:.2} us per body");
+    }
+
+    let ids: Vec<BodyId> = (0..32_u8)
+        .map(|i| floater(&mut app, BodyKind::Dynamic { asleep: false }, CRATE, Vec3::new(f32::from(i % 8) * 6.0 - 21.0, 0.1, f32::from(i / 8) * 6.0 - 9.0), 400.0).1)
+        .collect();
+    run(&mut app, 2.0, |_| {});
+    *app.world_mut().resource_mut::<Timings>() = Timings::default();
+    app.world_mut().resource_mut::<OceanWater>().step_us.clear();
+    run(&mut app, 10.0, |app| {
+        for &id in &ids {
+            let y = y(app, id);
+            assert!(y.is_finite() && y.abs() < 5.0, "afloat: y {y}");
+        }
+    });
+
+    let t = app.world().resource::<Timings>();
+    assert_eq!(t.run.len(), 600);
+    assert!(t.stats.iter().all(|s| s.frozen == 0 && s.samples <= 256), "never over the budget");
+    let active = t.stats.iter().map(|s| s.active).min().unwrap();
+    let (samples_lo, samples_hi) = t.stats.iter().fold((u32::MAX, 0), |(lo, hi), s| (lo.min(s.samples), hi.max(s.samples)));
+    let pushes = t.stats.iter().map(|s| f64::from(s.pushes)).sum::<f64>() / t.stats.len() as f64;
+    let awake = ids.iter().filter(|&&id| world(&app).is_sleeping(id) == Some(false)).count();
+    let (run_med, run_p99, run_max) = spread(&t.run);
+    let (smp_med, smp_p99, _) = spread(&t.samples);
+    let (mth_med, mth_p99, _) = spread(&t.maths);
+    let (twin_med, twin_p99, _) = spread(&app.world().resource::<OceanWater>().step_us);
+    println!("32 floaters x 8 pontoons, ocean 12 m/s, 600 ticks: active >= {active}, samples {samples_lo}..{samples_hi}, pushes {pushes:.1}/tick, awake at the end {awake}/32");
+    println!("floaters tick (tick::run): median {run_med:.1} us, p99 {run_p99:.1}, max {run_max:.1}");
+    println!("  samples alone (sample_many, 256): median {smp_med:.1} us ({:.3} us each), p99 {smp_p99:.1}", smp_med / 256.0);
+    println!("  maths alone (pontoon_impulse x 256): median {mth_med:.1} us, p99 {mth_p99:.1}");
+    println!("  rest (probes, ranking, wake, pushes, damping): median {:.1} us", run_med - smp_med - mth_med);
+    println!("host twin step (WaterWorld::step): median {twin_med:.1} us, p99 {twin_p99:.1}");
+}

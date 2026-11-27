@@ -96,7 +96,8 @@ at the body's origin (the builder sets no pose, `world.rs:298`), so the collider
   they sum to `V` exactly; then all centres shift by `com - weighted centroid`, so the pontoons' centroid is the COM
   (no spurious torque at rest).
 - Cost: at most 8 x 64 containment tests per body, once, when the floater is attached (research §5.1: the
-  `water.pontoons` bake is not needed). BY-9 measures it; bake only if it shows up.
+  `water.pontoons` bake is not needed). Measured (BY-9, release): 0.09-5.5 us per primitive, 136 us per cooked hull (the 512 hull tests): no bake;
+  a per-shape cache is the fix if wake bursts show it (As built BY-9).
 - `None` for bodies that are not dynamic or have a mesh or heightfield collider.
 
 ## Force path (`sf_physics`, new module `push.rs`)
@@ -169,7 +170,7 @@ pub struct FloatBody { pub id: BodyId, pub pontoons: Vec<Pontoon>, pub density: 
   an airborne item is never frozen. Floaters in water are ranked by distance to `PhysicsFocus`
   (`sf_physics_bevy/src/lib.rs:189`); past the budget the farthest are `put_to_sleep` and get no forces; a frozen one
   wakes only once it ranks within `(1 - buoyancy.budget_hysteresis)` of the budget.
-  Target: 256 samples <= 0.1 ms CPU (BY-9 measures; the per-sample cost is unmeasured, research §5.4).
+  Target: 256 samples <= 0.1 ms CPU; measured 0.103 ms median, 0.196 p99 (BY-9, As built).
 - **Entry message**: `EnteredWater` when a body's submerged fraction rises from 0 (point, downward speed, mass): for
   splash sound and VFX later. Presentation only; nothing in gameplay reads it.
 - **Master switch** `buoyancy.enabled` (the A/B arm; off = no forces, things sink as before).
@@ -301,6 +302,15 @@ maths. Owner looks register in `bevyrrowind/docs/visual-checks/water.md`.
   centre, `speed` downward relative to the water from the velocity before the tick's forces, `mass` = density x pontoon
   volume (the simulated mass is clamped). No re-arm timer: a bobbing body stays wet. Test: crate dropped 2 m, one
   message, 6.213 m/s vs sqrt(2 g h) 6.233 over its 1.98 m drop, at (0, 0, 0), 400 kg, none over 10 s of bobbing.
+- **BY-9** (2026-11-27) ignored test `floaters_cost_on_the_ocean` (`sf_buoyancy_bevy/src/tests.rs`; release, one run):
+  32 one-metre crates (256 samples, the whole budget, all active and awake) on the game's ocean (1 cascade, 64² twin,
+  12 m/s wind), 600 ticks. Floaters tick 0.103 ms median, 0.196 p99, 0.357 max; samples alone 0.067 ms (0.26 us each,
+  water.md's budget is 2 us), maths 0.004 ms, the rest (probes, ranking, wakes, ~204 pushes, damping) 0.032 ms; the
+  host's twin step 0.030 ms. Pontoon build per body at attach: 0.2 m box 0.09 us, 1 m box 2.6 us, capsule bone 5.5 us,
+  0.8 x 1 m cooked cone hull 136 us. **Budget verdict:** kept at 256 samples: the full budget is ~1.2 % of the 8.3 ms
+  frame, at the 0.1 ms target within run noise, and the samples (65 %) are already 8x under their own budget; no bake.
+  Left: hull pontoon builds cost 136 us each, so ~10 cooked items waking in one frame (an explosion) is a ~1.4 ms
+  spike; the standard fix is a cache per cooked shape (items share their `Arc<BodyShape>`), not built (no burst seen).
 
 ## Review (BY-V, 2026-11-27)
 
