@@ -90,7 +90,7 @@ becomes mostly unneeded; NPC lane hook).
 ### Swim speed (SW-3, `sf_controller`)
 
 In `Swim` the whole goal velocity (3D, before the current is added, FL-5b) is scaled by `MoverParams::swim_speed_scale`
-(default `move.swim.speed_scale`). The land gait still picks the stroke (walk = slow stroke, run, sprint = fast stroke),
+(default `move.swim.speed_scale`); the SW-2 idle rise is buoyancy, not a stroke, and keeps its own speed. The land gait still picks the stroke (walk = slow stroke, run, sprint = fast stroke),
 so animation and AI keep their gaits; a host writes a per-body scale for effects (Swift Swim, SW-12) and later the
 classic Athletics formula.
 
@@ -240,6 +240,11 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
   displacement, `mover.rs:742-743`, not into `motion.velocity`). The existing
   `swimmers_stop_at_the_surface_and_the_bottom` (`tests.rs:1084`) asserts `z > 2.0` after 6 s at 0.5 m/s forward:
   with the scale it travels 1.5 m, so that test sets `swim_speed_scale: 1.0` (it tests the clamps, not the speed).
+  - *As built (2026-11-27):* `SWIM_SPEED_SCALE` (`move.swim.speed_scale`, 0.5 Ratio, Reference OpenMW `fSwimRunBase`,
+    `Live`) in `mover.rs`, re-exported; `begin` scales the Swim goal's X, Z and the asked Y; the SW-2 idle rise and the
+    current stay unscaled (buoyancy and drift, not strokes). Test `swim_speed_is_a_share_of_the_land_gait` (run 4 m/s:
+    swim 2.0, ground 4.0, 1 m/s current idle = 1 m/s); the clamp test and `intent_adds_to_the_current` set the scale
+    to 1.0, `idle_swimmers_rise_to_the_top` gives the dive 25 s for its 10 m.
 - **SW-4** swimming phase, `sf_action` (`step.rs` `Sense`/`Facts`/`body_edges`/the Jump latch at `:409`, `rule.rs`
   `Phase`, `ExitOn::Touchdown` at `step.rs:460`, `base_rules.ron` `loco.swim`) + `sf_action_bevy/src/lib.rs` (fill
   `Sense::swim`, none while traversing). Tests (sf_action step tests): a swimming sense runs `loco.swim`, never

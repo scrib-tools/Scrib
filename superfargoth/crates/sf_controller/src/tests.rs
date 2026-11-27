@@ -1083,7 +1083,8 @@ fn hovering_holds_its_height_over_flat_ground_and_ramps_at_6_m_per_s() {
 #[test]
 fn swimmers_stop_at_the_surface_and_the_bottom() {
     let world = World::new();
-    let params = MoverParams::default();
+    // Tests the clamps, not the stroke speed (`swim_speed_is_a_share_of_the_land_gait`).
+    let params = MoverParams { swim_speed_scale: 1.0, ..MoverParams::default() };
     let water = 2.0;
     let mut loco = Locomotion::new(p(0.0, 0.0, 0.0), 0.0);
     let mut mover = KinematicMover::new();
@@ -1139,9 +1140,39 @@ fn idle_swimmers_rise_to_the_top() {
     });
     assert!(worst < 0.01, "drifted {worst} m from the top");
     assert!(highest <= top + 1e-4, "rose to {highest}, top {top}");
-    // Asking down still sinks to the bed.
-    swim(&mut loco, toward(Vec3::new(0.0, -1.0, 0.0)), 720, &mut |_| {});
+    // Asking down still sinks to the bed (10 m at half the asked 1 m/s, SW-3).
+    swim(&mut loco, toward(Vec3::new(0.0, -1.0, 0.0)), 1500, &mut |_| {});
     assert!(xyz(loco.position).y.abs() < 1e-3, "diver at {}", xyz(loco.position).y);
+}
+
+#[test]
+fn swim_speed_is_a_share_of_the_land_gait() {
+    let world = World::new();
+    let params = MoverParams::default();
+    let run = LocomotionIntent { desired_velocity: Vec3::new(0.0, 0.0, 4.0), gait: Gait::Run, ..LocomotionIntent::IDLE };
+    // Settled speed over the last tick, with the swim surface refreshed each step when `water`
+    // is set (feet 3 m deep, the bed far below).
+    let settle = |intent: LocomotionIntent, water: Option<f32>, current: Vec3| {
+        let mut loco = Locomotion::new(p(0.0, if water.is_some() { 20.0 } else { 0.0 }, 0.0), 0.0);
+        loco.current = current;
+        let mut mover = KinematicMover::new();
+        let mut last = xyz(loco.position);
+        for _ in 0..240 {
+            last = xyz(loco.position);
+            if let Some(w) = water {
+                loco.mode = MoverMode::Swim { surface: w };
+            }
+            mover.step(MoveInput { loco: &mut loco, intent, params: &params, root: RootMotion::default() }, &world, DT);
+        }
+        (xyz(loco.position) - last) / DT
+    };
+    let swim = settle(run, Some(3.0), Vec3::ZERO);
+    let ground = settle(run, None, Vec3::ZERO);
+    let drift = settle(LocomotionIntent::IDLE, Some(3.0), Vec3::X);
+    println!("run 4 m/s: swim {swim}, ground {ground}; 1 m/s current, idle: {drift}");
+    assert!((swim.z - 2.0).abs() <= 0.05 && swim.x.abs() < 1e-4, "swim {swim}");
+    assert!((ground.z - 4.0).abs() <= 0.05, "ground {ground}");
+    assert!((drift.x - 1.0).abs() < 1e-3 && drift.z.abs() < 1e-4, "current {drift}");
 }
 
 #[test]

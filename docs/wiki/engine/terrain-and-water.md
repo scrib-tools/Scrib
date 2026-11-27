@@ -76,7 +76,7 @@ velocity x `swim.current.gain`, x `swim.current.wade_gain` x submerged share whe
 the drift and the intent stays relative to the water. One rule for every body in the query: sea, pools, guide lakes
 and rivers. Morrowind's `fSwimHeightScale` (0.9) sets `swim.enter_fraction` at the `Mod` layer at start (`water.rs`
 `WaterInputs::build`); a swimmer floats at 0.75 of its height (`MoverParams::swim_depth`), above the 0.6 exit; one
-below that top with no vertical intent floats up to it at `move.swim.rise_mps` (`MoverParams::swim_rise`, SW-2), never past it. `Fly`
+below that top with no vertical intent floats up to it at `move.swim.rise_mps` (`MoverParams::swim_rise`, SW-2), never past it. Strokes move at `move.swim.speed_scale` 0.5 of the land gait (`MoverParams::swim_speed_scale`, OpenMW `fSwimRunBase`, SW-3; the rise and the current unscaled). `Fly`
 movers (pure-swimmer creature scaffold, noclip) are skipped. Not built: dive, breath, strokes, the graph's `swimming`
 parameter (ROADMAP 3.6). Guide rivers are wade-deep: their surface lies ~0.6 m above uncarved 18 m ground (no bed
 yet), so swimming happens in the sea, lakes and pools.

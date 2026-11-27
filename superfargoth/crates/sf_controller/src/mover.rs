@@ -52,6 +52,17 @@ pub const SWIM_RISE_MPS: Def<f32> = def!(float "move.swim.rise_mps" = 0.8)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// The default [`MoverParams::swim_speed_scale`] (swimming.md SW-3): a swimmer's stroke speed as a
+/// share of its land gait speed.
+pub const SWIM_SPEED_SCALE: Def<f32> = def!(float "move.swim.speed_scale" = 0.5)
+    .range(0.1, 1.5)
+    .unit(Unit::Ratio)
+    .help("Share of the land gait speed a swimmer moves at (walk, run and sprint keep their strokes)")
+    .source(Source::Reference("OpenMW fSwimRunBase 0.5, apps/openmw/mwmechanics/actor.hpp:28-34"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// Shape and tuning of one character's mover. Defaults are generic
 /// human-scale values; adapters set their own (race scale, creature size).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -86,6 +97,10 @@ pub struct MoverParams {
     /// Speed at which a swimmer below the swim top with no vertical intent floats up to it, m/s
     /// (0..=3; [`SWIM_RISE_MPS`], `Guess`).
     pub swim_rise: f32,
+    /// Share of the intent's velocity a swimmer moves at, all three axes (0.1..=1.5;
+    /// [`SWIM_SPEED_SCALE`]); the idle rise and the current are not scaled. Hosts write a
+    /// per-body value for effects (Swift Swim).
+    pub swim_speed_scale: f32,
     /// How path followers brake this character into a stop.
     pub arrival: ArrivalParams,
     /// Squeeze depth from which the character is crushed, meters (0..=1; [`CRUSH_DEPTH_M`],
@@ -110,6 +125,7 @@ impl Default for MoverParams {
             ground_radius: 0.0,
             swim_depth: 1.35,
             swim_rise: SWIM_RISE_MPS.default_value(),
+            swim_speed_scale: SWIM_SPEED_SCALE.default_value(),
             arrival: ArrivalParams::default(),
             crush_depth: CRUSH_DEPTH_M.default_value(),
         }
@@ -705,11 +721,15 @@ fn begin(it: &mut MoveInput<'_>, dt: f32) -> Pending {
         Some(Free::Fly { hover: None }) => v_goal.y = it.intent.desired_velocity.y,
         // A swimmer asking for no vertical motion floats up to the swim top, at most the
         // distance left this tick so it stops there instead of overshooting into the clamp.
+        // Strokes move at `swim_speed_scale` of the intent (SW-3); the rise is buoyancy, unscaled.
         Some(Free::Swim { surface }) => {
+            let scale = it.params.swim_speed_scale;
+            v_goal.x *= scale;
+            v_goal.z *= scale;
             let y = it.intent.desired_velocity.y;
             let top = surface - it.params.swim_depth;
             v_goal.y = if y.abs() > 1e-3 {
-                y
+                y * scale
             } else if top > 0.0 && dt > 0.0 {
                 it.params.swim_rise.min(top / dt)
             } else {
