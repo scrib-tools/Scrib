@@ -296,6 +296,11 @@ maths. Owner looks register in `bevyrrowind/docs/visual-checks/water.md`.
   `sf_physics_bevy/ragdoll` (already on in the app). Delirium's corpses (human deaths, default on) are in its own
   physics and don't float. Test: the fixture biped (75 kg, 16 bones) killed 0.5 m over the lake: torso -0.048 m after
   10 s, stretch 0, all bones finite and over the bed; floater gone with the `Ragdoll`.
+- **BY-8** (2026-11-27) `EnteredWater { entity, body, point, speed, mass }` (`add_message`, written in `Apply`) for an
+  awake body whose `wet` flag goes false -> true: `point` on the surface under the wet pontoons' volume-weighted
+  centre, `speed` downward relative to the water from the velocity before the tick's forces, `mass` = density x pontoon
+  volume (the simulated mass is clamped). No re-arm timer: a bobbing body stays wet. Test: crate dropped 2 m, one
+  message, 6.213 m/s vs sqrt(2 g h) 6.233 over its 1.98 m drop, at (0, 0, 0), 400 kg, none over 10 s of bobbing.
 
 ## Review (BY-V, 2026-11-27)
 

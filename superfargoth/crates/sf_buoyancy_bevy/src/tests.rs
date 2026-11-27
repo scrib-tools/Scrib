@@ -18,7 +18,7 @@ use sf_water::{RiverPoint, WaterBody, WaterKind, WaterQuery, WaterSample, WaterS
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
-use crate::{BuoyancyPlugin, BuoyancySettings, BuoyancyStats, BuoyancySystems, FloatBody, FloatWater, Floater};
+use crate::{BuoyancyPlugin, BuoyancySettings, BuoyancyStats, BuoyancySystems, EnteredWater, FloatBody, FloatWater, Floater};
 
 const HZ: f64 = 60.0;
 const DT: f32 = 1.0 / 60.0;
@@ -301,4 +301,48 @@ fn still_water_holds_a_floating_crate_in_place() {
     });
     println!("still water: max horizontal drift {max_drift:.5} m over 10 s");
     assert!(max_drift < 0.01, "drift {max_drift}");
+}
+
+/// The `EnteredWater` messages written so far.
+#[derive(Resource, Default)]
+struct Entered(Vec<EnteredWater>);
+
+fn collect_entered(mut reader: MessageReader<EnteredWater>, mut seen: ResMut<Entered>) {
+    seen.0.extend(reader.read().copied());
+}
+
+/// BY-8: a crate dropped 2 m into calm water writes exactly one `EnteredWater`, at its impact speed
+/// (`sqrt(2 g h)` over the drop until the tick it touched), and none while it bobs and settles.
+#[test]
+fn dropped_crate_enters_the_water_once() {
+    let mut app = app(TestWater::calm());
+    app.init_resource::<Entered>().add_systems(FixedUpdate, collect_entered.after(BuoyancySystems::Apply));
+    // Its bottom 2 m over the surface.
+    let start = 2.5;
+    let (e, id) = floater(&mut app, BodyKind::Dynamic { asleep: false }, CRATE, Vec3::new(0.0, 2.5, 0.0), 400.0);
+    let g = -world(&app).params().gravity.y;
+    let (mut prev_y, mut drop) = (start, None);
+    run(&mut app, 10.0, |app| {
+        let seen = &app.world().resource::<Entered>().0;
+        if drop.is_none() && !seen.is_empty() {
+            // The speed is read before the tick's step: from the pose the tick before left.
+            drop = Some(start - prev_y);
+        }
+        prev_y = y(app, id);
+    });
+    let seen = &app.world().resource::<Entered>().0;
+    assert_eq!(seen.len(), 1, "one entry, none while it bobs: {seen:?}");
+    let m = seen[0];
+    let drop = drop.unwrap();
+    #[allow(clippy::cast_possible_truncation)]
+    let expected = (2.0 * f64::from(g) * drop).sqrt() as f32;
+    println!("entry: speed {:.3} m/s, expected {expected:.3} (COM drop {drop:.3} m; nominal 2 m: {:.3}), point {:?}, mass {:.1}", m.speed, (2.0 * g * 2.0).sqrt(), m.point.to_f64(), m.mass);
+    assert!((m.speed - expected).abs() <= 0.05 * expected, "impact speed {} vs {expected}", m.speed);
+    assert_eq!((m.entity, m.body), (e, id));
+    let p = m.point.to_f64();
+    assert!(p.y.abs() < 1e-4 && p.x.hypot(p.z) < 0.01, "on the surface under the crate: {p:?}");
+    // The real mass (density x pontoon volume), not the clamped simulated one.
+    let volume: f32 = body_state(&app, e).pontoons.iter().map(|p| p.volume).sum();
+    assert!((m.mass - 400.0 * volume).abs() < 1e-2, "mass {} vs {}", m.mass, 400.0 * volume);
+    assert!(body_state(&app, e).wet(), "still floating");
 }

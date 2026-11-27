@@ -6,7 +6,7 @@ use std::ops::DerefMut;
 
 use glam::Vec3;
 use sf_coords::WorldPos;
-use sf_physics::{BodyKind, PhysicsWorld};
+use sf_physics::{BodyId, BodyKind, PhysicsWorld};
 use sf_water::buoyancy::{PontoonInput, angular_factor, pontoon_impulse, submerged_share};
 use sf_water::{WaterQuery, WaterSample};
 use sf_world::WorldspaceId;
@@ -28,9 +28,24 @@ struct Candidate {
     samples: u32,
 }
 
+/// A body whose submerged fraction rose from 0 this tick (the plugin writes it as `EnteredWater`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Entry {
+    /// Index into the tick's floaters.
+    pub floater: usize,
+    pub body: BodyId,
+    /// On the surface, under the wet pontoons' volume-weighted centre.
+    pub point: WorldPos,
+    /// Downward speed relative to the water, m/s (before this tick's forces).
+    pub speed: f32,
+    pub mass: f32,
+}
+
 /// Buffers kept across ticks.
 #[derive(Default)]
 pub(crate) struct Scratch {
+    /// This tick's water entries (cleared by `run`).
+    pub entries: Vec<Entry>,
     candidates: Vec<Candidate>,
     points: Vec<WorldPos>,
     samples: Vec<Option<WaterSample>>,
@@ -43,6 +58,7 @@ pub(crate) fn run<F: DerefMut<Target = Floater>>(world: &mut PhysicsWorld, cx: &
     let g = -world.params().gravity.y;
 
     // 1. Bodies in water (dry ones cost a probe and are never ranked).
+    scratch.entries.clear();
     scratch.candidates.clear();
     for (fi, f) in floaters.iter_mut().enumerate() {
         for (bi, b) in f.bodies.iter_mut().enumerate() {
@@ -79,7 +95,11 @@ pub(crate) fn run<F: DerefMut<Target = Floater>>(world: &mut PhysicsWorld, cx: &
             world.wake(b.id);
         }
         stats.active += 1;
-        float(world, cx, b, dt, g, scratch, &mut stats);
+        let was_wet = b.wet;
+        let id = b.id;
+        if let Some((point, speed, mass)) = float(world, cx, b, dt, g, scratch, &mut stats).filter(|_| !was_wet) {
+            scratch.entries.push(Entry { floater: c.floater, body: id, point, speed, mass });
+        }
     }
     scratch.candidates = candidates;
     stats
@@ -109,10 +129,12 @@ fn in_water(world: &PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, stats: &mut Bu
     Some(cx.focus.map_or(0.0, |f| f.delta(centre).length_squared()))
 }
 
-/// Samples `b`'s pontoons, keeps it awake while the water moves, and pushes it if awake.
-fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f32, scratch: &mut Scratch, stats: &mut BuoyancyStats) {
+/// Samples `b`'s pontoons, keeps it awake while the water moves, and pushes it if awake. Returns
+/// where it touches the water, its downward speed relative to the water and its mass when some
+/// pontoon was submerged this tick (the caller keeps the ones that were dry the tick before).
+fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f32, scratch: &mut Scratch, stats: &mut BuoyancyStats) -> Option<(WorldPos, f32, f32)> {
     let (Some(pose), Some((com, _)), Some((lin, spin)), Some(mass)) = (world.pose(b.id), world.mass_center(b.id), world.velocity(b.id), world.mass(b.id)) else {
-        return;
+        return None;
     };
     scratch.points.clear();
     scratch.points.extend(b.pontoons.iter().map(|p| pose.pos.offset(pose.rotation * p.center)));
@@ -128,17 +150,19 @@ fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f
         world.wake(b.id);
     }
     if world.is_sleeping(b.id) != Some(false) {
-        return;
+        return None;
     }
 
     let volume: f32 = b.pontoons.iter().map(|p| p.volume).sum();
     if volume <= 0.0 || mass <= 0.0 {
-        return;
+        return None;
     }
     let density = b.density.unwrap_or(mass / volume);
     let world_com = pose.pos.offset(pose.rotation * com);
     scratch.shares.clear();
     let (mut wet, mut pushed) = (false, false);
+    // The wet pontoons' volume-weighted centre (offset from the COM), surface height and water vy.
+    let (mut wet_volume, mut wet_arm, mut wet_height, mut wet_vy) = (0.0_f32, Vec3::ZERO, 0.0_f64, 0.0_f32);
     for ((p, at), sample) in b.pontoons.iter().zip(&scratch.points).zip(&scratch.samples) {
         let Some(sample) = sample else {
             scratch.shares.push((p.volume, 0.0));
@@ -153,6 +177,10 @@ fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f
         scratch.shares.push((p.volume, out.fraction));
         if out.fraction > 0.0 {
             wet = true;
+            wet_volume += p.volume;
+            wet_arm += arm * p.volume;
+            wet_height += sample.height * f64::from(p.volume);
+            wet_vy += sample.velocity.y * p.volume;
             if world.push_at(b.id, out.impulse, *at) {
                 pushed = true;
                 stats.pushes += 1;
@@ -165,4 +193,13 @@ fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f
     if share > 0.0 {
         world.damp_angular(b.id, angular_factor(&cx.settings.maths, share, dt));
     }
+    if !wet || wet_volume <= 0.0 {
+        return None;
+    }
+    let centre = world_com.offset(wet_arm / wet_volume);
+    #[allow(clippy::cast_possible_truncation)]
+    let up = (wet_height / f64::from(wet_volume) - centre.to_f64().y) as f32;
+    // The real mass when the host gave a density (simulated masses are clamped).
+    let real_mass = b.density.map_or(mass, |d| d * volume);
+    Some((centre.offset(Vec3::Y * up), (wet_vy / wet_volume - lin.y).max(0.0), real_mass))
 }

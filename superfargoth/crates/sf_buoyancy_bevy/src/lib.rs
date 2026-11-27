@@ -16,6 +16,8 @@
 //!   `PhysicsFocus` among bodies in water only (a dry body costs one probe at its centre of mass
 //!   and is never frozen). Past the budget a body is put to sleep and gets no forces; a frozen one
 //!   wakes only when the samples ranked before it fit in `1 - buoyancy.budget_hysteresis` of it.
+//! - [`EnteredWater`] (BY-8): a message per body whose submerged fraction rises from 0, for splash
+//!   sound and VFX (presentation only).
 //! - [`TUNABLES`]: this crate's `buoyancy.*` system tunables and the maths' (`sf_water::buoyancy`),
 //!   bound live into [`BuoyancySettings`].
 
@@ -23,6 +25,7 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
+use sf_coords::WorldPos;
 use sf_physics::{BodyId, Pontoon, PontoonParams, PhysicsWorld};
 use sf_physics_bevy::{Physics, PhysicsFocus, PhysicsSettings, PhysicsStats, PhysicsSystems};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -229,6 +232,23 @@ pub struct BuoyancyStats {
     pub pushes: u32,
 }
 
+/// A floating body's submerged fraction rose from 0 this tick (task BY-8): for splash sound and VFX.
+/// Presentation only; nothing in gameplay reads it. Written in `BuoyancySystems::Apply`, once per
+/// entry: a body bobbing in the water stays wet and writes nothing more until it has been fully out.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct EnteredWater {
+    /// The [`Floater`]'s entity.
+    pub entity: Entity,
+    pub body: BodyId,
+    /// On the water surface, under the volume-weighted centre of the pontoons that went in.
+    pub point: WorldPos,
+    /// Downward speed relative to the water at entry, m/s (0 for a body sliding in sideways).
+    pub speed: f32,
+    /// The body's mass, kg: its [`FloatBody::density`] times its pontoon volume, else the simulated
+    /// mass (clamped by `PhysicsParams::mass_range`, so hosts give a density).
+    pub mass: f32,
+}
+
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BuoyancySystems {
     /// `FixedUpdate`, before `PhysicsSystems::Step`: the water forces of the tick.
@@ -256,6 +276,7 @@ impl<W: FloatWater> Plugin for BuoyancyPlugin<W> {
     fn build(&self, app: &mut App) {
         app.init_resource::<BuoyancySettings>()
             .init_resource::<BuoyancyStats>()
+            .add_message::<EnteredWater>()
             .configure_sets(FixedUpdate, BuoyancySystems::Apply.before(PhysicsSystems::Step))
             .add_systems(FixedUpdate, apply::<W>.in_set(BuoyancySystems::Apply));
         bind!(app, maths::WATER_DENSITY, |s, v| s.maths.water_density = v);
@@ -283,8 +304,9 @@ fn apply<W: FloatWater>(
     settings: Res<BuoyancySettings>,
     physics_settings: Res<PhysicsSettings>,
     physics_stats: Res<PhysicsStats>,
-    mut floaters: Query<&mut Floater>,
+    mut floaters: Query<(Entity, &mut Floater)>,
     mut stats: ResMut<BuoyancyStats>,
+    mut entered: MessageWriter<EnteredWater>,
     mut scratch: Local<tick::Scratch>,
 ) {
     *stats = BuoyancyStats::default();
@@ -296,7 +318,14 @@ fn apply<W: FloatWater>(
     let Physics { worlds, .. } = &mut *physics;
     let Some(ws) = worlds.active().cloned() else { return };
     let Some(world) = worlds.active_world_mut() else { return };
-    let mut list: Vec<Mut<Floater>> = floaters.iter_mut().filter(|f| f.worldspace == ws).collect();
+    let (entities, mut list): (Vec<Entity>, Vec<Mut<Floater>>) = floaters.iter_mut().filter(|(_, f)| f.worldspace == ws).unzip();
     let cx = tick::Cx { water: water.query(), ws: &ws, settings: &settings, focus: focus.0 };
     *stats = tick::run(world, &cx, &mut list, &mut scratch);
+    entered.write_batch(scratch.entries.iter().map(|e| EnteredWater {
+        entity: entities[e.floater],
+        body: e.body,
+        point: e.point,
+        speed: e.speed,
+        mass: e.mass,
+    }));
 }

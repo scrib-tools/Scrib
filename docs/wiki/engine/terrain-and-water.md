@@ -87,7 +87,8 @@ density from the record weight (`item_density`: weight x 0.5 kg over the body vo
 0.2-60 kg simulated clamp), other bodies (dev balls `V`) at mass over volume. Items that never woke stay where they were
 placed, even under water. Corpses (BY-7, `attach_corpses`): a death ragdoll (`sf_ragdoll`, not Delirium's) gets one
 `Floater` of all its bones at `mw.buoyancy.corpse_density` (970 kg/m3: torso at the surface), gone with the ragdoll.
-Switch `buoyancy.enabled`.
+Switch `buoyancy.enabled`. A floating body going into the water writes one `sf_buoyancy_bevy::EnteredWater` (surface
+point, downward speed, real mass; BY-8) for splash sound and VFX, none while it bobs; nothing reads it yet.
 
 ## Bevy features used
 
