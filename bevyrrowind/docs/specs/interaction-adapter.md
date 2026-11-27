@@ -547,6 +547,12 @@ record), `insert_records(app, db) -> OwnerCounts` logs the line and inserts ever
 `ChangeOwners`; one call in `exterior.rs` after the breakables. 1 headless exact test `tests_owner.rs` (door opened,
 faction crate broken, candle snuffed, a pot's break released with no registered placement; ghost owner owns nothing).
 
+**As built (IN1d1, 2026-11-27).** `mw_interaction/src/debris.rs`: `debris_set(base)` (`mw_debris:<base>`, now the
+removing stage's set: `destructible_def(base, b, p)`; the per-class `mw_debris_*` ids and `BreakClass::debris` are
+gone), `shell_pieces(half, class, &DebrisParams) -> Vec<ShellPiece>` as above; joint sides are inset too, never the
+thickness; long-axis ties go to the first of x, y, z. 11 tunables (`DebrisParams` + `ShellMaterial`, `Respawn`,
+`Presentation`; densities `Reference`). 5 exact tests `tests_debris.rs` (crate 8 by face, pot 5, sack 5, masses, names).
+
 Rows (one deliverable + test each, in order):
 
 - **IN41a1** core `material.rs` + tunables: exact table (each tag's def from defaults, a changed tunable reaches its

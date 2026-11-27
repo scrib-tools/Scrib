@@ -213,7 +213,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 
 - No rest UI: `RestRequested` is only logged. Lying down (IN3b) and lean (IN3c) wait for baked bed and lean clips.
 - `interact.cook` is a stub (`sf_interaction/src/cook.rs:16`); defs are cooked by the game's bake step only.
-- Carry and world rules are spec only; breaking removes the object and spills a container's contents; debris is framework-only (`sf_interaction_bevy` `debris.rs`, `physics` feature: seeded pieces within `interact.debris.lod_m` of `PhysicsFocus`, `awake_max` cap fading the oldest, fade on sleep or `fade_s`, shrink, despawn; IN1c) and the game has no sets or mesh hook yet; breakable `STAT` urns stay out of the near precombine (`--off scene` arm, `mw_bake` `far.rs` `precombine_exclude`, IN38c3), so they break there too after a re-bake.
+- Carry and world rules are spec only; breaking removes the object and spills a container's contents; debris is framework-only (`sf_interaction_bevy` `debris.rs`, `physics` feature: seeded pieces within `interact.debris.lod_m` of `PhysicsFocus`, `awake_max` cap fading the oldest, fade on sleep or `fade_s`, shrink, despawn; IN1c); the game names one set per breakable base (`mw_debris:<base>`) and cuts it from the bounds' shell (`mw_interaction` `debris.rs` `shell_pieces`, IN1d1), but nothing fills `DebrisSets` or draws the pieces yet (IN1d2); breakable `STAT` urns stay out of the near precombine (`--off scene` arm, `mw_bake` `far.rs` `precombine_exclude`, IN38c3), so they break there too after a re-bake.
 - Lights: off-by-default lights get no def; the loop sound and the AI's light copy don't follow `LightChanged` yet.
 - History of each slice: [ledger](../../ledger/interaction.md).
 

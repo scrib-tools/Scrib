@@ -362,6 +362,17 @@ fn params_default_to_the_declarations() {
             "mw.interact.material.cloth.fuel_s",
             "mw.interact.material.straw.fuel_s",
             "mw.interact.material.grass.fuel_s",
+            "mw.interact.debris.piece_m",
+            "mw.interact.debris.pieces_max",
+            "mw.interact.debris.gap_m",
+            "mw.interact.material.wood.wall_m",
+            "mw.interact.material.clay.wall_m",
+            "mw.interact.material.glass.wall_m",
+            "mw.interact.material.cloth.wall_m",
+            "mw.interact.material.wood.density_kg_m3",
+            "mw.interact.material.clay.density_kg_m3",
+            "mw.interact.material.glass.density_kg_m3",
+            "mw.interact.material.cloth.density_kg_m3",
         ]
     );
     // Every number has a range: the shell's registration accepts the whole list.

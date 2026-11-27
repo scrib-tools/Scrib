@@ -11,6 +11,8 @@
 //! - [`breakable`]: [`classify`](breakable::classify) crates, barrels, urns, sacks, pottery and
 //!   glass (refusing organic and scripted records), their [`destructible_def`] and the
 //!   [`damage_rules`] rows, `IN38a`.
+//! - [`debris`]: a breakable base's debris set ([`debris_set`]) and its pieces cut from the bounds'
+//!   shell ([`shell_pieces`]), `IN1d1`.
 //! - [`material`](mod@material): the eight material tags, their [`MaterialDef`](sf_interaction::MaterialDef)s
 //!   ([`material_defs`]: impact noise and reach, how they burn) and a furniture id's material
 //!   ([`material::classify`]), `IN41a`.
@@ -29,6 +31,7 @@
 
 pub mod activation;
 pub mod breakable;
+pub mod debris;
 pub mod defs;
 pub mod furniture;
 pub mod light;
@@ -45,6 +48,7 @@ pub use breakable::{
     BreakClass, BreakFacts, Breakable, Eligibility, LOOSE_STATE_OWNER, LooseItem, Refusal, Scatter, damage_rules, destructible_def,
     health_loss, kept_count, lost_fraction, scatter, spill_draw,
 };
+pub use debris::{ShellPiece, debris_set, shell_pieces};
 pub use defs::{
     Basis, CLASS_VERB_PRIORITY, Facing, Measured, POSE_VERB_PRIORITY, USER_NPC, bed_verb, class_verb, def_for, door_def,
 };
@@ -55,12 +59,14 @@ pub use measure::measure;
 pub use owner::{OwnerCounts, OwnerRef, OwnerTable, change_owner};
 /// The def types [`def_for`] fills (re-exported so the bake needs no `sf_interaction` dependency).
 pub use sf_interaction::{InteractableDef, Side, SlotDef, TagId};
-pub use tunables::{BreakParams, FurnitureParams, MeasureParams, SpillParams, TUNABLES};
+pub use tunables::{BreakParams, DebrisParams, FurnitureParams, MeasureParams, ShellMaterial, SpillParams, TUNABLES};
 
 #[cfg(test)]
 mod tests_activation;
 #[cfg(test)]
 mod tests_breakable;
+#[cfg(test)]
+mod tests_debris;
 #[cfg(test)]
 mod tests_defs;
 #[cfg(test)]

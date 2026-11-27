@@ -202,7 +202,7 @@ pub fn spill_params(world: &World) -> mw_interaction::SpillParams {
 pub fn attach(world: &World, base: &RecordId, furniture: Option<&Arc<InteractableDef>>) -> Option<Arc<InteractableDef>> {
     let b = world.get_resource::<BreakablesTable>()?.get(base)?;
     let params = world.get_resource::<BreakSettings>().map_or_else(BreakParams::default, |s| s.0);
-    let destructible = destructible_def(b, &params)?;
+    let destructible = destructible_def(base, b, &params)?;
     let mut def = furniture.map_or_else(|| bare(base), |d| InteractableDef::clone(d));
     def.material = Some(b.class.material());
     def.destructible = Some(destructible);

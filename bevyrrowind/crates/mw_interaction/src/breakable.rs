@@ -14,7 +14,8 @@
 //!   a record whose script runs on activation or death, or one any script names (quest containers
 //!   must not vanish). The shell computes the two script facts from the `mw_script` index.
 //! - **Def** ([`destructible_def`]): one stage at health fraction 0 that removes the object (no
-//!   broken model yet), the material's debris set, contents spilled for containers only; health
+//!   broken model yet), the base's own debris set ([`crate::debris::debris_set`], cut from its
+//!   bounds, `IN1d`), contents spilled for containers only; health
 //!   per class from the `mw.rules.interaction.break_*_hp` `Guess` tunables. `ignore_external` stays
 //!   off (refused records get no def at all), no loot or salvage (the contents are the loot).
 //! - **Damage** ([`damage_rules`]): `(kind, material) -> factor` rows: blunt full, blades x0.5,
@@ -56,14 +57,6 @@ pub mod kind {
     pub const ARROW: TagId = TagId::of("arrow");
     pub const HAND: TagId = TagId::of("hand");
     pub const FIRE: TagId = TagId::of("fire");
-}
-
-/// The debris set record of each material (generic planks, shards, scraps; pack meshes, `IN1c`).
-pub mod debris {
-    pub const WOOD: &str = "mw_debris_wood_planks";
-    pub const CLAY: &str = "mw_debris_clay_shards";
-    pub const GLASS: &str = "mw_debris_glass_shards";
-    pub const CLOTH: &str = "mw_debris_cloth_scraps";
 }
 
 /// Which record type a breakable candidate is.
@@ -111,17 +104,6 @@ impl BreakClass {
             Self::Urn | Self::Pottery => material::CLAY,
             Self::Glass => material::GLASS,
             Self::Sack => material::CLOTH,
-        }
-    }
-
-    /// The class's debris set record id.
-    #[must_use]
-    pub const fn debris(self) -> &'static str {
-        match self {
-            Self::Crate | Self::Barrel => debris::WOOD,
-            Self::Urn | Self::Pottery => debris::CLAY,
-            Self::Glass => debris::GLASS,
-            Self::Sack => debris::CLOTH,
         }
     }
 }
@@ -212,15 +194,15 @@ pub fn classify(facts: &BreakFacts) -> Eligibility {
     }
 }
 
-/// The def of a breakable (module docs, "Def"); `None` with the switch off.
+/// The def of breakable `base` (module docs, "Def"); `None` with the switch off.
 #[must_use]
-pub fn destructible_def(b: Breakable, p: &BreakParams) -> Option<DestructibleDef> {
+pub fn destructible_def(base: &RecordId, b: Breakable, p: &BreakParams) -> Option<DestructibleDef> {
     p.enabled.then(|| DestructibleDef {
         health: p.health(b.class),
         stages: smallvec![Stage {
             at: 0.0,
             model: None,
-            debris: smallvec![RecordId::new(b.class.debris())],
+            debris: smallvec![crate::debris::debris_set(base)],
             chunks: None,
             effect: None,
             on_break: if b.spills { BreakAction::SpillContents } else { BreakAction::None },

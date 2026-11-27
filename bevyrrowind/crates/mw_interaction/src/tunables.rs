@@ -263,6 +263,68 @@ pub const MATERIAL_STRAW_FUEL_S: Def<f32> = fuel(def!(float "mw.interact.materia
 pub const MATERIAL_GRASS_FUEL_S: Def<f32> = fuel(def!(float "mw.interact.material.grass.fuel_s" = 15.0)
     .help("How long burning grass lasts before it is spent"));
 
+/// A debris cut value (`crate::debris`, `IN1d`; net `Presentation`: debris is cosmetic, every client
+/// cuts its own; lifetime `Respawn`: a set is cut once per base, at its first break, so a change
+/// applies to sets cut after it).
+const fn cutting(d: Def<f32>) -> Def<f32> {
+    d.scope(Scope::Dev).net(Net::Presentation).lifetime(Lifetime::Respawn)
+}
+
+/// A breakable material's debris wall thickness, m.
+const fn wall(d: Def<f32>) -> Def<f32> {
+    cutting(d.source(Source::Guess).range(0.001, 0.2).unit(Unit::Meters))
+}
+
+/// A breakable material's density, kg/m^3 (no `Unit` for it: the name's `_kg_m3` says it).
+const fn density(d: Def<f32>) -> Def<f32> {
+    cutting(d.range(10.0, 10_000.0))
+}
+
+/// The solid densities table of the Engineering Toolbox website (wood, clay, glass).
+const DENSITY_SOURCE: Source = Source::Reference("Engineering ToolBox, densities of solids (softwood ~500, clay ~2000, glass ~2500)");
+
+/// `mw.interact.debris.piece_m`: the length a debris strip aims for along a face's longer side.
+pub const DEBRIS_PIECE_M: Def<f32> = cutting(def!(float "mw.interact.debris.piece_m" = 0.25)
+    .source(Source::Guess)
+    .range(0.05, 2.0)
+    .unit(Unit::Meters)
+    .help("Debris of a broken object: length a strip aims for along each face's longer side"));
+/// `mw.interact.debris.pieces_max`: at most this many pieces per broken object.
+pub const DEBRIS_PIECES_MAX: Def<u32> = def!(count "mw.interact.debris.pieces_max" = 8)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Respawn)
+    .range(6, 64)
+    .unit(Unit::Count)
+    .help("Debris of a broken object: at most this many pieces (never fewer than one per face)");
+/// `mw.interact.debris.gap_m`: inset of each piece on its cut and joint sides, so none touch at spawn.
+pub const DEBRIS_GAP_M: Def<f32> = cutting(def!(float "mw.interact.debris.gap_m" = 0.005)
+    .source(Source::Guess)
+    .range(0.0005, 0.05)
+    .unit(Unit::Meters)
+    .help("Debris of a broken object: inset of each piece on its cut sides, so no two touch at spawn"));
+pub const MATERIAL_WOOD_WALL_M: Def<f32> = wall(def!(float "mw.interact.material.wood.wall_m" = 0.03)
+    .help("Debris: thickness of a broken wooden crate's or barrel's planks"));
+pub const MATERIAL_CLAY_WALL_M: Def<f32> = wall(def!(float "mw.interact.material.clay.wall_m" = 0.012)
+    .help("Debris: thickness of a broken urn's or pot's shards"));
+pub const MATERIAL_GLASS_WALL_M: Def<f32> = wall(def!(float "mw.interact.material.glass.wall_m" = 0.005)
+    .help("Debris: thickness of broken glass shards"));
+pub const MATERIAL_CLOTH_WALL_M: Def<f32> = wall(def!(float "mw.interact.material.cloth.wall_m" = 0.004)
+    .help("Debris: thickness of a torn sack's scraps"));
+pub const MATERIAL_WOOD_DENSITY: Def<f32> = density(def!(float "mw.interact.material.wood.density_kg_m3" = 500.0)
+    .source(DENSITY_SOURCE)
+    .help("Debris mass: density of wood, kg/m^3"));
+pub const MATERIAL_CLAY_DENSITY: Def<f32> = density(def!(float "mw.interact.material.clay.density_kg_m3" = 2000.0)
+    .source(DENSITY_SOURCE)
+    .help("Debris mass: density of fired clay, kg/m^3"));
+pub const MATERIAL_GLASS_DENSITY: Def<f32> = density(def!(float "mw.interact.material.glass.density_kg_m3" = 2500.0)
+    .source(DENSITY_SOURCE)
+    .help("Debris mass: density of glass, kg/m^3"));
+pub const MATERIAL_CLOTH_DENSITY: Def<f32> = density(def!(float "mw.interact.material.cloth.density_kg_m3" = 300.0)
+    .source(Source::Guess)
+    .help("Debris mass: density of woven cloth with its air (not the fibre's ~1500), kg/m^3"));
+
 /// Every material tunable and the [`crate::material::MaterialParams`] value it sets (the shell binds
 /// them in a loop; `MaterialParams::default` reads the declarations through it).
 pub const MATERIAL_FIELDS: [(&Def<f32>, crate::material::MaterialField); 16] = {
@@ -340,6 +402,17 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &MATERIAL_CLOTH_FUEL_S,
     &MATERIAL_STRAW_FUEL_S,
     &MATERIAL_GRASS_FUEL_S,
+    &DEBRIS_PIECE_M,
+    &DEBRIS_PIECES_MAX,
+    &DEBRIS_GAP_M,
+    &MATERIAL_WOOD_WALL_M,
+    &MATERIAL_CLAY_WALL_M,
+    &MATERIAL_GLASS_WALL_M,
+    &MATERIAL_CLOTH_WALL_M,
+    &MATERIAL_WOOD_DENSITY,
+    &MATERIAL_CLAY_DENSITY,
+    &MATERIAL_GLASS_DENSITY,
+    &MATERIAL_CLOTH_DENSITY,
 ];
 
 /// The values [`crate::defs::def_for`] reads, as plain fields (the shell binds them from
@@ -509,6 +582,67 @@ impl Default for BreakParams {
             hand: BREAK_HAND.default_value(),
             fire_wood: BREAK_FIRE_WOOD.default_value(),
             spill: SpillParams::default(),
+        }
+    }
+}
+
+/// One breakable material's debris values, part of [`DebrisParams`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShellMaterial {
+    /// `mw.interact.material.<m>.wall_m`.
+    pub wall_m: f32,
+    /// `mw.interact.material.<m>.density_kg_m3`.
+    pub density_kg_m3: f32,
+}
+
+/// The values [`crate::debris::shell_pieces`] reads, as plain fields (the shell binds them from
+/// [`TUNABLES`], `IN1d2`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DebrisParams {
+    /// [`DEBRIS_PIECE_M`].
+    pub piece_m: f32,
+    /// [`DEBRIS_PIECES_MAX`].
+    pub pieces_max: u32,
+    /// [`DEBRIS_GAP_M`].
+    pub gap_m: f32,
+    /// [`MATERIAL_WOOD_WALL_M`], [`MATERIAL_WOOD_DENSITY`].
+    pub wood: ShellMaterial,
+    /// [`MATERIAL_CLAY_WALL_M`], [`MATERIAL_CLAY_DENSITY`].
+    pub clay: ShellMaterial,
+    /// [`MATERIAL_GLASS_WALL_M`], [`MATERIAL_GLASS_DENSITY`].
+    pub glass: ShellMaterial,
+    /// [`MATERIAL_CLOTH_WALL_M`], [`MATERIAL_CLOTH_DENSITY`].
+    pub cloth: ShellMaterial,
+}
+
+impl DebrisParams {
+    /// The values of `class`'s material.
+    #[must_use]
+    pub const fn material(&self, class: crate::breakable::BreakClass) -> ShellMaterial {
+        use crate::breakable::BreakClass as C;
+        match class {
+            C::Crate | C::Barrel => self.wood,
+            C::Urn | C::Pottery => self.clay,
+            C::Glass => self.glass,
+            C::Sack => self.cloth,
+        }
+    }
+}
+
+impl Default for DebrisParams {
+    fn default() -> Self {
+        let m = |wall: &Def<f32>, density: &Def<f32>| ShellMaterial {
+            wall_m: wall.default_value(),
+            density_kg_m3: density.default_value(),
+        };
+        Self {
+            piece_m: DEBRIS_PIECE_M.default_value(),
+            pieces_max: DEBRIS_PIECES_MAX.default_value(),
+            gap_m: DEBRIS_GAP_M.default_value(),
+            wood: m(&MATERIAL_WOOD_WALL_M, &MATERIAL_WOOD_DENSITY),
+            clay: m(&MATERIAL_CLAY_WALL_M, &MATERIAL_CLAY_DENSITY),
+            glass: m(&MATERIAL_GLASS_WALL_M, &MATERIAL_GLASS_DENSITY),
+            cloth: m(&MATERIAL_CLOTH_WALL_M, &MATERIAL_CLOTH_DENSITY),
         }
     }
 }

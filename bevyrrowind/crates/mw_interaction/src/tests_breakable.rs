@@ -81,28 +81,30 @@ fn organic_and_scripted_records_are_refused() {
 #[test]
 fn def_per_class_removes_at_zero_with_its_debris() {
     let p = BreakParams::default();
-    for (b, hp, mat, debris, spill) in [
-        (Breakable { class: C::Crate, spills: true }, 15.0, material::WOOD, "mw_debris_wood_planks", BreakAction::SpillContents),
-        (Breakable { class: C::Barrel, spills: true }, 20.0, material::WOOD, "mw_debris_wood_planks", BreakAction::SpillContents),
-        (Breakable { class: C::Urn, spills: true }, 10.0, material::CLAY, "mw_debris_clay_shards", BreakAction::SpillContents),
-        (Breakable { class: C::Urn, spills: false }, 10.0, material::CLAY, "mw_debris_clay_shards", BreakAction::None),
-        (Breakable { class: C::Sack, spills: true }, 8.0, material::CLOTH, "mw_debris_cloth_scraps", BreakAction::SpillContents),
-        (Breakable { class: C::Pottery, spills: false }, 2.0, material::CLAY, "mw_debris_clay_shards", BreakAction::None),
-        (Breakable { class: C::Glass, spills: false }, 1.0, material::GLASS, "mw_debris_glass_shards", BreakAction::None),
+    // Each base names its own cut set, lowercase (IN1d1).
+    for (b, hp, mat, base, spill) in [
+        (Breakable { class: C::Crate, spills: true }, 15.0, material::WOOD, "Contain_Crate_01", BreakAction::SpillContents),
+        (Breakable { class: C::Barrel, spills: true }, 20.0, material::WOOD, "contain_barrel_01", BreakAction::SpillContents),
+        (Breakable { class: C::Urn, spills: true }, 10.0, material::CLAY, "contain_urn_01", BreakAction::SpillContents),
+        (Breakable { class: C::Urn, spills: false }, 10.0, material::CLAY, "contain_urn_01", BreakAction::None),
+        (Breakable { class: C::Sack, spills: true }, 8.0, material::CLOTH, "contain_sack_01", BreakAction::SpillContents),
+        (Breakable { class: C::Pottery, spills: false }, 2.0, material::CLAY, "misc_de_pot_redware_01", BreakAction::None),
+        (Breakable { class: C::Glass, spills: false }, 1.0, material::GLASS, "misc_de_glass_green_01", BreakAction::None),
     ] {
         assert_eq!(b.class.material(), mat, "{b:?}");
-        let d = destructible_def(b, &p).expect("a def");
+        let d = destructible_def(&RecordId::new(base), b, &p).expect("a def");
         assert_eq!(d.health, hp, "{b:?}");
         assert_eq!(d.stages.len(), 1, "{b:?}");
         let s = &d.stages[0];
         assert_eq!((s.at, s.model.clone(), s.chunks.clone(), s.effect.clone()), (0.0, None, None, None), "{b:?}");
-        assert_eq!(s.debris.as_slice(), &[RecordId::new(debris)], "{b:?}");
+        assert_eq!(s.debris.as_slice(), &[RecordId::new(&format!("mw_debris:{}", base.to_ascii_lowercase()))], "{b:?}");
         assert_eq!(s.on_break, spill, "{b:?}");
         assert!(!d.ignore_external && d.loot.is_none() && d.salvage.is_empty(), "{b:?}");
     }
     // A tuned health is read from the params.
     let tuned = BreakParams { barrel_hp: 33.0, ..p };
-    assert_eq!(destructible_def(Breakable { class: C::Barrel, spills: true }, &tuned).map(|d| d.health), Some(33.0));
+    let barrel = RecordId::new("contain_barrel_01");
+    assert_eq!(destructible_def(&barrel, Breakable { class: C::Barrel, spills: true }, &tuned).map(|d| d.health), Some(33.0));
 }
 
 #[test]
@@ -132,7 +134,7 @@ fn damage_rows() {
 fn classic_yields_no_def_and_no_rows() {
     let classic = BreakParams { enabled: false, ..BreakParams::default() };
     for class in [C::Crate, C::Barrel, C::Urn, C::Sack, C::Pottery, C::Glass] {
-        assert_eq!(destructible_def(Breakable { class, spills: true }, &classic), None, "{class:?}");
+        assert_eq!(destructible_def(&RecordId::new("contain_crate_01"), Breakable { class, spills: true }, &classic), None, "{class:?}");
     }
     assert!(damage_rules(&classic).is_empty());
     // The verdict itself is the same (the cook's counts do not change).
