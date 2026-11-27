@@ -24,6 +24,7 @@ mod debug;
 mod joint;
 mod layer;
 mod pontoons;
+mod push;
 mod probe;
 mod shape;
 mod world;
@@ -65,3 +66,5 @@ mod probe_contacts_tests;
 mod overlap_tests;
 #[cfg(test)]
 mod pontoons_tests;
+#[cfg(test)]
+mod push_tests;

@@ -263,6 +263,11 @@ maths. Owner looks register in `bevyrrowind/docs/visual-checks/water.md`.
   other than one collider or no volume; a grid with no inside lattice point falls back to one pontoon. The split
   test is strict (`> single_below`), so an AABB a hair over 1 m (a decomposed hull) splits once more: 4x1x2, not
   2x1x2. Tests `pontoons_tests.rs` (7).
+- **BY-3** (2026-11-27) `sf_physics/src/push.rs`: `push_at(id, impulse, at: WorldPos)`, `damp_angular(id, factor)`
+  (factor clamped 0..=1), `put_to_sleep(id)`; each returns false and touches nothing for a body that is not dynamic,
+  and the first two also for a sleeping or settling one or a non-finite input. Tests `push_tests.rs` (7: dv = J/m,
+  off-centre spin, sleeping/settling store nothing, held stays held, quiet wake stays undisturbed, angular clamp,
+  lone body `Slept` after `put_to_sleep`).
 
 ## Review (BY-V, 2026-11-27)
 
