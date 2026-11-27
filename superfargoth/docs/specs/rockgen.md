@@ -596,6 +596,13 @@ Typology (RG-9), scope and taste only:
 
 - Rows RG-1, RG-4, RG-3, RG-4b, RG-2, RG-2b and RG-8a: [archive/rockgen-history.md](archive/rockgen-history.md).
 
+**RG-9a (2026-11-27, ecosystems loop).** `sf_rockgen/src/classes.toml` (the 9 presets, `include_str!`) parsed by
+`ClassTable::parse_toml` (only `[[class]]`; `name` `[a-z0-9_]+`, `family`, optional `analogue`, `source` = free text,
+default `Guess`, `tint` >= 0; any other key must be a `rockgen.boulder.*` name, typed and inside its range: `FIELDS`,
+one line per field, a test ties it to `TUNABLES`); `with_adapter` replaces a row by name in place (whole row) or appends.
+`CLASSES` is gone: `ClassTable::builtin()` (`&'static`, `LazyLock`); `LibraryStep::from_classes` and
+`sf_rockgen_bevy::class_params` take a `&ClassTable`. Fixture: the 9 hashes at seeds 1-4 recorded from the consts.
+
 **RG-9j (2026-11-27, ecosystems loop).** `scatter_species`: `[rock_regimes]` (class -> regime, classes checked
 against the file's class table, <= 255 regimes, ids = sorted names), `[rock_units."<u>".regime."<r>"]` (`RegimeOverride`:
 optional `field_stone_per_ha`, per-context lists that replace the unit's, `[]` = none), `entries_in` / `field_stone_in`;

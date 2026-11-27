@@ -138,7 +138,7 @@ const STAND_IN_SEED: u64 = 1;
 #[ignore = "measurement: rock placements"]
 #[allow(clippy::too_many_lines)]
 fn rock_placements_on_x10s() {
-    use sf_rockgen::{BoulderParams, CLASSES, Libraries, LibrarySettings, build_library};
+    use sf_rockgen::{BoulderParams, ClassTable, Libraries, LibrarySettings, build_library};
     use sf_world::{IndexParams, Placement, build_directory, build_pages};
 
     let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
@@ -185,8 +185,8 @@ fn rock_placements_on_x10s() {
     let scatter_s = t.elapsed().as_secs_f64();
 
     let t = Instant::now();
-    let libs = Libraries::new(CLASSES.iter().map(|c| {
-        (c.name.to_owned(), build_library(&c.params(BoulderParams::default()), &LibrarySettings::default(), STAND_IN_SEED))
+    let libs = Libraries::new(ClassTable::builtin().iter().map(|c| {
+        (c.name.clone(), build_library(&c.params(BoulderParams::default()), &LibrarySettings::default(), STAND_IN_SEED))
     }));
     let libs_s = t.elapsed().as_secs_f64();
     let marked = run.rocks.iter().filter(|r| matches!(r.mesh, RockMesh::Class { .. })).count();

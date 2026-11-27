@@ -17,7 +17,7 @@ use crate::{Library, Variant};
 pub const MODEL_PREFIX: &str = "rockgen";
 
 /// The model id of variant `index` of class `class`: `rockgen/<class>/<index>`. Class names are lowercase ASCII
-/// without separators (`crate::CLASSES`), so a lowercasing path type keeps the id unchanged.
+/// without separators (`crate::ClassTable` checks it), so a lowercasing path type keeps the id unchanged.
 #[must_use]
 pub fn model_id(class: &str, index: u32) -> String {
     format!("{MODEL_PREFIX}/{class}/{index}")

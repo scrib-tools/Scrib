@@ -5,7 +5,7 @@
 //! with the mounted PBR packs' rock textures, so the owner can judge the shapes, the LODs and the material.
 //!
 //! - **Rocks** are generated on the async compute pool from the live `rockgen.boulder.*` tunables (console
-//!   `set rockgen.boulder.chips 12`, then R), one column per class (`sf_rockgen_bevy::CLASSES`), sizes along
+//!   `set rockgen.boulder.chips 12`, then R), one column per class (`sf_rockgen_bevy::ClassTable::builtin`), sizes along
 //!   -z from small (near the `wide` camera) to large. LODs are Bevy `VisibilityRange` children (dithered
 //!   crossfade at `rockgen.lod.*` distances). No colliders yet (RG-2 adds the convex hulls).
 //! - **Textures** ([`DEFAULT_TEXTURES`], `--rock-textures a,b,...`): each is built by the statics' material
@@ -28,7 +28,7 @@ use sf_coords::WorldPos;
 use sf_level::{Level, Shape};
 use sf_rockgen::{BoulderParams, FORMATIONS, RockLods, generate_boulder, generate_formation};
 use sf_rockgen_bevy::{
-    CLASSES, RockDebug, RockLodSettings, RockMaterial, RockMaterialSettings, RockgenPlugin, class_params, lod_bundles,
+    ClassTable, RockClass, RockDebug, RockLodSettings, RockMaterial, RockMaterialSettings, RockgenPlugin, class_params, lod_bundles,
     lod_ranges, params_from_tunables, rock_mesh,
 };
 
@@ -130,14 +130,19 @@ fn slope(level: &Level) -> Option<(f32, f32, f32, f32, f32, f32)> {
     })
 }
 
+/// The lab's boulder classes: the framework's built-in table (`sf_rockgen` `classes.toml`).
+fn classes() -> &'static [RockClass] {
+    ClassTable::builtin().classes()
+}
+
 /// Boulder classes then formations: what a [`Placement::class`] indexes.
 fn kinds() -> usize {
-    CLASSES.len() + FORMATIONS.len()
+    classes().len() + FORMATIONS.len()
 }
 
 /// A kind's name (a boulder class or a formation).
 fn kind_name(kind: usize) -> &'static str {
-    CLASSES.get(kind).map_or_else(|| FORMATIONS.get(kind - CLASSES.len()).map_or("?", |f| f.name), |c| c.name)
+    classes().get(kind).map_or_else(|| FORMATIONS.get(kind - classes().len()).map_or("?", |f| f.name), |c| c.name.as_str())
 }
 
 /// Every rock of the lab, or only `class`'s: the flat field, then the slope rocks, then the formations' row.
@@ -145,11 +150,11 @@ fn kind_name(kind: usize) -> &'static str {
 pub fn placements(level: &Level, class: Option<usize>) -> Vec<Placement> {
     let mut out = Vec::new();
     let yaw = |k: usize| (k as f32 * 2.399_963).rem_euclid(std::f32::consts::TAU); // golden angle steps
-    for c in 0..CLASSES.len() {
+    for c in 0..classes().len() {
         if class.is_some_and(|only| only != c) {
             continue;
         }
-        let x = (c as f32 - 0.5 * (CLASSES.len() - 1) as f32) * COLUMN_SPACING_M;
+        let x = (c as f32 - 0.5 * (classes().len() - 1) as f32) * COLUMN_SPACING_M;
         let mut z = FIELD_START_Z;
         for i in 0..FIELD_COUNT {
             let size_m = power_law_size(i, FIELD_COUNT);
@@ -169,7 +174,7 @@ pub fn placements(level: &Level, class: Option<usize>) -> Vec<Placement> {
         }
     }
     for (k, f) in FORMATIONS.iter().enumerate() {
-        let c = CLASSES.len() + k;
+        let c = classes().len() + k;
         if class.is_some_and(|only| only != c) {
             continue;
         }
@@ -295,7 +300,7 @@ fn spawn(
             if textures.orm_occlusion { " (+occlusion)" } else { "" }
         );
         info!("rock-lab texture {texture}: {maps} ({})", super::texture_lab::provenance(&vfs.0, texture));
-        let materials = CLASSES
+        let materials = classes()
             .iter()
             .map(|class| class.tint)
             .chain(FORMATIONS.iter().map(|f| f.tint))
@@ -318,7 +323,7 @@ fn spawn(
     info!(
         "rock-lab: {} textures, {} classes + {} formations, {} rocks (X texture, Z class, R regenerate, L LOD tint, M wireframe, N crease normals, Q edge snap, I info)",
         lab.textures.len(),
-        CLASSES.len(),
+        classes().len(),
         FORMATIONS.len(),
         placements(&level, None).len()
     );
@@ -333,12 +338,12 @@ fn generate(commands: &mut Commands, lab: &mut RockLab, level: &Level, params: B
     let pool = AsyncComputeTaskPool::get();
     for (i, placement) in placements(level, lab.class).into_iter().enumerate() {
         let seed = lab.seed.wrapping_mul(MIX_SEED) ^ (i as u64);
-        let mut p = BoulderParams { size_m: placement.size_m, ..class_params(placement.class, params) };
+        let mut p = BoulderParams { size_m: placement.size_m, ..class_params(ClassTable::builtin(), placement.class, params) };
         if !lab.crease {
             p.crease_deg = 180.0;
         }
         p.edge_snap = lab.snap;
-        let task = match placement.class.checked_sub(CLASSES.len()).and_then(|k| FORMATIONS.get(k)) {
+        let task = match placement.class.checked_sub(classes().len()).and_then(|k| FORMATIONS.get(k)) {
             Some(f) => pool.spawn(async move { generate_formation(f, &p, p.size_m, seed) }),
             None => pool.spawn(async move { generate_boulder(&p, seed) }),
         };
@@ -372,7 +377,7 @@ fn finish_rocks(
         // sf_rockgen's +Z (short axis) is the mesh's +Y (`rock_mesh`): rest the rock on its flat side.
         let height = lods.bounds.extent()[2];
         let rotation = Quat::from_rotation_arc(Vec3::Y, p.up) * Quat::from_rotation_y(p.yaw);
-        let sink = if p.class < CLASSES.len() { SINK } else { FORMATION_SINK };
+        let sink = if p.class < classes().len() { SINK } else { FORMATION_SINK };
         let centre = p.ground + p.up * (0.5 - sink) * height;
         let (cell, transform) = to_grid(WorldPos::from_f64(centre.as_dvec3()));
         let handles: Vec<Handle<Mesh>> = lods.lods.iter().map(|m| meshes.add(rock_mesh(m))).collect();

@@ -145,9 +145,6 @@ fn learning_fills_the_rows_models_sizes_pose_and_slope() {
     assert!((l.rock_density[1] - 5.0 / land).abs() < 1e-12 && l.rock_density[0].abs() < f64::EPSILON);
 }
 
-/// Library classes built today (`sf_rockgen` `classes.rs` `CLASSES`; `mw_worldgen` does not depend on `sf_rockgen`).
-const BUILT_CLASSES: [&str; 9] = ["block", "platy", "cobble", "chipped", "talus", "jagged", "columnar", "scoria", "slab"];
-
 fn geology_table() -> sf_worldgen::geology::GeologyTable {
     crate::geology::AdapterGeology::from_toml(include_str!("../../../worldgen/geology.toml")).unwrap().table
 }
@@ -170,7 +167,7 @@ fn shipped_rock_units_are_the_geology_units_with_built_classes() {
         assert!(!ru.entries(RockContext::Talus).is_empty() && !ru.entries(RockContext::Field).is_empty(), "{}", u.name);
         for e in ru.entries.values().flatten() {
             let RockEntry::Class { class, .. } = e else { panic!("{}: the shipped file names no model", u.name) };
-            assert!(BUILT_CLASSES.contains(&class.as_str()), "{}: class {class:?} is not built", u.name);
+            assert!(sf_rockgen::ClassTable::builtin().get(class).is_some(), "{}: class {class:?} is not built", u.name);
         }
     }
 }

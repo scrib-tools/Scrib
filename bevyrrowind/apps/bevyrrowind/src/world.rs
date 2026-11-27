@@ -324,7 +324,7 @@ fn rock_libraries(off: &Off, store: &Store, manifest: &Manifest) -> Option<Arc<s
         println!("worldgen rocks library: off (--off rocklibrary)");
         return None;
     }
-    let classes = sf_rockgen::CLASSES.iter().map(|c| c.name);
+    let classes = sf_rockgen::ClassTable::builtin().iter().map(|c| c.name.as_str());
     match sf_rockgen::placed::read_libraries(store, manifest, classes) {
         Ok(libs) if libs.is_empty() => {
             println!("worldgen rocks library: none baked (run `bevyrrowind bake`); library rocks left out");

@@ -4,10 +4,10 @@
 
 use crate::boulder::tunables as t;
 use crate::library::{HullSettings, Library, LibrarySettings, build_library, library_key, variant_seed};
-use crate::{BoulderParams, CLASSES, generate_boulder};
+use crate::{BoulderParams, ClassTable, generate_boulder};
 
 fn talus() -> BoulderParams {
-    CLASSES.iter().find(|c| c.name == "talus").map(|c| c.params(BoulderParams::default())).expect("talus class")
+    ClassTable::builtin().get("talus").map(|c| c.params(BoulderParams::default())).expect("talus class")
 }
 
 fn small() -> LibrarySettings {
@@ -197,7 +197,7 @@ mod hulls {
 #[ignore = "measurement: library build ms per class (16 variants, default size), hull vertex counts and build ms"]
 fn measure_libraries() {
     let settings = LibrarySettings::default();
-    for class in CLASSES {
+    for class in ClassTable::builtin() {
         let params = class.params(BoulderParams::default());
         let start = std::time::Instant::now();
         let lib = build_library(&params, &settings, 1);

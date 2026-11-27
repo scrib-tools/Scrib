@@ -282,12 +282,12 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>) -> Result {
 }
 
 /// Prints at most ten of `report`'s failures and returns how many there were.
-/// The `rockgen.library` products of every framework rock class (`sf_rockgen::CLASSES`) over the
+/// The `rockgen.library` products of every framework rock class (`sf_rockgen::ClassTable::builtin`) over the
 /// `rockgen.boulder.*` / `rockgen.library.*` defaults. No consumer yet (the placement slice reads them).
 fn bake_rock_libraries(baker: &mut sf_bake::Baker) -> sf_bake::BakeReport {
     use sf_rockgen::bake::{LIBRARY_SEED, LibraryStep};
     let step = LibraryStep::from_classes(
-        sf_rockgen::CLASSES,
+        sf_rockgen::ClassTable::builtin(),
         sf_rockgen::BoulderParams::default(),
         sf_rockgen::LibrarySettings::default(),
         LIBRARY_SEED,

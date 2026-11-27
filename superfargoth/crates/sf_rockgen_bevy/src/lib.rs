@@ -37,7 +37,7 @@ use bevy_mesh::{Indices, Mesh, Mesh3d, MeshTag, PrimitiveTopology};
 use bevy_pbr::{MaterialPlugin, MeshMaterial3d};
 use bevy_transform::components::Transform;
 use sf_rockgen::boulder::tunables as boulder;
-pub use sf_rockgen::{CLASSES, Family, RockClass};
+pub use sf_rockgen::{ClassTable, Family, RockClass};
 use sf_rockgen::{BoulderParams, RockMesh};
 use sf_tunables::{Def, Type};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
@@ -129,11 +129,11 @@ pub fn params_from_tunables(store: &sf_tunables::Tunables) -> BoulderParams {
     .clamped()
 }
 
-/// [`CLASSES`]`[class]` (`sf_rockgen::classes`: the eroded family block, platy, cobble, chipped, then the sharp
-/// family talus, jagged, columnar, scoria, slab) over `base`; an index past the end gives `base`. Per-rock-type
-/// values are adapter data at RG-A1; these show the range.
-pub fn class_params(class: usize, base: BoulderParams) -> BoulderParams {
-    CLASSES.get(class).map_or(base, |c| c.params(base))
+/// Row `class` of `table` (`sf_rockgen::classes`; the built-in table is the eroded family block, platy, cobble,
+/// chipped, then the sharp family talus, jagged, columnar, scoria, slab) over `base`; an index past the end gives
+/// `base`.
+pub fn class_params(table: &ClassTable, class: usize, base: BoulderParams) -> BoulderParams {
+    table.classes().get(class).map_or(base, |c| c.params(base))
 }
 
 /// A rock mesh as a Bevy mesh: positions, normals, `u32` indices. `sf_rockgen` builds rocks with +Z the short

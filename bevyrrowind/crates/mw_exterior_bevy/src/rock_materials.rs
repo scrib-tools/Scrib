@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use bevy::prelude::*;
 use mw_assets::cooked::{TextureCompanions, cooked_material_with};
 use serde::Deserialize;
-use sf_rockgen_bevy::{CLASSES, RockMaterial, RockMaterialSet, RockMaterialSettings, RockTextures, rock_material};
+use sf_rockgen_bevy::{ClassTable, RockMaterial, RockMaterialSet, RockMaterialSettings, RockTextures, rock_material};
 use sf_vfs::Vfs;
 
 /// The shipped table.
@@ -34,7 +34,7 @@ struct RawTable {
 }
 
 impl RockTextureTable {
-    /// Parses and checks a table: unknown keys, a class that is not built in (`sf_rockgen::CLASSES`) or an empty
+    /// Parses and checks a table: unknown keys, a class that is not built in (`sf_rockgen::ClassTable::builtin`) or an empty
     /// texture are errors.
     pub fn parse(text: &str) -> Result<Self, String> {
         let raw: RawTable = toml::from_str(text).map_err(|e| format!("rock_textures: {e}"))?;
@@ -42,7 +42,7 @@ impl RockTextureTable {
         let default = path("default", &raw.default)?;
         let mut class = BTreeMap::new();
         for (name, texture) in &raw.class {
-            if !CLASSES.iter().any(|c| c.name == name) {
+            if ClassTable::builtin().get(name).is_none() {
                 return Err(format!("rock_textures: [class] {name} is not a rock class"));
             }
             class.insert(name.clone(), path(&format!("[class] {name}"), texture)?);
@@ -122,7 +122,7 @@ pub fn material_set(
             .clone()
     };
     let default = get(&table.default, 1.0, materials);
-    let by_class = CLASSES.iter().map(|c| (c.name.to_owned(), get(table.texture_for(c.name), c.tint, materials))).collect();
+    let by_class = ClassTable::builtin().iter().map(|c| (c.name.clone(), get(table.texture_for(&c.name), c.tint, materials))).collect();
     RockMaterialSet { default, by_class }
 }
 
@@ -135,10 +135,10 @@ mod tests {
         let table = RockTextureTable::shipped();
         assert_eq!(table.default, "textures/tx_rock_wg_01.dds");
         for name in table.class.keys() {
-            assert!(CLASSES.iter().any(|c| c.name == name), "{name}");
+            assert!(ClassTable::builtin().get(name).is_some(), "{name}");
         }
-        for c in CLASSES {
-            assert_eq!(table.texture_for(c.name), table.class.get(c.name).unwrap_or(&table.default));
+        for c in ClassTable::builtin() {
+            assert_eq!(table.texture_for(&c.name), table.class.get(&c.name).unwrap_or(&table.default));
         }
     }
 

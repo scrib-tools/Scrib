@@ -1,0 +1,132 @@
+# Rock class presets (rockgen.md RG-4 "Classes", RG-9a "class presets as data"), built into `sf_rockgen`
+# (`ClassTable::builtin`). One `[[class]]` row per class: `name`, `family` ("eroded" | "sharp"), `analogue` (what it
+# imitates), `source` (provenance: "Guess" until a look loop with the owner tunes it), `tint` (albedo multiplier the
+# renderer applies), then any `BoulderParams` field by name (the `rockgen.boulder.<field>` tunable): the class's value
+# over the live tunables, inside that tunable's declared range. A game's adapter adds rows or overrides one by name
+# with its own file (`ClassTable::with_adapter`). Nothing here names a game.
+
+# Eroded family (RG-1/RG-3): smooth weathered rock, smooth-max edges, no snap.
+
+[[class]]
+name = "block"
+family = "eroded"
+analogue = "weathered joint block: three joint families, rounded edges (the RG-1 defaults)"
+source = "Guess"
+tint = 1.0
+
+[[class]]
+name = "platy"
+family = "eroded"
+analogue = "weathered flag: one joint family (bedding), thin, rounded outline"
+source = "Guess"
+tint = 1.0
+aspect = [0.8, 0.25]
+joint_sets = 1
+
+[[class]]
+name = "cobble"
+family = "eroded"
+analogue = "river cobble / corestone: no flat faces left, round, weathered"
+source = "Guess"
+tint = 1.0
+joint_sets = 0
+chips = 3
+rounding = 0.15
+weather_amp = 0.04
+
+[[class]]
+name = "chipped"
+family = "eroded"
+analogue = "weathered block with many spalled corners"
+source = "Guess"
+tint = 1.0
+chips = 24
+chip_depth = 0.3
+
+# Sharp family (RG-4): fresh fracture faces and hard edges.
+
+[[class]]
+name = "talus"
+family = "sharp"
+analogue = "fresh talus / rockfall block: joint-bounded, fresh fracture faces, crisp edges, a few spalls"
+source = "Guess"
+tint = 1.0
+joint_sets = 3
+joint_jitter_deg = 15.0
+chips = 7
+chip_depth = 0.2
+chip_spread = 0.6
+rounding = 0.0
+weather_amp = 0.003
+weather_wavelength = 0.5
+weather_octaves = 2
+
+[[class]]
+name = "jagged"
+family = "sharp"
+analogue = "fresh volcanic block (andesite / basalt breccia, aa clinker): many small fracture facets, irregular, rough"
+source = "Guess"
+tint = 0.8
+aspect = [0.7, 0.5]
+joint_sets = 3
+joint_jitter_deg = 35.0
+chips = 40
+chip_depth = 0.12
+chip_spread = 1.2
+rounding = 0.0
+weather_amp = 0.008
+weather_wavelength = 0.12
+weather_octaves = 3
+resolution = 48
+
+[[class]]
+name = "columnar"
+family = "sharp"
+analogue = "columnar basalt (Giant's Causeway, Svartifoss): 5-6 sided prisms, open joints, tilted cross-joint tops"
+source = "Industry: Goehring & Morris 2009 (columnar jointing: mostly 5-6 sided, mean ~6); numbers Guess"
+tint = 0.85
+aspect = [0.85, 0.75]
+columns = 7
+chips = 2
+chip_depth = 0.15
+rounding = 0.0
+weather_amp = 0.003
+weather_wavelength = 0.4
+weather_octaves = 2
+resolution = 64
+
+[[class]]
+name = "scoria"
+family = "sharp"
+analogue = "scoria / vesicular lava clast: irregular, rough, pitted by vesicles, dark"
+source = "Guess"
+tint = 0.5
+aspect = [0.8, 0.65]
+joint_sets = 0
+chips = 10
+chip_depth = 0.2
+chip_spread = 0.8
+rounding = 0.03
+weather_amp = 0.035
+weather_wavelength = 0.25
+weather_octaves = 4
+pit_density = 0.55
+pit_size = 0.065
+resolution = 64
+
+[[class]]
+name = "slab"
+family = "sharp"
+analogue = "fresh flagstone / bedded slab: parallel bedding faces, thin, square-cut joints"
+source = "Guess"
+tint = 1.0
+aspect = [0.7, 0.14]
+joint_sets = 3
+joint_jitter_deg = 6.0
+chips = 3
+chip_depth = 0.12
+chip_spread = 0.4
+rounding = 0.0
+weather_amp = 0.002
+weather_wavelength = 0.5
+weather_octaves = 2

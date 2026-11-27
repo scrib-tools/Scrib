@@ -3,7 +3,7 @@
 use bevy_mesh::{Indices, Mesh, VertexAttributeValues};
 use sf_rockgen::{BoulderParams, generate_boulder};
 
-use crate::{CLASSES, RockLodSettings, class_params, lod_ranges, params_from_tunables, rock_mesh};
+use crate::{ClassTable, RockLodSettings, class_params, lod_ranges, params_from_tunables, rock_mesh};
 
 fn attribute(mesh: &Mesh, id: bevy_mesh::MeshVertexAttribute) -> Vec<[f32; 3]> {
     match mesh.attribute(id) {
@@ -17,8 +17,9 @@ fn attribute(mesh: &Mesh, id: bevy_mesh::MeshVertexAttribute) -> Vec<[f32; 3]> {
 #[test]
 #[allow(clippy::float_cmp)] // the rotation only moves components and flips a sign: exact
 fn rock_mesh_conversion_is_sane() {
-    for (class, name) in CLASSES.iter().map(|c| c.name).enumerate() {
-        let params = class_params(class, BoulderParams { size_m: 3.0, ..BoulderParams::default() });
+    let table = ClassTable::builtin();
+    for (class, name) in table.iter().map(|c| c.name.as_str()).enumerate() {
+        let params = class_params(table, class, BoulderParams { size_m: 3.0, ..BoulderParams::default() });
         let lods = generate_boulder(&params, 11 + class as u64);
         assert!(!lods.lods.is_empty(), "{name}: no LODs");
         for (k, src) in lods.lods.iter().enumerate() {

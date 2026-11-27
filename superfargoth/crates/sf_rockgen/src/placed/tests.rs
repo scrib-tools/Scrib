@@ -2,15 +2,15 @@
 //! `LibraryStep` (feature `bake`).
 
 use super::{Libraries, Resolved, model_id, parse_model_id};
-use crate::{Aabb, CLASSES, Library, RockLods, Variant};
+use crate::{Aabb, ClassTable, Library, RockLods, Variant};
 
 #[test]
 fn model_ids_round_trip_for_every_class_and_refuse_others() {
-    for class in CLASSES {
+    for class in ClassTable::builtin() {
         for index in [0, 1, 7, 31, u32::MAX] {
-            let id = model_id(class.name, index);
+            let id = model_id(&class.name, index);
             assert_eq!(id, format!("rockgen/{}/{index}", class.name));
-            assert_eq!(parse_model_id(&id), Some((class.name, index)), "{id}");
+            assert_eq!(parse_model_id(&id), Some((class.name.as_str(), index)), "{id}");
             // Class names survive a lowercasing path type unchanged.
             assert_eq!(id.to_lowercase(), id);
         }
@@ -89,7 +89,7 @@ mod read {
 
     use super::super::{ReadError, read_libraries};
     use crate::bake::{LIBRARY_SEED, LIBRARY_STEP, LibrarySpec, LibraryStep, class_seed};
-    use crate::{BoulderParams, CLASSES, LibrarySettings, build_library};
+    use crate::{BoulderParams, ClassTable, LibrarySettings, build_library};
 
     struct NoInputs;
 
@@ -106,7 +106,7 @@ mod read {
     }
 
     fn spec(name: &str) -> LibrarySpec {
-        let class = CLASSES.iter().find(|c| c.name == name).expect("class exists");
+        let class = ClassTable::builtin().get(name).expect("class exists");
         LibrarySpec {
             params: class.params(BoulderParams::default()),
             settings: LibrarySettings { variants: 8, ..LibrarySettings::default() },
@@ -125,7 +125,7 @@ mod read {
         assert_eq!(baker.bake(&keys).failures().count(), 0);
         let manifest = baker.manifest();
 
-        let libs = read_libraries(baker.store(), &manifest, CLASSES.iter().map(|c| c.name)).expect("reads");
+        let libs = read_libraries(baker.store(), &manifest, ClassTable::builtin().iter().map(|c| c.name.as_str())).expect("reads");
         assert_eq!(libs.classes().collect::<Vec<_>>(), names, "only the baked classes");
         for name in names {
             let s = spec(name);

@@ -17,7 +17,7 @@ use sf_bake::{BakeError, PlanCx, ProductKey, RunCx, Step};
 
 use crate::library::LIBRARY_FORMAT;
 use crate::noise::mix64;
-use crate::{BoulderParams, Library, LibrarySettings, RockClass, build_library, library_key};
+use crate::{BoulderParams, ClassTable, Library, LibrarySettings, build_library, library_key};
 
 /// The step id.
 pub const LIBRARY_STEP: &str = "rockgen.library";
@@ -72,9 +72,9 @@ impl LibraryStep {
 
     /// One library per class: its parameters over `base` (the live `rockgen.boulder.*` values), the shared
     /// `settings`, and [`class_seed`]`(seed, class.name)`.
-    pub fn from_classes(classes: &[RockClass], base: BoulderParams, settings: LibrarySettings, seed: u64) -> Self {
+    pub fn from_classes(classes: &ClassTable, base: BoulderParams, settings: LibrarySettings, seed: u64) -> Self {
         Self::new(classes.iter().map(|c| {
-            (c.name.to_owned(), LibrarySpec { params: c.params(base), settings, seed: class_seed(seed, c.name) })
+            (c.name.clone(), LibrarySpec { params: c.params(base), settings, seed: class_seed(seed, &c.name) })
         }))
     }
 
