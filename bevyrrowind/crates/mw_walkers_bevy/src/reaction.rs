@@ -49,8 +49,8 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_time::prelude::*;
 use sf_ai::{
-    ExecConfig, ExecContext, ExecGait, ExecOutput, FaceTarget, MoveOperatorIds, NavCommand, OperatorExec, OperatorKind,
-    OperatorStatus, ReactConfig, ReactGoal, ReactInput, ReactState,
+    ExecConfig, ExecContext, ExecGait, ExecOutput, FaceTarget, LinkCross, LinkInput, MoveOperatorIds, NavCommand, OperatorExec,
+    OperatorKind, OperatorStatus, ReactConfig, ReactGoal, ReactInput, ReactState,
 };
 use sf_ai_bevy::{AiActor, AiAwareness, AiEffectivePerception, AiExecSettings, AiPerceptionSettings};
 use sf_controller::LocomotionIntent;
@@ -234,6 +234,8 @@ pub(crate) struct OpRunner {
     walking: bool,
     /// An operator of this goal failed.
     failed: bool,
+    /// A `Traverse` of this goal crossed its link (`AI12d`: kept for the caller, [`Self::take_cross`]).
+    crossed: Option<LinkCross>,
 }
 
 /// One [`OpRunner::step`].
@@ -246,6 +248,23 @@ pub(crate) enum RunStep {
 impl OpRunner {
     pub(crate) fn start(&mut self, ops: [Option<OperatorKind>; 2]) {
         *self = Self { queue: ops, ..Self::default() };
+    }
+
+    /// The link of the running `Traverse`, if one runs: what [`Self::feed_link`] feeds.
+    pub(crate) fn active_link(&self) -> Option<(sf_world::LinkId, sf_nav::LinkSide)> {
+        self.active.as_ref().and_then(OperatorExec::link)
+    }
+
+    /// Feeds the running `Traverse` (none: ignored) its link's state and view for the next step.
+    pub(crate) fn feed_link(&mut self, input: LinkInput) {
+        if let Some(active) = &mut self.active {
+            active.feed_link(input);
+        }
+    }
+
+    /// The link a `Traverse` of this goal crossed, once.
+    pub(crate) fn take_cross(&mut self) -> Option<LinkCross> {
+        self.crossed.take()
     }
 
     pub(crate) fn step(&mut self, ctx: &ExecContext, cfg: &ExecConfig, ops: MoveOperatorIds) -> RunStep {
@@ -271,6 +290,9 @@ impl OpRunner {
             };
             self.fresh = false;
             let out = active.step(ctx, cfg);
+            if out.cross.is_some() {
+                self.crossed.clone_from(&out.cross);
+            }
             let status = out.operator.map_or(OperatorStatus::Succeeded, |o| o.status);
             if status == OperatorStatus::Running {
                 return RunStep::Running(out);

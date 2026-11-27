@@ -46,8 +46,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   MTR replan, `Library::holds` per-step monitoring and `Pause` resume). `Traverse` (AI12a) crosses one world-graph
   door link: `leg_operators(leg)` = `[MoveTo(depart), Traverse]`; the host feeds `feed_link(LinkInput { state,
   seen })` each tick; `Locked` fails `LinkRefused`, seen (or no feed) holds with `Stop`, the first unseen tick sets
-  `ExecOutput::cross` and succeeds. `AiExecPlugin` steps it for `AiExecutor`s (AI12b, below); the game's own runners
-  do not yet (AI12d/e2).
+  `ExecOutput::cross` and succeeds. `AiExecPlugin` steps it for `AiExecutor`s (AI12b, below); the game's `GoTo` runs
+  it for a goal in another worldspace (AI12d, `directive_drive.rs` `cross_leg`: first route leg, creatures without
+  Biped/Weapon flag take none) but feeds `seen` until the crossing host (AI12e2), so the NPC holds at the door.
 - **AI shell** (`sf_ai_bevy`): `AiPlugin`, trace store, `AiLibrary` loaded from records, `ai.select`, optional gizmos,
   and `AiExecPlugin` (`exec.rs:242`: `AiExecutor`, `AiSystems::Execute` in `FixedUpdate` inside
   `ControllerSystems::Drive` before `NavSystems::Corridor`, tunables `ai.exec.*`). A running `Traverse` gets an

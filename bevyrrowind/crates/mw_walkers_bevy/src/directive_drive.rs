@@ -32,8 +32,18 @@
 //!   after a `GoTo` the actor stays at its destination, after a wander's `Limit` where it was.
 //!   A record-only actor reaches an empty stack only when its `AI_W` duration runs out, where it
 //!   stood before too.
-//! - **Other kinds** (Follow, Escort, Use, Fight, Custom), a `GoTo` into another worldspace or
-//!   off the navmesh: the routine runs as before (one `debug!` per kind; later slices).
+//! - **A `GoTo` into another worldspace** (`AI12d`, `ai-adapter.md` "Doors and followers"): routed
+//!   over the worldspace graph (`NavWorldGraph`, at the walk speed, `NavDoorStates`, no lock
+//!   opened, as tier 0's `WorldGraphEnv`), its first leg run as `sf_ai::leg_operators`
+//!   (`MoveTo(depart)`, `Traverse`): the range check measures to `depart`, the end condition is
+//!   off (never `Done`: a crossing leaves the directive serving). The Traverse is fed `seen` until
+//!   the crossing host exists (`AI12e2`), so the actor walks to the door and holds there. A
+//!   refused door (locked since the route) fails the walk; it re-routes after
+//!   [`TRAVEL_RETRY_S`]. No route, or a creature without `OpenMW`'s `canOpenDoors`
+//!   ([`crate::walkers::record_opens_doors`]): the routine keeps the actor, routed again after
+//!   the retry time.
+//! - **Other kinds** (Follow, Escort, Use, Fight, Custom), a `GoTo` off the navmesh: the routine
+//!   runs as before (one `debug!` per kind; later slices).
 //!
 //! **Repeats.** A repeating directive comes back under a new id; its extras and home move to it
 //! ([`Renewing`]).
@@ -52,31 +62,34 @@ use std::collections::BTreeSet;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_log::debug;
 use bevy_math::Vec3;
 use bevy_time::prelude::*;
 use mw_ai::Wander;
 use mw_ai::packages::PackageExtra;
 use sf_ai::{
-    DirectiveId, DirectiveKind, DirectiveStack, ExecConfig, ExecContext, ExecGait, FaceTarget, GameTime, NavCommand, OperatorKind,
+    DirectiveId, DirectiveKind, DirectiveStack, ExecConfig, ExecContext, ExecGait, FaceTarget, GameTime, LinkCross, LinkInput,
+    NavCommand, OperatorKind, leg_operators,
 };
 use sf_ai_bevy::{AiActor, AiDirectives, AiExecSettings, AiLogicalBody};
 use sf_controller::LocomotionIntent;
 use sf_character_bevy::Character;
 use sf_controller_bevy::{Avoider, Dormant, MoveIntent, Mover, MoverMode};
 use sf_coords::WorldPos;
-use sf_nav::DEFAULT_EXTENT;
-use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries};
+use sf_nav::{DEFAULT_EXTENT, DoorState, RouteLeg, RouteRules, TraverseTimes};
+use sf_nav_bevy::{NavCorridor, NavDoorStates, NavMeshes, NavQueries, NavWorldGraph};
 use sf_sky_bevy::GameClock;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
-use sf_world::Location;
+use sf_world::{LinkId, Location};
 
 use crate::directives::{AiPackageExtras, Renewing};
 use crate::reaction::{OpRunner, Reaction, RunStep};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::walkers::{
-    ActorSpace, WalkerContent, WanderVocab, Walker, clear_corridor_goal, nav_move_state, new_walker, record_walk_speed,
+    ActorSpace, WalkerContent, WanderVocab, Walker, clear_corridor_goal, nav_move_state, new_walker, record_opens_doors,
+    record_walk_speed,
 };
 
 /// `mw.ai.travel.end_tolerance_m`: [`TravelSettings::end_tolerance_m`].
@@ -150,6 +163,32 @@ pub(crate) fn add_travel_tunables(app: &mut App) {
     let _retry = app.add_tunable(&TRAVEL_RETRY_S).bind_resource(|s: &mut TravelSettings, v| s.retry_s = v);
 }
 
+/// The worldspace graph a cross-worldspace `GoTo` routes over (`AI12d`; each part optional).
+#[derive(SystemParam)]
+pub(crate) struct GoToLinks<'w> {
+    graph: Option<Res<'w, NavWorldGraph>>,
+    doors: Option<Res<'w, NavDoorStates>>,
+    tunables: Option<Res<'w, sf_tunables_bevy::Tunables>>,
+}
+
+impl GoToLinks<'_> {
+    /// The state of link `id` (`Closed` without `NavDoorStates`, as the tier-0 env reads it).
+    fn door(&self, id: LinkId) -> DoorState {
+        self.doors.as_ref().map_or(DoorState::Closed, |d| d.state(id))
+    }
+
+    /// The first leg of the route `from -> to` at `speed` (m/s), no lock opened; `None`: no graph,
+    /// no passable chain of links, or no link to take.
+    fn first_leg(&self, from: &Location, to: &Location, speed: f32) -> Option<RouteLeg> {
+        let graph = &self.graph.as_ref()?.0;
+        let traverse = self.tunables.as_ref().map_or_else(TraverseTimes::default, |t| TraverseTimes::from_tunables(&t.0));
+        let unlock = |_: LinkId| false;
+        let rules = RouteRules { speed_mps: f64::from(speed), traverse, unlock: &unlock };
+        let door = |id: LinkId| self.door(id);
+        graph.route(from, to, &door, &rules)?.legs.into_iter().next()
+    }
+}
+
 /// What an actor's directives did since spawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DirectiveDriveStats {
@@ -157,8 +196,10 @@ pub struct DirectiveDriveStats {
     pub goto_started: u32,
     /// `GoTo` directives finished (arrived).
     pub goto_finished: u32,
-    /// `GoTo` walks that failed (no path) and wait to retry.
+    /// `GoTo` walks that failed (no path, a refused door) and wait to retry.
     pub goto_failed_walks: u32,
+    /// Door links a cross-worldspace `GoTo` crossed (`AI12d`; the body move is the host's, `AI12e2`).
+    pub goto_crossings: u32,
     /// Times a `StayNear` re-targeted the wander (a home, radius or idle table it did not have).
     pub wander_retargets: u32,
     /// Walkers given to the actor by a `StayNear` (it spawned without one).
@@ -170,6 +211,8 @@ pub struct DirectiveDriveStats {
 struct GoTo {
     id: DirectiveId,
     goal: Location,
+    /// A cross-worldspace goal's first leg (`AI12d`): the walk goes to its `depart` and traverses.
+    leg: Option<RouteLeg>,
     runner: OpRunner,
     /// Whether `runner` holds the walk (false: start it, after `retry_left`).
     running: bool,
@@ -187,6 +230,8 @@ pub struct DirectiveDrive {
     homes: Vec<(DirectiveId, WorldPos)>,
     /// The stack is empty: the walker stands.
     stands: bool,
+    /// A cross-worldspace `GoTo` that found no route, and the seconds before it routes again.
+    unrouted: Option<(DirectiveId, f32)>,
     pub stats: DirectiveDriveStats,
 }
 
@@ -205,6 +250,18 @@ impl DirectiveDrive {
     /// stands (a tier-0 promotion placed the body, [`crate::logical`]).
     pub(crate) fn restart_walk(&mut self) {
         self.goto = None;
+    }
+
+    /// The first leg the `GoTo` in progress walks (`AI12d`; none: same worldspace or no `GoTo`).
+    #[cfg(test)]
+    pub(crate) fn go_to_leg(&self) -> Option<&RouteLeg> {
+        self.goto.as_ref().and_then(|g| g.leg.as_ref())
+    }
+
+    /// The link of the `Traverse` the `GoTo` in progress runs, if it runs one.
+    #[cfg(test)]
+    pub(crate) fn go_to_traversing(&self) -> Option<(LinkId, sf_nav::LinkSide)> {
+        self.goto.as_ref().and_then(|g| g.runner.active_link())
     }
 
     /// The home of the `StayNear` `id`, once it served.
@@ -261,10 +318,12 @@ enum GoToStep {
     Walking,
     /// Out of range, or waiting to retry a failed walk.
     Standing,
-    /// The walk failed this tick (no path): stands, retries later.
+    /// The walk failed this tick (no path, a refused door): stands, retries later.
     Failed,
     /// Arrived.
     Done,
+    /// A `Traverse` crossed its door link (`AI12d`): not done, the host moves the body (`AI12e2`).
+    Crossed(LinkCross),
 }
 
 /// `FixedUpdate`, after the reactions and before the wander drive and [`sf_nav_bevy::NavSystems::Corridor`]:
@@ -281,6 +340,7 @@ pub(crate) fn drive_directives(
     mut queries: Option<ResMut<NavQueries>>,
     runs: Option<ResMut<AiRuns>>,
     content: Option<Res<WalkerContent>>,
+    links: GoToLinks,
     mut commands: Commands,
     mut logged: Local<BTreeSet<&'static str>>,
     mut actors: Query<(
@@ -336,6 +396,13 @@ pub(crate) fn drive_directives(
         ran.push((actor.0, served));
         let pos = mover.loco.position;
         let yaw = mover.loco.motion.yaw;
+        let speed = reaction
+            .and_then(|r| r.walk_speed)
+            .or_else(|| walker.as_ref().map(|w| w.driver.walk_speed))
+            .or_else(|| nav.as_ref().map(|n| n.follower.speed));
+        if let Some((_, left)) = &mut drive.unrouted {
+            *left -= dt;
+        }
         let serving = stack.serving().map(|d| (d.id, d.spec.kind.clone()));
         let walkable_goto = match &serving {
             Some((id, DirectiveKind::GoTo(goal))) => {
@@ -344,19 +411,26 @@ pub(crate) fn drive_directives(
                     && nav.as_ref().is_some_and(|n| {
                         meshes.as_ref().is_some_and(|m| m.0.nearest(&loc, n.class, DEFAULT_EXTENT, &n.filter).is_some())
                     });
-                if goal.worldspace == space.0 && on_navmesh {
-                    Some((*id, goal.clone()))
-                } else {
-                    if logged.insert(if on_navmesh { "go_to (other worldspace)" } else { "go_to (off the navmesh)" }) {
+                if !on_navmesh {
+                    if logged.insert("go_to (off the navmesh)") {
                         debug!("directives: a go_to the walkers cannot run yet; the routine keeps the actor");
                     }
                     None
+                } else if goal.worldspace == space.0 {
+                    Some((*id, goal.clone(), None))
+                } else {
+                    let opens = content.as_deref().zip(character).is_none_or(|(c, ch)| record_opens_doors(c, ch));
+                    let leg = if opens { cross_leg(&mut drive, *id, &loc, goal, speed, travel.retry_s, &links) } else { None };
+                    if leg.is_none() && logged.insert("go_to (other worldspace, no route)") {
+                        debug!("directives: a go_to into another worldspace with no route or no door use; the routine keeps the actor");
+                    }
+                    leg.map(|l| (*id, goal.clone(), Some(l)))
                 }
             }
             _ => None,
         };
         // A GoTo that stopped being served (finished, cancelled, out-ranked): the routine resumes.
-        if drive.goto.as_ref().is_some_and(|g| walkable_goto.as_ref().is_none_or(|(id, _)| *id != g.id)) {
+        if drive.goto.as_ref().is_some_and(|g| walkable_goto.as_ref().is_none_or(|(id, _, _)| *id != g.id)) {
             drive.goto = None;
             if !reaction.is_some_and(Reaction::owns) {
                 if let Some(n) = nav.as_deref_mut() {
@@ -365,13 +439,18 @@ pub(crate) fn drive_directives(
                 resume_wander(walker.as_deref_mut(), yaw);
             }
         }
-        if let Some((id, goal)) = walkable_goto {
+        if let Some((id, goal, leg)) = walkable_goto {
             let drive = &mut *drive;
             if drive.goto.is_none() {
                 drive.stats.goto_started += 1;
-                drive.goto = Some(GoTo { id, goal, runner: OpRunner::default(), running: false, near_s: 0.0, retry_left: 0.0 });
+                drive.goto =
+                    Some(GoTo { id, goal, leg: None, runner: OpRunner::default(), running: false, near_s: 0.0, retry_left: 0.0 });
             }
             let g = drive.goto.as_mut().expect("set above");
+            if !g.running {
+                // A cross-worldspace leg is (re-)routed only while no walk runs (`cross_leg`).
+                g.leg = leg;
+            }
             if let Some(w) = walker.as_deref_mut() {
                 // The paused wander's held stand must not overwrite this walk.
                 w.release_held_intent();
@@ -384,13 +463,12 @@ pub(crate) fn drive_directives(
                 continue;
             }
             let nav = nav.as_deref_mut().expect("a walkable go_to has a corridor");
-            let speed = reaction
-                .and_then(|r| r.walk_speed)
-                .or_else(|| walker.as_ref().map(|w| w.driver.walk_speed))
-                .unwrap_or(nav.follower.speed);
+            let speed = speed.unwrap_or(nav.follower.speed);
             let half_height = 0.5 * mover.params.height;
             let ctx = ExecContext { location: Location::new(space.0.clone(), pos), yaw, dt, nav: nav_move_state(nav), decide: true };
-            let step = step_goto(g, &ctx, &exec_cfg, ops, &travel, speed, half_height, nav, &mut intent, queries.as_deref_mut());
+            let door = |id: LinkId| links.door(id);
+            let walk = Walk { cfg: &exec_cfg, ops, travel: &travel, speed, half_height, door: &door };
+            let step = step_goto(g, &ctx, &walk, nav, &mut intent, queries.as_deref_mut());
             match step {
                 GoToStep::Walking => {
                     if let Some(mut avoider) = avoider {
@@ -411,6 +489,11 @@ pub(crate) fn drive_directives(
                     resume_wander(walker.as_deref_mut(), yaw);
                 }
                 GoToStep::Failed => drive.stats.goto_failed_walks += 1,
+                GoToStep::Crossed(cross) => {
+                    // AI12e2 moves the body to `cross.arrive`; until then the leg starts again.
+                    drive.stats.goto_crossings += 1;
+                    debug!("directives: a go_to crossed link {:?}; no crossing host yet", cross.link);
+                }
                 GoToStep::Standing => {}
             }
             continue;
@@ -503,30 +586,64 @@ fn serve_routine(
     None
 }
 
+/// The first leg of a cross-worldspace `GoTo` `id` (module docs): the running walk's, else a new
+/// route unless the last one failed less than `retry_s` ago (`drive.unrouted`).
+fn cross_leg(
+    drive: &mut DirectiveDrive,
+    id: DirectiveId,
+    from: &Location,
+    goal: &Location,
+    speed: Option<f32>,
+    retry_s: f32,
+    links: &GoToLinks,
+) -> Option<RouteLeg> {
+    if let Some(g) = drive.goto.as_ref().filter(|g| g.id == id && (g.running || g.retry_left > 0.0))
+        && g.leg.is_some()
+    {
+        return g.leg.clone();
+    }
+    if drive.unrouted.is_some_and(|(u, left)| u == id && left > 0.0) {
+        return None;
+    }
+    let leg = speed.filter(|s| *s > 0.0 && s.is_finite()).and_then(|s| links.first_leg(from, goal, s));
+    drive.unrouted = leg.is_none().then_some((id, retry_s));
+    leg
+}
+
+/// What a `GoTo` step walks with: the executor config, the move operators, the travel tunables,
+/// the walk speed (m/s), half the actor's height (m) and the door states (`AI12d`).
+struct Walk<'a> {
+    cfg: &'a ExecConfig,
+    ops: sf_ai::MoveOperatorIds,
+    travel: &'a TravelSettings,
+    speed: f32,
+    half_height: f32,
+    door: &'a dyn Fn(LinkId) -> DoorState,
+}
+
 /// One tick of a `GoTo` walk ([`GoToStep`]; arrival: module docs).
-#[allow(clippy::too_many_arguments)]
 fn step_goto(
     g: &mut GoTo,
     ctx: &ExecContext,
-    cfg: &ExecConfig,
-    ops: sf_ai::MoveOperatorIds,
-    travel: &TravelSettings,
-    speed: f32,
-    half_height: f32,
+    walk: &Walk<'_>,
     nav: &mut NavCorridor,
     intent: &mut MoveIntent,
     queries: Option<&mut NavQueries>,
 ) -> GoToStep {
-    let to_goal = ctx.location.pos.delta_f32(g.goal.pos);
+    let (travel, speed) = (walk.travel, walk.speed);
+    // AI12d: a cross-worldspace goal is in range when its door is.
+    let target = g.leg.as_ref().map_or(g.goal.pos, |l| l.depart.pos);
+    let to_goal = ctx.location.pos.delta_f32(target);
     if to_goal.length() > travel.max_range_m {
         // OpenMW `isWithinMaxRange`: not walked, the package stays.
         g.running = false;
         stand(nav, intent, ctx.yaw, queries);
         return GoToStep::Standing;
     }
-    // OpenMW's end condition: close enough for long enough (the corridor may never arrive in a crowd).
+    // OpenMW's end condition: close enough for long enough (the corridor may never arrive in a
+    // crowd). Off for a door leg: reaching the door is not the goal.
     let tolerance = travel.end_tolerance_m.max(speed * ctx.dt);
-    if to_goal.with_y(0.0).length() - half_height <= tolerance {
+    if g.leg.is_none() && to_goal.with_y(0.0).length() - walk.half_height <= tolerance {
         g.near_s += ctx.dt;
         if g.near_s >= travel.finish_s {
             return GoToStep::Done;
@@ -540,10 +657,18 @@ fn step_goto(
             stand(nav, intent, ctx.yaw, queries);
             return GoToStep::Standing;
         }
-        g.runner.start([Some(OperatorKind::MoveTo { goal: g.goal.clone(), gait: ExecGait::Walk, speed }), None]);
+        let ops = match &g.leg {
+            Some(leg) => leg_operators(leg, ExecGait::Walk, speed).map(Some),
+            None => [Some(OperatorKind::MoveTo { goal: g.goal.clone(), gait: ExecGait::Walk, speed }), None],
+        };
+        g.runner.start(ops);
         g.running = true;
     }
-    match g.runner.step(ctx, cfg, ops) {
+    if let Some((link, _)) = g.runner.active_link() {
+        // Until the crossing host (AI12e2) feeds the views, every door is seen: the actor holds there.
+        g.runner.feed_link(LinkInput { state: (walk.door)(link), seen: true });
+    }
+    match g.runner.step(ctx, walk.cfg, walk.ops) {
         RunStep::Running(out) => {
             if let NavCommand::MoveTo { goal, gait, speed } = &out.nav {
                 if nav.goal.as_ref() != Some(goal) || nav.is_arrived() || nav.failed.is_some() {
@@ -558,7 +683,14 @@ fn step_goto(
                 GoToStep::Standing
             }
         }
-        RunStep::Done { failed: false } => GoToStep::Done,
+        RunStep::Done { failed: false } => match g.runner.take_cross() {
+            Some(cross) => {
+                g.running = false;
+                stand(nav, intent, ctx.yaw, queries);
+                GoToStep::Crossed(cross)
+            }
+            None => GoToStep::Done,
+        },
         RunStep::Done { failed: true } => {
             g.running = false;
             g.retry_left = travel.retry_s;

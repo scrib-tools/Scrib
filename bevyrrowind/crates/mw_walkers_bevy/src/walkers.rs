@@ -439,6 +439,21 @@ pub(crate) fn record_walk_speed(content: &WalkerContent, character: &Character) 
     }
 }
 
+/// Whether the actor may take door links (`AI12d`): `OpenMW`'s `canOpenDoors` (`aipackage.cpp` @ 5f3aafb
+/// 45-48, `creature.cpp` 476-479, 657-660): an NPC always, a creature only with the Biped or Weapon
+/// flag. A recipe character, or a record the content does not hold, counts as an NPC.
+pub(crate) fn record_opens_doors(content: &WalkerContent, character: &Character) -> bool {
+    let Character::Record { id, .. } = character else {
+        return true;
+    };
+    let picked = mw_actors::leveled_pick(&content.db, id).map(|(_, picked)| picked);
+    let id = picked.as_ref().unwrap_or(id);
+    content
+        .db
+        .get::<Creature>(id)
+        .is_none_or(|c| c.creature_flags.intersects(CreatureFlags::BIPED | CreatureFlags::WEAPON_AND_SHIELD))
+}
+
 fn setup_of(content: &WalkerContent, id: &RecordId) -> Setup {
     // A leveled list (LEVC) walks as the creature (or NPC) it shows: the same
     // pick `MwActors::recipe` dresses it with.
@@ -1858,6 +1873,10 @@ mod search_tests;
 #[cfg(test)]
 #[path = "directive_drive_tests.rs"]
 mod directive_drive_tests;
+
+#[cfg(test)]
+#[path = "cross_goto_tests.rs"]
+mod cross_goto_tests;
 
 #[cfg(test)]
 #[path = "script_ai_tests.rs"]

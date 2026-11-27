@@ -431,6 +431,12 @@ door counted once under its first `DoorRefusal`: Locked, Trapped, Scripted), `do
 `OnActivate` test uses `mw_world::source::script_tokens`, one lookup per door record. Log `... L locked links (doors K
 locked, T trapped, S scripted)`. Vanilla: 147 links refused (121 by locks alone); doors 129 locked, 2 trapped, 28 scripted.
 
+**As built (AI12d, 2026-11-27):** `directive_drive` `GoToLinks` (graph, doors, traverse tunables) routes a cross-worldspace
+`GoTo` once per walk start (`cross_leg`; a failed route waits `mw.ai.travel.retry_s`, the routine keeping the actor) and
+runs `leg_operators(&legs[0])`; the game's `OpRunner` gained `active_link`/`feed_link`/`take_cross` (a cross is kept past
+the runner's `Done`). `walkers::record_opens_doors` = OpenMW `canOpenDoors` (leveled picks resolved; recipes and unknown
+records open). New stat `goto_crossings`. Tests: `cross_goto_tests.rs` (3).
+
 Followers keep vanilla's teleport with the player (`actionteleport.cpp` 82-108: within 800 units, not in combat with
 them, `stayoutside` respected) until AI38/MA9 walk them through; MA9 ports it.
 

@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-11-27 (npc-ai loop, AI12d): an NPC told (by a script `AITravel`) to go somewhere in another cell now walks to the load door on its route and waits there; creatures that cannot open doors (mudcrabs) and routes through locked doors stay put as before. NPCs do not go through the door yet (AI12e2). Branch `wt/npc-ai`.
 - 2026-11-27 (npc-ai loop, AI12c): NPCs will now also refuse load doors that are trapped or whose door script reacts to being opened, as well as locked ones (147 of 1828 vanilla door links, up from 121). The game does not send NPCs through doors yet (AI12d-e2), so nothing changes in play. Branch `wt/npc-ai`.
 - 2026-11-27 (npc-ai loop, AI12b): the framework's AI runner now carries out the door walk from AI12a: it tells the host which door an NPC waits at, takes the host's "a player can see it" answer each tick, and reports the moment the NPC crosses. The game's own NPC runners don't use it yet (AI12d-e2), so nothing changes in play. Branch `wt/npc-ai`.
 - 2026-11-27 (npc-ai loop, AI12a): the AI can now plan an NPC's walk through a load door: walk to the door, wait while any player can see either side of it, cross the first moment nobody does, and give up at a locked door. Not hooked into the game yet (AI12b-e2), so nothing changes in play. Branch `wt/npc-ai`.
