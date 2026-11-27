@@ -13,6 +13,8 @@ serde.workspace = true
 serde_json.workspace = true
 sf_coords.workspace = true
 sf_ids.workspace = true
+# `RouteLeg`, `LinkSide`, `LinkKind`, `DoorState` of the `Traverse` operator (AI12a); Bevy-free core.
+sf_nav.workspace = true
 sf_records.workspace = true
 # `GameTime`, the logical clock directives expire on (AI4).
 sf_rpg.workspace = true

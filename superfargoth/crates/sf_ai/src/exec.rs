@@ -1,5 +1,5 @@
-//! Move operator executors (`MoveTo`, `Wait`, `Face`) and the HTN [`PlanRunner`] (`docs/specs/ai.md`
-//! "Executors", slice AI6).
+//! Move operator executors (`MoveTo`, `Wait`, `Face`, `Traverse`) and the HTN [`PlanRunner`]
+//! (`docs/specs/ai.md` "Executors", slice AI6; "Traverse (AI12)", slice `AI12a`).
 //!
 //! Each primitive HTN task binds to a small hand-written state machine stepped on the fixed tick.
 //! [`PlanRunner`] monitors the active step's preconditions (`Library::holds`) and dirty world-state
@@ -13,7 +13,8 @@ use std::f32::consts::{PI, TAU};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use sf_coords::WorldPos;
-use sf_world::Location;
+use sf_nav::{DoorState, LinkKind, LinkSide, RouteLeg};
+use sf_world::{LinkId, Location};
 
 use crate::htn::{Decomposition, Library, Operators, Replan, decompose, replan, resume};
 use crate::ids::{OperatorId, TaskId};
@@ -26,26 +27,43 @@ pub const OP_MOVE_TO: &str = "move_to";
 pub const OP_WAIT: &str = "wait";
 /// Built-in operator name for `Face`.
 pub const OP_FACE: &str = "face";
+/// Built-in operator name for `Traverse` (`AI12a`).
+pub const OP_TRAVERSE: &str = "traverse";
 
 // tunables: const (degenerate zero-length planar vector epsilon)
 const PLANAR_EPS_SQ: f32 = 1e-8;
 // tunables: const (sub-microsecond timer epsilon for fixed-tick countdown)
 const TIMER_EPS_S: f32 = 1e-6;
 
-/// Ids of the three move operators registered by [`register_move_operators`].
+/// Ids of the move operators registered by [`register_move_operators`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MoveOperatorIds {
     pub move_to: OperatorId,
     pub wait: OperatorId,
     pub face: OperatorId,
+    pub traverse: OperatorId,
 }
 
-/// Registers [`OP_MOVE_TO`], [`OP_WAIT`] and [`OP_FACE`] in `ops` and returns their ids.
+impl MoveOperatorIds {
+    /// The registered id that runs `kind`.
+    pub fn of(&self, kind: &OperatorKind) -> OperatorId {
+        match kind {
+            OperatorKind::MoveTo { .. } => self.move_to,
+            OperatorKind::Wait { .. } => self.wait,
+            OperatorKind::Face { .. } => self.face,
+            OperatorKind::Traverse { .. } => self.traverse,
+        }
+    }
+}
+
+/// Registers [`OP_MOVE_TO`], [`OP_WAIT`], [`OP_FACE`] and [`OP_TRAVERSE`] in `ops` and returns
+/// their ids.
 pub fn register_move_operators(ops: &mut Operators) -> MoveOperatorIds {
     MoveOperatorIds {
         move_to: ops.add(OP_MOVE_TO),
         wait: ops.add(OP_WAIT),
         face: ops.add(OP_FACE),
+        traverse: ops.add(OP_TRAVERSE),
     }
 }
 
@@ -69,7 +87,7 @@ pub enum FaceTarget {
     Point(WorldPos),
 }
 
-/// Parameters of a primitive move operator (`MoveTo`, `Wait`, `Face`).
+/// Parameters of a primitive move operator (`MoveTo`, `Wait`, `Face`, `Traverse`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum OperatorKind {
     /// Follow a navmesh corridor to `goal` at `(gait, speed)`; fails on `NoPath` or after
@@ -90,6 +108,50 @@ pub enum OperatorKind {
         target: FaceTarget,
         tolerance_rad: f32,
     },
+    /// Cross a world-graph door link from `side` (a [`RouteLeg`]'s fields; `ai.md` "Traverse
+    /// (AI12)"): stands at `depart` (the `MoveTo` before it walked there) while a player sees either
+    /// end, crosses the first tick both are unseen ([`ExecOutput::cross`]), fails with
+    /// [`PathFailure::LinkRefused`] on a `Locked` link. Fed each tick by [`OperatorExec::feed_link`].
+    Traverse {
+        link: LinkId,
+        side: LinkSide,
+        kind: LinkKind,
+        depart: Location,
+        arrive: Location,
+    },
+}
+
+/// The two operators that walk one [`RouteLeg`]: `MoveTo(leg.depart)` at `(gait, speed)`, then
+/// `Traverse(leg)` (`ai.md` "Traverse (AI12)": one leg per body, the next is planned again after
+/// the arrival).
+pub fn leg_operators(leg: &RouteLeg, gait: ExecGait, speed: f32) -> [OperatorKind; 2] {
+    [
+        OperatorKind::MoveTo { goal: leg.depart.clone(), gait, speed },
+        OperatorKind::Traverse {
+            link: leg.link,
+            side: leg.side,
+            kind: leg.kind,
+            depart: leg.depart.clone(),
+            arrive: leg.arrive.clone(),
+        },
+    ]
+}
+
+/// What the host feeds a running `Traverse` for its next step ([`OperatorExec::feed_link`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LinkInput {
+    /// The link's state this tick (`NavDoorStates`).
+    pub state: DoorState,
+    /// Whether any player sees either end of the link (with the actor's body radius).
+    pub seen: bool,
+}
+
+/// A `Traverse` crossed its link this tick: the host moves the actor to `arrive`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkCross {
+    pub link: LinkId,
+    pub side: LinkSide,
+    pub arrive: Location,
 }
 
 /// Alias for [`OperatorKind`].
@@ -174,6 +236,8 @@ pub struct ExecOutput {
     pub operator: Option<OperatorState>,
     pub path: PathState,
     pub plan_outcome: Option<PlanOutcome>,
+    /// `Some` on the tick a `Traverse` crosses its link (it succeeds the same tick).
+    pub cross: Option<LinkCross>,
 }
 
 /// Wraps an angle in radians into `[-π, π)`.
@@ -226,6 +290,33 @@ enum ExecState {
         target: FaceTarget,
         tolerance_rad: f32,
     },
+    Traverse(TraverseState),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct TraverseState {
+    link: LinkId,
+    side: LinkSide,
+    arrive: Location,
+    /// The feed for the next step, taken by it.
+    input: Option<LinkInput>,
+}
+
+impl TraverseState {
+    fn step(&mut self, op: OperatorId) -> ExecOutput {
+        // No feed: held as seen and closed, never crossed blind.
+        let input = self.input.take().unwrap_or(LinkInput { state: DoorState::Closed, seen: true });
+        if input.state == DoorState::Locked {
+            return stop_output(op, OperatorStatus::Failed, PathState::Failed(PathFailure::LinkRefused));
+        }
+        if input.seen {
+            return stop_output(op, OperatorStatus::Running, PathState::None);
+        }
+        ExecOutput {
+            cross: Some(LinkCross { link: self.link, side: self.side, arrive: self.arrive.clone() }),
+            ..stop_output(op, OperatorStatus::Succeeded, PathState::None)
+        }
+    }
 }
 
 impl MoveToState {
@@ -297,6 +388,7 @@ impl MoveToState {
             }),
             path,
             plan_outcome: None,
+            cross: None,
         }
     }
 }
@@ -309,6 +401,7 @@ fn stop_output(operator: OperatorId, status: OperatorStatus, path: PathState) ->
         operator: Some(OperatorState { operator, status }),
         path,
         plan_outcome: None,
+        cross: None,
     }
 }
 
@@ -339,6 +432,9 @@ impl OperatorExec {
                 target,
                 tolerance_rad: tolerance_rad.max(0.0),
             },
+            OperatorKind::Traverse { link, side, arrive, .. } => {
+                ExecState::Traverse(TraverseState { link, side, arrive, input: None })
+            }
         };
         Self { operator, state }
     }
@@ -347,11 +443,28 @@ impl OperatorExec {
         self.operator
     }
 
+    /// The link a running `Traverse` needs fed ([`Self::feed_link`]); `None` for other operators.
+    pub fn link(&self) -> Option<(LinkId, LinkSide)> {
+        match &self.state {
+            ExecState::Traverse(t) => Some((t.link, t.side)),
+            _ => None,
+        }
+    }
+
+    /// Feeds a running `Traverse` its link's state and view for the next [`Self::step`]; ignored
+    /// by other operators. A step without a feed holds (seen, `Closed`).
+    pub fn feed_link(&mut self, input: LinkInput) {
+        if let ExecState::Traverse(t) = &mut self.state {
+            t.input = Some(input);
+        }
+    }
+
     /// Steps this operator by one fixed tick (`ctx.dt`).
     pub fn step(&mut self, ctx: &ExecContext, cfg: &ExecConfig) -> ExecOutput {
         let dt = ctx.dt.max(0.0);
         match &mut self.state {
             ExecState::MoveTo(m) => m.step(self.operator, ctx, cfg),
+            ExecState::Traverse(t) => t.step(self.operator),
             ExecState::Wait {
                 remaining_s,
                 facing,
@@ -373,6 +486,7 @@ impl OperatorExec {
                     }),
                     path: PathState::None,
                     plan_outcome: None,
+                    cross: None,
                 }
             }
             ExecState::Face {
@@ -404,6 +518,7 @@ impl OperatorExec {
                     }),
                     path: PathState::None,
                     plan_outcome: None,
+                    cross: None,
                 }
             }
         }

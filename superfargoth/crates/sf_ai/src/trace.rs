@@ -193,6 +193,8 @@ pub enum PathFailure {
     NoPath,
     NoProgress,
     Cancelled,
+    /// A `Traverse` reached a link fed as `Locked` (`AI12a`; the unlock rule is the router's).
+    LinkRefused,
 }
 
 /// The actor's path request state.
@@ -714,6 +716,7 @@ pub fn format_trace_with(trace: &Trace, n: usize, names: &dyn TraceNames) -> Str
             PathState::Failed(PathFailure::NoPath) => "failed(no_path)",
             PathState::Failed(PathFailure::NoProgress) => "failed(no_progress)",
             PathState::Failed(PathFailure::Cancelled) => "failed(cancelled)",
+            PathState::Failed(PathFailure::LinkRefused) => "failed(link_refused)",
         });
         if let Some(us) = e.budget_us {
             let _ = write!(out, " {us}us");

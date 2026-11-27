@@ -42,8 +42,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   MTR compare, bounded backtracking), per-actor `DirectiveStack` with `ModernPolicy` (`directive`), `AiSave` shape for
   the `sf/ai` section (`save`), drives (`drive`: `sf.ai.drive`/`sf.ai.consideration` records, IAUS curves, pure
   `arbitrate` at `drive.rs:614` with momentum, minimum commit and the directive floor), and primitive move executors
-  (`exec`: `MoveTo`, `Wait`, `Face`, `OperatorExec`, `PlanRunner` at `exec.rs:321` with dirty-key MTR replan,
-  `Library::holds` per-step monitoring and `Pause` resume).
+  (`exec`: `MoveTo`, `Wait`, `Face`, `Traverse`, `OperatorExec`, `PlanRunner` at `exec.rs:589` with dirty-key
+  MTR replan, `Library::holds` per-step monitoring and `Pause` resume). `Traverse` (AI12a) crosses one world-graph
+  door link: `leg_operators(leg)` = `[MoveTo(depart), Traverse]`; the host feeds `feed_link(LinkInput { state,
+  seen })` each tick; `Locked` fails `LinkRefused`, seen (or no feed) holds with `Stop`, the first unseen tick sets
+  `ExecOutput::cross` and succeeds. Not yet stepped by any host (AI12b shell, AI12d/e2 game).
 - **AI shell** (`sf_ai_bevy`): `AiPlugin`, trace store, `AiLibrary` loaded from records, `ai.select`, optional gizmos,
   and `AiExecPlugin` (`exec.rs:151`: `AiExecutor`, `AiSystems::Execute` in `FixedUpdate` inside
   `ControllerSystems::Drive` before `NavSystems::Corridor`, tunables `ai.exec.*`).

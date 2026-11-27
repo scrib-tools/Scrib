@@ -7919,6 +7919,7 @@ dependencies = [
  "serde_json",
  "sf_coords",
  "sf_ids",
+ "sf_nav",
  "sf_records",
  "sf_rpg",
  "sf_world",

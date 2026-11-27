@@ -217,6 +217,11 @@ links: they are the interaction lane's door slots (`UseSlot(door)`, `pass` doorw
   `spawn_into` is the reverse), so AI12e1 adds it.
 - **Saves, net:** Traverse is executor state, not saved (the GoTo directive replans after a load); crossing is a host
   event at a tick boundary, clients see the body leave and arrive (presentation only).
+- **As built (AI12a, 2026-11-27):** `sf_ai::exec` `leg_operators`, `OperatorKind::Traverse`, `OP_TRAVERSE`
+  (`MoveOperatorIds::traverse` + `MoveOperatorIds::of(kind)`, which the game's two runners now call instead of their own
+  `match`), `LinkInput`, `LinkCross`, `ExecOutput::cross`, `PathFailure::LinkRefused` (`failed(link_refused)` in the
+  trace). Admission is checked on every fed step, so a door locked while the NPC watches refuses too. A feed lasts one
+  step. `sf_nav` is now an `sf_ai` dependency (hakari no diff, deny ok). Tests: `tests_traverse.rs` (6).
 
 **Reuse check:** Bevy 0.20 has no navigation or off-mesh links. Crates: navmesh-rs (our Detour port) has off-mesh
 connections inside one mesh, not links between worldspaces; vleue_navigator and oxidized_navigation have no link

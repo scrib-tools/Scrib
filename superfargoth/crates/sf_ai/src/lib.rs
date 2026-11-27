@@ -76,9 +76,9 @@ pub use drive::{
     DriveLoadError, DriveLoadReport, Drives, Inputs, SavedArbiter, Scored, arbitrate, register_drive_kinds, serving_for,
 };
 pub use exec::{
-    ExecConfig, ExecContext, ExecGait, ExecOutput, FaceTarget, MoveAction, MoveOperatorIds, NavCommand, NavMoveState,
-     OP_FACE, OP_MOVE_TO, OP_WAIT, OperatorBindings, OperatorExec, OperatorKind, OperatorResolver, PlanRunner,
-    register_move_operators, wrap_angle, yaw_toward,
+    ExecConfig, ExecContext, ExecGait, ExecOutput, FaceTarget, LinkCross, LinkInput, MoveAction, MoveOperatorIds,
+    NavCommand, NavMoveState, OP_FACE, OP_MOVE_TO, OP_TRAVERSE, OP_WAIT, OperatorBindings, OperatorExec, OperatorKind,
+    OperatorResolver, PlanRunner, leg_operators, register_move_operators, wrap_angle, yaw_toward,
 };
 pub use htn::{
     Decomposition, LoadError, LoadReport, Library, METHOD_KIND, MethodDef, NoPlan, Operators, Replan, Resume,
@@ -158,3 +158,5 @@ mod tests_save;
 mod tests_search;
 #[cfg(test)]
 mod tests_sight;
+#[cfg(test)]
+mod tests_traverse;

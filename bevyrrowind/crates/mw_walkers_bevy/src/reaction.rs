@@ -255,11 +255,7 @@ impl OpRunner {
                 let Some(kind) = self.queue.iter_mut().find_map(Option::take) else {
                     return RunStep::Done { failed: self.failed };
                 };
-                let id = match kind {
-                    OperatorKind::MoveTo { .. } => ops.move_to,
-                    OperatorKind::Face { .. } => ops.face,
-                    OperatorKind::Wait { .. } => ops.wait,
-                };
+                let id = ops.of(&kind);
                 self.walking = id == ops.move_to;
                 self.active = Some(OperatorExec::new(id, kind));
                 self.fresh = true;
