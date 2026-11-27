@@ -200,6 +200,14 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   ε = `EXIT_MIN_RISE` 1e-6, a maths guard) and `below_source(live_depth, snap_depth: Option<f32>) -> BelowSource`:
   reverse-Z device depths, `Snapshot` when `live <= snap`, `Live` when nearer or no snapshot. Tests `underwater_tests.rs`
   (5, exact as "Test" above + eye above the line → no exit). WESL twin in U4b2.
+- **As built U4b2 (2026-11-28).** `water_underwater.wesl` shares `fog(in)` between two entries: `underwater` (blend path:
+  MSAA, deep `Under`, a camera sub-viewport, or no snapshot this view) and `underwater_replace` (`REPLACE`, layout
+  `underwater_replace_layout`: + live colour, snapshot colour/depth, the snapshot's draw arguments). `fog_distance` /
+  `from_snapshot` are the WGSL twins (∞ = `FAR` 1e30); the exit (`t0 + fog_distance(scene_d − t0, s, dir.y)`, t0 = eye to
+  near plane) runs only on a split view: deep `Under` keeps U3's whole distance, since `SkyOccluded` leaves no sky to
+  show through a plane exit. "Snapshot drew" = the gate's instance count (`args[1]`), or an always-drawn `[3, 1, 0, 0]`
+  buffer on a gateless view; the pass makes the bind group after `post_process_write` (Bevy's SSR does the same mid
+  main pass). Test `replace_pass_matches_its_rust_side`.
 
 ## U4c: meniscus band
 

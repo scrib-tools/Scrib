@@ -101,11 +101,11 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 /// Every water shader compiles (W-SSPR adds the first water shader test): the FFT, mips,
 /// snapshot, velocity and SSPR passes, the water draw with and without an environment map
 /// (its SSPR composition recomputes the environment specular only under `ENVIRONMENT_MAP`), and the
-/// underwater post (U3) with and without MSAA and dual-source blending.
+/// underwater post (U3) with and without MSAA and dual-source blending, and its replace pass (U4b).
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 17] = [
+    let jobs: [(&str, &[&str]); 18] = [
         ("sf_water_bevy::shaders::water_waterline", &[]),
         ("sf_water_bevy::shaders::water_gate", &[]),
         ("sf_water_bevy::shaders::water_fft", &[]),
@@ -123,6 +123,7 @@ fn water_shaders_compile() {
         ("sf_water_bevy::shaders::water_underwater", &["MULTISAMPLED"]),
         ("sf_water_bevy::shaders::water_underwater", &["DUAL_SOURCE_BLENDING"]),
         ("sf_water_bevy::shaders::water_underwater", &["MULTISAMPLED", "DUAL_SOURCE_BLENDING"]),
+        ("sf_water_bevy::shaders::water_underwater", &["REPLACE"]),
     ];
     for (module, defs) in jobs {
         if let Err(e) = compile(module, defs) {
@@ -412,8 +413,9 @@ fn underwater_post_matches_its_rust_side() {
     let line = src.lines().find(|l| l.starts_with("const MIN_EXTINCTION = ") || l.starts_with("const MIN_EXTINCTION: f32 = ")).expect("const MIN_EXTINCTION");
     let value: f32 = line.split('=').nth(1).unwrap().trim().trim_end_matches(';').parse().unwrap_or_else(|_| panic!("{line}"));
     assert_eq!(value, sf_water::underwater::MIN_EXTINCTION);
-    // An empty depth (reverse Z 0: nothing hit) is full extinction, never a distance.
-    assert!(src.contains("var transmittance = vec3(0.0);") && src.contains("if depth > 0.0 {"), "infinite depth is not the medium colour");
+    // An empty depth (reverse Z 0: nothing hit) is infinitely far (full extinction unless the ray
+    // leaves the water first, U4b), never a distance.
+    assert!(src.contains("var scene_d = FAR;") && src.contains("if depth > 0.0 {"), "infinite depth is not the medium colour");
     // Dual-source blending writes a per-channel transmittance; without it the mean goes in alpha.
     let dual = compile("sf_water_bevy::shaders::water_underwater", &["DUAL_SOURCE_BLENDING"]).expect("compiles");
     assert!(dual.contains("blend_src"), "no dual-source output");
@@ -450,7 +452,7 @@ fn underwater_post_is_gated_on_the_medium() {
     assert!(medium.contains("if sky_occluded(&uniform) {\n                e.insert(SkyOccluded);\n            } else {\n                e.remove::<SkyOccluded>();"), "the sky gate does not follow the state");
     assert!(medium.contains("e.remove::<(UnderwaterUniform, SkyOccluded, crate::render::UnderwaterBindings)>();"), "the post is not removed when the camera surfaces");
     let render = std::fs::read_to_string(PathBuf::from(CRATE).join("src/render.rs")).expect("source");
-    assert!(render.contains("view: ViewQuery<(&UnderwaterBindings,"), "the pass runs without the bindings");
+    assert!(render.contains("view: ViewQuery<UnderwaterViewItem>,") && render.contains("type UnderwaterViewItem<'a> = (\n    &'a UnderwaterBindings,"), "the pass runs without the bindings");
     assert!(render.contains("views: Query<(Entity, &UnderwaterUniform,"), "the bindings are made without the uniform");
     assert!(render.contains("PassStage::Medium, underwater_pass"), "the pass is not at step 8b");
     assert!(render.contains("pass_span(&mut pass, \"water_underwater\")"), "no GPU timer");
@@ -593,7 +595,10 @@ fn assert_group_matches(module: &str, defs: &[&str], layout: &bevy_render::rende
         let (_, g) = globals.iter().find(|(b, _)| *b == entry.binding).unwrap_or_else(|| panic!("{module} {defs:?}: no binding {}", entry.binding));
         let inner = &parsed.types[g.ty].inner;
         let ok = match entry.ty {
-            BindingType::Buffer { .. } => matches!(g.space, naga::AddressSpace::Uniform),
+            BindingType::Buffer { ty: bevy_render::render_resource::BufferBindingType::Uniform, .. } => matches!(g.space, naga::AddressSpace::Uniform),
+            BindingType::Buffer { ty: bevy_render::render_resource::BufferBindingType::Storage { read_only }, .. } => {
+                matches!(g.space, naga::AddressSpace::Storage { access } if access.contains(naga::StorageAccess::STORE) != read_only)
+            }
             BindingType::Texture { multisampled, .. } => matches!(inner, naga::TypeInner::Image { class: naga::ImageClass::Sampled { multi, .. } | naga::ImageClass::Depth { multi }, .. } if *multi == multisampled),
             BindingType::Sampler(_) => matches!(inner, naga::TypeInner::Sampler { .. }),
             _ => false,
@@ -636,17 +641,67 @@ fn waterline_grid_and_post_match_their_rust_side() {
     assert!(grid.contains("let ndc = vec2(-1.0 + 2.0 * ij.x * medium.grid.z, 1.0 - 2.0 * ij.y * medium.grid.w);"), "texels are not sf_water::grid_ndc");
     assert!(grid.contains("view.world_from_clip * vec4(ndc, 1.0, 1.0)"), "not the near plane of the jittered view");
     let post = read("src/shaders/water_underwater.wesl");
-    let body = post.split("fn underwater(").nth(1).expect("the post");
+    let body = post.split("fn fog(").nth(1).expect("the post's fog");
     let ramp = body.find("let under = saturate(0.5 - d_px);").expect("the 1 px ramp");
     let first_branch = body.find("if ").expect("a branch");
     assert!(body.find("dpdx(s), dpdy(s)").is_some_and(|d| d < first_branch) && ramp < first_branch, "derivatives after a branch");
-    assert!(body.contains("* view.exposure * under;") && body.contains("transmittance = mix(vec3(1.0), transmittance, under);"), "the fog is not weighted by the line");
-    for (name, value) in [("LINE_GRID", crate::LINE_GRID), ("LINE_FLAT", crate::LINE_FLAT)] {
+    for entry in ["fn underwater(", "fn underwater_replace("] {
+        let e = post.split(entry).nth(1).unwrap_or_else(|| panic!("{entry}"));
+        assert!(e.trim_start().split('\n').nth(1).is_some_and(|l| l.trim() == "let f = fog(in);"), "{entry} does not take the fog first (uniform control flow)");
+    }
+    let blend = post.split("fn underwater(").nth(1).expect("the post");
+    assert!(blend.contains("let inscatter = f.inscatter * f.under;") && blend.contains("mix(vec3(1.0), f.transmittance, f.under)"), "the fog is not weighted by the line");
+    for (name, value) in [("LINE_WHOLE", crate::LINE_WHOLE), ("LINE_GRID", crate::LINE_GRID), ("LINE_FLAT", crate::LINE_FLAT)] {
         assert!(post.contains(&format!("const {name}: f32 = {value:?};")), "{name} differs from medium.rs");
     }
     let render = read("src/render.rs");
     let grid_pass = render.find("pass_span(&mut pass, \"water_waterline\")").expect("the grid is not GPU-timed");
     assert!(grid_pass < render.find("pass_span(&mut pass, \"water_underwater\")").expect("post timer"), "the grid draws after the post");
+}
+
+/// U4b: the replace pass's shader matches its Rust layout binding by binding (live colour, snapshot
+/// colour and depth, the snapshot's draw arguments read-only) and writes one plain colour; the blend
+/// path keeps its layouts. The exit distance and the source pick are the twins of `sf_water`'s
+/// `fog_distance` and `below_source`, the exit only on a split view; the snapshot counts as drawn by
+/// the gate's instance count (`water_gate.wesl` writes it at `args[1]`) or the always-drawn copy;
+/// the pass swaps the target only on the replace path.
+#[test]
+#[allow(clippy::float_cmp)] // exact: the WGSL literal must parse to the very constant
+fn replace_pass_matches_its_rust_side() {
+    assert_group_matches("sf_water_bevy::shaders::water_underwater", &["REPLACE"], &crate::render::underwater_replace_layout());
+    assert_group_matches("sf_water_bevy::shaders::water_underwater", &[], &crate::render::underwater_layout(false));
+    let wgsl = compile("sf_water_bevy::shaders::water_underwater", &["REPLACE"]).expect("compiles");
+    let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+    let entry = module.entry_points.iter().find(|e| e.name == "underwater_replace").expect("entry point underwater_replace");
+    assert_eq!(entry.stage, naga::ShaderStage::Fragment);
+    assert!(matches!(entry.function.result.as_ref().and_then(|r| r.binding.as_ref()), Some(naga::Binding::Location { location: 0, blend_src: None, .. })), "the replace pass writes one plain colour");
+    let plain = compile("sf_water_bevy::shaders::water_underwater", &[]).expect("compiles");
+    assert!(!plain.contains("underwater_replace") && !plain.contains("snapshot_args"), "the blend path carries the replace pass");
+
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let post = read("src/shaders/water_underwater.wesl");
+    let line = post.lines().find(|l| l.starts_with("const EXIT_MIN_RISE: f32 = ")).expect("const EXIT_MIN_RISE");
+    let value: f32 = line.split('=').nth(1).unwrap().trim().trim_end_matches(';').parse().unwrap_or_else(|_| panic!("{line}"));
+    assert_eq!(value, sf_water::underwater::EXIT_MIN_RISE);
+    let twin = post.split("fn fog_distance(").nth(1).expect("the fog_distance twin");
+    let twin = &twin[..twin.find("\n}\n").expect("end of fog_distance")];
+    assert!(twin.contains("if s < 0.0 && dir_y > EXIT_MIN_RISE {") && twin.contains("exit = max(-s / dir_y, 0.0);") && twin.contains("return min(scene_d, exit);"), "not sf_water::fog_distance");
+    assert!(post.contains("fn from_snapshot(live_depth: f32, snap_depth: f32) -> bool {\n    return live_depth <= snap_depth;\n}"), "not sf_water::below_source");
+    let fog = post.split("fn fog(").nth(1).expect("the fog");
+    assert!(fog.contains("if medium.line.x != LINE_WHOLE {") && fog.contains("d = t0 + fog_distance(scene_d - t0, s, dir.y);"), "the exit is not on split views only");
+    let replace = post.split("fn underwater_replace(").nth(1).expect("the replace pass");
+    assert!(replace.contains("if snapshot_args[1] > 0u && from_snapshot(") && replace.contains("return vec4(mix(live.rgb, fogged, f.under), live.a);"), "not mix(live, fogged, under) from the drawn snapshot");
+    let gate = read("src/shaders/water_gate.wesl");
+    assert!(gate.contains("args[1] = k;") && crate::render::GATE_ARGS_SNAPSHOT == 0, "the snapshot's instance count is not at args[1]");
+
+    let render = read("src/render.rs");
+    assert!(render.contains("[3u32, 1, 0, 0]"), "the always-drawn arguments do not draw");
+    let pass = render.split("fn underwater_pass(").nth(1).expect("the pass");
+    let pass = &pass[..pass.find("\n}\n").expect("end of the pass")];
+    assert_eq!(pass.matches("post_process_write()").count(), 1, "the pass swaps the target outside the replace path");
+    assert!(pass.contains("} else {\n        // The blend path.") && pass.contains("target.get_color_attachment()"), "no blend fallback");
+    let prepare = render.split("fn prepare_underwater(").nth(1).expect("prepare");
+    assert!(prepare.contains("samples == 1 && uniform.line.x != crate::LINE_WHOLE && camera.viewport.is_none()"), "the replace path is not single-sample split views only");
 }
 
 /// U4a: a split camera's uniform carries the waterline: the grid over the ocean (waves), a flat line
