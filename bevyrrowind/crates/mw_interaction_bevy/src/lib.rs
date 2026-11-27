@@ -65,6 +65,10 @@
 //!   else its faction's tag) goes into the shell's `ChangeOwners` once at load, so the world changes
 //!   of doors, lights and breaks carry it, also a break released after its cell unloaded. The host
 //!   inserts the records ([`owner::insert_records`]).
+//! - **Debris** ([`debris`], `IN1d2`): a break's debris set is cut once per base from the broken
+//!   object's own bounds (its `LiveRoot` subtree's `Aabb`s in model space, else its index radius)
+//!   into the shell's `DebrisSets`, and each spawned piece gets a box mesh, the object's surface (or
+//!   its material's flat colour), its worldspace root as parent and that worldspace's content layer.
 //!
 //! Log lines: `interact: N furniture defs loaded (S slots)` at startup and
 //! `interact: indexed M furniture placements in <worldspace> (x, y, z)` once per cell activation.
@@ -72,6 +76,7 @@
 //! [`FocusState::command`]: sf_interaction_bevy::FocusState::command
 
 pub mod breakable;
+pub mod debris;
 pub mod door;
 pub mod door_body;
 pub mod index;
@@ -87,6 +92,8 @@ mod tests;
 mod tests_door;
 #[cfg(test)]
 mod tests_breakable;
+#[cfg(test)]
+mod tests_debris;
 #[cfg(test)]
 mod tests_door_body;
 #[cfg(test)]
@@ -115,8 +122,9 @@ use sf_records::RecordId;
 use sf_tunables_bevy::{TunablesAppExt, tunable_changed};
 
 pub use breakable::{BreakSettings, BreakablesTable};
+pub use debris::{DebrisLooks, DebrisSettings};
 pub use door::{DoorHook, DoorPivot, DoorPivots, SwingDoor, SwingDoors};
-pub use index::{ResidentFurniture, SitSwitch};
+pub use index::{Extent, ResidentFurniture, SitSwitch};
 pub use input::furniture_prompt;
 pub use noise::InteractionNoiseKinds;
 pub use light::{LightAnchor, LightAnchors, LightFactsTable, LightHook, ResidentLights, SnuffSwitch};
@@ -209,4 +217,5 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .add_systems(FixedUpdate, door_body::move_bodies.after(DoorSystems::Commit).before(PhysicsSystems::Step))
         .add_systems(Update, (door_body::pose_new_bodies, door_body::follow_pivots).chain().after(PhysicsSystems::Stream));
     noise::add(app);
+    debris::add(app);
 }

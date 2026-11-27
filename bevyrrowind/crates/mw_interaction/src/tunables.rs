@@ -325,6 +325,25 @@ pub const MATERIAL_CLOTH_DENSITY: Def<f32> = density(def!(float "mw.interact.mat
     .source(Source::Guess)
     .help("Debris mass: density of woven cloth with its air (not the fibre's ~1500), kg/m^3"));
 
+/// A breakable material's flat debris colour, sRGB 0-1: the pieces of an object whose own surface
+/// was not captured (no live visuals, no bounds yet).
+const fn debris_rgb(d: Def<[f32; 3]>) -> Def<[f32; 3]> {
+    d.source(Source::Guess)
+        .scope(Scope::Dev)
+        .net(Net::Presentation)
+        .lifetime(Lifetime::Respawn)
+        .range([0.0, 0.0, 0.0], [1.0, 1.0, 1.0])
+        .unit(Unit::Ratio)
+}
+pub const MATERIAL_WOOD_DEBRIS_RGB: Def<[f32; 3]> = debris_rgb(def!(float3 "mw.interact.material.wood.debris_rgb" = [0.52, 0.38, 0.24])
+    .help("Debris: flat sRGB colour of wood pieces when the object's own surface was not captured"));
+pub const MATERIAL_CLAY_DEBRIS_RGB: Def<[f32; 3]> = debris_rgb(def!(float3 "mw.interact.material.clay.debris_rgb" = [0.62, 0.42, 0.30])
+    .help("Debris: flat sRGB colour of clay shards when the object's own surface was not captured"));
+pub const MATERIAL_GLASS_DEBRIS_RGB: Def<[f32; 3]> = debris_rgb(def!(float3 "mw.interact.material.glass.debris_rgb" = [0.55, 0.66, 0.60])
+    .help("Debris: flat sRGB colour of glass shards when the object's own surface was not captured"));
+pub const MATERIAL_CLOTH_DEBRIS_RGB: Def<[f32; 3]> = debris_rgb(def!(float3 "mw.interact.material.cloth.debris_rgb" = [0.60, 0.54, 0.42])
+    .help("Debris: flat sRGB colour of sack scraps when the object's own surface was not captured"));
+
 /// Every material tunable and the [`crate::material::MaterialParams`] value it sets (the shell binds
 /// them in a loop; `MaterialParams::default` reads the declarations through it).
 pub const MATERIAL_FIELDS: [(&Def<f32>, crate::material::MaterialField); 16] = {
@@ -413,6 +432,10 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &MATERIAL_CLAY_DENSITY,
     &MATERIAL_GLASS_DENSITY,
     &MATERIAL_CLOTH_DENSITY,
+    &MATERIAL_WOOD_DEBRIS_RGB,
+    &MATERIAL_CLAY_DEBRIS_RGB,
+    &MATERIAL_GLASS_DEBRIS_RGB,
+    &MATERIAL_CLOTH_DEBRIS_RGB,
 ];
 
 /// The values [`crate::defs::def_for`] reads, as plain fields (the shell binds them from
@@ -593,6 +616,8 @@ pub struct ShellMaterial {
     pub wall_m: f32,
     /// `mw.interact.material.<m>.density_kg_m3`.
     pub density_kg_m3: f32,
+    /// `mw.interact.material.<m>.debris_rgb`: the flat colour (the `IN1d2` fallback).
+    pub rgb: [f32; 3],
 }
 
 /// The values [`crate::debris::shell_pieces`] reads, as plain fields (the shell binds them from
@@ -631,18 +656,19 @@ impl DebrisParams {
 
 impl Default for DebrisParams {
     fn default() -> Self {
-        let m = |wall: &Def<f32>, density: &Def<f32>| ShellMaterial {
+        let m = |wall: &Def<f32>, density: &Def<f32>, rgb: &Def<[f32; 3]>| ShellMaterial {
             wall_m: wall.default_value(),
             density_kg_m3: density.default_value(),
+            rgb: rgb.default_value(),
         };
         Self {
             piece_m: DEBRIS_PIECE_M.default_value(),
             pieces_max: DEBRIS_PIECES_MAX.default_value(),
             gap_m: DEBRIS_GAP_M.default_value(),
-            wood: m(&MATERIAL_WOOD_WALL_M, &MATERIAL_WOOD_DENSITY),
-            clay: m(&MATERIAL_CLAY_WALL_M, &MATERIAL_CLAY_DENSITY),
-            glass: m(&MATERIAL_GLASS_WALL_M, &MATERIAL_GLASS_DENSITY),
-            cloth: m(&MATERIAL_CLOTH_WALL_M, &MATERIAL_CLOTH_DENSITY),
+            wood: m(&MATERIAL_WOOD_WALL_M, &MATERIAL_WOOD_DENSITY, &MATERIAL_WOOD_DEBRIS_RGB),
+            clay: m(&MATERIAL_CLAY_WALL_M, &MATERIAL_CLAY_DENSITY, &MATERIAL_CLAY_DEBRIS_RGB),
+            glass: m(&MATERIAL_GLASS_WALL_M, &MATERIAL_GLASS_DENSITY, &MATERIAL_GLASS_DEBRIS_RGB),
+            cloth: m(&MATERIAL_CLOTH_WALL_M, &MATERIAL_CLOTH_DENSITY, &MATERIAL_CLOTH_DEBRIS_RGB),
         }
     }
 }

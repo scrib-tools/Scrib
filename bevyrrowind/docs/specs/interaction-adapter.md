@@ -553,6 +553,13 @@ gone), `shell_pieces(half, class, &DebrisParams) -> Vec<ShellPiece>` as above; j
 thickness; long-axis ties go to the first of x, y, z. 11 tunables (`DebrisParams` + `ShellMaterial`, `Respawn`,
 `Presentation`; densities `Reference`). 5 exact tests `tests_debris.rs` (crate 8 by face, pot 5, sack 5, masses, names).
 
+**As built (IN1d2, 2026-11-27).** `mw_interaction_bevy/src/debris.rs`, added by `add_with_defs` (no host call):
+`DebrisSettings` (the 11 cut tunables + 4 new `mw.interact.material.<m>.debris_rgb` float3, `Guess`), `capture` as
+above (Aabb corners folded through each child's composed `Transform` below the `LiveRoot`, so no `GlobalTransform`
+propagation is needed; centre offset kept; first `AlphaMode::Opaque` surface), `dress` (`Update`). `ResidentFurniture`
+keeps an `Extent { scale, radius_m }` per placement. No feature gate: the root entry always enables `physics`.
+`mw_rpg_bevy` `apply_breaks` `.after(DebrisSystems::Spawn)`. 2 headless exact tests `tests_debris.rs`.
+
 Rows (one deliverable + test each, in order):
 
 - **IN41a1** core `material.rs` + tunables: exact table (each tag's def from defaults, a changed tunable reaches its

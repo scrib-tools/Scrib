@@ -29,9 +29,29 @@ struct Resident {
     /// A breakable's def without its furniture (indexed while sitting is off).
     bare: Option<Arc<InteractableDef>>,
     object: Frame,
+    /// Its model's extent (the debris fallback, `crate::debris`).
+    extent: Extent,
     owner: Entity,
     /// The sit switch when it was last (re-)inserted.
     sit: bool,
+}
+
+/// A resident placement's size, as the index knows it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Extent {
+    /// The placement's scale (its largest axis; Morrowind scales uniformly).
+    pub scale: f32,
+    /// The model's half diagonal at scale 1, m (`IndexedPlacement::radius` divided by the scale;
+    /// 0 without a model).
+    pub radius_m: f32,
+}
+
+impl Extent {
+    fn of(placement: &IndexedPlacement) -> Self {
+        let scale = placement.placement.transform.scale.max_element();
+        let radius_m = if scale > 0.0 { placement.radius / scale } else { 0.0 };
+        Self { scale, radius_m }
+    }
 }
 
 impl Resident {
@@ -63,6 +83,12 @@ impl ResidentFurniture {
     #[must_use]
     pub fn indexed(&self, placement: PlacementId) -> bool {
         self.0.get(&placement).is_some_and(|r| r.def(r.sit).is_some())
+    }
+
+    /// `placement`'s size when it is resident.
+    #[must_use]
+    pub fn extent(&self, placement: PlacementId) -> Option<Extent> {
+        self.0.get(&placement).map(|r| r.extent)
     }
 }
 
@@ -105,7 +131,8 @@ pub(crate) fn activated(world: &mut World, cx: &ActivateCx<'_>, placement: &Inde
     };
     let furniture = breakable.or(furniture);
     let sit = sit_on(world);
-    let resident = Resident { furniture, bare, object: frame_of(&p.transform), owner: cx.cell_entity, sit };
+    let extent = Extent::of(placement);
+    let resident = Resident { furniture, bare, object: frame_of(&p.transform), extent, owner: cx.cell_entity, sit };
     if let Some(def) = resident.def(sit) {
         let breaks = def.destructible.is_some();
         world.write_message(insert(p.id, &resident, def));

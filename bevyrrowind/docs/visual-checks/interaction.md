@@ -31,3 +31,10 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Known, not part of this check: no debris, no sound, no spilled contents yet (IN1c, IN38b3); chests, quest crates and decorative urns don't break.
 - Status: awaiting owner.
 
+
+### IN-1d: Debris of a broken crate, barrel or pot (`owner_launch.sh view "Seyda Neen"`; IN1c + IN1d1-d2)
+- Kind: game location (dev build), player mode, default flags, daytime, the crates and barrels by the docks, then a loose clay pot indoors (Arrille's Tradehouse). Proof in `last.log`: per first break of a base `interact: debris: mw_debris:<base> cut, N pieces (Bounds)` (`Radius` = no visuals were found: flat-coloured cubes, report it).
+- Do: face a crate, press `Delete`; then a barrel; then the pot. Stand 2-3 m away.
+- Ask (yes/no): (1) Does the crate burst into a handful of planks (about 8) wearing the crate's own texture, flying away from you and settling on the ground? (2) Do the pieces stay out of the ground and out of each other (no jitter, no pop at spawn)? (3) Does the pot break into thinner shards (about 5, no lid) in its own clay look? (4) Do the pieces shrink away within about ten seconds?
+- Known, not part of this check: pieces are boxes cut from the bounds (no authored chunks; packs may add some later), the texture is stretched over each box, no break sound or dust yet.
+- Status: awaiting owner.
