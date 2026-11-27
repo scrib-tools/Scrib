@@ -11,7 +11,8 @@
 //!   [`LogicalEnv::actor_position`] here answers for bodies only.
 //! - [`ViewsEnv`] (`sf_ai::PlayerViews` + `sf_ai::PromoteEnv`): the `in_view` frustum test on a
 //!   snapshot of the tick's player views ([`view_snapshot`]), each in its viewer's worldspace, and
-//!   the navmesh's nearest point for placing a promoted body.
+//!   the navmesh's nearest point for placing a promoted body, and the door fronts near a seen spot
+//!   as its approaches (`AI12f`: walk in through a door out of view).
 //!
 //! **Systems** (`FixedUpdate`, only while a `GameClock` exists: without one nothing enters the
 //! store and the walkers run as before):
@@ -78,6 +79,8 @@ use sf_nav_bevy::{NavCorridor, NavDoorStates, NavMeshes, NavQueries, NavWorldGra
 use sf_sky_bevy::GameClock;
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_world::{LinkId, Location, PlacementId, WorldspaceId};
+use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_world_bevy::ActiveWorldspace;
 
 use crate::directive_drive::DirectiveDrive;
@@ -258,7 +261,10 @@ pub fn body_radius_m(mover: &Mover) -> f32 {
 /// - `snap(at)`: `nav.nearest(at, HUMANOID, DEFAULT_EXTENT, filter)`; `None` with no navmesh or
 ///   no resident tile there (the actor waits).
 /// - `body_radius_m(actor)`: `body_radius` (the mover's [`body_radius_m`]).
-/// - `claim`, `approaches`: the trait defaults (`AI12`).
+/// - `approaches(at)` (`AI12f`): the `depart` points of `graph`'s `exits_from(at.worldspace)` (each
+///   door's front in that space) within `door_radius_m` of `at`, nearest first. Gap (named): a
+///   one-way link into the space has no exit there and is left out.
+/// - `claim`: the trait default.
 pub struct ViewsEnv<'a> {
     /// This tick's views ([`view_snapshot`]).
     pub views: &'a [WorldView],
@@ -269,6 +275,10 @@ pub struct ViewsEnv<'a> {
     /// The walkers' corridor filter (`QueryFilter::for_class(&mw_bake::nav::areas(), HUMANOID)`).
     pub filter: &'a QueryFilter,
     pub body_radius: &'a dyn Fn(ActorKey) -> f32,
+    /// `NavWorldGraph.0`, whose door fronts are the approaches; `None` = no approaches.
+    pub graph: Option<&'a WorldGraph>,
+    /// [`PromoteDoorSettings::radius_m`].
+    pub door_radius_m: f32,
 }
 
 impl PlayerViews for ViewsEnv<'_> {
@@ -290,8 +300,38 @@ impl PromoteEnv for ViewsEnv<'_> {
         Some(self.nav?.nearest(at, mw_bake::nav::HUMANOID, DEFAULT_EXTENT, self.filter)?.loc)
     }
 
+    fn approaches(&self, _actor: ActorKey, at: &Location, out: &mut Vec<Location>) {
+        let Some(graph) = self.graph else { return };
+        let dist = |l: &Location| at.pos.delta(l.pos).length();
+        let start = out.len();
+        out.extend(graph.exits_from(&at.worldspace).map(|e| &e.depart).filter(|d| dist(d) <= f64::from(self.door_radius_m)).cloned());
+        out[start..].sort_by(|a, b| dist(a).total_cmp(&dist(b)));
+    }
+
     fn body_radius_m(&self, actor: ActorKey) -> f32 {
         (self.body_radius)(actor)
+    }
+}
+
+/// `mw.ai.promote_door_radius_m`: [`PromoteDoorSettings::radius_m`].
+pub const PROMOTE_DOOR_RADIUS_M: Def<f32> = def!(float "mw.ai.promote_door_radius_m" = 30.0)
+    .range(5.0, 100.0)
+    .unit(Unit::Meters)
+    .help("How far from its seen spot a promoted actor may instead walk in through an unseen door front")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// Promotion's door approaches (`AI12f`), bound from [`PROMOTE_DOOR_RADIUS_M`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct PromoteDoorSettings {
+    pub radius_m: f32,
+}
+
+impl Default for PromoteDoorSettings {
+    fn default() -> Self {
+        Self { radius_m: PROMOTE_DOOR_RADIUS_M.default_value() }
     }
 }
 
@@ -396,7 +436,9 @@ pub fn add(app: &mut App) {
         .init_resource::<Tier0Tick>()
         .init_resource::<crate::bodiless::BodilessSpawns>()
         .init_resource::<sf_ai_bevy::AiBodilessStats>()
-        .add_systems(
+        .init_resource::<PromoteDoorSettings>();
+    let _door = app.add_tunable(&PROMOTE_DOOR_RADIUS_M).bind_resource(|s: &mut PromoteDoorSettings, v| s.radius_m = v);
+    app.add_systems(
             FixedUpdate,
             (
                 enter_tier0.after(AiAllocSystems::Allocate).before(AiLogicalSystems::Hold),
@@ -639,7 +681,7 @@ fn promote_tier0(
     mut t0: AiTierZero,
     world: Tier0World,
     time: Res<Time>,
-    views: (Query<&AiViewer>, Option<Res<InViewSettings>>, Option<Res<ActiveWorldspace>>),
+    views: (Query<&AiViewer>, Option<Res<InViewSettings>>, Option<Res<ActiveWorldspace>>, Option<Res<PromoteDoorSettings>>),
     meshes: Option<Res<NavMeshes>>,
     mut queries: Option<ResMut<NavQueries>>,
     mut tick: ResMut<Tier0Tick>,
@@ -676,12 +718,13 @@ fn promote_tier0(
             let nowhere = |_: PlacementId| None;
             let graph = world.graph.as_deref().map(|g| &g.0);
             let env = WorldGraphEnv::new(graph, &door, world.traverse(), &speed, &nowhere, &body);
-            let (viewers, settings, active) = &views;
+            let (viewers, settings, active, doors) = &views;
             // Dark (the tick after a skip): no views, so every body is placed where its state stands.
             let snapshot = if dark { Vec::new() } else { view_snapshot(viewers.iter(), active.as_ref().and_then(|a| a.0.as_ref())) };
             let rules = settings.as_ref().map_or_else(ViewRules::default, |s| s.rules);
             let nav = meshes.as_deref().map(|m| &*m.0);
-            let promote = ViewsEnv { views: &snapshot, rules, nav, filter, body_radius: &radius };
+            let door_radius_m = doors.as_ref().map_or_else(PromoteDoorSettings::default, |s| **s).radius_m;
+            let promote = ViewsEnv { views: &snapshot, rules, nav, filter, body_radius: &radius, graph, door_radius_m };
             if dark {
                 t0.promote_dark(world.clock.now, world.time_scale(), &env, &promote, &body)
             } else {

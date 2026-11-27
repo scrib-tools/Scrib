@@ -68,7 +68,7 @@ use sf_world::{IndexedPlacement, Level, Location, Partition, Placement, Placemen
 use sf_world_bevy::{ActiveWorldspace, PlacementSpawners, Streaming, WorldOverlay};
 
 use crate::in_view::{AiViewer, InViewSettings, ViewRules};
-use crate::logical::{Tier0World, ViewsEnv, WorldGraphEnv, default_radius_m, view_snapshot};
+use crate::logical::{PromoteDoorSettings, Tier0World, ViewsEnv, WorldGraphEnv, default_radius_m, view_snapshot};
 use crate::poses::ResidentActors;
 
 /// Follows and prunes the kept placements of `away` (module docs): `has_body` and `position` by
@@ -200,6 +200,7 @@ pub(crate) struct SpawnViews<'w, 's> {
     active: Option<Res<'w, ActiveWorldspace>>,
     meshes: Option<Res<'w, NavMeshes>>,
     promote: Option<Res<'w, AiPromoteSettings>>,
+    doors: Option<Res<'w, PromoteDoorSettings>>,
     filter: Local<'s, Option<QueryFilter>>,
     stats: Option<ResMut<'w, AiBodilessStats>>,
 }
@@ -253,7 +254,8 @@ pub(crate) fn follow_bodiless(
     let rules = views.settings.as_ref().map_or_else(ViewRules::default, |s| s.rules);
     let nav = views.meshes.as_deref().map(|m| &*m.0);
     let radius = |_: ActorKey| default_radius_m();
-    let promote = ViewsEnv { views: &snapshot, rules, nav, filter, body_radius: &radius };
+    let door_radius_m = views.doors.as_ref().map_or_else(PromoteDoorSettings::default, |s| **s).radius_m;
+    let promote = ViewsEnv { views: &snapshot, rules, nav, filter, body_radius: &radius, graph: world.graph(), door_radius_m };
     let active = |ws: &WorldspaceId, pos: WorldPos| {
         let cell = partition_of(ws)?.cell_of(pos);
         (scheduler.level(ws, cell) == Level::Active).then_some(cell)

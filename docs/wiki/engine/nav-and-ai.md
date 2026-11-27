@@ -133,7 +133,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `PromoteQueue` holds every actor granted tier 1/2 still tier 0 (pins, then nearest player, then key), tries at most
   `per_tick` a tick, a waiter retried after `retry_s` (skips free, so seen waiters never starve unseen ones);
   `resolve_promotion` places at `position_at(t)` snapped, else back along its route (`backtrack_step_m` up to
-  `backtrack_m`), else `PromoteEnv::approaches`, only where `PlayerViews::unseen`, else waits; a refused `Use` slot
+  `backtrack_m`), else `PromoteEnv::approaches` (the game's: door fronts `exits_from` the spot's worldspace within
+  `mw.ai.promote_door_radius_m`, nearest first, AI12f), only where `PlayerViews::unseen`, else waits; a refused `Use` slot
   claim stands it there. `demote(body, now)` = a fresh `LogicalState`; the allocator alone grants demotion.
   Shell (AI10c1, `sf_ai_bevy/src/logical.rs`; the game's systems above): `AiLogical` holds the states by key, and
   an actor is tier 0 in fact iff stored; its body carries `AiLogicalBody` (`demote_body`). FixedUpdate sets

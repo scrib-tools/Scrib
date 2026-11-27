@@ -450,6 +450,11 @@ worldspace-filtered view test, now shared) at `depart` or `arrive` with `body_ra
 away map, `AiLogical::demote` there. Refusals stay put and re-cross (`LinkCrossStats { moved, unmoved }`). Kept rotation
 unchanged (gap). Tests: `link_cross_tests.rs` (2, real `Streaming`), `cross_goto_tests.rs` seen-hold test.
 
+**As built (AI12f, 2026-11-27):** `ViewsEnv` gains `graph` (`NavWorldGraph.0`) and `door_radius_m`; `approaches(at)` = the
+`depart` of every `exits_from(at.worldspace)` within the radius, nearest first. Tunable `mw.ai.promote_door_radius_m`
+(`logical::PROMOTE_DOOR_RADIUS_M`, `PromoteDoorSettings`, in `walkers::TUNABLES`); both `promote_tier0` and `follow_bodiless`
+pass it. Test: `logical_tests::a_seen_spot_walks_in_through_an_unseen_door_front` (grid navmesh, real `resolve_promotion`).
+
 Followers keep vanilla's teleport with the player (`actionteleport.cpp` 82-108: within 800 units, not in combat with
 them, `stayoutside` respected) until AI38/MA9 walk them through; MA9 ports it.
 

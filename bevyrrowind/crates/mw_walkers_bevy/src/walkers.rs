@@ -1340,6 +1340,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &crate::directive_drive::TRAVEL_FINISH_S,
     &crate::directive_drive::TRAVEL_MAX_RANGE_M,
     &crate::directive_drive::TRAVEL_RETRY_S,
+    // AI12f: promotion's door approaches (`crate::logical`).
+    &crate::logical::PROMOTE_DOOR_RADIUS_M,
 ];
 
 /// Live wander feel values bound from [`TUNABLES`]; [`drive`] copies them into every

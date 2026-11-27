@@ -163,7 +163,7 @@ fn view() -> WorldView {
 fn views_see_the_frustum_in_their_own_space() {
     let views = [view()];
     let filter = QueryFilter::default();
-    let env = ViewsEnv { views: &views, rules: ViewRules::default(), nav: None, filter: &filter, body_radius: &radius };
+    let env = ViewsEnv { views: &views, rules: ViewRules::default(), nav: None, filter: &filter, body_radius: &radius, graph: None, door_radius_m: 30.0 };
     assert!(env.seen_by_any(&loc("e", 0.0, -10.0), 0.9), "in front, in range");
     assert!(env.unseen(&loc("e", 0.0, 10.0), 0.9), "behind");
     assert!(env.unseen(&loc("a", 0.0, -10.0), 0.9), "another worldspace");
@@ -186,7 +186,7 @@ fn snap_lands_on_the_navmesh() {
         .unwrap();
     let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
     let nav: &dyn NavBackend = &backend;
-    let env = ViewsEnv { views: &[], rules: ViewRules::default(), nav: Some(nav), filter: &filter, body_radius: &radius };
+    let env = ViewsEnv { views: &[], rules: ViewRules::default(), nav: Some(nav), filter: &filter, body_radius: &radius, graph: None, door_radius_m: 30.0 };
     let at = Location::new(ws.clone(), WorldPos::from_f64(DVec3::new(5.3, 0.8, 5.7)));
     let snapped = env.snap(&at).expect("on the mesh");
     assert_eq!(snapped.worldspace, ws);
@@ -195,6 +195,59 @@ fn snap_lands_on_the_navmesh() {
     assert!(env.snap(&Location::new(ws, WorldPos::from_f64(DVec3::new(100.0, 0.0, 100.0)))).is_none(), "off the mesh");
     let bare = ViewsEnv { nav: None, ..env };
     assert!(bare.snap(&at).is_none(), "no navmesh");
+}
+
+/// `AI12f`: a seen spot falls back to an unseen door front within the radius, nearest first.
+#[test]
+fn a_seen_spot_walks_in_through_an_unseen_door_front() {
+    let ws = WorldspaceId::new("e");
+    let mut backend = GridBackend::new(GridConfig { cell_size: 1.0, tile_cells: 40 }).unwrap();
+    let row = ".".repeat(40);
+    let rows: Vec<&str> = (0..70).map(|_| row.as_str()).collect();
+    backend
+        .insert_rows(&ws, mw_bake::nav::HUMANOID, 0.5, &rows, |c| {
+            (c == '.').then_some(GridCell::new(0.0, mw_bake::nav::GROUND, PolyFlags::WALK))
+        })
+        .unwrap();
+    let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
+    let nav: &dyn NavBackend = &backend;
+    // The viewer at (20, 30) looks down -Z: the spot 5 m ahead is seen, z > 30 is behind it.
+    let eye = WorldPos::from_f64(DVec3::new(20.0, 1.6, 30.0));
+    let views = [WorldView { worldspace: ws.clone(), view: View { eye, rotation: Quat::IDENTITY, fov_y: 1.0, aspect: 1.5 } }];
+    let doors = |fronts: &[Location]| {
+        let links: Vec<DoorLink> =
+            (0u32..).zip(fronts).map(|(i, f)| DoorLink { a: end(f), b: end(&loc("a", f64::from(i), 0.0)), two_way: true }).collect();
+        let approach = |e: &LinkEnd| Some(Location::new(e.worldspace.clone(), e.frame.pos));
+        WorldGraph::build(&links, approach, |_: &DoorLink| LinkFlags::empty())
+    };
+    let spot = loc("e", 20.0, 25.0);
+    let state = sf_ai::LogicalState::new(spot.clone(), GameInstant::default());
+    let logical = WorldGraphEnv::new(None, &open, traverse(), &speed, &none_at, &no_body);
+    let resolve = |graph: &WorldGraph| {
+        let env = ViewsEnv { views: &views, rules: ViewRules::default(), nav: Some(nav), filter: &filter, body_radius: &radius, graph: Some(graph), door_radius_m: 30.0 };
+        assert!(env.seen_by_any(&spot, 0.9), "the spot is seen");
+        sf_ai::resolve_promotion(ACTOR, &state, GameInstant::default(), 1.0, &logical, &env, &sf_ai::PromoteConfig::default())
+    };
+
+    // Unseen front 10 m behind the viewer, a seen one 5 m off: the unseen one, entered from it.
+    let (behind, ahead) = (loc("e", 20.0, 35.0), loc("e", 23.0, 21.0));
+    let sf_ai::Resolve::Place(p) = resolve(&doors(&[ahead.clone(), behind.clone()])) else { panic!("placed at the door") };
+    assert_eq!(p.entered_from, sf_ai::EnteredFrom::Approach);
+    assert!(p.at.pos.delta(behind.pos).length() < 1.0, "{p:?}");
+    // Both fronts seen: waits.
+    assert_eq!(resolve(&doors(&[ahead, loc("e", 17.0, 20.0)])), sf_ai::Resolve::Wait);
+    // The only unseen front 40 m away, past the 30 m radius: waits.
+    assert_eq!(resolve(&doors(&[loc("e", 20.0, 65.0)])), sf_ai::Resolve::Wait);
+    // Nearest first: two unseen fronts, the nearer wins.
+    let env = ViewsEnv { views: &views, rules: ViewRules::default(), nav: Some(nav), filter: &filter, body_radius: &radius, graph: None, door_radius_m: 30.0 };
+    let graph = doors(&[loc("e", 20.0, 50.0), behind.clone()]);
+    let mut out = Vec::new();
+    ViewsEnv { graph: Some(&graph), ..env }.approaches(ACTOR, &spot, &mut out);
+    assert_eq!(out.len(), 2);
+    assert_near(&out[0], &behind);
+    let mut none = Vec::new();
+    env.approaches(ACTOR, &spot, &mut none);
+    assert!(none.is_empty(), "no graph, no approaches");
 }
 
 // --- In the game (AI10c2b): the systems on the walkers' fixed-tick harness ---------------------
