@@ -25,8 +25,15 @@ look-pitch steering at the surface, the Athletics speed formula, instant breath 
   and held bits for `Jump` and `Sneak` (`:160-176`); `intent()` builds `desired_velocity` from the 2D stick with
   **Y = 0** and the land gaits (`step.rs:1041-1061`); with no stick `rest()` gives zero (`:1066`, dispatch `:543-547`).
   Phases are `Grounded, Coyote, AirRising, AirFalling, Landed` (`rule.rs:202-208`), so a swimmer (never grounded)
-  matches `air.fall` (`base_rules.ron:12-18`, states `[AirRising, AirFalling]`); `Jump` needs `Grounded`/`Coyote`
-  (`base_rules.ron` `air.jump`; `step.rs:409`); `Sneak` held sets `Mode::Sneak` (`step.rs:907-916`) and gait `Sneak`.
+  matches `air.fall` (`base_rules.ron:12-18`, states `[AirRising, AirFalling]`; the mover zeroes a swimmer's
+  `vertical_speed`, `mover.rs:1110`, so it reads as `AirFalling`); `Jump` needs `Grounded`/`Coyote` (`base_rules.ron`
+  `air.jump`), and a Jump press while neither goes to the **air jump buffer, not the latch** (`step.rs:409`), so
+  no Jump-class rule can start from water today; `air.jump` ends only on `Touchdown` (`base_rules.ron:27`), which a
+  body that jumps into water never gets; `Sneak` held sets `Mode::Sneak` (`step.rs:908-916`) and gait `Sneak`, and
+  the input layer can make Sneak a toggle (`press = "toggle"`, `mw_player_bevy/src/tests.rs:318-323`).
+- Warps: a Warp move places the body outside the mover (`sf_action_bevy/src/lib.rs:505-507`, `place_warped`
+  `:440-467`) and the Sense counts a traversing body as grounded (`:341`); the mover's `Free::of` picks `Swim` before
+  `Traversal` (`mover.rs:487-494`).
 - Graph: parameter `swimming` and the swim states exist (`mw_graphs/src/build.rs:101`, `:239-249`, gate `:444-445`);
   the player's feed sets `on_ground`/`jumping` and never `swimming` (`mw_player_bevy/src/avatar.rs:316-321`).
 - Stats/effects hooks: `sf_stats_bevy::StatCommand::new(owner, CauseKind, ops)` (`sf_stats_bevy/src/lib.rs:82-91`),
@@ -90,11 +97,20 @@ classic Athletics formula.
 ### Steering and the dive (SW-4, SW-5, `sf_action`)
 
 - `Sense::swim: Option<SwimSense>`, `SwimSense { below_top: f32 }` (metres the feet are under the swim top, >= 0), filled
-  by `sf_action_bevy` from `body.loco.mode` (`Swim { surface }` -> `below_top = (surface - swim_depth).max(0.0)`).
+  by `sf_action_bevy` from `body.loco.mode` (`Swim { surface }` -> `below_top = (surface - swim_depth).max(0.0)`),
+  **none while `loco.traversing`** (a warp owns the body; it already senses as grounded, `lib.rs:341`).
 - `Phase::Swimming` (true while `swim` is some); `AirRising`/`AirFalling` and `Coyote` are false while swimming, so
-  `air.fall` and `air.jump` never start in water. New base rule `loco.swim` (`category: Locomotion`, `states:
-  [Swimming]`, slots `["loco.move"]`: the graph picks the swim clips from its `swimming` parameter, SW-6).
+  `air.fall` and `air.jump` never start in water. New base rule `loco.swim` (`kind: Locomotion`, `category:
+  Locomotion`, `states: [Swimming]`, slots `["loco.move"]`: the graph picks the swim clips from its `swimming`
+  parameter, SW-6). `air.fall` lapses on its own when swimming starts (automatic, its entry fails, `step.rs:466`);
+  `air.jump` is class-started and ends only on `Touchdown`, so **`ExitOn::Touchdown` also fires the tick swimming
+  starts** (a water landing is a touchdown; `Landed` stays false, so no landing band plays).
+- A Jump press while swimming is **latched like a grounded one** (the air jump buffer, `step.rs:409`, is for
+  `!grounded && !coyote && !swimming`), so Jump-class rules with `Swimming` in their states can start (SW-10).
 - While swimming `update_mode` never gives `Mode::Sneak` (Sneak held is the dive key); sprint stays (the fast stroke).
+- A sneak **toggle** (input layer) is cleared when the player starts swimming (`mw_player_bevy`, SW-5b), so a
+  toggled sneak never dives on its own; in water the key then acts as a held dive key, and the toggle starts fresh on
+  land.
 - `intent()` in water: the stick's direction as on land; when `below_top > move.swim.pitch_below_m` the stick's
   forward axis is rotated by `command.view.pitch` (look down + forward = deeper), at the top it stays flat (modern: no
   accidental dive at the surface; the classic seam is pitch steering everywhere). Then a vertical term
@@ -103,6 +119,8 @@ classic Athletics formula.
   then applies the swim scale (SW-3).
 - Bindings unchanged: Jump (Space / pad South) and Sneak (Left Ctrl / left stick click) are the free camera's up and
   down keys already (`mw_controls_bevy/src/lib.rs:371-398`). Net-ready: no `Command` change.
+- Cost: a held Jump runs the context probe every tick (`sf_action_bevy/src/lib.rs:333-338` probes on press or hold),
+  so a rising swimmer pays one `ObstacleAhead` probe per tick, as a held Jump on land does today; accepted.
 
 ### Breath and drowning (SW-7 rule, SW-8 system)
 
@@ -111,35 +129,57 @@ Pure rule `sf_water::breath` (Bevy-free, beside `swim`):
 ```rust
 pub struct BreathParams { pub hold_s: f32, pub refill_s: f32, pub damage_per_s: f32, pub submerged_fraction: f32 }
 pub struct Breath { pub left_s: f32 }                          // full = hold_s
-pub struct BreathInput { pub submerged: bool, pub water_breathing: bool, pub knocked_out: bool }
+pub struct BreathInput { pub submerged: bool, pub water_breathing: bool, pub knocked_out_in_water: bool }
 pub fn submerged(immersion: &Immersion, height: f32, p: &BreathParams) -> bool  // depth >= fraction x height
 pub fn step(b: &mut Breath, input: BreathInput, p: &BreathParams, dt: f32) -> f32 // health damage this tick
 ```
 
-- Submerged without water breathing: `left_s` counts down; at 0 the step returns `damage_per_s x dt` per tick.
-  Knocked out while submerged: `left_s = 0` at once (OpenMW). Water breathing: no countdown (the timer refills).
+- Submerged without water breathing: `left_s` counts down, clamped at 0; **the tick it reaches 0** the step returns
+  `damage_per_s x dt`, and every tick after (OpenMW `actors.cpp:1022-1036`: `timeLeft` clamped, damage when it is 0).
+- Knocked out with the **feet** under the surface (`immersion.depth > 0`, not the submerged test: OpenMW's
+  `isUnderwater(position)` at `actors.cpp:1011-1013`) and no water breathing: `left_s = 0` and damage the same tick.
+  Water breathing: no countdown (the timer refills). Gate as OpenMW: the summed magnitude `> 0`
+  (`actors.cpp:1015`, `== 0` drowns); our effects roll the record's min/max as OpenMW's `roll` does
+  (`spelleffects.cpp:47-54, 1355`), so a no-magnitude effect reads what its record stores, the same field OpenMW reads.
 - Not submerged (or breathing water): `left_s` rises by `hold_s / refill_s x dt` (`refill_s = 0`: full at once, the
   classic rule). No damage.
 - `hold_s` changed live (a mod layer): `left_s` is clamped to it.
 
 Game system `mw_environment_bevy/src/breath.rs` (`FixedUpdate`, after `swim`/`swim_bodies`): every non-flying
-`ActionBody` or `Mover` with `Stats` gets a `Breath` component the first tick it is submerged (removed when full and
-dry, so the query stays small); immersion from the same capsule as `swim.rs` (`capsule`, `:64`); water breathing =
-`Effects` magnitude of effect 0 > 0; damage sent as one `StatCommand { owner: stats.owner, cause: Rules, ops: [health
-damage] }` per tick with damage. The adapter puts `fHoldBreathTime` -> `swim.breath.hold_s`, `fSuffocationDamage` ->
+`ActionBody` or `Mover` with `Stats` **that is the player or an NPC** gets a `Breath` component the first tick it is
+submerged (removed when full and dry, so the query stays small). **Creatures never drown** (OpenMW calls
+`updateDrowning` only for `isNpc()` actors, `actors.cpp:1663-1667`; the player is an NPC there); SW-8 tells them apart
+by the reference's record kind (NPC_ vs CREA) as the actor spawn already knows it (the builder names the component it
+reads). Immersion from the same capsule as `swim.rs` (`capsule`, `:64`); water breathing = `Effects` summed magnitude
+of effect 0 (`WaterBreathing`) > 0; damage sent as one `StatCommand::new(stats.owner, CauseKind::Rules,
+vec![StatOp::PoolAdjust { pool: health, delta: -damage, below_zero: false, above_max: false }])` per tick with damage
+(OpenMW `health.setCurrent(current - d)`, `actors.cpp:1035-1037`, clamps at 0 the same way; `health` = the table's
+index of the game's health pool). The adapter puts `fHoldBreathTime` -> `swim.breath.hold_s`, `fSuffocationDamage` ->
 `swim.breath.damage_per_s`, `1 / fSwimHeightScale` -> `swim.breath.submerged_fraction` on the `Mod` layer (the pattern
-of `swim.rs:49-52`). Who never drowns (creatures that live in water) is read from the OpenMW rule at build time (SW-V
-checks `actors.cpp:989-1051` for the creature case). Drown sound and the player's hit overlay: later rows (audio, HUD).
+of `swim.rs:49-52`). God mode (OpenMW exempts the player, `:1028`): the dev god toggle, if any, gates the damage;
+none built today. NPC `AiBreathe` (stacked under half breath, `:1003-1008`) is the NPC lane's hook; SW-2's idle rise
+covers most of it. Drown sound and the player's hit overlay: later rows (audio, HUD).
 
 ### Climbing out (SW-10)
 
-A traversal rule `traverse.swim.climb_out` in `traversal_rules.ron`: `classes: [Jump, Up]`, `need_forward: true`,
-`states: [Swimming]`, probe `Obstacle(classes: [Mantle], height: (0.75, 1.4))` (in capsule heights from the feet: a
-swimmer's feet are `0.75 h` under the surface, so a lip from level with the water to ~1.2 m above it for a 1.8 m
-capsule), owner `Warp(target: LedgeTop(inset: 0.4), ...)` and slot `traverse.mantle.high` (the high mantle's clip:
-Morrowind has no climb-out clip; a dedicated clip is an animation-lane follow-up). The context probe already runs on a
-Jump press (`sf_action_bevy/src/lib.rs:333-338`); `swim_bodies` must leave a body alone while `loco.traversing` (a warp
-owns it), and the warp ends in `Ground` on the ledge, where the swim rule finds it dry.
+A traversal rule `traverse.swim.climb_out` in `traversal_rules.ron`, the high mantle's entry and owner with the
+swimming state: `kind: Traversal`, `category: Traversal`, `rank: 195`, slot `traverse.mantle.high` (Morrowind has no
+climb-out clip; a dedicated clip is an animation-lane follow-up), `owner: Warp(target: LedgeTop(inset: 0.4), profile:
+Linear, refuse_ratio: 0.5, steer: false, stand: Some(1.17))`, entry `classes: [Jump, Up]`, `need_forward: true`,
+`modes: [Normal, FreeRun]`, `states: [Swimming]`, `speed: Some((0.0, 12.0))`, probe `Obstacle(classes: [Mantle],
+height: (0.75, 1.25))`, `exits: [(on: End, to: Loco)]`, `steer: false`, `redo_ticks: 12`. Band in capsule heights from
+the feet: a swimmer at its top has its feet `0.75 h` under the surface, so the lip runs from level with the water to
+`0.5 h` (0.9 m for a 1.8 m capsule) above it; above `1.25 h` the clip's 2.14 m rise at `stand` would be stretched (the
+high mantle stops there too), and the probe classes faces over `1.5 h` as `Climb` anyway (`context.rs:485-488`).
+Warp correction at the band's low end, estimated from the high mantle's numbers (root 2.14 m up and 1.8 m on at
+`stand`, capsule at the face ~0.7 m from the lip): `|(0.7 - 1.8, 1.35 - 2.14)| / 2.8 ~ 0.48`, under `refuse_ratio`
+0.5; SW-10's test prints the measured ratio at both ends (a refusal there narrows the band, not the ratio).
+The context probe already runs on a Jump press (`sf_action_bevy/src/lib.rs:333-338`) and the press is latched in water
+(SW-4). **`swim_bodies` does not skip traversing bodies:** the mover is skipped during a warp (`lib.rs:505-507`), so the
+mode is unused while it plays, and the water rule switches the body to `Ground` on its own as the warp lifts it out
+(below `swim.exit_fraction`); a mode frozen at `Swim` would instead run the first post-warp mover step as `Free::Swim`
+(it wins over `Traversal`, `mover.rs:487-494`) against a stale surface. The same holds in reverse: a vault that drops
+into the sea ends in `Swim`.
 
 ### Animation hook (SW-6)
 
@@ -181,7 +221,7 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
 
 - **SW-1** log on real changes only, `mw_environment_bevy/src/swim.rs`: a pure `transition(from, to) -> Option<bool>`
   (`Some(true)` starts, `Some(false)` stops, `None` for Swim -> Swim and the rest) used by `swim_bodies`. Test
-  (`swim.rs` tests): `Swim{1.0} -> Swim{1.1}` None, `Ground -> Swim` Some(true), `Swim -> Ground` Some(false),
+  (`swim_tests.rs`): `Swim{1.0} -> Swim{1.1}` None, `Ground -> Swim` Some(true), `Swim -> Ground` Some(false),
   `Ground -> Ground` None.
 - **SW-2** surface return, `sf_controller/src/mover.rs` (+ `tests.rs`): `MoverParams::swim_rise`, `move.swim.rise_mps`.
   Test `idle_swimmers_rise_to_the_top`: a swimmer 2 m under its top (flat water, no floor near) with zero intent
@@ -189,31 +229,46 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
   sinks to the bed (the existing `swimmers_stop_at_the_surface_and_the_bottom` stays green).
 - **SW-3** swim speed, `mover.rs` (+ tests): `MoverParams::swim_speed_scale`, `move.swim.speed_scale`. Test: a run
   intent of 4 m/s in `Swim` settles at 2.0 +- 0.05 m/s; the same intent in `Ground` at 4.0 (unchanged); current still
-  added unscaled (1 m/s current + zero intent = 1 m/s).
-- **SW-4** swimming phase, `sf_action` (`step.rs` `Sense`, `rule.rs` `Phase`, `base_rules.ron` `loco.swim`) +
-  `sf_action_bevy/src/lib.rs` (fill `Sense::swim`). Tests (sf_action step tests): a swimming sense runs `loco.swim`,
-  never `air.fall`; a Jump press is refused; Sneak held gives a gait other than `Sneak`; an action-body app test: a
-  body in `Swim` gets `Sense::swim` with `below_top` = `surface - swim_depth`.
+  added unscaled (1 m/s current + zero intent = 1 m/s of feet displacement: the current goes into the step's
+  displacement, `mover.rs:742-743`, not into `motion.velocity`). The existing
+  `swimmers_stop_at_the_surface_and_the_bottom` (`tests.rs:1084`) asserts `z > 2.0` after 6 s at 0.5 m/s forward:
+  with the scale it travels 1.5 m, so that test sets `swim_speed_scale: 1.0` (it tests the clamps, not the speed).
+- **SW-4** swimming phase, `sf_action` (`step.rs` `Sense`/`Facts`/`body_edges`/the Jump latch at `:409`, `rule.rs`
+  `Phase`, `ExitOn::Touchdown` at `step.rs:460`, `base_rules.ron` `loco.swim`) + `sf_action_bevy/src/lib.rs` (fill
+  `Sense::swim`, none while traversing). Tests (sf_action step tests): a swimming sense runs `loco.swim`, never
+  `air.fall`; a body in `air.jump` whose sense turns swimming ends `air.jump` that tick and runs `loco.swim` (no
+  landing band); a Jump press while swimming is latched (not in `timers.jump_pressed`) and starts no `air.jump`; a
+  body that walks off a ledge straight into water has no `Coyote` (no jump); Sneak held gives a gait other than
+  `Sneak`; an action-body app test: a body in `Swim` gets `Sense::swim` with `below_top` = `surface - swim_depth`, and
+  none while `traversing`.
 - **SW-5** dive and pitch steering, `sf_action/src/step.rs` `intent()` + tunables. Tests: at the top, Sneak held and no
   stick -> `y < 0`, horizontal 0; at the top, view pitch -45 deg + forward stick -> `y == 0`; 1 m under the top, same
   input -> `y / horizontal = -1 +- 1e-3`; Jump + Sneak held -> `y == 0`; on land nothing changes (existing tests).
+- **SW-5b** sneak toggle off in water, `mw_player_bevy` (the toggle's owner; `tests.rs:318` harness): the player's
+  sneak toggle clears on the tick its body starts swimming. Test: toggle on, body enters `Swim` -> the command's Sneak
+  bit is up the next tick; a Ctrl press in water holds it only while held (dive), and on land the toggle works as
+  before.
 - **SW-6** graph hook, `mw_player_bevy/src/avatar.rs` (+ `tests_avatar.rs`): `swimming` set from the mode. Test: the
   player's graph reads `swimming == true` the tick its body is in `Swim`, false back on `Ground`.
 - **SW-7** breath rule, `sf_water/src/breath.rs` + `breath_tests.rs` + `lib.rs` mod/TUNABLES. Exact tests: hold 20 s at
-  60 Hz: no damage for 1200 ticks, tick 1201 returns `3 / 60`; refill 2 s from 0: full after 120 ticks, half after 60;
-  refill 0: full in one tick; water breathing submerged: no countdown, no damage; knocked out submerged: 0 at once;
-  `submerged`: depth 1.98 of a 1.8 m capsule at 1.1 -> true, 1.97 -> false; `hold_s` lowered below `left_s` clamps.
+  `dt = 1/64` s (binary-exact, so tick counts are exact in f32): no damage for 1279 ticks, tick 1280 (where `left_s`
+  reaches 0) returns `3 / 64`, every later tick too; refill 2 s from 0: full after 128 ticks, half after 64; refill 0:
+  full in one tick; water breathing submerged: no countdown, no damage; knocked out with the feet in water (not
+  submerged): `left_s` 0 and `3 / 64` that tick; `submerged`: depth 2.0 of a 1.8 m capsule at 1.1 -> true, 1.95 ->
+  false (clear of the f32 edge at 1.98); `hold_s` lowered below `left_s` clamps.
 - **SW-8** breath system, `mw_environment_bevy/src/breath.rs` (+ `lib`/`water::add` wiring, manifest: `sf_stats_bevy`,
   `sf_effects_bevy`, `mw_effects` if not reachable already; `deny`, `hakari`, `bevy_variants`). Test (headless, the
   float/swim test water): an action body with `Stats` (health 100) held 3 m under a lake loses `3 x (t - 20)` health
-  (+- one tick) by `t = 25 s`, none before 20 s; with a running Water Breathing effect none; lifted out it refills and
-  its `Breath` is removed when full; the GMSTs land on the `Mod` layer when the records have them.
+  (+- one tick) by `t = 25 s`, none before 20 s; with a running Water Breathing effect none; a creature body held the
+  same way gets no `Breath` and loses nothing; lifted out it refills and its `Breath` is removed when full; the GMSTs
+  land on the `Mod` layer when the records have them.
 - **SW-9** breath bar, `mw_player_bevy/src/hud.rs` (+ test): shown iff the player's `Breath.left_s < hold_s`, fill =
   share left. Test: hidden dry, shown at 50 % with fill 0.5, hidden again when full. Look: owner check in SW-11.
-- **SW-10** climb out, `sf_action/src/traversal_rules.ron` + `mw_environment_bevy/src/swim.rs` (skip `traversing`).
-  Test (`sf_action_bevy` headless traversal harness): a swimmer at a quay whose top is 0.5 m above the water presses
-  Jump facing it -> `traverse.swim.climb_out` starts and the feet end on the top; a quay 1.5 m above the water is
-  refused (out of band); `swim_bodies` leaves a traversing body's mode alone.
+- **SW-10** climb out, `sf_action/src/traversal_rules.ron` (after SW-4's latch). Test (`sf_action_bevy` headless
+  traversal harness, water from a test `Swim` driver like `swim_bodies`): a swimmer at its top at a quay whose top is
+  0.5 m above the water presses Jump facing it -> `traverse.swim.climb_out` starts, the feet end on the top and the
+  body is in `Ground` the tick after the warp ends; a quay at the water level also climbs; a quay 1.5 m above the water
+  starts nothing (probe class `Climb`); prints the warp correction ratio at both band ends (measurement, not a limit).
 - **SW-11** owner check WA-18 (`visual-checks/terrain-water.md` + index line, QUESTIONS.md): after SW-1..SW-10, a
   Seyda Neen sea scene: dive (Ctrl), rise (Space), let go (floats up), swim clips, breath bar, drown, climb onto the
   dock. Reachability first (CONTRIBUTING loop rule): a headless test over the real cell (records present, else skip)
@@ -229,4 +284,17 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
 
 Drown sound loop and hit overlay; Water Walking (walk on the surface); a climb-out clip; swim attitude from the view;
 NPC resurfacing AI (NPC lane); slaughterfish on `Swim` instead of the `Fly` scaffold (NPC lane,
-`mw_walkers_bevy/src/walkers.rs:444-454`); fall damage none on a water landing (when fall damage exists).
+`mw_walkers_bevy/src/walkers.rs:444-454`; they must get `swim_rise = 0` or SW-2 floats them to the surface); fall
+damage none on a water landing (when fall damage exists); Use while swimming (OpenMW allows it; base rule `activate`
+needs `Grounded`, `base_rules.ron:53`: interaction lane).
+
+## Review (SW-V, 2026-11-27)
+
+Adversarial pass against code and OpenMW @4337f4cd (`actors.cpp`, `activespells.cpp`, `spelleffects.cpp` read in
+full around the cited lines). Fixed here: a Jump press in water went to the air jump buffer, so no climb-out could
+start (SW-4 latch); `air.jump` never ended after a jump into water (Touchdown on water entry); the `swim_bodies` skip
+of traversing bodies would have frozen `Swim` through the warp (dropped); the climb-out entry lacked the fields the
+traversal rules carry and used a band past the high mantle's (now `(0.75, 1.25)`); creatures never drown (OpenMW
+`isNpc()` gate); knocked-out drowning keys on the feet, not the head; the damage op is `PoolAdjust`; SW-3 breaks the
+existing clamp test's distance; SW-7's tick counts were f32-fragile (dt 1/64); a sneak toggle would dive forever
+(SW-5b). Checked and kept: every other `path:line` above, the Swim clamp, the current path, the graph params.
