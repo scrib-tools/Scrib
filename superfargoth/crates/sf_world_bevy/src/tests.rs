@@ -1496,3 +1496,112 @@ fn spawn_into_refusals_change_nothing() {
     }
     unchanged(&mut app, CELL_A, walker("late", IN_A_X), "a stage of A in flight");
 }
+
+// -- taking one placement out of a loaded cell (`AI12e1`) -----------------------------------
+
+/// [`Streaming::despawn_from`] the way a game's exclusive system calls it.
+fn despawn_from(app: &mut App, cell: IVec3, id: PlacementId, entity: Entity) -> Option<IndexedPlacement> {
+    let spawners = app.world().resource::<PlacementSpawners>().clone();
+    app.world_mut()
+        .resource_scope(|world, mut streaming: Mut<Streaming>| streaming.despawn_from(world, &spawners, &ws(), cell, id, entity))
+}
+
+/// A `spawn_into` body leaves its Active cell: off the list, deactivated once (not a discard),
+/// the body and its own batch despawned; the cell's deactivation and unload never touch it again.
+/// A load-time body leaves its load batch, whose other member stays.
+#[test]
+fn despawn_from_lists_out_deactivates_once_and_despawns() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, visual, gameplay) = two_cells(dir.path(), StreamingConfig::default(), BORDER_X, BORDER_X);
+    app.init_resource::<Discards>();
+    assert_eq!(level_of(&app, CELL_B), Level::Active);
+    let p = walker("walker", IN_B_X);
+    let id = p.placement.id;
+    assert!(spawn_into(&mut app, CELL_B, p.clone()).is_some());
+    let body = body_of(&mut app, id);
+    let batch = app.world().get::<ChildOf>(body).unwrap().parent();
+    let before = app.world().resource::<Streaming>().stats().entities_despawned;
+
+    assert_eq!(despawn_from(&mut app, CELL_B, id, body), Some(p));
+    assert!(!active_ids(&app, CELL_B).unwrap().contains(&id), "off B's Active list");
+    assert_eq!(deactivated(&app), [(id, CELL_B)], "deactivated once");
+    assert_eq!(app.world().resource::<Discards>().0, 0, "not a discard");
+    assert!(app.world().get_entity(body).is_err() && app.world().get_entity(batch).is_err(), "body and its batch gone");
+    assert_eq!(app.world().resource::<Streaming>().stats().entities_despawned - before, 2);
+    assert_eq!(despawn_from(&mut app, CELL_B, id, body), None, "a second call finds nothing");
+
+    let (item, crate_) = item_and_crate();
+    let item_body = body_of(&mut app, item);
+    let load_batch = app.world().get::<ChildOf>(item_body).unwrap().parent();
+    let shared = app.world().get::<Children>(load_batch).is_some_and(|c| c.len() > 1);
+    assert_eq!(despawn_from(&mut app, CELL_A, item, item_body).map(|p| p.placement.id), Some(item));
+    assert!(app.world().get_entity(item_body).is_err());
+    assert_eq!(app.world().get_entity(load_batch).is_ok(), shared, "a shared load batch stays, a lone one goes");
+    assert_eq!(tagged(&mut app, crate_).len(), 1, "A's other placement untouched");
+
+    move_anchor(&mut app, gameplay, AWAY_X);
+    assert_eq!((level_of(&app, CELL_A), level_of(&app, CELL_B)), (Level::Near, Level::Near));
+    let once = |app: &App, id| deactivated(app).iter().filter(|c| c.0 == id).count();
+    assert_eq!((once(&app, id), once(&app, item), once(&app, crate_)), (1, 1, 1), "no second deactivate");
+    move_anchor(&mut app, visual, AWAY_X);
+    assert_eq!((once(&app, id), once(&app, item)), (1, 1));
+}
+
+/// Refusals change nothing: an unloaded or Near-only cell, an id the list does not hold, an
+/// entity outside the cell, a stage of the cell in flight.
+#[test]
+fn despawn_from_refusals_change_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = StreamingConfig { placements_per_item: 1, ..StreamingConfig::default() };
+    config.scheduler.budgets.deactivate_ms = 1e-9;
+    let (mut app, _, gameplay) = two_cells(dir.path(), config, BORDER_X, BORDER_X);
+    let (item, crate_) = item_and_crate();
+    let item_body = body_of(&mut app, item);
+    let unchanged = |app: &mut App, cell: IVec3, id: PlacementId, entity: Entity, why: &str| {
+        let (entities, list, calls) = (entity_count(app), active_ids(app, cell), deactivated(app).len());
+        assert_eq!(despawn_from(app, cell, id, entity), None, "{why}");
+        assert_eq!((entity_count(app), active_ids(app, cell), deactivated(app).len()), (entities, list, calls), "{why}: nothing changed");
+    };
+
+    unchanged(&mut app, IVec3::new(50, 0, 50), item, item_body, "cell not resident");
+    unchanged(&mut app, CELL_B, item, item_body, "B's list does not hold A's item");
+    unchanged(&mut app, CELL_A, PlacementId::from_key("test", b"nobody"), item_body, "id not listed");
+    unchanged(&mut app, CELL_A, item, gameplay, "the entity is not under A's near group");
+    let crate_body = body_of(&mut app, crate_);
+    let child = app.world_mut().spawn((Transform::IDENTITY, ChildOf(crate_body))).id();
+    unchanged(&mut app, CELL_A, crate_, child, "a child of the body, not its root");
+
+    app.world_mut().entity_mut(gameplay).insert(to_grid(at_x(IN_B_X)));
+    let running = |app: &App| {
+        app.world()
+            .resource::<Streaming>()
+            .scheduler()
+            .requests()
+            .any(|r| r.cell == CELL_A && r.stage == sf_world::Stage::Deactivate && r.running)
+    };
+    let mut frames = 0;
+    while !running(&app) {
+        app.update();
+        frames += 1;
+        assert!(frames < 500, "A's deactivation never started");
+    }
+    let (entities, calls) = (entity_count(&mut app), deactivated(&app).len());
+    assert_eq!(despawn_from(&mut app, CELL_A, item, item_body), None, "a stage of A in flight");
+    assert_eq!((entity_count(&mut app), deactivated(&app).len()), (entities, calls));
+}
+
+/// A Near-only cell has no Active list to take a placement out of.
+#[test]
+fn despawn_from_a_near_cell_refuses() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _, _) = two_cells(dir.path(), StreamingConfig::default(), IN_A_X, BORDER_X);
+    assert_eq!(level_of(&app, CELL_B), Level::Near);
+    let p = walker("walker", IN_B_X);
+    let id = p.placement.id;
+    assert!(spawn_into(&mut app, CELL_B, p).is_some());
+    let body = body_of(&mut app, id);
+    let entities = entity_count(&mut app);
+    assert_eq!(despawn_from(&mut app, CELL_B, id, body), None);
+    assert!(app.world().get_entity(body).is_ok());
+    assert_eq!(entity_count(&mut app), entities);
+}

@@ -437,6 +437,12 @@ runs `leg_operators(&legs[0])`; the game's `OpRunner` gained `active_link`/`feed
 the runner's `Done`). `walkers::record_opens_doors` = OpenMW `canOpenDoors` (leveled picks resolved; recipes and unknown
 records open). New stat `goto_crossings`. Tests: `cross_goto_tests.rs` (3).
 
+**As built (AI12e1, 2026-11-27):** `Streaming::despawn_from(world, spawners, ws, cell, id, entity) -> Option<IndexedPlacement>`
+(`sf_world_bevy` stream.rs): the caller passes the body root (the runtime keeps no id-to-entity map; it must sit under the
+cell's near group or one of its batches) and gets back the entry that left the Active list; a batch the body leaves empty
+despawns with it. Refuses also for a Near-only cell (no list). Tests: `tests.rs` `despawn_from_*` (3); the covered-id
+refusal is checked in code, not by a test (needs a scene fixture with an Active cell).
+
 Followers keep vanilla's teleport with the player (`actionteleport.cpp` 82-108: within 800 units, not in combat with
 them, `stayoutside` respected) until AI38/MA9 walk them through; MA9 ports it.
 
