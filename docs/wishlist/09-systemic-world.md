@@ -74,7 +74,7 @@ E/A effects specs. Size: S days, M 1-2 weeks, L 1-2 months, XL more.
 | Fire spread with wind, rain and budgets | Far Cry 2, BotW | partial | `sf_interaction/src/fire.rs` + shell | V | game feeds no weather, wetness, zones or ignition: nothing burns | M | IN41 |
 | Flames, smoke, char visuals | Far Cry 2 | missing | host presentation (IN39f) | D/V | fire would be invisible | M | VFX (01) |
 | Ground and grass fire, scorch, regrowth | Far Cry 2 | specced | IN40 burn grid | V (absent) | | M | 03 |
-| Snuff and relight lamps; darkness matters | Thief | built | `sf_interaction/src/light.rs`, `mw_interaction_bevy/src/light.rs` | V | awaiting owner; no NPC relights | S | AI27 |
+| Snuff and relight lamps; darkness matters | Thief | partial | `sf_interaction/src/light.rs`, `mw_interaction_bevy/src/light.rs` | V | **NPC sight ignores a snuffed lamp:** it reads the record's on flag (`mw_walkers_bevy/src/light_inputs.rs:335`), no game code reads `GameplayLights`; awaiting owner; no NPC relights | S | AI sight, AI27 |
 | Water wets, douses | BotW | partial | `Wet` state; wetness is a host closure | V | closure unset | S | `sf_surface` |
 | Electricity, ice, oil and pools, steam, wind as element | BotW, BG3 | missing | "later rows" in the world-rules spec | D/V | | L | tag grid, water |
 | Temperature (cold, heat) on bodies | BotW | missing | no spec | D | | M | weather |

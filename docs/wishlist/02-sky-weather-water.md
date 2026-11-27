@@ -70,7 +70,7 @@ all external claims are U** (not read in full); several are press coverage of sh
 | Hurricanes, tornadoes, flying debris | GTA VI | missing | one storm wind source | D | | L | physics (06), VFX (01) |
 | Shared wind field | AC, Crimson Desert | partial | `sf_wind`; read by grass, rain, clouds, water, kick-up | V | **trees and static foliage do not sway** (WD2/WD3); no cloth or hair | M | 03, 05 |
 | Wetness, puddles, rain rings | RDR2 | built | `sf_surface`, `sf_surface_bevy` (`layer.wesl`) | V | puddles reflect sky only (no SSR) | M | 01 SSR |
-| Snow and ash cover with shelter, altitude snow lines | RDR2, AC | built | `sf_surface/src/grid.rs`, `shelter.rs` | V | roof drip edges (SW-6b); ash look unchecked | S | |
+| Snow and ash cover with shelter, altitude snow lines | RDR2, AC | built | `sf_surface/src/grid.rs`, `sf_surface_bevy/src/shelter.rs` | V | roof drip edges (SW-6b); ash look unchecked | S | |
 | Deep-snow deformation, footprints, kick-up puffs | RDR2, GoW | built | `sf_surface_bevy` (`deform.rs`, `trail.rs`, `kickup.rs`) | V | mud not authored; small creatures leave no trace | S | |
 | Character and gear wetness, mud, snow on clothes | RDR2, KCD2 | specced | W8; shader hook `instance_wet` unfed | V | actors stay dry in rain | S-M | 10 |
 | Seasons: vegetation, snow, daylight, weather odds | AC Shadows, KCD2 | missing | `Climate` has no season; only sun path varies | V | needs records, foliage tint, snow policy | L | calendar, 03 |

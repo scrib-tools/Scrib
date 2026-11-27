@@ -55,7 +55,7 @@ read in full); several are press coverage or vendor claims.
 | Sun cascades, soft (PCSS), far-cascade hold | UE5 VSM | built | `sf/sf_sky_bevy` (`cascades.rs`, `cascade_hold.rs`), vendored `bevy_pbr` | V | no static caster caching or virtual shadow pages; no object shadows past 160-280 m | L | caster rules (audit J4) |
 | Distant terrain shadow | RDR2, Decima | built | `sf/sf_terrain_bevy/src/far_map.rs` | V | terrain only: far forests and towns cast nothing | M | 03 far field |
 | Screen-space contact shadows | Days Gone, UE5 | built | vendored `bevy_pbr` `contact_shadows.rs` | V | screen-only casters | | |
-| Many shadowed local lights | MegaLights, RTXDI | partial | 2D shadow atlas + cache: `sf_sky_bevy/src/shadow_atlas.rs`, `point_shadow_atlas.rs` | V | tens of lamps, not hundreds; unmapped lamps light through walls | XL | Solari punctual lights or own stochastic pass |
+| Many shadowed local lights | MegaLights, RTXDI | partial | 2D shadow atlas + cache: `sf_sky_bevy/src/shadow_atlas.rs`, vendored `bevy_pbr/src/render/point_shadow_atlas.rs` | V | tens of lamps, not hundreds; unmapped lamps light through walls | XL | Solari punctual lights or own stochastic pass |
 | Dynamic diffuse GI, raster | AC Shadows, idTech 8, Lumen | partial | probes `sf_gi_bevy`; plugin added only if the session starts in an interior (`exterior.rs:474-481`); ray-query GPU | V | none for a game started outdoors, no exterior cascades; owner GI-1/2: too weak to judge | L | gi.md |
 | GI without RT hardware | KCD2 SVOGI, Lumen software | missing | Low tier = cell ambient + sky env map | V | AMD/older GPUs have no bounce light | L | probe atlas tracer swap (gi.md) |
 | Path-traced Ultra tier | Cyberpunk Overdrive | partial | Solari switch `sf_sky_bevy/src/path.rs`, feature `solari`; lamps as emissive spheres (`proxy.rs`) | V | no native point/spot lights, DLSS RR only denoiser, known bug DL-4 (black bands at rug edges) | M (wait for 0.21) | Bevy upgrade |
@@ -85,7 +85,7 @@ read in full); several are press coverage or vendor claims.
 | Feature | Best in class | Status | Where | Ev | Gap | Size | Depends on |
 |---|---|---|---|---|---|---|---|
 | GPU-driven draws, instancing, bindless | UE5, Anvil | built | stock Bevy 0.20; GPU culling check `sf_world_bevy/src/lib.rs:222` | V | render-thread cost still grows with views (15) | | |
-| Occlusion culling | UE5 HZB | partial | `OcclusionCulling` only with `--prepass` (`exterior.rs:1061`) | V | measured no win with default setup | M | prepass cost |
+| Occlusion culling | UE5 HZB | partial | `OcclusionCulling` only with `--prepass` (`exterior.rs:1068`) | V | measured no win with default setup | M | prepass cost |
 | TAA | all | built | `sf_sky_bevy/src/upscale.rs` | V | | | |
 | DLSS Super Resolution + Ray Reconstruction | all PC AAA | built | `upscale.rs`, `plugins/sf_dlss` (opt-in build) | V | DLSS 4.5 model/preset choice not exposed (D) | S | SDK bump |
 | Vendor-neutral upscaler (FSR/XeSS/own) | Decima PICO, all PC | missing | ROADMAP 1.24 | V | AMD/Intel get native TAA; MIT wgpu ports of FSR 3.1 reported ([bevy_framegen](https://docs.rs/bevy_framegen/latest/bevy_framegen/), U) | M | check maturity, licence |

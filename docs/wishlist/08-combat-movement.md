@@ -99,7 +99,7 @@ LW `crime.md`, IN `interaction.md`, B `action.md` build plan. Size: S days, M 1-
 | True first person and view model | CP2077, KCD2 | partial | `sf_camera/src/{first_person,view_model}.rs` | V | fixed eye height, view model off, awaiting owner | M | F2 |
 | Framed cameras (finishers, paired moves) | God of War | specced | camera.md "Framed cameras" | D | | M | C2e |
 | Camera rigs and transitions as moddable data | UE Gameplay Cameras | partial | `RigMode` distances | D | no data-driven director | M | mods |
-| Rebinding, gamepad, hold/toggle | all | partial | `mw/mw_controls_bevy`, `sf_ui` keymap | V | rebind screen is a dev key | S | 13 |
+| Rebinding, gamepad, hold/toggle | all | partial | `mw/mw_controls_bevy`, `sf_ui` keymap | V | keybinds screen opens from Options (F10 too); gamepad glyph icons and a pad-only pass open (13) | S | 13 |
 | Combat camera shake and view kick | all | partial | `CameraShake` message in `sf_camera_bevy`; only tests send it | V | C4c lists shake | S | |
 | Hit sound, sparks, blood, decals | all | missing | `HitLanded` read only by the dummy's log; no combat slice | V | hits are silent | M | 12, VFX |
 | Controller rumble, adaptive triggers | PS5 titles | missing | no use of rumble found; Bevy has a request API (check 0.20) | V | | S | |

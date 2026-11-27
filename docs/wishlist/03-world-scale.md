@@ -49,7 +49,7 @@ below was read as a search summary only (or through our own wiki), so all extern
 |---|---|---|---|---|---|---|---|
 | Cells, rings, hysteresis, velocity and view lookahead, ms budgets, many anchors | UE5, RAGE | built | `sf/sf_world/src/scheduler.rs`, `sf_world_bevy/src/stream.rs` | V | walks still ~17-20 stutters/min (uploads, reveals) | M | ledger streaming, H1 |
 | Large-world coordinates | UE5 LWC | built | `big_space`; `sf_world_bevy/src/origin.rs` (motion-vector rebase) | V | origin shift re-collects every instance (audit 29) | L | Bevy upstream |
-| Fast travel and door loads behind a fade, reveal gate, warm-up | all | built | `sf_world_bevy/src/{reveal,precache,resident_warm}.rs` | V | | | |
+| Door loads and teleports behind a fade, reveal gate, warm-up | all | built | `sf_world_bevy/src/{reveal,precache,resident_warm}.rs` | V | the streaming side only: no player fast travel or travel service (09) | M | map |
 | Changes persist across streaming | all | built | `sf_world/src/overlay.rs` | V | growth on long saves unmeasured (D) | S | saves |
 | Size-scaled draw distance | UE5, RAGE | built | `sf_world_bevy/src/spawn.rs` `size_culled_end` | V | audit rows 1 and 10 still say missing: stale | S | |
 | Size-tiered loading (do not spawn what cannot be drawn) | RAGE, UE5 grids | missing | `sf_world/src/rings.rs` has 4 levels, none by size | V | near cells spawn every placement | M | audit 2 |
