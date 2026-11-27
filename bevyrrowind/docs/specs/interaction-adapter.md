@@ -408,16 +408,25 @@ against `interact.fire.heat_per_s` 0.5/s at contact and `interact.noise.material
 | straw | 3 | 0.5 | 20 | metal | 16 |
 | grass | 0 (silent) | 0.75 | 15 | stone | 10 |
 
-`classify(MaterialFacts { source, id }) -> Option<TagId>`, `breakable::class_of`'s token style: a breakable's class
-material first; then tokens `rug`, `carpet`, `tapestry`, `banner`, `curtain`, `bedroll`, `pillow`, `sack` -> cloth;
-`hay`, `straw`, `basket` -> straw; metal tokens (`HARD_TOKENS`' metals, `dwrv`, `dwemer`) -> metal; `stone`, `rock`
--> stone; any other `furn_*` or `CONT` (chests, closets, desks) -> wood; else `None`. **Defs carry it**: the index
-hook (`index.rs` `activated`) sets `material` on the furniture and breakable defs it builds when still `None`;
-doors and lights stay `None` (doors are bashed, IN37; lamps are not fuel). Promoting static flammables (rugs,
-banners, hay `STAT`s, grass) to slotless defs is IN41's (it has the per-cell count question), not this fill. Shell:
-`material::sync` writes every def into `InteractionMaterials` at startup and on a material tunable change (the fire
-candidates rebuild on `is_changed`, `sf_interaction_bevy/src/fire.rs:253`), and `register`s each `noise` tag in
-`InteractionNoiseKinds` (`noise.rs:72`, ids after `KIND_BASE + 2`, stable per run: registration order = tag order).
+`classify(id) -> Option<TagId>` for a furniture def's base id (IN32 defs are `STAT`/`ACTI`/`CONT` `furn_*` /
+`active_*` beds, seats, tables, counters, shelves), `breakable::class_of`'s token style (split on `_`, lowercase):
+tokens `rug`, `carpet`, `tapestry`, `banner`, `curtain`, `bedroll`, `hammock`, `pillow`, `sack` -> cloth; `hay`,
+`straw`, `basket` -> straw; `metal`, `iron`, `steel`, `silver`, `gold`, `brass`, `dwrv`, `dwemer` -> metal; `stone`,
+`rock` -> stone; `bone`, `ebony`, `daedric` -> `None` (no row: the reference reach, never fuel); any other id -> wood
+(every IN32 kind is joinery). A breakable's class material (`breakable::attach`, `mw_interaction_bevy/src/
+breakable.rs:207`) still overrides it, as today. **Defs carry it, set once at load**: `FurnitureDefs` is the baked
+`mw.interact.defs` product (`lib.rs:111`, inserted by `add` before the records), so `material::insert_records(app,
+db)` (beside `light::` / `breakable::insert_records`, `mw_exterior_bevy/src/exterior.rs:800`) tags every def whose
+`material` is `None` with `Arc::make_mut`, before any activation; no re-bake, the index hook is unchanged. Doors
+(`door.rs:209`) and lights (`light.rs:135`) build their own defs and stay `None` here: a wooden door must not become
+fuel (`structure` doors and their bash materials are IN37c's), lamps are not fuel. Promoting static flammables
+(rugs, banners, hay `STAT`s, grass) to slotless defs is IN41's (it has the per-cell count question), not this fill.
+Shell: `material::sync` writes every def into `InteractionMaterials` at startup and on a material tunable change
+(the fire candidates rebuild on `is_changed`, `sf_interaction_bevy/src/fire.rs:253`), and `register`s each `noise`
+tag in `InteractionNoiseKinds` (`mw_interaction_bevy/src/noise.rs:72`; the three built-in kinds take `KIND_BASE ..
+KIND_BASE + 2`, so the materials get `KIND_BASE + 3 ..` in tag order, stable per run). The heat model is linear
+(`sf_interaction/src/fire.rs` "Heat": `heat_per_s x (1 - d / r)`, no cap), so wood's 3.0 is 6 s touching a fire,
+12 s at half the spread radius.
 
 **2. Ownership (IN14c).** CELL refs carry owner `ANAM` (NPC id), faction `CNAM`, rank `INDX`, global `BNAM`
 (crime-adapter.md "Ownership (A1)"; the `RefOwners` doc at `mw_rpg_bevy/src/inventory.rs:162` swaps the two letters,
@@ -429,43 +438,73 @@ the code reads the parsed `owner` / `owner_faction` fields and is right). `mw_in
   placed -> the faction if any, else `None` (OpenMW finds no victim either, `isOwned` MM 78-106; crime's own
   `Ownership` still sees the record owner). Faction -> `Group(TagId::of(lowercase id))`. Both set: the NPC wins
   (the change has one owner; crime keeps both).
-- `OwnerTable::build(refs)` over the merged CELL refs (last plugin wins, as `RefOwners::from_records`): NPC base id ->
-  its first placement in `(source, refr_index)` order (a non-unique NPC base: the first; counted in the log line),
+- `OwnerTable::build(refs)` over plain rows `OwnerRef { placement, base, is_npc, owner, faction }` (the core reads
+  no records: the shell walks the merged CELL refs as `RefOwners::from_records` does, last plugin wins, placement =
+  `mw_world::ids::placement_id(file, refr_index)`, `is_npc` = the base is an `NPC_` record): NPC base id (lowercase)
+  -> its first placement in `(source, refr_index)` order (a non-unique NPC base: the first; counted in the log line),
   then placement -> `ChangeOwner` for every owned ref. Rank and the lifting global are not mapped: `ChangeOwner`
-  has neither by design (`world_change.rs:116`, they stay crime's, which reads them when it judges the change).
+  has neither by design (`sf_interaction/src/world_change.rs:116`, they stay crime's, which reads them when it
+  judges the change). Manifest: `mw_interaction` gains `sf_world` (`PlacementId`) and `sf_ids` (`ActorKey`), both
+  Bevy-free and already in its closure through `sf_interaction` (`cargo deny`, `hakari generate --diff`).
 - `home`: `None` in Morrowind. A vanilla interior has no building placement (an exterior door links to it, the
   shell is a separate `STAT`), and the concern board keys its rooms by cell (world-reactions.md "Pipeline" 3);
   worldgen buildings (Magna Urbis data) fill it when they exist.
 
-Shell: `insert_records` builds the table once (log `interact: owners: N refs (A actor, F faction, U unplaced owner,
-D duplicate NPC bases)`); the index hook inserts a resident placement's entry into `ChangeOwners` on `activated` and
-removes it on `deactivated` (doors, lights and breakables are all indexed placements). Host only (world changes
+Shell: `owner::insert_records(app, db)` builds the table once and inserts **every** owned ref into `ChangeOwners`
+at load (log `interact: owners: N refs (A actor, F faction, U unplaced owner, D duplicate NPC bases)`); no
+activation sync. Bethesda keeps the owner on the REFR for its whole life, and a resident-only fill would drop it
+for a break the queue releases after its cell left R0 (`mw_rpg_bevy/src/breakable.rs` "Unloaded") or a door, light
+or crate indexed by another module (`door.rs`, `light.rs`, `index.rs` each write their own `IndexChange`). Cost: one
+`BTreeMap` entry (16 B key, a `ChangeOwnership` of two options) per owned ref, under 100 B with the node overhead,
+about 2 MB at 20k refs, built once (IN14c2's log line prints the real count). Host only (world changes
 are host's, net-ready rule).
 
 **3. Debris (IN1d).** Vanilla ships no debris models, so the game's sets are cut from the broken object itself, the
 Source engine's way (generic per-material gibs when a model has none of its own, `propdata.txt` `breakable_model`),
 sized to the object instead of one generic set per material:
 
-- **Record per base**: `destructible_def` names `mw_debris:<base id>` (was the per-material `mw_debris_*`), so each
-  model gets pieces of its own size; a pack's authored chunk set (a later `sf.interact.debris` record) would win.
-- **Cut** (`mw_interaction::debris::shell_pieces(half, material, &DebrisParams) -> Vec<(half_extents, local, mass)>`,
-  pure): breakables are hollow, so pieces come from the bounds' shell, not its volume: faces in fixed order
-  (-x, +x, -z, +z, -y, then +y for crates and barrels), each cut into strips along its longer side, `k = max(1,
-  round(long / piece_m))`; past `pieces_max` the face with most strips loses one (ties: face order). A strip is
-  `wall_m` thick, inset by `gap_m` on each side so no two boxes overlap at spawn (rapier pushes overlapping bodies
-  apart violently); `mass = density x volume` (clamped by the physics params). Cloth keeps whole faces (scraps).
+- **Record per base**: `destructible_def(base, b, p)` (today `(b, p)`, `breakable.rs:217`) names
+  `mw_debris:<base id lowercase>` (was the per-class `BreakClass::debris()` `mw_debris_*`), so each model gets
+  pieces of its own size; a pack's authored chunk set (a later `sf.interact.debris` record) would win.
+- **Cut** (`mw_interaction::debris::shell_pieces(half, class, &DebrisParams) -> Vec<ShellPiece { half, local,
+  mass }>`, pure; the class gives the material and the lid): breakables are hollow, so pieces come from the bounds'
+  shell, not its volume: faces in fixed order (-x, +x, -z, +z, -y, then +y for `Crate` and `Barrel`), each cut
+  into strips along its longer side, `k = max(1, round(long / piece_m))`; past `pieces_max` the face with most
+  strips loses one (ties: face order). Walls are `wall_m` thick (at most half the face's depth) and tile the
+  shell without overlap, box-joint style: x walls span the full y and z extents, z walls span between the x walls
+  (x extent minus `2 wall_m`), y walls between both; each strip is then inset by `gap_m` on its cut sides, so no two
+  boxes touch at spawn (rapier pushes overlapping bodies apart violently). `mass = density x volume` (the shell
+  clamps it by the physics params). Cloth keeps whole faces (scraps).
   Tunables `mw.interact.debris.piece_m` 0.25, `.pieces_max` 8, `.gap_m` 0.005 (`Guess`); per breakable material
   `mw.interact.material.<m>.wall_m` (wood 0.03, clay 0.012, glass 0.005, cloth 0.004, `Guess`) and
-  `.density_kg_m3` (wood 500, clay 2000, glass 2500, cloth 300; Engineering ToolBox densities, `Source`).
-- **Capture** (`mw_interaction_bevy::debris`, `physics` feature): on `Destroyed`, ordered after
-  `DestroySystems::Release`, before `DebrisSystems::Spawn` and before the `mw_rpg_bevy` stage hook that despawns the
-  `LiveRoot`: if `DebrisSets` lacks the base's set, it builds one from the `LiveRoot` subtree's merged Bevy `Aabb`s
-  (object frame) and remembers the subtree's first opaque `MeshMaterial3d<StandardMaterial>` per base. No `LiveRoot`
-  (a `STAT` drawn by the static scene): a cube whose half diagonal is the index `radius`, on the placement origin,
+  `.density_kg_m3` (wood 500, clay 2000, glass 2500: Engineering ToolBox solid densities, `Source`; cloth 300,
+  `Guess`: woven fabric with its air, not the fibre's ~1500). Each piece is a `ShapeRef::Box(half)` body
+  (`sf_physics/src/shape.rs:158`) at `local` in the object frame, a `DebrisPieceDef`.
+- **Set key**: the destructible's stage names `mw_debris:<base>`, so the shell's debris spawn (which looks the set up
+  from the registered def's crossed stage, `sf_interaction_bevy/src/debris.rs` "Pieces") finds it with no base id in
+  `Destroyed`. Sets are in **model space** (the placement's scale divided out), so every client builds the same set
+  for a base whatever instance broke first; a reference at scale != 1 reuses it (97 % of IN32 placements are at
+  scale 1.00; IN1d2 logs the scaled breaks it sees).
+- **Capture** (`mw_interaction_bevy::debris`, `physics` feature): on `Destroyed`, `.after(DestroySystems::Release)
+  .before(DebrisSystems::Spawn)`: if `DebrisSets` lacks the set, it builds it from the merged Bevy `Aabb`s
+  (`bevy_camera::primitives::Aabb`, the entity's local mesh bounds) of the placement's `LiveRoot` subtree, each
+  through its transform relative to the `LiveRoot` (which carries the pose, not the scale) and divided by the
+  placement scale; it remembers the subtree's first opaque `MeshMaterial3d<StandardMaterial>` per base (the NIF meshes'
+  material, `mw_assets/src/lib.rs:492`). The `mw_rpg_bevy` stage hook that despawns the `LiveRoot` (`apply_breaks`,
+  `breakable.rs:82`, today only `.after(Release)` and in no set) gains `.after(DebrisSystems::Spawn)`, so capture <
+  Spawn < despawn with no new set (neither game crate depends on the other); it moves no gameplay (the collider it
+  removes goes before the next physics step either way, and new debris bodies first move in that step).
+  `mw_interaction_bevy` gains `mw_scripts_bevy` (`LiveRoot`; no cycle: `mw_scripts_bevy`'s dependents are
+  `mw_exterior_bevy` and `mw_rpg_bevy`). No `LiveRoot` (a `STAT` drawn by the static scene, a headless host) or no
+  `Aabb` yet: a cube whose half diagonal is the placement's index `radius` (`sf_world` `IndexedPlacement::radius`,
+  the scaled half diagonal, kept on `Resident` at activation and divided by the scale), on the placement origin,
   and the material's flat colour (`mw.interact.material.<m>.debris_rgb`, `Guess`).
-- **Mesh hook** on `Added<DebrisPiece>`: `Mesh3d` of a `Cuboid` of the piece's extents (handles cached per
-  `(set, piece)`) and the captured material, else the flat one; the piece's `Transform` is the shell's (it scales
-  it to zero when fading). Cosmetic, every client, never saved, as the shell.
+- **Mesh hook** on `Added<DebrisPiece>`: `Mesh3d` of a `Cuboid` of the piece's box (handles cached per
+  `(set, piece)`) and the captured material, else the flat one, and `ChildOf` the `WorldspaceRoot` whose id is the
+  piece's `PhysicsBody::worldspace` (the shell gives it a `CellCoord` + `Transform`; big_space draws it only under
+  its `Grid`), with that worldspace's dynamic content layers (`WorldspaceLayers::content`,
+  `sf_world_bevy/src/worldspace.rs:62`; a moving piece is dynamic, as items are). The `Transform` stays the shell's (it scales it to zero when fading). Cosmetic, every client, never
+  saved, as the shell.
 
 **Reuse check.** Bevy 0.20: no material, ownership or debris concept; it gives `Aabb` (computed per mesh entity), the
 `Cuboid` primitive mesh and `MeshMaterial3d` handles, all used as-is. Crates: no Bevy crate fills physical materials
@@ -475,22 +514,38 @@ plus BotW / Far Cry 2 flammable classes; ownership = Bethesda REFR owner (NPC or
 `CellRef` owner fields; debris = Bethesda `DEST` stages naming `DEBR` models and Source generic gibs. Gap kept: our
 cut boxes are cruder than authored chunks; the owner judges the look (IN1d2 visual check), packs may add chunk sets.
 
+**Reviewed (INHF-REV, 2026-11-27)** against the code: materials are tagged once on `FurnitureDefs` at load (the
+index hook builds no furniture def, and doors and lights index from their own modules); ownership is filled whole at
+load (a resident-only sync lost queued breaks after unload); `classify` covers `active_*` and leaves bone, ebony,
+daedric unmapped; debris sets are model space, walls tile without overlap, the capture's order against
+`apply_breaks` is named and pieces get the worldspace parent and layers. Unverified here (U): OpenMW `isOwned`
+line range, Source `propdata.txt` key names (from memory of the SDK, not re-read).
+
 Rows (one deliverable + test each, in order):
 
 - **IN41a1** core `material.rs` + tunables: exact table (each tag's def from defaults, a changed tunable reaches its
-  def), `classify` rows (rug cloth, hay straw, `furn_dwrv_*` metal, `furn_de_bench` wood, `ex_` none, a crate wood).
-- **IN41a2** shell `material::sync` + index material: headless, 8 defs in `InteractionMaterials`, 8 distinct ids
-  registered from `KIND_BASE + 3`; an activated bench's def has `wood` and becomes a fire candidate; a tunable
-  change rewrites the def.
-- **IN14c1** core `owner.rs`: exact `change_owner` rows (NPC placed, `Player`, unplaced + faction, faction case
-  folded, both set) and `OwnerTable::build` (first placement wins, last plugin wins, counts).
-- **IN14c2** shell fill: headless, an owned door's toggle writes `WorldChanged` with `Actor(npc key)`, a faction
-  crate's break `Group`, an unowned light none; deactivation removes the entry.
-- **IN1d1** core `debris.rs` + per-base debris record: exact, a 1 x 1 x 1 m wood crate gives 8 non-overlapping
-  pieces inside the bounds of thickness 0.03, a 0.1 m pot fewer, masses = density x volume, same input same output.
-- **IN1d2** shell capture + mesh hook: headless, a break of a `LiveRoot` with a mesh child fills its set and gives
-  every piece a `Mesh3d` + the captured material; no `LiveRoot` -> radius cube + flat colour; then the owner's look
-  check (visual-checks `interaction.md`).
+  def), `classify` rows (`furn_de_rug_01` cloth, `active_de_bedroll` cloth, `furn_hay` straw, `furn_dwrv_chair` metal,
+  `furn_de_bench_01` wood, `furn_bone_chair` none). Claims `mw_interaction/src/{material.rs,tunables.rs,lib.rs,
+  tests_material.rs}`.
+- **IN41a2** shell `material::insert_records` + `material::sync`: headless, 8 defs in `InteractionMaterials`, 8
+  distinct ids registered from `KIND_BASE + 3`; a `FurnitureDefs` bench is `wood` after `insert_records` and its
+  activation makes it a fire candidate; a breakable crate keeps its class material; a tunable change rewrites the
+  def. Claims `mw_interaction_bevy/src/{material.rs,lib.rs,tests_material.rs}`, `mw_exterior_bevy/src/exterior.rs`
+  (one call).
+- **IN14c1** core `owner.rs`: exact `change_owner` rows (NPC placed, `player`, unplaced + faction, faction case
+  folded, both set, `\0`-padded) and `OwnerTable::build` (first placement wins, last plugin wins, counts). Manifest
+  `mw_interaction` + `sf_world`, `sf_ids`.
+- **IN14c2** shell `owner::insert_records`: headless, an owned door's toggle writes `WorldChanged` with
+  `Actor(npc key)`, a faction crate's break `Group`, an unowned light none; a break released after its cell
+  unloaded keeps its owner. Claims `mw_interaction_bevy/src/{owner.rs,lib.rs,tests_owner.rs}`, `exterior.rs` (one call).
+- **IN1d1** core `debris.rs` + per-base debris record: exact, a crate of half (0.5, 0.5, 0.5) gives 8 pieces
+  (`-x +x -z +z` one strip, `-y +y` two), pairwise disjoint and inside the bounds, 0.03 thick; a pot of half
+  (0.1, 0.15, 0.1) gives 5 (no lid); masses = density x volume; same input same output; `destructible_def` names
+  `mw_debris:<base>`.
+- **IN1d2** shell capture + mesh hook (+ `mw_rpg_bevy` `apply_breaks` order, manifest + `mw_scripts_bevy`):
+  headless, a break of a `LiveRoot` with a mesh child (with an `Aabb`) fills its set in model space and gives every
+  piece a `Mesh3d` + the captured material under the worldspace root; no `LiveRoot` -> radius cube + flat colour;
+  then the owner's look check (visual-checks `interaction.md`).
 
 ## Switches (IN34)
 
