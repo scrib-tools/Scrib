@@ -541,6 +541,12 @@ merges a repeated placement in place (last row wins, first position kept), so "f
 `unplaced` counts refs whose owner NPC has no placement, faction fallback or not. Manifest `+ sf_ids, sf_world`
 (deny ok, hakari no diff). 2 exact tests `tests_owner.rs`.
 
+**As built (IN14c2, 2026-11-27).** `mw_interaction_bevy/src/owner.rs`: `table(db)` walks every merged CELL ref into
+`OwnerRef` rows sorted by `(source, refr_index)` (placement `placement_id(file, refr_index)`, `is_npc` = an `NPC_`
+record), `insert_records(app, db) -> OwnerCounts` logs the line and inserts every owned ref (`home: None`) into
+`ChangeOwners`; one call in `exterior.rs` after the breakables. 1 headless exact test `tests_owner.rs` (door opened,
+faction crate broken, candle snuffed, a pot's break released with no registered placement; ghost owner owns nothing).
+
 Rows (one deliverable + test each, in order):
 
 - **IN41a1** core `material.rs` + tunables: exact table (each tag's def from defaults, a changed tunable reaches its

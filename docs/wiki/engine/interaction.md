@@ -179,7 +179,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `sf_interaction_bevy/src/world_change.rs` writes `WorldChanged` in `FixedUpdate` (`WorldChangeSystems`, after
   `DoorSystems::Commit` + `DestroySystems::Release`) from registered doors (at the object), lights (at the flame) and
   breaks (a left placement only if it removes, at the hit point); owner/home from the host-filled `ChangeOwners`
-  (the game fills nothing yet; fire changes wait for the fire shell IN39).
+  (the game fills it whole at load, IN14c2: `mw_interaction_bevy/src/owner.rs` `insert_records` walks the merged CELL
+  refs into `mw_interaction::owner::OwnerTable`, NPC owner -> `Actor(its first placement)`, else faction -> `Group`, home
+  none; fire changes wait for the fire shell IN39).
 - **Bashing (IN37a core).** `sf_interaction/src/bash.rs`: `bash(rules, blow, material)` gives `lock_damage` 0 when
   `force x kind_factor` is under the material's `threshold`, else its floor; bare-handed blows cost `self_per_force`
   health, armed ones `wear_per_force` weapon wear; `contents_risk` from the raw force, capped. Non-finite or negative

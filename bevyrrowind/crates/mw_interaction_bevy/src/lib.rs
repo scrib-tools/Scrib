@@ -61,6 +61,10 @@
 //!   eight material defs (live `mw.interact.material.*` tunables) fill the shell's
 //!   `InteractionMaterials` and register their impact noise kinds. The host calls
 //!   [`material::add`] after [`add`].
+//! - **Owners** ([`owner`], `IN14c2`): every owned CELL ref's change owner (its NPC's placement key,
+//!   else its faction's tag) goes into the shell's `ChangeOwners` once at load, so the world changes
+//!   of doors, lights and breaks carry it, also a break released after its cell unloaded. The host
+//!   inserts the records ([`owner::insert_records`]).
 //!
 //! Log lines: `interact: N furniture defs loaded (S slots)` at startup and
 //! `interact: indexed M furniture placements in <worldspace> (x, y, z)` once per cell activation.
@@ -75,6 +79,7 @@ pub mod input;
 pub mod light;
 pub mod material;
 pub mod noise;
+pub mod owner;
 mod report;
 #[cfg(test)]
 mod tests;
@@ -90,6 +95,8 @@ mod tests_light;
 mod tests_material;
 #[cfg(test)]
 mod tests_noise;
+#[cfg(test)]
+mod tests_owner;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
