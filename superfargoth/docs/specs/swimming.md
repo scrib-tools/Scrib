@@ -332,6 +332,12 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
 - **SW-12** Swift Swim, `mw_environment_bevy/src/swim.rs`: per body `swim_speed_scale = move.swim.speed_scale x (1 +
   0.01 x SwiftSwim magnitude)` (OpenMW `actor.hpp:28-34`), written only on change. Test: magnitude 50 -> 1.5 x the
   base scale; effect gone -> base.
+  - *As built (2026-11-28):* `swim.rs` `swift_swim` (`FixedUpdate`, before `ControllerSystems::Step` and
+    `ActionSystems::Move`) on every awake `Mover` and every `ActionBody`; the sheet's `Effects` found as `breath` finds
+    them (player: `PlayerCharacter` `HOST_KEY`; else the body or a child), creatures included (OpenMW applies it to any
+    actor). `SwimSpeedSettings { base, swift_swim }`: `move.swim.speed_scale` is now registered and bound live here
+    (`swim::SPEED_TUNABLES`, catalog line); factor clamped at 0. Tests `swift_swim_tests.rs` (real effects pipeline,
+    stand-in `MagnitudeStat` def under the game's key): 50 -> 1.5 x base, ended -> base; the base follows its tunable.
 - **SW-13** stamina in water: **PARKED (owner Q2)**. Recommended: plain strokes free, the sprint stroke costs stamina
   by the land sprint's rule (`sf_combat/src/step.rs:243`), exhaustion ends the sprint stroke and never drowns.
 
