@@ -63,7 +63,7 @@ pub const MIN_RADIUS_M: Def<f32> = gp(def!("buoyancy.pontoon.min_radius_m" = 0.0
         "buoyancy research 2026-11-27 §5.3: omega dt 0.72 at 1 cm and 400 kg/m3, stable below 2",
     )));
 
-/// The maths tunables (not yet in the crate's [`crate::TUNABLES`]: the wiring slice BY-4 adds them).
+/// The maths tunables, bound and listed with the system's by `sf_buoyancy_bevy::TUNABLES` (BY-4).
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_DENSITY,
     &HEAVE_DAMPING_RATIO,

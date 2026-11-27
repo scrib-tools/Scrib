@@ -1,0 +1,31 @@
+[package]
+name = "sf_buoyancy_bevy"
+description = "Floaters for superfargoth (buoyancy.md): pontoon buoyancy and water drag on sf_physics bodies each fixed tick, before the step, from a host's water query; sleep rule while the water moves, pontoon-sample budget with farthest-freeze"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Minimal Bevy (ARCHITECTURE §8b rule 6): the maths are Bevy-free (`sf_water::buoyancy`), the pontoons
+# and the impulse path are `sf_physics`; this crate only schedules them.
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+glam.workspace = true
+sf_coords.workspace = true
+sf_physics.workspace = true
+# `Physics` (the active world), `PhysicsFocus`, `PhysicsSystems::Step`.
+sf_physics_bevy.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
+sf_water.workspace = true
+sf_world.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+# Headless app tests: manual fixed time, the active worldspace, a test water sample's body id.
+bevy_time = { workspace = true, features = ["std"] }
+sf_records.workspace = true
+sf_world_bevy.workspace = true
+
+[lints]
+workspace = true

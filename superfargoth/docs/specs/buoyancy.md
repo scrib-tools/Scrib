@@ -198,6 +198,7 @@ source; kg/m3 and m/s have no `Unit` variant, so they use `Unit::None` with the 
 | `buoyancy.pontoon.single_below_m` | 0.5 | 0.05-2 | Meters | Guess (UE: one pontoon for small props) |
 | `buoyancy.pontoon.max_count` | 8 | 1-8 | Count | Industry (water.md, UE samples use 4-8) |
 | `buoyancy.wake_water_speed_mps` | 0.05 | 0-1 | m/s (None) | Guess |
+| `buoyancy.wake_hold_s` (BY-4) | 1.0 | 0-5 | Seconds | Guess (longer than rapier's 0.5 s sleep time: slow swell crests where the water's speed dips) |
 | `buoyancy.pontoons_max` | 256 | 0-2048 | Count | Guess (water.md 32 x 8) |
 | `buoyancy.budget_hysteresis` | 0.1 | 0-0.5 | Ratio | Guess |
 | `mw.buoyancy.corpse_density` (adapter, BY-7) | 970 | 900-1100 | kg/m3 (None) | Reference (research §5.5, 980-1050 living; just under water so corpses rise, OpenMW) |
@@ -268,6 +269,13 @@ maths. Owner looks register in `bevyrrowind/docs/visual-checks/water.md`.
   and the first two also for a sleeping or settling one or a non-finite input. Tests `push_tests.rs` (7: dv = J/m,
   off-centre spin, sleeping/settling store nothing, held stays held, quiet wake stays undisturbed, angular clamp,
   lone body `Slept` after `put_to_sleep`).
+- **BY-4** (2026-11-27) new crate `sf_buoyancy_bevy`: `BuoyancyPlugin<W: FloatWater>`, `Floater { worldspace, bodies:
+  Vec<FloatBody> }` (`FloatBody::new` / `from_world`; per-body private state: floated, wet, frozen, wake hold),
+  `BuoyancySettings` bound live from `TUNABLES` (the 6 maths + 7 system `Def`s), `BuoyancyStats`, set
+  `BuoyancySystems::Apply`; the tick itself is plain code in `tick.rs`. Added `buoyancy.wake_hold_s`: a vertical
+  bob's water speed dips under the wake threshold for ~1 s at each crest, longer than rapier's sleep time. The tick
+  is skipped when the step will be dropped (`PhysicsStats::steps >= max_steps_per_frame`). A body frozen before it
+  ever floated still competes. Tests `tests.rs` (6, headless app).
 
 ## Review (BY-V, 2026-11-27)
 

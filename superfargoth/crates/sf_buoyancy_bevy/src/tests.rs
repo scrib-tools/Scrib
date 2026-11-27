@@ -1,0 +1,227 @@
+//! BY-4: the floaters system in a headless app (`docs/specs/buoyancy.md` "Build rows"): a test
+//! water everywhere at y 0 (calm or bobbing), a fixed box bed at y -3, 60 Hz fixed steps.
+
+use std::f64::consts::TAU;
+use std::time::Duration;
+
+use bevy_app::{App, FixedUpdate};
+use bevy_ecs::prelude::*;
+use bevy_time::{TimePlugin, TimeUpdateStrategy};
+use glam::Vec3;
+use sf_coords::{WorldPos, WorldTransform};
+use sf_physics::{BodyDesc, BodyId, BodyKind, Layer, PhysicsWorld, ShapeRef};
+use sf_physics_bevy::{Physics, PhysicsFocus, PhysicsPlugin};
+use sf_records::RecordId;
+use sf_water::buoyancy::{stability_radius, submerged_fraction};
+use sf_water::{WaterKind, WaterQuery, WaterSample};
+use sf_world::WorldspaceId;
+use sf_world_bevy::ActiveWorldspace;
+
+use crate::{BuoyancyPlugin, BuoyancySettings, BuoyancyStats, BuoyancySystems, FloatBody, FloatWater, Floater};
+
+const HZ: f64 = 60.0;
+const DT: f32 = 1.0 / 60.0;
+const BED_TOP: f64 = -3.0;
+/// A 1 m crate: 8 pontoons.
+const CRATE: ShapeRef = ShapeRef::Box(Vec3::splat(0.5));
+
+/// Water everywhere: `level`, bobbing `bob` m at `period` s (vertical velocity only).
+#[derive(Resource)]
+struct TestWater {
+    bob: f64,
+    period: f64,
+    t: f64,
+}
+
+impl TestWater {
+    fn calm() -> Self {
+        Self { bob: 0.0, period: 1.0, t: 0.0 }
+    }
+
+    fn level(&self) -> f64 {
+        self.bob * (TAU * self.t / self.period).sin()
+    }
+}
+
+impl WaterQuery for TestWater {
+    fn sample(&self, _: &WorldspaceId, _: WorldPos) -> Option<WaterSample> {
+        let w = TAU / self.period;
+        #[allow(clippy::cast_possible_truncation)]
+        let vy = (self.bob * w * (w * self.t).cos()) as f32;
+        Some(WaterSample {
+            body: RecordId::new("test_lake"),
+            kind: WaterKind::Lake,
+            height: self.level(),
+            normal: Vec3::Y,
+            velocity: Vec3::Y * vy,
+            depth: f32::INFINITY,
+        })
+    }
+}
+
+impl FloatWater for TestWater {
+    fn query(&self) -> &dyn WaterQuery {
+        self
+    }
+}
+
+/// The host's water step, before the forces.
+fn advance(mut water: ResMut<TestWater>) {
+    water.t += 1.0 / HZ;
+}
+
+fn ws() -> WorldspaceId {
+    WorldspaceId::new("test")
+}
+
+fn app(water: TestWater) -> App {
+    let mut app = App::new();
+    app.add_plugins((TimePlugin, PhysicsPlugin::default(), BuoyancyPlugin::<TestWater>::default()))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / HZ)))
+        .insert_resource(ActiveWorldspace(Some(ws())))
+        .insert_resource(PhysicsFocus(Some(WorldPos::ORIGIN)))
+        .insert_resource(water)
+        .add_systems(FixedUpdate, advance.before(BuoyancySystems::Apply));
+    let bed = WorldTransform::from_pos(WorldPos::ORIGIN.offset(Vec3::new(0.0, -3.5, 0.0)));
+    app.world_mut().resource_mut::<Physics>().insert(&ws(), &BodyDesc::fixed(bed, ShapeRef::Box(Vec3::new(100.0, 0.5, 100.0)), Layer::STATIC));
+    // The first frame binds the tunables (tests change settings after it).
+    app.update();
+    app
+}
+
+fn settings(app: &mut App) -> Mut<'_, BuoyancySettings> {
+    app.world_mut().resource_mut::<BuoyancySettings>()
+}
+
+fn world(app: &App) -> &PhysicsWorld {
+    app.world().resource::<Physics>().world(&ws()).unwrap()
+}
+
+/// Inserts a body and a floater for it at `density`.
+fn floater(app: &mut App, kind: BodyKind, shape: ShapeRef, at: Vec3, density: f32) -> (Entity, BodyId) {
+    let params = app.world().resource::<BuoyancySettings>().pontoon_params();
+    let desc = BodyDesc::new(kind, WorldTransform::from_pos(WorldPos::ORIGIN.offset(at)), shape, Layer::PROP);
+    let mut physics = app.world_mut().resource_mut::<Physics>();
+    let id = physics.insert(&ws(), &desc);
+    let body = FloatBody::from_world(physics.world(&ws()).unwrap(), id, &params, Some(density)).expect("a box floats");
+    let e = app.world_mut().spawn(Floater { worldspace: ws(), bodies: vec![body] }).id();
+    (e, id)
+}
+
+fn y(app: &App, id: BodyId) -> f64 {
+    world(app).pose(id).unwrap().pos.to_f64().y
+}
+
+fn body_state(app: &App, e: Entity) -> FloatBody {
+    app.world().get::<Floater>(e).unwrap().bodies[0].clone()
+}
+
+/// The submerged share of the body's pontoon volume on still water at y 0.
+fn submerged(app: &App, e: Entity, density: f32) -> f32 {
+    let b = body_state(app, e);
+    let pose = world(app).pose(b.id).unwrap();
+    let r_stab = stability_radius(9.81, 1000.0, density, DT);
+    let (wet, total) = b.pontoons.iter().fold((0.0, 0.0), |(wet, total), p| {
+        #[allow(clippy::cast_possible_truncation)]
+        let h = -pose.pos.offset(pose.rotation * p.center).to_f64().y as f32;
+        (wet + p.volume * submerged_fraction(h, p.radius.max(r_stab)), total + p.volume)
+    });
+    wet / total
+}
+
+fn run(app: &mut App, seconds: f64, mut each: impl FnMut(&App)) {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    for _ in 0..(seconds * HZ).round() as usize {
+        app.update();
+        each(app);
+    }
+}
+
+#[test]
+fn light_crate_settles_at_its_draft_and_sleeps() {
+    let mut app = app(TestWater::calm());
+    let (e, id) = floater(&mut app, BodyKind::Dynamic { asleep: false }, CRATE, Vec3::new(0.0, 0.5, 0.0), 400.0);
+    assert_eq!(body_state(&app, e).pontoons.len(), 8);
+    run(&mut app, 10.0, |_| {});
+    let share = submerged(&app, e, 400.0);
+    println!("submerged share after 10 s: {share:.4}");
+    assert!((share - 0.4).abs() <= 0.4 * 0.02, "draft = rho_b / rho_w: {share}");
+    let mut max_vy: f32 = 0.0;
+    run(&mut app, 2.0, |app| max_vy = max_vy.max(world(app).velocity(id).unwrap().0.y.abs()));
+    assert!(max_vy < 0.01, "no jitter: |vy| {max_vy}");
+    let mut slept = false;
+    run(&mut app, 4.0, |app| slept |= world(app).is_sleeping(id) == Some(true));
+    assert!(slept, "calm water: it sleeps");
+    assert!(body_state(&app, e).floated());
+}
+
+#[test]
+fn heavy_box_rests_on_the_bed() {
+    let mut app = app(TestWater::calm());
+    let (_, id) = floater(&mut app, BodyKind::Dynamic { asleep: false }, ShapeRef::Box(Vec3::splat(0.15)), Vec3::new(0.0, 0.5, 0.0), 2000.0);
+    run(&mut app, 10.0, |app| assert!(y(app, id).is_finite()));
+    let rest = y(&app, id);
+    assert!((rest - (BED_TOP + 0.15)).abs() < 0.05, "on the bed: {rest}");
+}
+
+#[test]
+fn switch_off_sinks() {
+    let mut app = app(TestWater::calm());
+    settings(&mut app).enabled = false;
+    let (_, id) = floater(&mut app, BodyKind::Dynamic { asleep: false }, CRATE, Vec3::new(0.0, 0.5, 0.0), 400.0);
+    run(&mut app, 5.0, |_| {});
+    assert!(y(&app, id) < BED_TOP + 0.6, "no forces: on the bed, {}", y(&app, id));
+    assert_eq!(*app.world().resource::<BuoyancyStats>(), BuoyancyStats::default());
+}
+
+#[test]
+fn floated_crate_never_sleeps_on_a_swell() {
+    let mut app = app(TestWater { bob: 0.1, period: 6.0, t: 0.0 });
+    let (e, id) = floater(&mut app, BodyKind::Dynamic { asleep: false }, CRATE, Vec3::new(0.0, 0.2, 0.0), 400.0);
+    let mut slept = 0;
+    run(&mut app, 20.0, |app| slept += usize::from(world(app).is_sleeping(id) == Some(true)));
+    assert_eq!(slept, 0, "asleep on {slept} ticks while the water moves");
+    assert!(body_state(&app, e).floated());
+    // It rides the swell: within its draft band of the moving surface.
+    let level = app.world().resource::<TestWater>().level();
+    assert!((y(&app, id) - level).abs() < 0.5, "y {} level {level}", y(&app, id));
+}
+
+#[test]
+fn never_floated_sunk_item_stays_asleep() {
+    let mut app = app(TestWater::calm());
+    let (e, id) = floater(&mut app, BodyKind::Dynamic { asleep: true }, CRATE, Vec3::new(0.0, -1.5, 0.0), 400.0);
+    let start = world(&app).pose(id).unwrap().pos;
+    run(&mut app, 5.0, |app| assert_eq!(world(app).is_sleeping(id), Some(true)));
+    assert!(world(&app).pose(id).unwrap().pos.delta(start).length() < 1e-6, "in place");
+    assert!(!body_state(&app, e).floated());
+}
+
+#[test]
+fn budget_freezes_the_farthest_in_water_only() {
+    let mut app = app(TestWater::calm());
+    settings(&mut app).pontoons_max = 8;
+    let (near, near_id) = floater(&mut app, BodyKind::Dynamic { asleep: false }, CRATE, Vec3::new(0.0, 0.2, 0.0), 400.0);
+    let (far, far_id) = floater(&mut app, BodyKind::Dynamic { asleep: false }, CRATE, Vec3::new(20.0, 0.2, 0.0), 400.0);
+    // Falls through the air for ~2.4 s, farther than the far crate.
+    let (air, air_id) = floater(&mut app, BodyKind::Dynamic { asleep: false }, CRATE, Vec3::new(-40.0, 30.0, 0.0), 400.0);
+    let airborne = |app: &App| {
+        if y(app, air_id) > 1.0 {
+            assert!(!body_state(app, air).frozen(), "an airborne body is never frozen");
+            assert_eq!(world(app).is_sleeping(air_id), Some(false));
+        }
+    };
+    run(&mut app, 1.0, airborne);
+    assert!(!body_state(&app, near).frozen() && body_state(&app, near).floated());
+    assert!(body_state(&app, far).frozen(), "past the budget");
+    assert_eq!(world(&app).is_sleeping(far_id), Some(true));
+    let stats = *app.world().resource::<BuoyancyStats>();
+    assert_eq!((stats.in_water, stats.active, stats.frozen, stats.samples), (2, 1, 1, 8), "{stats:?}");
+
+    app.world_mut().despawn(near);
+    app.world_mut().resource_mut::<Physics>().world_mut(&ws()).unwrap().remove(near_id);
+    run(&mut app, 0.5, airborne);
+    assert!(!body_state(&app, far).frozen(), "the near one left: it wakes");
+    assert!(body_state(&app, far).floated());
+    assert_eq!(world(&app).is_sleeping(far_id), Some(false));
+}

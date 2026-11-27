@@ -8130,6 +8130,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_buoyancy_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_time",
+ "glam 0.33.12",
+ "sf_coords",
+ "sf_physics",
+ "sf_physics_bevy",
+ "sf_records",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_water",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_calendar"
 version = "0.1.0"
 dependencies = [
