@@ -526,3 +526,29 @@ fn a_step_takes_its_braking_numbers_from_the_bodys_mover() {
     assert_eq!(step_params(&character, &mover, 1.5).halflife_velocity.to_bits(), 0.07_f32.to_bits());
     assert_eq!(moving, CharacterParams { arrival: mover.arrival, halflife_velocity: 0.05, ..character });
 }
+
+#[test]
+fn a_swimming_body_senses_its_depth_and_runs_the_swim_rule() {
+    // The sense: feet under the swim top, clamped at it; none while a traversal warp owns the body.
+    let mut body = ActionBody::new(Locomotion::new(WorldPos::ORIGIN, 0.0), MoverParams::default(), WorldPos::ORIGIN);
+    let depth = body.params.swim_depth;
+    assert_eq!(swim_sense(&body), None, "a walker does not swim");
+    body.loco.mode = MoverMode::Swim { surface: 3.0 };
+    assert_eq!(swim_sense(&body), Some(SwimSense { below_top: 3.0 - depth }));
+    body.loco.mode = MoverMode::Swim { surface: depth - 0.2 };
+    assert_eq!(swim_sense(&body), Some(SwimSense { below_top: 0.0 }), "at the top");
+    body.loco.traversing = true;
+    assert_eq!(swim_sense(&body), None, "a warp owns the body");
+
+    // The app: a body the water adapter keeps in Swim runs `loco.swim`.
+    let mut app = app(60);
+    let e = spawn(&mut app);
+    app.world_mut().get_mut::<ActionBody>(e).unwrap().teleport(WorldPos::ORIGIN.offset(Vec3::Y * -5.0), 0.0);
+    for _ in 0..10 {
+        app.world_mut().get_mut::<ActionBody>(e).unwrap().loco.mode = MoverMode::Swim { surface: 3.0 };
+        app.update();
+    }
+    let c = app.world().get::<ActionCharacter>(e).unwrap();
+    assert!(c.state.body.swimming, "the step sensed the swim");
+    assert_eq!(c.state.mov, RuleKey::of("loco.swim"));
+}

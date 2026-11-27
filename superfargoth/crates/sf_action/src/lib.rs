@@ -73,7 +73,7 @@ pub use rule::{
 pub use state::{
     ActionClock, ActionState, BodyMemory, CharacterParams, Forced, GaitTable, InputBuffer, ModeProfile, ModeState, RATE_ONE, SeatState, Timers, WarpState,
 };
-pub use step::{ActionEvent, ActionOutput, ClipOutput, EventKind, Focus, MAX_SETTLE, Obstacle, Prompt, Refusal, Refused, SeatSense, Sense, StepCtx, WarpOutput, step};
+pub use step::{ActionEvent, ActionOutput, ClipOutput, EventKind, Focus, MAX_SETTLE, Obstacle, Prompt, Refusal, Refused, SeatSense, Sense, StepCtx, SwimSense, WarpOutput, step};
 /// The root-path trait a [`SlotSource`] hands Warp moves (hosts implement or box it).
 pub use sf_anim::RootPath;
 pub use windows::{Gates, HitMask, Located, SlotInfo, SlotSource, SlotTable, Window, WindowKind, buffering, gates, locate, open_windows};

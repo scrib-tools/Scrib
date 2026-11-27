@@ -67,6 +67,9 @@ pub struct BodyMemory {
     pub air_vspeed: f32,
     /// This airtime began with a launch (no coyote jump).
     pub launched: bool,
+    /// The body swam last tick ([`crate::Sense::swim`]): entering water is a touchdown edge.
+    #[serde(default)]
+    pub swimming: bool,
 }
 
 /// One character's action state. Contains no Bevy types and no singleton: every character,

@@ -17,6 +17,14 @@
         entry: (states: [AirRising, AirFalling]),
         exits: [(on: Touchdown, to: Loco)],
     ),
+    // Swimming (docs/specs/swimming.md): the graph picks the swim clips from its `swimming` parameter.
+    (
+        id: "loco.swim",
+        kind: Locomotion,
+        category: Locomotion,
+        slots: ["loco.move"],
+        entry: (states: [Swimming]),
+    ),
     (
         id: "air.jump",
         kind: Air,

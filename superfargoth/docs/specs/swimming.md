@@ -253,6 +253,13 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
   body that walks off a ledge straight into water has no `Coyote` (no jump); Sneak held gives a gait other than
   `Sneak`; an action-body app test: a body in `Swim` gets `Sense::swim` with `below_top` = `surface - swim_depth`, and
   none while `traversing`.
+  - *As built (2026-11-27):* `Sense::swim: Option<SwimSense { below_top }>` (re-exported), `Phase::Swimming`,
+    `BodyMemory::swimming` (`serde(default)`); `body_edges` also returns the water-entry edge, which fires
+    `ExitOn::Touchdown`, and water clears `launched`/`left_ground` like ground (no coyote). Base rule `loco.swim` (7th,
+    after `air.fall`). `sf_action_bevy` `swim_sense` (`below_top` clamped at 0). Tests: five in `sf_action` `tests.rs`
+    (a standing jump into a pit's water: with the stick held, the stand-in harness leaves `air.jump` on its press tick,
+    before any water; not investigated, logged in the water ledger) +
+    `a_swimming_body_senses_its_depth_and_runs_the_swim_rule`.
 - **SW-5** dive and pitch steering, `sf_action/src/step.rs` `intent()` + tunables. Tests: at the top, Sneak held and no
   stick -> `y < 0`, horizontal 0; at the top, view pitch -45 deg + forward stick -> `y == 0`; 1 m under the top, same
   input -> `y / horizontal = -1 +- 1e-3`; Jump + Sneak held -> `y == 0`; on land nothing changes (existing tests).
