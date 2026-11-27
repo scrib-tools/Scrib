@@ -95,7 +95,7 @@ NPC body (never a creature) holds `swim.breath.hold_s`, then loses `swim.breath.
 component (`mw_game_core/src/breath.rs`, seconds left + hold) exists only while submerged or refilling, and the HUD
 (`mw_player_bevy/src/hud.rs`, SW-9) shows a `breath` bar after the vitals while it holds less than a full breath; `fHoldBreathTime`, `fSuffocationDamage`, `fSwimHeightScale` set
 the Mod layer. Water breathing is the running `WaterBreathing` magnitude on the sheet (a magnitude stat in `mw_effects`
-since EF-W). Not built: strokes (ROADMAP 3.6); the bar has no theme colour yet (look: SW-11). Guide rivers are wade-deep: their surface lies ~0.6 m above uncarved 18 m ground (no bed
+since EF-W). Not built: strokes (ROADMAP 3.6); the bar is teal, OpenMW's drowning colour (owner check WA-18, `scene wa-seyda-swim`). Guide rivers are wade-deep: their surface lies ~0.6 m above uncarved 18 m ground (no bed
 yet), so swimming happens in the sea, lakes and pools.
 
 **Floating (buoyancy BY-6, `mw_environment_bevy/src/float.rs`; spec `superfargoth/docs/specs/buoyancy.md`).** The

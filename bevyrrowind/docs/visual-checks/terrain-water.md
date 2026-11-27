@@ -228,3 +228,21 @@ Bad: balls sinking or sitting on top of the water, jitter on the waves, items in
 Corpses (BY-7, floating death ragdolls): not asked here. Proven headless on the fixture biped (`float_tests`
 `a_corpse_dropped_in_deep_water...`), but no reachable corpse in this scene is proven: Delirium takes human deaths (its
 own physics, no floating), and a creature with a ragdoll killed by the water needs the install's records and bake.
+
+### WA-18: Swimming at the Seyda Neen docks (swimming.md SW-1..SW-12; `scene wa-seyda-swim`)
+
+Status: awaiting owner (built 2026-11-28, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-seyda-swim` (noon, clear; eye just over the sea 3 m off
+`ex_de_docks_center`, facing its lowest lip, +0.42 m over the water). Press F11: the player drops in at the eye and swims.
+Do: swim about; hold Ctrl to dive, Space to rise, then let go under water; stay down past the breath bar (20 s) and
+lose some health; come up, swim to the dock and press Space + forward at the lip. Then the console:
+`player->AddItem p_swift_swim_e 1` (and `p_water_breathing_s`), drink it from the inventory (I), swim again.
+Yes/no: (1) do Ctrl / Space dive and rise, and does letting go float you back up? (2) does a teal breath bar show under
+water, and does drowning hurt once it is empty? (3) does Space + forward at the dock lip climb you out? (4) after the
+Swift Swim potion, are strokes clearly faster (and with Water Breathing, no drowning)?
+Reachable: `mw_exterior_bevy` `swim_reach_tests` `seyda_neen_docks_are_swimmable_and_climbable` (real cells, bake and
+`fSwimHeightScale`: the sea swims the player here, ~53 climb-out `Mantle`s, this camera) and `mw_effects/tests/real_install.rs`
+`swimming_potions_reach_their_magnitude_stats` (both `--ignored`, need the install); console `AddItem` reaches the
+loadout (`mw_devtools_bevy` `mwscript_lines_run_on_the_player...`), drinking runs `mw_rpg_bevy` `item_use`, the stats
+drive `breath_tests` / `swift_swim_tests`. Not proven headless: the swim clips play (graph flag only, SW-6; WA-16 saw none).
+Bad: walking on the bed, popping between swim and walk, no way back up, the bar never showing, no climb at the lip.

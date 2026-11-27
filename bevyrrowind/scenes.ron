@@ -882,6 +882,16 @@
             checks: ["WA-1"],
         ),
         (
+            name: "wa-seyda-swim",
+            cell: "Seyda Neen",
+            camera: "-129.6,+0.3,1053.0,-125.9,+0.4,1051.4",
+            hour: 12.0,
+            flags: ["--weather", "clear"],
+            description: "Swimming by the Seyda Neen docks (swimming.md SW-1..SW-12): the eye just over the sea, 3 m off ex_de_docks_center, facing its lowest lip (+0.42 m over the water); F11 drops the player in at the eye",
+            look_for: "swim at the surface, Ctrl dives and Space rises, letting go floats you up; the breath bar shows under water and drowning hurts once it runs out; Jump + forward at the dock lip climbs out",
+            checks: ["WA-18"],
+        ),
+        (
             name: "wa-vivec-waterfront",
             cell: "Ebonheart",
             camera: "200,+70,1540,449,+5,1073",
