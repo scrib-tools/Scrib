@@ -158,6 +158,11 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   a camera pitched 30° and rolled 20° over flat water (rows above/below the analytic line); a sine wave across the lens
   (sign changes where `sin` crosses); all above, all below; grid edges at NDC ±1. Shader test: the post and
   `water_material.wesl` both call `surface_at`, the grid layout matches its Rust side; medium test: `post_on` in `Split`.
+- **As built U4a1 (2026-11-28).** `sf_water/src/waterline.rs`: `waterline_s(p0, iterations, displaced)` (`displaced(x0)` =
+  `(dx, absolute height, dz)`; 0 iterations = no inversion), `grid_ndc(i, w)` (w < 2 taken as 2), `grid_dims(grid, aspect)`
+  (rows `ceil(grid / aspect)`, at least 2; bad aspect = 1); defs `WATERLINE_GRID` / `WATERLINE_ITERATIONS` in
+  `waterline::TUNABLES`, not registered yet (U4a3 binds them). Tests `waterline_tests.rs` (7): the spec's cases plus a
+  Gerstner wave (k·A 0.4) whose inversion error shrinks to < 1 cm by 4 steps.
 
 ## U4b: no double fog, plane exit distance
 

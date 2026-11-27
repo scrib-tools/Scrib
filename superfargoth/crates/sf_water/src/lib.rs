@@ -36,6 +36,9 @@ pub mod twin;
 pub mod underwater;
 #[cfg(test)]
 mod underwater_tests;
+pub mod waterline;
+#[cfg(test)]
+mod waterline_tests;
 pub mod wet_tiles;
 #[cfg(test)]
 mod wet_tiles_tests;
