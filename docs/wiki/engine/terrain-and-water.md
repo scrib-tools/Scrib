@@ -86,6 +86,9 @@ feet are `move.swim.pitch_below_m` under the top, the stroke along the view foll
 A sneak set to toggle is parked while the player swims (`mw_player_bevy/src/swim_keys.rs`, SW-5b): it clears on entry,
 Ctrl dives only while held, and the toggle returns on land once the key is up. The player's animation graph gets
 `swimming` from `MoverMode::Swim` (`mw_player_bevy/src/avatar.rs` feed, SW-6), which selects its swim states.
+Jump (or Up) with forward at a quay whose lip is 0.72-1.25 capsule heights over the swimmer's feet (just under the
+waterline to ~0.9 m above it) starts `traverse.swim.climb_out` (`sf_action/src/traversal_rules.ron`, SW-10): the high
+mantle's clip warped onto the top; the water rule turns the body to `Ground` as the warp lifts it out.
 Breath (`sf_water/src/breath.rs` rule, SW-7; `mw_environment_bevy/src/breath.rs` system, SW-8): a submerged player or
 NPC body (never a creature) holds `swim.breath.hold_s`, then loses `swim.breath.damage_per_s` health every tick at 0
 (a `StatCommand` before `StatSystems::Apply`), refills over `swim.breath.refill_s` out of the water; a `Breath`

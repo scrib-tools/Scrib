@@ -167,7 +167,7 @@ swimming state: `kind: Traversal`, `category: Traversal`, `rank: 195`, slot `tra
 climb-out clip; a dedicated clip is an animation-lane follow-up), `owner: Warp(target: LedgeTop(inset: 0.4), profile:
 Linear, refuse_ratio: 0.5, steer: false, stand: Some(1.17))`, entry `classes: [Jump, Up]`, `need_forward: true`,
 `modes: [Normal, FreeRun]`, `states: [Swimming]`, `speed: Some((0.0, 12.0))`, probe `Obstacle(classes: [Mantle],
-height: (0.75, 1.25))`, `exits: [(on: End, to: Loco)]`, `steer: false`, `redo_ticks: 12`. Band in capsule heights from
+height: (0.72, 1.25))` (built 0.72: SW-10 As built), `exits: [(on: End, to: Loco)]`, `steer: false`, `redo_ticks: 12`. Band in capsule heights from
 the feet: a swimmer at its top has its feet `0.75 h` under the surface, so the lip runs from level with the water to
 `0.5 h` (0.9 m for a 1.8 m capsule) above it; above `1.25 h` the clip's 2.14 m rise at `stand` would be stretched (the
 high mantle stops there too), and the probe classes faces over `1.5 h` as `Climb` anyway (`context.rs:485-488`).
@@ -319,6 +319,11 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
   0.5 m above the water presses Jump facing it -> `traverse.swim.climb_out` starts, the feet end on the top and the
   body is in `Ground` the tick after the warp ends; a quay at the water level also climbs; a quay 1.5 m above the water
   starts nothing (probe class `Climb`); prints the warp correction ratio at both band ends (measurement, not a limit).
+  - *As built (2026-11-28):* rule `traverse.swim.climb_out` as above, but the band's low end is **0.72 h** (a lip
+    ~5 cm under the waterline): at 0.75 h a waterline lip sat on the inclusive band edge and passed or failed on f32
+    rounding. Test `a_swimmer_climbs_out_onto_a_low_quay_and_not_up_a_high_one` (`sf_action_bevy/src/tests_mantle.rs`,
+    a `sea` system standing in for `swim_bodies` at 0.7/0.6): measured ratio 0.40 (quay 0.5 m), 0.48 (waterline),
+    0.49 (0.72 h end), 0.38 (1.25 h end), all under 0.5; feet end on the top 0.4 m past the lip, mode `Ground`.
 - **SW-11** owner check WA-18 (`visual-checks/terrain-water.md` + index line, QUESTIONS.md): after SW-1..SW-10, a
   Seyda Neen sea scene: dive (Ctrl), rise (Space), let go (floats up), swim clips, breath bar, drown, climb onto the
   dock. Reachability first (CONTRIBUTING loop rule): a headless test over the real cell (records present, else skip)
