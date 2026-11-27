@@ -193,8 +193,7 @@ last fades fully on its own 27.7 m run (zone 24.5 m). No change to the join rule
   second system `swim_bodies` runs the same rule on every `ActionBody` before `ActionSystems::Move`. The adapter maps
   `fSwimHeightScale` to `enter_fraction` with the nav bake's rule (`mw_bake/src/nav.rs:17-20`). Applies to every body in
   the query, one rule: the player swims wherever `WaterQuery` has water, the classic sea and interior pools included
-  (meta 2026-11-26 from vanilla behaviour and the industry standard, owner informed; DECISIONS). Dive, breath,
-  strokes, the graph's `swimming` parameter (anim lane) stay ROADMAP 3.6.
+  (meta 2026-11-26 from vanilla behaviour and the industry standard, owner informed; DECISIONS). Dive, breath, strokes, climbing out and the graph's `swimming` hook: `swimming.md` (SW-1..SW-13).
 
 ### FL-6: waterfalls at drops > 2 m
 
