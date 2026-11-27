@@ -795,6 +795,8 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     // IN32c1: the interaction shell: baked furniture defs into the slot index, the player's focus
     // and Use press through the activation contract, its seat default.
     mw_interaction_bevy::add(&mut app, &options.store, &manifest);
+    // IN41a2: the defs' materials (from their base ids) and the eight material defs (no records needed).
+    mw_interaction_bevy::material::add(&mut app);
     // IN19c: the fire lights' records (snuff / relight defs; none without loaded records).
     if let Some(db) = options.actors.as_deref() {
         mw_interaction_bevy::light::insert_records(&mut app, db);

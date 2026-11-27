@@ -56,6 +56,11 @@
 //! - **Noise** ([`noise`], `IN18c`): each shell `InteractionNoise` (door, break, impact, thrown
 //!   landing) is reported to perception as one `sf_ai_bevy::NoiseEvent` (kinds from
 //!   [`noise::KIND_BASE`], maker as source), heard on the next perception tick.
+//! - **Materials** ([`material`], `IN41a2`): the furniture defs take their material from their base
+//!   id once at load (`mw_interaction::material::classify`; a breakable's class wins), and the
+//!   eight material defs (live `mw.interact.material.*` tunables) fill the shell's
+//!   `InteractionMaterials` and register their impact noise kinds. The host calls
+//!   [`material::add`] after [`add`].
 //!
 //! Log lines: `interact: N furniture defs loaded (S slots)` at startup and
 //! `interact: indexed M furniture placements in <worldspace> (x, y, z)` once per cell activation.
@@ -68,6 +73,7 @@ pub mod door_body;
 pub mod index;
 pub mod input;
 pub mod light;
+pub mod material;
 pub mod noise;
 mod report;
 #[cfg(test)]
@@ -80,6 +86,8 @@ mod tests_breakable;
 mod tests_door_body;
 #[cfg(test)]
 mod tests_light;
+#[cfg(test)]
+mod tests_material;
 #[cfg(test)]
 mod tests_noise;
 

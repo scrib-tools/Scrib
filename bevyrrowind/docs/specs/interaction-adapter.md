@@ -527,6 +527,13 @@ non-flammable material are ignored), `material_defs`, `classify` (unmapped token
 metal, stone, else wood). 16 `Live` tunables in `tunables.rs` plus `MATERIAL_FIELDS` (def -> field) for the shell's
 bind loop; `MaterialParams::default` reads the declarations through it. 4 exact tests `tests_material.rs`.
 
+**As built (IN41a2, 2026-11-27).** `mw_interaction_bevy/src/material.rs`: one `material::add(app)` (named `add`,
+not `insert_records(app, db)`: it reads no records), called after `mw_interaction_bevy::add` in `exterior.rs`, tags
+the `FurnitureDefs` (`tag_defs`, `Arc::make_mut`, log `interact: materials: N defs tagged (...), U unmapped`), binds
+the 16 tunables into `MaterialSettings` and adds `sync` (`PreUpdate` after `TunableSystems::Bind`, on change: defs
+into `InteractionMaterials`, noise tags registered). 3 headless exact tests `tests_material.rs` (pot class clay wins
+over its id's wood; chair fuel, pot not; a wood ignite change rewrites wood only).
+
 Rows (one deliverable + test each, in order):
 
 - **IN41a1** core `material.rs` + tunables: exact table (each tag's def from defaults, a changed tunable reaches its

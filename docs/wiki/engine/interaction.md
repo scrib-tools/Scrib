@@ -168,6 +168,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `sf_ai_bevy::NoiseEvent` after `NoiseSystems::Emit` and `AiPerceptionSystems::Hearing` (heard on the next perception
   tick), stamped with `AiPerceptClock::tick`; `maker` -> `source` (same keys), kind from `InteractionNoiseKinds` (ids from
   256: door, break, object; material tags `register`ed). Skipped while either message type is missing.
+- **Game materials (IN41a, `mw_interaction(_bevy)/src/material.rs`).** `material::add` (after `mw_interaction_bevy::add`)
+  tags every `FurnitureDefs` def with no material by `classify(base id)` (cloth/straw/metal/stone tokens, bone/ebony/
+  daedric none, else wood; a breakable's class still wins at attach) and `sync` (`PreUpdate`, on a
+  `mw.interact.material.*` change) writes the 8 defs (wood/cloth/straw/grass burn) into `InteractionMaterials` and
+  registers `noise.impact.<m>` (kinds 259..266). Doors and lights stay material-less.
 - **World changes (IN14a core, IN14b shell).** `sf_interaction/src/world_change.rs`: `WorldChange` (kinds `CHANGE_*` as
   `TagId` rows), pure mappers from `DoorChanged`, `LightChanged`, `Destroyed` (final stage only; cause = `Destroyed::kind`,
   the hit's damage kind) and `FireEvent`; `fold_tick` keeps one event per transition (toggled back in a tick = none).
