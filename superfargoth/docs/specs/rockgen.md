@@ -1,7 +1,7 @@
 # Rock generation (`sf_rockgen`: boulders, cliff bands, cave mouths, hero formations)
 
 Status: **spec agreed for slice RG-1** (owner approved the system 2026-11-22: procedural rocks, cliffs, caves and rock
-formations as meshes on top of the heightfield, without Houdini). Built: RG-1 (Bevy-free boulder generator), RG-3 (viewer + material; ahead of RG-2 at the owner's request, 2026-11-22). RG-9 rock typology per geology unit and weathering regime (2026-11-27, "(e) Typology"): 9a, 9b, 9j built, the rest specced.
+formations as meshes on top of the heightfield, without Houdini). Built: RG-1 (Bevy-free boulder generator), RG-3 (viewer + material; ahead of RG-2 at the owner's request, 2026-11-22). RG-9 rock typology per geology unit and weathering regime (2026-11-27, "(e) Typology"): 9a-9g, 9j built, the rest specced.
 Crates: `sf_rockgen` (Bevy-free core, this spec), `sf_rockgen_bevy` (RG-3: meshes, LODs, material; stream-in
 tasks at RG-6). Game side (rock types, texture choices, where caves open): `mw_worldgen` adapter, later. Ledger:
 `docs/ledger/worldgen.md` (rockgen lines start `RG-`). ROADMAP: Phase 4 World generation lane, line "Rock generation".
@@ -644,6 +644,14 @@ overlap survives). Chips on the cap, their support the union's exact one, never 
 centre is cut). Class `spatter` (5 blobs, flatten 0.55). Tests: blobs 0 (and blobs on `columnar`) give the recorded
 hashes; over 16 seeds every blob overlaps an earlier one, lies in the box, its centre inside the class solid; closed via
 the class validity tests. Rock lab: 21 columns (floor 480 m), camera `spatter`.
+
+**RG-9g (2026-11-27, ecosystems loop).** `formations.rs`: `Shape::Tor(Tor)`, its own recipe rather than a `Stack`
+(bands there are frusta; a corestone is a box): `blocks` boxes stacked -0.5..0.5 (heights jittered, renormalised),
+each met by a spheroid (`corner` x the geometric mean of its half-widths, `corner` x its half-height: round about +Z, so
+yaw needs no rotated ellipsoid), yawed `yaw_deg` and shifted within half the lower top's flat radius; each reaches down
+`OVERLAP` x the lower box's height (>= `MIN_OVERLAP_CELLS`, <= half). Preset `tor` (4 blocks, 10 m, Guess). Test: over 8
+seeds each overlap exact, the contact under the upper centre inside both pieces, closed, within size, taller than wide.
+Rock lab: 6 formations at x = -105..105, cameras `arch` (x 63) and `tor` (x 105).
 
 **RG-9j (2026-11-27, ecosystems loop).** `scatter_species`: `[rock_regimes]` (class -> regime, classes checked
 against the file's class table, <= 255 regimes, ids = sorted names), `[rock_units."<u>".regime."<r>"]` (`RegimeOverride`:

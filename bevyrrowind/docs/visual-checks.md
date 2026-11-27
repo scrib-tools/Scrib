@@ -100,6 +100,7 @@ RG-4 | owner 2026-11-22: "amazing", snap off (now default); columnar fixed, owne
 RG-8a | owner 2026-11-23: "good" (first look) | [worldgen](visual-checks/worldgen.md) | rock lab formations row: hoodoo, pinnacle, sea stack, volcanic neck, arch (`--camera forms`); boulder aspect spread (2026-11-23)
 RG-9d | awaiting owner | [worldgen](visual-checks/worldgen.md) | rock lab `--camera bedded`: bedded class, hard beds as ledges over recessed soft ones (batch with RG-9b/RG-9c)
 RG-9f | awaiting owner | [worldgen](visual-checks/worldgen.md) | rock lab `--camera spatter`: spatter class, flattened lava clots welded into one lump (batch with RG-9b-9e)
+RG-9g | awaiting owner | [worldgen](visual-checks/worldgen.md) | rock lab `--camera tor`: tor formation, rounded corestones stacked, shifted and turned (batch with RG-9b-9f)
 RG-9e | awaiting owner | [worldgen](visual-checks/worldgen.md) | rock lab `--camera entablature`: entablature class, fans of thin columns leaning in different directions (batch with RG-9b/RG-9c/RG-9d)
 RG-9c | awaiting owner | [worldgen](visual-checks/worldgen.md) | rock lab `--camera tafoni`: tafoni class, cavities of many sizes on sides and under overhangs (batch with RG-9b)
 RG-9b | awaiting owner | [worldgen](visual-checks/worldgen.md) | rock lab typology: frost_block, bomb, column_segment, beach_column, soft_block, ventifact, river_cobble, crust_plate (`--camera typology`) (2026-11-27)

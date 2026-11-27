@@ -509,7 +509,7 @@ fn info(lab: Res<RockLab>, tunables: Option<Res<Tunables>>, debug: Res<RockDebug
         "rock lab  seed {}  class {}  rocks {}{}\n\
          texture {} ({})  [X next]\n\
          triangles per LOD {:?}  LOD1 at {:.0} x size, x{:.1} per level  LOD tint {} [L]  wireframe {} [M]\n\
-         crease normals {} [N] ({:.0} deg)  edge snap {} [Q]  (eroded: block platy cobble chipped | sharp: talus jagged columnar scoria slab | formations: hoodoo pinnacle sea_stack volcanic_neck arch, camera `forms`)\n\
+         crease normals {} [N] ({:.0} deg)  edge snap {} [Q]  (eroded: block platy cobble chipped | sharp: talus jagged columnar scoria slab | formations: hoodoo pinnacle sea_stack volcanic_neck arch tor, camera `forms`)\n\
          boulder: resolution {} cells (up to {} by size), joints {}, chips {}, rounding {:.2}, weather {:.2}, LOD0 error {:.2} cell\n\
          material: blend {:.0}, hex tiling {} (rotation {:.2}, contrast {:.0})\n\
          Z class, R new seed (console `set rockgen.boulder.* ...` then R), I hide",

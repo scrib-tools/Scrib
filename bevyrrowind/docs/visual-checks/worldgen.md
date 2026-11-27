@@ -20,11 +20,23 @@ the plate; LOD switches (L, then `far`): dithered, no pops. Log: `rock-lab textu
 ### RG-8a: hero formations + proportion spread in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera forms`; built 2026-11-23)
 
 Status: owner 2026-11-23 "good" (first look; tuning per formation open).
-Scene: row at z = -135 beyond the plateau, x = -84..84: hoodoo 14 m, pinnacle 30 m, sea_stack 24 m, volcanic_neck 36 m,
+Scene: row at z = -135 beyond the plateau, x = -84..84 (since RG-9g -105..105, tor added): hoodoo 14 m, pinnacle 30 m, sea_stack 24 m, volcanic_neck 36 m,
 arch 30 m span; cameras `forms`, `forms_low`, `arch`; R new seeds, Z steps through classes then formations.
 Look for: each reads as its analogue (Bryce hoodoo, aiguille, Old Harry, Devils Tower, Delicate Arch), standing on its
 foot, no holes or spikes; boulder columns now mix long, stubby and flat rocks (`set rockgen.boulder.aspect_spread 0` = old).
 Known: arch rib faceted; pinnacle tip and neck joints soft at `resolution_max` 128 (192 sharpens).
+
+### RG-9g: tor formation in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera tor`; built 2026-11-27 on `wt/ecosystems`)
+
+Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b-9f in the same launch).
+Scene: formation row at z = -135, now 6 formations at x = -105..105 (arch at 63, tor at 105); camera `tor` (also in
+`forms`); hour 9, clear. Keys R seed, Z steps through classes then formations, I info.
+Tor = 4 rounded granite corestones, 10 m tall, stacked on flat joints, each shifted and turned on the one below
+(`Tor` preset, Guess). Reachable: the lab places one rock per `FORMATIONS` entry (`rock_lab.rs` placements), and
+`formations::tests::tor_blocks_overlap_the_one_below_and_close` finds `tor` in `FORMATIONS`.
+1. Does it read as a tor: a stack of rounded blocks, not one smooth lump? (yes/no)
+2. Does each block rest on the one below (none floating, none sunk through)? (yes/no)
+3. No holes, slits or spikes at the joints between blocks? (yes/no)
 
 ### RG-9f: spatter rock class in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera spatter`; built 2026-11-27 on `wt/ecosystems`)
 
