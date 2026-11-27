@@ -11,7 +11,8 @@
 //! of count(r) x share(r, u)`, `share` the region's `geology.toml` unit share (its `[region."<name>"]` row, else the
 //! table's default `[shares]`, normalised). The scatter's entries are per unit, not per region, so the region's
 //! count reaches the unit through the shares the geology map itself draws its units from. Model entries are added to
-//! the unit's own lists only: a regime override list (RG-9j) replaces them, as it replaces the classes.
+//! the unit's own lists and to every non-empty list of its regime overrides (RG-9k): a regime list replaces the
+//! unit's (RG-9j), so without them a regime that swaps a context's classes would drop the pack's rocks there.
 //!
 //! **Ground** ([`Ground`], the scatter's [`RockGround`], spec "Rocks (WG-E3)" "Inputs"): unit and cliff from the
 //! guide's `geology/` product ([`GeologyGrid`], nearest sample) when the guide has one, else no cliff and per region
@@ -48,7 +49,7 @@ use sf_world::{ModelInfo, Placement, PlacementFlags, PlacementId, RecordRef};
 use sf_worldgen::geology::{GeologyGrid, GeologyTable};
 use sf_worldgen::scatter::Params;
 use sf_worldgen::scatter_rocks::{RockCandidate, RockGround, RockKey, RockValues, pick};
-use sf_worldgen::scatter_species::{RockContext, RockEntry, SpeciesFile};
+use sf_worldgen::scatter_species::{RockEntry, SpeciesFile};
 
 use super::{FloraRun, Grid, Learned, World};
 use crate::{DumpError, RegionMap};
@@ -104,16 +105,21 @@ pub fn rock_entries(learned: &mut Learned, regions: &RegionMap, geology: &Geolog
             if !(weight.is_finite() && weight > 0.0) {
                 continue;
             }
-            for context in [RockContext::Talus, RockContext::Outcrop, RockContext::Field] {
-                let Some(list) = unit.entries.get_mut(&context).filter(|l| !l.is_empty()) else { continue };
-                list.push(RockEntry::Model {
-                    model: model.clone(),
-                    axis_m: f64::from(s.extent_m),
-                    scale_min: f64::from(s.scale[0]),
-                    scale_max: f64::from(s.scale[1]),
-                    weight,
-                });
-                added += 1;
+            let entry = RockEntry::Model {
+                model: model.clone(),
+                axis_m: f64::from(s.extent_m),
+                scale_min: f64::from(s.scale[0]),
+                scale_max: f64::from(s.scale[1]),
+                weight,
+            };
+            // The unit's lists, then each regime's own (RG-9k): a regime list replaces the unit's, so it takes the
+            // pack's rocks too.
+            let lists = std::iter::once(&mut unit.entries).chain(unit.regimes.values_mut().map(|o| &mut o.entries));
+            for entries in lists {
+                for list in entries.values_mut().filter(|l| !l.is_empty()) {
+                    list.push(entry.clone());
+                    added += 1;
+                }
             }
         }
     }

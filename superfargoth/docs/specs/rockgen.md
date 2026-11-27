@@ -662,6 +662,13 @@ overrides, outcrop parents kept by the regime's list; `RockCandidate::regime` ri
 (0 = none, id + 1), so `FORMAT` 3 products stay valid. `pick` uses the regime's entries. 5 tests (species round trip,
 refusals, shipped default; frost-parent rocks draw only frost entries, no table = today's, tile alone).
 
+**RG-9k (2026-11-27, ecosystems loop).** `bevyrrowind/worldgen/scatter_species.toml`: the "(e)" unit table with the
+built class names (no stand-ins), the framework `[rock_regimes]` copied, and 22 regime overrides after the regime table
+(frost: `frost_block` talus, 40 field stones/ha; arid: `ventifact` field stones, `tafoni` on tuff outcrops, 40/ha;
+semi-arid, temperate: `cobble` where the lithology has no rounded field class; wet: rounder lists, 10/ha; Guess).
+`mw_worldgen` `rock_entries` also adds the pack models to every non-empty regime list (else a regime swap dropped the
+pack's rocks). Cover colours wait for RG-9i (no format field yet; owner: after the WG-E3 check).
+
 **RG-P1 (2026-11-27).** `sf_rockgen/src/placed.rs` (+ `placed/tests.rs`): `Libraries`, `Resolved`, `model_id` /
 `parse_model_id` (prefix `MODEL_PREFIX`; ids with a sign, a leading zero or a separator in the class are refused, so the
 round trip is exact), `resolve` and `variant` as "(f)" 2-3; `read_libraries` + `ReadError` under `bake`. Ids are plain
