@@ -14,6 +14,8 @@
 //! - [`material`](mod@material): the eight material tags, their [`MaterialDef`](sf_interaction::MaterialDef)s
 //!   ([`material_defs`]: impact noise and reach, how they burn) and a furniture id's material
 //!   ([`material::classify`]), `IN41a`.
+//! - [`owner`]: a ref's owner and faction to its world change's [`ChangeOwner`](sf_interaction::ChangeOwner)
+//!   ([`change_owner`]) and the load-time [`OwnerTable`] of every owned ref, `IN14c`.
 //! - [`activation`]: the per-record-class activation table ([`ROWS`]): verb, default action and
 //!   Classic behaviour; today's prompts unchanged, unbuilt actions listed but never offered;
 //!   [`runs_default`], whether a default handler acts on an approved use's verb.
@@ -32,6 +34,7 @@ pub mod furniture;
 pub mod light;
 pub mod material;
 pub mod measure;
+pub mod owner;
 pub mod tunables;
 
 pub use activation::{
@@ -49,6 +52,7 @@ pub use furniture::{Kind, classify};
 pub use light::{LIGHT_INTENSITY, LIGHT_SLOT, LightFacts, TAKE_PRIORITY, light_def, light_interactable};
 pub use material::{Burn, Material, MaterialField, MaterialParams, material_defs};
 pub use measure::measure;
+pub use owner::{OwnerCounts, OwnerRef, OwnerTable, change_owner};
 /// The def types [`def_for`] fills (re-exported so the bake needs no `sf_interaction` dependency).
 pub use sf_interaction::{InteractableDef, Side, SlotDef, TagId};
 pub use tunables::{BreakParams, FurnitureParams, MeasureParams, SpillParams, TUNABLES};
@@ -65,3 +69,5 @@ mod tests_light;
 mod tests_material;
 #[cfg(test)]
 mod tests_measure;
+#[cfg(test)]
+mod tests_owner;

@@ -13,11 +13,15 @@ glam.workspace = true
 serde.workspace = true
 # The def types this adapter fills.
 sf_interaction.workspace = true
+# `ActorKey`: an owner NPC's key (IN14c).
+sf_ids.workspace = true
 # `RecordId`: the def's base record.
 sf_records.workspace = true
 # `mw.rules.interaction.sit`, `mw.interact.*` declarations (Bevy-free).
 sf_tunables.workspace = true
 smallvec.workspace = true
+# `PlacementId`: owned refs and NPC placements (IN14c).
+sf_world.workspace = true
 
 [lints]
 workspace = true

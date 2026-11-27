@@ -534,6 +534,13 @@ the 16 tunables into `MaterialSettings` and adds `sync` (`PreUpdate` after `Tuna
 into `InteractionMaterials`, noise tags registered). 3 headless exact tests `tests_material.rs` (pot class clay wins
 over its id's wood; chair fuel, pot not; a wood ignite change rewrites wood only).
 
+**As built (IN14c1, 2026-11-27).** `mw_interaction/src/owner.rs`: `change_owner(owner, faction, npc_placement)` (ids
+trimmed of whitespace and `\0`, lowercased; `player` = no owner), `OwnerRef<'a>` (borrowed ids), `OwnerTable { owners:
+BTreeMap<PlacementId, ChangeOwner>, counts: OwnerCounts { actor, faction, unplaced, duplicate_npc_bases } }`. `build`
+merges a repeated placement in place (last row wins, first position kept), so "first placement" = first in load order;
+`unplaced` counts refs whose owner NPC has no placement, faction fallback or not. Manifest `+ sf_ids, sf_world`
+(deny ok, hakari no diff). 2 exact tests `tests_owner.rs`.
+
 Rows (one deliverable + test each, in order):
 
 - **IN41a1** core `material.rs` + tunables: exact table (each tag's def from defaults, a changed tunable reaches its
