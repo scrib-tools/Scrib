@@ -475,4 +475,4 @@ the 3-slice fix plan: `bevyrrowind/docs/research/cloud-weather-edges-2026-11-06.
 
 | # | Gap | Spec | Priority |
 |---|---|---|---|
-| UC1 | No caustics on receivers below the water yet (U5 unbuilt). Shipped references read: Crest 4 (static tiling texture, applied on the refracted scene and in the underwater post), UE5 Water plugin (none built in, U). How GTA V, RDR2, Cyberpunk 2077, KCD2 and Sea of Thieves do it: no source found (U, unverified). Plan: real-time area-ratio caustics from the live finest cascade (`research/underwater-caustics-2026-11-28.md`) | water-underwater.md U5 | P2 (3.6 render) |
+| UC1 | No caustics on receivers below the water yet (U5 unbuilt). Shipped references read: Crest 4 (static tiling texture, applied on the refracted scene and in the underwater post), UE5 Water plugin (none built in, U). How GTA V, RDR2, Cyberpunk 2077, KCD2 and Sea of Thieves do it: no source found (U, unverified). Plan: real-time area-ratio caustics from the live finest cascade (`research/underwater-caustics-2026-11-28.md`) | water-caustics.md U5 | P2 (3.6 render) |

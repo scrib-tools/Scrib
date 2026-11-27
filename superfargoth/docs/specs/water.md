@@ -4,7 +4,7 @@ Status: draft (2026-10-13, m6-spec). W1 `sf_water` core built (2026-10-13, m6-w1
 Crates (new): `sf_water` (Bevy-free: records, CPU water query, wave spectrum + CPU twin, buoyancy
 math, bake steps `water.shore`, `water.hydro`, `water.flow`; no caustics bake since U5-S 2026-11-28),
 `sf_water_bevy` (thin Rust, heavy WESL: FFT compute, surface mesh, water pass, water-level clipmap,
-reflections, underwater, caustics raster (water-underwater.md U5), dynamic ripples).
+reflections, underwater, caustics raster (water-caustics.md U5), dynamic ripples).
 Touches: `sf_physics` (a per-step force API), `sf_surface_bevy` (the surface hook learns "below water":
 wet band; caustics are applied by the water material and the underwater post, U5), `sf_atmos_bevy` (no water medium: shafts are a water-owned froxel volume in `sf_water_bevy`, U6; the water pass calls the fog
 function), `sf_precip_bevy` (ripples and splashes on water), `sf_controller` (`Swim` gets its surface
@@ -580,7 +580,7 @@ Added to weather.md's table; budgets, not measurements. Each feature lands with 
 | Dynamic reflection probe (amortized) | off | 128², 0.08 | 256², 0.15 / 0.12 | 256², 0.15 |
 | Water draw (clipmap 5/6/7/7 rings) + velocity | 0.3 | 0.4 | 0.5 / 0.4 | 0.6 |
 | Underwater (when below) | analytic 0.1 | analytic 0.1 | analytic 0.1 + shaft froxels +0.1 (U6) | +0.15 |
-| Caustics (raster + apply, water-underwater.md U5) | off | 0.03 | 0.05 | 0.05 |
+| Caustics (raster + apply, water-caustics.md U5) | off | 0.03 | 0.05 | 0.05 |
 | Waterfalls (when visible; FL-6b, not in the total) | curtains only, 0.05 | 1 full, 0.15 | 2 full, 0.3 | 2 full, 0.3 |
 | **Total water (above water)** | **≈ 0.5** | **≈ 0.9** | **≈ 1.35 / 1.1** | **≈ 1.55** |
 
