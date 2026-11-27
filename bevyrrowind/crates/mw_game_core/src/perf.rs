@@ -140,6 +140,9 @@ pub enum Part {
     /// The lens droplets after surfacing (W-LENS2, `sf_water_bevy` `water.lens`): drops on the lens for a few
     /// seconds after the camera comes out of the water; off, a dry lens (a live switch, so the A/B toggles in game).
     LensDrops,
+    /// Caustics (U5, `sf_water_bevy` `water.caustics`): the light pattern the waves focus on the bed and on what lies
+    /// under the water; off, no raster and a plain bed (a live switch, so the A/B toggles in game).
+    Caustics,
     /// The weather's sea state (W-SEASTATE, `mw_water::sea_state`): the weather's wind goes through the
     /// authored sea state curve to the spectrum, on the `water.sea_fetch_m` fetch; off, the wind is
     /// copied verbatim on the classic 20 km fetch (the old look, an A/B).
@@ -267,7 +270,7 @@ pub enum Part {
 }
 
 impl Part {
-    const ALL: [(&'static str, Part); 95] = [
+    const ALL: [(&'static str, Part); 96] = [
         ("terrain", Part::Terrain),
         ("near", Part::Near),
         ("statics", Part::Near),
@@ -327,6 +330,7 @@ impl Part {
         ("waterline", Part::Waterline),
         ("waterbelow", Part::WaterBelow),
         ("lensdrops", Part::LensDrops),
+        ("caustics", Part::Caustics),
         ("seastate", Part::SeaState),
         ("water_rain", Part::WaterRain),
         ("waterrain", Part::WaterRain),
@@ -516,6 +520,9 @@ mod tests {
         let lens = Off::from_flags(&["lensdrops".into()]).expect("known");
         assert!(lens.has(Part::LensDrops) && !lens.has(Part::WaterBelow) && !lens.has(Part::Underwater));
         assert_eq!(lens.label(), "lensdrops");
+        let caustics = Off::from_flags(&["caustics".into()]).expect("known");
+        assert!(caustics.has(Part::Caustics) && !caustics.has(Part::LensDrops) && !caustics.has(Part::Underwater));
+        assert_eq!(caustics.label(), "caustics");
         let rain = Off::from_flags(&["water_rain".into()]).expect("known");
         assert!(rain.has(Part::WaterRain) && !rain.has(Part::Puddles) && !rain.has(Part::ShoreWaves));
         assert_eq!(rain.label(), "water_rain");

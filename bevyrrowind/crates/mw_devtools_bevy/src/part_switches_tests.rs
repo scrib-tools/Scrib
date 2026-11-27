@@ -19,10 +19,11 @@ const UNDERWATER: Def<bool> = def!(bool "water.underwater" = true);
 const WATERLINE: Def<bool> = def!(bool "water.waterline" = true);
 const BELOW: Def<bool> = def!(bool "water.below" = true);
 const LENS: Def<bool> = def!(bool "water.lens" = true);
+const CAUSTICS: Def<bool> = def!(bool "water.caustics" = true);
 const GI: Def<bool> = def!(bool "render.gi" = false);
 
 static GROUNDCOVER_SW: FeatureSwitch = FeatureSwitch::new(&GROUNDCOVER);
-static STAND_INS: [FeatureSwitch; 14] = [
+static STAND_INS: [FeatureSwitch; 15] = [
     FeatureSwitch::new(&FROXELS),
     FeatureSwitch::new(&SUN_VIS),
     FeatureSwitch::new(&SHAFTS),
@@ -37,13 +38,14 @@ static STAND_INS: [FeatureSwitch; 14] = [
     FeatureSwitch::new(&WATERLINE),
     FeatureSwitch::new(&BELOW),
     FeatureSwitch::new(&LENS),
+    FeatureSwitch::new(&CAUSTICS),
 ];
 
 /// An app with the mapped switches registered as the game's plugins would (stand-in defs under
 /// the same names); `groundcover` false leaves its switch out (as `--off groundcover` does).
 fn app(groundcover: bool) -> App {
     let mut app = App::new();
-    app.register_tunables(&[&FROXELS, &SUN_VIS, &SHAFTS, &AERIAL, &SSAO, &CONTACT, &SOFT, &BLOOM, &SHELTER, &PUDDLES, &UNDERWATER, &WATERLINE, &BELOW, &LENS]);
+    app.register_tunables(&[&FROXELS, &SUN_VIS, &SHAFTS, &AERIAL, &SSAO, &CONTACT, &SOFT, &BLOOM, &SHELTER, &PUDDLES, &UNDERWATER, &WATERLINE, &BELOW, &LENS, &CAUSTICS]);
     for switch in &STAND_INS {
         app.add_feature_switch(switch);
     }
@@ -76,7 +78,7 @@ fn availability(app: &App, name: &str) -> Option<String> {
 #[test]
 fn every_part_is_mapped_or_has_a_row() {
     let parts: Vec<Part> = Part::all().collect();
-    assert_eq!(parts.len(), 86, "a new Part needs a row in PART_ROWS (and maybe MAPPED)");
+    assert_eq!(parts.len(), 87, "a new Part needs a row in PART_ROWS (and maybe MAPPED)");
     assert_eq!(PART_ROWS.len(), parts.len());
     for (row, part) in PART_ROWS.iter().zip(&parts) {
         assert_eq!(row.part, *part, "PART_ROWS in Part order");
@@ -184,4 +186,18 @@ fn toggling_a_part_row_changes_nothing() {
     assert!(answer.starts_with("part.terrain: not built this run (--off terrain); unchanged"), "{answer}");
     app.update();
     assert_eq!(value(&app, "part.terrain"), (false, SetBy::CommandLine));
+}
+
+/// U5b2: `--off caustics` is listed and reaches its live switch: the tunable is off at the command
+/// line, the switch stays available (the Features panel brings the raster back), no `part.` row.
+#[test]
+fn off_caustics_writes_its_live_switch_off() {
+    assert_eq!(Part::from_name("caustics"), Some(Part::Caustics));
+    let mut app = app(true);
+    apply(&mut app, &off(&["caustics"]));
+    assert_eq!(switch_for(app.world().resource::<FeatureSwitches>(), "caustics"), Some("water.caustics"));
+    assert_eq!(availability(&app, "water.caustics").as_deref(), Some("available"));
+    assert_eq!(value(&app, "water.caustics"), (false, SetBy::CommandLine));
+    assert_eq!(availability(&app, "part.caustics"), None, "no row beside the live switch");
+    assert_eq!(value(&app, "water.lens"), (true, SetBy::Default), "only its own switch");
 }

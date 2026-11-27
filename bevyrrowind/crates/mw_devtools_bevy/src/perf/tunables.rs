@@ -39,6 +39,8 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_water_bevy", mw_environment_bevy::water::WATER_TUNABLES),
     ("mw_water::sea_state", mw_environment_bevy::water::SEA_STATE_TUNABLES),
     ("mw_water::optics", mw_environment_bevy::water::WATER_OPTICS_TUNABLES),
+    ("sf_water_bevy::caustics", mw_environment_bevy::water::WATER_CAUSTICS_TUNABLES),
+    ("sf_water::caustics", mw_environment_bevy::water::WATER_CAUSTICS_LOOK_TUNABLES),
     ("sf_lod_bevy", sf_lod_bevy::TUNABLES),
     ("sf_rockgen::boulder", sf_rockgen::boulder::tunables::TUNABLES),
     ("sf_rockgen_bevy", sf_rockgen_bevy::tunables::TUNABLES),

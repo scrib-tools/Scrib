@@ -130,6 +130,11 @@ Reviewed against the code (U5-V, 2026-11-28): lookup signs, frame guard, sun sha
   `FrameCount` (no `bevy_diagnostic` dependency; same once-per-frame effect). Key light found in `extract` from the
   `(DirectionalLight, GlobalTransform)` query. Not host-bound yet (U5b2): defaults on. Tests: `caustics_tests.rs` (5) +
   `shader_tests.rs` `caustics_pass_matches_its_rust_side`.
+- **As built U5b2** (2026-11-28): `mw_environment_bevy/src/water.rs` `bind_caustics` (from `bind_medium`) binds `water.caustics` (+ the
+  `CAUSTICS` switch) and the 9 other rows live into `WaterCausticsSettings` (incl. `look`); the tier is the existing
+  `bind_quality` `WaterQuality`. Part `caustics` (`mw_game_core` `Part::Caustics`) maps to the switch as `Kind::Live(&[])`
+  (`--off caustics` writes it off at `CommandLine`, the panel brings it back). Both tunables lists are in the devtools
+  catalog. Tests: `caustics_switch_and_tunables_live`, `off_caustics_writes_its_live_switch_off`, the `perf.rs` flag test.
 
 ## Tunables
 

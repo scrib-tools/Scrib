@@ -43,6 +43,9 @@ pub use sf_water_bevy::WaterWind;
 pub use sf_water_bevy::WaterRain;
 /// The water crate's tunables (`water.gate.*`, CW-10a; `water.underwater`, `water.medium.*`, U1), for the app's tunables catalog.
 pub use sf_water_bevy::TUNABLES as WATER_TUNABLES;
+/// U5b2: the caustics pass's tunables (`bind_caustics`) and the plane depths and fades.
+pub use sf_water_bevy::CAUSTICS_TUNABLES as WATER_CAUSTICS_TUNABLES;
+pub use sf_water::caustics::TUNABLES as WATER_CAUSTICS_LOOK_TUNABLES;
 /// The water surfaces' material: the exterior's catalog warm-up precaches it (pipeline-warmup.md W4b1).
 pub use sf_water_bevy::WaterMaterial;
 
@@ -218,6 +221,8 @@ fn bind_medium(app: &mut App) {
     let _margin = app.add_tunable(&MARGIN_M).bind_resource(|m: &mut WaterMediumSettings, v| m.margin_m = v);
     // W-LENS2: the lens droplets after surfacing.
     bind_lens(app);
+    // U5b2: the caustics under the water.
+    bind_caustics(app);
 }
 
 /// W-LENS2: the lens droplets after surfacing (live switch; `--off lensdrops` writes it off), the
@@ -235,6 +240,27 @@ fn bind_lens(app: &mut App) {
     let _refract = app.add_tunable(&REFRACT).bind_resource(|l: &mut L, v| l.refract = v);
     let _blur = app.add_tunable(&BLUR).bind_resource(|l: &mut L, v| l.blur = v);
     let _speed = app.add_tunable(&TRAIL_SPEED).bind_resource(|l: &mut L, v| l.trail_speed = v);
+}
+
+/// U5b2: the caustics raster (`sf_water_bevy::caustics`): `water.caustics` (live switch; `--off caustics`
+/// writes it off), its planes, fold clamp and landing margin, and the plane depths and fades
+/// (`sf_water::caustics`), live into `WaterCausticsSettings`. The tier comes from [`bind_quality`]'s
+/// `WaterQuality`, which the pass reads in extract (Low: none; it caps the planes).
+fn bind_caustics(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water::caustics::{DEPTH_MAX_M, DEPTH_MIN_M, FADE_IN_M, FADE_START_M, VIEW_FADE_END_M, VIEW_FADE_START_M};
+    use sf_water_bevy::{WaterCausticsSettings as C, WATER_CAUSTICS, WATER_CAUSTICS_MARGIN_M, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES};
+    let _on = app.add_tunable(&WATER_CAUSTICS).bind_resource(|c: &mut C, v| c.enabled = v);
+    app.add_feature_switch(&sf_water_bevy::CAUSTICS);
+    let _planes = app.add_tunable(&WATER_CAUSTICS_PLANES).bind_resource(|c: &mut C, v| c.planes = v);
+    let _clamp = app.add_tunable(&WATER_CAUSTICS_MAX_RATIO).bind_resource(|c: &mut C, v| c.max_ratio = v);
+    let _margin = app.add_tunable(&WATER_CAUSTICS_MARGIN_M).bind_resource(|c: &mut C, v| c.margin_m = v);
+    let _min = app.add_tunable(&DEPTH_MIN_M).bind_resource(|c: &mut C, v| c.look.depth_min_m = v);
+    let _max = app.add_tunable(&DEPTH_MAX_M).bind_resource(|c: &mut C, v| c.look.depth_max_m = v);
+    let _in = app.add_tunable(&FADE_IN_M).bind_resource(|c: &mut C, v| c.look.fade_in_m = v);
+    let _out = app.add_tunable(&FADE_START_M).bind_resource(|c: &mut C, v| c.look.fade_start_m = v);
+    let _near = app.add_tunable(&VIEW_FADE_START_M).bind_resource(|c: &mut C, v| c.look.view_fade_start_m = v);
+    let _far = app.add_tunable(&VIEW_FADE_END_M).bind_resource(|c: &mut C, v| c.look.view_fade_end_m = v);
 }
 
 /// River flow shading (`sf_water_bevy::flow`): `water.flow.*` live both ways into `WaterFlowSettings` (the
@@ -745,6 +771,51 @@ mod tests {
         assert!(!l.lens.enabled);
         assert_eq!((l.lens.duration_s, l.lens.full_after_s, l.lens.min_wet), (2.0, 0.5, 0.25));
         assert_eq!((l.density, l.refract, l.blur, l.trail_speed), (20, 0.01, 0.002, 0.5));
+    }
+
+    /// U5b2: the caustics switch is registered, on by default, and it and every caustics tunable
+    /// follow a set live; switched off, the pass's extracted frame is gone (`CausticsFrame::of` is
+    /// what the render world's extract inserts or removes), and back on it returns.
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: parsed small decimals
+    fn caustics_switch_and_tunables_live() {
+        use sf_water_bevy::{CausticsFrame, WaterCausticsSettings as C, WaterQuality};
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<C>();
+        super::bind_caustics(&mut app);
+        app.update();
+        let switches = app.world().resource::<FeatureSwitches>();
+        assert_eq!(switches.get("water.caustics"), Some(&sf_water_bevy::CAUSTICS), "registered");
+        assert_eq!(*app.world().resource::<C>(), C::default());
+        let sun = [(bevy_math::Vec3::splat(1.0e5), bevy_math::Vec3::new(0.0, 0.8, 0.6))];
+        let frame = |app: &App| CausticsFrame::of(app.world().resource::<C>(), WaterQuality::High, &sun, 1);
+        assert!(frame(&app).is_some(), "on by default: the pass runs");
+        for (name, value) in [
+            ("water.caustics", "off"),
+            ("water.caustics.planes", "3"),
+            ("water.caustics.max_ratio", "16"),
+            ("water.caustics.margin_m", "2"),
+            ("water.caustics.depth_min_m", "1"),
+            ("water.caustics.depth_max_m", "10"),
+            ("water.caustics.fade_in_m", "0.5"),
+            ("water.caustics.fade_start_m", "5"),
+            ("water.caustics.view_fade_start_m", "40"),
+            ("water.caustics.view_fade_end_m", "120"),
+        ] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let c = *app.world().resource::<C>();
+        assert!(!c.enabled);
+        assert_eq!((c.planes, c.max_ratio, c.margin_m), (3, 16.0, 2.0));
+        let l = c.look;
+        assert_eq!((l.depth_min_m, l.depth_max_m, l.fade_in_m, l.fade_start_m), (1.0, 10.0, 0.5, 5.0));
+        assert_eq!((l.view_fade_start_m, l.view_fade_end_m), (40.0, 120.0));
+        assert_eq!(frame(&app), None, "off: no extracted frame, no raster");
+        app.world_mut().write_message(SetTunable::new("water.caustics", "on", SetBy::Console));
+        app.update();
+        let back = frame(&app).expect("back on live");
+        assert_eq!((back.dims.planes, back.max_ratio, back.margin_m), (3, 16.0, 2.0));
     }
 
     /// U4c + U4d: the meniscus and drive band tunables reach the settings live (dev panel / console).
