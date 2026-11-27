@@ -621,6 +621,19 @@ impl PlanRunner {
         self.active.as_ref()
     }
 
+    /// The link the active `Traverse` needs fed ([`OperatorExec::link`]); `None` otherwise.
+    pub fn active_link(&self) -> Option<(LinkId, LinkSide)> {
+        self.active.as_ref().and_then(OperatorExec::link)
+    }
+
+    /// Feeds the active operator for its next step ([`OperatorExec::feed_link`]); a no-op when
+    /// none runs or it is not a `Traverse`. An operator started by that step gets no feed (holds).
+    pub fn feed_link(&mut self, input: LinkInput) {
+        if let Some(active) = &mut self.active {
+            active.feed_link(input);
+        }
+    }
+
     pub fn is_idle(&self) -> bool {
         self.plan.is_none() && self.active.is_none() && self.queue.is_empty()
     }

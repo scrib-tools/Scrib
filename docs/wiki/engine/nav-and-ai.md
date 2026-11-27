@@ -46,10 +46,13 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   MTR replan, `Library::holds` per-step monitoring and `Pause` resume). `Traverse` (AI12a) crosses one world-graph
   door link: `leg_operators(leg)` = `[MoveTo(depart), Traverse]`; the host feeds `feed_link(LinkInput { state,
   seen })` each tick; `Locked` fails `LinkRefused`, seen (or no feed) holds with `Stop`, the first unseen tick sets
-  `ExecOutput::cross` and succeeds. Not yet stepped by any host (AI12b shell, AI12d/e2 game).
+  `ExecOutput::cross` and succeeds. `AiExecPlugin` steps it for `AiExecutor`s (AI12b, below); the game's own runners
+  do not yet (AI12d/e2).
 - **AI shell** (`sf_ai_bevy`): `AiPlugin`, trace store, `AiLibrary` loaded from records, `ai.select`, optional gizmos,
-  and `AiExecPlugin` (`exec.rs:151`: `AiExecutor`, `AiSystems::Execute` in `FixedUpdate` inside
-  `ControllerSystems::Drive` before `NavSystems::Corridor`, tunables `ai.exec.*`).
+  and `AiExecPlugin` (`exec.rs:242`: `AiExecutor`, `AiSystems::Execute` in `FixedUpdate` inside
+  `ControllerSystems::Drive` before `NavSystems::Corridor`, tunables `ai.exec.*`). A running `Traverse` gets an
+  `AiTraversing { link, side, seen }` component (inserted seen, removed when it ends; the host writes `seen`), is fed
+  from it and `NavDoorStates`, and its crossing is written as an `AiLinkCrossed` message (AI12b).
   Added by `mw_walkers_bevy::walkers::add` (`walkers.rs:768`); the `sf/ai` save section
   (`sf_save_bevy/src/sections/mod.rs:285`) is registered by `mw_saves_bevy::register` (MA22a): directive stacks
   and tier-0 logical states (`AiLogical`, with their due instants; section v2, MA22b) save and load.

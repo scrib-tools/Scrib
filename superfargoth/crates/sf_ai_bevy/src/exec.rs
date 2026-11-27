@@ -1,23 +1,26 @@
 //! Fixed-tick execution glue for [`sf_ai::exec`] (`docs/specs/ai.md` "Executors", slice AI6):
 //! [`AiExecPlugin`] steps each [`AiExecutor`] in `FixedUpdate` inside [`ControllerSystems::Drive`]
 //! (after [`NavSystems::Publish`] and before [`NavSystems::Corridor`]), drives [`NavCorridor`] and
-//! [`MoveIntent`], and records operator / path transitions in [`AiTraces`].
+//! [`MoveIntent`], and records operator / path transitions in [`AiTraces`]. A running `Traverse`
+//! (`AI12b`, `ai.md` "Traverse (AI12)") is fed from [`NavDoorStates`] and the host-written
+//! [`AiTraversing`]; its crossing is written as an [`AiLinkCrossed`] message.
 
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time};
 use glam::Vec3;
 use sf_ai::{
-    ExecConfig, ExecContext, ExecGait, ExecOutput, KeySet, NavCommand, NavMoveState,
-    OperatorBindings, OperatorId, OperatorKind, OperatorStatus, PathState, PlanRunner, StateKey,
-    StateKeys, TaskId, Tier, TraceEntry, WorldState,
+    ActorKey, ExecConfig, ExecContext, ExecGait, ExecOutput, KeySet, LinkCross, LinkInput, NavCommand,
+    NavMoveState, OperatorBindings, OperatorId, OperatorKind, OperatorStatus, PathState,
+    PlanRunner, StateKey, StateKeys, TaskId, Tier, TraceEntry, WorldState,
 };
 use sf_controller::{Gait, LocomotionIntent};
 use sf_controller_bevy::{ControllerSettings, ControllerSystems, Dormant, Held, MoveIntent, Mover};
-use sf_nav_bevy::{NavCorridor, NavQueries, NavSystems};
+use sf_nav::{DoorState, LinkSide};
+use sf_nav_bevy::{NavCorridor, NavDoorStates, NavQueries, NavSystems};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
-use sf_world::{Location, WorldspaceId};
+use sf_world::{LinkId, Location, WorldspaceId};
 
 use crate::alloc::AiTier;
 use crate::{AiActor, AiLibrary, AiTraces};
@@ -100,6 +103,30 @@ impl Default for AiExecSettings {
 /// Fixed simulation tick counter for [`AiTraces`] entries recorded by [`AiExecPlugin`].
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AiExecTick(pub u64);
+
+/// On an actor whose executor runs a `Traverse` (`AI12b`): [`AiExecPlugin`] inserts it when the
+/// operator starts (`seen: true`, so nothing crosses before the host has looked) and removes it
+/// when the operator ends; the host writes `seen` each tick (any player sees either end of the
+/// link, with the actor's body radius), before [`AiSystems::Execute`].
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AiTraversing {
+    pub link: LinkId,
+    pub side: LinkSide,
+    pub seen: bool,
+}
+
+/// A `Traverse` crossed its link this tick (`AI12b`): the host moves the actor to `arrive` (the
+/// game demotes it there). Written by whoever steps the operator: [`AiExecPlugin`] for
+/// [`AiExecutor`]s, the game for its own runners.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct AiLinkCrossed {
+    pub entity: Entity,
+    /// The actor's [`AiActor`] key, when it has one.
+    pub key: Option<ActorKey>,
+    pub link: LinkId,
+    pub side: LinkSide,
+    pub arrive: Location,
+}
 
 /// Maps [`ExecGait`] to [`sf_controller::Gait`].
 pub fn to_controller_gait(gait: ExecGait) -> Gait {
@@ -218,6 +245,7 @@ impl Plugin for AiExecPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(AiExecSettings::default())
             .init_resource::<AiExecTick>()
+            .add_message::<AiLinkCrossed>()
             .configure_sets(
                 FixedUpdate,
                 AiSystems::Execute
@@ -291,8 +319,13 @@ fn drive_executors(
     ai_lib: Option<Res<AiLibrary>>,
     mut traces: Option<ResMut<AiTraces>>,
     mut queries: Option<ResMut<NavQueries>>,
+    doors: Option<Res<NavDoorStates>>,
+    mut crossed: MessageWriter<AiLinkCrossed>,
+    mut commands: Commands,
     mut actors: Query<(
+        Entity,
         Option<&AiActor>,
+        Option<&AiTraversing>,
         &Mover,
         &mut MoveIntent,
         Option<&mut NavCorridor>,
@@ -312,7 +345,9 @@ fn drive_executors(
     };
     let dt = ctrl.map_or(raw_dt, |c| raw_dt.min(c.max_dt));
 
-    for (actor, mover, mut intent, mut corridor, mut exec, dormant, held, tier) in &mut actors {
+    for (entity, actor, traversing, mover, mut intent, mut corridor, mut exec, dormant, held, tier) in
+        &mut actors
+    {
         // The allocator's tier when there is one (traces show it); hosts without it keep 2.
         if let Some(t) = tier {
             exec.tier = tier_index(t.tier);
@@ -320,7 +355,15 @@ fn drive_executors(
         if dormant || held {
             continue;
         }
-        step_one_actor(
+        // A running Traverse reads this tick's door state and the host's view; without the
+        // host's component it gets no feed and holds.
+        if let Some((link, _)) = exec.runner.active_link()
+            && let Some(t) = traversing.filter(|t| t.link == link)
+        {
+            let state = doors.as_deref().map_or(DoorState::Closed, |d| d.state(link));
+            exec.runner.feed_link(LinkInput { state, seen: t.seen });
+        }
+        let cross = step_one_actor(
             actor,
             mover,
             &mut intent,
@@ -333,6 +376,24 @@ fn drive_executors(
             traces.as_deref_mut(),
             queries.as_deref_mut(),
         );
+        match (exec.runner.active_link(), traversing) {
+            (Some((link, side)), t) if t.is_none_or(|t| t.link != link) => {
+                commands.entity(entity).insert(AiTraversing { link, side, seen: true });
+            }
+            (None, Some(_)) => {
+                commands.entity(entity).remove::<AiTraversing>();
+            }
+            _ => {}
+        }
+        if let Some(c) = cross {
+            crossed.write(AiLinkCrossed {
+                entity,
+                key: actor.map(|a| a.0),
+                link: c.link,
+                side: c.side,
+                arrive: c.arrive,
+            });
+        }
     }
 }
 
@@ -358,12 +419,12 @@ fn step_one_actor(
     ai_lib: Option<&AiLibrary>,
     mut traces: Option<&mut AiTraces>,
     queries: Option<&mut NavQueries>,
-) {
+) -> Option<LinkCross> {
     if exec.root.is_none() && exec.runner.is_idle() {
-        return;
+        return None;
     }
     if (exec.is_complete() || exec.is_failed()) && exec.runner.is_idle() && exec.root.is_none() {
-        return;
+        return None;
     }
 
     let ws = corridor
@@ -393,9 +454,7 @@ fn step_one_actor(
     let mut entry = wants_trace.then(|| TraceEntry::new(current_tick, exec.tier));
 
     let out = if let Some(root) = exec.root {
-        let Some(lib_res) = ai_lib else {
-            return;
-        };
+        let lib_res = ai_lib?;
         let AiExecutor {
             ref mut runner,
             ref world_state,
@@ -423,7 +482,9 @@ fn step_one_actor(
 
     exec.idle_variant = out.idle_variant;
     apply_exec_output(&out, intent, corridor, queries);
+    let cross = out.cross.clone();
     exec.last_output = Some(out);
+    cross
 }
 
 fn apply_exec_output(

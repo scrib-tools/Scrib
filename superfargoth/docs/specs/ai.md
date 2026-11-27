@@ -222,6 +222,11 @@ links: they are the interaction lane's door slots (`UseSlot(door)`, `pass` doorw
   `match`), `LinkInput`, `LinkCross`, `ExecOutput::cross`, `PathFailure::LinkRefused` (`failed(link_refused)` in the
   trace). Admission is checked on every fed step, so a door locked while the NPC watches refuses too. A feed lasts one
   step. `sf_nav` is now an `sf_ai` dependency (hakari no diff, deny ok). Tests: `tests_traverse.rs` (6).
+- **As built (AI12b, 2026-11-27):** `sf_ai_bevy::exec` `AiTraversing { link, side, seen }` (inserted with `seen: true`
+  the tick the Traverse starts, removed the tick it succeeds or fails) and `AiLinkCrossed { entity, key: Option<ActorKey>,
+  link, side, arrive }`; `drive_executors` feeds `PlanRunner::feed_link` (new, + `active_link`) from it and
+  `NavDoorStates` (absent: `Closed`). The Traverse's first step is unfed, so it always holds one tick before the host's
+  view counts. Tests: `exec_traverse_tests.rs` (3).
 
 **Reuse check:** Bevy 0.20 has no navigation or off-mesh links. Crates: navmesh-rs (our Detour port) has off-mesh
 connections inside one mesh, not links between worldspaces; vleue_navigator and oxidized_navigation have no link
