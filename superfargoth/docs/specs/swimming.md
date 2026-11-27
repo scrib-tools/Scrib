@@ -230,6 +230,10 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
   Test `idle_swimmers_rise_to_the_top`: a swimmer 2 m under its top (flat water, no floor near) with zero intent
   reaches the top within `2 / 0.8 + 1` s and then stays within 1 cm of it for 2 s, never above it; with intent Y -1 it
   sinks to the bed (the existing `swimmers_stop_at_the_surface_and_the_bottom` stays green).
+  - *As built (2026-11-27):* `SWIM_RISE_MPS` (`move.swim.rise_mps`, 0.8 m/s Guess, `Live`) in `mover.rs`, re-exported;
+    `begin` sets the Swim goal Y to the intent's Y when `|y| > 1e-3`, else `min(swim_rise, top / dt)` below the top, else
+    0; the clamp in `finish_free` is unchanged. Test `idle_swimmers_rise_to_the_top` (feet 2 m under, bed 8 m below:
+    reaches the top within 3.5 s, holds within 1 cm for 2 s, never above; intent Y -1 sinks to the bed).
 - **SW-3** swim speed, `mover.rs` (+ tests): `MoverParams::swim_speed_scale`, `move.swim.speed_scale`. Test: a run
   intent of 4 m/s in `Swim` settles at 2.0 +- 0.05 m/s; the same intent in `Ground` at 4.0 (unchanged); current still
   added unscaled (1 m/s current + zero intent = 1 m/s of feet displacement: the current goes into the step's

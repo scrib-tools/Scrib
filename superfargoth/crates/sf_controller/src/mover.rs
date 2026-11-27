@@ -41,6 +41,17 @@ pub const CRUSH_DEPTH_M: Def<f32> = def!(float "move.crush.depth_m" = 0.1)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Respawn);
 
+/// The default [`MoverParams::swim_rise`] (swimming.md SW-2): how fast an idle swimmer under the
+/// swim top floats back up to it.
+pub const SWIM_RISE_MPS: Def<f32> = def!(float "move.swim.rise_mps" = 0.8)
+    .range(0.0, 3.0)
+    .unit(Unit::None)
+    .help("Speed at which a swimmer that asks for no vertical motion floats up to the swim top, m/s")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// Shape and tuning of one character's mover. Defaults are generic
 /// human-scale values; adapters set their own (race scale, creature size).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -72,6 +83,9 @@ pub struct MoverParams {
     /// How far below the water surface the feet hang while swimming at it
     /// (`MoverMode::Swim`), meters.
     pub swim_depth: f32,
+    /// Speed at which a swimmer below the swim top with no vertical intent floats up to it, m/s
+    /// (0..=3; [`SWIM_RISE_MPS`], `Guess`).
+    pub swim_rise: f32,
     /// How path followers brake this character into a stop.
     pub arrival: ArrivalParams,
     /// Squeeze depth from which the character is crushed, meters (0..=1; [`CRUSH_DEPTH_M`],
@@ -95,6 +109,7 @@ impl Default for MoverParams {
             max_fall_speed: 50.0,
             ground_radius: 0.0,
             swim_depth: 1.35,
+            swim_rise: SWIM_RISE_MPS.default_value(),
             arrival: ArrivalParams::default(),
             crush_depth: CRUSH_DEPTH_M.default_value(),
         }
@@ -687,7 +702,20 @@ fn begin(it: &mut MoveInput<'_>, dt: f32) -> Pending {
     }
     match free {
         // 3D intent.
-        Some(Free::Fly { hover: None } | Free::Swim { .. }) => v_goal.y = it.intent.desired_velocity.y,
+        Some(Free::Fly { hover: None }) => v_goal.y = it.intent.desired_velocity.y,
+        // A swimmer asking for no vertical motion floats up to the swim top, at most the
+        // distance left this tick so it stops there instead of overshooting into the clamp.
+        Some(Free::Swim { surface }) => {
+            let y = it.intent.desired_velocity.y;
+            let top = surface - it.params.swim_depth;
+            v_goal.y = if y.abs() > 1e-3 {
+                y
+            } else if top > 0.0 && dt > 0.0 {
+                it.params.swim_rise.min(top / dt)
+            } else {
+                0.0
+            };
+        }
         // Hovering springs the height in `finish_free`; walking and
         // traversals have no spring-driven vertical motion: a flyer that
         // switched to walking in the air falls with its vertical speed.

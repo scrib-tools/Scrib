@@ -1101,6 +1101,50 @@ fn swimmers_stop_at_the_surface_and_the_bottom() {
 }
 
 #[test]
+fn idle_swimmers_rise_to_the_top() {
+    let world = World::new();
+    let params = MoverParams::default();
+    // Feet 2 m under the swim top, the bed 8 m below.
+    let start = 8.0;
+    let water = start + 2.0 + params.swim_depth;
+    let top = water - params.swim_depth;
+    let mut loco = Locomotion::new(p(0.0, start, 0.0), 0.0);
+    let mut mover = KinematicMover::new();
+    let mut swim = |loco: &mut Locomotion, intent: LocomotionIntent, frames: usize, check: &mut dyn FnMut(f32)| {
+        for _ in 0..frames {
+            loco.mode = MoverMode::Swim { surface: water - xyz(loco.position).y };
+            mover.step(MoveInput { loco, intent, params: &params, root: RootMotion::default() }, &world, DT);
+            check(xyz(loco.position).y);
+        }
+    };
+    let limit = 2.0 / params.swim_rise + 1.0;
+    let (mut reached, mut highest, mut t) = (None, f32::MIN, 0.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let rise_frames = (limit / DT).ceil() as usize;
+    swim(&mut loco, LocomotionIntent::IDLE, rise_frames, &mut |y| {
+        t += DT;
+        highest = highest.max(y);
+        if reached.is_none() && (top - y).abs() < 0.01 {
+            reached = Some(t);
+        }
+    });
+    println!("idle swimmer reached the top at {reached:?} s (limit {limit} s)");
+    assert!(reached.is_some(), "feet at {} after {limit} s, top {top}", xyz(loco.position).y);
+    let mut worst = 0.0f32;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let hold_frames = (2.0 / DT).round() as usize;
+    swim(&mut loco, LocomotionIntent::IDLE, hold_frames, &mut |y| {
+        highest = highest.max(y);
+        worst = worst.max((y - top).abs());
+    });
+    assert!(worst < 0.01, "drifted {worst} m from the top");
+    assert!(highest <= top + 1e-4, "rose to {highest}, top {top}");
+    // Asking down still sinks to the bed.
+    swim(&mut loco, toward(Vec3::new(0.0, -1.0, 0.0)), 720, &mut |_| {});
+    assert!(xyz(loco.position).y.abs() < 1e-3, "diver at {}", xyz(loco.position).y);
+}
+
+#[test]
 fn attitude_follows_driven_tilt_and_levels_on_the_ground() {
     let world = World::new();
     let params = MoverParams::default();
