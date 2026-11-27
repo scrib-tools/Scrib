@@ -81,7 +81,7 @@ pub fn mode() -> WaterMode {
 /// sea breeze, m/s, blowing toward the north-east.
 const DEFAULT_WIND: f32 = 7.0;
 /// One seed for the GPU ocean and the CPU twin (the twin is the GPU's cascade 0 by construction).
-const SEED: u32 = 0x5EA0_0001;
+pub const SEED: u32 = 0x5EA0_0001;
 
 /// The CPU water query and its clock.
 #[derive(Resource)]

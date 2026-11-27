@@ -121,16 +121,21 @@ inspired by Sea of Thieves. Open: U4 waterline.
 
 ### WA-11: Waterline through the lens (U4a-d, U2; `scene wa-waterline`, `superfargoth/docs/specs/water-underwater.md`)
 
-Status: planned (after U4a-c / U4d / U2).
-Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-waterline` (Seyda Neen dock end, noon, clear), then the same with
-`--weather thunderstorm`; A/B `--off waterline`, `--off waterbelow`.
-Do: first person, F5 fly camera down through the surface slowly, hold half in, pitch up/down, roll; third person in the
-shallows by the dock, orbit the camera down through the surface and back. Repeat in the storm.
-Look for: one continuous line that follows the waves crossing the lens (no frame-wide flip, no dead zone while
-half in); murky green water below, sky and haze above; a thin bright film on the line with the image just above it
-slightly bent; from below, Snell's window bright overhead and a mirror of the water's colour outside it.
-Bad: the whole screen fogging at once, a straight line that ignores the waves, a dark or flickering rim, the line
-smearing or ghosting as waves pass (DLSS), haze painted over the underwater part.
+Status: awaiting owner (built 2026-11-28, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-waterline` (Seyda Neen dock end, noon, clear; free camera 0.1 m
+over the sea, 5.7 m of water under it), later the same with `--weather thunderstorm` (no live weather switch).
+Do: fly the free camera (Space up, Ctrl down) slowly down through the surface, hold it half in, pitch up and down; look
+straight up from 1-2 m under. Then F11 (the player drops in) and Tab for third person: orbit the camera through the
+surface. Toggle: Ctrl+F3 Features panel, Water: "Waterline" and "Water surface from below" (the row shows on/off).
+Yes/no: (1) half in, does one line follow the passing waves (no whole-screen fog flip, no straight line)? (2) is the fog
+only below that line (no haze band above it, no second fog layer below)? (3) a thin bright film along the line? (4) from
+below, a bright Snell's window overhead and the water's colour mirrored outside it?
+Reachable: app `scenes::waterline_reach_tests` `wa_waterline_camera_drives_the_waterline_in_calm_and_storm` (`--ignored`,
+needs the install): this camera over real `LAND`, the weathers' winds from the records, the drive is Waterline on 1200 of
+1200 frames, clear (Hs 0.46 m, band 0.86 m) and thunderstorm (Hs 2.27 m, band 4.01 m); the switches: `mw_environment_bevy`
+`waterline_switch_registered_and_live`, `below_switch_registered_and_live`. Not proven headless: the picture itself.
+Bad: the whole screen fogging at once, a dark or flickering rim, the line smearing or ghosting as waves pass (DLSS),
+haze painted over the underwater part.
 
 ### WA-12: Lens droplets after surfacing (W-LENS; `scene wa-waterline`)
 

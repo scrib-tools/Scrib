@@ -346,7 +346,9 @@ One Bevy-free exact test per slice (in its section) plus the naga shader tests p
 ## Verification (owner visual checks)
 
 - **WA-11** waterline (after U4a-c, U4d, U2): `scene wa-waterline`, calm and `--weather thunderstorm`, first and third
-  person, A/B `--off waterline`, `--off waterbelow`.
+  person, A/B `--off waterline`, `--off waterbelow`. As built (2026-11-28): live toggle on the Features panel (Ctrl+F3,
+  Water); reachable per the app's ignored `scenes::waterline_reach_tests` (the scene camera on real `LAND`, drive
+  Waterline on every frame of 120 s of CPU-twin waves, clear Hs 0.46 m and storm Hs 2.27 m). Awaiting owner.
 - **WA-12** lens droplets (after W-LENS): same scene, surfacing after 2 s and after a short dip, A/B `--off lensdrops`.
 - Entries: `bevyrrowind/docs/visual-checks/terrain-water.md`. DLSS may smear a fast-moving line (research §7 note);
   if WA-11 shows it, a follow-up slice moves the meniscus after the upscale.
