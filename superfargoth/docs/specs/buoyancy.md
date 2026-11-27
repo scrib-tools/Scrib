@@ -257,6 +257,12 @@ maths. Owner looks register in `bevyrrowind/docs/visual-checks/water.md`.
   (input: volume, radius, mass share, `rho_b`, depth below the surface, `v_rel`), `submerged_share`, `angular_factor`;
   six `Def`s in `buoyancy::TUNABLES` (not yet in the crate list: BY-4 wires them, like `swim::TUNABLES`). The drag
   clamp sums the per-axis rates (heave on y only) and caps the sum at 1. Tests `buoyancy_tests.rs` (12).
+- **BY-2** (2026-11-27) `sf_physics/src/pontoons.rs`: `PhysicsWorld::pontoons(id, &PontoonParams { min_radius,
+  single_below, max_count }) -> Option<Vec<Pontoon { center, radius, volume }>>` (re-exported); params are plain
+  values, their `Def`s come with BY-4. Collider-to-body pose applied (identity today); `None` also for a body with
+  other than one collider or no volume; a grid with no inside lattice point falls back to one pontoon. The split
+  test is strict (`> single_below`), so an AABB a hair over 1 m (a decomposed hull) splits once more: 4x1x2, not
+  2x1x2. Tests `pontoons_tests.rs` (7).
 
 ## Review (BY-V, 2026-11-27)
 
