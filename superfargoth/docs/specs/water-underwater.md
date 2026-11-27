@@ -285,6 +285,11 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   until then the feature switch and console.
 - **Test.** `LensWetness` exact: 2 s under then out → 1.0; 0.1 s dip → `min_wet`; linear to 0 at `duration_s`; going
   under clears; switch off → never wet.
+- **As built W-LENS1 (2026-11-28).** `sf_water::lens` `LensWetness { wet, under_s, under }::update(cue, dt, &LensSettings)`
+  (the cue is processed first; the dive frame counts toward `under_s`, the surfacing frame does not dry; switch off keeps
+  `wet = 0`) + `LensSettings { enabled, duration_s, full_after_s, min_wet }` and the seven look tunables (`lens::TUNABLES`,
+  not yet registered: W-LENS2 binds them with the pass; `water.lens` stays a feature switch for `sf_water_bevy`).
+  Tests `lens_tests.rs`, exact at dt = 1/64.
 
 ## Tunables
 

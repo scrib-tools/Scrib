@@ -17,6 +17,9 @@ mod buoyancy_tests;
 pub mod joins;
 #[cfg(test)]
 mod joins_tests;
+pub mod lens;
+#[cfg(test)]
+mod lens_tests;
 pub mod medium;
 #[cfg(test)]
 mod medium_tests;
