@@ -11,6 +11,7 @@ use std::sync::Arc;
 use bevy_app::App;
 use bevy_math::{DVec3, Quat, Vec2, Vec3};
 use sf_ai::{DirectiveKind, DirectiveStatus, ExecGait, OperatorKind, leg_operators};
+use sf_ai_bevy::AiLinkStats;
 use sf_character::CharacterState;
 use sf_character_bevy::Character;
 use sf_controller_bevy::Mover;
@@ -185,4 +186,52 @@ fn a_locked_only_route_gives_no_leg() {
     }
     assert_eq!(drive(&app, e).stats.goto_started, 0);
     assert_eq!(stack(&app, 3).status(ids[0]), DirectiveStatus::Serving, "the stack keeps the go_to");
+}
+
+fn links(app: &App) -> AiLinkStats {
+    *app.world().resource::<AiLinkStats>()
+}
+
+/// Runs up to `ticks` updates until `done` holds; the ticks it took.
+fn until(app: &mut App, ticks: usize, done: impl Fn(&App) -> bool) -> Option<usize> {
+    (1..=ticks).find(|_| {
+        app.update();
+        done(app)
+    })
+}
+
+/// `AI12g`: the counters behind `ai.links` on the `AI12e2` scenario. A seen door holds the
+/// crossing once however long it lasts; the door locked under the held Traverse refuses it
+/// once; reopened, a new walk holds again (a second hold); unseen, it crosses once. The proof
+/// line prints the totals.
+#[test]
+fn link_counters_count_each_hold_refusal_and_crossing_once() {
+    let (mut app, link) = app(DoorState::Open);
+    let viewer = watch_the_door(&mut app);
+    let (e, _) = spawn(&mut app, 5, vec![DirectiveKind::GoTo(goal())]);
+    for _ in 0..(12 * HZ) {
+        app.update();
+    }
+    assert_eq!(drive(&app, e).go_to_traversing(), Some((link, LinkSide::A)), "holds at the door");
+    assert_eq!(links(&app), AiLinkStats { crossed: 0, held_seen: 1, refused: 0 }, "one hold over 12 s");
+
+    let set_door = |app: &mut App, state| {
+        app.world_mut().resource_mut::<NavDoorStates>().0.insert(link, state);
+    };
+    set_door(&mut app, DoorState::Locked);
+    assert!(until(&mut app, 3, |a| links(a).refused > 0).is_some(), "the locked door never refused the traverse");
+    for _ in 0..(4 * HZ) {
+        app.update();
+    }
+    assert_eq!(links(&app), AiLinkStats { crossed: 0, held_seen: 1, refused: 1 }, "one refusal, no route since");
+
+    set_door(&mut app, DoorState::Open);
+    assert!(until(&mut app, 12 * HZ, |a| links(a).held_seen == 2).is_some(), "the reopened door never held again");
+    assert_eq!(links(&app).crossed, 0, "crossed in view");
+
+    app.world_mut().despawn(viewer);
+    assert!(until(&mut app, 3, |a| links(a).crossed > 0).is_some(), "never crossed unseen");
+    let total = links(&app);
+    assert_eq!(total, AiLinkStats { crossed: 1, held_seen: 2, refused: 1 });
+    assert_eq!(crate::link_cross::proof_line(total), "ai.links: 1 crossed, 2 held seen, 1 refused");
 }

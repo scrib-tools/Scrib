@@ -52,7 +52,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   body at `depart` or `arrive` (AI12e2): it holds at the door while seen, crosses when unseen and writes
   `AiLinkCrossed`; the host `link_cross::cross_bodies` (exclusive, after the drive) takes the body off its cell with
   `Streaming::despawn_from`, moves the kept placement to `arrive` (overlay + away map) and demotes it there, so an
-  Active arrival gets one body through the bodiless spawn, an unloaded one stays tier 0 (`LinkCrossStats`).
+  Active arrival gets one body through the bodiless spawn, an unloaded one stays tier 0 (`LinkCrossStats`). The drive
+  counts crossings, holds (once each) and refusals in `sf_ai_bevy::AiLinkStats` (AI12g): `ai.stats` `links:` line,
+  proof line `ai.links: N crossed, M held seen, K refused` (`link_cross::report_links`, on change, <= 1/s).
 - **AI shell** (`sf_ai_bevy`): `AiPlugin`, trace store, `AiLibrary` loaded from records, `ai.select`, optional gizmos,
   and `AiExecPlugin` (`exec.rs:242`: `AiExecutor`, `AiSystems::Execute` in `FixedUpdate` inside
   `ControllerSystems::Drive` before `NavSystems::Corridor`, tunables `ai.exec.*`). A running `Traverse` gets an

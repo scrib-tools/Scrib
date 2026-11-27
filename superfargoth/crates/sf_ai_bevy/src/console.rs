@@ -10,7 +10,7 @@ use sf_console_bevy::sf_console::{ArgKind, CommandSpec, Param};
 
 use crate::alloc::CPU_TIER_CHOICES;
 use crate::{
-    AiAllocSettings, AiAllocStats, AiBodilessStats, AiDecideStats, AiLibrary, AiLogical, AiLogicalStats, AiSelected, AiTraces, DEFAULT_TRACE_LINES, actor_hex, directives_text,
+    AiAllocSettings, AiAllocStats, AiBodilessStats, AiDecideStats, AiLibrary, AiLinkStats, AiLogical, AiLogicalStats, AiSelected, AiTraces, DEFAULT_TRACE_LINES, actor_hex, directives_text,
     parse_actor, trace_text,
 };
 
@@ -113,7 +113,7 @@ fn register_summaries(app: &mut App) {
         CommandSpec::new("ai.stats")
             .help(
                 "Trace store settings and counts, HTN library size and load errors, the allocator's tick and cost, \
-                 tier-0 states stepped and the promotion queue",
+                 tier-0 states stepped, the promotion queue and link traversals",
             ),
         |inv| {
             let traces = inv.ctx.resource::<AiTraces>();
@@ -148,6 +148,9 @@ fn register_summaries(app: &mut App) {
             if let Some(b) = inv.ctx.get_resource::<AiBodilessStats>() {
                 inv.log.info(&bodiless_text(*b));
             }
+            if let Some(l) = inv.ctx.get_resource::<AiLinkStats>() {
+                inv.log.info(&links_text(*l));
+            }
             Ok(())
         },
     );
@@ -156,6 +159,11 @@ fn register_summaries(app: &mut App) {
 /// The `ai.stats` line of the bodies spawned for bodiless stored actors (`AI10c3c2b2`).
 fn bodiless_text(b: AiBodilessStats) -> String {
     format!("bodiless: {} bodies spawned into loaded cells, {} kept placements moved", b.spawned, b.moved)
+}
+
+/// The `ai.stats` line of the link traversals (`AI12g`).
+fn links_text(l: AiLinkStats) -> String {
+    format!("links: {} crossed, {} held seen, {} refused", l.crossed, l.held_seen, l.refused)
 }
 
 /// The `ai.tiers` line from the allocator's last run, with the plans of the last second (`AI9g`).

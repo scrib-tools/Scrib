@@ -27,6 +27,8 @@
 //!   (not streamed), no `Streaming`, or a refusal (a stage in flight on its cell, a placement no
 //!   Active list holds). The body stays where it stood; its `GoTo` routes again from the door
 //!   and crosses again when unseen, which retries.
+//! - **Proof (`AI12g`):** [`report_links`] logs [`proof_line`] from `sf_ai_bevy::AiLinkStats`
+//!   (the drive's crossings, holds and refusals) when it changed, at most once a second.
 //! - **Gap (named):** the kept rotation is written unchanged (the facing it had at the door); the
 //!   link end's arrival facing is not carried by `LinkCross`.
 
@@ -34,8 +36,9 @@ use std::sync::PoisonError;
 
 use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::*;
-use bevy_log::debug;
-use sf_ai_bevy::{AiActor, AiLinkCrossed, AiLogical};
+use bevy_log::{debug, info};
+use bevy_time::Time;
+use sf_ai_bevy::{AiActor, AiLinkCrossed, AiLinkStats, AiLogical};
 use sf_character_bevy::CharacterPlacement;
 use sf_ids::{ActorKey, GameInstant};
 use sf_sky_bevy::GameClock;
@@ -123,6 +126,23 @@ fn arrive(world: &mut World, c: &Crosser, listed: sf_world::Placement) {
     let now = world.get_resource::<GameClock>().map_or(GameInstant::ZERO, |clock| clock.now);
     if let Some(mut store) = world.get_resource_mut::<AiLogical>() {
         store.demote(c.key, c.arrive.clone(), now);
+    }
+}
+
+/// `ai.links: N crossed, M held seen, K refused` (since start; `AI12g`).
+pub fn proof_line(s: AiLinkStats) -> String {
+    format!("ai.links: {} crossed, {} held seen, {} refused", s.crossed, s.held_seen, s.refused)
+}
+
+/// Logs [`proof_line`] when the counts changed, at most once a second (nothing while all are 0).
+#[allow(clippy::needless_pass_by_value)]
+pub(crate) fn report_links(time: Res<Time>, stats: Option<Res<AiLinkStats>>, mut logged: Local<(AiLinkStats, Option<f64>)>) {
+    let Some(stats) = stats else { return };
+    let now_s = time.elapsed_secs_f64();
+    let (last, at) = *logged;
+    if *stats != last && at.is_none_or(|t| now_s - t >= crate::logical::LOG_EVERY_S) {
+        info!("{}", proof_line(*stats));
+        *logged = (*stats, Some(now_s));
     }
 }
 

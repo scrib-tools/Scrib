@@ -252,7 +252,8 @@ traversal (U: crate docs from memory). The graph is ours (NV11); the operator is
 | AI12e1 | `Streaming::despawn_from`: one live placement out of a loaded cell (the reverse of `spawn_into`) | `sf_world_bevy` | ai-adapter.md |
 | AI12e2 | host: `seen` from the gameplay views; a crossing body becomes a kept bodiless placement at `arrive`, demoted | `mw_walkers_bevy` | ai-adapter.md |
 | AI12f | `PromoteEnv::approaches` = unseen door fronts near a seen spot (promotion candidate 3) | `mw_walkers_bevy` | ai-adapter.md |
-| AI12g | proof line + owner scene | `mw_walkers_bevy`, visual-checks | ai-adapter.md |
+| AI12g | proof line + link counters (`AiLinkStats` on `ai.stats`) | `sf_ai_bevy`, `mw_walkers_bevy` | ai-adapter.md |
+| AI12h | owner verb to send an NPC through a door + owner scene | `mw_walkers_bevy`, visual-checks | ai-adapter.md |
 
 AI12a-b and AI12e1 are framework, the rest the game's (ID kept under AI12 so the roadmap row splits in place; MA12 is
 taken). Order: a, b, c, d, e1, e2, f, g (AI12b and AI12c are independent of each other).

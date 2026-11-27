@@ -1230,6 +1230,7 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     // AI12e2: the GoTo drive writes its door crossings, the host moves the bodies.
     .add_message::<sf_ai_bevy::AiLinkCrossed>()
     .init_resource::<crate::link_cross::LinkCrossStats>()
+    .init_resource::<sf_ai_bevy::AiLinkStats>()
     .insert_resource(GiveUps {
         trace: std::env::var_os("BEVYRROWIND_STRIDE_TRACE").is_some(),
         ..GiveUps::default()
@@ -1261,7 +1262,7 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .before(crate::reaction::ReactionSystems::Apply),
         ),
     )
-    .add_systems(Update, report_modes);
+    .add_systems(Update, (report_modes, crate::link_cross::report_links));
     // AI10c2: tier 0 in the game (enter the store, step, promote and place the bodies).
     crate::logical::add(app);
     crate::reaction::add(app);

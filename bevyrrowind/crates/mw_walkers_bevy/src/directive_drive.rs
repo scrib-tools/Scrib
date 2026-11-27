@@ -42,7 +42,9 @@
 //!   the actor holds at the door while seen and crosses the first tick both ends are unseen; the
 //!   cross is written as an [`AiLinkCrossed`] message for the host ([`crate::link_cross`]). A
 //!   refused door (locked since the route) fails the walk; it re-routes after
-//!   [`TRAVEL_RETRY_S`]. No route, or a creature without `OpenMW`'s `canOpenDoors`
+//!   [`TRAVEL_RETRY_S`]. Crossings, holds (once each, however long) and refusals are counted in
+//!   `sf_ai_bevy::AiLinkStats` (`AI12g`; `ai.stats`, and [`crate::link_cross`]'s proof line). No
+//!   route, or a creature without `OpenMW`'s `canOpenDoors`
 //!   ([`crate::walkers::record_opens_doors`]): the routine keeps the actor, routed again after
 //!   the retry time.
 //! - **Other kinds** (Follow, Escort, Use, Fight, Custom), a `GoTo` off the navmesh: the routine
@@ -75,7 +77,7 @@ use sf_ai::{
     DirectiveId, DirectiveKind, DirectiveStack, ExecConfig, ExecContext, ExecGait, FaceTarget, GameTime, LinkCross, LinkInput,
     NavCommand, OperatorKind, leg_operators,
 };
-use sf_ai_bevy::{AiActor, AiDirectives, AiExecSettings, AiLinkCrossed, AiLogicalBody};
+use sf_ai_bevy::{AiActor, AiDirectives, AiExecSettings, AiLinkCrossed, AiLinkStats, AiLogicalBody};
 use sf_controller::LocomotionIntent;
 use sf_character_bevy::Character;
 use sf_controller_bevy::{Avoider, Dormant, MoveIntent, Mover, MoverMode};
@@ -180,9 +182,22 @@ pub(crate) struct GoToLinks<'w, 's> {
     view_settings: Option<Res<'w, InViewSettings>>,
     active: Option<Res<'w, ActiveWorldspace>>,
     crossed: MessageWriter<'w, AiLinkCrossed>,
+    stats: Option<ResMut<'w, AiLinkStats>>,
 }
 
 impl GoToLinks<'_, '_> {
+    /// Adds one walk tick's link counts to [`AiLinkStats`] (`AI12g`), when the game keeps them.
+    fn count(&mut self, tick: AiLinkStats) {
+        if tick == AiLinkStats::default() {
+            return;
+        }
+        if let Some(s) = self.stats.as_mut() {
+            s.crossed = s.crossed.saturating_add(tick.crossed);
+            s.held_seen = s.held_seen.saturating_add(tick.held_seen);
+            s.refused = s.refused.saturating_add(tick.refused);
+        }
+    }
+
     /// This tick's views ([`view_snapshot`]) and the live view rules.
     fn views(&self) -> (Vec<WorldView>, ViewRules) {
         let views = view_snapshot(self.viewers.iter(), self.active.as_ref().and_then(|a| a.0.as_ref()));
@@ -236,6 +251,9 @@ struct GoTo {
     /// Seconds spent within the end tolerance (`OpenMW`'s `mDestinationTimer`, counting up).
     near_s: f32,
     retry_left: f32,
+    /// The running `Traverse` was held last tick because a player saw an end (`AI12g`: a hold
+    /// counts once, on its first tick).
+    held: bool,
 }
 
 /// An actor's directive executor state (module docs). Inserted with the stack's extras when the
@@ -463,7 +481,7 @@ pub(crate) fn drive_directives(
             if drive.goto.is_none() {
                 drive.stats.goto_started += 1;
                 drive.goto =
-                    Some(GoTo { id, goal, leg: None, runner: OpRunner::default(), running: false, near_s: 0.0, retry_left: 0.0 });
+                    Some(GoTo { id, goal, leg: None, runner: OpRunner::default(), running: false, near_s: 0.0, retry_left: 0.0, held: false });
             }
             let g = drive.goto.as_mut().expect("set above");
             if !g.running {
@@ -488,7 +506,12 @@ pub(crate) fn drive_directives(
             let door = |id: LinkId| links.door(id);
             let sight = Sight { views: &views, rules: view_rules, radius_m: body_radius_m(mover) };
             let walk = Walk { cfg: &exec_cfg, ops, travel: &travel, speed, half_height, door: &door, sight };
-            let step = step_goto(g, &ctx, &walk, nav, &mut intent, queries.as_deref_mut());
+            let mut tally = AiLinkStats::default();
+            let step = step_goto(g, &ctx, &walk, nav, &mut intent, queries.as_deref_mut(), &mut tally);
+            if matches!(step, GoToStep::Crossed(_)) {
+                tally.crossed += 1;
+            }
+            links.count(tally);
             match step {
                 GoToStep::Walking => {
                     if let Some(mut avoider) = avoider {
@@ -659,7 +682,8 @@ impl Sight<'_> {
     }
 }
 
-/// One tick of a `GoTo` walk ([`GoToStep`]; arrival: module docs).
+/// One tick of a `GoTo` walk ([`GoToStep`]; arrival: module docs); its link holds and refusals go
+/// into `tally` (`AI12g`; the caller counts the crossing).
 fn step_goto(
     g: &mut GoTo,
     ctx: &ExecContext,
@@ -667,6 +691,7 @@ fn step_goto(
     nav: &mut NavCorridor,
     intent: &mut MoveIntent,
     queries: Option<&mut NavQueries>,
+    tally: &mut AiLinkStats,
 ) -> GoToStep {
     let (travel, speed) = (walk.travel, walk.speed);
     // AI12d: a cross-worldspace goal is in range when its door is.
@@ -701,11 +726,23 @@ fn step_goto(
         };
         g.runner.start(ops);
         g.running = true;
+        g.held = false;
     }
     if let Some((link, _)) = g.runner.active_link() {
         // AI12e2: held while a player sees either end; a leg-less Traverse never crosses blind.
         let seen = g.leg.as_ref().is_none_or(|leg| walk.sight.holds(leg));
-        g.runner.feed_link(LinkInput { state: (walk.door)(link), seen });
+        let state = (walk.door)(link);
+        // AI12g: a refusal ends the Traverse this tick (counted once); a hold counts on its first tick.
+        let held = seen && state != DoorState::Locked;
+        if state == DoorState::Locked {
+            tally.refused += 1;
+        } else if held && !g.held {
+            tally.held_seen += 1;
+        }
+        g.held = held;
+        g.runner.feed_link(LinkInput { state, seen });
+    } else {
+        g.held = false;
     }
     match g.runner.step(ctx, walk.cfg, walk.ops) {
         RunStep::Running(out) => {

@@ -418,7 +418,7 @@ fn ai_stats_prints_the_tier_zero_line() {
 }
 
 #[test]
-fn ai_stats_prints_the_bodiless_line_only_when_the_game_inserts_it() {
+fn ai_stats_prints_the_bodiless_and_links_lines_only_when_the_game_inserts_them() {
     let mut app = App::new();
     app.add_plugins((bevy::MinimalPlugins, sf_console_bevy::ConsolePlugin, AiPlugin { timings: false }));
     app.update();
@@ -426,6 +426,9 @@ fn ai_stats_prints_the_bodiless_line_only_when_the_game_inserts_it() {
     assert!(last(&mut app).is_some_and(|l| l.starts_with("logical: ")), "no bodiless line without the resource");
     app.insert_resource(AiBodilessStats { spawned: 2, moved: 5 });
     assert_eq!(last(&mut app).as_deref(), Some("bodiless: 2 bodies spawned into loaded cells, 5 kept placements moved"));
+    // AI12g: the link traversals' line, after it, once the game inserts its counters.
+    app.insert_resource(AiLinkStats { crossed: 3, held_seen: 4, refused: 1 });
+    assert_eq!(last(&mut app).as_deref(), Some("links: 3 crossed, 4 held seen, 1 refused"));
 }
 
 #[test]

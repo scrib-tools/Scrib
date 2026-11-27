@@ -69,7 +69,7 @@ pub use alloc::{
     AiInView, AiPin, AiTier, DecideCounts, add_alloc_tunables,
 };
 pub use exec::{
-    AiExecPlugin, AiExecSettings, AiExecTick, AiExecutor, AiLinkCrossed, AiSystems, AiTraversing, EXEC_ARRIVE_DIST_M,
+    AiExecPlugin, AiExecSettings, AiExecTick, AiExecutor, AiLinkCrossed, AiLinkStats, AiSystems, AiTraversing, EXEC_ARRIVE_DIST_M,
     EXEC_FACE_TOLERANCE_RAD, EXEC_PROGRESS_MIN_M, EXEC_STUCK_TIMEOUT_S, add_exec_tunables,
     to_controller_gait,
 };

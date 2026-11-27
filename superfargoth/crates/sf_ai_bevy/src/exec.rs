@@ -128,6 +128,18 @@ pub struct AiLinkCrossed {
     pub arrive: Location,
 }
 
+/// Link traversals since start (`AI12g`; `ai.stats` prints them when the resource exists): the
+/// game inserts it and its runner writes it, as it writes [`AiLinkCrossed`].
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AiLinkStats {
+    /// Links crossed (one [`AiLinkCrossed`] each).
+    pub crossed: u32,
+    /// Holds at a link because a player saw an end: one per hold, however long it lasts.
+    pub held_seen: u32,
+    /// Traversals refused by their link's state (`Locked`: the `Traverse` fails).
+    pub refused: u32,
+}
+
 /// Maps [`ExecGait`] to [`sf_controller::Gait`].
 pub fn to_controller_gait(gait: ExecGait) -> Gait {
     match gait {
