@@ -38,7 +38,7 @@ pub enum Kind {
 }
 
 /// The parts with a live feature switch: `(part, switch, kind)`.
-pub const MAPPED: [(Part, &str, Kind); 25] = [
+pub const MAPPED: [(Part, &str, Kind); 26] = [
     // GC-2b3: `--off groundcover` adds none of the renderer (mw_exterior_bevy groundcover.rs).
     (Part::Groundcover, "groundcover.enabled", Kind::Removed),
     // FS-L2: the froxel resources are still built (exterior.rs writes the tunable; live off skips
@@ -60,6 +60,9 @@ pub const MAPPED: [(Part, &str, Kind); 25] = [
     // U4a: the waterline is a live switch (`WaterMediumSettings::waterline`): `--off waterline` writes
     // it off at the CommandLine layer and the Features panel brings it back live (WA-11's toggle).
     (Part::Waterline, "water.waterline", Kind::CommandLine),
+    // U2: the surface from below is a live switch (`WaterMediumSettings::below`): `--off waterbelow`
+    // writes it off at the CommandLine layer and the Features panel brings it back live (WA-11's toggle).
+    (Part::WaterBelow, "water.below", Kind::CommandLine),
     // FS-2d: the live A/B switches (`crate::live_switches`). `--off clouds` keeps the cloud plugin
     // for the fog (`Clouds::enabled` false, exterior.rs), so the switch brings them back; both off
     // (or `--off sky`) adds none of it.
@@ -163,6 +166,7 @@ rows! {
     SurfSkew "surfskew" Water "Surf shape";
     Underwater "underwater" Water "Underwater post";
     Waterline "waterline" Water "Waterline (fog below the line on a split view)";
+    WaterBelow "waterbelow" Water "Water surface from below (Snell window, TIR)";
     SeaState "seastate" Water "Weather's sea state";
     WaterRain "water_rain" Water "Rain rings on the water";
     TransFog "transfog" Sky "Fog on blended and additive NIF materials";

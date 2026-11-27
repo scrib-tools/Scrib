@@ -15,7 +15,7 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WaterParams, clipmap_xz, covered_by_finer, cascade_uv, cascade_scale, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, surf_foam, surface_at, sw_cells, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WATER_IOR, WaterParams, clipmap_xz, covered_by_finer, cascade_uv, cascade_scale, medium_at_infinity, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
 import bevy_pbr::render::mesh_view_bindings::view;
 @if(WATER_RIVERNESS) import bevy_pbr::render::mesh_view_bindings::globals;
@@ -23,7 +23,7 @@ import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
 import bevy_pbr::render::pbr_types::{PbrInput, pbr_input_new};
 import bevy_pbr::render::pbr_functions::{apply_pbr_lighting, calculate_F0_dielectric};
-import bevy_pbr::render::pbr_lighting::{F_AB, LAYER_BASE, LightingInput, perceptualRoughnessToRoughness};
+import bevy_pbr::render::pbr_lighting::{F_AB, LAYER_BASE, LayerLightingInput, LightingInput, perceptualRoughnessToRoughness};
 import bevy_pbr::render::clustered_forward::{view_fragment_cluster_index, unpack_clusterable_object_index_ranges};
 @if(ENVIRONMENT_MAP) import bevy_pbr::light_probe::environment_map;
 @if(WATER_MESH) import bevy_pbr::render::mesh_functions::get_world_from_local;
@@ -186,6 +186,24 @@ fn environment_specular(pbr: PbrInput) -> vec3<f32> {
         let view_z = dot(vec4(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), pbr.world_position);
         var ranges = unpack_clusterable_object_index_ranges(view_fragment_cluster_index(pbr.frag_coord.xy, view_z, false));
         out = environment_map::environment_map_light(&input, &ranges, true).specular * pbr.specular_occlusion;
+    }
+    return out;
+}
+
+// The environment map's radiance along `dir` (pre-exposure; 0 without one): what the air shows
+// through Snell's window from below (U2) where the snapshot holds nothing behind the surface.
+fn environment_along(P: vec3<f32>, dir: vec3<f32>, perceptual_roughness: f32, frag_coord: vec4<f32>) -> vec3<f32> {
+    var out = vec3(0.0);
+    @if(ENVIRONMENT_MAP) {
+        var layer: LayerLightingInput;
+        layer.N = dir;
+        layer.R = dir;
+        layer.NdotV = 1.0;
+        layer.perceptual_roughness = perceptual_roughness;
+        layer.roughness = perceptualRoughnessToRoughness(perceptual_roughness);
+        let view_z = dot(vec4(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), vec4(P, 1.0));
+        var ranges = unpack_clusterable_object_index_ranges(view_fragment_cluster_index(frag_coord.xy, view_z, false));
+        out = environment_map::compute_radiances(layer, &ranges, P, true).radiance;
     }
     return out;
 }
@@ -464,6 +482,31 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     pbr.V = V;
     pbr.is_orthographic = false;
     pbr.flags = MESH_FLAGS_SHADOW_RECEIVER_BIT;
+    // The surface seen from below (U2, `water.below`): a back face over an eye under it. `N` points
+    // into the water (toward the eye), the view ray climbs to the surface. Inside Snell's window the
+    // air's radiance along the refracted ray: the snapshot refracted as above where something
+    // lies behind the surface (docks, hulls), else the environment map along it; `R` of the medium's
+    // radiance at infinity; outside the window (TIR) the medium alone. Foam stays (lit as above);
+    // no SSPR, no sun glitter. Radiance at the surface: the post fogs it (U3, U4b). A back face seen
+    // from above (a grazing wave) keeps the front shading, as does the switch off (the A/B arm).
+    if !is_front && water.below.w > 0.5 && camera.y < in.world_position.y {
+        let sn = snell(dot(N, V));
+        var air = vec3(0.0);
+        if sn.x < 1.0 {
+            if valid && path < 1e5 {
+                air = behind;
+            } else {
+                air = environment_along(in.world_position.xyz, refract(-V, N, WATER_IOR), pbr.material.perceptual_roughness, in.position) * view.exposure;
+            }
+        }
+        let medium = medium_at_infinity(look.absorption, look.scattering, water.below.rgb) * view.exposure;
+        var below = sn.x * medium + (1.0 - sn.x) * air;
+        if foam > 0.0 {
+            pbr.material.base_color = vec4(foam_rgb, 1.0);
+            below = mix(below, apply_pbr_lighting(pbr).rgb, foam);
+        }
+        return vec4(below, 1.0);
+    }
     var color = apply_pbr_lighting(pbr).rgb;
     // Local reflections (W-SSPR): where SSPR hits, its colour replaces the environment map's
     // specular with the same split-sum Fresnel (Bevy SSR's composition: env × (1 − hit)). The

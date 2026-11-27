@@ -105,6 +105,9 @@ pub struct WaterParams {
     pub shape2: Vec4,
     /// (minimum crest height at the break line m; gap cells per noise period; gap share; gap feather).
     pub shape3: Vec4,
+    /// The surface seen from below (U2, `crate::WaterBelow::slot`): (light at the surface the medium
+    /// in-scatters, linear RGB before exposure; Snell + TIR on the back faces 0/1, `water.below`).
+    pub below: Vec4,
     /// Optics table of the map, 3 per entry: (absorption, whitecaps), (scattering, contact depth),
     /// (roughness, shore foam, 0, 0).
     pub looks: [Vec4; 24],

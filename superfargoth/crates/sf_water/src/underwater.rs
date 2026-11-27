@@ -136,3 +136,35 @@ pub fn below_source(live_depth: f32, snap_depth: Option<f32>) -> BelowSource {
         _ => BelowSource::Live,
     }
 }
+
+/// Water's refractive index against air (spec `water-underwater.md` U2; visible light at 20 °C).
+pub const WATER_IOR: f32 = 1.333; // tunables: const (physics: a material constant)
+
+/// What the surface does to a view ray from below (spec U2): `r` the unpolarised Fresnel
+/// reflectance from the water side (1 under total internal reflection), `cos_t` the cosine of the
+/// transmitted ray's angle to the normal in the air (0 under TIR: nothing leaves).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Snell {
+    pub r: f32,
+    pub cos_t: f32,
+}
+
+/// The surface seen from below (spec U2 "Snell window, TIR"): a ray at `cos_i` (cosine of its
+/// angle to the normal, in the water) leaves into the air while `sin_t = n·sin_i < 1`, inside
+/// Snell's window (critical angle asin(1/n) = 48.6°), with the exact dielectric Fresnel
+/// `R = (r_s² + r_p²) / 2`; outside it the surface is a perfect mirror (`R = 1`). `R` rises
+/// continuously to 1 at the critical angle. `water_material.wesl` `snell` computes the same.
+#[must_use]
+pub fn snell(cos_i: f32) -> Snell {
+    let cos_i = cos_i.clamp(0.0, 1.0);
+    let n = WATER_IOR;
+    let sin_t2 = n * n * (1.0 - cos_i * cos_i);
+    if sin_t2 >= 1.0 {
+        return Snell { r: 1.0, cos_t: 0.0 };
+    }
+    let cos_t = (1.0 - sin_t2).sqrt();
+    // Water (n) to air (1).
+    let rs = (n * cos_i - cos_t) / (n * cos_i + cos_t);
+    let rp = (n * cos_t - cos_i) / (n * cos_t + cos_i);
+    Snell { r: f32::midpoint(rs * rs, rp * rp), cos_t }
+}

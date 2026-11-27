@@ -794,3 +794,55 @@ fn meniscus_film_and_refraction_match_their_rust_side() {
     let d = WaterMediumSettings::default();
     assert_eq!((d.meniscus_px, d.film_strength, d.film_tint, d.refract_px, d.refract_band_px), (3.0, 0.5, 0.3, 2.0, 8.0));
 }
+
+/// U2: the surface seen from below. The water draw links with and without an environment map
+/// (the air along the refracted ray reads the probe only with one); the branch runs on back faces
+/// over an eye under them with `water.below` on, mixes the medium's radiance by `snell`'s `R` and
+/// returns before the SSPR and the front composition; `snell` and the medium term are the twins of
+/// `sf_water::underwater` (same constants, same formula lines).
+#[test]
+#[allow(clippy::float_cmp)] // exact: the WGSL literal must parse to the very constant
+fn surface_from_below_matches_its_rust_side() {
+    let with_env = compile("sf_water_bevy::shaders::water_material", &["ENVIRONMENT_MAP"]).expect("compiles");
+    let without = compile("sf_water_bevy::shaders::water_material", &[]).expect("compiles");
+    assert!(with_env.contains("compute_radiances") && !without.contains("compute_radiances"), "the probe along t only with an environment map");
+    let src = std::fs::read_to_string(format!("{CRATE}/src/shaders/water_material.wesl")).expect("material source");
+    let start = src.find("if !is_front && water.below.w > 0.5 && camera.y < in.world_position.y {").expect("the below branch, gated on the switch and the eye");
+    let end = start + src[start..].find("return vec4(below, 1.0);").expect("the branch returns its radiance");
+    let branch = &src[start..end];
+    for line in [
+        "let sn = snell(dot(N, V));",
+        "if valid && path < 1e5 {",
+        "air = behind;",
+        "environment_along(in.world_position.xyz, refract(-V, N, WATER_IOR), pbr.material.perceptual_roughness, in.position) * view.exposure",
+        "let medium = medium_at_infinity(look.absorption, look.scattering, water.below.rgb) * view.exposure;",
+        "var below = sn.x * medium + (1.0 - sn.x) * air;",
+    ] {
+        assert!(branch.contains(line), "below branch lacks `{line}`");
+    }
+    assert!(!branch.contains("sspr_sample"), "no SSPR from below");
+    assert!(end < src.find("var color = apply_pbr_lighting(pbr).rgb;").expect("front path"), "the branch returns before the front composition");
+
+    let common = std::fs::read_to_string(format!("{CRATE}/src/shaders/water_common.wesl")).expect("common source");
+    let value = |name: &str| -> f32 {
+        let line = common.lines().find(|l| l.starts_with(&format!("const {name}: f32 = "))).unwrap_or_else(|| panic!("const {name}"));
+        line.split('=').nth(1).unwrap().trim().trim_end_matches(';').parse().expect("a number")
+    };
+    assert_eq!(value("WATER_IOR"), sf_water::underwater::WATER_IOR);
+    assert_eq!(value("MEDIUM_MIN_EXTINCTION"), sf_water::underwater::MIN_EXTINCTION);
+    let rust = std::fs::read_to_string(format!("{CRATE}/../sf_water/src/underwater.rs")).expect("sf_water source");
+    for line in [
+        "let sin_t2 = n * n * (1.0 - cos_i * cos_i);",
+        "if sin_t2 >= 1.0 {",
+        "let rs = (n * cos_i - cos_t) / (n * cos_i + cos_t);",
+        "let rp = (n * cos_t - cos_i) / (n * cos_t + cos_i);",
+    ] {
+        assert!(common.contains(line) && rust.contains(line), "snell twins differ at `{line}`");
+    }
+    assert!(common.contains("return max(scattering, vec3(0.0)) / sigma_t * light;"), "medium at infinity = albedo x light");
+    // The CPU reference at infinity, depth 0: albedo x (ambient + sun).
+    let optics = sf_water::underwater::UnderwaterOptics::from_optics(&sf_water::WaterOptics::default(), 1.0);
+    let light = sf_water::underwater::UnderwaterLight { sun: bevy_math::Vec3::splat(2.0), ambient: bevy_math::Vec3::splat(0.5) };
+    let far = sf_water::underwater::underwater_colour(bevy_math::Vec3::ONE, f32::INFINITY, 0.0, &optics, light);
+    assert!((far - optics.albedo() * 2.5).abs().max_element() < 1e-6, "{far:?}");
+}

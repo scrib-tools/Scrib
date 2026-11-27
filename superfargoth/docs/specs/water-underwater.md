@@ -259,6 +259,12 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
 - Switch `water.below` (`--off waterbelow`; off = today's flipped-normal front shading).
 - **Test.** `sf_water::underwater::snell(cos_i)` exact: normal incidence `R` = ((1.333-1)/(2.333))² = 0.0204, transmitted
   straight up; 48.5° transmits, 48.7° TIR (`R` = 1); `R` continuous and rising to 1 at the critical angle.
+- **As built U2 (2026-11-28).** `sf_water::underwater` `snell(cos_i) -> Snell { r, cos_t }`, `WATER_IOR` 1.333; WESL twins
+  `snell`, `medium_at_infinity` in `water_common.wesl`. The branch runs on a back face only while the eye is below the
+  shaded point (`camera.y < world.y`): a back face seen from above (grazing wave) keeps the front shading. The light comes
+  from `WaterBelow` (main world: `surface_light` = `ambient + sun × (1 + sky_fill)`, the post's `sun + ambient`, first water
+  camera's ambient) in the new `WaterParams::below` slot (rgb, on); the probe along `t` is Bevy's `compute_radiances(..).radiance`
+  (`environment_along`). Foam is lit by `apply_pbr_lighting` only where foam > 0. Part `waterbelow`, live in the panel.
 
 ## W-LENS: lens droplets after surfacing
 

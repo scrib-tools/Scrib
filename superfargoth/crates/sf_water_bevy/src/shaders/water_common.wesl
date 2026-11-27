@@ -65,6 +65,9 @@ struct WaterParams {
     shape: vec4<f32>,
     shape2: vec4<f32>,
     shape3: vec4<f32>,
+    // The surface seen from below (U2, `medium.rs` `WaterBelow::slot`): (light at the surface the
+    // medium in-scatters, before exposure; Snell + TIR on the back faces 0/1, `water.below`).
+    below: vec4<f32>,
     // Optics table for the map, 3 vec4 per entry: (absorption, whitecaps), (scattering, contact
     // depth), (roughness, shore foam, 0, 0).
     looks: array<vec4<f32>, 24>,
@@ -634,4 +637,36 @@ fn waterline_s(p: WaterParams, disp: texture_2d_array<f32>, wave_s: sampler, sho
         x0 = p0.xz - (d.xz - x0);
     }
     return p0.y - surface_at(p, disp, wave_s, shore, shore_s, bed, x0, camera).y;
+}
+
+// The surface seen from below (U2): water's refractive index against air,
+// `sf_water::underwater::WATER_IOR`.
+// tunables: const (physics: a material constant, mirrors sf_water underwater WATER_IOR)
+const WATER_IOR: f32 = 1.333;
+// `sf_water::underwater::MIN_EXTINCTION` (a division guard; the water draw floors sigma_t the same).
+// tunables: const (maths: division guard, mirrors sf_water underwater MIN_EXTINCTION)
+const MEDIUM_MIN_EXTINCTION: f32 = 1e-4;
+
+// A view ray from below at `cos_i` to the (into-water) normal: (unpolarised Fresnel R from the
+// water side, 1 under total internal reflection; cos of the transmitted angle, 0 under TIR). The
+// twin of `sf_water::underwater::snell`.
+fn snell(cos_i_in: f32) -> vec2<f32> {
+    let cos_i = clamp(cos_i_in, 0.0, 1.0);
+    let n = WATER_IOR;
+    let sin_t2 = n * n * (1.0 - cos_i * cos_i);
+    if sin_t2 >= 1.0 {
+        return vec2(1.0, 0.0);
+    }
+    let cos_t = sqrt(1.0 - sin_t2);
+    let rs = (n * cos_i - cos_t) / (n * cos_i + cos_t);
+    let rp = (n * cos_t - cos_i) / (n * cos_t + cos_i);
+    return vec2(0.5 * (rs * rs + rp * rp), cos_t);
+}
+
+// The medium's radiance at infinity at the surface (U2 "Reflected"): the underwater post's
+// in-scatter with T = 0 at depth 0, `albedo * light`; the twin of
+// `sf_water::underwater::underwater_colour(_, inf, 0, ..)`. `light` before exposure.
+fn medium_at_infinity(absorption: vec3<f32>, scattering: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
+    let sigma_t = max(absorption + scattering, vec3(MEDIUM_MIN_EXTINCTION));
+    return max(scattering, vec3(0.0)) / sigma_t * light;
 }

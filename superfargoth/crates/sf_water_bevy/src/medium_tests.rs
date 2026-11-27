@@ -68,3 +68,38 @@ fn wave_height_is_the_uploaded_cascades_variance() {
     let hs = sf_water::waterline::significant_height(got);
     assert!(hs > 0.0 && hs.is_finite(), "a 12 m/s sea has waves: {hs}");
 }
+
+/// U2: the water draw's `below` slot carries the switch and, while on, the light the underwater
+/// post in-scatters (`UnderwaterUniform`'s `sun + ambient`, the camera's own ambient first); off,
+/// the slot is zero (the back face keeps the front shading).
+#[test]
+fn below_slot_carries_the_post_light_and_the_switch() {
+    use bevy::color::Color;
+    use bevy_light::{AmbientLight, DirectionalLight, GlobalAmbientLight};
+    use bevy_math::{Quat, Vec4};
+    let run = |below: bool| {
+        let mut app = App::new();
+        app.insert_resource(WaterMediumSettings { below, ..WaterMediumSettings::default() })
+            .init_resource::<crate::WaterBelow>()
+            .insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: 99.0, ..GlobalAmbientLight::default() })
+            .add_systems(Update, crate::medium::below_light);
+        // The sun 30 deg up: its +Z (toward the light) at elevation 30 deg.
+        let sun = GlobalTransform::from_rotation(Quat::from_rotation_x(-30f32.to_radians()));
+        app.world_mut().spawn((DirectionalLight { illuminance: 1000.0, color: Color::WHITE, ..DirectionalLight::default() }, sun));
+        app.world_mut().spawn((WaterCamera, AmbientLight { color: Color::WHITE, brightness: 2.0, ..AmbientLight::default() }, GlobalTransform::IDENTITY));
+        app.update();
+        *app.world().resource::<crate::WaterBelow>()
+    };
+    let on = run(true);
+    let settings = WaterMediumSettings::default();
+    let sun = sf_water::sun_term(Vec3::splat(1000.0), Quat::from_rotation_x(-30f32.to_radians()) * Vec3::Z);
+    assert!(sun.x > 0.0, "the sun is up");
+    let ambient = Vec3::splat(2.0);
+    let post = crate::UnderwaterUniform::new(&WaterMedium::default(), &crate::WaterLook::default(), sun, ambient, &settings, 0.0);
+    let expect = (post.sun + post.ambient).truncate();
+    assert!(on.on && (on.light - expect).abs().max_element() < 1e-3, "{:?} vs {expect:?}", on.light);
+    assert_eq!(crate::surface_light(sun, ambient, &settings), on.light);
+    assert_eq!(on.slot(), on.light.extend(1.0));
+    let off = run(false);
+    assert_eq!(off.slot(), Vec4::ZERO, "off: no light, no flag");
+}

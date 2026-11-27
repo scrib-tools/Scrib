@@ -64,6 +64,18 @@ pub const WATERLINE: FeatureSwitch = FeatureSwitch::new(&WATER_WATERLINE)
     .cost(&[Cost::Gpu("water_underwater"), Cost::Gpu("water_waterline")])
     .at(file!(), line!());
 
+/// `water.below`: [`WaterMediumSettings::below`], the surface seen from below (U2): Snell's window
+/// and total internal reflection on the water draw's back faces.
+pub const WATER_BELOW: Def<bool> = def!(bool "water.below" = true)
+    .help("Shade the water surface seen from below with Snell's window and total internal reflection; off = the back face shaded as the front")
+    .source(Source::Owner("2026-11-17: underwater pass, water.md \"Underwater\" Plan U2"))
+    .group(Group::Water);
+
+/// The feature switch on [`WATER_BELOW`] (the host registers it beside the tunable; live). Off:
+/// the back face keeps the flipped-normal front shading (the A/B arm). Costs nothing apart: it
+/// replaces the back face's lighting inside the water draw.
+pub const BELOW: FeatureSwitch = FeatureSwitch::new(&WATER_BELOW).label("Water surface from below").effect(Effect::Skips).at(file!(), line!());
+
 /// [`UnderwaterUniform::line`]`.x`: the whole view is under the water (state 2).
 pub const LINE_WHOLE: f32 = 0.0; // tunables: const (format: shader mode code)
 /// [`UnderwaterUniform::line`]`.x`: split, the signed height comes from the waterline grid (waves).
@@ -110,6 +122,7 @@ pub const NO_WATER_DEPTH_M: f32 = 1.0e4; // tunables: const (format: a finite âˆ
 /// The medium's settings (bound from [`WATER_UNDERWATER`], [`WATER_MEDIUM_HYSTERESIS_M`],
 /// [`WATER_UNDERWATER_KD_SCALE`] and [`WATER_UNDERWATER_SKY_FILL`] by the host; live).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // independent feature switches (the tunables' mirrors), not a state enum
 pub struct WaterMediumSettings {
     pub enabled: bool,
     pub hysteresis_m: f32,
@@ -142,6 +155,8 @@ pub struct WaterMediumSettings {
     pub crest_hs: f32,
     /// The drive band's fixed metres (U4d, `sf_water::waterline::MARGIN_M`).
     pub margin_m: f32,
+    /// The surface seen from below (U2, [`WATER_BELOW`]): Snell's window and TIR on the back faces.
+    pub below: bool,
 }
 
 /// The sea's wave height for the waterline drive (U4d "Band"), kept by the water plugin: `hs` the
@@ -182,6 +197,7 @@ impl Default for WaterMediumSettings {
             refract_band_px: sf_water::waterline::REFRACT_BAND_PX.default_value(),
             crest_hs: sf_water::waterline::CREST_HS.default_value(),
             margin_m: sf_water::waterline::MARGIN_M.default_value(),
+            below: WATER_BELOW.default_value(),
         }
     }
 }
@@ -374,6 +390,43 @@ fn view_ambient(camera: Option<&AmbientLight>, global: Option<&GlobalAmbientLigh
     Vec3::new(c.red, c.green, c.blue) * brightness
 }
 
+/// The surface seen from below this frame (U2), for the water draw (`WaterParams::below`): the
+/// switch, and the light at the surface the medium in-scatters (before exposure), the same as the
+/// underwater post's `sun + ambient` ([`surface_light`]), for the first water camera's ambient.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct WaterBelow {
+    pub on: bool,
+    pub light: Vec3,
+}
+
+impl WaterBelow {
+    /// The uniform slot (`water_common.wesl` `WaterParams::below`): (light rgb, on 0/1).
+    #[must_use]
+    pub fn slot(&self) -> Vec4 {
+        self.light.extend(f32::from(u8::from(self.on)))
+    }
+}
+
+/// The light the medium in-scatters at the surface (U2 "Reflected", U3): the ambient, the sun and
+/// the sky fill's share of it, `ambient + sun Ã— (1 + sky_fill)` ([`UnderwaterUniform`]'s
+/// `ambient + sun`). Radiance-like linear RGB before exposure.
+#[must_use]
+pub fn surface_light(sun: Vec3, ambient: Vec3, settings: &WaterMediumSettings) -> Vec3 {
+    ambient + sun * (1.0 + settings.sky_fill.max(0.0))
+}
+
+/// Keeps [`WaterBelow`] (U2): the switch and, while on, the light at the surface.
+pub(crate) fn below_light(
+    settings: Res<WaterMediumSettings>,
+    lights: Query<(&DirectionalLight, &GlobalTransform)>,
+    global: Option<Res<GlobalAmbientLight>>,
+    cameras: Query<Option<&AmbientLight>, With<WaterCamera>>,
+    mut below: ResMut<WaterBelow>,
+) {
+    let light = if settings.below { surface_light(surface_sun(lights.iter()), view_ambient(cameras.iter().next().flatten(), global.as_deref()), &settings) } else { Vec3::ZERO };
+    below.set_if_neq(WaterBelow { on: settings.below, light });
+}
+
 /// The look of the body the camera is in: in the ocean the optics map's entry at the near plane's
 /// centre (nearest cell; the surface blends them) or the ocean's [`WaterLook`]; in another body the
 /// visible [`WaterSurface`] whose bounds hold the eye (render space) and whose level is nearest the
@@ -445,8 +498,10 @@ impl WaterMediums<'_, '_> {
 
 pub(crate) fn build(app: &mut App) {
     app.init_resource::<WaterMediumSettings>()
+        .init_resource::<WaterBelow>()
         .add_message::<WaterMediumCue>()
-        .configure_sets(PostUpdate, WaterSystems::Medium.after(TransformSystems::Propagate).before(WaterSystems::Drive));
+        .configure_sets(PostUpdate, WaterSystems::Medium.after(TransformSystems::Propagate).before(WaterSystems::Drive))
+        .add_systems(PostUpdate, below_light.in_set(WaterSystems::Medium));
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
         render_app.add_systems(ExtractSchedule, extract);
     }

@@ -201,6 +201,9 @@ fn bind_medium(app: &mut App) {
     // U4a: the waterline on a split camera (live switch; `--off waterline` writes it off), its grid.
     let _line = app.add_tunable(&sf_water_bevy::WATER_WATERLINE).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline = v);
     app.add_feature_switch(&sf_water_bevy::WATERLINE);
+    // U2: the surface seen from below (live switch; `--off waterbelow` writes it off).
+    let _below = app.add_tunable(&sf_water_bevy::WATER_BELOW).bind_resource(|m: &mut WaterMediumSettings, v| m.below = v);
+    app.add_feature_switch(&sf_water_bevy::BELOW);
     let _grid = app.add_tunable(&sf_water::waterline::WATERLINE_GRID).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline_grid = v);
     let _steps = app.add_tunable(&sf_water::waterline::WATERLINE_ITERATIONS).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline_iterations = v);
     // U4c: the meniscus film and its refraction above the line (the water quality tier zeroes the
@@ -684,6 +687,22 @@ mod tests {
         let s = *app.world().resource::<sf_water_bevy::WaterMediumSettings>();
         assert!(!s.waterline);
         assert_eq!((s.waterline_grid, s.waterline_iterations), (128, 2));
+    }
+
+    /// U2: the surface-from-below switch is registered beside the medium's, on by default, and
+    /// follows a set live (the dev panel's toggle, WA-11).
+    #[test]
+    fn below_switch_registered_and_live() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<sf_water_bevy::WaterMediumSettings>();
+        super::bind_medium(&mut app);
+        app.update();
+        let switches = app.world().resource::<FeatureSwitches>();
+        assert_eq!(switches.get("water.below"), Some(&sf_water_bevy::BELOW), "registered");
+        assert!(app.world().resource::<sf_water_bevy::WaterMediumSettings>().below, "on by default");
+        app.world_mut().write_message(SetTunable::new("water.below", "off", SetBy::Console));
+        app.update();
+        assert!(!app.world().resource::<sf_water_bevy::WaterMediumSettings>().below);
     }
 
     /// U4c + U4d: the meniscus and drive band tunables reach the settings live (dev panel / console).

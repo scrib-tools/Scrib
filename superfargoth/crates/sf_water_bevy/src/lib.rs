@@ -66,7 +66,7 @@ pub use flow::{
 pub use rain::{WaterRain, WaterRainSettings, RAIN_CLOCK_WRAP_S, WATER_RAIN_RIPPLE_FADE_FAR_M, WATER_RAIN_RIPPLE_FADE_NEAR_M, WATER_RAIN_RIPPLE_STRENGTH};
 pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOXES, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
 pub use medium::{
-    post_on, sky_occluded, MediumCue, UnderwaterUniform, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
+    post_on, sky_occluded, surface_light, MediumCue, UnderwaterUniform, WaterBelow, BELOW, WATER_BELOW, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
     UNDERWATER, WATERLINE, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL, WATER_WATERLINE,
 };
 
@@ -81,6 +81,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_UNDERWATER_KD_SCALE,
     &WATER_UNDERWATER_SKY_FILL,
     &WATER_WATERLINE,
+    &WATER_BELOW,
     &sf_water::waterline::WATERLINE_GRID,
     &sf_water::waterline::WATERLINE_ITERATIONS,
     &WATER_RAIN_RIPPLE_STRENGTH,
@@ -1003,6 +1004,8 @@ struct Shared<'a> {
     rain: [Vec4; 2],
     /// The river flow's uniform slots this frame (`flow::slots`; read only on flowing mesh bodies).
     flow: [Vec4; 3],
+    /// The surface seen from below (U2, `WaterBelow::slot`): (light rgb, on).
+    below: Vec4,
 }
 
 /// Render-space XZ of world XZ `p` under the floating origin.
@@ -1088,6 +1091,7 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> Water
         flow: s.flow[0],
         flow2: s.flow[1],
         flow3: s.flow[2],
+        below: s.below,
         shape: shape[0],
         shape2: shape[1],
         shape3: shape[2],
@@ -1139,7 +1143,7 @@ fn drive(
     (frame, spectrum, look, clip, quality): (Res<WaterFrame>, Res<OceanSpectrum>, Res<WaterLook>, Res<ClipmapSettings>, Res<WaterQuality>),
     (shore, regions, reflections, surf): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>),
     (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>), With<WaterCamera>>, Res<WaterGateSettings>),
-    (rain_input, rain_settings, flow_settings): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>),
+    (rain_input, rain_settings, flow_settings, below): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<WaterBelow>),
     images: Option<Res<WaterImages>>,
     mut surfaces: Query<(&MeshMaterial3d<WaterMaterial>, Option<&WaterSurface>, Has<OceanSurface>, BodyMesh, &mut Visibility, &bevy_camera::visibility::InheritedVisibility)>,
     mut materials: ResMut<Assets<WaterMaterial>>,
@@ -1183,6 +1187,7 @@ fn drive(
         cascades,
         rain: rain::slots(frame.time, *rain_input, *rain_settings),
         flow: flow::slots(frame.time, &flow_settings),
+        below: below.slot(),
     };
     let mut primary: Option<(u8, WaterParams)> = None;
     let mut any = false;
