@@ -98,3 +98,41 @@ pub fn underwater_colour(scene: Vec3, distance: f32, depth: f32, optics: &Underw
     let inscatter = optics.albedo() * (light.ambient + light.sun) * optics.light_at_depth(depth);
     scene * t + inscatter * (Vec3::ONE - t)
 }
+
+/// A ray climbing slower than this per unit length never reaches the surface plane in view: no exit.
+pub const EXIT_MIN_RISE: f32 = 1e-6; // tunables: const (maths: a division guard on dir.y)
+
+/// How far a pixel's ray runs through the water before it stops (spec `water-underwater.md` U4b
+/// "Exit"): `min(scene_d, t_exit)`, the plane exit `t_exit = (h − p0.y) / dir.y` for an eye under
+/// the local surface (`s < 0`, `h − p0.y = −s` from the waterline grid) whose ray climbs
+/// (`dir.y > EXIT_MIN_RISE`), else `∞`. `scene_d` is the distance to what the pixel sees (`∞`: sky,
+/// nothing hit), `dir` the unit view ray, `p0` its start on the near plane. A ray leaving through the
+/// surface stops fogging there, even where the pixel has no surface depth (sky, skirts, mesh edges).
+/// `water_underwater.wesl` computes the same.
+#[must_use]
+pub fn fog_distance(scene_d: f32, s: f32, h: f32, p0: Vec3, dir: Vec3) -> f32 {
+    let exit = if s < 0.0 && dir.y > EXIT_MIN_RISE { ((h - p0.y) / dir.y).max(0.0) } else { f32::INFINITY };
+    scene_d.min(exit)
+}
+
+/// Which colour a below-line pixel of the replace pass fogs (spec U4b "Source").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BelowSource {
+    /// The opaque snapshot (before the atmosphere composite): no water in front, so no air fog to undo.
+    Snapshot,
+    /// The live colour: the water surface is in front (seen from below), or there is no snapshot.
+    Live,
+}
+
+/// Picks the replace pass's source from the live depth and the opaque snapshot's depth (`None`:
+/// the snapshot gate is off). Depths are Bevy's reverse-Z device depths (nearer = larger): the
+/// snapshot when nothing nearer was drawn after it (`live <= snap`, equal on an opaque pixel), the
+/// live colour when the water (or anything after the snapshot) is nearer. `water_underwater.wesl`
+/// computes the same.
+#[must_use]
+pub fn below_source(live_depth: f32, snap_depth: Option<f32>) -> BelowSource {
+    match snap_depth {
+        Some(snap) if live_depth <= snap => BelowSource::Snapshot,
+        _ => BelowSource::Live,
+    }
+}

@@ -196,6 +196,10 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
 - **Test.** `sf_water::underwater::fog_distance(scene_d, s, h, P0, dir)` and `below_source(live_depth, snap_depth)`,
   exact: upward ray from 1 m below, plane exit at 1/dir.y m; downward ray → scene distance; sky (∞) looking up → exit;
   sky looking down → ∞ (medium colour); equal depths → snapshot, water nearer → live.
+- **As built U4b1 (2026-11-28).** `sf_water/src/underwater.rs` `fog_distance(scene_d, s, h, p0, dir)` (exit clamped ≥ 0,
+  ε = `EXIT_MIN_RISE` 1e-6, a maths guard) and `below_source(live_depth, snap_depth: Option<f32>) -> BelowSource`:
+  reverse-Z device depths, `Snapshot` when `live <= snap`, `Live` when nearer or no snapshot. Tests `underwater_tests.rs`
+  (5, exact as "Test" above + eye above the line → no exit). WESL twin in U4b2.
 
 ## U4c: meniscus band
 
