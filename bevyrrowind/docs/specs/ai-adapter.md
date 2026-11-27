@@ -392,9 +392,9 @@ a pure swimmer (bodiless: never); tier 0 does not know paralysis (a dormant para
 
 ## Doors and followers
 
-Approach points from the nearest PGRD node in front of each door; `Traverse` opens doors through `OnActivate`
-routing (`mw_doors_bevy`: locked, trapped and scripted doors that never `Activate` stay shut) and closes a door it
-found shut. Load (portal) doors swing ~1 s and auto-close when the passage is clear and no player is near; in-cell
+Approach points from the nearest PGRD node in front of each door. Swing doors open through the activation pipeline
+(`UseSlot(door)`, interaction IN33 + AI14: locked, trapped and scripted doors that never `Activate` stay shut; close
+behind). Load doors are never activated by NPCs: `Traverse` admits by the link's state, set at load (AI12c below). Load (portal) doors swing ~1 s and auto-close when the passage is clear and no player is near; in-cell
 doors keep vanilla behaviour (stay as left). Seamless vs classic is the host world rule `world.doors` (pack default
 classic until seamless M9a passes; seamless research §7). Fade-only links (and every link while seamless is off) are
 crossed only when no player sees either end. Followers walk through; vanilla's follower teleport is the fallback when
@@ -406,6 +406,23 @@ door plane along the arrival yaw, within `mw.nav.door_approach_m` (4 m, Guess); 
 `classic_flags` until `world.doors` exists. `NavDoorStates`: `Locked` for a link with a door reference whose lock level
 is > 0 at load, nothing else (static; runtime locks come with the interaction lane). Vanilla: 1828 links, 0 skipped,
 2803/3656 ends on PGRD, 121 locked; pathgrids + graph 18.8 ms, locks 4.8 ms at load; log `nav: door approach ...`.
+
+**AI12 game side (spec 2026-11-27; framework part: ai.md "Traverse (AI12)").** Vanilla NPCs never take load doors
+(OpenMW @ 5f3aafb `mwclass/door.cpp` 116-123 fails a non-player's teleport-door use "like vanilla"); ours do, out of
+view, as a modern addition. Load doors need no opening, so the NPC never activates one: an NPC use would run the
+door's mwscript `OnActivate` block (OpenMW `RefData::activate` sets the flag whoever uses it, `mwworld/refdata.cpp`
+306-317), and those blocks show message boxes to the player. Admission is decided at load instead. Rows:
+
+| Slice | Deliverable | Test |
+|---|---|---|
+| AI12c | `nav_links::door_states` also marks `Locked` a link whose door reference (either end) is trapped or whose door record's script reads `OnActivate` (case-insensitive token in the source; OpenMW `openDoors` refuses trapped and locked doors, `aipackage.cpp` 302-317). Log line gains `T trapped, S scripted`. A reader without the trap field: count it as a gap in the line | exact on fixture records: plain door absent, locked / trapped / scripted each `Locked`; vanilla counts printed by the existing measurement test |
+| AI12d | `drive_directives` `GoTo` whose goal is in another worldspace: `NavWorldGraph::route` (walk speed, `NavDoorStates`, `unlock` never) → `world_route_operators` into the actor's runner; no route: wait as today (logged once). Creatures that are not bipedal and carry no inventory (OpenMW `canOpenDoors`, `aipackage.cpp` 45-48) take no links: same-space goals only | headless: exterior → interior goal gives exactly `MoveTo(depart)`, `Traverse`, `MoveTo(goal)`; a mudcrab with the same goal gets no plan; a locked-only route gets none |
+| AI12e | host of the crossing: before the executor step, `AiTraversing::seen` = any player's gameplay view (`in_view::seen_by_any`, body radius) holds either end; on `AiLinkCrossed` the body despawns as a kept bodiless placement at `arrive` (the AI10c3c2a store; the old cell's next fetch spawns no twin) and `AiLogical::demote` stores it there, so an Active arrival cell gets its body through AI10c3c2b1 at an unseen spot | headless, real `Streaming` (as `crossing_wiring_tests.rs`): unloaded interior → no body, tier-0 state at `arrive`, exterior reload no twin; Active arrival → exactly one body after the cross; a seen end → no cross until unseen |
+| AI12f | `PromoteEnv::approaches`: the `GraphExit::arrive` points of links into `at`'s worldspace within `ai.tier.approach_radius_m` of `at` (m, 5-100, default 30, Guess), nearest first, so an actor promoted at a seen spot can appear at an unseen door instead of waiting | headless: seen spot + unseen door arrival 10 m away → placed there (`Candidate::Approach`); both seen → waits; door 40 m away → waits |
+| AI12g | proof line `ai.links: N crossed, M held seen, K refused` (once a second when non-zero, counters on the `ai.stats` console) + owner scene in `visual-checks/ai.md` (status awaiting owner: an NPC sent by console into a Balmora interior leaves out of view, no vanish in view, arrives inside once, no twin) | headless counter test on the AI12e scenario |
+
+Followers keep vanilla's teleport with the player (`actionteleport.cpp` 82-108: within 800 units, not in combat with
+them, `stayoutside` respected) until AI38/MA9 walk them through; MA9 ports it.
 
 ## Memory (Nemesis-style) for Morrowind
 

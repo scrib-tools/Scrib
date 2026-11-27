@@ -164,7 +164,7 @@ Small hand-written state machines in `sf_ai`, glued in `sf_ai_bevy`; one per pri
 NPC's from AI or scripts").
 
 `MoveTo(goal, gait)` (path request, corridor, arrival; fails on `NoPath` or 3 s without progress), `Traverse(link)`
-(approach, open by activation rules, wait `passable`, cross the `Gate`; fade links only unseen), `UseSlot(slot)`
+(a world-graph door link: approach, admit, cross only unseen; "Traverse (AI12)" below), `UseSlot(slot)`
 (claim, approach, enter, loop, exit), `Attack/Guard/Dodge/Reposition` (moveset, C6), `Speak`, `Face`, `LookAt`,
 `Wait`, `Activate`, `Flee`, `FlyTo`, `SwimTo`; `Pick`, `Place`, `Give`, `TraverseLink` (AI0f below).
 
@@ -175,6 +175,65 @@ nav's flight and swim queries (nav.md "Volumes", NV13), as `MoveTo` does its pat
 classes swim on navmesh `water` polys. **Classic executor slot**: operators under the same task ids (an `AiWander`
 port in `mw_rules`), never built early.
 - **As built (AI6):** `sf_ai::exec` (`MoveTo`, `Wait`, `Face`, `PlanRunner`, `OperatorBindings`) + `sf_ai_bevy::exec` (`AiExecutor`, `AiExecPlugin`, tunables `ai.exec.*`): [ai-as-built.md](ai-as-built.md) "AI6".
+
+### Traverse (AI12)
+
+An NPC with a body crosses a door link of the worldspace graph (nav.md "Worldspace graph", NV11; the game's links:
+MA21). Tier 0 already crosses links as route legs (`LogicalEnv::route` on `WorldGraph::route`, AI10c); AI12 is the
+bodied side, so both tiers take the same links with the same admission. Swing doors inside a worldspace are not
+links: they are the interaction lane's door slots (`UseSlot(door)`, `pass` doorway, IN33; AI14).
+
+- **Plan** (`sf_ai`): `world_route_operators(route, goal, gait, speed)` turns a `WorldRoute` into `MoveTo(leg.depart)`,
+  `Traverse(leg)` per leg, then `MoveTo(goal)`; an empty route is the one `MoveTo`.
+- **Operator** `OperatorKind::Traverse { link: LinkId, side, fade: bool, depart, arrive, gait, speed }`, a state
+  machine in `sf_ai::exec` beside `MoveTo`: **Approach** (`MoveTo(depart)`, its failures are Traverse's) →
+  **Admit** (the link's `DoorState` this tick, from the host: `Locked` and not `unlock`ed fails with
+  `PathFailure::LinkRefused`; `Open`/`Closed` pass: a load door needs no opening) → **Watch** (`NavCommand::Stop`, faces
+  the depart point's door yaw; holds while a player sees either end) → **Cross** (the first tick both ends are unseen:
+  `ExecOutput.cross = Some(LinkCross { link, side, arrive })`, then `Succeeded` the same tick). No timeout on Watch:
+  the directive's own `Limit` bounds it (Bethesda's out-of-view rule; a player standing at the door holds the NPC, as
+  there). Every link is fade-crossed while seamless doors are off (`world.doors` classic, M9a parked); a `fade: false`
+  leg is crossed the same way until seamless portal walking exists (a later slice after M9a, not planned here).
+- **Unseen** = `PlayerViews::unseen` (AI10b) of each end with the actor's body radius (`PromoteWorld::body_radius_m`,
+  the promotion rule's own sphere), so a body never vanishes or appears in a player's view. No new tunable.
+- **Shell** (`sf_ai_bevy::exec`): while Traverse runs, the actor carries `AiTraversing { link, depart, arrive, seen }`;
+  the host writes `seen` before the executor step (the shell knows no viewers), the shell reads the link's state from
+  `NavDoorStates`, and a cross writes one `AiLinkCrossed { entity, key, link, side, arrive }` message.
+- **Host** (game): a crossing body leaves its cell as a kept bodiless placement at `arrive` and is demoted there
+  (`AiLogical::demote`); an arrival cell that is Active gives it a body at once through the AI10c3c2b1 path (unseen
+  spot), an unloaded one keeps it tier 0. One rule for both arrival states: no cross-worldspace body move.
+- **Saves, net:** Traverse is executor state, not saved (the GoTo directive replans after a load); crossing is a host
+  event at a tick boundary, clients see the body leave and arrive (presentation only).
+
+**Reuse check:** Bevy 0.20 has no navigation or off-mesh links. Crates: navmesh-rs (our Detour port) has off-mesh
+connections inside one mesh, not links between worldspaces; vleue_navigator and oxidized_navigation have no link
+traversal (U: crate docs from memory). The graph is ours (NV11); the operator is a small state machine in `sf_ai`.
+
+**Industry comparison:**
+
+| | Technique | Ours |
+|---|---|---|
+| UE5 | Smart Links (`NavLinkCustomComponent`): reaching the link pauses path following, custom behaviour runs, path following resumes (U) | Traverse pauses the leg, crosses, next `MoveTo` (**match**) |
+| Unity | `NavMeshLink`, `autoTraverseOffMeshLink = false`, script moves the agent, `CompleteOffMeshLink` (U) | same split: operator owns the crossing (**match**) |
+| Bethesda (Skyrim, FO4) | NPCs path through load doors via door markers; in a loaded cell they use the door, unloaded they move by package (U) | unseen-only crossing, tier 0 off-screen (**match** the out-of-view rule; no visible vanish) |
+| OpenMW @ 5f3aafb | packages open swing doors on the path (`mwmechanics/aipackage.cpp` 283-321: not Wander, not teleport doors; untrapped and unlocked, else with the key), `canOpenDoors` = bipedal or has inventory (45-48); NPC activation of a teleport door fails "like vanilla" (`mwclass/door.cpp` 116-123); followers within 800 units teleport with the player (`mwworld/actionteleport.cpp` 82-108) | NPCs cross load doors (**ahead**, modern addition); creature rule and follower teleport kept in the adapter (MA9) |
+
+**Build slices** (game side in ai-adapter.md "Doors and followers"; tests exact, headless):
+
+| Slice | Deliverable | Crates | Test |
+|---|---|---|---|
+| AI12a | `world_route_operators` + `OperatorKind::Traverse` state machine, `LinkCross`, `PathFailure::LinkRefused` | `sf_ai` | fakes: route → exact operator list; locked → fails, no cross; seen ends hold N ticks (Stop), cross on the first unseen tick, once; Open/Closed pass; approach failure propagates |
+| AI12b | shell: `AiTraversing` (host-written `seen`), `NavDoorStates` read, `AiLinkCrossed` message | `sf_ai_bevy` | headless: a fake host flips `seen`; exactly one message on the unseen tick; locked link → failed, no message; no component after the operator ends |
+| AI12c | admission at load: trapped or OnActivate-scripted load doors are `Locked` to NPCs | `mw_exterior_bevy` (`nav_links.rs`) | ai-adapter.md |
+| AI12d | cross-worldspace `GoTo` plans legs; creatures take no links | `mw_walkers_bevy` | ai-adapter.md |
+| AI12e | host: `seen` from the gameplay views; a crossing body becomes a kept bodiless placement at `arrive`, demoted | `mw_walkers_bevy` | ai-adapter.md |
+| AI12f | `PromoteEnv::approaches` = unseen door arrivals near a seen spot (promotion candidate 3) | `mw_walkers_bevy` | ai-adapter.md |
+| AI12g | proof line + owner scene | `mw_walkers_bevy`, visual-checks | ai-adapter.md |
+
+AI12a-b are framework, AI12c-g the game's (ID kept under AI12 so the roadmap row splits in place; MA12 is taken).
+Out of AI12: swing doors on a path (AI14 + interaction IN33, NV10a door polys), followers through doors (AI38, MA9),
+seamless walking through a portal (after M9a), runtime lock changes (the interaction/crime lane writes
+`NavDoorStates`), unlocking with a carried key (OpenMW does it for swing doors only; a later adapter row).
 
 ## Errands, operators and links (AI0f)
 
