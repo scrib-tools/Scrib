@@ -139,7 +139,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   Save codec (IN39d1, core): `ObjectStates::rest_bytes(placement, now)` / `from_rest_bytes` (per tag the remaining
   ticks, `u32::MAX` = until removed) and `Fire::rest_bytes` / `restore` (10 bytes: flags, heat bits, elapsed burn
   ticks; restored `since` is that many ticks before the load tick, a burn credit holds what does not fit above tick 0);
-  bad version or length loads fresh. The shell half (blob messages) is IN39d2.
+  bad version or length loads fresh. Shell (IN39d2, `sf_interaction_bevy/src/states.rs`, `ObjectStateSystems` after
+  `FireSystems`): one `ObjectStatesChanged { placement, bytes }` (`[1, fire 10 B, states]`, empty = fresh) when a
+  placement's state tags or queued flag change (not on a TTL refresh or heat alone), a last one on its unload, which
+  then drops its states, fire and mirrored tags (a destroyed one keeps them); `ObjectStatesRest` restores and mirrors
+  the tags with no echo. Culprits are not saved; no pre-save flush yet (a save keeps each last write's TTLs).
 - **Impacts (IN4a core, IN4b shell).** `impact_damage(impulse_ns, speed_mps, params)` (`sf_interaction/src/impact.rs`):
   0 under `interact.impact.speed_min_mps` or within the `interact.impact.impulse_min_ns` dead zone, else
   `interact.impact.damage_per_ns x (impulse - dead zone)`; non-finite in -> 0, overflow saturates. Kind `DAMAGE_IMPACT`

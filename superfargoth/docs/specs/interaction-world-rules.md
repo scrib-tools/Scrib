@@ -221,6 +221,11 @@ remaining u32` LE per state; replaces the placement's states, `forget` drops the
 (`FIRE_REST_LEN` 10: version, flags burning / heats-late / queued, heat f32, elapsed u32). The shell tick restarts at 0
 each session, so `since` = load tick - elapsed saturates at 0 and the rest is a per-body burn credit the fuel test adds:
 burn-out stays exact at any load tick. 4 exact tests (`tests_states.rs`, `tests_fire.rs`).
+**As built (IN39d2, 2026-11-27).** `sf_interaction_bevy` `states.rs` in `ObjectStateSystems` (after `FireSystems`): blob
+`[1, fire 10 bytes, states bytes]`, empty = fresh (the host drops its entry). A write when a placement's state tags or
+queued flag differ from its last blob (a TTL refresh or heat alone writes none); an `IndexChange::unload` writes the last
+blob, then drops states, fire and the mirrored tags (a destroyed one keeps them); `ObjectStatesRest` restores, mirrors, no echo. Culprits are not
+saved. Left: a flush of resident placements before a save (mid-residence TTLs are those of the last write). 3 headless tests.
 
 **Later rows (game, `mw_interaction_bevy`).** IN39e: the host fills `FireWeather`, `FireWetness`, `FireShelter`,
 `FireZones` (sf_weather, sf_surface, its probe, IN41's zones). IN39f: the presenter (flame model + smoke per

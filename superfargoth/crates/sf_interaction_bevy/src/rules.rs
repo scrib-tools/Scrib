@@ -28,7 +28,7 @@
 //! [`PropDamage`] and [`PropStage`]) -> `Release` -> `WorldChangeSystems` (drains [`ChangeInbox`]
 //! with the door, light and break changes, one stream folded per tick).
 //!
-//! Not yet: unloaded placements keep their states (`IN39d` drops them after their save write); door
+//! Unloaded placements drop their states after their save write (`states` module, `IN39d2`). Not yet: door
 //! tags as host-owned tags (a later row routes them to the door registry).
 
 use bevy_app::{App, FixedUpdate};

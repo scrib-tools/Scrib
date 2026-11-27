@@ -39,7 +39,7 @@
 //!   burning placement that is not a registered light is a [`GameplayLights`] entry
 //!   (`interact.fire.light_radius_m`, intensity 1) until it stops burning or leaves the index.
 //!
-//! Not yet: saving states and fire (`IN39d`).
+//! Saving states and fire: the `states` module (`IN39d2`).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
