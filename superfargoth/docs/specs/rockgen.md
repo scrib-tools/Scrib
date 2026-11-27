@@ -424,7 +424,7 @@ RG-4 adds 14: `edge_snap` (bool, default off since 2026-11-22: the owner prefers
 RG-9 adds (all `Guess`, `Net::Gameplay` except the cover): `pit_side_bias` 0 (0-1), `pit_top_cos` 0.5 (0-1, cosine
 of the normal to +Z above which a face counts as a top), `pit_size_spread` 0.6 (0.1-1, ratio: smallest pit radius
 over the largest, today's const `PIT_MIN_FRACTION`, `sdf.rs:30`), `beds` 0 (0-12), `bed_recess` 0.04 (0-0.15, ratio
-of size), `column_fans` 1 (1-6), `column_fan_tilt_deg` 0 (0-40), `blobs` 0 (0 = joint block, 3-8), `blob_flatten` 0.6
+of size), `column_fans` 1 (1-6), `column_fan_tilt_deg` 0 (0-40), `column_fan_size` 0.6 (0.55-1, ratio; added by RG-9e), `blobs` 0 (0 = joint block, 3-8), `blob_flatten` 0.6
 (0.2-1, ratio); material (`rockgen.cover.*`, `Net::Presentation`): `amount` 0 (0-1), `up_sharpness` 4 (1-16),
 `cavity_weight` 0.5 (-1-1: negative = cover in cavities, moss; positive = on exposed tops, dust), cover colour (linear
 RGB, per regime in adapter data). Every new boulder parameter's default
@@ -507,7 +507,7 @@ P3 and P4 need only P1. Then the WG-E3 owner check (`visual-checks/worldgen.md`)
   library placements, dropped, index build seconds and MB with and without them, library rocks per 1 km ring at three
   points. Ledger line. Frame cost (`perf ab` on `--off rocklibrary`) goes with the WG-E3 owner sitting.
 
-**Typology rows (RG-9, "(e) Typology"; specced 2026-11-27; built: 9a, 9b, 9c, 9j).** Order: data first (9a, 9b), then the
+**Typology rows (RG-9, "(e) Typology"; specced 2026-11-27; built: 9a, 9b, 9c, 9d, 9e, 9j).** Order: data first (9a, 9b), then the
 scatter key and the adapter (9j, 9k), then parameters and recipes (9c-9g), then the cover (9h, 9i). Each new boulder
 parameter joins `library_key` (exhaustive destructuring, `library.rs:169-171`) and `TUNABLES`; its default must leave
 every existing class's `RockLods.hash` unchanged (fixture: today's 9 class hashes at seed 1-4, recorded in 9a; only
@@ -624,6 +624,16 @@ at most half the narrowest side's support (`MAX_BED_INSET_FRACTION`); the ellips
 Class `bedded` (slab look, aspect [0.7, 0.5], 4 beds, recess 0.06). Tests: beds 0 and 1 give the recorded hashes; over
 16 seeds every side plane is the block's minus `recess x (1 - h)` (exact), neighbours' bed planes negated, field 0 on an
 inner band's recessed side; closed via the class validity tests. Rock lab: 19 columns (floor 440 m), camera `bedded`.
+
+**RG-9e (2026-11-27, ecosystems loop).** `columns.rs` `column_fans`: `column_fans` (1, Guess) >= 2 at
+`column_fan_tilt_deg` (0, Guess) > 0 builds that many `column_cluster`s of `columns` each (else the one upright cluster,
+bitwise today's); fan i's footprint is the rock's x `column_fan_size` (0.6, 0.55-1, Guess: added by this row so the fans
+overlap at the centre and stay inside the footprint), moved out by the rest toward azimuth phase + i x 360 / fans, its
+frame rotated by the tilt toward the same azimuth (columns lean out); planes move rigidly (n' = R n, d' = d + n' . c),
+the fans' own floors are dropped for one world floor (cap), reach from the rotated boxes. Class `entablature` (3 fans x 6
+thin columns, tilt 25, groove 0.15, resolution 96). Tests: fans 1 at tilt 30 and fans 4 at tilt 0 give the recorded
+hashes; on a 2-fan fixture over 16 seeds side planes |n . axis| < 1e-5, axes 25 deg from +Z within 1e-4 rad and opposite;
+closed via the class validity tests. Rock lab: 20 columns, camera `entablature`.
 
 **RG-9j (2026-11-27, ecosystems loop).** `scatter_species`: `[rock_regimes]` (class -> regime, classes checked
 against the file's class table, <= 255 regimes, ids = sorted names), `[rock_units."<u>".regime."<r>"]` (`RegimeOverride`:

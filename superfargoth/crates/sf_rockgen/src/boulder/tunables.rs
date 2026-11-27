@@ -252,6 +252,32 @@ pub const COLUMN_FUSE: Def<f32> = def!(float "rockgen.boulder.column_fuse" = 0.3
     .net(Net::Gameplay)
     .lifetime(Lifetime::Bake);
 
+// --- RG-9e: entablature (column fans) ---
+
+pub const COLUMN_FANS: Def<u32> = def!(count "rockgen.boulder.column_fans" = 1)
+    .range(1, 6)
+    .unit(Unit::Count)
+    .help("Column fans of an entablature: sub-clusters (each of `columns` columns) whose axes lean out in turn around the rock (1, or a tilt of 0 = one upright cluster)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const COLUMN_FAN_TILT: Def<f32> = def!(float "rockgen.boulder.column_fan_tilt_deg" = 0.0)
+    .range(0.0, 40.0)
+    .unit(Unit::Degrees)
+    .help("How far each fan's column axis leans from vertical, outward toward its own azimuth")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const COLUMN_FAN_SIZE: Def<f32> = def!(float "rockgen.boulder.column_fan_size" = 0.6)
+    .range(0.55, 1.0)
+    .unit(Unit::Ratio)
+    .help("A fan's footprint as a fraction of the rock's, moved out by the rest so the fans overlap at the centre and stay inside the footprint (1 = every fan the whole footprint)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
 pub const RESOLUTION_REF: Def<f32> = def!(float "rockgen.boulder.resolution_ref_m" = 2.0)
     .range(0.2, 40.0)
     .unit(Unit::Meters)
@@ -349,6 +375,9 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &COLUMN_STEP,
     &COLUMN_TILT,
     &COLUMN_FUSE,
+    &COLUMN_FANS,
+    &COLUMN_FAN_TILT,
+    &COLUMN_FAN_SIZE,
     &RESOLUTION_REF,
     &RESOLUTION_SIZE_EXP,
     &RESOLUTION_MAX,

@@ -13,7 +13,7 @@ pub mod tunables;
 use glam::Vec3;
 use sf_tunables::Def;
 
-use crate::columns::{ColumnSpec, column_cluster};
+use crate::columns::{ColumnSpec, FanSpec, column_cluster, column_fans};
 use crate::mesher::{MeshSettings, mesh_solid};
 use crate::noise::Stream;
 use crate::sdf::{Piece, PitLaw, Plane, Solid, Weathering};
@@ -76,6 +76,9 @@ pub struct BoulderParams {
     pub column_step: f32,
     pub column_tilt_deg: f32,
     pub column_fuse: f32,
+    pub column_fans: u32,
+    pub column_fan_tilt_deg: f32,
+    pub column_fan_size: f32,
     pub resolution_ref_m: f32,
     pub resolution_size_exp: f32,
     pub resolution_max: u32,
@@ -117,6 +120,9 @@ impl Default for BoulderParams {
             column_step: t::COLUMN_STEP.default_value(),
             column_tilt_deg: t::COLUMN_TILT.default_value(),
             column_fuse: t::COLUMN_FUSE.default_value(),
+            column_fans: t::COLUMN_FANS.default_value(),
+            column_fan_tilt_deg: t::COLUMN_FAN_TILT.default_value(),
+            column_fan_size: t::COLUMN_FAN_SIZE.default_value(),
             resolution_ref_m: t::RESOLUTION_REF.default_value(),
             resolution_size_exp: t::RESOLUTION_SIZE_EXP.default_value(),
             resolution_max: t::RESOLUTION_MAX.default_value(),
@@ -177,6 +183,9 @@ impl BoulderParams {
             column_step: clamp_f(&t::COLUMN_STEP, self.column_step),
             column_tilt_deg: clamp_f(&t::COLUMN_TILT, self.column_tilt_deg),
             column_fuse: clamp_f(&t::COLUMN_FUSE, self.column_fuse),
+            column_fans: clamp_u(&t::COLUMN_FANS, self.column_fans),
+            column_fan_tilt_deg: clamp_f(&t::COLUMN_FAN_TILT, self.column_fan_tilt_deg),
+            column_fan_size: clamp_f(&t::COLUMN_FAN_SIZE, self.column_fan_size),
             resolution_ref_m: clamp_f(&t::RESOLUTION_REF, self.resolution_ref_m),
             resolution_size_exp: clamp_f(&t::RESOLUTION_SIZE_EXP, self.resolution_size_exp),
             resolution_max: clamp_u(&t::RESOLUTION_MAX, self.resolution_max),
@@ -239,8 +248,9 @@ pub(crate) fn unit_half(p: &BoulderParams, seed: u64) -> Vec3 {
 }
 
 /// The boulder's solid (unit frame): a joint-set block cut by chips (`beds` ≥ 2: split into bed bands whose union
-/// the chips cut once), or a column cluster (`columns` > 0) whose union is cut by the chips and its floor once
-/// ([`Solid::with_cap`]); then pits and weathering.
+/// the chips cut once), or a column cluster (`columns` > 0; `column_fans` ≥ 2 at a tilt: an entablature of tilted
+/// fans, `columns::column_fans`) whose union is cut by the chips and its floor once ([`Solid::with_cap`]); then pits and
+/// weathering.
 pub fn boulder_solid(params: &BoulderParams, seed: u64) -> Solid {
     let p = params.clamped();
     let voxel = p.voxel();
@@ -256,7 +266,13 @@ pub fn boulder_solid(params: &BoulderParams, seed: u64) -> Solid {
             tilt_deg: p.column_tilt_deg,
             fuse: p.column_fuse,
         };
-        let (pieces, cap, reach) = column_cluster(&spec, half, voxel, &mut rng);
+        let (pieces, cap, reach) = if p.column_fans >= 2 && p.column_fan_tilt_deg > 0.0 {
+            let fan = FanSpec { fans: p.column_fans, tilt_deg: p.column_fan_tilt_deg, size: p.column_fan_size };
+            let (fans, cap, reach) = column_fans(&spec, &fan, half, voxel, &mut rng);
+            (fans.into_iter().flat_map(|f| f.pieces).collect(), cap, reach)
+        } else {
+            column_cluster(&spec, half, voxel, &mut rng)
+        };
         (pieces, cap, reach, reach)
     } else {
         let (block, reach) = joint_block(&p, half, &mut rng);

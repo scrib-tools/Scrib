@@ -1,6 +1,6 @@
 //! RG-9a tests (rockgen.md Build plan "RG-9a"): exact. The built-in rows reproduce the presets that were Rust
 //! consts bit for bit (hashes recorded from those consts on 2026-11-27, before the move), and the parser rejects
-//! what an adapter file must not carry. RG-9c tests (pit law) and RG-9d tests (bed bands): exact.
+//! what an adapter file must not carry. RG-9c tests (pit law), RG-9d tests (bed bands), RG-9e tests (fans): exact.
 
 use super::{ClassTable, FIELDS, FIELD_PREFIX, Family};
 use crate::boulder::tunables::TUNABLES;
@@ -28,7 +28,7 @@ const TYPOLOGY: [&str; 8] =
     ["frost_block", "bomb", "column_segment", "beach_column", "soft_block", "ventifact", "river_cobble", "crust_plate"];
 
 /// The parameter classes (rockgen.md "(e)": one per RG-9c-9f row once it lands), after the typology rows.
-const PARAMETER_CLASSES: [&str; 2] = ["tafoni", "bedded"];
+const PARAMETER_CLASSES: [&str; 3] = ["tafoni", "bedded", "entablature"];
 
 #[test]
 fn builtin_rows_reproduce_the_recorded_hashes() {
@@ -245,4 +245,69 @@ fn bedded_rock_is_a_union_of_bands() {
     let bedded = ClassTable::builtin().get("bedded").expect("bedded row").params(BoulderParams::default());
     assert!(boulder_solid(&bedded, 3).has_shared_faces());
     assert!(!boulder_solid(&BoulderParams { beds: 0, ..bedded }, 3).has_shared_faces());
+}
+
+/// RG-9e: one fan (whatever the tilt) or no tilt (whatever the fans) is the mesh every recorded class had.
+#[test]
+fn one_fan_or_no_tilt_gives_the_recorded_hashes() {
+    let table = ClassTable::builtin();
+    std::thread::scope(|scope| {
+        for (name, hashes) in FIXTURE {
+            let class = table.get(name).expect("recorded class");
+            scope.spawn(move || {
+                for (fans, tilt) in [(1, 30.0), (4, 0.0)] {
+                    let p = BoulderParams {
+                        column_fans: fans,
+                        column_fan_tilt_deg: tilt,
+                        column_fan_size: 0.8,
+                        ..class.params(BoulderParams::default())
+                    };
+                    assert_eq!(generate_boulder(&p, 1).hash, hashes[0], "{name} seed 1, {fans} fans at {tilt} deg");
+                }
+            });
+        }
+    });
+}
+
+/// RG-9e, on a 2-fan fixture: every side plane of a fan's columns is parallel to that fan's axis, its tops and
+/// joint floors lean at most the cross-joint tilt from it, the two axes lean `column_fan_tilt_deg` from +Z toward
+/// opposite azimuths, and the entablature class takes the fan path.
+#[test]
+fn fan_columns_run_along_their_fan_axis() {
+    use crate::boulder::shape_stream;
+    use crate::columns::{ColumnSpec, FanSpec, column_fans};
+    use glam::Vec3;
+
+    let spec = ColumnSpec { count: 6, jitter: 0.22, groove: 0.15, step: 0.35, tilt_deg: 8.0, fuse: 0.3 };
+    let fan = FanSpec { fans: 2, tilt_deg: 25.0, size: 0.6 };
+    let top_cos = spec.tilt_deg.to_radians().cos();
+    let mut sides = 0;
+    for seed in 0..16 {
+        let (fans, floor, reach) = column_fans(&spec, &fan, Vec3::new(0.5, 0.4, 0.3), 1.0 / 96.0, &mut shape_stream(seed));
+        assert_eq!(fans.len(), 2);
+        assert_eq!(floor.len(), 1, "one world floor");
+        assert!(reach.is_finite() && reach.min_element() > 0.0);
+        for f in &fans {
+            assert!((f.axis.length() - 1.0).abs() < 1e-5);
+            let lean = f.axis.z.clamp(-1.0, 1.0).acos();
+            assert!((lean - fan.tilt_deg.to_radians()).abs() < 1e-4, "seed {seed}: axis leans {lean} rad");
+            assert!(!f.pieces.is_empty());
+            for plane in f.pieces.iter().flat_map(|p| p.planes.iter().chain(&p.hard)) {
+                let along = plane.n.dot(f.axis).abs();
+                if along < 0.5 {
+                    assert!(along < 1e-5, "seed {seed}: side plane {plane:?} not parallel to {}", f.axis);
+                    sides += 1;
+                } else {
+                    assert!(along >= top_cos - 1e-5, "seed {seed}: top plane {plane:?} leans past the cross joint");
+                }
+            }
+        }
+        let (a, b) = (fans[0].axis.truncate().normalize(), fans[1].axis.truncate().normalize());
+        assert!((a.dot(b) + 1.0).abs() < 1e-5, "seed {seed}: two fans lean toward opposite azimuths");
+    }
+    assert!(sides > 0);
+    let entablature = ClassTable::builtin().get("entablature").expect("entablature row").params(BoulderParams::default());
+    assert!(entablature.column_fans >= 2 && entablature.column_fan_tilt_deg > 0.0);
+    let upright = BoulderParams { column_fans: 1, ..entablature };
+    assert_ne!(generate_boulder(&entablature, 1).hash, generate_boulder(&upright, 1).hash, "the class takes the fan path");
 }

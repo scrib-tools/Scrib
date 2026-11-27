@@ -26,6 +26,17 @@ Look for: each reads as its analogue (Bryce hoodoo, aiguille, Old Harry, Devils 
 foot, no holes or spikes; boulder columns now mix long, stubby and flat rocks (`set rockgen.boulder.aspect_spread 0` = old).
 Known: arch rib faceted; pinnacle tip and neck joints soft at `resolution_max` 128 (192 sharpens).
 
+### RG-9e: entablature rock class in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera entablature`; built 2026-11-27 on `wt/ecosystems`)
+
+Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b/RG-9c/RG-9d in the same launch).
+Scene: since RG-9e 20 class columns (eroded x -209..-143, sharp -121..-33, typology -11..143, tafoni 165, bedded 187,
+entablature 209); camera `entablature` (also `bedded`, `tafoni`, `typology`); hour 9, clear. Keys Z class, R seed, I info.
+Entablature = 3 fans of 6 thin columns each, every fan's columns leaning 25 deg out toward its own side (`column_fans`,
+`column_fan_tilt_deg`, `column_fan_size`; Guess). Compare with `columnar` (camera `sharp`): one upright cluster.
+1. Do the entablature rocks show groups of thin columns running in different directions (fans)? (yes/no)
+2. Do they read as one fractured basalt mass, not separate column bundles stuck together? (yes/no)
+3. No holes, slits or spikes where two fans meet? (yes/no)
+
 ### RG-9d: bedded rock class in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera bedded`; built 2026-11-27 on `wt/ecosystems`)
 
 Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b/RG-9c in the same launch).
