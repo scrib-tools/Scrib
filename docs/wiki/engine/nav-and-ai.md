@@ -152,7 +152,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 - **Worldspace graph** (MA21, 2026-11-26; `mw_exterior_bevy/src/nav_links.rs`, added next to `mw_doors_bevy::add`):
   `NavWorldGraphPlugin` over `DoorLinks`; each link end's approach point is the PGRD node nearest its arrival, in front
   of the door plane and within `mw.nav.door_approach_m` (4 m), else the arrival (vanilla: 77% of 3656 ends from PGRD);
-  classic fade-only flags; links whose door reference has a lock level > 0 read `Locked` (static, from the load).
+  classic fade-only flags; links whose door reference NPCs may not cross read `Locked` (static, from the load;
+  `refused_doors`, AI12c: lock level > 0, a trap set, or a door script with an `OnActivate` block).
   The pathgrids are the walkers' `Pathgrids`, built once per load (`walkers::shared_pathgrids`, MA21b).
 
 ## Bevy features used

@@ -9,14 +9,16 @@
 //!   link stays in the graph. Both cases are counted. The pathgrids are the walkers' shared
 //!   `mw_walkers_bevy::walkers::Pathgrids` (one build per load, `MA21b`).
 //! - Flags: [`NavLinkRules::classic_flags`] (fade-only, one-way when the record is).
-//! - Door states ([`door_states`]): a link whose door reference (either end) carries a lock level
-//!   above 0 at load reads [`DoorState::Locked`]; every other link is unreported (closed).
-//! - One line per graph rebuild: `nav: door approach N from pathgrid, M arrival fallback, L locked`
-//!   (link ends, then links), after the plugin's `nav: world graph ...` line.
+//! - Door states ([`door_states`]): a link whose door reference (either end) NPCs may not cross
+//!   ([`refused_doors`], `AI12c`: locked above 0, trapped, or an `OnActivate` door script, all at
+//!   load) reads [`DoorState::Locked`]; every other link is unreported (closed).
+//! - One line per graph rebuild: `nav: door approach N from pathgrid, M arrival fallback, L locked
+//!   links (doors K locked, T trapped, S scripted)` (link ends, links, then refused doors by their
+//!   first reason), after the plugin's `nav: world graph ...` line.
 //!
-//! Spec: `bevyrrowind/docs/specs/ai-adapter.md` (MA21), `superfargoth/docs/specs/nav.md` "Doors".
+//! Spec: `bevyrrowind/docs/specs/ai-adapter.md` (MA21, `AI12c`), `superfargoth/docs/specs/nav.md` "Doors".
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::BuildHasher;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,11 +29,11 @@ use mw_walkers_bevy::walkers::{Pathgrids, shared_pathgrids};
 use mw_world::ids;
 use sf_nav::DoorState;
 use sf_nav_bevy::{NavDoorStates, NavLinkRules, NavSystems, NavWorldGraphPlugin, NavWorldGraphStats};
-use sf_records::{RecordDb, SourceId};
+use sf_records::{RecordDb, RecordId, SourceId};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{DoorLink, LinkEnd, Location, PlacementId};
 use sf_world_bevy::DoorLinks;
-use tes3::esp::Cell;
+use tes3::esp::{Cell, Door, Script};
 
 /// `mw.nav.door_approach_m` ([`DoorApproach::max_m`]) and the approach rule live in Bevy-free
 /// `mw_ai::nav` (`NV12c2`), so the route bake places its door nodes with the same function.
@@ -80,21 +82,77 @@ pub fn link_rules(grids: Arc<PathGrids>, max_m: f32, counts: Arc<ApproachCounts>
     )
 }
 
-/// Door references (with a destination) carrying a lock level above 0, by placement id (as
-/// `mw_world::worldspaces::door_ends` names them).
-pub fn locked_doors(db: &RecordDb) -> HashSet<PlacementId> {
-    let mut out = HashSet::new();
+/// Why NPCs may not cross a load door (`AI12c`), in the order [`refused_doors`] tests them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum DoorRefusal {
+    /// Lock level above 0.
+    Locked,
+    /// A trap spell is set (`Reference::trap`, non-empty).
+    Trapped,
+    /// The door's script has an `OnActivate` block: activation is the script's to answer.
+    Scripted,
+}
+
+/// The load doors NPCs may not cross, by placement id (as `mw_world::worldspaces::door_ends`
+/// names them), each counted once under its first [`DoorRefusal`]. A resource after [`add`] (the
+/// report line reads its counts).
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct RefusedDoors {
+    pub doors: HashSet<PlacementId>,
+    pub counts: HashMap<DoorRefusal, usize>,
+}
+
+impl RefusedDoors {
+    /// Refused doors whose first reason is `why`.
+    #[must_use]
+    pub fn count(&self, why: DoorRefusal) -> usize {
+        self.counts.get(&why).copied().unwrap_or(0)
+    }
+}
+
+/// Door references with a destination that NPCs may not cross: locked (level above 0), trapped,
+/// or whose `Door` record's script holds the token `onactivate` (ASCII case-insensitive, as
+/// `mw_world::source::script_tokens` splits it; a match inside a comment over-refuses, the safe
+/// side). `OpenMW` `openDoors` refuses locked and trapped doors (`aipackage.cpp` 302-308 @ 5f3aafb).
+pub fn refused_doors(db: &RecordDb) -> RefusedDoors {
+    let mut out = RefusedDoors::default();
+    // Door record id (lowercase) -> its script handles activation.
+    let mut scripted: HashMap<String, bool> = HashMap::new();
+    let mut handles_activation = |door_id: &str| {
+        *scripted.entry(door_id.to_ascii_lowercase()).or_insert_with(|| {
+            let Some(door) = db.get::<Door>(&RecordId::new(door_id)) else { return false };
+            let name = door.script.trim();
+            if name.is_empty() {
+                return false;
+            }
+            let Some(script) = db.get::<Script>(&RecordId::new(name)) else { return false };
+            let mut words = BTreeSet::new();
+            mw_world::source::script_tokens(&script.text, &mut words);
+            words.contains("onactivate")
+        })
+    };
     for (_, cell) in db.iter::<Cell>() {
         for (&(source, refr_index), reference) in &cell.references {
-            if reference.destination.is_some() && reference.lock_level.is_some_and(|l| l > 0) {
-                out.insert(ids::placement_id(&db.source(SourceId(source)).name, refr_index));
+            if reference.destination.is_none() {
+                continue;
             }
+            let why = if reference.lock_level.is_some_and(|l| l > 0) {
+                DoorRefusal::Locked
+            } else if reference.trap.as_deref().is_some_and(|t| !t.trim().is_empty()) {
+                DoorRefusal::Trapped
+            } else if handles_activation(&reference.id) {
+                DoorRefusal::Scripted
+            } else {
+                continue;
+            };
+            out.doors.insert(ids::placement_id(&db.source(SourceId(source)).name, refr_index));
+            *out.counts.entry(why).or_default() += 1;
         }
     }
     out
 }
 
-/// [`DoorState::Locked`] for each link with a locked door at either end; nothing for the rest
+/// [`DoorState::Locked`] for each link with a refused door ([`refused_doors`]) at either end; nothing for the rest
 /// (they read closed).
 ///
 /// Static, from the load: the game has no runtime lock state yet. The interaction lane's locks
@@ -116,12 +174,14 @@ pub fn door_states<S: BuildHasher>(links: &[DoorLink], locked: &HashSet<Placemen
 pub fn add(app: &mut App, db: Option<&RecordDb>, links: &[DoorLink]) {
     // MA21b: the walkers' pathgrids (`walkers::add` ran first), else built here once.
     let grids = db.map_or_else(Arc::default, |db| shared_pathgrids(app, db));
-    let states = db.map(|db| door_states(links, &locked_doors(db))).unwrap_or_default();
+    let refused = db.map(refused_doors).unwrap_or_default();
+    let states = door_states(links, &refused.doors);
     let counts = ApproachCounters::default();
     let settings = DoorApproach::default();
     app.add_plugins(NavWorldGraphPlugin::new(|l: &DoorLinks| &l.0))
         .insert_resource(link_rules(grids.clone(), settings.max_m, counts.0.clone()))
         .insert_resource(states)
+        .insert_resource(refused)
         .insert_resource(counts)
         .insert_resource(settings)
         .add_systems(Update, rebuild_rules.before(NavSystems::WorldGraph))
@@ -142,11 +202,13 @@ fn rebuild_rules(
     }
 }
 
-/// Logs each rebuild's approach counts and the locked links, then resets the counts.
+/// Logs each rebuild's approach counts, the locked links and the refused doors by reason, then
+/// resets the approach counts.
 fn report(
     stats: Res<NavWorldGraphStats>,
     counts: Res<ApproachCounters>,
     doors: Res<NavDoorStates>,
+    refused: Res<RefusedDoors>,
     mut reported: Local<u64>,
 ) {
     if stats.rebuilds == *reported {
@@ -156,7 +218,15 @@ fn report(
     let pathgrid = counts.0.pathgrid.swap(0, Ordering::Relaxed);
     let fallback = counts.0.fallback.swap(0, Ordering::Relaxed);
     let locked = doors.0.values().filter(|s| **s == DoorState::Locked).count();
-    info!("nav: door approach {pathgrid} from pathgrid, {fallback} arrival fallback, {locked} locked");
+    let (k, t, s) = (
+        refused.count(DoorRefusal::Locked),
+        refused.count(DoorRefusal::Trapped),
+        refused.count(DoorRefusal::Scripted),
+    );
+    info!(
+        "nav: door approach {pathgrid} from pathgrid, {fallback} arrival fallback, {locked} locked links \
+         (doors {k} locked, {t} trapped, {s} scripted)"
+    );
 }
 
 #[cfg(test)]

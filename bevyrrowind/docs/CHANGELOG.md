@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-11-27 (npc-ai loop, AI12c): NPCs will now also refuse load doors that are trapped or whose door script reacts to being opened, as well as locked ones (147 of 1828 vanilla door links, up from 121). The game does not send NPCs through doors yet (AI12d-e2), so nothing changes in play. Branch `wt/npc-ai`.
 - 2026-11-27 (npc-ai loop, AI12b): the framework's AI runner now carries out the door walk from AI12a: it tells the host which door an NPC waits at, takes the host's "a player can see it" answer each tick, and reports the moment the NPC crosses. The game's own NPC runners don't use it yet (AI12d-e2), so nothing changes in play. Branch `wt/npc-ai`.
 - 2026-11-27 (npc-ai loop, AI12a): the AI can now plan an NPC's walk through a load door: walk to the door, wait while any player can see either side of it, cross the first moment nobody does, and give up at a locked door. Not hooked into the game yet (AI12b-e2), so nothing changes in play. Branch `wt/npc-ai`.
 - 2026-11-27 (npc-ai loop, MA17): at dusk NPCs no longer see as if it were pitch dark the moment the sun sets: the sky's light fades through twilight (still light a quarter hour after sunset, dark about 40 minutes after on a clear day, sooner when overcast). A lamp a script disables stops lighting you the next tick. Branch `wt/npc-ai`.

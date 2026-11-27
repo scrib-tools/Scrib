@@ -426,6 +426,11 @@ AI12-R 2026-11-27 against the code and OpenMW @ 5f3aafb, every cited line read):
 | AI12f | `PromoteEnv::approaches` on `ViewsEnv` (given `Option<&NavWorldGraph>`): the `depart` points of `WorldGraph::exits_from(at.worldspace)` (each door's front in that space, the reverse crossing's `arrive`) within `mw.ai.promote_door_radius_m` of `at` (m, 5-100, default 30, Guess; game-owned: the `ai.tier.*` `Def`s are `sf_ai_bevy`'s), nearest first. Gap (named): one-way links into the space have no exit there and are left out | headless: seen spot + unseen door front 10 m away → placed there (`EnteredFrom::Approach`); both seen → waits; door 40 m away → waits |
 | AI12g | proof line `ai.links: N crossed, M held seen, K refused` (once a second when non-zero, counters on the `ai.stats` console) + owner scene in `visual-checks/ai.md` (status awaiting owner: an NPC sent by console into a Balmora interior leaves out of view, no vanish in view, arrives inside once, no twin) | headless counter test on the AI12e2 scenario |
 
+**As built (AI12c, 2026-11-27):** `nav_links::refused_doors` -> `RefusedDoors { doors, counts }` (a resource; each
+door counted once under its first `DoorRefusal`: Locked, Trapped, Scripted), `door_states` reads its `doors`; the
+`OnActivate` test uses `mw_world::source::script_tokens`, one lookup per door record. Log `... L locked links (doors K
+locked, T trapped, S scripted)`. Vanilla: 147 links refused (121 by locks alone); doors 129 locked, 2 trapped, 28 scripted.
+
 Followers keep vanilla's teleport with the player (`actionteleport.cpp` 82-108: within 800 units, not in combat with
 them, `stayoutside` respected) until AI38/MA9 walk them through; MA9 ports it.
 

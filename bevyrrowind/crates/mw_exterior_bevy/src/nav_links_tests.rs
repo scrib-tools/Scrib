@@ -135,9 +135,73 @@ fn a_locked_door_reference_locks_its_link() {
     assert_eq!(links.len(), 2, "{links:?}");
     let room = links.iter().find(|l| l.two_way).unwrap();
     let closet = links.iter().find(|l| !l.two_way).unwrap();
-    let states = door_states(&links, &locked_doors(&db));
+    let refused = refused_doors(&db);
+    assert_eq!(refused.counts, HashMap::from([(DoorRefusal::Locked, 1)]));
+    let states = door_states(&links, &refused.doors);
     assert_eq!(states.0, HashMap::from([(room.id(), DoorState::Locked)]));
     assert_eq!(states.state(closet.id()), DoorState::Closed);
+}
+
+/// `AI12c`: one-way doors out of seven rooms to the exterior: plain, locked, trapped, an empty
+/// trap, an `OnActivate` script (mixed case), a script without one, locked and trapped.
+fn refusal_content() -> RecordDb {
+    let out = |n: u32, door: &str, lock: Option<i32>, trap: Option<&str>| Reference {
+        trap: trap.map(Into::into),
+        ..reference(n, door, [0.0; 3], "", [1000.0, 0.0, 0.0], lock)
+    };
+    let script = |id: &str, text: &str| Script { id: id.into(), text: text.into(), ..Script::default() };
+    let door = |id: &str, script: &str| Door { id: id.into(), mesh: "d\\door.nif".into(), script: script.into(), ..Door::default() };
+    let objects = vec![
+        Header { file_type: FileType::Esm, ..Header::default() }.into(),
+        door("door", "").into(),
+        door("door_scripted", "DoorScript").into(),
+        door("door_other", "OtherScript").into(),
+        script("DoorScript", "Begin DoorScript\nif ( onActivate == 1 )\n\tActivate\nendif\nEnd").into(),
+        script("OtherScript", "Begin OtherScript\nshort activated\nEnd").into(),
+        cell("Plain", None, vec![out(1, "door", None, None)]),
+        cell("Locked", None, vec![out(2, "door", Some(50), None)]),
+        cell("Trapped", None, vec![out(3, "door", None, Some("trap_fire00"))]),
+        cell("Empty trap", None, vec![out(4, "door", Some(0), Some(" "))]),
+        cell("Scripted", None, vec![out(5, "Door_Scripted", None, None)]),
+        cell("Other script", None, vec![out(6, "door_other", None, None)]),
+        cell("Both", None, vec![out(7, "door", Some(10), Some("trap_fire00"))]),
+    ];
+    let bytes = Plugin { objects }.save_bytes().unwrap();
+    let vfs = Vfs::builder().mount(MemSource::new("data").with("Test.esm", bytes)).build();
+    mw_records::load(&vfs, &["Test.esm".to_owned()]).unwrap().db
+}
+
+#[test]
+fn trapped_and_scripted_doors_are_refused_like_locked_ones() {
+    let db = refusal_content();
+    let refused = refused_doors(&db);
+    let source = db.source(SourceId(0)).name.clone();
+    let id = |n| ids::placement_id(&source, n);
+    assert_eq!(refused.doors, HashSet::from([id(2), id(3), id(5), id(7)]));
+    // Each door once, under its first reason (7 is locked and trapped: locked).
+    assert_eq!(
+        refused.counts,
+        HashMap::from([(DoorRefusal::Locked, 2), (DoorRefusal::Trapped, 1), (DoorRefusal::Scripted, 1)])
+    );
+    let links = mw_doors_bevy::WorldLinks::build(&db).links;
+    assert_eq!(links.len(), 7, "{links:?}");
+    let states = door_states(&links, &refused.doors);
+    let state_of = |n| {
+        let link = links.iter().find(|l| [&l.a, &l.b].iter().any(|e| e.door == Some(id(n)))).unwrap();
+        states.state(link.id())
+    };
+    for (n, want) in [
+        (1, DoorState::Closed),
+        (2, DoorState::Locked),
+        (3, DoorState::Locked),
+        (4, DoorState::Closed),
+        (5, DoorState::Locked),
+        (6, DoorState::Closed),
+        (7, DoorState::Locked),
+    ] {
+        assert_eq!(state_of(n), want, "door {n}");
+    }
+    assert_eq!(states.0.len(), 4);
 }
 
 #[test]
@@ -213,17 +277,21 @@ fn real_install_door_approaches_and_seyda_neen_route() {
     let graph = rules.build(&links);
     let total_ms = start.elapsed().as_secs_f64() * 1e3;
     let locks_start = std::time::Instant::now();
-    let states = door_states(&links, &locked_doors(db));
+    let refused = refused_doors(db);
+    let states = door_states(&links, &refused.doors);
     let locks_ms = locks_start.elapsed().as_secs_f64() * 1e3;
     let (pathgrid, fallback) = (counts.pathgrid.load(Ordering::Relaxed), counts.fallback.load(Ordering::Relaxed));
     eprintln!(
         "{} door links: graph {} links ({} skipped); approach {pathgrid} from pathgrid, {fallback} arrival fallback \
-         ({:.0}% pathgrid); {} locked; pathgrids {grids_ms:.1} ms + graph {:.1} ms = {total_ms:.1} ms, locks {locks_ms:.1} ms",
+         ({:.0}% pathgrid); {} locked links (doors {} locked, {} trapped, {} scripted); pathgrids {grids_ms:.1} ms + graph {:.1} ms = {total_ms:.1} ms, locks {locks_ms:.1} ms",
         links.len(),
         graph.len(),
         graph.skipped(),
         100.0 * pathgrid as f64 / (pathgrid + fallback).max(1) as f64,
         states.0.len(),
+        refused.count(DoorRefusal::Locked),
+        refused.count(DoorRefusal::Trapped),
+        refused.count(DoorRefusal::Scripted),
         total_ms - grids_ms,
     );
     assert!(graph.len() > 1000, "{}", graph.len());
