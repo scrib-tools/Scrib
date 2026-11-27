@@ -25,6 +25,9 @@ mod flow_tests;
 mod gate;
 #[cfg(test)]
 mod gate_tests;
+mod lens;
+#[cfg(test)]
+mod lens_tests;
 mod material;
 mod medium;
 #[cfg(test)]
@@ -65,6 +68,7 @@ pub use flow::{
 };
 pub use rain::{WaterRain, WaterRainSettings, RAIN_CLOCK_WRAP_S, WATER_RAIN_RIPPLE_FADE_FAR_M, WATER_RAIN_RIPPLE_FADE_NEAR_M, WATER_RAIN_RIPPLE_STRENGTH};
 pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOXES, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
+pub use lens::{LensUniform, WaterLens, WaterLensSettings, LENS, WATER_LENS};
 pub use medium::{
     post_on, sky_occluded, surface_light, MediumCue, UnderwaterUniform, WaterBelow, BELOW, WATER_BELOW, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
     UNDERWATER, WATERLINE, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL, WATER_WATERLINE,
@@ -82,6 +86,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_UNDERWATER_SKY_FILL,
     &WATER_WATERLINE,
     &WATER_BELOW,
+    &WATER_LENS,
     &sf_water::waterline::WATERLINE_GRID,
     &sf_water::waterline::WATERLINE_ITERATIONS,
     &WATER_RAIN_RIPPLE_STRENGTH,
@@ -325,7 +330,7 @@ impl Default for ClipmapSettings {
 /// [`ScreenSpaceTransmission`] with 0 steps: the water draws in the transmissive phase (W-ORDER)
 /// without Bevy's colour copy (the water reads its own snapshot).
 #[derive(Component, Clone, Copy, Debug, Default)]
-#[require(ScreenSpaceTransmission = water_transmission(), WaterMedium)]
+#[require(ScreenSpaceTransmission = water_transmission(), WaterMedium, WaterLens)]
 pub struct WaterCamera;
 
 /// No transmission copy (`steps: 0`): only the phase placement is used.
@@ -507,6 +512,7 @@ impl Plugin for WaterPlugin {
         embedded_asset!(app, "shaders/water_velocity.wesl");
         embedded_asset!(app, "shaders/water_underwater.wesl");
         embedded_asset!(app, "shaders/water_waterline.wesl");
+        embedded_asset!(app, "shaders/water_lens.wesl");
         app.init_resource::<OceanSpectrum>()
             .init_resource::<WaterFrame>()
             .init_resource::<WaterWind>()
@@ -533,6 +539,7 @@ impl Plugin for WaterPlugin {
                 (depth_usages, size_waves, follow_wind, upload_spectrum, upload_bakes, size_targets, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, drive).chain().in_set(WaterSystems::Drive),
             );
         medium::build(app);
+        lens::build(app);
         render::build(app);
     }
 

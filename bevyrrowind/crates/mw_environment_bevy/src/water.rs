@@ -216,6 +216,25 @@ fn bind_medium(app: &mut App) {
     // U4d: the drive band (the post runs wherever a wave may cross the lens).
     let _crest = app.add_tunable(&CREST_HS).bind_resource(|m: &mut WaterMediumSettings, v| m.crest_hs = v);
     let _margin = app.add_tunable(&MARGIN_M).bind_resource(|m: &mut WaterMediumSettings, v| m.margin_m = v);
+    // W-LENS2: the lens droplets after surfacing.
+    bind_lens(app);
+}
+
+/// W-LENS2: the lens droplets after surfacing (live switch; `--off lensdrops` writes it off), the
+/// wetness rule and the drops' look, live into `WaterLensSettings`.
+fn bind_lens(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water::lens::{BLUR, DENSITY, DURATION_S, FULL_AFTER_S, MIN_WET, REFRACT, TRAIL_SPEED};
+    use sf_water_bevy::WaterLensSettings as L;
+    let _on = app.add_tunable(&sf_water_bevy::WATER_LENS).bind_resource(|l: &mut L, v| l.lens.enabled = v);
+    app.add_feature_switch(&sf_water_bevy::LENS);
+    let _dry = app.add_tunable(&DURATION_S).bind_resource(|l: &mut L, v| l.lens.duration_s = v);
+    let _full = app.add_tunable(&FULL_AFTER_S).bind_resource(|l: &mut L, v| l.lens.full_after_s = v);
+    let _dip = app.add_tunable(&MIN_WET).bind_resource(|l: &mut L, v| l.lens.min_wet = v);
+    let _cells = app.add_tunable(&DENSITY).bind_resource(|l: &mut L, v| l.density = v);
+    let _refract = app.add_tunable(&REFRACT).bind_resource(|l: &mut L, v| l.refract = v);
+    let _blur = app.add_tunable(&BLUR).bind_resource(|l: &mut L, v| l.blur = v);
+    let _speed = app.add_tunable(&TRAIL_SPEED).bind_resource(|l: &mut L, v| l.trail_speed = v);
 }
 
 /// River flow shading (`sf_water_bevy::flow`): `water.flow.*` live both ways into `WaterFlowSettings` (the
@@ -703,6 +722,29 @@ mod tests {
         app.world_mut().write_message(SetTunable::new("water.below", "off", SetBy::Console));
         app.update();
         assert!(!app.world().resource::<sf_water_bevy::WaterMediumSettings>().below);
+    }
+
+    /// W-LENS2: the lens switch is registered, on by default, and it and the
+    /// lens tunables follow a set live (the dev panel's toggle, WA-12).
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: parsed small decimals
+    fn lens_switch_and_tunables_live() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<sf_water_bevy::WaterLensSettings>();
+        super::bind_lens(&mut app);
+        app.update();
+        let switches = app.world().resource::<FeatureSwitches>();
+        assert_eq!(switches.get("water.lens"), Some(&sf_water_bevy::LENS), "registered");
+        assert_eq!(*app.world().resource::<sf_water_bevy::WaterLensSettings>(), sf_water_bevy::WaterLensSettings::default());
+        assert!(app.world().resource::<sf_water_bevy::WaterLensSettings>().lens.enabled, "on by default");
+        for (name, value) in [("water.lens", "off"), ("water.lens.duration_s", "2"), ("water.lens.full_after_s", "0.5"), ("water.lens.min_wet", "0.25"), ("water.lens.density", "20"), ("water.lens.refract", "0.01"), ("water.lens.blur", "0.002"), ("water.lens.trail_speed", "0.5")] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let l = *app.world().resource::<sf_water_bevy::WaterLensSettings>();
+        assert!(!l.lens.enabled);
+        assert_eq!((l.lens.duration_s, l.lens.full_after_s, l.lens.min_wet), (2.0, 0.5, 0.25));
+        assert_eq!((l.density, l.refract, l.blur, l.trail_speed), (20, 0.01, 0.002, 0.5));
     }
 
     /// U4c + U4d: the meniscus and drive band tunables reach the settings live (dev panel / console).

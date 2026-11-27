@@ -290,6 +290,14 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   `wet = 0`) + `LensSettings { enabled, duration_s, full_after_s, min_wet }` and the seven look tunables (`lens::TUNABLES`,
   not yet registered: W-LENS2 binds them with the pass; `water.lens` stays a feature switch for `sf_water_bevy`).
   Tests `lens_tests.rs`, exact at dt = 1/64.
+- **As built W-LENS2 (2026-11-28).** `sf_water_bevy/src/lens.rs`: `WaterLens` (required by `WaterCamera`) stepped in
+  `PostUpdate` after `WaterSystems::Medium` from the camera's `Underwater` cue on the host's water clock (`WaterFrame::time`
+  delta); `WaterLensSettings` (switch + the seven tunables, bound by `mw_environment_bevy` `bind_lens`); `LensUniform::of`
+  extracted only while wet and on. Pass `water_lens.wesl` (beads, running drops with trail beads left on the lens, hash >
+  1 - wet, hemisphere normal, refraction + 4-tap blur, time from Bevy's globals), ordered after `Core3dSystems::EarlyPostProcess`
+  and before `PostProcess` (bloom: no `bevy_post_process` dependency needed), `post_process_write`; mask on a view with the
+  post's line (`UnderwaterBindings::line_mask`: its medium buffer + waterline grid; `signed_height` twin); none on a camera
+  sub-viewport. Switch `water.lens` (`LENS`, `Cost::Gpu("water_lens")`, Player), part `lensdrops`.
 
 ## Tunables
 

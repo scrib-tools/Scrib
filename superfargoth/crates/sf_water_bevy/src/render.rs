@@ -192,7 +192,7 @@ struct GateCounts {
 }
 
 #[derive(Resource, Default)]
-struct WaterGpu {
+pub(crate) struct WaterGpu {
     buffers: Option<(Buffer, Buffer)>,
     /// SSPR hash (one u32 key per reflection texel) and its size in bytes.
     hash: Option<(Buffer, u64)>,
@@ -213,7 +213,7 @@ struct WaterGpu {
 }
 
 #[derive(Resource)]
-struct WaterPipelines {
+pub(crate) struct WaterPipelines {
     fft: BindGroupLayoutDescriptor,
     snapshot: [BindGroupLayoutDescriptor; 2],
     velocity: [BindGroupLayoutDescriptor; 2],
@@ -344,7 +344,7 @@ pub(crate) const SSPR_ENTRIES: [&str; 2] = ["project", "resolve"];
 pub(crate) const SSPR_GROUP: u32 = 8;
 
 #[derive(Resource, Default)]
-struct WaterPipelineIds {
+pub(crate) struct WaterPipelineIds {
     fft: Option<[CachedComputePipelineId; 2]>,
     mips: Option<CachedComputePipelineId>,
     sspr: Option<[CachedComputePipelineId; 2]>,
@@ -948,6 +948,16 @@ pub(crate) struct UnderwaterBindings {
     /// The replace path (U4b) when the view takes it: its bind group is made in the pass (the live
     /// colour is `post_process_write`'s source); without a snapshot the pass falls back to the blend.
     replace: Option<ReplaceDraw>,
+    /// The medium uniform and the waterline grid of a split view (U4a), the lens drops' mask
+    /// (W-LENS2); `None` when the whole view is under (no line).
+    line: Option<(Buffer, TextureView)>,
+}
+
+impl UnderwaterBindings {
+    /// The medium uniform and waterline grid the lens drops are masked by, on a split view.
+    pub(crate) fn line_mask(&self) -> Option<(&Buffer, &TextureView)> {
+        self.line.as_ref().map(|(b, t)| (b, t))
+    }
 }
 
 /// What the replace pass (U4b) binds besides the frame's textures: its pipeline, the medium
@@ -1166,7 +1176,7 @@ fn grid_view(device: &RenderDevice, grids: &mut HashMap<Entity, ((u32, u32), Tex
 /// passes' params (the ocean's: `WaterRender::params`) and the shared wave, shore and bed images.
 /// A split view whose grid cannot draw yet (pipeline compiling, images loading) gets no post.
 #[allow(clippy::too_many_arguments)]
-fn prepare_underwater(
+pub(crate) fn prepare_underwater(
     mut commands: Commands,
     views: Query<(Entity, &UnderwaterUniform, &ViewTarget, &ViewDepthStencilTexture, &Msaa, &ExtractedView, &ExtractedCamera)>,
     pipelines: Option<Res<WaterPipelines>>,
@@ -1229,12 +1239,13 @@ fn prepare_underwater(
             .flatten()
             .zip(buffer.buffer().cloned())
             .map(|(pipeline, medium)| ReplaceDraw { pipeline, medium, grid: target_view.clone(), sampler: grid_sampler.clone() });
+        let line = (uniform.line.x != crate::LINE_WHOLE).then(|| buffer.buffer().cloned().map(|b| (b, target_view.clone()))).flatten();
         let group = device.create_bind_group(
             "water_underwater",
             &cache.get_bind_group_layout(&p.underwater[usize::from(samples > 1)]),
             &BindGroupEntries::sequential((view_binding, binding, depth_view, &target_view, &grid_sampler)),
         );
-        commands.entity(entity).insert(UnderwaterBindings { group, pipeline, grid, replace });
+        commands.entity(entity).insert(UnderwaterBindings { group, pipeline, grid, replace, line });
     }
     gpu.grids.retain(|e, _| seen.contains(e));
 }

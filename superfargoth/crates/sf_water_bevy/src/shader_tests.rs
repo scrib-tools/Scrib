@@ -105,7 +105,8 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 18] = [
+    let jobs: [(&str, &[&str]); 19] = [
+        ("sf_water_bevy::shaders::water_lens", &[]),
         ("sf_water_bevy::shaders::water_waterline", &[]),
         ("sf_water_bevy::shaders::water_gate", &[]),
         ("sf_water_bevy::shaders::water_fft", &[]),
@@ -845,4 +846,41 @@ fn surface_from_below_matches_its_rust_side() {
     let light = sf_water::underwater::UnderwaterLight { sun: bevy_math::Vec3::splat(2.0), ambient: bevy_math::Vec3::splat(0.5) };
     let far = sf_water::underwater::underwater_colour(bevy_math::Vec3::ONE, f32::INFINITY, 0.0, &optics, light);
     assert!((far - optics.albedo() * 2.5).abs().max_element() < 1e-6, "{far:?}");
+}
+
+/// W-LENS2: the lens pass matches its Rust layout binding by binding, reads `Lens` and `Underwater`
+/// at the sizes of their Rust mirrors, has the `lens` fragment entry, masks by the post's
+/// `signed_height` twin, and runs after TAA / DLSS and before bloom, GPU-timed as `water_lens`.
+#[test]
+fn lens_pass_matches_its_rust_side() {
+    use bevy_render::render_resource::ShaderType;
+    assert_group_matches("sf_water_bevy::shaders::water_lens", &[], &crate::lens::lens_layout());
+    let wgsl = compile("sf_water_bevy::shaders::water_lens", &[]).expect("compiles");
+    let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+    assert!(module.entry_points.iter().any(|e| e.name == "lens" && e.stage == naga::ShaderStage::Fragment), "entry point lens");
+    let span_of = |member: &str| {
+        module.types.iter().find_map(|(_, ty)| match &ty.inner {
+            naga::TypeInner::Struct { members, span } if members.iter().any(|m| m.name.as_deref() == Some(member)) => Some(u64::from(*span)),
+            _ => None,
+        })
+    };
+    assert_eq!(span_of("motion"), Some(crate::LensUniform::min_size().get()), "Lens layout");
+    assert_eq!(span_of("grid"), Some(crate::UnderwaterUniform::min_size().get()), "Underwater layout");
+
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let body = |src: &str, name: &str| {
+        let f = src.split(&format!("fn {name}(")).nth(1).unwrap_or_else(|| panic!("defines {name}")).to_string();
+        f[..f.find("\n}\n").expect("end")].to_string()
+    };
+    let lens = read("src/shaders/water_lens.wesl");
+    let post = read("src/shaders/water_underwater.wesl");
+    for line in ["let tc = (uv * (medium.grid.xy - 1.0) + 0.5) / medium.grid.xy;", "return near_point(uv).y - medium.line.y;"] {
+        assert!(body(&lens, "signed_height").contains(line) && body(&post, "signed_height").contains(line), "signed_height twin: {line}");
+    }
+    assert_eq!(body(&lens, "near_point"), body(&post, "near_point"), "near_point twin");
+    assert!(lens.contains("drops.motion.y > 0.5 && signed_height(in.uv) <= 0.0"), "masked to s > 0 on a split view");
+    let rust = read("src/lens.rs");
+    assert!(rust.contains("lens_pass.after(Core3dSystems::EarlyPostProcess).before(Core3dSystems::PostProcess)"), "after TAA / DLSS, before bloom");
+    assert!(rust.contains("pass_span(&mut pass, \"water_lens\")"), "GPU-timed");
+    assert!(rust.contains("target.post_process_write()"), "reads the frame, writes the other target");
 }
