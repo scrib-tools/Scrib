@@ -117,6 +117,11 @@ Reviewed against the code (U5-V, 2026-11-28): lookup signs, frame guard, sun sha
   **U5c** apply from above (material, `WaterLook::caustics` + `from_optics`, `WaterParams::caustics`, CSM tap; fix the
   stale `water_snapshot.wesl` header, which says "after the sky, clouds and fog"); test the twin match. **U5d** apply from
   below (post bindings above, `csm_at`, both paths); test layouts + uniform. **WA-19** owner check (Verification).
+- **As built U5a** (2026-11-28): `sf_water/src/caustics.rs` + `caustics_tests.rs` (10 exact tests). Convention the raster
+  must keep: grid point `(i, j)` at `x0 = (i, j)·h`, target texel `(i, j)` covers `[i, i+1)·h`, vertex at uv `u / L`;
+  triangles `(i,j)(i+1,j)(i+1,j+1)` and `(i,j)(i+1,j+1)(i,j+1)`. Also `PlaneMix` (the receiver's plane blend), `refract`,
+  `normal_from_slopes`, `flat_refracted`, `view_fade`. The fold test shifts the sine half a cell (cell midpoint on the
+  crest) so the finite difference folds at 1.0065 × the focus; `caustics::TUNABLES` holds the six U5a rows.
 
 ## Tunables
 

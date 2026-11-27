@@ -1,0 +1,173 @@
+//! Exact tests of the caustics twin (spec `water-caustics.md` U5 "Test").
+
+use std::f32::consts::{FRAC_1_SQRT_2, TAU};
+
+use glam::{Vec2, Vec3, Vec4};
+
+use crate::caustics::{
+    CausticsSettings, CausticsSurface, PlaneMix, fade, flat_refracted, key_light, landing, lookup_uv, normal_from_slopes,
+    plane_depths, splat, sun_share, view_fade,
+};
+use crate::underwater::WATER_IOR;
+
+const TILE: f32 = 4.0;
+
+fn flat(n: usize) -> CausticsSurface {
+    CausticsSurface::from_fn(n, TILE, |_| (Vec3::ZERO, Vec4::ZERO))
+}
+
+fn mean(field: &[f32]) -> f64 {
+    #[allow(clippy::cast_precision_loss)]
+    let n = field.len() as f64;
+    field.iter().map(|&v| f64::from(v)).sum::<f64>() / n
+}
+
+#[test]
+fn flat_sea_is_one_everywhere_at_any_sun() {
+    let depths = plane_depths(4, 0.5, 12.0);
+    for to_sun in [Vec3::Y, Vec3::new(1.0, 1.0, 0.0).normalize(), Vec3::new(-0.3, 0.2, 0.7).normalize()] {
+        for field in splat(&flat(16), to_sun, &depths) {
+            for v in field {
+                assert!((v - 1.0).abs() <= 1e-5, "flat texel {v} at sun {to_sun}");
+            }
+        }
+    }
+}
+
+#[test]
+fn periodic_waves_keep_each_planes_mean_at_one() {
+    // λ 2 m along x and 4/3 m along z (periodic on the 4 m tile), a·k 0.06: foci 21 and 14 m.
+    let (k1, k2) = (TAU / 2.0, TAU / (4.0 / 3.0));
+    let (a1, a2) = (0.06 / k1, 0.06 / k2);
+    let surface = CausticsSurface::from_fn(64, TILE, |p| {
+        let eta = a1 * (k1 * p.x).sin() + a2 * (k2 * p.y).sin();
+        let s = Vec4::new(a1 * k1 * (k1 * p.x).cos(), a2 * k2 * (k2 * p.y).cos(), 0.0, 0.0);
+        (Vec3::new(0.0, eta, 0.0), s)
+    });
+    let to_sun = Vec3::new(0.4, 0.8, -0.3).normalize();
+    let depths = plane_depths(4, 0.5, 12.0);
+    let fields = splat(&surface, to_sun, &depths);
+    for (z, field) in depths.iter().zip(&fields) {
+        let m = mean(field);
+        assert!((m - 1.0).abs() <= 1e-5, "plane {z} m mean {m}");
+        // Not trivially flat: the waves move light around.
+        assert!(field.iter().any(|&v| (v - 1.0).abs() > 1e-3), "plane {z} m shows no pattern");
+    }
+}
+
+#[test]
+fn first_fold_lies_at_the_paraxial_focus() {
+    // η = a sin(kx), λ 0.25 m (16 per tile), a 3 mm, sun overhead. Phase-shifted by half a cell so
+    // a cell's midpoint sits on the crest (the finite difference then folds at
+    // (kh/2)/sin(kh/2) = 1.0065 × the focus, not 1.026 × with a grid point on the crest).
+    let (n, k, a) = (256, TAU / 0.25, 0.003);
+    #[allow(clippy::cast_precision_loss)]
+    let phase = k * TILE / n as f32 / 2.0;
+    let surface = CausticsSurface::from_fn(n, TILE, |p| {
+        let w = k * p.x - phase;
+        (Vec3::new(0.0, a * w.sin(), 0.0), Vec4::new(a * k * w.cos(), 0.0, 0.0, 0.0))
+    });
+    let focus = WATER_IOR / ((WATER_IOR - 1.0) * a * k * k);
+    assert!((focus - 2.11).abs() < 0.01, "focus {focus}");
+    let depths = plane_depths(64, 0.5, 12.0);
+    let first = depths
+        .iter()
+        .position(|&z| surface.landed_areas(Vec3::Y, z).iter().any(|&area| area <= 0.0))
+        .expect("the sine folds before 12 m");
+    let step = depths[first] - depths[first - 1];
+    assert!(
+        (depths[first] - focus).abs() <= step,
+        "first fold at {} m, focus {focus} m, step {step} m",
+        depths[first]
+    );
+}
+
+#[test]
+fn plane_depths_are_geometric() {
+    let d = plane_depths(4, 0.5, 12.0);
+    assert_eq!(d.len(), 4);
+    assert!((d[0] - 0.5).abs() < 1e-6 && (d[3] - 12.0).abs() < 1e-4);
+    assert!((d[1] / d[0] - d[2] / d[1]).abs() < 1e-5 && (d[2] / d[1] - d[3] / d[2]).abs() < 1e-5);
+    assert!((d[1] - 1.442).abs() < 1e-3 && (d[2] - 4.160).abs() < 1e-3, "{d:?}");
+}
+
+#[test]
+fn plane_mix_blends_from_the_surface_and_in_log_depth() {
+    let d = plane_depths(4, 0.5, 12.0);
+    let values = [2.0, 3.0, 4.0, 5.0];
+    assert!((PlaneMix::at(0.0, &d).apply(&values) - 1.0).abs() < 1e-6);
+    assert!((PlaneMix::at(0.25, &d).apply(&values) - 1.5).abs() < 1e-6);
+    for (k, &z) in d.iter().enumerate() {
+        assert!((PlaneMix::at(z, &d).apply(&values) - values[k]).abs() < 1e-4, "plane {k}");
+    }
+    let mid = (d[1] * d[2]).sqrt(); // geometric mid: halfway in log d
+    assert!((PlaneMix::at(mid, &d).apply(&values) - 3.5).abs() < 1e-4);
+    assert!((PlaneMix::at(30.0, &d).apply(&values) - 5.0).abs() < 1e-6);
+}
+
+#[test]
+fn sun_share_limits() {
+    assert!(sun_share(Vec3::ZERO, Vec3::splat(0.4)).abs() < f32::EPSILON);
+    assert!((sun_share(Vec3::splat(2.0), Vec3::ZERO) - 1.0).abs() < f32::EPSILON);
+    assert!((sun_share(Vec3::ONE, Vec3::ONE) - 0.5).abs() < 1e-6);
+    assert!(sun_share(Vec3::ZERO, Vec3::ZERO).abs() < f32::EPSILON);
+}
+
+#[test]
+fn key_light_is_the_brightest_term_above_the_horizon() {
+    let sun = (Vec3::splat(100_000.0), Vec3::new(0.0, 0.2, 1.0).normalize());
+    let moon = (Vec3::splat(0.3), Vec3::new(0.0, 1.0, 0.1).normalize());
+    let set = (Vec3::splat(100_000.0), Vec3::new(0.0, -0.1, 1.0).normalize());
+    assert_eq!(key_light(&[moon, sun]), Some(1));
+    assert_eq!(key_light(&[set, moon]), Some(1));
+    assert_eq!(key_light(&[set]), None);
+    assert_eq!(key_light(&[]), None);
+}
+
+#[test]
+fn fade_at_its_edges() {
+    let s = CausticsSettings::default();
+    assert!(fade(0.0, &s).abs() < f32::EPSILON);
+    assert!((fade(s.fade_in_m, &s) - 1.0).abs() < f32::EPSILON);
+    assert!((fade(s.fade_start_m, &s) - 1.0).abs() < f32::EPSILON);
+    assert!(fade(s.depth_max_m, &s).abs() < f32::EPSILON);
+    assert!((view_fade(s.view_fade_start_m, &s) - 1.0).abs() < f32::EPSILON);
+    assert!(view_fade(s.view_fade_end_m, &s).abs() < f32::EPSILON);
+    let none = CausticsSettings { fade_in_m: 0.0, ..s };
+    assert!((fade(0.0, &none) - 1.0).abs() < f32::EPSILON, "a zero fade-in is a step at 0");
+}
+
+#[test]
+fn lookup_uv_offsets_a_flat_sea_away_from_a_45_degree_sun() {
+    let to_sun = Vec3::new(FRAC_1_SQRT_2, FRAC_1_SQRT_2, 0.0);
+    let t0 = flat_refracted(to_sun);
+    let sin_t = FRAC_1_SQRT_2 / WATER_IOR;
+    let tan_t = sin_t / (1.0 - sin_t * sin_t).sqrt();
+    let (xz, d, phase) = (Vec2::new(1.3, 2.1), 1.5, Vec2::new(0.25, 3.0));
+    let uv = lookup_uv(xz, d, phase, TILE, t0, Vec2::ZERO);
+    // Light from +x travels toward −x: the receiver reads the anchor d·tanθt toward the sun.
+    let raw = (xz + phase + Vec2::new(d * tan_t, 0.0)) / TILE;
+    let want = raw - raw.floor();
+    assert!((uv - want).abs().max_element() < 1e-6, "{uv} vs {want}");
+    // The flat sea lands every point on its anchor: the same point the lookup reads.
+    let x0 = Vec2::new(0.7, 0.4);
+    let u = landing(x0, Vec3::ZERO, Vec3::Y, to_sun, d);
+    assert!((u - x0).length() < 1e-5);
+}
+
+#[test]
+fn a_sloped_sea_lands_rays_uphill() {
+    // η = s·x, sun overhead: the ray lands d(1 − 1/n_w)s uphill (+x), to first order in s.
+    let (s, d) = (0.05, 4.0);
+    let n = normal_from_slopes(Vec4::new(s, 0.0, 0.0, 0.0));
+    let x0 = Vec2::new(1.0, 1.0);
+    let off = landing(x0, Vec3::ZERO, n, Vec3::Y, d) - x0;
+    let want = d * (1.0 - 1.0 / WATER_IOR) * s;
+    assert!(off.x > 0.0 && off.y.abs() < 1e-6, "{off}");
+    assert!((off.x - want).abs() < 0.01 * want, "landed {} m, paraxial {want} m", off.x);
+    // The receiver reads the anchor it came from: d(1 − 1/n_w)s downhill.
+    let xz = Vec2::new(2.0, 2.0);
+    let uv = lookup_uv(xz, d, Vec2::ZERO, TILE, flat_refracted(Vec3::Y), Vec2::new(s, 0.0));
+    let want_uv = (xz - Vec2::new(want, 0.0)) / TILE;
+    assert!((uv - want_uv).abs().max_element() < 1e-6, "{uv} vs {want_uv}");
+}

@@ -14,6 +14,9 @@ mod breath_tests;
 pub mod buoyancy;
 #[cfg(test)]
 mod buoyancy_tests;
+pub mod caustics;
+#[cfg(test)]
+mod caustics_tests;
 pub mod joins;
 #[cfg(test)]
 mod joins_tests;
