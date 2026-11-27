@@ -10,7 +10,7 @@ use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use sf_action_bevy::ActionBody;
 use sf_controller_bevy::{Locomotion, MoverParams, SWIM_SPEED_SCALE};
 use sf_coords::WorldPos;
-use sf_effects_bevy::sf_effects::{Archetype, EffectDef, EffectEntry, EffectOp, EffectTable, InstanceFlags, Range, RollSeed, SourceClass, SourceRef, StatTarget};
+use sf_effects_bevy::sf_effects::{EffectEntry, EffectOp, EffectTable, InstanceFlags, Range, RollSeed, SourceClass, SourceRef};
 use sf_effects_bevy::{EffectCommand, EffectTableRes, Effects, SfEffectsPlugin};
 use sf_stats_bevy::sf_stats::{ActorKey, Inputs, Settle, Sheet, StatDef, StatKind, StatOwner, StatTable, TestModel};
 use sf_stats_bevy::{SfStatsPlugin, StatRules, StatTableRes, Stats};
@@ -23,18 +23,17 @@ use crate::water::Water;
 
 const HZ: f64 = 64.0;
 
-/// A `swiftswim` value stat (the stand-in effect's magnitude stat: the game's effect table has no
-/// Swift Swim def yet, as Water Breathing in SW-8).
+/// A `swiftswim` value stat: the magnitude stat the game's Swift Swim def writes
+/// (`mw_stats::MAGNITUDE_STATS`; the rest of the game's stat table is irrelevant here).
 fn stat_table() -> StatTable {
     let def = StatDef { key: "swiftswim".into(), kind: StatKind::Value { min: 0.0, cap: None }, group: "test".into(), public: false, label: String::new() };
     StatTable::new(vec![def], &[]).expect("table builds")
 }
 
-/// One effect under the game's `SwiftSwim` key, as a magnitude stat.
+/// The game's own effect table (EF-W: Swift Swim is a magnitude stat there), so the test runs
+/// the in-game def, not a stand-in.
 fn effect_table() -> EffectTable {
-    let key = SwimSpeedSettings::default().swift_swim;
-    let def = EffectDef::new(key.as_str(), Archetype::MagnitudeStat { stat: StatTarget::Fixed("swiftswim".into()) });
-    EffectTable::new(vec![def]).expect("effects build")
+    mw_effects::MwEffects::from_records(std::iter::empty()).table().clone()
 }
 
 /// Stats, effects, no water and the swim systems on 1/64 s ticks.

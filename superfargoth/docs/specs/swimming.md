@@ -307,6 +307,9 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
     graph; Bevy variants one group). 5 tests in `breath_tests.rs` at 64 Hz (85 +- 3/64 health at 25 s). **Gap:** the
     game's effect table has no `WaterBreathing` def (`mw_effects/src/mgef.rs` `archetype` covers slice A1 only), so a
     Water Breathing spell never runs in game yet; the test casts a stand-in `MagnitudeStat` def under the same key.
+    *Gap closed (EF-W, 2026-11-28):* `mw_effects` maps MGEF 0 and 1 to `MagnitudeStat` on `waterbreathing` /
+    `swiftswim` (`mw_stats::MAGNITUDE_STATS`, after the AI settings); `breath_tests.rs` and `swift_swim_tests.rs` now
+    run the game's own effect table (`MwEffects::from_records`), so potions and spells reach both systems.
 - **SW-9** breath bar, `mw_player_bevy/src/hud.rs` (+ test): shown iff the player's `Breath.left_s < hold_s`, fill =
   share left. Test: hidden dry, shown at 50 % with fill 0.5, hidden again when full. Look: owner check in SW-11.
   - *As built (2026-11-27):* the `Breath` component moved to `mw_game_core/src/breath.rs` (`{ left_s, hold_s }`,

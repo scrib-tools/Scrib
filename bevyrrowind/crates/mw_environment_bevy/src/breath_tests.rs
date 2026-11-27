@@ -17,7 +17,7 @@ use sf_action_bevy::ActionBody;
 use sf_character_bevy::Character;
 use sf_controller_bevy::{Locomotion, MoverParams};
 use sf_coords::WorldPos;
-use sf_effects_bevy::sf_effects::{Archetype, EffectDef, EffectEntry, EffectOp, EffectTable, InstanceFlags, Range, RollSeed, SourceClass, SourceRef, StatTarget};
+use sf_effects_bevy::sf_effects::{EffectEntry, EffectOp, EffectTable, InstanceFlags, Range, RollSeed, SourceClass, SourceRef};
 use sf_effects_bevy::{EffectCommand, EffectTableRes, Effects, SfEffectsPlugin};
 use sf_records::RecordId;
 use sf_stats_bevy::sf_stats::{ActorKey, ApplyCtx, Cause, CauseKind, Inputs, Rebase, Role, Settle, Sheet, StatDef, StatIdx, StatKind, StatOp, StatOwner, StatTable, TestModel};
@@ -64,7 +64,8 @@ fn lake() -> WaterWorld {
     world
 }
 
-/// Health and a `waterbreathing` value stat (the stand-in effect's magnitude stat).
+/// Health and a `waterbreathing` value stat (the magnitude stat the game's Water Breathing def
+/// writes, `mw_stats::MAGNITUDE_STATS`).
 fn stat_table() -> StatTable {
     let def = |key: &str, kind| StatDef { key: key.into(), kind, group: "test".into(), public: false, label: String::new() };
     let defs = vec![
@@ -74,11 +75,10 @@ fn stat_table() -> StatTable {
     StatTable::new(defs, &[(Role::Health, "health".into())]).expect("table builds")
 }
 
-/// One effect under the game's `WaterBreathing` key, as a magnitude stat.
+/// The game's own effect table (EF-W: Water Breathing is a magnitude stat there), so the test
+/// runs the in-game def, not a stand-in.
 fn effect_table() -> EffectTable {
-    let key = BreathSettings::default().water_breathing;
-    let def = EffectDef::new(key.as_str(), Archetype::MagnitudeStat { stat: StatTarget::Fixed("waterbreathing".into()) });
-    EffectTable::new(vec![def]).expect("effects build")
+    mw_effects::MwEffects::from_records(std::iter::empty()).table().clone()
 }
 
 /// Stats, effects, the lake and the breath system (`gmsts` its game settings) on 1/64 s ticks.
