@@ -344,9 +344,33 @@ fn refresh_terrain(map: Res<TerrainHeightsMap>, mut ground: ResMut<MwGround>) {
 
 // --- Walkers --------------------------------------------------------------------------------
 
-/// The pathgrids of every cell.
-#[derive(Resource)]
-pub(crate) struct Pathgrids(pub(crate) Arc<PathGrids>);
+/// The pathgrids of every cell, built once per load and shared by the walkers and the door
+/// graph's approach points (`mw_exterior_bevy::nav_links`, `MA21b`): [`shared_pathgrids`].
+#[derive(Resource, Clone)]
+pub struct Pathgrids(pub Arc<PathGrids>);
+
+/// How many times [`shared_pathgrids`] built the pathgrids (one per load).
+#[derive(Resource, Default, Debug)]
+pub struct PathgridBuilds(pub u32);
+
+/// The load's [`Pathgrids`]: the resource when one is in `app`, else built from `db`, inserted and
+/// counted in [`PathgridBuilds`].
+pub fn shared_pathgrids(app: &mut App, db: &RecordDb) -> Arc<PathGrids> {
+    if let Some(grids) = app.world().get_resource::<Pathgrids>() {
+        return grids.0.clone();
+    }
+    let started = std::time::Instant::now();
+    let grids = Arc::new(PathGrids::build(db));
+    info!(
+        "walkers: {} pathgrids in {:.2} s",
+        grids.grids.len(),
+        started.elapsed().as_secs_f32()
+    );
+    app.init_resource::<PathgridBuilds>()
+        .insert_resource(Pathgrids(grids.clone()));
+    app.world_mut().resource_mut::<PathgridBuilds>().0 += 1;
+    grids
+}
 
 /// Records and game settings the walkers read.
 #[derive(Resource)]
@@ -1049,16 +1073,10 @@ fn gizmos(
 
 /// Adds the walkers: controller stage, ground, pathgrids, HTN wander driver.
 pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, physics: bool) {
-    let started = std::time::Instant::now();
-    let grids = PathGrids::build(&db);
+    shared_pathgrids(app, &db);
     let vocab = mw_ai::wander_library();
     let min_walk = gmst_float(&db, "fMinWalkSpeed", 100.0);
     let max_walk = gmst_float(&db, "fMaxWalkSpeed", 200.0);
-    info!(
-        "walkers: {} pathgrids in {:.2} s",
-        grids.grids.len(),
-        started.elapsed().as_secs_f32()
-    );
     let params = AnimParamNames {
         moving: Some(gp::MOVING.into()),
         direction: Some(gp::MOVE.into()),
@@ -1105,7 +1123,6 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
         .init_resource::<MwGround>()
         .init_resource::<ColliderQueue>()
         .insert_resource(CollisionSource { store, manifest })
-        .insert_resource(Pathgrids(Arc::new(grids)))
         .insert_resource(WalkerContent {
             db,
             min_walk,

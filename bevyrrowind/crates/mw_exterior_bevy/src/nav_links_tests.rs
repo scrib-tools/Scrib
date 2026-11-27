@@ -162,6 +162,33 @@ fn the_game_builds_the_graph_with_its_rules() {
     assert_eq!(app.world().resource::<NavWorldGraphStats>().rebuilds, 2);
 }
 
+/// `MA21b`: one pathgrid build per load. The walkers build first (`walkers::add` runs before
+/// `nav_links::add`), the door graph reuses that `Arc`; alone, the door graph builds it once.
+#[test]
+fn the_door_graph_shares_the_walkers_pathgrids() {
+    use mw_walkers_bevy::walkers::{PathgridBuilds, Pathgrids, shared_pathgrids};
+    let db = content();
+    let links = mw_doors_bevy::WorldLinks::build(&db).links;
+    let mut app = App::new();
+    let walkers = shared_pathgrids(&mut app, &db);
+    add(&mut app, Some(&db), &links);
+    assert_eq!(app.world().resource::<PathgridBuilds>().0, 1);
+    assert!(Arc::ptr_eq(&walkers, &app.world().resource::<Pathgrids>().0));
+    // A rules rebuild reads the same grids, still one build.
+    app.insert_resource(DoorLinks(links.clone()));
+    app.update();
+    app.world_mut().resource_mut::<DoorApproach>().max_m = 8.0;
+    app.update();
+    assert_eq!(app.world().resource::<PathgridBuilds>().0, 1);
+
+    let mut alone = App::new();
+    add(&mut alone, Some(&db), &links);
+    assert_eq!(alone.world().resource::<PathgridBuilds>().0, 1);
+    let again = shared_pathgrids(&mut alone, &db);
+    assert!(Arc::ptr_eq(&again, &alone.world().resource::<Pathgrids>().0));
+    assert_eq!(alone.world().resource::<PathgridBuilds>().0, 1);
+}
+
 // --- Real install --------------------------------------------------------------------------
 
 #[test]

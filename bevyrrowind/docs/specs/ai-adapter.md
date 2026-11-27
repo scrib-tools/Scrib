@@ -406,6 +406,9 @@ door plane along the arrival yaw, within `mw.nav.door_approach_m` (4 m, Guess); 
 `classic_flags` until `world.doors` exists. `NavDoorStates`: `Locked` for a link with a door reference whose lock level
 is > 0 at load, nothing else (static; runtime locks come with the interaction lane). Vanilla: 1828 links, 0 skipped,
 2803/3656 ends on PGRD, 121 locked; pathgrids + graph 18.8 ms, locks 4.8 ms at load; log `nav: door approach ...`.
+**As built (MA21b, 2026-11-27):** one pathgrid build per load: `mw_walkers_bevy::walkers::shared_pathgrids` returns
+the `Pathgrids` resource or builds, inserts and counts it (`PathgridBuilds`); `walkers::add` builds, `nav_links::add`
+reuses the same `Arc` (builds itself only when the walkers are off). `NavPathGrids` is gone.
 
 **AI12 game side (spec 2026-11-27; framework part: ai.md "Traverse (AI12)").** Vanilla NPCs never take load doors
 (OpenMW @ 5f3aafb `mwclass/door.cpp` 116-123 fails a non-player's teleport-door use "like vanilla"); ours do, out of

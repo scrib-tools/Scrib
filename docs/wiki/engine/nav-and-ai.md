@@ -147,6 +147,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `NavWorldGraphPlugin` over `DoorLinks`; each link end's approach point is the PGRD node nearest its arrival, in front
   of the door plane and within `mw.nav.door_approach_m` (4 m), else the arrival (vanilla: 77% of 3656 ends from PGRD);
   classic fade-only flags; links whose door reference has a lock level > 0 read `Locked` (static, from the load).
+  The pathgrids are the walkers' `Pathgrids`, built once per load (`walkers::shared_pathgrids`, MA21b).
 
 ## Bevy features used
 Resources and console commands only; gizmos behind feature `debug`. No Bevy navmesh crate (surveyed in the spec).

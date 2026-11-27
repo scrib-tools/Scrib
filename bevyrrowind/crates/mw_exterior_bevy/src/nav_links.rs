@@ -6,7 +6,8 @@
 //!   facing) and within `mw.nav.door_approach_m` ([`DOOR_APPROACH_M`]). Interiors look up their own
 //!   grid by name; the exterior the arrival's grid square and its 8 neighbours (a door near a cell
 //!   border). No such node: the arrival position ([`NavLinkRules::arrival_approach`]), so the
-//!   link stays in the graph. Both cases are counted.
+//!   link stays in the graph. Both cases are counted. The pathgrids are the walkers' shared
+//!   `mw_walkers_bevy::walkers::Pathgrids` (one build per load, `MA21b`).
 //! - Flags: [`NavLinkRules::classic_flags`] (fade-only, one-way when the record is).
 //! - Door states ([`door_states`]): a link whose door reference (either end) carries a lock level
 //!   above 0 at load reads [`DoorState::Locked`]; every other link is unreported (closed).
@@ -22,6 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bevy::prelude::*;
 use mw_ai::PathGrids;
+use mw_walkers_bevy::walkers::{Pathgrids, shared_pathgrids};
 use mw_world::ids;
 use sf_nav::DoorState;
 use sf_nav_bevy::{NavDoorStates, NavLinkRules, NavSystems, NavWorldGraphPlugin, NavWorldGraphStats};
@@ -47,13 +49,6 @@ impl Default for DoorApproach {
         Self { max_m: DOOR_APPROACH_M.default_value() }
     }
 }
-
-/// The pathgrids the approach rule reads (built once at load).
-///
-/// `MA21b`: the walkers build their own copy (`mw_walkers_bevy` `Pathgrids`); one shared resource
-/// replaces both.
-#[derive(Resource, Clone, Default)]
-pub struct NavPathGrids(pub Arc<PathGrids>);
 
 /// Link ends placed since the last report.
 #[derive(Default, Debug)]
@@ -119,13 +114,13 @@ pub fn door_states<S: BuildHasher>(links: &[DoorLink], locked: &HashSet<Placemen
 /// (`None`: no pathgrids or locks, every approach is the arrival). Call before `links` move into
 /// `mw_doors_bevy::add`.
 pub fn add(app: &mut App, db: Option<&RecordDb>, links: &[DoorLink]) {
-    let grids = Arc::new(db.map(PathGrids::build).unwrap_or_default());
+    // MA21b: the walkers' pathgrids (`walkers::add` ran first), else built here once.
+    let grids = db.map_or_else(Arc::default, |db| shared_pathgrids(app, db));
     let states = db.map(|db| door_states(links, &locked_doors(db))).unwrap_or_default();
     let counts = ApproachCounters::default();
     let settings = DoorApproach::default();
     app.add_plugins(NavWorldGraphPlugin::new(|l: &DoorLinks| &l.0))
         .insert_resource(link_rules(grids.clone(), settings.max_m, counts.0.clone()))
-        .insert_resource(NavPathGrids(grids))
         .insert_resource(states)
         .insert_resource(counts)
         .insert_resource(settings)
@@ -137,12 +132,13 @@ pub fn add(app: &mut App, db: Option<&RecordDb>, links: &[DoorLink]) {
 /// A changed [`DoorApproach`] replaces the rules (the plugin then rebuilds the graph).
 fn rebuild_rules(
     settings: Res<DoorApproach>,
-    grids: Res<NavPathGrids>,
+    grids: Option<Res<Pathgrids>>,
     counts: Res<ApproachCounters>,
     mut rules: ResMut<NavLinkRules>,
 ) {
     if settings.is_changed() && !settings.is_added() {
-        *rules = link_rules(grids.0.clone(), settings.max_m, counts.0.clone());
+        let grids = grids.map_or_else(Arc::default, |g| g.0.clone());
+        *rules = link_rules(grids, settings.max_m, counts.0.clone());
     }
 }
 
