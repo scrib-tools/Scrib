@@ -6,7 +6,7 @@ math, bake steps `water.shore`, `water.hydro`, `water.flow`; no caustics bake si
 `sf_water_bevy` (thin Rust, heavy WESL: FFT compute, surface mesh, water pass, water-level clipmap,
 reflections, underwater, caustics raster (water-underwater.md U5), dynamic ripples).
 Touches: `sf_physics` (a per-step force API), `sf_surface_bevy` (the surface hook learns "below water":
-wet band; caustics are applied by the water material and the underwater post, U5), `sf_atmos_bevy` (froxels gain a water medium; the water pass calls the fog
+wet band; caustics are applied by the water material and the underwater post, U5), `sf_atmos_bevy` (no water medium: shafts are a water-owned froxel volume in `sf_water_bevy`, U6; the water pass calls the fog
 function), `sf_precip_bevy` (ripples and splashes on water), `sf_controller` (`Swim` gets its surface
 from the query), `sf_world` (`Worldspace::sea_level` becomes the default ocean body).
 Adapter spec (first content pack): `../../../bevyrrowind/docs/specs/water-adapter.md`.
@@ -57,7 +57,7 @@ Moved to [history](archive/water-history.md#research-summary-2026-10-13).
 | Water bodies, query | none | aqua (one sea level, GPU) | **Ours** (§10 decision 4) |
 | Rivers without data | none | none (WhiteboxTools is an MIT application, not a library) | **Ours**: priority-flood + D8 in `water.hydro` (~300 lines) |
 | Buoyancy | none | none on rapier | **Ours**: pontoons from the body's collider, impulses through `sf_physics` (buoyancy.md) |
-| Underwater fog | `DistanceFog` (no medium) | aqua (homogeneous, no waterline closure) | **Ours**: froxel water medium + an analytic post for Low |
+| Underwater fog | `DistanceFog` (no medium) | aqua (homogeneous, no waterline closure) | **Ours**: water-owned shaft froxels (High+, U6) + an analytic post |
 
 ## Canonical technique (overview)
 
@@ -438,7 +438,7 @@ must sort against windows and leaves); only camera-local volumes are Overlay.
   by a small GPU pass from the bodies' outlines and the `water.shore`/`water.flow` products when the
   camera moves a step or a body changes (rare). Consumers: the water draw (body clipping, flow, shore),
   the surface hook (below water / wet band), precipitation (splash on water vs ground,
-  ripple placement), froxel fog (water medium), grass scatter (no grass under water).
+  ripple placement), grass scatter (no grass under water).
 - **Interiors**: an interior worldspace with `sea_level` is one `Bounds` pool: flat, no FFT, ripples,
   dynamic ripples, SSPR at its level, optics from the adapter (murky by default). Interiors have
   their own clipmap instance when active (one per active worldspace view; portals later, M9).
@@ -579,7 +579,7 @@ Added to weather.md's table; budgets, not measurements. Each feature lands with 
 | SSPR | off (env map) | ½ res, 0.15 | full, 0.3 / 0.25 | full, 0.3 |
 | Dynamic reflection probe (amortized) | off | 128², 0.08 | 256², 0.15 / 0.12 | 256², 0.15 |
 | Water draw (clipmap 5/6/7/7 rings) + velocity | 0.3 | 0.4 | 0.5 / 0.4 | 0.6 |
-| Underwater (when below) | analytic 0.1 | analytic 0.1 | froxel medium +0.1 | +0.15 |
+| Underwater (when below) | analytic 0.1 | analytic 0.1 | analytic 0.1 + shaft froxels +0.1 (U6) | +0.15 |
 | Caustics (raster + apply, water-underwater.md U5) | off | 0.03 | 0.05 | 0.05 |
 | Waterfalls (when visible; FL-6b, not in the total) | curtains only, 0.05 | 1 full, 0.15 | 2 full, 0.3 | 2 full, 0.3 |
 | **Total water (above water)** | **≈ 0.5** | **≈ 0.9** | **≈ 1.35 / 1.1** | **≈ 1.55** |
@@ -597,7 +597,7 @@ scheduling ≤ 0.02 ms.
 | Crate | Bevy? | Contents | Depends on |
 |---|---|---|---|
 | `sf_water` | no | records, `WaterQuery` + body BVH, spectrum (JONSWAP/TMA/spreading), CPU twin (`rustfft`), buoyancy maths (pontoon caps, drag; buoyancy.md), `WaterSource`/`WaterOpticsSource` hooks; feature `bake`: `water.shore`, `water.hydro`, `water.flow`; `caustics` (U5 maths + CPU twin, no bake) | `sf_coords`, `sf_records`, `sf_terrain` (heights), `sf_wind` (`WindState`), `glam`, `rustfft`, `sf_bake` (feature) |
-| `sf_water_bevy` | thin Rust, heavy WESL | `WaterPlugin`: FFT compute, clipmap mesh, snapshot + SSPR + water draw + velocity + underwater nodes, water-level clipmap, dynamic ripples, WESL module `sf_water::sample` (surface hook, precipitation, froxels), camera medium (floaters: `sf_buoyancy_bevy`, buoyancy.md) | `sf_water`, `sf_wind_bevy`, `sf_terrain_bevy` (clipmap binding), `sf_world_bevy` (origin) |
+| `sf_water_bevy` | thin Rust, heavy WESL | `WaterPlugin`: FFT compute, clipmap mesh, snapshot + SSPR + water draw + velocity + underwater nodes, water-level clipmap, dynamic ripples, WESL module `sf_water::sample` (surface hook, precipitation; neither the module nor the level clipmap is built yet, U6 reads the camera body instead), underwater shaft froxels (U6), camera medium (floaters: `sf_buoyancy_bevy`, buoyancy.md) | `sf_water`, `sf_wind_bevy`, `sf_terrain_bevy` (clipmap binding), `sf_world_bevy` (origin) |
 
 Wide and shallow: `sf_water` is a leaf the controller, surface and AI can read without Bevy. The
 surface hook, precipitation and fog read the water-level clipmap through a WESL module and a bind
