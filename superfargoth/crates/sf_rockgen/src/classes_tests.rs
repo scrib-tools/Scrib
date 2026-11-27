@@ -21,11 +21,17 @@ const FIXTURE: [(&str, [u64; 4]); 9] = [
     ("slab", [0xd78f_5f8e_e8f5_dfad, 0x8ded_3599_492a_7bd8, 0x396b_8413_8548_aa95, 0xc1f9_ccf5_1a48_26d6]),
 ];
 
+/// The RG-9b rows ("(e) Typology"), after the recorded ones; their meshes are covered by the per-class validity
+/// tests (`tests.rs` `classes()`), not by hashes (their numbers are the look loop's to tune).
+const TYPOLOGY: [&str; 8] =
+    ["frost_block", "bomb", "column_segment", "beach_column", "soft_block", "ventifact", "river_cobble", "crust_plate"];
+
 #[test]
 fn builtin_rows_reproduce_the_recorded_hashes() {
     let table = ClassTable::builtin();
     let names: Vec<&str> = table.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, FIXTURE.map(|(n, _)| n), "built-in classes and their order");
+    assert_eq!(names[..FIXTURE.len()], FIXTURE.map(|(n, _)| n), "the recorded classes come first, in order");
+    assert_eq!(names[FIXTURE.len()..], TYPOLOGY, "then the RG-9b typology rows");
     std::thread::scope(|scope| {
         for (class, (name, hashes)) in table.iter().zip(FIXTURE) {
             scope.spawn(move || {
@@ -36,7 +42,7 @@ fn builtin_rows_reproduce_the_recorded_hashes() {
             });
         }
     });
-    let families: Vec<Family> = table.iter().map(|c| c.family).collect();
+    let families: Vec<Family> = table.iter().take(FIXTURE.len()).map(|c| c.family).collect();
     assert_eq!(families.iter().filter(|f| **f == Family::Eroded).count(), 4, "block, platy, cobble, chipped");
     assert!(families[4..].iter().all(|f| *f == Family::Sharp));
     #[allow(clippy::float_cmp)] // data values read back exactly

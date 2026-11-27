@@ -1,7 +1,7 @@
 # Rock generation (`sf_rockgen`: boulders, cliff bands, cave mouths, hero formations)
 
 Status: **spec agreed for slice RG-1** (owner approved the system 2026-11-22: procedural rocks, cliffs, caves and rock
-formations as meshes on top of the heightfield, without Houdini). Built: RG-1 (Bevy-free boulder generator), RG-3 (viewer + material; ahead of RG-2 at the owner's request, 2026-11-22). Specced, not built: RG-9 rock typology per geology unit and weathering regime (2026-11-27, "(e) Typology").
+formations as meshes on top of the heightfield, without Houdini). Built: RG-1 (Bevy-free boulder generator), RG-3 (viewer + material; ahead of RG-2 at the owner's request, 2026-11-22). RG-9 rock typology per geology unit and weathering regime (2026-11-27, "(e) Typology"): 9a, 9b, 9j built, the rest specced.
 Crates: `sf_rockgen` (Bevy-free core, this spec), `sf_rockgen_bevy` (RG-3: meshes, LODs, material; stream-in
 tasks at RG-6). Game side (rock types, texture choices, where caves open): `mw_worldgen` adapter, later. Ledger:
 `docs/ledger/worldgen.md` (rockgen lines start `RG-`). ROADMAP: Phase 4 World generation lane, line "Rock generation".
@@ -507,7 +507,7 @@ P3 and P4 need only P1. Then the WG-E3 owner check (`visual-checks/worldgen.md`)
   library placements, dropped, index build seconds and MB with and without them, library rocks per 1 km ring at three
   points. Ledger line. Frame cost (`perf ab` on `--off rocklibrary`) goes with the WG-E3 owner sitting.
 
-**Typology rows (RG-9, "(e) Typology"; specced 2026-11-27, none built).** Order: data first (9a, 9b), then the
+**Typology rows (RG-9, "(e) Typology"; specced 2026-11-27; built: 9a, 9b, 9j).** Order: data first (9a, 9b), then the
 scatter key and the adapter (9j, 9k), then parameters and recipes (9c-9g), then the cover (9h, 9i). Each new boulder
 parameter joins `library_key` (exhaustive destructuring, `library.rs:169-171`) and `TUNABLES`; its default must leave
 every existing class's `RockLods.hash` unchanged (fixture: today's 9 class hashes at seed 1-4, recorded in 9a; only
@@ -602,6 +602,13 @@ default `Guess`, `tint` >= 0; any other key must be a `rockgen.boulder.*` name, 
 one line per field, a test ties it to `TUNABLES`); `with_adapter` replaces a row by name in place (whole row) or appends.
 `CLASSES` is gone: `ClassTable::builtin()` (`&'static`, `LazyLock`); `LibraryStep::from_classes` and
 `sf_rockgen_bevy::class_params` take a `&ClassTable`. Fixture: the 9 hashes at seeds 1-4 recorded from the consts.
+
+**RG-9b (2026-11-27, ecosystems loop).** Eight rows appended to `classes.toml` after the 9 recorded ones, each written
+out whole from its parent with the "(e)" changes (`bomb`, `soft_block` light pits 0.2 x 0.04/0.05; `beach_column` rounding
+0.08, `weather_amp` 0.02; `crust_plate` `weather_amp` 0.02). Columns stand along the rock's short axis, so
+`column_segment` is a stubby 1-3 prism piece (aspect [0.5, 0.45]), not a fallen long column (a pose, later). The fixture
+test keeps the 9 hashes and checks the 8 names in order; `sf_rockgen_bevy`'s short-axis check allows a 2 % tie (`bomb`'s
+round section). Rock lab: 17 columns, slope/plateau 400 m wide, cameras `typology`, `typology_near`.
 
 **RG-9j (2026-11-27, ecosystems loop).** `scatter_species`: `[rock_regimes]` (class -> regime, classes checked
 against the file's class table, <= 255 regimes, ids = sorted names), `[rock_units."<u>".regime."<r>"]` (`RegimeOverride`:

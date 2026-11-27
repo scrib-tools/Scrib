@@ -26,13 +26,25 @@ Look for: each reads as its analogue (Bryce hoodoo, aiguille, Old Harry, Devils 
 foot, no holes or spikes; boulder columns now mix long, stubby and flat rocks (`set rockgen.boulder.aspect_spread 0` = old).
 Known: arch rib faceted; pinnacle tip and neck joints soft at `resolution_max` 128 (192 sharpens).
 
+### RG-9b: eight typology rock classes in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera typology`; built 2026-11-27 on `wt/ecosystems`)
+
+Status: awaiting owner (needs `wt/ecosystems` merged; batch with WG-E3).
+Scene: 17 class columns 22 m apart (eroded x -176..-110, sharp -88..0, typology 22..176 in the order frost_block, bomb,
+column_segment, beach_column, soft_block, ventifact, river_cobble, crust_plate); cameras `typology`, `typology_near`
+(also `eroded`, `sharp`, re-aimed); hour 9, clear. Keys Z class, R seed, X texture, I info. Numbers are Guess
+(`sf_rockgen/src/classes.toml`). Known: ventifact facets are not biased to one side; HUD class list still names the first 9.
+1. Does each new class read as its analogue (frost-shattered block, volcanic bomb, basalt column piece, surf-worn column,
+   soft tuff block, wind-cut stone, flat river cobble, lava crust plate)? (yes/no, name the ones that do not)
+2. Is any new class too close to its parent to be worth keeping (bomb/river_cobble vs cobble, soft_block/ventifact vs block)?
+3. Do all rocks sit on the ground and the widened slope, with no holes or spikes?
+
 ### RG-4: sharp rock families in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera sharp`; built 2026-11-22)
 
 Status: owner 2026-11-22: "they look amazing, excited to see more types"; edge snap **off** (`Q`, RG-3 bevels, rounded
 edges) "much better" than snapped hard edges -> flip `rockgen.boulder.edge_snap` default to false (queued slice);
 crease normals (`N`, `rockgen.boulder.crease_deg` 35) no verdict. Columnar skipped (budget bug) -> fixed 2026-11-22 (RG-4b): owner re-look 2026-11-22 "they're fine" (columnar (floor and chips now
 rounded once across the columns, LOD0 ~1.4 k triangles instead of the raw net)); snap default now off. Owner asks for parallax on rocks/terrain (queued question).
-Scene: 9 columns 22 m apart (eroded block/platy/cobble/chipped at -x; talus, jagged, columnar, scoria, slab at +x),
+Scene: one column per class 22 m apart (since RG-9b 17 columns: eroded x -176..-110, sharp -88..0, typology 22..176),
 cameras `sharp`, `sharp_near`, `eroded`. Keys N crease, Q edge snap, Z class, R seed, X texture, I info.
 Look for: flat fracture faces and crisp-reading edges on the sharp classes, scoria pits + darker tint, no holes or
 spikes, eroded family unchanged. Known: 1-9 % wrong-way LOD0 triangles on sharp classes with snap on only (0 with snap off).
