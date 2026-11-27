@@ -2,9 +2,9 @@
 
 Status: draft (2026-10-13, m6-spec). W1 `sf_water` core built (2026-10-13, m6-w1): see "As built (W1)".
 Crates (new): `sf_water` (Bevy-free: records, CPU water query, wave spectrum + CPU twin, buoyancy
-math, bake steps `water.shore`, `water.hydro`, `water.flow`, `water.caustics`, `water.pontoons`),
+math, bake steps `water.shore`, `water.hydro`, `water.flow`, `water.caustics`),
 `sf_water_bevy` (thin Rust, heavy WESL: FFT compute, surface mesh, water pass, water-level clipmap,
-reflections, underwater, dynamic ripples, floaters).
+reflections, underwater, dynamic ripples).
 Touches: `sf_physics` (a per-step force API), `sf_surface_bevy` (the surface hook learns "below water":
 caustics, wet band), `sf_atmos_bevy` (froxels gain a water medium; the water pass calls the fog
 function), `sf_precip_bevy` (ripples and splashes on water), `sf_controller` (`Swim` gets its surface
@@ -56,7 +56,7 @@ Moved to [history](archive/water-history.md#research-summary-2026-10-13).
 | Local reflections | SSR (needs deferred + depth prepass) | aqua planar cameras | **Ours: SSPR** for the water plane (built W-SSPR, "SSPR as built"), environment map and light probes as fallback |
 | Water bodies, query | none | aqua (one sea level, GPU) | **Ours** (§10 decision 4) |
 | Rivers without data | none | none (WhiteboxTools is an MIT application, not a library) | **Ours**: priority-flood + D8 in `water.hydro` (~300 lines) |
-| Buoyancy | none | none on rapier | **Ours**: pontoons over `body.cook` shapes, forces through `sf_physics` |
+| Buoyancy | none | none on rapier | **Ours**: pontoons from the body's collider, impulses through `sf_physics` (buoyancy.md) |
 | Underwater fog | `DistanceFog` (no medium) | aqua (homogeneous, no waterline closure) | **Ours**: froxel water medium + an analytic post for Low |
 
 ## Canonical technique (overview)
@@ -65,7 +65,7 @@ UE/Crest/HDRP structure, sized to Bevy:
 
 ```
 Bake:  terrain heights ─► water.shore (per tile: shore distance, openness)   water.hydro ─► water.flow
-       body.cook ─► water.pontoons          adapter WaterSource ─► WaterBody records
+       body collider ─► pontoons (attach)  adapter WaterSource ─► WaterBody records
 CPU:   WeatherFrame.wind ─► Spectrum (h0) ─► GPU upload + CPU twin (cascade 0, rustfft) at 60 Hz
        WaterQuery (bodies BVH + twin + flow) ─► buoyancy forces ─► sf_physics step
                                              ─► swim/wade, character wetness, cues, camera medium
@@ -490,33 +490,11 @@ The "Underwater (when below)" budget row below stays here; per-slice costs are i
 
 ## Buoyancy (CPU, `sf_physics`)
 
-**Model** (UE Buoyancy component, Crest floating objects): each floating body carries **pontoons**,
-spheres with a local centre and radius whose volumes sum to the body's volume. Per physics step
-(60 Hz, the same fixed step):
-- per pontoon: water sample at its centre (query, batched with `sample_many`), submerged fraction of the
-  sphere from the closed-form spherical cap, buoyant force `ρ_w·g·V_sub` along +Y (optionally tilted to
-  the surface normal for surfing on waves), drag `−c_lin·v_rel − c_quad·|v_rel|·v_rel` with
-  `v_rel = v_point − water velocity` (so flow carries things), added torque damping when submerged;
-- forces applied at the pontoon centres; the body's mass and centre of mass come from `body.cook`.
-- **Density** = `body.cook` mass / volume (adapter mass rules, physics-adapter.md). Below water
-  density bodies float, above sink with water drag and rest on the bed. Wood floats, iron sinks.
-- Accurate option for hero bodies (boats): Kerner's per-triangle hull clipping over `body.cook`'s hull
-  (hydrostatic pressure per submerged triangle + pressure drag), 0.02-0.05 ms per boat. Pontoons are
-  the default; the hull method is a per-body flag.
-
-**Pontoons bake** (`water.pontoons` over `body.cook`, feature `bake` in `sf_water`): voxelize the
-body's shape parts at `extent/12`, k-means into 1-8 clusters by size (1 for small items, 4-8 for
-boats), each sphere's radius from its cluster's volume. Stored as a separate product next to
-`body.cook` so physics doesn't depend on water.
-
-**`sf_physics` change**: `PhysicsWorld::add_force_at(id, force, point)` accumulated until the next
-`step` (rapier `add_force_at_point` with reset), and a `Floating` flag on `BodyDesc` that keeps the body
-awake while the sea state at it exceeds 1 cm amplitude (calm water lets it sleep like any body).
-`sf_water_bevy` (feature `physics`) runs the floaters system in `FixedUpdate` before the physics step.
-
-**Budget and range**: floaters simulate within the physics active ring (R0); at most 32 awake floaters
-(pontoons ≤ 8 each) ≤ 0.1 ms CPU; past the budget the farthest freeze (as physics.md's sleep rules).
-Floaters crossing an origin rebase need nothing special (`WorldPos` queries; physics rebases).
+Moved to [buoyancy.md](buoyancy.md) (2026-11-27, BY-S): spherical pontoons from the body's collider at attach (no
+bake), buoyancy + damping-ratio and quadratic drag relative to the water's velocity (flow carries floaters), a
+side-effect-free impulse path in `sf_physics`, the floaters system in `sf_buoyancy_bevy` (`FixedUpdate`, after the
+host's water step, before the physics step), a pontoon budget with farthest-freeze, corpse density at the adapter.
+The old sketch (bake, `add_force_at`) is in [archive/water-history.md](archive/water-history.md).
 
 **Characters**: not pontoon bodies. The kinematic mover's `Swim { surface }` (locomotion.md) takes
 the surface from the query; wading speed scales by immersion (adapter curve).
@@ -617,8 +595,8 @@ scheduling ≤ 0.02 ms.
 
 | Crate | Bevy? | Contents | Depends on |
 |---|---|---|---|
-| `sf_water` | no | records, `WaterQuery` + body BVH, spectrum (JONSWAP/TMA/spreading), CPU twin (`rustfft`), buoyancy math (pontoon caps, drag, hull clipping), `WaterSource`/`WaterOpticsSource` hooks; feature `bake`: `water.shore`, `water.hydro`, `water.flow`, `water.caustics`, `water.pontoons` | `sf_coords`, `sf_records`, `sf_terrain` (heights), `sf_wind` (`WindState`), `glam`, `rustfft`, `sf_bake` (feature) |
-| `sf_water_bevy` | thin Rust, heavy WESL | `WaterPlugin`: FFT compute, clipmap mesh, snapshot + SSPR + water draw + velocity + underwater nodes, water-level clipmap, dynamic ripples, WESL module `sf_water::sample` (surface hook, precipitation, froxels), camera medium; feature `physics`: floaters system | `sf_water`, `sf_wind_bevy`, `sf_terrain_bevy` (clipmap binding), `sf_world_bevy` (origin); `sf_physics_bevy` (feature) |
+| `sf_water` | no | records, `WaterQuery` + body BVH, spectrum (JONSWAP/TMA/spreading), CPU twin (`rustfft`), buoyancy maths (pontoon caps, drag; buoyancy.md), `WaterSource`/`WaterOpticsSource` hooks; feature `bake`: `water.shore`, `water.hydro`, `water.flow`, `water.caustics` | `sf_coords`, `sf_records`, `sf_terrain` (heights), `sf_wind` (`WindState`), `glam`, `rustfft`, `sf_bake` (feature) |
+| `sf_water_bevy` | thin Rust, heavy WESL | `WaterPlugin`: FFT compute, clipmap mesh, snapshot + SSPR + water draw + velocity + underwater nodes, water-level clipmap, dynamic ripples, WESL module `sf_water::sample` (surface hook, precipitation, froxels), camera medium (floaters: `sf_buoyancy_bevy`, buoyancy.md) | `sf_water`, `sf_wind_bevy`, `sf_terrain_bevy` (clipmap binding), `sf_world_bevy` (origin) |
 
 Wide and shallow: `sf_water` is a leaf the controller, surface and AI can read without Bevy. The
 surface hook, precipitation and fog read the water-level clipmap through a WESL module and a bind
@@ -632,11 +610,11 @@ group resource, not a crate dependency on the water plugin (the app wires the re
   displaced-height inversion converges in 3 iterations for steepness ≤ 0.3; origin phase: an origin
   shift leaves sampled heights bit-identical; body BVH priority; shore EDT vs brute force; priority-flood
   on synthetic basins (no sinks left, lakes kept); flow direction toward the outlet on a synthetic
-  channel, zero in a dead-end canal; pontoon k-means volumes sum to the hull volume; a box of density
+  channel, zero in a dead-end canal; buoyancy tests in buoyancy.md "Build rows"; a box of density
   500 floats at half draft ± 2 %, density 2 000 sinks; buoyancy across a physics rebase unchanged.
 - **Framework examples** (synthetic): `water_ocean` (sea states calm → storm, shore on a generated
   island, flight to the horizon), `water_bodies` (a lake above the sea, a pool, a generated river to
-  the sea), `water_float` (boxes of different densities, a hull with pontoons and with hull clipping).
+  the sea), `water_float` (boxes of different densities; buoyancy.md, no hull clipping while ships are frozen).
 - **Game scenes**: the adapter spec's WA-* checks and the M6 demo scenes (ROADMAP "M6").
 - **Perf**: `perf suite` coast views at 1440p per preset; budgets above; A/B per feature.
 
