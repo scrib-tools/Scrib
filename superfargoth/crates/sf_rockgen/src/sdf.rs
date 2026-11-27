@@ -70,6 +70,8 @@ impl Plane {
 pub struct Piece {
     pub planes: Vec<Plane>,
     pub ellipsoid: Option<Vec3>,
+    /// The ellipsoid's centre (zero: the unit frame's origin, every recipe but a clump's blobs).
+    pub centre: Vec3,
     pub hard: Vec<Plane>,
 }
 
@@ -95,7 +97,7 @@ impl Piece {
         if hard >= bound {
             return hard;
         }
-        let mut d = self.ellipsoid.map_or(f32::NEG_INFINITY, |e| ellipsoid_value(e, p));
+        let mut d = self.ellipsoid.map_or(f32::NEG_INFINITY, |e| ellipsoid_value(e, p - self.centre));
         for plane in &self.planes {
             d = smax(d, plane.value(p), rounding);
             if d >= bound {
@@ -406,9 +408,10 @@ impl Solid {
                 add(*plane);
             }
             if let Some(e) = piece.ellipsoid {
-                let g = (x / (e * e)) * (e.min_element() / (x / e).length().max(f32::MIN_POSITIVE));
+                let l = x - piece.centre;
+                let g = (l / (e * e)) * (e.min_element() / (l / e).length().max(f32::MIN_POSITIVE));
                 if let Some(n) = g.try_normalize() {
-                    let value = ellipsoid_value(e, x) / g.length();
+                    let value = ellipsoid_value(e, l) / g.length();
                     add(Plane { n, d: n.dot(x) - value });
                 }
             }

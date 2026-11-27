@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-11-27 (ecosystems loop, RG-9f): a new generated rock type, spatter: lumps of flattened lava clots welded together, shown in the rock lab (`--camera spatter`); every existing rock is unchanged.
 - 2026-11-27 (ecosystems loop, RG-9e): a new generated rock type, entablature: basalt broken into fans of thin columns that lean in different directions, shown in the rock lab (`--camera entablature`); every existing rock is unchanged.
 - 2026-11-27 (ecosystems loop, RG-9d): a new generated rock type, bedded: a layered outcrop block whose hard beds stand out as ledges over recessed soft ones, shown in the rock lab (`--camera bedded`); every existing rock is unchanged.
 - 2026-11-27 (ecosystems loop, RG-9c): a new generated rock type, tafoni: soft rock hollowed by cavities of many sizes, mostly on its sides and under overhangs, shown in the rock lab (`--camera tafoni`); every existing rock is unchanged.

@@ -304,3 +304,25 @@ weather_amp = 0.003
 weather_wavelength = 0.4
 weather_octaves = 2
 resolution = 96
+
+# RG-9f parameter class (rockgen.md "(e)"): spatter, a clump of welded, flattened lava clots.
+
+[[class]]
+name = "spatter"
+family = "sharp"
+analogue = "spatter / agglutinate (spatter cones and ramparts of Hawaiian and Strombolian vents): molten clots flattened on landing and welded into lumps"
+source = "Industry: Sumner et al. 2005, 'Spatter', J. Volcanol. Geotherm. Res. 142, U: clots flattened on landing and welded; numbers Guess over scoria (5 blobs, flatten 0.55)"
+tint = 0.5
+aspect = [0.75, 0.45]
+blobs = 5
+blob_flatten = 0.55
+blob_size_spread = 0.45
+chips = 2
+chip_depth = 0.1
+rounding = 0.03
+weather_amp = 0.03
+weather_wavelength = 0.25
+weather_octaves = 4
+pit_density = 0.35
+pit_size = 0.05
+resolution = 80

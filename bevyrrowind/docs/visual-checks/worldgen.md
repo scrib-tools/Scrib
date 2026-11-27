@@ -26,6 +26,18 @@ Look for: each reads as its analogue (Bryce hoodoo, aiguille, Old Harry, Devils 
 foot, no holes or spikes; boulder columns now mix long, stubby and flat rocks (`set rockgen.boulder.aspect_spread 0` = old).
 Known: arch rib faceted; pinnacle tip and neck joints soft at `resolution_max` 128 (192 sharpens).
 
+### RG-9f: spatter rock class in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera spatter`; built 2026-11-27 on `wt/ecosystems`)
+
+Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b-9e in the same launch).
+Scene: since RG-9f 21 class columns (eroded x -220..-154, sharp -132..-44, typology -22..132, tafoni 154, bedded 176,
+entablature 198, spatter 220; floor 480 m); camera `spatter`; hour 9, clear. Keys Z class, R seed, I info.
+Spatter = 5 flattened lava clots welded into one lump (`blobs`, `blob_flatten`, `blob_size_spread`; Guess). Compare with
+`scoria` (camera `sharp`). Reachable: the lab places one column per built-in class (`rock_lab.rs` `classes()`), and
+`classes_tests::builtin_rows_reproduce_the_recorded_hashes` asserts `spatter` is a built-in row.
+1. Do the spatter rocks read as a lump of several welded, flattened clots? (yes/no)
+2. Do they sit as one rock (no floating or separate pieces)? (yes/no)
+3. No holes, slits or spikes where two clots meet? (yes/no)
+
 ### RG-9e: entablature rock class in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera entablature`; built 2026-11-27 on `wt/ecosystems`)
 
 Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b/RG-9c/RG-9d in the same launch).

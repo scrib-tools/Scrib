@@ -278,6 +278,32 @@ pub const COLUMN_FAN_SIZE: Def<f32> = def!(float "rockgen.boulder.column_fan_siz
     .net(Net::Gameplay)
     .lifetime(Lifetime::Bake);
 
+// --- RG-9f: clump (spatter) ---
+
+pub const BLOBS: Def<u32> = def!(count "rockgen.boulder.blobs" = 0)
+    .range(0, 8)
+    .unit(Unit::Count)
+    .help("Blobs of a clump: the joint block is replaced by a union of this many flattened ellipsoids, welded clots (0 = the joint block; ignored by a column cluster)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const BLOB_FLATTEN: Def<f32> = def!(float "rockgen.boulder.blob_flatten" = 0.6)
+    .range(0.2, 1.0)
+    .unit(Unit::Ratio)
+    .help("A blob's height over its width (1 = round clots, low = pancakes flattened by landing)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const BLOB_SIZE_SPREAD: Def<f32> = def!(float "rockgen.boulder.blob_size_spread" = 0.5)
+    .range(0.2, 1.0)
+    .unit(Unit::Ratio)
+    .help("Smallest blob radius as a fraction of the largest (radii uniform in between; 1 = clots of one size)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
 pub const RESOLUTION_REF: Def<f32> = def!(float "rockgen.boulder.resolution_ref_m" = 2.0)
     .range(0.2, 40.0)
     .unit(Unit::Meters)
@@ -378,6 +404,9 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &COLUMN_FANS,
     &COLUMN_FAN_TILT,
     &COLUMN_FAN_SIZE,
+    &BLOBS,
+    &BLOB_FLATTEN,
+    &BLOB_SIZE_SPREAD,
     &RESOLUTION_REF,
     &RESOLUTION_SIZE_EXP,
     &RESOLUTION_MAX,

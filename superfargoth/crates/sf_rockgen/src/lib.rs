@@ -13,6 +13,7 @@
 pub mod bake;
 pub mod boulder;
 pub mod classes;
+mod clump;
 #[cfg(feature = "collision")]
 mod collision;
 mod columns;

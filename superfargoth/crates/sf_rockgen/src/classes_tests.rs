@@ -1,6 +1,7 @@
 //! RG-9a tests (rockgen.md Build plan "RG-9a"): exact. The built-in rows reproduce the presets that were Rust
 //! consts bit for bit (hashes recorded from those consts on 2026-11-27, before the move), and the parser rejects
-//! what an adapter file must not carry. RG-9c tests (pit law), RG-9d tests (bed bands), RG-9e tests (fans): exact.
+//! what an adapter file must not carry. RG-9c tests (pit law), RG-9d tests (bed bands), RG-9e tests (fans),
+//! RG-9f tests (clump): exact.
 
 use super::{ClassTable, FIELDS, FIELD_PREFIX, Family};
 use crate::boulder::tunables::TUNABLES;
@@ -28,7 +29,7 @@ const TYPOLOGY: [&str; 8] =
     ["frost_block", "bomb", "column_segment", "beach_column", "soft_block", "ventifact", "river_cobble", "crust_plate"];
 
 /// The parameter classes (rockgen.md "(e)": one per RG-9c-9f row once it lands), after the typology rows.
-const PARAMETER_CLASSES: [&str; 3] = ["tafoni", "bedded", "entablature"];
+const PARAMETER_CLASSES: [&str; 4] = ["tafoni", "bedded", "entablature", "spatter"];
 
 #[test]
 fn builtin_rows_reproduce_the_recorded_hashes() {
@@ -310,4 +311,61 @@ fn fan_columns_run_along_their_fan_axis() {
     assert!(entablature.column_fans >= 2 && entablature.column_fan_tilt_deg > 0.0);
     let upright = BoulderParams { column_fans: 1, ..entablature };
     assert_ne!(generate_boulder(&entablature, 1).hash, generate_boulder(&upright, 1).hash, "the class takes the fan path");
+}
+
+/// RG-9f: no blobs (whatever the flattening and spread), or blobs on a column cluster (columns win), is the mesh
+/// every recorded class had.
+#[test]
+fn no_blobs_give_the_recorded_hashes() {
+    let table = ClassTable::builtin();
+    std::thread::scope(|scope| {
+        for (name, hashes) in FIXTURE {
+            let class = table.get(name).expect("recorded class");
+            scope.spawn(move || {
+                let base = class.params(BoulderParams::default());
+                let blobs = if base.columns > 0 { 5 } else { 0 };
+                let p = BoulderParams { blobs, blob_flatten: 0.3, blob_size_spread: 0.9, ..base };
+                assert_eq!(generate_boulder(&p, 1).hash, hashes[0], "{name} seed 1, {blobs} blobs");
+            });
+        }
+    });
+}
+
+/// RG-9f, over 16 seeds: every blob after the first overlaps an earlier one (scaled distance under the sum of
+/// radii by at least the overlap), every blob lies inside the rock's box, every blob centre is inside the spatter
+/// class's solid (chips and pits included), and the class takes the clump path.
+#[test]
+fn clump_blobs_overlap_and_stay_inside() {
+    use crate::boulder::{shape_stream, unit_half};
+    use crate::clump::{ClumpSpec, clump_blobs, scaled_distance};
+    use crate::formations::{MIN_OVERLAP_CELLS, OVERLAP};
+
+    let spatter = ClassTable::builtin().get("spatter").expect("spatter row").params(BoulderParams::default()).clamped();
+    assert!(spatter.blobs >= 3 && spatter.columns == 0);
+    let spec = ClumpSpec { blobs: spatter.blobs, flatten: spatter.blob_flatten, size_spread: spatter.blob_size_spread };
+    let voxel = spatter.voxel();
+    for seed in 0..16 {
+        let half = unit_half(&spatter, seed);
+        let blobs = clump_blobs(&spec, half, voxel, &mut shape_stream(seed));
+        assert_eq!(blobs.len(), spatter.blobs as usize);
+        for (k, b) in blobs.iter().enumerate() {
+            assert!(b.axes.is_finite() && b.axes.min_element() > 0.0);
+            let far = b.centre.abs() + b.axes;
+            assert!(far.cmple(half * (1.0 + 1e-5)).all(), "seed {seed}: blob {k} {b:?} outside the box {half}");
+            if k > 0 {
+                let overlaps = blobs[..k].iter().any(|a| {
+                    let overlap = (OVERLAP * 2.0 * b.axes.x).max(MIN_OVERLAP_CELLS * voxel).min(a.axes.x + b.axes.x);
+                    scaled_distance(a, b, spec.flatten) <= a.axes.x + b.axes.x - overlap + 1e-5
+                });
+                assert!(overlaps, "seed {seed}: blob {k} touches no earlier blob");
+            }
+        }
+        let solid = boulder_solid(&spatter, seed);
+        for (k, b) in blobs.iter().enumerate() {
+            let v = solid.eval(b.centre);
+            assert!(v < 0.0, "seed {seed}: blob {k} centre {} outside the solid ({v})", b.centre);
+        }
+    }
+    let joint = BoulderParams { blobs: 0, ..spatter };
+    assert_ne!(generate_boulder(&spatter, 1).hash, generate_boulder(&joint, 1).hash, "the class takes the clump path");
 }

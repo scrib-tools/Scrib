@@ -13,6 +13,7 @@ pub mod tunables;
 use glam::Vec3;
 use sf_tunables::Def;
 
+use crate::clump::{Blob, ClumpSpec, clump_blobs, clump_pieces};
 use crate::columns::{ColumnSpec, FanSpec, column_cluster, column_fans};
 use crate::mesher::{MeshSettings, mesh_solid};
 use crate::noise::Stream;
@@ -26,8 +27,9 @@ const UNIT_LONG_AXIS: f32 = 1.0;
 /// the net (with the edge snap, vertices still go onto the hard edge).
 // tunables: const (sampling limit of the mesher, not a look value)
 const MIN_ROUNDING_CELLS: f32 = 2.0;
-/// A chip never removes more than this fraction of the block's support in its direction: past that it is a
-/// different block, not a chip (definition, not a look value: the look is `chip_depth`).
+/// A chip never removes more than this fraction of the block's support in its direction (of a clump: of any blob's
+/// support, so no blob loses its centre): past that it is a different block, not a chip (definition, not a look
+/// value: the look is `chip_depth`).
 // tunables: const (definition of a chip; the look value is chip_depth)
 const MAX_CHIP_FRACTION: f32 = 0.5;
 /// A bed's sides never move in by more than this fraction of the block's narrowest side support (definition of a
@@ -79,6 +81,9 @@ pub struct BoulderParams {
     pub column_fans: u32,
     pub column_fan_tilt_deg: f32,
     pub column_fan_size: f32,
+    pub blobs: u32,
+    pub blob_flatten: f32,
+    pub blob_size_spread: f32,
     pub resolution_ref_m: f32,
     pub resolution_size_exp: f32,
     pub resolution_max: u32,
@@ -123,6 +128,9 @@ impl Default for BoulderParams {
             column_fans: t::COLUMN_FANS.default_value(),
             column_fan_tilt_deg: t::COLUMN_FAN_TILT.default_value(),
             column_fan_size: t::COLUMN_FAN_SIZE.default_value(),
+            blobs: t::BLOBS.default_value(),
+            blob_flatten: t::BLOB_FLATTEN.default_value(),
+            blob_size_spread: t::BLOB_SIZE_SPREAD.default_value(),
             resolution_ref_m: t::RESOLUTION_REF.default_value(),
             resolution_size_exp: t::RESOLUTION_SIZE_EXP.default_value(),
             resolution_max: t::RESOLUTION_MAX.default_value(),
@@ -186,6 +194,9 @@ impl BoulderParams {
             column_fans: clamp_u(&t::COLUMN_FANS, self.column_fans),
             column_fan_tilt_deg: clamp_f(&t::COLUMN_FAN_TILT, self.column_fan_tilt_deg),
             column_fan_size: clamp_f(&t::COLUMN_FAN_SIZE, self.column_fan_size),
+            blobs: clamp_u(&t::BLOBS, self.blobs),
+            blob_flatten: clamp_f(&t::BLOB_FLATTEN, self.blob_flatten),
+            blob_size_spread: clamp_f(&t::BLOB_SIZE_SPREAD, self.blob_size_spread),
             resolution_ref_m: clamp_f(&t::RESOLUTION_REF, self.resolution_ref_m),
             resolution_size_exp: clamp_f(&t::RESOLUTION_SIZE_EXP, self.resolution_size_exp),
             resolution_max: clamp_u(&t::RESOLUTION_MAX, self.resolution_max),
@@ -249,14 +260,15 @@ pub(crate) fn unit_half(p: &BoulderParams, seed: u64) -> Vec3 {
 
 /// The boulder's solid (unit frame): a joint-set block cut by chips (`beds` ≥ 2: split into bed bands whose union
 /// the chips cut once), or a column cluster (`columns` > 0; `column_fans` ≥ 2 at a tilt: an entablature of tilted
-/// fans, `columns::column_fans`) whose union is cut by the chips and its floor once ([`Solid::with_cap`]); then pits and
-/// weathering.
+/// fans, `columns::column_fans`) whose union is cut by the chips and its floor once ([`Solid::with_cap`]), or (`blobs`
+/// > 0, no columns) a clump of flattened ellipsoids (`clump`) whose union the chips cut once; then pits and weathering.
 pub fn boulder_solid(params: &BoulderParams, seed: u64) -> Solid {
     let p = params.clamped();
     let voxel = p.voxel();
     let mut rng = shape_stream(seed);
     let half = unit_half(&p, seed);
 
+    let mut blobs: Vec<Blob> = Vec::new();
     let (mut pieces, mut cap, reach, ellipsoid) = if p.columns > 0 {
         let spec = ColumnSpec {
             count: p.columns,
@@ -274,6 +286,11 @@ pub fn boulder_solid(params: &BoulderParams, seed: u64) -> Solid {
             column_cluster(&spec, half, voxel, &mut rng)
         };
         (pieces, cap, reach, reach)
+    } else if p.blobs > 0 {
+        let spec = ClumpSpec { blobs: p.blobs, flatten: p.blob_flatten, size_spread: p.blob_size_spread };
+        blobs = clump_blobs(&spec, half, voxel, &mut rng);
+        let (pieces, reach) = clump_pieces(&blobs);
+        (pieces, Vec::new(), reach, reach)
     } else {
         let (block, reach) = joint_block(&p, half, &mut rng);
         let ellipsoid = block.ellipsoid.unwrap_or(reach);
@@ -285,18 +302,27 @@ pub fn boulder_solid(params: &BoulderParams, seed: u64) -> Solid {
         };
         (pieces, Vec::new(), reach, ellipsoid)
     };
-    // A block's chips are its own planes; a cluster's (columns, beds) cut the union once (rounded across it).
-    let shared_chips = p.columns > 0 || pieces.len() > 1;
+    // A block's chips are its own planes; a cluster's (columns, beds, blobs) cut the union once (rounded across it).
+    let shared_chips = p.columns > 0 || p.blobs > 0 || pieces.len() > 1;
     for _ in 0..p.chips {
         // Toward a random corner, weighted so the cut is symmetric relative to the extents.
         let corner = Vec3::new(sign(rng.signed()), sign(rng.signed()), sign(rng.signed()));
         let n = (corner / half * half.min_element() + rng.direction() * p.chip_spread).normalize_or(corner);
         let support_box = (half * n.abs()).element_sum();
         let support_ell = (ellipsoid * n).length();
-        let support = support_box.min(support_ell);
+        // A clump's support is its blobs' union's (exact for ellipsoids: c . n + |a * n|), and the chip keeps at
+        // least 1 - MAX_CHIP_FRACTION of every blob's own support beyond its centre.
+        let blob_support = |b: &Blob, keep: f32| b.centre.dot(n) + keep * (b.axes * n).length();
+        let (support, floor) = if blobs.is_empty() {
+            let support = support_box.min(support_ell);
+            (support, (1.0 - MAX_CHIP_FRACTION) * support)
+        } else {
+            let most = |keep: f32| blobs.iter().map(|b| blob_support(b, keep)).fold(f32::NEG_INFINITY, f32::max);
+            (most(1.0), most(1.0 - MAX_CHIP_FRACTION))
+        };
         // √u: deep cuts as likely as shallow ones per unit of removed area.
         let depth = p.chip_depth * UNIT_LONG_AXIS * rng.unit().sqrt();
-        let chip = Plane { n, d: (support - depth).max((1.0 - MAX_CHIP_FRACTION) * support) };
+        let chip = Plane { n, d: (support - depth).max(floor) };
         if shared_chips {
             cap.push(chip);
         } else {
@@ -348,7 +374,7 @@ pub(crate) fn joint_block(p: &BoulderParams, half: Vec3, rng: &mut Stream) -> (P
         }
         solid_reach[k] = solid_reach[k].min(face_reach);
     }
-    (Piece { planes, ellipsoid: Some(ellipsoid), hard: Vec::new() }, solid_reach)
+    (Piece { planes, ellipsoid: Some(ellipsoid), centre: Vec3::ZERO, hard: Vec::new() }, solid_reach)
 }
 
 /// How many of [`joint_block`]'s planes, from the first, are the short-axis (z, bedding) family: it pushes that

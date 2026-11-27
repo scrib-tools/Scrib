@@ -32,9 +32,9 @@ const SHAPE_STREAM: u64 = 0x5a4e_0101;
 /// Neighbouring pieces overlap by this fraction of a band or segment (at least [`MIN_OVERLAP_CELLS`]): two
 /// rounded pieces meeting on one face would leave a slit along it, which folds the net.
 // tunables: const (definition: the union's seam closure, not a look value)
-const OVERLAP: f32 = 0.15;
+pub(crate) const OVERLAP: f32 = 0.15;
 // tunables: const (sampling limit of the mesher)
-const MIN_OVERLAP_CELLS: f32 = 3.0;
+pub(crate) const MIN_OVERLAP_CELLS: f32 = 3.0;
 /// The sampled field's rounding never goes below this many cells (as the boulder's).
 // tunables: const (sampling limit of the mesher, not a look value)
 const MIN_ROUNDING_CELLS: f32 = 2.0;
@@ -441,6 +441,7 @@ fn arch(a: &Arch, voxel: f32, rng: &mut Stream) -> Parts {
                 plane(Vec3::new(0.0, -1.0, 0.1 * rng.signed()), Vec3::new(0.0, wobble - t, c.z)),
             ],
             ellipsoid: None,
+            centre: Vec3::ZERO,
             hard: Vec::new(),
         };
         reach.y = reach.y.max(wobble.abs() + t * 1.2);
@@ -473,6 +474,7 @@ fn arch(a: &Arch, voxel: f32, rng: &mut Stream) -> Parts {
                     Plane { n: Vec3::NEG_Z, d: -ground },
                 ],
                 ellipsoid: None,
+                centre: Vec3::ZERO,
                 hard: Vec::new(),
             });
             reach.x = reach.x.max(0.5 + flare);

@@ -207,6 +207,7 @@ pub(crate) fn column_fans(spec: &ColumnSpec, fan: &FanSpec, half: Vec3, voxel: f
             .map(|p| Piece {
                 planes: p.planes.iter().map(moved).collect(),
                 ellipsoid: None,
+                centre: Vec3::ZERO,
                 hard: p.hard.iter().map(moved).collect(),
             })
             .collect();
