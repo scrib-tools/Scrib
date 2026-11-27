@@ -300,22 +300,32 @@ Known: the climate makes most of Bitter Coast (76 %) and Ascadian Isles (84 %) s
 4. Is there understorey in gaps and at edges, thinner under closed canopy?
 5. Does Grazelands read as open land with scattered trees, not a thin spray?
 
-### WG-E3: scatter v2 rocks on x10s (built 2026-11-27 on `wt/ecosystems`, rows E3a-E3m + RG-P1..P6; specs `worldgen-scatter.md` Rocks, `rockgen.md` "(f)")
+### WG-E3: scatter v2 rocks on x10s (built 2026-11-27 on `wt/ecosystems`, rows E3a-E3m + RG-P1..P6 + RG-9a-g, RG-9k; specs `worldgen-scatter.md` Rocks, `rockgen.md` "(e)", "(f)")
 Status: **awaiting owner** (launch after `wt/ecosystems` merges to main and `bevyrrowind bake` has written the rockgen
-libraries; log `worldgen rocks library: N classes baked`). Arm: the WG-E2 folder `x10hs-b2w-e2` (its `scatter/` product
+libraries; log `worldgen rocks library: 21 classes baked`). RG-9k changed the scatter inputs, so the arm's first load
+reruns the passes and rewrites `scatter/` (~5-9 min, once). Arm: the WG-E2 folder `x10hs-b2w-e2` (its `scatter/` product
 serves both checks). It has no `geology/` product: no placed fault scarps, talus only from faces >= 50 deg, each region's
-largest unit share (West Gash capped sediment, Red Mountain basalt flow). Pack rock models and library rocks mix at the
-default `scatter.rock.pack_model_share` 0.5. Library rocks are solid (RG-P5b: their convex hull; walk into one to feel it, not a question).
+largest unit share (West Gash capped sediment, Red Mountain basalt flow); its climate product sets each rock's weathering
+regime (frost, arid, semi-arid, temperate, wet: RG-9k). Pack rock models and library rocks mix at the default
+`scatter.rock.pack_model_share` 0.5. Library rocks are solid (RG-P5b: their convex hull; walk into one to feel it, not a question).
+Reachable (`mw_worldgen` `tests_rocks_x10.rs` `rock_placements_on_x10s`, release, `SCRIB_X10S` = this arm,
+`SCRIB_X10S_GEOLOGY=none`): 10,509 library rocks, 0 dropped, 18 of 21 classes; chipped, soft_block and tafoni have no
+placement here (tuff is no region's largest unit without geology: they are the rock lab's RG-9b/c checks).
 Launch: `owner_launch.sh view "world:C:/cargo-target/scrib/worldgen/x10hs-b2w-e2" --hour 12 --camera -2950,+20,-1300,-2700,+5,-1050`
-(West Gash: foot of a steep face, its talus). Other places (`--camera`): densest library-rock km2 (RG-P6)
-`-2650,+25,-2650,-2500,+3,-2500`; Red Mountain basalt face `1680,+20,-5600,1760,+5,-5900`; Grazelands open ground
-`13000,+15,-18500,13149,+2,-18635`; West Gash road beside steep ground `-2281,+6,-4693,-2044,+2,-4128`.
+(West Gash: foot of a steep face, its talus). Other places (`--camera`): densest library-rock km2 (slab, 28 rocks)
+`12350,+25,-10650,12500,+3,-10500`; Red Mountain basalt face `1680,+20,-5600,1760,+5,-5900`; Grazelands open ground
+`13000,+15,-18500,13149,+2,-18635`; West Gash road beside steep ground `-2281,+6,-4693,-2044,+2,-4128`. Each class's
+densest km2 (question 4): bedded `-6650,+25,-10650,-6500,+3,-10500`; entablature `-21650,+25,-28650,-21500,+3,-28500`;
+ventifact (arid) `12350,+25,-12650,12500,+3,-12500`; columnar `21350,+25,2350,21500,+3,2500`; beach_column
+`17350,+25,-9650,17500,+3,-9500`; river_cobble `2350,+25,4350,2500,+3,4500`; frost_block (25 on the map)
+`5350,+25,-12650,5500,+3,-12500`. A km2 holds 3-14 of its class: look around, not only at the centre.
 Not in this check: comparing pack models against generated rocks (share and `--off rocklibrary` are restart-only; a live
-toggle comes first if question 5 is no).
+toggle comes first if question 5 is no); moss, lichen and cover colours (RG-9h, RG-9i: after this check).
 1. Do rocks show a clear spread of sizes, many small and few big, not one size?
-2. Below steep faces, do rocks gather in a fan that thins away from the foot, rather than a spray?
-3. On the Red Mountain face, do the big blocks have smaller debris around them?
-4. Do rocks sit in the ground (partly buried, tilted with the slope), with none on the road or in water?
+2. Below steep faces and around big blocks, does debris gather close and thin away (a fan), rather than a spray?
+3. Do rocks sit in the ground (partly buried, tilted with the slope), with none on the road or in water?
+4. At the class cameras, do the rocks of each place read as their own kind of stone (layered beds, column clusters,
+   wind-cut stones), not one shape everywhere?
 5. Do the source game's rock models and the generated rocks sit together without one kind looking out of place?
 
 ### WG-P-look: generated wilderness sites (planned 2026-11-26, after WG-P3b; spec `sites.md`)

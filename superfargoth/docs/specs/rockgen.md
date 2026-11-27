@@ -705,6 +705,11 @@ placed (0 dropped), 128 variants (16 x 8 classes; block 2,970 ... talus 75); ind
 page, +1.0 MB (18.4 -> 19.4), build +0.00 s; at most 22 per km2 (1,352 km2 occupied), 23-41 within 1 km of the densest,
 p90 and p50 km2. Frame cost goes with the WG-E3 sitting.
 
+**WG-E3 refresh after RG-9k (2026-11-27).** `rock_placements_on_x10s` gains `SCRIB_X10S_GEOLOGY=none` (no geology
+product, as the WG-E3 arm) and per class its densest km2, plus the built-in classes never placed. On `x10hs-b2w-e2`:
+10,509 library rocks of 17,197 budgeted, 0 dropped, 283 variants, 18 of 21 classes (columnar 2,066 ... frost_block 25;
+chipped, soft_block, tafoni none: tuff is no region's largest unit); scatter 515 s under queue load. WG-E3 cameras per class.
+
 **RG-P5b (2026-11-27).** `ROCK_LIBRARY` is in `MOVER_SOLID`. `mw_walkers_bevy` `physics_rocks.rs` (a `#[path]` module of
 `physics.rs`): `rock_shapes(inner, libs)` answers `parse_model_id` ids with the variant hull as a `CollisionMesh` in the
 spawner's axes ((x, y, z) -> (x, z, -y), `SurfaceId::DEFAULT`); other ids go to `inner`; no hull / variant / class =
