@@ -332,6 +332,13 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
   dock. Reachability first (CONTRIBUTING loop rule): a headless test over the real cell (records present, else skip)
   that the water query swims the player at the scene's water point and the context probe finds a `Mantle` obstacle in
   the climb-out band at the dock; the entry names that test.
+  - *As built, SW-11a (2026-11-28):* two ignored real-install tests. `mw_exterior_bevy/src/swim_reach_tests.rs`
+    `seyda_neen_docks_are_swimmable_and_climbable`: the 9 cells about Seyda Neen with the game's `collision.cook`
+    shapes, real `LAND` heights, the sea at 0, the swim rule on `fSwimHeightScale` 0.9 (start a swim on the bed, stay
+    afloat at the float depth) and the `ObstacleAhead` probe in 16 headings around the 12 `ex_de_docks_*` placements:
+    ~53 climb-out-band `Mantle`s; best lip +0.42 m over the sea at `ex_de_docks_center`, feet (-126.8, -1.35, 1051.8),
+    heading (0.92, -0.38) (WA-18's camera). `mw_effects/tests/real_install.rs` `swimming_potions_reach_their_magnitude_stats`:
+    `p_water_breathing_s`, `p_swift_swim_b/c/e/q` map onto the `waterbreathing` / `swiftswim` stats.
 - **SW-12** Swift Swim, `mw_environment_bevy/src/swim.rs`: per body `swim_speed_scale = move.swim.speed_scale x (1 +
   0.01 x SwiftSwim magnitude)` (OpenMW `actor.hpp:28-34`), written only on change. Test: magnitude 50 -> 1.5 x the
   base scale; effect gone -> base.

@@ -26,6 +26,8 @@ pub mod phase;
 mod shelter_casters;
 #[cfg(test)]
 mod sit_repro_tests;
+#[cfg(test)]
+mod swim_reach_tests;
 mod trails;
 pub mod worldgen;
 pub mod worldgen_roads;
