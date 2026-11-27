@@ -280,6 +280,15 @@ maths. Owner looks register in `bevyrrowind/docs/visual-checks/water.md`.
   straight FL-5a ribbon, 40 m wide, harness `app_on::<W>`): a 400 kg/m3 1 m crate at rest in a 1 m/s river reaches
   vx 0.992 m/s after 10 s (8.25 m downstream, 0 cross-flow); at flow 0 it drifts 0 m. The default
   `buoyancy.drag.linear_per_s` 1.0 couples drift to the flow within the spec's 10 %: no change.
+- **BY-6** (2026-11-27) `mw_environment_bevy/src/float.rs`, added by `water::add` when `Physics` exists: `impl
+  FloatWater for Water`, `BuoyancySystems::Apply` after `water::step`; `attach` (FixedUpdate, after the step) gives
+  each body with a `Woke` this frame, in a worldspace the CPU query has water for (the exterior only), a `Floater`:
+  items on their `ItemPivot` at `item_density` (record weight x 0.5 kg over the pontoon volume, weightless 400 kg/m3:
+  the unclamped mass), other `PhysicsBody` entities (dev balls) at `None`. Record weights come from `FloatItemsHook`
+  around the `Dynamic` and `Light` spawners (`ItemRecords` from `WaterInputs`). Tests `float_tests.rs` (4; shapes
+  cooked by `fit_render`, the bake's path for items without authored collision, as real cooked shapes need the
+  install): weightless 0.6 m crate rho 400, share 0.388; 90 kg barrel (simulated 60) rho 397.9, share 0.388; anvil on
+  the bed; never-woken sunk crate unmoved and asleep; dev ball floats; no floaters in a worldspace without water.
 
 ## Review (BY-V, 2026-11-27)
 

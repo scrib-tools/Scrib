@@ -80,6 +80,13 @@ movers (pure-swimmer creature scaffold, noclip) are skipped. Not built: dive, br
 parameter (ROADMAP 3.6). Guide rivers are wade-deep: their surface lies ~0.6 m above uncarved 18 m ground (no bed
 yet), so swimming happens in the sea, lakes and pools.
 
+**Floating (buoyancy BY-6, `mw_environment_bevy/src/float.rs`; spec `superfargoth/docs/specs/buoyancy.md`).** The
+game runs `sf_buoyancy_bevy::BuoyancyPlugin<Water>` after the water step. Every dynamic body that wakes in a worldspace
+the CPU query has water for (the exterior; interior pools are not in it) gets a `Floater`: items at the adapter's
+density from the record weight (`item_density`: weight x 0.5 kg over the body volume, weightless 400 kg/m3, never the
+0.2-60 kg simulated clamp), other bodies (dev balls `V`) at mass over volume. Items that never woke stay where they were
+placed, even under water. Switch `buoyancy.enabled`.
+
 ## Bevy features used
 
 `MaterialPlugin` for both materials, batched indirect draws and per-view culling for patches (see

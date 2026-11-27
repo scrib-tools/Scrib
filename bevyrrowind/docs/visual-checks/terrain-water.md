@@ -212,3 +212,16 @@ History: 2026-11-26 FAIL on the first build: "none of that no. rivers are still 
 Causes (`.sessions/out/worldgen-9-wa16-diagnosis.md`): the swim system only moved NPC `Mover`s, the player's
 `ActionBody` never (fixed); the old camera ("Odai 2.0 reach", `x10s-b2w`) is a sea-level arm with no guide river within
 2.4 km; guide rivers lie 0.6 m above uncarved ground (bed carve: ROADMAP `[p]` "generated rivers refactor").
+
+### WA-17: Things float on the sea (buoyancy BY-6; `scene wa-seyda-noon`)
+
+Status: awaiting owner (built 2026-11-27, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-seyda-noon` (Seyda Neen coast, noon; free camera over the sea).
+Do: press V a few times toward the water: each throws a 3 kg ball (density ~410 kg/m3) that lands in the sea. Watch them
+for half a minute. Optional: grab a light item with the left mouse, throw it in with V.
+Yes/no: (1) do the balls float, riding up and down with the waves, about half under? (2) is the motion smooth, with no
+shaking, popping or sudden spins? (3) do they drift only slowly (no skating away)?
+Reachable: `mw_environment_bevy` `float_tests` (`a_thrown_ball_floats_at_its_mass`: the `throw_ball` body gets a floater
+and floats; items at their record density). Not proven headless: the real sea at this camera and the item carry path
+(need the install). A/B: dev tunables panel `buoyancy.enabled` off = they sink.
+Bad: balls sinking or sitting on top of the water, jitter on the waves, items in the sea that never moved now floating.

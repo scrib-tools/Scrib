@@ -103,6 +103,8 @@ pub struct WaterInputs {
     guide: Option<sf_worldgen::water::GuideWater>,
     /// The `fSwimHeightScale` game setting, when the records have it (`swim.enter_fraction`, FL-5c2).
     swim_height_scale: Option<f32>,
+    /// Item record weights, for floating items' density (`float`, buoyancy BY-6).
+    items: mw_physics::ItemRecords,
 }
 
 impl WaterInputs {
@@ -124,17 +126,18 @@ impl WaterInputs {
             Some(GameSettingValue::Float(v)) => Some(*v),
             _ => None,
         };
+        let items = mw_physics::ItemRecords::new(db);
         let lands: Vec<((i32, i32), Vec<f32>)> = db.iter::<Landscape>().map(|(_, l)| (l.grid, mw_world::terrain::LandData::decode(l).heights)).collect();
         let regions: HashMap<(i32, i32), String> =
             db.iter::<Cell>().filter(|(_, c)| !c.is_interior()).filter_map(|(_, c)| Some((c.data.grid, c.region.clone()?))).collect();
         let Some(bounds) = mw_water::cell_bounds(lands.iter().map(|(g, _)| *g).chain(regions.keys().copied())) else {
-            return Self { swim_height_scale, ..Self::default() };
+            return Self { swim_height_scale, items, ..Self::default() };
         };
         let mask = mw_water::wet_mask(bounds, lands.iter().map(|(g, h)| (*g, h.as_slice())));
         // No openness until the shore bake: swamp regions start with their open-water record.
         let map = mw_water::optics_map(bounds, |x, y| regions.get(&(x, y)).cloned(), |_, _| None, 0.0);
         info!("water: wet mask {}x{} ({} LAND cells), regions {}x{} in {:.2} s", mask.width, mask.height, lands.len(), map.width, map.height, t.elapsed().as_secs_f32());
-        Self { mask: Some(mask), regions: Some(map), cells: Some((bounds, regions)), guide: None, swim_height_scale }
+        Self { mask: Some(mask), regions: Some(map), cells: Some((bounds, regions)), guide: None, swim_height_scale, items }
     }
 }
 
@@ -348,6 +351,7 @@ pub fn add(
         .insert_resource(Water { world, time: 0.0 })
         .add_systems(FixedUpdate, step.before(sf_physics_bevy::PhysicsSystems::Step));
     crate::swim::add(app, inputs.swim_height_scale);
+    crate::float::add(app, inputs.items);
     app
         .add_systems(Update, (spawn_ocean, mark_camera, bed, shore_done, pools))
         .add_systems(PostUpdate, sync.after(TerrainSystems::Update).before(WaterSystems::Drive))

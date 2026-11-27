@@ -2,6 +2,7 @@
 //! the weather records, CLI and live control (`weather`), Masser, Secunda and the sun disk
 //! (`night_sky`), and the view's render settings (`render`: ray tracing, upscaling, shadows).
 
+pub mod float;
 pub mod night_sky;
 pub mod quality_tunables;
 pub mod render;

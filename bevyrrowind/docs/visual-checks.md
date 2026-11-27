@@ -82,8 +82,9 @@ shows a bug that's already understood; confirm the bug or skip).
 
 One line per open ID: `ID | status | file | title`. Entries live in [`visual-checks/`](visual-checks/); closed ones in [`archive/visual-checks-closed.md`](archive/visual-checks-closed.md). Add a new entry to the right system file and a line here.
 
-### Awaiting owner (64)
+### Awaiting owner (65)
 PH-17 | awaiting owner | [physics](visual-checks/physics.md) | movement + carry feel after physics-before-movers reorder (IN11b), Seyda Neen day (2026-11-25)
+WA-17 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Things float on the sea (buoyancy BY-6): `scene wa-seyda-noon`, throw dev balls with V into the sea; they float half under, ride the waves smoothly, drift slowly; A/B `buoyancy.enabled` (2026-11-27)
 GC-2 | owner 2026-11-23: sparse, half buried, little sway; fixed (z offset, density, bend), awaiting owner | [groundcover](visual-checks/groundcover.md) | vanilla grass and ferns scattered from land textures, scenes `gc-ascadian`, `gc-grazelands`, `gc-bittercoast`, A/B `--off groundcover` (2026-11-22)
 GC-M2 | awaiting owner (owner look 2) | [groundcover](visual-checks/groundcover.md) | mesh plants: per-clump sway, tip flutter, visible gust fronts, scenes `gc-ascadian`, `gc-grazelands` (2026-11-23)
 GC-3 | owner 2026-11-23: carpet good, could be denser (density from industry standard) | [groundcover](visual-checks/groundcover.md) | grass blades carpet (`bevy_grass`), scene `gc-blades` (2026-11-23)

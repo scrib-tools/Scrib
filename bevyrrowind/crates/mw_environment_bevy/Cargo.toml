@@ -39,6 +39,8 @@ mw_game_core.workspace = true
 mw_install.workspace = true
 # The builtin mod's records (`sf.tunable` values, graphics presets) for apps without a profile.
 mw_mods.workspace = true
+# Item record weights for floating items' density (`float`, buoyancy BY-6); Bevy-free, already in the app's graph.
+mw_physics.workspace = true
 mw_water.workspace = true
 mw_weather.workspace = true
 mw_world.workspace = true
@@ -48,6 +50,8 @@ serde = { workspace = true, optional = true }
 sf_action_bevy.workspace = true
 sf_atmos_bevy.workspace = true
 sf_audio.workspace = true
+# Floaters over the game's water (`float`, buoyancy BY-6).
+sf_buoyancy_bevy.workspace = true
 sf_character_bevy.workspace = true
 # Movers the water makes swim and carries (`swim`, FL-5c); already in the app's graph.
 sf_controller_bevy.workspace = true
