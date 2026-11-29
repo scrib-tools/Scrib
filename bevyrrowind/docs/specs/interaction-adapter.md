@@ -82,222 +82,7 @@ placements, 97 % at scale 1.00. Measured bands: seat 0.14 / 0.48 / 0.54 / 0.64 m
   the static scene. Only moving or breaking a static promotes it (static-scene.md §1).
 - IN32's test: exact defs on synthetic records; def counts per kind printed on the install.
 
-### As built (IN32a, 2026-11-26)
-
-Bevy-free crate `bevyrrowind/crates/mw_interaction` (21 exact tests), nothing wired yet:
-- `furniture.rs`: `Kind`, `classify` (the one definition; `mw_bake::census` re-exports them since IN32b2).
-- `defs.rs`: `def_for(base, kind, &Measured { center, footprint, top, front: Facing }, &FurnitureParams)`. Slot frame =
-  root on the floor, +Z the way the user faces; `band` = `top`. Seat: places of `bench_seat_m` across the front, plus
-  the places between them for 2-5 places (slot `k` has mask bits `k - 1`, `k`), Front entrance (`seat.chair` /
-  `seat.bench`). Bed (frame fixed in IN32b1, anim contract AN25): `lie` (`bed.lie`) with +Z to the head
-  (`Measured::head`), body along +Z, entrances Left and Right (the lier's own sides, right = `Y x head`), plus one edge
-  `sit` (`seat.bed_edge`) per long side facing out (Front entrance); all three share bit 0. Table (4
-  edges) / counter (front, back): `lean` stations per `counter_spacing_m`, facing the top, entered from Back, `reach` to
-  the centre line (`counter.table` / `counter.bar`). Shelf, degenerate shapes, `sit` off: `None`.
-- `activation.rs`: `ROWS` (record class, condition, verb tag, prompt, default action, Classic, switch, availability);
-  `primary`/`offered` give today's `activatable` prompts exactly (tested), plus furniture sit/lie/lean; unbuilt actions
-  (search, pickpocket, creature talk, swing, bash, snuff/relight, sleep, browse) are `NotYet(<slice>)`, never offered.
-- `tunables.rs`: `mw.rules.interaction.sit` (bool) and `mw.interact.{bench_seat_m, approach_m, edge_seat_inset_m,
-  counter_spacing_m, counter_stand_m}` (`Guess`), read through `FurnitureParams`.
-- Left: IN32b (split: IN32b1 measuring as pure code, below; IN32b2 the bake calls it and prints def counts per kind
-  on the install); IN32c, the shell registers `TUNABLES`, indexes defs and registers the offered rows as default
-  verbs (replacing `activatable`'s verb strings). Hand IK targets and adverts are not set yet.
-
-### As built (IN32b1, 2026-11-26)
-
-`mw_interaction::measure(kind, &[[Vec3; 3]], top, &MeasureParams) -> Option<Measured>` (`measure.rs`, 30 crate tests).
-IN32b2's bake calls it once per base record with the census triangles (collision first, render fallback, the same soup
-`census::shape` reads) and `Shape::top_below(kind.cap())`, then `def_for`. Model frame, engine axes, Y up, floor = the
-lowest point; `center`/`footprint` = the x/z bounds of all triangles. Triangles are clipped exactly against the
-measuring planes (area-weighted, so density and long panels don't bias). Rules (thresholds `mw.interact.measure.*`,
-`Guess`, lifetime `Bake`):
-- **Seat front** = away from the backrest: the area above `top + backrest_above_m` (0.2 m), if at least
-  `upright_min_area` (0.1) of the footprint area, whose centroid is at least `backrest_offset` (0.3) of the half
-  footprint off-centre (larger of x, z); symmetric arms cancel. **Fallback** (stools, backless benches, a centred
-  post): aspect >= `bench_aspect` (1.5) faces the + side of the short axis, else +Z.
-- **Bed head** = the end zone (outer `bed_end_share`, 0.25, of the long axis) holding at least `head_share` (0.6) of
-  the area above `top + headboard_above_m` (0.15 m) in both zones, that area >= `upright_min_area` of the footprint.
-  **Fallback** (bedrolls, hammocks, equal posts): + end of the long axis. `front` = `head` for beds.
-- **Table, counter, shelf front** = + side of the short axis (def stations use both long sides / all edges, so the
-  sign is not measured). `head` = `front` for every non-bed kind. Square footprints count as long along x.
-- `None`: no triangles, any non-finite point, zero extent in x or z, top not positive finite.
-- Floor offset: closed in IN32b2 (below).
-
-### As built (IN32b2, 2026-11-26)
-
-Bake step `mw.interact.defs` (`bevyrrowind/crates/mw_bake/src/interact.rs`, version 1, one product, subject
-`furniture`), run by `bevyrrowind bake` after the navmeshes; nothing registered at runtime (IN32c reads it with
-`decode_interact_defs`). The census now `pub use`s `mw_interaction::furniture::{Kind, classify}` and shares two
-helpers: `furniture_records(db)` (the census record scan) and `model_soups(nif)` (collision + render triangles).
-- Per census base record: census top (`Shape::top_below(kind.cap())`) on the collision soup, else the render soup;
-  that soup and top to `measure()`, then `def_for` with the `FurnitureParams` defaults. Shelves, records without
-  a usable top or a loadable model: no def (counted). Product = `InteractDefs { defs (sorted by base RecordId),
-  counts per kind, failed models }`, postcard.
-- Plan parameters: the record list (`id kind model` lines) and both parameter sets (`Debug`); every model is a
-  tracked file read, so a mod editing a furniture record or its mesh re-bakes the defs.
-- **Floor offset rule:** `Measured::floor` = the measured soup's lowest y (model frame); `def_for` stands every slot
-  root and approach point at that y (`band` stays the height above it). Vanilla furniture is authored centred, not
-  floor-rooted: 133 of 143 measured records (every table, counter and bed, 30 of 31 seats) sit 0.18-1.34 m above
-  their floor (beds ~0.45, `pr` beds 0.65, bunks 1.0, bars 0.47); without the offset every slot would float.
-- `Measured::basis` records which rule set the facing (`Upright` = backrest/headboard found, `LongSide`, `PlusZ`,
-  `LongEnd`); the bake report counts it.
-- **On the install** (vanilla + expansions, `tests/interact_real_install.rs`, measurement): seat 32 records, 31 defs,
-  83 slots (backrest 10, long-side fallback 12, +Z fallback 9, 1 unmeasured, 6 on render geometry); table 28 / 28 /
-  266 slots; counter 12 / 12 / 24; bed 46 / 46 / 138 (headboard 12, long-end fallback 34, 6 render); shelf 28 records,
-  no defs; 0 models failed. Open: 34 of 46 beds take the head fallback (a head at the foot is possible; the owner
-  check in IN32c shows it); 266 table stations (~9.5 per table) may want a coarser `counter_spacing_m`.
-
-### As built (IN32c1 + IN32c0, 2026-11-26)
-
-New thin crate `bevyrrowind/crates/mw_interaction_bevy` (`add(app, store, manifest)`, called by `mw_exterior_bevy`
-after the player; registers `mw_interaction::TUNABLES` and `sf_interaction_bevy::InteractionPlugin`).
-- **Defs:** `mw.interact.defs` decoded once at startup into `FurnitureDefs` (base `RecordId` -> `Arc<InteractableDef>`);
-  missing or undecodable: one warning, no defs, the game runs as before. Log `interact: N furniture defs loaded (S slots)`.
-- **Index:** `FurnitureHook` wraps the STAT/ACTI/CONT spawners: R0 activation of a def'd base writes
-  `IndexChange::Insert` (placement world frame, scale ignored; owner = cell entity) while `mw.rules.interaction.sit` is
-  on, deactivation or discard `IndexChange::unload`; `ResidentFurniture` makes the switch live (off removes, on
-  re-inserts). Log once per cell: `interact: indexed M furniture placements in <ws> (x, y, z)`. The index has no
-  worldspace key (one worldspace resident at a time).
-- **Player:** `InteractionUser` (live `priority_player`, no tags) on `PlayerBody`; `sf_action::SEAT_RULES` in the
-  player's rules. `mw_player_bevy::Focus::hit` (the ray's first hit in reach, activatable or not) is the single
-  `FocusCandidates` entry per fixed tick (score `1/(1+d)`, `held: false`: no hold list yet). Each Use press (or
-  `--activate`) is latched in `UsePresses` (`mw_scripts_bevy::activate`) and becomes exactly one
-  `FocusState::command` between `InteractionSystems::Focus` and `::Activate` (none lost on a zero-tick frame, none
-  doubled on two). Def-less targets: `verb: None` as before. Prompt: a pose verb shows verb-only from the rows
-  (Sit / Lie down / Lean), anything else keeps `activatable`'s name + verb.
-- **Class verb (IN32c0):** a def'd census `CONT`/`ACTI` keeps its class's primary use (`class_verb`: open / use) as a
-  slotless verb at `CLASS_VERB_PRIORITY` 1, above every pose verb (0), so its best verb and prompt are unchanged; its
-  pose verbs follow (hold list later). Install: ACTI 55 defs (use kept), CONT 0.
-- **Seat families (IN32c0, anim contract `<family>[.<style>].b<band cm>.{enter.<side>, loop, loop.fidget,
-  exit.<side>}`, provisional until ANIM-9):** top under `mw.interact.floor_seat_band_m` (0.3 m, Guess, strict) ->
-  `seat.floor` (wins); else one place with a backrest (`Basis::Upright`) `seat.chair`, one without `seat.stool`, more
-  `seat.bench`. Bake `mw.interact.defs` v2 (report counts CONT/ACTI defs).
-- Still default handlers on `ActivationOutcome` (IN32c2 moves them to `UseApproved`). The player's sit is refused
-  (`NoRootPath`) until the slot table has the `interact.sit.*` clips (anim AN26c reads `SeatClips`).
-- Open: ACTI placements are not in `ScriptPlacements` (`mw_scripts_bevy` hook skips ACTIVATOR), so an activator is
-  never focused (pre-existing; its 55 furniture defs are indexed but unreachable by the player).
-
-### As built (IN32c2, 2026-11-26)
-
-The pack's defaults run on `UseApproved` (contract step 6), so a gate in `ActivationSystems::Gates` can refuse them:
-travel doors (`mw_doors_bevy::activate`), talk (`mw_rpg_bevy::dialogue::talk_on_activate` via pure `talk_target`),
-take and open (`mw_rpg_bevy::inventory::request_takes`), each `.after(ActivationSystems::Default)` the same frame,
-other ordering kept. One verb rule, `mw_interaction::runs_default(DefaultAction, verb)`: the primary use
-(`verb: None`) or the tag of an offered row with that action (door/container `open`, `talk`, `take`/`read`); a pose
-verb on a def'd chest or activator never opens it. `mw_player_bevy::activatable` takes its prompts from the rows
-(`primary(class, ..).prompt`; a light's `Carryable` is the only condition known there), names and tooltip rules
-unchanged. A script's `Activate` (`ScriptActivate`) now runs these defaults too (the contract; nothing writes it
-yet). **IN32c2b:** `mw_audio_bevy`'s `door_sounds` and `swing_door_sounds` play on `UseApproved` with `runs_default(TravelDoor, verb)`, `.after(ActivationSystems::Default)`. Only `mw_scripts_bevy`'s dev `report` still reads `ActivationOutcome`.
-
-### As built (IN33c1, 2026-11-26)
-
-`mw_interaction::door_def(base, doorway)` is the def of a swing door (a `DOOR` reference without a destination), built
-per placement, not baked: `doorway` is the closed leaf's centre in the object's frame (the model bounds' centre, from
-the hook). One `Door` slot at the doorway: hinge at the origin, axis +Y, 90 degrees, one way, `close_behind` (OpenMW
-`apps/openmw/mwworld/worldimp.cpp:1427-1440` is the behaviour source); its verb `pass` takes users tagged `npc`
-(`USER_NPC`; AI14 gives NPC users the tag), so the player, whose user has no tags, never claims a doorway. The player
-toggles through two slotless verbs at `CLASS_VERB_PRIORITY`: `open` (not `door.open`) and `close` (`door.open`). The
-angle is a content convention (`// tunables: const`), not a tunable. The two `SwingDoor` rows of the activation table
-are Offered; without conditions the door's primary row is still the travel row, so `class_verb(Door)` and the def-less
-prompt stay "Open". `runs_default(_, open)` is true for both door actions: `mw_doors_bevy` acts only on a door in
-`DoorLinks`, the framework's door default only on one registered in `Doors`.
-
-### As built (IN33c2a, 2026-11-26)
-
-`mw_interaction_bevy::DoorHook` wraps the Door class's placement spawner (with the script and physics hooks; every
-hook forwards the spawn context, so their order is free). A **swing door** is a Door placement that is not the exit
-of a travel door in `DoorLinks` (a door whose destination names no interior is not in `DoorLinks` and swings).
-At spawn its visuals go under a pivot entity, `DoorPivot { worldspace, id, origin, doorway }` (the item pivot
-pattern of `sf_physics_bevy`: the pivot holds the placement's translation and rotation, the scale stays on the
-visuals, respawned LOD levels stay under it); `DoorPivots` maps placement to pivot. In R0 the hook writes
-`IndexChange::Insert` with `door_def(base, doorway)` (`doorway` = the cooked model's bounds centre times the scale;
-not gated by the sit switch), lists the placement in `KinematicPlacements` (its collider drains in as a Kinematic
-body), sends `DoorRest` when the placement overlay holds a decodable `door` state blob, and keeps the door in
-`SwingDoors` (worldspace and the closed `WorldTransform` at full precision). Leaving R0 removes the index entry and
-the kinematic listing; nothing is written to the overlay there. Log line per activated cell: `interact: N swing doors
-indexed in <worldspace> cell (x, y, z)`.
-
-### As built (IN33c2b1, 2026-11-26)
-
-`mw_interaction_bevy/src/door_body.rs` moves a resident swing door. On the fixed tick, after `DoorSystems::Commit` and
-before the physics step, each `DoorMoved` becomes the kinematic body's target (`set_kinematic_target`: the body sweeps
-there and pushes characters); a `snap` (a restored rest state) teleports it (`set_pose`, which holds without a
-target). The body's pose is `leaf_pose`: the placement's own `WorldTransform` with the leaf's rotation and the hinge
-offset, so the f64 world position is kept. A body that drains in after its door registered (`SwingDoor::posed`
-tracks the body last seen) is teleported to `Door::leaf()` when the door is not closed. Each frame the `DoorPivot`
-follows the body's pose interpolated by the fixed step's overstep (the item pivot rule; a write only when it
-changed), or the shell's leaf when physics is off. Only doors in `SwingDoors` (R0) are visited.
-
-### As built (IN33c2b2, 2026-11-26)
-
-`door_body::block_sweeps` runs on the fixed tick between `DoorSystems::Plan` and `Commit`: for each planned step of a
-resident swing door whose body is in, it asks `PhysicsWorld::body_overlaps_at(body, leaf_pose(next), Layer::CHARACTER)`
-(after `refresh_queries`, a no-op unless a body was inserted since the last step) and holds the step with
-`DoorSweeps::block` on a hit. A door therefore pauses while a character's capsule is in its leaf's path and resumes
-from the same point when the path is free; its kinematic body is never driven into a character (the core's "blocked =
-pause"; OpenMW undoes the rotation step when a door hits an actor, `apps/openmw/mwworld/worldimp.cpp`, the same visible
-result). Only `Layer::CHARACTER` blocks: walls and frames overlap vanilla leaves all the time, props and bodies are
-pushed by the sweep. A capsule shows where its character was one tick earlier (capsules are targeted after the
-movers, which run after the step). Without physics nothing blocks.
-
-### As built (IN33c2b3, 2026-11-26)
-
-`door::save_rest` (`Update`, after `DoorSystems::Default`) reads the shell's `DoorChanged` (an approved `open` /
-`close`, or a close-behind from the fixed tick) and, for a door in `SwingDoors` that the shell has registered, writes
-`DoorState::rest_bytes` (three bytes; a swinging door's bytes are its target) into the live `WorldOverlay` with
-`set_state(id, "door", ..)`. The overlay is locked once per frame and only when a toggle has to be written. A flip is
-the only write: nothing at save time, nothing at deactivation, no blob for a door that never toggled; a door that was
-toggled back closed keeps a closed blob (the overlay has no state removal). With `DoorHook::activate`'s `DoorRest`
-(IN33c2a) the loop is closed: a door left open is open at rest when its cell is resident again, and in a save
-(the overlay is what saves and cell fetches read). `DoorState.opener` is not saved, so a restored open door does not
-close behind anyone.
-
-### As built (IN33c2c, 2026-11-26)
-
-`input::prompt` (`Update`, `FocusUpdate` after `mw_player_bevy::FocusRay`, which wrote `activatable`'s name and
-"Open") now corrects a prompt that does not belong to the player's best verb. `class_prompts(verb)` lists the prompts
-of the offered non-furniture rows with that verb (`class_verb` = it yields one). When the best verb is a slotless
-class verb and `Focus::target`'s verb is not one of its row prompts, the verb becomes the first of them: an open
-swing door (best verb `close`, row "Close") shows its name with "Close". Name, record and distance stay, the string
-comes from the row, and `Focus` is written only in that case: a closed door's or a container's "Open" is left
-untouched and unmarked. No class lookup: any later class whose rows give two verbs different prompts gets the same
-correction.
-
-### As built (IN33c2d, 2026-11-26)
-
-Outside R0 a swing door's pivot stands at the door's rest state. `door::rest_pivot(origin, closed, def, rest)` is the
-one helper: the object frame of the closed placement, `DoorState::leaf`, then `door_body::leaf_pose` (the single
-place of the pose maths), the same pose `follow_pivots` gives a resident door without a body, so activation changes
-nothing visible. `DoorHook::spawn`: when the overlay blob decodes open, the pivot spawns at
-`DoorState::resting(true, sign)` (the pose comes from the target, never from a `t`); no blob, a closed one or one
-that does not decode gives the closed `Transform` as before, not routed through the helper. `DoorHook::deactivate`:
-before the door leaves `SwingDoors`, the pivot is put at the rest of the shell's target (`parked_pivot`:
-`Doors::get`, `DoorState::resting(state.open, state.sign)`), written only when it differs: a door that leaves R0
-mid-swing ends where `save_rest`'s blob says it is. The far proxy's closed pose is unchanged (not in IN33).
-
-### As built (IN33c3, 2026-11-26)
-
-`mw_audio_bevy::swing_door_sounds` (`Update`, after `DoorSystems::Default`, before the audio systems, in every
-build) reads the shell's `DoorChanged` and plays the door record's `DoorSounds` cue, `open` or `close` from the
-message's `open`, at the door (`SoundAt::Point(camera + (door - player))`, as before). Any toggle sounds: the
-player's, later an NPC's, a close-behind (written on the fixed tick, heard on the next frame). A record without that
-cue, an unloaded placement or a missing camera plays nothing; without `ScriptPlacements` the reader is cleared. The
-dev-only `SwingDoors` scaffold of AU-5 (a set flipped on each player activation, because doors did not move) is
-deleted: the shell owns the open state. Travel doors keep `door_sounds`. `sf_interaction_bevy` re-exports its core
-(`pub use sf_interaction;`, as `sf_physics_bevy` does) so a crate that reads or writes its messages needs no
-dependency of its own on the core.
-
-### As built (IN33d, 2026-11-26)
-
-A container is a door without a leaf: `mw_rpg_bevy::container_door` (registered from `inventory_ui::add`) writes one
-`DoorChanged { placement, open: true, user: Some(UserKey::Player(HOST_KEY)), tick }` when a container window opens
-and one with `open: false` when it closes. Nothing moves, nothing registers with the door shell, no `door.open` tag.
-The source is the window root's `OpenContainer` (observers on its `Add` and `Remove`, a despawn included), not
-`ContainerOpened` as first planned: an approved open that shows no window (another menu is open) sends nothing, so
-open and close always pair. `tick` is `InteractionTick` when the interaction plugin runs. Every container window
-sends it, a searched corpse included: readers (IN14 `Opened` / `Closed`, nav, scripts) filter by the placement's
-class; `save_rest` and `swing_door_sounds` already skip a placement that is not a swing door. This is the host
-player's window; a co-op host will send the same message from its own record of who has which container open.
+As built (IN32a-IN32c2, IN33c1-IN33d, 2026-11-26): [archive/interaction-adapter-history.md](archive/interaction-adapter-history.md).
 
 ## World rules mapping (IN41, IN38, IN19)
 
@@ -386,6 +171,316 @@ Crate, Barrel (wood), Urn, Pottery (clay), Glass, Sack (cloth). `destructible_de
 material's debris record (`mw_debris_*`), `SpillContents` for containers only; `damage_rules` -> 17 `(kind, material,
 factor)` rows for the shell. Tunables `mw.rules.interaction.break` + `break_*_hp` / factor `Guess` rows
 (`BreakParams`). The cook's counts and the script facts from the `mw_script` index are the shell's (IN38b1). 6 tests.
+
+## Bashing (IN37c)
+
+The game side of interaction-destruction.md "Bashing (IN37)": the shell (`sf_interaction_bevy/src/bash.rs`, IN37b)
+queues and lands blows; this section says who fills its two inputs, which defs offer `bash`, and what each `Bashed`
+does to the basher and the contents. Bevy, crate and industry checks are IN37-S's (that section's table and [1]-[2]);
+nothing new is reused or invented here. Modern only: `mw.rules.interaction.bash` (bool, default on, Owner "modern
+first"; the Classic preset turns it off: no `bash` verb on any def and `BashBlows` stays the default `None`, so nothing
+runs). The two `activation::ROWS` bash rows (`CONT`/`DOOR`, `Condition::Locked`, `Switch::Bash`) become `Offered`.
+
+**Who offers `bash`.** One verb `VerbDef { verb: bash, priority: BASH_PRIORITY = POSE_VERB_PRIORITY - 1, requires: all
+[locked] }`: last on the hold list, below the class verb (`open`) and whatever priority crime gives `pick`/`probe`
+(crime-locks.md "The gate"), so a locked door's press still says "Locked" and bash is a deliberate hold-list pick (no
+escalation, crime-locks.md). `with_bash(def)` appends it; it goes on every non-organic `DOOR` and `CONT` placement in R0:
+- swing doors (`door_def`, `mw_interaction_bevy/src/door.rs` activation), census containers (`FurnitureDefs` whose
+  class is `CONT`) and breakable containers (`breakable.rs` `attach`: a locked crate is bashed *and* breaks, the shell's
+  Land sends it `PropDamage` too, destruction "Shell");
+- every other `DOOR` (travel doors) and `CONT` (chests, closets, desks) gets a slotless `bash_def(base, class)`: the
+  class verb (`class_verb`: `open`) + `bash`, indexed on R0 activation by the hooks that already wrap those classes
+  (review: a third wrapper would index the same placement twice): `DoorHook` (`door.rs`) in its non-swing branch,
+  inserting on `activate` and removing on `deactivate`, and `FurnitureHook` (`index.rs` `activated`) for a `CONT` with
+  neither a census nor a breakable def, kept in `ResidentFurniture` so `deactivated` removes it. Its prompt
+  stays `activatable`'s ("Open", `input.rs` `prompt`: a def'd target whose best verb is its class's primary use), so a
+  travel door travels as today (`UseApproved` `open`, IN32c2). Organic containers (the `CONT` record's
+  `ContainerFlags::ORGANIC`, read from the record db as `breakable.rs:114` does; `mw_rpg_bevy::inventory::is_organic`
+  reads the same flag but is out of this crate's reach) get none.
+- Any door or container, not just refs with a CELL `lock_level`: MWScript `Lock` can lock any of them, and the
+  `requires` hides the verb while unlocked. **`locked` is crime's tag** (`sf_crime_bevy` mirrors `LockState` into
+  `InteractionStateTags`, crime-locks.md "The gate", LW6, not built): IN37c never sets it, its tests set it by hand,
+  and live play waits for LW6 (destruction "Live play needs crime LW6"). No owner check until then.
+- **Live play also needs two rows outside IN37c** (review): (1) the game's **hold-list choice**: `input.rs`
+  `candidates` always sends `held: false` and `commands` calls `FocusState::command(.., None)`, so a player press is
+  only ever the best verb (`open`) and `bash` is never chosen; the framework's hold list (`focus.rs`, IN31b2) is built,
+  the game's input and prompt for it are not (no row yet: the next PLAN adds one). (2) **Combat prop hits** for the
+  shell's Hits path: no game crate writes `PropDamage` today. IN37c's tests write `UseApproved` / `PropDamage` by hand.
+- **Scripts** (review): every `Activated`, a `bash` one included, reaches the script slot (`sf_script_bevy`
+  `update_slot`). MWScript `OnActivate` is not wired yet; when it is, a verb-tagged `bash` activation must not count as
+  `OnActivate` (Morrowind has no bash; a quest door's script must not run on a blow). Scripting-adapter's row, noted here.
+- **Material.** The shell's threshold reads `def.material`. `bash_def` and the door def take `material::classify(base)`
+  only when it is `metal` or `stone` (no fuel row: a dwemer door clangs and resists, a wooden door never becomes fire
+  fuel, material.rs "Doors and lights ... stay `None`"); wood stays `None`, whose threshold is wood's own 0.
+
+**`InteractionBashRules`** (`bash_rules(&BashParams)`, refilled on a tunable change): `bare_kind = Some(kind::HAND)`;
+`kind_factor` {blunt 1.0, blade 0.5, hand 1.0} (`mw.rules.interaction.bash_<kind>`, ratio 0-4); `threshold` {metal 10,
+stone 15} (`bash_threshold_<m>`, force 0-100; wood, cloth, straw, clay, glass have no row = 0): a max-14 blunt weapon at
+Strength 50 forces a dwemer door, a blade (x0.5 = 7) does not; `self_per_force` 0.25 (`bash_self_per_force`, health per
+force 0-2: a Strength-50 punch costs 1 health); `wear_per_force` = GMST `fWeaponDamageMult` (content, not a tunable:
+OpenMW `reduceWeaponCondition`, `apps/openmw/mwmechanics/combat.cpp`, commit `c5fbd66f`); `contents_risk_per_force`
+0.005 and `contents_risk_max` 0.2 (`bash_contents_risk_*`, ratio: a 14 blow risks 7 % per fragile piece, eight blows to
+force a level-50 lock keep about 56 % of the potions). All `Guess`, Gameplay; the numbers `Lifetime::Live`, the switch
+`Lifetime::Respawn` (review: the verb is read when a placement is indexed, so a flip reaches placements indexed after
+it, no `sync_sit`-style re-index; `BashBlows` follows the switch next frame, so blows stop at once).
+
+**`BashBlows`** (`blow(&BlowFacts, &BashParams) -> Blow`, pure). The shell's closure cannot read the world, so a game
+system in `mw_rpg_bevy/src/bash.rs` (`Update`, `.before(BashSystems::Press)`; review: the one game crate that sees the
+sheet, the player's loadout and the GMSTs; it reads readiness through `sf_character_bevy`, so no new crate edge)
+recomputes the host player's blow each frame and, when it differs from
+the last, replaces `BashBlows` with a closure returning it for `PLAYER_USER` and `None` for anyone else (NPC bashing is
+the AI lane's, later). `BlowFacts { strength, drawn, weapon: Option<(WeaponType, best_max, condition, max_condition)>,
+str_base, str_mult }`:
+- `str_term = str_base + strength x str_mult x 0.1` (GMSTs `fDamageStrengthBase`, `fDamageStrengthMult`, OpenMW
+  `adjustWeaponDamage`, the same term as combat-adapter.md "Physical packet"; 1.0 at Strength 50 with 0.5 / 0.1, U:
+  the vanilla values not read from Morrowind.esm here; `MwGmst` gains the two plus `fWeaponDamageMult`). Strength is
+  the sheet's modified value (`Stats` view `modified`, `PlayerCharacter`).
+- **Armed** when the `PlayerAvatar`'s `CharacterReadiness` (`sf_character_bevy` `held.rs:53`, written each frame
+  from the body's `Stance` by `mw_player_bevy` `show_stance`) is `Drawn`, and the player's loadout slot
+  `MwSlot::CarriedRight` (`rpg.state.pc.loadout.slot(MwSlot::CarriedRight.id())`, `mw_rpg_bevy::dialogue::Rpg`) holds
+  a melee `WEAP` (not bow, crossbow, thrown, arrow, bolt) with condition > 0: `force = best_max x condition /
+  max_condition x str_term`, `best_max` = max of chop / slash / thrust max (a bash is a full swing), condition =
+  `mw_rpg::item_health(&stack.attrs, record.health)` (the `mw.health` attr, absent = full), max = the record's
+  `health`; kind `blunt` for blunt 1H / 2H close / 2H wide, `blade` for short blade, long blades, axes and spears.
+  Readiness is the shown one: mid-draw it flips at the clip's attach key, where `Stance` says `Changing` (a press in
+  that window swings armed; accepted, `Stance` is out of `mw_rpg_bevy`'s reach).
+- **Known gap** (review): the player's held weapon today is `mw_actors_bevy::held::EquippedHeld` (record ids, e.g. a
+  level's `player_held`; "the player's equipment until an equip screen writes it"), not a loadout slot: nothing fills
+  the player's `CarriedRight` (only merchant stores equip, `dialogue/services.rs:219`). Reading the loadout is right
+  from the start (condition and wear live only on loadout stacks), so until an equip screen writes the slot, a live
+  bash is fists even with a drawn level sword. IN37c's tests put a club in the slot by hand.
+- **Fists** otherwise (sheathed, empty hand, a marksman weapon or a broken one: OpenMW unequips at 0): `force =
+  bash_fist_force x str_term` (`Guess` 4, force 0-20: a level-10 lock, 20 hp, in five punches), kind `hand`. Never `None`
+  while the switch is on, so the press always swings (departs from OpenMW, which has no bash: owner IN37 "by strength").
+
+**Applying `Bashed`** (`mw_rpg_bevy/src/bash.rs`, `FixedUpdate` `.after(BashSystems::Land)`, the `apply_breaks`
+precedent: the game's RPG state lives there; `mw_interaction_bevy` does not depend on `mw_rpg_bevy`, which would put
+the heaviest game crate on its build path; review: no cycle forbids it). Only `culprit == PLAYER_USER` blows. For the
+host player:
+- `self_damage > 0`: the player `Stats` (on `PlayerCharacter`) `Stats::apply` one `StatOp::PoolAdjust { pool: health,
+  delta: -min(self_damage, current - 1), below_zero: false, above_max: false }` with a `CauseKind::Combat` cause, its
+  events into `PendingStatEvents` (`sf_stats_bevy`; review: there is no `StatCommand` type): punching a door hurts,
+  never kills.
+- `weapon_wear > 0`: the `CarriedRight` stack loses `wear_points(wear, condition) = min(max(1, floor(wear)), condition)`
+  (OpenMW: `max(1, fWeaponDamageMult x damage)` truncated) through `RpgCommand::SetStackAttr` `mw.health`
+  (`sf_rpg` `state.rs:43`, applied on `rpg.state.pc`); at 0 the slot is unequipped
+  (`rpg.state.pc.loadout.unequip(MwSlot::CarriedRight.id())`, `sf_rpg` `equip.rs:296`, a pub method on the pub field).
+- `contents_risk > 0` on a `CONT`: the store (`container_store`, seeded first if never opened, as the spill does): each
+  fragile stack i keeps `breakable::kept_count(count, risk, spill_draw(seed, i, 0), false)` (`seed` = the `Bashed`'s
+  `bash_seed(placement, culprit, tick)`; `kept_count` takes `floor(count x risk + u)`, so the risk is each piece's in
+  expectation, exactly per piece for a stack of one), the rest removed
+  (`RpgCommand::RemoveItem`); broken pieces vanish (no shards yet). `fragile(kind, id)`: every `ALCH`, and `MISC` whose
+  `breakable::class_of(Misc, id)` is `Glass` or `Pottery`. One `debug!` line per blow with the losses.
+- Lock hp, `Forced`, trespass and vandalism stay crime's (LW6 reads the same `Bashed`). Nothing is saved: health,
+  condition and the store save with their owners.
+
+**Rows:**
+
+| Row | Deliverable | Claims | Test (exact) |
+|---|---|---|---|
+| IN37c1 | core: `mw_interaction::bash` (`BlowFacts`, `blow`, `weapon_kind`, `BashParams` + `bash_rules`, `fragile`, `wear_points`, `BASH_PRIORITY`, `with_bash`, `bash_def`), 10 tunables (`mw.rules.interaction.bash` + `bash_*`), the two `ROWS` bash rows `Offered` | `mw_interaction/src/{bash.rs,tunables.rs,activation.rs,lib.rs,tests_bash.rs}` (+ `tests_activation.rs`, `tests_defs.rs` if they list rows/names) | Str 50 + max-14 blunt full condition -> force 14, blunt, armed; half condition -> 7; Str 100 -> 21; sheathed, marksman, condition 0 -> fists 4.0 `hand` bare; `bash_rules` maps every tunable, wear = the GMST passed; `fragile`: potion, glass, redware yes, weapon and `misc_dwrv_*` no; `wear_points(1.4, 50) = 1`, `(0.2, 50) = 1`, `(5, 3) = 3`; `with_bash` appends one verb at `BASH_PRIORITY` requiring `locked` |
+| IN37c2 | shell defs: `with_bash` on swing door, census `CONT` and breakable `CONT` defs; `bash_def` for the other `DOOR`/`CONT` in R0 through `DoorHook` (non-swing branch) and `FurnitureHook` (a `CONT` with no census or breakable def; switch on, non-organic by `ContainerFlags::ORGANIC`), metal/stone material; log line `interact: bash: N doors, M containers` | `mw_interaction_bevy/src/{bash.rs,door.rs,index.rs,breakable.rs,lib.rs,tests_bash.rs}` | headless: a travel door, a chest and a swing door each offer `bash` only with `locked` set by hand; an organic container none; switch off none; the travel door's prompt stays "Open" and an approved `open` on it still travels (`runs_default(TravelDoor, open)`), a `bash` does not; each placement indexed once and removed on deactivation; a metal-token chest's def has `metal`, a wooden one `None` |
+| IN37c3 | blows + rules fill: `MwGmst` + 3 GMSTs; `InteractionBashRules` bound from tunables; the `BashBlows` refresh system | `mw_stats/src/gmst.rs`, `mw_rpg_bevy/src/{bash.rs,lib.rs,tests_bash.rs}` | headless: Str 50 player, a max-14 club in the `CarriedRight` loadout slot at full condition, `CharacterReadiness(Drawn)` on the `PlayerAvatar` -> `BashBlows(PLAYER_USER)` = 14 blunt; sheathed, or a drawn empty slot -> 4 hand; the club at half `mw.health` -> 7; an actor key -> `None`; switch off -> `None`; rules after a tunable change carry it |
+| IN37c4 | apply `Bashed`: self damage, weapon wear + unequip at 0, contents rolls | `mw_rpg_bevy/src/{bash.rs,tests_bash.rs}` | headless: a fist `Bashed` with `self_damage` 1 -> health -1, at 1 health stays 1; `weapon_wear` 1.4 on condition 3 -> 2, on 1 -> 0 and unequipped; a container with 3 potions, a glass and a sword at risk 1.0 -> the sword only, at risk 0 -> all, same seed same result; a `Bashed` whose culprit is an actor changes nothing |
+
+## Host fills (INHF: IN41a, IN14c, IN1d)
+
+Three shell resources wait for the game (empty today: impacts use the reference reach, fire has no candidates,
+every change is unowned, a break spawns no debris). Each fill is a pure table in `mw_interaction` plus a thin shell
+step in `mw_interaction_bevy`; none is saved (rebuilt from records and tunables at load).
+
+**1. Materials (IN41a).** `mw_interaction::material`: tags `wood`, `cloth`, `straw`, `clay`, `glass`, `metal`,
+`stone`, `grass` (the four breakable ones stay `breakable::material`'s constants, re-exported). `material_defs(&MaterialParams)
+-> Vec<MaterialDef>`, one per tag: `noise = noise.impact.<m>` (the `noise.` prefix of the shell's kinds; the
+"Material rows" column's short names mean these), `impact_reach_m`, and `flammable` for wood, cloth, straw and grass
+(`spread: true`, `structure: false`, `burnt_stage: None`: the fire core's "last destruction stage"); clay, glass,
+metal and stone have none. Tunables `mw.interact.material.<m>.impact_reach_m`, `.ignite_heat`, `.fuel_s` (`Guess`,
+against `interact.fire.heat_per_s` 0.5/s at contact and `interact.noise.material_ref_m` 10 m):
+
+| m | reach m | ignite | fuel s | m | reach m |
+|---|---|---|---|---|---|
+| wood | 10 | 3.0 | 120 | clay | 12 |
+| cloth | 4 | 1.0 | 40 | glass | 14 |
+| straw | 3 | 0.5 | 20 | metal | 16 |
+| grass | 0 (silent) | 0.75 | 15 | stone | 10 |
+
+`classify(id) -> Option<TagId>` for a furniture def's base id (IN32 defs are `STAT`/`ACTI`/`CONT` `furn_*` /
+`active_*` beds, seats, tables, counters, shelves), `breakable::class_of`'s token style (split on `_`, lowercase):
+tokens `rug`, `carpet`, `tapestry`, `banner`, `curtain`, `bedroll`, `hammock`, `pillow`, `sack` -> cloth; `hay`,
+`straw`, `basket` -> straw; `metal`, `iron`, `steel`, `silver`, `gold`, `brass`, `dwrv`, `dwemer` -> metal; `stone`,
+`rock` -> stone; `bone`, `ebony`, `daedric` -> `None` (no row: the reference reach, never fuel); any other id -> wood
+(every IN32 kind is joinery). A breakable's class material (`breakable::attach`, `mw_interaction_bevy/src/
+breakable.rs:207`) still overrides it, as today. **Defs carry it, set once at load**: `FurnitureDefs` is the baked
+`mw.interact.defs` product (`lib.rs:111`, inserted by `add` before the records), so `material::insert_records(app,
+db)` (beside `light::` / `breakable::insert_records`, `mw_exterior_bevy/src/exterior.rs:800`) tags every def whose
+`material` is `None` with `Arc::make_mut`, before any activation; no re-bake, the index hook is unchanged. Doors
+(`door.rs:209`) and lights (`light.rs:135`) build their own defs and stay `None` here: a wooden door must not become
+fuel (`structure` doors and their bash materials are IN37c's), lamps are not fuel. Promoting static flammables
+(rugs, banners, hay `STAT`s, grass) to slotless defs is IN41's (it has the per-cell count question), not this fill.
+Shell: `material::sync` writes every def into `InteractionMaterials` at startup and on a material tunable change
+(the fire candidates rebuild on `is_changed`, `sf_interaction_bevy/src/fire.rs:253`), and `register`s each `noise`
+tag in `InteractionNoiseKinds` (`mw_interaction_bevy/src/noise.rs:72`; the three built-in kinds take `KIND_BASE ..
+KIND_BASE + 2`, so the materials get `KIND_BASE + 3 ..` in tag order, stable per run). The heat model is linear
+(`sf_interaction/src/fire.rs` "Heat": `heat_per_s x (1 - d / r)`, no cap), so wood's 3.0 is 6 s touching a fire,
+12 s at half the spread radius.
+
+**2. Ownership (IN14c).** CELL refs carry owner `ANAM` (NPC id), faction `CNAM`, rank `INDX`, global `BNAM`
+(crime-adapter.md "Ownership (A1)"; the `RefOwners` doc at `mw_rpg_bevy/src/inventory.rs:162` swaps the two letters,
+the code reads the parsed `owner` / `owner_faction` fields and is right). `mw_interaction::owner`:
+
+- `change_owner(owner, faction, npc_placement) -> Option<ChangeOwner>`: owner (trimmed, `\0` stripped,
+  case-insensitive) empty or `player` -> look at the faction; an NPC id whose base has a placement ->
+  `Actor(ActorKey(placement.0))`, the game's NPC key (`mw_rpg_bevy` `dialogue::key`, `stats.rs:15`); an NPC never
+  placed -> the faction if any, else `None` (OpenMW finds no victim either, `isOwned` MM 78-106; crime's own
+  `Ownership` still sees the record owner). Faction -> `Group(TagId::of(lowercase id))`. Both set: the NPC wins
+  (the change has one owner; crime keeps both).
+- `OwnerTable::build(refs)` over plain rows `OwnerRef { placement, base, is_npc, owner, faction }` (the core reads
+  no records: the shell walks the merged CELL refs as `RefOwners::from_records` does, last plugin wins, placement =
+  `mw_world::ids::placement_id(file, refr_index)`, `is_npc` = the base is an `NPC_` record): NPC base id (lowercase)
+  -> its first placement in `(source, refr_index)` order (a non-unique NPC base: the first; counted in the log line),
+  then placement -> `ChangeOwner` for every owned ref. Rank and the lifting global are not mapped: `ChangeOwner`
+  has neither by design (`sf_interaction/src/world_change.rs:116`, they stay crime's, which reads them when it
+  judges the change). Manifest: `mw_interaction` gains `sf_world` (`PlacementId`) and `sf_ids` (`ActorKey`), both
+  Bevy-free and already in its closure through `sf_interaction` (`cargo deny`, `hakari generate --diff`).
+- `home`: `None` in Morrowind. A vanilla interior has no building placement (an exterior door links to it, the
+  shell is a separate `STAT`), and the concern board keys its rooms by cell (world-reactions.md "Pipeline" 3);
+  worldgen buildings (Magna Urbis data) fill it when they exist.
+
+Shell: `owner::insert_records(app, db)` builds the table once and inserts **every** owned ref into `ChangeOwners`
+at load (log `interact: owners: N refs (A actor, F faction, U unplaced owner, D duplicate NPC bases)`); no
+activation sync. Bethesda keeps the owner on the REFR for its whole life, and a resident-only fill would drop it
+for a break the queue releases after its cell left R0 (`mw_rpg_bevy/src/breakable.rs` "Unloaded") or a door, light
+or crate indexed by another module (`door.rs`, `light.rs`, `index.rs` each write their own `IndexChange`). Cost: one
+`BTreeMap` entry (16 B key, a `ChangeOwnership` of two options) per owned ref, under 100 B with the node overhead,
+about 2 MB at 20k refs, built once (IN14c2's log line prints the real count). Host only (world changes
+are host's, net-ready rule).
+
+**3. Debris (IN1d).** Vanilla ships no debris models, so the game's sets are cut from the broken object itself, the
+Source engine's way (generic per-material gibs when a model has none of its own, `propdata.txt` `breakable_model`),
+sized to the object instead of one generic set per material:
+
+- **Record per base**: `destructible_def(base, b, p)` (today `(b, p)`, `breakable.rs:217`) names
+  `mw_debris:<base id lowercase>` (was the per-class `BreakClass::debris()` `mw_debris_*`), so each model gets
+  pieces of its own size; a pack's authored chunk set (a later `sf.interact.debris` record) would win.
+- **Cut** (`mw_interaction::debris::shell_pieces(half, class, &DebrisParams) -> Vec<ShellPiece { half, local,
+  mass }>`, pure; the class gives the material and the lid): breakables are hollow, so pieces come from the bounds'
+  shell, not its volume: faces in fixed order (-x, +x, -z, +z, -y, then +y for `Crate` and `Barrel`), each cut
+  into strips along its longer side, `k = max(1, round(long / piece_m))`; past `pieces_max` the face with most
+  strips loses one (ties: face order). Walls are `wall_m` thick (at most half the face's depth) and tile the
+  shell without overlap, box-joint style: x walls span the full y and z extents, z walls span between the x walls
+  (x extent minus `2 wall_m`), y walls between both; each strip is then inset by `gap_m` on its cut sides, so no two
+  boxes touch at spawn (rapier pushes overlapping bodies apart violently). `mass = density x volume` (the shell
+  clamps it by the physics params). Cloth keeps whole faces (scraps).
+  Tunables `mw.interact.debris.piece_m` 0.25, `.pieces_max` 8, `.gap_m` 0.005 (`Guess`); per breakable material
+  `mw.interact.material.<m>.wall_m` (wood 0.03, clay 0.012, glass 0.005, cloth 0.004, `Guess`) and
+  `.density_kg_m3` (wood 500, clay 2000, glass 2500: Engineering ToolBox solid densities, `Source`; cloth 300,
+  `Guess`: woven fabric with its air, not the fibre's ~1500). Each piece is a `ShapeRef::Box(half)` body
+  (`sf_physics/src/shape.rs:158`) at `local` in the object frame, a `DebrisPieceDef`.
+- **Set key**: the destructible's stage names `mw_debris:<base>`, so the shell's debris spawn (which looks the set up
+  from the registered def's crossed stage, `sf_interaction_bevy/src/debris.rs` "Pieces") finds it with no base id in
+  `Destroyed`. Sets are in **model space** (the placement's scale divided out), so every client builds the same set
+  for a base whatever instance broke first; a reference at scale != 1 reuses it (97 % of IN32 placements are at
+  scale 1.00; IN1d2 logs the scaled breaks it sees).
+- **Capture** (`mw_interaction_bevy::debris`, `physics` feature): on `Destroyed`, `.after(DestroySystems::Release)
+  .before(DebrisSystems::Spawn)`: if `DebrisSets` lacks the set, it builds it from the merged Bevy `Aabb`s
+  (`bevy_camera::primitives::Aabb`, the entity's local mesh bounds) of the placement's `LiveRoot` subtree, each
+  through its transform relative to the `LiveRoot` (which carries the pose, not the scale) and divided by the
+  placement scale; it remembers the subtree's first opaque `MeshMaterial3d<StandardMaterial>` per base (the NIF meshes'
+  material, `mw_assets/src/lib.rs:492`). The `mw_rpg_bevy` stage hook that despawns the `LiveRoot` (`apply_breaks`,
+  `breakable.rs:82`, today only `.after(Release)` and in no set) gains `.after(DebrisSystems::Spawn)`, so capture <
+  Spawn < despawn with no new set (neither game crate depends on the other); it moves no gameplay (the collider it
+  removes goes before the next physics step either way, and new debris bodies first move in that step).
+  `mw_interaction_bevy` gains `mw_scripts_bevy` (`LiveRoot`; no cycle: `mw_scripts_bevy`'s dependents are
+  `mw_exterior_bevy` and `mw_rpg_bevy`). No `LiveRoot` (a `STAT` drawn by the static scene, a headless host) or no
+  `Aabb` yet: a cube whose half diagonal is the placement's index `radius` (`sf_world` `IndexedPlacement::radius`,
+  the scaled half diagonal, kept on `Resident` at activation and divided by the scale), on the placement origin,
+  and the material's flat colour (`mw.interact.material.<m>.debris_rgb`, `Guess`).
+- **Mesh hook** on `Added<DebrisPiece>`: `Mesh3d` of a `Cuboid` of the piece's box (handles cached per
+  `(set, piece)`) and the captured material, else the flat one, and `ChildOf` the `WorldspaceRoot` whose id is the
+  piece's `PhysicsBody::worldspace` (the shell gives it a `CellCoord` + `Transform`; big_space draws it only under
+  its `Grid`), with that worldspace's dynamic content layers (`WorldspaceLayers::content`,
+  `sf_world_bevy/src/worldspace.rs:62`; a moving piece is dynamic, as items are). The `Transform` stays the shell's (it scales it to zero when fading). Cosmetic, every client, never
+  saved, as the shell.
+
+**Reuse check.** Bevy 0.20: no material, ownership or debris concept; it gives `Aabb` (computed per mesh entity), the
+`Cuboid` primitive mesh and `MeshMaterial3d` handles, all used as-is. Crates: no Bevy crate fills physical materials
+or ownership from data; runtime fracture crates stay rejected (interaction-destruction.md, tier 1 needs none).
+**Industry comparison.** Materials = UE Physical Materials / Source `surfaceproperties` (impact sound per surface)
+plus BotW / Far Cry 2 flammable classes; ownership = Bethesda REFR owner (NPC or faction + rank + global), OpenMW
+`CellRef` owner fields; debris = Bethesda `DEST` stages naming `DEBR` models and Source generic gibs. Gap kept: our
+cut boxes are cruder than authored chunks; the owner judges the look (IN1d2 visual check), packs may add chunk sets.
+
+**Reviewed (INHF-REV, 2026-11-27)** against the code: materials are tagged once on `FurnitureDefs` at load (the
+index hook builds no furniture def, and doors and lights index from their own modules); ownership is filled whole at
+load (a resident-only sync lost queued breaks after unload); `classify` covers `active_*` and leaves bone, ebony,
+daedric unmapped; debris sets are model space, walls tile without overlap, the capture's order against
+`apply_breaks` is named and pieces get the worldspace parent and layers. Unverified here (U): OpenMW `isOwned`
+line range, Source `propdata.txt` key names (from memory of the SDK, not re-read).
+
+**As built (IN41a1, 2026-11-27).** `mw_interaction/src/material.rs`: `Material` (8 variants, table order: `tag`,
+`noise`, `flammable`, `of_tag`), `MaterialParams { reach_m, burn }` with `set(MaterialField, v)` (burn values of a
+non-flammable material are ignored), `material_defs`, `classify` (unmapped tokens checked first, then cloth, straw,
+metal, stone, else wood). 16 `Live` tunables in `tunables.rs` plus `MATERIAL_FIELDS` (def -> field) for the shell's
+bind loop; `MaterialParams::default` reads the declarations through it. 4 exact tests `tests_material.rs`.
+
+**As built (IN41a2, 2026-11-27).** `mw_interaction_bevy/src/material.rs`: one `material::add(app)` (named `add`,
+not `insert_records(app, db)`: it reads no records), called after `mw_interaction_bevy::add` in `exterior.rs`, tags
+the `FurnitureDefs` (`tag_defs`, `Arc::make_mut`, log `interact: materials: N defs tagged (...), U unmapped`), binds
+the 16 tunables into `MaterialSettings` and adds `sync` (`PreUpdate` after `TunableSystems::Bind`, on change: defs
+into `InteractionMaterials`, noise tags registered). 3 headless exact tests `tests_material.rs` (pot class clay wins
+over its id's wood; chair fuel, pot not; a wood ignite change rewrites wood only).
+
+**As built (IN14c1, 2026-11-27).** `mw_interaction/src/owner.rs`: `change_owner(owner, faction, npc_placement)` (ids
+trimmed of whitespace and `\0`, lowercased; `player` = no owner), `OwnerRef<'a>` (borrowed ids), `OwnerTable { owners:
+BTreeMap<PlacementId, ChangeOwner>, counts: OwnerCounts { actor, faction, unplaced, duplicate_npc_bases } }`. `build`
+merges a repeated placement in place (last row wins, first position kept), so "first placement" = first in load order;
+`unplaced` counts refs whose owner NPC has no placement, faction fallback or not. Manifest `+ sf_ids, sf_world`
+(deny ok, hakari no diff). 2 exact tests `tests_owner.rs`.
+
+**As built (IN14c2, 2026-11-27).** `mw_interaction_bevy/src/owner.rs`: `table(db)` walks every merged CELL ref into
+`OwnerRef` rows sorted by `(source, refr_index)` (placement `placement_id(file, refr_index)`, `is_npc` = an `NPC_`
+record), `insert_records(app, db) -> OwnerCounts` logs the line and inserts every owned ref (`home: None`) into
+`ChangeOwners`; one call in `exterior.rs` after the breakables. 1 headless exact test `tests_owner.rs` (door opened,
+faction crate broken, candle snuffed, a pot's break released with no registered placement; ghost owner owns nothing).
+
+**As built (IN1d1, 2026-11-27).** `mw_interaction/src/debris.rs`: `debris_set(base)` (`mw_debris:<base>`, now the
+removing stage's set: `destructible_def(base, b, p)`; the per-class `mw_debris_*` ids and `BreakClass::debris` are
+gone), `shell_pieces(half, class, &DebrisParams) -> Vec<ShellPiece>` as above; joint sides are inset too, never the
+thickness; long-axis ties go to the first of x, y, z. 11 tunables (`DebrisParams` + `ShellMaterial`, `Respawn`,
+`Presentation`; densities `Reference`). 5 exact tests `tests_debris.rs` (crate 8 by face, pot 5, sack 5, masses, names).
+
+**As built (IN1d2, 2026-11-27).** `mw_interaction_bevy/src/debris.rs`, added by `add_with_defs` (no host call):
+`DebrisSettings` (the 11 cut tunables + 4 new `mw.interact.material.<m>.debris_rgb` float3, `Guess`), `capture` as
+above (Aabb corners folded through each child's composed `Transform` below the `LiveRoot`, so no `GlobalTransform`
+propagation is needed; centre offset kept; first `AlphaMode::Opaque` surface), `dress` (`Update`). `ResidentFurniture`
+keeps an `Extent { scale, radius_m }` per placement. No feature gate: the root entry always enables `physics`.
+`mw_rpg_bevy` `apply_breaks` `.after(DebrisSystems::Spawn)`. 2 headless exact tests `tests_debris.rs`.
+
+Rows (one deliverable + test each, in order):
+
+- **IN41a1** core `material.rs` + tunables: exact table (each tag's def from defaults, a changed tunable reaches its
+  def), `classify` rows (`furn_de_rug_01` cloth, `active_de_bedroll` cloth, `furn_hay` straw, `furn_dwrv_chair` metal,
+  `furn_de_bench_01` wood, `furn_bone_chair` none). Claims `mw_interaction/src/{material.rs,tunables.rs,lib.rs,
+  tests_material.rs}`.
+- **IN41a2** shell `material::insert_records` + `material::sync`: headless, 8 defs in `InteractionMaterials`, 8
+  distinct ids registered from `KIND_BASE + 3`; a `FurnitureDefs` bench is `wood` after `insert_records` and its
+  activation makes it a fire candidate; a breakable crate keeps its class material; a tunable change rewrites the
+  def. Claims `mw_interaction_bevy/src/{material.rs,lib.rs,tests_material.rs}`, `mw_exterior_bevy/src/exterior.rs`
+  (one call).
+- **IN14c1** core `owner.rs`: exact `change_owner` rows (NPC placed, `player`, unplaced + faction, faction case
+  folded, both set, `\0`-padded) and `OwnerTable::build` (first placement wins, last plugin wins, counts). Manifest
+  `mw_interaction` + `sf_world`, `sf_ids`.
+- **IN14c2** shell `owner::insert_records`: headless, an owned door's toggle writes `WorldChanged` with
+  `Actor(npc key)`, a faction crate's break `Group`, an unowned light none; a break released after its cell
+  unloaded keeps its owner. Claims `mw_interaction_bevy/src/{owner.rs,lib.rs,tests_owner.rs}`, `exterior.rs` (one call).
+- **IN1d1** core `debris.rs` + per-base debris record: exact, a crate of half (0.5, 0.5, 0.5) gives 8 pieces
+  (`-x +x -z +z` one strip, `-y +y` two), pairwise disjoint and inside the bounds, 0.03 thick; a pot of half
+  (0.1, 0.15, 0.1) gives 5 (no lid); masses = density x volume; same input same output; `destructible_def` names
+  `mw_debris:<base>`.
+- **IN1d2** shell capture + mesh hook (+ `mw_rpg_bevy` `apply_breaks` order, manifest + `mw_scripts_bevy`):
+  headless, a break of a `LiveRoot` with a mesh child (with an `Aabb`) fills its set in model space and gives every
+  piece a `Mesh3d` + the captured material under the worldspace root; no `LiveRoot` -> radius cube + flat colour;
+  then the owner's look check (visual-checks `interaction.md`).
 
 ## Switches (IN34)
 

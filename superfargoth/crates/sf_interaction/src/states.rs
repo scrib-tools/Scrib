@@ -160,6 +160,11 @@ impl ObjectStates {
         out
     }
 
+    /// The placements with at least one state, in placement order.
+    pub fn placements(&self) -> impl Iterator<Item = PlacementId> + '_ {
+        self.by_placement.keys().copied()
+    }
+
     /// Placements with at least one state.
     #[must_use]
     pub fn len(&self) -> usize {

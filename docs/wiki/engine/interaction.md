@@ -139,7 +139,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   Save codec (IN39d1, core): `ObjectStates::rest_bytes(placement, now)` / `from_rest_bytes` (per tag the remaining
   ticks, `u32::MAX` = until removed) and `Fire::rest_bytes` / `restore` (10 bytes: flags, heat bits, elapsed burn
   ticks; restored `since` is that many ticks before the load tick, a burn credit holds what does not fit above tick 0);
-  bad version or length loads fresh. The shell half (blob messages) is IN39d2.
+  bad version or length loads fresh. Shell (IN39d2, `sf_interaction_bevy/src/states.rs`, `ObjectStateSystems` after
+  `FireSystems`): one `ObjectStatesChanged { placement, bytes }` (`[1, fire 10 B, states]`, empty = fresh) when a
+  placement's state tags or queued flag change (not on a TTL refresh or heat alone), a last one on its unload, which
+  then drops its states, fire and mirrored tags (a destroyed one keeps them); `ObjectStatesRest` restores and mirrors
+  the tags with no echo. Culprits are not saved; no pre-save flush yet (a save keeps each last write's TTLs).
 - **Impacts (IN4a core, IN4b shell).** `impact_damage(impulse_ns, speed_mps, params)` (`sf_interaction/src/impact.rs`):
   0 under `interact.impact.speed_min_mps` or within the `interact.impact.impulse_min_ns` dead zone, else
   `interact.impact.damage_per_ns x (impulse - dead zone)`; non-finite in -> 0, overflow saturates. Kind `DAMAGE_IMPACT`
@@ -164,13 +168,20 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `sf_ai_bevy::NoiseEvent` after `NoiseSystems::Emit` and `AiPerceptionSystems::Hearing` (heard on the next perception
   tick), stamped with `AiPerceptClock::tick`; `maker` -> `source` (same keys), kind from `InteractionNoiseKinds` (ids from
   256: door, break, object; material tags `register`ed). Skipped while either message type is missing.
+- **Game materials (IN41a, `mw_interaction(_bevy)/src/material.rs`).** `material::add` (after `mw_interaction_bevy::add`)
+  tags every `FurnitureDefs` def with no material by `classify(base id)` (cloth/straw/metal/stone tokens, bone/ebony/
+  daedric none, else wood; a breakable's class still wins at attach) and `sync` (`PreUpdate`, on a
+  `mw.interact.material.*` change) writes the 8 defs (wood/cloth/straw/grass burn) into `InteractionMaterials` and
+  registers `noise.impact.<m>` (kinds 259..266). Doors and lights stay material-less.
 - **World changes (IN14a core, IN14b shell).** `sf_interaction/src/world_change.rs`: `WorldChange` (kinds `CHANGE_*` as
   `TagId` rows), pure mappers from `DoorChanged`, `LightChanged`, `Destroyed` (final stage only; cause = `Destroyed::kind`,
   the hit's damage kind) and `FireEvent`; `fold_tick` keeps one event per transition (toggled back in a tick = none).
   `sf_interaction_bevy/src/world_change.rs` writes `WorldChanged` in `FixedUpdate` (`WorldChangeSystems`, after
   `DoorSystems::Commit` + `DestroySystems::Release`) from registered doors (at the object), lights (at the flame) and
   breaks (a left placement only if it removes, at the hit point); owner/home from the host-filled `ChangeOwners`
-  (the game fills nothing yet; fire changes wait for the fire shell IN39).
+  (the game fills it whole at load, IN14c2: `mw_interaction_bevy/src/owner.rs` `insert_records` walks the merged CELL
+  refs into `mw_interaction::owner::OwnerTable`, NPC owner -> `Actor(its first placement)`, else faction -> `Group`, home
+  none; fire changes wait for the fire shell IN39).
 - **Bashing (IN37a core).** `sf_interaction/src/bash.rs`: `bash(rules, blow, material)` gives `lock_damage` 0 when
   `force x kind_factor` is under the material's `threshold`, else its floor; bare-handed blows cost `self_per_force`
   health, armed ones `wear_per_force` weapon wear; `contents_risk` from the raw force, capped. Non-finite or negative
@@ -202,7 +213,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 
 - No rest UI: `RestRequested` is only logged. Lying down (IN3b) and lean (IN3c) wait for baked bed and lean clips.
 - `interact.cook` is a stub (`sf_interaction/src/cook.rs:16`); defs are cooked by the game's bake step only.
-- Carry and world rules are spec only; breaking removes the object and spills a container's contents; debris is framework-only (`sf_interaction_bevy` `debris.rs`, `physics` feature: seeded pieces within `interact.debris.lod_m` of `PhysicsFocus`, `awake_max` cap fading the oldest, fade on sleep or `fade_s`, shrink, despawn; IN1c) and the game has no sets or mesh hook yet; breakable `STAT` urns stay out of the near precombine (`--off scene` arm, `mw_bake` `far.rs` `precombine_exclude`, IN38c3), so they break there too after a re-bake.
+- Carry and world rules are spec only; breaking removes the object and spills a container's contents; debris is framework-only (`sf_interaction_bevy` `debris.rs`, `physics` feature: seeded pieces within `interact.debris.lod_m` of `PhysicsFocus`, `awake_max` cap fading the oldest, fade on sleep or `fade_s`, shrink, despawn; IN1c); the game names one set per breakable base (`mw_debris:<base>`) and cuts it from the bounds' shell (`mw_interaction` `debris.rs` `shell_pieces`, IN1d1), and `mw_interaction_bevy` `debris.rs` fills `DebrisSets` once per base at its first break (the `LiveRoot` subtree's `Aabb`s in model space, else a cube of the index radius) and dresses each piece (box `Cuboid` mesh, the object's first opaque surface or the material's flat `debris_rgb`, `ChildOf` the worldspace root, its content layer; IN1d2; `mw_rpg_bevy` `apply_breaks` runs after `DebrisSystems::Spawn` so the visuals are still there); breakable `STAT` urns stay out of the near precombine (`--off scene` arm, `mw_bake` `far.rs` `precombine_exclude`, IN38c3), so they break there too after a re-bake.
 - Lights: off-by-default lights get no def; the loop sound and the AI's light copy don't follow `LightChanged` yet.
 - History of each slice: [ledger](../../ledger/interaction.md).
 

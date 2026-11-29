@@ -87,6 +87,9 @@
 //!   flammable placements ([`FireCandidates`]); host wetness, shelter and zones as optional closures,
 //!   `Wet` refreshed from wetness, tags mirrored, culprits kept along the spread ([`FireCulprits`]),
 //!   `Ignited` / `Burnt` into [`ChangeInbox`].
+//! - State save (`IN39d2`, [`states`] module docs): in [`ObjectStateSystems`] (after [`FireSystems`])
+//!   one [`ObjectStatesChanged`] blob per placement whose state tags changed, a last one on its
+//!   unload (then its states and fire drop); an [`ObjectStatesRest`] restores a saved blob.
 //!
 //! Not here: game wiring (`IN32`).
 
@@ -122,6 +125,7 @@ pub mod rest;
 pub mod rules;
 pub mod seat;
 pub mod seat_clips;
+pub mod states;
 pub mod world_change;
 #[cfg(test)]
 mod tests;
@@ -151,6 +155,8 @@ mod tests_rest;
 mod tests_rules;
 #[cfg(test)]
 mod tests_seat;
+#[cfg(test)]
+mod tests_states;
 #[cfg(test)]
 mod tests_world_change;
 
@@ -185,6 +191,9 @@ pub use rules::{
 pub use seat::{
     EndPoseFree, EndPoseTest, InteractionUser, SeatClips, SeatLoss, SeatPhase, SeatReport, SeatStep, SeatSystems, SeatUse, SeatUses,
     seat_target,
+};
+pub use states::{
+    OBJECT_STATES_BLOB_VERSION, ObjectStateSystems, ObjectStatesChanged, ObjectStatesRest, object_blob, restore_blob,
 };
 pub use world_change::{ChangeInbox, ChangeOwners, ChangeOwnership, WorldChangeSystems, WorldChanged};
 pub use seat_clips::{SIT_APPROACH, SIT_ENTER, SIT_EXIT, SIT_LOOP, SeatClipSets, SeatClipSystems, SeatSet, bind_seat_clips};
@@ -798,6 +807,7 @@ fn bind_rules(app: &mut App) {
 fn build_reports(app: &mut App) {
     rules::build(app);
     fire::build(app);
+    states::build(app);
     bash::build(app);
     noise::build(app);
     world_change::build(app);

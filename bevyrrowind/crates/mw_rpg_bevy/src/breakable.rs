@@ -11,7 +11,9 @@
 //!   overlay removal alone, so the cell never brings it back; any visual still drawn (a cell
 //!   kept at `Near`) despawns with it.
 //! - Ordered `.after(DestroySystems::Release)`: the shell's `IndexChange::Remove { OwnerDestroyed }`
-//!   is written before the deactivation hook's `unload`, so claims end for the break's reason.
+//!   is written before the deactivation hook's `unload`, so claims end for the break's reason;
+//!   and `.after(DebrisSystems::Spawn)`: the debris capture (`mw_interaction_bevy::debris`, before
+//!   `Spawn`) reads the `LiveRoot` visuals this hook despawns (`IN1d2`).
 //! - **Spill** (`IN38b3c`; interaction-destruction.md "Spill"): a removing stage whose `on_break` is
 //!   `SpillContents` (the registry's def; a container record when the registry already let go)
 //!   lands the container's store on the floor ([`spill_stacks`]): seeded first if never opened,
@@ -46,7 +48,7 @@ use mw_rpg::{ATTR_HEALTH, MwItemClass, item_health, trade_item};
 use mw_scripts_bevy::{ActivePlacement, ActivePlacements, LiveRoot};
 use sf_coords::WorldTransform;
 use sf_interaction_bevy::sf_interaction::{self, BreakAction};
-use sf_interaction_bevy::{DestroySystems, Destroyed, Destructibles};
+use sf_interaction_bevy::{DebrisSystems, DestroySystems, Destroyed, Destructibles};
 use sf_physics_bevy::{ItemMotion, ItemPivot};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, ItemStack};
@@ -79,7 +81,7 @@ pub struct SpillSource(pub fn(&World) -> SpillParams);
 pub fn add(app: &mut App, spill: fn(&World) -> SpillParams) {
     app.insert_resource(SpillSource(spill))
         .add_message::<Destroyed>()
-        .add_systems(FixedUpdate, apply_breaks.after(DestroySystems::Release));
+        .add_systems(FixedUpdate, apply_breaks.after(DestroySystems::Release).after(DebrisSystems::Spawn));
 }
 
 /// The tick's released breaks: every removing one takes its placement out ([`remove_broken`]) and

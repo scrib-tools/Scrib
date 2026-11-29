@@ -5613,9 +5613,11 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "serde",
+ "sf_ids",
  "sf_interaction",
  "sf_records",
  "sf_tunables",
+ "sf_world",
  "smallvec",
 ]
 
@@ -5633,7 +5635,9 @@ dependencies = [
  "bevy_log",
  "bevy_material",
  "bevy_math",
+ "bevy_mesh",
  "bevy_pbr",
+ "bevy_shape",
  "bevy_tasks",
  "bevy_time",
  "bevy_transform",
@@ -5642,6 +5646,7 @@ dependencies = [
  "mw_game_core",
  "mw_interaction",
  "mw_player_bevy",
+ "mw_scripts_bevy",
  "mw_world",
  "postcard",
  "sf_ai",

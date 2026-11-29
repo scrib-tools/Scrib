@@ -562,8 +562,8 @@ crime's host reads interaction's message. Review 2026-11-27: `sf_crime(_bevy)` h
 the attack's `min + (max - min) x attackStrength` (a bash is a full swing: `max` of the weapon's best attack) x the
 weapon's normalised condition x `(fDamageStrengthBase + Strength x fDamageStrengthMult x 0.1)`. Fists: OpenMW's
 hand-to-hand is the HandToHand skill x `fMin/fMaxHandToHandMult`, Strength (x Strength / 40) only behind a launcher
-option (`getHandToHandDamage`); ours departs (owner: by strength): `mw.interaction.bash.fist_force` x the Strength
-scale, kind `hand` = `bare_kind`. `BashRules` from `mw.interaction.bash.*` (`Guess`; set against crime's
+option (`getHandToHandDamage`); ours departs (owner: by strength): `mw.rules.interaction.bash_fist_force` x the Strength
+scale, kind `hand` = `bare_kind`. `BashRules` from `mw.rules.interaction.bash_*` (`Guess`; set against crime's
 `mw.crime.lock_hp_per_level` 2: with the GMSTs 0.5 / 0.1 (U: Morrowind.esm values not read here) the scale is 1.0 at
 Strength 50, so a max-14 weapon at full condition hits 14 and forces a level-50 lock (100 hp) in 8 blows at factor 1), the `bash` verb on locked `DOOR`/`CONT` defs (hold list, after
 `pick`, `requires: [locked]`, the tag crime mirrors; Modern only), and applies each `Bashed` result: `self_damage` to
@@ -573,8 +573,8 @@ item in a container (potions, glass: the adapter's list) one seeded roll (`seed`
 removes it as broken.
 
 **Tunables:** `interact.bash.windup_s` (s, 0.1-1.5, `Guess` 0.45: a heavy swing to contact), `interact.bash.recover_s`
-(s, 0.3-3, `Guess` 1.0), `interact.bash.reach_m` (m, 0.5-4, `Guess` 2.0), all Gameplay. The game's `mw.interaction.bash.*`
-(kind factors, thresholds by material, `self_per_force`, `wear_per_force`, contents risks, `fist_force`) are `Guess`.
+(s, 0.3-3, `Guess` 1.0), `interact.bash.reach_m` (m, 0.5-4, `Guess` 2.0), all Gameplay. The game's `mw.rules.interaction.bash_*` (interaction-adapter.md "Bashing (IN37c)"; `wear_per_force` is the GMST `fWeaponDamageMult`)
+(kind factors, thresholds by material, `self_per_force`, contents risks, `fist_force`) are `Guess`.
 
 **Rows:**
 
@@ -582,7 +582,7 @@ removes it as broken.
 |---|---|---|---|
 | IN37a | core `bash`, `Blow`, `BashRules`, `BashResult`, `Bashed`, `bash_seed`, `from_bashed` + `ChangeDetail::Force` | `sf_interaction/src/{bash.rs,lib.rs,world_change.rs,tests_bash.rs}` | under threshold 0 damage, over = floor(f); kind factor; fists self damage, armed wear only; risk capped; NaN = zero; seed stable; mapper field for field |
 | IN37b | shell: `BashRules`/`BashBlows` resources, verb queue, `PropDamage` hits, land, `Bashed`, noise, change, destructible `PropDamage`, 3 tunables | `sf_interaction_bevy/src/{bash.rs,lib.rs,tests_bash.rs}` | headless: press -> one `Bashed` at land tick with the result; second press in recovery dropped; requires lost before land -> none; out of reach -> none; culprit hit on a non-destructible lock -> `Bashed` same tick, impact none; locked destructible -> `PropDamage` too; one noise, one `WorldChanged` |
-| IN37c | game: `BashBlows`, `BashRules` from `mw.interaction.bash.*`, `bash` verb on locked DOOR/CONT (Modern), apply self damage, wear, contents rolls | `mw_interaction(_bevy)` | exact: blow for Strength 50 + a max-14 weapon at full and half condition, fists; verb only when `locked`; seeded contents rolls remove the expected items |
+| IN37c | game: `BashBlows`, `BashRules` from `mw.rules.interaction.bash_*` (adapter "Bashing (IN37c)", rows IN37c1-4), `bash` verb on locked DOOR/CONT (Modern), apply self damage, wear, contents rolls | `mw_interaction(_bevy)` | exact: blow for Strength 50 + a max-14 weapon at full and half condition, fists; verb only when `locked`; seeded contents rolls remove the expected items |
 | IN37d | presenter: the readied weapon's power attack clip (Morrowind clips) for the swing, impact sparks or splinters; owner look | `mw_interaction_bevy` presenter | owner check (visual-checks entry) |
 
 Live play needs crime LW6 (the `locked` mirror and `Force`): until then IN37b/c test with the tag set by hand.

@@ -795,6 +795,8 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     // IN32c1: the interaction shell: baked furniture defs into the slot index, the player's focus
     // and Use press through the activation contract, its seat default.
     mw_interaction_bevy::add(&mut app, &options.store, &manifest);
+    // IN41a2: the defs' materials (from their base ids) and the eight material defs (no records needed).
+    mw_interaction_bevy::material::add(&mut app);
     // IN19c: the fire lights' records (snuff / relight defs; none without loaded records).
     if let Some(db) = options.actors.as_deref() {
         mw_interaction_bevy::light::insert_records(&mut app, db);
@@ -802,6 +804,8 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
         // IN38c2: their decorative statics are live, so a break can take one out of the static scene.
         let statics = mw_interaction_bevy::breakable::insert_records(&mut app, db);
         app.insert_resource(mw_scripts_bevy::LiveStatics(Arc::new(statics)));
+        // IN14c2: every owned ref's change owner (NPC placement key, else faction), once at load.
+        mw_interaction_bevy::owner::insert_records(&mut app, db);
     }
     // `--use-door` and the `BEVYRROWIND_AUTO` dev hook (physics.rs) wait for it.
     app.add_systems(Update, mark_settled.run_if(in_state(WorldAlive)));

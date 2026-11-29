@@ -29,8 +29,12 @@ bevy_log.workspace = true
 bevy_material.workspace = true
 # `Vec3`: a swing door's doorway.
 bevy_math = { workspace = true, features = ["std"] }
+# `Mesh3d` and the box mesh of a debris piece (IN1d2).
+bevy_mesh.workspace = true
 # `StandardMaterial` / `MeshMaterial3d`: a snuffed light's glow surfaces.
 bevy_pbr.workspace = true
+# `Cuboid`: a debris piece's box (IN1d2).
+bevy_shape.workspace = true
 # `Time<Fixed>`: a door pivot follows its body's pose interpolated by the step's overstep.
 bevy_time = { workspace = true, features = ["std"] }
 # `Transform` of a swing door's pivot.
@@ -43,6 +47,8 @@ mw_game_core.workspace = true
 mw_interaction.workspace = true
 # `Focus` (the ray's raw hit, the HUD's prompt) and `UsePresses` (the latched Use press).
 mw_player_bevy.workspace = true
+# `LiveRoot`: a broken placement's visuals, whose bounds and surface its debris takes (IN1d2).
+mw_scripts_bevy.workspace = true
 mw_world.workspace = true
 # `NoiseKindId`, `PerceptTarget`: an interaction noise as perception names it (IN18c).
 sf_ai.workspace = true
