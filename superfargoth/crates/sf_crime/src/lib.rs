@@ -25,14 +25,22 @@
 //! pure [`Report::apply`] state machine and [`stop_report`] (every [`CancelCause`]),
 //! [`StandardRecognition`] and [`ClassicRecognition`], and [`HeatRaise`] with [`seen_wanted`].
 //!
-//! Law, delivery and settlement follow in later slices.
+//! `LW5` ships the law ("Reactions, arrest, jail"): [`Jurisdiction`] with its ladder,
+//! [`LawRules`] and [`StandardLaw`] (stance, fine, jail days), [`decay`] with the murder floor,
+//! [`Warning`], [`ArrestSession`] over [`ArrestOptionDef`] records settling into [`CrimeEffect`]s,
+//! [`Sentence`] with its [`JailClock`], and [`JailRules`] with [`StandardJail`].
+//!
+//! Report delivery and the host follow in later slices.
 
+mod law;
 mod lock;
 mod offence;
 mod ownership;
 mod report;
 mod stealth;
 mod stolen;
+#[cfg(test)]
+mod tests_law;
 #[cfg(test)]
 mod tests_lock;
 #[cfg(test)]
@@ -44,6 +52,11 @@ mod tests_report;
 #[cfg(test)]
 mod tests_stolen;
 
+pub use law::{
+    ArrestIn, ArrestKind, ArrestOptionDef, ArrestRefusal, ArrestSession, CrimeEffect, JailClock, JailIn, JailRules,
+    Jurisdiction, LadderStep, LawCtx, LawRules, LawStance, OfferedOption, Sentence, Settle, StandardJail, StandardLaw,
+    Warning, decay, ladder_stance,
+};
 pub use lock::{
     ActorView, Attempt, AttemptKind, Chance, Gate, LockConfig, LockOutcome, LockRules, LockState, LockTier, ObjectLaw,
     PickIn, ProbeIn, REASON_LOCKED, REASON_TRAP_SPRUNG, RollMode, SkillUse, StandardLockRules, TAG_LOCKED, TAG_TRAPPED,

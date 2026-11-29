@@ -19,6 +19,8 @@ sf_ids.workspace = true
 sf_records.workspace = true
 # `DealVeto`, `TradeLine`: the services veto of stolen goods (crime.md "Fences").
 sf_rpg.workspace = true
+# `StatKey`: a jurisdiction's bounty counter, stat changes in settlement effects (Bevy-free).
+sf_stats.workspace = true
 # `PlacementId` (an offence's subject), `WorldspaceId` (a place): already in the tree through `sf_rpg`.
 sf_world.workspace = true
 

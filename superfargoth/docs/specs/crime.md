@@ -319,6 +319,15 @@ settled reports never move, a guard witness delivers on the first tick after fil
 - **Net**: reports, heat raises and sessions are host-owned, per player, on the fixed tick; clients see
   `ReportChanged` and send `ReportRequest`/`ArrestRequest`.
 
+**As built (LW5, 2026-11-29):** `sf_crime/src/law.rs`. The stance enum is `LawStance` (`sf_ai::Stance` is the body's);
+`PlaceRef` is `PlaceView`; `bounty_stat` is a `sf_stats::StatKey`. `LawRules { stance, fine, jail_days }`, `StandardLaw
+{ bounty_per_day }` (`ladder_stance`; fine = bounty; days `max(1, bounty / per_day)`), `decay` (floor = `min(murder_floor,
+bounty)` while `CrimeLedger::on_record(murder kind)`), `Warning::stance_at`. `ArrestSession::open(&ArrestIn)` refuses
+`KillOnSight` (surrender too) and `NoBounty`; options `ArrestOptionDef { id, kind: Pay | PayKeepGoods | Jail | Resist |
+Flee }` in the jurisdiction's order, Pay needs the gold; `choose(option, &mut Settle)` settles once into `CrimeEffect`s
+(second choice `Closed`). `Sentence { .., release_place, clock, served }`, `serve(&dyn JailRules)`; `StandardJail` =
+a `Jailed` fact. The host binds `crime.jail.bounty_per_day` and `crime.law.warn_window_s`.
+
 **Crime tunables** (tunables.md; `crime.law.*` set the default jurisdiction only; heat cooling is AI29's):
 
 | Tunable | Unit | Range | Default | Source |
