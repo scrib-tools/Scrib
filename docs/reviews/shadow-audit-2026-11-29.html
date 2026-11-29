@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shadow audit, 2026-11-29</title>
+<style>
+  :root { --bg:#fbfaf7; --fg:#1d1d1b; --muted:#66645e; --line:#dedbd2; --card:#ffffff; --bad:#b3261e; --warn:#9a6700; --ok:#1f7a3a; --code:#f1efe8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161614; --fg:#e9e7e1; --muted:#a19e95; --line:#34332f; --card:#1e1e1b; --bad:#f2847b; --warn:#e3b341; --ok:#6cc58a; --code:#272622; } }
+  body { background:var(--bg); color:var(--fg); font:15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; margin:0; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 22px 80px; }
+  h1 { font-size: 26px; margin: 0 0 4px; } h2 { font-size: 19px; margin: 36px 0 10px; border-bottom:1px solid var(--line); padding-bottom:6px; }
+  h3 { font-size: 16px; margin: 22px 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 22px; }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .verdict { background: var(--card); border:1px solid var(--line); border-left: 4px solid var(--bad); padding: 14px 18px; border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 8px 0 4px; }
+  th, td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); padding: 7px 8px; }
+  th { color: var(--muted); font-weight: 600; }
+  .tag { display:inline-block; font-size:12px; font-weight:600; padding:1px 7px; border-radius: 10px; border:1px solid currentColor; white-space: nowrap; }
+  .c { color: var(--bad); } .p { color: var(--warn); } .g { color: var(--ok); }
+  .finding { background: var(--card); border:1px solid var(--line); border-radius: 6px; padding: 12px 16px; margin: 10px 0; }
+  .finding p { margin: 6px 0; }
+  .num { font-variant-numeric: tabular-nums; }
+  ol li, ul li { margin: 4px 0; }
+  .small { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<h1>Shadow audit: where we really stand</h1>
+<p class="sub">2026-11-29. I read the code only (no wiki, specs, ledger or ROADMAP), plus the raw JSON of existing bench runs. Nothing was built or launched. The companion research (state-of-the-art raster shadows) is in <code>superfargoth/docs/research/shadows-sota-2026-11-29.md</code>.</p>
+
+<div class="verdict">
+<p><strong>Verdict.</strong> The shadow system is over-engineered where it matters least and under-built where the eye looks. About <span class="num">15,900</span> lines of shadow code, <span class="num">140</span> patch markers in Bevy's <code>light.rs</code>, <span class="num">55</span> shadow tunables and <span class="num">166</span> shadow commits since October. They mostly go to <em>not redrawing</em> lamp shadow maps. That machinery also produces three of your four symptoms:</p>
+<ul>
+<li><strong>Moved lanterns:</strong> the move test can fail outright.</li>
+<li><strong>Streamed buildings:</strong> they never invalidate cached lamp shadows.</li>
+<li><strong>Blockiness:</strong> close-up lamp shadows get a 512 px face at most and a 4-tap filter.</li>
+</ul>
+<p>Sun shimmer has one plain cause: the sun's shadow basis is rewritten every frame with no quantisation, and stabilised cascades only stop translation shimmer, not rotation shimmer. Sun blockiness is simply resolution: 2048² cascades, 3 of them over 205 m on High.</p>
+<p>Performance is acceptable but not the win the complexity implies. In the last measured runs, sun and lamp shadows each cost about 0.7 ms GPU. Frames sat at 9.7-11.9 ms median, bound by the <em>render thread</em>, and lamp shadows add about 0.6 ms there too.</p>
+</div>
+
+<div class="verdict" style="border-left-color:var(--warn);margin-top:16px">
+<p><strong>Corrections after independent verification</strong> (<a href="shadow-audit-2026-11-29-verify.html">verify report</a>; 15 confirmed, 5 partly, 1 refuted, 1 undecidable). Where this page disagrees below, these win:</p>
+<ul>
+<li><b>Refuted:</b> cached lamp captures do <em>not</em> freeze camera LODs. Atlas views use the lamp as LOD origin (<code>point_shadow_atlas.rs:1020-1021</code>).</li>
+<li><b>Reach:</b> a lamp waiting for its shadow does <em>not</em> light at a short reach. <code>range_scale</code> = <code>unshadowed_range_scale</code> = 4.0 (<code>mw_assets/src/lights.rs:129-130</code>), so unshadowed lamps light at full reach through walls (BG-74).</li>
+<li><b>Moved lamps:</b> "usually" is overstated. Doors, containers and items are not batched, so they still vote. The vote fails for sure with no loose static in reach, or when the lamp's own meshes are at least half of them. Missed: the settle check uses the first non-batched static as its reference, which can be the lantern's own mesh, so a carried lamp "settles" after 1 s (BG-71).</li>
+<li><b>Streaming:</b> "never invalidated" is too strong. Captures are redrawn on 10 m / 24 m tier changes, re-admission and new batch entities. Stale captures persist mainly in interiors and for lamps you don't approach. The groundcover casting ring is not covered either (BG-72).</li>
+<li><b>Lamp blockiness</b> is mostly atlas capacity. A batch is a static on all six faces, so a 4096² static atlas holds only ~5-6 lamps at 512 px, and failed upgrades are silent (BG-75).</li>
+<li><b>Perf:</b> by three-run medians, lamp shadows cost ~0.67 ms GPU and ~0.3 ms render thread (not 0.6).</li>
+<li><b>Also missed:</b>
+  <ul>
+  <li>No door-fade hold for atlas captures (BG-73).</li>
+  <li>Cascade hold from cascade 1 (15.6 m), every 4th frame (BG-78).</li>
+  <li>Rotation shimmer grows with distance from the floating origin.</li>
+  <li>The PCSS early-out is its own noise source (BG-77).</li>
+  <li>Lamp bias 0.08 m and near plane 0.25 m (BG-79).</li>
+  <li>4096² sun maps were already measured at +1.4 ms (ledger 2026-10-19), so step 4 starts from a tighter first cascade.</li>
+  </ul>
+</li>
+<li><b>Plan order adopted:</b> F1 sun direction stepping, F2 moved lamps, F3 batch/groundcover invalidation + door hold + F6 removal, F4 lamp resolution (capacity first), F5 sun near resolution, F6 DLSS-stable kernels, F7 far-cascade rate, F8 lamp bias, F9 one lamp path, F10 grass out of sun maps (ROADMAP 1.38).</li>
+</ul>
+</div>
+
+<h2>1. What actually runs (High preset, defaults)</h2>
+<table>
+<tr><th>Layer</th><th>What is live</th><th>Where</th></tr>
+<tr><td>Sun / moon</td><td>Bevy CSM, <b>3 cascades to 205 m</b> (λ 0.80, overlap 0.16), map <b>2048²</b> (Bevy default: nothing sets <code>DirectionalLightShadowMap</code>). Cascades 1-2 held up to 4 frames (F3 hold, padded fit). World-unit PCSS patch (8 blocker + 8 PCF taps, 4-tap early-out, 4-tap "far" path when texel ≥ 0.15 m). Sun gate (CW-8) fades the cascades off under cloud or haze.</td><td><code>quality_presets.rs:679</code>, <code>bevy_light directional_light.rs:204</code>, <code>sf_sky/src/cascade_hold.rs</code>, <code>shadow_sampling.wesl:316-475</code>, <code>sf_sky/src/sun_gate.rs</code></td></tr>
+<tr><td>Lamps</td><td><b>2D atlas (CW-13b), on by default.</b> Static atlas 4096², live atlas 4096². Tile tiers: 512 px within 10 m of the eye, 256 within 24 m, 128 beyond; lamp shadows fade 35-45 m. <b>Up to 48 lamps</b>: under the atlas, the budget uses <code>atlas.max_lamps</code> and ignores the preset's 8. Shading: 4-tap rotated PCF, radius 1 texel.</td><td><code>sf_sky/src/shadow_atlas/tunables.rs:47-104</code>, <code>shadow_budget.rs:603</code>, <code>shadows.wesl:93-144</code></td></tr>
+<tr><td>Lamp cache logic</td><td><code>sf_sky_bevy::lamp_cache</code> (1,793 lines): admission, static/mover split, settle timers, move detection, plan writing. Shared by the atlas and the CW-4 cube cache.</td><td><code>sf_sky_bevy/src/lamp_cache.rs</code></td></tr>
+<tr><td>Still compiled, off by default</td><td>CW-4 cube cache (<code>point_shadow_cache.rs</code>, 818 lines); CW-13a batched pass. The stock cube path keeps SH-20/20b/21b/CW-3b patches: per-face caster hashing, LRU of 1 light per frame, moved-light vote, out-of-view skip, face cull.</td><td><code>light.rs:1286-1992</code></td></tr>
+<tr><td>Dead code</td><td><code>sf_shadow_cache_bevy</code> (F6) is switched off by <code>const POINT_SHADOW_CACHE: bool = false</code>. <code>sf_scene_bevy/src/shadows.rs</code> still builds the only "cell committed / streamed out" caster messages, and they go to that dead crate.</td><td><code>mw_environment_bevy/src/render.rs:31,241</code></td></tr>
+</table>
+<p class="small">That makes five overlapping mechanisms for lamp shadows (stock+patches, CW-4, CW-13a, CW-13b, F6), each with its own invalidation rules. Each symptom below lives in the seams between them.</p>
+
+<h2>2. Your symptoms, traced to code</h2>
+<p><span class="tag c">Confirmed</span> = the failure follows from the code as written. <span class="tag p">Plausible</span> = the mechanism exists; the owner's scene would confirm it.</p>
+
+<h3>Symptom 3: shadows don't update when a lantern or candle moves</h3>
+<div class="finding">
+<p><span class="tag c">Confirmed</span> <strong>The move test votes only over the lamp's own non-batched statics, so a moved lamp usually is not "moved".</strong></p>
+<p><code>lamp_moved</code> (<code>sf_sky_bevy/src/lamp_cache.rs:1314-1328</code>) counts only casters whose class is Static <em>and that are not GPU batches</em>. It needs more than half of them to have shifted relative to the lamp.</p>
+<ul>
+<li>The lantern's own meshes (cage, glass, flame body) are Static casters that move <em>with</em> the light, so they vote "not moved".</li>
+<li>The room and street are mostly GPU instance batches (<code>batch_caster</code>, <code>:446</code>), and batches are excluded from the vote.</li>
+</ul>
+<p>In a batched town, a lantern with three sub-meshes beside two loose props never reaches the majority. The fallback (<code>:1134-1144</code>) then only updates <code>lamp.pos</code> and the frusta. It rescans only if the lamp has <em>no</em> statics at all, and never invalidates the existing static captures. Result: the shadow is drawn from where the lamp used to be and sampled from where it is now. It stays wrong until something else in its range changes.</p>
+</div>
+<div class="finding">
+<p><span class="tag c">Confirmed</span> <strong>Only held torches are marked as carried.</strong></p>
+<p><code>sf_sky_bevy::CarriedLight</code> is inserted only in <code>mw_actors_bevy/src/held.rs:277</code>. A lantern grabbed by physics carry, or pushed by anything else, goes through the vote above. (<code>mw_assets::CarriedLight</code> is a different type with the same name: it marks a mesh that carries a placed light.)</p>
+</div>
+<div class="finding">
+<p><span class="tag c">Confirmed</span> <strong>Even a correctly detected move pops the shadow.</strong></p>
+<ul>
+<li>A moved lamp leaves the cache, rides the live atlas while it moves, and must stay still for <code>settle_time_s</code> = 1 s (<code>lamp_cache.rs:676-702</code>).</li>
+<li>It is then re-admitted like a new lamp: its fade resets to 0 (<code>:879-886</code>) and rises only after every face is captured and confirmed. The shadow vanishes and fades back after you put the lantern down.</li>
+<li>If the live atlas is full, <code>admit_moving</code> fails and the lamp falls through with no shadow while it moves.</li>
+<li>A picked-up caster (an item lifted off a table) leaves a ghost shadow for up to <code>recapture_interval_s</code> = 2 s.</li>
+</ul>
+</div>
+
+<h3>Symptom 2: shadows not appearing</h3>
+<div class="finding">
+<p><span class="tag c">Confirmed</span> <strong>Buildings that stream into a GPU batch never invalidate cached lamp shadows.</strong></p>
+<p>A scene batch is one <code>GpuBatchedMesh3d</code> entity per mesh class, shared across cells. Its ranges are rewritten when a cell commits (<code>sf_scene_bevy/src/residency.rs</code>). The lamp cache watches a batch only for <code>InheritedVisibility</code> changes (<code>lamp_cache.rs:1172-1182</code>). Watching for caster changes needs <code>Mesh3d</code> (<code>:351-353</code>), which batches don't have.</p>
+<p>So a lamp captured before its neighbour cell committed never gets that cell's walls and props in its shadow. A cell that streams out leaves ghost shadows. Groundcover casting batches behave the same way.</p>
+<p>The fix already exists half-built: <code>report_shadow_casters</code> emits exactly these cell bounds, but into the disabled F6 crate.</p>
+</div>
+<div class="finding">
+<p><span class="tag c">Confirmed</span> <strong>Shadows wait for capture by design.</strong></p>
+<p>Under the atlas, every slot holder stays unshadowed, and at its <em>short unshadowed reach</em>, until all its faces are captured <em>and confirmed with every pipeline compiled</em> (<code>shadow_budget.rs</code> <code>awaits_map</code>; <code>lamp_cache.rs:1006-1051</code>).</p>
+<p>Entering a lit interior admits 6 new slots and about 6 faces per frame. With up to 48 lamps × 6 faces, the room fills in over tens of frames, and any pending pipeline compile delays it more. Each lamp's light radius also grows when its shadow arrives, so the light visibly "reaches further" a moment after you arrive.</p>
+</div>
+<div class="finding">
+<p><span class="tag c">Confirmed</span> <strong>Live-atlas or tier fallbacks drop shadows.</strong></p>
+<p>A face whose tile kind is 0 returns fully lit (<code>shadows.wesl:79-81, 106-108</code>). When the live atlas has no tile for a mover face, the character's lamp shadow is gone. A static atlas failure steps the lamp down a tier, so its static shadow changes resolution as you walk. 4096² live tiles reduce this but do not bound it.</p>
+</div>
+<div class="finding">
+<p><span class="tag p">Plausible</span> <strong>Gates remove shadows the eye still sees.</strong></p>
+<ul>
+<li><strong>Sun gate:</strong> fades all cascades off when the <em>mean</em> of the cloud shadow map makes the sun's contrast low (<code>sf_sky/src/sun_gate.rs</code>; its own docs say no shipped engine does this). Under broken cloud, sunlit patches can lose their shadows.</li>
+<li><strong>Lamp day gate:</strong> drops lamp shadows by daytime contrast.</li>
+<li><strong>Stock path:</strong> refreshes one changed light per frame, and any first capture that frame consumes that one refresh (<code>light.rs:1356, 1916</code>). Streaming can starve it. This matters only if lamps fall back to the stock path (atlas off or full).</li>
+</ul>
+</div>
+<div class="finding">
+<p><span class="tag p">Plausible</span> <strong>Cached captures freeze the caster LODs of the moment they were taken.</strong></p>
+<p>Shadow views take their LOD from the camera (<code>bevy_render/src/view/mod.rs:1343-1375</code>, correct for live views). A static capture keeps whatever LOD or distance culling held when it was drawn, and nothing in the cache watches LOD transitions. Only the 10 m / 24 m tier recaptures refresh it.</p>
+</div>
+
+<h3>Symptom 1: blocky shadows</h3>
+<div class="finding">
+<p><span class="tag c">Confirmed</span> <strong>Sun: resolution.</strong> These are my estimates from Bevy's sphere fit, assuming a 60° vertical field of view:</p>
+<table>
+<tr><th>Cascade</th><th>Range</th><th>Texel size</th></tr>
+<tr><td>0</td><td>0.1-18.5 m</td><td>~2.1 cm</td></tr>
+<tr><td>1</td><td>18.5-55 m</td><td>~6.3 cm</td></tr>
+<tr><td>2</td><td>55-205 m</td><td>~24 cm (held cascades also grow by their hold pad)</td></tr>
+</table>
+<p>At 1440p with DLSS Quality (960 px internal), a cascade-0 texel covers about 3×3 internal pixels at 5 m and about 9×9 at 2 m: exactly where the third-person camera looks. Past 50 m the far path uses 4 taps at 1.3 texels, about 30 cm footprints. State-of-the-art engines use ~4096 near cascades or virtual pages, aiming for about one texel per pixel near the camera.</p>
+</div>
+<div class="finding">
+<p><span class="tag c">Confirmed</span> <strong>Lamps: 512 px cap and a tiny filter.</strong> The best atlas tile is 512 px per 90° face, and lamps over 24 m away get 128 px (they keep shadows until 45 m). Filtering is 4 rotated taps at 1-texel radius (<code>SOFT_PCF_RADIUS = 1.0</code>), with no PCSS. Standing beside a lantern, a 512 face over a 3 m wall gives ~1.2 cm texels under a 4-tap kernel: stair-steps on every bar of a cage. The <code>shadow.lamp.map_size_px</code> preset (512/1024) no longer applies once the atlas is on.</p>
+</div>
+
+<h3>Symptom 4: sun shadows shimmer</h3>
+<div class="finding">
+<p><span class="tag c">Confirmed</span> <strong>The light basis rotates every frame.</strong></p>
+<p><code>write_light</code> rewrites the sun's transform from <code>sky.direction</code> every frame (<code>sf_sky_bevy/src/lib.rs:717-737</code>), with no step or quantisation. Bevy's cascade stabilisation (sphere fit plus texel snapping) cancels <em>translation</em>. A rotating basis re-samples every texel each frame, so every edge crawls.</p>
+<p>The far-cascade hold makes it stepwise: cascades 1-2 jump when the sun passes 0.1°, or every 4 frames. The near cascade crawls continuously. The standard fix is to move the shadow direction in small discrete steps (tenths of a degree) or only on cascade refresh, while shading keeps the smooth direction.</p>
+</div>
+<div class="finding">
+<p><span class="tag c">Confirmed</span> <strong>Per-frame random kernels feed DLSS.</strong></p>
+<p>With DLSS or TAA the filter is "temporal": sun PCSS, the far path and lamp PCF all rotate their taps with <code>frame_count</code> interleaved gradient noise (<code>shadow_sampling.wesl:152-160</code>, <code>shadows.wesl:127-130</code>). DLSS is an upscaler, not a denoiser. 4-8 taps of fresh noise per frame on 2-24 cm texels comes out as boiling penumbrae and crawling far shadows. The research recommends a deterministic kernel, or a small IGN kernel, under DLSS.</p>
+</div>
+
+<h3>Symptom 5: performance</h3>
+<p>Raw counters from the last runs that include shadows (Balmora walk, 2560×1440). I ran no new benchmark.</p>
+<table>
+<tr><th>Run</th><th>Frame median / p99</th><th>GPU</th><th>Render thread</th><th>Shadow GPU</th></tr>
+<tr><td>Night walk, atlas default (<code>shadow_a3_atlas</code>, 2026-11-20)</td><td class="num">10.0 / 14.0 ms</td><td class="num">7.98</td><td class="num">8.88</td><td class="num">Atlas pass 0.25 median, 0.84 p99</td></tr>
+<tr><td>Night walk, base vs no lamp shadows (<code>shadow_review2</code>)</td><td class="num">9.70 → 9.14 ms</td><td class="num">7.96 → 7.27</td><td class="num">8.59 → 7.98</td><td>Lamp shadows ≈ 0.7 ms GPU, 0.6 ms render thread</td></tr>
+<tr><td>Day walk (<code>f_on</code>/<code>f_h1</code>, 2026-11-16, before the atlas)</td><td class="num">11.0-11.9 ms</td><td>-</td><td>-</td><td>Sun cascades ≈ 0.6-0.74 ms</td></tr>
+</table>
+<p>Total shadow cost is about 1.4 ms GPU (sun + lamps), inside the 1.5-2.5 ms a modern shadow stack spends. So shadows are <em>not</em> why we miss 8.3 ms: the frame is render-thread bound. What they buy for that cost is well below the state of the art. Lamp CPU work (per-frame tracking, plans, extraction) is a real share of the bound thread. These runs are 9-13 days old and the atlas changed since, so treat them as orders of magnitude.</p>
+
+<h2>3. Against the state of the art (from the research doc)</h2>
+<table>
+<tr><th>Layer</th><th>SOTA practice (2024-26)</th><th>Us</th></tr>
+<tr><td>Sun near</td><td>3-4 stabilised CSMs, near cascades ~4096 or virtual pages; constant world-size filter; quantised or step-updated light direction</td><td>2048², continuous rotation, temporal noise kernel</td></tr>
+<tr><td>Sun far</td><td>Distant cascades refreshed over seconds + terrain heightfield shadows</td><td>Held far cascade + terrain horizon map (fine)</td></tr>
+<tr><td>Local lights</td><td>Atlas sized by projected screen size; static/dynamic split; moved light = every face dirty; moved caster = old ∪ new bounds dirty; ~8-16 shadowed lights</td><td>Atlas sized by distance tiers, max 512; up to 48 lamps; move test by vote; batch changes invisible</td></tr>
+<tr><td>Contact</td><td>Bend-style screen-space shadows (~0.2 ms) for micro-detail and unshadowed lights</td><td>Bevy contact shadows (16 steps); lamp contact capped at 8</td></tr>
+<tr><td>Grass</td><td>Never in shadow maps; screen-space only</td><td>Some groundcover batches cast</td></tr>
+</table>
+
+<h2>4. What I would do, in order</h2>
+<ol>
+<li><strong>Fix moved lights (small slice).</strong> A lamp moved when its translation changed by more than ε and the floating origin didn't shift this frame. Detect origin shifts directly (the shift event or <code>WorldOrigin</code> cell change) instead of voting over statics. Give physics-carried and any non-static light the <code>CarriedLight</code> mark. On put-down, keep the old fade until the new capture is confirmed (crossfade, not 0).</li>
+<li><strong>Wire batch invalidation (small slice).</strong> Feed <code>report_shadow_casters</code>' cell bounds to <code>lamp_cache</code> and invalidate faces whose frusta meet the box (old ∪ new bounds). Move the message type out of <code>sf_shadow_cache_bevy</code>, then delete that crate.</li>
+<li><strong>Stop sun rotation shimmer.</strong> Step the shadow-casting direction, separate from the shading direction. Under DLSS, switch shadow kernels to a deterministic pattern (or stable per-pixel noise without a per-frame seed).</li>
+<li><strong>Buy resolution where the eye is.</strong> One perf run (not a sweep) of the sun map at 4096² on High, or a tighter first cascade (e.g. 0-8 m). For lamps: a 1024 tier for the nearest 1-2 lamps and an 8-12 tap kernel; cap shadowed lamps to about 12-16, not 48.</li>
+<li><strong>Collapse to one lamp path.</strong> Keep the atlas and delete CW-4, CW-13a and F6, then shrink the stock-path patches in <code>light.rs</code> to what the atlas still needs. Fewer seams means fewer of the bugs above, and less render-thread work.</li>
+<li><strong>Grass out of shadow maps;</strong> rely on screen-space contact shadows for it.</li>
+</ol>
+<p class="small">Each item is one slice with its own test. Items 1-3 address the reported symptoms directly; 4-6 are quality and cost. The look still needs an owner test scene per item (lab level, one live toggle).</p>
+</main>
+</body>
+</html>
