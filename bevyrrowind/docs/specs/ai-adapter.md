@@ -416,6 +416,12 @@ Class(id) | Wanderer`), `ANCHOR_POST`/`ANCHOR_BED`, `register_schedule_kinds` (b
 (4th `BASE_RECORDS` file): `mw.shop`, `mw.tavern`, `mw.commoner` patterns and rules (orders 10 tavern, 20 shop, 30
 commoner); post caps 16 / 16 / 32 m, bed `Use(3 m, ["bed.lie"])` (Guess). Test `mw_mods` builtin schedules: 3 + 3, order,
 every minute of a Tamrielic day in exactly one window.
+**As built (MA8b):** `ScheduleIndex::build(db, cal)` over every placed NPC: `quest_veto` first (`shelter_veto` minus the
+wander test, now split out in `ambient.rs`), then the first picking rule whose `resolve` succeeds; post `Stay` radius =
+min(window cap, record wander m); bed = lowest owned bed placement (owner case-insensitive; `furn_`/`active_` ids via
+`mw_interaction::classify` over STAT/ACTI/CONT) in the NPC's cell or its town's interiors (`town_of`). Counts `vetoed`
+by reason, `unanchored` (picked, no anchors), `bad_rules` (missing or invalid schedule). `MorrowindSchedules` answers
+`schedule_of` from it. Tests `mw_ai` `tests_schedules` (2).
 
 Sources (read 2026-11-29 as search summaries, U): [UESP-Time] https://en.uesp.net/wiki/Morrowind:Time ;
 [UESP-SkyStores] https://en.uesp.net/wiki/Skyrim:Stores ; [UESP-LC] https://en.uesp.net/wiki/Morrowind_Mod:Living_Cities ;

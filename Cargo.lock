@@ -5018,6 +5018,7 @@ dependencies = [
  "ron",
  "serde",
  "sf_ai",
+ "sf_calendar",
  "sf_controller",
  "sf_coords",
  "sf_ids",

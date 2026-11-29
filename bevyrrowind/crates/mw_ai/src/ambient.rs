@@ -69,11 +69,18 @@ fn same(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 
-/// Why `npc` never goes for cover, `None`: it shelters (module docs). Checked in this order.
+/// Why `npc` never goes for cover, `None`: it shelters (module docs). Checked in this order: the
+/// wander test, then [`quest_veto`].
 pub fn shelter_veto(npc: &Npc) -> Option<NoShelter> {
     if !Wander::of_npc(npc).is_some_and(|w| w.distance > 0.0) {
         return Some(NoShelter::NoWander);
     }
+    quest_veto(npc)
+}
+
+/// The quest-safety part of [`shelter_veto`] (no wander test): essential, scripted, guard, travel
+/// service, in that order. The schedules' validator (`MA8`) uses it as is.
+pub fn quest_veto(npc: &Npc) -> Option<NoShelter> {
     if npc.npc_flags.contains(NpcFlags::ESSENTIAL) {
         return Some(NoShelter::Essential);
     }

@@ -29,7 +29,7 @@ pub mod schedules;
 pub mod settings;
 pub mod wander;
 
-pub use ambient::{AmbientIndex, MorrowindAmbientRules, NoShelter, is_public_occupant, shelter_veto};
+pub use ambient::{AmbientIndex, MorrowindAmbientRules, NoShelter, is_public_occupant, quest_veto, shelter_veto};
 pub use fast_forward::{MorrowindFastForward, Occupancy, WaterOnly, allowed_positions};
 pub use lamp_rounds::{LampRounds, LampRoundsData, ResolvedRound, RoundSkip};
 pub use methods::{
@@ -40,6 +40,7 @@ pub use methods::{
 };
 pub use pathgrid::{CellKey, PathGraph, PathGridError, PathGrids};
 pub use policy::{MorrowindPolicy, Options, is_actual_package, options};
+pub use schedules::{MorrowindSchedules, ScheduleIndex};
 pub use wander::{
     Wander, WanderPlanner, WanderStep, gmst_float, roll_idle, roll_idle_with, walk_speed,
 };
@@ -54,5 +55,7 @@ mod tests_fast_forward;
 mod tests_packages;
 #[cfg(test)]
 mod tests_policy;
+#[cfg(test)]
+mod tests_schedules;
 #[cfg(test)]
 mod tests_settings;

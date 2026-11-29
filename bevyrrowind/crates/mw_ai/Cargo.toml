@@ -9,6 +9,8 @@ publish = false
 [dependencies]
 fastrand.workspace = true
 glam.workspace = true
+# `schedules`: which records are beds (`classify`, MA8b; Bevy-free). Tests: the street lamps' light defs.
+mw_interaction.workspace = true
 mw_records.workspace = true
 # Unit and axis conversion (`convert`), shared with placements.
 mw_world.workspace = true
@@ -17,6 +19,8 @@ petgraph.workspace = true
 ron.workspace = true
 serde.workspace = true
 sf_ai.workspace = true
+# `schedules`: the calendar the patterns resolve on (MA8b).
+sf_calendar.workspace = true
 sf_controller.workspace = true
 sf_coords.workspace = true
 # `GameInstant` in `FastForwardRules` (`MA7a`).
@@ -30,8 +34,6 @@ thiserror.workspace = true
 
 [dev-dependencies]
 mw_install.workspace = true
-# `real_install`: the street lamps get a light def (AI27f).
-mw_interaction.workspace = true
 mw_vfs.workspace = true
 sf_nav.workspace = true
 sf_vfs.workspace = true
