@@ -592,6 +592,82 @@ is our own (`sf_controller`), so the rule lives there or in its host.
    graph reads speed); no saved field (`#[serde(skip)]`, as `current`).
 7. Classic seam: vanilla = factor 1 (OpenMW), a later classic-rules switch.
 
+### The rule (WD-S, 2026-11-29)
+
+**Rule (framework, every character).** A walking body in water moves at `wade_factor(f)` of its intent's horizontal
+speed, `f` = the immersed share of its height (`Immersion::fraction`, so a rat and a giant wade alike):
+
+```
+t = clamp((f - start) / (enter_fraction - start), 0, 1)
+wade_factor(f) = 1 - (1 - min_factor) * smoothstep(t)        // smoothstep(t) = t^2 (3 - 2 t)
+```
+
+1 when dry and at the ankles (`f <= start`), easing from the shins, `min_factor` at the swim entry (`f >=
+enter_fraction`), never below it (the Fallout 4 mod's floor, research above: no stall). Smoothstep is flat at both
+ends, so the slowdown starts softly and meets the swim entry without a kink. Choices and sources:
+- **A share of height, not metres:** creatures of every size (research decision 1).
+- **`min_factor` default 0.5 = `move.swim.speed_scale`'s default:** a wader at the swim entry moves as fast as a
+  swimmer with the same intent, so wading turns into swimming with no speed jump (UE Mover's min multiplier at the
+  wading depth, research). Gentler than the measured curve (0.52 at hip, 0.34 at chest, PLoS ONE PMC6638929) for an
+  Elden-Ring-like feel: at the default the hip (0.5 h, enter 0.9) gives 0.75 and the knee (0.28 h) 0.93. `Guess`,
+  tuned live. If someone tunes `move.swim.speed_scale`, they tune this alongside it (the help text says so); no hidden
+  coupling between the two crates.
+- **Every gait:** the same factor on walk, run and sprint (the intent is scaled, not a gait cap; Valheim's run-toward-walk
+  is the same direction). Sneak too.
+- **Swift Swim:** unchanged, swimming only (OpenMW `getSwimSpeed`); wading has no magic term.
+- **Swimmers, flyers, traversals and water walkers:** no factor. A swimmer has its own `swim_speed_scale`; `Fly` bodies
+  are skipped by the host (`water_of`); a traversal (vault, ladder) keeps its own speed; a water walker stands on the
+  surface (`Immersion::depth` ~0, so `f` ~0 and the factor is 1) and the mover also skips the factor when
+  `Locomotion::on_water` (a guard, not a second rule).
+- **Hysteresis:** a swimmer stops swimming at `exit_fraction` 0.6 and then wades at `wade_factor(0.6)` (0.66 at the
+  defaults, game enter 0.9): a step up in speed as it walks out, never a stall.
+
+**Where it lives.**
+- `sf_water::swim` (Bevy-free): `WadeParams { start, min_factor }` inside `SwimParams` (the two new tunables), `pub fn
+  wade_factor(fraction, &SwimParams) -> f32` (finite in, finite out: a NaN fraction gives 1), and `Medium::drag: f32`
+  = `1 - wade_factor` for a wader, 0 when dry or swimming (`medium()`, `sf_water/src/swim.rs:116-145`).
+- `sf_controller::Locomotion::water_drag: f32`, the share of the intent's horizontal speed the water takes (0 = dry),
+  `#[serde(skip)]` like `current` (`mover.rs:429-437`): the host writes it every tick and a loaded character reads 0
+  (full speed) until then, never a stall; the save shape is unchanged. A drag rather than a factor so the skipped
+  field's default (0.0) is the dry value.
+- The mover (`mover.rs:776`, after `loco.motion.goals`): when `free.is_none()` (walking: grounded or airborne in
+  `Ground` mode) and not `loco.on_water`, `v_goal.x *= 1 - water_drag; v_goal.z *= 1 - water_drag` (clamped to 0..=1).
+  The gait graph reads the resulting speed, so the walk/run animation slows with it; the current (`loco.current`) is
+  added as today, unscaled.
+- Host `mw_environment_bevy/src/swim.rs` `swim` and `swim_bodies` (`:221-298`): write `loco.water_drag =
+  medium.drag` on change, and clear it to 0 before the `Fly` skip (as `water_floor`). Player and NPCs alike (the
+  player's action body and every mover).
+
+**Tunables** (`sf_water` `swim.*` group, `gp`, both `Guess`):
+| key | default | range | unit | what |
+|---|---|---|---|---|
+| `swim.wade.start` | 0.1 | 0.0..=0.5 | share of height | below it water does not slow a walker (ankles) |
+| `swim.wade.min_factor` | 0.5 | 0.1..=1.0 | ratio | speed share at the swim entry; 1 = no wading slowdown (classic) |
+
+**Classic seam.** OpenMW has no depth term (research): a classic preset sets `swim.wade.min_factor = 1.0` (factor 1
+everywhere). Not built now (CONTRIBUTING "modern first").
+
+**Net-ready.** Computed from the authoritative position and the CPU water query on the host, every tick; presentation
+reads nothing back.
+
+**Tests.**
+- `sf_water` `swim_tests.rs`: `wade_factor_eases_from_one_to_the_floor` (1 at 0 and at `start`; non-increasing over
+  0..=1 in steps of 0.01; exactly `min_factor` at and past `enter_fraction`; never below it; NaN gives 1);
+  `medium_drags_only_waders` (dry 0, a wader at 0.5 h `1 - wade_factor(0.5)`, a swimmer 0).
+- `sf_controller` `src/tests/wading.rs` (a new unit-test module beside `current.rs`, `water_floor.rs`):
+  `water_drag_slows_a_walker` (a Ground mover on flat ground with the same intent, drag 0 vs 0.5: the second's settled
+  horizontal speed is about half, finite); `water_drag_spares_a_swimmer_and_a_water_walker` (Swim mode, and a body on
+  a water floor: speed unchanged by a set drag).
+- `mw_environment_bevy` (beside `water_walk_tests.rs`): `a_wader_slows_by_depth` (a mover walking at a fixed intent
+  from 0.2 m to 1.0 m of a flooded-interior pool on a ramp: its speed falls as the water deepens, stays finite and
+  above `min_factor` of the dry speed, and `water_drag` is 0 again once it swims); `#[ignore = "measurement: ..."]`
+  `wading_speed_by_depth` prints speed at 0.25/0.5/0.75/0.9 h and across the swim entry (look and feel: numbers, not
+  limits). Plus `sf_save_bevy` tests (a new `Locomotion` field, skipped).
+
+**Build rows.** WD-1a framework: `sf_water/src/swim.rs` + `swim_tests.rs` (tunables, `wade_factor`, `Medium::drag`),
+`sf_controller/src/mover.rs` + its test (`Locomotion::water_drag`, the mover apply). WD-1b adapter:
+`mw_environment_bevy/src/swim.rs` (write and clear the drag) + its test. WD-2 the owner check in the water lab.
+
 ## Later (not rows)
 
 Drown sound loop and hit overlay; Water Walking's cast refusal past the depth limit and its message (magic lane,
