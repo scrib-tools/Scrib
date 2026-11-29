@@ -113,7 +113,7 @@ fn register_summaries(app: &mut App) {
         CommandSpec::new("ai.stats")
             .help(
                 "Trace store settings and counts, HTN library size and load errors, the allocator's tick and cost, \
-                 tier-0 states stepped, the promotion queue and link traversals",
+                 tier-0 states stepped, the promotion queue, link traversals and free time (ambient keys, picks)",
             ),
         |inv| {
             let traces = inv.ctx.resource::<AiTraces>();
@@ -150,6 +150,11 @@ fn register_summaries(app: &mut App) {
             }
             if let Some(l) = inv.ctx.get_resource::<AiLinkStats>() {
                 inv.log.info(&links_text(*l));
+            }
+            if let (Some(rules), Some(a)) =
+                (inv.ctx.get_resource::<crate::AiAmbient>(), inv.ctx.get_resource::<crate::AiAmbientStats>())
+            {
+                inv.log.info(&crate::ambient::ambient_text(rules, *a));
             }
             Ok(())
         },

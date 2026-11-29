@@ -55,6 +55,7 @@ use sf_ai::{
 use sf_records::RecordDb;
 
 pub mod alloc;
+pub mod ambient;
 mod console;
 pub mod detection;
 pub mod exec;
@@ -73,6 +74,10 @@ pub mod slots;
 pub use alloc::{
     ALLOC_TUNABLES, AiAllocPlugin, AiAllocSettings, AiAllocStats, AiAllocSystems, AiDecideGate, AiDecideStats,
     AiInView, AiPin, AiTier, DecideCounts, add_alloc_tunables,
+};
+pub use ambient::{
+    AMBIENT_TUNABLES, AiAmbient, AiAmbientEdges, AiAmbientSettings, AiAmbientStats, AiAmbientSystems, AiAmbientTick,
+    AmbientEdgeStats, AmbientSeams, TierZeroShelter, add_ambient_tunables, apply_ambient_edges,
 };
 pub use exec::{
     AiExecPlugin, AiExecSettings, AiExecTick, AiExecutor, AiLinkCrossed, AiLinkStats, AiSystems, AiTraversing, EXEC_ARRIVE_DIST_M,
@@ -108,6 +113,8 @@ pub use sight::{
 
 #[cfg(test)]
 mod alloc_tests;
+#[cfg(test)]
+mod ambient_tests;
 #[cfg(test)]
 mod detection_tests;
 #[cfg(test)]

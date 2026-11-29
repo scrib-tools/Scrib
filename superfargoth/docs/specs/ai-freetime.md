@@ -244,6 +244,18 @@ The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
 - Tests: `tests_free_time` (8: the host's day per hour, stormy dusk, a 3 h fast-forward over dusk = minute steps = the
   host's pushes, the storm's end at tier 0, shelter order, gates, round order, leave spread).
 
+**As built AI27c (2026-11-29):**
+- `sf_ai_bevy/src/ambient.rs`: `AiAmbient` (the game's `AmbientRules` + calendar; the host calls `read` once per tick,
+  which keeps the hysteresis and notes when the shelter key turned off), `AiAmbientTick::apply` in
+  `AiAmbientSystems::Edges` (after the schedule edges): tier 1-2 actors get `on_change` on their first tick at tier 1-2
+  and on every key change, and their shelter ends at `leave_at`; tier-0 actors get weather changes only, through
+  `TierZeroShelter` (no rays), with their state woken. The first tick after the rules appear applies no night change
+  (a load at night is not a dusk).
+- `AiTierZero::step_ambient` / `fast_forward_ambient` wrap the env in `AmbientEnv`. The game passes `AmbientSeams`
+  (its `ShelterEnv` + `LampEnv`).
+- Tunables bound here: `ai.ambient.*` and `ai.shelter.stay_radius_m` / `leave_jitter_s`. The cover-search ones belong
+  to the game's `ShelterEnv` (AI27d). `ai.stats` prints an ambient line. Tests: `ambient_tests` (3).
+
 ## Review (AI27-REV, 2026-11-29, against code at `7a4271dd`)
 
 The fixes are folded into the sections above. Six claims were wrong or incomplete:

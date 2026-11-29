@@ -429,6 +429,14 @@ fn ai_stats_prints_the_bodiless_and_links_lines_only_when_the_game_inserts_them(
     // AI12g: the link traversals' line, after it, once the game inserts its counters.
     app.insert_resource(AiLinkStats { crossed: 3, held_seen: 4, refused: 1 });
     assert_eq!(last(&mut app).as_deref(), Some("links: 3 crossed, 4 held seen, 1 refused"));
+    // AI27c: free time, once the game inserts its rules; the keys after the host's first reading.
+    let night = sf_ai::NightEdges { dusk_h: 19.0, dawn_h: 6.0 };
+    let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
+    app.insert_resource(AiAmbient::new(sf_ai::NoAmbientRules(night), cal));
+    assert_eq!(last(&mut app).as_deref(), Some("ambient: no reading; 0 picks, 0 left cover, 0 tier-0 woken"));
+    let input = sf_ai::AmbientInput { storm: 0.9, rain: 0.0, hour: 22.0 };
+    app.world_mut().resource_mut::<AiAmbient>().read(input, &sf_ai::AmbientConfig::default(), GameInstant(0));
+    assert_eq!(last(&mut app).as_deref(), Some("ambient: storm on, rain off, night on; 0 picks, 0 left cover, 0 tier-0 woken"));
 }
 
 #[test]

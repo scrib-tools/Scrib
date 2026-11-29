@@ -35,6 +35,9 @@
 //! - **Schedules** (`AI11c`): with [`AiSchedules`] inserted, [`AiTierZero::step`] and
 //!   [`AiTierZero::fast_forward`] wrap the game's env in [`ScheduledEnv`], so window edges are
 //!   tier-0 events (`StoreEnv` wraps through it) and a skip pushes the same pairs as play.
+//! - **Free time** (`AI27c`): with [`AiAmbient`] inserted, [`AiTierZero::step_ambient`] and
+//!   [`AiTierZero::fast_forward_ambient`] wrap that env in [`sf_ai::AmbientEnv`] too (dusk, dawn
+//!   and leave minutes as tier-0 events); the weather's own edges come from `crate::ambient`.
 //!
 //! Host only (tiers are host-authoritative). The store is plain data: `sf/ai` v2 saves every
 //! state with its due instant ([`AiLogical::to_saved`], [`AiLogical::restore`], `MA22b`).
@@ -61,6 +64,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{Location, PlacementId};
 
 use crate::alloc::{AiAllocSettings, AiAllocStats, AiAllocSystems, AiTier, AllocState};
+use crate::ambient::{AiAmbient, AiAmbientSettings, AmbientSeams, TierZeroShelter};
 use crate::sight::AiPerceptionSystems;
 use crate::{AiActor, AiDirectives};
 
@@ -642,6 +646,7 @@ impl Plugin for AiLogicalPlugin {
             );
         add_promote_tunables(app);
         crate::schedule::add(app);
+        crate::ambient::add(app);
     }
 }
 
@@ -686,6 +691,8 @@ pub struct AiTierZero<'w> {
     alloc: Option<Res<'w, AiAllocStats>>,
     fixed: Option<Res<'w, Time<Fixed>>>,
     schedules: Option<Res<'w, AiSchedules>>,
+    ambient: Option<Res<'w, AiAmbient>>,
+    ambient_settings: Option<Res<'w, AiAmbientSettings>>,
 }
 
 impl AiTierZero<'_> {
@@ -703,6 +710,54 @@ impl AiTierZero<'_> {
         let scheduled = self.schedules.as_deref().map(|s| s.env(ctx.env));
         let ctx = scheduled.as_ref().map_or(*ctx, |env| LogicalCtx { env, ..*ctx });
         let s = step_logical(&mut self.store, &mut self.directives, now, &ctx, events);
+        self.stats.states = s.states;
+        self.stats.stepped += s.stepped;
+        self.stats.events += s.events;
+        s
+    }
+
+    /// [`AiTierZero::step`] with the free-time edges too (`AI27c`): with [`AiAmbient`] inserted,
+    /// the env (through [`AiSchedules`] when it exists) is wrapped in its [`sf_ai::AmbientEnv`], so
+    /// a lamplighter's dusk and dawn and a shelterer's leave minute are tier-0 events. `seams`:
+    /// the game's lamps and shelters (tier 0 casts no rays: [`TierZeroShelter`]).
+    pub fn step_ambient(
+        &mut self,
+        now: GameInstant,
+        ctx: &LogicalCtx<'_>,
+        seams: AmbientSeams<'_>,
+        events: &mut Vec<DirectiveDone>,
+    ) -> LogicalStepStats {
+        let scheduled = self.schedules.as_deref().map(|s| s.env(ctx.env));
+        let inner: &dyn LogicalEnv = scheduled.as_ref().map_or(ctx.env, |e| e);
+        let cfg = self.ambient_settings.as_deref().map_or_else(|| AiAmbientSettings::default().free, |s| s.free);
+        let shelter = TierZeroShelter(seams.shelter);
+        let ambient = self.ambient.as_deref().map(|a| a.env(inner, a.free(&shelter, seams.lamps, cfg)));
+        let ctx = LogicalCtx { env: ambient.as_ref().map_or(inner, |e| e), ..*ctx };
+        let s = step_logical(&mut self.store, &mut self.directives, now, &ctx, events);
+        self.stats.states = s.states;
+        self.stats.stepped += s.stepped;
+        self.stats.events += s.events;
+        s
+    }
+
+    /// [`AiTierZero::fast_forward`] with the free-time edges too (as [`AiTierZero::step_ambient`]):
+    /// a skip over dusk pushes the same rounds as playing it. Weather is not stepped: the host
+    /// reads it after the skip and the edge system applies it.
+    pub fn fast_forward_ambient(
+        &mut self,
+        span: (GameInstant, GameInstant),
+        ctx: &LogicalCtx<'_>,
+        seams: AmbientSeams<'_>,
+        rules: &dyn FastForwardRules,
+        events: &mut Vec<DirectiveDone>,
+    ) -> LogicalStepStats {
+        let scheduled = self.schedules.as_deref().map(|s| s.env(ctx.env));
+        let inner: &dyn LogicalEnv = scheduled.as_ref().map_or(ctx.env, |e| e);
+        let cfg = self.ambient_settings.as_deref().map_or_else(|| AiAmbientSettings::default().free, |s| s.free);
+        let shelter = TierZeroShelter(seams.shelter);
+        let ambient = self.ambient.as_deref().map(|a| a.env(inner, a.free(&shelter, seams.lamps, cfg)));
+        let ctx = LogicalCtx { env: ambient.as_ref().map_or(inner, |e| e), ..*ctx };
+        let s = fast_forward_logical(&mut self.store, &mut self.directives, span, &ctx, rules, events);
         self.stats.states = s.states;
         self.stats.stepped += s.stepped;
         self.stats.events += s.events;
