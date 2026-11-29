@@ -10,7 +10,7 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use mw_game_core::player::{ButtonEdges, InteractButtons, InteractListOpen, PlayerMode};
 use mw_interaction::activation::verb;
-use mw_player_bevy::{Focus, FocusHit, FocusTarget};
+use mw_player_bevy::{Focus, FocusHit, FocusTarget, PromptExtras};
 use sf_interaction::{ChangeOwner, InteractParams, TagId, VERB_SNUFF, VerbDef};
 use sf_interaction_bevy::{ActivateCommand, ChangeOwners, ChangeOwnership, InteractionClaims, InteractionSystems, PlayerFocus};
 use sf_records::RecordId;
@@ -78,7 +78,13 @@ fn aim(app: &mut App, target: PlacementId, prompt: Option<(&str, &'static str)>)
         name: "Thing".into(),
         verb: Some(verb),
         distance: 1.0,
+        extras: PromptExtras::default(),
     });
+}
+
+/// The focused target's prompt as the HUD reads it.
+fn shown(app: &App) -> FocusTarget {
+    app.world().resource::<Focus>().target.clone().expect("a prompt")
 }
 
 fn params(app: &App) -> InteractParams {
@@ -132,6 +138,57 @@ fn holding_e_opens_the_list_and_release_runs_the_highlighted_row() {
     frame(&mut app, use_key(RELEASE), 1);
     assert_eq!(drain(&mut app), [(CANDLE, Some(VERB_SNUFF))]);
     assert!(!app.world().resource::<PlayerFocus>().get(PLAYER_USER).is_some_and(sf_interaction_bevy::FocusState::list_open));
+}
+
+/// `IN47d`: a lit carryable candle prompts Take on E and Snuff on Q, tagged `lit`; holding E lists
+/// both rows in order, highlight none, and scrolling moves the highlight.
+#[test]
+fn the_candle_prompts_take_and_snuff_and_lists_both() {
+    let mut app = candle_app();
+    aim(&mut app, CANDLE, Some((BASE, "Take")));
+    frame(&mut app, InteractButtons::default(), 1);
+    app.update();
+    let t = shown(&app);
+    assert_eq!((t.verb, t.extras.secondary, t.extras.commit), (Some("Take"), Some("Snuff"), false));
+    assert_eq!((t.extras.state.as_slice(), t.extras.rows.is_empty(), t.extras.commit_progress), (&["lit"][..], true, None));
+
+    let hold = usize::try_from(params(&app).focus_hold_ticks()).expect("ticks fit");
+    frame(&mut app, use_key(PRESS), 1);
+    frame(&mut app, use_key(HELD), hold);
+    app.update();
+    let t = shown(&app);
+    assert_eq!((t.extras.rows.as_slice(), t.extras.highlight), (&["Take", "Snuff"][..], None), "rows in order, highlight none");
+    frame(&mut app, InteractButtons { use_btn: HELD, scroll: 1, ..InteractButtons::default() }, 1);
+    app.update();
+    assert_eq!(shown(&app).extras.highlight, Some(0));
+}
+
+/// `IN47d`: an owned candle taps Snuff and holds Take on Q (the ring fills while Q is down); an
+/// owned def-less item shows its name alone with Take on Q.
+#[test]
+fn an_owned_candle_prompts_snuff_and_a_held_take() {
+    let mut app = candle_app();
+    let ownership = ChangeOwnership { owner: Some(ChangeOwner::Group(TagId::of("census"))), home: None };
+    app.world_mut().resource_mut::<ChangeOwners>().insert(CANDLE, ownership);
+    aim(&mut app, CANDLE, Some((BASE, "Take")));
+    frame(&mut app, InteractButtons::default(), 1);
+    app.update();
+    let t = shown(&app);
+    assert_eq!((t.verb, t.extras.secondary, t.extras.commit), (Some("Snuff"), Some("Take"), true));
+    assert_eq!(t.extras.state, ["lit", "owned"]);
+    let commit = usize::try_from(params(&app).focus_commit_hold_ticks()).expect("ticks fit");
+    frame(&mut app, secondary_key(PRESS), 1);
+    frame(&mut app, secondary_key(HELD), commit / 2);
+    app.update();
+    assert!(shown(&app).extras.commit_progress.is_some_and(|p| p > 0.0 && p < 1.0), "{:?}", shown(&app).extras);
+
+    let mut app = crate::tests::app();
+    app.world_mut().resource_mut::<ChangeOwners>().insert(BOTTLE, ownership);
+    aim(&mut app, BOTTLE, Some(("misc_com_bottle_01", "Take")));
+    frame(&mut app, InteractButtons::default(), 1);
+    app.update();
+    let t = shown(&app);
+    assert_eq!((t.verb, t.extras.secondary, t.extras.commit, t.name.as_str()), (None, Some("Take"), true, "Thing"));
 }
 
 #[test]

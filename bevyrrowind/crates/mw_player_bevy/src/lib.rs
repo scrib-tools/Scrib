@@ -843,6 +843,26 @@ pub struct FocusTarget {
     pub verb: Option<&'static str>,
     /// From the player's side (the camera arm subtracted), meters.
     pub distance: f32,
+    /// The second verb, the ring, the hold list and state tags (`mw_interaction_bevy` fills them
+    /// from the interaction focus; the ray writes none).
+    pub extras: PromptExtras,
+}
+
+/// A [`FocusTarget`]'s prompt beyond its primary verb (interaction-actions.md "The model").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PromptExtras {
+    /// The Use Secondary key's verb (`None`: no second valid verb).
+    pub secondary: Option<&'static str>,
+    /// The secondary must be held to commit (the ring shows).
+    pub commit: bool,
+    /// How far that hold has filled (0-1), while it runs.
+    pub commit_progress: Option<f32>,
+    /// The hold list's rows in order while it is open (empty: closed).
+    pub rows: Vec<&'static str>,
+    /// The highlighted row (`None`: none).
+    pub highlight: Option<usize>,
+    /// The target's state tags (`lit`, `owned`).
+    pub state: Vec<&'static str>,
 }
 
 /// A record's display name and its prompt verb.
@@ -956,7 +976,7 @@ fn update_focus(
     let cached = names.entry(placed.record.clone()).or_insert_with(|| activatable(db, &placed.record));
     let Some((name, verb)) = cached else { return };
     if distance <= reach {
-        focus.target = Some(FocusTarget { handle, record: placed.record.clone(), name: name.clone(), verb: *verb, distance });
+        focus.target = Some(FocusTarget { handle, record: placed.record.clone(), name: name.clone(), verb: *verb, distance, extras: PromptExtras::default() });
     }
 }
 

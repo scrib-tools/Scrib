@@ -79,7 +79,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   frame as `mw_game_core::player::InteractButtons`. The game's input (IN47c2, `mw_interaction_bevy/src/input.rs`)
   latches them before the fixed loop and sends one `InteractInput` per tick (paused: idle keys + Back); the gesture's
   command replaces the old E press latch (`--activate` still uses `UsePresses`); Take is held on owned targets
-  (`commit_rules`). The HUD prompt still shows one verb until IN47d. The prompt text comes from the adapter's rows
+  (`commit_rules`). The HUD prompt (IN47d) shows `E <primary> <name>  Q <secondary>` with a fill ring while the secondary commits,
+  the open hold list's rows (highlight none at first) and `lit` / `owned` state classes; `input.rs` `prompt` fills
+  `FocusTarget::extras` from `FocusState`, an owned target's primary is its first verb needing no commit (owned candle:
+  E Snuff, Q hold Take; owned def-less item: its name, Q hold Take). The prompt text comes from the adapter's rows
   (`mw_interaction/src/activation.rs:218` `ROWS`; `input.rs:75`).
 - **Activation pipeline** (module docs `sf_interaction_bevy/src/activate.rs:1`): `ActivateCommand` (the game's
   Use press, `input.rs:132`) is validated in `InteractionSystems::Activate` (`activate.rs:269`) and becomes a

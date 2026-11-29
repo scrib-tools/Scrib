@@ -176,3 +176,13 @@ takes the edges; `commands` writes `FocusState::gesture_command`; `list_open` fe
 `commit_rules()` (take `IfOwned`) replaces the shell default; `lint_lists` warns once per baked def at startup.
 `mw_scripts_bevy` `activate` keeps only `--activate` (its controls and enhanced-input deps dropped). 6 tests in
 `tests_input.rs`. Open: an owned book's prompt is "Read" (verb `read`, default action Take), so it is not held.
+
+## As built (IN47d, 2026-11-29)
+
+`sf_ui_screens` `UsePrompt` gains `secondary` (`SecondaryPrompt`: verb, action, commit), `commit_progress`, `rows`,
+`highlight`, `state`; the HUD line is glyph + verb + name, then the secondary's glyph + verb, a fill bar as the ring
+(art is the theme's), the list as a column of rows (`highlight` class), state tags as prompt classes. Game:
+`FocusTarget::extras` (`PromptExtras`) filled by `mw_interaction_bevy` `prompt` from `FocusState` (`prompt_extras`,
+`verb_prompt`); the primary is now the primary slot's verb (owned candle: E Snuff, Q hold Take); a def-less owned
+item's Take moves to the secondary (`candidates` still reads it as the class verb). No `locked` tag yet: lock state is
+not in these crates (IN37c). Tests: 2 in `tests_input.rs`, 1 in `mw_player_bevy` `hud.rs`.

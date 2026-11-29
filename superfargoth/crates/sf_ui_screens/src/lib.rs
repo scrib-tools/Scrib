@@ -81,7 +81,7 @@ pub use container::{
     ContainerScreen, ContainerSide,
 };
 pub use dialogue::{DialogueRequestEvent, DialogueScreen};
-pub use hud::{HudBar, HudScreen, HudSlot, HudView, PromptLabels, UsePrompt};
+pub use hud::{HudBar, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
 pub use inventory::{InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryScreen};
 pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin};
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
