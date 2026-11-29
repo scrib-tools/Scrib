@@ -80,7 +80,7 @@ below that top with no vertical intent floats up to it at `move.swim.rise_mps` (
 movers (pure-swimmer creature scaffold, noclip) are skipped. The action layer senses the swim (`Sense::swim`, filled by
 `sf_action_bevy` from `MoverMode::Swim`, none while traversing): `Phase::Swimming` runs base rule `loco.swim`, never
 `air.fall` or a coyote jump; water entry ends `air.jump` (touchdown edge, no landing band); a Jump press in water
-latches for swim-state rules; Sneak held there is no sneak gait (SW-4). Steering (`sf_action` `step.rs` `swim_intent`,
+latches for swim-state rules; Sneak held there is no sneak gait (SW-4). Stamina (SW-13): plain strokes are free; Sprint + stick is `Mode::FreeRun` in water too, so the sprint stroke drains by the land sprint rule (`sf_combat` `vitals`, near a hostile) and winded ends it; breath never reads stamina. Steering (`sf_action` `step.rs` `swim_intent`,
 SW-5): Jump held rises and Sneak held dives at `move.swim.vertical_ratio` x the run forward speed, stick or not; once the
 feet are `move.swim.pitch_below_m` under the top, the stroke along the view follows the view pitch (flat at the top).
 A sneak set to toggle is parked while the player swims (`mw_player_bevy/src/swim_keys.rs`, SW-5b): it clears on entry,

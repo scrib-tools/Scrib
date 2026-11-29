@@ -70,7 +70,7 @@ look-pitch steering at the surface, the Athletics speed formula, instant breath 
 | In-water restrictions | no jump, no crouch (all refs, E) | `inwater` zeroes jump, drops sneak (`character.cpp:2007-2012, 2201-2203`) | jump refused (not grounded), sneak gait off in water, Sneak = dive (SW-4) |
 | Exit | slopes everywhere; ledges: UE `JumpOutOfWater` pop (E), GTA/RDR2 climb-out clip (U) | slopes only | slopes (built) + climb-out = the high mantle started from water (SW-10) |
 | Breath UI | bar while under water and not full (GTA, Cyberpunk, Skyrim; E) | breath meter (vanilla HUD) | HUD bar shown only while not full (SW-9) |
-| Stamina in water | splits: BotW/RDR2 drain (exhaustion sinks), Skyrim/GTA mostly free (E) | fatigue drain while swimming (`character.cpp:2161-2194`) | **owner Q2** (SW-13 parked) |
+| Stamina in water | splits: BotW/RDR2 drain (exhaustion sinks), Skyrim/GTA mostly free (E) | fatigue drain while swimming (`character.cpp:2161-2194`) | plain stroke free (regenerates), sprint stroke drains by the land sprint rule, exhaustion ends only the sprint (owner Q2 2026-11-29; SW-13) |
 
 ## Model
 
@@ -352,8 +352,12 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
     actor). `SwimSpeedSettings { base, swift_swim }`: `move.swim.speed_scale` is now registered and bound live here
     (`swim::SPEED_TUNABLES`, catalog line); factor clamped at 0. Tests `swift_swim_tests.rs` (real effects pipeline,
     stand-in `MagnitudeStat` def under the game's key): 50 -> 1.5 x base, ended -> base; the base follows its tunable.
-- **SW-13** stamina in water: **PARKED (owner Q2)**. Recommended: plain strokes free, the sprint stroke costs stamina
-  by the land sprint's rule (`sf_combat/src/step.rs:243`), exhaustion ends the sprint stroke and never drowns.
+- **SW-13** stamina in water (owner Q2 2026-11-29: "like walking, otherwise you drown; sprinting does cost stamina"):
+  plain strokes free, the sprint stroke costs stamina by the land sprint's rule, exhaustion ends the sprint stroke and
+  never drowns. **As built:** no new code: Sprint held + stick is `Mode::FreeRun` in water too (`update_mode`,
+  `sf_action/src/step.rs:924`), so `sf_combat` `vitals` (`step.rs:243-262`) drains it near a hostile and the winded gate
+  refuses it back to the plain stroke; breath never reads stamina. Locked by `sf_combat/tests/combat.rs`
+  `swim_sprint_costs_by_the_land_rule_and_exhaustion_only_ends_it` (harness actors gain a `Sense::swim`).
 
 ## Later (not rows)
 
