@@ -204,6 +204,62 @@ fn trapped_and_scripted_doors_are_refused_like_locked_ones() {
     assert_eq!(states.0.len(), 4);
 }
 
+/// `AI14f2`: swing doors (no destination) in one room: plain, locked, trapped, scripted, a script
+/// without `OnActivate`; a locked container; one locked load door out.
+fn swing_content() -> RecordDb {
+    let swing = |n: u32, id: &str, lock: Option<i32>, trap: Option<&str>| Reference {
+        destination: None,
+        trap: trap.map(Into::into),
+        ..reference(n, id, [0.0; 3], "", [0.0; 3], lock)
+    };
+    let script = |id: &str, text: &str| Script { id: id.into(), text: text.into(), ..Script::default() };
+    let door = |id: &str, script: &str| Door { id: id.into(), mesh: "d\\door.nif".into(), script: script.into(), ..Door::default() };
+    let objects = vec![
+        Header { file_type: FileType::Esm, ..Header::default() }.into(),
+        door("door", "").into(),
+        door("door_scripted", "DoorScript").into(),
+        door("door_other", "OtherScript").into(),
+        tes3::esp::Container { id: "chest".into(), ..tes3::esp::Container::default() }.into(),
+        script("DoorScript", "Begin DoorScript\nif ( OnActivate )\n\tActivate\nendif\nEnd").into(),
+        script("OtherScript", "Begin OtherScript\nshort activated\nEnd").into(),
+        cell(
+            "Room",
+            None,
+            vec![
+                swing(1, "door", None, None),
+                swing(2, "door", Some(20), None),
+                swing(3, "door", Some(0), Some("trap_fire00")),
+                swing(4, "door_scripted", None, None),
+                swing(5, "door_other", None, None),
+                swing(6, "chest", Some(30), None),
+                reference(7, "door", [0.0; 3], "", [1000.0, 0.0, 0.0], Some(40)),
+            ],
+        ),
+    ];
+    let bytes = Plugin { objects }.save_bytes().unwrap();
+    let vfs = Vfs::builder().mount(MemSource::new("data").with("Test.esm", bytes)).build();
+    mw_records::load(&vfs, &["Test.esm".to_owned()]).unwrap().db
+}
+
+#[test]
+fn swing_doors_are_refused_by_the_load_door_rule() {
+    let db = swing_content();
+    let source = db.source(SourceId(0)).name.clone();
+    let id = |n| ids::placement_id(&source, n);
+    let swing = refused_swing_doors(&db);
+    assert_eq!(swing.doors, HashSet::from([id(2), id(3), id(4)]));
+    assert_eq!(
+        swing.counts,
+        HashMap::from([(DoorRefusal::Locked, 1), (DoorRefusal::Trapped, 1), (DoorRefusal::Scripted, 1)])
+    );
+    // The load-door set holds only the load door.
+    assert_eq!(refused_doors(&db).doors, HashSet::from([id(7)]));
+    // The game inserts the swing set for the walkers' door pass.
+    let mut app = App::new();
+    add(&mut app, Some(&db), &[]);
+    assert_eq!(app.world().resource::<NpcRefusedDoors>().0, swing.doors);
+}
+
 #[test]
 fn the_game_builds_the_graph_with_its_rules() {
     let db = content();
@@ -491,4 +547,58 @@ fn real_install_a_balmora_npc_gets_its_work_window_at_eight_and_on_seed() {
     let late = sources(&seeded(t(10, 0)));
     assert_eq!(late[..2], [("go_to", DirectiveSource::Schedule), ("stay_near", DirectiveSource::Schedule)], "{late:?}");
     assert!(late[2..].contains(&("stay_near", DirectiveSource::Record)));
+}
+
+/// `AI14f2` over the real content: the swing doors NPCs refuse in Balmora and Seyda Neen (the
+/// towns' exterior cells and their interiors), counts printed; a locked swing door there is in
+/// the set, a plain one (unlocked, untrapped, unscripted) is not. Skips without an install.
+#[test]
+fn real_install_balmora_and_seyda_neen_swing_doors_npcs_refuse() {
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &content.db;
+    let start = std::time::Instant::now();
+    let refused = refused_swing_doors(db);
+    let ms = start.elapsed().as_secs_f64() * 1e3;
+    eprintln!(
+        "all: NPCs refuse {} swing doors ({} locked, {} trapped, {} scripted) in {ms:.1} ms",
+        refused.doors.len(),
+        refused.count(DoorRefusal::Locked),
+        refused.count(DoorRefusal::Trapped),
+        refused.count(DoorRefusal::Scripted)
+    );
+    assert!(refused.doors.is_disjoint(&refused_doors(db).doors), "a swing door is no load door");
+    for town in ["Balmora", "Seyda Neen"] {
+        let in_town = |c: &Cell| {
+            let name = c.name.to_ascii_lowercase();
+            let town = town.to_ascii_lowercase();
+            name == town || name.starts_with(&format!("{town},"))
+        };
+        // (placement, locked, plain) of each swing door in town.
+        let mut swing = Vec::new();
+        for (_, cell) in db.iter::<Cell>().filter(|(_, c)| in_town(c)) {
+            for (&(source, refr_index), r) in &cell.references {
+                let Some(door) = db.get::<Door>(&RecordId::new(&r.id)) else { continue };
+                if r.destination.is_some() {
+                    continue;
+                }
+                let locked = r.lock_level.is_some_and(|l| l > 0);
+                let plain = !locked && r.trap.as_deref().is_none_or(|t| t.trim().is_empty()) && door.script.trim().is_empty();
+                swing.push((ids::placement_id(&db.source(SourceId(source)).name, refr_index), locked, plain));
+            }
+        }
+        let refused_here = swing.iter().filter(|(p, ..)| refused.doors.contains(p)).count();
+        let locked = swing.iter().filter(|(_, l, _)| *l).count();
+        eprintln!("{town}: {} swing doors, {locked} locked, NPCs refuse {refused_here}", swing.len());
+        assert!(swing.iter().all(|(p, l, _)| !l || refused.doors.contains(p)), "{town}: every locked swing door is refused");
+        assert!(swing.iter().all(|(p, _, plain)| !plain || !refused.doors.contains(p)), "{town}: plain swing doors are not");
+        if town == "Balmora" {
+            assert!(locked > 0, "Balmora has locked swing doors");
+            assert!(swing.iter().any(|(.., plain)| *plain), "Balmora has plain swing doors");
+        }
+    }
 }

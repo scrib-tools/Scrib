@@ -255,5 +255,9 @@ Checked against code at `59728055`; the fixes are in the sections above.
   (speed x the mover's brake half-life / ln 2), `ActivateCommand { open }`, walk through, release (arms close-behind).
   Refused doors are the adapter's `NpcRefusedDoors` set (never activated, `WalkerDoorRefused`, retry after `repick_s`);
   a door still shut `repick_s` after the ask (a gate) fails the same way. Gaps: a walker holding a chair claim opens
-  without a ticket (one hold per user), so that door stays open; nothing fills `NpcRefusedDoors` yet (AI14f2); a
+  without a ticket (one hold per user), so that door stays open; a
   walker already inside the arc when it detects the door stands there (no back-off).
+- **AI14f2** (2026-11-29): `mw_exterior_bevy::nav_links::refused_swing_doors` fills `NpcRefusedDoors` at load (in
+  `nav_links::add`) with the AI12c rule shared, not copied (one `refused` walk; load doors = references with a
+  destination, swing doors = `Door` records without one): locked > 0, trapped, or an `OnActivate` door script. Real
+  content: 407 swing doors refused (312 locked, 90 trapped, 5 scripted; 55 ms debug); Balmora 13 of 25, Seyda Neen 4 of 5.

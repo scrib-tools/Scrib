@@ -11,7 +11,9 @@
 //! - Flags: [`NavLinkRules::classic_flags`] (fade-only, one-way when the record is).
 //! - Door states ([`door_states`]): a link whose door reference (either end) NPCs may not cross
 //!   ([`refused_doors`], `AI12c`: locked above 0, trapped, or an `OnActivate` door script, all at
-//!   load) reads [`DoorState::Locked`]; every other link is unreported (closed).
+//!   load) reads [`DoorState::Locked`]; every other link is unreported (closed). The swing doors
+//!   (no destination) refused by the same rule ([`refused_swing_doors`]) go to the walkers' door
+//!   pass as `NpcRefusedDoors` (`AI14f2`), with one `nav: NPCs refuse N swing doors ...` line.
 //! - One line per graph rebuild: `nav: door approach N from pathgrid, M arrival fallback, L locked
 //!   links (doors K locked, T trapped, S scripted)` (link ends, links, then refused doors by their
 //!   first reason), after the plugin's `nav: world graph ...` line.
@@ -25,6 +27,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bevy::prelude::*;
 use mw_ai::PathGrids;
+use mw_walkers_bevy::door_pass::NpcRefusedDoors;
 use mw_walkers_bevy::walkers::{Pathgrids, shared_pathgrids};
 use mw_world::ids;
 use sf_nav::DoorState;
@@ -115,32 +118,57 @@ impl RefusedDoors {
 /// `mw_world::source::script_tokens` splits it; a match inside a comment over-refuses, the safe
 /// side). `OpenMW` `openDoors` refuses locked and trapped doors (`aipackage.cpp` 302-308 @ 5f3aafb).
 pub fn refused_doors(db: &RecordDb) -> RefusedDoors {
+    refused(db, DoorKind::Load)
+}
+
+/// The swing doors (`Door` references without a destination: `AI14f`'s door pass) NPCs never
+/// open, by the same rule as [`refused_doors`]; the game inserts them as
+/// `mw_walkers_bevy::door_pass::NpcRefusedDoors` (`AI14f2`).
+pub fn refused_swing_doors(db: &RecordDb) -> RefusedDoors {
+    refused(db, DoorKind::Swing)
+}
+
+/// Which door references [`refused`] reads.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DoorKind {
+    /// With a destination (a link crossing).
+    Load,
+    /// A `Door` record without a destination (a leaf in the doorway).
+    Swing,
+}
+
+fn refused(db: &RecordDb, kind: DoorKind) -> RefusedDoors {
     let mut out = RefusedDoors::default();
-    // Door record id (lowercase) -> its script handles activation.
-    let mut scripted: HashMap<String, bool> = HashMap::new();
-    let mut handles_activation = |door_id: &str| {
-        *scripted.entry(door_id.to_ascii_lowercase()).or_insert_with(|| {
-            let Some(door) = db.get::<Door>(&RecordId::new(door_id)) else { return false };
+    // Record id (lowercase) -> `None` when it is no `Door` record, else whether its script handles activation.
+    let mut doors: HashMap<String, Option<bool>> = HashMap::new();
+    let mut door_record = |id: &str| {
+        *doors.entry(id.to_ascii_lowercase()).or_insert_with(|| {
+            let door = db.get::<Door>(&RecordId::new(id))?;
             let name = door.script.trim();
             if name.is_empty() {
-                return false;
+                return Some(false);
             }
-            let Some(script) = db.get::<Script>(&RecordId::new(name)) else { return false };
+            let Some(script) = db.get::<Script>(&RecordId::new(name)) else { return Some(false) };
             let mut words = BTreeSet::new();
             mw_world::source::script_tokens(&script.text, &mut words);
-            words.contains("onactivate")
+            Some(words.contains("onactivate"))
         })
     };
     for (_, cell) in db.iter::<Cell>() {
         for (&(source, refr_index), reference) in &cell.references {
-            if reference.destination.is_none() {
+            if (kind == DoorKind::Load) != reference.destination.is_some() {
+                continue;
+            }
+            // Load doors: any referenced object (a missing record reads unscripted). Swing: only `Door` records.
+            let scripted = door_record(&reference.id);
+            if kind == DoorKind::Swing && scripted.is_none() {
                 continue;
             }
             let why = if reference.lock_level.is_some_and(|l| l > 0) {
                 DoorRefusal::Locked
             } else if reference.trap.as_deref().is_some_and(|t| !t.trim().is_empty()) {
                 DoorRefusal::Trapped
-            } else if handles_activation(&reference.id) {
+            } else if scripted == Some(true) {
                 DoorRefusal::Scripted
             } else {
                 continue;
@@ -176,6 +204,16 @@ pub fn add(app: &mut App, db: Option<&RecordDb>, links: &[DoorLink]) {
     let grids = db.map_or_else(Arc::default, |db| shared_pathgrids(app, db));
     let refused = db.map(refused_doors).unwrap_or_default();
     let states = door_states(links, &refused.doors);
+    // AI14f2: the swing doors the walkers' door pass never opens.
+    let swing = db.map(refused_swing_doors).unwrap_or_default();
+    info!(
+        "nav: NPCs refuse {} swing doors ({} locked, {} trapped, {} scripted)",
+        swing.doors.len(),
+        swing.count(DoorRefusal::Locked),
+        swing.count(DoorRefusal::Trapped),
+        swing.count(DoorRefusal::Scripted)
+    );
+    app.insert_resource(NpcRefusedDoors(swing.doors));
     let counts = ApproachCounters::default();
     let settings = DoorApproach::default();
     app.add_plugins(NavWorldGraphPlugin::new(|l: &DoorLinks| &l.0))
