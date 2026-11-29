@@ -77,7 +77,11 @@ the drift and the intent stays relative to the water. One rule for every body in
 and rivers. Morrowind's `fSwimHeightScale` (0.9) sets `swim.enter_fraction` at the `Mod` layer at start (`water.rs`
 `WaterInputs::build`); a swimmer floats at 0.75 of its height (`MoverParams::swim_depth`), above the 0.6 exit; one
 below that top with no vertical intent floats up to it at `move.swim.rise_mps` (`MoverParams::swim_rise`, SW-2), never past it. Strokes move at `move.swim.speed_scale` 0.5 of the land gait (`MoverParams::swim_speed_scale`, OpenMW `fSwimRunBase`, SW-3; the rise and the current unscaled), times `1 + 0.01 x` the running Swift Swim magnitude (`mw_environment_bevy/src/swim.rs` `swift_swim`, SW-12; a magnitude stat of the game's effect table, EF-W). `Fly`
-movers (pure-swimmer creature scaffold, noclip) are skipped. The action layer senses the swim (`Sense::swim`, filled by
+movers (pure-swimmer creature scaffold, noclip) are skipped. Water Walking (WW-1, WW-2): a non-flying body with a running
+`WaterWalking` effect gets `Locomotion::water_floor` (`sf_water::swim::walk_floor`, none deeper than `(enter_fraction + 1)` x
+its height) each tick in `swim`/`swim_bodies`; the mover stands it on the surface as one more ground hit and lifts a swimmer
+or wader there when the way up is clear; a `Ground` body within `step_up` of its floor never swims; effect gone = floor
+gone, it falls in. The action layer senses the swim (`Sense::swim`, filled by
 `sf_action_bevy` from `MoverMode::Swim`, none while traversing): `Phase::Swimming` runs base rule `loco.swim`, never
 `air.fall` or a coyote jump; water entry ends `air.jump` (touchdown edge, no landing band); a Jump press in water
 latches for swim-state rules; Sneak held there is no sneak gait (SW-4). Stamina (SW-13): plain strokes are free; Sprint + stick is `Mode::FreeRun` in water too, so the sprint stroke drains by the land sprint rule (`sf_combat` `vitals`, near a hostile) and winded ends it; breath never reads stamina. Steering (`sf_action` `step.rs` `swim_intent`,

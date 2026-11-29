@@ -68,7 +68,7 @@ use sf_controller::{
 };
 pub use sf_controller::{
     AvoidParams, AvoidRole, GroundProbe, Locomotion, LocomotionIntent, MoverMode, MoverParams,
-    RootMotion, SWIM_SPEED_SCALE, TickPose,
+    RootMotion, SWIM_SPEED_SCALE, SurfaceId, TickPose, WaterFloor,
 };
 use sf_coords::WorldPos;
 use sf_diag_bevy::DiagCounters;

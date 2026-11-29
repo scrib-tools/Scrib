@@ -19,6 +19,15 @@
 //! **Stroke (TUN-W):** `move.swim.vertical_ratio` and `move.swim.pitch_below_m` (`sf_action`, SW-5)
 //! are bound live into [`SwimStrokeSettings`] and written into every [`ActionCharacter`]'s
 //! `CharacterParams` before the step, only when they differ.
+//!
+//! **Water Walking (WW-2, swimming.md "Water Walking"):** a non-flying body with a running
+//! `WaterWalking` effect on its sheet (whatever its magnitude: a no-magnitude effect) gets
+//! `Locomotion::water_floor` from `sf_water::swim::walk_floor` over the same immersion, so the
+//! mover stands it on the surface and lifts it there from under water; every other body gets
+//! `None` (a flying one included, cleared before it is skipped). A `Ground` body on its floor (the
+//! water over its feet within `step_up`) is never switched to `Swim` by a passing crest; a deeper
+//! one (its lift blocked) follows the swim rule. When the effect ends the floor goes and the body
+//! falls in (`OpenMW` `mwphysics/physicssystem.cpp:824-842`, the plane only its walkers collide with).
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
@@ -28,15 +37,16 @@ use glam::Vec3;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_world::ids;
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, SWIM_PITCH_BELOW_M, SWIM_VERTICAL_RATIO};
-use sf_controller_bevy::{ControllerSystems, Dormant, Locomotion, Mover, MoverMode, MoverParams, SWIM_SPEED_SCALE};
+use sf_controller_bevy::{ControllerSystems, Dormant, Locomotion, Mover, MoverMode, MoverParams, SWIM_SPEED_SCALE, SurfaceId, WaterFloor};
 use sf_coords::WorldPos;
 use sf_effects_bevy::Effects;
-use sf_effects_bevy::sf_effects::EffectKey;
+use sf_effects_bevy::sf_effects::{EffectKey, Phase};
 use sf_tunables_bevy::sf_tunables::AnyDef;
 use sf_tunables_bevy::{SetBy, Tunables, TunablesAppExt};
 use sf_water::swim::{CURRENT_GAIN, CURRENT_MAX_MPS, CURRENT_WADE_GAIN, ENTER_FRACTION, EXIT_FRACTION};
 /// The swim rule's tunables (`swim.*`), for the app's tunables catalog.
 pub use sf_water::swim::TUNABLES;
+use sf_water::swim::walk_floor;
 use sf_water::{Capsule, SwimMedium, SwimParams, WaterQuery, swim_medium};
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
@@ -50,6 +60,10 @@ mod tests;
 #[cfg(test)]
 #[path = "swift_swim_tests.rs"]
 mod swift_swim_tests;
+
+#[cfg(test)]
+#[path = "water_walk_tests.rs"]
+mod water_walk_tests;
 
 /// The swim stroke's tunable (`move.swim.speed_scale`, `sf_controller`), registered here because
 /// the game is what binds it live (SW-12), for the app's tunables catalog.
@@ -95,6 +109,16 @@ impl Default for SwimSpeedSettings {
     }
 }
 
+/// `WaterWalking`'s effect key (`mw_effects`, EF-WW), for the water floor (WW-2, module docs).
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct WaterWalkEffect(pub EffectKey);
+
+impl Default for WaterWalkEffect {
+    fn default() -> Self {
+        Self(mw_effects::effect_index("WaterWalking").and_then(mw_effects::effect_key).expect("WaterWalking is in the MGEF table"))
+    }
+}
+
 /// A body's stroke share: `base x (1 + 0.01 x swift_swim)` (`OpenMW` `actor.hpp:28-34`), never
 /// below 0 (a negative magnitude cannot swim backwards).
 pub(crate) fn speed_scale(base: f32, swift_swim: f32) -> f32 {
@@ -112,7 +136,7 @@ pub(crate) fn add(app: &mut App, swim_height_scale: Option<f32>) {
     let _gain = app.add_tunable(&CURRENT_GAIN).bind_resource(|s: &mut S, v| s.0.current_gain = v);
     let _wade = app.add_tunable(&CURRENT_WADE_GAIN).bind_resource(|s: &mut S, v| s.0.wade_gain = v);
     let _max = app.add_tunable(&CURRENT_MAX_MPS).bind_resource(|s: &mut S, v| s.0.max_mps = v);
-    app.init_resource::<SwimSpeedSettings>();
+    app.init_resource::<SwimSpeedSettings>().init_resource::<WaterWalkEffect>();
     let _speed = app.add_tunable(&SWIM_SPEED_SCALE).bind_resource(|s: &mut SwimSpeedSettings, v| s.base = v);
     app.init_resource::<SwimStrokeSettings>();
     let _ratio = app.add_tunable(&SWIM_VERTICAL_RATIO).bind_resource(|s: &mut SwimStrokeSettings, v| s.vertical_ratio = v);
@@ -142,9 +166,11 @@ pub(crate) fn capsule(feet: WorldPos, params: &MoverParams) -> Capsule {
 }
 
 /// The mode after `medium`: `Swim` while it swims, `Ground` once a swimmer stops (any other mode
-/// stays as it was).
-pub(crate) fn next_mode(mode: MoverMode, medium: &SwimMedium) -> MoverMode {
+/// stays as it was). `held`: a `Ground` body standing on its water floor (WW-2), which a crest
+/// through the capsule never makes swim.
+pub(crate) fn next_mode(mode: MoverMode, medium: &SwimMedium, held: bool) -> MoverMode {
     match (medium.swim, mode) {
+        (_, MoverMode::Ground) if held => MoverMode::Ground,
         (true, _) => MoverMode::Swim { surface: medium.surface },
         (false, MoverMode::Swim { .. }) => MoverMode::Ground,
         (false, other) => other,
@@ -170,50 +196,89 @@ pub(crate) fn worldspace<'a>(active: &'a ActiveWorldspace, exterior: &'a mut Opt
     }
 }
 
-/// The swim rule on one body: what the water at its capsule makes of it, `None` for a flying one.
-fn medium_of(water: &Water, ws: &WorldspaceId, settings: &SwimSettings, loco: &Locomotion, params: &MoverParams) -> Option<SwimMedium> {
+/// What the water at one body's capsule makes of it this tick.
+pub(crate) struct BodyWater {
+    pub medium: SwimMedium,
+    /// The surface it walks on (Water Walking), `None` without the effect or too deep.
+    pub floor: Option<WaterFloor>,
+    /// A `Ground` body on its floor: the water over its feet is within `step_up` ([`next_mode`]).
+    pub held: bool,
+}
+
+/// The swim rule on one body (`walks`: its Water Walking runs), `None` for a flying one.
+fn water_of(water: &Water, ws: &WorldspaceId, settings: &SwimSettings, loco: &Locomotion, params: &MoverParams, walks: bool) -> Option<BodyWater> {
     if matches!(loco.mode, MoverMode::Fly { .. }) {
         return None;
     }
     let immersion = water.world.immersion(ws, capsule(loco.position, params));
-    Some(swim_medium(&immersion, matches!(loco.mode, MoverMode::Swim { .. }), &settings.0))
+    let medium = swim_medium(&immersion, matches!(loco.mode, MoverMode::Swim { .. }), &settings.0);
+    let floor = if walks { walk_floor(&immersion, params.height, &settings.0) } else { None };
+    let floor = floor.map(|(height, normal)| WaterFloor { height, normal, surface: SurfaceId::DEFAULT });
+    let held = floor.is_some() && loco.mode == MoverMode::Ground && immersion.depth <= params.step_up;
+    Some(BodyWater { medium, floor, held })
 }
 
-/// Swim state and current of every awake, non-flying mover from the water of the active worldspace.
+/// Swim state, current and water floor of every awake, non-flying mover from the water of the
+/// active worldspace.
+#[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn swim(
     water: Res<Water>,
     active: Res<ActiveWorldspace>,
     settings: Res<SwimSettings>,
+    walk: Res<WaterWalkEffect>,
+    fx: BodyEffects,
     mut exterior: Local<Option<WorldspaceId>>,
-    mut movers: Query<&mut Mover, Without<Dormant>>,
+    mut movers: Query<(Entity, &mut Mover), Without<Dormant>>,
 ) {
     let ws = worldspace(&active, &mut exterior);
-    for mut mover in &mut movers {
-        let Some(medium) = medium_of(&water, ws, &settings, &mover.loco, &mover.params) else { continue };
-        let next = next_mode(mover.loco.mode, &medium);
+    for (e, mut mover) in &mut movers {
+        let walks = fx.running(e, false, &walk.0);
+        let Some(w) = water_of(&water, ws, &settings, &mover.loco, &mover.params, walks) else {
+            if mover.loco.water_floor.is_some() {
+                mover.loco.water_floor = None;
+            }
+            continue;
+        };
+        if mover.loco.water_floor != w.floor {
+            mover.loco.water_floor = w.floor;
+        }
+        let next = next_mode(mover.loco.mode, &w.medium, w.held);
         if next != mover.loco.mode {
             mover.loco.mode = next;
         }
-        if mover.loco.current != medium.current {
-            mover.loco.current = medium.current;
+        if mover.loco.current != w.medium.current {
+            mover.loco.current = w.medium.current;
         }
     }
 }
 
 /// The same rule for every non-flying action body (the player's is one: it has no [`Mover`]), with
 /// one log line when a body starts or stops swimming.
+#[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn swim_bodies(
     water: Res<Water>,
     active: Res<ActiveWorldspace>,
     settings: Res<SwimSettings>,
+    walk: Res<WaterWalkEffect>,
+    fx: BodyEffects,
     mut exterior: Local<Option<WorldspaceId>>,
-    mut bodies: Query<(Entity, &mut ActionBody)>,
+    mut bodies: Query<(Entity, &mut ActionBody, Has<PlayerBody>)>,
 ) {
     let ws = worldspace(&active, &mut exterior);
-    for (entity, mut body) in &mut bodies {
-        let Some(medium) = medium_of(&water, ws, &settings, &body.loco, &body.params) else { continue };
+    for (entity, mut body, player) in &mut bodies {
+        let walks = fx.running(entity, player, &walk.0);
+        let Some(w) = water_of(&water, ws, &settings, &body.loco, &body.params, walks) else {
+            if body.loco.water_floor.is_some() {
+                body.loco.water_floor = None;
+            }
+            continue;
+        };
+        if body.loco.water_floor != w.floor {
+            body.loco.water_floor = w.floor;
+        }
+        let medium = w.medium;
         let mode = body.loco.mode;
-        let next = next_mode(mode, &medium);
+        let next = next_mode(mode, &medium, w.held);
         if next != mode {
             match transition(mode, next) {
                 Some(false) => info!("swim: body {entity} stops swimming"),
@@ -239,14 +304,25 @@ pub(crate) struct BodyEffects<'w, 's> {
 }
 
 impl BodyEffects<'_, '_> {
-    /// The running `key` magnitude on body `e`'s sheet (`player`: the player's body), 0 with none.
-    fn magnitude(&self, e: Entity, player: bool, key: &EffectKey) -> f32 {
-        let fx = if player {
+    /// Body `e`'s sheet (`player`: the player's body).
+    fn sheet(&self, e: Entity, player: bool) -> Option<&Effects> {
+        if player {
             self.players.iter().find(|(p, _)| p.key == HOST_KEY).map(|(_, fx)| fx)
         } else {
             std::iter::once(e).chain(self.children.get(e).into_iter().flat_map(RelationshipTarget::iter)).find_map(|f| self.effects.get(f).ok())
-        };
-        fx.map_or(0.0, |fx| fx.active.magnitude(key, None))
+        }
+    }
+
+    /// The running `key` magnitude on body `e`'s sheet, 0 with none.
+    fn magnitude(&self, e: Entity, player: bool, key: &EffectKey) -> f32 {
+        self.sheet(e, player).map_or(0.0, |fx| fx.active.magnitude(key, None))
+    }
+
+    /// Whether a `key` effect runs on body `e`'s sheet, whatever its magnitude (a no-magnitude
+    /// effect such as Water Walking carries none to sum).
+    fn running(&self, e: Entity, player: bool, key: &EffectKey) -> bool {
+        self.sheet(e, player)
+            .is_some_and(|fx| fx.active.sources().iter().flat_map(|s| &s.effects).any(|a| a.phase == Phase::Running && a.effect == *key))
     }
 }
 

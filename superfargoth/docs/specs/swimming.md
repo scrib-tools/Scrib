@@ -515,6 +515,13 @@ nothing: it is now a magnitude stat as Water Breathing and Swift Swim (EF-W; `mw
 rule must not hang on it). Real-content proof: `mw_effects` `swimming_potions_reach_their_magnitude_stats` (ignored,
 real install) finds `p_water_walking_s`.
 
+**As built (WW-2, 2026-11-29).** `mw_environment_bevy/src/swim.rs`: `WaterWalkEffect` (the key), `BodyEffects::running`
+(a `Running` entry of the key on the sheet, any magnitude), `water_of` (medium, floor, `held` = `Ground` with a floor and
+`immersion.depth <= step_up`), `next_mode(.., held)`; both systems write `water_floor` only on change and clear it before
+the `Fly` skip. `sf_controller_bevy` re-exports `WaterFloor`, `SurfaceId`. Tests: 4 app tests in `water_walk_tests.rs`
+(the blocked wader under a fixed slab, `refresh_queries` since no physics plugin steps), and the ignored
+`water_walking_is_reachable`: on the install, `p_water_walking_s` (magnitude 1, 15 s) sets the floor.
+
 **Build rows:** WW-1 (`sf_controller` mover.rs + probe-free helper, `tests/water_floor.rs`; `sf_water/src/swim.rs`
 + `swim_tests.rs`), WW-2 (`mw_environment_bevy/src/swim.rs` + `water_walk_tests.rs`), WW-3 the owner check.
 

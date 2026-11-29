@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-11-29 (buoyancy loop, WW-2): Water Walking works: a potion or spell of Water Walking lets you (and NPCs) walk on water, lifts you onto the surface if you were swimming, and drops you in when it ends.
 - 2026-11-29 (merge round): the five loop branches of 2026-11-27/28 (buoyancy, worldgen, interaction, NPC AI, wishlist) are on main; saves work again (the new swimming flag had broken loading of every older save, it is now not saved); the build queue no longer deadlocks when a build freeze starts with builds already waiting; CI rule: never wait on it idle.
 - 2026-11-27 (ecosystems loop, RG-9k): generated rocks in the world now pick the new rock types per geology (tuff soft blocks, tephra bombs and spatter, coastal column pieces, river cobbles...) and change with the climate: frost-shattered blocks and more stones in cold lands, wind-cut stones and more stones in deserts, rounder and fewer in wet lands.
 - 2026-11-27 (ecosystems loop, RG-9g): a new generated hero rock, the tor: rounded granite blocks stacked, each shifted and turned on the one below, shown in the rock lab's formation row (`--camera tor`); the other formations moved along the row, unchanged.
