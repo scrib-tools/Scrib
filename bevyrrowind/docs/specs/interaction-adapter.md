@@ -99,9 +99,11 @@ on top of the code defaults.
   verbs no `activation::ROWS` row names, and no def layers today (every vanilla def is generated: measured census
   furniture, per-record lights, doors and breakables), so a mod's `patch` of a vanilla record's layer needs that mod
   (or one before it) to `define` the layer first; the modder page says so.
-- **Facts** each hook passes: `record` = the placement's base record id (lowercase, as stored), `model` = the placement's
-  model VFS path, `class` = `TagId::of` the record tag's lowercase name (`"stat"`, `"acti"`, `"cont"`, `"door"`,
-  `"ligh"`, `"misc"`, ...: the four-letter tag, so a binding writes `class: Some("cont")`).
+- **Facts** each hook passes: `record` = `placement.base.id` (`RecordId::new` lowercases, `sf_records/src/id.rs:14-19`),
+  `model` = `placement.model` (VFS path), `class` = `TagId::of` the lowercased `placement.base.kind`, which holds the
+  record's TES3 tag (`mw_world/src/source.rs:336`): `"stat"`, `"acti"`, `"cont"`, `"door"`, `"ligh"`, `"misc"`, ..., so
+  a binding writes `class: Some("cont")`. The furniture hook wraps the `Static`, `ACTIVATOR`, `CONTAINER` and
+  `Dynamic` (items) spawners (`mw_interaction_bevy/src/index.rs:159-166`).
 - **Hooks**: `FurnitureHook` (`index.rs` `activated`: statics, activators, containers, items) resolves before its
   early return, so a data-only layer makes any of those placements interactable; `DoorHook` (`door.rs`) and
   `LightHook` (`light.rs`) resolve their generated defs. Each keeps its residents and re-inserts on
@@ -112,12 +114,17 @@ on top of the code defaults.
   clip families from `defs.rs` (`seat`, `bed`, `counter`; `seat.chair` .. `counter.bar`). The prompt (`input.rs`
   `verb_prompt`) shows a data label when one is defined, else the row's prompt, else `?`.
 - **Classic**: data layers apply under every preset; a switch that turns a kind or verb off (`sit`, `bash`) still
-  wins, because the hooks apply the switch to the resolved def as they do to the code one.
+  wins, because the hooks apply the switch to the resolved def as they do to the code one. Sit off: a data-resolved
+  def keeps its other uses with its `Pose` slots listed `disabled` (a signpost's Read stays); a code def keeps today's
+  `bare_of` (only material and destructible, `mw_interaction_bevy/src/breakable.rs:227`).
 - **Dev reload**: `mw_boot_bevy/src/hot_reload.rs` calls `InteractionData::rebuild` on the new `LiveRecords` when it
   sends `RecordsChanged` (one call).
 - **IN48e example** (`mw_mods/data/examples/interact_example.ron`, not in `BASE_RECORDS`): the modder page's file with
-  real ids, a `read_sign` verb on the signposts (`prefix: Some("ex_signpost")`; REV: check the prefix against the
-  record db) and a candle without `take` (`light_com_candle_06`, defined then patched).
+  real ids, a `read_sign` verb on the signposts (`prefix: Some("furn_de_signpost")`: the four `STAT`s
+  `furn_de_signpost_01` .. `_04` in Morrowind.esm, checked 2026-11-29; there is no `ex_signpost`; `active_signpost_01`,
+  `_02` are `ACTI`s and are left to their scripts) and a candle without `take` (`light_com_candle_06`, a `LIGH`; a
+  carryable light's `take` is a def verb, `mw_interaction/src/light.rs:96`, so the layer's `verbs: {"take": None}`
+  removes it; defined then patched).
 - **IN48f reachability**: in "Seyda Neen, Arrille's Tradehouse" (the IN47e cell), the test takes the first `STAT`
   placement with no def today (printing its record id), writes a temp mod dir with one record file giving it
   `read_sign`, and asserts the player's focus offers "Read" there; deleting the file + `rebuild` -> not offered.

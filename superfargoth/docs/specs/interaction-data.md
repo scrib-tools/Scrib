@@ -39,31 +39,43 @@ Parent spec: [interaction.md](interaction.md) "Definitions"; research: `superfar
     replace: false,                 // true: ignore the code default, this layer is the whole def
     material: Some("stone"),
     verbs: { "read": Some((priority: 1, requires: (all: [], any: [], none: ["burning"]))), "take": None },
-    slots: { "sit.0": Some(( kind: Pose(family: "seat"), local: (translation: (0, 0, 0.3), rotation: (0, 0, 0, 1)),
+    slots: { "sit_0": Some(( kind: Pose(family: "seat"), local: (translation: (0, 0, 0.3), rotation: (0, 0, 0, 1)),
              band: 0.45, verb: "sit", priority: 0, entrances: [(side: Front, approach: (0, 0, 0.8))],
              clips: "seat.stool", users: (none: ["child"]) )),
-             "sit.1": None },
+             "sit_1": None },
     adverts: { "rest": 0.4 },
     carry: None, destructible: None,   // Some(..) replaces; absent keeps the code default's
   )
   ```
   `verbs`, `slots` and `adverts` are **maps keyed by name**, so two mods adding different verbs merge field by field
-  (`sf_records` `Merge` is a deep map merge) and nothing addresses a list index another mod may shift. A map value
-  `None` removes that entry from the code default.
+  (`sf_records` `Merge` is a deep map merge, `patch.rs:197-226`) and nothing addresses a list index another mod may
+  shift. They are plain maps with `#[serde(default)]` (absent = empty = nothing overlaid), never `Option<Map>`:
+  patches apply to the record's full serialised tree (`kinds.rs:74-76`) and a path into a `None` fails ("is inside
+  None", `patch.rs:103-110`), so `set: {"verbs.read": ..}` must find a map even on a layer that never wrote one.
+  A map value `None` removes that entry from the code default; `remove: ["verbs.read"]` is different: it drops this
+  layer's entry, so the code default's `read` is back. TOML has no null, so removals are written in RON files.
+  **No `.` in a key** (verb names, slot keys, needs): `sf_records` field paths split on `.` (`patch.rs:66`) and a merge
+  rejects a dotted key (`patch.rs:208`), so such an entry could never be patched; the validator skips it with a
+  `DataIssue`. Tags inside filters are list values, not keys, so a dotted state tag (`door.open`) stays legal there.
+  `carry` and `destructible` can be replaced, not removed, by a layer (a removal is a `replace: true` layer).
 - **`sf.interact.bind`** (`BindData`): `(match: (record: Some("..."), model: None, prefix: None, class: None), def:
   "<def id>")`, record id = the binding's own name. A def whose record id equals an object's base record id applies
   without a binding (the common case: patch one object).
 
-**Slot keys.** A code default's slots get keys `<verb>.<n>`: its slot verb's name and the slot's ordinal among the
-def's slots with that verb (a three-place bench: `sit.0` .. `sit.4` for its five slots; a door: `pass.0`). The key
-is derived each resolve, never stored, so a re-bake that changes a bench's places shifts keys with it (documented
-for modders: patch a measured bench's slot fields, not its count). A data slot's key is its map key.
+**Slot keys.** A code default's slots get keys `<verb>_<n>`: its slot verb's name and the slot's ordinal among the
+def's slots with that verb (a three-place bench: `sit_0` .. `sit_4` for its five slots; a door: `pass_0`; a light:
+`snuff_0`). `_`, not `.` (no dots in keys, above), and a TOML bare key. The key is derived each resolve, never stored,
+so a re-bake that changes a bench's places shifts keys with it (documented for modders: patch a measured bench's
+slot fields, not its count). A data slot's key is its map key. `overlay` returns the resolved def's slot keys in
+slot order beside it (`ResolvedDef { def, slot_keys }`): a data slot's key can't be derived back from the def.
 
 **Verb vocabulary** (`sf.interact.verb`, `VerbData`: `label`, `priority`, `runs: Option<String>`): the names the
 validator accepts and the prompt shows. The pack defines its verbs in its base data file; a mod adds a verb with a
 label. A verb with no code handler (`runs` names none the adapter knows) is still offered and its use is approved:
 the `Activated` reaches the script slot (interaction.md "Activation contract"), so a script reacts to it; nothing else
-runs. `runs: Some("use")` makes it run an existing verb's default action.
+runs. `runs: Some("use")` makes it run an existing verb's default action. A label is the English prompt word: the
+game's HUD localises prompt words by key (Bevyrrowind: `hud-use-<word>`, `mw_player_bevy/src/hud.rs:112-115`), so a
+data label goes through the same lookup and shows as written when no translation has it.
 
 ## Resolve (one def per base object)
 
@@ -76,17 +88,20 @@ model: Option<String>, class: TagId }` (the adapter's opaque class tag: the fram
 
 1. **Layer**: the `sf.interact.def` whose id is `facts.record`; else the binding of the most specific matching
    `match`: `record` > `model` (exact, lowercase VFS path) > `prefix` (longest record-id prefix wins) > `class`; equal
-   specificity: the later source in load order (the record db's provenance), then the binding id (stable).
+   specificity: the later source in load order (the binding's `RecordDb::entry::<BindData>(id).last_touched_by()`,
+   `store.rs:66`), then the binding id (stable).
 2. **Precedence** inside the record db is the load order: the game pack's own data files load as its base mod's
    record files, before every mod, so code default < pack data < mods in order. Mods patch the pack's layer with
    ordinary `patch` ops (`set: {"verbs.read": None}`); `sf_records` merges disjoint fields and reports overlaps.
+   IN48 never calls `sf_records::patch::apply_ops` itself: record files reach the db through `apply_record_file`, and
+   the overlay onto the code default is this crate's own typed code (step 3), not a value-tree patch.
 3. **Overlay** (`overlay(code, layer, vocab) -> Result<InteractableDef, Vec<DataIssue>>`): `replace` or no code
    default = the layer alone (an empty `slots` and `verbs` layer = no def); else the code default, then each present
    field of the layer: `verbs` entries add, replace (same verb) or remove slotless verbs; `slots` entries add (a new
    key), replace (a code key) or remove; `adverts` likewise by need; scalars replace. The result's `id` is
    `facts.record`. Order of `verbs` and `slots`: code order, then new keys in key order (deterministic; focus ranks by
    priority anyway).
-4. **Outcome**: `Resolved::Code` (no layer: the hook sends its default untouched, zero cost), `Resolved::Data(Arc<..>)`
+4. **Outcome**: `Resolved::Code` (no layer: the hook sends its default untouched, zero cost), `Resolved::Data(Arc<ResolvedDef>)`
    (cached per `(layer id, record)` until the next rebuild), or `Resolved::None` (the layer removes every use: the
    placement is not indexed).
 
@@ -98,22 +113,31 @@ makes any placement the hook sees interactable.
 At `rebuild` every layer and binding is checked against the `Vocabulary` the adapter registers (verb names from
 `sf.interact.verb`, known state and user tags, pose families, clip families, material tags) and the code's `SlotKind`
 variants (serde already rejects an unknown variant or field: a file:line `FileError` at load, `file.rs:35-47`). A
-semantic issue (unknown verb, tag, family, clip family; a binding naming a missing def; a `match` with no key) is a
-`DataIssue { kind, record, source, field, message }` (`source` = the mod that last wrote the record,
-`RecordDb::source`): logged once as a warning, collected for the mod report, and that entry (not the whole layer)
+semantic issue (unknown verb, tag, family, clip family; a `.` in a verb, slot or need key; a binding naming a missing
+def; a `match` with no key) is a
+`DataIssue { kind, record, source, field, message }` (`source` = the name of the mod that last wrote the record:
+`RecordDb::entry::<T>(id)?.last_touched_by()` then `RecordDb::source(..).name`, `store.rs:66`, `lib.rs:127`; the db has
+no by-record source call): logged once as a warning, collected for the mod report, and that entry (not the whole layer)
 is skipped. Never a panic, never a crash at use: a skipped entry is as if absent.
 
 ## Reload, saves, net
 
 - **Dev hot reload.** On the game's `RecordsChanged`, the adapter calls `rebuild` on the new db; when the resolved
   layers differ, `InteractionDataChanged` is sent and each hook re-resolves its resident placements and re-sends
-  `Insert` for those whose def changed (the shell's re-insert already ends holds on dropped or disabled slots,
-  `sf_interaction_bevy/src/lib.rs` `step` 1). Release builds rebuild once at load.
+  `Insert` for those whose def changed. The shell's re-insert ends holds **by slot index** only: on indices listed
+  `disabled` or past the new slot count (`sf_interaction_bevy/src/lib.rs:931-934`). A layer that removes or inserts a
+  slot before others shifts indices, and a sitter would silently move to another slot's claim. So the hook compares
+  slot keys: the old keys a prefix of the new ones (fields changed, slots appended) = plain `Insert`; otherwise
+  `Remove { reason: SlotDisabled }` then `Insert` (every hold on that placement ends; dev reload only, so a rare,
+  honest stand-up beats a wrong claim). Release builds rebuild once at load.
 - **Saves** reference placements and verbs, never a def's content; defs are rebuilt at load. A save made with a mod
   whose def is gone loads: the object offers what the current defs offer.
-- **Net.** Host and client must resolve the same defs: interaction record files are record files, so the profile
-  fingerprint (mods.md "Pipeline" step 5) covers them; a client whose fingerprint differs is refused at join (net
-  spec), nothing interaction-specific.
+- **Net.** Host and client must resolve the same defs. Interaction record files are record files, so whatever the net
+  join compares for record files covers them; nothing interaction-specific. Today the profile fingerprint
+  (`sf_mods/src/load.rs:130-170`) keys a mod's on-disk files by (path, size, mtime), and the builtin mod's embedded
+  base records (a `MemSource`, no stat) by their bytes through the adapter stamp (`mw_mods/src/lib.rs:522-534`): a
+  local change is always caught. The net spec's join check reuses that fingerprint, whose mtimes differ between two
+  machines with identical mods; that is the net spec's to fix (`docs/bugs.md` BG-71), not IN48's.
 
 ## Cost
 
@@ -142,12 +166,20 @@ adapter page lists which records the base data defines and gives the pack's own 
 
 | Row | Deliverable | Claims | Test (exact) |
 |---|---|---|---|
-| IN48a | core: `sf_interaction::data` (`DefData`, `BindData`, `VerbData`, `ObjectFacts`, `Vocabulary`, `slot_keys`, `overlay`, `Bindings::resolve`, `DataIssue`, `register_kinds`), Bevy-free | `sf_interaction/src/{data.rs,lib.rs,tests_data.rs}` | a chair default + a layer adding `read` and removing `sit.0` -> verbs `[.., read]`, slot `sit.0` gone, others unchanged; `replace` -> the layer alone; an empty replace -> `None`; bench keys `sit.0..sit.4`; binding precedence record > model > longest prefix > class, ties by load order; unknown verb and unknown family -> one `DataIssue` each, entry skipped, the rest applied; `DefData` RON round trip with names |
+| IN48a | core: `sf_interaction::data` (`DefData`, `BindData`, `VerbData`, `ObjectFacts`, `Vocabulary`, `slot_keys`, `overlay`, `Bindings::resolve`, `DataIssue`, `register_kinds`), Bevy-free | `sf_interaction/src/{data.rs,lib.rs,tests_data.rs}` | a chair default + a layer adding `read` and removing `sit_0` -> verbs `[.., read]`, slot `sit_0` gone, others unchanged, `slot_keys` match; `replace` -> the layer alone; an empty replace -> `None`; bench keys `sit_0..sit_4`; binding precedence record > model > longest prefix > class, ties by load order; unknown verb, unknown family and a dotted key -> one `DataIssue` each, entry skipped, the rest applied; `DefData` RON round trip with names; a `patch` `set: {"verbs.read": ..}` on a layer defined without `verbs` applies (plain default map) |
 | IN48b | shell: `InteractionData` (`rebuild`, `resolve` cache), `InteractionDataChanged` | `sf_interaction_bevy/src/{data.rs,lib.rs,tests_data.rs}` | a `RecordDb` from two RON record files (base defines, mod patches `verbs.read`) resolves the merged layer; a third file with an unknown verb logs one issue and keeps the rest; rebuild with a changed file sends one `InteractionDataChanged`, an unchanged one none; `#[ignore = "measurement: ..."]` rebuild time over 1,000 layers |
-| IN48c | game hooks: furniture, door and light hooks resolve through `InteractionData` (facts: base id, model path, class tag), data-only defs for the furniture hook's classes, re-insert residents on `InteractionDataChanged`; the dev `RecordsChanged` calls `rebuild` | `mw_interaction_bevy/src/{data.rs,index.rs,door.rs,light.rs,lib.rs,tests_data.rs}`, `mw_boot_bevy/src/hot_reload.rs` (one call) | headless: a synthetic static with no code def + a layer -> indexed, offers its verb; a door layer removing `close` -> `open` only; a changed layer + `InteractionDataChanged` re-inserts the resident once, an unchanged placement not at all |
-| IN48d | the pack's vocabulary: built in code from its ported activation table (every offered verb and its prompt) plus its base data's `sf.interact.verb` records (verbs no row names), mods adding or relabelling verbs; the kinds registered by the pack's content adapter; the prompt shows a data label when one is defined, else the row's prompt, else `?` (the adapter section names the files) | `mw_interaction/src/{data.rs,lib.rs}`, `mw_interaction_bevy/src/input.rs`, `mw_mods/src/lib.rs` (`register_kinds` line, `BASE_RECORDS` entry), `mw_mods/data/records/interaction.ron` | every verb const of the pack's code has a label in the vocabulary; the prompt words of the IN47d tests are unchanged; a mod verb's label shows on the prompt; a mod relabel of a row verb shows the new label |
+| IN48c | game hooks: furniture, door and light hooks resolve through `InteractionData` (facts: base id, model path, class tag), data-only defs for the furniture hook's classes, re-insert residents on `InteractionDataChanged` (prefix rule above); with the sit switch off a `Resolved::Data` def keeps its non-`Pose` uses (its `Pose` slots go in `disabled`, indices stable; code defs keep today's `bare_of`); the dev `RecordsChanged` calls `rebuild` | `mw_interaction_bevy/src/{data.rs,index.rs,door.rs,light.rs,lib.rs,tests_data.rs}`, `mw_boot_bevy/src/hot_reload.rs` (one call) | headless: a synthetic static with no code def + a layer -> indexed, offers its verb, still offered with sit off; a door layer removing `close` -> `open` only; a changed layer + `InteractionDataChanged` re-inserts the resident once, an unchanged placement not at all; a layer removing `sit_0` under a sitter on `sit_1` ends that hold (Remove + Insert), a field change on `sit_0` keeps it |
+| IN48d | the pack's vocabulary: built in code from its ported activation table (every offered verb and its prompt) plus its base data's `sf.interact.verb` records (verbs no row names), mods adding or relabelling verbs; the kinds registered by the pack's content adapter; the prompt shows a data label when one is defined, else the row's prompt, else `?` (the adapter section names the files). Prompt strings become `Cow<'static, str>` (today `&'static str`: `mw_player_bevy/src/lib.rs:843-869` `FocusTarget::verb`, `PromptExtras`, `Activatable`), so row words stay borrowed and only data labels allocate | `mw_interaction/src/{data.rs,lib.rs}`, `mw_interaction_bevy/src/input.rs`, `mw_player_bevy/src/{lib.rs,hud.rs}` (the string type only), `mw_mods/src/lib.rs` (`register_kinds` line, `BASE_RECORDS` entry), `mw_mods/Cargo.toml` (+ `sf_interaction`, Bevy-free; `cargo deny check`, `cargo hakari generate --diff`), `mw_mods/data/records/interaction.ron` | every verb const of the pack's code has a label in the vocabulary; the prompt words of the IN47d tests are unchanged; a mod verb's label shows on the prompt; a mod relabel of a row verb shows the new label |
 | IN48e | example mod + modder page: the pack's example file (this page's file with real record ids) and the adapter section's record list | the example file, `bevyrrowind/docs/specs/interaction-adapter.md` | the example parses and validates with zero issues over the real record db (skip without data) |
 | IN48f | reachability over the pack's real content: a temp mod dir with one record file adds a labelled verb to a real object with no def today (the adapter section names the cell and how the test picks the object); its focus offers it with its label | `mw_interaction_bevy/src/tests_reach.rs` | skips with a message without Morrowind data; the verb is offered, the file removed + rebuild -> not offered, no rebuild of the game |
+
+**Reviewed (IN48-REV, 2026-11-29)** against `sf_records` (`patch.rs`, `kinds.rs`, `store.rs`, `lib.rs`), `sf_mods`
+`load.rs`, `sf_interaction_bevy` `step`, `mw_interaction` `defs.rs` / `light.rs`, `mw_interaction_bevy` `index.rs`,
+`breakable.rs`, `input.rs`, `mw_player_bevy` and Morrowind.esm. Fixed: slot keys `<verb>_<n>` (dotted keys can't be
+patched), maps as plain default fields, `set: None` vs `remove`, provenance through `Entry::last_touched_by`, the
+index-shift on reload (prefix rule), data verbs surviving the sit switch, the prompt string type and the `mw_mods`
+manifest in IN48d, the net fingerprint (BG-71). Confirmed: door slot verb `pass` (`defs.rs:308`), carryable lights'
+`take` is a def verb (`light.rs:96`), `register_kinds` at `mw_mods/src/lib.rs:465`, ids lowercased (`id.rs:14-19`).
 
 **Out of IN48:** new slot kinds or verb effects (code); jobs (IN42 adds its `sf.interact.job` kind through the same
 `register_kinds` and `Vocabulary`); a mod manager UI for issues (the mod report lists them).

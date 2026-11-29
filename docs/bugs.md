@@ -140,3 +140,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 - BG-67 | open | A bake whose nav tiles are all cache hits still spends 390 s in the nav step (humanoid: 110885 tiles, 1 built) (2026-11-26, exe 1c699df9). | `bake.log` / `bake2.log` (meta-7) | ROADMAP 1.34
 
+
+## Net, co-op
+
+- BG-71 | diagnosed | The net join handshake compares the mod profile fingerprint (net.md "Join handshake"), but that fingerprint keys on-disk mod files by (path, size, mtime) (`sf_mods/src/load.rs:130-170`): two machines with byte-identical mods would differ and be refused. Join needs a content hash of record files (and VFS inputs), not stat keys. Spec-only, net not built (IN48-REV 2026-11-29). | `superfargoth/docs/specs/net.md:99-102` | -
