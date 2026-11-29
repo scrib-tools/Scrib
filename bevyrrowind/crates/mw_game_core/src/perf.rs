@@ -32,8 +32,6 @@ pub enum Part {
     Bloom,
     /// Dynamic probe GI (`sf_gi_bevy`, gi.md; High and Ultra raster, interiors in slice 1).
     Gi,
-    /// Cached point-light shadow maps (`sf_shadow_cache_bevy`; off = the patched Bevy path, perf.md "Shadow reset B1").
-    ShadowCache,
     /// Time-sliced sky environment map (`sf_sky_bevy::EnvMapRefresh`): off, Bevy re-filters it every frame.
     EnvSlice,
     Clouds,
@@ -274,7 +272,7 @@ pub enum Part {
 }
 
 impl Part {
-    const ALL: [(&'static str, Part); 97] = [
+    const ALL: [(&'static str, Part); 96] = [
         ("terrain", Part::Terrain),
         ("near", Part::Near),
         ("statics", Part::Near),
@@ -297,7 +295,6 @@ impl Part {
         ("ssao", Part::Ssao),
         ("bloom", Part::Bloom),
         ("gi", Part::Gi),
-        ("shadowcache", Part::ShadowCache),
         ("envslice", Part::EnvSlice),
 
         ("clouds", Part::Clouds),

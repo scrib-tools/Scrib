@@ -324,3 +324,112 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Owner 2026-11-22 (first look): position-dependent vanishing gone; a torch-carrying NPC's shadows flicker slowly; many stutters (recorded: 29/min in every arm, streaming, not lamp shadows: `.sessions/stutter-diagnosis.md`). Torch cause: a slow sway settled the torch into the static path, each settling faded its shadow out and in. Fix: `sf_sky_bevy::CarriedLight` on held lights (always the moving path), set at the `HeldTorch` spawn.
 - Owner 2026-11-22 (second look, build of 17:01): "Torch is fixed yes".
 - Status: **confirmed 2026-11-22** (vanishing and torch flicker); SH-13 / SH-21 not re-judged.
+
+### SH-35: Stepped sun direction, no shadow crawl as the sun moves (BG-2, ROADMAP 1.38 F1, built 2026-11-29, on)
+- Built: the sun/moon light holds its direction until the sky's sun has turned 0.1 deg, then jumps (`sf_sky/src/sun_step.rs`,
+  `shadow.sun.step`, `shadow.sun.step_deg`); before, it turned every frame and shadow edges crawled.
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab` (synthetic `levels/shadow-lab.ron`; camera `far`, the
+  cluster 100 m from the floating origin; 15:30, `--weather clear`; the clock runs at the game's rate, `T` speeds it up).
+  Tab switches arm A "stepped sun" / B "continuous sun" (one line at the bottom names the live arm).
+- Look at: the posts', pickets' and pergola lattice's shadow edges on the ground, 30 s per arm; then fly west to the near
+  cluster at the origin (or `--camera near`).
+- Questions: (1) A: edges hold still between small jumps (about one a second), no crawl or shimmer? (2) B: edges crawl or
+  shimmer at the far cluster (the bug reproduced)? (3) A: is the jump itself visible as a tick or pop (at `T` x4 too)?
+  (4) Near cluster: A and B look the same or A better?
+- Status: **owner OK 2026-11-29** (worktree exe 3022cf7f): stepped sun "much better", no shimmer seen.
+
+### SH-36: A moved lantern's shadow follows it, no gap when put down (BG-70, BG-71, ROADMAP 1.38 F2, built 2026-11-29, on)
+- Built: the lamp cache judges a move by the lamp's own position (1 mm, floating-origin shifts removed), not a vote of its
+  casters; a put-down lamp keeps its moving-path shadow until its cached one is captured (`shadow.lamp.cache.settle_handover`).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-lantern` (synthetic `levels/shadow-lab.ron`, camera
+  `lantern`, 22:00, `--weather clear`). `B` carries the lantern 2 m along the wall and puts it down (again: back), `I` sways
+  it slowly in place; the bottom line names the lantern's state. Tab: A "hand-over" / B "old put-down".
+- Look at: the crate, stool and post shadows on the wall and the ground while carried, swaying and about 1 s after it stops.
+- Questions: (1) While carried or swaying, do the shadows follow the lantern (never left at the old place)? (2) A: when it is
+  put down, does the shadow stay on with no fade-out or flicker? (3) B: does it fade out and back in about a second after the
+  lantern stops (the old behaviour reproduced)?
+- Status: **owner FAIL 2026-11-29** (worktree exe 3022cf7f, owner options sg.shadows medium): the standing lantern cast no shadow until carried (B key); no difference between Tab A and B. Owner: the original bug showed in rooms with many objects (Seyda Neen Census and Excise Office).
+
+### SH-37: Streamed scenery in lamp shadows, lamp shadows ready behind the door fade (BG-72, BG-73, ROADMAP 1.38 F3, built 2026-11-29, on)
+- Built: a cell commit, stream-out or placement promotion recaptures the lamp shadow faces its box meets
+  (`sf_world_bevy::StaticCastersChanged`); grass stays out of lamp shadows; at a door the fade holds black (warm-up, no
+  capture cap) until the arrival's shadowed lamps are captured, at most the reveal gate's 1.5 s.
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene shadow-door-balmora-guild-night` (Balmora, 22:00, clear; in front of
+  the Guild of Mages' lower door). In context: a test level cannot stream cells, so no lab shows BG-72. Wait ~10 s, Space
+  walks in, Space at the door walks back out; then F11 and fly ~500 m east along the street and back.
+- Questions: (1) Inside, are lamp shadows there on the first frame after the fade (none filling in)? (2) Back out, do
+  buildings on both sides of the street cast lamp shadows? (3) After the flight, is any lamp shadow missing or floating
+  where nothing stands? (4) Does the door fade feel longer than before?
+- Status: **awaiting owner**.
+
+### SH-38: Lamp shadows sharp up close, sized by screen size (BG-3 blocky part, BG-4, BG-75, ROADMAP 1.38 F4, built 2026-11-29, on)
+- Built: lamp shadow tiles follow the lamp's size on screen (up to 1024, was 512 within 10 m by distance), the kernel
+  keeps its world size across tiers, scene batches take only the faces their instances meet, the preset's lamp count is
+  the cap again (High 48) and the High lamp atlas is 8192² (`shadow.lamp.atlas.screen_tiers`).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-cage` (synthetic `levels/shadow-lab.ron`, camera
+  `cage`, 22:00, `--weather clear`, High). A bar lattice 0.9 m in front of a wall, a street light 1.6 m behind the bars,
+  the camera 2 m away. Tab: A "screen tiers" (1024 tile) / B "old distance tiers" (512 tile, the old kernel).
+- Look at: the bar shadows on the wall, camera still, then a few steps back and forth.
+- Questions: (1) A: are the bar shadow edges smooth, with no visible stair steps? (2) Is B blockier than A (bigger steps
+  along the bars) while the soft edge looks about as wide? (3) Walking back a few metres in A, does the shadow stay put
+  with no pop or flicker when the tile changes size? (4) In Balmora at night (any street), do building lamp shadows
+  show from 20-30 m instead of appearing only within ~10 m (BG-4)?
+- Perf, later (owner's go): one `perf ab` on `balmora_walk_night`, arms `shadow.lamp.atlas.screen_tiers` true/false;
+  expected GPU +0.1-0.3 ms at worst, main ~0, +192 MB VRAM on High (spec "F4 as built").
+- Status: **owner 2026-11-29, High, exe acda27be: (1)+(2) no visible difference between A and B ("more or less the same"); (3) yes, no pop.** Q4 (Balmora) not run. Same run: the standing lantern again cast no shadow until B carried it (SH-36 FAIL confirmed on High, owner screenshot ShareX bevyrrowind_NKXrQufOuH.jpg); `I` (lantern sway) also opens the inventory (BG-94).
+
+### SH-39: Sun shadows sharp next to the player (BG-76, ROADMAP 1.38 F5, built 2026-11-29, on)
+- Built: High and Ultra split the sun cascades at λ 0.92: the first cascade ends at 11 m (was 18.5 m), texels 1.27 cm
+  (was 2.15) on High, same 2048² maps, count and distance (`shadow.sun.split_lambda`, preset data).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-sun-near` (synthetic `levels/shadow-lab.ron`,
+  camera `close`, 12:00, `--weather clear`, High; sun stepped). A 1.8 m box 2 m away, the near posts 3-4 m.
+  Tab: A "tight first cascade" (0.92) / B "old split" (0.8).
+- Look at: the box and post shadows on the ground beside the camera.
+- Questions: (1) A: are the shadow edges next to the camera clean, with no visible blocks? (2) Is B visibly blockier
+  than A? (3) Walking 10-15 m away in A, is the step into the second cascade not distracting?
+- Status: **owner FAIL 2026-11-29** (worktree exe 3022cf7f, --quality high): A (λ 0.92) "a bit worse than B, especially from afar"; no seam or jump. Revert High/Ultra to the old split; a finer near cascade must not coarsen cascade 1.
+
+### SH-40: Sun shadow edges hold still under DLSS (BG-77, ROADMAP 1.38 F6, built 2026-11-29, on)
+- Built: under DLSS the shadow filter no longer re-rolls its taps every frame. The sun's soft shadows turn their taps
+  by the shadow-map texel under them (fixed in the world), the blocker search is unrotated (`shadow.filter.stable`,
+  on; off = the old per-frame temporal kernel).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-kernel` (synthetic `levels/shadow-lab.ron`,
+  camera `kernel`, 15:30, `--weather clear`, High = DLSS Quality; the clock is held, the sun does not move).
+  Tab: A "stable kernels" / B "temporal kernel".
+- Look at: the soft edges of the lattice, picket and post shadows on the ground, camera still, then strafing slowly.
+- Questions: (1) A, camera still: do the shadow edges hold perfectly still? (2) A, strafing: do they stay still on
+  the ground (no fizz, no crawl)? (3) B: do the same edges visibly fizz or boil? (4) A: is any fixed grain or grid in
+  the soft edges acceptable?
+- Status: **owner FAIL 2026-11-29 (High, TAA, exe acda27be): B (temporal kernel, the old one) looks "so much better"; A's fixed grain is very noticeable.** Both arms hold still, nothing crawls, nothing boils or fizzes in B either. Revert the default to temporal (`shadow.filter.stable` off), keep A behind the switch.
+
+### SH-41: Lamp shadow edges hold still under DLSS (BG-77, ROADMAP 1.38 F6, built 2026-11-29, on)
+- Built: the lamp shadow filter (4 taps in the atlas) turns by the lamp tile's texel instead of a per-frame,
+  per-pixel noise (same switch as SH-40).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-cage-kernel` (camera `cage`, 22:00, `--weather
+  clear`, High = DLSS Quality). Tab: A "stable kernels" / B "temporal kernel".
+- Look at: the soft edges of the bar shadows on the wall, camera still, then strafing slowly.
+- Questions: (1) A: do the bar shadow edges hold still, camera still and strafing? (2) B: do they visibly fizz?
+- Status: **owner FAIL 2026-11-29 (exe acda27be): B (temporal) "definitely looks better", no fizzing in either arm.** First run (owner's saved sg.shadows medium, BG-95): the street light cast NO lamp shadow at all, Medium has 16 lamp shadows, so a bug. Rerun with every sg.* forced High (`--set sg.<cat>=high`, log: 8 set): the bar shadows show; "still no lamp casting its own shadow" (the standing lantern, as SH-36). Revert the default to temporal with SH-40.
+
+### SH-42: Moving shadows smooth at mid distance (BG-78, ROADMAP 1.38 F7, built 2026-11-29, on)
+- Built: the far sun cascades still keep their maps between redraws, but one that a moving or animated caster can
+  shadow is redrawn every frame (`shadow.sun.hold.movers`, on; off = the old hold: movers redrawn every 4th frame).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-movers` (synthetic `levels/shadow-lab.ron`, camera
+  `movers`, 15:30, `--weather clear`, High; clock held). An arm turns on a post and a block slides, 17 m away (the second
+  sun cascade). Tab: A "movers redraw" / B "old hold".
+- Look at: the shadows of the arm and the block on the ground, camera still.
+- Questions: (1) A: do both shadows move smoothly with their objects? (2) B: do they visibly judder or lag behind?
+  (3) A: do the still shadows around them (post, near cluster) stay unchanged?
+- Status: **owner 2026-11-29 (all sg.* forced High, exe acda27be): no visible difference between A (movers redraw) and B (old hold).** No visible win for a per-frame redraw cost: per the verdict rule, the switch stays and the default goes back to the old hold unless a perf ab shows the redraw is free.
+
+### SH-43: Small things keep their lamp contact shadows (BG-79, ROADMAP 1.38 F8, built 2026-11-29, on)
+- Built: lamp shadows bias by the size of a texel of the lamp's own tile instead of a fixed 8 cm, the near plane is 5 cm
+  instead of 25 cm, and the lamp's own model casts nothing into its own shadow (`shadow.lamp.bias.texel`, on; off = old).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-contact` (synthetic `levels/shadow-lab.ron`, camera
+  `contact`, 22:00, `--weather clear`, High; clock held). A table with a cup, a book, a bottle and a thin plate beside a
+  candle, and a standing figure, under a street light. Tab: A "texel bias" / B "old 8 cm bias".
+- Look at: where each thing meets the table top or the ground (cup, book, bottle, plate rim, the figure's feet).
+- Questions: (1) A: do the shadows touch the objects and feet, with no lit gap? (2) A: do the cup and book next to the
+  candle cast a candle shadow, and B not? (3) A: are the table top, the bottle and the ground free of speckles or stripes?
+  (4) A: does the street light's lantern or the candle throw no stripes of its own model?
+- Status: **owner FAIL 2026-11-29 (all sg.* forced High, exe acda27be): "wildly different shadows between A and B"; close to the candle the shadows disappear in A and B.** Owner screenshots ShareX/Screenshots/2026-11/texel/ (4, 21:29): in A the table and the figure cast one shadow each; in B the same objects also cast a second, larger shadow to the lower right (stair-stepped edges) and the lattice wall has a shadow at its base, both missing in A: A appears to lose a whole lamp's shadows (suspect: the texel-scaled bias grows past the casters on a coarse tile, or the own-fixture exclusion drops casters). Diagnose before any default.

@@ -144,7 +144,6 @@ rows! {
     Ssao "ssao" Post "Screen-space ambient occlusion";
     Bloom "bloom" Post "Bloom";
     Gi "gi" Lighting "Dynamic probe GI";
-    ShadowCache "shadowcache" Shadows "Cached point-light shadow maps";
     EnvSlice "envslice" Sky "Time-sliced sky environment map refresh";
     Clouds "clouds" Sky "Clouds";
     SizeCull "sizecull" ViewDistance "Size-based draw distance";

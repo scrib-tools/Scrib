@@ -139,6 +139,37 @@ Research: `docs/research/shadows/README.md` (F3, owner decision 2026-10-19: drop
   statics' materials have no far term) end on Bevy's hard cut at 250 m. The terrain march (to 700 m) and the SHM
   are unchanged.
 
+**Near-camera resolution (shadow fix F5, 2026-11-29, BG-76).** Industry: engines give the near camera its texels by
+ending the first cascade close, not by a bigger map: Godot's default PSSM 4 splits end at 10 / 30 / 80 m of 100
+(`split_1` 0.1, DirectionalLight3D docs); URP's 4-split default 0.067 / 0.2 / 0.467 of 50 m (3.4 m first;
+`UniversalRenderPipelineAsset.cs`); HDRP 4 cascades at 0.05 / 0.15 / 0.3 of 500 m (25 m; `HDShadowSettings.cs`); UE's
+Cascade Distribution Exponent pulls splits toward the camera (Epic API docs; its default 3 is from a forum, unsourced).
+Cyberpunk keeps up to 4 near cascades per frame plus distant ones refreshed over seconds (research 2.1); our far-cascade
+hold is that split (F7 tunes it). Measured here: 4096² sun maps +1.4 ms (2026-10-19); a third cascade with the hold on
+costs noise (perf 2026-11-16). Layouts at 2048², 60° vertical, 16:9, Bevy's sphere fit (test `sun_near_cascade_layouts`):
+
+| Layout | Bounds (m) | Texels (cm) |
+|---|---|---|
+| High before: 3 to 205 m, λ 0.80 | 18.5 / 55.2 / 205 | 2.15 / 6.40 / 23.6 |
+| **High F5: λ 0.92** | 10.9 / 43.0 / 205 | 1.27 / 4.98 / 23.6 |
+| High alternative: 4 cascades, λ 0.80 | 13.4 / 32.1 / 74.1 / 205 | 1.56 / 3.71 / 8.55 / 23.6 |
+| Ultra before: 4 to 280 m, λ 0.85 | 14.1 / 35.3 / 89.7 / 280 | 1.66 / 4.10 / 10.35 / 32.2 |
+| **Ultra F5: λ 0.92** | 9.4 / 26.6 / 79.8 / 280 | 1.12 / 3.08 / 9.18 / 32.2 |
+
+Chosen: λ 0.92 on High and Ultra (preset data, `sg.shadows`; Low and Medium unchanged). The first cascade ends at 11 m /
+9 m as in Godot's default, near texels are 1.7x / 1.5x finer at the same map, count and distance, and it is one live
+tunable (`shadow.sun.split_lambda`), so the owner A/B is clean. The 4-cascade alternative buys more at 15-75 m but less
+near, and adds a cascade. Expected cost: GPU -0 to -0.2 ms (cascade 0, drawn every frame, covers 0-11 m instead of
+0-18.5 m: fewer casters; cascades 1-2, held and drawn every 4th frame, cover 9-43 m and 36-205 m instead of 15.5-55 m
+and 46-205 m, about the same casters), main ~0; not benched. Owner check SH-39 (`level-shadow-lab-sun-near`).
+
+**Verdict and revert (2026-11-29).** Owner, SH-39 at `--quality high`: λ 0.92 "a bit worse than B, especially from
+afar"; no seam or jump. Reverted: High 0.80, Ultra 0.85 (preset data and the `quality_presets.rs` golden); the tunable and
+the SH-39 Tab A/B stay. Reading: 0.92 bought cascade 0 (2.15 -> 1.27 cm) by stretching cascade 1 from 15.5-55 m to
+9-43 m, pushing 43-55 m into cascade 2 (23.6 cm), so the middle distance coarsened.
+Left: a finer near cascade must not coarsen cascade 1. The standard ways to get both are more resolution (a 4096²
+cascade 0, +1.4 ms measured 2026-10-19 for all) or a 4th cascade (the table's alternative), each to measure later.
+
 **Step b (cached far static shadow map, shf3b-d, never on by default): deleted in shadow reset A2 (2026-10-21).**
 
 **Shared sun-view mechanism (intpanic 2026-10-19):** extra sun shadow views (now only the precipitation occlusion map) go through `sf_sky_bevy::sun_view` (`SunViewRequest`, `SunViewSource`, `add_sun_view::<S>`): extract the request, inject its casters as a light subview, spawn the view after `prepare_lights`. Invariant from `bevy_pbr` (`get_shadow_map_visible_entities` panics otherwise): a `LightEntity::Directional` view in `ViewLightEntities` needs the light's `RenderShadowMapVisibleEntities` with its subview key, which Bevy extracts only for a visible light with shadow maps on. The main-world request (PreUpdate) can be stale (the sky turns sun shadows off in Update, e.g. interiors), which panicked the render thread in interiors; `view_allowed` now gates the spawn and the request is dropped (unit test `view_needs_shadows_and_its_entry`).

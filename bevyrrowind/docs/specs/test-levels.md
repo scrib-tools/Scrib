@@ -142,8 +142,37 @@ pass/fail gates). `levels/light-lab.ron`, scene `level-light-lab`, suite scenari
   radius 3 m (range 12 m). Differences from game lamps: steady (no flicker), no lamp mesh, no `AttachLight` parent.
 - **Flags:** `--lab-lights N`, `--lab-ring D` (ring of radius D about the room center), `--lab-radius R`,
   `--lab-orbit DEG_S` (all lights orbit the center: carried torches; moving lights defeat the shadow cache). With the
-  existing `--point-shadows N`, `--range`, `--off contactshadows|shadowcache|actors`, `BEVYRROWIND_SHADOW_FILTER`.
+  existing `--point-shadows N`, `--range`, `--off contactshadows|actors`, `BEVYRROWIND_SHADOW_FILTER`.
 - **Sweeps:** `perf sweep` (docs/perf.md "Light lab cost model").
+
+## Shadow lab (built, shadow fix pass 1.38 F1, 2026-11-29)
+
+Reusable sun- and lamp-shadow lab. `levels/shadow-lab.ron`, scene `level-shadow-lab` (SH-35), code
+`crates/mw_exterior_bevy/src/level/shadow_lab.rs`.
+
+- **Ground and casters:** flat 300 x 120 m ground under the sky (no `interior`); three identical clusters (posts 3/5/8 m,
+  a 6 m pole, a 1.5 m picket fence, a 3 m pergola lattice) at x = 0, 50 and 100 m (z = -6). The level origin is the
+  floating origin's cell centre while the camera stays within ~160 m, so the clusters sit at ~8, 50 and 100 m from the
+  sun's shadow-basis pivot. Cameras `far`, `mid`, `near`, `top`.
+- **Clock:** the level resumes the game clock once at start (a scene's clock starts paused), so the sun turns; `T`
+  speeds it up, `P` pauses.
+- **A/B:** the scene's `ab:` switches `shadow.sun.step` on Tab.
+- **Lantern corner (F2, scene `level-shadow-lab-lantern`, SH-36, 22:00):** a placed `light_de_streetlight_01` (model root
+  + child light, as in a cell) at (-1, 2.7, 20) before an 8 m wall (z = 16.5) with two crates, a stool and a post between;
+  camera `lantern`. `B` carries the model root 2 m east at 1.3 m/s and puts it down (again: back), `I` sways it in place
+  (1.5 cm, 3 s period: 0.26 mm per frame at 120 fps); one line names the state. Its `ab:` switches
+  `shadow.lamp.cache.settle_handover`.
+- **Close sun view (F5, scene `level-shadow-lab-sun-near`, SH-39, 12:00):** camera `close` at (-1.6, 1.7, -3.4), 2 m
+  from `near-figure` (a 0.5 x 1.8 x 0.3 m box at (-2.5, 0, -5)) and 3-4 m from the near posts. Its `ab:` switches
+  `shadow.sun.split_lambda` 0.92 / 0.8.
+- **Cage corner (F4, scene `level-shadow-lab-cage`, SH-38, 22:00):** a second `light_de_streetlight_01` at
+  (0.6, 2.9, 39) (lantern at 2.2 m), 1.6 m south of a bar lattice (13 vertical 3 cm bars 20 cm apart, 7 horizontal 30 cm
+  apart, z = 37.4) 0.9 m in front of a 6 m wall (z = 36.5); camera `cage` 2 m from the bars. The lantern keys move the
+  lantern corner's light only (the placed light with the smaller z). Its `ab:` switches `shadow.lamp.atlas.screen_tiers`.
+- **Contact corner (F8, scene `level-shadow-lab-contact`, SH-43, 22:00, clock held, no lantern keys):** a 1.2 x 0.7 m
+  table (z = 58) with a cup and a book within 0.25 m of a placed `light_com_candle_01` (on the table top), a bottle and a
+  1.2 cm plate; a figure (legs, feet, torso) 0.7 m east of it; a third `light_de_streetlight_01` at (0.65, 2.7, 58.3)
+  between them; camera `contact` 2.4 m away. Its `ab:` switches `shadow.lamp.bias.texel`.
 
 ## Texture lab (built, tx-lab, 2026-11-13)
 

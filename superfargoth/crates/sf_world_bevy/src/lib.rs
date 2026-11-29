@@ -20,6 +20,7 @@
 //! transforms) and register the `baked://` asset source before
 //! `AssetPlugin` (`sf_model_bevy::baked_source`).
 
+pub mod casters;
 mod catalog_warm;
 pub mod coords;
 mod compile_pool;
@@ -54,6 +55,9 @@ pub use resident_warm::{RESIDENT_TAG, ResidentScan, ResidentWarmup, add_resident
 pub use reveal::{RevealAsk, RevealCheck, RevealGate, RevealHolds, RevealInputs, RevealPending, RevealStatus, RevealStep, SETTLE_FRAMES};
 pub use park::WorldspaceParking;
 pub use origin::{PHASE_PERIODS, WorldOrigin, WorldOriginBuffer, WorldOriginSystems, WorldOriginUniform};
+pub use casters::{BatchedStaticCasters, CasterCell, IndexedCasterBatch, NotLampShadowCaster, StaticCastersChanged, StaticCastersPlugin, StaticCastersReport};
+/// The key [`BatchedStaticCasters`] and [`WorldOrigin`] name worldspaces by.
+pub use sf_world::WorldspaceId;
 pub use precache::{
     Precache, PrecacheLimit, PrecachePlugin, PrecacheStatus, Progress, Specimen, SpecimenFlags, pipeline_progress, specimen, specimen_flags, specimen_progress,
     tag_status,
@@ -155,7 +159,7 @@ impl Plugin for WorldStreamingPlugin {
             .add_message::<TravelArrived>()
             // The reveal lines (pipeline-warmup.md W0); logged by `sf_diag_bevy::RevealWatchPlugin`.
             .add_message::<sf_diag_bevy::Reveal>()
-            .add_plugins(origin::WorldOriginPlugin)
+            .add_plugins((origin::WorldOriginPlugin, StaticCastersPlugin))
             .configure_sets(Update, (StreamingSystems::Drive, StreamingSystems::Transition).chain())
             .add_systems(Update, stream::drive_streaming.in_set(StreamingSystems::Drive))
             // Live view distance (T5c): chains spawned under an older `LodScreen` re-ranged in place.

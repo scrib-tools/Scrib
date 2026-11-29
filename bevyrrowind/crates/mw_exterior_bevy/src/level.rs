@@ -37,6 +37,7 @@ pub mod actors;
 pub mod cloud_lab;
 pub mod nav;
 pub mod rock_lab;
+pub mod shadow_lab;
 pub mod texture_lab;
 pub mod water_lab;
 
@@ -56,6 +57,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("texture-lab", include_str!("../../../levels/texture-lab.ron")),
     ("rock-lab", include_str!("../../../levels/rock-lab.ron")),
     ("cloud-lab", include_str!("../../../levels/cloud-lab.ron")),
+    ("shadow-lab", include_str!("../../../levels/shadow-lab.ron")),
     ("perception-lab", include_str!("../../../levels/perception-lab.ron")),
     ("water-lab", include_str!("../../../levels/water-lab.ron")),
 ];
@@ -75,6 +77,8 @@ pub struct LevelSetup {
     pub texture_lab: Option<texture_lab::LabContent>,
     /// The rock lab's textures (`level:rock-lab`, rockgen RG-3).
     pub rock_lab: Option<rock_lab::RockLabContent>,
+    /// The start camera's name ([`pick_camera`]): a lab can hold its conditions for one view.
+    pub camera: String,
 }
 
 /// The level's worldspace id.
@@ -206,6 +210,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     if setup.level.name == cloud_lab::LEVEL {
         cloud_lab::add(app);
+    }
+    if setup.level.name == shadow_lab::NAME {
+        shadow_lab::add(app, &setup.camera);
     }
     app.insert_resource(WorldIndexSource(Arc::new(LevelIndex::new(&setup.worldspace, base, placements))))
         .insert_resource(ActiveLevel(setup))

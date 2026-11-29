@@ -1,10 +1,10 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 2858,
-    "T": 1226,
-    "C": 1136,
-    "?": 494
+    "rows": 3068,
+    "T": 1215,
+    "C": 1361,
+    "?": 492
   },
   "crates": {
     "bevyrrowind": {
@@ -40,7 +40,7 @@
     "mw_ai": {
       "T": 5,
       "?": 2,
-      "C": 33,
+      "C": 37,
       "tunables": [
         "src/packages.rs RECORD_PACKAGE_PRIORITY",
         "src/wander.rs IDLE_CHANCE_MULTIPLIER",
@@ -106,7 +106,7 @@
     "mw_bake": {
       "T": 21,
       "?": 11,
-      "C": 23,
+      "C": 24,
       "tunables": [
         "src/census.rs MAX_BANDS",
         "src/census.rs MAX_SPAN",
@@ -208,7 +208,7 @@
     "mw_effects": {
       "T": 5,
       "?": 0,
-      "C": 44,
+      "C": 46,
       "tunables": [
         "src/mgef.rs EFFECT_COUNT",
         "src/mgef.rs FIRE_DAMAGE",
@@ -218,13 +218,12 @@
       ]
     },
     "mw_environment_bevy": {
-      "T": 5,
+      "T": 4,
       "?": 1,
-      "C": 3,
+      "C": 5,
       "tunables": [
         "src/night_sky.rs DEG_PER_SIZE",
         "src/render.rs POINT_SHADOWS_DEFAULT",
-        "src/render.rs POINT_SHADOW_CACHE",
         "src/weather.rs LIVE_HOLD_HOURS",
         "src/weather.rs RASTER_MARGIN"
       ]
@@ -232,7 +231,7 @@
     "mw_exterior_bevy": {
       "T": 7,
       "?": 1,
-      "C": 27,
+      "C": 31,
       "tunables": [
         "src/exterior.rs SUN_DEPTH_BIAS",
         "src/exterior.rs SUN_NORMAL_BIAS",
@@ -273,7 +272,13 @@
     "mw_interaction": {
       "T": 0,
       "?": 0,
-      "C": 2,
+      "C": 15,
+      "tunables": []
+    },
+    "mw_interaction_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 1,
       "tunables": []
     },
     "mw_nif": {
@@ -358,7 +363,7 @@
     "mw_saves_bevy": {
       "T": 0,
       "?": 0,
-      "C": 3,
+      "C": 4,
       "tunables": []
     },
     "mw_script": {
@@ -372,7 +377,7 @@
     "mw_stats": {
       "T": 3,
       "?": 3,
-      "C": 8,
+      "C": 9,
       "tunables": [
         "src/gmst.rs VANILLA_LEVEL_UP_MULT",
         "src/progression.rs MAX_PICKS",
@@ -394,13 +399,13 @@
     "mw_viewers_bevy": {
       "T": 0,
       "?": 0,
-      "C": 33,
+      "C": 46,
       "tunables": []
     },
     "mw_walkers_bevy": {
       "T": 14,
       "?": 2,
-      "C": 10,
+      "C": 18,
       "tunables": [
         "src/physics.rs AUTO_FRAME_DELAY",
         "src/physics.rs BALL_MASS",
@@ -481,7 +486,7 @@
     "mw_worldgen": {
       "T": 0,
       "?": 2,
-      "C": 18,
+      "C": 20,
       "tunables": []
     },
     "sf_action": {
@@ -523,7 +528,7 @@
     "sf_ai": {
       "T": 3,
       "?": 1,
-      "C": 85,
+      "C": 89,
       "tunables": [
         "src/directive.rs MAX_REACTIONS",
         "src/htn.rs SEARCH_DEPTH",
@@ -533,7 +538,7 @@
     "sf_ai_bevy": {
       "T": 3,
       "?": 4,
-      "C": 30,
+      "C": 34,
       "tunables": [
         "src/gizmos.rs LINE_STEP",
         "src/gizmos.rs RING_RADIUS",
@@ -616,7 +621,7 @@
     "sf_anim_graph": {
       "T": 18,
       "?": 0,
-      "C": 7,
+      "C": 20,
       "tunables": [
         "src/asset.rs FootGuards.blend_halflife",
         "src/asset.rs FootGuards.foot_halflife",
@@ -749,7 +754,13 @@
     "sf_bake": {
       "T": 0,
       "?": 2,
-      "C": 3,
+      "C": 6,
+      "tunables": []
+    },
+    "sf_bigworld": {
+      "T": 0,
+      "?": 0,
+      "C": 14,
       "tunables": []
     },
     "sf_camera": {
@@ -1077,13 +1088,13 @@
     "sf_interaction": {
       "T": 0,
       "?": 0,
-      "C": 16,
+      "C": 74,
       "tunables": []
     },
     "sf_interaction_bevy": {
       "T": 0,
       "?": 2,
-      "C": 1,
+      "C": 2,
       "tunables": []
     },
     "sf_level": {
@@ -1203,8 +1214,8 @@
     },
     "sf_physics": {
       "T": 41,
-      "?": 3,
-      "C": 3,
+      "?": 2,
+      "C": 4,
       "tunables": [
         "src/body.rs ITEM_DAMPING",
         "src/body.rs PhysicsParams.contact_force_threshold",
@@ -1252,7 +1263,7 @@
     "sf_physics_bevy": {
       "T": 22,
       "?": 1,
-      "C": 2,
+      "C": 3,
       "tunables": [
         "src/character.rs CharacterPhysics.impact_threshold",
         "src/character.rs TERRAIN_KILL_DEPTH",
@@ -1354,7 +1365,7 @@
     "sf_rockgen": {
       "T": 0,
       "?": 0,
-      "C": 47,
+      "C": 48,
       "tunables": []
     },
     "sf_rockgen_bevy": {
@@ -1439,23 +1450,6 @@
       "?": 1,
       "C": 0,
       "tunables": []
-    },
-    "sf_shadow_cache_bevy": {
-      "T": 10,
-      "?": 1,
-      "C": 0,
-      "tunables": [
-        "src/lib.rs MAX_CACHED_LIGHTS",
-        "src/lib.rs ShadowCacheSettings.captures_per_frame",
-        "src/lib.rs ShadowCacheSettings.enabled",
-        "src/lib.rs ShadowCacheSettings.max_lights",
-        "src/lib.rs ShadowCacheSettings.move_threshold",
-        "src/lib.rs ShadowCacheSettings.recapture_interval",
-        "src/lib.rs ShadowCacheSettings.reuse_layers",
-        "src/lib.rs ShadowCacheSettings.settle_time",
-        "src/lib.rs ShadowCacheSettings.warmup",
-        "src/lib.rs ShadowCacheSettings.warmup_settle_time"
-      ]
     },
     "sf_sky": {
       "T": 31,
@@ -1849,7 +1843,7 @@
     "sf_water": {
       "T": 37,
       "?": 39,
-      "C": 14,
+      "C": 19,
       "tunables": [
         "src/lib.rs TWIN_RESOLUTION",
         "src/records.rs WaterOptics.refraction_strength",
@@ -1893,7 +1887,7 @@
     "sf_water_bevy": {
       "T": 18,
       "?": 13,
-      "C": 17,
+      "C": 45,
       "tunables": [
         "src/lib.rs ClipmapSettings.base_spacing",
         "src/lib.rs ClipmapSettings.displacement_range",
@@ -2062,7 +2056,7 @@
     "sf_worldgen": {
       "T": 0,
       "?": 13,
-      "C": 142,
+      "C": 182,
       "tunables": []
     }
   }

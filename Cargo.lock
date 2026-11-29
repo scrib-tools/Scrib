@@ -5461,7 +5461,6 @@ dependencies = [
  "sf_effects_bevy",
  "sf_physics_bevy",
  "sf_records",
- "sf_shadow_cache_bevy",
  "sf_sky_bevy",
  "sf_stats_bevy",
  "sf_terrain_bevy",
@@ -5554,7 +5553,6 @@ dependencies = [
  "sf_save_bevy",
  "sf_scene_bevy",
  "sf_script_bevy",
- "sf_shadow_cache_bevy",
  "sf_sky_bevy",
  "sf_stats_bevy",
  "sf_surface_bevy",
@@ -9112,7 +9110,6 @@ dependencies = [
  "sf_model",
  "sf_model_bevy",
  "sf_scene",
- "sf_shadow_cache_bevy",
  "sf_vfs",
  "sf_world",
  "sf_world_bevy",
@@ -9145,27 +9142,6 @@ dependencies = [
  "semver",
  "sf_diag_bevy",
  "sf_script",
- "workspace-hack",
-]
-
-[[package]]
-name = "sf_shadow_cache_bevy"
-version = "0.1.0"
-dependencies = [
- "bevy_app",
- "bevy_asset",
- "bevy_camera",
- "bevy_core_pipeline",
- "bevy_ecs",
- "bevy_light",
- "bevy_math",
- "bevy_mesh",
- "bevy_pbr",
- "bevy_render",
- "bevy_shader",
- "bevy_time",
- "bevy_transform",
- "log",
  "workspace-hack",
 ]
 
@@ -9217,6 +9193,7 @@ dependencies = [
  "sf_sky",
  "sf_tunables",
  "sf_tunables_bevy",
+ "sf_world_bevy",
  "wesl",
  "workspace-hack",
 ]

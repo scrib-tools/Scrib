@@ -25,11 +25,6 @@ const ENV_SUN_CASCADES: &str = "BEVYRROWIND_SUN_CASCADES";
 /// and the 360° importance pick with off-screen holders in `sf_sky_bevy`.
 pub const POINT_SHADOWS_DEFAULT: (usize, usize) = (8, 512);
 
-/// Legacy static/mover cubemap cache (`sf_shadow_cache_bevy`): off now that
-/// vendored `bevy_pbr` caches shadow maps per cubemap face in light-relative
-/// coordinates and skips `Prepare` / `Batch` / `Preprocess` for unchanged faces.
-const POINT_SHADOW_CACHE: bool = false;
-
 /// Default for `--dlss` when the flag isn't given (perf suite: `--env BEVYRROWIND_DLSS=quality`).
 const ENV_DLSS: &str = "BEVYRROWIND_DLSS";
 
@@ -67,8 +62,6 @@ pub struct RenderSettings {
     /// Point lights with shadow maps (`--point-shadows`): the `CommandLine` layer of
     /// `shadow.lamp.count` (alias `BEVYRROWIND_POINT_SHADOWS`, set at registration).
     pub point_shadows: Option<usize>,
-    /// Cached point-light shadow maps (`--off shadowcache` turns them off).
-    pub shadow_cache: bool,
     /// Lamp shadow faces redraw the same frame their casters move or deform (SH-20;
     /// `--off movershadows`: the B3 grid + 2-faces-per-frame rule).
     pub mover_shadows: bool,
@@ -122,7 +115,6 @@ impl RenderSettings {
             upscaling,
             denoiser,
             point_shadows: None,
-            shadow_cache: true,
             mover_shadows: true,
             cascade_encoders: true,
             cascade_hold: true,
@@ -172,15 +164,6 @@ impl RenderSettings {
     #[must_use]
     pub fn with_sun_cascades(mut self, cascades: Option<(usize, f32)>) -> Self {
         self.sun_cascades = cascades.or(self.sun_cascades);
-        self
-    }
-
-    /// `--off shadowcache`: the patched Bevy path (superfargoth/vendor, PRs #26149/#26161): a
-    /// shadowed light redraws all six faces whenever a caster it sees moves or deforms, and
-    /// skips them otherwise (shadow reset B1, perf.md: slower than the cache with walkers).
-    #[must_use]
-    pub fn with_shadow_cache(mut self, on: bool) -> Self {
-        self.shadow_cache = on;
         self
     }
 
@@ -237,16 +220,11 @@ impl RenderSettings {
         // ambient) lights diffuse only, as `OpenMW`'s; env maps and lamps keep their specular.
         // Live A/B: `flip ambient_specular`.
         app.insert_resource(bevy_pbr::AmbientLightSpecular(false));
-        // Shadows F6 slice 2: static casters cached per light, movers drawn over the copy.
-        if POINT_SHADOW_CACHE && self.shadow_cache {
-            app.add_plugins(sf_shadow_cache_bevy::ShadowCachePlugin)
-                .insert_resource(sf_shadow_cache_bevy::ShadowCacheSettings { enabled: true, ..Default::default() })
-                .add_observer(movable_characters)
-                .add_systems(Update, shadow_captures_at_black.before(sf_world_bevy::StreamingSystems::Transition));
-        }
-
         // CW-4 S3: characters (and what they carry) are movers of the lamp shadow cache.
         app.add_observer(lamp_cache_movers);
+        // F3 (BG-73): lamp captures behind the door fade.
+        app.init_resource::<sf_sky_bevy::LampCaptureWarmup>()
+            .add_systems(Update, lamp_captures_at_black.before(sf_world_bevy::StreamingSystems::Transition));
         app.add_systems(Last, log_lighting_at_screenshot);
         app.add_systems(PostUpdate, publish_sun_occlusion.after(sf_atmos_bevy::CloudSystems::Drive));
     }
@@ -257,49 +235,34 @@ impl RenderSettings {
     }
 }
 
-/// Shadow reset A2: lamp maps are captured during the door fade. While the
-/// screen is black the cache warms up (unlimited captures, short settle), and
-/// the fade stays black until every shadowed lamp in view has its final cached
-/// faces (capped by `FadeTransition::gate_max_secs`), so the first visible
-/// frames have no capture flicker. Removal path: slice B's patched `bevy_pbr`
-/// replaces the cache.
-/// The budget must have caught up first: the arrival's lamps take a slot over
-/// two frames (twin, then the map), so until then the cache has nothing pending.
-#[allow(clippy::type_complexity)]
-fn shadow_captures_at_black(
-    mut fade: ResMut<sf_world_bevy::FadeTransition>,
-    mut settings: ResMut<sf_shadow_cache_bevy::ShadowCacheSettings>,
-    stats: Res<sf_shadow_cache_bevy::ShadowCacheStats>,
+/// Shadow fix F3 (BG-73): lamp shadows fill behind the door fade, not in view. At full black the
+/// lamp shadow cache warms up (`sf_sky_bevy::LampCaptureWarmup`: no per-frame capture cap) and the
+/// fade stays black while a shown slot holder near the traveler has no confirmed capture
+/// (`sf_sky_bevy::LampCapturesPending`), for at most the reveal gate's cap
+/// (`sf_world_bevy::RevealGate::gates_max_secs`, its test `external_gates_hold_up_to_their_cap`).
+fn lamp_captures_at_black(
+    fade: Option<ResMut<sf_world_bevy::FadeTransition>>,
+    mut warmup: ResMut<sf_sky_bevy::LampCaptureWarmup>,
     budget: Res<PointShadowBudget>,
     places: Query<&GlobalTransform>,
-    lights: Query<(&GlobalTransform, &PointLight, &InheritedVisibility), With<sf_sky_bevy::BudgetedShadow>>,
+    pending: sf_sky_bevy::LampCapturesPending,
 ) {
+    let Some(mut fade) = fade else { return };
     let eye = match fade.phase() {
         sf_world_bevy::FadePhase::Hold { traveler, .. } => places.get(*traveler).ok().map(GlobalTransform::translation),
         _ => None,
     };
-    let black = eye.is_some();
-    if settings.warmup != black {
-        settings.warmup = black;
-    }
-    let Some(eye) = eye else { return };
-    let (mut candidates, mut shadowed) = (0, 0);
-    for (at, light, shown) in &lights {
-        if shown.get() && at.translation().distance(eye) < budget.fade_end {
-            candidates += 1;
-            shadowed += usize::from(light.shadow_maps_enabled);
-        }
-    }
-    if !stats.settled() || shadowed < candidates.min(budget.max) {
+    let (warm, hold) = captures_at_black(eye, |eye| pending.count(eye, budget.fade_end));
+    warmup.set_if_neq(sf_sky_bevy::LampCaptureWarmup(warm));
+    if hold {
         fade.hold();
     }
 }
 
-/// Characters (and what hangs off them: held items, attachments) are movers
-/// of the lamp shadow cache: never baked, so an NPC that stops and starts
-/// doesn't recapture the lights around it (a 1-frame loss of actor shadows).
-fn movable_characters(add: On<Add<sf_character_bevy::Character>>, mut commands: Commands) {
-    commands.entity(add.entity).try_insert(sf_shadow_cache_bevy::ShadowMobility::Movable);
+/// `(warm up, hold the fade)` for a fade at black seen from `eye` (`None`: not at black), given
+/// the lamps still pending around a place.
+fn captures_at_black(eye: Option<bevy_math::Vec3>, pending: impl Fn(bevy_math::Vec3) -> usize) -> (bool, bool) {
+    eye.map_or((false, false), |eye| (true, pending(eye) > 0))
 }
 
 /// Characters and what hangs off them (held items, attachments) are always movers of the lamp
@@ -363,12 +326,23 @@ fn log_lighting_at_screenshot(
 mod tests {
     use super::*;
 
+    /// F3 (BG-73): at black the cache warms up and the fade holds while lamps near the traveler are
+    /// pending; released once none is (the cap is the reveal gate's, `external_gates_hold_up_to_their_cap`);
+    /// not at black, neither.
+    #[test]
+    fn the_door_fade_holds_while_lamp_captures_are_pending() {
+        let here = bevy_math::Vec3::new(1.0, 2.0, 3.0);
+        assert_eq!(captures_at_black(None, |_| 3), (false, false), "not at black");
+        assert_eq!(captures_at_black(Some(here), |eye| usize::from(eye == here) * 2), (true, true), "pending: hold");
+        assert_eq!(captures_at_black(Some(here), |_| 0), (true, false), "confirmed: release");
+    }
+
     /// N1: the game's render settings turn the flat ambient's specular off (the vendored
     /// `bevy_pbr` view flag `AMBIENT_LIGHT_FLAGS_DIFFUSE_ONLY_BIT` follows this resource).
     #[test]
     fn render_settings_make_the_flat_ambient_diffuse_only() {
         let mut app = App::new();
-        let settings = RenderSettings::new(false, Some(Upscaling::Off), true, Quality::Low).expect("settings").with_shadow_cache(false);
+        let settings = RenderSettings::new(false, Some(Upscaling::Off), true, Quality::Low).expect("settings");
         settings.insert(&mut app);
         assert_eq!(app.world().get_resource::<bevy_pbr::AmbientLightSpecular>().map(|a| a.0), Some(false));
     }
@@ -382,7 +356,7 @@ mod tests {
             let mut app = App::new();
             let settings = RenderSettings::new(false, Some(Upscaling::Off), true, Quality::Low)
                 .expect("settings")
-                .with_shadow_cache(false)
+                
                 .with_cascade_encoders(on);
             settings.insert(&mut app);
             assert_eq!(app.world().get_resource::<bevy_pbr::ShadowCascadeEncoders>().map(|e| e.0), Some(on));
@@ -400,7 +374,7 @@ mod tests {
     fn tunable_app(env: &[(&str, &str)]) -> App {
         let mut app = App::new();
         app.add_plugins(sf_tunables_bevy::TunablesPlugin).insert_resource(sf_tunables_bevy::TunableEnv::from_pairs(env));
-        RenderSettings::new(false, Some(Upscaling::Off), true, Quality::Low).expect("settings").with_shadow_cache(false).insert(&mut app);
+        RenderSettings::new(false, Some(Upscaling::Off), true, Quality::Low).expect("settings").insert(&mut app);
         app.update();
         app
     }
@@ -535,7 +509,7 @@ mod tests {
             let mut app = App::new();
             let settings = RenderSettings::new(false, Some(Upscaling::Off), true, Quality::Low)
                 .expect("settings")
-                .with_shadow_cache(false)
+                
                 .with_cascade_hold(on);
             settings.insert(&mut app);
             let hold = app.world().get_resource::<sf_sky_bevy::SunCascadeHold>().map(|h| h.0).expect("hold settings");

@@ -1,0 +1,539 @@
+//! The sun-shadow lab (`levels/shadow-lab.ron`, scene `level-shadow-lab`; shadow fix pass ROADMAP
+//! 1.38): thin tall casters on flat ground at 8, 50 and 100 m from the floating origin's cell
+//! centre. The game clock runs from the start (a scene's clock starts paused,
+//! `mw_devtools_bevy::live_ab`), so the sun turns while the owner watches the shadows; scene
+//! `level-shadow-lab`'s live A/B (`ab:` in `scenes.ron`, Tab) switches `shadow.sun.step`.
+//!
+//! The lantern corner (shadow fix F2, scene `level-shadow-lab-lantern`, SH-36): `B` carries the
+//! placed street light to the other end of its 2 m track at a walking pace and puts it down, `I`
+//! sways it slowly in place (an unmarked carry under the old 1 mm-per-frame still test); one line
+//! says which. That scene's A/B switches `shadow.lamp.cache.settle_handover`.
+//!
+//! The cage corner (shadow fix F4, scene `level-shadow-lab-cage`, SH-38): a second placed street
+//! light behind a bar lattice 0.9 m in front of a wall, the camera about 2 m away, so the bars'
+//! shadows on the wall show the lamp shadow's resolution and filter. That scene's A/B switches
+//! `shadow.lamp.atlas.screen_tiers` (screen-size tiers up to 1024 with a world-size kernel, or the
+//! old distance tiers up to 512 with one texel radius).
+//!
+//! The kernel view (shadow fix F6, scene `level-shadow-lab-kernel`, SH-40): the near cluster's
+//! lattice, pickets and posts from 3 m up at 5 m, the clock held (the sun still, so only the filter
+//! changes) and no lantern keys; its A/B switches `shadow.filter.stable` (the DLSS-stable kernels or
+//! the per-frame temporal one). `level-shadow-lab-cage-kernel` (SH-41) is the same A/B on the cage's
+//! lamp shadows.
+//!
+//! The movers (shadow fix F7, scene `level-shadow-lab-movers`, SH-42): an arm turning on a post and a
+//! sliding block 17 m from camera `movers`, in the second sun cascade the far-cascade hold keeps,
+//! clock held; its A/B switches `shadow.sun.hold.movers` (movers redraw their held cascade, or step at
+//! the hold's every-4th-frame rate).
+//!
+//! The contact corner (shadow fix F8, scene `level-shadow-lab-contact`, SH-43): small things on a
+//! table beside a placed candle and a standing figure's feet under a third street light, clock held,
+//! no lantern keys; its A/B switches `shadow.lamp.bias.texel` (bias in texels of the lamp's tile, a
+//! 5 cm near plane and the lamp's own model out of its shadow, or the old 8 cm bias and 25 cm near
+//! plane).
+
+use bevy::prelude::*;
+use mw_assets::lights::CarriedLight;
+use sf_sky_bevy::GameClock;
+
+/// The level's name (`levels/shadow-lab.ron`).
+pub const NAME: &str = "shadow-lab";
+
+/// The lantern's track, metres east of where it is placed.
+const TRACK_M: f32 = 2.0; // tunables: const (fixture: the test scene's track)
+/// Its carry speed (a walk), m/s.
+const CARRY_M_PER_S: f32 = 1.3; // tunables: const (fixture: the test scene's carry)
+/// The sway: amplitude (m) and period (s); peak 3 cm/s, 0.26 mm per frame at 120 fps.
+const SWAY_M: f32 = 0.015; // tunables: const (fixture: the test scene's sway)
+const SWAY_PERIOD_S: f32 = 3.0; // tunables: const (fixture: the test scene's sway)
+/// The movers (F7, SH-42): the arm's turn rate (rad/s; 1.4 m/s at its 1.2 m tip), the block's
+/// slide amplitude (m) and period (s; peak 1.6 m/s, a walk).
+const ARM_RAD_PER_S: f32 = 1.2; // tunables: const (fixture: the test scene's mover)
+const BLOCK_SLIDE_M: f32 = 1.5; // tunables: const (fixture: the test scene's mover)
+const BLOCK_PERIOD_S: f32 = 6.0; // tunables: const (fixture: the test scene's mover)
+
+/// The cameras whose scene holds still (F6): the clock stays paused and the lantern keys are off.
+const STILL_CAMERAS: [&str; 3] = ["kernel", "movers", "contact"];
+
+/// Adds the lab's systems for the scene that opened it at `camera`.
+pub fn add(app: &mut App, camera: &str) {
+    app.add_systems(Update, animate_movers);
+    if STILL_CAMERAS.iter().any(|c| c.eq_ignore_ascii_case(camera)) {
+        return;
+    }
+    app.init_resource::<Lantern>().add_systems(Startup, spawn_line).add_systems(Update, (run_clock, move_lantern));
+}
+
+/// The lantern mover's state.
+#[derive(Resource, Default)]
+struct Lantern {
+    /// The placed light's model root and where it was placed (found once it spawned).
+    root: Option<(Entity, Vec3)>,
+    /// Along the track, metres, and where it is carried to.
+    at_m: f32,
+    to_m: f32,
+    /// Swaying since this many seconds (`None`: not swaying).
+    sway_s: Option<f32>,
+}
+
+impl Lantern {
+    fn state(&self) -> &'static str {
+        if (self.to_m - self.at_m).abs() > f32::EPSILON {
+            "carried"
+        } else if self.sway_s.is_some() {
+            "swaying"
+        } else {
+            "put down"
+        }
+    }
+}
+
+/// The lantern corner's one line.
+#[derive(Component)]
+struct LanternLine;
+
+fn spawn_line(mut commands: Commands) {
+    commands.spawn((
+        LanternLine,
+        Text::new(""),
+        TextFont::from_font_size(13.0),
+        TextColor(Color::srgb(0.95, 0.95, 0.85)),
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+        Node { position_type: PositionType::Absolute, bottom: Val::Px(6.0), left: Val::Px(6.0), padding: UiRect::all(Val::Px(6.0)), ..Node::default() },
+    ));
+}
+
+/// `B` carries the lantern along its track (and back), `I` toggles its sway; moves its model root
+/// (the light is its child, as in a cell) and writes the line.
+fn move_lantern(
+    time: Res<Time>,
+    input: Option<Res<ButtonInput<KeyCode>>>,
+    mut lantern: ResMut<Lantern>,
+    mut roots: Query<(Entity, &mut Transform), With<CarriedLight>>,
+    mut line: Query<&mut Text, With<LanternLine>>,
+) {
+    // The lantern corner's light, not the cage corner's (F4, 20 m further south): the placed
+    // light with the smallest z, picked again while the lantern is idle (both spawn late).
+    let idle = lantern.sway_s.is_none() && lantern.to_m.abs() < f32::EPSILON && lantern.at_m.abs() < f32::EPSILON;
+    if lantern.root.is_none() || idle {
+        lantern.root = roots.iter().min_by(|a, b| a.1.translation.z.total_cmp(&b.1.translation.z)).map(|(e, t)| (e, t.translation));
+    }
+    let Some((root, home)) = lantern.root else { return };
+    if let Some(input) = input {
+        if input.just_pressed(KeyCode::KeyB) {
+            lantern.to_m = if lantern.to_m > 0.0 { 0.0 } else { TRACK_M };
+        }
+        if input.just_pressed(KeyCode::KeyI) {
+            lantern.sway_s = if lantern.sway_s.is_some() { None } else { Some(0.0) };
+        }
+    }
+    let dt = time.delta_secs();
+    let step = CARRY_M_PER_S * dt;
+    lantern.at_m += (lantern.to_m - lantern.at_m).clamp(-step, step);
+    if let Some(t) = lantern.sway_s.as_mut() {
+        *t += dt;
+    }
+    let sway = lantern.sway_s.map_or(0.0, |t| SWAY_M * (core::f32::consts::TAU * t / SWAY_PERIOD_S).sin());
+    if let Ok((_, mut transform)) = roots.get_mut(root) {
+        let to = home + Vec3::X * (lantern.at_m + sway);
+        if transform.translation != to {
+            transform.translation = to;
+        }
+    }
+    let text = format!("B carry lantern   I sway   lantern: {}", lantern.state());
+    for mut line in &mut line {
+        if line.0 != text {
+            line.0.clone_from(&text);
+        }
+    }
+}
+
+
+/// Turns `mover-arm` about its post and slides `mover-block` back and forth along x (F7, SH-42),
+/// from where the level placed them, on the app's time (the game clock may be held).
+fn animate_movers(
+    time: Res<Time>,
+    mut objects: Query<(Entity, &Name, &mut Transform), With<super::LevelObject>>,
+    mut placed: Local<Vec<(Entity, Transform)>>,
+) {
+    let t = time.elapsed_secs();
+    for (entity, name, mut transform) in &mut objects {
+        let home = match placed.iter().find(|(e, _)| *e == entity) {
+            Some((_, home)) => *home,
+            None if matches!(name.as_str(), "mover-arm" | "mover-block") => {
+                placed.push((entity, *transform));
+                *transform
+            }
+            None => continue,
+        };
+        match name.as_str() {
+            "mover-arm" => transform.rotation = home.rotation * Quat::from_rotation_y(ARM_RAD_PER_S * t),
+            "mover-block" => {
+                transform.translation = home.translation + Vec3::X * BLOCK_SLIDE_M * (core::f32::consts::TAU * t / BLOCK_PERIOD_S).sin();
+            }
+            _ => {}
+        }
+    }
+}
+/// Resumes the game clock once, at the game's own time scale (Morrowind's 30 by default: the
+/// sun's 0.125 deg/s at which BG-2 was seen; the viewer's `T` key speeds it up).
+fn run_clock(clock: Option<ResMut<GameClock>>, mut done: Local<bool>) {
+    if *done {
+        return;
+    }
+    if let Some(mut clock) = clock {
+        clock.paused = false;
+        *done = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_level::Level;
+    use sf_sky_bevy::SunDirectionStepping;
+    use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
+
+    fn level() -> Level {
+        super::super::find(NAME).expect("shadow-lab parses").1
+    }
+
+    fn object_x(level: &Level, name: &str) -> f32 {
+        level.objects.iter().find(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{name}")).at.x
+    }
+
+    #[test]
+    fn casters_near_and_100_m_from_the_origin_under_the_sky() {
+        let level = level();
+        assert!(level.interior.is_none(), "open sky: the sun casts");
+        for (cluster, x) in [("near", 0.0), ("mid", 50.0), ("far", 100.0)] {
+            assert!((object_x(&level, &format!("{cluster}-post-8")) - (x - 2.0)).abs() < 1e-4, "{cluster}");
+            assert!(level.cameras.iter().any(|c| c.name == cluster), "camera {cluster}");
+        }
+    }
+
+    /// The owner check is reachable: the registry's scene opens this level at the far cluster with
+    /// a fixed weather and switches `shadow.sun.step` live (the registry itself parses in the app's
+    /// `scenes` tests), and the tunable reaches the sky's light step.
+    #[test]
+    fn scene_switches_the_sun_step_live() {
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab\"").expect("scene level-shadow-lab");
+        let entry = &registry[start..start + registry[start..].find("\n        ),").expect("entry end")];
+        for needle in [
+            "level: \"shadow-lab\"",
+            "camera: \"far\"",
+            "\"--weather\", \"clear\"",
+            "set: \"shadow.sun.step\"",
+            "value: \"true\"",
+            "value: \"false\"",
+        ] {
+            assert!(entry.contains(needle), "level-shadow-lab lacks {needle}");
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin)).init_resource::<SunDirectionStepping>();
+        sf_sky_bevy::bind_sun_step_tunables(&mut app);
+        app.update();
+        assert!(app.world().resource::<SunDirectionStepping>().0.enabled, "arm A: stepped");
+        app.world_mut().write_message(SetTunable::new("shadow.sun.step", "false", SetBy::Console));
+        app.update();
+        assert!(!app.world().resource::<SunDirectionStepping>().0.enabled, "arm B: continuous");
+    }
+
+    #[test]
+    fn the_clock_runs_from_the_start() {
+        let mut app = App::new();
+        let mut clock = GameClock::default();
+        clock.paused = true;
+        app.add_plugins(MinimalPlugins).insert_resource(clock);
+        add(&mut app, "lantern");
+        app.update();
+        assert!(!app.world().resource::<GameClock>().paused);
+        // Once: a later pause (the viewer's `P`) stays.
+        app.world_mut().resource_mut::<GameClock>().paused = true;
+        app.update();
+        assert!(app.world().resource::<GameClock>().paused);
+    }
+
+    /// SH-36 is reachable: the lantern corner (a placed light, a wall, loose statics, its camera),
+    /// the scene that opens it at night with the hand-over A/B, and that tunable reaching the lamp
+    /// shadow cache live.
+    #[test]
+    fn the_lantern_corner_and_its_scene_switch_the_handover_live() {
+        let level = level();
+        assert!(level.placed.iter().any(|p| p.id == "light_de_streetlight_01"), "the placed lantern");
+        for name in ["lantern-wall", "lantern-crate-w", "lantern-stool", "lantern-post"] {
+            assert!(level.objects.iter().any(|o| o.name.as_deref() == Some(name)), "{name}");
+        }
+        assert!(level.cameras.iter().any(|c| c.name == "lantern"), "camera lantern");
+
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-lantern\"").expect("scene level-shadow-lab-lantern");
+        let entry = &registry[start..start + registry[start..].find("\n        ),").expect("entry end")];
+        for needle in [
+            "level: \"shadow-lab\"",
+            "camera: \"lantern\"",
+            "hour: 22.0",
+            "\"--weather\", \"clear\"",
+            "set: \"shadow.lamp.cache.settle_handover\"",
+            "SH-36",
+        ] {
+            assert!(entry.contains(needle), "level-shadow-lab-lantern lacks {needle}");
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin, sf_sky_bevy::PointShadowPlugin));
+        app.update();
+        let handover = |app: &App| app.world().resource::<sf_sky_bevy::lamp_cache::LampShadowCache>().config.settle_handover;
+        assert!(handover(&app), "arm A: hand-over");
+        app.world_mut().write_message(SetTunable::new("shadow.lamp.cache.settle_handover", "false", SetBy::Console));
+        app.update();
+        assert!(!handover(&app), "arm B: the old fade from 0");
+    }
+
+    /// SH-38 is reachable (F4): the cage corner (a wall, a bar lattice, a second placed light, its
+    /// camera), the scene that opens it at night with the screen-tier A/B, and that tunable
+    /// reaching the lamp atlas live.
+    #[test]
+    fn the_cage_corner_and_its_scene_switch_the_screen_tiers_live() {
+        let level = level();
+        assert_eq!(level.placed.iter().filter(|p| p.id == "light_de_streetlight_01").count(), 3, "lantern, cage and contact lights");
+        for name in ["cage-wall", "cage-bar-v-0", "cage-bar-v-12", "cage-bar-h-6"] {
+            assert!(level.objects.iter().any(|o| o.name.as_deref() == Some(name)), "{name}");
+        }
+        assert!(level.cameras.iter().any(|c| c.name == "cage"), "camera cage");
+
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-cage\"").expect("scene level-shadow-lab-cage");
+        let entry = &registry[start..start + registry[start..].find("
+        ),").expect("entry end")];
+        for needle in ["level: \"shadow-lab\"", "camera: \"cage\"", "hour: 22.0", "\"--weather\", \"clear\"", "set: \"shadow.lamp.atlas.screen_tiers\"", "SH-38"] {
+            assert!(entry.contains(needle), "level-shadow-lab-cage lacks {needle}");
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin, sf_sky_bevy::PointShadowPlugin));
+        app.update();
+        let tiers = |app: &App| app.world().resource::<sf_sky_bevy::LampShadowAtlas>().config.screen_tiers;
+        assert!(tiers(&app), "arm A: screen tiers");
+        app.world_mut().write_message(SetTunable::new("shadow.lamp.atlas.screen_tiers", "false", SetBy::Console));
+        app.update();
+        assert!(!tiers(&app), "arm B: the old distance tiers");
+    }
+
+    /// SH-39 is reachable (F5): the close camera by the near post and figure, the scene that opens it
+    /// at noon with the split A/B, and the split reaching the sun's cascades live.
+    #[test]
+    fn the_close_sun_view_and_its_scene_switch_the_split_live() {
+        let level = level();
+        assert!(level.objects.iter().any(|o| o.name.as_deref() == Some("near-figure")), "the figure");
+        let close = level.cameras.iter().find(|c| c.name == "close").expect("camera close");
+        assert!((close.eye - Vec3::new(-3.0, 1.5, -6.0)).length() < 3.0, "within 3 m of the 5 m post");
+        assert!((close.eye - Vec3::new(-2.5, 0.9, -5.0)).length() < 2.1, "about 2 m from the figure");
+
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-sun-near\"").expect("scene level-shadow-lab-sun-near");
+        let entry = &registry[start..start + registry[start..].find("
+        ),").expect("entry end")];
+        for needle in ["camera: \"close\"", "hour: 12.0", "\"--weather\", \"clear\"", "set: \"shadow.sun.split_lambda\"", "value: \"0.92\"", "value: \"0.8\"", "SH-39"] {
+            assert!(entry.contains(needle), "level-shadow-lab-sun-near lacks {needle}");
+        }
+    }
+
+    /// SH-40 and SH-41 are reachable (F6): the kernel camera over the near cluster's lattice and
+    /// pickets, its scene that holds the clock (no lab systems: the clock stays paused, no lantern
+    /// keys), both scenes' filter A/B, and that tunable switching a DLSS view's shadow filter live
+    /// between the stable kernels (Gaussian) and the temporal one.
+    #[test]
+    fn the_kernel_scenes_hold_still_and_switch_the_filter_live() {
+        use bevy::light::ShadowFilteringMethod;
+        let level = level();
+        let kernel = level.cameras.iter().find(|c| c.name == "kernel").expect("camera kernel");
+        let lattice = level.objects.iter().find(|o| o.name.as_deref() == Some("near-lattice-x-2")).expect("lattice").at;
+        let picket = level.objects.iter().find(|o| o.name.as_deref() == Some("near-picket-4")).expect("picket").at;
+        assert!((kernel.eye - lattice).length() < 6.5 && (kernel.eye - picket).length() < 6.5, "within the first sun cascade (10.9 m)");
+
+        let registry = include_str!("../../../../scenes.ron");
+        for (scene, camera, hour, check) in [("level-shadow-lab-kernel", "kernel", "15.5", "SH-40"), ("level-shadow-lab-cage-kernel", "cage", "22.0", "SH-41")] {
+            let start = registry.find(&format!("name: \"{scene}\"")).unwrap_or_else(|| panic!("scene {scene}"));
+            let entry = &registry[start..start + registry[start..].find("\n        ),").expect("entry end")];
+            let camera = format!("camera: \"{camera}\"");
+            let hour = format!("hour: {hour}");
+            let check = format!("\"{check}\"");
+            for needle in ["level: \"shadow-lab\"", camera.as_str(), hour.as_str(), "\"--weather\", \"clear\"", "set: \"shadow.filter.stable\"", check.as_str()] {
+                assert!(entry.contains(needle), "{scene} lacks {needle}");
+            }
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin, sf_sky_bevy::ShadowQualityPlugin))
+            .init_resource::<sf_sky_bevy::SkyRenderOptions>()
+            .init_resource::<sf_sky_bevy::UpscalingSetting>();
+        add(&mut app, "kernel");
+        assert!(!app.world().contains_resource::<Lantern>(), "the kernel view adds no clock or lantern systems");
+        let camera = app.world_mut().spawn(sf_sky_bevy::ViewQualityCamera).id();
+        app.world_mut().write_message(SetTunable::new("render.upscaling", "quality", SetBy::Console));
+        app.update();
+        app.update();
+        let filter = |app: &App| app.world().get::<ShadowFilteringMethod>(camera).copied();
+        assert_eq!(filter(&app), Some(ShadowFilteringMethod::Temporal), "default under DLSS: the temporal kernel (F6 reverted, SH-40)");
+        app.world_mut().write_message(SetTunable::new("shadow.filter.stable", "true", SetBy::Console));
+        app.update();
+        assert_eq!(filter(&app), Some(ShadowFilteringMethod::Gaussian), "arm A under DLSS: the stable kernels");
+        app.world_mut().write_message(SetTunable::new("shadow.filter.stable", "false", SetBy::Console));
+        app.update();
+        assert_eq!(filter(&app), Some(ShadowFilteringMethod::Temporal), "arm B under DLSS: the temporal kernel");
+    }
+
+    /// SH-42 is reachable (F7): the movers camera 12-24 m from both movers (High's second sun
+    /// cascade, 10.9-25.7 m, which the hold keeps), the scene with the clock held and the mover A/B,
+    /// that tunable reaching the hold live, and the lab moving both casters every frame.
+    #[test]
+    fn the_movers_scene_moves_its_casters_and_switches_the_rule_live() {
+        let level = level();
+        let camera = level.cameras.iter().find(|c| c.name == "movers").expect("camera movers");
+        for name in ["mover-arm", "mover-block"] {
+            let object = level.objects.iter().find(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{name}"));
+            let d = (object.at - camera.eye).length();
+            assert!((12.0..24.0).contains(&d), "{name} at {d} m: in the second cascade");
+            assert!(!object.collide, "{name}: no static collider under a mover");
+        }
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-movers\"").expect("scene level-shadow-lab-movers");
+        let entry = &registry[start..start + registry[start..].find("\n        ),").expect("entry end")];
+        for needle in ["level: \"shadow-lab\"", "camera: \"movers\"", "hour: 15.5", "\"--weather\", \"clear\"", "set: \"shadow.sun.hold.movers\"", "\"SH-42\""] {
+            assert!(entry.contains(needle), "level-shadow-lab-movers lacks {needle}");
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin, sf_sky_bevy::ShadowQualityPlugin)).init_resource::<sf_sky_bevy::SunCascadeHold>();
+        add(&mut app, "movers");
+        assert!(!app.world().contains_resource::<Lantern>(), "clock held, no lantern keys");
+        let arm = app.world_mut().spawn((super::super::LevelObject, Name::new("mover-arm"), Transform::default())).id();
+        let block = app.world_mut().spawn((super::super::LevelObject, Name::new("mover-block"), Transform::default())).id();
+        app.update();
+        assert!(!app.world().resource::<sf_sky_bevy::SunCascadeHold>().0.movers, "default: the old hold (F7 reverted, SH-42)");
+        app.world_mut().write_message(SetTunable::new("shadow.sun.hold.movers", "true", SetBy::Console));
+        app.update();
+        assert!(app.world().resource::<sf_sky_bevy::SunCascadeHold>().0.movers, "arm A: movers redraw");
+        let pose = |app: &App| (app.world().get::<Transform>(arm).expect("arm").rotation, app.world().get::<Transform>(block).expect("block").translation);
+        let before = pose(&app);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        app.update();
+        let after = pose(&app);
+        assert!(before.0 != after.0 && before.1 != after.1, "both casters move: {before:?} -> {after:?}");
+        app.world_mut().write_message(SetTunable::new("shadow.sun.hold.movers", "false", SetBy::Console));
+        app.update();
+        assert!(!app.world().resource::<sf_sky_bevy::SunCascadeHold>().0.movers, "arm B: the old hold");
+    }
+
+    /// SH-43 is reachable (F8): the contact corner (a table with small things, a candle within
+    /// 0.25 m of the cup and the book, a figure's feet, a street light over them, the camera), the
+    /// scene that opens it at night with the bias A/B and the clock held, and that tunable switching
+    /// the atlas tiles' texel bias live.
+    #[test]
+    fn the_contact_corner_and_its_scene_switch_the_lamp_bias_live() {
+        let level = level();
+        let candle = level.placed.iter().find(|p| p.id == "light_com_candle_01").expect("the placed candle");
+        assert!(level.placed.iter().any(|p| p.id == "light_de_streetlight_01" && (p.at.z - 58.3).abs() < 0.5), "the contact street light");
+        let object = |name: &str| level.objects.iter().find(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{name}"));
+        for name in ["contact-cup", "contact-book"] {
+            let d = (object(name).at - candle.at).length();
+            assert!(d < 0.3, "{name} {d} m from the candle: inside the old 25 cm near plane's reach");
+        }
+        for name in ["contact-table", "contact-bottle", "contact-plate", "contact-foot-l", "contact-foot-r"] {
+            let _ = object(name);
+        }
+        let camera = level.cameras.iter().find(|c| c.name == "contact").expect("camera contact");
+        assert!((camera.eye - object("contact-table").at).length() < 3.0, "the camera within 3 m of the table");
+
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-contact\"").expect("scene level-shadow-lab-contact");
+        let entry = &registry[start..start + registry[start..].find("
+        ),").expect("entry end")];
+        for needle in ["level: \"shadow-lab\"", "camera: \"contact\"", "hour: 22.0", "\"--weather\", \"clear\"", "set: \"shadow.lamp.bias.texel\"", "\"SH-43\""] {
+            assert!(entry.contains(needle), "level-shadow-lab-contact lacks {needle}");
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin, sf_sky_bevy::PointShadowPlugin));
+        add(&mut app, "contact");
+        assert!(!app.world().contains_resource::<Lantern>(), "clock held, no lantern keys");
+        app.update();
+        let depth = |app: &App| app.world().resource::<bevy::pbr::PointShadowAtlasConfig>().depth_bias_texels;
+        assert!(depth(&app).abs() < f32::EPSILON, "default: the old meter bias (F8 off, SH-43)");
+        app.world_mut().write_message(SetTunable::new("shadow.lamp.bias.texel", "true", SetBy::Console));
+        app.update();
+        assert!(depth(&app) > 0.0, "arm A: the tiles carry a texel bias");
+        app.world_mut().write_message(SetTunable::new("shadow.lamp.bias.texel", "false", SetBy::Console));
+        app.update();
+        assert!(depth(&app).abs() < f32::EPSILON, "arm B: the light's own meter bias only");
+    }
+
+    /// The lantern mover takes the lantern corner's light (the smaller z), not the cage's.
+    #[test]
+    fn the_lantern_keys_move_the_lantern_corner_light_only() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>();
+        add(&mut app, "lantern");
+        let cage = app.world_mut().spawn((Transform::from_xyz(0.6, 2.9, 39.0), CarriedLight(Entity::PLACEHOLDER))).id();
+        let lantern = app.world_mut().spawn((Transform::from_xyz(-1.0, 2.7, 20.0), CarriedLight(Entity::PLACEHOLDER))).id();
+        app.update();
+        assert_eq!(app.world().resource::<Lantern>().root.map(|r| r.0), Some(lantern));
+        assert_ne!(app.world().resource::<Lantern>().root.map(|r| r.0), Some(cage));
+    }
+
+    /// `B` carries the lantern's model root 2 m east at a walk and puts it down (and back), `I`
+    /// sways it in place by at most 1.5 cm; the line says which, at once.
+    #[test]
+    fn keys_carry_and_sway_the_lantern() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(100)))
+            .init_resource::<ButtonInput<KeyCode>>();
+        add(&mut app, "lantern");
+        let home = Vec3::new(-1.0, 2.7, 20.0);
+        let root = app.world_mut().spawn((Transform::from_translation(home), CarriedLight(Entity::PLACEHOLDER))).id();
+        let x = |app: &App| app.world().get::<Transform>(root).expect("root").translation.x;
+        let line = |app: &mut App| {
+            let mut q = app.world_mut().query_filtered::<&Text, With<LanternLine>>();
+            q.single(app.world()).expect("one line").0.clone()
+        };
+        let press = |app: &mut App, key: KeyCode| {
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
+            app.update();
+            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.release(key);
+            input.clear();
+        };
+        app.update();
+        app.update();
+        assert!(line(&mut app).ends_with("lantern: put down"));
+
+        press(&mut app, KeyCode::KeyB);
+        assert!(line(&mut app).ends_with("lantern: carried"), "confirmed at once: {}", line(&mut app));
+        for _ in 0..30 {
+            app.update();
+        }
+        assert!((x(&app) - (home.x + TRACK_M)).abs() < 1e-5, "carried to the other end: {}", x(&app));
+        assert!(line(&mut app).ends_with("lantern: put down"));
+
+        press(&mut app, KeyCode::KeyI);
+        assert!(line(&mut app).ends_with("lantern: swaying"));
+        let mut swing = 0.0_f32;
+        for _ in 0..30 {
+            app.update();
+            swing = swing.max((x(&app) - (home.x + TRACK_M)).abs());
+        }
+        assert!(swing > 0.01 && swing <= SWAY_M + 1e-5, "a slow sway in place: {swing}");
+        press(&mut app, KeyCode::KeyI);
+        assert!((x(&app) - (home.x + TRACK_M)).abs() < 1e-5, "sway off: back in place");
+
+        press(&mut app, KeyCode::KeyB);
+        for _ in 0..30 {
+            app.update();
+        }
+        assert!((x(&app) - home.x).abs() < 1e-5, "carried back: {}", x(&app));
+    }
+}

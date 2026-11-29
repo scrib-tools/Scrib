@@ -59,6 +59,39 @@ Verdict: the design below is UE's and HDRP's mixed cache (static depth kept, mov
 the consequence none of them needs to state because their shadow passes are not ECS views: a light with nothing moving
 does no CPU work at all. The optional static-only tier (S6) is RDR2's split.
 
+**Moved lights (shadow fix F2, 2026-11-29; research `superfargoth/docs/research/shadows-sota-2026-11-29.md` 2.2 and
+checklist (3)).** UE's cached maps and virtual shadow maps drop all of a light's cache when the light itself moves or
+turns; HDRP's cached lights need a new render once moved; a light that keeps moving is fully dynamic (no static
+cache), and a dynamic object still for some seconds migrates into the static cache (Insomniac "static = unmoved for
+t", UE). Every one keys on the light's own transform, never on its casters. Bevy has no cache of its own (stock point
+shadows redraw every frame); no crate does this. Ours now matches: the lamp's own position at 1 mm from where it was
+captured (floating-origin shifts removed per `big_space` grid), settle by the same test, and the previous
+map is kept until the new one is drawn (UE/HDRP keep a light's last map until the update lands; our settle hand-over).
+
+**Resolution, capacity and count (shadow fix F4, 2026-11-29).** Tile size from screen size: UE picks a shadow map's
+resolution from its caster's screen size (`ShadowResolutionScale` docs), `r.Shadow.TexelsPerPixel` 1.27324, clamped by
+`r.Shadow.MaxResolution` (2048 default, 512 Low .. 4096 Cine, third-party cvar reference); HDRP "scales down a light's
+shadow map resolution depending on the size of the screen area the light covers" (Shadows-in-HDRP); Godot sizes a
+light's atlas slot as `next_power_of_2(quadrant_size * screen_coverage)` and moves it only after a tolerance time
+(`light_storage.cpp` `shadow_atlas_update_light`). Atlas: HDRP and Godot default to 4096²; Godot's positional atlas is
+16-bit by default and HDRP offers 16-bit ("faster, less memory, less precision"); CoD IW caches D16 static maps
+(research §2.2). Counts: Godot's default quadrants hold 88 slots (an omni light takes two); HDRP caps shadows on screen
+(a point light counts 6); Cyberpunk a fixed count per platform. Kernel: a fixed world-size kernel across resolutions
+(MJP). Ours, F4: UE's rule with Godot's power-of-two tiers (nearest in log2, 128..1024), a world-size 4-tap kernel,
+Depth32Float kept (see "F4 as built"), the count as preset data under the atlas cap.
+
+**Bias and near plane (shadow fix F8, 2026-11-29).** HDRP (Graphics `09e812d2`, read this run): a punctual light's normal
+bias is `normal x normalBias x worldTexelSize x distance` (`HDShadowAlgorithms.hlsl` `EvalShadow_NormalBiasProj`;
+`worldTexelSize = 2 / projection.m00 / viewport x sqrt 2`, `HDGpuLightsBuilder.LightLoop.cs:1102`), default 0.75; the
+receiver constant is fixed and tiny (`FIXED_UNIFORM_BIAS` 1/65536, "since we use slope-scale bias"); the slope-scale depth
+bias (default 0.5) goes in the caster pass; the shadow near plane defaults to 0.1 m, minimum 0.01 m
+(`HDAdditionalLightData.cs`, `HDShadowUtils.cs`). MJP: a world bias "represents a variable size in world space for each
+cascade", the normal offset grows as the surface turns from the light, receiver-plane bias "will still run into
+degenerate cases". Unity's built-in `Light.shadowNormalBias` is in shadow-map texels, 0.3-0.7. Godot: prefer normal bias
+over depth bias. Bevy's point light: a fixed 0.08 m depth bias (`bevy_light` `point_light.rs:150`), normal bias 0.6
+already per texel. Ours, F8: every term in texels of the lamp's tile, at the receiver (a cached tile needs no recapture),
+a 5 cm near plane with the lamp's own model left out of its own views.
+
 ## Design
 
 Terms. *Static*: a caster that has not moved relative to the lamp. *Mover*: skinned or morphed meshes, anything marked
@@ -178,12 +211,12 @@ on the same flag. The design separates "this lamp samples a shadow cube" from "t
 | Event | Effect |
 |---|---|
 | Lamp despawns (cell unload) or loses its slot | slot and store layers freed; re-admission captures again |
-| Static in range spawns, despawns, moves, hides or shows (streaming, a door, a picked-up item, script, console) | faces its bounds touch go Dirty and recapture, at most every `recapture_interval_s` (2, V1 lesson 6); a new static is drawn as a mover meanwhile, a removed one leaves its shadow until then |
+| Static in range spawns, despawns, moves, hides or shows (streaming, a door, a picked-up item, script, console), or a GPU instance batch's instances change (a cell commit, stream-out, promotion: `StaticCastersChanged` box, F3) | faces its bounds touch go Dirty and recapture, at most every `recapture_interval_s` (2, V1 lesson 6); a new static is drawn as a mover meanwhile, a removed one leaves its shadow until then |
 | Door or physics object | rigid, automatic: baked after it has been still, a mover again when it moves |
 | Lamp switched off or on, flicker, pulse, colour | nothing: depth only; a hidden lamp keeps its slot until evicted |
 | Lamp range (the budget blends it every frame) | nothing: the cube projection has no far plane; static lists use the shadowed reach |
-| Lamp moves more than 1 mm against its statics | component removed, stock path until it is still for `settle_time_s` |
-| Time of day, weather, sun, floating-origin shift | nothing |
+| Lamp moves more than 1 mm from where it was captured (its own position, origin shifts removed; F2) | out of the cache the same frame: Live Atlas (stock path without the atlas) until it stays within 1 mm of one place for `settle_time_s`; then admitted again, sampling its last live depth until captured (`settle_handover`) |
+| Time of day, weather, sun, floating-origin shift (removed from lamp moves, `WorldOrigin` cells) | nothing |
 | Cube size, preset or texture change | every slot recaptured; the texture is sized for the budget up front |
 | Caster animated in the vertex shader (wind) | frozen in the cached face unless the host marks it `Movable` (UE excludes such materials from its cache) |
 
@@ -192,7 +225,7 @@ on the same flag. The design separates "this lamp samples a shadow cube" from "t
 All under `shadow.lamp.cache.*` (`tunables.md`), `Guess` unless a source is named: `enabled` (switch, default off),
 `capture_faces_per_frame` 2 (V1), `recapture_interval_s` 2 (V1), `settle_time_s` 1 (V1), `store_faces_per_lamp` 3,
 `mover_full_rate_m` 16 (SH-20), `mover_half_rate_m` 30, `max_mover_faces_per_frame` 12, `mover_linger_s` 0.5,
-`static_tier_slots` 0 (S6). Game switch: `BEVYRROWIND_LAMP_CACHE=1`, off by default until S4.
+`static_tier_slots` 0 (S6), `settle_handover` on (F2, the A/B arm off). Game switch: `BEVYRROWIND_LAMP_CACHE=1`, off by default until S4.
 
 ## Slices
 
@@ -265,6 +298,115 @@ matched it, keeping only its view-face lists under six stock views. Now lists ar
 and kept only while they cover every face view (`point_shadow_lists_cover`); a face without a list is skipped with a
 warn-once (guard). Tests: `a_lamp_changing_path_always_has_a_list_for_each_face_view` (render-world extraction),
 `every_face_view_has_its_list_through_live_switches_and_moves` (headless app + extraction); both failed on the old code.
+
+**F2 as built (2026-11-29, shadow fix pass ROADMAP 1.38, BG-70/BG-71).** Move test: `admit_lamps` compares each cached
+lamp's position with its `Lamp::anchor` (its admission's, moved by this frame's floating-origin shift) at 1 mm
+(`moved_from`); a move takes the moving path the same frame (before: `track_lamps`'s vote over its non-batch statics,
+which the lantern's own meshes and GPU batches defeated, and the old capture was sampled from the new place). The
+shift is per `big_space` grid (`OriginShifts`: each grid's local floating-origin cell change times its cell edge; a lamp
+takes its nearest grid's, none outside one; F3: so a left worldspace rebasing is no move). Settle: `MovingLamp::anchor` resets whenever the lamp is 1 mm from it, so a slow carry
+never settles (before: frame to frame against one static, possibly its own mesh). Hand-over
+(`shadow.lamp.cache.settle_handover`, on; off = the old fade from 0): a settled Live Atlas lamp is admitted through
+`ShadowAtlasManager::settle_moving`, which keeps the live tiles of the faces its moving path drew at this place
+(`MovingAtlasLamp::drawn`); they stay published (`AtlasWritten::handed_over`, `Lamp::handover`) and the fade holds
+until the lamp is ready, then they are freed. Kept depth is not redrawn meanwhile (movers frozen for the 1-3 frames of
+the capture). A settle that finds no Static Atlas room keeps the lamp moving and retries after `settle_time_s`.
+Tests `lamp_cache_tests.rs`: `a_lamp_moved_with_its_own_meshes_leaves_the_cache`,
+`an_unmarked_lamp_carried_slowly_keeps_the_moving_path`, `a_put_down_lamp_keeps_its_shadow_until_captured`,
+`an_origin_shift_changes_nothing` (real `big_space` grids since F3). Owner check SH-36 (`level-shadow-lab-lantern`).
+
+**F3 as built (2026-11-29, BG-72, BG-73; also a worldspace-switch fix to F2).** Batches: a scene batch is one
+`GpuBatchedMesh3d` per mesh class rewritten in place by cell commits, stream-outs and promotions, invisible to the
+tracker's entity change filters. `sf_scene_bevy::shadows::report_shadow_casters` (already diffing resident tables) now
+writes `sf_world_bevy::StaticCastersChanged { min, max }` (the cell's table box, render space of the origin's cell) in
+`StaticCastersReport`; `track_lamps` reads it after that set and ORs into `touched` the faces whose frusta meet the box
+(`gpu_culled_casters::caster_faces`), through `Invalidation::StaticsChanged` (rate limits kept). UE does the same with
+a changed primitive's bounds. Groundcover: `NotLampShadowCaster` on every grass batch keeps the ring (it follows the
+player) out of lamp views only, the cheaper standard choice (research §2.2: grass does not cast into local-light maps;
+contact shadows cover it); the sun keeps it (F10). Door fade: `LampCaptureWarmup` (host-set at black: no per-frame
+capture cap) and `LampCapturesPending::count(eye, radius)` (shown slot holders without a confirmed capture); the game's
+`lamp_captures_at_black` (`mw_environment_bevy/src/render.rs`) holds the fade while it is not 0, capped by
+`RevealGate::gates_max_secs` (1.5 s). F2 fix: origin shifts are tracked per grid (a left worldspace's grid can rebase
+while its lamps fade out; the active-worldspace shift marked them moved). Tests (`lamp_cache_tests.rs`):
+`a_cell_commit_recaptures_only_the_faces_its_box_meets`, `a_cell_stream_out_recaptures_its_ghost_away`,
+`grass_batches_stay_out_of_lamp_shadows`, `captures_pending_until_confirmed_and_the_warmup_lifts_the_cap`,
+`a_worldspace_switch_moves_no_lamp_of_the_other_worldspace` (the first two and the last run failing on the old code).
+Owner check SH-37 (`shadow-door-balmora-guild-night`, in context).
+
+**F4 as built (2026-11-29, BG-75, BG-3 blocky part, BG-4).** Before: tiers by eye distance only (512 within 10 m, 256
+within 24 m, 128 beyond, under a 35-45 m fade), every GPU batch counted on all six faces (census: 24 lamps, 144 tiles),
+failed upgrades silent, the preset's count ignored under the atlas (48), a one-texel kernel on every tier. Now:
+- *Tiers* (`sf_sky::shadow_atlas::pick_tile_size`, `TierInput`, `projected_radius_px`): the wanted tile is the lamp's
+  shadowed reach projected on the viewer that sees it largest (`height / 2 * cot(fov / 2) * reach / max(d, 1 m)`) times
+  `shadow.lamp.atlas.texels_per_pixel` (1.27324, UE), rounded to the nearest tier in log2 up to
+  `shadow.lamp.atlas.max_tile_px` (1024); a tier drops only once the wanted size times `tier_hysteresis` (1.5) falls
+  under it, after the 2 s cooldown. `shadow.lamp.atlas.screen_tiers` off is the old rule (the owner check's B arm).
+  Moving lamps keep one 512 tier (they redraw every face every frame). The buddy allocator's top block is 1024 (capped
+  by the atlas side). 1024 tiles at the default 1.27 texels/pixel: a 6 m reach within ~13 m at 1440p, 60 deg.
+- *Batch faces* (`sf_world_bevy::BatchedStaticCasters`, `IndexedCasterBatch`; `sf_scene_bevy::shadows::caster_cell`):
+  the scene's table diff also lists each resident cell's `CASTS_SHADOW` instance spheres; a marked batch counts on the
+  faces they meet (`sf_sky::shadow_atlas::sphere_faces`, the conservative 4-plane sphere test on the guard-widened
+  frustum), recomputed when a `StaticCastersChanged` box meets the lamp. Unmarked batches still count everywhere.
+  A wall lamp: 3-5 tiles instead of 6 (an 8192 atlas holds 10 six-face 1024 lamps, or 21 three-face ones).
+- *Capacity*: Depth32Float kept: our point faces are reversed-Z perspective (near 0.1 m) where D16 steps are ~1.5 cm at
+  10 m and grow with z² (Godot's 16 bits store linear distance), it needs a second shadow pipeline key in vendored Bevy,
+  and the bias is F8's slice. The static atlas is preset data: 1024² with no lamp shadows (Low, Extremely Low), 4096²
+  Medium, 8192² High and Ultra (256 MB, +192 MB).
+- *Count*: `shadow.lamp.count` is the cap again, under `shadow.lamp.atlas.max_lamps` (`shadow_budget.rs`
+  `effective_max`): Medium 16, High 48, Ultra 48 (sources in `graphics_presets.ron`: leak constraint, owner 2026-11-05).
+- *Kernel* (vendored `point_shadow_atlas.rs` `atlas_tile_pcf_radius`, `PointShadowAtlasConfig::pcf_ref_tile_px`):
+  `soft_pcf_radius` (1 texel) holds at `shadow.lamp.atlas.pcf_ref_tile_px` (512) and scales with the tile (1024: 2,
+  256: 0.5), so the penumbra keeps its world size across tiers; same 4 taps and rotation. The tile record now packs the
+  radius in 4 bits (0.25 steps, up to 3.75) and the guard tangent in 15 bits.
+- *Visible failures*: `AtlasStats::{upgrade_failures, step_downs, lamps_by_tier}`, gauges
+  `shadow_atlas/{upgrade_failures,step_downs,lamps_128,lamps_256,lamps_512,lamps_1024}`, and a `debug` line at most once
+  a second when they grew.
+Tests: `sf_sky` `projected_radius_is_the_perspective_projection`, `screen_tiers_round_to_the_nearest_tier_up_to_1024`,
+`screen_tier_hysteresis_and_cooldown`, `pcf_radius_keeps_its_world_size_across_tiers`,
+`sphere_faces_picks_the_faces_a_caster_meets`, `batch_face_count_sets_how_many_near_lamps_fit`,
+`failed_upgrades_and_step_downs_are_counted`; `sf_sky_bevy` `a_listed_batch_takes_only_the_faces_its_instances_meet`,
+`an_unlisted_batch_still_counts_on_every_face`, `lamp_tiles_follow_the_lamps_size_on_screen` (the first and last fail
+on the old code). Owner check SH-38 (`level-shadow-lab-cage`, Tab: screen tiers vs old tiers). Expected: memory +192 MB
+on High (static atlas); GPU about +0.1-0.3 ms at worst on a lamp-dense street (larger live tiles for near mover faces:
+a 1024 blit is 4x a 512 one; captures are cached), main ~0 (the sphere test runs on admission and on cell commits only);
+to measure with one `perf ab` on `balmora_walk_night`, `shadow.lamp.atlas.screen_tiers` on/off (registered in
+SH-38 and the ledger line of 2026-11-29).
+
+**F8 as built (2026-11-29, BG-79).** Before: every lamp shadow had Bevy's fixed 0.08 m depth bias and a 0.25 m near
+plane (`mw_assets::lights::SHADOW_NEAR_Z`, chosen so a lantern's cage would not stripe the room). Since F4 a tile spans
+128..1024 texels: at 2 m a 1024 texel is 4 mm, so 8 cm was 20 texels of light leaking under every contact, and a cup
+0.2 m from a candle's flame was inside the near plane and cast nothing. Now, under `shadow.lamp.bias.texel` (on; off =
+the old arm, the owner check's B):
+- *Bias* (vendored `shadows.wesl` atlas branch, `GpuShadowAtlasTile` 16 -> 32-byte stride): depth offset toward the light
+  = the light's own `shadow_depth_bias` (0 under the switch) + (`shadow.lamp.bias.depth_texels` 0.5 + min(
+  `shadow.lamp.bias.slope` 1.0 x tan(angle to the light) x (0.5 + the tile's PCF radius), `slope_max_texels` 4)) x the
+  tile texel's world size at the receiver (`2 x guard tan x distance / tile_px`). The normal offset stays Bevy's (0.6
+  texel, per tile since CW-13b). The slope term is HDRP's slope-scaled bias moved to the receiver (the lookup's footprint:
+  half a texel of bilinear compare plus the kernel radius), since a caster-pass bias would need every cached tile
+  recaptured on a change. Terms written into every non-empty tile record each frame (live, no recompile).
+- *Near plane*: `apply_lamp_bias` (`lamp_cache.rs`, before `admit_lamps`) writes every `BudgetedShadow` light's
+  `shadow_map_near_z` = `shadow.lamp.near_m` (0.05) and `shadow_depth_bias` = 0, or back to its spawn values
+  (`SpawnShadowBias`, kept on first sight). Precision is no limit: Depth32Float reversed-Z `near / z` keeps f32's
+  relative step at every depth.
+- *Fixture*: `sf_sky_bevy::LampFixture(root)` on a light: meshes under that root cast nothing into that light's views
+  (static lists, moving-torch lists); other lights still see them. The game sets it at `spawn_light` (the model root) and
+  on held torches (the prop). A change of the switch or of `near_m` re-admits every cached lamp (`LampCacheState::bias_key`,
+  fresh scan and captures); moving lamps redraw with the light's near plane every frame.
+Tests: `a_lamps_own_fixture_stays_out_of_its_shadow_and_the_bias_switch_readmits_it` (`lamp_cache_tests.rs`), the atlas
+shaders link and validate (`shader_tests.rs`), SH-43 reachable (`shadow_lab.rs`). Expected cost: a few ALU per lamp-lit
+pixel, no taps, no extra captures; ~0 ms. Owner check SH-43 (`level-shadow-lab-contact`, Tab: texel bias vs old bias).
+Risk to watch: acne on receivers facing away from the lamp at grazing angles (the slope cap); raise `slope_max_texels`
+or `depth_texels` live.
+
+**F8 verdict and revert (2026-11-29).** Owner SH-43 FAIL (all `sg.*` High): "wildly different shadows between A and B";
+in A the table and figure cast one shadow each, B adds a second larger one (the street light's) and a shadow at the wall
+base, so A loses a whole lamp's shadows; close to the candle shadows vanish in both arms. `shadow.lamp.bias.texel`
+defaults off. Everything F8 added is behind it: the texel bias terms (tiles carry 0), the 5 cm near plane and no-meter-bias
+writes (`apply_lamp_bias` restores spawn values) and the `LampFixture` exclusion (`fixture_of` returns none when off).
+What stays on: the `LampFixture` component on lights and `SpawnShadowBias` (inert data), and `sf_gi_bevy` reading the
+spawn near plane (the same value as before). Left: diagnose before any default. Suspects: the fixture root of a lab-placed
+street light covering more than its model, the re-admission on a switch change, or the texel bias outgrowing the casters
+on a coarse tile; and why the candle loses shadows in both arms (its reach or budget, or its near plane).
 
 ## Measurements (S0b, S4)
 

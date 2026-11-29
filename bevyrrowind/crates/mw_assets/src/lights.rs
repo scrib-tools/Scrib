@@ -273,7 +273,9 @@ fn sync_night_sky(tunables: Res<Tunables>, ids: Res<NightIds>, sky: Option<ResMu
 
 /// Casters nearer a light than this (meters) don't shadow it: a lantern's
 /// cage or a torch's own head around the flame (`AttachLight`) would
-/// otherwise stripe the room with its own bars.
+/// otherwise stripe the room with its own bars. The `shadow.lamp.bias.texel`
+/// off arm only (F8): on, the light's own model is left out of its shadow
+/// ([`sf_sky_bevy::LampFixture`]) and `shadow.lamp.near_m` holds.
 pub const SHADOW_NEAR_Z: f32 = 0.25;
 
 /// Spawns the light for a placement. With a `model` root, the light starts
@@ -295,7 +297,9 @@ pub fn spawn_light(
     let id = entity.id();
     match model {
         Some(root) => {
-            commands.entity(id).try_insert((Transform::IDENTITY, ChildOf(root)));
+            // Its own model casts nothing into its shadow (F8: the cage, the candle, the torch's
+            // head around the flame), so the near plane can come down (`shadow.lamp.near_m`).
+            commands.entity(id).try_insert((Transform::IDENTITY, ChildOf(root), sf_sky_bevy::LampFixture(root)));
             commands.entity(root).try_insert(CarriedLight(id));
         }
         None => {

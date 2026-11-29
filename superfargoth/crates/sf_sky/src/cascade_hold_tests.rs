@@ -23,7 +23,7 @@ fn sun() -> Quat {
 }
 
 fn view(position: Vec3, rotation: Quat, light: Quat) -> HoldView {
-    HoldView { world_from_view: Mat4::from_rotation_translation(rotation, position), light_rotation: light }
+    HoldView { world_from_view: Mat4::from_rotation_translation(rotation, position), light_rotation: light, movers: false }
 }
 
 fn start() -> HoldView {
@@ -185,4 +185,47 @@ fn rotation_angle_is_precise_for_small_angles() {
     assert!((rotation_angle(a, b).to_degrees() - 0.01).abs() < 1e-3);
     assert!(rotation_angle(a, a).abs() < 1e-7);
     assert!(rotation_angle(a, -a) < 1e-6, "q and -q are the same rotation");
+}
+
+/// F7 (BG-78): a mover that can shadow a held slice redraws it every frame it is there, then
+/// the hold resumes; off, or a cascade coarser than the texel limit, keeps holding.
+#[test]
+fn a_mover_redraws_its_held_cascade_every_frame() {
+    let s = slice(10.9, 48.0, MAP);
+    let moving = HoldView { movers: true, ..start() };
+    let mut state = None;
+    // On is the F7 arm (off by default since SH-42).
+    let config = CascadeHoldConfig { movers: true, ..CascadeHoldConfig::default() };
+    step(&config, &mut state, &start(), &s);
+    assert_eq!(step(&config, &mut state, &start(), &s).1, HoldDecision::Hold, "still: held");
+    for frame in 0..6 {
+        assert_eq!(step(&config, &mut state, &moving, &s).1, HoldDecision::Redraw(Redraw::Mover), "frame {frame}: redrawn");
+    }
+    assert_eq!(step(&config, &mut state, &start(), &s).1, HoldDecision::Hold, "the mover left: held again");
+
+    for (label, config) in [
+        ("movers off", CascadeHoldConfig { movers: false, ..CascadeHoldConfig::default() }),
+        ("coarser than the limit", CascadeHoldConfig { mover_max_texel_m: 0.01, ..CascadeHoldConfig::default() }),
+    ] {
+        let mut state = None;
+        step(&config, &mut state, &start(), &s);
+        assert_eq!(step(&config, &mut state, &moving, &s).1, HoldDecision::Hold, "{label}");
+    }
+    let texel = fit_cascade(&s.corners, MAP as f32, Mat4::from_quat(sun()), start().world_from_view, hold_pad(&config, &s.corners)).texel_size;
+    assert!(texel <= config.mover_max_texel_m, "High's cascade 1 is under the default limit: {texel}");
+}
+
+/// F7: the footprint test, overhead sun, camera level at the origin looking down -Z, slice
+/// 10.9..48 m: a mover 20 m ahead shadows it, the player 3 m ahead does not, nor does a mover
+/// far below the slice; a mover high above the slice does (its shadow falls into it).
+#[test]
+fn movers_shadow_the_slice_only_from_its_light_footprint() {
+    let s = slice(10.9, 48.0, MAP);
+    let overhead = Quat::from_rotation_x(-core::f32::consts::FRAC_PI_2);
+    let at = |center: Vec3| movers_shadow_slice(Mat4::IDENTITY, overhead, &s.corners, &[MoverSphere { center, radius: 1.0 }]);
+    assert!(at(Vec3::new(2.0, 1.0, -20.0)), "an NPC 20 m ahead");
+    assert!(!at(Vec3::new(0.0, 0.9, -3.0)), "the player 3 m ahead");
+    assert!(!at(Vec3::new(0.0, -100.0, -20.0)), "below the whole slice");
+    assert!(at(Vec3::new(0.0, 60.0, -30.0)), "a bird above the slice");
+    assert!(!movers_shadow_slice(Mat4::IDENTITY, overhead, &s.corners, &[]), "no movers");
 }

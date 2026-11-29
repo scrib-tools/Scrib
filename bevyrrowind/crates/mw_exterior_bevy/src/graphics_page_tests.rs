@@ -22,7 +22,7 @@ fn presets(app: &mut App, quality: Quality, texture_cap: Option<u32>) {
     if !app.is_plugin_added::<sf_tunables_bevy::TunablesPlugin>() {
         app.add_plugins(sf_tunables_bevy::TunablesPlugin);
     }
-    mw_environment_bevy::render::RenderSettings::new(false, None, true, quality).expect("settings").with_shadow_cache(false).insert(app);
+    mw_environment_bevy::render::RenderSettings::new(false, None, true, quality).expect("settings").insert(app);
     qp::register(app);
     let book = qp::apply(&mut app.world_mut().resource_mut::<Tunables>(), None, quality, &Off::default(), texture_cap);
     app.insert_resource(Presets(book));

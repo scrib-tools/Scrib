@@ -107,3 +107,43 @@ fn switching_off_restores_bevy() {
     assert_eq!(matrices(&app, light, camera), matrices(&stock, stock_light, stock_camera));
     assert!(app.world().resource::<HeldSunCascades>().0.is_empty());
 }
+
+/// F7 (BG-78): a caster moving 30 m ahead (cascade 1) redraws that cascade on every frame it
+/// moves, while cascade 2 (texel over `mover_texel_m`) keeps holding; once it stops, cascade 1
+/// holds again. Movers off: it holds throughout.
+#[test]
+fn a_moving_caster_redraws_the_fine_held_cascade_every_frame() {
+    use bevy_asset::Handle;
+    use bevy_camera::primitives::Aabb;
+    use bevy_camera::visibility::InheritedVisibility;
+    use bevy_mesh::Mesh3d;
+
+    for movers in [true, false] {
+        let (mut app, camera, _light) = app(CascadeHoldConfig { movers, ..CascadeHoldConfig::default() });
+        let at = Vec3::new(100.0, 18.0, -330.0);
+        let mover = app
+            .world_mut()
+            .spawn((Mesh3d(Handle::default()), Aabb::from_min_max(Vec3::splat(-0.5), Vec3::splat(0.5)), InheritedVisibility::VISIBLE, GlobalTransform::from(Transform::from_translation(at))))
+            .id();
+        app.update();
+        app.update();
+        let still = |app: &App| app.world().resource::<CascadeHoldStats>().redrawn[Redraw::Mover.index()];
+        assert_eq!(still(&app), 0, "a still caster: no mover redraw");
+        let held_before = app.world().resource::<CascadeHoldStats>().held;
+        for frame in 1..=5u8 {
+            let to = GlobalTransform::from(Transform::from_translation(at + Vec3::X * 0.02 * f32::from(frame)));
+            *app.world_mut().get_mut::<GlobalTransform>(mover).expect("mover") = to;
+            app.update();
+            let stats = *app.world().resource::<CascadeHoldStats>();
+            if movers {
+                assert_eq!(stats.redrawn[Redraw::Mover.index()], u64::from(frame), "cascade 1 redrawn every moving frame");
+            } else {
+                assert_eq!(stats.redrawn[Redraw::Mover.index()], 0, "movers off");
+            }
+            let held: Vec<u32> = app.world().resource::<HeldSunCascades>().0.iter().filter(|h| h.1 == camera).map(|h| h.2).collect();
+            assert!(held.contains(&2) || stats.redrawn[Redraw::MaxAge.index()] > 0, "cascade 2 keeps the hold: {held:?}");
+        }
+        app.update();
+        assert!(app.world().resource::<CascadeHoldStats>().held > held_before, "holds resume");
+    }
+}

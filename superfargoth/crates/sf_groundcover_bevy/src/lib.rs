@@ -76,7 +76,7 @@ use sf_groundcover::{Groundcover, Overrides, ScatterSettings, TileKey};
 use sf_tunables::{Def, Type};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
 use sf_wind_bevy::WindBuffer;
-use sf_world_bevy::{WorldOrigin, WorldOriginSystems};
+use sf_world_bevy::{NotLampShadowCaster, WorldOrigin, WorldOriginSystems};
 
 pub use ground::{FnGround, GroundSource, LatticeGround};
 pub use material::{GroundcoverMaterial, GroundcoverParams, GroundcoverSpeciesGpu, GroundcoverWind, WindSettings};
@@ -462,6 +462,9 @@ fn drive(
                     GpuBatchedMesh3d { mesh: model.mesh.clone(), max_capacity: capacity, ranges: Vec::new() },
                     MeshMaterial3d(handle.clone()),
                     GroundcoverBatch { model: group.model.clone(), casting },
+                    // Grass casts into the sun's maps only: lamp shadow views never take it (its ring
+                    // follows the player; local-light maps leave grass to contact shadows; F3, BG-72).
+                    NotLampShadowCaster,
                 ));
                 if !casting {
                     entity.insert(NotShadowCaster);

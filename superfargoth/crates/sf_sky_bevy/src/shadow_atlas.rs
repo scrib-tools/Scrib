@@ -53,6 +53,10 @@ pub(crate) fn add(app: &mut App) {
     bind(app, &policy::STATIC_SIZE_PX, |a, v| a.config.static_size_px = v);
     bind(app, &policy::LIVE_SIZE_PX, |a, v| a.config.live_size_px = v);
     bind(app, &policy::GUARD_TEXELS, |a, v| a.config.guard_texels = v);
+    bind(app, &policy::SCREEN_TIERS, |a, v| a.config.screen_tiers = v);
+    bind(app, &policy::TEXELS_PER_PIXEL, |a, v| a.config.texels_per_pixel = v);
+    bind(app, &policy::MAX_TILE_PX, |a, v| a.config.max_tile_px = v);
+    bind(app, &policy::PCF_REF_TILE_PX, |a, v| a.config.pcf_ref_tile_px = v);
     bind(app, &policy::TIER_512_M, |a, v| a.config.tier_512_m = v);
     bind(app, &policy::TIER_256_M, |a, v| a.config.tier_256_m = v);
     bind(app, &policy::TIER_HYSTERESIS, |a, v| a.config.tier_hysteresis = v);
@@ -60,6 +64,11 @@ pub(crate) fn add(app: &mut App) {
     bind(app, &policy::MAX_LAMPS, |a, v| a.config.max_lamps = v);
     bind(app, &policy::HANDOVER_SPARES, |a, v| a.config.handover_spares = v);
     bind(app, &policy::SOFT_PCF_RADIUS, |a, v| a.config.soft_pcf_radius = v);
+    bind(app, &policy::TEXEL_BIAS, |a, v| a.config.texel_bias = v);
+    bind(app, &policy::DEPTH_BIAS_TEXELS, |a, v| a.config.depth_bias_texels = v);
+    bind(app, &policy::SLOPE_BIAS, |a, v| a.config.slope_bias = v);
+    bind(app, &policy::SLOPE_BIAS_MAX_TEXELS, |a, v| a.config.slope_bias_max_texels = v);
+    bind(app, &policy::NEAR_M, |a, v| a.config.near_m = v);
     let _contact = app
         .add_tunable(&policy::CONTACT_MAX)
         .bind_resource(|b: &mut PointShadowBudget, v| b.contact_max = v as usize);
@@ -103,7 +112,12 @@ fn sync_atlas_render_config(
         live_size: u32::from(atlas.config.clamped_live_size()),
         guard_texels: atlas.config.guard_texels,
         soft_pcf_radius: atlas.config.soft_pcf_radius,
+        // Each tile's radius is `soft_pcf_radius` scaled by its size over this (F4); 0: as is.
+        pcf_ref_tile_px: if atlas.config.screen_tiers { atlas.config.pcf_ref_tile_px } else { 0 },
         max_lamps: atlas.config.max_lamps + atlas.config.handover_spares,
+        depth_bias_texels: atlas.config.tile_bias().0,
+        slope_bias: atlas.config.tile_bias().1,
+        slope_bias_max_texels: atlas.config.tile_bias().2,
     };
     render_cfg.set_if_neq(desired);
 }
@@ -118,6 +132,12 @@ pub(crate) fn publish_atlas_gauges(counters: &DiagCounters, s: &LampShadowAtlasS
         ("empty_faces", s.atlas.empty_faces),
         ("alloc_failures", s.atlas.alloc_failures),
         ("resizes", s.atlas.resizes),
+        ("upgrade_failures", s.atlas.upgrade_failures),
+        ("step_downs", s.atlas.step_downs),
+        ("lamps_128", s.atlas.lamps_by_tier[0]),
+        ("lamps_256", s.atlas.lamps_by_tier[1]),
+        ("lamps_512", s.atlas.lamps_by_tier[2]),
+        ("lamps_1024", s.atlas.lamps_by_tier[3]),
         ("views", s.views),
         ("moving_lamps", s.moving_lamps),
         ("movers", s.movers),

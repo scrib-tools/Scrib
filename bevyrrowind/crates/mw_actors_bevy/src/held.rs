@@ -285,6 +285,11 @@ fn light_held_slots(
         if let Some(carrier) = parents.iter_ancestors(entity).find(|a| carriers.contains(*a)) {
             e.insert(HeldTorchOf(carrier));
         }
+        // The held prop (the slot's parent, holding the torch's meshes) casts nothing into its own
+        // light's shadow (F8, `shadow.lamp.bias.texel`): its head around the flame would stripe.
+        if let Ok(prop) = parents.get(entity) {
+            e.insert(sf_sky_bevy::LampFixture(prop.parent()));
+        }
         let entity = e.id();
         if info.animation != LightAnimation::Steady {
             e.insert((

@@ -51,6 +51,8 @@ sf_calendar = { workspace = true, features = ["bevy"] }
 # The game clock resource (`GameClock`, clock.md).
 sf_ids = { workspace = true, features = ["bevy"] }
 sf_sky.workspace = true
+# `big_space` grids (re-exported): the lamp cache removes floating-origin shifts from lamp moves (F2).
+sf_world_bevy.workspace = true
 # Tunable declarations (`def!`) of the point-shadow budget's contrast gate.
 sf_tunables.workspace = true
 # Registers and binds the lamp shadow tunables (`shadow.lamp.face_cull.margin_deg`, CW-3b).

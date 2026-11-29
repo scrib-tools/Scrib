@@ -34,6 +34,7 @@ pub mod quality;
 pub mod shadow_atlas;
 mod shadow_budget;
 mod sun_gate;
+mod sun_step;
 pub mod sun_view;
 mod upscale;
 
@@ -79,10 +80,10 @@ use sf_sky::{MediumScales, RenderPath, SkyClock, SkyLight, SkySettings, SkyState
 use sf_tunables::{Def, Group, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
-pub use cascade_hold::{CascadeHoldStats, HeldSunCascades, SunCascadeHold};
+pub use cascade_hold::{bind_tunables as bind_cascade_hold_tunables, CascadeHoldStats, HeldSunCascades, SunCascadeHold};
 pub use cascades::{cascade_texel_sizes, CascadeSplits};
 pub use path::{GiActive, GiEnabled, GiSkipEmissive, NoRayTracing, RayTracingMesh, RayTracingSupport, RenderPathCamera};
-pub use lamp_cache::CarriedLight;
+pub use lamp_cache::{CarriedLight, LampCaptureWarmup, LampCapturesPending, LampFixture, SpawnShadowBias};
 pub use proxy::{LightProxy, NoLightProxy, PointLightProxy};
 pub use shadow_budget::{
     importance as shadow_importance, pick_shadowed, BudgetedShadow, PointShadowBudget, PointShadowPlugin,
@@ -95,6 +96,7 @@ pub use env_refresh::EnvMapRefresh;
 pub use quality::{ShadowQualityPlugin, SunShadowQuality, ViewPrepassBase, ViewQuality, ViewQualityCamera, ViewQualityParam};
 pub use shadow_atlas::{LampShadowAtlas, LampShadowAtlasReports, LampShadowAtlasStats};
 pub use sun_gate::{ShadowGateState, SunLightOcclusion, SunShadowGateStats, SunShadowGating};
+pub use sun_step::{SunDirectionStepping, bind_tunables as bind_sun_step_tunables};
 
 /// The sky's settings (orbit, atmosphere, curves). Change at will; the
 /// atmosphere medium is rebuilt when its description changes.
@@ -394,6 +396,7 @@ impl Plugin for SkyPlugin {
             );
         cascade_hold::build(app);
         sun_gate::build(app);
+        sun_step::build(app);
         night::build(app);
         env_refresh::build(app);
         path::build(app);
@@ -728,13 +731,11 @@ fn light_transform(direction: Vec3) -> Transform {
 #[expect(clippy::float_cmp, reason = "exact: only skips redundant writes")]
 fn write_light(
     light: &mut DirectionalLight,
-    transform: &mut Transform,
     sky: &SkyLight,
     shader_applies_transmittance: bool,
     active: bool,
     gated_off: bool,
 ) {
-    *transform = light_transform(sky.direction);
     let (tint, illuminance) = if !active {
         (Vec3::ONE, 0.0)
     } else if shader_applies_transmittance {
@@ -779,10 +780,10 @@ type GateInputs<'w> = (
 );
 
 fn apply_lights(
-    sky: Res<CurrentSky>,
-    path: Res<ActiveRenderPath>,
+    (sky, path): (Res<CurrentSky>, Res<ActiveRenderPath>),
     sky_cameras: Query<(), With<SkyCamera>>,
     (gating, occlusion, options, time, mut stats): GateInputs,
+    (stepping, mut held): (Res<SunDirectionStepping>, Local<sun_step::HeldDirections>),
     mut suns: Query<LightItem, (With<SunLight>, Without<MoonLight>)>,
     mut moons: Query<LightItem, (With<MoonLight>, Without<SunLight>)>,
     mut commands: Commands,
@@ -801,22 +802,30 @@ fn apply_lights(
         (0.0, 0.0)
     };
     let dt = time.delta_secs();
+    let step = stepping.0.step_radians();
     let mut next = SunShadowGateStats { sun_contrast, moon_contrast, ..SunShadowGateStats::default() };
     for (entity, mut light, mut transform, state, fade) in &mut suns {
         let base = active && sky.0.sun.casts_shadows && raster;
         let (gated_off, strength) = sun_gate::gate_light(&gate, (base, sun_contrast), dt, (entity, state, fade), &mut commands);
         next.sun_strength = strength;
-        write_light(&mut light, &mut transform, &sky.0.sun, raster, active, gated_off);
+        let direction = held.update(entity, sky.0.sun.direction, step);
+        // BG-2: the stepped direction (`sun_step`): the shadow basis holds between steps.
+        transform.set_if_neq(light_transform(direction));
+        write_light(&mut light, &sky.0.sun, raster, active, gated_off);
     }
     for (entity, mut light, mut transform, state, fade) in &mut moons {
         let base = active && sky.0.moon.casts_shadows && raster;
         let (gated_off, strength) = sun_gate::gate_light(&gate, (base, moon_contrast), dt, (entity, state, fade), &mut commands);
         next.moon_strength = strength;
-        write_light(&mut light, &mut transform, &sky.0.moon, raster, active, gated_off);
+        let direction = held.update(entity, sky.0.moon.direction, step);
+        // BG-2: the stepped direction (`sun_step`): the shadow basis holds between steps.
+        transform.set_if_neq(light_transform(direction));
+        write_light(&mut light, &sky.0.moon, raster, active, gated_off);
     }
     if !gate.enabled {
         next = SunShadowGateStats::default();
     }
+    held.retain(|e| suns.contains(e) || moons.contains(e));
     stats.set_if_neq(next);
 }
 

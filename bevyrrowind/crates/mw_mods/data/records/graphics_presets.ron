@@ -41,41 +41,44 @@
     },
   )),
 
-  // Shadows: the lamp budget High = 8 cached lamps at 512² (perf.md "Shadows v2"); contact shadows
+  // Shadows: the lamp count is the cap under the lamp atlas, sized with it (shadow fix F4: 16 in a
+  // 4096 atlas on Medium, 48 in an 8192 one on High and Ultra; none and a 1024 atlas below; was
+  // 8 cached lamps at 512² on High, perf.md "Shadows v2", which the atlas ignored); contact shadows
   // off on Low (it costs the depth + motion-vector prepass), 0.3 m = Bevy's default (SH-14), on the
   // lamps on High and Ultra (owner 2026-11-01, SH-16); sun cascades a PSSM practical split (ledger
-  // shadows 2026-10-19, presets cut to 160-280 m); PCSS on High and Ultra (shadows F5);
+  // shadows 2026-10-19, presets cut to 160-280 m; F5's λ 0.92 on High and Ultra reverted 2026-11-29, owner SH-39:
+  // worse from afar); PCSS on High and Ultra (shadows F5);
   // Hardware2x2 on Low, else temporal under TAA/DLSS (SH-12).
   define(kind: "sf.tunable_preset", id: "sg.shadows", value: (
     driver: "sg.shadows",
     source: "measured: docs/ledger/shadows.md 2026-10-19 (cascades), owner 2026-11-01 (lamp contact), SH-12/SH-14/SH-16",
     levels: {
       "extremely_low": {
-        "shadow.lamp.count": 0, "shadow.lamp.map_size_px": 256, "shadow.lamp.contact": false,
+        "shadow.lamp.count": 0, "shadow.lamp.map_size_px": 256, "shadow.lamp.contact": false, "shadow.lamp.atlas.static_size_px": 1024,
         "shadow.contact": false, "shadow.contact.steps": 8, "shadow.contact.thickness_m": 0.1, "shadow.contact.length_m": 0.3,
         "shadow.sun.cascades": 1, "shadow.sun.distance_m": 120.0, "shadow.sun.split_lambda": 0.82, "shadow.sun.overlap": 0.15,
         "shadow.sun.soft": false, "shadow.sun.soft_size_texels": 10.0, "shadow.filter": "hardware",
       },
       "low": {
-        "shadow.lamp.count": 0, "shadow.lamp.map_size_px": 512, "shadow.lamp.contact": false,
+        "shadow.lamp.count": 0, "shadow.lamp.map_size_px": 512, "shadow.lamp.contact": false, "shadow.lamp.atlas.static_size_px": 1024,
         "shadow.contact": false, "shadow.contact.steps": 8, "shadow.contact.thickness_m": 0.1, "shadow.contact.length_m": 0.3,
         "shadow.sun.cascades": 3, "shadow.sun.distance_m": 160.0, "shadow.sun.split_lambda": 0.82, "shadow.sun.overlap": 0.15,
         "shadow.sun.soft": false, "shadow.sun.soft_size_texels": 10.0, "shadow.filter": "hardware",
       },
       "medium": {
-        "shadow.lamp.count": 6, "shadow.lamp.map_size_px": 512, "shadow.lamp.contact": false,
+        "shadow.lamp.count": 16, "shadow.lamp.map_size_px": 512, "shadow.lamp.contact": false, "shadow.lamp.atlas.static_size_px": 4096,
         "shadow.contact": true, "shadow.contact.steps": 8, "shadow.contact.thickness_m": 0.1, "shadow.contact.length_m": 0.3,
         "shadow.sun.cascades": 3, "shadow.sun.distance_m": 190.0, "shadow.sun.split_lambda": 0.8, "shadow.sun.overlap": 0.15,
         "shadow.sun.soft": false, "shadow.sun.soft_size_texels": 10.0, "shadow.filter": "auto",
       },
       "high": {
-        "shadow.lamp.count": 8, "shadow.lamp.map_size_px": 512, "shadow.lamp.contact": true,
+        "shadow.lamp.count": 48, "shadow.lamp.map_size_px": 512, "shadow.lamp.contact": true, "shadow.lamp.atlas.static_size_px": 8192,
         "shadow.contact": true, "shadow.contact.steps": 16, "shadow.contact.thickness_m": 0.1, "shadow.contact.length_m": 0.3,
         "shadow.sun.cascades": 3, "shadow.sun.distance_m": 205.0, "shadow.sun.split_lambda": 0.8, "shadow.sun.overlap": 0.16,
         "shadow.sun.soft": true, "shadow.sun.soft_size_texels": 10.0, "shadow.filter": "auto",
       },
       "ultra": {
-        "shadow.lamp.count": 12, "shadow.lamp.map_size_px": 1024, "shadow.lamp.contact": true,
+        "shadow.lamp.count": 48, "shadow.lamp.map_size_px": 1024, "shadow.lamp.contact": true, "shadow.lamp.atlas.static_size_px": 8192,
         "shadow.contact": true, "shadow.contact.steps": 16, "shadow.contact.thickness_m": 0.1, "shadow.contact.length_m": 0.3,
         "shadow.sun.cascades": 4, "shadow.sun.distance_m": 280.0, "shadow.sun.split_lambda": 0.85, "shadow.sun.overlap": 0.2,
         "shadow.sun.soft": true, "shadow.sun.soft_size_texels": 10.0, "shadow.filter": "auto",
@@ -90,6 +93,24 @@
         "shadow.filter": "industry: UE sg.ShadowQuality 0 (r.ShadowQuality 1, hardware PCF only); Bevy ShadowFilteringMethod::Hardware2x2",
         "shadow.contact": "industry: UE sg.ShadowQuality 0 (r.ContactShadows 0); Low already off",
         "shadow.sun.soft": "industry: UE sg.ShadowQuality 0 (no PCSS); Low already off",
+        "shadow.lamp.atlas.static_size_px": "guess: no lamp shadows at count 0, so the smallest lamp atlas (4 MB)",
+      },
+      "low": {
+        "shadow.lamp.atlas.static_size_px": "guess: no lamp shadows at count 0, so the smallest lamp atlas (4 MB)",
+      },
+      "medium": {
+        "shadow.lamp.count": "industry: a fixed shadow-map count per platform (Cyberpunk, research shadows-sota 2026-11-29 2.2); 16 lamps at screen tiers fit the 4096 atlas (HDRP and Godot default 4096 atlases)",
+        "shadow.lamp.atlas.static_size_px": "industry: HDRP and Godot default local-light atlas 4096 (Shadows-in-HDRP; Godot lights_and_shadows)",
+      },
+      "high": {
+        "shadow.lamp.count": "owner 2026-11-05 + measured: unshadowed lamps keep full reach and leak (lit look over short reach), so High shadows as many as the atlas holds; 16 vs 48 lamps no ms difference (ledger shadows 2026-11-22); Godot's default atlas holds 88 slots, 44 omni lights",
+        "shadow.sun.split_lambda": "owner 2026-11-29 (SH-39, High): the F5 arm 0.92 (cascade 0 to 10.9 m, texels 1.27 / 4.98 / 23.6 cm) looked a bit worse than 0.8 (2.15 / 6.40 / 23.6), especially from afar: 0.8 kept; a finer near cascade must not coarsen cascade 1 (more resolution or a 4th cascade, to measure)",
+        "shadow.lamp.atlas.static_size_px": "guess: near lamps at 1024 (6 M texels per lamp) plus the rest at 128-512 for 48 lamps need ~25-35 M texels, over 4096^2 (16.8 M); 8192^2 Depth32Float is 256 MB (shadow fix F4)",
+      },
+      "ultra": {
+        "shadow.lamp.count": "as High: the atlas cap (shadow.lamp.atlas.max_lamps 48)",
+        "shadow.lamp.atlas.static_size_px": "as High",
+        "shadow.sun.split_lambda": "as High (owner 2026-11-29, SH-39): F5's 0.92 reverted, 0.85 kept",
       },
     },
   )),

@@ -29,8 +29,43 @@
 //! [`fit_cascade`] is a port of Bevy 0.20.0's `calculate_cascade`
 //! (`bevy_light/src/cascade.rs`, tag v0.20.0, MIT OR Apache-2.0) with the pad
 //! added; with `pad == 0` it returns Bevy's fit exactly.
+//!
+//! Moving casters (shadow fix F7, BG-78): a held map shows a mover where it
+//! stood at the last draw, so an animated or moving caster in a held cascade
+//! stepped at the redraw rate (every `max_age` frames). With
+//! [`CascadeHoldConfig::movers`] a held cascade whose texel is at most
+//! [`CascadeHoldConfig::mover_max_texel_m`] is redrawn on every frame a mover
+//! can shadow its slice ([`movers_shadow_slice`], [`Redraw::Mover`]). This is
+//! UE's Virtual Shadow Map rule at cascade granularity: "Geometry that casts
+//! shadows moving ... will invalidate any pages that overlap its bounding box
+//! from the light's perspective", and skeletal animation "always invalidates
+//! cached pages every frame" (dev.epicgames.com/documentation/en-us/
+//! unreal-engine/virtual-shadow-maps-in-unreal-engine, read 2026-11-29).
+//! Coarser cascades keep the reduced rate: a mover's step there stays under
+//! about a texel.
 
 use glam::{Mat4, Quat, Vec3, Vec3A, Vec4};
+use sf_tunables::{AnyDef, Def, Group, Source, Unit, def};
+
+/// `shadow.sun.hold.movers` (F7, BG-78): a moving or animated caster that can shadow a held
+/// cascade's slice redraws it that frame ([`CascadeHoldConfig::movers`]).
+pub const MOVERS: Def<bool> = def!(bool "shadow.sun.hold.movers" = false)
+    .help("Redraw a held sun cascade on every frame a moving or animated shadow caster can shadow its slice (off: movers step at the hold's redraw rate)")
+    .source(Source::Owner("2026-11-29 SH-42: no visible difference from the old hold, so off until a perf ab shows the redraw is free (on = UE VSM's rule: moving casters invalidate the pages under their bounds)"))
+    .group(Group::Shadows);
+
+/// `shadow.sun.hold.mover_texel_m` (F7): the coarsest held cascade (texel size) movers redraw.
+/// 0.10 m: High's cascade 1 (5.0 cm) yes, its cascade 2 (23.6 cm) no. A 3 m/s limb at 60 fps moves
+/// 20 cm over a 4-frame hold, ~4 cascade-1 texels but under one cascade-2 texel.
+pub const MOVER_TEXEL: Def<f32> = def!(float "shadow.sun.hold.mover_texel_m" = 0.10)
+    .range(0.0, 10.0)
+    .unit(Unit::Meters)
+    .help("Movers redraw held sun cascades whose texel is at most this; coarser ones keep the hold's rate")
+    .source(Source::Guess)
+    .group(Group::Shadows);
+
+/// This module's tunables.
+pub const TUNABLES: &[&dyn AnyDef] = &[&MOVERS, &MOVER_TEXEL];
 
 /// When a far sun cascade keeps last frame's fit and shadow map.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,11 +84,24 @@ pub struct CascadeHoldConfig {
     /// so a far cascade redraws at least once every `max_age` frames.
     /// 0 or 1 never holds.
     pub max_age: u32,
+    /// A mover that can shadow a held cascade's slice redraws it ([`MOVERS`]).
+    pub movers: bool,
+    /// The coarsest cascade texel, meters, that movers redraw ([`MOVER_TEXEL`]).
+    pub mover_max_texel_m: f32,
 }
 
 impl Default for CascadeHoldConfig {
     fn default() -> Self {
-        Self { enabled: true, hold_from: 1, move_threshold: 4.0, turn_threshold_deg: 3.0, sun_threshold_deg: 0.1, max_age: 4 }
+        Self {
+            enabled: true,
+            hold_from: 1,
+            move_threshold: 4.0,
+            turn_threshold_deg: 3.0,
+            sun_threshold_deg: 0.1,
+            max_age: 4,
+            movers: MOVERS.default_value(),
+            mover_max_texel_m: MOVER_TEXEL.default_value(),
+        }
     }
 }
 
@@ -90,6 +138,9 @@ pub struct HoldView {
     pub world_from_view: Mat4,
     /// The light's rotation.
     pub light_rotation: Quat,
+    /// A moving or animated caster can shadow this cascade's slice this frame
+    /// ([`movers_shadow_slice`]).
+    pub movers: bool,
 }
 
 impl HoldView {
@@ -139,6 +190,8 @@ pub enum Redraw {
     Turned,
     /// The light turned the sun threshold.
     SunMoved,
+    /// A moving or animated caster can shadow the slice (F7).
+    Mover,
     /// The map reached the max age.
     MaxAge,
     /// The view slice left the held box.
@@ -147,8 +200,8 @@ pub enum Redraw {
 
 impl Redraw {
     /// Every reason, in [`decide`]'s order.
-    pub const ALL: [Self; 7] =
-        [Self::First, Self::Changed, Self::Moved, Self::Turned, Self::SunMoved, Self::MaxAge, Self::Uncovered];
+    pub const ALL: [Self; 8] =
+        [Self::First, Self::Changed, Self::Moved, Self::Turned, Self::SunMoved, Self::Mover, Self::MaxAge, Self::Uncovered];
 
     /// Index into [`Self::ALL`].
     #[must_use]
@@ -189,6 +242,9 @@ pub fn decide(config: &CascadeHoldConfig, prev: Option<&HoldCapture>, view: &Hol
     if rotation_angle(prev.view.light_rotation, view.light_rotation) >= config.sun_threshold_deg.to_radians() {
         return HoldDecision::Redraw(Redraw::SunMoved);
     }
+    if config.movers && view.movers && prev.fit.texel_size <= config.mover_max_texel_m {
+        return HoldDecision::Redraw(Redraw::Mover);
+    }
     if prev.age.saturating_add(1) >= config.max_age {
         return HoldDecision::Redraw(Redraw::MaxAge);
     }
@@ -224,6 +280,40 @@ pub fn step(config: &CascadeHoldConfig, state: &mut Option<HoldCapture>, view: &
 pub fn hold_pad(config: &CascadeHoldConfig, corners: &[Vec3A; 8]) -> f32 {
     let reach = corners.iter().map(|c| c.length()).fold(0.0, f32::max);
     config.move_threshold.max(0.0) + reach * config.turn_threshold_deg.max(0.0).to_radians()
+}
+
+/// A moving or animated shadow caster this frame: its world-space bounding sphere.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MoverSphere {
+    /// Centre, meters.
+    pub center: Vec3,
+    /// Radius, meters.
+    pub radius: f32,
+}
+
+/// Whether any of `movers` can shadow the view slice `corners` (camera space, placed by
+/// `world_from_view`) under a light turned `light_rotation`: seen from the light, its sphere
+/// overlaps the slice's footprint (the light-space box of the slice corners, UE's "pages that
+/// overlap its bounding box from the light's perspective") and is not wholly farther from the
+/// light than the whole slice (light space looks down -Z: nearer the light is larger `z`).
+#[must_use]
+pub fn movers_shadow_slice(world_from_view: Mat4, light_rotation: Quat, corners: &[Vec3A; 8], movers: &[MoverSphere]) -> bool {
+    if movers.is_empty() {
+        return false;
+    }
+    let light_from_world = Mat4::from_quat(light_rotation.inverse());
+    let mut min = Vec3::splat(f32::MAX);
+    let mut max = Vec3::splat(f32::MIN);
+    for corner in world_corners(world_from_view, corners) {
+        let p = light_from_world.transform_point3(corner);
+        min = min.min(p);
+        max = max.max(p);
+    }
+    movers.iter().any(|m| {
+        let c = light_from_world.transform_point3(m.center);
+        let r = m.radius.max(0.0);
+        c.x + r >= min.x && c.x - r <= max.x && c.y + r >= min.y && c.y - r <= max.y && c.z + r >= min.z
+    })
 }
 
 /// The slice corners in world space.

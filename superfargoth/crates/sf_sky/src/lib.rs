@@ -17,6 +17,7 @@
 //!   switch and the emissive-proxy conversion for punctual lights.
 //! - [`cascade_hold`]: the far sun-cascade hold (decision and padded fit).
 //! - [`sun_gate`]: sun/moon cascades by the direct light's visible contribution (CW-8).
+//! - [`sun_step`]: the sun and moon light directions turn in discrete steps (stable shadow maps, BG-2).
 //! - [`lamp_cache`]: the static lamp shadow cache policy (face states, capture queue, store
 //!   pool, mover rate tiers; `docs/specs/lamp-shadow-cache.md`).
 //! - [`shadow_atlas`]: the 2D shadow atlas buddy allocator, resolution-tier policy, guard-band
@@ -34,6 +35,7 @@ mod night;
 pub mod shadow_atlas;
 mod sky;
 pub mod sun_gate;
+pub mod sun_step;
 mod weather;
 
 #[cfg(test)]

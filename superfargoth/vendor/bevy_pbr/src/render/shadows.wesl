@@ -6,6 +6,7 @@ import package::render::{
         sample_shadow_map_hardware, // superfargoth patch (own: lamp shadow filter)
         sample_shadow_map, sample_shadow_map_pcss, sample_shadow_map_directional_pcss,
         random_rotation_matrix, // superfargoth patch (own, CW-13b: 2D point shadow atlas soft PCF)
+        anchored_rotation_matrix, // superfargoth patch (own, shadow fix F6: DLSS-stable kernels)
     }
 };
 
@@ -80,7 +81,7 @@ fn sample_point_shadow_atlas(light_id: u32, frag_ls: vec3<f32>, depth: f32) -> f
         return 1.0;
     }
     let tile_px = max(f32((tile.flags_and_size >> 2u) & 0x7FFu), 1.0);
-    let inv_guard_tan = f32(tile.flags_and_size >> 16u) * (1.0 / 65535.0);
+    let inv_guard_tan = f32(tile.flags_and_size >> 17u) * (1.0 / 32767.0);
     let tile_uv = proj.xy * inv_guard_tan * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5, 0.5);
     let half_texel = 0.5 * tile.uv_scale / tile_px;
     let uv_min = tile.uv_offset + vec2<f32>(half_texel);
@@ -108,8 +109,8 @@ fn sample_point_shadow_atlas_filtered(
         return 1.0;
     }
     let tile_px = max(f32((tile.flags_and_size >> 2u) & 0x7FFu), 1.0);
-    let pcf_radius_px = f32((tile.flags_and_size >> 13u) & 7u) * 0.25;
-    let inv_guard_tan = f32(tile.flags_and_size >> 16u) * (1.0 / 65535.0);
+    let pcf_radius_px = f32((tile.flags_and_size >> 13u) & 15u) * 0.25;
+    let inv_guard_tan = f32(tile.flags_and_size >> 17u) * (1.0 / 32767.0);
     let tile_uv = proj.xy * inv_guard_tan * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5, 0.5);
     let texel_uv = tile.uv_scale / tile_px;
     let half_texel = 0.5 * texel_uv;
@@ -122,12 +123,14 @@ fn sample_point_shadow_atlas_filtered(
     }
 
     // 4-tap IGN-rotated RGSS Poisson disk clamped strictly inside this tile's texel rect.
-    // Temporal rotation under TAA/DLSS resolves into a smooth 16+ tap penumbra; static IGN
-    // rotation under MSAA/Gaussian avoids shimmer while smoothing 256²/128² tile edges.
+    // The temporal filter rotates it per frame (stock IGN seed). Otherwise (shadow fix F6, BG-77)
+    // the rotation is anchored to the tile's texel under the receiver: fixed while the lamp stands
+    // still, the same in every frame and while the camera moves (was a screen-space IGN that slid
+    // over the walls with the camera).
     @if(SHADOW_FILTER_METHOD_TEMPORAL)
     let rot = random_rotation_matrix(frag_coord_xy, true);
     @else
-    let rot = random_rotation_matrix(frag_coord_xy, false);
+    let rot = anchored_rotation_matrix(tile_uv * tile_px);
 
     let radius_uv = pcf_radius_px * texel_uv;
     let o0 = (rot * vec2<f32>(-0.35, -0.85)) * radius_uv;
@@ -171,15 +174,32 @@ fn fetch_point_shadow(
         let raw_proj = point_shadow_atlas_project(-surface_to_light);
         let raw_tile_index = light_id * 6u + u32(raw_proj.w);
         var raw_tile_px = 256.0;
+        // superfargoth patch (own, shadow fix F8, BG-79): the tile's bias terms, in its texels.
+        var tile_tan = 1.0;
+        var pcf_radius_px = 0.0;
+        var texel_bias = vec3<f32>(0.0);
         if (raw_tile_index < arrayLength(&view_bindings::point_shadow_atlas_tiles)) {
             let raw_tile = view_bindings::point_shadow_atlas_tiles[raw_tile_index];
             if ((raw_tile.flags_and_size & 3u) != 0u) {
                 raw_tile_px = max(f32((raw_tile.flags_and_size >> 2u) & 0x7FFu), 1.0);
+                tile_tan = 32767.0 / max(f32(raw_tile.flags_and_size >> 17u), 1.0);
+                pcf_radius_px = f32((raw_tile.flags_and_size >> 13u) & 15u) * 0.25;
+                texel_bias = vec3<f32>(raw_tile.depth_bias_texels, raw_tile.slope_bias, raw_tile.slope_bias_max_texels);
             }
         }
         // `shadow_normal_bias` carries `raw_bias * 2.0` under POINT_SHADOW_ATLAS; divide by `tile_px`.
         let normal_offset = ((*light).shadow_normal_bias / raw_tile_px) * distance_to_light * surface_normal.xyz;
-        let depth_offset = (*light).shadow_depth_bias * normalize(surface_to_light.xyz);
+        // Depth bias: the light's own (meters) plus, in texels of this tile at the receiver's
+        // distance, a constant and a receiver slope term (tan of the angle to the light times the
+        // texels one lookup spans: half a texel plus the PCF radius), capped. The texel's world
+        // size grows with distance, so the bias keeps its size in texels on every tier (F4's
+        // 128..1024) instead of a fixed 8 cm that hides contact shadows on large tiles.
+        let light_dir = normalize(surface_to_light.xyz);
+        let texel_ws = 2.0 * tile_tan * distance_to_light / raw_tile_px;
+        let n_dot_l = clamp(dot(surface_normal.xyz, light_dir), 1e-3, 1.0);
+        let tan_theta = sqrt(max(1.0 - n_dot_l * n_dot_l, 0.0)) / n_dot_l;
+        let slope_texels = min(texel_bias.y * tan_theta * (0.5 + pcf_radius_px), texel_bias.z);
+        let depth_offset = ((*light).shadow_depth_bias + (texel_bias.x + slope_texels) * texel_ws) * light_dir;
         let offset_position = frag_position.xyz + normal_offset + depth_offset;
         let frag_ls = offset_position.xyz - (*light).position_radius.xyz;
         let abs_position_ls = abs(frag_ls);

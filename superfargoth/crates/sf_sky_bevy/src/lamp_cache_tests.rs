@@ -11,12 +11,19 @@ use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::{CubemapVisibleEntities, InheritedVisibility, ViewVisibility, VisibilitySystems};
 use bevy_ecs::prelude::*;
 use bevy_light::{PointLight, SimulationLightSystems};
-use bevy_math::Vec3;
+use bevy_math::{IVec3, Vec3};
 use bevy_mesh::Mesh3d;
-use bevy_pbr::{CachedPointShadowMap, CachedPointShadowReport, PointShadowCacheStore, point_shadow_view_faces};
-use bevy_transform::components::GlobalTransform;
+use bevy_pbr::{
+    AtlasPointShadowMap, AtlasPointShadowReport, CachedPointShadowMap, CachedPointShadowReport, PointShadowCacheStore,
+    point_shadow_view_faces,
+};
+use bevy_transform::components::{GlobalTransform, Transform};
 use sf_tunables::Type;
 use sf_tunables_bevy::Tunables;
+use sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins;
+use sf_world_bevy::big_space::prelude::{BigSpace, CellCoord, FloatingOrigin};
+use bevy_math::Vec4;
+use sf_world_bevy::{BatchedStaticCasters, CasterCell, IndexedCasterBatch, StaticCastersChanged, WorldspaceId, world_grid};
 
 use crate::lamp_cache::{LampCacheReports, LampCacheStats, LampShadowMobility};
 use crate::lamp_cache_render_tests::RenderExtract;
@@ -62,8 +69,16 @@ fn caster(app: &mut App, at: Vec3) -> Entity {
 /// A lamp (range 10 m) in a room with two statics, a viewer 5 m away, one budget slot, no fade
 /// time, 100 ms frames, the cache switched `on` or not.
 fn room(on: bool) -> Room {
+    room_in(on, false)
+}
+
+/// [`room`], with `big_space`'s grid propagation when `grids` ([`into_grid`]).
+fn room_in(on: bool, grids: bool) -> Room {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins).add_plugins(PointShadowPlugin);
+    if grids {
+        app.add_plugins(BigSpaceMinimalPlugins);
+    }
     app.finish();
     app.cleanup();
     app.insert_resource(PointShadowBudget { max: 1, fade_time: 0.0, ..PointShadowBudget::default() });
@@ -224,18 +239,327 @@ fn a_moved_lamp_takes_the_stock_path_until_still() {
     assert!(!room.light().shadow_maps_enabled);
 }
 
+/// The room's lamp, statics and camera under a `big_space` grid (a worldspace), placed by
+/// `CellCoord` + `Transform` (`big_space` writes their `GlobalTransform`), with a floating-origin
+/// proxy at the grid's cell 0. Returns the grid root and the proxy.
+fn into_grid(room: &mut Room, with_camera: bool) -> (Entity, Entity) {
+    let world = room.app.world_mut();
+    let grid = world.spawn((BigSpace::default(), world_grid(), GlobalTransform::default())).id();
+    let origin = world.spawn((CellCoord::default(), Transform::IDENTITY, FloatingOrigin, ChildOf(grid))).id();
+    let mut members = vec![room.lamp, room.statics[0], room.statics[1]];
+    if with_camera {
+        members.push(room.camera);
+    }
+    for e in members {
+        let at = world.get::<GlobalTransform>(e).expect("placed").translation();
+        world.entity_mut(e).insert((CellCoord::default(), Transform::from_translation(at), ChildOf(grid)));
+    }
+    (grid, origin)
+}
+
+/// Moves a floating-origin proxy by whole cells: its grid rebases every `GlobalTransform` in it.
+fn move_origin(room: &mut Room, origin: Entity, by: IVec3) {
+    let mut cell = room.app.world_mut().get_mut::<CellCoord>(origin).expect("proxy");
+    cell.x += by.x;
+    cell.y += by.y;
+    cell.z += by.z;
+}
+
+/// The floating origin moves 32 cells (8192 m) in the lamp's grid: every render-space position
+/// in it jumps alike. F2: the lamp's own move test removes its grid's shift.
 #[test]
 fn an_origin_shift_changes_nothing() {
-    let mut room = room(true);
+    let mut room = room_in(true, true);
+    let (_, origin) = into_grid(&mut room, true);
     room.run(6);
+    assert!(room.cached().is_some() && room.ready(), "cached and captured");
+    let before = room.app.world().get::<GlobalTransform>(room.lamp).expect("lamp").translation();
     room.take_frames();
-    let shift = Vec3::new(8192.0, 0.0, -8192.0);
-    for e in [room.lamp, room.camera, room.statics[0], room.statics[1]] {
-        room.translate(e, shift);
-    }
+    move_origin(&mut room, origin, IVec3::new(32, 0, -32));
     room.run(30);
+    let after = room.app.world().get::<GlobalTransform>(room.lamp).expect("lamp").translation();
+    assert!((before - after - Vec3::new(8192.0, 0.0, -8192.0)).length() < 1e-3, "rebased: {before} -> {after}");
     assert!(room.cached().is_some(), "still cached");
     assert!(room.take_frames().iter().all(|&(view, draw, _)| view == 0 && draw == 0), "no recapture, no view");
+}
+
+/// A door into another worldspace and back (F3 check of F2): the viewer leaves the lamp's grid
+/// for another one, the left grid's floating-origin proxy moves (its cell jumps, so all of its
+/// `GlobalTransform`s do), the lamp keeps its slot while it fades out, then the viewer comes
+/// back. Shifts are per grid, so the left worldspace's lamp never counts as moved: no moving path,
+/// no recapture. With F2's active-worldspace shift it moved by three cells.
+#[test]
+fn a_worldspace_switch_moves_no_lamp_of_the_other_worldspace() {
+    let mut room = room_in(true, true);
+    room.app.insert_resource(PointShadowBudget { max: 1, fade_time: 10.0, ..PointShadowBudget::default() });
+    let (a, origin) = into_grid(&mut room, true);
+    let b = room.app.world_mut().spawn((BigSpace::default(), world_grid(), GlobalTransform::default())).id();
+    room.app.world_mut().spawn((CellCoord::default(), Transform::IDENTITY, FloatingOrigin, ChildOf(b)));
+    room.run(25); // fade 0.25 (10 s fade): still held through the 10 frames away
+    assert!(room.cached().is_some() && room.ready(), "cached and captured");
+    room.take_frames();
+
+    // Through the door: the camera into grid B, A's origin proxy jumps three cells.
+    let camera = room.camera;
+    room.app.world_mut().entity_mut(camera).insert(ChildOf(b));
+    move_origin(&mut room, origin, IVec3::new(3, 0, 0));
+    for frame in 0..10 {
+        room.run(1);
+        assert!(room.cached().is_some(), "frame {frame}: the left worldspace's lamp left the cache");
+        assert!(room.fade() > 0.0, "frame {frame}: still held while it fades out");
+    }
+    // And back out: the camera into A again, the proxy back.
+    room.app.world_mut().entity_mut(camera).insert(ChildOf(a));
+    move_origin(&mut room, origin, IVec3::new(-3, 0, 0));
+    room.run(10);
+    assert!(room.cached().is_some(), "cached on return");
+    assert!(room.take_frames().iter().all(|&(view, draw, _)| view == 0 && draw == 0), "no recapture, no view");
+}
+
+/// A GPU instance batch (one entity, instances rewritten in place) in the room.
+fn batch(room: &mut Room) -> Entity {
+    use bevy_pbr::gpu_instance_batch::GpuBatchedMesh3d;
+    room.app
+        .world_mut()
+        .spawn((GpuBatchedMesh3d { mesh: bevy_asset::Handle::default(), max_capacity: 1, ranges: Vec::new() }, InheritedVisibility::VISIBLE))
+        .id()
+}
+
+/// Runs until the stand-in saw a capture (a face drawn without loading) and returns its faces.
+fn next_capture(room: &mut Room, frames: usize) -> Option<u8> {
+    room.take_frames();
+    for _ in 0..frames {
+        room.run(1);
+        if let Some(&(_, draw, load)) = room.take_frames().iter().find(|&&(_, draw, load)| draw & !load != 0) {
+            return Some(draw & !load);
+        }
+    }
+    None
+}
+
+/// BG-72 (F3): a streamed cell commits instances into a scene batch next to the lamp (one entity,
+/// rewritten in place: no transform, bounds or visibility change for the cache to see). Its
+/// producer's box (`StaticCastersChanged`) dirties the faces it meets, and only those, which
+/// recapture under the usual rate limit with the batch listed. Before, nothing recaptured.
+#[test]
+fn a_cell_commit_recaptures_only_the_faces_its_box_meets() {
+    let mut room = room(true);
+    let batch = batch(&mut room);
+    room.run(6);
+    assert!(room.cached().is_some() && room.ready(), "cached and captured");
+    room.take_frames();
+    // The cell's box, 2 m along +X (face 0) only.
+    room.app.world_mut().write_message(StaticCastersChanged { min: Vec3::new(1.5, -0.5, -0.5), max: Vec3::new(2.5, 0.5, 0.5) });
+    let captured = next_capture(&mut room, 30);
+    assert_eq!(captured, Some(0b1), "the +X face alone recaptures");
+    assert!(room.list(0).contains(&batch), "the batch is in the capture");
+    assert_eq!(next_capture(&mut room, 30), None, "clean after it");
+}
+
+/// BG-72 (F3): a cell streamed out releases its batch ranges below the lamp (-Y, face 3): its
+/// box recaptures that face, so the released instances' shadow (a ghost) is gone.
+#[test]
+fn a_cell_stream_out_recaptures_its_ghost_away() {
+    let mut room = room(true);
+    batch(&mut room);
+    room.run(6);
+    room.take_frames();
+    room.app.world_mut().write_message(StaticCastersChanged { min: Vec3::new(-0.5, -2.5, -0.5), max: Vec3::new(0.5, -1.5, 0.5) });
+    assert_eq!(next_capture(&mut room, 30), Some(0b1000), "the -Y face recaptures");
+    // A box out of the lamp's reach touches nothing.
+    room.app.world_mut().write_message(StaticCastersChanged { min: Vec3::splat(40.0), max: Vec3::splat(41.0) });
+    assert_eq!(next_capture(&mut room, 30), None, "out of reach: no recapture");
+}
+
+/// BG-72 (F3), groundcover: a batch marked `NotLampShadowCaster` (the grass casting ring, which
+/// follows the player) is never in a lamp's lists; an unmarked batch is.
+#[test]
+fn grass_batches_stay_out_of_lamp_shadows() {
+    let mut room = room(true);
+    let grass = batch(&mut room);
+    room.app.world_mut().entity_mut(grass).insert(sf_world_bevy::NotLampShadowCaster);
+    let scenery = batch(&mut room);
+    room.run(6);
+    assert!(room.ready());
+    for face in [0, 3] {
+        assert!(room.list(face).contains(&scenery) && !room.list(face).contains(&grass), "face {face}: {:?}", room.list(face));
+    }
+}
+
+/// BG-73 (F3): a door arrival's lamp counts as pending until its capture is confirmed, and the
+/// warm-up (at black) lifts the per-frame capture cap: all six faces in the first plan instead of
+/// `capture_faces_per_frame` (2) a frame.
+#[test]
+fn captures_pending_until_confirmed_and_the_warmup_lifts_the_cap() {
+    use bevy_ecs::system::SystemState;
+
+    use crate::lamp_cache::{LampCaptureWarmup, LampCapturesPending};
+
+    let count = |room: &mut Room| {
+        let mut state: SystemState<LampCapturesPending> = SystemState::new(room.app.world_mut());
+        state.get(room.app.world()).expect("valid").count(Vec3::ZERO, 50.0)
+    };
+    let six_faces = |room: &mut Room| {
+        for at in [Vec3::new(-3.0, 0.0, 0.0), Vec3::new(0.0, 3.0, 0.0), Vec3::new(0.0, 0.0, 3.0), Vec3::new(0.0, 0.0, -3.0)] {
+            caster(&mut room.app, at);
+        }
+    };
+    let mut room = room(true);
+    six_faces(&mut room);
+    room.run(1);
+    assert_eq!(count(&mut room), 1, "held, not captured yet");
+    let first = room.take_frames().iter().map(|&(_, draw, load)| draw & !load).find(|&d| d != 0);
+    assert_eq!(first.map(u8::count_ones), Some(2), "capped: two faces a frame");
+    room.run(6);
+    assert!(room.ready());
+    assert_eq!(count(&mut room), 0, "captured and confirmed: nothing pending");
+
+    let mut room = room_in(true, false);
+    six_faces(&mut room);
+    room.app.insert_resource(LampCaptureWarmup(true));
+    room.run(1);
+    let first = room.take_frames().iter().map(|&(_, draw, load)| draw & !load).find(|&d| d != 0);
+    assert_eq!(first, Some(0b11_1111), "warm-up: every face in the first plan");
+}
+
+/// BG-70 (F2): a lamp whose loose statics in reach are mostly its own lantern meshes (they move
+/// with it), plus a GPU instance batch, is carried 0.5 m. The old test voted over its non-batch
+/// statics (> half shifted relative to it): its two lantern meshes voted "still" against the one
+/// wall, the batch did not vote, and the old capture was sampled from the new place.
+#[test]
+fn a_lamp_moved_with_its_own_meshes_leaves_the_cache() {
+    use bevy_pbr::gpu_instance_batch::GpuBatchedMesh3d;
+
+    let mut room = room(true);
+    room.app.world_mut().despawn(room.statics[1]);
+    let lantern = [caster(&mut room.app, Vec3::new(0.0, 0.3, 0.0)), caster(&mut room.app, Vec3::new(0.0, -0.3, 0.0))];
+    room.app.world_mut().spawn((
+        GpuBatchedMesh3d { mesh: bevy_asset::Handle::default(), max_capacity: 1, ranges: Vec::new() },
+        InheritedVisibility::VISIBLE,
+    ));
+    room.run(6);
+    assert!(room.cached().is_some() && room.ready(), "cached and captured");
+    let lamp = room.lamp;
+    for e in [lamp, lantern[0], lantern[1]] {
+        room.translate(e, Vec3::new(0.5, 0.0, 0.0));
+    }
+    room.run(1);
+    assert!(room.cached().is_none(), "out of the cache the frame it moved");
+    assert!(room.light().shadow_maps_enabled, "drawn on the stock (moving) path");
+    room.take_frames();
+    room.run(14); // the settle time (1 s), the admission, its capture and confirmation
+    assert!(room.cached().is_some() && room.ready(), "cached again once still, at its new place");
+    assert!(room.take_frames().iter().any(|&(_, draw, load)| draw & !load != 0), "captured again");
+}
+
+/// Atlas mode at 120 fps with the stand-in confirming atlas captures (static draws).
+fn atlas_room() -> Room {
+    let mut room = room(true);
+    {
+        let mut tunables = room.app.world_mut().resource_mut::<Tunables>();
+        let id = tunables.id_of(&sf_sky::shadow_atlas::ENABLED).expect("registered");
+        tunables.set(id.untyped(), true.to_value()).expect("a bool");
+    }
+    room.app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_micros(8_333)));
+    room.app.add_systems(Last, confirm_atlas_captures);
+    room
+}
+
+/// The render world's atlas feedback: every static capture drawn is confirmed.
+fn confirm_atlas_captures(lamps: Query<(Entity, Ref<AtlasPointShadowMap>)>, mut reports: ResMut<crate::LampShadowAtlasReports>) {
+    for (lamp, map) in &lamps {
+        let confirmed = map.draw_faces & !map.draw_to_live;
+        if map.is_changed() && confirmed != 0 {
+            reports.0.push((lamp, AtlasPointShadowReport { plan: map.plan, confirmed, lost: false }));
+        }
+    }
+}
+
+fn atlas_map(room: &Room) -> Option<AtlasPointShadowMap> {
+    room.app.world().get::<AtlasPointShadowMap>(room.lamp).copied()
+}
+
+/// On the moving path: the Live Atlas only, nothing in the Static Atlas.
+fn on_moving_path(room: &Room) -> bool {
+    atlas_map(room).is_some_and(|a| a.static_rects == [None; 6] && a.draw_static_rects == [None; 6])
+}
+
+/// BG-71 (F2): an unmarked lamp carried slowly (0.5 mm per frame at 120 fps, 6 cm/s, turning every
+/// quarter second) after a first move. "Still" used to be judged frame to frame at 1 mm against
+/// one static (possibly the lantern's own mesh): it settled after 1 s while moving and was
+/// admitted as a static lamp at fade 0. Now the lamp's own displacement from where it last moved
+/// counts, so it stays on the moving path for as long as it moves.
+#[test]
+fn an_unmarked_lamp_carried_slowly_keeps_the_moving_path() {
+    const FRAMES: usize = 360;
+    const STEP_M: f32 = 5e-4;
+    const TURN_FRAMES: usize = 30;
+
+    let mut room = atlas_room();
+    let lantern = caster(&mut room.app, Vec3::new(0.0, 0.3, 0.0));
+    room.run(12);
+    assert!(atlas_map(&room).is_some_and(|a| a.draw_static_rects.iter().any(Option::is_some)), "a static lamp first");
+    let lamp = room.lamp;
+    for e in [lamp, lantern] {
+        room.translate(e, Vec3::new(0.5, 0.0, 0.0));
+    }
+    room.run(1);
+    assert!(on_moving_path(&room), "moved: the moving path at once: {:?}", atlas_map(&room));
+    for frame in 0..FRAMES {
+        let dir = if (frame / TURN_FRAMES).is_multiple_of(2) { 1.0 } else { -1.0 };
+        for e in [lamp, lantern] {
+            room.translate(e, Vec3::new(STEP_M * dir, 0.0, 0.0));
+        }
+        room.run(1);
+        assert!(on_moving_path(&room), "frame {frame}: a moving lamp settled: {:?}", atlas_map(&room));
+    }
+}
+
+/// Carried, then put down: drives the lamp until it is back in the Static Atlas, ready, and
+/// returns every frame's fade from the put-down on.
+fn put_down(room: &mut Room) -> Vec<f32> {
+    use crate::CarriedLight;
+
+    let lamp = room.lamp;
+    room.app.world_mut().entity_mut(lamp).insert(CarriedLight);
+    for _ in 0..30 {
+        room.translate(lamp, Vec3::new(0.01, 0.0, 0.0));
+        room.run(1);
+    }
+    assert!(on_moving_path(room) && (room.fade() - 1.0).abs() < 1e-6, "carried, shadowed: {:?}", atlas_map(room));
+    room.app.world_mut().entity_mut(lamp).remove::<CarriedLight>();
+    let mut fades = Vec::new();
+    for _ in 0..240 {
+        room.run(1);
+        fades.push(room.fade());
+        let map = atlas_map(room).expect("an atlas lamp");
+        if room.ready() && map.static_rects.iter().any(Option::is_some) && map.live_rects == [None; 6] {
+            break;
+        }
+    }
+    let map = atlas_map(room).expect("an atlas lamp");
+    assert!(room.ready() && map.static_rects.iter().any(Option::is_some), "a confirmed static lamp: {map:?}");
+    assert_eq!(map.live_rects, [None; 6], "the kept live depth freed once captured (no movers)");
+    fades
+}
+
+/// BG-71 put-down (F2): a lamp leaving the moving path keeps sampling its last live depth until
+/// its static capture is confirmed, so the fade never drops (it used to restart at 0 and wait for
+/// six captures); `shadow.lamp.cache.settle_handover` off is the old hand-over (the A/B arm).
+#[test]
+fn a_put_down_lamp_keeps_its_shadow_until_captured() {
+    let mut room = atlas_room();
+    let fades = put_down(&mut room);
+    assert!(fades.iter().all(|f| (f - 1.0).abs() < 1e-6), "the fade never dropped: {fades:?}");
+
+    let mut room = atlas_room();
+    {
+        let mut tunables = room.app.world_mut().resource_mut::<Tunables>();
+        let id = tunables.id_of(&sf_sky::lamp_cache::SETTLE_HANDOVER).expect("registered");
+        tunables.set(id.untyped(), false.to_value()).expect("a bool");
+    }
+    let fades = put_down(&mut room);
+    assert!(fades.contains(&0.0), "off: the old hand-over restarts the fade at 0: {fades:?}");
 }
 
 #[test]
@@ -477,12 +801,17 @@ fn a_full_static_atlas_goes_to_the_most_important_lamps() {
     const TILES: usize = 4;
 
     let mut room = room(true);
+    // A slot for every lamp: the atlas, not the count, is what runs short here.
+    room.app.insert_resource(PointShadowBudget { max: OFFSETS_M.len(), fade_time: 0.0, ..PointShadowBudget::default() });
     {
         let mut tunables = room.app.world_mut().resource_mut::<Tunables>();
         let id = tunables.id_of(&sf_sky::shadow_atlas::ENABLED).expect("registered");
         tunables.set(id.untyped(), true.to_value()).expect("a bool");
         let id = tunables.id_of(&sf_sky::shadow_atlas::STATIC_SIZE_PX).expect("registered");
         tunables.set(id.untyped(), STATIC_PX.to_value()).expect("a count");
+        // Every lamp here asks for the 512 tier: the distance tiers (all within 10 m).
+        let id = tunables.id_of(&sf_sky::shadow_atlas::SCREEN_TIERS).expect("registered");
+        tunables.set(id.untyped(), false.to_value()).expect("a bool");
         // No texels held back for handovers: the whole atlas is for admissions.
         let id = tunables.id_of(&sf_sky::shadow_atlas::HANDOVER_SPARES).expect("registered");
         tunables.set(id.untyped(), 0_u32.to_value()).expect("a count");
@@ -536,4 +865,112 @@ fn a_full_static_atlas_goes_to_the_most_important_lamps() {
     assert_eq!(holders, nearest, "the Static Atlas holds the nearest lamps (distances in metres)");
     let (farthest, distance) = by_distance[by_distance.len() - 1];
     assert!(!with_tiles(farthest), "the lamp at {distance} m has no tiles");
+}
+
+/// A scene batch whose instances are listed in [`BatchedStaticCasters`] (F4).
+fn listed_batch(room: &mut Room) -> Entity {
+    let batch = batch(room);
+    room.app.world_mut().entity_mut(batch).insert(IndexedCasterBatch);
+    batch
+}
+
+/// Lists one cell (the origin's, render space = cell space) with these instance spheres.
+fn list_cell(room: &mut Room, spheres: &[Vec4]) {
+    room.app.world_mut().resource_mut::<BatchedStaticCasters>().insert(
+        WorldspaceId::from("test"),
+        IVec3::ZERO,
+        CasterCell::new(IVec3::ZERO, spheres.to_vec()),
+    );
+}
+
+/// The faces the lamp has Static Atlas tiles for (published or being drawn).
+fn tile_faces(room: &Room) -> u8 {
+    atlas_map(room).map_or(0, |a| {
+        (0..6).filter(|&f| a.static_rects[f].is_some() || a.draw_static_rects[f].is_some()).fold(0, |m, f| m | (1 << f))
+    })
+}
+
+/// The lamp's Static Atlas tile size.
+fn tile_px(room: &Room) -> Option<u16> {
+    atlas_map(room).and_then(|a| a.static_rects.iter().chain(a.draw_static_rects.iter()).flatten().map(|r| r[2]).max())
+}
+
+/// BG-75 (F4): a scene batch has no CPU bounds, so it counted on all six faces of every lamp:
+/// six tiles per lamp, the Static Atlas full at a few lamps. A batch whose instances are listed
+/// counts on the faces they meet only: here the -Z face (4), beside the room's +X (0) and -Y (3)
+/// statics. Without the fix the lamp held six tiles.
+#[test]
+fn a_listed_batch_takes_only_the_faces_its_instances_meet() {
+    let mut room = atlas_room();
+    list_cell(&mut room, &[Vec4::new(0.0, 0.0, -3.0, 0.5)]);
+    listed_batch(&mut room);
+    room.run(10);
+    assert_eq!(tile_faces(&room), 0b01_1001, "+X and -Y statics, -Z batch instance");
+    // A cell commits an instance above the lamp: its box comes with the listing, +Y joins.
+    list_cell(&mut room, &[Vec4::new(0.0, 0.0, -3.0, 0.5), Vec4::new(0.0, 3.0, 0.0, 0.5)]);
+    room.app.world_mut().write_message(StaticCastersChanged { min: Vec3::new(-0.5, 2.5, -0.5), max: Vec3::new(0.5, 3.5, 0.5) });
+    room.run(10);
+    assert_eq!(tile_faces(&room), 0b01_1101, "+Y added by the commit");
+}
+
+/// F4: a batch nobody lists (another producer) still counts on every face, the safe side.
+#[test]
+fn an_unlisted_batch_still_counts_on_every_face() {
+    let mut room = atlas_room();
+    list_cell(&mut room, &[Vec4::new(0.0, 0.0, -3.0, 0.5)]);
+    batch(&mut room);
+    room.run(10);
+    assert_eq!(tile_faces(&room), 0b11_1111);
+}
+
+/// BG-75, BG-4 (F4): the lamp's tiles follow its size on screen. Its 10 m reach seen from 2 m
+/// fills the screen: the 1024 tier, which the distance tiers never gave (512 within 10 m).
+/// Walked back to 35 m it covers 154 px (196 wanted, under 241 with the hysteresis): past the
+/// cooldown it drops to the 256 tier.
+#[test]
+fn lamp_tiles_follow_the_lamps_size_on_screen() {
+    let mut room = atlas_room();
+    // The budget's fade band reaches past 35 m.
+    room.app.insert_resource(PointShadowBudget { max: 1, fade_time: 0.0, fade_start: 50.0, fade_end: 60.0, ..PointShadowBudget::default() });
+    *room.app.world_mut().get_mut::<GlobalTransform>(room.camera).expect("camera") = GlobalTransform::from_xyz(0.0, 0.0, -2.0);
+    room.run(10);
+    assert_eq!(tile_px(&room), Some(1024), "screen-dominant at 2 m");
+    assert_eq!(room.app.world().resource::<crate::LampShadowAtlasStats>().atlas.lamps_by_tier[3], 1, "counted in the 1024 tier");
+    *room.app.world_mut().get_mut::<GlobalTransform>(room.camera).expect("camera") = GlobalTransform::from_xyz(0.0, 0.0, -35.0);
+    // 2 s cooldown at 8.3 ms frames, then the recapture.
+    room.run(300);
+    assert_eq!(tile_px(&room), Some(256), "154 px at 35 m (1080 px fallback, cot 1): the 256 tier");
+}
+
+/// BG-79 (F8): under `shadow.lamp.bias.texel` a lamp's own model (its [`crate::LampFixture`])
+/// casts nothing into its shadow and the light takes `shadow.lamp.near_m` with no meter bias; the
+/// switch off re-admits the lamp with its spawn values and the fixture back in its lists.
+#[test]
+fn a_lamps_own_fixture_stays_out_of_its_shadow_and_the_bias_switch_readmits_it() {
+    let set = |room: &mut Room, on: bool| {
+        let mut tunables = room.app.world_mut().resource_mut::<Tunables>();
+        let id = tunables.id_of(&sf_sky::shadow_atlas::TEXEL_BIAS).expect("registered");
+        tunables.set(id.untyped(), on.to_value()).expect("a bool");
+    };
+    let mut room = atlas_room();
+    set(&mut room, true); // the F8 arm (off by default since SH-43)
+    let spawn = (room.light().shadow_depth_bias, room.light().shadow_map_near_z);
+    let fixture = room.app.world_mut().spawn(GlobalTransform::from_xyz(2.0, 0.0, 0.0)).id();
+    let cage = caster(&mut room.app, Vec3::new(2.0, 0.0, 0.0));
+    room.app.world_mut().entity_mut(cage).insert(ChildOf(fixture));
+    room.app.world_mut().entity_mut(room.lamp).insert(crate::LampFixture(fixture));
+    room.run(12);
+    assert!(room.ready(), "captured");
+    assert!(room.list(0).contains(&room.statics[0]) && !room.list(0).contains(&cage), "+X: the static, not its own cage: {:?}", room.list(0));
+    let near = sf_sky::shadow_atlas::NEAR_M.default_value();
+    assert_eq!((room.light().shadow_depth_bias, room.light().shadow_map_near_z), (0.0, near), "texel bias: no meter bias, the low near plane");
+
+    set(&mut room, false);
+    room.run(12);
+    assert_eq!((room.light().shadow_depth_bias, room.light().shadow_map_near_z), spawn, "off: the spawn values");
+    assert!(room.ready() && room.list(0).contains(&cage), "re-admitted (a fresh scan) with its cage casting: {:?}", room.list(0));
+
+    set(&mut room, true);
+    room.run(12);
+    assert!(room.ready() && !room.list(0).contains(&cage), "on again: the cage out again");
 }

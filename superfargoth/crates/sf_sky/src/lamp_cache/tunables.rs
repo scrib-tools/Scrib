@@ -101,6 +101,15 @@ pub const ANIMATED_CASTERS_MOVE: Def<bool> = def!(bool "shadow.lamp.cache.animat
     .help("Casters animated in the vertex shader (wind) are drawn as movers instead of frozen in the cache")
     .group(Group::Shadows);
 
+/// `shadow.lamp.cache.settle_handover`: [`LampCacheConfig::settle_handover`] (shadow fix F2,
+/// BG-71). On: a put-down lamp leaving the moving path (Live Atlas) keeps sampling the moving
+/// path's last depth until its static capture is confirmed, so its fade holds (UE and HDRP keep a
+/// light's previous map until the new one is rendered). Off (the A/B arm): the old hand-over, the
+/// fade back to 0 and a fade-in after the six captures.
+pub const SETTLE_HANDOVER: Def<bool> = def!(bool "shadow.lamp.cache.settle_handover" = true)
+    .help("A lamp that stops moving keeps its moving shadow until its cached shadow is captured (off: fades out and back in)")
+    .group(Group::Shadows);
+
 /// This module's tunables.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &ENABLED,
@@ -115,6 +124,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &MOVER_LINGER,
     &STATIC_TIER_SLOTS,
     &ANIMATED_CASTERS_MOVE,
+    &SETTLE_HANDOVER,
 ];
 
 /// The cache's policy values (one field per tunable but [`ENABLED`]).
@@ -143,6 +153,9 @@ pub struct LampCacheConfig {
     pub static_tier_slots: u32,
     /// Vertex-animated statics ([`super::CasterMobility::AnimatedStatic`]) are movers.
     pub animated_casters_move: bool,
+    /// A settling moving lamp keeps its moving-path depth until its static capture is confirmed
+    /// (the host's hand-over; the policy does not read it).
+    pub settle_handover: bool,
 }
 
 impl Default for LampCacheConfig {
@@ -160,6 +173,7 @@ impl Default for LampCacheConfig {
             mover_linger_s: MOVER_LINGER.default_value(),
             static_tier_slots: STATIC_TIER_SLOTS.default_value(),
             animated_casters_move: ANIMATED_CASTERS_MOVE.default_value(),
+            settle_handover: SETTLE_HANDOVER.default_value(),
         }
     }
 }
@@ -182,6 +196,7 @@ impl LampCacheConfig {
             mover_linger_s: t.read(t.id_of(&MOVER_LINGER)?),
             static_tier_slots: t.read(t.id_of(&STATIC_TIER_SLOTS)?),
             animated_casters_move: t.read(t.id_of(&ANIMATED_CASTERS_MOVE)?),
+            settle_handover: t.read(t.id_of(&SETTLE_HANDOVER)?),
         })
     }
 }

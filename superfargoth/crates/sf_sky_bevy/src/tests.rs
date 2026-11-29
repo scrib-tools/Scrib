@@ -715,6 +715,31 @@ fn practical_split_cascades_and_texel_sizes() {
     assert!(texels[3] < old_texels[3] * 0.6);
 }
 
+/// Shadow fix F5 (BG-76): the sun layouts weighed for High and Ultra at the player camera's 60 deg,
+/// 16:9, 2048² (Bevy's sphere-fit texel sizes, cm). λ 0.92 ends the first cascade at 10.9 m
+/// instead of 18.5 m: 1.27 cm texels instead of 2.15, the last cascade unchanged.
+#[test]
+fn sun_near_cascade_layouts() {
+    use crate::{cascade_texel_sizes, CascadeSplits};
+    let layout = |num_cascades: usize, maximum_distance: f32, lambda: f32, overlap_proportion: f32| {
+        let config = CascadeSplits { num_cascades, minimum_distance: 0.1, split_near: 1.0, maximum_distance, lambda, overlap_proportion }.build();
+        let texels: Vec<f32> = cascade_texel_sizes(&config, 60f32.to_radians(), 16.0 / 9.0, 2048).iter().map(|t| t * 100.0).collect();
+        (config.bounds, texels)
+    };
+    let close = |got: &[f32], want: &[f32], tol: f32| got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g - w).abs() < tol);
+    for (name, (n, d, lambda, overlap), bounds, texels) in [
+        ("High before", (3, 205.0, 0.8, 0.16), [18.52, 55.21, 205.0].as_slice(), [2.148, 6.396, 23.584].as_slice()),
+        ("High F5", (3, 205.0, 0.92, 0.16), &[10.94, 42.95, 205.0], &[1.270, 4.980, 23.584]),
+        ("High, 4 cascades at 0.8", (4, 205.0, 0.8, 0.16), &[13.43, 32.05, 74.14, 205.0], &[1.562, 3.711, 8.545, 23.584]),
+        ("Ultra before", (4, 280.0, 0.85, 0.2), &[14.09, 35.30, 89.72, 280.0], &[1.660, 4.102, 10.352, 32.227]),
+        ("Ultra F5", (4, 280.0, 0.92, 0.2), &[9.42, 26.63, 79.79, 280.0], &[1.123, 3.076, 9.180, 32.227]),
+    ] {
+        let (b, t) = layout(n, d, lambda, overlap);
+        assert!(close(&b, bounds, 0.01), "{name} bounds {b:?}");
+        assert!(close(&t, texels, 0.001), "{name} texels {t:?}");
+    }
+}
+
 #[test]
 fn shadow_importance_prefers_strong_near_lights() {
     // Same light: nearer ranks higher; inside 1 m no further gain.
@@ -817,4 +842,39 @@ fn the_sky_calendar_follows_the_calendar_view() {
     app.update();
     let changed = app.world().resource_ref::<SkyConfig>().last_changed();
     assert!(changed.get() <= tick.get(), "SkyConfig rewritten on a frame the view did not change");
+}
+
+/// BG-2: the sun light holds its direction (bit for bit) until the sky's sun has turned more
+/// than `shadow.sun.step_deg`, then jumps to it; off follows the sky every frame.
+#[test]
+fn sun_light_direction_steps() {
+    let set_hour = |app: &mut App, hour: f64| {
+        app.world_mut().resource_mut::<GameClock>().now = GameClock::at(172.0, hour, SkySettings::default().calendar.day_ms()).now;
+        app.update();
+    };
+    let sky_sun = |app: &App| app.world().resource::<CurrentSky>().0.sun.direction;
+    let mut app = app(10.0);
+    app.world_mut().spawn(SkyCamera::default());
+    app.update();
+    app.update();
+    assert!(app.world().resource::<SunDirectionStepping>().0.enabled, "on by default");
+    let (_, held) = sun(&mut app);
+    assert!((held.forward().as_vec3() + sky_sun(&app)).length() < 1e-4);
+    let first = sky_sun(&app);
+
+    // 0.003 h: the sun turns ~0.045 deg (15 deg/h at most), under the 0.1 deg step.
+    set_hour(&mut app, 10.003);
+    assert_ne!(sky_sun(&app), first, "the sky moved");
+    assert_eq!(sun(&mut app).1, held, "the light did not");
+
+    // 0.02 h: ~0.3 deg, past the step: the light jumps to the sky.
+    set_hour(&mut app, 10.02);
+    let (_, jumped) = sun(&mut app);
+    assert_ne!(jumped, held);
+    assert!((jumped.forward().as_vec3() + sky_sun(&app)).length() < 1e-4);
+
+    // Off (the A/B arm): the light follows every frame.
+    app.world_mut().resource_mut::<SunDirectionStepping>().0.enabled = false;
+    set_hour(&mut app, 10.021);
+    assert!((sun(&mut app).1.forward().as_vec3() + sky_sun(&app)).length() < 1e-6);
 }

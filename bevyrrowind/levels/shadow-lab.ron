@@ -1,0 +1,196 @@
+// Synthetic test level (docs/specs/test-levels.md, "shadow-lab"): the sun-shadow lab (shadow fix
+// pass, ROADMAP 1.38). Flat open ground under the sky (no `interior`) and three identical clusters
+// of thin, tall casters (posts of three heights, a pole, a picket fence, a pergola lattice) at
+// ~8 m, 50 m and 100 m east of the level origin. The level origin is the floating origin's cell
+// centre while the camera stays within ~160 m of it, and the sun's shadow basis rotates about it:
+// texel crawl from a turning light grows with distance from it (BG-2), so the far cluster shows it
+// most and the near one least. The lantern corner (20 m south) is the lamp-shadow part (F2): a
+// placed street light that moves on a key in front of a wall and loose statics. The cage corner
+// (40 m south, F4, SH-38) is the lamp-shadow resolution part: a bar lattice 0.9 m in front of a
+// wall, a second street light behind it, the camera 2 m from the bars. The contact corner (58 m
+// south, F8, SH-43) is the lamp-bias part: small things on a table beside a candle and a figure's
+// feet, under a third street light.
+// Meters, y up, x east, z south; `at` = footprint center at the bottom.
+(
+    name: "shadow-lab",
+    description: "open flat ground under the sky, three clusters of thin tall casters (posts, pole, fence, lattice) at 8, 50 and 100 m from the origin (sun-shadow lab)",
+    cameras: [
+        (name: "far", eye: (101.0, 2.2, 1.5), target: (100.0, 0.2, -6.0)),
+        (name: "mid", eye: (51.0, 2.2, 1.5), target: (50.0, 0.2, -6.0)),
+        (name: "near", eye: (1.0, 2.2, 1.5), target: (0.0, 0.2, -6.0)),
+        // F5, SH-39: a player's view 2 m from the figure, 3 m from the near cluster's 5 m post.
+        (name: "close", eye: (-1.6, 1.7, -3.4), target: (-2.8, 0.5, -5.8)),
+        // F6, SH-40: 3 m above the near cluster's ground, 5 m from its lattice, pickets and posts.
+        (name: "kernel", eye: (0.0, 3.2, -1.0), target: (0.5, 0.0, -6.0)),
+        // F7, SH-42: the movers 17 m away, in High's second sun cascade (10.9-25.7 m).
+        (name: "movers", eye: (8.0, 2.0, -9.0), target: (12.0, 0.6, -26.0)),
+        (name: "top", eye: (50.0, 60.0, 40.0), target: (50.0, 0.0, -6.0)),
+        (name: "lantern", eye: (0.0, 2.4, 27.0), target: (0.0, 1.0, 18.0)),
+        (name: "cage", eye: (-0.6, 1.7, 39.6), target: (0.0, 1.3, 36.5)),
+        // F8, SH-43: 2.4 m from the table top and the figure's feet.
+        (name: "contact", eye: (0.7, 1.45, 60.3), target: (0.6, 0.45, 58.1)),
+    ],
+    spawns: [
+        (name: "start", at: (100.0, 0.0, 2.0)),
+    ],
+    objects: [
+        (name: "ground", shape: Ground(size: (300.0, 120.0)), at: (50.0, 0.0, 0.0)),
+
+        // Cluster "near" (x = 0): posts 3/5/8 m, a 6 m pole, a 1.5 m picket fence, a 3 m pergola lattice.
+        (name: "near-post-3", shape: Box(size: (0.12, 3.0, 0.12)), at: (-4.00, 0.0, -6.00), material: White),
+        (name: "near-post-5", shape: Box(size: (0.12, 5.0, 0.12)), at: (-3.00, 0.0, -6.00), material: White),
+        (name: "near-post-8", shape: Box(size: (0.12, 8.0, 0.12)), at: (-2.00, 0.0, -6.00), material: White),
+        (name: "near-pole", shape: Cylinder(radius: 0.05, height: 6.0), at: (-1.00, 0.0, -6.00), material: Orange),
+        (name: "near-picket-0", shape: Box(size: (0.06, 1.5, 0.04)), at: (-4.00, 0.0, -3.00), material: Yellow),
+        (name: "near-picket-1", shape: Box(size: (0.06, 1.5, 0.04)), at: (-3.70, 0.0, -3.00), material: Yellow),
+        (name: "near-picket-2", shape: Box(size: (0.06, 1.5, 0.04)), at: (-3.40, 0.0, -3.00), material: Yellow),
+        (name: "near-picket-3", shape: Box(size: (0.06, 1.5, 0.04)), at: (-3.10, 0.0, -3.00), material: Yellow),
+        (name: "near-picket-4", shape: Box(size: (0.06, 1.5, 0.04)), at: (-2.80, 0.0, -3.00), material: Yellow),
+        (name: "near-picket-5", shape: Box(size: (0.06, 1.5, 0.04)), at: (-2.50, 0.0, -3.00), material: Yellow),
+        (name: "near-picket-6", shape: Box(size: (0.06, 1.5, 0.04)), at: (-2.20, 0.0, -3.00), material: Yellow),
+        (name: "near-picket-7", shape: Box(size: (0.06, 1.5, 0.04)), at: (-1.90, 0.0, -3.00), material: Yellow),
+        (name: "near-rail", shape: Box(size: (2.4, 0.06, 0.06)), at: (-2.95, 1.2, -3.00), material: Yellow),
+        // F5 (SH-39): a character-sized caster beside the near posts.
+        (name: "near-figure", shape: Box(size: (0.5, 1.8, 0.3)), at: (-2.50, 0.0, -5.00), material: Orange),
+        // F7 (SH-42): two casters the lab animates, 17 m from camera `movers`: an arm turning on a
+        // post (tip 1.4 m/s) and a person-sized block sliding 3 m back and forth at a walk.
+        (name: "mover-post", shape: Box(size: (0.1, 2.0, 0.1)), at: (12.00, 0.0, -26.00), material: White, collide: false),
+        (name: "mover-arm", shape: Box(size: (2.4, 0.08, 0.08)), at: (12.00, 1.9, -26.00), material: Orange, collide: false),
+        (name: "mover-block", shape: Box(size: (0.5, 1.8, 0.3)), at: (10.00, 0.0, -23.00), material: Orange, collide: false),
+        (name: "near-pergola-nw", shape: Box(size: (0.1, 3.0, 0.1)), at: (1.00, 0.0, -7.50), material: Blue),
+        (name: "near-pergola-sw", shape: Box(size: (0.1, 3.0, 0.1)), at: (1.00, 0.0, -4.50), material: Blue),
+        (name: "near-pergola-ne", shape: Box(size: (0.1, 3.0, 0.1)), at: (4.00, 0.0, -7.50), material: Blue),
+        (name: "near-pergola-se", shape: Box(size: (0.1, 3.0, 0.1)), at: (4.00, 0.0, -4.50), material: Blue),
+        (name: "near-lattice-x-0", shape: Box(size: (3.2, 0.05, 0.05)), at: (2.50, 3.0, -7.50), material: Blue, collide: false),
+        (name: "near-lattice-z-0", shape: Box(size: (0.05, 0.05, 3.2)), at: (1.00, 3.05, -6.00), material: Blue, collide: false),
+        (name: "near-lattice-x-1", shape: Box(size: (3.2, 0.05, 0.05)), at: (2.50, 3.0, -6.90), material: Blue, collide: false),
+        (name: "near-lattice-z-1", shape: Box(size: (0.05, 0.05, 3.2)), at: (1.60, 3.05, -6.00), material: Blue, collide: false),
+        (name: "near-lattice-x-2", shape: Box(size: (3.2, 0.05, 0.05)), at: (2.50, 3.0, -6.30), material: Blue, collide: false),
+        (name: "near-lattice-z-2", shape: Box(size: (0.05, 0.05, 3.2)), at: (2.20, 3.05, -6.00), material: Blue, collide: false),
+        (name: "near-lattice-x-3", shape: Box(size: (3.2, 0.05, 0.05)), at: (2.50, 3.0, -5.70), material: Blue, collide: false),
+        (name: "near-lattice-z-3", shape: Box(size: (0.05, 0.05, 3.2)), at: (2.80, 3.05, -6.00), material: Blue, collide: false),
+        (name: "near-lattice-x-4", shape: Box(size: (3.2, 0.05, 0.05)), at: (2.50, 3.0, -5.10), material: Blue, collide: false),
+        (name: "near-lattice-z-4", shape: Box(size: (0.05, 0.05, 3.2)), at: (3.40, 3.05, -6.00), material: Blue, collide: false),
+        (name: "near-lattice-x-5", shape: Box(size: (3.2, 0.05, 0.05)), at: (2.50, 3.0, -4.50), material: Blue, collide: false),
+        (name: "near-lattice-z-5", shape: Box(size: (0.05, 0.05, 3.2)), at: (4.00, 3.05, -6.00), material: Blue, collide: false),
+
+        // Cluster "mid" (x = 50): posts 3/5/8 m, a 6 m pole, a 1.5 m picket fence, a 3 m pergola lattice.
+        (name: "mid-post-3", shape: Box(size: (0.12, 3.0, 0.12)), at: (46.00, 0.0, -6.00), material: White),
+        (name: "mid-post-5", shape: Box(size: (0.12, 5.0, 0.12)), at: (47.00, 0.0, -6.00), material: White),
+        (name: "mid-post-8", shape: Box(size: (0.12, 8.0, 0.12)), at: (48.00, 0.0, -6.00), material: White),
+        (name: "mid-pole", shape: Cylinder(radius: 0.05, height: 6.0), at: (49.00, 0.0, -6.00), material: Orange),
+        (name: "mid-picket-0", shape: Box(size: (0.06, 1.5, 0.04)), at: (46.00, 0.0, -3.00), material: Yellow),
+        (name: "mid-picket-1", shape: Box(size: (0.06, 1.5, 0.04)), at: (46.30, 0.0, -3.00), material: Yellow),
+        (name: "mid-picket-2", shape: Box(size: (0.06, 1.5, 0.04)), at: (46.60, 0.0, -3.00), material: Yellow),
+        (name: "mid-picket-3", shape: Box(size: (0.06, 1.5, 0.04)), at: (46.90, 0.0, -3.00), material: Yellow),
+        (name: "mid-picket-4", shape: Box(size: (0.06, 1.5, 0.04)), at: (47.20, 0.0, -3.00), material: Yellow),
+        (name: "mid-picket-5", shape: Box(size: (0.06, 1.5, 0.04)), at: (47.50, 0.0, -3.00), material: Yellow),
+        (name: "mid-picket-6", shape: Box(size: (0.06, 1.5, 0.04)), at: (47.80, 0.0, -3.00), material: Yellow),
+        (name: "mid-picket-7", shape: Box(size: (0.06, 1.5, 0.04)), at: (48.10, 0.0, -3.00), material: Yellow),
+        (name: "mid-rail", shape: Box(size: (2.4, 0.06, 0.06)), at: (47.05, 1.2, -3.00), material: Yellow),
+        (name: "mid-pergola-nw", shape: Box(size: (0.1, 3.0, 0.1)), at: (51.00, 0.0, -7.50), material: Blue),
+        (name: "mid-pergola-sw", shape: Box(size: (0.1, 3.0, 0.1)), at: (51.00, 0.0, -4.50), material: Blue),
+        (name: "mid-pergola-ne", shape: Box(size: (0.1, 3.0, 0.1)), at: (54.00, 0.0, -7.50), material: Blue),
+        (name: "mid-pergola-se", shape: Box(size: (0.1, 3.0, 0.1)), at: (54.00, 0.0, -4.50), material: Blue),
+        (name: "mid-lattice-x-0", shape: Box(size: (3.2, 0.05, 0.05)), at: (52.50, 3.0, -7.50), material: Blue, collide: false),
+        (name: "mid-lattice-z-0", shape: Box(size: (0.05, 0.05, 3.2)), at: (51.00, 3.05, -6.00), material: Blue, collide: false),
+        (name: "mid-lattice-x-1", shape: Box(size: (3.2, 0.05, 0.05)), at: (52.50, 3.0, -6.90), material: Blue, collide: false),
+        (name: "mid-lattice-z-1", shape: Box(size: (0.05, 0.05, 3.2)), at: (51.60, 3.05, -6.00), material: Blue, collide: false),
+        (name: "mid-lattice-x-2", shape: Box(size: (3.2, 0.05, 0.05)), at: (52.50, 3.0, -6.30), material: Blue, collide: false),
+        (name: "mid-lattice-z-2", shape: Box(size: (0.05, 0.05, 3.2)), at: (52.20, 3.05, -6.00), material: Blue, collide: false),
+        (name: "mid-lattice-x-3", shape: Box(size: (3.2, 0.05, 0.05)), at: (52.50, 3.0, -5.70), material: Blue, collide: false),
+        (name: "mid-lattice-z-3", shape: Box(size: (0.05, 0.05, 3.2)), at: (52.80, 3.05, -6.00), material: Blue, collide: false),
+        (name: "mid-lattice-x-4", shape: Box(size: (3.2, 0.05, 0.05)), at: (52.50, 3.0, -5.10), material: Blue, collide: false),
+        (name: "mid-lattice-z-4", shape: Box(size: (0.05, 0.05, 3.2)), at: (53.40, 3.05, -6.00), material: Blue, collide: false),
+        (name: "mid-lattice-x-5", shape: Box(size: (3.2, 0.05, 0.05)), at: (52.50, 3.0, -4.50), material: Blue, collide: false),
+        (name: "mid-lattice-z-5", shape: Box(size: (0.05, 0.05, 3.2)), at: (54.00, 3.05, -6.00), material: Blue, collide: false),
+
+        // Cluster "far" (x = 100): posts 3/5/8 m, a 6 m pole, a 1.5 m picket fence, a 3 m pergola lattice.
+        (name: "far-post-3", shape: Box(size: (0.12, 3.0, 0.12)), at: (96.00, 0.0, -6.00), material: White),
+        (name: "far-post-5", shape: Box(size: (0.12, 5.0, 0.12)), at: (97.00, 0.0, -6.00), material: White),
+        (name: "far-post-8", shape: Box(size: (0.12, 8.0, 0.12)), at: (98.00, 0.0, -6.00), material: White),
+        (name: "far-pole", shape: Cylinder(radius: 0.05, height: 6.0), at: (99.00, 0.0, -6.00), material: Orange),
+        (name: "far-picket-0", shape: Box(size: (0.06, 1.5, 0.04)), at: (96.00, 0.0, -3.00), material: Yellow),
+        (name: "far-picket-1", shape: Box(size: (0.06, 1.5, 0.04)), at: (96.30, 0.0, -3.00), material: Yellow),
+        (name: "far-picket-2", shape: Box(size: (0.06, 1.5, 0.04)), at: (96.60, 0.0, -3.00), material: Yellow),
+        (name: "far-picket-3", shape: Box(size: (0.06, 1.5, 0.04)), at: (96.90, 0.0, -3.00), material: Yellow),
+        (name: "far-picket-4", shape: Box(size: (0.06, 1.5, 0.04)), at: (97.20, 0.0, -3.00), material: Yellow),
+        (name: "far-picket-5", shape: Box(size: (0.06, 1.5, 0.04)), at: (97.50, 0.0, -3.00), material: Yellow),
+        (name: "far-picket-6", shape: Box(size: (0.06, 1.5, 0.04)), at: (97.80, 0.0, -3.00), material: Yellow),
+        (name: "far-picket-7", shape: Box(size: (0.06, 1.5, 0.04)), at: (98.10, 0.0, -3.00), material: Yellow),
+        (name: "far-rail", shape: Box(size: (2.4, 0.06, 0.06)), at: (97.05, 1.2, -3.00), material: Yellow),
+        (name: "far-pergola-nw", shape: Box(size: (0.1, 3.0, 0.1)), at: (101.00, 0.0, -7.50), material: Blue),
+        (name: "far-pergola-sw", shape: Box(size: (0.1, 3.0, 0.1)), at: (101.00, 0.0, -4.50), material: Blue),
+        (name: "far-pergola-ne", shape: Box(size: (0.1, 3.0, 0.1)), at: (104.00, 0.0, -7.50), material: Blue),
+        (name: "far-pergola-se", shape: Box(size: (0.1, 3.0, 0.1)), at: (104.00, 0.0, -4.50), material: Blue),
+        (name: "far-lattice-x-0", shape: Box(size: (3.2, 0.05, 0.05)), at: (102.50, 3.0, -7.50), material: Blue, collide: false),
+        (name: "far-lattice-z-0", shape: Box(size: (0.05, 0.05, 3.2)), at: (101.00, 3.05, -6.00), material: Blue, collide: false),
+        (name: "far-lattice-x-1", shape: Box(size: (3.2, 0.05, 0.05)), at: (102.50, 3.0, -6.90), material: Blue, collide: false),
+        (name: "far-lattice-z-1", shape: Box(size: (0.05, 0.05, 3.2)), at: (101.60, 3.05, -6.00), material: Blue, collide: false),
+        (name: "far-lattice-x-2", shape: Box(size: (3.2, 0.05, 0.05)), at: (102.50, 3.0, -6.30), material: Blue, collide: false),
+        (name: "far-lattice-z-2", shape: Box(size: (0.05, 0.05, 3.2)), at: (102.20, 3.05, -6.00), material: Blue, collide: false),
+        (name: "far-lattice-x-3", shape: Box(size: (3.2, 0.05, 0.05)), at: (102.50, 3.0, -5.70), material: Blue, collide: false),
+        (name: "far-lattice-z-3", shape: Box(size: (0.05, 0.05, 3.2)), at: (102.80, 3.05, -6.00), material: Blue, collide: false),
+        (name: "far-lattice-x-4", shape: Box(size: (3.2, 0.05, 0.05)), at: (102.50, 3.0, -5.10), material: Blue, collide: false),
+        (name: "far-lattice-z-4", shape: Box(size: (0.05, 0.05, 3.2)), at: (103.40, 3.05, -6.00), material: Blue, collide: false),
+        (name: "far-lattice-x-5", shape: Box(size: (3.2, 0.05, 0.05)), at: (102.50, 3.0, -4.50), material: Blue, collide: false),
+        (name: "far-lattice-z-5", shape: Box(size: (0.05, 0.05, 3.2)), at: (104.00, 3.05, -6.00), material: Blue, collide: false),
+
+        // Lantern corner (F2, SH-36, scene level-shadow-lab-lantern): a wall north of a hanging
+        // lantern, a few loose statics between them; the lantern (`placed`) moves on a key.
+        (name: "lantern-wall", shape: Box(size: (8.0, 3.0, 0.2)), at: (0.0, 0.0, 16.5), material: White),
+        (name: "lantern-crate-w", shape: Box(size: (0.6, 0.6, 0.6)), at: (-1.6, 0.0, 19.0), material: Orange),
+        (name: "lantern-crate-e", shape: Box(size: (0.6, 0.6, 0.6)), at: (0.6, 0.0, 18.8), material: Orange),
+        (name: "lantern-stool", shape: Box(size: (0.4, 1.0, 0.4)), at: (-0.2, 0.0, 18.4), material: Yellow),
+        (name: "lantern-post", shape: Box(size: (0.12, 1.6, 0.12)), at: (1.4, 0.0, 19.4), material: Blue),
+
+        // Cage corner (F4, SH-38, scene level-shadow-lab-cage): a wall north of a bar lattice (13
+        // vertical 3 cm bars 20 cm apart, 7 horizontal 30 cm apart) 0.9 m in front of it, lit from
+        // 1.6 m behind the bars by a second street light; the camera stands 2 m from the bars.
+        (name: "cage-wall", shape: Box(size: (6.0, 3.0, 0.2)), at: (0.0, 0.0, 36.5), material: White),
+        (name: "cage-bar-v-0", shape: Box(size: (0.03, 2.2, 0.03)), at: (-1.20, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-1", shape: Box(size: (0.03, 2.2, 0.03)), at: (-1.00, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-2", shape: Box(size: (0.03, 2.2, 0.03)), at: (-0.80, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-3", shape: Box(size: (0.03, 2.2, 0.03)), at: (-0.60, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-4", shape: Box(size: (0.03, 2.2, 0.03)), at: (-0.40, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-5", shape: Box(size: (0.03, 2.2, 0.03)), at: (-0.20, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-6", shape: Box(size: (0.03, 2.2, 0.03)), at: (0.00, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-7", shape: Box(size: (0.03, 2.2, 0.03)), at: (0.20, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-8", shape: Box(size: (0.03, 2.2, 0.03)), at: (0.40, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-9", shape: Box(size: (0.03, 2.2, 0.03)), at: (0.60, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-10", shape: Box(size: (0.03, 2.2, 0.03)), at: (0.80, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-11", shape: Box(size: (0.03, 2.2, 0.03)), at: (1.00, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-12", shape: Box(size: (0.03, 2.2, 0.03)), at: (1.20, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-0", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 0.50, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-1", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 0.80, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-2", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 1.10, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-3", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 1.40, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-4", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 1.70, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-5", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 2.00, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-6", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 2.30, 37.40), material: Blue, collide: false),
+
+        // Contact corner (F8, SH-43, scene level-shadow-lab-contact): a table with small things on
+        // it (a cup and a book within 0.25 m of a candle's flame, a bottle, a thin plate) and a
+        // standing figure (legs, feet, torso) 0.7 m east of it, under a street light between them.
+        (name: "contact-table", shape: Box(size: (1.2, 0.75, 0.7)), at: (0.0, 0.0, 58.0), material: White),
+        (name: "contact-cup", shape: Cylinder(radius: 0.04, height: 0.10), at: (-0.33, 0.75, 57.92), material: Orange, collide: false),
+        (name: "contact-book", shape: Box(size: (0.2, 0.04, 0.15)), at: (-0.10, 0.75, 58.20), material: Blue, collide: false),
+        (name: "contact-bottle", shape: Cylinder(radius: 0.035, height: 0.25), at: (0.30, 0.75, 58.10), material: Yellow, collide: false),
+        (name: "contact-plate", shape: Box(size: (0.22, 0.012, 0.22)), at: (0.15, 0.75, 57.85), material: Orange, collide: false),
+        (name: "contact-leg-l", shape: Box(size: (0.12, 0.85, 0.12)), at: (1.15, 0.0, 58.30), material: Orange, collide: false),
+        (name: "contact-leg-r", shape: Box(size: (0.12, 0.85, 0.12)), at: (1.40, 0.0, 58.30), material: Orange, collide: false),
+        (name: "contact-foot-l", shape: Box(size: (0.11, 0.07, 0.27)), at: (1.15, 0.0, 58.36), material: Orange, collide: false),
+        (name: "contact-foot-r", shape: Box(size: (0.11, 0.07, 0.27)), at: (1.40, 0.0, 58.36), material: Orange, collide: false),
+        (name: "contact-torso", shape: Box(size: (0.45, 0.7, 0.25)), at: (1.275, 0.85, 58.30), material: Orange, collide: false),
+    ],
+    placed: [
+        // Morrowind's street light (a lantern hanging 0.7 m below its origin; perception-lab), so a
+        // placed light with its model, child of the model root as in any cell.
+        (id: "light_de_streetlight_01", at: (-1.0, 2.7, 20.0)),
+        // The cage corner's: the lantern hangs at 2.2 m, 1.6 m south of the bars.
+        (id: "light_de_streetlight_01", at: (0.6, 2.9, 39.0)),
+        // The contact corner's: a candle on the table, a street light between table and figure.
+        (id: "light_com_candle_01", at: (-0.12, 0.75, 57.95)),
+        (id: "light_de_streetlight_01", at: (0.65, 2.7, 58.3)),
+    ],
+)

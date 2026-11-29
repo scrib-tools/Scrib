@@ -407,6 +407,8 @@ fn ensure_batches(
                 // Re-pointed with `mesh` by `rebuild_ranges`: the first range's chain's material.
                 MeshMaterial3d::<StandardMaterial>(Handle::default()),
                 SceneBatch { space: config.space, batch },
+                // Its instances are listed in `BatchedStaticCasters` (`shadows.rs`, shadow fix F4).
+                sf_world_bevy::IndexedCasterBatch,
                 layers.clone(),
             ))
             .id();

@@ -92,7 +92,20 @@ pub struct PointShadowAtlasConfig {
     pub guard_texels: f32,
     /// Rotated 4-tap PCF filter radius in tile texels (`0.0` = crisp 1-tap 2x2 HW PCF).
     pub soft_pcf_radius: f32,
+    // superfargoth patch (own, shadow fix F4: world-size lamp kernel)
+    /// Tile size at which `soft_pcf_radius` holds; every tile scales it by `tile / this`, so the
+    /// penumbra keeps its world size across tiers ([`atlas_tile_pcf_radius`]). `0`: one radius
+    /// on every tile.
+    pub pcf_ref_tile_px: u32,
     pub max_lamps: u32,
+    // superfargoth patch (own, shadow fix F8: lamp bias in tile texels)
+    /// Constant depth bias in texels of each tile at the receiver (`0`: the light's own
+    /// `shadow_depth_bias` in meters only).
+    pub depth_bias_texels: f32,
+    /// Receiver slope bias: `tan(angle to light) x (0.5 + the tile's PCF radius)` texels times this.
+    pub slope_bias: f32,
+    /// Cap of the slope term in tile texels.
+    pub slope_bias_max_texels: f32,
 }
 
 impl Default for PointShadowAtlasConfig {
@@ -103,7 +116,11 @@ impl Default for PointShadowAtlasConfig {
             live_size: 4096,
             guard_texels: 2.0,
             soft_pcf_radius: 1.0,
+            pcf_ref_tile_px: 0,
             max_lamps: 48,
+            depth_bias_texels: 0.0,
+            slope_bias: 0.0,
+            slope_bias_max_texels: 0.0,
         }
     }
 }
@@ -227,13 +244,18 @@ pub struct PointShadowAtlasStats {
     pub live_size: u32,
 }
 
-/// GPU tile metadata entry (`16` bytes, mirrors `ShadowAtlasTile` in `mesh_view_types.wesl`).
+/// GPU tile metadata entry (`32`-byte stride since shadow fix F8, mirrors `ShadowAtlasTile` in `mesh_view_types.wesl`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
 pub struct GpuShadowAtlasTile {
     pub uv_offset: Vec2,
     pub uv_scale: f32,
-    /// Packed `{ atlas_kind: u2 (0=empty, 1=static, 2=live), tile_px: u11 (0..2047), pcf_radius_q3: u3 (0.25 px steps), inv_guard_tan_q16: u16 }`.
+    /// Packed `{ atlas_kind: u2 (0=empty, 1=static, 2=live), tile_px: u11 (0..2047), pcf_radius_q4: u4 (0.25 px steps, 0..3.75), inv_guard_tan_q15: u15 }`
+    /// (superfargoth patch (own, shadow fix F4): was `pcf_radius_q3: u3, inv_guard_tan_q16: u16`).
     pub flags_and_size: u32,
+    // superfargoth patch (own, shadow fix F8): the tile's bias terms ([`PointShadowAtlasConfig`]).
+    pub depth_bias_texels: f32,
+    pub slope_bias: f32,
+    pub slope_bias_max_texels: f32,
 }
 
 /// Atlas kind bits in [`GpuShadowAtlasTile::flags_and_size`].
@@ -255,7 +277,24 @@ pub fn atlas_guard_inv_tan(tile_px: u32, guard_texels: f32) -> f32 {
     1.0 / atlas_guard_tan_half(tile_px, guard_texels)
 }
 
-/// Packs one tile record for the GPU tile storage buffer.
+// superfargoth patch (own, shadow fix F4: world-size lamp kernel)
+/// The largest PCF radius a tile record holds (4 bits in 0.25-texel steps).
+pub const ATLAS_MAX_PCF_RADIUS: f32 = 3.75;
+
+/// The PCF radius in texels of a `tile_px` tile: `soft_pcf_radius` scaled by
+/// `tile_px / pcf_ref_tile_px` (`0`: as is), capped at [`ATLAS_MAX_PCF_RADIUS`]. Mirrors
+/// `sf_sky::shadow_atlas::ShadowAtlasConfig::pcf_radius_texels`.
+#[must_use]
+pub fn atlas_tile_pcf_radius(tile_px: u32, soft_pcf_radius: f32, pcf_ref_tile_px: u32) -> f32 {
+    let r = if pcf_ref_tile_px > 0 {
+        soft_pcf_radius * tile_px as f32 / pcf_ref_tile_px as f32
+    } else {
+        soft_pcf_radius
+    };
+    r.clamp(0.0, ATLAS_MAX_PCF_RADIUS)
+}
+
+/// Packs one tile record for the GPU tile storage buffer (`soft_pcf_radius`: this tile's radius).
 #[must_use]
 pub fn pack_shadow_atlas_tile(
     atlas_kind: u32,
@@ -270,16 +309,17 @@ pub fn pack_shadow_atlas_tile(
     let inv_atlas = 1.0 / atlas_size as f32;
     let tile_px = u32::from(rect[2]);
     let inv_guard_tan = atlas_guard_inv_tan(tile_px, guard_texels).clamp(0.0, 1.0);
-    let inv_guard_q16 = (inv_guard_tan * 65535.0).round() as u32;
-    let pcf_q3 = ((soft_pcf_radius.clamp(0.0, 1.75) * 4.0).round() as u32).min(7);
+    let inv_guard_q15 = (inv_guard_tan * 32767.0).round() as u32;
+    let pcf_q4 = ((soft_pcf_radius.clamp(0.0, ATLAS_MAX_PCF_RADIUS) * 4.0).round() as u32).min(15);
     let flags_and_size = (atlas_kind & 3)
         | ((tile_px & 0x7FF) << 2)
-        | ((pcf_q3 & 7) << 13)
-        | ((inv_guard_q16 & 0xFFFF) << 16);
+        | ((pcf_q4 & 15) << 13)
+        | ((inv_guard_q15 & 0x7FFF) << 17);
     GpuShadowAtlasTile {
         uv_offset: Vec2::new(f32::from(rect[0]) * inv_atlas, f32::from(rect[1]) * inv_atlas),
         uv_scale: tile_px as f32 * inv_atlas,
         flags_and_size,
+        ..GpuShadowAtlasTile::default()
     }
 }
 
@@ -441,6 +481,9 @@ pub struct PointShadowAtlasGpu {
     atlas_reallocated: bool,
     guard_texels: f32,
     soft_pcf_radius: f32,
+    pcf_ref_tile_px: u32,
+    /// superfargoth patch (own, shadow fix F8): `(depth texels, slope, slope cap texels)`.
+    tile_bias: (f32, f32, f32),
 }
 
 impl PointShadowAtlasGpu {
@@ -636,7 +679,9 @@ impl PointShadowAtlasPrepare<'_, '_> {
         let static_size = cfg.static_size.clamp(512, max_dim);
         let live_size = cfg.live_size.clamp(512, max_dim);
         gpu.guard_texels = cfg.guard_texels.max(0.0);
-        gpu.soft_pcf_radius = cfg.soft_pcf_radius.clamp(0.0, 1.75);
+        gpu.soft_pcf_radius = cfg.soft_pcf_radius.clamp(0.0, ATLAS_MAX_PCF_RADIUS);
+        gpu.pcf_ref_tile_px = cfg.pcf_ref_tile_px;
+        gpu.tile_bias = (cfg.depth_bias_texels.max(0.0), cfg.slope_bias.max(0.0), cfg.slope_bias_max_texels.max(0.0));
 
         if gpu.static_atlas.as_ref().map(|(_, _, s)| *s) != Some(static_size) {
             gpu.static_atlas = Some(create_atlas_texture(
@@ -770,6 +815,9 @@ impl PointShadowAtlasPrepare<'_, '_> {
         };
         let guard_texels = gpu.guard_texels;
         let soft_pcf_radius = gpu.soft_pcf_radius;
+        let pcf_ref_tile_px = gpu.pcf_ref_tile_px;
+        let pcf = |rect: [u16; 3]| atlas_tile_pcf_radius(u32::from(rect[2]), soft_pcf_radius, pcf_ref_tile_px);
+        let tile_bias = gpu.tile_bias;
 
         // Populate the 6 GPU tile records for this light (indexed by `light_index * 6 + face`).
         let base_tile = light_index * 6;
@@ -784,7 +832,7 @@ impl PointShadowAtlasPrepare<'_, '_> {
                     live_rect,
                     live_size,
                     guard_texels,
-                    soft_pcf_radius,
+                    pcf(live_rect),
                 )
             } else if let Some(static_rect) = map.static_rects[face_index] {
                 pack_shadow_atlas_tile(
@@ -792,10 +840,17 @@ impl PointShadowAtlasPrepare<'_, '_> {
                     static_rect,
                     static_size,
                     guard_texels,
-                    soft_pcf_radius,
+                    pcf(static_rect),
                 )
             } else {
                 GpuShadowAtlasTile::default()
+            };
+            // superfargoth patch (own, shadow fix F8): the bias terms, in this tile's texels.
+            let tile = if tile.flags_and_size & 3 == ATLAS_KIND_EMPTY {
+                tile
+            } else {
+                let (depth_bias_texels, slope_bias, slope_bias_max_texels) = tile_bias;
+                GpuShadowAtlasTile { depth_bias_texels, slope_bias, slope_bias_max_texels, ..tile }
             };
             tiles[base_tile + face_index] = tile;
         }

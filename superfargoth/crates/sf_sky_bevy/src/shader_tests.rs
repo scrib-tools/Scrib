@@ -664,3 +664,23 @@ fn key_split_mask_keeps_the_unmasked_rest() {
         }
     }
 }
+
+/// Shadow fix F6 (BG-77): the stable kernels link in the Gaussian lit shader (sun PCSS, its far
+/// path and the lamp atlas PCF turn by the world-anchored texel, `anchored_rotation_matrix`) and
+/// the temporal variant still validates with them (its per-frame rotation is the A/B arm).
+#[test]
+fn stable_shadow_kernels_link_in_both_filter_variants() {
+    let atlas = ["POINT_SHADOW_ATLAS", "AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3", "USE_DEPTH_SAMPLERS"];
+    let gaussian: Vec<&str> = BASE
+        .iter()
+        .chain(HIGH.iter().filter(|&&d| d != "SHADOW_FILTER_METHOD_TEMPORAL"))
+        .copied()
+        .chain(["SHADOW_FILTER_METHOD_GAUSSIAN"])
+        .chain(atlas)
+        .collect();
+    let temporal: Vec<&str> = BASE.iter().chain(HIGH).copied().chain(atlas).collect();
+    let stable = compile("bevy_pbr::render::pbr", &gaussian).expect("gaussian lit shader");
+    assert!(stable.contains("anchored_rotation_matrix"), "the stable kernels are linked");
+    assert!(stable.contains("directional_kernel_rotation"), "the sun's kernels go through the anchored rotation");
+    compile("bevy_pbr::render::pbr", &temporal).expect("temporal lit shader");
+}

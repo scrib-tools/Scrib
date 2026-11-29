@@ -167,6 +167,134 @@ shadowed lamp cost ~58 k specialise + bin operations (6 faces x ~9.6 k static en
 - Tests: `gpu_culled_casters::tests` (which faces list which casters; rebuilt only on change; no list without a map).
 - Measured: [ledger/statics.md](../../../docs/ledger/statics.md) 2026-11-15.
 
+## Sun direction step (BG-2, ROADMAP 1.38 F1, built 2026-11-29)
+
+**Problem.** Sun shadows crawled as the sun moved (owner, Seyda Neen 12:00). `apply_lights` wrote the light's `Transform`
+from the sky's direction every frame; Bevy's stabilisation (bounding-sphere fit + texel snap of the cascade centre in light
+space, `bevy_light-0.20.0/src/cascade.rs:224-334`) cancels translation only, so a basis that turns a little each frame
+re-samples every texel every frame. The basis is a pure rotation about the render origin (`world_from_light =
+Mat4::from_quat(rotation)`, `cascade.rs:229`), i.e. the floating origin's 256 m cell centre: a receiver `r` m from it slides
+`r * omega` through the grid, at time scale 30 (0.125 deg/s) ~0.22 m/s at 100 m, ~15 cascade-0 texels/s (texel ~1.4 cm:
+High, 3 cascades to 205 m, 2048²). Far cascades (held, `cascade_hold`) jumped stepwise, cascade 0 crawled.
+
+**Reuse check.** Bevy 0.20: no option to step or decouple the shadow basis (`DirectionalLight` has none; the cascade build
+reads the light's `GlobalTransform` rotation only). Crates: none (the problem is the light's input). Industry: Unity's Time
+of Day asset moves the light on a timer, separately from the sky, to stop shadow flicker ("Increasing
+Light.UpdateInterval moves the light source less frequently and therefore reduces flickering",
+andererandre.github.io/TOD/docs); Epic's Fortnite VSM keeps cached sun pages while "the sun is not moving too quickly"
+(unrealengine.com/tech-blog/virtual-shadow-maps-in-fortnite-battle-royale-chapter-4); our research pass found no shipped
+engine documenting angle steps or cross-fades (`docs/research/shadows-sota-2026-11-29.md` 2.1, unsourced there).
+
+**Design.** `sf_sky::sun_step::DirectionStep`: hold the direction written to the light until the sky's direction has
+turned more than `shadow.sun.step_deg` (0.1 deg) away, then jump to it (hold-and-jump, not a lattice: any path, the moon
+too, never more than one step behind, a wobble under a step never re-triggers, a clock or weather jump follows at once).
+Between jumps the basis is bit-identical, so the snapped cascades are exactly stable; a jump re-samples once. An angle,
+not a timer (TOD): the jump size stays independent of the time scale. The shading and the drawn sun disk step with the
+light (Bevy's atmosphere draws the disk from it): 0.1 deg is 5 % of the 2 deg disk and an N.L change under 0.2 %.
+Splitting shadow and shading directions would need a patched `bevy_light` (not vendored) for no visible gain: rejected.
+A jump turns the basis by more than the step, so with the step at the far-cascade hold's 0.1 deg sun threshold each jump
+releases held cascades once and nothing releases them between jumps (the hold reads the stepped light).
+
+**Pivot.** A jump moves light-space positions by `r * step`: 0.17 m (~12 cascade-0 texels) at 100 m, 1.7 cm (~1 texel)
+10 m from the pivot. Past one texel the grid phase is effectively new anywhere, so each jump is one re-alias of the edges
+at every distance, not a bigger artefact far out: no pivot fix. The true shadow motion of a jump is `h * step /
+sin²(elevation)` for a caster of height `h` (10 m post: 2 mm at noon, ~6 cm at 30 deg, ~0.6 m at 10 deg elevation), which
+continuous rotation spreads over ~0.8 s.
+
+**As built.** `sf_sky/src/sun_step.rs` (rule, tunables `shadow.sun.step` = on, feature switch "Stepped sun direction",
+`shadow.sun.step_deg` = 0.1, 0 = continuous; exact tests); `sf_sky_bevy/src/sun_step.rs` (`SunDirectionStepping`,
+per-light holds); `apply_lights` writes `light_transform(stepped)` with `set_if_neq` (`sf_sky_bevy/src/lib.rs`); bound live
+in `quality.rs`. Owner check SH-35, scene `level-shadow-lab` (Tab: stepped vs continuous).
+
+## Stable shadow kernels under DLSS (BG-77, ROADMAP 1.38 F6, built 2026-11-29)
+
+**Problem.** Under DLSS or TAA `shadow.filter auto` gave `ShadowFilteringMethod::Temporal`, and every kernel re-rolled its
+taps each frame: `random_rotation_matrix` seeds IGN with `globals.frame_count` (vendored `shadow_sampling.wesl`), used by
+the sun PCSS (blocker search and 8-tap filter), its 4-tap far path and the lamp atlas's 4-tap PCF (`shadows.wesl`). DLSS
+is an upscaler, not a denoiser: 4-8 fresh taps per frame on 1-24 cm texels come out as fizzing penumbrae (audit
+2026-11-29, verify item 20). The 4-tap blocker early-out added its own noise: neighbouring pixels near a penumbra went
+different ways (blocker found: filtered; none: lit 1-tap). Without TAA the rotation was static but screen-space, so it slid
+over the world with the camera.
+
+**Reuse check.** Bevy 0.20 offers Hardware2x2, Gaussian (Castaño 13, deterministic) and Temporal (Jimenez 14, per-frame
+IGN); its directional PCSS path is ours (H2), so no stock option fixes it. Crates: none (shader-side). Shadow views carry
+no jitter: `TemporalJitter` is applied only to views that have it (`bevy_render/src/view/mod.rs:1320`), and the light
+views `bevy_pbr/src/render/light.rs` spawns never get it; no change needed.
+
+**Industry comparison.** Sourced (research `shadows-sota-2026-11-29.md` 2.3, 2.5): Bend's screen-space shadows are
+deterministic and "temporally stable" with no dithering; Guild Wars 2 (2025) moved to Poisson-disc sampling weighted by a
+Gaussian. The research found **no primary source tying shadow filter patterns to DLSS**; "prefer a deterministic kernel
+under DLSS" is its recommendation, partly unsourced, and so is ours. IGN itself (Jimenez 2014, demofox's write-up cited in
+Bevy's `utils.wesl`) is a low-discrepancy pattern for integer coordinates; using it on shadow texels is our choice.
+
+**Design.** Keep rotated kernels (an unrotated 8-tap spiral over a penumbra several texels wide stacks visible copies of
+the edge) but make the rotation a function of the world only: `anchored_rotation_matrix(texel)` = IGN of the receiver's
+shadow-map texel index (wrapped to 0..1023, no frame term). Sun: the index is `(ndc.xy - clip_from_world[3].xy) * size / 2`,
+the receiver projected on the light's axes with the cascade translation removed, so a texel-snapped cascade move keeps
+it (it changes only on a sun step, F1, or a floating-origin rebase, once each). Lamps: the face tile's texel, fixed while
+the lamp stands still. The sun's blocker search is unrotated outside Temporal, so the early-out is one coherent contour.
+Cost: a few ALU per pixel, no extra taps.
+
+**As built.** `shadow.filter.stable` (bool, on; `sf_sky_bevy/src/quality.rs`): `auto` resolves to Gaussian under every
+upscaling; off = the old rule (Temporal under TAA/DLSS), the A/B arm. `shadow.filter temporal` still forces the old kernel.
+Shader (vendored `bevy_pbr`, `own, shadow fix F6`): `anchored_rotation_matrix`, `directional_kernel_rotation`
+(`shadow_sampling.wesl`), the PCSS far path and filter through it, unrotated search; the atlas PCF through it
+(`shadows.wesl`). Not changed: stock spot PCSS and the cube-map paths (static screen IGN outside Temporal; the cube path
+goes in F9), contact shadows (Bevy's march still seeds with `frame_count`, `pbr_functions.wesl` ~361-365). Tests: the
+tunable flips the view filter live (`quality_tests.rs`), both filter variants link and validate under naga
+(`shader_tests.rs`), the scenes are reachable (`shadow_lab.rs`). Known limit: the grain is one shadow texel, so just past
+a cascade split (cascade 1: ~4 px per texel at 11 m) it reads as a coarse grain in soft edges. Owner checks SH-40
+(`level-shadow-lab-kernel`, sun, clock held) and SH-41 (`level-shadow-lab-cage-kernel`, lamp); Tab switches the filter.
+
+**Verdict and revert (2026-11-29).** Owner SH-40 (High, TAA): the temporal kernel looks "so much better", A's fixed grain
+is very noticeable; SH-41: temporal "definitely looks better"; no fizzing or crawl in either arm. `shadow.filter.stable`
+now defaults off (`auto` = Temporal under TAA/DLSS again, `quality_presets.rs` golden back to Temporal); the stable kernels
+stay behind the switch. Left: the boiling BG-77 described was not seen in either arm on these scenes; if it shows in
+play, a finer grain (a sub-texel anchor) or a temporal kernel with a stable seed is the next try.
+
+## Movers redraw held sun cascades (BG-78, ROADMAP 1.38 F7, built 2026-11-29)
+
+**Problem.** The far-cascade hold (ROADMAP 1.22 F3, `sf_sky/src/cascade_hold.rs`) keeps cascades from index 1 (after F5:
+from 10.9 m on High) and redraws a held one when the camera moved 4 m, turned 3°, the sun stepped, or every 4th frame. A
+moving or animated caster in a held cascade (an NPC 15 m away, a swinging door) was shown where it stood at the last
+draw: its shadow juddered at a quarter of the frame rate. The owner kept the hold (SH-26) for its saving (no hold: walk
++0.18 ms, standing +0.34 ms, GPU standing +0.51 ms; ledger perf 2026-11-16, then on 2 cascades).
+
+**Options.** (1) `hold_from` 2: cascade 1 drawn every frame, movers or not; cascade 2 (23.6 cm texels on High) still
+steps. (2) Follow the camera's speed: the camera is already covered (move/turn thresholds), and a still camera is
+exactly when the judder shows, so it does not address movers. (3) Motion-aware: redraw a held cascade on the frames a
+moving caster can shadow its slice. Industry standard, sourced: Unreal's Virtual Shadow Maps cache shadow pages and
+"Geometry that casts shadows moving, or being added or removed from the scene will invalidate any pages that overlap its
+bounding box from the light's perspective", while skeletal-animated geometry "always invalidates cached pages every frame"
+(dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine, read 2026-11-29). The same
+page keeps a separate static cache so movers do not redraw static geometry; Insomniac's CSM scrolling also draws
+non-static geometry every frame over a cached static map (research `shadows-sota-2026-11-29.md` 2.1). **Chosen: (3)** at
+our granularity (one map per cascade, no pages): the static/dynamic split per cascade is the full standard. It needs a
+cached static depth plus a mover pass for each cascade in the vendored renderer, and is logged as the next step, not built.
+
+**Design.** `HoldView::movers`: some mover's bounding sphere, seen from the light, overlaps the light-space box of the
+cascade's view slice and is not wholly farther from the light than the slice (`movers_shadow_slice`; the player beside
+the camera does not count for cascade 1 unless a low sun throws its shadow there). Movers (`MovingCasters`, main world)
+are `Mesh3d` casters without `NotShadowCaster` that are skinned, morphed, or whose `GlobalTransform` changed (a spawn
+counts). `decide` returns `Redraw::Mover` after the sun check, only for a cascade whose texel is at most
+`shadow.sun.hold.mover_texel_m` (0.10 m, Guess): High's cascade 1 (~5 cm) yes, cascade 2 (23.6 cm) no, since a 3 m/s limb
+at 60 fps moves 20 cm over a 4-frame hold (~4 cascade-1 texels, under one cascade-2 texel).
+
+**Expected cost (no bench yet).** Open country with no mover in 10.9-25.7 m: 0 (the hold as before). A town street with
+NPCs in that band: cascade 1 drawn every frame, the `hold_from` 2 cost, estimated +0.1-0.3 ms GPU standing and under
++0.1 ms walking (the camera already releases the hold every 4 m) from the ledger numbers above. Main thread: one pass
+over moved, skinned or morphed casters per frame, and a box test per held cascade. To measure: `perf ab` on
+`shadow.sun.hold.movers` in Balmora.
+
+**As built.** `sf_sky/src/cascade_hold.rs` (`MOVERS`, `MOVER_TEXEL`, `MoverSphere`, `movers_shadow_slice`,
+`Redraw::Mover`; exact tests), `sf_sky_bevy/src/cascade_hold.rs` (`MovingCasters`, `bind_tunables`, bound by
+`ShadowQualityPlugin`; headless test with a moving mesh at 30 m). Owner check SH-42, scene `level-shadow-lab-movers`
+(Tab: movers redraw vs old hold).
+
+**Verdict and revert (2026-11-29).** Owner SH-42 (all `sg.*` High): no visible difference between the arms. With no seen
+win for a per-frame redraw cost, `shadow.sun.hold.movers` defaults off (the old hold); the rule stays behind the switch.
+Left: one `perf ab` on the switch in Balmora; if the redraw is free there, it may go back on.
+
 ## What Bevy 0.20 gives (read in `bevy_light-0.20.0` / `bevy_pbr-0.20.0`, 2026-10-19)
 
 - **Per light:** `PointLight::shadow_maps_enabled`, `shadow_depth_bias`, `shadow_normal_bias`,
@@ -327,6 +455,7 @@ Superseded by the shadow reset (2026-10-21); moved verbatim to [archive/shadows-
 | Static caster caching | Doom 2016, HDRP mixed cached, UE cached shadows, Flax | `sf_shadow_cache_bevy` (auto mobility); Bevy still runs its per-face views | **GAP** (audit 2026-11-16): cache off in the game since 2026-10-21 (`POINT_SHADOW_CACHE = false`); vendored PRs #26149/#26161 only skip unchanged views (see "Reset B1 as built") |
 | Dynamic casters over cached copy | HDRP, UE, Clockwork (30 Hz) | `sf_shadow_cache_bevy` composites movers over the static copy; #26161 alone redraws whole cubes (see "Reset B1 as built") | **GAP**: no mover compositing in the game; 2 + 1 lights redraw per frame |
 | Atlas, per-light resolution | Doom, HDRP | one global cube size | **GAP (P2)**: slice 3 |
+| Moving sun without shimmer | Unity Time of Day `Light.UpdateInterval` (light moved less often than the sky); Fortnite VSM tolerates slow sun motion | light direction held until the sky turns > 0.1 deg (`sun_step`, "Sun direction step") | **match** (angle instead of a timer), awaiting owner SH-35 |
 | Contact shadows for unshadowed lights | UE | sun and moon, 0.3 m; lamps on High and Ultra (`PointShadowBudget::contact_shadows`) | **differ**: engines use one key light, short ray |
 
 ## Co-op
