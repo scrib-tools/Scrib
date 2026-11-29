@@ -18,6 +18,8 @@
         (name: "near", eye: (1.0, 2.2, 1.5), target: (0.0, 0.2, -6.0)),
         // F5, SH-39: a player's view 2 m from the figure, 3 m from the near cluster's 5 m post.
         (name: "close", eye: (-1.6, 1.7, -3.4), target: (-2.8, 0.5, -5.8)),
+        // F6, SH-40: 3 m above the near cluster's ground, 5 m from its lattice, pickets and posts.
+        (name: "kernel", eye: (0.0, 3.2, -1.0), target: (0.5, 0.0, -6.0)),
         (name: "top", eye: (50.0, 60.0, 40.0), target: (50.0, 0.0, -6.0)),
         (name: "lantern", eye: (0.0, 2.4, 27.0), target: (0.0, 1.0, 18.0)),
         (name: "cage", eye: (-0.6, 1.7, 39.6), target: (0.0, 1.3, 36.5)),

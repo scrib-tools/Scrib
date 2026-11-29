@@ -47,8 +47,8 @@ Everything else is unshadowed.
   froxel fog shadows (own CSM sampling).
 - **PCSS and filter.** `DirectionalLight::soft_shadow_size` = 10 cascade texels on High/Ultra (`exterior.rs:1588`,
   `SOFT_SHADOW_SIZE` `:1305`); the penumbra is world-metre scaled by our shader patch (vendor row "H2",
-  `superfargoth/vendor/README.md:20`). Filter: Hardware2x2 on Low, Temporal with a jittered camera, else Gaussian
-  (`exterior.rs:1602`; `sf_sky_bevy/src/upscale.rs` parks Temporal to Gaussian without `TemporalJitter`).
+  `superfargoth/vendor/README.md:20`). Filter: Hardware2x2 on Low, else `auto` = Gaussian with the stable kernels (F6: taps turned by the world-anchored shadow texel, IGN with no frame term; unrotated sun blocker search; `shadow.filter.stable` off = Temporal with a jittered camera, the old rule)
+  (`sf_sky_bevy/src/quality.rs` `shadow_filter`; vendored `shadow_sampling.wesl` `anchored_rotation_matrix`; `upscale.rs` parks Temporal to Gaussian without `TemporalJitter`). Shadow views are never jittered (`bevy_render/src/view/mod.rs:1320`).
 - **Contact shadows.** Bevy `ContactShadows` on the camera (Medium 8 steps, High/Ultra 16, length 0.3 m; Low off,
   `exterior.rs:1532`) plus `contact_shadows_enabled` on the sun (`SunShadow`, `lib.rs:201`). Lamps get them only
   on High/Ultra, capped at `shadow.lamp.contact_max = 8` top-ranked lamps (`PointShadowBudget::contact_shadows`,
@@ -130,7 +130,7 @@ Everything else is unshadowed.
   hysteresis and a 2 s cooldown; `sf_sky/src/shadow_atlas/policy.rs` `pick_tile_size`; `.screen_tiers` off = the old
   512/256/128 eye-distance tiers), moving lamps one 512 tier, empty-face omission (a scene batch counts only on the faces
   its listed instance spheres meet, `sf_world_bevy::BatchedStaticCasters`, F4), 2-texel guard
-  band (`guard_band_fov_y` + `inv_guard_tan` + inner half-texel clamp), 4-tap IGN-rotated RGSS PCF (`shadow.lamp.atlas.soft_pcf_radius`,
+  band (`guard_band_fov_y` + `inv_guard_tan` + inner half-texel clamp), 4-tap RGSS PCF (rotated by the tile texel, F6; per-frame IGN under Temporal) (`shadow.lamp.atlas.soft_pcf_radius`,
   `1.0` texel at `.pcf_ref_tile_px` 512, scaled by tile size so the penumbra keeps its world size (F4: 1024 gets 2,
   256 gets 0.5; `atlas_tile_pcf_radius`, 4-bit field up to 3.75), live with 0 pipeline recompiles, `0` = crisp 1-tap
   2×2 HW PCF; volumetric fog stays 1-tap), and
@@ -176,7 +176,7 @@ Live tunables (`set <name> <value>` in the console, BRP `sf.tunables/set`, `--se
 `.atlas.enabled` (+ 14 `shadow.lamp.atlas.*` sizes/tiers/screen tiers/guard/kernel/max_lamps/handover values); sun `shadow.sun.cascades`,
 `.distance_m`, `.split_lambda`, `.overlap`, `.soft`, `.soft_size_texels`,
 `.gate` (+ `.contrast`, `.hysteresis`, `.fade_s`), `.step` (feature switch) + `.step_deg`; views `shadow.contact` (+ `.steps`, `.thickness_m`, `.length_m`),
-`shadow.filter` (auto|hardware|gaussian|temporal), `render.ssao.quality`. Deprecated env aliases: `BEVYRROWIND_POINT_SHADOWS`,
+`shadow.filter` (auto|hardware|gaussian|temporal) + `.stable`, `render.ssao.quality`. Deprecated env aliases: `BEVYRROWIND_POINT_SHADOWS`,
 `_LAMP_CONTACT`, `_SHADOW_FILTER`, `_SSAO`, `_LAMP_DAY_GATE`, `_POINT_FACE_CULL`, `_LAMP_CACHE`, `_LAMP_BATCHED_PASS`,
 `_LAMP_ATLAS`, `_SUN_SHADOW_GATE`; `--point-shadows N`,
 `--sun-cascades N:M` (and `BEVYRROWIND_SUN_CASCADES`) set the `CommandLine` layer. `--off` parts (`mw_game_core/src/perf.rs:135`):

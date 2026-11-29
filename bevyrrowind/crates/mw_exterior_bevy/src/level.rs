@@ -73,6 +73,8 @@ pub struct LevelSetup {
     pub texture_lab: Option<texture_lab::LabContent>,
     /// The rock lab's textures (`level:rock-lab`, rockgen RG-3).
     pub rock_lab: Option<rock_lab::RockLabContent>,
+    /// The start camera's name ([`pick_camera`]): a lab can hold its conditions for one view.
+    pub camera: String,
 }
 
 /// The level's worldspace id.
@@ -167,7 +169,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         rock_lab::add(app, content);
     }
     if setup.level.name == shadow_lab::NAME {
-        shadow_lab::add(app);
+        shadow_lab::add(app, &setup.camera);
     }
     app.insert_resource(WorldIndexSource(Arc::new(LevelIndex::new(&setup.worldspace, base, placements))))
         .insert_resource(ActiveLevel(setup))

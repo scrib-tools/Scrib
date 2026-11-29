@@ -6,6 +6,7 @@ import package::render::{
         sample_shadow_map_hardware, // superfargoth patch (own: lamp shadow filter)
         sample_shadow_map, sample_shadow_map_pcss, sample_shadow_map_directional_pcss,
         random_rotation_matrix, // superfargoth patch (own, CW-13b: 2D point shadow atlas soft PCF)
+        anchored_rotation_matrix, // superfargoth patch (own, shadow fix F6: DLSS-stable kernels)
     }
 };
 
@@ -122,12 +123,14 @@ fn sample_point_shadow_atlas_filtered(
     }
 
     // 4-tap IGN-rotated RGSS Poisson disk clamped strictly inside this tile's texel rect.
-    // Temporal rotation under TAA/DLSS resolves into a smooth 16+ tap penumbra; static IGN
-    // rotation under MSAA/Gaussian avoids shimmer while smoothing 256²/128² tile edges.
+    // The temporal filter rotates it per frame (stock IGN seed). Otherwise (shadow fix F6, BG-77)
+    // the rotation is anchored to the tile's texel under the receiver: fixed while the lamp stands
+    // still, the same in every frame and while the camera moves (was a screen-space IGN that slid
+    // over the walls with the camera).
     @if(SHADOW_FILTER_METHOD_TEMPORAL)
     let rot = random_rotation_matrix(frag_coord_xy, true);
     @else
-    let rot = random_rotation_matrix(frag_coord_xy, false);
+    let rot = anchored_rotation_matrix(tile_uv * tile_px);
 
     let radius_uv = pcf_radius_px * texel_uv;
     let o0 = (rot * vec2<f32>(-0.35, -0.85)) * radius_uv;

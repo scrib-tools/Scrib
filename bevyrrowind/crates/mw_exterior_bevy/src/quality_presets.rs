@@ -451,13 +451,14 @@ mod tests {
     fn preset_levels_equal_the_old_quality_arms() {
         use bevy::light::ShadowFilteringMethod as F;
         use bevy::pbr::ScreenSpaceAmbientOcclusionQualityLevel as L;
-        // (lamps, face, lamp contact, contact steps or none, ssao, (cascades, distance, lambda, overlap), pcss, filter w/o and with TAA)
+        // (lamps, face, lamp contact, contact steps or none, ssao, (cascades, distance, lambda, overlap), pcss, filter w/o and with TAA;
+        // with TAA `auto` is Gaussian since shadow fix F6, `shadow.filter.stable`: was Temporal)
         type Row = (usize, usize, bool, Option<u32>, Option<L>, (usize, f32, f32, f32), Option<f32>, (F, F));
         let old: [(Quality, Row); 4] = [
             (Quality::Low, (0, 512, false, None, None, (3, 160.0, 0.82, 0.15), None, (F::Hardware2x2, F::Hardware2x2))),
-            (Quality::Medium, (16, 512, false, Some(8), Some(L::Low), (3, 190.0, 0.80, 0.15), None, (F::Gaussian, F::Temporal))),
-            (Quality::High, (48, 512, true, Some(16), Some(L::Medium), (3, 205.0, 0.92, 0.16), Some(10.0), (F::Gaussian, F::Temporal))),
-            (Quality::Ultra, (48, 1024, true, Some(16), Some(L::High), (4, 280.0, 0.92, 0.2), Some(10.0), (F::Gaussian, F::Temporal))),
+            (Quality::Medium, (16, 512, false, Some(8), Some(L::Low), (3, 190.0, 0.80, 0.15), None, (F::Gaussian, F::Gaussian))),
+            (Quality::High, (48, 512, true, Some(16), Some(L::Medium), (3, 205.0, 0.92, 0.16), Some(10.0), (F::Gaussian, F::Gaussian))),
+            (Quality::Ultra, (48, 1024, true, Some(16), Some(L::High), (4, 280.0, 0.92, 0.2), Some(10.0), (F::Gaussian, F::Gaussian))),
         ];
         for (quality, (lamps, face, lamp_contact, steps, ssao, (n, distance, lambda, overlap), pcss, filters)) in old {
             let app = app(quality, &Off::default(), &[]);

@@ -388,3 +388,25 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Questions: (1) A: are the shadow edges next to the camera clean, with no visible blocks? (2) Is B visibly blockier
   than A? (3) Walking 10-15 m away in A, is the step into the second cascade not distracting?
 - Status: **awaiting owner**.
+
+### SH-40: Sun shadow edges hold still under DLSS (BG-77, ROADMAP 1.38 F6, built 2026-11-29, on)
+- Built: under DLSS the shadow filter no longer re-rolls its taps every frame. The sun's soft shadows turn their taps
+  by the shadow-map texel under them (fixed in the world), the blocker search is unrotated (`shadow.filter.stable`,
+  on; off = the old per-frame temporal kernel).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-kernel` (synthetic `levels/shadow-lab.ron`,
+  camera `kernel`, 15:30, `--weather clear`, High = DLSS Quality; the clock is held, the sun does not move).
+  Tab: A "stable kernels" / B "temporal kernel".
+- Look at: the soft edges of the lattice, picket and post shadows on the ground, camera still, then strafing slowly.
+- Questions: (1) A, camera still: do the shadow edges hold perfectly still? (2) A, strafing: do they stay still on
+  the ground (no fizz, no crawl)? (3) B: do the same edges visibly fizz or boil? (4) A: is any fixed grain or grid in
+  the soft edges acceptable?
+- Status: **awaiting owner**.
+
+### SH-41: Lamp shadow edges hold still under DLSS (BG-77, ROADMAP 1.38 F6, built 2026-11-29, on)
+- Built: the lamp shadow filter (4 taps in the atlas) turns by the lamp tile's texel instead of a per-frame,
+  per-pixel noise (same switch as SH-40).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-cage-kernel` (camera `cage`, 22:00, `--weather
+  clear`, High = DLSS Quality). Tab: A "stable kernels" / B "temporal kernel".
+- Look at: the soft edges of the bar shadows on the wall, camera still, then strafing slowly.
+- Questions: (1) A: do the bar shadow edges hold still, camera still and strafing? (2) B: do they visibly fizz?
+- Status: **awaiting owner**.

@@ -159,6 +159,34 @@ fn random_rotation_matrix(scale: vec2<f32>, temporal: bool) -> mat2x2<f32> {
     );
 }
 
+// superfargoth patch (own, shadow fix F6 / BG-77: DLSS-stable kernels).
+/// A kernel rotation anchored to the shadow map's own texel grid: IGN of the receiver's texel
+/// index, no frame term. `texel` is that index in a grid fixed to the world (the sun: the cascade's
+/// translation removed, so a texel-snapped cascade move keeps it; a lamp: its face tile, fixed while
+/// the lamp stands still). Every pixel that sees the same shadow texel takes the same rotation in
+/// every frame and while the camera moves (the frame-count IGN rotation changes every frame and the
+/// screen-space one slides over the world with the camera): no shadow noise for DLSS to resolve.
+fn anchored_rotation_matrix(texel: vec2<f32>) -> mat2x2<f32> {
+    // Wrap the index into 0..1023 first: IGN's fract chain loses precision on large indices, and
+    // a 1024-texel period is far outside any kernel.
+    let cell = floor(texel) - 1024.0 * floor(texel / 1024.0);
+    let angle = 2.0 * PI * interleaved_gradient_noise(cell, 0u);
+    let m = vec2(sin(angle), cos(angle));
+    return mat2x2(
+        m.y, -m.x,
+        m.x, m.y
+    );
+}
+
+// superfargoth patch (own, shadow fix F6): the directional kernels' rotation, per-frame under the
+// temporal filter (stock), else anchored to the cascade texel `anchor` ([`anchored_rotation_matrix`]).
+fn directional_kernel_rotation(frag_coord_xy: vec2<f32>, anchor: vec2<f32>, temporal: bool) -> mat2x2<f32> {
+    if (temporal) {
+        return random_rotation_matrix(frag_coord_xy, true);
+    }
+    return anchored_rotation_matrix(anchor);
+}
+
 /// Calculates the distance between spiral samples for the given texel size and
 /// penumbra size. This is used for the Jimenez '14 (i.e. temporal) variant of
 /// shadow sampling.
@@ -330,6 +358,11 @@ fn sample_shadow_map_directional_pcss(
 
     let shadow_map_size = vec2<f32>(textureDimensions(view_bindings::directional_shadow_textures));
     let cascade_world_size = max(texel_size * shadow_map_size, vec2<f32>(1e-4));
+    // superfargoth patch (own, shadow fix F6): the receiver's texel index with the cascade's
+    // translation removed (`dot(row, world)` = NDC - `clip_from_world[3]`), a grid fixed to the world:
+    // a texel-snapped cascade move keeps every receiver's index. Orthographic cascade: clip.w = 1.
+    let receiver_ndc = vec2<f32>(2.0 * light_local.x - 1.0, 1.0 - 2.0 * light_local.y);
+    let anchor = (receiver_ndc - vec2<f32>(clip_from_world[3].x, clip_from_world[3].y)) * 0.5 * shadow_map_size;
 
     // Orthographic cascade axes and world-to-NDC Z scale (`per_z` = NDC Z units per meter).
     let row_x = vec3<f32>(clip_from_world[0].x, clip_from_world[1].x, clip_from_world[2].x);
@@ -382,7 +415,7 @@ fn sample_shadow_map_directional_pcss(
     // past the split), so far and near paths agree on fully lit and fully shadowed receivers.
     if (texel_size >= 0.15) {
         let far_uv_scale = (1.30 * texel_size) / cascade_world_size;
-        let far_rot = random_rotation_matrix(frag_coord_xy, temporal);
+        let far_rot = directional_kernel_rotation(frag_coord_xy, anchor, temporal);
         let fo0 = (far_rot * utils::SPIRAL_OFFSET_0_) * far_uv_scale;
         let fo1 = (far_rot * utils::SPIRAL_OFFSET_2_) * far_uv_scale;
         let fo2 = (far_rot * utils::SPIRAL_OFFSET_5_) * far_uv_scale;
@@ -397,7 +430,15 @@ fn sample_shadow_map_directional_pcss(
 
     let search_m = clamp(max_penumbra_m, 2.0 * texel_size, 8.0 * texel_size);
     let search_uv_scale = search_m / cascade_world_size;
-    let search_rot = random_rotation_matrix(frag_coord_xy + vec2<f32>(17.23), temporal);
+    // superfargoth patch (own, shadow fix F6): unrotated blocker search outside the temporal filter.
+    // A rotated 4-tap search sends neighbouring pixels near a penumbra different ways (one finds a
+    // blocker and filters, the next takes the lit early-out below): per-pixel speckle, and with the
+    // frame-count seed it boiled (BG-77). One fixed pattern for every pixel makes the early-out a
+    // coherent contour that holds still.
+    var search_rot = mat2x2<f32>(1.0, 0.0, 0.0, 1.0);
+    if (temporal) {
+        search_rot = random_rotation_matrix(frag_coord_xy + vec2<f32>(17.23), true);
+    }
     let margin_dz = 1.5 * texel_size * per_z;
 
     var blockers = 0.0;
@@ -446,7 +487,7 @@ fn sample_shadow_map_directional_pcss(
     let avg_height_m = weighted_heights / max(weights, 1e-12);
     let penumbra_m = clamp(avg_height_m * spread, 1.25 * texel_size, max_penumbra_m);
     let uv_offset_scale = penumbra_m / cascade_world_size;
-    let rotation_matrix = random_rotation_matrix(frag_coord_xy, temporal);
+    let rotation_matrix = directional_kernel_rotation(frag_coord_xy, anchor, temporal);
 
     let sample_offset0 = (rotation_matrix * utils::SPIRAL_OFFSET_0_) * uv_offset_scale;
     let sample_offset1 = (rotation_matrix * utils::SPIRAL_OFFSET_1_) * uv_offset_scale;

@@ -156,13 +156,26 @@ pub const SSAO_SWITCH: FeatureSwitch = FeatureSwitch::choice(&SSAO, "off")
     .cost(&[Cost::Gpu("ssao")])
     .at(file!(), line!());
 
-/// `shadow.filter`: `ShadowFilteringMethod` of the managed views. `auto`: temporal when a temporal
-/// resolve (TAA, DLSS) runs, else Gaussian (the temporal kernel is fixed-pattern grain without one,
-/// Bevy's note in `shadow_sampling.wesl`; shadow audit 2026-11-01). A mesh pipeline key.
+/// `shadow.filter`: `ShadowFilteringMethod` of the managed views. `auto`: Gaussian, the stable
+/// kernels ([`FILTER_STABLE`]); with `shadow.filter.stable` off, temporal when a temporal resolve
+/// (TAA, DLSS) runs (the temporal kernel is fixed-pattern grain without one, Bevy's note in
+/// `shadow_sampling.wesl`; shadow audit 2026-11-01). A mesh pipeline key.
 pub const FILTER: Def<&'static str> = def!(choice "shadow.filter" = "auto")
     .choices(&["auto", "hardware", "gaussian", "temporal"])
-    .help("Shadow-map filtering: auto (temporal under TAA/DLSS, else gaussian), hardware (2x2), gaussian, temporal")
+    .help("Shadow-map filtering: auto (stable kernels; temporal under TAA/DLSS with shadow.filter.stable off), hardware (2x2), gaussian, temporal")
     .source(Source::Industry("Bevy shadow_sampling.wesl: the temporal kernel needs a temporal resolve"))
+    .group(Group::Shadows)
+    .lifetime(Lifetime::Recompile);
+
+/// `shadow.filter.stable` (shadow fix F6, BG-77): `auto` keeps the deterministic kernels under TAA
+/// and DLSS too. The vendored `shadow_sampling.wesl` / `shadows.wesl` non-temporal kernels (sun
+/// PCSS, its far path, the lamp atlas PCF) turn their taps by the receiver's shadow-map texel (IGN
+/// of a world-anchored texel index, no frame term) and the sun's blocker search is unrotated, so no
+/// shadow noise changes from frame to frame for DLSS (an upscaler, not a denoiser) to resolve. Off:
+/// `auto` is temporal under a temporal resolve (per-frame IGN, the old default; the A/B arm).
+pub const FILTER_STABLE: Def<bool> = def!(bool "shadow.filter.stable" = true)
+    .help("Shadow filter auto: deterministic world-anchored kernels under TAA/DLSS too (off: the per-frame temporal kernel)")
+    .source(Source::Industry("research shadows-sota-2026-11-29 2.5 (partly unsourced): a deterministic kernel under DLSS"))
     .group(Group::Shadows)
     .lifetime(Lifetime::Recompile);
 
@@ -199,6 +212,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &CONTACT_LENGTH,
     &SSAO,
     &FILTER,
+    &FILTER_STABLE,
 ];
 
 /// Binds the shadow and light tunables (module docs). Add it after the game registered its own
@@ -485,6 +499,7 @@ pub struct ViewQualityIds {
     length: Id<f32>,
     ssao: Id<&'static str>,
     filter: Id<&'static str>,
+    stable: Id<bool>,
 }
 
 impl ViewQualityIds {
@@ -496,10 +511,11 @@ impl ViewQualityIds {
             length: app.add_tunable(&CONTACT_LENGTH).id(),
             ssao: app.add_tunable(&SSAO).id(),
             filter: app.add_tunable(&FILTER).id(),
+            stable: app.add_tunable(&FILTER_STABLE).id(),
         }
     }
 
-    fn generations(&self, tunables: &Tunables) -> [u64; 6] {
+    fn generations(&self, tunables: &Tunables) -> [u64; 7] {
         [
             self.contact.untyped(),
             self.steps.untyped(),
@@ -507,6 +523,7 @@ impl ViewQualityIds {
             self.length.untyped(),
             self.ssao.untyped(),
             self.filter.untyped(),
+            self.stable.untyped(),
         ]
         .map(|id| tunables.var(id).generation())
     }
@@ -531,7 +548,8 @@ pub fn ssao_level(name: &str) -> Option<ScreenSpaceAmbientOcclusionQualityLevel>
     }
 }
 
-/// `shadow.filter` text to Bevy's method; `auto` is temporal under a temporal resolve.
+/// `shadow.filter` text to Bevy's method; `auto` is temporal under a temporal resolve (`temporal`:
+/// one runs and `shadow.filter.stable` is off), else Gaussian (the stable kernels).
 pub fn shadow_filter(name: &str, temporal: bool) -> ShadowFilteringMethod {
     match name {
         "hardware" => ShadowFilteringMethod::Hardware2x2,
@@ -555,7 +573,7 @@ impl ViewQuality {
             thickness: tunables.read(ids.thickness),
             length: tunables.read(ids.length),
         });
-        Self { contact, ssao: ssao_level(tunables.read(ids.ssao)), filter: shadow_filter(tunables.read(ids.filter), temporal) }
+        Self { contact, ssao: ssao_level(tunables.read(ids.ssao)), filter: shadow_filter(tunables.read(ids.filter), temporal && !tunables.read(ids.stable)) }
     }
 
     /// Inserts what a new view needs: contact shadows and GTAO (their prepasses and MSAA follow,
@@ -585,7 +603,7 @@ impl ViewQualityParam<'_> {
         Some(ViewQuality::read(self.tunables.as_ref()?, self.ids.as_ref()?, self.temporal()))
     }
 
-    fn key(&self) -> Option<([u64; 6], bool)> {
+    fn key(&self) -> Option<([u64; 7], bool)> {
         Some((self.ids.as_ref()?.generations(self.tunables.as_ref()?), self.temporal()))
     }
 
@@ -611,7 +629,7 @@ fn sync_view_quality(
     options: Option<ResMut<SkyRenderOptions>>,
     cameras: ManagedViews,
     added: Query<(), Added<ViewQualityCamera>>,
-    mut seen: Local<Option<([u64; 6], bool)>>,
+    mut seen: Local<Option<([u64; 7], bool)>>,
 ) {
     let (Some(key), Some(want)) = (view.key(), view.wanted()) else { return };
     if *seen == Some(key) && added.is_empty() {

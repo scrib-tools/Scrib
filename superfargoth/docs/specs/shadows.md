@@ -206,6 +206,46 @@ continuous rotation spreads over ~0.8 s.
 per-light holds); `apply_lights` writes `light_transform(stepped)` with `set_if_neq` (`sf_sky_bevy/src/lib.rs`); bound live
 in `quality.rs`. Owner check SH-35, scene `level-shadow-lab` (Tab: stepped vs continuous).
 
+## Stable shadow kernels under DLSS (BG-77, ROADMAP 1.38 F6, built 2026-11-29)
+
+**Problem.** Under DLSS or TAA `shadow.filter auto` gave `ShadowFilteringMethod::Temporal`, and every kernel re-rolled its
+taps each frame: `random_rotation_matrix` seeds IGN with `globals.frame_count` (vendored `shadow_sampling.wesl`), used by
+the sun PCSS (blocker search and 8-tap filter), its 4-tap far path and the lamp atlas's 4-tap PCF (`shadows.wesl`). DLSS
+is an upscaler, not a denoiser: 4-8 fresh taps per frame on 1-24 cm texels come out as fizzing penumbrae (audit
+2026-11-29, verify item 20). The 4-tap blocker early-out added its own noise: neighbouring pixels near a penumbra went
+different ways (blocker found: filtered; none: lit 1-tap). Without TAA the rotation was static but screen-space, so it slid
+over the world with the camera.
+
+**Reuse check.** Bevy 0.20 offers Hardware2x2, Gaussian (Castaño 13, deterministic) and Temporal (Jimenez 14, per-frame
+IGN); its directional PCSS path is ours (H2), so no stock option fixes it. Crates: none (shader-side). Shadow views carry
+no jitter: `TemporalJitter` is applied only to views that have it (`bevy_render/src/view/mod.rs:1320`), and the light
+views `bevy_pbr/src/render/light.rs` spawns never get it; no change needed.
+
+**Industry comparison.** Sourced (research `shadows-sota-2026-11-29.md` 2.3, 2.5): Bend's screen-space shadows are
+deterministic and "temporally stable" with no dithering; Guild Wars 2 (2025) moved to Poisson-disc sampling weighted by a
+Gaussian. The research found **no primary source tying shadow filter patterns to DLSS**; "prefer a deterministic kernel
+under DLSS" is its recommendation, partly unsourced, and so is ours. IGN itself (Jimenez 2014, demofox's write-up cited in
+Bevy's `utils.wesl`) is a low-discrepancy pattern for integer coordinates; using it on shadow texels is our choice.
+
+**Design.** Keep rotated kernels (an unrotated 8-tap spiral over a penumbra several texels wide stacks visible copies of
+the edge) but make the rotation a function of the world only: `anchored_rotation_matrix(texel)` = IGN of the receiver's
+shadow-map texel index (wrapped to 0..1023, no frame term). Sun: the index is `(ndc.xy - clip_from_world[3].xy) * size / 2`,
+the receiver projected on the light's axes with the cascade translation removed, so a texel-snapped cascade move keeps
+it (it changes only on a sun step, F1, or a floating-origin rebase, once each). Lamps: the face tile's texel, fixed while
+the lamp stands still. The sun's blocker search is unrotated outside Temporal, so the early-out is one coherent contour.
+Cost: a few ALU per pixel, no extra taps.
+
+**As built.** `shadow.filter.stable` (bool, on; `sf_sky_bevy/src/quality.rs`): `auto` resolves to Gaussian under every
+upscaling; off = the old rule (Temporal under TAA/DLSS), the A/B arm. `shadow.filter temporal` still forces the old kernel.
+Shader (vendored `bevy_pbr`, `own, shadow fix F6`): `anchored_rotation_matrix`, `directional_kernel_rotation`
+(`shadow_sampling.wesl`), the PCSS far path and filter through it, unrotated search; the atlas PCF through it
+(`shadows.wesl`). Not changed: stock spot PCSS and the cube-map paths (static screen IGN outside Temporal; the cube path
+goes in F9), contact shadows (Bevy's march still seeds with `frame_count`, `pbr_functions.wesl` ~361-365). Tests: the
+tunable flips the view filter live (`quality_tests.rs`), both filter variants link and validate under naga
+(`shader_tests.rs`), the scenes are reachable (`shadow_lab.rs`). Known limit: the grain is one shadow texel, so just past
+a cascade split (cascade 1: ~4 px per texel at 11 m) it reads as a coarse grain in soft edges. Owner checks SH-40
+(`level-shadow-lab-kernel`, sun, clock held) and SH-41 (`level-shadow-lab-cage-kernel`, lamp); Tab switches the filter.
+
 ## What Bevy 0.20 gives (read in `bevy_light-0.20.0` / `bevy_pbr-0.20.0`, 2026-10-19)
 
 - **Per light:** `PointLight::shadow_maps_enabled`, `shadow_depth_bias`, `shadow_normal_bias`,

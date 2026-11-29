@@ -14,6 +14,12 @@
 //! shadows on the wall show the lamp shadow's resolution and filter. That scene's A/B switches
 //! `shadow.lamp.atlas.screen_tiers` (screen-size tiers up to 1024 with a world-size kernel, or the
 //! old distance tiers up to 512 with one texel radius).
+//!
+//! The kernel view (shadow fix F6, scene `level-shadow-lab-kernel`, SH-40): the near cluster's
+//! lattice, pickets and posts from 3 m up at 5 m, the clock held (the sun still, so only the filter
+//! changes) and no lantern keys; its A/B switches `shadow.filter.stable` (the DLSS-stable kernels or
+//! the per-frame temporal one). `level-shadow-lab-cage-kernel` (SH-41) is the same A/B on the cage's
+//! lamp shadows.
 
 use bevy::prelude::*;
 use mw_assets::lights::CarriedLight;
@@ -30,7 +36,14 @@ const CARRY_M_PER_S: f32 = 1.3; // tunables: const (fixture: the test scene's ca
 const SWAY_M: f32 = 0.015; // tunables: const (fixture: the test scene's sway)
 const SWAY_PERIOD_S: f32 = 3.0; // tunables: const (fixture: the test scene's sway)
 
-pub fn add(app: &mut App) {
+/// The cameras whose scene holds still (F6): the clock stays paused and the lantern keys are off.
+const STILL_CAMERAS: [&str; 1] = ["kernel"];
+
+/// Adds the lab's systems for the scene that opened it at `camera`.
+pub fn add(app: &mut App, camera: &str) {
+    if STILL_CAMERAS.iter().any(|c| c.eq_ignore_ascii_case(camera)) {
+        return;
+    }
     app.init_resource::<Lantern>().add_systems(Startup, spawn_line).add_systems(Update, (run_clock, move_lantern));
 }
 
@@ -190,7 +203,7 @@ mod tests {
         let mut clock = GameClock::default();
         clock.paused = true;
         app.add_plugins(MinimalPlugins).insert_resource(clock);
-        add(&mut app);
+        add(&mut app, "lantern");
         app.update();
         assert!(!app.world().resource::<GameClock>().paused);
         // Once: a later pause (the viewer's `P`) stays.
@@ -284,12 +297,54 @@ mod tests {
         }
     }
 
+    /// SH-40 and SH-41 are reachable (F6): the kernel camera over the near cluster's lattice and
+    /// pickets, its scene that holds the clock (no lab systems: the clock stays paused, no lantern
+    /// keys), both scenes' filter A/B, and that tunable switching a DLSS view's shadow filter live
+    /// between the stable kernels (Gaussian) and the temporal one.
+    #[test]
+    fn the_kernel_scenes_hold_still_and_switch_the_filter_live() {
+        use bevy::light::ShadowFilteringMethod;
+        let level = level();
+        let kernel = level.cameras.iter().find(|c| c.name == "kernel").expect("camera kernel");
+        let lattice = level.objects.iter().find(|o| o.name.as_deref() == Some("near-lattice-x-2")).expect("lattice").at;
+        let picket = level.objects.iter().find(|o| o.name.as_deref() == Some("near-picket-4")).expect("picket").at;
+        assert!((kernel.eye - lattice).length() < 6.5 && (kernel.eye - picket).length() < 6.5, "within the first sun cascade (10.9 m)");
+
+        let registry = include_str!("../../../../scenes.ron");
+        for (scene, camera, hour, check) in [("level-shadow-lab-kernel", "kernel", "15.5", "SH-40"), ("level-shadow-lab-cage-kernel", "cage", "22.0", "SH-41")] {
+            let start = registry.find(&format!("name: \"{scene}\"")).unwrap_or_else(|| panic!("scene {scene}"));
+            let entry = &registry[start..start + registry[start..].find("\n        ),").expect("entry end")];
+            let camera = format!("camera: \"{camera}\"");
+            let hour = format!("hour: {hour}");
+            let check = format!("\"{check}\"");
+            for needle in ["level: \"shadow-lab\"", camera.as_str(), hour.as_str(), "\"--weather\", \"clear\"", "set: \"shadow.filter.stable\"", check.as_str()] {
+                assert!(entry.contains(needle), "{scene} lacks {needle}");
+            }
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin, sf_sky_bevy::ShadowQualityPlugin))
+            .init_resource::<sf_sky_bevy::SkyRenderOptions>()
+            .init_resource::<sf_sky_bevy::UpscalingSetting>();
+        add(&mut app, "kernel");
+        assert!(!app.world().contains_resource::<Lantern>(), "the kernel view adds no clock or lantern systems");
+        let camera = app.world_mut().spawn(sf_sky_bevy::ViewQualityCamera).id();
+        app.world_mut().write_message(SetTunable::new("render.upscaling", "quality", SetBy::Console));
+        app.update();
+        app.update();
+        let filter = |app: &App| app.world().get::<ShadowFilteringMethod>(camera).copied();
+        assert_eq!(filter(&app), Some(ShadowFilteringMethod::Gaussian), "arm A under DLSS: the stable kernels");
+        app.world_mut().write_message(SetTunable::new("shadow.filter.stable", "false", SetBy::Console));
+        app.update();
+        assert_eq!(filter(&app), Some(ShadowFilteringMethod::Temporal), "arm B under DLSS: the temporal kernel");
+    }
+
     /// The lantern mover takes the lantern corner's light (the smaller z), not the cage's.
     #[test]
     fn the_lantern_keys_move_the_lantern_corner_light_only() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>();
-        add(&mut app);
+        add(&mut app, "lantern");
         let cage = app.world_mut().spawn((Transform::from_xyz(0.6, 2.9, 39.0), CarriedLight(Entity::PLACEHOLDER))).id();
         let lantern = app.world_mut().spawn((Transform::from_xyz(-1.0, 2.7, 20.0), CarriedLight(Entity::PLACEHOLDER))).id();
         app.update();
@@ -305,7 +360,7 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(100)))
             .init_resource::<ButtonInput<KeyCode>>();
-        add(&mut app);
+        add(&mut app, "lantern");
         let home = Vec3::new(-1.0, 2.7, 20.0);
         let root = app.world_mut().spawn((Transform::from_translation(home), CarriedLight(Entity::PLACEHOLDER))).id();
         let x = |app: &App| app.world().get::<Transform>(root).expect("root").translation.x;

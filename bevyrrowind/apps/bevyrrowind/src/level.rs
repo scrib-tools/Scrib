@@ -17,7 +17,7 @@ pub(crate) fn view(install: &MorrowindInstall, name: &str, mut flags: crate::Vie
     lab_overrides(&mut level, &flags)?;
     let texture_lab = lab_content(&mut level, &flags);
     let rock_lab = (level.name == rock_lab::LEVEL).then(|| rock_lab::RockLabContent::new(flags.lab.rock_textures.as_deref()));
-    let camera = pick_camera(&level, &mut flags.camera);
+    let camera = pick_camera(&level, &mut flags.camera).clone();
     println!(
         "level {} ({source}): {} objects, cameras {}",
         level.name,
@@ -40,7 +40,7 @@ pub(crate) fn view(install: &MorrowindInstall, name: &str, mut flags: crate::Vie
     let actors = actors::resolve(&level, &content.db);
     let placed = actors::resolve_placed(&level, &content.db);
     options.actors = Some(Arc::new(content.db));
-    options.level = Some(LevelSetup { level: Arc::new(level), worldspace: ws, actors: actors.into(), placed, texture_lab, rock_lab });
+    options.level = Some(LevelSetup { level: Arc::new(level), worldspace: ws, actors: actors.into(), placed, texture_lab, rock_lab, camera: camera.name });
     mw_exterior_bevy::exterior::run(Arc::new(vfs), options)
 }
 
