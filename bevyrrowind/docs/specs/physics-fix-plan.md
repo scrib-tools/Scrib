@@ -92,6 +92,51 @@ Balmora insert ms after slice 7 unmeasured (needs `--bench`). 11 waits for the o
     catalog). Red first: `settling_character_capsule_leaves_items_asleep` moved the item 0.65 mm, now < 1e-5 m, no
     `Woke`, asleep after; `npc_capsule_overlap_does_not_launch_items` walks with the push pass and still pushes.
 
+## Slice 11 design: the player physics capsule (2026-11-29)
+
+Owner 2026-11-29: the player collides with objects. Player-facing behaviour: falling, thrown and rolling bodies hit
+the player and bounce off (no more passing through); walking into light clutter pushes it by the same capped push
+NPCs use (a cup takes the player's speed, a 60 kg crate blocks the mover and yields to sustained pushing); entering a
+room or standing still never shoves anything (slice 12); the item the player carries never collides with the player.
+
+**Reuse check (CONTRIBUTING 0-3).** Bevy 0.20 has no physics or character controller (rendering, ECS and maths
+only). Crates: rapier's `KinematicCharacterController` (`apply_impulse_to_dynamic_bodies`, a character mass) and
+`bevy_tnua` (floating dynamic capsule) would each replace our batched `KinematicMover`, which physics.md
+"Controller" keeps (root motion, ORCA, 150 characters in 0.1 ms); nothing to adopt for the capsule itself, which is
+one rapier kinematic body our NPC path already builds. Ours: the NPC path (`sf_physics_bevy/src/character.rs`
+`capsules`), opened to any host-fed character. **Industry:** UE `CharacterMovementComponent`: the character's
+`UCapsuleComponent` is a kinematic collider simulated bodies hit; CMC pushes what it walks into with
+`PushForceFactor` / `TouchForceFactor` (`bEnablePhysicsInteraction`), never by the capsule's own contact; carried
+objects are kept off the holder by per-actor ignores (`MoveIgnoreActors`) or channel responses. Jolt
+`CharacterVirtual`: a virtual character plus an optional **inner body** (`mInnerBodyShape`, kinematic, follows the
+character after each update) so other bodies collide with it; pushes bounded by `mMaxStrength`; contacts filtered
+per pair (`CharacterContactListener`, group filters). OpenMW: every actor, the player included, has a Bullet
+collision object (box or cylinder from the "Bounding Box" node or the actor's half extents); projectiles hit it;
+no simulated clutter, so no push. Ours matches Jolt's inner body exactly; push = CMC/Jolt capped force.
+
+**Design.**
+- **One character path.** `sf_physics_bevy::character` gets a public component `CharacterCapsule { feet, lead,
+  shape, intent }` (feet after the tick, this tick's motion to lead by, mover radius/height, intended velocity). The
+  `capsules` system (now in `PhysicsSystems::Capsules`, `FixedUpdate`, after the movers) treats each entity with one
+  exactly like a `Mover`: same `Capsules` map, inset capsule (`BodyDesc::character`), target led by one tick, push
+  pass, `ImpactOnCharacter`, removal when the component goes or the worldspace changes. The framework never names
+  the player: the game's adapter (`mw_walkers_bevy::physics`, beside `action_bases`) writes it for every
+  `ActionBody` (the player, training dummies, later remote players) after `ActionSystems::Move`, from the body's tick
+  poses and its command's intent; a `NoClip` body has none (a ghost). An `AwaitingGround` body keeps a standing
+  capsule (no lead, no push).
+- **Push rule (slice 12).** The capsule never disturbs by contact; only its push pass (`PhysicsWorld::push`,
+  `min(m dv, push_force dt)`, horizontal, 400 N) wakes what the player walks into. Its own mover never sees it
+  (`GROUND_LAYERS` has no `CHARACTER`).
+- **Holder exclusion.** A `Holder` whose entity has a capsule gets `Carrier::holder_body` = that capsule, set each
+  tick after `Capsules` (`Carrier::set_holder_body`: an active grab moves its pair exclusion to the new id). The
+  carried body is excluded from its holder's capsule per pair (physics.md "Carry and throw"). On a drop or throw the
+  pair stays excluded until the body no longer overlaps the holder's capsule, then collides again (a body dropped at
+  the feet is not shoved out by an infinite-mass kinematic; a thrown one never hits its thrower on the way out).
+- **Thrown at the player.** The solver contact deflects the body; first contact reports `Hit` on the capsule and an
+  `ImpactOnCharacter` for the player's entity. A player hit reaction is gameplay (later); the walkers' knockdown only
+  takes NPC bodies.
+- Defaults: the NPCs' (`PushParams`: 400 N, 4 cm reach, 3 cm inset; impact 1 N s). No new tunable.
+
 Tests follow the look-and-feel rule: sanity asserts (doesn't fall through, comes to rest, no NaN); tuned numbers are
 printed `#[ignore = "measurement"]` tests. Owner checks after 1-4 land: PH-4 carry, SV-1 load, a room entry with
 clutter (Census Office), and the floor hole once 5-7 land.
