@@ -27,6 +27,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bevy::prelude::*;
 use mw_ai::PathGrids;
+use mw_walkers_bevy::door_openers::{DoorOpeners, LockOpeners};
 use mw_walkers_bevy::door_pass::NpcRefusedDoors;
 use mw_walkers_bevy::walkers::{Pathgrids, shared_pathgrids};
 use mw_world::ids;
@@ -103,6 +104,8 @@ pub enum DoorRefusal {
 pub struct RefusedDoors {
     pub doors: HashSet<PlacementId>,
     pub counts: HashMap<DoorRefusal, usize>,
+    /// `MA8g1`: the refused doors that are only locked (no trap, no `OnActivate`), with who opens them.
+    pub locks: HashMap<PlacementId, LockOpeners>,
 }
 
 impl RefusedDoors {
@@ -164,17 +167,42 @@ fn refused(db: &RecordDb, kind: DoorKind) -> RefusedDoors {
             if kind == DoorKind::Swing && scripted.is_none() {
                 continue;
             }
-            let why = if reference.lock_level.is_some_and(|l| l > 0) {
+            let locked = reference.lock_level.is_some_and(|l| l > 0);
+            let trapped = reference.trap.as_deref().is_some_and(|t| !t.trim().is_empty());
+            let why = if locked {
                 DoorRefusal::Locked
-            } else if reference.trap.as_deref().is_some_and(|t| !t.trim().is_empty()) {
+            } else if trapped {
                 DoorRefusal::Trapped
             } else if scripted == Some(true) {
                 DoorRefusal::Scripted
             } else {
                 continue;
             };
-            out.doors.insert(ids::placement_id(&db.source(SourceId(source)).name, refr_index));
+            let id = ids::placement_id(&db.source(SourceId(source)).name, refr_index);
+            if locked && !trapped && scripted != Some(true) {
+                // MA8g1: only locked, so its owner, owning faction or key holder passes it.
+                let r = reference;
+                let opener = LockOpeners::new(r.owner.as_deref(), r.owner_faction.as_deref(), r.owner_faction_rank, r.key.as_deref());
+                out.locks.insert(id, opener);
+            }
+            out.doors.insert(id);
             *out.counts.entry(why).or_default() += 1;
+        }
+    }
+    out
+}
+
+/// `MA8g1`: the refused links someone may open (`mw_walkers_bevy::door_openers`): a link whose every
+/// refused end is only locked ([`RefusedDoors::locks`]), with those ends' openers; a link with a trapped
+/// or scripted end, or no refused end, is left out.
+pub fn door_openers(links: &[DoorLink], refused: &RefusedDoors) -> DoorOpeners {
+    let mut out = DoorOpeners::default();
+    for link in links {
+        let ends: Vec<PlacementId> = [link.a.door, link.b.door].into_iter().flatten().filter(|d| refused.doors.contains(d)).collect();
+        let locks: Option<Vec<LockOpeners>> = ends.iter().map(|d| refused.locks.get(d).cloned()).collect();
+        let anyone = |o: &LockOpeners| o.owner.is_some() || o.faction.is_some() || o.key.is_some();
+        if let Some(locks) = locks.filter(|l| !l.is_empty() && l.iter().all(anyone)) {
+            out.0.insert(link.id(), locks);
         }
     }
     out
@@ -204,6 +232,8 @@ pub fn add(app: &mut App, db: Option<&RecordDb>, links: &[DoorLink]) {
     let grids = db.map_or_else(Arc::default, |db| shared_pathgrids(app, db));
     let refused = db.map(refused_doors).unwrap_or_default();
     let states = door_states(links, &refused.doors);
+    let openers = door_openers(links, &refused);
+    info!("nav: {} locked links open for their owners or key holders", openers.0.len());
     // AI14f2: the swing doors the walkers' door pass never opens.
     let swing = db.map(refused_swing_doors).unwrap_or_default();
     info!(
@@ -219,6 +249,7 @@ pub fn add(app: &mut App, db: Option<&RecordDb>, links: &[DoorLink]) {
     app.add_plugins(NavWorldGraphPlugin::new(|l: &DoorLinks| &l.0))
         .insert_resource(link_rules(grids.clone(), settings.max_m, counts.0.clone()))
         .insert_resource(states)
+        .insert_resource(openers)
         .insert_resource(refused)
         .insert_resource(counts)
         .insert_resource(settings)

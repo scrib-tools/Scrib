@@ -172,21 +172,22 @@ const BED_LIE: &str = "bed.lie";
 /// `MA8e` reachability for the owner's Balmora day check (AI-4): every Balmora NPC the game schedules
 /// (no vanilla publican is, `MA8c`) gets a route from its post to its bed on the real door graph, and,
 /// with a bake, its bed's def has a `bed.lie` slot. Vanilla house doors are locked (the commoners'
-/// own, `lock 30`, no key), so the route admits a locked door only when this NPC owns it or carries
-/// its key (the Creation Kit rule: an actor passes a locked door it owns or has the key to, `MA8g`
-/// builds it into the game's routes); every other refused door stays shut. Per NPC and per pattern
+/// own, `lock 30`, no key), so the route reads the doors as this NPC does (`DoorOpeners`, `MA8g1`: a
+/// locked door it owns, whose faction it is in at rank, or whose key it carries reads closed; the Creation
+/// Kit rule); every other refused door stays shut. Per NPC and per pattern
 /// counts printed (with and without the owner rule). Skips without an install; the slot half skips
 /// without a bake.
 #[test]
 fn real_install_balmora_scheduled_npcs_reach_a_bed_they_can_lie_in() {
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     use mw_ai::PathGrids;
+    use mw_walkers_bevy::door_openers::Opener;
     use sf_nav::{RouteRules, TraverseTimes};
-    use sf_world::{LinkId, PlacementId};
+    use sf_world::LinkId;
 
-    use crate::nav_links::{ApproachCounts, DOOR_APPROACH_M, door_states, link_rules, refused_doors};
+    use crate::nav_links::{ApproachCounts, DOOR_APPROACH_M, door_openers, door_states, link_rules, refused_doors};
 
     let Some((install, mut db)) = real_db() else { return };
     let db = db_with_schedules(&mut db);
@@ -195,30 +196,10 @@ fn real_install_balmora_scheduled_npcs_reach_a_bed_they_can_lie_in() {
     let links = mw_doors_bevy::WorldLinks::build(db).links;
     let grids = Arc::new(PathGrids::build(db));
     let graph = link_rules(grids, DOOR_APPROACH_M.default_value(), Arc::new(ApproachCounts::default())).build(&links);
-    let refused = refused_doors(db).doors;
-    let states = door_states(&links, &refused);
-
-    // Locked load doors: placement -> (owner, key), lowercase.
-    let mut locked: HashMap<PlacementId, (Option<String>, Option<String>)> = HashMap::new();
-    for (_, cell) in db.iter::<Cell>() {
-        for (&(source, refr_index), r) in &cell.references {
-            if r.destination.is_some() && r.lock_level.is_some_and(|l| l > 0) {
-                let low = |s: &Option<String>| s.as_deref().map(str::to_ascii_lowercase).filter(|s| !s.trim().is_empty());
-                locked.insert(mw_world::ids::placement_id(&db.source(SourceId(source)).name, refr_index), (low(&r.owner), low(&r.key)));
-            }
-        }
-    }
-    // The links `npc` may open: every refused end is a locked door it owns or holds the key to.
-    let openable = |npc: &RecordId| -> Vec<LinkId> {
-        let id = npc.as_str().to_ascii_lowercase();
-        let carried: Vec<String> =
-            db.get::<Npc>(npc).map(|n| n.inventory.iter().map(|(_, item)| item.to_ascii_lowercase()).collect()).unwrap_or_default();
-        let opens = |door: Option<PlacementId>| {
-            let Some(door) = door.filter(|d| refused.contains(d)) else { return true };
-            locked.get(&door).is_some_and(|(owner, key)| owner.as_deref() == Some(&id) || key.as_ref().is_some_and(|k| carried.contains(k)))
-        };
-        links.iter().filter(|l| states.state(l.id()) == sf_nav::DoorState::Locked && opens(l.a.door) && opens(l.b.door)).map(sf_world::DoorLink::id).collect()
-    };
+    let refused = refused_doors(db);
+    let states = door_states(&links, &refused.doors);
+    let openers = door_openers(&links, &refused);
+    eprintln!("{} locked links open for their owners or key holders", openers.0.len());
 
     // The baked defs (the bed's slot half), when there is a bake.
     let defs = mw_bake::default_cache_root()
@@ -243,9 +224,9 @@ fn real_install_balmora_scheduled_npcs_reach_a_bed_they_can_lie_in() {
         let bed = &sched.windows.iter().find(|w| matches!(w.act, sf_ai::WindowAct::Use { .. })).expect("a bed window").place;
         let never = |_: LinkId| false;
         let today = graph.route(&s.post, bed, &|id| states.state(id), &RouteRules { speed_mps: 1.5, traverse: TraverseTimes::default(), unlock: &never });
-        let mine = openable(&s.npc);
-        let owner = |id: LinkId| mine.contains(&id);
-        let route = graph.route(&s.post, bed, &|id| states.state(id), &RouteRules { speed_mps: 1.5, traverse: TraverseTimes::default(), unlock: &owner });
+        let opener = Opener::of_npc(db.get::<Npc>(&s.npc).expect("the NPC record"));
+        let door = |id: LinkId| openers.state_for(id, states.state(id), Some(&opener));
+        let route = graph.route(&s.post, bed, &door, &RouteRules { speed_mps: 1.5, traverse: TraverseTimes::default(), unlock: &never });
         let bed_id = base_at(bed);
         let lie = defs.as_ref().map(|defs| {
             bed_id.as_ref().and_then(|id| defs.get(&RecordId::new(id))).is_some_and(|def| def.slots.iter().any(|slot| slot.clips.0 == BED_LIE))
@@ -269,7 +250,7 @@ fn real_install_balmora_scheduled_npcs_reach_a_bed_they_can_lie_in() {
         let route = route.unwrap_or_else(|| panic!("{} ({}): no route from its post to its bed", s.npc, s.pattern));
         for leg in &route.legs {
             assert!(
-                states.state(leg.link) != sf_nav::DoorState::Locked || mine.contains(&leg.link),
+                openers.state_for(leg.link, states.state(leg.link), Some(&opener)) != sf_nav::DoorState::Locked,
                 "{}: the route takes a door it may not open",
                 s.npc
             );

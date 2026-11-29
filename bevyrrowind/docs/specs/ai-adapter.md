@@ -446,6 +446,14 @@ commoners (Dralosa Athren, Dralcea Arethi) need their own house door, which vani
 key): refused today, so they route only with the **owner rule** the test applies (an actor passes a locked door it owns
 or holds the key to, Creation Kit "Locking and Unlocking Doors" [CK-Doors], U). MA8g builds that rule into the game.
 
+**As built (MA8g1):** `mw_walkers_bevy::door_openers`: `LockOpeners` (a reference's `owner`, `owner_faction` +
+`owner_faction_rank`, `key`, lowercase), `Opener::of(db, character)` (NPC id, faction + `NPDT` rank, base inventory),
+`DoorOpeners` (link -> its refused ends' locks; `state_for` reads `Locked` as `Closed` for an actor opening every end).
+`nav_links::refused` keeps the only-locked doors (no trap, no `OnActivate`) in `RefusedDoors::locks`; `door_openers`
+lists the links whose every refused end is one, someone opening each (vanilla: 81 links). The directive drive sees
+doors through it, the opener looked up lazily the first time a door asks in a tick: the `GoTo` route and the
+`Traverse`'s door feed. Tier 0 (`WorldGraphEnv`) and the console's `ai.sendto` still open no lock (MA8g2).
+
 Sources (read 2026-11-29 as search summaries, U): [UESP-Time] https://en.uesp.net/wiki/Morrowind:Time ;
 [UESP-SkyStores] https://en.uesp.net/wiki/Skyrim:Stores ; [UESP-LC] https://en.uesp.net/wiki/Morrowind_Mod:Living_Cities ;
 [GH-OMW] https://modding-openmw.gitlab.io/go-home ; [NX-56629] https://www.nexusmods.com/morrowind/mods/56629 ;
@@ -569,7 +577,8 @@ filters through a new function family; named enemies remembering and returning a
 | MA8c | validator: script position-addressing and own-cell dialogue vetoes + the report | fixture scripts/infos exact per token; real install report printed, guards 0, Balmora has resolved shop, tavern and commoner NPCs | MA8b |
 | MA8d | game wiring: `mw.rules.ai.schedules` tunable, `AiSchedules::new` of `MorrowindSchedules` or `NoSchedules` at load (`mw_exterior_bevy`) | headless over the real db: a resolved Balmora shopkeeper's stack at 07:59 / 08:00 / 20:00 (bed pair, post pair, bed pair: the patterns tile 24 h); false = record stacks unchanged; **done 2026-11-29** | MA8c |
 | MA8e | AI-4 reachability: real install, each pattern's first Balmora NPC routes post -> bed (`WorldGraph::route`, unrefused doors) and its bed has a `bed.lie` slot | exact counts printed; feeds the AI-4 check entry; **done 2026-11-29** (9/9, commoners need MA8g) | MA8d |
-| MA8g | owners pass their own locked doors: a refused link opens for an actor when every refused end is a locked load door it owns (reference `owner`), whose owning faction it is in at rank, or whose key it carries; trapped and scripted stay shut; `DoorOpeners` beside `refused_doors`, used by the `GoTo` route, the `Traverse` admit and tier-0 travel [CK-Doors] | a commoner's `GoTo` to her bed crosses her door; another NPC's into the same house is refused; MA8e uses `DoorOpeners` | MA8e |
+| MA8g1 | owners pass their own locked doors (tiers 1-2): a refused link opens for an actor when every refused end is a locked load door it owns (reference `owner`), whose owning faction it is in at rank, or whose key it carries; trapped and scripted stay shut; `DoorOpeners` beside `refused_doors`, read per actor by the directive drive (`GoTo` route + `Traverse` door state) [CK-Doors] | **done 2026-11-29**; a commoner's `GoTo` to her bed crosses her door; another NPC's into the same house is refused; MA8e uses `DoorOpeners` | MA8e |
+| MA8g2 | the same at tier 0: `LogicalEnv::point_on` / `position_at` / promotion take the actor key, so `WorldGraphEnv` routes and re-places with the actor's `DoorOpeners` view | a tier-0 owner routes through its locked door and is placed past it; a stranger holds | MA8g1 |
 | **MA9** doors | escort/follow/pursue through doors, follower fallback | headless: follower through the Census door, guard pursues out | AI12 |
 | **MA10** combat sheets | NPC and creature combat through C6 | scripted fight, no NaN | AI15 |
 | **Nav adapter** (nav lane IDs) | NV12c route source, NV13c water bodies, NV9d pathgrid links + area-cost profiles, MA12 `PgrdFallback` removal ("Navigation") | rows in `docs/roadmaps/nav.md`, `docs/roadmaps/ai.md`; NV12c list in "Navigation" | there |

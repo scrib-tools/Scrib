@@ -24,6 +24,7 @@ pub mod bodiless;
 pub mod crossing;
 pub mod directive_drive;
 pub mod directives;
+pub mod door_openers;
 pub mod door_pass;
 pub mod greeting;
 pub mod head_track;

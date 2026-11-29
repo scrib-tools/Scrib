@@ -66,6 +66,7 @@
 //! **Tier 0** (`AI10c2`): an actor with `AiLogicalBody` is skipped whole (no advance): the tier-0
 //! step ([`crate::logical`]) runs its stack until it is promoted, then its `GoTo` restarts here.
 
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
 use bevy_app::App;
@@ -94,6 +95,7 @@ use sf_world::{LinkId, Location};
 use sf_world_bevy::ActiveWorldspace;
 
 use crate::directives::{AiPackageExtras, Renewing};
+use crate::door_openers::{DoorOpeners, Opener};
 use crate::in_view::{AiViewer, InViewSettings, ViewRules};
 use crate::logical::{WorldView, body_radius_m, seen_at, view_snapshot};
 use crate::reaction::{OpRunner, Reaction, RunStep};
@@ -180,6 +182,8 @@ pub(crate) fn add_travel_tunables(app: &mut App) {
 pub(crate) struct GoToLinks<'w, 's> {
     graph: Option<Res<'w, NavWorldGraph>>,
     doors: Option<Res<'w, NavDoorStates>>,
+    /// `MA8g1`: the locked links their owners and key holders pass.
+    openers: Option<Res<'w, DoorOpeners>>,
     tunables: Option<Res<'w, sf_tunables_bevy::Tunables>>,
     viewers: Query<'w, 's, &'static AiViewer>,
     view_settings: Option<Res<'w, InViewSettings>>,
@@ -207,19 +211,21 @@ impl GoToLinks<'_, '_> {
         (views, self.view_settings.as_ref().map_or_else(ViewRules::default, |s| s.rules))
     }
 
-    /// The state of link `id` (`Closed` without `NavDoorStates`, as the tier-0 env reads it).
-    fn door(&self, id: LinkId) -> DoorState {
-        self.doors.as_ref().map_or(DoorState::Closed, |d| d.state(id))
+    /// The state of link `id` as `opener` sees it (`Closed` without `NavDoorStates`, as the tier-0
+    /// env reads it; `MA8g1`: a lock it opens reads `Closed`, [`DoorOpeners::state_for`]).
+    fn door(&self, id: LinkId, opener: Option<&Opener>) -> DoorState {
+        let state = self.doors.as_ref().map_or(DoorState::Closed, |d| d.state(id));
+        self.openers.as_ref().map_or(state, |o| o.state_for(id, state, opener))
     }
 
-    /// The first leg of the route `from -> to` at `speed` (m/s), no lock opened; `None`: no graph,
-    /// no passable chain of links, or no link to take.
-    fn first_leg(&self, from: &Location, to: &Location, speed: f32) -> Option<RouteLeg> {
+    /// The first leg of the route `from -> to` at `speed` (m/s) for `opener` (no other lock
+    /// opened); `None`: no graph, no passable chain of links, or no link to take.
+    fn first_leg(&self, from: &Location, to: &Location, speed: f32, opener: Option<&Opener>) -> Option<RouteLeg> {
         let graph = &self.graph.as_ref()?.0;
         let traverse = self.tunables.as_ref().map_or_else(TraverseTimes::default, |t| TraverseTimes::from_tunables(&t.0));
         let unlock = |_: LinkId| false;
         let rules = RouteRules { speed_mps: f64::from(speed), traverse, unlock: &unlock };
-        let door = |id: LinkId| self.door(id);
+        let door = |id: LinkId| self.door(id, opener);
         graph.route(from, to, &door, &rules)?.legs.into_iter().next()
     }
 }
@@ -450,6 +456,9 @@ pub(crate) fn drive_directives(
         if let Some((_, left)) = &mut drive.unrouted {
             *left -= dt;
         }
+        // MA8g1: what the actor opens locks with, looked up the first time a door asks this tick.
+        let opener_cell = OnceCell::new();
+        let opener = || opener_cell.get_or_init(|| content.as_deref().zip(character).and_then(|(c, ch)| Opener::of(&c.db, ch))).as_ref();
         let serving = stack.serving().map(|d| (d.id, d.spec.kind.clone()));
         let ranged = stack.serving().is_none_or(|d| d.spec.source != DirectiveSource::Schedule);
         let walkable_goto = match &serving {
@@ -468,7 +477,7 @@ pub(crate) fn drive_directives(
                     Some((*id, goal.clone(), None))
                 } else {
                     let opens = content.as_deref().zip(character).is_none_or(|(c, ch)| record_opens_doors(c, ch));
-                    let leg = if opens { cross_leg(&mut drive, *id, &loc, goal, speed, travel.retry_s, &links) } else { None };
+                    let leg = if opens { cross_leg(&mut drive, *id, speed, travel.retry_s, &|s| links.first_leg(&loc, goal, s, opener())) } else { None };
                     if leg.is_none() && logged.insert("go_to (other worldspace, no route)") {
                         debug!("directives: a go_to into another worldspace with no route or no door use; the routine keeps the actor");
                     }
@@ -514,7 +523,7 @@ pub(crate) fn drive_directives(
             let speed = speed.unwrap_or(nav.follower.speed);
             let half_height = 0.5 * mover.params.height;
             let ctx = ExecContext { location: Location::new(space.0.clone(), pos), yaw, dt, nav: nav_move_state(nav), decide: true };
-            let door = |id: LinkId| links.door(id);
+            let door = |id: LinkId| links.door(id, opener());
             let sight = Sight { views: &views, rules: view_rules, radius_m: body_radius_m(mover) };
             let walk = Walk { cfg: &exec_cfg, ops, travel: &travel, speed, half_height, door: &door, sight };
             let mut tally = AiLinkStats::default();
@@ -647,11 +656,9 @@ fn serve_routine(
 fn cross_leg(
     drive: &mut DirectiveDrive,
     id: DirectiveId,
-    from: &Location,
-    goal: &Location,
     speed: Option<f32>,
     retry_s: f32,
-    links: &GoToLinks,
+    route: &dyn Fn(f32) -> Option<RouteLeg>,
 ) -> Option<RouteLeg> {
     if let Some(g) = drive.goto.as_ref().filter(|g| g.id == id && (g.running || g.retry_left > 0.0))
         && g.leg.is_some()
@@ -661,7 +668,7 @@ fn cross_leg(
     if drive.unrouted.is_some_and(|(u, left)| u == id && left > 0.0) {
         return None;
     }
-    let leg = speed.filter(|s| *s > 0.0 && s.is_finite()).and_then(|s| links.first_leg(from, goal, s));
+    let leg = speed.filter(|s| *s > 0.0 && s.is_finite()).and_then(route);
     drive.unrouted = leg.is_none().then_some((id, retry_s));
     leg
 }
