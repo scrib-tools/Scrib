@@ -494,7 +494,7 @@ mod tests {
     fn setup(ron: &str) -> LevelSetup {
         let level = Level::parse(ron).expect("level parses");
         let ws = worldspace(&level.name);
-        LevelSetup { level: Arc::new(level), worldspace: ws, actors: Arc::from(Vec::new()), placed: Vec::new(), texture_lab: None, rock_lab: None }
+        LevelSetup { level: Arc::new(level), worldspace: ws, actors: Arc::from(Vec::new()), placed: Vec::new(), texture_lab: None, rock_lab: None, camera: String::new() }
     }
 
     fn pool_level(water: &str) -> String {
