@@ -154,7 +154,7 @@ only when no stack exists yet (`directives.rs` 378-436), so the seed call happen
 - **Owner Q3 (sleep at night except night workers)** is data: a pattern's night window sends people home (MA8); a
   guard's or night trader's window runs at night. Sleeping in a bed is the bed slot's activity (AI14, ai.md
   "Perception" Asleep); until AI14 "home at night" is `StayNear` indoors (ai-adapter).
-- **Owner Q4 (storms empty the streets, people find cover)** is not a schedule: AI27's free-time picker and its
+- **Owner Q4 (storms empty the streets, people find cover)** is not a schedule: AI27's free-time picker ([ai-freetime.md](ai-freetime.md)) and its
   weather consideration rank above `Schedule`, and the routine resumes when the storm ends, by the stack.
 
 ## What an adapter must provide (review AI11-REV, Morrowind as the case)

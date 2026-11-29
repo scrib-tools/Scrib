@@ -125,7 +125,7 @@ Highest first: rows 1-4 are drives, row 5 the stack, rows 6-7 run inside the ser
 | 3 | **Converse**: a talk opens (pins tier 2) | drive, weight 3 |
 | 4 | **Notice**: a concern, a Curious or Suspicious band | drive, weight 2; Glance/Bark as overlays, heavy rungs push a `Reaction` directive |
 | 5 | **Stack**, modern rank Quest > Script > Memory ([vendettas](ai-memory.md)) > Reaction (Search, Investigate, Confront, Report, Tidy) > Schedule > Record; `Errand`, `Operate` take their source's rank (stop operator `Record`, road traveller `Schedule`) | `Directive` drive, weight 1, floor 1 |
-| 6 | **Activity**: errand stage, operator post, schedule `UseSlot`, free-time pick (AI27) | HTN methods |
+| 6 | **Activity**: errand stage, operator post, schedule `UseSlot`, free-time pick (AI27, [ai-freetime.md](ai-freetime.md)) | HTN methods |
 | 7 | **Idle**: nothing scores above 0 (`DriveReason::Idle`), or the record default | |
 | - | **Overlays**: look-at, Glance, `BarkCue` (AI30; line picked and gated by [dialogue-rules.md](dialogue-rules.md) "Barks"), greeting | own channels |
 
@@ -336,7 +336,7 @@ rate. Bands and `LastSeen` feed world-state keys and drives.
 - **As built (AI8c3, 2026-11-26):** [ai-as-built.md](ai-as-built.md#ai8c3-noise-over-portal-paths-2026-11-26)
 - **Asleep** (bed activity; night workers keep their schedule, owner 2026-11-25): no sight; only noise received at ≥
   `asleep_wake_m` wakes, as do Touch and Damage, then `groggy_s` of low alertness. Rain and storms scale sight range
-  (`weather_sight_mul`) and mask noise (`weather_mask`); storms also send people to cover (AI27).
+  (`weather_sight_mul`) and mask noise (`weather_mask`); storms also send people to cover (AI27, [ai-freetime.md](ai-freetime.md)).
 - **Models** (`DetectionModel`, crime.md): **Meter** (above; framework default) or **Classic**: per sight check one
   seeded roll `hash(actor, target, tick)` against concealment sets level 1 on success, else nothing.
 
