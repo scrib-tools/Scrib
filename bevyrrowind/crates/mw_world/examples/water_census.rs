@@ -41,7 +41,38 @@ const BOATS: &[&str] = &[
 /// Meters per LAND vertex step (128 units).
 const SAMPLE_M: f64 = 128.0 * UNIT_METERS_F64;
 
-type Bounds = HashMap<String, (Vec3, Vec3, Vec<String>)>;
+/// Per model: (min, max, base textures, translucent parts).
+type Bounds = HashMap<String, (Vec3, Vec3, Vec<String>, Translucent)>;
+
+/// What of a model draws blended (water-translucents.md WT-1): materials by NIF alpha, and particle
+/// emitters. `candidate` = a plain blend `mw_assets` turns into a cutout mask when its texture has
+/// holes (foliage), else a blend (glass, potions): counted apart, the texture decides at load.
+#[derive(Clone, Copy, Default)]
+struct Translucent {
+    blend: usize,
+    add: usize,
+    candidate: usize,
+    emitters: usize,
+}
+
+impl Translucent {
+    fn of(model: &mw_nif::Model) -> Self {
+        let mut t = Self { emitters: model.particles.len(), ..Self::default() };
+        for m in &model.materials {
+            match m.alpha_mode {
+                mw_nif::AlphaMode::Blend { additive: true } => t.add += 1,
+                mw_nif::AlphaMode::Blend { additive: false } if m.cutout == mw_nif::Cutout::Candidate => t.candidate += 1,
+                mw_nif::AlphaMode::Blend { additive: false } => t.blend += 1,
+                _ => {}
+            }
+        }
+        t
+    }
+
+    fn any(self) -> bool {
+        self.blend + self.add + self.candidate + self.emitters > 0
+    }
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let explicit = std::env::args().nth(1).map(std::path::PathBuf::from);
@@ -80,7 +111,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             textures.dedup();
             Some((
                 m.clone(),
-                (Vec3::from_array(lo), Vec3::from_array(hi), textures),
+                (Vec3::from_array(lo), Vec3::from_array(hi), textures, Translucent::of(&model)),
             ))
         })
         .collect();
@@ -91,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let world_aabb = |model: &str, trs: &mw_nif::coords::Trs| -> Option<(Vec3, Vec3)> {
-        let (lo, hi, _) = bounds.get(model)?;
+        let (lo, hi, _, _) = bounds.get(model)?;
         let rot = Quat::from_array(trs.rotation);
         let pos = Vec3::from_array(trs.translation);
         let mut out: Option<(Vec3, Vec3)> = None;
@@ -205,7 +236,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 3. Boats and 4. authored water meshes, over all cells.
     let water_model = |m: &str| {
-        let (_, _, tex) = &bounds[m];
+        let (_, _, tex, _) = &bounds[m];
         m.contains("water") || m.contains("waterfall") || tex.iter().any(|t| t.contains("water"))
     };
     let mut boats: BTreeMap<&str, [usize; 4]> = BTreeMap::new(); // total, moored, above, sunk
@@ -437,6 +468,106 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         swamp.len(),
         swamp.iter().map(|(_, c)| area(c.0)).sum::<f64>() / 1e6
     );
+    translucents_under_water(db, &bounds, &world_aabb);
     println!("\ncensus in {:.2?}", t.elapsed());
     Ok(())
+}
+
+/// Section 7, translucents under water (water-translucents.md WT-1): placed refs with a blended / additive
+/// material or a particle emitter whose bounds reach below their cell's water level (exteriors at
+/// sea level 0, interiors with water at their height). These draw after the underwater post, so the
+/// water fog reaches them only through their own shader (the WT rule).
+fn translucents_under_water(
+    db: &sf_records::RecordDb,
+    bounds: &Bounds,
+    world_aabb: &dyn Fn(&str, &mw_nif::coords::Trs) -> Option<(Vec3, Vec3)>,
+) {
+    #[derive(Default)]
+    struct Tally {
+        refs: usize,
+        under: usize, // wholly below the level
+        blend: usize,
+        add: usize,
+        candidate: usize,
+        emitters: usize,
+    }
+    impl Tally {
+        fn count(&mut self, t: Translucent, wholly: bool) {
+            self.refs += 1;
+            self.under += usize::from(wholly);
+            self.blend += usize::from(t.blend > 0);
+            self.add += usize::from(t.add > 0);
+            self.candidate += usize::from(t.candidate > 0);
+            self.emitters += usize::from(t.emitters > 0);
+        }
+        fn line(&self) -> String {
+            format!(
+                "refs {:>5} (wholly under {:>5}): blend {:>5}  add {:>5}  cutout-candidate {:>5}  emitter {:>4}",
+                self.refs, self.under, self.blend, self.add, self.candidate, self.emitters
+            )
+        }
+    }
+    let mut total = Tally::default();
+    let mut cells: BTreeMap<String, Tally> = BTreeMap::new();
+    let mut models: BTreeMap<String, Tally> = BTreeMap::new();
+    let mut towns: BTreeMap<&str, Tally> = BTreeMap::new();
+    let mut emitter_ids: BTreeMap<(String, String), (usize, usize)> = BTreeMap::new(); // (id, kind): placed, under
+    for (_, cell) in db.iter::<Cell>() {
+        let interior = cell.data.flags.contains(CellFlags::IS_INTERIOR);
+        let level = match (interior, cell.data.flags.contains(CellFlags::HAS_WATER)) {
+            (false, _) => Some(0.0),
+            (true, true) => Some((f64::from(cell.water_height.unwrap_or(0.0)) * UNIT_METERS_F64) as f32),
+            (true, false) => None,
+        };
+        let name = if interior || !cell.name.is_empty() {
+            cell.name.clone()
+        } else {
+            format!("{:?}", cell.data.grid)
+        };
+        let (placements, _) = mw_world::cell_placements(db, cell);
+        for p in placements.iter().filter(|p| !p.editor_only) {
+            let Some(model) = p.model.as_deref() else { continue };
+            let Some(&(_, _, _, t)) = bounds.get(model) else { continue };
+            if !t.any() {
+                continue;
+            }
+            let under = level.and_then(|l| world_aabb(model, &p.transform).map(|(lo, hi)| (lo.y < l, hi.y < l)));
+            if t.emitters > 0 {
+                let e = emitter_ids.entry((p.base_id.clone(), format!("{:?}", p.kind))).or_default();
+                e.0 += 1;
+                e.1 += usize::from(under.is_some_and(|u| u.0));
+            }
+            let Some((true, wholly)) = under else { continue };
+            total.count(t, wholly);
+            cells.entry(name.clone()).or_default().count(t, wholly);
+            models.entry(model.trim_start_matches("meshes/").to_owned()).or_default().count(t, wholly);
+            for town in ["Seyda Neen", "Vivec", "Ebonheart", "Balmora"] {
+                if name.starts_with(town) {
+                    towns.entry(town).or_default().count(t, wholly);
+                }
+            }
+        }
+    }
+    println!("\n[translucents under water] placed refs whose bounds reach below the water (exteriors 0 m, interiors their level)");
+    println!("  total {}", total.line());
+    let top = |map: &BTreeMap<String, Tally>, what: &str| {
+        let mut v: Vec<_> = map.iter().collect();
+        v.sort_by(|a, b| b.1.refs.cmp(&a.1.refs).then(a.0.cmp(b.0)));
+        println!("  10 {what} with most ({} in all):", map.len());
+        for (k, t) in v.iter().take(10) {
+            println!("    {k:<44} {}", t.line());
+        }
+    };
+    top(&cells, "cells");
+    top(&models, "models");
+    println!("  by town (cells whose name starts so, interiors included):");
+    for (town, t) in &towns {
+        println!("    {town:<12} {}", t.line());
+    }
+    let mut ids: Vec<_> = emitter_ids.iter().collect();
+    ids.sort_by(|a, b| b.1.1.cmp(&a.1.1).then(b.1.0.cmp(&a.1.0)).then(a.0.cmp(b.0)));
+    println!("  12 records with a particle emitter (placed anywhere, under water), most under water first:");
+    for ((id, kind), (n, under)) in ids.iter().take(12) {
+        println!("    {id:<36} {kind:<8} placed {n:>4}  under {under:>3}");
+    }
 }

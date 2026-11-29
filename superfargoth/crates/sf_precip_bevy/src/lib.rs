@@ -32,7 +32,7 @@ use bevy_math::{Vec2, Vec3, Vec4};
 use bevy_mesh::{Indices, Mesh, Mesh3d, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexFormat};
 use bevy_pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin, MeshMaterial3d};
 use bevy_reflect::TypePath;
-use sf_render_order_bevy::{DrawBand, RenderOrderPlugin, TranslucentFog};
+use sf_render_order_bevy::{DrawBand, RenderOrderPlugin, TranslucentFog, TranslucentMedium};
 use bevy_render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy_shader::ShaderRef;
 use bevy_time::Time;
@@ -160,6 +160,9 @@ pub struct PrecipMaterial {
     /// [`PrecipOcclusion::image`] (top-down depth).
     #[texture(6, sample_type = "depth")]
     pub occ_map: Handle<bevy_image::Image>,
+    /// [`TranslucentMedium::texels`]: the water's fog under water (water-translucents.md, WT-4a).
+    #[texture(7, sample_type = "float", filterable = false)]
+    pub fog_medium: Handle<bevy_image::Image>,
 }
 
 impl Material for PrecipMaterial {
@@ -303,12 +306,12 @@ pub fn floor_clip(floor: Option<f32>) -> Vec4 {
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn spawn_layers(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<PrecipMaterial>>, fog: Res<TranslucentFog>, occ: Res<PrecipOcclusion>) {
+fn spawn_layers(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<PrecipMaterial>>, (fog, medium): (Res<TranslucentFog>, Res<TranslucentMedium>), occ: Res<PrecipOcclusion>) {
     for (layer, (_, count)) in LAYERS.iter().enumerate() {
         #[expect(clippy::cast_possible_truncation, reason = "three layers")]
         let mesh = meshes.add(drop_mesh(*count, layer as u32 + 1));
         for slot in 0..SLOTS {
-            let material = materials.add(PrecipMaterial { params: PrecipParams::default(), fog_params: fog.params, fog_volume: fog.volume.clone(), occ_clip: occ.clip_from_world, occ_params: occ.params, occ_map: occ.image.clone() });
+            let material = materials.add(PrecipMaterial { params: PrecipParams::default(), fog_params: fog.params, fog_volume: fog.volume.clone(), occ_clip: occ.clip_from_world, occ_params: occ.params, occ_map: occ.image.clone(), fog_medium: medium.texels.clone() });
             commands.spawn((
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(material),

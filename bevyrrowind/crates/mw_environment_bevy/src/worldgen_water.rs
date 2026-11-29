@@ -34,6 +34,7 @@ use sf_coords::WorldPos;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Lifetime, Source, Unit, def};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
 use sf_records::RecordId;
+use sf_water::body_mesh::{LAKE_MAX_STEINER, LAKE_MAX_TRIANGLE_M2, LAKE_MIN_ANGLE_DEG, RIVER_BANK_EXTEND_M, RIVER_CROSS_SAMPLES, RIVER_SPACING_M};
 use sf_water::joins::{LEVEL_TOL_M, MIX_WIDTHS, SNAP_MAX_M};
 use sf_water::{
     BodyMesh, Join, JoinEnd, JoinLake, JoinRiver, JoinSettings, JoinStart, LakeMeshParams, RiverMeshParams, RiverPoint, WaterBody, WaterKind,
@@ -273,6 +274,10 @@ pub(crate) struct GuideSettings {
     pub ribbon_chunk: usize,
     /// `water.join.*` (FL-4b): how river ends join lakes, the sea and their receivers ([`resolved`]).
     pub joins: JoinSettings,
+    /// `water.lake.*` (`sf_water::body_mesh`, Restart): the lake triangulation of the mesh bake.
+    pub lake: LakeMeshParams,
+    /// `water.river.*` (`sf_water::body_mesh`, Restart): the river ribbons of the mesh bake.
+    pub river: RiverMeshParams,
 }
 
 /// Registers this module's start-time tunables and reads them (once, at app build).
@@ -283,12 +288,18 @@ pub(crate) fn settings(app: &mut App) -> GuideSettings {
     let ids = [&RIVER_MANNING_N, &RIVER_SLOPE_WINDOW_M, &RIVER_SPEED_MIN_MPS, &RIVER_SPEED_MAX_MPS].map(|d| app.add_tunable(d).id());
     let mix = app.add_tunable(&MIX_WIDTHS).id();
     let [snap, tol] = [&SNAP_MAX_M, &LEVEL_TOL_M].map(|d| app.add_tunable(d).id());
+    let [area, angle] = [&LAKE_MAX_TRIANGLE_M2, &LAKE_MIN_ANGLE_DEG].map(|d| app.add_tunable(d).id());
+    let steiner = app.add_tunable(&LAKE_MAX_STEINER).id();
+    let [spacing, extend] = [&RIVER_SPACING_M, &RIVER_BANK_EXTEND_M].map(|d| app.add_tunable(d).id());
+    let cross = app.add_tunable(&RIVER_CROSS_SAMPLES).id();
     let tunables = app.world().resource::<Tunables>();
     let (on, steep_n) = (tunables.read(on), tunables.read(steep_n));
     let [manning_n, window_m, min_mps, max_mps] = ids.map(|id| f64::from(tunables.read(id)));
     let ribbon_chunk = usize::try_from(tunables.read(chunk)).unwrap_or(usize::MAX);
     let joins = JoinSettings { mix_widths: tunables.read(mix), snap_max_m: tunables.read(snap), level_tol_m: tunables.read(tol) };
-    GuideSettings { on, flow: RiverFlow { manning_n, steep_n, window_m, min_mps, max_mps }, ribbon_chunk, joins }
+    let lake = LakeMeshParams { max_triangle_area_m2: tunables.read(area), min_angle_deg: tunables.read(angle), max_steiner_vertices: tunables.read(steiner) };
+    let river = RiverMeshParams { spacing_m: tunables.read(spacing), cross_samples: tunables.read(cross), bank_extend_m: tunables.read(extend) };
+    GuideSettings { on, flow: RiverFlow { manning_n, steep_n, window_m, min_mps, max_mps }, ribbon_chunk, joins, lake, river }
 }
 
 /// The guide's river splines with their joins resolved (FL-4b), engine frame: one entry per guide river, same
@@ -417,11 +428,11 @@ pub(crate) fn guide_bodies(guide: &GuideWater, resolved: &Resolved, ribbon_chunk
 /// Starts the bake of `guide`'s bodies and the system that spawns them, with the [`settings`] read at start;
 /// nothing without a guide or with [`GUIDE_BODIES`] off. `guide` comes with its [`resolved`] joins (the query's).
 pub(crate) fn add(app: &mut App, guide: Option<(GuideWater, Resolved)>, look: WaterLook, settings: GuideSettings) {
-    let GuideSettings { on, flow, .. } = settings;
+    let GuideSettings { on, flow, lake, river, .. } = settings;
     let Some((guide, resolved)) = guide.filter(|_| on) else { return };
     let job = std::thread::Builder::new()
         .name("guide-water-bake".into())
-        .spawn(move || bake(&guide, &resolved, &flow))
+        .spawn(move || bake(&guide, &resolved, &flow, (&lake, &river)))
         .expect("spawn the guide water bake thread");
     app.insert_resource(GuideWaterBodies::Baking(Some(job))).insert_resource(GuideWaterLook(look)).add_systems(Update, spawn);
 }
@@ -431,23 +442,22 @@ struct GuideWaterLook(WaterLook);
 
 /// Every lake and river mesh, engine frame, the rivers on their `resolved` splines; `flow` only gives the log
 /// line's speed percentiles (the unresolved [`river_speeds`]).
-fn bake(guide: &GuideWater, resolved: &Resolved, flow: &RiverFlow) -> Baked {
+fn bake(guide: &GuideWater, resolved: &Resolved, flow: &RiverFlow, (lake_params, river_params): (&LakeMeshParams, &RiverMeshParams)) -> Baked {
     let t = Instant::now();
     let engine = |p: [f64; 2]| DVec2::from_array(to_engine_xz(p));
-    let (lake_params, river_params) = (LakeMeshParams::default(), RiverMeshParams::default());
     let mut bodies = Vec::new();
     let mut speeds = Vec::new();
     for lake in &guide.lakes {
         let outline: Vec<DVec2> = lake.outline.iter().copied().map(engine).collect();
         let holes: Vec<Vec<DVec2>> = lake.holes.iter().map(|h| h.iter().copied().map(engine).collect()).collect();
         let origin = centre(&outline);
-        let body = lake_mesh(&outline, &holes, lake.level_m, origin, &lake_params);
+        let body = lake_mesh(&outline, &holes, lake.level_m, origin, lake_params);
         push(&mut bodies, GuideWaterBody::Lake, origin, &body, false);
     }
     for (river, spline) in guide.rivers.iter().zip(&resolved.splines) {
         speeds.extend(river_speeds(&river.points, flow));
         let origin = centre(&spline.iter().map(|p| p.center).collect::<Vec<_>>());
-        let body = river_mesh(spline, &river_params, origin);
+        let body = river_mesh(spline, river_params, origin);
         push(&mut bodies, GuideWaterBody::River, origin, &body, true);
     }
     let count = |k| bodies.iter().filter(|b| b.kind == k).count();

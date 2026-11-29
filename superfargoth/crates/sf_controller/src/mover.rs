@@ -7,7 +7,7 @@
 //! [`GroundProbe`] instead of a physics scene so terrain and statics answer
 //! together and every character's casts go out in one call per stage.
 
-use glam::{Quat, Vec2, Vec3};
+use glam::{DVec3, Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use sf_anim::spring::{critical_spring, damper};
 use sf_anim::{RigProfile, RigTemplate, RootDelta, attitude_rotation};
@@ -18,7 +18,7 @@ use crate::frame::CharacterFrame;
 use crate::intent::{Gait, LocomotionIntent};
 use crate::motion::{MotionState, SpringParams, wrap_angle};
 use crate::path::ArrivalParams;
-use crate::probe::{GroundBody, GroundHit, GroundProbe, ProbeQuery};
+use crate::probe::{GroundBody, GroundHit, GroundProbe, ProbeQuery, SurfaceId};
 use crate::trajectory::{LocomotionParams, Trajectory};
 
 /// Fraction of the asked speed a deflecting surface must leave for a
@@ -259,6 +259,72 @@ pub enum MoverMode {
     Swim { surface: f32 },
 }
 
+/// A water surface a character walks on (swimming.md "Water Walking"; `OpenMW`'s per-cell water
+/// plane that only actors with the effect collide with, here following the waves): the host
+/// writes it per body every tick ([`Locomotion::water_floor`]), the mover takes it as one more
+/// downward ground hit in a `Ground` step and lifts a body under it to the surface when the way
+/// up is clear. The framework never names the effect: a body has a floor or not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaterFloor {
+    /// The surface under the feet, world Y.
+    pub height: f64,
+    /// The surface normal there, unit, facing up.
+    pub normal: Vec3,
+    /// The surface the hit reports (footsteps).
+    pub surface: SurfaceId,
+}
+
+impl WaterFloor {
+    /// The normal a hit on the floor takes: the surface's when walkable for this mover, else up
+    /// (a steep crest never makes the body slide).
+    fn normal(&self, min_normal_y: f32) -> Vec3 {
+        if self.normal.y >= min_normal_y { self.normal } else { Vec3::Y }
+    }
+
+    /// The floor's hit for the downward ground cast `q`, when the floor is within it: a sphere's
+    /// centre stops `radius` above the plane (a ray's is the plane), so `rise` is the floor
+    /// height over the feet.
+    #[allow(clippy::cast_possible_truncation)]
+    fn hit(&self, q: &ProbeQuery, min_normal_y: f32) -> Option<GroundHit> {
+        if !q.is_down() {
+            return None;
+        }
+        let o = q.origin.to_f64();
+        let distance = (o.y - f64::from(q.radius) - self.height) as f32;
+        (0.0..=q.max).contains(&distance).then(|| {
+            let point = WorldPos::from_f64(DVec3::new(o.x, self.height, o.z));
+            GroundHit::new(point, self.normal(min_normal_y), distance, self.surface)
+        })
+    }
+}
+
+/// The nearer of the probe's `hit` and the floor's for the downward cast `q`.
+fn with_floor(floor: Option<WaterFloor>, q: &ProbeQuery, hit: Option<GroundHit>, min_normal_y: f32) -> Option<GroundHit> {
+    match (hit, floor.and_then(|f| f.hit(q, min_normal_y))) {
+        (Some(h), Some(f)) => Some(if f.distance < h.distance { f } else { h }),
+        (h, f) => h.or(f),
+    }
+}
+
+/// One downward ground cast `q`, the water floor included ([`with_floor`]).
+fn cast_down(probe: &dyn GroundProbe, q: ProbeQuery, floor: Option<WaterFloor>, min_normal_y: f32) -> Option<GroundHit> {
+    with_floor(floor, &q, probe.probe_one(q), min_normal_y)
+}
+
+/// Lifts the feet straight up onto `floor` when it is more than `beyond` above them and the
+/// capsule's way up is clear (`OpenMW` moves an actor under its water plane up in one frame,
+/// `mwphysics/mtphysics.cpp:176-182`): the new feet and the floor's hit, `None` when the floor is
+/// not that far up or the way is blocked.
+#[allow(clippy::cast_possible_truncation)]
+fn lift_to_floor(params: &MoverParams, feet: WorldPos, floor: &WaterFloor, beyond: f32, probe: &dyn GroundProbe) -> Option<(WorldPos, GroundHit)> {
+    let up = (floor.height - feet.to_f64().y) as f32;
+    if up <= beyond || params.sweep(feet, Vec3::Y * up).and_then(|q| probe.probe_one(q)).is_some() {
+        return None;
+    }
+    let at = feet.offset(Vec3::Y * up);
+    Some((at, GroundHit::new(at, floor.normal(params.min_normal_y()), params.step_up, floor.surface)))
+}
+
 /// Serde for `sf_anim`'s [`RootDelta`] (a remote derive: `sf_anim` stays serde-free there).
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "RootDelta")]
@@ -365,6 +431,20 @@ pub struct Locomotion {
     /// water query, so the save shape stays as it is.
     #[serde(skip)]
     pub current: Vec3,
+    /// The water surface this character walks on ([`WaterFloor`]), if any; the host writes it
+    /// every tick. Runtime only, like `current`.
+    #[serde(skip)]
+    pub water_floor: Option<WaterFloor>,
+    /// The ground under the feet is the water floor (the mover sets it every step): its cast is
+    /// never skipped, since the floor can move or go (the effect ends). Runtime only.
+    #[serde(skip)]
+    pub on_water: bool,
+    /// Share of the intent's horizontal speed the water takes from a walker (wading, 0-1; 0 =
+    /// dry); the host writes it every tick from the water query (`sf_water` `Medium::drag`).
+    /// Runtime only, like `current`: a loaded character walks at full speed until the host's
+    /// next tick, and the save shape stays as it is.
+    #[serde(skip)]
+    pub water_drag: f32,
 }
 
 impl Locomotion {
@@ -389,6 +469,9 @@ impl Locomotion {
             squeeze: None,
             crush: Crush::Free,
             current: Vec3::ZERO,
+            water_floor: None,
+            on_water: false,
+            water_drag: 0.0,
         }
     }
 
@@ -592,9 +675,13 @@ impl KinematicMover {
         probe.probe(&self.queries, &mut self.hits);
         let mut next = 0;
         for (i, (it, p)) in items.iter_mut().zip(&self.pending).enumerate() {
-            let cast = if p.probe.is_some() && self.owners.get(next) == Some(&i) {
+            let cast = if let Some(q) = p.probe
+                && self.owners.get(next) == Some(&i)
+            {
                 next += 1;
-                Cast::Done(self.hits[next - 1])
+                let hit = self.hits[next - 1];
+                // A water floor is ground only for a walking step (free casts get the lift).
+                Cast::Done(if p.free.is_none() { with_floor(it.loco.water_floor, &q, hit, it.params.min_normal_y()) } else { hit })
             } else {
                 Cast::Skipped
             };
@@ -694,6 +781,16 @@ fn begin(it: &mut MoveInput<'_>, dt: f32) -> Pending {
     let frame = loco.frame();
     let yaw0 = loco.motion.yaw;
     let (mut v_goal, mut yaw_goal) = loco.motion.goals(&it.intent);
+    // Wading (swimming.md "Wading"): a walker in water keeps `1 - water_drag` of its intent's
+    // horizontal speed, every gait. Swimmers, flyers, traversals and a body standing on its water
+    // floor are spared; the current, the slide and a base's momentum stay unscaled.
+    if free.is_none() && !loco.on_water {
+        let keep = 1.0 - loco.water_drag.clamp(0.0, 1.0);
+        if keep.is_finite() {
+            v_goal.x *= keep;
+            v_goal.z *= keep;
+        }
+    }
     // Orient to movement around obstacles: when the last step was turned
     // aside (a wall slid along, ground too steep to climb) and the intent
     // names no facing, face the motion that surface leaves. A walker pushed
@@ -972,7 +1069,8 @@ fn ground_query(it: &MoveInput<'_>, p: &Pending, dt: f32) -> Option<ProbeQuery> 
             (-p.dy).max(0.0) + hover + params.skin
         }
         // Unwalkable ground is cast every step: the character slides off it.
-        None if !p.pushed && loco.grounded.is_some_and(|g| g.body.is_none() && g.walkable(params.min_normal_y())) && p.d.length_squared() < 1e-12 => return None,
+        // A water floor moves under a still body, or goes: cast every step.
+        None if !p.pushed && loco.water_floor.is_none() && !loco.on_water && loco.grounded.is_some_and(|g| g.body.is_none() && g.walkable(params.min_normal_y())) && p.d.length_squared() < 1e-12 => return None,
         None if loco.grounded.is_some() || loco.traversing => params.step_down,
         None => fall(loco, params, dt).0.max(0.0) + 1e-3,
     };
@@ -1002,7 +1100,11 @@ fn finish(it: &mut MoveInput<'_>, p: &Pending, cast: Cast, probe: &dyn GroundPro
     let mut lifted = None;
     // Squeezed up against the world last step: held there until the base lets go.
     let pinned = loco.squeeze.is_some_and(|s| s.direction.y > 0.5);
-    if loco.grounded.is_none() && loco.vertical_speed > 0.0 {
+    let floor = loco.water_floor;
+    // Under a water floor beyond the cast (on the bottom, wading): up onto it.
+    if let Some((at, h)) = floor.and_then(|f| lift_to_floor(params, feet, &f, params.step_up, probe)) {
+        (feet, loco.vertical_speed, loco.grounded) = (at, 0.0, Some(h));
+    } else if loco.grounded.is_none() && loco.vertical_speed > 0.0 {
         // Launched and still rising: ballistic, never snapped to the ground.
         let hit = if let Cast::Done(hit) = cast { hit } else { None };
         feet = rise_ballistic(loco, params, feet, hit, probe, dt);
@@ -1027,7 +1129,7 @@ fn finish(it: &mut MoveInput<'_>, p: &Pending, cast: Cast, probe: &dyn GroundPro
             deflected = true;
             loco.motion.velocity -= n * loco.motion.velocity.dot(n).min(0.0);
             feet = p.start.offset(d);
-            hit = p.probe.and_then(|q| probe.probe_one(ProbeQuery { origin: feet.offset(Vec3::Y * (params.step_up + params.ground_radius)), ..q }));
+            hit = p.probe.and_then(|q| cast_down(probe, ProbeQuery { origin: feet.offset(Vec3::Y * (params.step_up + params.ground_radius)), ..q }, floor, min_ny));
             if hit.as_ref().is_some_and(|h| climbs(h, d) || (!h.walkable(min_ny) && rise(params, h) > 1e-3)) {
                 // Still climbing: stay put on the old ground.
                 d = Vec3::ZERO;
@@ -1100,6 +1202,7 @@ fn finish(it: &mut MoveInput<'_>, p: &Pending, cast: Cast, probe: &dyn GroundPro
         // Landed: the ground's own motion (a base is ridden) replaces the momentum.
         loco.inherited = Vec3::ZERO;
     }
+    loco.on_water = floor.is_some_and(|f| loco.grounded.is_some_and(|g| g.body.is_none() && (g.point.to_f64().y - f.height).abs() < 1e-4));
     loco.position = feet;
     critical_spring(&mut loco.height_offset, &mut loco.height_offset_velocity, 0.0, params.halflife_height, dt);
     loco.trajectory = loco.motion.predict(p.v_goal, p.yaw_goal, p.gait, &params.springs);
@@ -1158,6 +1261,18 @@ fn finish_free(it: &mut MoveInput<'_>, p: &Pending, free: Free, cast: Cast, prob
     loco.position = slid.offset(Vec3::Y * dy);
     loco.vertical_speed = 0.0;
     loco.grounded = None;
+    loco.on_water = false;
+    if let Free::Swim { .. } = free
+        && let Some(f) = loco.water_floor
+        && let Some((at, h)) = lift_to_floor(params, slid, &f, 0.0, probe)
+    {
+        // A swimmer under a water floor: up onto it; the host's swim rule then sees the feet at
+        // the surface and switches the body to `Ground`.
+        loco.position = at;
+        loco.motion.velocity.y = 0.0;
+        loco.grounded = Some(h);
+        loco.on_water = true;
+    }
     loco.inherited = Vec3::ZERO;
     loco.traversing = free == Free::Traversal;
     critical_spring(&mut loco.height_offset, &mut loco.height_offset_velocity, 0.0, params.halflife_height, dt);

@@ -20,6 +20,7 @@
 //! Wave and optics code follows bevy-aqua (MIT OR Apache-2.0; `THIRD_PARTY_NOTICES.md`).
 
 mod caustics;
+mod caustics_below;
 #[cfg(test)]
 mod caustics_tests;
 mod flow;
@@ -42,6 +43,9 @@ mod mesh_body_tests;
 mod render;
 #[cfg(test)]
 mod shader_tests;
+mod shafts;
+#[cfg(test)]
+mod shafts_tests;
 
 use std::sync::Arc;
 
@@ -75,9 +79,11 @@ pub use caustics::{
     CausticsArray, CausticsDims, CausticsFrame, CausticsGuard, CausticsUniform, WaterCausticsSettings, CAUSTICS, CAUSTICS_TUNABLES, MAX_CAUSTICS_PLANES, WATER_CAUSTICS, WATER_CAUSTICS_MARGIN_M,
     WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_STRENGTH, WaterCausticsSlots,
 };
+pub use caustics_below::{CausticsBody, UnderwaterCaustics, UnderwaterCausticsUniform};
+pub use shafts::{ShaftsBody, ShaftsFrame, ShaftsHistory, ShaftsStep, ShaftsUniform, WaterShaftsSettings, SHAFTS, SHAFTS_TILES, SHAFTS_TUNABLES, ULTRA_SLICES, WATER_SHAFTS, WATER_SHAFTS_HISTORY, WATER_SHAFTS_SLICES};
 pub use lens::{LensUniform, WaterLens, WaterLensSettings, LENS, WATER_LENS};
 pub use medium::{
-    post_on, sky_occluded, surface_light, MediumCue, UnderwaterUniform, WaterBelow, BELOW, WATER_BELOW, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
+    post_on, sky_occluded, surface_light, view_medium_texels, MediumCue, UnderwaterUniform, WaterBelow, BELOW, TRANSLUCENT_FOG, WATER_BELOW, WATER_TRANSLUCENT_FOG, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
     UNDERWATER, WATERLINE, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL, WATER_WATERLINE,
 };
 
@@ -93,6 +99,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_UNDERWATER_SKY_FILL,
     &WATER_WATERLINE,
     &WATER_BELOW,
+    &WATER_TRANSLUCENT_FOG,
     &WATER_LENS,
     &sf_water::waterline::WATERLINE_GRID,
     &sf_water::waterline::WATERLINE_ITERATIONS,
@@ -273,6 +280,9 @@ pub struct WaterLook {
     pub foam_decay: f32,
     /// Caustics scale on the bed (U5c, `WaterOptics::caustics`; 0 = none, 1 = physical).
     pub caustics: f32,
+    /// Henyey-Greenstein asymmetry of the light the water scatters (U6c, `WaterOptics::phase_g`): the
+    /// shafts' phase and their analytic remainder past the volume, read by the underwater post.
+    pub phase_g: f32,
 }
 
 impl Default for WaterLook {
@@ -296,6 +306,7 @@ impl WaterLook {
             foam_gain: 1.5,
             foam_decay: 2.5,
             caustics: o.caustics,
+            phase_g: o.phase_g,
         }
     }
 
@@ -345,6 +356,21 @@ impl Default for ClipmapSettings {
 #[derive(Component, Clone, Copy, Debug, Default)]
 #[require(ScreenSpaceTransmission = water_transmission(), WaterMedium, WaterLens)]
 pub struct WaterCamera;
+
+/// The share of a [`DirectionalLight`](bevy_light::DirectionalLight)'s `colour × illuminance` that
+/// reaches the water through the atmosphere, per linear channel (`water-underwater.md` "U3-T"), for a
+/// light whose illuminance is above the atmosphere: Bevy's raster PBR applies the transmittance per
+/// pixel, the water's own terms (the underwater sun, U2's in-scatter, caustics, shafts) read the
+/// light on the CPU and take this factor instead. The host sets it (from its sky, on the raster path
+/// only); absent = 1, the light as it is.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct WaterLightTransmittance(pub Vec3);
+
+impl Default for WaterLightTransmittance {
+    fn default() -> Self {
+        Self(Vec3::ONE)
+    }
+}
 
 /// No transmission copy (`steps: 0`): only the phase placement is used.
 fn water_transmission() -> ScreenSpaceTransmission {
@@ -521,6 +547,7 @@ impl Plugin for WaterPlugin {
             app.add_plugins(RenderOrderPlugin);
         }
         load_shader_library!(app, "shaders/water_common.wesl");
+        load_shader_library!(app, "shaders/water_light.wesl");
         embedded_asset!(app, "shaders/water_material.wesl");
         embedded_asset!(app, "shaders/water_fft.wesl");
         embedded_asset!(app, "shaders/water_gate.wesl");
@@ -531,6 +558,7 @@ impl Plugin for WaterPlugin {
         embedded_asset!(app, "shaders/water_underwater.wesl");
         embedded_asset!(app, "shaders/water_waterline.wesl");
         embedded_asset!(app, "shaders/water_lens.wesl");
+        embedded_asset!(app, "shaders/water_shafts.wesl");
         app.init_resource::<OceanSpectrum>()
             .init_resource::<WaterFrame>()
             .init_resource::<WaterWind>()
@@ -560,6 +588,7 @@ impl Plugin for WaterPlugin {
         lens::build(app);
         render::build(app);
         caustics::build(app);
+        shafts::build(app);
     }
 
     fn finish(&self, app: &mut App) {

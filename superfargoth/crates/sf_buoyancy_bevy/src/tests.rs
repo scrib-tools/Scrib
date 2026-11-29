@@ -200,6 +200,23 @@ fn heavy_box_rests_on_the_bed() {
     assert!((rest - (BED_TOP + 0.15)).abs() < 0.05, "on the bed: {rest}");
 }
 
+/// BY-7b: a body just denser than water sinks slower than rapier's sleep threshold; the sleep rule
+/// keeps it awake until it reaches the bed, where it sleeps.
+#[test]
+fn slow_sinker_reaches_the_bed_and_sleeps() {
+    let mut app = app(TestWater::calm());
+    let (_, id) = floater(&mut app, BodyKind::Dynamic { asleep: false }, ShapeRef::Box(Vec3::splat(0.1)), Vec3::new(0.0, -0.5, 0.0), 1050.0);
+    let mut fastest = 0.0_f32;
+    run(&mut app, 150.0, |app| {
+        assert!(y(app, id).is_finite());
+        fastest = fastest.max(-world(app).velocity(id).unwrap().0.y);
+    });
+    let rest = y(&app, id);
+    println!("slow sinker: rest y {rest:.3}, fastest sink {fastest:.3} m/s");
+    assert!((rest - (BED_TOP + 0.1)).abs() < 0.05, "on the bed: {rest}");
+    assert_eq!(world(&app).is_sleeping(id), Some(true), "asleep on the bed");
+}
+
 #[test]
 fn switch_off_sinks() {
     let mut app = app(TestWater::calm());

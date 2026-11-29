@@ -1246,6 +1246,8 @@ mod based;
 mod current;
 mod launch;
 mod steer;
+mod wading;
+mod water_floor;
 
 #[test]
 fn mover_shapes_come_from_bind_pose_bounds() {

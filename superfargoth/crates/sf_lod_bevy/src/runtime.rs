@@ -105,7 +105,8 @@ impl FarMaterials {
             .get_resource::<sf_render_order_bevy::TranslucentFog>()
             .cloned()
             .unwrap_or_else(|| sf_render_order_bevy::TranslucentFog { volume: Handle::default(), params: Vec4::ZERO });
-        let mat = blend_proxy_material(key.level, key.emissive_linear(), key.double_sided, debug_tint, settings, far_shadow, &fog);
+        let medium = world.get_resource::<sf_render_order_bevy::TranslucentMedium>().map(|m| m.texels.clone()).unwrap_or_default();
+        let mat = blend_proxy_material(key.level, key.emissive_linear(), key.double_sided, debug_tint, settings, far_shadow, (&fog, &medium));
         let handle = world.resource_mut::<Assets<BlendProxyMaterial>>().add(mat);
         self.blend.lock().unwrap_or_else(PoisonError::into_inner).entry(key).or_insert(handle).clone()
     }
@@ -116,7 +117,7 @@ pub(crate) fn create_materials(
     mut proxies: ResMut<Assets<ProxyMaterial>>,
     mut sprites: ResMut<Assets<LightSpriteMaterial>>,
     settings: Res<FarFieldSettings>,
-    fog: Res<sf_render_order_bevy::TranslucentFog>,
+    (fog, medium): (Res<sf_render_order_bevy::TranslucentFog>, Res<sf_render_order_bevy::TranslucentMedium>),
 ) {
     let proxy = [1u8, 2, 3].map(|level| {
         proxies.add(ProxyMaterial {
@@ -139,6 +140,7 @@ pub(crate) fn create_materials(
         params: SpriteParams { p: Vec4::new(1.0, settings.light_min_pixels, 0.35, 1.0), tint: Vec4::ONE },
         fog_params: fog.params,
         fog_volume: fog.volume.clone(),
+        fog_medium: medium.texels.clone(),
     });
     commands.insert_resource(FarMaterials { proxy, lights, blend: Arc::new(Mutex::new(HashMap::new())) });
 }

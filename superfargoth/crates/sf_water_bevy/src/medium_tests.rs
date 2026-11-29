@@ -103,3 +103,89 @@ fn below_slot_carries_the_post_light_and_the_switch() {
     let off = run(false);
     assert_eq!(off.slot(), Vec4::ZERO, "off: no light, no flag");
 }
+
+/// U3-T: a light carrying the atmosphere's share ([`crate::WaterLightTransmittance`]) lights the
+/// surface seen from below by that share: `ambient + sun × T × (1 + sky_fill)`.
+#[test]
+fn below_light_takes_the_atmosphere_share() {
+    use bevy::color::Color;
+    use bevy_light::{AmbientLight, DirectionalLight};
+    use bevy_math::Quat;
+    let through = Vec3::new(0.3, 0.2, 0.1);
+    let mut app = App::new();
+    let settings = WaterMediumSettings { below: true, ..WaterMediumSettings::default() };
+    app.insert_resource(settings).init_resource::<crate::WaterBelow>().add_systems(Update, crate::medium::below_light);
+    let to_sun = Quat::from_rotation_x(-30f32.to_radians());
+    app.world_mut().spawn((DirectionalLight { illuminance: 1000.0, color: Color::WHITE, ..DirectionalLight::default() }, GlobalTransform::from_rotation(to_sun), crate::WaterLightTransmittance(through)));
+    app.world_mut().spawn((WaterCamera, AmbientLight { color: Color::WHITE, brightness: 2.0, ..AmbientLight::default() }, GlobalTransform::IDENTITY));
+    app.update();
+    let got = app.world().resource::<crate::WaterBelow>().light;
+    let sun = sf_water::sun_term(Vec3::splat(1000.0) * through, to_sun * Vec3::Z);
+    let expect = crate::surface_light(sun, Vec3::splat(2.0), &settings);
+    assert!((got - expect).abs().max_element() < 1e-3, "{got:?} vs {expect:?}");
+}
+
+/// WT-3b (`water-translucents.md` "Writer"): the extract writes the render world's `ViewMedium` for
+/// the camera the post draws for: a camera 2 m under a flat pool → `MEDIUM_WHOLE`, the pool's level
+/// (eye + depth) and `L∞` = the `sf_water` in-scatter at that depth; a waterline camera →
+/// `MEDIUM_PLANE` at the same level; a camera above, or the switch off → `NO_MEDIUM`, written over
+/// whatever the resource held.
+#[test]
+#[allow(clippy::cast_precision_loss)] // small mode codes
+fn the_extract_writes_the_view_medium_of_the_post_camera() {
+    use bevy::color::Color;
+    use bevy_camera::Camera3d;
+    use bevy_light::GlobalAmbientLight;
+    use bevy_math::Vec4;
+    use bevy_render::sync_world::RenderEntity;
+    use bevy_render::MainWorld;
+    use sf_render_order_bevy::{ViewMedium, MEDIUM_PLANE, MEDIUM_WHOLE, NO_MEDIUM};
+    use sf_water::{CameraMedium, UnderwaterLight};
+
+    const POOL: f32 = 0.0;
+    let run = |drive: Drive, depth: f32, translucent_fog: bool| {
+        let mut main = World::new();
+        main.insert_resource(WaterMediumSettings { translucent_fog, ..WaterMediumSettings::default() });
+        main.insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: 40.0, ..GlobalAmbientLight::default() });
+        main.init_resource::<crate::WaterQuality>();
+        main.init_resource::<crate::WaterLook>();
+        main.init_resource::<WaterRegionsInput>();
+        main.init_resource::<crate::WaterFrame>();
+        let mut render = World::new();
+        render.init_resource::<MainWorld>();
+        // A stale value: the extract must overwrite it every frame.
+        render.insert_resource(ViewMedium([Vec4::ONE; 3]));
+        let extract = render.register_system(crate::medium::extract);
+        let render_camera = render.spawn_empty().id();
+        let state = if depth > 0.0 { MediumState::Under } else { MediumState::Above };
+        let mut medium = WaterMedium { medium: CameraMedium::default(), optics: 0, drive };
+        (medium.medium.state, medium.medium.kind, medium.medium.depth) = (state, Some(WaterKind::Lake), depth);
+        let eye = Vec3::new(3.0, POOL - depth, -2.0);
+        main.spawn((Camera3d::default(), WaterCamera, medium, GlobalTransform::from_translation(eye), RenderEntity::from(render_camera)));
+        std::mem::swap(&mut main, &mut *render.resource_mut::<MainWorld>());
+        render.run_system(extract).expect("extract runs");
+        render.flush();
+        (render.resource::<ViewMedium>().0, render.get::<crate::UnderwaterUniform>(render_camera).copied())
+    };
+
+    let (whole, uniform) = run(Drive::Deep, 2.0, true);
+    let u = uniform.expect("the post draws for a deep camera");
+    assert_eq!(whole[0].w, MEDIUM_WHOLE as f32);
+    assert_eq!(whole[2].x, POOL, "level = eye + depth");
+    assert_eq!(whole[0].truncate(), u.optics().extinction());
+    // L∞ = what an infinitely long path through the medium shows (T = 0).
+    let light = UnderwaterLight { sun: u.sun.truncate(), ambient: u.ambient.truncate() };
+    let l_inf = sf_water::underwater_colour(Vec3::ZERO, f32::INFINITY, 2.0, &u.optics(), light);
+    assert!(l_inf.min_element() > 0.0, "the ambient lights the pool: {l_inf}");
+    assert!((whole[1].truncate() - l_inf).abs().max_element() <= 1e-6 * l_inf.max_element(), "{:?} vs {l_inf}", whole[1]);
+    assert_eq!(whole, crate::view_medium_texels(&u));
+
+    let (plane, _) = run(Drive::Waterline, 0.05, true);
+    assert_eq!(plane[0].w, MEDIUM_PLANE as f32, "a waterline camera: the split path");
+    assert_eq!(plane[2].x, POOL);
+
+    let (above, uniform) = run(Drive::Off, -1.5, true);
+    assert!(uniform.is_none() && above == NO_MEDIUM, "above the water: no medium");
+    let (off, uniform) = run(Drive::Deep, 2.0, false);
+    assert!(uniform.is_some() && off == NO_MEDIUM, "switch off: the post draws, translucents keep the air's fog");
+}

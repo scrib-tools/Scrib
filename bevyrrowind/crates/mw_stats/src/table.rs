@@ -90,11 +90,12 @@ const SKILL_LABELS: [&str; 27] = [
 /// order: Fire / Lightning / Frost Shield (4-6), the nine Weakness effects (28-36), the ten Resist
 /// effects (90-99), then Silence (46) and Sound (48), which the cast rules read (adapter A5a,
 /// appended 2026-11-10), then Water Breathing (0) and Swift Swim (1), which the swim and breath
-/// systems read (swimming.md SW-8/SW-12, appended 2026-11-28). `mw_effects` checks this list
+/// systems read (swimming.md SW-8/SW-12, appended 2026-11-28), then Water Walking (2: the swim
+/// system reads it, swimming.md "Water Walking", appended 2026-11-29). `mw_effects` checks this list
 /// against its MGEF table. Appended after every other def so the older indices (and saves, which
 /// are keyed) stay put: the first [`MAGNITUDES_BEFORE_AI`] sit before the [`AI_SETTINGS`], the
 /// rest after them.
-pub const MAGNITUDE_STATS: [(&str, &str); 26] = [
+pub const MAGNITUDE_STATS: [(&str, &str); 27] = [
     ("fireshield", "sEffectFireShield"),
     ("lightningshield", "sEffectLightningShield"),
     ("frostshield", "sEffectFrostShield"),
@@ -121,6 +122,7 @@ pub const MAGNITUDE_STATS: [(&str, &str); 26] = [
     ("sound", "sEffectSound"),
     ("waterbreathing", "sEffectWaterBreathing"),
     ("swiftswim", "sEffectSwiftSwim"),
+    ("waterwalking", "sEffectWaterWalking"),
 ];
 
 /// How many [`MAGNITUDE_STATS`] were defined before the [`AI_SETTINGS`] were appended (layout:
@@ -208,7 +210,7 @@ pub struct MwIdx {
     pub encumbrance: StatIdx,
     pub fatigue_term: StatIdx,
     /// The [`MAGNITUDE_STATS`], in that order.
-    pub magnitudes: [StatIdx; 26],
+    pub magnitudes: [StatIdx; 27],
     /// The [`AI_SETTINGS`] (Hello, Fight, Flee, Alarm), in that order.
     pub ai_settings: [StatIdx; 4],
 }
@@ -243,11 +245,12 @@ const VALUE: StatKind = StatKind::Value { min: 0.0, cap: None };
 
 /// The definitions, in index order: attributes, skills, Fortify Maximum Magicka, pools, counters,
 /// derived, the [`MAGNITUDE_STATS`] (appended 2026-11-08), then the [`AI_SETTINGS`] (appended
-/// 2026-11-26), then the later magnitudes (Water Breathing, Swift Swim: 2026-11-28); each append
+/// 2026-11-26), then the later magnitudes (Water Breathing, Swift Swim: 2026-11-28; Water Walking:
+/// 2026-11-29); each append
 /// left the earlier indices unchanged.
 #[must_use]
 pub fn defs() -> Vec<StatDef> {
-    let mut d = Vec::with_capacity(146);
+    let mut d = Vec::with_capacity(147);
     for (key, label) in ATTRIBUTES.iter().zip(ATTRIBUTE_LABELS) {
         d.push(def(key, VALUE, "attribute", false, label));
     }

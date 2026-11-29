@@ -143,6 +143,10 @@ pub enum Part {
     /// Caustics (U5, `sf_water_bevy` `water.caustics`): the light pattern the waves focus on the bed and on what lies
     /// under the water; off, no raster and a plain bed (a live switch, so the A/B toggles in game).
     Caustics,
+    /// Underwater light shafts (U6, `sf_water_bevy` `water.shafts`): the key light's beams through the water,
+    /// shadowed by hulls and piers; off, no volume and the post's even analytic light (a live switch, so the A/B
+    /// toggles in game). Not `shafts`, the sky's screen-space shaft occlusion.
+    WaterShafts,
     /// The weather's sea state (W-SEASTATE, `mw_water::sea_state`): the weather's wind goes through the
     /// authored sea state curve to the spectrum, on the `water.sea_fetch_m` fetch; off, the wind is
     /// copied verbatim on the classic 20 km fetch (the old look, an A/B).
@@ -270,7 +274,7 @@ pub enum Part {
 }
 
 impl Part {
-    const ALL: [(&'static str, Part); 96] = [
+    const ALL: [(&'static str, Part); 97] = [
         ("terrain", Part::Terrain),
         ("near", Part::Near),
         ("statics", Part::Near),
@@ -331,6 +335,7 @@ impl Part {
         ("waterbelow", Part::WaterBelow),
         ("lensdrops", Part::LensDrops),
         ("caustics", Part::Caustics),
+        ("watershafts", Part::WaterShafts),
         ("seastate", Part::SeaState),
         ("water_rain", Part::WaterRain),
         ("waterrain", Part::WaterRain),
@@ -523,6 +528,9 @@ mod tests {
         let caustics = Off::from_flags(&["caustics".into()]).expect("known");
         assert!(caustics.has(Part::Caustics) && !caustics.has(Part::LensDrops) && !caustics.has(Part::Underwater));
         assert_eq!(caustics.label(), "caustics");
+        let shafts = Off::from_flags(&["watershafts".into()]).expect("known");
+        assert!(shafts.has(Part::WaterShafts) && !shafts.has(Part::Shafts) && !shafts.has(Part::Caustics));
+        assert_eq!(shafts.label(), "watershafts");
         let rain = Off::from_flags(&["water_rain".into()]).expect("known");
         assert!(rain.has(Part::WaterRain) && !rain.has(Part::Puddles) && !rain.has(Part::ShoreWaves));
         assert_eq!(rain.label(), "water_rain");

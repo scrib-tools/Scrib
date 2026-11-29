@@ -16,7 +16,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use glam::{Vec2, Vec3};
 use sf_action::{
     ActionClass, ActionEvent, ActionOutput, ActionState, BASE_RULES, CharacterId, CharacterParams, Command, EventKind, InputSampler, Origin,
-    RATE_ONE, Refused, RootPath, RuleKey, RuleSet, RuleSetBuilder, Sense, SlotInfo, SlotKey, SlotTable, StepCtx, TapHold, TargetId, Tick,
+    RATE_ONE, Refused, RootPath, RuleKey, RuleSet, RuleSetBuilder, Sense, SlotInfo, SlotKey, SlotTable, StepCtx, SwimSense, TapHold, TargetId,
+    Tick,
 };
 use sf_anim::{RootPose, SocketTrack, Trs};
 use sf_camera::{Candidate, SoftAimParams};
@@ -134,6 +135,8 @@ struct Actor {
     lock: Option<usize>,
     /// Picks its attacks' soft-aim target (`sf_combat::update_soft_aim`) among the other actors.
     soft_aim: bool,
+    /// Swimming (`Sense::swim`; not grounded while set): the mover's swim mode, as the shell senses it.
+    swim: Option<SwimSense>,
     /// (tick, event) of every action event.
     events: Vec<ActionEvent>,
 }
@@ -193,6 +196,7 @@ impl World {
             slots: slot_table(&self.sheet, true),
             lock: None,
             soft_aim: false,
+            swim: None,
             events: Vec::new(),
         });
         i
@@ -239,7 +243,15 @@ impl World {
                 let target = update_soft_aim(&mut a.fight, &a.state, &input, &soft)?;
                 aims.iter().find(|t| t.0 == target).map(|t| t.1 - a.body.pos)
             });
-            let sense = Sense { grounded: true, yaw: a.body.yaw, refused, lock_target: locks[i], soft_target: soft_target.flatten(), ..Sense::default() };
+            let sense = Sense {
+                grounded: a.swim.is_none(),
+                yaw: a.body.yaw,
+                refused,
+                lock_target: locks[i],
+                soft_target: soft_target.flatten(),
+                swim: a.swim,
+                ..Sense::default()
+            };
             let ctx = StepCtx { rules: &self.rules, slots: &a.slots, params: &self.params, source: a.fighter.id };
             sf_action::step(&ctx, &mut a.state, &cmd, &sense, &mut a.out);
             a.events.extend(a.out.events.iter().copied());
@@ -863,6 +875,51 @@ fn sprint_stops_when_winded_and_resumes_after_refilling() {
     }
     assert!(modes[back].2 >= 100.0 * FightState::SPRINT_RESUME);
     assert!(modes[back + 1..].iter().any(|m| m.0 == sf_action::Mode::FreeRun));
+}
+
+/// SW-13 (swimming.md; owner Q2 2026-11-29: "it's like walking, sprinting does cost stamina"): in
+/// water the plain stroke is free and regenerates, the sprint stroke drains by the land sprint rule
+/// (near a hostile only), and exhaustion only ends the sprint stroke: the swimmer keeps stroking.
+#[test]
+fn swim_sprint_costs_by_the_land_rule_and_exhaustion_only_ends_it() {
+    let regen = 45.0 / 60.0;
+    let stick = Vec2::new(0.0, -1.0);
+    let mut held = sf_action::ClassSet::EMPTY;
+    held.insert(ActionClass::Sprint);
+    let stroke = Command { stick, ..Command::default() };
+    let sprint = Command { stick, buttons: sf_action::ButtonEdges { held, ..Default::default() }, ..Command::default() };
+    for (dist, near) in [(5.0, true), (25.0, false)] {
+        let mut w = World::duel(dist);
+        w.actors[0].swim = Some(SwimSense { below_top: 0.0 });
+        w.actors[0].fighter.vitals.stamina.cur = 50.0;
+        w.run(&[stroke]);
+        assert_eq!(w.actors[0].state.mode.mode, sf_action::Mode::Normal);
+        assert_ne!(w.actors[0].out.intent.desired_velocity, Vec3::ZERO, "plain stroke moves");
+        assert_eq!(w.actors[0].fighter.vitals.stamina.cur, 50.0 + regen, "plain stroke at {dist} m");
+        w.actors[0].fighter.vitals.stamina.cur = 50.0;
+        w.run(&[sprint]);
+        assert_eq!(w.actors[0].state.mode.mode, sf_action::Mode::FreeRun);
+        let want = if near { 50.0 - 11.0 / 60.0 } else { 50.0 + regen };
+        assert_eq!(w.actors[0].fighter.vitals.stamina.cur, want, "sprint stroke at {dist} m");
+    }
+    // Exhaustion near a hostile: winded ends the sprint stroke, the plain stroke goes on (stamina
+    // never touches breath: drowning is breath only, `sf_water::breath`).
+    let mut w = World::duel(5.0);
+    w.actors[0].swim = Some(SwimSense { below_top: 0.0 });
+    w.actors[0].fighter.vitals.stamina.cur = 0.3;
+    let mut ticks = Vec::new();
+    for _ in 0..60 {
+        w.run(&[sprint]);
+        let a = &w.actors[0];
+        assert_ne!(a.out.intent.desired_velocity, Vec3::ZERO, "the swimmer keeps stroking");
+        ticks.push((a.state.mode.mode, a.fight.winded, a.fighter.vitals.stamina.cur));
+    }
+    let first_winded = ticks.iter().position(|t| t.1).expect("the sprint stroke drains the pool");
+    let back = ticks[first_winded..].iter().position(|t| !t.1).expect("refills") + first_winded;
+    assert!(back > first_winded + 1);
+    for &(mode, _, cur) in &ticks[first_winded + 1..back] {
+        assert_eq!(mode, sf_action::Mode::Normal, "plain stroke while winded at {cur}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

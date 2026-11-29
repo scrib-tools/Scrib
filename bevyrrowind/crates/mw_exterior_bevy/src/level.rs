@@ -37,6 +37,7 @@ pub mod actors;
 pub mod nav;
 pub mod rock_lab;
 pub mod texture_lab;
+pub mod water_lab;
 
 /// `view level:<name>`.
 pub const PREFIX: &str = "level:";
@@ -54,6 +55,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("texture-lab", include_str!("../../../levels/texture-lab.ron")),
     ("rock-lab", include_str!("../../../levels/rock-lab.ron")),
     ("perception-lab", include_str!("../../../levels/perception-lab.ron")),
+    ("water-lab", include_str!("../../../levels/water-lab.ron")),
 ];
 
 /// When `view level:` started: the load time is measured from here.
@@ -76,6 +78,33 @@ pub struct LevelSetup {
 /// The level's worldspace id.
 pub fn worldspace(name: &str) -> WorldspaceId {
     WorldspaceId::new(&format!("level/{name}"))
+}
+
+/// WL-1 (test-levels.md "Water lab"): a level with `water` as the water adapter reads a flooded
+/// worldspace (no terrain, its `sea_level` at the plane), so `mw_environment_bevy::water::add`
+/// gives it the CPU pool and the drawn pool of a flooded interior; `None` for a dry level.
+pub fn water_worldspace(setup: &LevelSetup) -> Option<(WorldspaceId, sf_world::Worldspace)> {
+    let water = setup.level.water?;
+    let mut ws = sf_world::Worldspace::new(setup.worldspace.as_str());
+    ws.has_terrain = false;
+    ws.sea_level = Some(water.level);
+    Some((setup.worldspace.clone(), ws))
+}
+
+/// The worldspaces the water adapter reads: `world`'s (the doors' map, never edited), plus a wet
+/// level's ([`water_worldspace`]) in a copy, only when there is one.
+pub fn water_worldspaces(
+    world: &std::collections::BTreeMap<WorldspaceId, sf_world::Worldspace>,
+    wet: Option<(WorldspaceId, sf_world::Worldspace)>,
+) -> std::borrow::Cow<'_, std::collections::BTreeMap<WorldspaceId, sf_world::Worldspace>> {
+    match wet {
+        None => std::borrow::Cow::Borrowed(world),
+        Some((id, ws)) => {
+            let mut all = world.clone();
+            all.insert(id, ws);
+            std::borrow::Cow::Owned(all)
+        }
+    }
 }
 
 /// The start camera: the level camera `--camera` names (case-insensitive;
@@ -163,6 +192,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     if let Some(content) = setup.rock_lab.clone() {
         rock_lab::add(app, content);
+    }
+    if setup.level.name == water_lab::LEVEL {
+        water_lab::add(app);
     }
     app.insert_resource(WorldIndexSource(Arc::new(LevelIndex::new(&setup.worldspace, base, placements))))
         .insert_resource(ActiveLevel(setup))
@@ -433,6 +465,45 @@ fn grid_image() -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A level setup of `ron` (no actors, no labs).
+    fn setup(ron: &str) -> LevelSetup {
+        let level = Level::parse(ron).expect("level parses");
+        let ws = worldspace(&level.name);
+        LevelSetup { level: Arc::new(level), worldspace: ws, actors: Arc::from(Vec::new()), placed: Vec::new(), texture_lab: None, rock_lab: None }
+    }
+
+    fn pool_level(water: &str) -> String {
+        format!("(name: \"pool\", cameras: [(name: \"c\", eye: (0.0, 2.0, 5.0), target: (0.0, 0.0, 0.0))], objects: [(shape: Ground(size: (10.0, 10.0)))]{water})")
+    }
+
+    /// The water source's defaults: a worldspace's own water (`WaterBody::from_worldspace`).
+    struct Plain;
+    impl sf_water::WaterSource for Plain {}
+
+    /// WL-1: a level with `water` reaches the water adapter as a flooded worldspace: no terrain,
+    /// its sea level at the plane, so `add_interiors` gives it a pool at that level.
+    #[test]
+    fn a_wet_level_gets_a_pool() {
+        let wet = setup(&pool_level(", water: Some((level: 0.0))"));
+        let (id, ws) = water_worldspace(&wet).expect("a wet level");
+        assert_eq!((id.clone(), ws.has_terrain, ws.sea_level), (worldspace("pool"), false, Some(0.0)));
+        let world = std::collections::BTreeMap::new();
+        let all = water_worldspaces(&world, Some((id.clone(), ws)));
+        assert!(world.is_empty(), "the doors' map is not edited");
+        let mut water = sf_water::WaterWorld::new();
+        let levels = mw_environment_bevy::water::add_interiors(&mut water, &Plain, &all, &mw_world::ids::exterior());
+        assert_eq!(levels, [(id.clone(), 0.0)].into_iter().collect(), "the level's pool at 0");
+        assert!(water.get(&id).is_some(), "the level answers the CPU query");
+    }
+
+    #[test]
+    fn a_dry_level_stays_dry() {
+        let dry = setup(&pool_level(""));
+        assert!(water_worldspace(&dry).is_none());
+        let world = std::collections::BTreeMap::new();
+        assert!(matches!(water_worldspaces(&world, None), std::borrow::Cow::Borrowed(_)), "no copy for a dry level");
+    }
 
     #[test]
     fn built_in_levels_parse() {

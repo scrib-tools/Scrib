@@ -1,6 +1,6 @@
 //! Floating items (buoyancy BY-6, `superfargoth/docs/specs/buoyancy.md` "Build rows"): the game's
 //! CPU water is the floaters' water ([`FloatWater`] for [`Water`]), and every dynamic body that
-//! wakes in a worldspace with CPU water (the exterior; interiors' pools are not in the query yet)
+//! wakes in a worldspace with CPU water (the exterior, and every interior with a water level: IP-1)
 //! gets a [`Floater`]. Item placements float at the adapter's density (physics-adapter.md "Mass":
 //! the record weight × `KG_PER_WEIGHT` over the body's volume, weightless items at
 //! `WEIGHTLESS_DENSITY`), never at the clamped simulated mass; other bodies (the dev balls, greybox
@@ -13,9 +13,10 @@
 //!
 //! Corpses (BY-7): a live death ragdoll (`RagdollMode::Death`, crumpling or limp) in a worldspace
 //! with CPU water gets one [`Floater`] on its `Animator` entity, every bone a body at
-//! [`CORPSE_DENSITY`] (just under water's: corpses rise, torso at the surface, as in `OpenMW`), with
-//! [`CorpseFloater`]; it goes when the ragdoll does. Knockdowns don't float (they get up), and
-//! Delirium's corpses live in its own physics, not here.
+//! [`CORPSE_DENSITY`] (over water's by default: corpses sink and settle on the bed, owner
+//! 2026-11-29; the range keeps floating corpses one live setting away), with [`CorpseFloater`]; it
+//! goes when the ragdoll does. Knockdowns don't float (they get up), and Delirium's corpses live in
+//! its own physics, not here.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -42,13 +43,12 @@ use crate::water::Water;
 mod tests;
 
 /// `mw.buoyancy.corpse_density`: a corpse's bones float at this density, kg/m³.
-pub const CORPSE_DENSITY: Def<f32> = def!(float "mw.buoyancy.corpse_density" = 970.0)
+pub const CORPSE_DENSITY: Def<f32> = def!(float "mw.buoyancy.corpse_density" = 1050.0)
     .range(900.0, 1100.0)
     .unit(Unit::None)
-    .help("Floating corpses: density of a dead body's ragdoll bones in kg/m3 (under the water's 1000: corpses rise, torso at the surface)")
-    .source(Source::Reference(
-        "buoyancy research 2026-11-27 §5.5: living bodies 980-1050 kg/m3, all men of a 1977 study float at full lungs; OpenMW corpses rise",
-    ))
+    .help("Corpses in water: density of a dead body's ragdoll bones in kg/m3 (over the water's 1000: corpses sink and settle, owner 2026-11-29; under it they float)")
+    // 1050 = the top of the living 980-1050 kg/m3 (buoyancy research 2026-11-27 §5.5, empty lungs).
+    .source(Source::Guess)
     .group(Group::Water)
     .scope(Scope::Dev)
     .net(Net::Gameplay)

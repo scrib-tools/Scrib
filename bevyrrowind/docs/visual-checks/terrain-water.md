@@ -237,7 +237,7 @@ Reachable: `mw_environment_bevy` `float_tests` (`a_thrown_ball_floats_at_its_mas
 and floats; items at their record density). Not proven headless: the real sea at this camera and the item carry path
 (need the install). A/B: dev tunables panel `buoyancy.enabled` off = they sink.
 Bad: balls sinking or sitting on top of the water, jitter on the waves, items in the sea that never moved now floating.
-Corpses (BY-7, floating death ragdolls): not asked here. Proven headless on the fixture biped (`float_tests`
+Corpses (BY-7/BY-7b, death ragdolls sink by default since 2026-11-29): not asked here. Proven headless on the fixture biped (`float_tests`
 `a_corpse_dropped_in_deep_water...`), but no reachable corpse in this scene is proven: Delirium takes human deaths (its
 own physics, no floating), and a creature with a ragdoll killed by the water needs the install's records and bake.
 
@@ -258,3 +258,125 @@ Reachable: `mw_exterior_bevy` `swim_reach_tests` `seyda_neen_docks_are_swimmable
 loadout (`mw_devtools_bevy` `mwscript_lines_run_on_the_player...`), drinking runs `mw_rpg_bevy` `item_use`, the stats
 drive `breath_tests` / `swift_swim_tests`. Not proven headless: the swim clips play (graph flag only, SW-6; WA-16 saw none).
 Bad: walking on the bed, popping between swim and walk, no way back up, the bar never showing, no climb at the lip.
+
+### WA-19: Caustics on the shallow bed (U5c, U5d; `scene wa-caustics`, `superfargoth/docs/specs/water-caustics.md`)
+
+Status: awaiting owner (built 2026-11-29, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (Seyda Neen docks, noon, clear; free camera 3.2 m over the
+west edge of `ex_de_docks_center`, looking 27 deg down at the 1-2 m shelf beside it). Then the same with
+`--weather thunderstorm` and with `--hour 18.5` (dusk, sun 11 deg up): two more launches (no live weather or hour switch).
+Do: look at the bed beside the docks, then Ctrl down ~1 m under the surface and look at the same bed; pan toward the
+docks' pilings and their shadow. Toggle: Ctrl+F3 Features panel, Water: "Caustics under the water" (the row shows on/off).
+Yes/no: (1) bright moving light lines on the bed that follow the waves, from above and from under? (2) strength right
+in calm (clear) vs storm (choppier: finer, stronger where the sun gets through), and fading at dusk? (3) none in the
+docks' shadow? (4) no shimmer or crawling on the far bed?
+Reachable: app `scenes::caustics_reach_tests` `wa_caustics_scene_reaches_the_caustics` (`--ignored`, needs the install):
+this camera's body is the ocean at the eye and 1 m under it (2.1 m of water there), High rasters 4 planes of 256^2, the
+view ray meets real `LAND` 1.8 m deep 11 m away (depth and view fades 1.0), the shore-baked optics there are coastal
+(caustics 1.0), the sun is up and the shadowed key light at noon (68 deg) and 18:30 (11 deg) on `view`'s day 172; the
+switch: `mw_environment_bevy` `caustics_switch_and_tunables_live`. Not proven headless: the storm's direct share
+(overcast may leave little sun to focus), the docks' CSM shadow, the bed's texture, the picture.
+Bad: a static or tiled pattern, caustics on dry sand or above the water, a hard line where they fade, light inside the
+docks' shadow, flicker as the camera moves (DLSS).
+
+### WA-20: Underwater light shafts (U6a-c; `scene wa-shafts`, `superfargoth/docs/specs/water-shafts.md`)
+
+Status: awaiting owner (built 2026-11-29, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-shafts` (Seyda Neen, noon, clear; free camera 4.5 m under the
+sea just north of the ship moored at the docks, looking south toward the sun and 10 deg up into the hull's shadow; the
+docks are on the right, 11 m west). High preset (Low/Medium draw no shafts volume).
+Do: look toward the sun, then slowly down to the bed, then turn right to the docks and their pilings.
+Toggle: Ctrl+F3 Features panel, Water: "Underwater light shafts" (the row shows on/off).
+Yes/no: (1) beams of sunlight through the water that follow the waves, without smearing when you turn? (2) they line up
+with the caustics on the bed? (3) they stop in the hull's and the docks' shadow (dark columns under them)? (4) looking
+down and away from the sun, the water is no darker than with the switch off?
+Reachable: app `scenes::shafts_reach_tests` `wa_shafts_scene_reaches_the_shafts` (`--ignored`, needs the install): Under
+on all 1200 frames of 2 min of clear-sea waves (Hs 0.46 m; 9.2 m of water there), High volume 160x90x48, switch on by
+default, the lens's optics `coastal` (phase_g 0.80), sun 68 deg up and the shadowed key light at noon on day 172, open
+water above and no mesh within 1.5 m; on the real meshes (sun ray vs triangles, inside cascade 2's 26.8 m) the view
+ray is 47 samples lit and 46 in `ex_de_ship`'s shadow, turned to the docks 70 lit and 11 in `ex_de_docks_end`'s; the
+switch: `mw_environment_bevy` `shafts_switch_and_tunables_live`. Not proven headless: the picture, alpha cut-outs.
+Bad: beams that swim or ghost behind the camera (history), light inside the hull's shadow, a seam at 64 m (the volume's
+far end), the down view darker with shafts on (then lower the body's `phase_g`, spec U6 "Apply").
+Also (U3-T, 2026-11-29): launched with `--hour 18.5` (same scene), the beams are dimmer and orange like the low sun above, not
+white.
+
+### WA-21: Swimming in a flooded interior (IP-1..IP-3; `scene wa-interior-swim`, `bevyrrowind/docs/specs/water-adapter.md` "Interiors")
+
+Status: awaiting owner (built 2026-11-29, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-interior-swim` (Vivec, Foreign Quarter Underworks; camera on
+the arrival marker of the cell's door, on the walkway 0.23 m over the water, looking east at the canal 2 m away). A real
+location (the in-context check): flooded interiors exist only in the game's cells.
+Do: F11 (walk the player; it spawns on that marker), walk east into the canal, dive, swim back and climb out on the
+walkway, then stay under ~20 s.
+Yes/no: (1) you float and swim at the water's surface? (2) diving fogs the view in the cell's murky colour, not the sea's
+blue-green? (3) you can surface and climb out where the water meets the walkway? (4) staying under, the breath runs out
+(then health drops)?
+Reachable: app `scenes::interior_swim_reach_tests` `wa_interior_swim_scene_reaches_deep_water` (`--ignored`, needs the
+install): 237 flooded interiors, 26 with a dry door arrival and swimmable water (>= 2 m deep, >= 2 m of air over it, on
+the cell's visible meshes) within 10 m; here 402 points within 10 m of the eye, the nearest 2.0 m east, deepest 4.34 m
+(7.0 m of air); the cell's still pool answers the CPU query at the level 0.00 m (IP-1 `add_interiors`); swim, breath and
+the camera medium on that pool: `mw_environment_bevy` `a_flooded_interior_swims`, `breath_drains_under_a_flooded_interior`,
+`interior_pool_in_the_query`. Not proven headless: the walk from the marker into the water (distance only), climbing out
+(the collision at the edge), the fog colour, the picture.
+Bad: walking on the water or through it to the canal bed, the view staying clear under, sea-coloured fog indoors.
+
+### WA-22: Water Walking in the water lab (WW-1, WW-2, WL-2; `scene level-water`, `superfargoth/docs/specs/swimming.md` "Water Walking")
+
+Status: awaiting owner (built 2026-11-29, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-water` (the water lab, 12:00 clear; camera `shore` over the
+dry deck looking east at the pool; the one bottom line reads `N: Water Walking OFF`).
+Do: F11 (the player drops onto the deck), N (the line says ON), walk east off the deck onto the water and out to the
+middle; N (OFF) there; swim north under the low roof, N, then swim out from under it.
+Yes/no: (1) with ON you walk on the water off the deck, not into it? (2) N (OFF) on the water: you drop in and swim?
+(3) swimming in open water, N (ON): you are lifted onto the surface at once? (4) under the roof N does not lift you
+(you stay swimming), and once out from under it you are lifted?
+Reachable: `mw_exterior_bevy` `level::water_lab::tests` `the_lab_key_toggles_water_walking` (N lands the game's
+`WaterWalking` on the player's sheet, `StatOwner::Player(HOST_KEY)`, and ends it; the line says ON then OFF) and
+`water_lab_depths` (deck within step_down of the water, floor past the 3.42 m refusal, roof under a standing head and
+over a swimmer's); `a_wet_level_gets_a_pool` (the level is a CPU pool); the walk/lift/drop rule on that pool:
+`mw_environment_bevy` `water_walking_keeps_a_walker_on_the_surface`, `water_walking_lifts_a_swimmer`,
+`water_walking_ends_in_the_water`, `a_blocked_wader_swims`; the real install carries it (`water_walking_is_reachable`,
+`--ignored`: p_water_walking_s). Not proven headless: the full game app's player sheet in a level (the same owner the
+potions use), the step off the deck's edge, the picture. Waves: none here (still water), later at Seyda Neen.
+Bad: sinking with ON, standing in mid-air or jittering on the surface, being pushed into the roof, no change on N.
+
+### WA-23: Wading slows you down (WD-1a, WD-1b, WL-2; `scene level-water`, `superfargoth/docs/specs/swimming.md` "Wading")
+
+Status: awaiting owner (built 2026-11-29, `wt/buoyancy`). Same launch as WA-22, one sitting: do this one first, with
+Water Walking OFF (the bottom line reads `N: Water Walking OFF`; leave N alone).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-water` (12:00 clear, camera `shore` behind the spawn on the
+dry deck, facing east). Do: F11, then run (and once walk, once sprint) east off the deck straight down the 6 m wide ramp
+into the pool until you swim (1.62 m of water, 8.3 m along it), then swim back up the ramp and walk out.
+Expected numbers (game swim entry 0.9 h): knee deep ~0.93 of land speed, hip ~0.75, 0.5 at the swim entry = the stroke.
+Yes/no: (1) you slow down gradually as the water gets deeper (no slowdown at the ankles)? (2) no jolt or stutter in speed
+where wading turns into swimming? (3) walking out up the ramp you speed up again, never stuck? (4) the legs' animation
+slows with you (no running in place)?
+Reachable: `mw_exterior_bevy` `level::water_lab::tests` `water_lab_depths` (the ramp reaches 0.5 m, 1.0 m and the
+1.62 m swim entry) and `a_wet_level_gets_a_pool` (the lab is a CPU pool); `mw_environment_bevy` `wading_tests`
+`a_wader_slows_by_depth` (a mover on floors 0.2-1.0 m deep in a pool slows by the rule), `the_players_body_gets_the_drag`
+(the player's `ActionBody` gets it through `swim_bodies`), `a_swimmer_gets_no_drag_and_leaving_clears_it`;
+`sf_controller` `water_drag_slows_a_walker`. Not proven headless: the full game app's player in the level walking the
+sloped ramp, the gait animation following the planar speed, the feel.
+Bad: full speed until the swim, a sudden drop or jump in speed, stuck on the ramp, legs running at land speed.
+
+### WA-24: Particles under the water take its fog (WT-4b, WT-5; `scene level-water-fog`, `superfargoth/docs/specs/water-translucents.md`)
+
+Status: awaiting owner (built 2026-11-29, `wt/buoyancy`). Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-water-fog`
+(12:00 clear, camera `bubbles` 2 m under the pool's surface past the ramp's foot, looking east). Two bubble emitters
+stand on the floor 4 and 14 m ahead (the dock wall behind the far one); a tiki torch burns on the dock above the surface.
+Tab switches A (particles in the water's fog, new) / B (in the air's fog, before); one line on screen names the live arm.
+Do: look in A, Tab to B and back; then F11 (player at the camera) and swim up until the camera sits at the waterline,
+looking toward the torch on the dock.
+Yes/no: (1) in A, do the far bubbles fade into the murk like the dock wall behind them (in B they stay too clear)?
+(2) do the near bubbles stay readable in A? (3) no bright halo of fog light around the bubbles in A? (4) at the
+waterline, does the torch's flame above the surface keep the air's look (no water tint on it)?
+Reachable: `mw_exterior_bevy` `level::water_lab::tests::the_lab_translucents_resolve_on_the_install` (real install:
+the three props resolve, each mesh carries a particle emitter, bubbles wholly under the water, torch above) and
+`a_wet_level_gets_a_pool` (the lab answers the CPU water query the camera medium reads); `sf_water_bevy` `medium_tests`
+`the_extract_writes_the_view_medium_of_the_post_camera` (a camera under a pool gets WHOLE, at the waterline PLANE, off
+NONE); `mw_assets` `particle_shader_compiles_per_preset` (the particle shader links the view medium); app
+`the_water_lab_scene_is_registered` (scene, camera under the water, Tab on `water.translucent_fog.enabled`). Not proven
+headless: the full app's underwater post running on this level's pool and the particles drawing there; the bubbles'
+particle rise (simulated live).
+Bad: B and A look the same; bubbles glow through the murk; a halo; the torch tinted by the water.

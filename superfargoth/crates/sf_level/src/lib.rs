@@ -68,6 +68,19 @@ pub struct Level {
     /// The host's weather name (e.g. "clear") it pins, unless told otherwise; opaque here.
     #[serde(default)]
     pub weather: Option<String>,
+    /// One still water plane over the whole level (see [`LevelWater`]); `None`: dry.
+    #[serde(default)]
+    pub water: Option<LevelWater>,
+}
+
+/// A still water plane at world Y `level` over the whole level: no waves, no current, no bed of
+/// its own (the level's `collide` objects are the basin). The host gives it to its water query
+/// and draws it; this crate only carries the number.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LevelWater {
+    /// The surface's height, world Y, metres.
+    pub level: f32,
 }
 
 /// A character at a spawn point. `id`, `outfit` and the action's names are
@@ -428,6 +441,9 @@ impl Level {
         }
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
+        }
+        if self.water.is_some_and(|w| !w.level.is_finite()) {
+            out.push("water: level not finite".to_owned());
         }
         out
     }

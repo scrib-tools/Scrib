@@ -50,12 +50,15 @@ pub(crate) struct Scratch {
     points: Vec<WorldPos>,
     samples: Vec<Option<WaterSample>>,
     shares: Vec<(f32, f32)>,
+    /// Ticks run so far (a body's `last` push is usable only from the tick before).
+    tick: u64,
 }
 
 pub(crate) fn run<F: DerefMut<Target = Floater>>(world: &mut PhysicsWorld, cx: &Cx<'_>, floaters: &mut [F], scratch: &mut Scratch) -> BuoyancyStats {
     let mut stats = BuoyancyStats { floaters: u32::try_from(floaters.len()).unwrap_or(u32::MAX), ..BuoyancyStats::default() };
     let dt = world.params().dt();
     let g = -world.params().gravity.y;
+    scratch.tick += 1;
 
     // 1. Bodies in water (dry ones cost a probe and are never ranked).
     scratch.entries.clear();
@@ -143,22 +146,32 @@ fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f
     cx.water.sample_many(cx.ws, &scratch.points, &mut scratch.samples);
     stats.samples += u32::try_from(b.pontoons.len()).unwrap_or(u32::MAX);
 
+    // The velocity it moved at over the last step. Rapier integrates gravity in substeps, so a body
+    // these pre-step pushes hold at rest ends each step with ~g dt / 2 of downward velocity it never
+    // moved at; drag on that phantom sink speed held a 1050 kg/m3 corpse at the surface (BY-7b).
+    // The gap is at most one step of gravity; a larger one (teleport, contact pop) keeps `lin`.
+    let world_com = pose.pos.offset(pose.rotation * com);
+    let moved = b.last.filter(|(t, _)| *t + 1 == scratch.tick).map(|(_, c)| c.delta_f32(world_com) / dt);
+    let lin = moved.filter(|m| (lin - *m).length() <= g * dt).unwrap_or(lin);
+
     // Sleep rule: wake (and so restart rapier's sleep timer) while the water moves.
     let moving = scratch.samples.iter().flatten().any(|s| s.velocity.length() > cx.settings.wake_water_speed_mps);
     b.hold = if moving { cx.settings.wake_hold_s } else { (b.hold - dt).max(0.0) };
-    if b.floated && (moving || b.hold > 0.0) {
+    // A slow sinker (just denser than water) moves under rapier's sleep threshold: keep it awake.
+    let sinking = -lin.y > cx.settings.wake_sink_speed_mps;
+    if b.floated && (moving || b.hold > 0.0 || sinking) {
         world.wake(b.id);
     }
     if world.is_sleeping(b.id) != Some(false) {
         return None;
     }
+    b.last = Some((scratch.tick, world_com));
 
     let volume: f32 = b.pontoons.iter().map(|p| p.volume).sum();
     if volume <= 0.0 || mass <= 0.0 {
         return None;
     }
     let density = b.density.unwrap_or(mass / volume);
-    let world_com = pose.pos.offset(pose.rotation * com);
     scratch.shares.clear();
     let (mut wet, mut pushed) = (false, false);
     // The wet pontoons' volume-weighted centre (offset from the COM), surface height and water vy.

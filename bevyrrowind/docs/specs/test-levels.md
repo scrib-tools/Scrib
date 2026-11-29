@@ -170,3 +170,77 @@ the level's `slope` object). Rocks generate on the async compute pool from the l
 `VisibilityRange` children, the material is `sf_rockgen_bevy::RockMaterial` (triplanar, the statics' texture companions,
 the terrain's land-texture tiling). No colliders yet (RG-2). Keys: X texture, Z class, R new seed, L LOD tint, M wireframe,
 I info; `--rock-textures a,b,...` replaces the four defaults.
+
+## Water lab (WL-S, 2026-11-29; built WL-1, WL-2)
+
+The swimming lab (owner 2026-11-29: a test scene is a minimal synthetic level, CONTRIBUTING "Tests and visual checks"):
+Water Walking (WW-3), wading (WD-2) and later swim checks get one still pool with nothing else on screen.
+**Reuse check.** Bevy 0.20 has no water. Crates: none needed (the level format is ours). Our own: the interior pool
+path already does everything a lab needs: `mw_environment_bevy::water::add_interiors` (`water.rs:579-597`) gives
+every worldspace with no terrain and a `sea_level` a still CPU pool (swimming, floaters, breath, Water Walking read
+it), and `Pools` + `pools` (`water.rs:198-205`, `:656-669`) draw `WaterSurface::pool` with the interior look when
+that worldspace is active. A level is its own worldspace (`level/<name>`) but is not in the map `water::add` takes
+(`exterior.rs:751`, `options.world.worldspaces`), so it is dry. **Industry:** the framework spec's "Research and
+reuse" (greybox gyms); one feature per gym.
+
+**WL-1 plumbing.** `sf_level` `water` (framework spec "Water"). `mw_exterior_bevy` `level::water_worldspace(&LevelSetup)
+-> Option<(WorldspaceId, Worldspace)>`: the level's worldspace with `has_terrain: false`, `sea_level: Some(level)`;
+`exterior.rs` takes it from `options.level.as_ref()` before `level::add` consumes the setup (`exterior.rs:414-416`)
+and passes `water::add` (`:751`) a copy of `options.world.worldspaces` (`mw_doors_bevy::WorldLinks`, also the doors'
+map, so it stays untouched) plus that one, only when the level has water. No new water code: `add_interiors` makes
+it a `Pool` with `WaterShape::Bounds` (`sf_water/src/records.rs:110-128`: the whole worldspace, no bed, so the CPU
+pool is bottomless, `water.rs:1074`; the basin is only drawn and collided), interior optics (`mw_water` `bodies`,
+`lib.rs:177-186`); `pools` draws `WaterSurface::pool` once the registry has the level's entry (it retries each frame
+until then, `water.rs:656-670`): its drawn chop is a ripple the CPU plane does not have, as in flooded interiors.
+Swimming, breath, floaters and Water Walking read the CPU query and the active worldspace, so they follow. Not
+claimed (U): caustics and shafts in a sunlit pool (`WaterFrame::enabled` is exterior-only, `water.rs:769-772`).
+Tests: `sf_level` parses `water`, defaults to `None`, rejects a non-finite level; `mw_exterior_bevy`
+`a_wet_level_gets_a_pool` (`water_worldspace` over a level with `water: Some((level: 0.0))` has no terrain and sea
+level 0, and `add_interiors` over the extended map returns that worldspace at 0) and `a_dry_level_stays_dry` (`None`).
+
+**WL-2 the lab.** `levels/water-lab.ron`, scene `level-water` (12:00, clear, sky and sun: not an interior). Water at
+Y 0; a 30 x 30 m basin, floor at -4, walled on three sides from -4 to +1.5 (above `step_up` 0.45 over the deck, so a
+water walker cannot step out of the lab: the plane covers the whole level). West: a 20 x 20 m dry deck, top +0.3 (a
+walker steps off it onto the water within `step_down` 0.45), the spawn on it facing east. From the deck's edge a 6 m
+wide, 10 m long ramp down to -2.0 (13 deg, walkable under `max_slope_deg` 46): the wade strip, depth 0 at 1.3 m along
+it, 0.5 m at 3.5 m, 1.0 m at 5.7 m, the swim entry at 8.3 m, 2.0 m at its end. Numbers for the player's capsule
+(`mw_player_bevy` `feel::mover_params`: `MoverParams::default`, h 1.8, r 0.3) and `fSwimHeightScale` 0.9 on the Mod layer:
+swim entry 0.9 x 1.8 = 1.62 m of water over the feet; Water Walking refusal (0.9 + 1) x 1.8 = 3.42 m, so on the -4
+floor N does nothing until the player rises (a swimmer floats with its feet 0.75 x 1.8 = 1.35 m under: within it).
+East: a dock, top +0.42 over the water (WA-18's lip). North: a roof slab over the water, underside +1.0 (a standing
+body, head at +1.8, cannot be lifted under it and swims there; a swimmer's head at +0.45 fits). Cameras `shore`
+(default, behind the spawn), `under` (2 m under the surface by the roof). Content `mw_exterior_bevy/src/level/water_lab.rs`
+(by `LEVEL` name, as `rock_lab`): key N (bound only in labs: `rock_lab`, `texture_lab`; free in play) toggles Water
+Walking on the player, owner `StatOwner::Player(HOST_KEY)` (as `mw_rpg_bevy` `item_use.rs:158`): on =
+`EffectOp::Inflict` of the game's `WaterWalking`, class `SourceClass::Innate` from source record `water_lab` (a
+`lives_with_source` class lands with no duration, `sf_effects/src/step.rs:617-623`); off = `EffectOp::EndBySource
+{ record: water_lab }` (`op.rs:74-75`). The one overlay line `N: Water Walking ON|OFF` updates on each press (the
+confirmation). Tests: `water_lab_depths` (over the parsed level's objects: the deck is dry, the ramp reaches 0.5 m and
+1.0 m and passes the 1.62 m swim entry, the floor is deeper than the 3.42 m refusal, the walls top above the deck by
+more than `step_up`, the roof's underside is under a standing player's head and over a swimmer's);
+`the_lab_key_toggles_water_walking` (headless: N gives the player's sheet a running `WaterWalking`, N again removes it,
+the overlay says ON then OFF); the scene registered and naming its check (`scenes.ron`, as `interior_swim_reach_tests.rs`).
+
+**Review (WL-V, 2026-11-29).** Checked against code. Fixed: the ramp ended at 1.5 m, short of the player's 1.62 m swim
+entry (WD-2 asks where wading turns into swimming), now -2.0 at 13 deg; walls at +0.3 let a water walker step out over
+them, now +1.5; the -4 floor is beyond the Water Walking refusal (stated, not a bug: OpenMW's rule); the on/off ops
+named (`Innate` + `EndBySource`, the player's owner); `water_worldspace` is read before `level::add` takes the setup and
+the doors' map stays untouched; the CPU pool is bottomless and covers the whole level; caustics and shafts not claimed.
+
+**As built (WL-1, 2026-11-29).** `sf_level::LevelWater { level }` + `Level::water` (checked finite); `mw_exterior_bevy`
+`level::water_worldspace` and `level::water_worldspaces` (borrows the doors' map for a dry level, a copy plus the
+level otherwise); `exterior.rs` reads it before `level::add` and hands the result to `water::add`. Tests: `sf_level`
+`water_parses_defaults_dry_and_is_checked`; `mw_exterior_bevy` `a_wet_level_gets_a_pool`, `a_dry_level_stays_dry`.
+
+**As built (WL-2, 2026-11-29).** `levels/water-lab.ron` (built in): water at 0; the deck spans the basin's full 30 m
+width (20 x 30, not 20 x 20, so no strip of water beside it), walls (-4 to +1.5) all round the 50 x 30 m level, the
+deck included; ramp `Ramp(width 6, rise 2.3, angle 12.952)` yaw 90 over a solid `ramp_base`; dock, roof, cameras
+`shore`/`under` as specified. `mw_exterior_bevy` `level::water_lab` (`level::add` adds it by name; no app hook needed):
+N lands/ends the `water_lab` source on the player's sheet, the overlay line reads the sheet. Scene `level-water`
+(12:00, `--weather clear`, check WA-22 reserved for WW-3). Tests: `water_lab_depths`,
+`the_lab_key_toggles_water_walking` (game effect table), app `the_water_lab_scene_is_registered`.
+
+**As built (WT-5a, 2026-11-29).** `placed`: two `active_bubbles00` on the floor at x 15 and 25 (z 0, in line with the
+`shore` camera) and a `light_tikitorch00` on the dock (27, 1.91, 2.5) for the translucents check (`water-translucents.md`
+WT-5); `the_lab_translucents_resolve_on_the_install` (real install) proves they resolve, carry emitters and sit under
+/ above the water. WT-5b adds the camera `bubbles` (11, -2, 0.5) under the water looking east, for scene `level-water-fog`.

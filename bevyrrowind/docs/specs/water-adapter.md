@@ -59,6 +59,10 @@ underwater colour and visibility, its sounds) and render them with `sf_water`.
 - **Swimming**: GMST `fSwimHeightScale` sets the immersion at which an actor swims; swim speeds from
   `fSwimRunBase`/`fSwimWalkBase` and athletics (rules, M7). Water breathing / water walking effects,
   drowning (breath) and slaughterfish behaviour are M7.
+- **Water Walking** (WW-2, spec `superfargoth/docs/specs/swimming.md` "Water Walking"): a non-flying body with a
+  running `WaterWalking` effect (any magnitude) gets `Locomotion::water_floor` from `sf_water::swim::walk_floor` over the
+  immersion `swim.rs` already takes (refusal depth `(fSwimHeightScale + 1) x height`); a `Ground` body with a floor
+  is never switched to `Swim`; the effect ending drops the floor and the swim rule takes over.
 
 ## Data model
 
@@ -183,6 +187,18 @@ The audio system (later) plays them; the adapter only maps ids.
   look dry: this is new behaviour, checked on WA-6.
 - Underwater in interiors uses `mw_water/interior` and the indoor fog value; Morrowind's interior
   `AMBI` fog (weather-adapter.md "Interior fog") stays the above-water fog.
+- As built (IP-1, 2026-11-29): `mw_environment_bevy/src/water.rs` `add_interiors` puts one
+  `WorldspaceWater` per interior with a level into the CPU query (the `MwWaterSource` pool: `Bounds`, no
+  waves, no bed, depth infinite), so the camera medium, swimming and the floaters read it unchanged; the
+  drawn pool (`pools`) takes its level from the same map. Test `interior_pool_in_the_query`.
+- As built (IP-2, 2026-11-29): no gate blocked; swimming, breath and floaters work in a flooded
+  interior unchanged. Tests `a_flooded_interior_swims` (feet 1.6 m under the 2 m level: swims, no current),
+  `breath_drains_under_a_flooded_interior`, `a_woken_item_floats_in_a_flooded_interior` (the
+  `flooded_interior` fixture is the game's own `add_interiors`).
+- As built (IP-3, 2026-11-29): owner check WA-21, scene `wa-interior-swim` (Vivec, Foreign Quarter
+  Underworks, on its door's arrival). Reach scan app `scenes::interior_swim_reach_tests` (ignored, install):
+  of 237 flooded interiors, 26 have a dry arrival with water >= 2 m deep and >= 2 m of air over it (the
+  cell's visible meshes) within 10 m; there the nearest is 2.0 m away, deepest 4.34 m.
 
 ## What replaces `SeaPlaneScaffold`
 

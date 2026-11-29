@@ -1,9 +1,9 @@
 // Blended far-field proxies (B5a): Bevy's StandardMaterial fragment (forward,
 // AlphaMode::Blend) plus the terrain's far shadow (`far_shadow_map.wesl`) and
-// froxel fog (`sf_render_order_bevy::translucent_fog`, render-order.md rule 1).
+// froxel fog, or the water's under water (`sf_render_order_bevy::translucent_fog` `view_fog`, render-order.md rule 1).
 
 import super::far_shadow_map::far_map_shadow;
-import sf_render_order_bevy::translucent_fog::{froxel_fog_lookup, froxel_fog_apply, FOG_BLEND};
+import sf_render_order_bevy::translucent_fog::{view_fog, view_fog_apply, FOG_BLEND};
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     mesh_view_bindings::view,
@@ -21,6 +21,8 @@ import bevy_pbr::render::pbr_functions::visibility_range_dither;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var<uniform> fog_params: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var fog_volume: texture_3d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var fog_sampler: sampler;
+// `TranslucentMedium`: the medium the view is in (water-translucents.md; NONE = the froxel fog).
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var fog_medium: texture_2d<f32>;
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
@@ -37,8 +39,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.world_position = in.world_position;
 
     let uv = (in.position.xy - view.main_pass_viewport.xy) / view.main_pass_viewport.zw;
-    let fog = froxel_fog_lookup(fog_volume, fog_sampler, fog_params, uv, distance(in.world_position.xyz, view.world_position));
-    out.color = froxel_fog_apply(out.color, fog, FOG_BLEND);
+    let fog = view_fog(fog_volume, fog_sampler, fog_params, fog_medium, view.world_from_clip, uv, view.world_position, in.world_position.xyz, view.exposure);
+    out.color = view_fog_apply(out.color, fog, FOG_BLEND);
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }

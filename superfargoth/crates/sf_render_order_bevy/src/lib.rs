@@ -18,7 +18,9 @@
 //!
 //! The plugin also holds [`TranslucentFog`], the fog every translucent applies
 //! to itself (render-order.md rule 1), and its shader module
-//! `sf_render_order_bevy::translucent_fog`, and the shared rain rings
+//! `sf_render_order_bevy::translucent_fog`, the medium the view is in for them
+//! ([`TranslucentMedium`], [`ViewMedium`]: water fog on translucents,
+//! water-translucents.md), and the shared rain rings
 //! `sf_render_order_bevy::rain_rings` (rain on puddles and on water bodies, R1:
 //! both import this crate's modules, neither depends on the other).
 //!
@@ -34,9 +36,11 @@ use bevy_render::view::ExtractedView;
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 
 mod fog;
+mod medium;
 mod passes;
 mod sky_motion;
 pub use fog::{NO_FOG, TranslucentFog};
+pub use medium::{MEDIUM_NONE, MEDIUM_PLANE, MEDIUM_TEXELS, MEDIUM_WHOLE, NO_MEDIUM, TranslucentMedium, ViewMedium, medium_texels};
 pub use passes::{PassStage, add_pass};
 pub use sky_motion::{SkyMotion, SkyMotionPlugin};
 
@@ -82,6 +86,7 @@ pub struct RenderOrderPlugin;
 impl Plugin for RenderOrderPlugin {
     fn build(&self, app: &mut App) {
         fog::init(app);
+        medium::init(app);
         // The rain rings module the surface layer and the water import (headless apps have no
         // embedded registry, as `fog::init`).
         if app.world().contains_resource::<bevy_asset::io::embedded::EmbeddedAssetRegistry>() {

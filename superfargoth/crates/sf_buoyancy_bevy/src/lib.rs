@@ -10,7 +10,10 @@
 //! - **Sleep rule.** A body a force reached is `floated`; while the water at any of its pontoons
 //!   moves faster than `buoyancy.wake_water_speed_mps` (and for `buoyancy.wake_hold_s` after) the
 //!   system `wake`s it every tick, so rapier never sleeps it at a swell crest. On calm water it
-//!   sleeps like any body. A body that never floated and is asleep (a placed item, even under
+//!   sleeps like any body. A floated body sinking faster than `buoyancy.wake_sink_speed_mps` is
+//!   woken too (BY-7b): a body just denser than water sinks slower than rapier's sleep threshold
+//!   and would otherwise fall asleep mid-water; on the bed its speed drops and it sleeps.
+//!   A body that never floated and is asleep (a placed item, even under
 //!   water) is left alone until something wakes it.
 //! - **Budget.** At most `buoyancy.pontoons_max` pontoon samples per tick, ranked by distance to
 //!   `PhysicsFocus` among bodies in water only (a dry body costs one probe at its centre of mass
@@ -78,6 +81,13 @@ pub const WAKE_HOLD_S: Def<f32> = gp(def!(float "buoyancy.wake_hold_s" = 1.0)
     .help("Buoyancy: a floated body stays awake this long after its water last moved fast (slow swell crests)")
     .source(Source::Guess));
 
+/// `buoyancy.wake_sink_speed_mps`: [`BuoyancySettings::wake_sink_speed_mps`].
+pub const WAKE_SINK_SPEED_MPS: Def<f32> = gp(def!(float "buoyancy.wake_sink_speed_mps" = 0.005)
+    .range(0.0, 0.5)
+    .unit(Unit::None)
+    .help("Buoyancy: a floated body sinking faster than this (m/s) stays awake (slow sinkers never sleep mid-water)")
+    .source(Source::Guess));
+
 /// `buoyancy.pontoons_max`: [`BuoyancySettings::pontoons_max`].
 pub const PONTOONS_MAX: Def<u32> = gp(def!(count "buoyancy.pontoons_max" = 256)
     .range(0, 2048)
@@ -105,6 +115,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &MAX_COUNT,
     &WAKE_WATER_SPEED_MPS,
     &WAKE_HOLD_S,
+    &WAKE_SINK_SPEED_MPS,
     &PONTOONS_MAX,
     &BUDGET_HYSTERESIS,
 ];
@@ -126,6 +137,8 @@ pub struct BuoyancySettings {
     pub wake_water_speed_mps: f32,
     /// `buoyancy.wake_hold_s`, seconds.
     pub wake_hold_s: f32,
+    /// `buoyancy.wake_sink_speed_mps`, m/s.
+    pub wake_sink_speed_mps: f32,
     /// `buoyancy.pontoons_max`, samples per tick.
     pub pontoons_max: u32,
     /// `buoyancy.budget_hysteresis`, ratio.
@@ -141,6 +154,7 @@ impl Default for BuoyancySettings {
             max_count: MAX_COUNT.default_value(),
             wake_water_speed_mps: WAKE_WATER_SPEED_MPS.default_value(),
             wake_hold_s: WAKE_HOLD_S.default_value(),
+            wake_sink_speed_mps: WAKE_SINK_SPEED_MPS.default_value(),
             pontoons_max: PONTOONS_MAX.default_value(),
             budget_hysteresis: BUDGET_HYSTERESIS.default_value(),
         }
@@ -176,12 +190,15 @@ pub struct FloatBody {
     frozen: bool,
     /// Seconds the water-moving wake still holds.
     hold: f32,
+    /// The tick (`tick::Scratch::tick`) and centre of mass of its last push: the next tick's drag
+    /// uses the velocity it moved at over that step (`tick::float`).
+    last: Option<(u64, WorldPos)>,
 }
 
 impl FloatBody {
     #[must_use]
     pub fn new(id: BodyId, pontoons: Vec<Pontoon>, density: Option<f32>) -> Self {
-        Self { id, pontoons, density, floated: false, wet: false, frozen: false, hold: 0.0 }
+        Self { id, pontoons, density, floated: false, wet: false, frozen: false, hold: 0.0, last: None }
     }
 
     /// Its pontoons from the body's collider ([`PhysicsWorld::pontoons`]); `None` for a body that
@@ -290,6 +307,7 @@ impl<W: FloatWater> Plugin for BuoyancyPlugin<W> {
         bind!(app, MAX_COUNT, |s, v| s.max_count = v);
         bind!(app, WAKE_WATER_SPEED_MPS, |s, v| s.wake_water_speed_mps = v);
         bind!(app, WAKE_HOLD_S, |s, v| s.wake_hold_s = v);
+        bind!(app, WAKE_SINK_SPEED_MPS, |s, v| s.wake_sink_speed_mps = v);
         bind!(app, PONTOONS_MAX, |s, v| s.pontoons_max = v);
         bind!(app, BUDGET_HYSTERESIS, |s, v| s.budget_hysteresis = v);
     }

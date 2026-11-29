@@ -9,7 +9,7 @@
 // @location(1) corner in [-1, 1]², @location(2) (rank, size t, phase, 0):
 // a drop shows while rank < intensity.
 
-import sf_render_order_bevy::translucent_fog::{froxel_fog_lookup, froxel_fog_apply, FOG_BLEND};
+import sf_render_order_bevy::translucent_fog::{view_fog, view_fog_apply, FOG_BLEND};
 import bevy_pbr::render::{
     mesh_view_bindings::view,
     view_transformations::position_world_to_clip,
@@ -44,6 +44,8 @@ struct PrecipParams {
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> occ_clip: mat4x4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> occ_params: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var occ_map: texture_depth_2d;
+// `TranslucentMedium`: the medium the view is in (water-translucents.md; NONE = the froxel fog).
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var fog_medium: texture_2d<f32>;
 
 // True when something in the map is upstream of `p` (under a roof or a
 // tree, in the lee of a wall or a hill).
@@ -84,6 +86,7 @@ struct VertexOutput {
     @location(0) corner: vec2<f32>,
     @location(1) @interpolate(flat) alpha: f32,
     @location(2) dist: f32,
+    @location(3) world_position: vec3<f32>,
 }
 
 fn max3(v: vec3<f32>) -> f32 {
@@ -148,6 +151,7 @@ fn vertex(v: Vertex) -> VertexOutput {
     out.position = position_world_to_clip(p);
     out.alpha = precip.color.a * fade * energy;
     out.dist = distance(p, cam);
+    out.world_position = p;
     return out;
 }
 
@@ -170,6 +174,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     // Fogged like any translucent (RO-3): streaks fade into the fog with distance.
     let uv = (in.position.xy - view.main_pass_viewport.xy) / view.main_pass_viewport.zw;
-    let fog = froxel_fog_lookup(fog_volume, fog_sampler, fog_params, uv, in.dist);
-    return froxel_fog_apply(vec4<f32>(precip.color.rgb, alpha), fog, FOG_BLEND);
+    let fog = view_fog(fog_volume, fog_sampler, fog_params, fog_medium, view.world_from_clip, uv, view.world_position, in.world_position, view.exposure);
+    return view_fog_apply(vec4<f32>(precip.color.rgb, alpha), fog, FOG_BLEND);
 }

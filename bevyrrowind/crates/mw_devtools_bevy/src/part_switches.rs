@@ -38,7 +38,7 @@ pub enum Kind {
 }
 
 /// The parts with a live feature switch: `(part, switch, kind)`.
-pub const MAPPED: [(Part, &str, Kind); 28] = [
+pub const MAPPED: [(Part, &str, Kind); 29] = [
     // GC-2b3: `--off groundcover` adds none of the renderer (mw_exterior_bevy groundcover.rs).
     (Part::Groundcover, "groundcover.enabled", Kind::Removed),
     // FS-L2: the froxel resources are still built (exterior.rs writes the tunable; live off skips
@@ -69,6 +69,9 @@ pub const MAPPED: [(Part, &str, Kind); 28] = [
     // U5b2: caustics are a live switch (`WaterCausticsSettings::enabled`; off skips the raster): `--off caustics`
     // writes it off at the CommandLine layer here and the Features panel brings it back live.
     (Part::Caustics, "water.caustics", Kind::Live(&[])),
+    // U6b2: the light shafts are a live switch (`WaterShaftsSettings::enabled`; off skips the volume):
+    // `--off watershafts` writes it off at the CommandLine layer and the Features panel brings it back live.
+    (Part::WaterShafts, "water.shafts", Kind::Live(&[])),
     // FS-2d: the live A/B switches (`crate::live_switches`). `--off clouds` keeps the cloud plugin
     // for the fog (`Clouds::enabled` false, exterior.rs), so the switch brings them back; both off
     // (or `--off sky`) adds none of it.
@@ -175,6 +178,7 @@ rows! {
     WaterBelow "waterbelow" Water "Water surface from below (Snell window, TIR)";
     LensDrops "lensdrops" Water "Lens droplets after surfacing";
     Caustics "caustics" Water "Caustics under the water";
+    WaterShafts "watershafts" Water "Underwater light shafts";
     SeaState "seastate" Water "Weather's sea state";
     WaterRain "water_rain" Water "Rain rings on the water";
     TransFog "transfog" Sky "Fog on blended and additive NIF materials";

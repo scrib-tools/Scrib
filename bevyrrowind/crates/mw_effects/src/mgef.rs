@@ -216,6 +216,7 @@ const EFFECTS: [(&str, &str, u32); EFFECT_COUNT] = [
 // Indices named below (`ESM::MagicEffect` order).
 const WATER_BREATHING: usize = 0;
 const SWIFT_SWIM: usize = 1;
+const WATER_WALKING: usize = 2;
 const FIRE_SHIELD: usize = 4;
 const LIGHTNING_SHIELD: usize = 5;
 const FROST_SHIELD: usize = 6;
@@ -336,9 +337,9 @@ pub fn shield_effect(index: usize) -> Option<usize> {
 }
 
 /// The archetype and argument kind of effect `index` (effects-adapter.md "Vanilla effects by
-/// archetype"); `None` for effects outside slice A1 (and Water Breathing, Swift Swim: swimming.md
-/// SW-8/SW-12). Damage attribute / skill cap at the
-/// modified value (`spelleffects.cpp` `damageAttribute` / `damageSkill`); the fortify layer
+/// archetype"); `None` for effects outside slice A1 (and Water Breathing, Swift Swim, Water
+/// Walking: swimming.md SW-8/SW-12, "Water Walking"). Damage attribute / skill cap at the modified
+/// value (`spelleffects.cpp` `damageAttribute` / `damageSkill`); the fortify layer
 /// follows the source (`Flag_AffectsBaseValues` for abilities).
 #[must_use]
 pub fn archetype(index: usize) -> Option<(Archetype, ArgKind)> {
@@ -346,9 +347,9 @@ pub fn archetype(index: usize) -> Option<(Archetype, ArgKind)> {
     let attribute = || ArgKind::Stat("attribute".to_owned());
     let skill = || ArgKind::Stat("skill".to_owned());
     Some(match index {
-        // Water Breathing, Swift Swim, Fire / Lightning / Frost Shield, Weakness*, Silence, Sound,
-        // Fortify Maximum Magicka, Resist*.
-        WATER_BREATHING | SWIFT_SWIM | FIRE_SHIELD..=FROST_SHIELD | 28..=36 | SILENCE | SOUND | 84 | 90..=99 => {
+        // Water Breathing, Swift Swim, Water Walking, Fire / Lightning / Frost Shield, Weakness*,
+        // Silence, Sound, Fortify Maximum Magicka, Resist*.
+        WATER_BREATHING | SWIFT_SWIM | WATER_WALKING | FIRE_SHIELD..=FROST_SHIELD | 28..=36 | SILENCE | SOUND | 84 | 90..=99 => {
             (Archetype::MagnitudeStat { stat: StatTarget::Fixed(magnitude_stat_key(index)) }, ArgKind::None)
         }
         FIRE_DAMAGE..=FROST_DAMAGE | POISON => (pool("health", PoolMode::Hurt), ArgKind::None),

@@ -158,6 +158,9 @@ pub struct BlendProxyExt {
     #[texture(104, dimension = "3d")]
     #[sampler(105)]
     pub fog_volume: Handle<Image>,
+    /// [`sf_render_order_bevy::TranslucentMedium::texels`]: the water's fog under water (WT-4a).
+    #[texture(106, sample_type = "float", filterable = false)]
+    pub fog_medium: Handle<Image>,
 }
 
 impl MaterialExtension for BlendProxyExt {
@@ -179,7 +182,7 @@ pub fn blend_proxy_material(
     debug_tint: bool,
     settings: &crate::FarFieldSettings,
     far_shadow: (Vec4, Handle<Image>),
-    fog: &sf_render_order_bevy::TranslucentFog,
+    (fog, medium): (&sf_render_order_bevy::TranslucentFog, &Handle<Image>),
 ) -> BlendProxyMaterial {
     let [r, g, b] = crate::LEVEL_TINT[usize::from(level.clamp(1, 3) - 1)];
     let (base_color, mat_emissive, emissive_exposure_weight) = if debug_tint {
@@ -207,6 +210,7 @@ pub fn blend_proxy_material(
             map: far_shadow.1,
             fog_params: fog.params,
             fog_volume: fog.volume.clone(),
+            fog_medium: medium.clone(),
         },
     }
 }
@@ -234,6 +238,9 @@ pub struct LightSpriteMaterial {
     #[texture(2, dimension = "3d")]
     #[sampler(3)]
     pub fog_volume: Handle<Image>,
+    /// [`sf_render_order_bevy::TranslucentMedium::texels`]: the water's fog under water (WT-4a).
+    #[texture(4, sample_type = "float", filterable = false)]
+    pub fog_medium: Handle<Image>,
 }
 
 impl Material for LightSpriteMaterial {

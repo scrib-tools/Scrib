@@ -5,7 +5,8 @@
 use glam::Vec3;
 
 use crate::underwater::{
-    below_source, fog_distance, sun_term, underwater_colour, BelowSource, UnderwaterLight, UnderwaterOptics, MIN_EXTINCTION,
+    below_source, fog_distance, sun_term, translucent_water_length, underwater_colour, BelowSource, UnderwaterLight,
+    UnderwaterOptics, ViewMediumMode, EXIT_MIN_RISE, MIN_EXTINCTION,
 };
 use crate::WaterOptics;
 
@@ -186,4 +187,83 @@ fn snell_window_and_total_internal_reflection() {
     assert!(edge.r > 0.95, "R just inside the critical angle {}", edge.r);
     // Out-of-range cosines are clamped, never NaN.
     assert!(snell(1.5).r.is_finite() && snell(-0.5).r == 1.0);
+}
+
+// Translucents (water-translucents.md "Rule" step 1, the CPU twin of `view_medium_length`).
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() <= 1e-5 * b.abs().max(1.0)
+}
+
+/// The near-plane point 10 cm along the ray from `eye` toward `pos`.
+fn p0_of(eye: Vec3, pos: Vec3) -> Vec3 {
+    eye + (pos - eye).normalize() * 0.1
+}
+
+#[test]
+fn a_whole_under_view_fogs_the_whole_distance_and_none_fogs_nothing() {
+    let (eye, pos) = (Vec3::new(1.0, -4.0, 2.0), Vec3::new(4.0, 0.0, 2.0));
+    let p0 = p0_of(eye, pos);
+    assert_eq!(translucent_water_length(ViewMediumMode::Whole, eye, pos, p0, 0.0), 5.0);
+    assert_eq!(translucent_water_length(ViewMediumMode::None, eye, pos, p0, 0.0), 0.0);
+    // A fragment at the eye: no path.
+    assert_eq!(translucent_water_length(ViewMediumMode::Plane, eye, eye, p0, 0.0), 0.0);
+}
+
+#[test]
+fn a_split_view_fragment_below_the_surface_fogs_its_distance() {
+    let (eye, pos) = (Vec3::new(0.0, -2.0, 0.0), Vec3::new(0.0, -5.0, 4.0));
+    let w = translucent_water_length(ViewMediumMode::Plane, eye, pos, p0_of(eye, pos), 0.0);
+    assert!(near(w, 5.0), "{w}");
+}
+
+#[test]
+fn a_split_view_fragment_above_the_surface_fogs_to_the_plane_exit() {
+    // Eye a metre under, climbing at 0.6: the ray leaves the water 1 / 0.6 m from the eye.
+    let eye = Vec3::new(0.0, -1.0, 0.0);
+    let pos = eye + Vec3::new(0.0, 0.6, 0.8) * 10.0;
+    let w = translucent_water_length(ViewMediumMode::Plane, eye, pos, p0_of(eye, pos), 0.0);
+    assert!(near(w, 1.0 / 0.6), "{w}");
+    // The same at another level: only the depth below it counts.
+    let lifted = translucent_water_length(ViewMediumMode::Plane, eye + Vec3::Y * 3.0, pos + Vec3::Y * 3.0, p0_of(eye, pos) + Vec3::Y * 3.0, 3.0);
+    assert!(near(lifted, 1.0 / 0.6), "{lifted}");
+}
+
+#[test]
+fn a_near_plane_point_at_or_above_the_plane_is_unfogged_even_with_the_eye_under() {
+    // Eye 1 cm under, climbing at 0.6: its near-plane point is 5 cm above the plane.
+    let eye = Vec3::new(0.0, -0.01, 0.0);
+    let pos = eye + Vec3::new(0.0, 0.6, 0.8) * 10.0;
+    let p0 = p0_of(eye, pos);
+    assert!(p0.y > 0.0);
+    assert_eq!(translucent_water_length(ViewMediumMode::Plane, eye, pos, p0, 0.0), 0.0);
+    // Exactly on the plane.
+    assert_eq!(translucent_water_length(ViewMediumMode::Plane, eye, pos, p0, p0.y), 0.0);
+}
+
+#[test]
+fn a_level_ray_under_a_split_view_fogs_its_distance() {
+    let eye = Vec3::new(0.0, -1.0, 0.0);
+    for rise in [0.0, EXIT_MIN_RISE * 0.5] {
+        let pos = eye + Vec3::new(0.0, rise, 1.0).normalize() * 12.0;
+        let w = translucent_water_length(ViewMediumMode::Plane, eye, pos, p0_of(eye, pos), 0.0);
+        assert!(near(w, 12.0), "rise {rise}: {w}");
+    }
+}
+
+#[test]
+fn the_packed_texels_give_the_posts_colour_over_that_length() {
+    // Step 2 + 4 (blend, alpha 1) from the packed values: sigma_t (texel 0), L_inf (texel 1), exposure 1.
+    let o = clear();
+    let depth = 2.5;
+    let sigma_t = o.extinction();
+    let l_inf = o.albedo() * (LIGHT.ambient + LIGHT.sun) * o.light_at_depth(depth);
+    let eye = Vec3::new(0.0, -depth, 0.0);
+    for pos in [Vec3::new(0.0, -6.0, 9.0), eye + Vec3::new(0.0, 0.6, 0.8) * 10.0] {
+        let w = translucent_water_length(ViewMediumMode::Plane, eye, pos, p0_of(eye, pos), 0.0);
+        let t = (-sigma_t * w).exp();
+        let shader = SCENE * t + l_inf * (Vec3::ONE - t);
+        let post = underwater_colour(SCENE, w, depth, &o, LIGHT);
+        assert!((shader - post).abs().max_element() <= 1e-6, "{pos}: {shader} vs {post}");
+    }
 }

@@ -131,6 +131,26 @@ fn river_reaches_an_action_body() {
     assert_eq!((fly.mode, fly.current), (MoverMode::Fly { hover: None }, Vec3::ZERO));
 }
 
+/// IP-2: in a flooded interior (its pool at 2 m in the CPU query, IP-1) a body with its feet 1.6 m
+/// under the level swims, 1.6 m of water over its feet, with no current; one standing on the level
+/// stays dry.
+#[test]
+fn a_flooded_interior_swims() {
+    let mut app = app(None);
+    let (room, world) = crate::water::flooded_interior("flooded cave", 2.0);
+    app.insert_resource(ActiveWorldspace(Some(room))).insert_resource(Water { world, time: 0.0 });
+    let feet = WorldPos::from_f64(DVec3::new(3.0, 0.4, -4.0));
+    let wet = app.world_mut().spawn(ActionBody::new(Locomotion::new(feet, 0.0), MoverParams::default(), WorldPos::ORIGIN)).id();
+    let dry = app.world_mut().spawn(ActionBody::new(Locomotion::new(feet.offset(Vec3::Y * 2.0), 0.0), MoverParams::default(), WorldPos::ORIGIN)).id();
+    run_ticks(&mut app, 1);
+    let loco = |app: &App, e: Entity| app.world().get::<ActionBody>(e).expect("the body").loco.clone();
+    let wet_loco = loco(&app, wet);
+    // `surface` is the water over the feet (`sf_water::swim::SwimMedium::surface`): 2.0 - 0.4.
+    assert!(matches!(wet_loco.mode, MoverMode::Swim { surface } if (surface - 1.6).abs() <= 1e-3), "{:?}", wet_loco.mode);
+    assert_eq!(wet_loco.current, Vec3::ZERO, "a still pool: no current");
+    assert_eq!(loco(&app, dry).mode, MoverMode::Ground, "feet on the level: dry");
+}
+
 #[test]
 fn fly_mover_is_untouched() {
     let mut app = app(None);

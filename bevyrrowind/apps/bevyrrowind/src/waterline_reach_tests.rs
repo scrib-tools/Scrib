@@ -63,13 +63,13 @@ fn scene_camera(db: &sf_records::RecordDb, check: &str) -> (DVec3, Quat) {
 }
 
 /// The near plane, as `WaterMediums::update` builds it from the camera's projection.
-fn near_plane(eye: DVec3, rotation: Quat) -> NearPlane {
+pub(super) fn near_plane(eye: DVec3, rotation: Quat) -> NearPlane {
     NearPlane::perspective(WorldPos::ORIGIN.offset(eye.as_vec3()), rotation, NEAR_M, FOV_DEG.to_radians(), ASPECT)
 }
 
 /// The sea as the game builds it (`mw_environment_bevy` water.rs `add`) under weather `ty`, with
 /// the drive's band (`upload_spectrum`: Hs of every uploaded cascade's h0, plus the shore term).
-fn sea(db: &sf_records::RecordDb, install: &mw_install::MorrowindInstall, ty: WeatherType) -> (WorldspaceId, WaterWorld, f32, f32) {
+pub(super) fn sea(db: &sf_records::RecordDb, install: &mw_install::MorrowindInstall, ty: WeatherType) -> (WorldspaceId, WaterWorld, f32, f32) {
     let exterior = mw_world::ids::exterior();
     let mut ws = sf_world::Worldspace::new("exterior");
     ws.has_terrain = true;

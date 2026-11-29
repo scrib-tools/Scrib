@@ -193,3 +193,17 @@ fn placed_records_parse_and_are_checked() {
     let Err(LevelError::Invalid { problems, .. }) = Level::parse(&with("(id: \" \", at: (0.0, 0.0, 0.0))")) else { panic!("empty id accepted") };
     assert_eq!(problems.len(), 1, "{problems:#?}");
 }
+
+/// WL-1: `water` carries one still plane's height; absent, the level is dry; a non-finite level
+/// is a problem.
+#[test]
+fn water_parses_defaults_dry_and_is_checked() {
+    let with = |water: &str| {
+        format!("(name: \"w\", cameras: [(name: \"c\", eye: (0.0, 2.0, 5.0), target: (0.0, 0.0, 0.0))], objects: [(shape: Ground(size: (10.0, 10.0)))]{water})")
+    };
+    assert_eq!(Level::parse(&with("")).expect("dry parses").water, None);
+    let wet = Level::parse(&with(", water: Some((level: -0.5))")).expect("wet parses");
+    assert_eq!(wet.water.map(|w| w.level), Some(-0.5));
+    let Err(LevelError::Invalid { problems, .. }) = Level::parse(&with(", water: Some((level: inf))")) else { panic!("an infinite level accepted") };
+    assert_eq!(problems, ["water: level not finite"], "{problems:#?}");
+}

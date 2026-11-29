@@ -127,6 +127,35 @@ sample is volumetric fog sampling the caustics buffer (U); Abyssal Garden a half
   registered and live, no dispatch while `Above`. **U6c** post apply (bindings, both paths, `WaterLook::phase_g` into
   `params.z`, `sun − e_key`); tests: layout + `post_inscatter` twin match. **U6d** the atmosphere skip (optional, sky
   crate; with the main-world `SkyOccluded`). **WA-20** owner check.
+- **As built U6a** (2026-11-29): `sf_water/src/shafts.rs` + `shafts_tests.rs` (11 exact tests, the list above, plus the
+  default grid's ~12 % slices). `column` takes a `ShaftsRay { eye, dir, level }` and `ShaftsLight { e_key, t0, g }`;
+  `volume_at` (slice 0 linear ramp, texel `s` at `(s + 1) / n`) and `rest` (`L_rest`) split `post_inscatter`;
+  `ShaftsSettings::froxels(size, history)` builds the `sf_atmos::froxel` layout (clamped, per-froxel jitter, no lights).
+  `shafts::TUNABLES` (near, far, strength) are registered by U6b2; `sf_water -> sf_atmos` added (deny ok, hakari no diff).
+- **As built U6b1** (2026-11-29): `sf_water_bevy/src/shafts.rs` + `water_shafts.wesl` (`inject`; `integrate` under
+  `INTEGRATE`). `ShaftsFrame` (extract: key light alone, `t0`, layout, a render-frame counter, origin cell) +
+  `ShaftsBody` (band per camera); `prepare` runs only on a view carrying the post's `UnderwaterUniform` +
+  `UnderwaterCaustics` (level, look × chop, swell, cookie reused), own per-view A/B + integrated textures (not
+  `TextureCache`: a multi-view ping-pong could swap), `ShaftsHistory::step` (Bevy-free rule; a view not run is dropped).
+  One compute pass, both dispatches, `water_shafts`. `g` is `WaterOptics::default().phase_g` until U6c. The integrated
+  alpha is the mean T (unused). sf_water re-exports the froxel layout (no new dep). Tests: 4 unit + shader layout/twins.
+- **As built U6b2** (2026-11-29): `mw_environment_bevy` `water.rs` `bind_shafts` registers `water.shafts` + its
+  `FeatureSwitch` (Features panel, Water) and binds slices, history, near, far and strength live into
+  `WaterShaftsSettings`; both lists are in `LANE_TUNABLES` and the app CATALOG. Part `watershafts` (`Kind::Live`:
+  `--off watershafts` writes the switch off at CommandLine; `shafts` stays the sky's). Tests: `shafts_switch_and_tunables_live`,
+  `off_watershafts_writes_its_live_switch_off`, perf `Off` flags.
+- **As built U6c** (2026-11-29): `water_underwater.wesl` `SHAFTS` (group 1, group 2 beside `CAUSTICS`: the
+  `Shafts` uniform, now shared in `water_common.wesl`, the integrated volume, the clamped trilinear sampler;
+  `shafts::post_layout`, the group made in the volume's `prepare`). `fog` takes `shafts_inscatter` on both paths
+  (analytic `max(ambient + sun − e_key, 0)`, `L_vol` with slice 0's ramp, `L_rest`; ray from the eye through the
+  pixel's near point). Four post variants per (samples, format) and replace format, all queued; the pass takes the
+  `SHAFTS` one only on a view with `ShaftsBindings` and that variant compiled (both prepares share a set, so the
+  choice is made in the pass). `WaterLook::phase_g` (from `WaterOptics`) → `params.z` → `ShaftsUniform::g`
+  (`ShaftsFrame::g` removed). Tests: `shafts_apply_matches_its_rust_side`, 5 compile jobs, the uniform test.
+- **As built WA-20** (2026-11-29): scene `wa-shafts` (Seyda Neen, noon, clear; eye 4.5 m under, just north of the
+  moored `ex_de_ship`, 10 deg up toward the sun; docks 11 m west). App `scenes::shafts_reach_tests` (ignored, install):
+  Under on all 1200 wave frames, High 160×90×48, optics `coastal` (`phase_g` 0.8), sun 68 deg; sun rays vs the real
+  meshes inside cascade 2: view ray half lit, half in the hull's shadow, the docks' too. Awaiting owner.
 
 ## Tunables
 

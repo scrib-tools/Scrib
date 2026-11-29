@@ -20,7 +20,7 @@ use bevy_camera::visibility::InheritedVisibility;
 use bevy_camera::Projection;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use bevy_light::{AmbientLight, DirectionalLight, GlobalAmbientLight};
+use bevy_light::{AmbientLight, DirectionalLight, DirectionalLightTexture, GlobalAmbientLight};
 use bevy_math::{IVec3, Vec3, Vec4};
 use bevy_pbr::SkyOccluded;
 use bevy_render::render_resource::ShaderType;
@@ -29,11 +29,12 @@ use bevy_render::{Extract, ExtractSchedule, RenderApp};
 use bevy_transform::components::GlobalTransform;
 use bevy_transform::TransformSystems;
 use sf_coords::WorldPos;
+use sf_render_order_bevy::{medium_texels, ViewMedium, MEDIUM_PLANE, MEDIUM_WHOLE, NO_MEDIUM};
 use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Scope, Source, Unit};
 use sf_water::waterline::Drive;
 use sf_water::{optics_index_at, sun_term, CameraMedium, MediumState, NearPlane, WaterKind, WaterSample};
 
-use crate::{WaterCamera, WaterLook, WaterQuality, WaterRegionsInput, WaterSurface, WaterSystems};
+use crate::{CausticsBody, UnderwaterCaustics, WaterCamera, WaterFrame, WaterLightTransmittance, WaterLook, WaterQuality, WaterRegionsInput, WaterSurface, WaterSystems};
 
 /// `water.underwater`: track each water camera's medium (the underwater pass's switch; off = always above).
 pub const WATER_UNDERWATER: Def<bool> = def!(bool "water.underwater" = true)
@@ -75,6 +76,20 @@ pub const WATER_BELOW: Def<bool> = def!(bool "water.below" = true)
 /// the back face keeps the flipped-normal front shading (the A/B arm). Costs nothing apart: it
 /// replaces the back face's lighting inside the water draw.
 pub const BELOW: FeatureSwitch = FeatureSwitch::new(&WATER_BELOW).label("Water surface from below").effect(Effect::Skips).at(file!(), line!());
+
+/// `water.translucent_fog.enabled`: [`WaterMediumSettings::translucent_fog`], the water fog on
+/// translucents (`water-translucents.md` "Writer"): the extract writes the view medium they bind
+/// (`sf_render_order_bevy::ViewMedium`, [`view_medium_texels`]) for the first camera the post draws for.
+pub const WATER_TRANSLUCENT_FOG: Def<bool> = def!(bool "water.translucent_fog.enabled" = true)
+    .help("Under water, particles and other see-through surfaces fade into the water like the scene behind them; off = they keep the air's fog")
+    .source(Source::Guess)
+    .group(Group::Water)
+    .scope(Scope::Player);
+
+/// The feature switch on [`WATER_TRANSLUCENT_FOG`] (the host registers it beside the tunable; live).
+/// Off: the view medium is `NO_MEDIUM`, translucents keep the froxel fog under water (the A/B arm).
+/// Costs nothing apart: three texel reads inside each translucent's own fog.
+pub const TRANSLUCENT_FOG: FeatureSwitch = FeatureSwitch::new(&WATER_TRANSLUCENT_FOG).label("Water fog on translucents").effect(Effect::Skips).at(file!(), line!());
 
 /// [`UnderwaterUniform::line`]`.x`: the whole view is under the water (state 2).
 pub const LINE_WHOLE: f32 = 0.0; // tunables: const (format: shader mode code)
@@ -157,6 +172,8 @@ pub struct WaterMediumSettings {
     pub margin_m: f32,
     /// The surface seen from below (U2, [`WATER_BELOW`]): Snell's window and TIR on the back faces.
     pub below: bool,
+    /// The water fog on translucents ([`WATER_TRANSLUCENT_FOG`]): the view medium is written.
+    pub translucent_fog: bool,
 }
 
 /// The sea's wave height for the waterline drive (U4d "Band"), kept by the water plugin: `hs` the
@@ -198,6 +215,7 @@ impl Default for WaterMediumSettings {
             crest_hs: sf_water::waterline::CREST_HS.default_value(),
             margin_m: sf_water::waterline::MARGIN_M.default_value(),
             below: WATER_BELOW.default_value(),
+            translucent_fog: WATER_TRANSLUCENT_FOG.default_value(),
         }
     }
 }
@@ -276,7 +294,8 @@ pub struct UnderwaterUniform {
     pub sun: Vec4,
     /// The view's ambient (camera `AmbientLight`, else `GlobalAmbientLight`) plus the sky fill × `sun`.
     pub ambient: Vec4,
-    /// (camera depth below the surface m, 0 to [`NO_WATER_DEPTH_M`]; `Kd` scale; 0; 0).
+    /// (camera depth below the surface m, 0 to [`NO_WATER_DEPTH_M`]; `Kd` scale; the body's phase
+    /// asymmetry `WaterLook::phase_g` (U6c, the shafts); 0).
     pub params: Vec4,
     /// The waterline (U4a): (mode [`LINE_WHOLE`] / [`LINE_GRID`] / [`LINE_FLAT`]; a flat body's level,
     /// render-space y; the grid's fixed-point steps; the grid's texels across).
@@ -309,7 +328,7 @@ impl UnderwaterUniform {
             scattering: look.scattering.extend(0.0),
             sun: sun.extend(0.0),
             ambient: (ambient + sun * settings.sky_fill.max(0.0)).extend(0.0),
-            params: Vec4::new(depth, settings.kd_scale.max(0.0), 0.0, 0.0),
+            params: Vec4::new(depth, settings.kd_scale.max(0.0), look.phase_g, 0.0),
             line,
             grid: Vec4::ZERO,
             meniscus: Vec4::new(settings.meniscus_px.max(0.0), settings.film_strength.clamp(0.0, 1.0), settings.film_tint.clamp(0.0, 1.0), 0.0),
@@ -352,6 +371,19 @@ impl UnderwaterUniform {
     }
 }
 
+/// The view medium the translucents fog with (`water-translucents.md` "Writer"), from the uniform
+/// of a camera the post draws for: σt = the optics' floored extinction, `L∞ = albedo·(ambient +
+/// sun)·exp(−σt·Kd·z)` (the post's analytic in-scatter, `ambient` already holds the sky fill; the
+/// shader applies the exposure), mode `MEDIUM_WHOLE` on a whole-under view ([`LINE_WHOLE`]), else
+/// `MEDIUM_PLANE` at the waterline's level (`line.y`, the eye plus its depth below the surface).
+#[must_use]
+pub fn view_medium_texels(u: &UnderwaterUniform) -> [Vec4; 3] {
+    let optics = u.optics();
+    let light = optics.albedo() * (u.ambient + u.sun).truncate() * optics.light_at_depth(u.params.x);
+    let mode = if u.line.x == LINE_WHOLE { MEDIUM_WHOLE } else { MEDIUM_PLANE };
+    medium_texels(optics.extinction(), light, mode, u.line.y)
+}
+
 /// The underwater post draws for this camera: the post is on and the camera's drive (U4d) is
 /// [`Drive::Deep`] (uniform state 2), or [`Drive::Waterline`] (1) with the waterline on (U4a: the
 /// post fogs the pixels below the line); off (0) nothing.
@@ -367,15 +399,11 @@ pub fn sky_occluded(medium: &WaterMediumUniform) -> bool {
     medium.state == Drive::Deep.as_u32()
 }
 
-/// The light at the surface: Σ over the directional lights of `sf_water::sun_term` (illuminance ×
-/// linear colour, toward the light = the light's +Z).
-pub(crate) fn surface_sun<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a GlobalTransform)>) -> Vec3 {
-    lights
-        .map(|(l, t)| {
-            let c = l.color.to_linear();
-            sun_term(Vec3::new(c.red, c.green, c.blue) * l.illuminance, t.rotation() * Vec3::Z)
-        })
-        .sum()
+/// The light at the surface: Σ of `sf_water::sun_term` over the directional lights' pairs
+/// ([`crate::caustics::light_pairs`]: illuminance × linear colour × the atmosphere's share, toward
+/// the light = its +Z).
+pub(crate) fn surface_sun(pairs: &[(Vec3, Vec3)]) -> Vec3 {
+    pairs.iter().map(|&(light, to_light)| sun_term(light, to_light)).sum()
 }
 
 /// The flat ambient that lights the camera's surfaces (`color × brightness`): the camera's own
@@ -418,33 +446,36 @@ pub fn surface_light(sun: Vec3, ambient: Vec3, settings: &WaterMediumSettings) -
 /// Keeps [`WaterBelow`] (U2): the switch and, while on, the light at the surface.
 pub(crate) fn below_light(
     settings: Res<WaterMediumSettings>,
-    lights: Query<(&DirectionalLight, &GlobalTransform)>,
+    lights: Query<crate::caustics::LightItem>,
     global: Option<Res<GlobalAmbientLight>>,
     cameras: Query<Option<&AmbientLight>, With<WaterCamera>>,
     mut below: ResMut<WaterBelow>,
 ) {
-    let light = if settings.below { surface_light(surface_sun(lights.iter()), view_ambient(cameras.iter().next().flatten(), global.as_deref()), &settings) } else { Vec3::ZERO };
+    let light = if settings.below { surface_light(surface_sun(&crate::caustics::light_pairs(lights.iter())),view_ambient(cameras.iter().next().flatten(), global.as_deref()), &settings) } else { Vec3::ZERO };
     below.set_if_neq(WaterBelow { on: settings.below, light });
 }
 
 /// The look of the body the camera is in: in the ocean the optics map's entry at the near plane's
 /// centre (nearest cell; the surface blends them) or the ocean's [`WaterLook`]; in another body the
 /// visible [`WaterSurface`] whose bounds hold the eye (render space) and whose level is nearest the
-/// surface above it (`eye.y` + the depth below it), else the ocean's.
-fn body_look<'a>(m: &WaterMedium, eye: Vec3, ocean: &WaterLook, regions: &WaterRegionsInput, surfaces: impl Iterator<Item = (&'a WaterSurface, &'a InheritedVisibility)>) -> WaterLook {
+/// surface above it (`eye.y` + the depth below it), else the ocean's. With it the body's share of
+/// the caustics from below (U5d): its rest level (the ocean's `ocean_level`, the surface's level;
+/// with no surface found the surface above the eye), swell and chop scales.
+fn camera_body<'a>(m: &WaterMedium, eye: Vec3, (ocean, ocean_level): (&WaterLook, f32), regions: &WaterRegionsInput, surfaces: impl Iterator<Item = (&'a WaterSurface, &'a InheritedVisibility)>) -> (WaterLook, CausticsBody) {
+    let body = |look: &WaterLook, level: f32, swell: f32, chop: f32| (*look, CausticsBody { caustics: look.caustics, level, swell, chop });
     if m.medium.kind.is_none_or(|k| k == WaterKind::Ocean) {
         if regions.map.is_some() && !regions.looks.is_empty() {
             let i = (m.optics as usize).min(crate::MAX_LOOKS - 1).min(regions.looks.len() - 1);
-            return regions.looks[i];
+            return body(&regions.looks[i], ocean_level, 1.0, 1.0);
         }
-        return *ocean;
+        return body(ocean, ocean_level, 1.0, 1.0);
     }
     let level = eye.y + m.medium.depth;
     let holds = |s: &WaterSurface| s.bounds.is_none_or(|[lo, hi]| eye.x >= lo.x && eye.x <= hi.x && eye.z >= lo.y && eye.z <= hi.y);
     surfaces
         .filter(|(s, v)| v.get() && holds(s))
         .min_by(|a, b| (a.0.level - level).abs().total_cmp(&(b.0.level - level).abs()))
-        .map_or(*ocean, |(s, _)| s.look)
+        .map_or_else(|| body(ocean, level, 1.0, 1.0), |(s, _)| body(&s.look, s.level, s.swell, s.chop))
 }
 
 /// The host's handle on the water cameras' media: call [`Self::update`] once a frame from a
@@ -511,41 +542,62 @@ type CameraItem = (RenderEntity, Option<&'static WaterMedium>, Has<WaterCamera>,
 
 /// The medium uniform on every water camera's render entity; on a camera the underwater post
 /// draws for ([`post_on`]) also its [`UnderwaterUniform`] and [`SkyOccluded`] (the sky, the aerial
-/// perspective and the `sf_atmos` composite skip it), removed again once it is not.
+/// perspective and the `sf_atmos` composite skip it), removed again once it is not. Also the
+/// render world's `ViewMedium` (WT-3b): the first such camera's [`view_medium_texels`], `NO_MEDIUM`
+/// with none or the switch off (`None` without `sf_render_order_bevy`'s plugin).
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
-fn extract(
+pub(crate) fn extract(
     mut commands: Commands,
     settings: Extract<Res<WaterMediumSettings>>,
     quality: Extract<Res<WaterQuality>>,
     ocean: Extract<Res<WaterLook>>,
     regions: Extract<Res<WaterRegionsInput>>,
     global_ambient: Extract<Option<Res<GlobalAmbientLight>>>,
-    lights: Extract<Query<(&DirectionalLight, &GlobalTransform)>>,
+    (lights, frame): (Extract<Query<(&DirectionalLight, &GlobalTransform, Option<&DirectionalLightTexture>, Option<&WaterLightTransmittance>)>>, Extract<Res<WaterFrame>>),
     surfaces: Extract<Query<(&WaterSurface, &InheritedVisibility)>>,
     cameras: Extract<Query<CameraItem, With<bevy_camera::Camera3d>>>,
+    view_medium: Option<ResMut<ViewMedium>>,
 ) {
+    // One query for the pairs and the cookie: `nth(key)` indexes the same order as `light_pairs`.
+    let plain = || lights.iter().map(|(l, t, _, through)| (l, t, through));
     let mut sun = None;
+    // The translucents' view medium: the first camera the post draws for (one view, like the froxel volume).
+    let mut view = None;
     for (entity, medium, water, transform, ambient) in &cameras {
         let mut e = commands.entity(entity);
         let Some(m) = medium.filter(|_| water) else {
-            e.remove::<(WaterMediumUniform, UnderwaterUniform, SkyOccluded, crate::render::UnderwaterBindings)>();
+            e.remove::<(WaterMediumUniform, UnderwaterUniform, UnderwaterCaustics, SkyOccluded, crate::render::UnderwaterBindings)>();
             continue;
         };
         let uniform = WaterMediumUniform::from(m);
         e.insert(uniform);
         if post_on(&settings, &uniform) {
-            let sun = *sun.get_or_insert_with(|| surface_sun(lights.iter()));
+            let (sun, key_texture) = *sun.get_or_insert_with(|| {
+                // The key light's texture (U5d: the cloud shadow on the bed), the light `caustics.rs` keys on.
+                let pairs = crate::caustics::light_pairs(plain());
+                let key = sf_water::caustics::key_light(&pairs);
+                let texture = key.and_then(|k| lights.iter().nth(k)).and_then(|(_, t, x, _)| x.map(|x| (x, t)));
+                (surface_sun(&pairs), texture)
+            });
             let eye = transform.translation();
-            let look = body_look(m, eye, &ocean, &regions, surfaces.iter());
+            let (look, body) = camera_body(m, eye, (&ocean, frame.level), &regions, surfaces.iter());
             let ambient = view_ambient(ambient, global_ambient.as_deref());
-            e.insert(UnderwaterUniform::new(m, &look, sun, ambient, &settings, eye.y).with_quality(**quality));
+            let under = UnderwaterUniform::new(m, &look, sun, ambient, &settings, eye.y).with_quality(**quality);
+            if settings.translucent_fog && view.is_none() {
+                view = Some(view_medium_texels(&under));
+            }
+            e.insert((under, UnderwaterCaustics::new(body, key_texture)));
             if sky_occluded(&uniform) {
                 e.insert(SkyOccluded);
             } else {
                 e.remove::<SkyOccluded>();
             }
         } else {
-            e.remove::<(UnderwaterUniform, SkyOccluded, crate::render::UnderwaterBindings)>();
+            e.remove::<(UnderwaterUniform, UnderwaterCaustics, SkyOccluded, crate::render::UnderwaterBindings)>();
         }
+    }
+    // Every frame (no change tracking, `upload_view_medium` writes it every frame anyway).
+    if let Some(mut medium) = view_medium {
+        medium.0 = view.unwrap_or(NO_MEDIUM);
     }
 }

@@ -140,3 +140,16 @@ probes see it unchanged), the sky and lighting, and what spawns do.
   `"clear"`), unless the command line gives one. anim-lab: clear, 12:00.
 - `player_held` (2026-11-05, CB-3): items the player holds equipped in the level (host item ids; empty: its own
   equipment); the host shows them on the player while drawn. Validation: no empty ids.
+
+## Water (WL-S, 2026-11-29, water lab; built WL-1)
+
+```ron
+    water: Some((level: 0.0)),
+```
+
+- `water` (`LevelWater { level: f32 }`, `#[serde(default)]`, `None` = dry): one still water plane at world Y `level`
+  (metres) over the whole level, as a flooded interior's (`water.md` "Water bodies at any height"): no waves, no
+  current, no bed of its own; the level's `collide` objects are the basin (a floor below `level` is under water).
+  The host gives it to its water query and draws it; the framework only carries the number. Validation: finite.
+  Why a plane and not a bounded pool: every lab so far needs one body of still water, and the host's interior path
+  already is exactly that (reuse, CONTRIBUTING rule 2); a bounded or wavy body waits for a lab that needs it.

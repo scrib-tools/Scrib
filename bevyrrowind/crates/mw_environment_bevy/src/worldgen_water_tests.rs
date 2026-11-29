@@ -15,7 +15,7 @@ use bevy_transform::components::Transform;
 use glam::{DVec2, DVec3, Vec3};
 use sf_coords::WorldPos;
 use sf_water::{
-    BedHeights, Capsule, Join, JoinEnd, JoinSettings, JoinStart, WaterBody, WaterKind, WaterQuery, WaterSample, WaterShape, WaterWorld, WorldspaceWater,
+    BedHeights, Capsule, Join, JoinEnd, JoinSettings, JoinStart, LakeMeshParams, RiverMeshParams, WaterBody, WaterKind, WaterQuery, WaterSample, WaterShape, WaterWorld, WorldspaceWater,
 };
 use sf_water_bevy::{WaterLook, WaterMeshSurface};
 use sf_world::Worldspace;
@@ -175,7 +175,7 @@ fn measure_real_guide_bake() {
     };
     let resolved = resolve(&guide);
     println!("{dir}: {}", resolved.summary());
-    let b = super::bake(&guide, &resolved, &RiverFlow::default());
+    let b = super::bake(&guide, &resolved, &RiverFlow::default(), (&LakeMeshParams::default(), &RiverMeshParams::default()));
     let [p10, p50, p90] = b.speeds;
     println!(
         "{dir}: {} lakes, {} rivers, {:.1} km, river speed p10/p50/p90 {p10:.2}/{p50:.2}/{p90:.2} m/s, {} vertices, built in {:.0} ms",

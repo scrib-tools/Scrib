@@ -7,7 +7,7 @@
 //! slope the shore waves shoal over (W-GERSTNER-DEPTH, [`ShoreField::bed_slope`]).
 
 use glam::DVec2;
-use sf_tunables::{Def, Group, Scope, Source, Unit, def};
+use sf_tunables::{Def, Group, Lifetime, Scope, Source, Unit, def};
 
 /// Tuning of the shore product and of the wave attenuation it drives.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -63,6 +63,7 @@ pub const SURF_HEIGHT_GAIN: Def<f32> = def!("water.surf.height_gain" = 1.5_f32)
     .help("Surf: the offshore significant height of the shore waves is multiplied by this (the swash keeps the sea's own)")
     .source(Source::Owner("2026-11-17: the physical caps look tame; research 1.4-1.8"))
     .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
     .group(Group::Water);
 
 /// `water.surf.break_crest_min_m`: [`SurfShape::break_crest_min_m`].
@@ -72,6 +73,7 @@ pub const SURF_BREAK_CREST_MIN_M: Def<f32> = def!("water.surf.break_crest_min_m"
     .help("Surf: up to this wave height the envelope takes the sharper min, so the wave stands up where it breaks (0 = smooth min)")
     .source(Source::Guess)
     .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
     .group(Group::Water);
 
 /// `water.surf.break_sharpness`: [`SurfShape::break_sharpness`].
@@ -81,6 +83,7 @@ pub const SURF_BREAK_SHARPNESS: Def<f32> = def!("water.surf.break_sharpness" = 8
     .help("Surf: exponent of the sharper min at the break line (4 = the smooth min's own)")
     .source(Source::Guess)
     .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
     .group(Group::Water);
 
 /// `water.surf.gap_cell_m`: [`SurfShape::gap_cell_m`].
@@ -90,6 +93,7 @@ pub const SURF_GAP_CELL_M: Def<f32> = def!("water.surf.gap_cell_m" = 24.0_f32)
     .help("Surf: break gap patch size along the crest (the noise cell that masks the bore)")
     .source(Source::Guess)
     .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
     .group(Group::Water);
 
 /// `water.surf_foam.bore_decay_rad`: [`SurfFoam::bore_decay_rad`].
@@ -189,6 +193,7 @@ pub const SHORE_FOAM_FULL_BREAKING: Def<f32> = def!("water.shore.foam_full_break
     .help("Shore foam: breaking ratio at which the shore foam band reaches full strength")
     .source(Source::Guess)
     .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
     .group(Group::Water);
 
 /// The surf shape (SF-2; research `surf-and-foam-2026-11-17.md` "Surf", recommendation items 1-4).
