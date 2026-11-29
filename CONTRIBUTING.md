@@ -275,7 +275,8 @@ notes, only `docs/specs/`. Don't mix the two in one session.
   building are separate slices; so are measurement sweeps and docs.
 - **Questions for the owner (owner 2026-11-11):** ask only what changes the design or what the player can and can't
   do. Performance, optimisation, formats, budgets and defaults are decided from the industry standard: write the
-  choice and its source in the spec instead of asking.
+  choice and its source in the spec instead of asking. Which lane, loop or session builds something is never an owner
+  question (owner 2026-11-29): decide it from who claims the crates. Ask in player terms, without row IDs or crate names.
 - A brief is prepared: exact files, functions and line ranges, the previous handoff, what's ruled out, how
   to verify. Never add scope to a running agent; queue a new slice.
 - **Every brief pastes its system's ledger lines** (`docs/ledger/<system>.md`) and links the wiki page, not
