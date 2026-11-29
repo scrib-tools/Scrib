@@ -38,7 +38,7 @@ use std::sync::Arc;
 
 use mw_world::convert::meters;
 use sf_ai::{
-    ActivityRef, ActorKey, DirectiveDone, DirectiveKind, DirectiveStack, FastForwardRules, LogicalCtx, LogicalState,
+    ActivityRef, ActorKey, DirectiveDone, DirectiveStack, FastForwardRules, LogicalCtx, LogicalState,
 };
 use sf_coords::WorldPos;
 use sf_ids::GameInstant;
@@ -140,10 +140,11 @@ impl MorrowindFastForward {
         let Some(top) = stack.top() else {
             return;
         };
-        let DirectiveKind::StayNear { home, radius } = &top.spec.kind else {
+        // AI14: a `UseNear` fast-forwards as its fallback wander.
+        let Some((home, radius)) = top.spec.kind.stay_near() else {
             return;
         };
-        let (home, radius, top_id) = (home.clone(), *radius, top.id);
+        let (home, radius, top_id) = (home.clone(), radius, top.id);
         let actor = stack.actor();
         if radius.is_nan()
             || radius <= 0.0

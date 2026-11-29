@@ -49,7 +49,10 @@ pub const AI_SECTION: &str = "sf/ai";
 /// in [`legacy`] and adds a typed step (save.md "Versioning and migration").
 ///
 /// v2 (`MA22b`): [`ActorSave`] carries the tier-0 state; v1 is frozen in [`legacy::v1`].
-pub const AI_VERSION: u32 = 2;
+/// v3 (`AI14b`): [`DirectiveKind`](crate::DirectiveKind) gains `UseNear` (appended: v2 bytes decode
+/// unchanged, so the step only retypes; the bump makes an older build refuse a v3 save as too new
+/// instead of failing on an unknown variant); v2's directive types are frozen in [`legacy::v2`].
+pub const AI_VERSION: u32 = 3;
 
 /// The stored form of `sf/ai`: every actor the host holds AI state for, by stable key.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -159,7 +162,7 @@ pub mod legacy {
         use serde::{Deserialize, Serialize};
         use sf_ids::ActorKey;
 
-        use crate::directive::SavedStack;
+        use super::v2::SavedStack;
 
         #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
         pub struct AiSave {
@@ -174,11 +177,124 @@ pub mod legacy {
         impl AiSave {
             /// v1 -> v2: every stack kept, no tier-0 states (the host rebuilds them as any load
             /// did before v2).
+            pub fn migrate(self) -> super::v2::AiSave {
+                let actors = self
+                    .actors
+                    .into_iter()
+                    .map(|(k, a)| (k, super::v2::ActorSave { directives: Some(a.directives), logical: None }))
+                    .collect();
+                super::v2::AiSave { actors }
+            }
+        }
+    }
+
+    /// `sf.ai.v2` (`MA22b` until `AI14b`): the directive kinds before `UseNear`. The types the
+    /// bump did not change (sources, limits, serving, tier-0 states) are the live ones.
+    pub mod v2 {
+        use std::collections::BTreeMap;
+
+        use serde::{Deserialize, Serialize};
+        use sf_ids::ActorKey;
+        use sf_records::RecordId;
+        use sf_rpg::GameTime;
+        use sf_world::{Location, PlacementId};
+
+        use crate::directive::{self, DirectiveSource, Limit, Serving};
+        use crate::ids::DirectiveId;
+        use crate::save::SavedLogical;
+
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        pub enum DirectiveKind {
+            StayNear { home: Location, radius: f32 },
+            GoTo(Location),
+            Follow(ActorKey),
+            Escort { who: ActorKey, to: Location },
+            Use(PlacementId),
+            Fight(ActorKey),
+            Custom(RecordId),
+        }
+
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        pub struct DirectiveSpec {
+            pub kind: DirectiveKind,
+            pub source: DirectiveSource,
+            pub priority: u8,
+            pub repeat: bool,
+            pub limit: Option<Limit>,
+            pub origin: Option<RecordId>,
+        }
+
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        pub struct Directive {
+            pub id: DirectiveId,
+            pub spec: DirectiveSpec,
+            pub served: u32,
+        }
+
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        pub struct SavedStack {
+            pub entries: Vec<Directive>,
+            pub next_id: u32,
+            pub clock: GameTime,
+            pub serving: Serving,
+        }
+
+        #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+        pub struct AiSave {
+            pub actors: BTreeMap<ActorKey, ActorSave>,
+        }
+
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        pub struct ActorSave {
+            pub directives: Option<SavedStack>,
+            pub logical: Option<SavedLogical>,
+        }
+
+        impl From<DirectiveKind> for directive::DirectiveKind {
+            fn from(k: DirectiveKind) -> Self {
+                match k {
+                    DirectiveKind::StayNear { home, radius } => Self::StayNear { home, radius },
+                    DirectiveKind::GoTo(to) => Self::GoTo(to),
+                    DirectiveKind::Follow(who) => Self::Follow(who),
+                    DirectiveKind::Escort { who, to } => Self::Escort { who, to },
+                    DirectiveKind::Use(id) => Self::Use(id),
+                    DirectiveKind::Fight(who) => Self::Fight(who),
+                    DirectiveKind::Custom(id) => Self::Custom(id),
+                }
+            }
+        }
+
+        impl From<SavedStack> for directive::SavedStack {
+            fn from(s: SavedStack) -> Self {
+                let entries = s
+                    .entries
+                    .into_iter()
+                    .map(|d| directive::Directive {
+                        id: d.id,
+                        spec: directive::DirectiveSpec {
+                            kind: d.spec.kind.into(),
+                            source: d.spec.source,
+                            priority: d.spec.priority,
+                            repeat: d.spec.repeat,
+                            limit: d.spec.limit,
+                            origin: d.spec.origin,
+                        },
+                        served: d.served,
+                    })
+                    .collect();
+                Self { entries, next_id: s.next_id, clock: s.clock, serving: s.serving }
+            }
+        }
+
+        impl AiSave {
+            /// v2 -> v3: every stack and tier-0 state kept (each kind maps to its own).
             pub fn migrate(self) -> super::super::AiSave {
                 let actors = self
                     .actors
                     .into_iter()
-                    .map(|(k, a)| (k, super::super::ActorSave { directives: Some(a.directives), logical: None }))
+                    .map(|(k, a)| {
+                        (k, super::super::ActorSave { directives: a.directives.map(Into::into), logical: a.logical })
+                    })
                     .collect();
                 super::super::AiSave { actors }
             }

@@ -62,6 +62,19 @@ pub enum DirectiveKind {
     Fight(ActorKey),
     /// Anything else: a content record that names the behaviour.
     Custom(RecordId),
+    /// Use a smart-object slot within `radius` metres of `place` whose tags pass `want` (AI14,
+    /// `docs/specs/ai-slots.md`): a chair, a counter, a bed. Wherever no slot can be used (tiers 0
+    /// and 1, nothing free, no clips for the body) it is a [`StayNear`](Self::StayNear) over the
+    /// same place and radius ([`Self::stay_near`]). Appended last: older saved kinds keep their
+    /// encodings.
+    UseNear { place: Location, radius: f32, want: SlotWant },
+}
+
+/// The slot tags a [`DirectiveKind::UseNear`] wants, all of them (a verb, a family). Saved as
+/// names so a save never depends on the host's tag hashing; the host resolves them when it picks.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlotWant {
+    pub all: Vec<String>,
 }
 
 impl DirectiveKind {
@@ -75,6 +88,18 @@ impl DirectiveKind {
             Self::Use(_) => "use",
             Self::Fight(_) => "fight",
             Self::Custom(_) => "custom",
+            Self::UseNear { .. } => "use_near",
+        }
+    }
+
+    /// The `StayNear` this kind behaves as where it does not act on its own: `StayNear`'s home and
+    /// radius, and `UseNear`'s place and radius (its fallback routine); `None` for other kinds.
+    #[must_use]
+    pub fn stay_near(&self) -> Option<(&Location, f32)> {
+        match self {
+            Self::StayNear { home, radius } => Some((home, *radius)),
+            Self::UseNear { place, radius, .. } => Some((place, *radius)),
+            _ => None,
         }
     }
 }

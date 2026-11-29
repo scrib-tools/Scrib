@@ -107,7 +107,7 @@ quest -> quest; reactions and fights never use slots.
 
 ### 3. The use (`sf_ai::slot_use`, Bevy-free)
 
-`SlotUse { slot, phase, since }`, phases `Claiming -> Approaching -> Entering -> Using -> Exiting -> Done | Failed(why)`.
+`SlotUse<S>` (S = the host's slot handle), phases `Seeking -> Claiming [-> Queued] -> Approaching -> Entering -> Using -> Exiting -> Done`; a failure (`SlotFail`) is reported and the use seeks again.
 `step(input) -> SlotOutputs`: inputs are the claim answer, arrival at the entrance's approach point, entered, the
 directive still serving, the claim still held, a pre-emption; outputs are at most one claim request (`Claim`,
 `Occupy`, `Release`), a move goal, the pose to hold or none. Rules:
@@ -220,3 +220,14 @@ Checked against code at `59728055`; the fixes are in the sections above.
   priority }, terms, playable) -> Option<Pick { slot, score, op: PickOp::{Claim, Enqueue} }>` (not re-exported at the
   crate root: the module is the AI lane's one file there). Radius 0 scores every slot 1. Tests `npc::tests` (7):
   ties, free beats queue, full queue, preemption, group, `users` / playable / no terms, holder and player.
+- **AI14b** (2026-11-29): `DirectiveKind::UseNear { place, radius, want: SlotWant { all } }` (last variant,
+  `name()` "use_near") + `DirectiveKind::stay_near()` (its fallback), which tier 0 (`logical.rs`), the Morrowind policy
+  options / `is_actual_package`, `GetCurrentAIPackage` (Wander), the drive's wander, greeting and fast-forward use.
+  `WindowAct::Use { radius_m, tags }` (not `Copy`; `NoUseTags` at load) reconciles to `GoTo` + `UseNear`.
+  `sf_ai::slot_use::SlotUse<S>` is generic over the host's slot handle (no `sf_interaction` dependency); `step(input,
+  repick_s, pick)` asks the pick lazily, so a refusal re-picks on its answer's step. A lost claim and a queue timeout
+  seek again (no terminal failure); `Done` only once the directive stops. Tests: `tests_slot_use` (8),
+  `tests_schedule::a_use_window_*`, `tests_logical::use_near_at_tier_zero_is_its_stay_near`.
+  Saves: `sf/ai` **v3** (the shape golden refuses an appended variant without a bump, and the bump makes an older
+  build refuse a v3 save cleanly); v2's directive types frozen in `sf_ai::save::legacy::v2` (v1 now chains through
+  them), typed step 2 -> 3 maps each kind to its own; v2 bytes are v3 bytes for the same stacks (tested).

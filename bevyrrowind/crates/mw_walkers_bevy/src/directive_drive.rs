@@ -3,7 +3,7 @@
 //! [`DirectiveStack`] on the game clock (`Limit`s expire through [`mw_ai::MorrowindPolicy`]) and lets
 //! the directive it serves pick what the routine does.
 //!
-//! - **`StayNear { radius, .. }`** (`AI_W`): the wander ([`Walker`]) runs as before, around the
+//! - **`StayNear { radius, .. }`** (`AI_W`; and `UseNear`, its fallback while no slot is in use, AI14): the wander ([`Walker`]) runs as before, around the
 //!   directive's home and radius, with the idle table of its package ([`AiPackageExtras`]). The
 //!   home is where the actor stands when the directive first serves (`MA2d4`; `OpenMW`
 //!   `aiwander.cpp` @ 5f3aafb, 293-297: `mInitialActorPosition`, stored once), not the spec's
@@ -548,7 +548,7 @@ pub(crate) fn drive_directives(
         }
         if let Some((id, kind)) = &serving {
             let owned = reaction.is_some_and(Reaction::owns);
-            let home = if matches!(kind, DirectiveKind::StayNear { .. }) {
+            let home = if kind.stay_near().is_some() {
                 drive.home_at_first_serve(*id, pos, owned)
             } else {
                 None
@@ -604,7 +604,8 @@ fn serve_routine(
     logged: &mut BTreeSet<&'static str>,
 ) -> Option<Wander> {
     match r.kind {
-        DirectiveKind::StayNear { radius, .. } => {
+        // AI14: a `UseNear` runs its fallback wander here (the slot use is its own host's).
+        DirectiveKind::StayNear { radius, .. } | DirectiveKind::UseNear { radius, .. } => {
             let home = r.home?;
             let package = match r.extras.and_then(|e| e.get(r.id)) {
                 Some(PackageExtra::Wander(wander)) => Some(*wander),

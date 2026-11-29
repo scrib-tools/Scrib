@@ -2,8 +2,9 @@
 //! codec: several actors' directive stacks save and load byte-identically and carry on
 //! identically; a save from before AI5 loads with no AI state; a newer `sf/ai` and a stack that
 //! breaks its invariants are refused, naming the section, before anything applies; a v1 section
-//! (`MA22b`) loads with its stacks and no tier-0 states. The shape goldens are
-//! `tests/shapes/sf.ai.v2.json` and the frozen `sf.ai.v1.json` (`tests_formats.rs`).
+//! (`MA22b`) loads with its stacks and no tier-0 states; a v2 one (`AI14b`, before `UseNear`)
+//! loads unchanged. The shape goldens are `tests/shapes/sf.ai.v3.json` and the frozen
+//! `sf.ai.v1.json` and `sf.ai.v2.json` (`tests_formats.rs`).
 
 use sf_ai::{
     ActorKey, AiSave, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, Limit,
@@ -170,7 +171,7 @@ fn a_v1_sf_ai_loads_its_stacks_through_the_step_with_no_tier_zero_states() {
     let key = sections::key(sections::AI);
     assert!(SaveFile::open(std::fs::read(&base.path).unwrap()).unwrap().entry(&key).is_none());
     let live = stacks();
-    let old = v1::AiSave { actors: live.iter().map(|s| (s.actor(), v1::ActorSave { directives: s.to_saved() })).collect() };
+    let old = v1::AiSave { actors: live.iter().map(|s| (s.actor(), v1::ActorSave { directives: frozen(s.to_saved()) })).collect() };
     let path = with_extra(&base.path, &[(key.clone(), 1, SectionFlags::NONE, sf_save::encode(&old))]);
 
     let (mut b, _) = new_game(dir.path());
@@ -182,5 +183,61 @@ fn a_v1_sf_ai_loads_its_stacks_through_the_step_with_no_tier_zero_states() {
     original.sort_by_key(DirectiveStack::actor);
     assert_eq!(got.into_stacks().unwrap(), original);
     let again = save(&mut b, SaveRequest::quick());
-    assert_eq!(SaveFile::open(std::fs::read(&again.path).unwrap()).unwrap().entry(&key).unwrap().version, 2);
+    assert_eq!(SaveFile::open(std::fs::read(&again.path).unwrap()).unwrap().entry(&key).unwrap().version, sections::AI_VERSION);
+}
+
+/// A live stack in v2's frozen form (the test stacks hold no `UseNear`).
+fn frozen(s: sf_ai::SavedStack) -> sf_ai::save::legacy::v2::SavedStack {
+    use sf_ai::save::legacy::v2;
+    let kind = |k: DirectiveKind| match k {
+        DirectiveKind::StayNear { home, radius } => v2::DirectiveKind::StayNear { home, radius },
+        DirectiveKind::GoTo(to) => v2::DirectiveKind::GoTo(to),
+        DirectiveKind::Follow(who) => v2::DirectiveKind::Follow(who),
+        DirectiveKind::Escort { who, to } => v2::DirectiveKind::Escort { who, to },
+        DirectiveKind::Use(id) => v2::DirectiveKind::Use(id),
+        DirectiveKind::Fight(who) => v2::DirectiveKind::Fight(who),
+        DirectiveKind::Custom(id) => v2::DirectiveKind::Custom(id),
+        DirectiveKind::UseNear { .. } => panic!("no UseNear in v2"),
+    };
+    let entries = s
+        .entries
+        .into_iter()
+        .map(|d| v2::Directive {
+            id: d.id,
+            spec: v2::DirectiveSpec {
+                kind: kind(d.spec.kind),
+                source: d.spec.source,
+                priority: d.spec.priority,
+                repeat: d.spec.repeat,
+                limit: d.spec.limit,
+                origin: d.spec.origin,
+            },
+            served: d.served,
+        })
+        .collect();
+    v2::SavedStack { entries, next_id: s.next_id, clock: s.clock, serving: s.serving }
+}
+
+/// `AI14b`: a v2 `sf/ai` (before `UseNear`) loads every stack and tier-0 state as it was; the
+/// re-save writes v3.
+#[test]
+fn a_v2_sf_ai_loads_unchanged_through_the_step() {
+    use sf_ai::save::legacy::v2;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let base = save(&mut a, SaveRequest::quick());
+    let key = sections::key(sections::AI);
+    let live = stacks();
+    let old = v2::AiSave {
+        actors: live.iter().map(|s| (s.actor(), v2::ActorSave { directives: Some(frozen(s.to_saved())), logical: None })).collect(),
+    };
+    let path = with_extra(&base.path, &[(key.clone(), 2, SectionFlags::NONE, sf_save::encode(&old))]);
+    let (mut b, _) = new_game(dir.path());
+    let report = load(&mut b, LoadRequest::path(&path)).unwrap();
+    assert_eq!(report.migrated, [(key.clone(), 2, sections::AI_VERSION)]);
+    let mut original = live;
+    original.sort_by_key(DirectiveStack::actor);
+    assert_eq!(b.world().resource::<Ai>().0.clone().into_stacks().unwrap(), original);
+    let again = save(&mut b, SaveRequest::quick());
+    assert_eq!(SaveFile::open(std::fs::read(&again.path).unwrap()).unwrap().entry(&key).unwrap().version, 3);
 }

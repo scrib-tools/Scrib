@@ -46,6 +46,8 @@
 //!   [`ResolvedSchedule`] window and edge queries. `AI11b`: the [`ScheduleRules`] seam,
 //!   [`NoSchedules`] and the idempotent [`reconcile`] that pushes a window's directive pair.
 //!   `AI11c`: [`ScheduledEnv`], the tier-0 edge hooks over a host [`LogicalEnv`].
+//! - `AI14b` (slot use core): [`DirectiveKind::UseNear`] with its [`SlotWant`], the schedule's
+//!   [`WindowAct::Use`], and [`slot_use`], the [`SlotUse`] steps (claim, approach, enter, use, exit).
 //!
 //! The console command `ai.trace` and BRP live in `sf_ai_bevy` (AI3): actor references and the
 //! console context are the shell's.
@@ -66,6 +68,7 @@ pub mod save;
 pub mod schedule;
 pub mod search;
 pub mod sight;
+pub mod slot_use;
 pub mod state;
 pub mod trace;
 
@@ -75,7 +78,7 @@ pub use alloc::{
 };
 pub use directive::{
     Directive, DirectiveDone, DirectiveEnd, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, DirectiveStatus,
-    Limit, MAX_REACTIONS, ModernPolicy, SavedStack, Serving, StackEdit, StackError, StackPolicy, format_directives,
+    Limit, MAX_REACTIONS, ModernPolicy, SavedStack, Serving, SlotWant, StackEdit, StackError, StackPolicy, format_directives,
 };
 pub use drive::{
     ArbiterState, Arbitration, CONSIDERATION_KIND, Consideration, ConsiderationDef, Curve, DRIVE_KIND, Drive, DriveDef,
@@ -127,6 +130,9 @@ pub use sight::{
     SightBudget, SightCache, SightCheck, SightTimer, actor_hash, apply_darkness, due, seconds_to_ticks, sight_gain,
     sight_rate, stagger_phase,
 };
+pub use slot_use::{
+    BodyEvent, ClaimAnswer, ClaimAsk, PickKind, SlotFail, SlotGoal, SlotInput, SlotOutputs, SlotPhase, SlotPick, SlotStop, SlotUse,
+};
 pub use sf_ids::ActorKey;
 pub use sf_rpg::GameTime;
 pub use state::{BitKey, IntKey, KeyKind, KeySet, RefKey, StateKey, StateKeyError, StateKeys, Target, WorldState};
@@ -170,5 +176,7 @@ mod tests_schedule;
 mod tests_search;
 #[cfg(test)]
 mod tests_sight;
+#[cfg(test)]
+mod tests_slot_use;
 #[cfg(test)]
 mod tests_traverse;

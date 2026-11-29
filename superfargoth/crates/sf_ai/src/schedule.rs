@@ -35,7 +35,7 @@ use sf_rpg::GameTime;
 use sf_world::{Location, PlacementId};
 
 use crate::directive::{
-    DirectiveDone, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, Limit, StackPolicy,
+    DirectiveDone, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, Limit, SlotWant, StackPolicy,
 };
 use crate::logical::{LogicalEnv, RouteRef};
 
@@ -114,11 +114,36 @@ pub enum PlaceRef {
     At(Location),
 }
 
-/// What the actor does at the place (AI14 adds slot use).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// What the actor does at the place.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum WindowAct {
     /// Stay within `radius_m` metres of the place.
     Stay { radius_m: f32 },
+    /// Use a slot within `radius_m` metres of the place whose tags include every one of `tags`
+    /// (AI14, `docs/specs/ai-slots.md`: a chair, a counter); the window's directive is a
+    /// [`DirectiveKind::UseNear`], a stay where no slot can be used.
+    Use { radius_m: f32, tags: Vec<String> },
+}
+
+impl WindowAct {
+    /// The act's radius, m.
+    #[must_use]
+    pub fn radius_m(&self) -> f32 {
+        match self {
+            Self::Stay { radius_m } | Self::Use { radius_m, .. } => *radius_m,
+        }
+    }
+
+    /// The directive the act gives at `place`.
+    #[must_use]
+    pub fn directive(&self, place: Location) -> DirectiveKind {
+        match self {
+            Self::Stay { radius_m } => DirectiveKind::StayNear { home: place, radius: *radius_m },
+            Self::Use { radius_m, tags } => {
+                DirectiveKind::UseNear { place, radius: *radius_m, want: SlotWant { all: tags.clone() } }
+            }
+        }
+    }
 }
 
 /// One time window of a schedule, as content writes it.
@@ -155,9 +180,14 @@ impl TryFrom<WindowRaw> for WindowDef {
         if r.days.as_ref().is_some_and(Vec::is_empty) {
             return Err(ScheduleError::EmptyDays);
         }
-        let WindowAct::Stay { radius_m } = r.act;
+        let radius_m = r.act.radius_m();
         if !radius_m.is_finite() || radius_m < 0.0 {
             return Err(ScheduleError::BadRadius(radius_m));
+        }
+        if let WindowAct::Use { tags, .. } = &r.act
+            && (tags.is_empty() || tags.iter().any(String::is_empty))
+        {
+            return Err(ScheduleError::NoUseTags);
         }
         Ok(Self { days: r.days, from: r.from, to: r.to, place: r.place, act: r.act })
     }
@@ -180,6 +210,8 @@ pub enum ScheduleError {
     EmptyDays,
     #[error("stay radius {0} m is not a distance")]
     BadRadius(f32),
+    #[error("a `Use` window names no slot tag (or an empty one)")]
+    NoUseTags,
     #[error("window {window}: no weekday \"{name}\" in the calendar")]
     UnknownWeekday { window: usize, name: String },
     #[error("window {window} names weekdays, but the calendar has no weeks")]
@@ -252,7 +284,7 @@ pub fn resolve(
     let mut windows = Vec::with_capacity(def.windows.len());
     for (w, days) in def.windows.iter().zip(days) {
         let Some(place) = place(&w.place) else { return Ok(None) };
-        windows.push(ResolvedWindow { days, from: w.from, to: w.to, place, act: w.act });
+        windows.push(ResolvedWindow { days, from: w.from, to: w.to, place, act: w.act.clone() });
     }
     Ok(Some(ResolvedSchedule { id, windows }))
 }
@@ -428,8 +460,8 @@ pub struct Reconciled {
 /// 0. advances the stack to `t`, so a pair whose `Until` is `t` ends `Expired`;
 /// 1. cancels every [`DirectiveSource::Schedule`] directive whose origin is not `sched`'s id
 ///    (`sched` = `None` cancels them all) or whose `Limit::Until` is not the active window's end;
-/// 2. pushes the active window's pair if the stack holds no directive of it: `StayNear { place,
-///    radius }`, then `GoTo(place)` (served first under a newest-first policy), both
+/// 2. pushes the active window's pair if the stack holds no directive of it: the act's
+///    directive (`StayNear { place, radius }`, or `UseNear` for a `Use` act), then `GoTo(place)` (served first under a newest-first policy), both
 ///    `Schedule`, origin the schedule id, `Limit::Until(end)`.
 ///
 /// Calling it again at the same `t` changes nothing. Directives of other sources are never
@@ -455,9 +487,8 @@ pub fn reconcile<P: StackPolicy + ?Sized>(
         && !stack.iter().any(|d| d.spec.source == DirectiveSource::Schedule && ours(&d.spec))
     {
         let w = &s.windows[span.index];
-        let WindowAct::Stay { radius_m } = w.act;
         let spec = |kind| DirectiveSpec::new(kind, DirectiveSource::Schedule).limit(*until).origin(s.id.clone());
-        stack.push(spec(DirectiveKind::StayNear { home: w.place.clone(), radius: radius_m }), now, policy, events);
+        stack.push(spec(w.act.directive(w.place.clone())), now, policy, events);
         stack.push(spec(DirectiveKind::GoTo(w.place.clone())), now, policy, events);
         pushed = true;
     }

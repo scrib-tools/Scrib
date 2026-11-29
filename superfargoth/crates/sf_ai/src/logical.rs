@@ -20,7 +20,7 @@
 //!   seconds over the clock's `time_scale`), the speed a tier-2 mover walks, and a directive the
 //!   arrival fulfils ends at the arrival itself, not at the next event, so tier 0 and a per-tick
 //!   executor end the same directives in the same order within one tick (`tests_logical`).
-//! - **Per kind** ([`LogicalTransitions::transition`]): `StayNear` stays put within its radius
+//! - **Per kind** ([`LogicalTransitions::transition`]): `StayNear` (and `UseNear`) stays put within its radius
 //!   (else walks home) and waits (no wander simulated); `GoTo` walks and ends `Completed` on
 //!   arrival; `Follow` stands where the leader's own logical state puts it; `Escort` walks to its
 //!   goal and ends on arrival (the escorted actor's `Follow` keeps it alongside); `Use` walks to
@@ -152,7 +152,8 @@ impl LogicalTransitions {
     /// The tier-0 state for `input.kind` (module docs, "Per kind").
     pub fn transition(&self, input: &TransitionInput<'_>) -> Transition {
         match input.kind {
-            DirectiveKind::StayNear { home, radius } => {
+            // Tier 0 holds no claims: a `UseNear` stays near its place (ai-slots.md "Tiers").
+            DirectiveKind::StayNear { home, radius } | DirectiveKind::UseNear { place: home, radius, .. } => {
                 let near = input.pos.worldspace == home.worldspace
                     && input.pos.pos.delta(home.pos).length() <= f64::from(*radius);
                 if near {

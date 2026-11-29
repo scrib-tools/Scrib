@@ -69,7 +69,7 @@ fn world() -> Vec<DirectiveStack> {
 #[test]
 fn the_section_key_and_version() {
     assert_eq!(AI_SECTION, "sf/ai");
-    assert_eq!(AI_VERSION, 2);
+    assert_eq!(AI_VERSION, 3);
 }
 
 #[test]
@@ -187,11 +187,37 @@ fn tier_zero_states_round_trip_beside_the_stacks() {
 fn a_v1_section_migrates_with_its_stacks_and_no_states() {
     use crate::save::legacy::v1;
     let live = world();
-    let old = v1::AiSave { actors: live.iter().map(|s| (s.actor(), v1::ActorSave { directives: s.to_saved() })).collect() };
+    let old = v1::AiSave { actors: live.iter().map(|s| (s.actor(), v1::ActorSave { directives: frozen(&s.to_saved()) })).collect() };
     let v1_bytes = postcard::to_stdvec(&old).unwrap();
-    let new = postcard::from_bytes::<v1::AiSave>(&v1_bytes).unwrap().migrate();
+    let new = postcard::from_bytes::<v1::AiSave>(&v1_bytes).unwrap().migrate().migrate();
     assert_eq!(new, AiSave::from_stacks(&live));
     assert!(new.actors.values().all(|a| a.logical.is_none() && a.directives.is_some()));
+}
+
+/// A live stack (no `UseNear`) read back as v2's frozen form: the same bytes.
+fn frozen(s: &SavedStack) -> save::legacy::v2::SavedStack {
+    postcard::from_bytes(&postcard::to_stdvec(s).unwrap()).unwrap()
+}
+
+/// `AI14b`: `UseNear` is appended, so a v2 section's bytes are a v3 section's bytes for the same
+/// stacks; the typed step maps every kind to its own.
+#[test]
+fn a_v2_section_migrates_unchanged_and_its_bytes_are_v3s() {
+    use crate::save::legacy::v2;
+    let live = world();
+    let current = AiSave::from_stacks(&live);
+    let bytes = postcard::to_stdvec(&current).unwrap();
+    let old = postcard::from_bytes::<v2::AiSave>(&bytes).unwrap();
+    assert_eq!(postcard::to_stdvec(&old).unwrap(), bytes);
+    assert_eq!(old.migrate(), current);
+    // A v3 stack with a `UseNear` is not v2 data.
+    let want = SlotWant { all: vec!["sit".to_owned()] };
+    let mut stack = live[0].clone();
+    let at = stack.clock();
+    let place = Location::new(WorldspaceId::new("test.inn"), WorldPos::ORIGIN);
+    stack.push(DirectiveSpec::new(DirectiveKind::UseNear { place, radius: 4.0, want }, DirectiveSource::Schedule), at, &ModernPolicy, &mut Vec::new());
+    let v3 = postcard::to_stdvec(&AiSave::from_stacks(std::slice::from_ref(&stack))).unwrap();
+    assert!(postcard::from_bytes::<v2::AiSave>(&v3).is_err());
 }
 
 /// clock.md / ai-as-built "AI5 Clock": the tick's `now` is the saved world clock rounded down,

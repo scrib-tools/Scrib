@@ -334,3 +334,29 @@ fn an_unregistered_custom_kind_fails_validation_by_name() {
     close(&state.pos, &at(0.0, 50.0));
     assert_eq!((state.route.as_ref(), state.activity), (None, Some(ActivityRef::Wait)));
 }
+
+/// `AI14b`: tier 0 holds no claims, so a `UseNear` steps exactly as the `StayNear` over its place.
+#[test]
+fn use_near_at_tier_zero_is_its_stay_near() {
+    let (env, tr) = (Env::new(), LogicalTransitions::new());
+    let c = ctx(&env, &tr);
+    let place = at(0.0, 0.0);
+    let run = |kind: DirectiveKind, from: Location| {
+        let mut stack = DirectiveStack::new(NPC, GameTime::from_minutes(0));
+        push(&mut stack, DirectiveSpec::new(kind, DirectiveSource::Schedule).limit(Limit::For { minutes: 120 }));
+        let mut state = LogicalState::new(from, ms(0));
+        let mut events = Vec::new();
+        let mut trail = Vec::new();
+        for minute in [0, 1, 30, 119, 120, 150] {
+            state.step(&mut stack, GameInstant::from_minutes(minute), &c, &mut events);
+            trail.push(state.clone());
+        }
+        (trail, events)
+    };
+    let want = SlotWant { all: vec!["sit".to_owned()] };
+    for from in [place.clone(), at(200.0, 0.0)] {
+        let stay = run(DirectiveKind::StayNear { home: place.clone(), radius: 5.0 }, from.clone());
+        let use_near = run(DirectiveKind::UseNear { place: place.clone(), radius: 5.0, want: want.clone() }, from);
+        assert_eq!(use_near, stay);
+    }
+}

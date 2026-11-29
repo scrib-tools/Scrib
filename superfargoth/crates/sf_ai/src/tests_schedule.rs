@@ -458,3 +458,40 @@ fn the_shop_leg_is_inside_at_nine() {
     assert_eq!(state.pos, inside(20.0), "09:00: at work");
     assert_eq!(stack.serving().map(|d| d.spec.source), Some(DirectiveSource::Schedule));
 }
+
+/// `AI14b`: a `Use` act's window pushes `GoTo` + `UseNear`, validated at load.
+#[test]
+fn a_use_window_pushes_use_near_and_its_tags_are_checked() {
+    let cal = view(&Calendar::default());
+    let act = WindowAct::Use { radius_m: 6.0, tags: vec!["sit".to_owned(), "seat.chair".to_owned()] };
+    let sched = resolved(&cal, vec![WindowDef { act: act.clone(), ..window(None, (18, 0), (22, 0)) }]);
+    let mut s = record_stack(t(0, 17, 0));
+    let mut ev = Vec::new();
+    assert_eq!(reconcile(&mut s, Some(&sched), &cal, t(0, 18, 0), &ModernPolicy, &mut ev), Reconciled { cancelled: 0, pushed: true });
+    let ten = until(t(0, 22, 0));
+    assert_eq!(
+        shape(&s),
+        vec![
+            ("go_to", DirectiveSource::Schedule, ten),
+            ("use_near", DirectiveSource::Schedule, ten),
+            ("stay_near", DirectiveSource::Record, None)
+        ]
+    );
+    let want = SlotWant { all: vec!["sit".to_owned(), "seat.chair".to_owned()] };
+    let kind = &s.iter().nth(1).unwrap().spec.kind;
+    assert_eq!(kind, &DirectiveKind::UseNear { place: shop(), radius: 6.0, want });
+    assert_eq!(kind.stay_near(), Some((&shop(), 6.0)), "its fallback stay");
+    assert_eq!(act.directive(home()), DirectiveKind::UseNear { place: home(), radius: 6.0, want: SlotWant { all: vec!["sit".to_owned(), "seat.chair".to_owned()] } });
+
+    let w = |act: serde_json::Value| json!({ "from": "18:00", "to": "22:00", "place": { "Anchor": "tavern" }, "act": act });
+    let load = |v: serde_json::Value| serde_json::from_value::<WindowDef>(v).map(|d| d.act).map_err(|e| e.to_string());
+    assert_eq!(load(w(json!({ "Use": { "radius_m": 6.0, "tags": ["sit"] } }))), Ok(WindowAct::Use { radius_m: 6.0, tags: vec!["sit".to_owned()] }));
+    let no_tags = "a `Use` window names no slot tag (or an empty one)".to_owned();
+    assert_eq!(load(w(json!({ "Use": { "radius_m": 6.0, "tags": [] } }))), Err(no_tags.clone()));
+    assert_eq!(load(w(json!({ "Use": { "radius_m": 6.0, "tags": ["sit", ""] } }))), Err(no_tags));
+    assert!(load(w(json!({ "Use": { "radius_m": "far", "tags": ["sit"] } }))).is_err());
+    assert_eq!(
+        load(w(json!({ "Use": { "radius_m": -2.0, "tags": ["sit"] } }))),
+        Err("stay radius -2 m is not a distance".to_owned())
+    );
+}
