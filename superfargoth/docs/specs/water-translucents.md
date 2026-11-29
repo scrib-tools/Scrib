@@ -300,6 +300,11 @@ under the ~0.5 ms noise floor, so no bench row.
   `mw_exterior_bevy` `level::water_lab::tests::the_lab_translucents_resolve_on_the_install` (real install, skips
   without): all three resolve with a mesh carrying an emitter (1, 1, 3), the bubbles' mesh at -4.0..-3.9 m (under the
   0 m water), the torch at 0.42..2.16 m (above). Particle rise is not bounded by the test (simulated at run time).
+  **As built (WT-5b, 2026-11-29, check):** WA-24 in `visual-checks/terrain-water.md`, on its own scene
+  `level-water-fog` (not `level-water`: a scene `ab` needs a fixed camera, `look_comparisons_fix_everything_but_the_arm`,
+  while the swim checks start the player): lab camera `bubbles` (11, -2, 0.5) under the water looking east, 12:00
+  clear, Tab on `water.translucent_fog.enabled` (A true / B false), F11 for the waterline question. App test
+  `the_water_lab_scene_is_registered` pins scene, camera under water, check and toggle.
 - **WT-6** (`sf_atmos_bevy` `FroxelFogMaterial`, the NIF blended meshes): **PARKED (Q6)** like U6d, until session
   clouds-cloudscape's `.sessions` file is archived; then the material (`FroxelFogExt`) binds `TranslucentMedium` and
   `transparent_fog.wesl` calls `view_fog`. Until then the blended NIF meshes (glass, true blends) keep the air fog

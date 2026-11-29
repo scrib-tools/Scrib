@@ -243,4 +243,4 @@ N lands/ends the `water_lab` source on the player's sheet, the overlay line read
 **As built (WT-5a, 2026-11-29).** `placed`: two `active_bubbles00` on the floor at x 15 and 25 (z 0, in line with the
 `shore` camera) and a `light_tikitorch00` on the dock (27, 1.91, 2.5) for the translucents check (`water-translucents.md`
 WT-5); `the_lab_translucents_resolve_on_the_install` (real install) proves they resolve, carry emitters and sit under
-/ above the water.
+/ above the water. WT-5b adds the camera `bubbles` (11, -2, 0.5) under the water looking east, for scene `level-water-fog`.

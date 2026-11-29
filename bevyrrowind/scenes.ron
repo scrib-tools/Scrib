@@ -1067,6 +1067,21 @@
             flags: ["--weather", "clear"],
             checks: ["WA-22", "WA-23"],
         ),
+        (
+            name: "level-water-fog",
+            level: "water-lab",
+            camera: "bubbles",
+            hour: 12.0,
+            description: "Water lab, under the pool (WT-5): bubble emitters on the floor 4 and 14 m ahead, a tiki torch on the dock above the surface; their particles take the water's fog (A) or the air's (B); Tab switches; F11 player at the camera",
+            look_for: "A: the far bubbles fade into the murk like the dock behind them, the near ones stay readable, no bright fog halo; F11 and swim up to the waterline: the torch above keeps the air's look",
+            flags: ["--weather", "clear"],
+            ab: (
+                set: "water.translucent_fog.enabled",
+                a: (value: "true", label: "particles in the water's fog (new)"),
+                b: (value: "false", label: "particles in the air's fog (before)"),
+            ),
+            checks: ["WA-24"],
+        ),
         // ---- perception lab (levels/perception-lab.ron, AI47) ----
         (
             name: "level-perception",

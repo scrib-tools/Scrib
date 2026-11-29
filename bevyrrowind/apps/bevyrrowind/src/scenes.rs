@@ -236,6 +236,17 @@ mod tests {
         let (_, level) = mw_exterior_bevy::level::find(mw_exterior_bevy::level::water_lab::LEVEL).expect("the lab loads");
         assert!(level.water.is_some(), "the lab is wet");
         assert_eq!(level.cameras[0].name, "shore");
+        // WT-5b: the translucents check is its own scene on the lab (an `ab` needs a fixed camera; the swim
+        // checks above start the player): the `bubbles` camera under the pool, Tab switches the view medium.
+        let fog = find(&scenes, "level-water-fog").expect("scene");
+        assert_eq!((fog.level.as_deref(), fog.camera.as_deref(), fog.hour), (Some(mw_exterior_bevy::level::water_lab::LEVEL), Some("bubbles"), Some(12.0)));
+        assert!(fog.flags.windows(2).any(|f| f == ["--weather", "clear"]), "clear weather");
+        assert_eq!(fog.checks, ["WA-24"], "names the translucents check");
+        let ab = fog.ab.as_ref().expect("a live toggle");
+        assert_eq!((ab.set.as_str(), ab.a.value.as_str(), ab.b.value.as_str()), ("water.translucent_fog.enabled", "true", "false"));
+        let camera = level.cameras.iter().find(|c| c.name == "bubbles").expect("the lab's bubbles camera");
+        let water = level.water.as_ref().map_or(0.0, |w| w.level);
+        assert!(camera.eye.y < water, "the camera starts under the water");
     }
 
     /// Flags after the scene name win, also over flags the scene sets itself.

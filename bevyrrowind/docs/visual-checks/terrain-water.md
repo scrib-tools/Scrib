@@ -359,3 +359,24 @@ Reachable: `mw_exterior_bevy` `level::water_lab::tests` `water_lab_depths` (the 
 `sf_controller` `water_drag_slows_a_walker`. Not proven headless: the full game app's player in the level walking the
 sloped ramp, the gait animation following the planar speed, the feel.
 Bad: full speed until the swim, a sudden drop or jump in speed, stuck on the ramp, legs running at land speed.
+
+### WA-24: Particles under the water take its fog (WT-4b, WT-5; `scene level-water-fog`, `superfargoth/docs/specs/water-translucents.md`)
+
+Status: awaiting owner (built 2026-11-29, `wt/buoyancy`). Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-water-fog`
+(12:00 clear, camera `bubbles` 2 m under the pool's surface past the ramp's foot, looking east). Two bubble emitters
+stand on the floor 4 and 14 m ahead (the dock wall behind the far one); a tiki torch burns on the dock above the surface.
+Tab switches A (particles in the water's fog, new) / B (in the air's fog, before); one line on screen names the live arm.
+Do: look in A, Tab to B and back; then F11 (player at the camera) and swim up until the camera sits at the waterline,
+looking toward the torch on the dock.
+Yes/no: (1) in A, do the far bubbles fade into the murk like the dock wall behind them (in B they stay too clear)?
+(2) do the near bubbles stay readable in A? (3) no bright halo of fog light around the bubbles in A? (4) at the
+waterline, does the torch's flame above the surface keep the air's look (no water tint on it)?
+Reachable: `mw_exterior_bevy` `level::water_lab::tests::the_lab_translucents_resolve_on_the_install` (real install:
+the three props resolve, each mesh carries a particle emitter, bubbles wholly under the water, torch above) and
+`a_wet_level_gets_a_pool` (the lab answers the CPU water query the camera medium reads); `sf_water_bevy` `medium_tests`
+`the_extract_writes_the_view_medium_of_the_post_camera` (a camera under a pool gets WHOLE, at the waterline PLANE, off
+NONE); `mw_assets` `particle_shader_compiles_per_preset` (the particle shader links the view medium); app
+`the_water_lab_scene_is_registered` (scene, camera under the water, Tab on `water.translucent_fog.enabled`). Not proven
+headless: the full app's underwater post running on this level's pool and the particles drawing there; the bubbles'
+particle rise (simulated live).
+Bad: B and A look the same; bubbles glow through the murk; a halo; the torch tinted by the water.

@@ -16,6 +16,8 @@
     cameras: [
         (name: "shore", eye: (-13.0, 2.6, 0.0), target: (8.0, 0.0, 0.0)),
         (name: "under", eye: (17.0, -2.0, -6.0), target: (17.0, 0.6, -12.5)),
+        // WT-5: 2 m under, just past the ramp's foot, looking east at the bubbles 4 and 14 m ahead (the dock behind).
+        (name: "bubbles", eye: (11.0, -2.0, 0.5), target: (25.0, -3.6, 0.0)),
     ],
     spawns: [
         (name: "start", at: (-6.0, 0.3, 0.0), yaw: -90.0),
