@@ -10,27 +10,37 @@
 //! - **Verbs**: the target's offered verbs for this player, best first (the same check
 //!   validation uses, so the prompt never offers what activation refuses). A target without a
 //!   def offers none: the pack prompts its own class verb (talk, open) until IN32 gives it a def.
-//! - **Hold**: while interact is held, the target **and its verb list** are frozen (no list
-//!   reshuffling under the player's finger: another user taking the seat changes nothing until
-//!   release); after `interact.focus.hold_s` of holding, `list_open` asks the prompt to list
-//!   every verb.
+//! - **Hold**: while interact is held or the verb list is open, the target **and its verb list**
+//!   are frozen (no list reshuffling under the player's finger: another user taking the seat
+//!   changes nothing until release).
+//! - **Gestures** (`IN47b`, interaction-actions.md "The model"): the host's [`InteractInput`]
+//!   (latched key edges, list scroll, back, the player's modes) runs one
+//!   [`sf_interaction::GestureMachine`] per player against the target's [`PromptSlots`]
+//!   (primary, secondary, list; a verb whose [`InteractionCommits`] rule holds for this target,
+//!   owned or not by [`ChangeOwners`], is held to commit). [`FocusState::gesture`] is this tick's
+//!   ask, [`FocusState::gesture_command`] its command. A def-less target prompts the host's class
+//!   verb (`InteractInput::class_verb`) alone; its command is the primary use, as before. No input
+//!   message this tick = idle keys.
 //!
 //! The host's input turns a state into the [`ActivateCommand`] it writes with
-//! [`FocusState::command`] (best verb, or the hold-list choice), so it never re-derives the verb
-//! or slot. This crate writes no commands: input is the host's. A host system ordered
+//! [`FocusState::gesture_command`] (or [`FocusState::command`]: best verb, or a list choice), so
+//! it never re-derives the verb or slot. This crate writes no commands: input is the host's. A host system ordered
 //! `.after(InteractionSystems::Focus).before(InteractionSystems::Activate)` gets it validated in
 //! the same tick.
 
 use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
-use sf_interaction::{FocusStabilizer, TagId, UserKey, VerbChoice, VerbTarget};
+use sf_interaction::{
+    CommitRules, FocusStabilizer, Gesture, GestureInput, GestureMachine, PromptSlots, TagId, UserKey, VerbChoice, VerbTarget,
+    prompt_slots,
+};
 use sf_script_bevy::sf_script::Handle;
 use sf_world::PlacementId;
 use smallvec::SmallVec;
 
 use crate::activate::offered_verbs;
-use crate::{ActivateCommand, InteractionClaims, InteractionDefs, InteractionIndex, InteractionStateTags};
+use crate::{ActivateCommand, ChangeOwners, InteractionClaims, InteractionDefs, InteractionIndex, InteractionStateTags};
 
 /// One player's focus query result for this fixed tick (the host's ray or cone).
 #[derive(Message, Clone, Debug, PartialEq)]
@@ -46,6 +56,21 @@ pub struct FocusCandidates {
     pub tags: SmallVec<[TagId; 4]>,
 }
 
+/// One player's interact keys this fixed tick (the host latches edges per frame; several messages
+/// for one player in a tick: the last counts).
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct InteractInput {
+    pub player: UserKey,
+    pub input: GestureInput,
+    /// A def-less target's primary-use verb as the host knows it (its record class's: `take` for
+    /// an item), for the commit rule and the prompt; `None` for a def'd or an unknown target.
+    pub class_verb: Option<TagId>,
+}
+
+/// The pack's commit rule per verb (interaction-actions.md: take `IfOwned`).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct InteractionCommits(pub CommitRules);
+
 /// One player's focus, as the prompt and the host's input read it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FocusState {
@@ -55,6 +80,10 @@ pub struct FocusState {
     list_open: bool,
     priority: u8,
     tags: SmallVec<[TagId; 4]>,
+    machine: GestureMachine,
+    slots: PromptSlots,
+    gesture: Option<Gesture>,
+    commit_progress: Option<f32>,
 }
 
 impl Default for FocusState {
@@ -67,6 +96,10 @@ impl Default for FocusState {
             // tunables: const (empty state; set every tick from FocusInput.priority = interact.claim.priority_player)
             priority: 0,
             tags: SmallVec::new(),
+            machine: GestureMachine::default(),
+            slots: PromptSlots::default(),
+            gesture: None,
+            commit_progress: None,
         }
     }
 }
@@ -85,10 +118,50 @@ impl FocusState {
         &self.verbs
     }
 
-    /// Interact held past `interact.focus.hold_s` on a target: the prompt lists every verb.
+    /// The verb list is open (interact held past `interact.focus.hold_s`, or toggled open): the
+    /// prompt lists every verb.
     #[must_use]
     pub const fn list_open(&self) -> bool {
         self.list_open
+    }
+
+    /// Which verbs sit on the primary and secondary keys, and whether a list exists.
+    #[must_use]
+    pub const fn slots(&self) -> PromptSlots {
+        self.slots
+    }
+
+    /// The highlighted list row (`None`: none, a release cancels).
+    #[must_use]
+    pub const fn highlight(&self) -> Option<usize> {
+        self.machine.highlight()
+    }
+
+    /// How far the secondary's commit hold has filled (0-1), `None` when none runs.
+    #[must_use]
+    pub const fn commit_progress(&self) -> Option<f32> {
+        self.commit_progress
+    }
+
+    /// What this tick's input asked for.
+    #[must_use]
+    pub const fn gesture(&self) -> Option<Gesture> {
+        self.gesture
+    }
+
+    /// The command for this tick's gesture: the primary's, the secondary's or the listed row's
+    /// verb; a def-less target's primary use for its one class verb; `None` for no gesture, a
+    /// cancel, or an empty slot.
+    #[must_use]
+    pub fn gesture_command(&self, player: UserKey, actor: Handle) -> Option<ActivateCommand> {
+        let index = match self.gesture? {
+            Gesture::Primary => self.slots.primary?,
+            Gesture::Secondary => self.slots.secondary?,
+            Gesture::List(i) => i,
+            Gesture::Cancelled => return None,
+        };
+        let choice = (!self.verbs.is_empty()).then_some(index);
+        self.command(player, actor, choice)
     }
 
     /// The command activating the focused target as `actor` (its script handle): the verb at
@@ -135,20 +208,24 @@ impl PlayerFocus {
 }
 
 /// One fixed tick of every player's focus (module docs), by player.
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn focus(
     mut focus: ResMut<PlayerFocus>,
     mut candidates_in: MessageReader<FocusCandidates>,
+    mut input_in: MessageReader<InteractInput>,
     defs: Res<InteractionDefs>,
     state: Res<InteractionStateTags>,
     claims: Res<InteractionClaims>,
     index: Res<InteractionIndex>,
+    commits: Res<InteractionCommits>,
+    owners: Option<Res<ChangeOwners>>,
 ) {
     // The last message per player counts; the map keeps them sorted by player.
     let mut latest: BTreeMap<UserKey, &FocusCandidates> = BTreeMap::new();
     for m in candidates_in.read() {
         latest.insert(m.player, m);
     }
+    let inputs: BTreeMap<UserKey, InteractInput> = input_in.read().map(|i| (i.player, *i)).collect();
     let params = *claims.0.params();
     for (player, m) in latest {
         let f = focus.0.entry(player).or_default();
@@ -156,16 +233,44 @@ pub(crate) fn focus(
         if m.candidates.is_empty() {
             f.stabilizer.clear();
         }
-        let target = f.stabilizer.update(&m.candidates, m.held, &params);
-        let frozen = m.held && target.is_some() && target == before;
+        let hold = m.held || f.machine.open();
+        let target = f.stabilizer.update(&m.candidates, hold, &params);
+        let frozen = hold && target.is_some() && target == before;
+        let input = inputs.get(&player);
         if !frozen {
             f.verbs = target
                 .and_then(|t| offered_verbs(player, &m.tags, m.priority, t, &defs, &state, &claims, &index))
                 .unwrap_or_default();
             f.priority = m.priority;
             f.tags.clone_from(&m.tags);
+            let owned = target.is_some_and(|t| owners.as_ref().is_some_and(|o| o.get(t).owner.is_some()));
+            f.slots = match (target, input.and_then(|i| i.class_verb)) {
+                (None, _) => PromptSlots::default(),
+                (Some(_), class) if f.verbs.is_empty() => class_slots(class.is_some_and(|c| commits.0.required(c, owned))),
+                (Some(_), _) => prompt_slots(&f.verbs, |v| commits.0.required(v, owned)),
+            };
+        }
+        if target != before {
+            f.machine.reset();
         }
         f.target = target;
-        f.list_open = target.is_some() && f.stabilizer.list_open(&params);
+        f.gesture = if target.is_some() {
+            f.machine.step(&input.map(|i| i.input).unwrap_or_default(), &f.slots, f.verbs.len(), &params)
+        } else {
+            f.machine.reset();
+            None
+        };
+        f.list_open = f.machine.open();
+        f.commit_progress = f.machine.commit_progress(&params);
+    }
+}
+
+/// A def-less target's one class verb: on the primary key, or held on the secondary when it must
+/// be committed (an owned item's take).
+const fn class_slots(commit: bool) -> PromptSlots {
+    if commit {
+        PromptSlots { primary: None, secondary: Some(0), secondary_commit: true, list: false }
+    } else {
+        PromptSlots { primary: Some(0), secondary: None, secondary_commit: false, list: false }
     }
 }

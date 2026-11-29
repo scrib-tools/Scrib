@@ -2,7 +2,10 @@
 //! index and focus"), and the command it gives passing `IN31b1` validation.
 
 use sf_ids::{ActorKey, PlayerKey};
-use sf_interaction::{ClipFamily, IkTargets, Occupancy, SlotDef, SlotKind, TagFilter, TagId, UserKey, VerbDef};
+use sf_interaction::{
+    Button, ChangeOwner, ClipFamily, Gesture, GestureInput, GestureModes, IkTargets, ListMode, Occupancy, PromptSlots, SlotDef, SlotKind,
+    TagFilter, TagId, UserKey, VerbDef,
+};
 use sf_records::RecordId;
 use sf_script_bevy::PLAYER;
 use sf_script_bevy::sf_script::Handle;
@@ -184,18 +187,105 @@ fn while_held_the_target_and_its_verbs_are_frozen_then_update_on_release() {
     assert_eq!(verbs(&app, P1), vec![sit()]);
 }
 
+/// One tick of P1's candidates with its interact keys.
+fn keys(app: &mut App, on: &[(PlacementId, f32)], use_btn: Button, secondary_btn: Button, modes: GestureModes) {
+    let input = GestureInput { use_btn, secondary_btn, modes, ..GestureInput::default() };
+    app.world_mut().write_message(InteractInput { player: P1, input, class_verb: None });
+    tick(app, vec![candidates(P1, on, use_btn.down)]);
+}
+
 #[test]
 fn the_list_opens_only_after_hold_s() {
     let mut app = app();
     let hold = params().focus_hold_ticks();
     assert_eq!(hold, 21, "0.35 s at 60 Hz");
+    let m = GestureModes::default();
     tick(&mut app, vec![candidates(P1, &[(BED, 1.0)], false)]);
-    for n in 1..=hold {
-        tick(&mut app, vec![candidates(P1, &[(BED, 1.0)], true)]);
+    keys(&mut app, &[(BED, 1.0)], Button::PRESS, Button::IDLE, m);
+    for n in 2..=hold {
+        keys(&mut app, &[(BED, 1.0)], Button::HELD, Button::IDLE, m);
         assert_eq!(state(&app, P1).list_open(), n >= hold, "tick {n}");
     }
-    tick(&mut app, vec![candidates(P1, &[(BED, 1.0)], false)]);
+    assert_eq!(state(&app, P1).highlight(), None);
+    keys(&mut app, &[(BED, 1.0)], Button::RELEASE, Button::IDLE, m);
     assert!(!state(&app, P1).list_open());
+    assert_eq!(state(&app, P1).gesture(), Some(Gesture::Cancelled), "released on none");
+}
+
+#[test]
+fn gestures_give_the_primary_secondary_and_listed_commands() {
+    let mut app = app();
+    let m = GestureModes::default();
+    keys(&mut app, &[(BED, 1.0)], Button::TAP, Button::IDLE, m);
+    let s = state(&app, P1);
+    assert_eq!(s.slots(), PromptSlots { primary: Some(0), secondary: Some(1), secondary_commit: false, list: true });
+    assert_eq!(s.gesture(), Some(Gesture::Primary));
+    assert_eq!(s.gesture_command(P1, PLAYER).and_then(|c| c.verb), Some(sleep()));
+    keys(&mut app, &[(BED, 1.0)], Button::IDLE, Button::PRESS, m);
+    assert_eq!(state(&app, P1).gesture_command(P1, PLAYER).and_then(|c| c.verb), Some(examine()));
+    keys(&mut app, &[(BED, 1.0)], Button::IDLE, Button::RELEASE, m);
+    assert_eq!(state(&app, P1).gesture_command(P1, PLAYER), None, "no gesture, no command");
+    // Hold, scroll to row 1, release: the listed verb, validated into `Activated`.
+    keys(&mut app, &[(BED, 1.0)], Button::PRESS, Button::IDLE, m);
+    for _ in 0..30 {
+        keys(&mut app, &[(BED, 1.0)], Button::HELD, Button::IDLE, m);
+    }
+    let input = GestureInput { use_btn: Button::HELD, scroll: 2, ..GestureInput::default() };
+    app.world_mut().write_message(InteractInput { player: P1, input, class_verb: None });
+    tick(&mut app, vec![candidates(P1, &[(BED, 1.0)], true)]);
+    assert_eq!(state(&app, P1).highlight(), Some(1));
+    keys(&mut app, &[(BED, 1.0)], Button::RELEASE, Button::IDLE, m);
+    let cmd = state(&app, P1).gesture_command(P1, PLAYER).unwrap();
+    assert_eq!((cmd.verb, cmd.slot), (Some(examine()), None));
+    app.world_mut().write_message(cmd);
+    app.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(app.world().resource::<Seen>().0.last().map(|a| a.verb), Some(Some(examine().0)));
+}
+
+#[test]
+fn an_owned_target_holds_its_commit_verb_on_the_secondary() {
+    let mut app = app();
+    app.world_mut().resource_mut::<InteractionCommits>().0.set(sleep(), sf_interaction::Commit::IfOwned);
+    let owner = Some(ChangeOwner::Actor(ActorKey(9)));
+    app.world_mut().resource_mut::<ChangeOwners>().insert(BED, ChangeOwnership { owner, home: None });
+    let m = GestureModes::default();
+    keys(&mut app, &[(BED, 1.0)], Button::IDLE, Button::PRESS, m);
+    let s = state(&app, P1);
+    assert_eq!(s.slots(), PromptSlots { primary: Some(1), secondary: Some(0), secondary_commit: true, list: true });
+    assert_eq!(s.gesture(), None, "a press starts the ring");
+    for _ in 1..30 {
+        keys(&mut app, &[(BED, 1.0)], Button::IDLE, Button::HELD, m);
+    }
+    assert_eq!(state(&app, P1).commit_progress(), Some(0.5));
+    let mut fired = Vec::new();
+    for _ in 30..60 {
+        keys(&mut app, &[(BED, 1.0)], Button::IDLE, Button::HELD, m);
+        fired.extend(state(&app, P1).gesture_command(P1, PLAYER).and_then(|c| c.verb));
+    }
+    assert_eq!(fired, [sleep()], "once, at 1 s");
+    assert_eq!(state(&app, P1).commit_progress(), None);
+}
+
+#[test]
+fn a_toggled_list_keeps_the_target_frozen_with_the_key_up() {
+    let mut app = app();
+    let m = GestureModes { list: ListMode::Toggle, ..GestureModes::default() };
+    keys(&mut app, &[(BED, 1.0)], Button::TAP, Button::IDLE, m);
+    assert!(state(&app, P1).list_open());
+    for _ in 0..30 {
+        keys(&mut app, &[(CHAIR, 5.0), (BED, 1.0)], Button::IDLE, Button::IDLE, m);
+        assert_eq!(state(&app, P1).target(), Some(BED));
+    }
+    keys(&mut app, &[(CHAIR, 5.0), (BED, 1.0)], Button::TAP, Button::IDLE, m);
+    assert_eq!(state(&app, P1).gesture(), Some(Gesture::List(0)), "the primary was highlighted");
+}
+
+#[test]
+fn a_def_less_target_runs_its_primary_use_on_a_tap() {
+    let mut app = app();
+    keys(&mut app, &[(DOOR, 1.0)], Button::TAP, Button::IDLE, GestureModes::default());
+    let cmd = state(&app, P1).gesture_command(P1, PLAYER).unwrap();
+    assert_eq!((cmd.target, cmd.verb), (DOOR, None));
 }
 
 #[test]

@@ -66,11 +66,15 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`apply_batch`, `claims.rs:601`) in `InteractionSystems::Apply` (`FixedUpdate`, `lib.rs:412`); results go out
   as `ClaimAnswered` / `ClaimChanged`.
 - **Focus and verbs.** The game turns the focus ray's first hit into one `FocusCandidates` per fixed tick
-  (`mw_interaction_bevy/src/input.rs:106`). `InteractionSystems::Focus` (`sf_interaction_bevy/src/focus.rs:139`)
+  (`mw_interaction_bevy/src/input.rs:106`). `InteractionSystems::Focus` (`sf_interaction_bevy/src/focus.rs:212`)
   keeps each player's `FocusState` with a `FocusStabilizer` (`sf_interaction/src/verbs.rs:65`: switch margin +
-  dwell, frozen while interact is held). Offered verbs come from `offered_verbs`
+  dwell, frozen while interact is held or the list is open). Offered verbs come from `offered_verbs`
   (`sf_interaction_bevy/src/activate.rs:216`, `rank_verbs` in `verbs.rs:32`, which skips `Surface` slots), the same check validation uses,
-  so the prompt never offers a refused use. The prompt text comes from the adapter's rows
+  so the prompt never offers a refused use. Contextual actions (IN47a-b, `interaction-actions.md`): `prompt_slots`
+  (`sf_interaction/src/prompt.rs`) puts the primary on interact, the secondary (a commit verb first, per-verb
+  `CommitRules`, owned via `ChangeOwners`) on its own key; the host's `InteractInput` runs a `GestureMachine`
+  (`gesture.rs`: tap on release, hold list, commit hold, toggle modes) into `FocusState::gesture_command`; the game
+  does not send `InteractInput` yet (IN47c2). The prompt text comes from the adapter's rows
   (`mw_interaction/src/activation.rs:218` `ROWS`; `input.rs:75`).
 - **Activation pipeline** (module docs `sf_interaction_bevy/src/activate.rs:1`): `ActivateCommand` (the game's
   Use press, `input.rs:132`) is validated in `InteractionSystems::Activate` (`activate.rs:269`) and becomes a

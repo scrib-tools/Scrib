@@ -176,7 +176,7 @@ pub use fire::{
     BurningObject, BurningObjects, FireCandidate, FireCandidates, FireChanged, FireCulprit, FireCulprits, FireShelter,
     FireWeather, FireWetness, FireZones, InteractionFire, ProbeAt, SampleAt,
 };
-pub use focus::{FocusCandidates, FocusState, PlayerFocus};
+pub use focus::{FocusCandidates, FocusState, InteractInput, InteractionCommits, PlayerFocus};
 #[cfg(feature = "physics")]
 pub use impact::{ImpactCursor, ImpactSystems, Thrown, ThrownBy};
 pub use light::{GameplayLight, GameplayLights, Light, LightChanged, LightRest, LightSystems, Lights};
@@ -703,7 +703,9 @@ impl Plugin for InteractionPlugin {
             .add_message::<Activated>()
             .add_message::<ActivationOutcome>()
             .init_resource::<PlayerFocus>()
+            .init_resource::<InteractionCommits>()
             .add_message::<FocusCandidates>()
+            .add_message::<InteractInput>()
             .configure_sets(
                 FixedUpdate,
                 (InteractionSystems::Apply, InteractionSystems::Focus, InteractionSystems::Activate).chain(),

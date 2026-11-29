@@ -43,6 +43,7 @@ pub mod destroy;
 pub mod door;
 pub mod entrance;
 pub mod fire;
+pub mod gesture;
 pub mod impact;
 pub mod index;
 pub mod light;
@@ -77,6 +78,7 @@ pub use fire::{
     fire_region, heat_jitter, step_fire, wind_factor,
 };
 pub use entrance::{pick_entrance, pick_exit, to_local};
+pub use gesture::{Button, CommitMode, Gesture, GestureInput, GestureMachine, GestureModes, ListMode};
 pub use impact::impact_damage;
 pub use index::{IndexedSlot, KindTag, PointIndex, SlotUser, compose};
 pub use light::{
@@ -110,6 +112,8 @@ mod tests_destroy;
 mod tests_door;
 #[cfg(test)]
 mod tests_fire;
+#[cfg(test)]
+mod tests_gesture;
 #[cfg(test)]
 mod tests_impact;
 #[cfg(test)]
