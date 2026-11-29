@@ -410,9 +410,82 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
   the effect: the host passes "walks on water" per body. Out of scope here: NPC paths over water (the NPC lane, from
   OpenMW's walk-speed cost), the "can't cast" message (the magic lane's message, from the refusal).
 
+### The rule (WW-S, 2026-11-29)
+
+**Framework, `sf_controller` (WW-1).** `Locomotion::water_floor: Option<WaterFloor>`, `#[serde(skip)]`: runtime only,
+the host writes it every tick before the step like `current` (`mover.rs:362-367`), so the save shape does not change
+(a load stands on the bottom or falls for one tick, then the host refreshes it). `WaterFloor { height: f64 (world Y,
+`WaterSample::height`'s type), normal: Vec3, surface: SurfaceId }`. The mover never names an effect: a body has a
+floor or not.
+
+- *One more ground hit.* A helper `with_floor(query, hit, floor) -> Option<GroundHit>` builds the floor's hit for a
+  downward ground cast: `distance = origin.y - radius - height` (the sphere's centre stops `radius` above a flat plane;
+  the same formula with radius 0 for a ray, so `rise` = `height - feet.y`, `mover.rs:1186-1188`), kept when
+  `0 <= distance <= max`; the nearer of it and the probe's hit wins (higher ground, a bank or a jetty, stands it on
+  that). The hit is `GroundHit::new(point, n, distance, surface)` with no body: no ride (`ride_base` needs a body,
+  `mover.rs:443-444`); the cast re-reads the height every step. Applied to the three downward ground casts: stage 2
+  (`mover.rs:590-600`), the deflected re-cast (`:1030`) and `step_over` (`:1182`); never to the wall sweeps
+  (stage 1, `carry`): the floor is a plane under the feet, not a wall.
+- *Waves.* `n` is the sample's normal when it is walkable for this mover (`GroundHit::walkable`, `probe.rs`), else
+  `Vec3::Y`: a steep crest never makes the body slide (OpenMW's plane is flat; a slide off a wave would be a bug, not
+  a rule). The standing-still skip of the ground cast (`ground_query`, `mover.rs:975`) does not apply while a floor
+  is set: the surface moves under a still body. A height change under 0.02 m per step goes straight to the feet, a
+  larger one is smoothed by the existing step smoothing (`height_offset`, `mover.rs:1047-1053`): no new spring.
+- *Lift (start under water).* With a floor above the feet beyond the cast (`height - feet.y > step_up` in `Ground`,
+  any amount in `Swim`), the mover sweeps the capsule up by that much (`params.sweep(feet, Y x dy)` + `probe_one`, as
+  `rise_ballistic` does, `mover.rs:943`); clear: the feet go to the floor in that step, `vertical_speed` 0, `grounded`
+  the floor's hit (OpenMW moves the actor straight up in one frame, `mtphysics.cpp:176-182`); blocked: nothing changes
+  (a swimmer keeps swimming and the lift is tried again next step, as OpenMW's each frame). The mover still never
+  writes `mode`: a lifted swimmer has its feet at the surface, so the host's swim rule (exit fraction, `swim.rs:146-152`)
+  switches it to `Ground` on the next tick.
+- *Modes.* `Fly` ignores the floor (levitation wins; the host sets none). `Swim` uses it only for the lift.
+
+**Framework, `sf_water::swim` (WW-1).** `pub fn walk_floor(immersion: &Immersion, height: f32, params: &SwimParams)
+-> Option<(f64, Vec3)>`: the floor's height and normal from the sample at the capsule's axis (`Immersion::sample`,
+`query.rs:42-49`); `None` without water there, or when the water over the feet (`immersion.depth`) is deeper than
+`(params.enter_fraction + 1) x height` (OpenMW's refusal depth, `worldimp.cpp:2171-2189`, with `enter_fraction` =
+`fSwimHeightScale` on our Mod layer, `swim.rs:120-123`). OpenMW refuses the effect at cast time; we gate the floor per
+tick instead: a diver too deep keeps swimming and is lifted once it rises within the limit. The effect's removal and
+the "You cannot cast this effect" message are the magic lane's (Later).
+
+**Adapter, `mw_environment_bevy/src/swim.rs` (WW-2).** The `WaterWalking` effect key (`mw_effects`, as `SwiftSwim`,
+`swim.rs:87-93`): a body whose running magnitude is > 0 (`BodyEffects::magnitude`, the player's on
+`PlayerCharacter`, anyone else's on the body or a child) and that is not flying gets `water_floor` from `walk_floor`
+over the immersion `medium_of` already computes (`swim.rs:174-180`; one water query per body, as today), surface
+`SurfaceId::DEFAULT` until footsteps know water; every other body gets `None`. A `Ground` body with a floor is never
+switched to `Swim` by `next_mode` (it stands on the water; a crest passing through the capsule must not make it swim).
+Written only when it changes. Both systems: `swim` (movers, NPCs) and `swim_bodies` (action bodies, the player). End:
+the magnitude reaches 0, the floor goes, the body falls in and the swim rule takes over (no special case, as OpenMW).
+
+**Tunables:** none new. The refusal depth reuses `swim.enter_fraction`; the lift is instant (OpenMW's); walkability
+is the mover's slope limit; the smoothing is the existing step smoothing. **Perf:** one helper per ground cast for
+bodies with a floor, no new water query: no perf row. **Save:** `#[serde(skip)]` runtime field; WW-1 runs
+`test -p sf_save_bevy` anyway.
+
+**Tests (WW-1, `sf_controller/src/tests/water_floor.rs`, a `mod` of `tests.rs`):** `a_floor_holds_a_walker_on_the_surface`
+(bottom 5 m under a floor at 0, walk 2 s: feet at 0 ± 1e-4, grounded every step); `a_still_body_follows_a_moving_floor`
+(floor height `0.1 sin t`, intent zero: feet track it within 1e-4, i.e. the skip is off); `a_fall_lands_on_the_floor`
+(from 3 m: grounded, `vertical_speed` 0, feet at the floor); `higher_ground_beats_the_floor` (a bank 0.2 m above the
+floor: stands on the bank); `a_steep_wave_is_still_walkable` (floor normal 60° off up: grounded, `slide` zero);
+`a_swimmer_is_lifted_when_clear` (Swim, feet 3 m under: one step puts them on the floor); `a_blocked_lift_stays_under`
+(a ceiling 1 m above a swimmer's head: feet stay under the ceiling); `a_wader_is_lifted_from_the_bottom` (Ground on
+the bottom 1 m under the floor: lifted); `no_floor_drops_into_the_water` (floor removed: falls). `sf_water`
+(`swim_tests`): `walk_floor_within_the_limit`, `walk_floor_none_too_deep`, `walk_floor_none_without_water`.
+**WW-2 (`mw_environment_bevy/src/water_walk_tests.rs`):** app tests over a flat pool: `water_walking_keeps_a_walker_on_the_surface`
+(a body with the effect stays `Ground` at the surface for 120 ticks), `water_walking_lifts_a_swimmer` (a body
+swimming 2 m under gets the effect: `Ground` at the surface within 3 ticks), `water_walking_ends_in_the_water` (the
+effect removed: `Swim` within 60 ticks); and over the real record db (ignored like the other real-content tests, needs
+the game data): `water_walking_is_reachable` (a spell or potion with `WaterWalking` exists, e.g. the vanilla spell
+"Water Walking", and applying it sets the floor).
+
+**Build rows:** WW-1 (`sf_controller` mover.rs + probe-free helper, `tests/water_floor.rs`; `sf_water/src/swim.rs`
++ `swim_tests.rs`), WW-2 (`mw_environment_bevy/src/swim.rs` + `water_walk_tests.rs`), WW-3 the owner check.
+
 ## Later (not rows)
 
-Drown sound loop and hit overlay; Water Walking (walk on the surface); a climb-out clip; swim attitude from the view;
+Drown sound loop and hit overlay; Water Walking's cast refusal past the depth limit and its message (magic lane,
+`isWaterWalkingCastableOnTarget`), knocked out on water drowns (breath, once knockdown exists, OpenMW
+`actors.cpp:1011-1018`), NPC paths over water at walk cost (NPC lane), a water footstep surface; a climb-out clip; swim attitude from the view;
 NPC resurfacing AI (NPC lane); slaughterfish on `Swim` instead of the `Fly` scaffold (NPC lane,
 `mw_walkers_bevy/src/walkers.rs:444-454`; they must get `swim_rise = 0` or SW-2 floats them to the surface); fall
 damage none on a water landing (when fall damage exists); Use while swimming (OpenMW allows it; base rule `activate`

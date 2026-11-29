@@ -59,6 +59,10 @@ underwater colour and visibility, its sounds) and render them with `sf_water`.
 - **Swimming**: GMST `fSwimHeightScale` sets the immersion at which an actor swims; swim speeds from
   `fSwimRunBase`/`fSwimWalkBase` and athletics (rules, M7). Water breathing / water walking effects,
   drowning (breath) and slaughterfish behaviour are M7.
+- **Water Walking** (WW-2, spec `superfargoth/docs/specs/swimming.md` "Water Walking"): a non-flying body with a
+  running `WaterWalking` magnitude gets `Locomotion::water_floor` from `sf_water::swim::walk_floor` over the
+  immersion `swim.rs` already takes (refusal depth `(fSwimHeightScale + 1) x height`); a `Ground` body with a floor
+  is never switched to `Swim`; the effect ending drops the floor and the swim rule takes over.
 
 ## Data model
 
