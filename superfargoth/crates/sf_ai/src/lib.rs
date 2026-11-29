@@ -41,6 +41,9 @@
 //! - `AI10b` (promotion core): [`promote`], the nearest-first [`PromoteQueue`] under a fixed count
 //!   per tick, [`resolve_promotion`] (unseen placement: spot, back along the route, approaches) on
 //!   the [`PlayerViews`] / [`PromoteEnv`] seams, and [`demote`].
+//! - `AI11a` (schedules as content): [`schedule`], the `sf.ai.schedule` [`ScheduleDef`] (calendar
+//!   day windows), [`resolve`](schedule::resolve) against the calendar, and the
+//!   [`ResolvedSchedule`] window and edge queries.
 //!
 //! The console command `ai.trace` and BRP live in `sf_ai_bevy` (AI3): actor references and the
 //! console context are the shell's.
@@ -58,6 +61,7 @@ pub mod profile;
 pub mod promote;
 pub mod react;
 pub mod save;
+pub mod schedule;
 pub mod search;
 pub mod sight;
 pub mod state;
@@ -109,6 +113,10 @@ pub use promote::{
 };
 pub use react::{ReactConfig, ReactGoal, ReactInput, ReactState, investigate_point};
 pub use save::{AI_SECTION, AI_VERSION, ActorSave, AiParts, AiSave, AiSaveError, SavedLogical};
+pub use schedule::{
+    DayMinute, PlaceRef, ResolvedSchedule, ResolvedWindow, SCHEDULE_KIND, ScheduleDef, ScheduleError, WindowAct,
+    WindowDef, WindowSpan, register_schedule_kinds,
+};
 pub use search::{
     OP_SEARCH, SearchGoal, SearchParamError, SearchPatternConfig, SearchState, register_search_operator, search_seed,
 };
@@ -154,6 +162,8 @@ mod tests_promote;
 mod tests_react;
 #[cfg(test)]
 mod tests_save;
+#[cfg(test)]
+mod tests_schedule;
 #[cfg(test)]
 mod tests_search;
 #[cfg(test)]

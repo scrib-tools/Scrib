@@ -7938,6 +7938,7 @@ dependencies = [
  "postcard",
  "serde",
  "serde_json",
+ "sf_calendar",
  "sf_coords",
  "sf_ids",
  "sf_nav",

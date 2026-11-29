@@ -218,4 +218,9 @@ Sources: research is search summaries only (U); no claim here rests on more than
 
 ## As built
 
-(none yet)
+- **AI11a** (`sf_ai/src/schedule.rs`, tests `tests_schedule.rs`): `ScheduleDef` / `WindowDef` (serde `try_from`:
+  `from == to`, an empty `days` list, a bad radius refused at load; unknown fields refused), `DayMinute` as `"HH:MM"`,
+  `resolve(id, def, &CalendarView, place)` (weekday names matched ignoring ASCII case; "no weeks" = no weekdays or no
+  epoch weekday; overlap conservative across festival days), `active_window` (checks yesterday, today and tomorrow:
+  a rounded start may precede its day) and `next_edge` (scans up to a year and a week). `sf_ai` now depends on
+  `sf_calendar`.
