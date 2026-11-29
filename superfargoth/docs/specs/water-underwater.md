@@ -452,7 +452,7 @@ One Bevy-free exact test per slice (in its section) plus the naga shader tests p
 ## Later
 
 Bubbles and particles (interior pools are in the CPU query since IP-1), fog on translucents underwater (U6d
-gives them the stand-in, no water fog yet), swim physics (3.6). Shafts follow-ups: point lights and torches in the
+gives them the stand-in, no water fog yet; now `water-translucents.md`, WT), swim physics (3.6). Shafts follow-ups: point lights and torches in the
 shaft volume, Medium screen-space rays toward the refracted sun (Mitchell, GPU Gems 3 ch. 13; `sf_atmos_bevy/src/shafts.rs`
 does it in air), shafts from a second water body in view; refracted shadow lookup (CSM at the surface entry point
 `p + t0 · z / t0.y` (t0.y < 0: back up the refracted ray), once the floor's own shadow moves too; U6-V); the beam's slant path `exp(−σ_t z / |t0.y|)` instead
