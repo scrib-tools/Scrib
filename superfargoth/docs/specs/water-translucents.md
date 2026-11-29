@@ -2,7 +2,9 @@
 
 Split from `water-underwater.md` (41 KB, over the spec size guideline); that spec's "Later" pointed here ("fog on
 translucents underwater"). Owner of the system: Water (`docs/SYSTEMS.md`). Status: research (WT-R, 2026-11-29), rule
-(WT-S, 2026-11-29, below "Rule"); review (WT-V) next, then the build rows of "Build rows".
+(WT-S, 2026-11-29, below "Rule"), reviewed (WT-V, 2026-11-29: the split path now uses the post's near-plane point,
+level = `line.y`, camera choice, per-frame upload, non-filterable binding, guard scope, WT-5 waits for nothing but
+shows an emitter until WT-6); next the build rows of "Build rows".
 
 ## Research (WT-R, 2026-11-29; docs only)
 
@@ -113,9 +115,12 @@ Inputs: `eye` = `view.world_position`, `pos` = the fragment's world position, `d
 
 1. **Mode** (texel 0 `.w`): `NONE` (0) = no view medium: the froxel path of today, unchanged. `WHOLE` (1) = the view is
    wholly under (U3, `line.x == LINE_WHOLE`): water length `w = d` (the post fogs the whole lens-to-hit distance on
-   such a view, sky occluded). `PLANE` (2) = a split view (U4a waterline): `w = fog_distance(d, s, dir.y)` with
-   `s = eye.y − level` (texel 2 `.x`), the CPU `sf_water::underwater::fog_distance` with `p0 = eye`: an eye under the
-   plane on a climbing ray stops at the exit `−s/dir.y`; an eye at or above the plane (`s ≥ 0`) gets `w = 0`.
+   such a view, sky occluded). `PLANE` (2) = a split view (U4a waterline), the post's split path exactly: the ray's
+   near-plane point `p0` at the fragment's NDC xy (reverse Z: NDC z = 1, through `world_from_clip`, as the post's
+   `near_point`), `t0 = |p0 − eye|`, `s = p0.y − level` (texel 2 `.x`); `s ≥ 0` (the fragment is
+   above the waterline on screen; the post leaves such pixels unfogged) → `w = 0`; else `w = t0 + fog_distance(d −
+   t0, s, dir.y)` (`water_underwater.wesl` `fog`, CPU `sf_water::underwater::fog_distance`): a climbing ray stops at
+   the plane exit.
 2. **Water term** when `w > 0`: per channel `T = exp(−σt·w)` (texel 0 `.rgb`, σt ≥ the post's `MIN_EXTINCTION`) and
    `L = L∞·(1 − T)·view.exposure` with `L∞` = texel 1 `.rgb` = `albedo·(ambient + sun)·exp(−σt·Kd·z)` computed once
    per frame on the CPU from the view's `UnderwaterUniform` (`z` = `params.x`, `Kd` = `params.y`): exactly the post's
@@ -124,9 +129,10 @@ Inputs: `eye` = `view.world_position`, `pos` = the fragment's world position, `d
 4. **Apply** with the blend mode, per channel (decision 6: the existing `froxel_fog_apply` with a vec3 `T`):
    blend `c·T + L`; premultiplied `c·T + L·α`; additive `c·T`; multiply `mix(1, c, T)`.
 
-The eye, not the near-plane point the post uses for `s`, decides "under the plane": they differ by the near distance
-(≤ ~0.1 m), so only a fragment seen from an eye within that band of the surface can disagree with the opaque pixel
-beside it, for a frame of a dive. Accepted (the post's own line has a 1 px ramp).
+What still differs from the post: the post's 1 px ramp along the line (`under`) and, over the ocean, its grid line
+(the waves at each near-plane texel) where the translucent has one plane (decision 4); the meniscus film is the
+post's alone. (WT-V: the first draft used the eye for `s`; an eye a few cm above the surface with the lower half of
+the near plane under water would then have left translucents in the fogged lower part of the screen unfogged.)
 
 ### Decisions (from WT-R "For WT-S")
 
@@ -143,9 +149,10 @@ beside it, for a frame of a dive. Accepted (the post's own line has a 1 px ramp)
    key re-specialisation, double fog on opaque); no new mesh view bindings (CONTRIBUTING rule 4).
 3. **Air fog under water:** skipped per fragment whenever the water term applies (step 2), so translucents no longer
    need U6d's clear stand-in; U6d stays a pure GPU saving (skipping the froxel passes on `Under` views).
-4. **Split views:** the plane exit of step 1 (`PLANE`). Ocean waves: the level is the eye's local surface
-   (`eye.y + depth`, the water query at the eye follows the waves), one plane for the whole view, like the post's
-   flat mode; the post's grid line is a screen texture translucents don't bind. A translucent at a wavy waterline far
+4. **Split views:** the plane exit of step 1 (`PLANE`). Ocean waves: the level is `UnderwaterUniform.line.y` =
+   `eye_y + depth` (`medium.rs:307`, the signed depth of the water query at the eye, which follows the waves), one
+   plane for the whole view, like the post's flat mode; the post's grid line is a screen texture translucents don't
+   bind. A translucent at a wavy waterline far
    from the eye may take the plane's side, not the wave's: accepted (rare; the surface draws over it from below).
 5. **Shafts:** analytic in-scatter only, also with `SHAFTS` on. Crest fogs translucents with the fog only; HDRP gives
    transparents no volumetric multiple scattering ("Industry"). The alternative costs a second 3D texture bound in
@@ -162,24 +169,39 @@ beside it, for a frame of a dive. Accepted (the post's own line has a 1 px ramp)
   3×1 image (mode `NONE`). Consts `MEDIUM_NONE`, `MEDIUM_WHOLE`, `MEDIUM_PLANE`, `MEDIUM_TEXELS = 3`; a pure packer
   `medium_texels(sigma_t, light, mode, level) -> [Vec4; 3]`.
 - Render world: resource `ViewMedium([Vec4; 3])` (default = the packer's `NONE`), the extracted `TranslucentMedium`
-  handle, and `upload_view_medium` (`RenderSystems::PrepareResources`): writes the three texels with
-  `RenderQueue::write_texture` into the handle's `GpuImage` when `ViewMedium` changed or the GpuImage was (re)created
-  (48 bytes, at most once a frame). Same public pattern as `sf_surface_bevy` `exposure.rs` (`RenderAssets<GpuImage>`).
+  handle, and `upload_view_medium` (`RenderSystems::PrepareResources`, after `PrepareAssets` has made the GpuImage):
+  every frame writes the three texels (48 bytes) with `RenderQueue::write_texture` into the handle's `GpuImage`
+  (`RenderAssets<GpuImage>`, as `sf_surface_bevy` `exposure.rs` reads it); a frame whose GpuImage isn't prepared yet is
+  skipped. No change tracking: a write costs less than the bookkeeping. The texture and view stay the same objects,
+  so material bind groups stay valid (the main-world asset is never modified; even if it were, Bevy's own
+  `GpuImage::prepare_asset` reuses the texture and view on a same-descriptor update with `COPY_DST`,
+  `vendor/bevy_render/src/texture/gpu_image.rs:122-147`, `:201-209`; `Image::new_fill` sets `COPY_DST` by default,
+  bevy_image 0.20 `image.rs:1159-1161`).
+- Consumers bind it as `#[texture(n, sample_type = "float", filterable = false)]` (`Rgba32Float` is not filterable
+  without `FLOAT32_FILTERABLE`; precedent `sf_water_bevy/src/material.rs:162`). `Rgba16Float` was rejected: the level
+  is a render-space y (f16 steps of 0.06 m at 100 m).
 - WGSL (`translucent_fog.wesl`): `struct ViewFog { inscatter: vec3<f32>, transmittance: vec3<f32> }`;
   `view_medium_fog(medium: texture_2d<f32>, eye, pos, exposure) -> ViewFog` (steps 1-2, `transmittance = 1` when
   `w = 0`); `view_fog(volume, samp, params, medium, uv, eye, pos, exposure) -> ViewFog` (steps 1-3, the one call a
   consumer makes); `view_fog_apply(color, fog: ViewFog, mode) -> vec4<f32>` (step 4). `froxel_fog_lookup` and
   `froxel_fog_apply` stay (the scalar path `view_fog` calls).
-- Guard (`tests/translucent_guard.rs`): a `Froxel` site must also bind `TranslucentMedium` and call `view_fog(`;
-  `sf_atmos_bevy`'s site is the one named exception until WT-6 (removal path: WT-6 deletes the entry).
+- Guard (`tests/translucent_guard.rs`): a `Froxel` site must also bind `TranslucentMedium` and call `view_fog(`.
+  Its `SITES` are framework sites only (`sf_lod_bevy`, `sf_precip_bevy`, `sf_surface_bevy` are `Froxel` today;
+  `:66-68`); `sf_atmos_bevy` (the fog owner's own `FroxelFogMaterial`) and `mw_assets` (game) are not in it, so no
+  exception is needed (WT-V: the first draft named one).
 
 ### Writer (`sf_water_bevy`)
 
-The extract system that builds `UnderwaterUniform` (`medium.rs`, cameras of `post_on`) also sets the render world's
-`ViewMedium`: for the active camera of highest `order` the post draws for, `medium_texels(σt, L∞, mode, eye_y +
-params.x)` (mode `WHOLE` for `LINE_WHOLE`, else `PLANE`); no such camera, or the switch off: `NONE`. One view only,
-like the froxel volume (one `TranslucentFog` per app); a second camera under water (none today) would get the first
-one's medium: named here, not built.
+The extract system that builds `UnderwaterUniform` (`medium.rs:516-560` `extract`: every `Camera3d` with
+`WaterCamera` and a `WaterMedium`, the uniform only where `post_on`) also sets the render world's `ViewMedium`
+(`ResMut` in the extract system: render-world resources are the plain params there): for the first camera of that
+loop the post draws for, `medium_texels(σt, L∞, mode, line.y)` from the uniform it just built (σt = absorption +
+scattering floored at `MIN_EXTINCTION`, `L∞ = albedo·(ambient + sun)·light_at_depth(params.x)` with the uniform's
+`ambient`, which already holds the sky fill; mode `WHOLE` for `LINE_WHOLE`, else `PLANE`); no such camera, or the
+switch off: `NONE`, written every frame. One view only, like the froxel volume (one `TranslucentFog` per app); a
+second water camera under water (none today: the game's main camera is the one `WaterCamera`) would get the first
+one's medium: named here, not built. (WT-V: the first draft said "highest `order`"; the extract's query carries no
+`Camera`.)
 
 **Switch:** `water.translucent_fog.enabled` (bool, default on, `Source::Guess` until the owner check, Group Water,
 Scope Player, Live), a `FeatureSwitch` like `sky.froxels.enabled`; off writes `NONE` (today's look: the A/B arm). No
@@ -193,9 +215,9 @@ under the ~0.5 ms noise floor, so no bench row.
 
 ### Tests
 
-- `sf_water` (exact, CPU twin of steps 1-2): `translucent_water_length` = `fog_distance` with `p0 = eye`, `s = eye.y −
-  level`: WHOLE → `d`; PLANE eye under, fragment below → `d`; eye under, fragment above the surface → the exit; eye
-  above → 0; a level ray (`dir.y ≤ EXIT_MIN_RISE`) → `d`. `underwater_colour` over that length equals step 2 + 4
+- `sf_water` (exact, CPU twin of steps 1-2): `translucent_water_length(mode, eye, pos, p0, level)`: WHOLE → `d`;
+  PLANE `p0` under, fragment below → `d`; `p0` under, fragment above the surface → `t0` + the exit from `p0`; `p0`
+  at or above the plane → 0 (even with the eye under); a level ray (`dir.y ≤ EXIT_MIN_RISE`) → `d`. `underwater_colour` over that length equals step 2 + 4
   (blend, α = 1) computed from the packed texels.
 - `sf_render_order_bevy`: `medium_texels` layout (texel indices, mode in `.w`, level in texel 2), the clear image is
   `NONE`; a source test that `translucent_fog.wesl` reads texels 0/1/2 and compares the mode against the same numbers
@@ -209,22 +231,31 @@ under the ~0.5 ms noise floor, so no bench row.
 
 - **WT-1 census** (measurement, real install; `#[ignore = "measurement: ..."]` in `mw_world/tests/real_install.rs`,
   no manifest change: `mw_nif`, `mw_records` deps and `mw_install`/`mw_vfs` dev-deps exist): every cell with water
-  (exteriors at sea level 0, interiors with a water height), every placed ref whose NIF has a `Blend`/`Add` shape
-  (cutout candidates counted apart: they may become `Mask`) or a particle emitter, with its world bounds' min y below
-  the water level; prints totals, the top 10 cells and models, Seyda Neen and the Vivec cells by name.
+  (exteriors at sea level 0, interiors with `water_height`), every placed ref whose NIF has a `Blend`/`Add` material
+  (`mw_nif::Material::alpha_mode`; cutout candidates counted apart: `mw_assets` may turn them into `Mask`) or a
+  particle emitter (`mw_nif::census::object_types`: the `NiParticleSystemController` family), whose bounds
+  (`mw_nif::visible_bounds` through the ref's transform, engine space) reach below the water level; prints totals,
+  the top 10 cells and models, Seyda Neen and the Vivec cells by name.
 - **WT-2 format + include** (`sf_render_order_bevy`): `TranslucentMedium`, `ViewMedium`, `medium_texels`,
   `upload_view_medium`, the WGSL of "API"; this crate's tests above; no consumer yet (guard unchanged).
 - **WT-3 writer + switch** (`sf_water` twin + `sf_water_bevy` writer and `water.translucent_fog.enabled`): the
   `sf_water` and `sf_water_bevy` tests above.
 - **WT-4 consumers** (`mw_assets` particles, `sf_lod_bevy` light sprite + proxy blend, `sf_precip_bevy`,
-  `sf_surface_bevy` kickup): bind `TranslucentMedium`, call `view_fog` + `view_fog_apply`; the guard's new rule with
-  the `sf_atmos_bevy` exception; the crates' shader compile checks.
-- **WT-5 owner check** (lab level `level-water`, the pool): a blended prop from WT-1's list and one NIF emitter under
-  the water at ~5 and ~15 m from the ramp's foot, one prop above the surface; a reachability test that the level's
-  pool holds them below its water level with `Blend`/`Add` materials; the switch on a key. Questions: (1) swimming,
+  `sf_surface_bevy` kickup): bind `TranslucentMedium`, call `view_fog` + `view_fog_apply`; the guard's new rule; the
+  crates' shader compile checks. Too wide for one slice if it fails: split game (`mw_assets`) from framework.
+- **WT-5 owner check** (lab level `levels/water-lab.ron`, scene `level-water`, the pool): records with a NIF particle
+  emitter from WT-1's list (a blended prop joins with WT-6), under the water at ~5 and ~15 m from the ramp's foot, one
+  above the surface,
+  through the level field `placed` (record id, at, yaw; `sf_level::Level::placed`, resolved by `resolve_placed` in
+  `mw_exterior_bevy/src/level/actors.rs:74`, like cell references); a reachability test over the real record db that
+  `resolve_placed` yields them, their models carry an emitter, and their bounds lie below
+  the pool's water level; the switch on a key. Questions: (1) swimming,
   does the far prop fade into the murk like the wall behind it; (2) does the near one stay readable; (3) no bright
   halo of fog light around a prop in a shaft's shadow; (4) at the waterline, does the prop above the surface keep the
   air's look.
 - **WT-6** (`sf_atmos_bevy` `FroxelFogMaterial`, the NIF blended meshes): **PARKED (Q6)** like U6d, until session
-  clouds-cloudscape's `.sessions` file is archived; then the material binds `TranslucentMedium`, its shader calls
-  `view_fog`, the guard exception goes.
+  clouds-cloudscape's `.sessions` file is archived; then the material (`FroxelFogExt`) binds `TranslucentMedium` and
+  `transparent_fog.wesl` calls `view_fog`. Until then the blended NIF meshes (glass, true blends) keep the air fog
+  under water. NIF `Blend` **and** `Add` meshes both go through `FroxelFogMaterial` (`fog_translucents.rs`); before
+  WT-6 only NIF particle emitters (`mw_assets`) and `sf_lod_bevy` sprites (far lights, not placeable in a lab) get the
+  water fog. So WT-5 checks an emitter; the glass prop joins the check with WT-6.
