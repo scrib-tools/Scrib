@@ -2,6 +2,12 @@
 
 Bugs fixed and confirmed (or verified headless), moved out of [`../bugs.md`](../bugs.md). Newest first. Grep by BG or old ID.
 
+## 2026-11-29
+
+- BG-69 | fixed 2026-11-29 (lock dir in %TEMP%, race-tested with 3 launchers + stale and live holders) | `bevyrrowind/tools/owner_launch.sh` has no cross-session lock: two sessions launching in the same minute both pass the "no game window" check, share one `%TEMP%\bw-owner-<minute>` folder and open two scenes (2026-11-22). Fix: a lock file held from the check to the window's start. | - | ROADMAP 0.6
+- BG-68 | fixed 2026-11-29 (`sf_bake` store + memo writes retry Windows errors 5/32/33 for up to 2 s, as Go robustio; tests `transient::*`) | One bake failure `nav.tiles(0/0/86/-93/@exterior)`: "bake store I/O: Access is denied (os error 5)"; the rerun passed (same bake). | - | ROADMAP 1.35
+- BG-36 | fixed before 2026-11-29 (CI on main a63fd458 ran `test --workspace` green; neither test is ignored) | Failing tests `sf_ragdoll` `tests::limp_drop` + `settles_on_stairs` (first seen 2026-11-23). | - | ROADMAP 1.12
+
 ## Before the register (from ROADMAP, 2026-11-29)
 
 - [x] 1.29 **Massive rocks inside an interior** (owner 2026-11-26, wk-balmora run, exe c0df7ec9): entering "Balmora, Karlirah's house" showed many large rocks not in the cell. Cause (world-bugs 2026-11-26): static-scene batches sat on render layer 0, which every worldspace camera draws, so the whole exterior scene drew inside every interior (and in its interior frame). Fixed headlessly (batches carry their worldspace's layers; per-worldspace slot frame; ledger statics 2026-11-26); confirmed by owner 2026-11-26 (RO-24: no more rocks indoors; the ms of lamp shadows from scene statics is not measured).

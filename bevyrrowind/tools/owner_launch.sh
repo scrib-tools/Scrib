@@ -11,6 +11,9 @@
 #   - no game window already open (bevyrrowind.exe from any folder): one owner window at a time;
 #   - the owner isn't in something critical: no fullscreen window in the foreground (game, video, slides),
 #     no call or recording app running a session (Zoom meeting, OBS) and none of Teams/Webex/Skype focused.
+#   - no other session is launching right now: a machine-wide lock (`$TEMP/bw-owner-launch.lock`, an atomic mkdir)
+#     is held from this check until the game window is up, so two sessions in the same minute can't both pass
+#     (2026-11-22, BG-69). A lock whose holder died is cleared.
 # Prints what it waits for, once per reason. `OWNER_LAUNCH_NO_WAIT=1` checks once and exits 3 if busy.
 # The dev build must exist (`cargo build -p bevyrrowind --features dev`); this script never builds.
 # Muted by default (owner 2026-11-12): the game gets `--mute` (master bus silent for that run, saved volumes
@@ -76,19 +79,42 @@ if [ -f "$away" ]; then
     exit 5
 fi
 
+# One launcher at a time across sessions and checkouts. mkdir is atomic, so only one caller gets the lock; the
+# holder writes its pid. A lock left by a dead launcher (killed shell) is cleared, a live one is waited for.
+LOCK="$TEMP/bw-owner-launch.lock"
+have_lock=0
+# The Windows pid (any shell, any MSYS runtime can check it with tasklist), MSYS $$ as a fallback.
+my_pid="$(cat /proc/$$/winpid 2>/dev/null || echo $$)"
+pid_alive() { tasklist //FI "PID eq $1" //NH 2>/dev/null | grep -qw "$1"; }
+take_lock() {
+    if mkdir "$LOCK" 2>/dev/null; then echo "$my_pid" > "$LOCK/pid"; have_lock=1; return 0; fi
+    local pid; pid="$(cat "$LOCK/pid" 2>/dev/null)"
+    # No pid yet = the holder is between mkdir and the write: treat as live.
+    if [ -n "$pid" ] && ! pid_alive "$pid"; then
+        rm -rf "$LOCK"
+        mkdir "$LOCK" 2>/dev/null && { echo "$my_pid" > "$LOCK/pid"; have_lock=1; return 0; }
+    fi
+    return 1
+}
+drop_lock() { [ "$have_lock" = 1 ] && rm -rf "$LOCK"; have_lock=0; }
+trap drop_lock EXIT
+
 said=""
 note() { [ "$said" = "$1" ] || { echo "owner_launch: waiting: $1"; said="$1"; }; }
 while :; do
-    if build_busy; then why="a build is running"
+    if ! take_lock; then why="another session is launching a scene (pid $(cat "$LOCK/pid" 2>/dev/null))"
+    elif build_busy; then why="a build is running"
     elif game_open; then why="a game window is already open"
     else why="$(owner_busy)"; fi
     [ -z "$why" ] && break
+    drop_lock
     [ "${OWNER_LAUNCH_NO_WAIT:-}" = 1 ] && { echo "owner_launch: busy: $why"; exit 3; }
     note "$why"; sleep 15
 done
 
 [ -f "$TARGET/bevyrrowind.exe" ] || { echo "owner_launch: no build at $TARGET"; exit 2; }
-dir="$TEMP/bw-owner-$(date +%Y-%m-%d-%H%M)"
+# Seconds in the name: two launches in one minute (a relaunch) never share a folder (the exe there may be running).
+dir="$TEMP/bw-owner-$(date +%Y-%m-%d-%H%M%S)"
 mkdir -p "$dir"
 cp "$TARGET/bevyrrowind.exe" "$dir/" || exit 2
 dylib="$(grep -ao 'bevy_dylib-[0-9a-f]\{16\}' "$TARGET/bevyrrowind.exe" | head -1)"
@@ -109,4 +135,7 @@ fi
 args=""; for a in "$@"; do args="$args \"$a\""; done
 printf '@echo off\r\ncd /d "%s"\r\n"%%~dp0bevyrrowind.exe"%s > "%%~dp0last.log" 2>&1\r\n' "$(cygpath -w "$ROOT")" "$args" > "$dir/run.cmd"
 cmd //c start "" "$(cygpath -w "$dir/run.cmd")"
+# Keep the lock until the window's process is visible to the next caller's game_open (at most ~60 s).
+for _ in $(seq 1 30); do game_open && break; sleep 2; done
+drop_lock
 echo "owner_launch: started $* from $(cygpath -w "$dir") (log $(cygpath -w "$log"))"

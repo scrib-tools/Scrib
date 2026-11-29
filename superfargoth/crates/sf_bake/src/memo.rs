@@ -77,8 +77,8 @@ impl FileHashMemo {
             fs::create_dir_all(dir)?;
         }
         let tmp = self.file.with_extension("tmp");
-        fs::write(&tmp, bytes)?;
-        fs::rename(&tmp, &self.file)?;
+        crate::store::retry_transient(|| fs::write(&tmp, &bytes))?;
+        crate::store::retry_transient(|| fs::rename(&tmp, &self.file))?;
         *dirty = false;
         Ok(())
     }

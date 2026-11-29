@@ -905,3 +905,52 @@ fn first_lookups_inside_rayon_tasks_do_not_deadlock() {
         .recv_timeout(Duration::from_secs(60))
         .expect("object lookups from rayon tasks deadlocked (re-entrant first listing)");
 }
+
+/// BG-68: Windows lock errors on a just-written file are retried, others are not.
+mod transient {
+    use std::cell::Cell;
+    use std::io;
+
+    use crate::store::{is_transient, retry_transient};
+
+    #[test]
+    fn other_errors_return_at_once() {
+        let calls = Cell::new(0);
+        let r: io::Result<()> = retry_transient(|| {
+            calls.set(calls.get() + 1);
+            Err(io::Error::from_raw_os_error(2)) // not found: never transient
+        });
+        assert_eq!(r.unwrap_err().raw_os_error(), Some(2));
+        assert_eq!(calls.get(), 1);
+    }
+
+    #[test]
+    fn lock_errors_are_transient_only_on_windows() {
+        for code in [5, 32, 33] {
+            assert_eq!(is_transient(&io::Error::from_raw_os_error(code)), cfg!(windows), "os error {code}");
+        }
+        assert!(!is_transient(&io::Error::from_raw_os_error(2)));
+        assert!(!is_transient(&io::Error::other("no os code")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn access_denied_then_success_succeeds() {
+        let calls = Cell::new(0);
+        let r = retry_transient(|| {
+            calls.set(calls.get() + 1);
+            if calls.get() < 3 { Err(io::Error::from_raw_os_error(5)) } else { Ok(7) }
+        });
+        assert_eq!(r.unwrap(), 7);
+        assert_eq!(calls.get(), 3);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_lock_that_never_clears_gives_up_with_its_error() {
+        let start = std::time::Instant::now();
+        let r: io::Result<()> = retry_transient(|| Err(io::Error::from_raw_os_error(32)));
+        assert_eq!(r.unwrap_err().raw_os_error(), Some(32));
+        assert!(start.elapsed() >= crate::store::TRANSIENT_RETRY_FOR);
+    }
+}

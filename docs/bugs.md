@@ -78,7 +78,6 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-33 | open | Fix plan leftovers (2026-10-26): drag slow-down only on the free camera (`carry_feedback`); arrival spot over a hole loops with a warning; fade `gate_max` 1.5 s may show the frozen body; overlap deeper than step_up (0.45 m) not recovered; doorless link ends ignore `PlayerMode.paused`. | physics-fix-plan.md "Status" | -
 - BG-34 | open | Per-worldspace physics worlds may never be freed (`sf_physics world.rs:979`). | ROADMAP 1.1 | -
 - BG-35 | open | Delirium: crouch-landing slide; player/dummy takeover hold (logged 2026-11-19). | ROADMAP 3.2b | -
-- BG-36 | open | Failing tests `sf_ragdoll` `tests::limp_drop` + `settles_on_stairs` (first seen 2026-11-23). | - | ROADMAP 1.12
 
 ## Locomotion, action, controller
 
@@ -92,7 +91,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 ## Interaction, smart objects
 
-- BG-41 | open | Snuff is never offered: E is "Take" on carryable candles and lanterns (Arrille's Tradehouse), so IN-19 is untestable. | visual-checks/interaction.md IN-19 | owner-bugs #7
+- BG-41 | waits for a slice | Snuff is never offered: E is "Take" on carryable candles and lanterns (Arrille's Tradehouse), so IN-19 is untestable. Owner 2026-11-29: fixed by a new contextual-actions slice (verb filtering, second verb, hold list, gamepad), not a patch; research `superfargoth/docs/research/interaction-prompts-2026-11-29.md`. | visual-checks/interaction.md IN-19 | owner-bugs #7
 - BG-42 | open | `Delete` breaks nothing on the dock crates: no CONT in the breakables table (`breakables: 64 records (Pottery 31, Glass 30)`, `dev break: the focused placement is not breakable`). | visual-checks/interaction.md IN-38 | owner-bugs #8
 - BG-43 | open | Quick actions on objects (take, interact, ...) need a proper design (owner 2026-11-27). | interaction lane prompt/verbs | owner-bugs #6
 - BG-44 | open | The navmesh bake skips `ACTI` obstacles (`mw_bake/src/nav.rs:138`), left from the ACTI fix (2.1c). | - | ROADMAP 2.1c
@@ -139,8 +138,4 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 ## Bake
 
 - BG-67 | open | A bake whose nav tiles are all cache hits still spends 390 s in the nav step (humanoid: 110885 tiles, 1 built) (2026-11-26, exe 1c699df9). | `bake.log` / `bake2.log` (meta-7) | ROADMAP 1.34
-- BG-68 | open | One bake failure `nav.tiles(0/0/86/-93/@exterior)`: "bake store I/O: Access is denied (os error 5)"; the rerun passed (same bake). | - | ROADMAP 1.35
 
-## Tools
-
-- BG-69 | open | `bevyrrowind/tools/owner_launch.sh` has no cross-session lock: two sessions launching in the same minute both pass the "no game window" check, share one `%TEMP%\bw-owner-<minute>` folder and open two scenes (2026-11-22). Fix: a lock file held from the check to the window's start. | - | ROADMAP 0.6

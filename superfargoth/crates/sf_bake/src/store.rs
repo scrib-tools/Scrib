@@ -32,7 +32,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -519,7 +519,44 @@ fn parse_digest(prefix: &str, rest: &str) -> Option<Digest> {
     Some(Digest(out))
 }
 
+/// True for the errors Windows gives while another process briefly holds a file
+/// open (an on-access virus scanner or the search indexer opening a file just
+/// written, a reader without `FILE_SHARE_DELETE`): `ERROR_ACCESS_DENIED` (5),
+/// `ERROR_SHARING_VIOLATION` (32), `ERROR_LOCK_VIOLATION` (33). They clear by
+/// themselves within milliseconds. Never true off Windows.
+pub(crate) fn is_transient(e: &io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33))
+}
+
+/// Runs a file operation, retrying [`is_transient`] errors with growing sleeps
+/// for up to [`TRANSIENT_RETRY_FOR`], as Go's toolchain does for the same
+/// errors (`cmd/go/internal/robustio`, `robustio_windows.go` `isEphemeralError`,
+/// `robustio_flaky.go` `retry`: up to 2 s). Any other error returns at once.
+/// Bake 2026-11-26 (BG-68): one `nav.tiles` write failed with "Access is denied
+/// (os error 5)" and the rerun passed.
+pub(crate) fn retry_transient<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let start = Instant::now();
+    let mut sleep = TRANSIENT_FIRST_SLEEP;
+    loop {
+        match op() {
+            Err(e) if is_transient(&e) && start.elapsed() < TRANSIENT_RETRY_FOR => {
+                std::thread::sleep(sleep);
+                sleep = (sleep * 2).min(TRANSIENT_MAX_SLEEP);
+            }
+            result => return result,
+        }
+    }
+}
+
+// tunables: const (external contract: the Windows transient-lock window, Go robustio's 2 s; no sweep, preset or mod changes it)
+pub(crate) const TRANSIENT_RETRY_FOR: Duration = Duration::from_secs(2);
+// tunables: const (external contract: robustio-style backoff start, changes only with the retry code)
+const TRANSIENT_FIRST_SLEEP: Duration = Duration::from_millis(1);
+// tunables: const (external contract: robustio-style backoff cap, changes only with the retry code)
+const TRANSIENT_MAX_SLEEP: Duration = Duration::from_millis(100);
+
 /// Writes through a uniquely named temporary file and renames it into place.
+/// Both steps retry transient Windows lock errors ([`retry_transient`]).
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().expect("store paths have a parent");
@@ -527,8 +564,8 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let file_name = path.file_name().expect("store paths have a file name").to_string_lossy();
     let tmp = dir.join(format!("{file_name}.{}-{n}.tmp", std::process::id()));
-    fs::write(&tmp, bytes)?;
-    match fs::rename(&tmp, path) {
+    retry_transient(|| fs::write(&tmp, bytes))?;
+    match retry_transient(|| fs::rename(&tmp, path)) {
         Ok(()) => Ok(()),
         // Another thread or process stored the same object first; theirs is
         // identical by construction for objects, and newer for the rest.
