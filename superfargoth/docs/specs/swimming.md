@@ -500,6 +500,13 @@ the floor merges only into `Ground` casts (`step_over` dropped as unreachable, f
 the feet follow the floor exactly, only the drawn root smooths; the host clears the floor before the `Fly` skip; the
 real-content test finds the effect by record, not by a guessed ID; derives and constructor named.
 
+**As built (WW-1, 2026-11-29).** `sf_controller` `WaterFloor` + `Locomotion::water_floor` (`mover.rs`: `WaterFloor::hit`,
+`with_floor` in stage 2 for `Ground` steps and the deflected re-cast, `lift_to_floor` at the top of `finish` beyond
+`step_up` and at the end of `finish_free` for `Swim`); one addition to the spec: `Locomotion::on_water` (`serde(skip)`, the
+mover sets it when the grounded hit is the floor's), because a body standing still on the floor skipped its cast and
+hung in the air once the floor went. `sf_water::swim::walk_floor`. Tests: 10 in `tests/water_floor.rs` (+ the floor is
+not saved), 3 in `swim_tests.rs`.
+
 **Build rows:** WW-1 (`sf_controller` mover.rs + probe-free helper, `tests/water_floor.rs`; `sf_water/src/swim.rs`
 + `swim_tests.rs`), WW-2 (`mw_environment_bevy/src/swim.rs` + `water_walk_tests.rs`), WW-3 the owner check.
 

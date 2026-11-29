@@ -123,3 +123,27 @@ fn swim_defaults_match_the_defs() {
         assert!(d.name().starts_with("swim."), "{}", d.name());
     }
 }
+
+/// WW-1: a body 1.8 m tall at the default enter fraction (0.7) walks on water up to 3.06 m over
+/// its feet.
+fn floor_at(depth: f32) -> Option<(f64, Vec3)> {
+    crate::swim::walk_floor(&Immersion { depth, fraction: 1.0, sample: Some(sample(Vec3::ZERO)) }, 1.8, &SwimParams::default())
+}
+
+#[test]
+fn walk_floor_within_the_limit() {
+    assert_eq!(floor_at(-2.0), Some((0.0, Vec3::Y)), "above the water: the floor to land on");
+    assert_eq!(floor_at(0.0), Some((0.0, Vec3::Y)));
+    assert_eq!(floor_at(3.0), Some((0.0, Vec3::Y)), "under, within (0.7 + 1) x 1.8 m");
+}
+
+#[test]
+fn walk_floor_none_too_deep() {
+    assert_eq!(floor_at(3.1), None);
+}
+
+#[test]
+fn walk_floor_none_without_water() {
+    let dry = Immersion { depth: 0.0, fraction: 0.0, sample: None };
+    assert_eq!(crate::swim::walk_floor(&dry, 1.8, &SwimParams::default()), None);
+}

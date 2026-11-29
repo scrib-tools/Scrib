@@ -143,3 +143,18 @@ pub fn medium(immersion: &Immersion, swimming: bool, params: &SwimParams) -> Med
 
     Medium { swim, surface: immersion.depth, current }
 }
+
+/// The water floor a body walking on water stands on (swimming.md "Water Walking"): the surface
+/// height (world Y) and normal of the sample at the capsule's axis, present over water even when
+/// the capsule is above it (so a fall lands on it). `None` without water there, or when the water
+/// over the feet ([`Immersion::depth`]) is deeper than `(enter_fraction + 1) x height`: `OpenMW`
+/// refuses Water Walking on a target that deep (`apps/openmw/mwworld/worldimp.cpp:2171-2189`,
+/// `isUnderwater(target, fSwimHeightScale + 1)`, with `enter_fraction` the game's
+/// `fSwimHeightScale`); here the gate runs every tick, so a diver that deep keeps swimming until it
+/// rises within the limit.
+#[must_use]
+pub fn walk_floor(immersion: &Immersion, height: f32, params: &SwimParams) -> Option<(f64, Vec3)> {
+    let sample = immersion.sample.as_ref()?;
+    let limit = (params.enter_fraction + 1.0) * height.max(0.0);
+    (immersion.depth <= limit).then_some((sample.height, sample.normal))
+}
