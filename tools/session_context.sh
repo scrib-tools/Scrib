@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Context size of each recent Claude Code session in this project, read from the transcripts' last usage record
 # (cache read + cache creation + input tokens = what the next turn re-sends). Use: sessions hand off
-# at ~200k (CONTRIBUTING "Working with coding agents"). Usage: bash tools/session_context.sh [count, default 10]
+# at ~240k (CONTRIBUTING "How to run a piece of work"). Usage: bash tools/session_context.sh [count, default 10]
 dir="$HOME/.claude/projects/D--Gamedev-Bevyrrowind"
 n="${1:-10}"
 ls -t "$dir"/*.jsonl 2>/dev/null | head -n "$n" | while read -r f; do

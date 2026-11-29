@@ -2113,3 +2113,7 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-29 (owner): the player gets a physics capsule now (physics-fix-plan slice 11): objects collide with the
   player. Physics bugs (props jumping on room entry, held object vs capsule, holes in the world) go to one physics fix
   pass, never to whichever loop is free.
+- 2026-11-29 (owner): how to run work, one table in CONTRIBUTING "How to run a piece of work": the session itself, one agent
+  carrying every slice of a system, a Ralph loop (tools/loop/) for long unattended lanes, research agents for reading.
+  Hand-off at ~240k (measured: $1.40 orientation per fresh session, 215 loop sessions; was ~200k). Ralph sessions
+  carry on across passes to 240k (local patch). Supersedes the 2026-10 small-agent rules kept in memory.

@@ -238,6 +238,9 @@ Several sessions may work **in the same working tree** at once.
   of keys, and a visible confirmation of every action the owner takes (the clip browser was rejected: "I have no
   idea if my changes were validated or not").
 - **A check brief** says what was built, what to do, then 2-4 yes/no questions.
+- **A check is proven reachable first (owner 2026-11-27: 3 of 5 loop checks were untestable).** Before registering
+  one, a headless test over the real content (record db, the scene's cell) proves the player can reach what it asks:
+  the records are in the table, the verb is offered with its binding, the system runs there. The entry names it.
 - Changed animation slots or sources? Re-run `bevyrrowind bake` before checking in the live game: headless
   tests bake their own cache, the game reads the last bake.
 
@@ -296,10 +299,22 @@ notes, only `docs/specs/`. Don't mix the two in one session.
 - Read lean: grep first, read only the lines needed; never a whole large file; cargo output filtered to errors
   and warnings, tests to summary lines, logs with `tail`/`grep`. Tokens grow with what an agent pulls into its
   context (every call re-sends it), not with its number of tool calls.
-- Hand off on context, not on a count: at ~200k tokens of context, never past 250k (owner 2026-11-16, kept 2026-11-26: the cost optimum, flat from 150k to 250k; `docs/reviews/context-handoff-2026-11-26.html`; was 80-100k), or once your
-  context was summarised,
-  stop at a compiling state, finish the handoff in your session file, and let a fresh agent continue.
-  Orchestrators split slices to fit and log tool calls and tokens per slice in their session file.
-- Use a strong model for anything that writes or fixes code; lighter models for research and docs only.
+- **How to run a piece of work (owner 2026-11-29).** Two costs decide it (measured, `tools/loop/README.md` "Why
+  ~240k"): a fresh session or agent pays ~$1.40 reading before its first edit, and every request re-sends the whole
+  context ($0.20 per million tokens: 2¢ at 100k, 6¢ at 300k). So one context carries as much of the same work as it
+  can, and hands off at **~240k** (never past ~300k, or once summarised): stop at a committed, compiling state, write
+  the handoff in the session file, a fresh one continues. A slice is the unit of commit, not of agent. Pick by shape:
+
+  | The work | How |
+  |---|---|
+  | A question, a check, a fix in a few files | The session the owner talks to does it. No agents. |
+  | One system, several slices on the same code (a feature, a bug pass) | One agent, or the session itself, carries every slice in order: test + clippy + commit per slice. Next slices go to the agent that has the context (SendMessage), never to a new one. |
+  | A long lane, many rows, hours unattended (owner away) | A Ralph loop over a plan file in a worktree: `tools/loop/README.md`. |
+  | Independent reading (research across sources, surveys) | Parallel research agents on a lighter model, each returning a short conclusion. |
+
+  Never: coordinator or relay sessions ("Parallel sessions" 6), a fresh agent per slice of the same code, a fleet of
+  review agents for a quick check, more than 3 building agents or loops at once (+2 research-only). Everything runs
+  on the owner's subscription (Claude Code, Agent tool, Ralph), never an API-key runner. A strong model writes and
+  fixes code; lighter models do research and docs only.
 - Windows: don't round-trip text files through PowerShell 5.1 `Get-Content`/`Set-Content` (it reads UTF-8
   as ANSI and writes BOMs). Use your editor or `sed`; `grep -rlE "Â|â€"` finds the damage.

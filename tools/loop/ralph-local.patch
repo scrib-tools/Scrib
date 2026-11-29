@@ -1,0 +1,141 @@
+diff --git a/lib/response_analyzer.sh b/lib/response_analyzer.sh
+index fff030d..0458bb8 100644
+--- a/lib/response_analyzer.sh
++++ b/lib/response_analyzer.sh
+@@ -29,6 +29,10 @@ QUESTION_PATTERNS=("should I" "would you" "do you want" "which approach" "which
+ # Args: $1 = text content to analyze
+ # Returns: 0 if questions detected, 1 otherwise
+ # Outputs: question count on stdout
++
++# Windows/Cygwin patch (local): xargs refuses to exec when exported functions push the environment past
++# ~32 KB ("xargs: environment is too large for exec"), which emptied every parsed RALPH_STATUS field.
++_ralph_trim() { tr '\n' ' ' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+ detect_questions() {
+     local content="$1"
+     local question_count=0
+@@ -308,7 +312,7 @@ parse_json_response() {
+     # The regex anchors at start-of-line (with optional leading whitespace) so prose
+     # mentions of "RALPH_STATUS:" inline (e.g. in commit messages, doc strings, or
+     # tool-result echoes) DO NOT trigger the gate; only block-header lines do.
+-    # The downstream EXIT_SIGNAL extraction (grep "EXIT_SIGNAL:" | cut | xargs) handles
++    # The downstream EXIT_SIGNAL extraction (grep "EXIT_SIGNAL:" | cut | _ralph_trim) handles
+     # both layouts uniformly because both emit one EXIT_SIGNAL: <bool> line.
+     # See also the parallel check at the structured-output text-parsing fallback below.
+     if [[ "$exit_signal" == "false" && "$has_result_field" == "true" ]]; then
+@@ -316,7 +320,7 @@ parse_json_response() {
+         if [[ -n "$result_text" ]] && echo "$result_text" | grep -qE -- "^[[:space:]]*(---RALPH_STATUS---|RALPH_STATUS:)"; then
+             # Extract EXIT_SIGNAL value from RALPH_STATUS block within result text
+             local embedded_exit_sig
+-            embedded_exit_sig=$(echo "$result_text" | grep "EXIT_SIGNAL:" | cut -d: -f2 | xargs)
++            embedded_exit_sig=$(echo "$result_text" | grep "EXIT_SIGNAL:" | cut -d: -f2 | _ralph_trim)
+             if [[ -n "$embedded_exit_sig" ]]; then
+                 # Explicit EXIT_SIGNAL found in RALPH_STATUS block
+                 explicit_exit_signal_found="true"
+@@ -331,7 +335,7 @@ parse_json_response() {
+             # Also check STATUS field as fallback ONLY when EXIT_SIGNAL was not specified
+             # This respects explicit EXIT_SIGNAL: false which means "task complete, continue working"
+             local embedded_status
+-            embedded_status=$(echo "$result_text" | grep "STATUS:" | cut -d: -f2 | xargs)
++            embedded_status=$(echo "$result_text" | grep "STATUS:" | cut -d: -f2 | _ralph_trim)
+             if [[ "$embedded_status" == "COMPLETE" && "$explicit_exit_signal_found" != "true" ]]; then
+                 # STATUS: COMPLETE without any EXIT_SIGNAL field implies completion
+                 exit_signal="true"
+@@ -359,7 +363,7 @@ parse_json_response() {
+         local rs_result_text=$(jq -r '.result // ""' "$output_file" 2>/dev/null)
+         if [[ -n "$rs_result_text" ]] && echo "$rs_result_text" | grep -qE -- "^[[:space:]]*(---RALPH_STATUS---|RALPH_STATUS:)"; then
+             local embedded_files_modified
+-            embedded_files_modified=$(echo "$rs_result_text" | grep -E "^[[:space:]]*FILES_MODIFIED:" | head -1 | cut -d: -f2 | xargs)
++            embedded_files_modified=$(echo "$rs_result_text" | grep -E "^[[:space:]]*FILES_MODIFIED:" | head -1 | cut -d: -f2 | _ralph_trim)
+             if [[ "$embedded_files_modified" =~ ^[0-9]+$ ]]; then
+                 # Structured metadata (when present and numeric) stays authoritative;
+                 # the self-report only fills the gap, it never lowers the count
+@@ -369,7 +373,7 @@ parse_json_response() {
+                 fi
+             fi
+             local embedded_progress
+-            embedded_progress=$(echo "$rs_result_text" | grep -E "^[[:space:]]*PROGRESS:" | head -1 | cut -d: -f2 | xargs)
++            embedded_progress=$(echo "$rs_result_text" | grep -E "^[[:space:]]*PROGRESS:" | head -1 | cut -d: -f2 | _ralph_trim)
+             if [[ "$embedded_progress" == "true" ]]; then
+                 self_reported_progress="true"
+             fi
+@@ -757,18 +761,18 @@ analyze_response() {
+     # See also the parallel check in the JSON-mode .result text path above.
+     if grep -qE -- "^[[:space:]]*(---RALPH_STATUS---|RALPH_STATUS:)" "$output_file"; then
+         # Parse structured output
+-        local status=$(grep "STATUS:" "$output_file" | cut -d: -f2 | xargs)
+-        local exit_sig=$(grep "EXIT_SIGNAL:" "$output_file" | cut -d: -f2 | xargs)
++        local status=$(grep "STATUS:" "$output_file" | cut -d: -f2 | _ralph_trim)
++        local exit_sig=$(grep "EXIT_SIGNAL:" "$output_file" | cut -d: -f2 | _ralph_trim)
+ 
+         # Issue #340: same self-report as the JSON path (start-of-line anchored,
+         # numeric-validated, non-git CWD only) so text mode doesn't trip the breaker
+         if ! _cwd_is_git_work_tree; then
+             local reported_files
+-            reported_files=$(grep -E "^[[:space:]]*FILES_MODIFIED:" "$output_file" | head -1 | cut -d: -f2 | xargs)
++            reported_files=$(grep -E "^[[:space:]]*FILES_MODIFIED:" "$output_file" | head -1 | cut -d: -f2 | _ralph_trim)
+             if [[ "$reported_files" =~ ^[0-9]{1,9}$ ]] && (( reported_files > files_modified )); then
+                 files_modified=$reported_files
+             fi
+-            if [[ "$(grep -E "^[[:space:]]*PROGRESS:" "$output_file" | head -1 | cut -d: -f2 | xargs)" == "true" ]]; then
++            if [[ "$(grep -E "^[[:space:]]*PROGRESS:" "$output_file" | head -1 | cut -d: -f2 | _ralph_trim)" == "true" ]]; then
+                 self_reported_progress=true
+             fi
+         fi
+diff --git a/ralph_loop.sh b/ralph_loop.sh
+index c3af183..8c16f37 100755
+--- a/ralph_loop.sh
++++ b/ralph_loop.sh
+@@ -1043,8 +1043,15 @@ should_exit_gracefully() {
+             local denied_cmds=$(jq -r '.analysis.denied_commands | join(", ")' "$RESPONSE_ANALYSIS_FILE" 2>/dev/null || echo "unknown")
+             log_status "WARN" "🚫 Permission denied for $denied_count command(s): $denied_cmds"
+             log_status "WARN" "Update ALLOWED_TOOLS in .ralphrc to include the required tools"
+-            echo "permission_denied"
+-            return 0
++            # Local patch (2026-11-27): a denied call is returned to Claude, which adapts within the pass; halting
++            # here threw away hours of unattended work for one stray `cd`. Continue; repeated denials still open
++            # the circuit breaker (CB_PERMISSION_DENIAL_THRESHOLD consecutive loops). RALPH_HALT_ON_DENIAL=true
++            # restores the upstream halt.
++            if [[ "${RALPH_HALT_ON_DENIAL:-false}" == "true" ]]; then
++                echo "permission_denied"
++                return 0
++            fi
++            log_status "WARN" "Loop continues (local patch); the circuit breaker stops repeated denials."
+         fi
+     fi
+ 
+@@ -1358,6 +1365,15 @@ get_session_file_age_hours() {
+ # Return codes:
+ #   - 0: Always returns success (caller should check stdout for session ID)
+ #
++# Local patch (Scrib 2026-11-29): context size of a Claude Code session = the last request's input +
++# cache read + cache write tokens, from its transcript (~/.claude/projects/<dir>/<id>.jsonl). Empty if unknown.
++session_context_tokens() {
++    local f
++    f=$(find "$HOME/.claude/projects" -maxdepth 2 -name "$1.jsonl" 2>/dev/null | head -n 1)
++    [[ -n "$f" ]] || return 0
++    grep '"type":"assistant"' "$f" | grep '"usage"' | tail -n 1         | jq -r '.message.usage | ((.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0))' 2>/dev/null
++}
++
+ init_claude_session() {
+     if [[ -f "$CLAUDE_SESSION_FILE" ]]; then
+         # Check session age
+@@ -1389,7 +1405,18 @@ init_claude_session() {
+         local session_id
+         session_id=$(read_session_id_file "$CLAUDE_SESSION_FILE")
+         if [[ -n "$session_id" ]]; then
+-            log_status "INFO" "Resuming Claude session: ${session_id:0:20}... (${age_hours}h old)"
++            # Local patch (Scrib 2026-11-29): resume until the session's context passes the handoff
++            # size, then start fresh. Each request re-sends the whole context, a fresh session pays a
++            # fixed orientation cost; measured optimum ~240k (Scrib CONTRIBUTING "How to run work").
++            local ctx
++            ctx=$(session_context_tokens "$session_id")
++            if [[ -n "$ctx" && "$ctx" -ge "${RALPH_HANDOFF_TOKENS:-240000}" ]]; then
++                log_status "INFO" "Session context ${ctx} tokens >= ${RALPH_HANDOFF_TOKENS:-240000}: starting a new session"
++                rm -f "$CLAUDE_SESSION_FILE"
++                echo ""
++                return 0
++            fi
++            log_status "INFO" "Resuming Claude session: ${session_id:0:20}... (${age_hours}h old, context ${ctx:-?} tokens)"
+             echo "$session_id"
+             return 0
+         fi

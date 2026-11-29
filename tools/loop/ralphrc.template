@@ -1,0 +1,18 @@
+# Copy to <worktree>/.ralphrc and set PROJECT_NAME (tools/loop/README.md).
+PROJECT_NAME="scrib-<lane>"
+PROJECT_TYPE="rust"
+CLAUDE_CODE_CMD="claude"
+CLAUDE_MODEL="opus"
+CLAUDE_OUTPUT_FORMAT="json"
+CLAUDE_TIMEOUT_MINUTES=120
+CLAUDE_AUTO_UPDATE=false
+MAX_CALLS_PER_HOUR=20
+# One session carries consecutive rows; the local patch starts a fresh one past RALPH_HANDOFF_TOKENS of context.
+SESSION_CONTINUITY=true
+RALPH_HANDOFF_TOKENS=240000
+TASK_SOURCES="local"
+CB_NO_PROGRESS_THRESHOLD=6
+CB_SAME_ERROR_THRESHOLD=5
+CB_OUTPUT_DECLINE_THRESHOLD=70
+CB_PERMISSION_DENIAL_THRESHOLD=4
+ALLOWED_TOOLS="Read,Write,Edit,Glob,Grep,TodoWrite,WebSearch,WebFetch,Bash(bash bevyrrowind/tools/cargo_turn.sh *),Bash(node tools/tunables-census.mjs *),Bash(cargo tree *),Bash(cargo deny *),Bash(cargo hakari *),Bash(git add *),Bash(git commit *),Bash(git status),Bash(git status *),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git stash *),Bash(grep *),Bash(rg *),Bash(ls *),Bash(head *),Bash(tail *),Bash(wc *),Bash(sed -n *),Bash(find *)"
