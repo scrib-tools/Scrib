@@ -53,13 +53,28 @@ f32, hour: f32 }` (0..1 strengths, game hour) through **hysteresis**: `storm` tu
 below `ai.ambient.storm_off`; `rain` the same with `rain_on` / `rain_off`; `night` is `hour >= dusk_h || hour < dawn_h`
 (edges from the adapter, `AmbientRules::dusk_h` / `dawn_h`). Interiors have no keys (indoors is sheltered).
 
-- **Host inputs (Morrowind adapter, AI27d):** `storm` = the strongest `StormFrame::strength` of `CurrentWeather`
-  (ash storm, blight, blizzard: `mw_weather` sets a storm source for those); `rain` = the strongest `PrecipFrame`
-  intensity whose kind is rain (ash and blight already count as storm). Night edges: `mw_actors::held::DayCycle` (`held.rs`
-  236-250: `Morrowind.ini` `[Weather]` `Sunrise Time`, and `Sunset Time` + `Sunset Duration`; vanilla 6 and 20), the
-  same night the held torches already use, so dusk is not a new guess.
+- **Host inputs (Morrowind adapter, AI27d): blend shares of the adapter's own presets**, not the frame's storm or
+  precipitation terms. `storm` = the summed `PRECIP`-channel weight (`sf_weather::state::PRECIP`) of the Ashstorm,
+  Blight and Blizzard presets in `WorldWeather.0.blend(book, climate, hours)`, weighted by the site's spatial climate
+  weights; `rain` = the same for Rain and Thunderstorm (`mw_weather::WeatherType::preset_id`). Why not the frame (REV,
+  2026-11-29): `StormFrame` exists only for ash and blight (`mw_weather/src/visual.rs` 267: `wind.storm` 1 for those
+  two; the Red Mountain source only in climates with ash or blight chances, `lib.rs` 544), so a blizzard has none; and
+  `PrecipFrame::intensity` depends on `Morrowind.ini` drop counts (Rain 450/650 = 0.69, Snow 750/1500 = 0.5, Blizzard
+  1, `lib.rs` 397-430), so a threshold on it would rank plain snow next to a downpour. A blend share is 0..1, INI-free,
+  and turns on half-way through the transition (`storm_on` 0.5). Plain snow and the clear-sky presets count as neither.
+- **Night edges: the held torches' night.** `mw_actors::held::exterior_dark` (`held.rs` 255): dark from
+  `DayCycle::night_start - 1` to `sunrise`, so `dusk_h` = 19, `dawn_h` = 6 in vanilla. `DayCycle` is only ever
+  `DayCycle::default()` today (`mw_actors_bevy/src/held.rs` 210; no `Morrowind.ini` reader yet, despite its doc): AI27d
+  takes the same value, so torches and lamps light at the same hour and a later INI reader moves both.
 - **One key set per exterior worldspace, from the player's weather site.** Morrowind simulates only the player's region
-  (OpenMW the same). Gap, logged: an actor in another region at tier 0 gets the player's weather.
+  (OpenMW the same). Gap, logged: an actor in another region at tier 0 gets the player's weather. Indoors the
+  `WeatherSite` is empty and `CurrentWeather` keeps the last frame (`sf_weather_bevy/src/lib.rs` 88-108), so the writer
+  remembers the last exterior site's climates and keeps evaluating `WorldWeather` at the clock's hour: a storm that ends
+  while the player shops still ends for the street.
+- **Where the writer lives:** `mw_exterior_bevy` (new `ai_ambient.rs`): it already depends on `sf_weather_bevy`,
+  `sf_ai_bevy` and `mw_walkers_bevy`; `mw_walkers_bevy` has no weather dependency. It adds `mw_weather` and `mw_actors`
+  as direct dependencies (both already in its graph through `mw_game_core` / `mw_walkers_bevy`: no new compile, but a
+  manifest change: deny + hakari).
 - **Edges are events.** A key change is an event the tier-0 store can step, as schedule edges are (ai-schedules.md):
   `night` edges are clock times (stepped exactly by `fast_forward`); weather edges are host events, and a time skip
   applies the keys at the end of the span only (the weather is not replayed inside a wait).
@@ -69,19 +84,34 @@ below `ai.ambient.storm_off`; `rain` the same with `rain_on` / `rain_off`; `nigh
 On a key edge (and on an actor's first serve, and on promotion), each eligible actor gets **one** pick, gates in order:
 
 1. **Shelter**: `storm || rain`, the actor stands in an exterior, `AmbientRules::shelters(actor)` (role: section 4), and
-   it is not already sheltered (feet covered: the host's upward ray, ai.md "Light exposure"). Then the shelter act
-   (section 3).
+   it is not already sheltered: one upward ray from its head at pick time, cast like the light exposure's roof ray
+   (`sf_ai_bevy/src/light.rs` 14-26). The exposure keeps no per-actor roof flag (only the light level, and only for
+   `Perceivable` targets), so the pick casts its own. Tier 0 casts nothing and counts as not covered. Then the shelter
+   act (section 3).
 2. **Lamp round**: the actor is its town's lamplighter (`AmbientRules::lamp_round(actor)` returns its lamps) and the
    `night` key just turned on (dusk) and some of its lamps are out. Then the round (section 5).
 3. Otherwise nothing: the stack serves what it served (the routine, a schedule window).
 
-**Source and rank.** Picks push directives with a new `DirectiveSource::Ambient`, **appended last** to the enum (saved
-stacks keep their encodings; the row runs `test -p sf_save_bevy`). Modern rank: Quest > Script > Memory > Reaction >
-**Ambient** > Schedule > Record (ai.md row 5; ai-schedules.md "Owner Q4": above `Schedule`). So a storm pre-empts a
-commoner's outdoor window, a quest or script order is never pre-empted by weather, and when the storm ends the schedule
-window (or the record wander) serves again by the stack, no restore. Morrowind's `StackPolicy` treats an `Ambient`
-push as a `Schedule` push (cancels nothing, inserted above the topmost `Record` / `Schedule` / `Ambient` entry, below
-scripts and quests; ai-schedules.md "What an adapter must provide").
+**Source and rank.** Picks push directives with a new `DirectiveSource::Ambient`, **appended last** to the enum, so
+old saved stacks decode unchanged (the encoding is the variant index). Modern rank: Quest > Script > Memory > (Reaction,
+not a variant yet: AI19-21) > **Ambient** > Schedule > Record (ai.md row 5; ai-schedules.md "Owner Q4": above
+`Schedule`). So a storm pre-empts a commoner's outdoor window, a quest or script order is never pre-empted by weather,
+and when the storm ends the schedule window (or the record wander) serves again by the stack, no restore.
+
+- **The rank must stop being the declaration order (REV).** `ModernPolicy::rank` is `(spec.source, spec.priority)` on
+  the derived `Ord` (`sf_ai/src/directive.rs` 107-111, 256): appended last, `Ambient` would outrank `Quest`. AI27a
+  adds an explicit `DirectiveSource::modern_rank() -> u8` (Record 0, Schedule 1, Ambient 2, Memory 3, Script 4, Quest 5;
+  Reaction slots in later) and `ModernPolicy::rank` uses it, so declaration order is only the encoding.
+- **The save format moves (REV).** The AI section's goldens trace `DirectiveSource`'s shape, and the legacy v1 and v2
+  shapes trace the live enum (`sf_save_bevy/src/tests_formats.rs` 100-175), so any new variant breaks them. AI27a
+  bumps `AI_VERSION` 3 to 4 (`sf_ai/src/save.rs` 55) and freezes the old enum as `legacy::v3::DirectiveSource` (the
+  v1/v2 legacy types then use it). The migration maps each source 1:1, as `legacy::v2::DirectiveKind` did. A new golden
+  is generated, and `test -p sf_save_bevy` must pass with the old goldens unchanged.
+- **Morrowind's `StackPolicy`** (the game's: `mw_walkers_bevy/src/directives.rs` 99) treats an `Ambient` push as a
+  `Schedule` push: it cancels nothing and is inserted above the topmost `Record` / `Schedule` / `Ambient` entry, below
+  scripts and quests (`mw_ai/src/policy.rs` 139-146 widened by one source; ai-schedules.md "What an adapter must
+  provide"). A schedule window pushed during a storm already lands under the shelter pair, because its rule stops at
+  the topmost `Record` / `Schedule`. A script push still cancels the pair (vanilla `cancelOther`).
 
 **Ending.** The host finishes an actor's `Ambient` shelter directives when both weather keys are off, after a per-actor
 delay `hash(actor) mod ai.shelter.leave_jitter_s` (deterministic; people trickle out, nobody pops out in a wave). A
@@ -96,14 +126,20 @@ choices to weigh (leisure seats, Proposed next); the pick function is the seam i
 
 `ShelterEnv` (host seam) answers, for an actor at a spot, the first that resolves, in this order:
 
-1. **Home**: the actor's `home` anchor (MA8 resolves it) when its route cost (the worldspace graph, as `ai.sendto`
-   plans it, no lock opened) is within `ai.shelter.home_max_s` walk seconds.
+1. **Home**: the actor's `home` anchor (MA8 resolves it; not built yet, so this gate resolves nothing until MA8)
+   when its route cost is within `ai.shelter.home_max_s` walk seconds. The cost is `WorldRoute::cost_s`
+   (`sf_nav/src/world_graph.rs` 304-325: straight-line walks between door fronts at the actor's speed), on the
+   worldspace graph as `ai.sendto` plans it (`mw_walkers_bevy/src/send_to.rs` 52-75, no lock opened, refused doors
+   closed).
 2. **A public interior**: the nearest interior the adapter lists as public (Morrowind: a cell whose occupants include a
    publican, a temple or guild service NPC; refused doors excluded, AI12c) within `ai.shelter.public_max_s`.
 3. **A covered spot outdoors**: up to `ai.shelter.cover_rays` navmesh points sampled on rings around the actor (fixed
    angles, rings `ai.shelter.cover_step_m` apart out to `ai.shelter.cover_search_m`; deterministic), kept where the
    host's upward ray hits geometry within `ai.shelter.roof_max_h_m`; the nearest by path that no other shelterer took
-   (one per `ai.shelter.cover_spacing_m`). Tiers 1-2 only (rays need loaded physics).
+   (one per `ai.shelter.cover_spacing_m`). Tiers 1-2 only (rays need loaded physics). The rays are one batched
+   `sf_controller::GroundProbe::probe` call, as the light exposure casts its roof rays, charged to
+   `max_rays_per_tick`. Not the `sf_ai::RayQueue`: its results come a tick or more late and merge by (observer, kind,
+   subject), and the light exposure avoids it for the same reason (`sf_ai_bevy/src/light.rs` 20-26).
 4. **None**: no push. The actor keeps its routine in the storm (Modern adds no idle; the eye-shield idle is the
    animation lane's).
 
@@ -129,21 +165,29 @@ roles decide). Classic: nobody (`ai.ambient = classic` installs `AmbientRules::N
   package and no shop). Dead, absent or excluded: no round, the lamps stay as they are.
 - **The round.** At the dusk edge, the lamplighter gets one `DirectiveKind::Use(lamp)` per lamp that is out, `Ambient`
   source, ordered nearest-neighbour from where it stands (ties by placement id; deterministic), the nearest on top.
-  Tier 0 already walks `Use(id)` to the placement and arrives on `ActivityRef::Use(id)` (`logical.rs` 169-170).
-- **The act at the lamp (walker host, AI27e).** Walk to the light slot's entrance; at it, send `ActivateCommand` with
-  the light's default verb as the walker's `InteractionUser` (the door pass's pattern) **only while the lamp is still
-  out** (someone else may have lit it); then finish the directive. A refused use (gate, rule) finishes it too. At tier 0
-  the arrival applies the same relight through the shell (no view: the walk was unseen), so a 3 h wait lights the same
-  lamps as playing it out. `LightChanged` carries the lamplighter as culprit; `Relit` merges `Darkened` away
-  (world-reactions.md).
+  Tier 0 already walks `Use(id)` to the placement and arrives on `ActivityRef::Use(id)` (`sf_ai/src/logical.rs`
+  169-170). That activity then holds: there is no arrival hook and nothing finishes it (REV).
+- **The act at the lamp (walker host, AI27e).** Walk to the light slot's entrance. At it, send `ActivateCommand` with
+  **`verb: Some(VERB_RELIGHT)`**, never `None`, as the walker's `InteractionUser` (the door pass's pattern,
+  `door_pass.rs` 342-350). The default verb toggles (`sf_interaction_bevy/src/light.rs` 255-262: lit means snuff), so
+  `None` would put out a lamp someone lit first. An explicit relight on a lit lamp is refused (`LightState::use_verb`:
+  `AlreadyLit`, `sf_interaction/src/light.rs` 100-125), which is "only while out" with no race on the same tick. Then
+  finish the directive (`DirectiveStack::finish`). A refused use (gate, rule, already lit) finishes it too.
+- **Tier 0 (AI27e adds the hook).** A host system in `mw_walkers_bevy` scans tier-0 states whose activity is
+  `Use(lamp)` with an `Ambient` directive on top. It sends the same `ActivateCommand` (validation reads the index and
+  claims, not a body: `sf_interaction_bevy/src/activate.rs` 269-287) and finishes the directive, so a 3 h wait lights
+  the same lamps as playing it out. A lamp whose cell is not loaded is not in the `InteractionIndex`: the directive
+  finishes without a relight. Gap, logged: an unloaded lamp keeps its saved state (writing a placement's saved light
+  state is interaction's, IN19). `LightChanged` carries the lamplighter as culprit at tiers 1-2, `None` at tier 0
+  (no `InteractionUser` entity); `Relit` merges `Darkened` away (world-reactions.md).
 - **Dark by day (owner Q1, parked):** a dawn round that puts the same lamps out, and the lamps' rest state unlit by day.
 
 ## Tunables (`ai.ambient.*`, `ai.shelter.*`; `Gameplay`, scope `Dev`, all Guess)
 
 | Key | Default | Range | Unit | Note |
 |---|---|---|---|---|
-| `ai.ambient.storm_on` / `storm_off` | 0.5 / 0.3 | 0-1 | ratio | storm strength hysteresis |
-| `ai.ambient.rain_on` / `rain_off` | 0.6 / 0.4 | 0-1 | ratio | heavy rain only (KCD, Witcher: rain, not drizzle) |
+| `ai.ambient.storm_on` / `storm_off` | 0.5 / 0.3 | 0-1 | ratio | storm presets' blend share (section 1) |
+| `ai.ambient.rain_on` / `rain_off` | 0.6 / 0.4 | 0-1 | ratio | rain presets' blend share (KCD, Witcher: rain, not snow) |
 | `ai.shelter.home_max_s` | 90 | 10-600 | s | walk time to home worth taking |
 | `ai.shelter.public_max_s` | 60 | 10-600 | s | walk time to a public interior |
 | `ai.shelter.cover_search_m` / `cover_step_m` | 20 / 4 | 4-60 / 1-10 | m | covered-spot rings |
@@ -154,7 +198,8 @@ roles decide). Classic: nobody (`ai.ambient = classic` installs `AmbientRules::N
 | `ai.shelter.leave_jitter_s` | 60 | 0-600 | game s | spread of leaving when the storm ends |
 
 Rays: picks happen on key edges only (a handful a game hour), so at most `cover_rays` per eligible loaded actor per
-edge; they go through the sight ray queue (ai.md "Cost and budget"), never a frame spike.
+edge (plus one "already covered" ray each); one batched probe per tick charged to `max_rays_per_tick` (section 3),
+picks past the tick's ray budget wait for the next tick, never a frame spike.
 
 ## Net, saves, tiers
 
@@ -165,15 +210,32 @@ invariance: the same keys give the same pushes at tiers 0-2 except covered spots
 
 | Row | Deliverable | Crates | Verify |
 |---|---|---|---|
-| AI27a | `sf_ai::ambient` (`AmbientInput`, `AmbientKeys` hysteresis, night edges as times, `AmbientRules` seam with `None`) + `DirectiveSource::Ambient` appended last, rank above `Schedule` | `sf_ai` | exact: hysteresis table, edges over a day; `test -p sf_save_bevy` goldens |
+| AI27a | `sf_ai::ambient` (`AmbientInput`, `AmbientKeys` hysteresis, night edges as times, `AmbientRules` seam with `None`) + `DirectiveSource::Ambient` appended last, explicit `modern_rank` (above `Schedule`, below `Memory`), AI save v4 with `legacy::v3::DirectiveSource` | `sf_ai`, `sf_save_bevy` (golden + legacy shapes) | exact: hysteresis table, edges over a day, `ModernPolicy` order with every source; v3 stack loads as v4 unchanged; `test -p sf_save_bevy` |
 | AI27b | `sf_ai::free_time`: the gated pick, `ShelterEnv` order (home, public, covered, none), the round's nearest-neighbour order, the end with jitter | `sf_ai` | exact picks on a synthetic day (dusk, a 13-15 h storm): stacks per hour; a 3 h `fast_forward` = the same pushes |
 | AI27c | `sf_ai_bevy` shell: `AiAmbient` keys resource (host-written), edge system for tiers 1-2 and the tier-0 hook, `ai.stats` ambient line | `sf_ai_bevy` | headless: a key edge pushes for awake and tier-0 actors, ends after the jitter |
-| AI27d | Morrowind wiring: keys from `CurrentWeather` + INI dusk/dawn, `AmbientRules` (who shelters, public interiors), `MorrowindPolicy` for `Ambient`, covered-spot sampler (upward ray) | `mw_ai`, `mw_walkers_bevy` | headless storm on a flat town; real install: Balmora has eligible NPCs and public interiors with unrefused doors (reachability, PROMPT step 4) |
-| AI27e | Walker host for `Use(light)`: walk to the slot, relight only while out, finish; tier-0 arrival applies it | `mw_walkers_bevy` | headless: two lamps out, one lit by the player first: one activation, both lit, directives done |
+| AI27d | Morrowind wiring: keys from `WorldWeather` preset blend shares + `exterior_dark` edges (writer in `mw_exterior_bevy/src/ai_ambient.rs`), `AmbientRules` (who shelters, public interiors), `MorrowindPolicy` for `Ambient`, covered-spot sampler (batched upward probe) | `mw_ai`, `mw_walkers_bevy`, `mw_exterior_bevy` (new file + deps `mw_weather`, `mw_actors`) | headless storm on a flat town; real install: Balmora has eligible NPCs and public interiors with unrefused doors (reachability, PROMPT step 4) |
+| AI27e | Walker host for `Use(light)`: walk to the slot, explicit `VERB_RELIGHT`, finish; the tier-0 hook (scan `Use(lamp)` activities, same command, finish; unloaded lamp: finish only) | `mw_walkers_bevy` | headless: three lamps, two out, one lit by the player first: both out ones lit, the lit one still lit (refused, not toggled), all three directives done; the same at tier 0 |
 | AI27f | Data: Balmora and Seyda Neen street lamps + one lamplighter each (MA8 pack) | `mw_ai`, data | real install: lamps are registered lights reachable on the navmesh, the lamplighter resolves |
 | AI27g | **PARKED (owner Q1)** dark by day: dawn round + rest state unlit by day | `mw_ai`, `mw_walkers_bevy` | headless day |
 
 The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
+
+## Review (AI27-REV, 2026-11-29, against code at `7a4271dd`)
+
+The fixes are folded into the sections above. Six claims were wrong or incomplete:
+1. Blizzards have no `StormFrame`, and precipitation intensity is INI-scaled. Inputs are now preset blend shares (section 1).
+2. `DayCycle` is never read from the INI, and torches light at 19:00, not 20:00. Edges are now `exterior_dark`'s (section 1).
+3. Appending `Ambient` to a derived-`Ord` enum would rank it above `Quest`. AI27a now adds an explicit rank (section 2).
+4. Any new variant breaks the AI save goldens. AI27a now bumps the AI save to v4 (section 2).
+5. The light's default verb toggles. The lamplighter now sends an explicit `VERB_RELIGHT` (section 5).
+6. A tier-0 `Use` arrival holds forever with no hook. AI27e now adds the hook (section 5).
+
+Smaller corrections: the covered-spot rays use the light exposure's batched probe, not the `RayQueue`; the
+"already sheltered" test casts its own ray; the home gate waits for MA8.
+
+Confirmed as written: `MorrowindPolicy` takes `Ambient` with a one-source widening, `send_to::cell_entry` / `plan` /
+`WorldRoute::cost_s` exist, `ActivateCommand` validation needs no body, and world-reactions lists `Relit` merging
+`Darkened`.
 
 ## Owner question
 
