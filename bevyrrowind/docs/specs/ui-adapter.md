@@ -227,7 +227,8 @@ Treat OpenMW's Lua docs as the API spec:
 
 Owner 2026-11-29: "Our UI is terrible. Icons only appearing on hover, moving around etc. We're far from having a
 parity with OpenMW." Ours vs OpenMW (`C:\ref\openmw` @ 4e718b5, paths under `apps/openmw/`) vs a modern reference
-(Skyrim + SkyUI, Cyberpunk 2077 2.0, BG3 controller UI, Elden Ring; from general knowledge, no URL checked). Fixed
+(Skyrim + SkyUI, Cyberpunk 2077, BG3, Elden Ring; sourced 2026-11-29 from web pages and search results, mostly
+community pages and mod descriptions, no official statements; claims we could not source were removed). Fixed
 the same day (UI-1): icons only on hover (`GridPane::bind` bound cells before their nodes existed), dialogue link
 hover and dead links (BG-47/48), walk-away (BG-49), message-box cursor (BG-46).
 
@@ -242,18 +243,34 @@ hover and dead links (BG-47/48), walk-away (BG-49), message-box cursor (BG-46).
 | Barter | +/- balance (repeat), Max Sale, Offer refusals (`tradewindow.cpp:388-535`) | list panes, stepper, accept/cancel (PUI-SV3 awaiting owner) | check first |
 | Dialogue | link/over/pressed colours, services in the topic list, disposition bar, choices pre-select nothing on pad (`dialogue.cpp:690`) | links fixed (UI-1); action buttons; hover = background, not `color_link_over` | classic look: hover colour, disposition bar |
 | Message boxes | 3 stacked toasts, timed by length; modal boxes pause, cursor only for them (`messagebox.cpp`, `windowmanagerimp.cpp:663`) | toasts + modal; cursor fixed (UI-1) | none known |
-| Windows | movable, resizable, pinnable, places saved (`windowmanagerimp.cpp:1994-2056`) | fixed centred frames | classic look only (modern games don't move windows); DJ-1 wish |
+| Windows | movable, resizable, pinnable, places saved (`windowmanagerimp.cpp:1994-2056`) | fixed centred frames | classic look only; DJ-1 wish |
 | Journal | book, quests active/all, letter index, pad (`journalwindow.cpp`) | same shape | none known |
 
-Modern standards taken (rule 3): icons always drawn and a layout that never reflows on hover (SkyUI fixed columns);
-compare deltas shown without a key (Cyberpunk, Elden Ring); a button legend that follows the last device and the
-cursor hidden while a pad drives (Cyberpunk, BG3); safe default + Esc/B cancel on boxes; world paused in inventory-
-class menus (Skyrim, Witcher 3, Cyberpunk, OpenMW), dialogue keeps running (Skyrim; BG-49 closes on walk-away).
+Modern references that could be sourced (rule 3):
+- Icons and columns: [SkyUI](https://www.nexusmods.com/skyrimspecialedition/mods/12604) lists coloured item-type icons,
+  extra data columns and status icons for equipped, stolen and enchanted items (via a search result; the page itself
+  blocked fetches). Our "no reflow on hover" rule has no modern source; it follows from the UI-1 bug.
+- Compare: Elden Ring shows it only on request, R3 on the equipment screen, with blue numbers for better and red for
+  worse ([Gamepur](https://www.gamepur.com/guides/can-you-compare-armor-stats-in-elden-ring-answered)). Cyberpunk marks
+  a weapon's power comparison with a green or red arrow on the item icon, per a
+  [2020 community guide](https://www.sportsgaming.win/2020/12/cyberpunk-2077-weapons-guide.html).
+- Pad legend: Cyberpunk button prompts follow the last-used input device, shown by community reports of the glyphs
+  flipping when keyboard and pad are both active ([Steam guide](https://steamcommunity.com/sharedfiles/filedetails/?id=3246735746));
+  BG3's Input Mode defaults to Automatic and switches with the UI ([PCGamingWiki](https://www.pcgamingwiki.com/wiki/Baldur's_Gate_3)).
+  Cursor hidden while a pad drives: no source found for either game (a BG3 community mod,
+  [Controller Cursor Auto-Hide](https://www.nexusmods.com/baldursgate3/mods/26951), exists to add it); that part is our own call (BG-46).
+- World pause: Skyrim pauses game time in any open menu ([UESP](https://en.m.uesp.net/wiki/Skyrim:Time)) but not in
+  conversations ([TV Tropes](https://tvtropes.org/pmwiki/pmwiki.php/Main/PauseScumming) via search result); Cyberpunk's
+  menus pause by default, implied by the [Live Transparent Menus](https://www.nexusmods.com/cyberpunk2077/mods/38808) mod
+  that removes the pause. Witcher 3 removed: players report its inventory does not advance in-game time but is "not a
+  pause menu" ([GameFAQs](https://gamefaqs.gamespot.com/boards/702760-the-witcher-3-wild-hunt/72085523)), too unclear to cite.
+  OpenMW pauses every GUI mode (table above).
+- Removed as unsourced: "safe default + Esc/B cancel on boxes" and "modern games don't move windows".
 
 **Build order** (one deliverable + test each, ui-pass session): U-P1 icons + stable rows (done 9656fc30); U-P2 equip /
 unequip by Use and click, equipped frame themed (built 2026-11-29, UI-2; the avatar holds the equipped weapon, worn
 armour/clothing don't change the body's look yet); U-P3 drop to the world; U-P4 world pause in inventory-class menus (built 2026-11-29: inventory, container, journal);
-U-P5 pad: cursor hidden on pad, button legend; U-P6 magic window; U-P7 stats window; U-P8 HUD weapon/spell/effect
+U-P5 pad: cursor hidden on pad (modern reference unsourced), button legend; U-P6 magic window; U-P7 stats window; U-P8 HUD weapon/spell/effect
 icons and enemy health. Then search/sort row, Dispose of Corpse, count shortcuts, classic hover colours.
 
 ## Industry comparison
