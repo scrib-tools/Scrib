@@ -320,3 +320,23 @@ the camera medium on that pool: `mw_environment_bevy` `a_flooded_interior_swims`
 `interior_pool_in_the_query`. Not proven headless: the walk from the marker into the water (distance only), climbing out
 (the collision at the edge), the fog colour, the picture.
 Bad: walking on the water or through it to the canal bed, the view staying clear under, sea-coloured fog indoors.
+
+### WA-22: Water Walking in the water lab (WW-1, WW-2, WL-2; `scene level-water`, `superfargoth/docs/specs/swimming.md` "Water Walking")
+
+Status: awaiting owner (built 2026-11-29, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-water` (the water lab, 12:00 clear; camera `shore` over the
+dry deck looking east at the pool; the one bottom line reads `N: Water Walking OFF`).
+Do: F11 (the player drops onto the deck), N (the line says ON), walk east off the deck onto the water and out to the
+middle; N (OFF) there; swim north under the low roof, N, then swim out from under it.
+Yes/no: (1) with ON you walk on the water off the deck, not into it? (2) N (OFF) on the water: you drop in and swim?
+(3) swimming in open water, N (ON): you are lifted onto the surface at once? (4) under the roof N does not lift you
+(you stay swimming), and once out from under it you are lifted?
+Reachable: `mw_exterior_bevy` `level::water_lab::tests` `the_lab_key_toggles_water_walking` (N lands the game's
+`WaterWalking` on the player's sheet, `StatOwner::Player(HOST_KEY)`, and ends it; the line says ON then OFF) and
+`water_lab_depths` (deck within step_down of the water, floor past the 3.42 m refusal, roof under a standing head and
+over a swimmer's); `a_wet_level_gets_a_pool` (the level is a CPU pool); the walk/lift/drop rule on that pool:
+`mw_environment_bevy` `water_walking_keeps_a_walker_on_the_surface`, `water_walking_lifts_a_swimmer`,
+`water_walking_ends_in_the_water`, `a_blocked_wader_swims`; the real install carries it (`water_walking_is_reachable`,
+`--ignored`: p_water_walking_s). Not proven headless: the full game app's player sheet in a level (the same owner the
+potions use), the step off the deck's edge, the picture. Waves: none here (still water), later at Seyda Neen.
+Bad: sinking with ON, standing in mid-air or jittering on the surface, being pushed into the roof, no change on N.
