@@ -2132,3 +2132,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-29 (owner) Moored boats bobbing parked for a later Sea of Thieves boat pass (with no water inside hulls, boats
   lashed to a dock/platform held still, ropes via later soft-body/cloth physics); moving platforms (IN11) may go ahead in
   parallel. The buoyancy loop stops after WT-5b.
+- 2026-11-29 (owner) Local light shadows: one 2D atlas, one cache rule per face (static layer + live layer while a mover is
+  inside, completeness feedback), owner hysteresis, never-dark fallback; stock cube patches, CW-4 and CW-13a deleted.
+  No VSM, no "nearest 4 redrawn" design. Spec `specs/local-shadows.md`; evidence `docs/reviews/shadow-architecture-2026-11-29.html`.

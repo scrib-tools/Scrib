@@ -1,6 +1,6 @@
 # Shadows
 
-**Current design (shadow reset, 2026-10-21).** Stock Bevy shadows plus vendored Bevy PRs (rule "patch Bevy, don't
+**Local light shadows are being rebuilt as one atlas + one cache rule: [local-shadows.md](local-shadows.md) (spec 2026-11-29); this file stays the sun and history.** **Current design (shadow reset, 2026-10-21).** Stock Bevy shadows plus vendored Bevy PRs (rule "patch Bevy, don't
 inject", DECISIONS 2026-10-21); the far static sun map and the other injected layers are deleted (Reset A2).
 Built and awaiting owner checks (SH-14..SH-19): A1 (contact shadows sun/moon only 0.3 m, GTAO, sun/moon off interior
 views), A2 (lamp maps captured during the door fade; far map and caster cull deleted), B1 (PRs #26149/#26161 in

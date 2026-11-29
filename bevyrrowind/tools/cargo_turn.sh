@@ -237,6 +237,34 @@ while :; do
     if [ "$reason" = busy ]; then sleep 2; else sleep 1; fi
 done
 echo "running $(date +%H:%M:%S)" >> "$ticket"
+
+# Incremental cache cleanup (owner 2026-11-29). rustc keeps an incremental cache per crate per build variant and
+# never ages old ones out; with every worktree x debug/release/check x feature set (and the vendored Bevy crates,
+# which build incrementally as path crates) it reached ~660 GB on 2026-11-11 and filled C: on 2026-11-29. While this
+# ticket holds its lane, no other queued build of that lane runs anywhere, so when the disk holding the targets has
+# less than SCRIB_INCREMENTAL_MIN_FREE_GB free (GB; default 250, Guess: about a day of loop builds), delete the
+# `incremental` folders of every Scrib target of this lane (lane b: scrib, scrib-wt/*; lane c: their -check twins).
+# Cost: one slower rebuild of the workspace crates (dependencies are never incremental). 0 turns it off.
+clean_incremental() {
+    local min="${SCRIB_INCREMENTAL_MIN_FREE_GB:-250}" top real base free d t n=0
+    [ "$min" -gt 0 ] 2>/dev/null || return 0
+    top="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null)" || return 0
+    real="$(readlink -f "$top/target" 2>/dev/null)"
+    { [ -n "$real" ] && [ "$real" != "$(readlink -f "$top")/target" ]; } || return 0 # no junction: not our layout
+    base="$(dirname "$real")"; [ "$(basename "$base")" = scrib-wt ] && base="$(dirname "$base")"
+    free=$(df -k "$base" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }')
+    { [ -n "$free" ] && [ "$free" -lt "$min" ]; } || return 0
+    for d in "$base"/scrib/*/incremental "$base"/scrib-check/*/incremental "$base"/scrib-wt/*/*/incremental; do
+        [ -d "$d" ] || continue
+        t="${d%/*/incremental}"
+        if [ $lane = c ]; then [[ "$t" == *-check ]] || continue; else [[ "$t" == *-check ]] && continue; fi
+        rm -rf "$d" 2>/dev/null # a folder a running test binary still holds may stay: harmless
+        n=$((n + 1))
+    done
+    echo "cargo_turn: ${free} GB free on the target disk (< ${min}): deleted $n incremental cache folders (lane $lane)" >&2
+}
+clean_incremental
+
 [ -n "$check_target" ] && export CARGO_TARGET_DIR="$check_target"
 # Build freeze: while .sessions/BUILD-FREEZE exists, only commands run with SCRIB_BUILD_FREEZE_OK=1 leave the
 # queue (handled above); everyone else waits in line. The file says why.

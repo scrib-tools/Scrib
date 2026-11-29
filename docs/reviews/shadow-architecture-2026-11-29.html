@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shadows: patchwork or system? (2026-11-29)</title>
+<style>
+  :root { --bg:#fbfaf7; --fg:#1d1d1b; --mute:#6b6a65; --line:#e2dfd6; --acc:#8a4b14; --ok:#2f6b3a; --bad:#9b2c2c; --card:#fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#17171a; --fg:#e8e6e1; --mute:#9a988f; --line:#2e2e33; --acc:#e0a060; --ok:#7cc48a; --bad:#e58a8a; --card:#1e1e22; } }
+  body { background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; margin:0; }
+  main { max-width:860px; margin:0 auto; padding:40px 24px 80px; }
+  h1 { font-size:1.9rem; margin:0 0 4px; } .sub { color:var(--mute); margin:0 0 28px; }
+  h2 { font-size:1.25rem; margin:40px 0 10px; padding-top:12px; border-top:1px solid var(--line); }
+  .answer { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--acc); padding:16px 20px; border-radius:6px; }
+  .answer p { margin:6px 0; }
+  table { width:100%; border-collapse:collapse; font-size:0.93rem; margin:10px 0; }
+  th, td { text-align:left; vertical-align:top; padding:7px 9px; border-bottom:1px solid var(--line); }
+  th { color:var(--mute); font-weight:600; font-size:0.85rem; }
+  code { font:0.86em ui-monospace, Consolas, monospace; background:rgba(127,127,127,.12); padding:1px 4px; border-radius:3px; }
+  .num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .del { color:var(--bad); font-weight:600; } .keep { color:var(--ok); font-weight:600; }
+  ol li, ul li { margin:5px 0; }
+  .q { background:var(--card); border:1px solid var(--line); padding:12px 18px; border-radius:6px; }
+  .small { color:var(--mute); font-size:0.88rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>Shadows: patchwork or system?</h1>
+<p class="sub">Verdict report, 2026-11-29. Based on two sourced research passes and a check of our code on <code>wt/shadows</code> (acda27be).</p>
+
+<div class="answer">
+<p><strong>Yes, it is a patchwork.</strong> But the core the industry uses is already in our tree, and it is buried under four other mechanisms.</p>
+<p>Recent shipped work for mid-range hardware converges on one pattern: <strong>one persistent shadow atlas with a slot per light</strong>. Each slot has a <strong>static layer</strong>, rendered once, and a <strong>dynamic layer</strong>, redrawn within a budget. A <strong>priority queue</strong> decides which maps render each frame, and slot size follows the light's screen coverage. HypeHype (2025), Doom Eternal, Hitman (2026 analysis) and Warner Bros. Montreal all do this. Our 2D atlas (CW-13b) is this design.</p>
+<p>The mess is everything around it: stock cube shadows carrying 78 patch markers, a cube cache, a batched pass, a ~4,000-line lamp cache full of timers, votes and hand-overs, and 78 switches. <strong>The fix is to subtract:</strong> one design, one cache rule, one allocator, and delete the rest.</p>
+</div>
+
+<h2>1. What we have (measured on <code>wt/shadows</code>)</h2>
+<table>
+<tr><th>Piece</th><th class="num">Lines</th><th>Role</th><th>Verdict</th></tr>
+<tr><td>2D static + live atlas (CW-13b)<br><code>sf_sky/src/shadow_atlas/</code>, <code>sf_sky_bevy/src/shadow_atlas.rs</code></td><td class="num">~2,600</td><td>On by default: up to 48 lamps, 512/256/128 px tiers</td><td class="keep">The core. Keep and simplify.</td></tr>
+<tr><td>Lamp cache<br><code>sf_sky_bevy/src/lamp_cache.rs</code> + <code>sf_sky/src/lamp_cache*</code></td><td class="num">~4,200</td><td>Admission, static/mover split, settle timers, move votes, hand-over, plan writing</td><td>Replace its rules with one cache key per face (§3)</td></tr>
+<tr><td>Shadow budget <code>shadow_budget.rs</code></td><td class="num">824</td><td>Which lamps get shadows</td><td>Becomes the priority queue</td></tr>
+<tr><td>Stock Bevy cube path + our patches (<code>vendor/bevy_pbr/src/render/light.rs</code>)</td><td class="num">78 markers</td><td>Per-face hashing, LRU of 1/frame, moved-light vote, out-of-view skip, face cull</td><td class="del">Drop the patches once every lamp goes through the atlas</td></tr>
+<tr><td>CW-4 cube cache (<code>point_shadow_cache.rs</code>)</td><td class="num">818</td><td>Off by default</td><td class="del">Delete (was already F9 in the fix plan)</td></tr>
+<tr><td>CW-13a batched pass</td><td></td><td>Off by default</td><td class="del">Delete</td></tr>
+<tr><td>F6 <code>sf_shadow_cache_bevy</code></td><td></td><td>Dead</td><td class="keep">Already deleted (c2c4ee9b)</td></tr>
+<tr><td>Sun: Bevy CSM, 3 cascades to 205 m, 2048², <code>cascade_hold.rs</code> (383), <code>sun_gate.rs</code> (348), PCSS patch</td><td></td><td>Cascades already texel-snapped (<code>bevy_light cascade.rs:290-296</code>, <code>cascade_hold.rs:345</code>)</td><td>Keep the cascades. Replace the "hold for N frames" with a static far layer (§3)</td></tr>
+</table>
+<p class="small">About 8,500 lines of our own shadow code, plus 7 shadow-related Bevy patch files and 78 distinct <code>shadow.*</code> switches. The failed check SH-36 is a seam bug: a standing lantern casts no shadow until it is picked up.</p>
+
+<h2>2. What the world does</h2>
+<table>
+<tr><th>Who</th><th>Local lights</th><th>Sun</th><th>Numbers</th></tr>
+<tr><td>HypeHype, SIGGRAPH 2025</td><td>One persistent 16-bit atlas. Static maps update only when the light moves or changes size. Dynamic maps update constantly. A priority queue spreads updates across frames. Shadows are resolved in a deferred pass at 2×2 resolution.</td><td></td><td>Runs on budget phones</td></tr>
+<tr><td>Doom 2016 / Eternal</td><td>One big atlas. The static part is cached and dynamic meshes are redrawn over a copy. A light that moves redraws its whole map. Slot size follows importance and screen area.</td><td></td><td></td></tr>
+<tr><td>Hitman WoA (2026 frame analysis)</td><td>One 14336×9216 atlas holds the sun and the lights. Many lights render once at load. About 8 maps render per frame.</td><td>3 dynamic cascades at 2048², plus a static 4096² far cascade</td><td></td></tr>
+<tr><td>Bo Li, WB Montreal, SIGGRAPH 2019</td><td>Compressed static cache plus a per-texel dynamic mask, with tiled deferred shadows</td><td></td><td class="num">2,507 lights: 0.84 ms, base PS4</td></tr>
+<tr><td>RDR2 (third-party capture)</td><td>Texture arrays in fixed tiers. Static lights use baked cubemaps. Shadows render at runtime only near the player.</td><td>4 × 1024² (medium)</td><td></td></tr>
+<tr><td>Cyberpunk 2077, SIGGRAPH 2021</td><td>A fixed map budget per frame, chosen by visibility and distance, with throttled refresh</td><td>4 per-frame cascades, plus up to 4 distant ones refreshed over several frames</td><td></td></tr>
+</table>
+<p><strong>Why not virtual shadow maps.</strong></p>
+<ul>
+<li>Epic says VSMs are likely not a good fit without Nanite.</li>
+<li>The MegaLights authors keep VSMs to the sun only, because the cost per light breaks a 60 Hz budget.</li>
+<li>A moving sun invalidates every page, and we have a day/night cycle.</li>
+<li>Nobody has published numbers for 4060-class hardware.</li>
+</ul>
+<p><strong>Rockstar.</strong> No Rockstar talk or patent on shadows turned up. GTA V uses 4 cascades in a 1024×4096 texture. GTA VI is only described as "filtered shadows like RDR2" (Digital Foundry, relayed).</p>
+
+<h2>3. The one design</h2>
+<ol>
+<li><strong>Every point and spot light goes through the atlas.</strong> No stock cube path stays alongside it.</li>
+<li><strong>Mobility is tagged when the light spawns.</strong> Town lanterns are static (large slot, rendered once). Carried lanterns and torches are dynamic (small slot, redrawn within the budget).</li>
+<li><strong>One cache key per face</strong>, taken from Makepad's <code>local_shadows.rs</code> (MIT, Rust). A face re-renders only when:
+  <ul>
+  <li>its light moved,</li>
+  <li>its tile moved,</li>
+  <li>the hash of its static casters changed,</li>
+  <li>or a moving caster is inside its frustum now, or was at the last render.</li>
+  </ul>
+  This one rule replaces the settle timers, votes and hand-overs.</li>
+<li><strong>One allocator with hysteresis.</strong> A buddy atlas, with tile size set by importance and screen coverage. A light that doesn't fit falls back to a smaller tile, then to no shadow. It never goes dark.</li>
+<li><strong>One budget:</strong> a priority queue of N maps per frame (HypeHype's approach). That gives one knob per preset.</li>
+<li><strong>Bevy plumbing</strong> modelled on <code>nippongun/DynamicLighting-Bevy</code> (MIT/Apache, Bevy 0.20). It has one driver for all shadow views and per-face dirty tracking against old and new caster bounds. It also re-renders any view drawn before a caster's mesh or pipeline was ready, which is exactly our SH-36 class of bug. It works without touching Bevy's private state.</li>
+<li><strong>Sun:</strong> keep the 3 snapped cascades. Replace the frame hold with a static or slowly refreshed far layer (Hitman), keyed on the sun step plus a change of casters.</li>
+</ol>
+<p><strong>Bevy upstream won't do this for us.</strong> The only caching PR, #26161 (with its prerequisite #26149), was closed unmerged on 2026-10-30. No atlas or virtual-shadow-map work is open, so we build it as a vendored patch in upstream style. Worth checking against our patches: #26598 (a shadow array reallocates and causes a 7× hitch) and #26059 (hidden lights leak 6 shadow views each).</p>
+
+<h2>4. What happens to tonight's F1–F8 (<code>wt/shadows</code>, not merged)</h2>
+<ul>
+<li>Each slice gets reviewed against §3, without being merged as a whole.</li>
+<li>What becomes part of the one design is kept: move detection by position (F2), screen-size tiers (F4), bias in texels (F8).</li>
+<li>Fixes for seams that §3 removes are not carried over. Candidates are F3's door-fade hold and F7's mover redraw of held cascades.</li>
+<li>F9 ("one lamp path, delete CW-4, shrink the stock patches") was already heading this way. It now becomes the main job, not the ninth slice.</li>
+</ul>
+
+<h2>5. Gaps</h2>
+<ul>
+<li>Coverage of HPG, EGSR, I3D and JCGT is weak: the Eurographics library returned 403 and the JCGT index 404. "Nothing found" there is a coverage gap, not proof that nothing exists.</li>
+<li>No public measurements on 4060-class hardware, and no source on how shadow filtering behaves with DLSS jitter.</li>
+<li>The Godot and Wicked clones were deleted when the disk filled, so their line references in the research doc can't be re-checked without a fresh clone.</li>
+<li>Our own shadow cost is still not measured (symptom 5). The rebuild has to start with a GPU timer for each shadow pass.</li>
+</ul>
+
+<h2>6. Wicked Engine</h2>
+<p>It is MIT-licensed and well regarded. For shadows specifically, it re-renders every shadow map and repacks its atlas every frame, scaling everything down until it fits. Lights marked static are baked into lightmaps and skipped. Its sun fits each cascade to a bounding sphere and snaps it to the texel grid, as Bevy's does. That works when the GPU can afford a full redraw, but it doesn't solve our caching problem. It may still be a good reference for other rendering systems.</p>
+
+<h2>7. For the owner</h2>
+<div class="q">
+<ol>
+<li>Lamp shadow quality is on your hard-problems list (H2). Should this rebuild (one atlas, the rest deleted) be taken on here, or go to your own agent?</li>
+<li>Should <code>wt/shadows</code> stay parked until the design spec exists, with its slices then folded in as listed in §4?</li>
+</ol>
+</div>
+
+<h2>Sources</h2>
+<p class="small">
+<code>superfargoth/docs/research/shadows-literature-2026-11-29.md</code> (papers, talks, RAGE; each claim sourced) ·
+<code>superfargoth/docs/research/shadows-ecosystem-2026-11-29.md</code> (Bevy PRs, forks, engine source with file + commit) ·
+<code>superfargoth/docs/research/shadows-sota-2026-11-29.md</code> (earlier pass) ·
+<code>docs/reviews/shadow-audit-2026-11-29.html</code> (what runs) ·
+line counts and patch markers measured on <code>D:\Gamedev\scrib-wt\shadows</code> at acda27be.</p>
+</main>
+</body>
+</html>
