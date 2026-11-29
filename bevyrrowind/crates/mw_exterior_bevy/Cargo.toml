@@ -79,7 +79,6 @@ sf_rockgen.workspace = true
 sf_rockgen_bevy.workspace = true
 sf_save_bevy.workspace = true
 sf_scene_bevy.workspace = true
-sf_shadow_cache_bevy.workspace = true
 # PCSS soft sun shadows (`QualityRender::soft_shadow_size`, shadows F5).
 sf_sky_bevy = { workspace = true, features = ["pcss"] }
 sf_terrain_bevy.workspace = true

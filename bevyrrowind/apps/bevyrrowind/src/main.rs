@@ -811,12 +811,11 @@ impl ViewFlags {
         })
     }
 
-    /// `--rt`, `--dlss`, `--off denoiser`, `--off shadowcache`, `--off movershadows`, `--off cascadeencoders` and `--off cascadehold`.
+    /// `--rt`, `--dlss`, `--off denoiser`, `--off movershadows`, `--off cascadeencoders` and `--off cascadehold`.
     fn render(&self) -> Result<RenderSettings> {
         let off = Off::from_flags(&self.perf.off)?;
         let quality = Quality::resolve(self.quality);
         Ok(RenderSettings::new(self.rt, self.dlss, !off.has(Part::Denoiser), quality)?.with_point_shadows(self.lighting.point_shadows).with_sun_cascades(self.lighting.sun_cascades)
-            .with_shadow_cache(!off.has(Part::ShadowCache))
             .with_mover_shadows(!off.has(Part::MoverShadows))
             // F1 is opt-in (`--env BEVYRROWIND_CASCADE_ENCODERS=1`): no win measured with the far-cascade hold on
             // (ledger perf 2026-11-16, walk 11.42 on vs 11.26 off); `--off cascadeencoders` still forces it off.

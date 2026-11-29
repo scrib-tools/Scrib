@@ -128,7 +128,7 @@ pass/fail gates). `levels/light-lab.ron`, scene `level-light-lab`, suite scenari
   radius 3 m (range 12 m). Differences from game lamps: steady (no flicker), no lamp mesh, no `AttachLight` parent.
 - **Flags:** `--lab-lights N`, `--lab-ring D` (ring of radius D about the room center), `--lab-radius R`,
   `--lab-orbit DEG_S` (all lights orbit the center: carried torches; moving lights defeat the shadow cache). With the
-  existing `--point-shadows N`, `--range`, `--off contactshadows|shadowcache|actors`, `BEVYRROWIND_SHADOW_FILTER`.
+  existing `--point-shadows N`, `--range`, `--off contactshadows|actors`, `BEVYRROWIND_SHADOW_FILTER`.
 - **Sweeps:** `perf sweep` (docs/perf.md "Light lab cost model").
 
 ## Shadow lab (built, shadow fix pass 1.38 F1, 2026-11-29)

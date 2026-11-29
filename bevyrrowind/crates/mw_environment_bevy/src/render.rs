@@ -25,11 +25,6 @@ const ENV_SUN_CASCADES: &str = "BEVYRROWIND_SUN_CASCADES";
 /// and the 360° importance pick with off-screen holders in `sf_sky_bevy`.
 pub const POINT_SHADOWS_DEFAULT: (usize, usize) = (8, 512);
 
-/// Legacy static/mover cubemap cache (`sf_shadow_cache_bevy`): off now that
-/// vendored `bevy_pbr` caches shadow maps per cubemap face in light-relative
-/// coordinates and skips `Prepare` / `Batch` / `Preprocess` for unchanged faces.
-const POINT_SHADOW_CACHE: bool = false;
-
 /// Default for `--dlss` when the flag isn't given (perf suite: `--env BEVYRROWIND_DLSS=quality`).
 const ENV_DLSS: &str = "BEVYRROWIND_DLSS";
 
@@ -67,8 +62,6 @@ pub struct RenderSettings {
     /// Point lights with shadow maps (`--point-shadows`): the `CommandLine` layer of
     /// `shadow.lamp.count` (alias `BEVYRROWIND_POINT_SHADOWS`, set at registration).
     pub point_shadows: Option<usize>,
-    /// Cached point-light shadow maps (`--off shadowcache` turns them off).
-    pub shadow_cache: bool,
     /// Lamp shadow faces redraw the same frame their casters move or deform (SH-20;
     /// `--off movershadows`: the B3 grid + 2-faces-per-frame rule).
     pub mover_shadows: bool,
@@ -122,7 +115,6 @@ impl RenderSettings {
             upscaling,
             denoiser,
             point_shadows: None,
-            shadow_cache: true,
             mover_shadows: true,
             cascade_encoders: true,
             cascade_hold: true,
@@ -172,15 +164,6 @@ impl RenderSettings {
     #[must_use]
     pub fn with_sun_cascades(mut self, cascades: Option<(usize, f32)>) -> Self {
         self.sun_cascades = cascades.or(self.sun_cascades);
-        self
-    }
-
-    /// `--off shadowcache`: the patched Bevy path (superfargoth/vendor, PRs #26149/#26161): a
-    /// shadowed light redraws all six faces whenever a caster it sees moves or deforms, and
-    /// skips them otherwise (shadow reset B1, perf.md: slower than the cache with walkers).
-    #[must_use]
-    pub fn with_shadow_cache(mut self, on: bool) -> Self {
-        self.shadow_cache = on;
         self
     }
 
@@ -237,13 +220,6 @@ impl RenderSettings {
         // ambient) lights diffuse only, as `OpenMW`'s; env maps and lamps keep their specular.
         // Live A/B: `flip ambient_specular`.
         app.insert_resource(bevy_pbr::AmbientLightSpecular(false));
-        // Shadows F6 slice 2: static casters cached per light, movers drawn over the copy.
-        if POINT_SHADOW_CACHE && self.shadow_cache {
-            app.add_plugins(sf_shadow_cache_bevy::ShadowCachePlugin)
-                .insert_resource(sf_shadow_cache_bevy::ShadowCacheSettings { enabled: true, ..Default::default() })
-                .add_observer(movable_characters);
-        }
-
         // CW-4 S3: characters (and what they carry) are movers of the lamp shadow cache.
         app.add_observer(lamp_cache_movers);
         // F3 (BG-73): lamp captures behind the door fade.
@@ -287,13 +263,6 @@ fn lamp_captures_at_black(
 /// the lamps still pending around a place.
 fn captures_at_black(eye: Option<bevy_math::Vec3>, pending: impl Fn(bevy_math::Vec3) -> usize) -> (bool, bool) {
     eye.map_or((false, false), |eye| (true, pending(eye) > 0))
-}
-
-/// Characters (and what hangs off them: held items, attachments) are movers
-/// of the lamp shadow cache: never baked, so an NPC that stops and starts
-/// doesn't recapture the lights around it (a 1-frame loss of actor shadows).
-fn movable_characters(add: On<Add<sf_character_bevy::Character>>, mut commands: Commands) {
-    commands.entity(add.entity).try_insert(sf_shadow_cache_bevy::ShadowMobility::Movable);
 }
 
 /// Characters and what hangs off them (held items, attachments) are always movers of the lamp
@@ -373,7 +342,7 @@ mod tests {
     #[test]
     fn render_settings_make_the_flat_ambient_diffuse_only() {
         let mut app = App::new();
-        let settings = RenderSettings::new(false, Some(Upscaling::Off), true, Quality::Low).expect("settings").with_shadow_cache(false);
+        let settings = RenderSettings::new(false, Some(Upscaling::Off), true, Quality::Low).expect("settings");
         settings.insert(&mut app);
         assert_eq!(app.world().get_resource::<bevy_pbr::AmbientLightSpecular>().map(|a| a.0), Some(false));
     }
@@ -387,7 +356,7 @@ mod tests {
             let mut app = App::new();
             let settings = RenderSettings::new(false, Some(Upscaling::Off), true, Quality::Low)
                 .expect("settings")
-                .with_shadow_cache(false)
+                
                 .with_cascade_encoders(on);
             settings.insert(&mut app);
             assert_eq!(app.world().get_resource::<bevy_pbr::ShadowCascadeEncoders>().map(|e| e.0), Some(on));
@@ -405,7 +374,7 @@ mod tests {
     fn tunable_app(env: &[(&str, &str)]) -> App {
         let mut app = App::new();
         app.add_plugins(sf_tunables_bevy::TunablesPlugin).insert_resource(sf_tunables_bevy::TunableEnv::from_pairs(env));
-        RenderSettings::new(false, Some(Upscaling::Off), true, Quality::Low).expect("settings").with_shadow_cache(false).insert(&mut app);
+        RenderSettings::new(false, Some(Upscaling::Off), true, Quality::Low).expect("settings").insert(&mut app);
         app.update();
         app
     }
@@ -540,7 +509,7 @@ mod tests {
             let mut app = App::new();
             let settings = RenderSettings::new(false, Some(Upscaling::Off), true, Quality::Low)
                 .expect("settings")
-                .with_shadow_cache(false)
+                
                 .with_cascade_hold(on);
             settings.insert(&mut app);
             let hold = app.world().get_resource::<sf_sky_bevy::SunCascadeHold>().map(|h| h.0).expect("hold settings");

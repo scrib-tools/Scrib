@@ -65,7 +65,6 @@ sf_effects_bevy.workspace = true
 # `ragdoll`: death ragdolls float (`float`, buoyancy BY-7); already on in the app's graph (mw_walkers_bevy).
 sf_physics_bevy = { workspace = true, features = ["ragdoll"] }
 sf_records.workspace = true
-sf_shadow_cache_bevy.workspace = true
 sf_sky_bevy.workspace = true
 sf_terrain_bevy.workspace = true
 # Drowning damage as stat commands (`breath`, SW-8); already in the app's graph.

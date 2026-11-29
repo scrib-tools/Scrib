@@ -206,7 +206,7 @@ const crateName = (file) => file.split("/")[2];
 function system(file) {
   const c = crateName(file);
   const m = [
-    [/^(sf_shadow_cache_bevy|sf_gi)/, "shadows-lights-gi"],
+    [/^(sf_gi)/, "shadows-lights-gi"],
     [/^(sf_world|mw_exterior_bevy|mw_doors_bevy|mw_world)/, "streaming-exterior"],
     [/^(sf_scene|sf_lod|sf_render_order_bevy|sf_model)/, "statics-lod-farfield"],
     [/^(sf_anim|sf_character|mw_anim|mw_actors|mw_walkers)/, "animation-characters"],

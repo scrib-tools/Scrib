@@ -2123,3 +2123,4 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-29 (owner): research is sourced, never from a model's memory: every claim cites a source read in that run; an
   unsourced claim is dropped. UX choices (input, prompts, hold vs tap, menus, accessibility) are decided from the
   literature and written in the spec, not asked of the owner (CONTRIBUTING "How we decide" 1, "Questions for the owner").
+- 2026-11-29 (shadow fix F3): `sf_shadow_cache_bevy` deleted (off in the game since 2026-10-21, replaced by `sf_sky_bevy::lamp_cache`; tag `dead/sf_shadow_cache_bevy`); `--off shadowcache` removed; its caster-change message moved to `sf_world_bevy::StaticCastersChanged`, read by the lamp cache.

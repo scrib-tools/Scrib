@@ -739,8 +739,7 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
                 .after(TransformSystems::Propagate)
                 .before(TerrainSystems::Update)
                 .before(sf_sky_bevy::SkySystems::Origin)
-                .before(sf_atmos_bevy::CloudSystems::Drive)
-                .before(sf_shadow_cache_bevy::ShadowCacheSystems),
+                .before(sf_atmos_bevy::CloudSystems::Drive),
         );
 
     // W-SSPR: `--off waterssr` keeps the environment-map-only water reflections (the old look).
@@ -1151,11 +1150,10 @@ fn sync_origin(
     camera: Query<&GlobalTransform, With<ExteriorCamera>>,
     terrain_camera: Query<(&GlobalTransform, &ChildOf), (With<TerrainCamera>, Without<SeaPlaneScaffold>)>,
     mut terrain_origin: ResMut<TerrainOrigin>,
-    (mut sky, mut history, cloud_origin, shadow_shift): (
+    (mut sky, mut history, cloud_origin): (
         ResMut<SkyRenderOptions>,
         ResMut<TemporalHistory>,
         Option<ResMut<sf_atmos_bevy::CloudsOrigin>>,
-        Option<ResMut<sf_shadow_cache_bevy::ShadowOriginShift>>,
     ),
     mut sea: Query<&mut GlobalTransform, (With<SeaPlaneScaffold>, Without<ExteriorCamera>)>,
     counters: Option<Res<DiagCounters>>,
@@ -1180,13 +1178,6 @@ fn sync_origin(
     let c = grid.local_floating_origin().cell();
     let origin = WorldPos::new(IVec3::new(c.x, c.y, c.z), Vec3::ZERO);
     if terrain_origin.0 != origin {
-        // big_space moved every render-space position by whole cells: the lamp shadow
-        // cache moves what it remembers along instead of recapturing everything.
-        if let Some(mut shift) = shadow_shift {
-            #[allow(clippy::cast_precision_loss)]
-            let cells = (terrain_origin.0.cell - origin.cell).as_vec3();
-            shift.0 += cells * sf_coords::GRID_CELL;
-        }
         // FLICKER-1 (ST-2): the terrain, impostors and GPU-batched statics pair this frame's
         // positions with last frame's view: the camera's `OriginRebase` moves their previous
         // positions into last frame's render space, so temporal history (TAA/DLSS) is kept.

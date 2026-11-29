@@ -19,7 +19,7 @@ a console and BRP for agents.
   starts hidden (`mw_devtools_bevy/src/scene_ab.rs`; `mw_game_core/src/scenes.rs` `SceneAb`). The load refuses an `ab` whose
   tunable is unknown, restart-only or whose values don't parse (`scenes.rs` `parse`). Example: `impostor-depth-ab`. Visual-check entries live in `bevyrrowind/docs/visual-checks.md` and `visual-checks/<system>.md`.
 - **`--off` parts**: comma list or env `BEVYRROWIND_OFF`; enum `Part` in `mw_game_core/src/perf.rs:11` (terrain, near,
-  far, sky, envmap, shadows, lights, particles, nif, farfield, ssao, bloom, gi, shadowcache, clouds, actors, walkers,
+  far, sky, envmap, shadows, lights, particles, nif, farfield, ssao, bloom, gi, clouds, actors, walkers,
   physics, fog, froxels, ...). Decided at startup; `apply_off` (`mw_devtools_bevy/src/perf.rs:259`) drops spawners.
   Cheap ones also flip live (below). Presets: Low to Ultra.
 - **Perf suite** (`apps/bevyrrowind/src/perf/cli.rs`): `perf list | args | sweep | suite | trace | spikes | nsys`.

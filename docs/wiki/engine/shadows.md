@@ -143,12 +143,9 @@ Everything else is unshadowed.
   (2026-11-22; before, every lamp shared the cap and near character shadows lagged). Re-check `shadow_review`
   (2026-11-22): walk 9.79 ms, live occupancy 26 % max, 0 allocation failures, filter radius 0 vs 1 and 16 vs 48
   lamps no measurable difference, stock cubes +0.59 ms.
-- **Legacy lamp cache: not in the game** (`POINT_SHADOW_CACHE = false`, `mw_environment_bevy/src/render.rs:37`, since
-  2026-10-21; `--off shadowcache` is a no-op). As built: `sf_shadow_cache_bevy` (`lib.rs:1`-`:70`, `ShadowCachePlugin` `:209`): per shadowed light a persistent
-  cube array holds the depth of its static casters; Bevy's views draw movers over a restored copy. Captures:
-  `captures_per_frame` 2, `recapture_interval` 2 s, `settle_time` 1 s, 24 slots (`:85`-`:125`). Skinned meshes and
-  `ShadowMobility::Movable` always count as movers (`:401`-`:416`). GPU-culled statics (`NoCpuCulling`) are listed by
-  the cache itself (`add_gpu_culled_casters`). Meshes that cast nothing must carry `NotShadowCaster`.
+- **Legacy lamp cache: deleted** (`sf_shadow_cache_bevy`, off since 2026-10-21; removed 2026-11-29 in F3, tag
+  `dead/sf_shadow_cache_bevy`; `--off shadowcache` gone). Its caster-change message lives on as
+  `sf_world_bevy::StaticCastersChanged` (lamp cache, F3).
 - **Mover shadows.** Vendored `ShadowMoverRefresh` redraws faces of close movers per frame within 16 m
   (`vendor/README.md:19`; resource inserted at `mw_environment_bevy/src/render.rs:179`).
 - **Lamp filter.** Point and spot maps use 1-tap 2x2 PCF (vendor "lamp shadow filter", `vendor/README.md:13`); the
@@ -174,10 +171,10 @@ Live tunables (`set <name> <value>` in the console, BRP `sf.tunables/set`, `--se
 `_LAMP_CONTACT`, `_SHADOW_FILTER`, `_SSAO`, `_LAMP_DAY_GATE`, `_POINT_FACE_CULL`, `_LAMP_CACHE`, `_LAMP_BATCHED_PASS`,
 `_LAMP_ATLAS`, `_SUN_SHADOW_GATE`; `--point-shadows N`,
 `--sun-cascades N:M` (and `BEVYRROWIND_SUN_CASCADES`) set the `CommandLine` layer. `--off` parts (`mw_game_core/src/perf.rs:135`):
-`shadows`, `shadowcache`, `lampfilter`, `movershadows`, `farshadows`, `softshadows`, `contactshadows`, `ssao`, `cpuculltag`,
+`shadows`, `lampfilter`, `movershadows`, `farshadows`, `softshadows`, `contactshadows`, `ssao`, `cpuculltag`,
 `cascadehold`, `cascadeencoders` (`softshadows`, `contactshadows`, `ssao` force their tunables at `CommandLine`).
 `BEVYRROWIND_GPU_CULL_STATICS=1` stays env (startup). Console `flip contactshadows` (devtools, older duplicate).
-Gauges: `ShadowCacheStats` (`sf_shadow_cache_bevy/src/lib.rs:147`), `RUST_LOG=bevy_pbr::shadow_refresh=debug`; lamp
+Gauges: `RUST_LOG=bevy_pbr::shadow_refresh=debug`; lamp
 cache `lamp_cache/*` + `lamp_cache/render/*` (`PointShadowCacheStats`); 2D shadow atlas `shadow_atlas/lamps|moving_lamps|
 views|captures|mover_draws|movers|static_tiles|live_tiles|empty_faces|static_occ_pct|live_occ_pct|alloc_failures|resizes`
 (main world, `sf_sky_bevy/src/shadow_atlas.rs`) and `shadow_atlas/render/lamps|views|static_draws|live_indirect|live_direct|
@@ -197,7 +194,7 @@ blits|clears|reallocated` (render world, `PointShadowAtlasStats`).
 - A face being recaptured (tier resize, a static changed) draws no movers until the capture is confirmed, 2-3
   frames (one view per face serves both atlases; open).
 - Four structures track one fact per face (policy `Tile`, `ShadowAtlasManager` rects, `AtlasWritten`, render
-  `AtlasShadowFaceState`), and the CW-4 cube cache and `sf_shadow_cache_bevy` still exist beside the atlas:
+  `AtlasShadowFaceState`), and the CW-4 cube cache still exists beside the atlas:
   cleanup slices proposed in the ledger (2026-11-22).
 - The lamp pick uses the camera position: a third-person orbit can still hand a slot over when more lamps than slots
   are near; with all slots held, a far lamp ahead may have no shadow (SH-25).

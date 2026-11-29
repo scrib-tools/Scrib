@@ -160,7 +160,7 @@ mod tests {
         assert_eq!(Step::new("point-shadows", "4").args, ["--point-shadows", "4"]);
         assert_eq!(Step::new("point-shadows+lab-lights", "16+16").args, ["--point-shadows", "16", "--lab-lights", "16"]);
         assert_eq!(Step::new("off", "none").off, Vec::<String>::new());
-        assert_eq!(Step::new("off", "contactshadows+shadowcache").off, ["contactshadows", "shadowcache"]);
+        assert_eq!(Step::new("off", "contactshadows+bloom").off, ["contactshadows", "bloom"]);
         assert_eq!(Step::new("env:BEVYRROWIND_SHADOW_FILTER", "hardware").envs, [("BEVYRROWIND_SHADOW_FILTER".to_owned(), "hardware".to_owned())]);
         assert!(Step::new("resolution", "960x600").args.is_empty());
         let set = Step::new("set:shadow.lamp.count", "4");

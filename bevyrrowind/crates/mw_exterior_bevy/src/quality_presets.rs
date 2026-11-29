@@ -408,7 +408,6 @@ mod tests {
         app.add_plugins((MinimalPlugins, sf_tunables_bevy::TunablesPlugin)).insert_resource(sf_tunables_bevy::TunableEnv::from_pairs(env));
         mw_environment_bevy::render::RenderSettings::new(false, None, true, quality)
             .expect("settings")
-            .with_shadow_cache(false)
             .insert(&mut app);
         register(&mut app);
         let book = apply(&mut app.world_mut().resource_mut::<Tunables>(), None, quality, off, None);

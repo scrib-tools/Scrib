@@ -22,8 +22,8 @@ the main camera and add passes in its `Core3d` schedule (`sf_water_bevy/src/rend
 - `lamp.face<f>` / `lamp.spot`: point-light cube faces, six per shadowed lamp. `PointShadowBudget` (`sf_sky_bevy/src/shadow_budget.rs:51`)
   caps shadowed lamps (default 8 at 512 px; fade 35-45 m is the builtin mod's `sf.tunable` record `shadow.lamp.fade_m`; per preset
   level `sg.shadows`: 0/0/6/8/12 from Extremely low to Ultra). Face caching is **vendored `bevy_pbr`'s** `skip_unchanged_shadow_views`
-  (`vendor/bevy_pbr/src/lib.rs:410`), not `sf_shadow_cache_bevy`: the game compiles that plugin out with
-  `POINT_SHADOW_CACHE = false` (`render.rs:37, 185`), so its capture/restore views and `ShadowCacheSystems` do not run in the game.
+  (`vendor/bevy_pbr/src/lib.rs:410`) plus the lamp cache (`sf_sky_bevy::lamp_cache`); the old `sf_shadow_cache_bevy` was
+  deleted 2026-11-29 (shadow fix F3).
 - `other` (extra depth views drawn by Bevy's shadow pass through `sf_sky_bevy::sun_view`, `sun_view.rs:1-30`, only on redraw
   frames): rain occlusion map (`sf_precip_bevy/src/occlusion.rs`) and the surface shelter and canopy maps
   (`sf_surface_bevy/src/lib.rs:212-213`).
@@ -33,7 +33,7 @@ the main camera and add passes in its `Core3d` schedule (`sf_water_bevy/src/rend
 
 **Plugins that drive the render** (`exterior.rs`): `DefaultPlugins` (`:287`), `WorldStreamingPlugin` (`:295`), `ScenePlugin`
 (`:299`), `SkyPlugin` (`:360`), `sf_atmos_bevy` clouds and fog (`:441, :478`), `FarFieldPlugin` (`:483`), `TerrainPlugin`
-(`:499`), `sf_water_bevy`, `sf_wind_bevy` (`:429`), `sf_shadow_cache_bevy` (not added, see above), `sf_gi_bevy` (interiors).
+(`:499`), `sf_water_bevy`, `sf_wind_bevy` (`:429`), `sf_gi_bevy` (interiors).
 
 **The perf suite.** `bevyrrowind perf suite <tag> [scenarios] [--repeat N] [--resolution WxH] [--off a,b] [--arg=--scene]
 [--env K=V] [--floor]` (`bevyrrowind/apps/bevyrrowind/src/perf/cli.rs:137`). Scenarios are `SCENARIOS` (`cli.rs:25`): balmora,
@@ -67,9 +67,8 @@ timers above), vendored `bevy_pbr` shadow-view skipping. See `bevy/` pages when 
 
 ## Switches and counters
 
-`--off shadows|lights|shadowcache|movershadows|lampfilter|softshadows|contactshadows|ssao|bloom|gi|envslice|clouds|fog|froxels|
-sky|terrain|particles|actors|walkers|physics|precipocc|surface` (`mw_game_core/src/perf.rs`). `shadowcache` is a no-op for the
-raster path while `POINT_SHADOW_CACHE` is false. Env `BEVYRROWIND_WINDOW`, `BEVYRROWIND_PRESENT`, `BEVYRROWIND_DLSS`;
+`--off shadows|lights|movershadows|lampfilter|softshadows|contactshadows|ssao|bloom|gi|envslice|clouds|fog|froxels|
+sky|terrain|particles|actors|walkers|physics|precipocc|surface` (`mw_game_core/src/perf.rs`). Env `BEVYRROWIND_WINDOW`, `BEVYRROWIND_PRESENT`, `BEVYRROWIND_DLSS`;
 `BEVYRROWIND_POLL_BEFORE_SUBMIT=1` (wgpu `maintain` moves from `encode/submit` to `encode/poll`, meta `poll_before_submit: on`)
 and `BEVYRROWIND_NO_GPU_TIMERS=1` (bench without `RenderDiagnosticsPlugin`: every `render/*/elapsed_gpu|cpu` column empty, meta
 `gpu_timers: off`, DLSS check skipped) (`mw_devtools_bevy/src/perf.rs:166-178, 396-415`; `perf/cli.rs:1034`). Both stay env
