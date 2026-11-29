@@ -147,3 +147,17 @@ strength 0.40)`, sanity shot `shots/p9/hit.png` at the hit; the flinch itself ne
   before; grab a bucket (carry), walk and turn with it: it stays in the hands, no lag or jitter; throw it.
 - No A/B (the old order is gone; headless tests cover drift: mover 7.5e-7 m, action body 1.4e-5 m on a slider).
 - Status: awaiting owner (gameplay-roadmaps-5, 2026-11-25).
+
+### PH-18: Objects bump into the player; props stay still on room entry (fix plan slices 11-12, 2026-11-29)
+- Kind: game location, player mode, default flags. `owner_launch.sh view "Seyda Neen, Census and Excise Office"`
+  (needs the `wt/physics` build). Reach: the office holds loose clutter (`mw_bake` `collision_real_install`
+  `census_office_has_clutter_for_the_capsule_check`); the player's capsule is wired (`mw_walkers_bevy`
+  `action_bodies_get_the_movers_capsule`).
+- Do: walk in through the door; walk into bottles, plates and baskets on the floor; grab a bottle (hold left mouse),
+  look down and walk, drop it at your feet; stand on a basket or sack and grab it; throw a bottle (`V`) at a wall so it bounces back at you; F11 free camera,
+  throw a `V` ball at the player body.
+- Questions: (1) Entering the office, does every prop stay where it was (nothing jumps, rolls or slides)? (2) Walking
+  into a bottle or plate, does it slide ahead of you (light ones at your speed), never fly off? (3) Does a thrown ball
+  or a bounced bottle hit you and bounce off, never pass through you? (4) Carrying a bottle, or a basket you stood on, are
+  you never pushed or sunk into the floor (if you sink: first or third person, view or body)?
+- Status: awaiting owner (physics-pass, 2026-11-29).

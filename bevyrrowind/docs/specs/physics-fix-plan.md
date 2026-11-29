@@ -37,6 +37,8 @@ slices", "Systemic gaps") and [OpenMW research](../research/openmw-physics-2026-
 (`carry_feedback`); arrival spot over a hole loops with a warning; fade gate_max 1.5 s may show the frozen body
 briefly; overlap deeper than step_up (0.45 m) not recovered; doorless link ends ignore `PlayerMode.paused`;
 Balmora insert ms after slice 7 unmeasured (needs `--bench`). 11 waits for the owner.
+**Status 2026-11-29 (physics fix pass, `wt/physics`):** 12 and 11 built (owner check PH-18); PH-H diagnosed (no cause
+in code, below); holes: diagnosis and slice 13 proposal below.
 
 1. **G1 collision-ready covers un-activated cells**: `stream.rs` `collision_loading` + `apply_inserts` item gate
    use `covers(ws, pos, margin, Level::Active)` + no pending static under the item; fix stale doc `stream.rs:224`.
@@ -143,6 +145,58 @@ feed `mw_walkers_bevy::physics::action_capsules`. Tests: `sf_physics_bevy` `caps
 the capsule + impact; walking push moves a 0.5 kg item, every push <= 400 N x dt; held item inside the holder's
 capsule untouched, dropped one stays excluded until clear), `mw_walkers_bevy` `action_bodies_get_the_movers_capsule`.
 
+## PH-H: "carrying pushes the capsule through the floor" (diagnosis 2026-11-29, code read, slice 11 in place)
+
+No code path lets a carried item move the player. The carried body is `HELD`: the movers' ground and wall casts see
+`GROUND_LAYERS` (static, terrain, prop), never `HELD` or `CHARACTER`; the camera's collision reads the same probe;
+the player's capsule is kinematic (the solver cannot push it) and pair-excluded from what it holds; the hand is a
+collision-free kinematic body. Before slice 11 the player had no capsule at all. Leading hypothesis (not reproduced):
+**grabbing what you stand on**. A crate or sack (`PROP`) under the feet is the mover's ground; the grab turns it
+`HELD`, the ground vanishes and the player drops into the floor space it held, while the hand lifts it through the
+player (now: through the player's own capsule, excluded). The pick ray can hit it when looking down. Industry:
+Half-Life 2's grab lets go of an object the player stands on (Source player pickup, against "prop flying").
+Proposed fix slice (after the owner's answer): `Carrier` refuses or drops the body the holder's mover is grounded on
+(`grounded.body`, fed with `CharacterCapsule`). A second, render-only candidate: looking down fast while carrying,
+the item is drawn in holder space against the frame's view and can dip under the floor for a frame before the
+tick catches up. Owner question kept (below), asked in PH-18.
+
+## Holes in the world (diagnosis 2026-11-29; slice 13 proposal)
+
+Slice 5's census (Census Office) found no walkable hole in the *baked* collision, so a hole the player meets is one
+of these runtime or content classes (code read 2026-11-29 plus one headless probe):
+
+1. **Static dropped without a shape, silently.** `sf_physics_bevy/src/stream.rs` `apply_inserts`: a placement whose
+   shape load returns `None` (no `collision.cook` in the profile manifest for that model, a failed cook, bytes that
+   don't decode, or a mesh parry rejects in `StaticShape::new`) is removed from the queue with no log or counter. The
+   census bakes its own products, so it would not see a manifest that lacks one at runtime.
+2. **Streaming while walking.** Only arrival (slices 1-3) and walkers (`covers(.., Level::Active)`) wait for
+   collision; a player walking or running into an active cell whose statics are still queued (0.5 ms insert budget)
+   can step where nothing is inserted yet. The arrival gate checks the feet's surroundings only, so a large interior's
+   far side can still be inserting for a moment. Mostly exteriors.
+3. **Authored collision that doesn't cover the visible floor** (`RootCollisionNode` content): the census's floor-gap
+   column measures it per cell; OpenMW has the same hole (vanilla behaviour), so it is a content fix or a bake rule.
+4. **Back-faced triangles are one-sided for bodies.** `MeshShape` uses `TriMeshFlags::ORIENTED` (`sf_physics/src/
+   shape.rs:20`). Headless probe 2026-11-29: a 0.1 m box dropped on a floor quad wound downward falls through (0.5
+   -> -8.5 m in 1.4 s, then the kill-height recovery), wound upward it rests at 0.1 m; ray, sphere and capsule casts
+   hit both windings, so the **player** stands on it but **items, corpses and thrown things** fall through reversed
+   floors and shelves. The census lists reversed winding (office: ceiling height only).
+5. **Terrain chunks wait for every height sample** (`stream.rs` `missing == 0`): a chunk over partly resident heights
+   is skipped, so bodies fall through there; the player's ground is the analytic `TerrainProbe` and is not affected.
+6. **Scaled statics wait for their scaled copy** (built off-thread): a short window with no collision at that spot.
+7. **Mover leftovers** (slice 10): an overlap deeper than `step_up` (0.45 m) is not recovered.
+
+**What the owner should report** at a hole: the F1 overlay coordinates and the cell; whether the player or an item
+fell; right after arrival or load, or after walking a while; repeatable after a reload or not; and whether `G`
+(collider wireframes, debug build) draws collision at the spot (none: classes 1-2, 6; drawn but fell: 3-4, 7).
+
+**Slice 13 proposal (S3-d, runtime collision completeness; owner go needed):** (a) a `physics/statics_without_shape`
+counter and one log line per model whose placement got no shape (class 1); (b) a headless real-install test over the
+office and a few Seyda Neen and Balmora interiors: the game's shape source answers every `MOVER_SOLID` placement
+whose bake source is not `None` (class 1), and the census floor gap stays under 5 cm on walkable floors (class 3);
+(c) count reversed-winding floor-facing triangles per cell in the census (class 4) and decide orientation per model
+at bake (flip, or build that model two-sided) from the numbers; (d) only if (a)-(c) are clean on the owner's spots:
+the player's streaming gate while walking (class 2), as the walkers' `covers` check.
+
 Tests follow the look-and-feel rule: sanity asserts (doesn't fall through, comes to rest, no NaN); tuned numbers are
 printed `#[ignore = "measurement"]` tests. Owner checks after 1-4 land: PH-4 carry, SV-1 load, a room entry with
 clutter (Census Office), and the floor hole once 5-7 land.
@@ -150,7 +204,7 @@ clutter (Census Office), and the floor hole once 5-7 land.
 ## Open owner questions
 
 - S2 "carrying pushes the capsule through the floor": first or third person, did the view sink or the drawn
-  capsule? (The player has no physics capsule today.)
+  capsule, and were you standing on what you picked up? (Diagnosis "PH-H" above; asked in PH-18.)
 - Exact spot of the Census Office hole (F1 overlay coordinates) if the census doesn't find it.
 - Slice 11: give the player a physics capsule now or in Phase 3? **Answered 2026-11-29: now** (owner: the player must
   collide with objects). Built by the physics fix pass, with slice 12 and the held-object fix.

@@ -74,6 +74,9 @@ engine; no avian. See [Locomotion](locomotion-and-action.md) for the mover that 
 Delirium's ~700 engine numbers come from the no-game fork's stand-in table (`delirium_data::kv::unlock_own`, opened in
 `mw_delirium/src/sim.rs:17`): estimates from Delirium's own source, not GTA IV's, so behaviour differs from upstream. One Delirium
 character asset per process (`nmrs::set`); many agents built from it run at once. PH-12 floor hole and PH-13 drop-on-load are open (see [ledger](../../ledger/physics.md)).
+Static meshes are `ORIENTED` (`sf_physics/src/shape.rs:20`): bodies fall through back-faced (reversed-winding) triangles,
+while every probe hits both sides; a static whose shape fails to load is dropped without a log (`stream.rs`
+`apply_inserts`). Both are in the fix plan's "Holes in the world" (slice 13 proposal).
 The player's capsule (slice 11) has no hit reaction yet: `ImpactOnCharacter` reaches the player's entity, nothing reads it.
 
 ## Specs
