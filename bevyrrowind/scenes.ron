@@ -926,7 +926,7 @@
             cell: "Seyda Neen",
             camera: "-118.5,-4.5,1037.0,-116.0,-2.8,1046.5",
             hour: 12.0,
-            flags: ["--weather", "clear"],
+            flags: ["--weather", "clear", "--quality", "high"],
             description: "Underwater light shafts by the Seyda Neen docks (water-shafts.md U6): free camera 4.5 m under the sea just north of the ship moored there, looking south toward the sun into the hull's shadow; the docks are on the right (west); the Features panel's \"Underwater light shafts\" switch is the live A/B",
             look_for: "beams of sunlight through the water that follow the waves, line up with the caustics on the bed and stop in the hull's and the docks' shadow; looking down and away from the sun, the water no darker than with the switch off",
             checks: ["WA-20"],

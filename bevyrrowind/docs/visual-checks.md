@@ -83,14 +83,11 @@ the index line goes; the entry stays as the repro).
 
 One line per open ID: `ID | status | file | title`. Entries live in [`visual-checks/`](visual-checks/); closed ones in [`archive/visual-checks-closed.md`](archive/visual-checks-closed.md). Add a new entry to the right system file and a line here.
 
-### Awaiting owner (146)
+### Awaiting owner (143)
 
 UI-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | UI fix pass 1: message box cursor, dialogue keyword hover/plain names; `view "Seyda Neen" --open-ui message` (2026-11-29)
 UI-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Inventory: icons at once, equip/take off by click, equipped frame, F draws the equipped dagger; `view "Seyda Neen" --open-ui inventory` (2026-11-29)
 PH-18 | awaiting owner | [physics](visual-checks/physics.md) | objects bump into the player (player capsule, slice 11), props stay still on room entry (slice 12), carry vs own capsule; Census Office, player mode (2026-11-29)
-WA-19 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Caustics on the shallow bed (U5c, U5d): `scene wa-caustics`, docks at noon, from above then 1 m under; again `--weather thunderstorm` and `--hour 18.5`; live toggle Ctrl+F3 Water "Caustics under the water" (2026-11-29)
-WA-20 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Underwater light shafts (U6a-c): `scene wa-shafts`, 4.5 m under by the ship moored at the Seyda Neen docks, noon, clear; toward the sun, down, then the docks; live toggle Ctrl+F3 Water "Underwater light shafts" (2026-11-29)
-WA-21 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Swimming in a flooded interior (IP-1..IP-3): `scene wa-interior-swim`, Vivec Foreign Quarter Underworks from its door's arrival; F11, swim, dive, climb out, stay under (2026-11-29)
 WA-18 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Swimming at the Seyda Neen docks (SW-1..SW-12): `scene wa-seyda-swim`, F11; dive Ctrl / rise Space / let go floats up, breath bar + drowning, climb out at the dock lip, Swift Swim + Water Breathing potions via console (2026-11-28)
 PH-17 | awaiting owner | [physics](visual-checks/physics.md) | movement + carry feel after physics-before-movers reorder (IN11b), Seyda Neen day (2026-11-25)
 WA-17 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Things float on the sea (buoyancy BY-6): `scene wa-seyda-noon`, throw dev balls with V into the sea; they float half under, ride the waves smoothly, drift slowly; A/B `buoyancy.enabled` (2026-11-27)
@@ -259,11 +256,14 @@ GF-1 | partial (2026-11-19 run 2: far fence visible, much darker than the rest f
 CB-3b | partial 2026-11-12 (held guard loop jumps; stamina refills too fast to test the break; regenerate clips) | [combat](visual-checks/combat.md) | Guard (hold right mouse / L1) in third and first person: front hits guarded (no reaction, stamina dip), back hits not, guard break at 0 stamina; body follows the view in first person (scene level-sparring, 2026-11-10)
 PL-7 | partial (owner 2026-11-11 re-test: feet on the ground OK; stop pops a leg back + hip rise, arms point back on slopes, head too tilted; locomotion rethink) | [player-ui](visual-checks/player-ui.md) | Player foot placement on slopes and stairs, K A/B (P-IK1, 2026-11-11)
 
-### Confirmed with follow-up (15)
+### Confirmed with follow-up (18)
 
 WA-22 | confirmed by owner 2026-11-29 (follow-up BG-86 swimmer too high) | [terrain-water](visual-checks/terrain-water.md) | Water Walking in the water lab (WW-1, WW-2, WL-2): `scene level-water`; F11, N, walk off the deck on the water, N to drop in, N while swimming to be lifted, not under the roof (2026-11-29)
 WA-23 | confirmed by owner 2026-11-29 (follow-up BG-86 swimmer too high) | [terrain-water](visual-checks/terrain-water.md) | Wading slows you down (WD-1a, WD-1b, WL-2): `scene level-water`, Water Walking OFF; F11, run down the ramp into the pool until you swim, then back out: gradual slowdown, no jolt at the swim entry (2026-11-29)
 WA-24 | confirmed by owner 2026-11-29 (follow-up BG-87 waterline wonky) | [terrain-water](visual-checks/terrain-water.md) | Particles under the water take its fog (WT-4b, WT-5): `scene level-water-fog`, camera under the pool, Tab A water fog / B air fog on the bubbles; F11, swim to the waterline: the torch above keeps the air look (2026-11-29)
+WA-21 | confirmed by owner 2026-11-29 (follow-ups BG-88 ledges, BG-89 NPC on the water, BG-90 no drowning overlay) | [terrain-water](visual-checks/terrain-water.md) | Swimming in a flooded interior (IP-1..IP-3): `scene wa-interior-swim`, Vivec Foreign Quarter Underworks from its door's arrival; F11, swim, dive, climb out, stay under (2026-11-29)
+WA-20 | confirmed by owner 2026-11-29 (follow-ups BG-91 grain, BG-92 fast caustics, BG-93 no clouds under water; Q4 open) | [terrain-water](visual-checks/terrain-water.md) | Underwater light shafts (U6a-c): `scene wa-shafts`, 4.5 m under by the ship moored at the Seyda Neen docks, noon, clear; toward the sun, down, then the docks; live toggle Ctrl+F3 Water "Underwater light shafts" (2026-11-29)
+WA-19 | confirmed by owner 2026-11-29 (noon, storm subtle, dusk none; follow-up BG-92 too fast) | [terrain-water](visual-checks/terrain-water.md) | Caustics on the shallow bed (U5c, U5d): `scene wa-caustics`, docks at noon, from above then 1 m under; again `--weather thunderstorm` and `--hour 18.5`; live toggle Ctrl+F3 Water "Caustics under the water" (2026-11-29)
 DL-3 | confirmed with follow-up | [rendering](visual-checks/rendering.md) | Ray-traced Census Office with Ray Reconstruction
 WA-2 | confirmed with follow-up | [terrain-water](visual-checks/terrain-water.md) | Shore and region optics, W3
 RO-A | confirmed with follow-up | [rendering](visual-checks/rendering.md) | Translucents cast no shadows; distant lights and rai...
