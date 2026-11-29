@@ -199,9 +199,12 @@ pub struct ResumeRecord { pub speaker: ActorKey, pub player: PlayerId, pub topic
 
 - **Triggers** (game glue, host): combat involving a participant or within `interrupt.combat_radius_m`; damage to
   either; an offence the speaker witnesses or suffers; `Left`: apart past `interrupt.leave_range_m`, dead, gone.
-- **`Left` as built (2026-11-29, BG-49):** modern first: a conversation ends when the player walks out of it (Skyrim,
-  Witcher 3 and Cyberpunk 2077 end or never allow it; `OpenMW` pauses the world in menus instead, so nobody walks:
-  `windowmanagerimp.cpp` + `scripts/omw/ui.lua` @ 4e718b5). `mw_rpg_bevy/src/dialogue/walk_away.rs` closes the window
+- **`Left` as built (2026-11-29, BG-49):** modern first: a conversation ends when the player walks out of it. Sourced
+  references (search results, 2026-11-29): Skyrim lets the player leave at any point and writers can set a "Walk Away"
+  line ([Beyond Skyrim](https://wiki.beyondskyrim.org/wiki/Arcane_University:Dialogue_Systems_for_Writers));
+  Cyberpunk 2077 has no goodbye option, players just walk away ([GameFAQs](https://gamefaqs.gamespot.com/boards/778998-cyberpunk-2077/79190040));
+  Witcher 3: no source found. `OpenMW` pauses the world in menus instead, so nobody walks:
+  `windowmanagerimp.cpp` + `scripts/omw/ui.lua` @ 4e718b5. `mw_rpg_bevy/src/dialogue/walk_away.rs` closes the window
   when player and speaker are farther apart than `dialogue.interrupt.leave_range_m` (`sf_rpg::LEAVE_RANGE_M`, 6 m,
   2-30, Guess) or the speaker is gone; the close settles as Back does. The session-side effect below (DQ-31a) is not
   built yet; this detector stays its `Left` trigger. The speaker holding still while talked to is the AI lane's.
