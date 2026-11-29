@@ -163,6 +163,13 @@ near, and adds a cascade. Expected cost: GPU -0 to -0.2 ms (cascade 0, drawn eve
 0-18.5 m: fewer casters; cascades 1-2, held and drawn every 4th frame, cover 9-43 m and 36-205 m instead of 15.5-55 m
 and 46-205 m, about the same casters), main ~0; not benched. Owner check SH-39 (`level-shadow-lab-sun-near`).
 
+**Verdict and revert (2026-11-29).** Owner, SH-39 at `--quality high`: λ 0.92 "a bit worse than B, especially from
+afar"; no seam or jump. Reverted: High 0.80, Ultra 0.85 (preset data and the `quality_presets.rs` golden); the tunable and
+the SH-39 Tab A/B stay. Reading: 0.92 bought cascade 0 (2.15 -> 1.27 cm) by stretching cascade 1 from 15.5-55 m to
+9-43 m, pushing 43-55 m into cascade 2 (23.6 cm), so the middle distance coarsened.
+Left: a finer near cascade must not coarsen cascade 1. The standard ways to get both are more resolution (a 4096²
+cascade 0, +1.4 ms measured 2026-10-19 for all) or a 4th cascade (the table's alternative), each to measure later.
+
 **Step b (cached far static shadow map, shf3b-d, never on by default): deleted in shadow reset A2 (2026-10-21).**
 
 **Shared sun-view mechanism (intpanic 2026-10-19):** extra sun shadow views (now only the precipitation occlusion map) go through `sf_sky_bevy::sun_view` (`SunViewRequest`, `SunViewSource`, `add_sun_view::<S>`): extract the request, inject its casters as a light subview, spawn the view after `prepare_lights`. Invariant from `bevy_pbr` (`get_shadow_map_visible_entities` panics otherwise): a `LightEntity::Directional` view in `ViewLightEntities` needs the light's `RenderShadowMapVisibleEntities` with its subview key, which Bevy extracts only for a visible light with shadow maps on. The main-world request (PreUpdate) can be stale (the sky turns sun shadows off in Update, e.g. interiors), which panicked the render thread in interiors; `view_allowed` now gates the spawn and the request is dropped (unit test `view_needs_shadows_and_its_entry`).

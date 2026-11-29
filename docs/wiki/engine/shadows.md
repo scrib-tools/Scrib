@@ -14,8 +14,8 @@ Everything else is unshadowed.
   practical split, `cascades.rs:17`), built by the game per preset (`bevyrrowind/crates/mw_exterior_bevy/src/exterior.rs:1298`,
   table at `:1693`: Low 3 cascades/160 m, Medium 3/190, High 3/205, Ultra 4/280; 2 cascades (F2) measured no win with the
   hold, opt-in `--sun-cascades 2:205`; values now in `sg.shadows`, `graphics_presets.ron`). High and Ultra split at
-  λ 0.92 (shadow fix F5): the first cascade ends at 10.9 / 9.4 m, texels 1.27 / 1.12 cm at 2048², 60° (were 18.5 m,
-  2.15 cm at λ 0.8; spec `distant-shadows.md` "Near-camera resolution"). Bevy still fits and texel-snaps each cascade.
+  λ 0.80 / 0.85: the first cascade ends at 18.5 / 14.1 m, texels 2.15 / 1.66 cm at 2048², 60° (F5's 0.92 was reverted
+  after SH-39, worse from afar; spec `distant-shadows.md` "Near-camera resolution"). Bevy still fits and texel-snaps each cascade.
 - **Far-cascade hold (F3, 2026-11-15).** Cascades from index 1 keep last frame's padded fit and map until the camera
   moves 4 m, turns 3°, the sun moves 0.1° or 4 frames pass, or (F7) a skinned, morphed or moved caster can shadow its slice
   (`movers_shadow_slice`, cascades with texels up to `shadow.sun.hold.mover_texel_m` 0.10 m; `shadow.sun.hold.movers`): `hold_far_cascades` after Bevy's cascade build
