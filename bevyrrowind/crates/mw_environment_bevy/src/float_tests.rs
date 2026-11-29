@@ -1,8 +1,8 @@
 //! BY-6: item bodies that wake over the game's water get a floater at the adapter's density (record
 //! weight over the body's volume, not the clamped simulated mass) and float; heavy items sink to the
 //! bed; a placed item that never woke stays where it was; other dynamic bodies (the dev balls) float
-//! at their mass; a worldspace without CPU water gets no floaters. BY-7: a death ragdoll dropped in the lake
-//! floats its torso at the surface and loses its floater with the ragdoll.
+//! at their mass; a worldspace without CPU water gets no floaters. BY-7/BY-7b: a death ragdoll dropped in the lake
+//! sinks to the bed at the default corpse density, settles, and loses its floater with the ragdoll.
 //!
 //! Item shapes are cooked the way the bake cooks items without authored collision
 //! (`sf_physics::cook::fit_render`, the `body.cook` product): a 0.6 m crate, a 24-sided barrel
@@ -344,9 +344,9 @@ fn corpse_app(drop: f32) -> (App, Entity) {
 }
 
 #[test]
-fn a_corpse_dropped_in_deep_water_floats_with_its_torso_at_the_surface() {
+fn a_corpse_dropped_in_deep_water_sinks_and_settles_on_the_bed() {
     let (mut app, body) = corpse_app(0.5);
-    run(&mut app, 10.0);
+    run(&mut app, 120.0);
 
     let f = floater(&app, body).expect("the corpse floats").clone();
     assert!(app.world().get::<CorpseFloater>(body).is_some());
@@ -365,8 +365,17 @@ fn a_corpse_dropped_in_deep_water_floats_with_its_torso_at_the_surface() {
     let torso_y = y(&app, torso);
     let stretch = instance.max_stretch(w);
     let lowest = instance.bodies.iter().map(|&id| y(&app, id)).fold(f64::INFINITY, f64::min);
-    println!("corpse: torso y {torso_y:.3}, lowest bone {lowest:.3}, joint stretch {stretch:.4} m, {} bones", instance.bodies.len());
-    assert!(torso_y.abs() < 0.3, "torso within 0.3 m of the surface: {torso_y}");
+    let highest = instance.bodies.iter().map(|&id| y(&app, id)).fold(f64::NEG_INFINITY, f64::max);
+    let speed = instance.bodies.iter().map(|&id| w.velocity(id).unwrap().0.length()).fold(0.0_f32, f32::max);
+    println!(
+        "corpse: torso y {torso_y:.3}, bones {lowest:.3}..{highest:.3}, fastest {speed:.3} m/s, joint stretch {stretch:.4} m, {} bones",
+        instance.bodies.len()
+    );
+    // Sanity (CONTRIBUTING "Tests"): sank (every bone under the surface, the torso near the 3 m bed),
+    // came to rest, joints held.
+    assert!(highest < 0.0, "every bone under the surface: highest {highest}");
+    assert!(torso_y < f64::from(BED_TOP) + 0.6, "the torso lies on the bed: {torso_y}");
+    assert!(speed < 0.3, "settled: fastest bone {speed} m/s");
     assert!(stretch < 0.05, "joint error {stretch}");
 
     // The ragdoll goes (the corpse is removed): so does its floater.

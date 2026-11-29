@@ -104,7 +104,10 @@ the CPU query has water for (the exterior; interior pools are not in it) gets a 
 density from the record weight (`item_density`: weight x 0.5 kg over the body volume, weightless 400 kg/m3, never the
 0.2-60 kg simulated clamp), other bodies (dev balls `V`) at mass over volume. Items that never woke stay where they were
 placed, even under water. Corpses (BY-7, `attach_corpses`): a death ragdoll (`sf_ragdoll`, not Delirium's) gets one
-`Floater` of all its bones at `mw.buoyancy.corpse_density` (970 kg/m3: torso at the surface), gone with the ragdoll.
+`Floater` of all its bones at `mw.buoyancy.corpse_density` (1050 kg/m3, BY-7b: corpses sink and settle on the bed), gone with the ragdoll.
+Drag uses the velocity a body moved at over the last step (rapier's post-step `linvel` carries ~g dt / 2 of phantom
+sink at rest, which lifted dense bodies), and a floated body sinking faster than `buoyancy.wake_sink_speed_mps` stays
+awake until it rests (BY-7b, `sf_buoyancy_bevy/src/tick.rs` `float`).
 Switch `buoyancy.enabled`. A floating body going into the water writes one `sf_buoyancy_bevy::EnteredWater` (surface
 point, downward speed, real mass; BY-8) for splash sound and VFX, none while it bobs; nothing reads it yet.
 Cost (BY-9, release): 0.10 ms per tick at the full 256-pontoon budget (32 crates on a 12 m/s ocean), 136 us to

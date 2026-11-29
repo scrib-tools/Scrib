@@ -55,7 +55,8 @@ pontoon's XZ minus its centre height, from one `sample_many` per floater:
   the clamped mass changes nothing but collision response.
 - Buoyancy (up, +Y): `F_b = m_i g (rho_w / rho_b) frac`. With `rho_b = m / V` this is `rho_w g V_i frac` (Archimedes);
   bounded at full submersion by construction (UE `MaxBuoyantForce`).
-- Relative velocity: `v_rel = v_point - v_water`, `v_point = v + w x (p - com)` (rapier's world COM), `v_water` =
+- Relative velocity: `v_rel = v_point - v_water`, `v_point = v + w x (p - com)` (rapier's world COM; `v` = the COM's
+  displacement over the last step / dt when that is within `g dt` of rapier's `linvel`, BY-7b), `v_water` =
   the sample's `velocity` (river flow + wave orbital speed, FL-5a). Flow carries floaters through drag.
 - Heave damping, **vertical only** (UE `BuoyancyDamp` damps Z velocity), sized from a damping ratio so every
   pontoon size settles in a few bobs: `omega_i = sqrt(3 g rho_w / (4 rho_b r_i))` (heave frequency with the waterline
@@ -75,8 +76,9 @@ same with one pontoon). A sample of `None` (no water) or a non-finite height giv
 
 **Density** decides: below `rho_w` a body floats, above it sinks with water drag and rests on the bed. Items: the
 adapter's mass rule density (Morrowind clutter 400 kg/m3, `physics-adapter.md:29`; metal heavier per its rules).
-Corpses: `buoyancy.corpse_density` on the adapter side (BY-7), default just under water so torsos ride at the surface
-(research §5.5: living bodies 980-1050, all men of a 1977 study float at full lungs; OpenMW corpses rise).
+Corpses: `buoyancy.corpse_density` on the adapter side (BY-7), default over water so corpses sink and settle on the
+bed (owner 2026-11-29: "corpses should not float", BY-7b; 1050 = top of the living 980-1050, research §5.5); the
+range keeps floating corpses (OpenMW: they rise) one live setting away.
 
 ## Pontoons from a body (no bake)
 
@@ -158,8 +160,10 @@ pub struct FloatBody { pub id: BodyId, pub pontoons: Vec<Pontoon>, pub density: 
   every crest and trough, so left alone it would sleep there and freeze a tick later: thrash. So the floater keeps
   its own `floated` flag per body (set the first tick a force reaches it awake) and, every tick, calls `wake` on each
   `floated` body (awake or asleep) whose water at any pontoon moves faster than `buoyancy.wake_water_speed_mps`
-  (waves, flow); `wake`'s strong reset restarts rapier's timer, so it never sleeps while the water moves. On calm
-  water it sleeps like any body and costs nothing. Placed items that never floated stay asleep where they were
+  (waves, flow); `wake`'s strong reset restarts rapier's timer, so it never sleeps while the water moves. It also
+  wakes an awake `floated` body sinking faster than `buoyancy.wake_sink_speed_mps` (BY-7b): a body just denser than
+  water sinks under rapier's threshold (a 1050 kg/m3 corpse ~4 cm/s, heave damping on its small bones) and would
+  sleep mid-water; on the bed its speed drops and it sleeps. On calm water it sleeps like any body and costs nothing. Placed items that never floated stay asleep where they were
   authored, even under water (Bethesda's placed objects likewise): a sunken chest stays sunk until something touches
   it; once disturbed it floats. This uses `floated`, not the world's `undisturbed`: the world sets `undisturbed` back
   to true whenever a body falls asleep (`world.rs:836`), so it can't tell a chest that never moved from a crate that
@@ -200,9 +204,10 @@ source; kg/m3 and m/s have no `Unit` variant, so they use `Unit::None` with the 
 | `buoyancy.pontoon.max_count` | 8 | 1-8 | Count | Industry (water.md, UE samples use 4-8) |
 | `buoyancy.wake_water_speed_mps` | 0.05 | 0-1 | m/s (None) | Guess |
 | `buoyancy.wake_hold_s` (BY-4) | 1.0 | 0-5 | Seconds | Guess (longer than rapier's 0.5 s sleep time: slow swell crests where the water's speed dips) |
+| `buoyancy.wake_sink_speed_mps` (BY-7b) | 0.005 | 0-0.5 | m/s (None) | Guess (well under the ~4 cm/s of a 1050 kg/m3 corpse; resting bodies are ~0) |
 | `buoyancy.pontoons_max` | 256 | 0-2048 | Count | Guess (water.md 32 x 8) |
 | `buoyancy.budget_hysteresis` | 0.1 | 0-0.5 | Ratio | Guess |
-| `mw.buoyancy.corpse_density` (adapter, BY-7) | 970 | 900-1100 | kg/m3 (None) | Reference (research §5.5, 980-1050 living; just under water so corpses rise, OpenMW) |
+| `mw.buoyancy.corpse_density` (adapter, BY-7, BY-7b) | 1050 | 900-1100 | kg/m3 (None) | Guess (owner 2026-11-29: corpses sink; top of research §5.5's 980-1050 living) |
 
 Consts (maths, not tunables): `g` = `-PhysicsParams::gravity.y` (`body.rs:183`), the drag no-reversal clamps, the
 stability radius bound (`omega dt <= 1`), the 4x4x4 lattice.
@@ -247,6 +252,8 @@ maths. Owner looks register in `bevyrrowind/docs/visual-checks/water.md`.
   read only) get one `Floater` per ragdoll entity at `mw.buoyancy.corpse_density`. Headless test: a ragdoll dropped
   in deep water ends with its torso within 0.3 m of the surface after 10 s, no NaN, joint error < 5 cm. Line added
   to the BY-6 scene.
+- **BY-7b** corpses sink (owner 2026-11-29): `corpse_density` default 1050; BY-7's test becomes: a ragdoll dropped in
+  deep water sinks, every bone under the surface, settles on the bed (fastest bone < 0.3 m/s), no NaN, joint error < 5 cm.
 - **BY-8** `EnteredWater` message: test, a crate dropped from 2 m emits exactly one message with speed within 5 %
   of `sqrt(2 g h)`; none while it bobs.
 - **BY-9** measurement (`#[ignore = "measurement: ..."]`): 32 floaters x 8 pontoons on the twin ocean, us per tick
@@ -297,6 +304,16 @@ maths. Owner looks register in `bevyrrowind/docs/visual-checks/water.md`.
   `sf_physics_bevy/ragdoll` (already on in the app). Delirium's corpses (human deaths, default on) are in its own
   physics and don't float. Test: the fixture biped (75 kg, 16 bones) killed 0.5 m over the lake: torso -0.048 m after
   10 s, stretch 0, all bones finite and over the bed; floater gone with the `Ragdoll`.
+- **BY-7b** (2026-11-29) `CORPSE_DENSITY` default 970 -> 1050 (`Source::Guess`, range 900-1100 kept, live); the
+  Delirium hand-off of Q1 dropped. Two floater fixes it needed (`sf_buoyancy_bevy/src/tick.rs` `float`): (1) drag and
+  the sleep rule use the velocity the body moved at over the last step (COM displacement / dt, `FloatBody::last`),
+  not rapier's post-step `linvel`: rapier integrates gravity in substeps, so a body these pre-step pushes hold at rest
+  reads ~g dt / 2 of downward velocity (-0.078 m/s on the ragdoll) it never moves at, and heave + linear drag on it
+  gave ~10 % g of phantom lift, holding the corpse at the surface (gap > g dt, a teleport or pop, keeps `linvel`);
+  (2) `buoyancy.wake_sink_speed_mps` (0.005) wakes a floated body still sinking (it slept mid-water at -0.66 m).
+  Tests: corpse (120 s) torso -2.86 m on the 3 m bed, fastest bone 0.087 m/s, stretch 0; `slow_sinker_reaches_the_bed_
+  and_sleeps` (1050 kg/m3 0.2 m box: bed, asleep, fastest sink 0.116 m/s); the 400 kg/m3 crate's share 0.388 -> 0.396
+  (nearer the exact 0.40), BY-4 draft 0.3992.
 - **BY-8** (2026-11-27) `EnteredWater { entity, body, point, speed, mass }` (`add_message`, written in `Apply`) for an
   awake body whose `wet` flag goes false -> true: `point` on the surface under the wet pontoons' volume-weighted
   centre, `speed` downward relative to the water from the velocity before the tick's forces, `mass` = density x pontoon
