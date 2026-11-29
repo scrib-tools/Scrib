@@ -91,6 +91,12 @@ primary faction) refuses and confiscates, forever (crime.md "Fences"). Modern (d
 inventory change, lots cool off (`crime.stolen.cool_*`), other merchants refuse hot lots, no offence. No fence in
 Morrowind content; a mod may flag one.
 
+**As built (A1, 2026-11-29):** `mw_crime` `ownership.rs`. `is_owned` = `StandardOwnership` over `OwnerCtx` (`is_lifted`:
+`BNAM` global nonzero); `is_allowed_to_use(&MwUse)` takes the target class (`MwTarget::{Door, Activator, Npc, Object}`),
+tooltip, base id, verdict and sneaking (a mod's sleeping NPC counts as knocked down). `item_taken(&MwTake) -> MwTaken`
+(lot + `MwTheft`); `confiscate_to_chest` keeps lots beyond what is held, as OpenMW (the framework `confiscate` empties
+them); an unowned evidence chest records no lot (OpenMW keys an empty faction). `MwStolenRules::{classic, modern}`, no fences.
+
 ## Offences (A2)
 
 Types: `OT_Theft`, `OT_Assault`, `OT_Murder`, `OT_Trespassing`, `OT_SleepingInOwnedBed`, `OT_Pickpocket`

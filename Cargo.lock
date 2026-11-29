@@ -5242,6 +5242,7 @@ dependencies = [
  "mw_records",
  "mw_vfs",
  "mw_world",
+ "sf_coords",
  "sf_crime",
  "sf_ids",
  "sf_records",

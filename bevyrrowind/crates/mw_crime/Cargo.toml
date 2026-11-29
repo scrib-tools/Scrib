@@ -11,6 +11,8 @@ publish = false
 [dependencies]
 # `placement_id`: a CELL ref's placement key.
 mw_world.workspace = true
+# `WorldPos`: where a stolen lot was taken.
+sf_coords.workspace = true
 # The framework types this adapter fills (`Ownership`, `LockState`, `TrapState`, `ObjectLaw`, `LockRules`).
 sf_crime.workspace = true
 # `ActorKey`: an owner NPC's key (its placement).
