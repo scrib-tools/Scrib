@@ -118,6 +118,13 @@ BTreeMap<(RecordId item, OwnerKey), Vec<Lot>> }`, `Lot { count: u32, day: u32 /*
   entry; staying past `grace_s` is trespass. **Possession is evidence** (LW20): a frisk (AI23 suspicion, then search)
   that finds lots files a possession offence and confiscates. Tunables: "Reactions, arrest, jail".
 
+**As built (LW1, 2026-11-29):** `sf_crime/src/ownership.rs` (`StandardOwnership`, `StandardUse` over `ActorTargetState`: dead or fighting
+actors free, knocked-out or sleeping not, never-take always a crime; `UseVerdict::Crime { owner, victim }`) and
+`stolen.rs` (`StolenLedger` with `Taken`, reconcile across owners by day, `Cooling`, `confiscate(held)`, `take_from`;
+`stolen_veto(ledger, lines, held, merchant, fences, VetoPolicy::{VictimOnly, Hot})` -> `StolenRefusal::{Confiscate,
+Refuse}` -> `DealVeto` labelled `crime.stolen.confiscate`/`refuse`, no effects; Hot sells honest copies first;
+`fence_price`). Tunables bind in LW6 (no defaults in the core).
+
 ### Offences as data
 
 ```rust

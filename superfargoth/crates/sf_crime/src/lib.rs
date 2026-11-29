@@ -7,11 +7,29 @@
 //! detection: decision 6). [`StandardDetection`] is the framework's modern default (stance, speed,
 //! light, facing); a game swaps in its own rules (classic ports live in the game's adapter).
 //!
-//! Ownership, offences, locks, traps and settlement follow in later slices.
+//! `LW1` ships ownership ("Ownership": [`OwnerRules`], [`UseRules`] and their `OpenMW`-ported
+//! defaults) and stolen goods (the per-player [`StolenLedger`], [`Cooling`], the services
+//! [`stolen_veto`], [`FenceRules`]).
+//!
+//! Offences, locks, traps and settlement follow in later slices.
 
+mod ownership;
 mod stealth;
+mod stolen;
+#[cfg(test)]
+mod tests_ownership;
+#[cfg(test)]
+mod tests_stolen;
 
+pub use ownership::{
+    ActorTargetState, Owner, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict, StandardOwnership, StandardUse,
+    UseCtx, UseRules, UseVerdict,
+};
 pub use sf_ai::{Stance, StatId, VisibilityFactors};
+pub use stolen::{
+    CONFISCATE_LABEL, Confiscated, Cooling, FenceRules, Lot, MerchantView, NoFences, REFUSE_LABEL, StolenLedger,
+    StolenRefusal, Taken, VetoPolicy, fence_price, stolen_veto,
+};
 pub use stealth::{
     DetectIn, DetectionRules, ObserverView, STAT_VIEW_CAPACITY, Speed, StandardDetection, StandardDetectionConfig,
     StatView, StealthState, TargetView, visibility_from_concealment,
