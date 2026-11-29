@@ -292,6 +292,30 @@ mod tests {
         assert!(!handover(&app), "arm B: the old fade from 0");
     }
 
+    /// SH-44 is reachable: the lantern corner opens with the v2 lamp shadows on Tab, and that
+    /// tunable reaches the v2 host live (local-shadows v2 L3).
+    #[test]
+    fn the_lantern_corner_switches_the_v2_lamp_shadows_live() {
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-lantern-v2\"").expect("scene level-shadow-lab-lantern-v2");
+        let entry = &registry[start..start + registry[start..].find("
+        ),").expect("entry end")];
+        for needle in ["level: \"shadow-lab\"", "camera: \"lantern\"", "hour: 22.0", "set: \"shadow.lamp.v2\"", "a: (value: \"true\"", "SH-44"] {
+            assert!(entry.contains(needle), "level-shadow-lab-lantern-v2 lacks {needle}");
+        }
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin, sf_sky_bevy::PointShadowPlugin));
+        app.update();
+        let v2 = |app: &App| app.world().resource::<sf_sky_bevy::local_shadows::LocalShadowsSettings>().v2;
+        assert!(!v2(&app), "off by default");
+        app.world_mut().write_message(SetTunable::new("shadow.lamp.v2", "true", SetBy::Console));
+        app.update();
+        assert!(v2(&app), "arm A: the v2 host");
+        app.world_mut().write_message(SetTunable::new("shadow.lamp.v2", "false", SetBy::Console));
+        app.update();
+        assert!(!v2(&app), "arm B: the v1 lamp cache");
+    }
+
     /// SH-38 is reachable (F4): the cage corner (a wall, a bar lattice, a second placed light, its
     /// camera), the scene that opens it at night with the screen-tier A/B, and that tunable
     /// reaching the lamp atlas live.

@@ -433,3 +433,16 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   candle cast a candle shadow, and B not? (3) A: are the table top, the bottle and the ground free of speckles or stripes?
   (4) A: does the street light's lantern or the candle throw no stripes of its own model?
 - Status: **owner FAIL 2026-11-29 (all sg.* forced High, exe acda27be): "wildly different shadows between A and B"; close to the candle the shadows disappear in A and B.** Owner screenshots ShareX/Screenshots/2026-11/texel/ (4, 21:29): in A the table and the figure cast one shadow each; in B the same objects also cast a second, larger shadow to the lower right (stair-stepped edges) and the lattice wall has a shadow at its base, both missing in A: A appears to lose a whole lamp's shadows (suspect: the texel-scaled bias grows past the casters on a coarse tile, or the own-fixture exclusion drops casters). Diagnose before any default.
+
+### SH-44: Rebuilt lamp shadows in the lantern corner (local-shadows v2, L3a, built 2026-11-30, off by default)
+- Built: lamp shadows redrawn by one rule (a face redraws only when what it would draw changed, and keeps its last
+  draw until the new one is confirmed), one queue, no timers (spec `superfargoth/docs/specs/local-shadows.md` v2).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-lantern-v2` (synthetic `levels/shadow-lab.ron`,
+  camera `lantern`, 22:00, `--weather clear`). Starts on A (new). `B` carries the lantern 2 m along the wall and puts it
+  down (again: back). Tab: A "new lamp shadows" / B "old lamp shadows". Don't use `I` (opens the inventory, BG-94).
+- Reachable: `mw_exterior_bevy` test `the_lantern_corner_switches_the_v2_lamp_shadows_live`; host tests in
+  `sf_sky_bevy/src/local_shadows_tests.rs` (standing lantern, carry and put down).
+- Questions (A): (1) Before you touch the lantern, do the crate, stool and post cast shadows? (2) While carried, do the
+  shadows follow it? (3) When put down, do they stay on with no fade-out, flash or flicker? (4) Any flashing or shadow
+  missing anywhere else in the corner?
+- Status: awaiting owner.

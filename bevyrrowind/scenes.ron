@@ -1088,6 +1088,17 @@
             ab: (set: "shadow.lamp.cache.settle_handover", a: (value: "true", label: "hand-over"), b: (value: "false", label: "old put-down")),
         ),
         (
+            name: "level-shadow-lab-lantern-v2",
+            level: "shadow-lab",
+            camera: "lantern",
+            hour: 22.0,
+            description: "Lantern corner of the shadow lab at night with the rebuilt lamp shadows (local-shadows v2): a placed street light in front of a wall, two crates, a stool and a post; B carries the lantern 2 m along the wall and puts it down (B again: back); Tab switches new (A) and old (B) lamp shadows live",
+            look_for: "A: the crate, stool and post shadows are there from the start, before the lantern is touched; they follow it while carried and stay on with no fade or flash when put down; B shows the old bugs (no shadow until carried)",
+            flags: ["--weather", "clear"],
+            checks: ["SH-44"],
+            ab: (set: "shadow.lamp.v2", a: (value: "true", label: "new lamp shadows"), b: (value: "false", label: "old lamp shadows")),
+        ),
+        (
             name: "level-shadow-lab-cage",
             level: "shadow-lab",
             camera: "cage",
