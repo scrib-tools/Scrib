@@ -804,6 +804,61 @@ impl Streaming {
         Some(self.place(world, spawners, ws, cell, placement, model))
     }
 
+    /// Takes one live placement out of the loaded `cell` of `ws` (`AI12e1`, ai-adapter.md "Doors
+    /// and followers"), the reverse of [`Self::spawn_into`]: a body that left through a load door.
+    /// The placement's entry leaves the cell's Active list, its class spawner's `deactivate` runs
+    /// once with the cell's [`ActivateCx`] (not discarding: the game keeps the live state it
+    /// writes there), then `entity` (the placement's root, which the caller knows: the runtime
+    /// keeps no id-to-entity map) despawns with its children, and so does the batch it leaves
+    /// empty (a [`Self::spawn_into`] batch). The cell's later deactivation and unload never see
+    /// it again. Returns the entry that left the list (its load-time pose); keeping the overlay
+    /// right (where the placement is now) is the caller's.
+    ///
+    /// Call it like `spawn_into` (exclusive system, outside [`crate::StreamingSystems::Drive`],
+    /// the resource out of the world). Refuses (`None`, nothing changed; retry on a later frame)
+    /// when `cell` is not resident in `ws` or not Active, when a stage of the cell is in flight
+    /// (its work holds a copy of the list), when the list does not hold `id`, when a static scene
+    /// of the cell covers `id`, or when `entity` is not a live entity under the cell's revealed
+    /// `Level::Near` group.
+    #[allow(clippy::too_many_arguments)] // `spawn_into`'s arguments plus the entity
+    pub fn despawn_from(
+        &mut self,
+        world: &mut World,
+        spawners: &PlacementSpawners,
+        ws: &WorldspaceId,
+        cell: IVec3,
+        id: PlacementId,
+        entity: Entity,
+    ) -> Option<IndexedPlacement> {
+        if self.in_flight(ws, cell) {
+            return None;
+        }
+        let key = (ws.clone(), cell);
+        let resident = self.rt.cells.get(&key)?;
+        if resident.groups.values().any(|g| g.covered.contains(&id)) {
+            return None;
+        }
+        let near = resident.groups.get(&Level::Near)?.entity;
+        let index = resident.active.as_ref()?.iter().position(|p| p.placement.id == id)?;
+        let parent = parent_under(world, entity, near)?;
+        let cell_entity = resident.entity;
+        let list = self.rt.cells.get_mut(&key).and_then(|c| c.active.as_mut()).expect("checked above");
+        let placement = Arc::make_mut(list).remove(index);
+        if let Some(s) = spawners.for_class(placement.placement.class) {
+            let cx = ActivateCx { worldspace: ws, cell, cell_entity, discard: false };
+            s.deactivate(world, &cx, &placement);
+        }
+        // An empty batch of its own goes with it; a load batch with other members stays.
+        let lone = parent != near && world.get::<Children>(parent).is_some_and(|c| c.len() == 1);
+        for e in [Some(entity), lone.then_some(parent)].into_iter().flatten() {
+            if let Ok(e) = world.get_entity_mut(e) {
+                e.despawn();
+                self.rt.stats.entities_despawned += 1;
+            }
+        }
+        Some(placement)
+    }
+
     /// The spawn half of [`Self::spawn_into`] and of a queued spawn, once every check passed:
     /// `model` (a user already taken) joins the near group's models (the near unload releases
     /// it with them), the class spawner spawns the placement in a batch under that group, and
@@ -2278,6 +2333,13 @@ impl Ends {
 /// A precombine's members, if every one is among the fetched placements and
 /// untouched by the overlay (precombine.md, phase 1: any moved, removed or
 /// missing member drops the whole precombine; the cell spawns the old way).
+/// The parent of `entity` when it is a placement root of the near group `near`: a direct child of
+/// `near` (a re-homed body) or of one of its batches (a load or [`Streaming::spawn_into`]).
+fn parent_under(world: &World, entity: Entity, near: Entity) -> Option<Entity> {
+    let parent = world.get::<ChildOf>(entity)?.parent();
+    (parent == near || world.get::<ChildOf>(parent).is_some_and(|c| c.parent() == near)).then_some(parent)
+}
+
 /// The cell's own load holds `id`: in its Active list or drawn by its static scene (a spawn
 /// through [`Streaming::spawn_into`] or a queued spawn would make a twin).
 fn holds(cell: &CellRuntime, id: PlacementId) -> bool {

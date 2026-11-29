@@ -49,8 +49,8 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_time::prelude::*;
 use sf_ai::{
-    ExecConfig, ExecContext, ExecGait, ExecOutput, FaceTarget, MoveOperatorIds, NavCommand, OperatorExec, OperatorKind,
-    OperatorStatus, ReactConfig, ReactGoal, ReactInput, ReactState,
+    ExecConfig, ExecContext, ExecGait, ExecOutput, FaceTarget, LinkCross, LinkInput, MoveOperatorIds, NavCommand, OperatorExec,
+    OperatorKind, OperatorStatus, ReactConfig, ReactGoal, ReactInput, ReactState,
 };
 use sf_ai_bevy::{AiActor, AiAwareness, AiEffectivePerception, AiExecSettings, AiPerceptionSettings};
 use sf_controller::LocomotionIntent;
@@ -127,6 +127,9 @@ pub struct Reaction {
     react_rev: Option<u32>,
     /// A stand's intent, restored after the corridor's idle reset.
     held: Option<LocomotionIntent>,
+    /// `AI8j`: [`react`] lent this actor an [`Avoider`] for the reaction's walks (it had none: a
+    /// stationary NPC, a scripted level actor); taken back when the routine gets the actor back.
+    lent_avoider: bool,
     pub stats: ReactionStats,
 }
 
@@ -152,6 +155,11 @@ impl Reaction {
     /// The Curious / Suspicious reaction state.
     pub fn react_state(&self) -> &ReactState {
         &self.react
+    }
+
+    /// Whether the actor walks with an [`Avoider`] the reaction lent it (`AI8j`).
+    pub fn lent_avoider(&self) -> bool {
+        self.lent_avoider
     }
 
     fn preempt(&mut self, pos: WorldPos, yaw: f32) {
@@ -226,6 +234,8 @@ pub(crate) struct OpRunner {
     walking: bool,
     /// An operator of this goal failed.
     failed: bool,
+    /// A `Traverse` of this goal crossed its link (`AI12d`: kept for the caller, [`Self::take_cross`]).
+    crossed: Option<LinkCross>,
 }
 
 /// One [`OpRunner::step`].
@@ -240,6 +250,23 @@ impl OpRunner {
         *self = Self { queue: ops, ..Self::default() };
     }
 
+    /// The link of the running `Traverse`, if one runs: what [`Self::feed_link`] feeds.
+    pub(crate) fn active_link(&self) -> Option<(sf_world::LinkId, sf_nav::LinkSide)> {
+        self.active.as_ref().and_then(OperatorExec::link)
+    }
+
+    /// Feeds the running `Traverse` (none: ignored) its link's state and view for the next step.
+    pub(crate) fn feed_link(&mut self, input: LinkInput) {
+        if let Some(active) = &mut self.active {
+            active.feed_link(input);
+        }
+    }
+
+    /// The link a `Traverse` of this goal crossed, once.
+    pub(crate) fn take_cross(&mut self) -> Option<LinkCross> {
+        self.crossed.take()
+    }
+
     pub(crate) fn step(&mut self, ctx: &ExecContext, cfg: &ExecConfig, ops: MoveOperatorIds) -> RunStep {
         let mut last = None;
         for _ in 0..MAX_TRANSITIONS {
@@ -247,11 +274,7 @@ impl OpRunner {
                 let Some(kind) = self.queue.iter_mut().find_map(Option::take) else {
                     return RunStep::Done { failed: self.failed };
                 };
-                let id = match kind {
-                    OperatorKind::MoveTo { .. } => ops.move_to,
-                    OperatorKind::Face { .. } => ops.face,
-                    OperatorKind::Wait { .. } => ops.wait,
-                };
+                let id = ops.of(&kind);
                 self.walking = id == ops.move_to;
                 self.active = Some(OperatorExec::new(id, kind));
                 self.fresh = true;
@@ -267,6 +290,9 @@ impl OpRunner {
             };
             self.fresh = false;
             let out = active.step(ctx, cfg);
+            if out.cross.is_some() {
+                self.crossed.clone_from(&out.cross);
+            }
             let status = out.operator.map_or(OperatorStatus::Succeeded, |o| o.status);
             if status == OperatorStatus::Running {
                 return RunStep::Running(out);
@@ -301,7 +327,7 @@ pub(crate) fn add(app: &mut App) {
 
 /// Steps every awake reacting actor (module docs): arbitrates the search from its awareness,
 /// pre-empts the routine, runs the search or the return through the corridor, and hands back.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_lines, clippy::type_complexity)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines, clippy::type_complexity)]
 fn react(
     time: Res<Time>,
     exec_settings: Option<Res<AiExecSettings>>,
@@ -309,6 +335,7 @@ fn react(
     meshes: Option<Res<NavMeshes>>,
     mut queries: Option<ResMut<NavQueries>>,
     search_world: SearchWorld,
+    mut commands: Commands,
     mut actors: Query<
         (
             (Entity, &Mover, &ActorSpace, Option<&AiActor>),
@@ -350,6 +377,7 @@ fn react(
             && matches!(mover.loco.mode, MoverMode::Ground)
             && meshes.as_ref().is_some_and(|m| m.0.nearest(&loc, nav.class, DEFAULT_EXTENT, &nav.filter).is_some());
         let mut out = None;
+        let had_avoider = avoider.is_some();
         if on_navmesh {
             let speed = reaction
                 .walk_speed
@@ -421,6 +449,7 @@ fn react(
                 resume_wander(walker.as_deref_mut(), yaw);
             }
         }
+        let walks = out.as_ref().is_some_and(|o| matches!(o.nav, NavCommand::MoveTo { .. }));
         if let Some(out) = out {
             if let Some(w) = walker.as_deref_mut() {
                 // The paused wander's held stand must not overwrite the reaction's intent.
@@ -433,6 +462,19 @@ fn react(
                     .and_then(|c| c.corners().first())
                     .map_or(Vec3::ZERO, |c| pos.delta_f32(c.pos).with_y(0.0).normalize_or_zero());
             }
+        }
+        // AI8j: a reaction's walks avoid the other actors (ORCA, reactive) as a wanderer's do. An
+        // actor without an `Avoider` (on post, scripted) borrows one from its first reaction walk
+        // until the hand-back (kept through the reaction's stands: no churn), so stands on post and
+        // scripted paths stay non-reactive. A `Walker`'s own `Avoider` is never taken.
+        if walks && !had_avoider && !reaction.lent_avoider {
+            commands.entity(entity).try_insert(crate::walkers::walk_avoider(nav.follower.speed));
+            reaction.lent_avoider = true;
+        } else if reaction.lent_avoider && !reaction.owns() {
+            if walker.is_none() {
+                commands.entity(entity).try_remove::<Avoider>();
+            }
+            reaction.lent_avoider = false;
         }
         // AI8f3: a running search holds its target's entry at the Searching floor (taken
         // mutably only on a change, so the meter's change ticks stay meaningful).

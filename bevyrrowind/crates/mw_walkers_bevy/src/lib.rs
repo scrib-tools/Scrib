@@ -24,6 +24,7 @@ pub mod directives;
 pub mod greeting;
 pub mod head_track;
 pub mod in_view;
+pub mod link_cross;
 pub mod light_inputs;
 pub mod logical;
 pub mod nav;

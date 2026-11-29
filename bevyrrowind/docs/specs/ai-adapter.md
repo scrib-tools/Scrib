@@ -392,9 +392,9 @@ a pure swimmer (bodiless: never); tier 0 does not know paralysis (a dormant para
 
 ## Doors and followers
 
-Approach points from the nearest PGRD node in front of each door; `Traverse` opens doors through `OnActivate`
-routing (`mw_doors_bevy`: locked, trapped and scripted doors that never `Activate` stay shut) and closes a door it
-found shut. Load (portal) doors swing ~1 s and auto-close when the passage is clear and no player is near; in-cell
+Approach points from the nearest PGRD node in front of each door. Swing doors open through the activation pipeline
+(`UseSlot(door)`, interaction IN33 + AI14: locked, trapped and scripted doors that never `Activate` stay shut; close
+behind). Load doors are never activated by NPCs: `Traverse` admits by the link's state, set at load (AI12c below). Load (portal) doors swing ~1 s and auto-close when the passage is clear and no player is near; in-cell
 doors keep vanilla behaviour (stay as left). Seamless vs classic is the host world rule `world.doors` (pack default
 classic until seamless M9a passes; seamless research §7). Fade-only links (and every link while seamless is off) are
 crossed only when no player sees either end. Followers walk through; vanilla's follower teleport is the fallback when
@@ -406,6 +406,64 @@ door plane along the arrival yaw, within `mw.nav.door_approach_m` (4 m, Guess); 
 `classic_flags` until `world.doors` exists. `NavDoorStates`: `Locked` for a link with a door reference whose lock level
 is > 0 at load, nothing else (static; runtime locks come with the interaction lane). Vanilla: 1828 links, 0 skipped,
 2803/3656 ends on PGRD, 121 locked; pathgrids + graph 18.8 ms, locks 4.8 ms at load; log `nav: door approach ...`.
+**As built (MA21b, 2026-11-27):** one pathgrid build per load: `mw_walkers_bevy::walkers::shared_pathgrids` returns
+the `Pathgrids` resource or builds, inserts and counts it (`PathgridBuilds`); `walkers::add` builds, `nav_links::add`
+reuses the same `Arc` (builds itself only when the walkers are off). `NavPathGrids` is gone.
+
+**AI12 game side (spec 2026-11-27; framework part: ai.md "Traverse (AI12)").** Vanilla NPCs never take load doors
+(OpenMW @ 5f3aafb `mwclass/door.cpp` 116-123 fails a non-player's teleport-door use "like vanilla"); ours do, out of
+view, as a modern addition. Load doors need no opening, so the NPC never activates one: an NPC use would run the
+door's mwscript `OnActivate` block (OpenMW `RefData::activate` sets the flag whoever uses it, `mwworld/refdata.cpp`
+307-317), and those blocks show message boxes to the player. Admission is decided at load instead. Rows (reviewed
+AI12-R 2026-11-27 against the code and OpenMW @ 5f3aafb, every cited line read):
+
+| Slice | Deliverable | Test |
+|---|---|---|
+| AI12c | `nav_links::locked_doors` becomes `refused_doors` (counts per reason): a load-door reference (either end of a link) is refused when locked (as now), trapped (`tes3` `Reference::trap` set and non-empty) or its `Door::script` names a `Script` whose `text` holds the token `onactivate` (ASCII case-insensitive; a comment match over-refuses, the safe side). OpenMW `openDoors` refuses trapped and locked doors (`aipackage.cpp` 302-308). Log line gains `T trapped, S scripted` | exact on fixture records: plain door absent, locked / trapped / scripted each `Locked`, counts exact; vanilla counts printed by the existing measurement test |
+| AI12d | `drive_directives` `GoTo` whose goal is in another worldspace (today: stands, logged once, `directive_drive.rs:347-350`): `NavWorldGraph::route` (walk speed, `NavDoorStates::state`, `unlock` never, as tier 0's `WorldGraphEnv`) → `leg_operators(&route.legs[0])` into the `GoTo`'s `OpRunner`; `max_range_m` measures to the leg's `depart`, not the goal. The game feeds a running Traverse `seen = true` until AI12e2 (it walks to the door and holds: no cross without a host). A cross is `GoToStep::Crossed`, never `Done` (the directive is not fulfilled). No route: stands as today. Creatures without OpenMW's `canOpenDoors` (Bipedal or Weapon flag, `aipackage.cpp` 45-48, `creature.cpp` 476-479, 657-660) take no links: same-space goals only | headless: exterior → interior goal gives exactly `[MoveTo(depart), Traverse]`, the NPC stands at `depart` holding; a mudcrab with the same goal gets none; a locked-only route gets none; the stack keeps the `GoTo` |
+| AI12e1 | `Streaming::despawn_from(world, ws, cell, id) -> Option<Entity>` in `sf_world_bevy` (exclusive, outside `StreamingSystems::Drive`, as `spawn_into`): the placement leaves the cell's Active list, its class spawner's `deactivate` runs with the cell's `ActivateCx` (not discarding: the game's `ActorPoseHook::deactivate` keeps it in `ResidentActors`' away map), the entity despawns. Refuses as `spawn_into` does (cell not resident, stage in flight, id not listed, static scene covers it) | headless `sf_world_bevy`: a listed placement leaves the list, `deactivate` ran once, entity gone, the cell's unload runs no second `deactivate`; each refusal changes nothing |
+| AI12e2 | host of the crossing: before the runner step, a running Traverse is fed `seen` = any player's gameplay view (`in_view::seen_by_any`, body radius) holds either end, and `NavDoorStates::state`; on `AiLinkCrossed` the body leaves through `despawn_from`, the kept entry moves to `arrive` (`PlacementOverlay::move_to` + the away map, as `bodiless::follow` writes it; the old cell's next fetch spawns no twin) and `AiLogical::demote` stores it there, so an Active arrival cell gets its body through AI10c3c2b1 at an unseen spot | headless, real `Streaming` (as `crossing_wiring_tests.rs`): unloaded interior → no body, tier-0 state at `arrive`, exterior reload no twin; Active arrival → exactly one body after the cross; a seen end → no cross until unseen |
+| AI12f | `PromoteEnv::approaches` on `ViewsEnv` (given `Option<&NavWorldGraph>`): the `depart` points of `WorldGraph::exits_from(at.worldspace)` (each door's front in that space, the reverse crossing's `arrive`) within `mw.ai.promote_door_radius_m` of `at` (m, 5-100, default 30, Guess; game-owned: the `ai.tier.*` `Def`s are `sf_ai_bevy`'s), nearest first. Gap (named): one-way links into the space have no exit there and are left out | headless: seen spot + unseen door front 10 m away → placed there (`EnteredFrom::Approach`); both seen → waits; door 40 m away → waits |
+| AI12g | proof line `ai.links: N crossed, M held seen, K refused` (once a second when non-zero, counters on the `ai.stats` console) | headless counter test on the AI12e2 scenario |
+| AI12h | the owner's way to send an NPC through a door (no content source of a cross-worldspace `GoTo` exists: `AiTravel` stays in the actor's worldspace, `packages.rs` `at(ctx.home.worldspace, ..)`) + owner scene in `visual-checks/ai.md` (status awaiting owner: an NPC sent by console into a Balmora interior leaves out of view, no vanish in view, arrives inside once, no twin) | headless reachability test over the real record db (the verb routes a Balmora NPC to the door) |
+
+**As built (AI12c, 2026-11-27):** `nav_links::refused_doors` -> `RefusedDoors { doors, counts }` (a resource; each
+door counted once under its first `DoorRefusal`: Locked, Trapped, Scripted), `door_states` reads its `doors`; the
+`OnActivate` test uses `mw_world::source::script_tokens`, one lookup per door record. Log `... L locked links (doors K
+locked, T trapped, S scripted)`. Vanilla: 147 links refused (121 by locks alone); doors 129 locked, 2 trapped, 28 scripted.
+
+**As built (AI12d, 2026-11-27):** `directive_drive` `GoToLinks` (graph, doors, traverse tunables) routes a cross-worldspace
+`GoTo` once per walk start (`cross_leg`; a failed route waits `mw.ai.travel.retry_s`, the routine keeping the actor) and
+runs `leg_operators(&legs[0])`; the game's `OpRunner` gained `active_link`/`feed_link`/`take_cross` (a cross is kept past
+the runner's `Done`). `walkers::record_opens_doors` = OpenMW `canOpenDoors` (leveled picks resolved; recipes and unknown
+records open). New stat `goto_crossings`. Tests: `cross_goto_tests.rs` (3).
+
+**As built (AI12e1, 2026-11-27):** `Streaming::despawn_from(world, spawners, ws, cell, id, entity) -> Option<IndexedPlacement>`
+(`sf_world_bevy` stream.rs): the caller passes the body root (the runtime keeps no id-to-entity map; it must sit under the
+cell's near group or one of its batches) and gets back the entry that left the Active list; a batch the body leaves empty
+despawns with it. Refuses also for a Near-only cell (no list). Tests: `tests.rs` `despawn_from_*` (3); the covered-id
+refusal is checked in code, not by a test (needs a scene fixture with an Active cell).
+
+**As built (AI12e2, 2026-11-27):** `directive_drive` feeds a running Traverse `seen` = `logical::seen_at` (the promotion's
+worldspace-filtered view test, now shared) at `depart` or `arrive` with `body_radius_m`, and writes `AiLinkCrossed` on a cross.
+`link_cross::cross_bodies` (exclusive, `FixedUpdate` after the drive) reads it: `despawn_from` (placement from
+`CharacterPlacement`, cell from `BodyCell`), the kept placement (the away map's, else the listed one) `move_to` `arrive` +
+away map, `AiLogical::demote` there. Refusals stay put and re-cross (`LinkCrossStats { moved, unmoved }`). Kept rotation
+unchanged (gap). Tests: `link_cross_tests.rs` (2, real `Streaming`), `cross_goto_tests.rs` seen-hold test.
+
+**As built (AI12f, 2026-11-27):** `ViewsEnv` gains `graph` (`NavWorldGraph.0`) and `door_radius_m`; `approaches(at)` = the
+`depart` of every `exits_from(at.worldspace)` within the radius, nearest first. Tunable `mw.ai.promote_door_radius_m`
+(`logical::PROMOTE_DOOR_RADIUS_M`, `PromoteDoorSettings`, in `walkers::TUNABLES`); both `promote_tier0` and `follow_bodiless`
+pass it. Test: `logical_tests::a_seen_spot_walks_in_through_an_unseen_door_front` (grid navmesh, real `resolve_promotion`).
+
+**As built (AI12g, 2026-11-27):** `sf_ai_bevy::AiLinkStats { crossed, held_seen, refused }` (since start; `ai.stats` prints
+`links: ...` when the game inserts it). The `GoTo` drive counts a hold on its first seen tick (`GoTo::held`, reset when the walk
+restarts or the Traverse ends), a refusal on the tick a `Locked` state reaches the Traverse, a crossing per `AiLinkCrossed`.
+`link_cross::report_links` logs `ai.links: ...` on change, at most 1/s. Test: `cross_goto_tests::link_counters_count_each_hold_refusal_and_crossing_once`.
+The owner scene moved to AI12h: nothing in content sends an NPC into another worldspace yet.
+
+Followers keep vanilla's teleport with the player (`actionteleport.cpp` 82-108: within 800 units, not in combat with
+them, `stayoutside` respected) until AI38/MA9 walk them through; MA9 ports it.
 
 ## Memory (Nemesis-style) for Morrowind
 
@@ -457,6 +515,14 @@ from `CurrentSky` (weather dims it; the renderer's night ambient floor left out)
 off, lifted 0.3 m off the base), carried lights at the carrier's chest. Tunables `mw.ai.light.*` (5). Known: with
 light-only visibility (until crime LW4) pitch dark = unseen by sight; no light spells; dusk drops fast (MA17).
 
+As built (MA17, 2026-11-27): `light_inputs.rs` `twilight_lux`: the sun's term outdoors never reads below the clear-sky
+twilight curve, log-linear in the sun's depth from `mw.ai.light.twilight_horizon_lux` (400 lx at 0°) to
+`mw.ai.light.twilight_civil_lux` (3.4 lx at -6°, end of civil twilight; Schlyter / IES), the horizon value as a floor
+above it, 0 past -18°; cloud cover dims it by the sun's own weather factor (`SkyState` sun over `SkyConfig` sun).
+Scripts switching lights: Morrowind's switch is `Disable`/`Enable`, which leaves/enters R0 through the spawner
+(`OpenMW` `World::disable` removes the object from the scene), so `LightHook` drops the lamp next tick; DQ-7's world
+functions must take that path. `level:` interiors not changed (a greybox reads outdoors).
+
 As built (AI8f2, 2026-11-25): `mw_walkers_bevy/src/search.rs` `Searcher` (required by `Walker`): `arbitrate` picks
 search when the strongest entry is Searching (start at its `LastSeen`; restart only on fresher evidence outside the
 radius, another target, or after give-up), `step` runs `SearchGoal`s through the wander vocabulary's MoveTo/Face
@@ -484,7 +550,12 @@ distance-0 NPCs, scripted level actors): Searching pre-empts the routine and rec
 pre-emption), runs the search, then walks back to the anchor and turns to its yaw, then hands back; a new Searching
 episode can pre-empt the return. Routines read `Reaction::owns` (wander and level scripts pause);
 `apply_reaction_intent` keeps a standing reaction's facing; level path drives run after the corridor. Off the navmesh:
-no reaction. `ReactionStats` preempted / returns / returned / return_failed. Not yet: avoidance for non-wanderers (AI8j).
+no reaction. `ReactionStats` preempted / returns / returned / return_failed.
+
+As built (AI8j, 2026-11-27): a reaction's walks avoid other actors (ORCA, reactive) for every reacting actor. One with
+no `Avoider` (AI_W distance 0, scripted level actor) gets `walkers::walk_avoider` lent on its first reaction `MoveTo` and
+keeps it through the reaction's stands; at the hand-back it is removed (`Reaction::lent_avoider`; a `Walker`'s own
+`Avoider` is never taken), so stands on post and scripted paths stay non-reactive.
 
 As built (AI8h2, 2026-11-25): `Phase::React` in the same layer. `Reaction` keeps a `sf_ai::ReactState` (+ the revision its
 `OpRunner` started with); `ReactState::update` runs every tick for every actor with awareness and a perception setup, even

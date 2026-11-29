@@ -294,11 +294,7 @@ impl Searcher {
                     run.next = second;
                     first.expect("a GoTo or LookAround goal has an operator")
                 };
-                let id = match kind {
-                    OperatorKind::MoveTo { .. } => ops.move_to,
-                    OperatorKind::Face { .. } => ops.face,
-                    OperatorKind::Wait { .. } => ops.wait,
-                };
+                let id = ops.of(&kind);
                 run.walking = id == ops.move_to;
                 run.active = Some(OperatorExec::new(id, kind));
                 run.fresh = true;

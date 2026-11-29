@@ -69,7 +69,7 @@ pub use alloc::{
     AiInView, AiPin, AiTier, DecideCounts, add_alloc_tunables,
 };
 pub use exec::{
-    AiExecPlugin, AiExecSettings, AiExecTick, AiExecutor, AiSystems, EXEC_ARRIVE_DIST_M,
+    AiExecPlugin, AiExecSettings, AiExecTick, AiExecutor, AiLinkCrossed, AiLinkStats, AiSystems, AiTraversing, EXEC_ARRIVE_DIST_M,
     EXEC_FACE_TOLERANCE_RAD, EXEC_PROGRESS_MIN_M, EXEC_STUCK_TIMEOUT_S, add_exec_tunables,
     to_controller_gait,
 };
@@ -103,6 +103,8 @@ mod alloc_tests;
 mod detection_tests;
 #[cfg(test)]
 mod exec_tests;
+#[cfg(test)]
+mod exec_traverse_tests;
 #[cfg(test)]
 mod hearing_tests;
 #[cfg(test)]

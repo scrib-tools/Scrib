@@ -42,11 +42,24 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   MTR compare, bounded backtracking), per-actor `DirectiveStack` with `ModernPolicy` (`directive`), `AiSave` shape for
   the `sf/ai` section (`save`), drives (`drive`: `sf.ai.drive`/`sf.ai.consideration` records, IAUS curves, pure
   `arbitrate` at `drive.rs:614` with momentum, minimum commit and the directive floor), and primitive move executors
-  (`exec`: `MoveTo`, `Wait`, `Face`, `OperatorExec`, `PlanRunner` at `exec.rs:321` with dirty-key MTR replan,
-  `Library::holds` per-step monitoring and `Pause` resume).
+  (`exec`: `MoveTo`, `Wait`, `Face`, `Traverse`, `OperatorExec`, `PlanRunner` at `exec.rs:589` with dirty-key
+  MTR replan, `Library::holds` per-step monitoring and `Pause` resume). `Traverse` (AI12a) crosses one world-graph
+  door link: `leg_operators(leg)` = `[MoveTo(depart), Traverse]`; the host feeds `feed_link(LinkInput { state,
+  seen })` each tick; `Locked` fails `LinkRefused`, seen (or no feed) holds with `Stop`, the first unseen tick sets
+  `ExecOutput::cross` and succeeds. `AiExecPlugin` steps it for `AiExecutor`s (AI12b, below); the game's `GoTo` runs
+  it for a goal in another worldspace (AI12d, `directive_drive.rs` `cross_leg`: first route leg, creatures without
+  Biped/Weapon flag take none), fed `seen` = a player's view (`logical::seen_at`, the promotion's test) holds the
+  body at `depart` or `arrive` (AI12e2): it holds at the door while seen, crosses when unseen and writes
+  `AiLinkCrossed`; the host `link_cross::cross_bodies` (exclusive, after the drive) takes the body off its cell with
+  `Streaming::despawn_from`, moves the kept placement to `arrive` (overlay + away map) and demotes it there, so an
+  Active arrival gets one body through the bodiless spawn, an unloaded one stays tier 0 (`LinkCrossStats`). The drive
+  counts crossings, holds (once each) and refusals in `sf_ai_bevy::AiLinkStats` (AI12g): `ai.stats` `links:` line,
+  proof line `ai.links: N crossed, M held seen, K refused` (`link_cross::report_links`, on change, <= 1/s).
 - **AI shell** (`sf_ai_bevy`): `AiPlugin`, trace store, `AiLibrary` loaded from records, `ai.select`, optional gizmos,
-  and `AiExecPlugin` (`exec.rs:151`: `AiExecutor`, `AiSystems::Execute` in `FixedUpdate` inside
-  `ControllerSystems::Drive` before `NavSystems::Corridor`, tunables `ai.exec.*`).
+  and `AiExecPlugin` (`exec.rs:242`: `AiExecutor`, `AiSystems::Execute` in `FixedUpdate` inside
+  `ControllerSystems::Drive` before `NavSystems::Corridor`, tunables `ai.exec.*`). A running `Traverse` gets an
+  `AiTraversing { link, side, seen }` component (inserted seen, removed when it ends; the host writes `seen`), is fed
+  from it and `NavDoorStates`, and its crossing is written as an `AiLinkCrossed` message (AI12b).
   Added by `mw_walkers_bevy::walkers::add` (`walkers.rs:768`); the `sf/ai` save section
   (`sf_save_bevy/src/sections/mod.rs:285`) is registered by `mw_saves_bevy::register` (MA22a): directive stacks
   and tier-0 logical states (`AiLogical`, with their due instants; section v2, MA22b) save and load.
@@ -58,8 +71,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   or unbaked cells (`PathWalkScaffold` removed in MA3). No combat AI, schedules or following yet.
 - **Perception** (AI8, 2026-11-25; `sf_ai` perception/profile/sight/light/search, `sf_ai_bevy` sight.rs, light.rs,
   hearing.rs): walkers are `AiObserver`s, the player is `Perceivable` (`mw_walkers_bevy/src/sight.rs`); per fixed tick,
-  before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky,
-  interior AMBI, LIGH lamps), sight rays batch under `max_rays_per_tick`, `NoiseEvent`s are heard (AI8c3: tier-2
+  before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky
+  with a twilight floor down to -6° sun (MA17), interior AMBI, LIGH lamps, dropped when their placement leaves R0), sight rays batch under `max_rays_per_tick`, `NoiseEvent`s are heard (AI8c3: tier-2
   listeners by `WorldGraph::path_distance` through doors and into other worldspaces, closed doors + `closed_door_m`,
   `hearing.rs` `PortalPaths`; tier 1 straight line in its space; no `NavWorldGraph`: straight line, same space only). A walker whose strongest entry is Searching stops wandering and searches (`search.rs`: LKP, look,
   widening rings) while the band is held, until the ttl gives up, then decays and wanders again.
@@ -122,7 +135,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `PromoteQueue` holds every actor granted tier 1/2 still tier 0 (pins, then nearest player, then key), tries at most
   `per_tick` a tick, a waiter retried after `retry_s` (skips free, so seen waiters never starve unseen ones);
   `resolve_promotion` places at `position_at(t)` snapped, else back along its route (`backtrack_step_m` up to
-  `backtrack_m`), else `PromoteEnv::approaches`, only where `PlayerViews::unseen`, else waits; a refused `Use` slot
+  `backtrack_m`), else `PromoteEnv::approaches` (the game's: door fronts `exits_from` the spot's worldspace within
+  `mw.ai.promote_door_radius_m`, nearest first, AI12f), only where `PlayerViews::unseen`, else waits; a refused `Use` slot
   claim stands it there. `demote(body, now)` = a fresh `LogicalState`; the allocator alone grants demotion.
   Shell (AI10c1, `sf_ai_bevy/src/logical.rs`; the game's systems above): `AiLogical` holds the states by key, and
   an actor is tier 0 in fact iff stored; its body carries `AiLogicalBody` (`demote_body`). FixedUpdate sets
@@ -146,7 +160,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 - **Worldspace graph** (MA21, 2026-11-26; `mw_exterior_bevy/src/nav_links.rs`, added next to `mw_doors_bevy::add`):
   `NavWorldGraphPlugin` over `DoorLinks`; each link end's approach point is the PGRD node nearest its arrival, in front
   of the door plane and within `mw.nav.door_approach_m` (4 m), else the arrival (vanilla: 77% of 3656 ends from PGRD);
-  classic fade-only flags; links whose door reference has a lock level > 0 read `Locked` (static, from the load).
+  classic fade-only flags; links whose door reference NPCs may not cross read `Locked` (static, from the load;
+  `refused_doors`, AI12c: lock level > 0, a trap set, or a door script with an `OnActivate` block).
+  The pathgrids are the walkers' `Pathgrids`, built once per load (`walkers::shared_pathgrids`, MA21b).
 
 ## Bevy features used
 Resources and console commands only; gizmos behind feature `debug`. No Bevy navmesh crate (surveyed in the spec).
@@ -162,7 +178,7 @@ per worldspace. `ai.select`, `ai.trace`, `ai.tiers`, `ai.stats` and `ai.gizmos` 
 One anchor (the player), humanoid class only, synchronous store reads: portals and the large class wait for
 NV5 ([ledger](../../ledger/nav.md)). Only `AI_W` wander and search run on `sf_ai` so far; packages (`MA2`), drives
 (`MA4`), Classic awareness (`MA5`) are next. No game noise emitters yet (AI8c2); pitch dark hides fully from sight
-(visibility from crime's `DetectionRules` via `AiDetectionRules`, default `StandardDetection`: light, stance, speed, facing; `sf_ai_bevy/src/detection.rs`, LW4b1; the player's sneak mode sets `Stance::Crouched` there, `mw_walkers_bevy/src/visibility.rs`, MA18); Reactions (AI8i, `mw_walkers_bevy/src/reaction.rs`) are a layer over the routine: Searching pre-empts wander, post or level script for any ground actor with a corridor, then the actor walks back to its anchor and facing; Curious turns to face the stimulus and Suspicious walks `ai.perception.react_step_m` (3 m) toward the last-known position, then stands facing it until the band drops (AI8h2). Alerted NPCs do nothing yet. See `docs/ROADMAP.md` 3.9/3.10.
+(visibility from crime's `DetectionRules` via `AiDetectionRules`, default `StandardDetection`: light, stance, speed, facing; `sf_ai_bevy/src/detection.rs`, LW4b1; the player's sneak mode sets `Stance::Crouched` there, `mw_walkers_bevy/src/visibility.rs`, MA18); Reactions (AI8i, `mw_walkers_bevy/src/reaction.rs`) are a layer over the routine: Searching pre-empts wander, post or level script for any ground actor with a corridor, then the actor walks back to its anchor and facing (its walks borrow an ORCA `Avoider` when it has none, returned at the hand-back, AI8j); Curious turns to face the stimulus and Suspicious walks `ai.perception.react_step_m` (3 m) toward the last-known position, then stands facing it until the band drops (AI8h2). Alerted NPCs do nothing yet. See `docs/ROADMAP.md` 3.9/3.10.
 
 ## Specs
 `superfargoth/docs/specs/nav.md`, `ai.md`, `ai-as-built.md`, `orca.md`; `bevyrrowind/docs/specs/ai-adapter.md`,

@@ -344,9 +344,33 @@ fn refresh_terrain(map: Res<TerrainHeightsMap>, mut ground: ResMut<MwGround>) {
 
 // --- Walkers --------------------------------------------------------------------------------
 
-/// The pathgrids of every cell.
-#[derive(Resource)]
-pub(crate) struct Pathgrids(pub(crate) Arc<PathGrids>);
+/// The pathgrids of every cell, built once per load and shared by the walkers and the door
+/// graph's approach points (`mw_exterior_bevy::nav_links`, `MA21b`): [`shared_pathgrids`].
+#[derive(Resource, Clone)]
+pub struct Pathgrids(pub Arc<PathGrids>);
+
+/// How many times [`shared_pathgrids`] built the pathgrids (one per load).
+#[derive(Resource, Default, Debug)]
+pub struct PathgridBuilds(pub u32);
+
+/// The load's [`Pathgrids`]: the resource when one is in `app`, else built from `db`, inserted and
+/// counted in [`PathgridBuilds`].
+pub fn shared_pathgrids(app: &mut App, db: &RecordDb) -> Arc<PathGrids> {
+    if let Some(grids) = app.world().get_resource::<Pathgrids>() {
+        return grids.0.clone();
+    }
+    let started = std::time::Instant::now();
+    let grids = Arc::new(PathGrids::build(db));
+    info!(
+        "walkers: {} pathgrids in {:.2} s",
+        grids.grids.len(),
+        started.elapsed().as_secs_f32()
+    );
+    app.init_resource::<PathgridBuilds>()
+        .insert_resource(Pathgrids(grids.clone()));
+    app.world_mut().resource_mut::<PathgridBuilds>().0 += 1;
+    grids
+}
 
 /// Records and game settings the walkers read.
 #[derive(Resource)]
@@ -413,6 +437,21 @@ pub(crate) fn record_walk_speed(content: &WalkerContent, character: &Character) 
         Character::Record { id, .. } => Some(setup_of(content, id).speed),
         Character::Recipe(_) => None,
     }
+}
+
+/// Whether the actor may take door links (`AI12d`): `OpenMW`'s `canOpenDoors` (`aipackage.cpp` @ 5f3aafb
+/// 45-48, `creature.cpp` 476-479, 657-660): an NPC always, a creature only with the Biped or Weapon
+/// flag. A recipe character, or a record the content does not hold, counts as an NPC.
+pub(crate) fn record_opens_doors(content: &WalkerContent, character: &Character) -> bool {
+    let Character::Record { id, .. } = character else {
+        return true;
+    };
+    let picked = mw_actors::leveled_pick(&content.db, id).map(|(_, picked)| picked);
+    let id = picked.as_ref().unwrap_or(id);
+    content
+        .db
+        .get::<Creature>(id)
+        .is_none_or(|c| c.creature_flags.intersects(CreatureFlags::BIPED | CreatureFlags::WEAPON_AND_SHIELD))
 }
 
 fn setup_of(content: &WalkerContent, id: &RecordId) -> Setup {
@@ -602,8 +641,14 @@ pub(crate) fn new_walker(
     };
     (
         Walker { driver, variant: None, key, held_intent: None, on_navmesh: None },
-        Avoider { max_speed: walk_speed * 1.5, ..Avoider::default() },
+        walk_avoider(walk_speed),
     )
+}
+
+/// The local avoidance of an actor walking at `walk_speed` (a wanderer's, a reaction's walks,
+/// `AI8j`): ORCA may ask for up to 1.5 times the walk speed to get out of the way.
+pub(crate) fn walk_avoider(walk_speed: f32) -> Avoider {
+    Avoider { max_speed: walk_speed * 1.5, ..Avoider::default() }
 }
 
 /// Movers an outside system owns ([`Held`]: dead, knocked down, a physics
@@ -1049,16 +1094,10 @@ fn gizmos(
 
 /// Adds the walkers: controller stage, ground, pathgrids, HTN wander driver.
 pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, physics: bool) {
-    let started = std::time::Instant::now();
-    let grids = PathGrids::build(&db);
+    shared_pathgrids(app, &db);
     let vocab = mw_ai::wander_library();
     let min_walk = gmst_float(&db, "fMinWalkSpeed", 100.0);
     let max_walk = gmst_float(&db, "fMaxWalkSpeed", 200.0);
-    info!(
-        "walkers: {} pathgrids in {:.2} s",
-        grids.grids.len(),
-        started.elapsed().as_secs_f32()
-    );
     let params = AnimParamNames {
         moving: Some(gp::MOVING.into()),
         direction: Some(gp::MOVE.into()),
@@ -1105,7 +1144,6 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
         .init_resource::<MwGround>()
         .init_resource::<ColliderQueue>()
         .insert_resource(CollisionSource { store, manifest })
-        .insert_resource(Pathgrids(Arc::new(grids)))
         .insert_resource(WalkerContent {
             db,
             min_walk,
@@ -1189,6 +1227,10 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     .init_resource::<WanderModes>()
     .init_resource::<crate::script_ai::AiRuns>()
     .add_message::<crate::script_ai::ScriptAiPush>()
+    // AI12e2: the GoTo drive writes its door crossings, the host moves the bodies.
+    .add_message::<sf_ai_bevy::AiLinkCrossed>()
+    .init_resource::<crate::link_cross::LinkCrossStats>()
+    .init_resource::<sf_ai_bevy::AiLinkStats>()
     .insert_resource(GiveUps {
         trace: std::env::var_os("BEVYRROWIND_STRIDE_TRACE").is_some(),
         ..GiveUps::default()
@@ -1198,6 +1240,8 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
         (
             // MA2c2: script AI pushes onto the stacks, before the drive serves them.
             crate::script_ai::apply_script_pushes.before(crate::directive_drive::drive_directives),
+            // AI12e2: a body that crossed a door leaves for its arrival, bodiless (exclusive).
+            crate::link_cross::cross_bodies.after(crate::directive_drive::drive_directives),
             // MA2c3a: the dead run no package (`GetCurrentAIPackage` -1).
             crate::script_ai::clear_dead_runs.after(crate::directive_drive::drive_directives),
             // MA2d2: the directive stack's serving directive, between the reactions and the wander.
@@ -1218,7 +1262,7 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .before(crate::reaction::ReactionSystems::Apply),
         ),
     )
-    .add_systems(Update, report_modes);
+    .add_systems(Update, (report_modes, crate::link_cross::report_links));
     // AI10c2: tier 0 in the game (enter the store, step, promote and place the bodies).
     crate::logical::add(app);
     crate::reaction::add(app);
@@ -1297,6 +1341,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &crate::directive_drive::TRAVEL_FINISH_S,
     &crate::directive_drive::TRAVEL_MAX_RANGE_M,
     &crate::directive_drive::TRAVEL_RETRY_S,
+    // AI12f: promotion's door approaches (`crate::logical`).
+    &crate::logical::PROMOTE_DOOR_RADIUS_M,
 ];
 
 /// Live wander feel values bound from [`TUNABLES`]; [`drive`] copies them into every
@@ -1835,6 +1881,10 @@ mod search_tests;
 #[cfg(test)]
 #[path = "directive_drive_tests.rs"]
 mod directive_drive_tests;
+
+#[cfg(test)]
+#[path = "cross_goto_tests.rs"]
+mod cross_goto_tests;
 
 #[cfg(test)]
 #[path = "script_ai_tests.rs"]
