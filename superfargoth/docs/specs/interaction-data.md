@@ -192,5 +192,14 @@ Data levers hold `positions` only, because links name placements. "No uses left"
 destructible, so a layer that only makes an object breakable still makes a def. A code slot whose verb is not in the
 vocabulary gets the key `#<hash>_<n>`.
 
+**As built (IN48b, 2026-11-29).** `sf_interaction_bevy::data` (3 tests + 1 measurement, `tests_data.rs`). The
+plugin registers `InteractionData` (layers, `Bindings`, the vocabulary = the adapter's base + `sf.interact.verb`
+records, issues, cache, `generation`) and `InteractionDataChanged`. `rebuild(&db, &base) -> bool` compiles every layer
+and fills each issue's `source`. A change in layers, bindings or vocabulary clears the cache and bumps `generation`.
+`rebuild_interaction_data(world, ..)` sends one message per change. `resolve(&mut self, facts, code) -> Resolved
+{ Code, Data(Arc<ResolvedDef>), None }`, cached per (layer, record), because hooks build one code default per base
+record. A rebuild of 1,000 layers takes 2.7 ms (3.6 ms unchanged, debug build, 2026-11-29); it runs on load and reload only. The shell has no logger, so the game hook logs `issues()`. `sf_records` became a normal dependency (it was
+`physics`-only).
+
 **Out of IN48:** new slot kinds or verb effects (code); jobs (IN42 adds its `sf.interact.job` kind through the same
 `register_kinds` and `Vocabulary`); a mod manager UI for issues (the mod report lists them).

@@ -182,7 +182,7 @@ pub struct ObjectFacts {
 
 /// The names the validator accepts, registered by the adapter (code verbs, tags, families) plus the
 /// `sf.interact.verb` records.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Vocabulary {
     verbs: BTreeMap<String, VerbData>,
     names: HashMap<TagId, String>,
@@ -566,7 +566,7 @@ struct Bound {
 }
 
 /// Every binding, indexed by its key.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bindings {
     by_record: HashMap<RecordId, Bound>,
     by_model: HashMap<String, Bound>,

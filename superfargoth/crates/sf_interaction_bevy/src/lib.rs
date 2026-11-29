@@ -91,6 +91,10 @@
 //!   one [`ObjectStatesChanged`] blob per placement whose state tags changed, a last one on its
 //!   unload (then its states and fire drop); an [`ObjectStatesRest`] restores a saved blob.
 //!
+//! - Data (`IN48b`, [`data`] module docs): [`InteractionData`] rebuilt from the record db
+//!   ([`rebuild_interaction_data`], one [`InteractionDataChanged`] when it changed) resolves a base
+//!   object's def over the hook's code default, cached until the next rebuild.
+//!
 //! Not here: game wiring (`IN32`).
 
 use std::collections::BTreeMap;
@@ -111,6 +115,7 @@ use smallvec::SmallVec;
 
 pub mod activate;
 pub mod bash;
+pub mod data;
 #[cfg(feature = "physics")]
 pub mod debris;
 pub mod destroy;
@@ -133,6 +138,8 @@ mod tests;
 mod tests_activate;
 #[cfg(test)]
 mod tests_bash;
+#[cfg(test)]
+mod tests_data;
 #[cfg(all(test, feature = "physics"))]
 mod tests_debris;
 #[cfg(test)]
@@ -165,6 +172,7 @@ pub use activate::{
     UseApproved, UseRefused,
 };
 pub use bash::{BashBlows, BashPending, BashSystems, Bashed, BlowOf, InteractionBashRules, NOISE_BASH, PendingBlow};
+pub use data::{InteractionData, InteractionDataChanged, Resolved, rebuild_interaction_data};
 #[cfg(feature = "physics")]
 pub use debris::{DebrisFading, DebrisPiece, DebrisPieceDef, DebrisSets, DebrisSystems};
 pub use destroy::{
@@ -678,8 +686,11 @@ fn to_u8(v: u32) -> u8 {
 }
 
 impl Plugin for InteractionPlugin {
+    #[allow(clippy::too_many_lines)] // one registration chain: a few lines per module, nothing to split out
     fn build(&self, app: &mut App) {
         app.init_resource::<InteractionSettings>()
+            .init_resource::<InteractionData>()
+            .add_message::<InteractionDataChanged>()
             .init_resource::<InteractionClaims>()
             .init_resource::<InteractionIndex>()
             .init_resource::<InteractionFrames>()
