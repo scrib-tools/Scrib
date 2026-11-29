@@ -40,7 +40,7 @@ use sf_action::{
     ActionClass, ActionOutput, ActionState, CharacterId, CharacterParams, ClassSet, ClipOutput, Command, Focus, Obstacle, ObstacleClass, RuleSet,
     Aliased, Sense, SlotSource, StepCtx, SwimSense, Tick, WarpOutput,
 };
-pub use sf_action::{PlayerId, SeatSense, SlotAliases, TICK_HZ};
+pub use sf_action::{PlayerId, SWIM_PITCH_BELOW_M, SWIM_VERTICAL_RATIO, SeatSense, SlotAliases, TICK_HZ};
 use sf_controller::{
     Affordance, ContextHit, ContextParams, ContextProbes, ContextQuery, ContextRequest, CorrectionParams, GroundProbe, KinematicMover, Locomotion,
     MoveInput, MoverMode, MoverParams, RenderCorrection, RootMotion,

@@ -46,6 +46,34 @@ pub use sf_water_bevy::TUNABLES as WATER_TUNABLES;
 /// U5b2: the caustics pass's tunables (`bind_caustics`) and the plane depths and fades.
 pub use sf_water_bevy::CAUSTICS_TUNABLES as WATER_CAUSTICS_TUNABLES;
 pub use sf_water::caustics::TUNABLES as WATER_CAUSTICS_LOOK_TUNABLES;
+/// TUN-W: the water core's own list (lake/river mesh `water.lake.*`/`water.river.*`, shore
+/// `water.surf*`/`water.shore.*`, breath), the lens' (`water.lens.*`) and the waterline's
+/// (`water.waterline.*`), for the app's tunables catalog.
+pub use sf_water::TUNABLES as WATER_CORE_TUNABLES;
+pub use sf_water::lens::TUNABLES as WATER_LENS_LOOK_TUNABLES;
+pub use sf_water::waterline::TUNABLES as WATERLINE_TUNABLES;
+
+/// TUN-W: every tunables list of the water and swim lane, keyed as the app's catalog keys it
+/// (`mw_devtools_bevy::perf::tunables::CATALOG`); its tests check each def is catalogued and
+/// registered by the water setup.
+pub const LANE_TUNABLES: &[(&str, &[&dyn sf_tunables_bevy::sf_tunables::AnyDef])] = &[
+    ("sf_water", WATER_CORE_TUNABLES),
+    ("sf_water::lens", WATER_LENS_LOOK_TUNABLES),
+    ("sf_water::waterline", WATERLINE_TUNABLES),
+    ("sf_water::caustics", WATER_CAUSTICS_LOOK_TUNABLES),
+    ("sf_water::joins", sf_water::joins::TUNABLES),
+    ("sf_water::buoyancy", sf_water::buoyancy::TUNABLES),
+    ("sf_water::swim", crate::swim::TUNABLES),
+    ("sf_water::breath", crate::breath::TUNABLES),
+    ("sf_water_bevy", WATER_TUNABLES),
+    ("sf_water_bevy::caustics", WATER_CAUSTICS_TUNABLES),
+    ("sf_buoyancy_bevy", crate::float::TUNABLES),
+    ("mw_water::sea_state", SEA_STATE_TUNABLES),
+    ("mw_water::optics", WATER_OPTICS_TUNABLES),
+    ("mw_environment_bevy::worldgen_water", crate::worldgen_water::TUNABLES),
+    ("sf_controller::swim", crate::swim::SPEED_TUNABLES),
+    ("sf_action::swim", crate::swim::STROKE_TUNABLES),
+];
 /// The water surfaces' material: the exterior's catalog warm-up precaches it (pipeline-warmup.md W4b1).
 pub use sf_water_bevy::WaterMaterial;
 
@@ -181,7 +209,7 @@ pub fn bind_quality(app: &mut App) -> WaterQuality {
 
 /// The water chain's visibility gate (CW-10a, `sf_water_bevy::gate`): `water.gate.visible` (off by
 /// default), its box margin and the idle FFT period, live both ways into `WaterGateSettings`.
-fn bind_gate(app: &mut App) {
+pub(crate) fn bind_gate(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     use sf_water_bevy::{WaterGateSettings, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
     let _on = app.add_tunable(&WATER_GATE_VISIBLE).bind_resource(|g: &mut WaterGateSettings, v| g.enabled = v);
@@ -192,7 +220,7 @@ fn bind_gate(app: &mut App) {
 /// The camera medium (underwater U1, `sf_water_bevy::WaterMedium`): `water.underwater` (on by
 /// default; off = always above) and its 1 cm hysteresis, live into `WaterMediumSettings`; the
 /// underwater post's light falloff and sky fill (U3), live too.
-fn bind_medium(app: &mut App) {
+pub(crate) fn bind_medium(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     use sf_water::waterline::{CREST_HS, FILM_STRENGTH, FILM_TINT, MARGIN_M, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX};
     use sf_water_bevy::{WaterMediumSettings, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL};
@@ -262,6 +290,53 @@ fn bind_caustics(app: &mut App) {
     let _out = app.add_tunable(&FADE_START_M).bind_resource(|c: &mut C, v| c.look.fade_start_m = v);
     let _near = app.add_tunable(&VIEW_FADE_START_M).bind_resource(|c: &mut C, v| c.look.view_fade_start_m = v);
     let _far = app.add_tunable(&VIEW_FADE_END_M).bind_resource(|c: &mut C, v| c.look.view_fade_end_m = v);
+}
+
+/// The shore product's tunables (TUN-W), registered so the console and `--set` reach them: the surf
+/// shape (`water.surf.*`) and the shore foam band (`water.shore.foam_full_breaking`) are baked into the
+/// shore field, so they are read here once (Restart); the breaker foam (`water.surf_foam.*`) is uploaded
+/// every frame from [`sf_water_bevy::WaterSurfFoam`], so it is also bound live.
+pub(crate) fn shore_tunables(app: &mut App, s: &mut ShoreSettings) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water::shore as sh;
+    type F = sf_water_bevy::WaterSurfFoam;
+    let mut read = |def: &sf_tunables_bevy::sf_tunables::Def<f32>| {
+        let id = app.add_tunable(def).id();
+        app.world().resource::<sf_tunables_bevy::Tunables>().read(id)
+    };
+    s.surf_shape.height_gain = read(&sh::SURF_HEIGHT_GAIN);
+    s.surf_shape.break_crest_min_m = read(&sh::SURF_BREAK_CREST_MIN_M);
+    s.surf_shape.break_sharpness = read(&sh::SURF_BREAK_SHARPNESS);
+    s.surf_shape.gap_cell_m = read(&sh::SURF_GAP_CELL_M);
+    s.foam_full_breaking = read(&sh::SHORE_FOAM_FULL_BREAKING);
+    let f = &mut s.surf_foam;
+    f.bore_decay_rad = read(&sh::SURF_FOAM_BORE_DECAY_RAD);
+    f.front_rad = read(&sh::SURF_FOAM_FRONT_RAD);
+    f.lace_cell_m = read(&sh::SURF_FOAM_LACE_CELL_M);
+    f.lace_aged = read(&sh::SURF_FOAM_LACE_AGED);
+    f.albedo_aged = read(&sh::SURF_FOAM_ALBEDO_AGED);
+    f.aged_tint = read(&sh::SURF_FOAM_AGED_TINT);
+    f.aged_opacity = read(&sh::SURF_FOAM_AGED_OPACITY);
+    f.bump_m = read(&sh::SURF_FOAM_BUMP_M);
+    f.swash_residue_rad = read(&sh::SURF_FOAM_SWASH_RESIDUE_RAD);
+    f.swash_spread = read(&sh::SURF_FOAM_SWASH_SPREAD);
+    let _decay = app.add_tunable(&sh::SURF_FOAM_BORE_DECAY_RAD).bind_resource(|r: &mut F, v| r.0.bore_decay_rad = v);
+    let _front = app.add_tunable(&sh::SURF_FOAM_FRONT_RAD).bind_resource(|r: &mut F, v| r.0.front_rad = v);
+    let _cell = app.add_tunable(&sh::SURF_FOAM_LACE_CELL_M).bind_resource(|r: &mut F, v| r.0.lace_cell_m = v);
+    let _lace = app.add_tunable(&sh::SURF_FOAM_LACE_AGED).bind_resource(|r: &mut F, v| r.0.lace_aged = v);
+    let _albedo = app.add_tunable(&sh::SURF_FOAM_ALBEDO_AGED).bind_resource(|r: &mut F, v| r.0.albedo_aged = v);
+    let _tint = app.add_tunable(&sh::SURF_FOAM_AGED_TINT).bind_resource(|r: &mut F, v| r.0.aged_tint = v);
+    let _opacity = app.add_tunable(&sh::SURF_FOAM_AGED_OPACITY).bind_resource(|r: &mut F, v| r.0.aged_opacity = v);
+    let _bump = app.add_tunable(&sh::SURF_FOAM_BUMP_M).bind_resource(|r: &mut F, v| r.0.bump_m = v);
+    let _residue = app.add_tunable(&sh::SURF_FOAM_SWASH_RESIDUE_RAD).bind_resource(|r: &mut F, v| r.0.swash_residue_rad = v);
+    let _spread = app.add_tunable(&sh::SURF_FOAM_SWASH_SPREAD).bind_resource(|r: &mut F, v| r.0.swash_spread = v);
+}
+
+/// `water.swamp_enclosed_below` (WA-10), read once for the shore bake's optics map.
+pub(crate) fn enclosed_below(app: &mut App) -> f32 {
+    use sf_tunables_bevy::TunablesAppExt;
+    let id = app.add_tunable(&mw_water::SWAMP_ENCLOSED_BELOW).id();
+    app.world().resource::<sf_tunables_bevy::Tunables>().read(id)
 }
 
 /// River flow shading (`sf_water_bevy::flow`): `water.flow.*` live both ways into `WaterFlowSettings` (the
@@ -363,6 +438,7 @@ pub fn add(
     let levels: HashMap<WorldspaceId, f32> =
         worldspaces.iter().filter(|(id, ws)| !ws.has_terrain && **id != exterior).filter_map(|(id, ws)| Some((id.clone(), ws.sea_level?))).collect();
     let mut settings = mw_water::shore_settings();
+    shore_tunables(app, &mut settings);
     if !shore_normals {
         settings.normal_floor = 0.0;
     }
@@ -378,11 +454,7 @@ pub fn add(
     }
     let spectrum = OceanSpectrum { params, cascades: cascades.clone(), seed: SEED, transition: None };
     let sea_sync = SeaSync { spectrum: spectrum.clone(), settings, shore: [shore_pair; 2] };
-    let enclosed_below = {
-        use sf_tunables_bevy::TunablesAppExt;
-        let id = app.add_tunable(&mw_water::SWAMP_ENCLOSED_BELOW).id();
-        app.world().resource::<sf_tunables_bevy::Tunables>().read(id)
-    };
+    let enclosed_below = enclosed_below(app);
     let cells = inputs.cells;
     let bake = inputs.mask.map(|mut mask| {
         if !shore_depth {

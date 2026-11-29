@@ -15,6 +15,10 @@
 //! (`OpenMW` `apps/openmw/mwmechanics/actor.hpp:28-34`: `swimSpeed *= 1 + 0.01 * SwiftSwim`), written
 //! only when it changes. The sheet is found as the breath system finds it: the player's on the
 //! [`PlayerCharacter`] ([`HOST_KEY`]), anyone else's on the body or a child.
+//!
+//! **Stroke (TUN-W):** `move.swim.vertical_ratio` and `move.swim.pitch_below_m` (`sf_action`, SW-5)
+//! are bound live into [`SwimStrokeSettings`] and written into every [`ActionCharacter`]'s
+//! `CharacterParams` before the step, only when they differ.
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
@@ -23,7 +27,7 @@ use bevy_log::info;
 use glam::Vec3;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_world::ids;
-use sf_action_bevy::{ActionBody, ActionSystems};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, SWIM_PITCH_BELOW_M, SWIM_VERTICAL_RATIO};
 use sf_controller_bevy::{ControllerSystems, Dormant, Locomotion, Mover, MoverMode, MoverParams, SWIM_SPEED_SCALE};
 use sf_coords::WorldPos;
 use sf_effects_bevy::Effects;
@@ -50,6 +54,26 @@ mod swift_swim_tests;
 /// The swim stroke's tunable (`move.swim.speed_scale`, `sf_controller`), registered here because
 /// the game is what binds it live (SW-12), for the app's tunables catalog.
 pub const SPEED_TUNABLES: &[&dyn AnyDef] = &[&SWIM_SPEED_SCALE];
+
+/// The chooser's swim tunables (`move.swim.*`, `sf_action`, SW-5), bound live here (TUN-W), for
+/// the app's tunables catalog.
+pub const STROKE_TUNABLES: &[&dyn AnyDef] = &[&SWIM_VERTICAL_RATIO, &SWIM_PITCH_BELOW_M];
+
+/// Every character's swim rise/dive share and pitch-steer depth, bound live from
+/// [`STROKE_TUNABLES`] and written into `CharacterParams` by [`swim_stroke`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct SwimStrokeSettings {
+    /// `CharacterParams::swim_vertical_ratio` ([`SWIM_VERTICAL_RATIO`]).
+    pub vertical_ratio: f32,
+    /// `CharacterParams::swim_pitch_below`, m ([`SWIM_PITCH_BELOW_M`]).
+    pub pitch_below: f32,
+}
+
+impl Default for SwimStrokeSettings {
+    fn default() -> Self {
+        Self { vertical_ratio: SWIM_VERTICAL_RATIO.default_value(), pitch_below: SWIM_PITCH_BELOW_M.default_value() }
+    }
+}
 
 /// The swim rule's settings, bound live from the `swim.*` tunables.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -90,6 +114,9 @@ pub(crate) fn add(app: &mut App, swim_height_scale: Option<f32>) {
     let _max = app.add_tunable(&CURRENT_MAX_MPS).bind_resource(|s: &mut S, v| s.0.max_mps = v);
     app.init_resource::<SwimSpeedSettings>();
     let _speed = app.add_tunable(&SWIM_SPEED_SCALE).bind_resource(|s: &mut SwimSpeedSettings, v| s.base = v);
+    app.init_resource::<SwimStrokeSettings>();
+    let _ratio = app.add_tunable(&SWIM_VERTICAL_RATIO).bind_resource(|s: &mut SwimStrokeSettings, v| s.vertical_ratio = v);
+    let _pitch = app.add_tunable(&SWIM_PITCH_BELOW_M).bind_resource(|s: &mut SwimStrokeSettings, v| s.pitch_below = v);
     if let Some(scale) = swim_height_scale {
         let mut tunables = app.world_mut().resource_mut::<Tunables>();
         crate::shadow_tunables::set_layer(&mut tunables, &ENTER_FRACTION, scale.clamp(0.0, 1.0), SetBy::Mod, "fSwimHeightScale");
@@ -100,6 +127,7 @@ pub(crate) fn add(app: &mut App, swim_height_scale: Option<f32>) {
             swim.in_set(ControllerSystems::Drive).after(crate::water::step),
             swim_bodies.before(ActionSystems::Move).after(crate::water::step),
             swift_swim.before(ControllerSystems::Step).before(ActionSystems::Move),
+            swim_stroke.before(ActionSystems::Step),
         ),
     );
 }
@@ -219,6 +247,19 @@ impl BodyEffects<'_, '_> {
             std::iter::once(e).chain(self.children.get(e).into_iter().flat_map(RelationshipTarget::iter)).find_map(|f| self.effects.get(f).ok())
         };
         fx.map_or(0.0, |fx| fx.active.magnitude(key, None))
+    }
+}
+
+/// Writes the live [`SwimStrokeSettings`] into every character's `CharacterParams` (TUN-W), only
+/// where they differ, so change detection stays quiet while nobody tunes.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn swim_stroke(settings: Res<SwimStrokeSettings>, mut characters: Query<&mut ActionCharacter>) {
+    for mut c in &mut characters {
+        let have = (c.params.swim_vertical_ratio.to_bits(), c.params.swim_pitch_below.to_bits());
+        if have != (settings.vertical_ratio.to_bits(), settings.pitch_below.to_bits()) {
+            c.params.swim_vertical_ratio = settings.vertical_ratio;
+            c.params.swim_pitch_below = settings.pitch_below;
+        }
     }
 }
 

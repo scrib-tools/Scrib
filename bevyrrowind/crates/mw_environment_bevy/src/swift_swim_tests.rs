@@ -118,3 +118,27 @@ fn the_base_share_follows_its_tunable() {
     updates(&mut app, 4);
     assert!((share(&app, e) - 0.75).abs() < 1e-6, "the live base, got {}", share(&app, e));
 }
+
+/// TUN-W: `move.swim.vertical_ratio` and `move.swim.pitch_below_m` (`sf_action`, SW-5) reach every
+/// character's `CharacterParams` live: defaults first, then a User-layer set.
+#[test]
+fn the_stroke_tunables_reach_every_character_live() {
+    use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
+    use sf_action_bevy::{ActionCharacter, SWIM_PITCH_BELOW_M, SWIM_VERTICAL_RATIO};
+    let mut app = app();
+    let params = CharacterParams { swim_vertical_ratio: 0.0, swim_pitch_below: 0.0, ..CharacterParams::default() };
+    let e = app.world_mut().spawn(ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), params)).id();
+    let read = |app: &App| {
+        let p = app.world().get::<ActionCharacter>(e).expect("the character").params;
+        (p.swim_vertical_ratio, p.swim_pitch_below)
+    };
+    updates(&mut app, 4);
+    assert_eq!(read(&app), (SWIM_VERTICAL_RATIO.default_value(), SWIM_PITCH_BELOW_M.default_value()), "the defaults");
+    {
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        crate::shadow_tunables::set_layer(&mut tunables, &SWIM_VERTICAL_RATIO, 0.9, SetBy::User, "test");
+        crate::shadow_tunables::set_layer(&mut tunables, &SWIM_PITCH_BELOW_M, 1.25, SetBy::User, "test");
+    }
+    updates(&mut app, 4);
+    assert_eq!(read(&app), (0.9, 1.25), "the live values");
+}

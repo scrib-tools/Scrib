@@ -285,6 +285,10 @@ height clipmap gives the bed.
     painted on: camera-centred R8 1024², fixed 30 Hz tick, swash + current advection, decay 4-10 s; **SF-4** real
     overhanging lip on a surf-strip mesh, parked for the owner's go. Before touching whitecaps: verify the Jacobian
     persistence actually runs.
+    *As built (2026-11-29, TUN-W):* the SF-1/SF-2 defs were read from their defaults only. The host now registers them
+    (`mw_environment_bevy` `water.rs` `shore_tunables`): `water.surf_foam.*` live into `WaterSurfFoam`; `water.surf.*`
+    and `water.shore.foam_full_breaking` are baked into the shore field, so read at load and marked `Restart`. Likewise
+    `water.lake.*` / `water.river.*` (`worldgen_water::settings`). Every lane list is in the app catalog (wiki).
     *Foam look (2026-11-17, WA-9 failed: "painted, wrong scale"; research `superfargoth/docs/research/foam-look-2026-11-17.md`):*
     one 1.4 m procedural lace shaded flat is the cause. Recipe: a generated tileable 1024² RGBA8 foam texture (three bubble
     sizes, clump density, packed height/normal; ours, no licence risk; no usable CC0 sea-foam found), the existing masks

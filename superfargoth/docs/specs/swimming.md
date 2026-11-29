@@ -268,6 +268,10 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
     re-exported. `step.rs` `swim_intent` replaces the dispatch while `Sense::swim` is some and the rule steers: the land
     intent (or `rest`), its part along the view yaw pitched by the view below the threshold, plus the Jump/Sneak term x
     the run gait's forward speed. Tests (`tests.rs`): the four above + `on_land_the_swim_keys_and_the_pitch_do_nothing`.
+  - *As built (2026-11-29, TUN-W):* until then the two defs were declared but bound nowhere (`--set move.swim.*` did
+    nothing). Now `mw_environment_bevy/src/swim.rs` binds them into `SwimStrokeSettings` and `swim_stroke` (before
+    `ActionSystems::Step`) writes them into every `ActionCharacter`'s params when they differ; catalogued as
+    `sf_action::swim`. Test `the_stroke_tunables_reach_every_character_live`.
 - **SW-5b** sneak toggle off in water, `mw_player_bevy` (the toggle's owner; `tests.rs:318` harness): the player's
   sneak toggle clears on the tick its body starts swimming. Test: toggle on, body enters `Swim` -> the command's Sneak
   bit is up the next tick; a Ctrl press in water holds it only while held (dive), and on land the toggle works as

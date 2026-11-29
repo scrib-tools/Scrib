@@ -89,6 +89,8 @@ sf_anim.workspace = true
 sf_anim_bevy.workspace = true
 sf_anim_graph = { workspace = true, features = ["bake"] }
 sf_bake.workspace = true
+# TUN-W: the swim stroke binding's test builds an `ActionCharacter`.
+sf_action.workspace = true
 
 [lints]
 workspace = true

@@ -135,6 +135,14 @@ forces it off (`exterior.rs:284`).
 `water.quality` (`low|medium|high|ultra`, T5a): the FFT tier, live (`water::bind_quality`; `WaterQuality` re-sizes the wave
 images, `sf_water_bevy/src/lib.rs:529`); the quality level writes it at `Preset`.
 
+**Every water and swim tunable is in the console (TUN-W):** `mw_environment_bevy::water::LANE_TUNABLES` lists the lane's
+lists; each is in the app catalog (`bevyrrowind tunables --md`) and registered by the water setup (tests
+`every_lane_tunable_is_registered_by_the_water_setup`, `the_catalog_lists_every_water_and_swim_tunable`). Live: breaker foam
+`water.surf_foam.*` (into `WaterSurfFoam`), swim stroke `move.swim.vertical_ratio` / `pitch_below_m` (into every
+`ActionCharacter`, `swim.rs` `swim_stroke`). Read at start (Restart): surf shape `water.surf.*`, `water.shore.foam_full_breaking`
+(baked into the shore field, `water.rs` `shore_tunables`), lake/river mesh `water.lake.*` / `water.river.*`
+(`worldgen_water::settings`).
+
 **Water visibility gate (CW-10a, opt-in, built 2026-11-17, not measured):** without it the FFT, mips, snapshot, SSPR and
 velocity run in every exterior frame (the clipmap is one `NoFrustumCulling` mesh to the 32 km skirt). `set water.gate.visible on`
 (live both ways; `water.gate.margin_m` 16, `water.gate.idle_fft_s` 0.125; `sf_water_bevy/src/gate.rs`, bound in

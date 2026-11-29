@@ -41,6 +41,9 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_water::optics", mw_environment_bevy::water::WATER_OPTICS_TUNABLES),
     ("sf_water_bevy::caustics", mw_environment_bevy::water::WATER_CAUSTICS_TUNABLES),
     ("sf_water::caustics", mw_environment_bevy::water::WATER_CAUSTICS_LOOK_TUNABLES),
+    ("sf_water", mw_environment_bevy::water::WATER_CORE_TUNABLES),
+    ("sf_water::lens", mw_environment_bevy::water::WATER_LENS_LOOK_TUNABLES),
+    ("sf_water::waterline", mw_environment_bevy::water::WATERLINE_TUNABLES),
     ("sf_lod_bevy", sf_lod_bevy::TUNABLES),
     ("sf_rockgen::boulder", sf_rockgen::boulder::tunables::TUNABLES),
     ("sf_rockgen_bevy", sf_rockgen_bevy::tunables::TUNABLES),
@@ -60,6 +63,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_environment_bevy::worldgen_water", mw_environment_bevy::worldgen_water::TUNABLES),
     ("sf_water::swim", mw_environment_bevy::swim::TUNABLES),
     ("sf_controller::swim", mw_environment_bevy::swim::SPEED_TUNABLES),
+    ("sf_action::swim", mw_environment_bevy::swim::STROKE_TUNABLES),
     ("sf_water::breath", mw_environment_bevy::breath::TUNABLES),
     ("sf_buoyancy_bevy", mw_environment_bevy::float::TUNABLES),
     ("mw_environment_bevy::float", mw_environment_bevy::float::CORPSE_TUNABLES),
@@ -347,6 +351,20 @@ mod tests {
         for name in ["ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s"] {
             assert!(store.id(name).is_some(), "{name} is not in CATALOG");
         }
+    }
+
+    /// TUN-W: every def of the water and swim lane's lists is catalogued (so `bevyrrowind tunables
+    /// --md` and the console list it).
+    #[test]
+    fn the_catalog_lists_every_water_and_swim_tunable() {
+        let store = catalog_store().unwrap();
+        let missing: Vec<String> = mw_environment_bevy::water::LANE_TUNABLES
+            .iter()
+            .flat_map(|(list, defs)| defs.iter().map(move |d| (*list, d.name())))
+            .filter(|(_, name)| store.id(name).is_none())
+            .map(|(list, name)| format!("{list}: {name}"))
+            .collect();
+        assert!(missing.is_empty(), "not in CATALOG: {missing:?}");
     }
 
     #[test]
