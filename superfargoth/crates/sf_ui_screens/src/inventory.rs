@@ -186,6 +186,11 @@ pub struct InventoryParts {
 }
 
 impl InventoryParts {
+    #[cfg(test)]
+    pub(crate) fn grid_pane(&self) -> &GridPane {
+        &self.grid
+    }
+
     /// Row widgets in the pool (spawned so far).
     pub fn pool_len(&self) -> usize {
         self.grid.pool_len()
@@ -231,6 +236,20 @@ pub(crate) struct GridPane {
 }
 
 impl GridPane {
+    /// Every pooled cell and its icon node.
+    #[cfg(test)]
+    pub(crate) fn cell_icons(&self) -> impl Iterator<Item = (Entity, Entity)> + '_ {
+        self.rows
+            .iter()
+            .flat_map(|r| r.cells.iter().map(|c| (c.entity, c.icon)))
+    }
+
+    /// The pooled row widgets.
+    #[cfg(test)]
+    pub(crate) fn row_entities(&self) -> impl Iterator<Item = Entity> + '_ {
+        self.rows.iter().map(|r| r.entity)
+    }
+
     /// Spawns the viewport and its scrollbar under `body` (a row node).
     pub(crate) fn spawn(commands: &mut Commands, body: Entity, colors: &ScreenColors) -> Self {
         let viewport = commands
@@ -352,7 +371,14 @@ impl GridPane {
         let mut focus_cell = None;
         for binding in &frame.rows {
             while self.rows.len() <= binding.slot {
-                let row = spawn_row(commands, self.viewport, frame.columns, style, colors);
+                let row = spawn_row(
+                    commands,
+                    self.viewport,
+                    frame.columns,
+                    binding.offset,
+                    style,
+                    colors,
+                );
                 self.rows.push(row);
             }
             let row = &mut self.rows[binding.slot];
@@ -376,6 +402,12 @@ impl GridPane {
                     focus_cell = Some(cell.entity);
                 }
                 if cell.bound == state {
+                    continue;
+                }
+                // A cell spawned this frame has no `Node` to write yet (its spawn is a pending
+                // command): bind it next frame. Binding it blind left its icon hidden until a
+                // hover rebound it (owner 2026-11-29, IV-1: "icons only appearing on hover").
+                if nodes.get(cell.entity).is_err() || nodes.get(cell.icon).is_err() {
                     continue;
                 }
                 cell.bound = state;
@@ -862,11 +894,13 @@ pub(crate) fn spawn_inventory(
     }
 }
 
-/// Spawns a pooled row widget under the viewport.
+/// Spawns a pooled row widget under the viewport, `top` px down (its first place, so a new
+/// row never shows a frame at the top).
 fn spawn_row(
     commands: &mut Commands,
     viewport: Entity,
     columns: usize,
+    top: f32,
     style: &InventoryGridStyle,
     colors: &ScreenColors,
 ) -> RowSlot {
@@ -876,6 +910,7 @@ fn spawn_row(
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
+                top: Val::Px(top),
                 column_gap: Val::Px(style.gap),
                 ..Node::default()
             },

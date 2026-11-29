@@ -100,6 +100,20 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 
 ## Dialogue and journal (superfargoth `journal-ui.md`, `ui.md`; ROADMAP 2.4 / 2.2; `.sessions/dialogue2.md`)
 
+### UI-1: UI fix pass 1: message box cursor, icons at once, dialogue links, walk-away (`view "Seyda Neen" --open-ui message`)
+- Built 2026-11-29 (ui-pass): BG-46 cursor on a lone message box, IV-1/IV-2 icons only on hover, BG-47/48 dialogue
+  links, BG-49 walk-away. Headless tests: `a_message_box_alone_frees_the_cursor`, `inventory_icons_show_without_hover`,
+  `dialogue_link_hover_ends_when_the_pointer_leaves`, `dialogue_unavailable_topic_names_are_plain_text`,
+  `walking_away_ends_the_conversation`.
+- Do: a box "You have found Fargoth's ring..." is up at start: click No. Shift+U (dev ring), press I, look, close.
+  Walk to Fargoth outside the Census office, E, hover a blue word then move off it, click words in his lines.
+- Q1: Is the mouse cursor visible on the message box, and gone again for play after you click?
+- Q2: In the inventory (I), are all item icons there at once, without hovering, and nothing shifts when you hover?
+- Q3: Does a hovered keyword stop being highlighted as soon as the mouse leaves it?
+- Q4: Is every coloured word in his lines clickable (names he has nothing on are now plain text)?
+- Walk-away (BG-49, closes past 6 m) is covered headlessly only: controls pause while talking, so it shows only if he walks off.
+- Status: awaiting owner.
+
 ### DJ-1: Talk to Fargoth on E, ring flow, journal on J (`cargo dev view "Seyda Neen"`)
 - Walk (third person) to Fargoth outside the Census office; face him: E opens the dialogue window;
   WASD and mouse look stop while it is open. Ask "ring", answer yes: no ring, disposition drops.

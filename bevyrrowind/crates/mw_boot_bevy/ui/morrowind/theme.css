@@ -167,10 +167,6 @@
     color: var(--mw-link);
 }
 
-.sf-dialogue-link.unavailable {
-    color: var(--mw-disabled);
-}
-
 .sf-dialogue-notice {
     color: var(--mw-notify);
 }

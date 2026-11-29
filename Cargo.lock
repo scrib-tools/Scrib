@@ -5835,6 +5835,7 @@ dependencies = [
  "bevy_input",
  "bevy_log",
  "bevy_time",
+ "bevy_transform",
  "bevy_ui",
  "mw_boot_bevy",
  "mw_controls_bevy",
@@ -5867,6 +5868,7 @@ dependencies = [
  "sf_script_bevy",
  "sf_sky_bevy",
  "sf_stats_bevy",
+ "sf_tunables_bevy",
  "sf_ui",
  "sf_ui_bevy",
  "sf_ui_inventory",
@@ -8999,6 +9001,7 @@ dependencies = [
  "serde",
  "sf_ids",
  "sf_records",
+ "sf_tunables",
  "smallvec",
  "thiserror 2.0.21",
 ]

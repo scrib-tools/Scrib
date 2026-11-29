@@ -27,7 +27,7 @@ use bevy_input::ButtonInput;
 use bevy_input::keyboard::KeyCode;
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
-use bevy_picking::events::{PointerClick, PointerOver};
+use bevy_picking::events::{PointerClick, PointerOut, PointerOver};
 use bevy_text::{TextBackgroundColor, TextColor, TextLayout, TextSpan};
 use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, ScrollPosition, UiGlobalTransform};
@@ -432,12 +432,14 @@ fn spawn_entry_content(
                     colors.font(1.0),
                     ChildOf(text),
                 ));
-                match &run.link {
+                // A name the speaker has nothing on reads as plain text (OpenMW seeds its
+                // keyword search with the speaker's topics only, mwgui/dialogue.cpp:634).
+                match run.link.as_ref().filter(|l| l.state != LinkState::Unavailable) {
                     Some(topic_link) => {
-                        let state = match topic_link.state {
-                            LinkState::New => "new",
-                            LinkState::Known => "known",
-                            LinkState::Unavailable => "unavailable",
+                        let state = if topic_link.state == LinkState::New {
+                            "new"
+                        } else {
+                            "known"
                         };
                         span.insert((
                             part_with(
@@ -874,5 +876,23 @@ pub(crate) fn on_dialogue_hover(
     };
     if let Ok(mut s) = screens.get_mut(screen) {
         s.view.set_focus(target.clone());
+    }
+}
+
+/// The pointer leaving a lit link puts it out (BG-47): the focus goes back to the list.
+pub(crate) fn on_dialogue_unhover(
+    out: On<PointerOut>,
+    targets: Query<&DialogueTarget>,
+    parents: Query<&ChildOf>,
+    mut screens: Query<&mut DialogueScreen>,
+) {
+    let Ok(DialogueTarget(target)) = targets.get(out.entity) else {
+        return;
+    };
+    let Some(screen) = screen_of(out.entity, &parents, |e| screens.contains(e)) else {
+        return;
+    };
+    if let Ok(mut s) = screens.get_mut(screen) {
+        s.view.pointer_left(target);
     }
 }

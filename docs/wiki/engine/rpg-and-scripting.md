@@ -22,6 +22,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   ranks.
 - **In the game** (`mw_rpg_bevy`): `dialogue::add` (`exterior.rs:316`): `Rpg` resource is the `MwView`/`MwWorld`
   over live state; E activates the focused NPC, an unhandled activation opens dialogue; `J` toggles the journal.
+  The window closes when player and speaker are over `dialogue.interrupt.leave_range_m` (6 m) apart or the speaker
+  is gone (`dialogue/walk_away.rs`, BG-49). Any Menu or Modal screen (a message box too) pauses the player's controls
+  and frees the cursor (`menu_open`, `pause_player`; BG-46).
   `stats::add` (`exterior.rs:318`): player sheet on its own entity, NPC/creature sheets attached on spawn,
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells).
 - **MWScript** (`mw_script`): lexer, lenient parser, resolver; each leniency is a named `Rule`, a script with an

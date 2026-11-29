@@ -8,6 +8,7 @@ use std::time::Duration;
 use bevy::camera::{ComputedCameraValues, RenderTargetInfo};
 use bevy::input::InputPlugin;
 use bevy::input::gamepad::{Gamepad, GamepadButton};
+use bevy::picking::backend::HitData;
 use bevy::picking::{InteractionPlugin, PickingPlugin};
 use bevy::prelude::*;
 use bevy::text::{TextBackgroundColor, TextPlugin, TextSpan};
@@ -23,9 +24,9 @@ use sf_ui_bevy::{
 };
 
 use crate::demo::{self, DemoInventory, DemoWorld};
-use crate::dialogue::DialogueParts;
+use crate::dialogue::{DialogueParts, DialogueTarget};
 use crate::hud::HudParts;
-use crate::inventory::InventoryParts;
+use crate::inventory::{InventoryCell, InventoryParts};
 use crate::journal::{JournalFragment, JournalPanel, JournalParts};
 use crate::keybinds::KeybindsParts;
 use crate::*;
@@ -403,6 +404,148 @@ fn dialogue_gamepad_focus_and_link_cursor() {
     );
 }
 
+/// A synthetic mouse pointer event on `entity`, as the picking backend sends it.
+fn pointer_hit(ui: &mut Ui) -> (Pointer, HitData) {
+    let camera = ui
+        .world_mut()
+        .query_filtered::<Entity, With<Camera>>()
+        .single(ui.world())
+        .unwrap();
+    let pointer = Pointer::new(
+        bevy::picking::pointer::PointerId::Mouse,
+        bevy::picking::pointer::Location {
+            target: bevy::camera::NormalizedRenderTarget::None {
+                width: TARGET.x,
+                height: TARGET.y,
+            },
+            position: Vec2::ZERO,
+        },
+    );
+    (pointer, HitData::new(camera, 0.0, None, None))
+}
+
+fn hover(ui: &mut Ui, entity: Entity) {
+    let (pointer, hit) = pointer_hit(ui);
+    ui.world_mut()
+        .trigger(PointerOver {
+            entity,
+            pointer,
+            hit,
+        });
+    ui.frames(2);
+}
+
+fn unhover(ui: &mut Ui, entity: Entity) {
+    let (pointer, hit) = pointer_hit(ui);
+    ui.world_mut()
+        .trigger(PointerOut {
+            entity,
+            pointer,
+            hit,
+        });
+    ui.frames(2);
+}
+
+fn first_link(ui: &Ui, root: Entity) -> Entity {
+    let parts = dialogue(ui, root).1;
+    let (entry, _) = parts.entries().next().unwrap();
+    (0..8)
+        .find_map(|run| parts.link(entry, run))
+        .expect("a link span")
+}
+
+/// BG-47: hovering a link lights it; the pointer leaving it puts the light out (the focus
+/// goes back to the topic list), as `OpenMW`'s `color_link_over` only lasts the hover.
+#[test]
+fn dialogue_link_hover_ends_when_the_pointer_leaves() {
+    let mut ui = Ui::new();
+    let root = open_dialogue(&mut ui);
+    let link = first_link(&ui, root);
+    hover(&mut ui, link);
+    assert!(
+        ui.world().get::<TextBackgroundColor>(link).is_some(),
+        "hovered link lit"
+    );
+    unhover(&mut ui, link);
+    assert!(
+        ui.world().get::<TextBackgroundColor>(link).is_none(),
+        "still lit after the pointer left"
+    );
+    assert!(
+        matches!(
+            dialogue(&ui, root).0.view.focus(),
+            Some(DialogueFocus::Topic(_))
+        ),
+        "focus back on the list: {:?}",
+        dialogue(&ui, root).0.view.focus()
+    );
+    assert!(ui.focus().is_some(), "a topic row holds InputFocus again");
+
+    // Leaving a link that isn't lit (the gamepad cursor sits elsewhere) changes nothing.
+    ui.tap(GamepadButton::DPadDown);
+    let before = dialogue(&ui, root).0.view.focus().cloned();
+    unhover(&mut ui, link);
+    assert_eq!(dialogue(&ui, root).0.view.focus().cloned(), before);
+}
+
+/// BG-48: a topic name the speaker has nothing on is plain text, as in `OpenMW` (its keyword
+/// search holds only the speaker's topics, `apps/openmw/mwgui/dialogue.cpp:634` @ 4e718b5):
+/// no link colour, nothing to click or hover.
+#[test]
+fn dialogue_unavailable_topic_names_are_plain_text() {
+    let mut ui = Ui::new();
+    let root = open_dialogue(&mut ui);
+    let harbor_links = |ui: &Ui| {
+        let (screen, parts) = dialogue(ui, root);
+        let entry = screen.view.entries().next().unwrap();
+        let sf_rpg_ui::EntryKind::Line(line) = &entry.kind else {
+            panic!("greeting line");
+        };
+        line.runs
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.link.as_ref().is_some_and(|l| l.topic.as_str() == "harbor"))
+            .map(|(i, _)| (i, parts.link(entry.id, i)))
+            .collect::<Vec<_>>()
+    };
+    let before = harbor_links(&ui);
+    assert!(
+        before.iter().all(|(_, span)| span.is_some()),
+        "harbor is a link while the speaker knows it"
+    );
+    // The speaker loses "harbor": its name in the greeting turns plain.
+    {
+        let world = ui.world_mut();
+        let talk = world.remove_resource::<demo::DemoTalk>().unwrap();
+        let known = world.resource::<DemoWorld>().world.topics.clone();
+        let available: Vec<_> = talk
+            .session
+            .available_topics(&talk.db, &demo::DemoRules, &known)
+            .into_iter()
+            .filter(|t| t.as_str() != "harbor")
+            .collect();
+        let mut screen = world.get_mut::<DialogueScreen>(root).unwrap();
+        screen
+            .view
+            .refresh(&talk.db, talk.session.state(), &available, &known);
+        world.insert_resource(talk);
+    }
+    ui.frames(2);
+    let after = harbor_links(&ui);
+    assert_eq!(after.len(), before.len(), "the run is kept in the view");
+    for (_, span) in &after {
+        assert!(span.is_none(), "an unavailable name has no link span");
+    }
+    let (_, node) = dialogue(&ui, root).1.entries().next().unwrap();
+    let text = ui.world().get::<Children>(node).unwrap()[0];
+    for span in ui.world().get::<Children>(text).unwrap() {
+        if ui.world().get::<TextSpan>(*span).map(|s| s.0.as_str()) == Some("harbor") {
+            assert!(!ui.class_of(*span).contains("sf-dialogue-link"));
+            assert!(ui.world().get::<DialogueTarget>(*span).is_none());
+        }
+    }
+}
+
 // ---------------------------------------------------------------- input routing
 
 #[derive(Component)]
@@ -470,6 +613,50 @@ fn open_inventory(ui: &mut Ui, stacks: usize) -> Entity {
     let root = ui.open("inventory", InventoryScreen::new(view));
     ui.frames(3);
     root
+}
+
+/// Icons are drawn as soon as the window opens, on every cell, without a hover (owner
+/// 2026-11-29: "icons only appearing on hover"; IV-1). The cells spawn in the same frame as
+/// their first bind, and the first frame's row places are their real ones.
+#[test]
+fn inventory_icons_show_without_hover() {
+    let mut ui = Ui::new();
+    let mut demo = DemoInventory::new(12);
+    demo.catalog.icons = true;
+    {
+        let mut images = ui.world_mut().resource_mut::<sf_ui_bevy::RichImages>();
+        for category in ["weapon", "armor", "food", "misc"] {
+            images.insert(format!("demo/{category}.png"), Handle::default());
+        }
+    }
+    let view = demo.view();
+    ui.world_mut().insert_resource(demo);
+    let root = ui.open("inventory", InventoryScreen::new(view));
+    ui.frames(1);
+    let parts = inventory(&ui, root).1;
+    let bound: Vec<(Entity, Entity)> = parts
+        .grid_pane()
+        .cell_icons()
+        .filter(|(cell, _)| {
+            ui.world()
+                .get::<InventoryCell>(*cell)
+                .is_some_and(|c| c.0.is_some())
+        })
+        .collect();
+    assert!(bound.len() >= 12, "every stack has a cell: {}", bound.len());
+    for (cell, icon) in &bound {
+        let node = ui.world().get::<Node>(*icon).unwrap();
+        assert_ne!(node.display, Display::None, "cell {cell} icon hidden before any hover");
+        assert!(ui.world().get::<ImageNode>(*icon).is_some());
+    }
+    // Rows sit at their own places from the first frame (no pile-up at the top).
+    let mut tops: Vec<Val> = parts
+        .grid_pane()
+        .row_entities()
+        .map(|row| ui.world().get::<Node>(row).unwrap().top)
+        .collect();
+    tops.dedup();
+    assert!(tops.len() > 1, "rows all at one place: {tops:?}");
 }
 
 fn inventory(ui: &Ui, root: Entity) -> (&InventoryScreen, &InventoryParts) {

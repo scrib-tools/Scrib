@@ -517,6 +517,11 @@ fn pointer_search_and_versions() {
         h.view.set_focus(link(1, 3)),
         "hover on a link moves the cursor"
     );
+    // BG-47: the pointer leaving it hands the focus back to the remembered row.
+    assert!(!h.view.pointer_left(&link(0, 1)), "not the lit link");
+    assert!(h.view.pointer_left(&link(1, 3)));
+    assert_eq!(h.view.focus(), Some(&topic_focus("mages guild")));
+    assert!(!h.view.pointer_left(&topic_focus("mages guild")), "rows keep it");
     assert!(h.view.set_focus(DialogueFocus::Topic(id("ring"))));
 
     // Search: the list filters; a filtered-out focus lands on the row now at its index.

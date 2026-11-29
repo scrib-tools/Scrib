@@ -774,6 +774,18 @@ impl DialogueView {
         valid
     }
 
+    /// The pointer left `target` (hover ended). A link it lit hands the focus back to the
+    /// list (the link cursor is for keys and pads; a hover lasts only while the pointer is on
+    /// the link, as `OpenMW`'s `color_link_over`). Rows keep the focus. `true` when it moved.
+    pub fn pointer_left(&mut self, target: &DialogueFocus) -> bool {
+        if !matches!(target, DialogueFocus::Link { .. }) || self.focus.as_ref() != Some(target) {
+            return false;
+        }
+        let fallback = self.list_fallback();
+        self.move_focus(Some(fallback), false);
+        true
+    }
+
     // ------------------------------------------------------------ internals
 
     fn push(&mut self, kind: EntryKind) -> EntryId {

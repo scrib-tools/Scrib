@@ -154,6 +154,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(dialogue::on_dialogue_button)
             .add_observer(dialogue::on_link_click)
             .add_observer(dialogue::on_dialogue_hover)
+            .add_observer(dialogue::on_dialogue_unhover)
             .add_observer(keybinds::on_keybind_cell)
             .add_observer(saveload::on_saveload_part)
             .add_observer(pause_menu::on_pause_menu_part)

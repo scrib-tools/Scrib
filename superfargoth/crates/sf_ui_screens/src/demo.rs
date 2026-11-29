@@ -393,6 +393,8 @@ impl DemoTalk {
 /// Item names, categories, weights, values and stats from the item id.
 pub struct DemoCatalog {
     stats: Vec<StatDef>,
+    /// Items carry an icon path (`demo/<category>.png`); off by default (no such files ship).
+    pub icons: bool,
 }
 
 impl Default for DemoCatalog {
@@ -407,6 +409,7 @@ impl Default for DemoCatalog {
                 stat("damage", Better::Higher),
                 stat("armor", Better::Higher),
             ],
+            icons: false,
         }
     }
 }
@@ -443,7 +446,7 @@ impl ItemCatalog for DemoCatalog {
             category: id(category),
             weight,
             value,
-            icon: None,
+            icon: self.icons.then(|| format!("demo/{category}.png")),
             stats: stats.into_iter().map(|(k, v)| (id(k), v)).collect(),
         }
     }

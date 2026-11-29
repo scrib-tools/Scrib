@@ -14,6 +14,8 @@ bevy_ecs = { workspace = true, features = ["std"] }
 bevy_enhanced_input.workspace = true
 bevy_input = { workspace = true, features = ["keyboard"] }
 bevy_log.workspace = true
+# Walk-away distance (`dialogue/walk_away.rs`).
+bevy_transform.workspace = true
 bevy_ui.workspace = true
 mw_boot_bevy.workspace = true
 mw_controls_bevy.workspace = true
@@ -53,6 +55,7 @@ sf_physics_bevy.workspace = true
 sf_records.workspace = true
 sf_rpg.workspace = true
 sf_rpg_ui.workspace = true
+sf_tunables_bevy.workspace = true
 sf_script_bevy.workspace = true
 sf_sky_bevy.workspace = true
 sf_stats_bevy.workspace = true

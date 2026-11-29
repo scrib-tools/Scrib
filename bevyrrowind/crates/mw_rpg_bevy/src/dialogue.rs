@@ -69,6 +69,7 @@ mod pin;
 mod services;
 pub mod service_list_screen;
 pub mod trade_screen;
+mod walk_away;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
 pub use local_scripts::{RegionCell, ScriptRegion};
 use global_scripts::ScriptLocals;
@@ -1114,6 +1115,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
                 services::sync_clock,
                 sync_ai_runs,
                 host_dialogue,
+                walk_away::close_when_apart,
                 end_closed_talk,
                 keep_journal_seen,
                 show_events,
@@ -1130,6 +1132,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
         );
     service_list_screen::add(app);
     pin::add(app);
+    walk_away::add(app);
     // The Morrowind theme over the stock screens (content: the builtin mod's sheet).
     mw_boot_bevy::ui_theme::add(app);
 }
@@ -1245,9 +1248,11 @@ fn track_actors(
     }
 }
 
-/// A menu (dialogue, journal) is open.
+/// A menu (dialogue, journal) or a modal (a message box with buttons) is open: the UI has the
+/// pointer, the player's controls pause and the cursor shows (BG-46: a message box alone, with
+/// no menu under it, left the cursor grabbed and hidden).
 fn menu_open(stack: &ScreenStackRes) -> bool {
-    stack.0.top(Layer::Menu).is_some()
+    stack.0.top(Layer::Menu).is_some() || stack.0.top(Layer::Modal).is_some()
 }
 
 fn shift(keys: &ButtonInput<KeyCode>) -> bool {
@@ -1584,7 +1589,8 @@ fn free_camera_lock(
     }
 }
 
-/// The player's controls pause while a menu is open (`PlayerMode::paused`, player.rs's seam).
+/// The player's controls pause while a menu or modal is open (`PlayerMode::paused`, player.rs's
+/// seam; `mw_player_bevy::grab_cursor` frees and shows the cursor then).
 /// Only on our own open/close edges, so another pauser isn't overridden every frame.
 #[allow(clippy::needless_pass_by_value)]
 fn pause_player(stack: Res<ScreenStackRes>, mode: Option<ResMut<mw_game_core::player::PlayerMode>>, mut was_open: Local<bool>) {
@@ -1659,6 +1665,26 @@ mod tests {
         assert_eq!(uses(&mut app, 2, None), None, "not an NPC");
         app.world_mut().resource_mut::<Locked>().0 = true;
         assert_eq!(uses(&mut app, 1, None), None, "a refused use talked");
+    }
+
+    /// BG-46: a message box with buttons (Modal layer, no menu under it) pauses the player's
+    /// controls, which frees and shows the cursor (`mw_player_bevy::grab_cursor`); answering it
+    /// gives them back.
+    #[test]
+    fn a_message_box_alone_frees_the_cursor() {
+        use mw_game_core::player::PlayerMode;
+        let mut app = App::new();
+        app.init_resource::<ScreenStackRes>()
+            .insert_resource(PlayerMode { on: true, paused: false, body: None, last_ground: None })
+            .add_systems(Update, pause_player);
+        app.update();
+        assert!(!app.world().resource::<PlayerMode>().paused);
+        app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry(), "sf.message_box").unwrap();
+        app.update();
+        assert!(app.world().resource::<PlayerMode>().paused, "a message box keeps the cursor grabbed");
+        app.world_mut().resource_mut::<ScreenStackRes>().0.close("sf.message_box");
+        app.update();
+        assert!(!app.world().resource::<PlayerMode>().paused);
     }
 
     fn last_text(view: &DialogueView) -> String {

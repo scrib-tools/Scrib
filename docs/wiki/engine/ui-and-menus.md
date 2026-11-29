@@ -41,6 +41,10 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   rows scroll; keybinds uses the same frame. Options footer: Key bindings, Reset page (asks first), Back. Rows honour
   `enabled_if`/`visible_if`/`order`/`format`. Graphics > **Advanced** lists player-scope feature switches
   (`mw_exterior_bevy/src/advanced_page.rs`, [feature-switches](feature-switches.md)).
+- **Dialogue window** (`sf_ui_screens/src/dialogue.rs`): topic names the speaker has nothing on are plain text, as in
+  `OpenMW`; a hovered link is lit only while the pointer is on it (`on_dialogue_unhover` -> `pointer_left`; BG-47/48).
+- **Item grids** (`inventory.rs` `GridPane::bind`, shared by inventory and container): a cell is bound only once its
+  nodes exist (a cell spawned this frame binds next frame), rows spawn at their place; icons show at open (IV-1).
 - **Console**: `sf_console` (Bevy-free: commands, typed variables with `SetBy` priority, completion) and
   `sf_console_bevy` (`ConsolePlugin` `lib.rs:34`, `ConsoleSubmit`, `ConsoleVarChanged`). Game front end:
   `mw_devtools_bevy/src/console.rs`: backquote opens it in `view`/`scene` only; `render.*` variables, `on/off/flip`

@@ -199,6 +199,12 @@ pub struct ResumeRecord { pub speaker: ActorKey, pub player: PlayerId, pub topic
 
 - **Triggers** (game glue, host): combat involving a participant or within `interrupt.combat_radius_m`; damage to
   either; an offence the speaker witnesses or suffers; `Left`: apart past `interrupt.leave_range_m`, dead, gone.
+- **`Left` as built (2026-11-29, BG-49):** modern first: a conversation ends when the player walks out of it (Skyrim,
+  Witcher 3 and Cyberpunk 2077 end or never allow it; `OpenMW` pauses the world in menus instead, so nobody walks:
+  `windowmanagerimp.cpp` + `scripts/omw/ui.lua` @ 4e718b5). `mw_rpg_bevy/src/dialogue/walk_away.rs` closes the window
+  when player and speaker are farther apart than `dialogue.interrupt.leave_range_m` (`sf_rpg::LEAVE_RANGE_M`, 6 m,
+  2-30, Guess) or the speaker is gone; the close settles as Back does. The session-side effect below (DQ-31a) is not
+  built yet; this detector stays its `Left` trigger. The speaker holding still while talked to is the AI lane's.
 - **Effect** (one tick): session `Ended`, claim released, `RpgEvent::Interrupted`; except for `Left`, a `BarkCue` on
   `talk.interrupted` with `event.reason` (urgency `Reaction`). A fight started by the speaker's own last result
   script lets that line finish as a bark subtitle, no break-off.

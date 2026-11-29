@@ -374,6 +374,11 @@ stable ids (cap 256): `Line` (`TextRun`s from `TopicLinker`, `LinkState` `New`/`
 does nothing), `GoodbyeOnly`, `Ended`. Focus has two regions: the topic list and a **link cursor** over
 links in reading order (spans aren't layout nodes, so directional navigation can't reach them). No geometry
 in the view: `take_scroll_request()`, `version()`.
+**Links on screen (2026-11-29, BG-47/48):** an `Unavailable` run (a topic name this speaker has nothing on) is drawn
+as plain text, not a greyed link: `OpenMW` seeds its keyword search with the speaker's topics only
+(`apps/openmw/mwgui/dialogue.cpp:634` @ 4e718b5), so the player never sees a coloured word that can't be clicked.
+Hover lights a link only while the pointer is on it: `PointerOut` calls `pointer_left`, which hands a lit link's focus
+back to the list (`OpenMW`'s `color_link_over` lasts the hover); the key/pad link cursor is unchanged.
 **Presenters (DQ-26):** this window is the `Classic` presenter behind `DialoguePresenter`; `Cinematic` (subtitles,
 choice panel) and `Barks` read the same view and emit the same `DialogueRequest`s
 ([dialogue-presentation.md](dialogue-presentation.md)).

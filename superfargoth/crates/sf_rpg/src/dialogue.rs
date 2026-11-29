@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sf_records::RecordId;
 use thiserror::Error;
 
+use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use crate::ids::{ActorKey, PlayerId};
 use crate::link::{LinkError, LinkRules, TopicLinker};
 use crate::quest::Topics;
@@ -343,6 +344,19 @@ impl DialogueSession {
         out.into_iter().map(|(_, id)| id).collect()
     }
 }
+
+/// Past this the player and the speaker are apart and the conversation ends (`Left` in
+/// dialogue-presentation.md "Interrupts and resume"; BG-49). Modern games end a conversation the
+/// player walks out of (Skyrim, Witcher 3, Cyberpunk 2077); `OpenMW` pauses the world in menus
+/// instead, so nobody can walk. The game host measures it.
+pub const LEAVE_RANGE_M: Def<f32> = def!(float "dialogue.interrupt.leave_range_m" = 6.0)
+    .range(2.0, 30.0)
+    .unit(Unit::Meters)
+    .help("A conversation ends when the player and the speaker are farther apart than this")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
 
 /// The host's claim table: one conversation per speaker (net.md "Concurrency").
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

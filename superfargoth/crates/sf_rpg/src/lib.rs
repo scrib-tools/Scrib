@@ -16,7 +16,7 @@ mod state;
 
 pub use dialogue::{
     Choice, ConversationCtx, Conversations, DialogueDb, DialogueError, DialogueOutput, DialogueRules,
-    DialogueSession, SessionState, ShownLine, TopicEntry, TopicKind,
+    DialogueSession, LEAVE_RANGE_M, SessionState, ShownLine, TopicEntry, TopicKind,
 };
 pub use equip::{EquipChange, EquipPlacement, EquipRules, Loadout, MAX_SLOTS, SlotId, SlotTable, SlotTableError};
 pub use ids::{ActorKey, Holder, MAX_PLAYERS, PlayerId, PlayerKey};

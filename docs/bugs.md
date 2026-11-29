@@ -99,13 +99,13 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 ## UI, screens, CSS theme
 
 - BG-45 | open | Inventory not finished ("absolutely terrible"): many actions missing (drop items on the ground, etc.) (owner 2026-11-27). | ROADMAP 2.2 (`sf_rpg_ui`) | owner-bugs #9
-- BG-46 | open | Message boxes show no mouse cursor; everything must be gamepad compatible (owner 2026-11-27). | ROADMAP 2.1b, 2.2 | owner-bugs #10
+- BG-46 | cursor: fix built, awaiting owner (UI-1); gamepad on every screen: open (UI parity audit) | Message boxes show no mouse cursor (cause: `menu_open` saw the Menu layer only, a lone Modal box kept the grab); everything must be gamepad compatible (owner 2026-11-27). | ROADMAP 2.1b, 2.2 | owner-bugs #10
 
 ## RPG, dialogue, quests
 
-- BG-47 | open | A hovered dialogue keyword stays highlighted after the mouse moves away (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #11
-- BG-48 | open | Some keywords have different colours but can't be clicked (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #12
-- BG-49 | open | The NPC or the player can walk away during a dialogue and the window stays open (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #13
+- BG-47 | fix built, awaiting owner (UI-1) | A hovered dialogue keyword stays highlighted after the mouse moves away (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #11
+- BG-48 | fix built, awaiting owner (UI-1) | Some keywords have different colours but can't be clicked (cause: names the speaker has nothing on were drawn greyed, `LinkState::Unavailable`; now plain text as OpenMW) (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #12
+- BG-49 | fix built, awaiting owner (UI-1; headless) | The NPC or the player can walk away during a dialogue and the window stays open (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #13
 - BG-50 | open | Flaky test `mw_rpg_bevy` `training_raises_the_skill` (`service_list_screen.rs:728`, (21,21) vs (20,21)): failed once, passed on rerun (2026-11-24, groundcover session). | `.sessions/groundcover.md` | -
 
 ## Audio
