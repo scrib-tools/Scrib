@@ -93,15 +93,12 @@ pub fn decide(ws: &WorldState, stack: &[Directive], lib: &Library, rng: u64, tra
 - Sources, lowest to highest by default: record defaults (an NPC's packages), **schedules**, memory-driven goals
   (vendetta), scripts, quests. The adapter's `StackPolicy` decides insertion, cancelling and repeat (Morrowind: the
   OpenMW `aisequence.cpp` rules). Completion (`done`) is the signal scripts poll (`GetAIPackageDone`).
-- **Schedules** (`sf.ai.schedule`): `{ days, from, to, directive template, place }`, `place` a `Location` or an
-  adapter-resolved anchor ("home", "work", a slot tag); the host clock pushes and retires `Schedule` directives at
-  window edges. Seam `ScheduleRules` (modern = records; classic = none). Quest safety (Radiant's lesson): a validator
-  lists actors that quests address by position, so packs can exclude them. Research AI11-R (2026-11-29,
-  [ai-schedules-2026-11-29.md](../research/ai-schedules-2026-11-29.md)): windows of day-of-week + minute, need not
-  tile the day (records serve the gaps); an edge pushes `Limit::Until(end)`; edges are tier-0 events, so a wait equals
-  playing it out (no teleport); place = where, its slots = what; graceful edge (finish the slot first).
-- **Timing** (decision (e)): `ScheduleRules::None` until AI10-AI12 (tier 0, doors); an unresolved anchor keeps the
-  record directives.
+- **Schedules** (`sf.ai.schedule`, AI11): own spec [ai-schedules.md](ai-schedules.md). Windows of day-of-week +
+  minute of the calendar day, each a place + act; seam `ScheduleRules` (modern = records, classic = `NoSchedules`; the
+  adapter's quest-safety validator vetoes actors); one idempotent `reconcile` pushes a `GoTo` + `StayNear` pair with
+  `Limit::Until(end)` at window edges, on seed and on tier change; tier 0 takes edges as events, so a wait equals
+  playing it out (no teleport). Gaps serve the record directives; an unresolved anchor = unscheduled.
+- **Timing** (decision (e)): `NoSchedules` until AI10-AI12 (tier 0, doors: built); AI11 rows next, then MA8.
 - Directives are fully saved; the stack is the truth across tiers.
 - **As built (AI4):** `sf_ai::directive` — limits, `Serving`, instance ids: [ai-as-built.md](ai-as-built.md) "AI4".
 
@@ -577,7 +574,7 @@ facts, tiers, paths, claims. 6: per-player awareness and memory. 7: stable ids. 
 
 ## Saves
 
-Sections (owner-keyed, versioned, save.md): `sf/ai` per actor (directive stack, schedule cursor, tier-0
+Sections (owner-keyed, versioned, save.md): `sf/ai` per actor (directive stack incl. schedule pushes, no schedule cursor: ai-schedules.md "Saves"; tier-0
 `LogicalState`, current activity and claim, drive and running directive id) and `sf/aimemory` (facts, relations: [ai-memory.md](ai-memory.md)). Not
 saved: plans, traces, awareness, path requests, `DirectiveDone` events (rebuilt on load; promotion resolve places
 actors). Belongs to the one state registry when it exists (vision §4.2.3).
