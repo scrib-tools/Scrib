@@ -27,7 +27,7 @@ most read as search summaries, marked U). The Morrowind patterns, anchors and va
 | Aspect | Shipped | Ours | Verdict |
 |---|---|---|---|
 | Window | Skyrim: day of week or date, start hour, duration; Gothic: start/stop to the minute | day of week + minute of the calendar day, `from..to` | **match** (no dates: Skyrim's midnight bug mixes the two) |
-| Gaps | Gothic: windows tile 24 h; Skyrim: falls down the stack | record directives serve the gaps | **match** Skyrim; tiling is a pack lint |
+| Gaps | Gothic: windows tile 24 h; Skyrim: falls down the stack | record directives serve the gaps | **match** Skyrim; tiling is a lint (an error in Morrowind's patterns) |
 | Edge | Gothic: the state ends gracefully, the next starts | push with `Limit::Until(end)`, the old one expires; slot exit is the executor's | **match** |
 | Interrupt | Gothic: damage or talk assigns a state, routine resumes | reactions, scripts, quests rank above `Schedule` | **match** |
 | Out of view | Skyrim, Exult: placed where the schedule says, walk skipped | tier 0 walks the route logically; a wait steps every edge in order | **better** (no teleport) |
@@ -56,10 +56,12 @@ pub struct WindowDef {
 - **Days.** `All` = every day. A weekday list applies only on days whose `Date::weekday` is in it; a day out of the week
   (festival, `weekday: None`) gets only `All` windows. A weekday list on a calendar without weekdays is a load error.
 - **A window that crosses midnight belongs to the day it starts on** (research "What this means"): Monday 22:00-02:00
-  runs Monday 22:00 to Tuesday 02:00, whatever Tuesday's windows say.
-- **Load errors** (record db load, exact messages tested): `from == to`; two windows of one schedule that overlap on
-  some day; an unknown weekday; `from`/`to` past the day's length. Windows need not tile the day (gaps = record
-  directives). A pack lint (not an error) warns on gaps, for packs that want Gothic's tiling.
+  runs Monday 22:00 to Tuesday 02:00; its Tuesday part counts in the overlap check below.
+- **Errors** (exact messages tested): `from == to` at record load; at `ResolvedSchedule` build, since they need the
+  calendar: two windows of one schedule that overlap on some day (after-midnight parts included), an unknown weekday
+  or a weekday list on a calendar without weeks, `from`/`to` past the day's length. Windows need not tile the day
+  (gaps = record directives); a lint reports gaps, and an adapter may make it an error (Morrowind does, "What an
+  adapter must provide").
 - One schedule per actor. Which actor gets which schedule (by class, faction, cell group, id) is the adapter's
   assignment record; the framework only asks `ScheduleRules`.
 
@@ -86,28 +88,40 @@ pub struct ResolvedSchedule { pub id: RecordId, pub windows: Vec<ResolvedWindow>
 
 ## Edges: one function, `reconcile`
 
-`sf_ai::schedule::reconcile(stack, sched, cal, t, policy, events)` makes the stack agree with the window active at
-`t`, and is the only thing that pushes or cancels `Schedule` directives:
+`sf_ai::schedule::reconcile(stack, sched: Option<&ResolvedSchedule>, cal, t, policy, events)` makes the stack agree
+with the window active at `t`, and is the only thing that pushes or cancels `Schedule` directives:
 
-1. The active window at `t` is the one with `start <= t < end` (midnight rule above), or none.
-2. Cancel every `Schedule` directive of this schedule (`origin == sched.id`) whose `Limit::Until` is not the active
-   window's end (a stale window: rules changed, clock moved back).
+0. `stack.advance(t)` first, so a pair whose `Until` is `t` ends `Expired`, not `Cancelled` (tier 0 calls the edge
+   hook before its own `advance`, `logical.rs` 336-338).
+1. The active window at `t` is the one with `start <= t < end` (midnight rule above), or none. Edges are rounded
+   down to the minute (`Limit::Until` is a `GameTime`); a calendar whose day is not a whole number of minutes still
+   gets minute edges.
+2. Cancel every `Schedule` directive of the actor whose origin is not `sched.id` (rules changed; `sched` = `None`
+   cancels all of them) or whose `Limit::Until` is not the active window's end.
 3. If a window is active and the stack holds no `Schedule` directive with `origin == sched.id` and
    `Limit::Until(end)`, push its pair, both `DirectiveSource::Schedule`, `origin` the schedule id,
    `Limit::Until(end)`: **`StayNear { home: place, radius }`, then `GoTo(place)` above it.** `GoTo` walks there
    (doors, worldspaces; tier 0 the same) and finishes on arrival; the `StayNear` below then serves, its home taken on
-   first serve at the arrival point (tier 2, `directive_drive.rs` 306-318) or `place` (tier 0). Without the `GoTo`, a
+   first serve at the arrival point (tier 2, `directive_drive.rs` 309-318) or `place` (tier 0). Without the `GoTo`, a
    tier-2 `StayNear` would wander where it stands (Morrowind's `AI_W` has no home).
 4. At the end, the pair expires by its limit (`DirectiveStack::advance`); nothing else retires it.
 
 `reconcile` is idempotent (the same `t` twice changes nothing), so every caller below may call it freely:
 
-| When | Who calls `reconcile(now)` |
+| When | Who calls `reconcile` |
 |---|---|
-| A window edge (`start` or `end` of any window of the actor) | tier 0: `LogicalState::step` through the env hooks; tiers 1-2: the edge system |
-| The stack is seeded (first load of the actor) | the game's seed (`mw_walkers_bevy` `seed_directives`) |
-| Promote or demote (tier change) | `sf_ai_bevy` promote/demote |
-| The clock moves back (`set_hour`, console) or the rules change | the edge system, every scheduled actor |
+| A window edge (`start` or `end` of any window of the actor) | tier 0: `LogicalState::step` through the env hooks; tiers 1-2: the edge system, each edge of `(last, now]` in order |
+| The stack is seeded (first load of the actor) | the game's seed (`mw_walkers_bevy` `seed_directives`), at `now`; no `GameClock` = no schedules |
+| Demote (body to tier 0) | `sf_ai_bevy` `demote_body`, at `now`: catch-up, since the new state's edges start strictly after `now` and the edge system no longer sees it |
+| The rules change (setting, mod list) | the edge system, every actor with a stack, at `now`; tier-0 actors are then `AiLogical::wake`d so their `until` is rebuilt |
+
+- **Promote needs no call:** `AiLogicalSystems::Step` runs before `Promote` in the same tick, and edges are in each
+  state's `until` (the due index), so a promoted state has every edge `<= now`; the edge system's next span starts
+  there, and a repeat of an edge already pushed changes nothing.
+- **The clock moving back is not handled.** Only `GameClock::set_hour` does it, a dev tool that "stalls timers set
+  later than the new instant" (`sf_ids/src/clock.rs` 166-167); the stack ignores a `now` before its clock
+  (`directive.rs` 555-557). The edge system sets `last = now` and pushes nothing; schedules resume when the clock
+  passes the old instant, like every other timer.
 
 - **Never every tick.** Between edges nothing re-pushes, so an order that cancelled the pair stands until the next
   edge. Morrowind's `StackPolicy` cancels lower packages when a script pushes (`mw_ai/src/policy.rs` 5-11,
@@ -127,16 +141,39 @@ pub struct ResolvedSchedule { pub id: RecordId, pub windows: Vec<ResolvedWindow>
 - **Fast-forward** (rest, wait, travel: `fast_forward`, `logical.rs` 452-462; MA7b demotes every awake body for the
   span) steps every event in order, so **a 3 h wait gives the same pushes, in the same order, and the same final stack
   as 3 h of play.** That is AI11's acceptance test (research "What this means"), at tier 0 and across tiers.
-- **Tiers 1-2.** `sf_ai_bevy` system `apply_schedule_edges` (`FixedUpdate`, set `AiScheduleSystems::Edges`, before
-  the game's directive drive and `stack.advance`): for every stack in `AiDirectives` not in the tier-0 store, if
-  `now >= next_edge[actor]` it calls `reconcile(edge)` for each edge in `(last, now]` in order, then caches the next
-  edge. `last` is the previous tick's `now` (one `GameInstant`, not saved); the half-open span pushes each edge once.
-  Per tick it costs one compare per scheduled actor (the cache), so no budget tunable.
+- **Tiers 1-2.** `sf_ai_bevy` system `apply_schedule_edges` (`FixedUpdate`, set `AiScheduleSystems::Edges`, **after
+  `AiLogicalSystems::Promote` and before the game's directive drive**): for every stack in `AiDirectives` not in the
+  tier-0 store, if `now >= next_edge[actor]` it calls `reconcile(edge)` for each edge in `(last, now]` in order, then
+  caches the next edge. `last` is the previous tick's `now` (one `GameInstant`, not saved); the half-open span pushes
+  each edge once. Per tick it costs one compare per scheduled actor (the cache), so no budget tunable. After `Promote`
+  so that a skip (rest, wait) needs no special case: MA7b's Enter has demoted every awake body at the span start and
+  `Step` has walked the span at tier 0, so the edge system sees only the bodies MA7b keeps loaded (dead, held,
+  paralysed) and walks their stack-only edges. A forward `set_hour` (no `AiTimeSkips` record) is walked the same way,
+and so is a stack whose body is gone without a tier-0 state. `seed_directives` runs in `Update` on `Added<AiActor>`
+only when no stack exists yet (`directives.rs` 378-436), so the seed call happens once per actor.
 - **Owner Q3 (sleep at night except night workers)** is data: a pattern's night window sends people home (MA8); a
   guard's or night trader's window runs at night. Sleeping in a bed is the bed slot's activity (AI14, ai.md
   "Perception" Asleep); until AI14 "home at night" is `StayNear` indoors (ai-adapter).
 - **Owner Q4 (storms empty the streets, people find cover)** is not a schedule: AI27's free-time picker and its
   weather consideration rank above `Schedule`, and the routine resumes when the storm ends, by the stack.
+
+## What an adapter must provide (review AI11-REV, Morrowind as the case)
+
+- **A stack policy that lets a schedule push keep the record directives.** `MorrowindPolicy::push`
+  (`mw_ai/src/policy.rs` 123-139) gives every non-`Record` push OpenMW's `cancelOther`: wander and travel both have
+  `should_cancel_previous_ai` and `can_cancel`, so a `Schedule` push would cancel the NPC's record packages (the
+  gaps would serve nothing) and the pair's `GoTo` would cancel its own `StayNear`. Schedules are a modern addition
+  that vanilla never stacks, so the adapter decides: **a `Schedule` push cancels nothing and is inserted above the
+  topmost `Record` or `Schedule` entry, below everything else** (scripts, quests, fights keep OpenMW's rules). A
+  script push still cancels the pair (`cancelOther`), and the next edge brings the routine back.
+- **No vanilla travel-range rule on schedule walks.** A tier-2 `GoTo` whose target (goal, or its leg's door) is past
+  `mw.ai.travel.max_range_m` (102.4 m, OpenMW `isWithinMaxRange`) stands still (`directive_drive.rs` 699-706). A
+  shopkeeper's home door across Balmora can be past that, so `Schedule`-source `GoTo`s skip the check; script
+  `AiTravel` keeps it (vanilla).
+- **Patterns that tile the day.** In a gap the record directives serve again, and a tier-2 `StayNear` keeps the home it
+  took on its first serve (`directive_drive.rs` 309-318), possibly in another worldspace, while tier 0 travels to the
+  record `home`. So Morrowind's patterns (MA8) tile 24 h (Gothic's rule, research finding 1) and the gap lint is an
+  error for them; the framework keeps gaps legal for packs whose record directives are place-free.
 
 ## Saves, net, debug
 
@@ -157,12 +194,27 @@ budget, distance or threshold.
 | Row | Deliverable | Files | Test (exact) |
 |---|---|---|---|
 | AI11a | `sf.ai.schedule` kind, `ScheduleDef` load + errors, `ResolvedSchedule`, `active_window(cal, t)`, `next_edge(cal, after)` | `sf_ai/src/schedule.rs`, `lib.rs`, `Cargo.toml` (+`sf_calendar`) | edge table: plain window, midnight crossing (Mon 22-02 on Tue), weekday list vs out-of-week day, 26 h calendar day, `24:00`; each load error message |
-| AI11b | `ScheduleRules`, `NoSchedules`, `reconcile` (pair push, stale cancel, idempotent) | `sf_ai/src/schedule.rs` | exact stacks: push at start, nothing twice, expiry at end, a quest above serves first and the routine serves after it, stale pair cancelled after a backward move, `NoSchedules` leaves the stack untouched |
+| AI11b | `ScheduleRules`, `NoSchedules`, `reconcile` (pair push, stale cancel, idempotent) | `sf_ai/src/schedule.rs` | exact stacks: push at start, nothing twice, expiry at end, a quest above serves first and the routine serves after it, the old pair ends `Expired` (not `Cancelled`) at an edge it shares with the next window, a pair of another schedule id cancelled, `None` cancels every `Schedule` directive and nothing else |
 | AI11c | `ScheduledEnv` (tier-0 hooks), `StoreEnv` wraps it, `AiSchedules` resource (rules + `CalendarView`) | `sf_ai/src/schedule.rs`, `sf_ai_bevy/src/logical.rs`, `sf_ai_bevy/src/lib.rs` | `sf_ai`: 3 h `fast_forward` = 180 one-minute `step`s (same `DirectiveDone` sequence, same stack, same position) across two edges and a door route |
-| AI11d | `apply_schedule_edges` (tiers 1-2), next-edge cache, reconcile on promote/demote, clock moved back, rules change | `sf_ai_bevy/src/schedule.rs` (new), `lib.rs`, `logical.rs` | headless `App`: ticks across 08:00 push once; `set_hour` back cancels and re-pushes; a tier-0 actor is not reconciled by this system; tier-2 ticks over 3 h = a 3 h skip (same events) |
-| AI11e | game wiring: walker drive after `AiScheduleSystems::Edges`, `seed_directives` reconciles | `mw_walkers_bevy/src/directive_drive.rs`, `directives.rs`, `lib.rs` | headless over the real record db (skip without data): a Balmora NPC given a test schedule (work 08-20 at a Balmora interior) at 07:59 gets the `GoTo` pair at 08:00, its first leg a Balmora door; first loaded at 10:00 it gets it on seed |
+| AI11d | `apply_schedule_edges` (tiers 1-2, after `AiLogicalSystems::Promote`), next-edge cache, reconcile on demote, rules change (+ wake tier 0), `last = now` on a backward clock | `sf_ai_bevy/src/schedule.rs` (new), `lib.rs`, `logical.rs` | headless `App`: ticks across 08:00 push once; a forward jump over two edges gives both pushes and ends in order; a body demoted at 08:00 holds the 08:00 pair; a tier-0 actor is not reconciled by this system; `set_hour` back pushes nothing; a rules swap to `NoSchedules` empties the `Schedule` entries |
+| AI11f | Morrowind policy for `Schedule` pushes (no `cancelOther`, inserted above the top `Record`/`Schedule` entry) + `Schedule`-source `GoTo` skips the travel range | `mw_ai/src/policy.rs`, `mw_walkers_bevy/src/directive_drive.rs` | exact stacks: a pair over two record wanders keeps both, `GoTo` on top, `StayNear` next; a script `AiTravel` on top cancels the pair (vanilla); a `Fight` stays above a later pair; tier 2: a `Schedule` `GoTo` 150 m away walks, a `Script` one stands |
+| AI11e | game wiring: walker drive after `AiScheduleSystems::Edges`, `seed_directives` reconciles | `mw_walkers_bevy/src/directive_drive.rs`, `directives.rs`, `lib.rs` | headless over the real record db (skip without data): a Balmora NPC given a test schedule (work 08-20 at a Balmora interior) at 07:59 gets the `GoTo` pair at 08:00, its first leg a Balmora door, its record wander still below; first loaded at 10:00 it gets it on seed |
 
 Adapter rows (MA8: patterns, anchors, validator report, `ai.schedules` setting) follow in ai-adapter.md after these.
+
+## Review (AI11-REV, 2026-11-29)
+
+Checked against `sf_ai` `logical.rs` / `directive.rs`, `sf_ai_bevy` `logical.rs`, `mw_ai` `policy.rs`,
+`mw_walkers_bevy` `directive_drive.rs` / `directives.rs`, `sf_ids` `clock.rs`, `.config/hakari.toml`. Fixed: (1) the
+pair could not exist under `MorrowindPolicy` and a push wiped the record packages (adapter rule + AI11f); (2) the
+102.4 m travel range would stall schedule walks at tier 2 (AI11f); (3) "reconcile when the clock moves back"
+cannot work, since the stack ignores a past `now` (dropped, dev-only); (4) the old pair ended `Cancelled` at a shared
+edge (`advance` first); (5) a body demoted in the tick of an edge missed it (reconcile on demote; edge system after
+`Promote`, which also makes skips need no special case; promote needs no call); (6) overlap vs midnight rule
+contradicted each other; calendar-dependent errors move to resolve time; (7) tier-2 gaps keep a first-serve home
+(Morrowind patterns tile the day). Confirmed: tier-0 edge hooks exist and feed `until`; `Step` before `Promote`;
+`sf_ai` and `sf_calendar` both in hakari `final-excludes`; `CalendarView` is `Clone`; seed runs once per actor.
+Sources: research is search summaries only (U); no claim here rests on more than its row says.
 
 ## As built
 
