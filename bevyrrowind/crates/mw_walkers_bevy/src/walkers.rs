@@ -1231,6 +1231,7 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     .add_message::<sf_ai_bevy::AiLinkCrossed>()
     .init_resource::<crate::link_cross::LinkCrossStats>()
     .init_resource::<sf_ai_bevy::AiLinkStats>()
+    .init_resource::<crate::lamp_round::LampRoundStats>()
     .insert_resource(GiveUps {
         trace: std::env::var_os("BEVYRROWIND_STRIDE_TRACE").is_some(),
         ..GiveUps::default()
@@ -1255,6 +1256,15 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
             // directives serve and before the wander, which it pauses while it owns the actor.
             crate::slot_use::drive_slot_uses
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
+                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
+                .in_set(ControllerSystems::Drive)
+                .after(crate::directive_drive::drive_directives)
+                .before(drive)
+                .before(NavSystems::Corridor),
+            // AI27e: a free-time `Use` (the lamp round): walk to the lamp, relight, finish; after
+            // the directives serve and before the wander, which it pauses while it walks.
+            crate::lamp_round::drive_lamp_uses
+                .run_if(resource_exists::<sf_interaction_bevy::Lights>)
                 .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
                 .in_set(ControllerSystems::Drive)
                 .after(crate::directive_drive::drive_directives)
@@ -1947,3 +1957,7 @@ mod schedule_edges_tests;
 #[cfg(test)]
 #[path = "ambient_tests.rs"]
 mod ambient_tests;
+
+#[cfg(test)]
+#[path = "lamp_round_tests.rs"]
+mod lamp_round_tests;

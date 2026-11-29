@@ -170,17 +170,20 @@ roles decide). Classic: nobody (`ai.ambient = classic` installs `AmbientRules::N
   source, ordered nearest-neighbour from where it stands (ties by placement id; deterministic), the nearest on top.
   Tier 0 already walks `Use(id)` to the placement and arrives on `ActivityRef::Use(id)` (`sf_ai/src/logical.rs`
   169-170). That activity then holds: there is no arrival hook and nothing finishes it (REV).
-- **The act at the lamp (walker host, AI27e).** Walk to the light slot's entrance. At it, send `ActivateCommand` with
+- **The act at the lamp (walker host, AI27e).** Walk to the navmesh point nearest the lamp's foot (a light slot has no entrances). There, send `ActivateCommand` with
   **`verb: Some(VERB_RELIGHT)`**, never `None`, as the walker's `InteractionUser` (the door pass's pattern,
   `door_pass.rs` 342-350). The default verb toggles (`sf_interaction_bevy/src/light.rs` 255-262: lit means snuff), so
   `None` would put out a lamp someone lit first. An explicit relight on a lit lamp is refused (`LightState::use_verb`:
   `AlreadyLit`, `sf_interaction/src/light.rs` 100-125), which is "only while out" with no race on the same tick. Then
   finish the directive (`DirectiveStack::finish`). A refused use (gate, rule, already lit) finishes it too.
-- **Tier 0 (AI27e adds the hook).** A host system in `mw_walkers_bevy` scans tier-0 states whose activity is
-  `Use(lamp)` with an `Ambient` directive on top. It sends the same `ActivateCommand` (validation reads the index and
-  claims, not a body: `sf_interaction_bevy/src/activate.rs` 269-287) and finishes the directive, so a 3 h wait lights
-  the same lamps as playing it out. A lamp whose cell is not loaded is not in the `InteractionIndex`: the directive
-  finishes without a relight. Gap, logged: an unloaded lamp keeps its saved state (writing a placement's saved light
+- **Tier 0 (AI27e adds the hook).** The step itself finishes the use: `LogicalEnv::use_arrived(actor, id, source)`
+  (default false: the `Use` activity holds) is asked at the arrival minute, inside the step, and true finishes the
+  directive there (`Completed`), so a 3 h wait walks the whole round as playing it out does (a host scan after the step
+  would finish one lamp per tick, after the skip). The walkers answer true for an `Ambient` `Use` and note the relight;
+  after the step they send the same `ActivateCommand` (validation reads the index and claims, not a body:
+  `sf_interaction_bevy/src/activate.rs` 269-287). A lamp whose cell is not loaded is not in the `InteractionIndex`: tier
+  0's placement lookup does not know it, the state holds with no route, and the host finishes the directive before the
+  next step with no relight. Gap, logged: an unloaded lamp keeps its saved state (writing a placement's saved light
   state is interaction's, IN19). `LightChanged` carries the lamplighter as culprit at tiers 1-2, `None` at tier 0
   (no `InteractionUser` entity); `Relit` merges `Darkened` away (world-reactions.md).
 - **Dark by day (owner Q1, parked):** a dawn round that puts the same lamps out, and the lamps' rest state unlit by day.
@@ -294,6 +297,17 @@ The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
   weight of Ashstorm/Blight/Blizzard and Rain/Thunderstorm in `WorldWeather`'s blend, climate-weighted) at the AI
   calendar's hour. `AmbientReader` keeps the last non-empty site, so an empty one (indoors) still evaluates. No records:
   shares 0, night still moves. Tests: `ai_ambient_tests` (3). NPC free time is now live in the game.
+
+**As built AI27e (2026-11-29):**
+- `mw_walkers_bevy/src/lamp_round.rs`: `GameLamps` (the `LampEnv` of the edges and tier 0's `Use` placements: a
+  registered `Lights` entry at its object's origin in the active worldspace, out when unlit; replaces `NoLamps` in
+  `apply_ambient`); `drive_lamp_uses` (tiers 1-2, after `drive_directives`, `DirectiveDrive::lamp_owns` pauses the
+  wander): an `Ambient` `Use` walks to the navmesh point nearest the foot, there sends a slotless `VERB_RELIGHT` as its
+  `InteractionUser` (`priority_ambient`) and finishes; unknown lamp, no navmesh point or a failed path finish with none.
+- Tier 0: `LogicalEnv::use_arrived` (sf_ai, default false; forwarded by `ScheduledEnv`, `AmbientEnv`, `StoreEnv`) finishes
+  the use at its arrival minute inside the step; `WorldGraphEnv::with_use_arrived` + `TierZeroRelights` send the relights
+  after it; `finish_unwalkable` (before the step, `AiTierZero::parts_mut`) ends a held one with no route. Tests:
+  `lamp_round_tests` (2).
 
 ## Review (AI27-REV, 2026-11-29, against code at `7a4271dd`)
 

@@ -24,8 +24,9 @@
 //!   ([`AiAmbientTick::retry`]) and its search resumes past the points already cast
 //!   ([`CoverSearches`]). The probe is the walkers' ground (physics, or `MwGround` with `--off
 //!   physics`: the active worldspace only). Tiers 1-2 only (`TierZeroShelter` hides both).
-//! - **[`NoLamps`]**: no lamp is known until the lamplighter's host (`AI27e`); a round gets no
-//!   directive.
+//! - **Lamps** ([`crate::lamp_round::GameLamps`], `AI27e`): the interaction shell's registered
+//!   lights, out when unlit; the lamplighter's host walks and relights them. [`NoLamps`] only
+//!   while no free-time rules are inserted.
 //! - **[`apply_ambient`]**, `FixedUpdate` in [`AiAmbientSystems::Edges`] (after the schedule edges,
 //!   before the script pushes and the directive drive, so a shelter pair is walked in its tick):
 //!   [`AiAmbientTick::apply`] at the game clock through [`Renewing`] (`MorrowindPolicy`: an
@@ -467,6 +468,7 @@ pub(crate) fn apply_ambient(
     ground: (Option<Res<MwGround>>, Option<Res<sf_physics_bevy::Physics>>, Option<Res<GroundOnPhysics>>, Option<Res<NavMeshes>>),
     rays: (Option<ResMut<AiRays>>, Option<Res<AiPerceptionSettings>>),
     mut searches: ResMut<CoverSearches>,
+    lamps: (Option<Res<sf_interaction_bevy::Lights>>, Option<Res<sf_world_bevy::ActiveWorldspace>>),
     runs: Option<ResMut<AiRuns>>,
     mut served: Local<Vec<(ActorKey, Served)>>,
     bodies: Query<(Entity, &AiActor, &Mover, &ActorSpace, Option<&Reaction>, Option<&Walker>, Option<&NavCorridor>)>,
@@ -511,7 +513,8 @@ pub(crate) fn apply_ambient(
         settings,
         cover: cover.as_ref(),
     };
-    let seams = AmbientSeams { shelter: &shelter, lamps: &NoLamps };
+    let game_lamps = crate::lamp_round::GameLamps::new(lamps.0.as_deref(), lamps.1.as_deref());
+    let seams = AmbientSeams { shelter: &shelter, lamps: &game_lamps };
     served.clear();
     if runs.is_some() {
         served.extend(tick.directives().iter().map(|s| (s.actor(), Served::of(s))));

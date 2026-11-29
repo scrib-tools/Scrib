@@ -52,7 +52,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_time::{Fixed, Time};
 use sf_ai::{
-    ActivityRef, ActorKey, DirectiveDone, DirectiveStack, EnteredFrom, FastForwardRules, GameTime, LogicalCtx, LogicalEnv, LogicalState, Placement,
+    ActivityRef, ActorKey, DirectiveDone, DirectiveSource, DirectiveStack, EnteredFrom, FastForwardRules, GameTime, LogicalCtx, LogicalEnv, LogicalState, Placement,
     PromoteConfig, PromoteEnv, PromoteQueue, PromoteRequest, PromoteTick, Resolve, RouteRef, SavedLogical, ScheduleRules, ScheduledEnv, StackPolicy, Tier,
     Transition, TransitionInput, first_decide_after, resolve_promotion,
 };
@@ -280,6 +280,10 @@ impl LogicalEnv for StoreEnv<'_> {
 
     fn placement(&self, id: PlacementId) -> Option<Location> {
         self.inner.placement(id)
+    }
+
+    fn use_arrived(&self, actor: ActorKey, id: PlacementId, source: DirectiveSource) -> bool {
+        self.inner.use_arrived(actor, id, source)
     }
 
     fn actor_position(&self, actor: ActorKey, at: GameInstant) -> Option<Location> {
@@ -702,6 +706,12 @@ impl AiTierZero<'_> {
 
     pub fn store_mut(&mut self) -> &mut AiLogical {
         &mut self.store
+    }
+
+    /// The store and the stacks together: a host that edits tier-0 stacks outside the step
+    /// (`AI27e`: a lamp that left the index) finishes the directive, then wakes the actor.
+    pub fn parts_mut(&mut self) -> (&mut AiLogical, &mut AiDirectives) {
+        (&mut self.store, &mut self.directives)
     }
 
     /// [`step_logical`] over the store and [`AiDirectives`] (through [`AiSchedules`] when it

@@ -528,6 +528,10 @@ impl LogicalEnv for ScheduledEnv<'_> {
         self.inner.placement(id)
     }
 
+    fn use_arrived(&self, actor: ActorKey, id: PlacementId, source: DirectiveSource) -> bool {
+        self.inner.use_arrived(actor, id, source)
+    }
+
     fn actor_position(&self, actor: ActorKey, at: GameInstant) -> Option<Location> {
         self.inner.actor_position(actor, at)
     }

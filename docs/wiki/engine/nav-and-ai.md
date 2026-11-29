@@ -81,7 +81,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   a wandering commoner outdoors gets an `Ambient` `GoTo` + `StayNear` to the nearest public interior within 60 s
   (`mw_walkers_bevy/src/ambient.rs`), else to the nearest covered spot within 20 m (upward rays, tiers 1-2, from the
   sight ray budget); guards, essential and scripted NPCs stay out. Each leaves at its own minute up to 10 game min after
-  the clear. Lamp rounds wait for AI27e (no lamps known).
+  the clear. **Lamp rounds** (AI27e, `mw_walkers_bevy/src/lamp_round.rs`): a lamp is a registered interaction light,
+  out when unlit; at dusk the lamplighter's `Ambient` `Use(lamp)`s are walked to the navmesh point at each lamp's foot and
+  relit with an explicit `VERB_RELIGHT` (a lamp someone lit first refuses it, never toggles), each use then finishes; tier
+  0 finishes them inside its step (`LogicalEnv::use_arrived`), so a wait lights the same lamps. No town names a
+  lamplighter until AI27f's data, so no round runs in play yet.
 - **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `mw_walkers_bevy/src/slot_use.rs`): a serving `UseNear`
   claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph
   loops), walks to its entrance, is pinned on the slot frame with the loop on the `full` montage slot (wander paused,

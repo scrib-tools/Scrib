@@ -28,6 +28,7 @@ pub mod door_pass;
 pub mod greeting;
 pub mod head_track;
 pub mod in_view;
+pub mod lamp_round;
 pub mod link_cross;
 pub mod light_inputs;
 pub mod logical;

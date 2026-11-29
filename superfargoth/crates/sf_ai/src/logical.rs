@@ -43,7 +43,7 @@ use sf_records::RecordId;
 use sf_rpg::GameTime;
 use sf_world::{Location, PlacementId};
 
-use crate::directive::{DirectiveDone, DirectiveKind, DirectiveStack, MAX_REACTIONS, StackPolicy};
+use crate::directive::{DirectiveDone, DirectiveKind, DirectiveSource, DirectiveStack, MAX_REACTIONS, StackPolicy};
 use crate::ids::DirectiveId;
 
 /// A route as the [`LogicalEnv`] planned it for one actor: enough to place the actor anywhere
@@ -206,6 +206,14 @@ pub trait LogicalEnv {
         _events: &mut Vec<DirectiveDone>,
     ) {
     }
+
+    /// `actor` reached placement `id` for its served `Use` from `source` (`AI27e`): true when the
+    /// host acted on the object there, and the arrival finishes the directive (`Completed`) at
+    /// its minute, so a fast-forward walks a whole round of uses; false (the default) holds the
+    /// `Use` activity until something else ends the directive.
+    fn use_arrived(&self, _actor: ActorKey, _id: PlacementId, _source: DirectiveSource) -> bool {
+        false
+    }
 }
 
 /// What one tier-0 step needs besides the actor's own state and stack.
@@ -341,7 +349,7 @@ impl LogicalState {
             }
             stack.advance(minute, ctx.policy, events);
             if arrived {
-                self.arrive_now(stack, minute, ctx, events);
+                self.arrive_now(actor, stack, minute, ctx, events);
             }
             self.refresh(stack, ctx);
         }
@@ -354,6 +362,7 @@ impl LogicalState {
     /// The route's end is reached at `self.at`.
     fn arrive_now(
         &mut self,
+        actor: ActorKey,
         stack: &mut DirectiveStack,
         minute: GameTime,
         ctx: &LogicalCtx<'_>,
@@ -367,6 +376,16 @@ impl LogicalState {
             Some(Arrival::Finish) => {
                 if let Some(id) = self.directive {
                     stack.finish(id, minute, ctx.policy, events);
+                }
+            }
+            Some(Arrival::Activity(ActivityRef::Use(id)))
+                if self
+                    .directive
+                    .and_then(|d| stack.get(d))
+                    .is_some_and(|d| ctx.env.use_arrived(actor, id, d.spec.source)) =>
+            {
+                if let Some(d) = self.directive {
+                    stack.finish(d, minute, ctx.policy, events);
                 }
             }
             Some(Arrival::Activity(a)) => self.activity = Some(a),

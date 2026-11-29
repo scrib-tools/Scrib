@@ -67,7 +67,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::{debug, info};
 use bevy_math::Vec3;
 use bevy_time::Time;
-use sf_ai::{DirectiveDone, DirectiveId, DirectiveStack, FaceTarget, FastForwardRules, LogicalCtx, LogicalEnv, LogicalState, LogicalTransitions, PlayerViews, PromoteEnv, RouteRef, Tier};
+use sf_ai::{DirectiveDone, DirectiveId, DirectiveSource, DirectiveStack, FaceTarget, FastForwardRules, LampEnv, LogicalCtx, LogicalEnv, LogicalState, LogicalTransitions, PlayerViews, PromoteEnv, RouteRef, Tier};
 use sf_ai_bevy::{
     AiActor, AiAllocSystems, AiDirectives, AiLogical, AiLogicalBody, AiLogicalSystems, AiTier, AiTierZero, AiTimeSkips, demote_body,
 };
@@ -132,6 +132,8 @@ pub struct WorldGraphEnv<'a> {
     walk_speed: &'a dyn Fn(ActorKey) -> Option<f32>,
     placement: &'a dyn Fn(PlacementId) -> Option<Location>,
     body: &'a dyn Fn(ActorKey) -> Option<Location>,
+    /// The `Use` arrival hook (`AI27e`; none: every arrival holds its `Use`).
+    use_arrived: Option<&'a dyn Fn(ActorKey, PlacementId, DirectiveSource) -> bool>,
     cache: RefCell<Vec<Cached>>,
 }
 
@@ -148,7 +150,15 @@ impl<'a> WorldGraphEnv<'a> {
         placement: &'a dyn Fn(PlacementId) -> Option<Location>,
         body: &'a dyn Fn(ActorKey) -> Option<Location>,
     ) -> Self {
-        Self { graph, door_state, traverse, walk_speed, placement, body, cache: RefCell::new(Vec::new()) }
+        Self { graph, door_state, traverse, walk_speed, placement, body, use_arrived: None, cache: RefCell::new(Vec::new()) }
+    }
+
+    /// With `hook` answering [`LogicalEnv::use_arrived`] (`AI27e`: the lamp round,
+    /// [`crate::lamp_round::TierZeroRelights::arrived`]).
+    #[must_use]
+    pub fn with_use_arrived(mut self, hook: &'a dyn Fn(ActorKey, PlacementId, DirectiveSource) -> bool) -> Self {
+        self.use_arrived = Some(hook);
+        self
     }
 
     /// The segments of the route `from -> to` at `speed`, routed once per tick, given to `f`.
@@ -223,6 +233,10 @@ impl LogicalEnv for WorldGraphEnv<'_> {
 
     fn placement(&self, id: PlacementId) -> Option<Location> {
         (self.placement)(id)
+    }
+
+    fn use_arrived(&self, actor: ActorKey, id: PlacementId, source: DirectiveSource) -> bool {
+        self.use_arrived.is_some_and(|f| f(actor, id, source))
     }
 
     fn actor_position(&self, actor: ActorKey, _at: GameInstant) -> Option<Location> {
@@ -586,18 +600,32 @@ fn step_tier0(
     player: (Query<&ActionBody, With<PlayerBody>>, Option<Res<ActiveWorldspace>>),
     bodies: Query<(Entity, &AiActor, &Mover, &ActorSpace, Option<&Reaction>, Option<&Walker>, Option<&NavCorridor>)>,
     shelters: (Option<Res<crate::ambient::AmbientShelters>>, Option<Res<crate::ambient::ShelterSettings>>),
+    lamps: (
+        Option<Res<sf_interaction_bevy::Lights>>,
+        Option<Res<sf_interaction_bevy::InteractionSettings>>,
+        Option<ResMut<Messages<sf_interaction_bevy::ActivateCommand>>>,
+        Option<ResMut<crate::lamp_round::LampRoundStats>>,
+    ),
 ) {
     let skip = skips.as_deref_mut().and_then(AiTimeSkips::take);
     if t0.store().is_empty() {
         return;
     }
+    let (lights, interact, mut activate, mut lamp_stats) = lamps;
+    let mut no_stats = crate::lamp_round::LampRoundStats::default();
+    let lamp_stats = lamp_stats.as_deref_mut().unwrap_or(&mut no_stats);
+    // AI27e: the lamp round at tier 0 (placements and the arrival hook, `crate::lamp_round`).
+    let game_lamps = crate::lamp_round::GameLamps::new(lights.as_deref(), player.1.as_deref());
+    let relights = crate::lamp_round::TierZeroRelights::default();
+    let lamp_at = |id: PlacementId| game_lamps.lamp_at(id);
+    let arrived = |a: ActorKey, id: PlacementId, source: DirectiveSource| relights.arrived(&game_lamps, a, id, source);
     let index = key_index(bodies.iter().map(|(e, a, ..)| (a.0, e)));
     let lookup = |k: ActorKey| find(&index, k).and_then(|e| bodies.get(e).ok());
     let speed = |k: ActorKey| lookup(k).and_then(|(_, _, _, _, r, w, n)| walk_speed_of(r, w, n));
     let body = |k: ActorKey| lookup(k).map(|(_, _, m, s, ..)| Location::new(s.0.clone(), m.loco.position));
     let door = |id: LinkId| world.door(id);
-    let nowhere = |_: PlacementId| None;
-    let env = WorldGraphEnv::new(world.graph.as_deref().map(|g| &g.0), &door, world.traverse(), &speed, &nowhere, &body);
+    let env = WorldGraphEnv::new(world.graph.as_deref().map(|g| &g.0), &door, world.traverse(), &speed, &lamp_at, &body)
+        .with_use_arrived(&arrived);
     let policy = Renewing::default();
     let ctx = LogicalCtx { env: &env, transitions: &world.transitions.0, policy: &policy, time_scale: world.time_scale() };
     // AI27d2a: the free-time edges at tier 0 (no rays: `TierZeroShelter` inside `step_ambient`).
@@ -610,8 +638,9 @@ fn step_tier0(
         settings: shelters.1.as_deref().copied().unwrap_or_default(),
         cover: None,
     };
-    let seams = sf_ai_bevy::AmbientSeams { shelter: &shelter, lamps: &crate::ambient::NoLamps };
+    let seams = sf_ai_bevy::AmbientSeams { shelter: &shelter, lamps: &game_lamps };
     let mut events = std::mem::take(&mut tick.events);
+    crate::lamp_round::finish_unwalkable(&mut t0, world.clock.now, &policy, lamp_stats, &mut events);
     if let Some((from, _)) = skip {
         let rules = skip_rules(t0.store(), grids.as_deref(), &player, bodies.iter().map(|(_, a, m, s, ..)| (a.0, m, s)));
         t0.fast_forward_ambient((from, world.clock.now), &ctx, seams, &rules, &mut events);
@@ -621,6 +650,9 @@ fn step_tier0(
     }
     tick.events = events;
     tick.renewed = policy.take();
+    if let Some(out) = activate.as_deref_mut() {
+        relights.send(interact.as_deref(), out, lamp_stats);
+    }
 }
 
 /// The fast-forward's rules over this tick's world: the pathgrids, who stands where (every stored

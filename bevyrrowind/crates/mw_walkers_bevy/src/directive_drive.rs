@@ -48,8 +48,10 @@
 //!   route, or a creature without `OpenMW`'s `canOpenDoors`
 //!   ([`crate::walkers::record_opens_doors`]): the routine keeps the actor, routed again after
 //!   the retry time.
-//! - **Other kinds** (Follow, Escort, Use, Fight, Custom), a `GoTo` off the navmesh: the routine
-//!   runs as before (one `debug!` per kind; later slices).
+//! - **A free-time `Use`** (the lamp round, `AI27e`): its own host ([`crate::lamp_round`]) walks,
+//!   relights and finishes it; the routine stays paused while it walks.
+//! - **Other kinds** (Follow, Escort, a script's Use, Fight, Custom), a `GoTo` off the navmesh: the
+//!   routine runs as before (one `debug!` per kind; later slices).
 //!
 //! **Repeats.** A repeating directive comes back under a new id; its extras and home move to it
 //! ([`Renewing`]).
@@ -272,14 +274,16 @@ pub struct DirectiveDrive {
     unrouted: Option<(DirectiveId, f32)>,
     /// A `UseNear`'s slot use walks to, holds or leaves its slot (`AI14d`, [`crate::slot_use`]).
     pub(crate) slot_owns: bool,
+    /// A free-time `Use` walks to its lamp (`AI27e`, [`crate::lamp_round`]).
+    pub(crate) lamp_owns: bool,
     pub stats: DirectiveDriveStats,
 }
 
 impl DirectiveDrive {
     /// Whether a directive's executor drives the actor (the wander stays paused): a `GoTo`'s walk,
-    /// or a `UseNear`'s slot use past its fallback routine.
+    /// a `UseNear`'s slot use past its fallback routine, or a lamplighter's walk to a lamp.
     pub fn owns(&self) -> bool {
-        self.goto.is_some() || self.slot_owns
+        self.goto.is_some() || self.slot_owns || self.lamp_owns
     }
 
     /// Whether the actor has no directive left: its walker stands where it is (module docs).
