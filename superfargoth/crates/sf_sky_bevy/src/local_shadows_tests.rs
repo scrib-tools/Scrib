@@ -29,12 +29,25 @@ const STATIC_FACES: u8 = 0b00_1001;
 #[derive(Resource, Default)]
 struct Drawn(Vec<(u8, u8)>);
 
-fn render_stand_in(lamps: Query<(Entity, Ref<AtlasPointShadowMap>)>, mut reports: ResMut<LampShadowAtlasReports>, mut drawn: ResMut<Drawn>) {
-    for (lamp, map) in &lamps {
+/// Casters whose mesh the stand-in render world has not prepared yet (the upload budget): a face
+/// whose list holds one is drawn but not confirmed, as `finalize_point_shadow_atlas_views` reports
+/// it with the caster pending (SH-44).
+#[derive(Resource, Default)]
+struct Unprepared(Vec<Entity>);
+
+fn render_stand_in(
+    lamps: Query<(Entity, Ref<AtlasPointShadowMap>, &CubemapVisibleEntities)>,
+    unprepared: Res<Unprepared>,
+    mut reports: ResMut<LampShadowAtlasReports>,
+    mut drawn: ResMut<Drawn>,
+) {
+    for (lamp, map, lists) in &lamps {
         let (draw, live) = if map.is_changed() { (map.draw_faces, map.draw_to_live) } else { (0, 0) };
         drawn.0.push((draw, live));
         if draw != 0 {
-            let report = AtlasPointShadowReport { plan: map.plan, confirmed: draw & !live, confirmed_live: live, lost: false };
+            let pending = (0..6).filter(|f| lists.get(*f).entities.iter().any(|e| unprepared.0.contains(e))).fold(0u8, |m, f| m | (1 << f));
+            let complete = draw & !pending;
+            let report = AtlasPointShadowReport { plan: map.plan, confirmed: complete & !live, confirmed_live: complete & live, lost: false };
             reports.0.push((lamp, report));
         }
     }
@@ -72,7 +85,7 @@ fn room(v2: bool) -> Room {
     app.finish();
     app.cleanup();
     app.insert_resource(PointShadowBudget { max: 1, fade_time: 0.0, ..PointShadowBudget::default() });
-    app.init_resource::<Drawn>().add_systems(Last, render_stand_in);
+    app.init_resource::<Drawn>().init_resource::<Unprepared>().add_systems(Last, render_stand_in);
     app.world_mut().spawn((Camera3d::default(), GlobalTransform::from_xyz(0.0, 0.0, -5.0)));
     let lamp = app
         .world_mut()
@@ -238,4 +251,27 @@ fn with_v2_off_nothing_of_this_module_runs() {
     assert_eq!(room.stats(), LocalShadowsStats::default(), "off again: stood down");
     room.run(10);
     assert!(room.app.world().get::<AtlasPointShadowMap>(room.lamp).is_some(), "the v1 lamp cache has it back");
+}
+
+/// SH-44: lamp faces drawn at load while a caster's mesh is still uploading (the render world
+/// reports it pending, so the draw is unconfirmed) are drawn again until a draw comes out
+/// complete with that caster listed; the light shows its shadow only then, and nothing redraws
+/// after. Before the render fix the pending caster was dropped and the face confirmed without it.
+#[test]
+fn a_face_drawn_while_a_caster_loads_is_redrawn_until_complete() {
+    let mut room = room(true);
+    let wall = room.statics[0]; // face 0
+    room.app.world_mut().resource_mut::<Unprepared>().0.push(wall);
+    let loading = room.run(8);
+    assert!(static_draws(&loading, 0) >= 2, "unconfirmed: drawn again: {loading:?}");
+    assert_eq!(static_draws(&loading, 3), 1, "the other face came out complete once: {loading:?}");
+    assert!(!room.ready(), "no shadow while a face lacks its caster");
+    assert_eq!(room.list(0), vec![wall], "every draw lists the loading caster");
+
+    room.app.world_mut().resource_mut::<Unprepared>().0.clear();
+    let loaded = room.run(30);
+    assert_eq!(static_draws(&loaded, 0), 1, "one complete draw once its mesh is in: {loaded:?}");
+    assert_eq!(static_draws(&loaded, 3), 0, "the complete face is kept");
+    assert!(loaded[2..].iter().all(|(draw, _)| *draw == 0), "then nothing redraws: {loaded:?}");
+    assert!(room.ready());
 }

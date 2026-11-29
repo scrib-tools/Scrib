@@ -3773,7 +3773,14 @@ pub(crate) fn specialize_shadows(
                 {
                     continue;
                 }
+                // superfargoth patch (own, SH-44: truthful shadow completeness): a mesh not
+                // uploaded yet (the per-frame upload budget) is pending like a material that
+                // hasn't loaded, not dropped: a dropped caster was never retried and the face
+                // counted as complete without it (lamp atlas faces drawn at load kept no shadow).
                 let Some(mesh) = render_meshes.get(draw.mesh_asset_id()) else {
+                    view_pending_shadow_queues
+                        .current_frame
+                        .insert((*render_entity, *visible_entity));
                     continue;
                 };
 
@@ -3976,6 +3983,11 @@ pub fn queue_shadows(
 
             // superfargoth patch (bevyengine/bevy#25978)
             let Some(mesh_slabs) = mesh_allocator.mesh_slabs(&mesh_asset_id) else {
+                // superfargoth patch (own, SH-44: truthful shadow completeness): not allocated
+                // yet: pending (retried next frame, and the face's draw is incomplete).
+                view_pending_shadow_queues
+                    .current_frame
+                    .insert((*render_entity, *main_entity));
                 continue;
             };
 

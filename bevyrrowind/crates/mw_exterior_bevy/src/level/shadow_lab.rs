@@ -109,14 +109,19 @@ fn move_lantern(
     time: Res<Time>,
     input: Option<Res<ButtonInput<KeyCode>>>,
     mut lantern: ResMut<Lantern>,
-    mut roots: Query<(Entity, &mut Transform), With<CarriedLight>>,
+    mut roots: Query<(Entity, &mut Transform, &GlobalTransform), With<CarriedLight>>,
     mut line: Query<&mut Text, With<LanternLine>>,
 ) {
-    // The lantern corner's light, not the cage corner's (F4, 20 m further south): the placed
-    // light with the smallest z, picked again while the lantern is idle (both spawn late).
+    // The lantern corner's light, not the cage corner's (F4, 20 m further south) nor the contact
+    // corner's candle: the placed light with the smallest world z, picked again while the lantern
+    // is idle (they spawn late). World z, not the root's own: a carryable light (the candle)
+    // spawns under an item pivot, so its root sits at the pivot's origin (BG-110).
     let idle = lantern.sway_s.is_none() && lantern.to_m.abs() < f32::EPSILON && lantern.at_m.abs() < f32::EPSILON;
     if lantern.root.is_none() || idle {
-        lantern.root = roots.iter().min_by(|a, b| a.1.translation.z.total_cmp(&b.1.translation.z)).map(|(e, t)| (e, t.translation));
+        lantern.root = roots
+            .iter()
+            .min_by(|a, b| a.2.translation().z.total_cmp(&b.2.translation().z))
+            .map(|(e, t, _)| (e, t.translation));
     }
     let Some((root, home)) = lantern.root else { return };
     if let Some(input) = input {
@@ -134,7 +139,7 @@ fn move_lantern(
         *t += dt;
     }
     let sway = lantern.sway_s.map_or(0.0, |t| SWAY_M * (core::f32::consts::TAU * t / SWAY_PERIOD_S).sin());
-    if let Ok((_, mut transform)) = roots.get_mut(root) {
+    if let Ok((_, mut transform, _)) = roots.get_mut(root) {
         let to = home + Vec3::X * (lantern.at_m + sway);
         if transform.translation != to {
             transform.translation = to;
@@ -501,11 +506,19 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>();
         add(&mut app, "lantern");
-        let cage = app.world_mut().spawn((Transform::from_xyz(0.6, 2.9, 39.0), CarriedLight(Entity::PLACEHOLDER))).id();
-        let lantern = app.world_mut().spawn((Transform::from_xyz(-1.0, 2.7, 20.0), CarriedLight(Entity::PLACEHOLDER))).id();
+        let placed = |at: Vec3| (Transform::from_translation(at), GlobalTransform::from_translation(at), CarriedLight(Entity::PLACEHOLDER));
+        let cage = app.world_mut().spawn(placed(Vec3::new(0.6, 2.9, 39.0))).id();
+        let lantern = app.world_mut().spawn(placed(Vec3::new(-1.0, 2.7, 20.0))).id();
+        // BG-110: the contact corner's candle is a carryable light, so its model root sits at the
+        // origin of its item pivot (local z 0) while the candle stands at z 57.95.
+        let candle = app
+            .world_mut()
+            .spawn((Transform::IDENTITY, GlobalTransform::from_xyz(-0.12, 0.75, 57.95), CarriedLight(Entity::PLACEHOLDER)))
+            .id();
         app.update();
-        assert_eq!(app.world().resource::<Lantern>().root.map(|r| r.0), Some(lantern));
-        assert_ne!(app.world().resource::<Lantern>().root.map(|r| r.0), Some(cage));
+        let picked = app.world().resource::<Lantern>().root.map(|r| r.0);
+        assert_eq!(picked, Some(lantern), "cage {cage}, candle {candle}");
+        assert_eq!(app.world().resource::<Lantern>().root.map(|r| r.1), Some(Vec3::new(-1.0, 2.7, 20.0)), "its own translation is home");
     }
 
     /// `B` carries the lantern's model root 2 m east at a walk and puts it down (and back), `I`
@@ -518,7 +531,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>();
         add(&mut app, "lantern");
         let home = Vec3::new(-1.0, 2.7, 20.0);
-        let root = app.world_mut().spawn((Transform::from_translation(home), CarriedLight(Entity::PLACEHOLDER))).id();
+        let root = app.world_mut().spawn((Transform::from_translation(home), GlobalTransform::from_translation(home), CarriedLight(Entity::PLACEHOLDER))).id();
         let x = |app: &App| app.world().get::<Transform>(root).expect("root").translation.x;
         let line = |app: &mut App| {
             let mut q = app.world_mut().query_filtered::<&Text, With<LanternLine>>();
