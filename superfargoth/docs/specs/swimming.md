@@ -624,16 +624,23 @@ ends, so the slowdown starts softly and meets the swim entry without a kink. Cho
 
 **Where it lives.**
 - `sf_water::swim` (Bevy-free): `WadeParams { start, min_factor }` inside `SwimParams` (the two new tunables), `pub fn
-  wade_factor(fraction, &SwimParams) -> f32` (finite in, finite out: a NaN fraction gives 1), and `Medium::drag: f32`
-  = `1 - wade_factor` for a wader, 0 when dry or swimming (`medium()`, `sf_water/src/swim.rs:116-145`).
+  wade_factor(fraction, &SwimParams) -> f32` (a non-finite fraction gives 1: guard it, `f32::clamp` passes NaN
+  through; `enter_fraction <= start` after tuning gives a step, 1 below `enter_fraction` and `min_factor` from it, no
+  division), and `Medium::drag: f32` = `1 - wade_factor` for a wader, 0 when dry or swimming (`medium()`,
+  `sf_water/src/swim.rs:116-145`; `Medium::DRY` gets `drag: 0.0`, its two early returns use it).
 - `sf_controller::Locomotion::water_drag: f32`, the share of the intent's horizontal speed the water takes (0 = dry),
   `#[serde(skip)]` like `current` (`mover.rs:429-437`): the host writes it every tick and a loaded character reads 0
   (full speed) until then, never a stall; the save shape is unchanged. A drag rather than a factor so the skipped
   field's default (0.0) is the dry value.
 - The mover (`mover.rs:776`, after `loco.motion.goals`): when `free.is_none()` (walking: grounded or airborne in
   `Ground` mode) and not `loco.on_water`, `v_goal.x *= 1 - water_drag; v_goal.z *= 1 - water_drag` (clamped to 0..=1).
-  The gait graph reads the resulting speed, so the walk/run animation slows with it; the current (`loco.current`) is
-  added as today, unscaled.
+  The action rules read the body's planar velocity (`sf_action_bevy/src/lib.rs:330-345`, `step_params` and
+  `Sense::planar_speed`), so the walk/run animation slows with it; the current (`loco.current`, `mover.rs:871`), the
+  slide and a base's momentum are added as today, unscaled. `on_water` is the last step's (written at the end of a
+  step, `mover.rs:1188`, `:1247-1257`): right for a body already standing on its water floor. Not scaled, by design:
+  a `Drive` root-motion window (`drive_weight`, `mover.rs:833-853`: dodge roll, attack lunge) blends its authored delta
+  after the scale, so at full weight it keeps its authored distance in water (actions own their distances; revisit
+  only if the owner flags rolls in water).
 - Host `mw_environment_bevy/src/swim.rs` `swim` and `swim_bodies` (`:221-298`): write `loco.water_drag =
   medium.drag` on change, and clear it to 0 before the `Fly` skip (as `water_floor`). Player and NPCs alike (the
   player's action body and every mover).
@@ -657,7 +664,8 @@ reads nothing back.
 - `sf_controller` `src/tests/wading.rs` (a new unit-test module beside `current.rs`, `water_floor.rs`):
   `water_drag_slows_a_walker` (a Ground mover on flat ground with the same intent, drag 0 vs 0.5: the second's settled
   horizontal speed is about half, finite); `water_drag_spares_a_swimmer_and_a_water_walker` (Swim mode, and a body on
-  a water floor: speed unchanged by a set drag).
+  a water floor: speed unchanged by a set drag); `water_drag_is_not_saved` (a serde round trip drops it to 0, as
+  `current.rs:95` and `water_floor.rs:138` do for theirs).
 - `mw_environment_bevy` (beside `water_walk_tests.rs`): `a_wader_slows_by_depth` (a mover walking at a fixed intent
   from 0.2 m to 1.0 m of a flooded-interior pool on a ramp: its speed falls as the water deepens, stays finite and
   above `min_factor` of the dry speed, and `water_drag` is 0 again once it swims); `#[ignore = "measurement: ..."]`
@@ -667,6 +675,15 @@ reads nothing back.
 **Build rows.** WD-1a framework: `sf_water/src/swim.rs` + `swim_tests.rs` (tunables, `wade_factor`, `Medium::drag`),
 `sf_controller/src/mover.rs` + its test (`Locomotion::water_drag`, the mover apply). WD-1b adapter:
 `mw_environment_bevy/src/swim.rs` (write and clear the drag) + its test. WD-2 the owner check in the water lab.
+
+**Review (WD-V, 2026-11-29).** Checked against code. Holds: `free.is_none()` is exactly `Ground` without a traversal
+(`Free::of`, `mover.rs:594-601`); both host loops visit every awake body every tick with no early return, so a body
+leaving the water (or entering a dry worldspace) gets drag 0 the next tick (`Dormant` movers keep their last value and
+do not move); the swim side of the continuity is `move.swim.speed_scale` x Swift Swim (`swim.rs:354-361`), so Swift Swim
+only makes the swim side faster; the numbers (knee 0.93, hip 0.75, exit 0.66 at enter 0.9; 0.54 at the framework's 0.7)
+recomputed. Fixed: the NaN guard (`clamp` passes NaN) and the `enter_fraction <= start` step; `Medium::DRY` gets the
+field; the gait reads planar velocity (cited, not "the graph"); root-motion `Drive` windows stay unscaled (stated);
+`water_drag_is_not_saved` added (the `Locomotion` literal round trips in `current.rs`, `water_floor.rs`).
 
 ## Later (not rows)
 
