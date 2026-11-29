@@ -152,6 +152,10 @@ Reviewed against the code (U5-V, 2026-11-28): lookup signs, frame guard, sun sha
   the scene depth is not nearer than it. Pipelines `CAUSTICS` on/off per variant, both warmed; a view takes the caustics variant only
   when compiled and every input is ready, else the plain post. Tests: `caustics_from_below_matches_its_rust_side`,
   `caustics_below_uniform_follows_its_body`, 4 new naga variants. No GPU timing yet (WA-19).
+- **As built WA-19** (2026-11-29): scene `wa-caustics` (Seyda Neen docks, eye 3.2 m over `ex_de_docks_center`'s west edge, 27 deg
+  down onto the 1-2 m shelf). App `scenes::caustics_reach_tests` (ignored, install): ocean at the eye and 1 m under, High 4 × 256²,
+  view ray on `LAND` 1.8 m deep at 11 m (fades 1), shore-baked optics coastal (caustics 1.0), sun 68 deg at noon / 11 deg at 18:30 on
+  `view`'s day 172. Not proven: the storm's direct share, the docks' CSM shadow. Awaiting owner.
 
 ## Tunables
 

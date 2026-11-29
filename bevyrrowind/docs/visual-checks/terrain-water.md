@@ -258,3 +258,23 @@ Reachable: `mw_exterior_bevy` `swim_reach_tests` `seyda_neen_docks_are_swimmable
 loadout (`mw_devtools_bevy` `mwscript_lines_run_on_the_player...`), drinking runs `mw_rpg_bevy` `item_use`, the stats
 drive `breath_tests` / `swift_swim_tests`. Not proven headless: the swim clips play (graph flag only, SW-6; WA-16 saw none).
 Bad: walking on the bed, popping between swim and walk, no way back up, the bar never showing, no climb at the lip.
+
+### WA-19: Caustics on the shallow bed (U5c, U5d; `scene wa-caustics`, `superfargoth/docs/specs/water-caustics.md`)
+
+Status: awaiting owner (built 2026-11-29, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (Seyda Neen docks, noon, clear; free camera 3.2 m over the
+west edge of `ex_de_docks_center`, looking 27 deg down at the 1-2 m shelf beside it). Then the same with
+`--weather thunderstorm` and with `--hour 18.5` (dusk, sun 11 deg up): two more launches (no live weather or hour switch).
+Do: look at the bed beside the docks, then Ctrl down ~1 m under the surface and look at the same bed; pan toward the
+docks' pilings and their shadow. Toggle: Ctrl+F3 Features panel, Water: "Caustics under the water" (the row shows on/off).
+Yes/no: (1) bright moving light lines on the bed that follow the waves, from above and from under? (2) strength right
+in calm (clear) vs storm (choppier: finer, stronger where the sun gets through), and fading at dusk? (3) none in the
+docks' shadow? (4) no shimmer or crawling on the far bed?
+Reachable: app `scenes::caustics_reach_tests` `wa_caustics_scene_reaches_the_caustics` (`--ignored`, needs the install):
+this camera's body is the ocean at the eye and 1 m under it (2.1 m of water there), High rasters 4 planes of 256^2, the
+view ray meets real `LAND` 1.8 m deep 11 m away (depth and view fades 1.0), the shore-baked optics there are coastal
+(caustics 1.0), the sun is up and the shadowed key light at noon (68 deg) and 18:30 (11 deg) on `view`'s day 172; the
+switch: `mw_environment_bevy` `caustics_switch_and_tunables_live`. Not proven headless: the storm's direct share
+(overcast may leave little sun to focus), the docks' CSM shadow, the bed's texture, the picture.
+Bad: a static or tiled pattern, caustics on dry sand or above the water, a hard line where they fade, light inside the
+docks' shadow, flicker as the camera moves (DLSS).

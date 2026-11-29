@@ -166,6 +166,10 @@ fn quoted(args: &[String]) -> String {
 mod waterline_reach_tests;
 
 #[cfg(test)]
+#[path = "caustics_reach_tests.rs"]
+mod caustics_reach_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
