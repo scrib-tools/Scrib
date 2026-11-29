@@ -122,9 +122,11 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-85 | diagnosed | Balmora's street lamps cannot be relit, so AI27f gives Balmora no lamp round (found 2026-11-29): its 37 `light_de_streetlight_01_223` are glow lights (no `FIRE` flag) and only fire lights get a light def (`mw_interaction/src/light.rs` "Which lights", IN19c). A street-lamp def needs a rule in interaction. Seyda Neen's lanterns are fire lights. | `bevyrrowind/data/ai/lamp_rounds.ron` | AI27f
 - BG-44 | open | The navmesh bake skips `ACTI` obstacles (`mw_bake/src/nav.rs:138`), left from the ACTI fix (2.1c). | - | ROADMAP 2.1c
 - BG-102 | open | A snuffed candle or lantern keeps its flame particles: the light goes out but the flame/glow emitters stay (owner 2026-11-29, IN-47 in Arrille's Tradehouse, exe merge 70d5d447). | visual-checks/interaction.md IN-19 Q2 | IN-19
-- BG-103 | open | "Lean" shows on both E and Q at once on some objects (the same verb offered twice, primary and secondary) (owner 2026-11-29, IN-47, Arrille's Tradehouse). | IN-47 | -
+- BG-103 | open | The same verb shows on both E and Q at once: "Lean" (Arrille's Tradehouse) and "Sit" (The Eight Plates) (owner 2026-11-29, IN-47, AI-20; primary and secondary not deduplicated). | IN-47 | -
 - BG-104 | open | The hold-E action list repeats one word on every row instead of naming each action (owner 2026-11-29, IN-47). | IN-47 | -
 - BG-105 | open | The hold-E action list has no pointer selection: moving the mouse or the gamepad stick does not pick a row, only the list keys do (owner 2026-11-29, IN-47; the industry radial/list pattern selects by cursor direction). | IN-47 | -
+- BG-106 | open | The player cannot sit on The Eight Plates' benches and stools: the prompt offers Sit but nothing happens (owner 2026-11-29, AI-20, exe merge 70d5d447). | AI-20 | -
+- BG-107 | open | AI-20 is unreachable in the game: with the console open, clicking an NPC (or anything) selects nothing, no outline, no console line, so `ai.use seat` has no target; the check's reachability proof was headless only (owner 2026-11-29). | visual-checks/ai.md AI-20 | AI-20
 
 ## UI, screens, CSS theme
 
@@ -166,6 +168,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-65 | open | Sharp terrain stack: LOD-change bug (owner 2026-11-22). | visual-checks/worldgen.md WG-SHARP | WG-SHARP
 
 ## Diagnostics, perf, gates
+- BG-108 | open | The dev console does not pause the game while open (owner 2026-11-29: it should, like OpenMW's). | AI-20 session | -
 
 - BG-66 | open | Performance took a massive hit (owner 2026-11-27, "to be confirmed"). Confirm with one `perf suite` run against the last ledger numbers, then an optimization pass (ROADMAP 1.22, 1.25). | `docs/ledger/perf.md` | owner-bugs #1
 

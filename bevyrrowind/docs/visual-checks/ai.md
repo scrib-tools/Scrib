@@ -164,6 +164,6 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Q1: does it walk to a free seat (not one someone already sits on) and sit down on it? (expected yes)
 - Q2: once seated, does it stay sitting, facing out of the seat, without sliding or jittering? (expected yes)
 - Q3: told the same on a second NPC, does it pick another free seat rather than the first one's? (expected yes)
-- Status: awaiting owner. Reachable: `mw_exterior_bevy` `real_install_eight_plates_has_slots_npc_bodies_can_play` (AI14c:
+- Status: **owner FAIL 2026-11-29 (exe merge 70d5d447): unreachable**: clicking an NPC with the console open selects nothing (BG-107), so `ai.use seat` had no target; the player could not sit on the benches or stools either (BG-106); E and Q both read "Sit" (BG-103). Was: awaiting owner. Reachable: `mw_exterior_bevy` `real_install_eight_plates_has_slots_npc_bodies_can_play` (AI14c:
   the tavern's chairs, benches and stools are pose slots every NPC body can loop); `mw_walkers_bevy` `use_verb_tests`
   (the verb pushes the script `UseNear` and the NPC sits) and `slot_use_tests` (two NPCs take two seats).
