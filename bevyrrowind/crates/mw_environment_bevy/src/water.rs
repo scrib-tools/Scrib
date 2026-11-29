@@ -20,7 +20,7 @@ use bevy_app::{App, FixedUpdate, PostUpdate, Update};
 use bevy_camera::visibility::{RenderLayers, Visibility};
 use bevy_ecs::prelude::*;
 use bevy_log::{error, info};
-use bevy_math::Vec2;
+use bevy_math::{Vec2, Vec3};
 use bevy_time::{Fixed, Time, Virtual};
 use bevy_transform::components::Transform;
 use mw_water::{optics, optics_records, MwWaterSource, WaterIni};
@@ -30,8 +30,10 @@ use sf_terrain_bevy::{TerrainHeightsMap, TerrainOrigin, TerrainSystems};
 use sf_water::{BedHeights, Cascades, WaterQuery, OpticsMap, SeaWind, SeaWindSettings, ShoreField, ShoreSettings, ShoreWaves, WaterSource, WaterWorld, WaveTwin, WetMask, WindInput, WorldspaceWater, TWIN_RESOLUTION};
 use sf_water_bevy::{
     OceanSpectrum, OceanSurface, WaterCamera, WaterFrame, WaterLook, WaterPlugin, WaterQuality, WaterReflections, WaterRegionsInput, WaterShoreInput,
-    WaterMediums, WaterSurface, WaterSystems,
+    WaterLightTransmittance, WaterMediums, WaterSurface, WaterSystems,
 };
+use sf_sky_bevy::sf_sky::{RenderPath, SkyLight};
+use sf_sky_bevy::{ActiveRenderPath, CurrentSky, MoonLight, SunLight};
 use sf_world::{Worldspace, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldspaceRegistry};
 use tes3::esp::{Cell, GameSetting, GameSettingValue, Landscape};
@@ -523,6 +525,51 @@ pub fn add(
         .add_systems(PostUpdate, sync.after(TerrainSystems::Update).before(WaterSystems::Drive))
         .add_systems(PostUpdate, medium.after(TerrainSystems::Update).in_set(WaterSystems::Medium))
         .add_systems(PostUpdate, underwater_switch.run_if(resource_exists_and_changed::<mw_game_core::perf::Off>).before(WaterSystems::Medium));
+    add_light_transmittance(app);
+}
+
+/// U3-T (`water-underwater.md`): the sky's sun and moon carry the atmosphere's share
+/// ([`WaterLightTransmittance`], required, 1 until the first write), and one system copies it from
+/// the evaluated sky before the water reads the lights. At build: a requirement must be registered
+/// before the first `SunLight` exists (`spawn_sky` is `Startup`); `try_` leaves an earlier one.
+pub(crate) fn add_light_transmittance(app: &mut App) {
+    let _ = app.try_register_required_components::<SunLight, WaterLightTransmittance>();
+    let _ = app.try_register_required_components::<MoonLight, WaterLightTransmittance>();
+    app.add_systems(PostUpdate, light_transmittance.before(WaterSystems::Medium));
+}
+
+/// The share of a sky light's `colour × illuminance` that reaches the water: on the raster path the
+/// light is above the atmosphere (`sf_sky_bevy` `write_light`: colour `tint`, illuminance above it;
+/// Bevy's PBR applies the transmittance per pixel), so the share is the transmittance without the
+/// light's own tint (the moon's `transmittance` holds it, the sun's tint is 1); a channel with no
+/// tint has no light, 0. Off raster (Solari) the light is the ground light already: 1.
+#[must_use]
+pub(crate) fn sky_light_transmittance(light: &SkyLight, raster: bool) -> Vec3 {
+    if !raster {
+        return Vec3::ONE;
+    }
+    let lit = light.tint.cmpgt(Vec3::splat(TINT_EPSILON));
+    Vec3::select(lit, light.transmittance / light.tint.max(Vec3::splat(TINT_EPSILON)), Vec3::ZERO)
+}
+
+/// A tint channel at or under this has no light (a division guard, not a look).
+const TINT_EPSILON: f32 = 1e-6;
+
+type SunShare<'w, 's> = Query<'w, 's, &'static mut WaterLightTransmittance, (With<SunLight>, Without<MoonLight>)>;
+type MoonShare<'w, 's> = Query<'w, 's, &'static mut WaterLightTransmittance, (With<MoonLight>, Without<SunLight>)>;
+
+/// Writes each sky light's [`sky_light_transmittance`] when it changes (no sky: nothing).
+fn light_transmittance(sky: Option<Res<CurrentSky>>, path: Option<Res<ActiveRenderPath>>, mut suns: SunShare, mut moons: MoonShare) {
+    let Some(sky) = sky else { return };
+    let raster = path.is_none_or(|p| p.0 == RenderPath::Raster);
+    let sun = WaterLightTransmittance(sky_light_transmittance(&sky.0.sun, raster));
+    let moon = WaterLightTransmittance(sky_light_transmittance(&sky.0.moon, raster));
+    for mut share in &mut suns {
+        share.set_if_neq(sun);
+    }
+    for mut share in &mut moons {
+        share.set_if_neq(moon);
+    }
 }
 
 /// IP-1: every interior with a water level (`HAS_WATER` + `WHGT`) answers the CPU query, one still
@@ -1070,3 +1117,62 @@ mod tests {
     }
 }
 
+
+/// U3-T: the share of the sky's lights that reaches the water.
+#[cfg(test)]
+mod light_transmittance_tests {
+    #![allow(clippy::float_cmp)] // exact copies and divisions by 1
+
+    use bevy_app::{App, PostUpdate};
+    use bevy_light::DirectionalLight;
+    use bevy_math::Vec3;
+    use sf_sky_bevy::sf_sky::{RenderPath, SkyLight};
+    use sf_sky_bevy::{ActiveRenderPath, CurrentSky, MoonLight, SunLight};
+    use sf_water_bevy::WaterLightTransmittance;
+
+    use super::sky_light_transmittance;
+
+    fn sun() -> SkyLight {
+        SkyLight { illuminance: 100_000.0, transmittance: Vec3::new(0.3, 0.2, 0.1), ..SkyLight::default() }
+    }
+
+    /// Off raster 1 (Solari's light is the ground light); on raster the sun's transmittance as is,
+    /// the moon's without its tint; a tint channel of 0 gives 0.
+    #[test]
+    fn share_per_path_and_light() {
+        assert_eq!(sky_light_transmittance(&sun(), false), Vec3::ONE);
+        assert_eq!(sky_light_transmittance(&sun(), true), Vec3::new(0.3, 0.2, 0.1));
+        let tint = Vec3::new(1.2, 0.9, 0.8);
+        let air = Vec3::new(0.6, 0.5, 0.4);
+        let moon = SkyLight { illuminance: 0.3, transmittance: air * tint, tint, ..SkyLight::default() };
+        assert!((sky_light_transmittance(&moon, true) - air).abs().max_element() < 1e-6);
+        let dark = SkyLight { tint: Vec3::new(1.0, 0.0, 1.0), transmittance: Vec3::new(0.5, 0.0, 0.5), ..SkyLight::default() };
+        assert_eq!(sky_light_transmittance(&dark, true), Vec3::new(0.5, 0.0, 0.5));
+    }
+
+    /// A `SunLight` gets the share as a required component (1 at spawn) and, after one update, the
+    /// sky's value on raster, 1 on the ray-traced path; the moon its own.
+    #[test]
+    fn host_writes_the_share_on_the_sky_lights() {
+        let run = |path: RenderPath| {
+            let mut app = App::new();
+            super::add_light_transmittance(&mut app);
+            let tint = Vec3::new(1.2, 0.9, 0.8);
+            let moon = SkyLight { transmittance: Vec3::splat(0.5) * tint, tint, ..SkyLight::default() };
+            let mut sky = CurrentSky::default();
+            sky.0.sun = sun();
+            sky.0.moon = moon;
+            app.insert_resource(sky).insert_resource(ActiveRenderPath(path));
+            let s = app.world_mut().spawn((SunLight, DirectionalLight::default())).id();
+            let m = app.world_mut().spawn((MoonLight, DirectionalLight::default())).id();
+            assert_eq!(app.world().get::<WaterLightTransmittance>(s), Some(&WaterLightTransmittance(Vec3::ONE)), "required, 1 at spawn");
+            app.world_mut().run_schedule(PostUpdate);
+            let get = |e| app.world().get::<WaterLightTransmittance>(e).expect("required").0;
+            (get(s), get(m))
+        };
+        let (sun_share, moon_share) = run(RenderPath::Raster);
+        assert_eq!(sun_share, Vec3::new(0.3, 0.2, 0.1));
+        assert!((moon_share - Vec3::splat(0.5)).abs().max_element() < 1e-6, "{moon_share:?}");
+        assert_eq!(run(RenderPath::RayTraced), (Vec3::ONE, Vec3::ONE));
+    }
+}

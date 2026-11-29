@@ -103,3 +103,24 @@ fn below_slot_carries_the_post_light_and_the_switch() {
     let off = run(false);
     assert_eq!(off.slot(), Vec4::ZERO, "off: no light, no flag");
 }
+
+/// U3-T: a light carrying the atmosphere's share ([`crate::WaterLightTransmittance`]) lights the
+/// surface seen from below by that share: `ambient + sun × T × (1 + sky_fill)`.
+#[test]
+fn below_light_takes_the_atmosphere_share() {
+    use bevy::color::Color;
+    use bevy_light::{AmbientLight, DirectionalLight};
+    use bevy_math::Quat;
+    let through = Vec3::new(0.3, 0.2, 0.1);
+    let mut app = App::new();
+    let settings = WaterMediumSettings { below: true, ..WaterMediumSettings::default() };
+    app.insert_resource(settings).init_resource::<crate::WaterBelow>().add_systems(Update, crate::medium::below_light);
+    let to_sun = Quat::from_rotation_x(-30f32.to_radians());
+    app.world_mut().spawn((DirectionalLight { illuminance: 1000.0, color: Color::WHITE, ..DirectionalLight::default() }, GlobalTransform::from_rotation(to_sun), crate::WaterLightTransmittance(through)));
+    app.world_mut().spawn((WaterCamera, AmbientLight { color: Color::WHITE, brightness: 2.0, ..AmbientLight::default() }, GlobalTransform::IDENTITY));
+    app.update();
+    let got = app.world().resource::<crate::WaterBelow>().light;
+    let sun = sf_water::sun_term(Vec3::splat(1000.0) * through, to_sun * Vec3::Z);
+    let expect = crate::surface_light(sun, Vec3::splat(2.0), &settings);
+    assert!((got - expect).abs().max_element() < 1e-3, "{got:?} vs {expect:?}");
+}

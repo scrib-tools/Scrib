@@ -17,7 +17,6 @@ use std::collections::HashMap;
 use bevy_app::App;
 use bevy_asset::{load_embedded_asset, Handle};
 use bevy_ecs::prelude::*;
-use bevy_light::DirectionalLight;
 use bevy_math::{IVec3, Mat4, Vec3, Vec4};
 use bevy_pbr::{GpuLights, LightMeta, ShadowSamplers, ViewLightsUniformOffset, ViewShadowBindings};
 use bevy_render::camera::ExtractedCamera;
@@ -35,13 +34,12 @@ use bevy_render::texture::{FallbackImage, GpuImage};
 use bevy_render::view::ExtractedView;
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy_shader::Shader;
-use bevy_transform::components::GlobalTransform;
 use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Lifetime, Scope, Source, Unit};
 use sf_water::caustics::{flat_refracted, key_light};
 use sf_water::shafts::{frame_jitter, history_valid, inject_groups, FroxelJitter, FroxelSettings, ShaftsRun, ShaftsSettings};
 use sf_water::underwater::sun_term;
 
-use crate::caustics::light_pairs;
+use crate::caustics::{light_pairs, LightItem};
 use crate::render::WaterRender;
 use crate::{UnderwaterCaustics, UnderwaterUniform, WaterCamera, WaterFrame, WaterMedium, WaterMediumSettings, WaterQuality, WaterWaveHeight};
 
@@ -336,7 +334,7 @@ pub(crate) fn extract(
     settings: Extract<Res<WaterShaftsSettings>>,
     (quality, water_frame): (Extract<Res<WaterQuality>>, Extract<Res<WaterFrame>>),
     (medium, height): (Extract<Res<WaterMediumSettings>>, Extract<Res<WaterWaveHeight>>),
-    lights: Extract<Query<(&DirectionalLight, &GlobalTransform)>>,
+    lights: Extract<Query<LightItem>>,
     cameras: Extract<Query<ShaftsCameraItem, With<bevy_camera::Camera3d>>>,
     mut frame: Local<u32>,
 ) {

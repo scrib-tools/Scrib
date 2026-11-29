@@ -33,7 +33,7 @@ use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Scope, Source, U
 use sf_water::waterline::Drive;
 use sf_water::{optics_index_at, sun_term, CameraMedium, MediumState, NearPlane, WaterKind, WaterSample};
 
-use crate::{CausticsBody, UnderwaterCaustics, WaterCamera, WaterFrame, WaterLook, WaterQuality, WaterRegionsInput, WaterSurface, WaterSystems};
+use crate::{CausticsBody, UnderwaterCaustics, WaterCamera, WaterFrame, WaterLightTransmittance, WaterLook, WaterQuality, WaterRegionsInput, WaterSurface, WaterSystems};
 
 /// `water.underwater`: track each water camera's medium (the underwater pass's switch; off = always above).
 pub const WATER_UNDERWATER: Def<bool> = def!(bool "water.underwater" = true)
@@ -368,15 +368,11 @@ pub fn sky_occluded(medium: &WaterMediumUniform) -> bool {
     medium.state == Drive::Deep.as_u32()
 }
 
-/// The light at the surface: Σ over the directional lights of `sf_water::sun_term` (illuminance ×
-/// linear colour, toward the light = the light's +Z).
-pub(crate) fn surface_sun<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a GlobalTransform)>) -> Vec3 {
-    lights
-        .map(|(l, t)| {
-            let c = l.color.to_linear();
-            sun_term(Vec3::new(c.red, c.green, c.blue) * l.illuminance, t.rotation() * Vec3::Z)
-        })
-        .sum()
+/// The light at the surface: Σ of `sf_water::sun_term` over the directional lights' pairs
+/// ([`crate::caustics::light_pairs`]: illuminance × linear colour × the atmosphere's share, toward
+/// the light = its +Z).
+pub(crate) fn surface_sun(pairs: &[(Vec3, Vec3)]) -> Vec3 {
+    pairs.iter().map(|&(light, to_light)| sun_term(light, to_light)).sum()
 }
 
 /// The flat ambient that lights the camera's surfaces (`color × brightness`): the camera's own
@@ -419,12 +415,12 @@ pub fn surface_light(sun: Vec3, ambient: Vec3, settings: &WaterMediumSettings) -
 /// Keeps [`WaterBelow`] (U2): the switch and, while on, the light at the surface.
 pub(crate) fn below_light(
     settings: Res<WaterMediumSettings>,
-    lights: Query<(&DirectionalLight, &GlobalTransform)>,
+    lights: Query<crate::caustics::LightItem>,
     global: Option<Res<GlobalAmbientLight>>,
     cameras: Query<Option<&AmbientLight>, With<WaterCamera>>,
     mut below: ResMut<WaterBelow>,
 ) {
-    let light = if settings.below { surface_light(surface_sun(lights.iter()), view_ambient(cameras.iter().next().flatten(), global.as_deref()), &settings) } else { Vec3::ZERO };
+    let light = if settings.below { surface_light(surface_sun(&crate::caustics::light_pairs(lights.iter())),view_ambient(cameras.iter().next().flatten(), global.as_deref()), &settings) } else { Vec3::ZERO };
     below.set_if_neq(WaterBelow { on: settings.below, light });
 }
 
@@ -524,11 +520,12 @@ fn extract(
     ocean: Extract<Res<WaterLook>>,
     regions: Extract<Res<WaterRegionsInput>>,
     global_ambient: Extract<Option<Res<GlobalAmbientLight>>>,
-    (lights, frame): (Extract<Query<(&DirectionalLight, &GlobalTransform, Option<&DirectionalLightTexture>)>>, Extract<Res<WaterFrame>>),
+    (lights, frame): (Extract<Query<(&DirectionalLight, &GlobalTransform, Option<&DirectionalLightTexture>, Option<&WaterLightTransmittance>)>>, Extract<Res<WaterFrame>>),
     surfaces: Extract<Query<(&WaterSurface, &InheritedVisibility)>>,
     cameras: Extract<Query<CameraItem, With<bevy_camera::Camera3d>>>,
 ) {
-    let plain = || lights.iter().map(|(l, t, _)| (l, t));
+    // One query for the pairs and the cookie: `nth(key)` indexes the same order as `light_pairs`.
+    let plain = || lights.iter().map(|(l, t, _, through)| (l, t, through));
     let mut sun = None;
     for (entity, medium, water, transform, ambient) in &cameras {
         let mut e = commands.entity(entity);
@@ -541,9 +538,10 @@ fn extract(
         if post_on(&settings, &uniform) {
             let (sun, key_texture) = *sun.get_or_insert_with(|| {
                 // The key light's texture (U5d: the cloud shadow on the bed), the light `caustics.rs` keys on.
-                let key = sf_water::caustics::key_light(&crate::caustics::light_pairs(plain()));
-                let texture = key.and_then(|k| lights.iter().nth(k)).and_then(|(_, t, x)| x.map(|x| (x, t)));
-                (surface_sun(plain()), texture)
+                let pairs = crate::caustics::light_pairs(plain());
+                let key = sf_water::caustics::key_light(&pairs);
+                let texture = key.and_then(|k| lights.iter().nth(k)).and_then(|(_, t, x, _)| x.map(|x| (x, t)));
+                (surface_sun(&pairs), texture)
             });
             let eye = transform.translation();
             let (look, body) = camera_body(m, eye, (&ocean, frame.level), &regions, surfaces.iter());

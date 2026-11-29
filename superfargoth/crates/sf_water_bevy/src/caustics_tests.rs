@@ -153,3 +153,46 @@ fn caustics_image_follows_its_dims() {
         assert!(data.chunks(2).all(|t| t == one), "every texel 1");
     }
 }
+
+/// A light whose +Z (toward it) is `elevation_deg` up, north; and its `DirectionalLight`.
+fn light_at(illuminance: f32, elevation_deg: f32) -> (bevy_light::DirectionalLight, bevy_transform::components::GlobalTransform) {
+    let at = bevy_transform::components::GlobalTransform::from_rotation(bevy_math::Quat::from_rotation_x(-elevation_deg.to_radians()));
+    (bevy_light::DirectionalLight { illuminance, color: bevy::color::Color::WHITE, ..bevy_light::DirectionalLight::default() }, at)
+}
+
+/// U3-T: a light's pair carries the atmosphere's share per channel and `surface_sun` sums
+/// `sun_term` over those pairs; absent or 1 leaves the light as it is.
+#[test]
+fn pairs_carry_the_atmosphere_share() {
+    use crate::caustics::light_pairs;
+    use crate::medium::surface_sun;
+    use crate::WaterLightTransmittance;
+    let (light, at) = light_at(1000.0, 60.0);
+    let dir = at.rotation() * Vec3::Z;
+    assert!((dir.y - 60f32.to_radians().sin()).abs() < 1e-5, "60 deg up");
+    let through = WaterLightTransmittance(Vec3::new(0.3, 0.2, 0.1));
+    let pairs = light_pairs([(&light, &at, Some(&through))].into_iter());
+    assert!((pairs[0].0 - Vec3::new(300.0, 200.0, 100.0)).abs().max_element() < 1e-3, "{:?}", pairs[0].0);
+    assert_eq!(pairs[0].1, dir);
+    assert_eq!(surface_sun(&pairs), sf_water::sun_term(pairs[0].0, dir));
+    let one = WaterLightTransmittance::default();
+    assert_eq!(one.0, Vec3::ONE);
+    for t in [None, Some(&one)] {
+        assert_eq!(light_pairs([(&light, &at, t)].into_iter()), vec![(Vec3::splat(1000.0), dir)], "{t:?}: as today");
+    }
+}
+
+/// U3-T (U3-TV): a sun just over the horizon, dimmed and reddened by the atmosphere, still beats a
+/// high moon as the key light, so caustics and shafts keep the same light.
+#[test]
+fn a_dimmed_low_sun_stays_the_key() {
+    use crate::caustics::light_pairs;
+    use crate::WaterLightTransmittance;
+    let (sun, sun_at) = light_at(100_000.0, 2.0);
+    let (moon, moon_at) = light_at(0.3, 40.0);
+    let (sun_share, moon_share) = (WaterLightTransmittance(Vec3::new(0.05, 0.02, 0.01)), WaterLightTransmittance(Vec3::splat(0.8)));
+    let pairs = light_pairs([(&sun, &sun_at, Some(&sun_share)), (&moon, &moon_at, Some(&moon_share))].into_iter());
+    assert_eq!(sf_water::caustics::key_light(&pairs), Some(0));
+    let frame = CausticsFrame::of(&WaterCausticsSettings::default(), WaterQuality::High, &pairs, 1).expect("the sun is up");
+    assert_eq!(frame.key, 0);
+}

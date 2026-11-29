@@ -356,6 +356,21 @@ impl Default for ClipmapSettings {
 #[require(ScreenSpaceTransmission = water_transmission(), WaterMedium, WaterLens)]
 pub struct WaterCamera;
 
+/// The share of a [`DirectionalLight`](bevy_light::DirectionalLight)'s `colour × illuminance` that
+/// reaches the water through the atmosphere, per linear channel (`water-underwater.md` "U3-T"), for a
+/// light whose illuminance is above the atmosphere: Bevy's raster PBR applies the transmittance per
+/// pixel, the water's own terms (the underwater sun, U2's in-scatter, caustics, shafts) read the
+/// light on the CPU and take this factor instead. The host sets it (from its sky, on the raster path
+/// only); absent = 1, the light as it is.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct WaterLightTransmittance(pub Vec3);
+
+impl Default for WaterLightTransmittance {
+    fn default() -> Self {
+        Self(Vec3::ONE)
+    }
+}
+
 /// No transmission copy (`steps: 0`): only the phase placement is used.
 fn water_transmission() -> ScreenSpaceTransmission {
     ScreenSpaceTransmission { steps: 0, ..ScreenSpaceTransmission::default() }

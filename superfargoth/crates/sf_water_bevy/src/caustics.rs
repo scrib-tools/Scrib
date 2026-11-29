@@ -45,7 +45,7 @@ use sf_water::underwater::WATER_IOR;
 
 use crate::medium::{surface_sun, view_ambient};
 use crate::render::{WaterRender, WaterView};
-use crate::{WaterCamera, WaterImages, WaterMediumSettings, WaterQuality};
+use crate::{WaterCamera, WaterImages, WaterLightTransmittance, WaterMediumSettings, WaterQuality};
 
 /// `water.caustics`: [`WaterCausticsSettings::enabled`], the caustics raster and its applies.
 pub const WATER_CAUSTICS: Def<bool> = def!(bool "water.caustics" = true)
@@ -278,24 +278,30 @@ pub(crate) fn size_caustics(settings: Res<WaterCausticsSettings>, quality: Res<W
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn caustics_light(
     (settings, quality, medium): (Res<WaterCausticsSettings>, Res<WaterQuality>, Res<WaterMediumSettings>),
-    lights: Query<(&DirectionalLight, &GlobalTransform)>,
+    lights: Query<LightItem>,
     global: Option<Res<GlobalAmbientLight>>,
     cameras: Query<Option<&AmbientLight>, With<WaterCamera>>,
     mut slots: ResMut<WaterCausticsSlots>,
 ) {
     let pairs = light_pairs(lights.iter());
     let frame = CausticsFrame::of(&settings, *quality, &pairs, 0);
-    let sun = surface_sun(lights.iter());
+    let sun = surface_sun(&pairs);
     let ambient = view_ambient(cameras.iter().next().flatten(), global.as_deref()) + sun * medium.sky_fill.max(0.0);
     slots.set_if_neq(WaterCausticsSlots::new(frame.as_ref(), &settings, sun_share(sun, ambient)));
 }
 
-/// `(illuminance × linear colour, unit direction toward it)` per directional light (toward = its +Z).
-pub(crate) fn light_pairs<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a GlobalTransform)>) -> Vec<(Vec3, Vec3)> {
+/// What the water reads of a directional light: the light, where it points and the share of it the
+/// atmosphere lets through ([`WaterLightTransmittance`], absent = 1; spec "U3-T").
+pub(crate) type LightItem = (&'static DirectionalLight, &'static GlobalTransform, Option<&'static WaterLightTransmittance>);
+
+/// `(illuminance × linear colour × transmittance, unit direction toward it)` per directional light
+/// (toward = its +Z): every water term that reads the lights goes through here (U3-T).
+pub(crate) fn light_pairs<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a GlobalTransform, Option<&'a WaterLightTransmittance>)>) -> Vec<(Vec3, Vec3)> {
     lights
-        .map(|(l, t)| {
+        .map(|(l, t, through)| {
             let c = l.color.to_linear();
-            (Vec3::new(c.red, c.green, c.blue) * l.illuminance, t.rotation() * Vec3::Z)
+            let through = through.map_or(Vec3::ONE, |x| x.0);
+            (Vec3::new(c.red, c.green, c.blue) * l.illuminance * through, t.rotation() * Vec3::Z)
         })
         .collect()
 }
@@ -388,7 +394,7 @@ pub(crate) fn extract(
     mut commands: Commands,
     settings: Extract<Res<WaterCausticsSettings>>,
     quality: Extract<Res<WaterQuality>>,
-    lights: Extract<Query<(&DirectionalLight, &GlobalTransform)>>,
+    lights: Extract<Query<LightItem>>,
     mut tick: Local<u64>,
 ) {
     *tick += 1;

@@ -358,6 +358,13 @@ directional light, above). So:
   one update, its value from the sky (raster) or `ONE` (Solari).
 - **Owner check:** none of its own. WA-20 (shafts) and WA-19 (caustics) at a low sun show it; their entries gain one
   line once built ("at 18:30 the shafts are orange and dim, not white").
+- **As built (U3-T, 2026-11-29).** `WaterLightTransmittance` in `sf_water_bevy/src/lib.rs`; `caustics.rs` `LightItem` +
+  `light_pairs` apply it, `medium.rs` `surface_sun(&pairs)`; the five readers query `LightItem` (the medium extract one
+  query with the cookie). Host: `mw_environment_bevy/src/water.rs` `add_light_transmittance` (`try_register` on
+  `SunLight`/`MoonLight`, `light_transmittance` before `WaterSystems::Medium`, no sky = nothing, no path resource =
+  raster) and `sky_light_transmittance`. Tests: `caustics_tests` `pairs_carry_the_atmosphere_share`,
+  `a_dimmed_low_sun_stays_the_key`; `shafts_tests` `e_key_takes_the_atmosphere_share`; `medium_tests`
+  `below_light_takes_the_atmosphere_share`; host `light_transmittance_tests` (pure + app, raster and ray-traced).
 
 ## Tunables
 
@@ -449,11 +456,9 @@ gives them the stand-in, no water fog yet), swim physics (3.6). Shafts follow-up
 shaft volume, Medium screen-space rays toward the refracted sun (Mitchell, GPU Gems 3 ch. 13; `sf_atmos_bevy/src/shafts.rs`
 does it in air), shafts from a second water body in view; refracted shadow lookup (CSM at the surface entry point
 `p + t0 · z / t0.y` (t0.y < 0: back up the refracted ray), once the floor's own shadow moves too; U6-V); the beam's slant path `exp(−σ_t z / |t0.y|)` instead
-of U3's `Kd` (1 to 1.5 × the path; with U3). **U3 gap (U6-V, pre-existing):** under the raster atmosphere a directional
-light's illuminance is before the atmosphere's transmittance (`sf_sky_bevy/src/lib.rs:740-744`; the PBR applies it per
-pixel), and `UnderwaterUniform::sun` sums it as is, so the underwater sun term (and the shafts' `e_key`) is too bright at
-a low sun; fix in U3's uniform (a transmittance at the surface from the host), not here; research and design in "U3-T" above.
-The lightning flash (`sf_weather_bevy` `LightningLight`) carries no `WaterLightTransmittance` (U3-TV): the weather
-plugin could insert it from the flash's direction once U3-T lands (weather system, not water). Caustics follow-ups: reflected caustics on hulls and piers above the
+of U3's `Kd` (1 to 1.5 × the path; with U3). The U3 gap (U6-V: the water's terms read a raster light above the
+atmosphere, too bright and white at a low sun) is closed by U3-T (2026-11-29, above). The lightning flash
+(`sf_weather_bevy` `LightningLight`) carries no `WaterLightTransmittance` (U3-TV): the weather plugin could insert it
+from the flash's direction (weather system, not water). Caustics follow-ups: reflected caustics on hulls and piers above the
 water (Crest has none), a slight RGB split (dispersion, Abyssal Garden's three taps) if WA-19 asks for it, caustics on
 translucents and particles.

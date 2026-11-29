@@ -107,3 +107,21 @@ fn uniform_follows_the_view_medium_and_body() {
     assert_eq!(u.g, 0.6, "U6c: the camera body's phase_g (the post's params.z)");
     assert!(u.jitter.cmpge(Vec3::ZERO).all() && u.jitter.cmplt(Vec3::ONE).all());
 }
+
+/// U3-T: the shafts' key light takes the atmosphere's share per channel (`light_pairs`): `e_key` is
+/// today's times it; a share of 1 leaves it as today.
+#[test]
+fn e_key_takes_the_atmosphere_share() {
+    use crate::caustics::light_pairs;
+    use crate::WaterLightTransmittance;
+    let at = bevy_transform::components::GlobalTransform::from_rotation(bevy_math::Quat::from_rotation_x(-60f32.to_radians()));
+    let light = bevy_light::DirectionalLight { illuminance: 1000.0, color: bevy::color::Color::WHITE, ..bevy_light::DirectionalLight::default() };
+    let settings = WaterShaftsSettings::default();
+    let frame = |t: Option<&WaterLightTransmittance>| ShaftsFrame::of(&settings, WaterQuality::High, &light_pairs([(&light, &at, t)].into_iter()), 1, IVec3::ZERO).expect("sun up");
+    let today = frame(None);
+    assert_eq!(frame(Some(&WaterLightTransmittance::default())), today);
+    let through = Vec3::new(0.3, 0.2, 0.1);
+    let low = frame(Some(&WaterLightTransmittance(through)));
+    assert!((low.e_key - today.e_key * through).abs().max_element() < 1e-4, "{:?} vs {:?}", low.e_key, today.e_key * through);
+    assert_eq!((low.to_light, low.t0), (today.to_light, today.t0), "same light, same direction");
+}

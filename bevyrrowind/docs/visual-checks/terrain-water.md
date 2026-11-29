@@ -298,6 +298,8 @@ ray is 47 samples lit and 46 in `ex_de_ship`'s shadow, turned to the docks 70 li
 switch: `mw_environment_bevy` `shafts_switch_and_tunables_live`. Not proven headless: the picture, alpha cut-outs.
 Bad: beams that swim or ghost behind the camera (history), light inside the hull's shadow, a seam at 64 m (the volume's
 far end), the down view darker with shafts on (then lower the body's `phase_g`, spec U6 "Apply").
+Also (U3-T, 2026-11-29): launched with `--hour 18.5` (same scene), the beams are dimmer and orange like the low sun above, not
+white.
 
 ### WA-21: Swimming in a flooded interior (IP-1..IP-3; `scene wa-interior-swim`, `bevyrrowind/docs/specs/water-adapter.md` "Interiors")
 
