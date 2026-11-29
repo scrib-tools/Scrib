@@ -170,7 +170,7 @@ roles decide). Classic: nobody (`ai.ambient = classic` installs `AmbientRules::N
   source, ordered nearest-neighbour from where it stands (ties by placement id; deterministic), the nearest on top.
   Tier 0 already walks `Use(id)` to the placement and arrives on `ActivityRef::Use(id)` (`sf_ai/src/logical.rs`
   169-170). That activity then holds: there is no arrival hook and nothing finishes it (REV).
-- **The act at the lamp (walker host, AI27e).** Walk to the navmesh point nearest the lamp's foot (a light slot has no entrances). There, send `ActivateCommand` with
+- **The act at the lamp (walker host, AI27e).** Walk to the navmesh point nearest the lamp's foot (a light slot has no entrances). A light's origin is its flame, so a lantern hung higher than the on-navmesh box (`DEFAULT_EXTENT`, 4 m half height) over bare ground has none there: the walk then takes the point nearest the middle of the box from the origin down `ai.ambient.lamp_hang_max_m` (AI27e2; Detour's `findNearestPoly` with a taller box, the slot host's query). There, send `ActivateCommand` with
   **`verb: Some(VERB_RELIGHT)`**, never `None`, as the walker's `InteractionUser` (the door pass's pattern,
   `door_pass.rs` 342-350). The default verb toggles (`sf_interaction_bevy/src/light.rs` 255-262: lit means snuff), so
   `None` would put out a lamp someone lit first. An explicit relight on a lit lamp is refused (`LightState::use_verb`:
@@ -201,6 +201,7 @@ roles decide). Classic: nobody (`ai.ambient = classic` installs `AmbientRules::N
 | `ai.shelter.roof_max_h_m` | 6 | 2-20 | m | a hit this high or lower is a roof |
 | `ai.shelter.cover_spacing_m` | 0.8 | 0.4-3 | m | one shelterer per spot |
 | `ai.shelter.stay_radius_m` | 1.5 | 0-10 | m | the stay at the target |
+| `ai.ambient.lamp_hang_max_m` | 8 | 0-20 | m | how far under a lamp the walk looks for ground (AI27e2; Seyda Neen's highest lantern over bare ground: 5.8 m) |
 | `ai.shelter.leave_jitter_s` | 600 | 0-600 | game s | spread of leaving when the storm ends (AI27b: 60 game s is 2 real s at 30x, a wave; 10 game min is 20 s) |
 
 Rays: picks happen on key edges only (a handful a game hour), so at most `cover_rays` per eligible loaded actor per
@@ -319,6 +320,13 @@ The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
   `light_de_streetlight_01_223` are glow lights, never registered (BG-85). One lantern hangs 5.8 m over bare ground with
   no walkway in the host's box: its use finishes unlit until AI27e2. Test: `seyda_neen_lamp_round_resolves_..` (terrain
   and path nodes stand in for the navmesh).
+
+**As built AI27e2 (2026-11-29):**
+- `mw_walkers_bevy/src/lamp_round.rs` `lamp_goal`: the navmesh point nearest the lamp's origin in `DEFAULT_EXTENT`,
+  else the one nearest the middle of a box from the origin down `ai.ambient.lamp_hang_max_m` (8 m; skipped when that is
+  within the first box), as wide. `LampSettings` binds the tunable (`lamp_round::add`, from `logical::add`).
+- Tests: `a_lantern_hung_over_bare_ground_is_lit_from_the_ground_under_it` (6 m up: relit standing <= 0.6 m under it;
+  hang 4 m: skipped unlit); the real-install Seyda Neen test now finds ground for all 8 lanterns.
 
 ## Review (AI27-REV, 2026-11-29, against code at `7a4271dd`)
 

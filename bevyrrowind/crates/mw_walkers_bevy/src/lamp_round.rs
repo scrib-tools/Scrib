@@ -10,7 +10,9 @@
 //!   directive.
 //! - **Tiers 1-2** ([`drive_lamp_uses`], `FixedUpdate`, after the directive drive, before the
 //!   wander, which it pauses while it walks: [`DirectiveDrive::owns`]): the actor walks to the
-//!   navmesh point nearest the lamp's foot (`DEFAULT_EXTENT`, the slot host's on-navmesh test), and
+//!   navmesh point nearest the lamp's foot (`DEFAULT_EXTENT`, the slot host's on-navmesh test; a
+//!   lantern hung over bare ground has none in that box, so then the point nearest the middle of a
+//!   box under it, [`lamp_goal`], down to `ai.ambient.lamp_hang_max_m` below the light), and
 //!   there (the corridor arrived, or the feet within `ai.exec.arrive_dist_m` of that point or of
 //!   the foot) sends an `ActivateCommand` with **`verb: Some(VERB_RELIGHT)`**, never `None` (the
 //!   light's default verb toggles, `sf_interaction_bevy::light`, so `None` would put out a lamp
@@ -49,12 +51,59 @@ use sf_sky_bevy::GameClock;
 use sf_world::{Location, PlacementId, WorldspaceId};
 use sf_world_bevy::ActiveWorldspace;
 
+use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::directives::{AiPackageExtras, Renewing};
 use crate::reaction::Reaction;
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::slot_use::{npc_tags, priority_of};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
+
+/// `ai.ambient.lamp_hang_max_m`: [`LampSettings::hang_max_m`].
+pub const LAMP_HANG_MAX_M: Def<f32> = def!(float "ai.ambient.lamp_hang_max_m" = 8.0)
+    .range(0.0, 20.0)
+    .unit(Unit::Meters)
+    .help("How far below a street lamp the lamplighter looks for ground to stand on (a lantern hung high on a post or wall)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The lamp walk's settings, bound from [`LAMP_HANG_MAX_M`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct LampSettings {
+    pub hang_max_m: f32,
+}
+
+impl Default for LampSettings {
+    fn default() -> Self {
+        Self { hang_max_m: LAMP_HANG_MAX_M.default_value() }
+    }
+}
+
+/// [`LampSettings`] and its tunable (`crate::logical::add`).
+pub(crate) fn add(app: &mut bevy_app::App) {
+    app.init_resource::<LampSettings>();
+    let _ = app.add_tunable(&LAMP_HANG_MAX_M).bind_resource(|s: &mut LampSettings, v| s.hang_max_m = v);
+}
+
+/// The navmesh point a lamp walk goes to (module docs): the nearest in the on-navmesh box
+/// around the lamp's foot, else, for a lamp hung higher than that box reaches, the one nearest
+/// the middle of the box from the foot down `hang_max_m` (as wide as the first).
+pub fn lamp_goal(mesh: &dyn sf_nav::NavBackend, foot: &Location, class: sf_nav::AgentClassId, filter: &sf_nav::QueryFilter, hang_max_m: f32) -> Option<Vec3> {
+    let near = mesh.nearest(foot, class, DEFAULT_EXTENT, filter).or_else(|| {
+        let half = hang_max_m.max(0.0) * 0.5;
+        if half <= DEFAULT_EXTENT.y * 0.5 {
+            return None;
+        }
+        let mut under = foot.clone();
+        under.pos = under.pos.offset(Vec3::new(0.0, -half, 0.0));
+        mesh.nearest(&under, class, DEFAULT_EXTENT.with_y(half), filter)
+    })?;
+    Some(near.loc.pos.to_f64().as_vec3())
+}
 
 /// The game's lamps: the interaction shell's registered lights in the active worldspace (module
 /// docs).
@@ -151,7 +200,7 @@ pub(crate) fn drive_lamp_uses(
     clock: Option<Res<GameClock>>,
     mut store: ResMut<AiDirectives>,
     (lights, active, interact, exec): (Res<Lights>, Option<Res<ActiveWorldspace>>, Option<Res<InteractionSettings>>, Option<Res<AiExecSettings>>),
-    meshes: Option<Res<NavMeshes>>,
+    (meshes, settings): (Option<Res<NavMeshes>>, Option<Res<LampSettings>>),
     mut queries: Option<ResMut<NavQueries>>,
     runs: Option<ResMut<AiRuns>>,
     mut stats: ResMut<LampRoundStats>,
@@ -166,6 +215,7 @@ pub(crate) fn drive_lamp_uses(
     let now = clock.map_or_else(GameTime::default, |c| GameTime::from(c.now));
     let lamps = GameLamps::new(Some(&lights), active.as_deref());
     let arrive_m = exec.map_or(0.15, |e| e.config.arrive_dist_m);
+    let hang_max_m = settings.map_or_else(|| LampSettings::default().hang_max_m, |s| s.hang_max_m);
     let priority = interact.as_deref().map(|s| priority_of(DirectiveSource::Ambient, s));
     let policy = Renewing::default();
     let mut events = Vec::new();
@@ -207,10 +257,7 @@ pub(crate) fn drive_lamp_uses(
                 Some(nav) => {
                     if walk.goal.is_none() {
                         let at = Location::new(space.0.clone(), world_pos(foot));
-                        walk.goal = meshes
-                            .as_deref()
-                            .and_then(|m| m.0.nearest(&at, nav.class, DEFAULT_EXTENT, &nav.filter))
-                            .map(|p| p.loc.pos.to_f64().as_vec3());
+                        walk.goal = meshes.as_deref().and_then(|m| lamp_goal(m.0.as_ref(), &at, nav.class, &nav.filter, hang_max_m));
                         if let Some(goal) = walk.goal {
                             nav.set_goal(Location::new(space.0.clone(), world_pos(goal)));
                         }

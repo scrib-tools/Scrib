@@ -452,6 +452,7 @@ pub fn add(app: &mut App) {
         .init_resource::<sf_ai_bevy::AiBodilessStats>()
         .init_resource::<PromoteDoorSettings>();
     crate::ambient::add(app);
+    crate::lamp_round::add(app);
     let _door = app.add_tunable(&PROMOTE_DOOR_RADIUS_M).bind_resource(|s: &mut PromoteDoorSettings, v| s.radius_m = v);
     app.add_systems(
             FixedUpdate,

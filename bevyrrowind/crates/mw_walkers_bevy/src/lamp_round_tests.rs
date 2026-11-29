@@ -35,7 +35,7 @@ use sf_world_bevy::ActiveWorldspace;
 use super::directive_drive_tests::{HZ, spawn, stack};
 use super::drive_tests::{app_with, home, nav_ws};
 use crate::directive_drive::DirectiveDrive;
-use crate::lamp_round::{GameLamps, LampRoundStats};
+use crate::lamp_round::{GameLamps, LampRoundStats, LampSettings};
 
 const KEY: u128 = 1;
 /// The nearest lamp, then the player's, then the last.
@@ -44,6 +44,8 @@ const B: PlacementId = PlacementId(41);
 const C: PlacementId = PlacementId(42);
 /// No registered light (its cell not loaded).
 const D: PlacementId = PlacementId(43);
+/// A lantern hung 6 m over the floor (`AI27e2`): above the on-navmesh box around its origin.
+const H: PlacementId = PlacementId(44);
 const MIN: u64 = 60_000;
 
 fn dusk() -> GameInstant {
@@ -55,6 +57,7 @@ fn offset(lamp: PlacementId) -> Vec3 {
     match lamp {
         A => Vec3::new(3.0, 0.0, 0.0),
         B => Vec3::new(6.0, 0.0, 4.0),
+        H => Vec3::new(3.0, 6.0, 0.0),
         _ => Vec3::new(0.0, 0.0, -4.0),
     }
 }
@@ -247,4 +250,51 @@ fn a_tier_zero_lamplighter_lights_the_same_lamps_inside_its_step() {
     }
     assert!(app.world().resource::<AiLogical>().contains(ActorKey(KEY)), "still tier 0");
     assert_round_done(&app, &round, None);
+}
+
+/// Walks a lone `Use(H)` (pushed over the wander) with the lamp walk's hang height set to
+/// `hang_max_m`: whether `H` ended lit, the stats, and the feet's horizontal distance from its
+/// foot when the use ended.
+fn hanging_round(hang_max_m: f32) -> (bool, LampRoundStats, f32) {
+    let (mut app, e) = app();
+    app.insert_resource(LampSettings { hang_max_m });
+    let owner = app.world_mut().spawn_empty().id();
+    let object = Frame { translation: home().offset(offset(H)).to_f64().as_vec3(), rotation: Quat::IDENTITY };
+    app.world_mut().write_message(IndexChange::Insert { placement: H, def: lamp(), object, owner, disabled: Default::default() });
+    app.update();
+    let now = GameTime::from(app.world().resource::<GameClock>().now);
+    let mut store = app.world_mut().resource_mut::<AiDirectives>();
+    let s = store.get_mut(ActorKey(KEY)).expect("a stack");
+    let mut events = Vec::new();
+    let id = s.push(DirectiveSpec::new(DirectiveKind::Use(H), DirectiveSource::Ambient), now, &MorrowindPolicy, &mut events);
+    let mut ended_at = None;
+    for _ in 0..(20 * HZ) {
+        app.update();
+        if ended_at.is_none() && stack(&app, KEY).status(id) == DirectiveStatus::Ended {
+            let feet = app.world().get::<Mover>(e).unwrap().loco.position;
+            ended_at = Some(home().offset(offset(H)).delta_f32(feet).with_y(0.0).length());
+        }
+        if ended_at.is_some() && lit(&app, H) {
+            break;
+        }
+    }
+    for _ in 0..3 {
+        app.update();
+    }
+    let ended_at = ended_at.expect("the use ended");
+    (lit(&app, H), *app.world().resource::<LampRoundStats>(), ended_at)
+}
+
+/// `AI27e2`: a lantern 6 m over the floor has no navmesh in the box around it; the walk looks
+/// under it, stands at its foot and lights it. With the hang height at the box's own reach (4 m,
+/// the walk before `AI27e2`) it finds no ground and finishes the use unlit.
+#[test]
+fn a_lantern_hung_over_bare_ground_is_lit_from_the_ground_under_it() {
+    let (lit_now, stats, from) = hanging_round(LampSettings::default().hang_max_m);
+    assert!(lit_now, "lit: {stats:?}");
+    assert_eq!(stats, LampRoundStats { relights: 1, skipped: 0 });
+    assert!(from <= 0.6, "relit standing under it: {from} m");
+    let (lit_now, stats, _) = hanging_round(sf_nav::DEFAULT_EXTENT.y);
+    assert!(!lit_now);
+    assert_eq!(stats, LampRoundStats { relights: 0, skipped: 1 });
 }

@@ -313,11 +313,15 @@ fn seyda_neen_lamp_round_resolves_to_registered_lamps_by_the_streets() {
             .filter(|d| d.x.abs() <= ext.x && d.z.abs() <= ext.z && d.y.abs() <= ext.y)
             .min_by(|a, b| a.length().total_cmp(&b.length()));
         eprintln!("lamp {p:?} at {:?}: {above_terrain:?} m above terrain, path node in the box {node:?}", at.to_f64());
-        if !(above_terrain.is_some_and(|h| h.abs() <= ext.y) || node.is_some()) {
+        // Else (`AI27e2`) the box under it, down to the hang height.
+        let under = above_terrain.is_some_and(|h| (0.0..=LAMP_HANG_MAX_M).contains(&h));
+        if !(above_terrain.is_some_and(|h| h.abs() <= ext.y) || node.is_some() || under) {
             far.push(*p);
         }
     }
-    // Vanilla: one lantern hangs 5.8 m over bare ground with no walkway in reach; the host finishes
-    // its use with no relight until the walk target searches under a hanging lamp (`AI27e2`).
-    assert_eq!(far.len(), 1, "lamps with no ground in the host's box: {far:?}");
+    assert!(far.is_empty(), "lamps with no ground in the host's boxes: {far:?}");
 }
+
+/// `ai.ambient.lamp_hang_max_m`'s default (`mw_walkers_bevy::lamp_round::LAMP_HANG_MAX_M`; this
+/// Bevy-free crate cannot name it).
+const LAMP_HANG_MAX_M: f32 = 8.0;
