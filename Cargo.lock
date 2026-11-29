@@ -7966,6 +7966,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sf_ai",
+ "sf_calendar",
  "sf_console_bevy",
  "sf_controller",
  "sf_controller_bevy",

@@ -45,6 +45,7 @@
 //!   day windows), [`resolve`](schedule::resolve) against the calendar, and the
 //!   [`ResolvedSchedule`] window and edge queries. `AI11b`: the [`ScheduleRules`] seam,
 //!   [`NoSchedules`] and the idempotent [`reconcile`] that pushes a window's directive pair.
+//!   `AI11c`: [`ScheduledEnv`], the tier-0 edge hooks over a host [`LogicalEnv`].
 //!
 //! The console command `ai.trace` and BRP live in `sf_ai_bevy` (AI3): actor references and the
 //! console context are the shell's.
@@ -116,7 +117,7 @@ pub use react::{ReactConfig, ReactGoal, ReactInput, ReactState, investigate_poin
 pub use save::{AI_SECTION, AI_VERSION, ActorSave, AiParts, AiSave, AiSaveError, SavedLogical};
 pub use schedule::{
     DayMinute, NoSchedules, PlaceRef, Reconciled, ResolvedSchedule, ResolvedWindow, SCHEDULE_KIND, ScheduleDef,
-    ScheduleError, ScheduleRules, WindowAct, WindowDef, WindowSpan, reconcile, register_schedule_kinds,
+    ScheduleError, ScheduleRules, ScheduledEnv, WindowAct, WindowDef, WindowSpan, reconcile, register_schedule_kinds,
 };
 pub use search::{
     OP_SEARCH, SearchGoal, SearchParamError, SearchPatternConfig, SearchState, register_search_operator, search_seed,

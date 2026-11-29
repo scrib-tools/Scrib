@@ -28,6 +28,8 @@
 //! - Tier 0 (AI10c1): [`AiLogicalPlugin`] (added by [`AiPlugin`]) keeps the logical states in
 //!   [`AiLogical`] (tier 0 in fact iff stored), holds queued bodies at tier 0 and builds the
 //!   promotion queue; the game steps and promotes through [`AiTierZero`] in [`logical`].
+//!   Schedules (`AI11c`): the game inserts [`AiSchedules`] (its rules + calendar); [`AiTierZero`]
+//!   steps tier 0 through [`sf_ai::ScheduledEnv`], so window edges are tier-0 events.
 //! - BRP: [`brp_trace`] answers [`BRP_TRACE_METHOD`] with the store as JSON. This crate doesn't add
 //!   `bevy_remote` (one `RemotePlugin` per app, owned by the game's dev tools, and hakari keeps its
 //!   HTTP server out of every other build): the app registers [`brp_trace_system`] (see its docs).
@@ -83,7 +85,8 @@ pub use hearing::{
 };
 pub use light::{AiLightExposure, AiLightInputs};
 pub use logical::{
-    AiBodilessStats, AiLogical, AiLogicalBody, AiLogicalPlugin, AiLogicalStats, AiLogicalSystems, AiPromoteQueue, AiPromoteSettings, AiTierZero,
+    AiBodilessStats, AiLogical, AiLogicalBody, AiLogicalPlugin, AiLogicalStats, AiLogicalSystems, AiPromoteQueue, AiPromoteSettings, AiSchedules,
+    AiTierZero,
     AiTimeSkips, LogicalStepStats, PROMOTE_TUNABLES, add_promote_tunables, demote_body, fast_forward_logical, promote_logical,
     step_logical,
 };

@@ -323,3 +323,138 @@ fn reconcile_cancels_other_schedules_and_none_cancels_all() {
     assert!(ev.iter().all(|e| e.end == DirectiveEnd::Cancelled));
     assert_eq!(shape(&s), vec![("stay_near", DirectiveSource::Record, None)]);
 }
+
+// --- AI11c: tier-0 hooks, fast-forward = minute steps -----------------------------------------
+
+/// 30 game seconds per simulated second at 2 m/s: 4 m per game minute.
+const TS: f64 = 30.0;
+
+fn ext(x: f64) -> Location {
+    Location::new(WorldspaceId::new("test.ext"), WorldPos::from_f64(DVec3::new(x, 0.0, 0.0)))
+}
+
+fn inside(x: f64) -> Location {
+    Location::new(WorldspaceId::new("test.shop"), WorldPos::from_f64(DVec3::new(x, 0.0, 0.0)))
+}
+
+/// Straight routes within a worldspace; between the two, through the door: `test.ext` x 60 to
+/// `test.shop` x 0.
+struct DoorEnv;
+
+impl DoorEnv {
+    fn door(ws: &WorldspaceId) -> DVec3 {
+        if *ws == WorldspaceId::new("test.ext") { DVec3::new(60.0, 0.0, 0.0) } else { DVec3::ZERO }
+    }
+
+    /// (first leg start, first leg end, second leg start); one leg when the worldspace is the same.
+    fn legs(route: &RouteRef) -> (DVec3, DVec3, DVec3) {
+        let (a, b) = (route.from.pos.to_f64(), route.to.pos.to_f64());
+        if route.from.worldspace == route.to.worldspace {
+            (a, b, b)
+        } else {
+            (a, Self::door(&route.from.worldspace), Self::door(&route.to.worldspace))
+        }
+    }
+}
+
+impl LogicalEnv for DoorEnv {
+    #[expect(clippy::cast_possible_truncation, reason = "test routes are short")]
+    fn route(&self, _actor: ActorKey, from: &Location, to: &Location) -> Option<RouteRef> {
+        let mut r = RouteRef { from: from.clone(), to: to.clone(), length_m: 0.0, speed_mps: 2.0 };
+        let (a, door_out, door_in) = Self::legs(&r);
+        r.length_m = ((door_out - a).length() + (to.pos.to_f64() - door_in).length()) as f32;
+        Some(r)
+    }
+
+    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
+        let (a, door_out, door_in) = Self::legs(route);
+        let along = f64::from(progress_m);
+        let first = (door_out - a).length();
+        if along < first {
+            let p = a + (door_out - a).normalize_or_zero() * along;
+            return Location::new(route.from.worldspace.clone(), WorldPos::from_f64(p));
+        }
+        let b = route.to.pos.to_f64();
+        let p = door_in + (b - door_in).normalize_or_zero() * (along - first).min((b - door_in).length());
+        Location::new(route.to.worldspace.clone(), WorldPos::from_f64(p))
+    }
+
+    fn placement(&self, _id: sf_world::PlacementId) -> Option<Location> {
+        None
+    }
+
+    fn actor_position(&self, _actor: ActorKey, _at: GameInstant) -> Option<Location> {
+        None
+    }
+}
+
+/// One actor, one schedule: the shop 08:00-09:30.
+struct OneShop(ResolvedSchedule);
+
+impl ScheduleRules for OneShop {
+    fn schedule_of(&self, actor: ActorKey) -> Option<&ResolvedSchedule> {
+        (actor == NPC).then_some(&self.0)
+    }
+}
+
+/// At home (outside, x 0) from 07:30 with a record wander; the shop window 08:00-09:30 at
+/// `test.shop` x 20 (60 m to the door, 20 m inside: 20 game minutes each way).
+fn shop_day(cal: &CalendarView) -> (OneShop, DirectiveStack, LogicalState) {
+    let def = ScheduleDef { windows: vec![window(None, (8, 0), (9, 30))] };
+    let sched = resolve(RecordId::new("test.sched"), &def, cal, |_| Some(inside(20.0))).unwrap().unwrap();
+    let mut stack = DirectiveStack::new(NPC, GameTime::from_instant(t(0, 7, 30)));
+    let wander = DirectiveSpec::new(DirectiveKind::StayNear { home: ext(0.0), radius: 5.0 }, DirectiveSource::Record);
+    stack.push(wander, GameTime::from_instant(t(0, 7, 30)), &ModernPolicy, &mut Vec::new());
+    (OneShop(sched), stack, LogicalState::new(ext(0.0), t(0, 7, 30)))
+}
+
+#[test]
+fn fast_forward_equals_minute_steps_across_two_edges_and_a_door() {
+    let cal = view(&Calendar::default());
+    let tr = LogicalTransitions::new();
+    let (rules, mut ff_stack, mut ff_state) = shop_day(&cal);
+    let env = ScheduledEnv { inner: &DoorEnv, rules: &rules, cal: &cal };
+    let ctx = LogicalCtx { env: &env, transitions: &tr, policy: &ModernPolicy, time_scale: TS };
+    assert_eq!(env.next_window_edge(NPC, t(0, 7, 30)), Some(t(0, 8, 0)));
+    assert_eq!(env.next_window_edge(ActorKey(0x77), t(0, 7, 30)), None, "unscheduled");
+
+    // A 3 h wait.
+    let mut ff = Vec::new();
+    let reached = fast_forward(&mut ff_state, &mut ff_stack, 3.0, &ctx, &ModernFastForward, &mut ff);
+    assert_eq!(reached, t(0, 10, 30));
+
+    // The same 3 h played a minute at a time.
+    let (_, mut stack, mut state) = shop_day(&cal);
+    let mut steps = Vec::new();
+    for minute in 1..=180 {
+        state.step(&mut stack, t(0, 7, 30).plus(minute * MIN), &ctx, &mut steps);
+    }
+
+    // The pair is pushed at 08:00 (ids 1 StayNear, 2 GoTo), the GoTo arrives through the door at
+    // 08:20, the pair expires at 09:30 and the wander walks home through the door by 09:50.
+    let done = |id, end, at| DirectiveDone { actor: NPC, id: DirectiveId(id), end, at: GameTime::from_instant(at) };
+    let expected = vec![done(2, DirectiveEnd::Completed, t(0, 8, 20)), done(1, DirectiveEnd::Expired, t(0, 9, 30))];
+    assert_eq!(ff, expected);
+    assert_eq!(steps, expected);
+    assert_eq!(ff_stack, stack);
+    assert_eq!(shape(&stack), vec![("stay_near", DirectiveSource::Record, None)]);
+    assert_eq!(ff_state, state);
+    assert_eq!(state.pos, ext(0.0));
+    assert_eq!(state.activity, Some(ActivityRef::Wait));
+    assert_eq!(state.until, Some(t(1, 8, 0)), "tomorrow's 08:00 edge is the next event");
+}
+
+#[test]
+fn the_shop_leg_is_inside_at_nine() {
+    let cal = view(&Calendar::default());
+    let tr = LogicalTransitions::new();
+    let (rules, mut stack, mut state) = shop_day(&cal);
+    let env = ScheduledEnv { inner: &DoorEnv, rules: &rules, cal: &cal };
+    let ctx = LogicalCtx { env: &env, transitions: &tr, policy: &ModernPolicy, time_scale: TS };
+    let mut ev = Vec::new();
+    state.step(&mut stack, t(0, 8, 10), &ctx, &mut ev);
+    assert_eq!(state.pos.worldspace, WorldspaceId::new("test.ext"), "08:10: 40 m along, outside");
+    state.step(&mut stack, t(0, 9, 0), &ctx, &mut ev);
+    assert_eq!(state.pos, inside(20.0), "09:00: at work");
+    assert_eq!(stack.serving().map(|d| d.spec.source), Some(DirectiveSource::Schedule));
+}

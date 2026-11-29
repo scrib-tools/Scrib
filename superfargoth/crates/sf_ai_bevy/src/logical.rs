@@ -32,6 +32,9 @@
 //!   over the span with its [`FastForwardRules`] ([`AiTierZero::fast_forward`], or the plain
 //!   [`fast_forward_logical`]) and promotes with the screen dark ([`AiTierZero::promote_dark`]:
 //!   every queued entry tried at once, the game passing no views).
+//! - **Schedules** (`AI11c`): with [`AiSchedules`] inserted, [`AiTierZero::step`] and
+//!   [`AiTierZero::fast_forward`] wrap the game's env in [`ScheduledEnv`], so window edges are
+//!   tier-0 events (`StoreEnv` wraps through it) and a skip pushes the same pairs as play.
 //!
 //! Host only (tiers are host-authoritative). The store is plain data: `sf/ai` v2 saves every
 //! state with its due instant ([`AiLogical::to_saved`], [`AiLogical::restore`], `MA22b`).
@@ -47,9 +50,10 @@ use bevy_ecs::system::SystemParam;
 use bevy_time::{Fixed, Time};
 use sf_ai::{
     ActivityRef, ActorKey, DirectiveDone, DirectiveStack, EnteredFrom, FastForwardRules, GameTime, LogicalCtx, LogicalEnv, LogicalState, Placement,
-    PromoteConfig, PromoteEnv, PromoteQueue, PromoteRequest, PromoteTick, Resolve, RouteRef, SavedLogical, StackPolicy, Tier,
+    PromoteConfig, PromoteEnv, PromoteQueue, PromoteRequest, PromoteTick, Resolve, RouteRef, SavedLogical, ScheduleRules, ScheduledEnv, StackPolicy, Tier,
     Transition, TransitionInput, first_decide_after, resolve_promotion,
 };
+use sf_calendar::CalendarView;
 use sf_controller_bevy::ControllerSystems;
 use sf_ids::GameInstant;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Type, Unit, def};
@@ -639,8 +643,37 @@ impl Plugin for AiLogicalPlugin {
     }
 }
 
+/// Which actor runs which schedule, and the calendar the rules were resolved against
+/// (ai-schedules.md "Tiers and fast-forward", `AI11c`). The game inserts it (its adapter's
+/// [`ScheduleRules`]); absent, nobody is scheduled. Replacing it is a rules change.
+#[derive(Resource)]
+pub struct AiSchedules {
+    rules: Box<dyn ScheduleRules>,
+    cal: CalendarView,
+}
+
+impl AiSchedules {
+    pub fn new(rules: impl ScheduleRules + 'static, cal: CalendarView) -> Self {
+        Self { rules: Box::new(rules), cal }
+    }
+
+    pub fn rules(&self) -> &dyn ScheduleRules {
+        self.rules.as_ref()
+    }
+
+    pub fn calendar(&self) -> &CalendarView {
+        &self.cal
+    }
+
+    /// `inner` with the schedule edges as tier-0 events ([`ScheduledEnv`]).
+    pub fn env<'a>(&'a self, inner: &'a dyn LogicalEnv) -> ScheduledEnv<'a> {
+        ScheduledEnv { inner, rules: self.rules.as_ref(), cal: &self.cal }
+    }
+}
+
 /// What the game's Step and Promote systems take: the store, the stacks, the queue and its
-/// settings, and the stats they fill.
+/// settings, and the stats they fill. Step and fast-forward run through [`AiSchedules`] when it
+/// exists, so the game's env needs no schedule code.
 #[derive(SystemParam)]
 pub struct AiTierZero<'w> {
     store: ResMut<'w, AiLogical>,
@@ -650,6 +683,7 @@ pub struct AiTierZero<'w> {
     stats: ResMut<'w, AiLogicalStats>,
     alloc: Option<Res<'w, AiAllocStats>>,
     fixed: Option<Res<'w, Time<Fixed>>>,
+    schedules: Option<Res<'w, AiSchedules>>,
 }
 
 impl AiTierZero<'_> {
@@ -661,16 +695,20 @@ impl AiTierZero<'_> {
         &mut self.store
     }
 
-    /// [`step_logical`] over the store and [`AiDirectives`], counted into [`AiLogicalStats`].
+    /// [`step_logical`] over the store and [`AiDirectives`] (through [`AiSchedules`] when it
+    /// exists), counted into [`AiLogicalStats`].
     pub fn step(&mut self, now: GameInstant, ctx: &LogicalCtx<'_>, events: &mut Vec<DirectiveDone>) -> LogicalStepStats {
-        let s = step_logical(&mut self.store, &mut self.directives, now, ctx, events);
+        let scheduled = self.schedules.as_deref().map(|s| s.env(ctx.env));
+        let ctx = scheduled.as_ref().map_or(*ctx, |env| LogicalCtx { env, ..*ctx });
+        let s = step_logical(&mut self.store, &mut self.directives, now, &ctx, events);
         self.stats.states = s.states;
         self.stats.stepped += s.stepped;
         self.stats.events += s.events;
         s
     }
 
-    /// [`fast_forward_logical`] over the store and [`AiDirectives`], counted into [`AiLogicalStats`].
+    /// [`fast_forward_logical`] over the store and [`AiDirectives`] (through [`AiSchedules`] when
+    /// it exists), counted into [`AiLogicalStats`].
     pub fn fast_forward(
         &mut self,
         span: (GameInstant, GameInstant),
@@ -678,7 +716,9 @@ impl AiTierZero<'_> {
         rules: &dyn FastForwardRules,
         events: &mut Vec<DirectiveDone>,
     ) -> LogicalStepStats {
-        let s = fast_forward_logical(&mut self.store, &mut self.directives, span, ctx, rules, events);
+        let scheduled = self.schedules.as_deref().map(|s| s.env(ctx.env));
+        let ctx = scheduled.as_ref().map_or(*ctx, |env| LogicalCtx { env, ..*ctx });
+        let s = fast_forward_logical(&mut self.store, &mut self.directives, span, &ctx, rules, events);
         self.stats.states = s.states;
         self.stats.stepped += s.stepped;
         self.stats.events += s.events;

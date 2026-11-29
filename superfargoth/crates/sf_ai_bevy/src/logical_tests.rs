@@ -710,3 +710,60 @@ fn in_the_dark_every_waiting_entry_is_placed_in_one_tick() {
         );
     }
 }
+
+// --- AI11c: tier 0 steps through `AiSchedules` --------------------------------------------------
+
+struct Only(ActorKey, sf_ai::ResolvedSchedule);
+
+impl sf_ai::ScheduleRules for Only {
+    fn schedule_of(&self, actor: ActorKey) -> Option<&sf_ai::ResolvedSchedule> {
+        (actor == self.0).then_some(&self.1)
+    }
+}
+
+#[test]
+fn tier_zero_pushes_the_window_pair_at_its_edge_through_ai_schedules() {
+    use sf_ai::{DayMinute, PlaceRef, ScheduleDef, WindowAct, WindowDef};
+    let key = ActorKey(0x5C);
+    let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
+    // The clock starts at 01:00; the window 01:05-02:00 at x 40.
+    let def = ScheduleDef {
+        windows: vec![WindowDef {
+            days: None,
+            from: DayMinute::hm(1, 5),
+            to: DayMinute::hm(2, 0),
+            place: PlaceRef::At(loc(40.0, 0.0)),
+            act: WindowAct::Stay { radius_m: 3.0 },
+        }],
+    };
+    let sched = sf_ai::schedule::resolve(sf_records::RecordId::new("test.sched"), &def, &cal, |p| match p {
+        PlaceRef::At(l) => Some(l.clone()),
+        PlaceRef::Anchor(_) => None,
+    })
+    .unwrap()
+    .unwrap();
+    let mut app = app(BIG, Views { seen_x: 1e9 });
+    app.insert_resource(AiSchedules::new(Only(key, sched), cal));
+    stack_with(&mut app, key, stay_near(loc(0.0, 0.0)), DirectiveSource::Record);
+    store_state(&mut app, key, loc(0.0, 0.0));
+    // 01:04:59.5: nothing yet.
+    for _ in 0..599 {
+        step(&mut app);
+    }
+    assert_eq!(app.world().resource::<AiDirectives>().get(key).unwrap().len(), 1);
+    // 01:05: the pair, its GoTo served; 40 m at 2 m/s x30 = 10 game minutes.
+    step(&mut app);
+    let sources = |app: &App| -> Vec<(&'static str, DirectiveSource)> {
+        let stack = app.world().resource::<AiDirectives>().get(key).unwrap();
+        stack.iter().map(|d| (d.spec.kind.name(), d.spec.source)).collect()
+    };
+    assert_eq!(
+        sources(&app),
+        vec![("go_to", DirectiveSource::Schedule), ("stay_near", DirectiveSource::Schedule), ("stay_near", DirectiveSource::Record)]
+    );
+    for _ in 0..1200 {
+        step(&mut app);
+    }
+    assert_eq!(sources(&app), vec![("stay_near", DirectiveSource::Schedule), ("stay_near", DirectiveSource::Record)]);
+    assert_eq!(app.world().resource::<AiLogical>().get(key).unwrap().pos, loc(40.0, 0.0));
+}

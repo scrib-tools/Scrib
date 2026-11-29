@@ -18,6 +18,7 @@
 //!   [`reconcile`], the one function that pushes or cancels [`DirectiveSource::Schedule`]
 //!   directives: it makes the stack agree with the window active at an instant (a `GoTo` +
 //!   `StayNear` pair, both `Limit::Until(end)`), and doing it twice changes nothing.
+//! - `AI11c`: [`ScheduledEnv`], a host [`LogicalEnv`] with the schedule edges as tier-0 events.
 //!
 //! The overlap check is conservative on calendars with days out of the week (festivals): the
 //! after-midnight part of a window is checked against every day that may follow its own.
@@ -31,11 +32,12 @@ use sf_ids::clock::MS_PER_MINUTE;
 use sf_ids::ActorKey;
 use sf_records::{RecordDb, RecordError, RecordId};
 use sf_rpg::GameTime;
-use sf_world::Location;
+use sf_world::{Location, PlacementId};
 
 use crate::directive::{
     DirectiveDone, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, Limit, StackPolicy,
 };
+use crate::logical::{LogicalEnv, RouteRef};
 
 /// `sf_records` kind of schedules.
 pub const SCHEDULE_KIND: &str = "sf.ai.schedule";
@@ -460,4 +462,57 @@ pub fn reconcile<P: StackPolicy + ?Sized>(
         pushed = true;
     }
     Reconciled { cancelled, pushed }
+}
+
+// --- AI11c: tier-0 hooks -----------------------------------------------------------------------
+
+/// The host's [`LogicalEnv`] with schedule window edges added (ai-schedules.md "Tiers and
+/// fast-forward"): [`LogicalEnv::next_window_edge`] is the actor's next window start or end
+/// strictly after `after` ([`ResolvedSchedule::next_edge`]), [`LogicalEnv::on_window_edge`]
+/// calls [`reconcile`]. Everything else is `inner`'s; `inner`'s own window hooks are shadowed.
+///
+/// [`LogicalState::step`](crate::LogicalState::step) already takes an edge as an event among
+/// arrivals and deadlines, so a [`fast_forward`](crate::fast_forward) over a span pushes the same
+/// pairs, in the same order, as stepping it minute by minute.
+#[derive(Clone, Copy)]
+pub struct ScheduledEnv<'a> {
+    /// The host env: routes, placements, other actors.
+    pub inner: &'a dyn LogicalEnv,
+    /// Which actor runs which schedule.
+    pub rules: &'a dyn ScheduleRules,
+    /// The calendar `rules` were resolved against.
+    pub cal: &'a CalendarView,
+}
+
+impl LogicalEnv for ScheduledEnv<'_> {
+    fn route(&self, actor: ActorKey, from: &Location, to: &Location) -> Option<RouteRef> {
+        self.inner.route(actor, from, to)
+    }
+
+    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
+        self.inner.point_on(route, progress_m)
+    }
+
+    fn placement(&self, id: PlacementId) -> Option<Location> {
+        self.inner.placement(id)
+    }
+
+    fn actor_position(&self, actor: ActorKey, at: GameInstant) -> Option<Location> {
+        self.inner.actor_position(actor, at)
+    }
+
+    fn next_window_edge(&self, actor: ActorKey, after: GameInstant) -> Option<GameInstant> {
+        self.rules.schedule_of(actor).and_then(|s| s.next_edge(self.cal, after))
+    }
+
+    fn on_window_edge(
+        &self,
+        actor: ActorKey,
+        at: GameTime,
+        stack: &mut DirectiveStack,
+        policy: &dyn StackPolicy,
+        events: &mut Vec<DirectiveDone>,
+    ) {
+        reconcile(stack, self.rules.schedule_of(actor), self.cal, at.instant(), policy, events);
+    }
 }

@@ -29,6 +29,7 @@ log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sf_ai.workspace = true
+sf_calendar.workspace = true
 sf_console_bevy.workspace = true
 sf_controller.workspace = true
 sf_controller_bevy.workspace = true

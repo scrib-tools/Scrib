@@ -228,3 +228,7 @@ Sources: research is search summaries only (U); no claim here rests on more than
   policy, events) -> Reconciled { cancelled, pushed }` as specced (advance, cancel foreign or stale `Schedule`
   entries, push `StayNear` then `GoTo` so the `GoTo` serves first under `ModernPolicy`). The "ours" test is origin +
   `Until(end)`, so a pair already finished in part (the `GoTo` arrived) is not pushed again.
+- **AI11c** (`sf_ai/src/schedule.rs`, `sf_ai_bevy/src/logical.rs`): `ScheduledEnv { inner, rules, cal }` delegates the
+  host env and answers the edge hooks (`next_edge`, `reconcile`; `inner`'s own hooks shadowed). `AiSchedules` (rules +
+  the `CalendarView` they were resolved against, `env(inner)`) is inserted by the game; `AiTierZero::step` and
+  `fast_forward` wrap `ctx.env` through it, so `StoreEnv` wraps `ScheduledEnv`. `sf_ai_bevy` now depends on `sf_calendar`.
