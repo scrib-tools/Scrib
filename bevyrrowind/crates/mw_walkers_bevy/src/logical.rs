@@ -453,6 +453,11 @@ pub fn add(app: &mut App) {
                     .chain()
                     .in_set(AiLogicalSystems::Step),
                 promote_tier0.in_set(AiLogicalSystems::Promote),
+                // AI11e: window edges of tiers 1-2, served by the drive in the same tick.
+                crate::schedule_edges::apply_edges
+                    .in_set(sf_ai_bevy::AiScheduleSystems::Edges)
+                    .before(crate::script_ai::apply_script_pushes)
+                    .before(crate::directive_drive::drive_directives),
             )
                 .run_if(resource_exists::<GameClock>),
         );
@@ -648,21 +653,32 @@ fn after_step(
     for e in &tick.events {
         debug!("directive {:?} of actor {:?} ended ({:?}) at tier 0", e.id, e.actor, e.end);
     }
-    if tick.renewed.is_empty() {
+    follow_renewed(&tick.renewed, &tick.events, &directives, &mut actors);
+}
+
+/// Moves each repeat's extras and home onto its new id: `renewed` are a [`Renewing`]'s pairs
+/// over several stacks, `events` the same edits' ends (also the schedule edges, `AI11e`).
+pub(crate) fn follow_renewed(
+    renewed: &[(DirectiveId, DirectiveId)],
+    events: &[DirectiveDone],
+    directives: &AiDirectives,
+    actors: &mut Query<(&AiActor, Option<&mut DirectiveDrive>, Option<&mut AiPackageExtras>)>,
+) {
+    if renewed.is_empty() {
         return;
     }
     // Each repeat ended on one actor's stack this tick (its end event, in the same order): the
     // first such actor whose stack now holds the new id.
     let mut from = 0;
-    for &(old, new) in &tick.renewed {
-        let hit = tick.events[from..].iter().position(|e| {
+    for &(old, new) in renewed {
+        let hit = events[from..].iter().position(|e| {
             e.id == old && directives.get(e.actor).is_some_and(|s| s.get(new).is_some() && s.get(old).is_none())
         });
         let Some(i) = hit else { continue };
-        let actor = tick.events[from + i].actor;
+        let actor = events[from + i].actor;
         from += i + 1;
         let Some(stack) = directives.get(actor) else { continue };
-        for (a, drive, extras) in &mut actors {
+        for (a, drive, extras) in actors.iter_mut() {
             if a.0 != actor {
                 continue;
             }

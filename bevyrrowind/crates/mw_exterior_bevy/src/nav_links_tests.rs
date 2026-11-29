@@ -364,3 +364,131 @@ fn real_install_send_to_routes_a_balmora_npc_through_a_balmora_door() {
     assert!(plan(&graph, &|id| states.state(id), TraverseTimes::default(), &sent.goal, TAVERN, 1.5).is_err());
     assert!(plan(&graph, &|id| states.state(id), TraverseTimes::default(), &from, "no such cell", 1.5).is_err());
 }
+
+/// `AI11e`: no package target resolves (the test seeds one NPC alone).
+struct NoTargets;
+
+impl mw_ai::packages::PackageResolver for NoTargets {
+    fn actor(&self, _: &str) -> Option<sf_ai::ActorKey> {
+        None
+    }
+    fn placement(&self, _: &str) -> Option<PlacementId> {
+        None
+    }
+}
+
+/// `AI11e`: one actor's schedule.
+struct OneSchedule(sf_ai::ActorKey, sf_ai::ResolvedSchedule);
+
+impl sf_ai::ScheduleRules for OneSchedule {
+    fn schedule_of(&self, actor: sf_ai::ActorKey) -> Option<&sf_ai::ResolvedSchedule> {
+        (actor == self.0).then_some(&self.1)
+    }
+}
+
+/// `AI11e`: `actor` works 08:00-20:00 within 4 m of `work`, every day of `db`'s calendar.
+fn work_window(db: &RecordDb, actor: sf_ai::ActorKey, work: &Location) -> sf_ai_bevy::AiSchedules {
+    use sf_ai::{DayMinute, PlaceRef, ScheduleDef, WindowAct, WindowDef};
+    let cal = sf_calendar::CalendarView::new(&sf_calendar::main_calendar(db)).unwrap();
+    let window = WindowDef {
+        days: None,
+        from: DayMinute::hm(8, 0),
+        to: DayMinute::hm(20, 0),
+        place: PlaceRef::At(work.clone()),
+        act: WindowAct::Stay { radius_m: 4.0 },
+    };
+    let place = |p: &PlaceRef| match p {
+        PlaceRef::At(l) => Some(l.clone()),
+        PlaceRef::Anchor(_) => None,
+    };
+    let def = ScheduleDef { windows: vec![window] };
+    let sched = sf_ai::schedule::resolve(RecordId::new("test.work"), &def, &cal, place).unwrap().unwrap();
+    sf_ai_bevy::AiSchedules::new(OneSchedule(actor, sched), cal)
+}
+
+/// `AI11e` reachability: a real Balmora street NPC with a wander package, seeded from its record
+/// packages at 07:59 and given a test schedule (work 08:00-20:00 inside The Eight Plates), gets the
+/// window's `GoTo` pair at 08:00 from the edges under the game's policy, its record wander still
+/// below; the `GoTo`'s route on the real graph leaves through one Balmora door into the tavern.
+/// Seeded at 10:00 instead, it gets the pair on seed. Skips without an install.
+#[test]
+fn real_install_a_balmora_npc_gets_its_work_window_at_eight_and_on_seed() {
+    use mw_walkers_bevy::directives::{Renewing, seed_stack};
+    use mw_walkers_bevy::schedule_edges::seed_schedule;
+    use mw_walkers_bevy::send_to::plan;
+    use sf_ai::{ActorKey, DirectiveKind, DirectiveSource, DirectiveStack, GameTime};
+    use sf_ai_bevy::{AiDirectives, AiLogical, AiScheduleEdges, apply_schedule_edges};
+    use sf_nav::{RouteRules, TraverseTimes};
+    use sf_sky_bevy::GameInstant;
+    use tes3::esp::{AiPackage, Npc};
+    const TAVERN: &str = "Balmora, Eight Plates";
+    const KEY: ActorKey = ActorKey(0xB41);
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &content.db;
+    let links = mw_doors_bevy::WorldLinks::build(db).links;
+    let grids = Arc::new(PathGrids::build(db));
+    let graph = link_rules(grids, DOOR_APPROACH_M.default_value(), Arc::new(ApproachCounts::default())).build(&links);
+    let states = door_states(&links, &refused_doors(db).doors);
+
+    // The first NPC placed in a Balmora exterior cell whose record wanders (lowest reference).
+    let (npc, at) = db
+        .iter::<Cell>()
+        .filter(|(_, c)| !c.is_interior() && c.name.eq_ignore_ascii_case("Balmora"))
+        .flat_map(|(_, c)| c.references.values())
+        .filter(|r| {
+            db.get::<Npc>(&RecordId::new(&r.id)).is_some_and(|n| n.ai_packages.iter().any(|p| matches!(p, AiPackage::Wander(_))))
+        })
+        .min_by_key(|r| (r.mast_index, r.refr_index))
+        .map(|r| (RecordId::new(&r.id), mw_world::convert::world_pos(r.translation)))
+        .expect("a wandering NPC in Balmora");
+    let from = Location::new(ids::exterior(), at);
+    let work = plan(&graph, &|id| states.state(id), TraverseTimes::default(), &from, TAVERN, 1.5)
+        .unwrap_or_else(|e| panic!("{npc} into {TAVERN}: {e}"))
+        .goal;
+
+    let schedules = work_window(db, KEY, &work);
+    // Day 1 (the calendar's days are 24 h).
+    let t = |h: u64, m: u64| GameInstant(((24 + h) * 60 + m) * 60_000);
+    let seeded = |now: GameInstant| -> DirectiveStack {
+        let packages = &db.get::<Npc>(&npc).unwrap().ai_packages;
+        let ctx = mw_ai::packages::PackageCtx { actor: npc.clone(), home: from.clone(), resolver: &NoTargets };
+        let (mut stack, _) = seed_stack(KEY, GameTime::from(now), mw_ai::packages::directives(packages, &ctx));
+        seed_schedule(&mut stack, Some(&schedules), now, &Renewing::default(), &mut Vec::new());
+        stack
+    };
+    let sources = |s: &DirectiveStack| s.iter().map(|d| (d.spec.kind.name(), d.spec.source)).collect::<Vec<_>>();
+
+    // 07:59: the record packages alone; the edge at 08:00 pushes the pair.
+    let mut directives = AiDirectives::default();
+    directives.insert(seeded(t(7, 59)));
+    assert!(sources(directives.get(KEY).unwrap()).iter().all(|(_, s)| *s == DirectiveSource::Record));
+    let (mut edges, mut store, policy, mut events) = (AiScheduleEdges::default(), AiLogical::default(), Renewing::default(), Vec::new());
+    for now in [t(7, 59), t(8, 0)] {
+        apply_schedule_edges(&mut edges, &mut directives, &mut store, Some(&schedules), false, now, &policy, &mut events);
+    }
+    let s = directives.get(KEY).unwrap();
+    let got = sources(s);
+    eprintln!("{npc} at 08:00: {got:?}");
+    assert_eq!(got[..2], [("go_to", DirectiveSource::Schedule), ("stay_near", DirectiveSource::Schedule)]);
+    assert!(got[2..].contains(&("stay_near", DirectiveSource::Record)), "the record wander stays below: {got:?}");
+    let DirectiveKind::GoTo(goal) = &s.top().unwrap().spec.kind else { panic!("the top is the GoTo") };
+    assert_eq!(goal, &work);
+    let unlock = |_: sf_world::LinkId| false;
+    let rules = RouteRules { speed_mps: 1.5, traverse: TraverseTimes::default(), unlock: &unlock };
+    let route = graph.route(&from, goal, &|id| states.state(id), &rules).expect("a route to work");
+    let first = route.legs.first().expect("a door leg");
+    eprintln!("{npc} -> work: {} door(s), first link {:?}", route.legs.len(), first.link);
+    assert_eq!(route.legs.len(), 1);
+    assert_eq!(first.depart.worldspace, ids::exterior(), "the first door is a Balmora street door");
+    assert_eq!(first.arrive.worldspace, ids::interior(TAVERN));
+
+    // First loaded at 10:00: the pair on seed.
+    let late = sources(&seeded(t(10, 0)));
+    assert_eq!(late[..2], [("go_to", DirectiveSource::Schedule), ("stay_near", DirectiveSource::Schedule)], "{late:?}");
+    assert!(late[2..].contains(&("stay_near", DirectiveSource::Record)));
+}

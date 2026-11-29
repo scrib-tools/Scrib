@@ -303,6 +303,10 @@ pub fn ai_save(world: &World) -> Option<AiSave> {
 pub fn ai_load(world: &mut World, save: AiSave) {
     let states = world.get_resource_or_insert_with(AiDirectives::default).restore(save);
     world.get_resource_or_insert_with(AiLogical::default).restore(states);
+    // The saved stacks hold every edge up to the save: the next-edge cache restarts from them.
+    if let Some(mut edges) = world.get_resource_mut::<AiScheduleEdges>() {
+        edges.clear();
+    }
 }
 
 /// `ai.directives`'s output for `actor`: a header line, then [`format_directives`].

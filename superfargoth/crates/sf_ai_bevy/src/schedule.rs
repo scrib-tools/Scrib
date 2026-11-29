@@ -162,6 +162,16 @@ pub struct AiScheduleTick<'w> {
 }
 
 impl AiScheduleTick<'_> {
+    /// The stacks, read before [`Self::apply`] (what each serves, for the game's script reads).
+    pub fn directives(&self) -> &AiDirectives {
+        &self.directives
+    }
+
+    /// Whether [`AiSchedules`] exists (without it no edge pushes anything).
+    pub fn has_rules(&self) -> bool {
+        self.schedules.is_some()
+    }
+
     /// [`apply_schedule_edges`] at `now` with the game's `policy`; directive ends go to `events`.
     pub fn apply(&mut self, now: GameInstant, policy: &dyn StackPolicy, events: &mut Vec<DirectiveDone>) -> ScheduleEdgeStats {
         let changed = self.schedules.as_ref().is_some_and(DetectChanges::is_changed);

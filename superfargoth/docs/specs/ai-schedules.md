@@ -242,3 +242,8 @@ Sources: research is search summaries only (U); no claim here rests on more than
   `Schedule` push at the topmost `Record`/`Schedule` entry (else the bottom), cancelling nothing (no combat stop, no
   `cancelOther`); `on_end` is unchanged (an `Until` limit never repeats). The tier-2 `GoTo` walk records at its start
   whether the travel range applies (`ranged`: false for a `Schedule` source) and skips `isWithinMaxRange` when not.
+- **AI11e** (`mw_walkers_bevy/src/schedule_edges.rs`, `directives.rs`, `logical.rs`): `apply_edges` in
+  `AiScheduleSystems::Edges` (in `logical::add`, before `apply_script_pushes` and `drive_directives`, so the drive walks
+  an 08:00 `GoTo` in that tick) runs `AiScheduleTick::apply` through `Renewing`; renewed repeats move their extras and
+  homes (`follow_renewed`, shared with tier 0), the edges' ends feed `AiRuns`. `seed_schedule` gives a fresh stack the
+  window `now` falls in; `ai_load` clears `AiScheduleEdges`. Nothing pushes until the game inserts `AiSchedules` (MA8).

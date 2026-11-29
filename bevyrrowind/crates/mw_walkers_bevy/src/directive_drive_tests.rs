@@ -35,7 +35,7 @@ use crate::script_ai::{AiRuns, ScriptAiPush};
 /// Fixed ticks per second (the harness's 60 Hz).
 pub(super) const HZ: usize = 60;
 /// The `AI_T` point: 8 m east of home.
-const TRAVEL: Vec3 = Vec3::new(8.0, 0.0, 0.0);
+pub(super) const TRAVEL: Vec3 = Vec3::new(8.0, 0.0, 0.0);
 
 fn planar(a: WorldPos, b: WorldPos) -> f32 {
     a.delta_f32(b).with_y(0.0).length()

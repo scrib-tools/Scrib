@@ -111,6 +111,9 @@ workspace-hack.workspace = true
 mw_install.workspace = true
 mw_records.workspace = true
 mw_vfs.workspace = true
+# `nav_links_tests.rs` AI11e: a real Balmora NPC's schedule window over its record packages.
+sf_ai.workspace = true
+sf_ai_bevy.workspace = true
 # `sit_repro_tests.rs` (IN2c2): the player's Sit replayed headless with the game's real rules, clips and seat defs.
 sf_action.workspace = true
 sf_action_bevy.workspace = true

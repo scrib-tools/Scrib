@@ -79,6 +79,8 @@ workspace-hack.workspace = true
 # The knockdown routing test: an animator on the fixture biped (a compiled one-clip graph).
 sf_anim.workspace = true
 sf_anim_graph = { workspace = true, features = ["bake"] }
+# AI11e: the schedule tests resolve a window against a calendar.
+sf_calendar.workspace = true
 
 [lints]
 workspace = true
