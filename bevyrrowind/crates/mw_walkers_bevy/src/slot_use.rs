@@ -29,6 +29,11 @@
 //! - **End.** The directive's `until`, a schedule edge or its removal ends the use; a reaction
 //!   owning the actor or a directive pushed above it pre-empts it (out at once). Demotion to tier
 //!   0 drops the use; removing [`WalkerSlotUse`] (demotion, despawn) releases its claim.
+//! - **Asleep** (`AI14e`, ai.md "Asleep"). Lying in a bed (the slot's clip family is
+//!   [`SLEEP_FAMILY`]) the NPC falls asleep once its pose settles (`Awareness::fall_asleep`: no
+//!   sight; only loud noise, touch and damage wake it). It wakes (groggy) when it starts to get
+//!   up, and when the use is removed. Woken by a stimulus it stays awake in the bed until the use
+//!   ends or a reaction pre-empts it; it does not fall asleep again in the same use.
 //!
 //! Not saved: claims are not, and the directive re-picks on its first serve after a load.
 //! Not built here: the chair's collider is not a contact exception for the seated capsule
@@ -42,7 +47,7 @@ use bevy_time::prelude::*;
 use sf_action::SlotKey;
 use sf_ai::slot_use::{BodyEvent, ClaimAnswer, ClaimAsk, PickKind, SlotGoal, SlotInput, SlotPhase, SlotPick, SlotStop, SlotUse};
 use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, FaceTarget};
-use sf_ai_bevy::{AiActor, AiDirectives, AiExecSettings, AiLogicalBody, AiSlotSettings, ClaimTier};
+use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiExecSettings, AiLogicalBody, AiPerceptClock, AiSlotSettings, ClaimTier};
 use sf_anim_bevy::Animator;
 use sf_anim_graph::slot::LOOP_FOREVER;
 use sf_anim_graph::{MontageClip, SlotRequest};
@@ -72,6 +77,10 @@ use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 /// it. The same string as `mw_interaction::defs::USER_NPC` (a data name, not a tunable).
 pub const NPC_USER_TAG: &str = "npc";
 
+/// The clip family of lying in a bed: its user sleeps (module docs, "Asleep"). The same string as
+/// the Morrowind bed def's lie slot (`mw_interaction::defs`; a data name, not a tunable).
+pub const SLEEP_FAMILY: &str = "bed.lie";
+
 /// The humanoid graph's full-body montage slot (`mw_graphs::build::slots::FULL`).
 const POSE_SLOT: &str = mw_graphs::build::slots::FULL;
 
@@ -89,11 +98,32 @@ pub struct WalkerSlotUse {
     /// Where the last lease renewal stood (approach progress).
     renewed_at: Option<WorldPos>,
     pose: Option<Pose>,
+    /// This use put its user to sleep (a bed): getting up or the use's removal wakes it.
+    asleep: bool,
 }
 
 impl WalkerSlotUse {
     fn new(directive: DirectiveId, key: UserKey, priority: u8, now_s: f64) -> Self {
-        Self { directive, key, priority, state: SlotUse::new(now_s), event: BodyEvent::None, entry: None, renewed_at: None, pose: None }
+        Self {
+            directive,
+            key,
+            priority,
+            state: SlotUse::new(now_s),
+            event: BodyEvent::None,
+            entry: None,
+            renewed_at: None,
+            pose: None,
+            asleep: false,
+        }
+    }
+
+    /// Wakes the user this use put to sleep (a no-op otherwise, or when a stimulus woke it).
+    fn wake(&mut self, awareness: Option<&mut AiAwareness>, tick: u64) {
+        if std::mem::take(&mut self.asleep)
+            && let Some(a) = awareness
+        {
+            a.0.wake(tick);
+        }
     }
 
     /// Where the use is.
@@ -312,7 +342,7 @@ fn idle(animator: &Animator) -> bool {
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines, clippy::type_complexity)]
 pub(crate) fn drive_slot_uses(
     time: Res<Time>,
-    clock: Option<Res<GameClock>>,
+    (clock, percept): (Option<Res<GameClock>>, Option<Res<AiPerceptClock>>),
     store: Res<AiDirectives>,
     (slots, exec): (Option<Res<AiSlotSettings>>, Option<Res<AiExecSettings>>),
     (interact, claims, index, defs, frames): (
@@ -330,10 +360,11 @@ pub(crate) fn drive_slot_uses(
     mut actors: Query<(
         (Entity, &AiActor, &ActorSpace, &mut Mover, &mut MoveIntent, &mut DirectiveDrive),
         (Option<&mut NavCorridor>, Option<&mut WalkerSlotUse>, Option<&InteractionUser>, Option<&mut Walker>, Option<&Reaction>),
-        (Has<AiLogicalBody>, Has<Dormant>),
+        (Has<AiLogicalBody>, Has<Dormant>, Option<&mut AiAwareness>),
     )>,
     mut animators: Query<&mut Animator>,
 ) {
+    let tick = percept.map_or(0, |c| c.tick);
     let now_s = clock.map_or(0.0, |c| {
         #[allow(clippy::cast_precision_loss, reason = "game milliseconds: exact below 2^53")]
         let s = c.now.0 as f64 / 1000.0;
@@ -344,7 +375,7 @@ pub(crate) fn drive_slot_uses(
     let dt = time.delta_secs();
     let answers = claim_answers(&mut answered);
     let shell = Shell { claims: &claims, index: &index, defs: &defs, frames: &frames, meshes: meshes.as_deref() };
-    for ((entity, actor, space, mut mover, mut intent, mut drive), (mut nav, use_, user, mut walker, reaction), (logical, dormant)) in
+    for ((entity, actor, space, mut mover, mut intent, mut drive), (mut nav, use_, user, mut walker, reaction), (logical, dormant, mut awareness)) in
         &mut actors
     {
         let key = UserKey::Actor(actor.0);
@@ -510,6 +541,12 @@ pub(crate) fn drive_slot_uses(
                 pin(&mut mover, &mut intent, pose.from.lerp(pose.frame.translation, k), yaw_of(pose.frame.rotation));
                 if k >= 1.0 {
                     pose.part = Part::Hold;
+                    if def.clips.0 == SLEEP_FAMILY
+                        && let Some(a) = awareness.as_deref_mut()
+                    {
+                        a.0.fall_asleep();
+                        u.asleep = true;
+                    }
                     if pose.clips.enter.is_some()
                         && let (Some(a), Some(clip)) = (anim.as_deref_mut(), pose.clips.seated)
                     {
@@ -531,6 +568,8 @@ pub(crate) fn drive_slot_uses(
             }
             SlotGoal::Exit { slot, urgent } => {
                 drive.slot_owns = true;
+                // Getting up wakes a sleeper (a no-op after its first exit tick).
+                u.wake(awareness.as_deref_mut(), tick);
                 let Some(pose) = u.pose.as_mut() else {
                     u.event = BodyEvent::Exited;
                     continue;
@@ -584,10 +623,13 @@ pub(crate) fn drive_slot_uses(
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn release_on_remove(
     removed: On<Remove<WalkerSlotUse>>,
-    uses: Query<&WalkerSlotUse>,
+    mut uses: Query<(&mut WalkerSlotUse, Option<&mut AiAwareness>)>,
+    percept: Option<Res<AiPerceptClock>>,
     messages: Option<ResMut<Messages<ClaimRequest>>>,
 ) {
-    let (Ok(u), Some(mut messages)) = (uses.get(removed.entity), messages) else { return };
+    let Ok((mut u, awareness)) = uses.get_mut(removed.entity) else { return };
+    u.wake(awareness.map(Mut::into_inner), percept.map_or(0, |c| c.tick));
+    let Some(mut messages) = messages else { return };
     if matches!(u.state.phase(), SlotPhase::Seeking { .. } | SlotPhase::Done) {
         return;
     }

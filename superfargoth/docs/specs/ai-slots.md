@@ -243,3 +243,8 @@ Checked against code at `59728055`; the fixes are in the sections above.
   senses on: not `Held`), loop on the `full` montage slot, exit clip then lerp to `pick_exit`. Tier 0 drops the use; a
   `Remove<WalkerSlotUse>` observer releases. Fix in `SlotUse`: a held stop no longer swallowed `Exited`. Tunables
   `ai.slots.repick_s`, `pose_blend_s` (`sf_ai_bevy::slots`). Not built: the seat collider as a contact exception (physics).
+- **AI14e** (2026-11-29): a slot whose clip family is `mw_walkers_bevy::slot_use::SLEEP_FAMILY` (`bed.lie`) puts its
+  user's `AiAwareness` to sleep once the enter pose settles (`fall_asleep`, flag on `WalkerSlotUse`); the first `Exit`
+  tick and the use's removal (tier 0, despawn) `wake` it (groggy). Woken by noise/touch/damage it stays awake in the bed
+  until the use ends or a reaction pre-empts it (no re-sleep in one use). Tests `slot_use_tests::a_bed_user_*`,
+  `a_demoted_sleeper_wakes`; chairs never sleep. In play it waits on AN30c's lie clips (AI14c: `bed.lie` unplayable).

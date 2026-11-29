@@ -5,6 +5,8 @@
 //! loop on the full-body montage slot. Exact: each NPC takes its own chair, its feet within 5 cm
 //! of the slot frame, the loop playing there; a schedule window's `until` ends the use and leaves
 //! no claim; a taken chair sends the next NPC to the other; a demotion mid-use leaves no claim.
+//! `AI14e`: a bed's user (family [`SLEEP_FAMILY`]) is asleep while lying there, its meter refusing
+//! sight, and awake once it got up or was demoted; a chair's user never sleeps.
 #![allow(clippy::default_trait_access, reason = "empty verb and disabled lists: this crate has no smallvec dependency")]
 
 use std::sync::Arc;
@@ -14,8 +16,11 @@ use bevy_ecs::entity::Entity;
 use bevy_math::{Quat, Vec3};
 use mw_ai::MorrowindPolicy;
 use sf_ai::slot_use::SlotPhase;
-use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, Limit, SlotWant};
-use sf_ai_bevy::{AiActor, AiDirectives, AiLogicalBody};
+use sf_ai::{
+    AwarenessBand, AwarenessConfig, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, Limit, PerceptClock,
+    PerceptTarget, SlotWant, Stimulus, StimulusOutcome,
+};
+use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiLogicalBody};
 use sf_anim::fixtures::{biped, gait};
 use sf_anim::{ClipRules, CookSettings, cook_clip};
 use sf_anim_bevy::{AnimAsset, Animator};
@@ -34,7 +39,7 @@ use sf_world::{Location, PlacementId};
 
 use super::drive_tests::{app_with, home, nav_ws, spawn_wanderer};
 use crate::directive_drive::DirectiveDrive;
-use crate::slot_use::WalkerSlotUse;
+use crate::slot_use::{SLEEP_FAMILY, WalkerSlotUse};
 
 /// Fixed ticks per second (the harness's 60 Hz).
 const HZ: usize = 60;
@@ -47,6 +52,11 @@ const CHAIR_B: Vec3 = Vec3::new(-4.0, 0.0, 0.0);
 /// The chair's seat height and the loop clip its family and band name.
 const BAND: f32 = 0.48;
 const LOOP: &str = "seat.chair.b48.loop";
+/// The bed's top height and its lie loop (family `bed.lie`, band 74).
+const BED_BAND: f32 = 0.74;
+const BED_LOOP: &str = "bed.lie.b74.loop";
+/// The host player, as a sight target.
+const PLAYER: PerceptTarget = PerceptTarget::Player(mw_game_core::player::HOST_KEY);
 
 struct OneClip(sf_anim::Clip);
 
@@ -59,13 +69,13 @@ impl CompileSource for OneClip {
     }
 }
 
-/// A walk under the full-body montage slot, with the chair's loop as its one slot clip.
-fn asset() -> Arc<AnimAsset> {
+/// A walk under the full-body montage slot, with `seat_loop` as its one slot clip.
+fn asset(seat_loop: &str) -> Arc<AnimAsset> {
     let skeleton = biped();
     let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
     let clip = cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).unwrap();
     let ron = format!(
-        r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: ["{LOOP}"])"#,
+        r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: ["{seat_loop}"])"#,
         mw_graphs::build::slots::FULL
     );
     let graph = compile_str("npc", &ron, &skeleton, &mut OneClip(clip.clone())).unwrap();
@@ -76,13 +86,24 @@ fn asset() -> Arc<AnimAsset> {
 /// A chair: one pose slot (`seat` / `sit`, clips `seat.chair`, band 0.48 m) at the object's
 /// origin facing +Z, its front entrance 0.6 m ahead.
 fn chair() -> Arc<InteractableDef> {
+    pose_def("test_chair", "seat", "sit", "seat.chair", BAND, Entrance { side: Side::Front, approach: Vec3::new(0.0, 0.0, 0.6) })
+}
+
+/// A bed: one pose slot (`bed` / `lie`, clips [`SLEEP_FAMILY`], top 0.74 m), entered from its
+/// left side 0.8 m out.
+fn bed() -> Arc<InteractableDef> {
+    pose_def("test_bed", "bed", "lie", SLEEP_FAMILY, BED_BAND, Entrance { side: Side::Left, approach: Vec3::new(-0.8, 0.0, 0.0) })
+}
+
+/// One pose slot at the object's origin facing +Z, with one entrance.
+fn pose_def(id: &str, family: &str, verb: &str, clips: &str, band: f32, entrance: Entrance) -> Arc<InteractableDef> {
     let slot = SlotDef {
-        kind: SlotKind::Pose { family: TagId::of("seat") },
+        kind: SlotKind::Pose { family: TagId::of(family) },
         local: Frame { translation: Vec3::ZERO, rotation: Quat::IDENTITY },
-        band: BAND,
-        verb: VerbDef { verb: TagId::of("sit"), priority: 10, requires: TagFilter::default() },
-        entrances: std::iter::once(Entrance { side: Side::Front, approach: Vec3::new(0.0, 0.0, 0.6) }).collect(),
-        clips: ClipFamily("seat.chair".to_owned()),
+        band,
+        verb: VerbDef { verb: TagId::of(verb), priority: 10, requires: TagFilter::default() },
+        entrances: std::iter::once(entrance).collect(),
+        clips: ClipFamily(clips.to_owned()),
         ik: IkTargets::default(),
         reach: 0.0,
         occupancy: Occupancy::Pose,
@@ -92,7 +113,7 @@ fn chair() -> Arc<InteractableDef> {
         queue: None,
     };
     Arc::new(InteractableDef {
-        id: RecordId::new("test_chair"),
+        id: RecordId::new(id),
         slots: vec![slot],
         verbs: Default::default(),
         material: None,
@@ -112,6 +133,12 @@ fn slot(placement: u128) -> SlotRef {
 
 /// The harness with the claim table, the clock at 08:00 and chairs A (placement 1) and B (2).
 fn app() -> App {
+    app_of(&chair())
+}
+
+/// The harness with the claim table, the clock at 08:00 and `def` placed at A (placement 1) and
+/// B (2).
+fn app_of(def: &Arc<InteractableDef>) -> App {
     let mut app = app_with(|app| {
         app.add_plugins(InteractionPlugin).insert_resource(GameClock::new(GameInstant::from_minutes(OPEN_MIN), 1.0));
     });
@@ -119,7 +146,7 @@ fn app() -> App {
         let owner = app.world_mut().spawn_empty().id();
         app.world_mut().write_message(IndexChange::Insert {
             placement: PlacementId(placement),
-            def: chair(),
+            def: def.clone(),
             object: Frame { translation: chair_at(offset), rotation: Quat::IDENTITY },
             owner,
             disabled: Default::default(),
@@ -132,8 +159,14 @@ fn app() -> App {
 /// A wanderer at `at` with a body, its stack: the record wander, then a schedule `UseNear` of the
 /// chairs (10 m around home) until 09:00.
 fn spawn_user(app: &mut App, key: u128, at: Vec3) -> Entity {
+    spawn_user_of(app, key, at, "seat", LOOP)
+}
+
+/// [`spawn_user`] wanting slots tagged `want`, its body's one slot clip `seat_loop`; every user
+/// carries an awareness meter.
+fn spawn_user_of(app: &mut App, key: u128, at: Vec3, want: &str, seat_loop: &str) -> Entity {
     let e = spawn_wanderer(app, &nav_ws(), home().offset(at), key, 7 + u64::try_from(key).unwrap());
-    let body = app.world_mut().spawn(Animator::new(asset())).id();
+    let body = app.world_mut().spawn(Animator::new(asset(seat_loop))).id();
     app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(body);
     let now = GameTime::from(GameInstant::from_minutes(OPEN_MIN));
     let mut stack = DirectiveStack::new(ActorKey(key), now);
@@ -141,12 +174,24 @@ fn spawn_user(app: &mut App, key: u128, at: Vec3) -> Entity {
     let here = Location::new(nav_ws(), home());
     let wander = DirectiveKind::StayNear { home: here.clone(), radius: 3.0 };
     stack.push(DirectiveSpec::new(wander, DirectiveSource::Record).repeating(), now, &MorrowindPolicy, &mut events);
-    let use_near = DirectiveKind::UseNear { place: here, radius: 10.0, want: SlotWant { all: vec!["seat".to_owned()] } };
+    let use_near = DirectiveKind::UseNear { place: here, radius: 10.0, want: SlotWant { all: vec![want.to_owned()] } };
     let until = Limit::Until(GameTime::from(GameInstant::from_minutes(UNTIL_MIN)));
     stack.push(DirectiveSpec::new(use_near, DirectiveSource::Schedule).limit(until), now, &MorrowindPolicy, &mut events);
     app.world_mut().resource_mut::<AiDirectives>().insert(stack);
-    app.world_mut().entity_mut(e).insert((AiActor(ActorKey(key)), DirectiveDrive::default()));
+    app.world_mut().entity_mut(e).insert((AiActor(ActorKey(key)), DirectiveDrive::default(), AiAwareness::default()));
     e
+}
+
+fn asleep(app: &App, e: Entity) -> bool {
+    app.world().get::<AiAwareness>(e).unwrap().0.asleep()
+}
+
+/// Shows the player to `e` at full gain, 2 m away: what its meter did with the sight.
+fn show_player(app: &mut App, e: Entity) -> StimulusOutcome {
+    let cfg = AwarenessConfig::default();
+    let sight = Stimulus::Sight { target: PLAYER, gain: 1.0e3, pos: home().offset(Vec3::new(0.0, 0.0, 2.0)), velocity: Vec3::ZERO };
+    let mut meter = app.world_mut().get_mut::<AiAwareness>(e).unwrap();
+    meter.0.apply(&cfg, &sight, PerceptClock::new(1, 1.0 / 60.0))
 }
 
 fn phase(app: &App, e: Entity) -> Option<SlotPhase<SlotRef>> {
@@ -212,6 +257,7 @@ fn two_npcs_take_the_two_chairs_hold_the_loop_and_release_at_until() {
         assert!(off_frame(&app, e, s) <= 0.05, "{} m off the slot frame", off_frame(&app, e, s));
         assert!(loop_plays(&app, e), "the seated loop is not playing");
         assert!(app.world().get::<DirectiveDrive>(e).unwrap().owns(), "the wander is not paused while seated");
+        assert!(!asleep(&app, e), "a chair's user fell asleep");
     }
     assert!(held(&app, 1) && held(&app, 2));
 
@@ -259,4 +305,49 @@ fn a_demotion_mid_use_leaves_no_claim() {
     assert!(!held(&app, 1), "the demoted NPC still holds its chair");
     assert!(app.world().resource::<InteractionClaims>().0.claim_on(slot(1)).is_none());
     assert!(!app.world().get::<DirectiveDrive>(e).unwrap().owns());
+}
+
+#[test]
+fn a_bed_user_sleeps_refusing_sight_and_wakes_when_it_gets_up() {
+    let mut app = app_of(&bed());
+    let e = spawn_user_of(&mut app, 1, Vec3::new(0.0, 0.0, 1.0), "bed", BED_LOOP);
+    assert!(!asleep(&app, e), "asleep before the bed");
+    run_until_seated(&mut app, &[e], 30).expect("the NPC never lay down");
+    let s = using(&app, e).unwrap();
+    assert!(asleep(&app, e), "lying in the bed but awake");
+    // A second later: still lying there, asleep, the loop playing.
+    for _ in 0..HZ {
+        app.update();
+    }
+    assert_eq!(using(&app, e), Some(s));
+    assert!(asleep(&app, e), "woke while lying there");
+    assert!(loop_plays(&app, e), "the lie loop is not playing");
+    // Asleep: the player in plain sight raises nothing.
+    assert_eq!(show_player(&mut app, e), StimulusOutcome::Asleep);
+    assert_eq!(app.world().get::<AiAwareness>(e).unwrap().0.band(PLAYER), AwarenessBand::Unaware);
+
+    // 09:01: the window ended; it gets up awake and releases the bed.
+    app.world_mut().resource_mut::<GameClock>().now = GameInstant::from_minutes(UNTIL_MIN + 1);
+    for _ in 0..3 * HZ {
+        app.update();
+    }
+    assert_eq!(phase(&app, e), None, "the use is still there");
+    assert!(!held(&app, 1), "a claim is left behind");
+    assert!(!asleep(&app, e), "got up asleep");
+    assert_ne!(show_player(&mut app, e), StimulusOutcome::Asleep, "awake but still refusing sight");
+}
+
+#[test]
+fn a_demoted_sleeper_wakes() {
+    let mut app = app_of(&bed());
+    let e = spawn_user_of(&mut app, 1, Vec3::new(0.0, 0.0, 1.0), "bed", BED_LOOP);
+    run_until_seated(&mut app, &[e], 30).expect("the NPC never lay down");
+    assert!(asleep(&app, e));
+    app.world_mut().entity_mut(e).insert(Dormant);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(app.world().entity(e).contains::<AiLogicalBody>(), "the dormant body was not demoted");
+    assert_eq!(phase(&app, e), None, "a tier-0 body keeps its use");
+    assert!(!asleep(&app, e), "the demoted NPC is still asleep");
 }

@@ -79,7 +79,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph
   loops), walks to its entrance, is pinned on the slot frame with the loop on the `full` montage slot (wander paused,
   senses on), and gets up and releases at the directive's end, a pre-emption or tier 0. Nothing pushes a `UseNear` in
-  play yet (schedules MA8, `ai.use` AI14h); counters and beds wait for their clips (AN30).
+  play yet (schedules MA8, `ai.use` AI14h); counters and beds wait for their clips (AN30). Lying in a bed
+  (`bed.lie`, AI14e) the NPC is asleep (no sight; loud noise, touch, damage wake it) and wakes as it gets up or demotes.
 - **Perception** (AI8, 2026-11-25; `sf_ai` perception/profile/sight/light/search, `sf_ai_bevy` sight.rs, light.rs,
   hearing.rs): walkers are `AiObserver`s, the player is `Perceivable` (`mw_walkers_bevy/src/sight.rs`); per fixed tick,
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky
