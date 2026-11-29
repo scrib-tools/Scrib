@@ -236,12 +236,12 @@ fn world_pos(p: Vec3) -> WorldPos {
     WorldPos::from_f64(p.as_dvec3())
 }
 
-fn point_in(object: &Frame, local: Vec3) -> Vec3 {
+pub(crate) fn point_in(object: &Frame, local: Vec3) -> Vec3 {
     object.translation + object.rotation * local
 }
 
 /// The claim priority of a directive from `source`.
-fn priority_of(source: DirectiveSource, settings: &InteractionSettings) -> u8 {
+pub(crate) fn priority_of(source: DirectiveSource, settings: &InteractionSettings) -> u8 {
     let p = &settings.0;
     match ClaimTier::of(source) {
         ClaimTier::Ambient => p.priority_ambient,
@@ -250,7 +250,7 @@ fn priority_of(source: DirectiveSource, settings: &InteractionSettings) -> u8 {
     }
 }
 
-fn npc_tags() -> impl Iterator<Item = TagId> {
+pub(crate) fn npc_tags() -> impl Iterator<Item = TagId> {
     std::iter::once(TagId::of(NPC_USER_TAG))
 }
 

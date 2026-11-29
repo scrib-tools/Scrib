@@ -1269,6 +1269,13 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .in_set(ControllerSystems::Drive)
                 .after(NavSystems::Corridor)
                 .before(crate::reaction::ReactionSystems::Apply),
+            // AI14f: a closed swing door on the path: stand clear, open, pass, release (after the
+            // corridor and the held intents, whose walk it overrides while it waits).
+            crate::door_pass::drive_door_passes
+                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
+                .in_set(ControllerSystems::Drive)
+                .after(apply_held_intent)
+                .before(crate::reaction::ReactionSystems::Apply),
         ),
     )
     .add_systems(Update, (report_modes, crate::link_cross::report_links));
@@ -1289,6 +1296,8 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     // AI14d: the `ai.slots.*` tunables; a removed slot use releases its claim.
     sf_ai_bevy::add_slot_tunables(app);
     app.add_observer(crate::slot_use::release_on_remove);
+    app.add_message::<crate::door_pass::WalkerDoorRefused>();
+    app.add_observer(crate::door_pass::release_on_remove);
 }
 
 /// `mw.ai.wander.walk_backstop_mult`: [`WanderTuning::walk_backstop_mult`].
@@ -1899,6 +1908,9 @@ mod directive_drive_tests;
 #[cfg(test)]
 #[path = "slot_use_tests.rs"]
 mod slot_use_tests;
+#[cfg(test)]
+#[path = "door_pass_tests.rs"]
+mod door_pass_tests;
 
 #[cfg(test)]
 #[path = "cross_goto_tests.rs"]

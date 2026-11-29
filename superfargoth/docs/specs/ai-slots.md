@@ -248,3 +248,12 @@ Checked against code at `59728055`; the fixes are in the sections above.
   tick and the use's removal (tier 0, despawn) `wake` it (groggy). Woken by noise/touch/damage it stays awake in the bed
   until the use ends or a reaction pre-empts it (no re-sleep in one use). Tests `slot_use_tests::a_bed_user_*`,
   `a_demoted_sleeper_wakes`; chairs never sleep. In play it waits on AN30c's lie clips (AI14c: `bed.lie` unplayable).
+- **AI14f** (2026-11-29): `mw_walkers_bevy::door_pass` (`drive_door_passes`, after the corridor and `apply_held_intent`):
+  door slots (`KindTag::Door`) within `ai.slots.door_probe_m` (new, `sf_ai_bevy::slots`) whose closed leaf's plane the
+  corridor crosses within the leaf's span start a `WalkerDoorPass`: `Enqueue` (occupied at once, a ticket renewed each
+  tick), stand at leaf + radius (swing side) or radius (other side) from the plane, starting a braking glide early
+  (speed x the mover's brake half-life / ln 2), `ActivateCommand { open }`, walk through, release (arms close-behind).
+  Refused doors are the adapter's `NpcRefusedDoors` set (never activated, `WalkerDoorRefused`, retry after `repick_s`);
+  a door still shut `repick_s` after the ask (a gate) fails the same way. Gaps: a walker holding a chair claim opens
+  without a ticket (one hold per user), so that door stays open; nothing fills `NpcRefusedDoors` yet (AI14f2); a
+  walker already inside the arc when it detects the door stands there (no back-off).

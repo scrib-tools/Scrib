@@ -54,19 +54,34 @@ pub const SLOTS_POSE_BLEND_S: Def<f32> = def!(float "ai.slots.pose_blend_s" = 0.
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `ai.slots.door_probe_m`: [`AiSlotSettings::door_probe_m`].
+pub const SLOTS_DOOR_PROBE_M: Def<f32> = def!(float "ai.slots.door_probe_m" = 3.0)
+    .range(1.0, 10.0)
+    .unit(Unit::Meters)
+    .help("How far ahead on its path a walking NPC looks for a closed swing door to open (about two strides)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// This module's live tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&SLOTS_REPICK_S, &SLOTS_POSE_BLEND_S];
+pub const TUNABLES: &[&dyn AnyDef] = &[&SLOTS_REPICK_S, &SLOTS_POSE_BLEND_S, &SLOTS_DOOR_PROBE_M];
 
 /// Live slot use settings bound from [`TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct AiSlotSettings {
     pub repick_s: f32,
     pub pose_blend_s: f32,
+    pub door_probe_m: f32,
 }
 
 impl Default for AiSlotSettings {
     fn default() -> Self {
-        Self { repick_s: SLOTS_REPICK_S.default_value(), pose_blend_s: SLOTS_POSE_BLEND_S.default_value() }
+        Self {
+            repick_s: SLOTS_REPICK_S.default_value(),
+            pose_blend_s: SLOTS_POSE_BLEND_S.default_value(),
+            door_probe_m: SLOTS_DOOR_PROBE_M.default_value(),
+        }
     }
 }
 
@@ -75,6 +90,7 @@ pub fn add_slot_tunables(app: &mut App) {
     app.init_resource::<AiSlotSettings>();
     let _repick = app.add_tunable(&SLOTS_REPICK_S).bind_resource(|s: &mut AiSlotSettings, v| s.repick_s = v);
     let _blend = app.add_tunable(&SLOTS_POSE_BLEND_S).bind_resource(|s: &mut AiSlotSettings, v| s.pose_blend_s = v);
+    let _probe = app.add_tunable(&SLOTS_DOOR_PROBE_M).bind_resource(|s: &mut AiSlotSettings, v| s.door_probe_m = v);
 }
 
 #[cfg(test)]

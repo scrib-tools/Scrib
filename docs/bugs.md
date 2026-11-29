@@ -96,6 +96,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-42 | open | `Delete` breaks nothing on the dock crates: no CONT in the breakables table (`breakables: 64 records (Pottery 31, Glass 30)`, `dev break: the focused placement is not breakable`). | visual-checks/interaction.md IN-38 | owner-bugs #8
 - BG-43 | open | Quick actions on objects (take, interact, ...) need a proper design (owner 2026-11-27). | interaction lane prompt/verbs | owner-bugs #6
 - BG-70 | diagnosed | A swing door opened by an NPC (no `ActionBody`) swings to the default side: `door_default` takes the user's position only from an `ActionBody`, else the doorway (`sf_interaction_bevy/src/door.rs:259`). Harmless for Morrowind (all one-way); a `both_ways` pack door would swing into NPCs. Found by AI14-REV 2026-11-29. | `superfargoth/docs/specs/ai-slots.md` section 5 | -
+- BG-82 | diagnosed | A swing door opened by an NPC on its way to a chair (AI14f, found 2026-11-29) never closes behind it: the walker already holds its chair claim and the claim table allows one hold per user (`Refusal::UserBusy`, `sf_interaction/src/claims.rs` check_claim), so it opens without the doorway claim, and close-behind arms only on that claim's release (`sf_interaction_bevy/src/door.rs` plan). | `mw_walkers_bevy/src/door_pass.rs` module docs "Claim"; ai-slots.md As built AI14f | -
 - BG-44 | open | The navmesh bake skips `ACTI` obstacles (`mw_bake/src/nav.rs:138`), left from the ACTI fix (2.1c). | - | ROADMAP 2.1c
 
 ## UI, screens, CSS theme

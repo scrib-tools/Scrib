@@ -87,6 +87,8 @@ sf_anim.workspace = true
 sf_anim_graph = { workspace = true, features = ["bake"] }
 # AI11e: the schedule tests resolve a window against a calendar.
 sf_calendar.workspace = true
+# AI14f: the door pass tests answer the shell's activations as the scripts would.
+sf_script_bevy.workspace = true
 
 [lints]
 workspace = true

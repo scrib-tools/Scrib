@@ -81,6 +81,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   senses on), and gets up and releases at the directive's end, a pre-emption or tier 0. Nothing pushes a `UseNear` in
   play yet (schedules MA8, `ai.use` AI14h); counters and beds wait for their clips (AN30). Lying in a bed
   (`bed.lie`, AI14e) the NPC is asleep (no sight; loud noise, touch, damage wake it) and wakes as it gets up or demotes.
+- **Swing doors** (AI14f; `mw_walkers_bevy/src/door_pass.rs`): a walker whose corridor crosses a shut swing door within
+  `ai.slots.door_probe_m` queues on its doorway slot, stands clear of the leaf's arc, opens it through `ActivateCommand`
+  (`open`), walks through and releases (the door closes behind). Doors in `NpcRefusedDoors` (empty until AI14f2) or
+  kept shut by a gate fail the pass (`WalkerDoorRefused`) and retry after `ai.slots.repick_s`; the corridor still runs
+  through them (NV10a). A walker holding a chair claim opens without a ticket and the door stays open (BG-82).
 - **Perception** (AI8, 2026-11-25; `sf_ai` perception/profile/sight/light/search, `sf_ai_bevy` sight.rs, light.rs,
   hearing.rs): walkers are `AiObserver`s, the player is `Perceivable` (`mw_walkers_bevy/src/sight.rs`); per fixed tick,
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky
