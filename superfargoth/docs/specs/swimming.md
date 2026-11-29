@@ -685,6 +685,13 @@ recomputed. Fixed: the NaN guard (`clamp` passes NaN) and the `enter_fraction <=
 field; the gait reads planar velocity (cited, not "the graph"); root-motion `Drive` windows stay unscaled (stated);
 `water_drag_is_not_saved` added (the `Locomotion` literal round trips in `current.rs`, `water_floor.rs`).
 
+**As built (WD-1a, 2026-11-29, framework).** `sf_water/src/swim.rs`: `WADE_START`, `WADE_MIN_FACTOR` (in
+`swim::TUNABLES`, now 7), `WadeParams` as `SwimParams::wade`, `wade_factor` (also guards a non-finite result),
+`Medium::drag` (set in `medium` for waders only). `sf_controller/src/mover.rs`: `Locomotion::water_drag` (serde skip, 0
+in `new`) and the scale right after `loco.motion.goals` (a non-finite drag is ignored). The host registers and binds
+the two tunables already (`mw_environment_bevy/src/swim.rs` `add`, the lane's every-def-registered test needs it);
+writing `water_drag` from `Medium::drag` is WD-1b, so the game does not slow waders yet.
+
 ## Later (not rows)
 
 Drown sound loop and hit overlay; Water Walking's cast refusal past the depth limit and its message (magic lane,

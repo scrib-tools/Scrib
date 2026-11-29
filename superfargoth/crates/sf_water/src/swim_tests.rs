@@ -5,7 +5,7 @@ use sf_records::RecordId;
 
 use crate::query::{Immersion, WaterSample};
 use crate::records::WaterKind;
-use crate::swim::{SwimParams, TUNABLES, medium};
+use crate::swim::{SwimParams, TUNABLES, WadeParams, medium, wade_factor};
 
 fn sample(velocity: Vec3) -> WaterSample {
     WaterSample {
@@ -116,9 +116,10 @@ fn swim_defaults_match_the_defs() {
             current_gain: 1.0,
             wade_gain: 0.3,
             max_mps: 3.0,
+            wade: WadeParams { start: 0.1, min_factor: 0.5 },
         }
     );
-    assert_eq!(TUNABLES.len(), 5);
+    assert_eq!(TUNABLES.len(), 7);
     for d in TUNABLES {
         assert!(d.name().starts_with("swim."), "{}", d.name());
     }
@@ -146,4 +147,46 @@ fn walk_floor_none_too_deep() {
 fn walk_floor_none_without_water() {
     let dry = Immersion { depth: 0.0, fraction: 0.0, sample: None };
     assert_eq!(crate::swim::walk_floor(&dry, 1.8, &SwimParams::default()), None);
+}
+
+/// WD-1a: 1 when dry and at the ankles, non-increasing, exactly the floor at and past the swim
+/// entry, never below it; NaN gives 1; a tuned `enter_fraction <= start` is a step.
+#[test]
+#[allow(clippy::float_cmp)] // exact: 1 and 0 come out of the formula unrounded
+fn wade_factor_eases_from_one_to_the_floor() {
+    let p = SwimParams::default();
+    assert_eq!(wade_factor(0.0, &p), 1.0);
+    assert_eq!(wade_factor(p.wade.start, &p), 1.0);
+    let mut last = 1.0_f32;
+    for i in 0..=100_u16 {
+        let f = f32::from(i) / 100.0;
+        let w = wade_factor(f, &p);
+        assert!(w <= last + 1e-6, "rises at {f}: {w} > {last}");
+        assert!(w >= p.wade.min_factor - 1e-6, "below the floor at {f}: {w}");
+        if f >= p.enter_fraction {
+            assert!((w - p.wade.min_factor).abs() < 1e-6, "not the floor at {f}: {w}");
+        }
+        last = w;
+    }
+    assert_eq!(wade_factor(f32::NAN, &p), 1.0);
+    assert_eq!(wade_factor(f32::INFINITY, &p), 1.0);
+    let step = SwimParams { enter_fraction: 0.05, ..SwimParams::default() };
+    assert_eq!(wade_factor(0.04, &step), 1.0);
+    assert!((wade_factor(0.05, &step) - 0.5).abs() < 1e-6);
+}
+
+/// WD-1a: the drag is 0 when dry, `1 - wade_factor` for a wader, 0 for a swimmer.
+#[test]
+#[allow(clippy::float_cmp)] // exact: dry and swimming drags are the literal 0
+fn medium_drags_only_waders() {
+    let p = SwimParams::default();
+    let dry = Immersion { depth: 0.0, fraction: 0.0, sample: None };
+    assert_eq!(medium(&dry, false, &p).drag, 0.0);
+    let wader = medium(&immersed(0.5, Vec3::ZERO), false, &p);
+    assert!(!wader.swim);
+    assert!((wader.drag - (1.0 - wade_factor(0.5, &p))).abs() < 1e-6);
+    assert!(wader.drag > 0.0 && wader.drag < 0.5, "{}", wader.drag);
+    let swimmer = medium(&immersed(1.0, Vec3::ZERO), false, &p);
+    assert!(swimmer.swim);
+    assert_eq!(swimmer.drag, 0.0);
 }

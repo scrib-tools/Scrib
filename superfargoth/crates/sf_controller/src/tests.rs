@@ -1246,6 +1246,7 @@ mod based;
 mod current;
 mod launch;
 mod steer;
+mod wading;
 mod water_floor;
 
 #[test]

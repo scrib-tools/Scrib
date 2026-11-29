@@ -43,7 +43,7 @@ use sf_effects_bevy::Effects;
 use sf_effects_bevy::sf_effects::{EffectKey, Phase};
 use sf_tunables_bevy::sf_tunables::AnyDef;
 use sf_tunables_bevy::{SetBy, Tunables, TunablesAppExt};
-use sf_water::swim::{CURRENT_GAIN, CURRENT_MAX_MPS, CURRENT_WADE_GAIN, ENTER_FRACTION, EXIT_FRACTION};
+use sf_water::swim::{CURRENT_GAIN, CURRENT_MAX_MPS, CURRENT_WADE_GAIN, ENTER_FRACTION, EXIT_FRACTION, WADE_MIN_FACTOR, WADE_START};
 /// The swim rule's tunables (`swim.*`), for the app's tunables catalog.
 pub use sf_water::swim::TUNABLES;
 use sf_water::swim::walk_floor;
@@ -136,6 +136,8 @@ pub(crate) fn add(app: &mut App, swim_height_scale: Option<f32>) {
     let _gain = app.add_tunable(&CURRENT_GAIN).bind_resource(|s: &mut S, v| s.0.current_gain = v);
     let _wade = app.add_tunable(&CURRENT_WADE_GAIN).bind_resource(|s: &mut S, v| s.0.wade_gain = v);
     let _max = app.add_tunable(&CURRENT_MAX_MPS).bind_resource(|s: &mut S, v| s.0.max_mps = v);
+    let _wade_start = app.add_tunable(&WADE_START).bind_resource(|s: &mut S, v| s.0.wade.start = v);
+    let _wade_min = app.add_tunable(&WADE_MIN_FACTOR).bind_resource(|s: &mut S, v| s.0.wade.min_factor = v);
     app.init_resource::<SwimSpeedSettings>().init_resource::<WaterWalkEffect>();
     let _speed = app.add_tunable(&SWIM_SPEED_SCALE).bind_resource(|s: &mut SwimSpeedSettings, v| s.base = v);
     app.init_resource::<SwimStrokeSettings>();

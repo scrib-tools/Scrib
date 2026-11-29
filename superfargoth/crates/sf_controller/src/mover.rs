@@ -439,6 +439,12 @@ pub struct Locomotion {
     /// never skipped, since the floor can move or go (the effect ends). Runtime only.
     #[serde(skip)]
     pub on_water: bool,
+    /// Share of the intent's horizontal speed the water takes from a walker (wading, 0-1; 0 =
+    /// dry); the host writes it every tick from the water query (`sf_water` `Medium::drag`).
+    /// Runtime only, like `current`: a loaded character walks at full speed until the host's
+    /// next tick, and the save shape stays as it is.
+    #[serde(skip)]
+    pub water_drag: f32,
 }
 
 impl Locomotion {
@@ -465,6 +471,7 @@ impl Locomotion {
             current: Vec3::ZERO,
             water_floor: None,
             on_water: false,
+            water_drag: 0.0,
         }
     }
 
@@ -774,6 +781,16 @@ fn begin(it: &mut MoveInput<'_>, dt: f32) -> Pending {
     let frame = loco.frame();
     let yaw0 = loco.motion.yaw;
     let (mut v_goal, mut yaw_goal) = loco.motion.goals(&it.intent);
+    // Wading (swimming.md "Wading"): a walker in water keeps `1 - water_drag` of its intent's
+    // horizontal speed, every gait. Swimmers, flyers, traversals and a body standing on its water
+    // floor are spared; the current, the slide and a base's momentum stay unscaled.
+    if free.is_none() && !loco.on_water {
+        let keep = 1.0 - loco.water_drag.clamp(0.0, 1.0);
+        if keep.is_finite() {
+            v_goal.x *= keep;
+            v_goal.z *= keep;
+        }
+    }
     // Orient to movement around obstacles: when the last step was turned
     // aside (a wall slid along, ground too steep to climb) and the intent
     // names no facing, face the motion that surface leaves. A walker pushed
