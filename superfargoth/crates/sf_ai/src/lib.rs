@@ -43,7 +43,8 @@
 //!   the [`PlayerViews`] / [`PromoteEnv`] seams, and [`demote`].
 //! - `AI11a` (schedules as content): [`schedule`], the `sf.ai.schedule` [`ScheduleDef`] (calendar
 //!   day windows), [`resolve`](schedule::resolve) against the calendar, and the
-//!   [`ResolvedSchedule`] window and edge queries.
+//!   [`ResolvedSchedule`] window and edge queries. `AI11b`: the [`ScheduleRules`] seam,
+//!   [`NoSchedules`] and the idempotent [`reconcile`] that pushes a window's directive pair.
 //!
 //! The console command `ai.trace` and BRP live in `sf_ai_bevy` (AI3): actor references and the
 //! console context are the shell's.
@@ -114,8 +115,8 @@ pub use promote::{
 pub use react::{ReactConfig, ReactGoal, ReactInput, ReactState, investigate_point};
 pub use save::{AI_SECTION, AI_VERSION, ActorSave, AiParts, AiSave, AiSaveError, SavedLogical};
 pub use schedule::{
-    DayMinute, PlaceRef, ResolvedSchedule, ResolvedWindow, SCHEDULE_KIND, ScheduleDef, ScheduleError, WindowAct,
-    WindowDef, WindowSpan, register_schedule_kinds,
+    DayMinute, NoSchedules, PlaceRef, Reconciled, ResolvedSchedule, ResolvedWindow, SCHEDULE_KIND, ScheduleDef,
+    ScheduleError, ScheduleRules, WindowAct, WindowDef, WindowSpan, reconcile, register_schedule_kinds,
 };
 pub use search::{
     OP_SEARCH, SearchGoal, SearchParamError, SearchPatternConfig, SearchState, register_search_operator, search_seed,

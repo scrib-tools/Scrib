@@ -13,6 +13,12 @@
 //!   at an instant and the next window start or end strictly after one. Edges are rounded down to
 //!   the minute (a directive's `Limit::Until` is a `GameTime` minute).
 //!
+//! - `AI11b`: the [`ScheduleRules`] seam (which actor runs which resolved schedule; the adapter's
+//!   quest-safety validator vetoes by answering `None`), [`NoSchedules`] (classic rules), and
+//!   [`reconcile`], the one function that pushes or cancels [`DirectiveSource::Schedule`]
+//!   directives: it makes the stack agree with the window active at an instant (a `GoTo` +
+//!   `StayNear` pair, both `Limit::Until(end)`), and doing it twice changes nothing.
+//!
 //! The overlap check is conservative on calendars with days out of the week (festivals): the
 //! after-midnight part of a window is checked against every day that may follow its own.
 
@@ -22,8 +28,14 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sf_calendar::CalendarView;
 use sf_ids::GameInstant;
 use sf_ids::clock::MS_PER_MINUTE;
+use sf_ids::ActorKey;
 use sf_records::{RecordDb, RecordError, RecordId};
+use sf_rpg::GameTime;
 use sf_world::Location;
+
+use crate::directive::{
+    DirectiveDone, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, Limit, StackPolicy,
+};
 
 /// `sf_records` kind of schedules.
 pub const SCHEDULE_KIND: &str = "sf.ai.schedule";
@@ -378,4 +390,74 @@ impl ResolvedSchedule {
         }
         best
     }
+}
+
+// --- AI11b: the seam and reconcile -----------------------------------------------------------
+
+/// Which schedule each actor runs (ai-schedules.md "The seam"). The adapter resolves anchors when
+/// it builds its rules and answers `None` for actors its quest-safety validator excludes.
+pub trait ScheduleRules: Send + Sync {
+    /// The actor's resolved schedule; `None`: unscheduled (classic rules, not assigned, vetoed,
+    /// or an anchor that does not resolve).
+    fn schedule_of(&self, actor: ActorKey) -> Option<&ResolvedSchedule>;
+}
+
+/// Classic rules: nobody is scheduled, every stack keeps its record directives only.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoSchedules;
+
+impl ScheduleRules for NoSchedules {
+    fn schedule_of(&self, _actor: ActorKey) -> Option<&ResolvedSchedule> {
+        None
+    }
+}
+
+/// What a [`reconcile`] changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reconciled {
+    /// `Schedule` directives cancelled (another schedule's, or a window no longer active).
+    pub cancelled: usize,
+    /// Whether the active window's pair was pushed.
+    pub pushed: bool,
+}
+
+/// Makes `stack` agree with the window of `sched` active at `t` (ai-schedules.md "Edges"):
+///
+/// 0. advances the stack to `t`, so a pair whose `Until` is `t` ends `Expired`;
+/// 1. cancels every [`DirectiveSource::Schedule`] directive whose origin is not `sched`'s id
+///    (`sched` = `None` cancels them all) or whose `Limit::Until` is not the active window's end;
+/// 2. pushes the active window's pair if the stack holds no directive of it: `StayNear { place,
+///    radius }`, then `GoTo(place)` (served first under a newest-first policy), both
+///    `Schedule`, origin the schedule id, `Limit::Until(end)`.
+///
+/// Calling it again at the same `t` changes nothing. Directives of other sources are never
+/// touched by it (a policy may still act on the push: that is the adapter's).
+pub fn reconcile<P: StackPolicy + ?Sized>(
+    stack: &mut DirectiveStack,
+    sched: Option<&ResolvedSchedule>,
+    cal: &CalendarView,
+    t: GameInstant,
+    policy: &P,
+    events: &mut Vec<DirectiveDone>,
+) -> Reconciled {
+    let now = GameTime::from_instant(t);
+    stack.advance(now, policy, events);
+    let active = sched.and_then(|s| s.active_window(cal, t).map(|span| (s, span)));
+    let current = active.map(|(s, span)| (s.id.clone(), Limit::Until(GameTime::from_instant(span.end))));
+    let ours = |spec: &DirectiveSpec| {
+        current.as_ref().is_some_and(|(id, until)| spec.origin.as_ref() == Some(id) && spec.limit == Some(*until))
+    };
+    let cancelled = stack.cancel_where(now, policy, events, |d| d.spec.source == DirectiveSource::Schedule && !ours(&d.spec));
+    let mut pushed = false;
+    if let (Some((s, span)), Some((_, until))) = (active, current.as_ref())
+        && !stack.iter().any(|d| d.spec.source == DirectiveSource::Schedule && ours(&d.spec))
+    {
+        let w = &s.windows[span.index];
+        let WindowAct::Stay { radius_m } = w.act;
+        let spec = |kind| DirectiveSpec::new(kind, DirectiveSource::Schedule).limit(*until).origin(s.id.clone());
+        stack.push(spec(DirectiveKind::StayNear { home: w.place.clone(), radius: radius_m }), now, policy, events);
+        stack.push(spec(DirectiveKind::GoTo(w.place.clone())), now, policy, events);
+        pushed = true;
+    }
+    Reconciled { cancelled, pushed }
 }

@@ -224,3 +224,7 @@ Sources: research is search summaries only (U); no claim here rests on more than
   epoch weekday; overlap conservative across festival days), `active_window` (checks yesterday, today and tomorrow:
   a rounded start may precede its day) and `next_edge` (scans up to a year and a week). `sf_ai` now depends on
   `sf_calendar`.
+- **AI11b** (`sf_ai/src/schedule.rs`): `ScheduleRules::schedule_of`, `NoSchedules`, `reconcile(stack, sched, cal, t,
+  policy, events) -> Reconciled { cancelled, pushed }` as specced (advance, cancel foreign or stale `Schedule`
+  entries, push `StayNear` then `GoTo` so the `GoTo` serves first under `ModernPolicy`). The "ours" test is origin +
+  `Until(end)`, so a pair already finished in part (the `GoTo` arrived) is not pushed again.

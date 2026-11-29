@@ -200,3 +200,126 @@ fn record_kind_registers() {
     assert!(db.is_serde_kind(SCHEDULE_KIND));
     assert_eq!(SCHEDULE_KIND, "sf.ai.schedule");
 }
+
+// --- AI11b: reconcile ------------------------------------------------------------------------
+
+const NPC: ActorKey = ActorKey(0x5C);
+
+fn home() -> Location {
+    Location::new(WorldspaceId::new("test.home"), WorldPos::from_f64(DVec3::new(9.0, 0.0, 9.0)))
+}
+
+/// The shop's day in two windows that share the 12:00 edge.
+fn two_shifts(cal: &CalendarView) -> ResolvedSchedule {
+    resolved(cal, vec![window(None, (8, 0), (12, 0)), window(None, (12, 0), (20, 0))])
+}
+
+fn record_stack(at: GameInstant) -> DirectiveStack {
+    let mut s = DirectiveStack::new(NPC, GameTime::from_instant(at));
+    let wander = DirectiveSpec::new(DirectiveKind::StayNear { home: home(), radius: 5.0 }, DirectiveSource::Record);
+    s.push(wander, GameTime::from_instant(at), &ModernPolicy, &mut Vec::new());
+    s
+}
+
+/// (kind, source, until) top first.
+fn shape(s: &DirectiveStack) -> Vec<(&'static str, DirectiveSource, Option<Limit>)> {
+    s.iter().map(|d| (d.spec.kind.name(), d.spec.source, d.spec.limit)).collect()
+}
+
+#[expect(clippy::unnecessary_wraps, reason = "compared against `DirectiveSpec::limit`")]
+fn until(i: GameInstant) -> Option<Limit> {
+    Some(Limit::Until(GameTime::from_instant(i)))
+}
+
+#[test]
+fn reconcile_pushes_the_pair_once_and_it_expires() {
+    let cal = view(&Calendar::default());
+    let sched = two_shifts(&cal);
+    let mut s = record_stack(t(0, 7, 0));
+    let mut ev = Vec::new();
+    let go = |s: &mut DirectiveStack, at: GameInstant, ev: &mut Vec<DirectiveDone>| reconcile(s, Some(&sched), &cal, at, &ModernPolicy, ev);
+
+    assert_eq!(go(&mut s, t(0, 7, 0), &mut ev), Reconciled::default(), "no window before 08:00");
+    assert_eq!(go(&mut s, t(0, 8, 0), &mut ev), Reconciled { cancelled: 0, pushed: true });
+    let noon = until(t(0, 12, 0));
+    assert_eq!(
+        shape(&s),
+        vec![
+            ("go_to", DirectiveSource::Schedule, noon),
+            ("stay_near", DirectiveSource::Schedule, noon),
+            ("stay_near", DirectiveSource::Record, None)
+        ]
+    );
+    let top = s.top().unwrap();
+    assert_eq!(top.spec.kind, DirectiveKind::GoTo(shop()));
+    assert_eq!(top.spec.origin, Some(RecordId::new("test.sched")));
+    assert_eq!(s.iter().nth(1).unwrap().spec.kind, DirectiveKind::StayNear { home: shop(), radius: 4.0 });
+    assert_eq!(go(&mut s, t(0, 8, 0), &mut ev), Reconciled::default(), "idempotent");
+    assert_eq!(go(&mut s, t(0, 9, 30), &mut ev), Reconciled::default(), "inside the window");
+    assert!(ev.is_empty());
+
+    // The 12:00 edge: the morning pair ends Expired (not Cancelled), the afternoon pair comes.
+    let morning: Vec<DirectiveId> = s.iter().take(2).map(|d| d.id).collect();
+    assert_eq!(go(&mut s, t(0, 12, 0), &mut ev), Reconciled { cancelled: 0, pushed: true });
+    let noon_t = GameTime::from_instant(t(0, 12, 0));
+    assert_eq!(
+        ev,
+        morning.iter().map(|&id| DirectiveDone { actor: NPC, id, end: DirectiveEnd::Expired, at: noon_t }).collect::<Vec<_>>()
+    );
+    let eight = until(t(0, 20, 0));
+    assert_eq!(shape(&s)[..2], [("go_to", DirectiveSource::Schedule, eight), ("stay_near", DirectiveSource::Schedule, eight)]);
+
+    // Its own limit ends the afternoon pair; the record wander is left.
+    ev.clear();
+    s.advance(GameTime::from_instant(t(0, 20, 0)), &ModernPolicy, &mut ev);
+    assert_eq!(ev.len(), 2);
+    assert!(ev.iter().all(|e| e.end == DirectiveEnd::Expired));
+    assert_eq!(shape(&s), vec![("stay_near", DirectiveSource::Record, None)]);
+    assert_eq!(go(&mut s, t(0, 20, 0), &mut ev), Reconciled::default(), "a gap: records serve");
+}
+
+#[test]
+fn a_quest_serves_first_and_the_routine_resumes() {
+    let cal = view(&Calendar::default());
+    let sched = two_shifts(&cal);
+    let mut s = record_stack(t(0, 7, 0));
+    let mut ev = Vec::new();
+    let quest = s.push(
+        DirectiveSpec::new(DirectiveKind::GoTo(home()), DirectiveSource::Quest),
+        GameTime::from_instant(t(0, 7, 30)),
+        &ModernPolicy,
+        &mut ev,
+    );
+    reconcile(&mut s, Some(&sched), &cal, t(0, 8, 0), &ModernPolicy, &mut ev);
+    assert_eq!(s.serving().map(|d| d.id), Some(quest), "the quest outranks the schedule");
+    assert!(s.finish(quest, GameTime::from_instant(t(0, 9, 0)), &ModernPolicy, &mut ev));
+    let served = s.serving().unwrap();
+    assert_eq!((served.spec.kind.name(), served.spec.source), ("go_to", DirectiveSource::Schedule));
+}
+
+#[test]
+fn reconcile_cancels_other_schedules_and_none_cancels_all() {
+    let cal = view(&Calendar::default());
+    let sched = two_shifts(&cal);
+    let mut s = record_stack(t(0, 7, 0));
+    let mut ev = Vec::new();
+    let foreign = s.push(
+        DirectiveSpec::new(DirectiveKind::GoTo(home()), DirectiveSource::Schedule)
+            .limit(Limit::Until(GameTime::from_instant(t(0, 12, 0))))
+            .origin("other.sched"),
+        GameTime::from_instant(t(0, 8, 30)),
+        &ModernPolicy,
+        &mut ev,
+    );
+    assert_eq!(reconcile(&mut s, Some(&sched), &cal, t(0, 9, 0), &ModernPolicy, &mut ev), Reconciled { cancelled: 1, pushed: true });
+    assert_eq!(ev, vec![DirectiveDone { actor: NPC, id: foreign, end: DirectiveEnd::Cancelled, at: GameTime::from_instant(t(0, 9, 0)) }]);
+    assert_eq!(s.len(), 3);
+
+    // Rules swapped to none: every Schedule directive goes, the record wander stays.
+    ev.clear();
+    let none = NoSchedules.schedule_of(NPC);
+    assert!(none.is_none());
+    assert_eq!(reconcile(&mut s, none, &cal, t(0, 9, 30), &ModernPolicy, &mut ev), Reconciled { cancelled: 2, pushed: false });
+    assert!(ev.iter().all(|e| e.end == DirectiveEnd::Cancelled));
+    assert_eq!(shape(&s), vec![("stay_near", DirectiveSource::Record, None)]);
+}
