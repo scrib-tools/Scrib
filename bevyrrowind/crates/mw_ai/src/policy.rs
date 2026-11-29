@@ -21,6 +21,12 @@
 //!   defaults): mapped from the [`DirectiveKind`] by [`options`], not stored on the directive.
 //!   `OpenMW`'s priority is the package type's, so [`DirectiveSpec::priority`] is not read here.
 //!
+//! - Not vanilla (`AI11f`, ai-schedules.md "What an adapter must provide"): a
+//!   [`DirectiveSource::Schedule`] push cancels nothing (no combat stop, no `cancelOther`) and is
+//!   inserted above the topmost `Record` or `Schedule` entry, below everything else, so a window's
+//!   `StayNear` + `GoTo` pair sits over the record packages with its `GoTo` on top. Scripts,
+//!   quests and fights keep the rules above: a script push still cancels the pair.
+//!
 //! Not expressible on today's kinds (no `Pursue`, `Cast`, `Face`, `AvoidDoor`, `Breathe` or
 //! `InternalTravel` kind, and a policy sees one actor's stack only): the return-travel `stack`
 //! pushes under combat/pursue/cast when the top is a wander or the stack is empty
@@ -124,6 +130,16 @@ impl StackPolicy for MorrowindPolicy {
         // AiSequence::fill: record order, nothing cancelled.
         if d.spec.source == DirectiveSource::Record {
             stack.push_bottom(d);
+            return;
+        }
+        // Schedules (AI11f, not vanilla): cancel nothing, go above the topmost record or schedule
+        // entry, below everything else (module docs).
+        if d.spec.source == DirectiveSource::Schedule {
+            let at = stack
+                .iter()
+                .position(|e| matches!(e.spec.source, DirectiveSource::Record | DirectiveSource::Schedule))
+                .unwrap_or(stack.len());
+            stack.insert(at, d);
             return;
         }
         let new = options(&d.spec.kind);

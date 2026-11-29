@@ -25,8 +25,9 @@
 //!   height within `max(64 units, speed * dt)` ([`TRAVEL_END_TOLERANCE_M`]) for
 //!   `TRAVEL_FINISH_TIME` = 2 s ([`TRAVEL_FINISH_S`]). A destination farther than 7168 units
 //!   (`isWithinMaxRange`, lines 23-29; [`TRAVEL_MAX_RANGE_M`]) is not walked: the actor stands,
-//!   the directive stays (as `OpenMW`'s package does). A failed walk (no path) retries after
-//!   [`TRAVEL_RETRY_S`].
+//!   the directive stays (as `OpenMW`'s package does); a [`DirectiveSource::Schedule`] walk is
+//!   exempt (`AI11f`: a shopkeeper's home door can be farther). A failed walk (no path) retries
+//!   after [`TRAVEL_RETRY_S`].
 //! - **An empty stack** (`MA2d4`): the walker stands where it is ([`DirectiveDrive::stands`]),
 //!   as `OpenMW` runs nothing for an empty `AiSequence` (`aisequence.cpp` @ 5f3aafb, 264-268):
 //!   after a `GoTo` the actor stays at its destination, after a wander's `Limit` where it was.
@@ -74,7 +75,7 @@ use bevy_time::prelude::*;
 use mw_ai::Wander;
 use mw_ai::packages::PackageExtra;
 use sf_ai::{
-    DirectiveId, DirectiveKind, DirectiveStack, ExecConfig, ExecContext, ExecGait, FaceTarget, GameTime, LinkCross, LinkInput,
+    DirectiveId, DirectiveKind, DirectiveSource, DirectiveStack, ExecConfig, ExecContext, ExecGait, FaceTarget, GameTime, LinkCross, LinkInput,
     NavCommand, OperatorKind, leg_operators,
 };
 use sf_ai_bevy::{AiActor, AiDirectives, AiExecSettings, AiLinkCrossed, AiLinkStats, AiLogicalBody};
@@ -254,6 +255,8 @@ struct GoTo {
     /// The running `Traverse` was held last tick because a player saw an end (`AI12g`: a hold
     /// counts once, on its first tick).
     held: bool,
+    /// `OpenMW`'s travel range applies (`isWithinMaxRange`): false for a `Schedule` walk (`AI11f`).
+    ranged: bool,
 }
 
 /// An actor's directive executor state (module docs). Inserted with the stack's extras when the
@@ -441,6 +444,7 @@ pub(crate) fn drive_directives(
             *left -= dt;
         }
         let serving = stack.serving().map(|d| (d.id, d.spec.kind.clone()));
+        let ranged = stack.serving().is_none_or(|d| d.spec.source != DirectiveSource::Schedule);
         let walkable_goto = match &serving {
             Some((id, DirectiveKind::GoTo(goal))) => {
                 let loc = Location::new(space.0.clone(), pos);
@@ -481,7 +485,7 @@ pub(crate) fn drive_directives(
             if drive.goto.is_none() {
                 drive.stats.goto_started += 1;
                 drive.goto =
-                    Some(GoTo { id, goal, leg: None, runner: OpRunner::default(), running: false, near_s: 0.0, retry_left: 0.0, held: false });
+                    Some(GoTo { id, goal, leg: None, runner: OpRunner::default(), running: false, near_s: 0.0, retry_left: 0.0, held: false, ranged });
             }
             let g = drive.goto.as_mut().expect("set above");
             if !g.running {
@@ -697,8 +701,8 @@ fn step_goto(
     // AI12d: a cross-worldspace goal is in range when its door is.
     let target = g.leg.as_ref().map_or(g.goal.pos, |l| l.depart.pos);
     let to_goal = ctx.location.pos.delta_f32(target);
-    if to_goal.length() > travel.max_range_m {
-        // OpenMW `isWithinMaxRange`: not walked, the package stays.
+    if g.ranged && to_goal.length() > travel.max_range_m {
+        // OpenMW `isWithinMaxRange`: not walked, the package stays (a schedule walk is exempt).
         g.running = false;
         stand(nav, intent, ctx.yaw, queries);
         return GoToStep::Standing;

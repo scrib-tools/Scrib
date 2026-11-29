@@ -27,7 +27,7 @@ use tes3::esp::{AiPackage, AiTravelPackage, AiWanderPackage};
 
 use super::drive_tests::{SPEED, app_with, home, nav_ws, spawn_wanderer};
 use super::{ActorSpace, Walker};
-use crate::directive_drive::{DirectiveDrive, TRAVEL_END_TOLERANCE_M};
+use crate::directive_drive::{DirectiveDrive, TRAVEL_END_TOLERANCE_M, TravelSettings};
 use crate::directives::AiPackageExtras;
 use crate::reaction::Reaction;
 use crate::script_ai::{AiRuns, ScriptAiPush};
@@ -345,4 +345,37 @@ fn a_stay_near_gives_an_actor_without_a_walker_one() {
     assert_eq!(world.get::<DirectiveDrive>(e).unwrap().stats.walkers_given, 1, "given once");
     assert!(world.get::<Walker>(e).unwrap().driver.arrival_count() >= 2, "it never wandered");
     assert!(farthest > 0.5 && farthest <= radius + 1.0, "farthest {farthest} m (radius {radius})");
+}
+
+/// `AI11f`: a `GoTo` pushed with `source` toward the 8 m point, the travel range lowered to 5 m
+/// after the first frame (the tunable's binding copies its default then). Returns how far the
+/// actor got in 3 s and whether the `GoTo` still serves.
+fn walk_past_the_range(source: DirectiveSource) -> (f32, bool) {
+    let mut app = app_with(|_| {});
+    let (e, _) = spawn(&mut app, 1, vec![]);
+    app.update();
+    app.world_mut().resource_mut::<TravelSettings>().max_range_m = 5.0;
+    let point = Location::new(nav_ws(), home().offset(TRAVEL));
+    {
+        let mut dirs = app.world_mut().resource_mut::<AiDirectives>();
+        let stack = dirs.get_mut(ActorKey(1)).unwrap();
+        let now = stack.clock();
+        stack.push(DirectiveSpec::new(DirectiveKind::GoTo(point.clone()), source), now, &MorrowindPolicy, &mut Vec::new());
+    }
+    let start = position(&app, e);
+    for _ in 0..(3 * HZ) {
+        app.update();
+    }
+    let serving = stack(&app, 1).serving().is_some_and(|d| matches!(d.spec.kind, DirectiveKind::GoTo(_)));
+    (planar(position(&app, e), start), serving)
+}
+
+#[test]
+fn a_schedule_go_to_past_the_travel_range_walks_a_script_one_stands() {
+    let (script_m, script_serving) = walk_past_the_range(DirectiveSource::Script);
+    assert!(script_serving, "the out-of-range script travel stays on the stack");
+    assert!(script_m < 0.5, "the script travel stood (moved {script_m} m)");
+    let (sched_m, sched_serving) = walk_past_the_range(DirectiveSource::Schedule);
+    assert!(sched_serving, "the schedule walk is still under way");
+    assert!(sched_m > 2.0, "the schedule walk moved only {sched_m} m in 3 s");
 }

@@ -238,3 +238,7 @@ Sources: research is search summaries only (U); no claim here rests on more than
   `next_edge(now)`); edges before the stack's clock are skipped. Demote catch-up is there (a cached key now in the store:
   reconcile at `now`, wake), not in `demote_body`. A backward clock clears the cache and pushes nothing; rules inserted,
   replaced or removed reconcile every stack and wake tier 0. `AiDirectives::iter_mut` added.
+- **AI11f** (`mw_ai/src/policy.rs`, `mw_walkers_bevy/src/directive_drive.rs`): `MorrowindPolicy::push` inserts a
+  `Schedule` push at the topmost `Record`/`Schedule` entry (else the bottom), cancelling nothing (no combat stop, no
+  `cancelOther`); `on_end` is unchanged (an `Until` limit never repeats). The tier-2 `GoTo` walk records at its start
+  whether the travel range applies (`ranged`: false for a `Schedule` source) and skips `isWithinMaxRange` when not.
