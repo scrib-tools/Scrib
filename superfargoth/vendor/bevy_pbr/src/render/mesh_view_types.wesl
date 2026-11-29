@@ -270,4 +270,8 @@ struct ShadowAtlasTile {
     uv_scale: f32,
     // bits 0..2: atlas kind (0=empty, 1=static, 2=live), bits 2..13: tile_px, bits 13..17: pcf_radius_q4 (0.25 px steps), bits 17..32: inv_guard_tan_q15 (superfargoth patch (own, shadow fix F4)).
     flags_and_size: u32,
+    // superfargoth patch (own, shadow fix F8): bias in this tile's texels (GpuShadowAtlasTile).
+    depth_bias_texels: f32,
+    slope_bias: f32,
+    slope_bias_max_texels: f32,
 }

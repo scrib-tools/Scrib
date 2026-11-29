@@ -134,7 +134,12 @@ Everything else is unshadowed.
   band (`guard_band_fov_y` + `inv_guard_tan` + inner half-texel clamp), 4-tap RGSS PCF (rotated by the tile texel, F6; per-frame IGN under Temporal) (`shadow.lamp.atlas.soft_pcf_radius`,
   `1.0` texel at `.pcf_ref_tile_px` 512, scaled by tile size so the penumbra keeps its world size (F4: 1024 gets 2,
   256 gets 0.5; `atlas_tile_pcf_radius`, 4-bit field up to 3.75), live with 0 pipeline recompiles, `0` = crisp 1-tap
-  2×2 HW PCF; volumetric fog stays 1-tap), and
+  2×2 HW PCF; volumetric fog stays 1-tap), bias in texels of the face's tile at the receiver (F8, `shadow.lamp.bias.texel`:
+  0.5 texel + a slope term `tan(angle to light) x (0.5 + PCF radius)` capped at 4 texels, Bevy's 0.6-texel normal offset,
+  no meter bias; `shadows.wesl` `fetch_point_shadow`, terms in `GpuShadowAtlasTile`), a 5 cm near plane (`shadow.lamp.near_m`,
+  written by `lamp_cache.rs` `apply_lamp_bias`; spawn value 0.25 m is the off arm) with the lamp's own model out of its own
+  views (`sf_sky_bevy::LampFixture`, set by `mw_assets::lights::spawn_light` and held torches; a switch change re-admits
+  every cached lamp), and
   handover spares for simultaneous crossfades. On tier resize, static casters stay baked while `retiring_static` keeps
   serving the shader (`static_rects`) and `Invalidation::RecaptureNow` captures immediately into `draw_static_rects`,
   releasing the retiring tile only on GPU confirmation (`AtlasPointShadowReport::confirmed`). Contact shadows stay capped

@@ -159,6 +159,55 @@ pub const CONTACT_MAX: Def<u32> = def!(count "shadow.lamp.contact_max" = 8)
     .help("Maximum local lamps casting screen-space contact shadows at once")
     .group(Group::Shadows);
 
+/// `shadow.lamp.bias.texel`: lamp shadow bias in texels of the lamp's own tile, a lower near
+/// plane and the lamp's own fixture left out of its shadow (shadow fix F8, BG-79); off: the
+/// light's own depth bias in meters (Bevy's 0.08 m) and its spawn near plane.
+pub const TEXEL_BIAS: Def<bool> = def!(bool "shadow.lamp.bias.texel" = true)
+    .help("Lamp shadow bias scaled by the texel size of the lamp's tile (constant + receiver slope), near plane shadow.lamp.near_m, the lamp's own fixture out of its shadow (off: the light's own meter bias and spawn near plane)")
+    .source(Source::Industry(
+        "HDRP: punctual-light normal bias in world texels of the light's map times the receiver distance, a fixed tiny constant, a slope-scaled bias (HDShadowAlgorithms.hlsl EvalShadow_NormalBiasProj, Graphics 09e812d2); MJP shadow-maps: bias scaled per cascade so its world size follows the map",
+    ))
+    .group(Group::Shadows);
+
+/// `shadow.lamp.bias.depth_texels`: constant lamp shadow depth bias, in texels of the tile at
+/// the receiver (`shadow.lamp.bias.texel` on).
+pub const DEPTH_BIAS_TEXELS: Def<f32> = def!(float "shadow.lamp.bias.depth_texels" = 0.5)
+    .range(0.0, 4.0)
+    .unit(Unit::Texels)
+    .help("Constant lamp shadow depth bias toward the light, in texels of the lamp's tile at the receiver's distance")
+    .group(Group::Shadows);
+
+/// `shadow.lamp.bias.slope`: receiver slope term of the lamp shadow bias: `tan` of the angle to
+/// the light times the texels a lookup spans (half a texel plus the tile's PCF radius), times
+/// this (`shadow.lamp.bias.texel` on).
+pub const SLOPE_BIAS: Def<f32> = def!(float "shadow.lamp.bias.slope" = 1.0)
+    .range(0.0, 4.0)
+    .unit(Unit::Ratio)
+    .help("Lamp shadow slope bias: tan(angle to the light) x (half a texel + the tile's PCF radius) x this, in texels of the tile")
+    .source(Source::Industry(
+        "HDRP Slope-Scale Depth Bias, proportional to the slope of the polygons in the shadow map, default 0.5 (HDAdditionalLightData.cs m_SlopeBias, Graphics 09e812d2); here at the receiver so a cached tile needs no recapture",
+    ))
+    .group(Group::Shadows);
+
+/// `shadow.lamp.bias.slope_max_texels`: cap of the slope term (grazing receivers; the normal
+/// offset covers those).
+pub const SLOPE_BIAS_MAX_TEXELS: Def<f32> = def!(float "shadow.lamp.bias.slope_max_texels" = 4.0)
+    .range(0.0, 16.0)
+    .unit(Unit::Texels)
+    .help("Largest slope term of the lamp shadow bias, in texels of the tile (grazing receivers)")
+    .group(Group::Shadows);
+
+/// `shadow.lamp.near_m`: lamp shadow near plane (`shadow.lamp.bias.texel` on): casters nearer
+/// the light than this along a face's axis cast nothing.
+pub const NEAR_M: Def<f32> = def!(float "shadow.lamp.near_m" = 0.05)
+    .range(0.01, 0.5)
+    .unit(Unit::Meters)
+    .help("Lamp shadow near plane: casters nearer the light than this cast no shadow (the lamp's own fixture is left out separately)")
+    .source(Source::Industry(
+        "HDRP shadow Near Plane default 0.1 m, minimum 0.01 m (HDAdditionalLightData.cs m_ShadowNearPlane, HDShadowUtils.cs k_MinShadowNearPlane, Graphics 09e812d2); lower here as the fixture is excluded per lamp",
+    ))
+    .group(Group::Shadows);
+
 /// This module's tunables.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &ENABLED,
@@ -177,6 +226,11 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &HANDOVER_SPARES,
     &SOFT_PCF_RADIUS,
     &CONTACT_MAX,
+    &TEXEL_BIAS,
+    &DEPTH_BIAS_TEXELS,
+    &SLOPE_BIAS,
+    &SLOPE_BIAS_MAX_TEXELS,
+    &NEAR_M,
 ];
 
 /// Shadow atlas policy configuration (one field per tunable except [`ENABLED`]).
@@ -212,6 +266,16 @@ pub struct ShadowAtlasConfig {
     pub soft_pcf_radius: f32,
     /// Maximum local lamps casting screen-space contact shadows at once.
     pub contact_max: u32,
+    /// Bias in texels of the lamp's tile, [`Self::near_m`], fixture excluded (F8).
+    pub texel_bias: bool,
+    /// Constant depth bias in tile texels (`texel_bias`).
+    pub depth_bias_texels: f32,
+    /// Slope bias factor (`texel_bias`).
+    pub slope_bias: f32,
+    /// Slope term cap in tile texels (`texel_bias`).
+    pub slope_bias_max_texels: f32,
+    /// Lamp shadow near plane in meters (`texel_bias`).
+    pub near_m: f32,
 }
 
 impl Default for ShadowAtlasConfig {
@@ -233,6 +297,11 @@ impl Default for ShadowAtlasConfig {
             handover_spares: HANDOVER_SPARES.default_value(),
             soft_pcf_radius: SOFT_PCF_RADIUS.default_value(),
             contact_max: CONTACT_MAX.default_value(),
+            texel_bias: TEXEL_BIAS.default_value(),
+            depth_bias_texels: DEPTH_BIAS_TEXELS.default_value(),
+            slope_bias: SLOPE_BIAS.default_value(),
+            slope_bias_max_texels: SLOPE_BIAS_MAX_TEXELS.default_value(),
+            near_m: NEAR_M.default_value(),
         }
     }
 }
@@ -256,6 +325,11 @@ impl ShadowAtlasConfig {
             handover_spares: t.read(t.id_of(&HANDOVER_SPARES)?),
             soft_pcf_radius: t.read(t.id_of(&SOFT_PCF_RADIUS)?),
             contact_max: t.read(t.id_of(&CONTACT_MAX)?),
+            texel_bias: t.read(t.id_of(&TEXEL_BIAS)?),
+            depth_bias_texels: t.read(t.id_of(&DEPTH_BIAS_TEXELS)?),
+            slope_bias: t.read(t.id_of(&SLOPE_BIAS)?),
+            slope_bias_max_texels: t.read(t.id_of(&SLOPE_BIAS_MAX_TEXELS)?),
+            near_m: t.read(t.id_of(&NEAR_M)?),
         })
     }
 
@@ -286,6 +360,16 @@ impl ShadowAtlasConfig {
             self.soft_pcf_radius
         };
         r.clamp(0.0, MAX_PCF_RADIUS_TEXELS)
+    }
+
+    /// The texel bias terms every tile record carries (F8): `(depth texels, slope factor, slope
+    /// cap in texels)`, all `0` with `texel_bias` off (the light's own meter bias only).
+    pub fn tile_bias(&self) -> (f32, f32, f32) {
+        if self.texel_bias {
+            (self.depth_bias_texels.max(0.0), self.slope_bias.max(0.0), self.slope_bias_max_texels.max(0.0))
+        } else {
+            (0.0, 0.0, 0.0)
+        }
     }
 
     /// Live atlas size snapped to the nearest valid power of two in `[512, 4096]`.

@@ -80,6 +80,18 @@ light's atlas slot as `next_power_of_2(quadrant_size * screen_coverage)` and mov
 (MJP). Ours, F4: UE's rule with Godot's power-of-two tiers (nearest in log2, 128..1024), a world-size 4-tap kernel,
 Depth32Float kept (see "F4 as built"), the count as preset data under the atlas cap.
 
+**Bias and near plane (shadow fix F8, 2026-11-29).** HDRP (Graphics `09e812d2`, read this run): a punctual light's normal
+bias is `normal x normalBias x worldTexelSize x distance` (`HDShadowAlgorithms.hlsl` `EvalShadow_NormalBiasProj`;
+`worldTexelSize = 2 / projection.m00 / viewport x sqrt 2`, `HDGpuLightsBuilder.LightLoop.cs:1102`), default 0.75; the
+receiver constant is fixed and tiny (`FIXED_UNIFORM_BIAS` 1/65536, "since we use slope-scale bias"); the slope-scale depth
+bias (default 0.5) goes in the caster pass; the shadow near plane defaults to 0.1 m, minimum 0.01 m
+(`HDAdditionalLightData.cs`, `HDShadowUtils.cs`). MJP: a world bias "represents a variable size in world space for each
+cascade", the normal offset grows as the surface turns from the light, receiver-plane bias "will still run into
+degenerate cases". Unity's built-in `Light.shadowNormalBias` is in shadow-map texels, 0.3-0.7. Godot: prefer normal bias
+over depth bias. Bevy's point light: a fixed 0.08 m depth bias (`bevy_light` `point_light.rs:150`), normal bias 0.6
+already per texel. Ours, F8: every term in texels of the lamp's tile, at the receiver (a cached tile needs no recapture),
+a 5 cm near plane with the lamp's own model left out of its own views.
+
 ## Design
 
 Terms. *Static*: a caster that has not moved relative to the lamp. *Mover*: skinned or morphed meshes, anything marked
@@ -359,6 +371,32 @@ on High (static atlas); GPU about +0.1-0.3 ms at worst on a lamp-dense street (l
 a 1024 blit is 4x a 512 one; captures are cached), main ~0 (the sphere test runs on admission and on cell commits only);
 to measure with one `perf ab` on `balmora_walk_night`, `shadow.lamp.atlas.screen_tiers` on/off (registered in
 SH-38 and the ledger line of 2026-11-29).
+
+**F8 as built (2026-11-29, BG-79).** Before: every lamp shadow had Bevy's fixed 0.08 m depth bias and a 0.25 m near
+plane (`mw_assets::lights::SHADOW_NEAR_Z`, chosen so a lantern's cage would not stripe the room). Since F4 a tile spans
+128..1024 texels: at 2 m a 1024 texel is 4 mm, so 8 cm was 20 texels of light leaking under every contact, and a cup
+0.2 m from a candle's flame was inside the near plane and cast nothing. Now, under `shadow.lamp.bias.texel` (on; off =
+the old arm, the owner check's B):
+- *Bias* (vendored `shadows.wesl` atlas branch, `GpuShadowAtlasTile` 16 -> 32-byte stride): depth offset toward the light
+  = the light's own `shadow_depth_bias` (0 under the switch) + (`shadow.lamp.bias.depth_texels` 0.5 + min(
+  `shadow.lamp.bias.slope` 1.0 x tan(angle to the light) x (0.5 + the tile's PCF radius), `slope_max_texels` 4)) x the
+  tile texel's world size at the receiver (`2 x guard tan x distance / tile_px`). The normal offset stays Bevy's (0.6
+  texel, per tile since CW-13b). The slope term is HDRP's slope-scaled bias moved to the receiver (the lookup's footprint:
+  half a texel of bilinear compare plus the kernel radius), since a caster-pass bias would need every cached tile
+  recaptured on a change. Terms written into every non-empty tile record each frame (live, no recompile).
+- *Near plane*: `apply_lamp_bias` (`lamp_cache.rs`, before `admit_lamps`) writes every `BudgetedShadow` light's
+  `shadow_map_near_z` = `shadow.lamp.near_m` (0.05) and `shadow_depth_bias` = 0, or back to its spawn values
+  (`SpawnShadowBias`, kept on first sight). Precision is no limit: Depth32Float reversed-Z `near / z` keeps f32's
+  relative step at every depth.
+- *Fixture*: `sf_sky_bevy::LampFixture(root)` on a light: meshes under that root cast nothing into that light's views
+  (static lists, moving-torch lists); other lights still see them. The game sets it at `spawn_light` (the model root) and
+  on held torches (the prop). A change of the switch or of `near_m` re-admits every cached lamp (`LampCacheState::bias_key`,
+  fresh scan and captures); moving lamps redraw with the light's near plane every frame.
+Tests: `a_lamps_own_fixture_stays_out_of_its_shadow_and_the_bias_switch_readmits_it` (`lamp_cache_tests.rs`), the atlas
+shaders link and validate (`shader_tests.rs`), SH-43 reachable (`shadow_lab.rs`). Expected cost: a few ALU per lamp-lit
+pixel, no taps, no extra captures; ~0 ms. Owner check SH-43 (`level-shadow-lab-contact`, Tab: texel bias vs old bias).
+Risk to watch: acne on receivers facing away from the lamp at grazing angles (the slope cap); raise `slope_max_texels`
+or `depth_texels` live.
 
 ## Measurements (S0b, S4)
 

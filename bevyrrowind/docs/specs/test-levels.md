@@ -155,6 +155,10 @@ Reusable sun- and lamp-shadow lab. `levels/shadow-lab.ron`, scene `level-shadow-
   (0.6, 2.9, 39) (lantern at 2.2 m), 1.6 m south of a bar lattice (13 vertical 3 cm bars 20 cm apart, 7 horizontal 30 cm
   apart, z = 37.4) 0.9 m in front of a 6 m wall (z = 36.5); camera `cage` 2 m from the bars. The lantern keys move the
   lantern corner's light only (the placed light with the smaller z). Its `ab:` switches `shadow.lamp.atlas.screen_tiers`.
+- **Contact corner (F8, scene `level-shadow-lab-contact`, SH-43, 22:00, clock held, no lantern keys):** a 1.2 x 0.7 m
+  table (z = 58) with a cup and a book within 0.25 m of a placed `light_com_candle_01` (on the table top), a bottle and a
+  1.2 cm plate; a figure (legs, feet, torso) 0.7 m east of it; a third `light_de_streetlight_01` at (0.65, 2.7, 58.3)
+  between them; camera `contact` 2.4 m away. Its `ab:` switches `shadow.lamp.bias.texel`.
 
 ## Texture lab (built, tx-lab, 2026-11-13)
 

@@ -170,6 +170,22 @@ pub enum LampShadowMobility {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CarriedLight;
 
+/// On a [`BudgetedShadow`] point light: the root of the model it hangs in (a lantern's cage, a
+/// candle, a torch's head). Under `shadow.lamp.bias.texel` (shadow fix F8, BG-79) that model's
+/// meshes cast nothing into this light's own shadow views, so its near plane can drop to
+/// `shadow.lamp.near_m` without the fixture striping the room; other lights still see it.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LampFixture(pub Entity);
+
+/// The light's own depth bias (meters) and near plane as spawned: the `shadow.lamp.bias.texel`
+/// off arm, restored when the switch goes off (F8). Ray-traced lighting that sees the lamp's own
+/// model (`sf_gi_bevy`'s probe rays) keeps this near plane.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct SpawnShadowBias {
+    pub depth_m: f32,
+    pub near_m: f32,
+}
+
 /// While true (a host's door fade at full black, F3 BG-73), the cache captures without its
 /// per-frame cap (`shadow.lamp.cache.capture_faces_per_frame`), so an arrival's lamps fill in a
 /// frame or two instead of in view (Bethesda and `OpenMW` load behind the fade; UE warms its
@@ -284,6 +300,8 @@ struct Lamp {
     active_mover_faces: u8,
     /// Which atlas rects hold this lamp's own depth (SH-33 flashing, 2026-11-20).
     atlas_written: AtlasWritten,
+    /// Its [`LampFixture`] while `shadow.lamp.bias.texel` holds: no caster in its views (F8).
+    fixture: Option<Entity>,
 }
 
 /// Per-face atlas rects (`[x, y, size]`, `None` = no tile), as in `AtlasPointShadowMap`.
@@ -501,6 +519,9 @@ struct LampCacheState {
     static_full_at_gen: Option<(u64, bool)>,
     /// Per-grid floating-origin shifts: lamp anchors move by their grid's (F2, F3).
     origin: OriginShifts,
+    /// `(shadow.lamp.bias.texel, shadow.lamp.near_m bits)` the cached lamps were captured with:
+    /// a change re-admits them (their depth encodes the near plane, their lists the fixture; F8).
+    bias_key: Option<(bool, u32)>,
 }
 
 type CasterData<'a> = (
@@ -526,9 +547,31 @@ struct Casters<'w, 's> {
     marks: Query<'w, 's, &'static LampShadowMobility>,
     index: Option<Res<'w, BatchedStaticCasters>>,
     origin: Option<Res<'w, WorldOrigin>>,
+    fixtures: Query<'w, 's, &'static LampFixture>,
+    atlas: Option<Res<'w, LampShadowAtlas>>,
 }
 
 impl Casters<'_, '_> {
+    /// `light`'s [`LampFixture`] while the atlas runs with `shadow.lamp.bias.texel` on (F8).
+    fn fixture_of(&self, light: Entity) -> Option<Entity> {
+        let on = self.atlas.as_deref().is_some_and(|a| a.enabled && a.config.texel_bias);
+        if on { self.fixtures.get(light).ok().map(|f| f.0) } else { None }
+    }
+
+    /// Whether `entity` is `fixture` or under it (F8).
+    fn in_fixture(&self, entity: Entity, fixture: Option<Entity>) -> bool {
+        let Some(fixture) = fixture else { return false };
+        let mut at = Some(entity);
+        for _ in 0..MOBILITY_DEPTH {
+            let Some(e) = at else { break };
+            if e == fixture {
+                return true;
+            }
+            at = self.parents.get(e).ok().map(ChildOf::parent);
+        }
+        false
+    }
+
     /// The faces of `lamp` an [`IndexedCasterBatch`] instance meets (shadow fix F4, BG-75):
     /// the listed instance spheres of the rendered worldspace within its reach, each tested
     /// against its six face frusta. Every face without the index (the old six-face count).
@@ -569,7 +612,7 @@ impl Casters<'_, '_> {
     /// reach). `settled`: a caster that was already there (an admission scan) is still at once.
     fn caster(&self, entity: Entity, lamp: &Lamp, now_s: f32, settled: bool, config: &LampCacheConfig) -> Option<Caster> {
         let (_, transform, aabb, shown, layers, (unculled, no_cpu, skinned, morphed), range) = self.meshes.get(entity).ok()?;
-        if !shown.get() || !lamp.layers.intersects(layers.unwrap_or_default()) {
+        if !shown.get() || !lamp.layers.intersects(layers.unwrap_or_default()) || self.in_fixture(entity, lamp.fixture) {
             return None;
         }
         let affine = transform.affine();
@@ -703,6 +746,7 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(
             PostUpdate,
             (
+                apply_lamp_bias.before(admit_lamps),
                 admit_lamps.after(budget_shadows).after(TransformSystems::Propagate).before(VisibilitySystems::VisibilityPropagate),
                 track_lamps
                     .after(admit_lamps)
@@ -768,6 +812,32 @@ type LampItem<'a> = (
     Option<&'a mut ShadowSlot>,
     Option<&'a mut PointLightShadowFade>,
 );
+
+/// Writes every budgeted light's depth bias and near plane (shadow fix F8, BG-79): with the atlas
+/// on and `shadow.lamp.bias.texel`, no bias in meters (the tile's texel terms take over in the
+/// shader) and `shadow.lamp.near_m`; otherwise the values it spawned with ([`SpawnShadowBias`],
+/// kept on first sight). Runs before [`admit_lamps`], so a changed near plane re-admits the lamps
+/// the same frame with the new one.
+#[allow(clippy::needless_pass_by_value, clippy::float_cmp)] // exact: a value it wrote itself
+fn apply_lamp_bias(
+    mut commands: Commands,
+    atlas: Option<Res<LampShadowAtlas>>,
+    mut lights: Query<(Entity, &mut PointLight, Option<&SpawnShadowBias>), With<BudgetedShadow>>,
+) {
+    let texel = atlas.as_deref().filter(|a| a.enabled && a.config.texel_bias).map(|a| a.config.near_m);
+    for (entity, mut light, spawn) in &mut lights {
+        let spawn = spawn.copied().unwrap_or_else(|| {
+            let s = SpawnShadowBias { depth_m: light.shadow_depth_bias, near_m: light.shadow_map_near_z };
+            commands.entity(entity).try_insert(s);
+            s
+        });
+        let (depth_m, near_m) = texel.map_or((spawn.depth_m, spawn.near_m), |near| (0.0, near));
+        if light.shadow_depth_bias != depth_m || light.shadow_map_near_z != near_m {
+            light.shadow_depth_bias = depth_m;
+            light.shadow_map_near_z = near_m;
+        }
+    }
+}
 
 /// Who is cached: admits still slot holders, releases lamps that lost their slot or moved, and
 /// tears everything down when the switch goes off. Runs after the budget, before Bevy's caster
@@ -855,6 +925,18 @@ fn admit_lamps(
             }
             *cache = LampCache::new(TileLayout::CUBE, max, policy_cfg);
             state.static_full_at_gen = None;
+        }
+        // The near plane or the fixture rule changed (F8): every cached lamp re-admits with fresh
+        // captures, as after a move. Moving lamps redraw every frame with the light's near plane.
+        let bias_key = (acfg.texel_bias, acfg.near_m.to_bits());
+        if state.bias_key.replace(bias_key).is_some_and(|k| k != bias_key) {
+            for (entity, mut light, .., slot, _) in &mut lamps {
+                if let Some(lamp) = state.lamps.remove(&entity) {
+                    mgr.remove(lamp.key);
+                    let _ = cache.invalidate(lamp.key, Invalidation::Moved);
+                    release(&mut commands, entity, &mut light, slot.as_deref());
+                }
+            }
         }
         store.set_if_neq(PointShadowCacheStore { layers: 0 });
     } else {
@@ -1048,6 +1130,7 @@ fn admit_lamps(
             priority: prio.priority,
             active_mover_faces: 0,
             atlas_written: AtlasWritten::default(),
+            fixture: casters.fixture_of(entity),
         };
         lamp.casters = casters.scan(&lamp, now, &settings.config);
         lamp.bake_statics();
@@ -1826,6 +1909,8 @@ struct MovingTorchWork {
     live_rects: [Option<[u16; 3]>; 6],
     draw_faces: u8,
     face_lists: [Vec<Entity>; 6],
+    /// Its [`LampFixture`] under `shadow.lamp.bias.texel` (F8).
+    fixture: Option<Entity>,
 }
 
 /// One pass over `casters.meshes` + `casters.batches` for all active moving torches together,
@@ -1864,7 +1949,7 @@ fn scan_moving_atlas_torches(
                     continue;
                 }
             }
-            if !torch.layers.intersects(caster_layers) {
+            if !torch.layers.intersects(caster_layers) || casters.in_fixture(caster_entity, torch.fixture) {
                 continue;
             }
             if let Some(range) = range {
@@ -1989,6 +2074,7 @@ fn update_moving_atlas_lamps(
             live_rects: published_live,
             draw_faces,
             face_lists: core::array::from_fn(|_| Vec::new()),
+            fixture: casters.fixture_of(entity),
         });
     }
 

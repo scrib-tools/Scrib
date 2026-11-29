@@ -98,6 +98,14 @@ pub struct PointShadowAtlasConfig {
     /// on every tile.
     pub pcf_ref_tile_px: u32,
     pub max_lamps: u32,
+    // superfargoth patch (own, shadow fix F8: lamp bias in tile texels)
+    /// Constant depth bias in texels of each tile at the receiver (`0`: the light's own
+    /// `shadow_depth_bias` in meters only).
+    pub depth_bias_texels: f32,
+    /// Receiver slope bias: `tan(angle to light) x (0.5 + the tile's PCF radius)` texels times this.
+    pub slope_bias: f32,
+    /// Cap of the slope term in tile texels.
+    pub slope_bias_max_texels: f32,
 }
 
 impl Default for PointShadowAtlasConfig {
@@ -110,6 +118,9 @@ impl Default for PointShadowAtlasConfig {
             soft_pcf_radius: 1.0,
             pcf_ref_tile_px: 0,
             max_lamps: 48,
+            depth_bias_texels: 0.0,
+            slope_bias: 0.0,
+            slope_bias_max_texels: 0.0,
         }
     }
 }
@@ -233,7 +244,7 @@ pub struct PointShadowAtlasStats {
     pub live_size: u32,
 }
 
-/// GPU tile metadata entry (`16` bytes, mirrors `ShadowAtlasTile` in `mesh_view_types.wesl`).
+/// GPU tile metadata entry (`32`-byte stride since shadow fix F8, mirrors `ShadowAtlasTile` in `mesh_view_types.wesl`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
 pub struct GpuShadowAtlasTile {
     pub uv_offset: Vec2,
@@ -241,6 +252,10 @@ pub struct GpuShadowAtlasTile {
     /// Packed `{ atlas_kind: u2 (0=empty, 1=static, 2=live), tile_px: u11 (0..2047), pcf_radius_q4: u4 (0.25 px steps, 0..3.75), inv_guard_tan_q15: u15 }`
     /// (superfargoth patch (own, shadow fix F4): was `pcf_radius_q3: u3, inv_guard_tan_q16: u16`).
     pub flags_and_size: u32,
+    // superfargoth patch (own, shadow fix F8): the tile's bias terms ([`PointShadowAtlasConfig`]).
+    pub depth_bias_texels: f32,
+    pub slope_bias: f32,
+    pub slope_bias_max_texels: f32,
 }
 
 /// Atlas kind bits in [`GpuShadowAtlasTile::flags_and_size`].
@@ -304,6 +319,7 @@ pub fn pack_shadow_atlas_tile(
         uv_offset: Vec2::new(f32::from(rect[0]) * inv_atlas, f32::from(rect[1]) * inv_atlas),
         uv_scale: tile_px as f32 * inv_atlas,
         flags_and_size,
+        ..GpuShadowAtlasTile::default()
     }
 }
 
@@ -466,6 +482,8 @@ pub struct PointShadowAtlasGpu {
     guard_texels: f32,
     soft_pcf_radius: f32,
     pcf_ref_tile_px: u32,
+    /// superfargoth patch (own, shadow fix F8): `(depth texels, slope, slope cap texels)`.
+    tile_bias: (f32, f32, f32),
 }
 
 impl PointShadowAtlasGpu {
@@ -663,6 +681,7 @@ impl PointShadowAtlasPrepare<'_, '_> {
         gpu.guard_texels = cfg.guard_texels.max(0.0);
         gpu.soft_pcf_radius = cfg.soft_pcf_radius.clamp(0.0, ATLAS_MAX_PCF_RADIUS);
         gpu.pcf_ref_tile_px = cfg.pcf_ref_tile_px;
+        gpu.tile_bias = (cfg.depth_bias_texels.max(0.0), cfg.slope_bias.max(0.0), cfg.slope_bias_max_texels.max(0.0));
 
         if gpu.static_atlas.as_ref().map(|(_, _, s)| *s) != Some(static_size) {
             gpu.static_atlas = Some(create_atlas_texture(
@@ -798,6 +817,7 @@ impl PointShadowAtlasPrepare<'_, '_> {
         let soft_pcf_radius = gpu.soft_pcf_radius;
         let pcf_ref_tile_px = gpu.pcf_ref_tile_px;
         let pcf = |rect: [u16; 3]| atlas_tile_pcf_radius(u32::from(rect[2]), soft_pcf_radius, pcf_ref_tile_px);
+        let tile_bias = gpu.tile_bias;
 
         // Populate the 6 GPU tile records for this light (indexed by `light_index * 6 + face`).
         let base_tile = light_index * 6;
@@ -824,6 +844,13 @@ impl PointShadowAtlasPrepare<'_, '_> {
                 )
             } else {
                 GpuShadowAtlasTile::default()
+            };
+            // superfargoth patch (own, shadow fix F8): the bias terms, in this tile's texels.
+            let tile = if tile.flags_and_size & 3 == ATLAS_KIND_EMPTY {
+                tile
+            } else {
+                let (depth_bias_texels, slope_bias, slope_bias_max_texels) = tile_bias;
+                GpuShadowAtlasTile { depth_bias_texels, slope_bias, slope_bias_max_texels, ..tile }
             };
             tiles[base_tile + face_index] = tile;
         }

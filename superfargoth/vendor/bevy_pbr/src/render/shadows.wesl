@@ -174,15 +174,32 @@ fn fetch_point_shadow(
         let raw_proj = point_shadow_atlas_project(-surface_to_light);
         let raw_tile_index = light_id * 6u + u32(raw_proj.w);
         var raw_tile_px = 256.0;
+        // superfargoth patch (own, shadow fix F8, BG-79): the tile's bias terms, in its texels.
+        var tile_tan = 1.0;
+        var pcf_radius_px = 0.0;
+        var texel_bias = vec3<f32>(0.0);
         if (raw_tile_index < arrayLength(&view_bindings::point_shadow_atlas_tiles)) {
             let raw_tile = view_bindings::point_shadow_atlas_tiles[raw_tile_index];
             if ((raw_tile.flags_and_size & 3u) != 0u) {
                 raw_tile_px = max(f32((raw_tile.flags_and_size >> 2u) & 0x7FFu), 1.0);
+                tile_tan = 32767.0 / max(f32(raw_tile.flags_and_size >> 17u), 1.0);
+                pcf_radius_px = f32((raw_tile.flags_and_size >> 13u) & 15u) * 0.25;
+                texel_bias = vec3<f32>(raw_tile.depth_bias_texels, raw_tile.slope_bias, raw_tile.slope_bias_max_texels);
             }
         }
         // `shadow_normal_bias` carries `raw_bias * 2.0` under POINT_SHADOW_ATLAS; divide by `tile_px`.
         let normal_offset = ((*light).shadow_normal_bias / raw_tile_px) * distance_to_light * surface_normal.xyz;
-        let depth_offset = (*light).shadow_depth_bias * normalize(surface_to_light.xyz);
+        // Depth bias: the light's own (meters) plus, in texels of this tile at the receiver's
+        // distance, a constant and a receiver slope term (tan of the angle to the light times the
+        // texels one lookup spans: half a texel plus the PCF radius), capped. The texel's world
+        // size grows with distance, so the bias keeps its size in texels on every tier (F4's
+        // 128..1024) instead of a fixed 8 cm that hides contact shadows on large tiles.
+        let light_dir = normalize(surface_to_light.xyz);
+        let texel_ws = 2.0 * tile_tan * distance_to_light / raw_tile_px;
+        let n_dot_l = clamp(dot(surface_normal.xyz, light_dir), 1e-3, 1.0);
+        let tan_theta = sqrt(max(1.0 - n_dot_l * n_dot_l, 0.0)) / n_dot_l;
+        let slope_texels = min(texel_bias.y * tan_theta * (0.5 + pcf_radius_px), texel_bias.z);
+        let depth_offset = ((*light).shadow_depth_bias + (texel_bias.x + slope_texels) * texel_ws) * light_dir;
         let offset_position = frag_position.xyz + normal_offset + depth_offset;
         let frag_ls = offset_position.xyz - (*light).position_radius.xyz;
         let abs_position_ls = abs(frag_ls);

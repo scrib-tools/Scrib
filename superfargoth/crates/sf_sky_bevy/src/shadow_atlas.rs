@@ -64,6 +64,11 @@ pub(crate) fn add(app: &mut App) {
     bind(app, &policy::MAX_LAMPS, |a, v| a.config.max_lamps = v);
     bind(app, &policy::HANDOVER_SPARES, |a, v| a.config.handover_spares = v);
     bind(app, &policy::SOFT_PCF_RADIUS, |a, v| a.config.soft_pcf_radius = v);
+    bind(app, &policy::TEXEL_BIAS, |a, v| a.config.texel_bias = v);
+    bind(app, &policy::DEPTH_BIAS_TEXELS, |a, v| a.config.depth_bias_texels = v);
+    bind(app, &policy::SLOPE_BIAS, |a, v| a.config.slope_bias = v);
+    bind(app, &policy::SLOPE_BIAS_MAX_TEXELS, |a, v| a.config.slope_bias_max_texels = v);
+    bind(app, &policy::NEAR_M, |a, v| a.config.near_m = v);
     let _contact = app
         .add_tunable(&policy::CONTACT_MAX)
         .bind_resource(|b: &mut PointShadowBudget, v| b.contact_max = v as usize);
@@ -110,6 +115,9 @@ fn sync_atlas_render_config(
         // Each tile's radius is `soft_pcf_radius` scaled by its size over this (F4); 0: as is.
         pcf_ref_tile_px: if atlas.config.screen_tiers { atlas.config.pcf_ref_tile_px } else { 0 },
         max_lamps: atlas.config.max_lamps + atlas.config.handover_spares,
+        depth_bias_texels: atlas.config.tile_bias().0,
+        slope_bias: atlas.config.tile_bias().1,
+        slope_bias_max_texels: atlas.config.tile_bias().2,
     };
     render_cfg.set_if_neq(desired);
 }

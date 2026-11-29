@@ -25,6 +25,12 @@
 //! sliding block 17 m from camera `movers`, in the second sun cascade the far-cascade hold keeps,
 //! clock held; its A/B switches `shadow.sun.hold.movers` (movers redraw their held cascade, or step at
 //! the hold's every-4th-frame rate).
+//!
+//! The contact corner (shadow fix F8, scene `level-shadow-lab-contact`, SH-43): small things on a
+//! table beside a placed candle and a standing figure's feet under a third street light, clock held,
+//! no lantern keys; its A/B switches `shadow.lamp.bias.texel` (bias in texels of the lamp's tile, a
+//! 5 cm near plane and the lamp's own model out of its shadow, or the old 8 cm bias and 25 cm near
+//! plane).
 
 use bevy::prelude::*;
 use mw_assets::lights::CarriedLight;
@@ -47,7 +53,7 @@ const BLOCK_SLIDE_M: f32 = 1.5; // tunables: const (fixture: the test scene's mo
 const BLOCK_PERIOD_S: f32 = 6.0; // tunables: const (fixture: the test scene's mover)
 
 /// The cameras whose scene holds still (F6): the clock stays paused and the lantern keys are off.
-const STILL_CAMERAS: [&str; 2] = ["kernel", "movers"];
+const STILL_CAMERAS: [&str; 3] = ["kernel", "movers", "contact"];
 
 /// Adds the lab's systems for the scene that opened it at `camera`.
 pub fn add(app: &mut App, camera: &str) {
@@ -292,7 +298,7 @@ mod tests {
     #[test]
     fn the_cage_corner_and_its_scene_switch_the_screen_tiers_live() {
         let level = level();
-        assert_eq!(level.placed.iter().filter(|p| p.id == "light_de_streetlight_01").count(), 2, "lantern and cage lights");
+        assert_eq!(level.placed.iter().filter(|p| p.id == "light_de_streetlight_01").count(), 3, "lantern, cage and contact lights");
         for name in ["cage-wall", "cage-bar-v-0", "cage-bar-v-12", "cage-bar-h-6"] {
             assert!(level.objects.iter().any(|o| o.name.as_deref() == Some(name)), "{name}");
         }
@@ -414,6 +420,46 @@ mod tests {
         app.world_mut().write_message(SetTunable::new("shadow.sun.hold.movers", "false", SetBy::Console));
         app.update();
         assert!(!app.world().resource::<sf_sky_bevy::SunCascadeHold>().0.movers, "arm B: the old hold");
+    }
+
+    /// SH-43 is reachable (F8): the contact corner (a table with small things, a candle within
+    /// 0.25 m of the cup and the book, a figure's feet, a street light over them, the camera), the
+    /// scene that opens it at night with the bias A/B and the clock held, and that tunable switching
+    /// the atlas tiles' texel bias live.
+    #[test]
+    fn the_contact_corner_and_its_scene_switch_the_lamp_bias_live() {
+        let level = level();
+        let candle = level.placed.iter().find(|p| p.id == "light_com_candle_01").expect("the placed candle");
+        assert!(level.placed.iter().any(|p| p.id == "light_de_streetlight_01" && (p.at.z - 58.3).abs() < 0.5), "the contact street light");
+        let object = |name: &str| level.objects.iter().find(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{name}"));
+        for name in ["contact-cup", "contact-book"] {
+            let d = (object(name).at - candle.at).length();
+            assert!(d < 0.3, "{name} {d} m from the candle: inside the old 25 cm near plane's reach");
+        }
+        for name in ["contact-table", "contact-bottle", "contact-plate", "contact-foot-l", "contact-foot-r"] {
+            let _ = object(name);
+        }
+        let camera = level.cameras.iter().find(|c| c.name == "contact").expect("camera contact");
+        assert!((camera.eye - object("contact-table").at).length() < 3.0, "the camera within 3 m of the table");
+
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-contact\"").expect("scene level-shadow-lab-contact");
+        let entry = &registry[start..start + registry[start..].find("
+        ),").expect("entry end")];
+        for needle in ["level: \"shadow-lab\"", "camera: \"contact\"", "hour: 22.0", "\"--weather\", \"clear\"", "set: \"shadow.lamp.bias.texel\"", "\"SH-43\""] {
+            assert!(entry.contains(needle), "level-shadow-lab-contact lacks {needle}");
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin, sf_sky_bevy::PointShadowPlugin));
+        add(&mut app, "contact");
+        assert!(!app.world().contains_resource::<Lantern>(), "clock held, no lantern keys");
+        app.update();
+        let depth = |app: &App| app.world().resource::<bevy::pbr::PointShadowAtlasConfig>().depth_bias_texels;
+        assert!(depth(&app) > 0.0, "arm A: the tiles carry a texel bias");
+        app.world_mut().write_message(SetTunable::new("shadow.lamp.bias.texel", "false", SetBy::Console));
+        app.update();
+        assert!(depth(&app).abs() < f32::EPSILON, "arm B: the light's own meter bias only");
     }
 
     /// The lantern mover takes the lantern corner's light (the smaller z), not the cage's.

@@ -941,3 +941,35 @@ fn lamp_tiles_follow_the_lamps_size_on_screen() {
     room.run(300);
     assert_eq!(tile_px(&room), Some(256), "154 px at 35 m (1080 px fallback, cot 1): the 256 tier");
 }
+
+/// BG-79 (F8): under `shadow.lamp.bias.texel` a lamp's own model (its [`crate::LampFixture`])
+/// casts nothing into its shadow and the light takes `shadow.lamp.near_m` with no meter bias; the
+/// switch off re-admits the lamp with its spawn values and the fixture back in its lists.
+#[test]
+fn a_lamps_own_fixture_stays_out_of_its_shadow_and_the_bias_switch_readmits_it() {
+    let set = |room: &mut Room, on: bool| {
+        let mut tunables = room.app.world_mut().resource_mut::<Tunables>();
+        let id = tunables.id_of(&sf_sky::shadow_atlas::TEXEL_BIAS).expect("registered");
+        tunables.set(id.untyped(), on.to_value()).expect("a bool");
+    };
+    let mut room = atlas_room();
+    let spawn = (room.light().shadow_depth_bias, room.light().shadow_map_near_z);
+    let fixture = room.app.world_mut().spawn(GlobalTransform::from_xyz(2.0, 0.0, 0.0)).id();
+    let cage = caster(&mut room.app, Vec3::new(2.0, 0.0, 0.0));
+    room.app.world_mut().entity_mut(cage).insert(ChildOf(fixture));
+    room.app.world_mut().entity_mut(room.lamp).insert(crate::LampFixture(fixture));
+    room.run(12);
+    assert!(room.ready(), "captured");
+    assert!(room.list(0).contains(&room.statics[0]) && !room.list(0).contains(&cage), "+X: the static, not its own cage: {:?}", room.list(0));
+    let near = sf_sky::shadow_atlas::NEAR_M.default_value();
+    assert_eq!((room.light().shadow_depth_bias, room.light().shadow_map_near_z), (0.0, near), "texel bias: no meter bias, the low near plane");
+
+    set(&mut room, false);
+    room.run(12);
+    assert_eq!((room.light().shadow_depth_bias, room.light().shadow_map_near_z), spawn, "off: the spawn values");
+    assert!(room.ready() && room.list(0).contains(&cage), "re-admitted (a fresh scan) with its cage casting: {:?}", room.list(0));
+
+    set(&mut room, true);
+    room.run(12);
+    assert!(room.ready() && !room.list(0).contains(&cage), "on again: the cage out again");
+}

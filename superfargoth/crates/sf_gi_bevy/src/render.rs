@@ -185,6 +185,9 @@ fn extract(
     traced: Res<GiTraced>,
     mut commands: Commands,
     points: LightQuery<PointLight>,
+    // The near plane a lamp spawned with: shadow fix F8 lowers the shadow map's (the lamp's own
+    // model is left out of its shadow views there) but the probe rays still see the fixture.
+    spawn_near: Extract<Query<&'static sf_sky_bevy::SpawnShadowBias>>,
     spots: LightQuery<SpotLight>,
     suns: LightQuery<DirectionalLight>,
     mut tracker: ResMut<GiLightTracker>,
@@ -235,7 +238,8 @@ fn extract(
             continue;
         }
         let position = transform.translation();
-        let mut l = GiLight::point(position, linear(light.color), light.intensity, light.range, light.shadow_map_near_z);
+        let near = spawn_near.get(entity).map_or(light.shadow_map_near_z, |s| s.near_m);
+        let mut l = GiLight::point(position, linear(light.color), light.intensity, light.range, near);
         l.changed = tracker.observe(entity, position, light.intensity, light.range);
         lights.push(l);
     }

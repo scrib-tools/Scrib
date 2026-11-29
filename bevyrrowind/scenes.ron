@@ -1071,6 +1071,17 @@
             ab: (set: "shadow.lamp.atlas.screen_tiers", a: (value: "true", label: "screen tiers"), b: (value: "false", label: "old distance tiers")),
         ),
         (
+            name: "level-shadow-lab-contact",
+            level: "shadow-lab",
+            camera: "contact",
+            hour: 22.0,
+            description: "Lamp-bias corner of the shadow lab (shadow fix F8, BG-79): a table with a cup, a book, a bottle and a thin plate beside a candle, and a standing figure's feet, under a street light at night, the camera 2.4 m away; Tab switches the lamp shadow bias live (texel bias + 5 cm near plane, or the old 8 cm bias + 25 cm near plane)",
+            look_for: "where each thing meets the table or the ground: texel bias (A) the shadows touch the cup, the book, the bottle, the plate's rim and the feet, and the cup and book next to the candle cast at all; old bias (B) a lit gap under each, the plate casts almost nothing, the cup and book by the candle cast no candle shadow; A must show no speckled or striped self-shadowing on the table top, the wall of the bottle or the ground",
+            flags: ["--weather", "clear"],
+            checks: ["SH-43"],
+            ab: (set: "shadow.lamp.bias.texel", a: (value: "true", label: "texel bias"), b: (value: "false", label: "old 8 cm bias")),
+        ),
+        (
             name: "level-shadow-lab-kernel",
             level: "shadow-lab",
             camera: "kernel",

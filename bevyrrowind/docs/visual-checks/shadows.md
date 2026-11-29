@@ -348,7 +348,7 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Questions: (1) While carried or swaying, do the shadows follow the lantern (never left at the old place)? (2) A: when it is
   put down, does the shadow stay on with no fade-out or flicker? (3) B: does it fade out and back in about a second after the
   lantern stops (the old behaviour reproduced)?
-- Status: **awaiting owner**.
+- Status: **owner FAIL 2026-11-29** (worktree exe 3022cf7f, owner options sg.shadows medium): the standing lantern cast no shadow until carried (B key); no difference between Tab A and B. Owner: the original bug showed in rooms with many objects (Seyda Neen Census and Excise Office).
 
 ### SH-37: Streamed scenery in lamp shadows, lamp shadows ready behind the door fade (BG-72, BG-73, ROADMAP 1.38 F3, built 2026-11-29, on)
 - Built: a cell commit, stream-out or placement promotion recaptures the lamp shadow faces its box meets
@@ -387,7 +387,7 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Look at: the box and post shadows on the ground beside the camera.
 - Questions: (1) A: are the shadow edges next to the camera clean, with no visible blocks? (2) Is B visibly blockier
   than A? (3) Walking 10-15 m away in A, is the step into the second cascade not distracting?
-- Status: **awaiting owner**.
+- Status: **owner FAIL 2026-11-29** (worktree exe 3022cf7f, --quality high): A (λ 0.92) "a bit worse than B, especially from afar"; no seam or jump. Revert High/Ultra to the old split; a finer near cascade must not coarsen cascade 1.
 
 ### SH-40: Sun shadow edges hold still under DLSS (BG-77, ROADMAP 1.38 F6, built 2026-11-29, on)
 - Built: under DLSS the shadow filter no longer re-rolls its taps every frame. The sun's soft shadows turn their taps
@@ -420,4 +420,16 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Look at: the shadows of the arm and the block on the ground, camera still.
 - Questions: (1) A: do both shadows move smoothly with their objects? (2) B: do they visibly judder or lag behind?
   (3) A: do the still shadows around them (post, near cluster) stay unchanged?
+- Status: **awaiting owner**.
+
+### SH-43: Small things keep their lamp contact shadows (BG-79, ROADMAP 1.38 F8, built 2026-11-29, on)
+- Built: lamp shadows bias by the size of a texel of the lamp's own tile instead of a fixed 8 cm, the near plane is 5 cm
+  instead of 25 cm, and the lamp's own model casts nothing into its own shadow (`shadow.lamp.bias.texel`, on; off = old).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-contact` (synthetic `levels/shadow-lab.ron`, camera
+  `contact`, 22:00, `--weather clear`, High; clock held). A table with a cup, a book, a bottle and a thin plate beside a
+  candle, and a standing figure, under a street light. Tab: A "texel bias" / B "old 8 cm bias".
+- Look at: where each thing meets the table top or the ground (cup, book, bottle, plate rim, the figure's feet).
+- Questions: (1) A: do the shadows touch the objects and feet, with no lit gap? (2) A: do the cup and book next to the
+  candle cast a candle shadow, and B not? (3) A: are the table top, the bottle and the ground free of speckles or stripes?
+  (4) A: does the street light's lantern or the candle throw no stripes of its own model?
 - Status: **awaiting owner**.
