@@ -1,217 +1,170 @@
-# Local light shadows: one atlas, one rule (spec, 2026-11-29)
+# Local light shadows: one atlas, one rule (spec v2, 2026-11-29)
 
-**Status: spec, not built (owner go for the spec 2026-11-29).** This replaces the five overlapping lamp-shadow mechanisms
-with one. The sun is out of scope: it keeps its cascades ([shadows.md](shadows.md)). ROADMAP 1.4, hard problem H2.
-Verdict and evidence: [`docs/reviews/shadow-architecture-2026-11-29.html`](../../../docs/reviews/shadow-architecture-2026-11-29.html).
-Research: [shadows-literature-2026-11-29.md](../research/shadows-literature-2026-11-29.md),
+**Status: spec, building (owner go 2026-11-29).** Replaces the five overlapping lamp-shadow mechanisms with one. The sun
+keeps its cascades ([shadows.md](shadows.md)). ROADMAP 1.4, hard problem H2. v1 of this spec (same day) and the two
+reviews of it: [archive/local-shadows-v1-2026-11-29.md](archive/local-shadows-v1-2026-11-29.md). Evidence:
+`docs/reviews/shadow-architecture-2026-11-29.html`; research
+[shadows-literature-2026-11-29.md](../research/shadows-literature-2026-11-29.md),
 [shadows-ecosystem-2026-11-29.md](../research/shadows-ecosystem-2026-11-29.md).
 
 <!-- agent-summary -->
-> **Agent summary.** Every shadowed point or spot light goes through the 2D atlas (CW-13b). Each face has a static layer
-> (static casters, rendered once) and, only while a mover is inside it, a live layer (static plus movers). One cache rule per face
-> (§3.3) replaces the lamp cache's settle timers, votes and hand-overs. A render that missed a caster that wasn't ready
-> stays dirty (§3.4, the SH-36 class). Allocation keeps the buddy atlas and adds owner hysteresis plus a fallback chain
-> that never goes dark (§3.5). Deleted: the stock cube path patches, the CW-4 cube cache and the CW-13a batched pass (§4).
-> Octahedral tiles are a later opt-in storage arm (§3.7). Slices L0-L5 (§6).
+> **Agent summary.** Every shadowed point light draws through the 2D atlas. Each face keeps a record of what it last
+> drew (a key: light pose, tile, hash of the casters drawn). **One rule:** a face is redrawn when what it would draw now
+> differs from what it last drew; until the new draw lands, it shows the last one. **One queue:** stale faces are drawn
+> in order of `importance × frames waited`, within one draw budget per frame. Static casters (world geometry) go in a
+> static layer; everything else is dynamic and drawn over a copy of it. No timers, votes, hand-overs or mover classes.
+> Pure core `sf_sky::local_shadows`, host `sf_sky_bevy::local_shadows`, render side the existing vendored atlas.
 <!-- /agent-summary -->
 
-## 1. Problem
+## 1. Why a rebuild
 
-The audit (`docs/reviews/shadow-audit-2026-11-29.html` §1) found five mechanisms for lamp shadows, each with its own
-invalidation rules:
+The 2026-11-29 audit found five lamp-shadow mechanisms (stock cube path with 78 patch markers in the vendored
+`light.rs`, the CW-4 cube cache, the CW-13a batched pass, the CW-13b atlas with its lamp cache, a dead crate), ~12,000
+lines, 15 `shadow.lamp.cache.*` tunables (mostly timers), and every recent bug sitting in the seams: SH-33 flashing,
+SH-36 (a standing lantern casts nothing until picked up), F2's put-down hand-over, F8. Each fix added a rule; the rules
+interact. The atlas render side is sound and stays; the main-world policy on top of it is replaced, not patched.
 
-1. stock Bevy cube shadows with our patches in `vendor/bevy_pbr/src/render/light.rs` (78 patch markers): per-face
-   caster hashing, an LRU of 1 light per frame, a moved-light vote, out-of-view skip, face cull;
-2. the CW-4 cube cache `point_shadow_cache.rs` (818 lines, off by default);
-3. the CW-13a batched pass (off by default);
-4. the CW-13b 2D static and live atlas `vendor/bevy_pbr/src/render/point_shadow_atlas.rs` (on by default), with its policy in
-   `sf_sky/src/shadow_atlas/` and the lamp cache `sf_sky_bevy/src/lamp_cache.rs` + `sf_sky/src/lamp_cache*` (~4,200
-   lines);
-5. `sf_shadow_cache_bevy` (dead; deleted on `wt/shadows`, c2c4ee9b).
+**Goal:** one path, one rule, one queue, one budget. Every lamp that has a shadow today keeps it. The whole policy fits
+in the summary above. **Not goals:** fewer shadowed lamps, shorter reach (owner 2026-11-05), "nearest N lamps redrawn
+every frame" (owner 2026-11-29), any sun change, spot lights (none cast shadows today; §7).
 
-The symptoms sit in the seams between them. The owner's failed check SH-36 (2026-11-29) is one: a standing lantern
-casts no shadow until it is picked up. The lamp cache carries 15 `shadow.lamp.cache.*` tunables, mostly timers
-(`settle_time_s`, `recapture_interval_s`, `mover_linger_s`, `settle_handover`). Each timer guesses at a state that a rule
-could know exactly.
-
-**Goal:** one path, one cache rule, one allocator and one budget. Every lamp that has a shadow today keeps it.
-
-**Not goals.** No fewer shadowed lamps and no shorter reach (owner 2026-11-05: lit towns beat correct darkening). No
-"nearest 4 lamps, redrawn every frame" design (owner 2026-11-29). No change to the sun.
+**Success test (L4):** one lamp-shadow path; ≤ 6 `shadow.lamp.*` policy tunables (bias and filter ones are look
+tunables and stay); the policy (core + host) ≤ 2,000 lines; no timer in the policy.
 
 ## 2. Reuse check and industry comparison
 
-**Bevy 0.20.** Each point-light cube face is a `RootNonCameraView` running the whole `Core3d` schedule, at about 0.35 ms
-per face ([shadows.md](shadows.md) "Why a face view costs ~0.35 ms"). Redrawing 8 lamps every frame without a cache
-measured 11.4 vs 6.9 ms (lab) and 15.0 vs 9.0 ms (census) on 2026-10-21 (`docs/ledger/shadows.md:44`). So in Bevy, the
-cache is what keeps lamp shadows affordable. Upstream has no fix coming: the only caching PR, #26161 (with its prerequisite
-#26149), was closed unmerged on 2026-10-30, and no atlas or virtual-shadow-map work is open (ecosystem doc §2). Our atlas
-already avoids per-face views: it records every draw in one command encoder with zero `RootNonCameraView`s
-(`point_shadow_atlas.rs:1-20`). It is our own vendored patch, so we keep and simplify it.
+**Bevy 0.20** gives each cube face a `RootNonCameraView` with the whole `Core3d` schedule (~0.35 ms a face); redrawing 8
+lamps every frame measured 11.4 vs 6.9 ms against a cache (`docs/ledger/shadows.md` 2026-10-21). Upstream's only caching
+PR (#26161) closed unmerged on 2026-10-30. Our vendored atlas (`vendor/bevy_pbr/src/render/point_shadow_atlas.rs`)
+already draws every face in one encoder with no per-face views. **Crates:** none for Bevy 0.20 (ecosystem doc §3);
+`DynamicLighting-Bevy` (MIT/Apache, `96b47fc`) is the reference for completeness feedback.
 
-**Crates.** None provide this for Bevy 0.20 (ecosystem doc §3). `nippongun/DynamicLighting-Bevy` (MIT/Apache-2.0, commit
-`96b47fc`, `src/realtime_shadows/`) is a reference, not a dependency: it brings its own light and material system and uses
-VSM filtering. We take three things from it: one driver for every shadow view, a dirty test per face against old and new
-caster bounds, and completeness feedback (ecosystem doc §4.2).
-
-**Policy source: Makepad** `libs/render/src/local_shadows.rs` (MIT, commit `dfe8373`, read 2026-11-29):
-- Tile size comes from importance: brightness times radius over distance, rounded to the nearest power of two (`:380-407`).
-- A light keeps its tile until its ideal size is ¾ octave away (`:385-388`).
-- The light that held a slot last frame gets a ranking bonus of `OWNER_BONUS = 1.5` (`:141-143`).
-- Allocation runs in rank order, and a light that doesn't fit gets the next smaller tile, then no shadow at all, never a dark
-  one (`:3-13`).
-- A face re-renders only when its light moved, its tile moved, the static set changed, or a mover is (or was) inside it
-  (`:14-16`, `plan_cache` `:676-735`).
-- Movers are identified by a hash of their geometry plus their exact transform, so a parked mover keeps the face cached.
-  Skinned and morphed movers are always "live", and their bounds are padded by half their size plus 1 m (`:193-220`).
-- Makepad has no static/dynamic layer split: a face with a mover inside re-renders everything.
-
-**Industry comparison.**
-
-| Who | Local-light shadows | Matches this spec |
+| Who | Local-light shadows | Here |
 |---|---|---|
-| HypeHype, SIGGRAPH 2025 (notes pp. 29-30) | Persistent 16-bit atlas, square power-of-two slots, sized by distance. Spots projected, omni octahedral: a cube is rendered to a temp depth buffer, then on copy it is linearised, biased, given a 2 px border and mapped to octahedral space. Static maps (static geometry) update only on a light transform or resolution change. Dynamic maps update constantly. A priority queue spreads updates across frames. | All of it; octahedral is §3.7 |
-| Doom 2016 / Eternal (literature doc §1) | One atlas. The static part is cached and movers are drawn over a copy. A light that moves redraws its whole map. Slot size by importance and screen area. | Static + live layers, §3.3 |
-| Hitman WoA (2026 frame analysis) | One atlas for the sun and lights. Many lights render once at load. About 8 maps per frame. | §3.6 budget |
-| Bo Li, WB Montreal, SIGGRAPH 2019 | Static cache plus a per-texel dynamic mask. 2,507 lights in 0.84 ms on a base PS4. | Static layer reuse |
-| RDR2 (third-party capture) | Tiered arrays. Static lights use baked cubemaps. Runtime maps only near the player. | Static once, live near |
-| Unity HDRP / UE cached shadows | Mixed cached shadows: static depth cached, dynamic casters on top | Static + live layers |
-| UE5 Virtual Shadow Maps | Pages cached per light. Epic: likely a poor fit without Nanite. MegaLights keeps VSMs to the sun. | Rejected (literature doc §1) |
+| HypeHype, SIGGRAPH 2025 (notes pp. 29-30) | Persistent atlas, power-of-two slots by distance; static maps update only on light move or resolution change; dynamic maps constantly; one priority queue spreads updates over frames | All of it (§3.2, §3.4) |
+| Doom 2016 / Eternal (literature doc §1) | One atlas; cached static part, movers drawn over a copy; a moving light redraws its map | Static + dynamic layers (§3.1) |
+| Makepad `local_shadows.rs` (MIT, `dfe8373`) | Re-render only when light, tile, static set or movers changed; movers keyed by geometry + transform; rank with owner bonus; smaller tile, then no shadow, never dark | The key rule (§3.2), allocation (§3.5) |
+| Unity HDRP / UE cached shadows | Static depth cached, dynamic casters on top | §3.1 |
+| UE5 VSM | Per-page cache; Epic: poor fit without Nanite | Rejected (literature doc §1) |
 
 ## 3. Design
 
-### 3.1 One path
+### 3.1 Casters and layers
 
-Every shadow-casting point or spot light is drawn by the atlas. For those lights, Bevy's own `PointLight` /
-`SpotLight` shadows stay off, so Bevy creates no cube views for them and the stock cube array keeps its 1×1×6 dummy. The
-stock path stays available, unpatched, for a game that runs with the atlas off. `drop_stale_light_views`
-(`sf_sky_bevy::shadow_budget`) goes once no shadowed lamp uses Bevy's views (§4).
+A caster is **static** if it is world geometry: a GPU instance batch, `NoCpuCulling`, or marked
+`LampShadowMobility::Static`. Everything else is **dynamic**: characters, props, doors, anything with a transform that
+can change. There is no class by observed motion. A parked dynamic caster costs nothing: its hash does not change, so
+its face is not redrawn. `NotLampShadowCaster` (grass) and hidden or other-layer meshes are never casters.
 
-### 3.2 Mobility, from the light's state, not from timers
+A light is **moving** if the game marks it (`CarriedLight`) or its position changed since last frame (1 mm, floating
+origin removed). Nothing guesses at rest: the frame a light holds still, it is still.
 
-- **Static light** (the default): its faces have a static layer, and a live layer only while a mover is inside the face.
-- **Moving light** (`CarriedLight`, or any light the game marks as moving, such as a scripted swinging lamp): it has no static
-  layer. Its faces are one live tile drawn with every caster in range, redrawn each frame within the budget (§3.6). Its tiles
-  come from the live atlas.
-- **Transitions are events.** Picking a light up marks it Moving. Dropping it makes it Static again once the game reports it
-  at rest (physics asleep, or, for a light without a body, no move for `shadow.lamp.rest_s`). Then its static layer is
-  captured once. A static light found moved (F2's detection by its own position) has its static layer re-captured. There is
-  no vote and no settle timer.
+Per face (6 for a point light; a face with no caster has no tile and shades lit):
+- **still light:** a *static layer* (static casters only) in the Static Atlas when the face has static casters, and a
+  *dynamic layer* (copy of the static layer, then the dynamic casters) in the Live Atlas when it has dynamic ones;
+- **moving light:** one *dynamic layer* with every caster, no copy.
 
-### 3.3 The one cache rule (per face)
+### 3.2 The one rule
 
-A face is the unit: one tile per face (a spot has 1, a point has up to 6; faces culled by `shadow.lamp.face_cull` have none).
+Each layer of each face carries a **key** of what it would draw now: the light position (still light) or pose (moving
+light), its tile rect, and a hash of its casters (entity, mesh, exact transform; a skinned or morphed caster adds the
+frame number, so it always differs; a batch adds its change generation, bumped by every `StaticCastersChanged` that
+meets the face). The dynamic layer's key also folds in its static layer's key.
 
-| Layer | Re-rendered when (any of) | Otherwise |
-|---|---|---|
-| Static (static casters only) | never rendered; light moved; light's tile changed (size or position); a `StaticCastersChanged` bound (old **or** new) intersects the face frustum; last render was incomplete (§3.4) | reused, at no cost |
-| Live (static depth + movers) | the hash of the movers inside the frustum changed since the last render; a skinned or morphed mover is inside now or was at the last render; the static layer was re-rendered | reused |
+**A layer is stale when its key differs from the key of its last draw.** That is the whole invalidation rule. It
+covers a moved light, a resized tile, a streamed-in cell, a door opening, a prop knocked over, an NPC walking, and a
+moving light, with no special case.
 
-- The face has no live layer when no mover is inside it. Shading then reads the static tile, and the live tile is released.
-- A mover is any caster that isn't static: today's `LampShadowMobility::Movable` casters (`lamp_cache.rs:601`) plus skinned
-  meshes. Its identity is its mesh asset plus its exact transform, so a parked mover keeps the face cached. Skinned movers use
-  padded bounds (Makepad's half size plus `shadow.lamp.mover_pad_m`).
-- Only casters that cast lamp shadows count: no `NotLampShadowCaster` (grass, F3), and not a light's own `LampFixture`
-  (F8).
-- `StaticCastersChanged` (`sf_world_bevy/src/casters.rs`, F3) has to carry the bounds of what changed, so only faces that
-  can see the change go dirty. Makepad dirties every face on any static change; ours is narrower.
+**What is shown:** each face samples the newest layer drawn for its current state; while a stale layer waits in the
+queue, the face keeps sampling its last draw (one or more frames stale, never an undrawn rect). A layer drawn this
+frame is shown this frame (the atlas draws before the main pass). A tile that changed size keeps its old rect, sampled,
+until the new one is drawn, then frees it.
 
-This rule replaces `settle_time_s`, `recapture_interval_s`, `mover_linger_s`, `settle_handover`, `handover_spares`,
-`animated_casters_move`, `mover_full_rate_m`, `mover_half_rate_m` and `mover_far_interval_frames`. The distance-based
-mover rate becomes a budget question (§3.6), not a cache question.
+### 3.3 Completeness
 
-### 3.4 Completeness
+A draw counts only if the render world confirms it: every pipeline ready and every listed caster prepared
+(`AtlasPointShadowReport::confirmed`, today for static draws; L2 adds dynamic draws). An unconfirmed draw leaves the
+layer's last key unchanged, so it is stale again and redrawn. A face whose casters are still loading therefore never
+keeps an empty depth. The budget's fade (`ShadowSlot`) rises only once every face of the light has a confirmed draw
+(`ShadowMapCached::ready`, as today).
 
-A face whose render skipped a caster that wasn't ready (pipeline still compiling, mesh or material not yet on the GPU)
-reports itself incomplete from the render world, and it stays dirty until a complete render. That is DynamicLighting-Bevy's
-`ShadowFeedback`, the same failure that sank PR #26161. Without it, a lamp captured in the same frame as its cell streams in
-keeps an empty static layer forever. That's the suspected cause of SH-36; L1's test proves or rules it out.
+### 3.4 The one queue and the budget
+
+Every frame, all stale layers are candidates. Priority = `ShadowSlot::importance` of the light × (1 + frames the layer
+has waited), and 0 for a face no camera sees (`point_shadow_faces_seen`; it waits, keeping its last draw). Candidates
+are drawn in priority order until `shadow.lamp.draws_per_frame` is spent. A layer's cost is the number of casters it
+draws (a batch counts 1, a copy counts 1). Waiting raises priority, so nothing starves; importance puts close, large
+lights first, so a carried torch and the faces around the player are drawn first.
+
+While the host's door fade is black (`LampCaptureWarmup`), the budget is unlimited, so an arrival's lamps are drawn
+behind the fade (Bethesda, OpenMW, UE level load). Counters are logged every 120 frames: draws by reason (new, light
+moved, tile, statics, dynamics, unconfirmed), queue length and oldest wait, atlas fill, downsized and unshadowed lights.
 
 ### 3.5 Allocation
 
-- Keep the buddy allocator (`sf_sky::shadow_atlas`) and the screen-size tiers (F4). Importance is brightness × screen
-  coverage, rounded to the nearest power of two.
-- Tile hysteresis: keep the current tile until the ideal is `shadow.lamp.atlas.tier_hysteresis` octaves away (Makepad: 0.75).
-  This replaces `resize_cooldown_s`.
-- Rank hysteresis: the light that held a slot last frame gets the `shadow.lamp.owner_bonus` multiplier (Makepad 1.5), so the
-  budget boundary doesn't flicker.
-- Allocation runs in rank order. A light that doesn't fit gets the next smaller tile; when the smallest doesn't fit either, it
-  is lit **without** a shadow, never dark. A light dimmed to nothing (a street lamp by day, `shadow.lamp.day_gate`) takes no
-  tiles.
+The budget (`shadow_budget.rs`) stays the one ranker: it picks the lights that hold a shadow (`shadow.lamp.count`,
+holder hysteresis, contrast and day gates) and fades them. The atlas follows its order:
+- tile size per light from screen size (`pick_tile_size`, F4 tiers, hysteresis `shadow.lamp.atlas.tier_hysteresis`);
+- new holders are allocated in importance order; one that doesn't fit gets the next smaller tile, down to the smallest;
+  if that fails too it holds no tile, and the budget keeps it unshadowed (its fade never rises), never dark;
+- a light leaving the budget frees its tiles; a dynamic layer whose face no longer has a dynamic caster frees its tile.
 
-### 3.6 Budget
+### 3.6 Bevy side
 
-Each frame:
+`sf_sky_bevy::local_shadows` (replaces `lamp_cache.rs` and the host half of `shadow_atlas.rs`):
+1. holders get `AtlasPointShadowMap` + `ShadowMapCached`, Bevy's own cube shadows off;
+2. per light a caster table per face: one full scan when it becomes a holder or moves, then only casters that were
+   added, removed, or changed transform, visibility or layers (the scan code of today's `lamp_cache.rs` `Casters`);
+3. per face: keys (§3.2), call the core, write the component (rects, draw masks) and the face's caster lists
+   (`CubemapVisibleEntities`: static casters for a static draw, dynamic ones for a dynamic draw, all for a moving light);
+4. feedback from `PointShadowAtlasFeedback` into the core.
 
-1. live faces of Moving lights and faces with movers inside, in rank order, up to `shadow.lamp.cache.max_mover_faces_per_frame`.
-   A face past the cap keeps its previous live content (one frame stale);
-2. static captures from a priority queue (never captured first, then rank), up to
-   `shadow.lamp.cache.capture_faces_per_frame`.
-
-Hitman renders about 8 maps a frame, and HypeHype spreads its updates the same way. Counters are logged every 120 frames
-(Makepad does the same): faces rendered by reason, atlas fill per tier, downsized lights, unshadowed fallbacks, incomplete
-renders, queue length.
-
-### 3.7 Storage: six face tiles now, octahedral later (opt-in arm)
-
-L1-L4 keep six square tiles per point light, as built. L5 adds an octahedral arm, following HypeHype (notes p. 30):
-- Render the cube faces into a temporary depth target. Then one conversion pass writes **one** square tile per light: linear
-  16-bit depth, bias applied, and a 2 px border for PCF. Render cost is unchanged (still 6 face renders).
-- The gains are storage and shading: one tile per light (simpler allocation, half the bytes at 16 bits), one lookup when
-  shading with no cube-face pick, and filtering that is continuous across the fold edges.
-- The live layer becomes `min(static depth, mover depth)` at conversion, so movers render into a cleared temp target, with no
-  static-to-live depth copy first.
-- It goes behind `shadow.lamp.atlas.octahedral`, shown to the owner as one test scene with a live toggle.
+The render side (`point_shadow_atlas.rs`) is kept as is, plus dynamic-draw confirmation (§3.3).
 
 ## 4. Deleted (L4)
 
-- The stock cube path's shadow patches in `vendor/bevy_pbr/src/render/light.rs`: per-face caster hashing, the 1-light LRU,
-  the moved-light vote, the out-of-view skip, face cull on cube views. Revert to stock Bevy, plus only the hooks the atlas
-  needs.
-- The CW-4 cube cache (`point_shadow_cache.rs`) and its spec's build half
-  ([lamp-shadow-cache.md](lamp-shadow-cache.md) moves to `archive/`).
-- The CW-13a batched pass (`shadow.lamp.batched_pass`).
-- The lamp cache's timers and votes (§3.3); what remains of `lamp_cache.rs` is admission and the per-face plan.
-- `drop_stale_light_views`, once nothing shadowed uses Bevy's cube views (keep it if a test shows leaks remain).
-- Superseded tunables are removed, not left as dead switches. Each deletion is tagged `dead/<name>`.
+The stock cube path's shadow patches in the vendored `light.rs` (per-face hashing, 1-light LRU, moved vote,
+out-of-view skip, cube face cull), the CW-4 cube cache (`point_shadow_cache.rs`, spec `lamp-shadow-cache.md` to
+`archive/`), the CW-13a batched pass, `sf_sky::lamp_cache`, `sf_sky_bevy::lamp_cache`, `ShadowAtlasManager` (settle,
+hand-over, retiring and spare logic; `BuddyAtlas` and `pick_tile_size` stay), `drop_stale_light_views` once nothing
+shadowed uses cube views. Tunables removed with them. Each deletion tagged `dead/<name>`. The stock path stays
+available, unpatched, for a game that runs with the atlas off.
 
-**Kept from the `wt/shadows` pass (F1-F8):** F2 move detection by position, F3 `StaticCastersChanged` and grass
-`NotLampShadowCaster`, F4 screen-size tiers and the 1024 tier, F8 texel-scaled bias and `LampFixture`. F1, F5, F6 and F7 are
-sun-side and untouched here. The F3 door-fade hold is rechecked in L3: with completeness (§3.4) it may be redundant.
-
-## 5. Tunables (new or changed)
+## 5. Tunables
 
 | Name | Unit | Range | Default | Source |
 |---|---|---|---|---|
-| `shadow.lamp.owner_bonus` | factor | 1.0-3.0 | 1.5 | Makepad `OWNER_BONUS` |
-| `shadow.lamp.atlas.tier_hysteresis` (kept, re-meant) | octaves | 0.0-1.0 | 0.75 | Makepad `desired_tile` |
-| `shadow.lamp.mover_pad_m` | m | 0-3 | 1.0 | Makepad `mover_box` |
-| `shadow.lamp.rest_s` | s | 0.1-5 | 1.0 | Guess |
-| `shadow.lamp.atlas.octahedral` (L5) | bool | | false | HypeHype |
-| `shadow.lamp.cache.max_mover_faces_per_frame`, `capture_faces_per_frame` (kept) | faces | | as built | as built |
+| `shadow.lamp.v2` (until L4) | bool | | off, on after L3 | switch: v1 lamp cache vs this |
+| `shadow.lamp.draws_per_frame` | casters drawn | 16-4096 | 256 | Guess; Hitman ~8 maps/frame, calibrated by L0 counters |
+| `shadow.lamp.atlas.tier_hysteresis` (kept) | octaves | 0-1 | as built | Makepad `desired_tile` |
+| `shadow.lamp.atlas.static_size`, `.live_size`, `.max_tile_px` (kept) | px | | as built | preset data |
 
 ## 6. Slices (one agent carries them in order; test + clippy + commit each)
 
-- **L0 Instrument.** Counters (§3.6) and a GPU timer around the atlas pass, as a log line. Headless test: counters over the
-  lab level. Gives the "before" numbers.
-- **L1 Cache rule + completeness.** A pure `sf_sky` face planner (Bevy-free): inputs are the face, light pose, tile, static
-  change bounds, mover set and last render's record; output is reuse or re-render (and why). Exact unit tests for every row of
-  §3.3. Completeness feedback from the atlas render. **SH-36 test first:** a headless test over the real lantern cell proves
-  the standing lantern gets a complete static layer within N frames of its cell loading. Today's timers stay compiled but
-  unused, behind `shadow.lamp.cache.v2` (default on once the test passes).
-- **L2 Mobility events.** Pick up / drop / rest transitions (§3.2); `CarriedLight` sets Moving. Tests: a lantern picked up,
-  carried, dropped and at rest ends with one static capture and no live tile.
-- **L3 Allocation.** Owner hysteresis, the fallback chain, the day gate taking no tiles. Tests: rank order under a full atlas,
-  no flicker at the boundary over a 60-frame walk fixture, a light that doesn't fit gets unshadowed and never dark.
-- **L4 Delete.** Everything in §4, with tags. Gate: the workspace test and clippy for the touched crates, plus
-  `tools/tunables-census.mjs --check` (the count only goes down).
-- **L5 Octahedral arm (opt-in).** §3.7, with one test scene and a live toggle, registered awaiting the owner.
+- **L1 Core.** `sf_sky::local_shadows` (Bevy-free): keys, per-face records, the stale rule, the queue, allocation over
+  `BuddyAtlas`, confirmations. Exact tests: each change in §3.2 makes exactly its layer stale; unconfirmed stays stale;
+  shown rect is never undrawn; a resized tile keeps the old rect until drawn; queue order and no starvation (a
+  low-importance face is drawn within a bounded number of frames under constant overload); allocation fallback.
+- **L2 Host.** `sf_sky_bevy::local_shadows` behind `shadow.lamp.v2`, dynamic-draw confirmation in the render patch.
+  Headless tests: a standing lantern in a loaded cell gets a confirmed static layer (SH-36); a lamp picked up, carried
+  and put down ends with one static draw and no dynamic tile; a parked prop draws once; a walking NPC redraws its faces.
+- **L3 Measure and check.** One `perf ab` of `shadow.lamp.v2` (lab + one town walk; target: lamp shadows within the
+  8.3 ms frame; expect ≤ v1 render ms, since parked props and still lamps no longer redraw), logged in
+  `docs/ledger/perf.md`; the lamp lab checks (SH-35..SH-38) re-registered for one owner batch with `shadow.lamp.v2` on a
+  live key. v2 on by default after both.
+- **L4 Delete.** §4, tags, `tools/tunables-census.mjs --check`, the success test in §1.
 
-The ms per preset are measured once after L4, as one `perf ab` of `shadow.lamp.cache.v2` (before vs after) in the lab and
-in one town walk, logged in `docs/ledger/perf.md`. The measurement doesn't choose the design. Visual checks: the existing
-lamp lab scenes (SH-35..SH-43) are re-run once after L3, batched.
+## 7. Open, not in this rebuild
 
-## 7. Co-op
+- **Spot lights** have no shadow path today (atlas and lamp cache handle `PointLight` only); a spot is one face, added
+  after L4 if a game needs it.
+- **Unshadowed reach** (`ShadowReach::unshadowed`, shorter than the shadowed reach so a lamp without a map doesn't light
+  through walls) is the budget's, unchanged here; with the atlas nearly every holder has a map.
+- **F8** (texel bias, `LampFixture`) stays as built behind `shadow.lamp.bias.texel` (off after SH-43); the host honours
+  the fixture exclusion only when that switch is on.
+- **Octahedral tiles** (HypeHype) are a wishlist item: live atlas use peaked at 26 %, so storage is not a constraint.
 
-Presentation only: shadows never feed gameplay. Each client runs its own atlas, and a remote player's carried lantern is
-just another Moving light.
+## 8. Co-op
+
+Presentation only: shadows never feed gameplay. Each client runs its own atlas; a remote player's torch is just another
+moving light.

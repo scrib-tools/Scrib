@@ -31,6 +31,7 @@ mod celestial;
 mod clock;
 mod curve;
 pub mod lamp_cache;
+pub mod local_shadows;
 mod night;
 pub mod shadow_atlas;
 mod sky;
