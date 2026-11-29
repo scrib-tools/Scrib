@@ -222,6 +222,21 @@ mod tests {
             .starts_with("t: scene \"x\": ab: arm A of far.impostor.depth_equal: "));
     }
 
+    /// WL-2: the water lab's scene opens the wet lab at noon in clear weather, starts on the `shore`
+    /// camera (the level's first) and names the Water Walking check.
+    #[test]
+    fn the_water_lab_scene_is_registered() {
+        let scenes = parse(BUILT_IN, "built-in").expect("scenes.ron parses");
+        let scene = find(&scenes, "level-water").expect("scene");
+        assert_eq!(scene.level.as_deref(), Some(mw_exterior_bevy::level::water_lab::LEVEL));
+        assert_eq!(scene.hour, Some(12.0));
+        assert!(scene.flags.windows(2).any(|f| f == ["--weather", "clear"]), "clear weather");
+        assert!(scene.checks.iter().any(|c| c == "WA-22"), "names its check");
+        let (_, level) = mw_exterior_bevy::level::find(mw_exterior_bevy::level::water_lab::LEVEL).expect("the lab loads");
+        assert!(level.water.is_some(), "the lab is wet");
+        assert_eq!(level.cameras[0].name, "shore");
+    }
+
     /// Flags after the scene name win, also over flags the scene sets itself.
     #[test]
     fn extra_flags_override_the_scene() {

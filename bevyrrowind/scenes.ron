@@ -1058,6 +1058,15 @@
             description: "Rock lab (rockgen RG-3, RG-4, RG-9b, RG-9c, RG-9d, RG-9e, RG-9f): sf_rockgen boulders of 21 classes (eroded block, platy, cobble, chipped; sharp talus, jagged, columnar, scoria, slab; typology frost_block, bomb, column_segment, beach_column, soft_block, ventifact, river_cobble, crust_plate; parameter classes tafoni, bedded, entablature, spatter; one column each; N crease normals, Q edge snap; cameras eroded, sharp, sharp_near, typology, typology_near, tafoni, bedded, entablature, spatter) at power-law sizes 0.5-12 m on flat ground, 2 on and 2 at the toe of a 30 deg slope per class, triplanar PBR rock material from the mounted packs (cameras wide, small, big, slope, far, top; --rock-textures a,b)",
             look_for: "rock shapes read as natural boulders per class, no holes or spikes, sitting on the ground; X texture, Z class, R new seed, L LOD tint (LOD0 green, 1 yellow, 2 orange, 3 red: dithered switches), M wireframe, I info; console `set rockgen.boulder.<name> <v>` then R regenerates",
         ),
+        (
+            name: "level-water",
+            level: "water-lab",
+            hour: 12.0,
+            description: "Water lab (WL-2): one still pool at y 0 over a 4 m basin; dry deck (spawn, facing east), 13 deg wade ramp to 2 m, dock lip +0.42 east, a low roof over the water north (underside +1.0); N toggles Water Walking (cameras shore, under)",
+            look_for: "N then walk off the deck: you walk on the water; swim out, N: lifted onto the surface, but not under the roof; N again on the water: you drop in and swim; the bottom line says N: Water Walking ON|OFF",
+            flags: ["--weather", "clear"],
+            checks: ["WA-22"],
+        ),
         // ---- perception lab (levels/perception-lab.ron, AI47) ----
         (
             name: "level-perception",

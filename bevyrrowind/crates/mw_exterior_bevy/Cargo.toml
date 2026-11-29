@@ -55,6 +55,8 @@ sf_controller.workspace = true
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
 sf_diag_bevy.workspace = true
+# The water lab (`level:water-lab`, WL-2): key N lands or ends Water Walking on the player's sheet.
+sf_effects_bevy.workspace = true
 sf_gi_bevy.workspace = true
 # Groundcover in the exterior view (GC-2b3, `groundcover.rs`).
 sf_groundcover.workspace = true
@@ -80,6 +82,7 @@ sf_rockgen_bevy.workspace = true
 sf_save_bevy.workspace = true
 sf_scene_bevy.workspace = true
 sf_shadow_cache_bevy.workspace = true
+sf_stats_bevy.workspace = true
 # PCSS soft sun shadows (`QualityRender::soft_shadow_size`, shadows F5).
 sf_sky_bevy = { workspace = true, features = ["pcss"] }
 sf_terrain_bevy.workspace = true
@@ -107,6 +110,8 @@ toml.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# `level/water_lab` tests: the game's effect table.
+mw_effects.workspace = true
 # `nav_links.rs` tests: in-memory content and the real-install measurement.
 mw_install.workspace = true
 mw_records.workspace = true

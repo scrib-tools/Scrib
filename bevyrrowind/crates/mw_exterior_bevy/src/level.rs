@@ -37,6 +37,7 @@ pub mod actors;
 pub mod nav;
 pub mod rock_lab;
 pub mod texture_lab;
+pub mod water_lab;
 
 /// `view level:<name>`.
 pub const PREFIX: &str = "level:";
@@ -54,6 +55,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("texture-lab", include_str!("../../../levels/texture-lab.ron")),
     ("rock-lab", include_str!("../../../levels/rock-lab.ron")),
     ("perception-lab", include_str!("../../../levels/perception-lab.ron")),
+    ("water-lab", include_str!("../../../levels/water-lab.ron")),
 ];
 
 /// When `view level:` started: the load time is measured from here.
@@ -190,6 +192,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     if let Some(content) = setup.rock_lab.clone() {
         rock_lab::add(app, content);
+    }
+    if setup.level.name == water_lab::LEVEL {
+        water_lab::add(app);
     }
     app.insert_resource(WorldIndexSource(Arc::new(LevelIndex::new(&setup.worldspace, base, placements))))
         .insert_resource(ActiveLevel(setup))

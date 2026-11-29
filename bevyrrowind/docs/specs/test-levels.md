@@ -171,7 +171,7 @@ the level's `slope` object). Rocks generate on the async compute pool from the l
 the terrain's land-texture tiling). No colliders yet (RG-2). Keys: X texture, Z class, R new seed, L LOD tint, M wireframe,
 I info; `--rock-textures a,b,...` replaces the four defaults.
 
-## Water lab (WL-S, 2026-11-29; plumbing built WL-1, the lab WL-2 not yet)
+## Water lab (WL-S, 2026-11-29; built WL-1, WL-2)
 
 The swimming lab (owner 2026-11-29: a test scene is a minimal synthetic level, CONTRIBUTING "Tests and visual checks"):
 Water Walking (WW-3), wading (WD-2) and later swim checks get one still pool with nothing else on screen.
@@ -231,3 +231,11 @@ the doors' map stays untouched; the CPU pool is bottomless and covers the whole 
 `level::water_worldspace` and `level::water_worldspaces` (borrows the doors' map for a dry level, a copy plus the
 level otherwise); `exterior.rs` reads it before `level::add` and hands the result to `water::add`. Tests: `sf_level`
 `water_parses_defaults_dry_and_is_checked`; `mw_exterior_bevy` `a_wet_level_gets_a_pool`, `a_dry_level_stays_dry`.
+
+**As built (WL-2, 2026-11-29).** `levels/water-lab.ron` (built in): water at 0; the deck spans the basin's full 30 m
+width (20 x 30, not 20 x 20, so no strip of water beside it), walls (-4 to +1.5) all round the 50 x 30 m level, the
+deck included; ramp `Ramp(width 6, rise 2.3, angle 12.952)` yaw 90 over a solid `ramp_base`; dock, roof, cameras
+`shore`/`under` as specified. `mw_exterior_bevy` `level::water_lab` (`level::add` adds it by name; no app hook needed):
+N lands/ends the `water_lab` source on the player's sheet, the overlay line reads the sheet. Scene `level-water`
+(12:00, `--weather clear`, check WA-22 reserved for WW-3). Tests: `water_lab_depths`,
+`the_lab_key_toggles_water_walking` (game effect table), app `the_water_lab_scene_is_registered`.

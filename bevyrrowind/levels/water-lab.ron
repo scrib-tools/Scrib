@@ -1,0 +1,39 @@
+// Synthetic test level (docs/specs/test-levels.md, "Water lab"; WL-2): one still pool for the swim
+// checks (Water Walking WW-3, wading WD-2). Water at y 0 over the whole level (`water`: the
+// flooded-interior pool path, a bottomless CPU plane); the level's colliders are the basin.
+// Meters, y up, x east, z south; `at` = footprint center at the bottom.
+//
+// West: a dry deck (top +0.3, within step_down 0.45 of the water: a water walker steps off it),
+// the spawn on it facing east. From the deck's east edge (x = 0) a 6 m wide, 10 m ramp down to -2.0
+// (12.95 deg): depth 0 at 1.3 m along it, 0.5 m at 3.5 m, 1.0 m at 5.7 m, the player's swim entry
+// (0.9 x 1.8 = 1.62 m) at 8.3 m. The basin floor at -4 (past the 3.42 m Water Walking refusal).
+// East: a dock, top +0.42 (WA-18's lip). North: a roof slab over the water, underside +1.0 (a
+// standing body, head at +1.8, is not lifted under it; a swimmer's head at +0.45 fits).
+// Walls all round from -4 to +1.5 (1.2 m over the deck, more than step_up 0.45).
+(
+    name: "water-lab",
+    description: "still pool for the swim checks (WL-2): dry deck, 13 deg wade ramp to 2 m, 4 m deep basin, dock lip +0.42, a low roof over the water; N toggles Water Walking",
+    cameras: [
+        (name: "shore", eye: (-13.0, 2.6, 0.0), target: (8.0, 0.0, 0.0)),
+        (name: "under", eye: (17.0, -2.0, -6.0), target: (17.0, 0.6, -12.5)),
+    ],
+    spawns: [
+        (name: "start", at: (-6.0, 0.3, 0.0), yaw: -90.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (50.0, 30.0)), at: (5.0, -4.0, 0.0), material: Floor),
+        (name: "deck", shape: Box(size: (20.0, 4.3, 30.0)), at: (-10.0, -4.0, 0.0), material: Grey),
+        // Rises toward -x (yaw 90): high end (+0.3) at the deck's edge x = 0, low end (-2.0) at x = 10.
+        (name: "ramp", shape: Ramp(width: 6.0, rise: 2.3, angle: 12.952), at: (5.0, -2.0, 0.0), yaw: 90.0, material: Grey),
+        (name: "ramp_base", shape: Box(size: (10.0, 2.0, 6.0)), at: (5.0, -4.0, 0.0), material: Grey),
+        (name: "dock", shape: Box(size: (4.0, 4.42, 8.0)), at: (28.0, -4.0, 0.0), material: Grey),
+        (name: "roof", shape: Box(size: (10.0, 0.3, 6.0)), at: (17.0, 1.0, -12.0), material: Grey),
+        (name: "wall_n", shape: Box(size: (51.0, 5.5, 0.5)), at: (5.0, -4.0, -15.25), material: Grey),
+        (name: "wall_s", shape: Box(size: (51.0, 5.5, 0.5)), at: (5.0, -4.0, 15.25), material: Grey),
+        (name: "wall_e", shape: Box(size: (0.5, 5.5, 30.0)), at: (30.25, -4.0, 0.0), material: Grey),
+        (name: "wall_w", shape: Box(size: (0.5, 5.5, 30.0)), at: (-20.25, -4.0, 0.0), material: Grey),
+    ],
+    hour: Some(12.0),
+    weather: Some("clear"),
+    water: Some((level: 0.0)),
+)
