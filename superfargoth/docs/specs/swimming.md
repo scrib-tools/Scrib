@@ -525,6 +525,73 @@ the `Fly` skip. `sf_controller_bevy` re-exports `WaterFloor`, `SurfaceId`. Tests
 **Build rows:** WW-1 (`sf_controller` mover.rs + probe-free helper, `tests/water_floor.rs`; `sf_water/src/swim.rs`
 + `swim_tests.rs`), WW-2 (`mw_environment_bevy/src/swim.rs` + `water_walk_tests.rs`), WW-3 the owner check.
 
+## Wading
+
+### Research (WD-R, 2026-11-29; docs only)
+
+**Asked.** How shipped games slow a character walking into water by depth (speed curve, sprint, animation), what
+OpenMW does, what Bevy and the crates offer, and what our mover has, so WD-S can write the rule.
+
+**Today (from code).** No wading slowdown. A `Ground` body keeps its intent's full horizontal speed at any depth until
+the swim rule flips it to `Swim` at `enter_fraction` of its height under water (`sf_water/src/swim.rs:116-145`,
+default 0.7; the game sets 0.9 from `fSwimHeightScale`, `mw_environment_bevy/src/swim.rs:144-146`); from then strokes
+move at `swim_speed_scale` 0.5 of the intent (`sf_controller/src/mover.rs:804-816`, SW-3). So the player runs in at
+full speed to 1.62 m of water and then halves at once: the stutter WD-2 asks about. What the host already has each
+tick: `Immersion { depth, fraction }` and `Medium::surface` (`swim.rs` `water_of`, `mw_environment_bevy/src/swim.rs:213`),
+and the per-tick, unsaved `Locomotion` fields the host writes (`current`, `water_floor`, both `#[serde(skip)]`,
+`mover.rs:429-437`): the pattern a wading factor would follow (no save change). The current already scales by depth
+for waders (`wade_gain x fraction`, `swim.rs:135-137`).
+
+**OpenMW (Morrowind behaviour).** No depth term: `Npc::getMaxSpeed` picks levitate, else swim
+(`world->isSwimming`), else run, else walk, then encumbrance and werewolf multipliers
+(`apps/openmw/mwclass/npc.cpp:874-912` at `f889575702b500f4244d66b18b988ee9c3df40f8`); the only wading-specific
+behaviour is the water footstep sound once the feet are under (`npc.cpp:1147-1150`). Vanilla = factor 1 until the
+swim entry: the classic seam's value.
+
+**Our references (RDR2, KCD2, Cyberpunk 2077, GTA V).** No published rule found (U for all four). Searches returned
+only swimming facts: RDR2's Arthur swims slowly on stamina (GameSpot, Shacknews); KCD2's Henry cannot swim, and players
+report he slows in mud (Steam discussions, not a documented rule); nothing for Cyberpunk or GTA V wading. Footage
+impressions are not sources and are not used.
+
+**Engines and other shipped games.**
+- Unreal Mover (`SwimmingSettings` / `FSwimmingControlSettings`, `WaterMovementUtils.h`): the swim velocity is scaled
+  by `WaterVelocityMinMultiplier` at the depth where a pawn goes from wading to swimming, rising to full at
+  `WaterVelocityDepthForMax` (Epic API docs, read through search summaries only: U). The industry point it makes:
+  speed is continuous at the wade-to-swim boundary, the swim side starts slow and speeds up with depth.
+- Valheim (wiki "Movement speed"): running in water at least 0.4 m deep reduces the speed toward walking speed by a
+  formula (page refused automated reads, 403: formula U).
+- Fallout 4 mod (Nexus 108154): resistance grows gradually with depth, shallow water barely slows, and speed is
+  floored above zero so a body never stalls (summary only: U).
+- Unreal forum practice ("Walking In Shallow Water physics Volume"): compare the water top with the root height, set a
+  speed multiplier the movement and the anim blueprint both read.
+
+**Real data.** PLoS ONE, "Prediction of ground reaction forces while walking in water" (PMC6638929; adults 1.71 m mean
+height), self-selected velocity by water depth: 0.75 m 0.73 m/s, 0.90 m 0.66, 1.05 m 0.62, 1.20 m 0.52, 1.35 m 0.47.
+As a share of height: 0.44 h 0.73, 0.53 h 0.66, 0.61 h 0.62, 0.70 h 0.52, 0.79 h 0.47 m/s. Against a typical
+comfortable land walk of ~1.4 m/s (U: the land figure is not from this paper; Bohannon 1997 is the usual source, not
+read here) that is roughly 0.52 at hip depth down to 0.34 at chest depth. Knee depth: the energy-optimal walking
+speed falls from 1.02 m/s dry to 0.32 m/s (CORE 478536347, nine men; an economy optimum, not a top speed: U for the
+rest of the paper). Drag is 0.5 rho Cd A v^2 with water ~830 times denser than air, and the immersed frontal area grows
+with depth: the slowdown is real from the knee up and steep past the hips.
+
+**Bevy and crates.** Bevy 0.20 has no character controller and no water. The controller crates we know (bevy_tnua,
+Avian's and Rapier's kinematic controllers) have no water medium or wading rule (U: not re-read this pass); our mover
+is our own (`sf_controller`), so the rule lives there or in its host.
+
+**What WD-S has to decide (from the above).**
+1. The factor as a curve over the immersed share of height (`Immersion::fraction`, not metres: creatures differ in
+   size), multiplying the intent's horizontal speed in `Ground` mode: 1 when dry, barely below 1 at the ankles, falling
+   from the knees, a floor above zero (no stall).
+2. Continuity at the swim entry: the curve ends at (or near) `swim_speed_scale` at `enter_fraction`, so wading turns
+   into swimming without a speed jump (UE Mover's min multiplier at the wading depth makes the same point).
+3. Feel against realism: the measured curve (0.52 at hip, 0.34 at chest) is harsher than game practice (Valheim: run
+   toward walk); Elden-Ring-like feel argues for the gentler end; values `Guess` within a range, tuned live.
+4. Sprint and run: the same factor on every gait (the simplest reading of Valheim's run-toward-walk), or a cap.
+5. Swift Swim applies only while swimming (OpenMW `getSwimSpeed`); Water Walking on the surface (`on_water`) wades at 1.
+6. Everyone: the mover's host writes it for the player and NPCs alike; animation follows the slower speed (the gait
+   graph reads speed); no saved field (`#[serde(skip)]`, as `current`).
+7. Classic seam: vanilla = factor 1 (OpenMW), a later classic-rules switch.
+
 ## Later (not rows)
 
 Drown sound loop and hit overlay; Water Walking's cast refusal past the depth limit and its message (magic lane,
