@@ -176,6 +176,51 @@ pub(crate) struct CloudUniform {
     glows: [Vec4; 4],
     /// 1: the storm cloud shape (S3, `CumulonimbusShape`); 0 (`--off cbshape`): the old profile.
     cb_shape: u32,
+    /// Cloud density v2 (CL-2, `sf_atmos::density2`): 1 runs the cloudscape density on calm
+    /// samples; its tiles (m), wrapped offsets, the wind direction (lean) and knobs.
+    noise_v2: u32,
+    shape2_tile: f32,
+    mid_tile: f32,
+    fine_tile: f32,
+    shape2_off: Vec2,
+    mid_off: Vec2,
+    fine_off: Vec2,
+    curl_off: Vec2,
+    wind_dir: Vec2,
+    octave_weights: Vec3,
+    sharpness: f32,
+    mid_off_y: f32,
+    mid_amount: f32,
+    fine_amount: f32,
+    detail_erosion: f32,
+    lean_m: f32,
+    top_narrow: f32,
+    curl_tile: f32,
+    curl_m: f32,
+    shadow_softness: f32,
+    shadow2_steps: u32,
+    /// The footprint LOD (CL-3, `sf_atmos::density2::footprint_lods`): per-texture offsets and base.
+    lod_offsets: Vec3,
+    lod_base: f32,
+    /// The v2 lighting (CL-4/5, `sf_atmos::Light2`).
+    light2_steps: u32,
+    light2_eroded: u32,
+    light_step0: f32,
+    crease: f32,
+    ambient_scale: f32,
+    ambient_bottom: f32,
+    powder_depth: f32,
+    silver_strong: u32,
+    g_fwd: f32,
+    g_back: f32,
+    fwd_weight: f32,
+    /// The v2 weather field's offset and tile (cloudscape `cloudWeather`).
+    field_off: Vec2,
+    field_tile: f32,
+    /// cloudscape `uSunBright`, its step count, the light LOD switch (1 = ours).
+    sun_scale: f32,
+    march_steps: u32,
+    light_lod: u32,
 }
 
 /// GPU layout of `Fog` in `fog.wesl` (weather.md "Fog", F2).
@@ -298,6 +343,8 @@ enum Pass {
     Resolve,
     Composite,
     FogLight,
+    /// The v2 clouds' ambient irradiance (CL-4, `cloud_irradiance.wesl`).
+    Irradiance,
 }
 
 #[derive(Resource)]
@@ -309,7 +356,7 @@ struct CloudPipelines {
     composite: BindGroupLayoutDescriptor,
     fog_light: BindGroupLayoutDescriptor,
     fullscreen: FullscreenShader,
-    shaders: [Handle<Shader>; 5],
+    shaders: [Handle<Shader>; 6],
     froxel_inject: BindGroupLayoutDescriptor,
     froxel_integrate: BindGroupLayoutDescriptor,
     froxel_shaders: [Handle<Shader>; 2],
@@ -357,7 +404,12 @@ impl FromWorld for CloudPipelines {
             min_filter: FilterMode::Linear,
             ..SamplerDescriptor::default()
         };
-        let noise_sampler = device.create_sampler(&linear(bevy_render::render_resource::AddressMode::Repeat));
+        // Trilinear: the v2 noise's footprint mips (CL-3) blend between levels; every v1 fetch is
+        // at level 0 of single-level images, so it reads the same.
+        let noise_sampler = device.create_sampler(&SamplerDescriptor {
+            mipmap_filter: bevy_render::render_resource::MipmapFilterMode::Linear,
+            ..linear(bevy_render::render_resource::AddressMode::Repeat)
+        });
         let linear_sampler = device.create_sampler(&linear(bevy_render::render_resource::AddressMode::ClampToEdge));
         Self {
             atmosphere: atmosphere_layout("clouds_atmosphere", false),
@@ -376,6 +428,12 @@ impl FromWorld for CloudPipelines {
                         texture_2d_array(TextureSampleType::default()),
                         // Spatio-temporal blue noise for the march jitter (WE-10 fix 1).
                         texture_2d_array(TextureSampleType::default()),
+                        // The cloudscape curl (CL-2b); the weather noise stands in while v2 is off.
+                        texture_2d(TextureSampleType::default()),
+                        // The v2 ambient irradiance (CL-4, 2×1, written by `Pass::Irradiance`).
+                        texture_2d(unfiltered),
+                        // The v2 weather field (cloudscape `FS_WEATHER`); the weather noise stands in while v2 is off.
+                        texture_2d(TextureSampleType::default()),
                     ),
                 ),
             ),
@@ -453,6 +511,7 @@ impl FromWorld for CloudPipelines {
                 load_embedded_asset!(world, "shaders/cloud_resolve.wesl"),
                 load_embedded_asset!(world, "shaders/cloud_composite.wesl"),
                 load_embedded_asset!(world, "shaders/fog_light.wesl"),
+                load_embedded_asset!(world, "shaders/cloud_irradiance.wesl"),
             ],
             noise_sampler,
             linear_sampler,
@@ -488,6 +547,7 @@ impl CloudPipelines {
             Pass::Trace => (vec![atmosphere, self.density.clone()], "trace", vec![target(HDR), target(DIST)], 1, &self.shaders[1]),
             Pass::Resolve => (vec![atmosphere, self.resolve.clone()], "resolve", vec![target(HDR), target(DIST)], 1, &self.shaders[2]),
             Pass::FogLight => (vec![atmosphere, self.fog_light.clone()], "fog_light", vec![target(FOG_LIGHT)], 1, &self.shaders[4]),
+            Pass::Irradiance => (vec![atmosphere, self.fog_light.clone()], "irradiance", vec![target(FOG_LIGHT)], 1, &self.shaders[5]),
             Pass::Composite => (
                 vec![atmosphere, self.composite.clone()],
                 "composite",
@@ -557,7 +617,7 @@ fn queue_pipelines(
     }
     for msaa in &views {
         let samples = msaa.samples();
-        for pass in [Pass::Shadow, Pass::Trace, Pass::Resolve, Pass::Composite, Pass::FogLight] {
+        for pass in [Pass::Shadow, Pass::Trace, Pass::Resolve, Pass::Composite, Pass::FogLight, Pass::Irradiance] {
             ids.0.entry((pass, samples)).or_insert_with(|| cache.queue_render_pipeline(pipelines.descriptor(pass, samples)));
         }
     }
@@ -583,6 +643,8 @@ struct CloudView {
     trace: (CachedTexture, CachedTexture),
     /// The fog light texture and its bind group, when fog draws.
     fog_light: Option<(CachedTexture, BindGroup)>,
+    /// The v2 ambient irradiance texture and its bind group, while v2 runs (CL-4).
+    irradiance: Option<(CachedTexture, BindGroup)>,
     history: (CachedTexture, CachedTexture),
     atmosphere: BindGroup,
     density: BindGroup,
@@ -786,6 +848,10 @@ fn prepare_views(
     let Some(pipelines) = pipelines else { return };
     let Some(noise) = frame.images.noise.as_ref().filter(|_| frame.active) else { return };
     let (Some(shape), Some(detail), Some(weather), Some(blue_noise)) = (images.get(&noise.shape), images.get(&noise.detail), images.get(&noise.weather), images.get(&noise.blue_noise)) else { return };
+    // The curl (CL-2b) while v2 runs; any 2-D texture otherwise (the shader never reads it then).
+    let curl_view = frame.curl.as_ref().and_then(|c| images.get(c)).map_or(&weather.texture_view, |g| &g.texture_view);
+    // The v2 weather field, likewise.
+    let field_view = frame.field.as_ref().and_then(|c| images.get(c)).map_or(&weather.texture_view, |g| &g.texture_view);
     let (Some(a0), Some(a1), Some(a2), Some(a3), Some(a4)) = (
         atmosphere_uniforms.binding(),
         settings_uniforms.binding(),
@@ -838,6 +904,12 @@ fn prepare_views(
         let prev = (h.prev_clip_from_world, h.camera, h.froxels);
         let planet_center = atmosphere.world_to_atmosphere.inverse().transform_point3(Vec3::ZERO);
         let shadow = frame.shadow;
+        let v2 = frame.shape2.unwrap_or_else(|| crate::CloudShape2::default().0.snapped());
+        let look2 = frame.light2.unwrap_or_else(|| crate::CloudLight2::default().0);
+        // v2 waits for its curl to reach the GPU too (the shape and detail are bound already).
+        let v2_on = frame.noise_v2
+            && frame.curl.as_ref().is_some_and(|c| images.get(c).is_some())
+            && frame.field.as_ref().is_some_and(|c| images.get(c).is_some());
         #[allow(clippy::cast_precision_loss)]
         let uniform = CloudUniform {
             planet_center,
@@ -859,7 +931,7 @@ fn prepare_views(
             wetness: s.weather.wetness,
             storm: s.weather.storm,
             erosion: s.weather.erosion,
-            extinction: s.look.extinction,
+            extinction: if v2_on { v2.extinction(s.look.extinction, sf_atmos::CloudLook::default().extinction) } else { s.look.extinction },
             ambient: s.look.ambient,
             ground_bounce: s.look.ground_bounce,
             powder: s.look.powder,
@@ -915,6 +987,46 @@ fn prepare_views(
             storm_band_m: band_m,
             glows: frame.glows,
             cb_shape: u32::from(frame.cb_shape),
+            noise_v2: u32::from(v2_on),
+            shape2_tile: v2.shape_tile_m,
+            mid_tile: v2.mid_tile_m,
+            fine_tile: v2.fine_tile_m,
+            shape2_off: frame.offsets2.shape,
+            mid_off: frame.offsets2.mid,
+            fine_off: frame.offsets2.fine,
+            curl_off: frame.offsets2.curl,
+            wind_dir: s.weather.wind.normalize_or(Vec2::X),
+            octave_weights: Vec3::from(sf_atmos::density2::octave_weights(v2.roughness)),
+            sharpness: v2.sharpness,
+            mid_off_y: frame.offsets2.mid_y,
+            mid_amount: v2.mid_amount,
+            fine_amount: v2.fine_amount,
+            detail_erosion: v2.erosion,
+            lean_m: v2.lean_m,
+            top_narrow: v2.top_narrow,
+            curl_tile: v2.curl_tile_m,
+            curl_m: v2.curl_m,
+            shadow_softness: v2.shadow_softness,
+            shadow2_steps: v2.shadow_steps.max(1),
+            lod_offsets: Vec3::from(sf_atmos::density2::lod_offsets(&v2)),
+            // One traced pixel's angle over the full trace target (the half-res history).
+            lod_base: sf_atmos::density2::lod_base(2.0 / (view.clip_from_view.y_axis.y.abs().max(1e-6) * half.y.max(1) as f32), &v2),
+            light2_steps: look2.steps.max(1),
+            light2_eroded: look2.eroded_samples,
+            light_step0: look2.step0_m.max(1.0),
+            crease: look2.crease,
+            ambient_scale: look2.ambient_scale,
+            ambient_bottom: look2.ambient_bottom,
+            powder_depth: look2.powder_depth_m,
+            silver_strong: u32::from(look2.strong_silver),
+            g_fwd: look2.g_fwd,
+            g_back: look2.g_back,
+            fwd_weight: look2.fwd_weight,
+            field_off: frame.offsets2.field,
+            field_tile: v2.field_tile_m,
+            sun_scale: look2.sun_scale,
+            march_steps: look2.march_steps.max(1),
+            light_lod: u32::from(look2.light_lod),
         };
         h.prev_clip_from_world = clip_from_world;
         h.origin = frame.origin;
@@ -948,10 +1060,23 @@ fn prepare_views(
             (&medium_sampler, &atmosphere_sampler),
             depth_view,
         );
+        // The v2 ambient irradiance (CL-4): 2 texels, written by `Pass::Irradiance` while v2 runs.
+        let irradiance_texture = cached(&mut textures, &device, "clouds_irradiance", UVec2::new(2, 1), FOG_LIGHT);
         let density = device.create_bind_group(
             "clouds_density",
             &cache.get_bind_group_layout(&pipelines.density),
-            &BindGroupEntries::sequential((uniform_binding.clone(), &shape.texture_view, &detail.texture_view, &weather.texture_view, &pipelines.noise_sampler, &map.view, &blue_noise.texture_view)),
+            &BindGroupEntries::sequential((
+                uniform_binding.clone(),
+                &shape.texture_view,
+                &detail.texture_view,
+                &weather.texture_view,
+                &pipelines.noise_sampler,
+                &map.view,
+                &blue_noise.texture_view,
+                curl_view,
+                &irradiance_texture.default_view,
+                field_view,
+            )),
         );
         let resolve = device.create_bind_group(
             "clouds_resolve",
@@ -1055,6 +1180,14 @@ fn prepare_views(
                 sun_vis_view,
             )),
         );
+        let irradiance = v2_on.then(|| {
+            let group = device.create_bind_group(
+                "clouds_irradiance",
+                &cache.get_bind_group_layout(&pipelines.fog_light),
+                &BindGroupEntries::single(uniform_binding.clone()),
+            );
+            (irradiance_texture.clone(), group)
+        });
         let fog_light = frame.fog.is_some().then(|| {
             let group = device.create_bind_group(
                 "clouds_fog_light",
@@ -1065,6 +1198,7 @@ fn prepare_views(
         });
         commands.entity(entity).insert(CloudView {
             trace,
+            irradiance,
             fog_light,
             history: (w_color, w_dist),
             atmosphere: atmosphere_group,
@@ -1173,6 +1307,10 @@ fn trace_pass(
     let get = |pass| ids.0.get(&(pass, cloud.samples)).and_then(|id| cache.get_render_pipeline(*id));
     let (Some(trace), Some(resolve)) = (get(Pass::Trace), get(Pass::Resolve)) else { return };
     let offsets = offsets(offs);
+    // The v2 clouds' ambient (CL-4): 2 texels, before the trace reads them.
+    if let (Some((texture, group)), Some(pipeline)) = (cloud.irradiance.as_ref(), get(Pass::Irradiance)) {
+        fullscreen(&mut ctx, "clouds_irradiance", &[attachment(&texture.default_view)], pipeline, [(&cloud.atmosphere, &offsets), (group, &[])], None);
+    }
     // The fog's per-frame lighting (66 texels) for the composite.
     if let (Some((texture, group)), Some(pipeline)) = (cloud.fog_light.as_ref(), get(Pass::FogLight)) {
         fullscreen(&mut ctx, "clouds_fog_light", &[attachment(&texture.default_view)], pipeline, [(&cloud.atmosphere, &offsets), (group, &[])], None);

@@ -39,7 +39,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_math::DVec2;
+use bevy_math::{DVec2, Vec2};
 use bevy_platform::time::Instant;
 use sf_atmos_bevy::sf_atmos::{CloudWeather, FogBanks, FogLayer, FogSettings};
 use sf_diag_bevy::DiagCounters;
@@ -119,6 +119,9 @@ pub struct WeatherOverrides {
     /// Raises every cloud layer's base by this, meters (the uniform layer and the world weather map's
     /// climates): a per-world setting for a world whose summits reach the weather's cloud heights.
     pub cloud_base_lift_m: f32,
+    /// The cloud layer's wind speed, m/s, instead of the weather's (a lab or photo-mode slider): the
+    /// direction stays the weather's ([`cloud_wind`]).
+    pub cloud_wind_mps: Option<f32>,
 }
 
 /// Texel size of the world weather map, meters: a quarter of the default
@@ -369,6 +372,9 @@ fn apply_clouds(
     }
     let mut w = cloud_weather(&current.frame.clouds, overrides.clouds.as_ref());
     w.base += overrides.cloud_base_lift_m;
+    if let Some(speed) = overrides.cloud_wind_mps {
+        w.wind = cloud_wind(w.wind, speed);
+    }
     if clouds.settings.weather != w {
         clouds.settings.weather = w;
     }
@@ -380,6 +386,12 @@ pub fn cloud_weather(frame: &CloudWeather, pinned: Option<&CloudWeather>) -> Clo
         wind: frame.wind,
         ..*p
     })
+}
+
+/// A cloud wind of `speed` m/s along `wind`'s direction (+X when the weather is calm, so a speed
+/// set on a still day still moves the clouds).
+pub fn cloud_wind(wind: Vec2, speed: f32) -> Vec2 {
+    wind.try_normalize().unwrap_or(Vec2::X) * speed.max(0.0)
 }
 
 /// The fog: the frame's weather part, densities × `fog_scale`.

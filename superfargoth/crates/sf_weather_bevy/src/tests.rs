@@ -503,13 +503,13 @@ fn surface_probe_asks_and_prints() {
 #[test]
 fn capped_slot_follows_the_drift_formula() {
     let rain = sf_precip_bevy::PrecipSlot { fall_speed: 8.0, wind_follow: 0.8, ..sf_precip_bevy::PrecipSlot::default() };
-    let wind = bevy_math::Vec2::new(3.0, 4.0);
+    let wind = Vec2::new(3.0, 4.0);
     let s = capped_slot(rain, wind, 20.0);
     let want = sf_weather::drop_drift(5.0 * 0.8, 8.0, 20.0);
     assert!((s.wind_follow * 5.0 - want).abs() < 1e-5, "{} vs {want}", s.wind_follow * 5.0);
     assert!(sf_weather::tilt_deg(s.wind_follow * 5.0, 8.0) < 20.0);
     // Calm: nothing to rescale.
-    assert_eq!(capped_slot(rain, bevy_math::Vec2::ZERO, 20.0), rain);
+    assert_eq!(capped_slot(rain, Vec2::ZERO, 20.0), rain);
 }
 
 #[test]
@@ -531,4 +531,12 @@ fn precip_leans_in_the_smoothed_capped_wind_and_flips_back() {
     let p = app.world().resource::<sf_precip_bevy::Precip>().clone();
     assert_eq!(p.wind, app.world().resource::<CurrentWeather>().frame.wind().velocity);
     assert!((p.slots[0].expect("rain falls").wind_follow - 0.8).abs() < 1e-6);
+}
+
+#[test]
+fn cloud_wind_speed_keeps_the_weather_direction() {
+    let w = cloud_wind(Vec2::new(3.0, 4.0), 10.0);
+    assert!((w - Vec2::new(6.0, 8.0)).length() < 1e-5, "{w}");
+    assert_eq!(cloud_wind(Vec2::ZERO, 5.0), Vec2::new(5.0, 0.0), "calm weather: +X");
+    assert_eq!(cloud_wind(Vec2::new(1.0, 0.0), -2.0), Vec2::ZERO, "no negative speed");
 }

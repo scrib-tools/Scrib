@@ -59,6 +59,7 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 - BG-24 | open | Surf failed: no surf at Seyda Neen, foam painted and wrong scale, no wet sand (2026-11-17). | visual-checks/terrain-water.md WA-9 | WA-9
 - BG-25 | open | Generated rivers rejected as a whole: hard cut, z-fighting, constant width, floating, no groove, no flow (owner 2026-11-26 evening). Fix = the parked rivers refactor (ROADMAP Phase 4 World generation). | visual-checks/terrain-water.md WA-13; `docs/reviews/owner-sitting-2026-11-26-evening.md` | WA-13
 
+- BG-81 | open | Water caustics shader never loads: `ERROR bevy_asset::server: Path not found: sf_water_bevy\shaders/water_caustics.wesl` at every launch (seen in level-cloud-lab, 2026-11-29); `caustics.rs:438` calls `load_embedded_asset!` but no `embedded_asset!` registers that file (grep). | owner launch log bw-owner-2026-11-29-180641/last.log:272 | -
 ## Swimming
 
 Buoyancy loop (`wt/buoyancy`), spec `swimming.md`.

@@ -12,7 +12,7 @@
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import super::cloud_common::{ramp, shell_segment};
-import super::cloud_density::{clouds, weather_sample_a, ray_a, ray_b, ray_local_a, ray_local_b, height_fraction, cloud_density, cirrus_optical_depth};
+import super::cloud_density::{clouds, weather_sample_a, ray_a, ray_b, ray_local_a, ray_local_b, height_fraction, cloud_density_at, calm_v2, cirrus_optical_depth};
 
 @fragment
 fn shadow(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
@@ -37,7 +37,10 @@ fn shadow(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // high sheet.
     var od = 0.0;
     if seg.y > seg.x && l.y > 0.0 {
-        let n = max(clouds.shadow_steps, 1u);
+        // v2 (CL-2b, cloudscape `FS_CLOUDSHADOW`): more samples of the base shape only, the optical
+        // depth x `shadow_softness`; storm samples keep the eroded v1 density.
+        let v2 = clouds.noise_v2 == 1u;
+        let n = select(max(clouds.shadow_steps, 1u), clouds.shadow2_steps, v2);
         let span = min(seg.y - seg.x, clouds.shell_thickness * 4.0);
         let ds = span / f32(n);
         // The world weather map: per sample, or 3 lookups along this texel's ray (Medium/Low).
@@ -50,9 +53,11 @@ fn shadow(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
             let f = (f32(i) + 0.5) / f32(n);
             let a = ray_local_a(ray, f, s);
             let b = ray_local_b(ray_heights, f, s);
-            tau += cloud_density(s, height_fraction(s, b), weather_sample_a(s, a), b, true) * ds;
+            let w = weather_sample_a(s, a);
+            // v2: shape mip 2 (cloudscape `FS_CLOUDSHADOW`).
+            tau += cloud_density_at(s, height_fraction(s, b), w, b, !calm_v2(w), vec3(2.0, 0.0, 0.0)) * ds;
         }
-        od = tau * clouds.extinction;
+        od = tau * clouds.extinction * select(1.0, clouds.shadow_softness, v2);
     }
     if l.y > 0.0 {
         od += cirrus_optical_depth(p, l);

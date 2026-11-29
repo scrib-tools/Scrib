@@ -223,9 +223,12 @@ Several sessions may work **in the same working tree** at once.
   picture (shader compile errors, counts, timings) are automated. Rendering work ends with the build
   ready, a test scene registered in `bevyrrowind/docs/visual-checks/<system>.md` plus its index line in
   `visual-checks.md` (status "awaiting owner", with camera, time, flags and concretely what to look for),
-  and a question to the owner, who signs off visuals in batches. Test scenes are real game locations (`view`
-  scenes) or isolated synthetic scenes (framework examples, `level:` greyboxes). `--screenshot` runs exist for
-  the owner's own checks and baselines, not for agents to assess the look.
+  and a question to the owner, who signs off visuals in batches. **A test scene is a dedicated, minimal synthetic
+  level that shows one feature (owner 2026-11-29)**, like `level-arena` or `level-rock-lab`
+  (`bevyrrowind/levels/<name>.ron` + a `level:` entry in `scenes.ron`, specs `superfargoth/docs/specs/test-levels.md` + `bevyrrowind/docs/specs/test-levels.md`): nothing
+  else on screen, fixed conditions, the feature's keys. A real game location (`view` scene) is not a test scene: it
+  is the later in-context check, after the feature passed its test scene. `--screenshot` runs exist for the owner's
+  own checks and baselines, not for agents to assess the look.
 - **Owner-check scenes launch themselves (owner 2026-11-11).** When a scene needs the owner's eyes, the
   session talking to the owner launches it, without being asked:
   `bash bevyrrowind/tools/owner_launch.sh scene <name>` (or `view "<cell>" ...`). The script waits until no

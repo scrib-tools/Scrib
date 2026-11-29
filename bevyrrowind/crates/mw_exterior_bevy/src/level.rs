@@ -34,6 +34,7 @@ use sf_app_bevy::bevy_state::prelude::OnEnter;
 use sf_world_bevy::{Streaming, WorldIndexSource, WorldspaceRegistry, to_grid};
 
 pub mod actors;
+pub mod cloud_lab;
 pub mod nav;
 pub mod rock_lab;
 pub mod texture_lab;
@@ -53,6 +54,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("shapes-bench", include_str!("../../../levels/shapes-bench.ron")),
     ("texture-lab", include_str!("../../../levels/texture-lab.ron")),
     ("rock-lab", include_str!("../../../levels/rock-lab.ron")),
+    ("cloud-lab", include_str!("../../../levels/cloud-lab.ron")),
     ("perception-lab", include_str!("../../../levels/perception-lab.ron")),
 ];
 
@@ -154,7 +156,13 @@ struct ActiveLevel(LevelSetup);
 /// navmesh (`mw_walkers_bevy::nav::add`): the level's tiles are built from `store` into it (slice `AI47b`).
 pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     let base = app.world().resource::<WorldIndexSource>().0.clone();
-    nav::add(app, &setup.level, &setup.worldspace, store);
+    // Only a level something walks in needs its navmesh (an 8 km cloud lab built ~600 tiles for
+    // nobody, minutes at load: owner 2026-11-29).
+    if needs_nav(&setup.level, &setup.actors) {
+        nav::add(app, &setup.level, &setup.worldspace, store);
+    } else {
+        info!("level {}: no actors or walker spawns, no navmesh", setup.level.name);
+    }
     let mut placements = actors::placements(&setup.level, &setup.actors);
     placements.extend(setup.placed.iter().cloned());
     actors::add(app, Arc::clone(&setup.actors));
@@ -163,6 +171,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     if let Some(content) = setup.rock_lab.clone() {
         rock_lab::add(app, content);
+    }
+    if setup.level.name == cloud_lab::LEVEL {
+        cloud_lab::add(app);
     }
     app.insert_resource(WorldIndexSource(Arc::new(LevelIndex::new(&setup.worldspace, base, placements))))
         .insert_resource(ActiveLevel(setup))
@@ -430,9 +441,24 @@ fn grid_image() -> Image {
     image
 }
 
+/// Whether `level` needs a navmesh: it has actors, or spawn points other than the player's `start`
+/// (walkers, e.g. the light lab's `walker-a`). The player walks on physics, not the navmesh.
+pub fn needs_nav(level: &Level, actors: &[actors::ActorSetup]) -> bool {
+    !actors.is_empty() || !level.actors.is_empty() || level.spawns.iter().any(|s| s.name != "start")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_levels_with_walkers_build_a_navmesh() {
+        let lab = |name: &str| find(name).expect("level parses").1;
+        assert!(!needs_nav(&lab("cloud-lab"), &[]), "the cloud lab: nothing walks");
+        assert!(!needs_nav(&lab("rock-lab"), &[]), "the rock lab: nothing walks");
+        assert!(needs_nav(&lab("light-lab"), &[]), "the light lab's walkers");
+        assert!(needs_nav(&lab("arena"), &[]), "the arena's dummies");
+    }
 
     #[test]
     fn built_in_levels_parse() {

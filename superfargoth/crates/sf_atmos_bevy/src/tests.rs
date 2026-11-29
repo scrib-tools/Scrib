@@ -35,8 +35,25 @@ fn app(fog_scale: f32) -> App {
         .init_resource::<FogShadowHeights>()
         .init_resource::<FarShadowShape>()
         .init_resource::<FroxelVolume>()
-        .init_resource::<FroxelsEnabled>();
+        .init_resource::<FroxelsEnabled>()
+        .init_resource::<CloudNoise2>()
+        .init_resource::<Noise2State>()
+        .init_resource::<CloudShape2>()
+        .init_resource::<CloudLight2>();
     app
+}
+
+/// CL-2: the v2 density never runs before its textures are generated and bound, even with
+/// `sky.clouds.noise.v2` on; the frame carries the snapped v2 knobs either way.
+#[test]
+fn noise_v2_waits_for_its_textures() {
+    let mut app = app(1.0);
+    app.world_mut().resource_mut::<CloudNoise2>().enabled = true;
+    app.world_mut().run_system_once(drive).unwrap();
+    let frame = app.world().resource::<CloudFrame>();
+    assert!(!frame.noise_v2 && frame.curl.is_none(), "no v2 images yet");
+    let s = frame.shape2.expect("v2 knobs");
+    assert!((s.mid_tile_m - 16_384.0 / 9.0).abs() < 1e-3 && (s.fine_tile_m - 16_384.0 / 39.0).abs() < 1e-3, "tiles snapped: {s:?}");
 }
 
 fn fog_ambient(app: &mut App) -> Vec3 {

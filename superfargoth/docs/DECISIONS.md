@@ -2117,9 +2117,15 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   carrying every slice of a system, a Ralph loop (tools/loop/) for long unattended lanes, research agents for reading.
   Hand-off at ~240k (measured: $1.40 orientation per fresh session, 215 loop sessions; was ~200k). Ralph sessions
   carry on across passes to 240k (local patch). Supersedes the 2026-10 small-agent rules kept in memory.
+- 2026-11-29 (owner): a "test scene" is a dedicated, minimal synthetic level for one feature (like `level-arena`,
+  `level-rock-lab`), not a real game location; `view` scenes are the later in-context check (CONTRIBUTING "Tests and
+  visual checks", test-levels.md).
 - 2026-11-29 (owner): one bug list, `docs/bugs.md`: every known bug, failed check, flaky test and tool bug is one BG line
   there, by system; the ROADMAP holds no bug lines (a fix pass gets one line naming BG IDs) and visual-checks only checks
   awaiting the owner. Supersedes CONTRIBUTING rule 7's "ROADMAP or visual-checks".
 - 2026-11-29 (owner): research is sourced, never from a model's memory: every claim cites a source read in that run; an
   unsourced claim is dropped. UX choices (input, prompts, hold vs tap, menus, accessibility) are decided from the
   literature and written in the spec, not asked of the owner (CONTRIBUTING "How we decide" 1, "Questions for the owner").
+- 2026-11-29 (owner): test levels declare their parts, strict: a `parts:` list in `levels/<name>.ron`, every viewer
+  part not listed is off (mapped onto the existing `--off <part>` switches); the navmesh builds only where something
+  walks. Industry: UE/Unity test maps carry only their own systems (test-levels.md "Declared parts", planned).

@@ -431,15 +431,22 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
 - Must not: deck missing below the horizon (WE12-DIAG), terrain drawn over by cloud, a seam at the deck's edge.
 - A/B: `--off clouddecks` (today's 1 500 m altostratus). Status: planned (after CL-8).
 
-### WE-20: Towering cumulus with Nubis undersides (CL-1..CL-4, CL-7)
-- Scene: `scene clouds-cumulus` (Balmora toward Red Mountain, noon), then `scene we3-ridge --weather cloudy` (West
-  Gash ridge, 14:00); still camera, then a slow pan.
-- Look for: separate heaps 2-4 km tall with flat bases, cauliflower billows and curl wisps at the tops, no squashed
-  or stretched puffs; darker, higher-contrast bases and crevices that still read (floor), towns still lit; distant
-  clouds smooth, not mushy or shimmering.
-- A/B: `--off cloudnoise2` (old noise), `--off cloudambient` (flat ambient), `--off cloudlod`.
-- Answer: tower height right (yes/no)? If no, scale it live: `set mw.cloud.cloudy.thickness_m <m>` (default 2 000) and
-  `--clouds cumulus` `set mw.cloud.cumulus.thickness_m <m>` (default 3 500). Status: planned (after CL-7).
+### WE-20: Cloudscape clouds, old vs new (CL-1..CL-5)
+- Scene: `scene level-cloud-lab` (test scene: `levels/cloud-lab.ron`, an 8 km flat grey plate with 50 m white
+  towers every km as scale and shadow markers, nothing else; 07:16, clock paused, `--clouds cumulus`). Cameras
+  `ground` (eye height, looking up), `tower` (300 m up, looking over the plate across the sun: clouds and their
+  shadows in one view), `horizon` (far clouds).
+- Questions (yes/no): 1. new better than old? 2. each of the three types reads as itself? 3. each shadow sits on
+  the plate along the sun line from its cloud? 4. any shimmer or crawl on the new cloud edges? 5. undersides dark
+  but readable, the plate still lit?
+- Keys as built: N old/new (line says OLD / NEW / generating...), 1 overcast, 2 stratocumulus, 3 cumulus, 4 fair,
+  5 storm (storms keep the old S3 shape by design), 6 cloudscape's own deck (the start); `[` `]` move the hour
+  (cloudscape's demo opens at 07:16, now the lab's start); slider panel (right) = cloudscape's cloud controls, same
+  labels, ranges and defaults, Wind included (25x its number, as the demo); H hides it, 0 resets.
+- Verdicts: 2026-11-29 run 1: "a bit better but not there yet" (blobs, cotton balls, super vertical,
+  artificial): coverage field, sun:ambient, light LOD and step rule fixed (clouds.md "Owner check 1"); run 2 awaiting. If clouds read too big for Morrowind: `set
+  sky.clouds.noise.shape_tile_m 1024`.
+- In context later (not this check): `view "Balmora"`, then tower heights after CL-7. Status: awaiting owner.
 
 ### WE-21: Silver lining A/B (CL-5)
 - Scene: `view "Balmora" --day 173 --hour 18.5 --weather cloudy`, clock paused (P), face the setting sun with cumulus

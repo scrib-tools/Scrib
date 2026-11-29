@@ -5,6 +5,10 @@ research and the reuse decision (RON now, Skein/glTF later, no BSN files in
 Bevy 0.20): `../superfargoth/docs/specs/test-levels.md` (`sf_level`). This
 file covers the game side. Owner go 2026-10-18 (ROADMAP "Next up", TS1).
 
+**"Test scene" means one of these levels (owner 2026-11-29):** a dedicated, minimal synthetic scene for one feature
+(arena, rock lab, light lab), with fixed conditions and the feature's keys. Every feature that needs the owner's eyes
+gets one; a real location (`view` scene) is only the later in-context check (CONTRIBUTING "Tests and visual checks").
+
 ## How it runs (built, ts1a)
 
 - **Files:** `levels/<name>.ron`. Lookup: `levels/` in the current folder,
@@ -36,11 +40,21 @@ file covers the game side. Owner go 2026-10-18 (ROADMAP "Next up", TS1).
   items and scripts work in a level, which part 2 needs. Measured: content
   0.34 s (warm cache), see "Load time" below.
 
+## Declared parts (planned, owner 2026-11-29: strict)
+
+Today a level gets the whole exterior viewer (sky, clouds, fog, froxels, wind, physics, walkers...) whatever it
+shows; the cloud lab's 8 km plate made the unconditional navmesh build (AI47b) take minutes, and the rock lab pays
+for clouds and fog it doesn't need. Planned slice: each `levels/<name>.ron` lists its `parts:`; every viewer part
+not listed is off, through the existing `--off <part>` switches (`mw_game_core::perf::Part`). Built already: the
+navmesh only where something walks (`level::needs_nav`: actors or spawns other than `start`). Report each lab's
+"level X ready N s after start" before and after. Industry: UE/Unity test maps carry only their own systems.
+
 ## Levels
 
 | level | what | scene |
 |---|---|---|
 | `flat-slopes` | 80 m floor; 10/20/30/40° ramps (2 m rise) onto a 2 m plateau; stairs 0.15/0.30 (12), 0.18/0.28 (10), 0.25/0.22 (8) with landings; a 2 m post | `level-flat-slopes` |
+| `cloud-lab` | 8 km plate, 50 m marker towers every km; clouds old/new key, cloud type keys | `level-cloud-lab` |
 | `ledges` | boxes 0.3/0.5/0.9/1.2/1.6/2.0/2.5 m (1 × 1.5 m); thin 0.3 m walls at 0.9/1.2 m vs a deep 1.2 m block (vault vs mantle); 1 m platforms with 1/2/3/4 m gaps; a 0.3 m beam (top 1 m, 8 m long); a 3.5 m wall; a pole | `level-ledges` |
 
 Heights follow `locomotion.md` "Context probes as built": thresholds scale
@@ -158,6 +172,22 @@ the game's (`mw_exterior_bevy/src/level/texture_lab.rs`), so the level file stay
   `texture-lab: N swatches, M models; normals K/N, orm L/N`, then `texture-lab swatch i: ...` / `texture-lab model i: ...`
   once the images load; the gauge's `materials.live:` line counts this scene alone.
 - Any level takes `--lab-textures` / `--lab-models` (e.g. `level:light-lab` for interior lamp light only).
+
+## Cloud lab (built, clouds CL-1..CL-5, 2026-11-29)
+
+The clouds' test scene (`weather/clouds.md` CL-1..CL-5, visual check WE-20): `levels/cloud-lab.ron`, an 8 km flat
+plate with a 7 x 7 grid of 50 m white towers (one per km: scale, and markers for where each cloud shadow falls),
+nothing else; 07:16 like cloudscape's opening (clock paused, as every scene), weather cloudy, scene `level-cloud-lab` pins cumulus
+(`--clouds cumulus`). Cameras `tower` (300 m up at a corner, clouds and shadows in one view), `ground`, `horizon`,
+`top`. Keys (`mw_exterior_bevy/src/level/cloud_lab.rs`): N old / new clouds (`sky.clouds.noise.v2` at the Console
+layer), 1 overcast, 2 stratocumulus, 3 cumulus, 4 fair, 5 storm (Morrowind decks, halved heights), 6 cloudscape's own
+deck at real scale (base 1 500 m, 2 900 m thick, coverage 0.51; the start) (`WeatherOverrides::clouds`); one line on screen
+says which clouds are live ("generating..." until the v2 textures land) and the pinned type. A slider panel
+(`cloud_lab/panel.rs`, open at the start, cursor free, right mouse looks) carries cloudscape's own cloud controls with its
+labels, ranges and defaults (`index.html` SCHEMA :80-102): coverage, type, base, thickness edit the pinned deck; Wind sets
+`WeatherOverrides::cloud_wind_mps` at 25x its number, as cloudscape moves its clouds (:1961; starts at its 0); density,
+detail, sharpness, turbulence, ambient, crease, sunlight, shape/mid/fine sizes and amounts, roughness set their
+`sky.clouds.*` tunables at the Console layer. H hides it, 0 resets every row to cloudscape's defaults.
 
 ## Rock lab (built, rockgen RG-3, 2026-11-22)
 

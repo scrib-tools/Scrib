@@ -51,7 +51,13 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   transparents; the trace and composite read a depth that holds the water, so weather covers sea like land (W-ORDER,
   [render-order](../../../superfargoth/docs/specs/render-order.md) "Frame graph")
   (`render.rs:53`-`:67`). Cloud shadows: a 1024^2 toroidal map given to `CloudShadowLight` as a
-  `DirectionalLightTexture` (module doc `lib.rs:1`). In a storm (map storm scalar > 0) the density samples the shape noise
+  `DirectionalLightTexture` (module doc `lib.rs:1`). Noise: v1 value-noise shape RG8 128^3 + detail R8 32^3
+  (`sf_atmos/src/noise.rs`); v2 = cloudscape port (CL-1, `sf_atmos/src/noise2.rs`: Perlin-Worley/Alligator shape RGBA8
+  128^3, Alligator detail RGBA8 64^3, curl RGBA8 snorm 128^2), generated off-thread on first `sky.clouds.noise.v2`
+  on (~0.75 s release, + box mips) and swapped into the same bindings by `sf_atmos_bevy/src/noise2.rs:update_noise2`.
+  With v2 bound (`shape2.rs:v2_bound`) calm decks run the cloudscape port (CL-2..CL-5): density `density2.rs` / `cloud_density.wesl`,
+  lighting `light2.rs` / `cloud_trace.wesl`, sky irradiance pass `cloud_irradiance.wesl`, curl binding 7, irradiance 8;
+  storm cells keep S3. Off by default until WE-20 (`scene level-cloud-lab`, N toggles). In a storm (map storm scalar > 0) the density samples the shape noise
   in world altitude, tops follow coverage (domed cells), an anvil shelf spreads above h 0.72, the base erodes ragged and
   cells shrink by threshold at the region edge; calm decks run the old functions (S3, `CumulonimbusShape`,
   `sf_atmos::combine_density_shaped`; `--off cbshape` = old profile). `Fog` (`:112`): analytic height fog and ground banks in the same

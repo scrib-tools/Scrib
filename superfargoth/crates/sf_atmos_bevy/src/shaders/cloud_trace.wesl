@@ -18,9 +18,9 @@ import bevy_pbr::atmosphere::{
     },
     bruneton_functions::sample_transmittance_lut_segment,
 };
-import super::cloud_common::{PI, WeatherSample, ramp, weather_at, evolve_field, multi_scatter, powder, shell_segment, sub_pixel, ign, henyey_greenstein, ray_sphere};
+import super::cloud_common::{PI, WeatherSample, ramp, weather_at, evolve_field, multi_scatter, powder, shell_segment, sub_pixel, ign, henyey_greenstein, ray_sphere, sharpen, in_scatter, powder_v2, beer3};
 import super::fog::fog_phase;
-import super::cloud_density::{clouds, weather_texture, noise_sampler, weather_sample_a, map_a, map_layer, ray_a, ray_b, ray_local_a, ray_local_b, height_fraction, cloud_density, cirrus_hit, bank_mask};
+import super::cloud_density::{clouds, weather_texture, noise_sampler, weather_sample_a, map_a, map_layer, ray_a, ray_b, ray_local_a, ray_local_b, height_fraction, cloud_density, cloud_density_at, cloud_density_unit, cloud_light_v2, footprint_lods, calm_v2, cirrus_hit, bank_mask};
 import super::key_light::{key_light, planet_lit_at};
 import super::bank_edges::{bank_encode, bank_near_share};
 
@@ -30,6 +30,8 @@ import super::bank_edges::{bank_encode, bank_near_share};
 @group(0) @binding(13) var depth_texture: texture_depth_2d;
 // Spatio-temporal blue noise, 2D array (`sf_atmos_bevy` `STBN_KTX2`; 1×1 when unavailable).
 @group(1) @binding(6) var blue_noise: texture_2d_array<f32>;
+// The v2 ambient (CL-4, `cloud_irradiance.wesl`): sky irradiance / π at 200 m (x 0) and 3 km (x 1).
+@group(1) @binding(8) var cloud_irradiance: texture_2d<f32>;
 
 struct TraceOutput {
     // Premultiplied cloud radiance (aerial perspective applied, exposed), and
@@ -74,9 +76,41 @@ fn light_optical_depth(p: vec3<f32>, l: vec3<f32>, steps: u32, w0: WeatherSample
             }
             w = weather_sample_a(s, ai);
         }
-        tau += cloud_density(s, h, w, b, false) * step;
+        // v2 light samples: shape mip 1 (CL-3, cloudscape `lightOD`).
+        tau += cloud_density_at(s, h, w, b, false, vec3(1.0, 0.0, 0.0)) * step;
         step *= 1.5;
         t += step;
+    }
+    return tau;
+}
+
+// The v2 light march (CL-4, cloudscape `lightOD`): `clouds.light_step0` growing x1.8, the first
+// `light2_eroded` samples base + mid erosion, the rest base x 0.8; weather refetched as the v1
+// march does. Optical depth in density × m (with the map's density).
+fn light_optical_depth_v2(p: vec3<f32>, l: vec3<f32>, steps: u32, w0: WeatherSample, a: vec4<f32>, b: vec4<f32>) -> f32 {
+    var tau = 0.0;
+    var ds = clouds.light_step0;
+    var s = p;
+    for (var i = 0u; i < steps; i += 1u) {
+        s += l * ds;
+        let h = height_fraction(s, b);
+        if h < 0.0 || h > 1.0 {
+            break;
+        }
+        var w = w0;
+        if i > 0u {
+            var ai = a;
+            if clouds.map_on == 1u {
+                ai = map_a(s);
+            }
+            w = weather_sample_a(s, ai);
+        }
+        if calm_v2(w) {
+            tau += cloud_light_v2(s, h, w, i < clouds.light2_eroded) * b.z * ds;
+        } else {
+            tau += cloud_density_at(s, h, w, b, false, vec3(1.0, 0.0, 0.0)) * ds;
+        }
+        ds *= 1.8;
     }
     return tau;
 }
@@ -573,6 +607,9 @@ fn trace(in: FullscreenVertexOutput) -> TraceOutput {
     let mu_l_ground = dot(up, l);
     let ground_light = light_color * sample_transmittance_lut(clouds.inner_radius + 1.0, mu_l_ground) * max(mu_l_ground, 0.0);
     let bounce = clouds.ground_albedo * ground_light / PI * clouds.ground_bounce;
+    // The v2 ambient's two irradiance texels (CL-4), the bottom one already x `ambient_bottom`.
+    let irr_bottom = textureLoad(cloud_irradiance, vec2(0, 0), 0).rgb * clouds.ambient_bottom;
+    let irr_top = textureLoad(cloud_irradiance, vec2(1, 0), 0).rgb;
 
     // Step length grows with distance, `ds = ds0 + g·t` (a constant angular
     // footprint, as Nubis and UE's volumetric clouds scale steps with view
@@ -588,7 +625,12 @@ fn trace(in: FullscreenVertexOutput) -> TraceOutput {
     let t_ref = max(start, 8.0 * ds0);
     let g = 0.5 * max(pow(max(end, t_ref) / t_ref, 1.0 / f32(clouds.max_steps)) - 1.0, 0.0);
     let ds_max = max(span / f32(clouds.min_steps), 1.0);
-    var ds = min(ds0 + g * start, ds_max);
+    // v2 (cloudscape `marchClouds`): one step for the whole segment, `seg / mix(0.4 N, N, seg / 12 km)`
+    // (twin `sf_atmos::light2::march_steps`), empty space at 2 dt as below.
+    let v2_march = clouds.noise_v2 == 1u;
+    let n_v2 = f32(clouds.march_steps);
+    let ds_v2 = span / max(mix(0.4 * n_v2, n_v2, saturate(span / 12000.0)), 1.0);
+    var ds = select(min(ds0 + g * start, ds_max), ds_v2, v2_march);
     var t = start + ds * jitter;
     // The world weather map: per sample (High/Ultra) or 3 lookups per ray (Medium/Low).
     let ray = ray_a(ro, rd, start, end);
@@ -605,7 +647,8 @@ fn trace(in: FullscreenVertexOutput) -> TraceOutput {
     var coarse = true;
     var empty_run = 0u;
     var guard = 0u;
-    while has_low && t < end && transmittance >= 0.01 && guard < clouds.max_steps * 2u {
+    let guard_max = select(clouds.max_steps * 2u, max(clouds.max_steps, clouds.march_steps) * 2u + 8u, v2_march);
+    while has_low && t < end && transmittance >= 0.01 && guard < guard_max {
         guard += 1u;
         let p = ro + rd * t;
         let pc = p - clouds.planet_center;
@@ -616,11 +659,13 @@ fn trace(in: FullscreenVertexOutput) -> TraceOutput {
         let b = ray_local_b(ray_heights, f, p);
         // The step: a twentieth of the local layer (fine in a thin deck, long
         // in an 8 km storm tower) plus the distance term.
-        ds = min(0.05 * max(b.y, 1.0) + g * t, ds_max);
+        ds = select(min(0.05 * max(b.y, 1.0) + g * t, ds_max), ds_v2, v2_march);
         let h = (r - clouds.inner_radius - b.x) / max(b.y, 1.0);
         let w = weather_sample_a(p, a);
+        // The v2 noise's footprint mips at this distance (CL-3).
+        let lod = footprint_lods(t);
         if coarse {
-            if cloud_density(p, h, w, b, false) > 0.0 {
+            if cloud_density_at(p, h, w, b, false, lod) > 0.0 {
                 coarse = false;
                 empty_run = 0u;
                 t = max(t - ds, start);
@@ -632,7 +677,10 @@ fn trace(in: FullscreenVertexOutput) -> TraceOutput {
         // Fade the deck over the last quarter of the reach, in the density
         // itself so it stops absorbing as well as glowing.
         let reach = 1.0 - ramp(clouds.far * 0.75, clouds.far, t);
-        let density = cloud_density(p, h, w, b, true) * reach;
+        // Cloudscape's edge sharpness on the primary sample (v2, `sharpen`); `d0` stays the
+        // unsharpened density (0..1, before the map's `b.z`).
+        let d0 = cloud_density_unit(p, h, w, b, true, lod);
+        let density = select(d0, sharpen(d0, clouds.sharpness), calm_v2(w)) * b.z * reach;
         if density <= 0.0 {
             empty_run += 1u;
             coarse = empty_run >= 4u;
@@ -645,11 +693,37 @@ fn trace(in: FullscreenVertexOutput) -> TraceOutput {
             // Lighting LOD: deep in the cloud (little of it still reaches the
             // eye) and far away (a few pixels per cloud) two light samples do.
             let full_light = transmittance > 0.3 && t < clouds.far * 0.15;
-            let light_n = select(min(clouds.light_steps, 2u), clouds.light_steps, full_light);
-            let od = light_optical_depth(p, l, light_n, w, a, b) * clouds.extinction * dark;
-            let ms = multi_scatter(od, cos_t, clouds.phase_g, clouds.ms_falloff, clouds.ms_octaves);
-            let sun = light_color * sun_t * ms * powder(density, cos_t, clouds.powder);
-            let fill = mix(bounce, sky_up, saturate(h)) * clouds.ambient * (1.0 - 0.6 * w.wetness);
+            // v2 (CL-4/5, calm samples): cloudscape's light march, phase, powder and Nubis
+            // in-scatter; else (and with `noise_v2` 0) the v1 terms, bit for bit.
+            let v2s = calm_v2(w);
+            var od: f32;
+            var ms: f32;
+            var pw: f32;
+            var ins = 1.0;
+            if v2s {
+                let light_n = select(min(clouds.light2_steps, 2u), clouds.light2_steps, full_light || clouds.light_lod == 0u);
+                od = light_optical_depth_v2(p, l, light_n, w, a, b) * clouds.extinction * dark;
+                if clouds.silver_strong == 1u {
+                    ms = beer3(od, cos_t, clouds.g_fwd, clouds.g_back, clouds.fwd_weight);
+                } else {
+                    ms = multi_scatter(od, cos_t, clouds.phase_g, clouds.ms_falloff, clouds.ms_octaves);
+                }
+                pw = powder_v2(sigma, clouds.powder_depth, cos_t);
+                ins = in_scatter(d0, h, clouds.crease);
+            } else {
+                let light_n = select(min(clouds.light_steps, 2u), clouds.light_steps, full_light);
+                od = light_optical_depth(p, l, light_n, w, a, b) * clouds.extinction * dark;
+                ms = multi_scatter(od, cos_t, clouds.phase_g, clouds.ms_falloff, clouds.ms_octaves);
+                pw = powder(density, cos_t, clouds.powder);
+            }
+            let sun = light_color * sun_t * ms * pw * ins * select(1.0, clouds.sun_scale, v2s);
+            var fill = mix(bounce, sky_up, saturate(h)) * clouds.ambient;
+            if v2s {
+                // Hemisphere irradiance / π lerped by height x the in-scatter's ambient share; the
+                // ground bounce stays as it was, additive from below.
+                fill = mix(irr_bottom, irr_top, saturate(h)) * clouds.ambient_scale * mix(1.0, ins, 0.6) + bounce * (1.0 - saturate(h)) * clouds.ambient;
+            }
+            fill = fill * (1.0 - 0.6 * w.wetness);
             // Lightning inside the cloud (WE4e): each strike lights the cloud around it.
             var glow = vec3<f32>(0.0);
             for (var gi = 0u; gi < 4u; gi += 1u) {

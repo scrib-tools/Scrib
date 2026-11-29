@@ -93,6 +93,53 @@ struct Clouds {
     glows: array<vec4<f32>, 4>,
     // 1: the storm cloud shape (S3, `CumulonimbusShape`; `--off cbshape`: 0, the old profile).
     cb_shape: u32,
+    // Cloud density v2 (CL-2, `sf_atmos::density2`): 1 when `sky.clouds.noise.v2` is on and its
+    // textures are bound. Tiles (m, 16 384 / n), wrapped offsets (`sf_atmos::TileOffsets2`), the
+    // wind direction (lean), detail octave weights and the `Shape2` knobs.
+    noise_v2: u32,
+    shape2_tile: f32,
+    mid_tile: f32,
+    fine_tile: f32,
+    shape2_off: vec2<f32>,
+    mid_off: vec2<f32>,
+    fine_off: vec2<f32>,
+    curl_off: vec2<f32>,
+    wind_dir: vec2<f32>,
+    octave_weights: vec3<f32>,
+    sharpness: f32,
+    mid_off_y: f32,
+    mid_amount: f32,
+    fine_amount: f32,
+    detail_erosion: f32,
+    lean_m: f32,
+    top_narrow: f32,
+    curl_tile: f32,
+    curl_m: f32,
+    // The v2 cloud shadow map (CL-2b): optical depth factor and samples through the layer.
+    shadow_softness: f32,
+    shadow2_steps: u32,
+    // The v2 footprint mips (CL-3, `sf_atmos::density2::footprint_lods`).
+    lod_offsets: vec3<f32>,
+    lod_base: f32,
+    // The v2 lighting (CL-4/5, `sf_atmos::Light2`): light march, in-scatter, ambient, powder, phase.
+    light2_steps: u32,
+    light2_eroded: u32,
+    light_step0: f32,
+    crease: f32,
+    ambient_scale: f32,
+    ambient_bottom: f32,
+    powder_depth: f32,
+    silver_strong: u32,
+    g_fwd: f32,
+    g_back: f32,
+    fwd_weight: f32,
+    // The v2 weather field (cloudscape `cloudWeather`): offset and tile.
+    field_off: vec2<f32>,
+    field_tile: f32,
+    // cloudscape `uSunBright`, its per-ray step count, our light LOD (1) or none (0).
+    sun_scale: f32,
+    march_steps: u32,
+    light_lod: u32,
 };
 
 const PI: f32 = 3.14159265;
@@ -177,6 +224,81 @@ fn erode_density_shaped(d: f32, detail: f32, h: f32, erosion: f32, cb: f32) -> f
     let rag = cb * ramp(CB_RAG_H, 0.0, h);
     let erode = mix(mix(detail, 1.0 - detail, saturate(h * 4.0)), 1.0 - detail, rag);
     return remap(d, erode * erosion * (1.0 + CB_RAG_BOOST * rag), 1.0, 0.0, 1.0);
+}
+
+// Cloud density v2 (CL-2a, cloudscape 3bd765e1 `index.html` :392-437, :1124-1129, MIT): the
+// GPU twin of `sf_atmos::density2` (change both together). The genus knots are its `PROFILE_*`.
+fn cloud_profile(kind: f32) -> vec4<f32> {
+    let st = vec4(0.0, 0.07, 0.12, 0.25);
+    let sc = vec4(0.0, 0.12, 0.35, 0.55);
+    let cu = vec4(0.0, 0.1, 0.55, 1.0);
+    if kind < 0.5 {
+        return mix(st, sc, kind * 2.0);
+    }
+    return mix(sc, cu, kind * 2.0 - 1.0);
+}
+
+fn profile_gradient(h: f32, g: vec4<f32>) -> f32 {
+    return ramp(g.x, g.y, h) * (1.0 - ramp(g.z, g.w, h));
+}
+
+// `sf_atmos::cloud_base`: the shape texel `n` (R Perlin-cell, GBA cell FBMs), the genus profile and
+// coverage narrowing to the top (domes, not extruded slabs).
+fn cloud_base(n: vec4<f32>, h: f32, kind: f32, coverage: f32, top_narrow: f32) -> f32 {
+    if coverage <= 0.001 || h < 0.0 || h > 1.0 {
+        return 0.0;
+    }
+    let fbm = dot(n.yzw, vec3(0.625, 0.25, 0.125));
+    let g = cloud_profile(kind);
+    let base = remap(n.x, fbm - 1.0, 1.0, 0.0, 1.0) * profile_gradient(h, g);
+    let hn = saturate((h - g.y) / max(g.w - g.y, 1e-3));
+    let cov = coverage * mix(1.0, top_narrow, hn * hn);
+    return saturate(remap(base, 1.0 - cov, 1.0, 0.0, 1.0) * cov);
+}
+
+// `sf_atmos::erode_octave`: one detail octave (weights from roughness, `octave_weights`), wispy near
+// the base, billowy above.
+fn erode_octave(b: f32, rgb: vec3<f32>, weights: vec3<f32>, h: f32, erosion: f32, amount: f32) -> f32 {
+    let n = dot(rgb, weights);
+    let m = mix(n, 1.0 - n, saturate(h * 8.0));
+    return saturate(remap(b, m * erosion * amount, 1.0, 0.0, 1.0));
+}
+
+// `sf_atmos::sharpen`: the primary sample's edge sharpness.
+fn sharpen(d: f32, s: f32) -> f32 {
+    let p = select(0.0, pow(max(s, 1e-6), 0.6), s > 0.0);
+    return saturate((d - s * 0.05) / mix(1.0, 0.03, p));
+}
+
+// `sf_atmos::light2::in_scatter`: Nubis in-scatter probability (dark creases, bright rims); `d0`
+// is the density before sharpness.
+fn in_scatter(d0: f32, h: f32, crease: f32) -> f32 {
+    let depth_p = 0.05 + pow(saturate(d0 * 1.5), clamp(remap(h, 0.3, 0.85, 0.5, 2.0), 0.5, 2.0));
+    let vert_p = pow(clamp(remap(h, 0.07, 0.14, 0.1, 1.0), 0.1, 1.0), 0.8);
+    return mix(1.0, saturate(depth_p * vert_p * 1.6), crease);
+}
+
+// `sf_atmos::light2::powder_v2`: cloudscape's powder, `sigma` per metre.
+fn powder_v2(sigma: f32, depth_m: f32, cos_t: f32) -> f32 {
+    let w = 0.6 * saturate(0.5 - 0.5 * cos_t) + 0.2;
+    return mix(1.0, 1.0 - exp(-sigma * depth_m), w);
+}
+
+// `sf_atmos::light2::phase_v2`: cloudscape `cloudPhase`, two lobes scaled by `k`.
+fn phase_v2(cos_t: f32, k: f32, g_fwd: f32, g_back: f32, fwd_weight: f32) -> f32 {
+    return mix(henyey_greenstein(g_back * k, cos_t), henyey_greenstein(g_fwd * k, cos_t), fwd_weight);
+}
+
+// `sf_atmos::light2::beer3`: the 3-term Beer (Wrenninge 2013) with `phase_v2`.
+fn beer3(od: f32, cos_t: f32, g_fwd: f32, g_back: f32, fwd_weight: f32) -> f32 {
+    return phase_v2(cos_t, 1.0, g_fwd, g_back, fwd_weight) * exp(-od)
+        + 0.5 * phase_v2(cos_t, 0.5, g_fwd, g_back, fwd_weight) * exp(-od * 0.5)
+        + 0.25 * phase_v2(cos_t, 0.25, g_fwd, g_back, fwd_weight) * exp(-od * 0.25);
+}
+
+// `sf_atmos::curl_scale`: the curl displacement (m) at height fraction `h`.
+fn curl_scale(curl_m: f32, h: f32) -> f32 {
+    return curl_m * (1.0 - 0.7 * saturate(h));
 }
 
 struct WeatherSample {
