@@ -53,7 +53,8 @@ pub const OVERLAY_VERSION: u32 = 1;
 pub const RPG: &str = "rpg";
 pub const RPG_VERSION: u32 = 1;
 /// `sf/ai`: every actor's AI state (ai.md "Saves"); shape and version owned by `sf_ai::save`.
-/// v2: tier-0 states (`MA22b`); v1 is frozen in `sf_ai::save::legacy::v1`.
+/// v2: tier-0 states (`MA22b`); v1 is frozen in `sf_ai::save::legacy::v1`. v3: `UseNear`
+/// (`AI14b`); v4: the `ambient` source (`AI27a`); older shapes in `sf_ai::save::legacy`.
 pub const AI: &str = "ai";
 pub const AI_VERSION: u32 = sf_ai::AI_VERSION;
 /// `sf/services`: merchant purses (services.md "Saves"); shape and version owned by
@@ -282,7 +283,7 @@ pub fn characters(
 /// `sf/ai`: every actor's AI state by stable key (ai.md "Saves"; the game wires
 /// `sf_ai_bevy::ai_save` / `ai_load`). `get` returns `None` when no actor has AI state, so such a
 /// world writes no section and a save without one (from before AI5) loads as no AI state; a v1
-/// section loads with its stacks and no tier-0 states; a v2 one (before `UseNear`) as it was. The check refuses a stack that breaks its
+/// section loads with its stacks and no tier-0 states; a v2 one (before `UseNear`) and a v3 one (before the `ambient` source) as it was. The check refuses a stack that breaks its
 /// invariants, naming the actor, before anything applies.
 pub fn ai(
     get: impl Fn(&World) -> Option<AiSave> + Send + Sync + 'static,
@@ -292,6 +293,7 @@ pub fn ai(
         .check(|_: &World, v: &AiSave| v.check().map_err(|e| e.to_string()))
         .typed_step(1, sf_ai::save::legacy::v1::AiSave::migrate)
         .typed_step(2, sf_ai::save::legacy::v2::AiSave::migrate)
+        .typed_step(3, sf_ai::save::legacy::v3::AiSave::migrate)
         .order(order::AI)
 }
 

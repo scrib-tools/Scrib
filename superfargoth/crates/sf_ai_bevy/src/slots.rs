@@ -15,7 +15,8 @@ use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 pub enum ClaimTier {
     /// The record's own routine.
     Ambient,
-    /// A schedule window (and a memory goal: it outranks the routine, never a script).
+    /// A schedule window (and a memory goal or a free-time pick: they outrank the routine, never a
+    /// script).
     Schedule,
     /// A script or a quest.
     Quest,
@@ -28,7 +29,8 @@ impl ClaimTier {
     pub const fn of(source: DirectiveSource) -> Self {
         match source {
             DirectiveSource::Record => Self::Ambient,
-            DirectiveSource::Schedule | DirectiveSource::Memory => Self::Schedule,
+            // A free-time pick (AI27: a lamp round, a shelter) outranks the routine like a window.
+            DirectiveSource::Schedule | DirectiveSource::Ambient | DirectiveSource::Memory => Self::Schedule,
             DirectiveSource::Script | DirectiveSource::Quest => Self::Quest,
         }
     }

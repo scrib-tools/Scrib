@@ -220,6 +220,17 @@ invariance: the same keys give the same pushes at tiers 0-2 except covered spots
 
 The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
 
+**As built AI27a (2026-11-29):**
+- `sf_ai/src/ambient.rs` holds `AmbientInput`, `AmbientConfig` (hysteresis defaults, bound by AI27c), `NightEdges`
+  (`is_night` by hour, `is_night_at` / `next_edge` as minute instants on the calendar) and `AmbientKeys::update` /
+  `first` / `change_from` (`AmbientChange`: shelter and night edges). It also holds the `AmbientRules` trait and
+  `NoAmbientRules` (classic).
+- `DirectiveSource::Ambient` is appended last. `modern_rank` and `Ord` now follow the rank, not the declaration order.
+- The AI save moves to v4 (`legacy::v3` frozen, step 3 registered, golden `sf.ai.v4.json`). The v3 golden is now
+  checked against the frozen types.
+- `ClaimTier::of(Ambient)` = `Schedule`.
+- Tests: `tests_ambient` (6) and `a_v3_sf_ai_loads_unchanged_through_the_step_and_v4_keeps_ambient`.
+
 ## Review (AI27-REV, 2026-11-29, against code at `7a4271dd`)
 
 The fixes are folded into the sections above. Six claims were wrong or incomplete:

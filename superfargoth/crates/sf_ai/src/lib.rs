@@ -48,11 +48,15 @@
 //!   `AI11c`: [`ScheduledEnv`], the tier-0 edge hooks over a host [`LogicalEnv`].
 //! - `AI14b` (slot use core): [`DirectiveKind::UseNear`] with its [`SlotWant`], the schedule's
 //!   [`WindowAct::Use`], and [`slot_use`], the [`SlotUse`] steps (claim, approach, enter, use, exit).
+//! - `AI27a` (free time): [`ambient`], the [`AmbientKeys`] (storm and rain with hysteresis, night
+//!   edges as times) and the [`AmbientRules`] seam; [`DirectiveSource::Ambient`] ranked by
+//!   [`DirectiveSource::modern_rank`] (above schedules).
 //!
 //! The console command `ai.trace` and BRP live in `sf_ai_bevy` (AI3): actor references and the
 //! console context are the shell's.
 
 pub mod alloc;
+pub mod ambient;
 pub mod directive;
 pub mod drive;
 pub mod exec;
@@ -76,6 +80,7 @@ pub use alloc::{
     AllocConfig, AllocInput, AllocStats, Allocation, Allocator, CpuTier, Pin, Tier, TierCaps, TierChange,
     decide_due, first_decide_after,
 };
+pub use ambient::{AmbientChange, AmbientConfig, AmbientInput, AmbientKeys, AmbientRules, NightEdges, NoAmbientRules};
 pub use directive::{
     Directive, DirectiveDone, DirectiveEnd, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, DirectiveStatus,
     Limit, MAX_REACTIONS, ModernPolicy, SavedStack, Serving, SlotWant, StackEdit, StackError, StackPolicy, format_directives,
@@ -146,6 +151,8 @@ pub use trace::{
 mod tests;
 #[cfg(test)]
 mod tests_alloc;
+#[cfg(test)]
+mod tests_ambient;
 #[cfg(test)]
 mod tests_directive;
 #[cfg(test)]

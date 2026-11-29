@@ -13,8 +13,8 @@
 //!   as a new instance with a new id, so a script waiting on `done(id)` sees one cycle end.
 //! - **Policy:** the adapter's [`StackPolicy`] decides insertion, cancellation and repeat through
 //!   a [`StackEdit`]. The modern default, [`ModernPolicy`]: source rank first
-//!   ([`DirectiveSource`]: record < schedule < memory < script < quest, so quests and scripts
-//!   outrank schedules), then priority, newest first among equals; `repeat` re-pushes the
+//!   ([`DirectiveSource::modern_rank`]: record < schedule < ambient < memory < script < quest,
+//!   so quests and scripts outrank schedules and weather), then priority, newest first among equals; `repeat` re-pushes the
 //!   finished directive through the same rule. Morrowind's (MA2) ports `OpenMW`'s rules over the
 //!   same edit API: priority only, cancellation by `canCancel`, repeats sent to the back.
 //! - **Limits:** [`Limit::Until`] is an absolute deadline (schedule windows); [`Limit::For`]
@@ -104,9 +104,11 @@ impl DirectiveKind {
     }
 }
 
-/// Who pushed a directive. Declared lowest to highest: the order [`ModernPolicy`] ranks them in
-/// (ai.md: record defaults, schedules, memory-driven goals, scripts, quests).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+/// Who pushed a directive. **Declaration order is the save encoding** (variant index): new
+/// sources are appended, never inserted. The order [`ModernPolicy`] ranks them in is
+/// [`DirectiveSource::modern_rank`] (ai.md drives row 5: record defaults, schedules, ambient
+/// free time, memory-driven goals, scripts, quests), and `Ord` follows that rank.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DirectiveSource {
     /// The actor's record (Morrowind's AI packages on the NPC).
@@ -119,6 +121,54 @@ pub enum DirectiveSource {
     Script,
     /// A quest.
     Quest,
+    /// A free-time pick on an ambient key edge: shelter from a storm, a dusk lamp round
+    /// (ai-freetime.md, AI27). Ranked above `Schedule`, below `Memory`.
+    Ambient,
+}
+
+impl DirectiveSource {
+    /// Every source, in declaration (encoding) order.
+    pub const ALL: [Self; 6] = [Self::Record, Self::Schedule, Self::Memory, Self::Script, Self::Quest, Self::Ambient];
+
+    /// The modern rank, lowest first: record 0 < schedule 1 < ambient 2 < memory 3 < script 4 <
+    /// quest 5 (ai-freetime.md "Source and rank"; reactions slot in when AI19-21 add them).
+    #[must_use]
+    pub const fn modern_rank(self) -> u8 {
+        match self {
+            Self::Record => 0,
+            Self::Schedule => 1,
+            Self::Ambient => 2,
+            Self::Memory => 3,
+            Self::Script => 4,
+            Self::Quest => 5,
+        }
+    }
+
+    /// The name `ai.directives` and logs show.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Record => "record",
+            Self::Schedule => "schedule",
+            Self::Memory => "memory",
+            Self::Script => "script",
+            Self::Quest => "quest",
+            Self::Ambient => "ambient",
+        }
+    }
+}
+
+impl PartialOrd for DirectiveSource {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for DirectiveSource {
+    /// By [`DirectiveSource::modern_rank`], not declaration order.
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.modern_rank().cmp(&other.modern_rank())
+    }
 }
 
 /// When a directive ends by itself.
@@ -253,8 +303,8 @@ pub trait StackPolicy: Send + Sync {
 pub struct ModernPolicy;
 
 impl ModernPolicy {
-    fn rank(spec: &DirectiveSpec) -> (DirectiveSource, u8) {
-        (spec.source, spec.priority)
+    fn rank(spec: &DirectiveSpec) -> (u8, u8) {
+        (spec.source.modern_rank(), spec.priority)
     }
 }
 
@@ -711,13 +761,7 @@ pub fn format_directives(stack: &DirectiveStack) -> String {
     let served = stack.serving().map(|d| d.id);
     for d in stack {
         let s = &d.spec;
-        let source = match s.source {
-            DirectiveSource::Record => "record",
-            DirectiveSource::Schedule => "schedule",
-            DirectiveSource::Memory => "memory",
-            DirectiveSource::Script => "script",
-            DirectiveSource::Quest => "quest",
-        };
+        let source = s.source.name();
         let _ = write!(out, "{} {source} p{} {}", d.id, s.priority, s.kind.name());
         if let DirectiveKind::Custom(id) = &s.kind {
             let _ = write!(out, " {id}");
