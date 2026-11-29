@@ -111,6 +111,11 @@ gmsts! {
     mages_guild_travel: "fMagesGuildTravel" = 10.0,
     spell_value_mult: "fSpellValueMult" = 10.0,
     repair_mult: "fRepairMult" = 1.0,
+    // Bashing (interaction-adapter.md "Bashing (IN37c)"): the strength term of a blow (`OpenMW`
+    // `adjustWeaponDamage`) and the weapon wear per force (`reduceWeaponCondition`).
+    damage_strength_base: "fDamageStrengthBase" = 0.5,
+    damage_strength_mult: "fDamageStrengthMult" = 0.1,
+    weapon_damage_mult: "fWeaponDamageMult" = 0.1,
 }
 
 /// One GMST as a number (`None` when absent or a string).

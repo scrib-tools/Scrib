@@ -207,7 +207,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `blow(BlowFacts, BashParams)` = drawn unbroken melee weapon `best_max x condition / max x str_term` (blunt or blade),
   else fists `bash_fist_force x str_term` `hand`; `bash_rules` from 9 `bash_*` tunables + GMST `fWeaponDamageMult`;
   `with_bash` / `bash_def` add `bash` at `BASH_PRIORITY` (last) requiring `locked`; the two `ROWS` bash rows are
-  offered. Nothing indexes a bash def or fills `BashBlows` yet (IN37c2, IN37c3).
+  offered. Game inputs (IN37c3) `mw_rpg_bevy/src/bash.rs`: `BashSettings` bound from the tunables, `InteractionBashRules`
+  refilled on a change, `BashBlows` refreshed each frame (Update, before `BashSystems::Press`) from the player sheet's
+  Strength, the avatar's `CharacterReadiness` and the `CarriedRight` loadout weapon (empty today: live blows are fists).
+  Nothing indexes a bash def yet (IN37c2).
 
 ## Bevy features used
 

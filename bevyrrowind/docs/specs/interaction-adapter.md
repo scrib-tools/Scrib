@@ -293,6 +293,12 @@ weapon_damage_mult)` takes the GMST as its second argument; `wear_points` return
 `bash_verb`, `bash_material` and `LOCKED` are public; tunables (`BashParams` in `tunables.rs`) after the break ones, the
 two `ROWS` bash rows `Offered` (`runs_default(Bash, bash)` now true: the shell's bash runs on it). `tes3` (esp) joins the crate. 8 tests.
 
+**As built (IN37c3, 2026-11-29).** `MwGmst` gains `fDamageStrengthBase` 0.5, `fDamageStrengthMult` 0.1 and
+`fWeaponDamageMult` 0.1 (fallbacks, U as above). `mw_rpg_bevy/src/bash.rs` `add` (called by `mw_exterior_bevy` beside
+`breakable::add`): binds the 10 tunables into `BashSettings` itself (new deps `sf_tunables_bevy`, `sf_character`, both
+already in the graph), `sync_rules` on a settings change, `refresh_blow` each frame; no player sheet = `None`;
+`held_weapon(pc, db)` is public for IN37c4. 5 tests (`tests_bash.rs`), the effects fixture + a synthetic club.
+
 ## Host fills (INHF: IN41a, IN14c, IN1d)
 
 Three shell resources wait for the game (empty today: impacts use the reference reach, fire has no candidates,
