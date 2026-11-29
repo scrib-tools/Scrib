@@ -73,7 +73,7 @@ pub use sspr::{PlaneCandidate, reflection_plane};
 // Renamed at the root: `Medium` would clash with the `medium` module (camera medium).
 pub use swim::{Medium as SwimMedium, SwimParams, medium as swim_medium};
 pub use twin::{CascadeTwin, WaveSample, WaveTwin, origin_phase, tile_coords};
-pub use underwater::{UnderwaterLight, UnderwaterOptics, sun_term, underwater_colour};
+pub use underwater::{translucent_water_length, UnderwaterLight, UnderwaterOptics, ViewMediumMode, sun_term, underwater_colour};
 pub use wet_tiles::WetTiles;
 
 use sf_coords::WorldPos;

@@ -115,6 +115,42 @@ pub fn fog_distance(scene_d: f32, s: f32, h: f32, p0: Vec3, dir: Vec3) -> f32 {
     scene_d.min(exit)
 }
 
+/// What the view is in, for a translucent's fog (spec `water-translucents.md` "Rule" step 1): the
+/// mode texel `sf_render_order_bevy` packs (`MEDIUM_NONE` / `MEDIUM_WHOLE` / `MEDIUM_PLANE`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewMediumMode {
+    /// No view medium: the air's froxel fog, as before.
+    None,
+    /// The view is wholly under (the post's `LINE_WHOLE`): the whole eye-to-fragment distance.
+    Whole,
+    /// A split view (waterline): the post's split path, one plane at the water level.
+    Plane,
+}
+
+/// How far a translucent fragment's view ray runs through the water (0 = none; spec
+/// `water-translucents.md` "Rule" step 1, `translucent_fog.wesl` `view_medium_length` computes the
+/// same). `eye` = the view's position, `pos` the fragment's, `p0` the ray's point on the near plane
+/// (at the fragment's NDC xy), `level` the water plane's height. `Whole` → `d = |pos − eye|`;
+/// `Plane` → 0 where `p0` is at or above the plane (the post leaves those pixels unfogged, even with
+/// the eye under), else `t0 + `[`fog_distance`]`(d − t0)` from `p0` (`t0 = |p0 − eye|`): a climbing
+/// ray stops at the plane exit; `None` → 0.
+#[must_use]
+pub fn translucent_water_length(mode: ViewMediumMode, eye: Vec3, pos: Vec3, p0: Vec3, level: f32) -> f32 {
+    let d = pos.distance(eye);
+    match mode {
+        ViewMediumMode::Whole => d,
+        ViewMediumMode::Plane if d > 0.0 => {
+            let s = p0.y - level;
+            if s >= 0.0 {
+                return 0.0;
+            }
+            let t0 = p0.distance(eye);
+            t0 + fog_distance(d - t0, s, level, p0, (pos - eye) / d)
+        }
+        ViewMediumMode::Plane | ViewMediumMode::None => 0.0,
+    }
+}
+
 /// Which colour a below-line pixel of the replace pass fogs (spec U4b "Source").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BelowSource {

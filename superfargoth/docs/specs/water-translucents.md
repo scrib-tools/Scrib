@@ -259,6 +259,10 @@ under the ~0.5 ms noise floor, so no bench row.
   `upload_view_medium`, the WGSL of "API"; this crate's tests above; no consumer yet (guard unchanged).
 - **WT-3 writer + switch** (`sf_water` twin + `sf_water_bevy` writer and `water.translucent_fog.enabled`): the
   `sf_water` and `sf_water_bevy` tests above.
+  **As built (WT-3a, 2026-11-29):** `sf_water::underwater` `ViewMediumMode { None, Whole, Plane }` (the writer maps it
+  to `MEDIUM_*`) and `translucent_water_length(mode, eye, pos, p0, level)`, the `view_medium_length` twin through
+  `fog_distance` from `p0`; tests (`underwater_tests.rs`): WHOLE / NONE / zero distance, PLANE below, above (exit
+  1/rise, at two levels), `p0` at or above the plane with the eye under, level rays, packed texels = `underwater_colour`.
 - **WT-4 consumers** (`mw_assets` particles, `sf_lod_bevy` light sprite + proxy blend, `sf_precip_bevy`,
   `sf_surface_bevy` kickup): bind `TranslucentMedium`, call `view_fog` + `view_fog_apply`; the guard's new rule; the
   crates' shader compile checks. Too wide for one slice if it fails: split game (`mw_assets`) from framework.
