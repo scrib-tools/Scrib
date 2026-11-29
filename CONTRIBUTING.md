@@ -65,6 +65,10 @@ Read in this order, and only what your task needs:
    industry does it today: papers, GDC/SIGGRAPH talks, engine docs, OpenMW and the modding community, and
    the current crate ecosystem (versions, Bevy compatibility, maintenance). Our specs and ARCHITECTURE.md
    are not gospel: if research shows a better way, update the spec and log the change in ARCHITECTURE.md §10.
+   **Research is sourced, never from memory (owner 2026-11-29):** every claim about a game, engine, crate or
+   guideline cites a source read in that run (URL, paper, source file + commit); a model's training memory is not a
+   source. Thin search results mean searching harder (extended search, fetching the pages), never filling the gap from
+   memory; an unsourced claim is dropped, not tagged and kept.
 2. **Reuse before building: Bevy, then crates, then our own.** First what Bevy itself provides (docs,
    examples and source of the version we're on), then maintained, licence-compatible crates, then our own
    code only when neither fits (wrong licence, abandoned, stuck on an old Bevy with no fork path, or below
@@ -278,8 +282,9 @@ notes, only `docs/specs/`. Don't mix the two in one session.
 - One deliverable plus its test per slice; if it needs "and", it's two slices. Research or diagnosis and
   building are separate slices; so are measurement sweeps and docs.
 - **Questions for the owner (owner 2026-11-11):** ask only what changes the design or what the player can and can't
-  do. Performance, optimisation, formats, budgets and defaults are decided from the industry standard: write the
-  choice and its source in the spec instead of asking. Which lane, loop or session builds something is never an owner
+  do. Performance, optimisation, formats, budgets, defaults and UX (input mapping, prompts, hold vs tap, menus,
+  accessibility; owner 2026-11-29: "I'm not a UX expert") are decided from the industry standard and the literature:
+  write the choice and its source in the spec instead of asking. Which lane, loop or session builds something is never an owner
   question (owner 2026-11-29): work belongs to the system it fixes (`docs/SYSTEMS.md` row), never to whichever loop owns
   the crate or is free. Ask in player terms, without row IDs or crate names.
 - A brief is prepared: exact files, functions and line ranges, the previous handoff, what's ruled out, how

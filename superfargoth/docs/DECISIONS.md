@@ -2120,3 +2120,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-29 (owner): one bug list, `docs/bugs.md`: every known bug, failed check, flaky test and tool bug is one BG line
   there, by system; the ROADMAP holds no bug lines (a fix pass gets one line naming BG IDs) and visual-checks only checks
   awaiting the owner. Supersedes CONTRIBUTING rule 7's "ROADMAP or visual-checks".
+- 2026-11-29 (owner): research is sourced, never from a model's memory: every claim cites a source read in that run; an
+  unsourced claim is dropped. UX choices (input, prompts, hold vs tap, menus, accessibility) are decided from the
+  literature and written in the spec, not asked of the owner (CONTRIBUTING "How we decide" 1, "Questions for the owner").
