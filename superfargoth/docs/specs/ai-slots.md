@@ -213,3 +213,10 @@ Checked against code at `59728055`; the fixes are in the sections above.
    `UserBusy`; the "playable" check would have accepted `resolve`'s chair fallback for beds; claims answer a tick
    later; a walker standing in a one-way door's arc would hold the door half open; AI14b missed the six existing
    `DirectiveKind` matches and `WindowAct`'s `Copy`.
+
+## As built
+
+- **AI14a** (2026-11-29): `sf_interaction::npc::pick_slot(index, claims, &PickQuery { near, radius, want, user, key,
+  priority }, terms, playable) -> Option<Pick { slot, score, op: PickOp::{Claim, Enqueue} }>` (not re-exported at the
+  crate root: the module is the AI lane's one file there). Radius 0 scores every slot 1. Tests `npc::tests` (7):
+  ties, free beats queue, full queue, preemption, group, `users` / playable / no terms, holder and player.

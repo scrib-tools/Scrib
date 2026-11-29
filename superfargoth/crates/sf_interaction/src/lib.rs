@@ -47,6 +47,7 @@ pub mod impact;
 pub mod index;
 pub mod light;
 pub mod noise;
+pub mod npc;
 pub mod params;
 pub mod rest;
 pub mod rules;
