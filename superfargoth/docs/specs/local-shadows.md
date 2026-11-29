@@ -148,10 +148,12 @@ available, unpatched, for a game that runs with the atlas off.
 - **L2 Host.** `sf_sky_bevy::local_shadows` behind `shadow.lamp.v2`, dynamic-draw confirmation in the render patch.
   Headless tests: a standing lantern in a loaded cell gets a confirmed static layer (SH-36); a lamp picked up, carried
   and put down ends with one static draw and no dynamic tile; a parked prop draws once; a walking NPC redraws its faces.
-- **L3 Measure and check.** One `perf ab` of `shadow.lamp.v2` (lab + one town walk; target: lamp shadows within the
-  8.3 ms frame; expect ≤ v1 render ms, since parked props and still lamps no longer redraw), logged in
-  `docs/ledger/perf.md`; the lamp lab checks (SH-35..SH-38) re-registered for one owner batch with `shadow.lamp.v2` on a
-  live key. v2 on by default after both.
+- **L3 Look first, then measure (owner 2026-11-30).** (a) The owner checks that it works: the shadow lab with
+  `shadow.lamp.v2` on a live key (v1 is the other arm), questions on the old glitches (SH-36 standing lantern,
+  put-down lantern, flashing, mover shadows, seams). A failure is fixed before anything else. (b) Only once it passes:
+  one `perf ab` of `shadow.lamp.v2` (lab + one town walk; target: lamp shadows within the 8.3 ms frame; expect ≤ v1
+  render ms, since parked props and still lamps no longer redraw), logged in `docs/ledger/perf.md`. v2 on by default
+  after both.
 - **L4 Delete.** §4, tags, `tools/tunables-census.mjs --check`, the success test in §1.
 
 ## 7. Open, not in this rebuild
