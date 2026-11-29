@@ -304,27 +304,32 @@ before the atmosphere's transmittance, so at a low sun they are too bright and t
   [HDRP path tracer vs PBS](https://issuetracker.unity3d.com/issues/hdrp-path-tracer-does-not-support-physically-based-sky),
   [Crest water appearance](https://crest.readthedocs.io/en/stable/user/water-appearance.html).
 
-**Spec (U3-TS, 2026-11-29).** Reuse check: Bevy 0.20 has no CPU transmittance and no per-light hook (the LUT is
+**Spec (U3-TS, 2026-11-29; reviewed U3-TV the same day: key-light pick, lightning gap, extract query order, accuracy refs).** Reuse check: Bevy 0.20 has no CPU transmittance and no per-light hook (the LUT is
 GPU-only, above); no crate does it; the industry answer is Unreal's default (CPU transmittance at the ground per
 directional light, above). So:
 
 - **`WaterLightTransmittance(pub Vec3)`** (`sf_water_bevy`, a `Component` on a `DirectionalLight` entity, `Default` =
   `Vec3::ONE`, exported from `lib.rs`): the share of the light's `colour × illuminance` that reaches the water through
   the atmosphere, per linear channel, for a light whose illuminance is above it. Absent = 1: a game without a sky, or a
-  light the sky does not drive (an interior's own directional), is unchanged. A component, not a resource keyed by
-  entity: each light carries its own, the render-world extracts read it in the same query.
+  light the sky does not drive, is unchanged. A component, not a resource keyed by entity: each light carries its
+  own, the render-world extracts read it in the same query. Known gap: `sf_weather_bevy`'s `LightningLight`
+  (`fx.rs:289-299`) gets the PBR's per-pixel transmittance but no factor, so the water reads a flash up to `1 / T`
+  brighter than the scene (a sub-second flash, mostly from high up where `T` is near 1); logged in "Later", not in
+  U3-T.
 - **One helper applies it, all five readers go through it.** `light_pairs` takes `(&DirectionalLight,
   &GlobalTransform, Option<&WaterLightTransmittance>)` and returns `(colour × illuminance × T, toward)`; `surface_sun`
   becomes `Σ sun_term` over those pairs (same maths, one source). Its readers: `caustics_light` (`caustics.rs:286-288`:
   `CausticsFrame`, `surface_sun`, hence `s_dir = sun_share`), the caustics `extract` (`:391-396`), `below_light`
   (`medium.rs:422-427`, U2's in-scatter light), the medium `extract` (`:527-546`: `UnderwaterUniform::sun` and the key
-  light's cookie pick) and the shafts `extract` (`shafts.rs:339-345`: `e_key`). Each query gains the `Option`.
-- **The key-light pick runs on the transmitted pairs** (correcting U3-TR's "does not need it"): the sky keeps a sun's
-  illuminance above zero below the horizon (`sky.rs` `light`, no elevation gate; only `transmittance` carries the
-  disk fraction), so on raster the raw pick keeps the set sun as the key and `to_light.y <= 0` turns caustics and
-  shafts off under a risen moon, while on Solari (whose light already holds `ground_light`) the moon is picked. With
-  `T` both paths pick what the ground receives. `s_dir`'s ambient keeps the view's own ambient (not scaled: the
-  `AmbientLight` is already the ground's), its `sun × sky_fill` part scales with the transmitted sun.
+  light's cookie pick) and the shafts `extract` (`shafts.rs:339-345`: `e_key`). Each query gains the `Option`; the
+  medium `extract` keeps one query for the pairs and the cookie (`lights.iter().nth(k)` must index the same order as
+  `light_pairs`), so the `Option` goes into that query, not a second one.
+- **The key-light pick is unchanged in practice** (U3-TR holds; U3-TS had it wrong, U3-TV): the pick runs on the
+  pairs, now transmitted, but `key_light` already drops a light under the horizon (`sf_water/src/caustics.rs:393-401`:
+  `sun_term` clamps `to_light.y` to 0, then `y > 0`), although the sky keeps a set sun's illuminance (`sky.rs` `light`,
+  no elevation gate). Above the horizon a sun beats the moon by orders of magnitude even at `T` ≈ 0.01, so the key
+  stays the same light. `s_dir`'s ambient keeps the view's own ambient (not scaled: the `AmbientLight` is already the
+  ground's), its `sun × sky_fill` part scales with the transmitted sun.
 - **The host** (`mw_environment_bevy/src/water.rs`): `app.try_register_required_components::<SunLight,
   WaterLightTransmittance>()` and the same for `MoonLight` (Bevy 0.20 `App::register_required_components`,
   `bevy_app/src/app.rs:1080`, the non-panicking twin of `:952`: it must run before the first `SunLight` exists, i.e. at build, before `spawn_sky`'s Startup), and one system in `PostUpdate`
@@ -335,15 +340,19 @@ directional light, above). So:
   (that channel of the light is 0 anyway). The division is needed because the raster light's colour is `tint`
   (`sf_sky_bevy` `write_light`) and the moon's `transmittance` already holds its tint (`sky.rs` `moonlight`:
   `brightest.transmittance * tint`); the sun's tint is 1. `sf_sky_bevy` and `sf_sky` stay untouched.
-- **Accuracy.** The CPU value is at `observer_altitude`, the shader's at the pixel (clamped to the ground): for the sea
-  and Vvardenfell's lakes the same to well under 1%; the CPU quadrature errs < 0.5% at the horizon (`sky.rs`
-  `TRANSMITTANCE_SAMPLES`). Same medium as the LUT (`weather.medium()`), same disk fraction.
+- **Accuracy.** The CPU value is at `observer_altitude` (default 0, `sky.rs:68`: the atmosphere's ground, which
+  `place_atmosphere` puts at `sea_level`), the shader's at the pixel (clamped up to the ground, so every underwater
+  pixel reads the ground value): exact for the sea; for inland water some 100 m up the CPU value is a little darker
+  (Guess: a few % at a grazing sun, negligible above ~10°; not measured). The CPU quadrature errs < 0.5% at the horizon
+  (`sky.rs` `TRANSMITTANCE_SAMPLES`). Same medium as the LUT (`weather.medium()`); the disk fraction
+  (`sf_sky/src/atmosphere.rs:305`, a circular-segment area) matches the shader's `calculate_visible_sun_ratio`
+  (`bevy_pbr/src/atmosphere/functions.wesl:315`, called at `pbr_lighting.wesl:940`).
 - **No tunables, no perf row:** a physical factor, two `Vec3` per frame on the CPU, nothing on the GPU. No saved type.
 - **Tests.** `sf_water_bevy` (beside `caustics_tests.rs` / `shafts_tests.rs`, pure): a white 1000 lx sun 60° up with
   `WaterLightTransmittance((0.3, 0.2, 0.1))` gives the pair `(300, 200, 100)` and `surface_sun` = `sun_term` of it;
-  `ShaftsFrame::of` over it has `e_key` = today's × `(0.3, 0.2, 0.1)`; absent or `ONE` = today's exactly; a set sun
-  (`-5°`, 100 klx, `T = 0`) beside a risen moon (0.3 lx, `T = 0.8`) makes the moon the key (`key_light`) and
-  `CausticsFrame::of` is `Some`. `mw_environment_bevy` (water.rs tests): `sky_light_transmittance` returns `ONE` off
+  `ShaftsFrame::of` over it has `e_key` = today's × `(0.3, 0.2, 0.1)`; absent or `ONE` = today's exactly; a sun 2° up
+  at 100 klx with `T = (0.05, 0.02, 0.01)` beside a moon 40° up at 0.3 lx with `T = 0.8` stays the key (`key_light`
+  index 0). `mw_environment_bevy` (water.rs tests): `sky_light_transmittance` returns `ONE` off
   raster, the sun's `transmittance` on raster, the moon's `transmittance / tint` for a tint `(1.2, 0.9, 0.8)`; an app
   with `CurrentSky`, `ActiveRenderPath` and one `SunLight` + `DirectionalLight` gets the component (required) and, after
   one update, its value from the sky (raster) or `ONE` (Solari).
@@ -443,6 +452,8 @@ does it in air), shafts from a second water body in view; refracted shadow looku
 of U3's `Kd` (1 to 1.5 × the path; with U3). **U3 gap (U6-V, pre-existing):** under the raster atmosphere a directional
 light's illuminance is before the atmosphere's transmittance (`sf_sky_bevy/src/lib.rs:740-744`; the PBR applies it per
 pixel), and `UnderwaterUniform::sun` sums it as is, so the underwater sun term (and the shafts' `e_key`) is too bright at
-a low sun; fix in U3's uniform (a transmittance at the surface from the host), not here; research and design in "U3-T" above. Caustics follow-ups: reflected caustics on hulls and piers above the
+a low sun; fix in U3's uniform (a transmittance at the surface from the host), not here; research and design in "U3-T" above.
+The lightning flash (`sf_weather_bevy` `LightningLight`) carries no `WaterLightTransmittance` (U3-TV): the weather
+plugin could insert it from the flash's direction once U3-T lands (weather system, not water). Caustics follow-ups: reflected caustics on hulls and piers above the
 water (Crest has none), a slight RGB split (dispersion, Abyssal Garden's three taps) if WA-19 asks for it, caustics on
 translucents and particles.
