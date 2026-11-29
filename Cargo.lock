@@ -9569,6 +9569,7 @@ dependencies = [
  "rustfft",
  "serde",
  "serde_json",
+ "sf_atmos",
  "sf_coords",
  "sf_records",
  "sf_terrain",

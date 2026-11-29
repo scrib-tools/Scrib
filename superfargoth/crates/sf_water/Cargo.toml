@@ -9,6 +9,8 @@ license.workspace = true
 glam = { workspace = true, features = ["serde"] }
 rustfft.workspace = true
 serde.workspace = true
+# Froxel layout + integrate step of the underwater shafts (U6, Bevy-free core).
+sf_atmos.workspace = true
 sf_coords.workspace = true
 sf_records.workspace = true
 sf_terrain.workspace = true

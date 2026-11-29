@@ -31,6 +31,9 @@ pub mod records;
 pub mod sea_wind;
 #[cfg(test)]
 mod sea_wind_tests;
+pub mod shafts;
+#[cfg(test)]
+mod shafts_tests;
 pub mod shore;
 pub mod shore_waves;
 pub mod spectrum;

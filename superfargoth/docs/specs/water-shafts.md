@@ -127,6 +127,11 @@ sample is volumetric fog sampling the caustics buffer (U); Abyssal Garden a half
   registered and live, no dispatch while `Above`. **U6c** post apply (bindings, both paths, `WaterLook::phase_g` into
   `params.z`, `sun − e_key`); tests: layout + `post_inscatter` twin match. **U6d** the atmosphere skip (optional, sky
   crate; with the main-world `SkyOccluded`). **WA-20** owner check.
+- **As built U6a** (2026-11-29): `sf_water/src/shafts.rs` + `shafts_tests.rs` (11 exact tests, the list above, plus the
+  default grid's ~12 % slices). `column` takes a `ShaftsRay { eye, dir, level }` and `ShaftsLight { e_key, t0, g }`;
+  `volume_at` (slice 0 linear ramp, texel `s` at `(s + 1) / n`) and `rest` (`L_rest`) split `post_inscatter`;
+  `ShaftsSettings::froxels(size, history)` builds the `sf_atmos::froxel` layout (clamped, per-froxel jitter, no lights).
+  `shafts::TUNABLES` (near, far, strength) are registered by U6b2; `sf_water -> sf_atmos` added (deny ok, hakari no diff).
 
 ## Tunables
 
