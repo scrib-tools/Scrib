@@ -699,6 +699,9 @@ speed falls with depth, drag matches the rule), `a_swimmer_gets_no_drag_and_leav
 `wading_speed_by_depth` (framework enter 0.7, 1.8 m body): dry 1.97 m/s, 0.25 h 0.92, 0.5 h 0.63, 0.68 h 0.50, swimming
 past 0.7 h 0.50 of dry: no speed jump at the swim entry. Floors per depth stand in for the spec's ramp (same rule, steadier).
 
+**Owner check (WD-2, 2026-11-29).** WA-23 in `scene level-water` (the lab ramp is the wade strip), same sitting as
+WA-22; reachability adds `the_players_body_gets_the_drag` (the player's `ActionBody` through `swim_bodies`).
+
 ## Later (not rows)
 
 Drown sound loop and hit overlay; Water Walking's cast refusal past the depth limit and its message (magic lane,

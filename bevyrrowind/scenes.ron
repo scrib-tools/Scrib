@@ -1063,9 +1063,9 @@
             level: "water-lab",
             hour: 12.0,
             description: "Water lab (WL-2): one still pool at y 0 over a 4 m basin; dry deck (spawn, facing east), 13 deg wade ramp to 2 m, dock lip +0.42 east, a low roof over the water north (underside +1.0); N toggles Water Walking (cameras shore, under)",
-            look_for: "N then walk off the deck: you walk on the water; swim out, N: lifted onto the surface, but not under the roof; N again on the water: you drop in and swim; the bottom line says N: Water Walking ON|OFF",
+            look_for: "N then walk off the deck: you walk on the water; swim out, N: lifted onto the surface, but not under the roof; N again on the water: you drop in and swim; the bottom line says N: Water Walking ON|OFF; WA-23 (OFF): walk down the ramp into the pool: you slow as the water deepens, no jolt where you start to swim",
             flags: ["--weather", "clear"],
-            checks: ["WA-22"],
+            checks: ["WA-22", "WA-23"],
         ),
         // ---- perception lab (levels/perception-lab.ron, AI47) ----
         (

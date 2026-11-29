@@ -147,3 +147,27 @@ fn wading_speed_by_depth() {
         println!("share {share:.2} ({:.2} m): {speed:.3} m/s ({:.2} of dry), drag {drag:.3}, {mode:?}", share * height, speed / dry);
     }
 }
+
+/// WD-2 reachability: the player's body is an `ActionBody` (`swim_bodies`), not a `Mover`: one
+/// wading 0.8 m deep gets the rule's drag, a flying one none.
+#[test]
+fn the_players_body_gets_the_drag() {
+    use sf_action_bevy::ActionBody;
+    use sf_controller_bevy::Locomotion;
+    let mut app = pool(Some(0.8));
+    let body = |mode: MoverMode| {
+        let feet = WorldPos::from_f64(DVec3::new(0.0, LEVEL - 0.8, -40.0));
+        let mut body = ActionBody::new(Locomotion::new(feet, 0.0), MoverParams::default(), WorldPos::ORIGIN);
+        body.loco.mode = mode;
+        body
+    };
+    let wading = app.world_mut().spawn(body(MoverMode::Ground)).id();
+    let flying = app.world_mut().spawn(body(MoverMode::Fly { hover: None })).id();
+    for _ in 0..3 {
+        app.update();
+    }
+    let drag = |e: Entity| app.world().get::<ActionBody>(e).expect("the body").loco.water_drag;
+    let expect = 1.0 - sf_water::swim::wade_factor(0.8 / MoverParams::default().height, &SwimParams::default());
+    assert!((drag(wading) - expect).abs() < 0.02, "player wading drag {} vs rule {expect}", drag(wading));
+    assert_eq!(drag(flying).to_bits(), 0, "a flyer gets none");
+}

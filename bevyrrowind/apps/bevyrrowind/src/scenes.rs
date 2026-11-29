@@ -232,6 +232,7 @@ mod tests {
         assert_eq!(scene.hour, Some(12.0));
         assert!(scene.flags.windows(2).any(|f| f == ["--weather", "clear"]), "clear weather");
         assert!(scene.checks.iter().any(|c| c == "WA-22"), "names its check");
+        assert!(scene.checks.iter().any(|c| c == "WA-23"), "names the wading check");
         let (_, level) = mw_exterior_bevy::level::find(mw_exterior_bevy::level::water_lab::LEVEL).expect("the lab loads");
         assert!(level.water.is_some(), "the lab is wet");
         assert_eq!(level.cameras[0].name, "shore");

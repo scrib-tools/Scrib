@@ -340,3 +340,22 @@ over a swimmer's); `a_wet_level_gets_a_pool` (the level is a CPU pool); the walk
 `--ignored`: p_water_walking_s). Not proven headless: the full game app's player sheet in a level (the same owner the
 potions use), the step off the deck's edge, the picture. Waves: none here (still water), later at Seyda Neen.
 Bad: sinking with ON, standing in mid-air or jittering on the surface, being pushed into the roof, no change on N.
+
+### WA-23: Wading slows you down (WD-1a, WD-1b, WL-2; `scene level-water`, `superfargoth/docs/specs/swimming.md` "Wading")
+
+Status: awaiting owner (built 2026-11-29, `wt/buoyancy`). Same launch as WA-22, one sitting: do this one first, with
+Water Walking OFF (the bottom line reads `N: Water Walking OFF`; leave N alone).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-water` (12:00 clear, camera `shore` behind the spawn on the
+dry deck, facing east). Do: F11, then run (and once walk, once sprint) east off the deck straight down the 6 m wide ramp
+into the pool until you swim (1.62 m of water, 8.3 m along it), then swim back up the ramp and walk out.
+Expected numbers (game swim entry 0.9 h): knee deep ~0.93 of land speed, hip ~0.75, 0.5 at the swim entry = the stroke.
+Yes/no: (1) you slow down gradually as the water gets deeper (no slowdown at the ankles)? (2) no jolt or stutter in speed
+where wading turns into swimming? (3) walking out up the ramp you speed up again, never stuck? (4) the legs' animation
+slows with you (no running in place)?
+Reachable: `mw_exterior_bevy` `level::water_lab::tests` `water_lab_depths` (the ramp reaches 0.5 m, 1.0 m and the
+1.62 m swim entry) and `a_wet_level_gets_a_pool` (the lab is a CPU pool); `mw_environment_bevy` `wading_tests`
+`a_wader_slows_by_depth` (a mover on floors 0.2-1.0 m deep in a pool slows by the rule), `the_players_body_gets_the_drag`
+(the player's `ActionBody` gets it through `swim_bodies`), `a_swimmer_gets_no_drag_and_leaving_clears_it`;
+`sf_controller` `water_drag_slows_a_walker`. Not proven headless: the full game app's player in the level walking the
+sloped ramp, the gait animation following the planar speed, the feel.
+Bad: full speed until the swim, a sudden drop or jump in speed, stuck on the ramp, legs running at land speed.
