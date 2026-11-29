@@ -20,6 +20,11 @@
 //! changes) and no lantern keys; its A/B switches `shadow.filter.stable` (the DLSS-stable kernels or
 //! the per-frame temporal one). `level-shadow-lab-cage-kernel` (SH-41) is the same A/B on the cage's
 //! lamp shadows.
+//!
+//! The movers (shadow fix F7, scene `level-shadow-lab-movers`, SH-42): an arm turning on a post and a
+//! sliding block 17 m from camera `movers`, in the second sun cascade the far-cascade hold keeps,
+//! clock held; its A/B switches `shadow.sun.hold.movers` (movers redraw their held cascade, or step at
+//! the hold's every-4th-frame rate).
 
 use bevy::prelude::*;
 use mw_assets::lights::CarriedLight;
@@ -35,12 +40,18 @@ const CARRY_M_PER_S: f32 = 1.3; // tunables: const (fixture: the test scene's ca
 /// The sway: amplitude (m) and period (s); peak 3 cm/s, 0.26 mm per frame at 120 fps.
 const SWAY_M: f32 = 0.015; // tunables: const (fixture: the test scene's sway)
 const SWAY_PERIOD_S: f32 = 3.0; // tunables: const (fixture: the test scene's sway)
+/// The movers (F7, SH-42): the arm's turn rate (rad/s; 1.4 m/s at its 1.2 m tip), the block's
+/// slide amplitude (m) and period (s; peak 1.6 m/s, a walk).
+const ARM_RAD_PER_S: f32 = 1.2; // tunables: const (fixture: the test scene's mover)
+const BLOCK_SLIDE_M: f32 = 1.5; // tunables: const (fixture: the test scene's mover)
+const BLOCK_PERIOD_S: f32 = 6.0; // tunables: const (fixture: the test scene's mover)
 
 /// The cameras whose scene holds still (F6): the clock stays paused and the lantern keys are off.
-const STILL_CAMERAS: [&str; 1] = ["kernel"];
+const STILL_CAMERAS: [&str; 2] = ["kernel", "movers"];
 
 /// Adds the lab's systems for the scene that opened it at `camera`.
 pub fn add(app: &mut App, camera: &str) {
+    app.add_systems(Update, animate_movers);
     if STILL_CAMERAS.iter().any(|c| c.eq_ignore_ascii_case(camera)) {
         return;
     }
@@ -131,6 +142,33 @@ fn move_lantern(
     }
 }
 
+
+/// Turns `mover-arm` about its post and slides `mover-block` back and forth along x (F7, SH-42),
+/// from where the level placed them, on the app's time (the game clock may be held).
+fn animate_movers(
+    time: Res<Time>,
+    mut objects: Query<(Entity, &Name, &mut Transform), With<super::LevelObject>>,
+    mut placed: Local<Vec<(Entity, Transform)>>,
+) {
+    let t = time.elapsed_secs();
+    for (entity, name, mut transform) in &mut objects {
+        let home = match placed.iter().find(|(e, _)| *e == entity) {
+            Some((_, home)) => *home,
+            None if matches!(name.as_str(), "mover-arm" | "mover-block") => {
+                placed.push((entity, *transform));
+                *transform
+            }
+            None => continue,
+        };
+        match name.as_str() {
+            "mover-arm" => transform.rotation = home.rotation * Quat::from_rotation_y(ARM_RAD_PER_S * t),
+            "mover-block" => {
+                transform.translation = home.translation + Vec3::X * BLOCK_SLIDE_M * (core::f32::consts::TAU * t / BLOCK_PERIOD_S).sin();
+            }
+            _ => {}
+        }
+    }
+}
 /// Resumes the game clock once, at the game's own time scale (Morrowind's 30 by default: the
 /// sun's 0.125 deg/s at which BG-2 was seen; the viewer's `T` key speeds it up).
 fn run_clock(clock: Option<ResMut<GameClock>>, mut done: Local<bool>) {
@@ -337,6 +375,45 @@ mod tests {
         app.world_mut().write_message(SetTunable::new("shadow.filter.stable", "false", SetBy::Console));
         app.update();
         assert_eq!(filter(&app), Some(ShadowFilteringMethod::Temporal), "arm B under DLSS: the temporal kernel");
+    }
+
+    /// SH-42 is reachable (F7): the movers camera 12-24 m from both movers (High's second sun
+    /// cascade, 10.9-25.7 m, which the hold keeps), the scene with the clock held and the mover A/B,
+    /// that tunable reaching the hold live, and the lab moving both casters every frame.
+    #[test]
+    fn the_movers_scene_moves_its_casters_and_switches_the_rule_live() {
+        let level = level();
+        let camera = level.cameras.iter().find(|c| c.name == "movers").expect("camera movers");
+        for name in ["mover-arm", "mover-block"] {
+            let object = level.objects.iter().find(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{name}"));
+            let d = (object.at - camera.eye).length();
+            assert!((12.0..24.0).contains(&d), "{name} at {d} m: in the second cascade");
+            assert!(!object.collide, "{name}: no static collider under a mover");
+        }
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-movers\"").expect("scene level-shadow-lab-movers");
+        let entry = &registry[start..start + registry[start..].find("\n        ),").expect("entry end")];
+        for needle in ["level: \"shadow-lab\"", "camera: \"movers\"", "hour: 15.5", "\"--weather\", \"clear\"", "set: \"shadow.sun.hold.movers\"", "\"SH-42\""] {
+            assert!(entry.contains(needle), "level-shadow-lab-movers lacks {needle}");
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin, sf_sky_bevy::ShadowQualityPlugin)).init_resource::<sf_sky_bevy::SunCascadeHold>();
+        add(&mut app, "movers");
+        assert!(!app.world().contains_resource::<Lantern>(), "clock held, no lantern keys");
+        let arm = app.world_mut().spawn((super::super::LevelObject, Name::new("mover-arm"), Transform::default())).id();
+        let block = app.world_mut().spawn((super::super::LevelObject, Name::new("mover-block"), Transform::default())).id();
+        app.update();
+        assert!(app.world().resource::<sf_sky_bevy::SunCascadeHold>().0.movers, "arm A: movers redraw");
+        let pose = |app: &App| (app.world().get::<Transform>(arm).expect("arm").rotation, app.world().get::<Transform>(block).expect("block").translation);
+        let before = pose(&app);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        app.update();
+        let after = pose(&app);
+        assert!(before.0 != after.0 && before.1 != after.1, "both casters move: {before:?} -> {after:?}");
+        app.world_mut().write_message(SetTunable::new("shadow.sun.hold.movers", "false", SetBy::Console));
+        app.update();
+        assert!(!app.world().resource::<sf_sky_bevy::SunCascadeHold>().0.movers, "arm B: the old hold");
     }
 
     /// The lantern mover takes the lantern corner's light (the smaller z), not the cage's.

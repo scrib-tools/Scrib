@@ -246,6 +246,45 @@ tunable flips the view filter live (`quality_tests.rs`), both filter variants li
 a cascade split (cascade 1: ~4 px per texel at 11 m) it reads as a coarse grain in soft edges. Owner checks SH-40
 (`level-shadow-lab-kernel`, sun, clock held) and SH-41 (`level-shadow-lab-cage-kernel`, lamp); Tab switches the filter.
 
+## Movers redraw held sun cascades (BG-78, ROADMAP 1.38 F7, built 2026-11-29)
+
+**Problem.** The far-cascade hold (ROADMAP 1.22 F3, `sf_sky/src/cascade_hold.rs`) keeps cascades from index 1 (after F5:
+from 10.9 m on High) and redraws a held one when the camera moved 4 m, turned 3°, the sun stepped, or every 4th frame. A
+moving or animated caster in a held cascade (an NPC 15 m away, a swinging door) was shown where it stood at the last
+draw: its shadow juddered at a quarter of the frame rate. The owner kept the hold (SH-26) for its saving (no hold: walk
++0.18 ms, standing +0.34 ms, GPU standing +0.51 ms; ledger perf 2026-11-16, then on 2 cascades).
+
+**Options.** (1) `hold_from` 2: cascade 1 drawn every frame, movers or not; cascade 2 (23.6 cm texels on High) still
+steps. (2) Follow the camera's speed: the camera is already covered (move/turn thresholds), and a still camera is
+exactly when the judder shows, so it does not address movers. (3) Motion-aware: redraw a held cascade on the frames a
+moving caster can shadow its slice. Industry standard, sourced: Unreal's Virtual Shadow Maps cache shadow pages and
+"Geometry that casts shadows moving, or being added or removed from the scene will invalidate any pages that overlap its
+bounding box from the light's perspective", while skeletal-animated geometry "always invalidates cached pages every frame"
+(dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine, read 2026-11-29). The same
+page keeps a separate static cache so movers do not redraw static geometry; Insomniac's CSM scrolling also draws
+non-static geometry every frame over a cached static map (research `shadows-sota-2026-11-29.md` 2.1). **Chosen: (3)** at
+our granularity (one map per cascade, no pages): the static/dynamic split per cascade is the full standard. It needs a
+cached static depth plus a mover pass for each cascade in the vendored renderer, and is logged as the next step, not built.
+
+**Design.** `HoldView::movers`: some mover's bounding sphere, seen from the light, overlaps the light-space box of the
+cascade's view slice and is not wholly farther from the light than the slice (`movers_shadow_slice`; the player beside
+the camera does not count for cascade 1 unless a low sun throws its shadow there). Movers (`MovingCasters`, main world)
+are `Mesh3d` casters without `NotShadowCaster` that are skinned, morphed, or whose `GlobalTransform` changed (a spawn
+counts). `decide` returns `Redraw::Mover` after the sun check, only for a cascade whose texel is at most
+`shadow.sun.hold.mover_texel_m` (0.10 m, Guess): High's cascade 1 (~5 cm) yes, cascade 2 (23.6 cm) no, since a 3 m/s limb
+at 60 fps moves 20 cm over a 4-frame hold (~4 cascade-1 texels, under one cascade-2 texel).
+
+**Expected cost (no bench yet).** Open country with no mover in 10.9-25.7 m: 0 (the hold as before). A town street with
+NPCs in that band: cascade 1 drawn every frame, the `hold_from` 2 cost, estimated +0.1-0.3 ms GPU standing and under
++0.1 ms walking (the camera already releases the hold every 4 m) from the ledger numbers above. Main thread: one pass
+over moved, skinned or morphed casters per frame, and a box test per held cascade. To measure: `perf ab` on
+`shadow.sun.hold.movers` in Balmora.
+
+**As built.** `sf_sky/src/cascade_hold.rs` (`MOVERS`, `MOVER_TEXEL`, `MoverSphere`, `movers_shadow_slice`,
+`Redraw::Mover`; exact tests), `sf_sky_bevy/src/cascade_hold.rs` (`MovingCasters`, `bind_tunables`, bound by
+`ShadowQualityPlugin`; headless test with a moving mesh at 30 m). Owner check SH-42, scene `level-shadow-lab-movers`
+(Tab: movers redraw vs old hold).
+
 ## What Bevy 0.20 gives (read in `bevy_light-0.20.0` / `bevy_pbr-0.20.0`, 2026-10-19)
 
 - **Per light:** `PointLight::shadow_maps_enabled`, `shadow_depth_bias`, `shadow_normal_bias`,

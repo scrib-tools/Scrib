@@ -17,7 +17,8 @@ Everything else is unshadowed.
   λ 0.92 (shadow fix F5): the first cascade ends at 10.9 / 9.4 m, texels 1.27 / 1.12 cm at 2048², 60° (were 18.5 m,
   2.15 cm at λ 0.8; spec `distant-shadows.md` "Near-camera resolution"). Bevy still fits and texel-snaps each cascade.
 - **Far-cascade hold (F3, 2026-11-15).** Cascades from index 1 keep last frame's padded fit and map until the camera
-  moves 4 m, turns 3°, the sun moves 0.1° or 4 frames pass: `hold_far_cascades` after Bevy's cascade build
+  moves 4 m, turns 3°, the sun moves 0.1° or 4 frames pass, or (F7) a skinned, morphed or moved caster can shadow its slice
+  (`movers_shadow_slice`, cascades with texels up to `shadow.sun.hold.mover_texel_m` 0.10 m; `shadow.sun.hold.movers`): `hold_far_cascades` after Bevy's cascade build
   (`superfargoth/crates/sf_sky_bevy/src/cascade_hold.rs:90`), render-side skip `skip_held_cascades` (`:162`), decision
   logic Bevy-free in `sf_sky/src/cascade_hold.rs`. Walk -1.0 ms on 3 cascades (ledger perf 2026-11-16). Opt-in: one encoder
   per cascade (F1, `BEVYRROWIND_CASCADE_ENCODERS=1`, `per_view_shadow_encoder_slot`, vendored `bevy_pbr/src/render/light.rs:3752`).

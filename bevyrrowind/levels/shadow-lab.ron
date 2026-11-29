@@ -20,6 +20,8 @@
         (name: "close", eye: (-1.6, 1.7, -3.4), target: (-2.8, 0.5, -5.8)),
         // F6, SH-40: 3 m above the near cluster's ground, 5 m from its lattice, pickets and posts.
         (name: "kernel", eye: (0.0, 3.2, -1.0), target: (0.5, 0.0, -6.0)),
+        // F7, SH-42: the movers 17 m away, in High's second sun cascade (10.9-25.7 m).
+        (name: "movers", eye: (8.0, 2.0, -9.0), target: (12.0, 0.6, -26.0)),
         (name: "top", eye: (50.0, 60.0, 40.0), target: (50.0, 0.0, -6.0)),
         (name: "lantern", eye: (0.0, 2.4, 27.0), target: (0.0, 1.0, 18.0)),
         (name: "cage", eye: (-0.6, 1.7, 39.6), target: (0.0, 1.3, 36.5)),
@@ -46,6 +48,11 @@
         (name: "near-rail", shape: Box(size: (2.4, 0.06, 0.06)), at: (-2.95, 1.2, -3.00), material: Yellow),
         // F5 (SH-39): a character-sized caster beside the near posts.
         (name: "near-figure", shape: Box(size: (0.5, 1.8, 0.3)), at: (-2.50, 0.0, -5.00), material: Orange),
+        // F7 (SH-42): two casters the lab animates, 17 m from camera `movers`: an arm turning on a
+        // post (tip 1.4 m/s) and a person-sized block sliding 3 m back and forth at a walk.
+        (name: "mover-post", shape: Box(size: (0.1, 2.0, 0.1)), at: (12.00, 0.0, -26.00), material: White, collide: false),
+        (name: "mover-arm", shape: Box(size: (2.4, 0.08, 0.08)), at: (12.00, 1.9, -26.00), material: Orange, collide: false),
+        (name: "mover-block", shape: Box(size: (0.5, 1.8, 0.3)), at: (10.00, 0.0, -23.00), material: Orange, collide: false),
         (name: "near-pergola-nw", shape: Box(size: (0.1, 3.0, 0.1)), at: (1.00, 0.0, -7.50), material: Blue),
         (name: "near-pergola-sw", shape: Box(size: (0.1, 3.0, 0.1)), at: (1.00, 0.0, -4.50), material: Blue),
         (name: "near-pergola-ne", shape: Box(size: (0.1, 3.0, 0.1)), at: (4.00, 0.0, -7.50), material: Blue),

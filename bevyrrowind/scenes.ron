@@ -1093,6 +1093,17 @@
             ab: (set: "shadow.filter.stable", a: (value: "true", label: "stable kernels"), b: (value: "false", label: "temporal kernel")),
         ),
         (
+            name: "level-shadow-lab-movers",
+            level: "shadow-lab",
+            camera: "movers",
+            hour: 15.5,
+            description: "Sun-shadow movers lab (shadow fix F7, BG-78): an arm turning on a post and a person-sized block sliding back and forth, 17 m from the camera (the second sun cascade, which the far-cascade hold keeps), clear afternoon, the clock held; Tab switches the hold's mover rule live",
+            look_for: "the shadows of the turning arm and the sliding block on the ground: movers redraw (A) they move smoothly with the objects; old hold (B) they judder, redrawn only every 4th frame",
+            flags: ["--weather", "clear"],
+            checks: ["SH-42"],
+            ab: (set: "shadow.sun.hold.movers", a: (value: "true", label: "movers redraw"), b: (value: "false", label: "old hold")),
+        ),
+        (
             name: "level-texture-lab",
             level: "texture-lab",
             hour: 9.5,

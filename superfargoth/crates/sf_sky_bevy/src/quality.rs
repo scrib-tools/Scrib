@@ -243,6 +243,8 @@ impl Plugin for ShadowQualityPlugin {
         bind(app, &sun::FADE, |g: &mut SunShadowGating, v| g.0.fade_seconds = v);
         // The sun/moon direction step (BG-2).
         crate::bind_sun_step_tunables(app);
+        // The far sun-cascade hold's mover rule (F7, BG-78).
+        crate::bind_cascade_hold_tunables(app);
         // The sun's cascades and PCSS.
         bind(app, &SUN_CASCADES, |q: &mut SunShadowQuality, v| q.splits.num_cascades = v);
         bind(app, &SUN_DISTANCE, |q: &mut SunShadowQuality, v| q.splits.maximum_distance = v);

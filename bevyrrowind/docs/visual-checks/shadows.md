@@ -336,7 +336,7 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Questions: (1) A: edges hold still between small jumps (about one a second), no crawl or shimmer? (2) B: edges crawl or
   shimmer at the far cluster (the bug reproduced)? (3) A: is the jump itself visible as a tick or pop (at `T` x4 too)?
   (4) Near cluster: A and B look the same or A better?
-- Status: **awaiting owner**.
+- Status: **owner OK 2026-11-29** (worktree exe 3022cf7f): stepped sun "much better", no shimmer seen.
 
 ### SH-36: A moved lantern's shadow follows it, no gap when put down (BG-70, BG-71, ROADMAP 1.38 F2, built 2026-11-29, on)
 - Built: the lamp cache judges a move by the lamp's own position (1 mm, floating-origin shifts removed), not a vote of its
@@ -409,4 +409,15 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   clear`, High = DLSS Quality). Tab: A "stable kernels" / B "temporal kernel".
 - Look at: the soft edges of the bar shadows on the wall, camera still, then strafing slowly.
 - Questions: (1) A: do the bar shadow edges hold still, camera still and strafing? (2) B: do they visibly fizz?
+- Status: **awaiting owner**.
+
+### SH-42: Moving shadows smooth at mid distance (BG-78, ROADMAP 1.38 F7, built 2026-11-29, on)
+- Built: the far sun cascades still keep their maps between redraws, but one that a moving or animated caster can
+  shadow is redrawn every frame (`shadow.sun.hold.movers`, on; off = the old hold: movers redrawn every 4th frame).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-movers` (synthetic `levels/shadow-lab.ron`, camera
+  `movers`, 15:30, `--weather clear`, High; clock held). An arm turns on a post and a block slides, 17 m away (the second
+  sun cascade). Tab: A "movers redraw" / B "old hold".
+- Look at: the shadows of the arm and the block on the ground, camera still.
+- Questions: (1) A: do both shadows move smoothly with their objects? (2) B: do they visibly judder or lag behind?
+  (3) A: do the still shadows around them (post, near cluster) stay unchanged?
 - Status: **awaiting owner**.

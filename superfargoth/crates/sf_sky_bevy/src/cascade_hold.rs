@@ -24,7 +24,10 @@
 //!   its descriptor (size, layer count) is unchanged.
 //!
 //! Movers in a held cascade (NPCs past the nearest cascade) update every
-//! `max_age` frames. Switch: [`SunCascadeHold`] (the game's `--off cascadehold`).
+//! `max_age` frames, unless the hold's mover rule (F7, BG-78, `sf_sky::cascade_hold`) redraws
+//! a fine held cascade on every frame a skinned, morphed or moved caster ([`MovingCasters`]) can
+//! shadow its slice. Switch: [`SunCascadeHold`] (the game's `--off cascadehold`); the mover rule is
+//! `shadow.sun.hold.movers` and `.mover_texel_m` ([`bind_tunables`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -40,7 +43,16 @@ use bevy_render::sync_world::MainEntity;
 use bevy_render::view::{ExtractedView, RetainedViewEntity, SkipRootViewRendering};
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 use bevy_transform::components::GlobalTransform;
-use sf_sky::cascade_hold::{step, CascadeHoldConfig, HoldCapture, HoldDecision, HoldView, Redraw, SliceShape};
+use bevy_camera::primitives::Aabb;
+use bevy_camera::visibility::InheritedVisibility;
+use bevy_light::NotShadowCaster;
+use bevy_mesh::morph::MeshMorphWeights;
+use bevy_mesh::skinning::SkinnedMesh;
+use bevy_mesh::Mesh3d;
+use sf_sky::cascade_hold::{
+    movers_shadow_slice, step, CascadeHoldConfig, HoldCapture, HoldDecision, HoldView, MoverSphere, Redraw, SliceShape,
+};
+use sf_tunables_bevy::TunablesAppExt;
 
 /// The hold's settings (on by default; the game turns it off with `--off cascadehold`).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -62,6 +74,23 @@ pub struct CascadeHoldStats {
 
 /// Per `(light, camera, cascade index)`: the last draw.
 type HoldStates = HashMap<(Entity, Entity, usize), Option<HoldCapture>>;
+
+/// The shadow casters that move or animate this frame (F7): skinned or morphed meshes, and meshes
+/// whose transform changed since the hold last ran (a spawn counts: a held map lacks it).
+type MovingCasters<'w, 's> = Query<
+    'w,
+    's,
+    (&'static GlobalTransform, &'static Aabb, &'static InheritedVisibility),
+    (With<Mesh3d>, Without<NotShadowCaster>, Or<(With<SkinnedMesh>, With<MeshMorphWeights>, Changed<GlobalTransform>)>),
+>;
+
+/// Binds `shadow.sun.hold.movers` and `.mover_texel_m` live into [`SunCascadeHold`]
+/// (`quality::ShadowQualityPlugin` calls it; a lab or test without that plugin may too).
+pub fn bind_tunables(app: &mut App) {
+    app.register_tunables(sf_sky::cascade_hold::TUNABLES);
+    let _bound = app.add_tunable(&sf_sky::cascade_hold::MOVERS).bind_resource(|h: &mut SunCascadeHold, v| h.0.movers = v);
+    let _bound = app.add_tunable(&sf_sky::cascade_hold::MOVER_TEXEL).bind_resource(|h: &mut SunCascadeHold, v| h.0.mover_max_texel_m = v);
+}
 
 pub(crate) fn build(app: &mut App) {
     app.init_resource::<SunCascadeHold>()
@@ -92,8 +121,8 @@ pub fn hold_far_cascades(
     map: Option<Res<DirectionalLightShadowMap>>,
     views: Query<(&GlobalTransform, &Projection)>,
     mut lights: Query<(Entity, &GlobalTransform, &DirectionalLight, &CascadeShadowConfig, &mut Cascades)>,
-    mut held: ResMut<HeldSunCascades>,
-    mut stats: ResMut<CascadeHoldStats>,
+    movers: MovingCasters,
+    (mut held, mut stats): (ResMut<HeldSunCascades>, ResMut<CascadeHoldStats>),
     mut captures: Local<HoldStates>,
 ) {
     held.0.clear();
@@ -101,6 +130,19 @@ pub fn hold_far_cascades(
     let (true, Some(map)) = (config.enabled, map) else {
         captures.clear();
         return;
+    };
+    let movers: Vec<MoverSphere> = if config.movers {
+        movers
+            .iter()
+            .filter(|(_, _, visible)| visible.get())
+            .map(|(transform, aabb, _)| {
+                let (scale, _, _) = transform.to_scale_rotation_translation();
+                let center = transform.transform_point(aabb.center.into());
+                MoverSphere { center, radius: aabb.half_extents.length() * scale.abs().max_element() }
+            })
+            .collect()
+    } else {
+        Vec::new()
     };
     let mut seen = HashSet::new();
     for (light, light_transform, directional, cascade_config, mut cascades) in &mut lights {
@@ -111,7 +153,7 @@ pub fn hold_far_cascades(
         let overlap = 1.0 - cascade_config.overlap_proportion;
         for (&camera, view_cascades) in &mut cascades.cascades {
             let Ok((camera_transform, projection)) = views.get(camera) else { continue };
-            let view = HoldView { world_from_view: camera_transform.to_matrix(), light_rotation };
+            let world_from_view = camera_transform.to_matrix();
             for (index, cascade) in view_cascades.iter_mut().enumerate().skip(config.hold_from) {
                 let Some(&far) = cascade_config.bounds.get(index) else { continue };
                 // Bevy's near bounds: the minimum distance, then the previous far bound less the overlap.
@@ -119,6 +161,8 @@ pub fn hold_far_cascades(
                 let slice = SliceShape { corners: projection.get_frustum_corners(-near, -far), map_size: u32::try_from(map.size).unwrap_or(u32::MAX) };
                 let key = (light, camera, index);
                 seen.insert(key);
+                let in_slice = movers_shadow_slice(world_from_view, light_rotation, &slice.corners, &movers);
+                let view = HoldView { world_from_view, light_rotation, movers: in_slice };
                 let (fit, decision) = step(&config, captures.entry(key).or_default(), &view, &slice);
                 cascade.world_from_cascade = fit.world_from_cascade;
                 cascade.clip_from_cascade = fit.clip_from_cascade;

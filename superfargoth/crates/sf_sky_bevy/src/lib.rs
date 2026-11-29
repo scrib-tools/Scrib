@@ -80,7 +80,7 @@ use sf_sky::{MediumScales, RenderPath, SkyClock, SkyLight, SkySettings, SkyState
 use sf_tunables::{Def, Group, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
-pub use cascade_hold::{CascadeHoldStats, HeldSunCascades, SunCascadeHold};
+pub use cascade_hold::{bind_tunables as bind_cascade_hold_tunables, CascadeHoldStats, HeldSunCascades, SunCascadeHold};
 pub use cascades::{cascade_texel_sizes, CascadeSplits};
 pub use path::{GiActive, GiEnabled, GiSkipEmissive, NoRayTracing, RayTracingMesh, RayTracingSupport, RenderPathCamera};
 pub use lamp_cache::{CarriedLight, LampCaptureWarmup, LampCapturesPending};
