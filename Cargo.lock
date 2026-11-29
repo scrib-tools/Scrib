@@ -5694,6 +5694,7 @@ name = "mw_mods"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "mw_ai",
  "mw_install",
  "mw_records",
  "mw_vfs",
@@ -5705,6 +5706,7 @@ dependencies = [
  "sf_records",
  "sf_tunables",
  "sf_vfs",
+ "sf_world",
  "tempfile",
  "tes3",
 ]
