@@ -299,6 +299,12 @@ two `ROWS` bash rows `Offered` (`runs_default(Bash, bash)` now true: the shell's
 already in the graph), `sync_rules` on a settings change, `refresh_blow` each frame; no player sheet = `None`;
 `held_weapon(pc, db)` is public for IN37c4. 5 tests (`tests_bash.rs`), the effects fixture + a synthetic club.
 
+**As built (IN37c4, 2026-11-29).** `mw_rpg_bevy/src/bash.rs` `apply_bashed` (exclusive, `FixedUpdate` after
+`BashSystems::Land`): the health loss goes through `Stats::apply` in the same step, not a `StatCommand` (which does
+exist, correcting the review note above), so the clamp reads the current health it changes. The store is the live
+`CONT` placement's (`ActivePlacements`, seeded if never opened) or an existing one; `fragile_losses(db, stacks, risk,
+seed)` is public (record class from `ALCH`/`MISC` in the db). One `debug!` per blow. 4 tests (`tests_bash.rs`).
+
 ## Host fills (INHF: IN41a, IN14c, IN1d)
 
 Three shell resources wait for the game (empty today: impacts use the reference reach, fire has no candidates,

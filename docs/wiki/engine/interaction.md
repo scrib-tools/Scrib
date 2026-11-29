@@ -210,7 +210,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   offered. Game inputs (IN37c3) `mw_rpg_bevy/src/bash.rs`: `BashSettings` bound from the tunables, `InteractionBashRules`
   refilled on a change, `BashBlows` refreshed each frame (Update, before `BashSystems::Press`) from the player sheet's
   Strength, the avatar's `CharacterReadiness` and the `CarriedRight` loadout weapon (empty today: live blows are fists).
-  Nothing indexes a bash def yet (IN37c2).
+  Applying (IN37c4) `apply_bashed` (FixedUpdate after `Land`, the host's blows only): `self_damage` off health (never
+  below 1), `weapon_wear` -> `wear_points` off the weapon's `mw.health` (unequipped at 0), fragile store pieces break by
+  `kept_count` with the blow's seed (`fragile_losses`). Nothing indexes a bash def yet (IN37c2).
 
 ## Bevy features used
 
