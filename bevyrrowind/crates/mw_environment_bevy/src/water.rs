@@ -395,8 +395,7 @@ fn underwater_switch(off: Res<mw_game_core::perf::Off>, mut settings: ResMut<sf_
 }
 
 /// Each water camera's medium (above / split / under) from the CPU query of the active worldspace,
-/// in the state of the last physics step. Interiors' pools are not in the query yet (their
-/// `WaterSurface` only), so an interior camera is always above.
+/// in the state of the last physics step; in a flooded interior its still pool (IP-1).
 fn medium(water: Res<Water>, active: Res<ActiveWorldspace>, origin: Res<TerrainOrigin>, mut media: WaterMediums) {
     let ws = active.0.clone().unwrap_or_else(ids::exterior);
     media.update(origin.0.cell, |p| water.world.sample(&ws, p));
@@ -460,8 +459,7 @@ pub fn add(
     let look_of = |id: &str| records.iter().find(|(r, _)| *r == id).map_or_else(WaterLook::default, |(_, o)| WaterLook::from_optics(o));
     let look = look_of(optics::SEA);
     let looks: Vec<WaterLook> = records.iter().map(|(_, o)| WaterLook::from_optics(o)).collect();
-    let levels: HashMap<WorldspaceId, f32> =
-        worldspaces.iter().filter(|(id, ws)| !ws.has_terrain && **id != exterior).filter_map(|(id, ws)| Some((id.clone(), ws.sea_level?))).collect();
+    let levels = add_interiors(&mut world, &source, worldspaces, &exterior);
     let mut settings = mw_water::shore_settings();
     shore_tunables(app, &mut settings);
     if !shore_normals {
@@ -525,6 +523,30 @@ pub fn add(
         .add_systems(PostUpdate, sync.after(TerrainSystems::Update).before(WaterSystems::Drive))
         .add_systems(PostUpdate, medium.after(TerrainSystems::Update).in_set(WaterSystems::Medium))
         .add_systems(PostUpdate, underwater_switch.run_if(resource_exists_and_changed::<mw_game_core::perf::Off>).before(WaterSystems::Medium));
+}
+
+/// IP-1: every interior with a water level (`HAS_WATER` + `WHGT`) answers the CPU query, one still
+/// pool per worldspace as `source` makes it (water.md "Water bodies at any height": a `Bounds` pool,
+/// no waves, no bed), so the medium, swimming and the floaters read it like the sea. Returns the
+/// levels (world Y, metres) the drawn pools ([`pools`]) sit at.
+fn add_interiors(
+    world: &mut WaterWorld,
+    source: &impl WaterSource,
+    worldspaces: &std::collections::BTreeMap<WorldspaceId, Worldspace>,
+    exterior: &WorldspaceId,
+) -> HashMap<WorldspaceId, f32> {
+    let mut levels = HashMap::new();
+    for (id, ws) in worldspaces.iter().filter(|(id, ws)| !ws.has_terrain && *id != exterior) {
+        let Some(level) = ws.sea_level else { continue };
+        let mut bodies = Vec::new();
+        source.bodies(id, ws, &mut bodies);
+        if bodies.is_empty() {
+            continue;
+        }
+        world.insert(id.clone(), WorldspaceWater::new(bodies));
+        levels.insert(id.clone(), level);
+    }
+    levels
 }
 
 /// Hands the finished shore bake to the GPU waves and the CPU query, and its openness-aware optics
@@ -954,6 +976,59 @@ mod tests {
         app.update();
         let back = frame(&app).expect("back on live");
         assert_eq!((back.froxels.size, back.froxels.near, back.froxels.far, back.strength), ([160, 90, 32], 0.5, 40.0, 1.5));
+    }
+
+    /// IP-1: an interior with a water level answers the CPU query (a still pool everywhere in it, as
+    /// `WaterBody::from_worldspace` makes it), the exterior keeps its sea, and a water camera under
+    /// the interior's level goes `Under`.
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: the level is stored, not computed
+    fn interior_pool_in_the_query() {
+        use bevy_math::{IVec3, Vec3};
+        use bevy_transform::components::GlobalTransform;
+        use mw_water::MwWaterSource;
+        use sf_coords::WorldPos;
+        use sf_water::{MediumState, WaterKind, WaterQuery, WaterSource, WaterWorld, WorldspaceWater};
+        use sf_water_bevy::{WaterCamera, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterRegionsInput, WaterWaveHeight};
+        use sf_world::{Worldspace, WorldspaceId};
+
+        let exterior = mw_world::ids::exterior();
+        let room = WorldspaceId::new("flooded cave");
+        let mut ext = Worldspace::new("exterior");
+        ext.has_terrain = true;
+        ext.sea_level = Some(0.0);
+        let mut cave = Worldspace::new("flooded cave");
+        cave.sea_level = Some(2.0);
+        let dry = WorldspaceId::new("dry room");
+        let worldspaces = [(exterior.clone(), ext.clone()), (room.clone(), cave), (dry.clone(), Worldspace::new("dry room"))].into_iter().collect();
+        let mut world = WaterWorld::new();
+        let mut sea = Vec::new();
+        MwWaterSource.bodies(&exterior, &ext, &mut sea);
+        world.insert(exterior.clone(), WorldspaceWater::new(sea));
+        let levels = super::add_interiors(&mut world, &MwWaterSource, &worldspaces, &exterior);
+        assert_eq!(levels, [(room.clone(), 2.0)].into_iter().collect(), "the flooded interior only");
+
+        let at = |y: f32| WorldPos::new(IVec3::ZERO, Vec3::new(3.0, y, -4.0));
+        let s = world.sample(&room, at(1.0)).expect("under the interior's level: its pool");
+        assert_eq!((s.kind, s.height, s.body.as_str()), (WaterKind::Pool, 2.0, "flooded cave#water"));
+        assert!(s.depth.is_infinite(), "no bed in an interior");
+        // The query answers the column at an XZ (its Y ignored): above the level the point is dry.
+        assert!(world.sample(&room, at(3.0)).is_some_and(|s| s.height < 3.0), "above the level: in air");
+        assert!(world.get(&dry).is_none(), "a dry interior has no water");
+        assert_eq!(world.sample(&exterior, at(-1.0)).map(|s| s.kind), Some(WaterKind::Ocean), "the sea stays");
+
+        let mut app = App::new();
+        app.add_message::<WaterMediumCue>()
+            .init_resource::<WaterMediumSettings>()
+            .init_resource::<WaterRegionsInput>()
+            .init_resource::<WaterWaveHeight>()
+            .init_resource::<sf_terrain_bevy::TerrainOrigin>()
+            .insert_resource(sf_world_bevy::ActiveWorldspace(Some(room)))
+            .insert_resource(super::Water { world, time: 0.0 })
+            .add_systems(bevy_app::Update, super::medium);
+        let camera = app.world_mut().spawn((WaterCamera, GlobalTransform::from_translation(Vec3::new(3.0, 1.0, -4.0)))).id();
+        app.update();
+        assert_eq!(app.world().get::<WaterMedium>(camera).map(WaterMedium::state), Some(MediumState::Under));
     }
 
     /// U4c + U4d: the meniscus and drive band tunables reach the settings live (dev panel / console).

@@ -1,6 +1,6 @@
 //! Floating items (buoyancy BY-6, `superfargoth/docs/specs/buoyancy.md` "Build rows"): the game's
 //! CPU water is the floaters' water ([`FloatWater`] for [`Water`]), and every dynamic body that
-//! wakes in a worldspace with CPU water (the exterior; interiors' pools are not in the query yet)
+//! wakes in a worldspace with CPU water (the exterior, and every interior with a water level: IP-1)
 //! gets a [`Floater`]. Item placements float at the adapter's density (physics-adapter.md "Mass":
 //! the record weight × `KG_PER_WEIGHT` over the body's volume, weightless items at
 //! `WEIGHTLESS_DENSITY`), never at the clamped simulated mass; other bodies (the dev balls, greybox

@@ -183,6 +183,10 @@ The audio system (later) plays them; the adapter only maps ids.
   look dry: this is new behaviour, checked on WA-6.
 - Underwater in interiors uses `mw_water/interior` and the indoor fog value; Morrowind's interior
   `AMBI` fog (weather-adapter.md "Interior fog") stays the above-water fog.
+- As built (IP-1, 2026-11-29): `mw_environment_bevy/src/water.rs` `add_interiors` puts one
+  `WorldspaceWater` per interior with a level into the CPU query (the `MwWaterSource` pool: `Bounds`, no
+  waves, no bed, depth infinite), so the camera medium, swimming and the floaters read it unchanged; the
+  drawn pool (`pools`) takes its level from the same map. Test `interior_pool_in_the_query`.
 
 ## What replaces `SeaPlaneScaffold`
 
