@@ -235,3 +235,11 @@ Checked against code at `59728055`; the fixes are in the sections above.
   Eight Plates", male, female and beast humanoid graphs each load all 48 seat clips; own-family playable (no fallback):
   `seat.chair` (10), `seat.bench` (21), `seat.stool` (6) = 37 slots per body. Not playable yet: `counter.bar` (26),
   `counter.table` (40), `seat.bed_edge` (4), `bed.lie` (2): lean and bed clips are AN30b-e. AI14h may register its check.
+- **AI14d** (2026-11-29): `mw_walkers_bevy::slot_use` (`drive_slot_uses`, after `drive_directives`, before the wander, only
+  with `InteractionClaims`): a serving `UseNear` gets a `WalkerSlotUse` + an `InteractionUser` (`npc` tag, priority from
+  `sf_ai_bevy::ClaimTier::of(source)`); playability (own family, no fallback) sits in `pick_slot`'s `terms` lookup (the
+  `playable` predicate sees no clip family). The body: corridor to the entrance, Renew on progress, feet lerped onto the
+  frame over the enter clip (else `ai.slots.pose_blend_s`), pinned there with `DirectiveDrive::owns` (wander paused,
+  senses on: not `Held`), loop on the `full` montage slot, exit clip then lerp to `pick_exit`. Tier 0 drops the use; a
+  `Remove<WalkerSlotUse>` observer releases. Fix in `SlotUse`: a held stop no longer swallowed `Exited`. Tunables
+  `ai.slots.repick_s`, `pose_blend_s` (`sf_ai_bevy::slots`). Not built: the seat collider as a contact exception (physics).

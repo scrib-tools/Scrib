@@ -75,6 +75,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   a window's `GoTo` + `StayNear` pair at its edges: tier 0 in its own step, tiers 1-2 in `AiScheduleSystems::Edges`
   (`mw_walkers_bevy/src/schedule_edges.rs`, before the drive, `MorrowindPolicy`: the pair sits above the record
   packages and keeps them), a fresh stack on seed. The game inserts no rules yet (MA8), so nothing is pushed in play.
+- **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `mw_walkers_bevy/src/slot_use.rs`): a serving `UseNear`
+  claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph
+  loops), walks to its entrance, is pinned on the slot frame with the loop on the `full` montage slot (wander paused,
+  senses on), and gets up and releases at the directive's end, a pre-emption or tier 0. Nothing pushes a `UseNear` in
+  play yet (schedules MA8, `ai.use` AI14h); counters and beds wait for their clips (AN30).
 - **Perception** (AI8, 2026-11-25; `sf_ai` perception/profile/sight/light/search, `sf_ai_bevy` sight.rs, light.rs,
   hearing.rs): walkers are `AiObserver`s, the player is `Perceivable` (`mw_walkers_bevy/src/sight.rs`); per fixed tick,
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky

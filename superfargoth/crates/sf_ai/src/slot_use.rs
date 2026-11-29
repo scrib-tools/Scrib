@@ -183,7 +183,7 @@ impl<S: Copy> SlotUse<S> {
         let now = input.now_s;
         let later = now + repick_s;
         if let Some(stop) = input.stop {
-            return self.stop(stop);
+            return self.stop(stop, input);
         }
         let out = |ask, goal, failed| SlotOutputs { ask, goal, failed };
         match self.phase {
@@ -261,7 +261,7 @@ impl<S: Copy> SlotUse<S> {
         }
     }
 
-    fn stop(&mut self, stop: SlotStop) -> SlotOutputs<S> {
+    fn stop(&mut self, stop: SlotStop, input: &SlotInput) -> SlotOutputs<S> {
         let urgent_now = stop == SlotStop::Preempted;
         let (ask, goal) = match self.phase {
             SlotPhase::Seeking { .. } | SlotPhase::Done => (None, SlotGoal::None),
@@ -273,9 +273,10 @@ impl<S: Copy> SlotUse<S> {
                 return SlotOutputs { ask: None, goal: SlotGoal::Exit { slot, urgent: urgent_now }, failed: None };
             }
             SlotPhase::Exiting { slot, urgent, .. } => {
+                // The stop holds every step until the use is done: the body's exit still ends it.
                 let urgent = urgent || urgent_now;
                 self.phase = SlotPhase::Exiting { slot, urgent, seek: false };
-                return SlotOutputs { ask: None, goal: SlotGoal::Exit { slot, urgent }, failed: None };
+                return self.exiting(input, slot, urgent, false);
             }
         };
         self.phase = SlotPhase::Done;

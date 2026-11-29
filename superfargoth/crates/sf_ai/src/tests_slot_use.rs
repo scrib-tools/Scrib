@@ -132,6 +132,19 @@ fn until_ends_the_use_through_the_exit_then_release() {
     assert_eq!(step(&mut u, &at(102.0)), outs(None, SlotGoal::None, None));
 }
 
+/// `AI14d`: the stop holds on every step after the directive ends (the host keeps seeing it gone),
+/// so the body's `Exited` must still end the use under it.
+#[test]
+fn an_exit_under_a_held_stop_ends_on_exited() {
+    let mut u = seated();
+    let ended = |t| SlotInput { stop: Some(SlotStop::Ended), ..at(t) };
+    assert_eq!(step(&mut u, &ended(100.0)), outs(None, SlotGoal::Exit { slot: A, urgent: false }, None));
+    let exited = SlotInput { body: BodyEvent::Exited, ..ended(100.5) };
+    assert_eq!(step(&mut u, &exited), outs(Some(ClaimAsk::Release), SlotGoal::None, None));
+    assert!(u.is_done());
+    assert_eq!(step(&mut u, &ended(101.0)), outs(None, SlotGoal::None, None));
+}
+
 #[test]
 fn a_preemption_exits_at_once_and_before_the_seat_releases() {
     let mut u = seated();

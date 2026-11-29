@@ -39,6 +39,8 @@ sf_ai_bevy.workspace = true
 # `sight` (LW4b2): the `crime.stealth.*` tunables as the sight rules (`CrimeStealthPlugin`).
 sf_crime_bevy.workspace = true
 sf_anim_bevy.workspace = true
+# `slot_use` (AI14d): the seat pose on the humanoid graph's full-body montage slot.
+sf_anim_graph.workspace = true
 sf_bake.workspace = true
 sf_camera.workspace = true
 sf_camera_bevy.workspace = true
@@ -52,6 +54,8 @@ sf_coords.workspace = true
 sf_console_bevy.workspace = true
 sf_diag_bevy.workspace = true
 sf_ids.workspace = true
+# `slot_use` (AI14d): NPCs claim and use chairs (claim table, slot index, seat clip sets).
+sf_interaction_bevy.workspace = true
 # `nav` (nav.md NV4c): the navmesh resource, its baked ring, `nav.stats` and `nav.draw` gizmos.
 sf_nav.workspace = true
 sf_nav_bake.workspace = true
@@ -61,6 +65,8 @@ sf_physics = { workspace = true, features = ["bake"] }
 sf_physics_bevy = { workspace = true, features = ["debug", "controller", "ragdoll"] }
 sf_ragdoll.workspace = true
 sf_records.workspace = true
+# `slot_use` (AI14d): an NPC's `InteractionUser` names it by its script handle.
+sf_script.workspace = true
 # RG-P5b `physics_rocks`: library rocks' collision from the variant hulls (`Libraries`; Bevy-free, no features).
 sf_rockgen.workspace = true
 # `light_inputs` (MA16): `CurrentSky`, the sky state from clock and weather NPC light perception reads.

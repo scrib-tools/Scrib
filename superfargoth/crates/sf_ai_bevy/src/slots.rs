@@ -1,0 +1,92 @@
+//! NPC slot use settings (`AI14d`, `docs/specs/ai-slots.md` sections 2-4): which claim tier a
+//! directive's source claims at, and the `ai.slots.*` tunables the host's
+//! [`sf_ai::slot_use::SlotUse`] steps read. The claim table and its priorities are the interaction
+//! shell's; this crate names no interaction type, so the host maps a [`ClaimTier`] to its
+//! priority (`interact.claim.priority_{ambient, schedule, quest}`).
+
+use bevy_app::App;
+use bevy_ecs::prelude::*;
+use sf_ai::DirectiveSource;
+use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
+
+/// The claim priority tier a slot use asks at (ai-slots.md section 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ClaimTier {
+    /// The record's own routine.
+    Ambient,
+    /// A schedule window (and a memory goal: it outranks the routine, never a script).
+    Schedule,
+    /// A script or a quest.
+    Quest,
+}
+
+impl ClaimTier {
+    /// The tier of a directive from `source` (reactions and fights never use slots: they are
+    /// not directives that reach a slot use).
+    #[must_use]
+    pub const fn of(source: DirectiveSource) -> Self {
+        match source {
+            DirectiveSource::Record => Self::Ambient,
+            DirectiveSource::Schedule | DirectiveSource::Memory => Self::Schedule,
+            DirectiveSource::Script | DirectiveSource::Quest => Self::Quest,
+        }
+    }
+}
+
+/// `ai.slots.repick_s`: [`AiSlotSettings::repick_s`].
+pub const SLOTS_REPICK_S: Def<f32> = def!(float "ai.slots.repick_s" = 30.0)
+    .range(5.0, 600.0)
+    .unit(Unit::Seconds)
+    .help("Game seconds a slot use waits before it picks again (no slot, a refusal, a queue ticket's wait)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `ai.slots.pose_blend_s`: [`AiSlotSettings::pose_blend_s`].
+pub const SLOTS_POSE_BLEND_S: Def<f32> = def!(float "ai.slots.pose_blend_s" = 0.25)
+    .range(0.05, 1.0)
+    .unit(Unit::Seconds)
+    .help("Blend into or out of a slot's pose loop when its set has no enter or exit clip (PoseBlend fallback)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// This module's live tunables.
+pub const TUNABLES: &[&dyn AnyDef] = &[&SLOTS_REPICK_S, &SLOTS_POSE_BLEND_S];
+
+/// Live slot use settings bound from [`TUNABLES`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct AiSlotSettings {
+    pub repick_s: f32,
+    pub pose_blend_s: f32,
+}
+
+impl Default for AiSlotSettings {
+    fn default() -> Self {
+        Self { repick_s: SLOTS_REPICK_S.default_value(), pose_blend_s: SLOTS_POSE_BLEND_S.default_value() }
+    }
+}
+
+/// Inserts [`AiSlotSettings`] (unless present) and binds the `ai.slots.*` [`TUNABLES`] to it.
+pub fn add_slot_tunables(app: &mut App) {
+    app.init_resource::<AiSlotSettings>();
+    let _repick = app.add_tunable(&SLOTS_REPICK_S).bind_resource(|s: &mut AiSlotSettings, v| s.repick_s = v);
+    let _blend = app.add_tunable(&SLOTS_POSE_BLEND_S).bind_resource(|s: &mut AiSlotSettings, v| s.pose_blend_s = v);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_source_claims_at_its_tier() {
+        assert_eq!(ClaimTier::of(DirectiveSource::Record), ClaimTier::Ambient);
+        assert_eq!(ClaimTier::of(DirectiveSource::Schedule), ClaimTier::Schedule);
+        assert_eq!(ClaimTier::of(DirectiveSource::Memory), ClaimTier::Schedule);
+        assert_eq!(ClaimTier::of(DirectiveSource::Script), ClaimTier::Quest);
+        assert_eq!(ClaimTier::of(DirectiveSource::Quest), ClaimTier::Quest);
+    }
+}

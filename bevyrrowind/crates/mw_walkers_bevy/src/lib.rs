@@ -38,5 +38,6 @@ pub mod script_ai;
 pub mod search;
 pub mod send_to;
 pub mod sight;
+pub mod slot_use;
 pub mod visibility;
 pub mod walkers;

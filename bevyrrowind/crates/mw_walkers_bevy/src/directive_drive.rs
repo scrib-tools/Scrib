@@ -270,13 +270,16 @@ pub struct DirectiveDrive {
     stands: bool,
     /// A cross-worldspace `GoTo` that found no route, and the seconds before it routes again.
     unrouted: Option<(DirectiveId, f32)>,
+    /// A `UseNear`'s slot use walks to, holds or leaves its slot (`AI14d`, [`crate::slot_use`]).
+    pub(crate) slot_owns: bool,
     pub stats: DirectiveDriveStats,
 }
 
 impl DirectiveDrive {
-    /// Whether a directive's executor drives the actor (the wander stays paused).
+    /// Whether a directive's executor drives the actor (the wander stays paused): a `GoTo`'s walk,
+    /// or a `UseNear`'s slot use past its fallback routine.
     pub fn owns(&self) -> bool {
-        self.goto.is_some()
+        self.goto.is_some() || self.slot_owns
     }
 
     /// Whether the actor has no directive left: its walker stands where it is (module docs).

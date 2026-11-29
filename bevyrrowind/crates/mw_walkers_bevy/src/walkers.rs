@@ -1251,6 +1251,15 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .after(crate::reaction::ReactionSystems::React)
                 .before(drive)
                 .before(NavSystems::Corridor),
+            // AI14d: a `UseNear`'s slot use (with the interaction shell's claim table), after the
+            // directives serve and before the wander, which it pauses while it owns the actor.
+            crate::slot_use::drive_slot_uses
+                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
+                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
+                .in_set(ControllerSystems::Drive)
+                .after(crate::directive_drive::drive_directives)
+                .before(drive)
+                .before(NavSystems::Corridor),
             drive
                 .in_set(ControllerSystems::Drive)
                 .after(NavSystems::Publish)
@@ -1277,6 +1286,9 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     }
     add_wander_tunables(app);
     crate::directive_drive::add_travel_tunables(app);
+    // AI14d: the `ai.slots.*` tunables; a removed slot use releases its claim.
+    sf_ai_bevy::add_slot_tunables(app);
+    app.add_observer(crate::slot_use::release_on_remove);
 }
 
 /// `mw.ai.wander.walk_backstop_mult`: [`WanderTuning::walk_backstop_mult`].
@@ -1883,6 +1895,10 @@ mod search_tests;
 #[cfg(test)]
 #[path = "directive_drive_tests.rs"]
 mod directive_drive_tests;
+
+#[cfg(test)]
+#[path = "slot_use_tests.rs"]
+mod slot_use_tests;
 
 #[cfg(test)]
 #[path = "cross_goto_tests.rs"]

@@ -68,6 +68,7 @@ pub mod perception;
 mod perception_gizmos;
 pub mod schedule;
 pub mod sight;
+pub mod slots;
 
 pub use alloc::{
     ALLOC_TUNABLES, AiAllocPlugin, AiAllocSettings, AiAllocStats, AiAllocSystems, AiDecideGate, AiDecideStats,
@@ -99,6 +100,7 @@ pub use perception::{
     PerceivablePose, add_perception_tunables, load_perception_states, register_perception_kinds,
 };
 pub use schedule::{AiScheduleEdges, AiScheduleSystems, AiScheduleTick, ScheduleEdgeStats, apply_schedule_edges};
+pub use slots::{AiSlotSettings, ClaimTier, add_slot_tunables};
 pub use sight::{
     AiPerceptClock, AiPerceptionSystems, AiRays, AiSightCache, AiSightPlugin, LosScratch, ProbeLos, VISIBILITY_UNMODELLED,
     seen_recently,
