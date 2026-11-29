@@ -627,7 +627,7 @@ hook are not built yet, so the game shows no debris. Tests `tests_debris.rs` (4 
 
 `mw_interaction_bevy/src/breakable.rs`: `BreakablesTable::build(db)` classifies every `CONT` / `MISC` / `STAT` record
 (own script with an `OnActivate`, `OnDeath`, `OnMurder`, `OnKnockout` or `OnPCHitMe` block, or named by any `SCPT` /
-dialogue token via `mw_world::source::collect_script_tokens`, refuses); `STAT` urns are only counted (IN38c). The
+dialogue token other than as a `->Disable` target, BG-42, refuses; a `CONT` is classed by its model); `STAT` urns are only counted (IN38c). The
 index hook (`index.rs`, now also wrapping `Dynamic` for MISC pottery) attaches `destructible_def` (live `BreakSettings`,
 the 12 `mw.rules.interaction.break*` tunables bound) and the material to the furniture def, or a slotless def of its
 own; a breakable stays indexed with that def while sitting is off. `DestructRest` follows the `Insert` from overlay

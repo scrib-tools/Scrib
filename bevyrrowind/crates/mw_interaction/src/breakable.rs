@@ -3,8 +3,11 @@
 //! shell's `DestructionRules` holds. Pure: the game shell reads the record into [`BreakFacts`] and
 //! attaches the def to the placement (`IN38b1`).
 //!
-//! - **Set** (owner: everything breakable breaks, pottery too). `CONT` ids starting
-//!   `contain_crate`, `contain_barrel`, `contain_urn`, `contain_sack`; `MISC` pottery and glass by id
+//! - **Set** (owner: everything breakable breaks, pottery too). `CONT` by the file stem of its model
+//!   (what the player sees; ids are free editor names: `crate_01`, `CharGen_crate_01`, `com_sack_02`,
+//!   `bm_karstaag_crate` all wear `o\contain_crate_01.nif` or kin, BG-42): `contain_crate*`,
+//!   `contain_de_crate*`, `contain_barrel*`, `contain_urn*`, `contain_sack*`, `contain_com_sack*` (a
+//!   Dwemer barrel is `contain_dwrv_barrel*`: metal, out); `MISC` pottery and glass by id
 //!   token (`redware`, `pottery`, `pot`, `urn`, `vase`, `jug`, `pitcher`, `bowl`, `cup`, `plate`;
 //!   `glass`, `bottle`, `flask`); decorative `STAT` urns and pots by the clay tokens, never
 //!   architecture (`ex_*`, `in_*`). A metal, wood, bone or stone token (`metal`, `silverware`,
@@ -12,7 +15,11 @@
 //!   whole. Chests, closets, desks, corpses and everything else match nothing: [`Eligibility::Not`].
 //! - **Refused** (reported by the cook's counts): an organic container (it respawns its contents),
 //!   a record whose script runs on activation or death, or one any script names (quest containers
-//!   must not vanish). The shell computes the two script facts from the `mw_script` index.
+//!   must not vanish). A script that only hides a record (`"id"->Disable`) does not count
+//!   ([`without_disable_calls`]): it wants the object gone, and broken is gone (BG-42: chargen's
+//!   `CharGenClassNPC` disables the Seyda Neen dock crates and barrels, its only mention of them).
+//!   `Enable`, item and state calls still refuse (a script that shows a crate may fill it). The shell
+//!   computes the two script facts from the `mw_script` index.
 //! - **Def** ([`destructible_def`]): one stage at health fraction 0 that removes the object (no
 //!   broken model yet), the base's own debris set ([`crate::debris::debris_set`], cut from its
 //!   bounds, `IN1d`), contents spilled for containers only; health
@@ -76,6 +83,8 @@ pub struct BreakFacts<'a> {
     pub source: Source,
     /// The record id (any case).
     pub id: &'a str,
+    /// The record's model path (any case, `\` or `/`); a `CONT`'s class comes from its file stem.
+    pub model: &'a str,
     /// `CONT` `ORGANIC` flag.
     pub organic: bool,
     /// The record's own script has an `OnActivate` or `OnDeath`-like block.
@@ -140,24 +149,36 @@ const HARD_TOKENS: &[&str] = &[
 ];
 const GLASS_TOKENS: &[&str] = &["glass", "bottle", "flask"];
 const CLAY_TOKENS: &[&str] = &["redware", "pottery", "pot", "urn", "vase", "jug", "pitcher", "bowl", "cup", "plate"];
-const CONTAINER_PREFIXES: &[(&str, BreakClass)] = &[
+/// `CONT` model file stems (lowercase prefixes) per class (module docs, "Set").
+const CONTAINER_MODELS: &[(&str, BreakClass)] = &[
     ("contain_crate", BreakClass::Crate),
+    ("contain_de_crate", BreakClass::Crate),
     ("contain_barrel", BreakClass::Barrel),
     ("contain_urn", BreakClass::Urn),
     ("contain_sack", BreakClass::Sack),
+    ("contain_com_sack", BreakClass::Sack),
 ];
+
+/// The lowercase file stem of a model path (`o\Contain_crate_01.NIF` -> `contain_crate_01`).
+fn model_stem(model: &str) -> String {
+    let file = model.rsplit(['\\', '/']).next().unwrap_or(model);
+    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+    stem.to_ascii_lowercase()
+}
 
 fn has_token(tokens: &[&str], set: &[&str]) -> bool {
     tokens.iter().any(|t| set.contains(t))
 }
 
-/// The class of a record by its id alone (module docs, "Set"), before the refusals.
+/// The class of a record (module docs, "Set"), before the refusals: a `CONT` by its `model`'s file
+/// stem, a `MISC` or `STAT` by its `id`'s tokens.
 #[must_use]
-pub fn class_of(source: Source, id: &str) -> Option<(BreakClass, bool)> {
-    let id = id.to_ascii_lowercase();
+pub fn class_of(source: Source, id: &str, model: &str) -> Option<(BreakClass, bool)> {
     if source == Source::Container {
-        return CONTAINER_PREFIXES.iter().find(|(p, _)| id.starts_with(p)).map(|&(_, c)| (c, true));
+        let stem = model_stem(model);
+        return CONTAINER_MODELS.iter().find(|(p, _)| stem.starts_with(p)).map(|&(_, c)| (c, true));
     }
+    let id = id.to_ascii_lowercase();
     let tokens: Vec<&str> = id.split('_').collect();
     if has_token(&tokens, HARD_TOKENS) {
         return None;
@@ -172,11 +193,64 @@ pub fn class_of(source: Source, id: &str) -> Option<(BreakClass, bool)> {
     Some((class, false))
 }
 
+/// Whether `b` can be part of a bare (unquoted) script id.
+const fn id_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'\'')
+}
+
+/// `text` without its `<target>->Disable` calls (quoted or bare target, any case and spacing), the
+/// text whose names refuse a record (module docs, "Refused"); everything else is kept as written.
+#[must_use]
+pub fn without_disable_calls(text: &str) -> String {
+    const DISABLE: &str = "disable";
+    // ASCII lowercasing keeps every byte offset, so offsets into `lower` cut `text`.
+    let lower = text.to_ascii_lowercase();
+    let b = lower.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let (mut kept, mut from) = (0, 0);
+    while let Some(off) = lower[from..].find("->") {
+        let arrow = from + off;
+        from = arrow + 2;
+        let mut j = from;
+        while b.get(j).is_some_and(|&c| matches!(c, b' ' | b'\t')) {
+            j += 1;
+        }
+        let end = j + DISABLE.len();
+        if !lower[j..].starts_with(DISABLE) || b.get(end).is_some_and(|&c| id_byte(c)) {
+            continue;
+        }
+        let mut i = arrow;
+        while i > kept && matches!(b[i - 1], b' ' | b'\t') {
+            i -= 1;
+        }
+        let start = if i > kept && b[i - 1] == b'"' {
+            match lower[kept..i - 1].rfind('"') {
+                Some(q) => kept + q,
+                None => continue,
+            }
+        } else {
+            let mut k = i;
+            while k > kept && id_byte(b[k - 1]) {
+                k -= 1;
+            }
+            if k == i {
+                continue;
+            }
+            k
+        };
+        out.push_str(&text[kept..start]);
+        kept = end;
+        from = end;
+    }
+    out.push_str(&text[kept..]);
+    out
+}
+
 /// The adapter's verdict on `facts` (module docs, "Set" and "Refused"); the switch does not change
 /// it (the cook's counts stay the same in Classic), [`destructible_def`] does.
 #[must_use]
 pub fn classify(facts: &BreakFacts) -> Eligibility {
-    let Some((class, spills)) = class_of(facts.source, facts.id) else {
+    let Some((class, spills)) = class_of(facts.source, facts.id, facts.model) else {
         return Eligibility::Not;
     };
     let refusal = if facts.organic && facts.source == Source::Container {

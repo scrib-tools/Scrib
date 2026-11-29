@@ -4,7 +4,8 @@
 //! - **Records** ([`BreakablesTable`]): every breakable `CONT`, `MISC` and `STAT` record by id, classified
 //!   once from the host's record db ([`insert_records`], `mw_interaction::breakable::classify`): a
 //!   record is refused when its own script handles activation or death ([`ACTIVATION_BLOCKS`]) or
-//!   when any `SCPT` or dialogue result names it (`mw_world::source::collect_script_tokens`).
+//!   when any `SCPT` or dialogue result names it other than to `Disable` it ([`named_tokens`],
+//!   `mw_interaction::without_disable_calls`).
 //!   Decorative `STAT` urns and pots are listed too (`IN38c2`): [`insert_records`] returns their ids,
 //!   which the host makes live (`mw_scripts_bevy::LiveStatics`) so a break can remove one.
 //! - **Def** ([`attach`]): the index hook (`index.rs`) gives a breakable placement its
@@ -21,7 +22,7 @@
 //!
 //! Log: `interact: breakables: N records (...), M refused (...), S of them decorative statics`.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::{Arc, PoisonError};
 
 use bevy_ecs::prelude::*;
@@ -30,14 +31,16 @@ use bevy_input::keyboard::KeyCode;
 use bevy_log::info;
 use bevy_math::Vec3;
 use mw_interaction::breakable::{Source, kind};
-use mw_interaction::{BreakClass, BreakFacts, BreakParams, Breakable, Eligibility, Refusal, damage_rules, destructible_def};
+use mw_interaction::{
+    BreakClass, BreakFacts, BreakParams, Breakable, Eligibility, Refusal, damage_rules, destructible_def, without_disable_calls,
+};
 use sf_interaction::{DESTRUCT_STATE_OWNER, DestructState, InteractableDef};
 use sf_interaction_bevy::{DestructChanged, DestructRest, Destructibles, DestructionRules, PlayerFocus, PropDamage};
 use sf_records::{RecordDb, RecordId};
 use sf_world::PlacementId;
 use sf_world_bevy::WorldOverlay;
 use smallvec::SmallVec;
-use tes3::esp::{Container, ContainerFlags, MiscItem, Script, Static};
+use tes3::esp::{Container, ContainerFlags, DialogueInfo, MiscItem, Script, Static};
 
 use crate::input::PLAYER_USER;
 
@@ -77,22 +80,37 @@ fn handles_activation(db: &RecordDb, name: &str) -> bool {
         return false;
     }
     let Some(script) = db.get::<Script>(&RecordId::new(name)) else { return false };
-    let mut words = std::collections::BTreeSet::new();
+    let mut words = BTreeSet::new();
     mw_world::source::script_tokens(&script.text, &mut words);
     ACTIVATION_BLOCKS.iter().any(|b| words.contains(*b))
+}
+
+/// Every id any `SCPT` or dialogue `INFO` result of `db` names other than to `Disable` it, lowercase
+/// (`mw_world::source::script_tokens` over `mw_interaction::without_disable_calls`).
+#[must_use]
+pub fn named_tokens(db: &RecordDb) -> BTreeSet<String> {
+    let mut tokens = BTreeSet::new();
+    for (_, script) in db.iter::<Script>() {
+        mw_world::source::script_tokens(&without_disable_calls(&script.text), &mut tokens);
+    }
+    for (_, info) in db.iter::<DialogueInfo>() {
+        mw_world::source::script_tokens(&without_disable_calls(&info.script_text), &mut tokens);
+    }
+    tokens
 }
 
 impl BreakablesTable {
     /// The breakable records of `db` and the counts (module docs, "Records").
     #[must_use]
     pub fn build(db: &RecordDb) -> (Self, BreakCounts) {
-        let named = mw_world::source::collect_script_tokens(db);
+        let named = named_tokens(db);
         let mut table = BTreeMap::new();
         let mut counts = BreakCounts::default();
-        let mut judge = |id: &RecordId, source: Source, organic: bool, script: &str| {
+        let mut judge = |id: &RecordId, source: Source, model: &str, organic: bool, script: &str| {
             let facts = BreakFacts {
                 source,
                 id: id.as_str(),
+                model,
                 organic,
                 activate_script: handles_activation(db, script),
                 named_by_script: named.contains(id.as_str()),
@@ -111,13 +129,13 @@ impl BreakablesTable {
             }
         };
         for (id, c) in db.iter::<Container>() {
-            judge(id, Source::Container, c.container_flags.contains(ContainerFlags::ORGANIC), &c.script);
+            judge(id, Source::Container, &c.mesh, c.container_flags.contains(ContainerFlags::ORGANIC), &c.script);
         }
         for (id, m) in db.iter::<MiscItem>() {
-            judge(id, Source::Misc, false, &m.script);
+            judge(id, Source::Misc, &m.mesh, false, &m.script);
         }
-        for (id, _) in db.iter::<Static>() {
-            judge(id, Source::Static, false, "");
+        for (id, st) in db.iter::<Static>() {
+            judge(id, Source::Static, &st.mesh, false, "");
         }
         (Self(Arc::new(table)), counts)
     }

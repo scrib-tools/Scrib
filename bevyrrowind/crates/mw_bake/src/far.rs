@@ -94,7 +94,7 @@ impl MwFarSource {
 fn breakable_statics(db: &RecordDb) -> BTreeSet<String> {
     db.iter::<Static>()
         .filter(|(id, _)| {
-            let facts = BreakFacts { source: Source::Static, id: id.as_str(), organic: false, activate_script: false, named_by_script: false };
+            let facts = BreakFacts { source: Source::Static, id: id.as_str(), model: "", organic: false, activate_script: false, named_by_script: false };
             matches!(mw_interaction::breakable::classify(&facts), Eligibility::Breakable(_))
         })
         .map(|(id, _)| id.as_str().to_ascii_lowercase())

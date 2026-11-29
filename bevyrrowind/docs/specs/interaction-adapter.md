@@ -147,7 +147,8 @@ noise: crime emits it, `sf_crime_bevy`, crime-locks.md).
 ## Breakables (IN38; bash IN37)
 
 - **Set** (owner: everything breakable breaks, pottery too): `CONT` crates, barrels, clay urns and sacks
-  (`contain_crate_*`, `contain_barrel_*`, `contain_urn_*`, `contain_sack_*`), `MISC` pottery and glass (redware, pots,
+  by their model (`contain_crate*`, `contain_de_crate*`, `contain_barrel*`, `contain_urn*`, `contain_sack*`,
+  `contain_com_sack*`; BG-42: the ids are `crate_01`, `CharGen_crate_01`, `com_sack_02`...), `MISC` pottery and glass (redware, pots,
   plates, bottles: baked shard sets), decorative `STAT` urns and pots (promoted on the break). A data table in
   `mw_interaction`, checked at cook (IN38 prints counts). Organic containers, chests, closets, desks, corpses, metal
   and stone do not break.
@@ -160,17 +161,27 @@ noise: crime emits it, `sf_crime_bevy`, crime-locks.md).
   lost contents), bounty like theft.
 - **Doors and locks are bashed open, never destroyed** (IN37): the adapter turns Strength and weapon (or fists) into
   the blow force; crime settles `hp`, `Broken` and the offence.
-- **Scripts**: anything with an `OnActivate` or `OnDeath`-like script, or named by any script (`mw_script` index), is
+- **Scripts**: anything with an `OnActivate` or `OnDeath`-like script, or named by any script (`mw_script` index) other
+  than as the target of `->Disable` (the script wants it gone; BG-42), is
   unbreakable by default (quest containers must not vanish); the eligibility table reports them.
 - Debris: generic wood planks, clay shards and cloth scraps (pack meshes, cosmetic).
 
 **As built (IN38a, 2026-11-27).** `mw_interaction/src/breakable.rs`: `classify(BreakFacts)` -> `Not` /
-`Refused(class, Organic | ActivateScript | NamedByScript)` / `Breakable { class, spills }`; `CONT` by id prefix, `MISC`
+`Refused(class, Organic | ActivateScript | NamedByScript)` / `Breakable { class, spills }`; `CONT` by model stem (BG-42 fix), `MISC`
 and `STAT` by `_` tokens (a metal, wood, bone or stone token rules out first; `STAT` never `ex_*`/`in_*`); classes
 Crate, Barrel (wood), Urn, Pottery (clay), Glass, Sack (cloth). `destructible_def`: one removing stage at 0, the
 material's debris record (`mw_debris_*`), `SpillContents` for containers only; `damage_rules` -> 17 `(kind, material,
 factor)` rows for the shell. Tunables `mw.rules.interaction.break` + `break_*_hp` / factor `Guess` rows
 (`BreakParams`). The cook's counts and the script facts from the `mw_script` index are the shell's (IN38b1). 6 tests.
+
+**As built (BG-42, 2026-11-29).** The `CONT` prefixes were model stems matched against ids, so no container was ever
+listed (log `breakables: 64 records (Pottery 31, Glass 30)`). `BreakFacts` now carries the record's `model`; a `CONT`
+is classed by its model's lowercase file stem (a Dwemer barrel, `contain_dwrv_barrel*`, stays out). The Seyda Neen dock
+crates and barrels are chargen's (`CharGen_crate_01`...), named only by `CharGenClassNPC`'s `"..."->disable` lines:
+`without_disable_calls` cuts `<target>->Disable` from every `SCPT` / `INFO` text before the names are taken
+(`mw_interaction_bevy` `named_tokens`); `Enable`, item and state calls still refuse. Real install: 281 records (Crate
+120, Barrel 45, Urn 22, Sack 30, Pottery 31, Glass 30), refused 12 (Organic 2, ActivateScript 2, NamedByScript 8). Known: a script that `Disable`s a broken placement must find
+it gone without an error (the MWScript port's job; OpenMW aborts a script on a missing reference).
 
 ## Bashing (IN37c)
 

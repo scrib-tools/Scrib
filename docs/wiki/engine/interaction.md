@@ -43,8 +43,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   and `Remove { OwnerDestroyed }` for a removing stage of a resident object (claims end next tick). `DestructRest`
   restores clamped, no event. Drops: gone, factor <= 0, non-script kinds on `ignore_external`.
 - **Game breakables.** `mw_interaction_bevy/src/breakable.rs` (IN38b1): `BreakablesTable` (CONT + MISC + STAT records,
-  `classify` with script facts: own script with an `OnActivate`-like block, or named by any script/dialogue token,
-  refuses; STAT urns and pots listed since IN38c2, their ids made live by the host as `mw_scripts_bevy::LiveStatics`:
+  `classify`: a `CONT` by its model's file stem (`contain_crate*`, ...; BG-42), script facts: own script with an
+  `OnActivate`-like block, or named by any script/dialogue token other than as a `->Disable` target, refuses; STAT urns and pots listed since IN38c2, their ids made live by the host as `mw_scripts_bevy::LiveStatics`:
   they join `ActivePlacements` and an entity-drawn one spawns under a `LiveRoot`; a removing break runs `remove_live`
   then `Streaming::hide_covered`, `mw_rpg_bevy` `breakable.rs`); the index hook (`index.rs`, now also on `Dynamic`) attaches
   `destructible_def` + material to the furniture def or a slotless def (kept indexed with sitting off), then sends

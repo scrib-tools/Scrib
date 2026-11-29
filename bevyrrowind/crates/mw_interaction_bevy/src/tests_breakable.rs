@@ -48,13 +48,24 @@ fn table_lists_breakables_and_refuses_scripted_ones() {
     db.register::<Script>("SCPT").unwrap();
     db.register::<DialogueInfo>("INFO").unwrap();
     let src = db.add_source("test", &[]);
-    let crate_ = |name: &str, script: &str, flags| Container { id: name.into(), script: script.into(), container_flags: flags, ..Default::default() };
-    db.define(src, id("contain_crate_01"), crate_("contain_crate_01", "", ContainerFlags::empty())).unwrap();
-    db.define(src, id("contain_crate_quest"), crate_("contain_crate_quest", "crate_trap", ContainerFlags::empty())).unwrap();
-    db.define(src, id("contain_crate_tidy"), crate_("contain_crate_tidy", "crate_tidy", ContainerFlags::empty())).unwrap();
-    db.define(src, id("contain_crate_named"), crate_("contain_crate_named", "", ContainerFlags::empty())).unwrap();
-    db.define(src, id("contain_sack_plant"), crate_("contain_sack_plant", "", ContainerFlags::ORGANIC)).unwrap();
-    db.define(src, id("com_chest_01"), crate_("com_chest_01", "", ContainerFlags::empty())).unwrap();
+    // Ids as the game names them: the class comes from the model (BG-42).
+    let crate_ = |name: &str, mesh: &str, script: &str, flags| Container {
+        id: name.into(),
+        mesh: mesh.into(),
+        script: script.into(),
+        container_flags: flags,
+        ..Default::default()
+    };
+    let none = ContainerFlags::empty();
+    db.define(src, id("CharGen_crate_01"), crate_("CharGen_crate_01", r"o\Contain_crate_01.NIF", "", none)).unwrap();
+    db.define(src, id("crate_quest"), crate_("crate_quest", r"o\Contain_crate_01.NIF", "crate_trap", none)).unwrap();
+    db.define(src, id("crate_tidy_01"), crate_("crate_tidy_01", r"o\Contain_crate_02.NIF", "crate_tidy", none)).unwrap();
+    db.define(src, id("crate_named"), crate_("crate_named", r"o\Contain_crate_01.NIF", "", none)).unwrap();
+    db.define(src, id("crate_hidden"), crate_("crate_hidden", r"o\Contain_crate_01.NIF", "", none)).unwrap();
+    db.define(src, id("sack_plant"), crate_("sack_plant", r"o\Contain_Com_Sack_01.NIF", "", ContainerFlags::ORGANIC)).unwrap();
+    db.define(src, id("com_chest_01"), crate_("com_chest_01", r"o\contain_chest10.nif", "", none)).unwrap();
+    db.define(src, id("dwrv_barrel00"), crate_("dwrv_barrel00", r"o\contain_dwrv_barrel00.nif", "", none)).unwrap();
+    db.define(src, id("barrel_01"), crate_("barrel_01", r"o\Contain_barrel_01.NIF", "", none)).unwrap();
     db.define(src, id(POT_BASE), MiscItem { id: POT_BASE.into(), ..Default::default() }).unwrap();
     db.define(src, id("misc_silverware_cup"), MiscItem { id: "misc_silverware_cup".into(), ..Default::default() }).unwrap();
     db.define(src, id("furn_urn_01"), Static { id: "furn_urn_01".into(), ..Default::default() }).unwrap();
@@ -62,15 +73,18 @@ fn table_lists_breakables_and_refuses_scripted_ones() {
     db.define(src, id("crate_trap"), script("crate_trap", "begin crate_trap\nif ( OnActivate == 1 )\nActivate\nendif\nend")).unwrap();
     // A script without an activation block keeps its record breakable.
     db.define(src, id("crate_tidy"), script("crate_tidy", "begin crate_tidy\nshort done\nend")).unwrap();
-    db.define(src, id("quest"), script("quest", "begin quest\n\"contain_crate_named\"->Disable\nend")).unwrap();
+    db.define(src, id("quest"), script("quest", "begin quest\n\"crate_named\"->Enable\n\"crate_hidden\" -> disable\nend")).unwrap();
 
     let (table, counts) = BreakablesTable::build(&db);
     let listed: BTreeMap<&str, Breakable> = table.0.iter().map(|(k, v)| (k.as_str(), *v)).collect();
     assert_eq!(
         listed,
         BTreeMap::from([
-            ("contain_crate_01", Breakable { class: BreakClass::Crate, spills: true }),
-            ("contain_crate_tidy", Breakable { class: BreakClass::Crate, spills: true }),
+            ("barrel_01", Breakable { class: BreakClass::Barrel, spills: true }),
+            ("chargen_crate_01", Breakable { class: BreakClass::Crate, spills: true }),
+            // Only hidden by a script (BG-42): still breaks.
+            ("crate_hidden", Breakable { class: BreakClass::Crate, spills: true }),
+            ("crate_tidy_01", Breakable { class: BreakClass::Crate, spills: true }),
             (POT_BASE, Breakable { class: BreakClass::Pottery, spills: false }),
             ("furn_urn_01", Breakable { class: BreakClass::Urn, spills: false }),
         ])
@@ -79,7 +93,7 @@ fn table_lists_breakables_and_refuses_scripted_ones() {
     assert_eq!(
         counts,
         BreakCounts {
-            breakable: BTreeMap::from([(BreakClass::Crate, 2), (BreakClass::Pottery, 1)]),
+            breakable: BTreeMap::from([(BreakClass::Crate, 3), (BreakClass::Barrel, 1), (BreakClass::Pottery, 1)]),
             refused: BTreeMap::from([(Refusal::Organic, 1), (Refusal::ActivateScript, 1), (Refusal::NamedByScript, 1)]),
             statics: 1,
         }

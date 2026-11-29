@@ -46,7 +46,7 @@ pub use activation::{
 };
 pub use breakable::{
     BreakClass, BreakFacts, Breakable, Eligibility, LOOSE_STATE_OWNER, LooseItem, Refusal, Scatter, damage_rules, destructible_def,
-    health_loss, kept_count, lost_fraction, scatter, spill_draw,
+    health_loss, kept_count, lost_fraction, scatter, spill_draw, without_disable_calls,
 };
 pub use debris::{ShellPiece, debris_set, shell_pieces};
 pub use defs::{

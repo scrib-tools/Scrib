@@ -24,12 +24,13 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Known, not part of this check: the fire's loop sound keeps playing; NPCs don't see the darkness yet (AI light copy); carryable lanterns keep "Take" (snuff on the hold list, no hold list UI yet).
 - Status: **blocked, owner 2026-11-27 (exe main 5b29ccaa)**: could not test, E is "Take" on the candles and lanterns (carryable LIGH), so Snuff is never offered. Fix for later (owner 2026-11-27: not for the running loops).
 
-### IN-38: Break a crate or a pot with the dev key (`owner_launch.sh view "Seyda Neen"`; IN38b1 + IN38b2)
-- Kind: game location (dev build), player mode, default flags, daytime, the crates and barrels by the docks. Proof in `last.log`: `interact: breakables: N records` (N > 0), then per press `interact: dev break: ... blunt on <record>` and `break <id> stage 0: Live`.
-- Do: face a crate, barrel or sack (not a chest), press `Delete`; then a loose clay pot on a table indoors; then leave the area and come back.
-- Ask (yes/no): (1) Does the aimed crate vanish at once, model and collision (you can walk through where it stood)? (2) Does nothing else around it vanish or move? (3) Does the pot vanish the same way? (4) After leaving and coming back, are both still gone?
-- Known, not part of this check: no debris, no sound, no spilled contents yet (IN1c, IN38b3); chests, quest crates and decorative urns don't break.
-- Status: **blocked, owner 2026-11-27 (exe main 5b29ccaa)**: Delete does nothing on dock crates; log `breakables: 64 records (Pottery 31, Glass 30)`, `dev break: the focused placement is not breakable`: no CONT in the table. Fix for later (owner 2026-11-27: not for the running loops). Pots not tried.
+### IN-38: Break a crate or a pot with the dev key (`owner_launch.sh view "Seyda Neen"`; IN38b1 + IN38b2, BG-42 fix)
+- Kind: game location (dev build), player mode, default flags, daytime, the crates and barrels on the docks (chargen's: a new game's census officer hides them, a dev start keeps them). Proof in `last.log`: `interact: breakables: N records (Barrel .., Crate .., ...)` with Crate and Barrel listed, then per press `interact: dev break: ... blunt on chargen_crate_01` (or another dock crate) and `break <id> stage 0: Live`.
+- Reachable (headless, real install): `mw_exterior_bevy` `breakables_reach_tests::seyda_neen_dock_crates_are_breakable`: all 4 dock crates and 4 barrels listed, each gets the destructible def the index hook attaches.
+- Do: face a dock crate or barrel (not a chest), press `Delete`; then another; then leave the area and come back.
+- Ask (yes/no): (1) Does the aimed crate or barrel vanish at once, model and collision (you can walk through where it stood), with nothing else around it vanishing? (2) After leaving and coming back, is it still gone?
+- Known, not part of this check: debris and spill have their own checks (IN-1d, IN38b3); chests, quest crates and decorative urns don't break; pots indoors not re-asked here.
+- Status: **awaiting owner** (fix built 2026-11-29, BG-42). Was blocked, owner 2026-11-27 (exe main 5b29ccaa): no CONT in the table (`breakables: 64 records (Pottery 31, Glass 30)`).
 
 
 ### IN-1d: Debris of a broken crate, barrel or pot (`owner_launch.sh view "Seyda Neen"`; IN1c + IN1d1-d2)
