@@ -363,6 +363,53 @@ Verify per CONTRIBUTING "During a slice"; tunables census after each.
   refuses it back to the plain stroke; breath never reads stamina. Locked by `sf_combat/tests/combat.rs`
   `swim_sprint_costs_by_the_land_rule_and_exhaustion_only_ends_it` (harness actors gain a `Sense::swim`).
 
+## Water Walking
+
+**Research (WW-R, 2026-11-29; no code yet).** Morrowind's `WaterWalking` effect (MGEF `0x11C8`,
+`mw_effects/src/mgef.rs:73`) is in the record table, but nothing reads it.
+
+- **Morrowind (UESP `Morrowind:Water_Walking`, R).** Alteration, spells, built-in potions and scrolls; you walk or run on
+  water at your normal speed "as if it were solid ground", so you can't dive while it runs; cast or drunk deep under
+  water it fails with "You cannot cast this effect at the moment". Odd vanilla bugs (delayed fall damage, forcing
+  under through a sloping cave ceiling): not ported.
+- **OpenMW @ `4337f4cd` (R, raw files from github.com/OpenMW/openmw).**
+  - *The floor:* every cell with water has one static Bullet plane at the cell's water height, collision group `Water`
+    (`mwphysics/physicssystem.cpp:824-842` `updateWater`). An actor collides with it only while its WaterWalking
+    magnitude is > 0 and its collision is on (`:657-665` → `mwphysics/actor.cpp:147-155` `getCollisionMask` adds
+    `CollisionType_Water`, `:304-311`). The normal ground test then stands it on the plane and sets
+    `mWalkingOnWater` (`mwphysics/movementsolver.cpp:381-397`). The plane is flat: no waves.
+  - *Start under water:* each physics frame, an actor with the effect whose feet are under the level is moved straight
+    up to the surface if an upward trace to `level + half height` is clear (`mwphysics/mtphysics.cpp:176-182`,
+    `actor.cpp:325-334` `canMoveToWaterSurface`). The effect is refused before it applies (message `sMagicInvalidEffect`)
+    when the point `(fSwimHeightScale + 1) x height` above the feet is still under water, i.e. water deeper than about
+    1.9 heights, or when the feet are under and the way up is blocked (`mwworld/worldimp.cpp:2171-2189`
+    `isWaterWalkingCastableOnTarget`, checked in `mwmechanics/spelleffects.cpp:976-987` `shouldRemoveEffect`). A pure
+    water creature that is swimming drops it at once (`:978`).
+  - *End on water:* the mask loses `Water` on the next frame, the actor falls in and the swim rules take over (no
+    special case).
+  - *Drowning:* knocked out while walking on water counts as under water: breath to 0 at once
+    (`mwmechanics/actors.cpp:1011-1018`).
+  - *AI:* with the effect an actor's path may cross water (`Flag_swim`), costed at its walk speed, not its swim
+    speed (`mwmechanics/aipackage.cpp:456-466, 494-501`).
+- **Industry.** Skyrim (UESP `Skyrim:Waterwalking`, R) behaves the same way, and an effect starting under water
+  "instantly transports you to the surface". No reference game walks on waves: Bethesda's water is flat per cell. With
+  waves, our standard is the buoyancy one: the CPU wave twin's height at the point (`WaterQuery`, `buoyancy.md`), the
+  same height the swim surface already uses.
+- **What we have.** One shared ground probe for every character (`sf_controller/src/probe.rs:128` `GroundProbe`,
+  composed by `Nearest`; the game's is `mw_walkers_bevy/src/walkers.rs:146-160` terrain + statics), so a collider or
+  probe that only some characters hit does not fit as is. Per character the mover already takes a host-refreshed
+  height: `MoverMode::Swim { surface }` (`mover.rs:255-259`), fed by `swim.rs` from `water.world.immersion`
+  (`swim.rs:174-179`), and the host already turns an effect magnitude into mover params (Swift Swim:
+  `swim.rs:269-290` over `BodyEffects::magnitude`). Bevy: nothing (no character controller); crates: Avian has
+  collision layers per collider, but our mover is our own (`physics.md`), so a layer is not the mechanism.
+- **Conclusion for the spec.** A per-character floor in the mover: the host gives a Ground-mode character with the effect
+  the water surface height under its feet each step (the wave twin, or the pool's flat level); the mover treats it as one
+  more walkable ground hit (nearest of the probe and this floor), as OpenMW's plane but following the waves. Start
+  under water: lift to the surface when the way up is clear, refuse the effect past `(swim_height_scale + 1) x height`
+  (Morrowind's rule, the adapter's). End: drop the floor; the swim switch does the rest. The framework never names
+  the effect: the host passes "walks on water" per body. Out of scope here: NPC paths over water (the NPC lane, from
+  OpenMW's walk-speed cost), the "can't cast" message (the magic lane's message, from the refusal).
+
 ## Later (not rows)
 
 Drown sound loop and hit overlay; Water Walking (walk on the surface); a climb-out clip; swim attitude from the view;
