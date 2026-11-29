@@ -92,6 +92,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 ## Interaction, smart objects
 
 - BG-41 | waits for a slice | Snuff is never offered: E is "Take" on carryable candles and lanterns (Arrille's Tradehouse), so IN-19 is untestable. Owner 2026-11-29: fixed by a new contextual-actions slice (verb filtering, second verb, hold list, gamepad), not a patch; research `superfargoth/docs/research/interaction-prompts-2026-11-29.md`. | visual-checks/interaction.md IN-19 | owner-bugs #7
+- BG-70 | open | An owned book is taken with a tap: its prompt is "Read" (verb `read`, default action Take until a reader exists), and the hold-to-commit rule (`commit_rules`, take `IfOwned`) is per verb, so the theft is not held as other owned items are (IN47c2). Fix with the reader, or `read` IfOwned while it takes. | `mw_interaction_bevy/src/input.rs` `commit_rules` | IN47c2
 - BG-42 | open | `Delete` breaks nothing on the dock crates: no CONT in the breakables table (`breakables: 64 records (Pottery 31, Glass 30)`, `dev break: the focused placement is not breakable`). | visual-checks/interaction.md IN-38 | owner-bugs #8
 - BG-43 | open | Quick actions on objects (take, interact, ...) need a proper design (owner 2026-11-27). | interaction lane prompt/verbs | owner-bugs #6
 - BG-44 | open | The navmesh bake skips `ACTI` obstacles (`mw_bake/src/nav.rs:138`), left from the ACTI fix (2.1c). | - | ROADMAP 2.1c

@@ -33,9 +33,14 @@
 //!   slotless class verb, `IN32c0`: "Open", "Use"; its pose verbs follow in the hold list), with
 //!   that verb's own row prompt when `activatable`'s is another (an open swing door's `close`:
 //!   "Close", `IN33c2c`).
-//! - **Activation**: each latched Use press (`mw_player_bevy::UsePresses`, written by
-//!   `mw_scripts_bevy`) becomes one `ActivateCommand` ([`FocusState::command`], best verb and slot;
-//!   a def-less target's primary use) between `InteractionSystems::Focus` and `::Activate`.
+//! - **Activation** (`IN47c2`, [`input`] module docs): the controls' interact keys are latched per
+//!   frame and sent each fixed tick as the player's `InteractInput` (tap `E` = primary, hold = the
+//!   verb list, `Q` = secondary, held to commit a Take of an owned object: [`commit_rules`]); the
+//!   shell's gesture becomes one `ActivateCommand` (`FocusState::gesture_command`) between
+//!   `InteractionSystems::Focus` and `::Activate`. `--activate N`'s automatic presses
+//!   (`mw_player_bevy::UsePresses`, written by `mw_scripts_bevy`) still take the best verb
+//!   ([`FocusState::command`]). Baked defs listing more than `interact.focus.list_warn_rows` verbs
+//!   log once at startup.
 //! - **Lights** ([`light`], `IN19c`): a hook on the Light class spawns a fire light's visuals under
 //!   a [`LightAnchor`] carrying its lit state (saved byte, else lit) and, in R0, indexes it with
 //!   `mw_interaction::light_interactable` (slot disabled when `mw.rules.interaction.snuff` is off)
@@ -97,6 +102,8 @@ mod tests_debris;
 #[cfg(test)]
 mod tests_door_body;
 #[cfg(test)]
+mod tests_input;
+#[cfg(test)]
 mod tests_light;
 #[cfg(test)]
 mod tests_material;
@@ -108,15 +115,15 @@ mod tests_owner;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bevy_app::{App, FixedUpdate, PostStartup, Update};
+use bevy_app::{App, FixedUpdate, PostStartup, RunFixedMainLoop, RunFixedMainLoopSystems, Update};
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_bake::interact::{INTERACT_DEFS, SUBJECT, decode_interact_defs};
-use mw_game_core::player::FocusUpdate;
+use mw_game_core::player::{FocusUpdate, InteractButtons, InteractListOpen};
 use mw_player_bevy::{Focus, UsePresses};
 use sf_bake::{Manifest, Store};
 use sf_interaction::InteractableDef;
-use sf_interaction_bevy::{DestroySystems, DoorSystems, InteractionPlugin, InteractionSystems, LightSystems};
+use sf_interaction_bevy::{DestroySystems, DoorSystems, InteractionCommits, InteractionPlugin, InteractionSystems, LightSystems};
 use sf_physics_bevy::PhysicsSystems;
 use sf_records::RecordId;
 use sf_tunables_bevy::{TunablesAppExt, tunable_changed};
@@ -125,7 +132,7 @@ pub use breakable::{BreakSettings, BreakablesTable};
 pub use debris::{DebrisLooks, DebrisSettings};
 pub use door::{DoorHook, DoorPivot, DoorPivots, SwingDoor, SwingDoors};
 pub use index::{Extent, ResidentFurniture, SitSwitch};
-pub use input::furniture_prompt;
+pub use input::{InteractLatch, commit_rules, furniture_prompt, long_lists};
 pub use noise::InteractionNoiseKinds;
 pub use light::{LightAnchor, LightAnchors, LightFactsTable, LightHook, ResidentLights, SnuffSwitch};
 
@@ -202,6 +209,13 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .init_resource::<door::SwingDoorLog>()
         .init_resource::<Focus>()
         .init_resource::<UsePresses>()
+        .init_resource::<InteractButtons>()
+        .init_resource::<InteractListOpen>()
+        .init_resource::<InteractLatch>()
+        .insert_resource(InteractionCommits(commit_rules()))
+        .add_systems(PostStartup, input::lint_lists)
+        .add_systems(RunFixedMainLoop, input::latch.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop))
+        .add_systems(FixedUpdate, input::list_open.after(InteractionSystems::Focus))
         .add_observer(door::forget_pivot)
         .add_systems(PostStartup, (index::hook_spawners, door::hook_spawners))
         .add_systems(Update, (index::sync_sit.run_if(tunable_changed(sit)), index::log_indexed, door::log_indexed, input::player_user))

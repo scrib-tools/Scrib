@@ -22,7 +22,6 @@ use bevy_log::{info, warn};
 use bevy_math::{DVec3, IVec3, Quat};
 use bevy_time::{Time, Timer, TimerMode};
 use bevy_transform::components::Transform;
-use mw_controls_bevy::{UseAction, use_pressed};
 use mw_game_core::doors::DoorUser;
 use mw_game_core::player::{FocusUpdate, PlayerBody, PlayerMode};
 use mw_player_bevy::{Focus, UsePresses};
@@ -392,15 +391,15 @@ fn cell_facts(mut loaded: MessageReader<CellLoaded>, mut facts: MessageWriter<Sc
     }
 }
 
-/// E activates the player's focus (`player::Focus`: `OpenMW`'s camera ray within
-/// `iMaxActivateDist`, on the physics world, `player.rs`); `--activate N` activates it
-/// automatically, once a second. The press is latched into [`UsePresses`]; the interaction shell
-/// (`mw_interaction_bevy`, `IN32c1`) writes one `ActivateCommand` for it on the next fixed tick,
-/// validated into `Activated`. Nothing activates while the player is paused (a menu or dialogue
-/// is open), so a door can't travel under the journal.
+/// `--activate N` activates the player's focus (`player::Focus`: `OpenMW`'s camera ray within
+/// `iMaxActivateDist`, on the physics world, `player.rs`) automatically, once a second. The press
+/// is latched into [`UsePresses`]; the interaction shell (`mw_interaction_bevy`, `IN32c1`) writes
+/// one `ActivateCommand` for it on the next fixed tick, validated into `Activated`. The player's
+/// own keys go through `mw_interaction_bevy`'s gesture input (`IN47c2`: tap, hold list,
+/// secondary). Nothing activates while the player is paused (a menu or dialogue is open), so a
+/// door can't travel under the journal.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn activate(
-    uses: Query<&bevy_enhanced_input::prelude::ActionEvents, With<bevy_enhanced_input::prelude::Action<UseAction>>>,
     time: Res<Time>,
     mut auto: ResMut<AutoActivate>,
     focus: Res<Focus>,
@@ -420,7 +419,7 @@ fn activate(
             auto.timer = Timer::from_seconds(1.0, TimerMode::Once);
         }
     }
-    if !automatic && !use_pressed(&uses) {
+    if !automatic {
         return;
     }
     if let Some(f) = &focus.target {

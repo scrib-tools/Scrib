@@ -1,0 +1,205 @@
+//! `IN47c2` headless tests of the game's interact keys (`input.rs` module docs): the controls'
+//! per-frame `InteractButtons` latched into each fixed tick's `InteractInput`, the shell's gesture
+//! as the command (tap `E`, `Q`, the hold list), Take held on an owned def-less item, a door's tap,
+//! the list state back to the controls, a pause closing it, the commit rules and the list lint.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use bevy_app::{App, FixedUpdate};
+use bevy_ecs::prelude::*;
+use mw_game_core::player::{ButtonEdges, InteractButtons, InteractListOpen, PlayerMode};
+use mw_interaction::activation::verb;
+use mw_player_bevy::{Focus, FocusHit, FocusTarget};
+use sf_interaction::{ChangeOwner, InteractParams, TagId, VERB_SNUFF, VerbDef};
+use sf_interaction_bevy::{ActivateCommand, ChangeOwners, ChangeOwnership, InteractionClaims, InteractionSystems, PlayerFocus};
+use sf_records::RecordId;
+use sf_script_bevy::sf_script::Handle;
+use sf_world::PlacementId;
+
+use crate::input::PLAYER_USER;
+use crate::light::{LightFactsTable, LightHook};
+use crate::tests::{Nothing, app, tick};
+use crate::tests_light::{BASE, CANDLE, candle, candle_facts, light_app, residency, spawn};
+use crate::{FurnitureDefs, commit_rules, long_lists};
+
+/// A def-less travel door (the test app's `ex_door_01`).
+const DOOR: PlacementId = PlacementId(10);
+/// A def-less item with an owner.
+const BOTTLE: PlacementId = PlacementId(70);
+
+#[derive(Resource, Default)]
+struct Commands(Vec<ActivateCommand>);
+
+fn gather(mut seen: ResMut<Commands>, mut commands: MessageReader<ActivateCommand>) {
+    seen.0.extend(commands.read().cloned());
+}
+
+fn watch(app: &mut App) {
+    app.init_resource::<Commands>().add_systems(FixedUpdate, gather.after(crate::input::commands).before(InteractionSystems::Activate));
+}
+
+fn take() -> TagId {
+    TagId::of(verb::TAKE)
+}
+
+const IDLE: ButtonEdges = ButtonEdges { down: false, pressed: false, released: false };
+const TAP: ButtonEdges = ButtonEdges { down: false, pressed: true, released: true };
+const PRESS: ButtonEdges = ButtonEdges { down: true, pressed: true, released: false };
+const HELD: ButtonEdges = ButtonEdges { down: true, pressed: false, released: false };
+const RELEASE: ButtonEdges = ButtonEdges { down: false, pressed: false, released: true };
+
+/// One frame whose controls saw `buttons`, then `ticks` fixed ticks.
+fn frame(app: &mut App, buttons: InteractButtons, ticks: usize) {
+    *app.world_mut().resource_mut::<InteractButtons>() = buttons;
+    app.update();
+    tick(app, ticks);
+}
+
+fn use_key(edges: ButtonEdges) -> InteractButtons {
+    InteractButtons { use_btn: edges, ..InteractButtons::default() }
+}
+
+fn secondary_key(edges: ButtonEdges) -> InteractButtons {
+    InteractButtons { secondary: edges, ..InteractButtons::default() }
+}
+
+/// The verbs of the commands since the last call.
+fn drain(app: &mut App) -> Vec<(PlacementId, Option<TagId>)> {
+    app.world_mut().resource_mut::<Commands>().0.drain(..).map(|c| (c.target, c.verb)).collect()
+}
+
+fn aim(app: &mut App, target: PlacementId, prompt: Option<(&str, &'static str)>) {
+    let mut focus = app.world_mut().resource_mut::<Focus>();
+    focus.hit = Some(FocusHit { handle: Handle(target.0), distance: 1.0 });
+    focus.target = prompt.map(|(record, verb)| FocusTarget {
+        handle: Handle(target.0),
+        record: record.into(),
+        name: "Thing".into(),
+        verb: Some(verb),
+        distance: 1.0,
+    });
+}
+
+fn params(app: &App) -> InteractParams {
+    *app.world().resource::<InteractionClaims>().0.params()
+}
+
+/// A resident lit carryable candle, aimed at.
+fn candle_app() -> App {
+    let mut app = light_app();
+    let facts = mw_interaction::LightFacts { carryable: true, ..candle_facts() };
+    app.insert_resource(LightFactsTable(Arc::new([(BASE.to_owned(), facts)].into_iter().collect())));
+    watch(&mut app);
+    let hook = LightHook(Arc::new(Nothing));
+    let p = candle();
+    spawn(&mut app, &hook, &p);
+    residency(&mut app, &hook, &p, true);
+    tick(&mut app, 1);
+    aim(&mut app, CANDLE, None);
+    frame(&mut app, InteractButtons::default(), 1);
+    app
+}
+
+#[test]
+fn a_tap_of_e_takes_the_candle_and_q_snuffs_it() {
+    let mut app = candle_app();
+    let verbs: Vec<TagId> = app.world().resource::<PlayerFocus>().get(PLAYER_USER).expect("focus").verbs().iter().map(|c| c.verb).collect();
+    assert_eq!(verbs, [take(), VERB_SNUFF]);
+    // A frame with no fixed tick keeps the tap for the next one.
+    frame(&mut app, use_key(TAP), 0);
+    assert!(drain(&mut app).is_empty());
+    tick(&mut app, 2);
+    assert_eq!(drain(&mut app), [(CANDLE, Some(take()))]);
+    frame(&mut app, secondary_key(TAP), 1);
+    assert_eq!(drain(&mut app), [(CANDLE, Some(VERB_SNUFF))]);
+}
+
+#[test]
+fn holding_e_opens_the_list_and_release_runs_the_highlighted_row() {
+    let mut app = candle_app();
+    let hold = usize::try_from(params(&app).focus_hold_ticks()).expect("ticks fit");
+    frame(&mut app, use_key(PRESS), 1);
+    frame(&mut app, use_key(HELD), hold);
+    assert!(app.world().resource::<PlayerFocus>().get(PLAYER_USER).is_some_and(sf_interaction_bevy::FocusState::list_open));
+    app.update();
+    assert!(app.world().resource::<InteractListOpen>().0, "the controls' list keys stay dead");
+    // Two nexts: none, take, snuff.
+    for _ in 0..2 {
+        frame(&mut app, InteractButtons { use_btn: HELD, scroll: 1, ..InteractButtons::default() }, 1);
+    }
+    assert!(drain(&mut app).is_empty(), "nothing runs before the release");
+    frame(&mut app, use_key(RELEASE), 1);
+    assert_eq!(drain(&mut app), [(CANDLE, Some(VERB_SNUFF))]);
+    assert!(!app.world().resource::<PlayerFocus>().get(PLAYER_USER).is_some_and(sf_interaction_bevy::FocusState::list_open));
+}
+
+#[test]
+fn a_pause_closes_the_list_without_a_choice() {
+    let mut app = candle_app();
+    let hold = usize::try_from(params(&app).focus_hold_ticks()).expect("ticks fit");
+    frame(&mut app, use_key(PRESS), 1);
+    frame(&mut app, use_key(HELD), hold);
+    frame(&mut app, InteractButtons { use_btn: HELD, scroll: 1, ..InteractButtons::default() }, 1);
+    app.insert_resource(PlayerMode { on: true, paused: true, body: None, last_ground: None });
+    frame(&mut app, use_key(HELD), 1);
+    assert!(!app.world().resource::<PlayerFocus>().get(PLAYER_USER).is_some_and(sf_interaction_bevy::FocusState::list_open));
+    app.world_mut().resource_mut::<PlayerMode>().paused = false;
+    frame(&mut app, use_key(RELEASE), 1);
+    assert!(drain(&mut app).is_empty(), "the paused list ran {:?}", app.world().resource::<Commands>().0);
+}
+
+#[test]
+fn an_owned_def_less_item_takes_only_on_a_held_q() {
+    let mut app = app();
+    watch(&mut app);
+    let ownership = ChangeOwnership { owner: Some(ChangeOwner::Group(TagId::of("census"))), home: None };
+    app.world_mut().resource_mut::<ChangeOwners>().insert(BOTTLE, ownership);
+    aim(&mut app, BOTTLE, Some(("misc_com_bottle_01", "Take")));
+    frame(&mut app, InteractButtons::default(), 1);
+    frame(&mut app, use_key(TAP), 1);
+    assert!(drain(&mut app).is_empty(), "a tap of E took an owned item");
+    let commit = usize::try_from(params(&app).focus_commit_hold_ticks()).expect("ticks fit");
+    frame(&mut app, secondary_key(PRESS), 1);
+    frame(&mut app, secondary_key(HELD), commit / 2);
+    frame(&mut app, secondary_key(RELEASE), 1);
+    assert!(drain(&mut app).is_empty(), "an early release took it");
+    frame(&mut app, secondary_key(PRESS), 1);
+    frame(&mut app, secondary_key(HELD), commit + 1);
+    assert_eq!(drain(&mut app), [(BOTTLE, None)], "the held Q takes it once (its primary use)");
+}
+
+#[test]
+fn a_tap_still_opens_a_def_less_door() {
+    let mut app = app();
+    watch(&mut app);
+    aim(&mut app, DOOR, Some(("ex_door_01", "Open")));
+    frame(&mut app, InteractButtons::default(), 1);
+    frame(&mut app, use_key(PRESS), 1);
+    assert!(drain(&mut app).is_empty(), "the tap acts on release");
+    frame(&mut app, use_key(RELEASE), 1);
+    assert_eq!(drain(&mut app), [(DOOR, None)]);
+    frame(&mut app, use_key(IDLE), 3);
+    assert!(drain(&mut app).is_empty());
+}
+
+#[test]
+fn take_is_held_on_owned_targets_and_long_lists_are_found() {
+    let rules = commit_rules();
+    assert!(rules.required(take(), true));
+    assert!(!rules.required(take(), false));
+    assert!(!rules.required(VERB_SNUFF, true));
+    assert!(!rules.required(TagId::of(verb::OPEN), true));
+
+    let params = InteractParams::default();
+    let light = mw_interaction::light_interactable(&RecordId::new(BASE), &mw_interaction::LightFacts { carryable: true, ..candle_facts() }, glam::Vec3::ZERO, true)
+        .expect("a candle def");
+    let mut long = light.clone();
+    long.id = RecordId::new("long_list");
+    let extra = usize::from(params.focus_list_warn_rows) + 1 - sf_interaction::list_rows(&long);
+    for i in 0..extra {
+        long.verbs.push(VerbDef { verb: TagId::of(&format!("verb_{i}")), ..long.verbs[0].clone() });
+    }
+    let defs = FurnitureDefs(BTreeMap::from([(light.id.clone(), Arc::new(light)), (long.id.clone(), Arc::new(long))]));
+    assert_eq!(long_lists(&defs, &params), [&RecordId::new("long_list")]);
+}

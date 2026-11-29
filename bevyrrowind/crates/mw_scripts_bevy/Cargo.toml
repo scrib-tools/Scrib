@@ -12,13 +12,11 @@ bevy_app = { workspace = true, features = ["std"] }
 bevy_asset.workspace = true
 bevy_camera.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
-bevy_enhanced_input.workspace = true
 bevy_log.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 mw_boot_bevy.workspace = true
-mw_controls_bevy.workspace = true
 mw_game_core.workspace = true
 mw_mods.workspace = true
 mw_player_bevy.workspace = true

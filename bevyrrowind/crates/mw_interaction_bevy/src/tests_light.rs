@@ -32,23 +32,23 @@ use crate::light::{LightAnchor, LightAnchors, LightFactsTable, LightHook, LitMat
 use crate::tests::{Nothing, app, cell, placement, tick};
 use crate::tests_door::ws;
 
-const CANDLE: PlacementId = PlacementId(60);
+pub(crate) const CANDLE: PlacementId = PlacementId(60);
 const GLOW: PlacementId = PlacementId(61);
-const BASE: &str = "light_com_candle_01";
+pub(crate) const BASE: &str = "light_com_candle_01";
 const GLOW_BASE: &str = "light_glow_01";
 
-fn candle_facts() -> LightFacts {
+pub(crate) fn candle_facts() -> LightFacts {
     LightFacts { radius_m: 2.0, fire: true, carryable: false, negative: false, off_by_default: false }
 }
 
-fn candle() -> IndexedPlacement {
+pub(crate) fn candle() -> IndexedPlacement {
     let mut p = placement(CANDLE, BASE, DVec3::new(4.0, 1.0, -2.0), Quat::from_rotation_y(0.3));
     p.placement.class = PlacementClass::Light;
     p
 }
 
 /// An app with an empty overlay, the materials, and the light records: a candle and a glow light.
-fn light_app() -> App {
+pub(crate) fn light_app() -> App {
     let mut app = app();
     app.init_resource::<WorldOverlay>().init_resource::<Assets<StandardMaterial>>();
     let glow = LightFacts { fire: false, ..candle_facts() };
@@ -71,7 +71,7 @@ impl PlacementSpawner for Visuals {
     }
 }
 
-fn spawn(app: &mut App, hook: &LightHook, p: &IndexedPlacement) -> (u32, Entity) {
+pub(crate) fn spawn(app: &mut App, hook: &LightHook, p: &IndexedPlacement) -> (u32, Entity) {
     let lod = StreamingConfig::default().lod;
     let layers = RenderLayers::default();
     let world = app.world_mut();
@@ -93,7 +93,7 @@ fn spawn(app: &mut App, hook: &LightHook, p: &IndexedPlacement) -> (u32, Entity)
     (hook.spawn(world, &cx, p), parent)
 }
 
-fn residency(app: &mut App, hook: &LightHook, p: &IndexedPlacement, on: bool) {
+pub(crate) fn residency(app: &mut App, hook: &LightHook, p: &IndexedPlacement, on: bool) {
     let world = app.world_mut();
     let cell_entity = world.spawn_empty().id();
     let worldspace = ws();
