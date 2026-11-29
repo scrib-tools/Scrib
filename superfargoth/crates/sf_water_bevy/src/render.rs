@@ -93,8 +93,8 @@ pub(crate) struct ImageIds {
     snapshot_color: AssetId<Image>,
     snapshot_depth: AssetId<Image>,
     reflection: AssetId<Image>,
-    shore: AssetId<Image>,
-    shore_bed: AssetId<Image>,
+    pub(crate) shore: AssetId<Image>,
+    pub(crate) shore_bed: AssetId<Image>,
     pub(crate) caustics: AssetId<Image>,
 }
 
@@ -401,6 +401,9 @@ pub(crate) fn finish(app: &mut App) {
     sf_render_order_bevy::add_pass(app, PassStage::Reflection, sspr_pass.into_system_set().intern(), &mine, sspr_pass);
     // The underwater post (U3): after the composite (which skips an underwater view), so it fogs
     // the finished opaque + water image; before the transparent pass (render-order.md step 8b).
+    // The shafts volume (U6b1) first: the post applies it (U6c).
+    let shafts = crate::shafts::shafts_pass;
+    sf_render_order_bevy::add_pass(app, PassStage::Medium, shafts.into_system_set().intern(), &mine, shafts.before(underwater_pass));
     sf_render_order_bevy::add_pass(app, PassStage::Medium, underwater_pass.into_system_set().intern(), &mine, underwater_pass);
 }
 

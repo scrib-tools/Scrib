@@ -17,7 +17,10 @@
 #![allow(clippy::many_single_char_names)] // the spec's notation (σ, J, M, V, T, d, s)
 
 use glam::{Affine3A, Vec2, Vec3};
-use sf_atmos::froxel::{FroxelJitter, FroxelSettings, integrate_step};
+use sf_atmos::froxel::integrate_step;
+/// The froxel layout the GPU side (`sf_water_bevy` U6b) dispatches and jitters by, re-exported so it
+/// needs no dependency of its own on `sf_atmos`.
+pub use sf_atmos::froxel::{FroxelJitter, FroxelSettings, INJECT_GROUP, frame_jitter, inject_groups};
 use sf_tunables::{Def, Group, Lifetime, Scope, Source, Unit, def};
 
 use crate::underwater::{UnderwaterLight, UnderwaterOptics};

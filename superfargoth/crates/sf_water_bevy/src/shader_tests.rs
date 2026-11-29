@@ -106,7 +106,9 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 26] = [
+    let jobs: [(&str, &[&str]); 28] = [
+        ("sf_water_bevy::shaders::water_shafts", &[]),
+        ("sf_water_bevy::shaders::water_shafts", &["INTEGRATE"]),
         ("sf_water_bevy::shaders::water_caustics", &[]),
         ("sf_water_bevy::shaders::water_caustics", &["RESOLVE"]),
         ("sf_water_bevy::shaders::water_lens", &[]),
@@ -617,6 +619,9 @@ fn assert_group_n_matches(module: &str, defs: &[&str], group: u32, layout: &bevy
             }
             BindingType::Texture { multisampled, .. } => matches!(inner, naga::TypeInner::Image { class: naga::ImageClass::Sampled { multi, .. } | naga::ImageClass::Depth { multi }, .. } if *multi == multisampled),
             BindingType::Sampler(_) => matches!(inner, naga::TypeInner::Sampler { .. }),
+            BindingType::StorageTexture { view_dimension, .. } => {
+                matches!(inner, naga::TypeInner::Image { class: naga::ImageClass::Storage { .. }, dim, .. } if (*dim == naga::ImageDimension::D3) == (view_dimension == bevy_render::render_resource::TextureViewDimension::D3))
+            }
             _ => false,
         };
         assert!(ok, "{module} {defs:?}: binding {} is not a {:?}", entry.binding, entry.ty);
@@ -1089,4 +1094,47 @@ fn caustics_below_uniform_follows_its_body() {
     assert!(!negative.applies(&params), "a body with no caustics");
     params.caustics.x = 0.0;
     assert!(!plain.applies(&params), "no direct share (night, overcast, switch off)");
+}
+
+/// U6b1: the shafts' inject and integrate match their Rust layouts binding by binding and read the
+/// `Shafts` struct at the size of its Rust mirror; the inject runs on `INJECT_GROUP`-square groups
+/// (the 14² tile + apron the dispatch counts), the slice maps and the phase are the twins of
+/// `sf_atmos::froxel` / `sf_water::shafts`, the integrate is Hillaire's step per channel; the pass
+/// runs only on a view with the bindings the prepare makes from the post's uniform (never `Above`),
+/// before the post, GPU-timed as `water_shafts`.
+#[test]
+fn shafts_pass_matches_its_rust_side() {
+    use bevy_render::render_resource::ShaderType;
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    assert_group_matches("sf_water_bevy::shaders::water_shafts", &[], &crate::shafts::inject_layout());
+    assert_group_matches("sf_water_bevy::shaders::water_shafts", &["INTEGRATE"], &crate::shafts::integrate_layout());
+    for (defs, entry) in [(&[][..], "inject"), (&["INTEGRATE"][..], "integrate")] {
+        let wgsl = compile("sf_water_bevy::shaders::water_shafts", defs).expect("compiles");
+        let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+        assert!(module.entry_points.iter().any(|e| e.name == entry), "entry point {entry}");
+        let span = module.types.iter().find_map(|(_, ty)| match &ty.inner {
+            naga::TypeInner::Struct { members, span } if members.iter().any(|m| m.name.as_deref() == Some("caustics_k")) => Some(u64::from(*span)),
+            _ => None,
+        });
+        assert_eq!(span, Some(crate::ShaftsUniform::min_size().get()), "Shafts layout ({entry})");
+    }
+    let src = read("src/shaders/water_shafts.wesl");
+    assert!(src.contains(&format!("const GROUP: u32 = {}u;", sf_water::shafts::INJECT_GROUP)) && src.contains("@compute @workgroup_size(16, 16, 1)"), "the inject's group is not INJECT_GROUP");
+    for line in [
+        "return shafts.near * pow(shafts.far / shafts.near, z);",
+        "return clamp(log(d / shafts.near) / log(shafts.far / shafts.near), 0.0, 1.0);",
+        "let denom = max(1.0 + g2 - 2.0 * g * cos_theta, 1e-6);",
+        "return (1.0 - g2) / (denom * sqrt(denom));",
+        "if p.y > shafts.level + shafts.band {",
+        "if p.y < shafts.level - shafts.band {",
+        "let light = shafts.e_key * phase_n(shafts.g, -dot(rd, shafts.t0)) * exp(-shafts.kd * z) * (v * caustics_m(p, z, t));",
+        "light += t * source * (1.0 - tr) / sigma_t;",
+        "value = mix(value, prev, shafts.history);",
+    ] {
+        assert!(src.contains(line), "water_shafts.wesl: {line}");
+    }
+    let rust = read("src/shafts.rs");
+    assert!(rust.contains("&'static UnderwaterUniform,") && rust.contains("fn shafts_pass(view: ViewQuery<&ShaftsBindings>"), "the pass may run on a view the post does not draw");
+    assert!(rust.contains("diagnostics.pass_span(&mut pass, \"water_shafts\")"), "not GPU-timed as water_shafts");
+    assert!(read("src/render.rs").contains("shafts.before(underwater_pass)"), "the volume is not made before the post");
 }

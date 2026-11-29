@@ -43,6 +43,9 @@ mod mesh_body_tests;
 mod render;
 #[cfg(test)]
 mod shader_tests;
+mod shafts;
+#[cfg(test)]
+mod shafts_tests;
 
 use std::sync::Arc;
 
@@ -77,6 +80,7 @@ pub use caustics::{
     WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_STRENGTH, WaterCausticsSlots,
 };
 pub use caustics_below::{CausticsBody, UnderwaterCaustics, UnderwaterCausticsUniform};
+pub use shafts::{ShaftsBody, ShaftsFrame, ShaftsHistory, ShaftsStep, ShaftsUniform, WaterShaftsSettings, SHAFTS, SHAFTS_TILES, SHAFTS_TUNABLES, ULTRA_SLICES, WATER_SHAFTS, WATER_SHAFTS_HISTORY, WATER_SHAFTS_SLICES};
 pub use lens::{LensUniform, WaterLens, WaterLensSettings, LENS, WATER_LENS};
 pub use medium::{
     post_on, sky_occluded, surface_light, MediumCue, UnderwaterUniform, WaterBelow, BELOW, WATER_BELOW, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
@@ -534,6 +538,7 @@ impl Plugin for WaterPlugin {
         embedded_asset!(app, "shaders/water_underwater.wesl");
         embedded_asset!(app, "shaders/water_waterline.wesl");
         embedded_asset!(app, "shaders/water_lens.wesl");
+        embedded_asset!(app, "shaders/water_shafts.wesl");
         app.init_resource::<OceanSpectrum>()
             .init_resource::<WaterFrame>()
             .init_resource::<WaterWind>()
@@ -563,6 +568,7 @@ impl Plugin for WaterPlugin {
         lens::build(app);
         render::build(app);
         caustics::build(app);
+        shafts::build(app);
     }
 
     fn finish(&self, app: &mut App) {

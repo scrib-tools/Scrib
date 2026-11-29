@@ -132,6 +132,13 @@ sample is volumetric fog sampling the caustics buffer (U); Abyssal Garden a half
   `volume_at` (slice 0 linear ramp, texel `s` at `(s + 1) / n`) and `rest` (`L_rest`) split `post_inscatter`;
   `ShaftsSettings::froxels(size, history)` builds the `sf_atmos::froxel` layout (clamped, per-froxel jitter, no lights).
   `shafts::TUNABLES` (near, far, strength) are registered by U6b2; `sf_water -> sf_atmos` added (deny ok, hakari no diff).
+- **As built U6b1** (2026-11-29): `sf_water_bevy/src/shafts.rs` + `water_shafts.wesl` (`inject`; `integrate` under
+  `INTEGRATE`). `ShaftsFrame` (extract: key light alone, `t0`, layout, a render-frame counter, origin cell) +
+  `ShaftsBody` (band per camera); `prepare` runs only on a view carrying the post's `UnderwaterUniform` +
+  `UnderwaterCaustics` (level, look × chop, swell, cookie reused), own per-view A/B + integrated textures (not
+  `TextureCache`: a multi-view ping-pong could swap), `ShaftsHistory::step` (Bevy-free rule; a view not run is dropped).
+  One compute pass, both dispatches, `water_shafts`. `g` is `WaterOptics::default().phase_g` until U6c. The integrated
+  alpha is the mean T (unused). sf_water re-exports the froxel layout (no new dep). Tests: 4 unit + shader layout/twins.
 
 ## Tunables
 
