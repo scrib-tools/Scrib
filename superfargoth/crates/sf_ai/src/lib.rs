@@ -60,6 +60,7 @@ pub mod ambient;
 pub mod directive;
 pub mod drive;
 pub mod exec;
+pub mod free_time;
 pub mod htn;
 pub mod ids;
 pub mod light;
@@ -81,6 +82,10 @@ pub use alloc::{
     decide_due, first_decide_after,
 };
 pub use ambient::{AmbientChange, AmbientConfig, AmbientInput, AmbientKeys, AmbientRules, NightEdges, NoAmbientRules};
+pub use free_time::{
+    AmbientEnv, FreeTime, FreeTimeConfig, FreeTimePick, LampEnv, Shelter, ShelterEnv, ShelterKind, end_round, end_shelter,
+    find_shelter, is_round, is_shelter, leave_at, round_order,
+};
 pub use directive::{
     Directive, DirectiveDone, DirectiveEnd, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, DirectiveStatus,
     Limit, MAX_REACTIONS, ModernPolicy, SavedStack, Serving, SlotWant, StackEdit, StackError, StackPolicy, format_directives,
@@ -157,6 +162,8 @@ mod tests_ambient;
 mod tests_directive;
 #[cfg(test)]
 mod tests_drive;
+#[cfg(test)]
+mod tests_free_time;
 #[cfg(test)]
 mod tests_exec;
 #[cfg(test)]

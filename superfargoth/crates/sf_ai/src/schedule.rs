@@ -540,6 +540,7 @@ impl LogicalEnv for ScheduledEnv<'_> {
         &self,
         actor: ActorKey,
         at: GameTime,
+        _pos: &Location,
         stack: &mut DirectiveStack,
         policy: &dyn StackPolicy,
         events: &mut Vec<DirectiveDone>,

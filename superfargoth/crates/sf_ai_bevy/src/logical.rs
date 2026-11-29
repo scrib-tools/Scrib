@@ -299,11 +299,12 @@ impl LogicalEnv for StoreEnv<'_> {
         &self,
         actor: ActorKey,
         at: GameTime,
+        pos: &Location,
         stack: &mut DirectiveStack,
         policy: &dyn StackPolicy,
         events: &mut Vec<DirectiveDone>,
     ) {
-        self.inner.on_window_edge(actor, at, stack, policy, events);
+        self.inner.on_window_edge(actor, at, pos, stack, policy, events);
     }
 }
 

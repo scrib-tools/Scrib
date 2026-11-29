@@ -189,15 +189,18 @@ pub trait LogicalEnv {
     fn placement(&self, id: PlacementId) -> Option<Location>;
     /// Where `actor` is at `at` (its own logical state, or its body at tiers 1-2), for `Follow`.
     fn actor_position(&self, actor: ActorKey, at: GameInstant) -> Option<Location>;
-    /// The first schedule window edge for `actor` strictly after `after` (AI11). None by default.
+    /// The first schedule window edge for `actor` strictly after `after` (AI11; ambient night and
+    /// leave edges too, `AI27b`). None by default.
     fn next_window_edge(&self, _actor: ActorKey, _after: GameInstant) -> Option<GameInstant> {
         None
     }
-    /// The window edge at `at` is reached: push and retire the schedule's directives (AI11).
+    /// The window edge at `at` is reached, the actor standing at `pos`: push and retire the
+    /// schedule's directives (AI11), make the free-time pick (`AI27b`).
     fn on_window_edge(
         &self,
         _actor: ActorKey,
         _at: GameTime,
+        _pos: &Location,
         _stack: &mut DirectiveStack,
         _policy: &dyn StackPolicy,
         _events: &mut Vec<DirectiveDone>,
@@ -334,7 +337,7 @@ impl LogicalState {
             self.move_to(next, ctx);
             let minute = GameTime::from_instant(next);
             if edge {
-                ctx.env.on_window_edge(actor, minute, stack, ctx.policy, events);
+                ctx.env.on_window_edge(actor, minute, &self.pos, stack, ctx.policy, events);
             }
             stack.advance(minute, ctx.policy, events);
             if arrived {

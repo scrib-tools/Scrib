@@ -92,6 +92,9 @@ On a key edge (and on an actor's first serve, and on promotion), each eligible a
    `night` key just turned on (dusk) and some of its lamps are out. Then the round (section 5).
 3. Otherwise nothing: the stack serves what it served (the routine, a schedule window).
 
+Both gates may pass at once (a lamplighter at a stormy dusk, AI27b): the round is pushed first and the shelter pair over
+it, so the lamps are walked once the storm ends instead of skipped for the night.
+
 **Source and rank.** Picks push directives with a new `DirectiveSource::Ambient`, **appended last** to the enum, so
 old saved stacks decode unchanged (the encoding is the variant index). Modern rank: Quest > Script > Memory > (Reaction,
 not a variant yet: AI19-21) > **Ambient** > Schedule > Record (ai.md row 5; ai-schedules.md "Owner Q4": above
@@ -113,7 +116,7 @@ and when the storm ends the schedule window (or the record wander) serves again 
   provide"). A schedule window pushed during a storm already lands under the shelter pair, because its rule stops at
   the topmost `Record` / `Schedule`. A script push still cancels the pair (vanilla `cancelOther`).
 
-**Ending.** The host finishes an actor's `Ambient` shelter directives when both weather keys are off, after a per-actor
+**Ending.** The host finishes an actor's `Ambient` shelter directives when both weather keys are off, at the minute after a per-actor
 delay `hash(actor) mod ai.shelter.leave_jitter_s` (deterministic; people trickle out, nobody pops out in a wave). A
 round ends when its last lamp is done or at the `dawn` edge, whichever is first. Ambient directives are found by their
 source in the stack: no separate map, so a load needs nothing extra (directives are saved, keys are recomputed).
@@ -195,7 +198,7 @@ roles decide). Classic: nobody (`ai.ambient = classic` installs `AmbientRules::N
 | `ai.shelter.roof_max_h_m` | 6 | 2-20 | m | a hit this high or lower is a roof |
 | `ai.shelter.cover_spacing_m` | 0.8 | 0.4-3 | m | one shelterer per spot |
 | `ai.shelter.stay_radius_m` | 1.5 | 0-10 | m | the stay at the target |
-| `ai.shelter.leave_jitter_s` | 60 | 0-600 | game s | spread of leaving when the storm ends |
+| `ai.shelter.leave_jitter_s` | 600 | 0-600 | game s | spread of leaving when the storm ends (AI27b: 60 game s is 2 real s at 30x, a wave; 10 game min is 20 s) |
 
 Rays: picks happen on key edges only (a handful a game hour), so at most `cover_rays` per eligible loaded actor per
 edge (plus one "already covered" ray each); one batched probe per tick charged to `max_rays_per_tick` (section 3),
@@ -230,6 +233,16 @@ The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
   checked against the frozen types.
 - `ClaimTier::of(Ambient)` = `Schedule`.
 - Tests: `tests_ambient` (6) and `a_v3_sf_ai_loads_unchanged_through_the_step_and_v4_keeps_ambient`.
+
+**As built AI27b (2026-11-29):**
+- `sf_ai/src/free_time.rs`: `FreeTime::pick` (the two gates; both may pass at once, a lamplighter at a stormy dusk, and
+  `apply` then pushes the round under the shelter pair, walked when the storm ends), `apply`, `on_change` (dawn ends the
+  round); `ShelterEnv` + `find_shelter` (home, public, covered, none), `LampEnv` + `round_order` (nearest-neighbour,
+  ties by id), `leave_at` (the minute after `off + hash mod jitter`: always after the clear, so tier 0 meets it),
+  `end_shelter` / `end_round`. `AmbientEnv` wraps a `LogicalEnv`: lamplighters' night edges and shelterers' leave
+  minutes are window edges. `LogicalEnv::on_window_edge` now gets the actor's `pos`.
+- Tests: `tests_free_time` (8: the host's day per hour, stormy dusk, a 3 h fast-forward over dusk = minute steps = the
+  host's pushes, the storm's end at tier 0, shelter order, gates, round order, leave spread).
 
 ## Review (AI27-REV, 2026-11-29, against code at `7a4271dd`)
 
