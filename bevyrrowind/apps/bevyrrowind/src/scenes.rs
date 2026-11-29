@@ -170,6 +170,10 @@ mod waterline_reach_tests;
 mod caustics_reach_tests;
 
 #[cfg(test)]
+#[path = "shafts_reach_tests.rs"]
+mod shafts_reach_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

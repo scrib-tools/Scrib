@@ -82,8 +82,9 @@ shows a bug that's already understood; confirm the bug or skip).
 
 One line per open ID: `ID | status | file | title`. Entries live in [`visual-checks/`](visual-checks/); closed ones in [`archive/visual-checks-closed.md`](archive/visual-checks-closed.md). Add a new entry to the right system file and a line here.
 
-### Awaiting owner (67)
+### Awaiting owner (68)
 WA-19 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Caustics on the shallow bed (U5c, U5d): `scene wa-caustics`, docks at noon, from above then 1 m under; again `--weather thunderstorm` and `--hour 18.5`; live toggle Ctrl+F3 Water "Caustics under the water" (2026-11-29)
+WA-20 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Underwater light shafts (U6a-c): `scene wa-shafts`, 4.5 m under by the ship moored at the Seyda Neen docks, noon, clear; toward the sun, down, then the docks; live toggle Ctrl+F3 Water "Underwater light shafts" (2026-11-29)
 WA-18 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Swimming at the Seyda Neen docks (SW-1..SW-12): `scene wa-seyda-swim`, F11; dive Ctrl / rise Space / let go floats up, breath bar + drowning, climb out at the dock lip, Swift Swim + Water Breathing potions via console (2026-11-28)
 PH-17 | awaiting owner | [physics](visual-checks/physics.md) | movement + carry feel after physics-before-movers reorder (IN11b), Seyda Neen day (2026-11-25)
 WA-17 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Things float on the sea (buoyancy BY-6): `scene wa-seyda-noon`, throw dev balls with V into the sea; they float half under, ride the waves smoothly, drift slowly; A/B `buoyancy.enabled` (2026-11-27)

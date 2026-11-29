@@ -152,6 +152,10 @@ sample is volumetric fog sampling the caustics buffer (U); Abyssal Garden a half
   `SHAFTS` one only on a view with `ShaftsBindings` and that variant compiled (both prepares share a set, so the
   choice is made in the pass). `WaterLook::phase_g` (from `WaterOptics`) → `params.z` → `ShaftsUniform::g`
   (`ShaftsFrame::g` removed). Tests: `shafts_apply_matches_its_rust_side`, 5 compile jobs, the uniform test.
+- **As built WA-20** (2026-11-29): scene `wa-shafts` (Seyda Neen, noon, clear; eye 4.5 m under, just north of the
+  moored `ex_de_ship`, 10 deg up toward the sun; docks 11 m west). App `scenes::shafts_reach_tests` (ignored, install):
+  Under on all 1200 wave frames, High 160×90×48, optics `coastal` (`phase_g` 0.8), sun 68 deg; sun rays vs the real
+  meshes inside cascade 2: view ray half lit, half in the hull's shadow, the docks' too. Awaiting owner.
 
 ## Tunables
 

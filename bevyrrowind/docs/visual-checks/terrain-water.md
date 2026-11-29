@@ -278,3 +278,23 @@ switch: `mw_environment_bevy` `caustics_switch_and_tunables_live`. Not proven he
 (overcast may leave little sun to focus), the docks' CSM shadow, the bed's texture, the picture.
 Bad: a static or tiled pattern, caustics on dry sand or above the water, a hard line where they fade, light inside the
 docks' shadow, flicker as the camera moves (DLSS).
+
+### WA-20: Underwater light shafts (U6a-c; `scene wa-shafts`, `superfargoth/docs/specs/water-shafts.md`)
+
+Status: awaiting owner (built 2026-11-29, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-shafts` (Seyda Neen, noon, clear; free camera 4.5 m under the
+sea just north of the ship moored at the docks, looking south toward the sun and 10 deg up into the hull's shadow; the
+docks are on the right, 11 m west). High preset (Low/Medium draw no shafts volume).
+Do: look toward the sun, then slowly down to the bed, then turn right to the docks and their pilings.
+Toggle: Ctrl+F3 Features panel, Water: "Underwater light shafts" (the row shows on/off).
+Yes/no: (1) beams of sunlight through the water that follow the waves, without smearing when you turn? (2) they line up
+with the caustics on the bed? (3) they stop in the hull's and the docks' shadow (dark columns under them)? (4) looking
+down and away from the sun, the water is no darker than with the switch off?
+Reachable: app `scenes::shafts_reach_tests` `wa_shafts_scene_reaches_the_shafts` (`--ignored`, needs the install): Under
+on all 1200 frames of 2 min of clear-sea waves (Hs 0.46 m; 9.2 m of water there), High volume 160x90x48, switch on by
+default, the lens's optics `coastal` (phase_g 0.80), sun 68 deg up and the shadowed key light at noon on day 172, open
+water above and no mesh within 1.5 m; on the real meshes (sun ray vs triangles, inside cascade 2's 26.8 m) the view
+ray is 47 samples lit and 46 in `ex_de_ship`'s shadow, turned to the docks 70 lit and 11 in `ex_de_docks_end`'s; the
+switch: `mw_environment_bevy` `shafts_switch_and_tunables_live`. Not proven headless: the picture, alpha cut-outs.
+Bad: beams that swim or ghost behind the camera (history), light inside the hull's shadow, a seam at 64 m (the volume's
+far end), the down view darker with shafts on (then lower the body's `phase_g`, spec U6 "Apply").

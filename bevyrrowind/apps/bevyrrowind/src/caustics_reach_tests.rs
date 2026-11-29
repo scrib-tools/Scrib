@@ -42,7 +42,7 @@ const MARCH_STEP_M: f64 = 0.02;
 const MARCH_REACH_M: f64 = 60.0;
 
 /// The bed (world metres, `None` off the terrain) at render XZ.
-fn bed(heights: &mut mw_world::terrain::HeightSampler<'_>, x: f64, z: f64) -> Option<f64> {
+pub(super) fn bed(heights: &mut mw_world::terrain::HeightSampler<'_>, x: f64, z: f64) -> Option<f64> {
     let u = mw_world::convert::UNIT_METERS_F64;
     #[allow(clippy::cast_possible_truncation, reason = "world metres to game units")]
     heights.height((x / u) as f32, (-z / u) as f32).map(|h| f64::from(h) * u)
@@ -63,7 +63,7 @@ fn first_hit(heights: &mut mw_world::terrain::HeightSampler<'_>, eye: DVec3, dir
 
 /// The optics map as the shore bake leaves it (`mw_environment_bevy` water.rs `WaterInputs::build`
 /// + the bake thread), over every installed `LAND` and exterior cell region.
-fn baked_optics(db: &sf_records::RecordDb) -> OpticsMap {
+pub(super) fn baked_optics(db: &sf_records::RecordDb) -> OpticsMap {
     let lands: Vec<((i32, i32), Vec<f32>)> =
         db.iter::<tes3::esp::Landscape>().map(|(_, l)| (l.grid, mw_world::terrain::LandData::decode(l).heights)).collect();
     let regions: HashMap<(i32, i32), String> =
