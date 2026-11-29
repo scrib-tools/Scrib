@@ -96,7 +96,10 @@ pub fn decide(ws: &WorldState, stack: &[Directive], lib: &Library, rng: u64, tra
 - **Schedules** (`sf.ai.schedule`): `{ days, from, to, directive template, place }`, `place` a `Location` or an
   adapter-resolved anchor ("home", "work", a slot tag); the host clock pushes and retires `Schedule` directives at
   window edges. Seam `ScheduleRules` (modern = records; classic = none). Quest safety (Radiant's lesson): a validator
-  lists actors that quests address by position, so packs can exclude them.
+  lists actors that quests address by position, so packs can exclude them. Research AI11-R (2026-11-29,
+  [ai-schedules-2026-11-29.md](../research/ai-schedules-2026-11-29.md)): windows of day-of-week + minute, need not
+  tile the day (records serve the gaps); an edge pushes `Limit::Until(end)`; edges are tier-0 events, so a wait equals
+  playing it out (no teleport); place = where, its slots = what; graceful edge (finish the slot first).
 - **Timing** (decision (e)): `ScheduleRules::None` until AI10-AI12 (tier 0, doors); an unresolved anchor keeps the
   record directives.
 - Directives are fully saved; the stack is the truth across tiers.
