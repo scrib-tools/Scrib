@@ -186,3 +186,11 @@ takes the edges; `commands` writes `FocusState::gesture_command`; `list_open` fe
 `verb_prompt`); the primary is now the primary slot's verb (owned candle: E Snuff, Q hold Take); a def-less owned
 item's Take moves to the secondary (`candidates` still reads it as the class verb). No `locked` tag yet: lock state is
 not in these crates (IN37c). Tests: 2 in `tests_input.rs`, 1 in `mw_player_bevy` `hud.rs`.
+
+## As built (IN47e, 2026-11-29)
+
+`mw_interaction_bevy/src/tests_reach.rs` (skips without an install): the 6 carryable lights of "Seyda Neen, Arrille's
+Tradehouse" (real `LightFactsTable`, owners from `owner::insert_records`, the ray's prompt from `activatable` each
+frame), through the game's light hook, focus and input. 4 candles are Arrille's (owned): `E Snuff`, `Q` held `Take`,
+then `E Relight`; the 2 lanterns are not: `E Take`, `Q Snuff`, then `Q Relight`. Every one starts `lit`, held `E` lists
+`Take`, `Snuff` (highlight none), `Back` closes it with nothing run. So the owner check's candles show the owned prompt.

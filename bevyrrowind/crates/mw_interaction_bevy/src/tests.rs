@@ -51,11 +51,11 @@ impl PlacementSpawner for Nothing {
 }
 
 #[derive(Resource, Default)]
-struct Seen {
-    index: Vec<IndexChange>,
-    commands: Vec<ActivateCommand>,
-    outcomes: Vec<ActivationOutcome>,
-    approved: Vec<UseApproved>,
+pub(crate) struct Seen {
+    pub(crate) index: Vec<IndexChange>,
+    pub(crate) commands: Vec<ActivateCommand>,
+    pub(crate) outcomes: Vec<ActivationOutcome>,
+    pub(crate) approved: Vec<UseApproved>,
 }
 
 fn gather_fixed(mut seen: ResMut<Seen>, mut index: MessageReader<IndexChange>, mut commands: MessageReader<ActivateCommand>) {
