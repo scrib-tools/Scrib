@@ -139,7 +139,7 @@ resist, flee), pursues, searches, cools off, bounty kept; the journal names the 
 | A3b | Jurisdiction records + rows, `MwJurisdictionMap` (`at`/`of_law`), current-jurisdiction script/dialogue mapping, `MwCrimeScriptScope`, save/preset migration | `mw_crime` | LW5, A2 | exact; esm test prints the settlement table |
 | LW9 | `WitnessQuery` from AI8b, reports to AI22, bounty on delivery, `Pardon` | `scb`, `sf_ai_bevy` | LW2b, LW6, AI8b | stopped reporter files nothing |
 | LW14 | Arrest: guard claim, dialogue options, flee/surrender into AI29 heat | `scb`, `ui` | LW5, LW9, DQ-15 | headless per option |
-| LW15 | Jail: local scene, confiscation, days credited, release; sentence + reports saved | `scb` | LW14, LW7 | resume; clock unchanged |
+| LW15 | Jail: local scene, confiscation, days passed (solo `PassTime`) or credited (co-op `Credit`), release; sentence + reports saved | `scb` | LW14, LW7 | resume; `PassTime` moves the clock, `Credit` never |
 | LW16 | Recognition: item `Disguise`, law/acquaintance tier, descriptions → AI23 | `scb`, `mw_crime` | LW9, AI23, Q2 | exact tiers |
 | LW17 | Crime record: each bounty's cause in journal and stats screen | `ui` | LW9 | exact; owner LW-4 (with AI-5) |
 
