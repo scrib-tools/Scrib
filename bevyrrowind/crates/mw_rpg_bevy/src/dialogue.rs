@@ -1027,7 +1027,7 @@ value = { layer = "Menu", implementation = { Template = "dialogue" } }
 [[define]]
 kind = "ui.screen"
 id = "journal"
-value = { layer = "Menu", implementation = { Template = "journal" } }
+value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "journal" } }
 
 [[define]]
 kind = "ui.screen"
@@ -1045,7 +1045,7 @@ id = "sf.message_box"
 value = { layer = "Modal", input = "modal", implementation = { Template = "message_box" } }
 "#;
 
-fn registry() -> UiRegistry {
+pub(crate) fn registry() -> UiRegistry {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("UI record kinds register");
     let base = db.add_source("bevyrrowind", &[]);

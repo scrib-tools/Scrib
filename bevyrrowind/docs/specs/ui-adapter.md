@@ -251,7 +251,8 @@ cursor hidden while a pad drives (Cyberpunk, BG3); safe default + Esc/B cancel o
 class menus (Skyrim, Witcher 3, Cyberpunk, OpenMW), dialogue keeps running (Skyrim; BG-49 closes on walk-away).
 
 **Build order** (one deliverable + test each, ui-pass session): U-P1 icons + stable rows (done 9656fc30); U-P2 equip /
-unequip by Use and click, equipped frame themed; U-P3 drop to the world; U-P4 world pause in inventory-class menus;
+unequip by Use and click, equipped frame themed (built 2026-11-29, UI-2; the avatar holds the equipped weapon, worn
+armour/clothing don't change the body's look yet); U-P3 drop to the world; U-P4 world pause in inventory-class menus (built 2026-11-29: inventory, container, journal);
 U-P5 pad: cursor hidden on pad, button legend; U-P6 magic window; U-P7 stats window; U-P8 HUD weapon/spell/effect
 icons and enemy health. Then search/sort row, Dispose of Corpse, count shortcuts, classic hover colours.
 

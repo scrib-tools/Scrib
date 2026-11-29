@@ -304,8 +304,9 @@ pub mod test_records {
     use sf_records::{RecordDb, RecordId};
     use tes3::esp::{
         Alchemy, AttributeId2, Birthsign, Creature, Effect, EffectId, EffectId2, EffectRange,
-        MagicEffect, MiscItem, Npc, NpcData, NpcStats, Race, Skill, SkillData, SkillId, SkillId2,
-        Spell, SpellData, SpellFlags, SpellType,
+        Clothing, ClothingData, ClothingType, MagicEffect, MiscItem, Npc, NpcData, NpcStats, Race, Skill,
+        SkillData, SkillId, SkillId2, Spell, SpellData, SpellFlags, SpellType, Weapon, WeaponData,
+        WeaponType,
     };
 
     /// ALCH: Restore Health 10 points a second for 5 seconds.
@@ -314,6 +315,10 @@ pub mod test_records {
     pub const FORTIFY_STRENGTH_POTION: &str = "p_test_fortify_strength";
     /// MISC: a bottle.
     pub const MISC_ITEM: &str = "misc_test_bottle";
+    /// WEAP: a one-handed short blade (carried right).
+    pub const WEAPON_ITEM: &str = "test_dagger";
+    /// CLOT: a shirt.
+    pub const SHIRT_ITEM: &str = "test_shirt";
     /// SPEL ability: Resist Fire 50 (the race's).
     pub const RACE_ABILITY: &str = "test_race_resist_fire";
     /// SPEL power: Fortify Strength 20 for 60 s (the race's).
@@ -493,6 +498,20 @@ pub mod test_records {
         };
         db.define(src, RecordId::new(MISC_ITEM), misc)
             .expect("misc");
+        let weapon = Weapon {
+            id: WEAPON_ITEM.into(),
+            name: "Dagger".into(),
+            data: WeaponData { weapon_type: WeaponType::ShortBladeOneHand, ..WeaponData::default() },
+            ..Weapon::default()
+        };
+        db.define(src, RecordId::new(WEAPON_ITEM), weapon).expect("weap");
+        let shirt = Clothing {
+            id: SHIRT_ITEM.into(),
+            name: "Shirt".into(),
+            data: ClothingData { clothing_type: ClothingType::Shirt, ..ClothingData::default() },
+            ..Clothing::default()
+        };
+        db.define(src, RecordId::new(SHIRT_ITEM), shirt).expect("clot");
         for &(id, strength) in creatures {
             let mut c = Creature {
                 id: id.into(),

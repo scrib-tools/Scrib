@@ -17,6 +17,8 @@ bevy_log.workspace = true
 # Walk-away distance (`dialogue/walk_away.rs`).
 bevy_transform.workspace = true
 bevy_ui.workspace = true
+# The avatar's held items follow the equipped hands (`item_use::hold_equipped`).
+mw_actors_bevy.workspace = true
 mw_boot_bevy.workspace = true
 mw_controls_bevy.workspace = true
 # Morrowind's MGEF table for the effects glue (`effects`).

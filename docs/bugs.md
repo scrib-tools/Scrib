@@ -98,7 +98,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 ## UI, screens, CSS theme
 
-- BG-45 | open | Inventory not finished ("absolutely terrible"): many actions missing (drop items on the ground, etc.) (owner 2026-11-27). | ROADMAP 2.2 (`sf_rpg_ui`) | owner-bugs #9
+- BG-45 | fixing (ui-pass): equip/take off built, awaiting owner (UI-2); drop, read, eat, weight limit open (ui-adapter.md Parity audit) | Inventory not finished ("absolutely terrible"): many actions missing (drop items on the ground, etc.) (owner 2026-11-27). | ROADMAP 2.2 (`sf_rpg_ui`) | owner-bugs #9
 - BG-46 | cursor: fix built, awaiting owner (UI-1); gamepad on every screen: open (UI parity audit) | Message boxes show no mouse cursor (cause: `menu_open` saw the Menu layer only, a lone Modal box kept the grab); everything must be gamepad compatible (owner 2026-11-27). | ROADMAP 2.1b, 2.2 | owner-bugs #10
 
 ## RPG, dialogue, quests

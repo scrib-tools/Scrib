@@ -1,5 +1,14 @@
 //! Using an item from the player's inventory (effects-adapter.md "Potion use", slice A2):
-//! drinking a potion. Equip, reading books and eating ingredients come later.
+//! drinking a potion, or equipping (U-P2, ui-adapter.md "Parity audit 2026-11-29"). Reading
+//! books and eating ingredients come later.
+//!
+//! - **Equip** (U-P2): Use on a weapon, armour, clothing or tool stack equips it with
+//!   Morrowind's slot choice ([`MwEquipRules::equip`], `OpenMW` `ActionEquip`: Use = drop on the
+//!   paper doll, `mwgui/inventorywindow.cpp:463-483, 705-720` @ 4e718b5); Use on an equipped
+//!   stack takes it off (modern toggle, SkyUI/Cyberpunk; `OpenMW` takes off by picking it up).
+//!   What the player holds in the hands (carried right, then left) is written to the avatar's
+//!   `EquippedHeld` ([`hold_equipped`]), the seam `mw_actors_bevy::held` reads, so a drawn
+//!   weapon is the equipped one. Worn armour and clothing don't change the body's look yet.
 //!
 //! - **Request, then host** (net.md "Net-ready rules"): the inventory screen's `Use` intent on
 //!   the player's own inventory becomes a [`UseItemRequest`] (player id, stack id: no entity, no
@@ -44,11 +53,19 @@ use sf_rpg::{Holder, PlayerId, StackId};
 use sf_stats_bevy::StatTick;
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_ui_screens::{InventoryEvent, InventoryIntent, InventoryScreen};
+use mw_actors_bevy::held::EquippedHeld;
+use mw_game_core::player::PlayerAvatar;
+use mw_rpg::{MwEquipRules, MwSlot};
+use sf_rpg::Loadout;
 use tes3::esp::Alchemy;
 
 use crate::dialogue::Rpg;
 use crate::effects::MwEffectsRes;
 use crate::inventory::ItemRecords;
+
+/// Morrowind's equip rules over the item records, built once (`add`).
+#[derive(Resource)]
+pub struct PcEquip(pub MwEquipRules);
 
 /// The sound a drink plays (`Potion::use`: a SOUN record id).
 pub const DRINK_SOUND: &str = "Drink";
@@ -72,6 +89,10 @@ pub struct ItemUsed {
 /// The request and the host side, in `Update` before the open screens re-sync. Needs the item
 /// records and the RPG host (`inventory_ui::add` calls it).
 pub fn add(app: &mut App) {
+    if let Some(records) = app.world().get_resource::<ItemRecords>() {
+        let rules = MwEquipRules::from_records(&records.0);
+        app.insert_resource(PcEquip(rules));
+    }
     app.add_message::<InventoryEvent>()
         .add_message::<UseItemRequest>()
         .add_message::<ItemUsed>()
@@ -79,7 +100,7 @@ pub fn add(app: &mut App) {
         .add_message::<EffectCommand>()
         .add_systems(
             Update,
-            (request_item_use, apply_item_use)
+            (request_item_use, apply_item_use, hold_equipped)
                 .chain()
                 .before(crate::inventory_ui::sync_open),
         );
@@ -106,12 +127,13 @@ pub fn request_item_use(
 }
 
 /// Host side of [`UseItemRequest`] (see the module docs).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub fn apply_item_use(
     mut requests: MessageReader<UseItemRequest>,
     records: Res<ItemRecords>,
     effects: Option<Res<MwEffectsRes>>,
     tick: Option<Res<StatTick>>,
+    equip: Option<Res<PcEquip>>,
     mut rpg: ResMut<Rpg>,
     mut commands: MessageWriter<EffectCommand>,
     mut used: MessageWriter<ItemUsed>,
@@ -140,7 +162,11 @@ pub fn apply_item_use(
             continue;
         };
         let Some(potion) = records.0.get::<Alchemy>(&item) else {
-            debug!("use {item}: not a potion (equip and the rest: later)");
+            match equip.as_deref().map(|e| toggle_equip(&e.0, &mut rpg.state.pc.loadout, request.stack)) {
+                Some(Ok(on)) => info!("use {item}: {}", if on { "equipped" } else { "taken off" }),
+                Some(Err(e)) => debug!("use {item}: {e:?} (books, ingredients: later)"),
+                None => warn!("use {item}: no equip rules"),
+            }
             continue;
         };
         let Some(fx) = &effects else {
@@ -169,6 +195,51 @@ pub fn apply_item_use(
             sound: Some(RecordId::new(DRINK_SOUND)),
         });
     }
+}
+
+/// Equips `stack`, or takes it off when it is equipped. `Ok(true)`: now equipped.
+fn toggle_equip(rules: &MwEquipRules, loadout: &mut Loadout, stack: StackId) -> Result<bool, sf_rpg::InventoryError> {
+    let worn = loadout.equipped().find(|(_, s)| *s == stack).map(|(slot, _)| slot);
+    if let Some(slot) = worn {
+        loadout.unequip(slot);
+        return Ok(false);
+    }
+    rules.equip(loadout, stack).map(|_| true)
+}
+
+/// The record ids in the player's hands, carried right first.
+fn hands(rpg: &Rpg) -> Vec<String> {
+    let loadout = &rpg.state.pc.loadout;
+    [MwSlot::CarriedRight, MwSlot::CarriedLeft]
+        .into_iter()
+        .filter_map(|slot| loadout.slot(slot.id()))
+        .filter_map(|stack| loadout.inventory().get(stack))
+        .map(|s| s.item.as_str().to_owned())
+        .collect()
+}
+
+/// The avatar holds what the player equipped in the hands. Written only when the hands change, so
+/// a level's `player_held` stays until the player equips something.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn hold_equipped(
+    mut commands: Commands,
+    rpg: Res<Rpg>,
+    avatars: Query<(Entity, Option<&EquippedHeld>), With<PlayerAvatar>>,
+    mut last: Local<Vec<String>>,
+) {
+    if !rpg.is_changed() {
+        return;
+    }
+    let now = hands(&rpg);
+    if now == *last {
+        return;
+    }
+    for (avatar, held) in &avatars {
+        if held.map(|h| &h.0) != Some(&now) {
+            commands.entity(avatar).insert(EquippedHeld(now.clone()));
+        }
+    }
+    *last = now;
 }
 
 #[cfg(test)]

@@ -27,7 +27,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Main menu**: `main_menu.rs`: Continue (newest save), New game, Load, Options, Quit; art buttons when VFS has
   `menu_*.dds`; backdrop = first of video/texture candidates via `sf_ui::resolve_backdrop`, looped `VideoPlayer`.
 - **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Save, Load, Options,
-  Main menu, Quit; `pause = "WhileOpen"` pauses `Time<Virtual>`. Options from `ui.setting` records, stored in
+  Main menu, Quit; `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too
+  (U-P4, as OpenMW and Skyrim); dialogue, trade and message boxes keep the world running. Options from `ui.setting` records, stored in
   `profiles/<name>.toml` (`Machine` scope: `<user data>/machine.toml`), written on menu exit.
 - **Graphics page** (tunables T5d): `mw_exterior_bevy/src/graphics_page.rs`: rows = `ui.setting` records keyed by the
   preset drivers (`sf.graphics_preset`, `sg.*`), Extremely low..Ultra, Custom shown not picked (`OptionRow::stepped`
@@ -45,6 +46,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `OpenMW`; a hovered link is lit only while the pointer is on it (`on_dialogue_unhover` -> `pointer_left`; BG-47/48).
 - **Item grids** (`inventory.rs` `GridPane::bind`, shared by inventory and container): a cell is bound only once its
   nodes exist (a cell spawned this frame binds next frame), rows spawn at their place; icons show at open (IV-1).
+  Use on a weapon/armour/clothing/tool toggles equip (`mw_rpg_bevy/src/item_use.rs`, `MwEquipRules`); the avatar's
+  `EquippedHeld` follows the hands; equipped cells get the `equipped` class (theme: `menu_icon_equip.dds`).
 - **Console**: `sf_console` (Bevy-free: commands, typed variables with `SetBy` priority, completion) and
   `sf_console_bevy` (`ConsolePlugin` `lib.rs:34`, `ConsoleSubmit`, `ConsoleVarChanged`). Game front end:
   `mw_devtools_bevy/src/console.rs`: backquote opens it in `view`/`scene` only; `render.*` variables, `on/off/flip`

@@ -83,6 +83,13 @@
     background-color: var(--mw-panel);
 }
 
+/* Worn or held: OpenMW's equipped frame behind the icon (mwgui/itemwidget.cpp:171-190 @ 4e718b5). */
+.sf-inventory-cell.equipped {
+    background-image: url("sf_ui_content://textures/menu_icon_equip.dds");
+    -bevy-image-mode: stretch;
+    -bevy-image-visual-box: border-box;
+}
+
 /* The loading bar's fill is absolute (the sweep moves it): keep it off the 2 px frame's top and
    bottom (its ends may still touch the side edges at 0 / 100 %). */
 .sf-loading-bar {

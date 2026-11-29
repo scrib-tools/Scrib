@@ -20,7 +20,7 @@ use sf_ui_screens::{InventoryEvent, InventoryIntent, InventoryScreen};
 use super::{DRINK_SOUND, ItemUsed, UseItemRequest};
 use crate::dialogue::Rpg;
 use crate::effects::test_records::{
-    self, FORTIFY_STRENGTH_POTION, MISC_ITEM, RESTORE_HEALTH_POTION,
+    self, FORTIFY_STRENGTH_POTION, MISC_ITEM, RESTORE_HEALTH_POTION, SHIRT_ITEM, WEAPON_ITEM,
 };
 use crate::inventory::ItemRecords;
 
@@ -259,4 +259,76 @@ fn using_something_else_does_nothing() {
     assert!(app.world().resource::<Used>().0.is_empty());
     assert!(player(&mut app).1.active.is_empty());
     assert_eq!(health_of(&mut app), (70.0, 100.0));
+}
+
+fn equipped(app: &App) -> Vec<String> {
+    let pc = &app.world().resource::<Rpg>().state.pc;
+    let mut out: Vec<String> = pc
+        .loadout
+        .equipped()
+        .filter_map(|(_, stack)| pc.loadout.inventory().get(stack))
+        .map(|s| s.item.as_str().to_owned())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn held(app: &mut App, avatar: Entity) -> Option<Vec<String>> {
+    app.world()
+        .get::<mw_actors_bevy::held::EquippedHeld>(avatar)
+        .map(|h| h.0.clone())
+}
+
+/// U-P2 (BG-45): Use on a weapon or a shirt equips it; Use again takes it off; the avatar holds
+/// the equipped weapon (its `EquippedHeld`) and lets go of it; a misc item stays as it is.
+#[test]
+fn use_equips_and_takes_off_and_the_avatar_holds_the_weapon() {
+    let mut app = app(&[(WEAPON_ITEM, 1), (SHIRT_ITEM, 1), (MISC_ITEM, 1)]);
+    let avatar = app
+        .world_mut()
+        .spawn(mw_game_core::player::PlayerAvatar)
+        .id();
+    let screen = screen(&mut app);
+    use_from_screen(&mut app, screen, WEAPON_ITEM);
+    app.update();
+    assert_eq!(equipped(&app), vec![WEAPON_ITEM.to_owned()]);
+    assert_eq!(held(&mut app, avatar), Some(vec![WEAPON_ITEM.to_owned()]));
+    use_from_screen(&mut app, screen, SHIRT_ITEM);
+    app.update();
+    assert_eq!(equipped(&app), vec![WEAPON_ITEM.to_owned(), SHIRT_ITEM.to_owned()], "sorted by id");
+    assert_eq!(held(&mut app, avatar), Some(vec![WEAPON_ITEM.to_owned()]), "a shirt isn't held");
+    use_from_screen(&mut app, screen, WEAPON_ITEM);
+    app.update();
+    assert_eq!(equipped(&app), vec![SHIRT_ITEM.to_owned()], "taken off");
+    assert_eq!(held(&mut app, avatar), Some(Vec::new()));
+    use_from_screen(&mut app, screen, MISC_ITEM);
+    app.update();
+    assert_eq!(equipped(&app), vec![SHIRT_ITEM.to_owned()]);
+    assert_eq!(inventory(&app).len(), 3, "nothing used up");
+}
+
+/// UI-2 is reachable (real install; skips without one): the dev sample items of
+/// `--open-ui inventory` include an equippable weapon and shirt, and Use on the weapon puts it in
+/// the avatar's hands.
+#[test]
+fn the_dev_sample_weapon_and_shirt_equip_over_real_records() {
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let rules = mw_rpg::MwEquipRules::from_records(&content.db);
+    let mut rpg = Rpg::new(std::sync::Arc::new(content.db)).unwrap();
+    for (item, count) in crate::inventory_ui::DEV_SAMPLE_ITEMS {
+        let holder = Holder::Player(PlayerId::HOST);
+        let add = RpgCommand::AddItem { holder, item: RecordId::new(item), count, attrs: Attrs::new() };
+        rpg.state.pc.apply(add).unwrap();
+    }
+    for item in ["iron dagger", "common_shirt_01"] {
+        let stack = rpg.state.pc.loadout.inventory().stacks().iter().find(|s| s.item.as_str() == item).unwrap().id;
+        assert_eq!(super::toggle_equip(&rules, &mut rpg.state.pc.loadout, stack), Ok(true), "{item} equips");
+    }
+    assert_eq!(super::hands(&rpg), vec!["iron dagger".to_owned()]);
 }

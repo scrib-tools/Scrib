@@ -422,13 +422,11 @@ impl GridPane {
                 let Some(row_data) = view.row(s) else {
                     continue;
                 };
-                commands.entity(cell.entity).insert(classes(
-                    "sf-inventory-cell",
-                    &[
-                        ("equipped", row_data.is_equipped()),
-                        ("focused", is_focused),
-                        ("held", is_held),
-                    ],
+                commands.entity(cell.entity).insert(cell_look(
+                    row_data.is_equipped(),
+                    is_focused,
+                    is_held,
+                    colors,
                 ));
                 let handle = row_data.info.icon.as_ref().and_then(|icon| {
                     images
@@ -459,6 +457,18 @@ impl GridPane {
         }
         focus_cell
     }
+}
+
+/// A bound cell's classes and fill. Unthemed, worn or held cells stand out (a theme draws its
+/// frame art on `equipped`).
+fn cell_look(equipped: bool, focused: bool, held: bool, colors: &ScreenColors) -> impl Bundle {
+    (
+        classes(
+            "sf-inventory-cell",
+            &[("equipped", equipped), ("focused", focused), ("held", held)],
+        ),
+        BackgroundColor(if equipped { colors.highlight } else { colors.cell }),
+    )
 }
 
 /// The item tooltip: name, weight and value, stats (with deltas when compared), placed beside

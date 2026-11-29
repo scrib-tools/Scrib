@@ -5837,6 +5837,7 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "bevy_ui",
+ "mw_actors_bevy",
  "mw_boot_bevy",
  "mw_controls_bevy",
  "mw_effects",

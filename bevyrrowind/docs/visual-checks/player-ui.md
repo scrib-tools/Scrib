@@ -100,18 +100,27 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 
 ## Dialogue and journal (superfargoth `journal-ui.md`, `ui.md`; ROADMAP 2.4 / 2.2; `.sessions/dialogue2.md`)
 
-### UI-1: UI fix pass 1: message box cursor, icons at once, dialogue links, walk-away (`view "Seyda Neen" --open-ui message`)
-- Built 2026-11-29 (ui-pass): BG-46 cursor on a lone message box, IV-1/IV-2 icons only on hover, BG-47/48 dialogue
-  links, BG-49 walk-away. Headless tests: `a_message_box_alone_frees_the_cursor`, `inventory_icons_show_without_hover`,
-  `dialogue_link_hover_ends_when_the_pointer_leaves`, `dialogue_unavailable_topic_names_are_plain_text`,
+### UI-1: UI fix pass 1: message box cursor, dialogue links, walk-away (`view "Seyda Neen" --open-ui message`)
+- Built 2026-11-29 (ui-pass): BG-46 cursor on a lone message box, BG-47/48 dialogue links, BG-49 walk-away (icons:
+  UI-2). Headless tests: `a_message_box_alone_frees_the_cursor`, `dialogue_link_hover_ends_when_the_pointer_leaves`, `dialogue_unavailable_topic_names_are_plain_text`,
   `walking_away_ends_the_conversation`.
-- Do: a box "You have found Fargoth's ring..." is up at start: click No. Shift+U (dev ring), press I, look, close.
-  Walk to Fargoth outside the Census office, E, hover a blue word then move off it, click words in his lines.
+- Do: a box "You have found Fargoth's ring..." is up at start: click No. Walk to Fargoth outside the Census office, E, hover a blue word then move off it, click words in his lines.
 - Q1: Is the mouse cursor visible on the message box, and gone again for play after you click?
-- Q2: In the inventory (I), are all item icons there at once, without hovering, and nothing shifts when you hover?
-- Q3: Does a hovered keyword stop being highlighted as soon as the mouse leaves it?
-- Q4: Is every coloured word in his lines clickable (names he has nothing on are now plain text)?
+- Q2: Does a hovered keyword stop being highlighted as soon as the mouse leaves it?
+- Q3: Is every coloured word in his lines clickable (names he has nothing on are now plain text)?
 - Walk-away (BG-49, closes past 6 m) is covered headlessly only: controls pause while talking, so it shows only if he walks off.
+- Status: awaiting owner.
+
+### UI-2: Inventory: icons at once, equip by click (`view "Seyda Neen" --open-ui inventory`)
+- Built 2026-11-29 (ui-pass U-P1, U-P2, U-P4). Tests: `inventory_icons_show_without_hover`, `inventory_class_menus_pause_the_world_and_dialogue_does_not`,
+  `use_equips_and_takes_off_and_the_avatar_holds_the_weapon`, real install `the_dev_sample_weapon_and_shirt_equip_over_real_records`.
+- Do: the inventory opens at start with dev items (iron dagger, shirt, ring, bottles, potions). Look before moving the
+  mouse. Click the dagger, then the shirt; close (I), press F; open again, click the dagger; close, F.
+- Q1: Are all icons there at once, before any hover, and does nothing shift when you hover?
+- Q2: After clicking them, do the dagger and the shirt show Morrowind's equipped frame, and does F draw the dagger?
+- Q3: After the second click on the dagger, is its frame gone and F no longer draws the dagger?
+- Q4 (U-P4): While the inventory is open, does the world stand still (people, water, sky) and go on when you close it?
+- Known: worn clothing and armour don't change your look yet; no drop to the ground yet (U-P3).
 - Status: awaiting owner.
 
 ### DJ-1: Talk to Fargoth on E, ring flow, journal on J (`cargo dev view "Seyda Neen"`)

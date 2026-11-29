@@ -19,8 +19,9 @@
 //! - **Trade window**: hosted by `dialogue/trade_screen.rs` (over the dialogue, the Barter
 //!   button), registered here with the item records and slots it shows; centred as these are.
 //! - **Use**: the screen's Use intent on a stack goes to `item_use` (a request the host applies:
-//!   drinking a potion); the split / merge intents are still ignored. Not yet: equip,
-//!   drop, weight limit (no capacity: the encumbrance bar shows the carried total only),
+//!   drinking a potion, equipping or taking off a weapon, armour, clothing or tool; the equipped
+//!   cell gets the `equipped` class, themed with Morrowind's equipped frame); the split / merge
+//!   intents are still ignored. Not yet: drop, weight limit (no capacity: the encumbrance bar shows the carried total only),
 //!   item tooltips' stats.
 
 use bevy_app::prelude::*;
@@ -55,12 +56,12 @@ const SCREENS: &str = r#"
 [[define]]
 kind = "ui.screen"
 id = "inventory"
-value = { layer = "Menu", implementation = { Template = "inventory" } }
+value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "inventory" } }
 
 [[define]]
 kind = "ui.screen"
 id = "container"
-value = { layer = "Menu", implementation = { Template = "container" } }
+value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "container" } }
 "#;
 
 /// On a container window's root: whose store its left pane shows.
@@ -74,13 +75,14 @@ pub struct OpenContainer {
     pub organic: bool,
 }
 
-/// The player's equipment slots. Empty until equip lands (2.2 follow-up): nothing shows as worn.
+/// The player's equipment slots: Morrowind's (`mw_rpg::slot_table`), so the inventory marks what
+/// is worn or held (U-P2).
 #[derive(Resource)]
 pub struct PcSlots(pub SlotTable);
 
 impl Default for PcSlots {
     fn default() -> Self {
-        Self(SlotTable::new(Vec::<RecordId>::new()).expect("an empty slot table is valid"))
+        Self(mw_rpg::slot_table())
     }
 }
 
@@ -90,7 +92,7 @@ impl Default for PcSlots {
 struct OpenAtStart;
 
 /// Sample items of the dev open (Fargoth's ring, a bottle, a dagger, a potion, a shirt).
-const DEV_SAMPLE_ITEMS: [(&str, u32); 5] = [
+pub(crate) const DEV_SAMPLE_ITEMS: [(&str, u32); 5] = [
     ("ring_keley", 1),
     ("misc_com_bottle_01", 3),
     ("iron dagger", 1),
@@ -409,6 +411,20 @@ mod tests {
 
     use super::*;
     use crate::inventory::take_all;
+
+    /// U-P4: the inventory, container and journal pause the world while open (`OpenMW` pauses in
+    /// every GUI mode, `scripts/omw/ui.lua:14-17` @ 4e718b5; Skyrim, Witcher 3, Cyberpunk in their
+    /// inventories); the dialogue keeps it running (BG-49 closes it on walk-away), as do message boxes.
+    #[test]
+    fn inventory_class_menus_pause_the_world_and_dialogue_does_not() {
+        let mut registry = crate::dialogue::registry();
+        registry.extend_screens(&screens());
+        for (screen, pauses) in [("inventory", true), ("container", true), ("journal", true), ("dialogue", false), ("trade", false), ("sf.message_box", false)] {
+            let mut stack = sf_ui::ScreenStack::default();
+            stack.push(&registry, screen).unwrap();
+            assert_eq!(stack.pauses_game(), pauses, "{screen}");
+        }
+    }
 
     #[test]
     fn the_ring_barrel_lists_fargoths_ring_in_the_inventory_screen() {
