@@ -76,8 +76,9 @@ pub enum Gate { Pass, KeyUsed { key: RecordId, trap_disarmed: bool }, Locked { t
 ```
 
 - `Open` class: a held key unlocks and disarms (`KeyUsed`, the use passes, the default opens; no trespass, no noise).
-  Then a trap fires before anything opens: `TrapSprung`, the host refuses the use with reason tag `trap_sprung`, casts the
-  trap and clears it. Then a locked object refuses with reason tag `locked`; the prompt and IN33 read that reason.
+  Then a locked object refuses with reason tag `locked` and its trap stays (Tests); the prompt and IN33 read that
+  reason. Then, on an object that would open, a trap fires instead: `TrapSprung`, the host refuses the use with
+  reason tag `trap_sprung`, casts the trap and clears it.
 - `Pick` and `Probe` classes pass the gates. Crime registers `pick` and `probe` as verbs (offered while a tool is
   readied; `sf_crime_bevy` mirrors `locked` and `trapped` as `InteractionStateTags` for their `requires`, with
 `insert`/`remove` only, never `set`: lights and doors write other tags of the same placement). The same `locked`
@@ -229,6 +230,12 @@ Bevy-free, exact, seeded (`sf_crime`), headless for the host (`sf_crime_bevy`):
 Rows and checks: [crime roadmap](../../../docs/roadmaps/crime.md) §4, Stage 1:
 
 - **LW3** `sf_crime`: `LockState` (+hp), `TrapState`, gate, `LockRules` pick/probe/force, `Roll`, trespass.
+  **As built (2026-11-29):** `sf_crime/src/lock.rs`. `ObjectLaw { ownership, lock, trap }` is the runtime record (the
+  save overlay of LW7 is its delta); `gate_activation(law, actor, verb, rules)` + `settle_gate`; `LockRules` without the
+  minigame terms (LW11) and `StandardLockRules(LockConfig)` (chance `skill × quality − level`, probe `− difficulty`,
+  0..100, never refused; tunables bound by the host); `pick`/`probe` return `Attempt { outcome, law, uses_left, skill }`
+  under `RollMode::{Classic, Auto { min_chance }}`; `force`, `open_spell`, `lock_spell`, `script_lock`/`script_unlock`,
+  `is_trespass`/`is_vandalism`, `roll_seed`/`roll_percent` (splitmix64). Reason/state tags as consts.
 - **LW6** `sf_crime_bevy`: requests and events, gate in `ActivationSystems::Gates`, `LockChanged`.
 - **LW7** `sf/crime` save: lock and trap overlay.
 - **LW11** minigame: seeded sweet spot, window from `PickIn`, jam and snap, input stream, re-simulation (owner Q1).

@@ -11,16 +11,29 @@
 //! defaults) and stolen goods (the per-player [`StolenLedger`], [`Cooling`], the services
 //! [`stolen_veto`], [`FenceRules`]).
 //!
-//! Offences, locks, traps and settlement follow in later slices.
+//! `LW3` ships locks and traps (crime-locks.md): [`LockState`], [`TrapState`], [`ObjectLaw`], the
+//! activation gate [`gate_activation`], [`LockRules`] with [`StandardLockRules`], the `Roll` attempts
+//! [`pick`] and [`probe`], [`force`], the spells and script commands, and the trespass rule.
+//!
+//! Offences and settlement follow in later slices.
 
+mod lock;
 mod ownership;
 mod stealth;
 mod stolen;
+#[cfg(test)]
+mod tests_lock;
 #[cfg(test)]
 mod tests_ownership;
 #[cfg(test)]
 mod tests_stolen;
 
+pub use lock::{
+    ActorView, Attempt, AttemptKind, Chance, Gate, LockConfig, LockOutcome, LockRules, LockState, LockTier, ObjectLaw,
+    PickIn, ProbeIn, REASON_LOCKED, REASON_TRAP_SPRUNG, RollMode, SkillUse, StandardLockRules, TAG_LOCKED, TAG_TRAPPED,
+    Tool, TrapState, VerbClass, force, gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, pick, probe,
+    roll_percent, roll_seed, script_lock, script_unlock, settle_gate, splitmix64,
+};
 pub use ownership::{
     ActorTargetState, Owner, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict, StandardOwnership, StandardUse,
     UseCtx, UseRules, UseVerdict,
