@@ -65,8 +65,8 @@ Parent spec: [interaction.md](interaction.md) "Definitions"; research: `superfar
 **Slot keys.** A code default's slots get keys `<verb>_<n>`: its slot verb's name and the slot's ordinal among the
 def's slots with that verb (a three-place bench: `sit_0` .. `sit_4` for its five slots; a door: `pass_0`; a light:
 `snuff_0`). `_`, not `.` (no dots in keys, above), and a TOML bare key. The key is derived each resolve, never stored,
-so a re-bake that changes a bench's places shifts keys with it (documented for modders: patch a measured bench's
-slot fields, not its count). A data slot's key is its map key. `overlay` returns the resolved def's slot keys in
+so a re-bake that changes a bench's places shifts keys with it (documented for modders: replace or remove a measured
+bench's slots by key, never count on how many it has). A data slot's key is its map key. `overlay` returns the resolved def's slot keys in
 slot order beside it (`ResolvedDef { def, slot_keys }`): a data slot's key can't be derived back from the def.
 
 **Verb vocabulary** (`sf.interact.verb`, `VerbData`: `label`, `priority`, `runs: Option<String>`): the names the
@@ -180,6 +180,17 @@ patched), maps as plain default fields, `set: None` vs `remove`, provenance thro
 index-shift on reload (prefix rule), data verbs surviving the sit switch, the prompt string type and the `mw_mods`
 manifest in IN48d, the net fingerprint (BG-71). Confirmed: door slot verb `pass` (`defs.rs:308`), carryable lights'
 `take` is a def verb (`light.rs:96`), `register_kinds` at `mw_mods/src/lib.rs:465`, ids lowercased (`id.rs:14-19`).
+
+**As built (IN48a, 2026-11-29).** `sf_interaction::data` (`data.rs`, 10 tests in `tests_data.rs`). Validation and
+names-to-tags run once in `compile(record, &DefData, &Vocabulary) -> (Layer, Vec<DataIssue>)` (bad entries dropped),
+so `overlay(code, &Layer, record, vocab) -> Option<ResolvedDef>` is infallible. A slot entry is a whole `SlotData`
+(`kind` and `verb` required) that replaces a code slot by key; a verb entry is field-level (`priority`, `requires`
+absent = the code verb's, else the vocabulary's priority). `DataIssue { kind: Problem, record_kind, record, source:
+Option, field, message }`. `source` is filled by `Bindings::from_db` and `last_source`; the shell fills it for layers.
+A binding's `match` takes exactly one key (else `MatchKeys`); ties go to the greater (last-touch source index, binding id).
+Data levers hold `positions` only, because links name placements. "No uses left" means no slot, verb, carry or
+destructible, so a layer that only makes an object breakable still makes a def. A code slot whose verb is not in the
+vocabulary gets the key `#<hash>_<n>`.
 
 **Out of IN48:** new slot kinds or verb effects (code); jobs (IN42 adds its `sf.interact.job` kind through the same
 `register_kinds` and `Vocabulary`); a mod manager UI for issues (the mod report lists them).

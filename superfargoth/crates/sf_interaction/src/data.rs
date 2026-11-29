@@ -1,0 +1,644 @@
+//! Interactions as data (interaction-data.md, IN48a): the `sf.interact.def` / `.bind` / `.verb` record
+//! kinds, their named file form, validation into [`DataIssue`]s, and the overlay of a data layer onto
+//! the def the code builds. Bevy-free; the shell (`sf_interaction_bevy`) rebuilds and caches.
+//!
+//! Names, never hashes: verbs, tags, families and clip families are strings in the files, turned into
+//! [`TagId`] / [`ClipFamily`] by [`compile`] once per rebuild, which also validates them against the
+//! adapter's [`Vocabulary`]. [`overlay`] is then infallible and cheap. A bad entry is skipped (as if
+//! absent) with one issue; the rest of the layer applies.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use serde::{Deserialize, Serialize};
+use sf_records::{RecordDb, RecordError, RecordId};
+
+use crate::def::{
+    CarryDef, ClipFamily, Control, DestructibleDef, DoorDef, Entrance, Frame, Grip, IkTargets, InteractableDef,
+    LadderDef, LeverDef, Occupancy, SlotDef, SlotKind, TagFilter, TagId, VerbDef, WorkstationDef,
+};
+use crate::light::LightDef;
+
+/// Record kind of a def layer ([`DefData`]).
+pub const DEF_KIND: &str = "sf.interact.def";
+/// Record kind of a binding ([`BindData`]).
+pub const BIND_KIND: &str = "sf.interact.bind";
+/// Record kind of a verb of the vocabulary ([`VerbData`]).
+pub const VERB_KIND: &str = "sf.interact.verb";
+
+/// Registers the three kinds (the adapter calls this from its `ContentAdapter::register_kinds`).
+///
+/// # Errors
+/// A kind name already registered with another type.
+pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
+    db.register_serde::<DefData>(DEF_KIND)?;
+    db.register_serde::<BindData>(BIND_KIND)?;
+    db.register_serde::<VerbData>(VERB_KIND)
+}
+
+/// A tag filter by name.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FilterData {
+    pub all: Vec<String>,
+    pub any: Vec<String>,
+    pub none: Vec<String>,
+}
+
+/// One slotless verb of a layer: absent fields keep the code verb's (or the vocabulary's priority).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VerbEntry {
+    pub priority: Option<i16>,
+    pub requires: Option<FilterData>,
+}
+
+/// A slot kind by name (mirrors [`SlotKind`]; plain-data kinds reuse their def type).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum SlotKindData {
+    Pose { family: String },
+    Door(DoorDef),
+    /// Positions only: lever links name placements, which a base def can't.
+    Lever { positions: u8 },
+    Ladder(LadderDef),
+    Workstation {
+        #[serde(default)]
+        jobs: FilterData,
+        #[serde(default)]
+        player_verb: Option<String>,
+    },
+    Light(LightDef),
+    Surface { family: String },
+}
+
+/// One slot of a layer, whole: an entry on a code key replaces that slot.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SlotData {
+    pub kind: SlotKindData,
+    pub verb: String,
+    #[serde(default)]
+    pub local: Frame,
+    #[serde(default)]
+    pub band: f32,
+    #[serde(default)]
+    pub priority: i16,
+    #[serde(default)]
+    pub requires: FilterData,
+    #[serde(default)]
+    pub entrances: Vec<Entrance>,
+    /// Clip family name (`"seat.stool"`); empty = none.
+    #[serde(default)]
+    pub clips: String,
+    #[serde(default)]
+    pub ik: IkTargets,
+    #[serde(default)]
+    pub reach: f32,
+    #[serde(default)]
+    pub occupancy: Occupancy,
+    #[serde(default)]
+    pub control: Option<Control>,
+    #[serde(default)]
+    pub users: FilterData,
+    #[serde(default)]
+    pub group: Option<u8>,
+    #[serde(default)]
+    pub queue: Option<u8>,
+}
+
+/// How a layer carries its object, by name (mirrors [`CarryDef`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CarryData {
+    #[serde(default)]
+    pub grips: Vec<Grip>,
+    pub class: RecordId,
+    #[serde(default)]
+    pub relocatable: bool,
+    #[serde(default)]
+    pub pairs_with: FilterData,
+}
+
+/// `sf.interact.def`: one def layer, record id = its key (a base record id, or a name bindings use).
+///
+/// The maps are plain defaults (absent = empty = nothing overlaid), never `Option<Map>`, so a mod's
+/// `set: {"verbs.read": ..}` finds a map on any layer. A map value `None` removes that entry from the
+/// code default.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DefData {
+    /// `true`: ignore the code default, this layer is the whole def.
+    pub replace: bool,
+    pub material: Option<String>,
+    pub verbs: BTreeMap<String, Option<VerbEntry>>,
+    pub slots: BTreeMap<String, Option<SlotData>>,
+    pub adverts: BTreeMap<String, Option<f32>>,
+    /// `Some` replaces the code default's; absent keeps it.
+    pub carry: Option<CarryData>,
+    /// `Some` replaces the code default's; absent keeps it.
+    pub destructible: Option<DestructibleDef>,
+}
+
+/// What a binding matches: exactly one key.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MatchData {
+    pub record: Option<String>,
+    /// Exact VFS model path (compared lowercase).
+    pub model: Option<String>,
+    /// Record-id prefix (the longest matching prefix wins).
+    pub prefix: Option<String>,
+    /// The adapter's class tag name.
+    pub class: Option<String>,
+}
+
+/// `sf.interact.bind`: which objects a def layer applies to; record id = the binding's own name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BindData {
+    #[serde(rename = "match")]
+    pub matcher: MatchData,
+    /// The `sf.interact.def` record id.
+    pub def: RecordId,
+}
+
+/// `sf.interact.verb`: a verb of the vocabulary; record id = the verb's name.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerbData {
+    /// The prompt word (English; the HUD localises it by key).
+    pub label: String,
+    #[serde(default)]
+    pub priority: i16,
+    /// An existing verb whose default action this one runs; `None`: scripts only.
+    #[serde(default)]
+    pub runs: Option<String>,
+}
+
+/// What a hook knows about a placement when it asks for its def.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObjectFacts {
+    pub record: RecordId,
+    /// VFS model path.
+    pub model: Option<String>,
+    /// The adapter's opaque class tag (the framework never names a record class).
+    pub class: TagId,
+}
+
+/// The names the validator accepts, registered by the adapter (code verbs, tags, families) plus the
+/// `sf.interact.verb` records.
+#[derive(Clone, Debug, Default)]
+pub struct Vocabulary {
+    verbs: BTreeMap<String, VerbData>,
+    names: HashMap<TagId, String>,
+    /// State and user tags (filters).
+    pub tags: BTreeSet<String>,
+    /// Material tags.
+    pub materials: BTreeSet<String>,
+    /// Pose and surface families.
+    pub families: BTreeSet<String>,
+    /// Clip families (`seat.chair`).
+    pub clip_families: BTreeSet<String>,
+}
+
+impl Vocabulary {
+    /// Adds or replaces a verb.
+    pub fn add_verb(&mut self, name: &str, data: VerbData) {
+        self.names.insert(TagId::of(name), name.to_owned());
+        self.verbs.insert(name.to_owned(), data);
+    }
+
+    /// Adds every `sf.interact.verb` record of `db` (a record relabels a verb added before).
+    pub fn add_records(&mut self, db: &RecordDb) {
+        for (id, data) in db.iter::<VerbData>() {
+            self.add_verb(id.as_str(), data.clone());
+        }
+    }
+
+    #[must_use]
+    pub fn verb(&self, name: &str) -> Option<&VerbData> {
+        self.verbs.get(name)
+    }
+
+    /// A verb's name from its tag.
+    #[must_use]
+    pub fn verb_name(&self, verb: TagId) -> Option<&str> {
+        self.names.get(&verb).map(String::as_str)
+    }
+
+    /// A verb's prompt label from its tag.
+    #[must_use]
+    pub fn label(&self, verb: TagId) -> Option<&str> {
+        self.verb_name(verb).and_then(|n| self.verbs.get(n)).map(|v| v.label.as_str())
+    }
+}
+
+/// What is wrong with an entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    UnknownVerb,
+    UnknownTag,
+    UnknownMaterial,
+    UnknownFamily,
+    UnknownClipFamily,
+    /// A verb, slot or need key with a `.` (`sf_records` field paths split on it).
+    DottedKey,
+    /// A binding names a def layer nobody defined.
+    MissingDef,
+    /// A binding's `match` has no key, or more than one.
+    MatchKeys,
+}
+
+/// One skipped entry: logged once as a warning, collected for the mod report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DataIssue {
+    pub kind: Problem,
+    /// The record kind (`sf.interact.def`).
+    pub record_kind: &'static str,
+    pub record: RecordId,
+    /// The mod that last wrote the record (filled when the record db is known).
+    pub source: Option<String>,
+    /// The skipped field path (`verbs.raed`).
+    pub field: String,
+    pub message: String,
+}
+
+/// A validated layer: names turned into tags, bad entries dropped.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Layer {
+    pub replace: bool,
+    pub material: Option<TagId>,
+    /// (verb, entry or removal), in key order.
+    pub verbs: Vec<(TagId, Option<CompiledVerb>)>,
+    /// (slot key, slot or removal), in key order.
+    pub slots: Vec<(String, Option<SlotDef>)>,
+    pub adverts: Vec<(TagId, Option<f32>)>,
+    pub carry: Option<CarryDef>,
+    pub destructible: Option<DestructibleDef>,
+}
+
+/// A validated slotless verb entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompiledVerb {
+    pub priority: Option<i16>,
+    pub requires: Option<TagFilter>,
+    /// The vocabulary's priority, for a verb the code default lacks.
+    pub fallback_priority: i16,
+}
+
+/// A def from data and its slot keys, in slot order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResolvedDef {
+    pub def: InteractableDef,
+    pub slot_keys: Vec<String>,
+}
+
+struct Checker<'a> {
+    vocab: &'a Vocabulary,
+    record: &'a RecordId,
+    issues: Vec<DataIssue>,
+}
+
+impl Checker<'_> {
+    fn issue(&mut self, kind: Problem, field: &str, message: String) {
+        self.issues.push(DataIssue {
+            kind,
+            record_kind: DEF_KIND,
+            record: self.record.clone(),
+            source: None,
+            field: field.to_owned(),
+            message,
+        });
+    }
+
+    fn key(&mut self, field: &str, key: &str) -> bool {
+        if key.contains('.') {
+            self.issue(Problem::DottedKey, field, format!("key {key:?} has a '.': field paths could never reach it"));
+            return false;
+        }
+        true
+    }
+
+    fn verb(&mut self, field: &str, name: &str) -> bool {
+        if self.vocab.verbs.contains_key(name) {
+            return true;
+        }
+        self.issue(Problem::UnknownVerb, field, format!("unknown verb {name:?} (define it as an {VERB_KIND} record)"));
+        false
+    }
+
+    fn filter(&mut self, field: &str, f: &FilterData) -> Option<TagFilter> {
+        let bad = f.all.iter().chain(&f.any).chain(&f.none).find(|t| !self.vocab.tags.contains(*t)).cloned();
+        if let Some(bad) = bad {
+            self.issue(Problem::UnknownTag, field, format!("unknown tag {bad:?}"));
+            return None;
+        }
+        let tags = |v: &[String]| v.iter().map(|t| TagId::of(t)).collect();
+        Some(TagFilter { all: tags(&f.all), any: tags(&f.any), none: tags(&f.none) })
+    }
+
+    fn family(&mut self, field: &str, name: &str) -> Option<TagId> {
+        if self.vocab.families.contains(name) {
+            return Some(TagId::of(name));
+        }
+        self.issue(Problem::UnknownFamily, field, format!("unknown family {name:?}"));
+        None
+    }
+
+    fn slot_kind(&mut self, field: &str, kind: &SlotKindData) -> Option<SlotKind> {
+        Some(match kind {
+            SlotKindData::Pose { family } => SlotKind::Pose { family: self.family(field, family)? },
+            SlotKindData::Surface { family } => SlotKind::Surface { family: self.family(field, family)? },
+            SlotKindData::Door(d) => SlotKind::Door(d.clone()),
+            SlotKindData::Lever { positions } => {
+                SlotKind::Lever(LeverDef { positions: *positions, links: smallvec::SmallVec::new() })
+            }
+            SlotKindData::Ladder(l) => SlotKind::Ladder(l.clone()),
+            SlotKindData::Light(l) => SlotKind::Light(*l),
+            SlotKindData::Workstation { jobs, player_verb } => {
+                let jobs = self.filter(field, jobs)?;
+                if let Some(v) = player_verb
+                    && !self.verb(field, v)
+                {
+                    return None;
+                }
+                SlotKind::Workstation(WorkstationDef { jobs, player_verb: player_verb.as_deref().map(TagId::of) })
+            }
+        })
+    }
+
+    fn slot(&mut self, field: &str, s: &SlotData) -> Option<SlotDef> {
+        let kind = self.slot_kind(field, &s.kind)?;
+        if !self.verb(field, &s.verb) {
+            return None;
+        }
+        let requires = self.filter(field, &s.requires)?;
+        let users = self.filter(field, &s.users)?;
+        if !s.clips.is_empty() && !self.vocab.clip_families.contains(&s.clips) {
+            self.issue(Problem::UnknownClipFamily, field, format!("unknown clip family {:?}", s.clips));
+            return None;
+        }
+        Some(SlotDef {
+            kind,
+            local: s.local,
+            band: s.band,
+            verb: VerbDef { verb: TagId::of(&s.verb), priority: s.priority, requires },
+            entrances: s.entrances.iter().copied().collect(),
+            clips: ClipFamily(s.clips.clone()),
+            ik: s.ik.clone(),
+            reach: s.reach,
+            occupancy: s.occupancy,
+            control: s.control,
+            users,
+            group: s.group,
+            queue: s.queue,
+        })
+    }
+}
+
+/// Validates `data` (the layer `record`) against `vocab`: every bad entry is dropped with one issue.
+#[must_use]
+pub fn compile(record: &RecordId, data: &DefData, vocab: &Vocabulary) -> (Layer, Vec<DataIssue>) {
+    let mut c = Checker { vocab, record, issues: Vec::new() };
+    let material = data.material.as_deref().and_then(|m| {
+        if vocab.materials.contains(m) {
+            return Some(TagId::of(m));
+        }
+        c.issue(Problem::UnknownMaterial, "material", format!("unknown material {m:?}"));
+        None
+    });
+    let mut verbs = Vec::new();
+    for (name, entry) in &data.verbs {
+        let field = format!("verbs.{name}");
+        if !c.key(&field, name) || !c.verb(&field, name) {
+            continue;
+        }
+        let compiled = match entry {
+            None => None,
+            Some(e) => {
+                let requires = match &e.requires {
+                    Some(f) => match c.filter(&field, f) {
+                        Some(f) => Some(f),
+                        None => continue,
+                    },
+                    None => None,
+                };
+                let fallback_priority = vocab.verbs.get(name).map_or(0, |v| v.priority);
+                Some(CompiledVerb { priority: e.priority, requires, fallback_priority })
+            }
+        };
+        verbs.push((TagId::of(name), compiled));
+    }
+    let mut slots = Vec::new();
+    for (key, slot) in &data.slots {
+        let field = format!("slots.{key}");
+        if !c.key(&field, key) {
+            continue;
+        }
+        match slot {
+            None => slots.push((key.clone(), None)),
+            Some(s) => {
+                if let Some(def) = c.slot(&field, s) {
+                    slots.push((key.clone(), Some(def)));
+                }
+            }
+        }
+    }
+    let mut adverts = Vec::new();
+    for (need, value) in &data.adverts {
+        if c.key(&format!("adverts.{need}"), need) {
+            adverts.push((TagId::of(need), *value));
+        }
+    }
+    let carry = data.carry.as_ref().and_then(|cd| {
+        let pairs_with = c.filter("carry", &cd.pairs_with)?;
+        let grips = cd.grips.iter().copied().collect();
+        Some(CarryDef { grips, class: cd.class.clone(), relocatable: cd.relocatable, pairs_with })
+    });
+    let layer = Layer {
+        replace: data.replace,
+        material,
+        verbs,
+        slots,
+        adverts,
+        carry,
+        destructible: data.destructible.clone(),
+    };
+    (layer, c.issues)
+}
+
+/// The keys of `def`'s slots: `<verb>_<n>`, `n` = the slot's ordinal among the def's slots with that
+/// verb (a verb the vocabulary lacks is written as its hash, `#<hex>`).
+#[must_use]
+pub fn slot_keys(def: &InteractableDef, vocab: &Vocabulary) -> Vec<String> {
+    let mut seen: HashMap<TagId, u32> = HashMap::new();
+    def.slots
+        .iter()
+        .map(|s| {
+            let n = seen.entry(s.verb.verb).or_default();
+            let name = vocab.verb_name(s.verb.verb).map_or_else(|| format!("#{:08x}", s.verb.verb.0), str::to_owned);
+            let key = format!("{name}_{n}");
+            *n += 1;
+            key
+        })
+        .collect()
+}
+
+/// `layer` over `code` (the def the code builds for `record`, if any): `None` when no use is left
+/// (no slot, no verb, nothing to carry or break). `replace` or no code default = the layer alone.
+/// Order: code order, then new keys in key order.
+#[must_use]
+pub fn overlay(code: Option<&InteractableDef>, layer: &Layer, record: &RecordId, vocab: &Vocabulary) -> Option<ResolvedDef> {
+    let base = code.filter(|_| !layer.replace);
+    let mut def = base.cloned().unwrap_or_else(|| InteractableDef {
+        id: record.clone(),
+        slots: Vec::new(),
+        verbs: smallvec::SmallVec::new(),
+        material: None,
+        destructible: None,
+        carry: None,
+        adverts: Vec::new(),
+    });
+    def.id = record.clone();
+    let mut keys = base.map(|d| slot_keys(d, vocab)).unwrap_or_default();
+
+    // Slots: replace or remove by key in place, then append new keys.
+    let mut slots: Vec<Option<SlotDef>> = def.slots.drain(..).map(Some).collect();
+    for (key, entry) in &layer.slots {
+        match keys.iter().position(|k| k == key) {
+            Some(i) => slots[i].clone_from(entry),
+            None => {
+                if let Some(s) = entry {
+                    keys.push(key.clone());
+                    slots.push(Some(s.clone()));
+                }
+            }
+        }
+    }
+    let (slot_keys, slots): (Vec<String>, Vec<SlotDef>) =
+        keys.into_iter().zip(slots).filter_map(|(k, s)| s.map(|s| (k, s))).unzip();
+    def.slots = slots;
+
+    // Slotless verbs: same by verb.
+    let mut verbs: Vec<Option<VerbDef>> = def.verbs.drain(..).map(Some).collect();
+    for (verb, entry) in &layer.verbs {
+        let at = verbs.iter().position(|v| v.as_ref().is_some_and(|v| v.verb == *verb));
+        let merged = entry.as_ref().map(|e| {
+            let old = at.and_then(|i| verbs[i].as_ref());
+            VerbDef {
+                verb: *verb,
+                priority: e.priority.or(old.map(|o| o.priority)).unwrap_or(e.fallback_priority),
+                requires: e.requires.clone().or_else(|| old.map(|o| o.requires.clone())).unwrap_or_default(),
+            }
+        });
+        match at {
+            Some(i) => verbs[i] = merged,
+            None => verbs.extend(merged.map(Some)),
+        }
+    }
+    def.verbs = verbs.into_iter().flatten().collect();
+
+    for (need, value) in &layer.adverts {
+        let at = def.adverts.iter().position(|(n, _)| n == need);
+        match (at, value) {
+            (Some(i), Some(v)) => def.adverts[i].1 = *v,
+            (Some(i), None) => {
+                def.adverts.remove(i);
+            }
+            (None, Some(v)) => def.adverts.push((*need, *v)),
+            (None, None) => {}
+        }
+    }
+    if layer.material.is_some() {
+        def.material = layer.material;
+    }
+    if layer.carry.is_some() {
+        def.carry.clone_from(&layer.carry);
+    }
+    if layer.destructible.is_some() {
+        def.destructible.clone_from(&layer.destructible);
+    }
+    let empty = def.slots.is_empty() && def.verbs.is_empty() && def.carry.is_none() && def.destructible.is_none();
+    (!empty).then_some(ResolvedDef { def, slot_keys })
+}
+
+/// One binding, ranked within its key: later load order, then the greater binding id.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Bound {
+    order: u32,
+    id: RecordId,
+    def: RecordId,
+}
+
+/// Every binding, indexed by its key.
+#[derive(Clone, Debug, Default)]
+pub struct Bindings {
+    by_record: HashMap<RecordId, Bound>,
+    by_model: HashMap<String, Bound>,
+    /// Longest prefix first.
+    prefixes: Vec<(String, Bound)>,
+    by_class: HashMap<TagId, Bound>,
+}
+
+fn keep_best<K: std::hash::Hash + Eq>(map: &mut HashMap<K, Bound>, key: K, b: Bound) {
+    match map.get(&key) {
+        Some(old) if *old >= b => {}
+        _ => {
+            map.insert(key, b);
+        }
+    }
+}
+
+/// The name of the mod that last wrote record `id` of type `T`.
+#[must_use]
+pub fn last_source<T: Send + Sync + 'static>(db: &RecordDb, id: &RecordId) -> Option<String> {
+    db.entry::<T>(id).map(|e| db.source(e.last_touched_by()).name.clone())
+}
+
+impl Bindings {
+    /// Every `sf.interact.bind` record of `db`; a binding naming a missing def or with a `match` of
+    /// no key or several keys is skipped with one issue.
+    #[must_use]
+    pub fn from_db(db: &RecordDb) -> (Self, Vec<DataIssue>) {
+        let mut out = Self::default();
+        let mut issues = Vec::new();
+        let mut prefixes: HashMap<String, Bound> = HashMap::new();
+        for (id, bind) in db.iter::<BindData>() {
+            let mut issue = |kind, field: &str, message: String| {
+                issues.push(DataIssue {
+                    kind,
+                    record_kind: BIND_KIND,
+                    record: id.clone(),
+                    source: last_source::<BindData>(db, id),
+                    field: field.to_owned(),
+                    message,
+                });
+            };
+            if db.get::<DefData>(&bind.def).is_none() {
+                issue(Problem::MissingDef, "def", format!("no {DEF_KIND} record {:?}", bind.def.as_str()));
+                continue;
+            }
+            let order = db.entry::<BindData>(id).map_or(0, |e| e.last_touched_by().0);
+            let b = Bound { order, id: id.clone(), def: bind.def.clone() };
+            let m = &bind.matcher;
+            match (&m.record, &m.model, &m.prefix, &m.class) {
+                (Some(r), None, None, None) => keep_best(&mut out.by_record, RecordId::new(r), b),
+                (None, Some(p), None, None) => keep_best(&mut out.by_model, p.to_ascii_lowercase(), b),
+                (None, None, Some(p), None) => keep_best(&mut prefixes, p.to_ascii_lowercase(), b),
+                (None, None, None, Some(c)) => keep_best(&mut out.by_class, TagId::of(c), b),
+                _ => issue(Problem::MatchKeys, "match", "a match needs exactly one of record, model, prefix, class".into()),
+            }
+        }
+        out.prefixes = prefixes.into_iter().collect();
+        out.prefixes.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+        (out, issues)
+    }
+
+    /// The def layer the most specific binding gives `facts`: record > model > longest prefix > class.
+    #[must_use]
+    pub fn resolve(&self, facts: &ObjectFacts) -> Option<&RecordId> {
+        let by_model = || facts.model.as_ref().and_then(|m| self.by_model.get(&m.to_ascii_lowercase()));
+        let by_prefix = || self.prefixes.iter().find(|(p, _)| facts.record.as_str().starts_with(p.as_str())).map(|(_, b)| b);
+        self.by_record
+            .get(&facts.record)
+            .or_else(by_model)
+            .or_else(by_prefix)
+            .or_else(|| self.by_class.get(&facts.class))
+            .map(|b| &b.def)
+    }
+}

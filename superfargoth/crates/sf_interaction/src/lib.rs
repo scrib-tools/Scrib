@@ -30,6 +30,8 @@
 //!   mappers from the door, light, destroy and fire events, `fold_tick`: one event per transition).
 //! - [`bash`]: one bash blow on a lock or door: `bash` (threshold by material, kind factor, self damage or
 //!   weapon wear, contents risk), the `Bashed` event and its `bash_seed`.
+//! - [`data`]: interactions as data (`sf.interact.def` / `.bind` / `.verb` records): `compile` (names to tags,
+//!   validation into `DataIssue`s), `overlay` onto the code default, `slot_keys`, `Bindings::resolve`.
 //! - [`cook`]: `interact.cook`, the one-time def bake (stub).
 //! - [`params`]: the core's tunables as plain fields (`interact.*`, bound by `sf_interaction_bevy`).
 //!
@@ -38,6 +40,7 @@
 pub mod bash;
 pub mod claims;
 pub mod cook;
+pub mod data;
 pub mod def;
 pub mod destroy;
 pub mod door;
@@ -106,6 +109,8 @@ pub use world_change::{
 mod tests_bash;
 #[cfg(test)]
 mod tests_claims;
+#[cfg(test)]
+mod tests_data;
 #[cfg(test)]
 mod tests_destroy;
 #[cfg(test)]
