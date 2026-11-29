@@ -144,6 +144,14 @@ sample is volumetric fog sampling the caustics buffer (U); Abyssal Garden a half
   `WaterShaftsSettings`; both lists are in `LANE_TUNABLES` and the app CATALOG. Part `watershafts` (`Kind::Live`:
   `--off watershafts` writes the switch off at CommandLine; `shafts` stays the sky's). Tests: `shafts_switch_and_tunables_live`,
   `off_watershafts_writes_its_live_switch_off`, perf `Off` flags.
+- **As built U6c** (2026-11-29): `water_underwater.wesl` `SHAFTS` (group 1, group 2 beside `CAUSTICS`: the
+  `Shafts` uniform, now shared in `water_common.wesl`, the integrated volume, the clamped trilinear sampler;
+  `shafts::post_layout`, the group made in the volume's `prepare`). `fog` takes `shafts_inscatter` on both paths
+  (analytic `max(ambient + sun − e_key, 0)`, `L_vol` with slice 0's ramp, `L_rest`; ray from the eye through the
+  pixel's near point). Four post variants per (samples, format) and replace format, all queued; the pass takes the
+  `SHAFTS` one only on a view with `ShaftsBindings` and that variant compiled (both prepares share a set, so the
+  choice is made in the pass). `WaterLook::phase_g` (from `WaterOptics`) → `params.z` → `ShaftsUniform::g`
+  (`ShaftsFrame::g` removed). Tests: `shafts_apply_matches_its_rust_side`, 5 compile jobs, the uniform test.
 
 ## Tunables
 

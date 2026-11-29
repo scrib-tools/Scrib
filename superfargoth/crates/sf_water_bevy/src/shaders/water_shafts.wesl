@@ -14,51 +14,8 @@
 @if(!INTEGRATE) import super::water_common::{WaterParams, waterline_s, caustics_at, caustics_fade, caustics_view_fade, cascade_phase, cascade_uv};
 @if(!INTEGRATE) import super::water_light::{csm_at, cookie_at};
 @if(!INTEGRATE) import bevy_pbr::render::mesh_view_types::Lights;
-
-// Field order is the layout: it matches `ShaftsUniform` (shafts.rs).
-struct Shafts {
-    // Unjittered: the ray and the reprojection agree (spec "When").
-    world_from_clip: mat4x4<f32>,
-    prev_clip_from_world: mat4x4<f32>,
-    // The key light's `local_from_world` (its texture, the cloud cookie; Bevy's rule).
-    cookie_from_world: mat4x4<f32>,
-    camera: vec3<f32>,
-    exposure: f32,
-    prev_camera: vec3<f32>,
-    near: f32,
-    forward: vec3<f32>,
-    far: f32,
-    // Render-space shift of the floating origin since last frame (added to reproject).
-    origin_shift: vec3<f32>,
-    history: f32,
-    // Tiles across, down, slices (as floats).
-    size: vec3<f32>,
-    history_valid: u32,
-    // This frame's sample offset inside each froxel, 0..1 (`sf_atmos::froxel::frame_jitter`).
-    jitter: vec3<f32>,
-    // Bit 0: per-froxel rotation of the offset, history read at the froxel centre; bit 1: clip.
-    flags: u32,
-    // `sun_term` of the key light alone (before exposure), the body's phase asymmetry.
-    e_key: vec3<f32>,
-    g: f32,
-    // The flat sea's refracted key light (unit, down), the body's rest level (render-space y).
-    t0: vec3<f32>,
-    level: f32,
-    // Toward the key light, the body's waterline band (m).
-    to_light: vec3<f32>,
-    band: f32,
-    // The body's extinction (floored), the waterline's fixed-point steps.
-    sigma_t: vec3<f32>,
-    iterations: u32,
-    // The body's scattering; bit 0: the key light has a texture, bit 1: it tiles.
-    sigma_s: vec3<f32>,
-    cookie: u32,
-    // σ_t × Kd (the light's falloff per metre of depth); the caustics' share in M (0: M = 1).
-    kd: vec3<f32>,
-    caustics_k: f32,
-    // (the body's swell scale, froxel footprint per metre of distance, 0, 0).
-    misc: vec4<f32>,
-}
+// Its uniform (`ShaftsUniform`), shared with the underwater post's apply (U6c).
+import super::water_common::Shafts;
 
 @group(0) @binding(0) var<uniform> shafts: Shafts;
 @if(!INTEGRATE) @group(0) @binding(1) var<uniform> water: WaterParams;

@@ -279,6 +279,9 @@ pub struct WaterLook {
     pub foam_decay: f32,
     /// Caustics scale on the bed (U5c, `WaterOptics::caustics`; 0 = none, 1 = physical).
     pub caustics: f32,
+    /// Henyey-Greenstein asymmetry of the light the water scatters (U6c, `WaterOptics::phase_g`): the
+    /// shafts' phase and their analytic remainder past the volume, read by the underwater post.
+    pub phase_g: f32,
 }
 
 impl Default for WaterLook {
@@ -302,6 +305,7 @@ impl WaterLook {
             foam_gain: 1.5,
             foam_decay: 2.5,
             caustics: o.caustics,
+            phase_g: o.phase_g,
         }
     }
 

@@ -106,7 +106,7 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 28] = [
+    let jobs: [(&str, &[&str]); 33] = [
         ("sf_water_bevy::shaders::water_shafts", &[]),
         ("sf_water_bevy::shaders::water_shafts", &["INTEGRATE"]),
         ("sf_water_bevy::shaders::water_caustics", &[]),
@@ -135,6 +135,11 @@ fn water_shaders_compile() {
         ("sf_water_bevy::shaders::water_underwater", &["CAUSTICS", "MULTISAMPLED"]),
         ("sf_water_bevy::shaders::water_underwater", &["CAUSTICS", "MULTISAMPLED", "DUAL_SOURCE_BLENDING"]),
         ("sf_water_bevy::shaders::water_underwater", &["CAUSTICS", "REPLACE"]),
+        ("sf_water_bevy::shaders::water_underwater", &["SHAFTS"]),
+        ("sf_water_bevy::shaders::water_underwater", &["SHAFTS", "MULTISAMPLED", "DUAL_SOURCE_BLENDING"]),
+        ("sf_water_bevy::shaders::water_underwater", &["SHAFTS", "REPLACE"]),
+        ("sf_water_bevy::shaders::water_underwater", &["SHAFTS", "CAUSTICS"]),
+        ("sf_water_bevy::shaders::water_underwater", &["SHAFTS", "CAUSTICS", "REPLACE"]),
     ];
     for (module, defs) in jobs {
         if let Err(e) = compile(module, defs) {
@@ -1137,4 +1142,67 @@ fn shafts_pass_matches_its_rust_side() {
     assert!(rust.contains("&'static UnderwaterUniform,") && rust.contains("fn shafts_pass(view: ViewQuery<&ShaftsBindings>"), "the pass may run on a view the post does not draw");
     assert!(rust.contains("diagnostics.pass_span(&mut pass, \"water_shafts\")"), "not GPU-timed as water_shafts");
     assert!(read("src/render.rs").contains("shafts.before(underwater_pass)"), "the volume is not made before the post");
+}
+
+/// U6c: the shafts apply. Under `SHAFTS` the post's shafts group matches `shafts::post_layout`
+/// binding by binding at group 1, or group 2 beside the caustics' group 1, on both paths, while
+/// group 0 stays the post's; it reads the `Shafts` struct at the size of its Rust mirror. The slice
+/// maps and the phase are the volume's (`water_shafts.wesl`), the in-scatter is
+/// `sf_water::shafts::post_inscatter` (analytic `sun − e_key`, `L_vol` with slice 0's linear ramp,
+/// `L_rest` past far below the level); the pass binds the group after the caustics', and the body's
+/// `phase_g` reaches the volume through the post's `params.z`.
+#[test]
+fn shafts_apply_matches_its_rust_side() {
+    use bevy_render::render_resource::ShaderType;
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let post = "sf_water_bevy::shaders::water_underwater";
+    let layout = crate::shafts::post_layout();
+    let below = crate::caustics_below::below_layout();
+    assert_group_n_matches(post, &["SHAFTS"], 1, &layout);
+    assert_group_n_matches(post, &["SHAFTS", "MULTISAMPLED"], 1, &layout);
+    assert_group_n_matches(post, &["SHAFTS", "REPLACE"], 1, &layout);
+    assert_group_n_matches(post, &["SHAFTS", "CAUSTICS"], 1, &below);
+    assert_group_n_matches(post, &["SHAFTS", "CAUSTICS"], 2, &layout);
+    assert_group_n_matches(post, &["SHAFTS", "CAUSTICS", "REPLACE"], 2, &layout);
+    assert_group_matches(post, &["SHAFTS"], &crate::render::underwater_layout(false));
+    assert_group_matches(post, &["SHAFTS", "REPLACE"], &crate::render::underwater_replace_layout());
+    for defs in [&["SHAFTS"][..], &["SHAFTS", "CAUSTICS", "REPLACE"][..]] {
+        let wgsl = compile(post, defs).expect("compiles");
+        let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+        let span = module.types.iter().find_map(|(_, ty)| match &ty.inner {
+            naga::TypeInner::Struct { members, span } if members.iter().any(|m| m.name.as_deref() == Some("caustics_k")) => Some(u64::from(*span)),
+            _ => None,
+        });
+        assert_eq!(span, Some(crate::ShaftsUniform::min_size().get()), "Shafts layout in the post {defs:?}");
+    }
+    let plain = naga::front::wgsl::parse_str(&compile(post, &["CAUSTICS"]).expect("compiles")).expect("parses");
+    assert!(plain.global_variables.iter().all(|(_, g)| g.binding.as_ref().is_none_or(|b| b.group <= 1)), "the post binds the shafts without SHAFTS");
+
+    let src = read("src/shaders/water_underwater.wesl");
+    let volume = read("src/shaders/water_shafts.wesl");
+    for (twin, line) in [
+        ("slice_distance", "return shafts.near * pow(shafts.far / shafts.near, z);"),
+        ("slice_coord", "return clamp(log(d / shafts.near) / log(shafts.far / shafts.near), 0.0, 1.0);"),
+        ("phase_n", "let denom = max(1.0 + g2 - 2.0 * g * cos_theta, 1e-6);"),
+        ("phase_n", "return (1.0 - g2) / (denom * sqrt(denom));"),
+    ] {
+        assert!(volume.contains(line) && src.contains(line), "the post's {twin} is not the volume's: {line}");
+    }
+    for line in [
+        "out.inscatter = shafts_inscatter(in.uv, d, albedo, sigma_t, falloff, transmittance);",
+        "let rest_light = max(medium.ambient.rgb + medium.sun.rgb - shafts.e_key, vec3(0.0));",
+        "return analytic + shafts_volume_at(uv, d) + shafts_rest(dir, d, albedo, sigma_t);",
+        "return textureSampleLevel(shafts_volume, shafts_sampler, vec3(uv, 0.5 / n), 0.0).rgb * (max(d, 0.0) / d_1);",
+        "let u = shafts_slice_coord(min(d, shafts.far)) * n;",
+        "return textureSampleLevel(shafts_volume, shafts_sampler, vec3(uv, (u - 0.5) / n), 0.0).rgb;",
+        "if d <= far || p_far.y > shafts.level {",
+        "return albedo * shafts.e_key * phase * exp(-shafts.kd * z_far) * (exp(-sigma_t * far) - exp(-sigma_t * d)) * view.exposure;",
+    ] {
+        assert!(src.contains(line), "water_underwater.wesl: {line}");
+    }
+    let render = read("src/render.rs");
+    let pass = render.split("fn underwater_pass(").nth(1).expect("the pass");
+    assert!(pass.contains("pass.set_bind_group(1 + u32::from(bindings.caustics.is_some()), &s.post, &[]);"), "the pass does not bind the shafts after the caustics");
+    assert!(read("src/medium.rs").contains("Vec4::new(depth, settings.kd_scale.max(0.0), look.phase_g, 0.0)"), "the body's phase_g is not in params.z");
+    assert!(read("src/shafts.rs").contains("g: under.params.z,"), "the volume does not take the body's phase_g");
 }

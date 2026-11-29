@@ -15,9 +15,13 @@
 // mixed over the result on both paths, and on the replace path the film refracts the strip just
 // above the line (`meniscus_weight`, `refract_offset`). Under `CAUSTICS` (U5d, `water-caustics.md`
 // "From below") the scene part of a bed pixel below the line is multiplied by the caustics factor
-// `max(0, 1 + k (c − 1))` (group 1), on both paths.
+// `max(0, 1 + k (c − 1))` (group 1), on both paths. Under `SHAFTS` (U6c, `water-shafts.md` "Apply")
+// the key light's in-scatter comes from the shafts volume (`water_shafts.wesl`, group 1, or 2 beside
+// the caustics) up to its far end and an analytic remainder past it; the other lights and the
+// ambient stay analytic (`sun − e_key`), on both paths (CPU twin `sf_water::shafts::post_inscatter`).
 
 import super::water_common::Underwater;
+@if(SHAFTS) import super::water_common::Shafts;
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import bevy_render::view::View;
 @if(CAUSTICS) import super::water_common::{WaterParams, caustics_at, caustics_fade, caustics_view_fade, cascade_phase, cascade_uv};
@@ -72,6 +76,16 @@ struct UnderwaterCaustics {
 @if(CAUSTICS) @group(1) @binding(10) var cookie_sampler: sampler;
 @if(CAUSTICS) @group(1) @binding(11) var bed_depth: texture_2d<f32>;
 @if(CAUSTICS) @group(1) @binding(12) var<storage, read> bed_args: array<u32>;
+
+// The shafts volume (U6c, `shafts.rs` `post_layout`): its uniform, the integrated volume (rgb: the key
+// light scattered toward the eye from it to slice `s`'s far edge, exposed) and a clamped trilinear
+// sampler; the group after the caustics' (`render.rs` `post_variants`).
+@if(SHAFTS && !CAUSTICS) @group(1) @binding(0) var<uniform> shafts: Shafts;
+@if(SHAFTS && !CAUSTICS) @group(1) @binding(1) var shafts_volume: texture_3d<f32>;
+@if(SHAFTS && !CAUSTICS) @group(1) @binding(2) var shafts_sampler: sampler;
+@if(SHAFTS && CAUSTICS) @group(2) @binding(0) var<uniform> shafts: Shafts;
+@if(SHAFTS && CAUSTICS) @group(2) @binding(1) var shafts_volume: texture_3d<f32>;
+@if(SHAFTS && CAUSTICS) @group(2) @binding(2) var shafts_sampler: sampler;
 
 // sf_water::underwater::MIN_EXTINCTION (a division guard; the water draw floors sigma_t the same).
 // tunables: const (maths: division guard, mirrors sf_water underwater MIN_EXTINCTION)
@@ -177,6 +191,68 @@ fn refract_offset(d_px: f32, band: f32, px: f32) -> f32 {
     return px * k * k;
 }
 
+// The volume's slice maps (`water_shafts.wesl` `slice_distance` / `slice_coord`, the layout of
+// `sf_atmos::froxel`) and its phase (`phase_n`, 4π × Henyey-Greenstein): keep in step.
+@if(SHAFTS)
+fn shafts_slice_distance(z: f32) -> f32 {
+    return shafts.near * pow(shafts.far / shafts.near, z);
+}
+
+@if(SHAFTS)
+fn shafts_slice_coord(d: f32) -> f32 {
+    if d <= shafts.near {
+        return 0.0;
+    }
+    return clamp(log(d / shafts.near) / log(shafts.far / shafts.near), 0.0, 1.0);
+}
+
+@if(SHAFTS)
+fn shafts_phase_n(g: f32, cos_theta: f32) -> f32 {
+    let g2 = g * g;
+    let denom = max(1.0 + g2 - 2.0 * g * cos_theta, 1e-6);
+    return (1.0 - g2) / (denom * sqrt(denom));
+}
+
+// The volume's light up to `d` metres at viewport `uv` (`L_vol`, the twin of
+// `sf_water::shafts::volume_at`): slice 0 ramps linearly from 0 to its texel over `0..d_1`, then a
+// linear read at slice coordinate `slice_coord(min(d, far))` (texel `s` sits at `(s + 1) / n`). Exposed.
+@if(SHAFTS)
+fn shafts_volume_at(uv: vec2<f32>, d: f32) -> vec3<f32> {
+    let n = shafts.size.z;
+    let d_1 = shafts_slice_distance(1.0 / n);
+    if d < d_1 {
+        return textureSampleLevel(shafts_volume, shafts_sampler, vec3(uv, 0.5 / n), 0.0).rgb * (max(d, 0.0) / d_1);
+    }
+    let u = shafts_slice_coord(min(d, shafts.far)) * n;
+    return textureSampleLevel(shafts_volume, shafts_sampler, vec3(uv, (u - 0.5) / n), 0.0).rgb;
+}
+
+// The analytic remainder past the volume (`L_rest`, the twin of `sf_water::shafts::rest`): 0 up to
+// `far` and once the ray's point at `far` is above the level (it left the water), else
+// `albedo · e_key · φ(cos θ) · e^{−σ_t Kd z_far} · (T(far) − T(d))`, × exposure (`d` = FAR: T = 0).
+@if(SHAFTS)
+fn shafts_rest(dir: vec3<f32>, d: f32, albedo: vec3<f32>, sigma_t: vec3<f32>) -> vec3<f32> {
+    let far = shafts.far;
+    let p_far = view.world_position + dir * far;
+    if d <= far || p_far.y > shafts.level {
+        return vec3(0.0);
+    }
+    let z_far = max(shafts.level - p_far.y, 0.0);
+    let phase = shafts_phase_n(shafts.g, -dot(dir, shafts.t0));
+    return albedo * shafts.e_key * phase * exp(-shafts.kd * z_far) * (exp(-sigma_t * far) - exp(-sigma_t * d)) * view.exposure;
+}
+
+// The post's in-scatter with the volume (U6c "Apply", the twin of `sf_water::shafts::post_inscatter`):
+// `albedo · (ambient + sun − e_key) · falloff · (1 − T(d)) · exposure + L_vol(d) + L_rest(d)`, the
+// key light alone through the volume, every other light and the ambient analytic.
+@if(SHAFTS)
+fn shafts_inscatter(uv: vec2<f32>, d: f32, albedo: vec3<f32>, sigma_t: vec3<f32>, falloff: vec3<f32>, transmittance: vec3<f32>) -> vec3<f32> {
+    let dir = normalize(near_point(uv) - view.world_position);
+    let rest_light = max(medium.ambient.rgb + medium.sun.rgb - shafts.e_key, vec3(0.0));
+    let analytic = albedo * rest_light * falloff * (1.0 - transmittance) * view.exposure;
+    return analytic + shafts_volume_at(uv, d) + shafts_rest(dir, d, albedo, sigma_t);
+}
+
 fn fog(in: FullscreenVertexOutput) -> Fog {
     // The waterline (U4a): pixels from the line, a 1 px ramp; derivatives before any branch.
     let s = signed_height(in.uv);
@@ -212,6 +288,10 @@ fn fog(in: FullscreenVertexOutput) -> Fog {
     out.depth = depth;
     out.transmittance = transmittance;
     out.inscatter = albedo * (medium.ambient.rgb + medium.sun.rgb) * falloff * (1.0 - transmittance) * view.exposure;
+    // U6c: the key light's share from the volume and the remainder past it.
+    @if(SHAFTS) {
+        out.inscatter = shafts_inscatter(in.uv, d, albedo, sigma_t, falloff, transmittance);
+    }
     // The meniscus (U4c): the light at the surface, tinted toward the medium's albedo; a whole view
     // under the water has no line (`d_px` ~ -1e9: no film, no refraction).
     out.film = (medium.ambient.rgb + medium.sun.rgb) * view.exposure * mix(vec3(1.0), albedo, medium.meniscus.z);

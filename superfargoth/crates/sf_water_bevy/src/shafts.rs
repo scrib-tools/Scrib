@@ -138,9 +138,6 @@ pub struct ShaftsFrame {
     pub to_light: Vec3,
     /// The flat sea's refracted key light (`caustics::flat_refracted`).
     pub t0: Vec3,
-    /// The phase asymmetry: the default body's `WaterOptics::phase_g` until U6c threads the body's
-    /// own through `WaterLook`.
-    pub g: f32,
     /// `water.shafts.strength`.
     pub strength: f32,
     /// The render frame (one per extract): the history's clock.
@@ -170,7 +167,6 @@ impl ShaftsFrame {
             e_key: sun_term(light, to_light),
             to_light,
             t0: flat_refracted(to_light),
-            g: sf_water::WaterOptics::default().phase_g,
             strength: settings.core.strength.max(0.0),
             frame,
             origin_cell,
@@ -300,7 +296,8 @@ impl ShaftsUniform {
             jitter: Vec3::from_array(frame_jitter(f.jitter, step.jitter_frame)),
             flags: u32::from(f.jitter == FroxelJitter::PerFroxel) | (u32::from(f.clamp) << 1),
             e_key: frame.e_key,
-            g: frame.g,
+            // U6c: the camera's body's own (`WaterLook::phase_g`, the post's `params.z`).
+            g: under.params.z,
             t0: frame.t0,
             level: b.y,
             to_light: frame.to_light,
@@ -412,8 +409,10 @@ pub(crate) fn integrate_layout() -> BindGroupLayoutDescriptor {
 pub(crate) struct ShaftsPipeline {
     inject: BindGroupLayoutDescriptor,
     integrate: BindGroupLayoutDescriptor,
+    /// The underwater post's group under `SHAFTS` ([`post_layout`]).
+    post: BindGroupLayoutDescriptor,
     shader: Handle<Shader>,
-    /// Trilinear, clamped: the history's reprojected read.
+    /// Trilinear, clamped: the history's reprojected read and the post's read of the volume.
     linear: Sampler,
 }
 
@@ -428,7 +427,7 @@ impl FromWorld for ShaftsPipeline {
             min_filter: FilterMode::Linear,
             ..SamplerDescriptor::default()
         });
-        Self { inject: inject_layout(), integrate: integrate_layout(), shader: load_embedded_asset!(world, "shaders/water_shafts.wesl"), linear }
+        Self { inject: inject_layout(), integrate: integrate_layout(), post: post_layout(), shader: load_embedded_asset!(world, "shaders/water_shafts.wesl"), linear }
     }
 }
 
@@ -492,19 +491,30 @@ pub(crate) struct ShaftsGpu {
     views: HashMap<Entity, (Option<ViewVolume>, ShaftsHistory)>,
 }
 
-/// One view's shafts this frame (render world): the bind groups, the grid and the lights' offset;
-/// the integrated volume and the uniform for the post's apply (U6c). Present only on a view the
-/// volume runs for ([`prepare`]), so [`shafts_pass`] dispatches for no other.
+/// One view's shafts this frame (render world): the bind groups, the grid and the lights' offset,
+/// and the post's group (U6c, [`post_layout`]: the uniform, the integrated volume, the clamped
+/// trilinear sampler). Present only on a view the volume runs for ([`prepare`]), so [`shafts_pass`]
+/// dispatches for no other and the post applies it on no other.
 #[derive(Component)]
 pub(crate) struct ShaftsBindings {
     inject: BindGroup,
     integrate: BindGroup,
     size: [u32; 3],
     lights_offset: u32,
-    #[allow(dead_code)] // U6c binds it in the post
-    pub(crate) integrated: TextureView,
-    #[allow(dead_code)] // U6c binds it in the post
-    pub(crate) uniform: UniformBuffer<ShaftsUniform>,
+    pub(crate) post: BindGroup,
+}
+
+/// The underwater post's group under `SHAFTS` (U6c, `water_underwater.wesl`; group 1, or 2 beside the
+/// caustics' group 1): the shafts uniform, the integrated volume (filterable) and its sampler.
+#[must_use]
+pub(crate) fn post_layout() -> BindGroupLayoutDescriptor {
+    BindGroupLayoutDescriptor::new(
+        "water_underwater_shafts",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::FRAGMENT,
+            (uniform_buffer::<ShaftsUniform>(false), texture_3d(TextureSampleType::Float { filterable: true }), sampler(SamplerBindingType::Filtering)),
+        ),
+    )
 }
 
 /// What [`prepare`] reads of a view: its post's medium and body (present only while the post draws,
@@ -601,7 +611,8 @@ pub(crate) fn prepare(
                 &cache.get_bind_group_layout(&p.integrate),
                 &BindGroupEntries::sequential((buffer.binding()?, write, &volume.integrated.1)),
             );
-            Some(ShaftsBindings { inject, integrate, size, lights_offset: offset.offset, integrated: volume.integrated.1.clone(), uniform: buffer })
+            let post = device.create_bind_group("water_underwater_shafts", &cache.get_bind_group_layout(&p.post), &BindGroupEntries::sequential((buffer.binding()?, &volume.integrated.1, &p.linear)));
+            Some(ShaftsBindings { inject, integrate, size, lights_offset: offset.offset, post })
         });
         match made {
             Some(b) => commands.entity(entity).insert(b),

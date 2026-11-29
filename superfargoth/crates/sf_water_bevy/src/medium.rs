@@ -276,7 +276,8 @@ pub struct UnderwaterUniform {
     pub sun: Vec4,
     /// The view's ambient (camera `AmbientLight`, else `GlobalAmbientLight`) plus the sky fill × `sun`.
     pub ambient: Vec4,
-    /// (camera depth below the surface m, 0 to [`NO_WATER_DEPTH_M`]; `Kd` scale; 0; 0).
+    /// (camera depth below the surface m, 0 to [`NO_WATER_DEPTH_M`]; `Kd` scale; the body's phase
+    /// asymmetry `WaterLook::phase_g` (U6c, the shafts); 0).
     pub params: Vec4,
     /// The waterline (U4a): (mode [`LINE_WHOLE`] / [`LINE_GRID`] / [`LINE_FLAT`]; a flat body's level,
     /// render-space y; the grid's fixed-point steps; the grid's texels across).
@@ -309,7 +310,7 @@ impl UnderwaterUniform {
             scattering: look.scattering.extend(0.0),
             sun: sun.extend(0.0),
             ambient: (ambient + sun * settings.sky_fill.max(0.0)).extend(0.0),
-            params: Vec4::new(depth, settings.kd_scale.max(0.0), 0.0, 0.0),
+            params: Vec4::new(depth, settings.kd_scale.max(0.0), look.phase_g, 0.0),
             line,
             grid: Vec4::ZERO,
             meniscus: Vec4::new(settings.meniscus_px.max(0.0), settings.film_strength.clamp(0.0, 1.0), settings.film_tint.clamp(0.0, 1.0), 0.0),

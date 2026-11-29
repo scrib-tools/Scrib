@@ -83,7 +83,7 @@ fn uniform_follows_the_view_medium_and_body() {
     let under = UnderwaterUniform {
         absorption: Vec4::new(0.3, 0.05, 0.02, 0.0),
         scattering: Vec4::new(0.01, 0.02, 0.03, 0.0),
-        params: Vec4::new(2.0, 1.2, 0.0, 0.0),
+        params: Vec4::new(2.0, 1.2, 0.6, 0.0),
         line: Vec4::new(1.0, 0.0, 3.0, 64.0),
         ..UnderwaterUniform::default()
     };
@@ -103,6 +103,7 @@ fn uniform_follows_the_view_medium_and_body() {
     assert_eq!(u.caustics_k, settings.core.strength * 0.5 * 2.0, "strength × the body's caustics × its chop, no s_dir");
     assert_eq!((u.cookie, u.misc.x), (0, 0.7));
     assert!((u.misc.y - 2.0 / (clip_from_view.y_axis.y * 90.0)).abs() < 1e-7, "one froxel's width per metre");
-    assert_eq!((u.e_key, u.t0, u.to_light, u.g), (frame.e_key, frame.t0, frame.to_light, frame.g));
+    assert_eq!((u.e_key, u.t0, u.to_light), (frame.e_key, frame.t0, frame.to_light));
+    assert_eq!(u.g, 0.6, "U6c: the camera body's phase_g (the post's params.z)");
     assert!(u.jitter.cmpge(Vec3::ZERO).all() && u.jitter.cmplt(Vec3::ONE).all());
 }
