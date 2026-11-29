@@ -206,6 +206,10 @@ pub struct AtlasPointShadowReport {
     pub plan: u64,
     /// Static capture faces drawn with all pipelines ready and nothing pending.
     pub confirmed: u8,
+    // superfargoth patch (own, local-shadows v2 L2: dynamic-draw confirmation)
+    /// Live Atlas faces (`draw_to_live`) of `plan` drawn with all pipelines ready and nothing
+    /// pending. A face drawn in `plan` but in neither mask came out incomplete.
+    pub confirmed_live: u8,
     /// Atlas textures were recreated (size changed or newly enabled): recapture everything.
     pub lost: bool,
 }
@@ -796,13 +800,11 @@ impl PointShadowAtlasPrepare<'_, '_> {
         };
 
         let lost = gpu.atlas_reallocated;
-        if let Some(feedback) = self.feedback.as_ref().filter(|_| lost || extracted.fresh) {
-            feedback.report(main.id(), |report| {
-                report.lost |= lost;
-                if extracted.fresh {
-                    report.plan = map.plan;
-                }
-            });
+        // superfargoth patch (own, local-shadows v2 L2): only `lost` here; a plan's report is
+        // written whole by `finalize_point_shadow_atlas_views`, so the main world never drains
+        // a plan number without its confirmations.
+        if let Some(feedback) = self.feedback.as_ref().filter(|_| lost) {
+            feedback.report(main.id(), |report| report.lost = true);
         }
 
         let (static_tex_id, static_view, static_size) = {
@@ -1216,7 +1218,8 @@ fn despawn_atlas_views(commands: &mut Commands, views: Vec<Entity>) {
 
 /// Runs right after `skip_unchanged_shadow_views` (and before `ApplyDeferred` +
 /// `prepare_view_uniforms`): sets/clears `SkipRootViewRendering` on [`AtlasShadowView`] entities
-/// and reports confirmed static captures to [`PointShadowAtlasFeedback`].
+/// and reports every face drawn this frame to [`PointShadowAtlasFeedback`]: its plan, and the
+/// face in `confirmed` (static) or `confirmed_live` (Live Atlas) when it came out complete.
 pub fn finalize_point_shadow_atlas_views(
     mut commands: Commands,
     views: Query<(Entity, &ExtractedView, &AtlasShadowView, Has<SkipRootViewRendering>)>,
@@ -1225,28 +1228,43 @@ pub fn finalize_point_shadow_atlas_views(
     pending: Res<PendingShadowQueues>,
     feedback: Option<Res<PointShadowAtlasFeedback>>,
 ) {
+    // superfargoth patch (own, local-shadows v2 L2): every drawn face is reported, static and
+    // live, complete or not, all under one lock (a plan's report is never drained half-written).
+    let mut drawn: Vec<(Entity, u64, u8, bool, bool)> = Vec::new();
     for (view_entity, view, atlas, skipped) in &views {
         if atlas.draws_this_frame {
             if skipped {
                 commands.entity(view_entity).remove::<SkipRootViewRendering>();
             }
-            if atlas.is_static_capture {
-                let retained = view.retained_view_entity;
-                let complete = phases
+            let retained = view.retained_view_entity;
+            let complete = phases
+                .get(&retained)
+                .is_some_and(|phase| atlas_phase_ready(phase, &pipeline_cache))
+                && pending
                     .get(&retained)
-                    .is_some_and(|phase| atlas_phase_ready(phase, &pipeline_cache))
-                    && pending
-                        .get(&retained)
-                        .is_none_or(|queues| queues.current_frame.is_empty());
-                if complete && let Some(feedback) = feedback.as_deref() {
-                    feedback.report(atlas.main_light.id(), |report| {
-                        report.plan = atlas.plan;
-                        report.confirmed |= 1 << atlas.face;
-                    });
-                }
-            }
+                    .is_none_or(|queues| queues.current_frame.is_empty());
+            drawn.push((atlas.main_light.id(), atlas.plan, atlas.face, atlas.is_static_capture, complete));
         } else if !skipped {
             commands.entity(view_entity).insert(SkipRootViewRendering);
+        }
+    }
+    if let Some(feedback) = feedback.as_deref()
+        && !drawn.is_empty()
+        && let Ok(mut map) = feedback.0.lock()
+    {
+        for (light, plan, face, is_static, complete) in drawn {
+            let report = map.entry(light).or_default();
+            if report.plan != plan {
+                // An older plan not drained yet: replaced (its draws count as unconfirmed).
+                *report = AtlasPointShadowReport { plan, lost: report.lost, ..Default::default() };
+            }
+            if complete {
+                if is_static {
+                    report.confirmed |= 1 << face;
+                } else {
+                    report.confirmed_live |= 1 << face;
+                }
+            }
         }
     }
 }

@@ -21,12 +21,15 @@
 //!   [`BudgetedShadow`] point lights, faded by distance and over time.
 //! - [`lamp_cache`]: still budgeted lamps keep their static shadow depth and draw only movers
 //!   over it (CW-4, `shadow.lamp.cache.enabled`, off by default).
+//! - [`local_shadows`]: the one-rule lamp shadow policy over the atlas (local-shadows v2,
+//!   `shadow.lamp.v2`, off by default; replaces `lamp_cache` in L4).
 
 mod cascade_hold;
 mod cascades;
 mod env_refresh;
 mod gpu_culled_casters;
 pub mod lamp_cache;
+pub mod local_shadows;
 mod night;
 mod path;
 mod proxy;
@@ -51,6 +54,8 @@ mod face_cull_tests;
 mod lamp_cache_render_tests;
 #[cfg(test)]
 mod lamp_cache_tests;
+#[cfg(test)]
+mod local_shadows_tests;
 #[cfg(test)]
 mod sun_gate_tests;
 #[cfg(test)]

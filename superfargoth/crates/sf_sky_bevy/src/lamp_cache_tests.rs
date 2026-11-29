@@ -470,7 +470,7 @@ fn confirm_atlas_captures(lamps: Query<(Entity, Ref<AtlasPointShadowMap>)>, mut 
     for (lamp, map) in &lamps {
         let confirmed = map.draw_faces & !map.draw_to_live;
         if map.is_changed() && confirmed != 0 {
-            reports.0.push((lamp, AtlasPointShadowReport { plan: map.plan, confirmed, lost: false }));
+            reports.0.push((lamp, AtlasPointShadowReport { plan: map.plan, confirmed, ..Default::default() }));
         }
     }
 }

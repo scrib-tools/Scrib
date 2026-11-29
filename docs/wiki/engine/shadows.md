@@ -197,6 +197,8 @@ upgrade_failures|step_downs|lamps_128|lamps_256|lamps_512|lamps_1024` (main worl
 `debug` line at most once a second when upgrades failed or admissions stepped down, F4) and `shadow_atlas/render/lamps|views|static_draws|live_indirect|live_direct|
 blits|clears|reallocated` (render world, `PointShadowAtlasStats`).
 
+Local shadows v2 (`shadow.lamp.v2`, off; spec `local-shadows.md`, L2 built 2026-11-30): with the atlas on, `sf_sky_bevy/src/local_shadows.rs` drives every holder through the one-rule core (`sf_sky::local_shadows`) within `shadow.lamp.draws_per_frame` (256) casters a frame, and the v1 lamp cache stands down (`v2_active`). Log lines `local shadows v2: on|off` (info) and every 120 frames `local shadows: lights=...` (debug); gauges `local_shadows/lights|ready|static_draws|dynamic_draws|cost|queued|oldest_wait|unconfirmed|downsized|no_tile|casters|scans|static_fill_pct|live_fill_pct`. The render world reports every drawn face (`confirmed` static, `confirmed_live` live) under one lock.
+
 ## Known limits
 
 - Lamp-shadow quality: SH-13 and SH-21 predate the atlas and need an owner re-check (SH-34); hard problem H2.

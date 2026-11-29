@@ -630,7 +630,7 @@ fn atlas_live_toggle_contact_cap_and_moving_lamp() {
             .filter_map(|&e| {
                 let comp = app.world().get::<AtlasPointShadowMap>(e)?;
                 let cap = comp.draw_faces & !comp.draw_to_live;
-                (cap != 0).then_some((e, AtlasPointShadowReport { plan: comp.plan, confirmed: cap, lost: false }))
+                (cap != 0).then_some((e, AtlasPointShadowReport { plan: comp.plan, confirmed: cap, ..Default::default() }))
             })
             .collect();
         app.world_mut().resource_mut::<crate::LampShadowAtlasReports>().0.extend(reports);
@@ -740,7 +740,7 @@ fn atlas_tier_resize_keeps_statics_baked_and_hands_over_on_confirm() {
     app.world_mut()
         .resource_mut::<crate::LampShadowAtlasReports>()
         .0
-        .push((lamp, AtlasPointShadowReport { plan: comp.plan, confirmed: 1, lost: false }));
+        .push((lamp, AtlasPointShadowReport { plan: comp.plan, confirmed: 1, ..Default::default() }));
     app.update();
     let comp = *app.world().get::<AtlasPointShadowMap>(lamp).expect("confirmed");
     assert_eq!(comp.static_rects[0], Some(rect_256));
@@ -776,7 +776,7 @@ fn atlas_tier_resize_keeps_statics_baked_and_hands_over_on_confirm() {
     app.world_mut()
         .resource_mut::<crate::LampShadowAtlasReports>()
         .0
-        .push((lamp, AtlasPointShadowReport { plan: unconfirmed.plan, confirmed: 1, lost: false }));
+        .push((lamp, AtlasPointShadowReport { plan: unconfirmed.plan, confirmed: 1, ..Default::default() }));
     app.update();
     let handed_over = *app.world().get::<AtlasPointShadowMap>(lamp).expect("handed over");
     assert_eq!(handed_over.static_rects[0], Some(rect_512), "confirmed 512 rect now published");

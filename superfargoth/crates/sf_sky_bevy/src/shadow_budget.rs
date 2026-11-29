@@ -481,6 +481,7 @@ fn add(app: &mut App) {
         );
     crate::shadow_atlas::add(app);
     crate::lamp_cache::add(app);
+    crate::local_shadows::add(app);
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
         render_app.add_systems(Render, drop_stale_light_views.in_set(RenderSystems::CreateViews).after(prepare_lights));
     }

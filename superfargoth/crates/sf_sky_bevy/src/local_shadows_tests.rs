@@ -1,0 +1,241 @@
+//! The local shadows host (`local_shadows.rs`, spec `local-shadows.md` v2 §6 L2), headless: a
+//! system in `Last` stands in for the render world and confirms every draw of the written
+//! `AtlasPointShadowMap` (static faces in `confirmed`, live ones in `confirmed_live`), read back
+//! the next frame as `PointShadowAtlasFeedback` would be.
+
+use bevy::MinimalPlugins;
+use bevy_app::{App, Last};
+use bevy_camera::Camera3d;
+use bevy_camera::primitives::Aabb;
+use bevy_camera::visibility::{CubemapVisibleEntities, InheritedVisibility, ViewVisibility};
+use bevy_ecs::prelude::*;
+use bevy_light::PointLight;
+use bevy_math::Vec3;
+use bevy_mesh::Mesh3d;
+use bevy_mesh::skinning::SkinnedMesh;
+use bevy_pbr::{AtlasPointShadowMap, AtlasPointShadowReport};
+use bevy_transform::components::GlobalTransform;
+use sf_tunables::Type;
+use sf_tunables_bevy::Tunables;
+
+use crate::lamp_cache::LampShadowMobility;
+use crate::local_shadows::LocalShadowsStats;
+use crate::{BudgetedShadow, CarriedLight, LampShadowAtlasReports, PointShadowBudget, PointShadowPlugin, ShadowMapCached};
+
+/// Faces of the room's statics: +X (0) and -Y (3).
+const STATIC_FACES: u8 = 0b00_1001;
+
+/// What the stand-in render world drew each frame: `(draw_faces, draw_to_live)`.
+#[derive(Resource, Default)]
+struct Drawn(Vec<(u8, u8)>);
+
+fn render_stand_in(lamps: Query<(Entity, Ref<AtlasPointShadowMap>)>, mut reports: ResMut<LampShadowAtlasReports>, mut drawn: ResMut<Drawn>) {
+    for (lamp, map) in &lamps {
+        let (draw, live) = if map.is_changed() { (map.draw_faces, map.draw_to_live) } else { (0, 0) };
+        drawn.0.push((draw, live));
+        if draw != 0 {
+            let report = AtlasPointShadowReport { plan: map.plan, confirmed: draw & !live, confirmed_live: live, lost: false };
+            reports.0.push((lamp, report));
+        }
+    }
+}
+
+struct Room {
+    app: App,
+    lamp: Entity,
+    statics: [Entity; 2],
+}
+
+fn caster(app: &mut App, at: Vec3) -> Entity {
+    app.world_mut()
+        .spawn((
+            Mesh3d::default(),
+            Aabb::from_min_max(Vec3::splat(-0.5), Vec3::splat(0.5)),
+            GlobalTransform::from_translation(at),
+            InheritedVisibility::VISIBLE,
+            ViewVisibility::default(),
+        ))
+        .id()
+}
+
+fn set<T: Type + Sync>(app: &mut App, def: &sf_tunables::Def<T>, value: T) {
+    let mut tunables = app.world_mut().resource_mut::<Tunables>();
+    let id = tunables.id_of(def).expect("registered");
+    tunables.set(id.untyped(), value.to_value()).expect("value of the def's type");
+}
+
+/// A lamp (range 10 m) with two static casters (world geometry), a viewer 5 m away, one budget
+/// slot without fade time, the atlas on and `shadow.lamp.v2` = `v2`.
+fn room(v2: bool) -> Room {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins).add_plugins(PointShadowPlugin);
+    app.finish();
+    app.cleanup();
+    app.insert_resource(PointShadowBudget { max: 1, fade_time: 0.0, ..PointShadowBudget::default() });
+    app.init_resource::<Drawn>().add_systems(Last, render_stand_in);
+    app.world_mut().spawn((Camera3d::default(), GlobalTransform::from_xyz(0.0, 0.0, -5.0)));
+    let lamp = app
+        .world_mut()
+        .spawn((
+            PointLight { range: 10.0, ..Default::default() },
+            BudgetedShadow::default(),
+            GlobalTransform::IDENTITY,
+            InheritedVisibility::VISIBLE,
+            ViewVisibility::VISIBLE,
+        ))
+        .id();
+    let statics = [caster(&mut app, Vec3::new(3.0, 0.0, 0.0)), caster(&mut app, Vec3::new(0.0, -3.0, 0.0))];
+    for e in statics {
+        app.world_mut().entity_mut(e).insert(LampShadowMobility::Static);
+    }
+    set(&mut app, &sf_sky::shadow_atlas::ENABLED, true);
+    set(&mut app, &sf_sky::local_shadows::V2, v2);
+    Room { app, lamp, statics }
+}
+
+impl Room {
+    fn run(&mut self, frames: usize) -> Vec<(u8, u8)> {
+        self.app.world_mut().resource_mut::<Drawn>().0.clear();
+        for _ in 0..frames {
+            self.app.update();
+        }
+        std::mem::take(&mut self.app.world_mut().resource_mut::<Drawn>().0)
+    }
+
+    fn map(&self) -> AtlasPointShadowMap {
+        *self.app.world().get::<AtlasPointShadowMap>(self.lamp).expect("an atlas lamp")
+    }
+
+    fn ready(&self) -> bool {
+        self.app.world().get::<ShadowMapCached>(self.lamp).is_some_and(|c| c.ready)
+    }
+
+    fn stats(&self) -> LocalShadowsStats {
+        *self.app.world().resource::<LocalShadowsStats>()
+    }
+
+    fn translate(&mut self, entity: Entity, by: Vec3) {
+        let mut at = self.app.world_mut().get_mut::<GlobalTransform>(entity).expect("placed");
+        *at = GlobalTransform::from_translation(at.translation() + by);
+    }
+
+    fn list(&self, face: usize) -> Vec<Entity> {
+        self.app.world().get::<CubemapVisibleEntities>(self.lamp).expect("a point light").get(face).entities.clone()
+    }
+}
+
+/// Static draws per face over `frames`.
+fn static_draws(frames: &[(u8, u8)], face: usize) -> usize {
+    frames.iter().filter(|(draw, live)| (draw & !live) & (1 << face) != 0).count()
+}
+
+/// Live draws per face over `frames`.
+fn live_draws(frames: &[(u8, u8)], face: usize) -> usize {
+    frames.iter().filter(|(_, live)| live & (1 << face) != 0).count()
+}
+
+/// SH-36: a standing lantern in a loaded cell gets its static layer, one confirmed draw per face
+/// with a caster, and never draws again.
+#[test]
+fn a_standing_lantern_draws_each_static_face_once_and_never_again() {
+    let mut room = room(true);
+    let frames = room.run(30);
+    for face in 0..6 {
+        let want = usize::from(STATIC_FACES & (1 << face) != 0);
+        assert_eq!(static_draws(&frames, face), want, "face {face}: {frames:?}");
+        assert_eq!(live_draws(&frames, face), 0, "face {face}: no dynamic layer");
+    }
+    assert!(frames[5..].iter().all(|(draw, _)| *draw == 0), "still and unchanged: nothing redraws: {frames:?}");
+    assert!(room.ready(), "every face with a caster shows a confirmed draw");
+    let map = room.map();
+    assert!((0..6).all(|f| map.static_rects[f].is_some() == (STATIC_FACES & (1 << f) != 0)), "{map:?}");
+    assert_eq!(map.live_rects, [None; 6]);
+    assert_eq!(room.list(0), vec![room.statics[0]], "the static draw listed its static");
+    assert_eq!(room.stats().frame.lights, 1);
+}
+
+/// A carried light redraws all its faces every frame it moves, from clear, with no static
+/// layer; put down (the mark removed), it ends with one static draw per face and no live tile.
+#[test]
+fn a_carried_light_redraws_each_frame_and_settles_on_one_static_draw() {
+    let mut room = room(true);
+    let lamp = room.lamp;
+    room.app.world_mut().entity_mut(lamp).insert(CarriedLight);
+    room.run(2);
+    for _ in 0..10 {
+        room.translate(lamp, Vec3::new(0.01, 0.0, 0.0));
+        let frames = room.run(1);
+        assert_eq!(frames, vec![(STATIC_FACES, STATIC_FACES)], "every caster face, into the Live Atlas");
+        let map = room.map();
+        assert_eq!(map.static_rects, [None; 6], "a moving light keeps no static layer");
+        assert_eq!(map.blit_from_static, 0, "drawn from clear");
+    }
+    room.app.world_mut().entity_mut(lamp).remove::<CarriedLight>();
+    let frames = room.run(30);
+    for face in 0..6 {
+        let want = usize::from(STATIC_FACES & (1 << face) != 0);
+        assert_eq!(static_draws(&frames, face), want, "face {face}: one static draw once put down: {frames:?}");
+        assert_eq!(live_draws(&frames, face), 0, "face {face}: nothing moves");
+    }
+    assert!(room.ready());
+    let map = room.map();
+    assert_eq!(map.live_rects, [None; 6], "no live tile left: {map:?}");
+    assert!((0..6).all(|f| map.static_rects[f].is_some() == (STATIC_FACES & (1 << f) != 0)), "{map:?}");
+}
+
+/// A parked dynamic prop (a crate, a door at rest) is drawn into its face once, then never
+/// again: its key does not change. On a face with statics it is drawn over their copy.
+#[test]
+fn a_parked_prop_draws_its_face_once() {
+    let mut room = room(true);
+    let alone = caster(&mut room.app, Vec3::new(0.0, 3.0, 0.0)); // face 2, no statics
+    let by_wall = caster(&mut room.app, Vec3::new(2.0, 0.0, 0.0)); // face 0, with a static
+    let frames = room.run(30);
+    assert_eq!(live_draws(&frames, 2), 1, "a face with only the prop: drawn once: {frames:?}");
+    assert!(live_draws(&frames, 0) <= 2, "from clear, then over the static layer once it is drawn: {frames:?}");
+    assert!(frames[5..].iter().all(|(draw, _)| *draw == 0), "parked: nothing redraws: {frames:?}");
+    let map = room.map();
+    assert!(map.live_rects[0].is_some() && map.live_rects[2].is_some(), "both prop faces sample their live layer");
+    assert_eq!(room.list(2), vec![alone]);
+    assert_eq!(room.list(0), vec![by_wall], "the dynamic draw lists the prop only (the static is copied)");
+    assert!(room.ready());
+}
+
+/// A walking caster (moved every frame) and a skinned one (animated in place) redraw only the
+/// faces they are in, every frame; the static faces stay as drawn.
+#[test]
+fn moving_and_skinned_casters_redraw_only_their_faces() {
+    let mut room = room(true);
+    let walker = caster(&mut room.app, Vec3::new(0.0, 3.0, 0.0)); // face 2
+    let skinned = caster(&mut room.app, Vec3::new(0.0, 0.0, 3.0)); // face 5 (Bevy flips Z)
+    room.app.world_mut().entity_mut(skinned).insert(SkinnedMesh::default());
+    room.run(10);
+    for _ in 0..10 {
+        room.translate(walker, Vec3::new(0.01, 0.0, 0.0));
+        let frames = room.run(1);
+        assert_eq!(frames, vec![(0b10_0100, 0b10_0100)], "faces 2 and 5 only, into the Live Atlas");
+    }
+    assert!(room.ready());
+    assert!(room.map().static_rects[0].is_some(), "the static faces keep their layer");
+}
+
+/// With `shadow.lamp.v2` off nothing of this module runs (the v1 lamp cache has the lamp); on,
+/// it takes the lamp; off again, it hands the lamp back.
+#[test]
+fn with_v2_off_nothing_of_this_module_runs() {
+    let mut room = room(false);
+    room.run(10);
+    assert_eq!(room.stats(), LocalShadowsStats::default(), "v2 off: no frame of it");
+    assert!(room.app.world().get::<AtlasPointShadowMap>(room.lamp).is_some(), "the v1 lamp cache has the lamp");
+
+    set(&mut room.app, &sf_sky::local_shadows::V2, true);
+    room.run(10);
+    assert_eq!(room.stats().frame.lights, 1, "v2 on: it has the lamp");
+    assert!(room.ready());
+
+    set(&mut room.app, &sf_sky::local_shadows::V2, false);
+    room.run(1);
+    assert_eq!(room.stats(), LocalShadowsStats::default(), "off again: stood down");
+    room.run(10);
+    assert!(room.app.world().get::<AtlasPointShadowMap>(room.lamp).is_some(), "the v1 lamp cache has it back");
+}

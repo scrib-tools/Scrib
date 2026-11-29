@@ -108,7 +108,7 @@ const ATLAS_FAILURE_LOG_S: f32 = 1.0; // tunables: const (fixture: diagnostic lo
 
 /// An active viewer as the atlas tiers see it (shadow fix F4).
 #[derive(Clone, Copy, Debug)]
-struct Viewer {
+pub(crate) struct Viewer {
     eye: Vec3A,
     /// Viewport height, pixels.
     height_px: f32,
@@ -117,7 +117,7 @@ struct Viewer {
 }
 
 impl Viewer {
-    fn new(camera: &Camera, at: &GlobalTransform) -> Self {
+    pub(crate) fn new(camera: &Camera, at: &GlobalTransform) -> Self {
         #[allow(clippy::cast_precision_loss)]
         let h = camera.physical_viewport_size().map_or(FALLBACK_VIEWPORT_H_PX, |s| s.y.max(1) as f32);
         let cot = camera.clip_from_view().y_axis.y;
@@ -128,7 +128,7 @@ impl Viewer {
 
 /// A lamp of `reach` at `pos` as its tier sees it: the nearest viewer's distance and the largest
 /// projected radius over viewers (F4: tiles sized by screen size, UE / HDRP / Godot).
-fn tier_input(viewers: &[Viewer], pos: Vec3A, reach: f32) -> TierInput {
+pub(crate) fn tier_input(viewers: &[Viewer], pos: Vec3A, reach: f32) -> TierInput {
     viewers.iter().fold(TierInput { distance_m: f32::INFINITY, screen_radius_px: 0.0 }, |acc, v| {
         let d = (v.eye - pos).length();
         TierInput {
@@ -137,6 +137,10 @@ fn tier_input(viewers: &[Viewer], pos: Vec3A, reach: f32) -> TierInput {
         }
     })
 }
+
+/// Where the v1 lamp cache admits lamps (local shadows v2 orders around it).
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct LampAdmission;
 
 /// The cache's switch and policy values, bound to the `shadow.lamp.cache.*` tunables.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -421,7 +425,7 @@ fn moved_from(anchor: Vec3A, pos: Vec3A) -> bool {
 /// the grid jumps by whole cells. Tracked per grid, not for the active worldspace only: a parked
 /// or left worldspace's grid can rebase too (a door switch), and its lamps did not move (F2/F3).
 #[derive(Default)]
-struct OriginShifts {
+pub(crate) struct OriginShifts {
     /// Every grid's local floating-origin cell last frame.
     cells: EntityHashMap<IVec3>,
     /// This frame's shift of the grids whose cell changed, metres.
@@ -430,7 +434,7 @@ struct OriginShifts {
 
 impl OriginShifts {
     /// Reads this frame's cells (after transform propagation).
-    fn update<'a>(&mut self, grids: impl Iterator<Item = (Entity, &'a Grid)>) {
+    pub(crate) fn update<'a>(&mut self, grids: impl Iterator<Item = (Entity, &'a Grid)>) {
         let mut cells = EntityHashMap::default();
         self.shifts.clear();
         for (entity, grid) in grids {
@@ -449,7 +453,7 @@ impl OriginShifts {
 
     /// What `entity`'s render-space position moved by this frame without moving: its nearest
     /// grid's shift (none outside a grid).
-    fn of(&self, entity: Entity, parents: &Query<&ChildOf>) -> Vec3A {
+    pub(crate) fn of(&self, entity: Entity, parents: &Query<&ChildOf>) -> Vec3A {
         parents
             .iter_ancestors(entity)
             .find(|a| self.cells.contains_key(a))
@@ -698,7 +702,7 @@ fn relative(affine: &Affine3A, lamp: Vec3A) -> Affine3A {
 
 /// A lamp's six face frusta at vertical/horizontal `fov_y` (PI/2 for cube array, widened by
 /// guard band for the 2D shadow atlas).
-fn cube_frusta_fov(transform: &GlobalTransform, near_z: f32, range: f32, fov_y: f32) -> CubemapFrusta {
+pub(crate) fn cube_frusta_fov(transform: &GlobalTransform, near_z: f32, range: f32, fov_y: f32) -> CubemapFrusta {
     let clip_from_view = proj::perspective_infinite_reverse(fov_y, 1.0, near_z);
     let view_translation = Transform::from_translation(transform.translation());
     let mut frusta = CubemapFrusta::default();
@@ -717,7 +721,7 @@ fn cube_frusta_fov(transform: &GlobalTransform, near_z: f32, range: f32, fov_y: 
 }
 
 /// The reach a cached lamp's lists cover: the shadowed one (the budget blends the range).
-fn shadowed_reach(light: &PointLight, reach: Option<&ShadowReach>) -> f32 {
+pub(crate) fn shadowed_reach(light: &PointLight, reach: Option<&ShadowReach>) -> f32 {
     reach.map_or(light.range, |r| r.shadowed)
 }
 
@@ -747,8 +751,10 @@ pub(crate) fn add(app: &mut App) {
             PostUpdate,
             (
                 apply_lamp_bias.before(admit_lamps),
-                admit_lamps.after(budget_shadows).after(TransformSystems::Propagate).before(VisibilitySystems::VisibilityPropagate),
+                admit_lamps.in_set(LampAdmission).after(budget_shadows).after(TransformSystems::Propagate).before(VisibilitySystems::VisibilityPropagate),
+                // Local shadows v2 drives the lamps (and drains the atlas feedback) instead.
                 track_lamps
+                    .run_if(not(crate::local_shadows::v2_active))
                     .after(admit_lamps)
                     .after(SimulationLightSystems::CheckLightVisibility)
                     .after(GpuBatchedLightVisibility)
@@ -853,7 +859,12 @@ fn admit_lamps(
         Res<PointShadowBudget>,
         Option<Res<PointLightShadowMap>>,
     ),
-    (time, grids, warmup): (Res<Time>, Query<(Entity, &Grid)>, Option<Res<LampCaptureWarmup>>),
+    (time, grids, warmup, v2): (
+        Res<Time>,
+        Query<(Entity, &Grid)>,
+        Option<Res<LampCaptureWarmup>>,
+        Option<Res<crate::local_shadows::LocalShadowsSettings>>,
+    ),
     (mut state, mut store): (ResMut<LampCacheState>, ResMut<PointShadowCacheStore>),
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut lamps: Query<LampItem>,
@@ -865,7 +876,8 @@ fn admit_lamps(
     state.origin.update(grids.iter());
     let atlas_cfg = atlas_settings.as_deref().filter(|a| a.enabled).map(|a| a.config);
     let atlas_on = atlas_cfg.is_some();
-    let active = atlas_on || settings.enabled;
+    // Local shadows v2 (with the atlas) takes the lamps: this cache tears down as if off.
+    let active = (atlas_on || settings.enabled) && !(atlas_on && v2.is_some_and(|s| s.v2));
 
     // Tear down if disabled or switching live between CW-4 cube cache and CW-13b 2D atlas.
     if !active || state.atlas_mode != atlas_on {
