@@ -174,6 +174,10 @@ mod caustics_reach_tests;
 mod shafts_reach_tests;
 
 #[cfg(test)]
+#[path = "interior_swim_reach_tests.rs"]
+mod interior_swim_reach_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

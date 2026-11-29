@@ -298,3 +298,23 @@ ray is 47 samples lit and 46 in `ex_de_ship`'s shadow, turned to the docks 70 li
 switch: `mw_environment_bevy` `shafts_switch_and_tunables_live`. Not proven headless: the picture, alpha cut-outs.
 Bad: beams that swim or ghost behind the camera (history), light inside the hull's shadow, a seam at 64 m (the volume's
 far end), the down view darker with shafts on (then lower the body's `phase_g`, spec U6 "Apply").
+
+### WA-21: Swimming in a flooded interior (IP-1..IP-3; `scene wa-interior-swim`, `bevyrrowind/docs/specs/water-adapter.md` "Interiors")
+
+Status: awaiting owner (built 2026-11-29, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-interior-swim` (Vivec, Foreign Quarter Underworks; camera on
+the arrival marker of the cell's door, on the walkway 0.23 m over the water, looking east at the canal 2 m away). A real
+location (the in-context check): flooded interiors exist only in the game's cells.
+Do: F11 (walk the player; it spawns on that marker), walk east into the canal, dive, swim back and climb out on the
+walkway, then stay under ~20 s.
+Yes/no: (1) you float and swim at the water's surface? (2) diving fogs the view in the cell's murky colour, not the sea's
+blue-green? (3) you can surface and climb out where the water meets the walkway? (4) staying under, the breath runs out
+(then health drops)?
+Reachable: app `scenes::interior_swim_reach_tests` `wa_interior_swim_scene_reaches_deep_water` (`--ignored`, needs the
+install): 237 flooded interiors, 26 with a dry door arrival and swimmable water (>= 2 m deep, >= 2 m of air over it, on
+the cell's visible meshes) within 10 m; here 402 points within 10 m of the eye, the nearest 2.0 m east, deepest 4.34 m
+(7.0 m of air); the cell's still pool answers the CPU query at the level 0.00 m (IP-1 `add_interiors`); swim, breath and
+the camera medium on that pool: `mw_environment_bevy` `a_flooded_interior_swims`, `breath_drains_under_a_flooded_interior`,
+`interior_pool_in_the_query`. Not proven headless: the walk from the marker into the water (distance only), climbing out
+(the collision at the edge), the fog colour, the picture.
+Bad: walking on the water or through it to the canal bed, the view staying clear under, sea-coloured fog indoors.

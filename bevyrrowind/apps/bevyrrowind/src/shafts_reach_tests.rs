@@ -64,7 +64,7 @@ struct Caster {
 }
 
 /// A model's visible (not collision) triangles in model space, as the renderer draws them.
-fn model_tris(vfs: &sf_vfs::Vfs, model: &str) -> Option<Vec<[Vec3; 3]>> {
+pub(super) fn model_tris(vfs: &sf_vfs::Vfs, model: &str) -> Option<Vec<[Vec3; 3]>> {
     let bytes = vfs.read(&VfsPath::new(model).ok()?).ok()?;
     let m = mw_nif::load(&bytes).ok()?;
     let world = mw_nif::world_transforms(&m);

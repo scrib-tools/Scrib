@@ -922,6 +922,14 @@
             checks: ["WA-20"],
         ),
         (
+            name: "wa-interior-swim",
+            cell: "Vivec, Foreign Quarter Underworks",
+            camera: "24.5,1.83,-14.4,27.5,0.3,-14.4",
+            description: "Swimming in a flooded interior (water-adapter.md Interiors, IP-1..IP-3): the Foreign Quarter Underworks, on the arrival marker of its door, looking east at the canal water 2 m away; F11 walks the player from here",
+            look_for: "walk into the water: you float and swim at its surface; dive: the view fogs in the cell's murky colour, not the sea's; swim back to the walkway and climb out; stay under: the breath runs out",
+            checks: ["WA-21"],
+        ),
+        (
             name: "wa-vivec-waterfront",
             cell: "Ebonheart",
             camera: "200,+70,1540,449,+5,1073",

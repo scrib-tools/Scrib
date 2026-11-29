@@ -529,7 +529,7 @@ pub fn add(
 /// pool per worldspace as `source` makes it (water.md "Water bodies at any height": a `Bounds` pool,
 /// no waves, no bed), so the medium, swimming and the floaters read it like the sea. Returns the
 /// levels (world Y, metres) the drawn pools ([`pools`]) sit at.
-pub(crate) fn add_interiors(
+pub fn add_interiors(
     world: &mut WaterWorld,
     source: &impl WaterSource,
     worldspaces: &std::collections::BTreeMap<WorldspaceId, Worldspace>,

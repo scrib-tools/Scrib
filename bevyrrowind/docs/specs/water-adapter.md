@@ -191,6 +191,10 @@ The audio system (later) plays them; the adapter only maps ids.
   interior unchanged. Tests `a_flooded_interior_swims` (feet 1.6 m under the 2 m level: swims, no current),
   `breath_drains_under_a_flooded_interior`, `a_woken_item_floats_in_a_flooded_interior` (the
   `flooded_interior` fixture is the game's own `add_interiors`).
+- As built (IP-3, 2026-11-29): owner check WA-21, scene `wa-interior-swim` (Vivec, Foreign Quarter
+  Underworks, on its door's arrival). Reach scan app `scenes::interior_swim_reach_tests` (ignored, install):
+  of 237 flooded interiors, 26 have a dry arrival with water >= 2 m deep and >= 2 m of air over it (the
+  cell's visible meshes) within 10 m; there the nearest is 2.0 m away, deepest 4.34 m.
 
 ## What replaces `SeaPlaneScaffold`
 
