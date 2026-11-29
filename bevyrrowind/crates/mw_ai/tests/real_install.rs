@@ -238,3 +238,86 @@ fn balmora_shelterers_and_public_interiors() {
     assert!(reachable.len() >= 3, "{reachable:?}");
     assert!(has("temple") && has("guild of mages") && has("guild of fighters"), "{reachable:?}");
 }
+
+/// `AI27f` reachability: the data's round resolves on the real content. Seyda Neen's lamplighter
+/// is a placed street NPC who also shelters; each of its lamps is a fire light the interaction
+/// shell gives a light def (so it is registered and can be relit); and the walk to it finds ground.
+/// The navmesh is not built here: the terrain under the lamp and the town's pathgrid nodes stand in
+/// for it, inside the box the host searches around the lamp's origin.
+#[test]
+fn seyda_neen_lamp_round_resolves_to_registered_lamps_by_the_streets() {
+    use mw_ai::{AmbientIndex, LampRoundsData};
+    use sf_ai::ActorKey;
+    use tes3::esp::{Light, LightFlags};
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &content.db;
+    let rounds = LampRoundsData::builtin().unwrap().resolve(db);
+    eprintln!("lamp rounds: {:?}, skipped {:?}", rounds.rounds.iter().map(|r| (&r.town, r.lamps.len())).collect::<Vec<_>>(), rounds.skipped);
+    assert!(rounds.skipped.is_empty(), "{:?}", rounds.skipped);
+    let [round] = &rounds.rounds[..] else { panic!("{rounds:?}") };
+    assert_eq!(round.town, "Seyda Neen");
+
+    let grids = PathGrids::build(db);
+    let mut lighter = None;
+    let mut lamps = Vec::new();
+    let mut cell_refs = Vec::new();
+    let mut terrain = mw_world::terrain::HeightSampler::new(db);
+    let mut nodes = Vec::new();
+    for (_, cell) in db.iter::<Cell>().filter(|(_, c)| !c.is_interior() && c.name.eq_ignore_ascii_case("Seyda Neen")) {
+        if let Some(graph) = grids.get(&CellKey::of_cell(cell)) {
+            nodes.extend(graph.positions());
+        }
+        for (&(source, refr_index), r) in &cell.references {
+            let p = mw_world::ids::placement_id(&db.source(sf_records::SourceId(source)).name, refr_index);
+            if ActorKey(p.0) == round.lamplighter {
+                lighter = Some(r.id.clone());
+            }
+            if round.lamps.contains(&p) {
+                lamps.push((p, r.id.clone(), world_pos(r.translation)));
+                cell_refs.push((p, r.translation));
+            }
+        }
+    }
+    assert_eq!(lighter.as_deref(), Some("eldafire"));
+    assert!(AmbientIndex::build(db).shelterers.contains(&round.lamplighter), "the lamplighter walks the streets");
+    assert_eq!(lamps.len(), round.lamps.len(), "every lamp placed in the town");
+    assert_eq!(lamps.len(), 8);
+    assert!(!nodes.is_empty(), "Seyda Neen has a pathgrid");
+    let mut far = Vec::new();
+    for (p, id, at) in &lamps {
+        let light = db.get::<Light>(&RecordId::new(id)).unwrap();
+        let flags = light.data.flags;
+        #[allow(clippy::cast_precision_loss)]
+        let facts = mw_interaction::LightFacts {
+            radius_m: mw_world::convert::meters(light.data.radius as f32),
+            fire: flags.contains(LightFlags::FIRE),
+            carryable: flags.contains(LightFlags::CAN_CARRY),
+            negative: flags.contains(LightFlags::NEGATIVE),
+            off_by_default: flags.contains(LightFlags::OFF_BY_DEFAULT),
+        };
+        assert!(mw_interaction::light_def(&facts).is_some(), "{id} {p:?} gets no light def: {facts:?}");
+        // The walk's target is the navmesh point in the host's box around the lamp's origin
+        // (`sf_nav::DEFAULT_EXTENT`). Ground in that box: the terrain under the lamp, or a path
+        // node (a street on a walkway or stairs) inside it.
+        let ext = sf_nav::DEFAULT_EXTENT;
+        let r = cell_refs.iter().find(|(q, _)| q == p).unwrap().1;
+        let above_terrain = terrain.height(r[0], r[1]).map(|h| mw_world::convert::meters(r[2] - h));
+        let node = nodes
+            .iter()
+            .map(|n| n.delta_f32(*at))
+            .filter(|d| d.x.abs() <= ext.x && d.z.abs() <= ext.z && d.y.abs() <= ext.y)
+            .min_by(|a, b| a.length().total_cmp(&b.length()));
+        eprintln!("lamp {p:?} at {:?}: {above_terrain:?} m above terrain, path node in the box {node:?}", at.to_f64());
+        if !(above_terrain.is_some_and(|h| h.abs() <= ext.y) || node.is_some()) {
+            far.push(*p);
+        }
+    }
+    // Vanilla: one lantern hangs 5.8 m over bare ground with no walkway in reach; the host finishes
+    // its use with no relight until the walk target searches under a hanging lamp (`AI27e2`).
+    assert_eq!(far.len(), 1, "lamps with no ground in the host's box: {far:?}");
+}

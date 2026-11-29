@@ -7,7 +7,9 @@
 //!   `MorrowindAmbientRules` with the held torches' night ([`night_edges`] of `DayCycle::default()`:
 //!   dusk 19, dawn 6 in vanilla, `mw_actors::held::exterior_dark`), so lamps and torches light at
 //!   the same hour, on the content's calendar (the one the sky uses); the walkers get
-//!   `mw_walkers_bevy::ambient::AmbientShelters`.
+//!   `mw_walkers_bevy::ambient::AmbientShelters`. The towns' lamp rounds (`AI27f`,
+//!   `mw_ai::lamp_rounds` over `bevyrrowind/data/ai/lamp_rounds.ron`) join the rules: one line per
+//!   town, a warning for a town the content refuses.
 //! - **Each fixed tick** ([`read_ambient`], before `AiAmbientSystems::Edges`): the storm and rain
 //!   strengths are blend shares of the adapter's own presets ([`shares`]): the `PRECIP`-channel
 //!   weight of Ashstorm, Blight and Blizzard (storm) and of Rain and Thunderstorm (rain) in
@@ -23,7 +25,7 @@
 
 use bevy::prelude::*;
 use mw_actors::held::DayCycle;
-use mw_ai::{AmbientIndex, MorrowindAmbientRules};
+use mw_ai::{AmbientIndex, LampRounds, LampRoundsData, MorrowindAmbientRules};
 use mw_walkers_bevy::ambient::AmbientShelters;
 use mw_weather::WeatherType;
 use sf_ai::{AmbientInput, NightEdges};
@@ -151,7 +153,23 @@ pub fn add(app: &mut App, db: &RecordDb) {
         index.public.len(),
         index.vetoed.values().sum::<usize>()
     );
-    let rules = MorrowindAmbientRules::new(night_edges(DayCycle::default()), index.shelterers);
+    let rounds = match LampRoundsData::builtin() {
+        Ok(data) => data.resolve(db),
+        Err(e) => {
+            warn!("ai ambient: {e}; no lamp rounds");
+            LampRounds::default()
+        }
+    };
+    for round in &rounds.rounds {
+        info!("ai ambient: {} lamp round, {} lamps", round.town, round.lamps.len());
+    }
+    for (town, why) in &rounds.skipped {
+        warn!("ai ambient: {town} has no lamp round ({why:?})");
+    }
+    let rules = rounds.rounds.into_iter().fold(
+        MorrowindAmbientRules::new(night_edges(DayCycle::default()), index.shelterers),
+        |rules, round| rules.with_round(round.lamplighter, round.lamps),
+    );
     app.insert_resource(AiAmbient::new(rules, cal))
         .insert_resource(AmbientShelters::new(index.public))
         .init_resource::<AmbientReader>()

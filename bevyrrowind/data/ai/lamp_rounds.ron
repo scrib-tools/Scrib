@@ -1,0 +1,26 @@
+// The towns' dusk lamp rounds (AI27f, superfargoth/docs/specs/ai-freetime.md section 5), read by
+// `mw_ai::lamp_rounds`. Morrowind has no lamplighter: each town names one placed NPC of its exterior
+// cells and the light records whose placements there are its street lamps.
+//
+// - `town`: the exterior cells' name (case-insensitive), e.g. the squares named "Seyda Neen".
+// - `lamplighter`: an NPC record placed in those cells. Picked by the spec's rule: a commoner who
+//   walks the streets (wander distance > 0), no script, no service, not a guard or a travel NPC;
+//   the longest wander, then the record id. Anyone else is refused at load (the report says why).
+// - `lamps`: light record ids; every placement of them in the town's exterior cells is one lamp.
+//   Fires, carried lights and interiors are never listed. Only fire lights are relit (the
+//   interaction shell registers no other), so a glow lamp would sit in the round unknown.
+//
+// Balmora is not here: its street lamps (`light_de_streetlight_01_223`, 37 placed) are glow lights,
+// which have nothing to relight today (interaction's light rule, logged in docs/bugs.md).
+(
+    towns: [
+        (
+            town: "Seyda Neen",
+            // Commoner, wander 28.6 m, no script or service (eldafire, indrele rathryon tie on the
+            // wander; the id breaks it).
+            lamplighter: "eldafire",
+            // The hanging lanterns of the village (8 placed; the bonfire and log piles are fires).
+            lamps: ["light_com_lantern_02"],
+        ),
+    ],
+)

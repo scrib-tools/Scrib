@@ -19,6 +19,7 @@
 
 pub mod ambient;
 pub mod fast_forward;
+pub mod lamp_rounds;
 pub mod methods;
 pub mod nav;
 pub mod packages;
@@ -29,6 +30,7 @@ pub mod wander;
 
 pub use ambient::{AmbientIndex, MorrowindAmbientRules, NoShelter, is_public_occupant, shelter_veto};
 pub use fast_forward::{MorrowindFastForward, Occupancy, WaterOnly, allowed_positions};
+pub use lamp_rounds::{LampRounds, LampRoundsData, ResolvedRound, RoundSkip};
 pub use methods::{
     METHOD_WANDER_IDLE, METHOD_WANDER_STAND, METHOD_WANDER_WALK, STATE_HAS_IDLE,
     STATE_HAS_WALK_GOAL, STATE_IDLE_VARIANT, TASK_DO_IDLE, TASK_DO_WALK, TASK_WANDER,
