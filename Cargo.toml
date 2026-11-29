@@ -301,6 +301,7 @@ mw_actors = { path = "bevyrrowind/crates/mw_actors" }
 mw_actors_bevy = { path = "bevyrrowind/crates/mw_actors_bevy" }
 mw_ai = { path = "bevyrrowind/crates/mw_ai" }
 mw_combat = { path = "bevyrrowind/crates/mw_combat" }
+mw_crime = { path = "bevyrrowind/crates/mw_crime" }
 mw_anim = { path = "bevyrrowind/crates/mw_anim" }
 mw_assets = { path = "bevyrrowind/crates/mw_assets" }
 mw_audio = { path = "bevyrrowind/crates/mw_audio" }

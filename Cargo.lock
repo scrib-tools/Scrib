@@ -5235,6 +5235,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mw_crime"
+version = "0.1.0"
+dependencies = [
+ "mw_install",
+ "mw_records",
+ "mw_vfs",
+ "mw_world",
+ "sf_crime",
+ "sf_ids",
+ "sf_records",
+ "sf_vfs",
+ "sf_world",
+ "tes3",
+]
+
+[[package]]
 name = "mw_delirium"
 version = "0.1.0"
 dependencies = [

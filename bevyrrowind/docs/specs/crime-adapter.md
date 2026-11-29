@@ -47,6 +47,15 @@ level, locked, key }` stores the level positive and `locked` apart; `was_locked 
 Records: Alarm base, class id `guard` (case-insensitive; MM 1397, ACT 1172), factions and ranks (stats-adapter).
 `MwOwnership` maps `ANAM/BNAM/CNAM/INDX` to the framework `Ownership`.
 
+**As built (A0, 2026-11-29):** new Bevy-free crate `mw_crime` (hakari final-excludes). `RefLaw::from_records(db, &dyn
+LockRules)` walks merged CELL refs in `(source, refr_index)` order into a sparse `BTreeMap<PlacementId, ObjectLaw>`
+(last version wins; `RefLawCounts`). Owner = the owner NPC's first placement as `ActorKey` (as `mw_interaction::owner`),
+`player` none, unplaced owner -> the faction, else unowned; `INDX` = `min_rank` (absent: 0); `BNAM` = `lifted_by` on owned
+refs. `lock_from_content`: `ZERO_LOCK` = level 0 locked, negated = unlocked at `abs`, hp from `max_hp`. `MwCrimeGmst`
+(ladder, dialogue mults, bounties, `iDaysinPrisonMod`, `fAlarmRadius`, `fDispCrimeMod`) checked against the install by
+`gmst_fallbacks_match_the_install`. Real install: 357 692 refs, 42 338 NPC-owned, 2 745 faction-owned, 35 with a
+global, 0 unplaced owners, 1 733 locked (437 keyed), 468 trapped.
+
 ## Ownership (A1)
 
 `isOwned(player, target) -> (owned, victim)` (MM 78-106):
@@ -315,13 +324,13 @@ cases, is in [archive/crime-adapter-history.md](archive/crime-adapter-history.md
 
 | GMST | Use | Expected |
 |---|---|---|
-| `iCrimeThreshold`, `iCrimeThresholdMultiplier` | ladder | 1000, 10 (U) |
-| `fCrimeGoldDiscountMult`, `fCrimeGoldTurnInMult` | dialogue globals | 0.9, 0.5 (U) |
-| `iCrimeKilling`, `iCrimeAttack`, `iCrimePickPocket`, `iCrimeTresspass`, `fCrimeStealing` | bounties | 1000, 40, 25, 5, 1 (U) |
-| `iDaysinPrisonMod`, `fAlarmRadius` | jail days, witness radius | 100, 4000-5000 units (U) |
+| `iCrimeThreshold`, `iCrimeThresholdMultiplier` | ladder | 1000, 10 (install, A0) |
+| `fCrimeGoldDiscountMult`, `fCrimeGoldTurnInMult` | dialogue globals | 0.5, 0.9 (install, A0; was guessed swapped) |
+| `iCrimeKilling`, `iCrimeAttack`, `iCrimePickPocket`, `iCrimeTresspass`, `fCrimeStealing` | bounties | 1000, 40, 25, 5, 1 (install, A0) |
+| `iDaysinPrisonMod`, `fAlarmRadius` | jail days, witness radius | 100, 2000 units (install, A0) |
 | `iDisp*`, `fDisp*` of the offence table | disposition | negative (U) |
 | `iFight*`, `fFightStealing`; `fFightDispMult`, `iFightDistanceBase`, `fFightDistanceMultiplier` | fight | U (bias ~0.2, ~50, ~0.005) |
-| `fDispCrimeMod` | disposition per bounty | U (~0.02) |
+| `fDispCrimeMod` | disposition per bounty | 0 (install, A0) |
 | `iPickMinChance`, `iPickMaxChance`, `fPickPocketMod` | pickpocket | 5, 75, 0.3 (U) |
 | `fPickLockMult`, `fTrapCostMult` | lock, trap | -1, -0.15 (U) |
 | `fFatigueBase`, `fFatigueMult` | fatigue term | 1.25, 0.5 |

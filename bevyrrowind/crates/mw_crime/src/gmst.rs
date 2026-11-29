@@ -1,0 +1,108 @@
+//! The crime game settings (crime-adapter.md "GMSTs read"): the ladder, the arrest dialogue
+//! globals, the offence bounties, jail days, the witness radius and disposition per bounty. Each is
+//! read from the records; a missing one falls back to its Morrowind.esm value (checked against the
+//! install by the `needs Morrowind.esm` test). Offence disposition and fight rows come with `A2`.
+
+use sf_records::{RecordDb, RecordId};
+use tes3::esp::{GameSetting, GameSettingValue};
+
+/// A float game setting, or `fallback` when missing or not a number.
+#[must_use]
+#[allow(clippy::cast_precision_loss)] // GMST integers are small
+pub fn gmst_float(db: &RecordDb, id: &str, fallback: f32) -> f32 {
+    match db.get::<GameSetting>(&RecordId::new(id)).map(|g| &g.value) {
+        Some(GameSettingValue::Float(v)) => *v,
+        Some(GameSettingValue::Integer(v)) => *v as f32,
+        _ => fallback,
+    }
+}
+
+/// An integer game setting, or `fallback` when missing or not a number (a float one truncates, as
+/// `ESM::Variant::getInteger` does).
+#[must_use]
+#[allow(clippy::cast_possible_truncation)]
+pub fn gmst_int(db: &RecordDb, id: &str, fallback: i32) -> i32 {
+    match db.get::<GameSetting>(&RecordId::new(id)).map(|g| &g.value) {
+        Some(GameSettingValue::Integer(v)) => *v,
+        Some(GameSettingValue::Float(v)) => *v as i32,
+        _ => fallback,
+    }
+}
+
+/// The crime GMSTs, field per setting (names as in the esm).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MwCrimeGmst {
+    /// `iCrimeThreshold`: guards act from this bounty.
+    pub crime_threshold: i32,
+    /// `iCrimeThresholdMultiplier`: x the threshold, guards attack.
+    pub crime_threshold_multiplier: i32,
+    /// `fCrimeGoldDiscountMult`: `CrimeGoldDiscount`.
+    pub crime_gold_discount_mult: f32,
+    /// `fCrimeGoldTurnInMult`: `CrimeGoldTurnIn`.
+    pub crime_gold_turn_in_mult: f32,
+    /// `iCrimeKilling`.
+    pub crime_killing: i32,
+    /// `iCrimeAttack`.
+    pub crime_attack: i32,
+    /// `iCrimePickPocket`.
+    pub crime_pickpocket: i32,
+    /// `iCrimeTresspass` (sic).
+    pub crime_trespass: i32,
+    /// `fCrimeStealing`: bounty per gold of value.
+    pub crime_stealing: f32,
+    /// `iDaysinPrisonMod`: bounty per jail day.
+    pub days_in_prison_mod: i32,
+    /// `fAlarmRadius`, game units.
+    pub alarm_radius: f32,
+    /// `fDispCrimeMod`: disposition per bounty.
+    pub disp_crime_mod: f32,
+}
+
+impl Default for MwCrimeGmst {
+    /// The Morrowind.esm values (read from the install by `gmst_fallbacks_match_the_install`,
+    /// 2026-11-29).
+    fn default() -> Self {
+        Self {
+            crime_threshold: 1000,          // tunables: const (vanilla GMST fallback; the game reads its records)
+            crime_threshold_multiplier: 10, // tunables: const (vanilla GMST fallback; the game reads its records)
+            crime_gold_discount_mult: 0.5,  // tunables: const (vanilla GMST fallback; the game reads its records)
+            crime_gold_turn_in_mult: 0.9,   // tunables: const (vanilla GMST fallback; the game reads its records)
+            crime_killing: 1000,            // tunables: const (vanilla GMST fallback; the game reads its records)
+            crime_attack: 40,               // tunables: const (vanilla GMST fallback; the game reads its records)
+            crime_pickpocket: 25,           // tunables: const (vanilla GMST fallback; the game reads its records)
+            crime_trespass: 5,              // tunables: const (vanilla GMST fallback; the game reads its records)
+            crime_stealing: 1.0,            // tunables: const (vanilla GMST fallback; the game reads its records)
+            days_in_prison_mod: 100,        // tunables: const (vanilla GMST fallback; the game reads its records)
+            alarm_radius: 2000.0,           // tunables: const (vanilla GMST fallback; the game reads its records)
+            disp_crime_mod: 0.0,            // tunables: const (vanilla GMST fallback; the game reads its records)
+        }
+    }
+}
+
+impl MwCrimeGmst {
+    /// Reads the settings, each missing one at its vanilla value.
+    #[must_use]
+    pub fn from_db(db: &RecordDb) -> Self {
+        let d = Self::default();
+        Self {
+            crime_threshold: gmst_int(db, "iCrimeThreshold", d.crime_threshold),
+            crime_threshold_multiplier: gmst_int(db, "iCrimeThresholdMultiplier", d.crime_threshold_multiplier),
+            crime_gold_discount_mult: gmst_float(db, "fCrimeGoldDiscountMult", d.crime_gold_discount_mult),
+            crime_gold_turn_in_mult: gmst_float(db, "fCrimeGoldTurnInMult", d.crime_gold_turn_in_mult),
+            crime_killing: gmst_int(db, "iCrimeKilling", d.crime_killing),
+            crime_attack: gmst_int(db, "iCrimeAttack", d.crime_attack),
+            crime_pickpocket: gmst_int(db, "iCrimePickPocket", d.crime_pickpocket),
+            crime_trespass: gmst_int(db, "iCrimeTresspass", d.crime_trespass),
+            crime_stealing: gmst_float(db, "fCrimeStealing", d.crime_stealing),
+            days_in_prison_mod: gmst_int(db, "iDaysinPrisonMod", d.days_in_prison_mod),
+            alarm_radius: gmst_float(db, "fAlarmRadius", d.alarm_radius),
+            disp_crime_mod: gmst_float(db, "fDispCrimeMod", d.disp_crime_mod),
+        }
+    }
+
+    /// The bounty from which guards attack (`iCrimeThreshold x iCrimeThresholdMultiplier`).
+    #[must_use]
+    pub fn attack_threshold(&self) -> i32 {
+        self.crime_threshold.saturating_mul(self.crime_threshold_multiplier)
+    }
+}
