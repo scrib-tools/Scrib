@@ -4,7 +4,8 @@ The owner's eyes judge rendering work (CONTRIBUTING.md "Tests and visual checks"
 sanity screenshots, then add an entry here with status **awaiting owner**
 and move on. The owner confirms in batched passes.
 
-This file holds **open** checks only (awaiting, partial, rejected, known bug, deferred). Closed ones (confirmed,
+This file holds **open** checks only (awaiting, partial, deferred). Bugs, rejected checks and known bugs included, are lines in
+[`docs/bugs.md`](../../docs/bugs.md) (owner 2026-11-29); their entry in `visual-checks/<system>.md` stays as the repro. Closed ones (confirmed,
 retired, decided) move to [`archive/visual-checks-closed.md`](archive/visual-checks-closed.md). Keep entries short:
 run line, what to look for, status. History goes in the spec, not here.
 
@@ -54,7 +55,7 @@ variant (`--off ...`, `--dlss ...`) itself; the owner never types commands or re
    `--wire`, `--rt`, `--prepass`, `--resolution WxH`. Several `--off` parts go comma-separated: `--off farshadows,lights`.
 5. **Mark the result** in this file: change the entry's `Status:` line to
    `confirmed` or `rejected: <what you saw>`, optionally with a camera from
-   F9 or a screenshot from F12. Agents pick up rejected entries.
+   F9 or a screenshot from F12. A rejected entry becomes a line in `docs/bugs.md`; agents pick bugs up there.
 
 Scenes live in `bevyrrowind/scenes.ron` (name, cell, camera, hour, flags,
 what to look for). The exe reads `scenes.ron` from the current folder first,
@@ -71,8 +72,8 @@ they run from `D:\Gamedev\Bevyrrowind\superfargoth` with cargo (no exe in
 
 `ID: title` — kind (game location / synthetic), launch command, what to look
 for, A/B, status, source session. Status is one of `awaiting owner`,
-`confirmed`, `rejected: <note>`, or `known bug: <fix queued>` (the check
-shows a bug that's already understood; confirm the bug or skip).
+`confirmed`, or `rejected: <note>` (then the bug gets a line in `docs/bugs.md` and
+the index line goes; the entry stays as the repro).
 
 ---
 
@@ -82,7 +83,7 @@ shows a bug that's already understood; confirm the bug or skip).
 
 One line per open ID: `ID | status | file | title`. Entries live in [`visual-checks/`](visual-checks/); closed ones in [`archive/visual-checks-closed.md`](archive/visual-checks-closed.md). Add a new entry to the right system file and a line here.
 
-### Awaiting owner (66)
+### Awaiting owner (138)
 WA-18 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Swimming at the Seyda Neen docks (SW-1..SW-12): `scene wa-seyda-swim`, F11; dive Ctrl / rise Space / let go floats up, breath bar + drowning, climb out at the dock lip, Swift Swim + Water Breathing potions via console (2026-11-28)
 PH-17 | awaiting owner | [physics](visual-checks/physics.md) | movement + carry feel after physics-before-movers reorder (IN11b), Seyda Neen day (2026-11-25)
 WA-17 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Things float on the sea (buoyancy BY-6): `scene wa-seyda-noon`, throw dev balls with V into the sea; they float half under, ride the waves smoothly, drift slowly; A/B `buoyancy.enabled` (2026-11-27)
@@ -127,11 +128,9 @@ EX-1 | awaiting owner (fix E1+E1b built 2026-11-17: tune `sky.moon.sky_scatter`,
 WA-16 | PASS 2026-11-26 evening (new bug: no swim animation plays; docs/reviews/owner-sitting-2026-11-26-evening.md) | [terrain-water](visual-checks/terrain-water.md) | The player swims (FL-5c, the rule now reaches the player's body): `view "world:.../x10hs-b2w"` river 55 into lake 161; swim at neck depth, float without drift in the lake, climb out; log `swim: body ... starts swimming` (2026-11-26)
 WA-15 | planned (after FL-7) | [terrain-water](visual-checks/terrain-water.md) | Wading rings + short wake, flow unchanged (FL-7): `view "world:.../x10hs-b2w"` river 55 (WA-13 camera), third person; A/B `--off wadewake` (2026-11-26)
 WA-14 | planned (after FL-6b) | [terrain-water](visual-checks/terrain-water.md) | Waterfall: curtain, plunge foam, mist (FL-6b): scene `wa-river-fall` (x10s-b2w), noon + dusk; A/B `--off waterfalls` (2026-11-26)
-WA-13 | joins part FAIL 2026-11-26 evening (generated rivers rejected as a whole: hard cut, z-fighting, constant width, floating, no groove, no flow; docs/reviews/owner-sitting-2026-11-26-evening.md); flow parts planned (after FL-1, FL-2) | [terrain-water](visual-checks/terrain-water.md) | Generated river without sea waves, bank shear, joins (FL-1/2/4b). Joins: `scene river-join-ab` (river 6 into lake 33 on x10hs-b2w, Tab = `water.join.fade` 1 / 0); flow: `view "world:.../x10hs-b2w"` river 55 into lake 161, A/B `--off waterflowtex` (2026-11-26)
 WA-12 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Lens droplets after surfacing (W-LENS): `scene wa-waterline`, free camera 2 s under then up, a quick dip, half in; first + third person; live toggle Ctrl+F3 Water "Lens droplets" (2026-11-28)
 WA-11 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Waterline through the lens (U4a-d, U2): `scene wa-waterline`, free camera down through the surface, then F11 + Tab third person; live toggle Ctrl+F3 Water "Waterline" / "Water surface from below"; storm as a second launch `--weather thunderstorm` (2026-11-28)
 WA-10 | partial (2026-11-17 recheck: rings + no rain underwater pass; Bitter Coast must stay green, only visibility was wrong; storm sea still meek, no crest foam/spray (Sea of Thieves session); U4 waterline open) | [terrain-water](visual-checks/terrain-water.md) | Storm sea + underwater + rain rings (W-SEASTATE, U3, R1): `scene wa-seyda-noon --weather thunderstorm` (2026-11-17)
-WA-9 | failed (2026-11-17: no surf at Seyda Neen, foam painted + wrong scale, no wet sand) | [terrain-water](visual-checks/terrain-water.md) | Surf: breaker foam + breaking shape (SF-1, SF-2): `scene wa-seyda-noon --water-wind 14` / `30`; A/B `--off surffoam,surfskew` (2026-11-17)
 WA-8 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Shore foam follows the wave energy, none on calm inland water (W-FOAM-GATE): `view "Balmora"` Odai, `scene wa-seyda-noon` beach (2026-11-17)
 WA-7 | confirmed with follow-up (owner 2026-11-17: no regression, no visible change; F3 GPU numbers missing) | [terrain-water](visual-checks/terrain-water.md) | Water chain gated by visible water (CW-10a): release, `view "Balmora"` street then the river bank at noon, `set water.gate.visible on`, F3 GPU water passes before/after; turning toward/away from water: no pop, reflections valid (2026-11-17)
 WA-6 | partial (2026-11-13: storm sea far too tame; moving white shore band in rivers/lakes, still seen 2026-11-15) | [terrain-water](visual-checks/terrain-water.md) | The sea follows the weather (W-WIND): `scene wa-seyda-noon`, BRP weather thunderstorm and back to clear (`time_scale` 120); smooth roughening and calming, no pop or re-roll; A/B `--off seawind` (2026-11-13)
@@ -139,18 +138,15 @@ WE-18 | planned (after CL-8) | [weather-sky](visual-checks/weather-sky.md) | Sum
 WE-19 | planned (after CL-8) | [weather-sky](visual-checks/weather-sky.md) | Summit above a deck, sea of clouds (CL-7, CL-8): `scene summit-vivec --weather foggy --hour 7`; lit tops, ridges poke through, valley fog only through holes; A/B `--off clouddecks` (2026-11-26)
 WE-20 | planned (after CL-7) | [weather-sky](visual-checks/weather-sky.md) | Towering cumulus + Nubis undersides (CL-1..CL-4, CL-7): `scene clouds-cumulus`, `scene we3-ridge --weather cloudy`; 2-4 km heaps, cauliflower tops, darker readable bases; A/B `--off cloudnoise2`, `--off cloudambient` (2026-11-26)
 WE-21 | planned (after CL-5) | [weather-sky](visual-checks/weather-sky.md) | Silver lining A/B (CL-5): `view "Balmora" --hour 18.5 --weather cloudy`, face the sun; `set sky.cloud.silver_lining subtle` / `strong` (2026-11-26)
-WE-17 | known bug | [weather-sky](visual-checks/weather-sky.md) | World very dark under a passing cloud shadow and in rain (owner 2026-11-24; exposure or overcast fill, not diagnosed)
 WE-15 | partial (2026-11-13: clouds still goofy; bigger shape pass later) | [weather-sky](visual-checks/weather-sky.md) | Storm cloud shape (S3): `scene we3-ridge` 14:00, BRP thunderstorm over Ascadian Isles, look E/SE; domed tapering cells, anvil shelves, ragged base, sloped edge, not an extruded footprint; A/B `--off cbshape` (2026-11-13)
 WA-5 | partial (2026-11-15: shore waves visible but faint bulges, crests do not bend; open sea small at 14 m/s; contact foam bad; FPS very low, unmeasured) | [terrain-water](visual-checks/terrain-water.md) | Gerstner shore waves over the real bed slope: `scene wa-seyda-noon`, `--water-wind 14`, `30`, `scene wa-bittercoast`; A/B `--off shoredepth` / `--off shorewaves`
 WE-13 | confirmed with follow-up (2026-11-13: smooth rain fade, curtain visible, shimmer behind it much better, some left) | [weather-sky](visual-checks/weather-sky.md) | Local storm seen from outside: storm cell under its clouds, narrow ragged border, no ground-to-sky wall (CW-1 + S2; A/B `--off stormshape`)
 SH-20 | partial (2026-10-30: smooth now; which lamps cast looks random, player and torches cast none; fixes built 2026-11-01: SH-21); owner 2026-11-15: shadow code changed since, may be stale, re-check | [shadows](visual-checks/shadows.md) | Character lamp shadows update per frame within 16 m (`--off movershadows` A/B)
 SH-21 | partial (2026-11-01: torches cast; flicker, cut faces, choppy: SH-20b in progress); owner 2026-11-15: shadow code changed since, may be stale, re-check | [shadows](visual-checks/shadows.md) | Lamp and torch shadows on the player and torch-bearers; shadowed-lamp pick by view visibility (2026-11-01)
-SH-22 | known bug; owner 2026-11-15: shadow code changed since, may be stale, re-check | [shadows](visual-checks/shadows.md) | Exterior fps halves after leaving the Census office, not the GI (2026-11-02)
 SH-23 | awaiting owner | [shadows](visual-checks/shadows.md) | Sun shadow early-out: Balmora noon, dusk, night, leaf light-through and contact shadows identical before/after (2026-11-09)
 SH-24 | awaiting owner | [shadows](visual-checks/shadows.md) | Balmora at night: statics still cast into cached lamp shadows with GPU-culled statics, A/B `--off cpuculltag` (perf-push P3, 2026-11-12)
 SH-25 | confirmed | [shadows](visual-checks/shadows.md) | Balmora street at night (`scene lamp-turn`): lamp shadows already there after a 180° camera turn and when walking toward lamps, no fade-in; note NPC shadow flicker among lamps (lamp-select, 2026-11-15)
 SH-26 | confirmed 2026-11-16 | [shadows](visual-checks/shadows.md) | Balmora street 16:00 (`scene cascade-hold`): far sun cascades held between redraws; no popping, swimming or edge gaps when walking and turning; far NPC shadows may step (orch-11-15c, 2026-11-15)
-SH-27 | bug, logged | [shadows](visual-checks/shadows.md) | Night, Balmora: lamp shadows on some buildings appear only within ~10 m and fade in (budget of 8 maps on High, likely; owner 2026-11-16)
 SH-28 | confirmed 2026-11-16 (owner: "seems good", noon; dusk fade not separately checked; opt-in CW-3a, perf not yet measured) | [shadows](visual-checks/shadows.md) | Lamp shadow day gate: noon lamps under awnings, dusk fade-in, night unchanged (`BEVYRROWIND_LAMP_DAY_GATE=1`)
 SH-29 | confirmed 2026-11-16 (owner: "seems all good"; opt-in CW-3b, perf not yet measured) | [shadows](visual-checks/shadows.md) | Point shadow face culling: no pop-in when spinning near a lamp, no seam gaps (`BEVYRROWIND_POINT_FACE_CULL=1`)
 SH-30 | confirmed 2026-11-16 (owner: "everything looks right": rain 16:30 -> dusk fade -> night moon; opt-in CW-8, perf not yet measured) | [shadows](visual-checks/shadows.md) | Sun/moon shadow gate: dusk-rain fade, ashstorm, overcast noon look, dim moon (`BEVYRROWIND_SUN_SHADOW_GATE=1`)
@@ -163,7 +159,6 @@ GI-2 | partial (2026-11-02: no artifacts seen; effect too weak to judge leaks) |
 GI-lampbody | awaiting owner | [gi](visual-checks/gi.md) | Lamp bodies don't light twice at GI hits (less hot bounce right around lamps, room fill kept) and interior ambient floor 0.1 (corners not pitch black) (`flip gi` A/B)
 PH-16 | confirmed for console kill (2026-11-05); hit deaths unseen until C6 | [physics](visual-checks/physics.md) | A killed human NPC falls and stays dead under Delirium (console `kill`); beasts and creatures keep the clip + limp ragdoll
 LT-reach | rejected 2026-11-05 (default back to 4 x) | [lights](visual-checks/lights.md) | Lamp reach follows shadow state: no light through walls, no ring or pop at pool edges, GI visible next to lamps (`flip gi` A/B; old reach `--range-unshadowed 4`)
-FF-2 | rejected (2026-10-30: all green to the horizon, L2/L3 never shown) | [rendering](visual-checks/rendering.md) | Far-field L1/L2/L3 F5 debug tint on proxies and impostors
 FF-7 | PASS 2026-11-26 evening (no difference between A and B, no holes) | [rendering](visual-checks/rendering.md) | Far impostor trees look the same with the alpha test in the prepass only: `scene impostor-depth-ab`, Tab switches A (new) / B (stock) live; no holes, missing trees or flicker (BW-2c, 2026-11-26; first run: no fault in A, same-look not judged across two launches)
 DL-5 | awaiting owner | [rendering](visual-checks/rendering.md) | Interior `--rt --off denoiser` runs without `sky_motion` validation crash
 RO-16 | 2026-11-06: ground better (fix 1, N1), moonlight OK (N3); night too lit (closer to OpenMW), Secunda not visible; fix 2, N2 unconfirmed; noon not checked | [rendering](visual-checks/rendering.md) | Terrain "veil" at grazing angles, blue-grey at night: name the console switch that lifts it (`scene ro16-terrain-veil`)
@@ -204,7 +199,6 @@ MM-1 | confirmed with follow-up (2026-11-11: flow works; look crude, text over g
 OP-1 | confirmed with follow-up (2026-11-11: works; a plain list, needs real widget art); S2b1 description pane awaiting owner | [player-ui](visual-checks/player-ui.md) | Options rows: mouse-drag sliders, checkboxes (S2a, PM-1 follow-up)
 LK-1 | owner: issues (submenus overlap) | [player-ui](visual-checks/player-ui.md) | Look pass L1: OpenMW frames on windows, boxes, framed buttons
 LK-2 | owner: issues (Continue style) | [player-ui](visual-checks/player-ui.md) | Look pass L2: title menu as OpenMW image buttons, version text
-FG-10 | known bug | [weather-sky](visual-checks/weather-sky.md) | No visible god rays at sunrise in fog (2026-11-02)
 FG-12 | confirmed 2026-11-23 (cost pending): A1-A3 per-pixel sun visibility (LSO, AS, bloom now off; earlier: AS blocky, LSO dark disc, bloom shimmering) | [weather-sky](visual-checks/weather-sky.md) | Sun glow shows through terrain (low sun behind a ridge, 2026-11-22)
 AI-11 | owner 2026-11-26: OK | [ai](visual-checks/ai.md) | perception lab: light vs dark lane, cover wall gaps, hearing stripes 4/8/14 m, scenes `level-perception*` (2026-11-25)
 AI-12 | owner 2026-11-26: OK (Suspicious steps, looks, walks back; Alerted static = expected until AI29/combat) | [ai](visual-checks/ai.md) | sneaking (Ctrl) hides you: dark lane upright vs sneak, lit lane, sprint, behind; scene `level-perception-light` (2026-11-25)
@@ -222,8 +216,17 @@ RG-1 | awaiting owner | [streaming](visual-checks/streaming.md) | Nothing pops i
 DR-5 | confirmed with follow-up (owner 2026-11-17: door in/out fine; F3 drop not read) | [streaming](visual-checks/streaming.md) | Interiors park the exterior (`set stream.interior.disable_exterior on`): door in and out unchanged, F3 entities/main ms drop indoors
 NS-3 | confirmed with follow-up (owner 2026-11-17: moonrise, per-moon glows; open: glow behind the disk, black inner circle on Masser) | [weather-sky](visual-checks/weather-sky.md) | Masser and Secunda
 SW-8 | confirmed with follow-up (owner 2026-11-17: trail fixed after the viewport fix; crouch/NPC/1P not reported; small creatures leave no trace) | [weather-sky](visual-checks/weather-sky.md) | Legs and bodies carve deep snow (depth view from below): Skaal Village `surface set snow 1`, wade, crouch, NPC passing, first person
+RO-22 | awaiting owner | [rendering](visual-checks/rendering.md) | Near/far handoff band: no gaps or doubles with GPU-culled statics, A/B `--off cpuculltag` (perf-push P3, 2026-11-12)
+CB-5 | awaiting owner | [combat](visual-checks/combat.md) | First-person melee: swings where you look, soft aim bends onto the dummy, no lock in first person (scene level-arena, 2026-11-10)
+CB-5b | awaiting owner | [combat](visual-checks/combat.md) | First-person attack look limits: the view stops ~45 deg off the body mid-swing, released at recovery; view model on and off (scene level-arena, 2026-11-10)
+PL-6 | awaiting owner (2026-10-30: hard-landing lock removed until fall damage) | [player-ui](visual-checks/player-ui.md) | Recovery delay after jumping down from a high box (2026-10-30)
+WALK-0 | awaiting owner | [player-ui](visual-checks/player-ui.md) | A/B ladder on the player's walk: speed_match, stride_warp, foot_placement, lean, side_lanes off one at a time (3.4c A0)
+FP-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | First person shows body, arms and weapon with the head hidden (2026-11-10)
+FP-1b | awaiting owner | [player-ui](visual-checks/player-ui.md) | First person: the player's shadow keeps its head under sun, lamps and a torch, raster and RT (2026-11-10)
+FP-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | First-person view model (`flip viewmodel`): weapon and arms at the body FOV, never in walls, lit like the world, no DLSS/TAA smear; shader-compile log line (2026-11-10)
+PP-4 | unblocked 2026-11-23 (menu flow v3 built, check with MF-1) | [rendering](visual-checks/rendering.md) | Graphics page: Esc > Options > Graphics in Balmora 22:00, overall + group rows live behind the menu, Custom, restart badges, saved across a restart (T5d, 2026-11-16)
 
-### Partial (9)
+### Partial (12)
 
 SH-15 | partial | [shadows](visual-checks/shadows.md) | 8 cached lamp shadows
 DR-1 | partial | [streaming](visual-checks/streaming.md) | Through a door into an interior
@@ -234,8 +237,11 @@ PH-9 | partial | [physics](visual-checks/physics.md) | knockdown and get-up
 WA-1 | partial (2026-11-12: still flat at the shore (normals scaled with displacement), bad foam, no rain or wake ripples; Phase 4) | [terrain-water](visual-checks/terrain-water.md) | Open sea, W2 FFT ocean
 IV-1 | partial | [player-ui](visual-checks/player-ui.md) | Take items and Fargoth's ring; inventory layout, hover, drop, paper doll missing
 IV-2 | confirmed with follow-up (2026-10-30: icons only on hover, E should close) | [player-ui](visual-checks/player-ui.md) | Container window: the ring barrel outside the Census office (ring), move both ways, Take all closes
+GF-1 | partial (2026-11-19 run 2: far fence visible, much darker than the rest from afar, tweak later; sky objects are RO-18) | [rendering](visual-checks/rendering.md) | Ghostfence appears complete, never late
+CB-3b | partial 2026-11-12 (held guard loop jumps; stamina refills too fast to test the break; regenerate clips) | [combat](visual-checks/combat.md) | Guard (hold right mouse / L1) in third and first person: front hits guarded (no reaction, stamina dip), back hits not, guard break at 0 stamina; body follows the view in first person (scene level-sparring, 2026-11-10)
+PL-7 | partial (owner 2026-11-11 re-test: feet on the ground OK; stop pops a leg back + hip rise, arms point back on slopes, head too tilted; locomotion rethink) | [player-ui](visual-checks/player-ui.md) | Player foot placement on slopes and stairs, K A/B (P-IK1, 2026-11-11)
 
-### Confirmed with follow-up (8)
+### Confirmed with follow-up (12)
 
 DL-3 | confirmed with follow-up | [rendering](visual-checks/rendering.md) | Ray-traced Census Office with Ray Reconstruction
 WA-2 | confirmed with follow-up | [terrain-water](visual-checks/terrain-water.md) | Shore and region optics, W3
@@ -245,56 +251,26 @@ DJ-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Dialogue actio
 PUI-SV3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Trade screen over the dialogue: Barter with Arrille, stage, haggle, accept, cancel (TR2)
 PUI-SV4 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Training list over the dialogue: top 3 skills, prices, refusals, buy +1 and 2 h pass, Back (A3)
 SV-1 | confirmed with follow-up | [player-ui](visual-checks/player-ui.md) | Quicksave / quickload; load sometimes spawns below the floor
-
-### Known bug (29)
-PL-9 | known bug (owner 2026-11-15, not diagnosed) | [player-ui](visual-checks/player-ui.md) | Player run looks sideways: the character runs on a diagonal to its travel
-RO-23 | confirmed by owner 2026-11-16 (fix smoke-2: self_lit in exposed units) | [rendering](visual-checks/rendering.md) | Carried-torch handles unnaturally bright at night (fully lit in nits at EV 7, night floor EV 3.5 = ~11x)
-
-SH-13 | known bug; owner 2026-11-15: shadow code changed since, may be stale, re-check | [shadows](visual-checks/shadows.md) | Point-light (lamp) shadows
-SH-14 | known bug; owner 2026-11-15: shadow code changed since, may be stale, re-check | [shadows](visual-checks/shadows.md) | Contact-shadow bands at object edges
-GF-1 | partial (2026-11-19 run 2: far fence visible, much darker than the rest from afar, tweak later; sky objects are RO-18) | [rendering](visual-checks/rendering.md) | Ghostfence appears complete, never late
-DL-4 | known bug | [rendering](visual-checks/rendering.md) | Rug-edge black bands under RT
-RO-18 | confirmed by owner 2026-11-26 ("all good", `ghostfence-far`; cause: released scene slots kept drawing; the 2026-11-11 precombine sighting not seen again) | [rendering](visual-checks/rendering.md) | Grass and foliage floating in the sky, swapping as a batch every ~200 m (2026-11-11)
-RO-19 | known bug; owner 2026-11-15: shadow code changed since, may be stale, re-check | [rendering](visual-checks/rendering.md) | Very short shadow flickers in Balmora (2026-11-11)
-RO-24 | confirmed by owner 2026-11-26 (no more rocks indoors; outside no regression seen; lamp shadows present, look unchanged; cost unmeasured) | [rendering](visual-checks/rendering.md) | Exterior statics drawn inside interiors (ROADMAP 1.29) + lamp shadows from scene statics
-RO-22 | awaiting owner | [rendering](visual-checks/rendering.md) | Near/far handoff band: no gaps or doubles with GPU-culled statics, A/B `--off cpuculltag` (perf-push P3, 2026-11-12)
-PH-12 | known bug | [physics](visual-checks/physics.md) | Walkable hole in the Census Office floor (again 2026-10-30)
-PH-13 | known bug | [physics](visual-checks/physics.md) | Player and NPCs drop onto the ground when a cell loads (2026-10-30)
-CB-3b | partial 2026-11-12 (held guard loop jumps; stamina refills too fast to test the break; regenerate clips) | [combat](visual-checks/combat.md) | Guard (hold right mouse / L1) in third and first person: front hits guarded (no reaction, stamina dip), back hits not, guard break at 0 stamina; body follows the view in first person (scene level-sparring, 2026-11-10)
-CB-5 | awaiting owner | [combat](visual-checks/combat.md) | First-person melee: swings where you look, soft aim bends onto the dummy, no lock in first person (scene level-arena, 2026-11-10)
-CB-5b | awaiting owner | [combat](visual-checks/combat.md) | First-person attack look limits: the view stops ~45 deg off the body mid-swing, released at recovery; view model on and off (scene level-arena, 2026-11-10)
-CB-1 | planned re-check (after anim C4) | [combat](visual-checks/combat.md) | Sword attacks on Morrowind chop/slash/thrust by stick direction, step-in to the dummy, hit on arrival, LMB x3 still chains (scene level-arena)
-PL-6 | awaiting owner (2026-10-30: hard-landing lock removed until fall damage) | [player-ui](visual-checks/player-ui.md) | Recovery delay after jumping down from a high box (2026-10-30)
-PL-7 | partial (owner 2026-11-11 re-test: feet on the ground OK; stop pops a leg back + hip rise, arms point back on slopes, head too tilted; locomotion rethink) | [player-ui](visual-checks/player-ui.md) | Player foot placement on slopes and stairs, K A/B (P-IK1, 2026-11-11)
-WALK-0 | awaiting owner | [player-ui](visual-checks/player-ui.md) | A/B ladder on the player's walk: speed_match, stride_warp, foot_placement, lean, side_lanes off one at a time (3.4c A0)
-FP-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | First person shows body, arms and weapon with the head hidden (2026-11-10)
-FP-1b | awaiting owner | [player-ui](visual-checks/player-ui.md) | First person: the player's shadow keeps its head under sun, lamps and a torch, raster and RT (2026-11-10)
-FP-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | First-person view model (`flip viewmodel`): weapon and arms at the body FOV, never in walls, lit like the world, no DLSS/TAA smear; shader-compile log line (2026-11-10)
 PP-1 | confirmed, follow-up | [rendering](visual-checks/rendering.md) | F3 perf panel (CW-17, release build): numbers refresh, bound-by matches the feel, flipping a CW switch moves them (2026-11-16)
 PP-2 | confirmed, follow-up | [rendering](visual-checks/rendering.md) | Graphics presets live: Shift+F4 cycles extremely_low..ultra in Balmora night and day, F3 follows, custom after a hand change (T5b, 2026-11-16)
-PP-3 | confirmed | [rendering](visual-checks/rendering.md) | F3 perf panel graphs (CW-17b, release, Balmora 22:00): frame-time graph coloured by bound with 8.3/11 ms lines, thread bars, full: pass/stage bars + sparklines (2026-11-16)
-PP-4 | unblocked 2026-11-23 (menu flow v3 built, check with MF-1) | [rendering](visual-checks/rendering.md) | Graphics page: Esc > Options > Graphics in Balmora 22:00, overall + group rows live behind the menu, Custom, restart badges, saved across a restart (T5d, 2026-11-16)
-PP-5 | confirmed 2026-11-17 (owner play: "very smoothly and very fast", 110 fps; every gate on by default, lamp cache off) | [rendering](visual-checks/rendering.md) | CW gates on by default: play with `--tunables tunables/cw-gates-on.toml`, F3 open, flip each gate in the console; verdict per gate (2026-11-17)
-RO-13 | known bug | [rendering](visual-checks/rendering.md) | F7 wireframe drawn away from the model (2026-10-30)
-WE-6 | known bug | [weather-sky](visual-checks/weather-sky.md) | Rain turns grainy while the camera moves (2026-10-30)
-WE-7 | known bug | [weather-sky](visual-checks/weather-sky.md) | Rain curtain stops in front of distant water (2026-10-30)
 SW-7 | confirmed with follow-up (owner 2026-11-15: night puffs good, "much better", drift with the wind liked; look rework still open) | [weather-sky](visual-checks/weather-sky.md) | Kick-up puffs (W7): Skaal Village `surface set snow 1` walk/run/sprint: white-blue powder puffs at each foot-down, bigger when running, lit like the snow (shadow, night); Ghostgate `surface set ash 1`: grey-brown puffs drift downwind; `--off kickup`
 SW-6 | confirmed with follow-up (owner 2026-11-17: ramp good); open: shin trails, ash depth, SW-6b drip lines | [weather-sky](visual-checks/weather-sky.md) | Knee-deep snow + footprints (W6a/W6b): Skaal Village `surface set snow 1`, walk: snow raised 0.45 m near the camera, easing out by ~43 m, feet sunk, prints cut to the ground with lips, no smear with DLSS; live `off trails` / `off cover`
+
+### Confirmed, entry not yet archived (6)
+
+RO-23 | confirmed by owner 2026-11-16 (fix smoke-2: self_lit in exposed units) | [rendering](visual-checks/rendering.md) | Carried-torch handles unnaturally bright at night (fully lit in nits at EV 7, night floor EV 3.5 = ~11x)
+RO-18 | confirmed by owner 2026-11-26 ("all good", `ghostfence-far`; cause: released scene slots kept drawing; the 2026-11-11 precombine sighting not seen again) | [rendering](visual-checks/rendering.md) | Grass and foliage floating in the sky, swapping as a batch every ~200 m (2026-11-11)
+RO-24 | confirmed by owner 2026-11-26 (no more rocks indoors; outside no regression seen; lamp shadows present, look unchanged; cost unmeasured) | [rendering](visual-checks/rendering.md) | Exterior statics drawn inside interiors (ROADMAP 1.29) + lamp shadows from scene statics
+PP-3 | confirmed | [rendering](visual-checks/rendering.md) | F3 perf panel graphs (CW-17b, release, Balmora 22:00): frame-time graph coloured by bound with 8.3/11 ms lines, thread bars, full: pass/stage bars + sparklines (2026-11-16)
+PP-5 | confirmed 2026-11-17 (owner play: "very smoothly and very fast", 110 fps; every gate on by default, lamp cache off) | [rendering](visual-checks/rendering.md) | CW gates on by default: play with `--tunables tunables/cw-gates-on.toml`, F3 open, flip each gate in the console; verdict per gate (2026-11-17)
 SW-5 | confirmed (owner 2026-11-17: shelter bug gone after the shelter-audit fix); ash not rechecked | [weather-sky](visual-checks/weather-sky.md) | Snow and ash cover: Ghostgate `surface set ash 1`, Skaal Village `surface set snow 1`; flat tops covered, walls/slopes bare, patchy at 0.4, none under roofs or on characters, snow glints; A/B `--off cover`
-AU-6 | known bug | [audio](visual-checks/audio.md) | Third-person listener in the character head, not the camera (2026-10-30)
-FG-8 | known bug | [weather-sky](visual-checks/weather-sky.md) | Weather fog vanishes at night (2026-10-30)
-
-### Rejected (2)
-
-SH-9 | rejected | [shadows](visual-checks/shadows.md) | Many shadowed lights indoors
-LT-3 | rejected | [lights](visual-checks/lights.md) | Point-light shadows, torch-bearers
 
 ### Inconclusive (2)
 
 SH-16 | confirmed with follow-up (2026-11-15: GTAO works, barely visible; AO only darkens indirect light, grows with GI) | [shadows](visual-checks/shadows.md) | Shadow reset A1
 SH-19 | inconclusive | [shadows](visual-checks/shadows.md) | Shadow reset B2
 
-### Deferred (23)
+### Deferred (38)
 
 DL-2 | deferred | [rendering](visual-checks/rendering.md) | Super Resolution at 1440p
 SK-2 | deferred | [weather-sky](visual-checks/weather-sky.md) | Night and moon
@@ -319,7 +295,6 @@ PH-10 | deferred | [physics](visual-checks/physics.md) | kinematic hit reactions
 PH-4 | deferred | [physics](visual-checks/physics.md) | Carry, drag and throw
 NS-2 | deferred | [weather-sky](visual-checks/weather-sky.md) | Stars fade in at dusk
 NS-4 | deferred | [weather-sky](visual-checks/weather-sky.md) | No red streaks at night
-WE-10 | fix 1 (history) failed 2026-11-06: shimmer stays, storm not over water; owner 2026-11-12: still a lot of shimmer on everything behind fog and clouds | [weather-sky](visual-checks/weather-sky.md) | Local storm seen from outside: cloud curtain and noisy border (`scene we3-ridge` + BRP region force)
 WE-9 | fog fix confirmed 2026-11-06; causes 1 (hour keys, re-seen) and 3 open | [weather-sky](visual-checks/weather-sky.md) | Forced fog and rain seem to go away at night: hour keys wrap to the same day (live force undone), fog unlit by the night ambient floor, rain drops unlit at night
 MF-1 | confirmed 2026-11-23 (owner: works fine) | [player-ui](visual-checks/player-ui.md) | Menu flow v3: one window at a time, fixed frame, footer, Advanced page
 FS-1 | confirmed 2026-11-23 (owner: works fine; per-feature costs not reported yet) | [rendering](visual-checks/rendering.md) | Features panel (Ctrl+F3): live feature switches, flip delta, quick A/B
@@ -328,10 +303,10 @@ PL-10 | confirmed 2026-11-25 (owner round 2: "slope thing is all good") | [playe
 PL-11 | PASS 2026-11-26 evening | [player-ui](visual-checks/player-ui.md) | Sneak crouches standing still, stays crouched held and after a stop (view "Seyda Neen" --hour 12, ROADMAP 2.1f, 2026-11-26)
 ANIM-1 | partial | [anim](visual-checks/anim.md) | loco2 walk/jog picks from the AN5b short list (clip-preview --browse): not answered (tool UI rejected, ANIM-6b; overlay redone AN46e, ask again after ANIM-6b); feet put on strafes (AN1d): yes 2026-11-26; no pelvis dip walk->jog: not judged (no walk input on the keyboard); jog and sprint clips "still wonky"
 ANIM-6b | awaiting owner | [anim](visual-checks/anim.md) | clip-preview --browse: three-line overlay, a large SAVED / NOT SAVED line on every verdict key, Tab details (AN46e), then G: takes side by side, N drops one, Y/M on the last two, next group opens (AN10); the old overlay was rejected 2026-11-26 ("terrible", wall of text, no sign a verdict was saved)
-ANIM-6c | FAIL 2026-11-26 evening (the mirrored pose is twisted) | [anim](visual-checks/anim.md) | clip-preview --browse: X shows the mirror image of the clip or of the group row, preview only, `[mirrored]` on line 1 and a white notice per press, gone on the next clip (AN46d); same launch as ANIM-6b
 ANIM-9 | awaiting owner | [anim](visual-checks/anim.md) | sit1 sit/stand candidates (clip-preview --browse G): sit down / stand up front and left, seated rest + fidget loops per seat family-band, old chair (AN26a); skipped 2026-11-26 (same tool as ANIM-6b), overlay redone (AN46e): ask after ANIM-6b
 ANIM-11 | PARTIAL 2026-11-26 evening (bench works; the stool and a chair pushed in at a table fail; docs/reviews/owner-sitting-2026-11-26-evening.md) | [anim](visual-checks/anim.md) | The player sits on a chair: sits down without a snap, rests on the seat, stands up clear, side entry (view Census and Excise Office; AN26c2); owner 2026-11-26: FAIL, E on "Sit" does nothing on any seat (the use reaches the default action, the sit never starts, no log line)
 ANIM-12 | planned (after AN34 + AN35) | [anim](visual-checks/anim.md) | Attacks and hit reactions on Morrowind clips: wind-up reads, strike snaps with overshoot, recovery without a pop, short flinch that frees you (scene level-sparring)
 ANIM-13 | planned (after AN36 + AN37) | [anim](visual-checks/anim.md) | Missing moves as key-pose clips: backstep, held guards (shield, 2H), kick, parry + riposte (scene level-sparring)
 ANIM-14 | awaiting owner | [anim](visual-checks/anim.md) | bed1 lying loops (clip-preview --browse G on bed1/_kimodo): asleep on the back, calm and restless, 8 takes each (AN30a); the body lies ~8 cm into the floor until the bake lift; after ANIM-9
 ANIM-4 | OK 2026-11-26 | [anim](visual-checks/anim.md) | NPCs turn chest/neck/head to you within range, let go at the side or unseen, no flip behind (view Census and Excise Office / scene anim-look, wk-balmora + F11)
+CB-1 | planned re-check (after anim C4) | [combat](visual-checks/combat.md) | Sword attacks on Morrowind chop/slash/thrust by stick direction, step-in to the dummy, hit on arrival, LMB x3 still chains (scene level-arena)

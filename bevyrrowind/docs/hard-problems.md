@@ -3,6 +3,7 @@
 Problems that several normal slices haven't cracked, or that cut across Bevy internals and many of our systems.
 They are reserved for the owner's strongest agent (it unlocked the shadow performance, ROADMAP 1.4 resets A/B).
 One problem per run. Started 2026-10-25 (scrib session); the orchestrator keeps it current.
+The bugs themselves are lines in [`docs/bugs.md`](../../docs/bugs.md) (tagged `H<n>` there); this file holds only the briefs.
 
 Each entry: symptom, what's known and tried (so the agent doesn't redo it), why it's hard, where to start, done when.
 Status: `open`, `running <session>`, `done <date>`.

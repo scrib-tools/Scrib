@@ -2117,3 +2117,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   carrying every slice of a system, a Ralph loop (tools/loop/) for long unattended lanes, research agents for reading.
   Hand-off at ~240k (measured: $1.40 orientation per fresh session, 215 loop sessions; was ~200k). Ralph sessions
   carry on across passes to 240k (local patch). Supersedes the 2026-10 small-agent rules kept in memory.
+- 2026-11-29 (owner): one bug list, `docs/bugs.md`: every known bug, failed check, flaky test and tool bug is one BG line
+  there, by system; the ROADMAP holds no bug lines (a fix pass gets one line naming BG IDs) and visual-checks only checks
+  awaiting the owner. Supersedes CONTRIBUTING rule 7's "ROADMAP or visual-checks".

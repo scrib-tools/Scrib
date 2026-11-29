@@ -1,0 +1,146 @@
+# Bugs
+
+**The one list of known bugs** (owner 2026-11-29): regressions, broken behaviour, failed or rejected owner checks,
+flaky tests and tool bugs, for both parts. Nothing else holds bug lines: the ROADMAP holds features and planned fix
+passes, `bevyrrowind/docs/visual-checks.md` holds checks awaiting the owner's eyes, `bevyrrowind/docs/hard-problems.md`
+holds briefs for the hardest ones (tagged `H<n>` here).
+
+## Rules
+
+- **One line per bug:** `BG-<n> | status | what (who saw it, when, exe or scene) | evidence (visual-check entry, log,
+  path:line, ledger) | old IDs`. Keep it under ~400 bytes; detail goes in the visual-check entry, ledger or spec.
+- **Status:** `open` (not diagnosed), `diagnosed` (cause known, say it), `fixing (<session>)`, `fix built, awaiting
+  owner (<check ID>)`, `stale?` (code changed since, re-check before work).
+- **New bug:** next free number (the highest `BG-` here or in the archive, +1), in its system's section (section names =
+  `docs/SYSTEMS.md` rows). Diagnose before fixing (CONTRIBUTING "How we decide" 5).
+- **Fixed and confirmed** (or a headless-only fix that is verified): move the line to
+  [`archive/bugs-fixed.md`](archive/bugs-fixed.md) with the date and commit. A failed check becomes a bug line here;
+  its entry in `bevyrrowind/docs/visual-checks/<system>.md` stays as the repro.
+- **A fix pass** for several bugs gets one ROADMAP line that names the BG IDs (e.g. ROADMAP 3.3, the physics pass).
+- Old IDs (`ROADMAP 1.36`, `SH-13`, owner-bugs `#15`) stay in the line so a grep for them lands here. The lines as they
+  were before this file: [`archive/bugs-sources-2026-11-29.md`](archive/bugs-sources-2026-11-29.md).
+
+## Shadows
+
+Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
+
+- BG-1 | open | Owner 2026-11-29: "still a big bug with shadows", not to fix now; details to come from the owner (may be BG-2 or BG-3). | - | -
+- BG-2 | open | Sun shadows shimmer as the sun moves (owner 2026-11-26, exe 1c699df9, Seyda Neen hour 12). | - | ROADMAP 1.32
+- BG-3 | open | Shadows not updating properly and many lamp shadows very blocky (low resolution) (owner 2026-11-27, exe 5b29ccaa, Seyda Neen, Arrille's Tradehouse interior). | - | ROADMAP 1.36, owner-bugs #15
+- BG-4 | open | Night, Balmora: lamp shadows on some buildings appear only within ~10 m and fade in (owner 2026-11-16; likely the 8-map High budget, not verified). | visual-checks/shadows.md SH-27 | SH-27
+- BG-5 | stale? | Point-light (lamp) shadows (owner 2026-11-15: shadow code changed since, re-check). | visual-checks/shadows.md SH-13 | SH-13, H2
+- BG-6 | stale? | Contact-shadow bands at object edges (re-check). | visual-checks/shadows.md SH-14 | SH-14
+- BG-7 | stale? | Very short shadow flickers in Balmora (2026-11-11; re-check). | visual-checks/rendering.md RO-19 | RO-19
+- BG-8 | stale? | Exterior fps halves after leaving the Census office, not the GI (2026-11-02; re-check). | visual-checks/shadows.md SH-22 | SH-22
+- BG-9 | open | Many shadowed lights indoors: rejected. | visual-checks/shadows.md SH-9 | SH-9
+- BG-10 | open | Point-light shadows, torch-bearers: rejected (2026-11-01 audit: player and torch lights on layer 0, lamps on the worldspace layer). | visual-checks/lights.md LT-3; `research/shadows/2026-11-01-audit.md` | LT-3
+- BG-11 | diagnosed | Equal-importance lamps can swap shadows: ties broken by query order (`shadow_budget.rs:383` breaks ties by "holds a slot", not entity, against `lamp_cache.rs:800`) (logged 2026-11-23, feature-toggles). | - | ROADMAP 1.12
+- BG-12 | fix parked | Choppy character shadows: fix in `superfargoth/vendor/parked/` (edits vendored Bevy, full rebuild), apply when no lane builds. | visual-checks/shadows.md SH-20; hard-problems "Not for the strong agent" | SH-20
+
+## Sky, lighting, DLSS, AO
+
+- BG-13 | open | Rug-edge black bands under RT. | visual-checks/rendering.md DL-4 | DL-4
+- BG-14 | open | Far-field L1/L2/L3 F5 tint: rejected, all green to the horizon, L2/L3 never selected (2026-10-30). | visual-checks/rendering.md FF-2; hard-problems second tier | FF-2
+- BG-15 | open | F7 wireframe drawn away from the model (2026-10-30). | visual-checks/rendering.md RO-13 | RO-13
+
+## Weather: clouds, fog, wind, precipitation
+
+- BG-16 | open | No fog at distance on the Ghostfence, a sail and ground foliage; the rest is fogged (owner 2026-11-26, exe 1c699df9). | scenes `ghostfence-far`, Seyda Neen; `%TEMP%/bw-owner-2026-11-26-1955`, `-2011` | ROADMAP 1.31
+- BG-17 | open | Weather fog vanishes at night (2026-10-30). | visual-checks/weather-sky.md FG-8 | FG-8
+- BG-18 | open | World very dark under a passing cloud shadow and in rain (owner 2026-11-24; exposure or overcast fill). | visual-checks/weather-sky.md WE-17 | WE-17
+- BG-19 | open | Local storm from outside: shimmer on everything behind fog and clouds, storm not over water (fix 1 failed 2026-11-06; owner 2026-11-12). | visual-checks/weather-sky.md WE-10 | WE-10
+- BG-20 | open | Rain turns grainy while the camera moves (2026-10-30). | visual-checks/weather-sky.md WE-6 | WE-6
+- BG-21 | open | Rain curtain stops in front of distant water (2026-10-30). | visual-checks/weather-sky.md WE-7 | WE-7
+- BG-22 | open | No visible god rays at sunrise in fog (2026-11-02). | visual-checks/weather-sky.md FG-10 | FG-10
+- BG-23 | open | Not sure foliage moves in the wind; it should (owner 2026-11-27). Check first whether wind animation exists (groundcover, trees). | - | owner-bugs #16
+
+## Water
+
+- BG-24 | open | Surf failed: no surf at Seyda Neen, foam painted and wrong scale, no wet sand (2026-11-17). | visual-checks/terrain-water.md WA-9 | WA-9
+- BG-25 | open | Generated rivers rejected as a whole: hard cut, z-fighting, constant width, floating, no groove, no flow (owner 2026-11-26 evening). Fix = the parked rivers refactor (ROADMAP Phase 4 World generation). | visual-checks/terrain-water.md WA-13; `docs/reviews/owner-sitting-2026-11-26-evening.md` | WA-13
+
+## Swimming
+
+Buoyancy loop (`wt/buoyancy`), spec `swimming.md`.
+
+- BG-26 | open | No diving: can't swim down (owner 2026-11-27). | ROADMAP 3.6; `mw_environment_bevy/src/swim.rs` | owner-bugs #4
+- BG-27 | open | No swimming animation plays (owner 2026-11-26 evening, WA-16). | visual-checks/terrain-water.md WA-16 | owner-bugs #5
+
+## Physics, ragdolls, cloth
+
+The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-plan.md`) is on BG-28 to BG-31.
+
+- BG-28 | fixing (physics-pass) | The player walks through NPCs (owner 2026-11-26, exe 1c699df9, Seyda Neen hour 12). Code: `sf_action_bevy` `block_actors` separates `ActionBody` bodies only; walkers are `sf_controller_bevy::Mover`s, not in the world casts. | `%TEMP%/bw-owner-2026-11-26-2011/last.log` | ROADMAP 2.1d
+- BG-29 | fixing (physics-pass) | Props jump on room entry (diagnosed 2026-11-28: fix plan slice 12, S1-b). | physics-fix-plan.md | ROADMAP 3.3
+- BG-30 | fixing (physics-pass) | Held object vs the player capsule (PH-H). | physics-fix-plan.md | ROADMAP 3.3
+- BG-31 | fixing (physics-pass) | Holes in the world still seen (owner 2026-11-29), incl. the walkable hole in the Census Office floor (again 2026-10-30). | visual-checks/physics.md PH-12, PH-11 | PH-12, ROADMAP 3.3
+- BG-32 | open | Player and NPCs drop onto the ground when a cell loads (2026-10-30). | visual-checks/physics.md PH-13 | PH-13
+- BG-33 | open | Fix plan leftovers (2026-10-26): drag slow-down only on the free camera (`carry_feedback`); arrival spot over a hole loops with a warning; fade `gate_max` 1.5 s may show the frozen body; overlap deeper than step_up (0.45 m) not recovered; doorless link ends ignore `PlayerMode.paused`. | physics-fix-plan.md "Status" | -
+- BG-34 | open | Per-worldspace physics worlds may never be freed (`sf_physics world.rs:979`). | ROADMAP 1.1 | -
+- BG-35 | open | Delirium: crouch-landing slide; player/dummy takeover hold (logged 2026-11-19). | ROADMAP 3.2b | -
+- BG-36 | open | Failing tests `sf_ragdoll` `tests::limp_drop` + `settles_on_stairs` (first seen 2026-11-23). | - | ROADMAP 1.12
+
+## Locomotion, action, controller
+
+- BG-37 | open | Arms extend sideways whenever the character brushes past a wall; should only brace when glued to a wall for long or before an impact (owner 2026-11-27). | ROADMAP 3.1 (AL-11) | owner-bugs #3
+- BG-38 | open | Player run looks sideways: runs on a diagonal to its travel (owner 2026-11-15); many generated takes don't go straight either (owner 2026-11-26). | visual-checks/player-ui.md PL-9 | PL-9
+
+## Animation
+
+- BG-39 | open | Clip browser mirror preview (X): the mirrored pose is twisted, limbs wrong (owner 2026-11-26 evening). AN46d mirror maths or the retarget of a mirrored take. | visual-checks/anim.md ANIM-6c | ANIM-6c
+- BG-40 | open | The player sits on a bench but fails on the stool and on a chair pushed in at a table (owner 2026-11-26 evening). | visual-checks/anim.md ANIM-11 | ANIM-11
+
+## Interaction, smart objects
+
+- BG-41 | open | Snuff is never offered: E is "Take" on carryable candles and lanterns (Arrille's Tradehouse), so IN-19 is untestable. | visual-checks/interaction.md IN-19 | owner-bugs #7
+- BG-42 | open | `Delete` breaks nothing on the dock crates: no CONT in the breakables table (`breakables: 64 records (Pottery 31, Glass 30)`, `dev break: the focused placement is not breakable`). | visual-checks/interaction.md IN-38 | owner-bugs #8
+- BG-43 | open | Quick actions on objects (take, interact, ...) need a proper design (owner 2026-11-27). | interaction lane prompt/verbs | owner-bugs #6
+- BG-44 | open | The navmesh bake skips `ACTI` obstacles (`mw_bake/src/nav.rs:138`), left from the ACTI fix (2.1c). | - | ROADMAP 2.1c
+
+## UI, screens, CSS theme
+
+- BG-45 | open | Inventory not finished ("absolutely terrible"): many actions missing (drop items on the ground, etc.) (owner 2026-11-27). | ROADMAP 2.2 (`sf_rpg_ui`) | owner-bugs #9
+- BG-46 | open | Message boxes show no mouse cursor; everything must be gamepad compatible (owner 2026-11-27). | ROADMAP 2.1b, 2.2 | owner-bugs #10
+
+## RPG, dialogue, quests
+
+- BG-47 | open | A hovered dialogue keyword stays highlighted after the mouse moves away (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #11
+- BG-48 | open | Some keywords have different colours but can't be clicked (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #12
+- BG-49 | open | The NPC or the player can walk away during a dialogue and the window stays open (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #13
+- BG-50 | open | Flaky test `mw_rpg_bevy` `training_raises_the_skill` (`service_list_screen.rs:728`, (21,21) vs (20,21)): failed once, passed on rerun (2026-11-24, groundcover session). | `.sessions/groundcover.md` | -
+
+## Audio
+
+- BG-51 | open | Third-person listener sits in the character's head, not the camera (2026-10-30). | visual-checks/audio.md AU-6 | AU-6
+
+## Coordinates, streaming, world
+
+- BG-52 | open | Door travel held 10 s at black: the reveal gate waits on pending pipelines (455 into Karlirah's house, 12 into Arrille's, 17 Census office) (owner 2026-11-26). Fix belongs to 1.5b W4b3/W5/W6 + a startup shader compile step and an on-disk pipeline cache. | `%TEMP%/bw-owner-2026-11-26-2011`, `-2003` | ROADMAP 1.30
+- BG-53 | open | Streaming Upload budget multiply-charges a multi-frame stage (latent, not live; `sf_world_bevy/src/stream.rs:814`); fix when any stage first spans frames. | `superfargoth/docs/DECISIONS.md:1725` | ROADMAP 1.19
+- BG-54 | open | Flaky test `sf_world_bevy` `tests::reload_resident_respawns_cells_from_the_loaded_overlay` (`tests.rs:398`): order- or timing-dependent under the full parallel run (2 of 3 on 2026-11-15, CI 45799749773, 1c699df9); also `park_tests::the_street_parks_while_inside_and_comes_back_whole` once (2026-11-24). | - | ROADMAP 1.21, 1.12
+
+## World generation
+
+- BG-56 | open | The 10x generated world takes ~4 min from launch to first frame, every launch (owner 2026-11-27). Time each `world:` load step headless, cache the slow ones. | - | owner-bugs #2
+- BG-57 | open | Generated world (x10hs-b2w-e2): many mushrooms float: trunk fungi placed as ground flora. | visual-checks/worldgen.md WG-E2 | owner-bugs #17
+- BG-58 | open | Generated world: no groundcover or grass (not wired on `world:` arms). | groundcover lane | owner-bugs #18
+- BG-59 | open | Generated world rocks very sparse; measure density and its causes first. | visual-checks/worldgen.md WG-E3 | owner-bugs #19
+- BG-60 | open | Some generated-world trees have no foliage (owner: likely the assets). | visual-checks/worldgen.md WG-E2 | owner-bugs #20
+- BG-61 | open | `worldgen-roads` never reads the stamps (routes on generated ground under kept towns); `worldgen-water` carves under stamps (`scrib-worldgen/crates/water/src/run.rs:249-261`; water fixed by WG-W1b, roads need a row); tool recipes are game data in the tool repo; 4 m road meets a ~2 m lane at the S-2c join. | ROADMAP World generation | -
+- BG-62 | stale? | Scatter v1 bugs (2026-11-26): runs at every world load, no rocks under 14 m, water excluded by sea level only. Scatter v1 was deleted 2026-11-27 (E2i, `dead/scatter-v1`): re-check on scatter v2. | WG-E2j, WG-E3, WG-E2g | -
+- BG-63 | open | Interior water levels are not in the WaterWorld (render-only pools, `mw_environment_bevy/src/water.rs:150-157`, `:278`), so the swimmer scaffold (`mw_walkers_bevy/src/walkers.rs:444`) can't go; not queued until the owner picks it. | - | -
+- BG-64 | open | Eroded scarps: near faces get a jagged sawtooth (owner 2026-11-22). | visual-checks/worldgen.md LF-2b | LF-2b
+- BG-65 | open | Sharp terrain stack: LOD-change bug (owner 2026-11-22). | visual-checks/worldgen.md WG-SHARP | WG-SHARP
+
+## Diagnostics, perf, gates
+
+- BG-66 | open | Performance took a massive hit (owner 2026-11-27, "to be confirmed"). Confirm with one `perf suite` run against the last ledger numbers, then an optimization pass (ROADMAP 1.22, 1.25). | `docs/ledger/perf.md` | owner-bugs #1
+
+## Bake
+
+- BG-67 | open | A bake whose nav tiles are all cache hits still spends 390 s in the nav step (humanoid: 110885 tiles, 1 built) (2026-11-26, exe 1c699df9). | `bake.log` / `bake2.log` (meta-7) | ROADMAP 1.34
+- BG-68 | open | One bake failure `nav.tiles(0/0/86/-93/@exterior)`: "bake store I/O: Access is denied (os error 5)"; the rerun passed (same bake). | - | ROADMAP 1.35
+
+## Tools
+
+- BG-69 | open | `bevyrrowind/tools/owner_launch.sh` has no cross-session lock: two sessions launching in the same minute both pass the "no game window" check, share one `%TEMP%\bw-owner-<minute>` folder and open two scenes (2026-11-22). Fix: a lock file held from the check to the window's start. | - | ROADMAP 0.6

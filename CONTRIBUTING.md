@@ -37,7 +37,7 @@ Read in this order, and only what your task needs:
    system works *now* (with `path:line`), `bevy/` how Bevy 0.20 works (from its source; models don't know 0.20
    well, so don't guess), `industry/` what UE5, Cyberpunk, RDR2 and Decima do.
 2. **The ledger:** before proposing any change, grep `docs/ledger/<system>.md` for what was already tried and
-   measured.
+   measured. Known bugs: your system's section of `docs/bugs.md`.
 3. **`docs/SYSTEMS.md`:** your system's row gives its wiki page and ledger, spec sections, crates, ROADMAP and
    visual-check IDs. Read specs by section (`grep -n "^#" <spec>`, then that heading's lines).
 4. **`bevyrrowind/docs/ROADMAP.md`:** the current phase and owner decisions (grep your task's ID). Work comes
@@ -85,8 +85,9 @@ Read in this order, and only what your task needs:
 6. **Finish before starting.** Drive started tasks (`[~]`) to verified and committed before opening new
    systems. Ask the owner (open an issue) before starting a new system or lane.
 7. **Roadmap over polish; log bugs, don't chase them.** The next roadmap task beats tuning what exists.
-   Regressions, leftovers and bugs found along the way go in the ROADMAP or visual-checks with whatever
-   evidence you have, unless they block your task; the owner picks what gets fixed next.
+   Regressions, leftovers, failed checks and bugs found along the way get a line in **`docs/bugs.md`**, the one bug
+   list (owner 2026-11-29; never the ROADMAP or visual-checks), with whatever evidence you have, unless they block
+   your task; the owner picks what gets fixed next.
 
 ## Design constraints
 
