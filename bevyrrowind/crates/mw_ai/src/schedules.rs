@@ -10,8 +10,9 @@
 //!   framework's [`ScheduleRules`] from it. Anchors: [`ANCHOR_POST`] = the placement (a `Stay` there takes the
 //!   record wander distance, capped by the window's radius, so a day wanders as vanilla); [`ANCHOR_BED`] = the
 //!   lowest placement of a bed (`mw_interaction::classify` gives [`Kind::Bed`]) whose owner is the NPC, in the
-//!   NPC's own cell or an interior of its town ([`town_of`]). Vetoed first: [`quest_veto`] (essential, scripted,
-//!   guard, travel). An NPC with no rule whose anchors resolve keeps its vanilla packages (no owned bed: nobody
+//!   NPC's own cell or an interior of its town ([`town_of`]). Vetoed first ([`QuestSafety::veto`], `MA8c`):
+//!   [`quest_veto`] (essential, scripted, guard, travel), then NPCs scripts address by position and NPCs with
+//!   own-cell dialogue; [`ScheduleIndex::report`] counts it all per pattern. An NPC with no rule whose anchors resolve keeps its vanilla packages (no owned bed: nobody
 //!   is sent to sleep on a floor).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -24,7 +25,7 @@ use sf_ai::{ActorKey, PlaceRef, ResolvedSchedule, ScheduleDef, ScheduleRules, Wi
 use sf_calendar::CalendarView;
 use sf_records::{RecordDb, RecordError, RecordId, SourceId};
 use sf_world::{Location, PlacementId, WorldspaceId};
-use tes3::esp::{Activator, Cell, Container, Npc, Static};
+use tes3::esp::{Activator, Cell, Container, DialogueInfo, Npc, Script, Static};
 
 use crate::ambient::{NoShelter, quest_veto};
 use crate::wander::Wander;
@@ -107,15 +108,154 @@ struct Bed {
     at: Location,
 }
 
+/// Why a picked NPC keeps its vanilla packages (quest safety, checked in this order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ScheduleVeto {
+    /// [`quest_veto`]: essential, scripted, guard, travel service.
+    Quest(NoShelter),
+    /// A script or a dialogue result moves it or measures its distance ([`QuestSafety`]).
+    AddressedByScript,
+    /// A dialogue response of its own is filtered on the cell it stands in.
+    CellDialogue,
+}
+
+/// The NPCs scripts and dialogue tie to a place, by lowercase id (`MA8c`).
+///
+/// - **Addressed by position**: in any `SCPT` text or `INFO` result script (comments after `;` dropped),
+///   `<id>->` followed by one of [`POSITION_FUNCTIONS`], or the id as `GetDistance`'s argument
+///   (`<x>->GetDistance <id>`, quoted or not).
+/// - **Own-cell dialogue**: an `INFO` whose speaker is the NPC and whose cell filter is set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QuestSafety {
+    pub addressed: HashSet<String>,
+    pub cell_dialogue: HashSet<String>,
+}
+
+/// Script functions that move an actor or set where its AI goes (lowercase).
+pub const POSITION_FUNCTIONS: &[&str] =
+    &["position", "positioncell", "aitravel", "aiescort", "aiescortcell", "aifollow", "aifollowcell", "moveworld", "setpos"];
+
+impl QuestSafety {
+    #[must_use]
+    pub fn build(db: &RecordDb) -> Self {
+        let mut out = Self::default();
+        for (_, script) in db.iter::<Script>() {
+            out.addressed.extend(addressed_in(&script.text));
+        }
+        for (_, info) in db.iter::<DialogueInfo>() {
+            out.addressed.extend(addressed_in(&info.script_text));
+            let speaker = info.speaker_id.trim();
+            if !speaker.is_empty() && !info.speaker_cell.trim().is_empty() {
+                out.cell_dialogue.insert(speaker.to_ascii_lowercase());
+            }
+        }
+        out
+    }
+
+    /// Why `npc` is barred, after [`quest_veto`].
+    #[must_use]
+    pub fn veto(&self, npc: &Npc) -> Option<ScheduleVeto> {
+        if let Some(why) = quest_veto(npc) {
+            return Some(ScheduleVeto::Quest(why));
+        }
+        let id = npc.id.to_ascii_lowercase();
+        if self.addressed.contains(&id) {
+            return Some(ScheduleVeto::AddressedByScript);
+        }
+        self.cell_dialogue.contains(&id).then_some(ScheduleVeto::CellDialogue)
+    }
+}
+
+/// The ids `text` addresses by position ([`QuestSafety`]), lowercase, in the order found.
+pub fn addressed_in(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = strip_comment(line).to_ascii_lowercase();
+        let mut rest = line.as_str();
+        while let Some(at) = rest.find("->") {
+            let (before, after) = (&rest[..at], &rest[at + 2..]);
+            if POSITION_FUNCTIONS.contains(&word(after.trim_start()).0)
+                && let Some(id) = last_id(before)
+            {
+                out.push(id.to_owned());
+            }
+            rest = after;
+        }
+        // `GetDistance <id>`, on its own or after `<x>->`.
+        let mut from = 0;
+        while let Some(at) = line[from..].find(GET_DISTANCE).map(|i| from + i) {
+            from = at + GET_DISTANCE.len();
+            let whole = !line[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                && !line[from..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+            if whole && let Some(id) = first_id(&line[from..]) {
+                out.push(id.to_owned());
+            }
+        }
+    }
+    out
+}
+
+const GET_DISTANCE: &str = "getdistance";
+
+/// `line` up to a `;` outside quotes.
+fn strip_comment(line: &str) -> &str {
+    let mut quoted = false;
+    for (i, c) in line.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            ';' if !quoted => return &line[..i],
+            _ => {}
+        }
+    }
+    line
+}
+
+/// The leading identifier word of `s` (ASCII alphanumerics and `_`) and what follows it.
+fn word(s: &str) -> (&str, &str) {
+    let end = s.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(s.len());
+    s.split_at(end)
+}
+
+/// The id right before `->`: a quoted string, or the last whitespace-delimited token.
+fn last_id(before: &str) -> Option<&str> {
+    let s = before.trim_end();
+    let id = if let Some(s) = s.strip_suffix('"') {
+        &s[s.rfind('"')? + 1..]
+    } else {
+        s.rsplit(|c: char| c.is_whitespace() || c == ',' || c == '(').next()?
+    };
+    Some(id.trim()).filter(|id| !id.is_empty())
+}
+
+/// The first argument in `tail`: a quoted string or a token, after spaces and commas.
+fn first_id(tail: &str) -> Option<&str> {
+    let s = tail.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+    let id = if let Some(s) = s.strip_prefix('"') {
+        &s[..s.find('"')?]
+    } else {
+        s.split(|c: char| c.is_whitespace() || c == ',' || c == ')').next()?
+    };
+    Some(id.trim()).filter(|id| !id.is_empty())
+}
+
+/// One pattern's outcome over the placed NPCs its rules picked (the validator report).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PatternReport {
+    /// NPCs running it.
+    pub resolved: usize,
+    /// NPCs its first picking rule would have taken, kept vanilla by quest safety.
+    pub vetoed: BTreeMap<ScheduleVeto, usize>,
+    /// NPCs its first picking rule took whose anchors resolved under no rule (the builtin patterns: no owned bed).
+    pub no_bed: usize,
+}
+
 /// Every placed NPC's schedule under the rules, resolved once at load (module docs).
 #[derive(Clone, Debug, Default)]
 pub struct ScheduleIndex {
     /// By actor key (the NPC's placement id).
     pub schedules: BTreeMap<ActorKey, ResolvedSchedule>,
-    /// Placed NPCs [`quest_veto`] kept on their vanilla packages, by reason.
-    pub vetoed: BTreeMap<NoShelter, usize>,
-    /// Placed NPCs some rule picked but whose anchors resolved for none (no owned bed).
-    pub unanchored: usize,
+    /// By schedule id.
+    pub report: BTreeMap<RecordId, PatternReport>,
     /// Rules left out: their schedule is missing or fails its calendar checks.
     pub bad_rules: Vec<(RecordId, String)>,
 }
@@ -124,6 +264,12 @@ impl ScheduleIndex {
     /// Over every cell's references (deleted ones skipped), rules by [`ordered_rules`].
     #[must_use]
     pub fn build(db: &RecordDb, cal: &CalendarView) -> Self {
+        Self::build_with(db, cal, &QuestSafety::build(db))
+    }
+
+    /// [`Self::build`] with the script and dialogue facts already gathered.
+    #[must_use]
+    pub fn build_with(db: &RecordDb, cal: &CalendarView, safety: &QuestSafety) -> Self {
         let mut out = Self::default();
         let rules = out.valid_rules(db, cal);
         let beds = owned_beds(db);
@@ -134,8 +280,11 @@ impl ScheduleIndex {
                     continue;
                 }
                 let Some(npc) = db.get::<Npc>(&RecordId::new(&reference.id)) else { continue };
-                if let Some(why) = quest_veto(npc) {
-                    *out.vetoed.entry(why).or_default() += 1;
+                let mut candidates = rules.iter().filter(|(rule, _)| rule.who.picks(npc, cell)).peekable();
+                let Some((first, _)) = candidates.peek() else { continue };
+                let first = first.schedule.clone();
+                if let Some(why) = safety.veto(npc) {
+                    *out.report.entry(first).or_default().vetoed.entry(why).or_default() += 1;
                     continue;
                 }
                 let post = Location::new(worldspace_of(cell), world_pos(reference.translation));
@@ -151,22 +300,38 @@ impl ScheduleIndex {
                     PlaceRef::Anchor(_) => None,
                     PlaceRef::At(at) => Some(at.clone()),
                 };
-                let mut candidates = rules.iter().filter(|(rule, _)| rule.who.picks(npc, cell)).peekable();
-                let picked = candidates.peek().is_some();
                 let found = candidates.find_map(|(rule, def)| {
                     let sched = sf_ai::schedule::resolve(rule.schedule.clone(), def, cal, place).ok().flatten()?;
                     Some(with_post_radius(sched, def, Wander::of_npc(npc).map_or(0.0, |w| w.distance)))
                 });
                 match found {
                     Some(sched) => {
+                        out.report.entry(sched.id.clone()).or_default().resolved += 1;
                         let file = &db.source(SourceId(source)).name;
                         out.schedules.insert(ActorKey(placement_id(file, refr_index).0), sched);
                     }
-                    None => out.unanchored += usize::from(picked),
+                    None => out.report.entry(first).or_default().no_bed += 1,
                 }
             }
         }
         out
+    }
+
+    /// One line per pattern (`"mw.shop: 12 resolved, 30 no bed, vetoed 9 (Quest(Scripted) 7, CellDialogue 2)"`),
+    /// then one per bad rule: the load log and the validator report.
+    #[must_use]
+    pub fn report_lines(&self) -> Vec<String> {
+        let mut lines: Vec<String> = self
+            .report
+            .iter()
+            .map(|(id, r)| {
+                let vetoed: usize = r.vetoed.values().sum();
+                let reasons: Vec<String> = r.vetoed.iter().map(|(why, n)| format!("{why:?} {n}")).collect();
+                format!("{id}: {} resolved, {} no bed, vetoed {vetoed} ({})", r.resolved, r.no_bed, reasons.join(", "))
+            })
+            .collect();
+        lines.extend(self.bad_rules.iter().map(|(id, why)| format!("rule {id} left out: {why}")));
+        lines
     }
 
     /// The rules in order whose schedule exists and passes its calendar checks; the others go to

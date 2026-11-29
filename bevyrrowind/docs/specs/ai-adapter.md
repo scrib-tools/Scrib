@@ -422,6 +422,16 @@ min(window cap, record wander m); bed = lowest owned bed placement (owner case-i
 `mw_interaction::classify` over STAT/ACTI/CONT) in the NPC's cell or its town's interiors (`town_of`). Counts `vetoed`
 by reason, `unanchored` (picked, no anchors), `bad_rules` (missing or invalid schedule). `MorrowindSchedules` answers
 `schedule_of` from it. Tests `mw_ai` `tests_schedules` (2).
+**As built (MA8c):** `QuestSafety::build(db)`: ids addressed by position in every `SCPT` text **and `INFO` result
+script** (comments outside quotes dropped; `<id>->` + `Position`, `PositionCell`, `AITravel`, `AIEscort[Cell]`,
+`AIFollow[Cell]`, `MoveWorld`, `SetPos`; `GetDistance <id>` with or without a caller) and speakers of a cell-filtered
+`INFO`; `ScheduleVeto` = `Quest(NoShelter)` | `AddressedByScript` | `CellDialogue`. `ScheduleIndex::report`: per
+pattern of the first picking rule, resolved / vetoed by reason / no bed; `report_lines()` for the log. Real install
+(Morrowind.esm): shop 122 resolved, 387 no bed, 116 vetoed; commoner 30 / 229 / 207 (86 guards); **tavern 0**: all 20
+publicans carry their tavern's room-rental script (`Pub_*`: the BEDS topic sets its `rent`, its cleanup needs the
+publican in the tavern's cell), so they stay vanilla and **taverns never close** (as Skyrim's innkeepers
+[UESP-SkyStores]); the pattern serves mods' unscripted publicans. Balmora: 7 shopkeepers (Clagius Clanler, Dorisa
+Darvel, Todwendy, Meldor, Milie Hastien, Ra'Virr, Thorek), 2 commoners; guards scheduled 0.
 
 Sources (read 2026-11-29 as search summaries, U): [UESP-Time] https://en.uesp.net/wiki/Morrowind:Time ;
 [UESP-SkyStores] https://en.uesp.net/wiki/Skyrim:Stores ; [UESP-LC] https://en.uesp.net/wiki/Morrowind_Mod:Living_Cities ;

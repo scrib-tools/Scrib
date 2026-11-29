@@ -7,12 +7,14 @@ use sf_calendar::{Calendar, CalendarView};
 use sf_records::{RecordDb, RecordId, SourceId};
 use sf_world::Location;
 use tes3::esp::{
-    AiPackage, AiWanderPackage, Cell, CellData, CellFlags, Npc, NpcFlags, Reference, ServiceFlags, Static,
+    AiPackage, AiWanderPackage, Cell, CellData, CellFlags, DialogueInfo, Npc, NpcFlags, Reference, Script, ServiceFlags,
+    Static,
 };
 
 use crate::ambient::NoShelter;
 use crate::schedules::{
-    ANCHOR_BED, ANCHOR_POST, MorrowindSchedules, ScheduleIndex, ScheduleRule, Who, register_schedule_kinds, town_of,
+    ANCHOR_BED, ANCHOR_POST, MorrowindSchedules, PatternReport, ScheduleIndex, ScheduleRule, ScheduleVeto, Who,
+    addressed_in, register_schedule_kinds, town_of,
 };
 
 const FILE: &str = "Fixture.esm";
@@ -109,6 +111,7 @@ fn shape(rules: &MorrowindSchedules, actor: ActorKey) -> Option<(String, Locatio
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one fixture town and its exact answers")]
 fn rules_pick_in_order_and_anchor_on_the_post_and_an_owned_bed() {
     let mut f = Fixture::new();
     let barter = ServiceFlags::BARTERS_WEAPONS;
@@ -125,7 +128,15 @@ fn rules_pick_in_order_and_anchor_on_the_post_and_an_owned_bed() {
         Npc { npc_flags: NpcFlags::ESSENTIAL, ..npc("essential", "Commoner", none, WANDER_UNITS) },
         Npc { script: "questscript".into(), ..npc("scripted", "Trader", barter, 0) },
         Npc { script: "NoLore".into(), ..npc("lorefree", "Commoner", none, WANDER_UNITS) },
+        npc("moved", "Commoner", none, WANDER_UNITS),
+        npc("talker", "Commoner", none, WANDER_UNITS),
     ]);
+    // Another NPC's quest script sends `moved` away; `talker` says something only in Balmora.
+    f.define("questscript", Script { id: "questscript".into(), text: "begin questscript\n\"Moved\"->AITravel 1 2 3\nend".into(), ..Script::default() });
+    let info = DialogueInfo { id: "1".into(), speaker_id: "Talker".into(), speaker_cell: "Balmora".into(), ..DialogueInfo::default() };
+    f.define("topic|1", info);
+    // A response filtered on its cell but spoken by anyone bars nobody.
+    f.define("topic|2", DialogueInfo { id: "2".into(), speaker_cell: "Balmora".into(), ..DialogueInfo::default() });
     let p = |x: f32| [x, 0.0, 0.0];
     f.cell("Balmora", false, vec![
         reference(1, "commoner", None, p(100.0)),
@@ -133,6 +144,8 @@ fn rules_pick_in_order_and_anchor_on_the_post_and_an_owned_bed() {
         reference(3, "guard", None, p(300.0)),
         reference(4, "essential", None, p(400.0)),
         reference(5, "lorefree", None, p(500.0)),
+        reference(7, "moved", None, p(700.0)),
+        reference(8, "talker", None, p(800.0)),
         // A deleted placement is nobody.
         Reference { deleted: Some(true), ..reference(6, "commoner", None, p(600.0)) },
     ]);
@@ -193,10 +206,67 @@ fn rules_pick_in_order_and_anchor_on_the_post_and_an_owned_bed() {
     for refr in [3, 4, 6, 16] {
         assert!(rules.schedule_of(key(refr)).is_none(), "vetoed or deleted: {refr}");
     }
+    for refr in [7, 8] {
+        assert!(rules.schedule_of(key(refr)).is_none(), "moved by a script or talks by its cell: {refr}");
+    }
     assert_eq!(index.schedules.len(), 5);
-    assert_eq!(index.unanchored, 2, "the homeless and the stranger were picked, the indoor wanderer was not");
-    let vetoed = BTreeMap::from([(NoShelter::Essential, 1), (NoShelter::Scripted, 1), (NoShelter::Guard, 1)]);
-    assert_eq!(index.vetoed, vetoed);
+    // The indoor wanderer was picked by no rule: in no line.
+    let report = |resolved, vetoed: &[(ScheduleVeto, usize)], no_bed| PatternReport {
+        resolved,
+        vetoed: vetoed.iter().copied().collect(),
+        no_bed,
+    };
+    let want = BTreeMap::from([
+        (
+            RecordId::new("mw.commoner"),
+            report(
+                2,
+                &[
+                    (ScheduleVeto::Quest(NoShelter::Essential), 1),
+                    (ScheduleVeto::Quest(NoShelter::Guard), 1),
+                    (ScheduleVeto::AddressedByScript, 1),
+                    (ScheduleVeto::CellDialogue, 1),
+                ],
+                0,
+            ),
+        ),
+        (RecordId::new("mw.shop"), report(2, &[(ScheduleVeto::Quest(NoShelter::Scripted), 1)], 2)),
+        (RecordId::new("mw.tavern"), report(1, &[], 0)),
+    ]);
+    assert_eq!(index.report, want);
+    assert_eq!(index.report_lines()[0], "mw.commoner: 2 resolved, 0 no bed, vetoed 4 (Quest(Essential) 1, Quest(Guard) 1, AddressedByScript 1, CellDialogue 1)");
+}
+
+#[test]
+fn scripts_address_npcs_by_position_functions_and_get_distance() {
+    let cases: &[(&str, &[&str])] = &[
+        ("\"Fargoth\"->PositionCell 0 0 0 0 \"Seyda Neen\"", &["fargoth"]),
+        ("fargoth->aitravel 1 2 3", &["fargoth"]),
+        ("if ( \"hrisskar flat-foot\"->AIFollow player 0 0 0 0 )", &["hrisskar flat-foot"]),
+        ("Vodunius -> Position 1 2 3 4", &["vodunius"]),
+        ("a->SetPos x 10", &["a"]),
+        ("a->MoveWorld x 10", &["a"]),
+        ("a->AIEscort player 0 1 2 3", &["a"]),
+        ("a->AIEscortCell player \"x\" 0 1 2 3", &["a"]),
+        ("a->AIFollowCell player \"x\" 0 1 2 3", &["a"]),
+        // The distance test names its argument, with or without a caller.
+        ("if ( player->GetDistance \"Jiub\" < 200 )", &["jiub"]),
+        ("if ( GetDistance, caius < 200 )", &["caius"]),
+        // Neither moves the actor nor measures its distance.
+        ("fargoth->AddItem gold_001 10", &[]),
+        ("fargoth->GetDistanceX", &[]),
+        ("fargoth->PositionX", &[]),
+        ("fargoth->Disable", &[]),
+        // Comments drop, a `;` inside quotes does not start one.
+        ("; fargoth->PositionCell 0 0 0 0 \"x\"", &[]),
+        ("messagebox \"a; b\" ; fargoth->Position 1 2 3 4", &[]),
+        ("\"a;b\"->Position 1 2 3 4", &["a;b"]),
+    ];
+    for (text, want) in cases {
+        assert_eq!(addressed_in(text), *want, "{text}");
+    }
+    // Several lines, every hit in order.
+    assert_eq!(addressed_in("begin x\nfoo->Position 1 2 3 4\nbar->AITravel 1 2 3\nend"), ["foo", "bar"]);
 }
 
 #[test]

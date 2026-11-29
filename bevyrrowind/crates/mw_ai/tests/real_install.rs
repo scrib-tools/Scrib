@@ -325,3 +325,61 @@ fn seyda_neen_lamp_round_resolves_to_registered_lamps_by_the_streets() {
 /// `ai.ambient.lamp_hang_max_m`'s default (`mw_walkers_bevy::lamp_round::LAMP_HANG_MAX_M`; this
 /// Bevy-free crate cannot name it).
 const LAMP_HANG_MAX_M: f32 = 8.0;
+
+/// `MA8c`: the schedule validator over Morrowind.esm with the builtin mod's patterns
+/// (`mw_mods/data/records/schedules.ron`, applied here as the mod pipeline would: `mw_mods` depends on this crate).
+#[test]
+fn schedule_validator_report_over_the_real_install() {
+    use std::collections::BTreeMap;
+
+    use mw_ai::schedules::{ScheduleIndex, register_schedule_kinds, town_of};
+    use sf_ai::ActorKey;
+    use sf_records::{RecordFormat, SourceId, apply_record_file};
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let mut content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &mut content.db;
+    register_schedule_kinds(db).unwrap();
+    let builtin = db.add_source("mw", &[]);
+    let text = include_str!("../../mw_mods/data/records/schedules.ron");
+    let outcome = apply_record_file(db, builtin, text, RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    let db = &content.db;
+    let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
+    let index = ScheduleIndex::build(db, &cal);
+    for line in index.report_lines() {
+        eprintln!("schedules: {line}");
+    }
+    assert!(index.bad_rules.is_empty(), "{:?}", index.bad_rules);
+    let (mut balmora, mut guards, mut publicans) = (BTreeMap::<String, Vec<String>>::new(), 0, Vec::new());
+    for (_, cell) in db.iter::<Cell>() {
+        for (&(source, refr_index), reference) in &cell.references {
+            let Some(npc) = db.get::<Npc>(&RecordId::new(&reference.id)) else { continue };
+            let key = ActorKey(mw_world::ids::placement_id(&db.source(SourceId(source)).name, refr_index).0);
+            if town_of(cell).eq_ignore_ascii_case("Balmora") && npc.class.eq_ignore_ascii_case("Publican") {
+                publicans.push((npc.id.clone(), npc.script.clone(), index.schedules.contains_key(&key)));
+            }
+            let Some(sched) = index.schedules.get(&key) else { continue };
+            assert_ne!(reference.deleted, Some(true));
+            guards += usize::from(npc.class.eq_ignore_ascii_case("Guard"));
+            if town_of(cell).eq_ignore_ascii_case("Balmora") {
+                balmora.entry(sched.id.to_string()).or_default().push(npc.id.clone());
+            }
+        }
+    }
+    for (pattern, npcs) in &balmora {
+        eprintln!("Balmora {pattern}: {} ({})", npcs.len(), npcs.join(", "));
+    }
+    eprintln!("Balmora publicans (id, script, scheduled): {publicans:?}");
+    assert_eq!(guards, 0, "guards keep their posts");
+    for pattern in ["mw.shop", "mw.commoner"] {
+        assert!(balmora.get(pattern).is_some_and(|n| !n.is_empty()), "no Balmora NPC runs {pattern}: {balmora:?}");
+    }
+    // Every vanilla publican carries its tavern's room-rental script (`Pub_*`: renting is dialogue on the publican,
+    // the room's cleanup needs it in the tavern's cell), so taverns never close, like Skyrim's innkeepers.
+    assert!(publicans.len() >= 3, "{publicans:?}");
+    assert!(publicans.iter().all(|(_, script, scheduled)| !script.is_empty() && !scheduled), "{publicans:?}");
+}
