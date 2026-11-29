@@ -68,7 +68,7 @@ pub use offence::{
     JurisdictionRules, LawActorView, OffenceAttempt, OffenceCtx, OffenceDef, OffenceTable, Pardon, PlaceView,
     PlannedReport, Provocation, Reaction, ReactionIn, ReactionRules, Recognition, RecognitionIn, RecognitionRules,
     ReportIn, ReportPlan, ReportRules, ReportTarget, Response, RoleAmounts, UnknownOffence, Witness, WitnessQuery,
-    WitnessReaction, WitnessRequest, WitnessRule, WitnessView, assess,
+    WitnessReaction, WitnessRequest, WitnessRule, WitnessView, assess, assess_reported,
 };
 pub use ownership::{
     ActorTargetState, Owner, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict, StandardOwnership, StandardUse,

@@ -162,7 +162,9 @@ PlannedReport { reporter, target, recognition }>)`, `ReportTarget::Post(PlaceVie
 witnesses in `ActorKey` order once each, reports only if someone observed and `can_report`, a law witness its own
 target; `Assessment { jurisdiction, seen, per_witness, reports }`, no bounty. `CrimeLedger::open` (ids from 1,
 `CrimeId::NONE` = 0; opened only for a seen batch), `pardon` (paid through, held dropped) -> `Pardon { .., tick }`,
-`Pardon::calms(player, jurisdiction, id)`. `OffenceTable::get` errors `UnknownOffence`.
+`Pardon::calms(player, jurisdiction, id)`. `OffenceTable::get` errors `UnknownOffence`. A2 (2026-11-29): `seen` needs an
+observer with `can_report` (an ally or corpse that saw counts for nothing, OpenMW `commitCrime`); `assess_reported` forces
+`seen` (an unseen assault on a guard is reported anyway); `ExpelRule::VictimElseNamed` + `ExpelRule::faction`.
 
 ### Jurisdictions, bounty and heat
 

@@ -172,6 +172,12 @@ pursuing, not a werewolf, no Vampirism, MM 1560-1568), then `Assault`, fight bac
 `actorKilled` (MM 1570-1601): player or followers only; murder iff the victim could be committed against **or**
 carries an assault crime id (the player attacked first); creatures are not murder.
 
+**As built (A2, 2026-11-29):** `mw_crime` `offences.rs`. `mw_offence_table` (8 defs, `ExpelRule::VictimElseNamed`, barks
+on the defs), `MwReactionRules` / `MwReportRules` over per-call `MwWitnessStats` (Classic reacts and reports once seen,
+Modern only observers; `ReportRoute` = the host's guard routing), `mw_assess` (unseen guard assault through the new
+framework `assess_reported`; victim fights back), `bounty_on_delivery`, `script_write_pardons`. Framework: `assess` now
+counts as seen only observers with `can_report` (MM 1167-1170). `actorAttacked`/`actorKilled` stay the host's (LW6).
+
 ## Guards, pay and jail (A3)
 
 **Sight rule** (`ACT::updateCrimePursuit` 1153-1225, per frame): a `guard` not pursuing, not in combat, not Calmed,
@@ -334,8 +340,8 @@ cases, is in [archive/crime-adapter-history.md](archive/crime-adapter-history.md
 | `fCrimeGoldDiscountMult`, `fCrimeGoldTurnInMult` | dialogue globals | 0.5, 0.9 (install, A0; was guessed swapped) |
 | `iCrimeKilling`, `iCrimeAttack`, `iCrimePickPocket`, `iCrimeTresspass`, `fCrimeStealing` | bounties | 1000, 40, 25, 5, 1 (install, A0) |
 | `iDaysinPrisonMod`, `fAlarmRadius` | jail days, witness radius | 100, 2000 units (install, A0) |
-| `iDisp*`, `fDisp*` of the offence table | disposition | negative (U) |
-| `iFight*`, `fFightStealing`; `fFightDispMult`, `iFightDistanceBase`, `fFightDistanceMultiplier` | fight | U (bias ~0.2, ~50, ~0.005) |
+| `iDispTresspass`, `fDispPickPocketMod`, `iDispAttackMod`, `fDispAttacking`, `iDispKilling`, `fDispStealing` | disposition | -20, -25, -50, -10, -50, -0.5 (install, A2) |
+| `iFightTrespass`, `iFightPickpocket`, `iFightAttacking`, `iFightAttack`, `iFightKilling`, `fFightStealing`; `fFightDispMult`, `iFightDistanceBase`, `fFightDistanceMultiplier` | fight | 25, 25, 50, 100, 50, 50; 0.2, 20, 0.005 (install, A2) |
 | `fDispCrimeMod` | disposition per bounty | 0 (install, A0) |
 | `iPickMinChance`, `iPickMaxChance`, `fPickPocketMod` | pickpocket | 5, 75, 0.3 (U) |
 | `fPickLockMult`, `fTrapCostMult` | lock, trap | -1, -0.15 (U) |

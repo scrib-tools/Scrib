@@ -56,6 +56,36 @@ pub struct MwCrimeGmst {
     pub alarm_radius: f32,
     /// `fDispCrimeMod`: disposition per bounty.
     pub disp_crime_mod: f32,
+    /// `iDispTresspass` (read as a float, MM 1241): trespass and bed disposition.
+    pub disp_trespass: f32,
+    /// `fDispPickPocketMod`.
+    pub disp_pickpocket: f32,
+    /// `iDispAttackMod`: assault, witnesses.
+    pub disp_attack_witness: f32,
+    /// `fDispAttacking`: assault, the victim.
+    pub disp_attack_victim: f32,
+    /// `iDispKilling`.
+    pub disp_killing: f32,
+    /// `fDispStealing`: per gold of value.
+    pub disp_stealing: f32,
+    /// `iFightTrespass`.
+    pub fight_trespass: i32,
+    /// `iFightPickpocket` (the victim's is x 4, MM 1291-1294).
+    pub fight_pickpocket: i32,
+    /// `iFightAttacking`: assault, witnesses.
+    pub fight_attack_witness: i32,
+    /// `iFightAttack`: assault, the victim.
+    pub fight_attack_victim: i32,
+    /// `iFightKilling`.
+    pub fight_killing: i32,
+    /// `fFightStealing`, read through `getInteger()` (truncated, MM 1307): per gold of value.
+    pub fight_stealing: i32,
+    /// `fFightDispMult`: fight per point of disposition below 50 (`combat.cpp` 567-574).
+    pub fight_disp_mult: f32,
+    /// `iFightDistanceBase` (`combat.cpp` 576-591).
+    pub fight_distance_base: i32,
+    /// `fFightDistanceMultiplier`: fight lost per game unit of distance.
+    pub fight_distance_mult: f32,
 }
 
 impl Default for MwCrimeGmst {
@@ -75,6 +105,21 @@ impl Default for MwCrimeGmst {
             days_in_prison_mod: 100,        // tunables: const (vanilla GMST fallback; the game reads its records)
             alarm_radius: 2000.0,           // tunables: const (vanilla GMST fallback; the game reads its records)
             disp_crime_mod: 0.0,            // tunables: const (vanilla GMST fallback; the game reads its records)
+            disp_trespass: -20.0,           // tunables: const (vanilla GMST fallback; the game reads its records)
+            disp_pickpocket: -25.0,         // tunables: const (vanilla GMST fallback; the game reads its records)
+            disp_attack_witness: -50.0,     // tunables: const (vanilla GMST fallback; the game reads its records)
+            disp_attack_victim: -10.0,      // tunables: const (vanilla GMST fallback; the game reads its records)
+            disp_killing: -50.0,            // tunables: const (vanilla GMST fallback; the game reads its records)
+            disp_stealing: -0.5,            // tunables: const (vanilla GMST fallback; the game reads its records)
+            fight_trespass: 25,             // tunables: const (vanilla GMST fallback; the game reads its records)
+            fight_pickpocket: 25,           // tunables: const (vanilla GMST fallback; the game reads its records)
+            fight_attack_witness: 50,       // tunables: const (vanilla GMST fallback; the game reads its records)
+            fight_attack_victim: 100,       // tunables: const (vanilla GMST fallback; the game reads its records)
+            fight_killing: 50,              // tunables: const (vanilla GMST fallback; the game reads its records)
+            fight_stealing: 50,             // tunables: const (vanilla GMST fallback; the game reads its records)
+            fight_disp_mult: 0.2,           // tunables: const (vanilla GMST fallback; the game reads its records)
+            fight_distance_base: 20,        // tunables: const (vanilla GMST fallback; the game reads its records)
+            fight_distance_mult: 0.005,     // tunables: const (vanilla GMST fallback; the game reads its records)
         }
     }
 }
@@ -97,6 +142,21 @@ impl MwCrimeGmst {
             days_in_prison_mod: gmst_int(db, "iDaysinPrisonMod", d.days_in_prison_mod),
             alarm_radius: gmst_float(db, "fAlarmRadius", d.alarm_radius),
             disp_crime_mod: gmst_float(db, "fDispCrimeMod", d.disp_crime_mod),
+            disp_trespass: gmst_float(db, "iDispTresspass", d.disp_trespass),
+            disp_pickpocket: gmst_float(db, "fDispPickPocketMod", d.disp_pickpocket),
+            disp_attack_witness: gmst_float(db, "iDispAttackMod", d.disp_attack_witness),
+            disp_attack_victim: gmst_float(db, "fDispAttacking", d.disp_attack_victim),
+            disp_killing: gmst_float(db, "iDispKilling", d.disp_killing),
+            disp_stealing: gmst_float(db, "fDispStealing", d.disp_stealing),
+            fight_trespass: gmst_int(db, "iFightTrespass", d.fight_trespass),
+            fight_pickpocket: gmst_int(db, "iFightPickpocket", d.fight_pickpocket),
+            fight_attack_witness: gmst_int(db, "iFightAttacking", d.fight_attack_witness),
+            fight_attack_victim: gmst_int(db, "iFightAttack", d.fight_attack_victim),
+            fight_killing: gmst_int(db, "iFightKilling", d.fight_killing),
+            fight_stealing: gmst_int(db, "fFightStealing", d.fight_stealing),
+            fight_disp_mult: gmst_float(db, "fFightDispMult", d.fight_disp_mult),
+            fight_distance_base: gmst_int(db, "iFightDistanceBase", d.fight_distance_base),
+            fight_distance_mult: gmst_float(db, "fFightDistanceMultiplier", d.fight_distance_mult),
         }
     }
 

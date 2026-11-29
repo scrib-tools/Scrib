@@ -166,6 +166,28 @@ pub enum ExpelRule {
     VictimFaction,
     /// The attempt's `faction` (an owning faction).
     NamedFaction,
+    /// With a victim that can hold faction ranks (Morrowind: an NPC, not a creature), its primary
+    /// faction (none: no expulsion); otherwise the attempt's `faction` (`OpenMW` `reportCrime`,
+    /// `mechanicsmanagerimp.cpp` 1469-1487 at `ca5e2576`).
+    VictimElseNamed,
+}
+
+impl ExpelRule {
+    /// The faction a delivered report expels from, before the host checks the offender is in it.
+    /// `victim` is set for a victim that holds faction ranks, with its primary faction; `named` is
+    /// the attempt's `faction`.
+    #[must_use]
+    pub fn faction(self, victim: Option<Option<&RecordId>>, named: Option<&RecordId>) -> Option<RecordId> {
+        match self {
+            Self::None => None,
+            Self::VictimFaction => victim.flatten().cloned(),
+            Self::NamedFaction => named.cloned(),
+            Self::VictimElseNamed => match victim {
+                Some(primary) => primary.cloned(),
+                None => named.cloned(),
+            },
+        }
+    }
 }
 
 /// An offence, a record of kind `crime.offence` (theft, pickpocket, trespass, assault, murder, ...:
@@ -448,10 +470,24 @@ pub struct Assessment {
 
 /// Assess an offence at sight: reactions, reports, jurisdiction (pure, total over any witness
 /// list, never touches bounty). Witnesses are walked in [`ActorKey`] order, a repeated actor once,
-/// so the answer does not depend on the query's order. Reports need someone to have observed it
-/// and the reporter's `can_report`; a law witness is its own target (it delivers next tick).
+/// so the answer does not depend on the query's order. It is seen only when a witness with
+/// `can_report` observed it (an ally or a corpse that saw counts for nothing: `OpenMW`
+/// `commitCrime` skips actors failing `canReportCrime`, MM 1167-1170). Reports need it seen and
+/// the reporter's `can_report`; a law witness is its own target (it delivers next tick).
 #[must_use]
 pub fn assess(ctx: &OffenceCtx<'_>) -> Assessment {
+    assess_inner(ctx, false)
+}
+
+/// [`assess`] of an offence reported though nobody saw it (`OpenMW`: an unseen assault on a guard
+/// runs `reportCrime` anyway, MM 1188-1196): `seen` is set, so the rules react and report as for
+/// a seen one (each witness's own `observed` unchanged).
+#[must_use]
+pub fn assess_reported(ctx: &OffenceCtx<'_>) -> Assessment {
+    assess_inner(ctx, true)
+}
+
+fn assess_inner(ctx: &OffenceCtx<'_>, reported: bool) -> Assessment {
     let attempt = ctx.attempt;
     let def = ctx.def;
     let jurisdiction = ctx.jurisdictions.at(&attempt.place);
@@ -461,7 +497,7 @@ pub fn assess(ctx: &OffenceCtx<'_>) -> Assessment {
     order.dedup_by_key(|w| w.witness.actor);
 
     let observed: Vec<bool> = order.iter().map(|w| def.witness.observed(&w.witness, attempt.victim_aware)).collect();
-    let seen = observed.iter().any(|&o| o);
+    let seen = reported || order.iter().zip(&observed).any(|(w, &o)| o && w.witness.can_report);
 
     let mut per_witness = Vec::new();
     let mut reports = Vec::new();

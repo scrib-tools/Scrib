@@ -12,17 +12,28 @@
 //! [`is_allowed_to_use`], [`item_taken`], the merchant match, give-back and confiscation, and the
 //! Classic and Modern stolen presets ([`MwStolenRules`]); `ownership` module docs cite `OpenMW`.
 //!
-//! Offences, law and jail follow (`A2`-`A3b`).
+//! `A2` ships the offences ("Offences (A2)", "`commitCrime`", "`reportCrime`"): [`mw_offence_table`],
+//! [`MwReactionRules`] and [`MwReportRules`] for the framework's `assess`, [`mw_assess`] with
+//! `commitCrime`'s endings, and [`bounty_on_delivery`]; `offences` module docs cite `OpenMW`.
+//!
+//! Law and jail follow (`A3`, `A3b`).
 
 mod gmst;
+mod offences;
 mod ownership;
 mod refs;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_offences;
+#[cfg(test)]
 mod tests_ownership;
 
 pub use gmst::{MwCrimeGmst, gmst_float, gmst_int};
+pub use offences::{
+    ALARM_REPORTS, BARK_INTRUDER, BARK_THIEF, MwAssessment, MwOffence, MwReactionRules, MwReportRules, MwVictim,
+    MwWitnessStats, ReportRoute, bounty_on_delivery, mw_assess, mw_offence_def, mw_offence_table, script_write_pardons,
+};
 pub use ownership::{
     BED_SCRIPT_PREFIX, CONFISCATED_LOCK_LEVEL, MW_FENCES, MwStolenRules, MwTake, MwTaken, MwTarget, MwTheft, MwUse,
     STOLEN_GOODS, confiscate_to_chest, give_back, give_back_key, is_allowed_to_use, is_gold, is_item_stolen_from,
