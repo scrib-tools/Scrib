@@ -445,4 +445,4 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Questions (A): (1) Before you touch the lantern, do the crate, stool and post cast shadows? (2) While carried, do the
   shadows follow it? (3) When put down, do they stay on with no fade-out, flash or flicker? (4) Any flashing or shadow
   missing anywhere else in the corner?
-- Status: awaiting owner.
+- Status: **owner FAIL 2026-11-30** (dev exe after 5177f85f, sg.shadows medium): A: the contact-corner lamp (over the figure) and the cage lamp cast shadows; the lantern-corner lamp (crates) casts none; Tab to B (v1, admitted afresh) and its shadow appears. `B` moved nothing (lantern carry broken, logged as a bug); `I` still opens the inventory (BG-94).
