@@ -73,7 +73,7 @@ worldspace, the pure rule `sf_water::swim::medium` decides (`swim.enter_fraction
 system writes `MoverMode::Swim { surface }` or back to `Ground`, and `Locomotion::current` (the sample's horizontal
 velocity x `swim.current.gain`, x `swim.current.wade_gain` x submerged share when wading, capped at
 `swim.current.max_mps`; zero when dry). The mover adds the current to its displacement before the sweep, so banks stop
-the drift and the intent stays relative to the water. One rule for every body in the query: sea, pools, guide lakes
+the drift and the intent stays relative to the water. One rule for every body in the query: sea, flooded interiors (IP-1, IP-2), guide lakes
 and rivers. Morrowind's `fSwimHeightScale` (0.9) sets `swim.enter_fraction` at the `Mod` layer at start (`water.rs`
 `WaterInputs::build`); a swimmer floats at 0.75 of its height (`MoverParams::swim_depth`), above the 0.6 exit; one
 below that top with no vertical intent floats up to it at `move.swim.rise_mps` (`MoverParams::swim_rise`, SW-2), never past it. Strokes move at `move.swim.speed_scale` 0.5 of the land gait (`MoverParams::swim_speed_scale`, OpenMW `fSwimRunBase`, SW-3; the rise and the current unscaled), times `1 + 0.01 x` the running Swift Swim magnitude (`mw_environment_bevy/src/swim.rs` `swift_swim`, SW-12; a magnitude stat of the game's effect table, EF-W). `Fly`

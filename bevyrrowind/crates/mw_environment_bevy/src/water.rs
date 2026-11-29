@@ -529,7 +529,7 @@ pub fn add(
 /// pool per worldspace as `source` makes it (water.md "Water bodies at any height": a `Bounds` pool,
 /// no waves, no bed), so the medium, swimming and the floaters read it like the sea. Returns the
 /// levels (world Y, metres) the drawn pools ([`pools`]) sit at.
-fn add_interiors(
+pub(crate) fn add_interiors(
     world: &mut WaterWorld,
     source: &impl WaterSource,
     worldspaces: &std::collections::BTreeMap<WorldspaceId, Worldspace>,
@@ -547,6 +547,19 @@ fn add_interiors(
         levels.insert(id.clone(), level);
     }
     levels
+}
+
+/// Tests (IP-2): the CPU water of one flooded interior `name` at `level` (world Y, m), as the game
+/// builds it ([`add_interiors`] over the game's water source).
+#[cfg(test)]
+pub(crate) fn flooded_interior(name: &str, level: f32) -> (WorldspaceId, WaterWorld) {
+    let id = WorldspaceId::new(name);
+    let mut ws = Worldspace::new(name);
+    ws.sea_level = Some(level);
+    let mut world = WaterWorld::new();
+    let levels = add_interiors(&mut world, &MwWaterSource, &[(id.clone(), ws)].into_iter().collect(), &ids::exterior());
+    assert_eq!(levels.len(), 1, "the interior is flooded");
+    (id, world)
 }
 
 /// Hands the finished shore bake to the GPU waves and the CPU query, and its openness-aware optics

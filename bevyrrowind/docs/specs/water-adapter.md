@@ -187,6 +187,10 @@ The audio system (later) plays them; the adapter only maps ids.
   `WorldspaceWater` per interior with a level into the CPU query (the `MwWaterSource` pool: `Bounds`, no
   waves, no bed, depth infinite), so the camera medium, swimming and the floaters read it unchanged; the
   drawn pool (`pools`) takes its level from the same map. Test `interior_pool_in_the_query`.
+- As built (IP-2, 2026-11-29): no gate blocked; swimming, breath and floaters work in a flooded
+  interior unchanged. Tests `a_flooded_interior_swims` (feet 1.6 m under the 2 m level: swims, no current),
+  `breath_drains_under_a_flooded_interior`, `a_woken_item_floats_in_a_flooded_interior` (the
+  `flooded_interior` fixture is the game's own `add_interiors`).
 
 ## What replaces `SeaPlaneScaffold`
 

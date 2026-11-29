@@ -90,12 +90,17 @@ fn lake(ws: &WorldspaceId) -> WaterWorld {
 /// Physics and the floaters over a lake in the exterior, `active` the active worldspace (with a
 /// fixed bed there).
 fn app(active: &WorldspaceId) -> App {
+    app_over(active, lake(&exterior()))
+}
+
+/// [`app`] over `water` (IP-2: a flooded interior's pool).
+fn app_over(active: &WorldspaceId, water: WaterWorld) -> App {
     let mut app = App::new();
     app.add_plugins((TimePlugin, PhysicsPlugin::default()))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / HZ)))
         .insert_resource(ActiveWorldspace(Some(active.clone())))
         .insert_resource(PhysicsFocus(Some(WorldPos::ORIGIN)))
-        .insert_resource(Water { world: lake(&exterior()), time: 0.0 });
+        .insert_resource(Water { world: water, time: 0.0 });
     add(&mut app, records());
     let bed = WorldTransform::from_pos(WorldPos::ORIGIN.offset(Vec3::Y * (BED_TOP - 0.5)));
     app.world_mut().resource_mut::<Physics>().insert(active, &BodyDesc::fixed(bed, ShapeRef::Box(Vec3::new(100.0, 0.5, 100.0)), Layer::STATIC));
@@ -146,7 +151,12 @@ fn world(app: &App) -> &PhysicsWorld {
 /// inserted asleep at the adapter's simulated mass (clamp included), listed with streaming, and its
 /// pivot entity.
 fn item(app: &mut App, n: u128, record: &str, shape: &Arc<BodyShape>, at: Vec3) -> (Entity, BodyId) {
-    let ws = exterior();
+    item_in(app, &exterior(), n, record, shape, at)
+}
+
+/// [`item`] in worldspace `ws`.
+fn item_in(app: &mut App, ws: &WorldspaceId, n: u128, record: &str, shape: &Arc<BodyShape>, at: Vec3) -> (Entity, BodyId) {
+    let ws = ws.clone();
     let pose = WorldTransform::from_pos(WorldPos::ORIGIN.offset(at));
     let base = RecordRef::new("MISC", record);
     let placement = Placement { id: PlacementId(n), base, model: None, transform: pose, class: PlacementClass::Dynamic, flags: PlacementFlags::empty() };
@@ -282,6 +292,23 @@ fn no_floaters_where_the_query_has_no_water() {
     let (e, _) = ball(&mut app, &interior);
     run(&mut app, 2.0);
     assert!(floater(&app, e).is_none());
+}
+
+/// IP-2: in a flooded interior (its pool at 2 m, IP-1) a woken crate gets a floater and floats at
+/// its density's draft on the interior's level: weightless at 400 kg/m3, 0.4 of its 0.6 m under,
+/// its centre 0.06 m over the level.
+#[test]
+fn a_woken_item_floats_in_a_flooded_interior() {
+    let (room, water) = crate::water::flooded_interior("flooded cave", 2.0);
+    let mut app = app_over(&room, water);
+    let (e, id) = item_in(&mut app, &room, 1, "test_crate", &cooked_box(0.6), Vec3::new(0.0, 2.6, 0.0));
+    app.world_mut().resource_mut::<Physics>().world_mut(&room).unwrap().wake(id);
+    run(&mut app, 12.0);
+    let f = floater(&app, e).expect("a floater in the interior");
+    assert!(close(f.bodies[0].density, 400.0));
+    let rest = app.world().resource::<Physics>().world(&room).unwrap().pose(id).unwrap().pos.to_f64().y;
+    println!("interior crate rests at y {rest:.3}");
+    assert!((rest - 2.06).abs() < 0.05, "floats on the interior's level: {rest}");
 }
 
 // --- BY-7: corpses ------------------------------------------------------------------------------

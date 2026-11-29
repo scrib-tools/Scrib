@@ -154,6 +154,23 @@ fn an_npc_held_under_water_drowns_after_its_breath() {
     assert_eq!(breath(&app, e), Some(0.0));
 }
 
+/// IP-2: in a flooded interior (its pool at 2 m, IP-1) an NPC with its head under holds its breath
+/// and it drains at the game's rate; one standing above the level has no breath to hold.
+#[test]
+fn breath_drains_under_a_flooded_interior() {
+    let mut app = app(BreathGmsts::default());
+    let (room, world) = crate::water::flooded_interior("flooded cave", 2.0);
+    app.insert_resource(ActiveWorldspace(Some(room))).insert_resource(Water { world, time: 0.0 });
+    // `spawn` puts the feet `depth` under y 0: -1 m is 3 m under the interior's level, 2.5 m above it.
+    let under = spawn(&mut app, 1, NPC_KIND, 1.0);
+    let above = spawn(&mut app, 2, NPC_KIND, -2.5);
+    run_ticks(&mut app, ticks(5));
+    let left = breath(&app, under).expect("holding its breath");
+    assert!((left - 15.0).abs() <= 2.0 / 64.0, "20 s of breath, 5 s gone (two ticks' slack): {left}");
+    assert_eq!(breath(&app, above), None);
+    assert_eq!(health(&app, under), 100.0);
+}
+
 #[test]
 fn water_breathing_never_drowns() {
     let mut app = app(BreathGmsts::default());
