@@ -141,7 +141,7 @@ probes see it unchanged), the sky and lighting, and what spawns do.
 - `player_held` (2026-11-05, CB-3): items the player holds equipped in the level (host item ids; empty: its own
   equipment); the host shows them on the player while drawn. Validation: no empty ids.
 
-## Water (WL-S, 2026-11-29, water lab; not built yet)
+## Water (WL-S, 2026-11-29, water lab; built WL-1)
 
 ```ron
     water: Some((level: 0.0)),

@@ -171,7 +171,7 @@ the level's `slope` object). Rocks generate on the async compute pool from the l
 the terrain's land-texture tiling). No colliders yet (RG-2). Keys: X texture, Z class, R new seed, L LOD tint, M wireframe,
 I info; `--rock-textures a,b,...` replaces the four defaults.
 
-## Water lab (WL-S, 2026-11-29; not built yet)
+## Water lab (WL-S, 2026-11-29; plumbing built WL-1, the lab WL-2 not yet)
 
 The swimming lab (owner 2026-11-29: a test scene is a minimal synthetic level, CONTRIBUTING "Tests and visual checks"):
 Water Walking (WW-3), wading (WD-2) and later swim checks get one still pool with nothing else on screen.
@@ -226,3 +226,8 @@ entry (WD-2 asks where wading turns into swimming), now -2.0 at 13 deg; walls at
 them, now +1.5; the -4 floor is beyond the Water Walking refusal (stated, not a bug: OpenMW's rule); the on/off ops
 named (`Innate` + `EndBySource`, the player's owner); `water_worldspace` is read before `level::add` takes the setup and
 the doors' map stays untouched; the CPU pool is bottomless and covers the whole level; caustics and shafts not claimed.
+
+**As built (WL-1, 2026-11-29).** `sf_level::LevelWater { level }` + `Level::water` (checked finite); `mw_exterior_bevy`
+`level::water_worldspace` and `level::water_worldspaces` (borrows the doors' map for a dry level, a copy plus the
+level otherwise); `exterior.rs` reads it before `level::add` and hands the result to `water::add`. Tests: `sf_level`
+`water_parses_defaults_dry_and_is_checked`; `mw_exterior_bevy` `a_wet_level_gets_a_pool`, `a_dry_level_stays_dry`.
