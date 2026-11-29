@@ -183,8 +183,9 @@ pub trait LogicalEnv {
     /// The route `actor` would walk from `from` to `to` (doors and worldspaces included), or
     /// `None` when there is none (the actor holds).
     fn route(&self, actor: ActorKey, from: &Location, to: &Location) -> Option<RouteRef>;
-    /// The point `progress_m` metres along `route` (clamped to it).
-    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location;
+    /// The point `progress_m` metres along `actor`'s `route` (clamped to it): the route as
+    /// [`route`](Self::route) planned it for that actor (the doors it opens, `MA8g2`).
+    fn point_on(&self, actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location;
     /// Where a placement is (for `Use`).
     fn placement(&self, id: PlacementId) -> Option<Location>;
     /// Where `actor` is at `at` (its own logical state, or its body at tiers 1-2), for `Follow`.
@@ -272,13 +273,14 @@ impl LogicalState {
     }
 
     /// Where the actor is at `t` (at or after `at`; earlier reads as `at`): along its route, at
-    /// its leader's position, or where it stands.
-    pub fn position_at(&self, t: GameInstant, env: &dyn LogicalEnv, time_scale: f64) -> Location {
+    /// its leader's position, or where it stands. `actor` is the state's own key (its route's
+    /// doors are the ones it opens).
+    pub fn position_at(&self, actor: ActorKey, t: GameInstant, env: &dyn LogicalEnv, time_scale: f64) -> Location {
         if let Some(leader) = self.follow {
             return env.actor_position(leader, t).unwrap_or_else(|| self.pos.clone());
         }
         match &self.route {
-            Some(route) => env.point_on(route, self.progress_after(route, t, time_scale)),
+            Some(route) => env.point_on(actor, route, self.progress_after(route, t, time_scale)),
             None => self.pos.clone(),
         }
     }
@@ -342,7 +344,7 @@ impl LogicalState {
             stepped += 1;
             let arrived = self.arrival().is_some_and(|a| a <= next);
             let edge = ctx.env.next_window_edge(actor, self.at).is_some_and(|e| e <= next);
-            self.move_to(next, ctx);
+            self.move_to(actor, next, ctx);
             let minute = GameTime::from_instant(next);
             if edge {
                 ctx.env.on_window_edge(actor, minute, &self.pos, stack, ctx.policy, events);
@@ -353,7 +355,7 @@ impl LogicalState {
             }
             self.refresh(stack, ctx);
         }
-        self.move_to(now, ctx);
+        self.move_to(actor, now, ctx);
         stack.advance(GameTime::from_instant(now), ctx.policy, events);
         self.refresh(stack, ctx);
         stepped
@@ -394,7 +396,7 @@ impl LogicalState {
     }
 
     /// Moves position and progress to `t` (no events).
-    fn move_to(&mut self, t: GameInstant, ctx: &LogicalCtx<'_>) {
+    fn move_to(&mut self, actor: ActorKey, t: GameInstant, ctx: &LogicalCtx<'_>) {
         if t <= self.at {
             return;
         }
@@ -404,7 +406,7 @@ impl LogicalState {
             }
         } else if let Some(route) = &self.route {
             let m = self.progress_after(route, t, ctx.time_scale);
-            self.pos = ctx.env.point_on(route, m);
+            self.pos = ctx.env.point_on(actor, route, m);
             self.progress_m = m;
         }
         self.at = t;

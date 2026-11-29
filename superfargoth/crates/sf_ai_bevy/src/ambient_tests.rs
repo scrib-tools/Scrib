@@ -120,7 +120,7 @@ impl LogicalEnv for Env {
         })
     }
 
-    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
+    fn point_on(&self, _actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location {
         let (a, b) = (route.from.pos.to_f64(), route.to.pos.to_f64());
         let f = if route.length_m > 0.0 { f64::from((progress_m / route.length_m).clamp(0.0, 1.0)) } else { 1.0 };
         Location::new(route.from.worldspace.clone(), WorldPos::from_f64(a.lerp(b, f)))

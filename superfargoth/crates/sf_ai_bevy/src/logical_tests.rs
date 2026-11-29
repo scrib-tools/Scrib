@@ -50,7 +50,7 @@ impl LogicalEnv for Env {
         Some(RouteRef { from: from.clone(), to: to.clone(), length_m, speed_mps: SPEED })
     }
 
-    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
+    fn point_on(&self, _actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location {
         let (a, b) = (route.from.pos.to_f64(), route.to.pos.to_f64());
         let t = if route.length_m > 0.0 { f64::from((progress_m / route.length_m).clamp(0.0, 1.0)) } else { 1.0 };
         Location::new(route.from.worldspace.clone(), WorldPos::from_f64(a.lerp(b, t)))
@@ -229,7 +229,7 @@ fn walker_system(mut w: ResMut<Walker>, mut directives: ResMut<AiDirectives>, cl
         *along += f64::from(SPEED) / HZ;
         #[expect(clippy::cast_possible_truncation, reason = "metres")]
         let m = *along as f32;
-        *pos = Env.point_on(route, m.min(route.length_m));
+        *pos = Env.point_on(*key, route, m.min(route.length_m));
         if *along + 1e-6 >= f64::from(route.length_m) {
             stack.finish(*id, minute, &ModernPolicy, &mut events);
         }
@@ -605,7 +605,7 @@ fn a_skip_crosses_every_stored_state_not_only_due_ones() {
         (events[0].actor, events[0].end),
         (walker, DirectiveEnd::Completed)
     );
-    let at = |k: ActorKey| store.get(k).unwrap().position_at(to, &Env, TS);
+    let at = |k: ActorKey| store.get(k).unwrap().position_at(k, to, &Env, TS);
     assert!(
         at(walker).pos.delta(loc(100.0, 0.0).pos).length() < 1e-6,
         "{:?}",

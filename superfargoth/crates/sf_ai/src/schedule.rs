@@ -520,8 +520,8 @@ impl LogicalEnv for ScheduledEnv<'_> {
         self.inner.route(actor, from, to)
     }
 
-    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
-        self.inner.point_on(route, progress_m)
+    fn point_on(&self, actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location {
+        self.inner.point_on(actor, route, progress_m)
     }
 
     fn placement(&self, id: PlacementId) -> Option<Location> {

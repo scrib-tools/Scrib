@@ -246,7 +246,7 @@ impl AiLogical {
     /// state from this store (`env` only for actors not stored: bodies at tiers 1-2).
     pub fn position_at(&self, key: ActorKey, t: GameInstant, env: &dyn LogicalEnv, time_scale: f64) -> Option<Location> {
         let store_env = StoreEnv::new(env, &self.states, time_scale);
-        self.get(key).map(|s| s.position_at(t, &store_env, time_scale))
+        self.get(key).map(|s| s.position_at(key, t, &store_env, time_scale))
     }
 }
 
@@ -274,8 +274,8 @@ impl LogicalEnv for StoreEnv<'_> {
         self.inner.route(actor, from, to)
     }
 
-    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
-        self.inner.point_on(route, progress_m)
+    fn point_on(&self, actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location {
+        self.inner.point_on(actor, route, progress_m)
     }
 
     fn placement(&self, id: PlacementId) -> Option<Location> {
@@ -292,7 +292,7 @@ impl LogicalEnv for StoreEnv<'_> {
             && let Some(state) = self.states.get(&actor).and_then(|s| s.state.as_ref())
         {
             self.depth.set(depth + 1);
-            let p = state.position_at(at, self, self.time_scale);
+            let p = state.position_at(actor, at, self, self.time_scale);
             self.depth.set(depth);
             return Some(p);
         }
@@ -447,7 +447,7 @@ fn on_body(
     world: &dyn PromoteEnv,
     body: Location,
 ) -> Option<Placement> {
-    let spot = state.position_at(now, env, time_scale);
+    let spot = state.position_at(actor, now, env, time_scale);
     let radius = f64::from(world.body_radius_m(actor));
     if spot.worldspace != body.worldspace || spot.pos.delta(body.pos).length() > radius {
         return None;

@@ -241,7 +241,7 @@ impl LogicalEnv for FlatEnv {
         })
     }
 
-    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
+    fn point_on(&self, _actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location {
         let (a, b) = (route.from.pos.to_f64(), route.to.pos.to_f64());
         let p = a + (b - a).normalize_or_zero() * f64::from(progress_m).min((b - a).length());
         Location::new(route.from.worldspace.clone(), WorldPos::from_f64(p))

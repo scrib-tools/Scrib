@@ -181,7 +181,7 @@ pub fn resolve_promotion(
     let radius = world.body_radius_m(actor);
     let placeable = |at: &Location| world.snap(at).filter(|s| world.unseen(s, radius));
 
-    let spot = state.position_at(t, env, time_scale);
+    let spot = state.position_at(actor, t, env, time_scale);
     let progress = state.progress_at(t, time_scale);
     if let Some(at) = placeable(&spot) {
         let activity = match state.activity {
@@ -199,7 +199,7 @@ pub fn resolve_promotion(
             while back <= max && last > 0.0 {
                 let m = (from - back).max(0.0);
                 last = m;
-                if let Some(at) = placeable(&env.point_on(route, m)) {
+                if let Some(at) = placeable(&env.point_on(actor, route, m)) {
                     return Resolve::Place(Placement {
                         at,
                         progress_m: Some(m),

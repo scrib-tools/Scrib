@@ -199,7 +199,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `refused_doors`, AI12c: lock level > 0, a trap set, or a door script with an `OnActivate` block). An only-locked
   door opens for its owner, its owning faction at rank or its key holder (`DoorOpeners`, MA8g1, Creation Kit rule:
   81 links in vanilla, e.g. every commoner's own house door): the directive drive's `GoTo` route and `Traverse` read
-  it per actor; tier 0 and `ai.sendto` do not yet (MA8g2).
+  it per actor, and so does tier 0 (`WorldGraphEnv::with_actor_doors`, MA8g2: a commoner off screen walks home
+  through its own door); `ai.sendto` does not yet.
   The pathgrids are the walkers' `Pathgrids`, built once per load (`walkers::shared_pathgrids`, MA21b).
 
 ## Bevy features used

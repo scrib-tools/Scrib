@@ -366,7 +366,7 @@ impl LogicalEnv for DoorEnv {
         Some(r)
     }
 
-    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
+    fn point_on(&self, _actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location {
         let (a, door_out, door_in) = Self::legs(route);
         let along = f64::from(progress_m);
         let first = (door_out - a).length();

@@ -75,11 +75,11 @@ fn same_space_is_the_straight_walk() {
     let route = env.route(ACTOR, &from, &to).expect("a straight route");
     assert!((route.length_m - 10.0).abs() < 1e-5, "{}", route.length_m);
     assert!((route.speed_mps - SPEED).abs() < f32::EPSILON);
-    assert_near(&env.point_on(&route, 0.0), &from);
-    assert_near(&env.point_on(&route, 5.0), &loc("e", 3.0, 4.0));
-    assert_near(&env.point_on(&route, 10.0), &to);
-    assert_near(&env.point_on(&route, 15.0), &to);
-    assert_near(&env.point_on(&route, -3.0), &from);
+    assert_near(&env.point_on(ACTOR, &route, 0.0), &from);
+    assert_near(&env.point_on(ACTOR, &route, 5.0), &loc("e", 3.0, 4.0));
+    assert_near(&env.point_on(ACTOR, &route, 10.0), &to);
+    assert_near(&env.point_on(ACTOR, &route, 15.0), &to);
+    assert_near(&env.point_on(ACTOR, &route, -3.0), &from);
 }
 
 #[test]
@@ -91,18 +91,18 @@ fn door_route_walks_traverses_and_walks_on() {
     // 10 m to the door, 3 s x 2 m/s through it, 5 m on: cost 10.5 s.
     let cost_s = 10.0 / f64::from(SPEED) + SEAMLESS_S + 5.0 / f64::from(SPEED);
     assert!((f64::from(route.length_m) - cost_s * f64::from(SPEED)).abs() < 1e-3, "{}", route.length_m);
-    assert_near(&env.point_on(&route, 9.0), &loc("e", 5.4, 7.2));
-    assert_near(&env.point_on(&route, 10.5), &loc("a", 0.0, 0.0));
-    assert_near(&env.point_on(&route, 15.9), &loc("a", 0.0, 0.0));
-    assert_near(&env.point_on(&route, 18.5), &loc("a", 1.5, 2.0));
-    assert_near(&env.point_on(&route, route.length_m), &to);
-    assert_near(&env.point_on(&route, 100.0), &to);
+    assert_near(&env.point_on(ACTOR, &route, 9.0), &loc("e", 5.4, 7.2));
+    assert_near(&env.point_on(ACTOR, &route, 10.5), &loc("a", 0.0, 0.0));
+    assert_near(&env.point_on(ACTOR, &route, 15.9), &loc("a", 0.0, 0.0));
+    assert_near(&env.point_on(ACTOR, &route, 18.5), &loc("a", 1.5, 2.0));
+    assert_near(&env.point_on(ACTOR, &route, route.length_m), &to);
+    assert_near(&env.point_on(ACTOR, &route, 100.0), &to);
 
     // Monotonic: never back into `e`; within each space, ever farther from its entry point.
     let (mut in_a, mut last) = (false, 0.0_f64);
     let mut p = 0.0_f32;
     while p <= route.length_m {
-        let at = env.point_on(&route, p);
+        let at = env.point_on(ACTOR, &route, p);
         let a = at.worldspace == WorldspaceId::new("a");
         assert!(a || !in_a, "back into e at {p}");
         if a && !in_a {
@@ -131,10 +131,10 @@ fn locked_door_no_graph_or_unknown_speed_hold() {
     // Planned open, locked since: across spaces the actor holds at its start; in one space it
     // goes straight.
     let route = env(Some(&g), &open).route(ACTOR, &from, &to).unwrap();
-    assert_near(&env(Some(&g), &locked).point_on(&route, 12.0), &from);
+    assert_near(&env(Some(&g), &locked).point_on(ACTOR, &route, 12.0), &from);
     let g0 = WorldGraph::default();
     let flat = env(Some(&g0), &open).route(ACTOR, &from, &loc("e", 6.0, 8.0)).unwrap();
-    assert_near(&env(None, &open).point_on(&flat, 5.0), &loc("e", 3.0, 4.0));
+    assert_near(&env(None, &open).point_on(ACTOR, &flat, 5.0), &loc("e", 3.0, 4.0));
 }
 
 #[test]
@@ -675,4 +675,83 @@ mod game {
         println!("{line}");
         assert_eq!(line, "tier0: 12 logical, 2 queued, 5 placed (1 other-space)");
     }
+}
+
+/// `MA8g2`: the actor's own door view at tier 0. A locked door the actor owns routes (10 m walk,
+/// the 6 m traverse, 5 m in) and `point_on` places it past the door; a stranger gets no route, and
+/// handed the owner's route (a plan gone stale) holds at its start. Without the hook nobody passes.
+#[test]
+fn an_owner_routes_through_its_own_locked_door_at_tier_0_and_a_stranger_holds() {
+    use crate::door_openers::{DoorOpeners, LockOpeners, Opener};
+    let (g, id) = graph();
+    let (from, to) = (loc("e", 0.0, 0.0), loc("a", 3.0, 4.0));
+    let stranger = ActorKey(8);
+    let locked = move |l: LinkId| if l == id { DoorState::Locked } else { DoorState::Open };
+    let doors = DoorOpeners([(id, vec![LockOpeners::new(Some("Dralosa Athren"), None, None, None)])].into_iter().collect());
+    let opener = |k: ActorKey| (k == ACTOR).then(|| Opener { id: "dralosa athren".into(), ..Opener::default() });
+    let actor_door = |k: ActorKey, l: LinkId| doors.state_for(l, locked(l), opener(k).as_ref());
+    let both = |_: ActorKey| Some(SPEED);
+    let plain = WorldGraphEnv::new(Some(&g), &locked, traverse(), &both, &none_at, &no_body);
+    assert_eq!(plain.route(ACTOR, &from, &to), None, "no hook: the lock refuses everyone");
+
+    let env = WorldGraphEnv::new(Some(&g), &locked, traverse(), &both, &none_at, &no_body).with_actor_doors(&actor_door);
+    let route = env.route(ACTOR, &from, &to).expect("the owner routes through its own door");
+    assert!((route.length_m - 21.0).abs() < 1e-4, "{}", route.length_m);
+    assert_near(&env.point_on(ACTOR, &route, 9.0), &loc("e", 5.4, 7.2));
+    assert_near(&env.point_on(ACTOR, &route, 18.5), &loc("a", 1.5, 2.0));
+    assert_near(&env.point_on(ACTOR, &route, route.length_m), &to);
+
+    assert_eq!(env.route(stranger, &from, &to), None, "a stranger is refused");
+    assert_near(&env.point_on(stranger, &route, 18.5), &from);
+}
+
+/// `MA8g2`: the game's tier-0 door view ([`super::TierZeroOpeners`]) reads the actor's NPC record
+/// from its body's character: the owner's locked door reads `Closed`, a stranger's, a bodiless
+/// actor's and an unowned locked link's stay `Locked`, and an open door is untouched.
+#[test]
+fn the_tier_zero_door_view_opens_the_owners_lock_from_its_record() {
+    use std::sync::Arc;
+
+    use bevy_ecs::prelude::*;
+    use bevy_ecs::system::RunSystemOnce;
+    use sf_ai_bevy::AiActor;
+    use sf_character::CharacterState;
+    use sf_character_bevy::Character;
+    use sf_nav_bevy::NavDoorStates;
+    use sf_records::{RecordDb, RecordId};
+    use sf_sky_bevy::GameClock;
+    use tes3::esp::Npc;
+
+    use super::{Tier0Transitions, Tier0World, TierZeroOpeners, find, key_index};
+    use crate::door_openers::{DoorOpeners, LockOpeners};
+    use crate::walkers::WalkerContent;
+
+    let (_, id) = graph();
+    let other = LinkId(id.0 ^ 1);
+    let mut db = RecordDb::new();
+    db.register::<Npc>(mw_actors::NPC_KIND).expect("npc kind");
+    let src = db.add_source("test", &[]);
+    for npc in ["dralosa athren", "dralcea arethi"] {
+        db.define(src, RecordId::new(npc), Npc { id: npc.into(), name: npc.into(), ..Npc::default() }).expect("npc");
+    }
+    let mut world = World::new();
+    world.insert_resource(GameClock::new(GameInstant::ZERO, 1.0));
+    world.insert_resource(Tier0Transitions::default());
+    world.insert_resource(WalkerContent { db: Arc::new(db), min_walk: 1.0, max_walk: 2.0, idle_mult: 1.0 });
+    world.insert_resource(DoorOpeners([(id, vec![LockOpeners::new(Some("Dralosa Athren"), None, None, None)])].into_iter().collect()));
+    world.insert_resource(NavDoorStates([(id, DoorState::Locked), (other, DoorState::Locked)].into_iter().collect()));
+    let character = |npc: &str| Character::Record { kind: mw_actors::NPC_KIND.into(), id: RecordId::new(npc), state: CharacterState::default() };
+    let (owner, stranger, bodiless) = (ActorKey(1), ActorKey(2), ActorKey(3));
+    world.spawn((AiActor(owner), character("dralosa athren")));
+    world.spawn((AiActor(stranger), character("dralcea arethi")));
+
+    let seen = world
+        .run_system_once(move |t0: Tier0World, bodies: Query<(Entity, &AiActor, &Character)>| {
+            let index = key_index(bodies.iter().map(|(e, a, _)| (a.0, e)));
+            let character = |k: ActorKey| find(&index, k).and_then(|e| bodies.get(e).ok()).map(|(_, _, c)| c);
+            let openers = TierZeroOpeners::new(&t0, &character);
+            [(owner, id), (stranger, id), (bodiless, id), (owner, other)].map(|(k, l)| openers.door(k, l))
+        })
+        .expect("ran");
+    assert_eq!(seen, [DoorState::Closed, DoorState::Locked, DoorState::Locked, DoorState::Locked]);
 }

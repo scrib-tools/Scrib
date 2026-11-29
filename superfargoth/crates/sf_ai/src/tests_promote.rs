@@ -36,7 +36,7 @@ impl LogicalEnv for Env {
         Some(RouteRef { from: from.clone(), to: to.clone(), length_m, speed_mps: SPEED })
     }
 
-    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
+    fn point_on(&self, _actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location {
         let (a, b) = (x_of(&route.from), x_of(&route.to));
         let m = f64::from(progress_m.clamp(0.0, route.length_m));
         at(a + (b - a).signum() * m)

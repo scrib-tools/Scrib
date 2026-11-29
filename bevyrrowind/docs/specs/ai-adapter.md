@@ -452,7 +452,12 @@ or holds the key to, Creation Kit "Locking and Unlocking Doors" [CK-Doors], U). 
 `nav_links::refused` keeps the only-locked doors (no trap, no `OnActivate`) in `RefusedDoors::locks`; `door_openers`
 lists the links whose every refused end is one, someone opening each (vanilla: 81 links). The directive drive sees
 doors through it, the opener looked up lazily the first time a door asks in a tick: the `GoTo` route and the
-`Traverse`'s door feed. Tier 0 (`WorldGraphEnv`) and the console's `ai.sendto` still open no lock (MA8g2).
+`Traverse`'s door feed. The console's `ai.sendto` still opens no lock.
+
+**As built (MA8g2):** `sf_ai::LogicalEnv::point_on` and `LogicalState::position_at` take the actor's key (the step
+and promotion pass it), so a route is placed as it was planned for that actor. `WorldGraphEnv::with_actor_doors`
+gives each actor its own door states (route cache keyed by actor); the tier-0 step and promotion feed it
+`TierZeroOpeners`: the body's `Opener` read once a tick, only when a locked link in `DoorOpeners` asks.
 
 Sources (read 2026-11-29 as search summaries, U): [UESP-Time] https://en.uesp.net/wiki/Morrowind:Time ;
 [UESP-SkyStores] https://en.uesp.net/wiki/Skyrim:Stores ; [UESP-LC] https://en.uesp.net/wiki/Morrowind_Mod:Living_Cities ;
