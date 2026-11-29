@@ -261,3 +261,7 @@ Checked against code at `59728055`; the fixes are in the sections above.
   `nav_links::add`) with the AI12c rule shared, not copied (one `refused` walk; load doors = references with a
   destination, swing doors = `Door` records without one): locked > 0, trapped, or an `OnActivate` door script. Real
   content: 407 swing doors refused (312 locked, 90 trapped, 5 scripted; 55 ms debug); Balmora 13 of 25, Seyda Neen 4 of 5.
+- **AI14g** (2026-11-29): `mw_walkers_bevy` `slot_use_tests::demoted_and_promoted_while_seated_keeps_its_stack_and_re_picks`:
+  a seated NPC demoted (`Dormant`) for a second and promoted keeps the same directives (id + spec) and serving
+  `UseNear` every tick, holds no claim at tier 0, and re-picks and sits (feet within 5 cm) after promotion. No code
+  change was needed.

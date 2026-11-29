@@ -5,6 +5,8 @@
 //! loop on the full-body montage slot. Exact: each NPC takes its own chair, its feet within 5 cm
 //! of the slot frame, the loop playing there; a schedule window's `until` ends the use and leaves
 //! no claim; a taken chair sends the next NPC to the other; a demotion mid-use leaves no claim.
+//! `AI14g`: demoted and promoted while seated, the stack and serving directive never change, no
+//! claim stays behind, and the promoted NPC re-picks a chair.
 //! `AI14e`: a bed's user (family [`SLEEP_FAMILY`]) is asleep while lying there, its meter refusing
 //! sight, and awake once it got up or was demoted; a chair's user never sleeps.
 #![allow(clippy::default_trait_access, reason = "empty verb and disabled lists: this crate has no smallvec dependency")]
@@ -17,7 +19,7 @@ use bevy_math::{Quat, Vec3};
 use mw_ai::MorrowindPolicy;
 use sf_ai::slot_use::SlotPhase;
 use sf_ai::{
-    AwarenessBand, AwarenessConfig, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, Limit, PerceptClock,
+    AwarenessBand, AwarenessConfig, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, Limit, PerceptClock,
     PerceptTarget, SlotWant, Stimulus, StimulusOutcome,
 };
 use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiLogicalBody};
@@ -305,6 +307,56 @@ fn a_demotion_mid_use_leaves_no_claim() {
     assert!(!held(&app, 1), "the demoted NPC still holds its chair");
     assert!(app.world().resource::<InteractionClaims>().0.claim_on(slot(1)).is_none());
     assert!(!app.world().get::<DirectiveDrive>(e).unwrap().owns());
+}
+
+/// `key`'s directives (id and spec, top first) and the one it serves.
+fn stack_of(app: &App, key: u128) -> (Vec<(DirectiveId, DirectiveSpec)>, Option<DirectiveId>) {
+    let stack = app.world().resource::<AiDirectives>().get(ActorKey(key)).expect("a stack");
+    (stack.iter().map(|d| (d.id, d.spec.clone())).collect(), stack.serving().map(|d| d.id))
+}
+
+/// `AI14g` tier invariance (ai-slots.md section 6): demoted while seated and promoted again, the
+/// NPC keeps the same stack and serving directive (the schedule's `UseNear`) at every step, holds
+/// no claim while it has no body, and re-picks a chair once promoted.
+#[test]
+fn demoted_and_promoted_while_seated_keeps_its_stack_and_re_picks() {
+    let mut app = app();
+    let e = spawn_user(&mut app, 1, Vec3::new(0.0, 0.0, 1.0));
+    run_until_seated(&mut app, &[e], 30).expect("the NPC never sat");
+    let before = stack_of(&app, 1);
+    let serving = before.1.expect("a serving directive");
+    assert!(matches!(before.0.iter().find(|(id, _)| *id == serving).map(|(_, s)| &s.kind), Some(DirectiveKind::UseNear { .. })));
+    assert!(held(&app, 1));
+
+    // Demoted (out of the processing range): no claim, no use, the same stack, for a second at tier 0.
+    app.world_mut().entity_mut(e).insert(Dormant);
+    for tick in 0..HZ {
+        app.update();
+        if tick < 2 {
+            continue;
+        }
+        assert!(app.world().entity(e).contains::<AiLogicalBody>(), "tick {tick}: not demoted");
+        assert_eq!(phase(&app, e), None, "tick {tick}: a tier-0 body keeps its use");
+        assert!(!held(&app, 1), "tick {tick}: a claim is left behind");
+        assert_eq!(stack_of(&app, 1), before, "tick {tick}: the stack changed at tier 0");
+    }
+    assert!(app.world().resource::<InteractionClaims>().0.claim_on(slot(1)).is_none());
+
+    // Promoted (back in range, unseen): the same stack, and the first serve re-picks a chair.
+    app.world_mut().entity_mut(e).remove::<Dormant>();
+    for _ in 0..10 {
+        app.update();
+        if !app.world().entity(e).contains::<AiLogicalBody>() {
+            break;
+        }
+    }
+    assert!(!app.world().entity(e).contains::<AiLogicalBody>(), "never promoted");
+    assert_eq!(stack_of(&app, 1), before, "the stack changed on promotion");
+    run_until_seated(&mut app, &[e], 30).expect("the promoted NPC never sat again");
+    let s = using(&app, e).unwrap();
+    assert!(held(&app, 1), "seated without a claim");
+    assert!(off_frame(&app, e, s) <= 0.05, "{} m off the slot frame", off_frame(&app, e, s));
+    assert_eq!(stack_of(&app, 1), before, "the stack changed by the re-pick");
 }
 
 #[test]
