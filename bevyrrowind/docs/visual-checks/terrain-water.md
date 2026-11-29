@@ -261,7 +261,7 @@ Bad: walking on the bed, popping between swim and walk, no way back up, the bar 
 
 ### WA-19: Caustics on the shallow bed (U5c, U5d; `scene wa-caustics`, `superfargoth/docs/specs/water-caustics.md`)
 
-Status: awaiting owner (built 2026-11-29, `wt/buoyancy`).
+Status: confirmed by owner 2026-11-29 at noon, clear, High ("superb"; 1, 3, 4 yes; 2 good apart from the speed: BG-92). Storm and dusk set live in the same window over BRP (bevyrrowind/set weather, hour): thunderstorm = "super subtle" (owner: expected), 18:30 clear = basically none (fades as asked). Needed the BG-81 fix (the shader never loaded before e3f511af). Waterline note in BG-87.
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (Seyda Neen docks, noon, clear; free camera 3.2 m over the
 west edge of `ex_de_docks_center`, looking 27 deg down at the 1-2 m shelf beside it). Then the same with
 `--weather thunderstorm` and with `--hour 18.5` (dusk, sun 11 deg up): two more launches (no live weather or hour switch).
@@ -281,7 +281,7 @@ docks' shadow, flicker as the camera moves (DLSS).
 
 ### WA-20: Underwater light shafts (U6a-c; `scene wa-shafts`, `superfargoth/docs/specs/water-shafts.md`)
 
-Status: awaiting owner (built 2026-11-29, `wt/buoyancy`).
+Status: confirmed by owner 2026-11-29 on High ("super nice, very pretty"; 1 yes, 3 yes: no shafts in the hull and dock shadow; 4 open: the switch changes the whole water, off foggier and greener: owner asked which is right). Follow-ups BG-91 grain, BG-92 caustics too fast, BG-93 no clouds under water. The scene now forces --quality high (it ran on the saved Medium first: no shafts).
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-shafts` (Seyda Neen, noon, clear; free camera 4.5 m under the
 sea just north of the ship moored at the docks, looking south toward the sun and 10 deg up into the hull's shadow; the
 docks are on the right, 11 m west). High preset (Low/Medium draw no shafts volume).
@@ -303,7 +303,7 @@ white.
 
 ### WA-21: Swimming in a flooded interior (IP-1..IP-3; `scene wa-interior-swim`, `bevyrrowind/docs/specs/water-adapter.md` "Interiors")
 
-Status: awaiting owner (built 2026-11-29, `wt/buoyancy`).
+Status: confirmed by owner 2026-11-29 (1-4 yes; dark water expected in a dark cell). Follow-ups: BG-88 no climbing onto ledges from the water, BG-89 an NPC walks onto the canal water and gets stuck, BG-90 no damage or drowning overlay.
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-interior-swim` (Vivec, Foreign Quarter Underworks; camera on
 the arrival marker of the cell's door, on the walkway 0.23 m over the water, looking east at the canal 2 m away). A real
 location (the in-context check): flooded interiors exist only in the game's cells.
