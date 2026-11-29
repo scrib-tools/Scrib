@@ -6078,6 +6078,7 @@ dependencies = [
  "sf_physics_bevy",
  "sf_ragdoll",
  "sf_records",
+ "sf_rockgen",
  "sf_sky_bevy",
  "sf_stats_bevy",
  "sf_terrain_bevy",
@@ -8913,6 +8914,7 @@ dependencies = [
  "sf_bake",
  "sf_tunables",
  "tempfile",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]

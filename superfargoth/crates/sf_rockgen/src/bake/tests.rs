@@ -5,7 +5,7 @@ use std::sync::Arc;
 use sf_bake::{BakeError, Baker, Digest, Input, Inputs, ProductKey, Store};
 
 use super::{LIBRARY_SEED, LIBRARY_STEP, LibrarySpec, LibraryStep, class_seed, decode};
-use crate::{BoulderParams, CLASSES, LibrarySettings, build_library};
+use crate::{BoulderParams, ClassTable, LibrarySettings, build_library};
 
 /// The step reads nothing: every input is a planned parameter.
 struct NoInputs;
@@ -32,7 +32,7 @@ fn specs(chips_talus: u32) -> Vec<(String, LibrarySpec)> {
     ["block", "talus"]
         .into_iter()
         .map(|name| {
-            let class = CLASSES.iter().find(|c| c.name == name).expect("class exists");
+            let class = ClassTable::builtin().get(name).expect("class exists");
             let mut params = class.params(base);
             if name == "talus" {
                 params.chips = chips_talus;
@@ -58,7 +58,7 @@ fn stats(baker: &Baker) -> (u32, u32) {
 #[test]
 fn round_trip_reuse_and_one_class_rebake() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let talus_chips = CLASSES.iter().find(|c| c.name == "talus").expect("talus").params(BoulderParams::default()).chips;
+    let talus_chips = ClassTable::builtin().get("talus").expect("talus").params(BoulderParams::default()).chips;
 
     // First bake: both built; each product decodes to exactly the library built directly.
     let (first, keys) = baker(dir.path(), specs(talus_chips));
@@ -95,13 +95,13 @@ fn round_trip_reuse_and_one_class_rebake() {
 
 #[test]
 fn every_class_has_a_key_and_unknown_subjects_fail() {
-    let step = LibraryStep::from_classes(CLASSES, BoulderParams::default(), LibrarySettings::default(), LIBRARY_SEED);
+    let step = LibraryStep::from_classes(ClassTable::builtin(), BoulderParams::default(), LibrarySettings::default(), LIBRARY_SEED);
     let keys = step.keys();
-    assert_eq!(keys.len(), CLASSES.len());
-    let mut seeds: Vec<u64> = CLASSES.iter().map(|c| step.spec(c.name).expect("spec").seed).collect();
+    assert_eq!(keys.len(), ClassTable::builtin().len());
+    let mut seeds: Vec<u64> = ClassTable::builtin().iter().map(|c| step.spec(&c.name).expect("spec").seed).collect();
     seeds.sort_unstable();
     seeds.dedup();
-    assert_eq!(seeds.len(), CLASSES.len(), "classes never share a seed");
+    assert_eq!(seeds.len(), ClassTable::builtin().len(), "classes never share a seed");
     let dir = tempfile::tempdir().expect("tempdir");
     let mut baker = Baker::new(Store::open(dir.path()).expect("store"), Arc::new(NoInputs));
     baker.register(step);
@@ -113,7 +113,7 @@ fn every_class_has_a_key_and_unknown_subjects_fail() {
 fn measure_library_bake() {
     let dir = tempfile::tempdir().expect("tempdir");
     for pass in ["cold", "warm"] {
-        let step = LibraryStep::from_classes(CLASSES, BoulderParams::default(), LibrarySettings::default(), LIBRARY_SEED);
+        let step = LibraryStep::from_classes(ClassTable::builtin(), BoulderParams::default(), LibrarySettings::default(), LIBRARY_SEED);
         let keys = step.keys();
         let mut baker = Baker::new(Store::open(dir.path()).expect("store"), Arc::new(NoInputs));
         baker.register(step);

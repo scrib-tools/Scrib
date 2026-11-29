@@ -23,7 +23,8 @@ fn mesh_flags() -> TriMeshFlags {
 
 /// A `collision.cook` mesh ready for the engine: a parry `TriMesh` with a
 /// surface per triangle. Scaled placements get scaled copies, built once per
-/// distinct scale and cached here.
+/// distinct scale and cached here while a body holds them
+/// ([`MeshShape::release_scale`]).
 pub struct MeshShape {
     shape: SharedShape,
     surfaces: Vec<SurfaceId>,
@@ -86,6 +87,22 @@ impl MeshShape {
     /// the main thread before inserting the placement).
     pub fn prepare_scale(&self, scale: Vec3) {
         drop(self.shared(scale));
+    }
+
+    /// Drops the cached copy at `scale` when nothing but the cache holds it (rockgen.md "(f)" 8, RG-P5b): called
+    /// when a body at that scale is removed, so the cache is bounded by the live bodies (a continuous per-rock scale
+    /// would otherwise leave one copy per rock ever activated). Whether a copy was dropped.
+    pub fn release_scale(&self, scale: Vec3) -> bool {
+        let key = scale.to_array().map(f32::to_bits);
+        let mut cache = self.scaled.lock().expect("mesh shape cache poisoned");
+        let before = cache.len();
+        cache.retain(|(k, s)| *k != key || Arc::strong_count(&s.0) > 1);
+        cache.len() < before
+    }
+
+    /// The number of cached scaled copies.
+    pub fn scaled_count(&self) -> usize {
+        self.scaled.lock().expect("mesh shape cache poisoned").len()
     }
 
     /// The engine shape at `scale`: the shared one at unit scale, else a cached scaled copy.

@@ -1,7 +1,7 @@
 # Rock generation (`sf_rockgen`: boulders, cliff bands, cave mouths, hero formations)
 
 Status: **spec agreed for slice RG-1** (owner approved the system 2026-11-22: procedural rocks, cliffs, caves and rock
-formations as meshes on top of the heightfield, without Houdini). Built: RG-1 (Bevy-free boulder generator), RG-3 (viewer + material; ahead of RG-2 at the owner's request, 2026-11-22). Specced, not built: RG-9 rock typology per geology unit and weathering regime (2026-11-27, "(e) Typology").
+formations as meshes on top of the heightfield, without Houdini). Built: RG-1 (Bevy-free boulder generator), RG-3 (viewer + material; ahead of RG-2 at the owner's request, 2026-11-22). RG-9 rock typology per geology unit and weathering regime (2026-11-27, "(e) Typology"): 9a-9g, 9j built, the rest specced.
 Crates: `sf_rockgen` (Bevy-free core, this spec), `sf_rockgen_bevy` (RG-3: meshes, LODs, material; stream-in
 tasks at RG-6). Game side (rock types, texture choices, where caves open): `mw_worldgen` adapter, later. Ledger:
 `docs/ledger/worldgen.md` (rockgen lines start `RG-`). ROADMAP: Phase 4 World generation lane, line "Rock generation".
@@ -424,8 +424,8 @@ RG-4 adds 14: `edge_snap` (bool, default off since 2026-11-22: the owner prefers
 RG-9 adds (all `Guess`, `Net::Gameplay` except the cover): `pit_side_bias` 0 (0-1), `pit_top_cos` 0.5 (0-1, cosine
 of the normal to +Z above which a face counts as a top), `pit_size_spread` 0.6 (0.1-1, ratio: smallest pit radius
 over the largest, today's const `PIT_MIN_FRACTION`, `sdf.rs:30`), `beds` 0 (0-12), `bed_recess` 0.04 (0-0.15, ratio
-of size), `column_fans` 1 (1-6), `column_fan_tilt_deg` 0 (0-40), `blobs` 0 (0 = joint block, 3-8), `blob_flatten` 0.6
-(0.2-1, ratio); material (`rockgen.cover.*`, `Net::Presentation`): `amount` 0 (0-1), `up_sharpness` 4 (1-16),
+of size), `column_fans` 1 (1-6), `column_fan_tilt_deg` 0 (0-40), `column_fan_size` 0.6 (0.55-1, ratio; added by RG-9e), `blobs` 0 (0 = joint block, 3-8; range 0-8), `blob_flatten` 0.6
+(0.2-1, ratio), `blob_size_spread` 0.5 (0.2-1, ratio; added by RG-9f); material (`rockgen.cover.*`, `Net::Presentation`): `amount` 0 (0-1), `up_sharpness` 4 (1-16),
 `cavity_weight` 0.5 (-1-1: negative = cover in cavities, moss; positive = on exposed tops, dust), cover colour (linear
 RGB, per regime in adapter data). Every new boulder parameter's default
 leaves today's meshes bitwise unchanged (the rows' tests).
@@ -507,7 +507,7 @@ P3 and P4 need only P1. Then the WG-E3 owner check (`visual-checks/worldgen.md`)
   library placements, dropped, index build seconds and MB with and without them, library rocks per 1 km ring at three
   points. Ledger line. Frame cost (`perf ab` on `--off rocklibrary`) goes with the WG-E3 owner sitting.
 
-**Typology rows (RG-9, "(e) Typology"; specced 2026-11-27, none built).** Order: data first (9a, 9b), then the
+**Typology rows (RG-9, "(e) Typology"; specced 2026-11-27; built: 9a, 9b, 9c, 9d, 9e, 9f, 9j).** Order: data first (9a, 9b), then the
 scatter key and the adapter (9j, 9k), then parameters and recipes (9c-9g), then the cover (9h, 9i). Each new boulder
 parameter joins `library_key` (exhaustive destructuring, `library.rs:169-171`) and `TUNABLES`; its default must leave
 every existing class's `RockLods.hash` unchanged (fixture: today's 9 class hashes at seed 1-4, recorded in 9a; only
@@ -596,6 +596,63 @@ Typology (RG-9), scope and taste only:
 
 - Rows RG-1, RG-4, RG-3, RG-4b, RG-2, RG-2b and RG-8a: [archive/rockgen-history.md](archive/rockgen-history.md).
 
+**RG-9a (2026-11-27, ecosystems loop).** `sf_rockgen/src/classes.toml` (the 9 presets, `include_str!`) parsed by
+`ClassTable::parse_toml` (only `[[class]]`; `name` `[a-z0-9_]+`, `family`, optional `analogue`, `source` = free text,
+default `Guess`, `tint` >= 0; any other key must be a `rockgen.boulder.*` name, typed and inside its range: `FIELDS`,
+one line per field, a test ties it to `TUNABLES`); `with_adapter` replaces a row by name in place (whole row) or appends.
+`CLASSES` is gone: `ClassTable::builtin()` (`&'static`, `LazyLock`); `LibraryStep::from_classes` and
+`sf_rockgen_bevy::class_params` take a `&ClassTable`. Fixture: the 9 hashes at seeds 1-4 recorded from the consts.
+
+**RG-9b (2026-11-27, ecosystems loop).** Eight rows appended to `classes.toml` after the 9 recorded ones, each written
+out whole from its parent with the "(e)" changes (`bomb`, `soft_block` light pits 0.2 x 0.04/0.05; `beach_column` rounding
+0.08, `weather_amp` 0.02; `crust_plate` `weather_amp` 0.02). Columns stand along the rock's short axis, so
+`column_segment` is a stubby 1-3 prism piece (aspect [0.5, 0.45]), not a fallen long column (a pose, later). The fixture
+test keeps the 9 hashes and checks the 8 names in order; `sf_rockgen_bevy`'s short-axis check allows a 2 % tie (`bomb`'s
+round section). Rock lab: 17 columns, slope/plateau 400 m wide, cameras `typology`, `typology_near`.
+
+**RG-9c (2026-11-27, ecosystems loop).** `PitLaw` (`sdf.rs`) carries `pit_size_spread` (replaces the `PIT_MIN_FRACTION`
+const, default 0.6), `pit_side_bias` (0) and `pit_top_cos` (0.7, ~45 deg; Guess) into `with_pits`; the up test is
+`Solid::union_up` (central difference of the union, read only when the bias is > 0). Class `tafoni` = `soft_block` with
+bias 0.9, spread 0.25, and pits 0.12 x 0.5 (soft_block's 0.05 is under the grid's 2.5 cells at 2 m: no pits). Tests: the 9
+classes at bias 0 / spread 0.6 / another top cosine give the recorded hashes; bias 1 keeps no top pit over 16 seeds (exact).
+
+**RG-9d (2026-11-27, ecosystems loop).** `boulder.rs` `bed_bands`: `beds` (0, Guess) >= 2 splits the joint block into
+equal bands over the block's z half-extent (1 = one block, so it never just shrinks a rock); bed planes are `hard`,
+exactly negated between neighbours; each band's hardness comes from its own stream (`BED_STREAM`: bedding never moves
+joints or chips) and its side planes (after the bedding family's 2) move in by `bed_recess` (0.04, Guess) x (1 - h),
+at most half the narrowest side's support (`MAX_BED_INSET_FRACTION`); the ellipsoid is not moved. Chips go to the cap.
+Class `bedded` (slab look, aspect [0.7, 0.5], 4 beds, recess 0.06). Tests: beds 0 and 1 give the recorded hashes; over
+16 seeds every side plane is the block's minus `recess x (1 - h)` (exact), neighbours' bed planes negated, field 0 on an
+inner band's recessed side; closed via the class validity tests. Rock lab: 19 columns (floor 440 m), camera `bedded`.
+
+**RG-9e (2026-11-27, ecosystems loop).** `columns.rs` `column_fans`: `column_fans` (1, Guess) >= 2 at
+`column_fan_tilt_deg` (0, Guess) > 0 builds that many `column_cluster`s of `columns` each (else the one upright cluster,
+bitwise today's); fan i's footprint is the rock's x `column_fan_size` (0.6, 0.55-1, Guess: added by this row so the fans
+overlap at the centre and stay inside the footprint), moved out by the rest toward azimuth phase + i x 360 / fans, its
+frame rotated by the tilt toward the same azimuth (columns lean out); planes move rigidly (n' = R n, d' = d + n' . c),
+the fans' own floors are dropped for one world floor (cap), reach from the rotated boxes. Class `entablature` (3 fans x 6
+thin columns, tilt 25, groove 0.15, resolution 96). Tests: fans 1 at tilt 30 and fans 4 at tilt 0 give the recorded
+hashes; on a 2-fan fixture over 16 seeds side planes |n . axis| < 1e-5, axes 25 deg from +Z within 1e-4 rad and opposite;
+closed via the class validity tests. Rock lab: 20 columns, camera `entablature`.
+
+**RG-9f (2026-11-27, ecosystems loop).** `clump.rs`: `blobs` (0, Guess) > 0 with no columns replaces the joint block by
+that many ellipsoid `Piece`s (`Piece` gained the ellipsoid's `centre`, zero for every other recipe: bitwise); radii
+uniform in [`blob_size_spread` (0.5, Guess; added by this row), 1] x the largest that fits the box, sorted large first,
+axes (r, r, r x `blob_flatten`); blob 0 at the origin, each next one leans on a random earlier one at the distance where
+they overlap by `OVERLAP` x the smaller diameter (>= `MIN_OVERLAP_CELLS`), clamped into its box (non-expansive: the
+overlap survives). Chips on the cap, their support the union's exact one, never past half of any blob's support (so no
+centre is cut). Class `spatter` (5 blobs, flatten 0.55). Tests: blobs 0 (and blobs on `columnar`) give the recorded
+hashes; over 16 seeds every blob overlaps an earlier one, lies in the box, its centre inside the class solid; closed via
+the class validity tests. Rock lab: 21 columns (floor 480 m), camera `spatter`.
+
+**RG-9g (2026-11-27, ecosystems loop).** `formations.rs`: `Shape::Tor(Tor)`, its own recipe rather than a `Stack`
+(bands there are frusta; a corestone is a box): `blocks` boxes stacked -0.5..0.5 (heights jittered, renormalised),
+each met by a spheroid (`corner` x the geometric mean of its half-widths, `corner` x its half-height: round about +Z, so
+yaw needs no rotated ellipsoid), yawed `yaw_deg` and shifted within half the lower top's flat radius; each reaches down
+`OVERLAP` x the lower box's height (>= `MIN_OVERLAP_CELLS`, <= half). Preset `tor` (4 blocks, 10 m, Guess). Test: over 8
+seeds each overlap exact, the contact under the upper centre inside both pieces, closed, within size, taller than wide.
+Rock lab: 6 formations at x = -105..105, cameras `arch` (x 63) and `tor` (x 105).
+
 **RG-9j (2026-11-27, ecosystems loop).** `scatter_species`: `[rock_regimes]` (class -> regime, classes checked
 against the file's class table, <= 255 regimes, ids = sorted names), `[rock_units."<u>".regime."<r>"]` (`RegimeOverride`:
 optional `field_stone_per_ha`, per-context lists that replace the unit's, `[]` = none), `entries_in` / `field_stone_in`;
@@ -604,6 +661,13 @@ read the class at the parent (only when a class maps; else no sample, bitwise to
 overrides, outcrop parents kept by the regime's list; `RockCandidate::regime` rides in `rocks.bin`'s former pad word
 (0 = none, id + 1), so `FORMAT` 3 products stay valid. `pick` uses the regime's entries. 5 tests (species round trip,
 refusals, shipped default; frost-parent rocks draw only frost entries, no table = today's, tile alone).
+
+**RG-9k (2026-11-27, ecosystems loop).** `bevyrrowind/worldgen/scatter_species.toml`: the "(e)" unit table with the
+built class names (no stand-ins), the framework `[rock_regimes]` copied, and 22 regime overrides after the regime table
+(frost: `frost_block` talus, 40 field stones/ha; arid: `ventifact` field stones, `tafoni` on tuff outcrops, 40/ha;
+semi-arid, temperate: `cobble` where the lithology has no rounded field class; wet: rounder lists, 10/ha; Guess).
+`mw_worldgen` `rock_entries` also adds the pack models to every non-empty regime list (else a regime swap dropped the
+pack's rocks). Cover colours wait for RG-9i (no format field yet; owner: after the WG-E3 check).
 
 **RG-P1 (2026-11-27).** `sf_rockgen/src/placed.rs` (+ `placed/tests.rs`): `Libraries`, `Resolved`, `model_id` /
 `parse_model_id` (prefix `MODEL_PREFIX`; ids with a sign, a leading zero or a separator in the class are refused, so the
@@ -640,3 +704,15 @@ stand-in library seed, no towns): of 16,286 budgeted rocks (2.21 M before the 20
 placed (0 dropped), 128 variants (16 x 8 classes; block 2,970 ... talus 75); index +9,628 placements, +2,647 cells, +1
 page, +1.0 MB (18.4 -> 19.4), build +0.00 s; at most 22 per km2 (1,352 km2 occupied), 23-41 within 1 km of the densest,
 p90 and p50 km2. Frame cost goes with the WG-E3 sitting.
+
+**WG-E3 refresh after RG-9k (2026-11-27).** `rock_placements_on_x10s` gains `SCRIB_X10S_GEOLOGY=none` (no geology
+product, as the WG-E3 arm) and per class its densest km2, plus the built-in classes never placed. On `x10hs-b2w-e2`:
+10,509 library rocks of 17,197 budgeted, 0 dropped, 283 variants, 18 of 21 classes (columnar 2,066 ... frost_block 25;
+chipped, soft_block, tafoni none: tuff is no region's largest unit); scatter 515 s under queue load. WG-E3 cameras per class.
+
+**RG-P5b (2026-11-27).** `ROCK_LIBRARY` is in `MOVER_SOLID`. `mw_walkers_bevy` `physics_rocks.rs` (a `#[path]` module of
+`physics.rs`): `rock_shapes(inner, libs)` answers `parse_model_id` ids with the variant hull as a `CollisionMesh` in the
+spawner's axes ((x, y, z) -> (x, z, -y), `SurfaceId::DEFAULT`); other ids go to `inner`; no hull / variant / class =
+`None`. `add_rock_shapes` wraps the app's `PhysicsShapeSource` from `worldgen::add` (no physics: nothing). Scaled copies:
+`MeshShape::release_scale` drops a copy only the cache holds, called by `PhysicsWorld::remove` for the removed body's
+scale, so the cache is bounded by live bodies (pack statics too: a reloaded scaled static rebuilds its copy off-thread).

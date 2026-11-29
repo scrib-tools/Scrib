@@ -6,18 +6,18 @@ use glam::{Quat, Vec3};
 use crate::boulder::tunables;
 use crate::mesher::{MeshSettings, mesh_solid};
 use crate::sdf::{Piece, Plane, Solid, Weathering};
-use crate::{BoulderParams, CLASSES, Family, RockLods, RockMesh, generate_boulder};
+use crate::{BoulderParams, ClassTable, Family, RockLods, RockMesh, generate_boulder};
 
 const SEEDS: std::ops::Range<u64> = 0..24;
 
 /// Every preset at a test size (the chipped class at 12 m, as in RG-1, so size-scaled resolution is covered).
 fn classes() -> Vec<(&'static str, Family, BoulderParams)> {
     let d = BoulderParams::default();
-    CLASSES
+    ClassTable::builtin()
         .iter()
         .map(|c| {
             let size_m = if c.name == "chipped" || c.name == "columnar" { 12.0 } else { d.size_m };
-            (c.name, c.family, c.params(BoulderParams { size_m, ..d }))
+            (c.name.as_str(), c.family, c.params(BoulderParams { size_m, ..d }))
         })
         .collect()
 }

@@ -13,6 +13,7 @@
 pub mod bake;
 pub mod boulder;
 pub mod classes;
+mod clump;
 #[cfg(feature = "collision")]
 mod collision;
 mod columns;
@@ -29,7 +30,7 @@ mod tests;
 use std::collections::HashMap;
 
 pub use boulder::{BoulderParams, generate_boulder};
-pub use classes::{CLASSES, Family, RockClass};
+pub use classes::{ClassTable, Family, RockClass};
 pub use formations::{FORMATIONS, Formation, generate_formation};
 pub use library::{Hull, HullSettings, Library, LibrarySettings, Variant, build_library, library_key, variant_seed};
 pub use placed::{Libraries, Resolved};

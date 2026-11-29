@@ -25,9 +25,6 @@ const MIN_PIT_WALL_CELLS: f32 = 2.0;
 /// dent; deeper: a sealed bubble nobody sees).
 // tunables: const (definition of an open pit, not a look value: the look is pit_density / pit_size)
 const PIT_OPEN_FRACTION: f32 = 0.6;
-/// Smallest pit radius as a fraction of the largest (pit radii are uniform in between).
-// tunables: const (definition of the pit size law; the look value is pit_size)
-const PIT_MIN_FRACTION: f32 = 0.6;
 /// QEF pseudo-inverse: eigenvalues of `AᵀA` below this (unit normals) are treated as zero, so near-parallel
 /// planes don't throw the vertex along their intersection (Lindstrom 2000, Ju et al. 2002 use 0.1 of the top
 /// singular value; this keeps planes ≥ ~18 deg apart).
@@ -73,6 +70,8 @@ impl Plane {
 pub struct Piece {
     pub planes: Vec<Plane>,
     pub ellipsoid: Option<Vec3>,
+    /// The ellipsoid's centre (zero: the unit frame's origin, every recipe but a clump's blobs).
+    pub centre: Vec3,
     pub hard: Vec<Plane>,
 }
 
@@ -98,7 +97,7 @@ impl Piece {
         if hard >= bound {
             return hard;
         }
-        let mut d = self.ellipsoid.map_or(f32::NEG_INFINITY, |e| ellipsoid_value(e, p));
+        let mut d = self.ellipsoid.map_or(f32::NEG_INFINITY, |e| ellipsoid_value(e, p - self.centre));
         for plane in &self.planes {
             d = smax(d, plane.value(p), rounding);
             if d >= bound {
@@ -151,6 +150,17 @@ pub struct Weathering {
     pub amp: f32,
     pub wavelength: f32,
     pub octaves: u32,
+}
+
+/// How pits are sized and where they sit (RG-9c): radius uniform in [`min_fraction`, 1] × the largest; on a top
+/// face (the union's normal at the pit centre has `z ≥ top_cos`) the pit chance is scaled by `1 - side_bias`.
+///
+/// [`min_fraction`]: PitLaw::min_fraction
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PitLaw {
+    pub min_fraction: f32,
+    pub side_bias: f32,
+    pub top_cos: f32,
 }
 
 /// The whole rock field. Build with [`Solid::new`], then optionally [`Solid::with_pits`].
@@ -228,11 +238,12 @@ impl Solid {
     }
 
     /// Subtracts vesicle pits: each cell of a lattice (spacing twice `max_radius`) holds one with chance
-    /// `density`, radius uniform in [`PIT_MIN_FRACTION`, 1] × `max_radius`, kept only where it opens onto the
-    /// surface. Pits under [`MIN_PIT_CELLS`] cells are dropped (the grid can't show them).
+    /// `density` (scaled by `1 - law.side_bias` on top faces), radius uniform in [`law.min_fraction`, 1] ×
+    /// `max_radius`, kept only where it opens onto the surface. Pits under [`MIN_PIT_CELLS`] cells are dropped
+    /// (the grid can't show them).
     #[must_use]
     #[allow(clippy::many_single_char_names)] // maths notation (points, planes, cells)
-    pub fn with_pits(mut self, density: f32, max_radius: f32, seed: u64) -> Self {
+    pub fn with_pits(mut self, density: f32, max_radius: f32, law: PitLaw, seed: u64) -> Self {
         if density <= 0.0 || max_radius < MIN_PIT_CELLS * self.voxel {
             return self;
         }
@@ -256,9 +267,16 @@ impl Solid {
                     let lo = origin + Vec3::new(x as f32, y as f32, z as f32) * spacing;
                     // Centre in the cell's middle half: the sphere (radius ≤ spacing/2) reaches only next cells.
                     let c = lo + Vec3::new(0.25 + 0.5 * u, 0.25 + 0.5 * v, 0.25 + 0.5 * w) * spacing;
-                    let r = max_radius * (PIT_MIN_FRACTION + (1.0 - PIT_MIN_FRACTION) * s);
+                    let r = max_radius * (law.min_fraction + (1.0 - law.min_fraction) * s);
                     let depth = self.union(c, self.rounding);
-                    if keep < density && r >= min_radius && depth.abs() < PIT_OPEN_FRACTION * r {
+                    let open = r >= min_radius && depth.abs() < PIT_OPEN_FRACTION * r;
+                    // The gradient only where it can matter (a bias of 0 never reads it).
+                    let chance = if open && law.side_bias > 0.0 && self.union_up(c) >= law.top_cos {
+                        density * (1.0 - law.side_bias)
+                    } else {
+                        density
+                    };
+                    if keep < chance && open {
                         // Earlier neighbours (the 13 cells before this one in scan order are all that exist yet).
                         let thin = (-1..=1i32).flat_map(|dz| (-1..=1i32).flat_map(move |dy| (-1..=1i32).map(move |dx| (dx, dy, dz)))).any(
                             |(dx, dy, dz)| {
@@ -315,6 +333,17 @@ impl Solid {
     fn union(&self, p: Vec3, k: f32) -> f32 {
         let u = self.pieces.iter().fold(f32::INFINITY, |best, piece| best.min(piece.value_below(p, k, best)));
         self.cap.iter().fold(u, |d, plane| smax(d, plane.value(p), k))
+    }
+
+    /// The z component of the union's unit normal at `p` (1 = facing straight up; 0 where the gradient vanishes).
+    pub(crate) fn union_up(&self, p: Vec3) -> f32 {
+        grad(|q| self.union(q, self.rounding), p, GRADIENT_STEP_CELLS * self.voxel).normalize_or_zero().z
+    }
+
+    /// The kept pits (centre, radius), in lattice order.
+    #[cfg(test)]
+    pub(crate) fn pit_list(&self) -> Vec<(Vec3, f32)> {
+        self.pits.as_ref().map_or_else(Vec::new, |p| p.cells.iter().flatten().copied().collect())
     }
 
     /// The field without weathering (pits carved), edges rounded by `k`.
@@ -379,9 +408,10 @@ impl Solid {
                 add(*plane);
             }
             if let Some(e) = piece.ellipsoid {
-                let g = (x / (e * e)) * (e.min_element() / (x / e).length().max(f32::MIN_POSITIVE));
+                let l = x - piece.centre;
+                let g = (l / (e * e)) * (e.min_element() / (l / e).length().max(f32::MIN_POSITIVE));
                 if let Some(n) = g.try_normalize() {
-                    let value = ellipsoid_value(e, x) / g.length();
+                    let value = ellipsoid_value(e, l) / g.length();
                     add(Plane { n, d: n.dot(x) - value });
                 }
             }

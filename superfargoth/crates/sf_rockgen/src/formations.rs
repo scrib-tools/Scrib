@@ -10,6 +10,8 @@
 //!   tall, tapered by a ring of shared planes (Devils Tower, Shiprock).
 //! - [`Arch`]: a rib of convex segments along a half circle on two flared legs (Delicate Arch, Durdle Door; the
 //!   spec's "slab minus a capsule" needs a subtraction the SDF doesn't have yet, so the rib is built directly).
+//! - [`Tor`] (RG-9g): rounded joint blocks (corestones) stacked on sheet joints, each shifted and turned on the
+//!   one below (Dartmoor tors, the Cheesewring, Matobo kopjes).
 //!
 //! Presets ([`FORMATIONS`]) are `Guess` numbers for the owner's look loop, as [`crate::classes`]; an adapter maps
 //! its formations onto these or its own (RG-A1). Built in a unit frame (+Z up, the longest side 1), then scaled
@@ -32,9 +34,9 @@ const SHAPE_STREAM: u64 = 0x5a4e_0101;
 /// Neighbouring pieces overlap by this fraction of a band or segment (at least [`MIN_OVERLAP_CELLS`]): two
 /// rounded pieces meeting on one face would leave a slit along it, which folds the net.
 // tunables: const (definition: the union's seam closure, not a look value)
-const OVERLAP: f32 = 0.15;
+pub(crate) const OVERLAP: f32 = 0.15;
 // tunables: const (sampling limit of the mesher)
-const MIN_OVERLAP_CELLS: f32 = 3.0;
+pub(crate) const MIN_OVERLAP_CELLS: f32 = 3.0;
 /// The sampled field's rounding never goes below this many cells (as the boulder's).
 // tunables: const (sampling limit of the mesher, not a look value)
 const MIN_ROUNDING_CELLS: f32 = 2.0;
@@ -106,11 +108,36 @@ pub struct Arch {
     pub jitter: f32,
 }
 
+/// A tor: `blocks` rounded joint blocks (corestones) stacked from the ground (z = -0.5) to the top (z = 0.5), each
+/// shifted and turned on the one below. Sizes over the height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tor {
+    pub blocks: u32,
+    /// The foot block's half-width along its long side; the short side is `aspect` times it.
+    pub base_half: f32,
+    /// The top block's half-width over the foot block's.
+    pub taper: f32,
+    pub aspect: f32,
+    /// Each block's height varies by up to this fraction (at most 0.9) before the heights fill the stack.
+    pub height_jitter: f32,
+    /// Each block's half-widths vary by up to this fraction.
+    pub size_jitter: f32,
+    /// A block's centre moves off the one below by up to this fraction (0-1) of the safe offset: half the radius
+    /// inside which it still stands on the lower block's flat top.
+    pub offset: f32,
+    /// Each block turns about +Z by up to this many degrees from the one below.
+    pub yaw_deg: f32,
+    /// Corestone rounding: each block meets a spheroid of (`corner` x the geometric mean of its half-widths,
+    /// `corner` x its half-height); >= 1, larger keeps more of the flat faces.
+    pub corner: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
     Stack(Stack),
     Neck(Neck),
     Arch(Arch),
+    Tor(Tor),
 }
 
 /// The surface: rounding and weathering, as fractions of the longest side.
@@ -253,6 +280,25 @@ pub const FORMATIONS: &[Formation] = &[
         }),
         look: ERODED,
     },
+    Formation {
+        name: "tor",
+        analogue: "granite tor (Dartmoor, the Cheesewring, Matobo kopjes): rounded corestones stacked on sheet joints",
+        source: Source::Guess,
+        tint: 1.0,
+        size_m: 10.0,
+        shape: Shape::Tor(Tor {
+            blocks: 4,
+            base_half: 0.28,
+            taper: 0.8,
+            aspect: 0.75,
+            height_jitter: 0.35,
+            size_jitter: 0.15,
+            offset: 0.7,
+            yaw_deg: 25.0,
+            corner: 1.3,
+        }),
+        look: Look { rounding: 0.03, weather_amp: 0.006, weather_wavelength: 0.08, weather_octaves: 3 },
+    },
 ];
 
 /// The plane through `point` with outward normal `n` (normalised here).
@@ -271,6 +317,7 @@ pub fn formation_solid(f: &Formation, mesh: &BoulderParams, size_m: f32, seed: u
         Shape::Stack(s) => stack(&s, voxel, &mut rng),
         Shape::Neck(n) => neck(&n, voxel, &mut rng),
         Shape::Arch(a) => arch(&a, voxel, &mut rng),
+        Shape::Tor(t) => tor(&t, voxel, &mut rng),
     };
     let snap = p.edge_snap && f.look.rounding < voxel;
     let rounding = f.look.rounding.max(MIN_ROUNDING_CELLS * voxel);
@@ -441,6 +488,7 @@ fn arch(a: &Arch, voxel: f32, rng: &mut Stream) -> Parts {
                 plane(Vec3::new(0.0, -1.0, 0.1 * rng.signed()), Vec3::new(0.0, wobble - t, c.z)),
             ],
             ellipsoid: None,
+            centre: Vec3::ZERO,
             hard: Vec::new(),
         };
         reach.y = reach.y.max(wobble.abs() + t * 1.2);
@@ -473,11 +521,74 @@ fn arch(a: &Arch, voxel: f32, rng: &mut Stream) -> Parts {
                     Plane { n: Vec3::NEG_Z, d: -ground },
                 ],
                 ellipsoid: None,
+                centre: Vec3::ZERO,
                 hard: Vec::new(),
             });
             reach.x = reach.x.max(0.5 + flare);
             reach.y = reach.y.max(t);
         }
+    }
+    (pieces, Vec::new(), reach)
+}
+
+/// The tor: one piece per block, a yawed box met by a spheroid about its centre (the spheroid is round about +Z,
+/// so yaw doesn't need a rotated ellipsoid). Each block's box reaches down into the one below by
+/// [`OVERLAP`] x the lower box's height (at least [`MIN_OVERLAP_CELLS`], at most half of it), and its centre sits
+/// within the safe offset of the lower block's centre, so the contact is a solid slab, never a slit.
+#[allow(clippy::cast_precision_loss)] // block counts are small
+fn tor(t: &Tor, voxel: f32, rng: &mut Stream) -> Parts {
+    let blocks = t.blocks.max(1) as usize;
+    let corner = t.corner.max(1.0);
+    let heights: Vec<f32> = (0..blocks).map(|_| 1.0 + t.height_jitter.clamp(0.0, 0.9) * rng.signed()).collect();
+    let total: f32 = heights.iter().sum();
+    let mut zs = Vec::with_capacity(blocks + 1);
+    let mut z = -0.5;
+    zs.push(z);
+    for h in &heights {
+        z += h / total;
+        zs.push(z);
+    }
+    zs[blocks] = 0.5;
+    // At its top face a block's spheroid has radius `corner x mean x sqrt(1 - 1/corner^2)` (its half-height over the
+    // spheroid's is 1/corner): the next centre stays within half of that, and within half the block's half-widths.
+    let flat = (1.0 - 1.0 / (corner * corner)).max(0.0).sqrt();
+    let mut pieces = Vec::with_capacity(blocks);
+    let mut reach = Vec3::new(0.0, 0.0, 0.5);
+    let mut centre = Vec2::ZERO;
+    let mut yaw = rng.unit() * TAU;
+    let mut below: Option<(f32, f32)> = None; // the block below's box bottom and safe offset radius
+    for b in 0..blocks {
+        let z1 = zs[b + 1];
+        let lo = match below {
+            None => zs[0],
+            Some((lo_below, _)) => {
+                let h = zs[b] - lo_below;
+                zs[b] - (OVERLAP * h).max(MIN_OVERLAP_CELLS * voxel).min(0.5 * h)
+            }
+        };
+        let along = if blocks > 1 { b as f32 / (blocks - 1) as f32 } else { 0.0 };
+        let hx = t.base_half * (1.0 + (t.taper - 1.0) * along) * (1.0 + t.size_jitter * rng.signed());
+        let half = Vec2::new(hx, hx * t.aspect * (1.0 + t.size_jitter * rng.signed()));
+        if let Some((_, safe)) = below {
+            centre += Vec2::from_angle(rng.unit() * TAU) * (t.offset.clamp(0.0, 1.0) * rng.unit() * safe);
+            yaw += t.yaw_deg.to_radians() * rng.signed();
+        }
+        let ax = Vec2::from_angle(yaw);
+        let ay = ax.perp();
+        let hz = 0.5 * (z1 - lo);
+        let c = centre.extend(lo + hz);
+        let radial = corner * (half.x * half.y).sqrt();
+        let mut planes = Vec::with_capacity(6);
+        for (n, h) in [(ax.extend(0.0), half.x), (ay.extend(0.0), half.y)] {
+            planes.push(plane(n, c + n * h));
+            planes.push(plane(-n, c - n * h));
+        }
+        planes.push(Plane { n: Vec3::Z, d: z1 });
+        planes.push(Plane { n: Vec3::NEG_Z, d: -lo });
+        reach.x = reach.x.max(centre.x.abs() + ax.x.abs() * half.x + ay.x.abs() * half.y);
+        reach.y = reach.y.max(centre.y.abs() + ax.y.abs() * half.x + ay.y.abs() * half.y);
+        pieces.push(Piece { planes, ellipsoid: Some(Vec3::new(radial, radial, corner * hz)), centre: c, hard: Vec::new() });
+        below = Some((lo, 0.5 * (flat * radial).min(half.min_element())));
     }
     (pieces, Vec::new(), reach)
 }
@@ -530,6 +641,60 @@ mod tests {
             let (a, b) = (generate_formation(f, &mesh(), f.size_m, 5), generate_formation(f, &mesh(), f.size_m, 5));
             assert_eq!(a.hash, b.hash, "{}", f.name);
             assert_ne!(a.hash, generate_formation(f, &mesh(), f.size_m, 6).hash, "{}: seed ignored", f.name);
+        }
+    }
+
+    /// The tor preset's recipe and the voxel `formation_solid` meshes it with.
+    fn tor_parts(seed: u64) -> (super::Parts, f32) {
+        let f = FORMATIONS.iter().find(|f| f.name == "tor").expect("tor preset");
+        let super::Shape::Tor(t) = f.shape else { panic!("tor is a Shape::Tor") };
+        let voxel = BoulderParams { size_m: f.size_m, ..mesh() }.clamped().voxel();
+        (super::tor(&t, voxel, &mut crate::noise::Stream::new(seed, super::SHAPE_STREAM)), voxel)
+    }
+
+    /// The piece's exact value without rounding: its planes' max and its spheroid's (negative = inside).
+    fn hard_value(piece: &crate::sdf::Piece, p: glam::Vec3) -> f32 {
+        let planes = piece.planes.iter().fold(f32::NEG_INFINITY, |m, q| m.max(q.value(p)));
+        let e = piece.ellipsoid.expect("a corestone has its spheroid");
+        planes.max(((p - piece.centre) / e).length() - 1.0)
+    }
+
+    /// RG-9g: over 8 seeds each block reaches into the one below by at least `OVERLAP` x the lower box's height
+    /// (and the mesher's minimum), the contact point under the upper centre lies inside both, and the tor is closed
+    /// and within its size.
+    #[test]
+    fn tor_blocks_overlap_the_one_below_and_close() {
+        use super::{MIN_OVERLAP_CELLS, OVERLAP};
+        let z_range = |p: &crate::sdf::Piece| {
+            let top = p.planes.iter().find(|q| q.n == glam::Vec3::Z).expect("top").d;
+            let bottom = -p.planes.iter().find(|q| q.n == glam::Vec3::NEG_Z).expect("bottom").d;
+            (bottom, top)
+        };
+        let f = FORMATIONS.iter().find(|f| f.name == "tor").expect("tor preset");
+        for seed in 0..8u64 {
+            let ((pieces, cap, _), voxel) = tor_parts(seed);
+            assert!(cap.is_empty() && pieces.len() == 4, "seed {seed}: {} blocks", pieces.len());
+            assert_eq!(z_range(&pieces[0]).0, -0.5, "seed {seed}: the foot stands on the ground");
+            assert_eq!(z_range(&pieces[3]).1, 0.5, "seed {seed}: the top block reaches the top");
+            for b in 1..pieces.len() {
+                let ((lo_l, hi_l), (lo_u, _)) = (z_range(&pieces[b - 1]), z_range(&pieces[b]));
+                let overlap = hi_l - lo_u;
+                let want = (OVERLAP * (hi_l - lo_l)).max(MIN_OVERLAP_CELLS * voxel).min(0.5 * (hi_l - lo_l));
+                assert!(overlap >= OVERLAP * (hi_l - lo_l) - 1e-6, "seed {seed} block {b}: overlap {overlap}");
+                assert!((overlap - want).abs() < 1e-6, "seed {seed} block {b}: overlap {overlap} != {want}");
+                let contact = pieces[b].centre.truncate().extend(f32::midpoint(hi_l, lo_u));
+                for (k, piece) in [&pieces[b - 1], &pieces[b]].into_iter().enumerate() {
+                    let v = hard_value(piece, contact);
+                    assert!(v < 0.0, "seed {seed} block {b}: contact outside piece {k} ({v})");
+                }
+            }
+            let rock = generate_formation(f, &mesh(), f.size_m, seed);
+            for (level, lod) in rock.lods.iter().enumerate() {
+                assert!(lod.is_closed() && lod.signed_volume() > 0.0, "seed {seed} LOD{level}: not a closed solid");
+            }
+            let e = rock.bounds.extent();
+            assert!(e.iter().all(|x| *x <= f.size_m * (1.0 + 1e-3)), "seed {seed}: extents {e:?} past {}", f.size_m);
+            assert!(e[2] > e[0] && e[2] > e[1], "seed {seed}: a tor stands taller than wide: {e:?}");
         }
     }
 

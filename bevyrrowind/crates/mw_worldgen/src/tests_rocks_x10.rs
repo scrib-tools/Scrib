@@ -19,6 +19,9 @@ use crate::tests_flora::x10s_copy;
 
 const CONTEXTS: [RockContext; 3] = [RockContext::Talus, RockContext::Outcrop, RockContext::Field];
 
+/// One class's library rocks in [`rock_placements_on_x10s`]: placements, variant ids, placements per square km.
+type ClassTally<'a> = (usize, std::collections::BTreeSet<&'a str>, HashMap<(i64, i64), usize>);
+
 /// WG-E3m: the rock layer on x10s, copied to a temp folder with its climate product (copied or made) and a geology
 /// product made there from the shipped table (`geology.toml` resolved in the guide's palette), so talus reads the
 /// mapped cliffs. Three passes: without rocks (product written), with rocks (product written: the first-load seconds
@@ -126,10 +129,11 @@ fn make_geology(root: &Path, tmp: &Path, dir: &Path) -> f64 {
 const STAND_IN_SEED: u64 = 1;
 
 /// RG-P6 (rockgen.md "(f)"): the library rocks on x10s as the `view world:` load makes them. One scatter pass with
-/// the default parameters and the rock layer over a geology product made from the shipped table (no towns, as the
+/// the default parameters and the rock layer over a geology product made from the shipped table, or none with
+/// `SCRIB_X10S_GEOLOGY=none` (each region's largest unit, as the WG-E3 arm loads) (no towns, as the
 /// `worldgen-flora` census); libraries of every built-in class at the `rockgen.*` defaults (stand-in seed,
 /// [`STAND_IN_SEED`]). Prints the library rocks the scatter marks, the placements resolved and dropped, per class
-/// placements and variants used; the content index (`build_pages` + `build_directory` at the default
+/// placements, variants used and densest square kilometre, and the built-in classes never placed; the content index (`build_pages` + `build_directory` at the default
 /// `IndexParams`, encoded bytes = `IndexPage::to_bytes` + `CellDirectory::to_bytes`) over the flora and pack-rock
 /// lists without and with the library list (seconds, MB, placements, cells, pages; models other than library
 /// variants index as points in both arms: no bake here); library rocks per 1 km ring (0-1, 1-2, 2-3 km, horizontal)
@@ -138,7 +142,7 @@ const STAND_IN_SEED: u64 = 1;
 #[ignore = "measurement: rock placements"]
 #[allow(clippy::too_many_lines)]
 fn rock_placements_on_x10s() {
-    use sf_rockgen::{BoulderParams, CLASSES, Libraries, LibrarySettings, build_library};
+    use sf_rockgen::{BoulderParams, ClassTable, Libraries, LibrarySettings, build_library};
     use sf_world::{IndexParams, Placement, build_directory, build_pages};
 
     let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
@@ -155,7 +159,10 @@ fn rock_placements_on_x10s() {
     let dir = tmp.path().join("guide");
     std::fs::create_dir_all(&dir).unwrap();
     let _ = x10s_copy(&src, &dir);
-    make_geology(&root, tmp.path(), &dir);
+    let geology = std::env::var("SCRIB_X10S_GEOLOGY").map_or(true, |v| v != "none");
+    if geology {
+        make_geology(&root, tmp.path(), &dir);
+    }
 
     let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
     let content = mw_records::load(&vfs, &install.game_files()).unwrap();
@@ -185,8 +192,8 @@ fn rock_placements_on_x10s() {
     let scatter_s = t.elapsed().as_secs_f64();
 
     let t = Instant::now();
-    let libs = Libraries::new(CLASSES.iter().map(|c| {
-        (c.name.to_owned(), build_library(&c.params(BoulderParams::default()), &LibrarySettings::default(), STAND_IN_SEED))
+    let libs = Libraries::new(ClassTable::builtin().iter().map(|c| {
+        (c.name.clone(), build_library(&c.params(BoulderParams::default()), &LibrarySettings::default(), STAND_IN_SEED))
     }));
     let libs_s = t.elapsed().as_secs_f64();
     let marked = run.rocks.iter().filter(|r| matches!(r.mesh, RockMesh::Class { .. })).count();
@@ -214,8 +221,9 @@ fn rock_placements_on_x10s() {
     assert_eq!(with.missing_models, without.missing_models, "every library model indexes with its variant bounds");
 
     println!(
-        "RG-P6 rock placements on {} (scatter {scatter_s:.1} s, {} libraries built in {libs_s:.2} s)",
+        "RG-P6 rock placements on {} ({} geology product; scatter {scatter_s:.1} s, {} libraries built in {libs_s:.2} s)",
         src.display(),
+        if geology { "made" } else { "no" },
         libs.len()
     );
     println!("scatter: {}", flora::summary_line(&run));
@@ -225,19 +233,25 @@ fn rock_placements_on_x10s() {
         lib.dropped,
         lib.models.len()
     );
-    let mut per_class: BTreeMap<&str, (usize, std::collections::BTreeSet<&str>)> = BTreeMap::new();
+    // Per class: placements, variant ids, placements per km2 (engine x / z, for the owner check's cameras).
+    let mut per_class: BTreeMap<&str, ClassTally<'_>> = BTreeMap::new();
     for p in &lib.placements {
         let id = p.model.as_ref().unwrap().as_str();
         let (class, _) = sf_rockgen::placed::parse_model_id(id).unwrap();
         let e = per_class.entry(class).or_default();
         e.0 += 1;
         e.1.insert(id);
+        let v = p.transform.pos.to_f64();
+        *e.2.entry(((v.x / 1000.0).floor() as i64, (v.z / 1000.0).floor() as i64)).or_default() += 1;
     }
-    println!("| class | placements | variants used |");
-    println!("|---|---:|---:|");
-    for (class, (n, ids)) in &per_class {
-        println!("| {class} | {n} | {} |", ids.len());
+    println!("| class | placements | variants used | densest km2 centre x / z m | rocks there |");
+    println!("|---|---:|---:|---|---:|");
+    for (class, (n, ids, squares)) in &per_class {
+        let ((sx, sz), m) = squares.iter().map(|(&k, &m)| (k, m)).max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).unwrap();
+        println!("| {class} | {n} | {} | {:.0} / {:.0} | {m} |", ids.len(), (sx as f64 + 0.5) * 1000.0, (sz as f64 + 0.5) * 1000.0);
     }
+    let missing: Vec<&str> = ClassTable::builtin().iter().map(|c| c.name.as_str()).filter(|c| !per_class.contains_key(c)).collect();
+    println!("built-in classes with no placement: {}", if missing.is_empty() { "none".to_owned() } else { missing.join(", ") });
     println!("| index | placements | cells | pages | build s | MB |");
     println!("|---|---:|---:|---:|---:|---:|");
     for (name, s, secs, mb) in [("without library", &without, without_s, without_mb), ("with library", &with, with_s, with_mb)] {

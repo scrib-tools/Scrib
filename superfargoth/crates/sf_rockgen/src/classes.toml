@@ -1,0 +1,328 @@
+# Rock class presets (rockgen.md RG-4 "Classes", RG-9a "class presets as data"), built into `sf_rockgen`
+# (`ClassTable::builtin`). One `[[class]]` row per class: `name`, `family` ("eroded" | "sharp"), `analogue` (what it
+# imitates), `source` (provenance: "Guess" until a look loop with the owner tunes it), `tint` (albedo multiplier the
+# renderer applies), then any `BoulderParams` field by name (the `rockgen.boulder.<field>` tunable): the class's value
+# over the live tunables, inside that tunable's declared range. A game's adapter adds rows or overrides one by name
+# with its own file (`ClassTable::with_adapter`). Nothing here names a game.
+
+# Eroded family (RG-1/RG-3): smooth weathered rock, smooth-max edges, no snap.
+
+[[class]]
+name = "block"
+family = "eroded"
+analogue = "weathered joint block: three joint families, rounded edges (the RG-1 defaults)"
+source = "Guess"
+tint = 1.0
+
+[[class]]
+name = "platy"
+family = "eroded"
+analogue = "weathered flag: one joint family (bedding), thin, rounded outline"
+source = "Guess"
+tint = 1.0
+aspect = [0.8, 0.25]
+joint_sets = 1
+
+[[class]]
+name = "cobble"
+family = "eroded"
+analogue = "river cobble / corestone: no flat faces left, round, weathered"
+source = "Guess"
+tint = 1.0
+joint_sets = 0
+chips = 3
+rounding = 0.15
+weather_amp = 0.04
+
+[[class]]
+name = "chipped"
+family = "eroded"
+analogue = "weathered block with many spalled corners"
+source = "Guess"
+tint = 1.0
+chips = 24
+chip_depth = 0.3
+
+# Sharp family (RG-4): fresh fracture faces and hard edges.
+
+[[class]]
+name = "talus"
+family = "sharp"
+analogue = "fresh talus / rockfall block: joint-bounded, fresh fracture faces, crisp edges, a few spalls"
+source = "Guess"
+tint = 1.0
+joint_sets = 3
+joint_jitter_deg = 15.0
+chips = 7
+chip_depth = 0.2
+chip_spread = 0.6
+rounding = 0.0
+weather_amp = 0.003
+weather_wavelength = 0.5
+weather_octaves = 2
+
+[[class]]
+name = "jagged"
+family = "sharp"
+analogue = "fresh volcanic block (andesite / basalt breccia, aa clinker): many small fracture facets, irregular, rough"
+source = "Guess"
+tint = 0.8
+aspect = [0.7, 0.5]
+joint_sets = 3
+joint_jitter_deg = 35.0
+chips = 40
+chip_depth = 0.12
+chip_spread = 1.2
+rounding = 0.0
+weather_amp = 0.008
+weather_wavelength = 0.12
+weather_octaves = 3
+resolution = 48
+
+[[class]]
+name = "columnar"
+family = "sharp"
+analogue = "columnar basalt (Giant's Causeway, Svartifoss): 5-6 sided prisms, open joints, tilted cross-joint tops"
+source = "Industry: Goehring & Morris 2009 (columnar jointing: mostly 5-6 sided, mean ~6); numbers Guess"
+tint = 0.85
+aspect = [0.85, 0.75]
+columns = 7
+chips = 2
+chip_depth = 0.15
+rounding = 0.0
+weather_amp = 0.003
+weather_wavelength = 0.4
+weather_octaves = 2
+resolution = 64
+
+[[class]]
+name = "scoria"
+family = "sharp"
+analogue = "scoria / vesicular lava clast: irregular, rough, pitted by vesicles, dark"
+source = "Guess"
+tint = 0.5
+aspect = [0.8, 0.65]
+joint_sets = 0
+chips = 10
+chip_depth = 0.2
+chip_spread = 0.8
+rounding = 0.03
+weather_amp = 0.035
+weather_wavelength = 0.25
+weather_octaves = 4
+pit_density = 0.55
+pit_size = 0.065
+resolution = 64
+
+[[class]]
+name = "slab"
+family = "sharp"
+analogue = "fresh flagstone / bedded slab: parallel bedding faces, thin, square-cut joints"
+source = "Guess"
+tint = 1.0
+aspect = [0.7, 0.14]
+joint_sets = 3
+joint_jitter_deg = 6.0
+chips = 3
+chip_depth = 0.12
+chip_spread = 0.4
+rounding = 0.0
+weather_amp = 0.002
+weather_wavelength = 0.5
+weather_octaves = 2
+
+# Typology (RG-9b, rockgen.md "(e) Typology"): eight classes a geology unit or weathering regime picks, each
+# written out from the preset it varies (rows never inherit: a row is whole). Numbers Guess; the owner's look loop
+# tunes them.
+
+[[class]]
+name = "frost_block"
+family = "sharp"
+analogue = "frost-shattered block (blockfield, felsenmeer): talus with more spalls and looser joints"
+source = "Industry: Peltier 1950 regimes (frost shatter); numbers Guess over talus"
+tint = 1.0
+joint_sets = 3
+joint_jitter_deg = 25.0
+chips = 14
+chip_depth = 0.2
+chip_spread = 0.6
+rounding = 0.0
+weather_amp = 0.003
+weather_wavelength = 0.5
+weather_octaves = 2
+
+[[class]]
+name = "bomb"
+family = "eroded"
+analogue = "volcanic bomb: spindle-shaped, rounded in flight, a few vesicles"
+source = "Guess over cobble"
+tint = 1.0
+aspect = [0.45, 0.4]
+joint_sets = 0
+chips = 3
+rounding = 0.15
+weather_amp = 0.04
+pit_density = 0.2
+pit_size = 0.04
+
+[[class]]
+name = "column_segment"
+family = "sharp"
+analogue = "broken columnar-basalt segment: 1-3 prisms (columns stand along the rock's short axis)"
+source = "Guess over columnar"
+tint = 0.85
+aspect = [0.5, 0.45]
+columns = 2
+chips = 2
+chip_depth = 0.15
+rounding = 0.0
+weather_amp = 0.003
+weather_wavelength = 0.4
+weather_octaves = 2
+resolution = 64
+
+[[class]]
+name = "beach_column"
+family = "sharp"
+analogue = "surf-worn column segment: prism faces with rounded edges and worn surfaces"
+source = "Guess over column_segment"
+tint = 0.85
+aspect = [0.5, 0.45]
+columns = 2
+chips = 2
+chip_depth = 0.15
+rounding = 0.08
+weather_amp = 0.02
+weather_wavelength = 0.4
+weather_octaves = 2
+resolution = 64
+
+[[class]]
+name = "soft_block"
+family = "eroded"
+analogue = "soft-rock block (tuff, weak sandstone): well-rounded edges, few spalls, shallow pits"
+source = "Guess over block"
+tint = 1.0
+chips = 2
+rounding = 0.12
+pit_density = 0.2
+pit_size = 0.05
+
+[[class]]
+name = "ventifact"
+family = "eroded"
+analogue = "wind-cut stone (arid pavement): a few deep facets, little weathering (facets not biased to one side)"
+source = "Guess over block"
+tint = 1.0
+chips = 3
+chip_depth = 0.35
+weather_amp = 0.005
+
+[[class]]
+name = "river_cobble"
+family = "eroded"
+analogue = "flattened river cobble: disc-like, round, smooth (imbrication is a pose rule, later)"
+source = "Guess over cobble"
+tint = 1.0
+aspect = [0.75, 0.4]
+joint_sets = 0
+chips = 3
+rounding = 0.15
+weather_amp = 0.04
+
+[[class]]
+name = "crust_plate"
+family = "sharp"
+analogue = "lava crust plate (broken pahoehoe / aa crust): thin, square-cut, rough top, dark"
+source = "Guess over slab"
+tint = 0.8
+aspect = [0.7, 0.14]
+joint_sets = 3
+joint_jitter_deg = 6.0
+chips = 3
+chip_depth = 0.12
+chip_spread = 0.4
+rounding = 0.0
+weather_amp = 0.02
+weather_wavelength = 0.5
+weather_octaves = 2
+
+# RG-9c parameter class (rockgen.md "(e)"): pits weighted to the sides.
+
+[[class]]
+name = "tafoni"
+family = "eroded"
+analogue = "tafoni (cavernous weathering of tuff and sandstone): soft block, cavities of many sizes on the sides and under overhangs, few on top"
+source = "Guess over soft_block (pits larger and denser: soft_block's 0.05 is under the grid's 2.5 cells at 2 m)"
+tint = 1.0
+chips = 2
+rounding = 0.12
+pit_density = 0.5
+pit_size = 0.12
+pit_side_bias = 0.9
+pit_size_spread = 0.25
+
+# RG-9d parameter class (rockgen.md "(e)"): bed bands, soft beds recessed between hard ones.
+
+[[class]]
+name = "bedded"
+family = "sharp"
+analogue = "bedded sandstone / siltstone outcrop block: square joints, hard beds stand out as ledges over recessed soft ones (differential erosion)"
+source = "Guess over slab (thicker, so 4 beds are 5 cells each at the base resolution; recess 2.4 cells at most)"
+tint = 1.0
+aspect = [0.7, 0.5]
+joint_sets = 3
+joint_jitter_deg = 6.0
+chips = 2
+chip_depth = 0.1
+chip_spread = 0.4
+rounding = 0.0
+weather_amp = 0.004
+weather_wavelength = 0.5
+weather_octaves = 2
+beds = 4
+bed_recess = 0.06
+
+# RG-9e parameter class (rockgen.md "(e)"): an entablature, fans of thin columns leaning out in turn.
+
+[[class]]
+name = "entablature"
+family = "sharp"
+analogue = "entablature (upper tier of a basalt flow, Svartifoss, Columbia River): thin, irregular columns in fans of changing direction"
+source = "Industry: Long & Wood 1986, U: entablature = thinner, chaotically oriented columns over the colonnade; numbers Guess over columnar (6 columns per fan; groove 0.15 at 96 cells: 3 cells at 2 m)"
+tint = 0.8
+aspect = [0.85, 0.75]
+columns = 6
+column_jitter = 0.3
+column_groove = 0.15
+column_fans = 3
+column_fan_tilt_deg = 25.0
+chips = 2
+chip_depth = 0.15
+rounding = 0.0
+weather_amp = 0.003
+weather_wavelength = 0.4
+weather_octaves = 2
+resolution = 96
+
+# RG-9f parameter class (rockgen.md "(e)"): spatter, a clump of welded, flattened lava clots.
+
+[[class]]
+name = "spatter"
+family = "sharp"
+analogue = "spatter / agglutinate (spatter cones and ramparts of Hawaiian and Strombolian vents): molten clots flattened on landing and welded into lumps"
+source = "Industry: Sumner et al. 2005, 'Spatter', J. Volcanol. Geotherm. Res. 142, U: clots flattened on landing and welded; numbers Guess over scoria (5 blobs, flatten 0.55)"
+tint = 0.5
+aspect = [0.75, 0.45]
+blobs = 5
+blob_flatten = 0.55
+blob_size_spread = 0.45
+chips = 2
+chip_depth = 0.1
+rounding = 0.03
+weather_amp = 0.03
+weather_wavelength = 0.25
+weather_octaves = 4
+pit_density = 0.35
+pit_size = 0.05
+resolution = 80

@@ -20,11 +20,78 @@ the plate; LOD switches (L, then `far`): dithered, no pops. Log: `rock-lab textu
 ### RG-8a: hero formations + proportion spread in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera forms`; built 2026-11-23)
 
 Status: owner 2026-11-23 "good" (first look; tuning per formation open).
-Scene: row at z = -135 beyond the plateau, x = -84..84: hoodoo 14 m, pinnacle 30 m, sea_stack 24 m, volcanic_neck 36 m,
+Scene: row at z = -135 beyond the plateau, x = -84..84 (since RG-9g -105..105, tor added): hoodoo 14 m, pinnacle 30 m, sea_stack 24 m, volcanic_neck 36 m,
 arch 30 m span; cameras `forms`, `forms_low`, `arch`; R new seeds, Z steps through classes then formations.
 Look for: each reads as its analogue (Bryce hoodoo, aiguille, Old Harry, Devils Tower, Delicate Arch), standing on its
 foot, no holes or spikes; boulder columns now mix long, stubby and flat rocks (`set rockgen.boulder.aspect_spread 0` = old).
 Known: arch rib faceted; pinnacle tip and neck joints soft at `resolution_max` 128 (192 sharpens).
+
+### RG-9g: tor formation in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera tor`; built 2026-11-27 on `wt/ecosystems`)
+
+Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b-9f in the same launch).
+Scene: formation row at z = -135, now 6 formations at x = -105..105 (arch at 63, tor at 105); camera `tor` (also in
+`forms`); hour 9, clear. Keys R seed, Z steps through classes then formations, I info.
+Tor = 4 rounded granite corestones, 10 m tall, stacked on flat joints, each shifted and turned on the one below
+(`Tor` preset, Guess). Reachable: the lab places one rock per `FORMATIONS` entry (`rock_lab.rs` placements), and
+`formations::tests::tor_blocks_overlap_the_one_below_and_close` finds `tor` in `FORMATIONS`.
+1. Does it read as a tor: a stack of rounded blocks, not one smooth lump? (yes/no)
+2. Does each block rest on the one below (none floating, none sunk through)? (yes/no)
+3. No holes, slits or spikes at the joints between blocks? (yes/no)
+
+### RG-9f: spatter rock class in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera spatter`; built 2026-11-27 on `wt/ecosystems`)
+
+Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b-9e in the same launch).
+Scene: since RG-9f 21 class columns (eroded x -220..-154, sharp -132..-44, typology -22..132, tafoni 154, bedded 176,
+entablature 198, spatter 220; floor 480 m); camera `spatter`; hour 9, clear. Keys Z class, R seed, I info.
+Spatter = 5 flattened lava clots welded into one lump (`blobs`, `blob_flatten`, `blob_size_spread`; Guess). Compare with
+`scoria` (camera `sharp`). Reachable: the lab places one column per built-in class (`rock_lab.rs` `classes()`), and
+`classes_tests::builtin_rows_reproduce_the_recorded_hashes` asserts `spatter` is a built-in row.
+1. Do the spatter rocks read as a lump of several welded, flattened clots? (yes/no)
+2. Do they sit as one rock (no floating or separate pieces)? (yes/no)
+3. No holes, slits or spikes where two clots meet? (yes/no)
+
+### RG-9e: entablature rock class in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera entablature`; built 2026-11-27 on `wt/ecosystems`)
+
+Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b/RG-9c/RG-9d in the same launch).
+Scene: since RG-9e 20 class columns (eroded x -209..-143, sharp -121..-33, typology -11..143, tafoni 165, bedded 187,
+entablature 209); camera `entablature` (also `bedded`, `tafoni`, `typology`); hour 9, clear. Keys Z class, R seed, I info.
+Entablature = 3 fans of 6 thin columns each, every fan's columns leaning 25 deg out toward its own side (`column_fans`,
+`column_fan_tilt_deg`, `column_fan_size`; Guess). Compare with `columnar` (camera `sharp`): one upright cluster.
+1. Do the entablature rocks show groups of thin columns running in different directions (fans)? (yes/no)
+2. Do they read as one fractured basalt mass, not separate column bundles stuck together? (yes/no)
+3. No holes, slits or spikes where two fans meet? (yes/no)
+
+### RG-9d: bedded rock class in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera bedded`; built 2026-11-27 on `wt/ecosystems`)
+
+Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b/RG-9c in the same launch).
+Scene: since RG-9d 19 class columns (eroded x -198..-132, sharp -110..-22, typology 0..154, tafoni 176, bedded 198; floor
+440 m); camera `bedded` (also `tafoni`, `typology`); hour 9, clear. Keys Z class, R seed, I info. Bedded = a slab-look block split
+into 4 beds of random hardness, soft beds recessed by up to 0.06 of the size (`beds`, `bed_recess`; Guess).
+1. Do the bedded rocks show horizontal layers, harder beds standing out as ledges over recessed softer ones? (yes/no)
+2. Do they read as layered sedimentary rock (sandstone/siltstone outcrop), not stacked separate slabs? (yes/no)
+3. No holes, slits or spikes along the bed lines? (yes/no)
+
+### RG-9c: tafoni rock class in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera tafoni`; built 2026-11-27 on `wt/ecosystems`)
+
+Status: awaiting owner (needs `wt/ecosystems` merged; batch with RG-9b in the same launch).
+Scene: since RG-9c 18 class columns (eroded x -187..-121, sharp -99..-11, typology 11..165, tafoni 187); camera
+`tafoni` (also `typology`); hour 9, clear. Keys Z class, R seed, I info. Tafoni = soft_block with cavities of many sizes
+weighted to the sides and under overhangs (`pit_side_bias` 0.9, `pit_size_spread` 0.25, pits 0.12 x 0.5; Guess).
+1. Do the tafoni rocks show cavities mostly on their sides and undersides, few on top? (yes/no)
+2. Do they read as honeycomb/cavernous weathered soft rock rather than scoria? (yes/no)
+3. No holes through the rock or spikes at the cavity rims? (yes/no)
+
+### RG-9b: eight typology rock classes in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera typology`; built 2026-11-27 on `wt/ecosystems`)
+
+Status: awaiting owner (needs `wt/ecosystems` merged; batch with WG-E3).
+Scene: 17 class columns 22 m apart (since RG-9c 18: eroded x -187..-121, sharp -99..-11, typology 11..165 in the order frost_block, bomb,
+column_segment, beach_column, soft_block, ventifact, river_cobble, crust_plate); cameras `typology`, `typology_near`
+(also `eroded`, `sharp`, re-aimed); hour 9, clear. Keys Z class, R seed, X texture, I info. Numbers are Guess
+(`sf_rockgen/src/classes.toml`). Known: ventifact facets are not biased to one side; HUD class list still names the first 9.
+1. Does each new class read as its analogue (frost-shattered block, volcanic bomb, basalt column piece, surf-worn column,
+   soft tuff block, wind-cut stone, flat river cobble, lava crust plate)? (yes/no, name the ones that do not)
+2. Is any new class too close to its parent to be worth keeping (bomb/river_cobble vs cobble, soft_block/ventifact vs block)?
+3. Do all rocks sit on the ground and the widened slope, with no holes or spikes?
 
 ### RG-4: sharp rock families in the rock lab (`bash bevyrrowind/tools/owner_launch.sh scene level-rock-lab --camera sharp`; built 2026-11-22)
 
@@ -32,7 +99,7 @@ Status: owner 2026-11-22: "they look amazing, excited to see more types"; edge s
 edges) "much better" than snapped hard edges -> flip `rockgen.boulder.edge_snap` default to false (queued slice);
 crease normals (`N`, `rockgen.boulder.crease_deg` 35) no verdict. Columnar skipped (budget bug) -> fixed 2026-11-22 (RG-4b): owner re-look 2026-11-22 "they're fine" (columnar (floor and chips now
 rounded once across the columns, LOD0 ~1.4 k triangles instead of the raw net)); snap default now off. Owner asks for parallax on rocks/terrain (queued question).
-Scene: 9 columns 22 m apart (eroded block/platy/cobble/chipped at -x; talus, jagged, columnar, scoria, slab at +x),
+Scene: one column per class 22 m apart (since RG-9c 18 columns: eroded x -187..-121, sharp -99..-11, typology 11..165, tafoni 187),
 cameras `sharp`, `sharp_near`, `eroded`. Keys N crease, Q edge snap, Z class, R seed, X texture, I info.
 Look for: flat fracture faces and crisp-reading edges on the sharp classes, scoria pits + darker tint, no holes or
 spikes, eroded family unchanged. Known: 1-9 % wrong-way LOD0 triangles on sharp classes with snap on only (0 with snap off).
@@ -233,22 +300,32 @@ Known: the climate makes most of Bitter Coast (76 %) and Ascadian Isles (84 %) s
 4. Is there understorey in gaps and at edges, thinner under closed canopy?
 5. Does Grazelands read as open land with scattered trees, not a thin spray?
 
-### WG-E3: scatter v2 rocks on x10s (built 2026-11-27 on `wt/ecosystems`, rows E3a-E3m + RG-P1..P6; specs `worldgen-scatter.md` Rocks, `rockgen.md` "(f)")
-Status: **awaiting owner; first look 2026-11-27 (exe main 5b29ccaa, West Gash camera): "doesn't look good at all, very sparse", placement questions deferred; density fix for later (owner: not for the running loops)** (launch after `wt/ecosystems` merges to main and `bevyrrowind bake` has written the rockgen
-libraries; log `worldgen rocks library: N classes baked`). Arm: the WG-E2 folder `x10hs-b2w-e2` (its `scatter/` product
+### WG-E3: scatter v2 rocks on x10s (built 2026-11-27 on `wt/ecosystems`, rows E3a-E3m + RG-P1..P6 + RG-9a-g, RG-9k; specs `worldgen-scatter.md` Rocks, `rockgen.md` "(e)", "(f)")
+Status: **awaiting owner; first look 2026-11-27 (exe main 5b29ccaa, West Gash camera, before RG-9k): "doesn't look good at all, very sparse", placement questions deferred; density fix for later (owner: not for the running loops)** (launch after `wt/ecosystems` merges to main and `bevyrrowind bake` has written the rockgen
+libraries; log `worldgen rocks library: 21 classes baked`). RG-9k changed the scatter inputs, so the arm's first load
+reruns the passes and rewrites `scatter/` (~5-9 min, once). Arm: the WG-E2 folder `x10hs-b2w-e2` (its `scatter/` product
 serves both checks). It has no `geology/` product: no placed fault scarps, talus only from faces >= 50 deg, each region's
-largest unit share (West Gash capped sediment, Red Mountain basalt flow). Pack rock models and library rocks mix at the
-default `scatter.rock.pack_model_share` 0.5. Library rocks are not solid yet (RG-P5b parked).
+largest unit share (West Gash capped sediment, Red Mountain basalt flow); its climate product sets each rock's weathering
+regime (frost, arid, semi-arid, temperate, wet: RG-9k). Pack rock models and library rocks mix at the default
+`scatter.rock.pack_model_share` 0.5. Library rocks are solid (RG-P5b: their convex hull; walk into one to feel it, not a question).
+Reachable (`mw_worldgen` `tests_rocks_x10.rs` `rock_placements_on_x10s`, release, `SCRIB_X10S` = this arm,
+`SCRIB_X10S_GEOLOGY=none`): 10,509 library rocks, 0 dropped, 18 of 21 classes; chipped, soft_block and tafoni have no
+placement here (tuff is no region's largest unit without geology: they are the rock lab's RG-9b/c checks).
 Launch: `owner_launch.sh view "world:C:/cargo-target/scrib/worldgen/x10hs-b2w-e2" --hour 12 --camera -2950,+20,-1300,-2700,+5,-1050`
-(West Gash: foot of a steep face, its talus). Other places (`--camera`): densest library-rock km2 (RG-P6)
-`-2650,+25,-2650,-2500,+3,-2500`; Red Mountain basalt face `1680,+20,-5600,1760,+5,-5900`; Grazelands open ground
-`13000,+15,-18500,13149,+2,-18635`; West Gash road beside steep ground `-2281,+6,-4693,-2044,+2,-4128`.
+(West Gash: foot of a steep face, its talus). Other places (`--camera`): densest library-rock km2 (slab, 28 rocks)
+`12350,+25,-10650,12500,+3,-10500`; Red Mountain basalt face `1680,+20,-5600,1760,+5,-5900`; Grazelands open ground
+`13000,+15,-18500,13149,+2,-18635`; West Gash road beside steep ground `-2281,+6,-4693,-2044,+2,-4128`. Each class's
+densest km2 (question 4): bedded `-6650,+25,-10650,-6500,+3,-10500`; entablature `-21650,+25,-28650,-21500,+3,-28500`;
+ventifact (arid) `12350,+25,-12650,12500,+3,-12500`; columnar `21350,+25,2350,21500,+3,2500`; beach_column
+`17350,+25,-9650,17500,+3,-9500`; river_cobble `2350,+25,4350,2500,+3,4500`; frost_block (25 on the map)
+`5350,+25,-12650,5500,+3,-12500`. A km2 holds 3-14 of its class: look around, not only at the centre.
 Not in this check: comparing pack models against generated rocks (share and `--off rocklibrary` are restart-only; a live
-toggle comes first if question 5 is no).
+toggle comes first if question 5 is no); moss, lichen and cover colours (RG-9h, RG-9i: after this check).
 1. Do rocks show a clear spread of sizes, many small and few big, not one size?
-2. Below steep faces, do rocks gather in a fan that thins away from the foot, rather than a spray?
-3. On the Red Mountain face, do the big blocks have smaller debris around them?
-4. Do rocks sit in the ground (partly buried, tilted with the slope), with none on the road or in water?
+2. Below steep faces and around big blocks, does debris gather close and thin away (a fan), rather than a spray?
+3. Do rocks sit in the ground (partly buried, tilted with the slope), with none on the road or in water?
+4. At the class cameras, do the rocks of each place read as their own kind of stone (layered beds, column clusters,
+   wind-cut stones), not one shape everywhere?
 5. Do the source game's rock models and the generated rocks sit together without one kind looking out of place?
 
 ### WG-P-look: generated wilderness sites (planned 2026-11-26, after WG-P3b; spec `sites.md`)

@@ -1,38 +1,48 @@
 // Synthetic test level (docs/specs/test-levels.md, "Rock lab"; rockgen.md slices RG-3, RG-4): the
 // procedural rock viewer. A big grey plate, a 30 deg ramp (`slope`, the game reads it) onto a
-// plateau, under a morning sun. The game adds one column of `sf_rockgen` boulders per class,
-// 22 m apart centred on x = 0: eroded block, platy, cobble, chipped at x = -88..-22, sharp
-// talus, jagged, columnar, scoria, slab at x = 0..88; sizes 0.5 to 12 m on a power law
+// plateau, under a morning sun. The game adds one column of `sf_rockgen` boulders per class
+// (21, in `classes.toml` order), 22 m apart centred on x = 0: eroded block, platy, cobble, chipped
+// at x = -220..-154, sharp talus, jagged, columnar, scoria, slab at x = -132..-44, the RG-9b typology
+// frost_block, bomb, column_segment, beach_column, soft_block, ventifact, river_cobble,
+// crust_plate at x = -22..132, the RG-9c tafoni at x = 154, the RG-9d bedded at x = 176, the RG-9e entablature at x = 198,
+// the RG-9f spatter at x = 220 (floor, ramp and plateau 480 m wide); sizes 0.5 to 12 m on a power law
 // from z = 24 toward -z, plus two rocks on the slope face and two at its toe per class
-// (mw_exterior_bevy level/rock_lab.rs), then a row of hero formations beyond the plateau (cameras forms*, arch). Meters, y up, x east, z south; `at` = footprint center
+// (mw_exterior_bevy level/rock_lab.rs), then a row of hero formations beyond the plateau (cameras forms*, arch, tor). Meters, y up, x east, z south; `at` = footprint center
 // at the bottom.
 (
     name: "rock-lab",
-    description: "procedural boulders (sf_rockgen) of 9 classes (4 eroded, 5 sharp) at 0.5-12 m on flat ground and against a 30 deg slope, triplanar PBR rock material (rockgen RG-3/RG-4 viewer)",
+    description: "procedural boulders (sf_rockgen) of 21 classes (4 eroded, 5 sharp, 8 RG-9b typology, RG-9c tafoni, RG-9d bedded, RG-9e entablature, RG-9f spatter) at 0.5-12 m on flat ground and against a 30 deg slope, triplanar PBR rock material (rockgen RG-3/RG-4/RG-9b/RG-9c/RG-9d/RG-9e/RG-9f viewer)",
     cameras: [
         (name: "wide", eye: (0.0, 22.0, 70.0), target: (0.0, 2.0, -10.0)),
-        (name: "eroded", eye: (-55.0, 10.0, 40.0), target: (-55.0, 2.0, -4.0)),
-        (name: "sharp", eye: (44.0, 10.0, 40.0), target: (44.0, 2.0, -4.0)),
-        (name: "sharp_near", eye: (40.0, 3.0, 22.0), target: (44.0, 1.0, 10.0)),
-        (name: "small", eye: (-24.0, 2.5, 30.0), target: (-24.0, 0.3, 17.0)),
-        (name: "big", eye: (0.0, 7.0, 16.0), target: (0.0, 4.0, -12.0)),
+        (name: "eroded", eye: (-187.0, 10.0, 40.0), target: (-187.0, 2.0, -4.0)),
+        (name: "sharp", eye: (-88.0, 10.0, 40.0), target: (-88.0, 2.0, -4.0)),
+        (name: "sharp_near", eye: (-92.0, 3.0, 22.0), target: (-88.0, 1.0, 10.0)),
+        (name: "typology", eye: (66.0, 14.0, 62.0), target: (66.0, 2.0, -4.0)),
+        (name: "typology_near", eye: (62.0, 3.0, 22.0), target: (66.0, 1.0, 10.0)),
+        (name: "tafoni", eye: (147.0, 3.0, 20.0), target: (154.0, 1.0, 8.0)),
+        (name: "bedded", eye: (169.0, 3.0, 20.0), target: (176.0, 1.0, 8.0)),
+        (name: "entablature", eye: (191.0, 3.0, 20.0), target: (198.0, 1.0, 8.0)),
+        (name: "spatter", eye: (213.0, 3.0, 20.0), target: (220.0, 1.0, 8.0)),
+        (name: "small", eye: (-68.0, 2.5, 30.0), target: (-68.0, 0.3, 17.0)),
+        (name: "big", eye: (-44.0, 7.0, 16.0), target: (-44.0, 4.0, -12.0)),
         (name: "slope", eye: (0.0, 9.0, -20.0), target: (0.0, 6.0, -52.0)),
         (name: "far", eye: (0.0, 40.0, 220.0), target: (0.0, 0.0, -20.0)),
         (name: "top", eye: (0.0, 120.0, 30.0), target: (0.0, 0.0, -25.0)),
-        // Hero formations (sf_rockgen::formations): hoodoo, pinnacle, sea_stack, volcanic_neck, arch at
-        // x = -84..84 (42 m apart), z = -135, beyond the plateau.
-        (name: "forms", eye: (0.0, 26.0, -62.0), target: (0.0, 12.0, -135.0)),
+        // Hero formations (sf_rockgen::formations): hoodoo, pinnacle, sea_stack, volcanic_neck, arch, the RG-9g tor at
+        // x = -105..105 (42 m apart), z = -135, beyond the plateau.
+        (name: "forms", eye: (0.0, 30.0, -45.0), target: (0.0, 12.0, -135.0)),
         (name: "forms_low", eye: (30.0, 2.0, -98.0), target: (0.0, 14.0, -135.0)),
-        (name: "arch", eye: (84.0, 6.0, -100.0), target: (84.0, 9.0, -135.0)),
+        (name: "arch", eye: (63.0, 6.0, -100.0), target: (63.0, 9.0, -135.0)),
+        (name: "tor", eye: (105.0, 4.0, -116.0), target: (105.0, 4.0, -135.0)),
     ],
     spawns: [
         (name: "start", at: (0.0, 0.0, 40.0)),
     ],
     objects: [
-        (name: "floor", shape: Ground(size: (400.0, 400.0)), at: (0.0, 0.0, -40.0), material: Floor),
+        (name: "floor", shape: Ground(size: (480.0, 400.0)), at: (0.0, 0.0, -40.0), material: Floor),
         // Toe at z = -40 (run 12 / tan 30 = 20.78 m, so its center is 10.39 m further -z).
-        (name: "slope", shape: Ramp(width: 220.0, rise: 12.0, angle: 30.0), at: (0.0, 0.0, -50.392), material: Grey),
-        (name: "plateau", shape: Box(size: (220.0, 12.0, 30.0)), at: (0.0, 0.0, -75.785), material: Grey),
+        (name: "slope", shape: Ramp(width: 480.0, rise: 12.0, angle: 30.0), at: (0.0, 0.0, -50.392), material: Grey),
+        (name: "plateau", shape: Box(size: (480.0, 12.0, 30.0)), at: (0.0, 0.0, -75.785), material: Grey),
     ],
     hour: Some(9.0),
     weather: Some("clear"),

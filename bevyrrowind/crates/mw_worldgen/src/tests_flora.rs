@@ -145,9 +145,6 @@ fn learning_fills_the_rows_models_sizes_pose_and_slope() {
     assert!((l.rock_density[1] - 5.0 / land).abs() < 1e-12 && l.rock_density[0].abs() < f64::EPSILON);
 }
 
-/// Library classes built today (`sf_rockgen` `classes.rs` `CLASSES`; `mw_worldgen` does not depend on `sf_rockgen`).
-const BUILT_CLASSES: [&str; 9] = ["block", "platy", "cobble", "chipped", "talus", "jagged", "columnar", "scoria", "slab"];
-
 fn geology_table() -> sf_worldgen::geology::GeologyTable {
     crate::geology::AdapterGeology::from_toml(include_str!("../../../worldgen/geology.toml")).unwrap().table
 }
@@ -170,9 +167,40 @@ fn shipped_rock_units_are_the_geology_units_with_built_classes() {
         assert!(!ru.entries(RockContext::Talus).is_empty() && !ru.entries(RockContext::Field).is_empty(), "{}", u.name);
         for e in ru.entries.values().flatten() {
             let RockEntry::Class { class, .. } = e else { panic!("{}: the shipped file names no model", u.name) };
-            assert!(BUILT_CLASSES.contains(&class.as_str()), "{}: class {class:?} is not built", u.name);
+            assert!(sf_rockgen::ClassTable::builtin().get(class).is_some(), "{}: class {class:?} is not built", u.name);
         }
     }
+}
+
+/// RG-9k: the shipped regimes are the framework map of the shipped class table; every regime list names a built
+/// class, a unit without outcrops gets none in any regime, no regime empties a talus or field context, and every
+/// override changes something (a density or a list unlike the unit's).
+#[test]
+fn shipped_rock_regimes_cover_the_class_table_with_built_classes() {
+    use sf_worldgen::scatter_species::{RockContext, RockEntry, default_rock_regimes};
+    let f = shipped();
+    assert_eq!(f.rock_regimes, default_rock_regimes(), "the framework map, copied");
+    assert_eq!(f.rock_regime_names, ["arid", "frost", "semi-arid", "temperate", "wet"]);
+    let geo = geology_table();
+    for u in &geo.units {
+        let ru = &f.rock_units[&u.name];
+        assert!(!ru.regimes.is_empty(), "{}: no regime override", u.name);
+        for (r, o) in &ru.regimes {
+            assert!(u.outcrop || !o.entries.contains_key(&RockContext::Outcrop), "{} {r}: outcrop list without outcrops", u.name);
+            for c in [RockContext::Talus, RockContext::Field] {
+                assert!(!ru.entries_in(c, Some(r)).is_empty(), "{} {r}: {c:?} emptied", u.name);
+            }
+            let changed = o.field_stone_per_ha.is_some_and(|v| v.to_bits() != ru.field_stone_per_ha.to_bits())
+                || o.entries.iter().any(|(c, l)| l.as_slice() != ru.entries(*c));
+            assert!(changed, "{} {r}: the override changes nothing", u.name);
+            for e in o.entries.values().flatten() {
+                let RockEntry::Class { class, .. } = e else { panic!("{} {r}: the shipped file names no model", u.name) };
+                assert!(sf_rockgen::ClassTable::builtin().get(class).is_some(), "{} {r}: class {class:?} is not built", u.name);
+            }
+        }
+    }
+    let back = SpeciesFile::parse_toml(&f.to_toml().unwrap()).unwrap();
+    assert_eq!(back.rock_units, f.rock_units, "the regimes round-trip");
 }
 
 /// WG-E3f.1: every learned rock model becomes a pack-model entry with its bounds axis and learned scale range in
@@ -195,7 +223,24 @@ fn learned_rock_models_become_entries_weighted_by_unit_share() {
     named.legend[1].name = "Bitter Coast Region".into();
     let mut l = learned(&m);
     let before = l.file.rock_units.clone();
-    assert_eq!(flora::rocks::rock_entries(&mut l, &named, &geo), 2 + 3);
+    // RG-9k: one entry per non-empty list of the unit and of each of its regime overrides.
+    let lists = |u: &str| -> usize {
+        let ru = &before[u];
+        let n = |e: &std::collections::BTreeMap<RockContext, Vec<RockEntry>>| e.values().filter(|l| !l.is_empty()).count();
+        n(&ru.entries) + ru.regimes.values().map(|o| n(&o.entries)).sum::<usize>()
+    };
+    assert_eq!((lists("alluvium"), lists("coastal_basalt"), lists("tuff")), (2 + 1, 3 + 3, 3 + 5), "the shipped regime lists");
+    assert_eq!(flora::rocks::rock_entries(&mut l, &named, &geo), lists("alluvium") + lists("coastal_basalt"));
+    // Each regime list ends with the model at the unit's weight.
+    for (u, w) in [("alluvium", 5.0 * 0.85), ("coastal_basalt", 5.0 * 0.15)] {
+        for (r, o) in &l.file.rock_units[u].regimes {
+            for (c, list) in o.entries.iter().filter(|(_, v)| !v.is_empty()) {
+                let RockEntry::Model { weight, .. } = list.last().unwrap() else { panic!("{u} {r} {c:?}: no model") };
+                assert!((weight - w).abs() < 1e-12, "{u} {r} {c:?}: {weight} vs {w}");
+                assert_eq!(list.len(), before[u].regimes[r].entries[c].len() + 1, "{u} {r} {c:?}: one model added");
+            }
+        }
+    }
     let (t, o, fl) = (RockContext::Talus, RockContext::Outcrop, RockContext::Field);
     let near = |got: Vec<(RockContext, RockEntry)>, want: Vec<(RockContext, f64)>| {
         assert_eq!(got.len(), want.len(), "{got:?}");
@@ -215,7 +260,7 @@ fn learned_rock_models_become_entries_weighted_by_unit_share() {
     assert_eq!(back.rock_units, l.file.rock_units, "the entries pass the file's checks");
     // No region row: the default shares (tuff 0.5, alluvium 0.5).
     let mut l = learned(&m);
-    assert_eq!(flora::rocks::rock_entries(&mut l, &regions(), &geo), 3 + 2);
+    assert_eq!(flora::rocks::rock_entries(&mut l, &regions(), &geo), lists("tuff") + lists("alluvium"));
     near(models(&l, "tuff"), vec![(t, 2.5), (o, 2.5), (fl, 2.5)]);
     near(models(&l, "alluvium"), vec![(t, 2.5), (fl, 2.5)]);
 }

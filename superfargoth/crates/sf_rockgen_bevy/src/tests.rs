@@ -3,7 +3,7 @@
 use bevy_mesh::{Indices, Mesh, VertexAttributeValues};
 use sf_rockgen::{BoulderParams, generate_boulder};
 
-use crate::{CLASSES, RockLodSettings, class_params, lod_ranges, params_from_tunables, rock_mesh};
+use crate::{ClassTable, RockLodSettings, class_params, lod_ranges, params_from_tunables, rock_mesh};
 
 fn attribute(mesh: &Mesh, id: bevy_mesh::MeshVertexAttribute) -> Vec<[f32; 3]> {
     match mesh.attribute(id) {
@@ -17,8 +17,9 @@ fn attribute(mesh: &Mesh, id: bevy_mesh::MeshVertexAttribute) -> Vec<[f32; 3]> {
 #[test]
 #[allow(clippy::float_cmp)] // the rotation only moves components and flips a sign: exact
 fn rock_mesh_conversion_is_sane() {
-    for (class, name) in CLASSES.iter().map(|c| c.name).enumerate() {
-        let params = class_params(class, BoulderParams { size_m: 3.0, ..BoulderParams::default() });
+    let table = ClassTable::builtin();
+    for (class, name) in table.iter().map(|c| c.name.as_str()).enumerate() {
+        let params = class_params(table, class, BoulderParams { size_m: 3.0, ..BoulderParams::default() });
         let lods = generate_boulder(&params, 11 + class as u64);
         assert!(!lods.lods.is_empty(), "{name}: no LODs");
         for (k, src) in lods.lods.iter().enumerate() {
@@ -40,13 +41,17 @@ fn rock_mesh_conversion_is_sane() {
                 assert_eq!(*p, [q[0], q[2], -q[1]], "{name} LOD{k}: (x, y, z) -> (x, z, -y)");
             }
         }
-        // sf_rockgen's +Z is the short axis: here the vertical extent is the smallest.
+        // sf_rockgen's +Z is the short axis (of the class's box): here the vertical extent is the smallest, up to
+        // the surface noise when the two smaller aspects tie (a round cross-section, e.g. `bomb`: no short axis to
+        // put up). The exact (x, y, z) -> (x, z, -y) check above pins the convention itself.
         let positions = attribute(&rock_mesh(&lods.lods[0]), Mesh::ATTRIBUTE_POSITION);
         let extent = |axis: usize| {
             let (lo, hi) = positions.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[axis]), hi.max(p[axis])));
             hi - lo
         };
-        assert!(extent(1) <= extent(0) + 1e-3 && extent(1) <= extent(2) + 1e-3, "{name}: y is not the short axis");
+        let tie = 0.02 * extent(0);
+        let (x, y, z) = (extent(0), extent(1), extent(2));
+        assert!(y <= x + tie && y <= z + tie, "{name}: y is not the short axis ({x} {y} {z})");
     }
 }
 

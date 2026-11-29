@@ -160,6 +160,50 @@ pub const PIT_SIZE: Def<f32> = def!(float "rockgen.boulder.pit_size" = 0.04)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Bake);
 
+// --- RG-9c: tafoni (pits on the sides and under overhangs, a wide range of sizes) ---
+
+pub const PIT_SIZE_SPREAD: Def<f32> = def!(float "rockgen.boulder.pit_size_spread" = 0.6)
+    .range(0.05, 1.0)
+    .unit(Unit::Ratio)
+    .help("Smallest pit radius as a fraction of the largest (radii uniform in between): 0.6 = vesicles of one size, low = tafoni's wide range of cavity sizes")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const PIT_SIDE_BIAS: Def<f32> = def!(float "rockgen.boulder.pit_side_bias" = 0.0)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Share of the pit chance removed on up-facing surfaces (normal z >= pit_top_cos): 0 = pits everywhere, 1 = only on sides and under overhangs (tafoni: salt weathering where the face stays damp)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const PIT_TOP_COS: Def<f32> = def!(float "rockgen.boulder.pit_top_cos" = 0.7)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("A pit centre whose surface normal has z at least this (cosine from straight up; 0.7 = within ~45 deg) is on a top face, where pit_side_bias thins pits")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+// --- RG-9d: bedded (differential erosion of sedimentary beds) ---
+
+pub const BEDS: Def<u32> = def!(count "rockgen.boulder.beds" = 0)
+    .range(0, 12)
+    .unit(Unit::Count)
+    .help("Bed bands the joint block is split into along its short axis (0 or 1 = one block; ignored by a column cluster); each band has its own hardness")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const BED_RECESS: Def<f32> = def!(float "rockgen.boulder.bed_recess" = 0.04)
+    .range(0.0, 0.2)
+    .unit(Unit::Ratio)
+    .help("How far a soft bed's sides sit inside the block, as a fraction of the rock's size (moved in by recess x (1 - hardness): a ledge per hard bed, Peytavie et al. 2009 layer hardness)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
 pub const COLUMNS: Def<u32> = def!(count "rockgen.boulder.columns" = 0)
     .range(0, 40)
     .unit(Unit::Count)
@@ -204,6 +248,58 @@ pub const COLUMN_FUSE: Def<f32> = def!(float "rockgen.boulder.column_fuse" = 0.3
     .range(0.0, 0.9)
     .unit(Unit::Ratio)
     .help("Where the joints between columns close: this fraction of the way from the cluster's base up to its lowest top")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+// --- RG-9e: entablature (column fans) ---
+
+pub const COLUMN_FANS: Def<u32> = def!(count "rockgen.boulder.column_fans" = 1)
+    .range(1, 6)
+    .unit(Unit::Count)
+    .help("Column fans of an entablature: sub-clusters (each of `columns` columns) whose axes lean out in turn around the rock (1, or a tilt of 0 = one upright cluster)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const COLUMN_FAN_TILT: Def<f32> = def!(float "rockgen.boulder.column_fan_tilt_deg" = 0.0)
+    .range(0.0, 40.0)
+    .unit(Unit::Degrees)
+    .help("How far each fan's column axis leans from vertical, outward toward its own azimuth")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const COLUMN_FAN_SIZE: Def<f32> = def!(float "rockgen.boulder.column_fan_size" = 0.6)
+    .range(0.55, 1.0)
+    .unit(Unit::Ratio)
+    .help("A fan's footprint as a fraction of the rock's, moved out by the rest so the fans overlap at the centre and stay inside the footprint (1 = every fan the whole footprint)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+// --- RG-9f: clump (spatter) ---
+
+pub const BLOBS: Def<u32> = def!(count "rockgen.boulder.blobs" = 0)
+    .range(0, 8)
+    .unit(Unit::Count)
+    .help("Blobs of a clump: the joint block is replaced by a union of this many flattened ellipsoids, welded clots (0 = the joint block; ignored by a column cluster)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const BLOB_FLATTEN: Def<f32> = def!(float "rockgen.boulder.blob_flatten" = 0.6)
+    .range(0.2, 1.0)
+    .unit(Unit::Ratio)
+    .help("A blob's height over its width (1 = round clots, low = pancakes flattened by landing)")
+    .source(Source::Guess)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Bake);
+
+pub const BLOB_SIZE_SPREAD: Def<f32> = def!(float "rockgen.boulder.blob_size_spread" = 0.5)
+    .range(0.2, 1.0)
+    .unit(Unit::Ratio)
+    .help("Smallest blob radius as a fraction of the largest (radii uniform in between; 1 = clots of one size)")
     .source(Source::Guess)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Bake);
@@ -294,12 +390,23 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &CREASE,
     &PIT_DENSITY,
     &PIT_SIZE,
+    &PIT_SIZE_SPREAD,
+    &PIT_SIDE_BIAS,
+    &PIT_TOP_COS,
+    &BEDS,
+    &BED_RECESS,
     &COLUMNS,
     &COLUMN_JITTER,
     &COLUMN_GROOVE,
     &COLUMN_STEP,
     &COLUMN_TILT,
     &COLUMN_FUSE,
+    &COLUMN_FANS,
+    &COLUMN_FAN_TILT,
+    &COLUMN_FAN_SIZE,
+    &BLOBS,
+    &BLOB_FLATTEN,
+    &BLOB_SIZE_SPREAD,
     &RESOLUTION_REF,
     &RESOLUTION_SIZE_EXP,
     &RESOLUTION_MAX,

@@ -37,7 +37,7 @@ use bevy_mesh::{Indices, Mesh, Mesh3d, MeshTag, PrimitiveTopology};
 use bevy_pbr::{MaterialPlugin, MeshMaterial3d};
 use bevy_transform::components::Transform;
 use sf_rockgen::boulder::tunables as boulder;
-pub use sf_rockgen::{CLASSES, Family, RockClass};
+pub use sf_rockgen::{ClassTable, Family, RockClass};
 use sf_rockgen::{BoulderParams, RockMesh};
 use sf_tunables::{Def, Type};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
@@ -115,12 +115,23 @@ pub fn params_from_tunables(store: &sf_tunables::Tunables) -> BoulderParams {
         crease_deg: read(store, &boulder::CREASE),
         pit_density: read(store, &boulder::PIT_DENSITY),
         pit_size: read(store, &boulder::PIT_SIZE),
+        pit_size_spread: read(store, &boulder::PIT_SIZE_SPREAD),
+        pit_side_bias: read(store, &boulder::PIT_SIDE_BIAS),
+        pit_top_cos: read(store, &boulder::PIT_TOP_COS),
+        beds: read(store, &boulder::BEDS),
+        bed_recess: read(store, &boulder::BED_RECESS),
         columns: read(store, &boulder::COLUMNS),
         column_jitter: read(store, &boulder::COLUMN_JITTER),
         column_groove: read(store, &boulder::COLUMN_GROOVE),
         column_step: read(store, &boulder::COLUMN_STEP),
         column_tilt_deg: read(store, &boulder::COLUMN_TILT),
         column_fuse: read(store, &boulder::COLUMN_FUSE),
+        column_fans: read(store, &boulder::COLUMN_FANS),
+        column_fan_tilt_deg: read(store, &boulder::COLUMN_FAN_TILT),
+        column_fan_size: read(store, &boulder::COLUMN_FAN_SIZE),
+        blobs: read(store, &boulder::BLOBS),
+        blob_flatten: read(store, &boulder::BLOB_FLATTEN),
+        blob_size_spread: read(store, &boulder::BLOB_SIZE_SPREAD),
         resolution_ref_m: read(store, &boulder::RESOLUTION_REF),
         resolution_size_exp: read(store, &boulder::RESOLUTION_SIZE_EXP),
         resolution_max: read(store, &boulder::RESOLUTION_MAX),
@@ -129,11 +140,11 @@ pub fn params_from_tunables(store: &sf_tunables::Tunables) -> BoulderParams {
     .clamped()
 }
 
-/// [`CLASSES`]`[class]` (`sf_rockgen::classes`: the eroded family block, platy, cobble, chipped, then the sharp
-/// family talus, jagged, columnar, scoria, slab) over `base`; an index past the end gives `base`. Per-rock-type
-/// values are adapter data at RG-A1; these show the range.
-pub fn class_params(class: usize, base: BoulderParams) -> BoulderParams {
-    CLASSES.get(class).map_or(base, |c| c.params(base))
+/// Row `class` of `table` (`sf_rockgen::classes`; the built-in table is the eroded family block, platy, cobble,
+/// chipped, then the sharp family talus, jagged, columnar, scoria, slab) over `base`; an index past the end gives
+/// `base`.
+pub fn class_params(table: &ClassTable, class: usize, base: BoulderParams) -> BoulderParams {
+    table.classes().get(class).map_or(base, |c| c.params(base))
 }
 
 /// A rock mesh as a Bevy mesh: positions, normals, `u32` indices. `sf_rockgen` builds rocks with +Z the short

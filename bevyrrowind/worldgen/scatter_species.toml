@@ -26,6 +26,7 @@ crown_k = { unit = "ratio", min = 0.3, max = 1.2, source = "Guess" }  # zone of 
 shade_tolerance = { unit = "ratio", min = 0, max = 1, source = "Industry(Makowski 2019 stol form)" }
 footprint_ratio = { unit = "ratio", min = 0, max = 0.5, source = "Guess" }
 hat_slope_deg = { unit = "deg", min = 0, max = 90, source = "Guess" }  # e_max replaced by the learned max slope
+field_stone_per_ha = { unit = "1/ha", min = 0, max = 500, source = "Guess" }  # rock regime densities (RG-9k)
 
 # Canopy stems per hectare per class: the spec's "Counts per biome class" (N = 10,000 f / (pi r^2)), stated here so
 # the adapter can tune them (WG-E1c2 overrides put the forest regions in forest classes). size_max_m caps the canopy
@@ -118,16 +119,38 @@ shade_tolerance = 0.8
 footprint_ratio = 0.0
 hat_slope_deg = [0, 0, 40, 50]
 
-# ---------------------------------------------------------------- rocks (WG-E3f.1)
+# ---------------------------------------------------------------- rocks (WG-E3f.1, RG-9k)
 # The rock layer's rows (spec worldgen-scatter.md "Rocks (WG-E3)", sizes = longest axis, its Tunables Guesses) and
-# one [rock_units] table per unit of geology.toml. Classes per unit and context follow rockgen.md "(e) Typology"
-# (RG-9; talus / outcrop / field), today's nine library classes only (sf_rockgen classes.rs): a class that needs
-# RG-9b (soft_block, crust_plate, bomb, column_segment, beach_column, river_cobble) or a parameter row (RG-9c-f:
-# tafoni, bedded, entablature, spatter) is named in the comment and stood in by its nearest built class until it
-# lands. Units with `outcrop = false` (tephra, alluvium) have no outcrop context. `field_stone_per_ha` and
-# `rockfall` keep their declared defaults (Guess). At run time the adapter adds the source's learned rock models
-# (`terrain_rock*`, rocks of 14 m or more) to every context a unit lists, as pack-model entries weighted by their
-# learned count in the unit's regions (mw_worldgen::flora::rock_entries; owner 2026-11-26: the pack's rocks stay).
+# one [rock_units] table per unit of geology.toml. Classes per unit and context are rockgen.md "(e) Typology"
+# "Classes per unit" (RG-9; talus / outcrop / field), every one a row of sf_rockgen classes.toml (RG-9a-f). Units
+# with `outcrop = false` (tephra, alluvium) have no outcrop context. `field_stone_per_ha` and `rockfall` keep their
+# declared defaults (Guess). At run time the adapter adds the source's learned rock models (`terrain_rock*`, rocks of
+# 14 m or more) to every context a unit or one of its regimes lists, as pack-model entries weighted by their learned
+# count in the unit's regions (mw_worldgen::flora::rock_entries; owner 2026-11-26: the pack's rocks stay).
+#
+# Weathering regimes (RG-9k; rockgen.md "(e)" "Regimes", owner 2026-11-27: climate changes shape AND cover): the
+# framework map for the shipped class table (sf_worldgen rock_regimes.toml), copied. Each unit's lists above its
+# `regime.*` tables are its lithology set; a regime table replaces only the lists and density it gives, after the
+# spec's regime table: frost swaps fresh joint blocks for frost-shattered `frost_block` and doubles the field stones
+# (blockfield); arid adds `ventifact` to the field stones, `tafoni` on tuff outcrops, and doubles them (pavement);
+# semi-arid and temperate add spheroidal `cobble` where the lithology has no rounded field class; wet rounds (fewer
+# fresh blocks) and halves the field stones (rock buried). Densities 40 / 10 against the declared 20: Guess, ratios
+# after the spec's table; the owner's WG-E3 look settles them. Regime covers (moss, lichen, varnish) belong to the
+# material (RG-9i, after the WG-E3 check, owner 2026-11-27): no field here until that row adds one.
+
+[rock_regimes]
+"tundra" = "frost"
+"taiga" = "frost"
+"desert" = "arid"
+"cold desert" = "arid"
+"shrubland" = "semi-arid"
+"grassland" = "semi-arid"
+"savanna" = "semi-arid"
+"woodland" = "temperate"
+"temperate forest" = "temperate"
+"seasonal forest" = "temperate"
+"temperate rainforest" = "wet"
+"rainforest" = "wet"
 
 [rocks.talus]
 size_min_m = 0.4
@@ -142,37 +165,91 @@ size_min_m = 0.3
 size_max_m = 2
 
 [rock_units.basalt_flow]
-# talus: talus, jagged; outcrop: columnar parent, block; field: jagged (clinker), crust_plate (RG-9b -> slab).
 talus = [{ kind = "class", class = "talus", weight = 1 }, { kind = "class", class = "jagged", weight = 1 }]
 outcrop = [{ kind = "class", class = "columnar", weight = 1 }, { kind = "class", class = "block", weight = 1 }]
-field = [{ kind = "class", class = "jagged", weight = 1 }, { kind = "class", class = "slab", weight = 1 }]
+field = [{ kind = "class", class = "jagged", weight = 1 }, { kind = "class", class = "crust_plate", weight = 1 }]
+[rock_units.basalt_flow.regime.frost]
+field_stone_per_ha = 40
+talus = [{ kind = "class", class = "frost_block", weight = 1 }, { kind = "class", class = "jagged", weight = 1 }]
+[rock_units.basalt_flow.regime.arid]
+field_stone_per_ha = 40
+field = [{ kind = "class", class = "jagged", weight = 1 }, { kind = "class", class = "crust_plate", weight = 1 }, { kind = "class", class = "ventifact", weight = 1 }]
+[rock_units.basalt_flow.regime.semi-arid]
+field = [{ kind = "class", class = "jagged", weight = 1 }, { kind = "class", class = "crust_plate", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }]
+[rock_units.basalt_flow.regime.temperate]
+field = [{ kind = "class", class = "jagged", weight = 1 }, { kind = "class", class = "crust_plate", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }]
+[rock_units.basalt_flow.regime.wet]
+field_stone_per_ha = 10
+talus = [{ kind = "class", class = "talus", weight = 1 }, { kind = "class", class = "block", weight = 1 }]
+field = [{ kind = "class", class = "cobble", weight = 1 }, { kind = "class", class = "crust_plate", weight = 1 }]
 
 [rock_units.tuff]
-# talus: soft_block (RG-9b -> block), block; outcrop: soft_block (-> block; tafoni RG-9c); field: soft_block
-# (-> block), cobble.
-talus = [{ kind = "class", class = "block", weight = 1 }]
-outcrop = [{ kind = "class", class = "block", weight = 1 }]
-field = [{ kind = "class", class = "block", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }]
+talus = [{ kind = "class", class = "soft_block", weight = 1 }, { kind = "class", class = "block", weight = 1 }]
+outcrop = [{ kind = "class", class = "soft_block", weight = 1 }]
+field = [{ kind = "class", class = "soft_block", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }]
+[rock_units.tuff.regime.frost]
+field_stone_per_ha = 40
+talus = [{ kind = "class", class = "frost_block", weight = 1 }, { kind = "class", class = "soft_block", weight = 1 }]
+[rock_units.tuff.regime.arid]
+field_stone_per_ha = 40
+outcrop = [{ kind = "class", class = "soft_block", weight = 1 }, { kind = "class", class = "tafoni", weight = 1 }]
+field = [{ kind = "class", class = "soft_block", weight = 1 }, { kind = "class", class = "ventifact", weight = 1 }]
+[rock_units.tuff.regime.wet]
+field_stone_per_ha = 10
+talus = [{ kind = "class", class = "soft_block", weight = 1 }]
+field = [{ kind = "class", class = "cobble", weight = 1 }]
 
 [rock_units.tephra]
-# talus: scoria; no outcrop; field: scoria, bomb (RG-9b -> cobble), spatter (RG-9f, none yet).
 talus = [{ kind = "class", class = "scoria", weight = 1 }]
-field = [{ kind = "class", class = "scoria", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }]
+field = [{ kind = "class", class = "scoria", weight = 1 }, { kind = "class", class = "bomb", weight = 1 }, { kind = "class", class = "spatter", weight = 1 }]
+[rock_units.tephra.regime.frost]
+field_stone_per_ha = 40
+[rock_units.tephra.regime.arid]
+field_stone_per_ha = 40
+field = [{ kind = "class", class = "scoria", weight = 1 }, { kind = "class", class = "bomb", weight = 1 }, { kind = "class", class = "spatter", weight = 1 }, { kind = "class", class = "ventifact", weight = 1 }]
+[rock_units.tephra.regime.wet]
+field_stone_per_ha = 10
+field = [{ kind = "class", class = "scoria", weight = 1 }, { kind = "class", class = "bomb", weight = 1 }]
 
 [rock_units.capped_sediment]
-# talus: slab, platy; outcrop: slab parent, bedded (RG-9d, none yet); field: platy.
 talus = [{ kind = "class", class = "slab", weight = 1 }, { kind = "class", class = "platy", weight = 1 }]
-outcrop = [{ kind = "class", class = "slab", weight = 1 }]
+outcrop = [{ kind = "class", class = "slab", weight = 1 }, { kind = "class", class = "bedded", weight = 1 }]
 field = [{ kind = "class", class = "platy", weight = 1 }]
+[rock_units.capped_sediment.regime.frost]
+field_stone_per_ha = 40
+talus = [{ kind = "class", class = "frost_block", weight = 1 }, { kind = "class", class = "platy", weight = 1 }]
+[rock_units.capped_sediment.regime.arid]
+field_stone_per_ha = 40
+field = [{ kind = "class", class = "platy", weight = 1 }, { kind = "class", class = "ventifact", weight = 1 }]
+[rock_units.capped_sediment.regime.semi-arid]
+field = [{ kind = "class", class = "platy", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }]
+[rock_units.capped_sediment.regime.temperate]
+field = [{ kind = "class", class = "platy", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }]
+[rock_units.capped_sediment.regime.wet]
+field_stone_per_ha = 10
+field = [{ kind = "class", class = "platy", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }]
 
 [rock_units.coastal_basalt]
-# talus: column_segment (RG-9b -> columnar), talus; outcrop: columnar, entablature (RG-9e, none yet); field:
-# beach_column (RG-9b -> cobble), cobble.
-talus = [{ kind = "class", class = "columnar", weight = 1 }, { kind = "class", class = "talus", weight = 1 }]
-outcrop = [{ kind = "class", class = "columnar", weight = 1 }]
-field = [{ kind = "class", class = "cobble", weight = 1 }]
+talus = [{ kind = "class", class = "column_segment", weight = 1 }, { kind = "class", class = "talus", weight = 1 }]
+outcrop = [{ kind = "class", class = "columnar", weight = 1 }, { kind = "class", class = "entablature", weight = 1 }]
+field = [{ kind = "class", class = "beach_column", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }]
+[rock_units.coastal_basalt.regime.frost]
+field_stone_per_ha = 40
+talus = [{ kind = "class", class = "column_segment", weight = 1 }, { kind = "class", class = "frost_block", weight = 1 }]
+[rock_units.coastal_basalt.regime.arid]
+field_stone_per_ha = 40
+field = [{ kind = "class", class = "beach_column", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }, { kind = "class", class = "ventifact", weight = 1 }]
+[rock_units.coastal_basalt.regime.wet]
+field_stone_per_ha = 10
+talus = [{ kind = "class", class = "column_segment", weight = 1 }]
 
 [rock_units.alluvium]
-# talus: river_cobble (RG-9b -> cobble); no outcrop; field: river_cobble (-> cobble), cobble.
-talus = [{ kind = "class", class = "cobble", weight = 1 }]
-field = [{ kind = "class", class = "cobble", weight = 1 }]
+talus = [{ kind = "class", class = "river_cobble", weight = 1 }]
+field = [{ kind = "class", class = "river_cobble", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }]
+[rock_units.alluvium.regime.frost]
+field_stone_per_ha = 40
+[rock_units.alluvium.regime.arid]
+field_stone_per_ha = 40
+field = [{ kind = "class", class = "river_cobble", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }, { kind = "class", class = "ventifact", weight = 1 }]
+[rock_units.alluvium.regime.wet]
+field_stone_per_ha = 10

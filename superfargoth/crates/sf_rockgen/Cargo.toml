@@ -22,6 +22,8 @@ postcard = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 sf_bake = { workspace = true, optional = true }
 sf_tunables.workspace = true
+# The class presets as data (RG-9a, `classes.toml` + adapter files): the toml crate sf_worldgen already uses.
+toml.workspace = true
 
 [features]
 # One convex hull per library variant (`library::Hull`, built with parry3d's quickhull).

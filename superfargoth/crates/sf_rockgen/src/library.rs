@@ -189,12 +189,23 @@ pub fn library_key(params: &BoulderParams, settings: &LibrarySettings, seed: u64
         crease_deg,
         pit_density,
         pit_size,
+        pit_size_spread,
+        pit_side_bias,
+        pit_top_cos,
+        beds,
+        bed_recess,
         columns,
         column_jitter,
         column_groove,
         column_step,
         column_tilt_deg,
         column_fuse,
+        column_fans,
+        column_fan_tilt_deg,
+        column_fan_size,
+        blobs,
+        blob_flatten,
+        blob_size_spread,
         resolution_ref_m,
         resolution_size_exp,
         resolution_max,
@@ -214,10 +225,13 @@ pub fn library_key(params: &BoulderParams, settings: &LibrarySettings, seed: u64
     for x in [column_groove, column_step, column_tilt_deg, column_fuse, resolution_ref_m, resolution_size_exp] {
         h.f32(x);
     }
-    for x in [lod0_error_max_m, tolerance, tolerance_max_m, aspect_spread] {
+    for x in [lod0_error_max_m, tolerance, tolerance_max_m, aspect_spread, pit_size_spread, pit_side_bias, pit_top_cos, bed_recess] {
         h.f32(x);
     }
-    for x in [joint_sets, chips, weather_octaves, resolution, lod_levels, columns, resolution_max, u32::from(edge_snap)]
+    for x in [column_fan_tilt_deg, column_fan_size, blob_flatten, blob_size_spread] {
+        h.f32(x);
+    }
+    for x in [joint_sets, chips, weather_octaves, resolution, lod_levels, columns, resolution_max, u32::from(edge_snap), beds, column_fans, blobs]
     {
         h.u32(x);
     }

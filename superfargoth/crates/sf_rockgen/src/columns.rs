@@ -9,7 +9,7 @@
 //! planes all columns share (the floor; the boulder's chips) cut the union once ([`crate::sdf::Solid::with_cap`]),
 //! so the union has no seam, no notch and no sliver.
 
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 
 use crate::noise::Stream;
 use crate::sdf::{Piece, Plane};
@@ -154,4 +154,64 @@ fn clip(poly: &[Vec2], n: Vec2, d: f32) -> Vec<Vec2> {
         }
     }
     out
+}
+
+/// How an entablature splits into fans (RG-9e; the boulder's `column_fans`, `column_fan_tilt_deg`,
+/// `column_fan_size`).
+pub(crate) struct FanSpec {
+    pub fans: u32,
+    pub tilt_deg: f32,
+    pub size: f32,
+}
+
+/// One fan of an entablature: its column axis (unit, world frame) and its pieces (world frame).
+pub(crate) struct Fan {
+    #[cfg_attr(not(test), expect(dead_code, reason = "the fan tests read the axis; the solid needs only the pieces"))]
+    pub axis: Vec3,
+    pub pieces: Vec<Piece>,
+}
+
+/// Entablature (rockgen.md RG-9e): `fans` column clusters, fan `i`'s footprint the cluster's scaled by `size` and
+/// moved out toward azimuth `φ + i·360/fans` (`φ` the shared seed phase) so the fans cover the footprint and stay
+/// inside it, and its frame tilted by `tilt_deg` toward the same azimuth (the columns lean out: a radiating fan).
+/// A rigid frame keeps every column face a plane (a curved axis would not: [`Piece`] is planes). The fans' union
+/// stands on the world floor (one cap plane); the returned reach holds every fan.
+pub(crate) fn column_fans(spec: &ColumnSpec, fan: &FanSpec, half: Vec3, voxel: f32, rng: &mut Stream) -> (Vec<Fan>, Vec<Plane>, Vec3) {
+    let fans = fan.fans.max(1);
+    let tilt = fan.tilt_deg.to_radians();
+    let phase = rng.unit() * std::f32::consts::TAU;
+    let local_half = Vec3::new(half.x * fan.size, half.y * fan.size, half.z);
+    let mut out = Vec::new();
+    let mut reach = Vec3::ZERO;
+    for i in 0..fans {
+        #[allow(clippy::cast_precision_loss)] // ≤ 6 fans
+        let azimuth = phase + std::f32::consts::TAU * i as f32 / fans as f32;
+        let (sin_a, cos_a) = azimuth.sin_cos();
+        let centre = Vec3::new(half.x * (1.0 - fan.size) * cos_a, half.y * (1.0 - fan.size) * sin_a, 0.0);
+        let frame = Quat::from_axis_angle(Vec3::new(-sin_a, cos_a, 0.0), tilt);
+        let (pieces, _floor, local_reach) = column_cluster(spec, local_half, voxel, rng);
+        // The columns run down (unbounded: their floor is the world's) until the world floor meets them: at most
+        // (half.z + footprint·sin t) / cos t along the axis below the centre.
+        let footprint = local_reach.x.max(local_reach.y);
+        let depth = (half.z + footprint * tilt.sin()) / tilt.cos();
+        let local_box = Vec3::new(local_reach.x, local_reach.y, local_reach.z.max(depth));
+        let m = glam::Mat3::from_quat(frame);
+        let abs = glam::Mat3::from_cols(m.x_axis.abs(), m.y_axis.abs(), m.z_axis.abs());
+        reach = reach.max(centre.abs() + abs * local_box);
+        let moved = |p: &Plane| {
+            let n = frame * p.n;
+            Plane { n, d: p.d + n.dot(centre) }
+        };
+        let pieces = pieces
+            .into_iter()
+            .map(|p| Piece {
+                planes: p.planes.iter().map(moved).collect(),
+                ellipsoid: None,
+                centre: Vec3::ZERO,
+                hard: p.hard.iter().map(moved).collect(),
+            })
+            .collect();
+        out.push(Fan { axis: frame * Vec3::Z, pieces });
+    }
+    (out, vec![Plane { n: Vec3::NEG_Z, d: half.z }], reach)
 }
