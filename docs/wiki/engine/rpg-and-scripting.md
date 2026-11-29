@@ -49,6 +49,16 @@ Object (local) MWScripts do not run yet (DQ-5); globals do, with ~63 % of call s
 reported once. Step limit is the tunable's default, not the store's. Luau beyond L3 is `[p]` (ROADMAP). Crime, crafting and services have adapter
 specs; check each ROADMAP line for status before relying on them.
 
+## Crime host (`sf_crime_bevy`)
+`CrimeHostPlugin` (`superfargoth/crates/sf_crime_bevy/src/host.rs`, LW6) holds lock and trap state per placement
+(`ObjectLaws`: adapter base + changed overlay) and each player's `StolenLedger`. Its `lock_gate` runs in
+`ActivationSystems::Gates`: a held key opens and disarms, a locked object refuses `locked`, a trap refuses `trap_sprung`
+and fires once. On the fixed tick it applies the gate's changes, `Bashed` blows as force, `LockRequest` (force, Open and
+Lock spells), script `CrimeCommand::{Lock, Unlock}`, and the game's `ItemTaken` / `HeldChanged` / `StolenConfiscated`,
+and files trespass, vandalism and theft as `OffenceAttempted` (nothing judges them yet: LW9a). It mirrors `locked` and
+`trapped` into `InteractionStateTags`. Not wired into the game yet: Bevyrrowind must add the plugin, fill `ObjectLaws`
+from `mw_crime::RefLaw`, keep `CrimeView` current and write `ItemTaken` from its take paths.
+
 ## Specs
 `superfargoth/docs/specs/rpg.md`, `stats.md`, `scripting.md`, `rule-hooks.md`, `services.md`, `crime.md`;
 `bevyrrowind/docs/specs/rpg-adapter.md`, `stats-adapter.md`, `scripting-adapter.md`, `services-adapter.md`.

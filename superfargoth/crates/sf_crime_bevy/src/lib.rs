@@ -1,5 +1,6 @@
 //! Bevy shell for [`sf_crime`] (`docs/specs/crime.md` "Crates and layers": host systems and the
-//! wiring to AI). Slice `LW4b2`: the stealth tunables.
+//! wiring to AI). Slice `LW4b2`: the stealth tunables; slice `LW6`: the crime host ([`host`]:
+//! lock and trap state, the activation gate, lock requests, takes and the stolen ledgers).
 //!
 //! - [`TUNABLES`]: the `crime.stealth.*` tunables, one per [`StandardDetectionConfig`] field, live
 //!   (net `Gameplay`, scope `Dev`, source `Guess`). Their defaults are the struct's
@@ -23,8 +24,18 @@ use sf_crime::{DetectionRules, StandardDetection, StandardDetectionConfig};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_tunables_bevy::{TunableSystems, TunablesAppExt};
 
+pub mod host;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_host;
+
+pub use host::{
+    CrimeCommand, CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView,
+    HOST_TUNABLES, HeldChanged, HostOffences, ItemTaken, LockAction, LockAttempted, LockChanged, LockRequest, ObjectLaws,
+    OffenceAttempted, StolenChanged, StolenConfiscated, StolenLedgers, TakenFrom, TrapSprung, lock_gate,
+    mirror_lock_tags,
+};
 
 // --- Tunables ---------------------------------------------------------------------------------
 

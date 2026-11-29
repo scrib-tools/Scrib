@@ -237,6 +237,12 @@ Rows and checks: [crime roadmap](../../../docs/roadmaps/crime.md) §4, Stage 1:
   under `RollMode::{Classic, Auto { min_chance }}`; `force`, `open_spell`, `lock_spell`, `script_lock`/`script_unlock`,
   `is_trespass`/`is_vandalism`, `roll_seed`/`roll_percent` (splitmix64). Reason/state tags as consts.
 - **LW6** `sf_crime_bevy`: requests and events, gate in `ActivationSystems::Gates`, `LockChanged`.
+  **As built (2026-11-29):** `sf_crime_bevy/src/host.rs`, `CrimeHostPlugin`. `ObjectLaws` (adapter base + changed
+  overlay, `changed()` for LW7); `lock_gate` (class from `CrimeHostRules::verbs`, no verb = `primary`; a use sees the
+  frame's earlier settlements, so a trap fires once); fixed tick after `BashSystems::Land`: gate work, `Bashed` as
+  `Force` (actor culprit: no offence), `LockRequest { player, action: Force | Open | Lock }` (pick/probe are LW11),
+  `CrimeCommand::{Lock, Unlock}`, `LockChanged`/`TrapSprung`/`LockAttempted`, trespass + vandalism as
+  `OffenceAttempted`; `locked`/`trapped` tags mirrored by insert/remove. `lock.tier_levels.*`, `lock.hp_per_level` bound.
 - **LW7** `sf/crime` save: lock and trap overlay.
 - **LW11** minigame: seeded sweet spot, window from `PickIn`, jam and snap, input stream, re-simulation (owner Q1).
 - **LW8** `InteractPrompt`: tier label, trapped.

@@ -429,6 +429,15 @@ bounty_added, jurisdiction, cause: BountyCause }`,
 `BountyChanged { jurisdiction, total }`, `Pardon`, `ArrestOffered/ArrestEnded`, `SentenceStarted/SentenceServed`,
 `LockChanged`, `TrapSprung` (fields in crime-locks.md), `StolenChanged { item, count }`, `Refused { reason }`.
 
+**As built (LW6, 2026-11-29):** `sf_crime_bevy/src/host.rs`. `ItemTaken { player, from, item, count, value, currency }`:
+the game also passes the piece value and the money flag (the host knows neither); place, lot position and day come from
+`CrimeView` (players with handle, key, `place`, `exterior`; keys, ranks, set lifting globals, actor conditions,
+never-take objects, `day`), which the game keeps current. A container is `Holder::Actor(ActorKey(placement.0))` with an
+`ObjectLaw` (its ownership passes to the contents), else an actor's inventory. `StolenLedgers` (per player):
+`vet_sale` for the trade host (policy + fences from `CrimeHostRules`), `StolenConfiscated` (lots out, then theft on the
+merchant), `HeldChanged` (reconcile), daily `cool` (`crime.stolen.cool_*`; Classic sets `Permanent`); offences go out as
+`OffenceAttempted(OffenceAttempt)` for LW9a. `Refused` is the activation pipeline's `UseRefused`.
+
 ## Co-op (net-ready rules)
 
 1. **Fixed tick**: offences, lock attempts and arrests apply on the host tick; rolls seed from (player, object or
