@@ -88,6 +88,40 @@ placements, 97 % at scale 1.00. Measured bands: seat 0.14 / 0.48 / 0.54 / 0.64 m
 
 As built (IN32a-IN32c2, IN33c1-IN33d, 2026-11-26): [archive/interaction-adapter-history.md](archive/interaction-adapter-history.md).
 
+## Defs from data (IN48)
+
+The game side of superfargoth's [interaction-data.md](../../../superfargoth/docs/specs/interaction-data.md): mod files
+add, patch or remove uses over the defs this adapter builds. Nothing here changes a ported rule; the data layers sit
+on top of the code defaults.
+- **Kinds**: `mw_mods` `ContentAdapter::register_kinds` (`mw_mods/src/lib.rs:465`) calls
+  `sf_interaction::data::register_kinds` beside `sf_calendar`'s and `sf_ai`'s. The builtin mod `mw`'s base data is
+  `mw_mods/data/records/interaction.ron` in `BASE_RECORDS` (`lib.rs:79`): the `sf.interact.verb` records for the
+  verbs no `activation::ROWS` row names, and no def layers today (every vanilla def is generated: measured census
+  furniture, per-record lights, doors and breakables), so a mod's `patch` of a vanilla record's layer needs that mod
+  (or one before it) to `define` the layer first; the modder page says so.
+- **Facts** each hook passes: `record` = the placement's base record id (lowercase, as stored), `model` = the placement's
+  model VFS path, `class` = `TagId::of` the record tag's lowercase name (`"stat"`, `"acti"`, `"cont"`, `"door"`,
+  `"ligh"`, `"misc"`, ...: the four-letter tag, so a binding writes `class: Some("cont")`).
+- **Hooks**: `FurnitureHook` (`index.rs` `activated`: statics, activators, containers, items) resolves before its
+  early return, so a data-only layer makes any of those placements interactable; `DoorHook` (`door.rs`) and
+  `LightHook` (`light.rs`) resolve their generated defs. Each keeps its residents and re-inserts on
+  `InteractionDataChanged`. Placements already sitting in a seat keep their claim until release (the shell's
+  re-insert ends holds only on slots the new def drops or disables).
+- **Vocabulary**: built from `ROWS` (every `Offered` row's verb and prompt) + the `sf.interact.verb` records; tags from
+  the code's tag consts (state `lit`, `locked`, `burning`, `wet`, `charred`; user `npc`; materials `material::*` and `breakable::kind`), families and
+  clip families from `defs.rs` (`seat`, `bed`, `counter`; `seat.chair` .. `counter.bar`). The prompt (`input.rs`
+  `verb_prompt`) shows a data label when one is defined, else the row's prompt, else `?`.
+- **Classic**: data layers apply under every preset; a switch that turns a kind or verb off (`sit`, `bash`) still
+  wins, because the hooks apply the switch to the resolved def as they do to the code one.
+- **Dev reload**: `mw_boot_bevy/src/hot_reload.rs` calls `InteractionData::rebuild` on the new `LiveRecords` when it
+  sends `RecordsChanged` (one call).
+- **IN48e example** (`mw_mods/data/examples/interact_example.ron`, not in `BASE_RECORDS`): the modder page's file with
+  real ids, a `read_sign` verb on the signposts (`prefix: Some("ex_signpost")`; REV: check the prefix against the
+  record db) and a candle without `take` (`light_com_candle_06`, defined then patched).
+- **IN48f reachability**: in "Seyda Neen, Arrille's Tradehouse" (the IN47e cell), the test takes the first `STAT`
+  placement with no def today (printing its record id), writes a temp mod dir with one record file giving it
+  `read_sign`, and asserts the player's focus offers "Read" there; deleting the file + `rebuild` -> not offered.
+
 ## World rules mapping (IN41, IN38, IN19)
 
 **Material rows** (`sf.interact.material` + a pattern table in `mw_interaction`, checked against the install at cook,

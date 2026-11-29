@@ -151,6 +151,9 @@ pub enum SlotKind {
 }
 ```
 
+- **Defs from data (IN48)**: mod files add, patch or remove uses over the code-built defs (`sf.interact.def`,
+  `sf.interact.bind`, `sf.interact.verb` record kinds, merged in load order, hot-reloaded in dev): see
+  [interaction-data.md](interaction-data.md).
 - Defs come from the adapter (`InteractionContent::def_for(base, model)`) and from mods; `interact.cook` (one-time
   bake, mod-aware, seconds) measures slot frames and bands from collision top surfaces (the MG4 census logic,
   motion-generation.md "Furniture and race census", promoted to a cook step), and door hinges and ladder chains from
@@ -434,7 +437,8 @@ IN27-IN30 and TV0b are stage 0). IN5 is folded into IN9 (owner 2026-11-11). The 
 | IN8 | = AI14 (AI lane builds): `UseSlot`, `find_slots`, adverts in considerations, claim priority | `sf_ai`, `sf_interaction` | IN0, IN2, IN3 | headless deterministic: AI picks, queues and releases; tier invariance; owner IN-8 |
 | IN9 | NPC held props + `Relocate` (chair pull-out folded in, was IN5) | `sf_interaction`, `sf_ai` | IN8, IN35, MG7b | headless plan; sanity: prop stays in hands; owner IN-9 |
 | IN16 | Loose-item `take` slots, ownership on take, `LootRules` ([world-reactions.md](world-reactions.md)) | `sf_interaction` | IN8, LW10 | ownership and ledger |
-| IN42 | Workstations: NPC job loop, player menu (Q4), queue; job loader for TOML mod files (no recompile, dev hot reload) with the first jobs | `sf_interaction`, `mw_interaction` | IN8 | exact queue; a new job file loads without a rebuild; owner IN-42 |
+| IN42 | Workstations: NPC job loop, player menu (Q4), queue; jobs as an `sf.interact.job` record kind loaded through IN48 (record files, `register_kinds`, `Vocabulary`, dev reload; no recompile) with the first jobs | `sf_interaction`, `mw_interaction` | IN8, IN48 | exact queue; a new job file loads without a rebuild; owner IN-42 |
+| IN48 (IN48a-f) | Interactions as data: `sf.interact.*` record kinds, overlay on code defs, bindings, validation, dev reload, the pack's vocabulary, example mod, reachability: [interaction-data.md](interaction-data.md) "Build slices" | `sf_interaction`, `sf_interaction_bevy`, `mw_interaction(_bevy)`, `mw_mods` | IN47 | that spec's rows |
 | IN34 | Levers, buttons, switches: toggle, linked target, saved (scripted activators stay scripts) | `sf_interaction(_bevy)` | IN31, IN14 | exact; round trip |
 | IN43 | Ladders: edge-chain slot, both entrances, `Docked` enter/exit, NV9 link | `sf_interaction`, `sf_controller` | IN0, `Docked`, NV9 | exact; an NPC crosses (AI33); owner IN-43 |
 | (c) | IN20 (done 2026-11-25), IN11, IN21, IN7, IN23, IN24, IN22, IN25, IN26, IN10: "(c) Mounts and vehicles" and [travel](../../../docs/roadmaps/travel.md) (owner IN-7, IN-10, IN-11) | | | |
