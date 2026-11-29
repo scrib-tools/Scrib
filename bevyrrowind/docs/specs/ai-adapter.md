@@ -440,9 +440,17 @@ index built once at load on the AI calendar (`ai_ambient::ai_calendar`), its rep
 rules change. Real install: Meldor (Balmora armorer) seeded at 07:59 is still in the shop's 20-08 bed window (bed pair
 over its record wander), post pair at 08:00, bed pair at 20:00; off = its record wander alone at all three times.
 
+**As built (MA8e):** reachability for AI-4 (`ai_schedules_tests.rs`, real install + bake): all 9 scheduled Balmora NPCs
+route post -> bed and their bed's def has a `bed.lie` slot. The 7 shopkeepers sleep in their shop (0 doors); the 2
+commoners (Dralosa Athren, Dralcea Arethi) need their own house door, which vanilla locks (lock 30, owner = the NPC, no
+key): refused today, so they route only with the **owner rule** the test applies (an actor passes a locked door it owns
+or holds the key to, Creation Kit "Locking and Unlocking Doors" [CK-Doors], U). MA8g builds that rule into the game.
+
 Sources (read 2026-11-29 as search summaries, U): [UESP-Time] https://en.uesp.net/wiki/Morrowind:Time ;
 [UESP-SkyStores] https://en.uesp.net/wiki/Skyrim:Stores ; [UESP-LC] https://en.uesp.net/wiki/Morrowind_Mod:Living_Cities ;
-[GH-OMW] https://modding-openmw.gitlab.io/go-home ; [NX-56629] https://www.nexusmods.com/morrowind/mods/56629 .
+[GH-OMW] https://modding-openmw.gitlab.io/go-home ; [NX-56629] https://www.nexusmods.com/morrowind/mods/56629 ;
+[CK-Doors] https://ck.uesp.net/wiki/Locking_and_Unlocking_Doors (read 2026-11-29 as a search summary, U: "actors pass a locked door
+they own, whose owning faction they belong to, or whose key they carry; they need not unlock it").
 
 ## Doors and followers
 
@@ -560,7 +568,8 @@ filters through a new function family; named enemies remembering and returning a
 | MA8b | `mw_ai::schedules`: `ScheduleIndex::build(db)` (rules in order, anchors `post` + `bed`, `shelter_veto` minus wander), `MorrowindSchedules: ScheduleRules` | fixture db exact: shopkeeper, publican before `Serves`, commoner; no bed / bed in another town = none; guard, essential, scripted vetoed; post radius = `AI_W` distance | MA8a |
 | MA8c | validator: script position-addressing and own-cell dialogue vetoes + the report | fixture scripts/infos exact per token; real install report printed, guards 0, Balmora has resolved shop, tavern and commoner NPCs | MA8b |
 | MA8d | game wiring: `mw.rules.ai.schedules` tunable, `AiSchedules::new` of `MorrowindSchedules` or `NoSchedules` at load (`mw_exterior_bevy`) | headless over the real db: a resolved Balmora shopkeeper's stack at 07:59 / 08:00 / 20:00 (bed pair, post pair, bed pair: the patterns tile 24 h); false = record stacks unchanged; **done 2026-11-29** | MA8c |
-| MA8e | AI-4 reachability: real install, each pattern's first Balmora NPC routes post -> bed (`WorldGraph::route`, unrefused doors) and its bed has a `bed.lie` slot | exact counts printed; feeds the AI-4 check entry | MA8d |
+| MA8e | AI-4 reachability: real install, each pattern's first Balmora NPC routes post -> bed (`WorldGraph::route`, unrefused doors) and its bed has a `bed.lie` slot | exact counts printed; feeds the AI-4 check entry; **done 2026-11-29** (9/9, commoners need MA8g) | MA8d |
+| MA8g | owners pass their own locked doors: a refused link opens for an actor when every refused end is a locked load door it owns (reference `owner`), whose owning faction it is in at rank, or whose key it carries; trapped and scripted stay shut; `DoorOpeners` beside `refused_doors`, used by the `GoTo` route, the `Traverse` admit and tier-0 travel [CK-Doors] | a commoner's `GoTo` to her bed crosses her door; another NPC's into the same house is refused; MA8e uses `DoorOpeners` | MA8e |
 | **MA9** doors | escort/follow/pursue through doors, follower fallback | headless: follower through the Census door, guard pursues out | AI12 |
 | **MA10** combat sheets | NPC and creature combat through C6 | scripted fight, no NaN | AI15 |
 | **Nav adapter** (nav lane IDs) | NV12c route source, NV13c water bodies, NV9d pathgrid links + area-cost profiles, MA12 `PgrdFallback` removal ("Navigation") | rows in `docs/roadmaps/nav.md`, `docs/roadmaps/ai.md`; NV12c list in "Navigation" | there |

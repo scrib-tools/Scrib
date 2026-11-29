@@ -35,6 +35,53 @@ fn switch_app(rules: MorrowindSchedules, cal: CalendarView) -> App {
     app
 }
 
+/// The installed game's record db, or `None` (printed) without an install.
+fn real_db() -> Option<(mw_install::MorrowindInstall, RecordDb)> {
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return None;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    Some((install, content.db))
+}
+
+/// `db` with the builtin mod's schedule records applied (`mw_mods/data/records/schedules.ron`).
+fn db_with_schedules(db: &mut RecordDb) -> &RecordDb {
+    register_schedule_kinds(db).unwrap();
+    let builtin = db.add_source("mw", &[]);
+    let text = include_str!("../../mw_mods/data/records/schedules.ron");
+    let outcome = apply_record_file(db, builtin, text, RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    db
+}
+
+/// A scheduled NPC placed in a Balmora cell.
+struct Scheduled {
+    pattern: String,
+    key: ActorKey,
+    npc: RecordId,
+    post: Location,
+}
+
+/// Every NPC placed in a Balmora cell (`town_of`) that `rules` schedules, by key.
+fn balmora_scheduled(db: &RecordDb, rules: &MorrowindSchedules) -> Vec<Scheduled> {
+    let mut out: Vec<Scheduled> = db
+        .iter::<Cell>()
+        .filter(|(_, c)| town_of(c).eq_ignore_ascii_case("Balmora"))
+        .flat_map(|(_, c)| c.references.iter().map(move |(k, r)| (c, k, r)))
+        .filter_map(|(c, &(source, refr_index), r)| {
+            db.get::<Npc>(&RecordId::new(&r.id))?;
+            let key = ActorKey(mw_world::ids::placement_id(&db.source(SourceId(source)).name, refr_index).0);
+            let sched = rules.index.schedules.get(&key)?;
+            let post = Location::new(mw_world::ids::worldspace_of(c), mw_world::convert::world_pos(r.translation));
+            Some(Scheduled { pattern: sched.id.to_string(), key, npc: RecordId::new(&r.id), post })
+        })
+        .collect();
+    out.sort_by_key(|s| s.key);
+    out
+}
+
 fn sync(app: &mut App) -> bool {
     app.world_mut().run_system_once(sync_schedules).unwrap();
     app.world().contains_resource::<AiSchedules>()
@@ -47,35 +94,14 @@ fn sync(app: &mut App) -> bool {
 /// same NPC's stack then stays its record packages at all three times. Skips without an install.
 #[test]
 fn real_install_a_balmora_shopkeeper_keeps_hours_unless_the_switch_is_off() {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
-    let mut content = mw_records::load(&vfs, &install.game_files()).unwrap();
-    register_schedule_kinds(&mut content.db).unwrap();
-    let builtin = content.db.add_source("mw", &[]);
-    let text = include_str!("../../mw_mods/data/records/schedules.ron");
-    let outcome = apply_record_file(&mut content.db, builtin, text, RecordFormat::Ron).unwrap();
-    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
-    let db = &content.db;
+    let Some((_, mut db)) = real_db() else { return };
+    let db = db_with_schedules(&mut db);
     let cal = crate::ai_ambient::ai_calendar(db).unwrap();
     let rules = build(db, &cal);
 
     // The first resolved Balmora shopkeeper: (key, record id, placement).
-    let (key, npc, home) = db
-        .iter::<Cell>()
-        .filter(|(_, c)| town_of(c).eq_ignore_ascii_case("Balmora"))
-        .flat_map(|(_, c)| c.references.iter().map(move |(k, r)| (c, k, r)))
-        .filter_map(|(c, &(source, refr_index), r)| {
-            db.get::<Npc>(&RecordId::new(&r.id))?;
-            let key = ActorKey(mw_world::ids::placement_id(&db.source(SourceId(source)).name, refr_index).0);
-            let sched = rules.index.schedules.get(&key)?;
-            let at = Location::new(mw_world::ids::worldspace_of(c), mw_world::convert::world_pos(r.translation));
-            (sched.id.as_str() == "mw.shop").then(|| (key, RecordId::new(&r.id), at))
-        })
-        .min_by_key(|(k, _, _)| *k)
-        .expect("a scheduled Balmora shopkeeper");
+    let Scheduled { key, npc, post: home, .. } =
+        balmora_scheduled(db, &rules).into_iter().find(|s| s.pattern == "mw.shop").expect("a scheduled Balmora shopkeeper");
     let sched = rules.index.schedules[&key].clone();
     let bed = sched.windows.iter().find(|w| matches!(w.act, sf_ai::WindowAct::Use { .. })).expect("a bed window").place.clone();
     eprintln!("{npc} ({key:?}): post {:?}, bed {:?}", home.pos, bed);
@@ -138,4 +164,123 @@ fn real_install_a_balmora_shopkeeper_keeps_hours_unless_the_switch_is_off() {
     // And back on.
     app.world_mut().resource_mut::<Tunables>().set(id.into(), Value::Bool(true)).unwrap();
     assert!(sync(&mut app), "on inserts it again");
+}
+
+/// The family of a bed's lying slot (`mw_interaction` bed defs).
+const BED_LIE: &str = "bed.lie";
+
+/// `MA8e` reachability for the owner's Balmora day check (AI-4): every Balmora NPC the game schedules
+/// (no vanilla publican is, `MA8c`) gets a route from its post to its bed on the real door graph, and,
+/// with a bake, its bed's def has a `bed.lie` slot. Vanilla house doors are locked (the commoners'
+/// own, `lock 30`, no key), so the route admits a locked door only when this NPC owns it or carries
+/// its key (the Creation Kit rule: an actor passes a locked door it owns or has the key to, `MA8g`
+/// builds it into the game's routes); every other refused door stays shut. Per NPC and per pattern
+/// counts printed (with and without the owner rule). Skips without an install; the slot half skips
+/// without a bake.
+#[test]
+fn real_install_balmora_scheduled_npcs_reach_a_bed_they_can_lie_in() {
+    use std::collections::{BTreeMap, HashMap};
+    use std::sync::Arc;
+
+    use mw_ai::PathGrids;
+    use sf_nav::{RouteRules, TraverseTimes};
+    use sf_world::{LinkId, PlacementId};
+
+    use crate::nav_links::{ApproachCounts, DOOR_APPROACH_M, door_states, link_rules, refused_doors};
+
+    let Some((install, mut db)) = real_db() else { return };
+    let db = db_with_schedules(&mut db);
+    let cal = crate::ai_ambient::ai_calendar(db).unwrap();
+    let rules = build(db, &cal);
+    let links = mw_doors_bevy::WorldLinks::build(db).links;
+    let grids = Arc::new(PathGrids::build(db));
+    let graph = link_rules(grids, DOOR_APPROACH_M.default_value(), Arc::new(ApproachCounts::default())).build(&links);
+    let refused = refused_doors(db).doors;
+    let states = door_states(&links, &refused);
+
+    // Locked load doors: placement -> (owner, key), lowercase.
+    let mut locked: HashMap<PlacementId, (Option<String>, Option<String>)> = HashMap::new();
+    for (_, cell) in db.iter::<Cell>() {
+        for (&(source, refr_index), r) in &cell.references {
+            if r.destination.is_some() && r.lock_level.is_some_and(|l| l > 0) {
+                let low = |s: &Option<String>| s.as_deref().map(str::to_ascii_lowercase).filter(|s| !s.trim().is_empty());
+                locked.insert(mw_world::ids::placement_id(&db.source(SourceId(source)).name, refr_index), (low(&r.owner), low(&r.key)));
+            }
+        }
+    }
+    // The links `npc` may open: every refused end is a locked door it owns or holds the key to.
+    let openable = |npc: &RecordId| -> Vec<LinkId> {
+        let id = npc.as_str().to_ascii_lowercase();
+        let carried: Vec<String> =
+            db.get::<Npc>(npc).map(|n| n.inventory.iter().map(|(_, item)| item.to_ascii_lowercase()).collect()).unwrap_or_default();
+        let opens = |door: Option<PlacementId>| {
+            let Some(door) = door.filter(|d| refused.contains(d)) else { return true };
+            locked.get(&door).is_some_and(|(owner, key)| owner.as_deref() == Some(&id) || key.as_ref().is_some_and(|k| carried.contains(k)))
+        };
+        links.iter().filter(|l| states.state(l.id()) == sf_nav::DoorState::Locked && opens(l.a.door) && opens(l.b.door)).map(sf_world::DoorLink::id).collect()
+    };
+
+    // The baked defs (the bed's slot half), when there is a bake.
+    let defs = mw_bake::default_cache_root()
+        .and_then(|root| sf_bake::Store::open(root).ok())
+        .and_then(|store| store.load_manifest(&mw_bake::profile_name(&install)).ok().map(|m| mw_interaction_bevy::load_defs(&store, &m)))
+        .filter(|defs| !defs.0.is_empty());
+    if defs.is_none() {
+        eprintln!("no bake for this install: the bed.lie half is skipped");
+    }
+    // The base record placed at `at` (a bed's location is its placement's).
+    let base_at = |at: &Location| -> Option<String> {
+        db.iter::<Cell>().filter(|(_, c)| mw_world::ids::worldspace_of(c) == at.worldspace).find_map(|(_, c)| {
+            c.references.values().find(|r| mw_world::convert::world_pos(r.translation) == at.pos).map(|r| r.id.clone())
+        })
+    };
+
+    // pattern -> (NPCs, routed without the owner rule, routed with it, bed.lie)
+    let mut counts: BTreeMap<String, [usize; 4]> = BTreeMap::new();
+    let scheduled = balmora_scheduled(db, &rules);
+    for s in &scheduled {
+        let sched = &rules.index.schedules[&s.key];
+        let bed = &sched.windows.iter().find(|w| matches!(w.act, sf_ai::WindowAct::Use { .. })).expect("a bed window").place;
+        let never = |_: LinkId| false;
+        let today = graph.route(&s.post, bed, &|id| states.state(id), &RouteRules { speed_mps: 1.5, traverse: TraverseTimes::default(), unlock: &never });
+        let mine = openable(&s.npc);
+        let owner = |id: LinkId| mine.contains(&id);
+        let route = graph.route(&s.post, bed, &|id| states.state(id), &RouteRules { speed_mps: 1.5, traverse: TraverseTimes::default(), unlock: &owner });
+        let bed_id = base_at(bed);
+        let lie = defs.as_ref().map(|defs| {
+            bed_id.as_ref().and_then(|id| defs.get(&RecordId::new(id))).is_some_and(|def| def.slots.iter().any(|slot| slot.clips.0 == BED_LIE))
+        });
+        let doors = |r: &Option<sf_nav::WorldRoute>| r.as_ref().map_or_else(|| "no route".to_owned(), |r| format!("{} door(s)", r.legs.len()));
+        eprintln!(
+            "{} {}: {} -> bed in {} ({}): {} ({} without the owner rule), bed.lie {lie:?}",
+            s.pattern,
+            s.npc,
+            s.post.worldspace,
+            bed.worldspace,
+            bed_id.as_deref().unwrap_or("?"),
+            doors(&route),
+            doors(&today),
+        );
+        let c = counts.entry(s.pattern.clone()).or_default();
+        c[0] += 1;
+        c[1] += usize::from(today.is_some());
+        c[2] += usize::from(route.is_some());
+        c[3] += usize::from(lie == Some(true));
+        let route = route.unwrap_or_else(|| panic!("{} ({}): no route from its post to its bed", s.npc, s.pattern));
+        for leg in &route.legs {
+            assert!(
+                states.state(leg.link) != sf_nav::DoorState::Locked || mine.contains(&leg.link),
+                "{}: the route takes a door it may not open",
+                s.npc
+            );
+        }
+        assert_ne!(lie, Some(false), "{} ({}): its bed has no {BED_LIE} slot", s.npc, s.pattern);
+    }
+    for (pattern, [n, today, routed, lie]) in &counts {
+        eprintln!("Balmora {pattern}: {n} scheduled, {routed} route post -> bed ({today} without the owner rule), {lie} beds with a {BED_LIE} slot");
+    }
+    for pattern in ["mw.shop", "mw.commoner"] {
+        assert!(counts.contains_key(pattern), "no Balmora NPC runs {pattern}");
+    }
+    assert!(!counts.contains_key("mw.tavern"), "no vanilla publican is scheduled (MA8c)");
 }
