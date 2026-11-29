@@ -377,3 +377,14 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Perf, later (owner's go): one `perf ab` on `balmora_walk_night`, arms `shadow.lamp.atlas.screen_tiers` true/false;
   expected GPU +0.1-0.3 ms at worst, main ~0, +192 MB VRAM on High (spec "F4 as built").
 - Status: **awaiting owner**.
+
+### SH-39: Sun shadows sharp next to the player (BG-76, ROADMAP 1.38 F5, built 2026-11-29, on)
+- Built: High and Ultra split the sun cascades at λ 0.92: the first cascade ends at 11 m (was 18.5 m), texels 1.27 cm
+  (was 2.15) on High, same 2048² maps, count and distance (`shadow.sun.split_lambda`, preset data).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-sun-near` (synthetic `levels/shadow-lab.ron`,
+  camera `close`, 12:00, `--weather clear`, High; sun stepped). A 1.8 m box 2 m away, the near posts 3-4 m.
+  Tab: A "tight first cascade" (0.92) / B "old split" (0.8).
+- Look at: the box and post shadows on the ground beside the camera.
+- Questions: (1) A: are the shadow edges next to the camera clean, with no visible blocks? (2) Is B visibly blockier
+  than A? (3) Walking 10-15 m away in A, is the step into the second cascade not distracting?
+- Status: **awaiting owner**.

@@ -456,8 +456,8 @@ mod tests {
         let old: [(Quality, Row); 4] = [
             (Quality::Low, (0, 512, false, None, None, (3, 160.0, 0.82, 0.15), None, (F::Hardware2x2, F::Hardware2x2))),
             (Quality::Medium, (16, 512, false, Some(8), Some(L::Low), (3, 190.0, 0.80, 0.15), None, (F::Gaussian, F::Temporal))),
-            (Quality::High, (48, 512, true, Some(16), Some(L::Medium), (3, 205.0, 0.80, 0.16), Some(10.0), (F::Gaussian, F::Temporal))),
-            (Quality::Ultra, (48, 1024, true, Some(16), Some(L::High), (4, 280.0, 0.85, 0.2), Some(10.0), (F::Gaussian, F::Temporal))),
+            (Quality::High, (48, 512, true, Some(16), Some(L::Medium), (3, 205.0, 0.92, 0.16), Some(10.0), (F::Gaussian, F::Temporal))),
+            (Quality::Ultra, (48, 1024, true, Some(16), Some(L::High), (4, 280.0, 0.92, 0.2), Some(10.0), (F::Gaussian, F::Temporal))),
         ];
         for (quality, (lamps, face, lamp_contact, steps, ssao, (n, distance, lambda, overlap), pcss, filters)) in old {
             let app = app(quality, &Off::default(), &[]);
@@ -680,8 +680,9 @@ mod tests {
         let (cascades, distance, lambda, overlap): (i64, f64, f64, f64) = match quality {
             Quality::Low => (3, 160.0, 0.82, 0.15),
             Quality::Medium => (3, 190.0, 0.80, 0.15),
-            Quality::High => (3, 205.0, 0.80, 0.16),
-            _ => (4, 280.0, 0.85, 0.2),
+            // Shadow fix F5: High and Ultra λ 0.92 (were 0.80 / 0.85), a tighter first cascade.
+            Quality::High => (3, 205.0, 0.92, 0.16),
+            _ => (4, 280.0, 0.92, 0.2),
         };
         let (bias, min_pixels, min_draw_distance): (f64, f64, f64) = match quality {
             Quality::Low => (0.75, 4.0, 16.0),

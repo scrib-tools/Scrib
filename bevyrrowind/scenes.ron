@@ -1038,6 +1038,17 @@
             ab: (set: "shadow.sun.step", a: (value: "true", label: "stepped sun"), b: (value: "false", label: "continuous sun")),
         ),
         (
+            name: "level-shadow-lab-sun-near",
+            level: "shadow-lab",
+            camera: "close",
+            hour: 12.0,
+            description: "Sun-shadow lab up close (shadow fix F5, BG-76): a character-sized box 2 m and the near cluster's posts 3-4 m from the camera at noon, sun stepped; Tab switches the first sun cascade live (High's split, 0-11 m at λ 0.92, or the old 0-18.5 m at λ 0.8)",
+            look_for: "the figure and post shadows on the ground next to the camera: with the tight first cascade (A) the edges are finer; with the old split (B) the edges are about 1.7 times blockier; past ~10 m (cascade 1) both stay close",
+            flags: ["--weather", "clear"],
+            checks: ["SH-39"],
+            ab: (set: "shadow.sun.split_lambda", a: (value: "0.92", label: "tight first cascade"), b: (value: "0.8", label: "old split")),
+        ),
+        (
             name: "level-shadow-lab-lantern",
             level: "shadow-lab",
             camera: "lantern",

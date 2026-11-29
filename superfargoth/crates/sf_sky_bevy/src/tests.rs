@@ -715,6 +715,31 @@ fn practical_split_cascades_and_texel_sizes() {
     assert!(texels[3] < old_texels[3] * 0.6);
 }
 
+/// Shadow fix F5 (BG-76): the sun layouts weighed for High and Ultra at the player camera's 60 deg,
+/// 16:9, 2048² (Bevy's sphere-fit texel sizes, cm). λ 0.92 ends the first cascade at 10.9 m
+/// instead of 18.5 m: 1.27 cm texels instead of 2.15, the last cascade unchanged.
+#[test]
+fn sun_near_cascade_layouts() {
+    use crate::{cascade_texel_sizes, CascadeSplits};
+    let layout = |num_cascades: usize, maximum_distance: f32, lambda: f32, overlap_proportion: f32| {
+        let config = CascadeSplits { num_cascades, minimum_distance: 0.1, split_near: 1.0, maximum_distance, lambda, overlap_proportion }.build();
+        let texels: Vec<f32> = cascade_texel_sizes(&config, 60f32.to_radians(), 16.0 / 9.0, 2048).iter().map(|t| t * 100.0).collect();
+        (config.bounds, texels)
+    };
+    let close = |got: &[f32], want: &[f32], tol: f32| got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g - w).abs() < tol);
+    for (name, (n, d, lambda, overlap), bounds, texels) in [
+        ("High before", (3, 205.0, 0.8, 0.16), [18.52, 55.21, 205.0].as_slice(), [2.148, 6.396, 23.584].as_slice()),
+        ("High F5", (3, 205.0, 0.92, 0.16), &[10.94, 42.95, 205.0], &[1.270, 4.980, 23.584]),
+        ("High, 4 cascades at 0.8", (4, 205.0, 0.8, 0.16), &[13.43, 32.05, 74.14, 205.0], &[1.562, 3.711, 8.545, 23.584]),
+        ("Ultra before", (4, 280.0, 0.85, 0.2), &[14.09, 35.30, 89.72, 280.0], &[1.660, 4.102, 10.352, 32.227]),
+        ("Ultra F5", (4, 280.0, 0.92, 0.2), &[9.42, 26.63, 79.79, 280.0], &[1.123, 3.076, 9.180, 32.227]),
+    ] {
+        let (b, t) = layout(n, d, lambda, overlap);
+        assert!(close(&b, bounds, 0.01), "{name} bounds {b:?}");
+        assert!(close(&t, texels, 0.001), "{name} texels {t:?}");
+    }
+}
+
 #[test]
 fn shadow_importance_prefers_strong_near_lights() {
     // Same light: nearer ranks higher; inside 1 m no further gain.

@@ -265,6 +265,25 @@ mod tests {
         assert!(!tiers(&app), "arm B: the old distance tiers");
     }
 
+    /// SH-39 is reachable (F5): the close camera by the near post and figure, the scene that opens it
+    /// at noon with the split A/B, and the split reaching the sun's cascades live.
+    #[test]
+    fn the_close_sun_view_and_its_scene_switch_the_split_live() {
+        let level = level();
+        assert!(level.objects.iter().any(|o| o.name.as_deref() == Some("near-figure")), "the figure");
+        let close = level.cameras.iter().find(|c| c.name == "close").expect("camera close");
+        assert!((close.eye - Vec3::new(-3.0, 1.5, -6.0)).length() < 3.0, "within 3 m of the 5 m post");
+        assert!((close.eye - Vec3::new(-2.5, 0.9, -5.0)).length() < 2.1, "about 2 m from the figure");
+
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-sun-near\"").expect("scene level-shadow-lab-sun-near");
+        let entry = &registry[start..start + registry[start..].find("
+        ),").expect("entry end")];
+        for needle in ["camera: \"close\"", "hour: 12.0", "\"--weather\", \"clear\"", "set: \"shadow.sun.split_lambda\"", "value: \"0.92\"", "value: \"0.8\"", "SH-39"] {
+            assert!(entry.contains(needle), "level-shadow-lab-sun-near lacks {needle}");
+        }
+    }
+
     /// The lantern mover takes the lantern corner's light (the smaller z), not the cage's.
     #[test]
     fn the_lantern_keys_move_the_lantern_corner_light_only() {

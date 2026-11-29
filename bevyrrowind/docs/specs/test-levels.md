@@ -148,6 +148,9 @@ Reusable sun- and lamp-shadow lab. `levels/shadow-lab.ron`, scene `level-shadow-
   camera `lantern`. `B` carries the model root 2 m east at 1.3 m/s and puts it down (again: back), `I` sways it in place
   (1.5 cm, 3 s period: 0.26 mm per frame at 120 fps); one line names the state. Its `ab:` switches
   `shadow.lamp.cache.settle_handover`.
+- **Close sun view (F5, scene `level-shadow-lab-sun-near`, SH-39, 12:00):** camera `close` at (-1.6, 1.7, -3.4), 2 m
+  from `near-figure` (a 0.5 x 1.8 x 0.3 m box at (-2.5, 0, -5)) and 3-4 m from the near posts. Its `ab:` switches
+  `shadow.sun.split_lambda` 0.92 / 0.8.
 - **Cage corner (F4, scene `level-shadow-lab-cage`, SH-38, 22:00):** a second `light_de_streetlight_01` at
   (0.6, 2.9, 39) (lantern at 2.2 m), 1.6 m south of a bar lattice (13 vertical 3 cm bars 20 cm apart, 7 horizontal 30 cm
   apart, z = 37.4) 0.9 m in front of a 6 m wall (z = 36.5); camera `cage` 2 m from the bars. The lantern keys move the
