@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 use sf_ids::{ActorKey, PlayerId};
 use sf_records::RecordId;
-use sf_stats::StatKey;
+use sf_stats::{IncreaseSource, StatKey};
 
 use crate::{CrimeLedger, HeatCause, HeatConfig, HeatRaise, JurisdictionId, Pardon, PlaceView};
 
@@ -262,6 +262,9 @@ pub enum CrimeEffect {
     /// A stat change by key (Classic jail skill loss).
     StatDelta { player: PlayerId, stat: StatKey, delta: f32 },
     SentenceServed { player: PlayerId, jurisdiction: JurisdictionId, days: u32 },
+    /// One skill level through the stats rules (`StatOp::RaiseSkill`): Classic jail sends `Penalty`
+    /// once per day, whose sign and bounds the game's rules decide.
+    RaiseSkill { player: PlayerId, skill: StatKey, source: IncreaseSource },
 }
 
 impl ArrestSession {

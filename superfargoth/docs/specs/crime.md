@@ -328,7 +328,8 @@ bounty)` while `CrimeLedger::on_record(murder kind)`), `Warning::stance_at`. `Ar
 `KillOnSight` (surrender too) and `NoBounty`; options `ArrestOptionDef { id, kind: Pay | PayKeepGoods | Jail | Resist |
 Flee }` in the jurisdiction's order, Pay needs the gold; `choose(option, &mut Settle)` settles once into `CrimeEffect`s
 (second choice `Closed`). `Sentence { .., release_place, clock, served }`, `serve(&dyn JailRules)`; `StandardJail` =
-a `Jailed` fact. The host binds `crime.jail.bounty_per_day` and `crime.law.warn_window_s`.
+a `Jailed` fact. The host binds `crime.jail.bounty_per_day` and `crime.law.warn_window_s`. `CrimeEffect::RaiseSkill { skill,
+source }` (A3, 2026-11-29) asks the stats rules for one skill level: the Classic jail sends `Penalty` once a day.
 
 **Crime tunables** (tunables.md; `crime.law.*` set the default jurisdiction only; heat cooling is AI29's):
 

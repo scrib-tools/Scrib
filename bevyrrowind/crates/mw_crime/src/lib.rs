@@ -20,10 +20,14 @@
 //! ([`MwJurisdictionRows::vanilla`]), with `at`/`of_law`, [`current_jurisdiction`], [`MwCrimeScriptScope`]
 //! and the save/preset migration ([`to_modern`], [`to_classic`]).
 //!
-//! Law and jail follow (`A3`).
+//! `A3` ships guards, pay and jail ("Guards, pay and jail (A3)", "Sleeping in a bed (A3)"): [`mw_jurisdiction`]
+//! (Classic and Modern ladders), [`mw_law`], [`MwDialogueGlobals`], [`run_crime_script`] (`PayFine`,
+//! `PayFineThief`, `GoToJail`), [`MwClassicJail`] (the skill loss) and [`sleep_in_bed`]; `law` module docs
+//! cite `OpenMW`.
 
 mod gmst;
 mod jurisdiction;
+mod law;
 mod offences;
 mod ownership;
 mod refs;
@@ -32,6 +36,8 @@ mod tests;
 #[cfg(test)]
 mod tests_jurisdiction;
 #[cfg(test)]
+mod tests_law;
+#[cfg(test)]
 mod tests_offences;
 #[cfg(test)]
 mod tests_ownership;
@@ -39,8 +45,13 @@ mod tests_ownership;
 pub use gmst::{MwCrimeGmst, gmst_float, gmst_int};
 pub use jurisdiction::{
     CLASSIC_BOUNTY, DEFAULT_JURISDICTION, GUARD_CLASS, JURISDICTION_PREFIX, MwCellKey, MwCellRow, MwCrimeScriptScope, MwDoor,
-    MwJurisdictionDef, MwJurisdictionMap, MwJurisdictionRows, MwResolvedBy, MwScriptScope, PRISON_MARKER,
+    MwJurisdictionDef, MwJurisdictionMap, MwJurisdictionRows, MwPrisonMarker, MwResolvedBy, MwScriptScope, PRISON_MARKER,
     current_jurisdiction, jurisdiction_id, settlement_of, to_classic, to_modern,
+};
+pub use law::{
+    ARREST_FLEE, ARREST_JAIL, ARREST_PAY, ARREST_PAY_THIEF, ARREST_RESIST, MwClassicJail, MwCrimeScript, MwDialogueGlobals,
+    MwModernLaw, MwScriptIn, MwSleep, MwSleepIn, after_bed_crime, mw_arrest_options, mw_jurisdiction, mw_law,
+    run_crime_script, sleep_in_bed,
 };
 pub use offences::{
     ALARM_REPORTS, BARK_INTRUDER, BARK_THIEF, MwAssessment, MwOffence, MwReactionRules, MwReportRules, MwVictim,

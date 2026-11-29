@@ -8,7 +8,7 @@ use sf_records::RecordId;
 use sf_world::PlacementId;
 
 use crate::{
-    MwCellKey, MwCellRow, MwCrimeScriptScope, MwDoor, MwJurisdictionMap, MwJurisdictionRows, MwResolvedBy,
+    MwCellKey, MwCellRow, MwCrimeScriptScope, MwDoor, MwJurisdictionMap, MwJurisdictionRows, MwPrisonMarker, MwResolvedBy,
     MwScriptScope, current_jurisdiction, jurisdiction_id, settlement_of, to_classic, to_modern,
 };
 
@@ -39,6 +39,10 @@ fn outside(x: f32, y: f32) -> PlaceView {
     PlaceView { worldspace: Some(mw_world::ids::exterior()), pos: mw_world::convert::world_pos([x, y, 0.0]) }
 }
 
+fn marker(place: PlaceView) -> MwPrisonMarker {
+    MwPrisonMarker { place, prison: Some("prison".into()) }
+}
+
 fn inside(name: &str) -> PlaceView {
     PlaceView { worldspace: Some(mw_world::ids::interior(name)), pos: mw_world::convert::world_pos([0.0; 3]) }
 }
@@ -54,11 +58,11 @@ fn rows() -> MwJurisdictionRows {
 
 fn cells() -> Vec<MwCellRow> {
     let mut prison = int("Balmora, Hlaalu Prison Cells");
-    prison.prison_markers.push(inside("Balmora, Hlaalu Prison Cells"));
+    prison.prison_markers.push(marker(inside("Balmora, Hlaalu Prison Cells")));
     let mut ebon = ext((1, -13), "Ebonheart", "Ascadian Isles Region");
-    ebon.prison_markers.push(outside(8192.0 + 100.0, -13.0 * 8192.0 + 100.0));
+    ebon.prison_markers.push(marker(outside(8192.0 + 100.0, -13.0 * 8192.0 + 100.0)));
     let mut hla = ext((-6, -5), "Hla Oad", "Bitter Coast Region");
-    hla.prison_markers.push(outside(-6.0 * 8192.0 + 50.0, -5.0 * 8192.0 + 50.0));
+    hla.prison_markers.push(marker(outside(-6.0 * 8192.0 + 50.0, -5.0 * 8192.0 + 50.0)));
     vec![
         guards(ext((-3, -2), "Balmora", "West Gash Region"), &[("hlaalu guard", "Hlaalu"), ("hlaalu guard", "hlaalu"), ("ord", "Temple")]),
         int("Balmora, Council Club"),
@@ -158,10 +162,10 @@ fn of_law_npc_then_faction_then_post() {
 fn jail_is_the_closest_marker_of_the_jurisdiction_else_of_all() {
     let m = map(false);
     let near_ebonheart = outside(8192.0, -13.0 * 8192.0);
-    assert_eq!(m.jail_for(&j("hlaalu"), &near_ebonheart), Some(&inside("Balmora, Hlaalu Prison Cells")), "own marker, other worldspace");
-    assert_eq!(m.jail_for(&j("temple"), &near_ebonheart), Some(&outside(8192.0 + 100.0, -13.0 * 8192.0 + 100.0)), "none: the closest of all");
+    assert_eq!(m.jail_for(&j("hlaalu"), &near_ebonheart).map(|m| &m.place), Some(&inside("Balmora, Hlaalu Prison Cells")), "own marker, other worldspace");
+    assert_eq!(m.jail_for(&j("temple"), &near_ebonheart).map(|m| &m.place), Some(&outside(8192.0 + 100.0, -13.0 * 8192.0 + 100.0)), "none: the closest of all");
     let near_hla = outside(-6.0 * 8192.0, -5.0 * 8192.0);
-    assert_eq!(m.jail_for(&j("imperial"), &near_hla), Some(&outside(-6.0 * 8192.0 + 50.0, -5.0 * 8192.0 + 50.0)));
+    assert_eq!(m.jail_for(&j("imperial"), &near_hla).map(|m| &m.place), Some(&outside(-6.0 * 8192.0 + 50.0, -5.0 * 8192.0 + 50.0)));
     let empty = MwJurisdictionMap::build(rows(), &[], false, |_| None);
     assert_eq!(empty.jail_for(&j("imperial"), &near_hla), None);
 }
@@ -233,6 +237,10 @@ fn install_settlement_table() {
         *counts.entry(format!("{} {how:?}", jid.0.as_str())).or_default() += 1;
     }
     eprintln!("A3b cells: {counts:?}; prison markers {}", m.prison_markers.len());
+    for (jid, mk) in &m.prison_markers {
+        eprintln!("A3b prison marker: {} in {} -> {:?}", jid.0.as_str(), mk.place.worldspace.as_ref().map_or("", |w| w.as_str()), mk.prison);
+    }
+    assert!(m.prison_markers.iter().all(|(_, mk)| mk.prison.is_some()), "every vanilla marker names its prison");
     // MwCrimeScriptScope: the scripts that write the bounty (a full pardon would need a row).
     let writers: Vec<String> = db
         .iter::<tes3::esp::Script>()

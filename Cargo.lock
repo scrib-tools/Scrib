@@ -5246,6 +5246,7 @@ dependencies = [
  "sf_crime",
  "sf_ids",
  "sf_records",
+ "sf_stats",
  "sf_vfs",
  "sf_world",
  "tes3",

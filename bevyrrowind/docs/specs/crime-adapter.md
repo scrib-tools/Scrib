@@ -197,7 +197,7 @@ screen is that **content dialogue** (DQ-15 hooks): `PayFine` = `ArrestOption` Pa
 confiscation, `GoToJail` = Jail, the refusal = Resist. Before each dialogue opens, `World::updateDialogueGlobals`
 (`mwworld/worldimp.cpp` 3490-3512) writes `PCHasCrimeGold = bounty <= gold`, `CrimeGoldDiscount`, `PCHasGoldDiscount = discount <= gold`,
 `CrimeGoldTurnIn`, `PCHasTurnIn = turnIn <= gold`, with `discount = int(bounty x fCrimeGoldDiscountMult)`, `turnIn =
-int(bounty x fCrimeGoldTurnInMult)`, each floored to 1 when `bounty > 0` (names **unverified**, check the esm).
+int(bounty x fCrimeGoldTurnInMult)`, each floored to 1 when `bounty > 0` (the five globals are in the install: A3 esm test). The opcodes take no gold: the guards' result scripts do (`player->removeitem gold_001 getpccrimelevel`, `... crimegoldturnin`, then `setpccrimelevel 0`, `payfine`; esm test).
 
 | Script | Effect (`mwscript/miscextensions.cpp`) |
 |---|---|
@@ -213,14 +213,22 @@ over 100 ticks, fade in, `rest(days x 24)`, `advanceTime`, corprus worsenings sk
 
 **Mapping** (crime.md "Reactions, arrest, jail"): `GoToJail` opens a `Sentence { days, place, clock }`:
 `LawRules::jail_days` is the formula above, `jail_place` = `release_place` = the jurisdiction's `prisonmarker`
-("Jurisdictions"; Classic: the closest, as OpenMW), evidence = its cell's `stolen_goods`. Clock: `JailClock::PassTime`
+("Jurisdictions"; Classic: the closest, as OpenMW), evidence = the `stolen_goods` of the prison its door names. Clock: `JailClock::PassTime`
 in solo in both presets (owner 2026-11-25: days pass as a rest does), `JailClock::Credit` in co-op. The jail screen is
 the local scene. `JailRules::served`: Classic = the skill loss hook; Modern = reputation hit, no skill loss (owner Q4
 2026-11-26).
 
-**Skill loss** (Classic hook): OpenMW does it in Lua via `SkillProgression`, source `jail`: -1 on every skill except
-Sneak and Security (documented, `files/data/scripts/omw/skillhandlers.lua` 131, 207); the per-day handler is not in
-this commit (`_onJailTimeServed` is only an engine hook, `mwlua/localscripts.hpp` 111). We port the documented rule.
+**Skill loss** (Classic hook): OpenMW does it in Lua: `_onJailTimeServed` (`files/data-mw/scripts/omw/playerskillhandlers.lua`
+119-136) levels one uniformly random skill per day with source `jail`, which `getSkillLevelUpOptions` (40-67) makes -1
+with no tallies, except Sneak and Security, raised +1 like training; bounded 0-100 (70-74). `mw_stats` already ports that `Penalty` raise.
+
+**As built (A3, 2026-11-29):** `mw_crime` `law.rs`. `mw_jurisdiction(def, classic, gmst, &MwModernLaw, jail)` -> the
+framework `Jurisdiction` (Classic: `Arrest` from `iCrimeThreshold`, kill on sight at x mult with no murder test, no decay,
+options pay/jail/resist; Modern: warn/arrest/pursue from the host-bound `crime.law.*`, kill needs murder, decay + floor,
++ flee); `mw_law` = `StandardLaw { iDaysinPrisonMod }`; `MwDialogueGlobals::compute`; `run_crime_script` (no gold; closes
+an open arrest in that jurisdiction); `MwClassicJail` (`CrimeEffect::RaiseSkill { Penalty }` per day, splitmix64 over the
+host's seed); `sleep_in_bed` / `after_bed_crime`. `MwPrisonMarker.prison` = the marker's destination (the evidence chest):
+the install's 8 markers all link a prison, every Vvardenfell one a Legion jail, so House bounties go to the closest.
 
 ## Jurisdictions (A3b)
 

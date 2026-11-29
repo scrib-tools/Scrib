@@ -192,7 +192,17 @@ pub struct MwCellRow {
     /// Door destinations: `Some(name)` an interior, `None` the exterior at `(grid)`.
     pub doors: Vec<MwDoor>,
     /// Prison markers placed here.
-    pub prison_markers: Vec<PlaceView>,
+    pub prison_markers: Vec<MwPrisonMarker>,
+}
+
+/// A `prisonmarker`: where the jailed player waits and is released (`teleportToClosestMarker` moves to the
+/// marker itself), and the prison its door destination names, whose `stolen_goods` holds the evidence
+/// (`World::confiscateStolenItems`, `worldimp.cpp` 3515-3537).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MwPrisonMarker {
+    pub place: PlaceView,
+    /// The destination interior (clean); `None` = not linked (`OpenMW` warns and confiscates nothing).
+    pub prison: Option<String>,
 }
 
 /// Where a door leads.
@@ -225,7 +235,7 @@ pub struct MwJurisdictionMap {
     /// A guard's NPC row, by its first placement.
     pub npc_law: HashMap<ActorKey, JurisdictionId>,
     /// Prison markers by the jurisdiction of their cell, in load order.
-    pub prison_markers: Vec<(JurisdictionId, PlaceView)>,
+    pub prison_markers: Vec<(JurisdictionId, MwPrisonMarker)>,
 }
 
 /// A name's settlement: before the first comma, clean.
@@ -356,8 +366,10 @@ impl MwJurisdictionMap {
                     });
                 }
                 if base == PRISON_MARKER {
-                    row.prison_markers
-                        .push(PlaceView { worldspace: Some(ws.clone()), pos: mw_world::convert::world_pos(r.translation) });
+                    row.prison_markers.push(MwPrisonMarker {
+                        place: PlaceView { worldspace: Some(ws.clone()), pos: mw_world::convert::world_pos(r.translation) },
+                        prison: r.destination.as_ref().map(|d| clean(&d.cell)).filter(|c| !c.is_empty()),
+                    });
                 }
             }
             cells.push(row);
@@ -375,17 +387,21 @@ impl MwJurisdictionMap {
     /// cell resolves to `j`, else the first of those; with none, the same over every marker (the Legion
     /// holds the Houses' prisoners).
     #[must_use]
-    pub fn jail_for(&self, j: &JurisdictionId, from: &PlaceView) -> Option<&PlaceView> {
-        let pick = |own: bool| -> Option<&PlaceView> {
+    pub fn jail_for(&self, j: &JurisdictionId, from: &PlaceView) -> Option<&MwPrisonMarker> {
+        let pick = |own: bool| -> Option<&MwPrisonMarker> {
             let mut cands = self.prison_markers.iter().filter(|(mj, _)| !own || mj == j).map(|(_, p)| p).peekable();
             let first = *cands.peek()?;
             let near = cands
-                .filter(|p| p.worldspace == from.worldspace)
-                .min_by(|a, b| from.pos.delta(a.pos).length_squared().total_cmp(&from.pos.delta(b.pos).length_squared()));
+                .filter(|m| m.place.worldspace == from.worldspace)
+                .min_by(|a, b| dist2(from, &a.place).total_cmp(&dist2(from, &b.place)));
             Some(near.unwrap_or(first))
         };
         pick(true).or_else(|| pick(false))
     }
+}
+
+fn dist2(a: &PlaceView, b: &PlaceView) -> f64 {
+    a.pos.delta(b.pos).length_squared()
 }
 
 /// Breadth first over doors to the first exterior (its jurisdiction, the default for a grid with no cell)

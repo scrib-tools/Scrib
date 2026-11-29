@@ -15,6 +15,8 @@ mw_world.workspace = true
 sf_coords.workspace = true
 # The framework types this adapter fills (`Ownership`, `LockState`, `TrapState`, `ObjectLaw`, `LockRules`).
 sf_crime.workspace = true
+# `StatKey`, `IncreaseSource`: a jurisdiction's bounty stat, Classic jail's skill levels (Bevy-free).
+sf_stats.workspace = true
 # `ActorKey`: an owner NPC's key (its placement).
 sf_ids.workspace = true
 # `RecordDb`, `RecordId`: CELL refs, NPCs, GMSTs.
