@@ -15,14 +15,23 @@
 //! activation gate [`gate_activation`], [`LockRules`] with [`StandardLockRules`], the `Roll` attempts
 //! [`pick`] and [`probe`], [`force`], the spells and script commands, and the trespass rule.
 //!
-//! Offences and settlement follow in later slices.
+//! `LW2` ships offences ("Offences as data"): [`OffenceDef`] in an [`OffenceTable`], the one input
+//! [`OffenceAttempt`], the AI seam [`WitnessQuery`], the pure [`assess`] (reactions through
+//! [`ReactionRules`], the [`ReportPlan`] through [`ReportRules`] and [`RecognitionRules`], the
+//! place's [`JurisdictionId`] through [`JurisdictionRules`]; no bounty), the per-jurisdiction
+//! [`CrimeLedger`] and [`Pardon`].
+//!
+//! Reports, recognition rules, law and settlement follow in later slices.
 
 mod lock;
+mod offence;
 mod ownership;
 mod stealth;
 mod stolen;
 #[cfg(test)]
 mod tests_lock;
+#[cfg(test)]
+mod tests_offence;
 #[cfg(test)]
 mod tests_ownership;
 #[cfg(test)]
@@ -33,6 +42,13 @@ pub use lock::{
     PickIn, ProbeIn, REASON_LOCKED, REASON_TRAP_SPRUNG, RollMode, SkillUse, StandardLockRules, TAG_LOCKED, TAG_TRAPPED,
     Tool, TrapState, VerbClass, force, gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, pick, probe,
     roll_percent, roll_seed, script_lock, script_unlock, settle_gate, splitmix64,
+};
+pub use offence::{
+    Amount, Assessment, BountyCause, BountyRule, CrimeId, CrimeLedger, DispositionHit, ExpelRule, JurisdictionId,
+    JurisdictionRules, LawActorView, OffenceAttempt, OffenceCtx, OffenceDef, OffenceTable, Pardon, PlaceView,
+    PlannedReport, Provocation, Reaction, ReactionIn, ReactionRules, Recognition, RecognitionIn, RecognitionRules,
+    ReportIn, ReportPlan, ReportRules, ReportTarget, Response, RoleAmounts, UnknownOffence, Witness, WitnessQuery,
+    WitnessReaction, WitnessRequest, WitnessRule, WitnessView, assess,
 };
 pub use ownership::{
     ActorTargetState, Owner, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict, StandardOwnership, StandardUse,

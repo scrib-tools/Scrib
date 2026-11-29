@@ -1,6 +1,6 @@
 [package]
 name = "sf_crime"
-description = "Bevy-free crime core for superfargoth (crime.md): the stealth detection rules seam and its modern default (`StandardDetection`), ownership rules and the stolen-goods ledger with its services veto; offences, locks and traps follow in later slices"
+description = "Bevy-free crime core for superfargoth (crime.md): the stealth detection rules seam and its modern default (`StandardDetection`), ownership rules and the stolen-goods ledger with its services veto, locks and traps, offences with assess and the crime ledger"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,6 +19,8 @@ sf_ids.workspace = true
 sf_records.workspace = true
 # `DealVeto`, `TradeLine`: the services veto of stolen goods (crime.md "Fences").
 sf_rpg.workspace = true
+# `PlacementId` (an offence's subject), `WorldspaceId` (a place): already in the tree through `sf_rpg`.
+sf_world.workspace = true
 
 [dev-dependencies]
 # `IVec3`/`Vec3` to build `WorldPos` fixtures.

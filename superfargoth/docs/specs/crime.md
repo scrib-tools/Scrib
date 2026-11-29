@@ -151,6 +151,19 @@ bounty** in either preset: bounty lands only when a report is delivered ("Report
 Fight | Pursue | Say(topic)`. `ReactionRules` (adapter) fills them from the witness's data (alarm, fight, guard flag)
 and the offence def. The host forwards `Pursue`/`Fight`/`Flee` to the AI lane as directive requests (ai.md).
 
+**As built (LW2, 2026-11-29):** `sf_crime/src/offence.rs`; names here win over the text above. `OffenceAttempt` adds
+`victim_aware` (OpenMW's `commitCrime` flag, read by `SeenOrVictimAware`) and `place: PlaceView` (jurisdiction, query
+centre); `Provocation`/`DispositionHit` = `RoleAmounts { witness, victim: Amount::{Zero, Flat, PerArg} }`;
+`WitnessReaction { witness, response: Response { reaction, disposition_delta, fight_delta, permanent, say } }` (a bark
+rides with any reaction, so `Say` left `Reaction`; `fight_delta` for Classic's base Fight edit); `ReportPlan(Vec<
+PlannedReport { reporter, target, recognition }>)`, `ReportTarget::Post(PlaceView)` (no `PlaceRef` type).
+`assess(&OffenceCtx)` takes `WitnessView { witness, law, knows_offender }` and four rule traits (`JurisdictionRules`,
+`ReactionRules`, `ReportRules::target -> Option`, `RecognitionRules::tier`; standard recognition is LW2b), walks
+witnesses in `ActorKey` order once each, reports only if someone observed and `can_report`, a law witness its own
+target; `Assessment { jurisdiction, seen, per_witness, reports }`, no bounty. `CrimeLedger::open` (ids from 1,
+`CrimeId::NONE` = 0; opened only for a seen batch), `pardon` (paid through, held dropped) -> `Pardon { .., tick }`,
+`Pardon::calms(player, jurisdiction, id)`. `OffenceTable::get` errors `UnknownOffence`.
+
 ### Jurisdictions, bounty and heat
 
 ```rust

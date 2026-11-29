@@ -8413,6 +8413,7 @@ dependencies = [
  "sf_ids",
  "sf_records",
  "sf_rpg",
+ "sf_world",
 ]
 
 [[package]]
