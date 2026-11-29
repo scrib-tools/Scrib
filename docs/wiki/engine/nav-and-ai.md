@@ -78,8 +78,10 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 - **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `mw_walkers_bevy/src/slot_use.rs`): a serving `UseNear`
   claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph
   loops), walks to its entrance, is pinned on the slot frame with the loop on the `full` montage slot (wander paused,
-  senses on), and gets up and releases at the directive's end, a pre-emption or tier 0. Nothing pushes a `UseNear` in
-  play yet (schedules MA8, `ai.use` AI14h); counters and beds wait for their clips (AN30). Lying in a bed
+  senses on), and gets up and releases at the directive's end, a pre-emption or tier 0. No content pushes a `UseNear`
+  yet (schedules MA8); the console's `ai.use <tag> [radius]` does (AI14h, `use_verb.rs`: a `Script` `UseNear` at the
+  selected or clicked NPC's spot, radius default `mw.ai.use_radius_m`, refused when no slot of the tag in range is one
+  its body plays); counters and beds wait for their clips (AN30). Lying in a bed
   (`bed.lie`, AI14e) the NPC is asleep (no sight; loud noise, touch, damage wake it) and wakes as it gets up or demotes.
 - **Swing doors** (AI14f; `mw_walkers_bevy/src/door_pass.rs`): a walker whose corridor crosses a shut swing door within
   `ai.slots.door_probe_m` queues on its doorway slot, stands clear of the leaf's arc, opens it through `ActivateCommand`

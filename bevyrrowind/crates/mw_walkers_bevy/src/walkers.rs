@@ -1286,6 +1286,8 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     crate::greeting::add(app);
     // AI12h: the owner's `ai.sendto <cell>` verb.
     crate::send_to::add(app);
+    // AI14h: the owner's `ai.use <tag> [radius]` verb.
+    crate::use_verb::add(app);
     // The drive reads `AiExecSettings` without `AiExecPlugin` (it steps its own runners): bind
     // the `ai.exec.*` tunables here unless the plugin already does.
     if !app.is_plugin_added::<AiExecPlugin>() {
@@ -1366,6 +1368,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &crate::directive_drive::TRAVEL_RETRY_S,
     // AI12f: promotion's door approaches (`crate::logical`).
     &crate::logical::PROMOTE_DOOR_RADIUS_M,
+    // AI14h: the `ai.use` verb's default radius (`crate::use_verb`).
+    &crate::use_verb::USE_RADIUS_M,
 ];
 
 /// Live wander feel values bound from [`TUNABLES`]; [`drive`] copies them into every
@@ -1919,6 +1923,10 @@ mod cross_goto_tests;
 #[cfg(test)]
 #[path = "send_to_tests.rs"]
 mod send_to_tests;
+
+#[cfg(test)]
+#[path = "use_verb_tests.rs"]
+mod use_verb_tests;
 
 #[cfg(test)]
 #[path = "script_ai_tests.rs"]

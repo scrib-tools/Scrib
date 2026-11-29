@@ -265,3 +265,7 @@ Checked against code at `59728055`; the fixes are in the sections above.
   a seated NPC demoted (`Dormant`) for a second and promoted keeps the same directives (id + spec) and serving
   `UseNear` every tick, holds no claim at tier 0, and re-picks and sits (feet within 5 cm) after promotion. No code
   change was needed.
+- **AI14h** (2026-11-29): `mw_walkers_bevy::use_verb` (`ai.use <tag> [radius]`, radius default `mw.ai.use_radius_m`
+  8 m Guess): a `Script` `UseNear` at the selected (else clicked) NPC's spot through `MorrowindPolicy`, refused with
+  nothing pushed when no indexed slot of the tag within the radius is one its body plays (`BodySeats::plays`, the
+  pick's own check; taken slots count). Tests `use_verb_tests` (3). Owner check AI-20 (Eight Plates, `ai.use seat`).

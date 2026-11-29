@@ -44,7 +44,7 @@ use crate::directive_drive::DirectiveDrive;
 use crate::slot_use::{SLEEP_FAMILY, WalkerSlotUse};
 
 /// Fixed ticks per second (the harness's 60 Hz).
-const HZ: usize = 60;
+pub(super) const HZ: usize = 60;
 /// The schedule window opens at 08:00 and ends at 09:00.
 const OPEN_MIN: u64 = 8 * 60;
 const UNTIL_MIN: u64 = 9 * 60;
@@ -53,10 +53,10 @@ const CHAIR_A: Vec3 = Vec3::new(2.0, 0.0, 0.0);
 const CHAIR_B: Vec3 = Vec3::new(-4.0, 0.0, 0.0);
 /// The chair's seat height and the loop clip its family and band name.
 const BAND: f32 = 0.48;
-const LOOP: &str = "seat.chair.b48.loop";
+pub(super) const LOOP: &str = "seat.chair.b48.loop";
 /// The bed's top height and its lie loop (family `bed.lie`, band 74).
 const BED_BAND: f32 = 0.74;
-const BED_LOOP: &str = "bed.lie.b74.loop";
+pub(super) const BED_LOOP: &str = "bed.lie.b74.loop";
 /// The host player, as a sight target.
 const PLAYER: PerceptTarget = PerceptTarget::Player(mw_game_core::player::HOST_KEY);
 
@@ -72,7 +72,7 @@ impl CompileSource for OneClip {
 }
 
 /// A walk under the full-body montage slot, with `seat_loop` as its one slot clip.
-fn asset(seat_loop: &str) -> Arc<AnimAsset> {
+pub(super) fn asset(seat_loop: &str) -> Arc<AnimAsset> {
     let skeleton = biped();
     let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
     let clip = cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).unwrap();
@@ -87,7 +87,7 @@ fn asset(seat_loop: &str) -> Arc<AnimAsset> {
 
 /// A chair: one pose slot (`seat` / `sit`, clips `seat.chair`, band 0.48 m) at the object's
 /// origin facing +Z, its front entrance 0.6 m ahead.
-fn chair() -> Arc<InteractableDef> {
+pub(super) fn chair() -> Arc<InteractableDef> {
     pose_def("test_chair", "seat", "sit", "seat.chair", BAND, Entrance { side: Side::Front, approach: Vec3::new(0.0, 0.0, 0.6) })
 }
 
@@ -141,8 +141,14 @@ fn app() -> App {
 /// The harness with the claim table, the clock at 08:00 and `def` placed at A (placement 1) and
 /// B (2).
 fn app_of(def: &Arc<InteractableDef>) -> App {
+    chairs_app(def, |_| {})
+}
+
+/// [`app_of`] with `extra` run on the app before its plugins build (`AI14h`: the console).
+pub(super) fn chairs_app(def: &Arc<InteractableDef>, extra: impl FnOnce(&mut App)) -> App {
     let mut app = app_with(|app| {
         app.add_plugins(InteractionPlugin).insert_resource(GameClock::new(GameInstant::from_minutes(OPEN_MIN), 1.0));
+        extra(app);
     });
     for (placement, offset) in [(1, CHAIR_A), (2, CHAIR_B)] {
         let owner = app.world_mut().spawn_empty().id();
@@ -200,14 +206,14 @@ fn phase(app: &App, e: Entity) -> Option<SlotPhase<SlotRef>> {
     app.world().get::<WalkerSlotUse>(e).map(WalkerSlotUse::phase)
 }
 
-fn using(app: &App, e: Entity) -> Option<SlotRef> {
+pub(super) fn using(app: &App, e: Entity) -> Option<SlotRef> {
     match phase(app, e) {
         Some(SlotPhase::Using(s)) => Some(s),
         _ => None,
     }
 }
 
-fn held(app: &App, key: u128) -> bool {
+pub(super) fn held(app: &App, key: u128) -> bool {
     app.world().resource::<InteractionClaims>().0.hold(UserKey::Actor(ActorKey(key))).is_some()
 }
 
@@ -227,7 +233,7 @@ fn loop_plays(app: &App, e: Entity) -> bool {
 }
 
 /// Runs until every one of `es` is using a slot (or `secs` pass); the tick it happened.
-fn run_until_seated(app: &mut App, es: &[Entity], secs: usize) -> Option<usize> {
+pub(super) fn run_until_seated(app: &mut App, es: &[Entity], secs: usize) -> Option<usize> {
     for tick in 0..secs * HZ {
         app.update();
         for &e in es {

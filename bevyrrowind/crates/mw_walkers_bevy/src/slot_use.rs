@@ -174,13 +174,13 @@ struct PoseClips {
 
 /// The seat clips a body's graph holds: its clip sets with no fallback family, and each seat
 /// clip's index and length.
-struct BodySeats {
+pub(crate) struct BodySeats {
     sets: SeatClipSets,
     clips: Vec<(SlotKey, u16, f32)>,
 }
 
 impl BodySeats {
-    fn of(animator: &Animator) -> Self {
+    pub(crate) fn of(animator: &Animator) -> Self {
         let asset = &animator.asset;
         // The clip sets index only names under the naming contract (`seat.<family>.b<band>.<part>`,
         // and beds and counters once theirs are baked); every other slot clip is skipped there.
@@ -199,6 +199,11 @@ impl BodySeats {
     fn clip(&self, key: Option<SlotKey>) -> Option<(u16, f32)> {
         let key = key?;
         self.clips.iter().find(|(k, _, _)| *k == key).map(|(_, i, len)| (*i, *len))
+    }
+
+    /// Whether the body can use `def` (the pick's playability check, `AI14h`'s verb).
+    pub(crate) fn plays(&self, def: &SlotDef) -> bool {
+        self.pose(def, Side::Front).is_some()
     }
 
     /// The slot's own family's set at its band, when it has a loop (module docs, "Pick").
@@ -451,7 +456,7 @@ pub(crate) fn drive_slot_uses(
                 priority,
             };
             // Playability sits in the terms lookup (module docs, "Pick").
-            let terms = |r: SlotRef| shell.def_slot(r).filter(|d| seats.pose(d, Side::Front).is_some()).and_then(|_| shell.terms(r));
+            let terms = |r: SlotRef| shell.def_slot(r).filter(|d| seats.plays(d)).and_then(|_| shell.terms(r));
             let p = pick_slot(&shell.index.0, &shell.claims.0, &q, terms, |_| true)?;
             let kind = match p.op {
                 PickOp::Claim => PickKind::Claim,
