@@ -193,10 +193,16 @@ the near plane under water would then have left translucents in the fogged lower
   without `FLOAT32_FILTERABLE`; precedent `sf_water_bevy/src/material.rs:162`). `Rgba16Float` was rejected: the level
   is a render-space y (f16 steps of 0.06 m at 100 m).
 - WGSL (`translucent_fog.wesl`): `struct ViewFog { inscatter: vec3<f32>, transmittance: vec3<f32> }`;
-  `view_medium_fog(medium: texture_2d<f32>, eye, pos, exposure) -> ViewFog` (steps 1-2, `transmittance = 1` when
-  `w = 0`); `view_fog(volume, samp, params, medium, uv, eye, pos, exposure) -> ViewFog` (steps 1-3, the one call a
-  consumer makes); `view_fog_apply(color, fog: ViewFog, mode) -> vec4<f32>` (step 4). `froxel_fog_lookup` and
+  `view_medium_length(medium: texture_2d<f32>, world_from_clip, uv, eye, pos) -> f32` (step 1: `w`, 0 = none);
+  `view_medium_fog(medium, w, exposure) -> ViewFog` (step 2); `view_fog(volume, samp, params, medium,
+  world_from_clip, uv, eye, pos, exposure) -> ViewFog` (steps 1-3, the one call a consumer makes: `view.world_from_clip`,
+  the viewport uv it already passes to the froxel lookup, `view.world_position`, `view.exposure`);
+  `view_fog_apply(color, fog: ViewFog, mode) -> vec4<f32>` (step 4, the `FOG_*` modes). `froxel_fog_lookup` and
   `froxel_fog_apply` stay (the scalar path `view_fog` calls).
+- **As built (WT-2, 2026-11-29):** `src/medium.rs` + `translucent_fog.wesl` as above; `MEDIUM_FAR` 1e30 stands for
+  infinity, the shader's `MEDIUM_EXIT_MIN_RISE` twins `sf_water::underwater::EXIT_MIN_RISE`. Tests (`medium.rs`):
+  layout, clear image = `NO_MEDIUM`, the wesl reads texels 0/1/2 with the Rust mode numbers, a headless app gets the
+  image. The new WGSL is parse-checked only (consumers' naga checks strip unused functions) until WT-4 calls it.
 - Guard (`tests/translucent_guard.rs`): a `Froxel` site must also bind `TranslucentMedium` and call `view_fog(`.
   Its `SITES` are framework sites only (`sf_lod_bevy`, `sf_precip_bevy`, `sf_surface_bevy` are `Froxel` today;
   `:66-68`); `sf_atmos_bevy` (the fog owner's own `FroxelFogMaterial`) and `mw_assets` (game) are not in it, so no
