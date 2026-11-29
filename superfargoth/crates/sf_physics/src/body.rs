@@ -4,8 +4,22 @@ use glam::Vec3;
 use sf_controller::{GroundBody, SurfaceId};
 use sf_coords::{WorldPos, WorldTransform};
 
+use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+
 use crate::layer::Layer;
 use crate::shape::ShapeRef;
+
+/// The default [`PhysicsParams::standing_speed`] (physics-fix-plan.md slice 12): a kinematic body
+/// slower than this is standing, so a resting item it touches stays put. Character capsules never
+/// disturb by contact (their push pass does); this rule is for door leaves, carry hands, proxies.
+pub const STANDING_MPS: Def<f32> = def!(float "physics.kinematic.standing_mps" = 0.05)
+    .range(0.0, 1.0)
+    .unit(Unit::None)
+    .help("Speed (m/s, rad/s) under which a moving door, hand or proxy counts as standing and leaves resting items asleep")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Restart);
 
 /// A body in a [`crate::PhysicsWorld`]: slot index + generation, never an
 /// engine handle. A removed body's id stays dead even when its slot is reused.
@@ -214,6 +228,9 @@ pub struct PhysicsParams {
     /// rolling friction; physically `μr·g·r / (I/m)`, about 20 for a 6 cm ball
     /// at μr 0.05). Knocked bottles and fruit stop rolling within seconds.
     pub rolling_resistance: f32,
+    /// A kinematic body (not a character capsule) slower than this, m/s and rad/s, is standing:
+    /// it doesn't disturb the resting items it touches ([`STANDING_MPS`]).
+    pub standing_speed: f32,
 }
 
 impl PhysicsParams {
@@ -244,6 +261,7 @@ impl Default for PhysicsParams {
             kill_height: None,
             kill_margin: 10.0,
             rolling_resistance: 20.0,
+            standing_speed: STANDING_MPS.default_value(),
         }
     }
 }

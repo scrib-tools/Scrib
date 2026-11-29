@@ -85,8 +85,12 @@ Balmora insert ms after slice 7 unmeasured (needs `--bench`). 11 waits for the o
     steps with no `push` call: the item stays within 1e-5 m of its pose and asleep. Today it moves. The existing
     `npc_capsule_overlap_does_not_launch_items` (`sf_physics/src/tests.rs:279`) walks its capsule by target alone. Its
     second half now also calls `w.push(..)` with the walk velocity, as `sf_physics_bevy::character::capsules` does, and
-    still pushes the item more than 0.2 m. Owner: contact and carry code belongs to the interaction loop. PH-13 (place
-    actors on the ground on activation, OpenMW's arrival ground find) is a separate row and removes the drop itself.
+    still pushes the item more than 0.2 m. PH-13 (place actors on the ground on activation, OpenMW's arrival ground
+    find) is a separate row and removes the drop itself.
+    **Built 2026-11-29 (physics fix pass):** `disturbs` returns false for `Layer::CHARACTER` kinematics; the speed
+    rule reads `PhysicsParams::standing_speed` (tunable `physics.kinematic.standing_mps`, 0.05, Guess, in the dev
+    catalog). Red first: `settling_character_capsule_leaves_items_asleep` moved the item 0.65 mm, now < 1e-5 m, no
+    `Woke`, asleep after; `npc_capsule_overlap_does_not_launch_items` walks with the push pass and still pushes.
 
 Tests follow the look-and-feel rule: sanity asserts (doesn't fall through, comes to rest, no NaN); tuned numbers are
 printed `#[ignore = "measurement"]` tests. Owner checks after 1-4 land: PH-4 carry, SV-1 load, a room entry with

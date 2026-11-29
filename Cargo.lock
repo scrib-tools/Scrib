@@ -8831,6 +8831,7 @@ dependencies = [
  "sf_coords",
  "sf_model",
  "sf_terrain",
+ "sf_tunables",
  "sf_world",
  "tempfile",
 ]

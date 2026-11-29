@@ -567,17 +567,22 @@ impl PhysicsWorld {
     }
 
     /// Whether a body touching a resting one disturbs it: a dynamic body gameplay touched,
-    /// or a kinematic one (a character capsule) moving into it. Statics, held items, resting
-    /// placed items and a standing capsule (one inserted overlapping an item) don't.
+    /// or a kinematic one (a door leaf, a carry hand, a body proxy) moving into it faster than
+    /// [`PhysicsParams::standing_speed`]. Statics, held items, resting placed items and
+    /// character capsules don't: a character disturbs only through its capped push pass
+    /// ([`Self::push`], which goes through [`Self::apply_impulse`]), as UE CMC's push forces and
+    /// Jolt `CharacterVirtual`'s max strength do. A capsule's contact alone (one inserted into an
+    /// item, then dropped onto the floor by its ground find, physics-fix-plan.md slice 12) would
+    /// otherwise shove what it touches with infinite mass.
     fn disturbs(&self, id: BodyId) -> bool {
-        /// A kinematic body slower than this (m/s, rad/s) is standing.
-        const STANDING: f32 = 0.05;
         let Some(l) = self.live(id) else { return false };
         match l.kind {
             BodyKind::Fixed | BodyKind::Held => false,
             BodyKind::Dynamic { .. } => !l.undisturbed,
+            BodyKind::Kinematic if l.layer.contains(Layer::CHARACTER) => false,
             BodyKind::Kinematic => {
-                self.engine.bodies.get(l.handle).is_some_and(|rb| rb.linvel().length() > STANDING || rb.angvel().length() > STANDING)
+                let standing = self.params.standing_speed;
+                self.engine.bodies.get(l.handle).is_some_and(|rb| rb.linvel().length() > standing || rb.angvel().length() > standing)
             }
         }
     }
