@@ -86,6 +86,7 @@ Buoyancy loop (`wt/buoyancy`), spec `swimming.md`.
 - BG-91 | open | Underwater light shafts are too grainy (noise visible in the beams; owner 2026-11-29, wa-shafts High, WA-20: "super nice, very pretty, but a bit too grainy"). | visual-checks/terrain-water.md WA-20; water-shafts.md | -
 - BG-92 | open | Caustics on the sea bed move very fast (owner 2026-11-29, wa-shafts; owner guess: the high-frequency wavelets drive them). | visual-checks/terrain-water.md WA-19, WA-20; water-caustics.md | -
 - BG-93 | open | Under water the sky shows no clouds: in a storm the sun suddenly appears through the surface (owner 2026-11-29, wa-shafts). Likely the underwater view of the sky / key light ignores cloud cover (parked U6d atmosphere skip, U3-T key light). | visual-checks/terrain-water.md WA-20 | -
+- BG-109 | open | Swimming characters settle onto the water surface in many small bumps instead of one smooth motion: the float height snaps in steps, where games usually smooth it (owner 2026-11-29). | owner report | -
 
 ## Physics, ragdolls, cloth
 
