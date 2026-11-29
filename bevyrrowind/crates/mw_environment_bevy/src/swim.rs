@@ -65,6 +65,10 @@ mod swift_swim_tests;
 #[path = "water_walk_tests.rs"]
 mod water_walk_tests;
 
+#[cfg(test)]
+#[path = "wading_tests.rs"]
+mod wading_tests;
+
 /// The swim stroke's tunable (`move.swim.speed_scale`, `sf_controller`), registered here because
 /// the game is what binds it live (SW-12), for the app's tunables catalog.
 pub const SPEED_TUNABLES: &[&dyn AnyDef] = &[&SWIM_SPEED_SCALE];
@@ -220,7 +224,7 @@ fn water_of(water: &Water, ws: &WorldspaceId, settings: &SwimSettings, loco: &Lo
     Some(BodyWater { medium, floor, held })
 }
 
-/// Swim state, current and water floor of every awake, non-flying mover from the water of the
+/// Swim state, current, wading drag and water floor of every awake, non-flying mover from the water of the
 /// active worldspace.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn swim(
@@ -239,6 +243,9 @@ pub(crate) fn swim(
             if mover.loco.water_floor.is_some() {
                 mover.loco.water_floor = None;
             }
+            if mover.loco.water_drag.to_bits() != 0 {
+                mover.loco.water_drag = 0.0;
+            }
             continue;
         };
         if mover.loco.water_floor != w.floor {
@@ -250,6 +257,9 @@ pub(crate) fn swim(
         }
         if mover.loco.current != w.medium.current {
             mover.loco.current = w.medium.current;
+        }
+        if mover.loco.water_drag.to_bits() != w.medium.drag.to_bits() {
+            mover.loco.water_drag = w.medium.drag;
         }
     }
 }
@@ -273,6 +283,9 @@ pub(crate) fn swim_bodies(
             if body.loco.water_floor.is_some() {
                 body.loco.water_floor = None;
             }
+            if body.loco.water_drag.to_bits() != 0 {
+                body.loco.water_drag = 0.0;
+            }
             continue;
         };
         if body.loco.water_floor != w.floor {
@@ -293,6 +306,9 @@ pub(crate) fn swim_bodies(
         }
         if body.loco.current != medium.current {
             body.loco.current = medium.current;
+        }
+        if body.loco.water_drag.to_bits() != medium.drag.to_bits() {
+            body.loco.water_drag = medium.drag;
         }
     }
 }

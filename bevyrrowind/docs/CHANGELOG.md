@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-11-29 (buoyancy loop, WD-1): wading slows you down: walking into water you lose speed gradually from the shins, down to swimming speed where you start to swim (no jump); NPCs and creatures wade alike.
 - 2026-11-29 (buoyancy loop, WL-2): a water lab (`scene level-water`): a still pool with a dry deck, a wade ramp, a deep basin, a dock and a low roof; N turns Water Walking on and off, one line on screen says which.
 - 2026-11-29 (buoyancy loop, WL-1): test levels can now have water (`water: Some((level: 0.0))` in a level file): a still pool you swim in, as in a flooded interior.
 - 2026-11-29 (buoyancy loop, WW-2): Water Walking works: a potion or spell of Water Walking lets you (and NPCs) walk on water, lifts you onto the surface if you were swimming, and drops you in when it ends.

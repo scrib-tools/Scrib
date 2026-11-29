@@ -692,6 +692,13 @@ in `new`) and the scale right after `loco.motion.goals` (a non-finite drag is ig
 the two tunables already (`mw_environment_bevy/src/swim.rs` `add`, the lane's every-def-registered test needs it);
 writing `water_drag` from `Medium::drag` is WD-1b, so the game does not slow waders yet.
 
+**As built (WD-1b, 2026-11-29, adapter).** `mw_environment_bevy/src/swim.rs` `swim` and `swim_bodies` write
+`loco.water_drag = medium.drag` when it changes (bitwise compare, no spurious change ticks) and clear it to 0 in the
+`Fly` skip. Tests `wading_tests.rs`: `a_wader_slows_by_depth` (flat floors 0.2-1.0 m deep in a flooded interior, the
+speed falls with depth, drag matches the rule), `a_swimmer_gets_no_drag_and_leaving_clears_it`; measurement
+`wading_speed_by_depth` (framework enter 0.7, 1.8 m body): dry 1.97 m/s, 0.25 h 0.92, 0.5 h 0.63, 0.68 h 0.50, swimming
+past 0.7 h 0.50 of dry: no speed jump at the swim entry. Floors per depth stand in for the spec's ramp (same rule, steadier).
+
 ## Later (not rows)
 
 Drown sound loop and hit overlay; Water Walking's cast refusal past the depth limit and its message (magic lane,
