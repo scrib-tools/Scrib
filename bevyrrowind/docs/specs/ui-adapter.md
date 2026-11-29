@@ -223,6 +223,38 @@ Treat OpenMW's Lua docs as the API spec:
   and 200 % text, in both presets; compare against vanilla (black-box oracle) for mood only.
 - A vanilla MessageBox with buttons (from a chargen or quest script) works by gamepad.
 
+## Parity audit 2026-11-29
+
+Owner 2026-11-29: "Our UI is terrible. Icons only appearing on hover, moving around etc. We're far from having a
+parity with OpenMW." Ours vs OpenMW (`C:\ref\openmw` @ 4e718b5, paths under `apps/openmw/`) vs a modern reference
+(Skyrim + SkyUI, Cyberpunk 2077 2.0, BG3 controller UI, Elden Ring; from general knowledge, no URL checked). Fixed
+the same day (UI-1): icons only on hover (`GridPane::bind` bound cells before their nodes existed), dialogue link
+hover and dead links (BG-47/48), walk-away (BG-49), message-box cursor (BG-46).
+
+| Screen | OpenMW | Ours (2026-11-29) | Gap the player feels |
+|---|---|---|---|
+| Inventory | 42 px grid, icons always (fallback icon), equipped/enchanted frame art (`mwgui/itemwidget.cpp:171-190`); Use = drop on the paper doll = equip/eat/read (`inventorywindow.cpp:463-483, 705-720`); drop by clicking the world while holding (`hud.cpp:178-196`); count dialog default max, Ctrl = 1, Shift = all (`inventorywindow.cpp:302, 339`); tabs + name search (`sortfilteritemmodel.cpp:246`); tooltip stats, charge, owner; encumbrance x/capacity | virtual grid (vertical scroll), tabs, tooltip with compare (game fills no stats), split + drag merge; Use = potions only; no equip, unequip, drop, read, eat; no paper doll; `equipped` class not themed; no search/sort shown; carried total only | **1: can't equip, drop or use most items (BG-45)** |
+| Magic, Stats | spells window (select spell, powers, enchanted items), stats window (attributes, skills with progress, level, faction, bounty) (`statswindow.cpp:50-291`) | none | **2: no way to see or pick spells, attributes, skills** |
+| Gamepad (all) | "controller menus": button overlay per window, L1/R1 tabs, L2/R2 cycle Map/Inventory/Spells/Stats, right stick scrolls, inventory X = drop (`controllerbuttonsoverlay.cpp`, `inventorytabsoverlay.cpp`, `inventorywindow.cpp:975-1090`) | pad bindings per screen (d-pad focus, A/B/X/Y, LB/RB tabs), focus on boxes; cursor stays shown on pad use; no button legend; no window cycling | **3: pad play needs a legend and a hidden cursor (BG-46)** |
+| HUD | bars, weapon + spell icons with condition/charge bars, effect icons, sneak, minimap + cell name, enemy health bar, drowning bar (`hud.cpp`, `openmw_hud.layout`) | bars, breath, compass scaffold, first-person crosshair, use prompt | **4: no equipped weapon/spell, effects, enemy health** |
+| Menu pause | every GUI mode pauses the world (`scripts/omw/ui.lua:14-17`, `datetimemanager.cpp:259`) | only the pause menu; inventory, journal, container run the world (player controls pause) | **5: you can be hit while in the inventory** |
+| Container | take, take all (closes), Dispose of Corpse, pickpocket model, owner in tooltip (`container.cpp:229-330`) | two panes, move, X count, take all closes; owned flag only | Dispose of Corpse, owner line |
+| Barter | +/- balance (repeat), Max Sale, Offer refusals (`tradewindow.cpp:388-535`) | list panes, stepper, accept/cancel (PUI-SV3 awaiting owner) | check first |
+| Dialogue | link/over/pressed colours, services in the topic list, disposition bar, choices pre-select nothing on pad (`dialogue.cpp:690`) | links fixed (UI-1); action buttons; hover = background, not `color_link_over` | classic look: hover colour, disposition bar |
+| Message boxes | 3 stacked toasts, timed by length; modal boxes pause, cursor only for them (`messagebox.cpp`, `windowmanagerimp.cpp:663`) | toasts + modal; cursor fixed (UI-1) | none known |
+| Windows | movable, resizable, pinnable, places saved (`windowmanagerimp.cpp:1994-2056`) | fixed centred frames | classic look only (modern games don't move windows); DJ-1 wish |
+| Journal | book, quests active/all, letter index, pad (`journalwindow.cpp`) | same shape | none known |
+
+Modern standards taken (rule 3): icons always drawn and a layout that never reflows on hover (SkyUI fixed columns);
+compare deltas shown without a key (Cyberpunk, Elden Ring); a button legend that follows the last device and the
+cursor hidden while a pad drives (Cyberpunk, BG3); safe default + Esc/B cancel on boxes; world paused in inventory-
+class menus (Skyrim, Witcher 3, Cyberpunk, OpenMW), dialogue keeps running (Skyrim; BG-49 closes on walk-away).
+
+**Build order** (one deliverable + test each, ui-pass session): U-P1 icons + stable rows (done 9656fc30); U-P2 equip /
+unequip by Use and click, equipped frame themed; U-P3 drop to the world; U-P4 world pause in inventory-class menus;
+U-P5 pad: cursor hidden on pad, button legend; U-P6 magic window; U-P7 stats window; U-P8 HUD weapon/spell/effect
+icons and enemy health. Then search/sort row, Dispose of Corpse, count shortcuts, classic hover colours.
+
 ## Industry comparison
 
 J9 (superfargoth `industry-audit.md`), 2026-10-12, docs only (`.sessions/j9rest.md`).
