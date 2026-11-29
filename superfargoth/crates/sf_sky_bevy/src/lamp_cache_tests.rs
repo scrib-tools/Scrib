@@ -22,7 +22,8 @@ use sf_tunables::Type;
 use sf_tunables_bevy::Tunables;
 use sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins;
 use sf_world_bevy::big_space::prelude::{BigSpace, CellCoord, FloatingOrigin};
-use sf_world_bevy::{StaticCastersChanged, world_grid};
+use bevy_math::Vec4;
+use sf_world_bevy::{BatchedStaticCasters, CasterCell, IndexedCasterBatch, StaticCastersChanged, WorldspaceId, world_grid};
 
 use crate::lamp_cache::{LampCacheReports, LampCacheStats, LampShadowMobility};
 use crate::lamp_cache_render_tests::RenderExtract;
@@ -800,12 +801,17 @@ fn a_full_static_atlas_goes_to_the_most_important_lamps() {
     const TILES: usize = 4;
 
     let mut room = room(true);
+    // A slot for every lamp: the atlas, not the count, is what runs short here.
+    room.app.insert_resource(PointShadowBudget { max: OFFSETS_M.len(), fade_time: 0.0, ..PointShadowBudget::default() });
     {
         let mut tunables = room.app.world_mut().resource_mut::<Tunables>();
         let id = tunables.id_of(&sf_sky::shadow_atlas::ENABLED).expect("registered");
         tunables.set(id.untyped(), true.to_value()).expect("a bool");
         let id = tunables.id_of(&sf_sky::shadow_atlas::STATIC_SIZE_PX).expect("registered");
         tunables.set(id.untyped(), STATIC_PX.to_value()).expect("a count");
+        // Every lamp here asks for the 512 tier: the distance tiers (all within 10 m).
+        let id = tunables.id_of(&sf_sky::shadow_atlas::SCREEN_TIERS).expect("registered");
+        tunables.set(id.untyped(), false.to_value()).expect("a bool");
         // No texels held back for handovers: the whole atlas is for admissions.
         let id = tunables.id_of(&sf_sky::shadow_atlas::HANDOVER_SPARES).expect("registered");
         tunables.set(id.untyped(), 0_u32.to_value()).expect("a count");
@@ -859,4 +865,79 @@ fn a_full_static_atlas_goes_to_the_most_important_lamps() {
     assert_eq!(holders, nearest, "the Static Atlas holds the nearest lamps (distances in metres)");
     let (farthest, distance) = by_distance[by_distance.len() - 1];
     assert!(!with_tiles(farthest), "the lamp at {distance} m has no tiles");
+}
+
+/// A scene batch whose instances are listed in [`BatchedStaticCasters`] (F4).
+fn listed_batch(room: &mut Room) -> Entity {
+    let batch = batch(room);
+    room.app.world_mut().entity_mut(batch).insert(IndexedCasterBatch);
+    batch
+}
+
+/// Lists one cell (the origin's, render space = cell space) with these instance spheres.
+fn list_cell(room: &mut Room, spheres: &[Vec4]) {
+    room.app.world_mut().resource_mut::<BatchedStaticCasters>().insert(
+        WorldspaceId::from("test"),
+        IVec3::ZERO,
+        CasterCell::new(IVec3::ZERO, spheres.to_vec()),
+    );
+}
+
+/// The faces the lamp has Static Atlas tiles for (published or being drawn).
+fn tile_faces(room: &Room) -> u8 {
+    atlas_map(room).map_or(0, |a| {
+        (0..6).filter(|&f| a.static_rects[f].is_some() || a.draw_static_rects[f].is_some()).fold(0, |m, f| m | (1 << f))
+    })
+}
+
+/// The lamp's Static Atlas tile size.
+fn tile_px(room: &Room) -> Option<u16> {
+    atlas_map(room).and_then(|a| a.static_rects.iter().chain(a.draw_static_rects.iter()).flatten().map(|r| r[2]).max())
+}
+
+/// BG-75 (F4): a scene batch has no CPU bounds, so it counted on all six faces of every lamp:
+/// six tiles per lamp, the Static Atlas full at a few lamps. A batch whose instances are listed
+/// counts on the faces they meet only: here the -Z face (4), beside the room's +X (0) and -Y (3)
+/// statics. Without the fix the lamp held six tiles.
+#[test]
+fn a_listed_batch_takes_only_the_faces_its_instances_meet() {
+    let mut room = atlas_room();
+    list_cell(&mut room, &[Vec4::new(0.0, 0.0, -3.0, 0.5)]);
+    listed_batch(&mut room);
+    room.run(10);
+    assert_eq!(tile_faces(&room), 0b01_1001, "+X and -Y statics, -Z batch instance");
+    // A cell commits an instance above the lamp: its box comes with the listing, +Y joins.
+    list_cell(&mut room, &[Vec4::new(0.0, 0.0, -3.0, 0.5), Vec4::new(0.0, 3.0, 0.0, 0.5)]);
+    room.app.world_mut().write_message(StaticCastersChanged { min: Vec3::new(-0.5, 2.5, -0.5), max: Vec3::new(0.5, 3.5, 0.5) });
+    room.run(10);
+    assert_eq!(tile_faces(&room), 0b01_1101, "+Y added by the commit");
+}
+
+/// F4: a batch nobody lists (another producer) still counts on every face, the safe side.
+#[test]
+fn an_unlisted_batch_still_counts_on_every_face() {
+    let mut room = atlas_room();
+    list_cell(&mut room, &[Vec4::new(0.0, 0.0, -3.0, 0.5)]);
+    batch(&mut room);
+    room.run(10);
+    assert_eq!(tile_faces(&room), 0b11_1111);
+}
+
+/// BG-75, BG-4 (F4): the lamp's tiles follow its size on screen. Its 10 m reach seen from 2 m
+/// fills the screen: the 1024 tier, which the distance tiers never gave (512 within 10 m).
+/// Walked back to 35 m it covers 154 px (196 wanted, under 241 with the hysteresis): past the
+/// cooldown it drops to the 256 tier.
+#[test]
+fn lamp_tiles_follow_the_lamps_size_on_screen() {
+    let mut room = atlas_room();
+    // The budget's fade band reaches past 35 m.
+    room.app.insert_resource(PointShadowBudget { max: 1, fade_time: 0.0, fade_start: 50.0, fade_end: 60.0, ..PointShadowBudget::default() });
+    *room.app.world_mut().get_mut::<GlobalTransform>(room.camera).expect("camera") = GlobalTransform::from_xyz(0.0, 0.0, -2.0);
+    room.run(10);
+    assert_eq!(tile_px(&room), Some(1024), "screen-dominant at 2 m");
+    assert_eq!(room.app.world().resource::<crate::LampShadowAtlasStats>().atlas.lamps_by_tier[3], 1, "counted in the 1024 tier");
+    *room.app.world_mut().get_mut::<GlobalTransform>(room.camera).expect("camera") = GlobalTransform::from_xyz(0.0, 0.0, -35.0);
+    // 2 s cooldown at 8.3 ms frames, then the recapture.
+    room.run(300);
+    assert_eq!(tile_px(&room), Some(256), "154 px at 35 m (1080 px fallback, cot 1): the 256 tier");
 }

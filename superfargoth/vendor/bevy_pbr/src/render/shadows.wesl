@@ -80,7 +80,7 @@ fn sample_point_shadow_atlas(light_id: u32, frag_ls: vec3<f32>, depth: f32) -> f
         return 1.0;
     }
     let tile_px = max(f32((tile.flags_and_size >> 2u) & 0x7FFu), 1.0);
-    let inv_guard_tan = f32(tile.flags_and_size >> 16u) * (1.0 / 65535.0);
+    let inv_guard_tan = f32(tile.flags_and_size >> 17u) * (1.0 / 32767.0);
     let tile_uv = proj.xy * inv_guard_tan * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5, 0.5);
     let half_texel = 0.5 * tile.uv_scale / tile_px;
     let uv_min = tile.uv_offset + vec2<f32>(half_texel);
@@ -108,8 +108,8 @@ fn sample_point_shadow_atlas_filtered(
         return 1.0;
     }
     let tile_px = max(f32((tile.flags_and_size >> 2u) & 0x7FFu), 1.0);
-    let pcf_radius_px = f32((tile.flags_and_size >> 13u) & 7u) * 0.25;
-    let inv_guard_tan = f32(tile.flags_and_size >> 16u) * (1.0 / 65535.0);
+    let pcf_radius_px = f32((tile.flags_and_size >> 13u) & 15u) * 0.25;
+    let inv_guard_tan = f32(tile.flags_and_size >> 17u) * (1.0 / 32767.0);
     let tile_uv = proj.xy * inv_guard_tan * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5, 0.5);
     let texel_uv = tile.uv_scale / tile_px;
     let half_texel = 0.5 * texel_uv;

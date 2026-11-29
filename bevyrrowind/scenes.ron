@@ -1049,6 +1049,17 @@
             ab: (set: "shadow.lamp.cache.settle_handover", a: (value: "true", label: "hand-over"), b: (value: "false", label: "old put-down")),
         ),
         (
+            name: "level-shadow-lab-cage",
+            level: "shadow-lab",
+            camera: "cage",
+            hour: 22.0,
+            description: "Greybox lamp-shadow resolution corner of the shadow lab (shadow fix F4, BG-3/BG-75): a bar lattice 0.9 m in front of a wall, lit at night by a street light 1.6 m behind the bars, the camera 2 m from them; Tab switches the lamp shadow tiers live",
+            look_for: "the bar shadows on the wall: screen tiers (A) give the lamp a 1024 tile, old distance tiers (B) a 512 one; the soft edge is as wide in both (the kernel keeps its world size), but A's stair steps along the bars are half as big; neither arm shimmers while the camera is still",
+            flags: ["--weather", "clear"],
+            checks: ["SH-38"],
+            ab: (set: "shadow.lamp.atlas.screen_tiers", a: (value: "true", label: "screen tiers"), b: (value: "false", label: "old distance tiers")),
+        ),
+        (
             name: "level-texture-lab",
             level: "texture-lab",
             hour: 9.5,

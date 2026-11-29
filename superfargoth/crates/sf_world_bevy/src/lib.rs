@@ -55,7 +55,9 @@ pub use resident_warm::{RESIDENT_TAG, ResidentScan, ResidentWarmup, add_resident
 pub use reveal::{RevealAsk, RevealCheck, RevealGate, RevealHolds, RevealInputs, RevealPending, RevealStatus, RevealStep, SETTLE_FRAMES};
 pub use park::WorldspaceParking;
 pub use origin::{PHASE_PERIODS, WorldOrigin, WorldOriginBuffer, WorldOriginSystems, WorldOriginUniform};
-pub use casters::{NotLampShadowCaster, StaticCastersChanged, StaticCastersPlugin, StaticCastersReport};
+pub use casters::{BatchedStaticCasters, CasterCell, IndexedCasterBatch, NotLampShadowCaster, StaticCastersChanged, StaticCastersPlugin, StaticCastersReport};
+/// The key [`BatchedStaticCasters`] and [`WorldOrigin`] name worldspaces by.
+pub use sf_world::WorldspaceId;
 pub use precache::{
     Precache, PrecacheLimit, PrecachePlugin, PrecacheStatus, Progress, Specimen, SpecimenFlags, pipeline_progress, specimen, specimen_flags, specimen_progress,
     tag_status,

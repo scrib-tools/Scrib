@@ -599,14 +599,10 @@ pub(crate) fn budget_shadows(
     let reference = gate_reference(&budget, outdoors, sky.as_deref(), sky_options.as_deref());
     let gate = budget.contrast_gate;
     let atlas_cfg = atlas.as_deref().filter(|a| a.enabled).map(|a| a.config);
-    // Low preset (`budget.max == 0`) keeps point shadows off even if atlas is toggled on.
-    let effective_max = if budget.max == 0 {
-        0
-    } else if let Some(cfg) = atlas_cfg {
-        cfg.max_lamps as usize
-    } else {
-        budget.max
-    };
+    // The preset's count (`shadow.lamp.count`, 0: no point shadows), capped under the atlas by
+    // what it was sized for (`shadow.lamp.atlas.max_lamps`). Before shadow fix F4 the atlas took
+    // its own cap and ignored the preset's count.
+    let effective_max = atlas_cfg.map_or(budget.max, |cfg| budget.max.min(cfg.max_lamps as usize));
     let handover_spares = atlas_cfg.map_or(0, |cfg| cfg.handover_spares as usize);
     let slot_capacity = effective_max.saturating_add(handover_spares);
     // A cached lamp's shadow does not rise until its faces are captured (CW-4). Under the atlas

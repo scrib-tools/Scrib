@@ -5,7 +5,9 @@
 // centre while the camera stays within ~160 m of it, and the sun's shadow basis rotates about it:
 // texel crawl from a turning light grows with distance from it (BG-2), so the far cluster shows it
 // most and the near one least. The lantern corner (20 m south) is the lamp-shadow part (F2): a
-// placed street light that moves on a key in front of a wall and loose statics.
+// placed street light that moves on a key in front of a wall and loose statics. The cage corner
+// (40 m south, F4, SH-38) is the lamp-shadow resolution part: a bar lattice 0.9 m in front of a
+// wall, a second street light behind it, the camera 2 m from the bars.
 // Meters, y up, x east, z south; `at` = footprint center at the bottom.
 (
     name: "shadow-lab",
@@ -16,6 +18,7 @@
         (name: "near", eye: (1.0, 2.2, 1.5), target: (0.0, 0.2, -6.0)),
         (name: "top", eye: (50.0, 60.0, 40.0), target: (50.0, 0.0, -6.0)),
         (name: "lantern", eye: (0.0, 2.4, 27.0), target: (0.0, 1.0, 18.0)),
+        (name: "cage", eye: (-0.6, 1.7, 39.6), target: (0.0, 1.3, 36.5)),
     ],
     spawns: [
         (name: "start", at: (100.0, 0.0, 2.0)),
@@ -123,10 +126,37 @@
         (name: "lantern-crate-e", shape: Box(size: (0.6, 0.6, 0.6)), at: (0.6, 0.0, 18.8), material: Orange),
         (name: "lantern-stool", shape: Box(size: (0.4, 1.0, 0.4)), at: (-0.2, 0.0, 18.4), material: Yellow),
         (name: "lantern-post", shape: Box(size: (0.12, 1.6, 0.12)), at: (1.4, 0.0, 19.4), material: Blue),
+
+        // Cage corner (F4, SH-38, scene level-shadow-lab-cage): a wall north of a bar lattice (13
+        // vertical 3 cm bars 20 cm apart, 7 horizontal 30 cm apart) 0.9 m in front of it, lit from
+        // 1.6 m behind the bars by a second street light; the camera stands 2 m from the bars.
+        (name: "cage-wall", shape: Box(size: (6.0, 3.0, 0.2)), at: (0.0, 0.0, 36.5), material: White),
+        (name: "cage-bar-v-0", shape: Box(size: (0.03, 2.2, 0.03)), at: (-1.20, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-1", shape: Box(size: (0.03, 2.2, 0.03)), at: (-1.00, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-2", shape: Box(size: (0.03, 2.2, 0.03)), at: (-0.80, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-3", shape: Box(size: (0.03, 2.2, 0.03)), at: (-0.60, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-4", shape: Box(size: (0.03, 2.2, 0.03)), at: (-0.40, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-5", shape: Box(size: (0.03, 2.2, 0.03)), at: (-0.20, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-6", shape: Box(size: (0.03, 2.2, 0.03)), at: (0.00, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-7", shape: Box(size: (0.03, 2.2, 0.03)), at: (0.20, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-8", shape: Box(size: (0.03, 2.2, 0.03)), at: (0.40, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-9", shape: Box(size: (0.03, 2.2, 0.03)), at: (0.60, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-10", shape: Box(size: (0.03, 2.2, 0.03)), at: (0.80, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-11", shape: Box(size: (0.03, 2.2, 0.03)), at: (1.00, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-v-12", shape: Box(size: (0.03, 2.2, 0.03)), at: (1.20, 0.3, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-0", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 0.50, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-1", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 0.80, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-2", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 1.10, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-3", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 1.40, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-4", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 1.70, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-5", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 2.00, 37.40), material: Blue, collide: false),
+        (name: "cage-bar-h-6", shape: Box(size: (2.6, 0.03, 0.03)), at: (0.00, 2.30, 37.40), material: Blue, collide: false),
     ],
     placed: [
         // Morrowind's street light (a lantern hanging 0.7 m below its origin; perception-lab), so a
         // placed light with its model, child of the model root as in any cell.
         (id: "light_de_streetlight_01", at: (-1.0, 2.7, 20.0)),
+        // The cage corner's: the lantern hangs at 2.2 m, 1.6 m south of the bars.
+        (id: "light_de_streetlight_01", at: (0.6, 2.9, 39.0)),
     ],
 )

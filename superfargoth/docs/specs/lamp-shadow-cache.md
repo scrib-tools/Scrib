@@ -68,6 +68,18 @@ shadows redraw every frame); no crate does this. Ours now matches: the lamp's ow
 captured (floating-origin shifts removed per `big_space` grid), settle by the same test, and the previous
 map is kept until the new one is drawn (UE/HDRP keep a light's last map until the update lands; our settle hand-over).
 
+**Resolution, capacity and count (shadow fix F4, 2026-11-29).** Tile size from screen size: UE picks a shadow map's
+resolution from its caster's screen size (`ShadowResolutionScale` docs), `r.Shadow.TexelsPerPixel` 1.27324, clamped by
+`r.Shadow.MaxResolution` (2048 default, 512 Low .. 4096 Cine, third-party cvar reference); HDRP "scales down a light's
+shadow map resolution depending on the size of the screen area the light covers" (Shadows-in-HDRP); Godot sizes a
+light's atlas slot as `next_power_of_2(quadrant_size * screen_coverage)` and moves it only after a tolerance time
+(`light_storage.cpp` `shadow_atlas_update_light`). Atlas: HDRP and Godot default to 4096²; Godot's positional atlas is
+16-bit by default and HDRP offers 16-bit ("faster, less memory, less precision"); CoD IW caches D16 static maps
+(research §2.2). Counts: Godot's default quadrants hold 88 slots (an omni light takes two); HDRP caps shadows on screen
+(a point light counts 6); Cyberpunk a fixed count per platform. Kernel: a fixed world-size kernel across resolutions
+(MJP). Ours, F4: UE's rule with Godot's power-of-two tiers (nearest in log2, 128..1024), a world-size 4-tap kernel,
+Depth32Float kept (see "F4 as built"), the count as preset data under the atlas cap.
+
 ## Design
 
 Terms. *Static*: a caster that has not moved relative to the lamp. *Mover*: skinned or morphed meshes, anything marked
@@ -308,6 +320,45 @@ while its lamps fade out; the active-worldspace shift marked them moved). Tests 
 `grass_batches_stay_out_of_lamp_shadows`, `captures_pending_until_confirmed_and_the_warmup_lifts_the_cap`,
 `a_worldspace_switch_moves_no_lamp_of_the_other_worldspace` (the first two and the last run failing on the old code).
 Owner check SH-37 (`shadow-door-balmora-guild-night`, in context).
+
+**F4 as built (2026-11-29, BG-75, BG-3 blocky part, BG-4).** Before: tiers by eye distance only (512 within 10 m, 256
+within 24 m, 128 beyond, under a 35-45 m fade), every GPU batch counted on all six faces (census: 24 lamps, 144 tiles),
+failed upgrades silent, the preset's count ignored under the atlas (48), a one-texel kernel on every tier. Now:
+- *Tiers* (`sf_sky::shadow_atlas::pick_tile_size`, `TierInput`, `projected_radius_px`): the wanted tile is the lamp's
+  shadowed reach projected on the viewer that sees it largest (`height / 2 * cot(fov / 2) * reach / max(d, 1 m)`) times
+  `shadow.lamp.atlas.texels_per_pixel` (1.27324, UE), rounded to the nearest tier in log2 up to
+  `shadow.lamp.atlas.max_tile_px` (1024); a tier drops only once the wanted size times `tier_hysteresis` (1.5) falls
+  under it, after the 2 s cooldown. `shadow.lamp.atlas.screen_tiers` off is the old rule (the owner check's B arm).
+  Moving lamps keep one 512 tier (they redraw every face every frame). The buddy allocator's top block is 1024 (capped
+  by the atlas side). 1024 tiles at the default 1.27 texels/pixel: a 6 m reach within ~13 m at 1440p, 60 deg.
+- *Batch faces* (`sf_world_bevy::BatchedStaticCasters`, `IndexedCasterBatch`; `sf_scene_bevy::shadows::caster_cell`):
+  the scene's table diff also lists each resident cell's `CASTS_SHADOW` instance spheres; a marked batch counts on the
+  faces they meet (`sf_sky::shadow_atlas::sphere_faces`, the conservative 4-plane sphere test on the guard-widened
+  frustum), recomputed when a `StaticCastersChanged` box meets the lamp. Unmarked batches still count everywhere.
+  A wall lamp: 3-5 tiles instead of 6 (an 8192 atlas holds 10 six-face 1024 lamps, or 21 three-face ones).
+- *Capacity*: Depth32Float kept: our point faces are reversed-Z perspective (near 0.1 m) where D16 steps are ~1.5 cm at
+  10 m and grow with z² (Godot's 16 bits store linear distance), it needs a second shadow pipeline key in vendored Bevy,
+  and the bias is F8's slice. The static atlas is preset data: 1024² with no lamp shadows (Low, Extremely Low), 4096²
+  Medium, 8192² High and Ultra (256 MB, +192 MB).
+- *Count*: `shadow.lamp.count` is the cap again, under `shadow.lamp.atlas.max_lamps` (`shadow_budget.rs`
+  `effective_max`): Medium 16, High 48, Ultra 48 (sources in `graphics_presets.ron`: leak constraint, owner 2026-11-05).
+- *Kernel* (vendored `point_shadow_atlas.rs` `atlas_tile_pcf_radius`, `PointShadowAtlasConfig::pcf_ref_tile_px`):
+  `soft_pcf_radius` (1 texel) holds at `shadow.lamp.atlas.pcf_ref_tile_px` (512) and scales with the tile (1024: 2,
+  256: 0.5), so the penumbra keeps its world size across tiers; same 4 taps and rotation. The tile record now packs the
+  radius in 4 bits (0.25 steps, up to 3.75) and the guard tangent in 15 bits.
+- *Visible failures*: `AtlasStats::{upgrade_failures, step_downs, lamps_by_tier}`, gauges
+  `shadow_atlas/{upgrade_failures,step_downs,lamps_128,lamps_256,lamps_512,lamps_1024}`, and a `debug` line at most once
+  a second when they grew.
+Tests: `sf_sky` `projected_radius_is_the_perspective_projection`, `screen_tiers_round_to_the_nearest_tier_up_to_1024`,
+`screen_tier_hysteresis_and_cooldown`, `pcf_radius_keeps_its_world_size_across_tiers`,
+`sphere_faces_picks_the_faces_a_caster_meets`, `batch_face_count_sets_how_many_near_lamps_fit`,
+`failed_upgrades_and_step_downs_are_counted`; `sf_sky_bevy` `a_listed_batch_takes_only_the_faces_its_instances_meet`,
+`an_unlisted_batch_still_counts_on_every_face`, `lamp_tiles_follow_the_lamps_size_on_screen` (the first and last fail
+on the old code). Owner check SH-38 (`level-shadow-lab-cage`, Tab: screen tiers vs old tiers). Expected: memory +192 MB
+on High (static atlas); GPU about +0.1-0.3 ms at worst on a lamp-dense street (larger live tiles for near mover faces:
+a 1024 blit is 4x a 512 one; captures are cached), main ~0 (the sphere test runs on admission and on cell commits only);
+to measure with one `perf ab` on `balmora_walk_night`, `shadow.lamp.atlas.screen_tiers` on/off (registered in
+SH-38 and the ledger line of 2026-11-29).
 
 ## Measurements (S0b, S4)
 

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use crate::lamp_cache::LampKey;
 
 use super::allocator::{AtlasRect, BuddyAtlas};
-use super::tunables::ShadowAtlasConfig;
+use super::tunables::{ShadowAtlasConfig, TILE_MAX, TILE_MIN};
 
 /// Cube-map face count per point lamp.
 const FACES: usize = 6; // tunables: const (layout: cube map faces)
@@ -19,8 +19,15 @@ const TILE_TIER_128: u16 = 128; // tunables: const (layout: lowest atlas tile ti
 /// Medium tile resolution tier in pixels.
 const TILE_TIER_256: u16 = 256; // tunables: const (layout: medium atlas tile tier)
 
-/// Largest supported tile resolution tier in pixels.
-const TILE_TIER_512: u16 = 512; // tunables: const (layout: highest atlas tile tier)
+/// 512 px tile tier (the largest of the distance tiers).
+const TILE_TIER_512: u16 = 512; // tunables: const (layout: the distance tiers' largest tile)
+
+/// Largest tile tier (screen-dominant lamps, shadow fix F4).
+const TILE_TIER_1024: u16 = 1024; // tunables: const (layout: largest atlas tile tier)
+
+/// Nearer than this the viewer is inside or at a lamp: its projection is taken at this distance
+/// (any lamp that close is screen-dominant anyway).
+const MIN_PROJECTION_DISTANCE_M: f32 = 1.0; // tunables: const (maths: divide-by-zero guard of the projection)
 
 /// Nominal tile side length used to compute handover spare texel reservations.
 const HANDOVER_TILE_PX: u64 = 256; // tunables: const (layout: handover reserve tile size)
@@ -46,6 +53,42 @@ pub fn guard_band_fov_y(tile_px: u32, guard_texels: f32) -> f32 {
     2.0 * guard_band_tan_half(tile_px, guard_texels).atan()
 }
 
+/// The major axis (`0` x, `1` y, `2` z) and its sign of each cube face, in Bevy's
+/// `CUBE_MAP_FACES` order (`+X, -X, +Y, -Y, -Z, +Z`).
+const FACE_AXES: [(usize, f32); FACES] = [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0), (2, -1.0), (2, 1.0)]; // tunables: const (layout: Bevy's cube face order)
+
+/// The faces of a point lamp's cube (bit `i` = face `i`, Bevy's `CUBE_MAP_FACES` order) whose
+/// frustum, widened to `tan_half` ([`guard_band_tan_half`]) and cut at `reach`, meets the sphere
+/// of `radius` at `rel_center` (lamp-relative). The standard conservative sphere-frustum test
+/// (four side planes, signed distance against the radius): it may keep a face the sphere only
+/// grazes past a corner, never drops one it meets. A sphere holding the lamp meets every face.
+///
+/// Shadow fix F4: GPU instance batches have no CPU bounds of their own, so the lamp cache tests
+/// their instances' spheres here instead of counting every batch on all six faces.
+pub fn sphere_faces(rel_center: glam::Vec3, radius: f32, reach: f32, tan_half: f32) -> u8 {
+    let radius = radius.max(0.0);
+    let dist_sq = rel_center.length_squared();
+    if dist_sq > (reach + radius) * (reach + radius) {
+        return 0;
+    }
+    if dist_sq <= radius * radius {
+        return ALL_FACES_MASK;
+    }
+    let slope = tan_half.max(0.0);
+    // The radius over the side planes' normal length: a signed distance test without normalising.
+    let margin = radius * (1.0 + slope * slope).sqrt();
+    let center = rel_center.to_array();
+    let mut mask = 0u8;
+    for (face, &(axis, sign)) in FACE_AXES.iter().enumerate() {
+        let edge = center[axis] * sign * slope;
+        let (side_a, side_b) = (center[(axis + 1) % 3], center[(axis + 2) % 3]);
+        if edge - side_a.abs() >= -margin && edge - side_b.abs() >= -margin {
+            mask |= 1 << face;
+        }
+    }
+    mask
+}
+
 /// Perceptual importance weight of a lamp from its steady luminous flux (`steady_intensity_lm`)
 /// and linear RGB colour luminance (`color_luminance`).
 ///
@@ -57,19 +100,68 @@ pub fn luminance_weight(steady_intensity_lm: f32, color_luminance: f32) -> f32 {
         .sqrt()
 }
 
-/// Selects a lamp's tile resolution tier (`512`, `256`, or `128`) from viewer distance, priority,
-/// current tier, elapsed seconds since last resize, and [`ShadowAtlasConfig`].
+/// What a lamp's tile tier is picked from: its nearest viewer's distance and its range sphere's
+/// projected radius on that viewer's screen ([`projected_radius_px`], the largest over viewers).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TierInput {
+    /// Distance from the nearest viewer, metres (the tiers with `screen_tiers` off).
+    pub distance_m: f32,
+    /// Projected radius of the lamp's shadowed reach on screen, pixels.
+    pub screen_radius_px: f32,
+}
+
+/// Projected radius in pixels of a sphere of `reach_m` at `distance_m` from a perspective viewer
+/// `viewport_h_px` tall whose projection has `cot_half_fov_y` (its `clip_from_view[1][1]`).
+/// Distances under 1 m count as 1 m (the viewer is at or inside the lamp).
+pub fn projected_radius_px(reach_m: f32, distance_m: f32, viewport_h_px: f32, cot_half_fov_y: f32) -> f32 {
+    0.5 * viewport_h_px.max(0.0) * cot_half_fov_y.max(0.0) * reach_m.max(0.0) / distance_m.max(MIN_PROJECTION_DISTANCE_M)
+}
+
+/// The power-of-two tier nearest `desired_px` in log2 (a tier `t` serves `[t/√2, t·√2)`),
+/// within `[128, max_tile]`.
+fn screen_tier(desired_px: f32, max_tile: u16) -> u16 {
+    let mut tier = TILE_MIN;
+    while tier < max_tile && desired_px >= f32::from(tier) * core::f32::consts::SQRT_2 {
+        tier *= 2;
+    }
+    tier
+}
+
+/// Selects a lamp's tile resolution tier from `input`, priority, current tier, elapsed seconds
+/// since last resize, and [`ShadowAtlasConfig`].
 ///
-/// Hero / carried lights (`priority > 1.5`) halve their effective distance to bias toward sharper
-/// tiles. Downgrades apply [`ShadowAtlasConfig::tier_hysteresis`], and any resize is gated by
-/// [`ShadowAtlasConfig::resize_cooldown_s`].
+/// - `screen_tiers` on (shadow fix F4, the UE / HDRP / Godot rule): the wanted tile is the
+///   projected radius times `texels_per_pixel`, rounded to the nearest tier in `128..=max_tile`.
+///   A tier drops only once the wanted size times `tier_hysteresis` falls under it.
+/// - `screen_tiers` off (the pre-F4 rule): `512` within `tier_512_m`, `256` within `tier_256_m`,
+///   else `128`; downgrades wait for the distance to pass the bound times `tier_hysteresis`.
+///
+/// Hero / carried lights (`priority > 1.5`) count double their screen size (half their distance).
+/// Any resize waits [`ShadowAtlasConfig::resize_cooldown_s`] after the last one.
 pub fn pick_tile_size(
-    distance_m: f32,
+    input: TierInput,
     priority: f32,
     current: Option<u16>,
     since_resize_s: f32,
     cfg: &ShadowAtlasConfig,
 ) -> u16 {
+    if cfg.screen_tiers {
+        let boost = if priority > 1.5 { 2.0 } else { 1.0 };
+        let desired = input.screen_radius_px.max(0.0) * cfg.texels_per_pixel.max(0.0) * boost;
+        let max_tile = cfg.max_tile();
+        let target = screen_tier(desired, max_tile);
+        let Some(cur) = current else {
+            return target;
+        };
+        if since_resize_s < cfg.resize_cooldown_s || target == cur {
+            return cur;
+        }
+        if target > cur {
+            return target;
+        }
+        return screen_tier(desired * cfg.tier_hysteresis.max(1.0), max_tile).min(cur);
+    }
+    let distance_m = input.distance_m;
     let eff_d = if priority > 1.5 {
         distance_m * 0.5
     } else {
@@ -154,6 +246,12 @@ pub struct AtlasStats {
     pub alloc_failures: u32,
     /// Cumulative successful lamp tier resizes.
     pub resizes: u32,
+    /// Cumulative tier upgrades that found no room (the lamp keeps its smaller tiles; F4).
+    pub upgrade_failures: u32,
+    /// Cumulative admissions granted a smaller tier than asked (the atlas was tight; F4).
+    pub step_downs: u32,
+    /// Tracked lamps per tile tier: `[128, 256, 512, 1024]`.
+    pub lamps_by_tier: [u32; 4],
 }
 
 #[derive(Clone, Debug)]
@@ -178,16 +276,17 @@ pub struct ShadowAtlasManager {
     lamps: BTreeMap<LampKey, LampEntry>,
     alloc_failures: u32,
     resizes: u32,
+    upgrade_failures: u32,
+    step_downs: u32,
     static_free_gen: u64,
 }
 
 impl ShadowAtlasManager {
     /// Creates a new manager with static and live buddy atlases sized from `config`.
     pub fn new(config: ShadowAtlasConfig) -> Self {
-        let static_atlas =
-            BuddyAtlas::new(config.clamped_static_size(), TILE_TIER_128, TILE_TIER_512)
-                .with_reserve_texels(handover_reserve_texels(&config));
-        let live_atlas = BuddyAtlas::new(config.clamped_live_size(), TILE_TIER_128, TILE_TIER_512);
+        let static_atlas = BuddyAtlas::new(config.clamped_static_size(), TILE_MIN, TILE_MAX.min(config.clamped_static_size()))
+            .with_reserve_texels(handover_reserve_texels(&config));
+        let live_atlas = BuddyAtlas::new(config.clamped_live_size(), TILE_MIN, TILE_MAX.min(config.clamped_live_size()));
         Self {
             config,
             static_atlas,
@@ -195,6 +294,8 @@ impl ShadowAtlasManager {
             lamps: BTreeMap::new(),
             alloc_failures: 0,
             resizes: 0,
+            upgrade_failures: 0,
+            step_downs: 0,
             static_free_gen: 0,
         }
     }
@@ -218,9 +319,9 @@ impl ShadowAtlasManager {
             || new_live != self.live_atlas.atlas_size();
         self.config = config;
         if resized {
-            self.static_atlas = BuddyAtlas::new(new_static, TILE_TIER_128, TILE_TIER_512)
+            self.static_atlas = BuddyAtlas::new(new_static, TILE_MIN, TILE_MAX.min(new_static))
                 .with_reserve_texels(handover_reserve_texels(&self.config));
-            self.live_atlas = BuddyAtlas::new(new_live, TILE_TIER_128, TILE_TIER_512);
+            self.live_atlas = BuddyAtlas::new(new_live, TILE_MIN, TILE_MAX.min(new_live));
             self.lamps.clear();
             self.static_free_gen = self.static_free_gen.wrapping_add(1);
             true
@@ -266,6 +367,7 @@ impl ShadowAtlasManager {
                         handover,
                     },
                 );
+                self.note_grant(desired_tile, tier);
                 return Some(tier);
             }
         }
@@ -296,6 +398,7 @@ impl ShadowAtlasManager {
                         handover: false,
                     },
                 );
+                self.note_grant(desired_tile, tier);
                 return Some(tier);
             }
         }
@@ -345,11 +448,30 @@ impl ShadowAtlasManager {
                         handover,
                     },
                 );
+                self.note_grant(desired_tile, tier);
                 return Some(tier);
             }
         }
         self.alloc_failures = self.alloc_failures.saturating_add(1);
         None
+    }
+
+    /// Counts an admission granted under its wanted tier (the atlas was tight).
+    fn note_grant(&mut self, desired_tile: u16, granted: u16) {
+        if granted < desired_tile.min(TILE_TIER_1024) {
+            self.step_downs = self.step_downs.saturating_add(1);
+        }
+    }
+
+    /// Counts a failed resize (all allocation failures; upgrades also on their own).
+    fn note_resize_failure(&mut self, key: LampKey, new_tier: u16, now_s: f32) {
+        if let Some(entry) = self.lamps.get_mut(&key) {
+            entry.last_resize_s = now_s;
+            if new_tier > entry.tile_size {
+                self.upgrade_failures = self.upgrade_failures.saturating_add(1);
+            }
+        }
+        self.alloc_failures = self.alloc_failures.saturating_add(1);
     }
 
     /// Frees every static and live tile owned by `key` and stops tracking it.
@@ -425,18 +547,19 @@ impl ShadowAtlasManager {
     /// Evaluates [`pick_tile_size`] for `key` and resizes its existing faces if the tier changed.
     ///
     /// Allocates replacement tiles before freeing old ones so a full atlas leaves existing tiles
-    /// intact. Returns `Some((new_tile_size, allocated_mask))` on a successful resize.
+    /// intact (counted in [`AtlasStats::upgrade_failures`] when it was an upgrade). Returns
+    /// `Some((new_tile_size, allocated_mask))` on a successful resize.
     pub fn maybe_resize(
         &mut self,
         key: LampKey,
-        distance_m: f32,
+        input: TierInput,
         priority: f32,
         now_s: f32,
     ) -> Option<(u16, u8)> {
         let entry = self.lamps.get(&key)?;
         let since_resize_s = (now_s - entry.last_resize_s).max(0.0);
         let new_tier = pick_tile_size(
-            distance_m,
+            input,
             priority,
             Some(entry.tile_size),
             since_resize_s,
@@ -457,10 +580,7 @@ impl ShadowAtlasManager {
         if moving {
             let Some(new_live) = try_alloc_mask(&mut self.live_atlas, face_mask, new_tier, false)
             else {
-                if let Some(entry) = self.lamps.get_mut(&key) {
-                    entry.last_resize_s = now_s;
-                }
-                self.alloc_failures = self.alloc_failures.saturating_add(1);
+                self.note_resize_failure(key, new_tier, now_s);
                 return None;
             };
             let entry = self.lamps.get_mut(&key)?;
@@ -476,10 +596,7 @@ impl ShadowAtlasManager {
             let Some(new_static) =
                 try_alloc_mask(&mut self.static_atlas, face_mask, new_tier, handover)
             else {
-                if let Some(entry) = self.lamps.get_mut(&key) {
-                    entry.last_resize_s = now_s;
-                }
-                self.alloc_failures = self.alloc_failures.saturating_add(1);
+                self.note_resize_failure(key, new_tier, now_s);
                 return None;
             };
             let entry = self.lamps.get_mut(&key)?;
@@ -637,7 +754,15 @@ impl ShadowAtlasManager {
     /// Snapshot of current occupancy, tile counts, and failure/resize counters.
     pub fn stats(&self) -> AtlasStats {
         let mut empty_faces = 0u32;
+        let mut lamps_by_tier = [0u32; 4];
         for entry in self.lamps.values() {
+            let tier = match entry.tile_size {
+                TILE_TIER_1024.. => 3,
+                TILE_TIER_512.. => 2,
+                TILE_TIER_256.. => 1,
+                _ => 0,
+            };
+            lamps_by_tier[tier] += 1;
             for face in 0..FACES {
                 if entry.static_rects[face].is_none() && entry.live_rects[face].is_none() {
                     empty_faces += 1;
@@ -655,6 +780,9 @@ impl ShadowAtlasManager {
             live_total_texels: self.live_atlas.total_texels(),
             alloc_failures: self.alloc_failures,
             resizes: self.resizes,
+            upgrade_failures: self.upgrade_failures,
+            step_downs: self.step_downs,
+            lamps_by_tier,
         }
     }
 }
@@ -664,7 +792,9 @@ fn handover_reserve_texels(config: &ShadowAtlasConfig) -> u64 {
 }
 
 fn step_down_tiers(desired_tile: u16) -> &'static [u16] {
-    if desired_tile >= TILE_TIER_512 {
+    if desired_tile >= TILE_TIER_1024 {
+        &[TILE_TIER_1024, TILE_TIER_512, TILE_TIER_256, TILE_TIER_128]
+    } else if desired_tile >= TILE_TIER_512 {
         &[TILE_TIER_512, TILE_TIER_256, TILE_TIER_128]
     } else if desired_tile >= TILE_TIER_256 {
         &[TILE_TIER_256, TILE_TIER_128]

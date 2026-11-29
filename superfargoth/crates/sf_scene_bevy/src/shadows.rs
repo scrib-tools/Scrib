@@ -12,6 +12,9 @@
 //! The diff runs over the resident tables (`SpaceState::tables`) rather than
 //! inside `SceneHook::upload`/`release`, so the residency code stays as it is
 //! and every path that commits or drops a cell is covered by one comparison.
+//! The same diff keeps `sf_world_bevy::BatchedStaticCasters` (each resident cell's shadow-casting
+//! instance spheres) current, so the cache counts a batch only on the lamp faces its instances
+//! meet (shadow fix F4, BG-75); the batch entities carry `IndexedCasterBatch`.
 //! Origin shifts send nothing: the cache removes them from its lamps' positions and the
 //! shift rewrite places the same statics again. Without `sf_world_bevy::StaticCastersPlugin`
 //! (no `Messages<StaticCastersChanged>`) this is a no-op.
@@ -24,8 +27,9 @@ use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use bevy_math::{IVec3, Vec3};
 use sf_coords::WorldPos;
-use sf_scene::Aabb;
-use sf_world_bevy::StaticCastersChanged;
+use bevy_math::Vec4;
+use sf_scene::{Aabb, InstanceFlags, StaticCellTableView};
+use sf_world_bevy::{BatchedStaticCasters, CasterCell, StaticCastersChanged};
 use sf_world::WorldspaceId;
 use sf_world_bevy::WorldOrigin;
 
@@ -71,6 +75,16 @@ fn diff_cells<K: Clone + Eq + Hash>(
     changed
 }
 
+/// A cell's shadow-casting instances as `sf_world_bevy::BatchedStaticCasters` lists them.
+pub fn caster_cell(view: &StaticCellTableView<'_>) -> CasterCell {
+    let spheres = view
+        .instances()
+        .filter(|i| i.flags.contains(InstanceFlags::CASTS_SHADOW))
+        .map(|i| Vec4::new(i.sphere.center.x, i.sphere.center.y, i.sphere.center.z, i.sphere.radius))
+        .collect();
+    CasterCell::new(view.origin_cell(), spheres)
+}
+
 /// The message around `bounds`, placed in the frame of `frame` (the origin's cell).
 pub fn casters_changed(bounds: CellBounds, frame: IVec3) -> StaticCastersChanged {
     let offset = sf_scene::cell_offset(bounds.origin_cell, WorldPos::new(frame, Vec3::ZERO));
@@ -88,7 +102,7 @@ pub fn report_shadow_casters(
     origin: Option<Res<WorldOrigin>>,
     mut promotions: MessageReader<PromotePlacement>,
     mut reported: ResMut<ReportedCells>,
-    out: Option<ResMut<Messages<StaticCastersChanged>>>,
+    (out, mut index): (Option<ResMut<Messages<StaticCastersChanged>>>, Option<ResMut<BatchedStaticCasters>>),
 ) {
     let Some(mut out) = out else {
         promotions.clear();
@@ -102,7 +116,19 @@ pub fn report_shadow_casters(
             ((ws.clone(), *cell), bounds)
         })
     });
-    for ((ws, _), b) in diff_cells(&mut reported.0, resident) {
+    for ((ws, cell), b) in diff_cells(&mut reported.0, resident) {
+        if let Some(index) = index.as_deref_mut() {
+            let view = reported.0.contains_key(&(ws.clone(), cell)).then(|| {
+                let handle = spaces.0.get(&ws).and_then(|s| s.tables.get(&cell));
+                handle.and_then(|h| tables.get(h)).and_then(|a| a.view().ok()).map(|v| caster_cell(&v))
+            });
+            match view.flatten() {
+                Some(listed) => index.insert(ws.clone(), cell, listed),
+                None => {
+                    index.remove(&ws, cell);
+                }
+            }
+        }
         if shown(&ws) {
             out.write(casters_changed(b, frame));
         }

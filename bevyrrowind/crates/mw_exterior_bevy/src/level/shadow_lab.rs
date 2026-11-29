@@ -8,6 +8,12 @@
 //! placed street light to the other end of its 2 m track at a walking pace and puts it down, `I`
 //! sways it slowly in place (an unmarked carry under the old 1 mm-per-frame still test); one line
 //! says which. That scene's A/B switches `shadow.lamp.cache.settle_handover`.
+//!
+//! The cage corner (shadow fix F4, scene `level-shadow-lab-cage`, SH-38): a second placed street
+//! light behind a bar lattice 0.9 m in front of a wall, the camera about 2 m away, so the bars'
+//! shadows on the wall show the lamp shadow's resolution and filter. That scene's A/B switches
+//! `shadow.lamp.atlas.screen_tiers` (screen-size tiers up to 1024 with a world-size kernel, or the
+//! old distance tiers up to 512 with one texel radius).
 
 use bevy::prelude::*;
 use mw_assets::lights::CarriedLight;
@@ -76,8 +82,11 @@ fn move_lantern(
     mut roots: Query<(Entity, &mut Transform), With<CarriedLight>>,
     mut line: Query<&mut Text, With<LanternLine>>,
 ) {
-    if lantern.root.is_none() {
-        lantern.root = roots.iter().next().map(|(e, t)| (e, t.translation));
+    // The lantern corner's light, not the cage corner's (F4, 20 m further south): the placed
+    // light with the smallest z, picked again while the lantern is idle (both spawn late).
+    let idle = lantern.sway_s.is_none() && lantern.to_m.abs() < f32::EPSILON && lantern.at_m.abs() < f32::EPSILON;
+    if lantern.root.is_none() || idle {
+        lantern.root = roots.iter().min_by(|a, b| a.1.translation.z.total_cmp(&b.1.translation.z)).map(|(e, t)| (e, t.translation));
     }
     let Some((root, home)) = lantern.root else { return };
     if let Some(input) = input {
@@ -224,6 +233,49 @@ mod tests {
         app.world_mut().write_message(SetTunable::new("shadow.lamp.cache.settle_handover", "false", SetBy::Console));
         app.update();
         assert!(!handover(&app), "arm B: the old fade from 0");
+    }
+
+    /// SH-38 is reachable (F4): the cage corner (a wall, a bar lattice, a second placed light, its
+    /// camera), the scene that opens it at night with the screen-tier A/B, and that tunable
+    /// reaching the lamp atlas live.
+    #[test]
+    fn the_cage_corner_and_its_scene_switch_the_screen_tiers_live() {
+        let level = level();
+        assert_eq!(level.placed.iter().filter(|p| p.id == "light_de_streetlight_01").count(), 2, "lantern and cage lights");
+        for name in ["cage-wall", "cage-bar-v-0", "cage-bar-v-12", "cage-bar-h-6"] {
+            assert!(level.objects.iter().any(|o| o.name.as_deref() == Some(name)), "{name}");
+        }
+        assert!(level.cameras.iter().any(|c| c.name == "cage"), "camera cage");
+
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-cage\"").expect("scene level-shadow-lab-cage");
+        let entry = &registry[start..start + registry[start..].find("
+        ),").expect("entry end")];
+        for needle in ["level: \"shadow-lab\"", "camera: \"cage\"", "hour: 22.0", "\"--weather\", \"clear\"", "set: \"shadow.lamp.atlas.screen_tiers\"", "SH-38"] {
+            assert!(entry.contains(needle), "level-shadow-lab-cage lacks {needle}");
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin, sf_sky_bevy::PointShadowPlugin));
+        app.update();
+        let tiers = |app: &App| app.world().resource::<sf_sky_bevy::LampShadowAtlas>().config.screen_tiers;
+        assert!(tiers(&app), "arm A: screen tiers");
+        app.world_mut().write_message(SetTunable::new("shadow.lamp.atlas.screen_tiers", "false", SetBy::Console));
+        app.update();
+        assert!(!tiers(&app), "arm B: the old distance tiers");
+    }
+
+    /// The lantern mover takes the lantern corner's light (the smaller z), not the cage's.
+    #[test]
+    fn the_lantern_keys_move_the_lantern_corner_light_only() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>();
+        add(&mut app);
+        let cage = app.world_mut().spawn((Transform::from_xyz(0.6, 2.9, 39.0), CarriedLight(Entity::PLACEHOLDER))).id();
+        let lantern = app.world_mut().spawn((Transform::from_xyz(-1.0, 2.7, 20.0), CarriedLight(Entity::PLACEHOLDER))).id();
+        app.update();
+        assert_eq!(app.world().resource::<Lantern>().root.map(|r| r.0), Some(lantern));
+        assert_ne!(app.world().resource::<Lantern>().root.map(|r| r.0), Some(cage));
     }
 
     /// `B` carries the lantern's model root 2 m east at a walk and puts it down (and back), `I`

@@ -8,6 +8,14 @@ use sf_tunables::{
 const STATIC_MIN_PX: u16 = 1024; // tunables: const (layout: valid power-of-two static atlas minimum)
 const STATIC_MAX_PX: u16 = 8192; // tunables: const (layout: valid power-of-two static atlas maximum)
 
+/// Tile tier bounds (the buddy allocator's smallest and largest blocks) and the pre-F4 ceiling.
+pub(crate) const TILE_MIN: u16 = 128; // tunables: const (layout: smallest atlas tile tier)
+pub(crate) const TILE_MAX: u16 = 1024; // tunables: const (layout: largest atlas tile tier)
+const TILE_512: u16 = 512; // tunables: const (layout: the pre-F4 largest tier)
+
+/// The largest PCF radius the GPU tile record encodes (4 bits in 0.25-texel steps).
+pub const MAX_PCF_RADIUS_TEXELS: f32 = 3.75; // tunables: const (format: 4-bit field of the GPU tile record)
+
 /// Valid power-of-two bounds for the live shadow atlas texture.
 const LIVE_MIN_PX: u16 = 512; // tunables: const (layout: valid power-of-two live atlas minimum)
 const LIVE_MAX_PX: u16 = 4096; // tunables: const (layout: valid power-of-two live atlas maximum)
@@ -58,25 +66,59 @@ pub const GUARD_TEXELS: Def<f32> = def!(float "shadow.lamp.atlas.guard_texels" =
     .help("Guard-band texels padded on each edge of an atlas tile so PCF does not bleed across tiles")
     .group(Group::Shadows);
 
-/// `shadow.lamp.atlas.tier_512_m`: distance threshold for the 512 px shadow tile tier.
+/// `shadow.lamp.atlas.screen_tiers`: tile tier from the lamp's projected screen size (shadow fix F4).
+pub const SCREEN_TIERS: Def<bool> = def!(bool "shadow.lamp.atlas.screen_tiers" = true)
+    .help("Size each lamp's shadow tiles from its range sphere's projected screen size, up to max_tile_px, with a world-size PCF kernel (off: the old eye-distance tiers up to 512 px and one texel radius on every tier)")
+    .source(Source::Industry(
+        "UE: shadow map resolution from the caster's screen size (ULightComponent::ShadowResolutionScale docs); HDRP scales a light's shadow resolution by the screen area it covers (Shadows-in-HDRP); Godot sizes a light's atlas slot by its screen coverage (light_storage.cpp shadow_atlas_update_light)",
+    ))
+    .group(Group::Shadows);
+
+/// `shadow.lamp.atlas.texels_per_pixel`: tile texels per pixel of the lamp's projected screen radius.
+pub const TEXELS_PER_PIXEL: Def<f32> = def!(float "shadow.lamp.atlas.texels_per_pixel" = 1.273_24)
+    .range(0.25, 4.0)
+    .unit(Unit::Ratio)
+    .help("Wanted tile size per pixel of a lamp's projected range-sphere radius (rounded to the nearest power-of-two tier)")
+    .source(Source::Industry("UE r.Shadow.TexelsPerPixel default 1.27324 (shadow texels per subject pixel)"))
+    .group(Group::Shadows);
+
+/// `shadow.lamp.atlas.max_tile_px`: largest lamp shadow tile tier (screen-dominant lamps).
+pub const MAX_TILE_PX: Def<u32> = def!(count "shadow.lamp.atlas.max_tile_px" = 1024)
+    .range(128, 1024)
+    .unit(Unit::Pixels)
+    .help("Largest shadow atlas tile a lamp face may get (screen-dominant lamps; snapped down to a power of two)")
+    .source(Source::Industry("UE r.Shadow.MaxResolution default 2048 (BaseScalability 512 Low .. 4096 Cine); a 1024 face is 1/64 of an 8192 atlas"))
+    .group(Group::Shadows);
+
+/// `shadow.lamp.atlas.pcf_ref_tile_px`: the tile size at which `soft_pcf_radius` holds; other
+/// tiles scale it by their size, so the penumbra keeps its world size across tiers.
+pub const PCF_REF_TILE_PX: Def<u32> = def!(count "shadow.lamp.atlas.pcf_ref_tile_px" = 512)
+    .range(128, 1024)
+    .unit(Unit::Pixels)
+    .help("Tile size at which soft_pcf_radius is in texels; other tiles scale the radius by their size so the penumbra keeps its world size (screen_tiers off: one radius on every tier)")
+    .source(Source::Industry("MJP shadow-maps: a fixed world-size kernel across cascades hides seams and tier pops"))
+    .group(Group::Shadows);
+
+/// `shadow.lamp.atlas.tier_512_m`: distance threshold for the 512 px tier (`SCREEN_TIERS` off).
 pub const TIER_512_M: Def<f32> = def!(float "shadow.lamp.atlas.tier_512_m" = 10.0)
     .range(1.0, 100.0)
     .unit(Unit::Meters)
     .help("Effective viewer distance within which a lamp requests 512 px shadow atlas tiles")
     .group(Group::Shadows);
 
-/// `shadow.lamp.atlas.tier_256_m`: distance threshold for the 256 px shadow tile tier.
+/// `shadow.lamp.atlas.tier_256_m`: distance threshold for the 256 px tier (`SCREEN_TIERS` off).
 pub const TIER_256_M: Def<f32> = def!(float "shadow.lamp.atlas.tier_256_m" = 24.0)
     .range(2.0, 200.0)
     .unit(Unit::Meters)
     .help("Effective viewer distance within which a lamp requests 256 px shadow atlas tiles (128 px beyond)")
     .group(Group::Shadows);
 
-/// `shadow.lamp.atlas.tier_hysteresis`: downgrade multiplier preventing tier oscillation.
+/// `shadow.lamp.atlas.tier_hysteresis`: downgrade ratio preventing tier oscillation (screen size
+/// under `SCREEN_TIERS`, eye distance otherwise).
 pub const TIER_HYSTERESIS: Def<f32> = def!(float "shadow.lamp.atlas.tier_hysteresis" = 1.5)
     .range(1.0, 3.0)
     .unit(Unit::Ratio)
-    .help("Distance multiplier applied before downgrading a lamp's shadow atlas tile resolution tier")
+    .help("Ratio a lamp's screen size (or, screen_tiers off, its distance) must pass beyond a tier's bound before its tile tier drops")
     .group(Group::Shadows);
 
 /// `shadow.lamp.atlas.resize_cooldown_s`: minimum seconds between tier resizes for a lamp.
@@ -100,11 +142,13 @@ pub const HANDOVER_SPARES: Def<u32> = def!(count "shadow.lamp.atlas.handover_spa
     .help("Spare 256 px lamp budgets reserved in the static atlas for simultaneous handover crossfades")
     .group(Group::Shadows);
 
-/// `shadow.lamp.atlas.soft_pcf_radius`: 4-tap rotated PCF filter radius in tile texels (`0` = 1-tap 2x2 HW PCF).
+/// `shadow.lamp.atlas.soft_pcf_radius`: 4-tap rotated PCF filter radius in texels of a
+/// `pcf_ref_tile_px` tile (`0` = 1-tap 2x2 HW PCF); the radius per tile is capped at
+/// [`MAX_PCF_RADIUS_TEXELS`].
 pub const SOFT_PCF_RADIUS: Def<f32> = def!(float "shadow.lamp.atlas.soft_pcf_radius" = 1.0)
     .range(0.0, 1.75)
     .unit(Unit::Texels)
-    .help("Rotated 4-tap PCF filter radius in tile texels for 2D shadow atlas tiles (0 = crisp 1-tap 2x2 hardware PCF)")
+    .help("Rotated 4-tap PCF filter radius in texels of a pcf_ref_tile_px tile (scaled per tier under screen_tiers; 0 = crisp 1-tap 2x2 hardware PCF)")
     .source(Source::Industry("UE/Frostbite/Doom 2016: 4-tap IGN-rotated PCF inside tile guard band, resolved by TAA/DLSS"))
     .group(Group::Shadows);
 
@@ -121,6 +165,10 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &STATIC_SIZE_PX,
     &LIVE_SIZE_PX,
     &GUARD_TEXELS,
+    &SCREEN_TIERS,
+    &TEXELS_PER_PIXEL,
+    &MAX_TILE_PX,
+    &PCF_REF_TILE_PX,
     &TIER_512_M,
     &TIER_256_M,
     &TIER_HYSTERESIS,
@@ -140,6 +188,14 @@ pub struct ShadowAtlasConfig {
     pub live_size_px: u32,
     /// Guard-band texels padded on every edge of an atlas tile.
     pub guard_texels: f32,
+    /// Tiers from projected screen size (else from eye distance, the pre-F4 rule).
+    pub screen_tiers: bool,
+    /// Wanted tile texels per pixel of the lamp's projected radius.
+    pub texels_per_pixel: f32,
+    /// Largest tile tier in pixels (snapped down to a power of two in `[128, 1024]`).
+    pub max_tile_px: u32,
+    /// Tile size at which `soft_pcf_radius` holds (others scale it, `screen_tiers` only).
+    pub pcf_ref_tile_px: u32,
     /// Effective distance threshold (metres) for the 512 px tile tier.
     pub tier_512_m: f32,
     /// Effective distance threshold (metres) for the 256 px tile tier.
@@ -165,6 +221,10 @@ impl Default for ShadowAtlasConfig {
             static_size_px: STATIC_SIZE_PX.default_value(),
             live_size_px: LIVE_SIZE_PX.default_value(),
             guard_texels: GUARD_TEXELS.default_value(),
+            screen_tiers: SCREEN_TIERS.default_value(),
+            texels_per_pixel: TEXELS_PER_PIXEL.default_value(),
+            max_tile_px: MAX_TILE_PX.default_value(),
+            pcf_ref_tile_px: PCF_REF_TILE_PX.default_value(),
             tier_512_m: TIER_512_M.default_value(),
             tier_256_m: TIER_256_M.default_value(),
             tier_hysteresis: TIER_HYSTERESIS.default_value(),
@@ -184,6 +244,10 @@ impl ShadowAtlasConfig {
             static_size_px: t.read(t.id_of(&STATIC_SIZE_PX)?),
             live_size_px: t.read(t.id_of(&LIVE_SIZE_PX)?),
             guard_texels: t.read(t.id_of(&GUARD_TEXELS)?),
+            screen_tiers: t.read(t.id_of(&SCREEN_TIERS)?),
+            texels_per_pixel: t.read(t.id_of(&TEXELS_PER_PIXEL)?),
+            max_tile_px: t.read(t.id_of(&MAX_TILE_PX)?),
+            pcf_ref_tile_px: t.read(t.id_of(&PCF_REF_TILE_PX)?),
             tier_512_m: t.read(t.id_of(&TIER_512_M)?),
             tier_256_m: t.read(t.id_of(&TIER_256_M)?),
             tier_hysteresis: t.read(t.id_of(&TIER_HYSTERESIS)?),
@@ -198,6 +262,30 @@ impl ShadowAtlasConfig {
     /// Static atlas size snapped to the nearest valid power of two in `[1024, 8192]`.
     pub fn clamped_static_size(&self) -> u16 {
         snap_pow2(self.static_size_px, STATIC_MIN_PX, STATIC_MAX_PX)
+    }
+
+    /// The largest tile tier: `max_tile_px` snapped down to a power of two in `[128, 1024]`
+    /// (`512` with `screen_tiers` off, the pre-F4 ceiling).
+    pub fn max_tile(&self) -> u16 {
+        if !self.screen_tiers {
+            return TILE_512;
+        }
+        let v = self.max_tile_px.clamp(u32::from(TILE_MIN), u32::from(TILE_MAX));
+        let pow = 1u32 << v.ilog2();
+        u16::try_from(pow).unwrap_or(TILE_MAX)
+    }
+
+    /// The 4-tap PCF radius in texels of a `tile_px` tile: `soft_pcf_radius` scaled by
+    /// `tile_px / pcf_ref_tile_px` under `screen_tiers` (a world-size penumbra), else as is;
+    /// capped at [`MAX_PCF_RADIUS_TEXELS`] (what the GPU tile record holds).
+    #[allow(clippy::cast_precision_loss)]
+    pub fn pcf_radius_texels(&self, tile_px: u16) -> f32 {
+        let r = if self.screen_tiers && self.pcf_ref_tile_px > 0 {
+            self.soft_pcf_radius * f32::from(tile_px) / self.pcf_ref_tile_px as f32
+        } else {
+            self.soft_pcf_radius
+        };
+        r.clamp(0.0, MAX_PCF_RADIUS_TEXELS)
     }
 
     /// Live atlas size snapped to the nearest valid power of two in `[512, 4096]`.

@@ -70,12 +70,15 @@ use sf_sky::lamp_cache::{
     LampKey, LampTier, MoverInput, TileLayout, TileMask,
 };
 use sf_sky::shadow_atlas::{
-    guard_band_fov_y, pick_tile_size, ShadowAtlasManager,
+    guard_band_fov_y, pick_tile_size, projected_radius_px, sphere_faces, ShadowAtlasManager, TierInput,
 };
 use sf_tunables_bevy::TunablesAppExt;
 use bevy_transform::TransformSystems;
 use sf_world_bevy::big_space::prelude::Grid;
-use sf_world_bevy::{NotLampShadowCaster, StaticCastersChanged, StaticCastersReport};
+use sf_world_bevy::{
+    BatchedStaticCasters, IndexedCasterBatch, NotLampShadowCaster, StaticCastersChanged, StaticCastersReport,
+    WorldOrigin,
+};
 
 use crate::shadow_atlas::{
     publish_atlas_gauges, LampShadowAtlas, LampShadowAtlasReports, LampShadowAtlasStats,
@@ -98,6 +101,42 @@ const ATLAS_MIN_CAPTURES_PER_FRAME: u32 = 6; // tunables: const (capacity: atlas
 const ATLAS_MOVING_TILE_PX: u16 = 512; // tunables: const (layout: hero torch live tile size)
 /// All six faces have a store slot in the policy's in-memory pool when the 2D atlas owns VRAM.
 const ATLAS_POLICY_STORE_FACES: u32 = 6; // tunables: const (layout: 6 faces per cube in policy pool)
+/// A camera's height when it has no render target yet (headless, first frame).
+const FALLBACK_VIEWPORT_H_PX: f32 = 1080.0; // tunables: const (fixture: viewport of a camera without a target)
+/// Seconds between `debug` lines on failed tier upgrades and step-downs (F4).
+const ATLAS_FAILURE_LOG_S: f32 = 1.0; // tunables: const (fixture: diagnostic log rate)
+
+/// An active viewer as the atlas tiers see it (shadow fix F4).
+#[derive(Clone, Copy, Debug)]
+struct Viewer {
+    eye: Vec3A,
+    /// Viewport height, pixels.
+    height_px: f32,
+    /// `cot(fov_y / 2)`, its projection's `clip_from_view[1][1]`.
+    cot_half_fov_y: f32,
+}
+
+impl Viewer {
+    fn new(camera: &Camera, at: &GlobalTransform) -> Self {
+        #[allow(clippy::cast_precision_loss)]
+        let h = camera.physical_viewport_size().map_or(FALLBACK_VIEWPORT_H_PX, |s| s.y.max(1) as f32);
+        let cot = camera.clip_from_view().y_axis.y;
+        let cot = if cot.is_finite() && cot > 0.0 { cot } else { 1.0 };
+        Self { eye: at.translation_vec3a(), height_px: h, cot_half_fov_y: cot }
+    }
+}
+
+/// A lamp of `reach` at `pos` as its tier sees it: the nearest viewer's distance and the largest
+/// projected radius over viewers (F4: tiles sized by screen size, UE / HDRP / Godot).
+fn tier_input(viewers: &[Viewer], pos: Vec3A, reach: f32) -> TierInput {
+    viewers.iter().fold(TierInput { distance_m: f32::INFINITY, screen_radius_px: 0.0 }, |acc, v| {
+        let d = (v.eye - pos).length();
+        TierInput {
+            distance_m: acc.distance_m.min(d),
+            screen_radius_px: acc.screen_radius_px.max(projected_radius_px(reach, d, v.height_px, v.cot_half_fov_y)),
+        }
+    })
+}
 
 /// The cache's switch and policy values, bound to the `shadow.lamp.cache.*` tunables.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -203,6 +242,9 @@ struct Caster {
     baked: u8,
     /// A GPU instance batch: no transform of its own to watch.
     batch: bool,
+    /// A batch whose instances are listed in [`BatchedStaticCasters`]: its faces are the ones
+    /// they meet, not all six (F4).
+    indexed: bool,
     no_cpu_culling: bool,
 }
 
@@ -222,6 +264,8 @@ struct Lamp {
     pos: Vec3A,
     reach: f32,
     frusta: CubemapFrusta,
+    /// `tan` of half the frusta's (guard-widened) field of view.
+    face_tan: f32,
     layers: RenderLayers,
     casters: EntityHashMap<Caster>,
     /// Where it was admitted (its captures' viewpoint), moved along with every floating-origin
@@ -446,6 +490,10 @@ struct LampCacheState {
     scans: u64,
     /// Last elapsed second a `debug` mover-breakdown line was logged (Slice A0 audit).
     last_mover_log_s: f32,
+    /// Last elapsed second the atlas's failed upgrades and step-downs were looked at for the
+    /// `debug` log, and the counts then (F4).
+    last_failure_log_s: f32,
+    logged_failures: (u32, u32),
     /// Monotonic plan counter for moving atlas lamps.
     moving_plan: u64,
     /// Static atlas generation at which a non-handover (or handover) admission failed,
@@ -466,18 +514,38 @@ type CasterData<'a> = (
 );
 type IsCaster = (With<Mesh3d>, Without<NotShadowCaster>, Without<NotLampShadowCaster>, Without<PointLight>);
 type IsBatch = (With<GpuBatchedMesh3d>, Without<Mesh3d>, Without<NotShadowCaster>, Without<NotLampShadowCaster>, Without<NoCpuCulling>);
+type BatchData<'a> = (Entity, Ref<'a, InheritedVisibility>, Option<&'a RenderLayers>, Has<IndexedCasterBatch>);
 type CasterChanged = Or<(Changed<GlobalTransform>, Changed<Aabb>, Changed<InheritedVisibility>, Changed<RenderLayers>)>;
 
 /// The world's shadow casters, as the lamp cache sees them.
 #[derive(SystemParam)]
 struct Casters<'w, 's> {
     meshes: Query<'w, 's, CasterData<'static>, IsCaster>,
-    batches: Query<'w, 's, (Entity, Ref<'static, InheritedVisibility>, Option<&'static RenderLayers>), IsBatch>,
+    batches: Query<'w, 's, BatchData<'static>, IsBatch>,
     parents: Query<'w, 's, &'static ChildOf>,
     marks: Query<'w, 's, &'static LampShadowMobility>,
+    index: Option<Res<'w, BatchedStaticCasters>>,
+    origin: Option<Res<'w, WorldOrigin>>,
 }
 
 impl Casters<'_, '_> {
+    /// The faces of `lamp` an [`IndexedCasterBatch`] instance meets (shadow fix F4, BG-75):
+    /// the listed instance spheres of the rendered worldspace within its reach, each tested
+    /// against its six face frusta. Every face without the index (the old six-face count).
+    fn indexed_faces(&self, lamp: &Lamp) -> u8 {
+        let Some(index) = self.index.as_deref() else { return ALL_FACES };
+        let (worldspace, frame) = self.origin.as_deref().map_or((None, IVec3::ZERO), |o| (o.worldspace.as_ref(), o.cell));
+        let pos = Vec3::from(lamp.pos);
+        let mut faces = 0u8;
+        for (center, radius) in index.spheres_near(worldspace, frame, pos, lamp.reach) {
+            faces |= sphere_faces(center - pos, radius, lamp.reach, lamp.face_tan);
+            if faces == ALL_FACES {
+                break;
+            }
+        }
+        faces
+    }
+
     /// How `entity` moves: its own or its nearest ancestor's mark, else by its mesh.
     fn mobility(&self, entity: Entity, skinned: bool, morphed: bool, no_cpu_culling: bool) -> CasterMobility {
         if no_cpu_culling {
@@ -530,11 +598,13 @@ impl Casters<'_, '_> {
             last_move_s,
             baked: 0,
             batch: false,
+            indexed: false,
             no_cpu_culling: no_cpu,
         })
     }
 
-    /// Every caster of `lamp` (a full scan): meshes, then GPU instance batches (static, every face).
+    /// Every caster of `lamp` (a full scan): meshes, then GPU instance batches (static; on the
+    /// faces their listed instances meet, every face for an unlisted batch).
     fn scan(&self, lamp: &Lamp, now_s: f32, config: &LampCacheConfig) -> EntityHashMap<Caster> {
         let mut out = EntityHashMap::default();
         let sphere = Sphere { center: lamp.pos, radius: lamp.reach };
@@ -550,26 +620,29 @@ impl Casters<'_, '_> {
                 out.insert(entity, c);
             }
         }
-        for (entity, shown, layers) in &self.batches {
+        let mut indexed = None;
+        for (entity, shown, layers, listed) in &self.batches {
             if shown.get() && lamp.layers.intersects(layers.unwrap_or_default()) {
-                out.insert(entity, batch_caster(lamp.pos));
+                let faces = if listed { *indexed.get_or_insert_with(|| self.indexed_faces(lamp)) } else { ALL_FACES };
+                out.insert(entity, batch_caster(lamp.pos, faces, listed));
             }
         }
         out
     }
 }
 
-fn batch_caster(lamp: Vec3A) -> Caster {
+fn batch_caster(lamp: Vec3A, faces: u8, indexed: bool) -> Caster {
     Caster {
         rel: Affine3A::IDENTITY,
         aabb: None,
-        faces: ALL_FACES,
+        faces,
         center: lamp,
         mobility: CasterMobility::Static,
         class: CasterClass::Static,
         last_move_s: f32::NEG_INFINITY,
         baked: 0,
         batch: true,
+        indexed,
         no_cpu_culling: true,
     }
 }
@@ -620,7 +693,7 @@ pub(crate) fn add(app: &mut App) {
     bind(app, &policy::STATIC_TIER_SLOTS, |c, v| c.config.static_tier_slots = v);
     bind(app, &policy::ANIMATED_CASTERS_MOVE, |c, v| c.config.animated_casters_move = v);
     bind(app, &policy::SETTLE_HANDOVER, |c, v| c.config.settle_handover = v);
-    app.add_message::<StaticCastersChanged>();
+    app.add_message::<StaticCastersChanged>().init_resource::<BatchedStaticCasters>();
     app.init_resource::<LampShadowCache>()
         .init_resource::<LampCacheState>()
         .init_resource::<LampCacheReports>()
@@ -743,10 +816,7 @@ fn admit_lamps(
         }
     }
 
-    let eyes: Vec<Vec3A> = cameras.iter().filter(|(c, _)| c.is_active).map(|(_, t)| t.translation_vec3a()).collect();
-    let dist_to_eye = |pos: Vec3A| {
-        eyes.iter().map(|eye| (*eye - pos).length()).fold(f32::INFINITY, f32::min).min(1e6)
-    };
+    let viewers: Vec<Viewer> = cameras.iter().filter(|(c, _)| c.is_active).map(|(c, t)| Viewer::new(c, t)).collect();
 
     // Configure policy & allocator for either Atlas or CW-4 mode.
     let (max, policy_cfg) = if let Some(acfg) = atlas_cfg {
@@ -830,7 +900,7 @@ fn admit_lamps(
     let mut stock_drawn = EntityHashSet::default();
     // Still slot holders not cached yet, with the score the budget ranked them by.
     let mut pending: Vec<(f32, Entity)> = Vec::new();
-    for (entity, mut light, at, prio, light_layers, _, carried, slot, _) in &mut lamps {
+    for (entity, mut light, at, _, light_layers, _, carried, slot, _) in &mut lamps {
         let held = slot.as_ref().is_some_and(|s| s.held);
         // A held carried light is on the moving path from its first frame: out of the static
         // path at once below, and listed as moving so the branches after it keep it there.
@@ -861,11 +931,11 @@ fn admit_lamps(
                 let _ = cache.invalidate(lamp.key, Invalidation::Moved);
                 state.moving.insert(entity, MovingLamp { anchor: pos, still_since: now });
                 // Under 2D atlas, immediately promote a held moving lamp (carried torch) into the Live Atlas.
-                if held && let (Some(acfg), Some(mgr)) = (atlas_cfg, state.atlas.as_mut()) {
+                if held && let (Some(_), Some(mgr)) = (atlas_cfg, state.atlas.as_mut()) {
                     let key = LampKey(entity.to_bits());
-                    let desired = pick_tile_size(dist_to_eye(pos), prio.priority, None, f32::INFINITY, &acfg)
-                        .max(ATLAS_MOVING_TILE_PX.min(512));
-                    if let Some(tile_size) = mgr.admit_moving(key, desired, now) {
+                    // A moving lamp redraws all its faces every frame: one fixed tier (F4 keeps
+                    // the 1024 tier for still lamps).
+                    if let Some(tile_size) = mgr.admit_moving(key, ATLAS_MOVING_TILE_PX, now) {
                         if light.shadow_maps_enabled {
                             light.shadow_maps_enabled = false;
                         }
@@ -903,11 +973,9 @@ fn admit_lamps(
             release(&mut commands, entity, &mut light, slot.as_deref());
         } else if held && state.moving.contains_key(&entity) {
             // Still moving under 2D atlas: keep drawing in the Live Atlas.
-            if let (Some(acfg), Some(mgr)) = (atlas_cfg, state.atlas.as_mut()) {
+            if let (Some(_), Some(mgr)) = (atlas_cfg, state.atlas.as_mut()) {
                 let key = LampKey(entity.to_bits());
-                let desired = pick_tile_size(dist_to_eye(at.translation_vec3a()), prio.priority, None, f32::INFINITY, &acfg)
-                    .max(ATLAS_MOVING_TILE_PX.min(512));
-                if let Some(tile_size) = mgr.admit_moving(key, desired, now) {
+                if let Some(tile_size) = mgr.admit_moving(key, ATLAS_MOVING_TILE_PX, now) {
                     if light.shadow_maps_enabled {
                         light.shadow_maps_enabled = false;
                     }
@@ -960,7 +1028,7 @@ fn admit_lamps(
         }
         let reach = shadowed_reach(&light, reach);
         let (desired_tile, fov_y) = if let Some(acfg) = atlas_cfg {
-            let t = pick_tile_size(dist_to_eye(pos), prio.priority, None, f32::INFINITY, &acfg);
+            let t = pick_tile_size(tier_input(&viewers, pos, reach), prio.priority, None, f32::INFINITY, &acfg);
             (t, guard_band_fov_y(u32::from(t), acfg.guard_texels))
         } else {
             (0, core::f32::consts::FRAC_PI_2)
@@ -970,6 +1038,7 @@ fn admit_lamps(
             pos,
             reach,
             frusta: cube_frusta_fov(at, light.shadow_map_near_z, reach, fov_y),
+            face_tan: (fov_y * 0.5).tan(),
             layers: light_layers.cloned().unwrap_or_default(),
             casters: EntityHashMap::default(),
             anchor: pos,
@@ -1008,6 +1077,7 @@ fn admit_lamps(
                 lamp.tile_size = granted;
                 let new_fov = guard_band_fov_y(u32::from(granted), acfg.guard_texels);
                 lamp.frusta = cube_frusta_fov(at, light.shadow_map_near_z, reach, new_fov);
+                lamp.face_tan = (new_fov * 0.5).tan();
             }
         }
 
@@ -1239,9 +1309,11 @@ fn track_lamps(
     // Camera frusta (SH-21b, CW-3b) and positions (mover distances & atlas tier selection).
     let mut frusta: Vec<Frustum> = Vec::new();
     let mut eyes: Vec<Vec3A> = Vec::new();
+    let mut viewers: Vec<Viewer> = Vec::new();
     for (camera, at, frustum) in &cameras {
         if camera.is_active {
             eyes.push(at.translation_vec3a());
+            viewers.push(Viewer::new(camera, at));
             frusta.extend(frustum.copied());
         }
     }
@@ -1295,6 +1367,7 @@ fn track_lamps(
             lamp.pos = pos;
             lamp.reach = reach;
             lamp.frusta = cube_frusta_fov(at, light.shadow_map_near_z, reach, fov_y);
+            lamp.face_tan = (fov_y * 0.5).tan();
         }
 
         let mut touched = 0u8;
@@ -1312,8 +1385,19 @@ fn track_lamps(
         // Streamed statics changed inside GPU instance batches (a cell committed or streamed out,
         // `sf_world_bevy::StaticCastersChanged`): the faces each box meets recapture (F3, BG-72).
         let sphere = Sphere { center: lamp.pos, radius: lamp.reach };
+        let mut boxed = 0u8;
         for b in &static_boxes {
-            touched |= crate::gpu_culled_casters::caster_faces(&sphere, &lamp.frusta, Some(b), &GlobalTransform::IDENTITY);
+            boxed |= crate::gpu_culled_casters::caster_faces(&sphere, &lamp.frusta, Some(b), &GlobalTransform::IDENTITY);
+        }
+        touched |= boxed;
+        // The listed batches' instances changed near it: their faces again (F4). A face they
+        // newly meet joins the statics, captures, and draws them as movers until it has.
+        let mut indexed = None;
+        if boxed != 0 {
+            let faces = *indexed.get_or_insert_with(|| casters.indexed_faces(lamp));
+            for c in lamp.casters.values_mut().filter(|c| c.indexed) {
+                c.faces = faces;
+            }
         }
         for e in &removed {
             if let Some(c) = lamp.casters.remove(e) {
@@ -1329,15 +1413,19 @@ fn track_lamps(
             }
             touched |= update_caster(lamp, e, now, &config, &casters);
         }
-        for (e, shown, _) in &casters.batches {
+        for (e, shown, _, listed) in &casters.batches {
+            let faces = |indexed: &mut Option<u8>| {
+                if listed { *indexed.get_or_insert_with(|| casters.indexed_faces(lamp)) } else { ALL_FACES }
+            };
             if shown.is_changed() && !shown.is_added() {
-                touched |= ALL_FACES;
+                touched |= faces(&mut indexed);
                 if !shown.get() {
                     lamp.casters.remove(&e);
                 }
             } else if shown.is_added() && shown.get() {
-                lamp.casters.insert(e, batch_caster(lamp.pos));
-                touched |= ALL_FACES;
+                let f = faces(&mut indexed);
+                lamp.casters.insert(e, batch_caster(lamp.pos, f, listed));
+                touched |= f;
             }
         }
         // Rigid movers that have been still long enough settle into the statics.
@@ -1355,13 +1443,14 @@ fn track_lamps(
             if statics != statics_before {
                 touched |= mgr.sync_static_faces(lamp.key, statics.0);
             }
-            let dist = eyes.iter().map(|eye| (*eye - lamp.pos).length()).fold(f32::INFINITY, f32::min);
-            if dist.is_finite()
-                && let Some((new_tile, alloc_mask)) = mgr.maybe_resize(lamp.key, dist, lamp.priority, now)
+            let input = tier_input(&viewers, lamp.pos, lamp.reach);
+            if input.distance_m.is_finite()
+                && let Some((new_tile, alloc_mask)) = mgr.maybe_resize(lamp.key, input, lamp.priority, now)
             {
                 lamp.tile_size = new_tile;
                 let new_fov = guard_band_fov_y(u32::from(new_tile), acfg.guard_texels);
                 lamp.frusta = cube_frusta_fov(at, light.shadow_map_near_z, reach, new_fov);
+                lamp.face_tan = (new_fov * 0.5).tan();
                 // Keep `c.baked` intact: `retiring_static` still holds all baked statics while the
                 // resized Static tiles capture. Clearing `c.baked` turned every static (including
                 // GPU instance batches) into a `NoIndirectDrawing` mover (SH-33).
@@ -1448,6 +1537,25 @@ fn track_lamps(
             };
             if let Some(counters) = counters.as_deref() {
                 publish_atlas_gauges(counters, ag);
+            }
+        }
+        if let Some(mgr) = state.atlas.as_ref()
+            && log::log_enabled!(log::Level::Debug)
+            && now - state.last_failure_log_s >= ATLAS_FAILURE_LOG_S
+        {
+            state.last_failure_log_s = now;
+            let s = mgr.stats();
+            let counts = (s.upgrade_failures, s.step_downs);
+            if counts != state.logged_failures {
+                #[allow(clippy::cast_precision_loss)]
+                let static_pct = 100.0 * s.static_used_texels as f64 / s.static_total_texels.max(1) as f64;
+                log::debug!(
+                    "lamp atlas: {} tier upgrades found no room and {} admissions stepped down in the last {ATLAS_FAILURE_LOG_S} s (static {static_pct:.0} % full, lamps per tier 128/256/512/1024 = {:?})",
+                    counts.0.wrapping_sub(state.logged_failures.0),
+                    counts.1.wrapping_sub(state.logged_failures.1),
+                    s.lamps_by_tier,
+                );
+                state.logged_failures = counts;
             }
         }
     } else {
@@ -1783,7 +1891,7 @@ fn scan_moving_atlas_torches(
             v.set_visible();
         }
     }
-    for (batch_entity, shown, layers) in &casters.batches {
+    for (batch_entity, shown, layers, _) in &casters.batches {
         if !shown.get() {
             continue;
         }

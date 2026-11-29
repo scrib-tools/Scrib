@@ -56,6 +56,9 @@ pub fn register(app: &mut App) {
         &sf_lod_bevy::FAR_HANDOFF_SCALE,
         &mw_assets::PARALLAX_LAYERS,
         &mw_assets::PARALLAX_RELIEF_STEPS,
+        // `sg.shadows` sizes the lamp atlas per level (shadow fix F4); also registered by the
+        // shadow plugin (the same def: one tunable).
+        &sf_sky_bevy::sf_sky::shadow_atlas::STATIC_SIZE_PX,
     ])
     .register_tunables(mw_environment_bevy::quality_tunables::TUNABLES);
     if !app.is_plugin_added::<sf_tunables_bevy::PresetsPlugin>() {
@@ -452,9 +455,9 @@ mod tests {
         type Row = (usize, usize, bool, Option<u32>, Option<L>, (usize, f32, f32, f32), Option<f32>, (F, F));
         let old: [(Quality, Row); 4] = [
             (Quality::Low, (0, 512, false, None, None, (3, 160.0, 0.82, 0.15), None, (F::Hardware2x2, F::Hardware2x2))),
-            (Quality::Medium, (6, 512, false, Some(8), Some(L::Low), (3, 190.0, 0.80, 0.15), None, (F::Gaussian, F::Temporal))),
-            (Quality::High, (8, 512, true, Some(16), Some(L::Medium), (3, 205.0, 0.80, 0.16), Some(10.0), (F::Gaussian, F::Temporal))),
-            (Quality::Ultra, (12, 1024, true, Some(16), Some(L::High), (4, 280.0, 0.85, 0.2), Some(10.0), (F::Gaussian, F::Temporal))),
+            (Quality::Medium, (16, 512, false, Some(8), Some(L::Low), (3, 190.0, 0.80, 0.15), None, (F::Gaussian, F::Temporal))),
+            (Quality::High, (48, 512, true, Some(16), Some(L::Medium), (3, 205.0, 0.80, 0.16), Some(10.0), (F::Gaussian, F::Temporal))),
+            (Quality::Ultra, (48, 1024, true, Some(16), Some(L::High), (4, 280.0, 0.85, 0.2), Some(10.0), (F::Gaussian, F::Temporal))),
         ];
         for (quality, (lamps, face, lamp_contact, steps, ssao, (n, distance, lambda, overlap), pcss, filters)) in old {
             let app = app(quality, &Off::default(), &[]);
@@ -607,10 +610,10 @@ mod tests {
         assert_eq!(app.world().resource::<SkyRenderOptions>().cascades.bounds.len(), 2, "options follow");
         let tunables = app.world().resource::<Tunables>();
         let lamps = tunables.var(tunables.id("shadow.lamp.count").expect("lamps"));
-        assert_eq!((lamps.set_by(), lamps.layer(SetBy::Preset)), (SetBy::Console, Some(&Value::Int(8))));
+        assert_eq!((lamps.set_by(), lamps.layer(SetBy::Preset)), (SetBy::Console, Some(&Value::Int(48))));
         app.world_mut().write_message(sf_tunables_bevy::PeelTunable { name: "shadow.lamp.count".into(), layer: Some(SetBy::Console) });
         app.update();
-        assert_eq!(app.world().resource::<sf_sky_bevy::PointShadowBudget>().max, 8, "back to the preset");
+        assert_eq!(app.world().resource::<sf_sky_bevy::PointShadowBudget>().max, 48, "back to the preset");
     }
 
     /// `--off` parts sit at `CommandLine`, above the preset.
@@ -660,11 +663,13 @@ mod tests {
         use mw_environment_bevy::quality_tunables as qt;
         let high = matches!(quality, Quality::High | Quality::Ultra);
         let low = quality == Quality::Low;
-        let (lamps, face): (i64, i64) = match quality {
-            Quality::Low => (0, 512),
-            Quality::Medium => (6, 512),
-            Quality::High => (8, 512),
-            _ => (12, 1024),
+        // Shadow fix F4: the lamp count is the atlas cap again (Medium 16, High and Ultra 48, were
+        // 6 / 8 / 12, which the atlas ignored) and the lamp atlas is sized per level.
+        let (lamps, face, lamp_atlas): (i64, i64, i64) = match quality {
+            Quality::Low => (0, 512, 1024),
+            Quality::Medium => (16, 512, 4096),
+            Quality::High => (48, 512, 8192),
+            _ => (48, 1024, 8192),
         };
         let ssao = match quality {
             Quality::Low => "off",
@@ -702,6 +707,7 @@ mod tests {
         vec![
             (sf_sky_bevy::LAMP_COUNT.name(), Value::Int(lamps)),
             (sf_sky_bevy::LAMP_MAP_SIZE.name(), Value::Int(face)),
+            (sf_sky_bevy::sf_sky::shadow_atlas::STATIC_SIZE_PX.name(), Value::Int(lamp_atlas)),
             (sf_sky_bevy::LAMP_CONTACT.name(), Value::Bool(high)),
             (q::CONTACT.name(), Value::Bool(!low)),
             (q::CONTACT_STEPS.name(), Value::Int(if high { 16 } else { 8 })),
@@ -820,7 +826,7 @@ mod tests {
         assert_eq!(driver(&app, "sf.graphics_preset"), "low");
         console(&mut app, "sf.graphics_preset", "ultra");
         let w = app.world();
-        assert_eq!(w.resource::<sf_sky_bevy::PointShadowBudget>().max, 12);
+        assert_eq!(w.resource::<sf_sky_bevy::PointShadowBudget>().max, 48);
         assert_eq!(w.resource::<SkyRenderOptions>().cascades.bounds.len(), 4);
         assert_eq!(*w.resource::<mw_environment_bevy::quality_tunables::WaterQuality>(), mw_environment_bevy::quality_tunables::WaterQuality::Ultra);
         assert!(w.resource::<sf_surface_bevy::SurfaceSettings>().puddles);

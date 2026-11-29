@@ -361,3 +361,19 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   buildings on both sides of the street cast lamp shadows? (3) After the flight, is any lamp shadow missing or floating
   where nothing stands? (4) Does the door fade feel longer than before?
 - Status: **awaiting owner**.
+
+### SH-38: Lamp shadows sharp up close, sized by screen size (BG-3 blocky part, BG-4, BG-75, ROADMAP 1.38 F4, built 2026-11-29, on)
+- Built: lamp shadow tiles follow the lamp's size on screen (up to 1024, was 512 within 10 m by distance), the kernel
+  keeps its world size across tiers, scene batches take only the faces their instances meet, the preset's lamp count is
+  the cap again (High 48) and the High lamp atlas is 8192² (`shadow.lamp.atlas.screen_tiers`).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-cage` (synthetic `levels/shadow-lab.ron`, camera
+  `cage`, 22:00, `--weather clear`, High). A bar lattice 0.9 m in front of a wall, a street light 1.6 m behind the bars,
+  the camera 2 m away. Tab: A "screen tiers" (1024 tile) / B "old distance tiers" (512 tile, the old kernel).
+- Look at: the bar shadows on the wall, camera still, then a few steps back and forth.
+- Questions: (1) A: are the bar shadow edges smooth, with no visible stair steps? (2) Is B blockier than A (bigger steps
+  along the bars) while the soft edge looks about as wide? (3) Walking back a few metres in A, does the shadow stay put
+  with no pop or flicker when the tile changes size? (4) In Balmora at night (any street), do building lamp shadows
+  show from 20-30 m instead of appearing only within ~10 m (BG-4)?
+- Perf, later (owner's go): one `perf ab` on `balmora_walk_night`, arms `shadow.lamp.atlas.screen_tiers` true/false;
+  expected GPU +0.1-0.3 ms at worst, main ~0, +192 MB VRAM on High (spec "F4 as built").
+- Status: **awaiting owner**.

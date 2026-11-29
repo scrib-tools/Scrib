@@ -13,6 +13,16 @@ fn key(id: u64) -> LampKey {
     LampKey(id)
 }
 
+/// The pre-F4 tier rule (eye distance, 512 px ceiling).
+fn old_rules() -> ShadowAtlasConfig {
+    ShadowAtlasConfig { screen_tiers: false, ..ShadowAtlasConfig::default() }
+}
+
+/// A tier input from eye distance only (the pre-F4 rule's input).
+fn dist(distance_m: f32) -> TierInput {
+    TierInput { distance_m, screen_radius_px: 0.0 }
+}
+
 fn rects_overlap(a: AtlasRect, b: AtlasRect) -> bool {
     let ax1 = u32::from(a.x) + u32::from(a.size);
     let ay1 = u32::from(a.y) + u32::from(a.size);
@@ -177,38 +187,38 @@ fn buddy_handover_reserve_is_respected_by_alloc_and_usable_by_handover() {
 
 #[test]
 fn tier_hysteresis_cooldown_and_priority() {
-    let cfg = ShadowAtlasConfig::default();
+    let cfg = old_rules();
     // Fresh admission (current = None): no hysteresis.
-    assert_eq!(pick_tile_size(9.9, 1.0, None, 0.0, &cfg), 512);
-    assert_eq!(pick_tile_size(10.0, 1.0, None, 0.0, &cfg), 512);
-    assert_eq!(pick_tile_size(10.1, 1.0, None, 0.0, &cfg), 256);
-    assert_eq!(pick_tile_size(24.0, 1.0, None, 0.0, &cfg), 256);
-    assert_eq!(pick_tile_size(24.1, 1.0, None, 0.0, &cfg), 128);
+    assert_eq!(pick_tile_size(dist(9.9), 1.0, None, 0.0, &cfg), 512);
+    assert_eq!(pick_tile_size(dist(10.0), 1.0, None, 0.0, &cfg), 512);
+    assert_eq!(pick_tile_size(dist(10.1), 1.0, None, 0.0, &cfg), 256);
+    assert_eq!(pick_tile_size(dist(24.0), 1.0, None, 0.0, &cfg), 256);
+    assert_eq!(pick_tile_size(dist(24.1), 1.0, None, 0.0, &cfg), 128);
 
     // Priority > 1.5 halves effective distance (carried torch at 18 m -> eff 9 m -> 512).
-    assert_eq!(pick_tile_size(18.0, 2.0, None, 0.0, &cfg), 512);
-    assert_eq!(pick_tile_size(18.0, 1.5, None, 0.0, &cfg), 256);
+    assert_eq!(pick_tile_size(dist(18.0), 2.0, None, 0.0, &cfg), 512);
+    assert_eq!(pick_tile_size(dist(18.0), 1.5, None, 0.0, &cfg), 256);
 
     // Cooldown prevents any resize while since_resize_s < resize_cooldown_s (2.0 s).
-    assert_eq!(pick_tile_size(50.0, 1.0, Some(512), 1.99, &cfg), 512);
-    assert_eq!(pick_tile_size(1.0, 1.0, Some(128), 0.5, &cfg), 128);
+    assert_eq!(pick_tile_size(dist(50.0), 1.0, Some(512), 1.99, &cfg), 512);
+    assert_eq!(pick_tile_size(dist(1.0), 1.0, Some(128), 0.5, &cfg), 128);
 
     // Past cooldown: hysteresis (1.5x) prevents oscillation across 10 m and 24 m.
     // 512 stays 512 up to 10.0 * 1.5 = 15.0 m, then downgrades to 256.
-    assert_eq!(pick_tile_size(12.0, 1.0, Some(512), 2.5, &cfg), 512);
-    assert_eq!(pick_tile_size(15.0, 1.0, Some(512), 2.5, &cfg), 512);
-    assert_eq!(pick_tile_size(15.1, 1.0, Some(512), 2.5, &cfg), 256);
+    assert_eq!(pick_tile_size(dist(12.0), 1.0, Some(512), 2.5, &cfg), 512);
+    assert_eq!(pick_tile_size(dist(15.0), 1.0, Some(512), 2.5, &cfg), 512);
+    assert_eq!(pick_tile_size(dist(15.1), 1.0, Some(512), 2.5, &cfg), 256);
 
     // 256 stays 256 between 10.0 m and 24.0 * 1.5 = 36.0 m; upgrades at <= 10.0 m.
-    assert_eq!(pick_tile_size(10.1, 1.0, Some(256), 2.5, &cfg), 256);
-    assert_eq!(pick_tile_size(36.0, 1.0, Some(256), 2.5, &cfg), 256);
-    assert_eq!(pick_tile_size(36.1, 1.0, Some(256), 2.5, &cfg), 128);
-    assert_eq!(pick_tile_size(10.0, 1.0, Some(256), 2.5, &cfg), 512);
+    assert_eq!(pick_tile_size(dist(10.1), 1.0, Some(256), 2.5, &cfg), 256);
+    assert_eq!(pick_tile_size(dist(36.0), 1.0, Some(256), 2.5, &cfg), 256);
+    assert_eq!(pick_tile_size(dist(36.1), 1.0, Some(256), 2.5, &cfg), 128);
+    assert_eq!(pick_tile_size(dist(10.0), 1.0, Some(256), 2.5, &cfg), 512);
 
     // 128 upgrades to 256 at <= 24.0 m and directly to 512 at <= 10.0 m.
-    assert_eq!(pick_tile_size(24.1, 1.0, Some(128), 2.5, &cfg), 128);
-    assert_eq!(pick_tile_size(24.0, 1.0, Some(128), 2.5, &cfg), 256);
-    assert_eq!(pick_tile_size(9.0, 1.0, Some(128), 2.5, &cfg), 512);
+    assert_eq!(pick_tile_size(dist(24.1), 1.0, Some(128), 2.5, &cfg), 128);
+    assert_eq!(pick_tile_size(dist(24.0), 1.0, Some(128), 2.5, &cfg), 256);
+    assert_eq!(pick_tile_size(dist(9.0), 1.0, Some(128), 2.5, &cfg), 512);
 }
 
 #[test]
@@ -386,16 +396,16 @@ fn graceful_step_down_and_all_or_nothing_rollback_when_full() {
 
 #[test]
 fn maybe_resize_and_reconfigure() {
-    let mut mgr = ShadowAtlasManager::new(ShadowAtlasConfig::default());
+    let mut mgr = ShadowAtlasManager::new(old_rules());
     mgr.admit_static(key(1), 0b00_0111, 256, 0.0, false)
         .expect("admit");
 
     // Within cooldown: no resize.
-    assert_eq!(mgr.maybe_resize(key(1), 5.0, 1.0, 1.0), None);
+    assert_eq!(mgr.maybe_resize(key(1), dist(5.0), 1.0, 1.0), None);
 
     // Past cooldown and within 512 threshold: upgrades 256 -> 512.
     assert_eq!(
-        mgr.maybe_resize(key(1), 5.0, 1.0, 3.0),
+        mgr.maybe_resize(key(1), dist(5.0), 1.0, 3.0),
         Some((512, 0b00_0111))
     );
     assert_eq!(mgr.stats().resizes, 1);
@@ -407,7 +417,7 @@ fn maybe_resize_and_reconfigure() {
     // Reconfigure without changing dimensions preserves lamps.
     let mut cfg = ShadowAtlasConfig {
         tier_512_m: 12.0,
-        ..ShadowAtlasConfig::default()
+        ..old_rules()
     };
     assert!(!mgr.reconfigure(cfg));
     assert!(mgr.contains(key(1)));
@@ -427,7 +437,7 @@ fn manager_handover_uses_reserved_spares_and_resize_failure_keeps_old_tiles() {
         static_size_px: 1024,
         live_size_px: 512,
         handover_spares: 1,
-        ..ShadowAtlasConfig::default()
+        ..old_rules()
     };
     let mut mgr = ShadowAtlasManager::new(cfg);
 
@@ -450,7 +460,7 @@ fn manager_handover_uses_reserved_spares_and_resize_failure_keeps_old_tiles() {
 
     // Lamp 2 trying to upgrade to 512 fails because the atlas cannot fit 6x512; old rects stay!
     let old_rects = mgr.lamp_static_rects(key(2)).unwrap();
-    assert_eq!(mgr.maybe_resize(key(2), 1.0, 1.0, 5.0), None);
+    assert_eq!(mgr.maybe_resize(key(2), dist(1.0), 1.0, 5.0), None);
     assert_eq!(mgr.lamp_static_rects(key(2)).unwrap(), old_rects);
 }
 
@@ -553,12 +563,12 @@ fn tunables_register_cleanly_and_config_clamping() {
 /// host reports the new rect drawn, so the shader never samples an undrawn rect nor loses the face.
 #[test]
 fn resize_keeps_the_old_rect_until_the_new_one_is_drawn() {
-    let mut mgr = ShadowAtlasManager::new(ShadowAtlasConfig::default());
+    let mut mgr = ShadowAtlasManager::new(old_rules());
     mgr.admit_static(key(1), 0b00_0011, 256, 0.0, false).expect("admit");
     let first = mgr.lamp_static_rects(key(1)).unwrap();
 
     // 256 -> 512: new rects assigned, the old ones retiring and never handed out meanwhile.
-    assert_eq!(mgr.maybe_resize(key(1), 5.0, 1.0, 3.0), Some((512, 0b00_0011)));
+    assert_eq!(mgr.maybe_resize(key(1), dist(5.0), 1.0, 3.0), Some((512, 0b00_0011)));
     assert_eq!(mgr.lamp_retiring_static(key(1)).unwrap(), first);
     let second = mgr.lamp_static_rects(key(1)).unwrap();
     for (old, new) in first.iter().zip(second.iter()) {
@@ -575,7 +585,7 @@ fn resize_keeps_the_old_rect_until_the_new_one_is_drawn() {
 
     // Resized again before its new rects were drawn: the never-drawn 512s are freed, the drawn
     // 256s stay the ones to sample.
-    assert_eq!(mgr.maybe_resize(key(1), 20.0, 1.0, 6.0), Some((256, 0b00_0011)));
+    assert_eq!(mgr.maybe_resize(key(1), dist(20.0), 1.0, 6.0), Some((256, 0b00_0011)));
     assert_eq!(mgr.lamp_retiring_static(key(1)).unwrap(), first);
 
     // Face 0 drawn: only its retiring rect is released.
@@ -587,4 +597,173 @@ fn resize_keeps_the_old_rect_until_the_new_one_is_drawn() {
     let used = mgr.stats().static_used_texels;
     assert!(mgr.remove(key(1)));
     assert_eq!(mgr.stats().static_used_texels, used - 2 * 256 * 256 - 256 * 256);
+}
+
+/// A tier input from a projected screen radius only (the F4 rule's input).
+fn screen(screen_radius_px: f32) -> TierInput {
+    TierInput { distance_m: 0.0, screen_radius_px }
+}
+
+/// Shadow fix F4 (BG-75, BG-4): the projected radius follows the perspective divide, and a
+/// viewer at or inside the lamp counts as 1 m away.
+#[test]
+fn projected_radius_is_the_perspective_projection() {
+    // 1440 px tall, 90 deg vertical fov (cot = 1): a 6 m reach at 12 m covers a quarter height.
+    assert!((projected_radius_px(6.0, 12.0, 1440.0, 1.0) - 360.0).abs() < 1e-3);
+    // Twice the distance, half the radius.
+    assert!((projected_radius_px(6.0, 24.0, 1440.0, 1.0) - 180.0).abs() < 1e-3);
+    // At or inside the lamp: the 1 m floor, never a division by zero.
+    assert!((projected_radius_px(6.0, 0.0, 1440.0, 1.0) - 4320.0).abs() < 1e-2);
+    assert!((projected_radius_px(6.0, 0.5, 1440.0, 1.0) - projected_radius_px(6.0, 1.0, 1440.0, 1.0)).abs() < 1e-6);
+}
+
+/// Shadow fix F4: screen tiers round the wanted size (radius x `texels_per_pixel`) to the nearest
+/// power of two in log2, up to the 1024 tier, which the distance rule never gave.
+#[test]
+fn screen_tiers_round_to_the_nearest_tier_up_to_1024() {
+    let cfg = ShadowAtlasConfig { texels_per_pixel: 1.0, ..ShadowAtlasConfig::default() };
+    assert!(cfg.screen_tiers, "screen tiers are the default");
+    assert_eq!(cfg.max_tile(), 1024);
+    let pick = |px: f32| pick_tile_size(screen(px), 1.0, None, 0.0, &cfg);
+    assert_eq!(pick(0.0), 128);
+    assert_eq!(pick(181.0), 128); // under 128 x sqrt(2) = 181.02
+    assert_eq!(pick(181.1), 256);
+    assert_eq!(pick(362.0), 256);
+    assert_eq!(pick(362.1), 512);
+    assert_eq!(pick(724.0), 512);
+    assert_eq!(pick(724.1), 1024);
+    assert_eq!(pick(100_000.0), 1024);
+    // texels_per_pixel scales the wanted size: UE's 1.27324 lifts 300 px to 382 (512).
+    let ue = ShadowAtlasConfig::default();
+    assert_eq!(pick_tile_size(screen(300.0), 1.0, None, 0.0, &ue), 512);
+    // A carried or hero light counts double.
+    assert_eq!(pick_tile_size(screen(200.0), 2.0, None, 0.0, &cfg), 512);
+    // max_tile_px caps it (snapped down to a power of two).
+    let capped = ShadowAtlasConfig { max_tile_px: 700, ..cfg };
+    assert_eq!(capped.max_tile(), 512);
+    assert_eq!(pick_tile_size(screen(5000.0), 1.0, None, 0.0, &capped), 512);
+    // Off: the pre-F4 distance rule and its 512 ceiling, whatever the screen size.
+    let old = ShadowAtlasConfig { screen_tiers: false, ..cfg };
+    assert_eq!(old.max_tile(), 512);
+    let near = TierInput { distance_m: 1.0, screen_radius_px: 5000.0 };
+    assert_eq!(pick_tile_size(near, 1.0, None, 0.0, &old), 512);
+}
+
+/// Shadow fix F4: upgrades are immediate past the cooldown; a tier drops only once the wanted
+/// size times `tier_hysteresis` falls under it, so a lamp at a tier bound does not flip.
+#[test]
+fn screen_tier_hysteresis_and_cooldown() {
+    let cfg = ShadowAtlasConfig { texels_per_pixel: 1.0, tier_hysteresis: 1.5, ..ShadowAtlasConfig::default() };
+    let pick = |px: f32, cur: u16, since: f32| pick_tile_size(screen(px), 1.0, Some(cur), since, &cfg);
+    // Within the cooldown nothing changes, either way.
+    assert_eq!(pick(5000.0, 256, 1.0), 256);
+    assert_eq!(pick(0.0, 1024, 1.0), 1024);
+    // Upgrades at the base bounds.
+    assert_eq!(pick(362.1, 256, 2.5), 512);
+    assert_eq!(pick(724.1, 256, 2.5), 1024);
+    // 1024 holds down to 724.08 / 1.5 = 482.7 px, then drops to the tier the boosted size meets.
+    assert_eq!(pick(483.0, 1024, 2.5), 1024);
+    assert_eq!(pick(482.0, 1024, 2.5), 512);
+    // A far drop goes straight to where the boosted size lands, not one step.
+    assert_eq!(pick(50.0, 1024, 2.5), 128);
+    // 512 holds down to 362.04 / 1.5 = 241.4 px.
+    assert_eq!(pick(242.0, 512, 2.5), 512);
+    assert_eq!(pick(241.0, 512, 2.5), 256);
+    // A lowered max_tile_px brings a 1024 lamp down at once.
+    let capped = ShadowAtlasConfig { max_tile_px: 512, ..cfg };
+    assert_eq!(pick_tile_size(screen(5000.0), 1.0, Some(1024), 2.5, &capped), 512);
+}
+
+/// Shadow fix F4: a world-size PCF kernel, `soft_pcf_radius` texels at `pcf_ref_tile_px`, scaled
+/// by the tile, capped at what the GPU record holds; off, one texel radius on every tier.
+#[test]
+fn pcf_radius_keeps_its_world_size_across_tiers() {
+    let cfg = ShadowAtlasConfig::default();
+    assert_eq!(cfg.pcf_ref_tile_px, 512);
+    assert!((cfg.pcf_radius_texels(512) - 1.0).abs() < 1e-6);
+    assert!((cfg.pcf_radius_texels(1024) - 2.0).abs() < 1e-6);
+    assert!((cfg.pcf_radius_texels(256) - 0.5).abs() < 1e-6);
+    assert!((cfg.pcf_radius_texels(128) - 0.25).abs() < 1e-6);
+    let wide = ShadowAtlasConfig { soft_pcf_radius: 1.75, pcf_ref_tile_px: 128, ..cfg };
+    assert!((wide.pcf_radius_texels(1024) - MAX_PCF_RADIUS_TEXELS).abs() < 1e-6);
+    let old = ShadowAtlasConfig { screen_tiers: false, ..cfg };
+    for tile in [128, 256, 512] {
+        assert!((old.pcf_radius_texels(tile) - 1.0).abs() < 1e-6);
+    }
+}
+
+/// Shadow fix F4: the six cube faces a caster sphere meets, exactly for spheres well inside one
+/// face and conservatively near the face edges.
+#[test]
+fn sphere_faces_picks_the_faces_a_caster_meets() {
+    let t = guard_band_tan_half(512, 2.0);
+    let v = glam::Vec3::new;
+    // Faces in Bevy's order: +X, -X, +Y, -Y, -Z, +Z.
+    assert_eq!(sphere_faces(v(3.0, 0.0, 0.0), 0.5, 10.0, t), 0b00_0001);
+    assert_eq!(sphere_faces(v(-3.0, 0.0, 0.0), 0.5, 10.0, t), 0b00_0010);
+    assert_eq!(sphere_faces(v(0.0, 3.0, 0.0), 0.5, 10.0, t), 0b00_0100);
+    assert_eq!(sphere_faces(v(0.0, -3.0, 0.0), 0.5, 10.0, t), 0b00_1000);
+    assert_eq!(sphere_faces(v(0.0, 0.0, -3.0), 0.5, 10.0, t), 0b01_0000);
+    assert_eq!(sphere_faces(v(0.0, 0.0, 3.0), 0.5, 10.0, t), 0b10_0000);
+    // Out of reach: none; holding the lamp: all.
+    assert_eq!(sphere_faces(v(11.0, 0.0, 0.0), 0.5, 10.0, t), 0);
+    assert_eq!(sphere_faces(v(0.2, 0.0, 0.0), 0.5, 10.0, t), 0b11_1111);
+    // On the +X/+Y edge: both faces.
+    assert_eq!(sphere_faces(v(3.0, 3.0, 0.0), 0.5, 10.0, t), 0b00_0101);
+    // A wall of small casters 1 m behind a wall lamp (the -Z side), 4 m wide and 3 m below to
+    // 3 m above it: the -Z face and its four neighbours, never the +Z face behind the lamp.
+    let mut mask = 0;
+    for x in -4_i8..=4 {
+        for y in -3_i8..=3 {
+            mask |= sphere_faces(v(f32::from(x) * 0.5, f32::from(y), -1.0), 0.3, 8.0, t);
+        }
+    }
+    assert_eq!(mask, 0b01_1111);
+}
+
+/// Shadow fix F4: what the six-face batch over-count cost. In an 8192 atlas a lamp at 1024 takes
+/// 6 tiles of 64 with every face counted, against 3 when only three faces hold casters: 10 such
+/// lamps fit against 21 (the handover reserve blocks the 64th tile).
+#[test]
+fn batch_face_count_sets_how_many_near_lamps_fit() {
+    let cfg = ShadowAtlasConfig { static_size_px: 8192, ..ShadowAtlasConfig::default() };
+    let fit = |mask: u8| {
+        let mut mgr = ShadowAtlasManager::new(cfg);
+        let mut n = 0;
+        while mgr.admit_static(key(n), mask, 1024, 0.0, false) == Some(1024) {
+            n += 1;
+        }
+        n
+    };
+    assert_eq!(fit(0b11_1111), 10);
+    assert_eq!(fit(0b01_0101), 21);
+}
+
+/// Shadow fix F4 (BG-75): an upgrade that finds no room and an admission granted under its tier
+/// are counted, apart from the other allocation failures, and the lamps are counted per tier.
+#[test]
+fn failed_upgrades_and_step_downs_are_counted() {
+    // 2048 static atlas, no handover reserve: 4 tiles of 1024.
+    let cfg = ShadowAtlasConfig {
+        static_size_px: 2048,
+        handover_spares: 0,
+        texels_per_pixel: 1.0,
+        ..ShadowAtlasConfig::default()
+    };
+    let mut mgr = ShadowAtlasManager::new(cfg);
+    assert_eq!(mgr.admit_static(key(1), 0b00_0111, 1024, 0.0, false), Some(1024));
+    // One 1024 left: a 3-face 1024 lamp steps down to 512.
+    assert_eq!(mgr.admit_static(key(2), 0b00_0111, 1024, 0.0, false), Some(512));
+    assert_eq!(mgr.stats().step_downs, 1);
+    // Lamp 2 wants 1024 again: no room, it keeps its 512 tiles.
+    let before = mgr.lamp_static_rects(key(2)).unwrap();
+    assert_eq!(mgr.maybe_resize(key(2), screen(5000.0), 1.0, 3.0), None);
+    assert_eq!(mgr.lamp_static_rects(key(2)).unwrap(), before);
+    let s = mgr.stats();
+    assert_eq!((s.upgrade_failures, s.resizes), (1, 0));
+    assert_eq!(s.lamps_by_tier, [0, 0, 1, 1]);
+    // A downgrade always fits (its old tiles stay until the new ones are drawn): not a failure.
+    assert_eq!(mgr.maybe_resize(key(1), screen(10.0), 1.0, 3.0), Some((128, 0b00_0111)));
+    assert_eq!(mgr.stats().upgrade_failures, 1);
+    assert_eq!(mgr.stats().lamps_by_tier, [1, 0, 1, 0]);
 }

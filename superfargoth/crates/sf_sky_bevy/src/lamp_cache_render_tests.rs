@@ -519,7 +519,8 @@ fn atlas_projection_matches_bevy_cube_faces() {
     }
 }
 
-/// CW-13b: `pack_shadow_atlas_tile` packs kind, tile resolution, `soft_pcf_radius`, and `inv_guard_tan` accurately.
+/// CW-13b: `pack_shadow_atlas_tile` packs kind, tile resolution, `soft_pcf_radius`, and `inv_guard_tan` accurately
+/// (shadow fix F4: a 4-bit radius up to 3.75 texels, a 15-bit guard, 1024 tiles).
 #[test]
 fn atlas_tile_packing_round_trip() {
     let empty = bevy_pbr::pack_shadow_atlas_tile(bevy_pbr::ATLAS_KIND_EMPTY, [0, 0, 0], 4096, 2.0, 1.0);
@@ -529,20 +530,28 @@ fn atlas_tile_packing_round_trip() {
         (bevy_pbr::ATLAS_KIND_STATIC, [512, 1024, 512], 4096u16, 0.0_f32, 0.0_f32),
         (bevy_pbr::ATLAS_KIND_STATIC, [256, 768, 256], 4096u16, 1.0_f32, 1.0_f32),
         (bevy_pbr::ATLAS_KIND_LIVE, [128, 384, 128], 2048u16, 1.75_f32, 1.75_f32),
-        (bevy_pbr::ATLAS_KIND_STATIC, [0, 0, 512], 4096u16, 5.0_f32, 1.75_f32),
+        (bevy_pbr::ATLAS_KIND_STATIC, [0, 0, 512], 4096u16, 5.0_f32, 3.75_f32),
+        (bevy_pbr::ATLAS_KIND_STATIC, [7168, 7168, 1024], 8192u16, 2.0_f32, 2.0_f32),
     ] {
         let packed = bevy_pbr::pack_shadow_atlas_tile(kind, rect, u32::from(atlas_size), 2.0, pcf_radius);
         assert_eq!(packed.flags_and_size & 3, kind);
         assert_eq!((packed.flags_and_size >> 2) & 0x7FF, u32::from(rect[2]));
-        let unpacked_pcf = f32::from(u8::try_from((packed.flags_and_size >> 13) & 7).expect("u3")) * 0.25;
+        let unpacked_pcf = f32::from(u8::try_from((packed.flags_and_size >> 13) & 15).expect("u4")) * 0.25;
         assert!((unpacked_pcf - expected_pcf).abs() < 1e-6, "pcf_radius={pcf_radius}: got {unpacked_pcf}");
-        let unpacked_inv = f32::from(u16::try_from(packed.flags_and_size >> 16).expect("u16")) / 65535.0;
+        let unpacked_inv = f32::from(u16::try_from(packed.flags_and_size >> 17).expect("u15")) / 32767.0;
         let expected_inv = bevy_pbr::atlas_guard_inv_tan(u32::from(rect[2]), 2.0);
-        assert!((unpacked_inv - expected_inv).abs() < 2e-5);
+        assert!((unpacked_inv - expected_inv).abs() < 4e-5);
         assert!((packed.uv_offset.x - f32::from(rect[0]) / f32::from(atlas_size)).abs() < 1e-6);
         assert!((packed.uv_offset.y - f32::from(rect[1]) / f32::from(atlas_size)).abs() < 1e-6);
         assert!((packed.uv_scale - f32::from(rect[2]) / f32::from(atlas_size)).abs() < 1e-6);
     }
+    // F4: each tile's radius from the reference tile, the same rule as the policy's.
+    let cfg = sf_sky::shadow_atlas::ShadowAtlasConfig::default();
+    for tile in [128_u16, 256, 512, 1024] {
+        let gpu = bevy_pbr::atlas_tile_pcf_radius(u32::from(tile), cfg.soft_pcf_radius, cfg.pcf_ref_tile_px);
+        assert!((gpu - cfg.pcf_radius_texels(tile)).abs() < 1e-6, "tile {tile}: {gpu}");
+    }
+    assert!((bevy_pbr::atlas_tile_pcf_radius(1024, 1.0, 0) - 1.0).abs() < 1e-6, "0: one radius on every tile");
 }
 
 /// CW-13b: live toggle of `shadow.lamp.atlas.enabled` admits > 8 lamps into `AtlasPointShadowMap`,
@@ -568,7 +577,7 @@ fn atlas_live_toggle_contact_cap_and_moving_lamp() {
 
     // Configure High-like budget via live tunables (`ShadowQualityPlugin` binds `shadow.lamp.*`).
     for (name, val) in [
-        ("shadow.lamp.count", "8"),
+        ("shadow.lamp.count", "16"),
         ("shadow.lamp.fade_m", "40,60"),
         ("shadow.lamp.fade_time_s", "0"),
         ("shadow.lamp.contact", "on"),
@@ -612,7 +621,7 @@ fn atlas_live_toggle_contact_cap_and_moving_lamp() {
 
     assert!(app.world().resource::<PointShadowAtlasConfig>().enabled, "render config tracks tunable");
     let atlas_count = lamp_entities.iter().filter(|&&e| app.world().get::<AtlasPointShadowMap>(e).is_some()).count();
-    assert_eq!(atlas_count, 12, "all 12 lamps admitted into 2D atlas beyond stock 8-lamp cap");
+    assert_eq!(atlas_count, 12, "all 12 lamps admitted into 2D atlas (the preset count, 16, caps it since F4)");
 
     // Confirm captures for all lamps via LampShadowAtlasReports until ready.
     for _ in 0..8 {
@@ -687,6 +696,8 @@ fn atlas_tier_resize_keeps_statics_baked_and_hands_over_on_confirm() {
         ("shadow.lamp.fade_time_s", "0"),
         ("shadow.lamp.day_gate", "off"),
         ("shadow.lamp.atlas.enabled", "on"),
+        // The distance tiers this test walks through (F4's screen tiers are tested on their own).
+        ("shadow.lamp.atlas.screen_tiers", "off"),
         ("shadow.lamp.atlas.tier_512_m", "10"),
         ("shadow.lamp.atlas.tier_256_m", "24"),
         ("shadow.lamp.atlas.resize_cooldown_s", "2"),

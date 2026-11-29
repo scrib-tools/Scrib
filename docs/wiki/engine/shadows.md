@@ -66,8 +66,9 @@ Everything else is unshadowed.
   changes nothing; a timed fade (0.3 s) happens only when a light gains or loses its slot, else the fade follows
   distance (`PointLightShadowFade`). Holders carry stock `NoFrustumCulling` (+ `ShadowHeldOffscreen`), so Bevy
   keeps their caster lists, face views and cached cube while they are off screen; the vendored refresh rule draws
-  nothing for a holder whose range sphere is in no camera frustum (`vendor/README.md` "SH-21b"). Game numbers: High 8 maps at 512, Medium 6 at 512, Low 0,
-  Ultra 12 at 1024 (`exterior.rs:1517`, `mw_environment_bevy/src/render.rs:33`); fade 35-45 m (`render.rs:37`).
+  nothing for a holder whose range sphere is in no camera frustum (`vendor/README.md` "SH-21b"). Game numbers (`sg.shadows` in `mw_mods/data/records/graphics_presets.ron`):
+  `shadow.lamp.count` Medium 16, High 48, Ultra 48, Low 0; under the atlas it is the cap, below `shadow.lamp.atlas.max_lamps`
+  (48; `shadow_budget.rs` `effective_max`, F4; before F4 the atlas ignored it); fade 35-45 m (`render.rs:37`).
   `drop_stale_light_views` (`:364`) frees face views of lights that lost a map (a Bevy 0.20 leak).
 - **Contrast gate (on by default (owner 2026-11-17); ROADMAP 1.23b).** `ShadowContrastGate` (`shadow_budget.rs:141`, tunables
   `shadow.lamp.day_gate*` `:96`): outdoors (viewer has a `SkyCamera`; interiors unchanged) each candidate's importance
@@ -119,12 +120,18 @@ Everything else is unshadowed.
   (live; alias `BEVYRROWIND_LAMP_ATLAS=1|0`; Low/Extremely Low keep point shadows off via `budget.max == 0`). Replaces the
   fixed 8-lamp cube array (and Bevy's 42-cube `max_texture_array_layers / 6` cap) with two persistent 2D `Depth32Float`
   atlases managed by a buddy quadtree (`sf_sky::shadow_atlas::{BuddyAtlas, ShadowAtlasManager}`): Static Atlas (default
-  4096², persistent cached static depth) + Live Atlas (default 4096² since 2026-11-22, was 2048²: a face with a mover
+  4096², preset data since F4: 1024² Low and Extremely Low, 4096² Medium, 8192² High and Ultra; persistent cached static depth) + Live Atlas (default 4096² since 2026-11-22, was 2048²: a face with a mover
   needs a live tile of its static tile's size and about half the faces have one on a town street, so 2048² ran full and
   dropped mover shadows; dynamic mover overlays and carried torches), with
-  variable 512 / 256 / 128 px distance/luminance tiers (1.5× hysteresis, 2 s cooldown), empty-face omission, 2-texel guard
+  1024 / 512 / 256 / 128 px tiers by projected screen size (F4, UE / HDRP / Godot: the shadowed reach's screen radius
+  x `shadow.lamp.atlas.texels_per_pixel` 1.27, nearest tier in log2, up to `.max_tile_px` 1024; drops wait for 1.5x
+  hysteresis and a 2 s cooldown; `sf_sky/src/shadow_atlas/policy.rs` `pick_tile_size`; `.screen_tiers` off = the old
+  512/256/128 eye-distance tiers), moving lamps one 512 tier, empty-face omission (a scene batch counts only on the faces
+  its listed instance spheres meet, `sf_world_bevy::BatchedStaticCasters`, F4), 2-texel guard
   band (`guard_band_fov_y` + `inv_guard_tan` + inner half-texel clamp), 4-tap IGN-rotated RGSS PCF (`shadow.lamp.atlas.soft_pcf_radius`,
-  default `1.0` texel, live with 0 pipeline recompiles, `0` = crisp 1-tap 2×2 HW PCF; volumetric fog stays 1-tap), and
+  `1.0` texel at `.pcf_ref_tile_px` 512, scaled by tile size so the penumbra keeps its world size (F4: 1024 gets 2,
+  256 gets 0.5; `atlas_tile_pcf_radius`, 4-bit field up to 3.75), live with 0 pipeline recompiles, `0` = crisp 1-tap
+  2×2 HW PCF; volumetric fog stays 1-tap), and
   handover spares for simultaneous crossfades. On tier resize, static casters stay baked while `retiring_static` keeps
   serving the shader (`static_rects`) and `Invalidation::RecaptureNow` captures immediately into `draw_static_rects`,
   releasing the retiring tile only on GPU confirmation (`AtlasPointShadowReport::confirmed`). Contact shadows stay capped
@@ -164,7 +171,7 @@ Live tunables (`set <name> <value>` in the console, BRP `sf.tunables/set`, `--se
 `mw_exterior_bevy/src/quality_presets.rs`): lamps `shadow.lamp.count`, `.map_size_px`, `.fade_m` (Bevyrrowind 35,45 at
 `Mod`), `.fade_time_s`, `.hysteresis`, `.contact`, `.contact_max` (8), `.day_gate` (+ `.receiver_m`, `.contrast`),
 `.face_cull` (+ `.margin_deg`), `.batched_pass`, `.cache.enabled` (+ 11 `shadow.lamp.cache.*` policy values),
-`.atlas.enabled` (+ 10 `shadow.lamp.atlas.*` sizes/tiers/guard/max_lamps/handover values); sun `shadow.sun.cascades`,
+`.atlas.enabled` (+ 14 `shadow.lamp.atlas.*` sizes/tiers/screen tiers/guard/kernel/max_lamps/handover values); sun `shadow.sun.cascades`,
 `.distance_m`, `.split_lambda`, `.overlap`, `.soft`, `.soft_size_texels`,
 `.gate` (+ `.contrast`, `.hysteresis`, `.fade_s`), `.step` (feature switch) + `.step_deg`; views `shadow.contact` (+ `.steps`, `.thickness_m`, `.length_m`),
 `shadow.filter` (auto|hardware|gaussian|temporal), `render.ssao.quality`. Deprecated env aliases: `BEVYRROWIND_POINT_SHADOWS`,
@@ -176,8 +183,9 @@ Live tunables (`set <name> <value>` in the console, BRP `sf.tunables/set`, `--se
 `BEVYRROWIND_GPU_CULL_STATICS=1` stays env (startup). Console `flip contactshadows` (devtools, older duplicate).
 Gauges: `RUST_LOG=bevy_pbr::shadow_refresh=debug`; lamp
 cache `lamp_cache/*` + `lamp_cache/render/*` (`PointShadowCacheStats`); 2D shadow atlas `shadow_atlas/lamps|moving_lamps|
-views|captures|mover_draws|movers|static_tiles|live_tiles|empty_faces|static_occ_pct|live_occ_pct|alloc_failures|resizes`
-(main world, `sf_sky_bevy/src/shadow_atlas.rs`) and `shadow_atlas/render/lamps|views|static_draws|live_indirect|live_direct|
+views|captures|mover_draws|movers|static_tiles|live_tiles|empty_faces|static_occ_pct|live_occ_pct|alloc_failures|resizes|
+upgrade_failures|step_downs|lamps_128|lamps_256|lamps_512|lamps_1024` (main world, `sf_sky_bevy/src/shadow_atlas.rs`; a
+`debug` line at most once a second when upgrades failed or admissions stepped down, F4) and `shadow_atlas/render/lamps|views|static_draws|live_indirect|live_direct|
 blits|clears|reallocated` (render world, `PointShadowAtlasStats`).
 
 ## Known limits
@@ -186,8 +194,10 @@ blits|clears|reallocated` (render world, `PointShadowAtlasStats`).
 - Atlas off (stock cubes): shadows on a moving character flicker among many lamps, only 2 (+1) lamps redraw per
   frame. The atlas draws near movers every frame over cached static depth (UE, HDRP mixed cached shadows).
 - A full Static Atlas admits new holders by budget score (`ShadowSlot::importance`) and a holder without tiles stays
-  unshadowed at its short reach (2026-11-22); but nothing is evicted for a more important lamp, and a faded-in holder
-  that loses its tiles keeps its long reach (open).
+  unshadowed at its short reach (2026-11-22); but nothing is evicted or shrunk for a more important lamp (a failed
+  upgrade keeps its smaller tiles, counted since F4), and a faded-in holder that loses its tiles keeps its long reach (open).
+- Scene batches count on the faces their instances' bounding spheres meet (F4); other batch producers (big world,
+  examples) still count on all six faces.
 - Held lights carry `sf_sky_bevy::CarriedLight` (set at `mw_actors_bevy/src/held.rs`, the `HeldTorch` spawn): always
   the moving path. Other lamps are still once within 1 mm of one place for 1 s, whatever the frame rate (F2). A
   settle hand-over does not redraw its kept depth: movers freeze for the 1-3 frames of the static capture.
@@ -200,7 +210,8 @@ blits|clears|reallocated` (render world, `PointShadowAtlasStats`).
   are near; with all slots held, a far lamp ahead may have no shadow (SH-25).
 - Objects past the last cascade get no object shadows; terrain does (ledger 2026-10-19).
 - A moving lamp is drawn whole by Bevy until it stops; torch-bearers cost about six faces per frame.
-- Medium and Low have no or few lamp maps because the main pass samples every shadowed lamp per pixel.
+- Low has no lamp maps and Medium 16 (High 48) because the main pass samples every shadowed lamp per pixel; before F4
+  the atlas ignored the count and every level with lamp shadows ran 48.
 
 ## Specs
 
