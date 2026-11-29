@@ -51,6 +51,8 @@ pub mod proxies;
 mod proxies_tests;
 #[cfg(all(test, feature = "controller"))]
 mod platform_tests;
+#[cfg(all(test, feature = "controller"))]
+mod capsule_tests;
 pub mod stream;
 #[cfg(test)]
 mod kinematic_tests;
@@ -60,7 +62,7 @@ mod motion_tests;
 mod tests;
 
 #[cfg(feature = "controller")]
-pub use character::{CharacterCrushed, CharacterFellOut, CharacterPhysics, CharacterStats, ImpactOnCharacter, crushed, refresh_base_motion};
+pub use character::{CharacterCapsule, CharacterCrushed, CharacterFellOut, CharacterPhysics, CharacterStats, ImpactOnCharacter, crushed, refresh_base_motion};
 #[cfg(feature = "controller")]
 pub use proxies::{BodyProxies, ProxyHolder, ProxyStats, ShapeCounters, ShapeSystems, ShapeWindow};
 #[cfg(feature = "debug")]
@@ -229,6 +231,10 @@ pub enum PhysicsSystems {
     Hands,
     /// `FixedUpdate`: the step.
     Step,
+    /// `FixedUpdate`, after the movers (feature `controller`): character capsules targeted at
+    /// this tick's feet and their push pass. A host feeding
+    /// [`character::CharacterCapsule`] writes it before this set.
+    Capsules,
     /// `Update`, between `Stream` and `WriteBack`: carry input (grab, drop,
     /// throw, rotate).
     Carry,

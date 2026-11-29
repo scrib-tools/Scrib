@@ -21,6 +21,8 @@ rapier3d.workspace = true
 sf_coords.workspace = true
 # `GroundProbe` and its query types, `CollisionMesh` (the `collision.cook` product).
 sf_controller.workspace = true
+# Declared tunables (`TUNABLES`): Bevy-free definitions, read by the hosts.
+sf_tunables.workspace = true
 # `BodyShape` (`body.cook`) and `ItemChecks` (`items.check`) products.
 postcard.workspace = true
 serde.workspace = true

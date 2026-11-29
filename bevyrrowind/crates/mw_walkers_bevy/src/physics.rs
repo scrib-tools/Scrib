@@ -72,12 +72,12 @@ use sf_controller::steps::COLLISION_COOK;
 use sf_controller::{CollisionMesh, StaticShape};
 use sf_coords::WorldTransform;
 use sf_physics::steps::{BODY_COOK, Hold, ITEMS_CHECK, ItemChecks, SUPPORT_COOK};
-use sf_physics::{BodyDesc, BodyKind, BodyShape, Layer, ShapeRef};
+use sf_physics::{BodyDesc, BodyKind, BodyShape, CharacterShape, Layer, ShapeRef};
 use sf_physics_bevy::{
-    CarryFeedback, CarryInput, CharacterStats, Holder, TickView, ItemBody, ItemContent, Physics, PhysicsBody, PhysicsBodySource, PhysicsDebug, PhysicsPlugin, PhysicsShapeSource,
+    CarryFeedback, CarryInput, CharacterCapsule, CharacterStats, Holder, TickView, ItemBody, ItemContent, Physics, PhysicsBody, PhysicsBodySource, PhysicsDebug, PhysicsPlugin, PhysicsShapeSource,
     PhysicsSettings, PhysicsStats, PhysicsStreaming, hook_items, hook_physics,
 };
-use sf_action_bevy::{ActionBody, ActionCharacter};
+use sf_action_bevy::{ActionBody, ActionCharacter, AwaitingGround, NoClip};
 use sf_anim_bevy::{Animator, Hit};
 use sf_character_bevy::CharacterBody;
 use sf_controller_bevy::{Dormant, Held};
@@ -138,6 +138,12 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
         // The player's hand follows its tick pose (S2-b): after the move; the next tick's hands
         // record it (IN11b: the physics step runs before the movers).
         .add_systems(FixedUpdate, player_tick_view.after(sf_action_bevy::ActionSystems::Move))
+        // Action-driven bodies (the player) get the movers' capsule, fed after their move
+        // (physics-fix-plan.md slice 11).
+        .add_systems(
+            FixedUpdate,
+            action_capsules.after(sf_action_bevy::ActionSystems::Move).before(sf_physics_bevy::PhysicsSystems::Capsules),
+        )
         // Action-driven bodies on a moving base ride this step's motion (IN11b).
         .add_systems(
             FixedUpdate,
@@ -520,6 +526,40 @@ fn action_bases(physics: Res<Physics>, time: Res<Time>, mut bodies: Query<&mut A
     for mut body in &mut bodies {
         if body.loco.grounded.is_some_and(|g| g.body.is_some()) {
             sf_physics_bevy::refresh_base_motion(w, &mut body.loco, dt);
+        }
+    }
+}
+
+/// Action-driven bodies (the player, training dummies, later remote players) collide with
+/// objects through the movers' capsule (physics-fix-plan.md slice 11): their feet, this tick's
+/// motion and the command's intended velocity, after the move. A no-clip body has none; one
+/// waiting for its ground stands (no push).
+#[allow(clippy::type_complexity)]
+fn action_capsules(
+    mut commands: Commands,
+    mut bodies: Query<(Entity, &ActionBody, &ActionCharacter, Has<NoClip>, Has<AwaitingGround>, Option<&mut CharacterCapsule>)>,
+) {
+    for (e, body, character, ghost, waiting, capsule) in &mut bodies {
+        if ghost {
+            if capsule.is_some() {
+                commands.entity(e).remove::<CharacterCapsule>();
+            }
+            continue;
+        }
+        let (prev, curr) = body.poses();
+        let feed = CharacterCapsule {
+            feet: body.loco.position,
+            lead: prev.position.delta_f32(curr.position),
+            shape: CharacterShape { radius: body.params.radius, height: body.params.height },
+            intent: if waiting { Vec3::ZERO } else { character.output.intent.desired_velocity },
+        };
+        match capsule {
+            Some(mut c) => {
+                c.set_if_neq(feed);
+            }
+            None => {
+                commands.entity(e).insert(feed);
+            }
         }
     }
 }

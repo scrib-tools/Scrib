@@ -29,7 +29,10 @@ mod probe;
 mod shape;
 mod world;
 
-pub use body::{BodyDesc, BodyId, BodyKind, ITEM_DAMPING, PhysicsEvent, PhysicsParams};
+pub use body::{BodyDesc, BodyId, BodyKind, ITEM_DAMPING, PhysicsEvent, PhysicsParams, STANDING_MPS};
+
+/// `sf_physics`'s declared tunables (the dev catalog lists them).
+pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&STANDING_MPS];
 pub use sf_controller::SurfaceId;
 pub use carry::{CarryEnd, CarryParams, Carrier, GrabMode, GrabResult, HolderLimits};
 pub use character::{CharacterShape, PushParams, Pushed, impact_impulse};

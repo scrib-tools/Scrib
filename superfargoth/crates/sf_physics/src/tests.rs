@@ -274,7 +274,9 @@ fn late_static_does_not_wake_placed_items() {
 }
 
 /// A character capsule inserted overlapping a placed item doesn't launch it;
-/// the same capsule walking into it pushes it (that is a disturbance).
+/// the same capsule walking into it pushes it through its push pass (that is
+/// the disturbance: physics-fix-plan.md slice 12), as
+/// `sf_physics_bevy::character::capsules` runs it after every mover tick.
 #[test]
 fn npc_capsule_overlap_does_not_launch_items() {
     let base = WorldPos::ORIGIN;
@@ -284,6 +286,8 @@ fn npc_capsule_overlap_does_not_launch_items() {
     w.step();
     let before = w.pose(item).unwrap().pos;
     // Capsule 0.3 m wide, 5 cm into the item.
+    let push = crate::character::PushParams::default();
+    let shape = crate::character::CharacterShape { radius: 0.3 + push.capsule_inset, height: 1.8 };
     let npc_at = |x: f32| at(base.offset(Vec3::new(x, 0.9, 0.0)));
     let npc = w.insert(&BodyDesc::new(BodyKind::Kinematic, npc_at(-0.35), ShapeRef::Capsule { r: 0.3, half: 0.6 }, Layer::CHARACTER));
     for _ in 0..120 {
@@ -291,11 +295,50 @@ fn npc_capsule_overlap_does_not_launch_items() {
     }
     assert!(w.pose(item).unwrap().pos.delta(before).length() < 1e-5, "standing capsule left the item alone");
     assert_eq!(w.is_sleeping(item), Some(true));
+    let (step, dt) = (0.02, w.params().dt());
     for i in 1..=60 {
-        w.set_kinematic_target(npc, npc_at(-0.35 + i as f32 * 0.02));
+        let x = -0.35 + i as f32 * step;
+        w.set_kinematic_target(npc, npc_at(x));
+        w.push(base.offset(Vec3::new(x, 0.0, 0.0)), shape, Vec3::X * (step / dt), &push, dt);
         w.step();
     }
     assert!(w.pose(item).unwrap().pos.delta(before).length() > 0.2, "walking capsule pushed the item");
+}
+
+/// Room entry (physics-fix-plan.md slice 12, S1-b): an NPC capsule goes in 5 cm into a
+/// placed item and the arrival ground find drops it 1 cm per tick onto the floor. A
+/// character capsule disturbs only through its push pass (none here), so the item stays
+/// exactly where it was placed, asleep.
+#[test]
+fn settling_character_capsule_leaves_items_asleep() {
+    let base = WorldPos::ORIGIN;
+    let mut w = PhysicsWorld::new(base, PhysicsParams::default());
+    ground(&mut w, base);
+    let item = w.insert(&BodyDesc::item(at(base.offset(Vec3::Y * 0.1)), ShapeRef::Box(Vec3::splat(0.1)), Layer::DEBRIS, Some(0.5)));
+    w.step();
+    let before = w.pose(item).unwrap().pos;
+    let push = crate::character::PushParams::default();
+    let shape = crate::character::CharacterShape { radius: 0.3, height: 1.8 };
+    // The inset capsule's surface 5 cm into the box's side.
+    let x = -(0.1 + shape.radius - push.capsule_inset - 0.05);
+    let feet = |dy: f32| base.offset(Vec3::new(x, 0.05 - dy, 0.0));
+    let npc = w.insert(&BodyDesc::character(feet(0.0), shape, &push));
+    let mut events: Vec<PhysicsEvent> = w.drain_events().collect();
+    for i in 1..=5 {
+        w.move_character(npc, feet(i as f32 * 0.01), shape);
+        w.step();
+        events.extend(w.drain_events());
+    }
+    let moved = w.pose(item).unwrap().pos.delta(before).length();
+    assert!(moved < 1e-5, "settling capsule moved the item {moved} m");
+    assert_eq!(count(&events, |e| matches!(e, PhysicsEvent::Woke(_))), 0, "the item never woke");
+    assert_eq!(w.awake_count(), 0);
+    // Standing on the floor now: the engine puts the re-settled item back to sleep.
+    for _ in 0..30 {
+        w.step();
+    }
+    assert!(w.pose(item).unwrap().pos.delta(before).length() < 1e-5);
+    assert_eq!(w.is_sleeping(item), Some(true), "item asleep");
 }
 
 #[test]

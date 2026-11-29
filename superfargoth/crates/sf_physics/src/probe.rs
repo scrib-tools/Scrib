@@ -57,6 +57,16 @@ impl PhysicsWorld {
             self.engine.intersect_shape(at, co.shape(), filter).next().is_some()
         })
     }
+
+    /// Whether bodies `a` and `b` overlap now: any two of their enabled colliders intersect at
+    /// their current poses (strict: touching is apart). Excluded pairs count (a released item
+    /// still inside its holder's capsule). `false` for an unknown body.
+    pub fn bodies_overlap(&self, a: BodyId, b: BodyId) -> bool {
+        let colliders = |id| self.colliders_of(id).into_iter().filter_map(|h| self.engine.colliders.get(h)).filter(|co| co.is_enabled());
+        colliders(a).any(|x| {
+            colliders(b).any(|y| parry3d::query::intersection_test(x.position(), x.shape(), y.position(), y.shape()).is_ok_and(|i| i.intersecting))
+        })
+    }
 }
 
 impl PhysicsProbe<'_> {

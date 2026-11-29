@@ -283,3 +283,40 @@ fn activators_and_containers_queue_a_static_body() {
     // A class outside the list keeps the plain default spawner.
     assert_eq!(activate(&mut app, &placed(4, PlacementClass::Custom(200), Some("meshes/x/other.nif"))), 2);
 }
+
+/// Physics fix plan slice 11 wiring: the game's action-driven bodies (the player) get the movers'
+/// capsule through `action_capsules`, a holder's own body is that capsule, and a no-clip body has
+/// none.
+#[test]
+fn action_bodies_get_the_movers_capsule() {
+    use std::time::Duration;
+
+    use bevy_app::FixedUpdate;
+    use bevy_time::{TimePlugin, TimeUpdateStrategy};
+    use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
+    use sf_action_bevy::{ActionBody, ActionCharacter, NoClip};
+    use sf_controller::Locomotion;
+    use sf_coords::WorldTransform;
+    use sf_physics::{BodyDesc, HolderLimits, Layer, ShapeRef};
+    use sf_physics_bevy::{CharacterStats, Holder, Physics, PhysicsPlugin, PhysicsSystems};
+    use sf_world::WorldspaceId;
+    use sf_world_bevy::ActiveWorldspace;
+
+    let ws = WorldspaceId::new("test");
+    let mut app = App::new();
+    app.add_plugins((TimePlugin, PhysicsPlugin::default()))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
+        .insert_resource(ActiveWorldspace(Some(ws.clone())))
+        .add_systems(FixedUpdate, super::action_capsules.before(PhysicsSystems::Capsules));
+    let floor = WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::Y * -0.5), ..WorldTransform::IDENTITY };
+    app.world_mut().resource_mut::<Physics>().insert(&ws, &BodyDesc::fixed(floor, ShapeRef::Box(Vec3::new(10.0, 0.5, 10.0)), Layer::STATIC));
+    let body = || ActionBody::new(Locomotion::new(WorldPos::ORIGIN, 0.0), MoverParams::default(), WorldPos::ORIGIN);
+    let character = || ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default());
+    let player = app.world_mut().spawn((body(), character(), Holder::new(HolderLimits::default()))).id();
+    app.world_mut().spawn((body(), character(), NoClip { look: Vec3::NEG_Z }));
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!(app.world().resource::<CharacterStats>().capsules, 1, "the player has a capsule, the ghost none");
+    assert!(app.world().get::<Holder>(player).unwrap().carrier.holder_body.is_some(), "the holder's own body is its capsule");
+}
