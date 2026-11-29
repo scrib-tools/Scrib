@@ -250,3 +250,18 @@ fn shader_kills_drops_below_the_floor() {
     let vertex = wesl.split("fn vertex(").nth(1).unwrap();
     assert!(vertex.contains("if occluded(p) || below_floor(p, reach) {\n        return out;"), "{vertex}");
 }
+
+/// WT-4a (`water-translucents.md`): the streaks bind the view medium at the material's binding 7
+/// (`PrecipMaterial::fog_medium`, `textureLoad`: not filterable) and fog through `view_fog` at
+/// their world position (the water's fog while the view is in it, else the froxel fog). The shared
+/// include itself links and validates in `sf_lod_bevy` and `sf_surface_bevy`'s shader tests.
+#[test]
+fn shader_fogs_through_the_view_medium() {
+    let wesl = include_str!("shaders/precip.wesl");
+    assert!(wesl.contains("@binding(7) var fog_medium: texture_2d<f32>;"));
+    assert!(wesl.contains("out.world_position = p;"));
+    assert!(wesl.contains("view_fog(fog_volume, fog_sampler, fog_params, fog_medium, view.world_from_clip, uv, view.world_position, in.world_position, view.exposure)"));
+    assert!(!wesl.contains("froxel_fog_lookup("), "the bare air lookup skips the water");
+    let lib = include_str!("lib.rs");
+    assert!(lib.contains("#[texture(7, sample_type = \"float\", filterable = false)]\n    pub fog_medium:"));
+}

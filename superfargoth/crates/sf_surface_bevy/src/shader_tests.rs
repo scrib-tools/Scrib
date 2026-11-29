@@ -528,3 +528,24 @@ fn trail_pass_runs_before_every_camera() {
     let lib = squash(&std::fs::read_to_string(PathBuf::from(CRATE).join("src/lib.rs")).expect("lib.rs"));
     assert!(lib.contains("(trail::extract,trail::publish_views,exposure::extract,render::extract_view).chain()"));
 }
+
+/// WT-4a (`water-translucents.md`): the kick-up draw links `view_fog` (the water's fog while the
+/// view is in it, else the froxel fog) and validates, with and without the depth prepass (its soft
+/// edge) and the range dither, on every preset.
+#[test]
+fn kickup_links_the_view_fog() {
+    let mut failures = Vec::new();
+    for base in [LOW, HIGH] {
+        for extra in [&["MESH_PIPELINE"][..], &["MESH_PIPELINE", "VISIBILITY_RANGE_DITHER"]] {
+            let defs = with(base, extra);
+            match compile("sf_surface_bevy::kickup", &defs) {
+                Ok(wgsl) if !wgsl.contains("view_medium_length") || !wgsl.contains("froxel_fog_lookup") => {
+                    failures.push(format!("kickup {defs:?}: view_fog not linked"));
+                }
+                Ok(_) => {}
+                Err(e) => failures.push(e),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}

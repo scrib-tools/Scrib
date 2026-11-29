@@ -14,7 +14,7 @@
 // probes all count, × the view's exposure.
 // Soft against the depth prepass where there is one; fogged like any translucent (RO-3).
 
-import sf_render_order_bevy::translucent_fog::{froxel_fog_lookup, froxel_fog_apply, FOG_BLEND};
+import sf_render_order_bevy::translucent_fog::{view_fog, view_fog_apply, FOG_BLEND};
 import bevy_pbr::render::{
     mesh_view_bindings::view,
     mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
@@ -68,6 +68,8 @@ struct KickupParams {
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> fog_params: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var fog_volume: texture_3d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var fog_sampler: sampler;
+// `TranslucentMedium`: the medium the view is in (water-translucents.md; NONE = the froxel fog).
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var fog_medium: texture_2d<f32>;
 
 struct Vertex {
     @location(0) seed: vec3<f32>,
@@ -207,6 +209,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let rgb = apply_pbr_lighting(pbr).rgb;
     // Fogged like any translucent (RO-3).
     let uv = (in.position.xy - view.main_pass_viewport.xy) / view.main_pass_viewport.zw;
-    let fog = froxel_fog_lookup(fog_volume, fog_sampler, fog_params, uv, in.dist);
-    return froxel_fog_apply(vec4<f32>(rgb, alpha), fog, FOG_BLEND);
+    let fog = view_fog(fog_volume, fog_sampler, fog_params, fog_medium, view.world_from_clip, uv, view.world_position, at.xyz, view.exposure);
+    return view_fog_apply(vec4<f32>(rgb, alpha), fog, FOG_BLEND);
 }

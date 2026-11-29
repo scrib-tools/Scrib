@@ -13,8 +13,8 @@
 //!    (Bevy's sort key, the mesh AABB centre, means nothing for it), and a file
 //!    spawning a translucent with `NoFrustumCulling` (no AABB, so the key is
 //!    the entity origin) is not declared world-placed;
-//! 3. fog: `Froxel` sites bind `TranslucentFog` and import the
-//!    `translucent_fog` shader module, `Own` sites reference the froxel volume
+//! 3. fog: `Froxel` sites bind `TranslucentFog` and `TranslucentMedium` and call the
+//!    `translucent_fog` shader module's `view_fog` (never the bare `froxel_fog_lookup`, WT-4a), `Own` sites reference the froxel volume
 //!    in their crate; `Host` and `Missing` sites name a violation id that
 //!    render-order.md lists;
 //! 4. shadows (rule 4, RO-1): a site's own `Material` and the host fog
@@ -180,6 +180,8 @@ fn every_translucent_is_fogged_or_a_tracked_violation() {
                 let mut files = Vec::new();
                 rust_files(&root.join(krate).join("src"), &mut files);
                 let binds = files.iter().any(|f| fs::read_to_string(f).is_ok_and(|t| t.contains("TranslucentFog")));
+                // WT-4a (water-translucents.md "Guard"): and the view medium, so it takes the water's fog under water.
+                let medium = files.iter().any(|f| fs::read_to_string(f).is_ok_and(|t| t.contains("TranslucentMedium") && t.contains("filterable = false")));
                 // Shaders sit in `src/shaders/` or beside the Rust files in `src/` (sf_surface_bevy).
                 let shaders: Vec<PathBuf> = ["src/shaders", "src"]
                     .iter()
@@ -187,9 +189,18 @@ fn every_translucent_is_fogged_or_a_tracked_violation() {
                     .flat_map(|d| d.flatten().map(|e| e.path()))
                     .filter(|p| p.extension().is_some_and(|x| x == "wesl" || x == "wgsl"))
                     .collect();
-                let imports = shaders.iter().any(|f| fs::read_to_string(f).is_ok_and(|t| t.contains("import sf_render_order_bevy::translucent_fog::") && t.contains("froxel_fog_lookup(")));
-                if !binds || !imports {
-                    errors.push(format!("{}: declared Froxel but its crate doesn't bind TranslucentFog ({binds}) and call the translucent_fog module's froxel_fog_lookup ({imports})", site.file));
+                let imports = shaders.iter().any(|f| fs::read_to_string(f).is_ok_and(|t| t.contains("import sf_render_order_bevy::translucent_fog::") && t.contains("view_fog(")));
+                // No shader of a Froxel crate fogs past the medium (the bare air lookup).
+                let bare: Vec<String> = shaders
+                    .iter()
+                    .filter(|f| fs::read_to_string(f).is_ok_and(|t| t.contains("froxel_fog_lookup(")))
+                    .map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+                    .collect();
+                if !binds || !medium || !imports || !bare.is_empty() {
+                    errors.push(format!(
+                        "{}: declared Froxel but its crate doesn't bind TranslucentFog ({binds}) and TranslucentMedium (filterable = false: {medium}) and call the translucent_fog module's view_fog ({imports}); bare froxel_fog_lookup in {bare:?}",
+                        site.file
+                    ));
                 }
             }
             Fog::Composite => {

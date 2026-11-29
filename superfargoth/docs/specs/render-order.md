@@ -91,7 +91,9 @@ spec. "Shadow" = casts / receives / alpha test in the shadow pass.
 1. **Every translucent is fogged through the fog path.** A `Blend`/`Premultiplied`/`Add`/`Multiply`
    material binds `sf_render_order_bevy::TranslucentFog` (the fog owner, `sf_atmos_bevy`, writes it;
    without one it is a clear 1³ volume) and its shader imports `sf_render_order_bevy::translucent_fog`
-   (`froxel_fog_lookup` + `froxel_fog_apply`; additive: transmittance only), or fogs
+   (`froxel_fog_lookup` + `froxel_fog_apply`; additive: transmittance only; framework sites bind
+   `TranslucentMedium` too and call `view_fog` + `view_fog_apply`, the water's fog while the view is
+   in it, `water-translucents.md`), or fogs
    itself as documented in its spec, or is a listed violation. The water draws before the fog
    (step 4) and is fogged by the composite like opaque. The opaque fog is the
    composite (step 8); nothing in the transparent pass may rely on it.
@@ -187,8 +189,10 @@ holds a `SITES` table (file, fog treatment, placement, violation id). It fails w
 1. a file gains a translucent site that isn't declared, or a declared site is gone;
 2. a shader-placed or camera-local site has no `DrawBand::` and no violation id, or a file spawning
    `NoFrustumCulling` with a translucent is declared world-placed;
-3. a `Froxel` site's crate doesn't bind `TranslucentFog` and call `froxel_fog_lookup` from the
-   `translucent_fog` module, an `Own` site's crate never references the froxel volume, or an unfogged
+3. a `Froxel` site's crate doesn't bind `TranslucentFog` and `TranslucentMedium` (`filterable = false`) and
+   call `view_fog` from the
+   `translucent_fog` module (a bare `froxel_fog_lookup` in its shaders fails, WT-4a), an `Own` site's crate
+   never references the froxel volume, or an unfogged
    (`Host`/`Missing`) site lacks a violation id listed in this spec;
 4. a site's own `Material`, or `sf_atmos_bevy`'s `FroxelFogExt`, doesn't return `false` from
    `enable_shadows` (rule 4).

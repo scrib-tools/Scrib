@@ -273,6 +273,12 @@ under the ~0.5 ms noise floor, so no bench row.
 - **WT-4 consumers** (`mw_assets` particles, `sf_lod_bevy` light sprite + proxy blend, `sf_precip_bevy`,
   `sf_surface_bevy` kickup): bind `TranslucentMedium`, call `view_fog` + `view_fog_apply`; the guard's new rule; the
   crates' shader compile checks. Too wide for one slice if it fails: split game (`mw_assets`) from framework.
+  **As built (WT-4a, 2026-11-29, framework):** `fog_medium` (`filterable = false`) on `BlendProxyExt` (106),
+  `LightSpriteMaterial` (4), `PrecipMaterial` (7), `KickupMaterial` (4), from `TranslucentMedium` (fixed handle, set
+  at creation); shaders call `view_fog` + `view_fog_apply` at the fragment's world position (light sprites: the
+  light's, a new flat varying; kick-up: the lit point on the puff). Guard: `Froxel` crates bind `TranslucentMedium`,
+  call `view_fog(`, no bare `froxel_fog_lookup(`. New naga checks `far_translucents_link_the_view_fog` (`sf_lod_bevy`)
+  and `kickup_links_the_view_fog` (`sf_surface_bevy`) also validate the include; precip: a source test (no naga dep).
 - **WT-5 owner check** (lab level `levels/water-lab.ron`, scene `level-water`, the pool): `active_bubbles00`
   (WT-1: the emitter most placed under water) under the water at ~5 and ~15 m from the ramp's foot, and
   `light_tikitorch00` (flame emitter) above the surface (a blended prop joins with WT-6),

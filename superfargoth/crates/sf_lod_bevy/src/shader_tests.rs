@@ -224,3 +224,24 @@ fn both_vertex_stages_place_the_card_the_same_way() {
     assert!(prepass.contains("    @if(UNCLIPPED_DEPTH_ORTHO_EMULATION)\n    @builtin(frag_depth) frag_depth: f32,"));
     assert!(prepass.contains("@if(UNCLIPPED_DEPTH_ORTHO_EMULATION)\n    out.frag_depth = in.unclipped_depth;"));
 }
+
+/// WT-4a (`water-translucents.md`): the far field's translucents (blended proxies, light sprites)
+/// link `view_fog` (the water's fog while the view is in it, else the froxel fog) and validate,
+/// on the forward mesh pipeline, with the game's view features and with the range dither.
+#[test]
+fn far_translucents_link_the_view_fog() {
+    // The forward main pass of a vertex-coloured blended mesh (Bevy 0.20 `mesh.rs` vertex defs).
+    const FORWARD: &[&str] = &["MESH_PIPELINE", "VERTEX_POSITIONS", "VERTEX_NORMALS", "VERTEX_COLORS", "VERTEX_OUTPUT_INSTANCE_INDEX", "BLEND_ALPHA"];
+    let linked = |m: &naga::Module, name: &str| m.functions.iter().any(|(_, f)| f.name.as_deref().is_some_and(|n| n.contains(name)));
+    let mut failures = Vec::new();
+    for module in ["sf_lod_bevy::shaders::proxy_blend", "sf_lod_bevy::shaders::light_sprite"] {
+        for defs in [set(&[FORWARD]), set(&[FORWARD, DITHER]), set(&[FORWARD, HIGH, DITHER])] {
+            match compile(module, &defs) {
+                Ok(m) if !linked(&m, "view_medium_length") || !linked(&m, "froxel_fog_lookup") => failures.push(format!("{module} {defs:?}: view_fog not linked")),
+                Ok(_) => {}
+                Err(e) => failures.push(e),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}

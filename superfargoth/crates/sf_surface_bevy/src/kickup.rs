@@ -34,7 +34,7 @@ use bevy_render::render_resource::{AsBindGroup, RenderPipelineDescriptor, Shader
 use bevy_shader::ShaderRef;
 use bevy_time::Time;
 use bevy_transform::components::GlobalTransform;
-use sf_render_order_bevy::{DrawBand, RenderOrderPlugin, TranslucentFog};
+use sf_render_order_bevy::{DrawBand, RenderOrderPlugin, TranslucentFog, TranslucentMedium};
 use sf_surface::kickup::{BURSTS, Burst, BurstRing, KickKind, KickLook, RANGE_M, SPRITES, StepClock, kind_at, strength};
 use sf_weather_bevy::{CurrentWeather, WorldSurface, WorldWeatherMap};
 
@@ -137,6 +137,9 @@ pub struct KickupMaterial {
     #[texture(2, dimension = "3d")]
     #[sampler(3)]
     pub fog_volume: Handle<bevy_image::Image>,
+    /// [`TranslucentMedium::texels`]: the water's fog under water (water-translucents.md, WT-4a).
+    #[texture(4, sample_type = "float", filterable = false)]
+    pub fog_medium: Handle<bevy_image::Image>,
 }
 
 impl Material for KickupMaterial {
@@ -247,10 +250,10 @@ pub(crate) fn build(app: &mut App) {
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn spawn_draw(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<KickupMaterial>>, fog: Res<TranslucentFog>) {
+fn spawn_draw(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<KickupMaterial>>, (fog, medium): (Res<TranslucentFog>, Res<TranslucentMedium>)) {
     #[expect(clippy::cast_possible_truncation, reason = "64 bursts")]
     let mesh = meshes.add(burst_mesh(BURSTS as u32, SPRITES));
-    let material = materials.add(KickupMaterial { params: KickupParams::default(), fog_params: fog.params, fog_volume: fog.volume.clone() });
+    let material = materials.add(KickupMaterial { params: KickupParams::default(), fog_params: fog.params, fog_volume: fog.volume.clone(), fog_medium: medium.texels.clone() });
     commands.spawn((
         Mesh3d(mesh),
         MeshMaterial3d(material),
