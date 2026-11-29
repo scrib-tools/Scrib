@@ -61,8 +61,12 @@ unlocked for good; only a script `Lock` repairs it (`broken = false`, `hp` refil
 
 ## The gate (decision 8, IN31 contract)
 
-`sf_crime_bevy::lock_gate` runs `.in_set(ActivationSystems::Gates)` over `PendingUses`. For each use whose target
-has an `ObjectLaw`, it calls the pure, ordered rule:
+`sf_crime_bevy::lock_gate` runs `.in_set(ActivationSystems::Gates)` over `PendingUses::uses_mut()`. The set is in
+`Update` after `ScriptSlot::Update` (`activate.rs` step 5), not `FixedUpdate`: the gate is a pure read of lock state,
+and every change it causes (key use, trap clear) goes out as a request applied on the next fixed tick. The target is
+`PlacementId(use.activation.target.0)`; a refusal is `PendingUse::refuse(TagId)` and reaches the prompt as
+`UseRefused.reason`. Reason tags (consts in `sf_crime`): `locked`, `trap_sprung`. For each use whose target has an
+`ObjectLaw`, it calls the pure, ordered rule:
 
 ```rust
 pub fn gate_activation(law: &ObjectLaw, actor: &ActorView, verb: VerbClass) -> Gate;
@@ -72,10 +76,13 @@ pub enum Gate { Pass, KeyUsed { key: RecordId, trap_disarmed: bool }, Locked { t
 ```
 
 - `Open` class: a held key unlocks and disarms (`KeyUsed`, the use passes, the default opens; no trespass, no noise).
-  Then a trap fires before anything opens: `TrapSprung`, the host refuses the use with reason `TrapSprung`, casts the
-  trap and clears it. Then a locked object refuses with reason `Locked`; the prompt and IN33 read that reason.
+  Then a locked object refuses with reason tag `locked` and its trap stays (Tests); the prompt and IN33 read that
+  reason. Then, on an object that would open, a trap fires instead: `TrapSprung`, the host refuses the use with
+  reason tag `trap_sprung`, casts the trap and clears it.
 - `Pick` and `Probe` classes pass the gates. Crime registers `pick` and `probe` as verbs (offered while a tool is
-  readied; `sf_crime_bevy` mirrors `locked` and `trapped` as `InteractionStateTags` for their `requires`). Crime is
+  readied; `sf_crime_bevy` mirrors `locked` and `trapped` as `InteractionStateTags` for their `requires`, with
+`insert`/`remove` only, never `set`: lights and doors write other tags of the same placement). The same `locked`
+tag is what IN37c's `bash` verb requires (interaction-destruction.md). Crime is
   their default handler: it reads `UseApproved` `.after(ActivationSystems::Default)` and turns the use into a
   `LockRequest`. Picking a trapped lock does not spring the trap.
 - No escalation (activate.rs, owner 2026-11-26): a refused open never becomes `pick` or a bash. Forcing is the
@@ -108,8 +115,10 @@ level: Option<i32> }, Unlock { object } }`: no roll, no trespass, no noise; the 
 
 ### Force (IN37)
 
-IN37 computes the blow and writes `Bashed { lock_damage, .. }` (interaction-destruction.md "Bashing (IN37)"); crime's host
-turns each one on an `ObjectLaw` target into `LockRequest::Force` (zero damage included). Crime subtracts it from `hp`: above 0 is
+IN37 computes the blow and writes the message `sf_interaction_bevy::Bashed(sf_interaction::Bashed { placement,
+culprit: UserKey, result: BashResult { lock_damage: u32, .. }, tick, .. })` (interaction-destruction.md "Bashing
+(IN37)"); crime's host turns each one on an `ObjectLaw` target into `LockRequest::Force { damage: result.lock_damage }`
+(zero damage included), the offender being the culprit's `PlayerId` (an actor culprit files no offence until LW10). Crime subtracts it from `hp`: above 0 is
 `Damaged`, at 0 the lock is `Forced` (`broken`, unlocked). `impossible` locks take no damage. The hit's impact sound is
 IN18's; the lock giving way is crime's noise.
 
@@ -136,7 +145,8 @@ Pickpocket reuses this shape (decision 9; crime.md "Stealth and detection").
 
 ## Outcome noise (decision 10)
 
-`sf_crime_bevy` writes a `NoiseEvent` (ai.md "Noise", `sf_ai_bevy`) with a `NoiseKind` from data for: a failed or
+`sf_crime_bevy` writes a `NoiseEvent` (ai.md "Noise", `sf_ai_bevy/src/hearing.rs`: `tick, at, space, kind:
+NoiseKindId, loudness_m, source: Some(PerceptTarget::Player(key)), reveals_source, notify: None`) for: a failed or
 jammed pick, a snapped pick, a sprung trap, a forced lock. A successful pick, a key use and the Open spell are quiet.
 IN18 keeps every physical noise (impacts, doors, breaks). The source is the object; `reveals_source` is true.
 
@@ -163,7 +173,7 @@ and input streams, never state. One `PickSession` per object; one `LockChanged` 
 
 `sf/crime` `objects: Vec<ObjectLaw>` carries `lock: Option<LockState>` and `trap: Option<Option<RecordId>>` as a sparse
 overlay on content defaults: only changed objects, reverting equals base. Open `PickSession`s are not saved (an attempt
-in progress is dropped, no wear). Shape golden with crime.md "Saves".
+in progress is dropped, no wear). Shape golden with crime.md "Saves" (constructor: crime.md "Seams in code").
 
 ## Tunables
 
@@ -187,7 +197,7 @@ Declared in `sf_crime` (tunables.md); the adapter may override them.
 
 Bevy-free, exact, seeded (`sf_crime`), headless for the host (`sf_crime_bevy`):
 
-- **Gate**: key unlocks and disarms, no trespass; trap fires before open and the use is refused `TrapSprung`; locked and
+- **Gate**: key unlocks and disarms, no trespass; trap fires before open and the use is refused `trap_sprung`; locked and
   trapped without a key is `Locked` and the trap stays; `Pick` on a trapped lock does not spring it.
 - **Roll**: `pick_chance` Impossible and Percent; Classic `Impossible` refuses; auto in Modern floors at the minimum.
 - **Minigame**: same seed and inputs give the same outcome; the window widens with the term and is never zero; `impossible`
@@ -220,7 +230,19 @@ Bevy-free, exact, seeded (`sf_crime`), headless for the host (`sf_crime_bevy`):
 Rows and checks: [crime roadmap](../../../docs/roadmaps/crime.md) §4, Stage 1:
 
 - **LW3** `sf_crime`: `LockState` (+hp), `TrapState`, gate, `LockRules` pick/probe/force, `Roll`, trespass.
+  **As built (2026-11-29):** `sf_crime/src/lock.rs`. `ObjectLaw { ownership, lock, trap }` is the runtime record (the
+  save overlay of LW7 is its delta); `gate_activation(law, actor, verb, rules)` + `settle_gate`; `LockRules` without the
+  minigame terms (LW11) and `StandardLockRules(LockConfig)` (chance `skill × quality − level`, probe `− difficulty`,
+  0..100, never refused; tunables bound by the host); `pick`/`probe` return `Attempt { outcome, law, uses_left, skill }`
+  under `RollMode::{Classic, Auto { min_chance }}`; `force`, `open_spell`, `lock_spell`, `script_lock`/`script_unlock`,
+  `is_trespass`/`is_vandalism`, `roll_seed`/`roll_percent` (splitmix64). Reason/state tags as consts.
 - **LW6** `sf_crime_bevy`: requests and events, gate in `ActivationSystems::Gates`, `LockChanged`.
+  **As built (2026-11-29):** `sf_crime_bevy/src/host.rs`, `CrimeHostPlugin`. `ObjectLaws` (adapter base + changed
+  overlay, `changed()` for LW7); `lock_gate` (class from `CrimeHostRules::verbs`, no verb = `primary`; a use sees the
+  frame's earlier settlements, so a trap fires once); fixed tick after `BashSystems::Land`: gate work, `Bashed` as
+  `Force` (actor culprit: no offence), `LockRequest { player, action: Force | Open | Lock }` (pick/probe are LW11),
+  `CrimeCommand::{Lock, Unlock}`, `LockChanged`/`TrapSprung`/`LockAttempted`, trespass + vandalism as
+  `OffenceAttempted`; `locked`/`trapped` tags mirrored by insert/remove. `lock.tier_levels.*`, `lock.hp_per_level` bound.
 - **LW7** `sf/crime` save: lock and trap overlay.
 - **LW11** minigame: seeded sweet spot, window from `PickIn`, jam and snap, input stream, re-simulation (owner Q1).
 - **LW8** `InteractPrompt`: tier label, trapped.

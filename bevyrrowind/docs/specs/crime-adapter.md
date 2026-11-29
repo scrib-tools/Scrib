@@ -47,6 +47,15 @@ level, locked, key }` stores the level positive and `locked` apart; `was_locked 
 Records: Alarm base, class id `guard` (case-insensitive; MM 1397, ACT 1172), factions and ranks (stats-adapter).
 `MwOwnership` maps `ANAM/BNAM/CNAM/INDX` to the framework `Ownership`.
 
+**As built (A0, 2026-11-29):** new Bevy-free crate `mw_crime` (hakari final-excludes). `RefLaw::from_records(db, &dyn
+LockRules)` walks merged CELL refs in `(source, refr_index)` order into a sparse `BTreeMap<PlacementId, ObjectLaw>`
+(last version wins; `RefLawCounts`). Owner = the owner NPC's first placement as `ActorKey` (as `mw_interaction::owner`),
+`player` none, unplaced owner -> the faction, else unowned; `INDX` = `min_rank` (absent: 0); `BNAM` = `lifted_by` on owned
+refs. `lock_from_content`: `ZERO_LOCK` = level 0 locked, negated = unlocked at `abs`, hp from `max_hp`. `MwCrimeGmst`
+(ladder, dialogue mults, bounties, `iDaysinPrisonMod`, `fAlarmRadius`, `fDispCrimeMod`) checked against the install by
+`gmst_fallbacks_match_the_install`. Real install: 357 692 refs, 42 338 NPC-owned, 2 745 faction-owned, 35 with a
+global, 0 unplaced owners, 1 733 locked (437 keyed), 468 trapped.
+
 ## Ownership (A1)
 
 `isOwned(player, target) -> (owned, victim)` (MM 78-106):
@@ -81,6 +90,12 @@ Classic: stolen is permanent. No `reconcile` (counts stay after sale), no cool-d
 primary faction) refuses and confiscates, forever (crime.md "Fences"). Modern (decision 11): `reconcile` on every
 inventory change, lots cool off (`crime.stolen.cool_*`), other merchants refuse hot lots, no offence. No fence in
 Morrowind content; a mod may flag one.
+
+**As built (A1, 2026-11-29):** `mw_crime` `ownership.rs`. `is_owned` = `StandardOwnership` over `OwnerCtx` (`is_lifted`:
+`BNAM` global nonzero); `is_allowed_to_use(&MwUse)` takes the target class (`MwTarget::{Door, Activator, Npc, Object}`),
+tooltip, base id, verdict and sneaking (a mod's sleeping NPC counts as knocked down). `item_taken(&MwTake) -> MwTaken`
+(lot + `MwTheft`); `confiscate_to_chest` keeps lots beyond what is held, as OpenMW (the framework `confiscate` empties
+them); an unowned evidence chest records no lot (OpenMW keys an empty faction). `MwStolenRules::{classic, modern}`, no fences.
 
 ## Offences (A2)
 
@@ -157,6 +172,12 @@ pursuing, not a werewolf, no Vampirism, MM 1560-1568), then `Assault`, fight bac
 `actorKilled` (MM 1570-1601): player or followers only; murder iff the victim could be committed against **or**
 carries an assault crime id (the player attacked first); creatures are not murder.
 
+**As built (A2, 2026-11-29):** `mw_crime` `offences.rs`. `mw_offence_table` (8 defs, `ExpelRule::VictimElseNamed`, barks
+on the defs), `MwReactionRules` / `MwReportRules` over per-call `MwWitnessStats` (Classic reacts and reports once seen,
+Modern only observers; `ReportRoute` = the host's guard routing), `mw_assess` (unseen guard assault through the new
+framework `assess_reported`; victim fights back), `bounty_on_delivery`, `script_write_pardons`. Framework: `assess` now
+counts as seen only observers with `can_report` (MM 1167-1170). `actorAttacked`/`actorKilled` stay the host's (LW6).
+
 ## Guards, pay and jail (A3)
 
 **Sight rule** (`ACT::updateCrimePursuit` 1153-1225, per frame): a `guard` not pursuing, not in combat, not Calmed,
@@ -176,7 +197,7 @@ screen is that **content dialogue** (DQ-15 hooks): `PayFine` = `ArrestOption` Pa
 confiscation, `GoToJail` = Jail, the refusal = Resist. Before each dialogue opens, `World::updateDialogueGlobals`
 (`mwworld/worldimp.cpp` 3490-3512) writes `PCHasCrimeGold = bounty <= gold`, `CrimeGoldDiscount`, `PCHasGoldDiscount = discount <= gold`,
 `CrimeGoldTurnIn`, `PCHasTurnIn = turnIn <= gold`, with `discount = int(bounty x fCrimeGoldDiscountMult)`, `turnIn =
-int(bounty x fCrimeGoldTurnInMult)`, each floored to 1 when `bounty > 0` (names **unverified**, check the esm).
+int(bounty x fCrimeGoldTurnInMult)`, each floored to 1 when `bounty > 0` (the five globals are in the install: A3 esm test). The opcodes take no gold: the guards' result scripts do (`player->removeitem gold_001 getpccrimelevel`, `... crimegoldturnin`, then `setpccrimelevel 0`, `payfine`; esm test).
 
 | Script | Effect (`mwscript/miscextensions.cpp`) |
 |---|---|
@@ -192,31 +213,39 @@ over 100 ticks, fade in, `rest(days x 24)`, `advanceTime`, corprus worsenings sk
 
 **Mapping** (crime.md "Reactions, arrest, jail"): `GoToJail` opens a `Sentence { days, place, clock }`:
 `LawRules::jail_days` is the formula above, `jail_place` = `release_place` = the jurisdiction's `prisonmarker`
-("Jurisdictions"; Classic: the closest, as OpenMW), evidence = its cell's `stolen_goods`. Clock: `JailClock::PassTime`
+("Jurisdictions"; Classic: the closest, as OpenMW), evidence = the `stolen_goods` of the prison its door names. Clock: `JailClock::PassTime`
 in solo in both presets (owner 2026-11-25: days pass as a rest does), `JailClock::Credit` in co-op. The jail screen is
 the local scene. `JailRules::served`: Classic = the skill loss hook; Modern = reputation hit, no skill loss (owner Q4
 2026-11-26).
 
-**Skill loss** (Classic hook): OpenMW does it in Lua via `SkillProgression`, source `jail`: -1 on every skill except
-Sneak and Security (documented, `files/data/scripts/omw/skillhandlers.lua` 131, 207); the per-day handler is not in
-this commit (`_onJailTimeServed` is only an engine hook, `mwlua/localscripts.hpp` 111). We port the documented rule.
+**Skill loss** (Classic hook): OpenMW does it in Lua: `_onJailTimeServed` (`files/data-mw/scripts/omw/playerskillhandlers.lua`
+119-136) levels one uniformly random skill per day with source `jail`, which `getSkillLevelUpOptions` (40-67) makes -1
+with no tallies, except Sneak and Security, raised +1 like training; bounded 0-100 (70-74). `mw_stats` already ports that `Penalty` raise.
+
+**As built (A3, 2026-11-29):** `mw_crime` `law.rs`. `mw_jurisdiction(def, classic, gmst, &MwModernLaw, jail)` -> the
+framework `Jurisdiction` (Classic: `Arrest` from `iCrimeThreshold`, kill on sight at x mult with no murder test, no decay,
+options pay/jail/resist; Modern: warn/arrest/pursue from the host-bound `crime.law.*`, kill needs murder, decay + floor,
++ flee); `mw_law` = `StandardLaw { iDaysinPrisonMod }`; `MwDialogueGlobals::compute`; `run_crime_script` (no gold; closes
+an open arrest in that jurisdiction); `MwClassicJail` (`CrimeEffect::RaiseSkill { Penalty }` per day, splitmix64 over the
+host's seed); `sleep_in_bed` / `after_bed_crime`. `MwPrisonMarker.prison` = the marker's destination (the evidence chest):
+the install's 8 markers all link a prison, every Vvardenfell one a Legion jail, so House bounties go to the closest.
 
 ## Jurisdictions (A3b)
 
 Owner Q3 (2026-11-26): a Hla Oad bounty does not follow the player into Telvanni towns; TR needs the same. Modern:
 one bounty per **authority**; Classic: vanilla's one (`bounty`). `MwJurisdictions` (framework `JurisdictionRules`)
 resolves every cell once at content load into `MwJurisdictionMap`, so `at` is a lookup; mods and TR add rows only.
-Records `mw.crime.jurisdiction.<id>` (`bounty_stat = bounty.<id>`); "Holds" is a draft the A3b esm test checks:
+Records `mw.crime.jurisdiction.<id>` (`bounty_stat = bounty.<id>`); "Holds" is what the A3b esm test prints (Morrowind + Tribunal + Bloodmoon; rows in `MwJurisdictionRows::vanilla`):
 
 | Id | Authority (guards) | Holds |
 |---|---|---|
-| `imperial` | Imperial Legion, Vvardenfell District | Seyda Neen, Pelagiad, Ebonheart, Caldera, the Legion forts (Moonmoth, Buckmoth, Darius, Hawkmoth, Wolverine Hall); **the default** |
-| `hlaalu` | House Hlaalu (guards are Lawman members) | Balmora, Suran, ... |
-| `redoran` | House Redoran (Kinsman members) | Ald'ruhn, Maar Gan, ... |
-| `telvanni` | House Telvanni (Lawman members) | Sadrith Mora, Tel Aruhn, Tel Branora, Tel Mora, Vos, ... |
-| `temple` | Ordinators | Vivec, Ghostgate, ... |
+| `imperial` | Imperial Legion, Vvardenfell District | rows: Seyda Neen, Pelagiad, Ebonheart (Hawkmoth), Caldera; guards: Moonmoth, Buckmoth, Wolverine Hall, Gnisis (Fort Darius), Dagon Fel, Chun-Ook, the Imperial prison ship, Legion-guarded mines; **the default** |
+| `hlaalu` | House Hlaalu (guards in faction Hlaalu) | guards: Balmora, Suran, Hla Oad, Gnaar Mok, Caldera Mine |
+| `redoran` | House Redoran (faction Redoran) | guards: Ald-ruhn (the cell name), Maar Gan, Molag Mar, Ald Velothi, Khuul, Sudanit Mine |
+| `telvanni` | House Telvanni (faction Telvanni) | guards: Sadrith Mora, Tel Aruhn, Tel Mora, Tel Vos, Vos; row: Tel Branora (its guards name no House) |
+| `temple` | Ordinators (no faction row) | rows: Vivec, Ghostgate |
 | `mournhold` | Royal Guard, High Ordinators (Tribunal) | Mournhold, Old Mournhold |
-| `solstheim` | Legion, East Empire Company (Bloodmoon) | Fort Frostmoth, Raven Rock, the Solstheim regions |
+| `solstheim` | Legion, East Empire Company (Bloodmoon) | rows: Fort Frostmoth, Raven Rock, `Solstheim, *` interiors; the six Solstheim region rows |
 
 **Key = the settlement, not `REGN`**: regions follow climate, not law (Ascadian Isles holds Vivec, Pelagiad and
 Suran). Morrowind names settlements in its cells: an exterior town cell's name, an interior's before the first comma
@@ -227,8 +256,8 @@ Suran). Morrowind names settlements in its cells: an exterior town cell's name, 
    placed in its cells), so TR towns resolve with no row;
 3. an **interior** still open (dungeons): the exterior its exit doors lead to, through interior doors;
 4. an **exterior** with no settlement: its **region row** (Solstheim's -> `solstheim`; TR's provinces later);
-5. else **`imperial`**: Vvardenfell is an Imperial district, House law holds in House towns. Guardless villages (Hla
-   Oad, Gnaar Mok, Khuul, Dagon Fel) and Ashlander camps land here unless a row says otherwise.
+5. else **`imperial`**: Vvardenfell is an Imperial district, House law holds in House towns. Villages with no
+   guard (the esm found Hlaalu guards in Hla Oad and Gnaar Mok, Redoran in Khuul, Legion in Dagon Fel) and Ashlander camps land here unless a row says otherwise.
 
 **`of_law(guard)`** (class `guard`, as A2), first hit wins: an **NPC row**; a **faction row** (Hlaalu, Redoran,
 Telvanni, Imperial Legion; none for Temple or East Empire Company, whose guards serve two places); else **its post**
@@ -252,6 +281,15 @@ in dialogue with a law actor, its `of_law`; else the player's `CurrentJurisdicti
 - **Saves, preset switch**: an old save (only `bounty`) loading in Modern, or a Classic to Modern switch, moves it
   with its causes to the jurisdiction at the player's position; Modern to Classic sums all into `bounty`.
 - **HUD**: the current jurisdiction's name and bounty (hidden at 0); the stats screen lists every nonzero one (LW17).
+
+**As built (A3b, 2026-11-29):** `mw_crime` `jurisdiction.rs`. `MwJurisdictionMap::from_records(db, rows, classic)`
+resolves every cell once (`MwResolvedBy`: CellRow, SettlementRow, Guards, Doors, RegionRow, Default; the guard majority
+ties to the earlier def; doors breadth first to the first exterior, a gridless one = default) and is the
+`JurisdictionRules` (`at` by grid or interior name; `of_law` class `guard`: NPC row, faction row, post; Classic = the
+default). `jail_for` (closest marker in the caller's worldspace, else the first), `current_jurisdiction`,
+`MwCrimeScriptScope::targets` (empty: the esm finds 3 bounty scripts and 49 infos, all clearing in place; their texts are
+not read, U), `to_modern`, `to_classic` (ids offset per jurisdiction, causes in tick order, held sums dropped). The esm test
+prints the table: 2887 cells (1383 by the default, 579 through doors), 8 prison markers.
 
 ## Sleeping in a bed (A3)
 
@@ -315,13 +353,13 @@ cases, is in [archive/crime-adapter-history.md](archive/crime-adapter-history.md
 
 | GMST | Use | Expected |
 |---|---|---|
-| `iCrimeThreshold`, `iCrimeThresholdMultiplier` | ladder | 1000, 10 (U) |
-| `fCrimeGoldDiscountMult`, `fCrimeGoldTurnInMult` | dialogue globals | 0.9, 0.5 (U) |
-| `iCrimeKilling`, `iCrimeAttack`, `iCrimePickPocket`, `iCrimeTresspass`, `fCrimeStealing` | bounties | 1000, 40, 25, 5, 1 (U) |
-| `iDaysinPrisonMod`, `fAlarmRadius` | jail days, witness radius | 100, 4000-5000 units (U) |
-| `iDisp*`, `fDisp*` of the offence table | disposition | negative (U) |
-| `iFight*`, `fFightStealing`; `fFightDispMult`, `iFightDistanceBase`, `fFightDistanceMultiplier` | fight | U (bias ~0.2, ~50, ~0.005) |
-| `fDispCrimeMod` | disposition per bounty | U (~0.02) |
+| `iCrimeThreshold`, `iCrimeThresholdMultiplier` | ladder | 1000, 10 (install, A0) |
+| `fCrimeGoldDiscountMult`, `fCrimeGoldTurnInMult` | dialogue globals | 0.5, 0.9 (install, A0; was guessed swapped) |
+| `iCrimeKilling`, `iCrimeAttack`, `iCrimePickPocket`, `iCrimeTresspass`, `fCrimeStealing` | bounties | 1000, 40, 25, 5, 1 (install, A0) |
+| `iDaysinPrisonMod`, `fAlarmRadius` | jail days, witness radius | 100, 2000 units (install, A0) |
+| `iDispTresspass`, `fDispPickPocketMod`, `iDispAttackMod`, `fDispAttacking`, `iDispKilling`, `fDispStealing` | disposition | -20, -25, -50, -10, -50, -0.5 (install, A2) |
+| `iFightTrespass`, `iFightPickpocket`, `iFightAttacking`, `iFightAttack`, `iFightKilling`, `fFightStealing`; `fFightDispMult`, `iFightDistanceBase`, `fFightDistanceMultiplier` | fight | 25, 25, 50, 100, 50, 50; 0.2, 20, 0.005 (install, A2) |
+| `fDispCrimeMod` | disposition per bounty | 0 (install, A0) |
 | `iPickMinChance`, `iPickMaxChance`, `fPickPocketMod` | pickpocket | 5, 75, 0.3 (U) |
 | `fPickLockMult`, `fTrapCostMult` | lock, trap | -1, -0.15 (U) |
 | `fFatigueBase`, `fFatigueMult` | fatigue term | 1.25, 0.5 |

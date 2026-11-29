@@ -5235,6 +5235,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mw_crime"
+version = "0.1.0"
+dependencies = [
+ "mw_install",
+ "mw_records",
+ "mw_vfs",
+ "mw_world",
+ "sf_coords",
+ "sf_crime",
+ "sf_ids",
+ "sf_records",
+ "sf_stats",
+ "sf_vfs",
+ "sf_world",
+ "tes3",
+]
+
+[[package]]
 name = "mw_delirium"
 version = "0.1.0"
 dependencies = [
@@ -8414,8 +8432,15 @@ dependencies = [
 name = "sf_crime"
 version = "0.1.0"
 dependencies = [
+ "glam 0.33.12",
  "serde",
  "sf_ai",
+ "sf_coords",
+ "sf_ids",
+ "sf_records",
+ "sf_rpg",
+ "sf_stats",
+ "sf_world",
 ]
 
 [[package]]
@@ -8424,10 +8449,20 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_time",
+ "glam 0.33.12",
  "sf_ai_bevy",
+ "sf_coords",
  "sf_crime",
+ "sf_ids",
+ "sf_interaction",
+ "sf_interaction_bevy",
+ "sf_records",
+ "sf_rpg",
+ "sf_script_bevy",
  "sf_tunables",
  "sf_tunables_bevy",
+ "sf_world",
  "workspace-hack",
 ]
 

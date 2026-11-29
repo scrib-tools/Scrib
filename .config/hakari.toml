@@ -93,6 +93,7 @@ workspace-members = [
     "mw_audio",
     "mw_bake",
     "mw_combat",
+    "mw_crime",
     "mw_delirium",
     "mw_effects",
     "mw_graphs",

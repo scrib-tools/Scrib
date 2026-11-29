@@ -1,0 +1,862 @@
+//! The crime host (`docs/specs/crime.md` "Commands and events", crime-locks.md "The gate",
+//! "Requests and rules"). Slice `LW6`: lock and trap state as world state, the activation gate,
+//! the forced, spelled and scripted lock changes, takes into the per-player stolen ledgers and
+//! theft offences, and the stolen-goods veto for the game's trade host.
+//!
+//! - **State** (host-owned, net rule 5): [`ObjectLaws`] (each placed object's [`ObjectLaw`]: the
+//!   content base the adapter fills plus what play changed, the sparse overlay `sf/crime` saves,
+//!   `LW7`) and [`StolenLedgers`] (one [`StolenLedger`] per player). Nothing outside the host
+//!   systems writes them (net rule 2): clients and scripts send [`LockRequest`], [`CrimeCommand`],
+//!   the game's take paths write [`ItemTaken`] after the take.
+//! - **The game's view** ([`CrimeView`]): which handle and key each player has, where it stands,
+//!   the keys every actor holds, faction ranks, set lifting globals, actor conditions, never-take
+//!   objects and the game day. The game keeps it current; the host only reads it.
+//! - **Gate** ([`lock_gate`], `Update`, `ActivationSystems::Gates`): every pending use on an object
+//!   with an [`ObjectLaw`] goes through [`gate_activation`] (the verb's class from
+//!   [`CrimeHostRules::verbs`], `None` = the primary use = [`CrimeHostRules::primary`]). `Locked`
+//!   refuses `locked`, `TrapSprung` refuses `trap_sprung`; a key use passes. A use sees the
+//!   settlements of the uses before it in the same frame (one trap fires once), and every change
+//!   is queued and applied on the next fixed tick (crime-locks.md "The gate").
+//! - **Fixed tick** ([`CrimeHostSystems::Apply`], after `BashSystems::Land`), in order: the gate's
+//!   settlements ([`LockChanged`], [`TrapSprung`]); `Bashed` blows on locks as `Force`;
+//!   [`LockRequest`]s (`Force`, `Open` spell, `Lock` spell; picking and probing are `LW11`);
+//!   [`CrimeCommand`]s (script `Lock`/`Unlock`: no offence); every [`LockAttempted`]; trespass and
+//!   vandalism as [`OffenceAttempted`] for the player; then [`ItemTaken`] (lot + theft offence),
+//!   [`StolenConfiscated`] (the victim takes its goods back, then a theft offence), [`HeldChanged`]
+//!   (reconcile: a clamp, so after the moves) and the daily cooling, each change as [`StolenChanged`]. Then
+//!   [`mirror_lock_tags`] keeps `locked` and `trapped` in `InteractionStateTags` (insert/remove
+//!   only: other systems write other tags of the same placement).
+//! - **Offences** are filed, not judged: [`OffenceAttempted`] carries the framework
+//!   [`OffenceAttempt`] for the witness and report host (`LW9a`). An actor (NPC) culprit files none
+//!   (`LW10`).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use bevy_app::{App, FixedUpdate, Plugin, Update};
+use bevy_ecs::prelude::*;
+use sf_coords::WorldPos;
+use sf_crime::{
+    ActorTargetState, ActorView, Confiscated, Cooling, FenceRules, Gate, LockConfig, LockOutcome, LockRules, LockState,
+    MerchantView, NoFences, ObjectLaw, OffenceAttempt, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict,
+    PlaceView, REASON_LOCKED, REASON_TRAP_SPRUNG, StandardLockRules, StandardOwnership, StandardUse, StolenLedger,
+    StolenRefusal, TAG_LOCKED, TAG_TRAPPED, Taken, UseCtx, UseRules, UseVerdict, VerbClass, VetoPolicy, force,
+    gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, script_lock, script_unlock, settle_gate,
+    stolen_veto,
+};
+use sf_ids::{ActorKey, PlayerId, PlayerKey};
+use sf_interaction::{TagId, UserKey};
+use sf_interaction_bevy::{
+    ActivationSystems, BashSystems, Bashed, InteractionStateTags, InteractionTick, PendingUses,
+};
+use sf_records::RecordId;
+use sf_rpg::Holder;
+use sf_rpg::service::TradeLine;
+use sf_script_bevy::sf_script::Handle;
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
+use sf_tunables_bevy::TunablesAppExt;
+use sf_world::PlacementId;
+
+// --- Tunables ---------------------------------------------------------------------------------
+
+/// Gameplay metadata of the host tunables (net `Gameplay`, scope `Dev`, source `Guess`, live).
+const fn gp<T: sf_tunables::Type>(d: Def<T>) -> Def<T> {
+    d.source(Source::Guess).scope(Scope::Dev).net(Net::Gameplay).lifetime(Lifetime::Live)
+}
+
+pub const TIER_APPRENTICE: Def<i64> = gp(def!(int "lock.tier_levels.apprentice" = 20)
+    .range(1, 100)
+    .help("Lowest lock level shown as Apprentice (crime-locks.md lock.tier_levels; Skyrim's five tiers)"));
+pub const TIER_ADEPT: Def<i64> = gp(def!(int "lock.tier_levels.adept" = 40)
+    .range(1, 100)
+    .help("Lowest lock level shown as Adept"));
+pub const TIER_EXPERT: Def<i64> = gp(def!(int "lock.tier_levels.expert" = 60)
+    .range(1, 100)
+    .help("Lowest lock level shown as Expert"));
+pub const TIER_MASTER: Def<i64> = gp(def!(int "lock.tier_levels.master" = 80)
+    .range(1, 100)
+    .help("Lowest lock level shown as Master"));
+pub const HP_PER_LEVEL: Def<u32> = gp(def!(count "lock.hp_per_level" = 2)
+    .range(0, 20)
+    .help("Force damage a lock takes per lock level before it gives way, hp per level"));
+pub const COOL_DAYS: Def<u32> = gp(def!(count "crime.stolen.cool_days" = 7)
+    .range(1, 60)
+    .help("Game days after which a stolen lot is no longer hot (Modern; KCD2 hot goods)"));
+pub const COOL_DISTANCE_M: Def<f32> = gp(def!(float "crime.stolen.cool_distance_m" = 2000.0)
+    .range(0.0, 50000.0)
+    .help("Distance from where a lot was taken past which it is no longer hot, m (0 = off; Modern)"));
+pub const FENCE_PRICE_MULT: Def<f32> = gp(def!(float "crime.fence.fresh_price_mult" = 0.5)
+    .range(0.1, 1.0)
+    .help("Price fraction a fence pays for hot goods"));
+
+/// The host tunables, bound by [`CrimeHostPlugin`].
+pub const HOST_TUNABLES: &[&dyn AnyDef] =
+    &[&TIER_APPRENTICE, &TIER_ADEPT, &TIER_EXPERT, &TIER_MASTER, &HP_PER_LEVEL, &COOL_DAYS, &COOL_DISTANCE_M, &FENCE_PRICE_MULT];
+
+/// The values of [`HOST_TUNABLES`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct CrimeHostSettings {
+    pub lock: LockConfig,
+    pub cool_days: u32,
+    pub cool_distance_m: f32,
+    pub fence_price_mult: f32,
+}
+
+impl Default for CrimeHostSettings {
+    fn default() -> Self {
+        Self {
+            lock: LockConfig {
+                tier_levels: [
+                    i32_of(TIER_APPRENTICE.default_value()),
+                    i32_of(TIER_ADEPT.default_value()),
+                    i32_of(TIER_EXPERT.default_value()),
+                    i32_of(TIER_MASTER.default_value()),
+                ],
+                hp_per_level: HP_PER_LEVEL.default_value(),
+                skill: None,
+            },
+            cool_days: COOL_DAYS.default_value(),
+            cool_distance_m: COOL_DISTANCE_M.default_value(),
+            fence_price_mult: FENCE_PRICE_MULT.default_value(),
+        }
+    }
+}
+
+#[allow(clippy::cast_possible_truncation)] // ranged 1..=100
+const fn i32_of(v: i64) -> i32 {
+    v as i32
+}
+
+// --- Rules and the game's view ------------------------------------------------------------------
+
+/// The offence records the host files (the adapter's ids: Morrowind `mw.crime.theft`, ...).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostOffences {
+    pub theft: RecordId,
+    pub trespass: RecordId,
+    pub vandalism: RecordId,
+}
+
+/// The game's rules for the host. Rule slots left `None` use the framework defaults bound from
+/// [`CrimeHostSettings`].
+#[derive(Resource, Clone)]
+pub struct CrimeHostRules {
+    /// `None`: [`StandardLockRules`] over [`CrimeHostSettings::lock`].
+    pub locks: Option<Arc<dyn LockRules>>,
+    pub owners: Arc<dyn OwnerRules>,
+    pub uses: Arc<dyn UseRules>,
+    pub fences: Arc<dyn FenceRules>,
+    pub veto: VetoPolicy,
+    /// `None`: `Cooling::Modern` from the settings; Classic sets `Permanent`.
+    pub cooling: Option<Cooling>,
+    /// Verb tag -> class (the adapter's verbs); unlisted verbs are `Other`.
+    pub verbs: BTreeMap<TagId, VerbClass>,
+    /// The class of a use with no verb (the target's primary use: doors and containers open).
+    pub primary: VerbClass,
+    pub offences: HostOffences,
+    /// The level a script `Lock` with no level sets (the adapter's default).
+    pub script_lock_level: i32,
+}
+
+impl Default for CrimeHostRules {
+    fn default() -> Self {
+        Self {
+            locks: None,
+            // tunables: const (rule slot: the framework default rules, the adapter replaces them)
+            owners: Arc::new(StandardOwnership),
+            // tunables: const (rule slot: the framework default rules, the adapter replaces them)
+            uses: Arc::new(StandardUse),
+            // tunables: const (rule slot: no fences unless content flags one, crime.md decision 11)
+            fences: Arc::new(NoFences),
+            veto: VetoPolicy::Hot,
+            cooling: None,
+            verbs: BTreeMap::new(),
+            primary: VerbClass::Open,
+            offences: HostOffences {
+                // tunables: const (record id: the adapter names its offence records)
+                theft: RecordId::new("crime.theft"),
+                // tunables: const (record id: the adapter names its offence records)
+                trespass: RecordId::new("crime.trespass"),
+                // tunables: const (record id: the adapter names its offence records)
+                vandalism: RecordId::new("crime.vandalism"),
+            },
+            // tunables: const (content data: the adapter's script Lock default level; 0 = none set)
+            script_lock_level: 0,
+        }
+    }
+}
+
+/// One player as the host sees it (the game keeps it current).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CrimePlayer {
+    pub id: PlayerId,
+    pub key: PlayerKey,
+    /// Its script handle (`sf_script_bevy::PLAYER` for the host's player).
+    pub handle: Handle,
+    /// Where it stands: an offence's place.
+    pub place: PlaceView,
+    /// Its position in the space cooling measures in (an interior's exterior entrance).
+    pub exterior: WorldPos,
+}
+
+/// What the game tells the host about the world (crime.md "Ownership": the host fills the rules'
+/// inputs). Never gameplay state: the game rewrites it as its own state changes.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct CrimeView {
+    pub players: Vec<CrimePlayer>,
+    /// The key items each actor (player or NPC, by script handle) holds.
+    pub keys: BTreeMap<Handle, Vec<RecordId>>,
+    /// Each player's rank in each faction it belongs to.
+    pub ranks: BTreeMap<(PlayerId, RecordId), i32>,
+    /// The lifting globals (`Ownership::lifted_by`) whose value is nonzero.
+    pub lifted: BTreeSet<RecordId>,
+    /// Actors not awake and well (absent = `Awake`).
+    pub actor_states: BTreeMap<ActorKey, ActorTargetState>,
+    /// Objects taking from is always a crime (the adapter's evidence chests).
+    pub never_take: BTreeSet<PlacementId>,
+    /// `GameTime::day`: lot days and cooling.
+    pub day: u32,
+}
+
+impl CrimeView {
+    #[must_use]
+    pub fn player(&self, id: PlayerId) -> Option<&CrimePlayer> {
+        self.players.iter().find(|p| p.id == id)
+    }
+
+    fn by_key(&self, key: PlayerKey) -> Option<&CrimePlayer> {
+        self.players.iter().find(|p| p.key == key)
+    }
+
+    fn owned_for(&self, rules: &dyn OwnerRules, player: &CrimePlayer, ownership: &Ownership) -> OwnershipVerdict {
+        let rank = match &ownership.owner {
+            sf_crime::Owner::Faction { id, .. } => self.ranks.get(&(player.id, id.clone())).copied(),
+            _ => None,
+        };
+        let lifted = ownership.lifted_by.as_ref().is_some_and(|g| self.lifted.contains(g));
+        rules.owned_for(&OwnerCtx { ownership, taker: ActorKey::player(player.key), rank, lifted })
+    }
+}
+
+// --- State --------------------------------------------------------------------------------------
+
+/// Every placed object's [`ObjectLaw`]: the content base and what play changed (module docs).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct ObjectLaws {
+    base: BTreeMap<PlacementId, ObjectLaw>,
+    changed: BTreeMap<PlacementId, ObjectLaw>,
+    /// Objects whose interaction tags need a refresh.
+    dirty: BTreeSet<PlacementId>,
+}
+
+impl ObjectLaws {
+    /// The adapter's content law of `object` (loading a cell; a later call replaces it).
+    pub fn insert_base(&mut self, object: PlacementId, law: ObjectLaw) {
+        if self.changed.get(&object) == Some(&law) {
+            self.changed.remove(&object);
+        }
+        self.base.insert(object, law);
+        self.dirty.insert(object);
+    }
+
+    /// The object's law now (changed, else content).
+    #[must_use]
+    pub fn get(&self, object: PlacementId) -> Option<&ObjectLaw> {
+        self.changed.get(&object).or_else(|| self.base.get(&object))
+    }
+
+    /// The objects play changed, with their law now (the save overlay, `LW7`).
+    pub fn changed(&self) -> impl Iterator<Item = (PlacementId, &ObjectLaw)> {
+        self.changed.iter().map(|(k, v)| (*k, v))
+    }
+
+    /// Host and save only: `object`'s law becomes `law`; equal to its base, the change goes.
+    pub(crate) fn set(&mut self, object: PlacementId, law: ObjectLaw) {
+        if self.base.get(&object) == Some(&law) {
+            self.changed.remove(&object);
+        } else {
+            self.changed.insert(object, law);
+        }
+        self.dirty.insert(object);
+    }
+}
+
+/// Each player's stolen goods.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct StolenLedgers(pub(crate) BTreeMap<PlayerId, StolenLedger>);
+
+impl StolenLedgers {
+    #[must_use]
+    pub fn get(&self, player: PlayerId) -> Option<&StolenLedger> {
+        self.0.get(&player)
+    }
+
+    /// The stolen-goods check of a sale (crime.md "Fences and stolen goods in services") for the
+    /// game's trade host: `held(item)` is what the player holds before the deal. On `Confiscate`
+    /// the trade host moves the goods and writes [`StolenConfiscated`].
+    ///
+    /// # Errors
+    /// The [`StolenRefusal`] that stops the deal.
+    pub fn vet_sale(
+        &self,
+        rules: &CrimeHostRules,
+        player: PlayerId,
+        lines: &[TradeLine],
+        held: impl Fn(&RecordId) -> u32,
+        merchant: &MerchantView,
+    ) -> Result<(), StolenRefusal> {
+        let Some(ledger) = self.0.get(&player) else { return Ok(()) };
+        stolen_veto(ledger, lines, held, merchant, rules.fences.as_ref(), rules.veto)
+    }
+}
+
+/// Gate settlements waiting for the next fixed tick (host-internal).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct GateWork(Vec<(PlacementId, Handle, Gate)>);
+
+// --- Messages -------------------------------------------------------------------------------------
+
+/// A lock action a player asks for (crime-locks.md `LockRequest`; `Pick`/`Probe` come with `LW11`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LockAction {
+    /// Forcing damage (an attack on the lock); `Bashed` blows become this.
+    Force { object: PlacementId, damage: u32 },
+    /// An Open spell of `magnitude`.
+    Open { object: PlacementId, magnitude: i32 },
+    /// A Lock spell of `magnitude`.
+    Lock { object: PlacementId, magnitude: i32 },
+}
+
+/// Client to host: a player's lock action (reach and the spell are checked by the sender).
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct LockRequest {
+    pub player: PlayerId,
+    pub action: LockAction,
+}
+
+/// Scripts to host (`Lock`/`Unlock`): no roll, no trespass, no noise.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub enum CrimeCommand {
+    Lock { object: PlacementId, level: Option<i32> },
+    Unlock { object: PlacementId },
+}
+
+/// Where a take came from (crime.md `TakenFrom`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TakenFrom {
+    /// A placed item picked up from the world.
+    Placement(PlacementId),
+    /// A holder's inventory: a container (`Holder::Actor(ActorKey(placement.0))`) or an actor.
+    Holder(Holder),
+}
+
+/// The game's take paths, after the take: the host derives ownership, the lot and the offence.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct ItemTaken {
+    pub player: PlayerId,
+    pub from: TakenFrom,
+    pub item: RecordId,
+    pub count: u32,
+    /// Value of one piece (the theft's argument is `value × count`; the money item: 1).
+    pub value: i32,
+    /// The game's money item: an offence, never a lot.
+    pub currency: bool,
+}
+
+/// The game, after any change of what a player holds of `item` (sold, dropped, used).
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct HeldChanged {
+    pub player: PlayerId,
+    pub item: RecordId,
+    pub held: u32,
+}
+
+/// The game's trade host after a `Confiscate` veto moved the goods back to the victim merchant.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct StolenConfiscated {
+    pub player: PlayerId,
+    pub merchant: MerchantView,
+    pub goods: Vec<Confiscated>,
+    /// The theft offence's argument (the goods' value).
+    pub value: i32,
+}
+
+/// Host to clients: an object's lock or trap changed (one for every player).
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct LockChanged {
+    pub object: PlacementId,
+    pub lock: Option<LockState>,
+    pub trap: Option<RecordId>,
+    pub tick: u64,
+}
+
+/// Host to clients: a trap fired at `actor`; the game casts `source` on it.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct TrapSprung {
+    pub object: PlacementId,
+    pub actor: Handle,
+    pub source: RecordId,
+    pub tick: u64,
+}
+
+/// Host to clients: a player's lock action and its outcome.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct LockAttempted {
+    pub player: PlayerId,
+    pub object: PlacementId,
+    pub outcome: LockOutcome,
+    pub tick: u64,
+}
+
+/// Host to clients: the stolen count of `item` a player carries now.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct StolenChanged {
+    pub player: PlayerId,
+    pub item: RecordId,
+    pub count: u32,
+    pub tick: u64,
+}
+
+/// An offence filed for the witness and report host (`LW9a`).
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct OffenceAttempted(pub OffenceAttempt);
+
+// --- Plugin ---------------------------------------------------------------------------------------
+
+/// The host's fixed-tick sets (module docs).
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CrimeHostSystems {
+    /// Lock work, then takes and the ledgers.
+    Apply,
+    /// `locked` / `trapped` into `InteractionStateTags`.
+    Tags,
+}
+
+/// The crime host (module docs). Needs `sf_interaction_bevy::InteractionPlugin` (the activation
+/// pipeline, `Bashed`, the tick).
+#[derive(Default)]
+pub struct CrimeHostPlugin;
+
+impl Plugin for CrimeHostPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<CrimeHostSettings>()
+            .init_resource::<CrimeHostRules>()
+            .init_resource::<CrimeView>()
+            .init_resource::<ObjectLaws>()
+            .init_resource::<StolenLedgers>()
+            .init_resource::<GateWork>()
+            .add_message::<LockRequest>()
+            .add_message::<CrimeCommand>()
+            .add_message::<ItemTaken>()
+            .add_message::<HeldChanged>()
+            .add_message::<StolenConfiscated>()
+            .add_message::<LockChanged>()
+            .add_message::<TrapSprung>()
+            .add_message::<LockAttempted>()
+            .add_message::<StolenChanged>()
+            .add_message::<OffenceAttempted>()
+            .configure_sets(FixedUpdate, (CrimeHostSystems::Apply.after(BashSystems::Land), CrimeHostSystems::Tags).chain())
+            .add_systems(Update, lock_gate.in_set(ActivationSystems::Gates))
+            .add_systems(FixedUpdate, (apply_locks, apply_takes).chain().in_set(CrimeHostSystems::Apply))
+            .add_systems(FixedUpdate, mirror_lock_tags.in_set(CrimeHostSystems::Tags));
+        let _ = app.add_tunable(&TIER_APPRENTICE).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[0] = i32_of(v));
+        let _ = app.add_tunable(&TIER_ADEPT).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[1] = i32_of(v));
+        let _ = app.add_tunable(&TIER_EXPERT).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[2] = i32_of(v));
+        let _ = app.add_tunable(&TIER_MASTER).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[3] = i32_of(v));
+        let _ = app.add_tunable(&HP_PER_LEVEL).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.hp_per_level = v);
+        let _ = app.add_tunable(&COOL_DAYS).bind_resource(|s: &mut CrimeHostSettings, v| s.cool_days = v);
+        let _ = app.add_tunable(&COOL_DISTANCE_M).bind_resource(|s: &mut CrimeHostSettings, v| s.cool_distance_m = v);
+        let _ = app.add_tunable(&FENCE_PRICE_MULT).bind_resource(|s: &mut CrimeHostSettings, v| s.fence_price_mult = v);
+    }
+}
+
+/// The lock rules in force: the game's, else the standard ones over the settings.
+fn lock_rules(rules: &CrimeHostRules, settings: &CrimeHostSettings) -> Arc<dyn LockRules> {
+    rules.locks.clone().unwrap_or_else(|| Arc::new(StandardLockRules(settings.lock)))
+}
+
+// --- Gate -----------------------------------------------------------------------------------------
+
+/// The activation gate (module docs). Pure read of lock state; changes are queued.
+pub fn lock_gate(
+    mut pending: ResMut<PendingUses>,
+    laws: Res<ObjectLaws>,
+    view: Res<CrimeView>,
+    rules: Res<CrimeHostRules>,
+    settings: Res<CrimeHostSettings>,
+    mut work: ResMut<GateWork>,
+) {
+    let locks = lock_rules(&rules, &settings);
+    // This frame's settlements, so a later use on the same object sees them.
+    let mut settled: BTreeMap<PlacementId, ObjectLaw> = BTreeMap::new();
+    for use_ in pending.uses_mut() {
+        let object = PlacementId(use_.activation.target.0);
+        let Some(law) = settled.get(&object).or_else(|| laws.get(object)) else { continue };
+        let class = use_.verb.map_or(rules.primary, |v| rules.verbs.get(&v).copied().unwrap_or(VerbClass::Other));
+        let keys = view.keys.get(&use_.activation.actor).map_or(&[][..], Vec::as_slice);
+        let gate = gate_activation(law, &ActorView { keys }, class, locks.as_ref());
+        match &gate {
+            Gate::Pass => continue,
+            Gate::Locked { .. } => {
+                use_.refuse(TagId::of(REASON_LOCKED));
+                continue;
+            }
+            Gate::TrapSprung { .. } => use_.refuse(TagId::of(REASON_TRAP_SPRUNG)),
+            Gate::KeyUsed { .. } => {}
+        }
+        let mut next = law.clone();
+        settle_gate(&mut next, &gate);
+        settled.insert(object, next);
+        work.0.push((object, use_.activation.actor, gate));
+    }
+}
+
+// --- Fixed tick: locks ----------------------------------------------------------------------------
+
+/// The lock outputs of one fixed tick.
+#[derive(bevy_ecs::system::SystemParam)]
+pub(crate) struct LockOut<'w> {
+    changed: MessageWriter<'w, LockChanged>,
+    sprung: MessageWriter<'w, TrapSprung>,
+    attempted: MessageWriter<'w, LockAttempted>,
+    offences: MessageWriter<'w, OffenceAttempted>,
+}
+
+/// Lock inputs: queued gate work, blows, requests and script commands.
+#[derive(bevy_ecs::system::SystemParam)]
+pub(crate) struct LockIn<'w, 's> {
+    work: ResMut<'w, GateWork>,
+    bashed: MessageReader<'w, 's, Bashed>,
+    requests: MessageReader<'w, 's, LockRequest>,
+    commands: MessageReader<'w, 's, CrimeCommand>,
+}
+
+fn changed_msg(object: PlacementId, law: &ObjectLaw, tick: u64) -> LockChanged {
+    LockChanged { object, lock: law.lock.clone(), trap: law.trap.source.clone(), tick }
+}
+
+/// One player action's offences (crime-locks.md "Requests and rules": trespass when owned and
+/// once locked, locked or trapped; vandalism when a forced lock was owned).
+#[allow(clippy::too_many_arguments)]
+fn file_lock_offences(
+    rules: &CrimeHostRules,
+    view: &CrimeView,
+    player: &CrimePlayer,
+    object: PlacementId,
+    before: &ObjectLaw,
+    outcome: LockOutcome,
+    tick: u64,
+    out: &mut MessageWriter<OffenceAttempted>,
+) {
+    let OwnershipVerdict::Owned { owner, victim } = view.owned_for(rules.owners.as_ref(), player, &before.ownership)
+    else {
+        return;
+    };
+    let faction = match owner {
+        OwnerKey::Faction(f) => Some(f),
+        OwnerKey::Actor(_) => None,
+    };
+    let attempt = |kind: &RecordId| OffenceAttempt {
+        offender: player.id,
+        kind: kind.clone(),
+        victim,
+        subject: Some(object),
+        item: None,
+        arg: 0,
+        faction: faction.clone(),
+        victim_aware: false,
+        place: player.place.clone(),
+        tick,
+    };
+    if is_trespass(before, true) {
+        out.write(OffenceAttempted(attempt(&rules.offences.trespass)));
+    }
+    if is_vandalism(outcome, true) {
+        out.write(OffenceAttempted(attempt(&rules.offences.vandalism)));
+    }
+}
+
+/// One player's lock action on `object`: the new law (if any) and the outcome.
+fn act(action: &LockAction, law: &ObjectLaw) -> Option<(ObjectLaw, LockOutcome)> {
+    let lock = law.lock.as_ref();
+    let mut next = law.clone();
+    match *action {
+        LockAction::Force { damage, .. } => {
+            let (l, outcome) = force(lock?, damage);
+            next.lock = Some(l);
+            Some((next, outcome))
+        }
+        LockAction::Open { magnitude, .. } => {
+            let (l, outcome) = open_spell(lock?, magnitude);
+            next.lock = Some(l);
+            Some((next, outcome))
+        }
+        LockAction::Lock { magnitude, .. } => {
+            let l = lock_spell(&lock.cloned().unwrap_or_default(), magnitude)?;
+            next.lock = Some(l);
+            Some((next, LockOutcome::Unlocked))
+        }
+    }
+}
+
+const fn action_object(action: &LockAction) -> PlacementId {
+    match *action {
+        LockAction::Force { object, .. } | LockAction::Open { object, .. } | LockAction::Lock { object, .. } => object,
+    }
+}
+
+/// Applies the tick's lock work in order (module docs).
+#[allow(clippy::needless_pass_by_value)] // system params
+pub(crate) fn apply_locks(
+    mut input: LockIn,
+    mut out: LockOut,
+    mut laws: ResMut<ObjectLaws>,
+    view: Res<CrimeView>,
+    rules: Res<CrimeHostRules>,
+    settings: Res<CrimeHostSettings>,
+    tick: Res<InteractionTick>,
+) {
+    let tick = tick.0.0;
+    for (object, actor, gate) in std::mem::take(&mut input.work.0) {
+        let Some(law) = laws.get(object) else { continue };
+        let mut next = law.clone();
+        let source = law.trap.source.clone();
+        settle_gate(&mut next, &gate);
+        if let (Gate::TrapSprung { .. }, Some(source)) = (&gate, source) {
+            out.sprung.write(TrapSprung { object, actor, source, tick });
+        }
+        if next != *law {
+            out.changed.write(changed_msg(object, &next, tick));
+            laws.set(object, next);
+        }
+    }
+    // Blows on locks are `Force`; an actor (NPC) culprit forces without an offence (LW10).
+    let blows: Vec<(Option<PlayerId>, LockAction)> = input
+        .bashed
+        .read()
+        .map(|b| {
+            let player = match b.0.culprit {
+                UserKey::Player(key) => view.by_key(key).map(|p| p.id),
+                UserKey::Actor(_) => None,
+            };
+            (player, LockAction::Force { object: b.0.placement, damage: b.0.result.lock_damage })
+        })
+        .collect();
+    let requests = input.requests.read().map(|r| (Some(r.player), r.action.clone()));
+    for (player, action) in blows.into_iter().chain(requests) {
+        let object = action_object(&action);
+        let Some(law) = laws.get(object).cloned() else { continue };
+        let Some((next, outcome)) = act(&action, &law) else { continue };
+        let player = player.and_then(|p| view.player(p));
+        if let Some(p) = player {
+            out.attempted.write(LockAttempted { player: p.id, object, outcome, tick });
+            // A Lock spell is no unlock attempt.
+            if !matches!(action, LockAction::Lock { .. }) {
+                file_lock_offences(&rules, &view, p, object, &law, outcome, tick, &mut out.offences);
+            }
+        }
+        if next != law {
+            out.changed.write(changed_msg(object, &next, tick));
+            laws.set(object, next);
+        }
+    }
+    let locks = lock_rules(&rules, &settings);
+    for command in input.commands.read() {
+        let object = match command {
+            CrimeCommand::Lock { object, .. } | CrimeCommand::Unlock { object } => *object,
+        };
+        let law = laws.get(object).cloned().unwrap_or_default();
+        let current = law.lock.clone().unwrap_or_default();
+        let lock = match command {
+            CrimeCommand::Lock { level, .. } => script_lock(&current, *level, rules.script_lock_level, locks.as_ref()),
+            CrimeCommand::Unlock { .. } => script_unlock(&current),
+        };
+        let mut next = law.clone();
+        next.lock = Some(lock);
+        if next != law {
+            out.changed.write(changed_msg(object, &next, tick));
+            laws.set(object, next);
+        }
+    }
+}
+
+// --- Fixed tick: takes and ledgers ----------------------------------------------------------------
+
+/// Take inputs.
+#[derive(bevy_ecs::system::SystemParam)]
+pub(crate) struct TakeIn<'w, 's> {
+    taken: MessageReader<'w, 's, ItemTaken>,
+    held: MessageReader<'w, 's, HeldChanged>,
+    confiscated: MessageReader<'w, 's, StolenConfiscated>,
+}
+
+/// The ownership and condition of a take's source.
+fn take_source(laws: &ObjectLaws, view: &CrimeView, from: &TakenFrom) -> Option<(Ownership, UseCtxParts)> {
+    match from {
+        TakenFrom::Placement(p) => {
+            let law = laws.get(*p)?;
+            Some((law.ownership.clone(), UseCtxParts { actor: None, never_take: view.never_take.contains(p), subject: Some(*p) }))
+        }
+        TakenFrom::Holder(Holder::Player(_)) => None,
+        TakenFrom::Holder(Holder::Actor(a)) => {
+            let as_placement = PlacementId(a.0);
+            if let Some(law) = laws.get(as_placement) {
+                // A container: its own ownership passes to its contents.
+                let parts = UseCtxParts { actor: None, never_take: view.never_take.contains(&as_placement), subject: Some(as_placement) };
+                return Some((Ownership::contents_of(&law.ownership), parts));
+            }
+            let state = view.actor_states.get(a).copied().unwrap_or_default();
+            Some((Ownership::inventory_of(*a), UseCtxParts { actor: Some(state), never_take: false, subject: None }))
+        }
+    }
+}
+
+struct UseCtxParts {
+    actor: Option<ActorTargetState>,
+    never_take: bool,
+    subject: Option<PlacementId>,
+}
+
+/// Applies the tick's takes, holdings, confiscations and the daily cooling (module docs).
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system params
+pub(crate) fn apply_takes(
+    mut input: TakeIn,
+    mut ledgers: ResMut<StolenLedgers>,
+    laws: Res<ObjectLaws>,
+    view: Res<CrimeView>,
+    rules: Res<CrimeHostRules>,
+    settings: Res<CrimeHostSettings>,
+    tick: Res<InteractionTick>,
+    mut stolen: MessageWriter<StolenChanged>,
+    mut offences: MessageWriter<OffenceAttempted>,
+    mut cooled_day: Local<Option<u32>>,
+) {
+    let tick = tick.0.0;
+    for t in input.taken.read() {
+        let Some(player) = view.player(t.player) else { continue };
+        let Some((ownership, parts)) = take_source(&laws, &view, &t.from) else { continue };
+        let verdict = view.owned_for(rules.owners.as_ref(), player, &ownership);
+        let UseVerdict::Crime { owner, victim } =
+            rules.uses.use_allowed(&UseCtx { verdict, actor: parts.actor, never_take: parts.never_take })
+        else {
+            continue;
+        };
+        let ledger = ledgers.0.entry(t.player).or_default();
+        if let Some(owner) = owner.clone() {
+            let recorded = ledger.record_taken(Taken {
+                item: t.item.clone(),
+                owner,
+                count: t.count,
+                day: view.day,
+                at: player.exterior,
+                currency: t.currency,
+                victim_dead: false,
+            });
+            if recorded {
+                stolen.write(StolenChanged { player: t.player, item: t.item.clone(), count: ledger.stolen_count(&t.item), tick });
+            }
+        }
+        let faction = match owner {
+            Some(OwnerKey::Faction(f)) => Some(f),
+            _ => None,
+        };
+        let count = i32::try_from(t.count).unwrap_or(i32::MAX);
+        offences.write(OffenceAttempted(OffenceAttempt {
+            offender: t.player,
+            kind: rules.offences.theft.clone(),
+            victim,
+            subject: parts.subject,
+            item: Some(t.item.clone()),
+            arg: t.value.saturating_mul(count),
+            faction,
+            victim_aware: false,
+            place: player.place.clone(),
+            tick,
+        }));
+    }
+    for c in input.confiscated.read() {
+        let Some(player) = view.player(c.player) else { continue };
+        let Some(ledger) = ledgers.0.get_mut(&c.player) else { continue };
+        let mut items = BTreeSet::new();
+        for g in &c.goods {
+            ledger.take_from(&g.item, &g.owner, g.count);
+            items.insert(g.item.clone());
+        }
+        for item in items {
+            stolen.write(StolenChanged { player: c.player, count: ledger.stolen_count(&item), item, tick });
+        }
+        // As Morrowind: the goods go back, then a theft offence against the merchant.
+        offences.write(OffenceAttempted(OffenceAttempt {
+            offender: c.player,
+            kind: rules.offences.theft.clone(),
+            victim: Some(c.merchant.actor),
+            subject: None,
+            item: c.goods.first().map(|g| g.item.clone()),
+            arg: c.value,
+            faction: None,
+            victim_aware: true,
+            place: player.place.clone(),
+            tick,
+        }));
+    }
+    for h in input.held.read() {
+        let Some(ledger) = ledgers.0.get_mut(&h.player) else { continue };
+        let before = ledger.stolen_count(&h.item);
+        ledger.reconcile(&h.item, h.held);
+        let after = ledger.stolen_count(&h.item);
+        if after != before {
+            stolen.write(StolenChanged { player: h.player, item: h.item.clone(), count: after, tick });
+        }
+    }
+    if *cooled_day != Some(view.day) {
+        *cooled_day = Some(view.day);
+        let cooling =
+            rules.cooling.unwrap_or(Cooling::Modern { days: settings.cool_days, distance_m: settings.cool_distance_m });
+        cool_all(&mut ledgers, &view, cooling, tick, &mut stolen);
+    }
+}
+
+/// Cools every player's ledger at its position (daily), each count change as [`StolenChanged`].
+fn cool_all(
+    ledgers: &mut StolenLedgers,
+    view: &CrimeView,
+    cooling: Cooling,
+    tick: u64,
+    stolen: &mut MessageWriter<StolenChanged>,
+) {
+    for (player, ledger) in &mut ledgers.0 {
+        let here = view.player(*player).map(|p| p.exterior);
+        let before: BTreeMap<RecordId, u32> =
+            ledger.iter().map(|(i, _, _)| (i.clone(), ledger.stolen_count(i))).collect();
+        ledger.cool(view.day, here, cooling);
+        for (item, count) in before {
+            let after = ledger.stolen_count(&item);
+            if after != count {
+                stolen.write(StolenChanged { player: *player, item, count: after, tick });
+            }
+        }
+    }
+}
+
+// --- Tags -----------------------------------------------------------------------------------------
+
+/// Mirrors `locked` (locked and not broken) and `trapped` into `InteractionStateTags` for the
+/// objects whose law changed (insert/remove only, never `set`).
+pub fn mirror_lock_tags(mut laws: ResMut<ObjectLaws>, mut tags: ResMut<InteractionStateTags>) {
+    if laws.dirty.is_empty() {
+        return;
+    }
+    let (locked, trapped) = (TagId::of(TAG_LOCKED), TagId::of(TAG_TRAPPED));
+    for object in std::mem::take(&mut laws.dirty) {
+        let law = laws.get(object);
+        let is_locked = law.and_then(|l| l.lock.as_ref()).is_some_and(|l| l.locked && !l.broken);
+        let is_trapped = law.is_some_and(|l| l.trap.source.is_some());
+        for (tag, on) in [(locked, is_locked), (trapped, is_trapped)] {
+            if on {
+                tags.insert(object, tag);
+            } else {
+                tags.remove(object, tag);
+            }
+        }
+    }
+}

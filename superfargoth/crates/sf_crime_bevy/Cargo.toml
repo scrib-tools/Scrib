@@ -1,6 +1,6 @@
 [package]
 name = "sf_crime_bevy"
-description = "Bevy shell for sf_crime (crime.md): binds the crime.stealth.* tunables live and installs the StandardDetection stealth rules they configure into sf_ai_bevy's AiDetectionRules; host systems, requests and saves follow in later slices"
+description = "Bevy shell for sf_crime (crime.md): the stealth tunables and AiDetectionRules, and the crime host: lock and trap state, the activation gate, lock requests, takes into the stolen ledgers and filed offences; saves follow in LW7"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,10 +12,27 @@ bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 # `AiDetectionRules`: the resource sight asks for concealment (crime.md decision 6).
 sf_ai_bevy.workspace = true
+sf_coords.workspace = true
 sf_crime.workspace = true
+sf_ids.workspace = true
+# The activation gate seam (`PendingUses`, `ActivationSystems::Gates`), `Bashed`, state tags, the tick.
+sf_interaction.workspace = true
+sf_interaction_bevy.workspace = true
+sf_records.workspace = true
+# `Holder`, `TradeLine` (takes, the stolen-goods veto).
+sf_rpg.workspace = true
+# `Handle`: the activating actor.
+sf_script_bevy.workspace = true
 sf_tunables.workspace = true
 sf_tunables_bevy.workspace = true
+sf_world.workspace = true
 workspace-hack.workspace = true
+
+[dev-dependencies]
+# `Time<Fixed>` for the headless host app.
+bevy_time = { workspace = true, features = ["std"] }
+# `Vec3`: a test blow's landing point.
+glam.workspace = true
 
 [lints]
 workspace = true

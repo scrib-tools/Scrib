@@ -1,6 +1,6 @@
 # Crime, law, stealth, locks and traps (`sf_crime`, `sf_crime_bevy`, `sf_rpg_ui`)
 
-Status: spec written 2026-11-10, revised 2026-11-25 (LW0: AI perception design, walked reports, lock contract;
+Status: spec written 2026-11-10, revised 2026-11-25, reviewed against code 2026-11-29 (LW-REV: "Seams in code") (LW0: AI perception design, walked reports, lock contract;
 plan in the [crime roadmap](../../../docs/roadmaps/crime.md), "decision N" below = its §3; locks and traps: [crime-locks.md](crime-locks.md)); nothing built. Builds on [stats.md](stats.md) (`Counter` stats such as bounty,
 `StatOp`, `UseSkill`), [rpg.md](rpg.md) (`RpgCommand`, inventory, provider claims), [services.md](services.md)
 (`ServiceKind`, `DealVeto`, `Purse`), [effects.md](effects.md) (`SourceDef`: a trap is an effect source),
@@ -68,13 +68,34 @@ locks: crime's gate runs in its `ActivationSystems::Gates` ([crime-locks.md](cri
 - `sf_rpg_ui`: `InteractPrompt` and `StealthView` view-models; arrest dialogue buttons ride the dialogue view.
 - Game adapter crate: rules, records, GMSTs (Morrowind: `mw_crime`, [crime-adapter.md](../../../bevyrrowind/docs/specs/crime-adapter.md)).
 
+**Seams in code** (LW-REV 2026-11-29, checked against the tree; names below win over older text):
+
+- **Ids.** An object is a `sf_world::PlacementId` (the activation pipeline's target: `Activated.target =
+  Handle(placement.0)`, `activate.rs:248`); `ObjectKey` in this spec is that id, no new type. A container's store is
+  `Holder::Actor(ActorKey(placement.0))` (`mw_rpg_bevy` `inventory.rs`). Players: `PlayerId` at run time (commands,
+  events, `ServiceCtx.player`, `Holder::Player`), `PlayerKey` in saves and where AI and interaction name players
+  (`PerceptTarget::Player`, `UserKey::Player`); the host maps one to the other. `JurisdictionId`, `CrimeId`,
+  `ReportId`, `OwnerKey` (= `Owner` as a map key) are new in `sf_crime`.
+- **Time.** Ticks are `u64` fixed ticks (as `sf_ai::PerceptClock`, `sf_interaction::Tick`; not `sf_action::Tick`).
+  Days are `sf_rpg::GameTime::day` (`u32`, days since start), read from `sf_ids::GameClock`; no `GameDay` type.
+- **Stats.** Counters are `f32` (`StatOp::CounterSet { stat: StatIdx, value: f32 }`); rules compute bounty as `i32`,
+  the host writes it rounded.
+- **AI side not built yet** (AI loop): `OffenceObserved`, the fact store (`crime.witnessed`, `Wanted`, `Jailed`), the
+  `Report` directive (AI22) and heat (AI29). `sf_crime` takes witnessed ids and `wanted_known` as plain inputs and
+  emits `Pardon`/`HeatRaise` as data; nothing in crime waits on the fact store.
+- **Saves.** `sf/crime` is built like `sf/ai`: the constructor `SaveSection::value(key(CRIME), CRIME_VERSION, ..)` in
+  `sf_save_bevy/src/sections/mod.rs`, shape and version in `sf_crime::save`, ordered after the RPG state and overlay.
+
 ### Ownership
 
 ```rust
 pub enum Owner { None, Actor(ActorKey), Faction { id: RecordId, min_rank: i32 } }
-pub struct Ownership { pub owner: Owner, pub lifted_by: Option<GlobalKey> }   // global != 0: nobody owns it
-pub struct ObjectKey(/* stable id of a placed object, sf_ids */);
+pub struct Ownership { pub owner: Owner, pub lifted_by: Option<RecordId> }   // a game global; != 0: nobody owns it
+// objects are sf_world::PlacementId ("Seams in code")
 ```
+
+The framework has no script globals: `lifted_by` names the adapter's global, and the host fills `OwnerCtx.lifted:
+bool` from the adapter's value of it, so `owned_for` stays pure.
 
 `Ownership` is content data on placed objects plus a sparse overlay; **containers pass their owner to their
 contents**, an actor owns its inventory. `OwnerRules::owned_for(&OwnerCtx) -> OwnershipVerdict { Free | Owned {
@@ -82,7 +103,7 @@ victim, faction } }` is pure over rank, lifting global and own property; `use_al
 sleeping or knocked-out victims and adapter `never_take` chests.
 
 **Stolen state is a per-player ledger, not a stack flag** (that would split stacks): `StolenLedger { entries:
-BTreeMap<(RecordId item, OwnerKey), Vec<Lot>> }`, `Lot { count: u32, day: GameDay, at: WorldPos }`, oldest first
+BTreeMap<(RecordId item, OwnerKey), Vec<Lot>> }`, `Lot { count: u32, day: u32 /* GameTime::day */, at: WorldPos }`, oldest first
 (decision 11; KCD2 hot goods):
 
 - `record_taken(item, owner, count, day, at)` pushes a lot; skips currency and dead or gone owners (adapter opt-in).
@@ -96,6 +117,13 @@ BTreeMap<(RecordId item, OwnerKey), Vec<Lot>> }`, `Lot { count: u32, day: GameDa
 - **Restricted zones** (LW19; Skyrim, KCD2 private rooms): a `Restricted { owner, grace_s }` record gives `Warn` on
   entry; staying past `grace_s` is trespass. **Possession is evidence** (LW20): a frisk (AI23 suspicion, then search)
   that finds lots files a possession offence and confiscates. Tunables: "Reactions, arrest, jail".
+
+**As built (LW1, 2026-11-29):** `sf_crime/src/ownership.rs` (`StandardOwnership`, `StandardUse` over `ActorTargetState`: dead or fighting
+actors free, knocked-out or sleeping not, never-take always a crime; `UseVerdict::Crime { owner, victim }`) and
+`stolen.rs` (`StolenLedger` with `Taken`, reconcile across owners by day, `Cooling`, `confiscate(held)`, `take_from`;
+`stolen_veto(ledger, lines, held, merchant, fences, VetoPolicy::{VictimOnly, Hot})` -> `StolenRefusal::{Confiscate,
+Refuse}` -> `DealVeto` labelled `crime.stolen.confiscate`/`refuse`, no effects; Hot sells honest copies first;
+`fence_price`). Tunables bind in LW6 (no defaults in the core).
 
 ### Offences as data
 
@@ -122,6 +150,21 @@ bounty** in either preset: bounty lands only when a report is delivered ("Report
 `WitnessReaction { witness, reaction: Reaction, disposition_delta, permanent: bool }` with `Reaction = Ignore | Flee |
 Fight | Pursue | Say(topic)`. `ReactionRules` (adapter) fills them from the witness's data (alarm, fight, guard flag)
 and the offence def. The host forwards `Pursue`/`Fight`/`Flee` to the AI lane as directive requests (ai.md).
+
+**As built (LW2, 2026-11-29):** `sf_crime/src/offence.rs`; names here win over the text above. `OffenceAttempt` adds
+`victim_aware` (OpenMW's `commitCrime` flag, read by `SeenOrVictimAware`) and `place: PlaceView` (jurisdiction, query
+centre); `Provocation`/`DispositionHit` = `RoleAmounts { witness, victim: Amount::{Zero, Flat, PerArg} }`;
+`WitnessReaction { witness, response: Response { reaction, disposition_delta, fight_delta, permanent, say } }` (a bark
+rides with any reaction, so `Say` left `Reaction`; `fight_delta` for Classic's base Fight edit); `ReportPlan(Vec<
+PlannedReport { reporter, target, recognition }>)`, `ReportTarget::Post(PlaceView)` (no `PlaceRef` type).
+`assess(&OffenceCtx)` takes `WitnessView { witness, law, knows_offender }` and four rule traits (`JurisdictionRules`,
+`ReactionRules`, `ReportRules::target -> Option`, `RecognitionRules::tier`; standard recognition is LW2b), walks
+witnesses in `ActorKey` order once each, reports only if someone observed and `can_report`, a law witness its own
+target; `Assessment { jurisdiction, seen, per_witness, reports }`, no bounty. `CrimeLedger::open` (ids from 1,
+`CrimeId::NONE` = 0; opened only for a seen batch), `pardon` (paid through, held dropped) -> `Pardon { .., tick }`,
+`Pardon::calms(player, jurisdiction, id)`. `OffenceTable::get` errors `UnknownOffence`. A2 (2026-11-29): `seen` needs an
+observer with `can_report` (an ally or corpse that saw counts for nothing, OpenMW `commitCrime`); `assess_reported` forces
+`seen` (an unseen assault on a guard is reported anyway); `ExpelRule::VictimElseNamed` + `ExpelRule::faction`.
 
 ### Jurisdictions, bounty and heat
 
@@ -184,7 +227,7 @@ resisting raise heat, never the stance.
 **Fairness** (decision 3; KCD2 players call unseen bounties unfair): every bounty entry carries `BountyCause {
 crime: CrimeId, kind, reporter, place, item, recognition, tick }`, listed in the journal and stats screen (LW17).
 
-`CrimeLedger { next_id, paid_through, causes: Vec<BountyCause> }` per (player, jurisdiction): every offence batch gets
+`CrimeLedger { next_id, paid_through, causes: Vec<BountyCause>, held }` per (player, jurisdiction): every offence batch gets
 an increasing `CrimeId`; witnesses remember the ids they saw (AI fact `crime.witnessed`); paying sets `paid_through =
 next_id - 1` and the host emits `Pardon { player, jurisdiction, through }`; witnesses with ids `<= through` calm down and
 restore their disposition. This is OpenMW's calm-down mechanism (`player.cpp` 414-426, `actors.cpp` 1203-1223) made data.
@@ -199,7 +242,7 @@ pub trait WitnessQuery {
 pub struct WitnessRequest { pub offender: PlayerId, pub at: WorldPos, pub kind: RecordId, pub victim: Option<ActorKey>,
                             pub rule: WitnessRule, pub radius_m: f32, pub tick: Tick }
 pub struct Witness { pub actor: ActorKey, pub saw: bool, pub heard: bool, pub is_victim: bool, pub can_report: bool,
-                     pub band: Band, pub visibility: f32 }    // ai.md awareness band and sight visibility
+                     pub band: AwarenessBand, pub visibility: f32 }    // sf_ai::AwarenessBand, sight visibility
 ```
 
 The AI lane answers with `OffenceObserved { offender, kind, witnesses, at, tick }` (ai.md "Crime, reactions,
@@ -241,8 +284,20 @@ knows_offender }) -> Recognition`, pure, fixed at sight; `disguise` in [0, 1] is
 offender wears. Standard: score = `visibility × (1 − disguise)`; `Identified` at `band >= Alerted` and score >=
 `identify_at`, `Description` at score >= `describe_at`, else `Unknown`; one tier higher for law and acquaintances (the
 adapter says who knows the offender). `Identified` charges the bounty; `Unknown` charges nothing and feeds AI23
-suspicion only; what `Description` charges is owner Q2 (recommended: guards learn the look and charge on identifying
-the player; until answered, as `Identified`). Classic: always `Identified`.
+suspicion only; `Description` charges nothing at delivery: the guard learns the look and the bounty lands when a guard
+identifies the player (owner Q2, 2026-11-26). Classic: always `Identified`. A delivered `Description` report's sum
+waits in its jurisdiction's `CrimeLedger.held` (`Vec<(CrimeId, i32)>`) and moves to the bounty on
+`CrimeCommand::Identify { player, jurisdiction }` (a guard's sight check over the learned look: AI lane); `Pardon`
+drops held sums with the rest.
+
+**As built (LW2b, 2026-11-29):** `sf_crime/src/report.rs`. `Report` adds `target`, `kind`, `arg`, `place`, `item` (the
+delivery sum and cause; `OffenceAttempt.item` is new for it); `file_reports(assessment, crime, attempt, &mut ReportId)`
+files `Pending` ones only for a seen batch. `Report::apply(ReportEvent::{Started, Arrived, ReporterDied,
+ReporterDowned, Tick}, ReportPolicy { timeout_ticks, on_timeout: Cancel | Deliver }, now) -> Option<ReportChanged>`;
+settled reports never move, a guard witness delivers on the first tick after filing, Classic delivers at the timeout.
+`stop_report` asks `ReportRules::stop(&StopIn { report, by: StopBy, seed })` (default never, Classic). Rules
+`StandardRecognition { identify_at, describe_at }`, `ClassicRecognition`; `HeatRaise { .., amount, tick }` from
+`HeatConfig` (`crime.heat.on_*`), `seen_wanted` only for the guard's own jurisdiction. Tunables bind in the host.
 
 ### Reactions, arrest, jail
 
@@ -266,6 +321,16 @@ the player; until answered, as `Identified`). Classic: always `Identified`.
 - **Net**: reports, heat raises and sessions are host-owned, per player, on the fixed tick; clients see
   `ReportChanged` and send `ReportRequest`/`ArrestRequest`.
 
+**As built (LW5, 2026-11-29):** `sf_crime/src/law.rs`. The stance enum is `LawStance` (`sf_ai::Stance` is the body's);
+`PlaceRef` is `PlaceView`; `bounty_stat` is a `sf_stats::StatKey`. `LawRules { stance, fine, jail_days }`, `StandardLaw
+{ bounty_per_day }` (`ladder_stance`; fine = bounty; days `max(1, bounty / per_day)`), `decay` (floor = `min(murder_floor,
+bounty)` while `CrimeLedger::on_record(murder kind)`), `Warning::stance_at`. `ArrestSession::open(&ArrestIn)` refuses
+`KillOnSight` (surrender too) and `NoBounty`; options `ArrestOptionDef { id, kind: Pay | PayKeepGoods | Jail | Resist |
+Flee }` in the jurisdiction's order, Pay needs the gold; `choose(option, &mut Settle)` settles once into `CrimeEffect`s
+(second choice `Closed`). `Sentence { .., release_place, clock, served }`, `serve(&dyn JailRules)`; `StandardJail` =
+a `Jailed` fact. The host binds `crime.jail.bounty_per_day` and `crime.law.warn_window_s`. `CrimeEffect::RaiseSkill { skill,
+source }` (A3, 2026-11-29) asks the stats rules for one skill level: the Classic jail sends `Penalty` once a day.
+
 **Crime tunables** (tunables.md; `crime.law.*` set the default jurisdiction only; heat cooling is AI29's):
 
 | Tunable | Unit | Range | Default | Source |
@@ -284,7 +349,10 @@ the player; until answered, as `Identified`). Classic: always `Identified`.
 
 ### Fences and stolen goods in services
 
-`StolenVeto` (services' `DealVeto`): selling a lot `stolen_from(item, merchant)` vetoes with `Confiscate` (goods to
+`StolenVeto` (services' `DealVeto`; seam: the adapter's `ServiceRules::vet_deal(ctx, session)`, `sf_rpg`
+`service/mod.rs:251`, is the only veto hook and `ServiceCtx` carries no stolen state, so `sf_crime` exposes a pure
+`stolen_veto(&StolenLedger, &TradeSession, merchant, &FenceRules) -> Result<(), DealVeto>` and the game's trade host
+hands it the player's ledger: Bevyrrowind's `MwServiceRules::vet_deal`, `mw_rpg` `barter.rs:597`, today `Ok(())`): selling a lot `stolen_from(item, merchant)` vetoes with `Confiscate` (goods to
 the merchant, then a theft `OffenceAttempt`, as Morrowind). Modern: other merchants refuse hot lots, no offence;
 cooled goods sell anywhere. Classic: only the victim refuses, forever. `FenceRules::accepts(&Merchant, &Item)` marks
 fences (decision 11; Skyrim, KCD2), who buy hot goods at price × `crime.fence.fresh_price_mult`: framework on,
@@ -351,11 +419,24 @@ themes style `sf-crime-*` parts.
 ### Commands and events (net rules 2, 5, 8)
 
 Client to host: `OffenceAttempt` (emitted by host systems; scripts through `CrimeCommand`), `LockRequest`,
-`ArrestRequest`, `ReportRequest::Stop`, `Take { item, from }` is the existing inventory command (the host derives the offence).
+`ArrestRequest`, `ReportRequest::Stop`. **Takes:** there is no framework take command (world pickups are the game's,
+Bevyrrowind `mw_rpg_bevy::TakeRequest` / `apply_takes`; container takes are `RpgCommand::MoveStack` out of the
+container's holder), so `sf_crime_bevy` defines the fact `ItemTaken { player: PlayerId, from: TakenFrom::{
+Placement(PlacementId) | Holder(Holder) }, item: RecordId, count: u32, at: WorldPos, tick }`, written by the game's
+take paths after the take; the host derives ownership, the ledger lot and the offence from it.
 Host to clients (each with tick, player): `ReportChanged { report, state }`, at delivery `OffenceCommitted { id,
 bounty_added, jurisdiction, cause: BountyCause }`,
 `BountyChanged { jurisdiction, total }`, `Pardon`, `ArrestOffered/ArrestEnded`, `SentenceStarted/SentenceServed`,
 `LockChanged`, `TrapSprung` (fields in crime-locks.md), `StolenChanged { item, count }`, `Refused { reason }`.
+
+**As built (LW6, 2026-11-29):** `sf_crime_bevy/src/host.rs`. `ItemTaken { player, from, item, count, value, currency }`:
+the game also passes the piece value and the money flag (the host knows neither); place, lot position and day come from
+`CrimeView` (players with handle, key, `place`, `exterior`; keys, ranks, set lifting globals, actor conditions,
+never-take objects, `day`), which the game keeps current. A container is `Holder::Actor(ActorKey(placement.0))` with an
+`ObjectLaw` (its ownership passes to the contents), else an actor's inventory. `StolenLedgers` (per player):
+`vet_sale` for the trade host (policy + fences from `CrimeHostRules`), `StolenConfiscated` (lots out, then theft on the
+merchant), `HeldChanged` (reconcile), daily `cool` (`crime.stolen.cool_*`; Classic sets `Permanent`); offences go out as
+`OffenceAttempted(OffenceAttempt)` for LW9a. `Refused` is the activation pipeline's `UseRefused`.
 
 ## Co-op (net-ready rules)
 
@@ -423,7 +504,7 @@ Bevy-free, exact assertions, synthetic records and GMSTs (`sf_crime` tests):
   error; `assess` is total over empty witness lists and never changes bounty.
 - **Reports**: delivery applies the bounty once per `CrimeId` to the report's jurisdiction (another jurisdiction's guard
   receiving it changes nothing); each cancel cause files nothing; recognition tiers exact (disguise, law,
-  acquaintance; Classic `Identified`).
+  acquaintance; Classic `Identified`); a `Description` delivery holds its sum, `Identify` moves it, `Pardon` drops it.
 - **Jurisdictions** (fake `JurisdictionRules`, two jurisdictions A, B): a crime at A charges A only; a B guard's
   stance reads B's bounty (A's 5000 gives `Ignore`); a `Wanted` fact about A held by a B guard raises no heat;
   `CurrentJurisdiction` changes once per border crossing, never per tick.

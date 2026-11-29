@@ -1,0 +1,37 @@
+[package]
+name = "mw_crime"
+description = "Morrowind crime adapter core on sf_crime (crime-adapter.md): reference owner, lock, key and trap data with the content load rule, and the crime game settings (MwCrimeGmst); ownership, offences, law and jail follow"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# Bevy-free core (build-perf.md rule 1): in hakari's final-excludes. No `sf_ai` dependency of its own
+# (crime-adapter.md "Who owns what": the awareness port is `mw_ai`'s).
+[dependencies]
+# `placement_id`: a CELL ref's placement key.
+mw_world.workspace = true
+# `WorldPos`: where a stolen lot was taken.
+sf_coords.workspace = true
+# The framework types this adapter fills (`Ownership`, `LockState`, `TrapState`, `ObjectLaw`, `LockRules`).
+sf_crime.workspace = true
+# `StatKey`, `IncreaseSource`: a jurisdiction's bounty stat, Classic jail's skill levels (Bevy-free).
+sf_stats.workspace = true
+# `ActorKey`: an owner NPC's key (its placement).
+sf_ids.workspace = true
+# `RecordDb`, `RecordId`: CELL refs, NPCs, GMSTs.
+sf_records.workspace = true
+# `PlacementId`.
+sf_world.workspace = true
+# `Cell`, `Npc`, `GameSetting`.
+tes3 = { workspace = true, features = ["esp"] }
+
+[dev-dependencies]
+# The real-install counts (skipped without an install).
+mw_install.workspace = true
+mw_records.workspace = true
+mw_vfs.workspace = true
+sf_vfs.workspace = true
+
+[lints]
+workspace = true
