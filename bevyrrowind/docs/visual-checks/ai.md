@@ -160,7 +160,7 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Kind: game, dev build. `owner_launch.sh view "Balmora, Eight Plates" --hour 12` (the tavern, noon).
 - Do: open the console, click an NPC standing in the room, type `ai.use seat` (the line answers ``uses `seat`
   within 8 m: N slot(s) it can use``; `ai.use seat 15` looks further). Watch it walk to a chair or bench, sit, and stay.
-- Known gap: the seat's own collision may nudge a seated NPC off its frame (BG-81); note it, it is not this check.
+- Known gap: the seat's own collision may nudge a seated NPC off its frame (BG-98); note it, it is not this check.
 - Q1: does it walk to a free seat (not one someone already sits on) and sit down on it? (expected yes)
 - Q2: once seated, does it stay sitting, facing out of the seat, without sliding or jittering? (expected yes)
 - Q3: told the same on a second NPC, does it pick another free seat rather than the first one's? (expected yes)

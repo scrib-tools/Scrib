@@ -103,7 +103,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `ai.slots.door_probe_m` queues on its doorway slot, stands clear of the leaf's arc, opens it through `ActivateCommand`
   (`open`), walks through and releases (the door closes behind). Doors in `NpcRefusedDoors` (locked, trapped or `OnActivate`-scripted swing doors, AI14f2: the AI12c rule) or
   kept shut by a gate fail the pass (`WalkerDoorRefused`) and retry after `ai.slots.repick_s`; the corridor still runs
-  through them (NV10a). A walker holding a chair claim opens without a ticket and the door stays open (BG-82).
+  through them (NV10a). A walker holding a chair claim opens without a ticket and the door stays open (BG-100).
 - **Perception** (AI8, 2026-11-25; `sf_ai` perception/profile/sight/light/search, `sf_ai_bevy` sight.rs, light.rs,
   hearing.rs): walkers are `AiObserver`s, the player is `Perceivable` (`mw_walkers_bevy/src/sight.rs`); per fixed tick,
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky

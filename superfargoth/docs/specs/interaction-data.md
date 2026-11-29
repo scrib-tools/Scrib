@@ -137,7 +137,7 @@ is skipped. Never a panic, never a crash at use: a skipped entry is as if absent
   (`sf_mods/src/load.rs:130-170`) keys a mod's on-disk files by (path, size, mtime), and the builtin mod's embedded
   base records (a `MemSource`, no stat) by their bytes through the adapter stamp (`mw_mods/src/lib.rs:522-534`): a
   local change is always caught. The net spec's join check reuses that fingerprint, whose mtimes differ between two
-  machines with identical mods; that is the net spec's to fix (`docs/bugs.md` BG-71), not IN48's.
+  machines with identical mods; that is the net spec's to fix (`docs/bugs.md` BG-101), not IN48's.
 
 ## Cost
 
@@ -178,7 +178,7 @@ adapter page lists which records the base data defines and gives the pack's own 
 `breakable.rs`, `input.rs`, `mw_player_bevy` and Morrowind.esm. Fixed: slot keys `<verb>_<n>` (dotted keys can't be
 patched), maps as plain default fields, `set: None` vs `remove`, provenance through `Entry::last_touched_by`, the
 index-shift on reload (prefix rule), data verbs surviving the sit switch, the prompt string type and the `mw_mods`
-manifest in IN48d, the net fingerprint (BG-71). Confirmed: door slot verb `pass` (`defs.rs:308`), carryable lights'
+manifest in IN48d, the net fingerprint (BG-101). Confirmed: door slot verb `pass` (`defs.rs:308`), carryable lights'
 `take` is a def verb (`light.rs:96`), `register_kinds` at `mw_mods/src/lib.rs:465`, ids lowercased (`id.rs:14-19`).
 
 **As built (IN48a, 2026-11-29).** `sf_interaction::data` (`data.rs`, 10 tests in `tests_data.rs`). Validation and
