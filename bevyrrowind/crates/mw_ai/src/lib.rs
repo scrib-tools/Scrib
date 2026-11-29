@@ -25,6 +25,7 @@ pub mod nav;
 pub mod packages;
 pub mod pathgrid;
 pub mod policy;
+pub mod schedules;
 pub mod settings;
 pub mod wander;
 

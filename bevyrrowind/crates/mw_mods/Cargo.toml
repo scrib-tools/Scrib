@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 dirs.workspace = true
+# The `mw.ai.schedule_rule` record kind (vanilla NPCs' day patterns, MA8).
+mw_ai.workspace = true
 mw_install.workspace = true
 mw_records.workspace = true
 mw_vfs.workspace = true
@@ -25,6 +27,8 @@ sf_vfs.workspace = true
 tes3 = { workspace = true, features = ["esp", "bsa"] }
 
 [dev-dependencies]
+# Dummy places for the builtin schedules' test.
+sf_world.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -410,6 +410,13 @@ yet and no schedule record ships: MA8 is that.
   `MorrowindSchedules` or `NoSchedules` into `AiSchedules` at load; a change at runtime is a rules change (AI11d
   reconciles every stack).
 
+**As built (MA8a, 2026-11-29):** `mw_ai::schedules` holds `ScheduleRule { schedule, who, order }` (`Who::Serves |
+Class(id) | Wanderer`), `ANCHOR_POST`/`ANCHOR_BED`, `register_schedule_kinds` (both kinds; `mw_mods` calls it in
+`register_kinds` and `base_record_db`) and `ordered_rules` (order, then id). `mw_mods/data/records/schedules.ron`
+(4th `BASE_RECORDS` file): `mw.shop`, `mw.tavern`, `mw.commoner` patterns and rules (orders 10 tavern, 20 shop, 30
+commoner); post caps 16 / 16 / 32 m, bed `Use(3 m, ["bed.lie"])` (Guess). Test `mw_mods` builtin schedules: 3 + 3, order,
+every minute of a Tamrielic day in exactly one window.
+
 Sources (read 2026-11-29 as search summaries, U): [UESP-Time] https://en.uesp.net/wiki/Morrowind:Time ;
 [UESP-SkyStores] https://en.uesp.net/wiki/Skyrim:Stores ; [UESP-LC] https://en.uesp.net/wiki/Morrowind_Mod:Living_Cities ;
 [GH-OMW] https://modding-openmw.gitlab.io/go-home ; [NX-56629] https://www.nexusmods.com/morrowind/mods/56629 .
