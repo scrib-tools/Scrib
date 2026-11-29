@@ -324,3 +324,16 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Owner 2026-11-22 (first look): position-dependent vanishing gone; a torch-carrying NPC's shadows flicker slowly; many stutters (recorded: 29/min in every arm, streaming, not lamp shadows: `.sessions/stutter-diagnosis.md`). Torch cause: a slow sway settled the torch into the static path, each settling faded its shadow out and in. Fix: `sf_sky_bevy::CarriedLight` on held lights (always the moving path), set at the `HeldTorch` spawn.
 - Owner 2026-11-22 (second look, build of 17:01): "Torch is fixed yes".
 - Status: **confirmed 2026-11-22** (vanishing and torch flicker); SH-13 / SH-21 not re-judged.
+
+### SH-35: Stepped sun direction, no shadow crawl as the sun moves (BG-2, ROADMAP 1.38 F1, built 2026-11-29, on)
+- Built: the sun/moon light holds its direction until the sky's sun has turned 0.1 deg, then jumps (`sf_sky/src/sun_step.rs`,
+  `shadow.sun.step`, `shadow.sun.step_deg`); before, it turned every frame and shadow edges crawled.
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab` (synthetic `levels/shadow-lab.ron`; camera `far`, the
+  cluster 100 m from the floating origin; 15:30, `--weather clear`; the clock runs at the game's rate, `T` speeds it up).
+  Tab switches arm A "stepped sun" / B "continuous sun" (one line at the bottom names the live arm).
+- Look at: the posts', pickets' and pergola lattice's shadow edges on the ground, 30 s per arm; then fly west to the near
+  cluster at the origin (or `--camera near`).
+- Questions: (1) A: edges hold still between small jumps (about one a second), no crawl or shimmer? (2) B: edges crawl or
+  shimmer at the far cluster (the bug reproduced)? (3) A: is the jump itself visible as a tick or pop (at `T` x4 too)?
+  (4) Near cluster: A and B look the same or A better?
+- Status: **awaiting owner**.

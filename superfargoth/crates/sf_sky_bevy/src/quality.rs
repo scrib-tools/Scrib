@@ -5,6 +5,7 @@
 //! - the lamp budget ([`PointShadowBudget`]: count, map size, fade, contact, day gate) and lamp
 //!   face culling (`bevy_pbr::PointShadowFaceCull::enabled`);
 //! - the sun/moon shadow gate ([`SunShadowGating`]);
+//! - the sun/moon light direction step ([`crate::SunDirectionStepping`], BG-2; a feature switch);
 //! - the sun's cascades and PCSS ([`SunShadowQuality`], when the app inserts it) into
 //!   [`SkyRenderOptions`]; the sun and moon lights follow the options' cascades, bias, contact
 //!   shadows and PCSS size when they change ([`sync_sky_lights`]);
@@ -29,6 +30,7 @@ use bevy_pbr::{ContactShadows, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOc
 use bevy_render::camera::TemporalJitter;
 use bevy_render::view::Msaa;
 use sf_sky::sun_gate as sun;
+use sf_sky::sun_step;
 use sf_sky::{RenderPath, Upscaling};
 use sf_tunables::{AnyDef, Cost, Def, Effect, FeatureSwitch, Group, Id, Lifetime, Source, Type, Unit, def};
 use sf_tunables_bevy::{TunableSystems, Tunables, TunablesAppExt};
@@ -225,6 +227,8 @@ impl Plugin for ShadowQualityPlugin {
         bind(app, &sun::CONTRAST, |g: &mut SunShadowGating, [off, full]| (g.0.contrast_off, g.0.contrast_full) = (off, full));
         bind(app, &sun::HYSTERESIS, |g: &mut SunShadowGating, v| g.0.hysteresis = v);
         bind(app, &sun::FADE, |g: &mut SunShadowGating, v| g.0.fade_seconds = v);
+        // The sun/moon direction step (BG-2).
+        crate::bind_sun_step_tunables(app);
         // The sun's cascades and PCSS.
         bind(app, &SUN_CASCADES, |q: &mut SunShadowQuality, v| q.splits.num_cascades = v);
         bind(app, &SUN_DISTANCE, |q: &mut SunShadowQuality, v| q.splits.maximum_distance = v);
@@ -240,6 +244,7 @@ impl Plugin for ShadowQualityPlugin {
         });
         let ids = ViewQualityIds::register(app);
         app.add_feature_switch(&SUN_SOFT_SWITCH)
+            .add_feature_switch(&sun_step::STEP_SWITCH)
             .add_feature_switch(&CONTACT_SWITCH)
             .add_feature_switch(&SSAO_SWITCH)
             .add_feature_switch(&UPSCALING_SWITCH);

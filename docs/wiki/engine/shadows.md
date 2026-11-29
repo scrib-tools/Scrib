@@ -21,6 +21,13 @@ Everything else is unshadowed.
   per cascade (F1, `BEVYRROWIND_CASCADE_ENCODERS=1`, `per_view_shadow_encoder_slot`, vendored `bevy_pbr/src/render/light.rs:3752`).
   The moon has its own 2 shorter cascades, shadows off until the sky says so (`lib.rs:473`, `write_light` `:654`).
   The sky turns sun shadows off in interiors and at night (`write_light`); sun and moon use `RenderLayers::none()` indoors.
+- **Stepped sun direction (BG-2, 2026-11-29, on).** `apply_lights` (`superfargoth/crates/sf_sky_bevy/src/lib.rs:782`) writes
+  each sky light's `Transform` from a held direction (`:813`, `:822`, `set_if_neq`), not the sky's: `sf_sky/src/sun_step.rs`
+  `DirectionStep::update` keeps it until the sky has turned more than `shadow.sun.step_deg` (0.1°), then jumps. Between
+  jumps the light basis is bit-identical, so Bevy's texel-snapped cascades hold still; before, the basis turned every frame
+  and edges crawled `r x omega` (r from the floating origin's cell centre, the basis pivot: ~15 cascade-0 texels/s at
+  100 m at time scale 30). Shading and the sun disk step too (0.1° = 5 % of the 2° disk). A jump turns more than the
+  hold's 0.1° sun threshold, so it releases held cascades once. Off (`shadow.sun.step off`) = continuous.
 - **Sun/moon gate (on by default (owner 2026-11-17); ROADMAP 1.25 CW-8).** The light the elevation rule lets cast keeps its
   cascades only while its shadow shows: contrast `c = E_direct / (E_direct + E_fill)` (`sf_sky/src/sun_gate.rs:176`),
   `E_direct` = ground illuminance on a receiver facing the light x the cloud shadow map's mean
@@ -147,7 +154,7 @@ Live tunables (`set <name> <value>` in the console, BRP `sf.tunables/set`, `--se
 `.face_cull` (+ `.margin_deg`), `.batched_pass`, `.cache.enabled` (+ 11 `shadow.lamp.cache.*` policy values),
 `.atlas.enabled` (+ 10 `shadow.lamp.atlas.*` sizes/tiers/guard/max_lamps/handover values); sun `shadow.sun.cascades`,
 `.distance_m`, `.split_lambda`, `.overlap`, `.soft`, `.soft_size_texels`,
-`.gate` (+ `.contrast`, `.hysteresis`, `.fade_s`); views `shadow.contact` (+ `.steps`, `.thickness_m`, `.length_m`),
+`.gate` (+ `.contrast`, `.hysteresis`, `.fade_s`), `.step` (feature switch) + `.step_deg`; views `shadow.contact` (+ `.steps`, `.thickness_m`, `.length_m`),
 `shadow.filter` (auto|hardware|gaussian|temporal), `render.ssao.quality`. Deprecated env aliases: `BEVYRROWIND_POINT_SHADOWS`,
 `_LAMP_CONTACT`, `_SHADOW_FILTER`, `_SSAO`, `_LAMP_DAY_GATE`, `_POINT_FACE_CULL`, `_LAMP_CACHE`, `_LAMP_BATCHED_PASS`,
 `_LAMP_ATLAS`, `_SUN_SHADOW_GATE`; `--point-shadows N`,

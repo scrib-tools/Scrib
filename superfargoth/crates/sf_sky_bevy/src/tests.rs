@@ -818,3 +818,38 @@ fn the_sky_calendar_follows_the_calendar_view() {
     let changed = app.world().resource_ref::<SkyConfig>().last_changed();
     assert!(changed.get() <= tick.get(), "SkyConfig rewritten on a frame the view did not change");
 }
+
+/// BG-2: the sun light holds its direction (bit for bit) until the sky's sun has turned more
+/// than `shadow.sun.step_deg`, then jumps to it; off follows the sky every frame.
+#[test]
+fn sun_light_direction_steps() {
+    let set_hour = |app: &mut App, hour: f64| {
+        app.world_mut().resource_mut::<GameClock>().now = GameClock::at(172.0, hour, SkySettings::default().calendar.day_ms()).now;
+        app.update();
+    };
+    let sky_sun = |app: &App| app.world().resource::<CurrentSky>().0.sun.direction;
+    let mut app = app(10.0);
+    app.world_mut().spawn(SkyCamera::default());
+    app.update();
+    app.update();
+    assert!(app.world().resource::<SunDirectionStepping>().0.enabled, "on by default");
+    let (_, held) = sun(&mut app);
+    assert!((held.forward().as_vec3() + sky_sun(&app)).length() < 1e-4);
+    let first = sky_sun(&app);
+
+    // 0.003 h: the sun turns ~0.045 deg (15 deg/h at most), under the 0.1 deg step.
+    set_hour(&mut app, 10.003);
+    assert_ne!(sky_sun(&app), first, "the sky moved");
+    assert_eq!(sun(&mut app).1, held, "the light did not");
+
+    // 0.02 h: ~0.3 deg, past the step: the light jumps to the sky.
+    set_hour(&mut app, 10.02);
+    let (_, jumped) = sun(&mut app);
+    assert_ne!(jumped, held);
+    assert!((jumped.forward().as_vec3() + sky_sun(&app)).length() < 1e-4);
+
+    // Off (the A/B arm): the light follows every frame.
+    app.world_mut().resource_mut::<SunDirectionStepping>().0.enabled = false;
+    set_hour(&mut app, 10.021);
+    assert!((sun(&mut app).1.forward().as_vec3() + sky_sun(&app)).length() < 1e-6);
+}

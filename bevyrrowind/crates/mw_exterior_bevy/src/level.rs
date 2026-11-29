@@ -36,6 +36,7 @@ use sf_world_bevy::{Streaming, WorldIndexSource, WorldspaceRegistry, to_grid};
 pub mod actors;
 pub mod nav;
 pub mod rock_lab;
+pub mod shadow_lab;
 pub mod texture_lab;
 
 /// `view level:<name>`.
@@ -53,6 +54,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("shapes-bench", include_str!("../../../levels/shapes-bench.ron")),
     ("texture-lab", include_str!("../../../levels/texture-lab.ron")),
     ("rock-lab", include_str!("../../../levels/rock-lab.ron")),
+    ("shadow-lab", include_str!("../../../levels/shadow-lab.ron")),
     ("perception-lab", include_str!("../../../levels/perception-lab.ron")),
 ];
 
@@ -163,6 +165,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     if let Some(content) = setup.rock_lab.clone() {
         rock_lab::add(app, content);
+    }
+    if setup.level.name == shadow_lab::NAME {
+        shadow_lab::add(app);
     }
     app.insert_resource(WorldIndexSource(Arc::new(LevelIndex::new(&setup.worldspace, base, placements))))
         .insert_resource(ActiveLevel(setup))

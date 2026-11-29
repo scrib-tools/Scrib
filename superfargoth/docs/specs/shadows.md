@@ -167,6 +167,45 @@ shadowed lamp cost ~58 k specialise + bin operations (6 faces x ~9.6 k static en
 - Tests: `gpu_culled_casters::tests` (which faces list which casters; rebuilt only on change; no list without a map).
 - Measured: [ledger/statics.md](../../../docs/ledger/statics.md) 2026-11-15.
 
+## Sun direction step (BG-2, ROADMAP 1.38 F1, built 2026-11-29)
+
+**Problem.** Sun shadows crawled as the sun moved (owner, Seyda Neen 12:00). `apply_lights` wrote the light's `Transform`
+from the sky's direction every frame; Bevy's stabilisation (bounding-sphere fit + texel snap of the cascade centre in light
+space, `bevy_light-0.20.0/src/cascade.rs:224-334`) cancels translation only, so a basis that turns a little each frame
+re-samples every texel every frame. The basis is a pure rotation about the render origin (`world_from_light =
+Mat4::from_quat(rotation)`, `cascade.rs:229`), i.e. the floating origin's 256 m cell centre: a receiver `r` m from it slides
+`r * omega` through the grid, at time scale 30 (0.125 deg/s) ~0.22 m/s at 100 m, ~15 cascade-0 texels/s (texel ~1.4 cm:
+High, 3 cascades to 205 m, 2048²). Far cascades (held, `cascade_hold`) jumped stepwise, cascade 0 crawled.
+
+**Reuse check.** Bevy 0.20: no option to step or decouple the shadow basis (`DirectionalLight` has none; the cascade build
+reads the light's `GlobalTransform` rotation only). Crates: none (the problem is the light's input). Industry: Unity's Time
+of Day asset moves the light on a timer, separately from the sky, to stop shadow flicker ("Increasing
+Light.UpdateInterval moves the light source less frequently and therefore reduces flickering",
+andererandre.github.io/TOD/docs); Epic's Fortnite VSM keeps cached sun pages while "the sun is not moving too quickly"
+(unrealengine.com/tech-blog/virtual-shadow-maps-in-fortnite-battle-royale-chapter-4); our research pass found no shipped
+engine documenting angle steps or cross-fades (`docs/research/shadows-sota-2026-11-29.md` 2.1, unsourced there).
+
+**Design.** `sf_sky::sun_step::DirectionStep`: hold the direction written to the light until the sky's direction has
+turned more than `shadow.sun.step_deg` (0.1 deg) away, then jump to it (hold-and-jump, not a lattice: any path, the moon
+too, never more than one step behind, a wobble under a step never re-triggers, a clock or weather jump follows at once).
+Between jumps the basis is bit-identical, so the snapped cascades are exactly stable; a jump re-samples once. An angle,
+not a timer (TOD): the jump size stays independent of the time scale. The shading and the drawn sun disk step with the
+light (Bevy's atmosphere draws the disk from it): 0.1 deg is 5 % of the 2 deg disk and an N.L change under 0.2 %.
+Splitting shadow and shading directions would need a patched `bevy_light` (not vendored) for no visible gain: rejected.
+A jump turns the basis by more than the step, so with the step at the far-cascade hold's 0.1 deg sun threshold each jump
+releases held cascades once and nothing releases them between jumps (the hold reads the stepped light).
+
+**Pivot.** A jump moves light-space positions by `r * step`: 0.17 m (~12 cascade-0 texels) at 100 m, 1.7 cm (~1 texel)
+10 m from the pivot. Past one texel the grid phase is effectively new anywhere, so each jump is one re-alias of the edges
+at every distance, not a bigger artefact far out: no pivot fix. The true shadow motion of a jump is `h * step /
+sin²(elevation)` for a caster of height `h` (10 m post: 2 mm at noon, ~6 cm at 30 deg, ~0.6 m at 10 deg elevation), which
+continuous rotation spreads over ~0.8 s.
+
+**As built.** `sf_sky/src/sun_step.rs` (rule, tunables `shadow.sun.step` = on, feature switch "Stepped sun direction",
+`shadow.sun.step_deg` = 0.1, 0 = continuous; exact tests); `sf_sky_bevy/src/sun_step.rs` (`SunDirectionStepping`,
+per-light holds); `apply_lights` writes `light_transform(stepped)` with `set_if_neq` (`sf_sky_bevy/src/lib.rs`); bound live
+in `quality.rs`. Owner check SH-35, scene `level-shadow-lab` (Tab: stepped vs continuous).
+
 ## What Bevy 0.20 gives (read in `bevy_light-0.20.0` / `bevy_pbr-0.20.0`, 2026-10-19)
 
 - **Per light:** `PointLight::shadow_maps_enabled`, `shadow_depth_bias`, `shadow_normal_bias`,
@@ -327,6 +366,7 @@ Superseded by the shadow reset (2026-10-21); moved verbatim to [archive/shadows-
 | Static caster caching | Doom 2016, HDRP mixed cached, UE cached shadows, Flax | `sf_shadow_cache_bevy` (auto mobility); Bevy still runs its per-face views | **GAP** (audit 2026-11-16): cache off in the game since 2026-10-21 (`POINT_SHADOW_CACHE = false`); vendored PRs #26149/#26161 only skip unchanged views (see "Reset B1 as built") |
 | Dynamic casters over cached copy | HDRP, UE, Clockwork (30 Hz) | `sf_shadow_cache_bevy` composites movers over the static copy; #26161 alone redraws whole cubes (see "Reset B1 as built") | **GAP**: no mover compositing in the game; 2 + 1 lights redraw per frame |
 | Atlas, per-light resolution | Doom, HDRP | one global cube size | **GAP (P2)**: slice 3 |
+| Moving sun without shimmer | Unity Time of Day `Light.UpdateInterval` (light moved less often than the sky); Fortnite VSM tolerates slow sun motion | light direction held until the sky turns > 0.1 deg (`sun_step`, "Sun direction step") | **match** (angle instead of a timer), awaiting owner SH-35 |
 | Contact shadows for unshadowed lights | UE | sun and moon, 0.3 m; lamps on High and Ultra (`PointShadowBudget::contact_shadows`) | **differ**: engines use one key light, short ray |
 
 ## Co-op

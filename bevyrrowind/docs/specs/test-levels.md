@@ -131,6 +131,19 @@ pass/fail gates). `levels/light-lab.ron`, scene `level-light-lab`, suite scenari
   existing `--point-shadows N`, `--range`, `--off contactshadows|shadowcache|actors`, `BEVYRROWIND_SHADOW_FILTER`.
 - **Sweeps:** `perf sweep` (docs/perf.md "Light lab cost model").
 
+## Shadow lab (built, shadow fix pass 1.38 F1, 2026-11-29)
+
+Reusable sun- and lamp-shadow lab. `levels/shadow-lab.ron`, scene `level-shadow-lab` (SH-35), code
+`crates/mw_exterior_bevy/src/level/shadow_lab.rs`.
+
+- **Ground and casters:** flat 300 x 120 m ground under the sky (no `interior`); three identical clusters (posts 3/5/8 m,
+  a 6 m pole, a 1.5 m picket fence, a 3 m pergola lattice) at x = 0, 50 and 100 m (z = -6). The level origin is the
+  floating origin's cell centre while the camera stays within ~160 m, so the clusters sit at ~8, 50 and 100 m from the
+  sun's shadow-basis pivot. Cameras `far`, `mid`, `near`, `top`.
+- **Clock:** the level resumes the game clock once at start (a scene's clock starts paused), so the sun turns; `T`
+  speeds it up, `P` pauses.
+- **A/B:** the scene's `ab:` switches `shadow.sun.step` on Tab. Later slices add lamps here (a `lights` rig).
+
 ## Texture lab (built, tx-lab, 2026-11-13)
 
 An asset viewer for texture-pack maps (owner 2026-11-13: "I don't think normals work", "a test scene, like a specific

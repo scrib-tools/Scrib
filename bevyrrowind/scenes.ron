@@ -1017,6 +1017,17 @@
             look_for: "a lit closed room, no sunlight; lamps on a grid at 3.5 m; with --point-shadows N the nearest N lamps cast pillar and walker shadows",
         ),
         (
+            name: "level-shadow-lab",
+            level: "shadow-lab",
+            camera: "far",
+            hour: 15.5,
+            description: "Greybox sun-shadow lab (shadow fix pass 1.38, BG-2): flat ground under a clear afternoon sun, three clusters of thin tall casters (posts 3/5/8 m, a pole, a picket fence, a pergola lattice) at 8, 50 and 100 m from the floating origin; the clock runs (T speeds it up), so the sun turns (cameras far, mid, near, top)",
+            look_for: "shadow edges of the posts, pickets and lattice on the ground: stepped (A) they hold still between small jumps about once a second; continuous (B) they crawl as the sun turns",
+            flags: ["--weather", "clear"],
+            checks: ["SH-35"],
+            ab: (set: "shadow.sun.step", a: (value: "true", label: "stepped sun"), b: (value: "false", label: "continuous sun")),
+        ),
+        (
             name: "level-texture-lab",
             level: "texture-lab",
             hour: 9.5,
