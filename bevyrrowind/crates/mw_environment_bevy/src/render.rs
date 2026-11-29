@@ -241,12 +241,14 @@ impl RenderSettings {
         if POINT_SHADOW_CACHE && self.shadow_cache {
             app.add_plugins(sf_shadow_cache_bevy::ShadowCachePlugin)
                 .insert_resource(sf_shadow_cache_bevy::ShadowCacheSettings { enabled: true, ..Default::default() })
-                .add_observer(movable_characters)
-                .add_systems(Update, shadow_captures_at_black.before(sf_world_bevy::StreamingSystems::Transition));
+                .add_observer(movable_characters);
         }
 
         // CW-4 S3: characters (and what they carry) are movers of the lamp shadow cache.
         app.add_observer(lamp_cache_movers);
+        // F3 (BG-73): lamp captures behind the door fade.
+        app.init_resource::<sf_sky_bevy::LampCaptureWarmup>()
+            .add_systems(Update, lamp_captures_at_black.before(sf_world_bevy::StreamingSystems::Transition));
         app.add_systems(Last, log_lighting_at_screenshot);
         app.add_systems(PostUpdate, publish_sun_occlusion.after(sf_atmos_bevy::CloudSystems::Drive));
     }
@@ -257,42 +259,34 @@ impl RenderSettings {
     }
 }
 
-/// Shadow reset A2: lamp maps are captured during the door fade. While the
-/// screen is black the cache warms up (unlimited captures, short settle), and
-/// the fade stays black until every shadowed lamp in view has its final cached
-/// faces (capped by `FadeTransition::gate_max_secs`), so the first visible
-/// frames have no capture flicker. Removal path: slice B's patched `bevy_pbr`
-/// replaces the cache.
-/// The budget must have caught up first: the arrival's lamps take a slot over
-/// two frames (twin, then the map), so until then the cache has nothing pending.
-#[allow(clippy::type_complexity)]
-fn shadow_captures_at_black(
-    mut fade: ResMut<sf_world_bevy::FadeTransition>,
-    mut settings: ResMut<sf_shadow_cache_bevy::ShadowCacheSettings>,
-    stats: Res<sf_shadow_cache_bevy::ShadowCacheStats>,
+/// Shadow fix F3 (BG-73): lamp shadows fill behind the door fade, not in view. At full black the
+/// lamp shadow cache warms up (`sf_sky_bevy::LampCaptureWarmup`: no per-frame capture cap) and the
+/// fade stays black while a shown slot holder near the traveler has no confirmed capture
+/// (`sf_sky_bevy::LampCapturesPending`), for at most the reveal gate's cap
+/// (`sf_world_bevy::RevealGate::gates_max_secs`, its test `external_gates_hold_up_to_their_cap`).
+fn lamp_captures_at_black(
+    fade: Option<ResMut<sf_world_bevy::FadeTransition>>,
+    mut warmup: ResMut<sf_sky_bevy::LampCaptureWarmup>,
     budget: Res<PointShadowBudget>,
     places: Query<&GlobalTransform>,
-    lights: Query<(&GlobalTransform, &PointLight, &InheritedVisibility), With<sf_sky_bevy::BudgetedShadow>>,
+    pending: sf_sky_bevy::LampCapturesPending,
 ) {
+    let Some(mut fade) = fade else { return };
     let eye = match fade.phase() {
         sf_world_bevy::FadePhase::Hold { traveler, .. } => places.get(*traveler).ok().map(GlobalTransform::translation),
         _ => None,
     };
-    let black = eye.is_some();
-    if settings.warmup != black {
-        settings.warmup = black;
-    }
-    let Some(eye) = eye else { return };
-    let (mut candidates, mut shadowed) = (0, 0);
-    for (at, light, shown) in &lights {
-        if shown.get() && at.translation().distance(eye) < budget.fade_end {
-            candidates += 1;
-            shadowed += usize::from(light.shadow_maps_enabled);
-        }
-    }
-    if !stats.settled() || shadowed < candidates.min(budget.max) {
+    let (warm, hold) = captures_at_black(eye, |eye| pending.count(eye, budget.fade_end));
+    warmup.set_if_neq(sf_sky_bevy::LampCaptureWarmup(warm));
+    if hold {
         fade.hold();
     }
+}
+
+/// `(warm up, hold the fade)` for a fade at black seen from `eye` (`None`: not at black), given
+/// the lamps still pending around a place.
+fn captures_at_black(eye: Option<bevy_math::Vec3>, pending: impl Fn(bevy_math::Vec3) -> usize) -> (bool, bool) {
+    eye.map_or((false, false), |eye| (true, pending(eye) > 0))
 }
 
 /// Characters (and what hangs off them: held items, attachments) are movers
@@ -362,6 +356,17 @@ fn log_lighting_at_screenshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F3 (BG-73): at black the cache warms up and the fade holds while lamps near the traveler are
+    /// pending; released once none is (the cap is the reveal gate's, `external_gates_hold_up_to_their_cap`);
+    /// not at black, neither.
+    #[test]
+    fn the_door_fade_holds_while_lamp_captures_are_pending() {
+        let here = bevy_math::Vec3::new(1.0, 2.0, 3.0);
+        assert_eq!(captures_at_black(None, |_| 3), (false, false), "not at black");
+        assert_eq!(captures_at_black(Some(here), |eye| usize::from(eye == here) * 2), (true, true), "pending: hold");
+        assert_eq!(captures_at_black(Some(here), |_| 0), (true, false), "confirmed: release");
+    }
 
     /// N1: the game's render settings turn the flat ambient's specular off (the vendored
     /// `bevy_pbr` view flag `AMBIENT_LIGHT_FLAGS_DIFFUSE_ONLY_BIT` follows this resource).

@@ -70,7 +70,6 @@ use bevy_render::renderer::RenderGraph;
 use bevy_render::{ExtractSchedule, MainWorld, RenderApp};
 use sf_diag_bevy::DiagCounters;
 use sf_scene::{CELLS_EXT, CELLS_STEP, CHAINS_EXT, CHAINS_STEP, SpaceConfig};
-use sf_shadow_cache_bevy::ShadowCacheSystems;
 use sf_world::WorldspaceId;
 use sf_world_bevy::{SceneCells, StreamingSystems, WorldOriginSystems, WorldspaceRegistry};
 
@@ -195,7 +194,7 @@ impl Plugin for ScenePlugin {
             )
             // Fix 5: the cached lamp shadows recapture where batch slots changed (`shadows`).
             .init_resource::<ReportedCells>()
-            .add_systems(PostUpdate, report_shadow_casters.after(WorldOriginSystems).before(ShadowCacheSystems))
+            .add_systems(PostUpdate, report_shadow_casters.after(WorldOriginSystems).in_set(sf_world_bevy::StaticCastersReport))
             .add_systems(Last, publish_scene_gauges.run_if(resource_exists::<DiagCounters>));
         if self.config.enabled {
             app.insert_resource(SceneCells(Some(Arc::new(SceneHook))));

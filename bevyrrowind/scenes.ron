@@ -432,6 +432,16 @@
             checks: ["DR-1", "DR-2"],
         ),
         (
+            name: "shadow-door-balmora-guild-night",
+            cell: "Balmora",
+            camera: "-316.6,10.4,200.5,-312.6,10.0,200.35",
+            hour: 22.0,
+            flags: ["--weather", "clear"],
+            description: "Shadow fix F3 (BG-72, BG-73), in context (a test level cannot stream cells): night street in front of the Balmora Guild of Mages' lower door; wait ~10 s for the street to stream, then Space walks through the door, Space inside walks back out; F11 free camera for the street part",
+            look_for: "inside, the first frame after the fade already has the lamp shadows (no shadows filling in over a second); back outside, the lamp shadows of buildings on both sides of the street are there, also on the side that streamed in last; after flying 500 m east and back, no shadow is missing and none is left floating where nothing stands",
+            checks: ["SH-37"],
+        ),
+        (
             name: "door-balmora-guild-auto",
             cell: "Balmora",
             camera: "-316.6,10.4,200.5,-312.6,10.0,200.35",

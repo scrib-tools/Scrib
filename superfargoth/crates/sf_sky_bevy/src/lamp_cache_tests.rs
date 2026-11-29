@@ -17,10 +17,12 @@ use bevy_pbr::{
     AtlasPointShadowMap, AtlasPointShadowReport, CachedPointShadowMap, CachedPointShadowReport, PointShadowCacheStore,
     point_shadow_view_faces,
 };
-use bevy_transform::components::GlobalTransform;
+use bevy_transform::components::{GlobalTransform, Transform};
 use sf_tunables::Type;
 use sf_tunables_bevy::Tunables;
-use sf_world_bevy::WorldOrigin;
+use sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins;
+use sf_world_bevy::big_space::prelude::{BigSpace, CellCoord, FloatingOrigin};
+use sf_world_bevy::{StaticCastersChanged, world_grid};
 
 use crate::lamp_cache::{LampCacheReports, LampCacheStats, LampShadowMobility};
 use crate::lamp_cache_render_tests::RenderExtract;
@@ -66,8 +68,16 @@ fn caster(app: &mut App, at: Vec3) -> Entity {
 /// A lamp (range 10 m) in a room with two statics, a viewer 5 m away, one budget slot, no fade
 /// time, 100 ms frames, the cache switched `on` or not.
 fn room(on: bool) -> Room {
+    room_in(on, false)
+}
+
+/// [`room`], with `big_space`'s grid propagation when `grids` ([`into_grid`]).
+fn room_in(on: bool, grids: bool) -> Room {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins).add_plugins(PointShadowPlugin);
+    if grids {
+        app.add_plugins(BigSpaceMinimalPlugins);
+    }
     app.finish();
     app.cleanup();
     app.insert_resource(PointShadowBudget { max: 1, fade_time: 0.0, ..PointShadowBudget::default() });
@@ -228,24 +238,187 @@ fn a_moved_lamp_takes_the_stock_path_until_still() {
     assert!(!room.light().shadow_maps_enabled);
 }
 
-/// The floating origin moves 32 cells (`sf_world_bevy::WorldOrigin`, 8192 m): every render-space
-/// position jumps alike. F2: the lamp's own move test removes the shift (it never compares casters).
+/// The room's lamp, statics and camera under a `big_space` grid (a worldspace), placed by
+/// `CellCoord` + `Transform` (`big_space` writes their `GlobalTransform`), with a floating-origin
+/// proxy at the grid's cell 0. Returns the grid root and the proxy.
+fn into_grid(room: &mut Room, with_camera: bool) -> (Entity, Entity) {
+    let world = room.app.world_mut();
+    let grid = world.spawn((BigSpace::default(), world_grid(), GlobalTransform::default())).id();
+    let origin = world.spawn((CellCoord::default(), Transform::IDENTITY, FloatingOrigin, ChildOf(grid))).id();
+    let mut members = vec![room.lamp, room.statics[0], room.statics[1]];
+    if with_camera {
+        members.push(room.camera);
+    }
+    for e in members {
+        let at = world.get::<GlobalTransform>(e).expect("placed").translation();
+        world.entity_mut(e).insert((CellCoord::default(), Transform::from_translation(at), ChildOf(grid)));
+    }
+    (grid, origin)
+}
+
+/// Moves a floating-origin proxy by whole cells: its grid rebases every `GlobalTransform` in it.
+fn move_origin(room: &mut Room, origin: Entity, by: IVec3) {
+    let mut cell = room.app.world_mut().get_mut::<CellCoord>(origin).expect("proxy");
+    cell.x += by.x;
+    cell.y += by.y;
+    cell.z += by.z;
+}
+
+/// The floating origin moves 32 cells (8192 m) in the lamp's grid: every render-space position
+/// in it jumps alike. F2: the lamp's own move test removes its grid's shift.
 #[test]
 fn an_origin_shift_changes_nothing() {
-    let mut room = room(true);
-    room.app.insert_resource(WorldOrigin::new(None, IVec3::new(4, 0, -7)));
+    let mut room = room_in(true, true);
+    let (_, origin) = into_grid(&mut room, true);
     room.run(6);
+    assert!(room.cached().is_some() && room.ready(), "cached and captured");
+    let before = room.app.world().get::<GlobalTransform>(room.lamp).expect("lamp").translation();
     room.take_frames();
-    // `big_space` positions are relative to the origin's cell: the origin 32 cells west and
-    // south moves everything 8192 m east and north.
-    let shift = Vec3::new(8192.0, 0.0, -8192.0);
-    room.app.insert_resource(WorldOrigin::new(None, IVec3::new(4 - 32, 0, -7 + 32)));
-    for e in [room.lamp, room.camera, room.statics[0], room.statics[1]] {
-        room.translate(e, shift);
-    }
+    move_origin(&mut room, origin, IVec3::new(32, 0, -32));
     room.run(30);
+    let after = room.app.world().get::<GlobalTransform>(room.lamp).expect("lamp").translation();
+    assert!((before - after - Vec3::new(8192.0, 0.0, -8192.0)).length() < 1e-3, "rebased: {before} -> {after}");
     assert!(room.cached().is_some(), "still cached");
     assert!(room.take_frames().iter().all(|&(view, draw, _)| view == 0 && draw == 0), "no recapture, no view");
+}
+
+/// A door into another worldspace and back (F3 check of F2): the viewer leaves the lamp's grid
+/// for another one, the left grid's floating-origin proxy moves (its cell jumps, so all of its
+/// `GlobalTransform`s do), the lamp keeps its slot while it fades out, then the viewer comes
+/// back. Shifts are per grid, so the left worldspace's lamp never counts as moved: no moving path,
+/// no recapture. With F2's active-worldspace shift it moved by three cells.
+#[test]
+fn a_worldspace_switch_moves_no_lamp_of_the_other_worldspace() {
+    let mut room = room_in(true, true);
+    room.app.insert_resource(PointShadowBudget { max: 1, fade_time: 10.0, ..PointShadowBudget::default() });
+    let (a, origin) = into_grid(&mut room, true);
+    let b = room.app.world_mut().spawn((BigSpace::default(), world_grid(), GlobalTransform::default())).id();
+    room.app.world_mut().spawn((CellCoord::default(), Transform::IDENTITY, FloatingOrigin, ChildOf(b)));
+    room.run(25); // fade 0.25 (10 s fade): still held through the 10 frames away
+    assert!(room.cached().is_some() && room.ready(), "cached and captured");
+    room.take_frames();
+
+    // Through the door: the camera into grid B, A's origin proxy jumps three cells.
+    let camera = room.camera;
+    room.app.world_mut().entity_mut(camera).insert(ChildOf(b));
+    move_origin(&mut room, origin, IVec3::new(3, 0, 0));
+    for frame in 0..10 {
+        room.run(1);
+        assert!(room.cached().is_some(), "frame {frame}: the left worldspace's lamp left the cache");
+        assert!(room.fade() > 0.0, "frame {frame}: still held while it fades out");
+    }
+    // And back out: the camera into A again, the proxy back.
+    room.app.world_mut().entity_mut(camera).insert(ChildOf(a));
+    move_origin(&mut room, origin, IVec3::new(-3, 0, 0));
+    room.run(10);
+    assert!(room.cached().is_some(), "cached on return");
+    assert!(room.take_frames().iter().all(|&(view, draw, _)| view == 0 && draw == 0), "no recapture, no view");
+}
+
+/// A GPU instance batch (one entity, instances rewritten in place) in the room.
+fn batch(room: &mut Room) -> Entity {
+    use bevy_pbr::gpu_instance_batch::GpuBatchedMesh3d;
+    room.app
+        .world_mut()
+        .spawn((GpuBatchedMesh3d { mesh: bevy_asset::Handle::default(), max_capacity: 1, ranges: Vec::new() }, InheritedVisibility::VISIBLE))
+        .id()
+}
+
+/// Runs until the stand-in saw a capture (a face drawn without loading) and returns its faces.
+fn next_capture(room: &mut Room, frames: usize) -> Option<u8> {
+    room.take_frames();
+    for _ in 0..frames {
+        room.run(1);
+        if let Some(&(_, draw, load)) = room.take_frames().iter().find(|&&(_, draw, load)| draw & !load != 0) {
+            return Some(draw & !load);
+        }
+    }
+    None
+}
+
+/// BG-72 (F3): a streamed cell commits instances into a scene batch next to the lamp (one entity,
+/// rewritten in place: no transform, bounds or visibility change for the cache to see). Its
+/// producer's box (`StaticCastersChanged`) dirties the faces it meets, and only those, which
+/// recapture under the usual rate limit with the batch listed. Before, nothing recaptured.
+#[test]
+fn a_cell_commit_recaptures_only_the_faces_its_box_meets() {
+    let mut room = room(true);
+    let batch = batch(&mut room);
+    room.run(6);
+    assert!(room.cached().is_some() && room.ready(), "cached and captured");
+    room.take_frames();
+    // The cell's box, 2 m along +X (face 0) only.
+    room.app.world_mut().write_message(StaticCastersChanged { min: Vec3::new(1.5, -0.5, -0.5), max: Vec3::new(2.5, 0.5, 0.5) });
+    let captured = next_capture(&mut room, 30);
+    assert_eq!(captured, Some(0b1), "the +X face alone recaptures");
+    assert!(room.list(0).contains(&batch), "the batch is in the capture");
+    assert_eq!(next_capture(&mut room, 30), None, "clean after it");
+}
+
+/// BG-72 (F3): a cell streamed out releases its batch ranges below the lamp (-Y, face 3): its
+/// box recaptures that face, so the released instances' shadow (a ghost) is gone.
+#[test]
+fn a_cell_stream_out_recaptures_its_ghost_away() {
+    let mut room = room(true);
+    batch(&mut room);
+    room.run(6);
+    room.take_frames();
+    room.app.world_mut().write_message(StaticCastersChanged { min: Vec3::new(-0.5, -2.5, -0.5), max: Vec3::new(0.5, -1.5, 0.5) });
+    assert_eq!(next_capture(&mut room, 30), Some(0b1000), "the -Y face recaptures");
+    // A box out of the lamp's reach touches nothing.
+    room.app.world_mut().write_message(StaticCastersChanged { min: Vec3::splat(40.0), max: Vec3::splat(41.0) });
+    assert_eq!(next_capture(&mut room, 30), None, "out of reach: no recapture");
+}
+
+/// BG-72 (F3), groundcover: a batch marked `NotLampShadowCaster` (the grass casting ring, which
+/// follows the player) is never in a lamp's lists; an unmarked batch is.
+#[test]
+fn grass_batches_stay_out_of_lamp_shadows() {
+    let mut room = room(true);
+    let grass = batch(&mut room);
+    room.app.world_mut().entity_mut(grass).insert(sf_world_bevy::NotLampShadowCaster);
+    let scenery = batch(&mut room);
+    room.run(6);
+    assert!(room.ready());
+    for face in [0, 3] {
+        assert!(room.list(face).contains(&scenery) && !room.list(face).contains(&grass), "face {face}: {:?}", room.list(face));
+    }
+}
+
+/// BG-73 (F3): a door arrival's lamp counts as pending until its capture is confirmed, and the
+/// warm-up (at black) lifts the per-frame capture cap: all six faces in the first plan instead of
+/// `capture_faces_per_frame` (2) a frame.
+#[test]
+fn captures_pending_until_confirmed_and_the_warmup_lifts_the_cap() {
+    use bevy_ecs::system::SystemState;
+
+    use crate::lamp_cache::{LampCaptureWarmup, LampCapturesPending};
+
+    let count = |room: &mut Room| {
+        let mut state: SystemState<LampCapturesPending> = SystemState::new(room.app.world_mut());
+        state.get(room.app.world()).expect("valid").count(Vec3::ZERO, 50.0)
+    };
+    let six_faces = |room: &mut Room| {
+        for at in [Vec3::new(-3.0, 0.0, 0.0), Vec3::new(0.0, 3.0, 0.0), Vec3::new(0.0, 0.0, 3.0), Vec3::new(0.0, 0.0, -3.0)] {
+            caster(&mut room.app, at);
+        }
+    };
+    let mut room = room(true);
+    six_faces(&mut room);
+    room.run(1);
+    assert_eq!(count(&mut room), 1, "held, not captured yet");
+    let first = room.take_frames().iter().map(|&(_, draw, load)| draw & !load).find(|&d| d != 0);
+    assert_eq!(first.map(u8::count_ones), Some(2), "capped: two faces a frame");
+    room.run(6);
+    assert!(room.ready());
+    assert_eq!(count(&mut room), 0, "captured and confirmed: nothing pending");
+
+    let mut room = room_in(true, false);
+    six_faces(&mut room);
+    room.app.insert_resource(LampCaptureWarmup(true));
+    room.run(1);
+    let first = room.take_frames().iter().map(|&(_, draw, load)| draw & !load).find(|&d| d != 0);
+    assert_eq!(first, Some(0b11_1111), "warm-up: every face in the first plan");
 }
 
 /// BG-70 (F2): a lamp whose loose statics in reach are mostly its own lantern meshes (they move

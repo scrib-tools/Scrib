@@ -349,3 +349,15 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   put down, does the shadow stay on with no fade-out or flicker? (3) B: does it fade out and back in about a second after the
   lantern stops (the old behaviour reproduced)?
 - Status: **awaiting owner**.
+
+### SH-37: Streamed scenery in lamp shadows, lamp shadows ready behind the door fade (BG-72, BG-73, ROADMAP 1.38 F3, built 2026-11-29, on)
+- Built: a cell commit, stream-out or placement promotion recaptures the lamp shadow faces its box meets
+  (`sf_world_bevy::StaticCastersChanged`); grass stays out of lamp shadows; at a door the fade holds black (warm-up, no
+  capture cap) until the arrival's shadowed lamps are captured, at most the reveal gate's 1.5 s.
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene shadow-door-balmora-guild-night` (Balmora, 22:00, clear; in front of
+  the Guild of Mages' lower door). In context: a test level cannot stream cells, so no lab shows BG-72. Wait ~10 s, Space
+  walks in, Space at the door walks back out; then F11 and fly ~500 m east along the street and back.
+- Questions: (1) Inside, are lamp shadows there on the first frame after the fade (none filling in)? (2) Back out, do
+  buildings on both sides of the street cast lamp shadows? (3) After the flight, is any lamp shadow missing or floating
+  where nothing stands? (4) Does the door fade feel longer than before?
+- Status: **awaiting owner**.

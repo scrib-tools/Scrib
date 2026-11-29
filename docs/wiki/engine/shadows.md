@@ -101,12 +101,20 @@ Everything else is unshadowed.
   command encoder instead of 5 encoders/face in `Core3dShadows` (reversing CW-4's render-thread regression: −0.70 ms on
   `balmora_walk_night`, −0.37 ms `faster` on `census`; SH-32 confirmed).
 - **Moved lamps (F2, 2026-11-29).** A cached lamp moved once its own position is 1 mm from where it was captured, with
-  this frame's floating-origin shift removed (`sf_sky_bevy/src/lamp_cache.rs:320` `moved_from`, `:327` `origin_shift`
-  from `sf_world_bevy::WorldOrigin` cells, test at `:784`): it takes the moving path the same frame (Live Atlas; stock
-  cube map without the atlas). It settles once it stayed within 1 mm of one place for `settle_time_s` (`:749`), never
+  this frame's floating-origin shift of its `big_space` grid removed (`sf_sky_bevy/src/lamp_cache.rs:353` `moved_from`, `:362` `OriginShifts`
+  per grid, so a left worldspace rebasing is no move; test at `:848`): it takes the moving path the same frame (Live Atlas; stock
+  cube map without the atlas). It settles once it stayed within 1 mm of one place for `settle_time_s` (`:813`), never
   while `CarriedLight`. Settling, it keeps the live tiles its moving path drew there (`sf_sky/src/shadow_atlas/policy.rs:311`
-  `settle_moving`, `lamp_cache.rs:925`) and samples them, fade held, until its static capture is confirmed (`:1531`);
+  `settle_moving`, `lamp_cache.rs:989`) and samples them, fade held, until its static capture is confirmed (`:1603`);
   `shadow.lamp.cache.settle_handover` off = the old fade from 0 (A/B arm, SH-36).
+- **Streamed statics and door fades (F3, 2026-11-29).** Scene batches are rewritten in place, so their producer reports
+  each cell commit, stream-out and promotion as a box (`sf_scene_bevy/src/shadows.rs:85` `report_shadow_casters` ->
+  `sf_world_bevy::StaticCastersChanged`, set `StaticCastersReport`); each cached lamp recaptures the faces the box meets
+  (`lamp_cache.rs:1315`, rate limits kept). Grass batches carry `sf_world_bevy::NotLampShadowCaster`
+  (`sf_groundcover_bevy/src/lib.rs:467`): out of lamp shadows, the sun keeps them. At a door fade's black the game sets
+  `LampCaptureWarmup` (`lamp_cache.rs:139`, no capture cap, `:765`) and holds the fade while `LampCapturesPending`
+  (`:145`) counts slot holders without a confirmed capture (`mw_environment_bevy/src/render.rs:267`), capped by the
+  reveal gate (1.5 s).
 - **2D Point Shadow Atlas (on by default since 2026-11-20; ROADMAP 1.25 CW-13b, SH-33).** `shadow.lamp.atlas.enabled`
   (live; alias `BEVYRROWIND_LAMP_ATLAS=1|0`; Low/Extremely Low keep point shadows off via `budget.max == 0`). Replaces the
   fixed 8-lamp cube array (and Bevy's 42-cube `max_texture_array_layers / 6` cap) with two persistent 2D `Depth32Float`

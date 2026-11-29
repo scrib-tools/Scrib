@@ -50,7 +50,7 @@ use bevy_ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_light::{NotShadowCaster, PointLight, PointLightShadowMap, SimulationLightSystems};
-use bevy_math::{proj, Affine3A, Vec3, Vec3A};
+use bevy_math::{proj, Affine3A, IVec3, Vec3, Vec3A};
 use bevy_mesh::morph::MeshMorphWeights;
 use bevy_mesh::skinning::SkinnedMesh;
 use bevy_mesh::Mesh3d;
@@ -64,7 +64,6 @@ use bevy_render::{Render, RenderApp, RenderSystems};
 use bevy_shape::ViewFrustum;
 use bevy_time::Time;
 use bevy_transform::components::{GlobalTransform, Transform};
-use sf_coords::GRID_CELL;
 use sf_diag_bevy::DiagCounters;
 use sf_sky::lamp_cache::{
     self as policy, CasterClass, CasterMobility, CopyOp, FramePlan, Invalidation, LampCache, LampCacheConfig,
@@ -74,7 +73,9 @@ use sf_sky::shadow_atlas::{
     guard_band_fov_y, pick_tile_size, ShadowAtlasManager,
 };
 use sf_tunables_bevy::TunablesAppExt;
-use sf_world_bevy::{WorldOrigin, WorldOriginSystems};
+use bevy_transform::TransformSystems;
+use sf_world_bevy::big_space::prelude::Grid;
+use sf_world_bevy::{NotLampShadowCaster, StaticCastersChanged, StaticCastersReport};
 
 use crate::shadow_atlas::{
     publish_atlas_gauges, LampShadowAtlas, LampShadowAtlasReports, LampShadowAtlasStats,
@@ -129,6 +130,38 @@ pub enum LampShadowMobility {
 /// it settles like any lamp (`shadow.lamp.cache.settle_time_s`).
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CarriedLight;
+
+/// While true (a host's door fade at full black, F3 BG-73), the cache captures without its
+/// per-frame cap (`shadow.lamp.cache.capture_faces_per_frame`), so an arrival's lamps fill in a
+/// frame or two instead of in view (Bethesda and `OpenMW` load behind the fade; UE warms its
+/// shadow cache on a level load).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LampCaptureWarmup(pub bool);
+
+/// Slot holders whose shadow is not captured and confirmed yet: a host holds a door fade black
+/// while [`Self::count`] is not 0 near the arrival (capped by its own reveal gate). A holder the
+/// cache could not admit (Static Atlas full) counts as pending, so it waits for the cap.
+#[derive(SystemParam)]
+pub struct LampCapturesPending<'w, 's> {
+    lights: Query<
+        'w,
+        's,
+        (&'static GlobalTransform, &'static ShadowSlot, &'static InheritedVisibility, Option<&'static ShadowMapCached>),
+        With<BudgetedShadow>,
+    >,
+}
+
+impl LampCapturesPending<'_, '_> {
+    /// Shown slot holders within `radius_m` of `eye` without a confirmed capture.
+    pub fn count(&self, eye: Vec3, radius_m: f32) -> usize {
+        self.lights
+            .iter()
+            .filter(|(at, slot, shown, cached)| {
+                slot.held && shown.get() && at.translation().distance(eye) < radius_m && !cached.is_some_and(|c| c.ready)
+            })
+            .count()
+    }
+}
 
 /// Render-world reports from elsewhere (a host's own renderer, tests), read with
 /// `bevy_pbr::PointShadowCacheFeedback`.
@@ -321,16 +354,45 @@ fn moved_from(anchor: Vec3A, pos: Vec3A) -> bool {
     (pos - anchor).length() > STILL_EPSILON
 }
 
-/// What every render-space position moved by between the floating origins `prev` and `now`:
-/// whole cells of the same worldspace (`big_space` rebases `GlobalTransform` on the origin's
-/// cell), nothing across a worldspace change or without an origin.
-fn origin_shift(prev: Option<&WorldOrigin>, now: Option<&WorldOrigin>) -> Vec3A {
-    match (prev, now) {
-        #[allow(clippy::cast_precision_loss)] // whole cells, exact in f32 up to 2^24 m
-        (Some(prev), Some(now)) if prev.worldspace == now.worldspace => {
-            Vec3A::from((prev.cell - now.cell).as_vec3() * GRID_CELL)
+/// Floating-origin shifts per `big_space` [`Grid`]: `big_space` rebases every `GlobalTransform`
+/// in a grid on that grid's local floating-origin cell, so when the cell changes everything in
+/// the grid jumps by whole cells. Tracked per grid, not for the active worldspace only: a parked
+/// or left worldspace's grid can rebase too (a door switch), and its lamps did not move (F2/F3).
+#[derive(Default)]
+struct OriginShifts {
+    /// Every grid's local floating-origin cell last frame.
+    cells: EntityHashMap<IVec3>,
+    /// This frame's shift of the grids whose cell changed, metres.
+    shifts: EntityHashMap<Vec3A>,
+}
+
+impl OriginShifts {
+    /// Reads this frame's cells (after transform propagation).
+    fn update<'a>(&mut self, grids: impl Iterator<Item = (Entity, &'a Grid)>) {
+        let mut cells = EntityHashMap::default();
+        self.shifts.clear();
+        for (entity, grid) in grids {
+            let c = grid.local_floating_origin().cell();
+            let cell = IVec3::new(c.x, c.y, c.z);
+            if let Some(prev) = self.cells.get(&entity)
+                && *prev != cell
+            {
+                #[allow(clippy::cast_precision_loss)] // whole cells, exact in f32 up to 2^24 m
+                self.shifts.insert(entity, Vec3A::from((*prev - cell).as_vec3() * grid.cell_edge_length()));
+            }
+            cells.insert(entity, cell);
         }
-        _ => Vec3A::ZERO,
+        self.cells = cells;
+    }
+
+    /// What `entity`'s render-space position moved by this frame without moving: its nearest
+    /// grid's shift (none outside a grid).
+    fn of(&self, entity: Entity, parents: &Query<&ChildOf>) -> Vec3A {
+        parents
+            .iter_ancestors(entity)
+            .find(|a| self.cells.contains_key(a))
+            .and_then(|grid| self.shifts.get(&grid).copied())
+            .unwrap_or(Vec3A::ZERO)
     }
 }
 
@@ -389,10 +451,8 @@ struct LampCacheState {
     /// Static atlas generation at which a non-handover (or handover) admission failed,
     /// avoiding repeated full-world caster scans until static atlas space is freed.
     static_full_at_gen: Option<(u64, bool)>,
-    /// Last frame's floating origin (`sf_world_bevy::WorldOrigin`, absent without one).
-    origin: Option<WorldOrigin>,
-    /// This frame's floating-origin shift ([`origin_shift`]): lamp anchors move by it.
-    shift: Vec3A,
+    /// Per-grid floating-origin shifts: lamp anchors move by their grid's (F2, F3).
+    origin: OriginShifts,
 }
 
 type CasterData<'a> = (
@@ -404,8 +464,8 @@ type CasterData<'a> = (
     (Has<NoFrustumCulling>, Has<NoCpuCulling>, Has<SkinnedMesh>, Has<MeshMorphWeights>),
     Option<&'a VisibilityRange>,
 );
-type IsCaster = (With<Mesh3d>, Without<NotShadowCaster>, Without<PointLight>);
-type IsBatch = (With<GpuBatchedMesh3d>, Without<Mesh3d>, Without<NotShadowCaster>, Without<NoCpuCulling>);
+type IsCaster = (With<Mesh3d>, Without<NotShadowCaster>, Without<NotLampShadowCaster>, Without<PointLight>);
+type IsBatch = (With<GpuBatchedMesh3d>, Without<Mesh3d>, Without<NotShadowCaster>, Without<NotLampShadowCaster>, Without<NoCpuCulling>);
 type CasterChanged = Or<(Changed<GlobalTransform>, Changed<Aabb>, Changed<InheritedVisibility>, Changed<RenderLayers>)>;
 
 /// The world's shadow casters, as the lamp cache sees them.
@@ -560,6 +620,7 @@ pub(crate) fn add(app: &mut App) {
     bind(app, &policy::STATIC_TIER_SLOTS, |c, v| c.config.static_tier_slots = v);
     bind(app, &policy::ANIMATED_CASTERS_MOVE, |c, v| c.config.animated_casters_move = v);
     bind(app, &policy::SETTLE_HANDOVER, |c, v| c.config.settle_handover = v);
+    app.add_message::<StaticCastersChanged>();
     app.init_resource::<LampShadowCache>()
         .init_resource::<LampCacheState>()
         .init_resource::<LampCacheReports>()
@@ -569,12 +630,13 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(
             PostUpdate,
             (
-                admit_lamps.after(budget_shadows).after(WorldOriginSystems).before(VisibilitySystems::VisibilityPropagate),
+                admit_lamps.after(budget_shadows).after(TransformSystems::Propagate).before(VisibilitySystems::VisibilityPropagate),
                 track_lamps
                     .after(admit_lamps)
                     .after(SimulationLightSystems::CheckLightVisibility)
                     .after(GpuBatchedLightVisibility)
                     .after(crate::gpu_culled_casters::list_gpu_culled_casters)
+                    .after(StaticCastersReport)
                     .before(VisibilitySystems::MarkNewlyHiddenEntitiesInvisible),
             ),
         );
@@ -648,7 +710,7 @@ fn admit_lamps(
         Res<PointShadowBudget>,
         Option<Res<PointLightShadowMap>>,
     ),
-    (time, origin): (Res<Time>, Option<Res<WorldOrigin>>),
+    (time, grids, warmup): (Res<Time>, Query<(Entity, &Grid)>, Option<Res<LampCaptureWarmup>>),
     (mut state, mut store): (ResMut<LampCacheState>, ResMut<PointShadowCacheStore>),
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut lamps: Query<LampItem>,
@@ -656,13 +718,8 @@ fn admit_lamps(
 ) {
     let state = &mut *state;
     let now = time.elapsed_secs();
-    // This frame's floating-origin shift: lamp anchors move along, so a shift is no move (F2).
-    let origin = origin.as_deref();
-    state.shift = origin_shift(state.origin.as_ref(), origin);
-    if state.origin.as_ref() != origin {
-        state.origin = origin.cloned();
-    }
-    let shift = state.shift;
+    // This frame's floating-origin shifts: lamp anchors move along, so a shift is no move (F2).
+    state.origin.update(grids.iter());
     let atlas_cfg = atlas_settings.as_deref().filter(|a| a.enabled).map(|a| a.config);
     let atlas_on = atlas_cfg.is_some();
     let active = atlas_on || settings.enabled;
@@ -675,7 +732,8 @@ fn admit_lamps(
                     release(&mut commands, entity, &mut light, slot.as_deref());
                 }
             }
-            *state = LampCacheState { scans: state.scans, atlas_mode: atlas_on, ..LampCacheState::default() };
+            let origin = std::mem::take(&mut state.origin);
+            *state = LampCacheState { scans: state.scans, atlas_mode: atlas_on, origin, ..LampCacheState::default() };
         } else {
             state.atlas_mode = atlas_on;
         }
@@ -701,6 +759,12 @@ fn admit_lamps(
         (m, pcfg)
     } else {
         (u32::try_from(budget.max).unwrap_or(u32::MAX), settings.config)
+    };
+    // A door fade at black (F3, BG-73): no per-frame capture cap, the arrival's lamps fill at once.
+    let policy_cfg = if warmup.is_some_and(|w| w.0) {
+        LampCacheConfig { capture_faces_per_frame: u32::MAX, ..policy_cfg }
+    } else {
+        policy_cfg
     };
 
     let switched_on = state.cache.is_none();
@@ -745,7 +809,7 @@ fn admit_lamps(
     state.moving.retain(|entity, moving| {
         let Ok((_, _, at, _, _, _, carried, ..)) = lamps.get(*entity) else { return false };
         let pos = at.translation_vec3a();
-        moving.anchor += shift;
+        moving.anchor += state.origin.of(*entity, &casters.parents);
         if carried || moved_from(moving.anchor, pos) {
             moving.still_since = now;
             moving.anchor = pos;
@@ -780,7 +844,7 @@ fn admit_lamps(
             // Moved: its own position left its admission's by more than 1 mm, origin shifts
             // removed. Any move takes the moving path the same frame, as UE and HDRP drop a
             // moved light's cached map (F2, BG-70).
-            lamp.anchor += shift;
+            lamp.anchor += state.origin.of(entity, &casters.parents);
             let moved = carried || moved_from(lamp.anchor, pos);
             if held && !moved {
                 if light.shadow_maps_enabled {
@@ -1053,16 +1117,18 @@ fn track_lamps(
     cameras: Query<(&Camera, &GlobalTransform, Option<&Frustum>), With<Camera3d>>,
     mut lamps: Query<CachedLampItem>,
     casters: Casters,
-    (changed, mut removed, mut removed_batches, shadowless): (
+    (changed, mut removed, mut removed_batches, shadowless, mut static_changes): (
         Query<Entity, (IsCaster, CasterChanged)>,
         RemovedComponents<Mesh3d>,
         RemovedComponents<GpuBatchedMesh3d>,
         Query<Entity, (With<Mesh3d>, Added<NotShadowCaster>)>,
+        MessageReader<StaticCastersChanged>,
     ),
     mut visibility: Query<&mut ViewVisibility>,
 ) {
     let state = &mut *state;
     let removed: EntityHashSet = removed.read().chain(removed_batches.read()).chain(shadowless.iter()).collect();
+    let static_boxes: Vec<Aabb> = static_changes.read().map(|c| Aabb::from_min_max(c.min, c.max)).collect();
     let reports: Vec<(Entity, CachedPointShadowReport)> = feedback.drain().into_iter().chain(reports.0.drain(..)).collect();
     let atlas_reports_vec: Vec<(Entity, AtlasPointShadowReport)> = atlas_feedback
         .as_deref()
@@ -1242,6 +1308,12 @@ fn track_lamps(
                     c
                 });
             }
+        }
+        // Streamed statics changed inside GPU instance batches (a cell committed or streamed out,
+        // `sf_world_bevy::StaticCastersChanged`): the faces each box meets recapture (F3, BG-72).
+        let sphere = Sphere { center: lamp.pos, radius: lamp.reach };
+        for b in &static_boxes {
+            touched |= crate::gpu_culled_casters::caster_faces(&sphere, &lamp.frusta, Some(b), &GlobalTransform::IDENTITY);
         }
         for e in &removed {
             if let Some(c) = lamp.casters.remove(e) {
@@ -1748,7 +1820,6 @@ fn update_moving_atlas_lamps(
     let mut views = 0u32;
     let mut active: Vec<MovingTorchWork> = Vec::with_capacity(state.moving_atlas.len());
 
-    let shift = state.shift;
     for (&entity, moving) in &mut state.moving_atlas {
         let Ok((at, light, reach, _, Some(mut atlas_comp), _, mut marker, _)) = lamps.get_mut(entity) else {
             continue;
@@ -1769,7 +1840,7 @@ fn update_moving_atlas_lamps(
         let live_rects = live_rects_opt.map(|r| r.map(sf_sky::shadow_atlas::AtlasRect::to_array));
         let draw_faces = seen & rect_mask(&live_rects);
         // Faces whose live depth is the lamp's at this place, for a settle hand-over (F2).
-        moving.note_drawn(shift, pos, draw_faces);
+        moving.note_drawn(state.origin.of(entity, &casters.parents), pos, draw_faces);
 
         if draw_faces == 0 {
             // Never publish unseen/undrawn live rects for a moving torch: they hold stale depth
