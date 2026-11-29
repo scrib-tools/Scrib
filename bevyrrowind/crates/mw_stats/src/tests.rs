@@ -168,7 +168,7 @@ fn skill(t: &MwTable, s: &sf_stats::Sheet, id: SkillId) -> f32 {
 #[test]
 fn table_has_the_format_stats_and_roles() {
     let t = table();
-    assert_eq!(t.table.len(), 8 + 27 + 1 + 3 + 4 + 27 + 8 + 3 + 1 + 3 + 27 + 1 + 3 + 24 + 4 + 2);
+    assert_eq!(t.table.len(), 8 + 27 + 1 + 3 + 4 + 27 + 8 + 3 + 1 + 3 + 27 + 1 + 3 + 24 + 4 + 3);
     for (i, a) in ATTRIBUTES.iter().enumerate() {
         assert_eq!(t.table.find(a), Some(t.idx.attributes[i]));
         assert_eq!(usize::from(t.idx.attributes[i].0), i);
@@ -230,6 +230,9 @@ fn ai_settings_are_appended_after_the_magnitude_stats() {
     // Water Breathing and Swift Swim (2026-11-28) come after the AI settings: 144, 145.
     assert_eq!((pos(t.idx.magnitudes[24]), pos(t.idx.magnitudes[25])), (144, 145));
     assert_eq!(t.table.find("SwiftSwim"), Some(t.idx.magnitudes[25]));
+    // Water Walking (2026-11-29) after them: 146.
+    assert_eq!(pos(t.idx.magnitudes[26]), 146);
+    assert_eq!(t.table.find("WaterWalking"), Some(t.idx.magnitudes[26]));
 }
 
 fn aidt() -> AiData {

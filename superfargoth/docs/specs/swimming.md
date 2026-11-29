@@ -455,9 +455,10 @@ tick instead: a diver too deep keeps swimming and is lifted once it rises within
 the "You cannot cast this effect" message are the magic lane's (Later).
 
 **Adapter, `mw_environment_bevy/src/swim.rs` (WW-2).** The `WaterWalking` effect key (`mw_effects`, as `SwiftSwim`,
-`swim.rs:87-93`): a body whose running magnitude is > 0 (`BodyEffects::magnitude`, the player's on
+`swim.rs:87-93`): a body with the effect running (on its sheet: the player's on
 `PlayerCharacter`, anyone else's on the body or a child) and that is not flying gets `water_floor` from `walk_floor`
-over the immersion `medium_of` already computes (`swim.rs:174-180`; one water query per body, as today), surface
+over the immersion `medium_of` already computes; "running" means a running `WaterWalking` entry on the sheet, not a
+magnitude > 0 (a no-magnitude effect, EF-WW) (`swim.rs:174-180`; one water query per body, as today), surface
 `SurfaceId::DEFAULT` until footsteps know water; every other body gets `None`, a flying one included (`medium_of`
 returns `None` for `Fly` and the systems `continue`, `swim.rs:175-177, 192, 214`: the floor is cleared before that, so a
 levitating body keeps no stale floor). A `Ground` body with a floor whose feet are at most `step_up` under it
@@ -506,6 +507,13 @@ real-content test finds the effect by record, not by a guessed ID; derives and c
 mover sets it when the grounded hit is the floor's), because a body standing still on the floor skipped its cast and
 hung in the air once the floor went. `sf_water::swim::walk_floor`. Tests: 10 in `tests/water_floor.rs` (+ the floor is
 not saved), 3 in `swim_tests.rs`.
+
+**As built (EF-WW, 2026-11-29, found in WW-2).** `WaterWalking` had no def in the game's effect table, so a cast did
+nothing: it is now a magnitude stat as Water Breathing and Swift Swim (EF-W; `mw_stats` `waterwalking` at 146,
+`mw_effects` archetype 2). It is a no-magnitude effect, so WW-2 reads "a running `WaterWalking` effect", not "magnitude
+> 0" (OpenMW takes the record's magnitude; our sources keep it, the install's `p_water_walking_s` carries 1, but the
+rule must not hang on it). Real-content proof: `mw_effects` `swimming_potions_reach_their_magnitude_stats` (ignored,
+real install) finds `p_water_walking_s`.
 
 **Build rows:** WW-1 (`sf_controller` mover.rs + probe-free helper, `tests/water_floor.rs`; `sf_water/src/swim.rs`
 + `swim_tests.rs`), WW-2 (`mw_environment_bevy/src/swim.rs` + `water_walk_tests.rs`), WW-3 the owner check.

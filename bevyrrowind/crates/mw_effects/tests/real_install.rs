@@ -106,16 +106,17 @@ fn every_spell_and_potion_maps() {
     assert!(dropped.is_empty(), "dropped effects: {dropped:?}");
 }
 
-/// SW-11a (swimming.md SW-11): the install's Water Breathing and Swift Swim potions map to sources
-/// whose effects the game's effect table runs as their magnitude stats (EF-W), so a potion the owner
-/// drinks in WA-18 reaches the breath and swim systems. Prints the potion IDs (the check's console
+/// SW-11a (swimming.md SW-11; Water Walking: EF-WW): the install's Water Breathing, Swift Swim and
+/// Water Walking potions map to sources whose effects the game's effect table runs as their
+/// magnitude stats (EF-W, EF-WW), so a potion the owner drinks in WA-18 reaches the breath and swim
+/// systems. Prints the potion IDs (the check's console
 /// `player->additem` lines).
 #[test]
 #[ignore = "real install"]
 fn swimming_potions_reach_their_magnitude_stats() {
     let Some(Records { mgefs, potions, .. }) = records() else { return };
     let fx = MwEffects::from_records(mgefs.values());
-    for (name, stat) in [("WaterBreathing", "waterbreathing"), ("SwiftSwim", "swiftswim")] {
+    for (name, stat) in [("WaterBreathing", "waterbreathing"), ("SwiftSwim", "swiftswim"), ("WaterWalking", "waterwalking")] {
         let key = effect_index(name).and_then(effect_key).unwrap();
         let def = fx.table().get(&key).unwrap_or_else(|| panic!("no {name} def in the effect table"));
         assert_eq!(def.archetype, Archetype::MagnitudeStat { stat: StatTarget::Fixed(StatKey::new(stat)) }, "{name}");

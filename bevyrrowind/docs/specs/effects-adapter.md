@@ -52,7 +52,9 @@ Attack Bonus by combat; Light, Night Eye, Detect by presentation.
 Fortify/Drain/Damage/Restore Attribute and Skill; Restore/Damage/Drain/Fortify Health, Magicka, Fatigue; Fortify
 Maximum Magicka (into `MwDerived` magicka max); Fire/Frost/Shock Damage; all Resist*/Weakness* as magnitude stats.
 Water Breathing (0) and Swift Swim (1) joined as magnitude stats 2026-11-28 (EF-W, for swimming.md SW-8/SW-12),
-after the AI settings in the stat table (indices 144, 145) so older indices stay put.
+after the AI settings in the stat table (indices 144, 145) so older indices stay put; Water Walking (2) 2026-11-29
+(EF-WW, for swimming.md "Water Walking") at 146. It is a no-magnitude effect: the swim system reads it as running, not
+by its magnitude.
 Enough for potions, abilities, birthsigns and racial spells, diseases' attribute effects, and stats S8.
 
 ## Records → `SourceDef`

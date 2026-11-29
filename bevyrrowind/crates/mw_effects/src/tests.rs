@@ -179,11 +179,13 @@ fn a1_archetypes() {
     // Water Breathing and Swift Swim (swimming.md SW-8/SW-12).
     assert_eq!(archetype(0), magnitude("waterbreathing"));
     assert_eq!(archetype(1), magnitude("swiftswim"));
-    // Not in A1: water walking, absorb, levitate, sun damage, summons.
-    for i in [2, 10, 85, 102, 135] {
+    // Water Walking (swimming.md "Water Walking").
+    assert_eq!(archetype(2), magnitude("waterwalking"));
+    // Not in A1: absorb, levitate, sun damage, summons.
+    for i in [10, 85, 102, 135] {
         assert_eq!(archetype(i), None, "{i}");
     }
-    assert_eq!(MwEffects::from_records(std::iter::empty()).table().len(), 51);
+    assert_eq!(MwEffects::from_records(std::iter::empty()).table().len(), 52);
 }
 
 /// The game's effect table has Water Breathing and Swift Swim as magnitude stats of the game's
@@ -211,6 +213,31 @@ fn water_breathing_and_swift_swim_are_magnitude_stats() {
     let e = &src.effects[0];
     assert_eq!(e.effect, effect_index("SwiftSwim").and_then(effect_key).unwrap());
     assert_eq!((e.range, e.duration, e.magnitude), (Range::OnSelf, 60.0, (50.0, 50.0)));
+}
+
+/// Water Walking is a magnitude stat of the game's stat table, and a Water Walking potion (a
+/// no-magnitude effect: Alteration, MGEF flag `NO_MAGNITUDE`) maps to a source that carries the
+/// effect, so the swim system can see it running (swimming.md "Water Walking"). The record stands
+/// for the master's: effects with no record are dropped from sources.
+#[test]
+fn water_walking_is_a_magnitude_stat() {
+    let fx = MwEffects::from_records(&[mgef(EffectId::WaterWalking, EffectSchool::Alteration, 2.0, flag::NO_MAGNITUDE)]);
+    let stats = stat_table();
+    let k = effect_index("WaterWalking").and_then(effect_key).unwrap();
+    let def = fx.table().get(&k).unwrap();
+    assert_eq!(def.archetype, Archetype::MagnitudeStat { stat: StatTarget::Fixed(key("waterwalking")) });
+    assert!(def.flags.no_magnitude);
+    let s = stats.find("waterwalking").unwrap();
+    assert_eq!((stats.def(s).group.as_str(), stats.def(s).label.as_str()), ("magnitude", "sEffectWaterWalking"));
+    let potion = Alchemy {
+        id: "p_water_walking_s".to_owned(),
+        effects: vec![entry(EffectId2::WaterWalking, EffectRange::OnSelf, (0, 0), 30, 0)],
+        ..Default::default()
+    };
+    let (src, notes) = map_potion(&fx, &potion);
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(src.effects[0].effect, k);
+    assert_eq!((src.effects[0].range, src.effects[0].duration), (Range::OnSelf, 30.0));
 }
 
 /// The game's stat table: `MwTable`'s (SKIL data is irrelevant to effects).
