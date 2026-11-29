@@ -133,7 +133,7 @@ pub fn fragile(class: RecordClass, id: &str) -> bool {
     match class {
         RecordClass::Alchemy => true,
         RecordClass::MiscItem => {
-            matches!(breakable::class_of(Source::Misc, id), Some((BreakClass::Glass | BreakClass::Pottery, _)))
+            matches!(breakable::class_of(Source::Misc, id, ""), Some((BreakClass::Glass | BreakClass::Pottery, _)))
         }
         _ => false,
     }
