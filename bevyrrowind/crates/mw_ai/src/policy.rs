@@ -26,6 +26,10 @@
 //!   inserted above the topmost `Record` or `Schedule` entry, below everything else, so a window's
 //!   `StayNear` + `GoTo` pair sits over the record packages with its `GoTo` on top. Scripts,
 //!   quests and fights keep the rules above: a script push still cancels the pair.
+//! - Not vanilla (`AI27d`, ai-freetime.md section 2): a [`DirectiveSource::Ambient`] push (free
+//!   time: a shelter pair, a lamp round) follows the schedule rule widened by one source: above the
+//!   topmost `Record`, `Schedule` or `Ambient` entry. A schedule push keeps its own rule, so a window
+//!   that opens during a storm sits under the shelter pair.
 //!
 //! Not expressible on today's kinds (no `Pursue`, `Cast`, `Face`, `AvoidDoor`, `Breathe` or
 //! `InternalTravel` kind, and a policy sees one actor's stack only): the return-travel `stack`
@@ -135,11 +139,18 @@ impl StackPolicy for MorrowindPolicy {
             return;
         }
         // Schedules (AI11f, not vanilla): cancel nothing, go above the topmost record or schedule
-        // entry, below everything else (module docs).
-        if d.spec.source == DirectiveSource::Schedule {
+        // entry, below everything else (module docs). Free time (AI27d) the same, one source wider:
+        // above the topmost ambient entry too, so a shelter pair lands over a round pushed first,
+        // while a schedule window pushed during a storm still lands under the shelter pair.
+        if matches!(d.spec.source, DirectiveSource::Schedule | DirectiveSource::Ambient) {
+            let ambient = d.spec.source == DirectiveSource::Ambient;
             let at = stack
                 .iter()
-                .position(|e| matches!(e.spec.source, DirectiveSource::Record | DirectiveSource::Schedule))
+                .position(|e| match e.spec.source {
+                    DirectiveSource::Record | DirectiveSource::Schedule => true,
+                    DirectiveSource::Ambient => ambient,
+                    _ => false,
+                })
                 .unwrap_or(stack.len());
             stack.insert(at, d);
             return;

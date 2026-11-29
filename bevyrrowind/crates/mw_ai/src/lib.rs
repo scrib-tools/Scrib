@@ -1,5 +1,7 @@
 //! Morrowind NPC AI adapter on `sf_ai` (`docs/specs/ai-adapter.md`), Bevy-free.
 //!
+//! - [`ambient`]: free time (`AI27d`): who shelters from storms, public interiors, and
+//!   [`MorrowindAmbientRules`].
 //! - [`fast_forward`]: `OpenMW`'s wander fast-forward (`MA7a`): [`allowed_positions`] and
 //!   [`MorrowindFastForward`], where a wanderer stands after a skipped span.
 //! - [`nav`]: door approach points (`MA21`), shared by the game and the route bake.
@@ -15,6 +17,7 @@
 //! - [`settings`]: AI settings considerations: the Fight / aggression rating (`MA4d`) and the Flee
 //!   rating and flee decision (`MA4f`), the greeting state machine (`MA4c1`).
 
+pub mod ambient;
 pub mod fast_forward;
 pub mod methods;
 pub mod nav;
@@ -24,6 +27,7 @@ pub mod policy;
 pub mod settings;
 pub mod wander;
 
+pub use ambient::{AmbientIndex, MorrowindAmbientRules, NoShelter, is_public_occupant, shelter_veto};
 pub use fast_forward::{MorrowindFastForward, Occupancy, WaterOnly, allowed_positions};
 pub use methods::{
     METHOD_WANDER_IDLE, METHOD_WANDER_STAND, METHOD_WANDER_WALK, STATE_HAS_IDLE,
@@ -39,6 +43,8 @@ pub use wander::{
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_ambient;
 #[cfg(test)]
 mod tests_fast_forward;
 #[cfg(test)]

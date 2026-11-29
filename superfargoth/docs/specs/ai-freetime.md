@@ -256,6 +256,16 @@ The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
 - Tunables bound here: `ai.ambient.*` and `ai.shelter.stay_radius_m` / `leave_jitter_s`. The cover-search ones belong
   to the game's `ShelterEnv` (AI27d). `ai.stats` prints an ambient line. Tests: `ambient_tests` (3).
 
+**As built AI27d1 (2026-11-29; AI27d is split: d1 rules, d2 walker host, d3 weather writer):**
+- `mw_ai/src/ambient.rs`: `shelter_veto` (no `AI_W` distance, essential, scripted except `nolore`, class `Guard`,
+  travel destinations; position-addressed and own-cell-dialogue NPCs join with MA8's validator), `is_public_occupant`
+  (publican, or a Temple / Imperial Cult / guild NPC offering spells, training, spellmaking, enchanting or repairs),
+  `AmbientIndex::build(db)`, `MorrowindAmbientRules` (night given, shelterers, `with_round`). `MorrowindPolicy`: an
+  `Ambient` push inserts above the topmost `Record` / `Schedule` / `Ambient` entry.
+- Vanilla: 1573 placed shelterers (vetoed: 985 no wander, 597 scripted, 267 guards, 19 essential), 64 public
+  interiors. Balmora: 6 of 16 street NPCs shelter, no guard; 7 public interiors with an open door out (Temple, both
+  guilds, 4 taverns). Tests: `tests_ambient` (3), two `tests_policy` cases, `balmora_shelterers_and_public_interiors`.
+
 ## Review (AI27-REV, 2026-11-29, against code at `7a4271dd`)
 
 The fixes are folded into the sections above. Six claims were wrong or incomplete:

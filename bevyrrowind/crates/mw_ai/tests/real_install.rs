@@ -173,3 +173,68 @@ fn balmora_pathgrids_and_wanderers() {
     // The exterior offset rule: street NPCs stand near their grid.
     assert!(nearest_ext.len() >= 3 && median < 8.0, "median {median} m");
 }
+
+/// `AI27d` reachability: Balmora's streets have NPCs who shelter in a storm, and public interiors
+/// they can walk into (a load door out to the exterior that is neither locked nor trapped).
+#[test]
+fn balmora_shelterers_and_public_interiors() {
+    use mw_ai::{AmbientIndex, shelter_veto};
+    use sf_ai::ActorKey;
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &content.db;
+    let index = AmbientIndex::build(db);
+    eprintln!("shelterers {}, vetoed {:?}, public interiors {}", index.shelterers.len(), index.vetoed, index.public.len());
+
+    // Street NPCs in Balmora's exterior squares (the cell records named Balmora).
+    let mut street = 0;
+    let mut sheltering = Vec::new();
+    let mut classes = std::collections::BTreeMap::<String, (u32, u32)>::new();
+    for (_, cell) in db.iter::<Cell>().filter(|(_, c)| !c.is_interior() && is_balmora(&c.name)) {
+        for (&(source, refr_index), r) in &cell.references {
+            let Some(npc) = db.get::<Npc>(&RecordId::new(&r.id)) else { continue };
+            street += 1;
+            let key = ActorKey(mw_world::ids::placement_id(&db.source(sf_records::SourceId(source)).name, refr_index).0);
+            let shelters = index.shelterers.contains(&key);
+            assert_eq!(shelters, shelter_veto(npc).is_none(), "{}", r.id);
+            let e = classes.entry(npc.class.clone()).or_default();
+            e.0 += 1;
+            if shelters {
+                e.1 += 1;
+                sheltering.push(r.id.clone());
+            }
+        }
+    }
+    eprintln!("Balmora street NPCs {street}, sheltering {}: {sheltering:?}", sheltering.len());
+    eprintln!("by class (placed, sheltering): {classes:?}");
+    assert!(sheltering.len() >= 5, "{sheltering:?}");
+    for (class, (_, n)) in &classes {
+        let lower = class.to_ascii_lowercase();
+        assert!(*n == 0 || !(lower.contains("guard") || lower.contains("ordinator")), "{class} shelters");
+    }
+
+    // Balmora's public interiors, each with an open way out.
+    let mut reachable = Vec::new();
+    for (_, cell) in db.iter::<Cell>().filter(|(_, c)| c.is_interior() && is_balmora(&c.name)) {
+        if !index.public.contains(&mw_world::ids::interior(&cell.name)) {
+            continue;
+        }
+        let open_out = cell.references.values().any(|r| {
+            r.destination.as_ref().is_some_and(|d| d.cell.trim().is_empty())
+                && r.lock_level.is_none_or(|l| l <= 0)
+                && r.trap.as_deref().is_none_or(|t| t.trim().is_empty())
+        });
+        if open_out {
+            reachable.push(cell.name.clone());
+        }
+    }
+    reachable.sort();
+    eprintln!("Balmora public interiors with an open door out: {reachable:?}");
+    let has = |part: &str| reachable.iter().any(|n| n.to_ascii_lowercase().contains(part));
+    assert!(reachable.len() >= 3, "{reachable:?}");
+    assert!(has("temple") && has("guild of mages") && has("guild of fighters"), "{reachable:?}");
+}
