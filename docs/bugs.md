@@ -121,6 +121,10 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-100 | diagnosed | A swing door opened by an NPC on its way to a chair (AI14f, found 2026-11-29) never closes behind it: the walker already holds its chair claim and the claim table allows one hold per user (`Refusal::UserBusy`, `sf_interaction/src/claims.rs` check_claim), so it opens without the doorway claim, and close-behind arms only on that claim's release (`sf_interaction_bevy/src/door.rs` plan). | `mw_walkers_bevy/src/door_pass.rs` module docs "Claim"; ai-slots.md As built AI14f | -
 - BG-85 | diagnosed | Balmora's street lamps cannot be relit, so AI27f gives Balmora no lamp round (found 2026-11-29): its 37 `light_de_streetlight_01_223` are glow lights (no `FIRE` flag) and only fire lights get a light def (`mw_interaction/src/light.rs` "Which lights", IN19c). A street-lamp def needs a rule in interaction. Seyda Neen's lanterns are fire lights. | `bevyrrowind/data/ai/lamp_rounds.ron` | AI27f
 - BG-44 | open | The navmesh bake skips `ACTI` obstacles (`mw_bake/src/nav.rs:138`), left from the ACTI fix (2.1c). | - | ROADMAP 2.1c
+- BG-102 | open | A snuffed candle or lantern keeps its flame particles: the light goes out but the flame/glow emitters stay (owner 2026-11-29, IN-47 in Arrille's Tradehouse, exe merge 70d5d447). | visual-checks/interaction.md IN-19 Q2 | IN-19
+- BG-103 | open | "Lean" shows on both E and Q at once on some objects (the same verb offered twice, primary and secondary) (owner 2026-11-29, IN-47, Arrille's Tradehouse). | IN-47 | -
+- BG-104 | open | The hold-E action list repeats one word on every row instead of naming each action (owner 2026-11-29, IN-47). | IN-47 | -
+- BG-105 | open | The hold-E action list has no pointer selection: moving the mouse or the gamepad stick does not pick a row, only the list keys do (owner 2026-11-29, IN-47; the industry radial/list pattern selects by cursor direction). | IN-47 | -
 
 ## UI, screens, CSS theme
 
