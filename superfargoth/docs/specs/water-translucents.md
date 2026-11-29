@@ -101,6 +101,18 @@ answer; disabling translucents under water is the fallback.
 7. **Above water looking down:** unchanged (translucents under the surface fail the water's depth: accepted gap, `water.md`
    "Render order").
 
+## Census (WT-1, 2026-11-29; `mw_world/examples/water_census.rs` section 7, real install, counts only)
+
+Placed refs whose bounds reach below their cell's water (exteriors 0 m, interiors their level): **8323** in 597 cells
+(2469 wholly under). By what they carry (a ref counts once per kind): **cutout candidates 8077** (cave plants 2519,
+lilypads 1984, Solstheim ice layers and chunks ~1500, saltrice 481: `mw_assets` makes most a `Mask` from the texture's
+holes, fogged by the post; soft-alpha ones such as ice may stay `Blend`, which the census cannot tell: U), **true
+blend 196, additive 94, particle emitters 208**. Towns: Vivec 114 (blend 6, add 6, emitter 6), Seyda Neen 54 (all
+candidates), Ebonheart 5, Balmora 6. Emitter records most under water: **`active_bubbles00`** (Activator, 94 placed,
+all 94 under: Morrowind's own underwater bubbles), `furn_moldcave_pool00` (30 of 93), the lava vents, then torches
+crossing the surface (`light_tikitorch00` 9 of 671). So the gap is real but small outside the emitters; the bubbles
+are the case the player meets most, and WT-5 uses them (plus `light_tikitorch00` above the surface).
+
 ## Rule (WT-S, 2026-11-29)
 
 **One line:** while the eye is in a medium (the water), every translucent fogs itself in its own fragment shader with
@@ -229,7 +241,7 @@ under the ~0.5 ms noise floor, so no bench row.
 
 ### Build rows (one deliverable + its test each)
 
-- **WT-1 census** (measurement, real install; a new section of the existing W0 census example
+- **WT-1 census** (built 2026-11-29, results in "Census (WT-1)") (measurement, real install; a new section of the existing W0 census example
   `mw_world/examples/water_census.rs`, which already walks exterior water heights and interiors with water, counts
   only; no manifest change): every cell with water
   (exteriors at sea level 0, interiors with `water_height`), every placed ref whose NIF has a `Blend`/`Add` material
@@ -244,9 +256,9 @@ under the ~0.5 ms noise floor, so no bench row.
 - **WT-4 consumers** (`mw_assets` particles, `sf_lod_bevy` light sprite + proxy blend, `sf_precip_bevy`,
   `sf_surface_bevy` kickup): bind `TranslucentMedium`, call `view_fog` + `view_fog_apply`; the guard's new rule; the
   crates' shader compile checks. Too wide for one slice if it fails: split game (`mw_assets`) from framework.
-- **WT-5 owner check** (lab level `levels/water-lab.ron`, scene `level-water`, the pool): records with a NIF particle
-  emitter from WT-1's list (a blended prop joins with WT-6), under the water at ~5 and ~15 m from the ramp's foot, one
-  above the surface,
+- **WT-5 owner check** (lab level `levels/water-lab.ron`, scene `level-water`, the pool): `active_bubbles00`
+  (WT-1: the emitter most placed under water) under the water at ~5 and ~15 m from the ramp's foot, and
+  `light_tikitorch00` (flame emitter) above the surface (a blended prop joins with WT-6),
   through the level field `placed` (record id, at, yaw; `sf_level::Level::placed`, resolved by `resolve_placed` in
   `mw_exterior_bevy/src/level/actors.rs:74`, like cell references); a reachability test over the real record db that
   `resolve_placed` yields them, their models carry an emitter, and their bounds lie below
