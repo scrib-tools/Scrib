@@ -125,3 +125,39 @@ fn the_lab_key_toggles_water_walking() {
     assert!(!running(&app, player), "N again ends it");
     assert_eq!(text(&mut app), "N: Water Walking OFF");
 }
+
+/// WT-5a (water-translucents.md "Build rows" WT-5): the lab's translucent props are reachable on the real
+/// records. `resolve_placed` yields the two bubble emitters and the tiki torch with their meshes, each mesh
+/// carries a particle emitter (the `mw_assets` particles, fogged through the view medium, WT-4b), the bubbles lie
+/// wholly under the pool's water and the torch wholly above it. Skips (passes) without a Morrowind install.
+#[test]
+fn the_lab_translucents_resolve_on_the_install() {
+    let level = level();
+    let ids: Vec<&str> = level.placed.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["active_bubbles00", "active_bubbles00", "light_tikitorch00"]);
+    let water = level.water.as_ref().expect("the lab has water").level;
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("the install mounts").vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).expect("the records load");
+    let placed = crate::level::actors::resolve_placed(&level, &content.db);
+    assert_eq!(placed.len(), 3, "every placed id resolves");
+    for (p, def) in placed.iter().zip(&level.placed) {
+        let id = p.base.id.as_str();
+        assert_eq!(id, def.id, "in the level's order");
+        let path = p.model.as_ref().unwrap_or_else(|| panic!("{id}: a mesh"));
+        let model = mw_nif::load(&vfs.read(path).expect("the mesh reads")).expect("the mesh parses");
+        assert!(!model.particles.is_empty(), "{id}: a particle emitter");
+        // Engine space (meters, y up); a yaw about +y leaves the heights as they are.
+        let (lo, hi) = mw_nif::visible_bounds(&model).unwrap_or_else(|| panic!("{id}: visible geometry"));
+        let (bottom, top) = (def.at.y + lo[1], def.at.y + hi[1]);
+        eprintln!("{id} ({:?}) at {:?}: {} emitter(s), {bottom:.2} to {top:.2} m (water {water})", p.class, def.at, model.particles.len());
+        if id == "active_bubbles00" {
+            assert!(top < water, "{id}: wholly under the water ({top} m)");
+        } else {
+            assert!(bottom > water, "{id}: wholly above the water ({bottom} m)");
+        }
+    }
+}

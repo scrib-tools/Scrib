@@ -112,6 +112,8 @@ workspace-hack.workspace = true
 [dev-dependencies]
 # `level/water_lab` tests: the game's effect table.
 mw_effects.workspace = true
+# `level/water_lab` tests (WT-5a): the placed props' meshes (emitters, bounds) on the real install.
+mw_nif.workspace = true
 # `nav_links.rs` tests: in-memory content and the real-install measurement.
 mw_install.workspace = true
 mw_records.workspace = true

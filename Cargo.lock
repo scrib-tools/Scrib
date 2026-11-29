@@ -5501,6 +5501,7 @@ dependencies = [
  "mw_graphs",
  "mw_install",
  "mw_interaction_bevy",
+ "mw_nif",
  "mw_physics",
  "mw_player_bevy",
  "mw_records",

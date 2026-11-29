@@ -239,3 +239,8 @@ deck included; ramp `Ramp(width 6, rise 2.3, angle 12.952)` yaw 90 over a solid 
 N lands/ends the `water_lab` source on the player's sheet, the overlay line reads the sheet. Scene `level-water`
 (12:00, `--weather clear`, check WA-22 reserved for WW-3). Tests: `water_lab_depths`,
 `the_lab_key_toggles_water_walking` (game effect table), app `the_water_lab_scene_is_registered`.
+
+**As built (WT-5a, 2026-11-29).** `placed`: two `active_bubbles00` on the floor at x 15 and 25 (z 0, in line with the
+`shore` camera) and a `light_tikitorch00` on the dock (27, 1.91, 2.5) for the translucents check (`water-translucents.md`
+WT-5); `the_lab_translucents_resolve_on_the_install` (real install) proves they resolve, carry emitters and sit under
+/ above the water.

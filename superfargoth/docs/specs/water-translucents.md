@@ -294,6 +294,12 @@ under the ~0.5 ms noise floor, so no bench row.
   does the far prop fade into the murk like the wall behind it; (2) does the near one stay readable; (3) no bright
   halo of fog light around a prop in a shaft's shadow; (4) at the waterline, does the prop above the surface keep the
   air's look.
+  **As built (WT-5a, 2026-11-29, lab):** `water-lab.ron` `placed`: `active_bubbles00` at (15, -3.55, 0) and
+  (25, -3.55, 0) (their mesh 0.45 m under the origin, so on the -4 floor, in line with the shore camera) and
+  `light_tikitorch00` at (27, 1.91, 2.5) (pole 1.49 m under the origin, on the dock's +0.42 top). Reachability:
+  `mw_exterior_bevy` `level::water_lab::tests::the_lab_translucents_resolve_on_the_install` (real install, skips
+  without): all three resolve with a mesh carrying an emitter (1, 1, 3), the bubbles' mesh at -4.0..-3.9 m (under the
+  0 m water), the torch at 0.42..2.16 m (above). Particle rise is not bounded by the test (simulated at run time).
 - **WT-6** (`sf_atmos_bevy` `FroxelFogMaterial`, the NIF blended meshes): **PARKED (Q6)** like U6d, until session
   clouds-cloudscape's `.sessions` file is archived; then the material (`FroxelFogExt`) binds `TranslucentMedium` and
   `transparent_fog.wesl` calls `view_fog`. Until then the blended NIF meshes (glass, true blends) keep the air fog

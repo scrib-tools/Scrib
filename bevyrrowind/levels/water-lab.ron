@@ -33,6 +33,15 @@
         (name: "wall_e", shape: Box(size: (0.5, 5.5, 30.0)), at: (30.25, -4.0, 0.0), material: Grey),
         (name: "wall_w", shape: Box(size: (0.5, 5.5, 30.0)), at: (-20.25, -4.0, 0.0), material: Grey),
     ],
+    // WT-5 (water-translucents.md): translucents under the water take its fog. Two bubble emitters
+    // (WT-1: the emitter most placed under water) on the basin floor 5 and 15 m east of the ramp's
+    // foot (x = 10), in line with the shore camera (their mesh 0.45 m under its origin, so on the floor);
+    // a tiki torch above the surface on the dock (its pole 1.49 m under the origin, standing on the +0.42 top).
+    placed: [
+        (id: "active_bubbles00", at: (15.0, -3.55, 0.0)),
+        (id: "active_bubbles00", at: (25.0, -3.55, 0.0)),
+        (id: "light_tikitorch00", at: (27.0, 1.91, 2.5)),
+    ],
     hour: Some(12.0),
     weather: Some("clear"),
     water: Some((level: 0.0)),
