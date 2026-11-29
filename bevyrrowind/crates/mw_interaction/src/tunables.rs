@@ -3,7 +3,7 @@
 //! [`FurnitureParams`] (defs) and [`MeasureParams`] (the bake's measuring, `IN32b1`), defaults straight
 //! from the declarations, so no value is written twice.
 //!
-//! Switches: `mw.rules.interaction.sit`, `.snuff` and `.break` so far; the other `mw.rules.interaction.*` switches
+//! Switches: `mw.rules.interaction.sit`, `.snuff`, `.break` and `.bash` so far; the other `mw.rules.interaction.*` switches
 //! (interaction-adapter.md "Morrowind has none of this") land with their slices.
 
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -123,6 +123,58 @@ pub const BREAK_SPILL_LAYER_M: Def<f32> = spilling(def!(float "mw.rules.interact
     .range(0.0, 0.3)
     .unit(Unit::Meters)
     .help("Extra height per spilled stack, so stacks do not start inside each other"));
+
+/// `mw.rules.interaction.bash`: locked doors and containers can be bashed open by strength
+/// (`crate::bash`, `IN37c`). Off = no `bash` verb on any def and no blows: vanilla (Classic). Lifetime
+/// `Respawn`: the verb is read when a placement is indexed (interaction-adapter.md "Bashing").
+pub const BASH: Def<bool> = def!(bool "mw.rules.interaction.bash" = true)
+    .help("Locked doors and containers can be bashed open by strength; off = vanilla, only picks and spells (Classic)")
+    .source(Source::Owner("modern first, classic behind a seam (CONTRIBUTING \"Design constraints\")"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Respawn);
+
+/// A bash number (net `Gameplay`, scope `Dev`, source `Guess`, lifetime `Live`: the shell refills its
+/// rules and the blow on a change).
+const fn bashing(d: Def<f32>) -> Def<f32> {
+    d.source(Source::Guess).scope(Scope::Dev).net(Net::Gameplay).lifetime(Lifetime::Live)
+}
+
+/// A blow kind's factor on locks.
+const fn bash_factor(d: Def<f32>) -> Def<f32> {
+    bashing(d.range(0.0, 4.0).unit(Unit::Ratio))
+}
+
+/// A material's damage threshold, force (the blow's own unit: strength-scaled weapon damage).
+const fn bash_threshold(d: Def<f32>) -> Def<f32> {
+    bashing(d.range(0.0, 100.0))
+}
+
+pub const BASH_BLUNT: Def<f32> = bash_factor(def!(float "mw.rules.interaction.bash_blunt" = 1.0)
+    .help("Blunt weapon damage factor on a lock"));
+pub const BASH_BLADE: Def<f32> = bash_factor(def!(float "mw.rules.interaction.bash_blade" = 0.5)
+    .help("Blade, axe and spear damage factor on a lock"));
+pub const BASH_HAND: Def<f32> = bash_factor(def!(float "mw.rules.interaction.bash_hand" = 1.0)
+    .help("Bare-handed damage factor on a lock"));
+pub const BASH_THRESHOLD_METAL: Def<f32> = bash_threshold(def!(float "mw.rules.interaction.bash_threshold_metal" = 10.0)
+    .help("Force under which a blow does nothing to a metal door or chest (a dwemer door resists a blade)"));
+pub const BASH_THRESHOLD_STONE: Def<f32> = bash_threshold(def!(float "mw.rules.interaction.bash_threshold_stone" = 15.0)
+    .help("Force under which a blow does nothing to a stone door"));
+pub const BASH_SELF_PER_FORCE: Def<f32> = bashing(def!(float "mw.rules.interaction.bash_self_per_force" = 0.25)
+    .range(0.0, 2.0)
+    .help("Health a bare-handed basher loses per unit of force (never below 1 health)"));
+pub const BASH_CONTENTS_RISK_PER_FORCE: Def<f32> =
+    bashing(def!(float "mw.rules.interaction.bash_contents_risk_per_force" = 0.005)
+        .range(0.0, 0.1)
+        .unit(Unit::Ratio)
+        .help("Chance per unit of force that each fragile item (potions, glass, pottery) in a bashed container breaks"));
+pub const BASH_CONTENTS_RISK_MAX: Def<f32> = bashing(def!(float "mw.rules.interaction.bash_contents_risk_max" = 0.2)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Largest chance one blow breaks each fragile item in a bashed container"));
+pub const BASH_FIST_FORCE: Def<f32> = bashing(def!(float "mw.rules.interaction.bash_fist_force" = 4.0)
+    .range(0.0, 20.0)
+    .help("Force of a bare-handed blow before strength (a level-10 lock, 20 hp, in five punches at Strength 50)"));
 
 /// `mw.interact.bench_seat_m`: the width one sitter takes on a bench.
 pub const BENCH_SEAT_M: Def<f32> = length(def!(float "mw.interact.bench_seat_m" = 0.55)
@@ -392,6 +444,16 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &BREAK_SPILL_RADIUS_M,
     &BREAK_SPILL_LIFT_M,
     &BREAK_SPILL_LAYER_M,
+    &BASH,
+    &BASH_BLUNT,
+    &BASH_BLADE,
+    &BASH_HAND,
+    &BASH_THRESHOLD_METAL,
+    &BASH_THRESHOLD_STONE,
+    &BASH_SELF_PER_FORCE,
+    &BASH_CONTENTS_RISK_PER_FORCE,
+    &BASH_CONTENTS_RISK_MAX,
+    &BASH_FIST_FORCE,
     &BENCH_SEAT_M,
     &APPROACH_M,
     &EDGE_SEAT_INSET_M,
@@ -605,6 +667,48 @@ impl Default for BreakParams {
             hand: BREAK_HAND.default_value(),
             fire_wood: BREAK_FIRE_WOOD.default_value(),
             spill: SpillParams::default(),
+        }
+    }
+}
+
+/// The values [`crate::bash`] reads, as plain fields (the shell binds them from [`TUNABLES`], `IN37c`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BashParams {
+    /// [`BASH`].
+    pub enabled: bool,
+    /// [`BASH_BLUNT`].
+    pub blunt: f32,
+    /// [`BASH_BLADE`].
+    pub blade: f32,
+    /// [`BASH_HAND`].
+    pub hand: f32,
+    /// [`BASH_THRESHOLD_METAL`], force.
+    pub threshold_metal: f32,
+    /// [`BASH_THRESHOLD_STONE`], force.
+    pub threshold_stone: f32,
+    /// [`BASH_SELF_PER_FORCE`], health per force.
+    pub self_per_force: f32,
+    /// [`BASH_CONTENTS_RISK_PER_FORCE`].
+    pub contents_risk_per_force: f32,
+    /// [`BASH_CONTENTS_RISK_MAX`].
+    pub contents_risk_max: f32,
+    /// [`BASH_FIST_FORCE`], force before strength.
+    pub fist_force: f32,
+}
+
+impl Default for BashParams {
+    fn default() -> Self {
+        Self {
+            enabled: BASH.default_value(),
+            blunt: BASH_BLUNT.default_value(),
+            blade: BASH_BLADE.default_value(),
+            hand: BASH_HAND.default_value(),
+            threshold_metal: BASH_THRESHOLD_METAL.default_value(),
+            threshold_stone: BASH_THRESHOLD_STONE.default_value(),
+            self_per_force: BASH_SELF_PER_FORCE.default_value(),
+            contents_risk_per_force: BASH_CONTENTS_RISK_PER_FORCE.default_value(),
+            contents_risk_max: BASH_CONTENTS_RISK_MAX.default_value(),
+            fist_force: BASH_FIST_FORCE.default_value(),
         }
     }
 }

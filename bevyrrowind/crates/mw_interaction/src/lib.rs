@@ -21,7 +21,10 @@
 //! - [`activation`]: the per-record-class activation table ([`ROWS`]): verb, default action and
 //!   Classic behaviour; today's prompts unchanged, unbuilt actions listed but never offered;
 //!   [`runs_default`], whether a default handler acts on an approved use's verb.
-//! - [`tunables`]: `mw.rules.interaction.sit`, `.snuff` and `.break` (+ the `break_*` healths and
+//! - [`bash`](mod@bash): the host player's blow ([`blow`]: strength, readiness, weapon or fists), the
+//!   shell's [`bash_rules`], [`fragile`] contents, [`wear_points`] and the `bash` verb ([`with_bash`],
+//!   [`bash_def`]: last on the hold list, only while `locked`), `IN37c1`.
+//! - [`tunables`]: `mw.rules.interaction.sit`, `.snuff`, `.break` and `.bash` (+ the `break_*` healths and
 //!   factors, [`BreakParams`]), the `mw.interact.*` furniture lengths
 //!   ([`FurnitureParams`]) and the `mw.interact.measure.*` bake thresholds ([`MeasureParams`]).
 //!
@@ -30,6 +33,7 @@
 //! (`IN32c`).
 
 pub mod activation;
+pub mod bash;
 pub mod breakable;
 pub mod debris;
 pub mod defs;
@@ -43,6 +47,10 @@ pub mod tunables;
 pub use activation::{
     Availability, Classic, Condition, DefaultAction, ROWS, RecordClass, Row, Switch, offered, primary, rows,
     runs_default,
+};
+pub use bash::{
+    BASH_PRIORITY, BashParams, BlowFacts, HeldWeapon, LOCKED, bash_def, bash_material, bash_rules, bash_verb, blow, fragile,
+    wear_points, weapon_kind, with_bash,
 };
 pub use breakable::{
     BreakClass, BreakFacts, Breakable, Eligibility, LOOSE_STATE_OWNER, LooseItem, Refusal, Scatter, damage_rules, destructible_def,
@@ -63,6 +71,8 @@ pub use tunables::{BreakParams, DebrisParams, FurnitureParams, MeasureParams, Sh
 
 #[cfg(test)]
 mod tests_activation;
+#[cfg(test)]
+mod tests_bash;
 #[cfg(test)]
 mod tests_breakable;
 #[cfg(test)]

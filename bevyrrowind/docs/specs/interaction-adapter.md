@@ -287,6 +287,12 @@ host player:
 | IN37c3 | blows + rules fill: `MwGmst` + 3 GMSTs; `InteractionBashRules` bound from tunables; the `BashBlows` refresh system | `mw_stats/src/gmst.rs`, `mw_rpg_bevy/src/{bash.rs,lib.rs,tests_bash.rs}` | headless: Str 50 player, a max-14 club in the `CarriedRight` loadout slot at full condition, `CharacterReadiness(Drawn)` on the `PlayerAvatar` -> `BashBlows(PLAYER_USER)` = 14 blunt; sheathed, or a drawn empty slot -> 4 hand; the club at half `mw.health` -> 7; an actor key -> `None`; switch off -> `None`; rules after a tunable change carry it |
 | IN37c4 | apply `Bashed`: self damage, weapon wear + unequip at 0, contents rolls | `mw_rpg_bevy/src/{bash.rs,tests_bash.rs}` | headless: a fist `Bashed` with `self_damage` 1 -> health -1, at 1 health stays 1; `weapon_wear` 1.4 on condition 3 -> 2, on 1 -> 0 and unequipped; a container with 3 potions, a glass and a sword at risk 1.0 -> the sword only, at risk 0 -> all, same seed same result; a `Bashed` whose culprit is an actor changes nothing |
 
+**As built (IN37c1, 2026-11-29).** `mw_interaction/src/bash.rs`: `BlowFacts.weapon` is a named `HeldWeapon { kind:
+WeaponType, best_max, condition: i32, max_condition: i32 }` (the `item_health` type) instead of the tuple; `bash_rules(&p,
+weapon_damage_mult)` takes the GMST as its second argument; `wear_points` returns 0 for no wear or a broken weapon;
+`bash_verb`, `bash_material` and `LOCKED` are public; tunables (`BashParams` in `tunables.rs`) after the break ones, the
+two `ROWS` bash rows `Offered` (`runs_default(Bash, bash)` now true: the shell's bash runs on it). `tes3` (esp) joins the crate. 8 tests.
+
 ## Host fills (INHF: IN41a, IN14c, IN1d)
 
 Three shell resources wait for the game (empty today: impacts use the reference reach, fire has no candidates,

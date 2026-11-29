@@ -203,7 +203,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   tick_hz)` ticks on (one pending per user, none within `interact.bash.recover_s` of the last); a culprit non-impact
   `PropDamage` on a bashable non-destructible is a blow now (`Hits`); `Land` drops blows whose target left, whose
   `requires` fail or whose user is past `interact.bash.reach_m`, else writes `Bashed`, a destructible's `PropDamage`, a
-  revealed `NoiseCase::Bash` noise and `from_bashed` into `ChangeInbox`. The game blow (IN37c) is not built yet.
+  revealed `NoiseCase::Bash` noise and `from_bashed` into `ChangeInbox`. Game core (IN37c1) `mw_interaction/src/bash.rs`:
+  `blow(BlowFacts, BashParams)` = drawn unbroken melee weapon `best_max x condition / max x str_term` (blunt or blade),
+  else fists `bash_fist_force x str_term` `hand`; `bash_rules` from 9 `bash_*` tunables + GMST `fWeaponDamageMult`;
+  `with_bash` / `bash_def` add `bash` at `BASH_PRIORITY` (last) requiring `locked`; the two `ROWS` bash rows are
+  offered. Nothing indexes a bash def or fills `BashBlows` yet (IN37c2, IN37c3).
 
 ## Bevy features used
 

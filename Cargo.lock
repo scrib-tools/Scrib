@@ -5633,6 +5633,7 @@ dependencies = [
  "sf_tunables",
  "sf_world",
  "smallvec",
+ "tes3",
 ]
 
 [[package]]
