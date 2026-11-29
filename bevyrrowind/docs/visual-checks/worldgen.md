@@ -218,7 +218,7 @@ no deck on the Odai crossing, lake/river optics borrow the coastal look, terrain
 Note 2026-11-26: rounds 1-3 were seen on `x10s-b2w` (launch line above); the chain's current folder is `x10hs-b2w` (HC-1 low shores), where round 4 launches after WG-W1g (`worldgen-hydrology.md` "Verification").
 
 ### WG-E2: scatter v2 forest structure on x10s (built 2026-11-27 on `wt/ecosystems`, rows E2i-E2q; spec `worldgen-scatter.md`)
-Status: **awaiting owner** (launch after `wt/ecosystems` merges to main: `owner_launch.sh` runs main's dev build).
+Status: **partial, owner 2026-11-27 (exe main 5b29ccaa, Bitter Coast cell)**: 1 yes, 2 yes (roads; the arm has 0 sites, so town clearings unseen), 3 unsure, 4 hard to tell, 5 not seen (no Grazelands visit). Owner notes: many mushrooms float in the air (trunk fungi placed as ground flora, not on trunks): fix for later (not for the running loops); no groundcover or grass in the generated world (not wired); some trees without foliage (owner: likely the assets). Re-check 3-5 later, Grazelands camera for 5.
 Arm: `C:/cargo-target/scrib/worldgen/x10hs-b2w-e2` (a copy of `x10hs-b2w`: roads, water, Balmora 2.0; plus its
 `climate/`, `scrib-worldgen climate`, blake3 e8fdcb31). First load writes `scatter/` in the arm (~5 min, 1.5 GB; headless 316 s), later loads read it (~6 s).
 Launch: `owner_launch.sh view "world:C:/cargo-target/scrib/worldgen/x10hs-b2w-e2" --hour 12 --camera -6600,+290,760,-6437,+226,585`
@@ -234,7 +234,7 @@ Known: the climate makes most of Bitter Coast (76 %) and Ascadian Isles (84 %) s
 5. Does Grazelands read as open land with scattered trees, not a thin spray?
 
 ### WG-E3: scatter v2 rocks on x10s (built 2026-11-27 on `wt/ecosystems`, rows E3a-E3m + RG-P1..P6; specs `worldgen-scatter.md` Rocks, `rockgen.md` "(f)")
-Status: **awaiting owner** (launch after `wt/ecosystems` merges to main and `bevyrrowind bake` has written the rockgen
+Status: **awaiting owner; first look 2026-11-27 (exe main 5b29ccaa, West Gash camera): "doesn't look good at all, very sparse", placement questions deferred; density fix for later (owner: not for the running loops)** (launch after `wt/ecosystems` merges to main and `bevyrrowind bake` has written the rockgen
 libraries; log `worldgen rocks library: N classes baked`). Arm: the WG-E2 folder `x10hs-b2w-e2` (its `scatter/` product
 serves both checks). It has no `geology/` product: no placed fault scarps, talus only from faces >= 50 deg, each region's
 largest unit share (West Gash capped sediment, Red Mountain basalt flow). Pack rock models and library rocks mix at the

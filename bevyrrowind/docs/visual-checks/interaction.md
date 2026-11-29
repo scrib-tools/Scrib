@@ -22,12 +22,12 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Do: face a candle or a wall lantern (fixed flames have no name), press E, then E again.
 - Ask (yes/no): (1) Does the prompt read "Snuff" on a burning candle and "Relight" once it is out? (2) After Snuff: does the light it cast on the walls and table go out, and its flame/glow disappear, with nothing else of the candle or lantern missing? (3) Relight: does it come back exactly as before? (4) Snuff one, walk out to Seyda Neen and back in: is it still out?
 - Known, not part of this check: the fire's loop sound keeps playing; NPCs don't see the darkness yet (AI light copy); carryable lanterns keep "Take" (snuff on the hold list, no hold list UI yet).
-- Status: awaiting owner.
+- Status: **blocked, owner 2026-11-27 (exe main 5b29ccaa)**: could not test, E is "Take" on the candles and lanterns (carryable LIGH), so Snuff is never offered. Fix for later (owner 2026-11-27: not for the running loops).
 
 ### IN-38: Break a crate or a pot with the dev key (`owner_launch.sh view "Seyda Neen"`; IN38b1 + IN38b2)
 - Kind: game location (dev build), player mode, default flags, daytime, the crates and barrels by the docks. Proof in `last.log`: `interact: breakables: N records` (N > 0), then per press `interact: dev break: ... blunt on <record>` and `break <id> stage 0: Live`.
 - Do: face a crate, barrel or sack (not a chest), press `Delete`; then a loose clay pot on a table indoors; then leave the area and come back.
 - Ask (yes/no): (1) Does the aimed crate vanish at once, model and collision (you can walk through where it stood)? (2) Does nothing else around it vanish or move? (3) Does the pot vanish the same way? (4) After leaving and coming back, are both still gone?
 - Known, not part of this check: no debris, no sound, no spilled contents yet (IN1c, IN38b3); chests, quest crates and decorative urns don't break.
-- Status: awaiting owner.
+- Status: **blocked, owner 2026-11-27 (exe main 5b29ccaa)**: Delete does nothing on dock crates; log `breakables: 64 records (Pottery 31, Glass 30)`, `dev break: the focused placement is not breakable`: no CONT in the table. Fix for later (owner 2026-11-27: not for the running loops). Pots not tried.
 
