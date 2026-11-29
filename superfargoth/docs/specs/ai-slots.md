@@ -231,3 +231,7 @@ Checked against code at `59728055`; the fixes are in the sections above.
   Saves: `sf/ai` **v3** (the shape golden refuses an appended variant without a bump, and the bump makes an older
   build refuse a v3 save cleanly); v2's directive types frozen in `sf_ai::save::legacy::v2` (v1 now chains through
   them), typed step 2 -> 3 maps each kind to its own; v2 bytes are v3 bytes for the same stacks (tested).
+- **AI14c** (2026-11-29): `mw_exterior_bevy` `npc_slots_reach_tests` (skips without an install or bake). In "Balmora,
+  Eight Plates", male, female and beast humanoid graphs each load all 48 seat clips; own-family playable (no fallback):
+  `seat.chair` (10), `seat.bench` (21), `seat.stool` (6) = 37 slots per body. Not playable yet: `counter.bar` (26),
+  `counter.table` (40), `seat.bed_edge` (4), `bed.lie` (2): lean and bed clips are AN30b-e. AI14h may register its check.

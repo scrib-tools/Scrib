@@ -23,6 +23,8 @@ pub mod rock_materials;
 pub mod main_menu;
 pub mod pause_menu;
 pub mod phase;
+#[cfg(test)]
+mod npc_slots_reach_tests;
 mod shelter_casters;
 #[cfg(test)]
 mod sit_repro_tests;
