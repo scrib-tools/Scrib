@@ -1028,6 +1028,17 @@
             ab: (set: "shadow.sun.step", a: (value: "true", label: "stepped sun"), b: (value: "false", label: "continuous sun")),
         ),
         (
+            name: "level-shadow-lab-lantern",
+            level: "shadow-lab",
+            camera: "lantern",
+            hour: 22.0,
+            description: "Greybox lamp-shadow corner of the shadow lab (shadow fix F2, BG-70/71): a placed street light hanging in front of a wall, two crates, a stool and a post, at night; B carries the lantern 2 m along the wall and puts it down (B again: back), I sways it slowly in place",
+            look_for: "the crate, stool and post shadows on the wall and ground follow the lantern while it is carried and swaying (never left behind at the old place), and stay on with no fade-out when it is put down; Tab: hand-over (A) vs old put-down (B: the shadow fades out and back in about a second after the lantern stops)",
+            flags: ["--weather", "clear"],
+            checks: ["SH-36"],
+            ab: (set: "shadow.lamp.cache.settle_handover", a: (value: "true", label: "hand-over"), b: (value: "false", label: "old put-down")),
+        ),
+        (
             name: "level-texture-lab",
             level: "texture-lab",
             hour: 9.5,

@@ -1,17 +1,112 @@
 //! The sun-shadow lab (`levels/shadow-lab.ron`, scene `level-shadow-lab`; shadow fix pass ROADMAP
 //! 1.38): thin tall casters on flat ground at 8, 50 and 100 m from the floating origin's cell
-//! centre. The level's only code: the game clock runs from the start (a scene's clock starts
-//! paused, `mw_devtools_bevy::live_ab`), so the sun turns while the owner watches the shadows.
-//! The scene's live A/B (`ab:` in `scenes.ron`, Tab) switches `shadow.sun.step`.
+//! centre. The game clock runs from the start (a scene's clock starts paused,
+//! `mw_devtools_bevy::live_ab`), so the sun turns while the owner watches the shadows; scene
+//! `level-shadow-lab`'s live A/B (`ab:` in `scenes.ron`, Tab) switches `shadow.sun.step`.
+//!
+//! The lantern corner (shadow fix F2, scene `level-shadow-lab-lantern`, SH-36): `B` carries the
+//! placed street light to the other end of its 2 m track at a walking pace and puts it down, `I`
+//! sways it slowly in place (an unmarked carry under the old 1 mm-per-frame still test); one line
+//! says which. That scene's A/B switches `shadow.lamp.cache.settle_handover`.
 
 use bevy::prelude::*;
+use mw_assets::lights::CarriedLight;
 use sf_sky_bevy::GameClock;
 
 /// The level's name (`levels/shadow-lab.ron`).
 pub const NAME: &str = "shadow-lab";
 
+/// The lantern's track, metres east of where it is placed.
+const TRACK_M: f32 = 2.0; // tunables: const (fixture: the test scene's track)
+/// Its carry speed (a walk), m/s.
+const CARRY_M_PER_S: f32 = 1.3; // tunables: const (fixture: the test scene's carry)
+/// The sway: amplitude (m) and period (s); peak 3 cm/s, 0.26 mm per frame at 120 fps.
+const SWAY_M: f32 = 0.015; // tunables: const (fixture: the test scene's sway)
+const SWAY_PERIOD_S: f32 = 3.0; // tunables: const (fixture: the test scene's sway)
+
 pub fn add(app: &mut App) {
-    app.add_systems(Update, run_clock);
+    app.init_resource::<Lantern>().add_systems(Startup, spawn_line).add_systems(Update, (run_clock, move_lantern));
+}
+
+/// The lantern mover's state.
+#[derive(Resource, Default)]
+struct Lantern {
+    /// The placed light's model root and where it was placed (found once it spawned).
+    root: Option<(Entity, Vec3)>,
+    /// Along the track, metres, and where it is carried to.
+    at_m: f32,
+    to_m: f32,
+    /// Swaying since this many seconds (`None`: not swaying).
+    sway_s: Option<f32>,
+}
+
+impl Lantern {
+    fn state(&self) -> &'static str {
+        if (self.to_m - self.at_m).abs() > f32::EPSILON {
+            "carried"
+        } else if self.sway_s.is_some() {
+            "swaying"
+        } else {
+            "put down"
+        }
+    }
+}
+
+/// The lantern corner's one line.
+#[derive(Component)]
+struct LanternLine;
+
+fn spawn_line(mut commands: Commands) {
+    commands.spawn((
+        LanternLine,
+        Text::new(""),
+        TextFont::from_font_size(13.0),
+        TextColor(Color::srgb(0.95, 0.95, 0.85)),
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+        Node { position_type: PositionType::Absolute, bottom: Val::Px(6.0), left: Val::Px(6.0), padding: UiRect::all(Val::Px(6.0)), ..Node::default() },
+    ));
+}
+
+/// `B` carries the lantern along its track (and back), `I` toggles its sway; moves its model root
+/// (the light is its child, as in a cell) and writes the line.
+fn move_lantern(
+    time: Res<Time>,
+    input: Option<Res<ButtonInput<KeyCode>>>,
+    mut lantern: ResMut<Lantern>,
+    mut roots: Query<(Entity, &mut Transform), With<CarriedLight>>,
+    mut line: Query<&mut Text, With<LanternLine>>,
+) {
+    if lantern.root.is_none() {
+        lantern.root = roots.iter().next().map(|(e, t)| (e, t.translation));
+    }
+    let Some((root, home)) = lantern.root else { return };
+    if let Some(input) = input {
+        if input.just_pressed(KeyCode::KeyB) {
+            lantern.to_m = if lantern.to_m > 0.0 { 0.0 } else { TRACK_M };
+        }
+        if input.just_pressed(KeyCode::KeyI) {
+            lantern.sway_s = if lantern.sway_s.is_some() { None } else { Some(0.0) };
+        }
+    }
+    let dt = time.delta_secs();
+    let step = CARRY_M_PER_S * dt;
+    lantern.at_m += (lantern.to_m - lantern.at_m).clamp(-step, step);
+    if let Some(t) = lantern.sway_s.as_mut() {
+        *t += dt;
+    }
+    let sway = lantern.sway_s.map_or(0.0, |t| SWAY_M * (core::f32::consts::TAU * t / SWAY_PERIOD_S).sin());
+    if let Ok((_, mut transform)) = roots.get_mut(root) {
+        let to = home + Vec3::X * (lantern.at_m + sway);
+        if transform.translation != to {
+            transform.translation = to;
+        }
+    }
+    let text = format!("B carry lantern   I sway   lantern: {}", lantern.state());
+    for mut line in &mut line {
+        if line.0 != text {
+            line.0.clone_from(&text);
+        }
+    }
 }
 
 /// Resumes the game clock once, at the game's own time scale (Morrowind's 30 by default: the
@@ -93,5 +188,94 @@ mod tests {
         app.world_mut().resource_mut::<GameClock>().paused = true;
         app.update();
         assert!(app.world().resource::<GameClock>().paused);
+    }
+
+    /// SH-36 is reachable: the lantern corner (a placed light, a wall, loose statics, its camera),
+    /// the scene that opens it at night with the hand-over A/B, and that tunable reaching the lamp
+    /// shadow cache live.
+    #[test]
+    fn the_lantern_corner_and_its_scene_switch_the_handover_live() {
+        let level = level();
+        assert!(level.placed.iter().any(|p| p.id == "light_de_streetlight_01"), "the placed lantern");
+        for name in ["lantern-wall", "lantern-crate-w", "lantern-stool", "lantern-post"] {
+            assert!(level.objects.iter().any(|o| o.name.as_deref() == Some(name)), "{name}");
+        }
+        assert!(level.cameras.iter().any(|c| c.name == "lantern"), "camera lantern");
+
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-lantern\"").expect("scene level-shadow-lab-lantern");
+        let entry = &registry[start..start + registry[start..].find("\n        ),").expect("entry end")];
+        for needle in [
+            "level: \"shadow-lab\"",
+            "camera: \"lantern\"",
+            "hour: 22.0",
+            "\"--weather\", \"clear\"",
+            "set: \"shadow.lamp.cache.settle_handover\"",
+            "SH-36",
+        ] {
+            assert!(entry.contains(needle), "level-shadow-lab-lantern lacks {needle}");
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin, sf_sky_bevy::PointShadowPlugin));
+        app.update();
+        let handover = |app: &App| app.world().resource::<sf_sky_bevy::lamp_cache::LampShadowCache>().config.settle_handover;
+        assert!(handover(&app), "arm A: hand-over");
+        app.world_mut().write_message(SetTunable::new("shadow.lamp.cache.settle_handover", "false", SetBy::Console));
+        app.update();
+        assert!(!handover(&app), "arm B: the old fade from 0");
+    }
+
+    /// `B` carries the lantern's model root 2 m east at a walk and puts it down (and back), `I`
+    /// sways it in place by at most 1.5 cm; the line says which, at once.
+    #[test]
+    fn keys_carry_and_sway_the_lantern() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(100)))
+            .init_resource::<ButtonInput<KeyCode>>();
+        add(&mut app);
+        let home = Vec3::new(-1.0, 2.7, 20.0);
+        let root = app.world_mut().spawn((Transform::from_translation(home), CarriedLight(Entity::PLACEHOLDER))).id();
+        let x = |app: &App| app.world().get::<Transform>(root).expect("root").translation.x;
+        let line = |app: &mut App| {
+            let mut q = app.world_mut().query_filtered::<&Text, With<LanternLine>>();
+            q.single(app.world()).expect("one line").0.clone()
+        };
+        let press = |app: &mut App, key: KeyCode| {
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
+            app.update();
+            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.release(key);
+            input.clear();
+        };
+        app.update();
+        app.update();
+        assert!(line(&mut app).ends_with("lantern: put down"));
+
+        press(&mut app, KeyCode::KeyB);
+        assert!(line(&mut app).ends_with("lantern: carried"), "confirmed at once: {}", line(&mut app));
+        for _ in 0..30 {
+            app.update();
+        }
+        assert!((x(&app) - (home.x + TRACK_M)).abs() < 1e-5, "carried to the other end: {}", x(&app));
+        assert!(line(&mut app).ends_with("lantern: put down"));
+
+        press(&mut app, KeyCode::KeyI);
+        assert!(line(&mut app).ends_with("lantern: swaying"));
+        let mut swing = 0.0_f32;
+        for _ in 0..30 {
+            app.update();
+            swing = swing.max((x(&app) - (home.x + TRACK_M)).abs());
+        }
+        assert!(swing > 0.01 && swing <= SWAY_M + 1e-5, "a slow sway in place: {swing}");
+        press(&mut app, KeyCode::KeyI);
+        assert!((x(&app) - (home.x + TRACK_M)).abs() < 1e-5, "sway off: back in place");
+
+        press(&mut app, KeyCode::KeyB);
+        for _ in 0..30 {
+            app.update();
+        }
+        assert!((x(&app) - home.x).abs() < 1e-5, "carried back: {}", x(&app));
     }
 }

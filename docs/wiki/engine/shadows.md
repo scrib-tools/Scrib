@@ -100,6 +100,13 @@ Everything else is unshadowed.
   CW-13a (`record_batched_point_shadows`, vendored `bevy_pbr`) collapses all active point/spot shadow views into one
   command encoder instead of 5 encoders/face in `Core3dShadows` (reversing CW-4's render-thread regression: −0.70 ms on
   `balmora_walk_night`, −0.37 ms `faster` on `census`; SH-32 confirmed).
+- **Moved lamps (F2, 2026-11-29).** A cached lamp moved once its own position is 1 mm from where it was captured, with
+  this frame's floating-origin shift removed (`sf_sky_bevy/src/lamp_cache.rs:320` `moved_from`, `:327` `origin_shift`
+  from `sf_world_bevy::WorldOrigin` cells, test at `:784`): it takes the moving path the same frame (Live Atlas; stock
+  cube map without the atlas). It settles once it stayed within 1 mm of one place for `settle_time_s` (`:749`), never
+  while `CarriedLight`. Settling, it keeps the live tiles its moving path drew there (`sf_sky/src/shadow_atlas/policy.rs:311`
+  `settle_moving`, `lamp_cache.rs:925`) and samples them, fade held, until its static capture is confirmed (`:1531`);
+  `shadow.lamp.cache.settle_handover` off = the old fade from 0 (A/B arm, SH-36).
 - **2D Point Shadow Atlas (on by default since 2026-11-20; ROADMAP 1.25 CW-13b, SH-33).** `shadow.lamp.atlas.enabled`
   (live; alias `BEVYRROWIND_LAMP_ATLAS=1|0`; Low/Extremely Low keep point shadows off via `budget.max == 0`). Replaces the
   fixed 8-lamp cube array (and Bevy's 42-cube `max_texture_array_layers / 6` cap) with two persistent 2D `Depth32Float`
@@ -177,7 +184,8 @@ blits|clears|reallocated` (render world, `PointShadowAtlasStats`).
   unshadowed at its short reach (2026-11-22); but nothing is evicted for a more important lamp, and a faded-in holder
   that loses its tiles keeps its long reach (open).
 - Held lights carry `sf_sky_bevy::CarriedLight` (set at `mw_actors_bevy/src/held.rs`, the `HeldTorch` spawn): always
-  the moving path. Other lamps are "still" below 1 mm per frame, which depends on the frame rate (open).
+  the moving path. Other lamps are still once within 1 mm of one place for 1 s, whatever the frame rate (F2). A
+  settle hand-over does not redraw its kept depth: movers freeze for the 1-3 frames of the static capture.
 - A face being recaptured (tier resize, a static changed) draws no movers until the capture is confirmed, 2-3
   frames (one view per face serves both atlases; open).
 - Four structures track one fact per face (policy `Tile`, `ShadowAtlasManager` rects, `AtlasWritten`, render

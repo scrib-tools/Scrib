@@ -20,8 +20,9 @@
 //!   `NoCpuCulling` casters and GPU instance batches are static at once; other rigid casters are
 //!   movers until still for `settle_time_s`. A caster that settles, moves, spawns, despawns, hides
 //!   or shows dirties the faces it touches (`Invalidation::StaticsChanged`); a static not yet in a
-//!   capture is drawn as a mover meanwhile. A lamp that moves against its statics leaves the
-//!   cache (`Invalidation::Moved`, stock path) until it has been still for `settle_time_s`.
+//!   capture is drawn as a mover meanwhile. A lamp whose own position moves 1 mm (origin shifts
+//!   removed) leaves the cache the same frame (`Invalidation::Moved`, the moving path) until it stayed
+//!   within 1 mm of one place for `settle_time_s`; it then keeps its moving-path depth until captured (F2).
 //! - **Each frame.** Mover faces are the faces a mover is in, kept only while the lamp's sphere
 //!   is in a camera frustum (SH-21b) and the face is seen (`bevy_pbr::point_shadow_faces_seen`,
 //!   CW-3b's test). S1 plans; the lamp's `CachedPointShadowMap` is written from its `LampPlan`
@@ -63,6 +64,7 @@ use bevy_render::{Render, RenderApp, RenderSystems};
 use bevy_shape::ViewFrustum;
 use bevy_time::Time;
 use bevy_transform::components::{GlobalTransform, Transform};
+use sf_coords::GRID_CELL;
 use sf_diag_bevy::DiagCounters;
 use sf_sky::lamp_cache::{
     self as policy, CasterClass, CasterMobility, CopyOp, FramePlan, Invalidation, LampCache, LampCacheConfig,
@@ -72,6 +74,7 @@ use sf_sky::shadow_atlas::{
     guard_band_fov_y, pick_tile_size, ShadowAtlasManager,
 };
 use sf_tunables_bevy::TunablesAppExt;
+use sf_world_bevy::{WorldOrigin, WorldOriginSystems};
 
 use crate::shadow_atlas::{
     publish_atlas_gauges, LampShadowAtlas, LampShadowAtlasReports, LampShadowAtlasStats,
@@ -188,8 +191,12 @@ struct Lamp {
     frusta: CubemapFrusta,
     layers: RenderLayers,
     casters: EntityHashMap<Caster>,
-    /// Moved against its statics this frame: leaves the cache next frame.
-    moved: bool,
+    /// Where it was admitted (its captures' viewpoint), moved along with every floating-origin
+    /// shift: the lamp moved once it is more than 1 mm from it (F2, BG-70).
+    anchor: Vec3A,
+    /// Faces sampling the moving path's last depth (live rects kept by a settle hand-over, F2)
+    /// until the lamp is ready (all its faces captured and confirmed).
+    handover: u8,
     /// `(plan, capture faces, target static rects)` of recent plans.
     captures: Vec<(u64, u8, FaceRects)>,
     /// Current atlas tile resolution (unused on CW-4 cube path).
@@ -204,6 +211,11 @@ struct Lamp {
 
 /// Per-face atlas rects (`[x, y, size]`, `None` = no tile), as in `AtlasPointShadowMap`.
 type FaceRects = [Option<[u16; 3]>; 6];
+
+/// The faces that have a rect.
+fn rect_mask(rects: &FaceRects) -> u8 {
+    rects.iter().enumerate().fold(0u8, |m, (i, r)| if r.is_some() { m | (1 << i) } else { m })
+}
 
 /// Tracks, per face, whether the lamp's current Static / Live atlas rect has been drawn since it
 /// was (re)allocated. A rect fresh from the buddy allocator still holds another lamp's old depth,
@@ -272,6 +284,12 @@ impl AtlasWritten {
         gate_written(live_rects, &mut self.live_rects, &mut self.live_mask, movers)
     }
 
+    /// A settle hand-over (F2): the live rects the moving path drew are written already.
+    fn handed_over(live_rects: FaceRects) -> Self {
+        let live_mask = rect_mask(&live_rects);
+        Self { live_rects, live_mask, ..Self::default() }
+    }
+
     /// Gates a static atlas lamp's rects when captures are confirmed synchronously (unit tests).
     #[cfg(test)]
     pub(crate) fn gate(&mut self, static_rects: FaceRects, live_rects: FaceRects, capture: u8, movers: u8) -> (FaceRects, FaceRects) {
@@ -294,18 +312,32 @@ impl Lamp {
         }
     }
 
-    /// A static to compare the lamp's position against later.
-    fn reference(&self) -> Option<(Entity, Vec3A)> {
-        self.casters
-            .iter()
-            .find(|(_, c)| c.class == CasterClass::Static && !c.batch)
-            .map(|(e, c)| (*e, c.rel.translation))
+}
+
+/// Whether a lamp at `pos` moved from `anchor` (both in this frame's render space): the spec's
+/// 1 mm rule against the lamp's own position, never against its casters (F2, BG-70/71: the
+/// lantern's own meshes move with it, GPU instance batches have no transform to compare).
+fn moved_from(anchor: Vec3A, pos: Vec3A) -> bool {
+    (pos - anchor).length() > STILL_EPSILON
+}
+
+/// What every render-space position moved by between the floating origins `prev` and `now`:
+/// whole cells of the same worldspace (`big_space` rebases `GlobalTransform` on the origin's
+/// cell), nothing across a worldspace change or without an origin.
+fn origin_shift(prev: Option<&WorldOrigin>, now: Option<&WorldOrigin>) -> Vec3A {
+    match (prev, now) {
+        #[allow(clippy::cast_precision_loss)] // whole cells, exact in f32 up to 2^24 m
+        (Some(prev), Some(now)) if prev.worldspace == now.worldspace => {
+            Vec3A::from((prev.cell - now.cell).as_vec3() * GRID_CELL)
+        }
+        _ => Vec3A::ZERO,
     }
 }
 
 /// A lamp out of the cache because it moved: back once still for `settle_time_s`.
 struct MovingLamp {
-    reference: Option<(Entity, Vec3A)>,
+    /// Where it last moved to (origin-shift compensated): still while within 1 mm of it.
+    anchor: Vec3A,
     still_since: f32,
 }
 
@@ -314,6 +346,26 @@ struct MovingAtlasLamp {
     key: LampKey,
     tile_size: u16,
     layers: RenderLayers,
+    /// Faces drawn since the lamp was last at `drawn_at` (their live depth is its depth there):
+    /// what a settle hand-over keeps (F2).
+    drawn: u8,
+    drawn_at: Vec3A,
+}
+
+impl MovingAtlasLamp {
+    fn new(key: LampKey, tile_size: u16, layers: RenderLayers, at: Vec3A) -> Self {
+        Self { key, tile_size, layers, drawn: 0, drawn_at: at }
+    }
+
+    /// This frame: the lamp at `pos` (render space moved by `shift`) draws `faces`.
+    fn note_drawn(&mut self, shift: Vec3A, pos: Vec3A, faces: u8) {
+        self.drawn_at += shift;
+        if moved_from(self.drawn_at, pos) {
+            self.drawn = 0;
+            self.drawn_at = pos;
+        }
+        self.drawn |= faces;
+    }
 }
 
 #[derive(Resource, Default)]
@@ -337,6 +389,10 @@ struct LampCacheState {
     /// Static atlas generation at which a non-handover (or handover) admission failed,
     /// avoiding repeated full-world caster scans until static atlas space is freed.
     static_full_at_gen: Option<(u64, bool)>,
+    /// Last frame's floating origin (`sf_world_bevy::WorldOrigin`, absent without one).
+    origin: Option<WorldOrigin>,
+    /// This frame's floating-origin shift ([`origin_shift`]): lamp anchors move by it.
+    shift: Vec3A,
 }
 
 type CasterData<'a> = (
@@ -503,6 +559,7 @@ pub(crate) fn add(app: &mut App) {
     bind(app, &policy::MOVER_LINGER, |c, v| c.config.mover_linger_s = v);
     bind(app, &policy::STATIC_TIER_SLOTS, |c, v| c.config.static_tier_slots = v);
     bind(app, &policy::ANIMATED_CASTERS_MOVE, |c, v| c.config.animated_casters_move = v);
+    bind(app, &policy::SETTLE_HANDOVER, |c, v| c.config.settle_handover = v);
     app.init_resource::<LampShadowCache>()
         .init_resource::<LampCacheState>()
         .init_resource::<LampCacheReports>()
@@ -512,7 +569,7 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(
             PostUpdate,
             (
-                admit_lamps.after(budget_shadows).before(VisibilitySystems::VisibilityPropagate),
+                admit_lamps.after(budget_shadows).after(WorldOriginSystems).before(VisibilitySystems::VisibilityPropagate),
                 track_lamps
                     .after(admit_lamps)
                     .after(SimulationLightSystems::CheckLightVisibility)
@@ -591,7 +648,7 @@ fn admit_lamps(
         Res<PointShadowBudget>,
         Option<Res<PointLightShadowMap>>,
     ),
-    time: Res<Time>,
+    (time, origin): (Res<Time>, Option<Res<WorldOrigin>>),
     (mut state, mut store): (ResMut<LampCacheState>, ResMut<PointShadowCacheStore>),
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut lamps: Query<LampItem>,
@@ -599,6 +656,13 @@ fn admit_lamps(
 ) {
     let state = &mut *state;
     let now = time.elapsed_secs();
+    // This frame's floating-origin shift: lamp anchors move along, so a shift is no move (F2).
+    let origin = origin.as_deref();
+    state.shift = origin_shift(state.origin.as_ref(), origin);
+    if state.origin.as_ref() != origin {
+        state.origin = origin.cloned();
+    }
+    let shift = state.shift;
     let atlas_cfg = atlas_settings.as_deref().filter(|a| a.enabled).map(|a| a.config);
     let atlas_on = atlas_cfg.is_some();
     let active = atlas_on || settings.enabled;
@@ -671,28 +735,24 @@ fn admit_lamps(
         store.set_if_neq(PointShadowCacheStore { layers });
     }
 
-    // Moving lamps: still again once nothing moved against their reference for the settle time.
-    // A carried light never settles: its clock restarts every frame it wears the mark.
+    // Moving lamps: still again once the lamp itself stayed within 1 mm of one place (origin
+    // shifts removed) for the settle time, whatever its casters do (F2, BG-71: its own lantern
+    // meshes move with it). A carried light never settles: its clock restarts every frame it
+    // wears the mark. A settled Live Atlas lamp keeps its live tiles for the hand-over below
+    // (`shadow.lamp.cache.settle_handover`; off: freed here, the old hand-over).
     let settle = settings.config.settle_time_s;
+    let settle_handover = settings.config.settle_handover && atlas_on;
     state.moving.retain(|entity, moving| {
         let Ok((_, _, at, _, _, _, carried, ..)) = lamps.get(*entity) else { return false };
-        if carried {
+        let pos = at.translation_vec3a();
+        moving.anchor += shift;
+        if carried || moved_from(moving.anchor, pos) {
             moving.still_since = now;
-        }
-        if let Some((reference, rel)) = moving.reference {
-            match casters.meshes.get(reference) {
-                Ok((_, t, ..)) => {
-                    let now_rel = t.translation_vec3a() - at.translation_vec3a();
-                    if (now_rel - rel).length() > STILL_EPSILON {
-                        moving.still_since = now;
-                    }
-                    moving.reference = Some((reference, now_rel));
-                }
-                Err(_) => moving.reference = None,
-            }
+            moving.anchor = pos;
         }
         let still_moving = now - moving.still_since < settle;
         if !still_moving
+            && !settle_handover
             && let Some(m) = state.moving_atlas.remove(entity)
             && let Some(mgr) = state.atlas.as_mut()
         {
@@ -711,12 +771,17 @@ fn admit_lamps(
         // A held carried light is on the moving path from its first frame: out of the static
         // path at once below, and listed as moving so the branches after it keep it there.
         let carried = held && carried;
+        let pos = at.translation_vec3a();
         if carried && !state.lamps.contains_key(&entity) && !state.moving.contains_key(&entity) {
-            state.moving.insert(entity, MovingLamp { reference: None, still_since: now });
+            state.moving.insert(entity, MovingLamp { anchor: pos, still_since: now });
         }
-        if let Some(lamp) = state.lamps.get(&entity) {
+        if let Some(lamp) = state.lamps.get_mut(&entity) {
             seen.insert(entity);
-            let moved = lamp.moved || carried;
+            // Moved: its own position left its admission's by more than 1 mm, origin shifts
+            // removed. Any move takes the moving path the same frame, as UE and HDRP drop a
+            // moved light's cached map (F2, BG-70).
+            lamp.anchor += shift;
+            let moved = carried || moved_from(lamp.anchor, pos);
             if held && !moved {
                 if light.shadow_maps_enabled {
                     light.shadow_maps_enabled = false;
@@ -730,22 +795,19 @@ fn admit_lamps(
             }
             if moved {
                 let _ = cache.invalidate(lamp.key, Invalidation::Moved);
-                state.moving.insert(entity, MovingLamp { reference: lamp.reference(), still_since: now });
+                state.moving.insert(entity, MovingLamp { anchor: pos, still_since: now });
                 // Under 2D atlas, immediately promote a held moving lamp (carried torch) into the Live Atlas.
                 if held && let (Some(acfg), Some(mgr)) = (atlas_cfg, state.atlas.as_mut()) {
                     let key = LampKey(entity.to_bits());
-                    let desired = pick_tile_size(dist_to_eye(at.translation_vec3a()), prio.priority, None, f32::INFINITY, &acfg)
+                    let desired = pick_tile_size(dist_to_eye(pos), prio.priority, None, f32::INFINITY, &acfg)
                         .max(ATLAS_MOVING_TILE_PX.min(512));
                     if let Some(tile_size) = mgr.admit_moving(key, desired, now) {
                         if light.shadow_maps_enabled {
                             light.shadow_maps_enabled = false;
                         }
                         commands.entity(entity).try_insert((AtlasPointShadowMap::default(), ShadowMapCached { ready: true }));
-                        state.moving_atlas.insert(entity, MovingAtlasLamp {
-                            key,
-                            tile_size,
-                            layers: light_layers.cloned().unwrap_or_default(),
-                        });
+                        let layers = light_layers.cloned().unwrap_or_default();
+                        state.moving_atlas.insert(entity, MovingAtlasLamp::new(key, tile_size, layers, pos));
                         seen_moving.insert(entity);
                         continue;
                     }
@@ -760,6 +822,13 @@ fn admit_lamps(
                 if light.shadow_maps_enabled {
                     light.shadow_maps_enabled = false;
                 }
+                continue;
+            }
+            if held && settle_handover {
+                // Settled: admitted as a static lamp after the loop, its live tiles kept and
+                // sampled until its captures are confirmed (F2). Drawn as moving meanwhile.
+                seen_moving.insert(entity);
+                pending.push((slot.as_ref().map_or(0.0, |s| s.importance), entity));
                 continue;
             }
             let key = moving_lamp.key;
@@ -779,11 +848,8 @@ fn admit_lamps(
                         light.shadow_maps_enabled = false;
                     }
                     commands.entity(entity).try_insert((AtlasPointShadowMap::default(), ShadowMapCached { ready: true }));
-                    state.moving_atlas.insert(entity, MovingAtlasLamp {
-                        key,
-                        tile_size,
-                        layers: light_layers.cloned().unwrap_or_default(),
-                    });
+                    let layers = light_layers.cloned().unwrap_or_default();
+                    state.moving_atlas.insert(entity, MovingAtlasLamp::new(key, tile_size, layers, pos));
                     seen_moving.insert(entity);
                     continue;
                 }
@@ -805,8 +871,17 @@ fn admit_lamps(
         let Ok((_, mut light, at, prio, light_layers, reach, _, mut slot, fade)) = lamps.get_mut(entity) else {
             continue;
         };
+        let pos = at.translation_vec3a();
+        // A settled Live Atlas lamp (F2): the faces its moving path drew at this position, kept
+        // and sampled until its static captures are confirmed. Not admitted: it stays moving.
+        let settling = state.moving_atlas.get(&entity).map(|m| m.drawn);
+        let stay_moving = move |state: &mut LampCacheState| {
+            if settling.is_some() {
+                state.moving.insert(entity, MovingLamp { anchor: pos, still_since: now });
+            }
+        };
         let handover = atlas_cfg.is_some_and(|acfg| {
-            state.lamps.len() + state.moving_atlas.len() >= acfg.max_lamps as usize
+            state.lamps.len() + state.moving_atlas.len() - usize::from(settling.is_some()) >= acfg.max_lamps as usize
         });
         if let Some(mgr) = state.atlas.as_ref()
             && let Some((full_gen, was_handover)) = state.static_full_at_gen
@@ -816,10 +891,10 @@ fn admit_lamps(
             if light.shadow_maps_enabled {
                 light.shadow_maps_enabled = false;
             }
+            stay_moving(state);
             continue;
         }
         let reach = shadowed_reach(&light, reach);
-        let pos = at.translation_vec3a();
         let (desired_tile, fov_y) = if let Some(acfg) = atlas_cfg {
             let t = pick_tile_size(dist_to_eye(pos), prio.priority, None, f32::INFINITY, &acfg);
             (t, guard_band_fov_y(u32::from(t), acfg.guard_texels))
@@ -833,7 +908,8 @@ fn admit_lamps(
             frusta: cube_frusta_fov(at, light.shadow_map_near_z, reach, fov_y),
             layers: light_layers.cloned().unwrap_or_default(),
             casters: EntityHashMap::default(),
-            moved: false,
+            anchor: pos,
+            handover: 0,
             captures: Vec::new(),
             tile_size: desired_tile,
             priority: prio.priority,
@@ -845,13 +921,25 @@ fn admit_lamps(
         state.scans += 1;
 
         if let (Some(acfg), Some(mgr)) = (atlas_cfg, state.atlas.as_mut()) {
-            let Some(granted) = mgr.admit_static(lamp.key, lamp.statics().0, desired_tile, now, handover) else {
+            let granted = match settling {
+                Some(keep) => mgr.settle_moving(lamp.key, lamp.statics().0, desired_tile, now, handover, keep),
+                None => mgr.admit_static(lamp.key, lamp.statics().0, desired_tile, now, handover),
+            };
+            let Some(granted) = granted else {
                 state.static_full_at_gen = Some((mgr.static_free_gen(), handover));
                 if light.shadow_maps_enabled {
                     light.shadow_maps_enabled = false;
                 }
+                stay_moving(state);
                 continue;
             };
+            if settling.is_some() {
+                // The moving entry is the static lamp's now: its kept live rects are written.
+                state.moving_atlas.remove(&entity);
+                let kept = mgr.lamp_live_rects(lamp.key).unwrap_or([None; 6]).map(|r| r.map(sf_sky::shadow_atlas::AtlasRect::to_array));
+                lamp.atlas_written = AtlasWritten::handed_over(kept);
+                lamp.handover = rect_mask(&kept);
+            }
             if granted != desired_tile {
                 lamp.tile_size = granted;
                 let new_fov = guard_band_fov_y(u32::from(granted), acfg.guard_texels);
@@ -864,6 +952,10 @@ fn admit_lamps(
             if let Some(mgr) = state.atlas.as_mut() {
                 mgr.remove(lamp.key);
             }
+            if settling.is_some() {
+                // Its live tiles went with the entry: a new still holder next frame.
+                commands.entity(entity).try_remove::<(AtlasPointShadowMap, ShadowMapCached)>();
+            }
             if !atlas_on && light.shadow_maps_enabled {
                 stock_drawn.insert(entity);
             }
@@ -871,8 +963,11 @@ fn admit_lamps(
         }
         seen.insert(entity);
         let gained = slot.as_ref().is_none_or(DetectChanges::is_added);
-        let drawn = !atlas_on
-            && (state.stock_drawn.contains(&entity) || (switched_on && light.shadow_maps_enabled && !gained));
+        // Its shadow is already drawn: the stock cube map last frame (CW-4), or the moving path's
+        // live depth a settle hand-over keeps (F2). Its fade holds, never back to 0.
+        let drawn = lamp.handover != 0
+            || (!atlas_on
+                && (state.stock_drawn.contains(&entity) || (switched_on && light.shadow_maps_enabled && !gained)));
         if light.shadow_maps_enabled {
             light.shadow_maps_enabled = false;
         }
@@ -1119,10 +1214,8 @@ fn track_lamps(
     let mut movers_total = 0;
     for (&entity, lamp) in &mut state.lamps {
         let Ok((at, light, reach, ..)) = lamps.get(entity) else { continue };
-        if lamp.moved {
-            continue;
-        }
-        // The lamp: position (origin shifts move everything alike), reach, frusta.
+        // The lamp: position (a floating-origin shift, or under 1 mm from its anchor: a move left
+        // the cache in `admit_lamps` this frame), reach, frusta.
         let pos = at.translation_vec3a();
         let reach = shadowed_reach(light, reach);
         let fov_y = if let Some(acfg) = atlas_cfg {
@@ -1132,12 +1225,7 @@ fn track_lamps(
         };
         let mut rescan = false;
         if (pos - lamp.pos).length() > STILL_EPSILON * 0.01 || (reach - lamp.reach).abs() > STILL_EPSILON {
-            if lamp_moved(lamp, pos, &casters) {
-                lamp.moved = true;
-                let _ = cache.invalidate(lamp.key, Invalidation::Moved);
-                continue;
-            }
-            rescan = lamp.casters.values().all(|c| c.class != CasterClass::Static) || (reach - lamp.reach).abs() > STILL_EPSILON;
+            rescan = (reach - lamp.reach).abs() > STILL_EPSILON;
             lamp.pos = pos;
             lamp.reach = reach;
             lamp.frusta = cube_frusta_fov(at, light.shadow_map_near_z, reach, fov_y);
@@ -1308,25 +1396,6 @@ fn track_lamps(
     }
 }
 
-/// Whether a lamp whose position changed moved against its statics (more than half of them
-/// shifted relative to it; an origin shift moves them all alike). A lamp without statics has
-/// nothing to move against.
-fn lamp_moved(lamp: &Lamp, pos: Vec3A, casters: &Casters) -> bool {
-    let (mut checked, mut shifted) = (0usize, 0usize);
-    for (e, c) in &lamp.casters {
-        if c.class != CasterClass::Static || c.batch {
-            continue;
-        }
-        let Ok((_, t, ..)) = casters.meshes.get(*e) else { continue };
-        checked += 1;
-        let rel = t.translation_vec3a() - pos;
-        if (rel - c.rel.translation).length() > STILL_EPSILON {
-            shifted += 1;
-        }
-    }
-    checked > 0 && shifted * 2 > checked
-}
-
 /// A caster `entity` of the world changed: its record in `lamp` is created, updated or dropped.
 /// Returns the faces whose capture it invalidates.
 fn update_caster(lamp: &mut Lamp, entity: Entity, now: f32, config: &LampCacheConfig, casters: &Casters) -> u8 {
@@ -1457,12 +1526,18 @@ fn write_atlas_plan(
         let Some(lamp_plan) = plan.lamp(lamp.key) else { continue };
         let Ok((_, _, _, _, Some(mut atlas_comp), mut lists, mut marker, _)) = lamps.get_mut(entity) else { continue };
 
-        let live_valid = mgr.sync_live_faces(lamp.key, lamp.active_mover_faces);
+        // A settle hand-over (F2) samples its kept live depth until every face is captured and
+        // confirmed, then frees it (movers get tiles of their own again).
+        if lamp.handover != 0 && lamp_plan.ready {
+            mgr.sync_live_faces(lamp.key, 0);
+            lamp.handover = 0;
+        }
+        let live_valid = mgr.sync_live_faces(lamp.key, lamp.active_mover_faces | lamp.handover);
         let static_rects_opt = mgr.lamp_static_rects(lamp.key).unwrap_or([None; 6]);
         let live_rects_opt = mgr.lamp_live_rects(lamp.key).unwrap_or([None; 6]);
         let raw_static_rects = static_rects_opt.map(|r| r.map(sf_sky::shadow_atlas::AtlasRect::to_array));
         let raw_live_rects = live_rects_opt.map(|r| r.map(sf_sky::shadow_atlas::AtlasRect::to_array));
-        let static_mask = raw_static_rects.iter().enumerate().fold(0u8, |m, (i, r)| if r.is_some() { m | (1 << i) } else { m });
+        let static_mask = rect_mask(&raw_static_rects);
 
         let capture = lamp_plan.capture.0 & static_mask;
         let movers = lamp_plan.movers.0 & live_valid;
@@ -1531,11 +1606,8 @@ fn write_atlas_plan(
             }
         }
         let live_rects = lamp.atlas_written.gate_live(raw_live_rects, movers);
-        let mask_of = |rects: &[Option<[u16; 3]>; 6]| {
-            rects.iter().enumerate().fold(0u8, |m, (i, r)| if r.is_some() { m | (1 << i) } else { m })
-        };
-        let written_static = mask_of(&static_rects);
-        let written_live = mask_of(&live_rects);
+        let written_static = rect_mask(&static_rects);
+        let written_live = rect_mask(&live_rects);
 
         let draw_faces = capture | movers;
         let draw_to_live = movers;
@@ -1676,7 +1748,8 @@ fn update_moving_atlas_lamps(
     let mut views = 0u32;
     let mut active: Vec<MovingTorchWork> = Vec::with_capacity(state.moving_atlas.len());
 
-    for (&entity, moving) in &state.moving_atlas {
+    let shift = state.shift;
+    for (&entity, moving) in &mut state.moving_atlas {
         let Ok((at, light, reach, _, Some(mut atlas_comp), _, mut marker, _)) = lamps.get_mut(entity) else {
             continue;
         };
@@ -1694,8 +1767,9 @@ fn update_moving_atlas_lamps(
 
         let live_rects_opt = mgr.lamp_live_rects(moving.key).unwrap_or([None; 6]);
         let live_rects = live_rects_opt.map(|r| r.map(sf_sky::shadow_atlas::AtlasRect::to_array));
-        let live_mask = live_rects.iter().enumerate().fold(0u8, |m, (i, r)| if r.is_some() { m | (1 << i) } else { m });
-        let draw_faces = seen & live_mask;
+        let draw_faces = seen & rect_mask(&live_rects);
+        // Faces whose live depth is the lamp's at this place, for a settle hand-over (F2).
+        moving.note_drawn(shift, pos, draw_faces);
 
         if draw_faces == 0 {
             // Never publish unseen/undrawn live rects for a moving torch: they hold stale depth

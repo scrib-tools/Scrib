@@ -142,7 +142,12 @@ Reusable sun- and lamp-shadow lab. `levels/shadow-lab.ron`, scene `level-shadow-
   sun's shadow-basis pivot. Cameras `far`, `mid`, `near`, `top`.
 - **Clock:** the level resumes the game clock once at start (a scene's clock starts paused), so the sun turns; `T`
   speeds it up, `P` pauses.
-- **A/B:** the scene's `ab:` switches `shadow.sun.step` on Tab. Later slices add lamps here (a `lights` rig).
+- **A/B:** the scene's `ab:` switches `shadow.sun.step` on Tab.
+- **Lantern corner (F2, scene `level-shadow-lab-lantern`, SH-36, 22:00):** a placed `light_de_streetlight_01` (model root
+  + child light, as in a cell) at (-1, 2.7, 20) before an 8 m wall (z = 16.5) with two crates, a stool and a post between;
+  camera `lantern`. `B` carries the model root 2 m east at 1.3 m/s and puts it down (again: back), `I` sways it in place
+  (1.5 cm, 3 s period: 0.26 mm per frame at 120 fps); one line names the state. Its `ab:` switches
+  `shadow.lamp.cache.settle_handover`.
 
 ## Texture lab (built, tx-lab, 2026-11-13)
 

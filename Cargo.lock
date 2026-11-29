@@ -9200,6 +9200,7 @@ dependencies = [
  "log",
  "naga",
  "sf_calendar",
+ "sf_coords",
  "sf_diag_bevy",
  "sf_ids",
  "sf_model_bevy",
@@ -9207,6 +9208,7 @@ dependencies = [
  "sf_sky",
  "sf_tunables",
  "sf_tunables_bevy",
+ "sf_world_bevy",
  "wesl",
  "workspace-hack",
 ]

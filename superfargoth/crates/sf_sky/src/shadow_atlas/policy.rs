@@ -303,6 +303,55 @@ impl ShadowAtlasManager {
         None
     }
 
+    /// Turns the moving lamp `key` (put down) into a static lamp as [`Self::admit_static`] does,
+    /// keeping its live tiles on the faces of `keep_live` (the rest freed): they hold its last
+    /// moving-path depth, which the host samples until the static captures are confirmed, so the
+    /// shadow has no gap (shadow fix F2, BG-71). On failure the moving entry is left as it was.
+    /// A key that is not moving is admitted as [`Self::admit_static`] does.
+    pub fn settle_moving(
+        &mut self,
+        key: LampKey,
+        statics_mask: u8,
+        desired_tile: u16,
+        now_s: f32,
+        handover: bool,
+        keep_live: u8,
+    ) -> Option<u16> {
+        let Some(live) = self.lamps.get(&key).filter(|e| e.moving).map(|e| e.live_rects) else {
+            return self.admit_static(key, statics_mask, desired_tile, now_s, handover);
+        };
+        let mask = statics_mask & ALL_FACES_MASK;
+        for &tier in step_down_tiers(desired_tile) {
+            if let Some(static_rects) = try_alloc_mask(&mut self.static_atlas, mask, tier, handover) {
+                let mut live_rects = [None; FACES];
+                for (face, rect) in live.into_iter().enumerate() {
+                    match rect {
+                        Some(r) if keep_live & (1 << face) != 0 => live_rects[face] = Some(r),
+                        Some(r) => {
+                            self.live_atlas.free(r);
+                        }
+                        None => {}
+                    }
+                }
+                self.lamps.insert(
+                    key,
+                    LampEntry {
+                        tile_size: tier,
+                        last_resize_s: now_s,
+                        static_rects,
+                        live_rects,
+                        retiring_static: [None; FACES],
+                        moving: false,
+                        handover,
+                    },
+                );
+                return Some(tier);
+            }
+        }
+        self.alloc_failures = self.alloc_failures.saturating_add(1);
+        None
+    }
+
     /// Frees every static and live tile owned by `key` and stops tracking it.
     pub fn remove(&mut self, key: LampKey) -> bool {
         let Some(entry) = self.lamps.remove(&key) else {

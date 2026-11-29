@@ -337,3 +337,15 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   shimmer at the far cluster (the bug reproduced)? (3) A: is the jump itself visible as a tick or pop (at `T` x4 too)?
   (4) Near cluster: A and B look the same or A better?
 - Status: **awaiting owner**.
+
+### SH-36: A moved lantern's shadow follows it, no gap when put down (BG-70, BG-71, ROADMAP 1.38 F2, built 2026-11-29, on)
+- Built: the lamp cache judges a move by the lamp's own position (1 mm, floating-origin shifts removed), not a vote of its
+  casters; a put-down lamp keeps its moving-path shadow until its cached one is captured (`shadow.lamp.cache.settle_handover`).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-lantern` (synthetic `levels/shadow-lab.ron`, camera
+  `lantern`, 22:00, `--weather clear`). `B` carries the lantern 2 m along the wall and puts it down (again: back), `I` sways
+  it slowly in place; the bottom line names the lantern's state. Tab: A "hand-over" / B "old put-down".
+- Look at: the crate, stool and post shadows on the wall and the ground while carried, swaying and about 1 s after it stops.
+- Questions: (1) While carried or swaying, do the shadows follow the lantern (never left at the old place)? (2) A: when it is
+  put down, does the shadow stay on with no fade-out or flicker? (3) B: does it fade out and back in about a second after the
+  lantern stops (the old behaviour reproduced)?
+- Status: **awaiting owner**.

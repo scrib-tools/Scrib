@@ -11,12 +11,16 @@ use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::{CubemapVisibleEntities, InheritedVisibility, ViewVisibility, VisibilitySystems};
 use bevy_ecs::prelude::*;
 use bevy_light::{PointLight, SimulationLightSystems};
-use bevy_math::Vec3;
+use bevy_math::{IVec3, Vec3};
 use bevy_mesh::Mesh3d;
-use bevy_pbr::{CachedPointShadowMap, CachedPointShadowReport, PointShadowCacheStore, point_shadow_view_faces};
+use bevy_pbr::{
+    AtlasPointShadowMap, AtlasPointShadowReport, CachedPointShadowMap, CachedPointShadowReport, PointShadowCacheStore,
+    point_shadow_view_faces,
+};
 use bevy_transform::components::GlobalTransform;
 use sf_tunables::Type;
 use sf_tunables_bevy::Tunables;
+use sf_world_bevy::WorldOrigin;
 
 use crate::lamp_cache::{LampCacheReports, LampCacheStats, LampShadowMobility};
 use crate::lamp_cache_render_tests::RenderExtract;
@@ -224,18 +228,164 @@ fn a_moved_lamp_takes_the_stock_path_until_still() {
     assert!(!room.light().shadow_maps_enabled);
 }
 
+/// The floating origin moves 32 cells (`sf_world_bevy::WorldOrigin`, 8192 m): every render-space
+/// position jumps alike. F2: the lamp's own move test removes the shift (it never compares casters).
 #[test]
 fn an_origin_shift_changes_nothing() {
     let mut room = room(true);
+    room.app.insert_resource(WorldOrigin::new(None, IVec3::new(4, 0, -7)));
     room.run(6);
     room.take_frames();
+    // `big_space` positions are relative to the origin's cell: the origin 32 cells west and
+    // south moves everything 8192 m east and north.
     let shift = Vec3::new(8192.0, 0.0, -8192.0);
+    room.app.insert_resource(WorldOrigin::new(None, IVec3::new(4 - 32, 0, -7 + 32)));
     for e in [room.lamp, room.camera, room.statics[0], room.statics[1]] {
         room.translate(e, shift);
     }
     room.run(30);
     assert!(room.cached().is_some(), "still cached");
     assert!(room.take_frames().iter().all(|&(view, draw, _)| view == 0 && draw == 0), "no recapture, no view");
+}
+
+/// BG-70 (F2): a lamp whose loose statics in reach are mostly its own lantern meshes (they move
+/// with it), plus a GPU instance batch, is carried 0.5 m. The old test voted over its non-batch
+/// statics (> half shifted relative to it): its two lantern meshes voted "still" against the one
+/// wall, the batch did not vote, and the old capture was sampled from the new place.
+#[test]
+fn a_lamp_moved_with_its_own_meshes_leaves_the_cache() {
+    use bevy_pbr::gpu_instance_batch::GpuBatchedMesh3d;
+
+    let mut room = room(true);
+    room.app.world_mut().despawn(room.statics[1]);
+    let lantern = [caster(&mut room.app, Vec3::new(0.0, 0.3, 0.0)), caster(&mut room.app, Vec3::new(0.0, -0.3, 0.0))];
+    room.app.world_mut().spawn((
+        GpuBatchedMesh3d { mesh: bevy_asset::Handle::default(), max_capacity: 1, ranges: Vec::new() },
+        InheritedVisibility::VISIBLE,
+    ));
+    room.run(6);
+    assert!(room.cached().is_some() && room.ready(), "cached and captured");
+    let lamp = room.lamp;
+    for e in [lamp, lantern[0], lantern[1]] {
+        room.translate(e, Vec3::new(0.5, 0.0, 0.0));
+    }
+    room.run(1);
+    assert!(room.cached().is_none(), "out of the cache the frame it moved");
+    assert!(room.light().shadow_maps_enabled, "drawn on the stock (moving) path");
+    room.take_frames();
+    room.run(14); // the settle time (1 s), the admission, its capture and confirmation
+    assert!(room.cached().is_some() && room.ready(), "cached again once still, at its new place");
+    assert!(room.take_frames().iter().any(|&(_, draw, load)| draw & !load != 0), "captured again");
+}
+
+/// Atlas mode at 120 fps with the stand-in confirming atlas captures (static draws).
+fn atlas_room() -> Room {
+    let mut room = room(true);
+    {
+        let mut tunables = room.app.world_mut().resource_mut::<Tunables>();
+        let id = tunables.id_of(&sf_sky::shadow_atlas::ENABLED).expect("registered");
+        tunables.set(id.untyped(), true.to_value()).expect("a bool");
+    }
+    room.app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_micros(8_333)));
+    room.app.add_systems(Last, confirm_atlas_captures);
+    room
+}
+
+/// The render world's atlas feedback: every static capture drawn is confirmed.
+fn confirm_atlas_captures(lamps: Query<(Entity, Ref<AtlasPointShadowMap>)>, mut reports: ResMut<crate::LampShadowAtlasReports>) {
+    for (lamp, map) in &lamps {
+        let confirmed = map.draw_faces & !map.draw_to_live;
+        if map.is_changed() && confirmed != 0 {
+            reports.0.push((lamp, AtlasPointShadowReport { plan: map.plan, confirmed, lost: false }));
+        }
+    }
+}
+
+fn atlas_map(room: &Room) -> Option<AtlasPointShadowMap> {
+    room.app.world().get::<AtlasPointShadowMap>(room.lamp).copied()
+}
+
+/// On the moving path: the Live Atlas only, nothing in the Static Atlas.
+fn on_moving_path(room: &Room) -> bool {
+    atlas_map(room).is_some_and(|a| a.static_rects == [None; 6] && a.draw_static_rects == [None; 6])
+}
+
+/// BG-71 (F2): an unmarked lamp carried slowly (0.5 mm per frame at 120 fps, 6 cm/s, turning every
+/// quarter second) after a first move. "Still" used to be judged frame to frame at 1 mm against
+/// one static (possibly the lantern's own mesh): it settled after 1 s while moving and was
+/// admitted as a static lamp at fade 0. Now the lamp's own displacement from where it last moved
+/// counts, so it stays on the moving path for as long as it moves.
+#[test]
+fn an_unmarked_lamp_carried_slowly_keeps_the_moving_path() {
+    const FRAMES: usize = 360;
+    const STEP_M: f32 = 5e-4;
+    const TURN_FRAMES: usize = 30;
+
+    let mut room = atlas_room();
+    let lantern = caster(&mut room.app, Vec3::new(0.0, 0.3, 0.0));
+    room.run(12);
+    assert!(atlas_map(&room).is_some_and(|a| a.draw_static_rects.iter().any(Option::is_some)), "a static lamp first");
+    let lamp = room.lamp;
+    for e in [lamp, lantern] {
+        room.translate(e, Vec3::new(0.5, 0.0, 0.0));
+    }
+    room.run(1);
+    assert!(on_moving_path(&room), "moved: the moving path at once: {:?}", atlas_map(&room));
+    for frame in 0..FRAMES {
+        let dir = if (frame / TURN_FRAMES).is_multiple_of(2) { 1.0 } else { -1.0 };
+        for e in [lamp, lantern] {
+            room.translate(e, Vec3::new(STEP_M * dir, 0.0, 0.0));
+        }
+        room.run(1);
+        assert!(on_moving_path(&room), "frame {frame}: a moving lamp settled: {:?}", atlas_map(&room));
+    }
+}
+
+/// Carried, then put down: drives the lamp until it is back in the Static Atlas, ready, and
+/// returns every frame's fade from the put-down on.
+fn put_down(room: &mut Room) -> Vec<f32> {
+    use crate::CarriedLight;
+
+    let lamp = room.lamp;
+    room.app.world_mut().entity_mut(lamp).insert(CarriedLight);
+    for _ in 0..30 {
+        room.translate(lamp, Vec3::new(0.01, 0.0, 0.0));
+        room.run(1);
+    }
+    assert!(on_moving_path(room) && (room.fade() - 1.0).abs() < 1e-6, "carried, shadowed: {:?}", atlas_map(room));
+    room.app.world_mut().entity_mut(lamp).remove::<CarriedLight>();
+    let mut fades = Vec::new();
+    for _ in 0..240 {
+        room.run(1);
+        fades.push(room.fade());
+        let map = atlas_map(room).expect("an atlas lamp");
+        if room.ready() && map.static_rects.iter().any(Option::is_some) && map.live_rects == [None; 6] {
+            break;
+        }
+    }
+    let map = atlas_map(room).expect("an atlas lamp");
+    assert!(room.ready() && map.static_rects.iter().any(Option::is_some), "a confirmed static lamp: {map:?}");
+    assert_eq!(map.live_rects, [None; 6], "the kept live depth freed once captured (no movers)");
+    fades
+}
+
+/// BG-71 put-down (F2): a lamp leaving the moving path keeps sampling its last live depth until
+/// its static capture is confirmed, so the fade never drops (it used to restart at 0 and wait for
+/// six captures); `shadow.lamp.cache.settle_handover` off is the old hand-over (the A/B arm).
+#[test]
+fn a_put_down_lamp_keeps_its_shadow_until_captured() {
+    let mut room = atlas_room();
+    let fades = put_down(&mut room);
+    assert!(fades.iter().all(|f| (f - 1.0).abs() < 1e-6), "the fade never dropped: {fades:?}");
+
+    let mut room = atlas_room();
+    {
+        let mut tunables = room.app.world_mut().resource_mut::<Tunables>();
+        let id = tunables.id_of(&sf_sky::lamp_cache::SETTLE_HANDOVER).expect("registered");
+        tunables.set(id.untyped(), false.to_value()).expect("a bool");
+    }
+    let fades = put_down(&mut room);
+    assert!(fades.contains(&0.0), "off: the old hand-over restarts the fade at 0: {fades:?}");
 }
 
 #[test]

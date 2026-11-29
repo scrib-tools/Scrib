@@ -59,6 +59,15 @@ Verdict: the design below is UE's and HDRP's mixed cache (static depth kept, mov
 the consequence none of them needs to state because their shadow passes are not ECS views: a light with nothing moving
 does no CPU work at all. The optional static-only tier (S6) is RDR2's split.
 
+**Moved lights (shadow fix F2, 2026-11-29; research `superfargoth/docs/research/shadows-sota-2026-11-29.md` 2.2 and
+checklist (3)).** UE's cached maps and virtual shadow maps drop all of a light's cache when the light itself moves or
+turns; HDRP's cached lights need a new render once moved; a light that keeps moving is fully dynamic (no static
+cache), and a dynamic object still for some seconds migrates into the static cache (Insomniac "static = unmoved for
+t", UE). Every one keys on the light's own transform, never on its casters. Bevy has no cache of its own (stock point
+shadows redraw every frame); no crate does this. Ours now matches: the lamp's own position at 1 mm from where it was
+captured (floating-origin shifts removed, `sf_world_bevy::WorldOrigin`), settle by the same test, and the previous
+map is kept until the new one is drawn (UE/HDRP keep a light's last map until the update lands; our settle hand-over).
+
 ## Design
 
 Terms. *Static*: a caster that has not moved relative to the lamp. *Mover*: skinned or morphed meshes, anything marked
@@ -182,8 +191,8 @@ on the same flag. The design separates "this lamp samples a shadow cube" from "t
 | Door or physics object | rigid, automatic: baked after it has been still, a mover again when it moves |
 | Lamp switched off or on, flicker, pulse, colour | nothing: depth only; a hidden lamp keeps its slot until evicted |
 | Lamp range (the budget blends it every frame) | nothing: the cube projection has no far plane; static lists use the shadowed reach |
-| Lamp moves more than 1 mm against its statics | component removed, stock path until it is still for `settle_time_s` |
-| Time of day, weather, sun, floating-origin shift | nothing |
+| Lamp moves more than 1 mm from where it was captured (its own position, origin shifts removed; F2) | out of the cache the same frame: Live Atlas (stock path without the atlas) until it stays within 1 mm of one place for `settle_time_s`; then admitted again, sampling its last live depth until captured (`settle_handover`) |
+| Time of day, weather, sun, floating-origin shift (removed from lamp moves, `WorldOrigin` cells) | nothing |
 | Cube size, preset or texture change | every slot recaptured; the texture is sized for the budget up front |
 | Caster animated in the vertex shader (wind) | frozen in the cached face unless the host marks it `Movable` (UE excludes such materials from its cache) |
 
@@ -192,7 +201,7 @@ on the same flag. The design separates "this lamp samples a shadow cube" from "t
 All under `shadow.lamp.cache.*` (`tunables.md`), `Guess` unless a source is named: `enabled` (switch, default off),
 `capture_faces_per_frame` 2 (V1), `recapture_interval_s` 2 (V1), `settle_time_s` 1 (V1), `store_faces_per_lamp` 3,
 `mover_full_rate_m` 16 (SH-20), `mover_half_rate_m` 30, `max_mover_faces_per_frame` 12, `mover_linger_s` 0.5,
-`static_tier_slots` 0 (S6). Game switch: `BEVYRROWIND_LAMP_CACHE=1`, off by default until S4.
+`static_tier_slots` 0 (S6), `settle_handover` on (F2, the A/B arm off). Game switch: `BEVYRROWIND_LAMP_CACHE=1`, off by default until S4.
 
 ## Slices
 
@@ -265,6 +274,22 @@ matched it, keeping only its view-face lists under six stock views. Now lists ar
 and kept only while they cover every face view (`point_shadow_lists_cover`); a face without a list is skipped with a
 warn-once (guard). Tests: `a_lamp_changing_path_always_has_a_list_for_each_face_view` (render-world extraction),
 `every_face_view_has_its_list_through_live_switches_and_moves` (headless app + extraction); both failed on the old code.
+
+**F2 as built (2026-11-29, shadow fix pass ROADMAP 1.38, BG-70/BG-71).** Move test: `admit_lamps` compares each cached
+lamp's position with its `Lamp::anchor` (its admission's, moved by this frame's floating-origin shift) at 1 mm
+(`moved_from`); a move takes the moving path the same frame (before: `track_lamps`'s vote over its non-batch statics,
+which the lantern's own meshes and GPU batches defeated, and the old capture was sampled from the new place). The
+shift is `(previous cell - cell) * GRID_CELL` of `sf_world_bevy::WorldOrigin` (same worldspace; none without one),
+read after `WorldOriginSystems`. Settle: `MovingLamp::anchor` resets whenever the lamp is 1 mm from it, so a slow carry
+never settles (before: frame to frame against one static, possibly its own mesh). Hand-over
+(`shadow.lamp.cache.settle_handover`, on; off = the old fade from 0): a settled Live Atlas lamp is admitted through
+`ShadowAtlasManager::settle_moving`, which keeps the live tiles of the faces its moving path drew at this place
+(`MovingAtlasLamp::drawn`); they stay published (`AtlasWritten::handed_over`, `Lamp::handover`) and the fade holds
+until the lamp is ready, then they are freed. Kept depth is not redrawn meanwhile (movers frozen for the 1-3 frames of
+the capture). A settle that finds no Static Atlas room keeps the lamp moving and retries after `settle_time_s`.
+Tests `lamp_cache_tests.rs`: `a_lamp_moved_with_its_own_meshes_leaves_the_cache`,
+`an_unmarked_lamp_carried_slowly_keeps_the_moving_path`, `a_put_down_lamp_keeps_its_shadow_until_captured`,
+`an_origin_shift_changes_nothing` (now with `WorldOrigin`). Owner check SH-36 (`level-shadow-lab-lantern`).
 
 ## Measurements (S0b, S4)
 

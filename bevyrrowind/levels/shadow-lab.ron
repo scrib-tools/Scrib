@@ -4,7 +4,8 @@
 // ~8 m, 50 m and 100 m east of the level origin. The level origin is the floating origin's cell
 // centre while the camera stays within ~160 m of it, and the sun's shadow basis rotates about it:
 // texel crawl from a turning light grows with distance from it (BG-2), so the far cluster shows it
-// most and the near one least. Later slices add lamps (lamp shadows) here.
+// most and the near one least. The lantern corner (20 m south) is the lamp-shadow part (F2): a
+// placed street light that moves on a key in front of a wall and loose statics.
 // Meters, y up, x east, z south; `at` = footprint center at the bottom.
 (
     name: "shadow-lab",
@@ -14,6 +15,7 @@
         (name: "mid", eye: (51.0, 2.2, 1.5), target: (50.0, 0.2, -6.0)),
         (name: "near", eye: (1.0, 2.2, 1.5), target: (0.0, 0.2, -6.0)),
         (name: "top", eye: (50.0, 60.0, 40.0), target: (50.0, 0.0, -6.0)),
+        (name: "lantern", eye: (0.0, 2.4, 27.0), target: (0.0, 1.0, 18.0)),
     ],
     spawns: [
         (name: "start", at: (100.0, 0.0, 2.0)),
@@ -113,5 +115,18 @@
         (name: "far-lattice-z-4", shape: Box(size: (0.05, 0.05, 3.2)), at: (103.40, 3.05, -6.00), material: Blue, collide: false),
         (name: "far-lattice-x-5", shape: Box(size: (3.2, 0.05, 0.05)), at: (102.50, 3.0, -4.50), material: Blue, collide: false),
         (name: "far-lattice-z-5", shape: Box(size: (0.05, 0.05, 3.2)), at: (104.00, 3.05, -6.00), material: Blue, collide: false),
+
+        // Lantern corner (F2, SH-36, scene level-shadow-lab-lantern): a wall north of a hanging
+        // lantern, a few loose statics between them; the lantern (`placed`) moves on a key.
+        (name: "lantern-wall", shape: Box(size: (8.0, 3.0, 0.2)), at: (0.0, 0.0, 16.5), material: White),
+        (name: "lantern-crate-w", shape: Box(size: (0.6, 0.6, 0.6)), at: (-1.6, 0.0, 19.0), material: Orange),
+        (name: "lantern-crate-e", shape: Box(size: (0.6, 0.6, 0.6)), at: (0.6, 0.0, 18.8), material: Orange),
+        (name: "lantern-stool", shape: Box(size: (0.4, 1.0, 0.4)), at: (-0.2, 0.0, 18.4), material: Yellow),
+        (name: "lantern-post", shape: Box(size: (0.12, 1.6, 0.12)), at: (1.4, 0.0, 19.4), material: Blue),
+    ],
+    placed: [
+        // Morrowind's street light (a lantern hanging 0.7 m below its origin; perception-lab), so a
+        // placed light with its model, child of the model root as in any cell.
+        (id: "light_de_streetlight_01", at: (-1.0, 2.7, 20.0)),
     ],
 )
