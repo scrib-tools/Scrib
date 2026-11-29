@@ -21,11 +21,16 @@
 //! place's [`JurisdictionId`] through [`JurisdictionRules`]; no bounty), the per-jurisdiction
 //! [`CrimeLedger`] and [`Pardon`].
 //!
-//! Reports, recognition rules, law and settlement follow in later slices.
+//! `LW2b` ships reports ("Reports and recognition"): [`Report`] filed by [`file_reports`], the
+//! pure [`Report::apply`] state machine and [`stop_report`] (every [`CancelCause`]),
+//! [`StandardRecognition`] and [`ClassicRecognition`], and [`HeatRaise`] with [`seen_wanted`].
+//!
+//! Law, delivery and settlement follow in later slices.
 
 mod lock;
 mod offence;
 mod ownership;
+mod report;
 mod stealth;
 mod stolen;
 #[cfg(test)]
@@ -34,6 +39,8 @@ mod tests_lock;
 mod tests_offence;
 #[cfg(test)]
 mod tests_ownership;
+#[cfg(test)]
+mod tests_report;
 #[cfg(test)]
 mod tests_stolen;
 
@@ -53,6 +60,11 @@ pub use offence::{
 pub use ownership::{
     ActorTargetState, Owner, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict, StandardOwnership, StandardUse,
     UseCtx, UseRules, UseVerdict,
+};
+pub use report::{
+    CancelCause, ClassicRecognition, HeatCause, HeatConfig, HeatRaise, Report, ReportChanged, ReportEvent, ReportId,
+    ReportPolicy, ReportState, StandardRecognition, StopBy, StopIn, TimeoutPolicy, file_reports, seen_wanted,
+    stop_report,
 };
 pub use sf_ai::{Stance, StatId, VisibilityFactors};
 pub use stolen::{

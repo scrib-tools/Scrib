@@ -288,6 +288,15 @@ waits in its jurisdiction's `CrimeLedger.held` (`Vec<(CrimeId, i32)>`) and moves
 `CrimeCommand::Identify { player, jurisdiction }` (a guard's sight check over the learned look: AI lane); `Pardon`
 drops held sums with the rest.
 
+**As built (LW2b, 2026-11-29):** `sf_crime/src/report.rs`. `Report` adds `target`, `kind`, `arg`, `place`, `item` (the
+delivery sum and cause; `OffenceAttempt.item` is new for it); `file_reports(assessment, crime, attempt, &mut ReportId)`
+files `Pending` ones only for a seen batch. `Report::apply(ReportEvent::{Started, Arrived, ReporterDied,
+ReporterDowned, Tick}, ReportPolicy { timeout_ticks, on_timeout: Cancel | Deliver }, now) -> Option<ReportChanged>`;
+settled reports never move, a guard witness delivers on the first tick after filing, Classic delivers at the timeout.
+`stop_report` asks `ReportRules::stop(&StopIn { report, by: StopBy, seed })` (default never, Classic). Rules
+`StandardRecognition { identify_at, describe_at }`, `ClassicRecognition`; `HeatRaise { .., amount, tick }` from
+`HeatConfig` (`crime.heat.on_*`), `seen_wanted` only for the guard's own jurisdiction. Tunables bind in the host.
+
 ### Reactions, arrest, jail
 
 - **Notice on sight** is a perception event in the AI lane (AI29), never a scan; crime supplies the stance.

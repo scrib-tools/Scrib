@@ -50,6 +50,7 @@ fn attempt(x: f32) -> OffenceAttempt {
         kind: id("theft"),
         victim: Some(FARGOTH),
         subject: None,
+        item: Some(id("silver spoon")),
         arg: 40,
         faction: None,
         victim_aware: false,

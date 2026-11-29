@@ -225,6 +225,8 @@ pub struct OffenceAttempt {
     pub victim: Option<ActorKey>,
     /// The object it was done to (taken from, forced, broken).
     pub subject: Option<PlacementId>,
+    /// The item taken or destroyed (a theft's [`BountyCause::item`]).
+    pub item: Option<RecordId>,
     /// Value or sum (theft: the item value; script: the bounty).
     pub arg: i32,
     /// An owning faction (expulsion, `ExpelRule::NamedFaction`).
@@ -395,6 +397,14 @@ pub struct ReportIn<'a> {
 pub trait ReportRules: Send + Sync {
     /// `None`: this witness files no report.
     fn target(&self, q: &ReportIn<'_>) -> Option<ReportTarget>;
+
+    /// Whether a bribe or threat stops a report on its way (pure; the impl seeds any roll from
+    /// [`StopIn::seed`](crate::StopIn::seed)). Default: never (Classic: Morrowind has no such
+    /// dialogue, crime-adapter.md "Open questions" 1).
+    fn stop(&self, q: &crate::StopIn<'_>) -> bool {
+        let _ = q;
+        false
+    }
 }
 
 /// One report a witness will walk.
