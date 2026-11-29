@@ -227,17 +227,17 @@ this commit (`_onJailTimeServed` is only an engine hook, `mwlua/localscripts.hpp
 Owner Q3 (2026-11-26): a Hla Oad bounty does not follow the player into Telvanni towns; TR needs the same. Modern:
 one bounty per **authority**; Classic: vanilla's one (`bounty`). `MwJurisdictions` (framework `JurisdictionRules`)
 resolves every cell once at content load into `MwJurisdictionMap`, so `at` is a lookup; mods and TR add rows only.
-Records `mw.crime.jurisdiction.<id>` (`bounty_stat = bounty.<id>`); "Holds" is a draft the A3b esm test checks:
+Records `mw.crime.jurisdiction.<id>` (`bounty_stat = bounty.<id>`); "Holds" is what the A3b esm test prints (Morrowind + Tribunal + Bloodmoon; rows in `MwJurisdictionRows::vanilla`):
 
 | Id | Authority (guards) | Holds |
 |---|---|---|
-| `imperial` | Imperial Legion, Vvardenfell District | Seyda Neen, Pelagiad, Ebonheart, Caldera, the Legion forts (Moonmoth, Buckmoth, Darius, Hawkmoth, Wolverine Hall); **the default** |
-| `hlaalu` | House Hlaalu (guards are Lawman members) | Balmora, Suran, ... |
-| `redoran` | House Redoran (Kinsman members) | Ald'ruhn, Maar Gan, ... |
-| `telvanni` | House Telvanni (Lawman members) | Sadrith Mora, Tel Aruhn, Tel Branora, Tel Mora, Vos, ... |
-| `temple` | Ordinators | Vivec, Ghostgate, ... |
+| `imperial` | Imperial Legion, Vvardenfell District | rows: Seyda Neen, Pelagiad, Ebonheart (Hawkmoth), Caldera; guards: Moonmoth, Buckmoth, Wolverine Hall, Gnisis (Fort Darius), Dagon Fel, Chun-Ook, the Imperial prison ship, Legion-guarded mines; **the default** |
+| `hlaalu` | House Hlaalu (guards in faction Hlaalu) | guards: Balmora, Suran, Hla Oad, Gnaar Mok, Caldera Mine |
+| `redoran` | House Redoran (faction Redoran) | guards: Ald-ruhn (the cell name), Maar Gan, Molag Mar, Ald Velothi, Khuul, Sudanit Mine |
+| `telvanni` | House Telvanni (faction Telvanni) | guards: Sadrith Mora, Tel Aruhn, Tel Mora, Tel Vos, Vos; row: Tel Branora (its guards name no House) |
+| `temple` | Ordinators (no faction row) | rows: Vivec, Ghostgate |
 | `mournhold` | Royal Guard, High Ordinators (Tribunal) | Mournhold, Old Mournhold |
-| `solstheim` | Legion, East Empire Company (Bloodmoon) | Fort Frostmoth, Raven Rock, the Solstheim regions |
+| `solstheim` | Legion, East Empire Company (Bloodmoon) | rows: Fort Frostmoth, Raven Rock, `Solstheim, *` interiors; the six Solstheim region rows |
 
 **Key = the settlement, not `REGN`**: regions follow climate, not law (Ascadian Isles holds Vivec, Pelagiad and
 Suran). Morrowind names settlements in its cells: an exterior town cell's name, an interior's before the first comma
@@ -248,8 +248,8 @@ Suran). Morrowind names settlements in its cells: an exterior town cell's name, 
    placed in its cells), so TR towns resolve with no row;
 3. an **interior** still open (dungeons): the exterior its exit doors lead to, through interior doors;
 4. an **exterior** with no settlement: its **region row** (Solstheim's -> `solstheim`; TR's provinces later);
-5. else **`imperial`**: Vvardenfell is an Imperial district, House law holds in House towns. Guardless villages (Hla
-   Oad, Gnaar Mok, Khuul, Dagon Fel) and Ashlander camps land here unless a row says otherwise.
+5. else **`imperial`**: Vvardenfell is an Imperial district, House law holds in House towns. Villages with no
+   guard (the esm found Hlaalu guards in Hla Oad and Gnaar Mok, Redoran in Khuul, Legion in Dagon Fel) and Ashlander camps land here unless a row says otherwise.
 
 **`of_law(guard)`** (class `guard`, as A2), first hit wins: an **NPC row**; a **faction row** (Hlaalu, Redoran,
 Telvanni, Imperial Legion; none for Temple or East Empire Company, whose guards serve two places); else **its post**
@@ -273,6 +273,15 @@ in dialogue with a law actor, its `of_law`; else the player's `CurrentJurisdicti
 - **Saves, preset switch**: an old save (only `bounty`) loading in Modern, or a Classic to Modern switch, moves it
   with its causes to the jurisdiction at the player's position; Modern to Classic sums all into `bounty`.
 - **HUD**: the current jurisdiction's name and bounty (hidden at 0); the stats screen lists every nonzero one (LW17).
+
+**As built (A3b, 2026-11-29):** `mw_crime` `jurisdiction.rs`. `MwJurisdictionMap::from_records(db, rows, classic)`
+resolves every cell once (`MwResolvedBy`: CellRow, SettlementRow, Guards, Doors, RegionRow, Default; the guard majority
+ties to the earlier def; doors breadth first to the first exterior, a gridless one = default) and is the
+`JurisdictionRules` (`at` by grid or interior name; `of_law` class `guard`: NPC row, faction row, post; Classic = the
+default). `jail_for` (closest marker in the caller's worldspace, else the first), `current_jurisdiction`,
+`MwCrimeScriptScope::targets` (empty: the esm finds 3 bounty scripts and 49 infos, all clearing in place; their texts are
+not read, U), `to_modern`, `to_classic` (ids offset per jurisdiction, causes in tick order, held sums dropped). The esm test
+prints the table: 2887 cells (1383 by the default, 579 through doors), 8 prison markers.
 
 ## Sleeping in a bed (A3)
 

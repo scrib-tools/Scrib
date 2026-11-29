@@ -119,7 +119,7 @@ fn gmsts_read_from_records_a_mod_wins() {
     assert_eq!(g.crime_killing, MwCrimeGmst::default().crime_killing, "missing: the fallback");
 }
 
-fn install_db() -> Option<RecordDb> {
+pub(crate) fn install_db() -> Option<RecordDb> {
     let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
         eprintln!("no Morrowind install detected; skipping");
         return None;

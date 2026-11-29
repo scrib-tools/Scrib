@@ -16,20 +16,32 @@
 //! [`MwReactionRules`] and [`MwReportRules`] for the framework's `assess`, [`mw_assess`] with
 //! `commitCrime`'s endings, and [`bounty_on_delivery`]; `offences` module docs cite `OpenMW`.
 //!
-//! Law and jail follow (`A3`, `A3b`).
+//! `A3b` ships the jurisdictions ("Jurisdictions (A3b)"): [`MwJurisdictionMap`] resolves every cell once
+//! ([`MwJurisdictionRows::vanilla`]), with `at`/`of_law`, [`current_jurisdiction`], [`MwCrimeScriptScope`]
+//! and the save/preset migration ([`to_modern`], [`to_classic`]).
+//!
+//! Law and jail follow (`A3`).
 
 mod gmst;
+mod jurisdiction;
 mod offences;
 mod ownership;
 mod refs;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_jurisdiction;
+#[cfg(test)]
 mod tests_offences;
 #[cfg(test)]
 mod tests_ownership;
 
 pub use gmst::{MwCrimeGmst, gmst_float, gmst_int};
+pub use jurisdiction::{
+    CLASSIC_BOUNTY, DEFAULT_JURISDICTION, GUARD_CLASS, JURISDICTION_PREFIX, MwCellKey, MwCellRow, MwCrimeScriptScope, MwDoor,
+    MwJurisdictionDef, MwJurisdictionMap, MwJurisdictionRows, MwResolvedBy, MwScriptScope, PRISON_MARKER,
+    current_jurisdiction, jurisdiction_id, settlement_of, to_classic, to_modern,
+};
 pub use offences::{
     ALARM_REPORTS, BARK_INTRUDER, BARK_THIEF, MwAssessment, MwOffence, MwReactionRules, MwReportRules, MwVictim,
     MwWitnessStats, ReportRoute, bounty_on_delivery, mw_assess, mw_offence_def, mw_offence_table, script_write_pardons,
