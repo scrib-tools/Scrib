@@ -366,29 +366,53 @@ a pure swimmer (bodiless: never); tier 0 does not know paralysis (a dormant para
 
 ## Schedules for vanilla NPCs (owner 2026-11-08, modern addition)
 
-- A data pack `bevyrrowind/data/ai/schedules/` of `sf.ai.schedule` records plus assignment records (by class,
-  faction, cell group or NPC id), moddable like any records. Vanilla has none (its `game_hour` field is inert).
-- **When**: MA8 ships after AI10 (tier 0), AI11 and AI12 (doors), not before: a schedule that sends a shopkeeper home
-  crosses worldspaces, and without tier 0 the actor would freeze dormant mid-route (decisions (e)). Until then
-  `ScheduleRules::None`.
-- **Anchors** resolved by `mw_ai::schedules`: `home` (an owned bed in another place, else none), `work` (the placement
-  cell for merchants and service NPCs), `tavern`, `temple`, `patrol(route)` (a pathgrid loop, later). A pattern
-  applies only where its anchors resolve; otherwise the NPC keeps its record packages (vanilla).
-- **First patterns** (data, tune by play): (1) shopkeepers and service NPCs at work 08-20, home at night if `home`
-  resolves, else in the shop cell; (2) publicans in the tavern 10-02; (3) commoners outdoors by day, indoors at night
-  where `home` resolves, homeless exterior commoners stay vanilla; (4) **guards stay on post 24 h**: vanilla has one
-  guard per post, so shifts would halve guard presence and change crime-witness balance (a ported mechanic); shifts
-  wait for a pack that authors relief guards. Until AI14 (beds), "home at night" is `StayNear` indoors.
-- **Merchants never refuse service** (decisions (f)): availability follows presence; a merchant found off-shift trades
-  as vanilla (an "after hours" greeting is optional content). No schedule-driven door locks (a later opt-in
-  `ai.shop_hours = off | lock_doors`). Travel-service NPCs (caravaners, boatmen, guild guides) are never scheduled.
-- **Seam**: game setting `ai.schedules = modern | classic` (host, saved with the world); `classic` installs
-  `ScheduleRules::None`: NPCs keep their record packages (wander in place), exactly vanilla.
-- **Quest safety** (validator, report on a real install): excluded by default are NPCs with an attached script,
-  NPCs addressed by position in any script (`PositionCell`, `Position`, `AITravel`, `GetDistance` on them, `MoveWorld`),
-  essential NPCs, and those whose dialogue filters on their own cell. Scripts and quests outrank schedules anyway. The
-  same exclusion list bars actors from cross-worldspace vendettas (ai.md "Memory"). The report prints, per pattern,
-  NPCs resolved, excluded and left vanilla.
+Checked 2026-11-29 (MA8-S) against today's code: AI11a-f built the framework (`sf_ai/src/schedule.rs`: `ScheduleDef`,
+`resolve`, `ScheduleRules`, `reconcile`, `ScheduledEnv`; `AiSchedules` inserted by the game; `MorrowindPolicy` stacks a
+`Schedule` push above the top `Record`/`Schedule` entry, AI11f), AI14 the beds (`WindowAct::Use { tags: ["bed.lie"] }`,
+asleep while lying, AI14e), AI27 free time (ranks above `Schedule`). Nothing implements `ScheduleRules` for Morrowind
+yet and no schedule record ships: MA8 is that.
+
+- **Vanilla, Classic.** Morrowind NPCs have no schedules and businesses are always open [UESP-Time] (U); OpenMW adds
+  none. Classic = `mw.rules.ai.schedules = false`: `NoSchedules`, every NPC keeps its record packages.
+- **Industry.** Skyrim: most stores ~08:00-20:00, innkeepers always open, inside after hours is trespass
+  [UESP-SkyStores] (U). Morrowind mods: Living Cities of Vvardenfell locks shops at night and sends NPCs home, more
+  guards at night [UESP-LC] (U); "Go Home" (OpenMW Lua) sends NPCs home at night, travel NPCs excluded [GH-OMW] (U); a
+  Nexus mod stops barter/services 22:00-07:00 except healers [NX-56629] (U). KCD2: shops keep hours, a keeper may be
+  absent at night (player reports only, no source read in full, so not used).
+- **Records (moddable).** The three patterns are `sf.ai.schedule` records in the builtin mod
+  (`mw_mods/data/records/schedules.ron`, kind registered in `register_kinds`); who gets which is a Morrowind record kind
+  `mw.ai.schedule_rule { schedule, who, order }` (`who`: `Serves` = barter or any service flag but travel, `Class(name)`,
+  `Wanderer` = exterior placement with an `AI_W` distance). The first rule by `order` whose `who` matches and whose
+  anchors all resolve gives the schedule; none = vanilla.
+- **Anchors** (`mw_ai::schedules`, resolved once at load): `post` = the NPC's placement (cell, position); a `Stay` at
+  `post` takes the record `AI_W` distance as its radius (capped by the window's), so by day an NPC wanders as in vanilla;
+  `bed` = a bed reference (`mw_interaction::classify` gives `Kind::Bed`) whose owner is the NPC, in the NPC's own cell
+  or in an interior of its town (the cell name up to the first comma equals the exterior cell name or the NPC cell's
+  prefix: "Balmora, ..."), lowest placement id first. No owned bed = the pattern does not apply (vanilla, like
+  homeless commoners): no one is sent to sleep on a floor.
+- **Patterns** (tile 24 h, AI11-REV; times `Guess` from Skyrim's 08-20, tune by play):
+  1. **Shop** (`Serves`): `post` 08:00-20:00, `bed` 20:00-08:00. A merchant whose bed is in the shop sleeps there.
+  2. **Tavern** (`Class("Publican")`, ordered before `Serves`): `post` 10:00-02:00, `bed` 02:00-10:00 (taverns are the
+     late trade; Skyrim keeps innkeepers up always, owner Q3 "night trades" work at night).
+  3. **Commoner** (`Wanderer`): `post` 07:00-21:00, `bed` 21:00-07:00 (out after dawn 06:00, in after dusk 19:00).
+  Guards are never scheduled (one per post in vanilla; shifts change the crime-witness balance; wait for a pack with
+  relief guards). Travel-service NPCs never.
+- **Quest safety** (validator; vetoed NPCs answer `None`): essential, attached script (except `nolore`), class Guard,
+  travel destinations (`mw_ai::shelter_veto`'s list minus its wander test), plus: **addressed by position in a script**
+  (`<id>->` followed by `Position`, `PositionCell`, `AITravel`, `AIEscort`, `AIFollow`, `MoveWorld`, `SetPos`, or the id
+  as `GetDistance`'s argument, ASCII case-insensitive over every `SCPT` text) and **own-cell dialogue** (an `INFO` whose
+  speaker is the NPC and whose cell filter is set). Scripts and quests outrank schedules anyway. The report prints per
+  pattern: resolved, vetoed by reason, no bed (vanilla).
+- **Merchants never refuse service** (decisions (f)): a merchant found at home trades as vanilla. **No door locks**
+  from schedules (the shop is "closed" because its keeper is gone); locking shop doors at closing is owner Q2
+  (`.ralph/QUESTIONS.md`), a separate row if wanted.
+- **Seam**: `mw.rules.ai.schedules` (bool tunable, default true = Modern, Classic preset false) installs
+  `MorrowindSchedules` or `NoSchedules` into `AiSchedules` at load; a change at runtime is a rules change (AI11d
+  reconciles every stack).
+
+Sources (read 2026-11-29 as search summaries, U): [UESP-Time] https://en.uesp.net/wiki/Morrowind:Time ;
+[UESP-SkyStores] https://en.uesp.net/wiki/Skyrim:Stores ; [UESP-LC] https://en.uesp.net/wiki/Morrowind_Mod:Living_Cities ;
+[GH-OMW] https://modding-openmw.gitlab.io/go-home ; [NX-56629] https://www.nexusmods.com/morrowind/mods/56629 .
 
 ## Doors and followers
 
@@ -502,6 +526,11 @@ filters through a new function family; named enemies remembering and returning a
 | **MA6** crime | glue only: a guard's crime `Stance` (crime.md ladder) -> directives (`Warn` approach, `Arrest` talk, `Pursue`, `Attack`); witnesses, reports and bounty are `mw_crime`'s (crime lane decision 14) | scripted stance changes give the expected directive | MA5 |
 | **MA7** fast-forward | `fastForward` rules | exact placement for wanderers and travellers | AI10 |
 | **MA8** schedules | data pack (three patterns, guards unscheduled), anchors, validator, `ai.schedules` setting | validator report per pattern on a real install; classic = vanilla stacks; unresolved anchors keep vanilla | AI10, AI11, AI12 |
+| MA8a | records: `sf.ai.schedule` + `mw.ai.schedule_rule` kinds registered (`mw_mods`), builtin `schedules.ron` (3 schedules, 3 rules) | `base_record_db` holds them; each resolves on the Tamrielic calendar with no overlap and no gap (24 h) | AI11a |
+| MA8b | `mw_ai::schedules`: `ScheduleIndex::build(db)` (rules in order, anchors `post` + `bed`, `shelter_veto` minus wander), `MorrowindSchedules: ScheduleRules` | fixture db exact: shopkeeper, publican before `Serves`, commoner; no bed / bed in another town = none; guard, essential, scripted vetoed; post radius = `AI_W` distance | MA8a |
+| MA8c | validator: script position-addressing and own-cell dialogue vetoes + the report | fixture scripts/infos exact per token; real install report printed, guards 0, Balmora has resolved shop, tavern and commoner NPCs | MA8b |
+| MA8d | game wiring: `mw.rules.ai.schedules` tunable, `AiSchedules::new` of `MorrowindSchedules` or `NoSchedules` at load (`mw_exterior_bevy`) | headless over the real db: a resolved Balmora shopkeeper's stack at 07:59 / 08:00 / 20:00 (record, post pair, bed pair); false = record stacks unchanged | MA8c |
+| MA8e | AI-4 reachability: real install, each pattern's first Balmora NPC routes post -> bed (`WorldGraph::route`, unrefused doors) and its bed has a `bed.lie` slot | exact counts printed; feeds the AI-4 check entry | MA8d |
 | **MA9** doors | escort/follow/pursue through doors, follower fallback | headless: follower through the Census door, guard pursues out | AI12 |
 | **MA10** combat sheets | NPC and creature combat through C6 | scripted fight, no NaN | AI15 |
 | **Nav adapter** (nav lane IDs) | NV12c route source, NV13c water bodies, NV9d pathgrid links + area-cost profiles, MA12 `PgrdFallback` removal ("Navigation") | rows in `docs/roadmaps/nav.md`, `docs/roadmaps/ai.md`; NV12c list in "Navigation" | there |
