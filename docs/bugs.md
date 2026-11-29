@@ -142,4 +142,5 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 ## Bake
 
 - BG-67 | open | A bake whose nav tiles are all cache hits still spends 390 s in the nav step (humanoid: 110885 tiles, 1 built) (2026-11-26, exe 1c699df9). | `bake.log` / `bake2.log` (meta-7) | ROADMAP 1.34
+- BG-84 | open | `mw_exterior_bevy` `real_install_eight_plates_has_slots_npc_bodies_can_play` (AI14c) fails on the current shared bake cache: "body male: 0 loadable seat clips" (48 loaded at bc767ea7 earlier on 2026-11-29), so the AI14h tavern-seat check has no playable seats until the cache is rebaked or the seat clip sets come back; a rebake by another session is the likely cause (found 2026-11-29 by the npc-ai loop at AI27d3, which touches no clips or bake). | `mw_exterior_bevy/src/npc_slots_reach_tests.rs` 112-128; ledger ai.md AI14c line | -
 

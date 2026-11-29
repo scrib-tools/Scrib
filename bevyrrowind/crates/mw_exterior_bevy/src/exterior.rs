@@ -254,6 +254,8 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     // CW-2 selection gates and CW-7 skin uploads as live tunables (`select.gate`,
     // `render.skin.skip_unchanged`; their old env switches are aliases): `quality_presets::add_gates`.
     if let (Some(db), false) = (options.actors.clone(), perf.off.has(Part::Actors) || perf.off.has(Part::Walkers)) {
+        // AI27d3: NPC free time's keys from the weather and the clock (`ai_ambient`).
+        crate::ai_ambient::add(&mut app, &db);
         mw_walkers_bevy::walkers::add(&mut app, db, options.store.clone(), (*manifest).clone(), !perf.off.has(Part::Physics));
     }
     // nav.md NV4c: the navmesh with its baked tile ring around the player (`nav.stats`, `nav.draw tiles`; `--off nav` is a follow-up).

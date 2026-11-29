@@ -75,6 +75,13 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   a window's `GoTo` + `StayNear` pair at its edges: tier 0 in its own step, tiers 1-2 in `AiScheduleSystems::Edges`
   (`mw_walkers_bevy/src/schedule_edges.rs`, before the drive, `MorrowindPolicy`: the pair sits above the record
   packages and keeps them), a fresh stack on seed. The game inserts no rules yet (MA8), so nothing is pushed in play.
+- **Free time: storms** (AI27, `superfargoth/docs/specs/ai-freetime.md`): `mw_exterior_bevy/src/ai_ambient.rs` inserts
+  `AiAmbient` (shelterers and public interiors from `mw_ai::AmbientIndex`) and each fixed tick reads storm / rain as the
+  storm and rain presets' blend shares (hysteresis 0.5/0.3, 0.6/0.4) and night 19-6. When the storm or rain key comes on,
+  a wandering commoner outdoors gets an `Ambient` `GoTo` + `StayNear` to the nearest public interior within 60 s
+  (`mw_walkers_bevy/src/ambient.rs`), else to the nearest covered spot within 20 m (upward rays, tiers 1-2, from the
+  sight ray budget); guards, essential and scripted NPCs stay out. Each leaves at its own minute up to 10 game min after
+  the clear. Lamp rounds wait for AI27e (no lamps known).
 - **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `mw_walkers_bevy/src/slot_use.rs`): a serving `UseNear`
   claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph
   loops), walks to its entrance, is pinned on the slot frame with the loop on the `full` montage slot (wander paused,

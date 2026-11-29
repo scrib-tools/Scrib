@@ -14,6 +14,8 @@ bevy = { workspace = true, features = ["3d", "ui", "audio"] }
 bevy_camera_controller = { workspace = true, features = ["free_camera"] }
 bevy_enhanced_input.workspace = true
 glam.workspace = true
+# `ai_ambient.rs` (AI27d3): the held torches' night (`held::DayCycle`) as the free time's night edges.
+mw_actors.workspace = true
 mw_actors_bevy.workspace = true
 # `nav_links.rs` (MA21): pathgrid approach points of the worldspace graph's door links.
 mw_ai.workspace = true
@@ -37,9 +39,14 @@ mw_rpg_bevy.workspace = true
 mw_saves_bevy.workspace = true
 mw_scripts_bevy.workspace = true
 mw_walkers_bevy.workspace = true
+# `ai_ambient.rs` (AI27d3): the storm and rain presets (`WeatherType`).
+mw_weather.workspace = true
 mw_world.workspace = true
 # `rock_materials.rs` (RG-P4): the rock texture table.
 serde.workspace = true
+# `ai_ambient.rs` (AI27d3): the free time's keys and rules (`AmbientInput`, `AiAmbient`).
+sf_ai.workspace = true
+sf_ai_bevy.workspace = true
 sf_anim_bevy.workspace = true
 sf_anim_graph.workspace = true
 sf_app_bevy.workspace = true
@@ -111,9 +118,6 @@ workspace-hack.workspace = true
 mw_install.workspace = true
 mw_records.workspace = true
 mw_vfs.workspace = true
-# `nav_links_tests.rs` AI11e: a real Balmora NPC's schedule window over its record packages.
-sf_ai.workspace = true
-sf_ai_bevy.workspace = true
 # `sit_repro_tests.rs` (IN2c2): the player's Sit replayed headless with the game's real rules, clips and seat defs.
 sf_action.workspace = true
 sf_action_bevy.workspace = true

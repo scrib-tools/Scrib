@@ -71,10 +71,10 @@ below `ai.ambient.storm_off`; `rain` the same with `rain_on` / `rain_off`; `nigh
   `WeatherSite` is empty and `CurrentWeather` keeps the last frame (`sf_weather_bevy/src/lib.rs` 88-108), so the writer
   remembers the last exterior site's climates and keeps evaluating `WorldWeather` at the clock's hour: a storm that ends
   while the player shops still ends for the street.
-- **Where the writer lives:** `mw_exterior_bevy` (new `ai_ambient.rs`): it already depends on `sf_weather_bevy`,
-  `sf_ai_bevy` and `mw_walkers_bevy`; `mw_walkers_bevy` has no weather dependency. It adds `mw_weather` and `mw_actors`
-  as direct dependencies (both already in its graph through `mw_game_core` / `mw_walkers_bevy`: no new compile, but a
-  manifest change: deny + hakari).
+- **Where the writer lives:** `mw_exterior_bevy` (new `ai_ambient.rs`): it already depends on `sf_weather_bevy` and
+  `mw_walkers_bevy`; `mw_walkers_bevy` has no weather dependency. It adds `mw_weather`, `mw_actors`, `sf_ai` and
+  `sf_ai_bevy` as normal dependencies (the last two were dev-only there; all four already in its graph through
+  `mw_game_core` / `mw_walkers_bevy`: no new compile, but a manifest change: deny + hakari).
 - **Edges are events.** A key change is an event the tier-0 store can step, as schedule edges are (ai-schedules.md):
   `night` edges are clock times (stepped exactly by `fast_forward`); weather edges are host events, and a time skip
   applies the keys at the end of the span only (the weather is not replayed inside a wait).
@@ -286,6 +286,14 @@ The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
   (no pick), the actor is retried next tick (`AiAmbientTick::retry`) and its search resumes past the samples already cast
   (`CoverSearches` bit mask). Gap: under a sight load that takes the whole budget every tick, cover picks wait.
   Tests: `ambient_tests` (+4).
+
+**As built AI27d3 (2026-11-29):**
+- `mw_exterior_bevy/src/ai_ambient.rs`: `add` (with the walkers, `exterior.rs`) builds `AmbientIndex` and inserts
+  `AiAmbient` (`MorrowindAmbientRules`, `night_edges(DayCycle::default())` = 19/6, the content's calendar or the
+  default) and `AmbientShelters`; `read_ambient` (`FixedUpdate`, before `AiAmbientSystems::Edges`) reads `shares` (PRECIP
+  weight of Ashstorm/Blight/Blizzard and Rain/Thunderstorm in `WorldWeather`'s blend, climate-weighted) at the AI
+  calendar's hour. `AmbientReader` keeps the last non-empty site, so an empty one (indoors) still evaluates. No records:
+  shares 0, night still moves. Tests: `ai_ambient_tests` (3). NPC free time is now live in the game.
 
 ## Review (AI27-REV, 2026-11-29, against code at `7a4271dd`)
 
