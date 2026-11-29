@@ -377,6 +377,9 @@ mod tests {
         app.update();
         app.update();
         let filter = |app: &App| app.world().get::<ShadowFilteringMethod>(camera).copied();
+        assert_eq!(filter(&app), Some(ShadowFilteringMethod::Temporal), "default under DLSS: the temporal kernel (F6 reverted, SH-40)");
+        app.world_mut().write_message(SetTunable::new("shadow.filter.stable", "true", SetBy::Console));
+        app.update();
         assert_eq!(filter(&app), Some(ShadowFilteringMethod::Gaussian), "arm A under DLSS: the stable kernels");
         app.world_mut().write_message(SetTunable::new("shadow.filter.stable", "false", SetBy::Console));
         app.update();
@@ -409,6 +412,9 @@ mod tests {
         assert!(!app.world().contains_resource::<Lantern>(), "clock held, no lantern keys");
         let arm = app.world_mut().spawn((super::super::LevelObject, Name::new("mover-arm"), Transform::default())).id();
         let block = app.world_mut().spawn((super::super::LevelObject, Name::new("mover-block"), Transform::default())).id();
+        app.update();
+        assert!(!app.world().resource::<sf_sky_bevy::SunCascadeHold>().0.movers, "default: the old hold (F7 reverted, SH-42)");
+        app.world_mut().write_message(SetTunable::new("shadow.sun.hold.movers", "true", SetBy::Console));
         app.update();
         assert!(app.world().resource::<sf_sky_bevy::SunCascadeHold>().0.movers, "arm A: movers redraw");
         let pose = |app: &App| (app.world().get::<Transform>(arm).expect("arm").rotation, app.world().get::<Transform>(block).expect("block").translation);
@@ -456,6 +462,9 @@ mod tests {
         assert!(!app.world().contains_resource::<Lantern>(), "clock held, no lantern keys");
         app.update();
         let depth = |app: &App| app.world().resource::<bevy::pbr::PointShadowAtlasConfig>().depth_bias_texels;
+        assert!(depth(&app).abs() < f32::EPSILON, "default: the old meter bias (F8 off, SH-43)");
+        app.world_mut().write_message(SetTunable::new("shadow.lamp.bias.texel", "true", SetBy::Console));
+        app.update();
         assert!(depth(&app) > 0.0, "arm A: the tiles carry a texel bias");
         app.world_mut().write_message(SetTunable::new("shadow.lamp.bias.texel", "false", SetBy::Console));
         app.update();

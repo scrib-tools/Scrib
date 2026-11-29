@@ -194,7 +194,8 @@ fn a_mover_redraws_its_held_cascade_every_frame() {
     let s = slice(10.9, 48.0, MAP);
     let moving = HoldView { movers: true, ..start() };
     let mut state = None;
-    let config = CascadeHoldConfig::default();
+    // On is the F7 arm (off by default since SH-42).
+    let config = CascadeHoldConfig { movers: true, ..CascadeHoldConfig::default() };
     step(&config, &mut state, &start(), &s);
     assert_eq!(step(&config, &mut state, &start(), &s).1, HoldDecision::Hold, "still: held");
     for frame in 0..6 {

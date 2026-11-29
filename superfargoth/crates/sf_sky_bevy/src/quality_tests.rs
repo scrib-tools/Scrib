@@ -49,12 +49,12 @@ fn view_quality_follows_its_tunables_both_ways() {
     app.update();
     let w = app.world();
     assert!(w.get::<ContactShadows>(camera).is_none() && w.get::<ScreenSpaceAmbientOcclusion>(camera).is_none(), "live off");
-    assert_eq!(w.get::<ShadowFilteringMethod>(camera), Some(&ShadowFilteringMethod::Gaussian), "auto under TAA: the stable kernels (F6)");
+    assert_eq!(w.get::<ShadowFilteringMethod>(camera), Some(&ShadowFilteringMethod::Temporal), "auto under TAA: the temporal kernel (F6 reverted, SH-40)");
     assert!(!w.resource::<SkyRenderOptions>().sun_shadow.contact_shadows);
-    set(&mut app, "shadow.filter.stable", "off");
-    assert_eq!(app.world().get::<ShadowFilteringMethod>(camera), Some(&ShadowFilteringMethod::Temporal), "auto under TAA, stable off: the old temporal kernel");
     set(&mut app, "shadow.filter.stable", "on");
-    assert_eq!(app.world().get::<ShadowFilteringMethod>(camera), Some(&ShadowFilteringMethod::Gaussian), "and back, live");
+    assert_eq!(app.world().get::<ShadowFilteringMethod>(camera), Some(&ShadowFilteringMethod::Gaussian), "auto under TAA, stable on: the F6 kernels");
+    set(&mut app, "shadow.filter.stable", "off");
+    assert_eq!(app.world().get::<ShadowFilteringMethod>(camera), Some(&ShadowFilteringMethod::Temporal), "and back, live");
 }
 
 #[test]

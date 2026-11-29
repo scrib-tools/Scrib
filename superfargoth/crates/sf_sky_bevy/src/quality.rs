@@ -173,9 +173,9 @@ pub const FILTER: Def<&'static str> = def!(choice "shadow.filter" = "auto")
 /// of a world-anchored texel index, no frame term) and the sun's blocker search is unrotated, so no
 /// shadow noise changes from frame to frame for DLSS (an upscaler, not a denoiser) to resolve. Off:
 /// `auto` is temporal under a temporal resolve (per-frame IGN, the old default; the A/B arm).
-pub const FILTER_STABLE: Def<bool> = def!(bool "shadow.filter.stable" = true)
+pub const FILTER_STABLE: Def<bool> = def!(bool "shadow.filter.stable" = false)
     .help("Shadow filter auto: deterministic world-anchored kernels under TAA/DLSS too (off: the per-frame temporal kernel)")
-    .source(Source::Industry("research shadows-sota-2026-11-29 2.5 (partly unsourced): a deterministic kernel under DLSS"))
+    .source(Source::Owner("2026-11-29 SH-40/SH-41: the temporal kernel looks much better (the fixed grain shows), no fizzing in either arm; on = research shadows-sota-2026-11-29 2.5, a deterministic kernel under DLSS"))
     .group(Group::Shadows)
     .lifetime(Lifetime::Recompile);
 

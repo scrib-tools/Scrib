@@ -246,6 +246,12 @@ tunable flips the view filter live (`quality_tests.rs`), both filter variants li
 a cascade split (cascade 1: ~4 px per texel at 11 m) it reads as a coarse grain in soft edges. Owner checks SH-40
 (`level-shadow-lab-kernel`, sun, clock held) and SH-41 (`level-shadow-lab-cage-kernel`, lamp); Tab switches the filter.
 
+**Verdict and revert (2026-11-29).** Owner SH-40 (High, TAA): the temporal kernel looks "so much better", A's fixed grain
+is very noticeable; SH-41: temporal "definitely looks better"; no fizzing or crawl in either arm. `shadow.filter.stable`
+now defaults off (`auto` = Temporal under TAA/DLSS again, `quality_presets.rs` golden back to Temporal); the stable kernels
+stay behind the switch. Left: the boiling BG-77 described was not seen in either arm on these scenes; if it shows in
+play, a finer grain (a sub-texel anchor) or a temporal kernel with a stable seed is the next try.
+
 ## Movers redraw held sun cascades (BG-78, ROADMAP 1.38 F7, built 2026-11-29)
 
 **Problem.** The far-cascade hold (ROADMAP 1.22 F3, `sf_sky/src/cascade_hold.rs`) keeps cascades from index 1 (after F5:
@@ -284,6 +290,10 @@ over moved, skinned or morphed casters per frame, and a box test per held cascad
 `Redraw::Mover`; exact tests), `sf_sky_bevy/src/cascade_hold.rs` (`MovingCasters`, `bind_tunables`, bound by
 `ShadowQualityPlugin`; headless test with a moving mesh at 30 m). Owner check SH-42, scene `level-shadow-lab-movers`
 (Tab: movers redraw vs old hold).
+
+**Verdict and revert (2026-11-29).** Owner SH-42 (all `sg.*` High): no visible difference between the arms. With no seen
+win for a per-frame redraw cost, `shadow.sun.hold.movers` defaults off (the old hold); the rule stays behind the switch.
+Left: one `perf ab` on the switch in Balmora; if the redraw is free there, it may go back on.
 
 ## What Bevy 0.20 gives (read in `bevy_light-0.20.0` / `bevy_pbr-0.20.0`, 2026-10-19)
 

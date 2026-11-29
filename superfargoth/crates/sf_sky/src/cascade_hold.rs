@@ -49,9 +49,9 @@ use sf_tunables::{AnyDef, Def, Group, Source, Unit, def};
 
 /// `shadow.sun.hold.movers` (F7, BG-78): a moving or animated caster that can shadow a held
 /// cascade's slice redraws it that frame ([`CascadeHoldConfig::movers`]).
-pub const MOVERS: Def<bool> = def!(bool "shadow.sun.hold.movers" = true)
+pub const MOVERS: Def<bool> = def!(bool "shadow.sun.hold.movers" = false)
     .help("Redraw a held sun cascade on every frame a moving or animated shadow caster can shadow its slice (off: movers step at the hold's redraw rate)")
-    .source(Source::Industry("UE Virtual Shadow Maps: moving casters invalidate the pages under their bounds, skeletal animation every frame"))
+    .source(Source::Owner("2026-11-29 SH-42: no visible difference from the old hold, so off until a perf ab shows the redraw is free (on = UE VSM's rule: moving casters invalidate the pages under their bounds)"))
     .group(Group::Shadows);
 
 /// `shadow.sun.hold.mover_texel_m` (F7): the coarsest held cascade (texel size) movers redraw.

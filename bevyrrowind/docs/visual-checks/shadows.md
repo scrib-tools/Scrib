@@ -376,7 +376,7 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   show from 20-30 m instead of appearing only within ~10 m (BG-4)?
 - Perf, later (owner's go): one `perf ab` on `balmora_walk_night`, arms `shadow.lamp.atlas.screen_tiers` true/false;
   expected GPU +0.1-0.3 ms at worst, main ~0, +192 MB VRAM on High (spec "F4 as built").
-- Status: **awaiting owner**.
+- Status: **owner 2026-11-29, High, exe acda27be: (1)+(2) no visible difference between A and B ("more or less the same"); (3) yes, no pop.** Q4 (Balmora) not run. Same run: the standing lantern again cast no shadow until B carried it (SH-36 FAIL confirmed on High, owner screenshot ShareX bevyrrowind_NKXrQufOuH.jpg); `I` (lantern sway) also opens the inventory (BG-94).
 
 ### SH-39: Sun shadows sharp next to the player (BG-76, ROADMAP 1.38 F5, built 2026-11-29, on)
 - Built: High and Ultra split the sun cascades at λ 0.92: the first cascade ends at 11 m (was 18.5 m), texels 1.27 cm
@@ -400,7 +400,7 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Questions: (1) A, camera still: do the shadow edges hold perfectly still? (2) A, strafing: do they stay still on
   the ground (no fizz, no crawl)? (3) B: do the same edges visibly fizz or boil? (4) A: is any fixed grain or grid in
   the soft edges acceptable?
-- Status: **awaiting owner**.
+- Status: **owner FAIL 2026-11-29 (High, TAA, exe acda27be): B (temporal kernel, the old one) looks "so much better"; A's fixed grain is very noticeable.** Both arms hold still, nothing crawls, nothing boils or fizzes in B either. Revert the default to temporal (`shadow.filter.stable` off), keep A behind the switch.
 
 ### SH-41: Lamp shadow edges hold still under DLSS (BG-77, ROADMAP 1.38 F6, built 2026-11-29, on)
 - Built: the lamp shadow filter (4 taps in the atlas) turns by the lamp tile's texel instead of a per-frame,
@@ -409,7 +409,7 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   clear`, High = DLSS Quality). Tab: A "stable kernels" / B "temporal kernel".
 - Look at: the soft edges of the bar shadows on the wall, camera still, then strafing slowly.
 - Questions: (1) A: do the bar shadow edges hold still, camera still and strafing? (2) B: do they visibly fizz?
-- Status: **awaiting owner**.
+- Status: **owner FAIL 2026-11-29 (exe acda27be): B (temporal) "definitely looks better", no fizzing in either arm.** First run (owner's saved sg.shadows medium, BG-95): the street light cast NO lamp shadow at all, Medium has 16 lamp shadows, so a bug. Rerun with every sg.* forced High (`--set sg.<cat>=high`, log: 8 set): the bar shadows show; "still no lamp casting its own shadow" (the standing lantern, as SH-36). Revert the default to temporal with SH-40.
 
 ### SH-42: Moving shadows smooth at mid distance (BG-78, ROADMAP 1.38 F7, built 2026-11-29, on)
 - Built: the far sun cascades still keep their maps between redraws, but one that a moving or animated caster can
@@ -420,7 +420,7 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Look at: the shadows of the arm and the block on the ground, camera still.
 - Questions: (1) A: do both shadows move smoothly with their objects? (2) B: do they visibly judder or lag behind?
   (3) A: do the still shadows around them (post, near cluster) stay unchanged?
-- Status: **awaiting owner**.
+- Status: **owner 2026-11-29 (all sg.* forced High, exe acda27be): no visible difference between A (movers redraw) and B (old hold).** No visible win for a per-frame redraw cost: per the verdict rule, the switch stays and the default goes back to the old hold unless a perf ab shows the redraw is free.
 
 ### SH-43: Small things keep their lamp contact shadows (BG-79, ROADMAP 1.38 F8, built 2026-11-29, on)
 - Built: lamp shadows bias by the size of a texel of the lamp's own tile instead of a fixed 8 cm, the near plane is 5 cm
@@ -432,4 +432,4 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Questions: (1) A: do the shadows touch the objects and feet, with no lit gap? (2) A: do the cup and book next to the
   candle cast a candle shadow, and B not? (3) A: are the table top, the bottle and the ground free of speckles or stripes?
   (4) A: does the street light's lantern or the candle throw no stripes of its own model?
-- Status: **awaiting owner**.
+- Status: **owner FAIL 2026-11-29 (all sg.* forced High, exe acda27be): "wildly different shadows between A and B"; close to the candle the shadows disappear in A and B.** Owner screenshots ShareX/Screenshots/2026-11/texel/ (4, 21:29): in A the table and the figure cast one shadow each; in B the same objects also cast a second, larger shadow to the lower right (stair-stepped edges) and the lattice wall has a shadow at its base, both missing in A: A appears to lose a whole lamp's shadows (suspect: the texel-scaled bias grows past the casters on a coarse tile, or the own-fixture exclusion drops casters). Diagnose before any default.

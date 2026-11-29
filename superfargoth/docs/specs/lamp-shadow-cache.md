@@ -398,6 +398,16 @@ pixel, no taps, no extra captures; ~0 ms. Owner check SH-43 (`level-shadow-lab-c
 Risk to watch: acne on receivers facing away from the lamp at grazing angles (the slope cap); raise `slope_max_texels`
 or `depth_texels` live.
 
+**F8 verdict and revert (2026-11-29).** Owner SH-43 FAIL (all `sg.*` High): "wildly different shadows between A and B";
+in A the table and figure cast one shadow each, B adds a second larger one (the street light's) and a shadow at the wall
+base, so A loses a whole lamp's shadows; close to the candle shadows vanish in both arms. `shadow.lamp.bias.texel`
+defaults off. Everything F8 added is behind it: the texel bias terms (tiles carry 0), the 5 cm near plane and no-meter-bias
+writes (`apply_lamp_bias` restores spawn values) and the `LampFixture` exclusion (`fixture_of` returns none when off).
+What stays on: the `LampFixture` component on lights and `SpawnShadowBias` (inert data), and `sf_gi_bevy` reading the
+spawn near plane (the same value as before). Left: diagnose before any default. Suspects: the fixture root of a lab-placed
+street light covering more than its model, the re-admission on a switch change, or the texel bias outgrowing the casters
+on a coarse tile; and why the candle loses shadows in both arms (its reach or budget, or its near plane).
+
 ## Measurements (S0b, S4)
 
 - One exe, untraced, `perf suite --arm base --arm cache:--env BEVYRROWIND_LAMP_CACHE=1`, plus

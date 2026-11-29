@@ -953,6 +953,7 @@ fn a_lamps_own_fixture_stays_out_of_its_shadow_and_the_bias_switch_readmits_it()
         tunables.set(id.untyped(), on.to_value()).expect("a bool");
     };
     let mut room = atlas_room();
+    set(&mut room, true); // the F8 arm (off by default since SH-43)
     let spawn = (room.light().shadow_depth_bias, room.light().shadow_map_near_z);
     let fixture = room.app.world_mut().spawn(GlobalTransform::from_xyz(2.0, 0.0, 0.0)).id();
     let cage = caster(&mut room.app, Vec3::new(2.0, 0.0, 0.0));

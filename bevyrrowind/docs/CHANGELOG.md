@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-11-29 (shadow fix F6/F7/F8 reverts, `wt/shadows`): after the owner's checks the old behaviour is the default again for the shadow filter under TAA/DLSS (temporal looked much better, SH-40/41), the far sun cascade hold (movers redraw showed no difference, SH-42) and lamp bias (texel bias lost a lamp's shadows, SH-43); each new path stays behind its switch.
 - 2026-11-29 (shadow fix F5 revert, `wt/shadows`): High and Ultra sun cascades split at λ 0.80 / 0.85 again: the owner found F5's 0.92 a bit worse, especially from afar (SH-39); the tunable and its Tab A/B scene stay.
 - 2026-11-29 (shadow fix F8, `wt/shadows`): BG-79 small things keep their lamp contact shadows: lamp shadows bias by a texel of the lamp's own tile (constant + slope, was a fixed 8 cm), the near plane is 5 cm (was 25 cm) and a lamp's own model casts nothing into its own shadow (`shadow.lamp.bias.texel`, on; off = old); owner check SH-43 (`level-shadow-lab-contact`).
 - 2026-11-29 (shadow fix F7, `wt/shadows`): BG-78 moving shadows at mid distance (NPCs, swinging things 11-26 m away on High) no longer judder: a held far sun cascade is redrawn on every frame something moving can shadow it, everything else keeps the hold's saving (`shadow.sun.hold.movers`, on); owner check SH-42 (`level-shadow-lab-movers`, Tab: movers redraw vs old hold)

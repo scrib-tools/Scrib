@@ -17,7 +17,7 @@ Everything else is unshadowed.
   λ 0.80 / 0.85: the first cascade ends at 18.5 / 14.1 m, texels 2.15 / 1.66 cm at 2048², 60° (F5's 0.92 was reverted
   after SH-39, worse from afar; spec `distant-shadows.md` "Near-camera resolution"). Bevy still fits and texel-snaps each cascade.
 - **Far-cascade hold (F3, 2026-11-15).** Cascades from index 1 keep last frame's padded fit and map until the camera
-  moves 4 m, turns 3°, the sun moves 0.1° or 4 frames pass, or (F7) a skinned, morphed or moved caster can shadow its slice
+  moves 4 m, turns 3°, the sun moves 0.1° or 4 frames pass, or (F7, opt-in since SH-42: off by default) a skinned, morphed or moved caster can shadow its slice
   (`movers_shadow_slice`, cascades with texels up to `shadow.sun.hold.mover_texel_m` 0.10 m; `shadow.sun.hold.movers`): `hold_far_cascades` after Bevy's cascade build
   (`superfargoth/crates/sf_sky_bevy/src/cascade_hold.rs:90`), render-side skip `skip_held_cascades` (`:162`), decision
   logic Bevy-free in `sf_sky/src/cascade_hold.rs`. Walk -1.0 ms on 3 cascades (ledger perf 2026-11-16). Opt-in: one encoder
@@ -48,7 +48,7 @@ Everything else is unshadowed.
   froxel fog shadows (own CSM sampling).
 - **PCSS and filter.** `DirectionalLight::soft_shadow_size` = 10 cascade texels on High/Ultra (`exterior.rs:1588`,
   `SOFT_SHADOW_SIZE` `:1305`); the penumbra is world-metre scaled by our shader patch (vendor row "H2",
-  `superfargoth/vendor/README.md:20`). Filter: Hardware2x2 on Low, else `auto` = Gaussian with the stable kernels (F6: taps turned by the world-anchored shadow texel, IGN with no frame term; unrotated sun blocker search; `shadow.filter.stable` off = Temporal with a jittered camera, the old rule)
+  `superfargoth/vendor/README.md:20`). Filter: Hardware2x2 on Low, else `auto` = Temporal with a jittered camera (TAA/DLSS), Gaussian without; `shadow.filter.stable` on (opt-in; default off since the owner preferred temporal, SH-40/41) = Gaussian with the stable kernels everywhere (F6: taps turned by the world-anchored shadow texel, IGN with no frame term; unrotated sun blocker search)
   (`sf_sky_bevy/src/quality.rs` `shadow_filter`; vendored `shadow_sampling.wesl` `anchored_rotation_matrix`; `upscale.rs` parks Temporal to Gaussian without `TemporalJitter`). Shadow views are never jittered (`bevy_render/src/view/mod.rs:1320`).
 - **Contact shadows.** Bevy `ContactShadows` on the camera (Medium 8 steps, High/Ultra 16, length 0.3 m; Low off,
   `exterior.rs:1532`) plus `contact_shadows_enabled` on the sun (`SunShadow`, `lib.rs:201`). Lamps get them only
@@ -134,7 +134,8 @@ Everything else is unshadowed.
   band (`guard_band_fov_y` + `inv_guard_tan` + inner half-texel clamp), 4-tap RGSS PCF (rotated by the tile texel, F6; per-frame IGN under Temporal) (`shadow.lamp.atlas.soft_pcf_radius`,
   `1.0` texel at `.pcf_ref_tile_px` 512, scaled by tile size so the penumbra keeps its world size (F4: 1024 gets 2,
   256 gets 0.5; `atlas_tile_pcf_radius`, 4-bit field up to 3.75), live with 0 pipeline recompiles, `0` = crisp 1-tap
-  2×2 HW PCF; volumetric fog stays 1-tap), bias in texels of the face's tile at the receiver (F8, `shadow.lamp.bias.texel`:
+  2×2 HW PCF; volumetric fog stays 1-tap), Bevy's 0.08 m depth bias and the spawn 0.25 m near plane by default; opt-in
+  (off since SH-43 failed: it dropped a whole lamp's shadows, undiagnosed) bias in texels of the face's tile at the receiver (F8, `shadow.lamp.bias.texel`:
   0.5 texel + a slope term `tan(angle to light) x (0.5 + PCF radius)` capped at 4 texels, Bevy's 0.6-texel normal offset,
   no meter bias; `shadows.wesl` `fetch_point_shadow`, terms in `GpuShadowAtlasTile`), a 5 cm near plane (`shadow.lamp.near_m`,
   written by `lamp_cache.rs` `apply_lamp_bias`; spawn value 0.25 m is the off arm) with the lamp's own model out of its own
