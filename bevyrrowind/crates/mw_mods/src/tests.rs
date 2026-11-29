@@ -257,3 +257,46 @@ fn the_builtin_calendar_is_tamrielic() {
     let start = view.date(view.start_instant());
     assert_eq!((start.year, start.era, start.year_of_era, start.month, start.day, start.hour), (427, Some(0), 427, 7, 16, 9));
 }
+
+#[test]
+#[expect(clippy::default_trait_access, reason = "the dummy position: `WorldPos` is not a dependency of this crate")]
+fn the_builtin_schedules_tile_the_day_and_their_rules_are_ordered() {
+    use mw_ai::schedules::{ANCHOR_BED, ANCHOR_POST, ScheduleRule, Who, ordered_rules};
+    use sf_ai::{PlaceRef, ScheduleDef, WindowAct};
+
+    let db = base_record_db();
+    assert_eq!((db.len::<ScheduleDef>(), db.len::<ScheduleRule>()), (3, 3));
+    let rules: Vec<_> =
+        ordered_rules(&db).into_iter().map(|(id, r)| (id.to_string(), r.who.clone(), r.schedule.to_string())).collect();
+    let rule = |id: &str, who: Who| (id.to_owned(), who, id.to_owned());
+    assert_eq!(rules, [rule("mw.tavern", Who::Class("Publican".into())), rule("mw.shop", Who::Serves), rule("mw.commoner", Who::Wanderer)]);
+
+    let cal = sf_calendar::CalendarView::new(&sf_calendar::main_calendar(&db)).unwrap();
+    let place = |name: &str| sf_world::Location::new(sf_world::WorldspaceId::new(name), Default::default());
+    let anchors = |p: &PlaceRef| match p {
+        PlaceRef::Anchor(a) if a == ANCHOR_POST => Some(place("t.post")),
+        PlaceRef::Anchor(a) if a == ANCHOR_BED => Some(place("t.bed")),
+        _ => None,
+    };
+    let day_ms = cal.day_ms();
+    assert_eq!(day_ms, 86_400_000, "a 24 h day");
+    let minute = day_ms / 1440;
+    // Day 10 of the game, minute by minute.
+    let day_start = (cal.start_instant().0 / day_ms + 10) * day_ms;
+    for (id, def) in db.iter::<ScheduleDef>() {
+        let r = sf_ai::schedule::resolve(id.clone(), def, &cal, anchors).unwrap().unwrap_or_else(|| panic!("{id} resolves"));
+        assert_eq!(r.windows.len(), 2, "{id}");
+        let (post, bed) = (&r.windows[0], &r.windows[1]);
+        assert_eq!((post.place.worldspace.0.to_string(), post.to), ("t.post".to_owned(), bed.from), "{id}");
+        assert!(matches!(post.act, WindowAct::Stay { .. }), "{id}");
+        assert_eq!(bed.place.worldspace.0.to_string(), "t.bed", "{id}");
+        assert_eq!(bed.act, WindowAct::Use { radius_m: 3.0, tags: vec!["bed.lie".into()] }, "{id}");
+        assert_eq!(bed.to, post.from, "{id}: the bed window ends where the post window starts");
+        let mut at = cal.start_instant();
+        for m in 0..1440 {
+            at.0 = day_start + m * minute;
+            let span = r.active_window(&cal, at).unwrap_or_else(|| panic!("{id}: no window at minute {m}"));
+            assert!(span.start <= at && at < span.end, "{id}: minute {m}");
+        }
+    }
+}

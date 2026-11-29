@@ -219,3 +219,126 @@ fn fights_and_cancelled_packages_never_repeat() {
     assert!(stack.is_empty());
     assert_eq!(events, [done(1, DirectiveEnd::Completed, 1), done(0, DirectiveEnd::Cancelled, 2)]);
 }
+
+// --- AI11f: schedule pushes ------------------------------------------------------------------
+
+fn sched(kind: DirectiveKind) -> DirectiveSpec {
+    DirectiveSpec::new(kind, DirectiveSource::Schedule).limit(Limit::Until(t(720))).origin("test.sched")
+}
+
+fn sources(stack: &DirectiveStack) -> Vec<(&'static str, DirectiveSource)> {
+    stack.iter().map(|d| (d.spec.kind.name(), d.spec.source)).collect()
+}
+
+#[test]
+fn a_schedule_pair_sits_over_the_record_packages_and_keeps_them() {
+    // Two record wanders (ids 0, 1), then the pair as `reconcile` pushes it: StayNear (2), GoTo (3).
+    let (stack, events) = stacked(
+        &MorrowindPolicy,
+        vec![
+            DirectiveSpec::new(wander(), DirectiveSource::Record),
+            DirectiveSpec::new(wander(), DirectiveSource::Record),
+            sched(wander()),
+            sched(travel()),
+        ],
+    );
+    assert!(events.is_empty(), "nothing cancelled: {events:?}");
+    assert_eq!(ids(&stack), vec![3, 2, 0, 1]);
+    assert_eq!(
+        sources(&stack),
+        vec![
+            ("go_to", DirectiveSource::Schedule),
+            ("stay_near", DirectiveSource::Schedule),
+            ("stay_near", DirectiveSource::Record),
+            ("stay_near", DirectiveSource::Record)
+        ]
+    );
+}
+
+#[test]
+fn a_script_travel_cancels_the_pair_as_vanilla_does() {
+    let (mut stack, _) = stacked(
+        &MorrowindPolicy,
+        vec![DirectiveSpec::new(wander(), DirectiveSource::Record), sched(wander()), sched(travel())],
+    );
+    let mut events = Vec::new();
+    let script = stack.push(DirectiveSpec::new(travel(), DirectiveSource::Script), t(5), &MorrowindPolicy, &mut events);
+    assert_eq!(ids(&stack), vec![script.0]);
+    assert_eq!(events, vec![done(2, DirectiveEnd::Cancelled, 5), done(1, DirectiveEnd::Cancelled, 5), done(0, DirectiveEnd::Cancelled, 5)]);
+}
+
+#[test]
+fn a_fight_stays_above_a_later_pair() {
+    let (stack, events) = stacked(
+        &MorrowindPolicy,
+        vec![
+            DirectiveSpec::new(wander(), DirectiveSource::Record),
+            DirectiveSpec::new(DirectiveKind::Fight(PLAYER), DirectiveSource::Script),
+            sched(wander()),
+            sched(travel()),
+        ],
+    );
+    assert!(events.is_empty(), "a schedule push stops no fight: {events:?}");
+    assert_eq!(ids(&stack), vec![1, 3, 2, 0]);
+    assert_eq!(stack.serving().map(|d| d.spec.kind.name()), Some("fight"));
+}
+
+// --- AI27d: free-time (ambient) pushes -------------------------------------------------------
+
+fn amb(kind: DirectiveKind) -> DirectiveSpec {
+    DirectiveSpec::new(kind, DirectiveSource::Ambient).origin("test.ambient")
+}
+
+#[test]
+fn ambient_pushes_sit_over_schedules_and_a_later_window_lands_under_the_shelter_pair() {
+    // Record wander (0); a schedule pair (1, 2); a dusk round of two lamps (3, 4: the farthest
+    // first, so the nearest is on top); a storm's shelter pair (5, 6); then a window opens during
+    // the storm (7, 8).
+    let lamp = |id| DirectiveKind::Use(PlacementId(id));
+    let (stack, events) = stacked(
+        &MorrowindPolicy,
+        vec![
+            DirectiveSpec::new(wander(), DirectiveSource::Record),
+            sched(wander()),
+            sched(travel()),
+            amb(lamp(20)),
+            amb(lamp(10)),
+            amb(wander()),
+            amb(travel()),
+            sched(wander()),
+            sched(travel()),
+        ],
+    );
+    assert!(events.is_empty(), "nothing cancelled: {events:?}");
+    assert_eq!(ids(&stack), vec![6, 5, 4, 3, 8, 7, 2, 1, 0]);
+    assert_eq!(
+        sources(&stack),
+        vec![
+            ("go_to", DirectiveSource::Ambient),
+            ("stay_near", DirectiveSource::Ambient),
+            ("use", DirectiveSource::Ambient),
+            ("use", DirectiveSource::Ambient),
+            ("go_to", DirectiveSource::Schedule),
+            ("stay_near", DirectiveSource::Schedule),
+            ("go_to", DirectiveSource::Schedule),
+            ("stay_near", DirectiveSource::Schedule),
+            ("stay_near", DirectiveSource::Record),
+        ]
+    );
+}
+
+#[test]
+fn ambient_pushes_stay_under_scripts_and_a_script_travel_cancels_them() {
+    // A script wander on top (0): the shelter pair (1, 2) goes under it.
+    let (mut stack, events) = stacked(
+        &MorrowindPolicy,
+        vec![DirectiveSpec::new(wander(), DirectiveSource::Script), amb(wander()), amb(travel())],
+    );
+    assert!(events.is_empty(), "{events:?}");
+    assert_eq!(ids(&stack), vec![0, 2, 1]);
+    // A script travel: vanilla cancelOther takes everything that can cancel, the ambient pair too.
+    let mut events = Vec::new();
+    let script = stack.push(DirectiveSpec::new(travel(), DirectiveSource::Script), t(5), &MorrowindPolicy, &mut events);
+    assert_eq!(ids(&stack), vec![script.0]);
+    assert_eq!(events, vec![done(0, DirectiveEnd::Cancelled, 5), done(2, DirectiveEnd::Cancelled, 5), done(1, DirectiveEnd::Cancelled, 5)]);
+}

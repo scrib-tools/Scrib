@@ -164,7 +164,7 @@ impl GroundProbe for MwGround {
 /// world: statics, terrain chunks and props, physics.md "Queries"); false
 /// with `--off physics`, where [`MwGround`]'s `StaticWorld` stays the ground.
 #[derive(Resource, Clone, Copy)]
-struct GroundOnPhysics(bool);
+pub(crate) struct GroundOnPhysics(pub(crate) bool);
 
 /// The ground the mover uses, for the scaffold's own probes and stats.
 #[derive(bevy_ecs::system::SystemParam)]
@@ -1231,6 +1231,7 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     .add_message::<sf_ai_bevy::AiLinkCrossed>()
     .init_resource::<crate::link_cross::LinkCrossStats>()
     .init_resource::<sf_ai_bevy::AiLinkStats>()
+    .init_resource::<crate::lamp_round::LampRoundStats>()
     .insert_resource(GiveUps {
         trace: std::env::var_os("BEVYRROWIND_STRIDE_TRACE").is_some(),
         ..GiveUps::default()
@@ -1251,6 +1252,24 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .after(crate::reaction::ReactionSystems::React)
                 .before(drive)
                 .before(NavSystems::Corridor),
+            // AI14d: a `UseNear`'s slot use (with the interaction shell's claim table), after the
+            // directives serve and before the wander, which it pauses while it owns the actor.
+            crate::slot_use::drive_slot_uses
+                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
+                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
+                .in_set(ControllerSystems::Drive)
+                .after(crate::directive_drive::drive_directives)
+                .before(drive)
+                .before(NavSystems::Corridor),
+            // AI27e: a free-time `Use` (the lamp round): walk to the lamp, relight, finish; after
+            // the directives serve and before the wander, which it pauses while it walks.
+            crate::lamp_round::drive_lamp_uses
+                .run_if(resource_exists::<sf_interaction_bevy::Lights>)
+                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
+                .in_set(ControllerSystems::Drive)
+                .after(crate::directive_drive::drive_directives)
+                .before(drive)
+                .before(NavSystems::Corridor),
             drive
                 .in_set(ControllerSystems::Drive)
                 .after(NavSystems::Publish)
@@ -1260,6 +1279,13 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .in_set(ControllerSystems::Drive)
                 .after(NavSystems::Corridor)
                 .before(crate::reaction::ReactionSystems::Apply),
+            // AI14f: a closed swing door on the path: stand clear, open, pass, release (after the
+            // corridor and the held intents, whose walk it overrides while it waits).
+            crate::door_pass::drive_door_passes
+                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
+                .in_set(ControllerSystems::Drive)
+                .after(apply_held_intent)
+                .before(crate::reaction::ReactionSystems::Apply),
         ),
     )
     .add_systems(Update, (report_modes, crate::link_cross::report_links));
@@ -1268,6 +1294,10 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     crate::reaction::add(app);
     // MA4c2: NPCs greet the player (decide before the routines, the stand after the corridor).
     crate::greeting::add(app);
+    // AI12h: the owner's `ai.sendto <cell>` verb.
+    crate::send_to::add(app);
+    // AI14h: the owner's `ai.use <tag> [radius]` verb.
+    crate::use_verb::add(app);
     // The drive reads `AiExecSettings` without `AiExecPlugin` (it steps its own runners): bind
     // the `ai.exec.*` tunables here unless the plugin already does.
     if !app.is_plugin_added::<AiExecPlugin>() {
@@ -1275,6 +1305,11 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     }
     add_wander_tunables(app);
     crate::directive_drive::add_travel_tunables(app);
+    // AI14d: the `ai.slots.*` tunables; a removed slot use releases its claim.
+    sf_ai_bevy::add_slot_tunables(app);
+    app.add_observer(crate::slot_use::release_on_remove);
+    app.add_message::<crate::door_pass::WalkerDoorRefused>();
+    app.add_observer(crate::door_pass::release_on_remove);
 }
 
 /// `mw.ai.wander.walk_backstop_mult`: [`WanderTuning::walk_backstop_mult`].
@@ -1343,6 +1378,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &crate::directive_drive::TRAVEL_RETRY_S,
     // AI12f: promotion's door approaches (`crate::logical`).
     &crate::logical::PROMOTE_DOOR_RADIUS_M,
+    // AI14h: the `ai.use` verb's default radius (`crate::use_verb`).
+    &crate::use_verb::USE_RADIUS_M,
 ];
 
 /// Live wander feel values bound from [`TUNABLES`]; [`drive`] copies them into every
@@ -1883,8 +1920,23 @@ mod search_tests;
 mod directive_drive_tests;
 
 #[cfg(test)]
+#[path = "slot_use_tests.rs"]
+mod slot_use_tests;
+#[cfg(test)]
+#[path = "door_pass_tests.rs"]
+mod door_pass_tests;
+
+#[cfg(test)]
 #[path = "cross_goto_tests.rs"]
 mod cross_goto_tests;
+
+#[cfg(test)]
+#[path = "send_to_tests.rs"]
+mod send_to_tests;
+
+#[cfg(test)]
+#[path = "use_verb_tests.rs"]
+mod use_verb_tests;
 
 #[cfg(test)]
 #[path = "script_ai_tests.rs"]
@@ -1897,3 +1949,15 @@ mod greeting_tests;
 #[cfg(test)]
 #[path = "greeting_sight_tests.rs"]
 mod greeting_sight_tests;
+
+#[cfg(test)]
+#[path = "schedule_edges_tests.rs"]
+mod schedule_edges_tests;
+
+#[cfg(test)]
+#[path = "ambient_tests.rs"]
+mod ambient_tests;
+
+#[cfg(test)]
+#[path = "lamp_round_tests.rs"]
+mod lamp_round_tests;

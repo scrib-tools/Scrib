@@ -21,6 +21,16 @@
 //!   defaults): mapped from the [`DirectiveKind`] by [`options`], not stored on the directive.
 //!   `OpenMW`'s priority is the package type's, so [`DirectiveSpec::priority`] is not read here.
 //!
+//! - Not vanilla (`AI11f`, ai-schedules.md "What an adapter must provide"): a
+//!   [`DirectiveSource::Schedule`] push cancels nothing (no combat stop, no `cancelOther`) and is
+//!   inserted above the topmost `Record` or `Schedule` entry, below everything else, so a window's
+//!   `StayNear` + `GoTo` pair sits over the record packages with its `GoTo` on top. Scripts,
+//!   quests and fights keep the rules above: a script push still cancels the pair.
+//! - Not vanilla (`AI27d`, ai-freetime.md section 2): a [`DirectiveSource::Ambient`] push (free
+//!   time: a shelter pair, a lamp round) follows the schedule rule widened by one source: above the
+//!   topmost `Record`, `Schedule` or `Ambient` entry. A schedule push keeps its own rule, so a window
+//!   that opens during a storm sits under the shelter pair.
+//!
 //! Not expressible on today's kinds (no `Pursue`, `Cast`, `Face`, `AvoidDoor`, `Breathe` or
 //! `InternalTravel` kind, and a policy sees one actor's stack only): the return-travel `stack`
 //! pushes under combat/pursue/cast when the top is a wander or the stack is empty
@@ -79,7 +89,8 @@ pub fn options(kind: &DirectiveKind) -> Options {
     let d = Options::DEFAULT;
     match kind {
         // AiWander (aiwander.hpp:96-101).
-        DirectiveKind::StayNear { .. } => Options { use_variable_speed: true, ..d },
+        // AI14: a `UseNear` is a wander wherever it uses no slot (ai-slots.md section 1).
+        DirectiveKind::StayNear { .. } | DirectiveKind::UseNear { .. } => Options { use_variable_speed: true, ..d },
         // AiTravel (aitravel.hpp:40-46).
         DirectiveKind::GoTo(_) => Options { use_variable_speed: true, always_active: true, ..d },
         // AiEscort (aiescort.hpp:37-43).
@@ -107,6 +118,7 @@ pub fn is_actual_package(kind: &DirectiveKind) -> bool {
     matches!(
         kind,
         DirectiveKind::StayNear { .. }
+            | DirectiveKind::UseNear { .. }
             | DirectiveKind::GoTo(_)
             | DirectiveKind::Escort { .. }
             | DirectiveKind::Follow(_)
@@ -124,6 +136,23 @@ impl StackPolicy for MorrowindPolicy {
         // AiSequence::fill: record order, nothing cancelled.
         if d.spec.source == DirectiveSource::Record {
             stack.push_bottom(d);
+            return;
+        }
+        // Schedules (AI11f, not vanilla): cancel nothing, go above the topmost record or schedule
+        // entry, below everything else (module docs). Free time (AI27d) the same, one source wider:
+        // above the topmost ambient entry too, so a shelter pair lands over a round pushed first,
+        // while a schedule window pushed during a storm still lands under the shelter pair.
+        if matches!(d.spec.source, DirectiveSource::Schedule | DirectiveSource::Ambient) {
+            let ambient = d.spec.source == DirectiveSource::Ambient;
+            let at = stack
+                .iter()
+                .position(|e| match e.spec.source {
+                    DirectiveSource::Record | DirectiveSource::Schedule => true,
+                    DirectiveSource::Ambient => ambient,
+                    _ => false,
+                })
+                .unwrap_or(stack.len());
+            stack.insert(at, d);
             return;
         }
         let new = options(&d.spec.kind);

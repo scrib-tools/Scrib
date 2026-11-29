@@ -28,6 +28,10 @@
 //! - Tier 0 (AI10c1): [`AiLogicalPlugin`] (added by [`AiPlugin`]) keeps the logical states in
 //!   [`AiLogical`] (tier 0 in fact iff stored), holds queued bodies at tier 0 and builds the
 //!   promotion queue; the game steps and promotes through [`AiTierZero`] in [`logical`].
+//!   Schedules (`AI11c`): the game inserts [`AiSchedules`] (its rules + calendar); [`AiTierZero`]
+//!   steps tier 0 through [`sf_ai::ScheduledEnv`], so window edges are tier-0 events.
+//!   Tiers 1-2 (`AI11d`): the game's system in [`AiScheduleSystems::Edges`] calls
+//!   [`AiScheduleTick::apply`] ([`schedule`]).
 //! - BRP: [`brp_trace`] answers [`BRP_TRACE_METHOD`] with the store as JSON. This crate doesn't add
 //!   `bevy_remote` (one `RemotePlugin` per app, owned by the game's dev tools, and hakari keeps its
 //!   HTTP server out of every other build): the app registers [`brp_trace_system`] (see its docs).
@@ -51,6 +55,7 @@ use sf_ai::{
 use sf_records::RecordDb;
 
 pub mod alloc;
+pub mod ambient;
 mod console;
 pub mod detection;
 pub mod exec;
@@ -62,11 +67,17 @@ pub mod logical;
 pub mod perception;
 #[cfg(feature = "debug")]
 mod perception_gizmos;
+pub mod schedule;
 pub mod sight;
+pub mod slots;
 
 pub use alloc::{
     ALLOC_TUNABLES, AiAllocPlugin, AiAllocSettings, AiAllocStats, AiAllocSystems, AiDecideGate, AiDecideStats,
     AiInView, AiPin, AiTier, DecideCounts, add_alloc_tunables,
+};
+pub use ambient::{
+    AMBIENT_TUNABLES, AiAmbient, AiAmbientEdges, AiAmbientSettings, AiAmbientStats, AiAmbientSystems, AiAmbientTick,
+    AmbientEdgeStats, AmbientSeams, TierZeroShelter, add_ambient_tunables, apply_ambient_edges,
 };
 pub use exec::{
     AiExecPlugin, AiExecSettings, AiExecTick, AiExecutor, AiLinkCrossed, AiLinkStats, AiSystems, AiTraversing, EXEC_ARRIVE_DIST_M,
@@ -83,7 +94,8 @@ pub use hearing::{
 };
 pub use light::{AiLightExposure, AiLightInputs};
 pub use logical::{
-    AiBodilessStats, AiLogical, AiLogicalBody, AiLogicalPlugin, AiLogicalStats, AiLogicalSystems, AiPromoteQueue, AiPromoteSettings, AiTierZero,
+    AiBodilessStats, AiLogical, AiLogicalBody, AiLogicalPlugin, AiLogicalStats, AiLogicalSystems, AiPromoteQueue, AiPromoteSettings, AiSchedules,
+    AiTierZero,
     AiTimeSkips, LogicalStepStats, PROMOTE_TUNABLES, add_promote_tunables, demote_body, fast_forward_logical, promote_logical,
     step_logical,
 };
@@ -92,6 +104,8 @@ pub use perception::{
     AiPerceptionStates, AiSightTimer, PERCEPTION_PROFILE_KIND, PERCEPTION_STATE_KIND, PERCEPTION_TUNABLES, Perceivable,
     PerceivablePose, add_perception_tunables, load_perception_states, register_perception_kinds,
 };
+pub use schedule::{AiScheduleEdges, AiScheduleSystems, AiScheduleTick, ScheduleEdgeStats, apply_schedule_edges};
+pub use slots::{AiSlotSettings, ClaimTier, add_slot_tunables};
 pub use sight::{
     AiPerceptClock, AiPerceptionSystems, AiRays, AiSightCache, AiSightPlugin, LosScratch, ProbeLos, VISIBILITY_UNMODELLED,
     seen_recently,
@@ -99,6 +113,8 @@ pub use sight::{
 
 #[cfg(test)]
 mod alloc_tests;
+#[cfg(test)]
+mod ambient_tests;
 #[cfg(test)]
 mod detection_tests;
 #[cfg(test)]
@@ -113,6 +129,8 @@ mod hearing_door_tests;
 mod light_tests;
 #[cfg(test)]
 mod logical_tests;
+#[cfg(test)]
+mod schedule_tests;
 #[cfg(all(test, feature = "debug"))]
 mod perception_gizmos_tests;
 #[cfg(test)]
@@ -236,6 +254,11 @@ impl AiDirectives {
         self.stacks.values()
     }
 
+    /// In key order.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut DirectiveStack> {
+        self.stacks.values_mut()
+    }
+
     pub fn len(&self) -> usize {
         self.stacks.len()
     }
@@ -289,6 +312,10 @@ pub fn ai_save(world: &World) -> Option<AiSave> {
 pub fn ai_load(world: &mut World, save: AiSave) {
     let states = world.get_resource_or_insert_with(AiDirectives::default).restore(save);
     world.get_resource_or_insert_with(AiLogical::default).restore(states);
+    // The saved stacks hold every edge up to the save: the next-edge cache restarts from them.
+    if let Some(mut edges) = world.get_resource_mut::<AiScheduleEdges>() {
+        edges.clear();
+    }
 }
 
 /// `ai.directives`'s output for `actor`: a header line, then [`format_directives`].

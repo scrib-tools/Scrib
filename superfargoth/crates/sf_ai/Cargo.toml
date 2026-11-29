@@ -11,6 +11,8 @@ license.workspace = true
 glam = { workspace = true, features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
+# `CalendarView`: schedule windows are minutes of the calendar day (AI11a); Bevy-free core.
+sf_calendar.workspace = true
 sf_coords.workspace = true
 sf_ids.workspace = true
 # `RouteLeg`, `LinkSide`, `LinkKind`, `DoorState` of the `Traverse` operator (AI12a); Bevy-free core.

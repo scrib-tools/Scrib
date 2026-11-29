@@ -58,7 +58,7 @@ impl LogicalEnv for Env {
         Some(r)
     }
 
-    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
+    fn point_on(&self, _actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location {
         let [start, corner, end] = Self::corners(route);
         let along = f64::from(progress_m);
         let first = (corner - start).length();
@@ -75,7 +75,7 @@ impl LogicalEnv for Env {
     }
 
     fn actor_position(&self, actor: ActorKey, t: GameInstant) -> Option<Location> {
-        self.leaders.borrow().get(&actor).map(|s| s.position_at(t, self, TS))
+        self.leaders.borrow().get(&actor).map(|s| s.position_at(actor, t, self, TS))
     }
 }
 
@@ -118,7 +118,7 @@ fn go_to_finishes_at_the_exact_arrival_and_the_next_top_takes_over() {
     assert_eq!(state.directive, Some(DirectiveId(2)));
     // 210 m at 2 m/s = 105 s simulated = 3150 game s.
     assert_eq!(state.until, Some(ms(3_150_000)));
-    close(&state.position_at(ms(1_575_000), &env, TS), &at(100.0, 5.0));
+    close(&state.position_at(NPC, ms(1_575_000), &env, TS), &at(100.0, 5.0));
 
     state.step(&mut stack, ms(3_149_999), &c, &mut events);
     assert!(events.is_empty());
@@ -154,7 +154,7 @@ fn per_tick(mut stack: DirectiveStack, env: &Env, end: GameInstant) -> Vec<(Dire
             *m += f64::from(SPEED) / 60.0;
             #[expect(clippy::cast_possible_truncation, reason = "metres")]
             let along = *m as f32;
-            pos = env.point_on(route, along.min(route.length_m));
+            pos = env.point_on(NPC, route, along.min(route.length_m));
             if *m + 1e-6 >= f64::from(route.length_m) {
                 stack.finish(*id, GameTime::from_instant(now), &ModernPolicy, &mut events);
             }
@@ -286,8 +286,8 @@ fn a_follower_stands_where_its_leader_is_and_escort_ends_at_arrival() {
         leader.step(&mut lead_stack, t, &c, &mut lead_events);
         env.leaders.borrow_mut().insert(LEADER, leader.clone());
         follower.step(&mut stack, t, &c, &mut Vec::new());
-        assert_eq!(follower.pos, leader.position_at(t, &env, TS));
-        assert_eq!(follower.position_at(t, &env, TS), leader.pos);
+        assert_eq!(follower.pos, leader.position_at(LEADER, t, &env, TS));
+        assert_eq!(follower.position_at(NPC, t, &env, TS), leader.pos);
     }
     assert_eq!(
         lead_events,
@@ -333,4 +333,30 @@ fn an_unregistered_custom_kind_fails_validation_by_name() {
     state.step(&mut stack, GameInstant::from_minutes(60), &c, &mut Vec::new());
     close(&state.pos, &at(0.0, 50.0));
     assert_eq!((state.route.as_ref(), state.activity), (None, Some(ActivityRef::Wait)));
+}
+
+/// `AI14b`: tier 0 holds no claims, so a `UseNear` steps exactly as the `StayNear` over its place.
+#[test]
+fn use_near_at_tier_zero_is_its_stay_near() {
+    let (env, tr) = (Env::new(), LogicalTransitions::new());
+    let c = ctx(&env, &tr);
+    let place = at(0.0, 0.0);
+    let run = |kind: DirectiveKind, from: Location| {
+        let mut stack = DirectiveStack::new(NPC, GameTime::from_minutes(0));
+        push(&mut stack, DirectiveSpec::new(kind, DirectiveSource::Schedule).limit(Limit::For { minutes: 120 }));
+        let mut state = LogicalState::new(from, ms(0));
+        let mut events = Vec::new();
+        let mut trail = Vec::new();
+        for minute in [0, 1, 30, 119, 120, 150] {
+            state.step(&mut stack, GameInstant::from_minutes(minute), &c, &mut events);
+            trail.push(state.clone());
+        }
+        (trail, events)
+    };
+    let want = SlotWant { all: vec!["sit".to_owned()] };
+    for from in [place.clone(), at(200.0, 0.0)] {
+        let stay = run(DirectiveKind::StayNear { home: place.clone(), radius: 5.0 }, from.clone());
+        let use_near = run(DirectiveKind::UseNear { place: place.clone(), radius: 5.0, want: want.clone() }, from);
+        assert_eq!(use_near, stay);
+    }
 }

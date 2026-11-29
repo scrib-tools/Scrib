@@ -152,7 +152,40 @@ fn legacy_shapes_match_their_goldens() {
         &format!("sf.{}.v1", sections::AI),
         &shape::<sf_ai::save::legacy::v1::AiSave>(
             None,
-            &[&traced::<sf_ai::DirectiveKind>, &traced::<sf_ai::DirectiveSource>, &traced::<sf_ai::Limit>, &traced::<sf_ai::Serving>],
+            &[
+                &traced::<sf_ai::save::legacy::v2::DirectiveKind>,
+                &traced::<sf_ai::save::legacy::v3::DirectiveSource>,
+                &traced::<sf_ai::Limit>,
+                &traced::<sf_ai::Serving>,
+            ],
+        ),
+    );
+    check_golden(
+        &format!("sf.{}.v2", sections::AI),
+        &shape::<sf_ai::save::legacy::v2::AiSave>(
+            None,
+            &[
+                &traced::<sf_ai::save::legacy::v2::DirectiveKind>,
+                &traced::<sf_ai::save::legacy::v3::DirectiveSource>,
+                &traced::<sf_ai::Limit>,
+                &traced::<sf_ai::Serving>,
+                &traced::<sf_ai::ActivityRef>,
+                &traced::<sf_ai::Arrival>,
+            ],
+        ),
+    );
+    check_golden(
+        &format!("sf.{}.v3", sections::AI),
+        &shape::<sf_ai::save::legacy::v3::AiSave>(
+            None,
+            &[
+                &traced::<sf_ai::DirectiveKind>,
+                &traced::<sf_ai::save::legacy::v3::DirectiveSource>,
+                &traced::<sf_ai::Limit>,
+                &traced::<sf_ai::Serving>,
+                &traced::<sf_ai::ActivityRef>,
+                &traced::<sf_ai::Arrival>,
+            ],
         ),
     );
     check_golden(

@@ -264,3 +264,56 @@ fn renewing_notes_each_repeat_and_the_extras_follow() {
     assert_eq!(extras.get(new), Some(&wander));
     assert_eq!(extras.get(second), None);
 }
+
+/// `AI11e`: the rules giving actor 11 work 08:00-20:00 near (10, 0, 0) of the exterior.
+fn work_for_11() -> sf_ai_bevy::AiSchedules {
+    use sf_ai::{ActorKey as Key, DayMinute, PlaceRef, ResolvedSchedule, ScheduleDef, ScheduleRules, WindowAct, WindowDef};
+    struct Only(ResolvedSchedule);
+    impl ScheduleRules for Only {
+        fn schedule_of(&self, actor: Key) -> Option<&ResolvedSchedule> {
+            (actor == Key(11)).then_some(&self.0)
+        }
+    }
+    let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
+    let at = Location::new(exterior(), mw_world::convert::world_pos([10.0, 0.0, 0.0]));
+    let window =
+        WindowDef { days: None, from: DayMinute::hm(8, 0), to: DayMinute::hm(20, 0), place: PlaceRef::At(at), act: WindowAct::Stay { radius_m: 3.0 } };
+    let place = |p: &PlaceRef| match p {
+        PlaceRef::At(l) => Some(l.clone()),
+        PlaceRef::Anchor(_) => None,
+    };
+    let def = ScheduleDef { windows: vec![window] };
+    let sched = sf_ai::schedule::resolve(RecordId::new("test.work"), &def, &cal, place).unwrap().unwrap();
+    sf_ai_bevy::AiSchedules::new(Only(sched), cal)
+}
+
+/// The wanderer (`AI_W`, `AI_T`) first loaded at `hour` with the work window's rules: its stack
+/// as (kind, source) top first, and whether the wander's extras still find it.
+fn seeded_at(hour: u64) -> (Vec<(&'static str, DirectiveSource)>, bool) {
+    let mut app = app();
+    app.insert_resource(sf_sky_bevy::GameClock::new(sf_ids::GameInstant(hour * 3_600_000), 0.0)).insert_resource(work_for_11());
+    let e = spawn(&mut app, mw_actors::NPC_KIND, WANDERER, 11, WorldPos::ORIGIN);
+    app.update();
+    let s = stack(&app, 11);
+    let kinds = s.iter().map(|d| (d.spec.kind.name(), d.spec.source)).collect();
+    let wander = s.iter().find(|d| d.spec.source == DirectiveSource::Record && d.spec.kind.name() == "stay_near").map(|d| d.id);
+    let extras = app.world().get::<AiPackageExtras>(e).expect("extras");
+    (kinds, wander.is_some_and(|id| extras.get(id).is_some()))
+}
+
+#[test]
+fn a_stack_seeded_mid_window_gets_the_window_pair_above_its_record_packages() {
+    let (kinds, extras) = seeded_at(10);
+    assert_eq!(
+        kinds,
+        [
+            ("go_to", DirectiveSource::Schedule),
+            ("stay_near", DirectiveSource::Schedule),
+            ("stay_near", DirectiveSource::Record),
+            ("go_to", DirectiveSource::Record)
+        ]
+    );
+    assert!(extras, "the record wander keeps its idle table");
+    let (kinds, _) = seeded_at(21);
+    assert_eq!(kinds, [("stay_near", DirectiveSource::Record), ("go_to", DirectiveSource::Record)], "21:00: outside the window");
+}

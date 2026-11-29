@@ -4,6 +4,8 @@
 //! "App phases": the menu shows with no world). The binary keeps the CLI
 //! (`view level:` parses its flags there). `worldgen` opens a generated world as the exterior (`view world:`).
 
+pub mod ai_ambient;
+pub mod ai_schedules;
 mod catalog_warm;
 pub mod exterior;
 pub mod advanced_page;
@@ -23,6 +25,8 @@ pub mod rock_materials;
 pub mod main_menu;
 pub mod pause_menu;
 pub mod phase;
+#[cfg(test)]
+mod npc_slots_reach_tests;
 mod shelter_casters;
 #[cfg(test)]
 mod breakables_reach_tests;

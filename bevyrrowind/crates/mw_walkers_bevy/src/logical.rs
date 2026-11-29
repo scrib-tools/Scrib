@@ -67,10 +67,11 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::{debug, info};
 use bevy_math::Vec3;
 use bevy_time::Time;
-use sf_ai::{DirectiveDone, DirectiveId, DirectiveStack, FaceTarget, FastForwardRules, LogicalCtx, LogicalEnv, LogicalState, LogicalTransitions, PlayerViews, PromoteEnv, RouteRef, Tier};
+use sf_ai::{DirectiveDone, DirectiveId, DirectiveSource, DirectiveStack, FaceTarget, FastForwardRules, LampEnv, LogicalCtx, LogicalEnv, LogicalState, LogicalTransitions, PlayerViews, PromoteEnv, RouteRef, Tier};
 use sf_ai_bevy::{
     AiActor, AiAllocSystems, AiDirectives, AiLogical, AiLogicalBody, AiLogicalSystems, AiTier, AiTierZero, AiTimeSkips, demote_body,
 };
+use sf_character_bevy::Character;
 use sf_controller_bevy::{Avoider, Dormant, Held, Mover, MoverMode, MoverParams};
 use sf_coords::WorldPos;
 use sf_ids::{ActorKey, GameInstant};
@@ -85,12 +86,13 @@ use sf_world_bevy::ActiveWorldspace;
 
 use crate::directive_drive::DirectiveDrive;
 use crate::directives::{AiPackageExtras, Renewing};
+use crate::door_openers::{DoorOpeners, Opener};
 use crate::greeting::PARALYZE;
 use crate::in_view::{AiViewer, InViewSettings, View, ViewRules, actor_sphere, sees};
 use crate::reaction::Reaction;
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::physics::Dead;
-use crate::walkers::{ActorSpace, Pathgrids, Walker, clear_corridor_goal};
+use crate::walkers::{ActorSpace, Pathgrids, Walker, WalkerContent, clear_corridor_goal};
 use mw_ai::{MorrowindFastForward, PathGrids};
 use mw_game_core::player::PlayerBody;
 use sf_action_bevy::ActionBody;
@@ -106,20 +108,22 @@ struct Segment {
     len_m: f64,
 }
 
-/// A route's segments, per `(from, to, speed)` asked this tick: a linear list (the due states of one
-/// tick are few; `Location` is not hashable). `None` = no route.
-type Cached = (Location, Location, f32, Option<Vec<Segment>>);
+/// A route's segments, per `(actor, from, to, speed)` asked this tick (each actor has its own doors,
+/// `MA8g2`): a linear list (the due states of one tick are few; `Location` is not hashable).
+/// `None` = no route.
+type Cached = (ActorKey, Location, Location, f32, Option<Vec<Segment>>);
 
 /// `sf_ai::LogicalEnv` over the worldspace graph.
 ///
 /// - [`route`](LogicalEnv::route): `WorldGraph::route` at the actor's walk speed with the host's
-///   door states (a `Locked` link refuses: tier 0 opens no lock; `Closed` passes), as a
+///   door states (a `Locked` link refuses, unless [`with_actor_doors`](Self::with_actor_doors)
+///   says this actor opens it, `MA8g2`: an owner's own door; `Closed` passes), as a
 ///   [`RouteRef`] with `length_m = cost_s x speed` (every leg's walk, the traverse seconds counted
 ///   as metres at walk speed, the final walk), so the arrival time is the graph's `cost_s`. In one
 ///   worldspace the graph gives the straight walk. No graph, an unknown walk speed or no passable
 ///   chain of links: `None` (the actor holds).
 /// - [`point_on`](LogicalEnv::point_on): re-routes `from -> to` (cached for the tick) and walks the
-///   straight segments `from -> leg[0].depart`, the traverse held at `leg[0].arrive` (the far
+///   straight segments (the actor's own route) `from -> leg[0].depart`, the traverse held at `leg[0].arrive` (the far
 ///   worldspace) for `traverse_s x speed` metres, `leg[0].arrive -> leg[1].depart`, ..., the last
 ///   `arrive -> to`, clamped to `[0, length_m]`; the point is in the worldspace of its segment.
 ///   **The route is gone** (a door locked since it was planned): straight from `from` to `to` by
@@ -132,6 +136,10 @@ pub struct WorldGraphEnv<'a> {
     walk_speed: &'a dyn Fn(ActorKey) -> Option<f32>,
     placement: &'a dyn Fn(PlacementId) -> Option<Location>,
     body: &'a dyn Fn(ActorKey) -> Option<Location>,
+    /// The `Use` arrival hook (`AI27e`; none: every arrival holds its `Use`).
+    use_arrived: Option<&'a dyn Fn(ActorKey, PlacementId, DirectiveSource) -> bool>,
+    /// A link's state as one actor sees it (`MA8g2`; none: `door_state` for everyone).
+    actor_door: Option<&'a dyn Fn(ActorKey, LinkId) -> DoorState>,
     cache: RefCell<Vec<Cached>>,
 }
 
@@ -148,26 +156,56 @@ impl<'a> WorldGraphEnv<'a> {
         placement: &'a dyn Fn(PlacementId) -> Option<Location>,
         body: &'a dyn Fn(ActorKey) -> Option<Location>,
     ) -> Self {
-        Self { graph, door_state, traverse, walk_speed, placement, body, cache: RefCell::new(Vec::new()) }
+        Self { graph, door_state, traverse, walk_speed, placement, body, use_arrived: None, actor_door: None, cache: RefCell::new(Vec::new()) }
     }
 
-    /// The segments of the route `from -> to` at `speed`, routed once per tick, given to `f`.
-    fn with_segments<R>(&self, from: &Location, to: &Location, speed: f32, f: impl FnOnce(Option<&[Segment]>) -> R) -> R {
+    /// With `hook` answering [`LogicalEnv::use_arrived`] (`AI27e`: the lamp round,
+    /// [`crate::lamp_round::TierZeroRelights::arrived`]).
+    #[must_use]
+    pub fn with_use_arrived(mut self, hook: &'a dyn Fn(ActorKey, PlacementId, DirectiveSource) -> bool) -> Self {
+        self.use_arrived = Some(hook);
+        self
+    }
+
+    /// With `hook` giving a link's state as one actor sees it (`MA8g2`: a locked door its owner,
+    /// faction or key holder opens reads `Closed` for that actor, `DoorOpeners::state_for`), in
+    /// place of `door_state` for routes and the points along them.
+    #[must_use]
+    pub fn with_actor_doors(mut self, hook: &'a dyn Fn(ActorKey, LinkId) -> DoorState) -> Self {
+        self.actor_door = Some(hook);
+        self
+    }
+
+    /// The segments of `actor`'s route `from -> to` at `speed`, routed once per tick, given to `f`.
+    fn with_segments<R>(
+        &self,
+        actor: ActorKey,
+        from: &Location,
+        to: &Location,
+        speed: f32,
+        f: impl FnOnce(Option<&[Segment]>) -> R,
+    ) -> R {
         let mut cache = self.cache.borrow_mut();
-        let i = if let Some(i) = cache.iter().position(|(a, b, s, _)| a == from && b == to && s.to_bits() == speed.to_bits()) {
+        let hit = cache.iter().position(|(k, a, b, s, _)| *k == actor && a == from && b == to && s.to_bits() == speed.to_bits());
+        let i = if let Some(i) = hit {
             i
         } else {
-            cache.push((from.clone(), to.clone(), speed, self.segments(from, to, speed)));
+            cache.push((actor, from.clone(), to.clone(), speed, self.segments(actor, from, to, speed)));
             cache.len() - 1
         };
-        f(cache[i].3.as_deref())
+        f(cache[i].4.as_deref())
     }
 
-    fn segments(&self, from: &Location, to: &Location, speed: f32) -> Option<Vec<Segment>> {
+    fn segments(&self, actor: ActorKey, from: &Location, to: &Location, speed: f32) -> Option<Vec<Segment>> {
         let graph = self.graph?;
         let unlock = |_: LinkId| false;
         let rules = RouteRules { speed_mps: f64::from(speed), traverse: self.traverse, unlock: &unlock };
-        let route = graph.route(from, to, self.door_state, &rules)?;
+        let actor_door = self.actor_door.map(|f| move |id: LinkId| f(actor, id));
+        let door: &dyn Fn(LinkId) -> DoorState = match &actor_door {
+            Some(f) => f,
+            None => self.door_state,
+        };
+        let route = graph.route(from, to, door, &rules)?;
         let walk = |a: &Location, b: &Location| Segment { from: a.clone(), to: b.clone(), len_m: a.pos.delta(b.pos).length() };
         let mut out = Vec::with_capacity(route.legs.len() * 2 + 1);
         let mut at = from;
@@ -203,13 +241,13 @@ impl LogicalEnv for WorldGraphEnv<'_> {
     #[expect(clippy::cast_possible_truncation, reason = "route lengths are well inside f32")]
     fn route(&self, actor: ActorKey, from: &Location, to: &Location) -> Option<RouteRef> {
         let speed = (self.walk_speed)(actor).filter(|s| *s > 0.0 && s.is_finite())?;
-        let length_m = self.with_segments(from, to, speed, |segs| segs.map(|s| s.iter().map(|s| s.len_m).sum::<f64>()))?;
+        let length_m = self.with_segments(actor, from, to, speed, |segs| segs.map(|s| s.iter().map(|s| s.len_m).sum::<f64>()))?;
         Some(RouteRef { from: from.clone(), to: to.clone(), length_m: length_m as f32, speed_mps: speed })
     }
 
-    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
+    fn point_on(&self, actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location {
         let progress = f64::from(progress_m.clamp(0.0, route.length_m.max(0.0)));
-        let found = self.with_segments(&route.from, &route.to, route.speed_mps, |segs| segs.and_then(|s| along(s, progress)));
+        let found = self.with_segments(actor, &route.from, &route.to, route.speed_mps, |segs| segs.and_then(|s| along(s, progress)));
         found.unwrap_or_else(|| {
             if route.from.worldspace == route.to.worldspace && route.length_m > 0.0 {
                 lerp(&route.from, &route.to, progress / f64::from(route.length_m))
@@ -225,8 +263,41 @@ impl LogicalEnv for WorldGraphEnv<'_> {
         (self.placement)(id)
     }
 
+    fn use_arrived(&self, actor: ActorKey, id: PlacementId, source: DirectiveSource) -> bool {
+        self.use_arrived.is_some_and(|f| f(actor, id, source))
+    }
+
     fn actor_position(&self, actor: ActorKey, _at: GameInstant) -> Option<Location> {
         (self.body)(actor)
+    }
+}
+
+/// The locks each tier-0 actor opens (`MA8g2`): its body's [`Opener`], read once a tick the first
+/// time a locked door it might open asks, so [`WorldGraphEnv::with_actor_doors`] routes an owner
+/// through its own door as tiers 1-2 do. An actor without a body, or whose body is no NPC record,
+/// opens nothing.
+struct TierZeroOpeners<'a, 'w> {
+    world: &'a Tier0World<'w>,
+    character: &'a dyn Fn(ActorKey) -> Option<&'a Character>,
+    seen: RefCell<Vec<(ActorKey, Option<Opener>)>>,
+}
+
+impl<'a, 'w> TierZeroOpeners<'a, 'w> {
+    fn new(world: &'a Tier0World<'w>, character: &'a dyn Fn(ActorKey) -> Option<&'a Character>) -> Self {
+        Self { world, character, seen: RefCell::new(Vec::new()) }
+    }
+
+    /// Link `id`'s state as `actor` sees it.
+    fn door(&self, actor: ActorKey, id: LinkId) -> DoorState {
+        self.world.door_for(id, || {
+            if let Some((_, o)) = self.seen.borrow().iter().find(|(k, _)| *k == actor) {
+                return o.clone();
+            }
+            let db = self.world.content.as_ref().map(|c| &c.db);
+            let o = db.zip((self.character)(actor)).and_then(|(db, ch)| Opener::of(db, ch));
+            self.seen.borrow_mut().push((actor, o.clone()));
+            o
+        })
     }
 }
 
@@ -437,6 +508,8 @@ pub fn add(app: &mut App) {
         .init_resource::<crate::bodiless::BodilessSpawns>()
         .init_resource::<sf_ai_bevy::AiBodilessStats>()
         .init_resource::<PromoteDoorSettings>();
+    crate::ambient::add(app);
+    crate::lamp_round::add(app);
     let _door = app.add_tunable(&PROMOTE_DOOR_RADIUS_M).bind_resource(|s: &mut PromoteDoorSettings, v| s.radius_m = v);
     app.add_systems(
             FixedUpdate,
@@ -453,6 +526,11 @@ pub fn add(app: &mut App) {
                     .chain()
                     .in_set(AiLogicalSystems::Step),
                 promote_tier0.in_set(AiLogicalSystems::Promote),
+                // AI11e: window edges of tiers 1-2, served by the drive in the same tick.
+                crate::schedule_edges::apply_edges
+                    .in_set(sf_ai_bevy::AiScheduleSystems::Edges)
+                    .before(crate::script_ai::apply_script_pushes)
+                    .before(crate::directive_drive::drive_directives),
             )
                 .run_if(resource_exists::<GameClock>),
         );
@@ -460,10 +538,14 @@ pub fn add(app: &mut App) {
 
 /// The world the tier-0 env reads: the graph, the doors, the traverse tunables, the transitions.
 #[derive(SystemParam)]
-pub struct Tier0World<'w> {
+pub(crate) struct Tier0World<'w> {
     clock: Res<'w, GameClock>,
     graph: Option<Res<'w, NavWorldGraph>>,
     doors: Option<Res<'w, NavDoorStates>>,
+    /// `MA8g2`: the locked links their owners and key holders pass.
+    openers: Option<Res<'w, DoorOpeners>>,
+    /// The record db an actor's [`Opener`] is read from.
+    content: Option<Res<'w, WalkerContent>>,
     tunables: Option<Res<'w, sf_tunables_bevy::Tunables>>,
     transitions: Res<'w, Tier0Transitions>,
 }
@@ -487,24 +569,35 @@ impl Tier0World<'_> {
         self.doors.as_ref().map_or(DoorState::Closed, |d| d.state(id))
     }
 
+    /// The state of link `id` for the actor `opener` gives (`MA8g2`, as `GoToLinks::door` reads it at
+    /// tiers 1-2): a lock it opens reads `Closed` ([`DoorOpeners::state_for`]). `opener` is asked only
+    /// for a locked link someone opens.
+    fn door_for(&self, id: LinkId, opener: impl FnOnce() -> Option<Opener>) -> DoorState {
+        let state = self.door(id);
+        match &self.openers {
+            Some(o) if state == DoorState::Locked && o.0.contains_key(&id) => o.state_for(id, state, opener().as_ref()),
+            _ => state,
+        }
+    }
+
     pub(crate) fn time_scale(&self) -> f64 {
         f64::from(self.clock.time_scale)
     }
 }
 
 /// The walk speed a `GoTo` uses (`drive_directives`): the reaction's, the wander's, the corridor's.
-fn walk_speed_of(reaction: Option<&Reaction>, walker: Option<&Walker>, nav: Option<&NavCorridor>) -> Option<f32> {
+pub(crate) fn walk_speed_of(reaction: Option<&Reaction>, walker: Option<&Walker>, nav: Option<&NavCorridor>) -> Option<f32> {
     reaction.and_then(|r| r.walk_speed).or_else(|| walker.map(|w| w.driver.walk_speed)).or_else(|| nav.map(|n| n.follower.speed))
 }
 
 /// Every body's key, sorted, for the envs' lookups (built only on ticks with a stored state).
-fn key_index(keys: impl Iterator<Item = (ActorKey, Entity)>) -> Vec<(ActorKey, Entity)> {
+pub(crate) fn key_index(keys: impl Iterator<Item = (ActorKey, Entity)>) -> Vec<(ActorKey, Entity)> {
     let mut index: Vec<_> = keys.collect();
     index.sort_unstable();
     index
 }
 
-fn find(index: &[(ActorKey, Entity)], key: ActorKey) -> Option<Entity> {
+pub(crate) fn find(index: &[(ActorKey, Entity)], key: ActorKey) -> Option<Entity> {
     index.binary_search_by_key(&key, |p| p.0).ok().map(|i| index[i].1)
 }
 
@@ -579,30 +672,65 @@ fn step_tier0(
     grids: Option<Res<Pathgrids>>,
     player: (Query<&ActionBody, With<PlayerBody>>, Option<Res<ActiveWorldspace>>),
     bodies: Query<(Entity, &AiActor, &Mover, &ActorSpace, Option<&Reaction>, Option<&Walker>, Option<&NavCorridor>)>,
+    characters: Query<&Character>,
+    shelters: (Option<Res<crate::ambient::AmbientShelters>>, Option<Res<crate::ambient::ShelterSettings>>),
+    lamps: (
+        Option<Res<sf_interaction_bevy::Lights>>,
+        Option<Res<sf_interaction_bevy::InteractionSettings>>,
+        Option<ResMut<Messages<sf_interaction_bevy::ActivateCommand>>>,
+        Option<ResMut<crate::lamp_round::LampRoundStats>>,
+    ),
 ) {
     let skip = skips.as_deref_mut().and_then(AiTimeSkips::take);
     if t0.store().is_empty() {
         return;
     }
+    let (lights, interact, mut activate, mut lamp_stats) = lamps;
+    let mut no_stats = crate::lamp_round::LampRoundStats::default();
+    let lamp_stats = lamp_stats.as_deref_mut().unwrap_or(&mut no_stats);
+    // AI27e: the lamp round at tier 0 (placements and the arrival hook, `crate::lamp_round`).
+    let game_lamps = crate::lamp_round::GameLamps::new(lights.as_deref(), player.1.as_deref());
+    let relights = crate::lamp_round::TierZeroRelights::default();
+    let lamp_at = |id: PlacementId| game_lamps.lamp_at(id);
+    let arrived = |a: ActorKey, id: PlacementId, source: DirectiveSource| relights.arrived(&game_lamps, a, id, source);
     let index = key_index(bodies.iter().map(|(e, a, ..)| (a.0, e)));
     let lookup = |k: ActorKey| find(&index, k).and_then(|e| bodies.get(e).ok());
     let speed = |k: ActorKey| lookup(k).and_then(|(_, _, _, _, r, w, n)| walk_speed_of(r, w, n));
     let body = |k: ActorKey| lookup(k).map(|(_, _, m, s, ..)| Location::new(s.0.clone(), m.loco.position));
     let door = |id: LinkId| world.door(id);
-    let nowhere = |_: PlacementId| None;
-    let env = WorldGraphEnv::new(world.graph.as_deref().map(|g| &g.0), &door, world.traverse(), &speed, &nowhere, &body);
+    let character = |k: ActorKey| find(&index, k).and_then(|e| characters.get(e).ok());
+    let openers = TierZeroOpeners::new(&world, &character);
+    let actor_door = |k: ActorKey, id: LinkId| openers.door(k, id);
+    let env = WorldGraphEnv::new(world.graph.as_deref().map(|g| &g.0), &door, world.traverse(), &speed, &lamp_at, &body)
+        .with_use_arrived(&arrived)
+        .with_actor_doors(&actor_door);
     let policy = Renewing::default();
     let ctx = LogicalCtx { env: &env, transitions: &world.transitions.0, policy: &policy, time_scale: world.time_scale() };
+    // AI27d2a: the free-time edges at tier 0 (no rays: `TierZeroShelter` inside `step_ambient`).
+    let shelter = crate::ambient::GameShelter {
+        shelters: shelters.0.as_deref(),
+        graph: world.graph(),
+        door: &door,
+        traverse: world.traverse(),
+        speed: &speed,
+        settings: shelters.1.as_deref().copied().unwrap_or_default(),
+        cover: None,
+    };
+    let seams = sf_ai_bevy::AmbientSeams { shelter: &shelter, lamps: &game_lamps };
     let mut events = std::mem::take(&mut tick.events);
+    crate::lamp_round::finish_unwalkable(&mut t0, world.clock.now, &policy, lamp_stats, &mut events);
     if let Some((from, _)) = skip {
         let rules = skip_rules(t0.store(), grids.as_deref(), &player, bodies.iter().map(|(_, a, m, s, ..)| (a.0, m, s)));
-        t0.fast_forward((from, world.clock.now), &ctx, &rules, &mut events);
+        t0.fast_forward_ambient((from, world.clock.now), &ctx, seams, &rules, &mut events);
         tick.dark = true;
     } else {
-        t0.step(world.clock.now, &ctx, &mut events);
+        t0.step_ambient(world.clock.now, &ctx, seams, &mut events);
     }
     tick.events = events;
     tick.renewed = policy.take();
+    if let Some(out) = activate.as_deref_mut() {
+        relights.send(interact.as_deref(), out, lamp_stats);
+    }
 }
 
 /// The fast-forward's rules over this tick's world: the pathgrids, who stands where (every stored
@@ -648,21 +776,32 @@ fn after_step(
     for e in &tick.events {
         debug!("directive {:?} of actor {:?} ended ({:?}) at tier 0", e.id, e.actor, e.end);
     }
-    if tick.renewed.is_empty() {
+    follow_renewed(&tick.renewed, &tick.events, &directives, &mut actors);
+}
+
+/// Moves each repeat's extras and home onto its new id: `renewed` are a [`Renewing`]'s pairs
+/// over several stacks, `events` the same edits' ends (also the schedule edges, `AI11e`).
+pub(crate) fn follow_renewed(
+    renewed: &[(DirectiveId, DirectiveId)],
+    events: &[DirectiveDone],
+    directives: &AiDirectives,
+    actors: &mut Query<(&AiActor, Option<&mut DirectiveDrive>, Option<&mut AiPackageExtras>)>,
+) {
+    if renewed.is_empty() {
         return;
     }
     // Each repeat ended on one actor's stack this tick (its end event, in the same order): the
     // first such actor whose stack now holds the new id.
     let mut from = 0;
-    for &(old, new) in &tick.renewed {
-        let hit = tick.events[from..].iter().position(|e| {
+    for &(old, new) in renewed {
+        let hit = events[from..].iter().position(|e| {
             e.id == old && directives.get(e.actor).is_some_and(|s| s.get(new).is_some() && s.get(old).is_none())
         });
         let Some(i) = hit else { continue };
-        let actor = tick.events[from + i].actor;
+        let actor = events[from + i].actor;
         from += i + 1;
         let Some(stack) = directives.get(actor) else { continue };
-        for (a, drive, extras) in &mut actors {
+        for (a, drive, extras) in actors.iter_mut() {
             if a.0 != actor {
                 continue;
             }
@@ -690,6 +829,7 @@ fn promote_tier0(
         (Entity, &AiActor, &mut Mover, &ActorSpace, Has<AiLogicalBody>, Has<Dormant>),
         (Option<&Reaction>, Option<&mut Walker>, Option<&mut NavCorridor>, Option<&mut Avoider>, Option<&mut DirectiveDrive>),
     )>,
+    characters: Query<&Character>,
 ) {
     let mut queued = 0;
     tick.placements.clear();
@@ -717,7 +857,10 @@ fn promote_tier0(
             let door = |id: LinkId| world.door(id);
             let nowhere = |_: PlacementId| None;
             let graph = world.graph.as_deref().map(|g| &g.0);
-            let env = WorldGraphEnv::new(graph, &door, world.traverse(), &speed, &nowhere, &body);
+            let character = |k: ActorKey| find(&index, k).and_then(|e| characters.get(e).ok());
+            let openers = TierZeroOpeners::new(&world, &character);
+            let actor_door = |k: ActorKey, id: LinkId| openers.door(k, id);
+            let env = WorldGraphEnv::new(graph, &door, world.traverse(), &speed, &nowhere, &body).with_actor_doors(&actor_door);
             let (viewers, settings, active, doors) = &views;
             // Dark (the tick after a skip): no views, so every body is placed where its state stands.
             let snapshot = if dark { Vec::new() } else { view_snapshot(viewers.iter(), active.as_ref().and_then(|a| a.0.as_ref())) };

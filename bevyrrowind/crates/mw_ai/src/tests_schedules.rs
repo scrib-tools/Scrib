@@ -1,0 +1,290 @@
+//! `MA8b`: who gets which schedule, and where its anchors land (`schedules.rs`).
+
+use std::collections::BTreeMap;
+
+use sf_ai::{ActorKey, DayMinute, PlaceRef, ScheduleDef, ScheduleRules, WindowAct, WindowDef};
+use sf_calendar::{Calendar, CalendarView};
+use sf_records::{RecordDb, RecordId, SourceId};
+use sf_world::Location;
+use tes3::esp::{
+    AiPackage, AiWanderPackage, Cell, CellData, CellFlags, DialogueInfo, Npc, NpcFlags, Reference, Script, ServiceFlags,
+    Static,
+};
+
+use crate::ambient::NoShelter;
+use crate::schedules::{
+    ANCHOR_BED, ANCHOR_POST, MorrowindSchedules, PatternReport, ScheduleIndex, ScheduleRule, ScheduleVeto, Who,
+    addressed_in, register_schedule_kinds, town_of,
+};
+
+const FILE: &str = "Fixture.esm";
+/// Wander distance, units (7.3 m): under the commoner's 32 m cap.
+const WANDER_UNITS: u16 = 512;
+
+fn window(from: u32, to: u32, anchor: &str, act: WindowAct) -> WindowDef {
+    WindowDef { days: None, from: DayMinute::hm(from, 0), to: DayMinute::hm(to, 0), place: PlaceRef::Anchor(anchor.into()), act }
+}
+
+fn pattern(post_from: u32, post_to: u32, cap_m: f32) -> ScheduleDef {
+    ScheduleDef {
+        windows: vec![
+            window(post_from, post_to, ANCHOR_POST, WindowAct::Stay { radius_m: cap_m }),
+            window(post_to, post_from, ANCHOR_BED, WindowAct::Use { radius_m: 3.0, tags: vec!["bed.lie".into()] }),
+        ],
+    }
+}
+
+fn npc(id: &str, class: &str, services: ServiceFlags, wander: u16) -> Npc {
+    let mut n = Npc {
+        id: id.into(),
+        class: class.into(),
+        ai_packages: vec![AiPackage::Wander(AiWanderPackage { distance: wander, ..AiWanderPackage::default() })],
+        ..Npc::default()
+    };
+    n.ai_data.services = services;
+    n
+}
+
+fn reference(refr_index: u32, id: &str, owner: Option<&str>, at: [f32; 3]) -> Reference {
+    Reference { refr_index, id: id.into(), owner: owner.map(Into::into), translation: at, ..Reference::default() }
+}
+
+struct Fixture {
+    db: RecordDb,
+    src: SourceId,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let mut db = RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        register_schedule_kinds(&mut db).unwrap();
+        let src = db.add_source(FILE, &[]);
+        let mut f = Self { db, src };
+        f.define("mw.shop", pattern(8, 20, 16.0));
+        f.define("mw.tavern", pattern(10, 2, 16.0));
+        f.define("mw.commoner", pattern(7, 21, 32.0));
+        f.define("mw.tavern", ScheduleRule { schedule: RecordId::new("mw.tavern"), who: Who::Class("Publican".into()), order: 10 });
+        f.define("mw.shop", ScheduleRule { schedule: RecordId::new("mw.shop"), who: Who::Serves, order: 20 });
+        f.define("mw.commoner", ScheduleRule { schedule: RecordId::new("mw.commoner"), who: Who::Wanderer, order: 30 });
+        f.define("furn_de_bed_01", Static { id: "furn_de_bed_01".into(), mesh: "f\\furn_de_bed_01.nif".into(), ..Static::default() });
+        f.define("furn_de_table_01", Static { id: "furn_de_table_01".into(), mesh: "f\\furn_de_table_01.nif".into(), ..Static::default() });
+        f
+    }
+
+    fn define<T: Send + Sync + 'static>(&mut self, id: &str, value: T) {
+        self.db.define(self.src, RecordId::new(id), value).unwrap();
+    }
+
+    fn npcs(&mut self, npcs: Vec<Npc>) {
+        for n in npcs {
+            let id = n.id.clone();
+            self.define(&id, n);
+        }
+    }
+
+    fn cell(&mut self, name: &str, interior: bool, refs: Vec<Reference>) {
+        let flags = if interior { CellFlags::IS_INTERIOR } else { CellFlags::empty() };
+        let src = self.src.0;
+        let references = refs.into_iter().map(|r| ((src, r.refr_index), r)).collect();
+        let cell = Cell { name: name.into(), data: CellData { flags, grid: (0, 0) }, references, ..Cell::default() };
+        self.define(&format!("cell:{name}"), cell);
+    }
+}
+
+fn key(refr_index: u32) -> ActorKey {
+    ActorKey(mw_world::ids::placement_id(FILE, refr_index).0)
+}
+
+fn at(cell: &str, interior: bool, p: [f32; 3]) -> Location {
+    let worldspace = if interior { mw_world::ids::interior(cell) } else { mw_world::ids::exterior() };
+    Location::new(worldspace, mw_world::convert::world_pos(p))
+}
+
+/// (schedule id, post place, post radius m, bed place).
+fn shape(rules: &MorrowindSchedules, actor: ActorKey) -> Option<(String, Location, f32, Location)> {
+    let s = rules.schedule_of(actor)?;
+    assert_eq!(s.windows.len(), 2);
+    let (post, bed) = (&s.windows[0], &s.windows[1]);
+    assert_eq!(bed.act, WindowAct::Use { radius_m: 3.0, tags: vec!["bed.lie".into()] });
+    Some((s.id.to_string(), post.place.clone(), post.act.radius_m(), bed.place.clone()))
+}
+
+#[test]
+#[expect(clippy::too_many_lines, reason = "one fixture town and its exact answers")]
+fn rules_pick_in_order_and_anchor_on_the_post_and_an_owned_bed() {
+    let mut f = Fixture::new();
+    let barter = ServiceFlags::BARTERS_WEAPONS;
+    let none = ServiceFlags::empty();
+    f.npcs(vec![
+        npc("commoner", "Commoner", none, WANDER_UNITS),
+        npc("trader", "Trader", barter, 0),
+        npc("publican", "Publican", barter, 0),
+        npc("streetseller", "Pawnbroker", barter, WANDER_UNITS),
+        npc("homeless", "Trader", barter, 0),
+        npc("stranger", "Trader", barter, 0),
+        npc("indoor", "Commoner", none, WANDER_UNITS),
+        npc("guard", "Guard", none, WANDER_UNITS),
+        Npc { npc_flags: NpcFlags::ESSENTIAL, ..npc("essential", "Commoner", none, WANDER_UNITS) },
+        Npc { script: "questscript".into(), ..npc("scripted", "Trader", barter, 0) },
+        Npc { script: "NoLore".into(), ..npc("lorefree", "Commoner", none, WANDER_UNITS) },
+        npc("moved", "Commoner", none, WANDER_UNITS),
+        npc("talker", "Commoner", none, WANDER_UNITS),
+    ]);
+    // Another NPC's quest script sends `moved` away; `talker` says something only in Balmora.
+    f.define("questscript", Script { id: "questscript".into(), text: "begin questscript\n\"Moved\"->AITravel 1 2 3\nend".into(), ..Script::default() });
+    let info = DialogueInfo { id: "1".into(), speaker_id: "Talker".into(), speaker_cell: "Balmora".into(), ..DialogueInfo::default() };
+    f.define("topic|1", info);
+    // A response filtered on its cell but spoken by anyone bars nobody.
+    f.define("topic|2", DialogueInfo { id: "2".into(), speaker_cell: "Balmora".into(), ..DialogueInfo::default() });
+    let p = |x: f32| [x, 0.0, 0.0];
+    f.cell("Balmora", false, vec![
+        reference(1, "commoner", None, p(100.0)),
+        reference(2, "streetseller", None, p(200.0)),
+        reference(3, "guard", None, p(300.0)),
+        reference(4, "essential", None, p(400.0)),
+        reference(5, "lorefree", None, p(500.0)),
+        reference(7, "moved", None, p(700.0)),
+        reference(8, "talker", None, p(800.0)),
+        // A deleted placement is nobody.
+        Reference { deleted: Some(true), ..reference(6, "commoner", None, p(600.0)) },
+    ]);
+    f.cell("Balmora, Trader", true, vec![
+        reference(10, "trader", None, p(10.0)),
+        // Two owned beds in the shop: the lowest placement id wins.
+        reference(11, "furn_de_bed_01", Some("trader"), p(11.0)),
+        reference(12, "furn_de_bed_01", Some("Trader"), p(12.0)),
+        // Owned furniture that is not a bed, and an unowned bed.
+        reference(13, "furn_de_table_01", Some("homeless"), p(13.0)),
+        reference(14, "furn_de_bed_01", None, p(14.0)),
+        reference(15, "homeless", None, p(15.0)),
+        reference(16, "scripted", None, p(16.0)),
+    ]);
+    f.cell("Balmora, Inn", true, vec![reference(20, "publican", None, p(20.0)), reference(21, "indoor", None, p(21.0))]);
+    f.cell("Balmora, Commoner House", true, vec![
+        reference(30, "furn_de_bed_01", Some("commoner"), p(30.0)),
+        reference(31, "furn_de_bed_01", Some("publican"), p(31.0)),
+        reference(32, "furn_de_bed_01", Some("streetseller"), p(32.0)),
+        reference(33, "furn_de_bed_01", Some("indoor"), p(33.0)),
+        reference(34, "furn_de_bed_01", Some("lorefree"), p(34.0)),
+        // A deleted bed is no bed.
+        Reference { deleted: Some(true), ..reference(35, "furn_de_bed_01", Some("homeless"), p(35.0)) },
+    ]);
+    // The stranger's only bed is in another town.
+    f.cell("Caldera, House", true, vec![reference(40, "furn_de_bed_01", Some("stranger"), p(40.0))]);
+    f.cell("Balmora, Stranger's Room", true, vec![reference(41, "stranger", None, p(41.0))]);
+
+    let cal = CalendarView::new(&Calendar::default()).unwrap();
+    let rules = MorrowindSchedules::new(ScheduleIndex::build(&f.db, &cal));
+    let index = &rules.index;
+    assert!(index.bad_rules.is_empty(), "{:?}", index.bad_rules);
+    let wander_m = mw_world::convert::meters(f32::from(WANDER_UNITS));
+    let ext = |x| at("Balmora", false, p(x));
+    let house = |x| at("Balmora, Commoner House", true, p(x));
+    let shop = |x| at("Balmora, Trader", true, p(x));
+
+    let commoner = shape(&rules, key(1)).unwrap();
+    assert_eq!(commoner, ("mw.commoner".into(), ext(100.0), wander_m, house(30.0)), "the record's wander, under the cap");
+    // A wandering trader serves first.
+    assert_eq!(shape(&rules, key(2)).unwrap(), ("mw.shop".into(), ext(200.0), wander_m, house(32.0)));
+    // `NoLore` only flags dialogue.
+    assert_eq!(shape(&rules, key(5)).unwrap(), ("mw.commoner".into(), ext(500.0), wander_m, house(34.0)));
+    let lowest_x = if mw_world::ids::placement_id(FILE, 11) < mw_world::ids::placement_id(FILE, 12) { 11.0 } else { 12.0 };
+    assert_eq!(
+        shape(&rules, key(10)).unwrap(),
+        ("mw.shop".into(), shop(10.0), 0.0, shop(lowest_x)),
+        "no wander: stands at its post; the lowest owned bed"
+    );
+    // The publican serves too, but its rule comes first.
+    let inn = at("Balmora, Inn", true, p(20.0));
+    assert_eq!(shape(&rules, key(20)).unwrap(), ("mw.tavern".into(), inn, 0.0, house(31.0)));
+
+    // No owned bed, a bed in another town, a wanderer indoors (no rule picks it): vanilla.
+    for (refr, why) in [(15, "no bed"), (41, "bed in Caldera"), (21, "indoor wanderer")] {
+        assert!(rules.schedule_of(key(refr)).is_none(), "{why}");
+    }
+    for refr in [3, 4, 6, 16] {
+        assert!(rules.schedule_of(key(refr)).is_none(), "vetoed or deleted: {refr}");
+    }
+    for refr in [7, 8] {
+        assert!(rules.schedule_of(key(refr)).is_none(), "moved by a script or talks by its cell: {refr}");
+    }
+    assert_eq!(index.schedules.len(), 5);
+    // The indoor wanderer was picked by no rule: in no line.
+    let report = |resolved, vetoed: &[(ScheduleVeto, usize)], no_bed| PatternReport {
+        resolved,
+        vetoed: vetoed.iter().copied().collect(),
+        no_bed,
+    };
+    let want = BTreeMap::from([
+        (
+            RecordId::new("mw.commoner"),
+            report(
+                2,
+                &[
+                    (ScheduleVeto::Quest(NoShelter::Essential), 1),
+                    (ScheduleVeto::Quest(NoShelter::Guard), 1),
+                    (ScheduleVeto::AddressedByScript, 1),
+                    (ScheduleVeto::CellDialogue, 1),
+                ],
+                0,
+            ),
+        ),
+        (RecordId::new("mw.shop"), report(2, &[(ScheduleVeto::Quest(NoShelter::Scripted), 1)], 2)),
+        (RecordId::new("mw.tavern"), report(1, &[], 0)),
+    ]);
+    assert_eq!(index.report, want);
+    assert_eq!(index.report_lines()[0], "mw.commoner: 2 resolved, 0 no bed, vetoed 4 (Quest(Essential) 1, Quest(Guard) 1, AddressedByScript 1, CellDialogue 1)");
+}
+
+#[test]
+fn scripts_address_npcs_by_position_functions_and_get_distance() {
+    let cases: &[(&str, &[&str])] = &[
+        ("\"Fargoth\"->PositionCell 0 0 0 0 \"Seyda Neen\"", &["fargoth"]),
+        ("fargoth->aitravel 1 2 3", &["fargoth"]),
+        ("if ( \"hrisskar flat-foot\"->AIFollow player 0 0 0 0 )", &["hrisskar flat-foot"]),
+        ("Vodunius -> Position 1 2 3 4", &["vodunius"]),
+        ("a->SetPos x 10", &["a"]),
+        ("a->MoveWorld x 10", &["a"]),
+        ("a->AIEscort player 0 1 2 3", &["a"]),
+        ("a->AIEscortCell player \"x\" 0 1 2 3", &["a"]),
+        ("a->AIFollowCell player \"x\" 0 1 2 3", &["a"]),
+        // The distance test names its argument, with or without a caller.
+        ("if ( player->GetDistance \"Jiub\" < 200 )", &["jiub"]),
+        ("if ( GetDistance, caius < 200 )", &["caius"]),
+        // Neither moves the actor nor measures its distance.
+        ("fargoth->AddItem gold_001 10", &[]),
+        ("fargoth->GetDistanceX", &[]),
+        ("fargoth->PositionX", &[]),
+        ("fargoth->Disable", &[]),
+        // Comments drop, a `;` inside quotes does not start one.
+        ("; fargoth->PositionCell 0 0 0 0 \"x\"", &[]),
+        ("messagebox \"a; b\" ; fargoth->Position 1 2 3 4", &[]),
+        ("\"a;b\"->Position 1 2 3 4", &["a;b"]),
+    ];
+    for (text, want) in cases {
+        assert_eq!(addressed_in(text), *want, "{text}");
+    }
+    // Several lines, every hit in order.
+    assert_eq!(addressed_in("begin x\nfoo->Position 1 2 3 4\nbar->AITravel 1 2 3\nend"), ["foo", "bar"]);
+}
+
+#[test]
+fn a_rule_without_its_schedule_is_left_out_and_towns_come_from_cell_names() {
+    let mut f = Fixture::new();
+    f.define("mw.ghost", ScheduleRule { schedule: RecordId::new("mw.missing"), who: Who::Serves, order: 0 });
+    let cal = CalendarView::new(&Calendar::default()).unwrap();
+    let index = ScheduleIndex::build(&f.db, &cal);
+    assert_eq!(index.bad_rules.len(), 1);
+    assert_eq!(index.bad_rules[0].0, RecordId::new("mw.ghost"));
+
+    let cell = |name: &str, interior: bool| Cell {
+        name: name.into(),
+        data: CellData { flags: if interior { CellFlags::IS_INTERIOR } else { CellFlags::empty() }, grid: (0, 0) },
+        ..Cell::default()
+    };
+    assert_eq!(town_of(&cell("Balmora, Council Club", true)), "Balmora");
+    assert_eq!(town_of(&cell("Balmora", false)), "Balmora");
+    assert_eq!(town_of(&cell("", false)), "");
+    assert_eq!(town_of(&cell("Vivec, Foreign Quarter, Lower Waistworks", true)), "Vivec");
+}

@@ -1,5 +1,7 @@
 //! Morrowind NPC AI adapter on `sf_ai` (`docs/specs/ai-adapter.md`), Bevy-free.
 //!
+//! - [`ambient`]: free time (`AI27d`): who shelters from storms, public interiors, and
+//!   [`MorrowindAmbientRules`].
 //! - [`fast_forward`]: `OpenMW`'s wander fast-forward (`MA7a`): [`allowed_positions`] and
 //!   [`MorrowindFastForward`], where a wanderer stands after a skipped span.
 //! - [`nav`]: door approach points (`MA21`), shared by the game and the route bake.
@@ -15,16 +17,21 @@
 //! - [`settings`]: AI settings considerations: the Fight / aggression rating (`MA4d`) and the Flee
 //!   rating and flee decision (`MA4f`), the greeting state machine (`MA4c1`).
 
+pub mod ambient;
 pub mod fast_forward;
+pub mod lamp_rounds;
 pub mod methods;
 pub mod nav;
 pub mod packages;
 pub mod pathgrid;
 pub mod policy;
+pub mod schedules;
 pub mod settings;
 pub mod wander;
 
+pub use ambient::{AmbientIndex, MorrowindAmbientRules, NoShelter, is_public_occupant, quest_veto, shelter_veto};
 pub use fast_forward::{MorrowindFastForward, Occupancy, WaterOnly, allowed_positions};
+pub use lamp_rounds::{LampRounds, LampRoundsData, ResolvedRound, RoundSkip};
 pub use methods::{
     METHOD_WANDER_IDLE, METHOD_WANDER_STAND, METHOD_WANDER_WALK, STATE_HAS_IDLE,
     STATE_HAS_WALK_GOAL, STATE_IDLE_VARIANT, TASK_DO_IDLE, TASK_DO_WALK, TASK_WANDER,
@@ -33,6 +40,7 @@ pub use methods::{
 };
 pub use pathgrid::{CellKey, PathGraph, PathGridError, PathGrids};
 pub use policy::{MorrowindPolicy, Options, is_actual_package, options};
+pub use schedules::{MorrowindSchedules, ScheduleIndex};
 pub use wander::{
     Wander, WanderPlanner, WanderStep, gmst_float, roll_idle, roll_idle_with, walk_speed,
 };
@@ -40,10 +48,14 @@ pub use wander::{
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_ambient;
+#[cfg(test)]
 mod tests_fast_forward;
 #[cfg(test)]
 mod tests_packages;
 #[cfg(test)]
 mod tests_policy;
+#[cfg(test)]
+mod tests_schedules;
 #[cfg(test)]
 mod tests_settings;

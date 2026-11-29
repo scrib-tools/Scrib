@@ -32,6 +32,12 @@
 //!   over the span with its [`FastForwardRules`] ([`AiTierZero::fast_forward`], or the plain
 //!   [`fast_forward_logical`]) and promotes with the screen dark ([`AiTierZero::promote_dark`]:
 //!   every queued entry tried at once, the game passing no views).
+//! - **Schedules** (`AI11c`): with [`AiSchedules`] inserted, [`AiTierZero::step`] and
+//!   [`AiTierZero::fast_forward`] wrap the game's env in [`ScheduledEnv`], so window edges are
+//!   tier-0 events (`StoreEnv` wraps through it) and a skip pushes the same pairs as play.
+//! - **Free time** (`AI27c`): with [`AiAmbient`] inserted, [`AiTierZero::step_ambient`] and
+//!   [`AiTierZero::fast_forward_ambient`] wrap that env in [`sf_ai::AmbientEnv`] too (dusk, dawn
+//!   and leave minutes as tier-0 events); the weather's own edges come from `crate::ambient`.
 //!
 //! Host only (tiers are host-authoritative). The store is plain data: `sf/ai` v2 saves every
 //! state with its due instant ([`AiLogical::to_saved`], [`AiLogical::restore`], `MA22b`).
@@ -46,10 +52,11 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_time::{Fixed, Time};
 use sf_ai::{
-    ActivityRef, ActorKey, DirectiveDone, DirectiveStack, EnteredFrom, FastForwardRules, GameTime, LogicalCtx, LogicalEnv, LogicalState, Placement,
-    PromoteConfig, PromoteEnv, PromoteQueue, PromoteRequest, PromoteTick, Resolve, RouteRef, SavedLogical, StackPolicy, Tier,
+    ActivityRef, ActorKey, DirectiveDone, DirectiveSource, DirectiveStack, EnteredFrom, FastForwardRules, GameTime, LogicalCtx, LogicalEnv, LogicalState, Placement,
+    PromoteConfig, PromoteEnv, PromoteQueue, PromoteRequest, PromoteTick, Resolve, RouteRef, SavedLogical, ScheduleRules, ScheduledEnv, StackPolicy, Tier,
     Transition, TransitionInput, first_decide_after, resolve_promotion,
 };
+use sf_calendar::CalendarView;
 use sf_controller_bevy::ControllerSystems;
 use sf_ids::GameInstant;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Type, Unit, def};
@@ -57,6 +64,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{Location, PlacementId};
 
 use crate::alloc::{AiAllocSettings, AiAllocStats, AiAllocSystems, AiTier, AllocState};
+use crate::ambient::{AiAmbient, AiAmbientSettings, AmbientSeams, TierZeroShelter};
 use crate::sight::AiPerceptionSystems;
 use crate::{AiActor, AiDirectives};
 
@@ -238,7 +246,7 @@ impl AiLogical {
     /// state from this store (`env` only for actors not stored: bodies at tiers 1-2).
     pub fn position_at(&self, key: ActorKey, t: GameInstant, env: &dyn LogicalEnv, time_scale: f64) -> Option<Location> {
         let store_env = StoreEnv::new(env, &self.states, time_scale);
-        self.get(key).map(|s| s.position_at(t, &store_env, time_scale))
+        self.get(key).map(|s| s.position_at(key, t, &store_env, time_scale))
     }
 }
 
@@ -266,12 +274,16 @@ impl LogicalEnv for StoreEnv<'_> {
         self.inner.route(actor, from, to)
     }
 
-    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
-        self.inner.point_on(route, progress_m)
+    fn point_on(&self, actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location {
+        self.inner.point_on(actor, route, progress_m)
     }
 
     fn placement(&self, id: PlacementId) -> Option<Location> {
         self.inner.placement(id)
+    }
+
+    fn use_arrived(&self, actor: ActorKey, id: PlacementId, source: DirectiveSource) -> bool {
+        self.inner.use_arrived(actor, id, source)
     }
 
     fn actor_position(&self, actor: ActorKey, at: GameInstant) -> Option<Location> {
@@ -280,7 +292,7 @@ impl LogicalEnv for StoreEnv<'_> {
             && let Some(state) = self.states.get(&actor).and_then(|s| s.state.as_ref())
         {
             self.depth.set(depth + 1);
-            let p = state.position_at(at, self, self.time_scale);
+            let p = state.position_at(actor, at, self, self.time_scale);
             self.depth.set(depth);
             return Some(p);
         }
@@ -295,11 +307,12 @@ impl LogicalEnv for StoreEnv<'_> {
         &self,
         actor: ActorKey,
         at: GameTime,
+        pos: &Location,
         stack: &mut DirectiveStack,
         policy: &dyn StackPolicy,
         events: &mut Vec<DirectiveDone>,
     ) {
-        self.inner.on_window_edge(actor, at, stack, policy, events);
+        self.inner.on_window_edge(actor, at, pos, stack, policy, events);
     }
 }
 
@@ -434,7 +447,7 @@ fn on_body(
     world: &dyn PromoteEnv,
     body: Location,
 ) -> Option<Placement> {
-    let spot = state.position_at(now, env, time_scale);
+    let spot = state.position_at(actor, now, env, time_scale);
     let radius = f64::from(world.body_radius_m(actor));
     if spot.worldspace != body.worldspace || spot.pos.delta(body.pos).length() > radius {
         return None;
@@ -636,11 +649,42 @@ impl Plugin for AiLogicalPlugin {
                 (hold_logical.in_set(AiLogicalSystems::Hold), release_bodies.in_set(AiLogicalSystems::Cleanup)),
             );
         add_promote_tunables(app);
+        crate::schedule::add(app);
+        crate::ambient::add(app);
+    }
+}
+
+/// Which actor runs which schedule, and the calendar the rules were resolved against
+/// (ai-schedules.md "Tiers and fast-forward", `AI11c`). The game inserts it (its adapter's
+/// [`ScheduleRules`]); absent, nobody is scheduled. Replacing it is a rules change.
+#[derive(Resource)]
+pub struct AiSchedules {
+    rules: Box<dyn ScheduleRules>,
+    cal: CalendarView,
+}
+
+impl AiSchedules {
+    pub fn new(rules: impl ScheduleRules + 'static, cal: CalendarView) -> Self {
+        Self { rules: Box::new(rules), cal }
+    }
+
+    pub fn rules(&self) -> &dyn ScheduleRules {
+        self.rules.as_ref()
+    }
+
+    pub fn calendar(&self) -> &CalendarView {
+        &self.cal
+    }
+
+    /// `inner` with the schedule edges as tier-0 events ([`ScheduledEnv`]).
+    pub fn env<'a>(&'a self, inner: &'a dyn LogicalEnv) -> ScheduledEnv<'a> {
+        ScheduledEnv { inner, rules: self.rules.as_ref(), cal: &self.cal }
     }
 }
 
 /// What the game's Step and Promote systems take: the store, the stacks, the queue and its
-/// settings, and the stats they fill.
+/// settings, and the stats they fill. Step and fast-forward run through [`AiSchedules`] when it
+/// exists, so the game's env needs no schedule code.
 #[derive(SystemParam)]
 pub struct AiTierZero<'w> {
     store: ResMut<'w, AiLogical>,
@@ -650,6 +694,9 @@ pub struct AiTierZero<'w> {
     stats: ResMut<'w, AiLogicalStats>,
     alloc: Option<Res<'w, AiAllocStats>>,
     fixed: Option<Res<'w, Time<Fixed>>>,
+    schedules: Option<Res<'w, AiSchedules>>,
+    ambient: Option<Res<'w, AiAmbient>>,
+    ambient_settings: Option<Res<'w, AiAmbientSettings>>,
 }
 
 impl AiTierZero<'_> {
@@ -661,16 +708,74 @@ impl AiTierZero<'_> {
         &mut self.store
     }
 
-    /// [`step_logical`] over the store and [`AiDirectives`], counted into [`AiLogicalStats`].
+    /// The store and the stacks together: a host that edits tier-0 stacks outside the step
+    /// (`AI27e`: a lamp that left the index) finishes the directive, then wakes the actor.
+    pub fn parts_mut(&mut self) -> (&mut AiLogical, &mut AiDirectives) {
+        (&mut self.store, &mut self.directives)
+    }
+
+    /// [`step_logical`] over the store and [`AiDirectives`] (through [`AiSchedules`] when it
+    /// exists), counted into [`AiLogicalStats`].
     pub fn step(&mut self, now: GameInstant, ctx: &LogicalCtx<'_>, events: &mut Vec<DirectiveDone>) -> LogicalStepStats {
-        let s = step_logical(&mut self.store, &mut self.directives, now, ctx, events);
+        let scheduled = self.schedules.as_deref().map(|s| s.env(ctx.env));
+        let ctx = scheduled.as_ref().map_or(*ctx, |env| LogicalCtx { env, ..*ctx });
+        let s = step_logical(&mut self.store, &mut self.directives, now, &ctx, events);
         self.stats.states = s.states;
         self.stats.stepped += s.stepped;
         self.stats.events += s.events;
         s
     }
 
-    /// [`fast_forward_logical`] over the store and [`AiDirectives`], counted into [`AiLogicalStats`].
+    /// [`AiTierZero::step`] with the free-time edges too (`AI27c`): with [`AiAmbient`] inserted,
+    /// the env (through [`AiSchedules`] when it exists) is wrapped in its [`sf_ai::AmbientEnv`], so
+    /// a lamplighter's dusk and dawn and a shelterer's leave minute are tier-0 events. `seams`:
+    /// the game's lamps and shelters (tier 0 casts no rays: [`TierZeroShelter`]).
+    pub fn step_ambient(
+        &mut self,
+        now: GameInstant,
+        ctx: &LogicalCtx<'_>,
+        seams: AmbientSeams<'_>,
+        events: &mut Vec<DirectiveDone>,
+    ) -> LogicalStepStats {
+        let scheduled = self.schedules.as_deref().map(|s| s.env(ctx.env));
+        let inner: &dyn LogicalEnv = scheduled.as_ref().map_or(ctx.env, |e| e);
+        let cfg = self.ambient_settings.as_deref().map_or_else(|| AiAmbientSettings::default().free, |s| s.free);
+        let shelter = TierZeroShelter(seams.shelter);
+        let ambient = self.ambient.as_deref().map(|a| a.env(inner, a.free(&shelter, seams.lamps, cfg)));
+        let ctx = LogicalCtx { env: ambient.as_ref().map_or(inner, |e| e), ..*ctx };
+        let s = step_logical(&mut self.store, &mut self.directives, now, &ctx, events);
+        self.stats.states = s.states;
+        self.stats.stepped += s.stepped;
+        self.stats.events += s.events;
+        s
+    }
+
+    /// [`AiTierZero::fast_forward`] with the free-time edges too (as [`AiTierZero::step_ambient`]):
+    /// a skip over dusk pushes the same rounds as playing it. Weather is not stepped: the host
+    /// reads it after the skip and the edge system applies it.
+    pub fn fast_forward_ambient(
+        &mut self,
+        span: (GameInstant, GameInstant),
+        ctx: &LogicalCtx<'_>,
+        seams: AmbientSeams<'_>,
+        rules: &dyn FastForwardRules,
+        events: &mut Vec<DirectiveDone>,
+    ) -> LogicalStepStats {
+        let scheduled = self.schedules.as_deref().map(|s| s.env(ctx.env));
+        let inner: &dyn LogicalEnv = scheduled.as_ref().map_or(ctx.env, |e| e);
+        let cfg = self.ambient_settings.as_deref().map_or_else(|| AiAmbientSettings::default().free, |s| s.free);
+        let shelter = TierZeroShelter(seams.shelter);
+        let ambient = self.ambient.as_deref().map(|a| a.env(inner, a.free(&shelter, seams.lamps, cfg)));
+        let ctx = LogicalCtx { env: ambient.as_ref().map_or(inner, |e| e), ..*ctx };
+        let s = fast_forward_logical(&mut self.store, &mut self.directives, span, &ctx, rules, events);
+        self.stats.states = s.states;
+        self.stats.stepped += s.stepped;
+        self.stats.events += s.events;
+        s
+    }
+
+    /// [`fast_forward_logical`] over the store and [`AiDirectives`] (through [`AiSchedules`] when
+    /// it exists), counted into [`AiLogicalStats`].
     pub fn fast_forward(
         &mut self,
         span: (GameInstant, GameInstant),
@@ -678,7 +783,9 @@ impl AiTierZero<'_> {
         rules: &dyn FastForwardRules,
         events: &mut Vec<DirectiveDone>,
     ) -> LogicalStepStats {
-        let s = fast_forward_logical(&mut self.store, &mut self.directives, span, ctx, rules, events);
+        let scheduled = self.schedules.as_deref().map(|s| s.env(ctx.env));
+        let ctx = scheduled.as_ref().map_or(*ctx, |env| LogicalCtx { env, ..*ctx });
+        let s = fast_forward_logical(&mut self.store, &mut self.directives, span, &ctx, rules, events);
         self.stats.states = s.states;
         self.stats.stepped += s.stepped;
         self.stats.events += s.events;

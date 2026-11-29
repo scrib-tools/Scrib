@@ -41,14 +41,26 @@
 //! - `AI10b` (promotion core): [`promote`], the nearest-first [`PromoteQueue`] under a fixed count
 //!   per tick, [`resolve_promotion`] (unseen placement: spot, back along the route, approaches) on
 //!   the [`PlayerViews`] / [`PromoteEnv`] seams, and [`demote`].
+//! - `AI11a` (schedules as content): [`schedule`], the `sf.ai.schedule` [`ScheduleDef`] (calendar
+//!   day windows), [`resolve`](schedule::resolve) against the calendar, and the
+//!   [`ResolvedSchedule`] window and edge queries. `AI11b`: the [`ScheduleRules`] seam,
+//!   [`NoSchedules`] and the idempotent [`reconcile`] that pushes a window's directive pair.
+//!   `AI11c`: [`ScheduledEnv`], the tier-0 edge hooks over a host [`LogicalEnv`].
+//! - `AI14b` (slot use core): [`DirectiveKind::UseNear`] with its [`SlotWant`], the schedule's
+//!   [`WindowAct::Use`], and [`slot_use`], the [`SlotUse`] steps (claim, approach, enter, use, exit).
+//! - `AI27a` (free time): [`ambient`], the [`AmbientKeys`] (storm and rain with hysteresis, night
+//!   edges as times) and the [`AmbientRules`] seam; [`DirectiveSource::Ambient`] ranked by
+//!   [`DirectiveSource::modern_rank`] (above schedules).
 //!
 //! The console command `ai.trace` and BRP live in `sf_ai_bevy` (AI3): actor references and the
 //! console context are the shell's.
 
 pub mod alloc;
+pub mod ambient;
 pub mod directive;
 pub mod drive;
 pub mod exec;
+pub mod free_time;
 pub mod htn;
 pub mod ids;
 pub mod light;
@@ -58,8 +70,10 @@ pub mod profile;
 pub mod promote;
 pub mod react;
 pub mod save;
+pub mod schedule;
 pub mod search;
 pub mod sight;
+pub mod slot_use;
 pub mod state;
 pub mod trace;
 
@@ -67,9 +81,14 @@ pub use alloc::{
     AllocConfig, AllocInput, AllocStats, Allocation, Allocator, CpuTier, Pin, Tier, TierCaps, TierChange,
     decide_due, first_decide_after,
 };
+pub use ambient::{AmbientChange, AmbientConfig, AmbientInput, AmbientKeys, AmbientRules, NightEdges, NoAmbientRules};
+pub use free_time::{
+    AmbientEnv, FreeTime, FreeTimeConfig, FreeTimePick, LampEnv, Shelter, ShelterEnv, ShelterKind, end_round, end_shelter,
+    find_shelter, is_round, is_shelter, leave_at, round_order,
+};
 pub use directive::{
     Directive, DirectiveDone, DirectiveEnd, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, DirectiveStatus,
-    Limit, MAX_REACTIONS, ModernPolicy, SavedStack, Serving, StackEdit, StackError, StackPolicy, format_directives,
+    Limit, MAX_REACTIONS, ModernPolicy, SavedStack, Serving, SlotWant, StackEdit, StackError, StackPolicy, format_directives,
 };
 pub use drive::{
     ArbiterState, Arbitration, CONSIDERATION_KIND, Consideration, ConsiderationDef, Curve, DRIVE_KIND, Drive, DriveDef,
@@ -109,6 +128,10 @@ pub use promote::{
 };
 pub use react::{ReactConfig, ReactGoal, ReactInput, ReactState, investigate_point};
 pub use save::{AI_SECTION, AI_VERSION, ActorSave, AiParts, AiSave, AiSaveError, SavedLogical};
+pub use schedule::{
+    DayMinute, NoSchedules, PlaceRef, Reconciled, ResolvedSchedule, ResolvedWindow, SCHEDULE_KIND, ScheduleDef,
+    ScheduleError, ScheduleRules, ScheduledEnv, WindowAct, WindowDef, WindowSpan, reconcile, register_schedule_kinds,
+};
 pub use search::{
     OP_SEARCH, SearchGoal, SearchParamError, SearchPatternConfig, SearchState, register_search_operator, search_seed,
 };
@@ -116,6 +139,9 @@ pub use sight::{
     LineOfSight, LosOutcome, LosRay, RayKind, RayQueue, RayQueueFull, RayRequest, RayResult, RaySubject, RayTickStats,
     SightBudget, SightCache, SightCheck, SightTimer, actor_hash, apply_darkness, due, seconds_to_ticks, sight_gain,
     sight_rate, stagger_phase,
+};
+pub use slot_use::{
+    BodyEvent, ClaimAnswer, ClaimAsk, PickKind, SlotFail, SlotGoal, SlotInput, SlotOutputs, SlotPhase, SlotPick, SlotStop, SlotUse,
 };
 pub use sf_ids::ActorKey;
 pub use sf_rpg::GameTime;
@@ -131,9 +157,13 @@ mod tests;
 #[cfg(test)]
 mod tests_alloc;
 #[cfg(test)]
+mod tests_ambient;
+#[cfg(test)]
 mod tests_directive;
 #[cfg(test)]
 mod tests_drive;
+#[cfg(test)]
+mod tests_free_time;
 #[cfg(test)]
 mod tests_exec;
 #[cfg(test)]
@@ -155,8 +185,12 @@ mod tests_react;
 #[cfg(test)]
 mod tests_save;
 #[cfg(test)]
+mod tests_schedule;
+#[cfg(test)]
 mod tests_search;
 #[cfg(test)]
 mod tests_sight;
+#[cfg(test)]
+mod tests_slot_use;
 #[cfg(test)]
 mod tests_traverse;

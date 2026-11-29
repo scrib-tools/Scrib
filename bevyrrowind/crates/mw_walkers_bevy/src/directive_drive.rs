@@ -3,7 +3,7 @@
 //! [`DirectiveStack`] on the game clock (`Limit`s expire through [`mw_ai::MorrowindPolicy`]) and lets
 //! the directive it serves pick what the routine does.
 //!
-//! - **`StayNear { radius, .. }`** (`AI_W`): the wander ([`Walker`]) runs as before, around the
+//! - **`StayNear { radius, .. }`** (`AI_W`; and `UseNear`, its fallback while no slot is in use, AI14): the wander ([`Walker`]) runs as before, around the
 //!   directive's home and radius, with the idle table of its package ([`AiPackageExtras`]). The
 //!   home is where the actor stands when the directive first serves (`MA2d4`; `OpenMW`
 //!   `aiwander.cpp` @ 5f3aafb, 293-297: `mInitialActorPosition`, stored once), not the spec's
@@ -25,8 +25,9 @@
 //!   height within `max(64 units, speed * dt)` ([`TRAVEL_END_TOLERANCE_M`]) for
 //!   `TRAVEL_FINISH_TIME` = 2 s ([`TRAVEL_FINISH_S`]). A destination farther than 7168 units
 //!   (`isWithinMaxRange`, lines 23-29; [`TRAVEL_MAX_RANGE_M`]) is not walked: the actor stands,
-//!   the directive stays (as `OpenMW`'s package does). A failed walk (no path) retries after
-//!   [`TRAVEL_RETRY_S`].
+//!   the directive stays (as `OpenMW`'s package does); a [`DirectiveSource::Schedule`] walk is
+//!   exempt (`AI11f`: a shopkeeper's home door can be farther). A failed walk (no path) retries
+//!   after [`TRAVEL_RETRY_S`].
 //! - **An empty stack** (`MA2d4`): the walker stands where it is ([`DirectiveDrive::stands`]),
 //!   as `OpenMW` runs nothing for an empty `AiSequence` (`aisequence.cpp` @ 5f3aafb, 264-268):
 //!   after a `GoTo` the actor stays at its destination, after a wander's `Limit` where it was.
@@ -47,8 +48,10 @@
 //!   route, or a creature without `OpenMW`'s `canOpenDoors`
 //!   ([`crate::walkers::record_opens_doors`]): the routine keeps the actor, routed again after
 //!   the retry time.
-//! - **Other kinds** (Follow, Escort, Use, Fight, Custom), a `GoTo` off the navmesh: the routine
-//!   runs as before (one `debug!` per kind; later slices).
+//! - **A free-time `Use`** (the lamp round, `AI27e`): its own host ([`crate::lamp_round`]) walks,
+//!   relights and finishes it; the routine stays paused while it walks.
+//! - **Other kinds** (Follow, Escort, a script's Use, Fight, Custom), a `GoTo` off the navmesh: the
+//!   routine runs as before (one `debug!` per kind; later slices).
 //!
 //! **Repeats.** A repeating directive comes back under a new id; its extras and home move to it
 //! ([`Renewing`]).
@@ -63,6 +66,7 @@
 //! **Tier 0** (`AI10c2`): an actor with `AiLogicalBody` is skipped whole (no advance): the tier-0
 //! step ([`crate::logical`]) runs its stack until it is promoted, then its `GoTo` restarts here.
 
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
 use bevy_app::App;
@@ -74,7 +78,7 @@ use bevy_time::prelude::*;
 use mw_ai::Wander;
 use mw_ai::packages::PackageExtra;
 use sf_ai::{
-    DirectiveId, DirectiveKind, DirectiveStack, ExecConfig, ExecContext, ExecGait, FaceTarget, GameTime, LinkCross, LinkInput,
+    DirectiveId, DirectiveKind, DirectiveSource, DirectiveStack, ExecConfig, ExecContext, ExecGait, FaceTarget, GameTime, LinkCross, LinkInput,
     NavCommand, OperatorKind, leg_operators,
 };
 use sf_ai_bevy::{AiActor, AiDirectives, AiExecSettings, AiLinkCrossed, AiLinkStats, AiLogicalBody};
@@ -91,6 +95,7 @@ use sf_world::{LinkId, Location};
 use sf_world_bevy::ActiveWorldspace;
 
 use crate::directives::{AiPackageExtras, Renewing};
+use crate::door_openers::{DoorOpeners, Opener};
 use crate::in_view::{AiViewer, InViewSettings, ViewRules};
 use crate::logical::{WorldView, body_radius_m, seen_at, view_snapshot};
 use crate::reaction::{OpRunner, Reaction, RunStep};
@@ -177,6 +182,8 @@ pub(crate) fn add_travel_tunables(app: &mut App) {
 pub(crate) struct GoToLinks<'w, 's> {
     graph: Option<Res<'w, NavWorldGraph>>,
     doors: Option<Res<'w, NavDoorStates>>,
+    /// `MA8g1`: the locked links their owners and key holders pass.
+    openers: Option<Res<'w, DoorOpeners>>,
     tunables: Option<Res<'w, sf_tunables_bevy::Tunables>>,
     viewers: Query<'w, 's, &'static AiViewer>,
     view_settings: Option<Res<'w, InViewSettings>>,
@@ -204,19 +211,21 @@ impl GoToLinks<'_, '_> {
         (views, self.view_settings.as_ref().map_or_else(ViewRules::default, |s| s.rules))
     }
 
-    /// The state of link `id` (`Closed` without `NavDoorStates`, as the tier-0 env reads it).
-    fn door(&self, id: LinkId) -> DoorState {
-        self.doors.as_ref().map_or(DoorState::Closed, |d| d.state(id))
+    /// The state of link `id` as `opener` sees it (`Closed` without `NavDoorStates`, as the tier-0
+    /// env reads it; `MA8g1`: a lock it opens reads `Closed`, [`DoorOpeners::state_for`]).
+    fn door(&self, id: LinkId, opener: Option<&Opener>) -> DoorState {
+        let state = self.doors.as_ref().map_or(DoorState::Closed, |d| d.state(id));
+        self.openers.as_ref().map_or(state, |o| o.state_for(id, state, opener))
     }
 
-    /// The first leg of the route `from -> to` at `speed` (m/s), no lock opened; `None`: no graph,
-    /// no passable chain of links, or no link to take.
-    fn first_leg(&self, from: &Location, to: &Location, speed: f32) -> Option<RouteLeg> {
+    /// The first leg of the route `from -> to` at `speed` (m/s) for `opener` (no other lock
+    /// opened); `None`: no graph, no passable chain of links, or no link to take.
+    fn first_leg(&self, from: &Location, to: &Location, speed: f32, opener: Option<&Opener>) -> Option<RouteLeg> {
         let graph = &self.graph.as_ref()?.0;
         let traverse = self.tunables.as_ref().map_or_else(TraverseTimes::default, |t| TraverseTimes::from_tunables(&t.0));
         let unlock = |_: LinkId| false;
         let rules = RouteRules { speed_mps: f64::from(speed), traverse, unlock: &unlock };
-        let door = |id: LinkId| self.door(id);
+        let door = |id: LinkId| self.door(id, opener);
         graph.route(from, to, &door, &rules)?.legs.into_iter().next()
     }
 }
@@ -254,6 +263,8 @@ struct GoTo {
     /// The running `Traverse` was held last tick because a player saw an end (`AI12g`: a hold
     /// counts once, on its first tick).
     held: bool,
+    /// `OpenMW`'s travel range applies (`isWithinMaxRange`): false for a `Schedule` walk (`AI11f`).
+    ranged: bool,
 }
 
 /// An actor's directive executor state (module docs). Inserted with the stack's extras when the
@@ -267,13 +278,18 @@ pub struct DirectiveDrive {
     stands: bool,
     /// A cross-worldspace `GoTo` that found no route, and the seconds before it routes again.
     unrouted: Option<(DirectiveId, f32)>,
+    /// A `UseNear`'s slot use walks to, holds or leaves its slot (`AI14d`, [`crate::slot_use`]).
+    pub(crate) slot_owns: bool,
+    /// A free-time `Use` walks to its lamp (`AI27e`, [`crate::lamp_round`]).
+    pub(crate) lamp_owns: bool,
     pub stats: DirectiveDriveStats,
 }
 
 impl DirectiveDrive {
-    /// Whether a directive's executor drives the actor (the wander stays paused).
+    /// Whether a directive's executor drives the actor (the wander stays paused): a `GoTo`'s walk,
+    /// a `UseNear`'s slot use past its fallback routine, or a lamplighter's walk to a lamp.
     pub fn owns(&self) -> bool {
-        self.goto.is_some()
+        self.goto.is_some() || self.slot_owns || self.lamp_owns
     }
 
     /// Whether the actor has no directive left: its walker stands where it is (module docs).
@@ -440,7 +456,11 @@ pub(crate) fn drive_directives(
         if let Some((_, left)) = &mut drive.unrouted {
             *left -= dt;
         }
+        // MA8g1: what the actor opens locks with, looked up the first time a door asks this tick.
+        let opener_cell = OnceCell::new();
+        let opener = || opener_cell.get_or_init(|| content.as_deref().zip(character).and_then(|(c, ch)| Opener::of(&c.db, ch))).as_ref();
         let serving = stack.serving().map(|d| (d.id, d.spec.kind.clone()));
+        let ranged = stack.serving().is_none_or(|d| d.spec.source != DirectiveSource::Schedule);
         let walkable_goto = match &serving {
             Some((id, DirectiveKind::GoTo(goal))) => {
                 let loc = Location::new(space.0.clone(), pos);
@@ -457,7 +477,7 @@ pub(crate) fn drive_directives(
                     Some((*id, goal.clone(), None))
                 } else {
                     let opens = content.as_deref().zip(character).is_none_or(|(c, ch)| record_opens_doors(c, ch));
-                    let leg = if opens { cross_leg(&mut drive, *id, &loc, goal, speed, travel.retry_s, &links) } else { None };
+                    let leg = if opens { cross_leg(&mut drive, *id, speed, travel.retry_s, &|s| links.first_leg(&loc, goal, s, opener())) } else { None };
                     if leg.is_none() && logged.insert("go_to (other worldspace, no route)") {
                         debug!("directives: a go_to into another worldspace with no route or no door use; the routine keeps the actor");
                     }
@@ -481,7 +501,7 @@ pub(crate) fn drive_directives(
             if drive.goto.is_none() {
                 drive.stats.goto_started += 1;
                 drive.goto =
-                    Some(GoTo { id, goal, leg: None, runner: OpRunner::default(), running: false, near_s: 0.0, retry_left: 0.0, held: false });
+                    Some(GoTo { id, goal, leg: None, runner: OpRunner::default(), running: false, near_s: 0.0, retry_left: 0.0, held: false, ranged });
             }
             let g = drive.goto.as_mut().expect("set above");
             if !g.running {
@@ -503,7 +523,7 @@ pub(crate) fn drive_directives(
             let speed = speed.unwrap_or(nav.follower.speed);
             let half_height = 0.5 * mover.params.height;
             let ctx = ExecContext { location: Location::new(space.0.clone(), pos), yaw, dt, nav: nav_move_state(nav), decide: true };
-            let door = |id: LinkId| links.door(id);
+            let door = |id: LinkId| links.door(id, opener());
             let sight = Sight { views: &views, rules: view_rules, radius_m: body_radius_m(mover) };
             let walk = Walk { cfg: &exec_cfg, ops, travel: &travel, speed, half_height, door: &door, sight };
             let mut tally = AiLinkStats::default();
@@ -544,7 +564,7 @@ pub(crate) fn drive_directives(
         }
         if let Some((id, kind)) = &serving {
             let owned = reaction.is_some_and(Reaction::owns);
-            let home = if matches!(kind, DirectiveKind::StayNear { .. }) {
+            let home = if kind.stay_near().is_some() {
                 drive.home_at_first_serve(*id, pos, owned)
             } else {
                 None
@@ -600,7 +620,8 @@ fn serve_routine(
     logged: &mut BTreeSet<&'static str>,
 ) -> Option<Wander> {
     match r.kind {
-        DirectiveKind::StayNear { radius, .. } => {
+        // AI14: a `UseNear` runs its fallback wander here (the slot use is its own host's).
+        DirectiveKind::StayNear { radius, .. } | DirectiveKind::UseNear { radius, .. } => {
             let home = r.home?;
             let package = match r.extras.and_then(|e| e.get(r.id)) {
                 Some(PackageExtra::Wander(wander)) => Some(*wander),
@@ -635,11 +656,9 @@ fn serve_routine(
 fn cross_leg(
     drive: &mut DirectiveDrive,
     id: DirectiveId,
-    from: &Location,
-    goal: &Location,
     speed: Option<f32>,
     retry_s: f32,
-    links: &GoToLinks,
+    route: &dyn Fn(f32) -> Option<RouteLeg>,
 ) -> Option<RouteLeg> {
     if let Some(g) = drive.goto.as_ref().filter(|g| g.id == id && (g.running || g.retry_left > 0.0))
         && g.leg.is_some()
@@ -649,7 +668,7 @@ fn cross_leg(
     if drive.unrouted.is_some_and(|(u, left)| u == id && left > 0.0) {
         return None;
     }
-    let leg = speed.filter(|s| *s > 0.0 && s.is_finite()).and_then(|s| links.first_leg(from, goal, s));
+    let leg = speed.filter(|s| *s > 0.0 && s.is_finite()).and_then(route);
     drive.unrouted = leg.is_none().then_some((id, retry_s));
     leg
 }
@@ -697,8 +716,8 @@ fn step_goto(
     // AI12d: a cross-worldspace goal is in range when its door is.
     let target = g.leg.as_ref().map_or(g.goal.pos, |l| l.depart.pos);
     let to_goal = ctx.location.pos.delta_f32(target);
-    if to_goal.length() > travel.max_range_m {
-        // OpenMW `isWithinMaxRange`: not walked, the package stays.
+    if g.ranged && to_goal.length() > travel.max_range_m {
+        // OpenMW `isWithinMaxRange`: not walked, the package stays (a schedule walk is exempt).
         g.running = false;
         stand(nav, intent, ctx.yaw, queries);
         return GoToStep::Standing;

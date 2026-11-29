@@ -34,7 +34,7 @@ use crate::walkers::WalkerContent;
 const DOOR_X_M: f32 = 6.0;
 const CRAB: &str = "test_mudcrab";
 
-fn inside() -> WorldspaceId {
+pub(super) fn inside() -> WorldspaceId {
     WorldspaceId::new("inside")
 }
 
@@ -53,7 +53,7 @@ fn goal() -> Location {
 }
 
 /// One two-way fade door: the room's `door_front` <-> `inside` (0, 0, 0).
-fn graph() -> (WorldGraph, LinkId) {
+pub(super) fn graph() -> (WorldGraph, LinkId) {
     let link = DoorLink { a: end(&door_front()), b: end(&Location::new(inside(), WorldPos::ORIGIN)), two_way: true };
     let id = link.id();
     let approach = |e: &LinkEnd| Some(Location::new(e.worldspace.clone(), e.frame.pos));
@@ -234,4 +234,43 @@ fn link_counters_count_each_hold_refusal_and_crossing_once() {
     let total = links(&app);
     assert_eq!(total, AiLinkStats { crossed: 1, held_seen: 2, refused: 1 });
     assert_eq!(crate::link_cross::proof_line(total), "ai.links: 1 crossed, 2 held seen, 1 refused");
+}
+
+/// `MA8g1`: the harness with its door locked and owned by `owner` (`DoorOpeners`), and an NPC record
+/// `walker` given to a spawned actor going into the interior.
+fn owned_door_walker(owner: &str, walker: &str, key: u128) -> (App, bevy_ecs::entity::Entity) {
+    use crate::door_openers::{DoorOpeners, LockOpeners};
+    use tes3::esp::Npc;
+    let (mut app, link) = app(DoorState::Locked);
+    app.insert_resource(DoorOpeners(HashMap::from([(link, vec![LockOpeners::new(Some(owner), None, None, None)])])));
+    let mut db = RecordDb::new();
+    db.register::<Npc>(mw_actors::NPC_KIND).expect("npc kind");
+    let src = db.add_source("test", &[]);
+    db.define(src, RecordId::new(walker), Npc { id: walker.into(), name: walker.into(), ..Npc::default() }).expect("npc");
+    app.insert_resource(WalkerContent { db: Arc::new(db), min_walk: 1.0, max_walk: 2.0, idle_mult: 1.0 });
+    let (e, _) = spawn(&mut app, key, vec![DirectiveKind::GoTo(goal())]);
+    let character = Character::Record { kind: mw_actors::NPC_KIND.into(), id: RecordId::new(walker), state: CharacterState::default() };
+    app.world_mut().entity_mut(e).insert(character);
+    (app, e)
+}
+
+/// `MA8g1`: a locked door its owner passes (vanilla's own house doors: lock 30, owner = the NPC, no
+/// key). The owner routes through it, walks the Traverse and, unseen, crosses once; nothing is
+/// refused. Another NPC with the same `GoTo` gets no leg, as any NPC did before.
+#[test]
+fn an_owner_crosses_its_own_locked_door_and_a_stranger_does_not() {
+    let (mut app, e) = owned_door_walker("Dralosa Athren", "dralosa athren", 6);
+    let crossed = until(&mut app, 12 * HZ, |a| drive(a, e).stats.goto_crossings > 0);
+    assert!(crossed.is_some(), "the owner never crossed its door: leg {:?}", drive(&app, e).go_to_leg());
+    let d = drive(&app, e);
+    assert_eq!((d.stats.goto_started, d.stats.goto_crossings), (1, 1));
+    assert_eq!(links(&app).refused, 0, "the owner's door never refused its traverse");
+
+    let (mut app, e) = owned_door_walker("Dralosa Athren", "dralcea arethi", 7);
+    for _ in 0..(3 * HZ) {
+        app.update();
+        let d = drive(&app, e);
+        assert!(d.go_to_leg().is_none() && !d.owns(), "a stranger walked into the house");
+    }
+    assert_eq!(drive(&app, e).stats.goto_started, 0);
 }

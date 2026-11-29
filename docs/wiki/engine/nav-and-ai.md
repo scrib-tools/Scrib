@@ -54,7 +54,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `Streaming::despawn_from`, moves the kept placement to `arrive` (overlay + away map) and demotes it there, so an
   Active arrival gets one body through the bodiless spawn, an unloaded one stays tier 0 (`LinkCrossStats`). The drive
   counts crossings, holds (once each) and refusals in `sf_ai_bevy::AiLinkStats` (AI12g): `ai.stats` `links:` line,
-  proof line `ai.links: N crossed, M held seen, K refused` (`link_cross::report_links`, on change, <= 1/s).
+  proof line `ai.links: N crossed, M held seen, K refused` (`link_cross::report_links`, on change, <= 1/s). No content
+  sends an NPC into another cell yet; the console's `ai.sendto <cell>` does (AI12h, `send_to.rs`): a `Script` `GoTo` to
+  the cell's first door front inside, for the selected (else clicked) body, refused with nothing pushed when no route.
 - **AI shell** (`sf_ai_bevy`): `AiPlugin`, trace store, `AiLibrary` loaded from records, `ai.select`, optional gizmos,
   and `AiExecPlugin` (`exec.rs:242`: `AiExecutor`, `AiSystems::Execute` in `FixedUpdate` inside
   `ControllerSystems::Drive` before `NavSystems::Corridor`, tunables `ai.exec.*`). A running `Traverse` gets an
@@ -68,7 +70,40 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `sf_ai::exec::PlanRunner`, `AI_W` idle rolls and PGRD wander destination hints from `wander.rs`) drive ground
   wanderers over the resident navmesh via `NavCorridor` (`walkers.rs:703`), recording decisions into `AiTraces`
   (`AiActor` from `CharacterPlacement`), and falling back to PGRD polyline `PathFollower` walks only for fliers/swimmers
-  or unbaked cells (`PathWalkScaffold` removed in MA3). No combat AI, schedules or following yet.
+  or unbaked cells (`PathWalkScaffold` removed in MA3). No combat AI or following yet.
+- **Schedules** (AI11, `superfargoth/docs/specs/ai-schedules.md`): an `AiSchedules` resource (rules + calendar) pushes
+  a window's `GoTo` + `StayNear` pair at its edges: tier 0 in its own step, tiers 1-2 in `AiScheduleSystems::Edges`
+  (`mw_walkers_bevy/src/schedule_edges.rs`, before the drive, `MorrowindPolicy`: the pair sits above the record
+  packages and keeps them), a fresh stack on seed. In play the rules are Morrowind's day patterns (MA8,
+  `mw_exterior_bevy/src/ai_schedules.rs`: `mw_ai::schedules::ScheduleIndex` built at load, report in the log): shops
+  08-20, commoners 07-21, then home to an owned bed; publicans, guards and quest NPCs stay vanilla.
+  `mw.rules.ai.schedules` (on; Classic off) inserts or removes `AiSchedules` live.
+- **Free time: storms** (AI27, `superfargoth/docs/specs/ai-freetime.md`): `mw_exterior_bevy/src/ai_ambient.rs` inserts
+  `AiAmbient` (shelterers and public interiors from `mw_ai::AmbientIndex`) and each fixed tick reads storm / rain as the
+  storm and rain presets' blend shares (hysteresis 0.5/0.3, 0.6/0.4) and night 19-6. When the storm or rain key comes on,
+  a wandering commoner outdoors gets an `Ambient` `GoTo` + `StayNear` to the nearest public interior within 60 s
+  (`mw_walkers_bevy/src/ambient.rs`), else to the nearest covered spot within 20 m (upward rays, tiers 1-2, from the
+  sight ray budget); guards, essential and scripted NPCs stay out. Each leaves at its own minute up to 10 game min after
+  the clear. **Lamp rounds** (AI27e, `mw_walkers_bevy/src/lamp_round.rs`): a lamp is a registered interaction light,
+  out when unlit; at dusk the lamplighter's `Ambient` `Use(lamp)`s are walked to the navmesh point at each lamp's foot and
+  relit with an explicit `VERB_RELIGHT` (a lamp someone lit first refuses it, never toggles), each use then finishes; tier
+  0 finishes them inside its step (`LogicalEnv::use_arrived`), so a wait lights the same lamps. The rounds are data
+  (`bevyrrowind/data/ai/lamp_rounds.ron`, `mw_ai::lamp_rounds`, AI27f): Seyda Neen only, `eldafire` and the 8 hanging
+  lanterns; Balmora's street lamps are glow lights the interaction shell never registers (BG-85). A lantern hung higher
+  than the 4 m on-navmesh box is walked to the ground under it, down to `ai.ambient.lamp_hang_max_m` (8 m, AI27e2).
+- **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `mw_walkers_bevy/src/slot_use.rs`): a serving `UseNear`
+  claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph
+  loops), walks to its entrance, is pinned on the slot frame with the loop on the `full` montage slot (wander paused,
+  senses on), and gets up and releases at the directive's end, a pre-emption or tier 0. No content pushes a `UseNear`
+  yet (schedules MA8); the console's `ai.use <tag> [radius]` does (AI14h, `use_verb.rs`: a `Script` `UseNear` at the
+  selected or clicked NPC's spot, radius default `mw.ai.use_radius_m`, refused when no slot of the tag in range is one
+  its body plays); counters and beds wait for their clips (AN30). Lying in a bed
+  (`bed.lie`, AI14e) the NPC is asleep (no sight; loud noise, touch, damage wake it) and wakes as it gets up or demotes.
+- **Swing doors** (AI14f; `mw_walkers_bevy/src/door_pass.rs`): a walker whose corridor crosses a shut swing door within
+  `ai.slots.door_probe_m` queues on its doorway slot, stands clear of the leaf's arc, opens it through `ActivateCommand`
+  (`open`), walks through and releases (the door closes behind). Doors in `NpcRefusedDoors` (locked, trapped or `OnActivate`-scripted swing doors, AI14f2: the AI12c rule) or
+  kept shut by a gate fail the pass (`WalkerDoorRefused`) and retry after `ai.slots.repick_s`; the corridor still runs
+  through them (NV10a). A walker holding a chair claim opens without a ticket and the door stays open (BG-82).
 - **Perception** (AI8, 2026-11-25; `sf_ai` perception/profile/sight/light/search, `sf_ai_bevy` sight.rs, light.rs,
   hearing.rs): walkers are `AiObserver`s, the player is `Perceivable` (`mw_walkers_bevy/src/sight.rs`); per fixed tick,
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky
@@ -161,7 +196,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `NavWorldGraphPlugin` over `DoorLinks`; each link end's approach point is the PGRD node nearest its arrival, in front
   of the door plane and within `mw.nav.door_approach_m` (4 m), else the arrival (vanilla: 77% of 3656 ends from PGRD);
   classic fade-only flags; links whose door reference NPCs may not cross read `Locked` (static, from the load;
-  `refused_doors`, AI12c: lock level > 0, a trap set, or a door script with an `OnActivate` block).
+  `refused_doors`, AI12c: lock level > 0, a trap set, or a door script with an `OnActivate` block). An only-locked
+  door opens for its owner, its owning faction at rank or its key holder (`DoorOpeners`, MA8g1, Creation Kit rule:
+  81 links in vanilla, e.g. every commoner's own house door): the directive drive's `GoTo` route and `Traverse` read
+  it per actor, and so does tier 0 (`WorldGraphEnv::with_actor_doors`, MA8g2: a commoner off screen walks home
+  through its own door); `ai.sendto` does not yet.
   The pathgrids are the walkers' `Pathgrids`, built once per load (`walkers::shared_pathgrids`, MA21b).
 
 ## Bevy features used

@@ -54,6 +54,7 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 - BG-13 | open | Rug-edge black bands under RT. | visual-checks/rendering.md DL-4 | DL-4
 - BG-14 | open | Far-field L1/L2/L3 F5 tint: rejected, all green to the horizon, L2/L3 never selected (2026-10-30). | visual-checks/rendering.md FF-2; hard-problems second tier | FF-2
 - BG-15 | open | F7 wireframe drawn away from the model (2026-10-30). | visual-checks/rendering.md RO-13 | RO-13
+- BG-83 | open | `mw_actors::held::DayCycle` claims to come from `Morrowind.ini` `[Weather]` (`Sunrise Time`, `Sunset Time` + `Sunset Duration`), but nothing reads it: the only caller passes `DayCycle::default()` (`mw_actors_bevy/src/held.rs` 210), so a modded INI day length never moves torch (or, from AI27d, lamp) hours (found 2026-11-29, AI27-REV). | ai-freetime.md section 1 | -
 
 ## Weather: clouds, fog, wind, precipitation
 
@@ -98,6 +99,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-33 | open | Fix plan leftovers (2026-10-26): drag slow-down only on the free camera (`carry_feedback`); arrival spot over a hole loops with a warning; fade `gate_max` 1.5 s may show the frozen body; overlap deeper than step_up (0.45 m) not recovered; doorless link ends ignore `PlayerMode.paused`. | physics-fix-plan.md "Status" | -
 - BG-34 | open | Per-worldspace physics worlds may never be freed (`sf_physics world.rs:979`). | ROADMAP 1.1 | -
 - BG-35 | open | Delirium: crouch-landing slide; player/dummy takeover hold (logged 2026-11-19). | ROADMAP 3.2b | -
+- BG-81 | open | A seated NPC's capsule is pinned on the seat frame (AI14d) but the seat's collider is no contact exception for it (none exists for the player either): in the game a chair's collision may push a seated NPC off its seat. Headless tests have no colliders (2026-11-29, npc-ai loop). | ai-slots.md "As built" AI14d, `mw_walkers_bevy/src/slot_use.rs` `pin` | -
 
 ## Locomotion, action, controller
 
@@ -115,6 +117,9 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-42 | fix built, awaiting owner (IN-38) | `Delete` broke nothing on the dock crates: `CONT` classed by `contain_*` prefixes that are model names, not ids (no container listed), and the dock crates (chargen's) refused as named by `CharGenClassNPC`'s `->disable`. Now by model stem, `->Disable`-only mentions ignored | visual-checks/interaction.md IN-38, ledger/interaction.md BG42 | owner-bugs #8
 - BG-97 | open | An owned book is taken with a tap: its prompt is "Read" (verb `read`, default action Take until a reader exists), and the hold-to-commit rule (`commit_rules`, take `IfOwned`) is per verb, so the theft is not held as other owned items are (IN47c2). Fix with the reader, or `read` IfOwned while it takes. | `mw_interaction_bevy/src/input.rs` `commit_rules` | IN47c2
 - BG-43 | open | Quick actions on objects (take, interact, ...) need a proper design (owner 2026-11-27). | interaction lane prompt/verbs | owner-bugs #6
+- BG-70 | diagnosed | A swing door opened by an NPC (no `ActionBody`) swings to the default side: `door_default` takes the user's position only from an `ActionBody`, else the doorway (`sf_interaction_bevy/src/door.rs:259`). Harmless for Morrowind (all one-way); a `both_ways` pack door would swing into NPCs. Found by AI14-REV 2026-11-29. | `superfargoth/docs/specs/ai-slots.md` section 5 | -
+- BG-82 | diagnosed | A swing door opened by an NPC on its way to a chair (AI14f, found 2026-11-29) never closes behind it: the walker already holds its chair claim and the claim table allows one hold per user (`Refusal::UserBusy`, `sf_interaction/src/claims.rs` check_claim), so it opens without the doorway claim, and close-behind arms only on that claim's release (`sf_interaction_bevy/src/door.rs` plan). | `mw_walkers_bevy/src/door_pass.rs` module docs "Claim"; ai-slots.md As built AI14f | -
+- BG-85 | diagnosed | Balmora's street lamps cannot be relit, so AI27f gives Balmora no lamp round (found 2026-11-29): its 37 `light_de_streetlight_01_223` are glow lights (no `FIRE` flag) and only fire lights get a light def (`mw_interaction/src/light.rs` "Which lights", IN19c). A street-lamp def needs a rule in interaction. Seyda Neen's lanterns are fire lights. | `bevyrrowind/data/ai/lamp_rounds.ron` | AI27f
 - BG-44 | open | The navmesh bake skips `ACTI` obstacles (`mw_bake/src/nav.rs:138`), left from the ACTI fix (2.1c). | - | ROADMAP 2.1c
 
 ## UI, screens, CSS theme
@@ -163,6 +168,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 ## Bake
 
 - BG-67 | open | A bake whose nav tiles are all cache hits still spends 390 s in the nav step (humanoid: 110885 tiles, 1 built) (2026-11-26, exe 1c699df9). | `bake.log` / `bake2.log` (meta-7) | ROADMAP 1.34
+- BG-84 | open | `mw_exterior_bevy` `real_install_eight_plates_has_slots_npc_bodies_can_play` (AI14c) fails on the current shared bake cache: "body male: 0 loadable seat clips" (48 loaded at bc767ea7 earlier on 2026-11-29), so the AI14h tavern-seat check has no playable seats until the cache is rebaked or the seat clip sets come back; a rebake by another session is the likely cause (found 2026-11-29 by the npc-ai loop at AI27d3, which touches no clips or bake). | `mw_exterior_bevy/src/npc_slots_reach_tests.rs` 112-128; ledger ai.md AI14c line | -
 
 
 ## Net, co-op

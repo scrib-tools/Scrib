@@ -9,6 +9,8 @@
 //! sight reads them (`MA18`). `directives`: record AI packages onto each new actor's directive stack (`MA2d1`);
 //! `directive_drive`: the stack's serving directive drives the routine (`MA2d2`: `StayNear`, `GoTo`).
 //! `script_ai`: `MWScript` AI pushes onto the stacks and the reads' [`crate::script_ai::AiRuns`] (`MA2c2`).
+//! `schedule_edges`: schedule window edges under Morrowind's stack rules, and the seed's window (`AI11e`).
+//! `ambient`: free time, the shelter seam over the worldspace graph and the ambient edges (`AI27d2a`).
 //! `head_track`: NPCs turn their heads to the player, `OpenMW`'s head tracking (`AN8b`).
 //! `in_view`: the tier allocator's `AiInView` from each player's `AiViewer` frustum (`MA20a`).
 //! `greeting`: NPCs greet the player, `OpenMW`'s greeting machine from `mw_ai` acted on (`MA4c2`).
@@ -17,13 +19,17 @@
 //! `crossing`: a body that walks into another loaded cell becomes that cell's (`AI10c3b2`);
 //! `bodiless`: a bodiless tier-0 actor's overlay entry follows its logical position (`AI10c3c2a`).
 
+pub mod ambient;
 pub mod bodiless;
 pub mod crossing;
 pub mod directive_drive;
 pub mod directives;
+pub mod door_openers;
+pub mod door_pass;
 pub mod greeting;
 pub mod head_track;
 pub mod in_view;
+pub mod lamp_round;
 pub mod link_cross;
 pub mod light_inputs;
 pub mod logical;
@@ -32,8 +38,12 @@ pub mod noise_emitters;
 pub mod physics;
 pub mod poses;
 pub mod reaction;
+pub mod schedule_edges;
 pub mod script_ai;
 pub mod search;
+pub mod send_to;
 pub mod sight;
+pub mod slot_use;
+pub mod use_verb;
 pub mod visibility;
 pub mod walkers;

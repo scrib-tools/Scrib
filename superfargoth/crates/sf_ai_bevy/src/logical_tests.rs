@@ -50,7 +50,7 @@ impl LogicalEnv for Env {
         Some(RouteRef { from: from.clone(), to: to.clone(), length_m, speed_mps: SPEED })
     }
 
-    fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
+    fn point_on(&self, _actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location {
         let (a, b) = (route.from.pos.to_f64(), route.to.pos.to_f64());
         let t = if route.length_m > 0.0 { f64::from((progress_m / route.length_m).clamp(0.0, 1.0)) } else { 1.0 };
         Location::new(route.from.worldspace.clone(), WorldPos::from_f64(a.lerp(b, t)))
@@ -229,7 +229,7 @@ fn walker_system(mut w: ResMut<Walker>, mut directives: ResMut<AiDirectives>, cl
         *along += f64::from(SPEED) / HZ;
         #[expect(clippy::cast_possible_truncation, reason = "metres")]
         let m = *along as f32;
-        *pos = Env.point_on(route, m.min(route.length_m));
+        *pos = Env.point_on(*key, route, m.min(route.length_m));
         if *along + 1e-6 >= f64::from(route.length_m) {
             stack.finish(*id, minute, &ModernPolicy, &mut events);
         }
@@ -429,6 +429,14 @@ fn ai_stats_prints_the_bodiless_and_links_lines_only_when_the_game_inserts_them(
     // AI12g: the link traversals' line, after it, once the game inserts its counters.
     app.insert_resource(AiLinkStats { crossed: 3, held_seen: 4, refused: 1 });
     assert_eq!(last(&mut app).as_deref(), Some("links: 3 crossed, 4 held seen, 1 refused"));
+    // AI27c: free time, once the game inserts its rules; the keys after the host's first reading.
+    let night = sf_ai::NightEdges { dusk_h: 19.0, dawn_h: 6.0 };
+    let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
+    app.insert_resource(AiAmbient::new(sf_ai::NoAmbientRules(night), cal));
+    assert_eq!(last(&mut app).as_deref(), Some("ambient: no reading; 0 picks, 0 left cover, 0 tier-0 woken"));
+    let input = sf_ai::AmbientInput { storm: 0.9, rain: 0.0, hour: 22.0 };
+    app.world_mut().resource_mut::<AiAmbient>().read(input, &sf_ai::AmbientConfig::default(), GameInstant(0));
+    assert_eq!(last(&mut app).as_deref(), Some("ambient: storm on, rain off, night on; 0 picks, 0 left cover, 0 tier-0 woken"));
 }
 
 #[test]
@@ -597,7 +605,7 @@ fn a_skip_crosses_every_stored_state_not_only_due_ones() {
         (events[0].actor, events[0].end),
         (walker, DirectiveEnd::Completed)
     );
-    let at = |k: ActorKey| store.get(k).unwrap().position_at(to, &Env, TS);
+    let at = |k: ActorKey| store.get(k).unwrap().position_at(k, to, &Env, TS);
     assert!(
         at(walker).pos.delta(loc(100.0, 0.0).pos).length() < 1e-6,
         "{:?}",
@@ -709,4 +717,61 @@ fn in_the_dark_every_waiting_entry_is_placed_in_one_tick() {
             "{key:?} on its state's spot"
         );
     }
+}
+
+// --- AI11c: tier 0 steps through `AiSchedules` --------------------------------------------------
+
+struct Only(ActorKey, sf_ai::ResolvedSchedule);
+
+impl sf_ai::ScheduleRules for Only {
+    fn schedule_of(&self, actor: ActorKey) -> Option<&sf_ai::ResolvedSchedule> {
+        (actor == self.0).then_some(&self.1)
+    }
+}
+
+#[test]
+fn tier_zero_pushes_the_window_pair_at_its_edge_through_ai_schedules() {
+    use sf_ai::{DayMinute, PlaceRef, ScheduleDef, WindowAct, WindowDef};
+    let key = ActorKey(0x5C);
+    let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
+    // The clock starts at 01:00; the window 01:05-02:00 at x 40.
+    let def = ScheduleDef {
+        windows: vec![WindowDef {
+            days: None,
+            from: DayMinute::hm(1, 5),
+            to: DayMinute::hm(2, 0),
+            place: PlaceRef::At(loc(40.0, 0.0)),
+            act: WindowAct::Stay { radius_m: 3.0 },
+        }],
+    };
+    let sched = sf_ai::schedule::resolve(sf_records::RecordId::new("test.sched"), &def, &cal, |p| match p {
+        PlaceRef::At(l) => Some(l.clone()),
+        PlaceRef::Anchor(_) => None,
+    })
+    .unwrap()
+    .unwrap();
+    let mut app = app(BIG, Views { seen_x: 1e9 });
+    app.insert_resource(AiSchedules::new(Only(key, sched), cal));
+    stack_with(&mut app, key, stay_near(loc(0.0, 0.0)), DirectiveSource::Record);
+    store_state(&mut app, key, loc(0.0, 0.0));
+    // 01:04:59.5: nothing yet.
+    for _ in 0..599 {
+        step(&mut app);
+    }
+    assert_eq!(app.world().resource::<AiDirectives>().get(key).unwrap().len(), 1);
+    // 01:05: the pair, its GoTo served; 40 m at 2 m/s x30 = 10 game minutes.
+    step(&mut app);
+    let sources = |app: &App| -> Vec<(&'static str, DirectiveSource)> {
+        let stack = app.world().resource::<AiDirectives>().get(key).unwrap();
+        stack.iter().map(|d| (d.spec.kind.name(), d.spec.source)).collect()
+    };
+    assert_eq!(
+        sources(&app),
+        vec![("go_to", DirectiveSource::Schedule), ("stay_near", DirectiveSource::Schedule), ("stay_near", DirectiveSource::Record)]
+    );
+    for _ in 0..1200 {
+        step(&mut app);
+    }
+    assert_eq!(sources(&app), vec![("stay_near", DirectiveSource::Schedule), ("stay_near", DirectiveSource::Record)]);
+    assert_eq!(app.world().resource::<AiLogical>().get(key).unwrap().pos, loc(40.0, 0.0));
 }

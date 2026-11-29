@@ -44,7 +44,7 @@ use sf_ai::{
     Directive, DirectiveEnd, DirectiveId, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, StackEdit,
     StackPolicy,
 };
-use sf_ai_bevy::{AiActor, AiDirectives, AiLogical};
+use sf_ai_bevy::{AiActor, AiDirectives, AiLogical, AiSchedules};
 use sf_character_bevy::{Character, CharacterPlacement};
 use sf_controller_bevy::Mover;
 use sf_ids::ActorKey;
@@ -55,6 +55,7 @@ use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners
 use tes3::esp::{AiPackage, Creature, Npc};
 
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
+use crate::schedule_edges::seed_schedule;
 use crate::walkers::{ActorSpace, WalkerContent};
 
 /// The record id packages name the player by (`OpenMW` compares it case-blind).
@@ -373,7 +374,8 @@ pub fn extras_of(stack: &DirectiveStack, mapped: PackageDirectives) -> AiPackage
 }
 
 /// `Update`, after `attach`: seeds the stack of each actor that just got its [`AiActor`]; a
-/// package whose target isn't spawned yet waits in [`PendingPackages`] (module docs).
+/// package whose target isn't spawned yet waits in [`PendingPackages`] (module docs). A fresh stack
+/// also gets the schedule window `now` falls in ([`seed_schedule`], `AI11e`).
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn seed_directives(
     mut commands: Commands,
@@ -382,6 +384,7 @@ pub(crate) fn seed_directives(
     mut pending: Option<ResMut<PendingPackages>>,
     objects: Option<Res<PlacedObjects>>,
     clock: Option<Res<GameClock>>,
+    schedules: Option<Res<AiSchedules>>,
     fresh: Query<(Entity, &AiActor, &Character, &ActorSpace, &Mover), Added<AiActor>>,
     placed: Query<(&Character, &CharacterPlacement)>,
 ) {
@@ -392,8 +395,8 @@ pub(crate) fn seed_directives(
         return;
     }
     let resolver = SpawnedActors::of(&placed).with_objects(objects.as_deref());
-    let now = clock.map_or_else(GameTime::default, |c| GameTime::from(c.now));
-    let (mut seeded, mut pushed, mut waiting, mut skipped) = (0_usize, 0_usize, 0_usize, 0_usize);
+    let now = clock.as_ref().map_or_else(GameTime::default, |c| GameTime::from(c.now));
+    let (mut seeded, mut pushed, mut waiting, mut skipped, mut pairs) = (0_usize, 0_usize, 0_usize, 0_usize, 0_usize);
     for (entity, actor, character, space, mover) in &fresh {
         let Character::Record { id, .. } = character else {
             continue;
@@ -425,7 +428,14 @@ pub(crate) fn seed_directives(
             }
             pushed += mapped.directives.len();
             seeded += 1;
-            let (stack, extras) = seed_stack(actor.0, now, mapped);
+            let (mut stack, mut extras) = seed_stack(actor.0, now, mapped);
+            // AI11e: first loaded mid-window, the window's pair at once.
+            if let Some(c) = clock.as_deref() {
+                let policy = Renewing::default();
+                let mut ended = Vec::new();
+                pairs += usize::from(seed_schedule(&mut stack, schedules.as_deref(), c.now, &policy, &mut ended));
+                extras.follow(&policy.take());
+            }
             store.insert(stack);
             extras
         };
@@ -433,7 +443,7 @@ pub(crate) fn seed_directives(
     }
     if seeded > 0 {
         info!(
-            "ai packages: {seeded} actor stack(s) seeded, {pushed} directive(s), {waiting} pending (target not spawned), {skipped} skipped"
+            "ai packages: {seeded} actor stack(s) seeded, {pushed} directive(s), {waiting} pending (target not spawned), {skipped} skipped, {pairs} schedule window(s)"
         );
     }
 }

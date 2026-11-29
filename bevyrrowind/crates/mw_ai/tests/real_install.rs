@@ -173,3 +173,213 @@ fn balmora_pathgrids_and_wanderers() {
     // The exterior offset rule: street NPCs stand near their grid.
     assert!(nearest_ext.len() >= 3 && median < 8.0, "median {median} m");
 }
+
+/// `AI27d` reachability: Balmora's streets have NPCs who shelter in a storm, and public interiors
+/// they can walk into (a load door out to the exterior that is neither locked nor trapped).
+#[test]
+fn balmora_shelterers_and_public_interiors() {
+    use mw_ai::{AmbientIndex, shelter_veto};
+    use sf_ai::ActorKey;
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &content.db;
+    let index = AmbientIndex::build(db);
+    eprintln!("shelterers {}, vetoed {:?}, public interiors {}", index.shelterers.len(), index.vetoed, index.public.len());
+
+    // Street NPCs in Balmora's exterior squares (the cell records named Balmora).
+    let mut street = 0;
+    let mut sheltering = Vec::new();
+    let mut classes = std::collections::BTreeMap::<String, (u32, u32)>::new();
+    for (_, cell) in db.iter::<Cell>().filter(|(_, c)| !c.is_interior() && is_balmora(&c.name)) {
+        for (&(source, refr_index), r) in &cell.references {
+            let Some(npc) = db.get::<Npc>(&RecordId::new(&r.id)) else { continue };
+            street += 1;
+            let key = ActorKey(mw_world::ids::placement_id(&db.source(sf_records::SourceId(source)).name, refr_index).0);
+            let shelters = index.shelterers.contains(&key);
+            assert_eq!(shelters, shelter_veto(npc).is_none(), "{}", r.id);
+            let e = classes.entry(npc.class.clone()).or_default();
+            e.0 += 1;
+            if shelters {
+                e.1 += 1;
+                sheltering.push(r.id.clone());
+            }
+        }
+    }
+    eprintln!("Balmora street NPCs {street}, sheltering {}: {sheltering:?}", sheltering.len());
+    eprintln!("by class (placed, sheltering): {classes:?}");
+    assert!(sheltering.len() >= 5, "{sheltering:?}");
+    for (class, (_, n)) in &classes {
+        let lower = class.to_ascii_lowercase();
+        assert!(*n == 0 || !(lower.contains("guard") || lower.contains("ordinator")), "{class} shelters");
+    }
+
+    // Balmora's public interiors, each with an open way out.
+    let mut reachable = Vec::new();
+    for (_, cell) in db.iter::<Cell>().filter(|(_, c)| c.is_interior() && is_balmora(&c.name)) {
+        if !index.public.contains(&mw_world::ids::interior(&cell.name)) {
+            continue;
+        }
+        let open_out = cell.references.values().any(|r| {
+            r.destination.as_ref().is_some_and(|d| d.cell.trim().is_empty())
+                && r.lock_level.is_none_or(|l| l <= 0)
+                && r.trap.as_deref().is_none_or(|t| t.trim().is_empty())
+        });
+        if open_out {
+            reachable.push(cell.name.clone());
+        }
+    }
+    reachable.sort();
+    eprintln!("Balmora public interiors with an open door out: {reachable:?}");
+    let has = |part: &str| reachable.iter().any(|n| n.to_ascii_lowercase().contains(part));
+    assert!(reachable.len() >= 3, "{reachable:?}");
+    assert!(has("temple") && has("guild of mages") && has("guild of fighters"), "{reachable:?}");
+}
+
+/// `AI27f` reachability: the data's round resolves on the real content. Seyda Neen's lamplighter
+/// is a placed street NPC who also shelters; each of its lamps is a fire light the interaction
+/// shell gives a light def (so it is registered and can be relit); and the walk to it finds ground.
+/// The navmesh is not built here: the terrain under the lamp and the town's pathgrid nodes stand in
+/// for it, inside the box the host searches around the lamp's origin.
+#[test]
+fn seyda_neen_lamp_round_resolves_to_registered_lamps_by_the_streets() {
+    use mw_ai::{AmbientIndex, LampRoundsData};
+    use sf_ai::ActorKey;
+    use tes3::esp::{Light, LightFlags};
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &content.db;
+    let rounds = LampRoundsData::builtin().unwrap().resolve(db);
+    eprintln!("lamp rounds: {:?}, skipped {:?}", rounds.rounds.iter().map(|r| (&r.town, r.lamps.len())).collect::<Vec<_>>(), rounds.skipped);
+    assert!(rounds.skipped.is_empty(), "{:?}", rounds.skipped);
+    let [round] = &rounds.rounds[..] else { panic!("{rounds:?}") };
+    assert_eq!(round.town, "Seyda Neen");
+
+    let grids = PathGrids::build(db);
+    let mut lighter = None;
+    let mut lamps = Vec::new();
+    let mut cell_refs = Vec::new();
+    let mut terrain = mw_world::terrain::HeightSampler::new(db);
+    let mut nodes = Vec::new();
+    for (_, cell) in db.iter::<Cell>().filter(|(_, c)| !c.is_interior() && c.name.eq_ignore_ascii_case("Seyda Neen")) {
+        if let Some(graph) = grids.get(&CellKey::of_cell(cell)) {
+            nodes.extend(graph.positions());
+        }
+        for (&(source, refr_index), r) in &cell.references {
+            let p = mw_world::ids::placement_id(&db.source(sf_records::SourceId(source)).name, refr_index);
+            if ActorKey(p.0) == round.lamplighter {
+                lighter = Some(r.id.clone());
+            }
+            if round.lamps.contains(&p) {
+                lamps.push((p, r.id.clone(), world_pos(r.translation)));
+                cell_refs.push((p, r.translation));
+            }
+        }
+    }
+    assert_eq!(lighter.as_deref(), Some("eldafire"));
+    assert!(AmbientIndex::build(db).shelterers.contains(&round.lamplighter), "the lamplighter walks the streets");
+    assert_eq!(lamps.len(), round.lamps.len(), "every lamp placed in the town");
+    assert_eq!(lamps.len(), 8);
+    assert!(!nodes.is_empty(), "Seyda Neen has a pathgrid");
+    let mut far = Vec::new();
+    for (p, id, at) in &lamps {
+        let light = db.get::<Light>(&RecordId::new(id)).unwrap();
+        let flags = light.data.flags;
+        #[allow(clippy::cast_precision_loss)]
+        let facts = mw_interaction::LightFacts {
+            radius_m: mw_world::convert::meters(light.data.radius as f32),
+            fire: flags.contains(LightFlags::FIRE),
+            carryable: flags.contains(LightFlags::CAN_CARRY),
+            negative: flags.contains(LightFlags::NEGATIVE),
+            off_by_default: flags.contains(LightFlags::OFF_BY_DEFAULT),
+        };
+        assert!(mw_interaction::light_def(&facts).is_some(), "{id} {p:?} gets no light def: {facts:?}");
+        // The walk's target is the navmesh point in the host's box around the lamp's origin
+        // (`sf_nav::DEFAULT_EXTENT`). Ground in that box: the terrain under the lamp, or a path
+        // node (a street on a walkway or stairs) inside it.
+        let ext = sf_nav::DEFAULT_EXTENT;
+        let r = cell_refs.iter().find(|(q, _)| q == p).unwrap().1;
+        let above_terrain = terrain.height(r[0], r[1]).map(|h| mw_world::convert::meters(r[2] - h));
+        let node = nodes
+            .iter()
+            .map(|n| n.delta_f32(*at))
+            .filter(|d| d.x.abs() <= ext.x && d.z.abs() <= ext.z && d.y.abs() <= ext.y)
+            .min_by(|a, b| a.length().total_cmp(&b.length()));
+        eprintln!("lamp {p:?} at {:?}: {above_terrain:?} m above terrain, path node in the box {node:?}", at.to_f64());
+        // Else (`AI27e2`) the box under it, down to the hang height.
+        let under = above_terrain.is_some_and(|h| (0.0..=LAMP_HANG_MAX_M).contains(&h));
+        if !(above_terrain.is_some_and(|h| h.abs() <= ext.y) || node.is_some() || under) {
+            far.push(*p);
+        }
+    }
+    assert!(far.is_empty(), "lamps with no ground in the host's boxes: {far:?}");
+}
+
+/// `ai.ambient.lamp_hang_max_m`'s default (`mw_walkers_bevy::lamp_round::LAMP_HANG_MAX_M`; this
+/// Bevy-free crate cannot name it).
+const LAMP_HANG_MAX_M: f32 = 8.0;
+
+/// `MA8c`: the schedule validator over Morrowind.esm with the builtin mod's patterns
+/// (`mw_mods/data/records/schedules.ron`, applied here as the mod pipeline would: `mw_mods` depends on this crate).
+#[test]
+fn schedule_validator_report_over_the_real_install() {
+    use std::collections::BTreeMap;
+
+    use mw_ai::schedules::{ScheduleIndex, register_schedule_kinds, town_of};
+    use sf_ai::ActorKey;
+    use sf_records::{RecordFormat, SourceId, apply_record_file};
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let mut content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &mut content.db;
+    register_schedule_kinds(db).unwrap();
+    let builtin = db.add_source("mw", &[]);
+    let text = include_str!("../../mw_mods/data/records/schedules.ron");
+    let outcome = apply_record_file(db, builtin, text, RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    let db = &content.db;
+    let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
+    let index = ScheduleIndex::build(db, &cal);
+    for line in index.report_lines() {
+        eprintln!("schedules: {line}");
+    }
+    assert!(index.bad_rules.is_empty(), "{:?}", index.bad_rules);
+    let (mut balmora, mut guards, mut publicans) = (BTreeMap::<String, Vec<String>>::new(), 0, Vec::new());
+    for (_, cell) in db.iter::<Cell>() {
+        for (&(source, refr_index), reference) in &cell.references {
+            let Some(npc) = db.get::<Npc>(&RecordId::new(&reference.id)) else { continue };
+            let key = ActorKey(mw_world::ids::placement_id(&db.source(SourceId(source)).name, refr_index).0);
+            if town_of(cell).eq_ignore_ascii_case("Balmora") && npc.class.eq_ignore_ascii_case("Publican") {
+                publicans.push((npc.id.clone(), npc.script.clone(), index.schedules.contains_key(&key)));
+            }
+            let Some(sched) = index.schedules.get(&key) else { continue };
+            assert_ne!(reference.deleted, Some(true));
+            guards += usize::from(npc.class.eq_ignore_ascii_case("Guard"));
+            if town_of(cell).eq_ignore_ascii_case("Balmora") {
+                balmora.entry(sched.id.to_string()).or_default().push(npc.id.clone());
+            }
+        }
+    }
+    for (pattern, npcs) in &balmora {
+        eprintln!("Balmora {pattern}: {} ({})", npcs.len(), npcs.join(", "));
+    }
+    eprintln!("Balmora publicans (id, script, scheduled): {publicans:?}");
+    assert_eq!(guards, 0, "guards keep their posts");
+    for pattern in ["mw.shop", "mw.commoner"] {
+        assert!(balmora.get(pattern).is_some_and(|n| !n.is_empty()), "no Balmora NPC runs {pattern}: {balmora:?}");
+    }
+    // Every vanilla publican carries its tavern's room-rental script (`Pub_*`: renting is dialogue on the publican,
+    // the room's cleanup needs it in the tavern's cell), so taverns never close, like Skyrim's innkeepers.
+    assert!(publicans.len() >= 3, "{publicans:?}");
+    assert!(publicans.iter().all(|(_, script, scheduled)| !script.is_empty() && !scheduled), "{publicans:?}");
+}

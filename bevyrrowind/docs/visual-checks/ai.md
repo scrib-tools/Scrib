@@ -142,3 +142,28 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Q3: do NPCs walk in from the side streets as you wait, rather than the streets staying empty? (expected yes)
 - Status: awaiting owner. Headless: three scenes on the real streaming runtime (AI10c3c2b1) and their counts
   (AI10c3c2b2: one crossing write and one spawn per walker).
+
+### AI-18: an NPC sent into a Balmora interior goes through the door out of view (AI12h, 2026-11-29)
+- Kind: game, dev build. `owner_launch.sh view "Balmora" --hour 12` (exterior, noon), F11 drops the player.
+- Do: walk to The Eight Plates' door, pick an NPC in the street within ~100 m, open the console, click the NPC,
+  type `ai.sendto Balmora, Eight Plates` (the line answers `sent to ...: 1 door(s)`). Watch it walk to the door
+  and stand there while you look; then turn away (or step round a corner) for ~5 s, then go inside.
+- Proof log line: `ai.links: N crossed, M held seen, K refused` with N >= 1 and M >= 1 (it waited while seen).
+- Q1: while you watch, does it stand at the door rather than vanish in front of you? (expected yes)
+- Q2: once you looked away and went in, is it inside The Eight Plates? (expected yes)
+- Q3: is it there exactly once, and is there no copy of it left standing in the street? (expected yes)
+- Status: awaiting owner. Reachable: `mw_exterior_bevy` `real_install_send_to_routes_a_balmora_npc_through_a_balmora_door`
+  (real graph and door states: a Balmora street NPC's route into the tavern is one unrefused Balmora door);
+  `mw_walkers_bevy` `send_to_tests` (the verb pushes the GoTo, the drive takes the door); crossing: AI12e2 tests.
+
+### AI-20: an NPC told to sit takes a free chair in The Eight Plates and sits on it (AI14h, 2026-11-29)
+- Kind: game, dev build. `owner_launch.sh view "Balmora, Eight Plates" --hour 12` (the tavern, noon).
+- Do: open the console, click an NPC standing in the room, type `ai.use seat` (the line answers ``uses `seat`
+  within 8 m: N slot(s) it can use``; `ai.use seat 15` looks further). Watch it walk to a chair or bench, sit, and stay.
+- Known gap: the seat's own collision may nudge a seated NPC off its frame (BG-81); note it, it is not this check.
+- Q1: does it walk to a free seat (not one someone already sits on) and sit down on it? (expected yes)
+- Q2: once seated, does it stay sitting, facing out of the seat, without sliding or jittering? (expected yes)
+- Q3: told the same on a second NPC, does it pick another free seat rather than the first one's? (expected yes)
+- Status: awaiting owner. Reachable: `mw_exterior_bevy` `real_install_eight_plates_has_slots_npc_bodies_can_play` (AI14c:
+  the tavern's chairs, benches and stools are pose slots every NPC body can loop); `mw_walkers_bevy` `use_verb_tests`
+  (the verb pushes the script `UseNear` and the NPC sits) and `slot_use_tests` (two NPCs take two seats).

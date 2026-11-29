@@ -93,12 +93,12 @@ pub fn decide(ws: &WorldState, stack: &[Directive], lib: &Library, rng: u64, tra
 - Sources, lowest to highest by default: record defaults (an NPC's packages), **schedules**, memory-driven goals
   (vendetta), scripts, quests. The adapter's `StackPolicy` decides insertion, cancelling and repeat (Morrowind: the
   OpenMW `aisequence.cpp` rules). Completion (`done`) is the signal scripts poll (`GetAIPackageDone`).
-- **Schedules** (`sf.ai.schedule`): `{ days, from, to, directive template, place }`, `place` a `Location` or an
-  adapter-resolved anchor ("home", "work", a slot tag); the host clock pushes and retires `Schedule` directives at
-  window edges. Seam `ScheduleRules` (modern = records; classic = none). Quest safety (Radiant's lesson): a validator
-  lists actors that quests address by position, so packs can exclude them.
-- **Timing** (decision (e)): `ScheduleRules::None` until AI10-AI12 (tier 0, doors); an unresolved anchor keeps the
-  record directives.
+- **Schedules** (`sf.ai.schedule`, AI11): own spec [ai-schedules.md](ai-schedules.md). Windows of day-of-week +
+  minute of the calendar day, each a place + act; seam `ScheduleRules` (modern = records, classic = `NoSchedules`; the
+  adapter's quest-safety validator vetoes actors); one idempotent `reconcile` pushes a `GoTo` + `StayNear` pair with
+  `Limit::Until(end)` at window edges, on seed and on tier change; tier 0 takes edges as events, so a wait equals
+  playing it out (no teleport). Gaps serve the record directives; an unresolved anchor = unscheduled.
+- **Timing** (decision (e)): `NoSchedules` until AI10-AI12 (tier 0, doors: built); AI11 rows next, then MA8.
 - Directives are fully saved; the stack is the truth across tiers.
 - **As built (AI4):** `sf_ai::directive` — limits, `Serving`, instance ids: [ai-as-built.md](ai-as-built.md) "AI4".
 
@@ -125,7 +125,7 @@ Highest first: rows 1-4 are drives, row 5 the stack, rows 6-7 run inside the ser
 | 3 | **Converse**: a talk opens (pins tier 2) | drive, weight 3 |
 | 4 | **Notice**: a concern, a Curious or Suspicious band | drive, weight 2; Glance/Bark as overlays, heavy rungs push a `Reaction` directive |
 | 5 | **Stack**, modern rank Quest > Script > Memory ([vendettas](ai-memory.md)) > Reaction (Search, Investigate, Confront, Report, Tidy) > Schedule > Record; `Errand`, `Operate` take their source's rank (stop operator `Record`, road traveller `Schedule`) | `Directive` drive, weight 1, floor 1 |
-| 6 | **Activity**: errand stage, operator post, schedule `UseSlot`, free-time pick (AI27) | HTN methods |
+| 6 | **Activity**: errand stage, operator post, schedule `UseSlot`, free-time pick (AI27, [ai-freetime.md](ai-freetime.md)) | HTN methods |
 | 7 | **Idle**: nothing scores above 0 (`DriveReason::Idle`), or the record default | |
 | - | **Overlays**: look-at, Glance, `BarkCue` (AI30; line picked and gated by [dialogue-rules.md](dialogue-rules.md) "Barks"), greeting | own channels |
 
@@ -336,7 +336,7 @@ rate. Bands and `LastSeen` feed world-state keys and drives.
 - **As built (AI8c3, 2026-11-26):** [ai-as-built.md](ai-as-built.md#ai8c3-noise-over-portal-paths-2026-11-26)
 - **Asleep** (bed activity; night workers keep their schedule, owner 2026-11-25): no sight; only noise received at ≥
   `asleep_wake_m` wakes, as do Touch and Damage, then `groggy_s` of low alertness. Rain and storms scale sight range
-  (`weather_sight_mul`) and mask noise (`weather_mask`); storms also send people to cover (AI27).
+  (`weather_sight_mul`) and mask noise (`weather_mask`); storms also send people to cover (AI27, [ai-freetime.md](ai-freetime.md)).
 - **Models** (`DetectionModel`, crime.md): **Meter** (above; framework default) or **Classic**: per sight check one
   seeded roll `hash(actor, target, tick)` against concealment sets level 1 on success, else nothing.
 
@@ -461,6 +461,7 @@ Fact store, Nemesis-style relations and vendettas, bounded gossip, reputation pe
 
 `find_slots`, `claim`/`release` (host) and per-activity method fragments: [interaction.md](interaction.md); carry and
 `Relocate`: [interaction-carry.md](interaction-carry.md). Until IN9 the adapter's pathgrid wander stands in.
+The NPC side (AI14 = IN8: `UseNear`, `pick_slot`, the use steps, the walker's pose, swing doors): [ai-slots.md](ai-slots.md).
 
 ## Tiers and budget (owner decision 5)
 
@@ -574,7 +575,7 @@ facts, tiers, paths, claims. 6: per-player awareness and memory. 7: stable ids. 
 
 ## Saves
 
-Sections (owner-keyed, versioned, save.md): `sf/ai` per actor (directive stack, schedule cursor, tier-0
+Sections (owner-keyed, versioned, save.md): `sf/ai` per actor (directive stack incl. schedule pushes, no schedule cursor: ai-schedules.md "Saves"; tier-0
 `LogicalState`, current activity and claim, drive and running directive id) and `sf/aimemory` (facts, relations: [ai-memory.md](ai-memory.md)). Not
 saved: plans, traces, awareness, path requests, `DirectiveDone` events (rebuilt on load; promotion resolve places
 actors). Belongs to the one state registry when it exists (vision §4.2.3).

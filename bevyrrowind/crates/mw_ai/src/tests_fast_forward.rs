@@ -155,7 +155,7 @@ mod rule {
             Some(RouteRef { from: from.clone(), to: to.clone(), length_m, speed_mps: 2.0 })
         }
 
-        fn point_on(&self, route: &RouteRef, progress_m: f32) -> Location {
+        fn point_on(&self, _actor: ActorKey, route: &RouteRef, progress_m: f32) -> Location {
             let d = route.from.pos.delta_f32(route.to.pos);
             let along = d.normalize_or_zero() * progress_m.min(d.length());
             Location::new(route.from.worldspace.clone(), route.from.pos.offset(along))
