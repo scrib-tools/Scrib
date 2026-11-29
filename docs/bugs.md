@@ -59,13 +59,15 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 - BG-24 | open | Surf failed: no surf at Seyda Neen, foam painted and wrong scale, no wet sand (2026-11-17). | visual-checks/terrain-water.md WA-9 | WA-9
 - BG-25 | open | Generated rivers rejected as a whole: hard cut, z-fighting, constant width, floating, no groove, no flow (owner 2026-11-26 evening). Fix = the parked rivers refactor (ROADMAP Phase 4 World generation). | visual-checks/terrain-water.md WA-13; `docs/reviews/owner-sitting-2026-11-26-evening.md` | WA-13
 
-- BG-81 | open | Water caustics shader never loads: `ERROR bevy_asset::server: Path not found: sf_water_bevy\shaders/water_caustics.wesl` at every launch (seen in level-cloud-lab, 2026-11-29); `caustics.rs:438` calls `load_embedded_asset!` but no `embedded_asset!` registers that file (grep). | owner launch log bw-owner-2026-11-29-180641/last.log:272 | -
+- BG-81 | fix built 2026-11-29 (`sf_water_bevy` lib.rs registers it; guard test `every_shader_is_registered`), owner WA-19 | Water caustics shader never loads: `ERROR bevy_asset::server: Path not found: sf_water_bevy\shaders/water_caustics.wesl` at every launch (seen in level-cloud-lab, 2026-11-29); `caustics.rs:438` calls `load_embedded_asset!` but no `embedded_asset!` registers that file (grep). | owner launch log bw-owner-2026-11-29-180641/last.log:272 | -
 ## Swimming
 
 Buoyancy loop (`wt/buoyancy`), spec `swimming.md`.
 
 - BG-26 | open | No diving: can't swim down (owner 2026-11-27). | ROADMAP 3.6; `mw_environment_bevy/src/swim.rs` | owner-bugs #4
 - BG-27 | open | No swimming animation plays (owner 2026-11-26 evening, WA-16). | visual-checks/terrain-water.md WA-16 | owner-bugs #5
+- BG-86 | open | Swimming at the surface floats the body too high: the waterline sits at the belly button, swimmers usually ride with it around the shoulders (owner 2026-11-29, level-water, WA-22/23 sitting). Likely the swim surface depth (`sf_water` swim.rs `Medium` surface vs body height) or the swim root offset. | visual-checks/terrain-water.md WA-23 | -
+- BG-87 | open | The waterline (camera at the surface, the line between above and below water) looks "a bit wonky", "not how it should look" (owner 2026-11-29, level-water-fog, WA-24 sitting; owner: a little nitpick, later; ask what is off before fixing). | visual-checks/terrain-water.md WA-24, WA-11 | -
 
 ## Physics, ragdolls, cloth
 

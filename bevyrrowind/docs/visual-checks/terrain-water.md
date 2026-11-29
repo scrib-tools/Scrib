@@ -323,7 +323,7 @@ Bad: walking on the water or through it to the canal bed, the view staying clear
 
 ### WA-22: Water Walking in the water lab (WW-1, WW-2, WL-2; `scene level-water`, `superfargoth/docs/specs/swimming.md` "Water Walking")
 
-Status: awaiting owner (built 2026-11-29, `wt/buoyancy`).
+Status: confirmed by owner 2026-11-29 (all four yes; "works perfectly"). Follow-up BG-86: the swimmer floats too high.
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-water` (the water lab, 12:00 clear; camera `shore` over the
 dry deck looking east at the pool; the one bottom line reads `N: Water Walking OFF`).
 Do: F11 (the player drops onto the deck), N (the line says ON), walk east off the deck onto the water and out to the
@@ -343,7 +343,7 @@ Bad: sinking with ON, standing in mid-air or jittering on the surface, being pus
 
 ### WA-23: Wading slows you down (WD-1a, WD-1b, WL-2; `scene level-water`, `superfargoth/docs/specs/swimming.md` "Wading")
 
-Status: awaiting owner (built 2026-11-29, `wt/buoyancy`). Same launch as WA-22, one sitting: do this one first, with
+Status: confirmed by owner 2026-11-29 (all four yes). Follow-up BG-86: at the surface the waterline is at the belly, should be near the shoulders. Same launch as WA-22, one sitting: do this one first, with
 Water Walking OFF (the bottom line reads `N: Water Walking OFF`; leave N alone).
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-water` (12:00 clear, camera `shore` behind the spawn on the
 dry deck, facing east). Do: F11, then run (and once walk, once sprint) east off the deck straight down the 6 m wide ramp
@@ -362,7 +362,7 @@ Bad: full speed until the swim, a sudden drop or jump in speed, stuck on the ram
 
 ### WA-24: Particles under the water take its fog (WT-4b, WT-5; `scene level-water-fog`, `superfargoth/docs/specs/water-translucents.md`)
 
-Status: awaiting owner (built 2026-11-29, `wt/buoyancy`). Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-water-fog`
+Status: confirmed by owner 2026-11-29 (1-4 yes). Follow-up BG-87: the waterline looks "a bit wonky" from the camera at the surface. Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-water-fog`
 (12:00 clear, camera `bubbles` 2 m under the pool's surface past the ramp's foot, looking east). Two bubble emitters
 stand on the floor 4 and 14 m ahead (the dock wall behind the far one); a tiki torch burns on the dock above the surface.
 Tab switches A (particles in the water's fog, new) / B (in the air's fog, before); one line on screen names the live arm.

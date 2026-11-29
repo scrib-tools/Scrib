@@ -2129,3 +2129,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-29 (owner): test levels declare their parts, strict: a `parts:` list in `levels/<name>.ron`, every viewer
   part not listed is off (mapped onto the existing `--off <part>` switches); the navmesh builds only where something
   walks. Industry: UE/Unity test maps carry only their own systems (test-levels.md "Declared parts", planned).
+- 2026-11-29 (owner) Moored boats bobbing parked for a later Sea of Thieves boat pass (with no water inside hulls, boats
+  lashed to a dock/platform held still, ropes via later soft-body/cloth physics); moving platforms (IN11) may go ahead in
+  parallel. The buoyancy loop stops after WT-5b.

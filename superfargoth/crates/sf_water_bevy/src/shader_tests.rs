@@ -1210,3 +1210,26 @@ fn shafts_apply_matches_its_rust_side() {
     assert!(read("src/medium.rs").contains("Vec4::new(depth, settings.kd_scale.max(0.0), look.phase_g, 0.0)"), "the body's phase_g is not in params.z");
     assert!(read("src/shafts.rs").contains("g: under.params.z,"), "the volume does not take the body's phase_g");
 }
+
+/// Every shader file is registered with the asset server (`embedded_asset!` or
+/// `load_shader_library!`): a `load_embedded_asset!` of an unregistered file finds nothing in the game
+/// ("Path not found", the pass never draws) while the source-reading tests above still pass
+/// (2026-11-29: `water_caustics.wesl` was never registered, so caustics did not draw).
+#[test]
+fn every_shader_is_registered() {
+    let dir = PathBuf::from(CRATE).join("src");
+    let mut sources = String::new();
+    for entry in std::fs::read_dir(&dir).expect("src") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_some_and(|e| e == "rs") {
+            sources.push_str(&std::fs::read_to_string(&path).expect("source"));
+        }
+    }
+    for entry in std::fs::read_dir(dir.join("shaders")).expect("shaders") {
+        let name = entry.expect("entry").file_name().into_string().expect("utf-8 name");
+        let path = format!("\"shaders/{name}\")");
+        let registered = sources.contains(&format!("embedded_asset!(app, {path}"))
+            || sources.contains(&format!("load_shader_library!(app, {path}"));
+        assert!(registered, "{name} is not registered with embedded_asset! or load_shader_library!");
+    }
+}

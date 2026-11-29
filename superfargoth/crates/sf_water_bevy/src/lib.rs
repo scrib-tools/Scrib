@@ -559,6 +559,7 @@ impl Plugin for WaterPlugin {
         embedded_asset!(app, "shaders/water_waterline.wesl");
         embedded_asset!(app, "shaders/water_lens.wesl");
         embedded_asset!(app, "shaders/water_shafts.wesl");
+        embedded_asset!(app, "shaders/water_caustics.wesl");
         app.init_resource::<OceanSpectrum>()
             .init_resource::<WaterFrame>()
             .init_resource::<WaterWind>()
