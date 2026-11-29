@@ -139,6 +139,11 @@ sample is volumetric fog sampling the caustics buffer (U); Abyssal Garden a half
   `TextureCache`: a multi-view ping-pong could swap), `ShaftsHistory::step` (Bevy-free rule; a view not run is dropped).
   One compute pass, both dispatches, `water_shafts`. `g` is `WaterOptics::default().phase_g` until U6c. The integrated
   alpha is the mean T (unused). sf_water re-exports the froxel layout (no new dep). Tests: 4 unit + shader layout/twins.
+- **As built U6b2** (2026-11-29): `mw_environment_bevy` `water.rs` `bind_shafts` registers `water.shafts` + its
+  `FeatureSwitch` (Features panel, Water) and binds slices, history, near, far and strength live into
+  `WaterShaftsSettings`; both lists are in `LANE_TUNABLES` and the app CATALOG. Part `watershafts` (`Kind::Live`:
+  `--off watershafts` writes the switch off at CommandLine; `shafts` stays the sky's). Tests: `shafts_switch_and_tunables_live`,
+  `off_watershafts_writes_its_live_switch_off`, perf `Off` flags.
 
 ## Tunables
 

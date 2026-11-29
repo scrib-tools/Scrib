@@ -46,6 +46,10 @@ pub use sf_water_bevy::TUNABLES as WATER_TUNABLES;
 /// U5b2: the caustics pass's tunables (`bind_caustics`) and the plane depths and fades.
 pub use sf_water_bevy::CAUSTICS_TUNABLES as WATER_CAUSTICS_TUNABLES;
 pub use sf_water::caustics::TUNABLES as WATER_CAUSTICS_LOOK_TUNABLES;
+/// U6b2: the shafts volume's tunables (`bind_shafts`: switch, slices, history) and its near, far
+/// and strength (`sf_water::shafts`).
+pub use sf_water_bevy::SHAFTS_TUNABLES as WATER_SHAFTS_TUNABLES;
+pub use sf_water::shafts::TUNABLES as WATER_SHAFTS_LOOK_TUNABLES;
 /// TUN-W: the water core's own list (lake/river mesh `water.lake.*`/`water.river.*`, shore
 /// `water.surf*`/`water.shore.*`, breath), the lens' (`water.lens.*`) and the waterline's
 /// (`water.waterline.*`), for the app's tunables catalog.
@@ -61,12 +65,14 @@ pub const LANE_TUNABLES: &[(&str, &[&dyn sf_tunables_bevy::sf_tunables::AnyDef])
     ("sf_water::lens", WATER_LENS_LOOK_TUNABLES),
     ("sf_water::waterline", WATERLINE_TUNABLES),
     ("sf_water::caustics", WATER_CAUSTICS_LOOK_TUNABLES),
+    ("sf_water::shafts", WATER_SHAFTS_LOOK_TUNABLES),
     ("sf_water::joins", sf_water::joins::TUNABLES),
     ("sf_water::buoyancy", sf_water::buoyancy::TUNABLES),
     ("sf_water::swim", crate::swim::TUNABLES),
     ("sf_water::breath", crate::breath::TUNABLES),
     ("sf_water_bevy", WATER_TUNABLES),
     ("sf_water_bevy::caustics", WATER_CAUSTICS_TUNABLES),
+    ("sf_water_bevy::shafts", WATER_SHAFTS_TUNABLES),
     ("sf_buoyancy_bevy", crate::float::TUNABLES),
     ("mw_water::sea_state", SEA_STATE_TUNABLES),
     ("mw_water::optics", WATER_OPTICS_TUNABLES),
@@ -251,6 +257,8 @@ pub(crate) fn bind_medium(app: &mut App) {
     bind_lens(app);
     // U5b2: the caustics under the water.
     bind_caustics(app);
+    // U6b2: the light shafts under the water.
+    bind_shafts(app);
 }
 
 /// W-LENS2: the lens droplets after surfacing (live switch; `--off lensdrops` writes it off), the
@@ -290,6 +298,23 @@ fn bind_caustics(app: &mut App) {
     let _out = app.add_tunable(&FADE_START_M).bind_resource(|c: &mut C, v| c.look.fade_start_m = v);
     let _near = app.add_tunable(&VIEW_FADE_START_M).bind_resource(|c: &mut C, v| c.look.view_fade_start_m = v);
     let _far = app.add_tunable(&VIEW_FADE_END_M).bind_resource(|c: &mut C, v| c.look.view_fade_end_m = v);
+}
+
+/// U6b2: the shafts volume (`sf_water_bevy::shafts`): `water.shafts` (live switch; `--off watershafts`
+/// writes it off), its slices and history weight, and its near, far and strength (`sf_water::shafts`),
+/// live into `WaterShaftsSettings`. The tier comes from [`bind_quality`]'s `WaterQuality`, which the
+/// pass reads in extract (Low and Medium: none).
+fn bind_shafts(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water::shafts::{FAR_M, NEAR_M, STRENGTH};
+    use sf_water_bevy::{WaterShaftsSettings as S, WATER_SHAFTS, WATER_SHAFTS_HISTORY, WATER_SHAFTS_SLICES};
+    let _on = app.add_tunable(&WATER_SHAFTS).bind_resource(|s: &mut S, v| s.enabled = v);
+    app.add_feature_switch(&sf_water_bevy::SHAFTS);
+    let _slices = app.add_tunable(&WATER_SHAFTS_SLICES).bind_resource(|s: &mut S, v| s.slices = v);
+    let _history = app.add_tunable(&WATER_SHAFTS_HISTORY).bind_resource(|s: &mut S, v| s.history = v);
+    let _near = app.add_tunable(&NEAR_M).bind_resource(|s: &mut S, v| s.core.near_m = v);
+    let _far = app.add_tunable(&FAR_M).bind_resource(|s: &mut S, v| s.core.far_m = v);
+    let _strength = app.add_tunable(&STRENGTH).bind_resource(|s: &mut S, v| s.core.strength = v);
 }
 
 /// The shore product's tunables (TUN-W), registered so the console and `--set` reach them: the surf
@@ -890,6 +915,45 @@ mod tests {
         app.update();
         let back = frame(&app).expect("back on live");
         assert_eq!((back.dims.planes, back.max_ratio, back.margin_m), (3, 16.0, 2.0));
+    }
+
+    /// U6b2: the shafts switch is registered, on by default, and it and every shafts tunable follow
+    /// a set live; switched off, the volume's extracted frame is gone (`ShaftsFrame::of` is what the
+    /// render world's extract inserts or removes), and back on it returns with the new grid and reach.
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: parsed small decimals
+    fn shafts_switch_and_tunables_live() {
+        use sf_water_bevy::{ShaftsFrame, WaterQuality, WaterShaftsSettings as S};
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<S>();
+        super::bind_shafts(&mut app);
+        app.update();
+        let switches = app.world().resource::<FeatureSwitches>();
+        assert_eq!(switches.get("water.shafts"), Some(&sf_water_bevy::SHAFTS), "registered");
+        assert_eq!(*app.world().resource::<S>(), S::default());
+        let sun = [(bevy_math::Vec3::splat(1.0e5), bevy_math::Vec3::new(0.0, 0.8, 0.6))];
+        let frame = |app: &App| ShaftsFrame::of(app.world().resource::<S>(), WaterQuality::High, &sun, 1, bevy_math::IVec3::ZERO);
+        assert!(frame(&app).is_some(), "on by default: the volume runs on High");
+        for (name, value) in [
+            ("water.shafts", "off"),
+            ("water.shafts.slices", "32"),
+            ("water.shafts.history", "0.5"),
+            ("water.shafts.near_m", "0.5"),
+            ("water.shafts.far_m", "40"),
+            ("water.shafts.strength", "1.5"),
+        ] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let s = *app.world().resource::<S>();
+        assert!(!s.enabled);
+        assert_eq!((s.slices, s.history), (32, 0.5));
+        assert_eq!((s.core.near_m, s.core.far_m, s.core.strength), (0.5, 40.0, 1.5));
+        assert_eq!(frame(&app), None, "off: no extracted frame, no dispatch");
+        app.world_mut().write_message(SetTunable::new("water.shafts", "on", SetBy::Console));
+        app.update();
+        let back = frame(&app).expect("back on live");
+        assert_eq!((back.froxels.size, back.froxels.near, back.froxels.far, back.strength), ([160, 90, 32], 0.5, 40.0, 1.5));
     }
 
     /// U4c + U4d: the meniscus and drive band tunables reach the settings live (dev panel / console).
