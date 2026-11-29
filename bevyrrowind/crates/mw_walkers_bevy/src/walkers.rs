@@ -164,7 +164,7 @@ impl GroundProbe for MwGround {
 /// world: statics, terrain chunks and props, physics.md "Queries"); false
 /// with `--off physics`, where [`MwGround`]'s `StaticWorld` stays the ground.
 #[derive(Resource, Clone, Copy)]
-struct GroundOnPhysics(bool);
+pub(crate) struct GroundOnPhysics(pub(crate) bool);
 
 /// The ground the mover uses, for the scaffold's own probes and stats.
 #[derive(bevy_ecs::system::SystemParam)]

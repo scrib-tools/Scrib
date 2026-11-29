@@ -608,6 +608,7 @@ fn step_tier0(
         traverse: world.traverse(),
         speed: &speed,
         settings: shelters.1.as_deref().copied().unwrap_or_default(),
+        cover: None,
     };
     let seams = sf_ai_bevy::AmbientSeams { shelter: &shelter, lamps: &crate::ambient::NoLamps };
     let mut events = std::mem::take(&mut tick.events);

@@ -108,6 +108,10 @@ pub struct AiRays {
     /// Light rays cast this tick (`AI8d2`, outside the queue), charged to `max_rays_per_tick`
     /// before the queue's sight rays.
     pub light_cast: u32,
+    /// Rays the game cast this tick outside the queue before [`AiPerceptionSystems::Sight`] (the
+    /// shelter's covered-spot search, `AI27d2b`, ai-freetime.md 3), charged like the light rays;
+    /// the sight cast clears it after reading.
+    pub host_cast: u32,
 }
 
 impl Default for AiRays {
@@ -121,6 +125,8 @@ impl Default for AiRays {
             refused: 0,
             // tunables: const (a counter's start)
             light_cast: 0,
+            // tunables: const (a counter's start)
+            host_cast: 0,
         }
     }
 }
@@ -499,7 +505,8 @@ fn cast_rays<G: GroundProbe + Resource>(
 ) {
     let Some(probe) = probe else { return };
     let SightScratch { pending, hits, los, .. } = &mut *scratch;
-    let budget = settings.budget.max_rays_per_tick.saturating_sub(rays.light_cast);
+    let budget = settings.budget.max_rays_per_tick.saturating_sub(rays.light_cast).saturating_sub(rays.host_cast);
+    rays.host_cast = 0;
     let AiRays { queue, results, stats, .. } = &mut *rays;
     let mut backend = ProbeLos { probe: &*probe, scratch: los };
     *stats = queue.process(budget, &mut backend, results);

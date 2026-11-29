@@ -42,6 +42,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_world::Location;
 
 use crate::AiDirectives;
+use crate::AiPerceptionSystems;
 use crate::logical::AiLogical;
 use crate::schedule::AiScheduleSystems;
 
@@ -214,7 +215,9 @@ impl AiAmbient {
 // --- Edges ------------------------------------------------------------------------------------
 
 /// The fixed-tick set of the game's ambient edge system, after the schedule edges (a window
-/// pushed this tick lands under a shelter pair) and before `ControllerSystems::Drive`.
+/// pushed this tick lands under a shelter pair), before [`AiPerceptionSystems::Sight`] (the game's
+/// cover rays, [`crate::AiRays::host_cast`], are charged before sight's) and before
+/// `ControllerSystems::Drive`.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AiAmbientSystems {
     /// The game's system calling [`AiAmbientTick::apply`].
@@ -336,6 +339,13 @@ impl AiAmbientTick<'_> {
         self.ambient.is_some()
     }
 
+    /// `actor`'s next tick at tier 1-2 picks again as its first one: the game's shelter search
+    /// waited for ray budget this tick (`AI27d2b`, ai-freetime.md "Tunables": picks past the tick's
+    /// ray budget wait for the next tick).
+    pub fn retry(&mut self, actor: ActorKey) {
+        self.edges.seen.remove(&actor);
+    }
+
     /// [`apply_ambient_edges`] at `now` with the game's `policy` and seams, counted into
     /// [`AiAmbientStats`]; directive ends go to `events`.
     pub fn apply(
@@ -386,7 +396,10 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<AiAmbientStats>()
         .configure_sets(
             FixedUpdate,
-            AiAmbientSystems::Edges.after(AiScheduleSystems::Edges).before(ControllerSystems::Drive),
+            AiAmbientSystems::Edges
+                .after(AiScheduleSystems::Edges)
+                .before(AiPerceptionSystems::Sight)
+                .before(ControllerSystems::Drive),
         );
     add_ambient_tunables(app);
 }

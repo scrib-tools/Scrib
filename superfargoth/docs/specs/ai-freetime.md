@@ -275,6 +275,18 @@ The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
 - Gaps: an interior reached only through another interior is not offered; a bodiless tier-0 actor (unloaded cell) has
   no walk speed, so it gets no shelter (it holds at tier 0 anyway). Tests: `ambient_tests` (2).
 
+**As built AI27d2b (2026-11-29):**
+- `mw_walkers_bevy/src/ambient.rs` `CoverProbe`: `covered` = one upward ray from the head top (`roof_query`, to
+  `roof_max_h_m` over the feet); `covered_spot` = `ring_offsets` (rays split over the rings by radius, cumulative floor,
+  even rings turned half a step) snapped to the actor's navmesh, minus points within `cover_spacing_m` of another
+  candidate or a held `Ambient` `StayNear` home, cast in one batch nearest first. **Nearest by straight distance**, not
+  path (one A* per candidate is too dear; the `GoTo` plans the walk). Probe = the walkers' ground (physics or `MwGround`).
+- Budget: `max_rays_per_tick` less the last tick's `light_cast`; `AiAmbientSystems::Edges` now runs before
+  `AiPerceptionSystems::Sight` and writes `AiRays::host_cast`, which sight subtracts. Out of rays: `covered` reads true
+  (no pick), the actor is retried next tick (`AiAmbientTick::retry`) and its search resumes past the samples already cast
+  (`CoverSearches` bit mask). Gap: under a sight load that takes the whole budget every tick, cover picks wait.
+  Tests: `ambient_tests` (+4).
+
 ## Review (AI27-REV, 2026-11-29, against code at `7a4271dd`)
 
 The fixes are folded into the sections above. Six claims were wrong or incomplete:
