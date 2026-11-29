@@ -2104,3 +2104,9 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   as one scene with a live toggle at a fixed weather, hour and camera start, never two launches; test scenes and review
   tools show no wall of text and confirm every action on screen; a check brief = what was built, what to do, 2-4 yes/no.
 - 2026-11-26 (owner): the meta-coordinator workflow (one coordinator session relaying to lane orchestrators) is retired the day it was tried: coordination cost as much as the code (`docs/reviews/agent-cost-audit-2026-11-26.html`). No relay or launcher sessions (CONTRIBUTING "Parallel sessions" 6); playbook archived in `docs/archive/meta-coordinator-2026-11-26.md`.
+- 2026-11-29 (owner): CI only saves time when nobody waits for it or the laptop is busy; a lone session blocking on
+  its run gains nothing over the local gate. Before waiting on CI, start every step that doesn't need its verdict
+  (CONTRIBUTING "Building", CI bullet).
+- 2026-11-29 (owner): clouds port cloudscape (github.com/Fishypants/cloudscape, MIT, @3bd765e1) as much as possible,
+  settings and values included: CL-1..CL-5 are a port of its noise, density and lighting into our pipeline; its
+  sampling, atmosphere and terrain are not taken (weather/clouds.md "Port source: cloudscape").

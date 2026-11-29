@@ -160,6 +160,8 @@ fi
 # Ticket: <epoch seconds>.<nanoseconds>-<lane>-<shell pid>, holding the command and where it came from.
 ticket="$queue/$(date +%s.%N)-$lane-$$"
 printf '%s  [%s]\n' "cargo $*" "$PWD" > "$ticket"
+# A freeze-exempt ticket says so on its second line, so the wait loop can let it pass frozen tickets ahead of it.
+[ -n "$SCRIB_BUILD_FREEZE_OK" ] && echo "freeze-ok" >> "$ticket"
 
 write_log() {
     local rc="$1" end wait run units="-" bevy="-"
@@ -200,6 +202,15 @@ while :; do
     esac
     last=$now
     all="$(live_tickets)"; mine="$(in_lane "$all" $lane)"; me="${ticket##*/}"
+    # During a freeze, freeze-exempt tickets go first (in order): a frozen ticket at the head would otherwise hold
+    # the very build that ends the freeze (deadlock seen 2026-11-27).
+    if [ -f "$freeze" ]; then
+        ok=""; rest=""
+        for t in $mine; do
+            if grep -qsx 'freeze-ok' "$queue/$t"; then ok+="$t"$'\n'; else rest+="$t"$'\n'; fi
+        done
+        mine="$(printf '%s%s' "$ok" "$rest" | sed '/^$/d')"
+    fi
     first="$(head -1 <<< "$mine")"
     if [ "$first" = "$me" ]; then
         # The other lane's running ticket is expected to compile beside this one, except while the owner plays:

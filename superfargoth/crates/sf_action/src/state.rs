@@ -69,7 +69,10 @@ pub struct BodyMemory {
     /// This airtime began with a launch (no coyote jump).
     pub launched: bool,
     /// The body swam last tick ([`crate::Sense::swim`]): entering water is a touchdown edge.
-    #[serde(default)]
+    /// Not serialized, as [`ActionState::seat`]: the save format is not self-describing, so a new
+    /// field would break every frozen `sf.character` shape; a save mid-swim loads with `false` and
+    /// the first tick sees one entered-water edge again (no landing band plays on it).
+    #[serde(skip)]
     pub swimming: bool,
 }
 

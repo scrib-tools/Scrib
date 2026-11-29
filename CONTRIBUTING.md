@@ -159,7 +159,10 @@ anywhere in Bevy's dependency closure (`superfargoth/docs/build-perf.md` "Featur
   parallel) runs everything below off the laptop; follow it with `gh run watch --interval 120` (never a tighter loop: all
   sessions share one GitHub API quota of 5000 calls/h, and `gh run watch` polls every 3 s by default), read failures with
   `gh run view --log-failed`, and `ci_push.sh --done <name>` after. Push it before an owner launch, so the owner checks
-  while CI runs. The laptop runs only your slice's `-p` checks; run the full list locally (from the root, compiling
+  while CI runs. **CI saves time only when nobody waits for it, or when the laptop is busy (owner 2026-11-29):** a lone
+  session that blocks on its ~20 min run gains nothing over the local gate. So before waiting, start every step that
+  doesn't need its verdict (a loop relaunch, the next slice, docs); keep only the step that does (ff of main after a
+  multi-branch merge) behind it. The laptop runs only your slice's `-p` checks; run the full list locally (from the root, compiling
   ones through `cargo_turn.sh`) only when CI is down:
 
   ```sh
