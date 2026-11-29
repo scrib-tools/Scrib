@@ -229,8 +229,9 @@ under the ~0.5 ms noise floor, so no bench row.
 
 ### Build rows (one deliverable + its test each)
 
-- **WT-1 census** (measurement, real install; `#[ignore = "measurement: ..."]` in `mw_world/tests/real_install.rs`,
-  no manifest change: `mw_nif`, `mw_records` deps and `mw_install`/`mw_vfs` dev-deps exist): every cell with water
+- **WT-1 census** (measurement, real install; a new section of the existing W0 census example
+  `mw_world/examples/water_census.rs`, which already walks exterior water heights and interiors with water, counts
+  only; no manifest change): every cell with water
   (exteriors at sea level 0, interiors with `water_height`), every placed ref whose NIF has a `Blend`/`Add` material
   (`mw_nif::Material::alpha_mode`; cutout candidates counted apart: `mw_assets` may turn them into `Mask`) or a
   particle emitter (`mw_nif::census::object_types`: the `NiParticleSystemController` family), whose bounds
