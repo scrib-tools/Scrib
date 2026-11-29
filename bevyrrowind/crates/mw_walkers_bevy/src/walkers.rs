@@ -1943,3 +1943,7 @@ mod greeting_sight_tests;
 #[cfg(test)]
 #[path = "schedule_edges_tests.rs"]
 mod schedule_edges_tests;
+
+#[cfg(test)]
+#[path = "ambient_tests.rs"]
+mod ambient_tests;

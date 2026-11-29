@@ -266,6 +266,15 @@ The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
   interiors. Balmora: 6 of 16 street NPCs shelter, no guard; 7 public interiors with an open door out (Temple, both
   guilds, 4 taverns). Tests: `tests_ambient` (3), two `tests_policy` cases, `balmora_shelterers_and_public_interiors`.
 
+**As built AI27d2a (2026-11-29; d2 split: a = public interiors + wiring, b = covered spots):**
+- `mw_walkers_bevy/src/ambient.rs`: `GameShelter` (outdoors = `AmbientShelters::exterior`; public interior =
+  `nearest_public`: interiors with a door out into the actor's worldspace within straight reach, then
+  `WorldGraph::route` at its walk speed, live door states, no lock opened, `cost_s <= ai.shelter.public_max_s` (60 s),
+  target `send_to::cell_entry`), `NoLamps` until AI27e, `apply_ambient` in `AiAmbientSystems::Edges` (`Renewing`,
+  `AiRuns`, `follow_renewed`); the tier-0 step and skip use `step_ambient` / `fast_forward_ambient` with the same seams.
+- Gaps: an interior reached only through another interior is not offered; a bodiless tier-0 actor (unloaded cell) has
+  no walk speed, so it gets no shelter (it holds at tier 0 anyway). Tests: `ambient_tests` (2).
+
 ## Review (AI27-REV, 2026-11-29, against code at `7a4271dd`)
 
 The fixes are folded into the sections above. Six claims were wrong or incomplete:

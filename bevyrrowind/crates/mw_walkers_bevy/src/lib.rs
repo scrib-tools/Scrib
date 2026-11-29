@@ -10,6 +10,7 @@
 //! `directive_drive`: the stack's serving directive drives the routine (`MA2d2`: `StayNear`, `GoTo`).
 //! `script_ai`: `MWScript` AI pushes onto the stacks and the reads' [`crate::script_ai::AiRuns`] (`MA2c2`).
 //! `schedule_edges`: schedule window edges under Morrowind's stack rules, and the seed's window (`AI11e`).
+//! `ambient`: free time, the shelter seam over the worldspace graph and the ambient edges (`AI27d2a`).
 //! `head_track`: NPCs turn their heads to the player, `OpenMW`'s head tracking (`AN8b`).
 //! `in_view`: the tier allocator's `AiInView` from each player's `AiViewer` frustum (`MA20a`).
 //! `greeting`: NPCs greet the player, `OpenMW`'s greeting machine from `mw_ai` acted on (`MA4c2`).
@@ -18,6 +19,7 @@
 //! `crossing`: a body that walks into another loaded cell becomes that cell's (`AI10c3b2`);
 //! `bodiless`: a bodiless tier-0 actor's overlay entry follows its logical position (`AI10c3c2a`).
 
+pub mod ambient;
 pub mod bodiless;
 pub mod crossing;
 pub mod directive_drive;

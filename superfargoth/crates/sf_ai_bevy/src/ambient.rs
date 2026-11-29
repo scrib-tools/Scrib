@@ -326,6 +326,16 @@ pub struct AiAmbientTick<'w> {
 }
 
 impl AiAmbientTick<'_> {
+    /// The stacks (for what each serves before the tick).
+    pub fn directives(&self) -> &AiDirectives {
+        &self.directives
+    }
+
+    /// Whether the game inserted [`AiAmbient`].
+    pub fn has_ambient(&self) -> bool {
+        self.ambient.is_some()
+    }
+
     /// [`apply_ambient_edges`] at `now` with the game's `policy` and seams, counted into
     /// [`AiAmbientStats`]; directive ends go to `events`.
     pub fn apply(

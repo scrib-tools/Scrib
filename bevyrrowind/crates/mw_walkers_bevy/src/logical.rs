@@ -437,6 +437,7 @@ pub fn add(app: &mut App) {
         .init_resource::<crate::bodiless::BodilessSpawns>()
         .init_resource::<sf_ai_bevy::AiBodilessStats>()
         .init_resource::<PromoteDoorSettings>();
+    crate::ambient::add(app);
     let _door = app.add_tunable(&PROMOTE_DOOR_RADIUS_M).bind_resource(|s: &mut PromoteDoorSettings, v| s.radius_m = v);
     app.add_systems(
             FixedUpdate,
@@ -498,18 +499,18 @@ impl Tier0World<'_> {
 }
 
 /// The walk speed a `GoTo` uses (`drive_directives`): the reaction's, the wander's, the corridor's.
-fn walk_speed_of(reaction: Option<&Reaction>, walker: Option<&Walker>, nav: Option<&NavCorridor>) -> Option<f32> {
+pub(crate) fn walk_speed_of(reaction: Option<&Reaction>, walker: Option<&Walker>, nav: Option<&NavCorridor>) -> Option<f32> {
     reaction.and_then(|r| r.walk_speed).or_else(|| walker.map(|w| w.driver.walk_speed)).or_else(|| nav.map(|n| n.follower.speed))
 }
 
 /// Every body's key, sorted, for the envs' lookups (built only on ticks with a stored state).
-fn key_index(keys: impl Iterator<Item = (ActorKey, Entity)>) -> Vec<(ActorKey, Entity)> {
+pub(crate) fn key_index(keys: impl Iterator<Item = (ActorKey, Entity)>) -> Vec<(ActorKey, Entity)> {
     let mut index: Vec<_> = keys.collect();
     index.sort_unstable();
     index
 }
 
-fn find(index: &[(ActorKey, Entity)], key: ActorKey) -> Option<Entity> {
+pub(crate) fn find(index: &[(ActorKey, Entity)], key: ActorKey) -> Option<Entity> {
     index.binary_search_by_key(&key, |p| p.0).ok().map(|i| index[i].1)
 }
 
@@ -584,6 +585,7 @@ fn step_tier0(
     grids: Option<Res<Pathgrids>>,
     player: (Query<&ActionBody, With<PlayerBody>>, Option<Res<ActiveWorldspace>>),
     bodies: Query<(Entity, &AiActor, &Mover, &ActorSpace, Option<&Reaction>, Option<&Walker>, Option<&NavCorridor>)>,
+    shelters: (Option<Res<crate::ambient::AmbientShelters>>, Option<Res<crate::ambient::ShelterSettings>>),
 ) {
     let skip = skips.as_deref_mut().and_then(AiTimeSkips::take);
     if t0.store().is_empty() {
@@ -598,13 +600,23 @@ fn step_tier0(
     let env = WorldGraphEnv::new(world.graph.as_deref().map(|g| &g.0), &door, world.traverse(), &speed, &nowhere, &body);
     let policy = Renewing::default();
     let ctx = LogicalCtx { env: &env, transitions: &world.transitions.0, policy: &policy, time_scale: world.time_scale() };
+    // AI27d2a: the free-time edges at tier 0 (no rays: `TierZeroShelter` inside `step_ambient`).
+    let shelter = crate::ambient::GameShelter {
+        shelters: shelters.0.as_deref(),
+        graph: world.graph(),
+        door: &door,
+        traverse: world.traverse(),
+        speed: &speed,
+        settings: shelters.1.as_deref().copied().unwrap_or_default(),
+    };
+    let seams = sf_ai_bevy::AmbientSeams { shelter: &shelter, lamps: &crate::ambient::NoLamps };
     let mut events = std::mem::take(&mut tick.events);
     if let Some((from, _)) = skip {
         let rules = skip_rules(t0.store(), grids.as_deref(), &player, bodies.iter().map(|(_, a, m, s, ..)| (a.0, m, s)));
-        t0.fast_forward((from, world.clock.now), &ctx, &rules, &mut events);
+        t0.fast_forward_ambient((from, world.clock.now), &ctx, seams, &rules, &mut events);
         tick.dark = true;
     } else {
-        t0.step(world.clock.now, &ctx, &mut events);
+        t0.step_ambient(world.clock.now, &ctx, seams, &mut events);
     }
     tick.events = events;
     tick.renewed = policy.take();
