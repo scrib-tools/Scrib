@@ -466,7 +466,11 @@ fn underwater_post_is_gated_on_the_medium() {
     }
     let medium = std::fs::read_to_string(PathBuf::from(CRATE).join("src/medium.rs")).expect("source");
     assert!(medium.contains("if post_on(&settings, &uniform) {"), "the extract does not gate on post_on");
-    assert!(medium.contains("e.insert((UnderwaterUniform::new(m, &look, sun, ambient, &settings, eye.y).with_quality(**quality), UnderwaterCaustics::new(body, key_texture)));"), "no uniform for the post");
+    assert!(
+        medium.contains("let under = UnderwaterUniform::new(m, &look, sun, ambient, &settings, eye.y).with_quality(**quality);")
+            && medium.contains("e.insert((under, UnderwaterCaustics::new(body, key_texture)));"),
+        "no uniform for the post"
+    );
     assert!(medium.contains("if sky_occluded(&uniform) {\n                e.insert(SkyOccluded);\n            } else {\n                e.remove::<SkyOccluded>();"), "the sky gate does not follow the state");
     assert!(medium.contains("e.remove::<(UnderwaterUniform, UnderwaterCaustics, SkyOccluded, crate::render::UnderwaterBindings)>();"), "the post is not removed when the camera surfaces");
     let render = std::fs::read_to_string(PathBuf::from(CRATE).join("src/render.rs")).expect("source");

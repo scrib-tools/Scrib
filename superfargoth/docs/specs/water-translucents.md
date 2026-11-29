@@ -263,6 +263,13 @@ under the ~0.5 ms noise floor, so no bench row.
   to `MEDIUM_*`) and `translucent_water_length(mode, eye, pos, p0, level)`, the `view_medium_length` twin through
   `fog_distance` from `p0`; tests (`underwater_tests.rs`): WHOLE / NONE / zero distance, PLANE below, above (exit
   1/rise, at two levels), `p0` at or above the plane with the eye under, level rays, packed texels = `underwater_colour`.
+  **As built (WT-3b, 2026-11-29):** `sf_water_bevy` `medium.rs`: `view_medium_texels(&UnderwaterUniform)` (σt =
+  `optics().extinction()`, `L∞ = albedo·(ambient + sun)·light_at_depth(params.x)`, WHOLE on `LINE_WHOLE` else PLANE,
+  level `line.y`); `extract` takes `Option<ResMut<ViewMedium>>` and writes the first post camera's texels, else
+  `NO_MEDIUM`, every frame; `WATER_TRANSLUCENT_FOG` / `TRANSLUCENT_FOG` (Player, live) in `TUNABLES`, bound into
+  `WaterMediumSettings::translucent_fog` by `mw_environment_bevy` `bind_medium`. Tests: `medium_tests.rs` runs the
+  extract on a render world (deep → WHOLE, level, `L∞` = `underwater_colour` at ∞; waterline → PLANE; above, off →
+  `NO_MEDIUM` over a stale value); `water.rs` `translucent_fog_switch_registered_and_live`. No `--off` part yet.
 - **WT-4 consumers** (`mw_assets` particles, `sf_lod_bevy` light sprite + proxy blend, `sf_precip_bevy`,
   `sf_surface_bevy` kickup): bind `TranslucentMedium`, call `view_fog` + `view_fog_apply`; the guard's new rule; the
   crates' shader compile checks. Too wide for one slice if it fails: split game (`mw_assets`) from framework.

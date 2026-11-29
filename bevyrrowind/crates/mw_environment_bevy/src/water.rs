@@ -243,6 +243,9 @@ pub(crate) fn bind_medium(app: &mut App) {
     // U2: the surface seen from below (live switch; `--off waterbelow` writes it off).
     let _below = app.add_tunable(&sf_water_bevy::WATER_BELOW).bind_resource(|m: &mut WaterMediumSettings, v| m.below = v);
     app.add_feature_switch(&sf_water_bevy::BELOW);
+    // WT-3b: the water fog on translucents (live switch; off = they keep the air's fog under water).
+    let _translucents = app.add_tunable(&sf_water_bevy::WATER_TRANSLUCENT_FOG).bind_resource(|m: &mut WaterMediumSettings, v| m.translucent_fog = v);
+    app.add_feature_switch(&sf_water_bevy::TRANSLUCENT_FOG);
     let _grid = app.add_tunable(&sf_water::waterline::WATERLINE_GRID).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline_grid = v);
     let _steps = app.add_tunable(&sf_water::waterline::WATERLINE_ITERATIONS).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline_iterations = v);
     // U4c: the meniscus film and its refraction above the line (the water quality tier zeroes the
@@ -928,6 +931,22 @@ mod tests {
         app.world_mut().write_message(SetTunable::new("water.below", "off", SetBy::Console));
         app.update();
         assert!(!app.world().resource::<sf_water_bevy::WaterMediumSettings>().below);
+    }
+
+    /// WT-3b: the water-fog-on-translucents switch is registered beside the medium's, on by
+    /// default, and follows a set live (the A/B arm of WA-24).
+    #[test]
+    fn translucent_fog_switch_registered_and_live() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<sf_water_bevy::WaterMediumSettings>();
+        super::bind_medium(&mut app);
+        app.update();
+        let switches = app.world().resource::<FeatureSwitches>();
+        assert_eq!(switches.get("water.translucent_fog.enabled"), Some(&sf_water_bevy::TRANSLUCENT_FOG), "registered");
+        assert!(app.world().resource::<sf_water_bevy::WaterMediumSettings>().translucent_fog, "on by default");
+        app.world_mut().write_message(SetTunable::new("water.translucent_fog.enabled", "off", SetBy::Console));
+        app.update();
+        assert!(!app.world().resource::<sf_water_bevy::WaterMediumSettings>().translucent_fog);
     }
 
     /// W-LENS2: the lens switch is registered, on by default, and it and the
