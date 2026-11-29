@@ -145,6 +145,13 @@ Reviewed against the code (U5-V, 2026-11-28): lookup signs, frame guard, sun sha
   tunable `water.caustics.strength`. Fixed a U5b1 bug: the raster took `fft.count - 1`, cascade 2 (16 m) on High, where the
   FFT skips a swell cascade each frame; now the last layer. Tests: `caustics_slots_carry_the_frame`,
   `look_carries_the_optics_caustics`, `caustics_image_follows_its_dims`, `caustics_apply_from_above_matches_its_rust_side`.
+- **As built U5d** (2026-11-29): `sf_water_bevy/src/caustics_below.rs` + `shaders/water_light.wesl` (`csm_at`, `cookie_at`: shared with
+  U6). Changes vs above: the post's group 1 binds the passes' `WaterParams` (slots, phases, sizes) instead of a separate `Caustics`
+  uniform; its own small `UnderwaterCaustics` uniform carries the camera body's look × chop, rest level (ocean `WaterFrame::level`, a
+  surface's `level`), swell and the key light's cookie (`local_from_world` = inverse affine). A bed pixel = the opaque snapshot drew and
+  the scene depth is not nearer than it. Pipelines `CAUSTICS` on/off per variant, both warmed; a view takes the caustics variant only
+  when compiled and every input is ready, else the plain post. Tests: `caustics_from_below_matches_its_rust_side`,
+  `caustics_below_uniform_follows_its_body`, 4 new naga variants. No GPU timing yet (WA-19).
 
 ## Tunables
 

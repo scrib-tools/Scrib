@@ -20,6 +20,7 @@
 //! Wave and optics code follows bevy-aqua (MIT OR Apache-2.0; `THIRD_PARTY_NOTICES.md`).
 
 mod caustics;
+mod caustics_below;
 #[cfg(test)]
 mod caustics_tests;
 mod flow;
@@ -75,6 +76,7 @@ pub use caustics::{
     CausticsArray, CausticsDims, CausticsFrame, CausticsGuard, CausticsUniform, WaterCausticsSettings, CAUSTICS, CAUSTICS_TUNABLES, MAX_CAUSTICS_PLANES, WATER_CAUSTICS, WATER_CAUSTICS_MARGIN_M,
     WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_STRENGTH, WaterCausticsSlots,
 };
+pub use caustics_below::{CausticsBody, UnderwaterCaustics, UnderwaterCausticsUniform};
 pub use lens::{LensUniform, WaterLens, WaterLensSettings, LENS, WATER_LENS};
 pub use medium::{
     post_on, sky_occluded, surface_light, MediumCue, UnderwaterUniform, WaterBelow, BELOW, WATER_BELOW, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
@@ -521,6 +523,7 @@ impl Plugin for WaterPlugin {
             app.add_plugins(RenderOrderPlugin);
         }
         load_shader_library!(app, "shaders/water_common.wesl");
+        load_shader_library!(app, "shaders/water_light.wesl");
         embedded_asset!(app, "shaders/water_material.wesl");
         embedded_asset!(app, "shaders/water_fft.wesl");
         embedded_asset!(app, "shaders/water_gate.wesl");

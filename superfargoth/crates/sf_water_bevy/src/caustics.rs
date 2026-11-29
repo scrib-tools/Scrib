@@ -291,7 +291,7 @@ pub(crate) fn caustics_light(
 }
 
 /// `(illuminance × linear colour, unit direction toward it)` per directional light (toward = its +Z).
-fn light_pairs<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a GlobalTransform)>) -> Vec<(Vec3, Vec3)> {
+pub(crate) fn light_pairs<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a GlobalTransform)>) -> Vec<(Vec3, Vec3)> {
     lights
         .map(|(l, t)| {
             let c = l.color.to_linear();

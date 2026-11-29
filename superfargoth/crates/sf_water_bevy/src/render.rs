@@ -19,6 +19,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::IntoSystemSet;
 use bevy_image::Image;
 use bevy_math::{Mat4, UVec4, Vec4};
+use bevy_pbr::{ViewLightsUniformOffset, ViewShadowBindings};
 use bevy_render::camera::ExtractedCamera;
 use bevy_render::diagnostic::RecordDiagnostics;
 use bevy_render::render_asset::RenderAssets;
@@ -142,7 +143,7 @@ pub(crate) struct WaterRender {
 pub(crate) struct WaterView;
 
 #[derive(Component)]
-struct WaterViewBindings {
+pub(crate) struct WaterViewBindings {
     samples: u32,
     snapshot: BindGroup,
     velocity: BindGroup,
@@ -235,6 +236,8 @@ pub(crate) struct WaterPipelines {
     /// The replace pass (U4b, single-sample split views): the post's entries + live colour, snapshot
     /// colour and depth, the snapshot's draw arguments.
     underwater_replace: BindGroupLayoutDescriptor,
+    /// The caustics from below (U5d, `caustics_below::below_layout`): the post's group 1 under `CAUSTICS`.
+    underwater_caustics: BindGroupLayoutDescriptor,
     underwater_shader: Handle<Shader>,
     /// The waterline grid (U4a): view, params, medium, cascades + sampler, shore + sampler, bed.
     waterline: BindGroupLayoutDescriptor,
@@ -334,6 +337,7 @@ impl FromWorld for WaterPipelines {
             gate_shader: load_embedded_asset!(world, "shaders/water_gate.wesl"),
             underwater: [underwater_layout(false), underwater_layout(true)],
             underwater_replace: underwater_replace_layout(),
+            underwater_caustics: crate::caustics_below::below_layout(),
             underwater_shader: load_embedded_asset!(world, "shaders/water_underwater.wesl"),
             fullscreen: world.resource::<FullscreenShader>().clone(),
         }
@@ -354,10 +358,10 @@ pub(crate) struct WaterPipelineIds {
     velocity: HashMap<u32, CachedRenderPipelineId>,
     gate_probe: HashMap<u32, CachedRenderPipelineId>,
     gate_args: Option<CachedComputePipelineId>,
-    /// The underwater post per (MSAA samples, view target format).
-    underwater: HashMap<(u32, TextureFormat), CachedRenderPipelineId>,
-    /// The replace pass (U4b) per view target format (single-sample only).
-    underwater_replace: HashMap<TextureFormat, CachedRenderPipelineId>,
+    /// The underwater post per (MSAA samples, view target format, with the caustics from below).
+    underwater: HashMap<(u32, TextureFormat, bool), CachedRenderPipelineId>,
+    /// The replace pass (U4b) per (view target format, with the caustics) (single-sample only).
+    underwater_replace: HashMap<(TextureFormat, bool), CachedRenderPipelineId>,
     /// The waterline grid (U4a; single-sample `R16Float`).
     waterline: Option<CachedRenderPipelineId>,
 }
@@ -374,7 +378,8 @@ pub(crate) fn build(app: &mut App) {
             Render,
             (
                 (queue_pipelines, queue_underwater).in_set(RenderSystems::Queue),
-                (prepare, prepare_underwater).in_set(RenderSystems::PrepareBindGroups),
+                // `prepare_underwater` reads the views' `WaterViewBindings` (the caustics' snapshot args).
+                (prepare, prepare_underwater).chain().in_set(RenderSystems::PrepareBindGroups),
             ),
         )
         .add_systems(
@@ -953,6 +958,9 @@ pub(crate) struct UnderwaterBindings {
     /// The medium uniform and the waterline grid of a split view (U4a), the lens drops' mask
     /// (W-LENS2); `None` when the whole view is under (no line).
     line: Option<(Buffer, TextureView)>,
+    /// The caustics from below (U5d): group 1 and the view's lights offset; `Some` exactly when
+    /// `pipeline` (and the replace draw's) is the `CAUSTICS` variant.
+    caustics: Option<(BindGroup, u32)>,
 }
 
 impl UnderwaterBindings {
@@ -1057,7 +1065,8 @@ fn dual_source(device: &RenderDevice) -> bool {
 
 impl WaterPipelines {
     /// The post: a fullscreen triangle over the view target, `colour = inscatter + scene × T`.
-    fn underwater_descriptor(&self, samples: u32, format: TextureFormat, dual: bool) -> RenderPipelineDescriptor {
+    /// With `caustics`, the caustics from below (U5d: `CAUSTICS`, group 1).
+    fn underwater_descriptor(&self, samples: u32, format: TextureFormat, dual: bool, caustics: bool) -> RenderPipelineDescriptor {
         let ms = samples > 1;
         let mut shader_defs = Vec::new();
         if ms {
@@ -1066,10 +1075,15 @@ impl WaterPipelines {
         if dual {
             shader_defs.push("DUAL_SOURCE_BLENDING".into());
         }
+        let mut layout = vec![self.underwater[usize::from(ms)].clone()];
+        if caustics {
+            shader_defs.push("CAUSTICS".into());
+            layout.push(self.underwater_caustics.clone());
+        }
         let dst_factor = if dual { BlendFactor::Src1 } else { BlendFactor::SrcAlpha };
         RenderPipelineDescriptor {
             label: Some(format!("water_underwater_{samples}").into()),
-            layout: vec![self.underwater[usize::from(ms)].clone()],
+            layout,
             vertex: self.fullscreen.to_vertex_state(),
             fragment: Some(FragmentState {
                 shader: self.underwater_shader.clone(),
@@ -1094,14 +1108,21 @@ impl WaterPipelines {
 impl WaterPipelines {
     /// The replace pass (U4b): a fullscreen triangle writing every pixel of the
     /// `post_process_write` destination, no blending, single-sample.
-    fn underwater_replace_descriptor(&self, format: TextureFormat) -> RenderPipelineDescriptor {
+    /// With `caustics`, the caustics from below (U5d: `CAUSTICS`, group 1).
+    fn underwater_replace_descriptor(&self, format: TextureFormat, caustics: bool) -> RenderPipelineDescriptor {
+        let mut shader_defs = vec!["REPLACE".into()];
+        let mut layout = vec![self.underwater_replace.clone()];
+        if caustics {
+            shader_defs.push("CAUSTICS".into());
+            layout.push(self.underwater_caustics.clone());
+        }
         RenderPipelineDescriptor {
             label: Some("water_underwater_replace".into()),
-            layout: vec![self.underwater_replace.clone()],
+            layout,
             vertex: self.fullscreen.to_vertex_state(),
             fragment: Some(FragmentState {
                 shader: self.underwater_shader.clone(),
-                shader_defs: vec!["REPLACE".into()],
+                shader_defs,
                 entry_point: Some("underwater_replace".into()),
                 targets: vec![Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL })],
                 ..FragmentState::default()
@@ -1130,6 +1151,7 @@ impl WaterPipelines {
 /// The post's pipeline per (samples, target format) of the views under water, and the
 /// single-sample HDR one at startup (warm-up: diving never waits for a compile); the waterline
 /// grid's at startup too; the replace pass (U4b) per single-sample target format, HDR warmed too.
+/// Each with and without the caustics from below (U5d), so the switch never waits for a compile.
 fn queue_underwater(
     views: Query<(&Msaa, &ViewTarget), With<UnderwaterUniform>>,
     pipelines: Option<Res<WaterPipelines>>,
@@ -1140,10 +1162,12 @@ fn queue_underwater(
     let Some(p) = pipelines else { return };
     let dual = dual_source(&device);
     let warm = std::iter::once((1, TextureFormat::Rgba16Float));
-    for key in views.iter().map(|(msaa, target)| (msaa.samples(), target.main_texture_format())).chain(warm) {
-        ids.underwater.entry(key).or_insert_with(|| cache.queue_render_pipeline(p.underwater_descriptor(key.0, key.1, dual)));
-        if key.0 == 1 {
-            ids.underwater_replace.entry(key.1).or_insert_with(|| cache.queue_render_pipeline(p.underwater_replace_descriptor(key.1)));
+    for (samples, format) in views.iter().map(|(msaa, target)| (msaa.samples(), target.main_texture_format())).chain(warm) {
+        for caustics in [false, true] {
+            ids.underwater.entry((samples, format, caustics)).or_insert_with(|| cache.queue_render_pipeline(p.underwater_descriptor(samples, format, dual, caustics)));
+            if samples == 1 {
+                ids.underwater_replace.entry((format, caustics)).or_insert_with(|| cache.queue_render_pipeline(p.underwater_replace_descriptor(format, caustics)));
+            }
         }
     }
     if ids.waterline.is_none() {
@@ -1177,10 +1201,12 @@ fn grid_view(device: &RenderDevice, grids: &mut HashMap<Entity, ((u32, u32), Tex
 /// over waves (`UnderwaterUniform::uses_grid`) also the waterline grid's draw (U4a), from the
 /// passes' params (the ocean's: `WaterRender::params`) and the shared wave, shore and bed images.
 /// A split view whose grid cannot draw yet (pipeline compiling, images loading) gets no post.
+/// The caustics from below (U5d) join where they apply and every input is ready (their pipelines
+/// compiled, the view's snapshot bindings, lights and shadow maps), else the post runs without.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_underwater(
     mut commands: Commands,
-    views: Query<(Entity, &UnderwaterUniform, &ViewTarget, &ViewDepthStencilTexture, &Msaa, &ExtractedView, &ExtractedCamera)>,
+    views: Query<UnderwaterPrepareItem>,
     pipelines: Option<Res<WaterPipelines>>,
     ids: Res<WaterPipelineIds>,
     (cache, state, images): (Res<PipelineCache>, Res<WaterRender>, Res<RenderAssets<GpuImage>>),
@@ -1188,6 +1214,7 @@ pub(crate) fn prepare_underwater(
     queue: Res<RenderQueue>,
     view_uniforms: Res<ViewUniforms>,
     mut gpu: ResMut<WaterGpu>,
+    below: crate::caustics_below::BelowInputs,
 ) {
     let Some(p) = pipelines else { return };
     let gpu = &mut *gpu;
@@ -1200,9 +1227,12 @@ pub(crate) fn prepare_underwater(
         device.create_buffer_with_data(&BufferInitDescriptor { label: Some("water_snapshot_always"), contents: &always, usage: BufferUsages::STORAGE })
     });
     let mut seen = Vec::new();
-    for (entity, uniform, target, depth, msaa, view, camera) in &views {
+    // The passes' params, uploaded once for the views that read them (grid, caustics).
+    let mut params: Option<UniformBuffer<WaterParams>> = None;
+    for (entity, uniform, target, depth, msaa, view, camera, (caustics, water_view, lights_offset, shadows)) in &views {
         let samples = msaa.samples();
-        let pipeline = ids.underwater.get(&(samples, target.main_texture_format())).copied();
+        let format = target.main_texture_format();
+        let pipeline = ids.underwater.get(&(samples, format, false)).copied();
         let (Some(pipeline), Some(depth_view), Some(view_binding)) = (pipeline, depth.attachment.depth_stencil_views().depth_only_view(), view_uniforms.uniforms.binding()) else {
             commands.entity(entity).remove::<UnderwaterBindings>();
             continue;
@@ -1222,9 +1252,7 @@ pub(crate) fn prepare_underwater(
                 commands.entity(entity).remove::<UnderwaterBindings>();
                 continue;
             };
-            let mut params = UniformBuffer::from(state.params);
-            params.write_buffer(&device, &queue);
-            let Some(params_binding) = params.binding() else { continue };
+            let Some(params_binding) = passes_params(&mut params, &state, &device, &queue) else { continue };
             let group = device.create_bind_group(
                 "water_waterline",
                 &cache.get_bind_group_layout(&p.waterline),
@@ -1236,8 +1264,25 @@ pub(crate) fn prepare_underwater(
         };
         // The replace path (U4b "Source"): a split view, single-sample, drawing the whole target (no
         // camera sub-viewport: the destination outside it would lose another camera's pixels).
-        let replace = (samples == 1 && uniform.line.x != crate::LINE_WHOLE && camera.viewport.is_none())
-            .then(|| ids.underwater_replace.get(&target.main_texture_format()).copied())
+        let replaces = samples == 1 && uniform.line.x != crate::LINE_WHOLE && camera.viewport.is_none();
+        // The caustics from below (U5d): both pipelines this view may take compiled, then group 1.
+        let compiled = |id: Option<&CachedRenderPipelineId>| id.is_some_and(|id| cache.get_render_pipeline(*id).is_some());
+        let caustics_ready = compiled(ids.underwater.get(&(samples, format, true))) && (!replaces || compiled(ids.underwater_replace.get(&(format, true))));
+        let caustics = caustics
+            .zip(water_view)
+            .zip(lights_offset.zip(shadows))
+            .zip(state.images)
+            .filter(|(((c, _), _), _)| caustics_ready && c.applies(&state.params))
+            .and_then(|(((c, w), (offset, shadows)), i)| {
+                let args = w.gate.as_ref().map(|g| &g.args).or(gpu.snapshot_always.as_ref())?;
+                let params = passes_params(&mut params, &state, &device, &queue)?;
+                let group = below.group((&device, &queue, &cache), &p.underwater_caustics, c, params, (i.caustics, i.slopes, i.snapshot_depth), shadows, args)?;
+                Some((group, offset.offset))
+            });
+        let with = caustics.is_some();
+        let pipeline = if with { ids.underwater.get(&(samples, format, true)).copied().unwrap_or(pipeline) } else { pipeline };
+        let replace = replaces
+            .then(|| ids.underwater_replace.get(&(format, with)).copied())
             .flatten()
             .zip(buffer.buffer().cloned())
             .map(|(pipeline, medium)| ReplaceDraw { pipeline, medium, grid: target_view.clone(), sampler: grid_sampler.clone() });
@@ -1247,9 +1292,25 @@ pub(crate) fn prepare_underwater(
             &cache.get_bind_group_layout(&p.underwater[usize::from(samples > 1)]),
             &BindGroupEntries::sequential((view_binding, binding, depth_view, &target_view, &grid_sampler)),
         );
-        commands.entity(entity).insert(UnderwaterBindings { group, pipeline, grid, replace, line });
+        commands.entity(entity).insert(UnderwaterBindings { group, pipeline, grid, replace, line, caustics });
     }
     gpu.grids.retain(|e, _| seen.contains(e));
+}
+
+/// What [`prepare_underwater`] reads of a view.
+type UnderwaterPrepareItem = (Entity, &'static UnderwaterUniform, &'static ViewTarget, &'static ViewDepthStencilTexture, &'static Msaa, &'static ExtractedView, &'static ExtractedCamera, UnderwaterCausticsItem);
+
+/// What [`prepare_underwater`] reads of a view for the caustics from below (U5d).
+type UnderwaterCausticsItem = (Option<&'static crate::UnderwaterCaustics>, Option<&'static WaterViewBindings>, Option<&'static ViewLightsUniformOffset>, Option<&'static ViewShadowBindings>);
+
+/// The passes' params (`WaterRender::params`) as a uniform binding, uploaded on first use this frame.
+fn passes_params<'a>(params: &'a mut Option<UniformBuffer<WaterParams>>, state: &WaterRender, device: &RenderDevice, queue: &RenderQueue) -> Option<bevy_render::render_resource::BindingResource<'a>> {
+    let buffer = params.get_or_insert_with(|| {
+        let mut b = UniformBuffer::from(state.params);
+        b.write_buffer(device, queue);
+        b
+    });
+    buffer.binding()
 }
 
 /// What the underwater pass reads of its view.
@@ -1352,6 +1413,9 @@ fn underwater_pass(
     }
     pass.set_pipeline(pipeline);
     pass.set_bind_group(0, &group, &[offset.offset]);
+    if let Some((caustics, lights_offset)) = &bindings.caustics {
+        pass.set_bind_group(1, caustics, &[*lights_offset]);
+    }
     pass.draw(0..3, 0..1);
     span.end(&mut pass);
 }

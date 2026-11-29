@@ -13,11 +13,16 @@
 // CPU reference and its exact tests are `sf_water::underwater` (`underwater_colour`, `fog_distance`,
 // `below_source`) and `sf_water::waterline` (the line). Along the line (U4c) a thin bright film is
 // mixed over the result on both paths, and on the replace path the film refracts the strip just
-// above the line (`meniscus_weight`, `refract_offset`).
+// above the line (`meniscus_weight`, `refract_offset`). Under `CAUSTICS` (U5d, `water-caustics.md`
+// "From below") the scene part of a bed pixel below the line is multiplied by the caustics factor
+// `max(0, 1 + k (c − 1))` (group 1), on both paths.
 
 import super::water_common::Underwater;
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import bevy_render::view::View;
+@if(CAUSTICS) import super::water_common::{WaterParams, caustics_at, caustics_fade, caustics_view_fade, cascade_phase, cascade_uv};
+@if(CAUSTICS) import super::water_light::{csm_at, cookie_at};
+@if(CAUSTICS) import bevy_pbr::render::mesh_view_types::Lights;
 
 @if(DUAL_SOURCE_BLENDING)
 enable dual_source_blending;
@@ -38,6 +43,35 @@ enable dual_source_blending;
 @if(REPLACE) @group(0) @binding(6) var snapshot_colour: texture_2d<f32>;
 @if(REPLACE) @group(0) @binding(7) var snapshot_depth: texture_2d<f32>;
 @if(REPLACE) @group(0) @binding(8) var<storage, read> snapshot_args: array<u32>;
+
+// The caustics from below (U5d, `caustics_below.rs` `UnderwaterCausticsUniform`, field order is the
+// layout): (the camera's body's look caustics × its chop, the body's rest level render-space y,
+// its swell scale, 0); the key light's texture (on, tiled, 0, 0) and its `local_from_world`.
+struct UnderwaterCaustics {
+    body: vec4<f32>,
+    cookie: vec4<f32>,
+    cookie_from_world: mat4x4<f32>,
+}
+
+// Group 1 (`caustics_below.rs` `below_layout`): the ocean's water params (the caustics slots, the
+// cascades' phases and sizes), this view's caustics uniform, the caustics array + sampler, the
+// cascades' slopes + sampler (the swell term), Bevy's lights (the key light's CSM), the
+// directional shadow maps + comparison sampler, the key light's texture + sampler (a white stand-in
+// without one), and the opaque snapshot's depth + draw arguments (a bed pixel is one the water
+// surface is not in front of).
+@if(CAUSTICS) @group(1) @binding(0) var<uniform> water: WaterParams;
+@if(CAUSTICS) @group(1) @binding(1) var<uniform> below: UnderwaterCaustics;
+@if(CAUSTICS) @group(1) @binding(2) var caustics_array: texture_2d_array<f32>;
+@if(CAUSTICS) @group(1) @binding(3) var caustics_sampler: sampler;
+@if(CAUSTICS) @group(1) @binding(4) var slopes: texture_2d_array<f32>;
+@if(CAUSTICS) @group(1) @binding(5) var wave_sampler: sampler;
+@if(CAUSTICS) @group(1) @binding(6) var<uniform> lights: Lights;
+@if(CAUSTICS) @group(1) @binding(7) var shadow_maps: texture_depth_2d_array;
+@if(CAUSTICS) @group(1) @binding(8) var shadow_sampler: sampler_comparison;
+@if(CAUSTICS) @group(1) @binding(9) var cookie: texture_2d<f32>;
+@if(CAUSTICS) @group(1) @binding(10) var cookie_sampler: sampler;
+@if(CAUSTICS) @group(1) @binding(11) var bed_depth: texture_2d<f32>;
+@if(CAUSTICS) @group(1) @binding(12) var<storage, read> bed_args: array<u32>;
 
 // sf_water::underwater::MIN_EXTINCTION (a division guard; the water draw floors sigma_t the same).
 // tunables: const (maths: division guard, mirrors sf_water underwater MIN_EXTINCTION)
@@ -71,6 +105,8 @@ struct UnderwaterOut {
 // away from the line, 0 outside the refracted strip).
 struct Fog {
     under: f32,
+    // The scene's reverse-Z depth at the pixel (sample 0): the caustics' receiver.
+    depth: f32,
     transmittance: vec3<f32>,
     inscatter: vec3<f32>,
     film: vec3<f32>,
@@ -173,6 +209,7 @@ fn fog(in: FullscreenVertexOutput) -> Fog {
     // The scene colour is pre-exposed; the in-scatter is lit like it.
     var out: Fog;
     out.under = under;
+    out.depth = depth;
     out.transmittance = transmittance;
     out.inscatter = albedo * (medium.ambient.rgb + medium.sun.rgb) * falloff * (1.0 - transmittance) * view.exposure;
     // The meniscus (U4c): the light at the surface, tinted toward the medium's albedo; a whole view
@@ -183,13 +220,99 @@ fn fog(in: FullscreenVertexOutput) -> Fog {
     return out;
 }
 
+// The key light's directional light: the one toward `to_light` (`water.caustics2`, the CPU's
+// `sf_water::caustics::key_light`), as the water draw finds it (`water_material.wesl`
+// `key_light_index`); none (0xffffffff) when it is not among the view's lights.
+@if(CAUSTICS)
+fn key_light_index(to_light: vec3<f32>) -> u32 {
+    var best = 0.999;
+    var li = 0xffffffffu;
+    for (var i = 0u; i < lights.n_directional_lights; i += 1u) {
+        let c = dot(lights.directional_lights[i].direction_to_light.xyz, to_light);
+        if c > best {
+            best = c;
+            li = i;
+        }
+    }
+    return li;
+}
+
+// The swell term's slopes at render-space `xz` (spec "Lookup" `∇η_long`): the cascades longer than
+// the finest `f`, each at the mip one `footprint` (metres per pixel) covers, so a far bed does not
+// shimmer; × the body's swell scale.
+@if(CAUSTICS)
+fn long_slopes(xz: vec2<f32>, f: u32, footprint: f32) -> vec2<f32> {
+    let res = f32(textureDimensions(slopes).x);
+    let top = f32(textureNumLevels(slopes) - 1);
+    var s = vec2(0.0);
+    for (var c = 0u; c < f; c++) {
+        let lod = clamp(log2(max(footprint * res / water.sizes[c], 1e-3)), 0.0, top);
+        s += textureSampleLevel(slopes, wave_sampler, cascade_uv(water, c, xz), i32(c), lod).xy;
+    }
+    return s * below.body.z;
+}
+
+// The caustics factor on the scene at pixel `px` (viewport `uv`, reverse-Z `depth`; U5d, spec
+// "Apply" / "From below"): `max(0, 1 + k (c − 1))`, `k` = strength × s_dir (CPU) × the body's look
+// caustics × its chop × V (the key light's CSM × its texture) × the depth and view fades, `d` = the
+// body's rest level above the receiver. 1 on a pixel the water surface (or anything drawn after the
+// opaque snapshot) is in front of, and where nothing applies.
+@if(CAUSTICS)
+fn caustics_from_below(uv: vec2<f32>, depth: f32, px: vec2<i32>) -> f32 {
+    let planes = u32(water.caustics.z);
+    let k0 = water.caustics.x * below.body.x;
+    if planes == 0u || k0 <= 0.0 || depth <= 0.0 {
+        return 1.0;
+    }
+    // A bed pixel: the snapshot drew this frame and nothing nearer was drawn after it.
+    if bed_args[1] == 0u || depth > textureLoad(bed_depth, px, 0).r {
+        return 1.0;
+    }
+    let w = view.world_from_clip * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    let r = w.xyz / w.w;
+    let d = below.body.y - r.y;
+    let distance_m = distance(r, view.world_position);
+    let fade = caustics_fade(d, water.caustics4.xyz) * caustics_view_fade(distance_m, water.caustics5.xy);
+    if fade <= 0.0 {
+        return 1.0;
+    }
+    let to_light = water.caustics2.xyz;
+    let li = key_light_index(to_light);
+    if li == 0xffffffffu {
+        return 1.0;
+    }
+    let fwd = -(view.view_from_world * vec4(r, 1.0)).z;
+    var v = csm_at(lights.directional_lights[li], shadow_maps, shadow_sampler, r, to_light, fwd);
+    if below.cookie.x > 0.0 {
+        v *= cookie_at(below.cookie_from_world, below.cookie.y > 0.0, cookie, cookie_sampler, r);
+    }
+    let k = k0 * fade * v;
+    if k <= 0.0 {
+        return 1.0;
+    }
+    let f = u32(water.misc.x) - 1u;
+    let footprint = distance_m * 2.0 / (view.viewport.w * view.clip_from_view[1][1]);
+    let c = caustics_at(caustics_array, caustics_sampler, r.xz, d, cascade_phase(water, f), water.sizes[f], water.caustics3.xyz, long_slopes(r.xz, f, footprint), water.caustics_depths[0], water.caustics_depths[1], planes);
+    return max(0.0, 1.0 + k * c);
+}
+
+// The caustics factor of a fogged pixel: 1 without `CAUSTICS`.
+fn caustics_factor(in: FullscreenVertexOutput, f: Fog) -> f32 {
+    var m = 1.0;
+    @if(CAUSTICS) {
+        m = caustics_from_below(in.uv, f.depth, vec2<i32>(in.position.xy));
+    }
+    return m;
+}
+
 // The blend path (fully under, MSAA, split views the replace pass cannot take): blended onto the
-// live colour. Above the line: no medium.
+// live colour. Above the line: no medium. The caustics multiply the scene's share (the
+// transmittance), below the line only; a factor above 1 needs the float HDR target.
 @fragment
 fn underwater(in: FullscreenVertexOutput) -> UnderwaterOut {
     let f = fog(in);
     let fog_in = f.inscatter * f.under;
-    let fog_t = mix(vec3(1.0), f.transmittance, f.under);
+    let fog_t = mix(vec3(1.0), f.transmittance * caustics_factor(in, f), f.under);
     // The film over it (U4c), `mix(c, film, w)` as a blend: c (1 - w) + film w.
     let inscatter = mix(fog_in, f.film, f.film_w);
     let transmittance = fog_t * (1.0 - f.film_w);
@@ -219,7 +342,8 @@ fn underwater_replace(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     if snapshot_args[1] > 0u && from_snapshot(textureLoad(scene_depth, p, 0), textureLoad(snapshot_depth, p, 0).r) {
         base = textureLoad(snapshot_colour, p, 0).rgb;
     }
-    let fogged = base * f.transmittance + f.inscatter;
+    // The caustics only on a snapshot pixel (`caustics_from_below` tests the same depths).
+    let fogged = base * f.transmittance * caustics_factor(in, f) + f.inscatter;
     var above = live.rgb;
     if any(f.refract != vec2(0.0)) {
         let uv = (in.position.xy + f.refract) / view.viewport.zw;

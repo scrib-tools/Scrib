@@ -20,7 +20,7 @@ use bevy_camera::visibility::InheritedVisibility;
 use bevy_camera::Projection;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use bevy_light::{AmbientLight, DirectionalLight, GlobalAmbientLight};
+use bevy_light::{AmbientLight, DirectionalLight, DirectionalLightTexture, GlobalAmbientLight};
 use bevy_math::{IVec3, Vec3, Vec4};
 use bevy_pbr::SkyOccluded;
 use bevy_render::render_resource::ShaderType;
@@ -33,7 +33,7 @@ use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Scope, Source, U
 use sf_water::waterline::Drive;
 use sf_water::{optics_index_at, sun_term, CameraMedium, MediumState, NearPlane, WaterKind, WaterSample};
 
-use crate::{WaterCamera, WaterLook, WaterQuality, WaterRegionsInput, WaterSurface, WaterSystems};
+use crate::{CausticsBody, UnderwaterCaustics, WaterCamera, WaterFrame, WaterLook, WaterQuality, WaterRegionsInput, WaterSurface, WaterSystems};
 
 /// `water.underwater`: track each water camera's medium (the underwater pass's switch; off = always above).
 pub const WATER_UNDERWATER: Def<bool> = def!(bool "water.underwater" = true)
@@ -430,21 +430,24 @@ pub(crate) fn below_light(
 /// The look of the body the camera is in: in the ocean the optics map's entry at the near plane's
 /// centre (nearest cell; the surface blends them) or the ocean's [`WaterLook`]; in another body the
 /// visible [`WaterSurface`] whose bounds hold the eye (render space) and whose level is nearest the
-/// surface above it (`eye.y` + the depth below it), else the ocean's.
-fn body_look<'a>(m: &WaterMedium, eye: Vec3, ocean: &WaterLook, regions: &WaterRegionsInput, surfaces: impl Iterator<Item = (&'a WaterSurface, &'a InheritedVisibility)>) -> WaterLook {
+/// surface above it (`eye.y` + the depth below it), else the ocean's. With it the body's share of
+/// the caustics from below (U5d): its rest level (the ocean's `ocean_level`, the surface's level;
+/// with no surface found the surface above the eye), swell and chop scales.
+fn camera_body<'a>(m: &WaterMedium, eye: Vec3, (ocean, ocean_level): (&WaterLook, f32), regions: &WaterRegionsInput, surfaces: impl Iterator<Item = (&'a WaterSurface, &'a InheritedVisibility)>) -> (WaterLook, CausticsBody) {
+    let body = |look: &WaterLook, level: f32, swell: f32, chop: f32| (*look, CausticsBody { caustics: look.caustics, level, swell, chop });
     if m.medium.kind.is_none_or(|k| k == WaterKind::Ocean) {
         if regions.map.is_some() && !regions.looks.is_empty() {
             let i = (m.optics as usize).min(crate::MAX_LOOKS - 1).min(regions.looks.len() - 1);
-            return regions.looks[i];
+            return body(&regions.looks[i], ocean_level, 1.0, 1.0);
         }
-        return *ocean;
+        return body(ocean, ocean_level, 1.0, 1.0);
     }
     let level = eye.y + m.medium.depth;
     let holds = |s: &WaterSurface| s.bounds.is_none_or(|[lo, hi]| eye.x >= lo.x && eye.x <= hi.x && eye.z >= lo.y && eye.z <= hi.y);
     surfaces
         .filter(|(s, v)| v.get() && holds(s))
         .min_by(|a, b| (a.0.level - level).abs().total_cmp(&(b.0.level - level).abs()))
-        .map_or(*ocean, |(s, _)| s.look)
+        .map_or_else(|| body(ocean, level, 1.0, 1.0), |(s, _)| body(&s.look, s.level, s.swell, s.chop))
 }
 
 /// The host's handle on the water cameras' media: call [`Self::update`] once a frame from a
@@ -520,32 +523,38 @@ fn extract(
     ocean: Extract<Res<WaterLook>>,
     regions: Extract<Res<WaterRegionsInput>>,
     global_ambient: Extract<Option<Res<GlobalAmbientLight>>>,
-    lights: Extract<Query<(&DirectionalLight, &GlobalTransform)>>,
+    (lights, frame): (Extract<Query<(&DirectionalLight, &GlobalTransform, Option<&DirectionalLightTexture>)>>, Extract<Res<WaterFrame>>),
     surfaces: Extract<Query<(&WaterSurface, &InheritedVisibility)>>,
     cameras: Extract<Query<CameraItem, With<bevy_camera::Camera3d>>>,
 ) {
+    let plain = || lights.iter().map(|(l, t, _)| (l, t));
     let mut sun = None;
     for (entity, medium, water, transform, ambient) in &cameras {
         let mut e = commands.entity(entity);
         let Some(m) = medium.filter(|_| water) else {
-            e.remove::<(WaterMediumUniform, UnderwaterUniform, SkyOccluded, crate::render::UnderwaterBindings)>();
+            e.remove::<(WaterMediumUniform, UnderwaterUniform, UnderwaterCaustics, SkyOccluded, crate::render::UnderwaterBindings)>();
             continue;
         };
         let uniform = WaterMediumUniform::from(m);
         e.insert(uniform);
         if post_on(&settings, &uniform) {
-            let sun = *sun.get_or_insert_with(|| surface_sun(lights.iter()));
+            let (sun, key_texture) = *sun.get_or_insert_with(|| {
+                // The key light's texture (U5d: the cloud shadow on the bed), the light `caustics.rs` keys on.
+                let key = sf_water::caustics::key_light(&crate::caustics::light_pairs(plain()));
+                let texture = key.and_then(|k| lights.iter().nth(k)).and_then(|(_, t, x)| x.map(|x| (x, t)));
+                (surface_sun(plain()), texture)
+            });
             let eye = transform.translation();
-            let look = body_look(m, eye, &ocean, &regions, surfaces.iter());
+            let (look, body) = camera_body(m, eye, (&ocean, frame.level), &regions, surfaces.iter());
             let ambient = view_ambient(ambient, global_ambient.as_deref());
-            e.insert(UnderwaterUniform::new(m, &look, sun, ambient, &settings, eye.y).with_quality(**quality));
+            e.insert((UnderwaterUniform::new(m, &look, sun, ambient, &settings, eye.y).with_quality(**quality), UnderwaterCaustics::new(body, key_texture)));
             if sky_occluded(&uniform) {
                 e.insert(SkyOccluded);
             } else {
                 e.remove::<SkyOccluded>();
             }
         } else {
-            e.remove::<(UnderwaterUniform, SkyOccluded, crate::render::UnderwaterBindings)>();
+            e.remove::<(UnderwaterUniform, UnderwaterCaustics, SkyOccluded, crate::render::UnderwaterBindings)>();
         }
     }
 }
