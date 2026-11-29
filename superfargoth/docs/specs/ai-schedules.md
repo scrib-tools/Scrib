@@ -112,7 +112,7 @@ with the window active at `t`, and is the only thing that pushes or cancels `Sch
 |---|---|
 | A window edge (`start` or `end` of any window of the actor) | tier 0: `LogicalState::step` through the env hooks; tiers 1-2: the edge system, each edge of `(last, now]` in order |
 | The stack is seeded (first load of the actor) | the game's seed (`mw_walkers_bevy` `seed_directives`), at `now`; no `GameClock` = no schedules |
-| Demote (body to tier 0) | `sf_ai_bevy` `demote_body`, at `now`: catch-up, since the new state's edges start strictly after `now` and the edge system no longer sees it |
+| Demote (body to tier 0) | the edge system, at `now`, for an actor it had cached that is now in the tier-0 store (state woken): catch-up, since the new state's edges start strictly after `now` (AI11d as built; `demote_body` is unchanged) |
 | The rules change (setting, mod list) | the edge system, every actor with a stack, at `now`; tier-0 actors are then `AiLogical::wake`d so their `until` is rebuilt |
 
 - **Promote needs no call:** `AiLogicalSystems::Step` runs before `Promote` in the same tick, and edges are in each
@@ -141,7 +141,7 @@ with the window active at `t`, and is the only thing that pushes or cancels `Sch
 - **Fast-forward** (rest, wait, travel: `fast_forward`, `logical.rs` 452-462; MA7b demotes every awake body for the
   span) steps every event in order, so **a 3 h wait gives the same pushes, in the same order, and the same final stack
   as 3 h of play.** That is AI11's acceptance test (research "What this means"), at tier 0 and across tiers.
-- **Tiers 1-2.** `sf_ai_bevy` system `apply_schedule_edges` (`FixedUpdate`, set `AiScheduleSystems::Edges`, **after
+- **Tiers 1-2.** `sf_ai_bevy` `apply_schedule_edges`, run by the game's system through `AiScheduleTick::apply` with its own stack policy and event sink (as Step; AI11d as built) (`FixedUpdate`, set `AiScheduleSystems::Edges`, **after
   `AiLogicalSystems::Promote` and before the game's directive drive**): for every stack in `AiDirectives` not in the
   tier-0 store, if `now >= next_edge[actor]` it calls `reconcile(edge)` for each edge in `(last, now]` in order, then
   caches the next edge. `last` is the previous tick's `now` (one `GameInstant`, not saved); the half-open span pushes
@@ -232,3 +232,9 @@ Sources: research is search summaries only (U); no claim here rests on more than
   host env and answers the edge hooks (`next_edge`, `reconcile`; `inner`'s own hooks shadowed). `AiSchedules` (rules +
   the `CalendarView` they were resolved against, `env(inner)`) is inserted by the game; `AiTierZero::step` and
   `fast_forward` wrap `ctx.env` through it, so `StoreEnv` wraps `ScheduledEnv`. `sf_ai_bevy` now depends on `sf_calendar`.
+- **AI11d** (`sf_ai_bevy/src/schedule.rs`): `apply_schedule_edges` + `AiScheduleTick::apply(now, policy, events)`, run by
+  the game's system in `AiScheduleSystems::Edges` (after `Promote`, before `ControllerSystems::Drive`) with its own policy,
+  so record renewals keep their extras. `AiScheduleEdges` caches each tier 1-2 stack's next edge (first seen:
+  `next_edge(now)`); edges before the stack's clock are skipped. Demote catch-up is there (a cached key now in the store:
+  reconcile at `now`, wake), not in `demote_body`. A backward clock clears the cache and pushes nothing; rules inserted,
+  replaced or removed reconcile every stack and wake tier 0. `AiDirectives::iter_mut` added.

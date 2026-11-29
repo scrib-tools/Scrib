@@ -30,6 +30,8 @@
 //!   promotion queue; the game steps and promotes through [`AiTierZero`] in [`logical`].
 //!   Schedules (`AI11c`): the game inserts [`AiSchedules`] (its rules + calendar); [`AiTierZero`]
 //!   steps tier 0 through [`sf_ai::ScheduledEnv`], so window edges are tier-0 events.
+//!   Tiers 1-2 (`AI11d`): the game's system in [`AiScheduleSystems::Edges`] calls
+//!   [`AiScheduleTick::apply`] ([`schedule`]).
 //! - BRP: [`brp_trace`] answers [`BRP_TRACE_METHOD`] with the store as JSON. This crate doesn't add
 //!   `bevy_remote` (one `RemotePlugin` per app, owned by the game's dev tools, and hakari keeps its
 //!   HTTP server out of every other build): the app registers [`brp_trace_system`] (see its docs).
@@ -64,6 +66,7 @@ pub mod logical;
 pub mod perception;
 #[cfg(feature = "debug")]
 mod perception_gizmos;
+pub mod schedule;
 pub mod sight;
 
 pub use alloc::{
@@ -95,6 +98,7 @@ pub use perception::{
     AiPerceptionStates, AiSightTimer, PERCEPTION_PROFILE_KIND, PERCEPTION_STATE_KIND, PERCEPTION_TUNABLES, Perceivable,
     PerceivablePose, add_perception_tunables, load_perception_states, register_perception_kinds,
 };
+pub use schedule::{AiScheduleEdges, AiScheduleSystems, AiScheduleTick, ScheduleEdgeStats, apply_schedule_edges};
 pub use sight::{
     AiPerceptClock, AiPerceptionSystems, AiRays, AiSightCache, AiSightPlugin, LosScratch, ProbeLos, VISIBILITY_UNMODELLED,
     seen_recently,
@@ -116,6 +120,8 @@ mod hearing_door_tests;
 mod light_tests;
 #[cfg(test)]
 mod logical_tests;
+#[cfg(test)]
+mod schedule_tests;
 #[cfg(all(test, feature = "debug"))]
 mod perception_gizmos_tests;
 #[cfg(test)]
@@ -237,6 +243,11 @@ impl AiDirectives {
     /// In key order.
     pub fn iter(&self) -> impl Iterator<Item = &DirectiveStack> {
         self.stacks.values()
+    }
+
+    /// In key order.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut DirectiveStack> {
+        self.stacks.values_mut()
     }
 
     pub fn len(&self) -> usize {

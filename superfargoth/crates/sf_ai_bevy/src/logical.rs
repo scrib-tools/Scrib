@@ -640,6 +640,7 @@ impl Plugin for AiLogicalPlugin {
                 (hold_logical.in_set(AiLogicalSystems::Hold), release_bodies.in_set(AiLogicalSystems::Cleanup)),
             );
         add_promote_tunables(app);
+        crate::schedule::add(app);
     }
 }
 
