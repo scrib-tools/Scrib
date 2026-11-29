@@ -137,6 +137,12 @@ no simulated clutter, so no push. Ours matches Jolt's inner body exactly; push =
   takes NPC bodies.
 - Defaults: the NPCs' (`PushParams`: 400 N, 4 cm reach, 3 cm inset; impact 1 N s). No new tunable.
 
+**As built 2026-11-29:** `sf_physics_bevy::CharacterCapsule` + `PhysicsSystems::Capsules` + `holder_bodies`
+(`character.rs`); `Carrier::set_holder_body` / `clearing` and `PhysicsWorld::bodies_overlap` (`sf_physics`); game
+feed `mw_walkers_bevy::physics::action_capsules`. Tests: `sf_physics_bevy` `capsule_tests` (thrown ball stops at
+the capsule + impact; walking push moves a 0.5 kg item, every push <= 400 N x dt; held item inside the holder's
+capsule untouched, dropped one stays excluded until clear), `mw_walkers_bevy` `action_bodies_get_the_movers_capsule`.
+
 Tests follow the look-and-feel rule: sanity asserts (doesn't fall through, comes to rest, no NaN); tuned numbers are
 printed `#[ignore = "measurement"]` tests. Owner checks after 1-4 land: PH-4 carry, SV-1 load, a room entry with
 clutter (Census Office), and the floor hole once 5-7 land.

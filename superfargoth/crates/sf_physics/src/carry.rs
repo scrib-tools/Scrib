@@ -180,10 +180,14 @@ struct Grab {
 pub struct Carrier {
     pub limits: HolderLimits,
     pub params: CarryParams,
-    /// The holder's own body (character capsule): no contacts with what it holds.
+    /// The holder's own body (character capsule): no contacts with what it holds. Set it with
+    /// [`Self::set_holder_body`] while a grab may be active.
     pub holder_body: Option<BodyId>,
     views: [Option<(f64, WorldTransform)>; 2],
     grab: Option<Grab>,
+    /// Dropped or thrown bodies still overlapping [`Self::holder_body`]: their pair stays
+    /// excluded until they clear it (physics-fix-plan.md slice 11).
+    clearing: Vec<BodyId>,
 }
 
 fn forward(rot: Quat) -> Vec3 {
@@ -204,7 +208,48 @@ fn yaw_of(rot: Quat) -> Quat {
 
 impl Carrier {
     pub fn new(limits: HolderLimits) -> Self {
-        Self { limits, params: CarryParams::default(), holder_body: None, views: [None, None], grab: None }
+        Self { limits, params: CarryParams::default(), holder_body: None, views: [None, None], grab: None, clearing: Vec::new() }
+    }
+
+    /// Sets the holder's own body (its character capsule; `None`: none). The held body and the
+    /// released ones still clearing the holder move their pair exclusion to the new body.
+    pub fn set_holder_body(&mut self, world: &mut PhysicsWorld, body: Option<BodyId>) {
+        if self.holder_body == body {
+            return;
+        }
+        let excluded: Vec<BodyId> = self.grab.as_ref().map(|g| g.body).into_iter().chain(self.clearing.iter().copied()).collect();
+        for &b in &excluded {
+            if let Some(old) = self.holder_body {
+                world.include_pair(b, old);
+            }
+            if let Some(new) = body {
+                world.exclude_pair(b, new);
+            }
+        }
+        if body.is_none() {
+            self.clearing.clear();
+        }
+        self.holder_body = body;
+    }
+
+    /// Released bodies that cleared the holder's body (or left the world) collide with it again.
+    fn clear_released(&mut self, world: &mut PhysicsWorld) {
+        let Some(h) = self.holder_body else {
+            self.clearing.clear();
+            return;
+        };
+        self.clearing.retain(|&b| {
+            if world.contains(b) && world.bodies_overlap(b, h) {
+                return true;
+            }
+            world.include_pair(b, h);
+            false
+        });
+    }
+
+    /// Released bodies whose pair with the holder's body is still excluded (they overlap it).
+    pub fn clearing(&self) -> &[BodyId] {
+        &self.clearing
     }
 
     /// The holder's eye pose at `time` (seconds, the same clock as the
@@ -405,8 +450,10 @@ impl Carrier {
         None
     }
 
-    /// After a fixed step: the item relative to the hand, and the break check.
+    /// After a fixed step: released bodies that cleared the holder collide with it again, the
+    /// item relative to the hand, and the break check.
     pub fn after_step(&mut self, world: &mut PhysicsWorld) -> Option<CarryEnd> {
+        self.clear_released(world);
         let dt = world.params().dt();
         let break_distance = self.params.break_distance;
         let break_time = self.params.break_time;
@@ -481,8 +528,14 @@ impl Carrier {
         if world.contains(g.body) {
             world.set_layer(g.body, g.layer);
             world.set_iterations(g.body, g.iterations);
+            // Still inside the holder (dropped at the feet, thrown from within reach): the pair
+            // stays excluded until it clears, or the infinite-mass capsule would shove it out.
             if let Some(h) = self.holder_body {
-                world.include_pair(g.body, h);
+                if world.bodies_overlap(g.body, h) {
+                    self.clearing.push(g.body);
+                } else {
+                    world.include_pair(g.body, h);
+                }
             }
             world.wake(g.body);
         }

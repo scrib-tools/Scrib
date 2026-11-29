@@ -326,7 +326,8 @@ Changes in M4:
   the hand keeping the grab point's distance and height below the eye, turning with the view's yaw.
   Over the cap the item lags; over `break_distance` (1 m) for 0.3 s it drops. The carried body is `HELD`
   (never ground for the mover), and only its holder's capsule is excluded, **per pair** (a contact-pair
-  filter, like PhysX filter shaders and Jolt group filters).
+  filter, like PhysX filter shaders and Jolt group filters); a dropped or thrown body stays excluded until it no
+  longer overlaps the holder's capsule (physics-fix-plan.md slice 11: the player's capsule).
 - **Rotate** (modifier + look input) turns `hold_offset`; **drop** releases; **throw** (carry only)
   releases at `|hand velocity + view · throw_impulse / mass|`, capped at 15 m/s, CCD on.
 - **No carry vibration** (Godotwind's bug, ARCHITECTURE §7.3): each step's hand target is the view **at

@@ -1080,7 +1080,7 @@ impl PhysicsWorld {
         self.live(id).map(|l| l.handle)
     }
 
-    fn colliders_of(&self, id: BodyId) -> Vec<ColliderHandle> {
+    pub(crate) fn colliders_of(&self, id: BodyId) -> Vec<ColliderHandle> {
         self.live(id).and_then(|l| self.engine.bodies.get(l.handle)).map(|rb| rb.colliders().to_vec()).unwrap_or_default()
     }
 

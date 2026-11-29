@@ -20,7 +20,10 @@ character, projectile, `BODY_PROXY`), interpolated poses (`pose_at` `:444`), eve
 `PhysicsBody` entities get interpolated pose written back. Streaming (`stream.rs`): `PhysicsHook` wraps placement
 spawners, Active cells queue `Fixed` colliders (one shared mesh per model, built on the task pool) under
 `insert_budget_ms` (the game hooks statics, doors, items, containers and, since 2026-11-26, activators: `mw_walkers_bevy/src/physics.rs` `hook`); terrain chunks 64 m at 0.5 m follow the active cells; an item gate waits for the floor.
-Characters: `character.rs` (order since IN11b, `:104`: `PhysicsSystems::Step` before `ControllerSystems::Drive`, the
+Characters: `character.rs` (every `Mover`, plus any entity whose host feeds a `CharacterCapsule` after its move, before
+`PhysicsSystems::Capsules`: the game feeds every non-no-clip `ActionBody`, the player included,
+`mw_walkers_bevy/src/physics.rs` `action_capsules`, fix plan slice 11; a `Holder`'s own body is its capsule, so what
+it carries, and what it dropped until it clears it, never touches it; order since IN11b, `:104`: `PhysicsSystems::Step` before `ControllerSystems::Drive`, the
 game also before `ActionSystems::Sample`, as UE/Jolt tick the base first; `base_velocities` / `refresh_base_velocity`
 re-read the ground body's point velocity after the step; capsules target the feet plus the tick's mover motion;
 `TickView` written after the movers; `CharacterFellOut`, safety net). Crush (IN11c2c2): a squeeze past `move.crush.depth_m` gives one `CharacterCrushed` per episode (movers automatic; action-body hosts call `sf_physics_bevy::crushed`); the static world never overlaps the character, the deck may. Lifts into ceilings (IN11c2c1): the ride's vertical part and the snap onto a moving base are swept up (`headroom`, `sf_controller/src/mover.rs:755`), stopping at the skin. Riding (IN11c2b): `refresh_base_motion` (`character.rs:126`) turns the base's pose change since the ground cast (`GroundHit::base_pose`) into the tick's twist, so a dropped physics step rides nothing and a doubled one rides both. Moving contacts (IN11c2a): `PhysicsProbe::contacts`
@@ -71,7 +74,7 @@ engine; no avian. See [Locomotion](locomotion-and-action.md) for the mover that 
 Delirium's ~700 engine numbers come from the no-game fork's stand-in table (`delirium_data::kv::unlock_own`, opened in
 `mw_delirium/src/sim.rs:17`): estimates from Delirium's own source, not GTA IV's, so behaviour differs from upstream. One Delirium
 character asset per process (`nmrs::set`); many agents built from it run at once. PH-12 floor hole and PH-13 drop-on-load are open (see [ledger](../../ledger/physics.md)).
-The player has no physics capsule (slice 11 waits for the owner).
+The player's capsule (slice 11) has no hit reaction yet: `ImpactOnCharacter` reaches the player's entity, nothing reads it.
 
 ## Specs
 

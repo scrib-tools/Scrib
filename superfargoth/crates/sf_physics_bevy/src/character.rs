@@ -1,9 +1,13 @@
 //! Characters on physics (physics.md "Controller", P5; feature `controller`).
 //!
-//! Every [`Mover`] that isn't [`Dormant`] gets a kinematic capsule in the
-//! active worldspace's physics world ([`sf_physics::BodyDesc::character`]),
-//! targeted at the mover's feet after each mover step, so falling and thrown
-//! bodies hit characters. After the step, the bodies the capsule touches get
+//! Every [`Mover`] that isn't [`Dormant`], and every entity whose host feeds a
+//! [`CharacterCapsule`] (action-driven bodies: the player, physics-fix-plan.md
+//! slice 11), gets a kinematic capsule in the active worldspace's physics world
+//! ([`sf_physics::BodyDesc::character`]), targeted at the feet after each mover
+//! step, so falling and thrown bodies hit characters (Jolt `CharacterVirtual`'s
+//! inner body). A capsule never disturbs resting items by its contact: only its
+//! push pass does (slice 12). A [`Holder`] with a capsule never touches what it
+//! holds ([`sf_physics::Carrier::set_holder_body`]). After the step, the bodies the capsule touches get
 //! capped push impulses ([`sf_physics::PhysicsWorld::push`]) from the intent
 //! the mover ran with. Hits on a capsule ([`PhysicsEvent::Hit`]: the
 //! incoming body's momentum at first contact) of at least
@@ -42,7 +46,26 @@ use sf_coords::WorldPos;
 use sf_physics::{BodyDesc, BodyId, CharacterShape, PhysicsEvent, PhysicsWorld, PushParams};
 use sf_world::WorldspaceId;
 
+use crate::carry::Holder;
 use crate::{Physics, PhysicsEvents, PhysicsSystems};
+
+/// A character the host moves itself (not a [`Mover`]: an action-driven body such as the
+/// player), fed every tick after its move and before [`PhysicsSystems::Capsules`]: it gets the
+/// same capsule, push pass and impacts as a mover (physics-fix-plan.md slice 11). Remove it
+/// (or never insert it) for a body that should not collide (a no-clip ghost).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct CharacterCapsule {
+    /// The feet after this tick.
+    pub feet: WorldPos,
+    /// This tick's motion (feet before to feet after), the lead the capsule's target takes;
+    /// zero for a body placed or held this tick.
+    pub lead: Vec3,
+    /// The character's mover radius and height (the capsule is inset from it).
+    pub shape: CharacterShape,
+    /// The velocity the character tried to move with this tick (m/s; the push pass reads its
+    /// horizontal part): zero pushes nothing.
+    pub intent: Vec3,
+}
 
 /// Push and impact tuning (physics.md defaults).
 #[derive(Resource, Clone, Debug)]
@@ -109,7 +132,7 @@ pub(crate) fn add(app: &mut App) {
         // The physics step, then the movers (the module docs: based movement). The fell-out net
         // and the capsule targets follow each tick's mover state, for the next tick's step.
         .configure_sets(FixedUpdate, PhysicsSystems::Step.before(ControllerSystems::Drive))
-        .add_systems(FixedUpdate, (fell_out, capsules).chain().after(ControllerSystems::Step))
+        .add_systems(FixedUpdate, (fell_out, capsules.in_set(PhysicsSystems::Capsules), holder_bodies).chain().after(ControllerSystems::Step))
         .add_systems(FixedUpdate, crushes.after(ControllerSystems::Step))
         .add_systems(FixedUpdate, base_velocities.after(PhysicsSystems::Step).before(ControllerSystems::Step))
         .add_systems(Update, impacts.before(PhysicsSystems::WriteBack));
@@ -303,13 +326,14 @@ fn capsules(
     mut map: ResMut<Capsules>,
     mut stats: ResMut<CharacterStats>,
     movers: Query<(Entity, &Mover), Without<Dormant>>,
+    fed: Query<(Entity, &CharacterCapsule), Without<Mover>>,
 ) {
     // In `FixedUpdate` the generic clock is the fixed one: the tick.
     let dt = time.delta_secs();
     let active = physics.worlds.active().cloned();
     // Gone, dormant, or in another worldspace: out.
     map.0.retain(|e, c| {
-        let keep = movers.contains(*e) && Some(&c.worldspace) == active.as_ref();
+        let keep = (movers.contains(*e) || fed.contains(*e)) && Some(&c.worldspace) == active.as_ref();
         if !keep && let Some(w) = physics.worlds.get_mut(&c.worldspace) {
             w.remove(c.id);
         }
@@ -319,11 +343,13 @@ fn capsules(
     if let Some(ws) = active
         && let Some(w) = physics.worlds.get_mut(&ws)
     {
-        for (e, m) in &movers {
-            let shape = CharacterShape { radius: m.params.radius, height: m.params.height };
-            let feet = m.loco.position;
+        let movers = movers.iter().map(|(e, m)| {
             let (prev, curr) = m.poses();
-            let lead = prev.position.delta_f32(curr.position);
+            let shape = CharacterShape { radius: m.params.radius, height: m.params.height };
+            (e, CharacterCapsule { feet: m.loco.position, lead: prev.position.delta_f32(curr.position), shape, intent: m.applied.desired_velocity })
+        });
+        for (e, c) in movers.chain(fed.iter().map(|(e, c)| (e, *c))) {
+            let CharacterCapsule { feet, lead, shape, intent } = c;
             match map.0.get(&e) {
                 Some(c) if c.shape == shape => {
                     w.move_character(c.id, feet.offset(lead), shape);
@@ -336,12 +362,30 @@ fn capsules(
                     map.0.insert(e, Capsule { worldspace: ws.clone(), id, shape });
                 }
             }
-            let p = w.push(feet, shape, m.applied.desired_velocity, &settings.push, dt);
+            let p = w.push(feet, shape, intent, &settings.push, dt);
             pushed += p.bodies;
             max_push = max_push.max(p.max_impulse);
         }
     }
     *stats = CharacterStats { capsules: map.0.len(), pushed, max_push, impacts: 0, fell_out: stats.fell_out, crushed: stats.crushed };
+}
+
+/// Each [`Holder`]'s own body is its capsule in the active world (none without one): what it
+/// carries is excluded from that capsule per pair, and what it drops or throws stays excluded
+/// until it clears it (physics.md "Carry and throw"; physics-fix-plan.md slice 11).
+#[allow(clippy::needless_pass_by_value)]
+fn holder_bodies(mut physics: ResMut<Physics>, map: Res<Capsules>, mut holders: Query<(Entity, &mut Holder)>) {
+    let active = physics.worlds.active().cloned();
+    for (e, mut h) in &mut holders {
+        let id = map.0.get(&e).filter(|c| Some(&c.worldspace) == active.as_ref()).map(|c| c.id);
+        if h.carrier.holder_body == id {
+            continue;
+        }
+        match active.as_ref().and_then(|ws| physics.worlds.get_mut(ws)) {
+            Some(w) => h.carrier.set_holder_body(w, id),
+            None => h.carrier.holder_body = id,
+        }
+    }
 }
 
 /// Hits on capsules ([`PhysicsEvent::Hit`]: impact momentum at first
