@@ -34,7 +34,7 @@ use crate::walkers::WalkerContent;
 const DOOR_X_M: f32 = 6.0;
 const CRAB: &str = "test_mudcrab";
 
-fn inside() -> WorldspaceId {
+pub(super) fn inside() -> WorldspaceId {
     WorldspaceId::new("inside")
 }
 
@@ -53,7 +53,7 @@ fn goal() -> Location {
 }
 
 /// One two-way fade door: the room's `door_front` <-> `inside` (0, 0, 0).
-fn graph() -> (WorldGraph, LinkId) {
+pub(super) fn graph() -> (WorldGraph, LinkId) {
     let link = DoorLink { a: end(&door_front()), b: end(&Location::new(inside(), WorldPos::ORIGIN)), two_way: true };
     let id = link.id();
     let approach = |e: &LinkEnd| Some(Location::new(e.worldspace.clone(), e.frame.pos));

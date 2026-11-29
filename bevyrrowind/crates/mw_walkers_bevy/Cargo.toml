@@ -48,6 +48,8 @@ sf_character_bevy = { workspace = true, features = ["world"] }
 sf_controller = { workspace = true, features = ["bake", "terrain"] }
 sf_controller_bevy = { workspace = true, features = ["debug"] }
 sf_coords.workspace = true
+# `send_to` (AI12h): the `ai.sendto` console verb.
+sf_console_bevy.workspace = true
 sf_diag_bevy.workspace = true
 sf_ids.workspace = true
 # `nav` (nav.md NV4c): the navmesh resource, its baked ring, `nav.stats` and `nav.draw` gizmos.

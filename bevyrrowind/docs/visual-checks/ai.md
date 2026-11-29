@@ -142,3 +142,16 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Q3: do NPCs walk in from the side streets as you wait, rather than the streets staying empty? (expected yes)
 - Status: awaiting owner. Headless: three scenes on the real streaming runtime (AI10c3c2b1) and their counts
   (AI10c3c2b2: one crossing write and one spawn per walker).
+
+### AI-18: an NPC sent into a Balmora interior goes through the door out of view (AI12h, 2026-11-29)
+- Kind: game, dev build. `owner_launch.sh view "Balmora" --hour 12` (exterior, noon), F11 drops the player.
+- Do: walk to The Eight Plates' door, pick an NPC in the street within ~100 m, open the console, click the NPC,
+  type `ai.sendto Balmora, Eight Plates` (the line answers `sent to ...: 1 door(s)`). Watch it walk to the door
+  and stand there while you look; then turn away (or step round a corner) for ~5 s, then go inside.
+- Proof log line: `ai.links: N crossed, M held seen, K refused` with N >= 1 and M >= 1 (it waited while seen).
+- Q1: while you watch, does it stand at the door rather than vanish in front of you? (expected yes)
+- Q2: once you looked away and went in, is it inside The Eight Plates? (expected yes)
+- Q3: is it there exactly once, and is there no copy of it left standing in the street? (expected yes)
+- Status: awaiting owner. Reachable: `mw_exterior_bevy` `real_install_send_to_routes_a_balmora_npc_through_a_balmora_door`
+  (real graph and door states: a Balmora street NPC's route into the tavern is one unrefused Balmora door);
+  `mw_walkers_bevy` `send_to_tests` (the verb pushes the GoTo, the drive takes the door); crossing: AI12e2 tests.

@@ -54,7 +54,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `Streaming::despawn_from`, moves the kept placement to `arrive` (overlay + away map) and demotes it there, so an
   Active arrival gets one body through the bodiless spawn, an unloaded one stays tier 0 (`LinkCrossStats`). The drive
   counts crossings, holds (once each) and refusals in `sf_ai_bevy::AiLinkStats` (AI12g): `ai.stats` `links:` line,
-  proof line `ai.links: N crossed, M held seen, K refused` (`link_cross::report_links`, on change, <= 1/s).
+  proof line `ai.links: N crossed, M held seen, K refused` (`link_cross::report_links`, on change, <= 1/s). No content
+  sends an NPC into another cell yet; the console's `ai.sendto <cell>` does (AI12h, `send_to.rs`): a `Script` `GoTo` to
+  the cell's first door front inside, for the selected (else clicked) body, refused with nothing pushed when no route.
 - **AI shell** (`sf_ai_bevy`): `AiPlugin`, trace store, `AiLibrary` loaded from records, `ai.select`, optional gizmos,
   and `AiExecPlugin` (`exec.rs:242`: `AiExecutor`, `AiSystems::Execute` in `FixedUpdate` inside
   `ControllerSystems::Drive` before `NavSystems::Corridor`, tunables `ai.exec.*`). A running `Traverse` gets an

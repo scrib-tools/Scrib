@@ -317,3 +317,50 @@ fn real_install_door_approaches_and_seyda_neen_route() {
     );
     assert_eq!(route.links.len(), 1);
 }
+
+/// `AI12h` reachability (the owner scene AI-18): on the real graph and door states, `ai.sendto`'s
+/// plan from a Balmora street NPC into The Eight Plates routes through one Balmora door: the first
+/// leg leaves the exterior near the NPC and arrives inside the tavern. Skips without an install.
+#[test]
+fn real_install_send_to_routes_a_balmora_npc_through_a_balmora_door() {
+    use mw_walkers_bevy::send_to::plan;
+    use sf_nav::TraverseTimes;
+    use tes3::esp::Npc;
+    const TAVERN: &str = "Balmora, Eight Plates";
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &content.db;
+    let links = mw_doors_bevy::WorldLinks::build(db).links;
+    let grids = Arc::new(PathGrids::build(db));
+    let graph = link_rules(grids, DOOR_APPROACH_M.default_value(), Arc::new(ApproachCounts::default())).build(&links);
+    let states = door_states(&links, &refused_doors(db).doors);
+
+    // The first NPC placed in a Balmora exterior cell (lowest reference).
+    let (npc, at) = db
+        .iter::<Cell>()
+        .filter(|(_, c)| !c.is_interior() && c.name.eq_ignore_ascii_case("Balmora"))
+        .flat_map(|(_, c)| c.references.values())
+        .filter(|r| db.get::<Npc>(&RecordId::new(&r.id)).is_some())
+        .min_by_key(|r| (r.mast_index, r.refr_index))
+        .map(|r| (r.id.clone(), mw_world::convert::world_pos(r.translation)))
+        .expect("an NPC in Balmora");
+    let from = Location::new(ids::exterior(), at);
+    let sent = plan(&graph, &|id| states.state(id), TraverseTimes::default(), &from, TAVERN, 1.5)
+        .unwrap_or_else(|e| panic!("{npc} into {TAVERN}: {e}"));
+    let off = sent.first.depart.pos.delta(at).length();
+    eprintln!("{npc} -> {TAVERN}: {} door(s), first door front {off:.0} m away, link {:?}", sent.links, sent.first.link);
+    assert_eq!(sent.goal.worldspace, ids::interior(TAVERN));
+    assert_eq!(sent.first.depart.worldspace, ids::exterior(), "the first door is an exterior door");
+    assert_eq!(sent.first.arrive.worldspace, ids::interior(TAVERN), "the first door opens into the tavern");
+    assert_eq!(sent.links, 1);
+    // Balmora spans about three exterior squares (~350 m): its doors are within that of any street NPC.
+    assert!(off < 400.0, "the tavern door is {off:.0} m from {npc}");
+    assert_eq!(states.state(sent.first.link), DoorState::Closed, "the route never takes a refused door");
+    // Already inside, or a cell no door leaves: nothing to plan.
+    assert!(plan(&graph, &|id| states.state(id), TraverseTimes::default(), &sent.goal, TAVERN, 1.5).is_err());
+    assert!(plan(&graph, &|id| states.state(id), TraverseTimes::default(), &from, "no such cell", 1.5).is_err());
+}

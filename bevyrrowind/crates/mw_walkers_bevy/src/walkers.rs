@@ -1268,6 +1268,8 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     crate::reaction::add(app);
     // MA4c2: NPCs greet the player (decide before the routines, the stand after the corridor).
     crate::greeting::add(app);
+    // AI12h: the owner's `ai.sendto <cell>` verb.
+    crate::send_to::add(app);
     // The drive reads `AiExecSettings` without `AiExecPlugin` (it steps its own runners): bind
     // the `ai.exec.*` tunables here unless the plugin already does.
     if !app.is_plugin_added::<AiExecPlugin>() {
@@ -1885,6 +1887,10 @@ mod directive_drive_tests;
 #[cfg(test)]
 #[path = "cross_goto_tests.rs"]
 mod cross_goto_tests;
+
+#[cfg(test)]
+#[path = "send_to_tests.rs"]
+mod send_to_tests;
 
 #[cfg(test)]
 #[path = "script_ai_tests.rs"]

@@ -34,6 +34,7 @@ pub mod poses;
 pub mod reaction;
 pub mod script_ai;
 pub mod search;
+pub mod send_to;
 pub mod sight;
 pub mod visibility;
 pub mod walkers;

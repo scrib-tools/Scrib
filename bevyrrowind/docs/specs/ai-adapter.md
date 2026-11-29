@@ -462,6 +462,13 @@ restarts or the Traverse ends), a refusal on the tick a `Locked` state reaches t
 `link_cross::report_links` logs `ai.links: ...` on change, at most 1/s. Test: `cross_goto_tests::link_counters_count_each_hold_refusal_and_crossing_once`.
 The owner scene moved to AI12h: nothing in content sends an NPC into another worldspace yet.
 
+**As built (AI12h, 2026-11-29):** console `ai.sendto <cell>` (`mw_walkers_bevy::send_to`, registered with the drive): the
+`ai.select`ed (else clicked) actor's body gets a `Script` `GoTo` to the `depart` of the cell's first exit (its door front
+inside), pushed through `MorrowindPolicy` (the record wander is cancelled, as a script `AITravel`); `plan` checks first:
+another cell, `record_opens_doors`, a route at its walk speed with the live door states; refusals push nothing. Tests:
+`send_to_tests` (2, harness door) and `mw_exterior_bevy` `real_install_send_to_routes_a_balmora_npc_through_a_balmora_door`.
+Owner check AI-18.
+
 Followers keep vanilla's teleport with the player (`actionteleport.cpp` 82-108: within 800 units, not in combat with
 them, `stayoutside` respected) until AI38/MA9 walk them through; MA9 ports it.
 
