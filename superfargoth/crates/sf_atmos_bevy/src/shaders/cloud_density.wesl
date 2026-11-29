@@ -1,7 +1,7 @@
 // Cloud density sampling: the uniform and noise bindings (group 1) shared by
 // the trace and the cloud shadow map, so both agree on where cloud is.
 
-import super::cloud_common::{Clouds, WeatherSample, combine_density_shaped, erode_density_shaped, shape_height, weather_at_shaped, evolve_field, cirrus_at, ray_sphere};
+import super::cloud_common::{Clouds, WeatherSample, combine_density_shaped, erode_density_shaped, shape_height, weather_at_shaped, evolve_field, cirrus_at, ray_sphere, cloud_base, erode_octave, curl_scale};
 import super::fog_bank::fog_bank_mask;
 
 @group(1) @binding(0) var<uniform> clouds: Clouds;
@@ -16,6 +16,12 @@ import super::fog_bank::fog_bank_mask;
 // wetness, storm), B (base, thickness, density, erosion), C (cirrus,
 // precipitation, fog density, dimming); world-anchored and toroidal.
 @group(1) @binding(5) var weather_map: texture_2d_array<f32>;
+// (binding 6: the trace's blue noise.) The cloudscape curl (CL-2b, Rgba8Snorm, tiles every
+// `curl_tile` m); any 2-D stand-in while `noise_v2` is 0.
+@group(1) @binding(7) var curl_texture: texture_2d<f32>;
+// The v2 weather field (cloudscape `FS_WEATHER`: R where clouds form, G type), tiles every `field_tile` m;
+// any 2-D stand-in while `noise_v2` is 0.
+@group(1) @binding(9) var field_texture: texture_2d<f32>;
 
 // A map layer (0 A, 1 B, 2 C) at the origin-relative `p`: one bilinear
 // fetch. Past the window: projected toward the window's center onto its
@@ -110,7 +116,17 @@ fn weather_sample_a(p: vec3<f32>, a: vec4<f32>) -> WeatherSample {
     let uv2 = (p.xz / clouds.weather_tile).yx + clouds.weather2_off;
     let second = textureSampleLevel(weather_texture, noise_sampler, uv2, 0.0).r;
     noise.r = evolve_field(noise.r, second);
-    return weather_at_shaped(noise, a.x, a.y, a.z, a.w, clouds.cb_shape != 0u);
+    var w = weather_at_shaped(noise, a.x, a.y, a.z, a.w, clouds.cb_shape != 0u);
+    // v2 calm decks (cloudscape `cloudWeather`, twin `sf_atmos::density2::weather_v2`): clouds form in the
+    // broad areas of the 45 km field from the regional coverage and type (layer A); the 3-D shape carves
+    // them. Storm cells keep the old field (S3).
+    if clouds.noise_v2 == 1u && w.storm <= 0.0 && w.anvil <= 0.0 {
+        let f = textureSampleLevel(field_texture, noise_sampler, p.xz / clouds.field_tile + clouds.field_off, 0.0);
+        let thr = 1.0 - saturate(a.x) * 1.3;
+        w.coverage = smoothstep(thr, thr + 0.45, f.r);
+        w.kind = saturate(a.y + (f.g - 0.5) * 0.7);
+    }
+    return w;
 }
 
 // Height fraction at `p` through the local layer `b` (map layer B: base,
@@ -122,6 +138,29 @@ fn height_fraction(p: vec3<f32>, b: vec4<f32>) -> f32 {
 // Density at `p` (height fraction `h` in the local layer `b`). `detailed`
 // off skips the erosion sample: light and shadow marches don't need it.
 fn cloud_density(p: vec3<f32>, h: f32, w: WeatherSample, b: vec4<f32>, detailed: bool) -> f32 {
+    return cloud_density_unit(p, h, w, b, detailed, vec3(0.0)) * b.z;
+}
+
+// `cloud_density` with the v2 noise's mip levels `lod` (shape, mid, fine; v1 reads level 0).
+fn cloud_density_at(p: vec3<f32>, h: f32, w: WeatherSample, b: vec4<f32>, detailed: bool, lod: vec3<f32>) -> f32 {
+    return cloud_density_unit(p, h, w, b, detailed, lod) * b.z;
+}
+
+// The v2 noise's footprint mips `t` m from the camera (CL-3, `sf_atmos::density2::footprint_lods`).
+fn footprint_lods(t: f32) -> vec3<f32> {
+    return clamp(vec3(log2(max(t, 1.0)) + clouds.lod_base) + clouds.lod_offsets, vec3(0.0), vec3(5.0));
+}
+
+// True where the cloudscape density runs (CL-2): v2 on and a calm sample (storm cells keep S3).
+fn calm_v2(w: WeatherSample) -> bool {
+    return clouds.noise_v2 == 1u && w.storm <= 0.0 && w.anvil <= 0.0;
+}
+
+// `cloud_density` before the map's density `b.z` (0..1; `sf_atmos::density2::density_unit`).
+fn cloud_density_unit(p: vec3<f32>, h: f32, w: WeatherSample, b: vec4<f32>, detailed: bool, lod: vec3<f32>) -> f32 {
+    if calm_v2(w) {
+        return cloud_density_v2(p, h, w, detailed, lod);
+    }
     // The anvil (S3, `w.anvil`) reaches past the storm cell's coverage.
     if (w.coverage <= 0.0 && w.anvil <= 0.0) || h < 0.0 || h > 1.0 {
         return 0.0;
@@ -143,7 +182,63 @@ fn cloud_density(p: vec3<f32>, h: f32, w: WeatherSample, b: vec4<f32>, detailed:
         let detail = textureSampleLevel(detail_texture, noise_sampler, duv, 0.0).r;
         d = erode_density_shaped(d, detail, h, b.w, w.storm);
     }
-    return saturate(d) * b.z;
+    return saturate(d);
+}
+
+// The cloudscape density (CL-2, `cloudBase` + `cloudDetail`): the shape in world space (altitude
+// above the planet's surface, no height-fraction squash), the top leaning downwind; with
+// `detailed`, the curl-displaced mid then fine erosion octaves; `lod` its mips (CL-3). Our map's coverage and kind (0
+// stratus .. 1 cumulus, `height_gradient`'s sense) are cloudscape's `wt`.
+fn cloud_density_v2(p: vec3<f32>, h: f32, w: WeatherSample, detailed: bool, lod: vec3<f32>) -> f32 {
+    let alt = altitude(p);
+    let base = v2_base(p, alt, h, w, lod.x);
+    if base <= 0.0 || !detailed {
+        return base;
+    }
+    let curl = textureSampleLevel(curl_texture, noise_sampler, p.xz / clouds.curl_tile + clouds.curl_off, 0.0).xyz;
+    let c = vec3(p.x, alt, p.z) + curl * curl_scale(clouds.curl_m, h);
+    let bm = v2_mid(c, h, base, lod.y);
+    // `sf_atmos::density2::FINE_SKIP`: the mid stage ate it, skip the fine fetch.
+    if bm <= 0.003 {
+        return 0.0;
+    }
+    let fuv = vec3(c.x / clouds.fine_tile + clouds.fine_off.x, c.y / clouds.fine_tile + clouds.rise * 3.0, c.z / clouds.fine_tile + clouds.fine_off.y);
+    let fine = textureSampleLevel(detail_texture, noise_sampler, fuv, lod.z).rgb;
+    return erode_octave(bm, fine, clouds.octave_weights, h, clouds.detail_erosion, clouds.fine_amount);
+}
+
+// Altitude of `p` above the planet's surface (m).
+fn altitude(p: vec3<f32>) -> f32 {
+    return length(p - clouds.planet_center) - clouds.inner_radius;
+}
+
+// cloudscape `cloudBase` at `p` (altitude `alt`), the top leaning downwind, shape mip `lod`.
+fn v2_base(p: vec3<f32>, alt: f32, h: f32, w: WeatherSample, lod: f32) -> f32 {
+    let q = p.xz + clouds.wind_dir * (saturate(h) * clouds.lean_m);
+    let suv = vec3(q.x / clouds.shape2_tile + clouds.shape2_off.x, alt / clouds.shape2_tile + clouds.rise, q.y / clouds.shape2_tile + clouds.shape2_off.y);
+    return cloud_base(textureSampleLevel(shape_texture, noise_sampler, suv, lod), h, w.kind, w.coverage, clouds.top_narrow);
+}
+
+// The mid erosion octave of `base` at the (curl-displaced) world point `c` = (x, altitude, z).
+fn v2_mid(c: vec3<f32>, h: f32, base: f32, lod: f32) -> f32 {
+    let muv = vec3(c.x / clouds.mid_tile + clouds.mid_off.x, c.y / clouds.mid_tile + clouds.mid_off_y + clouds.rise * 3.0, c.z / clouds.mid_tile + clouds.mid_off.y);
+    let mid = textureSampleLevel(detail_texture, noise_sampler, muv, lod).rgb;
+    return erode_octave(base, mid, clouds.octave_weights, h, clouds.detail_erosion, clouds.mid_amount);
+}
+
+// One v2 light-march sample (CL-4, cloudscape `lightOD`, `sf_atmos::light2::light_sample`): the
+// base at shape mip 1, eroded by the mid octave (mip 0, no curl: `cloudDetailLight`) for the
+// first samples, else x 0.8. Before the map's density.
+fn cloud_light_v2(p: vec3<f32>, h: f32, w: WeatherSample, eroded: bool) -> f32 {
+    let alt = altitude(p);
+    let base = v2_base(p, alt, h, w, 1.0);
+    if base <= 0.0 {
+        return 0.0;
+    }
+    if !eroded {
+        return base * 0.8;
+    }
+    return v2_mid(vec3(p.x, alt, p.z), h, base, 0.0);
 }
 
 // The high (cirrus) layer: a thin 2-D sheet on the sphere at

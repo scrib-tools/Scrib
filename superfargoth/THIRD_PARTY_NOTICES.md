@@ -280,3 +280,35 @@ appreciated but is not required.
 misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
 ```
+
+## cloudscape (clouds)
+
+- Source: https://github.com/Fishypants/cloudscape, `index.html`, commit `3bd765e12016e016c66c17efe46278ca639da3a3`.
+- Licence: MIT, Copyright (c) 2026 Michael Cook.
+- Ported into: `crates/sf_atmos/src/noise2.rs` (CL-1: `pcg3d`, Perlin, Worley and Alligator cell noise, the
+  shape, detail and curl bakes), with the changes listed in that file's header. Later slices CL-2..CL-5
+  (`docs/specs/weather/clouds.md` "Port source: cloudscape") add the density and lighting ports here.
+
+```text
+MIT License
+
+Copyright (c) 2026 Michael Cook
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

@@ -13,6 +13,8 @@ publish = false
 bevy = { workspace = true, features = ["3d", "ui", "audio"] }
 bevy_camera_controller = { workspace = true, features = ["free_camera"] }
 bevy_enhanced_input.workspace = true
+# The cloud lab's slider panel (`level/cloud_lab/panel.rs`): Bevy's headless `Slider`.
+bevy_ui_widgets.workspace = true
 glam.workspace = true
 mw_actors_bevy.workspace = true
 # `nav_links.rs` (MA21): pathgrid approach points of the worldspace graph's door links.

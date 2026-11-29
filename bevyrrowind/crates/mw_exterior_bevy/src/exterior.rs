@@ -520,6 +520,7 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
             clouds: options.clouds.map(pinned_clouds),
             fog_scale: options.fog,
             cloud_base_lift_m,
+            cloud_wind_mps: None,
         };
         // WE4c: the world weather map over the region raster (`sf_weather_bevy::WorldWeatherMap`):
         // distant regions show their own clouds; the camera's site comes from it.

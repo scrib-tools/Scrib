@@ -81,42 +81,88 @@ Crates: `bevy-volumetric-clouds` (MIT, Bevy 0.18 HZD port, 12 steps) is below ou
 (MIT) gives constants; HDRP (Unity Companion Licence) technique only; Hillaire's `TileableVolumeNoise` is the
 Perlin-Worley reference (licence unread: we write our own). Ours stays ours (composited with the fog split).
 
+**Port source: cloudscape (owner 2026-11-29: "reuse as much as possible, settings and values included").**
+github.com/Fishypants/cloudscape, MIT (c) 2026 Michael Cook, commit `3bd765e12016e016c66c17efe46278ca639da3a3`: one
+WebGL2 file (`index.html`, GLSL in JS strings) with the full HZD/Nubis density and lighting we lack, tuned and
+working. CL-1..CL-5 **port its functions and defaults**; we keep our pipeline around them (map layers, storms S3/CW-1,
+trace pattern, S1 history, resolve, WE12-FIX composite, far weather). Its units are km on a 6 360 km planet: values
+below are converted x1000 to game metres, no world scale; tiles take the nearest divisor of 16 384 m (origin phase
+rule). Not ported: its sampling (every pixel at 0.5-0.75x per frame, 120-150 steps, full haze march per pixel: several
+ms, our row is 0.9 ms; CL-6 revisits step counts only), its weather map (ours is the world map), its atmosphere (the
+same Hillaire 2020 LUTs and Earth constants as Bevy's, nothing to take) except the cloud ambient irradiance (CL-4),
+terrain, trees, cascades (ours already do more), lens effects. Line refs below are `index.html` at that commit.
+Every ported file cites it in its header and `superfargoth/THIRD_PARTY_NOTICES.md` gets its MIT entry in CL-1.
+
 **Industry comparison** (research §2.4, §4).
 
 | Component | Industry | Ours after CL | Match |
 |---|---|---|---|
-| Base noise | gradient Perlin-Worley + 3 Worley octaves RGBA 128³, curl 128² (HZD, Frostbite) | CL-1 same | match |
+| Base noise | gradient Perlin-Worley + 3 Worley octaves RGBA 128³, curl 128² (HZD, Frostbite) | CL-1 cloudscape port (+ Alligator, Nubis 2017) | match |
 | Vertical axis, profile | world altitude; 4-knot profile per genus (HZD), UE5 height profile per type | CL-2 | match |
-| Distance LOD | noise mip by distance (Nubis, HDRP), erosion fade 3→100 km (HDRP) | CL-3, by pixel footprint | match (footprint, not metres: our tiles scale with the world) |
-| Ambient | profile x density above (Nubis 2022/3), SH x AO (HDRP), scale + desaturate (Hillaire 5.5.1) | CL-4 + floor | match |
-| Light march | 6 cone samples + far sample, cheap LOD at T 0.3 (HZD); eroded (HDRP) | CL-4 | match |
+| Distance LOD | noise mip by distance (Nubis, HDRP), erosion fade 3→100 km (HDRP) | CL-3 mips by pixel footprint (cloudscape), no separate erosion fade | match (footprint, not metres: our tiles scale with the world) |
+| Ambient | profile x density above (Nubis 2022/3), SH x AO (HDRP), scale + desaturate (Hillaire 5.5.1) | CL-4: irradiance at 2 heights x in-scatter probability (Nubis 2017, cloudscape), floor 0.4 | match; density-above occlusion (Nubis 2022) not ported |
+| Light march | 6 cone samples + far sample, cheap LOD at T 0.3 (HZD); eroded (HDRP) | CL-4: 6 growing steps to 3.3 km, first 2 eroded (cloudscape), our cheap LOD | match (one ray, no cone) |
 | Phase | dual-lobe HG (Frostbite eq. 18), HDRP 0.7/-0.7; HG+Draine (Jendersie & d'Eon 2023) | CL-5 dual lobe | gap: Draine later (fits unread) |
 | Sampling | 1/16 px + 16 frames (HZD); 1080p, 96-180 samples (Nubis PS5) | 1/16, CL-6 option 1/8 | match HZD |
 | Camera in or above a layer | fixed-altitude layers, mountains poke through, low deck + fog under it (Nubis, ledger 2026-11-12); UE5 marches from the eye inside the layer (unverified detail) | CL-7 + CL-8 | match; envelope fly-through (HFW) not built |
 | Fog with clouds | fog split at the cloud's weighted depth (UE5, Frostbite) | WE12-FIX kept | match |
 
 **Design.**
-1. *Noise v2 (CL-1).* `sf_atmos::noise`: gradient Perlin FBM, R = Perlin-Worley, GBA = Worley at 1x/2x/4x (RGBA8
-   128³); detail 32³ Worley FBM; curl 128² RG8. Tiles divide 16 384 m (origin phase rule): shape 8 192 m, detail
-   1 024 m (game x0.5). Generated off-thread as today; past 1 s it goes through the `atmos.noise` bake step.
-2. *Shape sampling (CL-2).* Shape sampled in world altitude for every deck (`shape_height` with `cb` = 1);
-   detail offset by curl x `sky.cloud.noise.curl_m`; 4-knot profile per genus (HZD: stratus 0.02/0.05/0.09/0.11,
-   stratocumulus 0.02/0.2/0.48/0.625, cumulus 0.01/0.0625/0.78/1.0; preset data), bottom-heavy `pow(d, (1-h)·0.8+0.5)`.
-   S3's storm terms stay on top. The CPU twin follows; the shadow map reads the same density.
-3. *Distance LOD (CL-3).* `r` = pixel footprint / texel at the sample; mip = `log2(r) + noise_mip_bias`; erosion
-   x `1 - smoothstep(erosion_fade_start, erosion_fade_end, r_detail)`. The shadow map keeps mip 0.
-4. *Ambient and light (CL-4).* Fill = sky gradient (bottom bounce → top sky) x `max(floor, pow(1-profile, exp) ·
-   exp(-od_up))`, `od_up` from two uneroded samples straight up (reused from the light march when the sun is within
-   30° of zenith), desaturated toward luminance by `ambient.desaturate`. Light march: first `eroded_samples` eroded,
-   STBN cone offsets, one far sample at `far_sample_m`; the T < 0.3 cheap LOD stays. Scene ambient under decks
-   (exposure X3, `sky.cloud.ambient_nits`) is unchanged: only the cloud darkens.
-5. *Phase (CL-5).* `mix(HG(g_fwd), HG(g_back), back_weight)`, octaves scale both g as today. `silver_lining`
-   picks `strong` (default) or `subtle` (today's 0.6 / -0.3 / 0.35), live.
+1. *Noise v2 (CL-1), port of cloudscape `NOISE_LIB`, `FS_SHAPE`, `FS_DETAIL`, `FS_CURL` (:546-653).* `sf_atmos::noise`
+   in Rust (CPU twin = the generator; WGSL never regenerates): `pcg3d` hash, periodic quintic Perlin, Worley (1 -
+   distance), **Alligator** (per cell a sphere cap, radius 0.75-1.35, strength 0.45-1, combined by max, softened
+   x(1 - 0.35 d)). Shape 128³ RGBA8: R = Perlin-Worley (`remap(perlin fbm 4/8/16, 0, 1, cell fbm, 1)`, Perlin
+   rescaled `/1.75 x1.4 + 0.5`), GBA = cell FBMs 0.625/0.25/0.125 at periods 4-8-16, 8-16-32, 16-32-64; shape cell
+   noise Worley (`sky.clouds.noise.shape_kind` = `perlin_worley` | `perlin_alligator`, Reload). Detail 64³ RGBA8:
+   RGB = cell FBMs 4-8-16, 8-16-32, 16-32 (0.75/0.25), cell kind Alligator (`detail_kind` = `alligator` | `worley` |
+   `billow`, Reload). Curl 128² RG16F: curl of a Perlin potential (4/8/16, /8), B = signed potential for y (we keep
+   XZ curl + Y). Generated off-thread as today (rayon); past 1 s it goes through the `atmos.noise` bake step.
+2. *Shape (CL-2), port of `cloudWeather`/`cloudProfile`/`cloudBase`/`erodeOctave`/`cloudDetail` (:383-437).* World
+   space for every deck (no height-fraction squash). Base: `remap(R, fbm(GBA) - 1, 1, 0, 1)` sampled at `p - wind +
+   wind_dir · h · lean_m` (tops lean downwind) at shape mip `lodS` (CL-3); x genus profile, 4 knots `smoothstep(k0,
+   k1, h) · (1 - smoothstep(k2, k3, h))`: stratus 0/0.07/0.12/0.25, stratocumulus 0/0.12/0.35/0.55, cumulus
+   0/0.10/0.55/1.0, type 0..1 lerps st→sc→cu (preset data, our map's `kind`); **coverage narrows to the top**
+   `cov' = cov · mix(1, 0.5, hn²)`, `hn = (h - k1)/(k3 - k1)` (domes, not extruded slabs), then `remap(base, 1 -
+   cov', 1, 0, 1) · cov'`. Our map's coverage is the input (its own pipeline unchanged); cloudscape's
+   `smoothstep(1 - 1.3c, +0.45)` map mapping is not ported. Detail, two stages: `p` offset by curl x
+   `curl_m · (1 - 0.7h)`; mid octave (tile `mid_tile_m`, offset (17.3, 5.1, -9.7) km → (17 300, 5 100, -9 700) m,
+   amount `mid_amount`) then, if > 0.003, fine (tile `fine_tile_m`, `fine_amount`); each `n = dot(detail.rgb,
+   octave_weights(roughness))`, `m = mix(n, 1 - n, saturate(8h))` (wispy base, billowy above), `saturate(remap(b, m ·
+   erosion · amount, 1, 0, 1))`. Octave weights: `k = 0.15 + 0.85 r`, `(1, k, k²)/(1 + k + k²)`. Sharpness:
+   `saturate((d - 0.05 s)/mix(1, 0.03, s^0.6))`. Extinction `sky.clouds.extinction_per_m` x the map's density. S3's
+   storm terms stay on top. The CPU twin follows; the shadow map reads base only (cloudscape `FS_CLOUDSHADOW`
+   :762-786: 20 steps through the layer along the sun, shape mip 2, optical depth x `shadow_softness` 0.35).
+3. *Distance LOD (CL-3), port of the footprint mips (:1109-1117, :418-420).* `pix` = angle of one traced pixel
+   (full trace target, not the 1/16 subset); shape `lodS = clamp(log2(t) + log2(pix · 128 / shape_tile) - s, 0, 5)`,
+   detail per octave `clamp(log2(t · pix) - s + log2(64 / tile), 0, 5)` (`s` = sharpness: one level crisper at 1).
+   Light-march samples: shape mip 1, detail mip 0 (mid octave only). The erosion fade by footprint is dropped: the
+   mips do it (cloudscape keeps full erosion amounts to 180 km). `noise_mip_bias` adds to both.
+4. *Light and ambient (CL-4), port of `lightOD` and the in-scatter terms (:1066-1080, :1132-1150, `FS_IRR` :725-760).*
+   Light march `light_steps` (Low 4, Medium 5, High 6, Ultra 6) from `light_step0_m` 80 m growing x1.8 (6 steps
+   reach 3.3 km: HZD's far sample, no extra one), first 2 samples base + mid erosion, the rest base x0.8; our T < 0.3
+   / far cheap LOD stays. **Nubis in-scatter probability** (dark creases, bright rims): `depth_p = 0.05 +
+   saturate(1.5 d₀)^clamp(remap(h, 0.3, 0.85, 0.5, 2), 0.5, 2)`, `vert_p = clamp(remap(h, 0.07, 0.14, 0.1, 1),
+   0.1, 1)^0.8`, `in = mix(1, saturate(1.6 depth_p · vert_p), crease)` (d₀ = density before sharpness); sun x `in`,
+   ambient x `mix(1, in, 0.6)` (floor 0.4 by construction: the owner's floor). Ambient = **hemisphere irradiance** /
+   π at 200 m (bottom, x0.55) and 3 km (top), lerped by h, x `ambient.scale` — replaces today's zenith *radiance*
+   from the sky-view LUT (`cloud_trace.wesl:572`, wrong at sunset: blue zenith, orange horizon). A 2-texel pass per
+   LUT update: 48 Fibonacci directions x 16-step march over Bevy's transmittance + multiscattering LUTs (cloudscape
+   `skyRadiance`), + night floor (0.0002, 0.0004, 0.0009) in cloudscape's scale, re-derived in nits in our exposure.
+   Powder `mix(1, 1 - exp(-σ · 150 m), 0.6 · saturate(0.5 - 0.5 cosθ) + 0.2)`. Ground bounce stays (`bounce`,
+   additive, unchanged). `od_up`, cone offsets and the far sample of the 2026-11-26 design are dropped.
+5. *Phase and multiple scattering (CL-5), port of `cloudPhase` + the 3-term Beer (:438, :1137).* `phase(c, k) =
+   mix(HG(c, g_back · k), HG(c, g_fwd · k), fwd_weight)`; `beer = phase(1)·e^{-τ} + 0.5 phase(0.5)·e^{-τ/2} +
+   0.25 phase(0.25)·e^{-τ/4}` (Wrenninge 2013, a = b = c = 0.5). `silver_lining` = `strong` (cloudscape: g_fwd
+   0.82, g_back -0.25, fwd_weight 0.72) or `subtle` (today's 0.6 / -0.3 / 0.35), live. T < 0.01 renormalisation:
+   ours already (`cloud_trace.wesl:675`).
 6. *Sampling (CL-6).* Trace pattern choice (1/16 today, 1/8 = 2x1 checker, 1/4 = Ultra) + history weight; keeps
    S1's depth-window semantics. Ships on High only if `perf ab` keeps clouds + far fog ≤ 0.9 ms.
+   Also A/B cloudscape's per-ray step rule `steps = mix(0.4 N, N, saturate(seg / 12 km))`, empty space at 2 dt
+   (N: Low 48, Medium 80, High 120, Ultra 150; :1100) against our `ds0 + g·t` rule (`cloud_trace.wesl:587`).
 7. *Decks below the peaks (CL-7).* Fixed-altitude layers, no terrain anchoring (CLOUD-RESEARCH): one volumetric deck
    per climate (WE4b local base/thickness from the map); a low deck is a low base and thickness in that weather's
-   preset, so summits poke through or stand in it. Genus presets gain the profiles; cumulus 2-4 km in game metres (Cloudy ~2 km, cumulus ~3.5 km; meta-4 2026-11-26: a look value
+   preset, so summits poke through or stand in it. Genus presets gain the profiles (cloudscape's default deck: cumulus,
+   coverage 0.51, base 1 500 m, thickness 2 900 m, the `clouds-cumulus` scene's start values); cumulus 2-4 km in game metres (Cloudy ~2 km, cumulus ~3.5 km; meta-4 2026-11-26: a look value
    the owner scales live in WE-20 through the per-weather `mw.cloud.<weather>.thickness_m` tunables, never asked; the game's
    thickness cap becomes `mw.cloud.max_thickness_m`); per-weather Morrowind values in `weather-adapter.md` "Cloud
    decks". A second simultaneous layer (stratus under cumulus) is not planned.
@@ -147,35 +193,48 @@ Perlin-Worley reference (licence unread: we write our own). Ours stays ours (com
 - Other cloud lines respected: S1 silhouette history (CL-6, CL-8 keep its window and distance accumulation); the
   2026-11-06 history weight 0.06 stays the default outside a deck; CW-1/S3 storm terms unchanged.
 
-**Tunables** (framework `sky.cloud.*`, `Net::Presentation`, `Lifetime::Live` unless noted; *look* rows are
+**Tunables** (framework `sky.clouds.*`, `Net::Presentation`, `Lifetime::Live` unless noted; *look* rows are
 `Scope::Player` on the options page Image, section Clouds; the rest Advanced).
 
 | Name | Default | Range, unit | Source | Row |
 |---|---|---|---|---|
-| `sky.cloud.noise.shape_tile_m` | 8 192 | 2 048-16 384 m, divides 16 384 (Reload) | Industry (Godot HZD 12.5 km → power of 2) | Advanced |
-| `sky.cloud.noise.detail_tile_m` | 1 024 | 256-2 048 m (Reload) | Industry (Godot HZD 1 km) | Advanced |
-| `sky.cloud.noise.curl_m` | 60 | 0-200 m | Guess | Wispiness (look) |
-| `sky.cloud.lod.noise_mip_bias` | 0 | -1..3 levels | Guess | Advanced |
-| `sky.cloud.lod.erosion_fade_start` | 1 | 0.5-4 ratio (footprint/texel) | Industry (HDRP 3 km, converted) | Advanced |
-| `sky.cloud.lod.erosion_fade_end` | 8 | 2-32 ratio | Industry (HDRP 100 km, converted) | Advanced |
-| `sky.cloud.ambient.scale` | 1 | 0-1.5 x | Industry (Hillaire 2016 5.5.1) | Cloud brightness (look) |
-| `sky.cloud.ambient.floor` | 0.15 | 0-0.3 x | Guess (owner lit look) | Underside darkness (look) |
-| `sky.cloud.ambient.profile_exp` | 0.5 | 0.25-1 | Industry (Nubis 2022) | Advanced |
-| `sky.cloud.ambient.desaturate` | 0.2 | 0-1 | Guess (Hillaire control) | Advanced |
-| `sky.cloud.light.eroded_samples` | 2 | 0-3 count | Industry (HDRP eroded march) | Advanced |
-| `sky.cloud.light.far_sample_m` | 3 000 | 1 000-6 000 m | Industry (HZD far sample) | Advanced |
-| `sky.cloud.silver_lining` | `strong` | strong / subtle | Owner 2026-11-26 | Silver lining (look) |
-| `sky.cloud.phase.g_fwd` | 0.8 | 0.5-0.9 | Guess (HDRP 0.7 read, HZD ~0.8 unverified) | Advanced |
-| `sky.cloud.phase.g_back` | -0.5 | -0.8..-0.1 | Guess (HDRP -0.7) | Advanced |
-| `sky.cloud.phase.back_weight` | 0.3 | 0-0.5 | Guess (Hillaire w) | Advanced |
-| `sky.cloud.sample.pattern` | `checker4` | checker4 / checker2 / half (Reload) | Industry (HZD 1/16) | Advanced (preset) |
-| `sky.cloud.sample.history_weight` | 0.06 | 0.04-0.15 | Measured (ledger 2026-11-06) | Advanced |
-| `sky.cloud.inside.near_step_m` | 4 | 1-50 m | Industry (Nubis 2022 3 m near) | Advanced |
-| `sky.cloud.inside.near_m` | 200 | 50-1 000 m | Guess | Advanced |
-| `sky.cloud.inside.history_weight` | 0.15 | 0.06-0.3 | Guess | Advanced |
+| `sky.clouds.noise.v2` | false (true after WE-20 + `perf ab`) | bool, Live (built: generates on first on, ~0.75 s + mips off-thread) | Industry (cloudscape) | Advanced |
+| `sky.clouds.noise.shape_kind` | `perlin_worley` | perlin_worley / perlin_alligator (Live: regenerates) | Industry (cloudscape) | Advanced |
+| `sky.clouds.noise.detail_kind` | `alligator` | alligator / worley / billow (Live: regenerates) | Industry (cloudscape) | Advanced |
+| `sky.clouds.noise.shape_tile_m` | 2 048 | 1 024-16 384 m, divides 16 384 | Industry (cloudscape 2.0 km) | Cloud size (look) |
+| `sky.clouds.noise.mid_tile_m` | 1 820 | 512-8 192 m, divides 16 384 | Industry (cloudscape 1.85 km) | Advanced |
+| `sky.clouds.noise.mid_amount` | 0.11 | 0-1 | Industry (cloudscape) | Advanced |
+| `sky.clouds.noise.fine_tile_m` | 420 | 128-3 000 m, divides 16 384 | Industry (cloudscape 0.42 km) | Advanced |
+| `sky.clouds.noise.fine_amount` | 0.78 | 0-1 | Industry (cloudscape) | Advanced |
+| `sky.clouds.noise.erosion` | 0.45 | 0-1 | Industry (cloudscape "Detail") | Detail (look) |
+| `sky.clouds.noise.roughness` | 1.0 | 0-1 | Industry (cloudscape) | Advanced |
+| `sky.clouds.noise.curl_tile_m` | 2 341 | 512-8 192 m, divides 16 384 | Industry (cloudscape 2.5 km) | Advanced |
+| `sky.clouds.noise.curl_m` | 180 | 0-400 m | Industry (cloudscape 0.18 km x turbulence 1) | Wispiness (look) |
+| `sky.clouds.shape.lean_m` | 600 | 0-1 500 m over the layer | Industry (cloudscape 0.6 km) | Advanced |
+| `sky.clouds.shape.top_narrow` | 0.5 | 0-1 (coverage x at the top) | Industry (cloudscape) | Advanced |
+| `sky.clouds.shape.sharpness` | 1.0 | 0-1 | Industry (cloudscape) | Edge sharpness (look) |
+| `sky.clouds.extinction_per_m` | 0.00855 | 0.001-0.135 /m (cloudscape Density 0.1-3) | Industry (cloudscape 45 x 0.19 /km) | Advanced |
+| `sky.clouds.shadow_softness` | 0.35 | 0.1-1 x optical depth | Industry (cloudscape) | Advanced |
+| `sky.clouds.lod.noise_mip_bias` | 0 | -1..3 levels | Guess | Advanced |
+| `sky.clouds.light.steps` | 6 | 2-8 (preset: Low 4, Medium 5, High 6, Ultra 6) | Industry (cloudscape) | Advanced (preset) |
+| `sky.clouds.light.step0_m` | 80 | 20-300 m, grows x1.8 | Industry (cloudscape 0.08 km) | Advanced |
+| `sky.clouds.light.eroded_samples` | 2 | 0-3 count | Industry (cloudscape, HDRP) | Advanced |
+| `sky.clouds.crease` | 0.8 | 0-1 | Industry (cloudscape, Nubis 2017) | Underside darkness (look) |
+| `sky.clouds.ambient.scale` | 2.0 | 0-3 x irradiance/π | Industry (cloudscape) | Cloud brightness (look) |
+| `sky.clouds.ambient.bottom` | 0.55 | 0-1 x | Industry (cloudscape) | Advanced |
+| `sky.clouds.powder.depth_m` | 150 | 0-500 m | Industry (cloudscape 0.15 km) | Advanced |
+| `sky.clouds.silver_lining` | `strong` | strong / subtle | Owner 2026-11-26 | Silver lining (look) |
+| `sky.clouds.phase.g_fwd` | 0.82 | 0.5-0.9 | Industry (cloudscape) | Advanced |
+| `sky.clouds.phase.g_back` | -0.25 | -0.8..0 | Industry (cloudscape) | Advanced |
+| `sky.clouds.phase.fwd_weight` | 0.72 | 0.5-1 | Industry (cloudscape) | Advanced |
+| `sky.clouds.sample.pattern` | `checker4` | checker4 / checker2 / half (Reload) | Industry (HZD 1/16) | Advanced (preset) |
+| `sky.clouds.sample.history_weight` | 0.06 | 0.04-0.15 | Measured (ledger 2026-11-06) | Advanced |
+| `sky.clouds.inside.near_step_m` | 4 | 1-50 m | Industry (Nubis 2022 3 m near) | Advanced |
+| `sky.clouds.inside.near_m` | 200 | 50-1 000 m | Guess | Advanced |
+| `sky.clouds.inside.history_weight` | 0.15 | 0.06-0.3 | Guess | Advanced |
 
 Genus profile knots are preset data (records), not tunables. Switches (`--off <name>` = `set <tunable> off`):
-`cloudnoise2` (CL-1/2, Reload), `cloudlod` (CL-3), `cloudambient` (CL-4), `cloudcone` (CL-4), `clouddecks` (game,
+`cloudnoise2` (CL-1/2, = `sky.clouds.noise.v2`, live), `cloudlod` (CL-3), `cloudambient` (CL-4: irradiance + in-scatter off), `cloudcone` (CL-4: today's light march), `clouddecks` (game,
 CL-7: old heights), `cloudinside` (CL-8).
 
 **Slices** (one deliverable + its test; crates `sf_atmos` = CPU twin, `sf_atmos_bevy` = WESL/render). GPU ms:
@@ -185,11 +244,11 @@ Today ≈ 0.3-0.45 ms clouds (trace 0.146 + resolve 0.075 measured 2026-11-06, c
 
 | Slice | Deliverable | Crates | Depends | Test | GPU ms |
 |---|---|---|---|---|---|
-| CL-1 | noise v2 textures + upload (RGBA shape, curl) | sf_atmos, sf_atmos_bevy | - | exact: deterministic by seed, tiling seams equal, channel mean/range, remap bounds; `#[ignore]` gen time | +0.01-0.02 (RGBA fetch) |
-| CL-2 | world-altitude shape, curl detail, genus profiles | sf_atmos, sf_atmos_bevy | CL-1 | twin golden profiles per genus; storm gate unchanged; shader compiles | +0.02-0.05 |
-| CL-3 | mip + erosion fade by footprint | sf_atmos, sf_atmos_bevy | CL-2 | fade monotone, 1 below start, 0 past end; mip ≥ 0 and finite | -0.03 to -0.1 |
-| CL-4 | occluded ambient + eroded cone light + far sample | sf_atmos, sf_atmos_bevy | CL-2 | ambient monotone in `od_up`, never below floor; light OD ≥ uneroded at equal point | +0.15-0.3 |
-| CL-5 | phase tunables + `silver_lining` | sf_atmos, sf_atmos_bevy | - | phase integrates to 1 (both arms), forward peak > back; `subtle` = today bit-exact | ≈ 0 |
+| CL-1 | noise v2 textures + upload (cloudscape port: RGBA shape, RGBA detail, curl; THIRD_PARTY_NOTICES entry) | sf_atmos, sf_atmos_bevy | - | exact: deterministic, tiling seams equal, golden texels vs cloudscape's formulas (both kinds), channel mean/range; `#[ignore]` gen time | +0.01-0.02 (RGBA fetch) |
+| CL-2 | cloudscape `cloudBase` + two-stage `cloudDetail` (lean, top narrowing, curl, sharpness), genus profiles, shadow map base | sf_atmos, sf_atmos_bevy | CL-1 | twin golden densities vs cloudscape formulas; profiles per genus; storm gate unchanged; shader compiles | +0.05-0.1 (fine + curl fetch) |
+| CL-3 | shape + detail mips by footprint (cloudscape) | sf_atmos, sf_atmos_bevy | CL-2 | mips monotone in distance, in 0..5, finite; sharpness 1 = one level crisper | -0.03 to -0.1 |
+| CL-4 | cloudscape light march, in-scatter probability, irradiance ambient (2-texel pass), powder | sf_atmos, sf_atmos_bevy | CL-2 | in-scatter in [0.05·0.1, 1] and = 1 at crease 0; ambient ≥ 0.4 x at crease 1; irradiance of a uniform sky = its radiance (±2 %); light OD ≥ uneroded at equal point | +0.05-0.15 |
+| CL-5 | cloudscape dual-lobe phase + 3-term Beer, `silver_lining` | sf_atmos, sf_atmos_bevy | - | phase integrates to 1 (both arms), forward peak > back; `subtle` = today bit-exact | ≈ 0 |
 | CL-7 | genus presets, cap, Morrowind deck table | sf_atmos, mw_weather | CL-2 | exact preset values; `mw_weather` table test (decks below 271 m where listed) | 0 calm; towers +0.05-0.15 |
 | CL-8 | eye-in-deck steps + history weight | sf_atmos, sf_atmos_bevy | CL-7 | twin `shell_segment` cases (inside → 0, above → top..base, up from above → empty); `eye_in` bounds; split vs interleaved reference ≤ 0.06 | 0 outside; see below |
 | CL-6 | trace pattern + history weight tunables | sf_atmos_bevy | CL-8 | accumulation twin unchanged; `perf ab` ms per pattern (no pass/fail) | +0.2-0.4 at 1/8 |
@@ -201,6 +260,46 @@ measured to fit. **Inside-deck worst case** (CL-8, summit in an overcast deck): 
 while `eye_in > 0`. Each slice: `test -p sf_atmos -p sf_atmos_bevy`, clippy on both + dependents, a `perf ab` on
 `exterior_red_mountain`, a ledger line; look slices end with their visual check (WE-18..WE-21) awaiting owner.
 H3: no slice changes pass order, depth or the fog split.
+
+**As built (CL-1..CL-5, 2026-11-29, uncommitted until the owner's WE-20).** All behind `sky.clouds.noise.v2` (off), which
+runs only once the v2 shape, detail and curl images are bound (`v2_bound`, `sf_atmos_bevy/src/shape2.rs`); off = today's
+expressions in today's order (CPU twin bit-exact, `flag_off_is_todays_twin_bit_for_bit`). Code: `sf_atmos` `noise2.rs`
+(CL-1 + box mips), `density2.rs` (shape twin, v1/v2 dispatch, footprint LODs), `light2.rs` (light march, in-scatter,
+ambient, powder, irradiance quadrature, phase, Beer), `scroll.rs` (`TileOffsets2`, tiles snapped to 16 384/n);
+`sf_atmos_bevy` `noise2.rs`, `shape2.rs` (16 tunables), `light2.rs` (11 tunables), `cloud_irradiance.wesl` (2x1 pass,
+irradiance/π at 200 m and 3 km from Bevy's sky march + its night glow, every frame), density group bindings 7 (curl)
+and 8 (irradiance), trilinear noise sampler. Golden values from independent Python ports (scratchpad `golden.py`,
+`golden2.py`). Deviations from the design above: tiles snap to 16 384/n (1 820.44, 420.10, 2 340.57 m); the v2 calm
+path uses the global `noise.erosion`, not the map's per-weather erosion; any local storm or anvil keeps v1/S3 for
+density, sharpness and lighting; detail octaves follow the shape's wind (not 1.4x), `rise` stays (x3 on detail), the
+light march re-reads the weather per step, light samples read detail mip 0; lean falls back to +X at zero wind;
+`sky.clouds.shadow_steps` (20) added; `light.steps` 6 on every preset (game preset rows Low 4 / Medium 5 not wired);
+irradiance pass every frame (2 fragments); v2 ground bounce `bounce·(1-h)·ambient`, wetness darkening kept; v2
+extinction also reaches the shadow map and the far-weather shadow estimate, softness scales the whole shadow optical
+depth; `subtle` = today's `multi_scatter` bit-exact, `strong` = cloudscape's Beer + two lobes. Cost (calc, not
+measured): +2 fetches per primary sample, light march 15 → 20 fetches on High, shadow map 24 → 60 per texel
+(time-sliced); clouds ≈ 0.9 → 1.1-1.3 ms on High: a `perf ab` on the live toggle is due before it becomes the default.
+**Owner check 1 (2026-11-29, WE-20): "a bit better but not there yet": blobs / cotton balls, super vertical,
+artificial.** Audit of every stage against cloudscape found four gaps, fixed the same day (all live tunables):
+(1) *coverage field*: v2 still took coverage from our v1 weather noise (4 km tile in game, 128 m-1 km
+features, contrast-stretched), so each small blob was extruded into one tall cloud; now cloudscape's `FS_WEATHER`
+field (`noise2::weather_map2`, 512², `sky.clouds.noise.field_tile_m` 45 km, drifting at 0.6x the wind on an
+unwrapped f64 travel) and its `cloudWeather` mapping (`density2::weather_v2`: `smoothstep(1-1.3c, +0.45)`, type ±0.35)
+on calm v2 samples in `weather_sample_a`, from the regional coverage/type (layer A); binding 9. The design line
+"its weather map is not ported" was wrong: cloudscape's weather texture is the cloud *field*, not a regional map.
+(2) *sun:ambient*: cloudscape multiplies both the sun (`uSunBright` 2) and the ambient (`uAmbient` 2); we had only
+the ambient, so the sky fill was 2x too strong against the sun (flat shading): `sky.clouds.sun_scale` 2.0.
+(3) *light LOD*: past T < 0.3 or 7.5 km our march fell to 2 light samples (224 m reach vs 3.3 km): unshaded
+interiors and far clouds; cloudscape has no LOD: `sky.clouds.light.lod` off by default. (4) *primary steps*: ours
+thickness/20 (145 m on a 2.9 km deck) vs cloudscape `seg / mix(0.4N, N, seg/12 km)` (~57 m near, N 120): v2 uses
+cloudscape's rule, `sky.clouds.march.steps` 120 (twin `light2::march_steps`). Checked equal: base, lean, curl,
+two-stage erosion, sharpness, profile (`ramp` = smoothstep), HG normalisation, Beer, powder, in-scatter, ambient
+lerp, integration. Left different: tonemapper (ours TonyMcMapface, cloudscape ACES + contrast), the lab's hour
+(15:00; cloudscape's demo opens at 07:16), reconstruction (our 1/16 checker vs its 0.5-0.75x per frame). Cost now
+higher (steps ~2x near, full light march everywhere): `perf ab` before default. The lab gains key 6, cloudscape's own
+deck at real scale (coverage 0.51, base 1 500 m, 2 900 m, wetness 0), its start.
+Test scene: `scene level-cloud-lab` (WE-20). Cloud size is absolute metres on v2 (Morrowind's `CLOUD_WORLD_SCALE`
+0.5 is not applied): the lab answers it live through `sky.clouds.noise.shape_tile_m`.
 
 ### As built (summary)
 

@@ -448,3 +448,62 @@ fn composite_reads_the_sun_visibility() {
         assert_eq!(size, crate::sun_visibility::SunVisUseUniform::min_size().get(), "WGSL vs Rust size");
     }
 }
+
+/// CL-2 (clouds.md Design 2): the cloudscape density links into the trace and the shadow map (both
+/// MSAA variants), reads its uniform switch, curl and functions; the WESL genus knots are
+/// `sf_atmos::density2`'s (the twin), and the skip threshold its `FINE_SKIP`.
+#[test]
+fn cloud_density_v2_compiles_and_keeps_the_twin() {
+    let mut failures = Vec::new();
+    let jobs: [(&str, &[&str], &[&str]); 3] = [
+        ("sf_atmos_bevy::shaders::cloud_trace", &[], &[".noise_v2", "cloud_base", "erode_octave", "sharpen", "curl_texture", ".octave_weights", ".lod_base", ".lod_offsets"]),
+        ("sf_atmos_bevy::shaders::cloud_trace", &["MULTISAMPLED"], &[".noise_v2", "sharpen"]),
+        ("sf_atmos_bevy::shaders::cloud_shadow", &[], &[".noise_v2", ".shadow_softness", ".shadow2_steps", "cloud_base"]),
+    ];
+    for (module, defs, reads) in jobs {
+        match compile(module, defs) {
+            Ok(wgsl) => failures.extend(reads.iter().filter(|r| !wgsl.contains(*r)).map(|r| format!("{module} {defs:?}: never reads {r}"))),
+            Err(e) => failures.push(e),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+
+    let common = include_str!("shaders/cloud_common.wesl");
+    let vec4 = |k: [f32; 4]| format!("vec4({:?}, {:?}, {:?}, {:?})", k[0], k[1], k[2], k[3]);
+    for (name, knots) in [
+        ("PROFILE_STRATUS", sf_atmos::density2::PROFILE_STRATUS),
+        ("PROFILE_STRATOCUMULUS", sf_atmos::density2::PROFILE_STRATOCUMULUS),
+        ("PROFILE_CUMULUS", sf_atmos::density2::PROFILE_CUMULUS),
+    ] {
+        assert!(common.contains(&vec4(knots)), "cloud_profile carries {name} {}", vec4(knots));
+    }
+    let density = include_str!("shaders/cloud_density.wesl");
+    assert!(density.contains(&format!("bm <= {:?}", sf_atmos::density2::FINE_SKIP)), "FINE_SKIP twin");
+}
+
+/// CL-4/5: the v2 lighting links into the trace (both MSAA variants) and reads its knobs, the
+/// irradiance pass links and validates, and its altitudes and quadrature are `sf_atmos::light2`'s.
+#[test]
+fn cloud_lighting_v2_compiles_and_keeps_the_twin() {
+    let mut failures = Vec::new();
+    let jobs: [(&str, &[&str], &[&str]); 3] = [
+        (
+            "sf_atmos_bevy::shaders::cloud_trace",
+            &[],
+            &["cloud_irradiance", ".light_step0", ".crease", ".ambient_scale", ".powder_depth", ".silver_strong", "beer3", "in_scatter"],
+        ),
+        ("sf_atmos_bevy::shaders::cloud_trace", &["MULTISAMPLED"], &["cloud_irradiance", "beer3"]),
+        ("sf_atmos_bevy::shaders::cloud_irradiance", &[], &["fn irradiance", "raymarch_atmosphere", "airglow"]),
+    ];
+    for (module, defs, reads) in jobs {
+        match compile(module, defs) {
+            Ok(wgsl) => failures.extend(reads.iter().filter(|r| !wgsl.contains(*r)).map(|r| format!("{module} {defs:?}: never reads {r}"))),
+            Err(e) => failures.push(e),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    let irr = include_str!("shaders/cloud_irradiance.wesl");
+    let [bottom, top] = sf_atmos::light2::IRRADIANCE_HEIGHTS_M;
+    assert!(irr.contains(&format!("select({top:?}, {bottom:?},")), "the pass's altitudes are IRRADIANCE_HEIGHTS_M");
+    assert!(irr.contains(&format!("DIRECTIONS: u32 = {}u", sf_atmos::light2::IRRADIANCE_DIRECTIONS)), "IRRADIANCE_DIRECTIONS twin");
+}

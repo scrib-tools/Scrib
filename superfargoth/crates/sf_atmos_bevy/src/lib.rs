@@ -41,6 +41,9 @@
 //! (shell, reduced resolution, temporal, LUT lighting, shadow map) is new.
 
 mod aerial_shadow;
+mod light2;
+mod noise2;
+mod shape2;
 mod fog_translucents;
 mod render;
 mod shafts;
@@ -68,6 +71,12 @@ pub use shafts::{
     SHAFTS_BLOOM_SCALE, SHAFTS_BLOOM_THRESHOLD, SHAFTS_BLOOM_TINT, SHAFTS_ENABLED, SHAFTS_LENGTH, SHAFTS_LOBE_G, SHAFTS_OCCLUSION,
     SHAFTS_OCCLUSION_DEPTH, SHAFTS_OFFSCREEN_FADE, SHAFTS_PASSES, SHAFTS_TAPS, SHAFTS,
 };
+pub use light2::{CloudLight2, AMBIENT_SCALE, CREASE, SUN_SCALE};
+pub use shape2::{
+    v2_bound, CloudShape2, CURL_M, EROSION, EXTINCTION, FINE_AMOUNT, FINE_TILE, MID_AMOUNT, MID_TILE, ROUGHNESS, SHAPE_TILE,
+    SHARPNESS,
+};
+pub use noise2::{CloudNoise2, Noise2Images, Noise2State, NOISE_DETAIL_KIND, NOISE_SHAPE_KIND, NOISE_V2};
 pub use sun_visibility::{aerial_hook, SunVisCamera, SunVisViewParams, SunVisibility, SUN_VIS, SUN_VIS_ENABLED, SUN_VIS_HISTORY, SUN_VIS_MAX_DISTANCE, SUN_VIS_SAMPLES};
 
 /// This crate's tunables (`sky.aerial.*`, `sky.far_shadow.*`, `sky.froxels.*`, `sky.shafts.*`, `sky.sun_vis.*`), for the game's
@@ -95,6 +104,40 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &SHAFTS_BLOOM_RADIUS,
     &SUN_VIS_ENABLED,
     &SUN_VIS_SAMPLES,
+    &NOISE_V2,
+    &NOISE_SHAPE_KIND,
+    &NOISE_DETAIL_KIND,
+    &SHAPE_TILE,
+    &MID_TILE,
+    &MID_AMOUNT,
+    &FINE_TILE,
+    &FINE_AMOUNT,
+    &EROSION,
+    &ROUGHNESS,
+    &shape2::CURL_TILE,
+    &CURL_M,
+    &shape2::LEAN,
+    &shape2::TOP_NARROW,
+    &SHARPNESS,
+    &EXTINCTION,
+    &shape2::FIELD_TILE,
+    &shape2::SHADOW_SOFTNESS,
+    &shape2::SHADOW_STEPS,
+    &shape2::MIP_BIAS,
+    &light2::LIGHT_STEPS,
+    &SUN_SCALE,
+    &light2::MARCH_STEPS,
+    &light2::LIGHT_LOD,
+    &light2::LIGHT_STEP0,
+    &light2::LIGHT_ERODED,
+    &CREASE,
+    &AMBIENT_SCALE,
+    &light2::AMBIENT_BOTTOM,
+    &light2::POWDER_DEPTH,
+    &light2::SILVER_LINING,
+    &light2::G_FWD,
+    &light2::G_BACK,
+    &light2::FWD_WEIGHT,
     &SUN_VIS_MAX_DISTANCE,
     &SUN_VIS_HISTORY,
     &FROXELS_ENABLED,
@@ -358,6 +401,15 @@ pub(crate) struct CloudFrame {
     pub cloud_edge_stable: bool,
     /// [`CumulonimbusShape`].
     pub cb_shape: bool,
+    /// The cloudscape density runs ([`shape2::v2_bound`]); its knobs (tiles snapped), offsets and
+    /// curl image (CL-2).
+    pub noise_v2: bool,
+    pub shape2: Option<sf_atmos::Shape2>,
+    pub light2: Option<sf_atmos::Light2>,
+    pub offsets2: sf_atmos::TileOffsets2,
+    pub curl: Option<Handle<Image>>,
+    /// The v2 weather field (cloudscape `FS_WEATHER`) while v2 runs.
+    pub field: Option<Handle<Image>>,
     /// [`FarStormShape`].
     pub storm_shape: sf_atmos::StormShape,
     /// [`FarShadowShape`] (the froxels' far-shadow rule).
@@ -419,6 +471,7 @@ impl Plugin for CloudsPlugin {
         embedded_asset!(app, "shaders/cloud_composite.wesl");
         embedded_asset!(app, "shaders/cloud_shadow.wesl");
         embedded_asset!(app, "shaders/fog_light.wesl");
+        embedded_asset!(app, "shaders/cloud_irradiance.wesl");
         embedded_asset!(app, "shaders/froxel_inject.wesl");
         embedded_asset!(app, "shaders/froxel_integrate.wesl");
 
@@ -460,11 +513,17 @@ impl Plugin for CloudsPlugin {
             .init_resource::<CloudImages>()
             .init_resource::<CloudFrame>()
             .add_systems(Startup, create_shadow_image)
-            .add_systems(Update, poll_noise)
+            .add_systems(Update, (poll_noise, noise2::update_noise2).chain())
             .add_systems(PostUpdate, drive.in_set(CloudSystems::Drive).after(TransformSystems::Propagate));
         add_froxel_switch(app);
         // AS (aerial-shadow.md): the far-shadow tunables and the aerial view LUT's height shadow.
         aerial_shadow::build(app);
+        // CL-1 (weather/clouds.md "Port source: cloudscape"): the noise v2 tunables and textures.
+        noise2::build(app);
+        // CL-2 (clouds.md Design 2): the cloudscape density's knobs.
+        shape2::build(app);
+        // CL-4/5 (clouds.md Design 4-5): the cloudscape lighting's knobs.
+        light2::build(app);
         // LSO (aerial-shadow.md "S3"): the light shaft occlusion's tunables and passes.
         shafts::build(app);
         // A2 (aerial-shadow.md "Architecture review"): the sun-visibility pass and its tunables.
@@ -547,6 +606,9 @@ type ShadowLightFilter = (With<CloudShadowLight>, With<DirectionalLight>, Withou
 /// Point lights the froxels may light (disjoint from the shadow light's mutable transform).
 type FogLightQuery<'w, 's> = Query<'w, 's, (&'static PointLight, &'static GlobalTransform, &'static ViewVisibility), Without<DirectionalLight>>;
 /// The fog and its A/B switches, as one [`drive`] parameter (Bevy's 16-parameter limit).
+/// The v2 clouds' inputs to [`drive`] (CL-2..CL-5): the bound images, the v2 switch and state, the knobs.
+type CloudV2Inputs<'w> = (Res<'w, CloudImages>, Res<'w, CloudNoise2>, Res<'w, Noise2State>, Res<'w, CloudShape2>, Res<'w, CloudLight2>);
+
 type FogSwitches<'w> = (Res<'w, Fog>, Res<'w, FogBankEdges>, Res<'w, FogCloudSplit>, Res<'w, FarStormShape>, Res<'w, CloudEdgeStable>, Res<'w, CumulonimbusShape>, Res<'w, FarShadowShape>, Res<'w, FroxelsEnabled>);
 
 /// Advances the wind, computes the texture offsets, places the shadow
@@ -559,7 +621,7 @@ fn drive(
     clouds: Res<Clouds>,
     (fog, bank_edges, cloud_split, storm_shape, edge_stable, cb_shape, far_shape, froxels_on): FogSwitches,
     origin: Res<CloudsOrigin>,
-    images: Res<CloudImages>,
+    (images, noise2_want, noise2_state, shape2, look2): CloudV2Inputs,
     mut scroll: ResMut<Scroll>,
     mut slicer: ResMut<Slicer>,
     mut drift: ResMut<Drift>,
@@ -627,7 +689,15 @@ fn drive(
         });
     }
 
+    let noise_v2 = v2_bound(*noise2_want, &noise2_state, &images);
+    let shape2 = shape2.0.snapped();
     *frame = CloudFrame {
+        noise_v2,
+        shape2: Some(shape2),
+        light2: Some(look2.0),
+        offsets2: scroll.0.offsets2([origin.0.x, origin.0.z], &shape2),
+        curl: noise2_state.images().filter(|_| noise_v2).map(|i| i.curl.clone()),
+        field: noise2_state.images().filter(|_| noise_v2).map(|i| i.field.clone()),
         active,
         clouds: clouds.enabled,
         fog: fog_on.then_some(fog.settings),

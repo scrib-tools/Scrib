@@ -26,9 +26,12 @@
 
 pub mod bank_edges;
 pub mod density;
+pub mod density2;
 pub mod fog;
 pub mod froxel;
+pub mod light2;
 pub mod noise;
+pub mod noise2;
 pub mod scroll;
 pub mod settings;
 pub mod shadow;
@@ -37,6 +40,12 @@ pub mod storm;
 pub mod sun_visibility;
 pub mod temporal;
 
+#[cfg(test)]
+mod density2_tests;
+#[cfg(test)]
+mod light2_tests;
+#[cfg(test)]
+mod noise2_tests;
 #[cfg(test)]
 mod tests;
 
@@ -50,7 +59,10 @@ pub use fog::{
 };
 pub use froxel::{FroxelJitter, FroxelSettings, MAX_FOG_LIGHTS};
 pub use noise::{NoiseVolumes, DETAIL_SIZE, SHAPE_SIZE, WEATHER_SIZE};
-pub use scroll::CloudScroll;
+pub use noise2::{DetailKind, NoiseVolumes2, ShapeKind, CURL_SIZE, DETAIL2_SIZE, SHAPE2_SIZE, WEATHER2_SIZE};
+pub use density2::Shape2;
+pub use light2::Light2;
+pub use scroll::{CloudScroll, TileOffsets2};
 pub use settings::{CloudLook, CloudPreset, CloudQuality, CloudSettings, CloudWeather};
 pub use shadow::{ShadowRows, ShadowSlicer};
 pub use storm::StormShape;
