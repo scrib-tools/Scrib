@@ -31,7 +31,7 @@ use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
 use mw_nif::glam as nif_glam;
 use mw_nif::particles::Simulation;
-use sf_render_order_bevy::TranslucentFog;
+use sf_render_order_bevy::{TranslucentFog, TranslucentMedium};
 
 use crate::animation::{ModelAnimation, NifAnimation, seed_unit};
 
@@ -42,7 +42,7 @@ const SHADER: &str = "embedded://mw_assets/shaders/particles.wesl";
 pub type ParticleMaterial = ExtendedMaterial<StandardMaterial, ParticleExt>;
 
 /// The particle buffer, fog and light bindings of [`ParticleMaterial`]
-/// (bindings 110-113 of the material group; 110-112 as `FroxelFogExt`).
+/// (bindings 110-114 of the material group; 110-112 as `FroxelFogExt`).
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
 pub struct ParticleExt {
     /// [`TranslucentFog::params`]; kept current by [`sync_materials`].
@@ -54,6 +54,10 @@ pub struct ParticleExt {
     /// [`ParticleBuffers::buffer`].
     #[storage(113, read_only)]
     particles: Handle<ShaderBuffer>,
+    /// [`TranslucentMedium::texels`]: the water's fog when the view is under water
+    /// (water-translucents.md, WT-4b); a fixed handle, set when the material is made.
+    #[texture(114, sample_type = "float", filterable = false)]
+    fog_medium: Handle<Image>,
 }
 
 /// Morrowind's light saturation on a particle (CPU twin of `saturated_light`
@@ -199,7 +203,7 @@ impl ParticleBuffers {
         &mut self,
         source: &Handle<StandardMaterial>,
         standard: &Assets<StandardMaterial>,
-        fog: &TranslucentFog,
+        (fog, medium): (&TranslucentFog, &TranslucentMedium),
         materials: &mut Assets<ParticleMaterial>,
     ) -> Option<Handle<ParticleMaterial>> {
         if let Some(handle) = self.materials.get(&source.id()) {
@@ -210,6 +214,7 @@ impl ParticleBuffers {
             fog_params: fog.params,
             fog_volume: fog.volume.clone(),
             particles: self.buffer.clone(),
+            fog_medium: medium.texels.clone(),
         };
         let handle = materials.add(ParticleMaterial { base, extension });
         self.materials.insert(source.id(), handle.clone());
@@ -450,7 +455,7 @@ pub(crate) fn start_particles(
     nodes: Query<&NifNode>,
     animations: Res<Assets<NifAnimation>>,
     standard: Res<Assets<StandardMaterial>>,
-    fog: Res<TranslucentFog>,
+    (fog, medium): (Res<TranslucentFog>, Res<TranslucentMedium>),
     mut buffers: ResMut<ParticleBuffers>,
     mut materials: ResMut<Assets<ParticleMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -479,7 +484,7 @@ pub(crate) fn start_particles(
             if (!system.auto_play && !actor) || system.max_particles == 0 {
                 continue; // driven by gameplay (spell effects): not yet
             }
-            let Some(material) = animation.materials.get(system.material).and_then(|m| buffers.material(m, &standard, &fog, &mut materials))
+            let Some(material) = animation.materials.get(system.material).and_then(|m| buffers.material(m, &standard, (&fog, &medium), &mut materials))
             else {
                 continue;
             };

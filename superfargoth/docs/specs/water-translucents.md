@@ -279,6 +279,11 @@ under the ~0.5 ms noise floor, so no bench row.
   light's, a new flat varying; kick-up: the lit point on the puff). Guard: `Froxel` crates bind `TranslucentMedium`,
   call `view_fog(`, no bare `froxel_fog_lookup(`. New naga checks `far_translucents_link_the_view_fog` (`sf_lod_bevy`)
   and `kickup_links_the_view_fog` (`sf_surface_bevy`) also validate the include; precip: a source test (no naga dep).
+  **As built (WT-4b, 2026-11-29, game):** `mw_assets` `ParticleExt::fog_medium` at binding 114 (`filterable = false`,
+  fixed handle from `TranslucentMedium` when the material is made); `particles.wesl` calls `view_fog` at the quad's
+  world position and `view_fog_apply` with the particle's blend mode (blend / premultiplied / add / multiply, as before).
+  `particle_shader_compiles_per_preset` links + validates every preset plus additive and multiply blend passes and
+  asserts the medium is linked; `particle_shader_fogs_through_the_view_medium` pins the binding, call and no bare lookup.
 - **WT-5 owner check** (lab level `levels/water-lab.ron`, scene `level-water`, the pool): `active_bubbles00`
   (WT-1: the emitter most placed under water) under the water at ~5 and ~15 m from the ramp's foot, and
   `light_tikitorch00` (flame emitter) above the surface (a blended prop joins with WT-6),

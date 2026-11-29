@@ -137,6 +137,9 @@ fn particle_shader_compiles_per_preset() {
         ("irradiance volume", with(&[MESH, HIGH, &["IRRADIANCE_VOLUME", "IRRADIANCE_VOLUMES_ARE_USABLE"]])),
         ("high, no atmosphere", with(&[MESH, HIGH]).into_iter().filter(|d| *d != "ATMOSPHERE").collect()),
         ("clearcoat key", with(&[MESH, HIGH, &["STANDARD_MATERIAL_CLEARCOAT"]])),
+        // Additive and premultiplied NIF particles take Bevy's premultiplied blend pass (material.rs).
+        ("additive", with(&[MESH, HIGH]).into_iter().map(|d| if d == "BLEND_ALPHA" { "BLEND_PREMULTIPLIED_ALPHA" } else { d }).collect()),
+        ("multiply", with(&[MESH]).into_iter().map(|d| if d == "BLEND_ALPHA" { "BLEND_MULTIPLY" } else { d }).collect()),
     ];
     for (preset, defs) in jobs {
         match compile(&defs) {
@@ -153,11 +156,28 @@ fn particle_shader_compiles_per_preset() {
             // No surface lighting: the volume path replaces `apply_pbr_lighting`.
             Ok(wgsl) if wgsl.contains("apply_pbr_lighting") => failures.push(format!("[{preset}] surface lighting linked")),
             Ok(wgsl) if !wgsl.contains("saturated_light") => failures.push(format!("[{preset}] no light saturation")),
+            // WT-4b: fogged through the view medium (the water's fog under water), linked and validated.
+            Ok(wgsl) if !wgsl.contains("view_medium_length") || !wgsl.contains("fog_medium") => {
+                failures.push(format!("[{preset}] the view medium is not linked"));
+            }
             Ok(_) => {}
             Err(e) => failures.push(format!("[{preset}] {e}")),
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// WT-4b (water-translucents.md): the particles fog through `view_fog` with their own blend
+/// mode, never the bare air lookup, and bind the medium at the material's binding 114.
+#[test]
+fn particle_shader_fogs_through_the_view_medium() {
+    let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/particles.wesl")).unwrap();
+    assert!(src.contains("@binding(114) var fog_medium: texture_2d<f32>;"), "the medium texels at binding 114");
+    assert!(src.contains("view_fog(fog_volume, fog_sampler, fog_params, fog_medium,"), "fogged through the view medium");
+    assert!(src.contains("view_fog_apply(out.color, fog, mode)"), "with the particle's blend mode");
+    assert!(!src.contains("froxel_fog_lookup("), "no bare air lookup past the medium");
+    let rust = std::fs::read_to_string(PathBuf::from(CRATE).join("src/particles.rs")).unwrap();
+    assert!(rust.contains("#[texture(114, sample_type = \"float\", filterable = false)]"), "an unfiltered float texture");
 }
 
 #[test]

@@ -4,7 +4,7 @@
 // emitter's `MeshTag` is the slot's first index. The mesh is static: four
 // vertices per particle, `uv` the corner, `color.x` the particle's index in
 // the slot. Fragment: Bevy's StandardMaterial inputs, lit as a volume (below),
-// fogged by the froxel volume like `sf_atmos_bevy::FroxelFogMaterial`
+// fogged through the view medium (`view_fog`: the water's fog when the view is under water, else the froxel volume like `sf_atmos_bevy::FroxelFogMaterial`)
 // (render-order.md rule 1).
 //
 // Lighting (RO-B): smoke and steam are thin volumes, not surfaces, so they
@@ -22,7 +22,7 @@
 // headroom it leaves. Point and spot lights skip their shadow maps (a lamp's
 // own model would shade its smoke); the sun's cascades are sampled.
 
-import sf_render_order_bevy::translucent_fog::{froxel_fog_lookup, froxel_fog_apply, FOG_BLEND, FOG_PREMULTIPLIED, FOG_ADD, FOG_MULTIPLY};
+import sf_render_order_bevy::translucent_fog::{view_fog, view_fog_apply, FOG_BLEND, FOG_PREMULTIPLIED, FOG_ADD, FOG_MULTIPLY};
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::mesh_view_bindings as view_bindings;
 import bevy_pbr::render::pbr_types::{
@@ -63,6 +63,8 @@ struct Particle {
 @group(constants::MATERIAL_BIND_GROUP) @binding(111) var fog_volume: texture_3d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(112) var fog_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(113) var<storage, read> particles: array<Particle>;
+// `TranslucentMedium`: the medium the view is in (water-translucents.md WT-4b; NONE = the froxel fog).
+@group(constants::MATERIAL_BIND_GROUP) @binding(114) var fog_medium: texture_2d<f32>;
 
 const UP: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
 
@@ -247,7 +249,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
 
     let uv = (in.position.xy - view.main_pass_viewport.xy) / view.main_pass_viewport.zw;
-    let fog = froxel_fog_lookup(fog_volume, fog_sampler, fog_params, uv, distance(in.world_position.xyz, view.world_position));
+    let fog = view_fog(fog_volume, fog_sampler, fog_params, fog_medium, view.world_from_clip, uv, view.world_position, in.world_position.xyz, view.exposure);
     let bits = pbr.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS;
     var mode = FOG_BLEND;
     if bits == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_PREMULTIPLIED {
@@ -257,7 +259,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     } else if bits == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MULTIPLY {
         mode = FOG_MULTIPLY;
     }
-    out.color = froxel_fog_apply(out.color, fog, mode);
+    out.color = view_fog_apply(out.color, fog, mode);
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }
