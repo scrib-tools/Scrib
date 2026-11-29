@@ -8,6 +8,12 @@ Other running work: `head -4 .sessions/*.md` in the main checkout. Never edit cr
 
 Lane sources (read lean, by section, only what the item needs): <specs, ledgers, wiki pages>. Crates: <crates>.
 
+**Scope (owner 2026-11-29: no scope creep).** This loop exists to deliver: <the explicit list: features or rows, by
+ID>. A PLAN pass may only add rows that finish those deliverables (their specs' build rows, fixes, reachability tests,
+owner checks). Anything else, even in the same roadmap line or spec (a feature nobody specced, a 'later' section,
+another system's work), is never planned: write it under "Proposed next" in `.ralph/QUESTIONS.md` and, once the
+list is done, add the STOP item.
+
 ## Each pass
 
 1. Read `.ralph/fix_plan.md`. Take the FIRST unchecked item that is not marked `PARKED`, and only that one.
@@ -54,7 +60,7 @@ Lane sources (read lean, by section, only what the item needs): <specs, ledgers,
    also `cargo deny check` and `cargo hakari generate --diff`, and follow CONTRIBUTING "Adding a crate".
 7. Red after a real attempt (3 fix tries): never commit broken code. `git stash` it, write the failure and what you
    tried under the item, prefix it `PARKED (blocked)` (and its dependents), carry on.
-8. When no unblocked item is left and a PLAN pass finds nothing more to do in the lane: add a `STOP` item and do it.
+8. When the scope list is delivered or nothing unblocked is left: add a `STOP` item and do it.
 
 ## Never
 
