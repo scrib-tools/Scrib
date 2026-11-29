@@ -168,7 +168,7 @@ fn skill(t: &MwTable, s: &sf_stats::Sheet, id: SkillId) -> f32 {
 #[test]
 fn table_has_the_format_stats_and_roles() {
     let t = table();
-    assert_eq!(t.table.len(), 8 + 27 + 1 + 3 + 4 + 27 + 8 + 3 + 1 + 3 + 27 + 1 + 3 + 24 + 4);
+    assert_eq!(t.table.len(), 8 + 27 + 1 + 3 + 4 + 27 + 8 + 3 + 1 + 3 + 27 + 1 + 3 + 24 + 4 + 2);
     for (i, a) in ATTRIBUTES.iter().enumerate() {
         assert_eq!(t.table.find(a), Some(t.idx.attributes[i]));
         assert_eq!(usize::from(t.idx.attributes[i].0), i);
@@ -200,7 +200,9 @@ fn magnitude_stats_are_appended_after_the_older_indices() {
     for (n, (key, label)) in MAGNITUDE_STATS.iter().enumerate() {
         let s = t.table.find(key).unwrap_or_else(|| panic!("{key} not in MwTable"));
         assert_eq!(s, i.magnitudes[n], "{key}");
-        assert_eq!(pos(s), 116 + n, "{key}");
+        // The later magnitudes (Water Breathing, Swift Swim) follow the 4 AI settings.
+        let after_ai = if n < MAGNITUDES_BEFORE_AI { 0 } else { AI_SETTINGS.len() };
+        assert_eq!(pos(s), 116 + n + after_ai, "{key}");
         let def = t.table.def(s);
         assert_eq!((def.group.as_str(), def.label.as_str(), def.public), ("magnitude", *label, false), "{key}");
         assert!(matches!(def.kind, sf_stats::StatKind::Value { min, cap: None } if min == 0.0), "{key}");
@@ -225,6 +227,9 @@ fn ai_settings_are_appended_after_the_magnitude_stats() {
         assert!(matches!(def.kind, sf_stats::StatKind::Value { min, cap: None } if min == 0.0), "{key}");
     }
     assert_eq!(t.table.find("Fight"), Some(t.idx.ai_settings[1]));
+    // Water Breathing and Swift Swim (2026-11-28) come after the AI settings: 144, 145.
+    assert_eq!((pos(t.idx.magnitudes[24]), pos(t.idx.magnitudes[25])), (144, 145));
+    assert_eq!(t.table.find("SwiftSwim"), Some(t.idx.magnitudes[25]));
 }
 
 fn aidt() -> AiData {

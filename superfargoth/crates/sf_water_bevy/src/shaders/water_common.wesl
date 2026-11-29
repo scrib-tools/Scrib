@@ -65,8 +65,24 @@ struct WaterParams {
     shape: vec4<f32>,
     shape2: vec4<f32>,
     shape3: vec4<f32>,
+    // The surface seen from below (U2, `medium.rs` `WaterBelow::slot`): (light at the surface the
+    // medium in-scatters, before exposure; Snell + TIR on the back faces 0/1, `water.below`).
+    below: vec4<f32>,
+    // Caustics from above (U5c, `caustics.rs` `WaterCausticsSlots`): (strength × the direct share
+    // s_dir; the body's own look caustics; planes drawn, 0 = off; 0).
+    caustics: vec4<f32>,
+    // (unit direction toward the key light; 0).
+    caustics2: vec4<f32>,
+    // (the flat sea's refracted direction t0; 0).
+    caustics3: vec4<f32>,
+    // (fade in m, fade start m, depth max m; 0).
+    caustics4: vec4<f32>,
+    // (view fade start m, view fade end m; 0, 0).
+    caustics5: vec4<f32>,
+    // Plane depths, m (plane k = caustics_depths[k / 4][k % 4]).
+    caustics_depths: array<vec4<f32>, 2>,
     // Optics table for the map, 3 vec4 per entry: (absorption, whitecaps), (scattering, contact
-    // depth), (roughness, shore foam, 0, 0).
+    // depth), (roughness, shore foam, caustics, 0).
     looks: array<vec4<f32>, 24>,
 }
 
@@ -588,4 +604,153 @@ fn displaced(p: WaterParams, tex: texture_2d_array<f32>, s: sampler, x0: vec2<f3
     let fade = 1.0 - smoothstep(p.misc.z * 0.75, p.misc.z, d);
     // xyz: position; w: displaced height (crest scattering).
     return vec4(x0.x + disp.x * fade, p.clip.w + disp.y * fade, x0.y + disp.z * fade, disp.y * fade);
+}
+
+// The drawn surface over Lagrangian point `x0` (water-underwater.md U4a): the FFT cascades scaled by
+// the shore field, plus the shore waves over the bed slope at this frame's time (`misc2.x`). xyz: the
+// render-space position; w: the displaced height (crest scattering). The water draw's vertex shader
+// and the waterline grid both call it, so the drawn surface and the grid cannot drift.
+fn surface_at(p: WaterParams, disp: texture_2d_array<f32>, wave_s: sampler, shore: texture_2d<f32>, shore_s: sampler, bed: texture_2d<f32>, x0: vec2<f32>, camera: vec2<f32>) -> vec4<f32> {
+    let sh = shore_at(p, shore, shore_s, x0);
+    let scales = shore_scales(p, sh.xy);
+    let g = shore_wave_offset(p, sh, shore_slope(p, bed, shore_s, x0), x0, camera, p.misc2.x);
+    return displaced(p, disp, wave_s, x0, camera, scales) + vec4(g, g.y);
+}
+
+// `medium.rs` `UnderwaterUniform` (field order is the layout): the underwater post (U3) and the
+// waterline grid (U4a) read it.
+struct Underwater {
+    // Per metre, linear RGB (the body's optics, as its surface draw reads them).
+    absorption: vec4<f32>,
+    scattering: vec4<f32>,
+    // Radiance-like light at the surface (before exposure): the directional lights'
+    // `sf_water::sun_term`, and the ambient plus the sky fill.
+    sun: vec4<f32>,
+    ambient: vec4<f32>,
+    // (camera depth below the surface m, >= 0; Kd scale; 0; 0).
+    params: vec4<f32>,
+    // The waterline (U4a): (mode, `medium.rs` LINE_*: 0 whole view, 1 grid, 2 flat; a flat body's
+    // level, render-space y; the grid's fixed-point steps; the grid's texels across).
+    line: vec4<f32>,
+    // The grid's size (w, h, 1/(w-1), 1/(h-1)).
+    grid: vec4<f32>,
+    // The meniscus film (U4c): (width each side px, strength, tint toward the albedo, 0).
+    meniscus: vec4<f32>,
+    // The film's refraction above the line (U4c): (px at the line, 0 below High water; band px; 0; 0).
+    refract: vec4<f32>,
+}
+
+// Signed height of the near-plane point `p0` over the drawn surface (> 0 above): the twin of
+// `sf_water::waterline::waterline_s`. Fixed-point inversion of the horizontal displacement
+// (`x0 <- p0.xz - D(x0).xz`, `steps` times; 0 = none), then the surface height at `x0`.
+fn waterline_s(p: WaterParams, disp: texture_2d_array<f32>, wave_s: sampler, shore: texture_2d<f32>, shore_s: sampler, bed: texture_2d<f32>, p0: vec3<f32>, steps: u32, camera: vec2<f32>) -> f32 {
+    var x0 = p0.xz;
+    for (var k = 0u; k < steps; k++) {
+        let d = surface_at(p, disp, wave_s, shore, shore_s, bed, x0, camera);
+        x0 = p0.xz - (d.xz - x0);
+    }
+    return p0.y - surface_at(p, disp, wave_s, shore, shore_s, bed, x0, camera).y;
+}
+
+// The surface seen from below (U2): water's refractive index against air,
+// `sf_water::underwater::WATER_IOR`.
+// tunables: const (physics: a material constant, mirrors sf_water underwater WATER_IOR)
+const WATER_IOR: f32 = 1.333;
+// `sf_water::underwater::MIN_EXTINCTION` (a division guard; the water draw floors sigma_t the same).
+// tunables: const (maths: division guard, mirrors sf_water underwater MIN_EXTINCTION)
+const MEDIUM_MIN_EXTINCTION: f32 = 1e-4;
+
+// A view ray from below at `cos_i` to the (into-water) normal: (unpolarised Fresnel R from the
+// water side, 1 under total internal reflection; cos of the transmitted angle, 0 under TIR). The
+// twin of `sf_water::underwater::snell`.
+fn snell(cos_i_in: f32) -> vec2<f32> {
+    let cos_i = clamp(cos_i_in, 0.0, 1.0);
+    let n = WATER_IOR;
+    let sin_t2 = n * n * (1.0 - cos_i * cos_i);
+    if sin_t2 >= 1.0 {
+        return vec2(1.0, 0.0);
+    }
+    let cos_t = sqrt(1.0 - sin_t2);
+    let rs = (n * cos_i - cos_t) / (n * cos_i + cos_t);
+    let rp = (n * cos_t - cos_i) / (n * cos_t + cos_i);
+    return vec2(0.5 * (rs * rs + rp * rp), cos_t);
+}
+
+// The medium's radiance at infinity at the surface (U2 "Reflected"): the underwater post's
+// in-scatter with T = 0 at depth 0, `albedo * light`; the twin of
+// `sf_water::underwater::underwater_colour(_, inf, 0, ..)`. `light` before exposure.
+fn medium_at_infinity(absorption: vec3<f32>, scattering: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
+    let sigma_t = max(absorption + scattering, vec3(MEDIUM_MIN_EXTINCTION));
+    return max(scattering, vec3(0.0)) / sigma_t * light;
+}
+
+// Caustics (U5, `water-caustics.md` "Lookup" / "Apply"); the water draw applies them from above
+// (U5c), the underwater post from below (U5d). `sf_water::caustics::MIN_DESCENT`.
+// tunables: const (maths: a division guard on t.y, mirrors sf_water caustics MIN_DESCENT)
+const CAUSTICS_MIN_DESCENT: f32 = 1e-4;
+
+// `smoothstep` with a hard step where the edges meet (twin `sf_water::caustics` `smoothstep`).
+fn caustics_step(e0: f32, e1: f32, x: f32) -> f32 {
+    if e1 <= e0 {
+        return step(e0, x);
+    }
+    return smoothstep(e0, e1, x);
+}
+
+// The depth fade (twin `sf_water::caustics::fade`): `f` = (fade in, fade start, depth max).
+fn caustics_fade(d: f32, f: vec3<f32>) -> f32 {
+    return caustics_step(0.0, f.x, d) * (1.0 - caustics_step(f.y, f.z, d));
+}
+
+// The view-distance fade (twin `sf_water::caustics::view_fade`): `f` = (start, end).
+fn caustics_view_fade(distance: f32, f: vec2<f32>) -> f32 {
+    return 1.0 - caustics_step(f.x, f.y, distance);
+}
+
+// The receiver's uv in the caustics array (twin `sf_water::caustics::lookup_uv`): render-space
+// `xz` at depth `d`, the finest cascade's origin `phase` and tile `size`, the flat refracted `t0`,
+// the other cascades' slopes `grad_long` (∂η/∂x, ∂η/∂z).
+fn caustics_uv(xz: vec2<f32>, d: f32, phase: vec2<f32>, size: f32, t0: vec3<f32>, grad_long: vec2<f32>) -> vec2<f32> {
+    let sun_offset = t0.xz * (d / max(-t0.y, CAUSTICS_MIN_DESCENT));
+    let swell = grad_long * (d * (1.0 - 1.0 / WATER_IOR));
+    return fract((xz + phase - sun_offset - swell) / size);
+}
+
+// Which planes a receiver `d` deep reads (twin `sf_water::caustics::PlaneMix::at`): (lo, hi, t),
+// lo −1 = the surface (ratio 1); linear in d above the first plane, in log d between two, the
+// last plane alone past it. `depths` ascending, `planes` ≥ 1.
+fn caustics_mix(d: f32, d0: vec4<f32>, d1: vec4<f32>, planes: u32) -> vec3<f32> {
+    var depths = array<vec4<f32>, 2>(d0, d1);
+    let last = planes - 1u;
+    let first = depths[0][0];
+    if d <= first {
+        return vec3(-1.0, 0.0, clamp(d / first, 0.0, 1.0));
+    }
+    let deepest = depths[last / 4u][last % 4u];
+    if d >= deepest {
+        return vec3(f32(last), f32(last), 1.0);
+    }
+    var hi = last;
+    for (var k = 1u; k < planes; k++) {
+        if depths[k / 4u][k % 4u] >= d {
+            hi = k;
+            break;
+        }
+    }
+    let a = depths[(hi - 1u) / 4u][(hi - 1u) % 4u];
+    let b = depths[hi / 4u][hi % 4u];
+    return vec3(f32(hi - 1u), f32(hi), log(d / a) / log(b / a));
+}
+
+// The caustic ratio minus 1 at render-space `xz`, `d` below the surface (spec "Lookup"): the two
+// planes of `caustics_mix` blended (`PlaneMix::apply`), each read at `caustics_uv`.
+fn caustics_at(tex: texture_2d_array<f32>, s: sampler, xz: vec2<f32>, d: f32, phase: vec2<f32>, size: f32, t0: vec3<f32>, grad_long: vec2<f32>, d0: vec4<f32>, d1: vec4<f32>, planes: u32) -> f32 {
+    let uv = caustics_uv(xz, d, phase, size, t0, grad_long);
+    let pm = caustics_mix(d, d0, d1, planes);
+    var a = 1.0;
+    if pm.x >= 0.0 {
+        a = textureSampleLevel(tex, s, uv, i32(pm.x), 0.0).r;
+    }
+    let b = textureSampleLevel(tex, s, uv, i32(pm.y), 0.0).r;
+    return a + (b - a) * pm.z - 1.0;
 }

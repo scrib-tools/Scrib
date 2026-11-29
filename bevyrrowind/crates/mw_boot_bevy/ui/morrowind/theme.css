@@ -331,6 +331,13 @@
     background-color: var(--mw-fatigue);
 }
 
+/* Breath (swimming.md SW-9), shown only while short of breath: vanilla's drowning bar has no ini
+   colour; OpenMW's track is 0.235 0.745 0.745 (files/data/mygui/openmw_progress.skin.xml
+   MW_Progress_Drowning_Full_Small, commit 37080728). */
+.sf-hud-bar.breath .sf-bar-fill {
+    background-color: rgb(60, 190, 190);
+}
+
 #sf-hud-compass-heading,
 #sf-hud-prompt-text {
     color: var(--mw-normal);

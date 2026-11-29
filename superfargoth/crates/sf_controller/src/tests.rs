@@ -1083,7 +1083,8 @@ fn hovering_holds_its_height_over_flat_ground_and_ramps_at_6_m_per_s() {
 #[test]
 fn swimmers_stop_at_the_surface_and_the_bottom() {
     let world = World::new();
-    let params = MoverParams::default();
+    // Tests the clamps, not the stroke speed (`swim_speed_is_a_share_of_the_land_gait`).
+    let params = MoverParams { swim_speed_scale: 1.0, ..MoverParams::default() };
     let water = 2.0;
     let mut loco = Locomotion::new(p(0.0, 0.0, 0.0), 0.0);
     let mut mover = KinematicMover::new();
@@ -1098,6 +1099,80 @@ fn swimmers_stop_at_the_surface_and_the_bottom() {
     assert!((y - (water - params.swim_depth)).abs() < 1e-3, "floating feet at {y}");
     swim(&mut loco, -2.0, 180);
     assert!(xyz(loco.position).y.abs() < 1e-3 && xyz(loco.position).z > 2.0);
+}
+
+#[test]
+fn idle_swimmers_rise_to_the_top() {
+    let world = World::new();
+    let params = MoverParams::default();
+    // Feet 2 m under the swim top, the bed 8 m below.
+    let start = 8.0;
+    let water = start + 2.0 + params.swim_depth;
+    let top = water - params.swim_depth;
+    let mut loco = Locomotion::new(p(0.0, start, 0.0), 0.0);
+    let mut mover = KinematicMover::new();
+    let mut swim = |loco: &mut Locomotion, intent: LocomotionIntent, frames: usize, check: &mut dyn FnMut(f32)| {
+        for _ in 0..frames {
+            loco.mode = MoverMode::Swim { surface: water - xyz(loco.position).y };
+            mover.step(MoveInput { loco, intent, params: &params, root: RootMotion::default() }, &world, DT);
+            check(xyz(loco.position).y);
+        }
+    };
+    let limit = 2.0 / params.swim_rise + 1.0;
+    let (mut reached, mut highest, mut t) = (None, f32::MIN, 0.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let rise_frames = (limit / DT).ceil() as usize;
+    swim(&mut loco, LocomotionIntent::IDLE, rise_frames, &mut |y| {
+        t += DT;
+        highest = highest.max(y);
+        if reached.is_none() && (top - y).abs() < 0.01 {
+            reached = Some(t);
+        }
+    });
+    println!("idle swimmer reached the top at {reached:?} s (limit {limit} s)");
+    assert!(reached.is_some(), "feet at {} after {limit} s, top {top}", xyz(loco.position).y);
+    let mut worst = 0.0f32;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let hold_frames = (2.0 / DT).round() as usize;
+    swim(&mut loco, LocomotionIntent::IDLE, hold_frames, &mut |y| {
+        highest = highest.max(y);
+        worst = worst.max((y - top).abs());
+    });
+    assert!(worst < 0.01, "drifted {worst} m from the top");
+    assert!(highest <= top + 1e-4, "rose to {highest}, top {top}");
+    // Asking down still sinks to the bed (10 m at half the asked 1 m/s, SW-3).
+    swim(&mut loco, toward(Vec3::new(0.0, -1.0, 0.0)), 1500, &mut |_| {});
+    assert!(xyz(loco.position).y.abs() < 1e-3, "diver at {}", xyz(loco.position).y);
+}
+
+#[test]
+fn swim_speed_is_a_share_of_the_land_gait() {
+    let world = World::new();
+    let params = MoverParams::default();
+    let run = LocomotionIntent { desired_velocity: Vec3::new(0.0, 0.0, 4.0), gait: Gait::Run, ..LocomotionIntent::IDLE };
+    // Settled speed over the last tick, with the swim surface refreshed each step when `water`
+    // is set (feet 3 m deep, the bed far below).
+    let settle = |intent: LocomotionIntent, water: Option<f32>, current: Vec3| {
+        let mut loco = Locomotion::new(p(0.0, if water.is_some() { 20.0 } else { 0.0 }, 0.0), 0.0);
+        loco.current = current;
+        let mut mover = KinematicMover::new();
+        let mut last = xyz(loco.position);
+        for _ in 0..240 {
+            last = xyz(loco.position);
+            if let Some(w) = water {
+                loco.mode = MoverMode::Swim { surface: w };
+            }
+            mover.step(MoveInput { loco: &mut loco, intent, params: &params, root: RootMotion::default() }, &world, DT);
+        }
+        (xyz(loco.position) - last) / DT
+    };
+    let swim = settle(run, Some(3.0), Vec3::ZERO);
+    let ground = settle(run, None, Vec3::ZERO);
+    let drift = settle(LocomotionIntent::IDLE, Some(3.0), Vec3::X);
+    println!("run 4 m/s: swim {swim}, ground {ground}; 1 m/s current, idle: {drift}");
+    assert!((swim.z - 2.0).abs() <= 0.05 && swim.x.abs() < 1e-4, "swim {swim}");
+    assert!((ground.z - 4.0).abs() <= 0.05, "ground {ground}");
+    assert!((drift.x - 1.0).abs() < 1e-3 && drift.z.abs() < 1e-4, "current {drift}");
 }
 
 #[test]

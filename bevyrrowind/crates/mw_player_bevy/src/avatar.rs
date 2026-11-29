@@ -59,7 +59,7 @@ use sf_anim_graph::{MontageClip, SlotId, SlotRequest};
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
 use sf_character_bevy::{CharacterBody, RoleLayers, ViewModelSettings};
-use sf_controller::{CharacterFrame, Gait, GroundProbe, LocomotionIntent};
+use sf_controller::{CharacterFrame, Gait, GroundProbe, LocomotionIntent, MoverMode};
 use sf_controller_bevy::{ControllerSettings, FeedGait, FeedValues, FootProbes, Mover};
 
 use mw_game_core::player::{LocoAb, PlayerAvatar, PlayerBody};
@@ -317,6 +317,8 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
         let launched = character.state.body.launched;
         let on_ground = feed.air.on_ground(loco.grounded.is_some() || loco.traversing, launched, loco.vertical_speed, dt);
         a.set_bool(gp::ON_GROUND, on_ground);
+        // SW-6 (swimming.md): the graph's swim states follow the mover's water mode.
+        a.set_bool(gp::SWIMMING, matches!(loco.mode, MoverMode::Swim { .. }));
         // The flag clears on the tick after touchdown: report it with the ground, not after.
         a.set_bool(gp::JUMPING, launched && !on_ground);
         // A Warp or Clip move owns the body: its clip places the feet, not the ground.

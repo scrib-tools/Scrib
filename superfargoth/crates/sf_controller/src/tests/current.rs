@@ -49,7 +49,8 @@ fn a_wall_stops_the_drift() {
 #[test]
 fn intent_adds_to_the_current() {
     let world = World::new();
-    let params = MoverParams::default();
+    // Tests the drift, not the stroke speed (SW-3).
+    let params = MoverParams { swim_speed_scale: 1.0, ..MoverParams::default() };
     let intent = toward(Vec3::new(0.0, 0.0, 2.0));
     let frames = 120;
     let t = frames as f32 * DT;

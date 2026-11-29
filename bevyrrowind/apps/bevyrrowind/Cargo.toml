@@ -107,5 +107,13 @@ tes3 = { workspace = true, features = ["esp"] }
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 
+[dev-dependencies]
+# WA-11/WA-12's reachability tests (`src/waterline_reach_tests.rs`): the waterline drive and the lens over the real
+# coast; all four already in the graph through mw_environment_bevy (same entries, no new features).
+mw_water.workspace = true
+sf_coords.workspace = true
+sf_water.workspace = true
+sf_water_bevy.workspace = true
+
 [lints]
 workspace = true

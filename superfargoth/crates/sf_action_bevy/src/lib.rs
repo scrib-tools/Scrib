@@ -38,7 +38,7 @@ use bevy_time::{Fixed, Time, Virtual};
 use bevy_transform::components::Transform;
 use sf_action::{
     ActionClass, ActionOutput, ActionState, CharacterId, CharacterParams, ClassSet, ClipOutput, Command, Focus, Obstacle, ObstacleClass, RuleSet,
-    Aliased, Sense, SlotSource, StepCtx, Tick, WarpOutput,
+    Aliased, Sense, SlotSource, StepCtx, SwimSense, Tick, WarpOutput,
 };
 pub use sf_action::{PlayerId, SeatSense, SlotAliases, TICK_HZ};
 use sf_controller::{
@@ -348,9 +348,19 @@ fn step_actions<G: GroundProbe + Resource>(
             lock_target: lock.and_then(|l| l.0),
             soft_target: soft.and_then(|s| s.0),
             seat: seat.and_then(|s| s.0),
+            swim: swim_sense(body),
         };
         sf_action::step(&ctx, &mut c.state, &c.command, &sense, &mut c.output);
         log_traversal_press(&rules.rules, &c.command, obstacle.as_ref(), &c.output);
+    }
+}
+
+/// The body swims ([`MoverMode::Swim`], its `surface` above the feet): the feet's depth under the
+/// swim top. None while a traversal warp owns the body (it senses as grounded then).
+fn swim_sense(body: &ActionBody) -> Option<SwimSense> {
+    match body.loco.mode {
+        MoverMode::Swim { surface } if !body.loco.traversing => Some(SwimSense { below_top: (surface - body.params.swim_depth).max(0.0) }),
+        _ => None,
     }
 }
 

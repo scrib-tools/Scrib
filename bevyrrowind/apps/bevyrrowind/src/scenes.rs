@@ -162,6 +162,10 @@ fn quoted(args: &[String]) -> String {
 }
 
 #[cfg(test)]
+#[path = "waterline_reach_tests.rs"]
+mod waterline_reach_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

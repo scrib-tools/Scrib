@@ -108,6 +108,10 @@ pub struct CameraMedium {
     pub changed: bool,
     /// World XZ of the near plane's centre (the optics region lookup).
     pub centre_xz: DVec2,
+    /// The lowest and highest near-plane point's height over the water surface, metres (U4d, the
+    /// waterline drive's gaps; no hysteresis); `+inf` for a point with no water.
+    pub gap_lo: f32,
+    pub gap_hi: f32,
     started: bool,
 }
 
@@ -122,6 +126,8 @@ impl Default for CameraMedium {
             submerged: false,
             changed: false,
             centre_xz: DVec2::ZERO,
+            gap_lo: f32::INFINITY,
+            gap_hi: f32::INFINITY,
             started: false,
         }
     }
@@ -180,6 +186,8 @@ impl CameraMedium {
             }
         }
         let p = plane.points[c].to_f64();
+        #[allow(clippy::cast_possible_truncation)]
+        let gaps = below.map(|d| (-d) as f32);
         *self = Self {
             state: next,
             body: picked.map(|s| s.body.clone()),
@@ -189,6 +197,8 @@ impl CameraMedium {
             submerged,
             changed: if self.started { next != prev } else { next != MediumState::Above },
             centre_xz: DVec2::new(p.x, p.z),
+            gap_lo: gaps.iter().copied().fold(f32::INFINITY, f32::min),
+            gap_hi: gaps.iter().copied().fold(f32::NEG_INFINITY, f32::max),
             started: true,
         };
         cues

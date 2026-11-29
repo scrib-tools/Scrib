@@ -89,9 +89,12 @@ const SKILL_LABELS: [&str; 27] = [
 /// "As built (A1)"): (key, label GMST), keyed by the MGEF effect's `RefId` name, in MGEF index
 /// order: Fire / Lightning / Frost Shield (4-6), the nine Weakness effects (28-36), the ten Resist
 /// effects (90-99), then Silence (46) and Sound (48), which the cast rules read (adapter A5a,
-/// appended 2026-11-10). `mw_effects` checks this list against its MGEF table. Appended after
-/// every other def so the older indices (and saves, which are keyed) stay put.
-pub const MAGNITUDE_STATS: [(&str, &str); 24] = [
+/// appended 2026-11-10), then Water Breathing (0) and Swift Swim (1), which the swim and breath
+/// systems read (swimming.md SW-8/SW-12, appended 2026-11-28). `mw_effects` checks this list
+/// against its MGEF table. Appended after every other def so the older indices (and saves, which
+/// are keyed) stay put: the first [`MAGNITUDES_BEFORE_AI`] sit before the [`AI_SETTINGS`], the
+/// rest after them.
+pub const MAGNITUDE_STATS: [(&str, &str); 26] = [
     ("fireshield", "sEffectFireShield"),
     ("lightningshield", "sEffectLightningShield"),
     ("frostshield", "sEffectFrostShield"),
@@ -116,7 +119,13 @@ pub const MAGNITUDE_STATS: [(&str, &str); 24] = [
     ("resistparalysis", "sEffectResistParalysis"),
     ("silence", "sEffectSilence"),
     ("sound", "sEffectSound"),
+    ("waterbreathing", "sEffectWaterBreathing"),
+    ("swiftswim", "sEffectSwiftSwim"),
 ];
+
+/// How many [`MAGNITUDE_STATS`] were defined before the [`AI_SETTINGS`] were appended (layout:
+/// the later ones follow the AI settings so every older index stays put).
+pub const MAGNITUDES_BEFORE_AI: usize = 24;
 
 /// Specialization keys in ESM order (`ESM::Class::Specialization`).
 pub const SPECIALIZATIONS: [&str; 3] = ["combat", "magic", "stealth"];
@@ -199,7 +208,7 @@ pub struct MwIdx {
     pub encumbrance: StatIdx,
     pub fatigue_term: StatIdx,
     /// The [`MAGNITUDE_STATS`], in that order.
-    pub magnitudes: [StatIdx; 24],
+    pub magnitudes: [StatIdx; 26],
     /// The [`AI_SETTINGS`] (Hello, Fight, Flee, Alarm), in that order.
     pub ai_settings: [StatIdx; 4],
 }
@@ -234,10 +243,11 @@ const VALUE: StatKind = StatKind::Value { min: 0.0, cap: None };
 
 /// The definitions, in index order: attributes, skills, Fortify Maximum Magicka, pools, counters,
 /// derived, the [`MAGNITUDE_STATS`] (appended 2026-11-08), then the [`AI_SETTINGS`] (appended
-/// 2026-11-26); each append left the earlier indices unchanged.
+/// 2026-11-26), then the later magnitudes (Water Breathing, Swift Swim: 2026-11-28); each append
+/// left the earlier indices unchanged.
 #[must_use]
 pub fn defs() -> Vec<StatDef> {
-    let mut d = Vec::with_capacity(140);
+    let mut d = Vec::with_capacity(146);
     for (key, label) in ATTRIBUTES.iter().zip(ATTRIBUTE_LABELS) {
         d.push(def(key, VALUE, "attribute", false, label));
     }
@@ -286,12 +296,17 @@ pub fn defs() -> Vec<StatDef> {
     d.push(def("encumbrance", StatKind::Derived, "derived", false, "sEncumbrance"));
     d.push(def("fatigue.term", StatKind::Derived, "derived", false, ""));
     // New defs go after this point only: indices are positional in `MwIdx`.
-    for (key, label) in MAGNITUDE_STATS {
+    let (magnitudes, later_magnitudes) = MAGNITUDE_STATS.split_at(MAGNITUDES_BEFORE_AI);
+    for &(key, label) in magnitudes {
         d.push(def(key, VALUE, "magnitude", false, label));
     }
     // Appended 2026-11-26 (MA4a), after every older def so their indices and keyed saves stay put.
     for key in AI_SETTINGS {
         d.push(def(key, VALUE, "ai", false, ""));
+    }
+    // Appended 2026-11-28 (swimming.md SW-8/SW-12), after the AI settings for the same reason.
+    for &(key, label) in later_magnitudes {
+        d.push(def(key, VALUE, "magnitude", false, label));
     }
     d
 }

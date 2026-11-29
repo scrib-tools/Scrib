@@ -98,3 +98,73 @@ pub fn underwater_colour(scene: Vec3, distance: f32, depth: f32, optics: &Underw
     let inscatter = optics.albedo() * (light.ambient + light.sun) * optics.light_at_depth(depth);
     scene * t + inscatter * (Vec3::ONE - t)
 }
+
+/// A ray climbing slower than this per unit length never reaches the surface plane in view: no exit.
+pub const EXIT_MIN_RISE: f32 = 1e-6; // tunables: const (maths: a division guard on dir.y)
+
+/// How far a pixel's ray runs through the water before it stops (spec `water-underwater.md` U4b
+/// "Exit"): `min(scene_d, t_exit)`, the plane exit `t_exit = (h − p0.y) / dir.y` for an eye under
+/// the local surface (`s < 0`, `h − p0.y = −s` from the waterline grid) whose ray climbs
+/// (`dir.y > EXIT_MIN_RISE`), else `∞`. `scene_d` is the distance to what the pixel sees (`∞`: sky,
+/// nothing hit), `dir` the unit view ray, `p0` its start on the near plane. A ray leaving through the
+/// surface stops fogging there, even where the pixel has no surface depth (sky, skirts, mesh edges).
+/// `water_underwater.wesl` computes the same.
+#[must_use]
+pub fn fog_distance(scene_d: f32, s: f32, h: f32, p0: Vec3, dir: Vec3) -> f32 {
+    let exit = if s < 0.0 && dir.y > EXIT_MIN_RISE { ((h - p0.y) / dir.y).max(0.0) } else { f32::INFINITY };
+    scene_d.min(exit)
+}
+
+/// Which colour a below-line pixel of the replace pass fogs (spec U4b "Source").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BelowSource {
+    /// The opaque snapshot (before the atmosphere composite): no water in front, so no air fog to undo.
+    Snapshot,
+    /// The live colour: the water surface is in front (seen from below), or there is no snapshot.
+    Live,
+}
+
+/// Picks the replace pass's source from the live depth and the opaque snapshot's depth (`None`:
+/// the snapshot gate is off). Depths are Bevy's reverse-Z device depths (nearer = larger): the
+/// snapshot when nothing nearer was drawn after it (`live <= snap`, equal on an opaque pixel), the
+/// live colour when the water (or anything after the snapshot) is nearer. `water_underwater.wesl`
+/// computes the same.
+#[must_use]
+pub fn below_source(live_depth: f32, snap_depth: Option<f32>) -> BelowSource {
+    match snap_depth {
+        Some(snap) if live_depth <= snap => BelowSource::Snapshot,
+        _ => BelowSource::Live,
+    }
+}
+
+/// Water's refractive index against air (spec `water-underwater.md` U2; visible light at 20 °C).
+pub const WATER_IOR: f32 = 1.333; // tunables: const (physics: a material constant)
+
+/// What the surface does to a view ray from below (spec U2): `r` the unpolarised Fresnel
+/// reflectance from the water side (1 under total internal reflection), `cos_t` the cosine of the
+/// transmitted ray's angle to the normal in the air (0 under TIR: nothing leaves).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Snell {
+    pub r: f32,
+    pub cos_t: f32,
+}
+
+/// The surface seen from below (spec U2 "Snell window, TIR"): a ray at `cos_i` (cosine of its
+/// angle to the normal, in the water) leaves into the air while `sin_t = n·sin_i < 1`, inside
+/// Snell's window (critical angle asin(1/n) = 48.6°), with the exact dielectric Fresnel
+/// `R = (r_s² + r_p²) / 2`; outside it the surface is a perfect mirror (`R = 1`). `R` rises
+/// continuously to 1 at the critical angle. `water_material.wesl` `snell` computes the same.
+#[must_use]
+pub fn snell(cos_i: f32) -> Snell {
+    let cos_i = cos_i.clamp(0.0, 1.0);
+    let n = WATER_IOR;
+    let sin_t2 = n * n * (1.0 - cos_i * cos_i);
+    if sin_t2 >= 1.0 {
+        return Snell { r: 1.0, cos_t: 0.0 };
+    }
+    let cos_t = (1.0 - sin_t2).sqrt();
+    // Water (n) to air (1).
+    let rs = (n * cos_i - cos_t) / (n * cos_i + cos_t);
+    let rp = (n * cos_t - cos_i) / (n * cos_t + cos_i);
+    Snell { r: f32::midpoint(rs * rs, rp * rp), cos_t }
+}

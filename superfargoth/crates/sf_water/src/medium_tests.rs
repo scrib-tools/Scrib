@@ -189,3 +189,21 @@ fn optics_index_is_the_nearest_cell() {
     assert_eq!(optics_index_at(&map, DVec2::new(-60.0, 50.0)), 0);
     assert_eq!(optics_index_at(&map, DVec2::new(50.0, 400.0)), 0);
 }
+
+/// U4d: the drive's gaps are the near plane's lowest and highest point over the surface (no
+/// hysteresis); no water there or the switch off = `+inf`.
+#[test]
+fn gaps_span_the_near_plane() {
+    let half = 0.1 * 30f32.to_radians().tan(); // the near plane's half height
+    let mut m = CameraMedium::default();
+    assert_eq!((m.gap_lo, m.gap_hi), (f32::INFINITY, f32::INFINITY));
+    m.update(&camera(at(0.0, 1.0, 0.0)), calm(0.0), H);
+    assert!((m.gap_lo - (1.0 - half)).abs() < 1e-5 && (m.gap_hi - (1.0 + half)).abs() < 1e-5, "{} {}", m.gap_lo, m.gap_hi);
+    m.update(&camera(at(0.0, -2.0, 0.0)), calm(0.0), H);
+    assert!((m.gap_lo + 2.0 + half).abs() < 1e-5 && (m.gap_hi + 2.0 - half).abs() < 1e-5, "{} {}", m.gap_lo, m.gap_hi);
+    m.update(&camera(at(0.0, 0.0, 0.0)), |_| None, H);
+    assert_eq!((m.gap_lo, m.gap_hi), (f32::INFINITY, f32::INFINITY), "no water");
+    m.update(&camera(at(0.0, 1.0, 0.0)), calm(0.0), H);
+    m.force_above();
+    assert_eq!((m.gap_lo, m.gap_hi), (f32::INFINITY, f32::INFINITY), "switch off");
+}

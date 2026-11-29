@@ -50,6 +50,7 @@ pub mod dummy;
 pub mod feel;
 pub mod grip;
 pub mod hud;
+pub mod swim_keys;
 pub mod vitals;
 
 use std::collections::{HashMap, VecDeque};
@@ -205,6 +206,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
             (toggle, apply_mode, rebind, arrive, follow_worldspace, guard_fall, obstacle, controls_active, grab_cursor).chain(),
         )
         .add_systems(Update, await_ground::<Physics>.after(arrive).before(StreamingSystems::Transition))
+        .add_systems(Update, swim_keys::swim_sneak_hold.after(rebind))
         .add_systems(Update, update_focus.in_set(FocusUpdate).in_set(FocusRay).before(ScriptSlot::Update))
         .add_systems(RunFixedMainLoop, regrid.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop).after(ActionSystems::Interpolate))
         .add_systems(PostUpdate, (avatar::link, avatar::feed::<Physics>, grip::feed).chain().in_set(sf_anim_bevy::AnimSystems::Probe));

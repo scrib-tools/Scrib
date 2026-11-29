@@ -43,6 +43,9 @@ pub use sf_water_bevy::WaterWind;
 pub use sf_water_bevy::WaterRain;
 /// The water crate's tunables (`water.gate.*`, CW-10a; `water.underwater`, `water.medium.*`, U1), for the app's tunables catalog.
 pub use sf_water_bevy::TUNABLES as WATER_TUNABLES;
+/// U5b2: the caustics pass's tunables (`bind_caustics`) and the plane depths and fades.
+pub use sf_water_bevy::CAUSTICS_TUNABLES as WATER_CAUSTICS_TUNABLES;
+pub use sf_water::caustics::TUNABLES as WATER_CAUSTICS_LOOK_TUNABLES;
 /// The water surfaces' material: the exterior's catalog warm-up precaches it (pipeline-warmup.md W4b1).
 pub use sf_water_bevy::WaterMaterial;
 
@@ -81,7 +84,7 @@ pub fn mode() -> WaterMode {
 /// sea breeze, m/s, blowing toward the north-east.
 const DEFAULT_WIND: f32 = 7.0;
 /// One seed for the GPU ocean and the CPU twin (the twin is the GPU's cascade 0 by construction).
-const SEED: u32 = 0x5EA0_0001;
+pub const SEED: u32 = 0x5EA0_0001;
 
 /// The CPU water query and its clock.
 #[derive(Resource)]
@@ -103,6 +106,11 @@ pub struct WaterInputs {
     guide: Option<sf_worldgen::water::GuideWater>,
     /// The `fSwimHeightScale` game setting, when the records have it (`swim.enter_fraction`, FL-5c2).
     swim_height_scale: Option<f32>,
+    /// `fHoldBreathTime` and `fSuffocationDamage`, when the records have them (`swim.breath.*`, SW-8).
+    hold_breath: Option<f32>,
+    suffocation: Option<f32>,
+    /// Item record weights, for floating items' density (`float`, buoyancy BY-6).
+    items: mw_physics::ItemRecords,
 }
 
 impl WaterInputs {
@@ -120,21 +128,24 @@ impl WaterInputs {
             return Self::default();
         }
         let t = Instant::now();
-        let swim_height_scale = match db.get::<GameSetting>(&sf_records::RecordId::new("fSwimHeightScale")).map(|g| &g.value) {
+        let float_gmst = |name: &str| match db.get::<GameSetting>(&sf_records::RecordId::new(name)).map(|g| &g.value) {
             Some(GameSettingValue::Float(v)) => Some(*v),
             _ => None,
         };
+        let swim_height_scale = float_gmst("fSwimHeightScale");
+        let (hold_breath, suffocation) = (float_gmst("fHoldBreathTime"), float_gmst("fSuffocationDamage"));
+        let items = mw_physics::ItemRecords::new(db);
         let lands: Vec<((i32, i32), Vec<f32>)> = db.iter::<Landscape>().map(|(_, l)| (l.grid, mw_world::terrain::LandData::decode(l).heights)).collect();
         let regions: HashMap<(i32, i32), String> =
             db.iter::<Cell>().filter(|(_, c)| !c.is_interior()).filter_map(|(_, c)| Some((c.data.grid, c.region.clone()?))).collect();
         let Some(bounds) = mw_water::cell_bounds(lands.iter().map(|(g, _)| *g).chain(regions.keys().copied())) else {
-            return Self { swim_height_scale, ..Self::default() };
+            return Self { swim_height_scale, hold_breath, suffocation, items, ..Self::default() };
         };
         let mask = mw_water::wet_mask(bounds, lands.iter().map(|(g, h)| (*g, h.as_slice())));
         // No openness until the shore bake: swamp regions start with their open-water record.
         let map = mw_water::optics_map(bounds, |x, y| regions.get(&(x, y)).cloned(), |_, _| None, 0.0);
         info!("water: wet mask {}x{} ({} LAND cells), regions {}x{} in {:.2} s", mask.width, mask.height, lands.len(), map.width, map.height, t.elapsed().as_secs_f32());
-        Self { mask: Some(mask), regions: Some(map), cells: Some((bounds, regions)), guide: None, swim_height_scale }
+        Self { mask: Some(mask), regions: Some(map), cells: Some((bounds, regions)), guide: None, swim_height_scale, hold_breath, suffocation, items }
     }
 }
 
@@ -183,12 +194,74 @@ fn bind_gate(app: &mut App) {
 /// underwater post's light falloff and sky fill (U3), live too.
 fn bind_medium(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
+    use sf_water::waterline::{CREST_HS, FILM_STRENGTH, FILM_TINT, MARGIN_M, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX};
     use sf_water_bevy::{WaterMediumSettings, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL};
     let _on = app.add_tunable(&WATER_UNDERWATER).bind_resource(|m: &mut WaterMediumSettings, v| m.enabled = v);
     app.add_feature_switch(&sf_water_bevy::UNDERWATER);
     let _band = app.add_tunable(&WATER_MEDIUM_HYSTERESIS_M).bind_resource(|m: &mut WaterMediumSettings, v| m.hysteresis_m = v);
     let _kd = app.add_tunable(&WATER_UNDERWATER_KD_SCALE).bind_resource(|m: &mut WaterMediumSettings, v| m.kd_scale = v);
     let _fill = app.add_tunable(&WATER_UNDERWATER_SKY_FILL).bind_resource(|m: &mut WaterMediumSettings, v| m.sky_fill = v);
+    // U4a: the waterline on a split camera (live switch; `--off waterline` writes it off), its grid.
+    let _line = app.add_tunable(&sf_water_bevy::WATER_WATERLINE).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline = v);
+    app.add_feature_switch(&sf_water_bevy::WATERLINE);
+    // U2: the surface seen from below (live switch; `--off waterbelow` writes it off).
+    let _below = app.add_tunable(&sf_water_bevy::WATER_BELOW).bind_resource(|m: &mut WaterMediumSettings, v| m.below = v);
+    app.add_feature_switch(&sf_water_bevy::BELOW);
+    let _grid = app.add_tunable(&sf_water::waterline::WATERLINE_GRID).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline_grid = v);
+    let _steps = app.add_tunable(&sf_water::waterline::WATERLINE_ITERATIONS).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline_iterations = v);
+    // U4c: the meniscus film and its refraction above the line (the water quality tier zeroes the
+    // refraction below High in the render world).
+    let _film_w = app.add_tunable(&MENISCUS_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.meniscus_px = v);
+    let _film_k = app.add_tunable(&FILM_STRENGTH).bind_resource(|m: &mut WaterMediumSettings, v| m.film_strength = v);
+    let _film_tint = app.add_tunable(&FILM_TINT).bind_resource(|m: &mut WaterMediumSettings, v| m.film_tint = v);
+    let _refract = app.add_tunable(&REFRACT_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.refract_px = v);
+    let _band = app.add_tunable(&REFRACT_BAND_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.refract_band_px = v);
+    // U4d: the drive band (the post runs wherever a wave may cross the lens).
+    let _crest = app.add_tunable(&CREST_HS).bind_resource(|m: &mut WaterMediumSettings, v| m.crest_hs = v);
+    let _margin = app.add_tunable(&MARGIN_M).bind_resource(|m: &mut WaterMediumSettings, v| m.margin_m = v);
+    // W-LENS2: the lens droplets after surfacing.
+    bind_lens(app);
+    // U5b2: the caustics under the water.
+    bind_caustics(app);
+}
+
+/// W-LENS2: the lens droplets after surfacing (live switch; `--off lensdrops` writes it off), the
+/// wetness rule and the drops' look, live into `WaterLensSettings`.
+fn bind_lens(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water::lens::{BLUR, DENSITY, DURATION_S, FULL_AFTER_S, MIN_WET, REFRACT, TRAIL_SPEED};
+    use sf_water_bevy::WaterLensSettings as L;
+    let _on = app.add_tunable(&sf_water_bevy::WATER_LENS).bind_resource(|l: &mut L, v| l.lens.enabled = v);
+    app.add_feature_switch(&sf_water_bevy::LENS);
+    let _dry = app.add_tunable(&DURATION_S).bind_resource(|l: &mut L, v| l.lens.duration_s = v);
+    let _full = app.add_tunable(&FULL_AFTER_S).bind_resource(|l: &mut L, v| l.lens.full_after_s = v);
+    let _dip = app.add_tunable(&MIN_WET).bind_resource(|l: &mut L, v| l.lens.min_wet = v);
+    let _cells = app.add_tunable(&DENSITY).bind_resource(|l: &mut L, v| l.density = v);
+    let _refract = app.add_tunable(&REFRACT).bind_resource(|l: &mut L, v| l.refract = v);
+    let _blur = app.add_tunable(&BLUR).bind_resource(|l: &mut L, v| l.blur = v);
+    let _speed = app.add_tunable(&TRAIL_SPEED).bind_resource(|l: &mut L, v| l.trail_speed = v);
+}
+
+/// U5b2: the caustics raster (`sf_water_bevy::caustics`): `water.caustics` (live switch; `--off caustics`
+/// writes it off), its planes, fold clamp and landing margin, and the plane depths and fades
+/// (`sf_water::caustics`), live into `WaterCausticsSettings`. The tier comes from [`bind_quality`]'s
+/// `WaterQuality`, which the pass reads in extract (Low: none; it caps the planes).
+fn bind_caustics(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water::caustics::{DEPTH_MAX_M, DEPTH_MIN_M, FADE_IN_M, FADE_START_M, VIEW_FADE_END_M, VIEW_FADE_START_M};
+    use sf_water_bevy::{WaterCausticsSettings as C, WATER_CAUSTICS, WATER_CAUSTICS_MARGIN_M, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_STRENGTH};
+    let _on = app.add_tunable(&WATER_CAUSTICS).bind_resource(|c: &mut C, v| c.enabled = v);
+    app.add_feature_switch(&sf_water_bevy::CAUSTICS);
+    let _planes = app.add_tunable(&WATER_CAUSTICS_PLANES).bind_resource(|c: &mut C, v| c.planes = v);
+    let _clamp = app.add_tunable(&WATER_CAUSTICS_MAX_RATIO).bind_resource(|c: &mut C, v| c.max_ratio = v);
+    let _margin = app.add_tunable(&WATER_CAUSTICS_MARGIN_M).bind_resource(|c: &mut C, v| c.margin_m = v);
+    let _strength = app.add_tunable(&WATER_CAUSTICS_STRENGTH).bind_resource(|c: &mut C, v| c.strength = v);
+    let _min = app.add_tunable(&DEPTH_MIN_M).bind_resource(|c: &mut C, v| c.look.depth_min_m = v);
+    let _max = app.add_tunable(&DEPTH_MAX_M).bind_resource(|c: &mut C, v| c.look.depth_max_m = v);
+    let _in = app.add_tunable(&FADE_IN_M).bind_resource(|c: &mut C, v| c.look.fade_in_m = v);
+    let _out = app.add_tunable(&FADE_START_M).bind_resource(|c: &mut C, v| c.look.fade_start_m = v);
+    let _near = app.add_tunable(&VIEW_FADE_START_M).bind_resource(|c: &mut C, v| c.look.view_fade_start_m = v);
+    let _far = app.add_tunable(&VIEW_FADE_END_M).bind_resource(|c: &mut C, v| c.look.view_fade_end_m = v);
 }
 
 /// River flow shading (`sf_water_bevy::flow`): `water.flow.*` live both ways into `WaterFlowSettings` (the
@@ -348,6 +421,8 @@ pub fn add(
         .insert_resource(Water { world, time: 0.0 })
         .add_systems(FixedUpdate, step.before(sf_physics_bevy::PhysicsSystems::Step));
     crate::swim::add(app, inputs.swim_height_scale);
+    crate::breath::add(app, crate::breath::BreathGmsts { hold_s: inputs.hold_breath, damage_per_s: inputs.suffocation, swim_height_scale: inputs.swim_height_scale });
+    crate::float::add(app, inputs.items);
     app
         .add_systems(Update, (spawn_ocean, mark_camera, bed, shore_done, pools))
         .add_systems(PostUpdate, sync.after(TerrainSystems::Update).before(WaterSystems::Drive))
@@ -638,6 +713,136 @@ mod tests {
         app.update();
         assert!(!running(&app));
         assert!(!app.world().resource::<sf_water_bevy::WaterMediumSettings>().enabled);
+    }
+
+    /// U4a: the waterline switch is registered beside the medium's and follows a set live (the
+    /// dev panel's toggle), and the grid's tunables reach the settings.
+    #[test]
+    fn waterline_switch_registered_and_live() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<sf_water_bevy::WaterMediumSettings>();
+        super::bind_medium(&mut app);
+        app.update();
+        let switches = app.world().resource::<FeatureSwitches>();
+        assert_eq!(switches.get("water.waterline"), Some(&sf_water_bevy::WATERLINE), "registered");
+        assert!(app.world().resource::<sf_water_bevy::WaterMediumSettings>().waterline, "on by default");
+        for (name, value) in [("water.waterline", "off"), ("water.waterline.grid", "128"), ("water.waterline.iterations", "2")] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let s = *app.world().resource::<sf_water_bevy::WaterMediumSettings>();
+        assert!(!s.waterline);
+        assert_eq!((s.waterline_grid, s.waterline_iterations), (128, 2));
+    }
+
+    /// U2: the surface-from-below switch is registered beside the medium's, on by default, and
+    /// follows a set live (the dev panel's toggle, WA-11).
+    #[test]
+    fn below_switch_registered_and_live() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<sf_water_bevy::WaterMediumSettings>();
+        super::bind_medium(&mut app);
+        app.update();
+        let switches = app.world().resource::<FeatureSwitches>();
+        assert_eq!(switches.get("water.below"), Some(&sf_water_bevy::BELOW), "registered");
+        assert!(app.world().resource::<sf_water_bevy::WaterMediumSettings>().below, "on by default");
+        app.world_mut().write_message(SetTunable::new("water.below", "off", SetBy::Console));
+        app.update();
+        assert!(!app.world().resource::<sf_water_bevy::WaterMediumSettings>().below);
+    }
+
+    /// W-LENS2: the lens switch is registered, on by default, and it and the
+    /// lens tunables follow a set live (the dev panel's toggle, WA-12).
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: parsed small decimals
+    fn lens_switch_and_tunables_live() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<sf_water_bevy::WaterLensSettings>();
+        super::bind_lens(&mut app);
+        app.update();
+        let switches = app.world().resource::<FeatureSwitches>();
+        assert_eq!(switches.get("water.lens"), Some(&sf_water_bevy::LENS), "registered");
+        assert_eq!(*app.world().resource::<sf_water_bevy::WaterLensSettings>(), sf_water_bevy::WaterLensSettings::default());
+        assert!(app.world().resource::<sf_water_bevy::WaterLensSettings>().lens.enabled, "on by default");
+        for (name, value) in [("water.lens", "off"), ("water.lens.duration_s", "2"), ("water.lens.full_after_s", "0.5"), ("water.lens.min_wet", "0.25"), ("water.lens.density", "20"), ("water.lens.refract", "0.01"), ("water.lens.blur", "0.002"), ("water.lens.trail_speed", "0.5")] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let l = *app.world().resource::<sf_water_bevy::WaterLensSettings>();
+        assert!(!l.lens.enabled);
+        assert_eq!((l.lens.duration_s, l.lens.full_after_s, l.lens.min_wet), (2.0, 0.5, 0.25));
+        assert_eq!((l.density, l.refract, l.blur, l.trail_speed), (20, 0.01, 0.002, 0.5));
+    }
+
+    /// U5b2: the caustics switch is registered, on by default, and it and every caustics tunable
+    /// follow a set live; switched off, the pass's extracted frame is gone (`CausticsFrame::of` is
+    /// what the render world's extract inserts or removes), and back on it returns.
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: parsed small decimals
+    fn caustics_switch_and_tunables_live() {
+        use sf_water_bevy::{CausticsFrame, WaterCausticsSettings as C, WaterQuality};
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<C>();
+        super::bind_caustics(&mut app);
+        app.update();
+        let switches = app.world().resource::<FeatureSwitches>();
+        assert_eq!(switches.get("water.caustics"), Some(&sf_water_bevy::CAUSTICS), "registered");
+        assert_eq!(*app.world().resource::<C>(), C::default());
+        let sun = [(bevy_math::Vec3::splat(1.0e5), bevy_math::Vec3::new(0.0, 0.8, 0.6))];
+        let frame = |app: &App| CausticsFrame::of(app.world().resource::<C>(), WaterQuality::High, &sun, 1);
+        assert!(frame(&app).is_some(), "on by default: the pass runs");
+        for (name, value) in [
+            ("water.caustics", "off"),
+            ("water.caustics.planes", "3"),
+            ("water.caustics.max_ratio", "16"),
+            ("water.caustics.margin_m", "2"),
+            ("water.caustics.strength", "1.5"),
+            ("water.caustics.depth_min_m", "1"),
+            ("water.caustics.depth_max_m", "10"),
+            ("water.caustics.fade_in_m", "0.5"),
+            ("water.caustics.fade_start_m", "5"),
+            ("water.caustics.view_fade_start_m", "40"),
+            ("water.caustics.view_fade_end_m", "120"),
+        ] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let c = *app.world().resource::<C>();
+        assert!(!c.enabled);
+        assert_eq!((c.planes, c.max_ratio, c.margin_m, c.strength), (3, 16.0, 2.0, 1.5));
+        let l = c.look;
+        assert_eq!((l.depth_min_m, l.depth_max_m, l.fade_in_m, l.fade_start_m), (1.0, 10.0, 0.5, 5.0));
+        assert_eq!((l.view_fade_start_m, l.view_fade_end_m), (40.0, 120.0));
+        assert_eq!(frame(&app), None, "off: no extracted frame, no raster");
+        app.world_mut().write_message(SetTunable::new("water.caustics", "on", SetBy::Console));
+        app.update();
+        let back = frame(&app).expect("back on live");
+        assert_eq!((back.dims.planes, back.max_ratio, back.margin_m), (3, 16.0, 2.0));
+    }
+
+    /// U4c + U4d: the meniscus and drive band tunables reach the settings live (dev panel / console).
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: parsed small decimals
+    fn meniscus_tunables_live() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<sf_water_bevy::WaterMediumSettings>();
+        super::bind_medium(&mut app);
+        app.update();
+        for (name, value) in [
+            ("water.waterline.meniscus_px", "5"),
+            ("water.waterline.film_strength", "0.75"),
+            ("water.waterline.film_tint", "0.5"),
+            ("water.waterline.refract_px", "1"),
+            ("water.waterline.refract_band_px", "12"),
+            ("water.waterline.crest_hs", "1.5"),
+            ("water.waterline.margin_m", "0.25"),
+        ] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let s = *app.world().resource::<sf_water_bevy::WaterMediumSettings>();
+        assert_eq!((s.meniscus_px, s.film_strength, s.film_tint, s.refract_px, s.refract_band_px), (5.0, 0.75, 0.5, 1.0, 12.0));
+        assert_eq!((s.crest_hs, s.margin_m), (1.5, 0.25));
     }
 }
 

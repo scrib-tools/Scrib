@@ -67,6 +67,26 @@ Balmora insert ms after slice 7 unmeasured (needs `--bench`). 11 waits for the o
 10. **S3-c sweep starting inside a floor recovers** (test first; overlap recovery only if red).
 11. Owner decision first: **player physics capsule** (spec says every character has one; ours has none, so thrown
     items pass through the player and the carry exclusion is dead code).
+12. **S1-b character capsules disturb only through their push pass** (diagnosis PH-D, 2026-11-28; ROADMAP 3.3 "props
+    jump on room entry"; code read only, not reproduced in game). Cause: `PhysicsWorld::disturbs`
+    (`sf_physics/src/world.rs:566-576`) counts any kinematic body faster than `STANDING` 0.05 m/s as gameplay, so
+    `settle_quiet_wakes` (`:869-903`) releases the placed items it touches, and an infinite-mass kinematic then shoves
+    them. On room entry every NPC capsule moves in its first ticks: movers wake from `Dormant` at the record feet
+    (`mw_walkers_bevy/src/walkers.rs:531-547`), the capsule goes in after that tick (`sf_physics_bevy/src/character.rs:
+    323-336`), then the ground find drops it onto the floor (owner report PH-13). A snap of only 0.83 mm per 60 Hz tick
+    already passes 0.05 m/s. The capsule is inset 3 cm (`character.rs:10-11, 71`) precisely so it never shoves what the
+    mover rests against, but `disturbs` lets it. The push pass is gameplay's real disturbance: it is capped at
+    `push_force * dt`, horizontal, and goes through `apply_impulse`, which disturbs (`character.rs:134-183`), as UE
+    CMC's push forces and Jolt `CharacterVirtual`'s max strength do. Not the cause: late statics (slice 4 re-settles
+    them); body proxies (only while Delirium holds a body, `mw_delirium_bevy/src/lib.rs:738`); the player (no capsule,
+    slice 11). Fix: `disturbs` returns false for `Layer::CHARACTER` kinematics. Other kinematics (door leaves, the
+    carry hand, body proxies) keep the speed rule, and `STANDING` becomes a tunable. Test, red first: a placed item
+    resting on a floor, a `BodyDesc::character` capsule inserted 5 cm into it, then moved down 1 cm per step for 5
+    steps with no `push` call: the item stays within 1e-5 m of its pose and asleep. Today it moves. The existing
+    `npc_capsule_overlap_does_not_launch_items` (`sf_physics/src/tests.rs:279`) walks its capsule by target alone. Its
+    second half now also calls `w.push(..)` with the walk velocity, as `sf_physics_bevy::character::capsules` does, and
+    still pushes the item more than 0.2 m. Owner: contact and carry code belongs to the interaction loop. PH-13 (place
+    actors on the ground on activation, OpenMW's arrival ground find) is a separate row and removes the drop itself.
 
 Tests follow the look-and-feel rule: sanity asserts (doesn't fall through, comes to rest, no NaN); tuned numbers are
 printed `#[ignore = "measurement"]` tests. Owner checks after 1-4 land: PH-4 carry, SV-1 load, a room entry with

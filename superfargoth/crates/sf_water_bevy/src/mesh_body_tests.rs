@@ -60,6 +60,7 @@ fn world() -> (World, Schedule) {
     world.init_resource::<Assets<WaterMaterial>>();
     world.init_resource::<WaterQuality>();
     world.init_resource::<OceanSpectrum>();
+    world.init_resource::<crate::WaterWaveHeight>();
     world.init_resource::<WaterLook>();
     world.init_resource::<WaterShoreInput>();
     world.init_resource::<WaterRegionsInput>();
@@ -68,6 +69,8 @@ fn world() -> (World, Schedule) {
     world.init_resource::<WaterRain>();
     world.init_resource::<WaterRainSettings>();
     world.init_resource::<crate::WaterFlowSettings>();
+    world.init_resource::<crate::WaterBelow>();
+    world.init_resource::<crate::WaterCausticsSlots>();
     world.init_resource::<ClipmapSettings>();
     world.init_resource::<gate::WetTilesCache>();
     world.init_resource::<render::WaterRender>();

@@ -34,11 +34,17 @@ bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 clap.workspace = true
 glam.workspace = true
+# `NPC_KIND`: only NPC records drown (`breath`, SW-8); Bevy-free, already in the app's graph.
+mw_actors.workspace = true
 mw_boot_bevy.workspace = true
+# The `WaterBreathing` effect key (`breath`, SW-8); Bevy-free, already in the app's graph.
+mw_effects.workspace = true
 mw_game_core.workspace = true
 mw_install.workspace = true
 # The builtin mod's records (`sf.tunable` values, graphics presets) for apps without a profile.
 mw_mods.workspace = true
+# Item record weights for floating items' density (`float`, buoyancy BY-6); Bevy-free, already in the app's graph.
+mw_physics.workspace = true
 mw_water.workspace = true
 mw_weather.workspace = true
 mw_world.workspace = true
@@ -48,15 +54,22 @@ serde = { workspace = true, optional = true }
 sf_action_bevy.workspace = true
 sf_atmos_bevy.workspace = true
 sf_audio.workspace = true
+# Floaters over the game's water (`float`, buoyancy BY-6).
+sf_buoyancy_bevy.workspace = true
 sf_character_bevy.workspace = true
 # Movers the water makes swim and carries (`swim`, FL-5c); already in the app's graph.
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
-sf_physics_bevy.workspace = true
+# Water breathing from the sheet's effects (`breath`, SW-8); already in the app's graph.
+sf_effects_bevy.workspace = true
+# `ragdoll`: death ragdolls float (`float`, buoyancy BY-7); already on in the app's graph (mw_walkers_bevy).
+sf_physics_bevy = { workspace = true, features = ["ragdoll"] }
 sf_records.workspace = true
 sf_shadow_cache_bevy.workspace = true
 sf_sky_bevy.workspace = true
 sf_terrain_bevy.workspace = true
+# Drowning damage as stat commands (`breath`, SW-8); already in the app's graph.
+sf_stats_bevy.workspace = true
 # Shadow and light tunables: the game's alias copies, Mod and Preset layer values (tunables T4).
 sf_tunables_bevy.workspace = true
 sf_vfs.workspace = true
@@ -69,6 +82,13 @@ sf_world_bevy.workspace = true
 sf_worldgen.workspace = true
 tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
+
+[dev-dependencies]
+# The floating-corpse test (BY-7): the fixture biped, a compiled walk graph, its rig, as sf_physics_bevy's R0 test.
+sf_anim.workspace = true
+sf_anim_bevy.workspace = true
+sf_anim_graph = { workspace = true, features = ["bake"] }
+sf_bake.workspace = true
 
 [lints]
 workspace = true

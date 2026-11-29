@@ -1,0 +1,170 @@
+// sf_water_bevy: lens droplets after surfacing (water-underwater.md "W-LENS", slice W-LENS2). Drawn
+// on a view whose lens is wet (`lens.rs` `LensUniform::of`), after TAA / DLSS and before bloom, on
+// `post_process_write` at output resolution. Procedural hashed cells, `density` across the screen
+// height and square on screen: static beads, plus running drops sliding down columns at
+// `trail_speed` that leave a trail of beads above them which shrink away. A d lives while its
+// hash is above `1 - wet`, so the drops clear one by one as the lens dries. A d is a hemisphere:
+// its normal's xy offsets the read by `refract` and a 4-tap blur of `blur` softens it (screen heights).
+// On a view the underwater post splits (`drops.motion.y` = 1) drops are kept only where the near-plane
+// point is above the surface (`signed_height` > 0, the post's waterline grid or flat line).
+
+import super::water_common::Underwater;
+import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
+import bevy_render::view::View;
+import bevy_render::globals::Globals;
+
+// `lens.rs` `LensUniform`.
+struct Lens {
+    // (wet 0-1, d cells across the screen height, refraction screen heights, blur screen heights).
+    look: vec4<f32>,
+    // (running drops' speed screen heights per s, 1 = masked above the waterline, 0, 0).
+    motion: vec4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> view: View;
+@group(0) @binding(1) var<uniform> globals: Globals;
+@group(0) @binding(2) var<uniform> drops: Lens;
+// The underwater post's medium and waterline grid (U4a) on a split view; stand-ins otherwise.
+@group(0) @binding(3) var<uniform> medium: Underwater;
+@group(0) @binding(4) var waterline_grid: texture_2d<f32>;
+@group(0) @binding(5) var linear_sampler: sampler;
+// The frame so far (`post_process_write` source).
+@group(0) @binding(6) var frame_colour: texture_2d<f32>;
+
+// `medium.rs` LINE_GRID / LINE_FLAT (`line.x`), as `water_underwater.wesl`.
+const LINE_GRID: f32 = 1.0; // tunables: const (format: shader mode code)
+const LINE_FLAT: f32 = 2.0; // tunables: const (format: shader mode code)
+
+// The d pattern's shape, in cell units (a cell is 1 / density screen heights; the drops' size
+// follows `water.lens.density`, spec W-LENS "Pass").
+const BEAD_MIN_R: f32 = 0.1; // tunables: const (format: procedural pattern shape, size set by water.lens.density)
+const BEAD_MAX_R: f32 = 0.3; // tunables: const (format: procedural pattern shape, size set by water.lens.density)
+// A bead's centre moves at most this far from its cell's, so bead + radius stays in the cell.
+const BEAD_JITTER: f32 = 0.4; // tunables: const (format: procedural pattern shape, 0.5 - BEAD_MAX_R each side)
+// Running drops use cells this many times larger (fewer, bigger drops).
+const RUN_SCALE: f32 = 0.5; // tunables: const (format: procedural pattern shape)
+const RUN_R: f32 = 0.22; // tunables: const (format: procedural pattern shape)
+// A running d is longer than wide (its head stretches down the lens).
+const RUN_STRETCH: f32 = 1.4; // tunables: const (format: procedural pattern shape)
+// Trail beads: one every TRAIL_STEP cells down the column, visible for TRAIL_LEN cells behind the head.
+const TRAIL_STEP: f32 = 0.35; // tunables: const (format: procedural pattern shape)
+const TRAIL_LEN: f32 = 3.0; // tunables: const (format: procedural pattern shape)
+const TRAIL_R: f32 = 0.12; // tunables: const (format: procedural pattern shape)
+// Per-column speed spread (x the running speed).
+const SPEED_MIN: f32 = 0.6; // tunables: const (format: procedural pattern shape)
+const SPEED_MAX: f32 = 1.4; // tunables: const (format: procedural pattern shape)
+// The rim's soft edge, as a share of the squared radius (anti-aliasing, not a look).
+const EDGE: f32 = 0.8; // tunables: const (maths: rim anti-aliasing ramp)
+
+// Dave Hoskins, "Hash without Sine" (MIT, shadertoy.com/view/4djSRW): 2 -> 1 and 2 -> 2.
+fn hash12(p: vec2<f32>) -> f32 {
+    var p3 = fract(p.xyx * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+fn hash22(p: vec2<f32>) -> vec2<f32> {
+    var p3 = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+// A hemisphere d at `d` = (offset from its centre) / radius: (normal.xy, coverage), 0 outside.
+fn cap(d: vec2<f32>) -> vec3<f32> {
+    let l2 = dot(d, d);
+    if l2 >= 1.0 {
+        return vec3(0.0);
+    }
+    return vec3(d, 1.0 - smoothstep(EDGE, 1.0, l2));
+}
+
+// The stronger of two drops (the one covering more of the pixel).
+fn strongest(a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
+    return select(a, b, b.z > a.z);
+}
+
+// Static beads at `p` (cell units), those whose hash is above 1 - wet.
+fn beads(p: vec2<f32>, wet: f32) -> vec3<f32> {
+    let cell = floor(p);
+    if hash12(cell) <= 1.0 - wet {
+        return vec3(0.0);
+    }
+    let centre = (hash22(cell) - 0.5) * BEAD_JITTER;
+    let radius = mix(BEAD_MIN_R, BEAD_MAX_R, hash12(cell + 17.0));
+    return cap((fract(p) - 0.5 - centre) / radius);
+}
+
+// Running drops at `p` (cell units, y down), `height` the screen height in cells, `t` seconds: one
+// d per kept column falls the screen height every 1 / speed seconds, its trail beads fixed on
+// the lens and shrinking the farther the head has moved past them.
+fn running(p: vec2<f32>, height: f32, t: f32, wet: f32, speed: f32) -> vec3<f32> {
+    let q = p * RUN_SCALE;
+    let rows = height * RUN_SCALE;
+    let column = floor(q.x);
+    let h = hash12(vec2(column, 7.0));
+    if h <= 1.0 - wet {
+        return vec3(0.0);
+    }
+    let x = fract(q.x) - 0.5 - (hash12(vec2(column, 3.0)) - 0.5) * (1.0 - 2.0 * RUN_R);
+    let v = speed * mix(SPEED_MIN, SPEED_MAX, hash12(vec2(column, 11.0)));
+    // The head, from just above the top to just below the bottom, then again.
+    let span = rows + TRAIL_LEN + 2.0 * RUN_R;
+    let head = fract(h * 13.0 + t * v) * span - TRAIL_LEN - RUN_R;
+    var d = cap(vec2(x, (q.y - head) / RUN_STRETCH) / RUN_R);
+    let k = floor(q.y / TRAIL_STEP);
+    let centre = (k + 0.5) * TRAIL_STEP;
+    let age = head - centre;
+    if age > RUN_R && age < TRAIL_LEN && hash12(vec2(column, k)) > 1.0 - wet {
+        let r = TRAIL_R * (1.0 - age / TRAIL_LEN);
+        d = strongest(d, cap(vec2(x, q.y - centre) / r));
+    }
+    return d;
+}
+
+// The near-plane point at viewport `uv` (reverse Z: the near plane is NDC z = 1).
+fn near_point(uv: vec2<f32>) -> vec3<f32> {
+    let w = view.world_from_clip * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
+    return w.xyz / w.w;
+}
+
+// The near-plane point's signed height over the surface (> 0 above): the twin of
+// `water_underwater.wesl` `signed_height` (the grid, a flat body's level); +1 with no line.
+fn signed_height(uv: vec2<f32>) -> f32 {
+    if medium.line.x == LINE_GRID {
+        let tc = (uv * (medium.grid.xy - 1.0) + 0.5) / medium.grid.xy;
+        return textureSampleLevel(waterline_grid, linear_sampler, tc, 0.0).r;
+    }
+    if medium.line.x == LINE_FLAT {
+        return near_point(uv).y - medium.line.y;
+    }
+    return 1.0;
+}
+
+fn colour_at(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleLevel(frame_colour, linear_sampler, uv, 0.0);
+}
+
+@fragment
+fn lens(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let base = textureLoad(frame_colour, vec2<i32>(in.position.xy), 0);
+    let size = vec2<f32>(textureDimensions(frame_colour));
+    let aspect = size.x / max(size.y, 1.0);
+    let wet = drops.look.x;
+    let density = drops.look.y;
+    // Cell units, square on screen.
+    let p = vec2(in.uv.x * aspect, in.uv.y) * density;
+    var d = strongest(beads(p, wet), running(p, density, globals.time, wet, drops.motion.x));
+    if drops.motion.y > 0.5 && signed_height(in.uv) <= 0.0 {
+        d = vec3(0.0);
+    }
+    if d.z <= 0.0 {
+        return base;
+    }
+    // Screen heights to uv.
+    let to_uv = vec2(1.0 / aspect, 1.0);
+    let at = in.uv + d.xy * drops.look.z * to_uv;
+    let bx = vec2(drops.look.w, 0.0) * to_uv;
+    let by = vec2(0.0, drops.look.w);
+    let blurred = 0.25 * (colour_at(at + bx) + colour_at(at - bx) + colour_at(at + by) + colour_at(at - by));
+    return mix(base, blurred, d.z);
+}

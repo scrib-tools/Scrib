@@ -176,11 +176,41 @@ fn a1_archetypes() {
     assert_eq!(archetype(90), magnitude("resistfire"));
     assert_eq!(archetype(36), magnitude("weaknesstonormalweapons"));
     assert_eq!(archetype(5), magnitude("lightningshield"));
-    // Not in A1: absorb, levitate, sun damage, summons.
-    for i in [10, 85, 102, 135] {
+    // Water Breathing and Swift Swim (swimming.md SW-8/SW-12).
+    assert_eq!(archetype(0), magnitude("waterbreathing"));
+    assert_eq!(archetype(1), magnitude("swiftswim"));
+    // Not in A1: water walking, absorb, levitate, sun damage, summons.
+    for i in [2, 10, 85, 102, 135] {
         assert_eq!(archetype(i), None, "{i}");
     }
-    assert_eq!(MwEffects::from_records(std::iter::empty()).table().len(), 49);
+    assert_eq!(MwEffects::from_records(std::iter::empty()).table().len(), 51);
+}
+
+/// The game's effect table has Water Breathing and Swift Swim as magnitude stats of the game's
+/// stat table, and a Swift Swim potion maps to a source that carries the effect (the in-game
+/// path of swimming.md SW-8/SW-12). Swift Swim's MGEF record (Alteration, base cost 2) stands for
+/// the master's: effects with no record are dropped from sources.
+#[test]
+fn water_breathing_and_swift_swim_are_magnitude_stats() {
+    let fx = MwEffects::from_records(&[mgef(EffectId::SwiftSwim, EffectSchool::Alteration, 2.0, 0)]);
+    let stats = stat_table();
+    for (name, stat) in [("WaterBreathing", "waterbreathing"), ("SwiftSwim", "swiftswim")] {
+        let k = effect_index(name).and_then(effect_key).unwrap();
+        let def = fx.table().get(&k).unwrap();
+        assert_eq!(def.archetype, Archetype::MagnitudeStat { stat: StatTarget::Fixed(key(stat)) }, "{name}");
+        let s = stats.find(stat).unwrap();
+        assert_eq!((stats.def(s).group.as_str(), stats.def(s).label.as_str()), ("magnitude", format!("sEffect{name}").as_str()));
+    }
+    let potion = Alchemy {
+        id: "p_swift_swim".to_owned(),
+        effects: vec![entry(EffectId2::SwiftSwim, EffectRange::OnSelf, (50, 50), 60, 0)],
+        ..Default::default()
+    };
+    let (src, notes) = map_potion(&fx, &potion);
+    assert!(notes.is_empty(), "{notes:?}");
+    let e = &src.effects[0];
+    assert_eq!(e.effect, effect_index("SwiftSwim").and_then(effect_key).unwrap());
+    assert_eq!((e.range, e.duration, e.magnitude), (Range::OnSelf, 60.0, (50.0, 50.0)));
 }
 
 /// The game's stat table: `MwTable`'s (SKIL data is irrelevant to effects).

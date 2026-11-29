@@ -16,7 +16,7 @@ use sf_action::{
 };
 use sf_anim::{Contact, ContactKind, RootPath, RootPose, Side};
 use sf_controller::{
-    CollisionBuilder, CollisionMesh, GroundHit, GroundProbe, Locomotion, MoverParams, Nearest, ProbeQuery, StaticShape, StaticWorld, SurfaceId,
+    CollisionBuilder, CollisionMesh, GroundHit, GroundProbe, Locomotion, MoverMode, MoverParams, Nearest, ProbeQuery, StaticShape, StaticWorld, SurfaceId,
     TerrainProbe,
 };
 use sf_coords::{WorldPos, WorldTransform};
@@ -807,5 +807,106 @@ fn the_lab_box_under_the_vault_band_stays_a_jump() {
         let line = describe(&a, &o);
         println!("{line}");
         assert!(o.pressed && !o.vault && o.mantle.is_none(), "a plain jump: {line}");
+    }
+}
+
+// ---- Climbing out of water (docs/specs/swimming.md SW-10) ----------------------------------
+
+const CLIMB_OUT: &str = "traverse.swim.climb_out";
+
+/// The test sea's surface height (m above the plane).
+#[derive(Resource)]
+struct Sea(f32);
+
+/// The water adapter's rule, as `swim_bodies` runs it with the default fractions (enter at 0.7 of
+/// the capsule height under the surface, leave under 0.6): `Swim` with the surface's height above
+/// the feet, `Ground` once out.
+fn sea(sea: Res<Sea>, mut bodies: Query<&mut ActionBody>) {
+    for mut body in &mut bodies {
+        let depth = sea.0 - WorldPos::ORIGIN.delta_f32(body.loco.position).y;
+        let swimming = matches!(body.loco.mode, MoverMode::Swim { .. });
+        let fraction = depth / body.params.height;
+        let swim = depth > 0.0 && fraction >= if swimming { 0.6 } else { 0.7 };
+        if swim {
+            body.loco.mode = MoverMode::Swim { surface: depth };
+        } else if swimming {
+            body.loco.mode = MoverMode::Ground;
+        }
+    }
+}
+
+/// A swim at a quay: (move, feet, mode) per tick, and the climb-out's warp correction ratio.
+struct ClimbTrace {
+    ticks: Vec<(RuleKey, Vec3, MoverMode)>,
+    ratio: Option<f32>,
+    top: f32,
+}
+
+impl ClimbTrace {
+    /// The first tick after the climb-out (`None`: it never ran or never ended).
+    fn end(&self) -> Option<usize> {
+        let key = RuleKey::of(CLIMB_OUT);
+        let first = self.ticks.iter().position(|(m, ..)| *m == key)?;
+        self.ticks[first..].iter().position(|(m, ..)| *m != key).map(|i| first + i)
+    }
+}
+
+/// A swimmer at its top, 1 m from a quay whose top is `above` m over the water, swims at it and
+/// presses Jump on `press` (stick kept forward).
+fn climb_out_run(above: f32) -> ClimbTrace {
+    let (water, press) = (3.0, 40);
+    let top = water + above;
+    let mut app = App::new();
+    app.add_plugins((TimePlugin, SfActionPlugin::<Course>::default()))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
+        .insert_resource(course_box(Vec3::new(-3.0, 0.0, 2.0), Vec3::new(3.0, top, 6.0)))
+        .insert_resource(rules())
+        .insert_resource(EndDrive { after: After::Push, press })
+        .insert_resource(Sea(water))
+        .add_systems(FixedUpdate, (end_drive, sea).in_set(ActionSystems::Command));
+    let params = MoverParams::default();
+    let start = WorldPos::ORIGIN.offset(Vec3::new(0.0, water - params.swim_depth, 1.0));
+    let character = ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default());
+    let e = app.world_mut().spawn((character, ActionBody::new(Locomotion::new(start, 0.0), params, WorldPos::ORIGIN), Transform::default())).id();
+    let mut trace = ClimbTrace { ticks: Vec::new(), ratio: None, top };
+    for _ in 0..240 {
+        app.update();
+        let c = app.world().get::<ActionCharacter>(e).unwrap();
+        let body = app.world().get::<ActionBody>(e).unwrap();
+        let p = WorldPos::ORIGIN.delta_f32(body.loco.position);
+        assert!(p.is_finite() && p.y > -0.05, "finite, never through the floor: {p}");
+        if trace.ratio.is_none() && c.state.mov == RuleKey::of(CLIMB_OUT) {
+            trace.ratio = c.state.warp.as_ref().map(|w| w.plan.ratio());
+        }
+        trace.ticks.push((c.state.mov, p, body.loco.mode));
+    }
+    trace
+}
+
+#[test]
+fn a_swimmer_climbs_out_onto_a_low_quay_and_not_up_a_high_one() {
+    for above in [0.5, 0.0] {
+        let tr = climb_out_run(above);
+        let swam = tr.ticks.iter().any(|(m, _, mode)| *m == RuleKey::of("loco.swim") && matches!(mode, MoverMode::Swim { .. }));
+        assert!(swam, "swam to the quay first ({above} m)");
+        let end = tr.end().unwrap_or_else(|| panic!("climbs out onto a quay {above} m over the water"));
+        let (mov, feet, mode) = tr.ticks[end];
+        println!("quay {above} m over the water: warp ratio {:?}, after the climb {mov:?} feet {feet} {mode:?}", tr.ratio);
+        assert_eq!(mode, MoverMode::Ground, "out of the water the tick after the warp ({above} m)");
+        assert!((feet.y - tr.top).abs() < 0.05 && feet.z > 2.0, "feet on the quay top ({above} m): {feet}");
+    }
+    // A quay 1.5 m over the water is 2.85 m over the feet: a `Climb` face, nothing starts.
+    let tr = climb_out_run(1.5);
+    assert!(tr.end().is_none() && tr.ratio.is_none(), "no climb-out up a 1.5 m quay");
+    let traversals = ["traverse.mantle.waist", "traverse.mantle.high", "traverse.vault"].map(RuleKey::of);
+    assert!(tr.ticks.iter().all(|(m, ..)| !traversals.contains(m)), "no traversal at all");
+    let (_, feet, mode) = *tr.ticks.last().unwrap();
+    assert!(matches!(mode, MoverMode::Swim { .. }) && feet.z < 2.0, "still swimming at the face: {feet} {mode:?}");
+    // The band's ends (0.72 h and 1.25 h over the feet): printed, never limits.
+    let h = MoverParams::default().height;
+    for lip in [0.72 * h + 0.01, 1.25 * h - 0.01] {
+        let above = lip - MoverParams::default().swim_depth;
+        let tr = climb_out_run(above);
+        println!("band end: lip {lip:.2} m over the feet ({above:+.2} m over the water): warp ratio {:?}, climbed {}", tr.ratio, tr.end().is_some());
     }
 }

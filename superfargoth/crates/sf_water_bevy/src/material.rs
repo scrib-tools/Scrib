@@ -105,8 +105,24 @@ pub struct WaterParams {
     pub shape2: Vec4,
     /// (minimum crest height at the break line m; gap cells per noise period; gap share; gap feather).
     pub shape3: Vec4,
+    /// The surface seen from below (U2, `crate::WaterBelow::slot`): (light at the surface the medium
+    /// in-scatters, linear RGB before exposure; Snell + TIR on the back faces 0/1, `water.below`).
+    pub below: Vec4,
+    /// Caustics from above (U5c, `crate::WaterCausticsSlots`): (strength × the direct share `s_dir`;
+    /// the body's own [`crate::WaterLook::caustics`]; planes drawn, 0 = off; 0).
+    pub caustics: Vec4,
+    /// (unit direction toward the key light; 0).
+    pub caustics2: Vec4,
+    /// (the flat sea's refracted direction `t0`; 0).
+    pub caustics3: Vec4,
+    /// (fade in m, fade start m, depth max m; 0).
+    pub caustics4: Vec4,
+    /// (view fade start m, view fade end m; 0, 0).
+    pub caustics5: Vec4,
+    /// Plane depths, m (plane `k` = `caustics_depths[k/4][k%4]`).
+    pub caustics_depths: [Vec4; 2],
     /// Optics table of the map, 3 per entry: (absorption, whitecaps), (scattering, contact depth),
-    /// (roughness, shore foam, 0, 0).
+    /// (roughness, shore foam, caustics, 0).
     pub looks: [Vec4; 24],
 }
 
@@ -124,7 +140,7 @@ impl From<&WaterExt> for WaterKey {
     }
 }
 
-/// The water half of [`WaterMaterial`] (bindings 100-107 and 110-113 of the material group).
+/// The water half of [`WaterMaterial`] (bindings 100-107 and 110-115 of the material group).
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
 #[bind_group_data(WaterKey)]
 pub struct WaterExt {
@@ -163,6 +179,11 @@ pub struct WaterExt {
     /// the shore field's extent, or a 1x1 beach slope; sampled with the shore sampler.
     #[texture(113, visibility(vertex, fragment))]
     pub shore_bed: Handle<Image>,
+    /// The caustics array (`crate::caustics`, `R16Float`, one ratio layer per depth plane; a 1×1×1
+    /// stand-in of 1 without caustics), repeat + linear.
+    #[texture(114, dimension = "2d_array")]
+    #[sampler(115)]
+    pub caustics: Handle<Image>,
 }
 
 impl WaterExt {
@@ -179,6 +200,7 @@ impl WaterExt {
             shore: images.shore.clone(),
             shore_bed: images.shore_bed.clone(),
             regions: images.regions.clone(),
+            caustics: images.caustics.clone(),
         }
     }
 

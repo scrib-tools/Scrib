@@ -57,6 +57,31 @@
         redo_ticks: 12,
     ),
     (
+        // Climb out of water (docs/specs/swimming.md SW-10): the high mantle's clip and warp,
+        // started while swimming. A swimmer at its top has its feet 0.75 h under the surface, so
+        // the band runs from a lip a few cm under the waterline (0.72 h: a lip level with the
+        // water never hangs on float rounding or a bobbing swimmer) to 0.5 h above it (1.25 h,
+        // where the high mantle stops too: past it the clip's rise would be stretched). Taller
+        // quays class as `Climb` from 1.5 h and start nothing.
+        id: "traverse.swim.climb_out",
+        kind: Traversal,
+        category: Traversal,
+        rank: 195,
+        slots: ["traverse.mantle.high"],
+        owner: Warp(target: LedgeTop(inset: 0.4), profile: Linear, refuse_ratio: 0.5, steer: false, stand: Some(1.17)),
+        entry: (
+            classes: [Jump, Up],
+            need_forward: true,
+            modes: [Normal, FreeRun],
+            states: [Swimming],
+            speed: Some((0.0, 12.0)),
+            probe: Some(Obstacle(classes: [Mantle], height: (0.72, 1.25))),
+        ),
+        exits: [(on: End, to: Loco)],
+        steer: false,
+        redo_ticks: 12,
+    ),
+    (
         // Vault over a thin obstacle (the probe's `Vault` class: at most 0.33 h deep, the far
         // floor lower than the top, `vault_room` of clear run-out past the lip; less room mantles).
         // The UAL2 `SafetyVault` (0.73 s; root on the floor, 3.45 m on at run speed, the hips arc

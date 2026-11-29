@@ -121,24 +121,36 @@ inspired by Sea of Thieves. Open: U4 waterline.
 
 ### WA-11: Waterline through the lens (U4a-d, U2; `scene wa-waterline`, `superfargoth/docs/specs/water-underwater.md`)
 
-Status: planned (after U4a-c / U4d / U2).
-Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-waterline` (Seyda Neen dock end, noon, clear), then the same with
-`--weather thunderstorm`; A/B `--off waterline`, `--off waterbelow`.
-Do: first person, F5 fly camera down through the surface slowly, hold half in, pitch up/down, roll; third person in the
-shallows by the dock, orbit the camera down through the surface and back. Repeat in the storm.
-Look for: one continuous line that follows the waves crossing the lens (no frame-wide flip, no dead zone while
-half in); murky green water below, sky and haze above; a thin bright film on the line with the image just above it
-slightly bent; from below, Snell's window bright overhead and a mirror of the water's colour outside it.
-Bad: the whole screen fogging at once, a straight line that ignores the waves, a dark or flickering rim, the line
-smearing or ghosting as waves pass (DLSS), haze painted over the underwater part.
+Status: awaiting owner (built 2026-11-28, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-waterline` (Seyda Neen dock end, noon, clear; free camera 0.1 m
+over the sea, 5.7 m of water under it), later the same with `--weather thunderstorm` (no live weather switch).
+Do: fly the free camera (Space up, Ctrl down) slowly down through the surface, hold it half in, pitch up and down; look
+straight up from 1-2 m under. Then F11 (the player drops in) and Tab for third person: orbit the camera through the
+surface. Toggle: Ctrl+F3 Features panel, Water: "Waterline" and "Water surface from below" (the row shows on/off).
+Yes/no: (1) half in, does one line follow the passing waves (no whole-screen fog flip, no straight line)? (2) is the fog
+only below that line (no haze band above it, no second fog layer below)? (3) a thin bright film along the line? (4) from
+below, a bright Snell's window overhead and the water's colour mirrored outside it?
+Reachable: app `scenes::waterline_reach_tests` `wa_waterline_camera_drives_the_waterline_in_calm_and_storm` (`--ignored`,
+needs the install): this camera over real `LAND`, the weathers' winds from the records, the drive is Waterline on 1200 of
+1200 frames, clear (Hs 0.46 m, band 0.86 m) and thunderstorm (Hs 2.27 m, band 4.01 m); the switches: `mw_environment_bevy`
+`waterline_switch_registered_and_live`, `below_switch_registered_and_live`. Not proven headless: the picture itself.
+Bad: the whole screen fogging at once, a dark or flickering rim, the line smearing or ghosting as waves pass (DLSS),
+haze painted over the underwater part.
 
 ### WA-12: Lens droplets after surfacing (W-LENS; `scene wa-waterline`)
 
-Status: planned (after W-LENS).
-Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-waterline`; A/B `--off lensdrops`.
-Do: first and third person, stay under ~2 s and come up; then a quick dip in and out; then come up half way and hold.
-Look for: droplets on the lens right after surfacing that run down in streaks and clear one by one in ~4 s (fewer after
-the quick dip), the image bent and slightly blurred through each drop, none below the waterline while half in.
+Status: awaiting owner (built 2026-11-28, `wt/buoyancy`; same launch as WA-11, can share the sitting).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-waterline` (Seyda Neen dock end, noon, clear; free camera 0.1 m
+over the sea). Toggle: Ctrl+F3 Features panel, Water: "Lens droplets" (the row shows on/off).
+Do: fly the free camera (Ctrl down) ~1.5 m under, stay ~2 s, come up (Space) ~1.5 m over and hold still; then a quick
+dip in and out; then come up only half way and hold. Again in third person (F11 + Tab, orbit through the surface).
+Yes/no: (1) after 2 s under, drops on the lens that run down in streaks and clear one by one, gone in ~4 s? (2) fewer
+drops after the quick dip, gone sooner? (3) the image bent and slightly blurred through each drop (not a flat tint)?
+(4) half in, no drops below the waterline?
+Reachable: app `scenes::waterline_reach_tests` `wa_waterline_camera_wets_the_lens_on_surfacing` (`--ignored`, needs the
+install): this camera on the real clear sea, flown 1.5 m under and back up frame by frame (64 fps, game hysteresis), the
+medium gives one dive and one surfacing cue, the lens is fully wet after 2 s under, `min_wet` 0.3 after 0.1 s, and dry
+after wet x 4 s; the switch: `mw_environment_bevy` `lens_switch_and_tunables_live`. Not proven headless: the picture.
 Bad: a uniform blur or tint, drops that pop off together, drops sliding upward or sideways, a visible grid pattern,
 drops still there after ~5 s, any hitch when they start.
 
@@ -212,3 +224,37 @@ History: 2026-11-26 FAIL on the first build: "none of that no. rivers are still 
 Causes (`.sessions/out/worldgen-9-wa16-diagnosis.md`): the swim system only moved NPC `Mover`s, the player's
 `ActionBody` never (fixed); the old camera ("Odai 2.0 reach", `x10s-b2w`) is a sea-level arm with no guide river within
 2.4 km; guide rivers lie 0.6 m above uncarved ground (bed carve: ROADMAP `[p]` "generated rivers refactor").
+
+### WA-17: Things float on the sea (buoyancy BY-6; `scene wa-seyda-noon`)
+
+Status: awaiting owner (built 2026-11-27, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-seyda-noon` (Seyda Neen coast, noon; free camera over the sea).
+Do: press V a few times toward the water: each throws a 3 kg ball (density ~410 kg/m3) that lands in the sea. Watch them
+for half a minute. Optional: grab a light item with the left mouse, throw it in with V.
+Yes/no: (1) do the balls float, riding up and down with the waves, about half under? (2) is the motion smooth, with no
+shaking, popping or sudden spins? (3) do they drift only slowly (no skating away)?
+Reachable: `mw_environment_bevy` `float_tests` (`a_thrown_ball_floats_at_its_mass`: the `throw_ball` body gets a floater
+and floats; items at their record density). Not proven headless: the real sea at this camera and the item carry path
+(need the install). A/B: dev tunables panel `buoyancy.enabled` off = they sink.
+Bad: balls sinking or sitting on top of the water, jitter on the waves, items in the sea that never moved now floating.
+Corpses (BY-7, floating death ragdolls): not asked here. Proven headless on the fixture biped (`float_tests`
+`a_corpse_dropped_in_deep_water...`), but no reachable corpse in this scene is proven: Delirium takes human deaths (its
+own physics, no floating), and a creature with a ragdoll killed by the water needs the install's records and bake.
+
+### WA-18: Swimming at the Seyda Neen docks (swimming.md SW-1..SW-12; `scene wa-seyda-swim`)
+
+Status: awaiting owner (built 2026-11-28, `wt/buoyancy`).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-seyda-swim` (noon, clear; eye just over the sea 3 m off
+`ex_de_docks_center`, facing its lowest lip, +0.42 m over the water). Press F11: the player drops in at the eye and swims.
+Do: swim about; hold Ctrl to dive, Space to rise, then let go under water; stay down past the breath bar (20 s) and
+lose some health; come up, swim to the dock and press Space + forward at the lip. Then the console:
+`player->AddItem p_swift_swim_e 1` (and `p_water_breathing_s`), drink it from the inventory (I), swim again.
+Yes/no: (1) do Ctrl / Space dive and rise, and does letting go float you back up? (2) does a teal breath bar show under
+water, and does drowning hurt once it is empty? (3) does Space + forward at the dock lip climb you out? (4) after the
+Swift Swim potion, are strokes clearly faster (and with Water Breathing, no drowning)?
+Reachable: `mw_exterior_bevy` `swim_reach_tests` `seyda_neen_docks_are_swimmable_and_climbable` (real cells, bake and
+`fSwimHeightScale`: the sea swims the player here, ~53 climb-out `Mantle`s, this camera) and `mw_effects/tests/real_install.rs`
+`swimming_potions_reach_their_magnitude_stats` (both `--ignored`, need the install); console `AddItem` reaches the
+loadout (`mw_devtools_bevy` `mwscript_lines_run_on_the_player...`), drinking runs `mw_rpg_bevy` `item_use`, the stats
+drive `breath_tests` / `swift_swim_tests`. Not proven headless: the swim clips play (graph flag only, SW-6; WA-16 saw none).
+Bad: walking on the bed, popping between swim and walk, no way back up, the bar never showing, no climb at the lip.

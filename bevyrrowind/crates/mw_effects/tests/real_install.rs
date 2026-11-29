@@ -6,16 +6,23 @@
 
 use std::collections::BTreeMap;
 
-use mw_effects::{MapNote, MwEffectGmst, MwEffects, effect_name, map_potion, map_spell};
+use mw_effects::{MapNote, MwEffectGmst, MwEffects, effect_index, effect_key, effect_name, map_potion, map_spell};
+use sf_effects::{Archetype, StatTarget};
+use sf_stats::StatKey;
 use mw_install::MorrowindInstall;
 use tes3::esp::{Alchemy, MagicEffect, ObjectFlags, Plugin, Spell, TES3Object};
 
-#[test]
-#[ignore = "real install"]
-fn every_spell_and_potion_maps() {
+/// The installed game files' MGEF, SPEL and ALCH records (last version of each ID, load order).
+struct Records {
+    mgefs: BTreeMap<i32, MagicEffect>,
+    spells: BTreeMap<String, Spell>,
+    potions: BTreeMap<String, Alchemy>,
+}
+
+fn records() -> Option<Records> {
     let Ok((install, _)) = MorrowindInstall::detect(None) else {
         eprintln!("no Morrowind install detected; skipping");
-        return;
+        return None;
     };
     let mut mgefs: BTreeMap<i32, MagicEffect> = BTreeMap::new();
     let mut spells: BTreeMap<String, Spell> = BTreeMap::new();
@@ -49,6 +56,13 @@ fn every_spell_and_potion_maps() {
             }
         }
     }
+    Some(Records { mgefs, spells, potions })
+}
+
+#[test]
+#[ignore = "real install"]
+fn every_spell_and_potion_maps() {
+    let Some(Records { mgefs, spells, potions }) = records() else { return };
     let fx = MwEffects::from_records(mgefs.values());
     let missing: Vec<&str> = fx.missing().filter_map(effect_name).collect();
     eprintln!("MGEF records: {}; indices without one: {missing:?}; bad: {:?}", mgefs.len(), fx.bad_records());
@@ -90,4 +104,30 @@ fn every_spell_and_potion_maps() {
         eprintln!("  {key:<28} {n}");
     }
     assert!(dropped.is_empty(), "dropped effects: {dropped:?}");
+}
+
+/// SW-11a (swimming.md SW-11): the install's Water Breathing and Swift Swim potions map to sources
+/// whose effects the game's effect table runs as their magnitude stats (EF-W), so a potion the owner
+/// drinks in WA-18 reaches the breath and swim systems. Prints the potion IDs (the check's console
+/// `player->additem` lines).
+#[test]
+#[ignore = "real install"]
+fn swimming_potions_reach_their_magnitude_stats() {
+    let Some(Records { mgefs, potions, .. }) = records() else { return };
+    let fx = MwEffects::from_records(mgefs.values());
+    for (name, stat) in [("WaterBreathing", "waterbreathing"), ("SwiftSwim", "swiftswim")] {
+        let key = effect_index(name).and_then(effect_key).unwrap();
+        let def = fx.table().get(&key).unwrap_or_else(|| panic!("no {name} def in the effect table"));
+        assert_eq!(def.archetype, Archetype::MagnitudeStat { stat: StatTarget::Fixed(StatKey::new(stat)) }, "{name}");
+        let carrying: Vec<(&str, f32)> = potions
+            .values()
+            .filter_map(|p| {
+                let (src, notes) = map_potion(&fx, p);
+                assert!(notes.is_empty(), "{}: {notes:?}", p.id);
+                src.effects.iter().find(|e| e.effect == key).map(|e| (p.id.as_str(), e.magnitude.0))
+            })
+            .collect();
+        eprintln!("{name}: {} potions {carrying:?}", carrying.len());
+        assert!(!carrying.is_empty(), "no installed potion carries {name}");
+    }
 }

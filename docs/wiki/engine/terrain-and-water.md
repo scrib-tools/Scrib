@@ -68,17 +68,47 @@ interiors at `WHGT`), optics by region (`optics::*`), `SEA_FETCH_M` 20 km, shore
 **Swimming (FL-5c, 2026-11-26):** `mw_environment_bevy/src/swim.rs`, `FixedUpdate` in `ControllerSystems::Drive`
 after the water's `step`: every awake `Mover` not in `Fly` (NPCs, creatures; system `swim`) and every
 `sf_action_bevy::ActionBody` not in `Fly` (the player; system `swim_bodies`, before `ActionSystems::Move`, logs
-`swim: body ... starts / stops swimming`) asks `WaterQuery::immersion` for its capsule in the active
+`swim: body ... starts / stops swimming` only on entering or leaving the water, `swim.rs` `transition`) asks `WaterQuery::immersion` for its capsule in the active
 worldspace, the pure rule `sf_water::swim::medium` decides (`swim.enter_fraction`, `swim.exit_fraction` hysteresis), and the
 system writes `MoverMode::Swim { surface }` or back to `Ground`, and `Locomotion::current` (the sample's horizontal
 velocity x `swim.current.gain`, x `swim.current.wade_gain` x submerged share when wading, capped at
 `swim.current.max_mps`; zero when dry). The mover adds the current to its displacement before the sweep, so banks stop
 the drift and the intent stays relative to the water. One rule for every body in the query: sea, pools, guide lakes
 and rivers. Morrowind's `fSwimHeightScale` (0.9) sets `swim.enter_fraction` at the `Mod` layer at start (`water.rs`
-`WaterInputs::build`); a swimmer floats at 0.75 of its height (`MoverParams::swim_depth`), above the 0.6 exit. `Fly`
-movers (pure-swimmer creature scaffold, noclip) are skipped. Not built: dive, breath, strokes, the graph's `swimming`
-parameter (ROADMAP 3.6). Guide rivers are wade-deep: their surface lies ~0.6 m above uncarved 18 m ground (no bed
+`WaterInputs::build`); a swimmer floats at 0.75 of its height (`MoverParams::swim_depth`), above the 0.6 exit; one
+below that top with no vertical intent floats up to it at `move.swim.rise_mps` (`MoverParams::swim_rise`, SW-2), never past it. Strokes move at `move.swim.speed_scale` 0.5 of the land gait (`MoverParams::swim_speed_scale`, OpenMW `fSwimRunBase`, SW-3; the rise and the current unscaled), times `1 + 0.01 x` the running Swift Swim magnitude (`mw_environment_bevy/src/swim.rs` `swift_swim`, SW-12; a magnitude stat of the game's effect table, EF-W). `Fly`
+movers (pure-swimmer creature scaffold, noclip) are skipped. The action layer senses the swim (`Sense::swim`, filled by
+`sf_action_bevy` from `MoverMode::Swim`, none while traversing): `Phase::Swimming` runs base rule `loco.swim`, never
+`air.fall` or a coyote jump; water entry ends `air.jump` (touchdown edge, no landing band); a Jump press in water
+latches for swim-state rules; Sneak held there is no sneak gait (SW-4). Steering (`sf_action` `step.rs` `swim_intent`,
+SW-5): Jump held rises and Sneak held dives at `move.swim.vertical_ratio` x the run forward speed, stick or not; once the
+feet are `move.swim.pitch_below_m` under the top, the stroke along the view follows the view pitch (flat at the top).
+A sneak set to toggle is parked while the player swims (`mw_player_bevy/src/swim_keys.rs`, SW-5b): it clears on entry,
+Ctrl dives only while held, and the toggle returns on land once the key is up. The player's animation graph gets
+`swimming` from `MoverMode::Swim` (`mw_player_bevy/src/avatar.rs` feed, SW-6), which selects its swim states.
+Jump (or Up) with forward at a quay whose lip is 0.72-1.25 capsule heights over the swimmer's feet (just under the
+waterline to ~0.9 m above it) starts `traverse.swim.climb_out` (`sf_action/src/traversal_rules.ron`, SW-10): the high
+mantle's clip warped onto the top; the water rule turns the body to `Ground` as the warp lifts it out.
+Breath (`sf_water/src/breath.rs` rule, SW-7; `mw_environment_bevy/src/breath.rs` system, SW-8): a submerged player or
+NPC body (never a creature) holds `swim.breath.hold_s`, then loses `swim.breath.damage_per_s` health every tick at 0
+(a `StatCommand` before `StatSystems::Apply`), refills over `swim.breath.refill_s` out of the water; a `Breath`
+component (`mw_game_core/src/breath.rs`, seconds left + hold) exists only while submerged or refilling, and the HUD
+(`mw_player_bevy/src/hud.rs`, SW-9) shows a `breath` bar after the vitals while it holds less than a full breath; `fHoldBreathTime`, `fSuffocationDamage`, `fSwimHeightScale` set
+the Mod layer. Water breathing is the running `WaterBreathing` magnitude on the sheet (a magnitude stat in `mw_effects`
+since EF-W). Not built: strokes (ROADMAP 3.6); the bar is teal, OpenMW's drowning colour (owner check WA-18, `scene wa-seyda-swim`). Guide rivers are wade-deep: their surface lies ~0.6 m above uncarved 18 m ground (no bed
 yet), so swimming happens in the sea, lakes and pools.
+
+**Floating (buoyancy BY-6, `mw_environment_bevy/src/float.rs`; spec `superfargoth/docs/specs/buoyancy.md`).** The
+game runs `sf_buoyancy_bevy::BuoyancyPlugin<Water>` after the water step. Every dynamic body that wakes in a worldspace
+the CPU query has water for (the exterior; interior pools are not in it) gets a `Floater`: items at the adapter's
+density from the record weight (`item_density`: weight x 0.5 kg over the body volume, weightless 400 kg/m3, never the
+0.2-60 kg simulated clamp), other bodies (dev balls `V`) at mass over volume. Items that never woke stay where they were
+placed, even under water. Corpses (BY-7, `attach_corpses`): a death ragdoll (`sf_ragdoll`, not Delirium's) gets one
+`Floater` of all its bones at `mw.buoyancy.corpse_density` (970 kg/m3: torso at the surface), gone with the ragdoll.
+Switch `buoyancy.enabled`. A floating body going into the water writes one `sf_buoyancy_bevy::EnteredWater` (surface
+point, downward speed, real mass; BY-8) for splash sound and VFX, none while it bobs; nothing reads it yet.
+Cost (BY-9, release): 0.10 ms per tick at the full 256-pontoon budget (32 crates on a 12 m/s ocean), 136 us to
+build a cooked hull's pontoons at attach.
 
 ## Bevy features used
 
@@ -119,7 +149,7 @@ direction): the occlusion term is the one that saves in streets and valleys; the
 
 Terrain layer arrays are RGBA8 at 256² (`mw_bake/src/world.rs` `LAYER_ARRAY_SIZE`): BC7/BC5 and size per preset are T6;
 layer height for the height blend comes from the albedo's alpha only (a pack's `_nh` height isn't used). Far shadow map upload cost was a walk stutter source (see [perf ledger](../../ledger/perf.md); water history in the
-[water ledger](../../ledger/water.md)). Underwater: U1 camera medium built (`sf_water::medium`, `WaterMedium` per `WaterCamera`, cues; interior pools are not in the CPU query, so interiors read Above); the post, waterline and caustics are U3-U5. Rivers, the rest of underwater and
+[water ledger](../../ledger/water.md)). Underwater: U1 camera medium built (`sf_water::medium`, `WaterMedium` per `WaterCamera`, cues; interior pools are not in the CPU query, so interiors read Above); the U3 post fogs a camera fully under; U4a (`sf_water_bevy` `render.rs` `underwater_pass`) fogs a split camera below the waterline only: an R16Float grid of the near plane's height over the drawn waves (`water_waterline.wesl`, ocean) or a flat line (other bodies), a 1 px ramp; live switch `water.waterline` (part `waterline`). U4b: on a split view the fog stops where the ray leaves through the local surface plane, and a single-sample split view replaces the target (`post_process_write`, `underwater_replace`) fogging below-line pixels from the opaque snapshot (no air fog on a water path); MSAA, deep Under and camera sub-viewports keep the blend. U4c: a bright film `water.waterline.meniscus_px` (3 px) each side of the line (the light at the surface, tinted toward the albedo) on both paths; on the replace path, High/Ultra water only (`WaterQuality::waterline_refraction`), the 8 px strip above the line reads the live colour pulled away from it (magnified). U4d: the post follows `WaterMedium::drive`, not the CPU state: off only while the whole near plane is more than `band = crest_hs x Hs + shore amplitude + margin_m` above the CPU surface, deep (sky occluded) only that far below, else the waterline (Hs from the uploaded `h0` layers, `WaterWaveHeight`; other bodies: the margin). U2: a back face over an eye under it is the surface from below: Snell's window (`sf_water::underwater::snell`, n 1.333, exact Fresnel, TIR past 48.6°) shows the snapshot refracted where something is behind the surface, else the environment probe along the refracted ray, mixed by R with the medium's colour at infinity (the post's light, `WaterBelow`); foam stays, no SSPR; live switch `water.below` (part `waterbelow`). W-LENS: after surfacing the lens is wet (`sf_water::lens`, as long under as `full_after_s` = fully, a dip = `min_wet`, dries over `duration_s` 4 s; `WaterLens` per camera) and `water_lens.wesl` draws procedural drops (beads, running drops with bead trails, refracting + blurred) after TAA/DLSS, before bloom, masked above the line on a split view; nothing extracted while dry; live switch `water.lens` (part `lensdrops`). Caustics (U5b1): `sf_water_bevy` `caustics.rs` rasters the finest cascade's refracted grid once per frame after the FFT (Wallace area ratio, `water_caustics.wesl`) into the array image `WaterImages::caustics` (High/Ultra 4 planes x 256², Medium 2 x 128², Low a 1x1x1 stand-in of 1; key light above the horizon only); U5c: the water draw multiplies the refracted bed seen from above by `max(0, 1 + k(c - 1))` (`caustics_at` in `water_common.wesl`, k = strength x s_dir x look caustics x chop x CSM x cloud cookie x depth and view fades; slots `WaterCausticsSlots`); from below not yet (U5d); the host binds its tunables live (`bind_caustics`), live switch `water.caustics` (part `caustics`). Rivers, the rest of underwater and
 wading are specced (`water.md`); check the code before assuming they are wired. SSPR only mirrors what is on screen
 and opaque (no translucents, nothing off screen: the environment map fills in; the dynamic probe is specced, not built).
 

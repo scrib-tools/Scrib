@@ -4,7 +4,9 @@
 
 use glam::Vec3;
 
-use crate::underwater::{sun_term, underwater_colour, UnderwaterLight, UnderwaterOptics, MIN_EXTINCTION};
+use crate::underwater::{
+    below_source, fog_distance, sun_term, underwater_colour, BelowSource, UnderwaterLight, UnderwaterOptics, MIN_EXTINCTION,
+};
 use crate::WaterOptics;
 
 /// Clear sea water (the optics record's default: red absorbed first) with `Kd` = its extinction.
@@ -100,4 +102,88 @@ fn the_sun_lights_from_above_the_horizon_only() {
     assert_eq!(sun_term(e, Vec3::new(0.0, -1.0, 0.0)), Vec3::ZERO);
     let low = sun_term(e, Vec3::new(0.8, 0.6, 0.0));
     assert_eq!(low, e * (0.6 / std::f32::consts::PI));
+}
+
+// U4b (water-underwater.md "U4b: no double fog, plane exit distance"): the fog stops at the plane exit.
+
+/// An eye 1 m under a surface at y = 0: the grid's `s` is −1, `h` is 0.
+const P0: Vec3 = Vec3::new(3.0, -1.0, -2.0);
+const S: f32 = -1.0;
+const H: f32 = 0.0;
+
+#[test]
+fn an_upward_ray_from_a_metre_below_exits_at_one_over_its_rise() {
+    let dir = Vec3::new(0.6, 0.8, 0.0);
+    assert_eq!(fog_distance(50.0, S, H, P0, dir), 1.0 / 0.8);
+    // Straight up: exactly one metre.
+    assert_eq!(fog_distance(50.0, S, H, P0, Vec3::Y), 1.0);
+    // Something hit before the surface: its own distance.
+    assert_eq!(fog_distance(0.5, S, H, P0, dir), 0.5);
+}
+
+#[test]
+fn a_downward_ray_fogs_to_the_scene() {
+    let dir = Vec3::new(0.0, -0.6, 0.8);
+    assert_eq!(fog_distance(7.5, S, H, P0, dir), 7.5);
+    // Level ray: never reaches the plane.
+    assert_eq!(fog_distance(7.5, S, H, P0, Vec3::X), 7.5);
+}
+
+#[test]
+fn sky_looking_up_exits_and_sky_looking_down_is_the_medium() {
+    let up = Vec3::new(0.0, 0.5, 0.75_f32.sqrt());
+    assert_eq!(fog_distance(f32::INFINITY, S, H, P0, up), 2.0);
+    let down = Vec3::new(0.0, -0.5, 0.75_f32.sqrt());
+    assert_eq!(fog_distance(f32::INFINITY, S, H, P0, down), f32::INFINITY);
+    // Infinite distance = the medium's own colour, no NaN.
+    let c = underwater_colour(SCENE, f32::INFINITY, 1.0, &clear(), LIGHT);
+    assert!(c.is_finite());
+}
+
+#[test]
+fn an_eye_above_the_line_has_no_exit() {
+    // s > 0: the pixel's near-plane point is in the air; the composite already fogs it.
+    assert_eq!(fog_distance(9.0, 0.2, 0.0, Vec3::new(0.0, 0.2, 0.0), Vec3::Y), 9.0);
+}
+
+#[test]
+fn equal_depths_fog_the_snapshot_water_in_front_fogs_live() {
+    // Reverse-Z: nearer is larger.
+    assert_eq!(below_source(0.25, Some(0.25)), BelowSource::Snapshot);
+    assert_eq!(below_source(0.0, Some(0.0)), BelowSource::Snapshot); // sky in both
+    assert_eq!(below_source(0.4, Some(0.25)), BelowSource::Live); // the surface seen from below
+    assert_eq!(below_source(0.25, None), BelowSource::Live); // snapshot gate off
+}
+
+/// U2: the surface from below. Normal incidence reflects ((n-1)/(n+1))² and transmits straight up;
+/// 48.5° still leaves the water, 48.7° is totally reflected; `R` rises continuously to 1 at the
+/// critical angle.
+#[test]
+fn snell_window_and_total_internal_reflection() {
+    use crate::underwater::{snell, WATER_IOR};
+    let normal = snell(1.0);
+    let r0 = ((WATER_IOR - 1.0) / (WATER_IOR + 1.0)).powi(2);
+    assert!((normal.r - r0).abs() < 1e-6, "R(0) = {}", normal.r);
+    assert!((normal.r - 0.0204).abs() < 5e-5, "R(0) = 0.0204, got {}", normal.r);
+    assert!((normal.cos_t - 1.0).abs() < 1e-6, "transmitted straight up");
+    let at = |deg: f32| snell(deg.to_radians().cos());
+    let inside = at(48.5);
+    assert!(inside.r < 1.0 && inside.cos_t > 0.0, "48.5 deg transmits: {inside:?}");
+    assert_eq!(at(48.7), crate::underwater::Snell { r: 1.0, cos_t: 0.0 }, "48.7 deg is TIR");
+    assert_eq!(at(80.0).r, 1.0);
+    let critical = (1.0 / WATER_IOR).asin().to_degrees();
+    assert!((critical - 48.6).abs() < 0.05, "critical angle {critical}");
+    // Rising, and continuous up to the critical angle (R -> 1 as cos_t -> 0).
+    let mut last = 0.0;
+    let mut deg = 0.0;
+    while deg < critical {
+        let r = at(deg).r;
+        assert!(r >= last - 1e-6, "R falls at {deg} deg: {r} < {last}");
+        last = r;
+        deg += 0.01;
+    }
+    let edge = snell((critical - 1e-4).to_radians().cos());
+    assert!(edge.r > 0.95, "R just inside the critical angle {}", edge.r);
+    // Out-of-range cosines are clamped, never NaN.
+    assert!(snell(1.5).r.is_finite() && snell(-0.5).r == 1.0);
 }

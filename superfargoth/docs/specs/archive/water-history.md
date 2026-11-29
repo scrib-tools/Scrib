@@ -275,3 +275,39 @@ evolves with them), `H0::gpu_texels`; test `waves_repeat_after_the_repeat_period
 - Open (handoff): DLSS velocity check and WA-8 flight; a GPU counter for discarded sea-under-land fragments; the `water_bodies` example (lake + shore
   on the island). W4 (SSPR) plugs in where `apply_pbr_lighting` supplies the environment reflection; the dominant plane
   is `WaterFrame.level` or a `WaterSurface.level`.
+
+## Buoyancy sketch (water.md, superseded 2026-11-27 by buoyancy.md, BY-S)
+
+Replaced by `../buoyancy.md`: pontoons now come from the collider at attach (no `water.pontoons` bake), the force
+path is a side-effect-free impulse module (no `add_force_at`), the system is a new `sf_buoyancy_bevy` crate.
+
+**Model** (UE Buoyancy component, Crest floating objects): each floating body carries **pontoons**,
+spheres with a local centre and radius whose volumes sum to the body's volume. Per physics step
+(60 Hz, the same fixed step):
+- per pontoon: water sample at its centre (query, batched with `sample_many`), submerged fraction of the
+  sphere from the closed-form spherical cap, buoyant force `ρ_w·g·V_sub` along +Y (optionally tilted to
+  the surface normal for surfing on waves), drag `−c_lin·v_rel − c_quad·|v_rel|·v_rel` with
+  `v_rel = v_point − water velocity` (so flow carries things), added torque damping when submerged;
+- forces applied at the pontoon centres; the body's mass and centre of mass come from `body.cook`.
+- **Density** = `body.cook` mass / volume (adapter mass rules, physics-adapter.md). Below water
+  density bodies float, above sink with water drag and rest on the bed. Wood floats, iron sinks.
+- Accurate option for hero bodies (boats): Kerner's per-triangle hull clipping over `body.cook`'s hull
+  (hydrostatic pressure per submerged triangle + pressure drag), 0.02-0.05 ms per boat. Pontoons are
+  the default; the hull method is a per-body flag.
+
+**Pontoons bake** (`water.pontoons` over `body.cook`, feature `bake` in `sf_water`): voxelize the
+body's shape parts at `extent/12`, k-means into 1-8 clusters by size (1 for small items, 4-8 for
+boats), each sphere's radius from its cluster's volume. Stored as a separate product next to
+`body.cook` so physics doesn't depend on water.
+
+**`sf_physics` change**: `PhysicsWorld::add_force_at(id, force, point)` accumulated until the next
+`step` (rapier `add_force_at_point` with reset), and a `Floating` flag on `BodyDesc` that keeps the body
+awake while the sea state at it exceeds 1 cm amplitude (calm water lets it sleep like any body).
+`sf_water_bevy` (feature `physics`) runs the floaters system in `FixedUpdate` before the physics step.
+
+**Budget and range**: floaters simulate within the physics active ring (R0); at most 32 awake floaters
+(pontoons ≤ 8 each) ≤ 0.1 ms CPU; past the budget the farthest freeze (as physics.md's sleep rules).
+Floaters crossing an origin rebase need nothing special (`WorldPos` queries; physics rebases).
+
+**Characters**: not pontoon bodies. The kinematic mover's `Swim { surface }` (locomotion.md) takes
+the surface from the query; wading speed scales by immersion (adapter curve).

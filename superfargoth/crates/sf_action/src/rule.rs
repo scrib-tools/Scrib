@@ -197,7 +197,8 @@ pub enum Mode {
 }
 
 /// Body-state predicates. `Landed` is the touchdown tick (also `Grounded`); `Coyote` is the
-/// grace window after walking off an edge.
+/// grace window after walking off an edge. `Swimming` is true while the shell senses the body in
+/// water ([`crate::Sense::swim`]); `Coyote`, `AirRising` and `AirFalling` are false then.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Phase {
     Grounded,
@@ -205,6 +206,7 @@ pub enum Phase {
     AirRising,
     AirFalling,
     Landed,
+    Swimming,
 }
 
 /// Entry predicates: fixed vocabulary, all must pass (empty lists pass).

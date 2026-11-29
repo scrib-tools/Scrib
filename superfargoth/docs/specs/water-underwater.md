@@ -1,11 +1,16 @@
-# Underwater: camera medium, waterline, surface from below, lens droplets (M6 U-slices)
+# Underwater: camera medium, waterline, surface from below, lens droplets, caustics, shafts (M6 U-slices)
 
 Status: U1 camera medium and U3 post (fully submerged) built (commit `86f4d9fb`); U4a-d, U2, W-LENS specced
-2026-11-26 (this file); U5 caustics, U6 shafts planned. Parent spec: [water.md](water.md) (optics, water pass, budgets).
+2026-11-26, built 2026-11-28; U5 caustics specced 2026-11-28 (research `superfargoth/docs/research/underwater-caustics-2026-11-28.md`);
+U6 shafts specced 2026-11-28 (research `superfargoth/docs/research/underwater-shafts-2026-11-28.md`). Parent spec: [water.md](water.md) (optics, water pass, budgets). As-built history:
+[water-underwater-as-built-archive.md](water-underwater-as-built-archive.md).
+Caustics (U5) and shafts (U6) live in [water-caustics.md](water-caustics.md) and [water-shafts.md](water-shafts.md)
+(split 2026-11-28, DOC-U56), each with its tunables, performance rows and owner check.
 Research: `superfargoth/docs/research/water-line-2026-11-26.md` (waterline cause, Crest read, slices; owner answers §8).
 Ledger: `docs/ledger/water.md` (U1, WA-10 diag, WATERLINE-RESEARCH lines). Wiki: `docs/wiki/engine/terrain-and-water.md`.
-Crates: `sf_water` (Bevy-free: `medium`, `underwater`, new `waterline`, `lens`), `sf_water_bevy` (`medium.rs`,
-`render.rs`, shaders `water_underwater`, `water_common`, `water_material`, new `water_lens`); game: tunable bindings only.
+Crates: `sf_water` (Bevy-free: `medium`, `underwater`, `waterline`, `lens`, new `caustics`, `shafts`), `sf_water_bevy` (`medium.rs`,
+`render.rs`, `lens.rs`, new `caustics.rs`, `shafts.rs`; shaders `water_underwater`, `water_common`, `water_material`, `water_lens`, new
+`water_caustics`, `water_shafts`); game: tunable bindings only.
 
 <!-- agent-summary -->
 > **Agent summary (2026-11-26).** The camera medium is per view (U1); the post fogs a fully submerged view (U3). The
@@ -13,6 +18,10 @@ Crates: `sf_water` (Bevy-free: `medium`, `underwater`, new `waterline`, `lens`),
 > min(scene, surface exit) from unfogged colour (U4b), a bright thin meniscus film with refraction above the line (U4c),
 > the post's band driven by the sea's wave height (U4d), the surface seen from below with Snell's window and TIR (U2),
 > lens droplets for ~4 s after the camera surfaces (W-LENS). Same rule in first and third person (the camera's near plane).
+> Caustics (U5, 2026-11-28): the sun refracted through the live finest cascade onto a few depth planes each frame (area
+> ratio, no bake), multiplied onto receivers in the water material (from above) and the underwater post (from below).
+> Shafts (U6, High+): a water-owned froxel volume under the surface (sun × CSM × the same caustic planes, HG phase),
+> read by the post in place of its flat sun term.
 > Read next: "Canonical technique", then your slice's section, "Tunables", "Performance".
 <!-- /agent-summary -->
 
@@ -29,22 +38,20 @@ switchable; same effect in first and third person (one near-plane rule).
 - **Camera medium** per frame: the query at the near plane's four corners and centre. All below →
   underwater; mixed → split; all above → above. Hysteresis 1 cm.
 - **Medium**: the body's optics. Below the surface, in-scatter and transmittance follow the same
-  formula as depth colour, with light attenuated by depth below the surface. **Froxel water medium**
-  (High+): froxels below the water-level clipmap's surface get the water's extinction and albedo,
-  lit through the surface (sun × transmittance to the surface × cascade-normal shafts), so light shafts
-  under the waves come from the froxels like god rays above. **Low/Medium**: an analytic full-screen
+  formula as depth colour, with light attenuated by depth below the surface. **Shafts** (High+, replaced
+  2026-11-28 by "U6: froxel shafts"): was froxels below a water-level clipmap's surface (no clipmap exists) with
+  cascade-normal shafts in the atmosphere's volume; now a water-owned froxel volume under the camera body's drawn
+  surface, the sun × CSM × U5's caustic ratio, read by the post. **Low/Medium**: an analytic full-screen
   pass (homogeneous medium, distance from the depth buffer).
 - **Surface from below**: the water material's back face: total internal reflection outside Snell's
   window (reflect the underwater colour/fog), refraction of the sky and scene inside it.
 - **Waterline split**: in the underwater post, a per-pixel test of the near-plane point against the
   displaced surface (cascades sampled at that XZ) picks above/below, with a thin meniscus band (Crest's
   approach). No hard horizontal cut when waves cross the lens.
-- **Caustics**: a tiling animated caustics atlas made by the `water.caustics` bake step (light refracted
-  through a tiling wave normal field onto a plane, photon splatting; Guardado 2004), 32 frames, 256².
-  The surface hook (terrain, `WorldMaterial`, characters) adds it on receivers below the water-level
-  clipmap's surface, projected along the refracted sun, faded by depth (0.3-12 m), × sun visibility
-  (CSM + cloud shadow). Because it runs in the opaque pass, the refracted view from above and the view
-  from below both show it.
+- **Caustics** (replaced 2026-11-28 by "U5: caustics" below; research `underwater-caustics-2026-11-28.md`): was a
+  baked 32 × 256² atlas ("photon splatting; Guardado 2004", a wrong attribution: Guardado ray-traces in real time)
+  added by the surface hook with × CSM × cloud shadow. Now: real-time area ratio from the live finest cascade, no
+  bake step, applied in the water material and the underwater post, × CSM × the sun's direct share.
 - **Exposure and cues**: no special exposure; the cue list gets `underwater` (the audio system applies a
   low-pass), `surface_break` on crossings.
 - **Plan (2026-11-17, owner go; research `superfargoth/docs/research/underwater-2026-11-17.md`):** Crest's design in our
@@ -53,12 +60,14 @@ switchable; same effect in first and third person (one near-plane rule).
   MIT, are references only). Changes to the design above: (a) sky, aerial perspective and the `sf_atmos` composite run after
   the water by depth, so they are **gated off** pixels whose ray starts underwater (a uniform when fully under, the waterline
   mask when split), or the view is fogged twice; (b) the back face samples the sky itself (the sky pass skips water depth);
-  (c) **caustics are applied from depth** in the snapshot copy and the underwater post, not by a hook in every material;
-  (d) froxel shafts are an additive in-scatter gain on the atmosphere froxel volume (spectral extinction stays analytic).
+  (c) **caustics are applied from depth** in the snapshot copy and the underwater post, not by a hook in every material
+  (U5 revision: the water material, not the snapshot copy, which knows no water level);
+  (d) froxel shafts are an additive in-scatter gain on the atmosphere froxel volume (spectral extinction stays analytic)
+  (U6 revision: an own spectral volume in `sf_water_bevy`; the atmosphere's crate is untouched but for the optional U6d).
   Medium colour = the body's own region optics (`WaterLook`), so the swamp is murky and the open sea clear, no extra preset.
   The meniscus line is wanted (owner: "a midline"). Slices, one deliverable each: U1 camera medium (CPU, cues), U2 surface
   from below (Snell + TIR, `--off waterbelow`), U3 underwater post fully submerged (`--off underwater`), U4 waterline mask +
-  meniscus (`water.waterline`), U5 caustics bake + apply (`--off caustics`), U6 froxel shafts High+ (`--off watershafts`).
+  meniscus (`water.waterline`), U5 caustics raster + apply, no bake (`--off caustics`), U6 froxel shafts High+ (`--off watershafts`).
   Deferred: lens droplets, bubbles/snow particles, fog on translucents underwater, swim physics.
 - **Reference for the look (owner 2026-11-15):** [Abyssal Garden](https://github.com/Noniv/abyssal-garden)
   (MIT, one WebGPU HTML file, all procedural): shafts through a moving surface, caustics on the floor, kelp swaying
@@ -158,6 +167,7 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   a camera pitched 30° and rolled 20° over flat water (rows above/below the analytic line); a sine wave across the lens
   (sign changes where `sin` crosses); all above, all below; grid edges at NDC ±1. Shader test: the post and
   `water_material.wesl` both call `surface_at`, the grid layout matches its Rust side; medium test: `post_on` in `Split`.
+- **As built:** [water-underwater-as-built-archive.md](water-underwater-as-built-archive.md) "U4a: waterline in the post (`Split` draws)"; current truth in the wiki.
 
 ## U4b: no double fog, plane exit distance
 
@@ -175,6 +185,7 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
 - **Test.** `sf_water::underwater::fog_distance(scene_d, s, h, P0, dir)` and `below_source(live_depth, snap_depth)`,
   exact: upward ray from 1 m below, plane exit at 1/dir.y m; downward ray → scene distance; sky (∞) looking up → exit;
   sky looking down → ∞ (medium colour); equal depths → snapshot, water nearer → live.
+- **As built:** [water-underwater-as-built-archive.md](water-underwater-as-built-archive.md) "U4b: no double fog, plane exit distance"; current truth in the wiki.
 
 ## U4c: meniscus band
 
@@ -187,6 +198,7 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   Low/Medium (`sg.water`) to stay in budget.
 - **Test.** `sf_water::waterline::meniscus_weight(d_px, w, strength)` and `refract_offset(d_px, band, px)`, exact at
   `d_px` = 0, ±w/2, ±w, beyond; offset 0 below the line and at `band`, `px` at 0+.
+- **As built:** [water-underwater-as-built-archive.md](water-underwater-as-built-archive.md) "U4c: meniscus band"; current truth in the wiki.
 
 ## U4d: CPU/GPU agreement, band from the wave height
 
@@ -200,6 +212,7 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   low-pass, optics, `surface_break`); the GPU test is the truth for the picture.
 - **Test.** `drive` exact for the three cases and both band edges; `Hs` of a single-mode synthetic spectrum = 4·√m0;
   band of a flat body = margin.
+- **As built:** [water-underwater-as-built-archive.md](water-underwater-as-built-archive.md) "U4d: CPU/GPU agreement, band from the wave height"; current truth in the wiki.
 
 ## U2: surface seen from below (Snell window, TIR)
 
@@ -215,6 +228,7 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
 - Switch `water.below` (`--off waterbelow`; off = today's flipped-normal front shading).
 - **Test.** `sf_water::underwater::snell(cos_i)` exact: normal incidence `R` = ((1.333-1)/(2.333))² = 0.0204, transmitted
   straight up; 48.5° transmits, 48.7° TIR (`R` = 1); `R` continuous and rising to 1 at the critical angle.
+- **As built:** [water-underwater-as-built-archive.md](water-underwater-as-built-archive.md) "U2: surface seen from below (Snell window, TIR)"; current truth in the wiki.
 
 ## W-LENS: lens droplets after surfacing
 
@@ -235,6 +249,17 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   until then the feature switch and console.
 - **Test.** `LensWetness` exact: 2 s under then out → 1.0; 0.1 s dip → `min_wet`; linear to 0 at `duration_s`; going
   under clears; switch off → never wet.
+- **As built:** [water-underwater-as-built-archive.md](water-underwater-as-built-archive.md) "W-LENS: lens droplets after surfacing"; current truth in the wiki.
+
+## U5: caustics
+
+Moved to [water-caustics.md](water-caustics.md) (2026-11-28, DOC-U56): lookup, apply, tests, build rows U5a-d, its
+tunables and performance rows, owner check WA-19.
+
+## U6: froxel shafts
+
+Moved to [water-shafts.md](water-shafts.md) (2026-11-28, DOC-U56): inject, integrate, post apply, tests, build rows
+U6a-d, its tunables and performance rows, owner check WA-20.
 
 ## Tunables
 
@@ -264,9 +289,13 @@ The three switches are also live feature-switch rows (ROADMAP 1.28 registry) and
 | `water.lens.blur` | ratio | 0-0.005 | 0.0015 | Guess (screen heights) | W-LENS |
 | `water.lens.trail_speed` | ratio | 0-2 | 0.35 | Guess (screen heights per s) | W-LENS |
 
+Caustics (`water.caustics*`, U5) and shafts (`water.shafts*`, U6) rows: [water-caustics.md](water-caustics.md#tunables),
+[water-shafts.md](water-shafts.md#tunables).
+
 Look values stay `Dev` (no own options row: tunables.md open question 1, groups only); `refract_px` is an `sg.water`
 member (0 on Extremely Low to Medium); `water.lens` is `Player` and gets a graphics-page row "Lens droplets" once per-feature rows
-are allowed. Constants (maths): n = 1.333, ε guards, the 1 px edge ramp.
+are allowed; `water.caustics` likewise ("Caustics"), `water.caustics.planes` is an `sg.water` member; `water.shafts`
+likewise ("Underwater light shafts"), `water.shafts.slices` an `sg.water` member (the 160×90 tiles are a layout, `const`). Constants (maths): n = 1.333, ε guards, the 1 px edge ramp.
 
 ## Performance
 
@@ -284,6 +313,12 @@ unbuilt U6's +0.1).
 | U2 back face | surface seen from below | ≤ +0.03 net (replaces SSPR, probe and glitter work) | inside the water draw row |
 | W-LENS | ≤ 4 s after an exit, output 3.7 MP | 0.15-0.25 | transient; 0 dry; no steady row |
 
+U5 and U6 rows: [water-caustics.md](water-caustics.md#performance), [water-shafts.md](water-shafts.md#performance).
+
+U5 estimates are the research's (`underwater-caustics-2026-11-28.md` "Budget"); the first cut if the raster overruns is
+2 planes on High. U6 estimates: `underwater-shafts-2026-11-28.md` §6 (Guess from our own froxel measurement); over budget
+without U6d, the first cut is 32 slices on High.
+
 Waterline-mode total: Low ≈ 0.11 (MSAA: blend path), Medium ≈ 0.12, High/Ultra ≈ 0.13 ms, against 0.1 / 0.1 / 0.2 /
 0.25: Low and Medium run 0.01-0.02 ms over their row only for the seconds the lens straddles the surface (accepted:
 under the 0.5 ms noise floor, nothing steady). Steady states are unchanged: Above (Off) pays nothing, deep Under pays U3.
@@ -296,12 +331,29 @@ One Bevy-free exact test per slice (in its section) plus the naga shader tests p
 ## Verification (owner visual checks)
 
 - **WA-11** waterline (after U4a-c, U4d, U2): `scene wa-waterline`, calm and `--weather thunderstorm`, first and third
-  person, A/B `--off waterline`, `--off waterbelow`.
+  person, A/B `--off waterline`, `--off waterbelow`. As built (2026-11-28): live toggle on the Features panel (Ctrl+F3,
+  Water); reachable per the app's ignored `scenes::waterline_reach_tests` (the scene camera on real `LAND`, drive
+  Waterline on every frame of 120 s of CPU-twin waves, clear Hs 0.46 m and storm Hs 2.27 m). Awaiting owner.
 - **WA-12** lens droplets (after W-LENS): same scene, surfacing after 2 s and after a short dip, A/B `--off lensdrops`.
+  As built (2026-11-28): live toggle on the Features panel (Ctrl+F3, Water, "Lens droplets"); reachable per the app's
+  ignored `scenes::waterline_reach_tests` `wa_waterline_camera_wets_the_lens_on_surfacing` (the scene camera flown 1.5 m
+  under and back up over the real clear sea at 64 fps: one dive and one surfacing cue, wet 1.0 after 2 s, `min_wet`
+  after 0.1 s, dry after wet x `duration_s`). Awaiting owner.
+- **WA-19** caustics and **WA-20** shafts: [water-caustics.md](water-caustics.md#verification-owner-visual-checks),
+  [water-shafts.md](water-shafts.md#verification-owner-visual-checks).
 - Entries: `bevyrrowind/docs/visual-checks/terrain-water.md`. DLSS may smear a fast-moving line (research §7 note);
   if WA-11 shows it, a follow-up slice moves the meniscus after the upscale.
 
 ## Later
 
-Interior pools in the CPU query (interiors leave `Above`), U5 caustics, U6 froxel shafts, bubbles and particles, fog on
-translucents underwater, swim physics (3.6).
+Interior pools in the CPU query (interiors leave `Above`), bubbles and particles, fog on translucents underwater (U6d
+gives them the stand-in, no water fog yet), swim physics (3.6). Shafts follow-ups: point lights and torches in the
+shaft volume, Medium screen-space rays toward the refracted sun (Mitchell, GPU Gems 3 ch. 13; `sf_atmos_bevy/src/shafts.rs`
+does it in air), shafts from a second water body in view; refracted shadow lookup (CSM at the surface entry point
+`p + t0 · z / t0.y` (t0.y < 0: back up the refracted ray), once the floor's own shadow moves too; U6-V); the beam's slant path `exp(−σ_t z / |t0.y|)` instead
+of U3's `Kd` (1 to 1.5 × the path; with U3). **U3 gap (U6-V, pre-existing):** under the raster atmosphere a directional
+light's illuminance is before the atmosphere's transmittance (`sf_sky_bevy/src/lib.rs:740-744`; the PBR applies it per
+pixel), and `UnderwaterUniform::sun` sums it as is, so the underwater sun term (and the shafts' `e_key`) is too bright at
+a low sun; fix in U3's uniform (a transmittance at the surface from the host), not here. Caustics follow-ups: reflected caustics on hulls and piers above the
+water (Crest has none), a slight RGB split (dispersion, Abyssal Garden's three taps) if WA-19 asks for it, caustics on
+translucents and particles.

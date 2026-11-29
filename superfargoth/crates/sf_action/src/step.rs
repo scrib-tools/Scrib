@@ -64,6 +64,16 @@ pub struct Sense {
     /// it only while this user holds the claim (the step checks no claims). [`WarpTarget::Slot`]
     /// enters it, [`Owner::Seated`] holds it while it stays sensed.
     pub seat: Option<SeatSense>,
+    /// The body swims ([`Phase::Swimming`]): the shell fills it from the mover's swim mode, never
+    /// while a traversal warp owns the body.
+    pub swim: Option<SwimSense>,
+}
+
+/// A swimming body, as the shell senses it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SwimSense {
+    /// Metres the feet are under the swim top (the highest a swimmer's feet float), >= 0.
+    pub below_top: f32,
 }
 
 /// A claimed interaction slot (a seat, a bench end, a workstation), as the interaction shell
@@ -270,6 +280,7 @@ struct Facts {
     grounded: bool,
     coyote: bool,
     landed: bool,
+    swimming: bool,
     vspeed: f32,
     speed: f32,
     forward: bool,
@@ -289,9 +300,10 @@ impl Facts {
         match p {
             Phase::Grounded => self.grounded,
             Phase::Coyote => self.coyote,
-            Phase::AirRising => !self.grounded && self.vspeed > 0.0,
-            Phase::AirFalling => !self.grounded && self.vspeed <= 0.0,
+            Phase::AirRising => !self.grounded && !self.swimming && self.vspeed > 0.0,
+            Phase::AirFalling => !self.grounded && !self.swimming && self.vspeed <= 0.0,
             Phase::Landed => self.landed,
+            Phase::Swimming => self.swimming,
         }
     }
 
@@ -374,7 +386,8 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     out.reset(tick);
     let event = |target, kind| ActionEvent { tick, source: ctx.source, target, kind };
 
-    let (landed, impact, coyote) = body_edges(state, sense, p, tick);
+    let (landed, impact, coyote, entered_water) = body_edges(state, sense, p, tick);
+    let swimming = sense.swim.is_some();
     out.events.extend(landed.then(|| event(None, EventKind::Land)));
     // A claimed slot sensed new this tick is an offer (`IN2b1`), answered this tick.
     let sensed = sense.seat.map(|s| (s.target, s.slot));
@@ -383,7 +396,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
 
     // 1. Command: modes.
     let stick_active = cmd.stick.length() > p.deadzone;
-    update_mode(&mut state.mode.mode, cmd, stick_active, sense.refused);
+    update_mode(&mut state.mode.mode, cmd, stick_active, sense.refused, swimming);
 
     // 2. Clock.
     state.clock.advance();
@@ -406,7 +419,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     let g = if seated { Gates { accept: ClassSet::EMPTY, ..g } } else { g };
     let pressed = if seated { ClassSet::EMPTY } else { cmd.buttons.pressed.intersection(ClassSet::LATCHABLE) };
     for c in pressed.iter() {
-        if c == ActionClass::Jump && !sense.grounded && !coyote {
+        if c == ActionClass::Jump && !sense.grounded && !coyote && !swimming {
             state.timers.jump_pressed = Some(tick);
         } else if g.accept.contains(c) {
             state.buffer.latched.insert(c);
@@ -425,6 +438,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
         grounded: sense.grounded,
         coyote,
         landed,
+        swimming,
         vspeed: impact,
         speed: sense.planar_speed,
         forward: stick_active && stick.normalize_or_zero().dot(facing) >= FORWARD_COS,
@@ -457,7 +471,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
                 let fresh = started.contains(&i);
                 let exit = r.exits.iter().find(|(on, _)| match on {
                     ExitOn::End => g.ended,
-                    ExitOn::Touchdown => landed && !fresh,
+                    ExitOn::Touchdown => (landed || entered_water) && !fresh,
                     ExitOn::Airborne => !sense.grounded && !fresh,
                     ExitOn::Stand => stand && !fresh,
                     ExitOn::Arrived => approach.is_some_and(|a| a.arrived(i)) && !fresh,
@@ -540,11 +554,13 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
 
     // 9. Move (Sim owner): the mover's intent, slowed with the clock under hit-stop. Locked on,
     // the body faces the target, standing still too.
+    // Swimming, the swim keys steer with no stick too (swimming.md SW-5).
     let lock = lock_facing(sense, facts.mode);
-    out.intent = match (stick_active, cur.is_none_or(|i| steers(rules.at(i)))) {
-        (true, true) => intent(p, facts.mode, stick, sense.yaw, lock),
-        (false, true) => rest(facts.mode, lock),
-        (_, false) => rest(facts.mode, None),
+    out.intent = match (sense.swim, stick_active, cur.is_none_or(|i| steers(rules.at(i)))) {
+        (Some(swim), _, true) => swim_intent(p, facts.mode, stick_active.then_some(stick), cmd, swim.below_top, sense.yaw, lock),
+        (None, true, true) => intent(p, facts.mode, stick, sense.yaw, lock),
+        (None, false, true) => rest(facts.mode, lock),
+        (_, _, false) => rest(facts.mode, None),
     };
     if let Some(walk) = approach::intent(ctx, state, cur, sense, facts.mode) {
         out.intent = walk;
@@ -904,11 +920,11 @@ fn write_output(ctx: &StepCtx<'_>, state: &ActionState, cur: Option<usize>, fact
 
 /// Sprint held with the stick is free-run and overrides sneak, unless the gate refuses Sprint
 /// (combat: winded); Sneak held is sneak (a toggle preference is the input layer's:
-/// [`ActionClass::Sneak`]).
-fn update_mode(mode: &mut Mode, cmd: &Command, stick_active: bool, refused: ClassSet) {
+/// [`ActionClass::Sneak`]). A swimmer never sneaks: Sneak held is its dive key (swimming.md).
+fn update_mode(mode: &mut Mode, cmd: &Command, stick_active: bool, refused: ClassSet, swimming: bool) {
     *mode = if cmd.held(ActionClass::Sprint) && stick_active && !refused.contains(ActionClass::Sprint) {
         Mode::FreeRun
-    } else if cmd.held(ActionClass::Sneak) {
+    } else if cmd.held(ActionClass::Sneak) && !swimming {
         Mode::Sneak
     } else {
         Mode::Normal
@@ -916,26 +932,32 @@ fn update_mode(mode: &mut Mode, cmd: &Command, stick_active: bool, refused: Clas
 }
 
 /// Body edges and air timers: returns (landed this tick, vertical speed for bands — the impact
-/// speed when landed —, coyote time open).
-fn body_edges(state: &mut ActionState, sense: &Sense, p: &CharacterParams, tick: Tick) -> (bool, f32, bool) {
+/// speed when landed —, coyote time open, swimming started this tick). Water ends an airtime like
+/// ground does (no coyote jump from a swim), but entering it is no landing: no landing band plays.
+fn body_edges(state: &mut ActionState, sense: &Sense, p: &CharacterParams, tick: Tick) -> (bool, f32, bool, bool) {
+    let swimming = sense.swim.is_some();
+    let entered_water = swimming && !state.body.swimming;
+    state.body.swimming = swimming;
     let landed = sense.grounded && !state.body.grounded;
     let left = !sense.grounded && state.body.grounded;
     let impact = if landed { state.body.air_vspeed } else { sense.vertical_speed };
-    if sense.grounded {
+    if sense.grounded || swimming {
         state.body.launched = false;
         state.timers.left_ground = None;
-    } else {
+    }
+    if !sense.grounded {
         state.body.air_vspeed = sense.vertical_speed;
-        if left && !state.body.launched {
+        if left && !state.body.launched && !swimming {
             state.timers.left_ground = Some(tick);
         }
     }
     state.body.grounded = sense.grounded;
     state.timers.redo.retain(|&(_, ready)| ready > tick);
     let coyote = !sense.grounded
+        && !swimming
         && !state.body.launched
         && state.timers.left_ground.is_some_and(|t| tick.since(t) < u32::from(p.coyote_ticks));
-    (landed, impact, coyote)
+    (landed, impact, coyote, entered_water)
 }
 
 /// 7. Start: set the move, clear the buffer, apply first-tick launches, emit the first response.
@@ -1058,6 +1080,32 @@ fn intent(p: &CharacterParams, mode: Mode, stick: Vec2, yaw: f32, lock: Option<f
     };
     let v = p.gaits.get(gait).velocity(input, yaw) * p.profile(mode).speed_scale;
     LocomotionIntent { desired_velocity: v, desired_facing: lock, gait }
+}
+
+/// In water (swimming.md SW-5): the stick as on land; once the feet are
+/// [`CharacterParams::swim_pitch_below`] under the swim top, its part along the view is pitched with
+/// the view (look down + forward = deeper; at the top it stays flat, so no accidental dive). Then
+/// Jump held rises and Sneak held dives at [`CharacterParams::swim_vertical_ratio`] x the run
+/// forward speed, with or without the stick (both held: neither). The mover applies the swim scale.
+fn swim_intent(p: &CharacterParams, mode: Mode, stick: Option<Vec2>, cmd: &Command, below_top: f32, yaw: f32, lock: Option<f32>) -> LocomotionIntent {
+    let mut out = match stick {
+        Some(s) => intent(p, mode, s, yaw, lock),
+        None => rest(mode, lock),
+    };
+    if below_top > p.swim_pitch_below {
+        let view = Vec3::new(cmd.view.yaw.sin(), 0.0, cmd.view.yaw.cos());
+        let v = out.desired_velocity;
+        let along = v.dot(view);
+        let (sin, cos) = cmd.view.pitch.sin_cos();
+        out.desired_velocity = v + view * (along * (cos - 1.0)) + Vec3::Y * (along * sin);
+    }
+    let vertical = match (cmd.held(ActionClass::Jump), cmd.held(ActionClass::Sneak)) {
+        (true, false) => 1.0,
+        (false, true) => -1.0,
+        _ => 0.0,
+    };
+    out.desired_velocity.y += vertical * p.swim_vertical_ratio * p.gaits.get(Gait::Run).forward;
+    out
 }
 
 /// At rest (no stick, or a move that does not steer): zero velocity, and the stance holds:

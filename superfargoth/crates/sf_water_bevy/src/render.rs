@@ -3,7 +3,8 @@
 //! compute of that snapshot (W-SSPR, between the two: `sf_water::sspr`), and the velocity redraw
 //! (after the transparent pass, before post-processing); and the underwater post (U3, water.md
 //! "Underwater"): on a view fully under the water, after the cloud/fog composite
-//! (`PassStage::Medium`, render-order.md step 8b).
+//! (`PassStage::Medium`, render-order.md step 8b); on a view split by the surface, below the
+//! waterline only, after the waterline grid's draw (U4a, water-underwater.md).
 
 use std::collections::HashMap;
 
@@ -27,10 +28,11 @@ use bevy_render::render_resource::binding_types::{
 };
 use bevy_render::render_resource::{
     BlendComponent, BlendFactor, BlendOperation, BlendState, WgpuFeatures,
-    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer, BufferDescriptor, BufferUsages, CachedComputePipelineId, CompareFunction, ComputePipeline, DepthBiasState, DepthStencilState, PrimitiveState, PrimitiveTopology, RenderPipeline, StencilState,
+    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer, BufferDescriptor, BufferInitDescriptor, BufferUsages, CachedComputePipelineId, CompareFunction, ComputePipeline, DepthBiasState, DepthStencilState, PrimitiveState, PrimitiveTopology, RenderPipeline, StencilState,
     CachedRenderPipelineId, ColorTargetState, ColorWrites, ComputePassDescriptor, ComputePipelineDescriptor, Extent3d, FragmentState, LoadOp,
     MultisampleState, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDescriptor, RenderPipelineDescriptor, SamplerBindingType,
     ShaderStages, ShaderType, StorageTextureAccess, StoreOp, TextureFormat, TextureSampleType, TextureViewDescriptor, TextureViewDimension, UniformBuffer,
+    FilterMode, Sampler, SamplerDescriptor, TextureDescriptor, TextureDimension, TextureUsages, TextureView,
     VertexState,
 };
 use bevy_render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
@@ -84,14 +86,15 @@ struct VelocityUniform {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ImageIds {
     h0: AssetId<Image>,
-    displacement: AssetId<Image>,
+    pub(crate) displacement: AssetId<Image>,
     prev_displacement: AssetId<Image>,
-    slopes: AssetId<Image>,
+    pub(crate) slopes: AssetId<Image>,
     snapshot_color: AssetId<Image>,
     snapshot_depth: AssetId<Image>,
     reflection: AssetId<Image>,
     shore: AssetId<Image>,
     shore_bed: AssetId<Image>,
+    pub(crate) caustics: AssetId<Image>,
 }
 
 impl ImageIds {
@@ -106,6 +109,7 @@ impl ImageIds {
             reflection: i.reflection.id(),
             shore: i.shore.id(),
             shore_bed: i.shore_bed.id(),
+            caustics: i.caustics.id(),
         }
     }
 }
@@ -135,7 +139,7 @@ pub(crate) struct WaterRender {
 
 /// Render-world marker: this view draws the water.
 #[derive(Component)]
-struct WaterView;
+pub(crate) struct WaterView;
 
 #[derive(Component)]
 struct WaterViewBindings {
@@ -190,7 +194,7 @@ struct GateCounts {
 }
 
 #[derive(Resource, Default)]
-struct WaterGpu {
+pub(crate) struct WaterGpu {
     buffers: Option<(Buffer, Buffer)>,
     /// SSPR hash (one u32 key per reflection texel) and its size in bytes.
     hash: Option<(Buffer, u64)>,
@@ -201,10 +205,17 @@ struct WaterGpu {
     prev: HashMap<Entity, Mat4>,
     /// The visibility gate's probe objects per view (CW-10a).
     gates: HashMap<Entity, GateGpu>,
+    /// The waterline grid per view under the water (U4a): its size and view (re-made on a resize).
+    grids: HashMap<Entity, ((u32, u32), TextureView)>,
+    /// The grid's bilinear clamp sampler.
+    grid_sampler: Option<Sampler>,
+    /// Snapshot draw arguments that always draw (`[3, 1, 0, 0]`): the replace pass (U4b) reads them on
+    /// a view without a gate, whose snapshot draws unconditionally.
+    snapshot_always: Option<Buffer>,
 }
 
 #[derive(Resource)]
-struct WaterPipelines {
+pub(crate) struct WaterPipelines {
     fft: BindGroupLayoutDescriptor,
     snapshot: [BindGroupLayoutDescriptor; 2],
     velocity: [BindGroupLayoutDescriptor; 2],
@@ -221,7 +232,13 @@ struct WaterPipelines {
     gate_shader: Handle<Shader>,
     /// The underwater post (U3): view, medium, depth (single-sample, multisampled).
     underwater: [BindGroupLayoutDescriptor; 2],
+    /// The replace pass (U4b, single-sample split views): the post's entries + live colour, snapshot
+    /// colour and depth, the snapshot's draw arguments.
+    underwater_replace: BindGroupLayoutDescriptor,
     underwater_shader: Handle<Shader>,
+    /// The waterline grid (U4a): view, params, medium, cascades + sampler, shore + sampler, bed.
+    waterline: BindGroupLayoutDescriptor,
+    waterline_shader: Handle<Shader>,
     fullscreen: FullscreenShader,
 }
 
@@ -258,16 +275,9 @@ impl FromWorld for WaterPipelines {
                 ),
             )
         };
-        let underwater = |ms: bool| {
-            BindGroupLayoutDescriptor::new(
-                "water_underwater",
-                &BindGroupLayoutEntries::sequential(
-                    ShaderStages::FRAGMENT,
-                    (uniform_buffer::<ViewUniform>(true), uniform_buffer::<UnderwaterUniform>(false), if ms { texture_depth_2d_multisampled() } else { texture_depth_2d() }),
-                ),
-            )
-        };
         Self {
+            waterline: waterline_layout(),
+            waterline_shader: load_embedded_asset!(world, "shaders/water_waterline.wesl"),
             fft: BindGroupLayoutDescriptor::new(
                 "water_fft",
                 &BindGroupLayoutEntries::sequential(
@@ -322,7 +332,8 @@ impl FromWorld for WaterPipelines {
                 ),
             ),
             gate_shader: load_embedded_asset!(world, "shaders/water_gate.wesl"),
-            underwater: [underwater(false), underwater(true)],
+            underwater: [underwater_layout(false), underwater_layout(true)],
+            underwater_replace: underwater_replace_layout(),
             underwater_shader: load_embedded_asset!(world, "shaders/water_underwater.wesl"),
             fullscreen: world.resource::<FullscreenShader>().clone(),
         }
@@ -335,7 +346,7 @@ pub(crate) const SSPR_ENTRIES: [&str; 2] = ["project", "resolve"];
 pub(crate) const SSPR_GROUP: u32 = 8;
 
 #[derive(Resource, Default)]
-struct WaterPipelineIds {
+pub(crate) struct WaterPipelineIds {
     fft: Option<[CachedComputePipelineId; 2]>,
     mips: Option<CachedComputePipelineId>,
     sspr: Option<[CachedComputePipelineId; 2]>,
@@ -345,6 +356,10 @@ struct WaterPipelineIds {
     gate_args: Option<CachedComputePipelineId>,
     /// The underwater post per (MSAA samples, view target format).
     underwater: HashMap<(u32, TextureFormat), CachedRenderPipelineId>,
+    /// The replace pass (U4b) per view target format (single-sample only).
+    underwater_replace: HashMap<TextureFormat, CachedRenderPipelineId>,
+    /// The waterline grid (U4a; single-sample `R16Float`).
+    waterline: Option<CachedRenderPipelineId>,
 }
 
 pub(crate) fn build(app: &mut App) {
@@ -375,7 +390,7 @@ pub(crate) fn build(app: &mut App) {
 /// opaque pass and before the water draws in Bevy's transmissive pass; the sky, clouds and fog
 /// run after the water (render-order.md "Frame graph", W-ORDER).
 pub(crate) fn finish(app: &mut App) {
-    let mine = [fft_pass.into_system_set().intern(), velocity_pass.into_system_set().intern()];
+    let mine = [fft_pass.into_system_set().intern(), velocity_pass.into_system_set().intern(), crate::caustics::caustics_pass.into_system_set().intern()];
     sf_render_order_bevy::add_pass(app, PassStage::Snapshot, snapshot_pass.into_system_set().intern(), &mine, snapshot_pass);
     // SSPR (W-SSPR): after the snapshot it reads, before the water samples it.
     sf_render_order_bevy::add_pass(app, PassStage::Reflection, sspr_pass.into_system_set().intern(), &mine, sspr_pass);
@@ -744,7 +759,7 @@ fn sspr_pass(view: ViewQuery<(&WaterViewBindings, &ViewUniformOffset)>, gpu: Res
 
 /// GPU-timed compute pass (`render/<label>/elapsed_gpu`).
 #[allow(clippy::cast_possible_truncation)]
-fn fft_pass(_view: ViewQuery<&WaterView>, gpu: Res<WaterGpu>, state: Res<WaterRender>, ids: Res<WaterPipelineIds>, cache: Res<PipelineCache>, images: Res<RenderAssets<GpuImage>>, mut ctx: RenderContext) {
+pub(crate) fn fft_pass(_view: ViewQuery<&WaterView>, gpu: Res<WaterGpu>, state: Res<WaterRender>, ids: Res<WaterPipelineIds>, cache: Res<PipelineCache>, images: Res<RenderAssets<GpuImage>>, mut ctx: RenderContext) {
     // The visibility gate idles the FFT while no camera sees water (CW-10a; always runs without it).
     if !state.fft_run {
         return;
@@ -923,14 +938,116 @@ fn velocity_pass(
 
 // -- underwater post (U3) ---------------------------------------------------------------
 
-/// One underwater view's post this frame: its bind group and pipeline. Present only while the
-/// camera is fully under the water and the post is on (`medium.rs` `post_on`, which removes it
-/// with the [`UnderwaterUniform`]), so [`underwater_pass`] runs for no other view.
+/// One underwater view's post this frame: its bind group and pipeline, and on a camera split by a
+/// wavy surface the waterline grid's draw (U4a). Present only while the camera is under or split
+/// and the post is on (`medium.rs` `post_on`, which removes it with the [`UnderwaterUniform`]), so
+/// [`underwater_pass`] runs for no other view.
 #[derive(Component)]
 pub(crate) struct UnderwaterBindings {
     group: BindGroup,
     pipeline: CachedRenderPipelineId,
+    grid: Option<GridDraw>,
+    /// The replace path (U4b) when the view takes it: its bind group is made in the pass (the live
+    /// colour is `post_process_write`'s source); without a snapshot the pass falls back to the blend.
+    replace: Option<ReplaceDraw>,
+    /// The medium uniform and the waterline grid of a split view (U4a), the lens drops' mask
+    /// (W-LENS2); `None` when the whole view is under (no line).
+    line: Option<(Buffer, TextureView)>,
 }
+
+impl UnderwaterBindings {
+    /// The medium uniform and waterline grid the lens drops are masked by, on a split view.
+    pub(crate) fn line_mask(&self) -> Option<(&Buffer, &TextureView)> {
+        self.line.as_ref().map(|(b, t)| (b, t))
+    }
+}
+
+/// What the replace pass (U4b) binds besides the frame's textures: its pipeline, the medium
+/// uniform, the waterline grid and its sampler.
+struct ReplaceDraw {
+    pipeline: CachedRenderPipelineId,
+    medium: Buffer,
+    grid: TextureView,
+    sampler: Sampler,
+}
+
+/// The waterline grid's draw (U4a): its pipeline, bind group and target.
+struct GridDraw {
+    pipeline: CachedRenderPipelineId,
+    group: BindGroup,
+    target: TextureView,
+}
+
+/// The post's bind group layout (`water_underwater.wesl` group 0): view, medium, depth (single-sample
+/// or multisampled), the waterline grid (U4a) and its bilinear sampler.
+pub(crate) fn underwater_layout(ms: bool) -> BindGroupLayoutDescriptor {
+    BindGroupLayoutDescriptor::new(
+        "water_underwater",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::FRAGMENT,
+            (
+                uniform_buffer::<ViewUniform>(true),
+                uniform_buffer::<UnderwaterUniform>(false),
+                if ms { texture_depth_2d_multisampled() } else { texture_depth_2d() },
+                texture_2d(TextureSampleType::Float { filterable: true }),
+                sampler(SamplerBindingType::Filtering),
+            ),
+        ),
+    )
+}
+
+/// The replace pass's bind group layout (`water_underwater.wesl` with `REPLACE`, U4b): the
+/// single-sample post's entries, then the live colour (filterable: U4c's refraction samples it), the snapshot's colour and depth
+/// (`R32Float`, unfilterable) and its draw arguments (read-only storage).
+pub(crate) fn underwater_replace_layout() -> BindGroupLayoutDescriptor {
+    let unfiltered = TextureSampleType::Float { filterable: false };
+    BindGroupLayoutDescriptor::new(
+        "water_underwater_replace",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::FRAGMENT,
+            (
+                uniform_buffer::<ViewUniform>(true),
+                uniform_buffer::<UnderwaterUniform>(false),
+                texture_depth_2d(),
+                texture_2d(TextureSampleType::Float { filterable: true }),
+                sampler(SamplerBindingType::Filtering),
+                // The live colour, filtered: the meniscus refraction (U4c) reads it between pixels.
+                texture_2d(TextureSampleType::Float { filterable: true }),
+                texture_2d(unfiltered),
+                texture_2d(unfiltered),
+                storage_buffer_read_only_sized(false, None),
+            ),
+        ),
+    )
+}
+
+/// The waterline grid's bind group layout (`water_waterline.wesl` group 0): view, the passes' params,
+/// the medium, the cascades + sampler, the shore field + sampler, the bed slope.
+pub(crate) fn waterline_layout() -> BindGroupLayoutDescriptor {
+    let filtered = TextureSampleType::Float { filterable: true };
+    BindGroupLayoutDescriptor::new(
+        "water_waterline",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::FRAGMENT,
+            (
+                uniform_buffer::<ViewUniform>(true),
+                uniform_buffer::<WaterParams>(false),
+                uniform_buffer::<UnderwaterUniform>(false),
+                texture_2d_array(filtered),
+                sampler(SamplerBindingType::Filtering),
+                texture_2d(filtered),
+                sampler(SamplerBindingType::Filtering),
+                // The bed slope (W-GERSTNER-DEPTH), sampled with the shore sampler.
+                texture_2d(filtered),
+            ),
+        ),
+    )
+}
+
+/// The waterline grid's texture format (water-underwater.md U4a "Grid"): half floats are most
+/// precise near the line (s ≈ 0), and `R16Float` is a render attachment on every adapter (a storage
+/// texture only with an optional feature, so the grid is a fragment pass, not a compute dispatch).
+pub(crate) const GRID_FORMAT: TextureFormat = TextureFormat::R16Float; // tunables: const (format: texture format)
 
 /// Dual-source blending lets the post multiply the scene by a per-channel transmittance (as Bevy's
 /// `render_sky`); without it the mean transmittance goes in alpha.
@@ -974,8 +1091,45 @@ impl WaterPipelines {
     }
 }
 
+impl WaterPipelines {
+    /// The replace pass (U4b): a fullscreen triangle writing every pixel of the
+    /// `post_process_write` destination, no blending, single-sample.
+    fn underwater_replace_descriptor(&self, format: TextureFormat) -> RenderPipelineDescriptor {
+        RenderPipelineDescriptor {
+            label: Some("water_underwater_replace".into()),
+            layout: vec![self.underwater_replace.clone()],
+            vertex: self.fullscreen.to_vertex_state(),
+            fragment: Some(FragmentState {
+                shader: self.underwater_shader.clone(),
+                shader_defs: vec!["REPLACE".into()],
+                entry_point: Some("underwater_replace".into()),
+                targets: vec![Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL })],
+                ..FragmentState::default()
+            }),
+            ..RenderPipelineDescriptor::default()
+        }
+    }
+
+    /// The waterline grid (U4a): a fullscreen triangle over the `R16Float` grid, no blending.
+    fn waterline_descriptor(&self) -> RenderPipelineDescriptor {
+        RenderPipelineDescriptor {
+            label: Some("water_waterline".into()),
+            layout: vec![self.waterline.clone()],
+            vertex: self.fullscreen.to_vertex_state(),
+            fragment: Some(FragmentState {
+                shader: self.waterline_shader.clone(),
+                entry_point: Some("waterline_grid".into()),
+                targets: vec![Some(ColorTargetState { format: GRID_FORMAT, blend: None, write_mask: ColorWrites::ALL })],
+                ..FragmentState::default()
+            }),
+            ..RenderPipelineDescriptor::default()
+        }
+    }
+}
+
 /// The post's pipeline per (samples, target format) of the views under water, and the
-/// single-sample HDR one at startup (warm-up: diving never waits for a compile).
+/// single-sample HDR one at startup (warm-up: diving never waits for a compile); the waterline
+/// grid's at startup too; the replace pass (U4b) per single-sample target format, HDR warmed too.
 fn queue_underwater(
     views: Query<(&Msaa, &ViewTarget), With<UnderwaterUniform>>,
     pipelines: Option<Res<WaterPipelines>>,
@@ -988,56 +1142,204 @@ fn queue_underwater(
     let warm = std::iter::once((1, TextureFormat::Rgba16Float));
     for key in views.iter().map(|(msaa, target)| (msaa.samples(), target.main_texture_format())).chain(warm) {
         ids.underwater.entry(key).or_insert_with(|| cache.queue_render_pipeline(p.underwater_descriptor(key.0, key.1, dual)));
+        if key.0 == 1 {
+            ids.underwater_replace.entry(key.1).or_insert_with(|| cache.queue_render_pipeline(p.underwater_replace_descriptor(key.1)));
+        }
+    }
+    if ids.waterline.is_none() {
+        ids.waterline = Some(cache.queue_render_pipeline(p.waterline_descriptor()));
     }
 }
 
-/// The post's uniform and bind group on each view under water.
+/// The view's waterline grid texture, `(w, h)` texels (re-made when the size changes).
+fn grid_view(device: &RenderDevice, grids: &mut HashMap<Entity, ((u32, u32), TextureView)>, entity: Entity, dims: (u32, u32)) -> TextureView {
+    if let Some((d, view)) = grids.get(&entity)
+        && *d == dims
+    {
+        return view.clone();
+    }
+    let texture = device.create_texture(&TextureDescriptor {
+        label: Some("water_waterline_grid"),
+        size: Extent3d { width: dims.0, height: dims.1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: GRID_FORMAT,
+        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&TextureViewDescriptor::default());
+    grids.insert(entity, (dims, view.clone()));
+    view
+}
+
+/// The post's uniform and bind group on each view under or split by the water; on a split view
+/// over waves (`UnderwaterUniform::uses_grid`) also the waterline grid's draw (U4a), from the
+/// passes' params (the ocean's: `WaterRender::params`) and the shared wave, shore and bed images.
+/// A split view whose grid cannot draw yet (pipeline compiling, images loading) gets no post.
 #[allow(clippy::too_many_arguments)]
-fn prepare_underwater(
+pub(crate) fn prepare_underwater(
     mut commands: Commands,
-    views: Query<(Entity, &UnderwaterUniform, &ViewTarget, &ViewDepthStencilTexture, &Msaa)>,
+    views: Query<(Entity, &UnderwaterUniform, &ViewTarget, &ViewDepthStencilTexture, &Msaa, &ExtractedView, &ExtractedCamera)>,
     pipelines: Option<Res<WaterPipelines>>,
     ids: Res<WaterPipelineIds>,
-    cache: Res<PipelineCache>,
+    (cache, state, images): (Res<PipelineCache>, Res<WaterRender>, Res<RenderAssets<GpuImage>>),
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     view_uniforms: Res<ViewUniforms>,
+    mut gpu: ResMut<WaterGpu>,
 ) {
     let Some(p) = pipelines else { return };
-    for (entity, uniform, target, depth, msaa) in &views {
+    let gpu = &mut *gpu;
+    let grid_sampler = gpu
+        .grid_sampler
+        .get_or_insert_with(|| device.create_sampler(&SamplerDescriptor { label: Some("water_waterline_grid"), mag_filter: FilterMode::Linear, min_filter: FilterMode::Linear, ..SamplerDescriptor::default() }))
+        .clone();
+    gpu.snapshot_always.get_or_insert_with(|| {
+        let always: Vec<u8> = [3u32, 1, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect();
+        device.create_buffer_with_data(&BufferInitDescriptor { label: Some("water_snapshot_always"), contents: &always, usage: BufferUsages::STORAGE })
+    });
+    let mut seen = Vec::new();
+    for (entity, uniform, target, depth, msaa, view, camera) in &views {
         let samples = msaa.samples();
         let pipeline = ids.underwater.get(&(samples, target.main_texture_format())).copied();
         let (Some(pipeline), Some(depth_view), Some(view_binding)) = (pipeline, depth.attachment.depth_stencil_views().depth_only_view(), view_uniforms.uniforms.binding()) else {
             commands.entity(entity).remove::<UnderwaterBindings>();
             continue;
         };
-        let mut buffer = UniformBuffer::from(*uniform);
+        #[allow(clippy::cast_precision_loss)]
+        let aspect = view.viewport.z as f32 / view.viewport.w.max(1) as f32;
+        let (uniform, dims) = uniform.with_grid(aspect);
+        let mut buffer = UniformBuffer::from(uniform);
         buffer.write_buffer(&device, &queue);
         let Some(binding) = buffer.binding() else { continue };
+        seen.push(entity);
+        let target_view = grid_view(&device, &mut gpu.grids, entity, dims);
+        let grid = if uniform.uses_grid() {
+            let ready = ids.waterline.filter(|id| cache.get_render_pipeline(*id).is_some());
+            let textures = state.images.filter(|_| state.active).and_then(|i| Some((images.get(i.displacement)?, images.get(i.shore)?, images.get(i.shore_bed)?)));
+            let (Some(grid_pipeline), Some((disp, shore, bed))) = (ready, textures) else {
+                commands.entity(entity).remove::<UnderwaterBindings>();
+                continue;
+            };
+            let mut params = UniformBuffer::from(state.params);
+            params.write_buffer(&device, &queue);
+            let Some(params_binding) = params.binding() else { continue };
+            let group = device.create_bind_group(
+                "water_waterline",
+                &cache.get_bind_group_layout(&p.waterline),
+                &BindGroupEntries::sequential((view_binding.clone(), params_binding, binding.clone(), &disp.texture_view, &disp.sampler, &shore.texture_view, &shore.sampler, &bed.texture_view)),
+            );
+            Some(GridDraw { pipeline: grid_pipeline, group, target: target_view.clone() })
+        } else {
+            None
+        };
+        // The replace path (U4b "Source"): a split view, single-sample, drawing the whole target (no
+        // camera sub-viewport: the destination outside it would lose another camera's pixels).
+        let replace = (samples == 1 && uniform.line.x != crate::LINE_WHOLE && camera.viewport.is_none())
+            .then(|| ids.underwater_replace.get(&target.main_texture_format()).copied())
+            .flatten()
+            .zip(buffer.buffer().cloned())
+            .map(|(pipeline, medium)| ReplaceDraw { pipeline, medium, grid: target_view.clone(), sampler: grid_sampler.clone() });
+        let line = (uniform.line.x != crate::LINE_WHOLE).then(|| buffer.buffer().cloned().map(|b| (b, target_view.clone()))).flatten();
         let group = device.create_bind_group(
             "water_underwater",
             &cache.get_bind_group_layout(&p.underwater[usize::from(samples > 1)]),
-            &BindGroupEntries::sequential((view_binding, binding, depth_view)),
+            &BindGroupEntries::sequential((view_binding, binding, depth_view, &target_view, &grid_sampler)),
         );
-        commands.entity(entity).insert(UnderwaterBindings { group, pipeline });
+        commands.entity(entity).insert(UnderwaterBindings { group, pipeline, grid, replace, line });
     }
+    gpu.grids.retain(|e, _| seen.contains(e));
 }
 
+/// What the underwater pass reads of its view.
+type UnderwaterViewItem<'a> = (
+    &'a UnderwaterBindings,
+    &'a ViewTarget,
+    &'a ExtractedCamera,
+    Option<&'a MainPassResolutionOverride>,
+    &'a ViewUniformOffset,
+    &'a ViewDepthStencilTexture,
+    Option<&'a WaterViewBindings>,
+);
+
 /// The underwater post (U3; `water_underwater.wesl`): spectral Beer-Lambert extinction and
-/// in-scatter by depth over the whole view, blended onto its target. Runs only on a view with
-/// [`UnderwaterBindings`] (camera fully under the water, state 2); GPU-timed as `water_underwater`.
+/// in-scatter by depth, blended onto the view's target: over the whole view under the water, below
+/// the waterline on a split view (U4a), whose grid is drawn first (GPU-timed as `water_waterline`).
+/// On a single-sample split view whose snapshot ran (U4b) it replaces the target instead
+/// (`post_process_write`), fogging below-line pixels from the snapshot where nothing nearer was drawn.
+/// Runs only on a view with [`UnderwaterBindings`]; GPU-timed as `water_underwater`.
+#[allow(clippy::too_many_arguments)]
 fn underwater_pass(
-    view: ViewQuery<(&UnderwaterBindings, &ViewTarget, &ExtractedCamera, Option<&MainPassResolutionOverride>, &ViewUniformOffset)>,
+    view: ViewQuery<UnderwaterViewItem>,
     cache: Res<PipelineCache>,
+    pipelines: Option<Res<WaterPipelines>>,
+    (state, ids, images): (Res<WaterRender>, Res<WaterPipelineIds>, Res<RenderAssets<GpuImage>>),
+    view_uniforms: Res<ViewUniforms>,
+    gpu: Res<WaterGpu>,
     mut ctx: RenderContext,
 ) {
-    let (bindings, target, camera, resolution, offset) = view.into_inner();
-    let Some(pipeline) = cache.get_render_pipeline(bindings.pipeline) else { return };
+    let (bindings, target, camera, resolution, offset, depth, water_view) = view.into_inner();
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
+    if let Some(grid) = &bindings.grid {
+        let Some(grid_pipeline) = cache.get_render_pipeline(grid.pipeline) else { return };
+        let mut pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
+            label: Some("water_waterline"),
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view: &grid.target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: Operations { load: LoadOp::Clear(wgpu::Color::BLACK), store: StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        let span = diagnostics.pass_span(&mut pass, "water_waterline");
+        pass.set_pipeline(grid_pipeline);
+        pass.set_bind_group(0, &grid.group, &[offset.offset]);
+        pass.draw(0..3, 0..1);
+        span.end(&mut pass);
+    }
+    // The replace path (U4b): only where this view's snapshot pass ran (its bindings, the snapshot
+    // images and pipeline: `snapshot_pass`'s own conditions); the gate's arguments say whether it
+    // drew this frame, a view without a gate always draws it.
+    let snapshot = state.images.and_then(|i| Some((images.get(i.snapshot_color)?, images.get(i.snapshot_depth)?)));
+    let replace = bindings.replace.as_ref().zip(water_view).zip(snapshot).zip(pipelines).and_then(|(((r, w), (colour, snap_depth)), p)| {
+        ids.snapshot.get(&w.samples).and_then(|id| cache.get_render_pipeline(*id))?;
+        let args = w.gate.as_ref().map(|g| &g.args).or(gpu.snapshot_always.as_ref())?;
+        Some((cache.get_render_pipeline(r.pipeline)?, r, args, colour, snap_depth, p, view_uniforms.uniforms.binding()?, depth.attachment.depth_stencil_views().depth_only_view()?))
+    });
+    let (pipeline, group, attachment) = if let Some((pipeline, r, args, colour, snap_depth, p, view_binding, depth_view)) = replace {
+        let post = target.post_process_write();
+        let group = ctx.render_device().create_bind_group(
+            "water_underwater_replace",
+            &cache.get_bind_group_layout(&p.underwater_replace),
+            &BindGroupEntries::sequential((
+                view_binding,
+                r.medium.as_entire_binding(),
+                depth_view,
+                &r.grid,
+                &r.sampler,
+                post.source,
+                &colour.texture_view,
+                &snap_depth.texture_view,
+                args.as_entire_binding(),
+            )),
+        );
+        #[allow(clippy::default_trait_access)]
+        let ops = Operations { load: LoadOp::Clear(Default::default()), store: StoreOp::Store };
+        (pipeline, group, RenderPassColorAttachment { view: post.destination, depth_slice: None, resolve_target: None, ops })
+    } else {
+        // The blend path.
+        let Some(pipeline) = cache.get_render_pipeline(bindings.pipeline) else { return };
+        (pipeline, bindings.group.clone(), target.get_color_attachment())
+    };
     let mut pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
         label: Some("water_underwater"),
-        color_attachments: &[Some(target.get_color_attachment())],
+        color_attachments: &[Some(attachment)],
         depth_stencil_attachment: None,
         timestamp_writes: None,
         occlusion_query_set: None,
@@ -1049,7 +1351,7 @@ fn underwater_pass(
         pass.set_viewport(v.physical_position.x as f32, v.physical_position.y as f32, v.physical_size.x as f32, v.physical_size.y as f32, v.depth.start, v.depth.end);
     }
     pass.set_pipeline(pipeline);
-    pass.set_bind_group(0, &bindings.group, &[offset.offset]);
+    pass.set_bind_group(0, &group, &[offset.offset]);
     pass.draw(0..3, 0..1);
     span.end(&mut pass);
 }

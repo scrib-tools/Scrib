@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use sf_controller::{ArrivalParams, Gait, GaitSpeeds, SpringParams};
+use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::command::ClassSet;
 use crate::ids::{ClockTime, MovesetKey, RuleKey, TargetId, Tick};
@@ -67,6 +68,9 @@ pub struct BodyMemory {
     pub air_vspeed: f32,
     /// This airtime began with a launch (no coyote jump).
     pub launched: bool,
+    /// The body swam last tick ([`crate::Sense::swim`]): entering water is a touchdown edge.
+    #[serde(default)]
+    pub swimming: bool,
 }
 
 /// One character's action state. Contains no Bevy types and no singleton: every character,
@@ -207,6 +211,28 @@ impl Default for GaitTable {
     }
 }
 
+/// The default [`CharacterParams::swim_vertical_ratio`] (swimming.md SW-5): Jump held rises and
+/// Sneak held dives at this share of the run gait's forward speed (before the mover's swim scale).
+pub const SWIM_VERTICAL_RATIO: Def<f32> = def!(float "move.swim.vertical_ratio" = 0.6)
+    .range(0.0, 1.5)
+    .unit(Unit::Ratio)
+    .help("Rise (Jump held) and dive (Sneak held) speed of a swimmer, as a share of the run forward speed")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The default [`CharacterParams::swim_pitch_below`] (swimming.md SW-5): a swimmer's feet this far
+/// under the swim top, the view pitch steers the stroke (at the top it stays flat).
+pub const SWIM_PITCH_BELOW_M: Def<f32> = def!(float "move.swim.pitch_below_m" = 0.3)
+    .range(0.0, 3.0)
+    .unit(Unit::Meters)
+    .help("Depth under the swim top from which looking down or up while stroking forward dives or rises")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// A character's action tuning. Stat bands are applied before the step (jump height,
 /// speeds); windows, buffers and latency are never scaled (action.md "Stat bands").
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -238,6 +264,10 @@ pub struct CharacterParams {
     /// The body mover's velocity half-life (`MoverParams::springs.halflife_velocity`), s: the
     /// approach predicts how far the body still coasts with it.
     pub halflife_velocity: f32,
+    /// Swim rise/dive speed as a share of the run forward speed ([`SWIM_VERTICAL_RATIO`]).
+    pub swim_vertical_ratio: f32,
+    /// Depth under the swim top from which the view pitch steers the stroke, m ([`SWIM_PITCH_BELOW_M`]).
+    pub swim_pitch_below: f32,
 }
 
 impl Default for CharacterParams {
@@ -257,6 +287,8 @@ impl Default for CharacterParams {
             free_run: ModeProfile::default(),
             arrival: ArrivalParams::default(),
             halflife_velocity: SpringParams::default().halflife_velocity,
+            swim_vertical_ratio: SWIM_VERTICAL_RATIO.default_value(),
+            swim_pitch_below: SWIM_PITCH_BELOW_M.default_value(),
         }
     }
 }

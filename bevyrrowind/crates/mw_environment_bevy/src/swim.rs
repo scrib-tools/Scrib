@@ -9,15 +9,26 @@
 //! layer, below presets, the user and the command line): `OpenMW` has an actor swim once the water
 //! reaches that share of its height, the same setting the nav bake's swim level uses
 //! (`mw_bake/src/nav.rs`).
+//!
+//! **Swift Swim (SW-12):** every body's `MoverParams::swim_speed_scale` is the live
+//! `move.swim.speed_scale` times `1 + 0.01 x` the running `SwiftSwim` magnitude on its sheet
+//! (`OpenMW` `apps/openmw/mwmechanics/actor.hpp:28-34`: `swimSpeed *= 1 + 0.01 * SwiftSwim`), written
+//! only when it changes. The sheet is found as the breath system finds it: the player's on the
+//! [`PlayerCharacter`] ([`HOST_KEY`]), anyone else's on the body or a child.
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::RelationshipTarget;
 use bevy_log::info;
 use glam::Vec3;
+use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_world::ids;
 use sf_action_bevy::{ActionBody, ActionSystems};
-use sf_controller_bevy::{ControllerSystems, Dormant, Locomotion, Mover, MoverMode, MoverParams};
+use sf_controller_bevy::{ControllerSystems, Dormant, Locomotion, Mover, MoverMode, MoverParams, SWIM_SPEED_SCALE};
 use sf_coords::WorldPos;
+use sf_effects_bevy::Effects;
+use sf_effects_bevy::sf_effects::EffectKey;
+use sf_tunables_bevy::sf_tunables::AnyDef;
 use sf_tunables_bevy::{SetBy, Tunables, TunablesAppExt};
 use sf_water::swim::{CURRENT_GAIN, CURRENT_MAX_MPS, CURRENT_WADE_GAIN, ENTER_FRACTION, EXIT_FRACTION};
 /// The swim rule's tunables (`swim.*`), for the app's tunables catalog.
@@ -32,9 +43,39 @@ use crate::water::Water;
 #[path = "swim_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "swift_swim_tests.rs"]
+mod swift_swim_tests;
+
+/// The swim stroke's tunable (`move.swim.speed_scale`, `sf_controller`), registered here because
+/// the game is what binds it live (SW-12), for the app's tunables catalog.
+pub const SPEED_TUNABLES: &[&dyn AnyDef] = &[&SWIM_SPEED_SCALE];
+
 /// The swim rule's settings, bound live from the `swim.*` tunables.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct SwimSettings(pub SwimParams);
+
+/// Every body's swim stroke share (SW-12): `base` bound live from `move.swim.speed_scale`, raised
+/// by the running `swift_swim` effect.
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct SwimSpeedSettings {
+    pub base: f32,
+    /// `SwiftSwim`'s effect key (`mw_effects`).
+    pub swift_swim: EffectKey,
+}
+
+impl Default for SwimSpeedSettings {
+    fn default() -> Self {
+        let swift_swim = mw_effects::effect_index("SwiftSwim").and_then(mw_effects::effect_key).expect("SwiftSwim is in the MGEF table");
+        Self { base: SWIM_SPEED_SCALE.default_value(), swift_swim }
+    }
+}
+
+/// A body's stroke share: `base x (1 + 0.01 x swift_swim)` (`OpenMW` `actor.hpp:28-34`), never
+/// below 0 (a negative magnitude cannot swim backwards).
+pub(crate) fn speed_scale(base: f32, swift_swim: f32) -> f32 {
+    base * (1.0 + 0.01 * swift_swim).max(0.0)
+}
 
 /// Registers and binds the `swim.*` tunables, applies `fSwimHeightScale` (when the records have it)
 /// to `swim.enter_fraction`, and adds [`swim`] to `ControllerSystems::Drive` and [`swim_bodies`]
@@ -47,6 +88,8 @@ pub(crate) fn add(app: &mut App, swim_height_scale: Option<f32>) {
     let _gain = app.add_tunable(&CURRENT_GAIN).bind_resource(|s: &mut S, v| s.0.current_gain = v);
     let _wade = app.add_tunable(&CURRENT_WADE_GAIN).bind_resource(|s: &mut S, v| s.0.wade_gain = v);
     let _max = app.add_tunable(&CURRENT_MAX_MPS).bind_resource(|s: &mut S, v| s.0.max_mps = v);
+    app.init_resource::<SwimSpeedSettings>();
+    let _speed = app.add_tunable(&SWIM_SPEED_SCALE).bind_resource(|s: &mut SwimSpeedSettings, v| s.base = v);
     if let Some(scale) = swim_height_scale {
         let mut tunables = app.world_mut().resource_mut::<Tunables>();
         crate::shadow_tunables::set_layer(&mut tunables, &ENTER_FRACTION, scale.clamp(0.0, 1.0), SetBy::Mod, "fSwimHeightScale");
@@ -56,6 +99,7 @@ pub(crate) fn add(app: &mut App, swim_height_scale: Option<f32>) {
         (
             swim.in_set(ControllerSystems::Drive).after(crate::water::step),
             swim_bodies.before(ActionSystems::Move).after(crate::water::step),
+            swift_swim.before(ControllerSystems::Step).before(ActionSystems::Move),
         ),
     );
 }
@@ -79,8 +123,19 @@ pub(crate) fn next_mode(mode: MoverMode, medium: &SwimMedium) -> MoverMode {
     }
 }
 
+/// What a mode change means for the swim log: `Some(true)` when a body starts swimming,
+/// `Some(false)` when it stops, `None` otherwise (Swim -> Swim with a moved surface included, which
+/// every wave produces).
+pub(crate) fn transition(from: MoverMode, to: MoverMode) -> Option<bool> {
+    match (matches!(from, MoverMode::Swim { .. }), matches!(to, MoverMode::Swim { .. })) {
+        (false, true) => Some(true),
+        (true, false) => Some(false),
+        _ => None,
+    }
+}
+
 /// The worldspace whose water the movers are in: the active one, the exterior when none is set.
-fn worldspace<'a>(active: &'a ActiveWorldspace, exterior: &'a mut Option<WorldspaceId>) -> &'a WorldspaceId {
+pub(crate) fn worldspace<'a>(active: &'a ActiveWorldspace, exterior: &'a mut Option<WorldspaceId>) -> &'a WorldspaceId {
     match &active.0 {
         Some(ws) => ws,
         None => exterior.get_or_insert_with(ids::exterior),
@@ -97,7 +152,7 @@ fn medium_of(water: &Water, ws: &WorldspaceId, settings: &SwimSettings, loco: &L
 }
 
 /// Swim state and current of every awake, non-flying mover from the water of the active worldspace.
-fn swim(
+pub(crate) fn swim(
     water: Res<Water>,
     active: Res<ActiveWorldspace>,
     settings: Res<SwimSettings>,
@@ -119,7 +174,7 @@ fn swim(
 
 /// The same rule for every non-flying action body (the player's is one: it has no [`Mover`]), with
 /// one log line when a body starts or stops swimming.
-fn swim_bodies(
+pub(crate) fn swim_bodies(
     water: Res<Water>,
     active: Res<ActiveWorldspace>,
     settings: Res<SwimSettings>,
@@ -132,17 +187,61 @@ fn swim_bodies(
         let mode = body.loco.mode;
         let next = next_mode(mode, &medium);
         if next != mode {
-            match (mode, next) {
-                (MoverMode::Swim { .. }, _) => info!("swim: body {entity} stops swimming"),
-                (_, MoverMode::Swim { surface }) => {
-                    info!("swim: body {entity} starts swimming (water {surface:.2} m above its feet, current {:.2} m/s)", medium.current.length());
+            match transition(mode, next) {
+                Some(false) => info!("swim: body {entity} stops swimming"),
+                Some(true) => {
+                    info!("swim: body {entity} starts swimming (water {:.2} m above its feet, current {:.2} m/s)", medium.surface, medium.current.length());
                 }
-                _ => {}
+                None => {}
             }
             body.loco.mode = next;
         }
         if body.loco.current != medium.current {
             body.loco.current = medium.current;
+        }
+    }
+}
+
+/// The sheets' effects a body's Swift Swim is read from (module docs).
+#[derive(bevy_ecs::system::SystemParam)]
+pub(crate) struct BodyEffects<'w, 's> {
+    effects: Query<'w, 's, &'static Effects>,
+    players: Query<'w, 's, (&'static PlayerCharacter, &'static Effects)>,
+    children: Query<'w, 's, &'static Children>,
+}
+
+impl BodyEffects<'_, '_> {
+    /// The running `key` magnitude on body `e`'s sheet (`player`: the player's body), 0 with none.
+    fn magnitude(&self, e: Entity, player: bool, key: &EffectKey) -> f32 {
+        let fx = if player {
+            self.players.iter().find(|(p, _)| p.key == HOST_KEY).map(|(_, fx)| fx)
+        } else {
+            std::iter::once(e).chain(self.children.get(e).into_iter().flat_map(RelationshipTarget::iter)).find_map(|f| self.effects.get(f).ok())
+        };
+        fx.map_or(0.0, |fx| fx.active.magnitude(key, None))
+    }
+}
+
+/// Swift Swim on every awake mover and every action body (module docs); a body is only written
+/// (and marked changed) when its share differs.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn swift_swim(
+    settings: Res<SwimSpeedSettings>,
+    fx: BodyEffects,
+    mut movers: Query<(Entity, &mut Mover), Without<Dormant>>,
+    mut bodies: Query<(Entity, &mut ActionBody, Has<PlayerBody>)>,
+) {
+    let want = |e, player| speed_scale(settings.base, fx.magnitude(e, player, &settings.swift_swim));
+    for (e, mut mover) in &mut movers {
+        let w = want(e, false);
+        if mover.params.swim_speed_scale.to_bits() != w.to_bits() {
+            mover.params.swim_speed_scale = w;
+        }
+    }
+    for (e, mut body, player) in &mut bodies {
+        let w = want(e, player);
+        if body.params.swim_speed_scale.to_bits() != w.to_bits() {
+            body.params.swim_speed_scale = w;
         }
     }
 }

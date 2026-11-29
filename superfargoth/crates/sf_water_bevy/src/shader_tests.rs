@@ -101,11 +101,15 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 /// Every water shader compiles (W-SSPR adds the first water shader test): the FFT, mips,
 /// snapshot, velocity and SSPR passes, the water draw with and without an environment map
 /// (its SSPR composition recomputes the environment specular only under `ENVIRONMENT_MAP`), and the
-/// underwater post (U3) with and without MSAA and dual-source blending.
+/// underwater post (U3) with and without MSAA and dual-source blending, and its replace pass (U4b).
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 16] = [
+    let jobs: [(&str, &[&str]); 22] = [
+        ("sf_water_bevy::shaders::water_caustics", &[]),
+        ("sf_water_bevy::shaders::water_caustics", &["RESOLVE"]),
+        ("sf_water_bevy::shaders::water_lens", &[]),
+        ("sf_water_bevy::shaders::water_waterline", &[]),
         ("sf_water_bevy::shaders::water_gate", &[]),
         ("sf_water_bevy::shaders::water_fft", &[]),
         ("sf_water_bevy::shaders::water_mips", &[]),
@@ -118,10 +122,12 @@ fn water_shaders_compile() {
         ("sf_water_bevy::shaders::water_material", &["ENVIRONMENT_MAP"]),
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH"]),
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "ENVIRONMENT_MAP"]),
+        ("sf_water_bevy::shaders::water_material", &["CLUSTERED_DECALS_ARE_USABLE", "LIGHT_TEXTURES"]),
         ("sf_water_bevy::shaders::water_underwater", &[]),
         ("sf_water_bevy::shaders::water_underwater", &["MULTISAMPLED"]),
         ("sf_water_bevy::shaders::water_underwater", &["DUAL_SOURCE_BLENDING"]),
         ("sf_water_bevy::shaders::water_underwater", &["MULTISAMPLED", "DUAL_SOURCE_BLENDING"]),
+        ("sf_water_bevy::shaders::water_underwater", &["REPLACE"]),
     ];
     for (module, defs) in jobs {
         if let Err(e) = compile(module, defs) {
@@ -195,6 +201,28 @@ fn mesh_body_path_links_and_skips_the_clipmap() {
     assert_eq!(span, Some(crate::WaterParams::min_size().get()), "WaterParams layout on the mesh path");
     let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_material.wesl")).expect("source");
     assert!(src.contains(&format!("@if({def})")) && src.contains(&format!("@if(!{def})")), "the shader's def is not the key's");
+}
+
+/// U4a2: the drawn surface is one shared function, `water_common::surface_at`, which the waterline
+/// grid samples too, so the two cannot drift. The clipmap vertex shader calls it and no longer
+/// chains the cascades and shore waves itself; the flat mesh path links none of it.
+#[test]
+fn clipmap_vertex_draws_the_shared_surface() {
+    let clipmap = compile("sf_water_bevy::shaders::water_material", &[]).expect("compiles");
+    let mesh = compile("sf_water_bevy::shaders::water_material", &[crate::material::WATER_MESH_DEF]).expect("compiles");
+    assert!(clipmap.contains("surface_at"), "the clipmap draw does not link surface_at");
+    assert!(!mesh.contains("surface_at"), "the flat mesh path links the displaced surface");
+    let common = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_common.wesl")).expect("source");
+    let body = common.split("fn surface_at(").nth(1).expect("water_common defines surface_at");
+    let body = &body[..body.find("\n}").expect("surface_at ends")];
+    for step in ["shore_at(", "shore_scales(", "shore_slope(", "shore_wave_offset(", "displaced("] {
+        assert!(body.contains(step), "surface_at skips {step}");
+    }
+    let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_material.wesl")).expect("source");
+    let vertex = src.split("fn vertex(v: WaterVertex)").nth(1).expect("the clipmap vertex shader");
+    let vertex = &vertex[..vertex.find("\n}").expect("vertex ends")];
+    assert!(vertex.contains("surface_at("), "the clipmap vertex shader does not call surface_at");
+    assert!(!vertex.contains("displaced(") && !vertex.contains("shore_wave_offset("), "the vertex shader still builds its own surface");
 }
 
 /// River flow (`flow.rs`): the water draw links on the flowing mesh path (`WATER_MESH` +
@@ -389,41 +417,48 @@ fn underwater_post_matches_its_rust_side() {
     let line = src.lines().find(|l| l.starts_with("const MIN_EXTINCTION = ") || l.starts_with("const MIN_EXTINCTION: f32 = ")).expect("const MIN_EXTINCTION");
     let value: f32 = line.split('=').nth(1).unwrap().trim().trim_end_matches(';').parse().unwrap_or_else(|_| panic!("{line}"));
     assert_eq!(value, sf_water::underwater::MIN_EXTINCTION);
-    // An empty depth (reverse Z 0: nothing hit) is full extinction, never a distance.
-    assert!(src.contains("var transmittance = vec3(0.0);") && src.contains("if depth > 0.0 {"), "infinite depth is not the medium colour");
+    // An empty depth (reverse Z 0: nothing hit) is infinitely far (full extinction unless the ray
+    // leaves the water first, U4b), never a distance.
+    assert!(src.contains("var scene_d = FAR;") && src.contains("if depth > 0.0 {"), "infinite depth is not the medium colour");
     // Dual-source blending writes a per-channel transmittance; without it the mean goes in alpha.
     let dual = compile("sf_water_bevy::shaders::water_underwater", &["DUAL_SOURCE_BLENDING"]).expect("compiles");
     assert!(dual.contains("blend_src"), "no dual-source output");
     assert!(!wgsl.contains("blend_src"), "dual-source output without the feature");
 }
 
-/// U3: the post draws only for a camera fully under the water (uniform state 2) with the post on:
-/// never above (0) or split (1, the waterline's, U4), never with `--off underwater`. The extract
-/// gives the post its uniform and the sky gate (`SkyOccluded`) through that one test, the pass runs
-/// only on a view with the bindings the prepare makes from that uniform, and the vendored sky and
-/// the `sf_atmos` composite skip a view with the gate.
+/// U3 + U4a: the post draws for a camera under the water (uniform state 2) and, with the waterline
+/// on, for one split by the surface (1); never above (0), never with `--off underwater`; with the
+/// waterline off a split camera draws nothing (today's per-view rule). The sky gate (`SkyOccluded`)
+/// is only for state 2: a split camera sees the sky above the line. The extract gives the post its
+/// uniform through that one test, the pass runs only on a view with the bindings the prepare makes
+/// from that uniform, and the vendored sky and the `sf_atmos` composite skip a view with the gate.
 #[test]
-fn underwater_post_is_gated_on_state_two() {
-    use crate::{post_on, WaterMedium, WaterMediumSettings, WaterMediumUniform};
+fn underwater_post_is_gated_on_the_medium() {
+    use crate::{post_on, sky_occluded, WaterMedium, WaterMediumSettings, WaterMediumUniform};
+    use sf_water::waterline::Drive;
     use sf_water::MediumState;
     let on = WaterMediumSettings::default();
-    assert!(on.post, "the post is on by default");
+    assert!(on.post && on.waterline, "the post and the waterline are on by default");
     let off = WaterMediumSettings { post: false, ..on };
-    for (state, code) in [(MediumState::Above, 0), (MediumState::Split, 1), (MediumState::Under, 2)] {
-        let mut m = WaterMedium::default();
-        m.medium.state = state;
+    let no_line = WaterMediumSettings { waterline: false, ..on };
+    for (state, code) in [(Drive::Off, 0), (Drive::Waterline, 1), (Drive::Deep, 2)] {
+        let mut m = WaterMedium { drive: state, ..WaterMedium::default() };
+        // U4d: the CPU state does not gate the picture, the drive does.
+        m.medium.state = MediumState::Above;
         let u = WaterMediumUniform::from(&m);
         assert_eq!(u.state, code);
-        assert_eq!(post_on(&on, &u), code == 2, "{state:?}");
+        assert_eq!(post_on(&on, &u), code >= 1, "{state:?}");
+        assert_eq!(post_on(&no_line, &u), code == 2, "{state:?} with the waterline off");
         assert!(!post_on(&off, &u), "{state:?} with --off underwater");
+        assert_eq!(sky_occluded(&u), code == 2, "{state:?} sky gate");
     }
     let medium = std::fs::read_to_string(PathBuf::from(CRATE).join("src/medium.rs")).expect("source");
-    assert!(medium.contains("settings.post && medium.state == MediumState::Under.as_u32()"), "post_on changed");
     assert!(medium.contains("if post_on(&settings, &uniform) {"), "the extract does not gate on post_on");
-    assert!(medium.contains("e.insert((UnderwaterUniform::new(m, &look, sun, ambient, &settings), SkyOccluded));"), "uniform and sky gate not inserted together");
+    assert!(medium.contains("e.insert(UnderwaterUniform::new(m, &look, sun, ambient, &settings, eye.y).with_quality(**quality));"), "no uniform for the post");
+    assert!(medium.contains("if sky_occluded(&uniform) {\n                e.insert(SkyOccluded);\n            } else {\n                e.remove::<SkyOccluded>();"), "the sky gate does not follow the state");
     assert!(medium.contains("e.remove::<(UnderwaterUniform, SkyOccluded, crate::render::UnderwaterBindings)>();"), "the post is not removed when the camera surfaces");
     let render = std::fs::read_to_string(PathBuf::from(CRATE).join("src/render.rs")).expect("source");
-    assert!(render.contains("view: ViewQuery<(&UnderwaterBindings,"), "the pass runs without the bindings");
+    assert!(render.contains("view: ViewQuery<UnderwaterViewItem>,") && render.contains("type UnderwaterViewItem<'a> = (\n    &'a UnderwaterBindings,"), "the pass runs without the bindings");
     assert!(render.contains("views: Query<(Entity, &UnderwaterUniform,"), "the bindings are made without the uniform");
     assert!(render.contains("PassStage::Medium, underwater_pass"), "the pass is not at step 8b");
     assert!(render.contains("pass_span(&mut pass, \"water_underwater\")"), "no GPU timer");
@@ -552,4 +587,418 @@ fn riverness_path_links_and_thins_the_ribbon_by_dither() {
     let thin = src.find("if cover <= dither {").expect("the coverage test");
     let shade = src.find("let sh = shore_at(water, shore_field, shore_sampler, in.lagrangian);").expect("the first shading read");
     assert!(thin < shade, "the ribbon must thin out before anything is shaded");
+}
+
+/// Group 0 of a compiled shader against its Rust bind group layout: one global per entry at the
+/// entry's binding, of the entry's kind (uniform buffer, texture, sampler), and nothing else.
+fn assert_group_matches(module: &str, defs: &[&str], layout: &bevy_render::render_resource::BindGroupLayoutDescriptor) {
+    use bevy_render::render_resource::BindingType;
+    let wgsl = compile(module, defs).expect("compiles");
+    let parsed = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+    let globals: Vec<_> = parsed.global_variables.iter().filter_map(|(_, g)| g.binding.as_ref().filter(|b| b.group == 0).map(|b| (b.binding, g))).collect();
+    assert_eq!(globals.len(), layout.entries.len(), "{module} {defs:?}: bindings in group 0 vs the layout");
+    for entry in &layout.entries {
+        let (_, g) = globals.iter().find(|(b, _)| *b == entry.binding).unwrap_or_else(|| panic!("{module} {defs:?}: no binding {}", entry.binding));
+        let inner = &parsed.types[g.ty].inner;
+        let ok = match entry.ty {
+            BindingType::Buffer { ty: bevy_render::render_resource::BufferBindingType::Uniform, .. } => matches!(g.space, naga::AddressSpace::Uniform),
+            BindingType::Buffer { ty: bevy_render::render_resource::BufferBindingType::Storage { read_only }, .. } => {
+                matches!(g.space, naga::AddressSpace::Storage { access } if access.contains(naga::StorageAccess::STORE) != read_only)
+            }
+            BindingType::Texture { multisampled, .. } => matches!(inner, naga::TypeInner::Image { class: naga::ImageClass::Sampled { multi, .. } | naga::ImageClass::Depth { multi }, .. } if *multi == multisampled),
+            BindingType::Sampler(_) => matches!(inner, naga::TypeInner::Sampler { .. }),
+            _ => false,
+        };
+        assert!(ok, "{module} {defs:?}: binding {} is not a {:?}", entry.binding, entry.ty);
+    }
+}
+
+/// U4a: the waterline grid's shader and the post match their Rust layouts binding by binding (with
+/// and without MSAA); both read the `Underwater` struct at the size of its Rust mirror and the grid
+/// reads `WaterParams` at its; the grid's signed height is the twin of `sf_water::waterline_s`
+/// through the drawn surface (`surface_at`); the post weights the fog by a 1 px ramp from the line,
+/// with derivatives taken before any branch; the pass draws the grid before the post, GPU-timed.
+#[test]
+fn waterline_grid_and_post_match_their_rust_side() {
+    use bevy_render::render_resource::ShaderType;
+    assert_group_matches("sf_water_bevy::shaders::water_waterline", &[], &crate::render::waterline_layout());
+    assert_group_matches("sf_water_bevy::shaders::water_underwater", &[], &crate::render::underwater_layout(false));
+    assert_group_matches("sf_water_bevy::shaders::water_underwater", &["MULTISAMPLED"], &crate::render::underwater_layout(true));
+    let wgsl = compile("sf_water_bevy::shaders::water_waterline", &[]).expect("compiles");
+    let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+    assert!(module.entry_points.iter().any(|e| e.name == "waterline_grid" && e.stage == naga::ShaderStage::Fragment), "entry point waterline_grid");
+    let span_of = |member: &str| {
+        module.types.iter().find_map(|(_, ty)| match &ty.inner {
+            naga::TypeInner::Struct { members, span } if members.iter().any(|m| m.name.as_deref() == Some(member)) => Some(u64::from(*span)),
+            _ => None,
+        })
+    };
+    assert_eq!(span_of("grid"), Some(crate::UnderwaterUniform::min_size().get()), "Underwater layout in the grid pass");
+    assert_eq!(span_of("reflection"), Some(crate::WaterParams::min_size().get()), "WaterParams layout in the grid pass");
+    assert_eq!(crate::render::GRID_FORMAT, bevy_render::render_resource::TextureFormat::R16Float);
+
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let common = read("src/shaders/water_common.wesl");
+    let twin = common.split("fn waterline_s(").nth(1).expect("water_common defines waterline_s");
+    let twin = &twin[..twin.find("\n}\n").expect("end of waterline_s")];
+    assert!(twin.contains("x0 = p0.xz - (d.xz - x0);"), "the inversion is not sf_water's x0 <- p0.xz - D(x0).xz");
+    assert_eq!(twin.matches("surface_at(").count(), 2, "the twin does not read the drawn surface");
+    let grid = read("src/shaders/water_waterline.wesl");
+    assert!(grid.contains("let ndc = vec2(-1.0 + 2.0 * ij.x * medium.grid.z, 1.0 - 2.0 * ij.y * medium.grid.w);"), "texels are not sf_water::grid_ndc");
+    assert!(grid.contains("view.world_from_clip * vec4(ndc, 1.0, 1.0)"), "not the near plane of the jittered view");
+    let post = read("src/shaders/water_underwater.wesl");
+    let body = post.split("fn fog(").nth(1).expect("the post's fog");
+    let ramp = body.find("let under = saturate(0.5 - d_px);").expect("the 1 px ramp");
+    let first_branch = body.find("if ").expect("a branch");
+    assert!(body.find("dpdx(s), dpdy(s)").is_some_and(|d| d < first_branch) && ramp < first_branch, "derivatives after a branch");
+    for entry in ["fn underwater(", "fn underwater_replace("] {
+        let e = post.split(entry).nth(1).unwrap_or_else(|| panic!("{entry}"));
+        assert!(e.trim_start().split('\n').nth(1).is_some_and(|l| l.trim() == "let f = fog(in);"), "{entry} does not take the fog first (uniform control flow)");
+    }
+    let blend = post.split("fn underwater(").nth(1).expect("the post");
+    assert!(blend.contains("let fog_in = f.inscatter * f.under;") && blend.contains("mix(vec3(1.0), f.transmittance, f.under)"), "the fog is not weighted by the line");
+    for (name, value) in [("LINE_WHOLE", crate::LINE_WHOLE), ("LINE_GRID", crate::LINE_GRID), ("LINE_FLAT", crate::LINE_FLAT)] {
+        assert!(post.contains(&format!("const {name}: f32 = {value:?};")), "{name} differs from medium.rs");
+    }
+    let render = read("src/render.rs");
+    let grid_pass = render.find("pass_span(&mut pass, \"water_waterline\")").expect("the grid is not GPU-timed");
+    assert!(grid_pass < render.find("pass_span(&mut pass, \"water_underwater\")").expect("post timer"), "the grid draws after the post");
+}
+
+/// U4b: the replace pass's shader matches its Rust layout binding by binding (live colour, snapshot
+/// colour and depth, the snapshot's draw arguments read-only) and writes one plain colour; the blend
+/// path keeps its layouts. The exit distance and the source pick are the twins of `sf_water`'s
+/// `fog_distance` and `below_source`, the exit only on a split view; the snapshot counts as drawn by
+/// the gate's instance count (`water_gate.wesl` writes it at `args[1]`) or the always-drawn copy;
+/// the pass swaps the target only on the replace path.
+#[test]
+#[allow(clippy::float_cmp)] // exact: the WGSL literal must parse to the very constant
+fn replace_pass_matches_its_rust_side() {
+    assert_group_matches("sf_water_bevy::shaders::water_underwater", &["REPLACE"], &crate::render::underwater_replace_layout());
+    assert_group_matches("sf_water_bevy::shaders::water_underwater", &[], &crate::render::underwater_layout(false));
+    let wgsl = compile("sf_water_bevy::shaders::water_underwater", &["REPLACE"]).expect("compiles");
+    let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+    let entry = module.entry_points.iter().find(|e| e.name == "underwater_replace").expect("entry point underwater_replace");
+    assert_eq!(entry.stage, naga::ShaderStage::Fragment);
+    assert!(matches!(entry.function.result.as_ref().and_then(|r| r.binding.as_ref()), Some(naga::Binding::Location { location: 0, blend_src: None, .. })), "the replace pass writes one plain colour");
+    let plain = compile("sf_water_bevy::shaders::water_underwater", &[]).expect("compiles");
+    assert!(!plain.contains("underwater_replace") && !plain.contains("snapshot_args"), "the blend path carries the replace pass");
+
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let post = read("src/shaders/water_underwater.wesl");
+    let line = post.lines().find(|l| l.starts_with("const EXIT_MIN_RISE: f32 = ")).expect("const EXIT_MIN_RISE");
+    let value: f32 = line.split('=').nth(1).unwrap().trim().trim_end_matches(';').parse().unwrap_or_else(|_| panic!("{line}"));
+    assert_eq!(value, sf_water::underwater::EXIT_MIN_RISE);
+    let twin = post.split("fn fog_distance(").nth(1).expect("the fog_distance twin");
+    let twin = &twin[..twin.find("\n}\n").expect("end of fog_distance")];
+    assert!(twin.contains("if s < 0.0 && dir_y > EXIT_MIN_RISE {") && twin.contains("exit = max(-s / dir_y, 0.0);") && twin.contains("return min(scene_d, exit);"), "not sf_water::fog_distance");
+    assert!(post.contains("fn from_snapshot(live_depth: f32, snap_depth: f32) -> bool {\n    return live_depth <= snap_depth;\n}"), "not sf_water::below_source");
+    let fog = post.split("fn fog(").nth(1).expect("the fog");
+    assert!(fog.contains("if medium.line.x != LINE_WHOLE {") && fog.contains("d = t0 + fog_distance(scene_d - t0, s, dir.y);"), "the exit is not on split views only");
+    let replace = post.split("fn underwater_replace(").nth(1).expect("the replace pass");
+    assert!(replace.contains("if snapshot_args[1] > 0u && from_snapshot(") && replace.contains("let c = mix(above, fogged, f.under);"), "not mix(live, fogged, under) from the drawn snapshot");
+    let gate = read("src/shaders/water_gate.wesl");
+    assert!(gate.contains("args[1] = k;") && crate::render::GATE_ARGS_SNAPSHOT == 0, "the snapshot's instance count is not at args[1]");
+
+    let render = read("src/render.rs");
+    assert!(render.contains("[3u32, 1, 0, 0]"), "the always-drawn arguments do not draw");
+    let pass = render.split("fn underwater_pass(").nth(1).expect("the pass");
+    let pass = &pass[..pass.find("\n}\n").expect("end of the pass")];
+    assert_eq!(pass.matches("post_process_write()").count(), 1, "the pass swaps the target outside the replace path");
+    assert!(pass.contains("} else {\n        // The blend path.") && pass.contains("target.get_color_attachment()"), "no blend fallback");
+    let prepare = render.split("fn prepare_underwater(").nth(1).expect("prepare");
+    assert!(prepare.contains("samples == 1 && uniform.line.x != crate::LINE_WHOLE && camera.viewport.is_none()"), "the replace path is not single-sample split views only");
+}
+
+/// U4a: a split camera's uniform carries the waterline: the grid over the ocean (waves), a flat line
+/// at the surface (eye + depth below it) over another body, none fully under; the grid's size is
+/// `sf_water::waterline::grid_dims` of the setting at the view's aspect, with its texel steps.
+#[test]
+#[allow(clippy::float_cmp)] // exact: copies and reciprocals of small integers
+fn split_camera_uniform_carries_the_waterline() {
+    use crate::{UnderwaterUniform, WaterLook, WaterMedium, WaterMediumSettings, LINE_FLAT, LINE_GRID, LINE_WHOLE};
+    use bevy_math::Vec3;
+    use sf_water::waterline::Drive;
+    use sf_water::WaterKind;
+    let settings = WaterMediumSettings::default();
+    let uniform = |state, kind, depth| {
+        let mut m = WaterMedium { drive: state, ..WaterMedium::default() };
+        m.medium.kind = kind;
+        m.medium.depth = depth;
+        UnderwaterUniform::new(&m, &WaterLook::default(), Vec3::ONE, Vec3::ZERO, &settings, 2.0)
+    };
+    let ocean = uniform(Drive::Waterline, Some(WaterKind::Ocean), -0.02);
+    assert_eq!(ocean.line.x, LINE_GRID);
+    assert!(ocean.uses_grid());
+    assert_eq!(ocean.line.z, 3.0, "iterations");
+    assert_eq!(ocean.line.w, 64.0, "grid");
+    let lake = uniform(Drive::Waterline, Some(WaterKind::Lake), 0.25);
+    assert_eq!(lake.line.x, LINE_FLAT);
+    assert_eq!(lake.line.y, 2.25, "the lake's level = eye + depth below the surface");
+    assert!(!lake.uses_grid());
+    let under = uniform(Drive::Deep, Some(WaterKind::Ocean), 3.0);
+    assert_eq!(under.line.x, LINE_WHOLE);
+    assert!(!under.uses_grid());
+    let (sized, dims) = ocean.with_grid(2.0);
+    assert_eq!(dims, sf_water::waterline::grid_dims(64, 2.0));
+    assert_eq!(dims, (64, 32));
+    assert_eq!(sized.grid.x, 64.0);
+    assert_eq!(sized.grid.y, 32.0);
+    assert_eq!(sized.grid.z, 1.0 / 63.0);
+    assert_eq!(sized.grid.w, 1.0 / 31.0);
+}
+
+/// U4c: the meniscus. The shader's `meniscus_weight` and `refract_offset` are the twins of
+/// `sf_water::waterline`'s; the film is mixed over the result on both paths (as a blend on the
+/// blend path: in-scatter mixed toward the film, transmittance scaled by 1 - w), the refraction only
+/// on the replace path, read filtered from the live colour away from the line; the uniform carries
+/// the settings and the water quality tier zeroes the refraction below High.
+#[test]
+#[allow(clippy::float_cmp)] // exact: copies of the settings
+fn meniscus_film_and_refraction_match_their_rust_side() {
+    use crate::{UnderwaterUniform, WaterLook, WaterMedium, WaterMediumSettings, WaterQuality};
+    use bevy_math::Vec3;
+    use bevy_render::render_resource::{BindingType, TextureSampleType};
+    use sf_water::waterline::Drive;
+    use sf_water::WaterKind;
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let post = read("src/shaders/water_underwater.wesl");
+    let body = |name: &str| {
+        let b = post.split(&format!("fn {name}(")).nth(1).unwrap_or_else(|| panic!("no {name} twin"));
+        b[..b.find("\n}\n").expect("end")].to_string()
+    };
+    let weight = body("meniscus_weight");
+    assert!(weight.contains("if w <= 0.0 {") && weight.contains("return (1.0 - smoothstep(0.0, w, abs(d_px))) * strength;"), "not sf_water::meniscus_weight");
+    let offset = body("refract_offset");
+    assert!(offset.contains("if !(d_px > 0.0 && d_px < band) {") && offset.contains("let k = 1.0 - d_px / band;") && offset.contains("return px * k * k;"), "not sf_water::refract_offset");
+    let fog = body("fog");
+    assert!(fog.contains("out.film_w = meniscus_weight(d_px, medium.meniscus.x, medium.meniscus.y);"), "the film is not weighted from the line");
+    assert!(fog.contains("mix(vec3(1.0), albedo, medium.meniscus.z)") && fog.contains("(medium.ambient.rgb + medium.sun.rgb) * view.exposure"), "the film is not the light at the surface, tinted");
+    assert!(fog.contains("out.refract = grad / grad_len * refract_offset(d_px, medium.refract.y, medium.refract.x);"), "the refraction does not move away from the line");
+    let blend = body("underwater");
+    assert!(blend.contains("let inscatter = mix(fog_in, f.film, f.film_w);") && blend.contains("let transmittance = fog_t * (1.0 - f.film_w);"), "the blend path has no film");
+    assert!(!blend.contains("f.refract"), "the blend path cannot read the source");
+    let replace = body("underwater_replace");
+    assert!(replace.contains("textureSampleLevel(live_colour, grid_sampler, uv, 0.0)") && replace.contains("(in.position.xy + f.refract) / view.viewport.zw"), "no refracted read");
+    assert!(replace.contains("return vec4(mix(c, f.film, f.film_w), live.a);"), "the replace path has no film");
+    let layout = crate::render::underwater_replace_layout();
+    assert!(matches!(layout.entries[5].ty, BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, .. }), "the live colour is not filterable");
+
+    let settings = WaterMediumSettings { meniscus_px: 4.0, film_strength: 0.6, film_tint: 0.2, refract_px: 1.5, refract_band_px: 10.0, ..WaterMediumSettings::default() };
+    let mut m = WaterMedium { drive: Drive::Waterline, ..WaterMedium::default() };
+    m.medium.kind = Some(WaterKind::Ocean);
+    let u = UnderwaterUniform::new(&m, &WaterLook::default(), Vec3::ONE, Vec3::ZERO, &settings, 2.0);
+    assert_eq!((u.meniscus.x, u.meniscus.y, u.meniscus.z), (4.0, 0.6, 0.2));
+    assert_eq!((u.refract.x, u.refract.y), (1.5, 10.0));
+    for (q, on) in [(WaterQuality::Low, false), (WaterQuality::Medium, false), (WaterQuality::High, true), (WaterQuality::Ultra, true)] {
+        let g = u.with_quality(q);
+        assert_eq!(g.refract.x, if on { 1.5 } else { 0.0 }, "{q:?}");
+        assert_eq!((g.refract.y, g.meniscus), (10.0, u.meniscus), "{q:?} keeps the film");
+    }
+    let d = WaterMediumSettings::default();
+    assert_eq!((d.meniscus_px, d.film_strength, d.film_tint, d.refract_px, d.refract_band_px), (3.0, 0.5, 0.3, 2.0, 8.0));
+}
+
+/// U2: the surface seen from below. The water draw links with and without an environment map
+/// (the air along the refracted ray reads the probe only with one); the branch runs on back faces
+/// over an eye under them with `water.below` on, mixes the medium's radiance by `snell`'s `R` and
+/// returns before the SSPR and the front composition; `snell` and the medium term are the twins of
+/// `sf_water::underwater` (same constants, same formula lines).
+#[test]
+#[allow(clippy::float_cmp)] // exact: the WGSL literal must parse to the very constant
+fn surface_from_below_matches_its_rust_side() {
+    let with_env = compile("sf_water_bevy::shaders::water_material", &["ENVIRONMENT_MAP"]).expect("compiles");
+    let without = compile("sf_water_bevy::shaders::water_material", &[]).expect("compiles");
+    assert!(with_env.contains("compute_radiances") && !without.contains("compute_radiances"), "the probe along t only with an environment map");
+    let src = std::fs::read_to_string(format!("{CRATE}/src/shaders/water_material.wesl")).expect("material source");
+    let start = src.find("if !is_front && water.below.w > 0.5 && camera.y < in.world_position.y {").expect("the below branch, gated on the switch and the eye");
+    let end = start + src[start..].find("return vec4(below, 1.0);").expect("the branch returns its radiance");
+    let branch = &src[start..end];
+    for line in [
+        "let sn = snell(dot(N, V));",
+        "if valid && path < 1e5 {",
+        "air = behind;",
+        "environment_along(in.world_position.xyz, refract(-V, N, WATER_IOR), pbr.material.perceptual_roughness, in.position) * view.exposure",
+        "let medium = medium_at_infinity(look.absorption, look.scattering, water.below.rgb) * view.exposure;",
+        "var below = sn.x * medium + (1.0 - sn.x) * air;",
+    ] {
+        assert!(branch.contains(line), "below branch lacks `{line}`");
+    }
+    assert!(!branch.contains("sspr_sample"), "no SSPR from below");
+    assert!(end < src.find("var color = apply_pbr_lighting(pbr).rgb;").expect("front path"), "the branch returns before the front composition");
+
+    let common = std::fs::read_to_string(format!("{CRATE}/src/shaders/water_common.wesl")).expect("common source");
+    let value = |name: &str| -> f32 {
+        let line = common.lines().find(|l| l.starts_with(&format!("const {name}: f32 = "))).unwrap_or_else(|| panic!("const {name}"));
+        line.split('=').nth(1).unwrap().trim().trim_end_matches(';').parse().expect("a number")
+    };
+    assert_eq!(value("WATER_IOR"), sf_water::underwater::WATER_IOR);
+    assert_eq!(value("MEDIUM_MIN_EXTINCTION"), sf_water::underwater::MIN_EXTINCTION);
+    let rust = std::fs::read_to_string(format!("{CRATE}/../sf_water/src/underwater.rs")).expect("sf_water source");
+    for line in [
+        "let sin_t2 = n * n * (1.0 - cos_i * cos_i);",
+        "if sin_t2 >= 1.0 {",
+        "let rs = (n * cos_i - cos_t) / (n * cos_i + cos_t);",
+        "let rp = (n * cos_t - cos_i) / (n * cos_t + cos_i);",
+    ] {
+        assert!(common.contains(line) && rust.contains(line), "snell twins differ at `{line}`");
+    }
+    assert!(common.contains("return max(scattering, vec3(0.0)) / sigma_t * light;"), "medium at infinity = albedo x light");
+    // The CPU reference at infinity, depth 0: albedo x (ambient + sun).
+    let optics = sf_water::underwater::UnderwaterOptics::from_optics(&sf_water::WaterOptics::default(), 1.0);
+    let light = sf_water::underwater::UnderwaterLight { sun: bevy_math::Vec3::splat(2.0), ambient: bevy_math::Vec3::splat(0.5) };
+    let far = sf_water::underwater::underwater_colour(bevy_math::Vec3::ONE, f32::INFINITY, 0.0, &optics, light);
+    assert!((far - optics.albedo() * 2.5).abs().max_element() < 1e-6, "{far:?}");
+}
+
+/// W-LENS2: the lens pass matches its Rust layout binding by binding, reads `Lens` and `Underwater`
+/// at the sizes of their Rust mirrors, has the `lens` fragment entry, masks by the post's
+/// `signed_height` twin, and runs after TAA / DLSS and before bloom, GPU-timed as `water_lens`.
+#[test]
+fn lens_pass_matches_its_rust_side() {
+    use bevy_render::render_resource::ShaderType;
+    assert_group_matches("sf_water_bevy::shaders::water_lens", &[], &crate::lens::lens_layout());
+    let wgsl = compile("sf_water_bevy::shaders::water_lens", &[]).expect("compiles");
+    let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+    assert!(module.entry_points.iter().any(|e| e.name == "lens" && e.stage == naga::ShaderStage::Fragment), "entry point lens");
+    let span_of = |member: &str| {
+        module.types.iter().find_map(|(_, ty)| match &ty.inner {
+            naga::TypeInner::Struct { members, span } if members.iter().any(|m| m.name.as_deref() == Some(member)) => Some(u64::from(*span)),
+            _ => None,
+        })
+    };
+    assert_eq!(span_of("motion"), Some(crate::LensUniform::min_size().get()), "Lens layout");
+    assert_eq!(span_of("grid"), Some(crate::UnderwaterUniform::min_size().get()), "Underwater layout");
+
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let body = |src: &str, name: &str| {
+        let f = src.split(&format!("fn {name}(")).nth(1).unwrap_or_else(|| panic!("defines {name}")).to_string();
+        f[..f.find("\n}\n").expect("end")].to_string()
+    };
+    let lens = read("src/shaders/water_lens.wesl");
+    let post = read("src/shaders/water_underwater.wesl");
+    for line in ["let tc = (uv * (medium.grid.xy - 1.0) + 0.5) / medium.grid.xy;", "return near_point(uv).y - medium.line.y;"] {
+        assert!(body(&lens, "signed_height").contains(line) && body(&post, "signed_height").contains(line), "signed_height twin: {line}");
+    }
+    assert_eq!(body(&lens, "near_point"), body(&post, "near_point"), "near_point twin");
+    assert!(lens.contains("drops.motion.y > 0.5 && signed_height(in.uv) <= 0.0"), "masked to s > 0 on a split view");
+    let rust = read("src/lens.rs");
+    assert!(rust.contains("lens_pass.after(Core3dSystems::EarlyPostProcess).before(Core3dSystems::PostProcess)"), "after TAA / DLSS, before bloom");
+    assert!(rust.contains("pass_span(&mut pass, \"water_lens\")"), "GPU-timed");
+    assert!(rust.contains("target.post_process_write()"), "reads the frame, writes the other target");
+}
+
+/// U5b1: the caustics raster and resolve match their Rust layouts binding by binding, read
+/// `Caustics` at the size of its Rust mirror, have their entry points, land with the twin's maths
+/// (`sf_water::caustics::landing`, the material's normal, the anchored run), and run after the FFT,
+/// before the main pass, cull none, additive, GPU-timed as `water_caustics`.
+#[test]
+fn caustics_pass_matches_its_rust_side() {
+    use bevy_render::render_resource::ShaderType;
+    assert_group_matches("sf_water_bevy::shaders::water_caustics", &[], &crate::caustics::raster_layout());
+    assert_group_matches("sf_water_bevy::shaders::water_caustics", &["RESOLVE"], &crate::caustics::resolve_layout());
+    for (defs, entries) in [(&[][..], &[("raster_vertex", naga::ShaderStage::Vertex), ("raster_fragment", naga::ShaderStage::Fragment)][..]), (&["RESOLVE"][..], &[("resolve", naga::ShaderStage::Fragment)][..])] {
+        let wgsl = compile("sf_water_bevy::shaders::water_caustics", defs).expect("compiles");
+        let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+        for (name, stage) in entries {
+            assert!(module.entry_points.iter().any(|e| e.name == *name && e.stage == *stage), "entry point {name} {defs:?}");
+        }
+        let span = module.types.iter().find_map(|(_, ty)| match &ty.inner {
+            naga::TypeInner::Struct { members, span } if members.iter().any(|m| m.name.as_deref() == Some("depths")) => Some(u64::from(*span)),
+            _ => None,
+        });
+        assert_eq!(span, Some(crate::CausticsUniform::min_size().get()), "Caustics layout {defs:?}");
+    }
+
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let shader = read("src/shaders/water_caustics.wesl");
+    for line in [
+        // The material's normal (twin `normal_from_slopes`).
+        "normalize(vec3(-s.x / max(1.0 + s.z, 0.2), 1.0, -s.y / max(1.0 + s.w, 0.2)))",
+        // The anchored landing (twin `landing`).
+        "let run = t.xz * ((z + d.y) / max(-t.y, caustics.flat.w)) - t0.xz * (z / max(-t0.y, caustics.flat.w));",
+        "return vec2<f32>(f32(i), f32(j)) * caustics.tile.y + d.xz + run;",
+        // The twin's two triangles per cell: (i,j)(i+1,j)(i+1,j+1) and (i,j)(i+1,j+1)(i,j+1).
+        "let ob = select(vec2(1u, 1u), vec2(1u, 0u), first);",
+        "let oc = select(vec2(0u, 1u), vec2(1u, 1u), first);",
+        // Wallace's ratio, clamped.
+        "out.ratio = min(caustics.tile.z / max(abs(area), 1e-12), caustics.tile.w);",
+        // The fold: the margin target's aliases modulo N, clamped.
+        "let q = p + vec2(a, b) * n;",
+        "return vec4(min(sum, caustics.tile.w), 0.0, 0.0, 1.0);",
+    ] {
+        assert!(shader.contains(line), "water_caustics.wesl: {line}");
+    }
+    let rust = read("src/caustics.rs");
+    for line in [
+        "caustics_pass.after(crate::render::fft_pass).before(Core3dSystems::MainPass)",
+        "time_span(ctx.command_encoder(), \"water_caustics\")",
+        "cull_mode: None",
+        "BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add }",
+        "if !guard.claim(frame.tick)",
+        "if !state.fft_run",
+    ] {
+        assert!(rust.contains(line), "caustics.rs: {line}");
+    }
+}
+
+/// U5c: the water draw applies the caustics from above. The material binds the array at 114 (a
+/// `texture_2d_array`) and its sampler at 115, as `WaterExt` declares; the WGSL lookup is the twin
+/// of `sf_water::caustics` line by line (`lookup_uv`, `PlaneMix::at` / `apply`, `fade`,
+/// `view_fade`, the hard step where the edges meet); the apply multiplies the refracted scene on the
+/// front face only, by `max(0, 1 + k (c − 1))` with the CSM at the receiver's own view z, on the key
+/// light found by direction; the raster draws the finest cascade (the last layer, not `fft.count`).
+#[test]
+fn caustics_apply_from_above_matches_its_rust_side() {
+    let wgsl = compile("sf_water_bevy::shaders::water_material", &[]).expect("compiles");
+    let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+    let global = |binding: u32| {
+        module.global_variables.iter().find_map(|(_, g)| (g.binding.as_ref().is_some_and(|b| b.group == 3 && b.binding == binding)).then(|| module.types[g.ty].inner.clone()))
+    };
+    assert!(matches!(global(114), Some(naga::TypeInner::Image { dim: naga::ImageDimension::D2, arrayed: true, .. })), "caustics array at 114");
+    assert!(matches!(global(115), Some(naga::TypeInner::Sampler { comparison: false })), "its sampler at 115");
+
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let common = read("src/shaders/water_common.wesl");
+    for line in [
+        // `lookup_uv`.
+        "let sun_offset = t0.xz * (d / max(-t0.y, CAUSTICS_MIN_DESCENT));",
+        "let swell = grad_long * (d * (1.0 - 1.0 / WATER_IOR));",
+        "return fract((xz + phase - sun_offset - swell) / size);",
+        // `PlaneMix::at`: linear above the first plane, the last alone past it, log between two.
+        "return vec3(-1.0, 0.0, clamp(d / first, 0.0, 1.0));",
+        "return vec3(f32(last), f32(last), 1.0);",
+        "return vec3(f32(hi - 1u), f32(hi), log(d / a) / log(b / a));",
+        // `PlaneMix::apply` (1 stands in for the surface), minus 1.
+        "return a + (b - a) * pm.z - 1.0;",
+        // `fade`, `view_fade` and the twin's `smoothstep`.
+        "return caustics_step(0.0, f.x, d) * (1.0 - caustics_step(f.y, f.z, d));",
+        "return 1.0 - caustics_step(f.x, f.y, distance);",
+        "if e1 <= e0 {\n        return step(e0, x);",
+        "const CAUSTICS_MIN_DESCENT: f32 = 1e-4;",
+    ] {
+        assert!(common.contains(line), "water_common.wesl: {line}");
+    }
+    assert_eq!(sf_water::caustics::MIN_DESCENT.to_bits(), 1e-4_f32.to_bits(), "CAUSTICS_MIN_DESCENT mirrors the twin");
+    let material = read("src/shaders/water_material.wesl");
+    for line in [
+        "if is_front {\n                behind *= caustics_from_above(r, in.world_position.y, camera, look.caustics, s_long, rpx);",
+        "let k0 = water.caustics.x * look_caustics * water.waves.y;",
+        "let d = surface_y - r.y;",
+        "let view_z = (view.view_from_world * vec4(r, 1.0)).z;",
+        "v = fetch_directional_shadow(li, vec4(r, 1.0), vec3(0.0, 1.0, 0.0), view_z, frag);",
+        "let c = dot(lights.directional_lights[i].direction_to_light.xyz, to_light);",
+        "let f = u32(water.misc.x) - 1u;",
+        "return max(0.0, 1.0 + k * c);",
+        "s_long += select(vec2(0.0), tap.xy, c + 1u < n_cascades);",
+        "return Look(a.xyz, b.xyz, a.w, b.w, c.x, c.y, c.z);",
+    ] {
+        assert!(material.contains(line), "water_material.wesl: {line}");
+    }
+    let rust = read("src/material.rs");
+    assert!(rust.contains("#[texture(114, dimension = \"2d_array\")]\n    #[sampler(115)]\n    pub caustics: Handle<Image>,"), "material.rs: the binding");
+    let pass = read("src/caustics.rs");
+    assert!(pass.contains("let layer = state.layers - 1;"), "caustics.rs: the finest cascade");
+    let snapshot = read("src/shaders/water_snapshot.wesl");
+    assert!(snapshot.contains("before the sky, clouds and fog"), "the snapshot header says when it is taken");
 }

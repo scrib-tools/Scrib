@@ -28,15 +28,21 @@ struct Body {
     grounded: bool,
     edge: f32,
     floor: f32,
+    /// Water surface height: below it the body swims (no gravity; `NEG_INFINITY` = dry).
+    water: f32,
 }
 
 impl Body {
     fn at(y: f32) -> Self {
-        Self { pos: Vec3::new(0.0, y, 0.0), vy: 0.0, grounded: y <= 0.0, edge: f32::INFINITY, floor: -50.0 }
+        Self { pos: Vec3::new(0.0, y, 0.0), vy: 0.0, grounded: y <= 0.0, edge: f32::INFINITY, floor: -50.0, water: f32::NEG_INFINITY }
     }
 
     fn ground(&self) -> f32 {
         if self.pos.z < self.edge { 0.0 } else { self.floor }
+    }
+
+    fn swims(&self) -> bool {
+        self.pos.y < self.water
     }
 
     fn apply(&mut self, out: &ActionOutput) {
@@ -45,6 +51,11 @@ impl Body {
             self.grounded = false;
         }
         self.pos += out.intent.desired_velocity * DT;
+        if self.swims() {
+            self.vy = 0.0;
+            self.grounded = false;
+            return;
+        }
         if self.grounded && self.ground() < self.pos.y - 0.01 {
             self.grounded = false;
         }
@@ -60,7 +71,7 @@ impl Body {
     }
 
     fn sense(&self) -> Sense {
-        Sense { grounded: self.grounded, vertical_speed: self.vy, planar_speed: 0.0, yaw: 0.0, focus: None, obstacle: None, ..Sense::default() }
+        Sense { grounded: self.grounded, vertical_speed: self.vy, planar_speed: 0.0, yaw: 0.0, focus: None, obstacle: None, swim: self.swims().then_some(SwimSense { below_top: self.water - self.pos.y }), ..Sense::default() }
     }
 }
 
@@ -127,13 +138,13 @@ fn started(out: &ActionOutput, id: &str) -> bool {
 #[test]
 fn base_rules_load_and_know_their_slots() {
     let rules = base();
-    assert_eq!(rules.len(), 6);
+    assert_eq!(rules.len(), 7);
     assert!(rules.check_slots(&slots()).is_empty(), "{:?}", rules.check_slots(&slots()));
     let missing = rules.check_slots(&SlotTable::new());
     assert!(missing.iter().any(|e| e.message.contains("air.land.hard")), "{missing:?}");
     // Priority order: landing before jump before interact before locomotion.
     let order: Vec<&str> = rules.iter().map(CompiledRule::id).collect();
-    assert_eq!(order, ["land.hard", "land.normal", "air.jump", "interact.use", "loco", "air.fall"]);
+    assert_eq!(order, ["land.hard", "land.normal", "air.jump", "interact.use", "loco", "air.fall", "loco.swim"]);
 }
 
 #[test]
@@ -162,7 +173,7 @@ fn load_errors_name_the_mod_and_rule() {
 fn a_later_rule_with_the_same_id_replaces_the_earlier() {
     let patch = r#"[(id: "air.jump", kind: Air, category: Jump, slots: ["air.jump"], entry: (classes: [Jump], states: [Grounded]), launch: Some(Speed(2.0)))]"#;
     let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("Moon".into()), patch).build().unwrap();
-    assert_eq!(rules.len(), 6);
+    assert_eq!(rules.len(), 7);
     let mut sim = Sim::new(rules, Body::at(0.0));
     assert_eq!(sim.press(ActionClass::Jump).launch, Some(2.0));
 }
@@ -861,4 +872,174 @@ fn look_limits_hold_until_cancel_move_and_only_with_look() {
         let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("C".into()), &r).build().unwrap_err();
         assert!(errors.iter().any(|e| e.message.starts_with("look:")), "{bad}: {errors:?}");
     }
+}
+
+// ---- Swimming (swimming.md SW-4) ---------------------------------------------------------
+
+/// A body 2 m under a water surface at y = 0 (the stand-in floats: no gravity in water).
+fn swimmer() -> Sim {
+    let mut body = Body::at(-2.0);
+    body.grounded = false;
+    body.water = 0.0;
+    Sim::base(body)
+}
+
+#[test]
+fn a_swimming_body_runs_the_swim_rule_never_a_fall() {
+    let mut sim = swimmer();
+    for _ in 0..120 {
+        let out = sim.idle();
+        assert!(!started(out, "air.fall"), "a swimmer never falls (tick {})", out.tick.0);
+        assert_eq!(sim.rule(), RuleKey::of("loco.swim"));
+    }
+    let stroke = Command { stick: Vec2::new(0.0, 1.0), ..Command::default() };
+    for _ in 0..60 {
+        sim.run(stroke);
+        assert_eq!(sim.rule(), RuleKey::of("loco.swim"));
+    }
+}
+
+#[test]
+fn a_jump_into_water_ends_the_jump_with_no_landing() {
+    let mut body = Body::at(0.0);
+    body.edge = -1.0; // standing on the quay's lip: the pit (and the water in it) under the jump
+    body.water = -0.5;
+    let mut sim = Sim::base(body);
+    let wait = Command::default();
+    let mut jump = wait;
+    jump.buttons.pressed.insert(ActionClass::Jump);
+    jump.buttons.held.insert(ActionClass::Jump);
+    assert!(sim.run(jump).launch.is_some(), "the jump launches from the quay");
+    assert_eq!(sim.rule(), RuleKey::of("air.jump"));
+    let mut entered = false;
+    for _ in 0..300 {
+        let wet = sim.body.swims();
+        let out = sim.run(wait).clone();
+        if !wet {
+            assert_eq!(sim.rule(), RuleKey::of("air.jump"), "the jump holds through the air");
+            continue;
+        }
+        assert!(out.events.iter().any(|e| e.kind == EventKind::MoveEnd(RuleKey::of("air.jump"))), "{:?}", out.events);
+        assert_eq!(sim.rule(), RuleKey::of("loco.swim"));
+        assert!(!out.events.iter().any(|e| e.kind == EventKind::Land), "water entry is no landing");
+        assert!(!started(&out, "land.normal") && !started(&out, "land.hard"), "no landing band in water: {:?}", out.events);
+        entered = true;
+        break;
+    }
+    assert!(entered, "the jump reaches the water");
+}
+
+#[test]
+fn a_jump_press_while_swimming_is_latched_and_starts_no_jump() {
+    let mut sim = swimmer();
+    sim.idle();
+    let out = sim.press(ActionClass::Jump).clone();
+    assert!(out.launch.is_none());
+    assert!(!started(&out, "air.jump"));
+    assert!(sim.state.timers.jump_pressed.is_none(), "not the air jump buffer");
+    // Latched and fired: the jump rule refuses it on its states (a swim-state Jump rule could take it).
+    assert!(out.refusals.contains(&Refusal { rule: RuleKey::of("air.jump"), reason: Refused::State }), "{:?}", out.refusals);
+    assert_eq!(sim.rule(), RuleKey::of("loco.swim"));
+}
+
+#[test]
+fn walking_off_a_ledge_into_water_has_no_coyote_jump() {
+    let n = u32::from(CharacterParams::default().coyote_ticks);
+    let mut body = Body::at(0.0);
+    body.edge = 0.2;
+    body.water = -0.01;
+    let mut sim = Sim::base(body);
+    let walk = Command { stick: Vec2::new(0.0, 1.0), ..Command::default() };
+    while sim.body.grounded {
+        sim.run(walk);
+    }
+    let off = sim.tick.0 + 1; // first tick the step senses the air
+    while !sim.body.swims() {
+        sim.run(walk);
+    }
+    let out = sim.press(ActionClass::Jump).clone();
+    assert!(out.tick.0 - off < n, "the press falls inside the coyote window ({} ticks)", out.tick.0 - off);
+    assert!(out.launch.is_none(), "no coyote jump from the water");
+    assert_eq!(sim.rule(), RuleKey::of("loco.swim"));
+}
+
+#[test]
+fn sneak_held_in_water_is_no_sneak_gait() {
+    let mut sim = swimmer();
+    let mut dive = Command::default();
+    dive.buttons.held.insert(ActionClass::Sneak);
+    assert_ne!(sim.run(dive).intent.gait, sf_controller::Gait::Sneak);
+    assert_eq!(sim.state.mode.mode, Mode::Normal);
+    let mut stroke = Command { stick: Vec2::new(0.0, 1.0), ..Command::default() };
+    stroke.buttons.held.insert(ActionClass::Sneak);
+    assert_ne!(sim.run(stroke).intent.gait, sf_controller::Gait::Sneak);
+    assert_eq!(sim.state.mode.mode, Mode::Normal);
+}
+
+// ---- Dive and pitch steering (swimming.md SW-5) ------------------------------------------
+
+/// A swimmer whose feet are `depth` under the swim top (the stand-in's water surface at y = 0).
+fn swimmer_at(depth: f32) -> Sim {
+    let mut body = Body::at(-depth);
+    body.grounded = false;
+    body.water = 0.0;
+    Sim::base(body)
+}
+
+fn held(classes: &[ActionClass]) -> Command {
+    let mut cmd = Command::default();
+    for &c in classes {
+        cmd.buttons.held.insert(c);
+    }
+    cmd
+}
+
+/// Forward along the view (yaw 0 = +Z), looking 45 degrees down.
+fn forward_looking_down() -> Command {
+    Command { stick: Vec2::new(0.0, 1.0), view: ViewDir { yaw: 0.0, pitch: -std::f32::consts::FRAC_PI_4 }, ..Command::default() }
+}
+
+fn planar(v: Vec3) -> f32 {
+    Vec2::new(v.x, v.z).length()
+}
+
+#[test]
+fn at_the_top_sneak_held_dives_with_no_stick() {
+    let mut sim = swimmer_at(0.1);
+    let v = sim.run(held(&[ActionClass::Sneak])).intent.desired_velocity;
+    assert!(v.y < 0.0, "Sneak held dives: {v}");
+    assert!(planar(v) < 1e-6, "no stick, no stroke: {v}");
+}
+
+#[test]
+fn at_the_top_the_view_pitch_does_not_steer() {
+    let mut sim = swimmer_at(0.1);
+    let v = sim.run(forward_looking_down()).intent.desired_velocity;
+    assert!(planar(v) > 1.0, "the stroke goes forward: {v}");
+    assert!(v.y.abs() < 1e-6, "no accidental dive at the surface: {v}");
+}
+
+#[test]
+fn under_the_top_the_stroke_follows_the_view_pitch() {
+    let mut sim = swimmer_at(1.0);
+    let v = sim.run(forward_looking_down()).intent.desired_velocity;
+    assert!(planar(v) > 1.0, "{v}");
+    assert!((v.y / planar(v) + 1.0).abs() < 1e-3, "45 degrees down: {v}");
+}
+
+#[test]
+fn jump_and_sneak_held_together_neither_rise_nor_dive() {
+    let mut sim = swimmer_at(1.0);
+    assert!(sim.run(held(&[ActionClass::Jump, ActionClass::Sneak])).intent.desired_velocity.y.abs() < 1e-6, "both held: neither");
+    assert!(sim.run(held(&[ActionClass::Jump])).intent.desired_velocity.y > 0.0, "Jump held rises");
+}
+
+#[test]
+fn on_land_the_swim_keys_and_the_pitch_do_nothing() {
+    let mut sim = Sim::base(Body::at(0.0));
+    let mut cmd = forward_looking_down();
+    cmd.buttons.held.insert(ActionClass::Sneak);
+    let v = sim.run(cmd).intent.desired_velocity;
+    assert!(v.y.abs() < 1e-6, "{v}");
+    assert!(planar(v) > 0.5, "{v}");
 }
