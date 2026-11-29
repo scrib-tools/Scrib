@@ -331,7 +331,9 @@ breaks: see [(d) World rules](interaction-world-rules.md) (IN28).
 | `interact.claim.move_tolerance_deg` | deg | 20 | 1-90 | Guess | Gameplay |
 | `interact.queue.capacity` | count | 3 | 0-16 | Guess | Gameplay |
 | `interact.queue.ticket_lease_s` | s | 30 | 5-300 | Guess | Gameplay |
-| `interact.focus.hold_s` | s | 0.35 | 0.1-1.5 | Guess (RDR2-style hold prompt) | Presentation |
+| `interact.focus.hold_s` | s | 0.35 | 0.1-2.0 | Guess (RDR2-style hold prompt; range IN47a) | Presentation |
+| `interact.focus.commit_hold_s` | s | 1.0 | 0.1-2.0 | Guess (IN47a: Cyberpunk car exit 1 s; interaction-actions.md) | Presentation |
+| `interact.focus.list_warn_rows` | count | 6 | 2-32 | Guess (IN47a: no published cap; def lint) | Presentation |
 | `interact.focus.switch_margin` | ratio | 0.2 | 0-1 | Guess (hysteresis against prompt flicker, gta6.md §2) | Presentation |
 | `interact.focus.switch_s` | s | 0.15 | 0-1 | Guess | Presentation |
 | `interact.claim.hand_max` | count | 2 | 0-4 | Guess (two hands) | Gameplay |
@@ -352,7 +354,7 @@ breaks: see [(d) World rules](interaction-world-rules.md) (IN28).
 | `interact.place.spread_m` | m | 0.4 | 0.1-2 | Guess (spiral spacing; reach √15 × 0.4 ≈ 1.5 m at 16 tries) | Gameplay |
 | `interact.place.floor_tries` | count | 16 | 1-64 | Guess (16 points ≈ 1.5 m reach at 0.4 m) | Gameplay |
 
-All `Scope::Dev`, `Lifetime::Live` except `interact.focus.hold_s` (`Scope::Player`, a menu row). Record data (carry
+All `Scope::Dev`, `Lifetime::Live` except `interact.focus.hold_s` and `interact.focus.commit_hold_s` (`Scope::Player`, menu rows). Record data (carry
 class multipliers, verb priorities, queue capacities per def, job durations) is mod data with its own source, not a
 tunable.
 

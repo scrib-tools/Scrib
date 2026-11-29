@@ -218,6 +218,7 @@ fn def_defaults_are_the_struct_defaults() {
         (&MOVE_TOLERANCE_DEG, d.move_tolerance_deg),
         (&TICKET_LEASE_S, d.ticket_lease_s),
         (&FOCUS_HOLD_S, d.focus_hold_s),
+        (&FOCUS_COMMIT_HOLD_S, d.focus_commit_hold_s),
         (&FOCUS_SWITCH_MARGIN, d.focus_switch_margin),
         (&FOCUS_SWITCH_S, d.focus_switch_s),
         (&DOOR_SWING_S, d.door_swing_s),
@@ -266,6 +267,7 @@ fn def_defaults_are_the_struct_defaults() {
         (&HAND_MAX, d.hand_max),
         (&PLACE_FLOOR_TRIES, d.place_floor_tries),
         (&DEBRIS_BREAKS_PER_TICK, d.debris_breaks_per_tick),
+        (&FOCUS_LIST_WARN_ROWS, d.focus_list_warn_rows),
     ];
     assert_eq!(DEBRIS_AWAKE_MAX.default_value(), u32::from(d.debris_awake_max), "interact.debris.awake_max");
     assert_eq!(RULES_EVALS_PER_TICK.default_value(), u32::from(d.rules_evals_per_tick), "interact.rules.evals_per_tick");

@@ -56,8 +56,8 @@ to `pick` (`probe`), IN33. Rows in focus order (files in `mwclass/` unless named
 - **Prompts.** Statics have no name and no tooltip in vanilla (`hasToolTip`); the adapter gives seat slots a
   verb-only prompt ("Sit", owner Q5), off in Classic. Several uses of one object are verbs in the hold list.
 - **Contextual actions (IN47, BG-41;** `superfargoth/docs/specs/interaction-actions.md`**).** Carryable `LIGH`: lit
-  `E Take` + `Q Snuff`, unlit `E Take` + `Q Relight`; hold `E` lists them, bash last on a locked object (once IN37c1-c2 offer it). Take carries
-  `Commit::IfOwned` (vanilla counts taking an owned item as theft): an owned candle is `E Snuff` + `Q Take` with the
+  `E Take` + `Q Snuff`, unlit `E Take` + `Q Relight`; hold `E` lists them, bash last on a locked object (once IN37c1-c2 offer it). The adapter's `CommitRules`
+  give take `Commit::IfOwned` (vanilla counts taking an owned item as theft): an owned candle is `E Snuff` + `Q Take` with the
   hold ring; an owned def-less item (Census office) is `Q Take` with the ring and nothing on `E`.
 
 ## Defs from the census (IN32)

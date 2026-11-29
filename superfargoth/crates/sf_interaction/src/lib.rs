@@ -48,6 +48,7 @@ pub mod index;
 pub mod light;
 pub mod noise;
 pub mod params;
+pub mod prompt;
 pub mod rest;
 pub mod rules;
 pub mod spot;
@@ -84,6 +85,7 @@ pub use light::{
 };
 pub use noise::{Noise, NoiseCase, NoiseMerge, loudness_m};
 pub use params::InteractParams;
+pub use prompt::{Commit, CommitRules, PromptSlots, list_rows, list_too_long, prompt_slots};
 pub use rest::VERB_SLEEP;
 pub use rules::{
     Cause, Flammable, InteractionRule, MaterialDef, RuleEvent, RuleOutput, RuleQueue, RuleResult, Rules, step_rules,
@@ -114,6 +116,8 @@ mod tests_impact;
 mod tests_light;
 #[cfg(test)]
 mod tests_noise;
+#[cfg(test)]
+mod tests_prompt;
 #[cfg(test)]
 mod tests_queries;
 #[cfg(test)]

@@ -255,13 +255,29 @@ pub const TICKET_LEASE_S: Def<f32> = gp(def!(float "interact.queue.ticket_lease_
     .unit(Unit::Seconds)
     .help("A queue ticket's lease without renewal"));
 pub const FOCUS_HOLD_S: Def<f32> = def!(float "interact.focus.hold_s" = 0.35)
-    .range(0.1, 1.5)
+    .range(0.1, 2.0)
     .unit(Unit::Seconds)
     .source(Source::Guess)
     .scope(Scope::Player)
     .net(Net::Presentation)
     .lifetime(Lifetime::Live)
     .help("Hold of interact after which the focus lists every verb (RDR2-style hold prompt)");
+pub const FOCUS_COMMIT_HOLD_S: Def<f32> = def!(float "interact.focus.commit_hold_s" = 1.0)
+    .range(0.1, 2.0)
+    .unit(Unit::Seconds)
+    .source(Source::Guess)
+    .scope(Scope::Player)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live)
+    .help("Hold of a verb that must be committed (taking an owned item) before it runs (Cyberpunk car exit 1 s; under XAG's 3 s barrier)");
+pub const FOCUS_LIST_WARN_ROWS: Def<u32> = def!(count "interact.focus.list_warn_rows" = 6)
+    .range(2, 32)
+    .unit(Unit::Count)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live)
+    .help("A def that can list more uses than this is linted (no published cap: interaction-prompts research decision 5)");
 pub const FOCUS_SWITCH_MARGIN: Def<f32> = pres(def!(float "interact.focus.switch_margin" = 0.2)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
@@ -446,6 +462,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &QUEUE_CAPACITY,
     &TICKET_LEASE_S,
     &FOCUS_HOLD_S,
+    &FOCUS_COMMIT_HOLD_S,
+    &FOCUS_LIST_WARN_ROWS,
     &FOCUS_SWITCH_MARGIN,
     &FOCUS_SWITCH_S,
     &HAND_MAX,
@@ -748,9 +766,7 @@ impl Plugin for InteractionPlugin {
         bind!(app, MOVE_TOLERANCE_DEG, |p, v| p.move_tolerance_deg = v);
         bind!(app, QUEUE_CAPACITY, |p, v| p.queue_capacity = to_u8(v));
         bind!(app, TICKET_LEASE_S, |p, v| p.ticket_lease_s = v);
-        bind!(app, FOCUS_HOLD_S, |p, v| p.focus_hold_s = v);
-        bind!(app, FOCUS_SWITCH_MARGIN, |p, v| p.focus_switch_margin = v);
-        bind!(app, FOCUS_SWITCH_S, |p, v| p.focus_switch_s = v);
+        bind_focus(app);
         bind!(app, HAND_MAX, |p, v| p.hand_max = to_u8(v));
         bind!(app, DOOR_SWING_S, |p, v| p.door_swing_s = v);
         bind!(app, DOOR_CLOSE_BEHIND_S, |p, v| p.door_close_behind_s = v);
@@ -801,6 +817,15 @@ fn bind_rules(app: &mut App) {
     bind!(app, BASH_WINDUP_S, |p, v| p.bash_windup_s = v);
     bind!(app, BASH_RECOVER_S, |p, v| p.bash_recover_s = v);
     bind!(app, BASH_REACH_M, |p, v| p.bash_reach_m = v);
+}
+
+/// The `interact.focus.*` tunables (stable focus, hold list, commit hold, list lint).
+fn bind_focus(app: &mut App) {
+    bind!(app, FOCUS_HOLD_S, |p, v| p.focus_hold_s = v);
+    bind!(app, FOCUS_COMMIT_HOLD_S, |p, v| p.focus_commit_hold_s = v);
+    bind!(app, FOCUS_LIST_WARN_ROWS, |p, v| p.focus_list_warn_rows = to_u8(v));
+    bind!(app, FOCUS_SWITCH_MARGIN, |p, v| p.focus_switch_margin = v);
+    bind!(app, FOCUS_SWITCH_S, |p, v| p.focus_switch_s = v);
 }
 
 /// What the shell reports to the host's AI and crime: noises ([`noise`]) and lasting changes ([`world_change`]).
