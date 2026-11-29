@@ -26,7 +26,7 @@
 //!   walking. F during a change is ignored. No clip baked: the change is instant (the weapon
 //!   pops, as before).
 //! - **Lock-on.** `sf_combat_bevy::SfLockOnPlugin` (line of sight through the physics probe): the
-//!   player body is a `LockOwner`, the lock key ([`spawn_lock`], `Control::LockOn`: Q, middle
+//!   player body is a `LockOwner`, the lock key ([`spawn_lock`], `Control::LockOn`: middle
 //!   mouse, R3) locks the best `Lockable` (the training dummies) and the third-person camera frames
 //!   it; `LockMarkerPlugin` draws the aim cursor on the target's chest (both views): the HUD
 //!   crosshair is its template ([`tag_crosshair`]: same look, as themed) and hides meanwhile

@@ -155,3 +155,14 @@ Core `sf_interaction::gesture` (`GestureMachine`, `Button`, `GestureInput`, `Ges
 (+ `class_verb` for def-less targets), `InteractionCommits` resource, `FocusState::{slots, highlight,
 commit_progress, gesture, gesture_command}`; freeze on held or list open; the list opens from the gesture machine
 only (`FocusCandidates.held` now only freezes). 5 new shell tests in `tests_focus.rs`.
+
+## As built (IN47c, 2026-11-29)
+
+`mw_controls_bevy`: `Control::UseSecondary` (`use_secondary`: `Q`, DPadRight), LockOn on middle mouse + R3 only; Use
+and Use Secondary carry a Hold/Toggle cell (`PressMode::Hold`) bound without the toggle condition, since the gesture
+reads the mode. Own keymap context `interact_list` (`ListControl`: scroll = wheel, next/previous = arrows + DPadDown/Up,
+back = Escape/East; scope linked to nothing), entity `InteractListControls` at `UI_CONTEXT_PRIORITY + 1`,
+`consume_input` + `require_reset`, active only while `mw_game_core::player::InteractListOpen`. Per frame
+`InteractButtons` (both buttons' down/pressed/released, scroll -1..1, back, `list_toggle`, `commit_press`) in
+`PreUpdate` for IN47c2 to latch. 4 tests: exact default table + no conflicts, Q edges, list keys dead while closed,
+Toggle cells as modes.

@@ -73,8 +73,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   so the prompt never offers a refused use. Contextual actions (IN47a-b, `interaction-actions.md`): `prompt_slots`
   (`sf_interaction/src/prompt.rs`) puts the primary on interact, the secondary (a commit verb first, per-verb
   `CommitRules`, owned via `ChangeOwners`) on its own key; the host's `InteractInput` runs a `GestureMachine`
-  (`gesture.rs`: tap on release, hold list, commit hold, toggle modes) into `FocusState::gesture_command`; the game
-  does not send `InteractInput` yet (IN47c2). The prompt text comes from the adapter's rows
+  (`gesture.rs`: tap on release, hold list, commit hold, toggle modes) into `FocusState::gesture_command`. Game keys
+  (IN47c, `mw_controls_bevy`): Use `E`/West, Use Secondary `Q`/DPadRight (lock-on left `Q`), the list's own
+  `interact_list` context (wheel, arrows, DPadDown/Up, Escape/East) live only while `InteractListOpen`, published per
+  frame as `mw_game_core::player::InteractButtons`; the game does not send `InteractInput` yet (IN47c2). The prompt text comes from the adapter's rows
   (`mw_interaction/src/activation.rs:218` `ROWS`; `input.rs:75`).
 - **Activation pipeline** (module docs `sf_interaction_bevy/src/activate.rs:1`): `ActivateCommand` (the game's
   Use press, `input.rs:132`) is validated in `InteractionSystems::Activate` (`activate.rs:269`) and becomes a
