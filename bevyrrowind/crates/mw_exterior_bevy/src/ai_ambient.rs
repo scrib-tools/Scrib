@@ -134,18 +134,23 @@ pub fn read_ambient(
     let _ = ambient.read(AmbientInput { storm, rain, hour }, &cfg, clock.now);
 }
 
+/// The AI's calendar: the content's main calendar, else the default one (the sky's fallback too).
+///
+/// # Errors
+/// Neither validates.
+pub fn ai_calendar(db: &RecordDb) -> Result<CalendarView, sf_calendar::CalendarError> {
+    CalendarView::new(&sf_calendar::main_calendar(db)).or_else(|_| CalendarView::new(&Calendar::default()))
+}
+
 /// [`AiAmbient`] and the walkers' [`AmbientShelters`] from `db` (module docs) and [`read_ambient`].
 pub fn add(app: &mut App, db: &RecordDb) {
     let index = AmbientIndex::build(db);
-    let cal = match CalendarView::new(&sf_calendar::main_calendar(db)) {
+    let cal = match ai_calendar(db) {
         Ok(cal) => cal,
-        Err(_) => match CalendarView::new(&Calendar::default()) {
-            Ok(cal) => cal,
-            Err(e) => {
-                warn!("ai ambient: no valid calendar ({e}); NPC free time is off");
-                return;
-            }
-        },
+        Err(e) => {
+            warn!("ai ambient: no valid calendar ({e}); NPC free time is off");
+            return;
+        }
     };
     info!(
         "ai ambient: {} shelterers, {} public interiors, {} vetoed",

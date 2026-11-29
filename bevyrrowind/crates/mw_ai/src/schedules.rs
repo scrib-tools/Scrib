@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use sf_ai::{ActorKey, PlaceRef, ResolvedSchedule, ScheduleDef, ScheduleRules, WindowAct};
 use sf_calendar::CalendarView;
 use sf_records::{RecordDb, RecordError, RecordId, SourceId};
+use sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
 use sf_world::{Location, PlacementId, WorldspaceId};
 use tes3::esp::{Activator, Cell, Container, DialogueInfo, Npc, Script, Static};
 
@@ -37,6 +38,16 @@ pub const SCHEDULE_RULE_KIND: &str = "mw.ai.schedule_rule";
 pub const ANCHOR_POST: &str = "post";
 /// Anchor: a bed the NPC owns, in its own cell or an interior of its town.
 pub const ANCHOR_BED: &str = "bed";
+
+/// `mw.rules.ai.schedules` (`MA8d`): vanilla NPCs run the day patterns of their rules. Off = no
+/// schedules, businesses always open as in vanilla (the Classic preset turns it off); switching it
+/// live cancels or reconciles every schedule directive at once (`sf_ai_bevy` rules change).
+pub const SCHEDULES: Def<bool> = def!(bool "mw.rules.ai.schedules" = true)
+    .help("Shopkeepers and commoners keep hours (open by day, home to bed at night); off = always at their post as in vanilla (Classic)")
+    .source(Source::Owner("modern first, classic behind a seam (CONTRIBUTING \"Design constraints\"); ai-adapter.md \"Schedules for vanilla NPCs\""))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
 
 /// Which NPCs a rule picks.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

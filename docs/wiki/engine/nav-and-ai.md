@@ -74,7 +74,10 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 - **Schedules** (AI11, `superfargoth/docs/specs/ai-schedules.md`): an `AiSchedules` resource (rules + calendar) pushes
   a window's `GoTo` + `StayNear` pair at its edges: tier 0 in its own step, tiers 1-2 in `AiScheduleSystems::Edges`
   (`mw_walkers_bevy/src/schedule_edges.rs`, before the drive, `MorrowindPolicy`: the pair sits above the record
-  packages and keeps them), a fresh stack on seed. The game inserts no rules yet (MA8), so nothing is pushed in play.
+  packages and keeps them), a fresh stack on seed. In play the rules are Morrowind's day patterns (MA8,
+  `mw_exterior_bevy/src/ai_schedules.rs`: `mw_ai::schedules::ScheduleIndex` built at load, report in the log): shops
+  08-20, commoners 07-21, then home to an owned bed; publicans, guards and quest NPCs stay vanilla.
+  `mw.rules.ai.schedules` (on; Classic off) inserts or removes `AiSchedules` live.
 - **Free time: storms** (AI27, `superfargoth/docs/specs/ai-freetime.md`): `mw_exterior_bevy/src/ai_ambient.rs` inserts
   `AiAmbient` (shelterers and public interiors from `mw_ai::AmbientIndex`) and each fixed tick reads storm / rain as the
   storm and rain presets' blend shares (hysteresis 0.5/0.3, 0.6/0.4) and night 19-6. When the storm or rain key comes on,

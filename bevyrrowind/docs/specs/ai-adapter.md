@@ -433,6 +433,13 @@ publican in the tavern's cell), so they stay vanilla and **taverns never close**
 [UESP-SkyStores]); the pattern serves mods' unscripted publicans. Balmora: 7 shopkeepers (Clagius Clanler, Dorisa
 Darvel, Todwendy, Meldor, Milie Hastien, Ra'Virr, Thorek), 2 commoners; guards scheduled 0.
 
+**As built (MA8d):** `mw_exterior_bevy/src/ai_schedules.rs`, added with the walkers beside `ai_ambient::add`: the
+index built once at load on the AI calendar (`ai_ambient::ai_calendar`), its report logged; `mw.rules.ai.schedules`
+(`mw_ai::schedules::SCHEDULES`, bool, on, live; Classic off) decides whether `AiSchedules` exists (`sync_schedules`,
+`FixedUpdate` before `AiLogicalSystems::Step`, on change): off = no rules (`NoSchedules`), so a flip is an `sf_ai_bevy`
+rules change. Real install: Meldor (Balmora armorer) seeded at 07:59 is still in the shop's 20-08 bed window (bed pair
+over its record wander), post pair at 08:00, bed pair at 20:00; off = its record wander alone at all three times.
+
 Sources (read 2026-11-29 as search summaries, U): [UESP-Time] https://en.uesp.net/wiki/Morrowind:Time ;
 [UESP-SkyStores] https://en.uesp.net/wiki/Skyrim:Stores ; [UESP-LC] https://en.uesp.net/wiki/Morrowind_Mod:Living_Cities ;
 [GH-OMW] https://modding-openmw.gitlab.io/go-home ; [NX-56629] https://www.nexusmods.com/morrowind/mods/56629 .
@@ -552,7 +559,7 @@ filters through a new function family; named enemies remembering and returning a
 | MA8a | records: `sf.ai.schedule` + `mw.ai.schedule_rule` kinds registered (`mw_mods`), builtin `schedules.ron` (3 schedules, 3 rules) | `base_record_db` holds them; each resolves on the Tamrielic calendar with no overlap and no gap (24 h) | AI11a |
 | MA8b | `mw_ai::schedules`: `ScheduleIndex::build(db)` (rules in order, anchors `post` + `bed`, `shelter_veto` minus wander), `MorrowindSchedules: ScheduleRules` | fixture db exact: shopkeeper, publican before `Serves`, commoner; no bed / bed in another town = none; guard, essential, scripted vetoed; post radius = `AI_W` distance | MA8a |
 | MA8c | validator: script position-addressing and own-cell dialogue vetoes + the report | fixture scripts/infos exact per token; real install report printed, guards 0, Balmora has resolved shop, tavern and commoner NPCs | MA8b |
-| MA8d | game wiring: `mw.rules.ai.schedules` tunable, `AiSchedules::new` of `MorrowindSchedules` or `NoSchedules` at load (`mw_exterior_bevy`) | headless over the real db: a resolved Balmora shopkeeper's stack at 07:59 / 08:00 / 20:00 (record, post pair, bed pair); false = record stacks unchanged | MA8c |
+| MA8d | game wiring: `mw.rules.ai.schedules` tunable, `AiSchedules::new` of `MorrowindSchedules` or `NoSchedules` at load (`mw_exterior_bevy`) | headless over the real db: a resolved Balmora shopkeeper's stack at 07:59 / 08:00 / 20:00 (bed pair, post pair, bed pair: the patterns tile 24 h); false = record stacks unchanged; **done 2026-11-29** | MA8c |
 | MA8e | AI-4 reachability: real install, each pattern's first Balmora NPC routes post -> bed (`WorldGraph::route`, unrefused doors) and its bed has a `bed.lie` slot | exact counts printed; feeds the AI-4 check entry | MA8d |
 | **MA9** doors | escort/follow/pursue through doors, follower fallback | headless: follower through the Census door, guard pursues out | AI12 |
 | **MA10** combat sheets | NPC and creature combat through C6 | scripted fight, no NaN | AI15 |
