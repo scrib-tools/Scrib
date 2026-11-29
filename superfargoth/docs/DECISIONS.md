@@ -2110,3 +2110,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-29 (owner): clouds port cloudscape (github.com/Fishypants/cloudscape, MIT, @3bd765e1) as much as possible,
   settings and values included: CL-1..CL-5 are a port of its noise, density and lighting into our pipeline; its
   sampling, atmosphere and terrain are not taken (weather/clouds.md "Port source: cloudscape").
+- 2026-11-29 (owner): the player gets a physics capsule now (physics-fix-plan slice 11): objects collide with the
+  player. Physics bugs (props jumping on room entry, held object vs capsule, holes in the world) go to one physics fix
+  pass, never to whichever loop is free.

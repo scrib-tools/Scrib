@@ -97,4 +97,7 @@ clutter (Census Office), and the floor hole once 5-7 land.
 - S2 "carrying pushes the capsule through the floor": first or third person, did the view sink or the drawn
   capsule? (The player has no physics capsule today.)
 - Exact spot of the Census Office hole (F1 overlay coordinates) if the census doesn't find it.
-- Slice 11: give the player a physics capsule now or in Phase 3?
+- Slice 11: give the player a physics capsule now or in Phase 3? **Answered 2026-11-29: now** (owner: the player must
+  collide with objects). Built by the physics fix pass, with slice 12 and the held-object fix.
+- Holes in the world (owner 2026-11-29: "there are also holes in the world"), after slices 5-7: still seen; places
+  to collect, then the S3 collision census over them.
