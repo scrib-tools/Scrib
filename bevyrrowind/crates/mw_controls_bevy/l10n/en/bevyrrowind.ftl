@@ -16,6 +16,7 @@ keybind-gameplay-jump = Jump
 keybind-gameplay-sprint = Dodge / Sprint
 keybind-gameplay-sneak = Sneak
 keybind-gameplay-use = Activate
+keybind-gameplay-use_secondary = Activate Secondary
 keybind-gameplay-toggle_view = Toggle POV
 keybind-gameplay-inventory = Inventory
 keybind-gameplay-attack = Attack
@@ -25,6 +26,12 @@ keybind-gameplay-ready_weapon = Ready Weapon
 keybind-gameplay-lock_on = Lock On
 keybind-gameplay-quicksave = Quicksave
 keybind-gameplay-quickload = Quickload
+
+## Interaction list (open while Activate is held)
+keybind-interact_list-scroll = List Scroll
+keybind-interact_list-next = List Next
+keybind-interact_list-previous = List Previous
+keybind-interact_list-back = Close List
 
 ## Menus (sf_ui_bevy UI actions)
 keybind-ui-nav_up = Menu Up

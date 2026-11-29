@@ -151,6 +151,9 @@ pub enum SlotKind {
 }
 ```
 
+- **Defs from data (IN48)**: mod files add, patch or remove uses over the code-built defs (`sf.interact.def`,
+  `sf.interact.bind`, `sf.interact.verb` record kinds, merged in load order, hot-reloaded in dev): see
+  [interaction-data.md](interaction-data.md).
 - Defs come from the adapter (`InteractionContent::def_for(base, model)`) and from mods; `interact.cook` (one-time
   bake, mod-aware, seconds) measures slot frames and bands from collision top surfaces (the MG4 census logic,
   motion-generation.md "Furniture and race census", promoted to a cook step), and door hinges and ladder chains from
@@ -216,6 +219,9 @@ pub enum SlotKind {
   target changes only when another target's score leads by `interact.focus.switch_margin` for `interact.focus.switch_s`;
   while interact is held, the target and its verb list are frozen. An object with several uses (a bed: sleep, sit, pick lock) has several slots or verbs, never a special
   case.
+- **Contextual actions (IN47, BG-41):** primary on `E`, secondary on its own key, hold `E` for the list, hold-to-commit
+  for costly verbs, per-action hold/toggle: [interaction-actions.md](interaction-actions.md) (model, bindings,
+  tunables, rows IN47a-e).
 
 ### Claims (host only, net rule 5)
 
@@ -328,7 +334,9 @@ breaks: see [(d) World rules](interaction-world-rules.md) (IN28).
 | `interact.claim.move_tolerance_deg` | deg | 20 | 1-90 | Guess | Gameplay |
 | `interact.queue.capacity` | count | 3 | 0-16 | Guess | Gameplay |
 | `interact.queue.ticket_lease_s` | s | 30 | 5-300 | Guess | Gameplay |
-| `interact.focus.hold_s` | s | 0.35 | 0.1-1.5 | Guess (RDR2-style hold prompt) | Presentation |
+| `interact.focus.hold_s` | s | 0.35 | 0.1-2.0 | Guess (RDR2-style hold prompt; range IN47a) | Presentation |
+| `interact.focus.commit_hold_s` | s | 1.0 | 0.1-2.0 | Guess (IN47a: Cyberpunk car exit 1 s; interaction-actions.md) | Presentation |
+| `interact.focus.list_warn_rows` | count | 6 | 2-32 | Guess (IN47a: no published cap; def lint) | Presentation |
 | `interact.focus.switch_margin` | ratio | 0.2 | 0-1 | Guess (hysteresis against prompt flicker, gta6.md §2) | Presentation |
 | `interact.focus.switch_s` | s | 0.15 | 0-1 | Guess | Presentation |
 | `interact.claim.hand_max` | count | 2 | 0-4 | Guess (two hands) | Gameplay |
@@ -349,7 +357,7 @@ breaks: see [(d) World rules](interaction-world-rules.md) (IN28).
 | `interact.place.spread_m` | m | 0.4 | 0.1-2 | Guess (spiral spacing; reach √15 × 0.4 ≈ 1.5 m at 16 tries) | Gameplay |
 | `interact.place.floor_tries` | count | 16 | 1-64 | Guess (16 points ≈ 1.5 m reach at 0.4 m) | Gameplay |
 
-All `Scope::Dev`, `Lifetime::Live` except `interact.focus.hold_s` (`Scope::Player`, a menu row). Record data (carry
+All `Scope::Dev`, `Lifetime::Live` except `interact.focus.hold_s` and `interact.focus.commit_hold_s` (`Scope::Player`, menu rows). Record data (carry
 class multipliers, verb priorities, queue capacities per def, job durations) is mod data with its own source, not a
 tunable.
 
@@ -419,6 +427,7 @@ IN27-IN30 and TV0b are stage 0). IN5 is folded into IN9 (owner 2026-11-11). The 
 | IN14 | `WorldChange` vocabulary + placement diff ([world-reactions.md](world-reactions.md)) | `sf_interaction` | IN1, IN6, IN33 | one event per transition |
 | IN15 | `ResetRules`, classes (+ `burnt`), ttl, cap, lazy reconcile, at-rest snap, holder link wins | `sf_interaction`, `sf/overlay` | IN1, IN30 | expiry, eviction, old saves load, mid-air save snaps |
 | IN36 | Thrown props hit people: damage/stagger by mass × speed (capped), assault when seen, Classic off | `sf_interaction_bevy`, `sf_combat` | IN4, Q2 | exact curve; owner IN-36 |
+| IN47 (IN47a-e) | Contextual actions: primary + secondary on the prompt, hold list, hold-to-commit, per-action modes, pad (BG-41): [interaction-actions.md](interaction-actions.md) | `sf_interaction(_bevy)`, `mw_controls_bevy`, `mw_interaction_bevy`, HUD prompt | IN31 | exact per row there; owner IN-47 |
 | IN19 | `Lit`, snuff/relight verb, light follows, `LightChanged`; see [(d)](interaction-world-rules.md) | `sf_interaction(_bevy)`, `mw_interaction` | IN31 | exact events; owner IN-19 |
 | IN17 | Rules core: `InteractionRules`, states + TTL, `Wet`, budgeted wind spread; see [(d)](interaction-world-rules.md) | `sf_interaction` | IN28, IN1 | exact on a synthetic grid; rain stops it |
 | IN39 | Fire in game: effects (capped lights), charred stage, damage, extinguish (world-rules "Rules and fire shell (IN39)", rows IN39a-f) | `sf_interaction_bevy`, `mw_interaction_bevy` | IN17 | sanity; owner IN-39 |
@@ -428,7 +437,8 @@ IN27-IN30 and TV0b are stage 0). IN5 is folded into IN9 (owner 2026-11-11). The 
 | IN8 | = AI14 (AI lane builds): `UseSlot`, `find_slots`, adverts in considerations, claim priority | `sf_ai`, `sf_interaction` | IN0, IN2, IN3 | headless deterministic: AI picks, queues and releases; tier invariance; owner IN-8 |
 | IN9 | NPC held props + `Relocate` (chair pull-out folded in, was IN5) | `sf_interaction`, `sf_ai` | IN8, IN35, MG7b | headless plan; sanity: prop stays in hands; owner IN-9 |
 | IN16 | Loose-item `take` slots, ownership on take, `LootRules` ([world-reactions.md](world-reactions.md)) | `sf_interaction` | IN8, LW10 | ownership and ledger |
-| IN42 | Workstations: NPC job loop, player menu (Q4), queue; job loader for TOML mod files (no recompile, dev hot reload) with the first jobs | `sf_interaction`, `mw_interaction` | IN8 | exact queue; a new job file loads without a rebuild; owner IN-42 |
+| IN42 | Workstations: NPC job loop, player menu (Q4), queue; jobs as an `sf.interact.job` record kind loaded through IN48 (record files, `register_kinds`, `Vocabulary`, dev reload; no recompile) with the first jobs | `sf_interaction`, `mw_interaction` | IN8, IN48 | exact queue; a new job file loads without a rebuild; owner IN-42 |
+| IN48 (IN48a-f) | Interactions as data: `sf.interact.*` record kinds, overlay on code defs, bindings, validation, dev reload, the pack's vocabulary, example mod, reachability: [interaction-data.md](interaction-data.md) "Build slices" | `sf_interaction`, `sf_interaction_bevy`, `mw_interaction(_bevy)`, `mw_mods` | IN47 | that spec's rows |
 | IN34 | Levers, buttons, switches: toggle, linked target, saved (scripted activators stay scripts) | `sf_interaction(_bevy)` | IN31, IN14 | exact; round trip |
 | IN43 | Ladders: edge-chain slot, both entrances, `Docked` enter/exit, NV9 link | `sf_interaction`, `sf_controller` | IN0, `Docked`, NV9 | exact; an NPC crosses (AI33); owner IN-43 |
 | (c) | IN20 (done 2026-11-25), IN11, IN21, IN7, IN23, IN24, IN22, IN25, IN26, IN10: "(c) Mounts and vehicles" and [travel](../../../docs/roadmaps/travel.md) (owner IN-7, IN-10, IN-11) | | | |

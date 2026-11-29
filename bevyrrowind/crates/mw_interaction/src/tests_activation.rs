@@ -64,9 +64,13 @@ fn unbuilt_states_keep_todays_verb() {
     // A fixed lit flame prompts Snuff, an unlit one Relight.
     assert_eq!(prompt(R::Light, |c| c == Condition::Lit), Some("Snuff"));
     assert_eq!(prompt(R::Light, |c| c == Condition::Unlit), Some("Relight"));
-    // Hold lists: one verb per class today, but a door (its swing rows: `swing_door_rows_hold_...`)
+    // Hold lists: one verb per class today, but a door (its swing rows: `swing_door_rows_hold_...`),
+    // a locked container (open, then bash: IN37c1)
     // and a light.
-    for &(class, _) in TODAY.iter().filter(|(c, _)| !matches!(c, R::Door | R::Light)) {
+    let chest: Vec<_> = offered(R::Container, all, |_| true).map(|r| r.verb).collect();
+    assert_eq!(chest, [verb::OPEN, verb::BASH]);
+    assert_eq!(offered(R::Container, all, |s| s != Switch::Bash).count(), 1, "Classic: no bash");
+    for &(class, _) in TODAY.iter().filter(|(c, _)| !matches!(c, R::Door | R::Light | R::Container)) {
         assert!(offered(class, all, |_| true).count() <= 1, "{class:?}");
     }
 }
@@ -120,6 +124,8 @@ fn unbuilt_actions_are_not_offered() {
         DefaultAction::Pose,
         DefaultAction::Rest,
         DefaultAction::ToggleLit,
+        // The shell queues and lands a blow (IN37b), no default handler: offered since IN37c1.
+        DefaultAction::Bash,
     ];
     for r in ROWS {
         match r.available {
@@ -132,15 +138,15 @@ fn unbuilt_actions_are_not_offered() {
     };
     assert!(!not_yet(R::Light, verb::SNUFF));
     assert!(!not_yet(R::Light, verb::RELIGHT));
-    assert!(not_yet(R::Door, verb::BASH));
-    assert!(not_yet(R::Container, verb::BASH));
+    assert!(!not_yet(R::Door, verb::BASH));
+    assert!(!not_yet(R::Container, verb::BASH));
     assert!(not_yet(R::Npc, verb::SEARCH));
     assert!(not_yet(R::Npc, verb::PICKPOCKET));
     assert!(not_yet(R::Creature, verb::TALK));
     let slice = |class, v: &str| rows(class).find(|r| r.verb == v).map(|r| r.available);
     assert_eq!(slice(R::Light, verb::SNUFF), Some(Availability::Offered));
     assert_eq!(slice(R::Furniture(Kind::Bed), verb::SLEEP), Some(Availability::Offered));
-    assert_eq!(slice(R::Container, verb::BASH), Some(Availability::NotYet("IN37")));
+    assert_eq!(slice(R::Container, verb::BASH), Some(Availability::Offered));
 }
 
 /// Every verb tag of the table.
@@ -201,9 +207,9 @@ fn default_handlers_run_on_their_own_verbs_only() {
     assert_eq!(runs_on(DefaultAction::Rest), [verb::SLEEP]);
     // The light default runs on snuff and relight (IN19c; the shell's `light_default`).
     assert_eq!(runs_on(DefaultAction::ToggleLit), [verb::SNUFF, verb::RELIGHT]);
-    for action in [DefaultAction::Bash, DefaultAction::Loot] {
-        assert!(runs_on(action).is_empty(), "{action:?}");
-    }
+    // The shell's bash (IN37b) runs on `bash` (offered since IN37c1).
+    assert_eq!(runs_on(DefaultAction::Bash), [verb::BASH]);
+    assert!(runs_on(DefaultAction::Loot).is_empty());
 }
 
 /// `IN33c1`: a door without a destination offers the swing's `open` and `close` ahead of the travel

@@ -30,6 +30,8 @@
 //!   mappers from the door, light, destroy and fire events, `fold_tick`: one event per transition).
 //! - [`bash`]: one bash blow on a lock or door: `bash` (threshold by material, kind factor, self damage or
 //!   weapon wear, contents risk), the `Bashed` event and its `bash_seed`.
+//! - [`data`]: interactions as data (`sf.interact.def` / `.bind` / `.verb` records): `compile` (names to tags,
+//!   validation into `DataIssue`s), `overlay` onto the code default, `slot_keys`, `Bindings::resolve`.
 //! - [`cook`]: `interact.cook`, the one-time def bake (stub).
 //! - [`params`]: the core's tunables as plain fields (`interact.*`, bound by `sf_interaction_bevy`).
 //!
@@ -38,16 +40,19 @@
 pub mod bash;
 pub mod claims;
 pub mod cook;
+pub mod data;
 pub mod def;
 pub mod destroy;
 pub mod door;
 pub mod entrance;
 pub mod fire;
+pub mod gesture;
 pub mod impact;
 pub mod index;
 pub mod light;
 pub mod noise;
 pub mod params;
+pub mod prompt;
 pub mod rest;
 pub mod rules;
 pub mod spot;
@@ -76,6 +81,7 @@ pub use fire::{
     fire_region, heat_jitter, step_fire, wind_factor,
 };
 pub use entrance::{pick_entrance, pick_exit, to_local};
+pub use gesture::{Button, CommitMode, Gesture, GestureInput, GestureMachine, GestureModes, ListMode};
 pub use impact::impact_damage;
 pub use index::{IndexedSlot, KindTag, PointIndex, SlotUser, compose};
 pub use light::{
@@ -84,6 +90,7 @@ pub use light::{
 };
 pub use noise::{Noise, NoiseCase, NoiseMerge, loudness_m};
 pub use params::InteractParams;
+pub use prompt::{Commit, CommitRules, PromptSlots, list_rows, list_too_long, prompt_slots};
 pub use rest::VERB_SLEEP;
 pub use rules::{
     Cause, Flammable, InteractionRule, MaterialDef, RuleEvent, RuleOutput, RuleQueue, RuleResult, Rules, step_rules,
@@ -103,17 +110,23 @@ mod tests_bash;
 #[cfg(test)]
 mod tests_claims;
 #[cfg(test)]
+mod tests_data;
+#[cfg(test)]
 mod tests_destroy;
 #[cfg(test)]
 mod tests_door;
 #[cfg(test)]
 mod tests_fire;
 #[cfg(test)]
+mod tests_gesture;
+#[cfg(test)]
 mod tests_impact;
 #[cfg(test)]
 mod tests_light;
 #[cfg(test)]
 mod tests_noise;
+#[cfg(test)]
+mod tests_prompt;
 #[cfg(test)]
 mod tests_queries;
 #[cfg(test)]

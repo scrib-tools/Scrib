@@ -78,6 +78,10 @@ workspace-hack.workspace = true
 bevy_tasks.workspace = true
 # The test placements' transforms and the expected frames.
 glam.workspace = true
+# The reachability tests over a real install (IN47e): detect it, mount it, load its records.
+mw_install.workspace = true
+mw_records.workspace = true
+mw_vfs.workspace = true
 # Encodes the test defs product.
 postcard.workspace = true
 # The door-body tests' leaf collider (a panel mesh).

@@ -113,6 +113,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 - BG-41 | waits for a slice | Snuff is never offered: E is "Take" on carryable candles and lanterns (Arrille's Tradehouse), so IN-19 is untestable. Owner 2026-11-29: fixed by a new contextual-actions slice (verb filtering, second verb, hold list, gamepad), not a patch; research `superfargoth/docs/research/interaction-prompts-2026-11-29.md`. | visual-checks/interaction.md IN-19 | owner-bugs #7
 - BG-42 | fix built, awaiting owner (IN-38) | `Delete` broke nothing on the dock crates: `CONT` classed by `contain_*` prefixes that are model names, not ids (no container listed), and the dock crates (chargen's) refused as named by `CharGenClassNPC`'s `->disable`. Now by model stem, `->Disable`-only mentions ignored | visual-checks/interaction.md IN-38, ledger/interaction.md BG42 | owner-bugs #8
+- BG-97 | open | An owned book is taken with a tap: its prompt is "Read" (verb `read`, default action Take until a reader exists), and the hold-to-commit rule (`commit_rules`, take `IfOwned`) is per verb, so the theft is not held as other owned items are (IN47c2). Fix with the reader, or `read` IfOwned while it takes. | `mw_interaction_bevy/src/input.rs` `commit_rules` | IN47c2
 - BG-43 | open | Quick actions on objects (take, interact, ...) need a proper design (owner 2026-11-27). | interaction lane prompt/verbs | owner-bugs #6
 - BG-44 | open | The navmesh bake skips `ACTI` obstacles (`mw_bake/src/nav.rs:138`), left from the ACTI fix (2.1c). | - | ROADMAP 2.1c
 
@@ -163,3 +164,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 - BG-67 | open | A bake whose nav tiles are all cache hits still spends 390 s in the nav step (humanoid: 110885 tiles, 1 built) (2026-11-26, exe 1c699df9). | `bake.log` / `bake2.log` (meta-7) | ROADMAP 1.34
 
+
+## Net, co-op
+
+- BG-71 | diagnosed | The net join handshake compares the mod profile fingerprint (net.md "Join handshake"), but that fingerprint keys on-disk mod files by (path, size, mtime) (`sf_mods/src/load.rs:130-170`): two machines with byte-identical mods would differ and be refused. Join needs a content hash of record files (and VFS inputs), not stat keys. Spec-only, net not built (IN48-REV 2026-11-29). | `superfargoth/docs/specs/net.md:99-102` | -

@@ -9,13 +9,14 @@
 //!   Space jump, Left Shift dodge / sprint (tap rolls, hold sprints), Left Ctrl sneak, E use, Tab
 //!   first/third person, left mouse attack, right mouse guard (held: Elden Ring, Dark Souls III,
 //!   Skyrim, Mordhau on PC; combat C2b), R heavy attack (it had the right mouse until the guard),
-//!   F ready weapon (Morrowind's), Q or the middle mouse button lock-on (Elden Ring, Dark Souls III
-//!   on PC).
+//!   F ready weapon (Morrowind's), Q the prompt's second verb (Use Secondary), the middle mouse button
+//!   lock-on (Elden Ring, Dark Souls III on PC; Q was lock-on before `IN47c`).
 //! - **Gamepad** (modern action-RPG convention; combat C1b, owner 2026-10-27): left stick move, right
 //!   stick look, South (A / Cross) jump, West (X / Square) use, East (B / Circle) dodge / sprint
 //!   (Dark Souls, Elden Ring), right bumper attack, right trigger heavy attack (R1 / R2), left bumper
 //!   guard (L1, Elden Ring), left-stick click sneak, d-pad up first/third
-//!   person, right-stick click lock-on (Elden Ring's R3). No pad zoom or ready-weapon default yet.
+//!   person, d-pad right Use Secondary, right-stick click lock-on (Elden Ring's R3). No pad zoom or
+//!   ready-weapon default yet.
 //! - **Hold or toggle.** Sprint and sneak hold by default (owner rule: everything holds); each can
 //!   switch to toggle per action (`sf_ui::PressMode`, profile `press = "toggle"`, the keybinds
 //!   screen's Hold/Toggle cell). Toggle is `bevy_enhanced_input`'s `Toggle` condition on the
@@ -23,6 +24,12 @@
 //! - **Use** lives on its own context entity ([`UseControls`]), because activation also works
 //!   in free-camera mode, where there is no player body; `scripts.rs` reads [`use_pressed`];
 //!   crates below this one (doors) read [`UsePressed`], published from it each frame.
+//! - **Contextual actions** (superfargoth `interaction-actions.md` "Bindings", `IN47c`): Use and Use
+//!   Secondary share the use context; their edges and Hold/Toggle cells reach the interaction host
+//!   as [`InteractButtons`] each frame (the gesture reads the modes, so neither gets a toggle
+//!   condition). The verb list has its own context ([`InteractListControls`]: wheel, arrows, d-pad
+//!   up/down, Escape / East back), active only while [`InteractListOpen`], above the UI's priority,
+//!   consuming its inputs.
 //! - **Inventory** (I as Skyrim, The Witcher 3, Cyberpunk 2077, Baldur's Gate 3; gamepad North, Y /
 //!   Triangle, as Fallout 4's Pip-Boy: Select is the framework's `ui.open_map`, Tab is first/third
 //!   person here) shares the use context,
@@ -43,7 +50,7 @@ use bevy_ecs::system::EntityCommands;
 use bevy_enhanced_input::prelude::*;
 use bevy_input::{ButtonInput, keyboard::KeyCode};
 use bevy_log::warn;
-pub use mw_game_core::player::UsePressed;
+pub use mw_game_core::player::{ButtonEdges, InteractButtons, InteractListOpen, UsePressed};
 use sf_ui::{ActionDef, ActionRef, Keymap, L10nSource, LanguageIdentifier, Layer, Localizer, PressMode, UiRegistry};
 use sf_ui_bevy::{
     HUD_SCOPE, ScreenStackRes, UiKeymap, UiLocalizer, UiProfile, UiRegistryRes, UiScreenRoot, keymap_bindings,
@@ -84,7 +91,12 @@ pub enum Control {
     /// (`sf_action_bevy::PlayerAction::DodgeSprint`). Keeps the `sprint` name (saved profiles).
     Sprint,
     Sneak,
+    /// Tap = the prompt's primary verb, hold = the verb list (interaction-actions.md, IN47); its
+    /// Hold/Toggle cell is the list mode (the gesture reads it: no toggle condition on the action).
     Use,
+    /// The prompt's secondary verb; hold commits a verb that must be committed (Take of an owned
+    /// item); its Hold/Toggle cell is the commit mode.
+    UseSecondary,
     ToggleView,
     Inventory,
     /// Light attack (`ActionClass::Light`); only with the weapon drawn (sheathed it does nothing).
@@ -104,7 +116,7 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 20] = [
+    pub const ALL: [Control; 21] = [
         Control::MoveForward,
         Control::MoveBack,
         Control::MoveLeft,
@@ -116,6 +128,7 @@ impl Control {
         Control::Sprint,
         Control::Sneak,
         Control::Use,
+        Control::UseSecondary,
         Control::ToggleView,
         Control::Inventory,
         Control::Attack,
@@ -140,6 +153,7 @@ impl Control {
             Control::Sprint => "sprint",
             Control::Sneak => "sneak",
             Control::Use => "use",
+            Control::UseSecondary => "use_secondary",
             Control::ToggleView => "toggle_view",
             Control::Inventory => "inventory",
             Control::Attack => "attack",
@@ -172,7 +186,9 @@ impl Control {
             Control::Jump => button(&["key:Space", "pad:South"]),
             Control::Sprint => button(&["key:ShiftLeft", "pad:East"]).press(PressMode::Hold),
             Control::Sneak => button(&["key:ControlLeft", "pad:LeftThumb"]).press(PressMode::Hold),
-            Control::Use => button(&["key:KeyE", "pad:West"]),
+            Control::Use => button(&["key:KeyE", "pad:West"]).press(PressMode::Hold),
+            // Q (interaction-actions.md R1); DPadRight, the one single button free on foot (R3).
+            Control::UseSecondary => button(&["key:KeyQ", "pad:DPadRight"]).press(PressMode::Hold),
             Control::ToggleView => button(&["key:Tab", "pad:DPadUp"]),
             Control::Inventory => button(&["key:KeyI", "pad:North"]),
             // Left mouse; the right bumper (souls-likes' R1 light attack).
@@ -184,8 +200,9 @@ impl Control {
             // Held; toggle is the player's setting.
             Control::Guard => button(&["mouse:Right", "pad:LeftTrigger"]).press(PressMode::Hold),
             Control::ReadyWeapon => keys("key:KeyF"),
-            // Q and the wheel click (Elden Ring, Dark Souls III on PC); R3 on a pad.
-            Control::LockOn => button(&["key:KeyQ", "mouse:Middle", "pad:RightThumb"]),
+            // The wheel click (Elden Ring, Dark Souls III on PC; Q went to Use Secondary, `IN47c`);
+            // R3 on a pad.
+            Control::LockOn => button(&["mouse:Middle", "pad:RightThumb"]),
             // F5 / F9 as Skyrim, Fallout 4, The Witcher 3 (and Morrowind); no gamepad default.
             Control::QuickSave => button(&["key:F5"]),
             Control::QuickLoad => button(&["key:F9"]),
@@ -193,11 +210,61 @@ impl Control {
     }
 }
 
-/// Registers the gameplay actions in `keymap` and links their scope to the HUD's.
+/// The contextual-action list's keymap context (and profile table): live only while the list is
+/// open (interaction-actions.md "Bindings").
+pub const LIST_CONTEXT: &str = "interact_list";
+
+/// The list's actions, in their own context: it outranks the HUD's (Escape closes the list, not
+/// the menu) and consumes its inputs, so zoom (wheel), first/third person (d-pad up), dodge (East)
+/// and the menu key pause while the list is open. Its scope is linked to nothing: those shared
+/// defaults are the point, not conflicts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ListControl {
+    /// The mouse wheel: down = next row, up = previous.
+    Scroll,
+    Next,
+    Previous,
+    /// Closes the list without a choice.
+    Back,
+}
+
+impl ListControl {
+    pub const ALL: [ListControl; 4] = [ListControl::Scroll, ListControl::Next, ListControl::Previous, ListControl::Back];
+
+    /// The action's keymap name (profile key, label `keybind-interact_list-<name>`).
+    pub fn name(self) -> &'static str {
+        match self {
+            ListControl::Scroll => "scroll",
+            ListControl::Next => "next",
+            ListControl::Previous => "previous",
+            ListControl::Back => "back",
+        }
+    }
+
+    pub fn id(self) -> ActionRef {
+        ActionRef::new(LIST_CONTEXT, self.name())
+    }
+
+    /// The definition with its defaults (interaction-actions.md "Bindings", Ra: never `E` or `Q`):
+    /// the wheel, as Star Citizen's secondary options (research `interaction-prompts-2026-11-29.md`
+    /// section 1), and the arrow keys; the d-pad on a pad; Escape / East back.
+    pub fn def(self) -> ActionDef {
+        let button = |defaults: &[&str]| ActionDef::button(LIST_CONTEXT, self.name(), defaults.iter().copied());
+        match self {
+            ListControl::Scroll => button(&["mouse_wheel"]).slots(1, 0),
+            ListControl::Next => button(&["key:ArrowDown", "pad:DPadDown"]),
+            ListControl::Previous => button(&["key:ArrowUp", "pad:DPadUp"]),
+            ListControl::Back => button(&["key:Escape", "pad:East"]),
+        }
+    }
+}
+
+/// Registers the gameplay and list actions in `keymap` and links the gameplay scope to the HUD's.
 pub fn register(keymap: &mut Keymap) {
-    for control in Control::ALL {
-        if keymap.def(&control.id()).is_none() {
-            keymap.register(control.def()).expect("gameplay defaults are valid");
+    let defs = Control::ALL.map(Control::def).into_iter().chain(ListControl::ALL.map(ListControl::def));
+    for def in defs {
+        if keymap.def(&def.id).is_none() {
+            keymap.register(def).expect("gameplay defaults are valid");
         }
     }
     keymap.link_scopes(CONTEXT, HUD_SCOPE);
@@ -219,15 +286,27 @@ pub fn bind(
     keymap: &Keymap,
     control: Control,
     action: Entity,
-    mut modify: impl FnMut(&Binding, &mut EntityCommands<'_>),
+    modify: impl FnMut(&Binding, &mut EntityCommands<'_>),
 ) {
     let id = control.id();
-    for binding in keymap_bindings(keymap, &id) {
-        let mut entity = commands.spawn((BindingOf(action), binding));
-        modify(&binding, &mut entity);
-    }
+    bind_inputs(commands, keymap, &id, action, modify);
     if let Some(toggle) = press_condition(keymap, &id) {
         commands.entity(action).insert(toggle);
+    }
+}
+
+/// `id`'s keymap bindings on `action`, without the hold / toggle condition (Use and Use
+/// Secondary: the interaction gesture reads their mode, [`InteractButtons`]).
+fn bind_inputs(
+    commands: &mut Commands,
+    keymap: &Keymap,
+    id: &ActionRef,
+    action: Entity,
+    mut modify: impl FnMut(&Binding, &mut EntityCommands<'_>),
+) {
+    for binding in keymap_bindings(keymap, id) {
+        let mut entity = commands.spawn((BindingOf(action), binding));
+        modify(&binding, &mut entity);
     }
 }
 
@@ -243,6 +322,48 @@ pub struct UseAction;
 /// The use action started this frame.
 pub fn use_pressed(actions: &Query<&ActionEvents, With<Action<UseAction>>>) -> bool {
     actions.iter().any(|e| e.contains(ActionEvents::START))
+}
+
+/// The prompt's secondary verb (on the use context).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct UseSecondaryAction;
+
+/// Context of the contextual-action list: active only while [`InteractListOpen`] says so.
+#[derive(Component, Debug, Default)]
+pub struct InteractListControls;
+
+/// Evaluation priority of the list context: above the UI's (`sf_ui_bevy::UI_CONTEXT_PRIORITY`,
+/// where the HUD's menu key sits), so the list's Back closes the list, not the menu.
+// tunables: const (an evaluation order relative to the UI contexts, not a feel or cost value)
+pub const LIST_CONTEXT_PRIORITY: usize = sf_ui_bevy::UI_CONTEXT_PRIORITY + 1;
+
+/// The list's wheel (a notch is 1, up positive).
+#[derive(InputAction)]
+#[action_output(f32)]
+pub struct ListScrollAction;
+
+/// Next list row.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct ListNextAction;
+
+/// Previous list row.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct ListPreviousAction;
+
+/// Close the list.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct ListBackAction;
+
+/// What an interact action entity feeds in [`InteractButtons`] (one query reads them all).
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+enum InteractTag {
+    Use,
+    Secondary,
+    List(ListControl),
 }
 
 /// Open / close the inventory (on the use context: live while a menu is open).
@@ -300,9 +421,13 @@ pub fn add(app: &mut App) {
 /// The use context (spawned at startup, respawned on a rebind) and [`UsePressed`] from it.
 fn add_use(app: &mut App) {
     app.add_input_context::<UseControls>()
+        .add_input_context::<InteractListControls>()
         .init_resource::<UsePressed>()
+        .init_resource::<InteractButtons>()
+        .init_resource::<InteractListOpen>()
         .add_systems(Startup, |mut commands: Commands, keymap: Res<UiKeymap>| spawn_use(&mut commands, &keymap.0))
-        .add_systems(PreUpdate, publish_use.after(EnhancedInputSystems::Update))
+        .add_systems(PreUpdate, sync_list_context.before(EnhancedInputSystems::Update))
+        .add_systems(PreUpdate, (publish_use, publish_interact).after(EnhancedInputSystems::Update))
         .add_systems(Update, rebind_use);
 }
 
@@ -310,6 +435,64 @@ fn add_use(app: &mut App) {
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn publish_use(uses: Query<&ActionEvents, With<Action<UseAction>>>, mut pressed: ResMut<UsePressed>) {
     pressed.0 = use_pressed(&uses);
+}
+
+/// One button's edges from its action's events this frame.
+fn edges(events: ActionEvents) -> ButtonEdges {
+    ButtonEdges {
+        down: events.intersects(ActionEvents::FIRE | ActionEvents::ONGOING),
+        pressed: events.contains(ActionEvents::START),
+        released: events.intersects(ActionEvents::COMPLETE | ActionEvents::CANCEL),
+    }
+}
+
+/// [`InteractButtons`] for this frame: the two buttons, the list's rows and back (zero while its
+/// context is inactive), and the two Hold/Toggle cells.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn publish_interact(
+    keymap: Res<UiKeymap>,
+    actions: Query<(&InteractTag, &ActionValue, &ActionEvents)>,
+    mut out: ResMut<InteractButtons>,
+) {
+    let toggle = |control: Control| keymap.0.press_mode(&control.id()) == Some(PressMode::Toggle);
+    let mut next = InteractButtons {
+        list_toggle: toggle(Control::Use),
+        commit_press: toggle(Control::UseSecondary),
+        ..InteractButtons::default()
+    };
+    let mut rows = 0i32;
+    for (tag, value, events) in &actions {
+        let started = events.contains(ActionEvents::START);
+        match tag {
+            InteractTag::Use => next.use_btn = edges(*events),
+            InteractTag::Secondary => next.secondary = edges(*events),
+            // A frame's wheel moves one row whatever its size (a notch, or a touchpad's pixels).
+            InteractTag::List(ListControl::Scroll) => {
+                let wheel = value.as_axis1d();
+                rows += i32::from(wheel < 0.0) - i32::from(wheel > 0.0);
+            }
+            InteractTag::List(ListControl::Next) => rows += i32::from(started),
+            InteractTag::List(ListControl::Previous) => rows -= i32::from(started),
+            InteractTag::List(ListControl::Back) => next.back |= started,
+        }
+    }
+    next.scroll = i8::try_from(rows.clamp(-1, 1)).unwrap_or_default();
+    out.set_if_neq(next);
+}
+
+/// The list context is active exactly while the list is open (set before the contexts update,
+/// so a frame's input sees the state the interaction host left).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn sync_list_context(
+    mut commands: Commands,
+    open: Res<InteractListOpen>,
+    contexts: Query<(Entity, &ContextActivity<InteractListControls>)>,
+) {
+    for (entity, active) in &contexts {
+        if **active != open.0 {
+            commands.entity(entity).insert(ContextActivity::<InteractListControls>::new(open.0));
+        }
+    }
 }
 
 /// The builtin mod's UI strings (`l10n/en/bevyrrowind.ftl`: keybind labels
@@ -341,8 +524,14 @@ fn screens() -> UiRegistry {
 
 fn spawn_use(commands: &mut Commands, keymap: &Keymap) {
     let context = commands.spawn((Name::new("use controls"), UseControls)).id();
-    let action = commands.spawn((ActionOf::<UseControls>::new(context), Action::<UseAction>::new())).id();
-    bind(commands, keymap, Control::Use, action, |_, _| {});
+    let action =
+        commands.spawn((ActionOf::<UseControls>::new(context), Action::<UseAction>::new(), InteractTag::Use)).id();
+    bind_inputs(commands, keymap, &Control::Use.id(), action, |_, _| {});
+    let secondary = commands
+        .spawn((ActionOf::<UseControls>::new(context), Action::<UseSecondaryAction>::new(), InteractTag::Secondary))
+        .id();
+    bind_inputs(commands, keymap, &Control::UseSecondary.id(), secondary, |_, _| {});
+    spawn_list(commands, keymap);
     let inventory = commands.spawn((ActionOf::<UseControls>::new(context), Action::<InventoryAction>::new())).id();
     bind(commands, keymap, Control::Inventory, inventory, |_, _| {});
     let quicksave = commands.spawn((ActionOf::<UseControls>::new(context), Action::<QuickSaveAction>::new())).id();
@@ -351,12 +540,45 @@ fn spawn_use(commands: &mut Commands, keymap: &Keymap) {
     bind(commands, keymap, Control::QuickLoad, quickload, |_, _| {});
 }
 
-/// A keymap change respawns the use context with the new bindings.
+/// The list context, inactive until [`sync_list_context`] sees the list open; its actions consume
+/// their inputs and ignore a key already held when it opens.
+fn spawn_list(commands: &mut Commands, keymap: &Keymap) {
+    let context = commands
+        .spawn((
+            Name::new("interact list controls"),
+            InteractListControls,
+            ContextPriority::<InteractListControls>::new(LIST_CONTEXT_PRIORITY),
+            ContextActivity::<InteractListControls>::INACTIVE,
+        ))
+        .id();
+    let settings = ActionSettings { require_reset: true, consume_input: true, ..Default::default() };
+    for control in ListControl::ALL {
+        let mut entity = commands.spawn((ActionOf::<InteractListControls>::new(context), InteractTag::List(control), settings));
+        match control {
+            ListControl::Scroll => entity.insert(Action::<ListScrollAction>::new()),
+            ListControl::Next => entity.insert(Action::<ListNextAction>::new()),
+            ListControl::Previous => entity.insert(Action::<ListPreviousAction>::new()),
+            ListControl::Back => entity.insert(Action::<ListBackAction>::new()),
+        };
+        let action = entity.id();
+        // The wheel's vertical axis feeds the scroll (as the camera's zoom).
+        bind_inputs(commands, keymap, &control.id(), action, |_, e| {
+            if control == ListControl::Scroll {
+                e.insert(SwizzleAxis::YXZ);
+            }
+        });
+    }
+}
+
+/// The context entities [`spawn_use`] spawns.
+type UseContexts = Or<(With<UseControls>, With<InteractListControls>)>;
+
+/// A keymap change respawns the use and list contexts with the new bindings.
 fn rebind_use(
     mut commands: Commands,
     keymap: Res<UiKeymap>,
     mut seen: Local<Option<u64>>,
-    contexts: Query<Entity, With<UseControls>>,
+    contexts: Query<Entity, UseContexts>,
 ) {
     let version = keymap.0.version();
     if seen.replace(version).is_none_or(|v| v == version) {
@@ -503,6 +725,132 @@ mod tests {
         app.update();
         assert!(!tap(&mut app, KeyCode::KeyE), "E still presses Use after the rebind");
         assert!(tap(&mut app, KeyCode::KeyF), "the rebound key didn't press Use");
+    }
+
+    /// The contextual-action defaults (interaction-actions.md "Bindings", `IN47c`): Use E / West,
+    /// Use Secondary Q / d-pad right, lock-on off Q, the list's keys apart from E and Q; no two
+    /// gameplay or HUD actions share a default input.
+    #[test]
+    fn interact_default_bindings() {
+        use sf_ui::Device::{Gamepad, Kbm};
+        let keymap = keymap();
+        let defaults = |id: ActionRef| (keymap.defaults(&id, Kbm).to_vec(), keymap.defaults(&id, Gamepad).to_vec());
+        let owned = |kbm: &[&str], pad: &[&str]| {
+            (kbm.iter().map(ToString::to_string).collect::<Vec<_>>(), pad.iter().map(ToString::to_string).collect::<Vec<_>>())
+        };
+        let table = [
+            (Control::Use.id(), owned(&["key:KeyE"], &["pad:West"])),
+            (Control::UseSecondary.id(), owned(&["key:KeyQ"], &["pad:DPadRight"])),
+            (Control::LockOn.id(), owned(&["mouse:Middle"], &["pad:RightThumb"])),
+            (ListControl::Scroll.id(), owned(&["mouse_wheel"], &[])),
+            (ListControl::Next.id(), owned(&["key:ArrowDown"], &["pad:DPadDown"])),
+            (ListControl::Previous.id(), owned(&["key:ArrowUp"], &["pad:DPadUp"])),
+            (ListControl::Back.id(), owned(&["key:Escape"], &["pad:East"])),
+        ];
+        for (id, expected) in table {
+            assert_eq!(defaults(id.clone()), expected, "{id:?}");
+        }
+        assert_eq!(keymap.press_mode(&Control::Use.id()), Some(PressMode::Hold));
+        assert_eq!(keymap.press_mode(&Control::UseSecondary.id()), Some(PressMode::Hold));
+        let conflicts = keymap.conflicts();
+        assert!(conflicts.is_empty(), "default bindings conflict: {conflicts:?}");
+        let mut seen = std::collections::HashMap::new();
+        for control in Control::ALL {
+            for input in keymap.bound_all(&control.id()) {
+                if let Some(other) = seen.insert(input.to_owned(), control) {
+                    panic!("{control:?} and {other:?} share {input}");
+                }
+            }
+        }
+        for list in ListControl::ALL {
+            for input in keymap.bound_all(&list.id()) {
+                assert!(!["key:KeyE", "key:KeyQ", "pad:West", "pad:DPadRight"].contains(&input), "{list:?} on {input}");
+            }
+        }
+    }
+
+    /// An app with the use and list contexts (headless input).
+    fn interact_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((bevy_time::TimePlugin, bevy_input::InputPlugin, EnhancedInputPlugin))
+            .insert_resource(UiKeymap(keymap()));
+        add_use(&mut app);
+        app.finish();
+        app.cleanup();
+        app.update();
+        app
+    }
+
+    fn press(app: &mut App, key: KeyCode) -> InteractButtons {
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
+        app.update();
+        *app.world().resource::<InteractButtons>()
+    }
+
+    fn release(app: &mut App, key: KeyCode) -> InteractButtons {
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(key);
+        app.update();
+        *app.world().resource::<InteractButtons>()
+    }
+
+    /// A tap of Q writes the secondary button's edges (press, held, release), and E the use
+    /// button's; neither touches the other.
+    #[test]
+    fn q_writes_the_secondary_edges() {
+        let mut app = interact_app();
+        let down = ButtonEdges { down: true, pressed: true, released: false };
+        let held = ButtonEdges { down: true, pressed: false, released: false };
+        let up = ButtonEdges { down: false, pressed: false, released: true };
+        let pressed = press(&mut app, KeyCode::KeyQ);
+        assert_eq!((pressed.secondary, pressed.use_btn), (down, ButtonEdges::default()));
+        app.update();
+        assert_eq!(app.world().resource::<InteractButtons>().secondary, held);
+        assert_eq!(release(&mut app, KeyCode::KeyQ).secondary, up);
+        app.update();
+        assert_eq!(*app.world().resource::<InteractButtons>(), InteractButtons::default());
+        let pressed = press(&mut app, KeyCode::KeyE);
+        assert_eq!((pressed.use_btn, pressed.secondary), (down, ButtonEdges::default()));
+        assert_eq!(release(&mut app, KeyCode::KeyE).use_btn, up);
+    }
+
+    /// The list's keys do nothing while the list is closed; open, the arrows move a row and
+    /// Escape is Back.
+    #[test]
+    fn list_keys_live_only_while_open() {
+        let mut app = interact_app();
+        assert_eq!(press(&mut app, KeyCode::ArrowDown).scroll, 0, "list key live while closed");
+        release(&mut app, KeyCode::ArrowDown);
+        assert!(!press(&mut app, KeyCode::Escape).back, "back live while closed");
+        release(&mut app, KeyCode::Escape);
+        app.world_mut().resource_mut::<InteractListOpen>().0 = true;
+        app.update();
+        assert_eq!(press(&mut app, KeyCode::ArrowDown).scroll, 1);
+        assert_eq!(release(&mut app, KeyCode::ArrowDown).scroll, 0);
+        assert_eq!(press(&mut app, KeyCode::ArrowUp).scroll, -1);
+        release(&mut app, KeyCode::ArrowUp);
+        assert!(press(&mut app, KeyCode::Escape).back);
+        release(&mut app, KeyCode::Escape);
+        app.world_mut().resource_mut::<InteractListOpen>().0 = false;
+        app.update();
+        assert_eq!(press(&mut app, KeyCode::ArrowDown).scroll, 0, "list key live after it closed");
+    }
+
+    /// A Toggle cell on Use / Use Secondary reaches the gesture as a mode, not as a toggle
+    /// condition: the button still reports its own presses.
+    #[test]
+    fn toggle_cells_are_modes() {
+        let mut app = interact_app();
+        {
+            let mut keymap = app.world_mut().resource_mut::<UiKeymap>();
+            keymap.0.set_press_mode(&Control::Use.id(), PressMode::Toggle).expect("use toggles");
+            keymap.0.set_press_mode(&Control::UseSecondary.id(), PressMode::Toggle).expect("secondary toggles");
+        }
+        app.update();
+        app.update();
+        let pressed = press(&mut app, KeyCode::KeyE);
+        assert!(pressed.list_toggle && pressed.commit_press);
+        assert!(pressed.use_btn.pressed);
+        assert!(release(&mut app, KeyCode::KeyE).use_btn.released, "Use got a toggle condition");
     }
 
     /// Every keybinds row (gameplay and UI actions) has a display name in the builtin strings.

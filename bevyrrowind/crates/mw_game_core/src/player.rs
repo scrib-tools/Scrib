@@ -17,6 +17,41 @@ pub struct FocusUpdate;
 #[derive(Resource, Debug, Default)]
 pub struct UsePressed(pub bool);
 
+/// One button's state this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ButtonEdges {
+    /// Held (or its press landed) this frame.
+    pub down: bool,
+    /// Went down this frame.
+    pub pressed: bool,
+    /// Came up this frame.
+    pub released: bool,
+}
+
+/// The contextual-action buttons this frame (superfargoth `interaction-actions.md` "Bindings",
+/// `IN47c`): written by `mw_controls_bevy` in `PreUpdate` once the input contexts have updated; the
+/// interaction host latches the edges into its fixed tick (`IN47c2`).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InteractButtons {
+    /// `Control::Use` (E / pad West): tap = primary, hold = list.
+    pub use_btn: ButtonEdges,
+    /// `Control::UseSecondary` (Q / DPadRight): the secondary verb, hold-to-commit.
+    pub secondary: ButtonEdges,
+    /// List rows moved this frame (next positive, previous negative); only while the list is open.
+    pub scroll: i8,
+    /// The list's Back pressed this frame; only while the list is open.
+    pub back: bool,
+    /// The player's Hold/Toggle cell of Use is Toggle: a press opens the list, a press confirms.
+    pub list_toggle: bool,
+    /// The player's Hold/Toggle cell of Use Secondary is Toggle: one press commits (no ring).
+    pub commit_press: bool,
+}
+
+/// The contextual-action list is open (written by the interaction host, `IN47c2`): the list's own
+/// input context (next, previous, back) is live only while it is.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InteractListOpen(pub bool);
+
 /// The owner's A/B ladder on the player's walk (WALK-0, ROADMAP 3.4c A0): each switch off
 /// zeroes one locomotion op's output on the player's graph (the humanoid graph's gate
 /// params, `mw_graphs::build::params`), live from the console (`off speed_match` ...).

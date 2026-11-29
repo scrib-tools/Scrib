@@ -770,6 +770,8 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     // IN38b2/IN38b3c: a removing break takes its placement out of the world (live or overlay only)
     // and spills a container's contents (the adapter's live spill tunables).
     mw_rpg_bevy::breakable::add(&mut app, mw_interaction_bevy::breakable::spill_params);
+    // IN37c3: the host player's bash blow (strength, readiness, right-hand weapon) and the bash rules.
+    mw_rpg_bevy::bash::add(&mut app);
     mw_rpg_bevy::inventory_ui::add(&mut app, options.open_ui.as_deref() == Some(mw_rpg_bevy::inventory_ui::SCREEN));
     // The pause (escape) menu and the options screen (`pause_menu.rs`; after the UI plugins).
     crate::pause_menu::add(&mut app);

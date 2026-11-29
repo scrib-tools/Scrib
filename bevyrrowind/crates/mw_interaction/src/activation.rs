@@ -121,7 +121,8 @@ pub enum DefaultAction {
     Pose,
     /// The rest hook (IN3).
     Rest,
-    /// A blow on the lock, crime `LockRequest::Force` (IN37).
+    /// A blow on the lock: the shell queues and lands it (`sf_interaction_bevy::bash`, `IN37b`), crime
+    /// settles the lock (`LockRequest::Force`).
     Bash,
     /// Browse a shelf (later).
     Browse,
@@ -145,7 +146,7 @@ pub enum Switch {
     Sit,
     /// `mw.rules.interaction.snuff` ([`crate::tunables::SNUFF`], `IN19c`).
     Snuff,
-    /// `mw.rules.interaction.bash` (lands with IN37).
+    /// `mw.rules.interaction.bash` ([`crate::tunables::BASH`], `IN37c`).
     Bash,
 }
 
@@ -231,14 +232,14 @@ pub const ROWS: &[Row] = {
         row(R::Creature, C::HasDialogue, verb::TALK, "Talk", A::Dialogue).not_yet("creature dialogue (unscheduled)"),
         // CONT (container.cpp:140-200).
         row(R::Container, C::Always, verb::OPEN, "Open", A::OpenContainer),
-        row(R::Container, C::Locked, verb::BASH, "Bash", A::Bash).modern(Switch::Bash, Classic::Off).not_yet("IN37"),
+        row(R::Container, C::Locked, verb::BASH, "Bash", A::Bash).modern(Switch::Bash, Classic::Off),
         // DOOR (door.cpp:118-229): the swing rows hold for a door without a destination (IN33,
         // `defs::door_def`); the travel row is every door's unconditional row, so a caller that never
         // evaluates `NoDestination` prompts it ("Open").
         row(R::Door, C::NoDestination, verb::OPEN, "Open", A::SwingDoor),
         row(R::Door, C::NoDestination, verb::CLOSE, "Close", A::SwingDoor),
         row(R::Door, C::Always, verb::OPEN, "Open", A::TravelDoor),
-        row(R::Door, C::Locked, verb::BASH, "Bash", A::Bash).modern(Switch::Bash, Classic::Off).not_yet("IN37"),
+        row(R::Door, C::Locked, verb::BASH, "Bash", A::Bash).modern(Switch::Bash, Classic::Off),
         // BOOK (book.cpp:55-62): read; the default takes it until the reader exists (UI lane).
         row(R::Book, C::Always, verb::READ, "Read", A::Take),
         // Items (misc.cpp:63-66).

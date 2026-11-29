@@ -45,6 +45,8 @@ sf_ai.workspace = true
 sf_ai_bevy.workspace = true
 # The content's calendar the `MWScript` date globals follow (`services::sync_clock`).
 sf_calendar = { workspace = true, features = ["bevy"] }
+# `Readiness`: whether the player's weapon is drawn for a bash (`bash`, IN37c3); already in the graph.
+sf_character.workspace = true
 sf_character_bevy = { workspace = true, features = ["world"] }
 # A spilled item's transform (`breakable`, IN38b3c); already in the graph through `sf_world`.
 sf_coords.workspace = true
@@ -61,6 +63,8 @@ sf_tunables_bevy.workspace = true
 sf_script_bevy.workspace = true
 sf_sky_bevy.workspace = true
 sf_stats_bevy.workspace = true
+# The bash tunables bound live (`bash`, IN37c3); already in the graph through `mw_boot_bevy`.
+sf_tunables_bevy.workspace = true
 sf_ui.workspace = true
 sf_ui_bevy.workspace = true
 sf_ui_inventory.workspace = true

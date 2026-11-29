@@ -14,7 +14,7 @@ use sf_ui_bevy::{GamepadFamily, InputMode, UiKeymap};
 use sf_ui_css::UiClass;
 
 use crate::keyed::KeyedChildren;
-use crate::widgets::{ScreenColors, StatBar, classes, label, part, show, spawn_bar};
+use crate::widgets::{ScreenColors, StatBar, classes, label, label_in, part, show, spawn_bar};
 
 /// A value bar of the HUD.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,8 +27,9 @@ pub struct HudBar {
     pub max: f32,
 }
 
-/// What a "press to use" prompt says.
-#[derive(Clone, Debug, PartialEq)]
+/// What a "press to use" prompt says (interaction-actions.md "The model": two verbs, the
+/// secondary's commit ring, the hold list, state tags).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct UsePrompt {
     /// The verb (`Open`, `Talk`, `Take`), localized.
     pub verb: String,
@@ -39,6 +40,27 @@ pub struct UsePrompt {
     /// The keymap action whose glyph the prompt shows (the game's activate action); `None` is a
     /// name-only prompt with no glyph (a target that can be looked at, not used).
     pub action: Option<ActionRef>,
+    /// The second verb, on its own key (`None`: no second valid verb).
+    pub secondary: Option<SecondaryPrompt>,
+    /// How far the secondary's commit hold has filled (0-1), while it runs.
+    pub commit_progress: Option<f32>,
+    /// The hold list's rows, localized, in their stable order; empty while the list is closed.
+    pub rows: Vec<String>,
+    /// The highlighted row (`None`: none, a release cancels).
+    pub highlight: Option<usize>,
+    /// The target's state as icon tags (`lit`, `locked`, `owned`): classes on the prompt.
+    pub state: Vec<String>,
+}
+
+/// The prompt's second verb.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SecondaryPrompt {
+    /// The verb, localized.
+    pub verb: String,
+    /// The keymap action whose glyph it shows (the game's secondary-use action).
+    pub action: ActionRef,
+    /// It must be held to commit: the prompt shows the ring.
+    pub commit: bool,
 }
 
 /// Names for prompts (the content pack's: what a tag is called, what a target is).
@@ -55,6 +77,7 @@ impl UsePrompt {
             target: labels.target_name(prompt.target),
             ready: prompt.ready,
             action: Some(action),
+            ..Self::default()
         }
     }
 }
@@ -88,7 +111,12 @@ pub struct HudParts {
     prompt: Entity,
     prompt_glyph: Entity,
     prompt_text: Entity,
-    shown: Option<(HudView, Option<String>)>,
+    secondary_glyph: Entity,
+    secondary_text: Entity,
+    ring: Entity,
+    ring_fill: Entity,
+    list: Entity,
+    shown: Option<(HudView, [Option<String>; 2])>,
 }
 
 impl HudParts {
@@ -103,6 +131,31 @@ impl HudParts {
 
     pub fn prompt_glyph(&self) -> Entity {
         self.prompt_glyph
+    }
+
+    /// The prompt's verb and target text.
+    pub fn prompt_text(&self) -> Entity {
+        self.prompt_text
+    }
+
+    /// The secondary verb's glyph.
+    pub fn secondary_glyph(&self) -> Entity {
+        self.secondary_glyph
+    }
+
+    /// The secondary verb's text.
+    pub fn secondary_text(&self) -> Entity {
+        self.secondary_text
+    }
+
+    /// The secondary's commit ring (its child is the fill).
+    pub fn ring(&self) -> Entity {
+        self.ring
+    }
+
+    /// The hold list (one text child per row, in order).
+    pub fn list(&self) -> Entity {
+        self.list
     }
 
     pub fn crosshair(&self) -> Entity {
@@ -191,12 +244,8 @@ pub(crate) fn spawn_hud(
                 ChildOf(root),
             ))
             .id();
-        let prompt_glyph = commands
-            .spawn((label("sf-glyph", "", &colors), ChildOf(prompt)))
-            .id();
-        let prompt_text = commands
-            .spawn((label("sf-hud-prompt-text", "", &colors), ChildOf(prompt)))
-            .id();
+        let [prompt_glyph, prompt_text, secondary_glyph, secondary_text, ring, ring_fill, list] =
+            spawn_prompt_parts(&mut commands, root, prompt, &colors);
         commands.entity(root).insert(HudParts {
             bars: KeyedChildren::new(bars),
             compass_heading,
@@ -204,9 +253,78 @@ pub(crate) fn spawn_hud(
             prompt,
             prompt_glyph,
             prompt_text,
+            secondary_glyph,
+            secondary_text,
+            ring,
+            ring_fill,
+            list,
             shown: None,
         });
     }
+}
+
+/// The prompt row's parts: glyph, text, the second verb's glyph and text, the commit ring (a
+/// bar that fills while the key is held; the ring art is the theme's) and its fill, and the hold
+/// list (one row per offered verb, under the prompt).
+fn spawn_prompt_parts(
+    commands: &mut Commands,
+    root: Entity,
+    prompt: Entity,
+    colors: &ScreenColors,
+) -> [Entity; 7] {
+    let mut text = |name: &'static str| {
+        commands
+            .spawn((label(name, "", colors), ChildOf(prompt)))
+            .id()
+    };
+    let glyph = text("sf-glyph");
+    let words = text("sf-hud-prompt-text");
+    let secondary_glyph = text("sf-glyph");
+    let secondary_text = text("sf-hud-prompt-secondary");
+    let ring = commands
+        .spawn((
+            part("sf-hud-prompt-ring"),
+            Node {
+                width: Val::Px(24.0),
+                height: Val::Px(4.0),
+                align_self: AlignSelf::Center,
+                display: Display::None,
+                ..Node::default()
+            },
+            BackgroundColor(colors.muted),
+            ChildOf(prompt),
+        ))
+        .id();
+    let ring_fill = commands
+        .spawn((
+            part("sf-hud-prompt-ring-fill"),
+            Node {
+                width: Val::Percent(0.0),
+                height: Val::Percent(100.0),
+                ..Node::default()
+            },
+            BackgroundColor(colors.text),
+            ChildOf(ring),
+        ))
+        .id();
+    let list = commands
+        .spawn((
+            part("sf-hud-prompt-list"),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Percent(60.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(2.0),
+                display: Display::None,
+                ..Node::default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    [glyph, words, secondary_glyph, secondary_text, ring, ring_fill, list]
 }
 
 /// An 8-point compass label and whole degrees (`NE 045`).
@@ -235,19 +353,27 @@ pub(crate) fn sync_hud(
     let Some(view) = view else {
         return;
     };
-    let glyph = view.prompt.as_ref().and_then(|p| {
+    // An action's glyph: its label and its last icon class (`icon-<name>`).
+    let glyph_of = |action: Option<&ActionRef>| {
         let keymap = keymap.as_ref()?;
         let device = mode.as_ref().map(|m| m.0).unwrap_or_default();
         let family = family.as_ref().map(|f| f.0).unwrap_or_default();
-        keymap.0.glyph(p.action.as_ref()?, device, family)
-    });
-    let glyph_label = glyph.as_ref().map(|g| g.label.clone());
+        let g = keymap.0.glyph(action?, device, family)?;
+        Some((g.label.clone(), g.icons.last().map(|i| format!("icon-{i}"))))
+    };
+    let prompt = view.prompt.as_ref();
+    let glyph = prompt.and_then(|p| glyph_of(p.action.as_ref()));
+    let second = prompt.and_then(|p| glyph_of(p.secondary.as_ref().map(|s| &s.action)));
+    let labels = [
+        glyph.as_ref().map(|g| g.0.clone()),
+        second.as_ref().map(|g| g.0.clone()),
+    ];
     for mut hud in &mut huds {
         let hud = &mut *hud;
         if hud
             .shown
             .as_ref()
-            .is_some_and(|(v, g)| v == &*view && g == &glyph_label)
+            .is_some_and(|(v, g)| v == &*view && g == &labels)
         {
             continue;
         }
@@ -295,42 +421,93 @@ pub(crate) fn sync_hud(
         if let Ok(mut node) = nodes.get_mut(hud.crosshair) {
             show(&mut node, view.crosshair);
         }
-        // Prompt: glyph, verb and target; greyed when not ready.
-        if let Ok(mut node) = nodes.get_mut(hud.prompt) {
-            show(&mut node, view.prompt.is_some());
+        sync_prompt(
+            &mut commands,
+            hud,
+            prompt,
+            [glyph.as_ref(), second.as_ref()],
+            colors,
+            &mut nodes,
+        );
+        hud.shown = Some((view.clone(), labels.clone()));
+    }
+}
+
+/// A glyph's label and icon class.
+type GlyphShown = (String, Option<String>);
+
+/// The prompt line: `<glyph> <verb> <target>  <glyph> <secondary>`, the ring while the
+/// secondary commits, the hold list's rows (the highlighted one classed `highlight`), state tags
+/// as classes; greyed when not ready.
+fn sync_prompt(
+    commands: &mut Commands,
+    hud: &HudParts,
+    prompt: Option<&UsePrompt>,
+    [glyph, second]: [Option<&GlyphShown>; 2],
+    colors: &ScreenColors,
+    nodes: &mut Query<&mut Node>,
+) {
+    let secondary = prompt.and_then(|p| p.secondary.as_ref());
+    let rows = prompt.map_or(&[][..], |p| p.rows.as_slice());
+    for (entity, on) in [
+        (hud.prompt, prompt.is_some()),
+        (hud.prompt_glyph, glyph.is_some()),
+        (hud.secondary_glyph, secondary.is_some() && second.is_some()),
+        (hud.secondary_text, secondary.is_some()),
+        (hud.ring, secondary.is_some_and(|s| s.commit)),
+        (hud.list, !rows.is_empty()),
+    ] {
+        if let Ok(mut node) = nodes.get_mut(entity) {
+            show(&mut node, on);
         }
-        if let Ok(mut node) = nodes.get_mut(hud.prompt_glyph) {
-            show(&mut node, glyph.is_some());
-        }
-        if let Some(prompt) = &view.prompt {
-            let text = match &prompt.target {
-                Some(target) => format!("{} {target}", prompt.verb),
-                None => prompt.verb.clone(),
-            };
-            let color = if prompt.ready {
-                colors.text
-            } else {
-                colors.muted
-            };
-            commands
-                .entity(hud.prompt_text)
-                .insert((Text::new(text), TextColor(color)));
-            commands
-                .entity(hud.prompt)
-                .insert(classes("sf-hud-prompt", &[("blocked", !prompt.ready)]));
-            let icon = glyph
-                .as_ref()
-                .and_then(|g| g.icons.last())
-                .map(|i| format!("icon-{i}"));
-            commands.entity(hud.prompt_glyph).insert((
-                Text::new(glyph_label.clone().unwrap_or_default()),
-                classes(
-                    "sf-glyph",
-                    &[(icon.as_deref().unwrap_or(""), icon.is_some())],
-                ),
-            ));
-        }
-        hud.shown = Some((view.clone(), glyph_label.clone()));
+    }
+    let Some(prompt) = prompt else {
+        commands.entity(hud.list).despawn_related::<Children>();
+        return;
+    };
+    let text = match &prompt.target {
+        Some(target) if prompt.verb.is_empty() => target.clone(),
+        Some(target) => format!("{} {target}", prompt.verb),
+        None => prompt.verb.clone(),
+    };
+    let color = if prompt.ready {
+        colors.text
+    } else {
+        colors.muted
+    };
+    commands
+        .entity(hud.prompt_text)
+        .insert((Text::new(text), TextColor(color)));
+    let mut tags: Vec<(&str, bool)> = vec![("blocked", !prompt.ready)];
+    tags.extend(prompt.state.iter().map(|s| (s.as_str(), true)));
+    commands
+        .entity(hud.prompt)
+        .insert(classes("sf-hud-prompt", &tags));
+    for (entity, glyph) in [(hud.prompt_glyph, glyph), (hud.secondary_glyph, second)] {
+        let icon = glyph.and_then(|g| g.1.as_deref());
+        commands.entity(entity).insert((
+            Text::new(glyph.map(|g| g.0.clone()).unwrap_or_default()),
+            classes("sf-glyph", &[(icon.unwrap_or(""), icon.is_some())]),
+        ));
+    }
+    commands.entity(hud.secondary_text).insert((
+        Text::new(secondary.map(|s| s.verb.clone()).unwrap_or_default()),
+        TextColor(color),
+    ));
+    if let Ok(mut node) = nodes.get_mut(hud.ring_fill) {
+        node.width = Val::Percent(prompt.commit_progress.unwrap_or(0.0).clamp(0.0, 1.0) * 100.0);
+    }
+    // The rows, rebuilt on a change (a handful of labels, only while the list is open).
+    commands.entity(hud.list).despawn_related::<Children>();
+    for (i, row) in rows.iter().enumerate() {
+        let lit = prompt.highlight == Some(i);
+        let color = if lit { colors.text } else { colors.muted };
+        commands
+            .spawn((
+                label_in("sf-hud-prompt-row", row.clone(), color, colors),
+                ChildOf(hud.list),
+            ))
+            .insert(classes("sf-hud-prompt-row", &[("highlight", lit)]));
     }
 }
 

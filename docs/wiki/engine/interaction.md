@@ -66,11 +66,23 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`apply_batch`, `claims.rs:601`) in `InteractionSystems::Apply` (`FixedUpdate`, `lib.rs:412`); results go out
   as `ClaimAnswered` / `ClaimChanged`.
 - **Focus and verbs.** The game turns the focus ray's first hit into one `FocusCandidates` per fixed tick
-  (`mw_interaction_bevy/src/input.rs:106`). `InteractionSystems::Focus` (`sf_interaction_bevy/src/focus.rs:139`)
+  (`mw_interaction_bevy/src/input.rs:106`). `InteractionSystems::Focus` (`sf_interaction_bevy/src/focus.rs:212`)
   keeps each player's `FocusState` with a `FocusStabilizer` (`sf_interaction/src/verbs.rs:65`: switch margin +
-  dwell, frozen while interact is held). Offered verbs come from `offered_verbs`
+  dwell, frozen while interact is held or the list is open). Offered verbs come from `offered_verbs`
   (`sf_interaction_bevy/src/activate.rs:216`, `rank_verbs` in `verbs.rs:32`, which skips `Surface` slots), the same check validation uses,
-  so the prompt never offers a refused use. The prompt text comes from the adapter's rows
+  so the prompt never offers a refused use. Contextual actions (IN47a-b, `interaction-actions.md`): `prompt_slots`
+  (`sf_interaction/src/prompt.rs`) puts the primary on interact, the secondary (a commit verb first, per-verb
+  `CommitRules`, owned via `ChangeOwners`) on its own key; the host's `InteractInput` runs a `GestureMachine`
+  (`gesture.rs`: tap on release, hold list, commit hold, toggle modes) into `FocusState::gesture_command`. Game keys
+  (IN47c, `mw_controls_bevy`): Use `E`/West, Use Secondary `Q`/DPadRight (lock-on left `Q`), the list's own
+  `interact_list` context (wheel, arrows, DPadDown/Up, Escape/East) live only while `InteractListOpen`, published per
+  frame as `mw_game_core::player::InteractButtons`. The game's input (IN47c2, `mw_interaction_bevy/src/input.rs`)
+  latches them before the fixed loop and sends one `InteractInput` per tick (paused: idle keys + Back); the gesture's
+  command replaces the old E press latch (`--activate` still uses `UsePresses`); Take is held on owned targets
+  (`commit_rules`). The HUD prompt (IN47d) shows `E <primary> <name>  Q <secondary>` with a fill ring while the secondary commits,
+  the open hold list's rows (highlight none at first) and `lit` / `owned` state classes; `input.rs` `prompt` fills
+  `FocusTarget::extras` from `FocusState`, an owned target's primary is its first verb needing no commit (owned candle:
+  E Snuff, Q hold Take; owned def-less item: its name, Q hold Take). The prompt text comes from the adapter's rows
   (`mw_interaction/src/activation.rs:218` `ROWS`; `input.rs:75`).
 - **Activation pipeline** (module docs `sf_interaction_bevy/src/activate.rs:1`): `ActivateCommand` (the game's
   Use press, `input.rs:132`) is validated in `InteractionSystems::Activate` (`activate.rs:269`) and becomes a
@@ -191,7 +203,16 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   tick_hz)` ticks on (one pending per user, none within `interact.bash.recover_s` of the last); a culprit non-impact
   `PropDamage` on a bashable non-destructible is a blow now (`Hits`); `Land` drops blows whose target left, whose
   `requires` fail or whose user is past `interact.bash.reach_m`, else writes `Bashed`, a destructible's `PropDamage`, a
-  revealed `NoiseCase::Bash` noise and `from_bashed` into `ChangeInbox`. The game blow (IN37c) is not built yet.
+  revealed `NoiseCase::Bash` noise and `from_bashed` into `ChangeInbox`. Game core (IN37c1) `mw_interaction/src/bash.rs`:
+  `blow(BlowFacts, BashParams)` = drawn unbroken melee weapon `best_max x condition / max x str_term` (blunt or blade),
+  else fists `bash_fist_force x str_term` `hand`; `bash_rules` from 9 `bash_*` tunables + GMST `fWeaponDamageMult`;
+  `with_bash` / `bash_def` add `bash` at `BASH_PRIORITY` (last) requiring `locked`; the two `ROWS` bash rows are
+  offered. Game inputs (IN37c3) `mw_rpg_bevy/src/bash.rs`: `BashSettings` bound from the tunables, `InteractionBashRules`
+  refilled on a change, `BashBlows` refreshed each frame (Update, before `BashSystems::Press`) from the player sheet's
+  Strength, the avatar's `CharacterReadiness` and the `CarriedRight` loadout weapon (empty today: live blows are fists).
+  Applying (IN37c4) `apply_bashed` (FixedUpdate after `Land`, the host's blows only): `self_damage` off health (never
+  below 1), `weapon_wear` -> `wear_points` off the weapon's `mw.health` (unequipped at 0), fragile store pieces break by
+  `kept_count` with the blow's seed (`fragile_losses`). Nothing indexes a bash def yet (IN37c2).
 
 ## Bevy features used
 

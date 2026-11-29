@@ -36,19 +36,19 @@ smallvec.workspace = true
 # lights don't need (the sf_audio_bevy `physics` pattern; the app turns it on at the root entry).
 bevy_transform = { workspace = true, features = ["std", "bevy-support"], optional = true }
 sf_physics_bevy = { workspace = true, optional = true }
-sf_records = { workspace = true, optional = true }
+# `RecordDb`: interaction record files (`data`, IN48b), also the debris sets (`physics`).
+sf_records.workspace = true
 sf_world_bevy = { workspace = true, optional = true }
 workspace-hack.workspace = true
 
 [features]
-physics = ["dep:bevy_transform", "dep:sf_physics_bevy", "dep:sf_records", "dep:sf_world_bevy"]
+physics = ["dep:bevy_transform", "dep:sf_physics_bevy", "dep:sf_world_bevy"]
 
 [dev-dependencies]
 # Flat ground, the test bodies' mover state (seat tests).
 sf_controller.workspace = true
 # `ActorKey`, `PlayerKey`, `RecordId`: test users and the test def.
 sf_ids.workspace = true
-sf_records.workspace = true
 
 [lints]
 workspace = true

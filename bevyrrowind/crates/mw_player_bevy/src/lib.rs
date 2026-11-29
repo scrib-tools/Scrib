@@ -30,7 +30,7 @@
 //!   mapped back to its placement) plus the actors' capsules ([`ActorShape`]); the nearest hit
 //!   is the focus. Its raw hit ([`FocusHit`]) is the player's focus candidate for the
 //!   interaction shell (`mw_interaction_bevy`, `IN32c1`), which also gives furniture its verb
-//!   prompt. `mw_scripts_bevy` latches E on the focus into [`UsePresses`], never while paused;
+//!   prompt. `mw_interaction_bevy` latches the interact keys (`IN47c2`; `--activate` presses into [`UsePresses`]), never while paused;
 //!   the shell turns each press into one `ActivateCommand` on the next fixed tick, validated
 //!   into `sf_script_bevy::Activated { target, actor: PLAYER }`; unhandled outcomes run the
 //!   default action (`doors.rs` opens doors; dialogue consumes NPCs; seats seat the player).
@@ -843,6 +843,26 @@ pub struct FocusTarget {
     pub verb: Option<&'static str>,
     /// From the player's side (the camera arm subtracted), meters.
     pub distance: f32,
+    /// The second verb, the ring, the hold list and state tags (`mw_interaction_bevy` fills them
+    /// from the interaction focus; the ray writes none).
+    pub extras: PromptExtras,
+}
+
+/// A [`FocusTarget`]'s prompt beyond its primary verb (interaction-actions.md "The model").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PromptExtras {
+    /// The Use Secondary key's verb (`None`: no second valid verb).
+    pub secondary: Option<&'static str>,
+    /// The secondary must be held to commit (the ring shows).
+    pub commit: bool,
+    /// How far that hold has filled (0-1), while it runs.
+    pub commit_progress: Option<f32>,
+    /// The hold list's rows in order while it is open (empty: closed).
+    pub rows: Vec<&'static str>,
+    /// The highlighted row (`None`: none).
+    pub highlight: Option<usize>,
+    /// The target's state tags (`lit`, `owned`).
+    pub state: Vec<&'static str>,
 }
 
 /// A record's display name and its prompt verb.
@@ -956,7 +976,7 @@ fn update_focus(
     let cached = names.entry(placed.record.clone()).or_insert_with(|| activatable(db, &placed.record));
     let Some((name, verb)) = cached else { return };
     if distance <= reach {
-        focus.target = Some(FocusTarget { handle, record: placed.record.clone(), name: name.clone(), verb: *verb, distance });
+        focus.target = Some(FocusTarget { handle, record: placed.record.clone(), name: name.clone(), verb: *verb, distance, extras: PromptExtras::default() });
     }
 }
 

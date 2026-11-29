@@ -55,6 +55,10 @@ to `pick` (`probe`), IN33. Rows in focus order (files in `mwclass/` unless named
   the gates (contract step 7).
 - **Prompts.** Statics have no name and no tooltip in vanilla (`hasToolTip`); the adapter gives seat slots a
   verb-only prompt ("Sit", owner Q5), off in Classic. Several uses of one object are verbs in the hold list.
+- **Contextual actions (IN47, BG-41;** `superfargoth/docs/specs/interaction-actions.md`**).** Carryable `LIGH`: lit
+  `E Take` + `Q Snuff`, unlit `E Take` + `Q Relight`; hold `E` lists them, bash last on a locked object (once IN37c1-c2 offer it). The adapter's `CommitRules`
+  give take `Commit::IfOwned` (vanilla counts taking an owned item as theft): an owned candle is `E Snuff` + `Q Take` with the
+  hold ring; an owned def-less item (Census office) is `Q Take` with the ring and nothing on `E`.
 
 ## Defs from the census (IN32)
 
@@ -83,6 +87,47 @@ placements, 97 % at scale 1.00. Measured bands: seat 0.14 / 0.48 / 0.54 / 0.64 m
 - IN32's test: exact defs on synthetic records; def counts per kind printed on the install.
 
 As built (IN32a-IN32c2, IN33c1-IN33d, 2026-11-26): [archive/interaction-adapter-history.md](archive/interaction-adapter-history.md).
+
+## Defs from data (IN48)
+
+The game side of superfargoth's [interaction-data.md](../../../superfargoth/docs/specs/interaction-data.md): mod files
+add, patch or remove uses over the defs this adapter builds. Nothing here changes a ported rule; the data layers sit
+on top of the code defaults.
+- **Kinds**: `mw_mods` `ContentAdapter::register_kinds` (`mw_mods/src/lib.rs:465`) calls
+  `sf_interaction::data::register_kinds` beside `sf_calendar`'s and `sf_ai`'s. The builtin mod `mw`'s base data is
+  `mw_mods/data/records/interaction.ron` in `BASE_RECORDS` (`lib.rs:79`): the `sf.interact.verb` records for the
+  verbs no `activation::ROWS` row names, and no def layers today (every vanilla def is generated: measured census
+  furniture, per-record lights, doors and breakables), so a mod's `patch` of a vanilla record's layer needs that mod
+  (or one before it) to `define` the layer first; the modder page says so.
+- **Facts** each hook passes: `record` = `placement.base.id` (`RecordId::new` lowercases, `sf_records/src/id.rs:14-19`),
+  `model` = `placement.model` (VFS path), `class` = `TagId::of` the lowercased `placement.base.kind`, which holds the
+  record's TES3 tag (`mw_world/src/source.rs:336`): `"stat"`, `"acti"`, `"cont"`, `"door"`, `"ligh"`, `"misc"`, ..., so
+  a binding writes `class: Some("cont")`. The furniture hook wraps the `Static`, `ACTIVATOR`, `CONTAINER` and
+  `Dynamic` (items) spawners (`mw_interaction_bevy/src/index.rs:159-166`).
+- **Hooks**: `FurnitureHook` (`index.rs` `activated`: statics, activators, containers, items) resolves before its
+  early return, so a data-only layer makes any of those placements interactable; `DoorHook` (`door.rs`) and
+  `LightHook` (`light.rs`) resolve their generated defs. Each keeps its residents and re-inserts on
+  `InteractionDataChanged`. Placements already sitting in a seat keep their claim until release (the shell's
+  re-insert ends holds only on slots the new def drops or disables).
+- **Vocabulary**: built from `ROWS` (every `Offered` row's verb and prompt) + the `sf.interact.verb` records; tags from
+  the code's tag consts (state `lit`, `locked`, `burning`, `wet`, `charred`; user `npc`; materials `material::*` and `breakable::kind`), families and
+  clip families from `defs.rs` (`seat`, `bed`, `counter`; `seat.chair` .. `counter.bar`). The prompt (`input.rs`
+  `verb_prompt`) shows a data label when one is defined, else the row's prompt, else `?`.
+- **Classic**: data layers apply under every preset; a switch that turns a kind or verb off (`sit`, `bash`) still
+  wins, because the hooks apply the switch to the resolved def as they do to the code one. Sit off: a data-resolved
+  def keeps its other uses with its `Pose` slots listed `disabled` (a signpost's Read stays); a code def keeps today's
+  `bare_of` (only material and destructible, `mw_interaction_bevy/src/breakable.rs:227`).
+- **Dev reload**: `mw_boot_bevy/src/hot_reload.rs` calls `InteractionData::rebuild` on the new `LiveRecords` when it
+  sends `RecordsChanged` (one call).
+- **IN48e example** (`mw_mods/data/examples/interact_example.ron`, not in `BASE_RECORDS`): the modder page's file with
+  real ids, a `read_sign` verb on the signposts (`prefix: Some("furn_de_signpost")`: the four `STAT`s
+  `furn_de_signpost_01` .. `_04` in Morrowind.esm, checked 2026-11-29; there is no `ex_signpost`; `active_signpost_01`,
+  `_02` are `ACTI`s and are left to their scripts) and a candle without `take` (`light_com_candle_06`, a `LIGH`; a
+  carryable light's `take` is a def verb, `mw_interaction/src/light.rs:96`, so the layer's `verbs: {"take": None}`
+  removes it; defined then patched).
+- **IN48f reachability**: in "Seyda Neen, Arrille's Tradehouse" (the IN47e cell), the test takes the first `STAT`
+  placement with no def today (printing its record id), writes a temp mod dir with one record file giving it
+  `read_sign`, and asserts the player's focus offers "Read" there; deleting the file + `rebuild` -> not offered.
 
 ## World rules mapping (IN41, IN38, IN19)
 
@@ -290,9 +335,27 @@ host player:
 | Row | Deliverable | Claims | Test (exact) |
 |---|---|---|---|
 | IN37c1 | core: `mw_interaction::bash` (`BlowFacts`, `blow`, `weapon_kind`, `BashParams` + `bash_rules`, `fragile`, `wear_points`, `BASH_PRIORITY`, `with_bash`, `bash_def`), 10 tunables (`mw.rules.interaction.bash` + `bash_*`), the two `ROWS` bash rows `Offered` | `mw_interaction/src/{bash.rs,tunables.rs,activation.rs,lib.rs,tests_bash.rs}` (+ `tests_activation.rs`, `tests_defs.rs` if they list rows/names) | Str 50 + max-14 blunt full condition -> force 14, blunt, armed; half condition -> 7; Str 100 -> 21; sheathed, marksman, condition 0 -> fists 4.0 `hand` bare; `bash_rules` maps every tunable, wear = the GMST passed; `fragile`: potion, glass, redware yes, weapon and `misc_dwrv_*` no; `wear_points(1.4, 50) = 1`, `(0.2, 50) = 1`, `(5, 3) = 3`; `with_bash` appends one verb at `BASH_PRIORITY` requiring `locked` |
-| IN37c2 | shell defs: `with_bash` on swing door, census `CONT` and breakable `CONT` defs; `bash_def` for the other `DOOR`/`CONT` in R0 through `DoorHook` (non-swing branch) and `FurnitureHook` (a `CONT` with no census or breakable def; switch on, non-organic by `ContainerFlags::ORGANIC`), metal/stone material; log line `interact: bash: N doors, M containers` | `mw_interaction_bevy/src/{bash.rs,door.rs,index.rs,breakable.rs,lib.rs,tests_bash.rs}` | headless: a travel door, a chest and a swing door each offer `bash` only with `locked` set by hand; an organic container none; switch off none; the travel door's prompt stays "Open" and an approved `open` on it still travels (`runs_default(TravelDoor, open)`), a `bash` does not; each placement indexed once and removed on deactivation; a metal-token chest's def has `metal`, a wooden one `None` |
+| IN37c2 | shell defs: `with_bash` on swing door, census `CONT` and breakable `CONT` defs; `bash_def` for the other `DOOR`/`CONT` in R0 through `DoorHook` (non-swing branch) and `FurnitureHook` (a `CONT` with no census or breakable def; switch on, non-organic by `ContainerFlags::ORGANIC`), metal/stone material; log line `interact: bash: N doors, M containers` | `mw_interaction_bevy/src/{bash.rs,door.rs,index.rs,breakable.rs,lib.rs,tests_bash.rs}` | headless: a travel door, a chest and a swing door each offer `bash` only with `locked` set by hand; an organic container none; switch off none; the travel door's prompt stays "Open" and an approved `open` on it still travels (`runs_default(TravelDoor, open)`), a `bash` does not; each placement indexed once and removed on deactivation; a metal-token chest's def has `metal`, a wooden one `None`; once IN47b is in, a locked chest's focus list holds `bash` last (IN47-REV) |
 | IN37c3 | blows + rules fill: `MwGmst` + 3 GMSTs; `InteractionBashRules` bound from tunables; the `BashBlows` refresh system | `mw_stats/src/gmst.rs`, `mw_rpg_bevy/src/{bash.rs,lib.rs,tests_bash.rs}` | headless: Str 50 player, a max-14 club in the `CarriedRight` loadout slot at full condition, `CharacterReadiness(Drawn)` on the `PlayerAvatar` -> `BashBlows(PLAYER_USER)` = 14 blunt; sheathed, or a drawn empty slot -> 4 hand; the club at half `mw.health` -> 7; an actor key -> `None`; switch off -> `None`; rules after a tunable change carry it |
 | IN37c4 | apply `Bashed`: self damage, weapon wear + unequip at 0, contents rolls | `mw_rpg_bevy/src/{bash.rs,tests_bash.rs}` | headless: a fist `Bashed` with `self_damage` 1 -> health -1, at 1 health stays 1; `weapon_wear` 1.4 on condition 3 -> 2, on 1 -> 0 and unequipped; a container with 3 potions, a glass and a sword at risk 1.0 -> the sword only, at risk 0 -> all, same seed same result; a `Bashed` whose culprit is an actor changes nothing |
+
+**As built (IN37c1, 2026-11-29).** `mw_interaction/src/bash.rs`: `BlowFacts.weapon` is a named `HeldWeapon { kind:
+WeaponType, best_max, condition: i32, max_condition: i32 }` (the `item_health` type) instead of the tuple; `bash_rules(&p,
+weapon_damage_mult)` takes the GMST as its second argument; `wear_points` returns 0 for no wear or a broken weapon;
+`bash_verb`, `bash_material` and `LOCKED` are public; tunables (`BashParams` in `tunables.rs`) after the break ones, the
+two `ROWS` bash rows `Offered` (`runs_default(Bash, bash)` now true: the shell's bash runs on it). `tes3` (esp) joins the crate. 8 tests.
+
+**As built (IN37c3, 2026-11-29).** `MwGmst` gains `fDamageStrengthBase` 0.5, `fDamageStrengthMult` 0.1 and
+`fWeaponDamageMult` 0.1 (fallbacks, U as above). `mw_rpg_bevy/src/bash.rs` `add` (called by `mw_exterior_bevy` beside
+`breakable::add`): binds the 10 tunables into `BashSettings` itself (new deps `sf_tunables_bevy`, `sf_character`, both
+already in the graph), `sync_rules` on a settings change, `refresh_blow` each frame; no player sheet = `None`;
+`held_weapon(pc, db)` is public for IN37c4. 5 tests (`tests_bash.rs`), the effects fixture + a synthetic club.
+
+**As built (IN37c4, 2026-11-29).** `mw_rpg_bevy/src/bash.rs` `apply_bashed` (exclusive, `FixedUpdate` after
+`BashSystems::Land`): the health loss goes through `Stats::apply` in the same step, not a `StatCommand` (which does
+exist, correcting the review note above), so the clamp reads the current health it changes. The store is the live
+`CONT` placement's (`ActivePlacements`, seeded if never opened) or an existing one; `fragile_losses(db, stacks, risk,
+seed)` is public (record class from `ALCH`/`MISC` in the db). One `debug!` per blow. 4 tests (`tests_bash.rs`).
 
 ## Host fills (INHF: IN41a, IN14c, IN1d)
 

@@ -671,6 +671,7 @@ pub fn hud() -> HudView {
             target: Some("Door".into()),
             ready: true,
             action: Some(activate_action()),
+            ..UsePrompt::default()
         }),
     }
 }

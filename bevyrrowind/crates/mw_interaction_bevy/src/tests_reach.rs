@@ -1,0 +1,171 @@
+//! `IN47e` reachability over a real install (skips without one): the owner check's room, "Seyda
+//! Neen, Arrille's Tradehouse", holds carryable lit lights whose prompt offers Take and Snuff on the
+//! two keys (an owned one taps Snuff and holds Take on Q, as the game's owner table says), whose Q
+//! snuffs it and then offers Relight, and whose held E lists both rows. The lights, their facts, the
+//! owners and the prompt's name and verb are the real records' (`LightFactsTable::build`,
+//! `owner::insert_records`, `mw_player_bevy::activatable`), run through the game's light hook, focus
+//! and input.
+
+use std::sync::Arc;
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use glam::{DVec3, Quat};
+use mw_game_core::player::{ButtonEdges, InteractButtons};
+use mw_install::MorrowindInstall;
+use mw_player_bevy::{Focus, FocusHit, FocusRay, FocusTarget, PromptExtras, activatable};
+use sf_interaction_bevy::{ChangeOwners, FocusState, Lights};
+use sf_records::RecordDb;
+use sf_script_bevy::Placed;
+use sf_script_bevy::ScriptPlacements;
+use sf_script_bevy::sf_script::Handle;
+use sf_world::{PlacementClass, PlacementId};
+use sf_world_bevy::WorldOverlay;
+use tes3::esp::Cell;
+
+use crate::light::{LightFactsTable, LightHook};
+use crate::tests::{Nothing, placement, tick};
+use crate::tests_light::{residency, spawn};
+
+const ROOM: &str = "Seyda Neen, Arrille's Tradehouse";
+
+const IDLE: ButtonEdges = ButtonEdges { down: false, pressed: false, released: false };
+const TAP: ButtonEdges = ButtonEdges { down: false, pressed: true, released: true };
+const PRESS: ButtonEdges = ButtonEdges { down: true, pressed: true, released: false };
+const HELD: ButtonEdges = ButtonEdges { down: true, pressed: false, released: false };
+const RELEASE: ButtonEdges = ButtonEdges { down: false, pressed: false, released: true };
+
+/// The real install's merged records, or `None` (skip) without one.
+fn install_db() -> Option<Arc<RecordDb>> {
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return None;
+    };
+    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("the install mounts").vfs;
+    Some(Arc::new(mw_records::load(&vfs, &install.game_files()).expect("the records load").db))
+}
+
+/// The room's carryable lights with a def (snuff and relight), as (placement, base id).
+fn carryable_lights(db: &RecordDb, facts: &LightFactsTable) -> Vec<(PlacementId, String)> {
+    let cell = db.get::<Cell>(&sf_records::RecordId::new(ROOM)).expect("the tradehouse");
+    let mut refs: Vec<_> = cell.references.iter().collect();
+    refs.sort_unstable_by_key(|(key, _)| **key);
+    refs.into_iter()
+        .filter(|(_, r)| {
+            facts.get(&sf_records::RecordId::new(&r.id)).is_some_and(|f| f.carryable && mw_interaction::light_def(f).is_some())
+        })
+        .map(|(&(source, refr), r)| {
+            let file = &db.source(sf_records::SourceId(source)).name;
+            (mw_world::ids::placement_id(file, refr), r.id.clone())
+        })
+        .collect()
+}
+
+/// One frame whose controls saw `buttons`, then `ticks` fixed ticks, then a frame for the prompt
+/// whose controls saw no new edge (only `down` carries over, as the controls publish it).
+fn frame(app: &mut App, buttons: InteractButtons, ticks: usize) {
+    *app.world_mut().resource_mut::<InteractButtons>() = buttons;
+    app.update();
+    tick(app, ticks);
+    let still = |b: ButtonEdges| ButtonEdges { down: b.down, ..IDLE };
+    *app.world_mut().resource_mut::<InteractButtons>() =
+        InteractButtons { use_btn: still(buttons.use_btn), secondary: still(buttons.secondary), ..InteractButtons::default() };
+    app.update();
+}
+
+fn key(use_btn: ButtonEdges, secondary: ButtonEdges) -> InteractButtons {
+    InteractButtons { use_btn, secondary, ..InteractButtons::default() }
+}
+
+/// The test app with the real light facts and owners, the light `id` (base `base`) resident and
+/// aimed at with the ray's prompt for its record.
+fn aimed(db: &Arc<RecordDb>, facts: &LightFactsTable, id: PlacementId, base: &str) -> App {
+    let mut app = crate::tests::app();
+    app.init_resource::<WorldOverlay>().init_resource::<bevy_asset::Assets<bevy_pbr::StandardMaterial>>();
+    app.insert_resource(facts.clone());
+    crate::owner::insert_records(&mut app, db);
+    let mut p = placement(id, base, DVec3::ZERO, Quat::IDENTITY);
+    p.placement.class = PlacementClass::Light;
+    let hook = LightHook(Arc::new(Nothing));
+    spawn(&mut app, &hook, &p);
+    residency(&mut app, &hook, &p, true);
+    let placed = Placed { record: base.into(), worldspace: "test".into(), position: [0.0; 3], radius: 0.5 };
+    app.world_mut().resource_mut::<ScriptPlacements>().loaded.insert(Handle(id.0), placed);
+    tick(&mut app, 1);
+    let (name, verb) = activatable(db, base).expect("a carryable light is activatable");
+    let target = FocusTarget { handle: Handle(id.0), record: base.into(), name, verb, distance: 1.0, extras: PromptExtras::default() };
+    app.insert_resource(Ray(target)).add_systems(Update, ray.in_set(FocusRay));
+    frame(&mut app, key(IDLE, IDLE), 1);
+    app
+}
+
+/// The ray's prompt for the aimed light, as `mw_player_bevy`'s focus ray writes it every frame.
+#[derive(Resource)]
+struct Ray(FocusTarget);
+
+/// Stands in for the focus ray (`FocusRay`): the hit and the record's prompt, rewritten each frame.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn ray(ray: Res<Ray>, mut focus: ResMut<Focus>) {
+    focus.hit = Some(FocusHit { handle: ray.0.handle, distance: ray.0.distance });
+    focus.target = Some(ray.0.clone());
+}
+
+#[track_caller]
+fn shown(app: &App) -> FocusTarget {
+    if let Some(t) = app.world().resource::<Focus>().target.clone() {
+        return t;
+    }
+    let s = app.world().resource::<sf_interaction_bevy::PlayerFocus>().get(crate::input::PLAYER_USER);
+    let verbs = s.map(|s| s.verbs().iter().map(|c| crate::input::verb_prompt(c.verb)).collect::<Vec<_>>());
+    panic!("no prompt; focus verbs {verbs:?}, slots {:?}", s.map(FocusState::slots))
+}
+
+/// The prompt's (E verb, Q verb, Q held to commit).
+#[track_caller]
+fn keys(app: &App) -> (Option<&'static str>, Option<&'static str>, bool) {
+    let t = shown(app);
+    (t.verb, t.extras.secondary, t.extras.commit)
+}
+
+#[test]
+fn the_tradehouse_lights_offer_take_and_snuff_then_relight_and_list_both() {
+    let Some(db) = install_db() else { return };
+    let facts = LightFactsTable::build(&db);
+    let lights = carryable_lights(&db, &facts);
+    assert!(!lights.is_empty(), "{ROOM} has a carryable light with snuff");
+    let owners = crate::owner::table(&db).owners;
+    let owned = lights.iter().filter(|(id, _)| owners.contains_key(id)).count();
+    eprintln!("{ROOM}: {} carryable lights ({owned} owned): {:?}", lights.len(), lights.iter().map(|l| l.1.as_str()).collect::<Vec<_>>());
+
+    for (id, base) in &lights {
+        let (id, base) = (*id, base.as_str());
+        let mut app = aimed(&db, &facts, id, base);
+        let is_owned = app.world().resource::<ChangeOwners>().get(id).owner.is_some();
+        // E and Q: an unowned light taps Take and Snuff; an owned one taps Snuff, holds Take on Q.
+        let want = if is_owned { (Some("Snuff"), Some("Take"), true) } else { (Some("Take"), Some("Snuff"), false) };
+        assert_eq!(keys(&app), want, "{base}");
+        assert!(shown(&app).extras.state.contains(&"lit"), "{base} starts lit");
+
+        // Held E: the list, both rows in order, highlight none; Back closes it with nothing run.
+        let hold = usize::try_from(app.world().resource::<sf_interaction_bevy::InteractionClaims>().0.params().focus_hold_ticks()).expect("ticks fit");
+        frame(&mut app, key(PRESS, IDLE), 1);
+        frame(&mut app, key(HELD, IDLE), hold);
+        let t = shown(&app);
+        assert_eq!((t.extras.rows.as_slice(), t.extras.highlight), (&["Take", "Snuff"][..], None), "{base}");
+        frame(&mut app, InteractButtons { use_btn: HELD, back: true, ..InteractButtons::default() }, 1);
+        assert!(shown(&app).extras.rows.is_empty(), "{base}: Back closed the list");
+        frame(&mut app, key(RELEASE, IDLE), 1);
+        let seen = &app.world().resource::<crate::tests::Seen>().commands;
+        assert!(seen.is_empty(), "{base}: the list ran nothing: {seen:?}");
+
+        // Snuff (Q, or E on an owned light): out, then Relight on the same key.
+        let snuff = if is_owned { key(TAP, IDLE) } else { key(IDLE, TAP) };
+        frame(&mut app, snuff, 2);
+        frame(&mut app, key(IDLE, IDLE), 1);
+        let seen = &app.world().resource::<crate::tests::Seen>().commands;
+        let snuffed = app.world().resource::<Lights>().get(id).is_some_and(|l| !l.state.lit);
+        assert!(snuffed && seen.len() == 1, "{base}: one snuff, out: {seen:?}");
+        let want = if is_owned { (Some("Relight"), Some("Take"), true) } else { (Some("Take"), Some("Relight"), false) };
+        assert_eq!(keys(&app), want, "{base} after snuff");
+    }
+}

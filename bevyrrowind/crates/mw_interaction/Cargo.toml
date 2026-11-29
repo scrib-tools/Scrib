@@ -22,6 +22,8 @@ sf_tunables.workspace = true
 smallvec.workspace = true
 # `PlacementId`: owned refs and NPC placements (IN14c).
 sf_world.workspace = true
+# `WeaponType`: a bash's blow kind (IN37c1).
+tes3 = { workspace = true, features = ["esp"] }
 
 [lints]
 workspace = true

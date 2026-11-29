@@ -1,0 +1,141 @@
+//! Interactions as data, shell (interaction-data.md "Resolve", "Reload, saves, net"; IN48b):
+//! [`InteractionData`] holds the compiled layers, bindings and vocabulary rebuilt from the record db,
+//! and resolves one base object's def for a hook, cached per (layer, record) until the next rebuild.
+//! [`rebuild_interaction_data`] sends [`InteractionDataChanged`] when a rebuild changed anything, so
+//! hooks re-resolve their residents. No per-frame work: load and (dev) reload only.
+//!
+//! The shell does not log: [`InteractionData::issues`] are the last rebuild's skipped entries, and the
+//! game's hook logs them once per changed rebuild.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use bevy_ecs::prelude::*;
+use sf_interaction::InteractableDef;
+use sf_interaction::data::{Bindings, DataIssue, DefData, Layer, ObjectFacts, ResolvedDef, Vocabulary, compile, last_source, overlay};
+use sf_records::{RecordDb, RecordId};
+
+/// A rebuild changed the layers, bindings or vocabulary: hooks re-resolve their residents.
+#[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InteractionDataChanged {
+    /// [`InteractionData::generation`] after the rebuild.
+    pub generation: u64,
+}
+
+/// What [`InteractionData::resolve`] gives a hook.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Resolved {
+    /// No layer applies: the hook sends its code default untouched.
+    Code,
+    /// The layer over the code default.
+    Data(Arc<ResolvedDef>),
+    /// The layer removes every use: the placement is not indexed.
+    None,
+}
+
+/// The resolved interaction data (`sf.interact.*` records).
+///
+/// The cache keys on (layer, record): hooks build one code default per base record, so a record's
+/// overlay is the same for each of its placements.
+#[derive(Resource, Debug, Default)]
+pub struct InteractionData {
+    vocab: Vocabulary,
+    layers: HashMap<RecordId, Layer>,
+    bindings: Bindings,
+    issues: Vec<DataIssue>,
+    cache: HashMap<(RecordId, RecordId), Option<Arc<ResolvedDef>>>,
+    generation: u64,
+}
+
+impl InteractionData {
+    /// Rebuilds from `db` over the adapter's `base` vocabulary (its code verbs, tags and families; the
+    /// db's `sf.interact.verb` records are added). Returns whether anything changed (then the cache is
+    /// cleared and the generation moves on). The issues are replaced either way.
+    pub fn rebuild(&mut self, db: &RecordDb, base: &Vocabulary) -> bool {
+        let mut vocab = base.clone();
+        vocab.add_records(db);
+        let mut issues = Vec::new();
+        let mut layers = HashMap::new();
+        for (id, data) in db.iter::<DefData>() {
+            let (layer, mut found) = compile(id, data, &vocab);
+            if !found.is_empty() {
+                let source = last_source::<DefData>(db, id);
+                for issue in &mut found {
+                    issue.source.clone_from(&source);
+                }
+                issues.extend(found);
+            }
+            layers.insert(id.clone(), layer);
+        }
+        let (bindings, bind_issues) = Bindings::from_db(db);
+        issues.extend(bind_issues);
+        self.issues = issues;
+        let changed = vocab != self.vocab || layers != self.layers || bindings != self.bindings;
+        if changed {
+            self.vocab = vocab;
+            self.layers = layers;
+            self.bindings = bindings;
+            self.cache.clear();
+            self.generation += 1;
+        }
+        changed
+    }
+
+    /// The last rebuild's skipped entries (with the mod that wrote each).
+    #[must_use]
+    pub fn issues(&self) -> &[DataIssue] {
+        &self.issues
+    }
+
+    /// The vocabulary of the last changed rebuild (prompt labels).
+    #[must_use]
+    pub fn vocabulary(&self) -> &Vocabulary {
+        &self.vocab
+    }
+
+    /// Moves on at each rebuild that changed something.
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Number of def layers.
+    #[must_use]
+    pub fn layer_count(&self) -> usize {
+        self.layers.len()
+    }
+
+    /// The layer that applies to `facts`: the def whose id is the record, else the binding's.
+    #[must_use]
+    pub fn layer_for(&self, facts: &ObjectFacts) -> Option<&RecordId> {
+        match self.layers.get_key_value(&facts.record) {
+            Some((id, _)) => Some(id),
+            None => self.bindings.resolve(facts),
+        }
+    }
+
+    /// The def for `facts` over the hook's `code` default (cached until the next rebuild).
+    pub fn resolve(&mut self, facts: &ObjectFacts, code: Option<&InteractableDef>) -> Resolved {
+        let Some(layer_id) = self.layer_for(facts).cloned() else { return Resolved::Code };
+        let key = (layer_id, facts.record.clone());
+        if let Some(hit) = self.cache.get(&key) {
+            return hit.clone().map_or(Resolved::None, Resolved::Data);
+        }
+        let Some(layer) = self.layers.get(&key.0) else { return Resolved::Code };
+        let out = overlay(code, layer, &facts.record, &self.vocab).map(Arc::new);
+        self.cache.insert(key, out.clone());
+        out.map_or(Resolved::None, Resolved::Data)
+    }
+}
+
+/// Rebuilds the world's [`InteractionData`] (inserted if missing) and sends one
+/// [`InteractionDataChanged`] when it changed. Returns whether it changed.
+pub fn rebuild_interaction_data(world: &mut World, db: &RecordDb, base: &Vocabulary) -> bool {
+    let mut data = world.get_resource_or_init::<InteractionData>();
+    if !data.rebuild(db, base) {
+        return false;
+    }
+    let generation = data.generation();
+    world.write_message(InteractionDataChanged { generation });
+    true
+}

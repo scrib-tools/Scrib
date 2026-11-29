@@ -51,11 +51,11 @@ impl PlacementSpawner for Nothing {
 }
 
 #[derive(Resource, Default)]
-struct Seen {
-    index: Vec<IndexChange>,
-    commands: Vec<ActivateCommand>,
-    outcomes: Vec<ActivationOutcome>,
-    approved: Vec<UseApproved>,
+pub(crate) struct Seen {
+    pub(crate) index: Vec<IndexChange>,
+    pub(crate) commands: Vec<ActivateCommand>,
+    pub(crate) outcomes: Vec<ActivationOutcome>,
+    pub(crate) approved: Vec<UseApproved>,
 }
 
 fn gather_fixed(mut seen: ResMut<Seen>, mut index: MessageReader<IndexChange>, mut commands: MessageReader<ActivateCommand>) {
@@ -315,7 +315,7 @@ fn a_defd_container_opens_first_with_activatables_prompt() {
     tick(&mut app, 1);
     aim(&mut app, CHEST);
     // What `activatable` shows for it (name + the class's verb).
-    let shown = FocusTarget { handle: Handle(CHEST.0), record: "com_chest_seat".into(), name: "Chest".into(), verb: Some("Open"), distance: 1.0 };
+    let shown = FocusTarget { handle: Handle(CHEST.0), record: "com_chest_seat".into(), name: "Chest".into(), verb: Some("Open"), distance: 1.0, extras: mw_player_bevy::PromptExtras::default() };
     app.world_mut().resource_mut::<Focus>().target = Some(shown);
     tick(&mut app, 1);
     app.update();
@@ -348,7 +348,7 @@ fn aimed_swing_door(open: bool) -> (App, FocusTarget) {
     }
     tick(&mut app, 1);
     aim(&mut app, SWING);
-    let shown = FocusTarget { handle: Handle(SWING.0), record: "in_door_01".into(), name: "Door".into(), verb: Some("Open"), distance: 1.0 };
+    let shown = FocusTarget { handle: Handle(SWING.0), record: "in_door_01".into(), name: "Door".into(), verb: Some("Open"), distance: 1.0, extras: mw_player_bevy::PromptExtras::default() };
     app.world_mut().resource_mut::<Focus>().target = Some(shown.clone());
     tick(&mut app, 1);
     (app, shown)

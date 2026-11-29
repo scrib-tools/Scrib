@@ -26,8 +26,12 @@ pub struct InteractParams {
     pub ticket_lease_s: f32,
     /// Hand claims a user may hold while Occupied, count (range 0-4).
     pub hand_max: u8,
-    /// Hold of interact after which the focus lists every verb, s (range 0.1-1.5; a menu row).
+    /// Hold of interact after which the focus lists every verb, s (range 0.1-2.0; a menu row).
     pub focus_hold_s: f32,
+    /// Hold of a verb that must be committed (taking an owned item) before it runs, s (range 0.1-2.0; a menu row).
+    pub focus_commit_hold_s: f32,
+    /// A def that can list more uses than this is linted, count (range 2-32).
+    pub focus_list_warn_rows: u8,
     /// Score lead, as a fraction of the focused target's score, a challenger needs to take focus,
     /// ratio (range 0-1).
     pub focus_switch_margin: f32,
@@ -153,6 +157,10 @@ impl Default for InteractParams {
             hand_max: 2,
             // tunables: const (bound from interact.focus.hold_s in sf_interaction_bevy; Guess, RDR2-style hold prompt)
             focus_hold_s: 0.35,
+            // tunables: const (bound from interact.focus.commit_hold_s in sf_interaction_bevy (IN47a); Guess, Cyberpunk car exit 1 s)
+            focus_commit_hold_s: 1.0,
+            // tunables: const (bound from interact.focus.list_warn_rows in sf_interaction_bevy (IN47a); Guess, no published cap)
+            focus_list_warn_rows: 6,
             // tunables: const (bound from interact.focus.switch_margin in sf_interaction_bevy; Guess, hysteresis against prompt flicker, gta6.md 2)
             focus_switch_margin: 0.2,
             // tunables: const (bound from interact.focus.switch_s in sf_interaction_bevy; Guess)
@@ -272,6 +280,11 @@ impl InteractParams {
     #[must_use]
     pub fn focus_hold_ticks(&self) -> u64 {
         self.ticks(self.focus_hold_s)
+    }
+
+    #[must_use]
+    pub fn focus_commit_hold_ticks(&self) -> u64 {
+        self.ticks(self.focus_commit_hold_s)
     }
 
     #[must_use]

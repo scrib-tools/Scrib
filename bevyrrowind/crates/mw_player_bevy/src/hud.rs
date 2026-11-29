@@ -43,11 +43,11 @@ use sf_stats_bevy::sf_stats::{Role, StatTable};
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiScreenRoot};
-use sf_ui_screens::{HudBar, HudScreen, HudView, ScreenSystems, UsePrompt};
+use sf_ui_screens::{HudBar, HudScreen, HudView, ScreenSystems, SecondaryPrompt, UsePrompt};
 
 use sf_combat_bevy::LockMarkerShown;
 
-use crate::{Focus, PlayerMode};
+use crate::{Focus, FocusTarget, PlayerMode};
 
 /// The HUD's screen id (its `ui.screen` record is `mw_exterior_bevy::pause_menu`'s).
 pub const HUD_SCREEN: &str = "hud";
@@ -109,6 +109,38 @@ fn localized(localizer: Option<&UiLocalizer>, key: &str, fallback: &str) -> Stri
     }
 }
 
+/// A verb's localized prompt word (`hud-use-<verb>`, else the verb as written).
+fn verb_word(localizer: Option<&UiLocalizer>, verb: &str) -> String {
+    localized(localizer, &format!("hud-use-{}", verb.to_lowercase()), verb)
+}
+
+/// Commit-ring steps on screen: the HUD resyncs only when the shown fill changes.
+// tunables: const (display format: the ring shows 5 % steps, not a feel or cost knob)
+const RING_STEPS: f32 = 20.0;
+
+/// The focused target → the HUD's prompt: `E <verb> <name>` (the name alone without a primary
+/// verb), `Q <secondary>` with the ring while it commits, the hold list's rows, state tags.
+fn use_prompt(t: &FocusTarget, localizer: Option<&UiLocalizer>) -> UsePrompt {
+    use mw_controls_bevy::Control;
+    let e = &t.extras;
+    let mut prompt = match t.verb {
+        Some(verb) => UsePrompt {
+            verb: verb_word(localizer, verb),
+            target: (!t.name.is_empty()).then(|| t.name.clone()),
+            ready: true,
+            action: Some(Control::Use.id()),
+            ..UsePrompt::default()
+        },
+        None => UsePrompt { verb: t.name.clone(), ready: true, ..UsePrompt::default() },
+    };
+    prompt.secondary = e.secondary.map(|verb| SecondaryPrompt { verb: verb_word(localizer, verb), action: Control::UseSecondary.id(), commit: e.commit });
+    prompt.commit_progress = e.commit_progress.map(|p| (p.clamp(0.0, 1.0) * RING_STEPS).round() / RING_STEPS);
+    prompt.rows = e.rows.iter().map(|r| verb_word(localizer, r)).collect();
+    prompt.highlight = e.highlight;
+    prompt.state = e.state.iter().map(|s| (*s).to_owned()).collect();
+    prompt
+}
+
 /// Player state → [`HudView`] (written only on a change, so the HUD resyncs only then). The bars
 /// read the local player's sheet ([`bar_values`]); without one there are none.
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -132,15 +164,7 @@ fn drive_hud(
         .collect();
     // Whole degrees: the label shows no more, and the HUD resyncs only when it changes.
     let heading = cams.iter().next().and_then(|(t, _)| heading_degrees(*t.forward())).map(|d| d.round().rem_euclid(360.0));
-    let prompt = focus.target.as_ref().map(|t| match t.verb {
-        Some(verb) => UsePrompt {
-            verb: localized(localizer, &format!("hud-use-{}", verb.to_lowercase()), verb),
-            target: (!t.name.is_empty()).then(|| t.name.clone()),
-            ready: true,
-            action: Some(mw_controls_bevy::Control::Use.id()),
-        },
-        None => UsePrompt { verb: t.name.clone(), target: None, ready: true, action: None },
-    });
+    let prompt = focus.target.as_ref().map(|t| use_prompt(t, localizer));
     // While the lock marker is on screen it is the cursor: one reticle, not two.
     let locked = lock_shown.is_some_and(|s| s.0);
     // Third person shows no centre dot (souls-likes: no reticle in free movement; the off-centre
@@ -312,6 +336,7 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
             name: "Census and Excise Office".into(),
             verb: Some("Open"),
             distance: 1.0,
+            extras: crate::PromptExtras::default(),
         });
         frames(&mut app, 2);
         let parts = app.world().get::<HudParts>(root).expect("parts");
@@ -344,6 +369,55 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         app.world_mut().resource_mut::<PlayerMode>().on = false;
         frames(&mut app, 1);
         assert_eq!(hud_root(&mut app).1, Visibility::Hidden, "hidden on the free camera");
+    }
+
+    /// `IN47d`: a lit carryable candle prompts `E Take Candle  Q Snuff`; an owned one holds Take on
+    /// Q with the ring filling; the open hold list shows its rows in order, highlight none.
+    #[test]
+    fn a_lit_candle_prompts_two_verbs_the_commit_ring_and_the_hold_list() {
+        let mut app = app();
+        let (root, _) = hud_root(&mut app);
+        let candle = |extras: crate::PromptExtras, verb| FocusTarget {
+            handle: sf_script::Handle(9),
+            record: "light_com_candle_06".into(),
+            name: "Candle".into(),
+            verb,
+            distance: 1.0,
+            extras,
+        };
+        let shown = |app: &App, e: Entity| app.world().get::<Node>(e).is_some_and(|n| n.display != Display::None);
+        let lit_candle = crate::PromptExtras { secondary: Some("Snuff"), state: vec!["lit"], ..Default::default() };
+        app.world_mut().resource_mut::<Focus>().target = Some(candle(lit_candle.clone(), Some("Take")));
+        frames(&mut app, 2);
+        let prompt = app.world().resource::<HudView>().prompt.clone().expect("prompt");
+        assert_eq!((prompt.verb.as_str(), prompt.target.as_deref()), ("Take", Some("Candle")));
+        let second = prompt.secondary.as_ref().expect("a second verb");
+        assert_eq!((second.verb.as_str(), &second.action, second.commit), ("Snuff", &mw_controls_bevy::Control::UseSecondary.id(), false));
+        assert_eq!(prompt.state, ["lit"]);
+        let parts = app.world().get::<HudParts>(root).expect("parts");
+        let p = (parts.prompt(), parts.prompt_glyph(), parts.prompt_text(), parts.secondary_glyph(), parts.secondary_text(), parts.ring(), parts.list());
+        let (row, glyph, words, glyph2, words2, ring, list) = p;
+        assert_eq!((text(&app, glyph), text(&app, words)), ("E".to_owned(), "Take Candle".to_owned()));
+        assert_eq!((text(&app, glyph2), text(&app, words2)), ("Q".to_owned(), "Snuff".to_owned()), "glyphs from the two actions");
+        assert!(shown(&app, row) && shown(&app, glyph2) && !shown(&app, ring) && !shown(&app, list), "no ring, no list");
+
+        // Owned: no primary (the name alone), Take held on Q, the ring half full.
+        let owned = crate::PromptExtras { secondary: Some("Take"), commit: true, commit_progress: Some(0.5), state: vec!["owned"], ..Default::default() };
+        app.world_mut().resource_mut::<Focus>().target = Some(candle(owned, None));
+        frames(&mut app, 2);
+        assert_eq!((text(&app, words), text(&app, words2)), ("Candle".to_owned(), "Take".to_owned()));
+        assert!(!shown(&app, glyph) && shown(&app, ring), "no E, the ring");
+        let fill = app.world().get::<Children>(ring).expect("ring fill")[0];
+        assert_eq!(app.world().get::<Node>(fill).map(|n| n.width), Some(Val::Percent(50.0)));
+
+        // The hold list open: its rows in order, highlight none.
+        let listed = crate::PromptExtras { rows: vec!["Take", "Snuff"], ..lit_candle };
+        app.world_mut().resource_mut::<Focus>().target = Some(candle(listed, Some("Take")));
+        frames(&mut app, 2);
+        assert!(shown(&app, list));
+        let rows: Vec<String> = app.world().get::<Children>(list).expect("rows").iter().map(|c| text(&app, c)).collect();
+        assert_eq!(rows, ["Take", "Snuff"]);
+        assert_eq!(app.world().resource::<HudView>().prompt.as_ref().map(|p| p.highlight), Some(None), "highlight none");
     }
 
     /// One reticle: while the lock marker is on the target the centre crosshair hides, and the
