@@ -461,6 +461,7 @@ Fact store, Nemesis-style relations and vendettas, bounded gossip, reputation pe
 
 `find_slots`, `claim`/`release` (host) and per-activity method fragments: [interaction.md](interaction.md); carry and
 `Relocate`: [interaction-carry.md](interaction-carry.md). Until IN9 the adapter's pathgrid wander stands in.
+The NPC side (AI14 = IN8: `UseNear`, `pick_slot`, the use steps, the walker's pose, swing doors): [ai-slots.md](ai-slots.md).
 
 ## Tiers and budget (owner decision 5)
 
