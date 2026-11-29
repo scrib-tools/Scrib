@@ -216,6 +216,9 @@ pub enum SlotKind {
   target changes only when another target's score leads by `interact.focus.switch_margin` for `interact.focus.switch_s`;
   while interact is held, the target and its verb list are frozen. An object with several uses (a bed: sleep, sit, pick lock) has several slots or verbs, never a special
   case.
+- **Contextual actions (IN47, BG-41):** primary on `E`, secondary on its own key, hold `E` for the list, hold-to-commit
+  for costly verbs, per-action hold/toggle: [interaction-actions.md](interaction-actions.md) (model, bindings,
+  tunables, rows IN47a-e).
 
 ### Claims (host only, net rule 5)
 
@@ -419,6 +422,7 @@ IN27-IN30 and TV0b are stage 0). IN5 is folded into IN9 (owner 2026-11-11). The 
 | IN14 | `WorldChange` vocabulary + placement diff ([world-reactions.md](world-reactions.md)) | `sf_interaction` | IN1, IN6, IN33 | one event per transition |
 | IN15 | `ResetRules`, classes (+ `burnt`), ttl, cap, lazy reconcile, at-rest snap, holder link wins | `sf_interaction`, `sf/overlay` | IN1, IN30 | expiry, eviction, old saves load, mid-air save snaps |
 | IN36 | Thrown props hit people: damage/stagger by mass × speed (capped), assault when seen, Classic off | `sf_interaction_bevy`, `sf_combat` | IN4, Q2 | exact curve; owner IN-36 |
+| IN47 (IN47a-e) | Contextual actions: primary + secondary on the prompt, hold list, hold-to-commit, per-action modes, pad (BG-41): [interaction-actions.md](interaction-actions.md) | `sf_interaction(_bevy)`, `mw_controls_bevy`, `mw_interaction_bevy`, HUD prompt | IN31 | exact per row there; owner IN-47 |
 | IN19 | `Lit`, snuff/relight verb, light follows, `LightChanged`; see [(d)](interaction-world-rules.md) | `sf_interaction(_bevy)`, `mw_interaction` | IN31 | exact events; owner IN-19 |
 | IN17 | Rules core: `InteractionRules`, states + TTL, `Wet`, budgeted wind spread; see [(d)](interaction-world-rules.md) | `sf_interaction` | IN28, IN1 | exact on a synthetic grid; rain stops it |
 | IN39 | Fire in game: effects (capped lights), charred stage, damage, extinguish (world-rules "Rules and fire shell (IN39)", rows IN39a-f) | `sf_interaction_bevy`, `mw_interaction_bevy` | IN17 | sanity; owner IN-39 |

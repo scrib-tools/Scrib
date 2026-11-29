@@ -1,0 +1,118 @@
+# Interaction: contextual actions on one object (IN47)
+
+Part of [interaction.md](interaction.md) ("Point index and focus"). Fixes BG-41 (a carryable candle offers Take, so
+Snuff is unreachable). Decisions come from `superfargoth/docs/research/interaction-prompts-2026-11-29.md` section 5
+(sourced, owner-accepted model: `E` = top verb, a second key on the prompt, hold `E` = verb list with a hold ring,
+hold-to-commit for costly verbs, invalid verbs hidden, per-action hold/toggle, no radial). Nothing here is decided
+anew: each rule cites its research row (R1-R7 = section 5 decisions 1-7, Ra-Rc = its rules (a)-(c)); the few choices
+the research left to build time say so and give their reason.
+
+## Reuse check (rule 0) and industry comparison
+
+- **Bevy / crates:** input stays on `bevy_enhanced_input` 0.27 (already in the workspace, Bevy 0.20; research
+  section 3) through `sf_ui` keymaps; per-action `sf_ui::PressMode` (`Hold` / `Toggle`,
+  `superfargoth/crates/sf_ui/src/keymap.rs:81`) is the per-action setting R6 asks for, so no new dependency. The
+  tap/hold/list logic is ours because it must run on the fixed tick (net rule: input as commands), where an
+  input-crate condition (per-frame) cannot sit; it is a small pure state machine.
+- **Industry:** second interaction key (Cyberpunk, Star Citizen, Skyrim's DAK), hold for the risky variant (KCD2
+  rob, Starfield steal protection), one meaning per key (Hitman's softlock fix, RDR2's tap/hold clash), a list
+  for changing sets (BG3 complaints, radial write-ups), per-action toggles (TLOU2, The Long Dark, Sea of Thieves).
+  All in research sections 1-2.
+
+## Today (read 2026-11-29)
+
+- `rank_verbs` (`sf_interaction/src/verbs.rs:32`) offers only valid verbs (claim would not be refused, `requires`
+  matched), sorted by `priority` descending then def order. `FocusStabilizer::list_open` exists
+  (`verbs.rs:89`), `FocusState::{verbs, list_open, command(choice)}` too (`sf_interaction_bevy/src/focus.rs:84-115`).
+- The game never holds: `mw_interaction_bevy/src/input.rs` `candidates` sends `held: false`; `commands` turns each
+  latched press (`UsePresses`, latched on press by `mw_scripts_bevy/src/lib.rs:401` `activate`) into the best verb
+  (`command(.., None)`). The prompt (`input.rs` `prompt`) shows the best verb only.
+- A carryable `LIGH` def lists Take at `TAKE_PRIORITY` above Snuff/Relight (`mw_interaction/src/light.rs:40,96`).
+- Bindings (`mw_controls_bevy/src/lib.rs:172-190`): `E` / pad West = Use; **`Q` = LockOn** (with middle mouse and
+  R3); pad faces all used on foot (South jump, East dodge/sprint, West use, North inventory); DPadUp toggles view.
+- Defs are baked with postcard (`mw_bake/src/interact.rs:107,188`, product `VERSION` 3): a new `VerbDef` field
+  needs a version bump, not `#[serde(default)]`.
+
+## The model
+
+1. **Two verbs on the prompt (R1, R5).** From the offered list (`rank_verbs` order): **primary** = the first verb
+   whose commit is not required (below), on `E` (tap); **secondary** = the next offered verb, on the Secondary key.
+   A verb whose commit is required is never primary: it takes the secondary slot first (R2: "hold ring on the
+   secondary slot, never a tap"), so `E` keeps one meaning (tap = primary, hold = list; Hitman, RDR2 clash, pattern
+   3). No primary (the only verb needs a commit: an owned item) shows `E` nothing and the secondary alone.
+   The secondary shows only when a second valid verb exists (R1).
+2. **Hidden invalid verbs (R7).** Only offered verbs appear (today's `rank_verbs` rule). No combat-state hiding by
+   default.
+3. **Stable list order (R4).** The list is every offered verb in `rank_verbs` order: priority is per-verb data, so a
+   class keeps its row (snuff and relight share one priority: the lit and unlit candle put the light verb at the same
+   index). Rows appear or vanish with validity, never reorder.
+4. **Hold `E` = list (R4, Rc).** Holding `E` past `interact.focus.hold_s` on a target with at least two offered verbs
+   opens the list (target and list frozen, as today). The highlight starts on **none**; scrolling moves it
+   (wraps through none). Release confirms the highlighted row; release on none cancels (Rc). `Back` cancels at
+   any time. A target with fewer than two verbs never opens a list: release runs the primary.
+5. **Tap acts on release.** Because `E` has a hold meaning, a tap runs the primary on release before `hold_s`
+   (pattern 2: a tap and a hold on one button clash unless the tap waits). A press and release inside one fixed tick
+   is still a tap (the host latches edges per frame, below).
+6. **Hold-to-commit (R2).** A verb with a required commit runs only after its key is held
+   `interact.focus.commit_hold_s` (ring fills); an early release cancels (Rc). A list row commits on its confirm:
+   hold, scroll and release is already a deliberate act, never a tap (R2 forbids the tap); the ring guards the
+   one-key route only.
+7. **Per-action modes (R6, R4).** `Use` `PressMode::Hold` (default) = the above; `Toggle` = a press opens the list
+   with the highlight on the primary, a second press confirms, `Back` cancels (Star Citizen's press-once option,
+   Sea of Thieves' toggle radial). `Secondary` `PressMode::Hold` (default) = commit ring; `Toggle` = one press commits
+   (XAG's single-press alternative). Both hold times are player settings (R6).
+8. **State on the prompt (Rb).** The prompt carries the target's state as an icon tag (`lit`, `locked`, `owned`),
+   not only a verb word. The icon art and its row are the UI's; this lane passes the tags.
+
+**What needs a commit** is data on the verb: `VerbDef.commit: Commit` = `Never` (default), `Always`, or `IfOwned`
+(the target has an owner in the shell's `ChangeOwners`, `sf_interaction_bevy/src/world_change.rs:53`). Ownership is
+per object today; crime's per-user permission (faction rank, the player's own items) later narrows it through its
+gate, never the prompt (crime.md decision 8). The adapter sets `IfOwned` on Take (the Census office items: vanilla
+counts the take as stealing, `mw_rpg_bevy/src/inventory.rs:57`).
+
+### Input as commands (net rule 2)
+
+The host latches, per frame, for each of `Use` and `Secondary`, a button `{ down, pressed, released }` (pressed /
+released = an edge since the last fixed tick) and the list's `scroll: i8` and `back: bool`, then sends them once per
+fixed tick in `FocusCandidates` (replacing `held`). The shell's gesture machine turns them into at most one
+`Gesture` per tick: `Primary`, `Secondary`, `List(row)`, `Cancelled`, plus `commit_progress` (0-1) and `highlight`
+for the prompt. The host writes `FocusState::command` for the gesture's verb, as today; validation is unchanged.
+
+### Bindings (R1, R3, Ra)
+
+| Action | KBM | Pad | Note |
+|---|---|---|---|
+| Use (primary, hold = list) | `E` | West | as today |
+| Secondary | `Q` | DPadRight | R1 names `Q`; LockOn moves off `Q` (keeps middle mouse + R3, which the binding comment already gives as Elden Ring's PC lock-on). No pad face button is free on foot (`mw_controls_bevy/src/lib.rs:172-177`), so R3's build-time choice is the free single button DPadRight (XAG: single, non-simultaneous presses). |
+| List next / previous | wheel down / up, `ArrowDown` / `ArrowUp` | DPadDown / DPadUp | Ra: not `E` or `Q`. Live only while the list is open (its own input context, above the game's, consuming them: zoom and toggle-view pause). |
+| Back (cancel) | `Escape` | East | only while the list is open (closes the list, not the menu) |
+
+### Tunables (add to interaction.md "Tunables")
+
+| Name | Unit | Default | Range | Source | Net |
+|---|---|---|---|---|---|
+| `interact.focus.hold_s` (range widened) | s | 0.35 | 0.1-2.0 | Guess (R6: Cyberpunk holds from 0.3 s; under XAG's 3 s barrier) | Presentation |
+| `interact.focus.commit_hold_s` | s | 1.0 | 0.1-2.0 | Guess (R2: Cyberpunk car exit 1 s; tomj 1-1.5 s) | Presentation |
+| `interact.focus.list_warn_rows` | count | 6 | 2-32 | Guess (R5: no published cap; a def lint warns above it) | Presentation |
+
+Both hold times `Scope::Player` (menu rows, R6), the warn count `Scope::Dev`.
+
+## Adapter (interaction-adapter.md "Activation per record class")
+
+Carryable `LIGH`: lit = `E Take`, `Q Snuff`; unlit = `E Take`, `Q Relight` (the built row's word, `activation.rs:259`;
+the research's "Light" is the same verb); hold `E` lists Take, Snuff/Relight, then anything else offered (bash on a
+locked object, last: `BASH_PRIORITY`). Owned carryable light: `E Snuff`, `Q Take` with the ring. Owned def-less item
+(Census office): `Q Take` with the ring, `E` nothing. Fixed flame: `E Snuff` (one verb, no list).
+
+## Build rows
+
+| Row | Deliverable | Files | Test (exact unless marked) |
+|---|---|---|---|
+| IN47a | Core: `Commit` on `VerbDef` (+ `VerbChoice.commit`), `prompt_slots(verbs, owned) -> PromptSlots { primary, secondary, list }` per rules 1-3; the three tunables (`InteractParams`); bake `VERSION` 3 → 4 | `sf_interaction/src/{def.rs,verbs.rs,params.rs,tests_queries.rs}`, `mw_bake/src/interact.rs` (version line) | `sf_interaction`: lit candle verbs (Take 2, Snuff 1) → primary Take, secondary Snuff, list [Take, Snuff]; unlit → Relight at the same index 1; owned (Take `IfOwned`) → primary Snuff, secondary Take; owned single Take → primary none, secondary Take; one verb → no secondary, no list; tunables registered with ranges; `mw_bake` round trip at the new version |
+| IN47b | Gesture machine (pure, ticks) + shell wiring: `FocusCandidates { use_btn, secondary_btn, scroll, back }`, `FocusState::{gesture, highlight, commit_progress, slots}` | `sf_interaction/src/gesture.rs` (+ tests file), `sf_interaction_bevy/src/focus.rs` (+ its tests) | core: tap (pressed+released in one tick) → `Primary`; hold past `hold_s` on 2+ verbs opens, release on none → `Cancelled`, scroll 1 + release → `List(0)`, `back` → `Cancelled`; hold on 1 verb then release → `Primary`; commit secondary released at 0.5 s → nothing, held 1.0 s → `Secondary` once; Toggle modes per rule 7; shell: a held press freezes target + list (today's test kept), progress 0→1 |
+| IN47c | Bindings: `Control::UseSecondary` (`Q`, DPadRight), LockOn off `Q`, list context (next, previous, back) live only while open | `mw_controls_bevy/src/lib.rs` | exact default binding table; no two gameplay actions share a default key (LockOn and Secondary on different keys); the list keys are not `E`/`Q`; a tap of `Q` writes the secondary button edge |
+| IN47c2 | Game input: latch edges per frame into the tick's `FocusCandidates`, write commands from `gesture` (def'd targets) and from the class verb for def-less ones (`IfOwned` Take via `ChangeOwners`); `mw_scripts_bevy` `activate` keeps only `--activate N`, the press latch moves here | `mw_interaction_bevy/src/{input.rs,lib.rs,tests.rs}`, `mw_scripts_bevy/src/lib.rs` (`activate` only) | headless app: tap on a lit carryable candle → `Activated` verb take; `Q` → snuff; hold `E` + next + release → the row's verb; owned def-less item: tap `E` → nothing, hold `Q` 1 s → take; door: tap still opens |
+| IN47d | Prompt: `UsePrompt` gains `secondary` (verb + action), `commit_progress`, `rows` + `highlight`, `state` tags; HUD prompt line renders `E <primary>  Q <secondary>`, the ring, the rows | `sf_ui_screens/src/hud.rs` (prompt only), `mw_player_bevy/src/{lib.rs,hud.rs}` (`FocusTarget` extras and the prompt mapping only), `mw_interaction_bevy/src/input.rs` `prompt` | sanity, no picture: prompt text and row labels from a `FocusState` (lit candle: "Take" + "Snuff", glyphs from the two actions; list open: rows in order, highlight none) |
+| IN47e | Reachability over the real record db (skips with a message without Morrowind data): "Seyda Neen, Arrille's Tradehouse" has a carryable light whose prompt is `E Take`, `Q Snuff`; after Snuff `Q Relight`; a bashable locked container lists `bash` when the list opens | `mw_interaction_bevy/src/tests_*.rs` (new file) | exact on the record db |
+
+Order: a → b → c → c2 → d → e. Owner check IN-19 + IN-47 (one scene) follows IN47e.
