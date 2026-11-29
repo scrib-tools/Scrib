@@ -78,6 +78,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-33 | open | Fix plan leftovers (2026-10-26): drag slow-down only on the free camera (`carry_feedback`); arrival spot over a hole loops with a warning; fade `gate_max` 1.5 s may show the frozen body; overlap deeper than step_up (0.45 m) not recovered; doorless link ends ignore `PlayerMode.paused`. | physics-fix-plan.md "Status" | -
 - BG-34 | open | Per-worldspace physics worlds may never be freed (`sf_physics world.rs:979`). | ROADMAP 1.1 | -
 - BG-35 | open | Delirium: crouch-landing slide; player/dummy takeover hold (logged 2026-11-19). | ROADMAP 3.2b | -
+- BG-81 | open | A seated NPC's capsule is pinned on the seat frame (AI14d) but the seat's collider is no contact exception for it (none exists for the player either): in the game a chair's collision may push a seated NPC off its seat. Headless tests have no colliders (2026-11-29, npc-ai loop). | ai-slots.md "As built" AI14d, `mw_walkers_bevy/src/slot_use.rs` `pin` | -
 
 ## Locomotion, action, controller
 
