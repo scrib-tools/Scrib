@@ -6,8 +6,15 @@ rust-version.workspace = true
 license.workspace = true
 description = "Bevy-free RPG primitives: inventory stacks, equipment, quests, journal, dialogue sessions"
 
+[features]
+default = []
+# `BarkCue` / `BarkLine` as Bevy `Message`s, `BarkQueue`, `DialogueMemory`, `DialogueTick` as
+# `Resource`s (dialogue-rules.md "Host wiring"; the `sf_ids` precedent: Bevy only behind a feature).
+bevy = ["dep:bevy_ecs"]
+
 [dependencies]
 aho-corasick.workspace = true
+bevy_ecs = { workspace = true, features = ["std"], optional = true }
 indexmap.workspace = true
 serde.workspace = true
 smallvec = { workspace = true, features = ["serde"] }

@@ -10,6 +10,10 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   (`quest.rs:34`), `Journal` (`:129`), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
   No rules or formats: hooks `DialogueRules`, `EquipRules`, `LinkRules`, `ServiceRules`. All saved data is plain serde
   keyed by stable ids.
+- **Dialogue rules and barks** (`sf_rpg::rules`, `sf_rpg::barks`; spec dialogue-rules.md): a rule DB queried by
+  concept (`RuleDb::select`), `DialogueMemory` (once, cooldown, recency, `memory.*`; save `sf/dialogue` v1) and the
+  `BarkQueue` (cues in, TTL, urgency order, dedupe, gates, cap + pre-empt, query budget, `BarkLine` out; `run` in
+  `barks/mod.rs`). Not wired into the game yet: the host system and Morrowind voice come with DQ-24/DQ-25b.
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list; screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus).
 - **Stats** (`sf_stats`): `StatTable` (content defines stats), `Sheet`, `StatOp` run by pure `apply`/`tick`

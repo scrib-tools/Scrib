@@ -9038,6 +9038,7 @@ name = "sf_rpg"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
+ "bevy_ecs",
  "indexmap",
  "postcard",
  "serde",

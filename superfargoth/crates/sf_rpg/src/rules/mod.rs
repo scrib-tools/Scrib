@@ -18,7 +18,7 @@ use sf_records::RecordId;
 
 pub use facts::{
     FactKey, FactPath, FactResolver, FactSpec, FactTable, FactValue, Facts, KeyError, MemScope, MemScopeKind,
-    NoResolver, QueryCtx, QuestField, QuestPath, Sym, event, quest_fact, sym,
+    NoResolver, QueryCtx, QuestField, QuestPath, Sym, event, frame, quest_fact, sym,
 };
 pub use memory::{
     DIALOGUE_SECTION, DIALOGUE_VERSION, DialogueMemory, DialogueMemorySave, MAX_ENTRIES, MemScopeKey, MemoryChanged,
@@ -32,6 +32,7 @@ pub use rule::{
 
 /// The host's fixed-tick counter selection and memory count in (pattern: `AiExecTick`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
 pub struct DialogueTick(pub u64);
 
 /// Index of a rule in its [`RuleDb`].

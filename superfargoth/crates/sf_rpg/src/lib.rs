@@ -5,6 +5,7 @@
 //! [`LinkRules`], [`service::ServiceRules`]). Everything saved or sent is plain serde data keyed by
 //! stable ids.
 
+pub mod barks;
 mod dialogue;
 mod equip;
 mod ids;

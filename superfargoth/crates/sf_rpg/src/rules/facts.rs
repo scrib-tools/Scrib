@@ -267,6 +267,17 @@ pub mod event {
     ];
 }
 
+/// Framework keys a host reads itself (not only rules), pre-interned after [`event`]
+/// (`FactKey.0` = 8 + index).
+pub mod frame {
+    use super::FactKey;
+
+    /// `speaker.can_speak`: the bark gate (0 swimming, unconscious, dead; DQ-25a).
+    pub const SPEAKER_CAN_SPEAK: FactKey = FactKey(8);
+
+    pub(crate) const TEXTS: [&str; 1] = ["speaker.can_speak"];
+}
+
 /// Why a key text was refused.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum KeyError {
@@ -298,8 +309,8 @@ impl Default for FactTable {
         for s in sym::TEXTS {
             t.sym(s);
         }
-        for k in event::TEXTS {
-            // Infallible: the pre-interned event keys are well formed.
+        for k in event::TEXTS.iter().chain(frame::TEXTS.iter()) {
+            // Infallible: the pre-interned event and framework keys are well formed.
             let _ = t.intern(k, &NoResolver);
         }
         t

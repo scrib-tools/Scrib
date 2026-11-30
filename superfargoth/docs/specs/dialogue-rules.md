@@ -242,7 +242,7 @@ Reaction < Alarm < Combat` (`const` order).
    fewer than `barks.max_concurrent` lines playing, unless the cue's urgency beats the lowest playing line and
    `barks.preempt` is on (that line is cut).
 4. **Query** `Best` on `Concept::Named(concept)` with the cue context as `event.*`; stop when
-   `barks.tick_budget_us` or `barks.max_queries_per_tick` is spent (the rest wait for the next tick, inside TTL).
+   `barks.tick_budget_ms` or `barks.max_queries_per_tick` is spent (the rest wait for the next tick, inside TTL).
 5. Emit `BarkLine { speaker, rule, line: LineRef, then }` (data, replicated to clients in range) and `RuleFired`;
    a `then` follow-up becomes a delayed cue. The `Barks` presenter (DQ-25; DQ-26 presenters) shows the subtitle
    and plays the voice (`DialogueRules::voice(line)`, added by DQ-25a with a default of none) and reports when the
@@ -256,7 +256,7 @@ of `BarkQueue::run`. Seconds become ticks with `BarkParams.tick_hz`, read from B
 `InteractParams.tick_hz`), never a tunable.
 
 **Storm budget.** 20 simultaneous cues: dedupe and gates first (map probes, ~1 µs each), then at most
-`max_concurrent` queries (~50 µs each worst case) = well under the 0.2 ms `barks.tick_budget_us`, inside the
+`max_concurrent` queries (~50 µs each worst case) = well under the 0.2 ms `barks.tick_budget_ms`, inside the
 8.3 ms frame on the fixed tick. Cues are events, so a quiet tick costs nothing.
 
 ## Seams for quick replies (DQ-39) and interrupts (DQ-31)
@@ -296,7 +296,7 @@ Prefix `dialogue.` / `barks.`; a game sets defaults by base-mod record, per pres
 | `barks.dedupe_radius_m` (preset) | 15 | 0-100 | m | Gameplay | Guess; Classic 0 (off) |
 | `barks.preempt` (preset) | true | bool | none | Gameplay | Reference(L4D speech priority); Classic false (OpenMW refuses while speaking) |
 | `barks.cue_ttl_s` | 1.5 | 0.1-10 | s | Gameplay | Guess |
-| `barks.tick_budget_us` | 200 | 20-2000 | µs | Gameplay | Guess (frame target 8.3 ms) |
+| `barks.tick_budget_ms` | 0.2 | 0.02-2 | ms | Gameplay | Guess (frame target 8.3 ms; DQ-25a: ms, the tunables have no µs unit) |
 | `barks.max_queries_per_tick` | 8 | 1-64 | count | Gameplay | Guess |
 
 Per-rule `cooldown` and `then.delay_ticks` are content data (rule records), not tunables. `const`: priority
@@ -338,3 +338,11 @@ marks once, stamps recency + cooldown scope, applies writes (expired facts of th
 the per-speaker and total caps (oldest stamps, then expired facts; once marks never, `capped` reported). Players key
 by `PlayerKey` (`bind_player` at join). `sf/dialogue` v1 (`DialogueMemorySave`: ages and remaining ticks) registered
 in `sf_save_bevy::sections::dialogue` (order 325); `restore(save, now)` rebases onto the loading session's tick.
+
+**As built (DQ-25a, 2026-12-01).** `sf_rpg::barks` (`barks/mod.rs`): `BarkQueue::run(now, &dyn BarkHost, facts, db, &mut
+DialogueMemory, BarkBudget) -> BarkTick { lines, cut, fired, queries, carried }`. `BarkHost` gives base record, position
+and nearest player (metres); `speaker.can_speak` is pre-interned (`rules::frame`, key 8) and read through `Facts` (0 =
+mute, `Missing` = may speak). Order: urgency, age, nearest player, seed. A failed gate drops the cue; only the budget
+carries it (inside TTL). Fires go to memory at once (a world `once` holds within a tick); `then` (speaker only: the
+listener is a player) becomes a delayed cue. `bevy` feature: `Message` on cue/line, `Resource` on queue, memory, tick.
+Tunables declared, registered by the host (DQ-25b); Classic values are preset data. 10 exact tests.

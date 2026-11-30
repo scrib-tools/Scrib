@@ -104,8 +104,9 @@ pub struct MemoryChanged {
     pub capped: bool,
 }
 
-/// The host's dialogue memory.
+/// The host's dialogue memory (a `Resource` behind the `bevy` feature).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
 pub struct DialogueMemory {
     params: MemoryParams,
     /// Session slot -> persistent key (bound at join; not saved).
