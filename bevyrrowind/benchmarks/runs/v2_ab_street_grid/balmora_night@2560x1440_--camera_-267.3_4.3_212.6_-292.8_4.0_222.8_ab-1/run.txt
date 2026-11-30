@@ -1,0 +1,3 @@
+launch_unix_s=1796031199.487
+exe=D:\Gamedev\Bevyrrowind\bevyrrowind\target\profiling\bevyrrowind.exe
+args=view Balmora --hour 22 --weather clear --bench benchmarks/exterior_balmora.json --ab shadow.lamp.v2=true,false --camera -267.3,4.3,212.6,-292.8,4.0,222.8 --resolution 2560x1440 --bench-out target/perf\v2_ab_street_grid\balmora_night@2560x1440_--camera_-267.3_4.3_212.6_-292.8_4.0_222.8_ab-1 --bench-baseline none

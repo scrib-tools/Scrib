@@ -327,3 +327,22 @@ fn with_the_fixture_out_a_caster_close_to_the_lamp_casts_and_the_cage_does_not()
     assert!(!room.list(0).contains(&cage), "on: the lamp's own cage is out");
     assert!(room.ready());
 }
+
+/// BG-116 (owner 2026-11-30, SH-46): an item resting as world geometry (its pivot marked static),
+/// picked up (pivot marked movable) and carried: its face is redrawn every frame it moves.
+#[test]
+fn a_picked_up_item_redraws_its_face_every_frame_it_moves() {
+    let mut room = room(true);
+    let pivot = room.app.world_mut().spawn((GlobalTransform::from_xyz(2.0, 0.0, 0.0), LampShadowMobility::Static)).id();
+    let item = caster(&mut room.app, Vec3::new(2.0, 0.0, 0.0)); // face 0, by the wall static
+    room.app.world_mut().entity_mut(item).insert(ChildOf(pivot));
+    room.run(20);
+    *room.app.world_mut().get_mut::<LampShadowMobility>(pivot).expect("marked") = LampShadowMobility::Movable;
+    let mut frames = Vec::new();
+    for _ in 0..20 {
+        room.translate(item, Vec3::new(0.0, 0.01, 0.0));
+        frames.extend(room.run(1));
+    }
+    println!("carried: {frames:?}");
+    assert_eq!(live_draws(&frames[3..], 0), 17, "face 0 redrawn every frame after the pickup: {frames:?}");
+}

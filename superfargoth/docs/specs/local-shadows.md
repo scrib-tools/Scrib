@@ -11,7 +11,7 @@ reviews of it: [archive/local-shadows-v1-2026-11-29.md](archive/local-shadows-v1
 > **Agent summary.** Every shadowed point light draws through the 2D atlas. Each face keeps a record of what it last
 > drew (a key: light pose, tile, hash of the casters drawn). **One rule:** a face is redrawn when what it would draw now
 > differs from what it last drew; until the new draw lands, it shows the last one. **One queue:** stale faces are drawn
-> in order of `importance × frames waited`, within one draw budget per frame. Static casters (world geometry) go in a
+> in order of `importance × frames waited`, within one draw budget per frame; a dynamic layer never waits. Static casters (world geometry) go in a
 > static layer; everything else is dynamic and drawn over a copy of it. No timers, votes, hand-overs or mover classes.
 > Pure core `sf_sky::local_shadows`, host `sf_sky_bevy::local_shadows`, render side the existing vendored atlas.
 <!-- /agent-summary -->
@@ -104,6 +104,16 @@ frames in the census log), × (1 + frames the layer has waited), and 0 for a fac
 are drawn in priority order until `shadow.lamp.draws_per_frame` is spent. A layer's cost is the number of casters it
 draws (a batch counts 1, a copy counts 1). Waiting raises priority, so nothing starves; importance puts close, large
 lights first, so a carried torch and the faces around the player are drawn first.
+
+**A dynamic layer never waits (BG-116, 2026-11-30).** The budget limits static layers only: a dynamic layer whose
+casters changed is drawn that frame whatever the budget (its cost still counts against the statics' share), and at
+least one static layer lands per frame. Before, NPC faces and a carried item's faces shared the 256-caster budget
+with the statics and waited up to 5 frames in the census, so a carried item's shadow moved in steps (owner, SH-46
+re-run; v1 drew them every frame). Industry: HDRP mixed cached shadows "render dynamic shadow casters into their
+respective shadow maps each frame" over the cached static map, static casters by the light's update mode
+([HDRP shadows](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/Shadows-in-HDRP.html),
+read 2026-11-30); S&box's moved lights bypass its update budget (sbox-public 8f20bf9, review 2026-11-30). One frame
+of lag remains when a face redraws its static layer (one draw per face per frame), e.g. at a pickup.
 
 While the host's door fade is black (`LampCaptureWarmup`), the budget is unlimited, so an arrival's lamps are drawn
 behind the fade (Bethesda, OpenMW, UE level load). Counters are logged every 120 frames: draws by reason (new, light

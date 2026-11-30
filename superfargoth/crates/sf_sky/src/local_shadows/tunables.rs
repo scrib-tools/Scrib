@@ -14,7 +14,7 @@ pub const V2: Def<bool> = def!(bool "shadow.lamp.v2" = false)
 pub const DRAWS_PER_FRAME: Def<u32> = def!(count "shadow.lamp.draws_per_frame" = 256)
     .range(16, 4096)
     .unit(Unit::Count)
-    .help("Casters drawn into lamp shadow tiles per frame at most; stale faces wait, longest-waiting and most important first")
+    .help("Casters drawn into lamp shadow tiles per frame before static layers wait (longest-waiting and most important first); moving casters are always drawn")
     .source(Source::Guess)
     .group(Group::Shadows);
 

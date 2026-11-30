@@ -4,7 +4,8 @@
 //! is redrawn when what it would draw now (its content key: light pose, caster hash, mode) differs
 //! from what it last drew, or its tile size differs from the one wanted; until the new draw lands,
 //! the face keeps showing its last draw. **One queue:** stale layers are drawn in order of
-//! `importance × (1 + frames waited)` within one draw budget per frame, so nothing starves.
+//! `importance × (1 + frames waited)` within one draw budget per frame, so nothing starves; a
+//! dynamic layer never waits (it is drawn the frame its casters change, BG-116).
 //!
 //! Layers per face (§3.1): a still light has a *static* layer (static casters, Static Atlas) and,
 //! while the face holds a dynamic caster, a *dynamic* layer (a copy of the static layer, then the
@@ -493,12 +494,17 @@ impl LocalShadows {
     ) -> HashMap<LightId, LightPlan> {
         candidates.sort_by(|a, b| b.priority.total_cmp(&a.priority).then(a.light.cmp(&b.light)).then(a.face.cmp(&b.face)));
         let mut plans: HashMap<LightId, LightPlan> = HashMap::new();
-        let mut spent = 0u32;
+        let (mut spent, mut static_spent) = (0u32, 0u32);
         for c in candidates {
             let light = self.lights.get_mut(&c.light).expect("candidate light");
             let tile = light.live_px;
             let face = &mut light.faces[c.face];
-            let fits = budget.is_none_or(|b| spent == 0 || spent.saturating_add(c.cost) <= b);
+            // A dynamic layer is drawn the frame its casters change: only static layers wait (BG-116:
+            // a carried item or a walking NPC whose face waited moved in steps). HDRP's mixed cached
+            // shadows render dynamic casters each frame over the cached static map; S&box's moved
+            // lights bypass its update budget. At least one static layer per frame, whatever the
+            // dynamic draws spent, so nothing starves.
+            let fits = c.which == Which::Dynamic || budget.is_none_or(|b| static_spent == 0 || spent.saturating_add(c.cost) <= b);
             let (layer, atlas) = match c.which {
                 Which::Static => (&mut face.stat, &mut self.static_atlas),
                 Which::Dynamic => (&mut face.dyn_, &mut self.live_atlas),
@@ -523,6 +529,9 @@ impl LocalShadows {
                 continue;
             }
             spent = spent.saturating_add(c.cost);
+            if c.which == Which::Static {
+                static_spent = static_spent.saturating_add(c.cost);
+            }
             stats.cost = spent;
             layer.waited = 0;
             // A replaced unconfirmed dynamic rect goes back, unless it is the one drawn into.

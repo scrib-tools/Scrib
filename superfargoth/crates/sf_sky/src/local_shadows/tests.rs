@@ -182,14 +182,15 @@ fn a_skinned_caster_redraws_every_frame_only_while_seen() {
 #[test]
 fn the_queue_never_starves_a_low_importance_face() {
     let mut core = LocalShadows::new(SIZES);
-    // Two skinned NPCs under two lamps, a budget for one face a frame.
+    // Two lamps whose static layers go stale (the high one every frame), a budget for one face a
+    // frame: static layers wait their turn (dynamic ones never wait, BG-116).
     let mut hi = lamp(1, 100.0);
     let mut lo = lamp(2, 1.0);
     settle_all(&mut core, &[hi, lo]);
+    lo.faces[0].statics = casters(500, 1);
     let mut lo_drawn_at = None;
     for frame in 0..400u64 {
-        hi.faces[0].dynamics = casters(frame, 1);
-        lo.faces[0].dynamics = casters(frame, 1);
+        hi.faces[0].statics = casters(1000 + frame, 1);
         let plans = core.plan(&[hi, lo], Some(1));
         let drawn: u32 = plans.iter().map(|(_, p)| p.draw_mask().count_ones()).sum();
         assert_eq!(drawn, 1, "one face a frame");
@@ -560,4 +561,100 @@ fn statics_appearing_everywhere_at_once_end_drawn_under_a_budget() {
         assert_eq!(p.draw_mask() & !0b10, 0);
         assert!(p.draws[1] == Draw::None || p.draws[1] == Draw::DynamicOverStatic);
     }
+}
+
+/// BG-116: a dynamic layer never waits for the budget. Ten lamps, each with a caster moving in
+/// every face (cost 6 a face, 360 a frame) under a 64-caster budget: every face is redrawn every
+/// frame. A static layer made stale meanwhile still lands (that face draws its static layer
+/// that frame, its live layer the next).
+#[test]
+fn moving_casters_are_drawn_every_frame_whatever_the_budget() {
+    let sizes = AtlasSizes { static_px: 4096, live_px: 4096, min_tile: 128, max_tile: 1024 };
+    let mut core = LocalShadows::new(sizes);
+    let mut lights = lamps(10, 256);
+    settle_all(&mut core, &lights);
+    let mut static_landed = None;
+    for frame in 0..40u64 {
+        for l in &mut lights {
+            for f in 0..FACES {
+                l.faces[f].dynamics = casters(frame, 5);
+            }
+        }
+        if frame == 20 {
+            lights[9].faces[3].statics = casters(9, 11);
+        }
+        let plans = core.plan(&lights, Some(64));
+        for (id, p) in &plans {
+            let static_now = p.draw_mask() & !p.live_draw_mask();
+            assert_eq!(p.live_draw_mask() | static_now, 0b11_1111, "frame {frame}, light {id:?}: every moving face redrawn");
+            if static_now != 0 {
+                assert_eq!((id.0, static_now), (10, 1 << 3), "only the stale static face");
+                static_landed.get_or_insert(frame);
+            }
+        }
+        confirm(&mut core, &plans);
+    }
+    assert_eq!(static_landed, Some(20), "the stale static layer lands the frame it went stale");
+}
+
+/// BG-116 (owner 2026-11-30, SH-46): a carried item's shadow moves in steps in the census. A
+/// census-sized room (27 lamps, 6 faces of 30 statics each, NPCs on 8 lamps), one item at rest
+/// in 4 lamps' reach, picked up and carried for 120 frames under the game's 256-caster budget:
+/// prints the frames its faces were not redrawn and the longest wait.
+#[test]
+#[ignore = "measurement: BG-116 carried item in a busy room"]
+fn measure_a_carried_item_in_a_busy_room() {
+    let sizes = AtlasSizes { static_px: 4096, live_px: 4096, min_tile: 128, max_tile: 1024 };
+    let mut core = LocalShadows::new(sizes);
+    let item_faces: [(usize, usize); 8] = [(0, 2), (0, 3), (1, 2), (1, 3), (2, 2), (2, 3), (3, 2), (3, 3)];
+    #[allow(clippy::cast_precision_loss)]
+    let mut lights: Vec<LightInput> = (0..27u64)
+        .map(|i| {
+            let mut l = lamp(i, 1.0 / (1.0 + i as f32));
+            for f in 0..FACES {
+                l.faces[f].statics = casters(1000 + i * 8 + f as u64, 30);
+            }
+            l
+        })
+        .collect();
+    let set = |lights: &mut Vec<LightInput>, frame: u64, carried: Option<u64>| {
+        for (i, l) in lights.iter_mut().enumerate() {
+            for f in 0..FACES {
+                let base = 1000 + i as u64 * 8 + f as u64;
+                let npc = i < 8 && f < 3;
+                let item = item_faces.contains(&(i, f));
+                l.faces[f].statics = if item && carried.is_none() { casters(base ^ 0xAB, 31) } else { casters(base, 30) };
+                l.faces[f].dynamics = match (npc, item.then_some(carried).flatten()) {
+                    (true, Some(p)) => casters(mix(frame, p), 4),
+                    (true, None) => casters(frame, 3),
+                    (false, Some(p)) => casters(p, 1),
+                    (false, None) => Casters::default(),
+                };
+            }
+        }
+    };
+    for frame in 0..400u64 {
+        set(&mut lights, frame, None);
+        let plans = core.plan(&lights, Some(256));
+        confirm(&mut core, &plans);
+    }
+    let (mut missed, mut run, mut longest) = (0u32, 0u32, 0u32);
+    let mut draws = std::collections::BTreeMap::<&str, u32>::new();
+    for frame in 400..520u64 {
+        set(&mut lights, frame, Some(frame * 7919));
+        let plans = core.plan(&lights, Some(256));
+        let s = core.stats();
+        let mut all = true;
+        for &(i, f) in &item_faces {
+            let d = plan_of(&plans, i as u64).draws[f];
+            *draws.entry(match d { Draw::None => "none", Draw::Static => "static", Draw::DynamicOverStatic => "over", Draw::DynamicAll => "all" }).or_default() += 1;
+            all &= matches!(d, Draw::DynamicOverStatic | Draw::DynamicAll);
+        }
+        if all { run = 0 } else { missed += 1; run += 1; longest = longest.max(run) }
+        if frame < 410 || frame % 20 == 0 {
+            println!("frame {frame}: item faces redrawn {all}, cost {}, queued {}, oldest_wait {}", s.cost, s.queued, s.oldest_wait);
+        }
+        confirm(&mut core, &plans);
+    }
+    println!("carried 120 frames: {missed} frames with an item face not redrawn, longest run {longest}; item face draws {draws:?}");
 }

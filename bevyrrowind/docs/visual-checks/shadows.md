@@ -443,7 +443,9 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   0.15 m from the lamp listed only with A; the lamp's own cage out).
 - Questions: (1) A: do the cup and book next to the candle throw a candle shadow onto the table, and B not? (2) Apart
   from that, does A look like B (no shadows lost, no new stripes or speckles)?
-- Status: awaiting owner.
+- Status: **owner FAIL 2026-11-30** (16:52 dev exe, after the crates merge): (1) no close shadows in A, (2) A misses
+  shadows B has. The fixture-out arm loses shadows like SH-43's texel arm did; both turn on the `LampFixture`
+  exclusion (the near plane alone was ruled out for SH-43), so that is the suspect (BG-79).
 
 ### SH-46: Rebuilt lamp shadows in the Census Office (local-shadows v2 in context, built 2026-11-30, off by default)
 - Built: v2 (SH-44, SH-45 passed in the lab) in a real interior: 27 lamps, 93 world statics (`STAT`, static layer),
@@ -458,6 +460,10 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   (3) no, B has them. Cause: the old viewer marks no statics, and placed items were dynamic (ledger 2026-11-30). Fixed
   (streamed path, items static at rest); re-run awaiting owner. Owner also asks (2026-11-30): far shadows (~20 m) must
   not appear only when close, near ones (tens of cm) must not vanish; no sudden appearance, ideally no visible fades.
+- Re-run 2026-11-30 (16:52 dev exe, after the crates merge): **owner PASS** (1) yes, (2) nothing flickers or goes
+  missing, (3) yes, "very good, less blocky". Owner nitpick, "could become quite important": the shadow of an item
+  being carried moves in steps, not smoothly, while v1 was smooth (BG-116). BG-116 fix re-checked 17:47 exe: owner PASS, carried item
+  "much better", NPC shadows smooth too.
 
 ### SH-45: Rebuilt lamp shadows with world statics and a mover (local-shadows v2, BG-112, built 2026-11-30)
 - Built: the lantern corner's boxes are now world statics (the lamp's saved static layer; before, every lab box was
