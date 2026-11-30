@@ -14,7 +14,7 @@ use glam::Vec3;
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 use sf_action::{
-    ActionClass, Category, ClassSet, ClockTime, Entry, Exit, ExitOn, ExitTo, Layer, LookRule, StickSide, MoveKind, MoveRule, MovesetKey, Origin, Owner, Prev, RuleKey, RuleSetBuilder, SlotInfo, SlotKey,
+    ActionClass, Category, ClassSet, ClockTime, Entry, Exit, ExitOn, ExitTo, Layer, LoadClass, LookRule, StickSide, MoveKind, MoveRule, MovesetKey, Origin, Owner, Prev, RuleKey, RuleSetBuilder, SlotInfo, SlotKey,
     SlotTable, SquareUp, TagId, TimeWarp, Window, WindowKind, WindowPolicy,
 };
 
@@ -188,6 +188,10 @@ pub struct MoveDef {
     /// backstep; rank it above the roll).
     #[serde(default)]
     pub still: bool,
+    /// Starts only in these load classes (C27, combat-load.md; empty = any): one roll move per
+    /// class (`roll` `[Light]`, `roll_mid` `[Medium]` ...), none listing `Over` for no roll there.
+    #[serde(default)]
+    pub load: Vec<LoadClass>,
     /// An item-use move (C32; classes `[Item]`): drinking, eating. `sip` (move time) is where the
     /// item is spent and applied (`CombatEvent::ItemUse`).
     #[serde(default)]
@@ -561,6 +565,21 @@ fn at_or_end(a: At, end: ClockTime, at: &impl Fn(f32) -> ClockTime) -> ClockTime
     }
 }
 
+/// The load lint (combat-load.md, C27): once any loaded Dodge move names a load class, every class
+/// but `Over` needs a directed Dodge move (not `still`, not a lock-on variant) that admits it, else
+/// that fighter could not roll at that load. Sheets with no `load` anywhere raise nothing.
+fn lint_load(sheet: &str, rules: &[MoveRule], warnings: &mut Vec<String>) {
+    let dodges: Vec<&Entry> = rules.iter().map(|r| &r.entry).filter(|e| e.classes.contains(&ActionClass::Dodge)).collect();
+    if dodges.iter().all(|e| e.load.is_empty()) {
+        return;
+    }
+    for class in [LoadClass::Light, LoadClass::Medium, LoadClass::Heavy] {
+        if !dodges.iter().any(|e| !e.still && e.lock.is_none() && (e.load.is_empty() || e.load.contains(&class))) {
+            warnings.push(format!("moveset '{sheet}': no roll at load {class:?}"));
+        }
+    }
+}
+
 /// Compiles a parsed sheet (see [`load`]).
 #[allow(clippy::too_many_lines)]
 pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result<CompiledSheet, Vec<SheetError>> {
@@ -834,7 +853,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             slots: present,
             // A walking move (C32) is body-steered; the rest are clip-driven.
             owner: if m.move_scale.is_some() { Owner::Sim } else { Owner::Clip { root_scale: m.root_scale, square_up: m.square_up, warp } },
-            entry: Entry { classes: m.classes.clone(), still: m.still, moveset: Some(def.id.clone()), from, lock: variant.map(|(_, s)| s), ..Entry::default() },
+            entry: Entry { classes: m.classes.clone(), still: m.still, load: m.load.clone(), moveset: Some(def.id.clone()), from, lock: variant.map(|(_, s)| s), ..Entry::default() },
             windows: WindowPolicy::Committed,
             exits: Vec::new(),
             launch: None,
@@ -931,6 +950,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             None => reactions.guard_break = Some(rule),
         }
     }
+    lint_load(&def.id, &rules, &mut warnings);
     if !errors.is_empty() {
         return Err(errors);
     }

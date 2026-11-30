@@ -4,7 +4,8 @@
 //! A combatant is an action-driven character (`ActionCharacter` + `ActionBody`) with a
 //! [`Combatant`] (its `sf_combat::Fighter` and `FightState`). Per fixed tick:
 //! 1. [`CombatSystems::Gate`] (before `ActionSystems::Step`): `sf_combat::gate` plus the host's
-//!    [`Combatant::withheld`] classes into the character's `ActionGate` (`Sense::refused`).
+//!    [`Combatant::withheld`] classes into the character's `ActionGate` (`Sense::refused`), and its
+//!    [`EquipLoad`] classified into `ActionLoad` (`Sense::load`, C27).
 //! 2. `sf_action::step` and the mover run (`sf_action_bevy`; Clip moves move the body by their
 //!    root track).
 //! 3. [`CombatSystems::Stats`]: the content refreshes its rules' stat tables (empty here).
@@ -34,7 +35,7 @@ use std::marker::PhantomData;
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
 use sf_action::{ClassSet, Refused, SlotKey, TagId};
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionGate, ActionSystems, ActionTick};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionGate, ActionLoad, ActionSystems, ActionTick};
 use sf_anim::{Clip, Skeleton};
 use sf_combat::{
     Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, DamageType, Dealt, FightState, Fighter, GuardResult, Movesets, Side, SocketTracks, StatusId,
@@ -86,6 +87,7 @@ impl<R> Default for SfCombatPlugin<R> {
 impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
     fn build(&self, app: &mut App) {
         app.init_resource::<CombatData>()
+            .init_resource::<CombatLoadTiers>()
             .add_message::<HitLanded>()
             .add_message::<StaminaFlash>()
             .add_message::<CombatantDied>()
@@ -117,9 +119,9 @@ pub struct CombatData {
 }
 
 /// A fighting character: its fighter (vitals, shapes, numbers) and combat state beside its
-/// `ActionState`. Requires an `ActionGate` (the gate writes it).
+/// `ActionState`. Requires an `ActionGate` and an `ActionLoad` (the gate writes both).
 #[derive(Component, Clone, Debug)]
-#[require(ActionGate)]
+#[require(ActionGate, ActionLoad)]
 pub struct Combatant {
     pub fighter: Fighter,
     pub fight: FightState,
@@ -202,11 +204,28 @@ pub fn socket_tracks<'a>(skeleton: &Skeleton, bone: usize, clips: impl IntoItera
     out
 }
 
+/// A fighter's equip-load ratio (combat-load.md, C27): worn weight over what it carries
+/// comfortably, written by the content at its stat refresh (equip or attribute change). The gate
+/// classifies it each tick into the character's `ActionLoad` by [`CombatLoadTiers`]; absent = 0
+/// (Light). Gameplay state: the host computes it, presentation never writes it.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct EquipLoad(pub f32);
+
+/// The load tiers the gate classifies [`EquipLoad`] by (`combat.load.*`; the content copies live
+/// tunable values in).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct CombatLoadTiers(pub sf_combat::LoadTiers);
+
 #[allow(clippy::needless_pass_by_value)]
-fn gate<R: CombatRules + Resource>(rules: Res<R>, mut fighters: Query<(&Combatant, &mut ActionGate)>) {
-    for (c, mut g) in &mut fighters {
+fn gate<R: CombatRules + Resource>(
+    rules: Res<R>,
+    tiers: Res<CombatLoadTiers>,
+    mut fighters: Query<(&Combatant, Option<&EquipLoad>, &mut ActionGate, &mut ActionLoad)>,
+) {
+    for (c, equip, mut g, mut l) in &mut fighters {
         let refused = sf_combat::gate(&*rules, &c.fighter, &c.fight).union(c.withheld);
         g.set_if_neq(ActionGate(refused));
+        l.set_if_neq(ActionLoad(tiers.0.classify(equip.map_or(0.0, |e| e.0))));
     }
 }
 

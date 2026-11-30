@@ -201,6 +201,18 @@ pub enum Mode {
     FreeRun,
 }
 
+/// How loaded the body is (combat-load.md, C27): the game's equip-load ratio, classified by the
+/// shell. A move that lists classes ([`Entry::load`]: the roll variants) starts only in one of them;
+/// a move that lists none starts in any, `Over` included.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LoadClass {
+    #[default]
+    Light,
+    Medium,
+    Heavy,
+    Over,
+}
+
 /// Body-state predicates. `Landed` is the touchdown tick (also `Grounded`); `Coyote` is the
 /// grace window after walking off an edge. `Swimming` is true while the shell senses the body in
 /// water ([`crate::Sense::swim`]); `Coyote`, `AirRising` and `AirFalling` are false then.
@@ -225,6 +237,8 @@ pub struct Entry {
     pub need_forward: bool,
     /// Needs the stick inside the deadzone: a dodge with no direction is a backstep (C2c).
     pub still: bool,
+    /// Starts only in one of these load classes ([`crate::Sense::load`]; empty = any).
+    pub load: Vec<LoadClass>,
     pub modes: Vec<Mode>,
     /// Any of these.
     pub states: Vec<Phase>,

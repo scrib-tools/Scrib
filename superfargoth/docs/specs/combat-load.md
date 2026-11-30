@@ -106,3 +106,11 @@ short. Asked in third and first person (decision 19).
 
 - Weapons count toward load in ER; in Bevyrrowind they join when a fighter's held weapon has a gameplay source (C29w's
   blocker). Carried (not worn) weight: the game's own overburden rule (adapter section).
+
+## As built (C27a, 2026-12-01)
+
+- `sf_action`: `LoadClass` (rule.rs), `Entry.load`, `Sense.load`, `Refused::Load` (checked after `still` in `entry()`).
+  `sf_action_bevy::ActionLoad` read into the sense (absent = Light). `sf_combat::load::{LoadTiers, MEDIUM, HEAVY, OVER,
+  TUNABLES}` (`from_values` sorts the tiers up so a live edit never inverts them); sheet `MoveDef.load` + `lint_load`
+  (lock-on variants don't count as rolls). `sf_combat_bevy::{EquipLoad, CombatLoadTiers}`; `Combatant` requires
+  `ActionLoad`; the gate system writes it. Tests: `load.rs` edges, `tests/combat.rs` "Roll by load", shell classify test.

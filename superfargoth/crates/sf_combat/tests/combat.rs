@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use glam::{Vec2, Vec3};
 use sf_action::{
-    ActionClass, ActionEvent, ActionOutput, ActionState, BASE_RULES, CharacterId, CharacterParams, Command, EventKind, InputSampler, Origin,
+    ActionClass, ActionEvent, ActionOutput, ActionState, BASE_RULES, CharacterId, CharacterParams, Command, EventKind, InputSampler, LoadClass, Origin,
     RATE_ONE, Refused, RootPath, RuleKey, RuleSet, RuleSetBuilder, Sense, SlotInfo, SlotKey, SlotTable, StepCtx, SwimSense, TagId, TapHold, TargetId,
     Tick,
 };
@@ -145,6 +145,8 @@ struct Actor {
     events: Vec<ActionEvent>,
     /// The physics layer hands the body back on the next tick (`Sense::handed_back`; C2c).
     hand_back: bool,
+    /// The body's load class (`Sense::load`; C27).
+    load: LoadClass,
 }
 
 struct World {
@@ -210,6 +212,7 @@ impl World {
             swim: None,
             events: Vec::new(),
             hand_back: false,
+            load: LoadClass::Light,
         });
         i
     }
@@ -263,6 +266,7 @@ impl World {
                 soft_target: soft_target.flatten(),
                 swim: a.swim,
                 handed_back: std::mem::take(&mut a.hand_back),
+                load: a.load,
                 ..Sense::default()
             };
             let ctx = StepCtx { rules: &self.rules, slots: &a.slots, params: &self.params, source: a.fighter.id };
@@ -2353,4 +2357,134 @@ fn spend_on_start_spends_on_the_press_and_applies_at_the_sip() {
     let ev: Vec<_> = uses(&w, 1).into_iter().map(|(_, e)| e).collect();
     assert_eq!(ev, vec![CombatEvent::ItemUse { who, spend: true, apply: false }, CombatEvent::ItemUseCancelled { who }]);
     assert_eq!(uses(&w, 1)[0].0, start);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Roll by load (C27, combat-load.md)
+
+/// The knockdown sheet (roll + backstep) with a roll per load class: `roll` light, `roll_mid`
+/// medium (shorter), `roll_heavy` heavy (slower, shortest); the backstep in all but Over.
+fn load_text() -> String {
+    let text = knockdown_text()
+        .replace("rank: 20, still: true,", "rank: 20, still: true, load: [Light, Medium, Heavy],")
+        .replace(
+            "category: Dodge, classes: [Dodge], from: [Any], rank: 10,\n            slots: [\"dodge.test.roll\"],",
+            "category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Light],\n            slots: [\"dodge.test.roll\"],",
+        )
+        .replacen(
+            "        \"roll\": (",
+            r#"        "roll_mid": (
+            category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Medium],
+            slots: ["dodge.test.roll"], rate: 1.25, root_scale: 0.65, square_up: Stick,
+            cost: 12.0, iframes: [(0.02, 0.40, All)],
+            windows: [Cancel([Light, Heavy], 0.66, End), Cancel([Dodge], 0.71, End), Cancel([Move], 0.76, End), NoTurn(0.0, End)],
+        ),
+        "roll_heavy": (
+            category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Heavy],
+            slots: ["dodge.test.roll"], rate: 1.0, root_scale: 0.55, square_up: Stick,
+            cost: 12.0, iframes: [(0.02, 0.37, All)],
+            windows: [Cancel([Light, Heavy], 0.75, End), Cancel([Dodge], 0.80, End), Cancel([Move], 0.85, End), NoTurn(0.0, End)],
+        ),
+        "roll": ("#,
+            1,
+        );
+    assert!(text.contains("load: [Light],") && text.contains("load: [Light, Medium, Heavy]") && text.contains("\"roll_heavy\""), "the test sheet changed");
+    text
+}
+
+/// A fresh world with the load sheet, actor 0 at `load`, settled.
+fn load_world(text: &str, load: LoadClass) -> World {
+    let sheet = sf_combat::load(text, &clip_len).expect("load sheet loads");
+    let mut w = World::with_sheet(Box::new(StandardRules::default()), &sheet);
+    w.spawn(Vec3::ZERO, 0.0);
+    w.actors[0].load = load;
+    w.settle();
+    w
+}
+
+fn directed_dodge() -> Command {
+    let mut cmd = press(ActionClass::Dodge);
+    cmd.stick = Vec2::Y;
+    cmd
+}
+
+#[test]
+fn a_load_sheet_compiles_its_classes_without_warnings() {
+    let s = load(&load_text(), &clip_len).expect("loads");
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    let entry = |m: &str| &s.rules.iter().find(|r| RuleKey::of(&r.id) == s.rule_key(m)).unwrap().entry;
+    assert_eq!(entry("roll").load, vec![LoadClass::Light]);
+    assert_eq!(entry("roll_mid").load, vec![LoadClass::Medium]);
+    assert_eq!(entry("roll_heavy").load, vec![LoadClass::Heavy]);
+    assert_eq!(entry("backstep").load, vec![LoadClass::Light, LoadClass::Medium, LoadClass::Heavy]);
+    assert!(entry("light1").load.is_empty(), "attacks name no load");
+}
+
+#[test]
+fn a_directed_dodge_rolls_the_variant_of_its_load_class() {
+    let text = load_text();
+    for (load, mov) in [(LoadClass::Light, "roll"), (LoadClass::Medium, "roll_mid"), (LoadClass::Heavy, "roll_heavy")] {
+        let mut w = load_world(&text, load);
+        w.run(&[directed_dodge()]);
+        assert!(w.started(0, w.key(mov)), "{load:?} rolls {mov}, got {:?}", w.actors[0].state.mov);
+        // Variants tried before the pick were refused on the load class (the chooser stops at the first that passes).
+        assert!(w.actors[0].out.refusals.iter().all(|r| r.reason != Refused::Load || [w.key("roll"), w.key("roll_mid"), w.key("roll_heavy")].contains(&r.rule)));
+    }
+}
+
+#[test]
+fn over_the_cap_no_dodge_starts() {
+    let text = load_text();
+    let mut w = load_world(&text, LoadClass::Over);
+    w.run(&[directed_dodge()]);
+    assert!(!w.actors[0].out.started && w.actors[0].state.mov == loco(), "{:?}", w.actors[0].state.mov);
+    let roll = w.key("roll");
+    assert!(w.actors[0].out.refusals.iter().any(|r| r.rule == roll && r.reason == Refused::Load));
+    // A still press: the backstep is refused on load too, nothing starts.
+    let mut w = load_world(&text, LoadClass::Over);
+    w.press(ActionClass::Dodge);
+    let backstep = w.key("backstep");
+    assert!(!w.actors[0].out.started && w.actors[0].state.mov == loco());
+    assert!(w.actors[0].out.refusals.iter().any(|r| r.rule == backstep && r.reason == Refused::Load));
+    // Nothing fires from the buffer either.
+    for _ in 0..30 {
+        w.idle();
+        assert_eq!(w.actors[0].state.mov, loco());
+    }
+}
+
+#[test]
+fn a_still_dodge_backsteps_at_every_load_below_the_cap() {
+    let text = load_text();
+    for load in [LoadClass::Light, LoadClass::Medium, LoadClass::Heavy] {
+        let mut w = load_world(&text, load);
+        w.press(ActionClass::Dodge);
+        assert!(w.started(0, w.key("backstep")), "{load:?}");
+    }
+}
+
+#[test]
+fn a_sheet_without_load_rolls_in_every_class() {
+    let text = knockdown_text();
+    for load in [LoadClass::Light, LoadClass::Medium, LoadClass::Heavy, LoadClass::Over] {
+        let mut w = load_world(&text, load);
+        w.run(&[directed_dodge()]);
+        assert!(w.started(0, w.key("roll")), "{load:?}");
+    }
+    assert!(knockdown_sheet().warnings.is_empty());
+}
+
+#[test]
+fn a_load_sheet_missing_a_class_roll_warns() {
+    // Only the light roll: no roll at Medium or Heavy (the backstep is still, it doesn't count).
+    let text = knockdown_text()
+        .replace("rank: 20, still: true,", "rank: 20, still: true, load: [Light, Medium, Heavy],")
+        .replace(
+            "category: Dodge, classes: [Dodge], from: [Any], rank: 10,\n            slots: [\"dodge.test.roll\"],",
+            "category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Light],\n            slots: [\"dodge.test.roll\"],",
+        );
+    let s = load(&text, &clip_len).expect("loads");
+    let load_warnings: Vec<_> = s.warnings.iter().filter(|w| w.contains("no roll at load")).collect();
+    assert_eq!(load_warnings.len(), 2, "{:?}", s.warnings);
+    assert!(load_warnings[0].ends_with("Medium") && load_warnings[1].ends_with("Heavy"), "{load_warnings:?}");
 }

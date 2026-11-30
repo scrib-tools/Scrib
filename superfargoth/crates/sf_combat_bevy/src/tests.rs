@@ -490,3 +490,31 @@ fn hit_material_picks_a_part_per_hit() {
     let hits = (0..300).map(|t| m.of(GuardResult::Unguarded, sf_combat::roll(1, CharacterId(2), sf_action::Tick(t)))).filter(|&x| x == plate).count();
     assert!((60..140).contains(&hits), "{hits}");
 }
+
+#[test]
+fn the_gate_classifies_the_equip_load_into_the_action_load() {
+    use sf_action::LoadClass;
+    use sf_action_bevy::ActionLoad;
+    // Two frames: at least one fixed tick runs the gate.
+    fn ticks(app: &mut App) {
+        app.update();
+        app.update();
+    }
+    let mut app = app();
+    let fighter = spawn(&mut app, ATTACKER, Vec3::ZERO, 0.0);
+    ticks(&mut app);
+    let load = |app: &App| app.world().get::<ActionLoad>(fighter).unwrap().0;
+    assert_eq!(load(&app), LoadClass::Light, "no EquipLoad: Light");
+    for (ratio, class) in [(0.29, LoadClass::Light), (0.5, LoadClass::Medium), (0.7, LoadClass::Heavy), (1.2, LoadClass::Over)] {
+        app.world_mut().entity_mut(fighter).insert(EquipLoad(ratio));
+        ticks(&mut app);
+        assert_eq!(load(&app), class, "ratio {ratio}");
+    }
+    // The content's tiers: over at 1.5 turns 1.2 back into Heavy.
+    app.world_mut().resource_mut::<CombatLoadTiers>().0.over = 1.5;
+    ticks(&mut app);
+    assert_eq!(load(&app), LoadClass::Heavy);
+    app.world_mut().entity_mut(fighter).remove::<EquipLoad>();
+    ticks(&mut app);
+    assert_eq!(load(&app), LoadClass::Light, "removed: Light again");
+}

@@ -15,7 +15,7 @@ use crate::grip::{LEFT, LedgeGrip, RIGHT, hold_target};
 use sf_anim::{RootChain, RootPath, RootPose, WarpPlan};
 
 use crate::ids::{CharacterId, ClockTime, MovesetKey, RuleKey, SlotKey, TagId, TargetId, Tick, TICK_HZ};
-use crate::rule::{Category, CompiledRule, ExitOn, Launch, StickSide, Mode, ObstacleClass, Owner, Phase, PrevKey, ProbeNeed, RuleSet, SquareUp, WarpTarget};
+use crate::rule::{Category, CompiledRule, ExitOn, Launch, LoadClass, StickSide, Mode, ObstacleClass, Owner, Phase, PrevKey, ProbeNeed, RuleSet, SquareUp, WarpTarget};
 use crate::state::{ActionClock, ActionState, CharacterParams, RATE_ONE, SeatState, WarpState};
 use crate::windows::{Gates, SlotSource, WindowKind, buffering, gates, locate, open_windows};
 
@@ -70,6 +70,9 @@ pub struct Sense {
     /// The physics layer handed the body back this tick (C2c): an [`Owner::Physics`] move takes
     /// its [`crate::ExitOn::HandBack`] exit (the get-up). True on that tick only.
     pub handed_back: bool,
+    /// The body's load class ([`crate::Entry::load`]): the shell classifies the game's equip-load
+    /// ratio (combat-load.md, C27). Default `Light`.
+    pub load: LoadClass,
 }
 
 /// A swimming body, as the shell senses it.
@@ -190,6 +193,9 @@ pub enum Refused {
     ApproachTooFar,
     /// The stick is past the deadzone ([`crate::Entry::still`]: a backstep).
     Still,
+    /// The body's load class is not one the rule lists ([`crate::Entry::load`]: a roll variant, or
+    /// no roll at all over the cap).
+    Load,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -303,6 +309,7 @@ struct Facts {
     moveset: Option<MovesetKey>,
     /// The stick's side of the lock target (locked and the stick active).
     lock_side: Option<StickSide>,
+    load: LoadClass,
 }
 
 impl Facts {
@@ -346,6 +353,9 @@ impl Facts {
         }
         if e.still && self.stick.is_some() {
             return Err(Refused::Still);
+        }
+        if !e.load.is_empty() && !e.load.contains(&self.load) {
+            return Err(Refused::Load);
         }
         if e.lock.is_some() && e.lock != self.lock_side {
             return Err(Refused::Lock);
@@ -464,6 +474,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
         body_height: p.height,
         moveset: state.mode.moveset,
         lock_side: lock_dir(sense).filter(|_| stick_active).and_then(|d| StickSide::of(d, stick)),
+        load: sense.load,
     };
 
     // 4-8. Candidates, pick, start; settle while the new move ends or exits at once. A forced
