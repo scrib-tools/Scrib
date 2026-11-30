@@ -204,9 +204,26 @@ pub fn run(vfs: Arc<Vfs>, options: ViewOptions) -> Result<(), Box<dyn std::error
     if perf.off.has(mw_devtools_bevy::perf::Part::Lights) {
         app.add_systems(Update, despawn_point_lights);
     }
+    app.add_observer(animated_nodes_move);
     perf.add_plugins(&mut app)?;
     app.run();
     Ok(())
+}
+
+/// The lamp shadows' world-geometry mark (local-shadows spec §3.1, BG-113): in this viewer nothing
+/// placed moves but a door, so every other model root is `Static` (the streamed game marks the same
+/// classes, `mw_exterior_bevy` `lamp_shadow_mobility`; items there follow their physics body, here
+/// they have none). Without it `shadow.lamp.v2` drew every wall as a dynamic caster (SH-46 log
+/// 2026-11-30: static fill 0 %, live 100 %, 18 faces without a tile).
+fn mark_static(commands: &mut Commands, root: Entity, kind: BaseKind) {
+    if kind != BaseKind::Door {
+        commands.entity(root).insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Static);
+    }
+}
+
+/// NIF-animated nodes move under their static root (the nearest mark wins), as in the game.
+fn animated_nodes_move(add: On<Add<mw_assets::NodeAnimation>>, mut commands: Commands) {
+    commands.entity(add.entity).try_insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Movable);
 }
 
 fn spawn(
@@ -248,11 +265,15 @@ fn spawn(
                 cooked += 1;
                 let handle = mw_assets::cooked::load(&assets, model, scene.ray_tracing_lod);
                 let cooked = CookedModelRoot { model: handle, source: model.clone(), scale: t.scale };
-                commands.spawn((cooked, transform, visibility, name)).id()
+                let root = commands.spawn((cooked, transform, visibility, name)).id();
+                mark_static(&mut commands, root, placement.kind);
+                root
             } else {
                 nif += 1;
                 let handle: Handle<WorldAsset> = assets.load(model.clone());
-                commands.spawn((WorldAssetRoot(handle), transform, visibility, name)).id()
+                let root = commands.spawn((WorldAssetRoot(handle), transform, visibility, name)).id();
+                mark_static(&mut commands, root, placement.kind);
+                root
             });
         }
         if let Some(light) = placement.light {
@@ -380,5 +401,34 @@ fn capture(
 fn despawn_point_lights(mut commands: Commands, lights: Query<Entity, Added<PointLight>>) {
     for light in &lights {
         commands.entity(light).despawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_sky_bevy::lamp_cache::LampShadowMobility;
+
+    /// BG-113: every placed model but a door is lamp-shadow world geometry; a NIF-animated node
+    /// under it moves.
+    #[test]
+    fn viewer_marks_placed_models_static_but_doors() {
+        let mut app = App::new();
+        app.add_observer(animated_nodes_move);
+        let kinds = [BaseKind::Static, BaseKind::Container, BaseKind::Light, BaseKind::Item, BaseKind::Activator, BaseKind::Door];
+        let roots: Vec<Entity> = kinds.iter().map(|_| app.world_mut().spawn_empty().id()).collect();
+        {
+            let mut commands = app.world_mut().commands();
+            for (root, kind) in roots.iter().zip(kinds) {
+                mark_static(&mut commands, *root, kind);
+            }
+        }
+        app.world_mut().flush();
+        let marks: Vec<Option<LampShadowMobility>> = roots.iter().map(|e| app.world().get::<LampShadowMobility>(*e).copied()).collect();
+        let s = Some(LampShadowMobility::Static);
+        assert_eq!(marks, [s, s, s, s, s, None]);
+        let node = app.world_mut().spawn(mw_assets::NodeAnimation { animation: Handle::default(), controllers: Vec::new() }).id();
+        app.world_mut().flush();
+        assert_eq!(app.world().get::<LampShadowMobility>(node), Some(&LampShadowMobility::Movable));
     }
 }
