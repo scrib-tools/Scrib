@@ -325,3 +325,9 @@ and age rebase. Measurement (`#[ignore]`): query µs per bucket size on the real
 DQ-23a rule DB + `Facts` + selection (`sf_rpg::rules`), DQ-23b `DialogueMemory` + `RuleFired` + `sf/dialogue` v1,
 DQ-24a INFO compiler + equivalence test (`mw_rpg`), DQ-24b session and refusals on rules (`accepts` becomes the test
 oracle), DQ-25a `sf_rpg::barks` queue, DQ-25b Morrowind voice on rules + bark triggers. Roadmap table rows.
+
+**As built (DQ-23a, 2026-12-01).** `sf_rpg::rules` (`rules/facts.rs`, `rule.rs`, `mod.rs`): `FactTable` (keys, `Sym`
+segments, pre-interned `sym::*` and `event::*`), `FactSpec` per namespace (`FactPath { head, arg, tail }`), `quest_fact`
+shim, `Criterion::parse` text form, `RuleDef` record compiled with seconds -> ticks, `RuleDbBuilder` -> `RuleDb`
+(speaker sub-bucket, rank sort), `select` (`Best` / `Exists` / `Ranked`, near miss, memo, least-recent then seeded tie).
+Memory is read through the `MemoryView` trait (`NoMemory` until DQ-23b). `Response.scene` waits for DQ-35a. 15 exact tests.

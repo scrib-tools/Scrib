@@ -1,0 +1,490 @@
+//! The dialogue rule database (dialogue-rules.md; Ruskin, GDC 2012 "Rule Databases for
+//! Contextual Dialogue and Game Logic"): a query (concept + who + event facts) is matched
+//! against rules bucketed by concept and sorted best-first; the highest priority, then the most
+//! specific, then the least recently used, then a seeded pick wins. Pure and host-only: no RNG
+//! state, never per frame.
+//!
+//! DQ-23a: facts, rules, the database and selection. `DialogueMemory` (once, cooldown, recency,
+//! writes) is DQ-23b; selection reads it through [`MemoryView`].
+
+mod facts;
+mod rule;
+
+use std::collections::HashMap;
+
+use smallvec::SmallVec;
+use sf_records::RecordId;
+
+pub use facts::{
+    FactKey, FactPath, FactResolver, FactSpec, FactTable, FactValue, Facts, KeyError, MemScope, MemScopeKind,
+    NoResolver, QueryCtx, QuestField, QuestPath, Sym, event, quest_fact, sym,
+};
+pub use rule::{
+    CmpOp, Concept, Cooldown, CooldownDef, Criterion, FactWrite, FollowUp, FollowUpDef, FollowWho, LineRef,
+    MissingIs, PRIORITY_CONTENT, PRIORITY_FALLBACK, PRIORITY_OVERRIDE, Response, Rule, RuleDef, RuleError, Test,
+    WriteDef, WriteOp, secs_to_ticks,
+};
+
+/// The host's fixed-tick counter selection and memory count in (pattern: `AiExecTick`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub struct DialogueTick(pub u64);
+
+/// Index of a rule in its [`RuleDb`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RuleIdx(pub u32);
+
+/// Read access to `DialogueMemory` (DQ-23b implements it).
+pub trait MemoryView {
+    /// The rule's `once` is spent for `scope`.
+    fn once_spent(&self, rule: &RecordId, scope: MemScope) -> bool;
+    /// The rule fired in `scope` less than `ticks` ago.
+    fn cooling(&self, rule: &RecordId, scope: MemScope, ticks: u32, now: DialogueTick) -> bool;
+    /// When the rule last fired in `scope`, if still inside the recency window.
+    fn last_fired(&self, rule: &RecordId, scope: MemScope, now: DialogueTick) -> Option<DialogueTick>;
+    /// A `memory.*` fact (`Missing` when unset or expired).
+    fn fact(&self, scope: MemScope, name: Sym, now: DialogueTick) -> FactValue;
+}
+
+/// An empty memory: nothing spent, cooling or remembered.
+pub struct NoMemory;
+
+impl MemoryView for NoMemory {
+    fn once_spent(&self, _: &RecordId, _: MemScope) -> bool {
+        false
+    }
+    fn cooling(&self, _: &RecordId, _: MemScope, _: u32, _: DialogueTick) -> bool {
+        false
+    }
+    fn last_fired(&self, _: &RecordId, _: MemScope, _: DialogueTick) -> Option<DialogueTick> {
+        None
+    }
+    fn fact(&self, _: MemScope, _: Sym, _: DialogueTick) -> FactValue {
+        FactValue::Missing
+    }
+}
+
+/// How many winners a query wants.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The best rule (tie group broken by recency, then the seed).
+    Best,
+    /// Any passing rule (topic list).
+    Exists,
+    /// The best rule per `slot`, up to `max`, in rank order (quick replies).
+    Ranked { max: u8 },
+}
+
+/// A query: concept, who, the host tick (the seed) and the emitter's facts (Valve's query bag).
+#[derive(Clone, Debug)]
+pub struct Query {
+    pub concept: Concept,
+    pub ctx: QueryCtx,
+    pub tick: DialogueTick,
+    pub event: SmallVec<[(FactKey, FactValue); 8]>,
+    pub mode: Mode,
+}
+
+impl Query {
+    pub fn new(concept: Concept, ctx: QueryCtx, tick: DialogueTick) -> Self {
+        Self { concept, ctx, tick, event: SmallVec::new(), mode: Mode::Best }
+    }
+
+    #[must_use]
+    pub fn mode(mut self, mode: Mode) -> Self {
+        self.mode = mode;
+        self
+    }
+
+    #[must_use]
+    pub fn with(mut self, key: FactKey, value: FactValue) -> Self {
+        self.event.push((key, value));
+        self
+    }
+
+    /// The memory scope `kind` means for this query; `Speaker` without a speaker is `World`.
+    pub fn scope(&self, kind: MemScopeKind) -> MemScope {
+        match (kind, self.ctx.speaker) {
+            (MemScopeKind::Speaker, Some(s)) => MemScope::Speaker(s),
+            (MemScopeKind::Player, _) => MemScope::Player(self.ctx.player),
+            _ => MemScope::World,
+        }
+    }
+
+    /// The recency scope: the speaker when there is one, else the world.
+    pub fn recency_scope(&self) -> MemScope {
+        self.scope(MemScopeKind::Speaker)
+    }
+
+    /// `splitmix64(tick ^ fold(speaker) ^ fnv1a64(concept))` ("Selection" 4).
+    pub fn seed(&self) -> u64 {
+        let speaker = self.ctx.speaker.map_or(0, |s| {
+            #[expect(clippy::cast_possible_truncation, reason = "folding the halves of a u128 key")]
+            let folded = (s.0 >> 64) as u64 ^ s.0 as u64;
+            folded
+        });
+        splitmix64(self.tick.0 ^ speaker ^ self.concept.stable_hash())
+    }
+}
+
+/// `SplitMix64` finaliser (Steele, Lea, Flood 2014).
+pub fn splitmix64(x: u64) -> u64 {
+    let mut z = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+/// One winner.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pick {
+    pub rule: RuleIdx,
+    pub response: Response,
+    /// Send `RuleFired` to memory: the rule has `once`, `cooldown` or writes, or won a tie
+    /// group of more than one (recency).
+    pub fire: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Selection {
+    Picked(SmallVec<[Pick; 1]>),
+    /// Nothing passed. `near_miss`: some rule failed only on soft criteria (Info Refusal).
+    None { near_miss: bool },
+}
+
+impl Selection {
+    /// The first pick's rule, if any.
+    pub fn first(&self) -> Option<RuleIdx> {
+        match self {
+            Self::Picked(p) => p.first().map(|p| p.rule),
+            Self::None { .. } => None,
+        }
+    }
+}
+
+/// Rules of one concept sorted by rank, split by speaker id.
+#[derive(Clone, Debug, Default)]
+struct Bucket {
+    by_speaker: HashMap<RecordId, Vec<RuleIdx>>,
+    general: Vec<RuleIdx>,
+}
+
+/// Collects rules at load; [`RuleDbBuilder::build`] sorts them into buckets.
+#[derive(Debug, Default)]
+pub struct RuleDbBuilder {
+    table: FactTable,
+    rules: Vec<Rule>,
+    ids: HashMap<RecordId, usize>,
+    replaced: Vec<RecordId>,
+}
+
+impl RuleDbBuilder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The key table, to intern keys and segments before inserting compiled rules.
+    pub fn table(&mut self) -> &mut FactTable {
+        &mut self.table
+    }
+
+    /// Compiles and inserts a record (`sf.dialogue.rule`).
+    pub fn insert_def(&mut self, def: &RuleDef, resolver: &dyn FactResolver, tick_hz: f32) -> Result<(), RuleError> {
+        let rule = def.compile(&mut self.table, resolver, tick_hz)?;
+        self.insert(rule)
+    }
+
+    /// Inserts a rule (adapters insert compiled rules directly). A duplicate id replaces the
+    /// earlier rule in place (last mod wins; listed by [`RuleDbBuilder::replaced`]). Refuses a
+    /// write outside `memory.*` and keys the table does not know.
+    pub fn insert(&mut self, mut rule: Rule) -> Result<(), RuleError> {
+        for w in &rule.writes {
+            match self.table.spec(w.key) {
+                Some(s) if s.is_memory() => {}
+                Some(_) => {
+                    return Err(RuleError::WriteOutsideMemory { rule: rule.id, key: self.table.text(w.key).to_owned() });
+                }
+                None => return Err(RuleError::UnknownKey { rule: rule.id, key: w.key.0 }),
+            }
+        }
+        let mut classes = Vec::with_capacity(rule.criteria.len());
+        for c in &rule.criteria {
+            let spec = self.table.spec(c.key).ok_or(RuleError::UnknownKey { rule: rule.id.clone(), key: c.key.0 })?;
+            classes.push(rule::criterion_class(c, spec));
+        }
+        let mut paired: SmallVec<[(u8, Criterion); 6]> = classes.into_iter().zip(rule.criteria.drain(..)).collect();
+        paired.sort_by_key(|(class, _)| *class);
+        rule.criteria = paired.into_iter().map(|(_, c)| c).collect();
+        rule.specificity = rule.criteria.iter().map(|c| u32::from(c.weight)).sum();
+        if let Some(&i) = self.ids.get(&rule.id) {
+            rule.order = self.rules[i].order;
+            self.replaced.push(rule.id.clone());
+            self.rules[i] = rule;
+        } else {
+            rule.order = u32::try_from(self.rules.len()).unwrap_or(u32::MAX);
+            self.ids.insert(rule.id.clone(), self.rules.len());
+            self.rules.push(rule);
+        }
+        Ok(())
+    }
+
+    /// Ids a later insert replaced (load log).
+    pub fn replaced(&self) -> &[RecordId] {
+        &self.replaced
+    }
+
+    pub fn build(self) -> RuleDb {
+        let mut buckets: HashMap<Concept, Bucket> = HashMap::new();
+        for (i, r) in self.rules.iter().enumerate() {
+            let idx = RuleIdx(u32::try_from(i).unwrap_or(u32::MAX));
+            let bucket = buckets.entry(r.concept.clone()).or_default();
+            match speaker_id_test(r, &self.table) {
+                Some(id) => bucket.by_speaker.entry(id).or_default().push(idx),
+                None => bucket.general.push(idx),
+            }
+        }
+        let rank = |i: &RuleIdx| {
+            let r = &self.rules[i.0 as usize];
+            (std::cmp::Reverse(r.priority), std::cmp::Reverse(r.specificity), r.order)
+        };
+        for b in buckets.values_mut() {
+            b.general.sort_by_key(rank);
+            for list in b.by_speaker.values_mut() {
+                list.sort_by_key(rank);
+            }
+        }
+        RuleDb { table: self.table, rules: self.rules, buckets }
+    }
+}
+
+/// The speaker id a rule requires (a non-soft `speaker.id is X`), for the speaker sub-bucket.
+fn speaker_id_test(r: &Rule, table: &FactTable) -> Option<RecordId> {
+    r.criteria.iter().find_map(|c| match (&c.test, table.spec(c.key)) {
+        (Test::Is(id), Some(FactSpec::Speaker(p))) if !c.soft && p.head == sym::ID && p.arg.is_none() => Some(id.clone()),
+        _ => None,
+    })
+}
+
+/// The built database. Read-only during play.
+#[derive(Debug)]
+pub struct RuleDb {
+    table: FactTable,
+    rules: Vec<Rule>,
+    buckets: HashMap<Concept, Bucket>,
+}
+
+/// Per-query memo of fact reads: 16 inline slots, then a map.
+#[derive(Default)]
+struct QueryMemo {
+    inline: SmallVec<[(FactKey, FactValue); 16]>,
+    spill: HashMap<FactKey, FactValue>,
+}
+
+impl QueryMemo {
+    fn get_or(&mut self, key: FactKey, read: impl FnOnce() -> FactValue) -> FactValue {
+        if let Some((_, v)) = self.inline.iter().find(|(k, _)| *k == key) {
+            return v.clone();
+        }
+        if let Some(v) = self.spill.get(&key) {
+            return v.clone();
+        }
+        let v = read();
+        if self.inline.len() < self.inline.inline_size() {
+            self.inline.push((key, v.clone()));
+        } else {
+            self.spill.insert(key, v.clone());
+        }
+        v
+    }
+}
+
+/// How a rule fared against a query.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Eval {
+    Pass,
+    Fail,
+    /// Every non-soft criterion passed, a soft one failed.
+    NearMiss,
+}
+
+impl RuleDb {
+    pub fn table(&self) -> &FactTable {
+        &self.table
+    }
+
+    pub fn rule(&self, i: RuleIdx) -> &Rule {
+        &self.rules[i.0 as usize]
+    }
+
+    pub fn len(&self) -> usize {
+        self.rules.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+
+    /// Rules of a concept in rank order, merging the speaker's list into the general one.
+    fn walk<'a>(&'a self, query: &Query) -> impl Iterator<Item = RuleIdx> + 'a {
+        let bucket = self.buckets.get(&query.concept);
+        let general: &[RuleIdx] = bucket.map_or(&[], |b| &b.general);
+        let own: &[RuleIdx] = match (bucket, &query.ctx.speaker_base) {
+            (Some(b), Some(id)) => b.by_speaker.get(id).map_or(&[], Vec::as_slice),
+            _ => &[],
+        };
+        let (mut at_general, mut at_own) = (0, 0);
+        std::iter::from_fn(move || match (general.get(at_general), own.get(at_own)) {
+            (Some(&from_general), Some(&from_own)) if self.rank(from_general) <= self.rank(from_own) => {
+                at_general += 1;
+                Some(from_general)
+            }
+            (_, Some(&from_own)) => {
+                at_own += 1;
+                Some(from_own)
+            }
+            (Some(&from_general), None) => {
+                at_general += 1;
+                Some(from_general)
+            }
+            (None, None) => None,
+        })
+    }
+
+    /// Sort key: priority desc, specificity desc, insertion order asc.
+    fn rank(&self, i: RuleIdx) -> (std::cmp::Reverse<i32>, std::cmp::Reverse<u32>, u32) {
+        let r = self.rule(i);
+        (std::cmp::Reverse(r.priority), std::cmp::Reverse(r.specificity), r.order)
+    }
+
+    /// Selects per [`Query::mode`] ("Selection" 1-4). Pure: same query, facts and memory give the
+    /// same picks.
+    pub fn select(&self, q: &Query, facts: &dyn Facts, mem: &dyn MemoryView) -> Selection {
+        let mut memo = QueryMemo::default();
+        let mut near_miss = false;
+        match q.mode {
+            Mode::Exists => {
+                for i in self.walk(q) {
+                    match self.eval(i, q, facts, mem, &mut memo) {
+                        Eval::Pass => return Selection::Picked(SmallVec::from_elem(self.pick(i, false), 1)),
+                        Eval::NearMiss => near_miss = true,
+                        Eval::Fail => {}
+                    }
+                }
+                Selection::None { near_miss }
+            }
+            Mode::Best => {
+                let mut group: SmallVec<[RuleIdx; 4]> = SmallVec::new();
+                let mut tier = None;
+                for i in self.walk(q) {
+                    let r = self.rule(i);
+                    if tier.is_some_and(|t| t != (r.priority, r.specificity)) {
+                        break;
+                    }
+                    match self.eval(i, q, facts, mem, &mut memo) {
+                        Eval::Pass => {
+                            tier = Some((r.priority, r.specificity));
+                            group.push(i);
+                        }
+                        Eval::NearMiss => near_miss = true,
+                        Eval::Fail => {}
+                    }
+                }
+                match group.len() {
+                    0 => Selection::None { near_miss },
+                    1 => Selection::Picked(SmallVec::from_elem(self.pick(group[0], false), 1)),
+                    _ => Selection::Picked(SmallVec::from_elem(self.pick(self.tie_break(&group, q, mem), true), 1)),
+                }
+            }
+            Mode::Ranked { max } => {
+                let mut picks: SmallVec<[Pick; 1]> = SmallVec::new();
+                let mut slots: SmallVec<[RecordId; 4]> = SmallVec::new();
+                for i in self.walk(q) {
+                    if picks.len() >= usize::from(max) {
+                        break;
+                    }
+                    let r = self.rule(i);
+                    let slot = r.slot.as_ref().unwrap_or(&r.id);
+                    if slots.contains(slot) {
+                        continue;
+                    }
+                    match self.eval(i, q, facts, mem, &mut memo) {
+                        Eval::Pass => {
+                            slots.push(slot.clone());
+                            picks.push(self.pick(i, false));
+                        }
+                        Eval::NearMiss => near_miss = true,
+                        Eval::Fail => {}
+                    }
+                }
+                if picks.is_empty() { Selection::None { near_miss } } else { Selection::Picked(picks) }
+            }
+        }
+    }
+
+    fn pick(&self, i: RuleIdx, tie: bool) -> Pick {
+        let r = self.rule(i);
+        Pick { rule: i, response: r.response.clone(), fire: tie || r.writes_memory() }
+    }
+
+    /// Least recently fired first (never = oldest), then `seed % k` among the equally old, in
+    /// rank order.
+    fn tie_break(&self, group: &[RuleIdx], q: &Query, mem: &dyn MemoryView) -> RuleIdx {
+        let scope = q.recency_scope();
+        let ages: SmallVec<[Option<DialogueTick>; 4]> =
+            group.iter().map(|&i| mem.last_fired(&self.rule(i).id, scope, q.tick)).collect();
+        let oldest = ages.iter().min().copied().flatten();
+        let candidates: SmallVec<[RuleIdx; 4]> =
+            group.iter().zip(&ages).filter(|(_, a)| **a == oldest).map(|(&i, _)| i).collect();
+        #[expect(clippy::cast_possible_truncation, reason = "the remainder is below the group size")]
+        let pick = (q.seed() % candidates.len() as u64) as usize;
+        candidates[pick]
+    }
+
+    fn eval(&self, i: RuleIdx, q: &Query, facts: &dyn Facts, mem: &dyn MemoryView, memo: &mut QueryMemo) -> Eval {
+        let r = self.rule(i);
+        if r.once.is_some_and(|k| mem.once_spent(&r.id, q.scope(k))) {
+            return Eval::Fail;
+        }
+        if r.cooldown.is_some_and(|c| mem.cooling(&r.id, q.scope(c.scope), c.ticks, q.tick)) {
+            return Eval::Fail;
+        }
+        for c in &r.criteria {
+            let value = self.read(c.key, q, facts, mem, memo);
+            if !holds(c, &value) {
+                return if c.soft { Eval::NearMiss } else { Eval::Fail };
+            }
+        }
+        Eval::Pass
+    }
+
+    fn read(&self, key: FactKey, q: &Query, facts: &dyn Facts, mem: &dyn MemoryView, memo: &mut QueryMemo) -> FactValue {
+        let Some(spec) = self.table.spec(key) else { return FactValue::Missing };
+        match spec {
+            FactSpec::Event(_) => q.event.iter().find(|(k, _)| *k == key).map_or(FactValue::Missing, |(_, v)| v.clone()),
+            FactSpec::Memory { scope, name } => {
+                if *scope == MemScopeKind::Speaker && q.ctx.speaker.is_none() {
+                    return FactValue::Missing;
+                }
+                mem.fact(q.scope(*scope), *name, q.tick)
+            }
+            _ => memo.get_or(key, || facts.get(&q.ctx, key, spec)),
+        }
+    }
+}
+
+/// Whether a criterion holds for `value`.
+fn holds(c: &Criterion, value: &FactValue) -> bool {
+    let missing = || c.on_missing == MissingIs::Pass;
+    match (&c.test, value) {
+        (Test::Present, v) => *v != FactValue::Missing,
+        (Test::Absent, v) => *v == FactValue::Missing,
+        (_, FactValue::Missing) => missing(),
+        (Test::Cmp(op, b), v) => v.number().is_some_and(|a| op.holds(a, *b)),
+        (Test::Is(id), FactValue::Id(v)) => v == id,
+        (Test::IsNot(id), FactValue::Id(v)) => v != id,
+        (Test::Is(_), _) => false,
+        (Test::IsNot(_), _) => true,
+    }
+}
+
+#[cfg(test)]
+mod tests;

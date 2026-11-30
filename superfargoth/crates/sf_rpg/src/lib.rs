@@ -11,6 +11,7 @@ mod ids;
 mod item;
 mod link;
 mod quest;
+pub mod rules;
 pub mod service;
 mod state;
 
