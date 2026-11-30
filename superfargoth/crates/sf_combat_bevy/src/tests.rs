@@ -389,7 +389,7 @@ fn hit_feel_cues_route_to_the_player_camera_and_gamepad() {
     let (player, enemy, npc1, npc2) = (w.spawn_empty().id(), w.spawn_empty().id(), w.spawn_empty().id(), w.spawn_empty().id());
     let plate = TagId::of("plate");
     let shield = TagId::of("shield");
-    w.entity_mut(enemy).insert(HitMaterial { body: plate, guard: Some(shield) });
+    w.entity_mut(enemy).insert(HitMaterial { body: vec![plate], guard: Some(shield) });
     let third = w.spawn(PlayerCamera::new(player)).id();
     let mut fp = PlayerCamera::new(player);
     fp.set_view(sf_camera::ViewChoice::FirstPerson);
@@ -439,4 +439,20 @@ fn hit_feel_cues_route_to_the_player_camera_and_gamepad() {
     let log = app.world().resource::<FeelLog>();
     assert_eq!((log.cues[2].material, log.rumbles), (shield, 1));
     assert!(struck.trauma_defender > struck.trauma_attacker);
+}
+
+/// C29m: a body's materials are met per hit by the roll (exact index), flesh with none; a guarded
+/// hit meets the guard's material when set; the pick spreads over a body's parts.
+#[test]
+fn hit_material_picks_a_part_per_hit() {
+    use sf_combat::feel::FLESH;
+    let (plate, cloth, shield) = (TagId::of("plate"), TagId::of("cloth"), TagId::of("shield"));
+    let m = HitMaterial { body: vec![plate, cloth, FLESH], guard: None };
+    assert_eq!([0, 1, 2, 3, 7].map(|r| m.of(GuardResult::Unguarded, r)), [plate, cloth, FLESH, plate, cloth]);
+    assert_eq!(m.of(GuardResult::Held, 1), cloth, "no guard material: the body's");
+    let g = HitMaterial { guard: Some(shield), ..m.clone() };
+    assert_eq!((g.of(GuardResult::Held, 0), g.of(GuardResult::Broken, 0), g.of(GuardResult::Unguarded, 0)), (shield, shield, plate));
+    assert_eq!(HitMaterial::default().of(GuardResult::Unguarded, 5), FLESH);
+    let hits = (0..300).map(|t| m.of(GuardResult::Unguarded, sf_combat::roll(1, CharacterId(2), sf_action::Tick(t)))).filter(|&x| x == plate).count();
+    assert!((60..140).contains(&hits), "{hits}");
 }

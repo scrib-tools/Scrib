@@ -9,6 +9,7 @@
 //! Morrowind attack text keys (AN33, combat-clips.md "Morrowind attack clips").
 
 pub mod accent;
+pub mod feel;
 pub mod windows;
 
 use sf_action::CharacterId;

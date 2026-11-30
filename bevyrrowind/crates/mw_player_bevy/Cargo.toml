@@ -28,6 +28,8 @@ bevy_shape.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 bevy_window = { workspace = true, features = ["std"] }
+# Hit feel materials (`hit_feel.rs`, C29m): the worn outfit of an `NPC_` record (in the graph through `mw_walkers_bevy`).
+mw_actors.workspace = true
 mw_ai.workspace = true
 mw_combat.workspace = true
 mw_controls_bevy.workspace = true
@@ -46,6 +48,8 @@ sf_anim_bevy.workspace = true
 sf_anim_graph.workspace = true
 sf_camera.workspace = true
 sf_camera_bevy.workspace = true
+# Hit sounds (`hit_feel.rs`, C29m: `PlaySound`); in the graph already.
+sf_audio_bevy.workspace = true
 sf_character.workspace = true
 sf_character_bevy = { workspace = true, features = ["world"] }
 sf_combat.workspace = true

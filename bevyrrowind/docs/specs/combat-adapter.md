@@ -141,6 +141,12 @@ material). Morrowind fills the two keys it owns, `mw.combat.feel.*`:
   Hit`, `heavy_armor` -> `Heavy Armor Hit`, `armor` -> `Hand To Hand Hit`, `flesh` -> none; then `Health Damage` when the hit
   took health (OpenMW `local.lua` 100-110). VFX tag `blood` when it took health (OpenMW spawns blood at the hit point).
 
+**As built (C29m, 2026-12-01).** Material and sound only: `mw_player_bevy::hit_feel` gives each combatant whose avatar is an
+`NPC_` record a `HitMaterial` with one material per armour slot (8 slots, `EquipRules::weight_class`, `flesh` when empty),
+picked per hit by the framework hash; `HitFeelCue` -> `mw_combat::feel::hit_sounds` -> `PlaySound` on the struck body (no
+`Health Damage` on a guarded hit). Not built: the weapon class (no gameplay equipment source yet for the player or the
+dummies; the 1H sheet's default `medium` holds, row C29w parked), the shield material (no shield block before C2d), blood VFX.
+
 ## Ranged weapons (C8b data)
 
 - **Draw** (`MoveSpec.draw`, cooked by AN33 from the `shoot` keys, numbers from AN32): `min_s` = `shoot min attack` −

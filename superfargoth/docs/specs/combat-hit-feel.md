@@ -145,7 +145,9 @@ light one; does the camera shake support the hit without blurring the target.
   above, `hit_stop(row_stop, class, tier, guarded)`; every value a `combat.feel.*` `Def` (`ENABLED` too). `HitRow.stop` is
   `Option`; `HitStopDef` keeps only `ease` (the dead `hold` was removed from every sheet); `Defaults.feel` (default
   `"medium"`); `Outcome.feel`; `CombatEvent::HitLanded.feel`. A material row may not set `stop_s` (compile error).
-- `sf_combat_bevy::feel`: `HitFeelSettings`, `HitMaterial { body, guard }` (one component instead of a separate `GuardFeel`),
+- `sf_combat_bevy::feel`: `HitFeelSettings`, `HitMaterial { body: Vec, guard }` (one component instead of a separate
+  `GuardFeel`; C29m: one material per covered part, one picked per hit by `sf_combat::roll` over (tick, attacker, hit row,
+  defender)),
   `HitFeelCue`; trauma and kick go per camera through `PlayerCamera::add_trauma` / `add_kick` (not the global
   `CameraShake`, so an NPC-vs-NPC hit touches no camera); the kick only for a first-person attacker; rumble
   (`GamepadRumbleRequest::Add`) on every connected gamepad when a player camera follows either side.

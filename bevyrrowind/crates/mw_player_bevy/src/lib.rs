@@ -49,6 +49,7 @@ pub mod combat;
 pub mod dummy;
 pub mod feel;
 pub mod grip;
+pub mod hit_feel;
 pub mod hud;
 pub mod swim_keys;
 pub mod vitals;
@@ -184,6 +185,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         app.add_plugins(EnhancedInputPlugin);
     }
     let reach_m = activate_reach_m(db.as_deref());
+    hit_feel::add(app, db.clone());
     let sheet = combat::load_sheet(&clips);
     let seat_names = clips.slots.iter().map(|c| &c.slot).filter(|s| is_seat_clip(s)).cloned();
     let avatar_slots = avatar::AvatarSlots::new(player_slots().into_iter().chain(seat_names), clips.slots.iter().map(|c| (c.slot.clone(), c.clip.duration)))

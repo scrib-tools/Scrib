@@ -10,14 +10,15 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::*;
 use bevy_input::gamepad::{Gamepad, GamepadRumbleIntensity, GamepadRumbleRequest};
-use sf_action::TagId;
+use sf_action::{CharacterId, TagId};
+use sf_action_bevy::ActionTick;
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
 use sf_combat::feel::FLESH;
 use sf_combat::{GuardResult, HitFeel, Tier};
 use sf_coords::WorldPos;
 
-use crate::{CombatData, HitLanded};
+use crate::{CombatData, Combatant, HitLanded};
 
 /// The presentation half's switch (the feel gate's on/off key; tests).
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,25 +33,27 @@ impl Default for HitFeelSettings {
 }
 
 /// What a body sounds like when struck (presentation only, never saved; absent: `"flesh"`).
-/// `guard`: the raised guard item's material, used for a guarded hit when set.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+/// `body`: one material per covered part (a Morrowind actor: one per armour slot, `"flesh"` for
+/// an empty one); an unguarded hit meets one of them, picked per hit by a hash, so a half-armoured
+/// body sounds half armoured. `guard`: the raised guard item's material, used for a guarded hit
+/// when set.
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct HitMaterial {
-    pub body: TagId,
+    pub body: Vec<TagId>,
     pub guard: Option<TagId>,
 }
 
-impl Default for HitMaterial {
-    fn default() -> Self {
-        Self { body: FLESH, guard: None }
-    }
-}
-
 impl HitMaterial {
-    /// The material a hit meets.
-    pub fn of(&self, guard: GuardResult) -> TagId {
+    /// The material a hit meets, `roll` the hit's hash ([`sf_combat::roll`]); `"flesh"` when the
+    /// body lists none.
+    pub fn of(&self, guard: GuardResult, roll: u32) -> TagId {
+        let body = || {
+            let n = u32::try_from(self.body.len()).unwrap_or(u32::MAX);
+            if n == 0 { FLESH } else { self.body[(roll % n) as usize] }
+        };
         match guard {
-            GuardResult::Unguarded => self.body,
-            GuardResult::Held | GuardResult::Broken => self.guard.unwrap_or(self.body),
+            GuardResult::Unguarded => body(),
+            GuardResult::Held | GuardResult::Broken => self.guard.unwrap_or_else(body),
         }
     }
 }
@@ -74,8 +77,9 @@ pub struct HitFeelCue {
 pub(crate) fn hit_feel(
     settings: Res<HitFeelSettings>,
     data: Res<CombatData>,
+    tick: Res<ActionTick>,
     mut hits: MessageReader<HitLanded>,
-    materials: Query<&HitMaterial>,
+    (materials, fighters): (Query<&HitMaterial>, Query<&Combatant>),
     mut cameras: Query<&mut PlayerCamera>,
     gamepads: Query<Entity, With<Gamepad>>,
     mut cues: MessageWriter<HitFeelCue>,
@@ -86,7 +90,10 @@ pub(crate) fn hit_feel(
         return;
     }
     for h in hits.read() {
-        let material = materials.get(h.defender).copied().unwrap_or_default().of(h.guard);
+        // The pick hashes (tick, attacker, defender, hit row) by character id, so peers agree.
+        let id = |e: Entity| fighters.get(e).map_or(CharacterId(e.to_bits()), |c| c.fighter.id);
+        let roll = sf_combat::roll(id(h.attacker).0.rotate_left(32) ^ u64::from(h.hit), id(h.defender), tick.0);
+        let material = materials.get(h.defender).map_or(FLESH, |m| m.of(h.guard, roll));
         let feel = data.movesets.feel.feel(h.feel, h.tier, material);
         cues.write(HitFeelCue {
             attacker: h.attacker,
