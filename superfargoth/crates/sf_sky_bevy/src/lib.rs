@@ -91,7 +91,7 @@ pub use path::{GiActive, GiEnabled, GiSkipEmissive, NoRayTracing, RayTracingMesh
 pub use lamp_cache::{CarriedLight, LampCaptureWarmup, LampCapturesPending, LampFixture, SpawnShadowBias};
 pub use proxy::{LightProxy, NoLightProxy, PointLightProxy};
 pub use shadow_budget::{
-    importance as shadow_importance, pick_shadowed, BudgetedShadow, PointShadowBudget, PointShadowPlugin,
+    importance as shadow_importance, pick_shadowed, BudgetedShadow, PointShadowBudget, PointShadowBudgetStats, PointShadowPlugin,
     ShadowContrastGate, ShadowMapCached, ShadowHeldOffscreen, ShadowReach, ShadowSlot, SteadyIntensity, sky_reference_lux,
     TUNABLES as SHADOW_BUDGET_TUNABLES, BATCHED_PASS, DAY_GATE, DAY_GATE_CONTRAST, DAY_GATE_RECEIVER, FACE_CULL, LAMP_CONTACT, LAMP_COUNT, LAMP_FADE,
     LAMP_FADE_TIME, LAMP_HYSTERESIS, LAMP_MAP_SIZE,

@@ -66,7 +66,7 @@
         "shadow.sun.soft": false, "shadow.sun.soft_size_texels": 10.0, "shadow.filter": "hardware",
       },
       "medium": {
-        "shadow.lamp.count": 16, "shadow.lamp.map_size_px": 512, "shadow.lamp.contact": false, "shadow.lamp.atlas.static_size_px": 4096,
+        "shadow.lamp.count": 48, "shadow.lamp.map_size_px": 512, "shadow.lamp.contact": false, "shadow.lamp.atlas.static_size_px": 4096,
         "shadow.contact": true, "shadow.contact.steps": 8, "shadow.contact.thickness_m": 0.1, "shadow.contact.length_m": 0.3,
         "shadow.sun.cascades": 3, "shadow.sun.distance_m": 190.0, "shadow.sun.split_lambda": 0.8, "shadow.sun.overlap": 0.15,
         "shadow.sun.soft": false, "shadow.sun.soft_size_texels": 10.0, "shadow.filter": "auto",
@@ -99,7 +99,7 @@
         "shadow.lamp.atlas.static_size_px": "guess: no lamp shadows at count 0, so the smallest lamp atlas (4 MB)",
       },
       "medium": {
-        "shadow.lamp.count": "industry: a fixed shadow-map count per platform (Cyberpunk, research shadows-sota 2026-11-29 2.2); 16 lamps at screen tiers fit the 4096 atlas (HDRP and Godot default 4096 atlases)",
+        "shadow.lamp.count": "industry + owner 2026-11-30 (far census shadows appeared only up close: 16 of 26 lamps held a map): every lamp inside the fade distance holds one, the 4096 atlas fits them by shrinking all tiles together (URP/HDRP rescale; Godot's default 4096 atlas holds 88 shadows in smaller slots for farther lights, lights_and_shadows); 16 vs 48 lamps measured no ms difference (ledger shadows 2026-11-22); the atlas cap (shadow.lamp.atlas.max_lamps 48)",
         "shadow.lamp.atlas.static_size_px": "industry: HDRP and Godot default local-light atlas 4096 (Shadows-in-HDRP; Godot lights_and_shadows)",
       },
       "high": {

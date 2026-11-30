@@ -456,7 +456,7 @@ mod tests {
         type Row = (usize, usize, bool, Option<u32>, Option<L>, (usize, f32, f32, f32), Option<f32>, (F, F));
         let old: [(Quality, Row); 4] = [
             (Quality::Low, (0, 512, false, None, None, (3, 160.0, 0.82, 0.15), None, (F::Hardware2x2, F::Hardware2x2))),
-            (Quality::Medium, (16, 512, false, Some(8), Some(L::Low), (3, 190.0, 0.80, 0.15), None, (F::Gaussian, F::Temporal))),
+            (Quality::Medium, (48, 512, false, Some(8), Some(L::Low), (3, 190.0, 0.80, 0.15), None, (F::Gaussian, F::Temporal))),
             (Quality::High, (48, 512, true, Some(16), Some(L::Medium), (3, 205.0, 0.80, 0.16), Some(10.0), (F::Gaussian, F::Temporal))),
             (Quality::Ultra, (48, 1024, true, Some(16), Some(L::High), (4, 280.0, 0.85, 0.2), Some(10.0), (F::Gaussian, F::Temporal))),
         ];
@@ -668,7 +668,8 @@ mod tests {
         // 6 / 8 / 12, which the atlas ignored) and the lamp atlas is sized per level.
         let (lamps, face, lamp_atlas): (i64, i64, i64) = match quality {
             Quality::Low => (0, 512, 1024),
-            Quality::Medium => (16, 512, 4096),
+            // Owner 2026-11-30 (census far shadows): Medium holds every lamp in the fade band too.
+            Quality::Medium => (48, 512, 4096),
             Quality::High => (48, 512, 8192),
             _ => (48, 1024, 8192),
         };

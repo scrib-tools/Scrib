@@ -330,6 +330,35 @@ impl PointShadowBudget {
             (self.fade_end - distance) / (self.fade_end - self.fade_start)
         }
     }
+
+    /// Shadow strength at the budget's edge: the [`Self::distance_fade`] band moved to where
+    /// [`Self::max`] runs out, so a light gaining or losing a slot in a crowd fades in or out
+    /// with the viewer's movement instead of popping (Godot: distance fade "can reduce popping
+    /// when the light limit is exceeded", `lights_and_shadows`; UE's Max Distance Fade Range
+    /// "so it doesn't pop"; HDRP's per-light shadow Fade Distance). `cut` is the best
+    /// [`importance`] that holds no slot this frame (0: every candidate holds one, strength 1).
+    /// [`importance`] goes as `1 / d²` inside a light's range, so `sqrt(cut / score)` is the
+    /// light's distance over the distance where the budget ends: strength 1 nearer than
+    /// `fade_start / fade_end` of it, 0 at it, linear between, the same shape as the distance
+    /// fade. Continuous in the viewer's position, since `cut` and `score` both are.
+    #[must_use]
+    pub fn budget_edge_fade(&self, score: f32, cut: f32) -> f32 {
+        if cut <= 0.0 {
+            return 1.0;
+        }
+        if score <= cut {
+            return 0.0;
+        }
+        let band = if self.fade_end > self.fade_start && self.fade_end > 0.0 {
+            1.0 - self.fade_start.max(0.0) / self.fade_end
+        } else {
+            0.0
+        };
+        if band <= 0.0 {
+            return 1.0;
+        }
+        ((1.0 - (cut / score).sqrt()) / band).clamp(0.0, 1.0)
+    }
 }
 
 /// How much a point light's shadow matters to a viewer `distance` meters
@@ -472,6 +501,7 @@ fn add(app: &mut App) {
         .add_tunable(&FACE_CULL_MARGIN)
         .bind_resource(|cull: &mut bevy_pbr::PointShadowFaceCull, margin| cull.margin_deg = margin);
     app.init_resource::<PointShadowBudget>()
+        .init_resource::<PointShadowBudgetStats>()
         .add_systems(
             PostUpdate,
             (sync_map_size, budget_shadows, warn_casterless_shadows)
@@ -562,6 +592,16 @@ fn gate_reference(
 /// Initial interior fill stagger under 2D shadow atlas mode.
 const ATLAS_NEW_SLOTS_PER_FRAME: usize = 6; // tunables: const (capacity: initial interior fill stagger)
 
+/// What [`budget_shadows`] saw this frame, for the gauges: lights competing for a slot, how many
+/// the budget picked, and how many of those it faded at its edge
+/// ([`PointShadowBudget::budget_edge_fade`] below 1; 0 while every candidate has a slot).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct PointShadowBudgetStats {
+    pub candidates: u32,
+    pub picked: u32,
+    pub edge_faded: u32,
+}
+
 /// Picks the shadowed lights and advances their native shader shadow fades.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 #[expect(
@@ -576,6 +616,7 @@ pub(crate) fn budget_shadows(
     cameras: ViewerCameras,
     sky: Option<Res<CurrentSky>>,
     sky_options: Option<Res<SkyRenderOptions>>,
+    mut stats: ResMut<PointShadowBudgetStats>,
     mut lights: Query<(
         Entity,
         &mut PointLight,
@@ -657,8 +698,33 @@ pub(crate) fn budget_shadows(
             }
         }
     }
-    let ranked: Vec<(Entity, f32)> =
-        pick_shadowed(&candidates, effective_max, budget.hysteresis).into_iter().map(|i| candidate_lights[i]).collect();
+    let picked = pick_shadowed(&candidates, effective_max, budget.hysteresis);
+    // Where the budget runs out: the best score left without a slot (0 when every candidate has
+    // one). Lights near it fade by `budget_edge_fade`, so the cut never pops a shadow in or out.
+    let cut = candidates
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !picked.contains(i))
+        .map(|(_, (score, _))| *score)
+        .fold(0.0_f32, f32::max);
+    let mut edge_faded = 0_u32;
+    let ranked: Vec<(Entity, f32)> = picked
+        .iter()
+        .map(|&i| {
+            let (entity, weight) = candidate_lights[i];
+            let edge = budget.budget_edge_fade(candidates[i].0, cut);
+            edge_faded += u32::from(edge < 1.0);
+            (entity, weight * edge)
+        })
+        .collect();
+    let now = PointShadowBudgetStats {
+        candidates: u32::try_from(candidates.len()).unwrap_or(u32::MAX),
+        picked: u32::try_from(ranked.len()).unwrap_or(u32::MAX),
+        edge_faded,
+    };
+    if *stats != now {
+        *stats = now;
+    }
 
     let rank_of = |entity: Entity| ranked.iter().position(|(e, _)| *e == entity);
     let target_of = |entity: Entity, at: &GlobalTransform| match (eye, rank_of(entity)) {

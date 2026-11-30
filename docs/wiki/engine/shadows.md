@@ -67,10 +67,14 @@ Everything else is unshadowed.
   ranks the shown lights of the viewer's `RenderLayers` all around the viewer, on screen or not, by `importance`
   with hysteresis (`:242`, `pick_shadowed` `:268`), and gives at most `PointShadowBudget::max` a cube map. Turning the camera
   changes nothing; a timed fade (0.3 s) happens only when a light gains or loses its slot, else the fade follows
-  distance (`PointLightShadowFade`). Holders carry stock `NoFrustumCulling` (+ `ShadowHeldOffscreen`), so Bevy
+  distance (`PointLightShadowFade`). Budget edge (2026-11-30, owner: far census shadows appeared only up close): when more
+  lights compete than `max`, the picked ones near the cut fade by `PointShadowBudget::budget_edge_fade`, the distance band
+  moved to where the budget ends (`cut` = best score left out; strength `(1 - sqrt(cut/score)) / (1 - fade_start/fade_end)`,
+  Godot/UE/HDRP distance fade), so a slot changing hands never pops; `PointShadowBudgetStats` (candidates, picked,
+  edge_faded) feeds the v2 log line and gauges `local_shadows/candidates|edge_faded`. Holders carry stock `NoFrustumCulling` (+ `ShadowHeldOffscreen`), so Bevy
   keeps their caster lists, face views and cached cube while they are off screen; the vendored refresh rule draws
   nothing for a holder whose range sphere is in no camera frustum (`vendor/README.md` "SH-21b"). Game numbers (`sg.shadows` in `mw_mods/data/records/graphics_presets.ron`):
-  `shadow.lamp.count` Medium 16, High 48, Ultra 48, Low 0; under the atlas it is the cap, below `shadow.lamp.atlas.max_lamps`
+  `shadow.lamp.count` Medium 48 (16 before 2026-11-30), High 48, Ultra 48, Low 0; under the atlas it is the cap, below `shadow.lamp.atlas.max_lamps`
   (48; `shadow_budget.rs` `effective_max`, F4; before F4 the atlas ignored it); fade 35-45 m (`render.rs:37`).
   `drop_stale_light_views` (`:364`) frees face views of lights that lost a map (a Bevy 0.20 leak).
 - **Contrast gate (on by default (owner 2026-11-17); ROADMAP 1.23b).** `ShadowContrastGate` (`shadow_budget.rs:141`, tunables
@@ -221,8 +225,8 @@ Local shadows v2 (`shadow.lamp.v2`, off; spec `local-shadows.md`, L2 built 2026-
   are near; with all slots held, a far lamp ahead may have no shadow (SH-25).
 - Objects past the last cascade get no object shadows; terrain does (ledger 2026-10-19).
 - A moving lamp is drawn whole by Bevy until it stops; torch-bearers cost about six faces per frame.
-- Low has no lamp maps and Medium 16 (High 48) because the main pass samples every shadowed lamp per pixel; before F4
-  the atlas ignored the count and every level with lamp shadows ran 48.
+- Low has no lamp maps; Medium and High hold 48 (the atlas cap; 16 vs 48 measured no ms difference, ledger 2026-11-22),
+  the fit shrinks tiles to hold them. Past 48 candidates inside the fade band the budget's edge fade takes over.
 
 ## Specs
 

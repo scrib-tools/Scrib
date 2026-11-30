@@ -252,6 +252,49 @@ fn point_shadow_budget_shadows_the_nearest_within_range() {
     assert!(lights.iter().all(|e| !shadowed(&app, *e).0));
 }
 
+/// The budget's edge fades like the distance band (owner 2026-11-30: a far shadow must not
+/// appear only once you walk close): with `fade_m` 35-45, a light at 40 m-equivalent of the
+/// cut is at half strength, at the cut 0, at 35 m-equivalent and nearer 1; no cut, 1.
+#[test]
+fn budget_edge_fade_is_the_distance_band_at_the_cut() {
+    let budget = PointShadowBudget { fade_start: 35.0, fade_end: 45.0, ..PointShadowBudget::default() };
+    // Importance goes as 1 / d²: a light at d scores (45 / d)² times the cut at 45 m.
+    let at = |d: f32| (45.0_f32 / d).powi(2);
+    assert!((budget.budget_edge_fade(at(40.0), 1.0) - 0.5).abs() < 1e-5);
+    assert!(budget.budget_edge_fade(at(45.0), 1.0).abs() < 1e-6);
+    assert!((budget.budget_edge_fade(at(35.0), 1.0) - 1.0).abs() < 1e-5);
+    assert!((budget.budget_edge_fade(at(10.0), 1.0) - 1.0).abs() < 1e-6);
+    assert!(budget.budget_edge_fade(0.5, 1.0).abs() < 1e-6, "below the cut");
+    assert!((budget.budget_edge_fade(0.5, 0.0) - 1.0).abs() < 1e-6, "every candidate holds a slot");
+    // No band (start = end): the hard cut of before.
+    let hard = PointShadowBudget { fade_start: 45.0, fade_end: 45.0, ..budget };
+    assert!((hard.budget_edge_fade(1.01, 1.0) - 1.0).abs() < 1e-6);
+}
+
+/// In the budget's app: the last holder before the cut is faded by its margin over the cut,
+/// and room for every candidate shadows them all at full strength (no rank cut left).
+#[test]
+fn point_shadow_budget_fades_its_last_holders_at_the_cut() {
+    let budget = PointShadowBudget { max: 2, fade_time: 0.0, ..PointShadowBudget::default() };
+    let (mut app, lights) = budget_app(budget);
+    app.update();
+    app.update();
+    // Bevy's default range 20 m: importance 100 at 2 m, 16 at 5 m, 6.25 at 8 m (the cut).
+    // 5 m: 1 - sqrt(6.25 / 16) = 0.375 over the band 1 - 15 / 25 = 0.4.
+    let fades = holders(&app, &lights);
+    assert!(fades[0].0 && (fades[0].1 - 1.0).abs() < 1e-5, "{fades:?}");
+    assert!(fades[1].0 && (fades[1].1 - 0.9375).abs() < 1e-4, "{fades:?}");
+    assert!(!fades[2].0, "{fades:?}");
+    let stats = *app.world().resource::<PointShadowBudgetStats>();
+    assert_eq!((stats.candidates, stats.picked, stats.edge_faded), (3, 2, 1));
+    app.world_mut().resource_mut::<PointShadowBudget>().max = 3;
+    app.update();
+    app.update();
+    let fades = holders(&app, &lights);
+    assert!(fades[..3].iter().all(|(held, fade)| *held && (*fade - 1.0).abs() < 1e-5), "{fades:?}");
+    assert_eq!(app.world().resource::<PointShadowBudgetStats>().edge_faded, 0);
+}
+
 /// A light the viewer cannot be lit by (hidden, or on render layers its
 /// camera does not draw: another worldspace) never takes a slot, however
 /// near; a holder that becomes one fades out and frees its slot.
@@ -521,14 +564,17 @@ fn an_atlas_slot_holder_without_tiles_waits_unshadowed() {
     assert!((l.range - reach.unshadowed).abs() < 1e-4, "unshadowed reach: {}", l.range);
     assert_eq!(app.world().resource::<PointLightWrites>().1, 0, "the light is not rewritten every frame");
 
-    // Admitted and captured: the shadow fades in to its target and the reach follows.
+    // Admitted and captured: the shadow fades in to its target and the reach follows. One slot
+    // for two candidates: the target is the budget's edge fade over the 5 m lamp left out.
     for _ in 0..15 {
         app.world_mut().entity_mut(lamp).insert(ShadowMapCached { ready: true });
         app.update();
     }
     let (l, s) = (light(&app, lamp), slot(&app, lamp));
-    assert!((s.fade - 1.0).abs() < 1e-6, "{}", s.fade);
-    assert!((l.range - reach.shadowed).abs() < 1e-4, "{}", l.range);
+    let target = budget.budget_edge_fade(shadow_importance(9.0, 2.0, 1.0), shadow_importance(20.0, 5.0, 1.0));
+    assert!(target > 0.2 && target < 1.0, "{target}");
+    assert!((s.fade - target).abs() < 1e-6, "{} vs {target}", s.fade);
+    assert!((l.range - reach.range(target)).abs() < 1e-4, "{}", l.range);
     assert!(!l.shadow_maps_enabled, "its map is the atlas's, not a stock cube");
 
     // Atlas off: as before, the light fades in on the stock cube map without any marker.
@@ -540,9 +586,9 @@ fn an_atlas_slot_holder_without_tiles_waits_unshadowed() {
     }
     let (l, s) = (light(&app, lamp), slot(&app, lamp));
     assert!(app.world().get::<ShadowMapCached>(lamp).is_none());
-    assert!(s.held && (s.fade - 1.0).abs() < 1e-6, "{}", s.fade);
+    assert!(s.held && (s.fade - target).abs() < 1e-6, "{}", s.fade);
     assert!(l.shadow_maps_enabled, "the stock cube map is on");
-    assert!((l.range - reach.shadowed).abs() < 1e-4, "{}", l.range);
+    assert!((l.range - reach.range(target)).abs() < 1e-4, "{}", l.range);
 }
 
 /// `AssetEvent::Modified` count of the sky's `ScatteringMedium`.

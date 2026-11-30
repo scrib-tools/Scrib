@@ -95,6 +95,8 @@ pub struct LocalShadowsStats {
     pub casters: u32,
     /// Full caster scans since v2 went on.
     pub scans: u64,
+    /// The budget's pick this frame (candidates, picked, faded at its edge).
+    pub budget: crate::shadow_budget::PointShadowBudgetStats,
 }
 
 /// This module drives the lamp shadows: `shadow.lamp.v2` and the atlas both on.
@@ -421,6 +423,7 @@ struct Inputs<'w, 's> {
     reports: Option<ResMut<'w, LampShadowAtlasReports>>,
     face_cull: Option<Res<'w, PointShadowFaceCull>>,
     counters: Option<Res<'w, DiagCounters>>,
+    budget: Option<Res<'w, crate::shadow_budget::PointShadowBudgetStats>>,
     grids: Query<'w, 's, (Entity, &'static Grid)>,
     cameras: CameraQuery<'w, 's>,
 }
@@ -526,6 +529,7 @@ fn local_shadows(
         frame: core.stats(),
         casters: state.lights.values().map(|h| u32::try_from(h.casters.len()).unwrap_or(u32::MAX)).sum(),
         scans: state.scans,
+        budget: inputs.budget.as_deref().copied().unwrap_or_default(),
     };
     if let Some(counters) = inputs.counters.as_deref() {
         publish(counters, &gauges);
@@ -749,6 +753,8 @@ fn publish(counters: &DiagCounters, s: &LocalShadowsStats) {
         ("downsized", f.downsized),
         ("no_tile", f.no_tile),
         ("casters", s.casters),
+        ("candidates", s.budget.candidates),
+        ("edge_faded", s.budget.edge_faded),
     ] {
         counters.set_named(&format!("local_shadows/{name}"), count, f64::from(value));
     }
@@ -761,7 +767,7 @@ fn publish(counters: &DiagCounters, s: &LocalShadowsStats) {
 fn log_frame(s: &LocalShadowsStats) {
     let f = &s.frame;
     log::debug!(
-        "local shadows: lights={} ready={} draws static={} dynamic={} cost={} queued={} oldest_wait={} unconfirmed={} downsized={} no_tile={} fill static={:.0}% live={:.0}% casters={} scans={}",
+        "local shadows: lights={} ready={} draws static={} dynamic={} cost={} queued={} oldest_wait={} unconfirmed={} downsized={} no_tile={} fill static={:.0}% live={:.0}% casters={} scans={} candidates={} picked={} edge_faded={}",
         f.lights,
         f.ready_lights,
         f.static_draws,
@@ -776,5 +782,8 @@ fn log_frame(s: &LocalShadowsStats) {
         f.live_fill * 100.0,
         s.casters,
         s.scans,
+        s.budget.candidates,
+        s.budget.picked,
+        s.budget.edge_faded,
     );
 }

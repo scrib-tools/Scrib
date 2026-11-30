@@ -113,6 +113,11 @@ moved, tile, statics, dynamics, unconfirmed), queue length and oldest wait, atla
 
 The budget (`shadow_budget.rs`) stays the one ranker: it picks the lights that hold a shadow (`shadow.lamp.count`,
 holder hysteresis, contrast and day gates) and fades them. The atlas follows its order:
+- continuity (2026-11-30, owner: far shadows must not appear only up close): the presets give every lamp inside the
+  fade band a slot (Medium 48 like High; the fit below packs them), and when more compete, the budget fades the picked
+  lights near its cut by `budget_edge_fade` (the distance band moved to where the budget ends; Godot: distance fade
+  "can reduce popping when the light limit is exceeded", `lights_and_shadows`; UE Max Distance Fade Range "so it
+  doesn't pop"; HDRP per-light shadow Fade Distance), so no shadow pops in or out at a rank change;
 - wanted side per light from screen size (`pick_tile_size`, F4 tiers, hysteresis `shadow.lamp.atlas.tier_hysteresis`);
 - **fit (2026-11-30, SH-46: greedy allocation left 12 of 16 census lamps without tiles):** every frame the granted
   sides must fit each atlas times `shadow.lamp.atlas.fit_fill` (the rest is room for resizes and fragmentation).
