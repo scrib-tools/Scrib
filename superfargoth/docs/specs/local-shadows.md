@@ -55,10 +55,14 @@ A caster is **static** if it is world geometry: a GPU instance batch, `NoCpuCull
 `LampShadowMobility::Static`. Everything else is **dynamic**: characters, props, doors, anything with a transform that
 can change. There is no class by observed motion, so the host marks its world geometry (2026-11-30, BG-112):
 v1 found unmarked statics by waiting (`settle_time_s`, 1 s still, then baked); v2 doesn't wait, and an unmarked wall
-is dynamic forever (every face with a walker redraws it). Bevyrrowind marks STAT placements `Static` at spawn (the NIF
-spawner; interiors are not batched), NIF-animated nodes `Movable`, level geometry `Static` (UE actor mobility,
-HDRP static flags: content says what is fixed). A parked dynamic caster costs nothing: its hash does not change, so
-its face is not redrawn. `NotLampShadowCaster` (grass) and hidden or other-layer meshes are never casters.
+is dynamic forever (every face with a walker redraws it). Bevyrrowind marks at spawn every placement that never moves
+by itself `Static` (statics, containers, activators, lamp fixtures: the NIF spawner; interiors are not batched),
+NIF-animated nodes `Movable`, level geometry `Static` (UE actor mobility, HDRP static flags: content says what is
+fixed). Doors and actors stay dynamic. A physics item's pivot is `Static` while its body sleeps and `Movable` while it
+is awake or carried, from the physics' own Woke/Slept events (UE virtual shadow maps: a resting primitive keeps its
+cached pages); a mark changed after spawn re-classes the meshes under it. A parked dynamic caster draws once, but it
+holds a Live Atlas tile on every face it is in: SH-46 (2026-11-30) failed when the Census office's 124 placed items
+were dynamic (live atlas full, 18 faces with no tile, lamps dark). `NotLampShadowCaster` (grass) and hidden or other-layer meshes are never casters.
 
 A light is **moving** if the game marks it (`CarriedLight`) or its position changed since last frame (1 mm, floating
 origin removed). Nothing guesses at rest: the frame a light holds still, it is still.

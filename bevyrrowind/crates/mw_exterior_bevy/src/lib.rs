@@ -19,6 +19,7 @@ pub mod level;
 mod loading_screen;
 pub mod nav_links;
 mod origin_rebase;
+mod item_lamp_mobility;
 pub mod quality_presets;
 pub mod restream;
 pub mod rock_materials;

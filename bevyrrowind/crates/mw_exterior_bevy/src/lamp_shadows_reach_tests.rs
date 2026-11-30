@@ -1,8 +1,11 @@
 //! SH-46 reachability over the real install: the Census and Excise Office (scene `census-lamps-v2`)
 //! has lamps for the shadow budget (`LIGH` placements, each spawned with `BudgetedShadow` by
-//! `mw_assets::lights::spawn_light`) and world geometry for their static layer: its `STAT`
-//! placements carry a model and get `LampShadowMobility::Static` from the predicate `NifSpawner`
-//! applies at spawn (`exterior::lamp_shadow_mobility`, local-shadows §3.1).
+//! `mw_assets::lights::spawn_light`) and world geometry for their static layer: statics,
+//! containers, activators and lamp fixtures carry a model and get `LampShadowMobility::Static`
+//! from the predicate `NifSpawner` applies at spawn (`exterior::lamp_shadow_mobility`,
+//! local-shadows §3.1); its items take theirs from their physics pivot (`item_lamp_mobility`).
+//! The scene runs the streamed game path (no `--single-cell`: that opens the old viewer,
+//! `mw_viewers_bevy::view`, which marks nothing; SH-46 FAIL 2026-11-30).
 //! Ignored: needs a Morrowind install (skips with a line when it is missing).
 
 use std::collections::BTreeMap;
@@ -27,21 +30,28 @@ fn census_office_has_lamps_and_static_casters() {
     let cell = mw_world::find_cell(db, CELL).expect("census cell");
 
     let mut classes: BTreeMap<String, u32> = BTreeMap::new();
-    let (mut lamps, mut statics) = (0, 0);
+    let (mut lamps, mut statics, mut items) = (0u32, 0u32, 0u32);
     for (&(_, index), reference) in &cell.references {
         let Some(p) = mw_world::source::placement(db, "Morrowind.esm", index, reference) else { continue };
         *classes.entry(format!("{:?}", p.class)).or_default() += 1;
-        let mark = lamp_shadow_mobility(p.class);
+        // Physics items (the game runs with physics) take their mark from their pivot.
+        let item = p.class == PlacementClass::Dynamic;
+        let mark = lamp_shadow_mobility(p.class, item);
+        lamps += u32::from(p.class == PlacementClass::Light);
         match p.class {
-            PlacementClass::Light => lamps += 1,
-            PlacementClass::Static if p.model.is_some() => {
-                assert_eq!(mark, Some(LampShadowMobility::Static), "{}", reference.id);
+            PlacementClass::Door | PlacementClass::Actor | PlacementClass::Marker | PlacementClass::Dynamic => {
+                assert_eq!(mark, None, "{} ({:?}) is left to its mover", reference.id, p.class);
+                items += u32::from(item);
+            }
+            _ if p.model.is_some() => {
+                assert_eq!(mark, Some(LampShadowMobility::Static), "{} ({:?})", reference.id, p.class);
                 statics += 1;
             }
-            _ => assert_eq!(mark, None, "{} ({:?}) is left to the caster scan", reference.id, p.class),
+            _ => {}
         }
     }
-    eprintln!("{CELL}: {lamps} lamps, {statics} static casters, classes {classes:?}");
+    eprintln!("{CELL}: {lamps} lamps, {statics} static casters, {items} items, classes {classes:?}");
+    assert!(items > 0, "no item in {CELL}");
     assert!(lamps > 0, "no lamp in {CELL}");
     assert!(statics >= 10, "too few static casters in {CELL}: {statics}");
 }

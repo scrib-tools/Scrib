@@ -1102,8 +1102,7 @@
             name: "census-lamps-v2",
             cell: "Seyda Neen, Census and Excise Office",
             camera: "1.0,4.2,5.0,1.0,3.6,-6.0",
-            // Same viewer as `census` (interiors otherwise open streamed, with the player).
-            flags: ["--single-cell"],
+            // The game's streamed interior (`--single-cell` is the old viewer: it marks no world statics).
             description: "Census Office lamp shadows in context (local-shadows v2): 27 lamps over 93 world statics, the room's items and containers as dynamic casters; Tab switches new (A) and old (B) lamp shadows live",
             look_for: "A: lamp shadows of walls, furniture and items there from the start; flying around (free camera) nothing flickers, pops in late or goes missing; A at least as complete as B",
             checks: ["SH-46"],

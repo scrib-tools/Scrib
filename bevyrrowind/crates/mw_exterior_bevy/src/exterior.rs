@@ -512,6 +512,7 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     // Terrain stays in the precipitation occlusion map: hills shelter their lee from a storm (WE-5).
     app.add_observer(no_precip_occlusion_proxy);
     app.add_observer(animated_nodes_move);
+    crate::item_lamp_mobility::plugin(&mut app);
     if off_parts.has(Part::PrecipOcc) {
         app.insert_resource(sf_weather_bevy::sf_precip_bevy::PrecipOcclusionConfig(false));
     }
@@ -888,11 +889,14 @@ impl NifSpawner {
     }
 }
 
-/// The lamp shadows' mark a placement's root gets at spawn (local-shadows §3.1): a `STAT` is world
-/// geometry (static layer); every other class is left to the caster scan (drawn as dynamic, once
-/// while it stays put).
-pub(crate) fn lamp_shadow_mobility(class: PlacementClass) -> Option<sf_sky_bevy::lamp_cache::LampShadowMobility> {
-    (class == PlacementClass::Static).then_some(sf_sky_bevy::lamp_cache::LampShadowMobility::Static)
+/// The lamp shadows' mark a placement's root gets at spawn (local-shadows §3.1): what is placed and
+/// never moves by itself is world geometry, the static layer (statics, containers, activators, lamp
+/// fixtures; their NIF-animated nodes are marked movable, the nearest mark wins). Left unmarked:
+/// doors (they swing), actors (characters mark themselves), markers, and physics items, whose
+/// pivot carries the mark and follows the body's sleep (`item_lamp_mobility`).
+pub(crate) fn lamp_shadow_mobility(class: PlacementClass, item: bool) -> Option<sf_sky_bevy::lamp_cache::LampShadowMobility> {
+    let moves = item || matches!(class, PlacementClass::Door | PlacementClass::Actor | PlacementClass::Marker);
+    (!moves).then_some(sf_sky_bevy::lamp_cache::LampShadowMobility::Static)
 }
 
 impl PlacementSpawner for NifSpawner {
@@ -903,10 +907,10 @@ impl PlacementSpawner for NifSpawner {
         }
         let Some(model) = &p.model else { return 0 };
         let root = Self::spawn_nif(world, cx, model.as_str());
-        // A static placement is world geometry: the lamp shadows' static layer at once
-        // (local-shadows §3.1; UE actor mobility, HDRP static flags). Its animated nodes
-        // (`NodeAnimation`) are marked movable below, the nearest mark wins.
-        if let Some(mark) = lamp_shadow_mobility(p.class) {
+        // World geometry: the lamp shadows' static layer at once (local-shadows §3.1; UE actor
+        // mobility, HDRP static flags). An item spawns under its physics pivot (`PhysicsHook`).
+        let item = world.get::<sf_physics_bevy::ItemPivot>(cx.parent).is_some();
+        if let Some(mark) = lamp_shadow_mobility(p.class, item) {
             world.entity_mut(root).insert(mark);
         }
         let lights = if p.class == PlacementClass::Light { self.spawn_light(world, cx, placement, Some(root)) } else { 0 };

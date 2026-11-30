@@ -437,13 +437,16 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 ### SH-46: Rebuilt lamp shadows in the Census Office (local-shadows v2 in context, built 2026-11-30, off by default)
 - Built: v2 (SH-44, SH-45 passed in the lab) in a real interior: 27 lamps, 93 world statics (`STAT`, static layer),
   124 items and 12 containers left to the caster scan (dynamic, drawn once while they stay put).
-- Run: `bash bevyrrowind/tools/owner_launch.sh scene census-lamps-v2` (`--single-cell`, census camera). Starts on A
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene census-lamps-v2` (streamed interior, census camera). Starts on A
   (new). Tab: new / old lamp shadows. Free camera (F11) to move around.
 - Reachable: `mw_exterior_bevy` test `census_office_has_lamps_and_static_casters` (ignored, real install). Log: the
   `local_shadows/*` gauges show static fill > 0.
 - Questions: (1) A: are the lamp shadows (walls, furniture, items) there from the start? (2) A: moving around the room,
   does nothing flicker, pop in late or go missing? (3) Is A at least as complete as B (Tab)?
-- Status: awaiting owner.
+- Status: **owner FAIL 2026-11-30** (09:47 exe, `--single-cell`): (1) no shadows, (2) no flicker but no shadows,
+  (3) no, B has them. Cause: the old viewer marks no statics, and placed items were dynamic (ledger 2026-11-30). Fixed
+  (streamed path, items static at rest); re-run awaiting owner. Owner also asks (2026-11-30): far shadows (~20 m) must
+  not appear only when close, near ones (tens of cm) must not vanish; no sudden appearance, ideally no visible fades.
 
 ### SH-45: Rebuilt lamp shadows with world statics and a mover (local-shadows v2, BG-112, built 2026-11-30)
 - Built: the lantern corner's boxes are now world statics (the lamp's saved static layer; before, every lab box was

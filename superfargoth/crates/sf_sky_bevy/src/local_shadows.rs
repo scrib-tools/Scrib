@@ -402,6 +402,9 @@ struct Changes<'w, 's> {
     recast: RemovedComponents<'w, 's, NotShadowCaster>,
     shadowless: Query<'w, 's, Entity, TurnedShadowless>,
     boxes: MessageReader<'w, 's, StaticCastersChanged>,
+    /// A mark changed after spawn (an item woke or slept): its meshes are re-classed.
+    marks: Query<'w, 's, (Entity, Ref<'static, LampShadowMobility>)>,
+    children: Query<'w, 's, &'static Children>,
 }
 
 /// Render-world feedback and the frame's inputs from the rest of the app.
@@ -559,10 +562,13 @@ fn write_plans(
 fn update_casters(lights: &mut EntityHashMap<Light>, scene: &Scene, changes: &mut Changes) -> u64 {
     let removed: EntityHashSet = changes.removed.read().chain(changes.removed_batches.read()).chain(changes.shadowless.iter()).collect();
     let boxes: Vec<Aabb> = changes.boxes.read().map(|c| Aabb::from_min_max(c.min, c.max)).collect();
+    let remarked = changes.marks.iter().filter(|(_, m)| m.is_changed() && !m.is_added()).map(|(e, _)| e);
+    let remarked: Vec<Entity> = remarked.flat_map(|e| std::iter::once(e).chain(changes.children.iter_descendants(e))).collect();
     let touched: Vec<(Entity, Option<(Vec3A, f32)>)> = changes
         .changed
         .iter()
         .chain(changes.recast.read())
+        .chain(remarked.into_iter().filter(|e| scene.meshes.contains(*e)))
         .map(|e| (e, scene.meshes.get(e).ok().map(|(_, (t, a, _, _, (u, ..), ..))| bounds(t, a, u))))
         .collect();
 
