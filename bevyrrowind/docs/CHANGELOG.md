@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-11-30 (texstream, S4a-c): texture streaming ported from ByroRedux: large textures can load only their small mip levels and stream the sharp ones in by distance from what is on screen (statics through the baked per-cell demand), under a budget from GPU memory, copying the levels both versions share on the GPU; door fades wait for it. Built and tested headless, off by default (`texture.stream.enabled`) until the owner sees the lab scene (S4d next).
 - 2026-11-30 (local-shadows, BG-112): walls, buildings and other fixed world objects are marked as such when they spawn, so the rebuilt lamp shadows keep their shadow once (interiors included) and redraw only what moves; the shadow lab's lantern corner gains a sliding post.
 - 2026-11-30 (local-shadows, SH-44 second fix): lamp shadows drawn while the game was still compiling its GPU mesh-preparation shaders at load came out empty but counted as done; both lamp shadow systems now wait for them and redraw.
 - 2026-11-30 (local-shadows, SH-44 fix): lamp shadows no longer go missing at start-up: a shadow face drawn while its casters' meshes were still uploading counted as complete and was never redrawn (both lamp shadow systems); such casters now wait and the face redraws until it is whole. The shadow lab's `B` carries the lantern again (it was carrying the candle). dd3a98d7.

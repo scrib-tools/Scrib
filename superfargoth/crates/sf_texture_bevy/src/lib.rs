@@ -329,4 +329,6 @@ mod rebind_tests;
 
 pub mod stream;
 pub mod stream_gpu;
+/// The Bevy-free core (its `stream` tunables and rules), for apps that bind them.
+pub use sf_texture;
 pub use stream::{StreamCatalog, TextureStreamPlugin, TextureStreamSettings, TextureStreamSystems, TextureStreamer};

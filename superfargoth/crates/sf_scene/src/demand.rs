@@ -28,6 +28,8 @@ use crate::table::Sphere;
 
 /// The bake step that writes [`CellDemand`] (subject: the cell, as `scene.cells`).
 pub const DEMAND_STEP: &str = "texture.demand";
+/// File extension of the product on the `baked://` source (`sf_scene_bevy::texture_demand`).
+pub const DEMAND_EXT: &str = "sftd";
 /// Magic of the product.
 pub const DEMAND_MAGIC: [u8; 4] = *b"SFTD";
 /// Format version of the product.

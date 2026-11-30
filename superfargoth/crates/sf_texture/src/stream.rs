@@ -44,7 +44,19 @@ pub use residency::{LevelCopy, Residency, ResidencyChange, WantedCase, WantedMip
 pub use settle::{SettleClock, SettleReading, StreamLine, StreamPose, bench_line};
 pub use wanted::{WantedDraw, bounding_sphere, merge_wanted, px_per_unit_at_unit_depth, uv_texel_density, wanted_level};
 
-use sf_tunables::{Def, Group, Lifetime, Net, Scope, Source, Unit, def};
+use sf_tunables::{AnyDef, Def, Group, Lifetime, Net, Scope, Source, Unit, def};
+
+/// The streamer in this run: floor loads and promotions by distance (`sf_texture_bevy`
+/// `TextureStreamPlugin`). Off: every texture loads whole under `texture.max_size_px`. Read at
+/// start (the loader is built with the floor). Off by default until the owner has seen the lab
+/// (`texture-stream-lab`): the GPU level copy has not run on a GPU yet (CONTRIBUTING "Verdicts").
+pub const ENABLED: Def<bool> = def!(bool "texture.stream.enabled" = false)
+    .help("Texture mip streaming: textures load down to the floor and finer levels stream in by distance; read at start")
+    .source(Source::Guess)
+    .group(Group::Textures)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Restart);
 
 /// `ByroRedux` `FLOOR_EDGE_PX`.
 pub const FLOOR_PX: Def<u32> = def!(count "texture.stream.floor_px" = 256)
@@ -149,6 +161,21 @@ pub const DEVICE_MIB: Def<u32> = def!(count "texture.stream.device_mib" = 8192)
     .scope(Scope::Dev)
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
+
+/// Every `texture.stream.*` tunable.
+pub const TUNABLES: &[&dyn AnyDef] = &[
+    &ENABLED,
+    &FLOOR_PX,
+    &DEMOTE_AFTER_FRAMES,
+    &READ_FAILURE_RETRY_FRAMES,
+    &UPLOAD_MIB_PER_FRAME,
+    &CHANGES_PER_FRAME,
+    &READS_IN_FLIGHT,
+    &BUDGET_FRACTION_PERMILLE,
+    &MIN_BUDGET_MIB,
+    &BUDGET_MIB,
+    &DEVICE_MIB,
+];
 
 /// The default policy from the tunables' defaults.
 pub fn default_policy() -> StreamPolicy {

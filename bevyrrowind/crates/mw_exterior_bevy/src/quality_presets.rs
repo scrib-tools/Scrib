@@ -36,6 +36,7 @@ use sf_tunables_bevy::overrides::{OverrideSet, apply_overrides};
 use sf_tunables_bevy::sf_tunables::presets::{self as tp, MergedPresets, MergedValue, PresetBook, PresetRecord};
 use sf_tunables_bevy::sf_tunables::Def;
 use sf_tunables_bevy::{Presets, SetBy, Tunables, TunablesAppExt, Value};
+use sf_texture_bevy::sf_texture::stream as texture_stream;
 
 pub use mw_environment_bevy::quality_tunables::{BIND_GROUP_WALK_ONCE, CLOUD_MAP_PER_SAMPLE, DEPTH_ONLY_SKIP_MATERIAL, GI_PROBES, PUDDLES, SHELTER, TEXTURE_MAX_SIZE};
 pub use mw_game_core::exterior::Quality;
@@ -60,7 +61,10 @@ pub fn register(app: &mut App) {
         // shadow plugin (the same def: one tunable).
         &sf_sky_bevy::sf_sky::shadow_atlas::STATIC_SIZE_PX,
     ])
-    .register_tunables(mw_environment_bevy::quality_tunables::TUNABLES);
+    .register_tunables(mw_environment_bevy::quality_tunables::TUNABLES)
+    // Texture streaming (textures.md §6, S4c): `texture.stream.enabled` and the floor are read at
+    // start ([`start_values`]), the rest live ([`bind_live`]).
+    .register_tunables(texture_stream::TUNABLES);
     if !app.is_plugin_added::<sf_tunables_bevy::PresetsPlugin>() {
         app.add_plugins(sf_tunables_bevy::PresetsPlugin);
     }
@@ -176,6 +180,8 @@ pub struct StartValues {
     pub far_handoff_scale: f32,
     /// `render.gi.probes`.
     pub gi: bool,
+    /// `texture.stream.floor_px` when `texture.stream.enabled` (`None`: no streaming).
+    pub texture_stream_floor: Option<u32>,
 }
 
 /// The `Restart` tunables' effective values, after the run's `--set` / `--tunables` overrides for
@@ -185,7 +191,15 @@ pub struct StartValues {
 pub fn start_values(tunables: &mut Tunables, book: &PresetBook, overrides: &[OverrideSet]) -> StartValues {
     // `render.depth_only.skip_material` too (vendored `superfargoth patch (own: depth-only no material)`):
     // `add_gates` reads it while the app is built.
-    let restart = [TEXTURE_MAX_SIZE.name(), sf_lod_bevy::FAR_HANDOFF_SCALE.name(), GI_PROBES.name(), DEPTH_ONLY_SKIP_MATERIAL.name(), BIND_GROUP_WALK_ONCE.name()];
+    let restart = [
+        TEXTURE_MAX_SIZE.name(),
+        sf_lod_bevy::FAR_HANDOFF_SCALE.name(),
+        GI_PROBES.name(),
+        DEPTH_ONLY_SKIP_MATERIAL.name(),
+        BIND_GROUP_WALK_ONCE.name(),
+        texture_stream::ENABLED.name(),
+        texture_stream::FLOOR_PX.name(),
+    ];
     let early = |name: &str| restart.contains(&name) || book.driver(name).is_some();
     for set in overrides {
         let sets: Vec<_> = set.overrides.iter().filter(|o| early(&o.name)).cloned().collect();
@@ -201,6 +215,9 @@ pub fn start_values(tunables: &mut Tunables, book: &PresetBook, overrides: &[Ove
         texture_cap: (cap > 0).then_some(cap),
         far_handoff_scale: tunables.read(tunables.id_of(&sf_lod_bevy::FAR_HANDOFF_SCALE).expect("registered")),
         gi: tunables.read(tunables.id_of(&GI_PROBES).expect("registered")),
+        texture_stream_floor: tunables
+            .read::<bool>(tunables.id_of(&texture_stream::ENABLED).expect("registered"))
+            .then(|| tunables.read(tunables.id_of(&texture_stream::FLOOR_PX).expect("registered"))),
     }
 }
 
@@ -244,6 +261,23 @@ pub fn bind_live(app: &mut App) {
         let _radius = app.add_tunable(&t::PRESS_RADIUS_M).bind_resource(|s: &mut P, v| s.radius_m = v);
         let _height = app.add_tunable(&t::PRESS_HEIGHT_M).bind_resource(|s: &mut P, v| s.height_m = v);
         let _spread = app.add_tunable(&t::PRESS_SPREAD_M).bind_resource(|s: &mut P, v| s.spread_m = v);
+    }
+    // Texture streaming (S4c): the live `texture.stream.*` knobs; idle without the streamer.
+    {
+        use sf_texture_bevy::TextureStreamSettings as S;
+        use texture_stream as t;
+        let _upload = app.add_tunable(&t::UPLOAD_MIB_PER_FRAME).bind_resource(|s: &mut S, v| s.upload_bytes_per_frame = u64::from(v) << 20);
+        let _changes = app.add_tunable(&t::CHANGES_PER_FRAME).bind_resource(|s: &mut S, v| s.changes_per_frame = v as usize);
+        let _reads = app.add_tunable(&t::READS_IN_FLIGHT).bind_resource(|s: &mut S, v| s.reads_in_flight = v as usize);
+        let _budget = app.add_tunable(&t::BUDGET_MIB).bind_resource(|s: &mut S, v| s.budget_override_bytes = u64::from(v) << 20);
+        let _device = app.add_tunable(&t::DEVICE_MIB).bind_resource(|s: &mut S, v| s.device_bytes = u64::from(v) << 20);
+        let _fraction =
+            app.add_tunable(&t::BUDGET_FRACTION_PERMILLE).bind_resource(|s: &mut S, v| s.budget_policy.fraction_permille = u64::from(v));
+        let _min = app.add_tunable(&t::MIN_BUDGET_MIB).bind_resource(|s: &mut S, v| s.budget_policy.min_bytes = u64::from(v) << 20);
+        let _demote =
+            app.add_tunable(&t::DEMOTE_AFTER_FRAMES).bind_resource(|s: &mut S, v| s.policy.demote_after_frames = u64::from(v));
+        let _retry =
+            app.add_tunable(&t::READ_FAILURE_RETRY_FRAMES).bind_resource(|s: &mut S, v| s.policy.read_failure_retry_frames = u64::from(v));
     }
     app.add_feature_switch(&mw_environment_bevy::quality_tunables::PUDDLES_SWITCH)
         .add_feature_switch(&mw_environment_bevy::quality_tunables::SHELTER_SWITCH);
@@ -519,7 +553,7 @@ mod tests {
             assert_eq!(level_parallax(quality), old_parallax, "{quality:?} level parallax");
             let book = app.world().resource::<Presets>().0.clone();
             let start = start_values(&mut app.world_mut().resource_mut::<Tunables>(), &book, &[]);
-            assert_eq!(start, StartValues { texture_cap: cap, far_handoff_scale: bias, gi }, "{quality:?} start values");
+            assert_eq!(start, StartValues { texture_cap: cap, far_handoff_scale: bias, gi, texture_stream_floor: None }, "{quality:?} start values");
         }
     }
 
@@ -596,7 +630,7 @@ mod tests {
             overrides: vec![sf_tunables_bevy::overrides::Override { name: "far.handoff_scale".into(), value: "1.5".into() }],
         }];
         let start = start_values(&mut t, &book, &sets);
-        assert_eq!(start, StartValues { texture_cap: Some(1024), far_handoff_scale: 1.5, gi: false });
+        assert_eq!(start, StartValues { texture_cap: Some(1024), far_handoff_scale: 1.5, gi: false, texture_stream_floor: None });
         let _ = apply(&mut t, None, Quality::Ultra, &Off::default(), Some(0));
         assert_eq!(start_values(&mut t, &book, &[]).texture_cap, None, "--texture-cap 0: none");
     }
@@ -863,7 +897,7 @@ mod tests {
             overrides: vec![sf_tunables_bevy::overrides::Override { name: "sf.graphics_preset".into(), value: "ultra".into() }],
         }];
         let start = start_values(&mut app.world_mut().resource_mut::<Tunables>(), &book, &sets);
-        assert_eq!(start, StartValues { texture_cap: None, far_handoff_scale: 1.0, gi: true });
+        assert_eq!(start, StartValues { texture_cap: None, far_handoff_scale: 1.0, gi: true, texture_stream_floor: None });
     }
 
     /// FS-2b: the live bindings register the puddles, shelter and bloom switches; one follows a

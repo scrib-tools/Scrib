@@ -181,6 +181,8 @@ pub struct TextureStreamer {
     budget_due_s: f64,
     whole_bytes: HashMap<AssetId<Image>, u64>,
     whole_dirty: bool,
+    /// Bumped whenever an image starts or stops streaming ([`Self::generation`]).
+    generation: u64,
 }
 
 impl Default for TextureStreamer {
@@ -200,6 +202,7 @@ impl Default for TextureStreamer {
             budget_due_s: 0.0, // tunables: const (state, not a value)
             whole_bytes: HashMap::new(),
             whole_dirty: false,
+            generation: 0,
         }
     }
 }
@@ -226,6 +229,17 @@ impl TextureStreamer {
     /// The first resident level of a streamed image.
     pub fn resident_level(&self, image: AssetId<Image>) -> Option<u32> {
         self.handle(image).and_then(|h| self.registry.residency(h)).map(|r| r.first_resident)
+    }
+
+    /// Changes whenever an image starts or stops streaming: a draw path that keys its wants by
+    /// path rebuilds its map from [`Self::streamed`] only then.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Every streamed image and the asset path it loaded from.
+    pub fn streamed(&self) -> impl Iterator<Item = (AssetId<Image>, &AssetPath<'static>)> {
+        self.images.iter().flatten().map(|image| (image.id, &image.path))
     }
 
     /// Reads running on the IO pool.
@@ -318,6 +332,7 @@ pub fn track_images(
                             s.images.resize_with(slot + 1, || None);
                         }
                         s.images[slot] = Some(StreamedImage { id, path, file });
+                        s.generation += 1;
                     }
                     _ => {
                         if let Some(image) = images.get(id) {
@@ -334,6 +349,7 @@ pub fn track_images(
                     if let Some(slot) = s.images.get_mut(handle as usize) {
                         *slot = None;
                     }
+                    s.generation += 1;
                 }
                 s.whole_dirty |= s.whole_bytes.remove(&id).is_some();
             }
