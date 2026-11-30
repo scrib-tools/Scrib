@@ -434,6 +434,34 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   (4) A: does the street light's lantern or the candle throw no stripes of its own model?
 - Status: **owner FAIL 2026-11-29 (all sg.* forced High, exe acda27be): "wildly different shadows between A and B"; close to the candle the shadows disappear in A and B.** Owner screenshots ShareX/Screenshots/2026-11/texel/ (4, 21:29): in A the table and the figure cast one shadow each; in B the same objects also cast a second, larger shadow to the lower right (stair-stepped edges) and the lattice wall has a shadow at its base, both missing in A: A appears to lose a whole lamp's shadows (suspect: the texel-scaled bias grows past the casters on a coarse tile, or the own-fixture exclusion drops casters). Diagnose before any default.
 
+### SH-49: Rebuilt lamp shadows on a Balmora street at night (local-shadows v2 before default, built 2026-11-30)
+- Built: no new code; v2 (SH-44..46 passed in the lab and the Census Office) on a real street, before it becomes the
+  default. Perf already measured (ledger perf.md 2026-11-30: v2 +0.40 ms median on this street).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene lamps-v2-street` (Balmora, 22:00, clear; starts on A). Tab: new / old
+  lamp shadows. Free camera (F11) to walk the street and turn.
+- Reachable: `mw_exterior_bevy` `v2_real_world_scenes_have_lamps_npcs_and_statics_near_their_cameras` (ignored, install): 5 lamps within 30 m, 5 NPCs carrying a torch, 98 statics. Log: `local shadows v2: on`.
+- Questions: (1) A: are the lamp shadows of walls, railings and crates there from the start? (2) A: do walkers' shadows
+  (from lamps and their own torches) move smoothly, with no steps or flicker? (3) A: walking and turning, does nothing
+  pop in late or go missing? (4) Is A at least as complete as B?
+- Status: awaiting owner.
+
+### SH-50: Rebuilt lamp shadows in a tavern (local-shadows v2 before default, built 2026-11-30)
+- Built: as SH-49, in the Eight Plates (Balmora): candles and lamps over tables, patrons walking between them.
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene lamps-v2-tavern` (starts on A). Tab: new / old. Free camera (F11).
+- Reachable: `mw_exterior_bevy` `v2_real_world_scenes_have_lamps_npcs_and_statics_near_their_cameras` (ignored, install): 11 lamps within 20 m, 5 NPCs, 63 statics.
+- Questions: (1) A: are the shadows of tables, chairs and things on them there from the start? (2) A: do the walking
+  patrons' shadows move smoothly with them? (3) A: does nothing pop in, flicker or go missing as you move? (4) Is A at
+  least as complete as B?
+- Status: awaiting owner.
+
+### SH-51: Rebuilt lamp shadows in a cave (local-shadows v2 before default, built 2026-11-30)
+- Built: as SH-49, in Addamasartus: rock walls and a wooden lantern post lit only by torches and lanterns.
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene lamps-v2-cave` (starts on A). Tab: new / old. Free camera (F11).
+- Reachable: `mw_exterior_bevy` `v2_real_world_scenes_have_lamps_npcs_and_statics_near_their_cameras` (ignored, install): 6 lamps within 20 m, 6 NPCs, 87 statics.
+- Questions: (1) A: are the post's and the rocks' shadows there from the start? (2) A: is the rock free of speckles or
+  stripes? (3) A: moving down the tunnel, does nothing pop in, flicker or go missing? (4) Is A at least as complete as B?
+- Status: awaiting owner.
+
 ### SH-48: BG-79 re-check, close lamp shadows and the street lantern (built 2026-11-30, off by default)
 - Built: no code change; the contact corner re-laid so each question has one cause (bottle's top 14 cm from the flame,
   street light 3 m east). SH-43/SH-47's "A misses shadows B has" was B's street lantern hiding its own light (its light
