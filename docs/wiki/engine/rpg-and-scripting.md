@@ -25,7 +25,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   (last `dialogue.resume.history_lines` lines for `dialogue.resume.window_s`; the greeting then gets `event.resumed`)
   and returns `Interrupted` plus a `talk.interrupted` cue (`event.reason`; none for `Left` or a self-started fight,
   whose last line finishes as a bark). `Conversations::blocks_save` is the save gate. No game trigger calls it yet
-  (DQ-31c); the walk-away close (BG-49) still settles as Back.
+  (DQ-31c); the walk-away close (BG-49) still settles as Back. Timed choices (DQ-31b): `offer_choices_timed` with a
+  `Deadline`; the host's `DialogueSession::expire(now)` picks the default on `at_tick` (no content uses it yet).
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list; screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus).
 - **Stats** (`sf_stats`): `StatTable` (content defines stats), `Sheet`, `StatOp` run by pure `apply`/`tick`

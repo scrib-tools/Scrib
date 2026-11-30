@@ -18,7 +18,7 @@ pub mod service;
 mod state;
 
 pub use dialogue::{
-    Choice, ConversationCtx, Conversations, DialogueDb, DialogueError, DialogueOutput, DialogueRules,
+    Choice, ConversationCtx, Conversations, Deadline, DialogueDb, DialogueError, DialogueOutput, DialogueRules,
     DialogueSession, LEAVE_RANGE_M, SessionState, ShownLine, TopicEntry, TopicKind,
 };
 pub use equip::{EquipChange, EquipPlacement, EquipRules, Loadout, MAX_SLOTS, SlotId, SlotTable, SlotTableError};
@@ -38,3 +38,5 @@ mod tests;
 mod tests_service;
 #[cfg(test)]
 mod tests_interrupt;
+#[cfg(test)]
+mod tests_deadline;

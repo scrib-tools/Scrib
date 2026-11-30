@@ -223,6 +223,11 @@ pub struct ResumeRecord { pub speaker: ActorKey, pub player: PlayerId, pub topic
   `ResumeRecords` (resource, per speaker + player; `get`/`take`/`prune`), `event.resumed` pre-interned (FactKey 8).
   `Conversations::blocks_save` = the save gate; tunables `dialogue.interrupt.combat_radius_m`, `dialogue.resume.*`.
   Tests `sf_rpg/src/tests_interrupt.rs` (exact).
+- **DQ-31b as built (2026-12-01):** `Deadline { at_tick: DialogueTick, default }` sits on the session beside
+  `SessionState::Choosing(Vec<Choice>)` (unchanged, so UI and Morrowind matches stay as they are): `offer_choices_timed`
+  (default must be offered), `deadline()`, `Deadline::remaining`/`due`, and the host's per-tick `expire(db, rules, now)`
+  picks the default as `choose` does, on `at_tick` and never before; any way out of `Choosing` clears it. Nothing
+  calls `expire` in the game yet (no content offers a timed choice before DQ-39). Tests `tests_deadline.rs` (exact).
 
 ### Viseme bake
 

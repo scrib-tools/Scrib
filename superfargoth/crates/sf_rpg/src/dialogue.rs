@@ -11,6 +11,7 @@ use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use crate::ids::{ActorKey, PlayerId};
 use crate::link::{LinkError, LinkRules, TopicLinker};
 use crate::quest::Topics;
+use crate::rules::DialogueTick;
 
 /// What a topic is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -160,6 +161,27 @@ pub struct Choice {
     pub value: i32,
 }
 
+/// A timed choice (dialogue-presentation.md "Interrupts and resume", DQ-31b): on `at_tick` the host
+/// picks `default` for the player ([`DialogueSession::expire`]). Ticks are the host's
+/// [`DialogueTick`], replicated, so every client draws the same bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Deadline {
+    pub at_tick: DialogueTick,
+    /// The value picked when time runs out; one of the offered choices.
+    pub default: i32,
+}
+
+impl Deadline {
+    /// Ticks left at `now` (0 once due).
+    pub fn remaining(&self, now: DialogueTick) -> u64 {
+        self.at_tick.0.saturating_sub(now.0)
+    }
+
+    pub fn due(&self, now: DialogueTick) -> bool {
+        now >= self.at_tick
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SessionState {
     Talking,
@@ -203,12 +225,14 @@ pub struct DialogueSession {
     state: SessionState,
     current: Option<RecordId>,
     history: Vec<ShownLine>,
+    /// Set only while `state` is `Choosing` from [`DialogueSession::offer_choices_timed`].
+    deadline: Option<Deadline>,
 }
 
 impl DialogueSession {
     /// Opens a conversation with the first accepted greeting.
     pub fn open(db: &DialogueDb, rules: &dyn DialogueRules, ctx: ConversationCtx) -> (Self, Vec<DialogueOutput>) {
-        let mut session = Self { ctx, state: SessionState::Talking, current: None, history: Vec::new() };
+        let mut session = Self { ctx, state: SessionState::Talking, current: None, history: Vec::new(), deadline: None };
         let out = match db.select_greeting(rules, &session.ctx) {
             Some((topic, response)) => {
                 session.current = Some(topic.clone());
@@ -310,7 +334,37 @@ impl DialogueSession {
             return Err(DialogueError::NoChoices);
         }
         self.state = SessionState::Choosing(choices);
+        self.deadline = None;
         Ok(())
+    }
+
+    /// [`DialogueSession::offer_choices`] with a timer (content asks for it): at
+    /// `deadline.at_tick` [`DialogueSession::expire`] picks `deadline.default`, which must be one of
+    /// the offered values. Quick replies (DQ-39) reuse the same [`Deadline`].
+    pub fn offer_choices_timed(&mut self, choices: Vec<Choice>, deadline: Deadline) -> Result<(), DialogueError> {
+        self.check_talking()?;
+        if choices.is_empty() {
+            return Err(DialogueError::NoChoices);
+        }
+        if !choices.iter().any(|c| c.value == deadline.default) {
+            return Err(DialogueError::InvalidChoice(deadline.default));
+        }
+        self.state = SessionState::Choosing(choices);
+        self.deadline = Some(deadline);
+        Ok(())
+    }
+
+    /// The pending choice's timer, if it has one.
+    pub fn deadline(&self) -> Option<&Deadline> {
+        self.deadline.as_ref()
+    }
+
+    /// The host's per-tick check: once the pending choice's deadline is due at `now` (on
+    /// `at_tick`, never before), picks its default exactly as [`DialogueSession::choose`] does.
+    /// `None` when nothing was due.
+    pub fn expire(&mut self, db: &DialogueDb, rules: &dyn DialogueRules, now: DialogueTick) -> Option<Vec<DialogueOutput>> {
+        let deadline = self.deadline.filter(|d| d.due(now))?;
+        self.choose(db, rules, deadline.default).ok()
     }
 
     /// The player picked `value`: the current topic is asked again with the choice as a
@@ -331,6 +385,7 @@ impl DialogueSession {
             return Err(DialogueError::InvalidChoice(value));
         }
         self.state = SessionState::Talking;
+        self.deadline = None;
         let topic = self.current.clone().expect("a choice is offered only after a line");
         self.ctx.choice = Some(value);
         let out = self.select_and_show(db, rules, topic);
@@ -342,12 +397,14 @@ impl DialogueSession {
     pub fn force_goodbye(&mut self) {
         if self.state != SessionState::Ended {
             self.state = SessionState::Goodbye;
+            self.deadline = None;
         }
     }
 
     /// The player ends the conversation.
     pub fn goodbye(&mut self) {
         self.state = SessionState::Ended;
+        self.deadline = None;
     }
 
     /// Known conversation topics this speaker has an accepted response for, by name.
