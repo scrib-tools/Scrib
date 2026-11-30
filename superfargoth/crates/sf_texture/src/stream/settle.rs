@@ -13,9 +13,9 @@ pub type StreamPose = ([f32; 3], [f32; 3], f32);
 
 /// A camera within this distance of the pose its clock started at has not moved (`ByroRedux`
 /// `SETTLE_MOVE_UNITS`). A telemetry tolerance, not a quality knob.
-const SETTLE_MOVE_M: f32 = 1.0;
+const SETTLE_MOVE_M: f32 = 1.0; // tunables: const (telemetry tolerance)
 /// cos 0.1°: a forward vector turned less than this has not turned (`ByroRedux` `SETTLE_TURN_COS`).
-const SETTLE_TURN_COS: f32 = 0.999_998_5;
+const SETTLE_TURN_COS: f32 = 0.999_998_5; // tunables: const (telemetry tolerance)
 
 /// The settle clock. It starts when the camera moves or turns past the tolerances, its field of
 /// view changes, or a load's textures land, and stops on the first frame with no promotion

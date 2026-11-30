@@ -25,7 +25,7 @@ use super::residency::{WantedCase, WantedMip};
 
 /// `ByroRedux`'s minimum distance (`.max(0.1)` in `compute_wanted`): a camera inside a bound still
 /// gets a finite estimate. A guard against division by zero, not a quality knob.
-const NEAR_DISTANCE: f32 = 0.1;
+const NEAR_DISTANCE: f32 = 0.1; // tunables: const (division guard)
 
 /// Pixels one world unit at unit depth covers: `height / (2 · tan(fov_y / 2))`.
 #[allow(clippy::cast_precision_loss)] // a pixel height is far below 2^23

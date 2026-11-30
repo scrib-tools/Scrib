@@ -392,7 +392,7 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     .add_plugins((MwAssetsPlugin { vfs: vfs.clone() }, FreeCameraPlugin))
     // `.ktx2` loads under the preset's texture size cap (textures.md S1); after DefaultPlugins so it
     // replaces Bevy's loader for that extension. Log line `texture.cap:`.
-    .add_plugins(sf_texture_bevy::TextureCapPlugin { cap: start_values.texture_cap })
+    .add_plugins(sf_texture_bevy::TextureCapPlugin { cap: start_values.texture_cap, stream_floor_px: None })
     // A replaced image re-binds the materials using it (textures.md S2). Log line `texture.rebind:`.
     .add_plugins(sf_texture_bevy::ImageRebindPlugin::<StandardMaterial>::default())
     .add_plugins(WorldStreamingPlugin { config: streaming });

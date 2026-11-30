@@ -29,6 +29,7 @@
 //! - Warnings are returned (`WantedStats::floor_warning`) instead of logged: no logger here.
 
 pub mod budget;
+pub mod chart;
 pub mod registry;
 pub mod residency;
 pub mod settle;
