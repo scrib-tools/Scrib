@@ -26,13 +26,15 @@ for a in "$@"; do case "$a" in --sound) sound=1 ;; --release) release=1 ;; --pro
 # Only `scene` and `view` take `--mute` (clip-preview has no audio and rejects it).
 case "${kept[0]:-}" in scene|view) [ "$sound" = 1 ] || kept+=("--mute") ;; esac
 set -- "${kept[@]}"
-TARGET=/c/cargo-target/scrib/debug
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"   # bevyrrowind/, the game's working dir
+# The build of the checkout this script runs from (the workspace `target`; here a junction to its own build folder,
+# main tree or `worktree.sh` checkout), so a worktree launches its own build, never main's.
+TARGET="$ROOT/../target/debug"
 # `--release` (ours, consumed like `--sound`): the release build instead, for honest perf numbers (F3 panel checks);
 # it must exist (`cargo build --release -p bevyrrowind`).
-[ "$release" = 1 ] && TARGET=/c/cargo-target/scrib/release
+[ "$release" = 1 ] && TARGET="$ROOT/../target/release"
 # `--profiling` (ours): the profiling build (release + debug info, the exe perf suites measure, DLSS if built with it).
-[ "$profiling" = 1 ] && TARGET=/c/cargo-target/scrib/profiling
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"   # bevyrrowind/, the game's working dir
+[ "$profiling" = 1 ] && TARGET="$ROOT/../target/profiling"
 
 build_busy() {
     tasklist 2>/dev/null | grep -qiE '^rustc\.exe' && return 0
@@ -73,7 +75,9 @@ if (@("Teams", "ms-teams", "Zoom", "CiscoCollabHost", "webexmta", "Skype") -cont
 
 # Owner away (owner 2026-11-11): while <repo>/.sessions/OWNER-AWAY exists, nothing launches; park the visual check
 # ("awaiting owner" entry in docs/visual-checks) instead. Exit 5.
-away="$ROOT/../.sessions/OWNER-AWAY"
+# `.sessions/` lives only in the main checkout: from a worktree, find it through git's common dir.
+main_root="$(cd "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd)" || main_root="$ROOT/.."
+away="$main_root/.sessions/OWNER-AWAY"
 if [ -f "$away" ]; then
     echo "owner_launch: owner away, not launching. Park the check: $(head -1 "$away")"
     exit 5
