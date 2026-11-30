@@ -263,6 +263,11 @@ C12, decision 5, owner Q6. Fields on `Contact` and `Outcome`, no second pipeline
   `Outcome.buildup` goes to `sf_effects` as `(target, status, amount, credit)`; meters, procs and ticks are its own.
 - The adapter owns resistances (C0d, C13); Buildup is adapter data, none shipped at first. 3 and 2 are capacities (consts; engine reason to state, else tunables); more types
   keep the largest, with a load warning.
+- As built 2026-12-01 (C12): `sf_ids::{DamageType, StatusId}` (FNV-1a keys like `TagId`); `sf_combat/src/packet.rs`: `Copy`
+  `DamageSplit` on `HitRow` and `Contact` (duplicates merge, ratios scaled to 1, > 3 types keep the largest: load warnings;
+  negative ratio: load error), sheet `defaults.damage` (default `"physical"`), `Outcome.{damage, buildup}` capped by
+  `add_capped`. `StandardRules`: one flat absorb for every type, `health = -sum`, no buildup. Not yet: the hit event and
+  `sf_effects` don't carry the packet (C15 events). Tests: `tests/combat.rs` "Damage packet", `packet.rs` units.
 
 ## Non-lethal and mercy
 

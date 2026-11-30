@@ -378,6 +378,7 @@ fn resolve<R: CombatRules + ?Sized>(
         strength: sw.plan.strength,
         kind: p.row.kind,
         mv: p.row.mv,
+        damage: p.row.damage,
         flags: p.row.flags,
         guard_damage: p.row.guard_damage,
         point: p.point,

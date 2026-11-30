@@ -8317,6 +8317,7 @@ dependencies = [
  "sf_anim",
  "sf_camera",
  "sf_coords",
+ "sf_ids",
  "sf_tunables",
  "smallvec",
  "thiserror 2.0.21",

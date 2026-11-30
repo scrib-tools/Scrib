@@ -20,6 +20,7 @@ pub mod feel;
 mod fighter;
 mod hitstop;
 mod lock;
+mod packet;
 mod react;
 mod rules;
 mod shape;
@@ -32,6 +33,7 @@ pub use feel::{FeelPatch, FeelTuning, HitFeel, HitFeelDef, HitFeelRowDef, HitFee
 pub use fighter::{Defense, FightState, Fighter, Offense, Pool, SwingState, Vitals};
 pub use hitstop::{HitStop, ticks};
 pub use lock::{LockEvent, LockInput, lock_key, update_lock};
+pub use packet::{BUILDUPS, BuildupPacket, DAMAGE_TYPES, DamagePacket, DamageSplit, DamageType, SplitFixes, StatusId, add_capped, packet_sum};
 pub use react::{ReactionTable, Side, Tier};
 pub use rules::{CombatRules, Contact, DefenderState, Outcome, PoolDelta, RegenState, StandardRules, Swing, SwingPlan, roll};
 pub use shape::{HurtShape, SWEEP_STEPS, WeaponShape, closest_on_segment, closest_points, segment_distance};

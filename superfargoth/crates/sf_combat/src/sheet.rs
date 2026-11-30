@@ -20,6 +20,7 @@ use sf_action::{
 
 pub use sf_action::HitMask;
 
+use crate::packet::{DAMAGE_TYPES, DamageSplit, DamageType};
 use crate::react::{ReactionTable, Side, Tier};
 use crate::shape::WeaponShape;
 
@@ -111,6 +112,11 @@ pub struct HitDef {
     /// (`StandardRules`: x0.55 / the defender's `guard_stability`).
     #[serde(default)]
     pub guard_damage: Option<f32>,
+    /// The motion value's split across damage types, `[("physical", 0.75), ("fire", 0.25)]`
+    /// (C12): duplicates merge, ratios scale to sum 1, more than three types keep the largest
+    /// (load warnings). Empty: all of it as the sheet's `defaults.damage`.
+    #[serde(default)]
+    pub damage: Vec<(String, f32)>,
 }
 
 /// A guard move's guard (combat.md "C2b"): hits inside the arc count as guarded once it is raised.
@@ -199,11 +205,13 @@ pub struct Defaults {
     /// The hit feel weight class of this sheet's hits when the rules name none
     /// (`Outcome::feel`; C29).
     pub feel: String,
+    /// The damage type of hit rows that name no split (C12).
+    pub damage: String,
 }
 
 impl Default for Defaults {
     fn default() -> Self {
-        Self { turn: 360.0, hit_stop: HitStopDef::default(), blend_in: 0.10, feel: "medium".into() }
+        Self { turn: 360.0, hit_stop: HitStopDef::default(), blend_in: 0.10, feel: "medium".into(), damage: "physical".into() }
     }
 }
 
@@ -270,6 +278,8 @@ pub struct HitRow {
     pub flags: HitMask,
     /// Stamina damage when guarded, before the rules scale it.
     pub guard_damage: f32,
+    /// The motion value's split across damage types (C12).
+    pub damage: DamageSplit,
 }
 
 /// A guard move's guard, compiled.
@@ -603,6 +613,26 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             if end > length {
                 warnings.push(format!("moveset '{}', move '{name}': hit {i} runs past the move's end", def.id));
             }
+            let damage = if h.damage.is_empty() {
+                DamageSplit::single(DamageType::of(&def.defaults.damage))
+            } else {
+                let parts: Vec<_> = h.damage.iter().map(|(t, r)| (DamageType::of(t), *r)).collect();
+                match DamageSplit::from_ratios(&parts) {
+                    Ok((split, fixes)) => {
+                        if fixes.trimmed {
+                            warnings.push(format!("moveset '{}', move '{name}': hit {i} names more than {DAMAGE_TYPES} damage types; kept the largest", def.id));
+                        }
+                        if fixes.normalized {
+                            warnings.push(format!("moveset '{}', move '{name}': hit {i} damage ratios don't sum to 1; scaled", def.id));
+                        }
+                        split
+                    }
+                    Err(e) => {
+                        errors.push(err(Some(name), format!("hit {i}: {e}")));
+                        continue;
+                    }
+                }
+            };
             let n = u8::try_from(i).unwrap_or(u8::MAX);
             windows.push(Window { kind: WindowKind::Hit(n), start, end });
             hits.push(HitRow {
@@ -615,6 +645,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                 stop: h.stop,
                 flags: HitMask(h.flags),
                 guard_damage: h.guard_damage.unwrap_or(h.stamina),
+                damage,
             });
         }
         if hits.len() > 32 {

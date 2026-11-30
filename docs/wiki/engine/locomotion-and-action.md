@@ -57,6 +57,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   the hit feel table by the attacker's weight class (`Outcome.feel`, else the sheet's `defaults.feel`) and tier, x0.8
   guarded; `sf_combat_bevy/src/feel.rs` turns `HitLanded` into a `HitFeelCue`, the player camera's trauma, a
   first-person attacker's view kick (`sf_camera::ViewKick`) and gamepad rumble (presentation only).
+  **Damage packet** (C12, `sf_combat/src/packet.rs`): a hit row's `damage` ratios split its motion value across up to
+  3 content `DamageType`s (else the sheet's `defaults.damage`); the rules answer `Outcome.damage` per type and
+  `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup).
 
 - **The approach before a sit** (IN2c4): an offered seat whose enter warp would refuse (correction over half the
   clip's travel) starts `interact.sit.approach` (`sf_action/src/approach.rs`, `Owner::Approach`): the action layer

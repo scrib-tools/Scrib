@@ -246,6 +246,7 @@ mod tests {
                 strength: 1.0,
                 kind: row.kind,
                 mv: row.mv,
+                damage: row.damage,
                 flags: row.flags,
                 guard_damage: row.guard_damage,
                 point: Default::default(),

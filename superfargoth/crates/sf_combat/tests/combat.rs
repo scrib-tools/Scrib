@@ -16,16 +16,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use glam::{Vec2, Vec3};
 use sf_action::{
     ActionClass, ActionEvent, ActionOutput, ActionState, BASE_RULES, CharacterId, CharacterParams, Command, EventKind, InputSampler, Origin,
-    RATE_ONE, Refused, RootPath, RuleKey, RuleSet, RuleSetBuilder, Sense, SlotInfo, SlotKey, SlotTable, StepCtx, SwimSense, TapHold, TargetId,
+    RATE_ONE, Refused, RootPath, RuleKey, RuleSet, RuleSetBuilder, Sense, SlotInfo, SlotKey, SlotTable, StepCtx, SwimSense, TagId, TapHold, TargetId,
     Tick,
 };
 use sf_anim::{RootPose, SocketTrack, Trs};
 use sf_camera::{Candidate, SoftAimParams};
 use sf_coords::WorldPos;
 use sf_combat::{
-    At, Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, CompiledSheet, Contact, Defense, FightState, Fighter, HitStop, HurtShape,
+    At, Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, CompiledSheet, Contact, DamageSplit, DamageType, DefenderState, Defense, HitMask, FightState, Fighter, HitStop, HurtShape,
     GuardResult, Movesets, Offense, Outcome, Pool, PoolDelta, RegenState, Side, SocketSource, SocketTracks, SoftAimInput, SparSchedule, StandardRules, Swing, SwingPlan, Tier, Unit, Vitals, gate,
-    load, soft_aim_axis, update_soft_aim,
+    load, packet_sum, soft_aim_axis, update_soft_aim,
 };
 
 const SHEET: &str = include_str!("data/test_sword.ron");
@@ -600,7 +600,7 @@ fn one_landing_per_hit_and_defender_then_a_forced_reaction() {
     assert_eq!(w.actors[1].fighter.vitals.health.cur, 90.0);
     let ev = w.log.iter().find(|(tt, e)| *tt == t && matches!(e, CombatEvent::HitLanded { .. })).unwrap().1;
     let CombatEvent::HitLanded { tier, side, kind, .. } = ev else { unreachable!() };
-    assert_eq!((tier, side, kind), (Tier::Small, Side::Front, sf_action::TagId::of("slash")));
+    assert_eq!((tier, side, kind), (Tier::Small, Side::Front, TagId::of("slash")));
     // The forced reaction starts on the next tick, whatever the dummy was doing.
     let react = w.sheet.reactions.lookup(Tier::Small, Side::Front).unwrap();
     let start = w.actors[1].events.iter().find(|e| e.kind == EventKind::MoveStart(react)).expect("reaction started");
@@ -1236,7 +1236,7 @@ fn measure_roll() {
 }
 
 /// Standard rules that name the attacker's hit feel weight class (C29).
-struct Classed(Option<sf_action::TagId>);
+struct Classed(Option<TagId>);
 
 impl CombatRules for Classed {
     fn begin_swing(&self, s: &Swing<'_>) -> SwingPlan {
@@ -1262,7 +1262,7 @@ impl CombatRules for Classed {
 #[test]
 fn unauthored_stop_comes_from_the_hit_feel_table_by_weight_class() {
     use sf_combat::feel::{HEAVY, MEDIUM};
-    let land = |class: Option<sf_action::TagId>| {
+    let land = |class: Option<TagId>| {
         let mut w = World::new(Box::new(Classed(class)));
         w.spawn(Vec3::ZERO, 0.0);
         w.spawn(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
@@ -1704,4 +1704,154 @@ fn guard_load_errors_name_the_move() {
     assert_eq!(g.raise, sf_action::ClockTime::from_ticks(4));
     let idle = &s.slots.iter().find(|(k, _)| k == "guard.test.idle").unwrap().1;
     assert_eq!(idle.length, None, "the held pose loops");
+}
+
+// --- Damage packet (C12) -------------------------------------------------------------------------
+
+/// A hit row's `damage` splits its motion value (ratios scale to 1, more than three types keep the
+/// largest, both with a load warning); a row without one is all the sheet's `defaults.damage`
+/// ("physical" when unset); a negative ratio is refused.
+#[test]
+fn a_hit_row_splits_its_motion_value_or_takes_the_default_type() {
+    let row = r#"mv: 1.0, stamina: 12.0, kind: "slash", tier: Small, stop: 0.05)],
+            next: { Light: "light2" },"#;
+    let with = |damage: &str| SHEET.replacen(row, &row.replacen("stop: 0.05)", &format!("stop: 0.05, damage: {damage})"), 1), 1);
+    let (phys, fire, frost, shock) = (DamageType::of("physical"), DamageType::of("fire"), DamageType::of("frost"), DamageType::of("shock"));
+    let split = |s: &CompiledSheet, mov: &str| s.moves.moves[&s.rule_key(mov)].hits[0].damage;
+
+    let s = sheet();
+    assert_eq!(split(&s, "light1").parts(), &[(phys, 1.0)]);
+    let s = load(&SHEET.replace("blend_in: 0.10)", r#"blend_in: 0.10, damage: "fire")"#), &clip_len).unwrap();
+    assert_eq!(split(&s, "light1").parts(), &[(fire, 1.0)]);
+
+    let s = load(&with(r#"[("physical", 0.75), ("fire", 0.25)]"#), &clip_len).unwrap();
+    assert_eq!(split(&s, "light1").parts(), &[(phys, 0.75), (fire, 0.25)]);
+    assert_eq!(split(&s, "light2").parts(), &[(phys, 1.0)], "only the edited row splits");
+    assert!(!s.warnings.iter().any(|w| w.contains("damage")), "{:?}", s.warnings);
+
+    let s = load(&with(r#"[("physical", 3.0), ("fire", 1.0)]"#), &clip_len).unwrap();
+    assert_eq!(split(&s, "light1").parts(), &[(phys, 0.75), (fire, 0.25)]);
+    assert!(s.warnings.iter().any(|w| w.contains("light1") && w.contains("don't sum to 1")), "{:?}", s.warnings);
+
+    let s = load(&with(r#"[("physical", 0.5), ("fire", 0.25), ("frost", 0.125), ("shock", 0.125)]"#), &clip_len).unwrap();
+    assert_eq!(split(&s, "light1").parts(), &[(phys, 0.5 / 0.875), (fire, 0.25 / 0.875), (frost, 0.125 / 0.875)]);
+    assert!(!split(&s, "light1").parts().iter().any(|p| p.0 == shock));
+    assert!(s.warnings.iter().any(|w| w.contains("more than 3 damage types")), "{:?}", s.warnings);
+
+    let e = load(&with(r#"[("physical", -1.0)]"#), &clip_len).unwrap_err();
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert_eq!(e[0].mov.as_deref(), Some("light1"));
+    assert!(e[0].message.starts_with("hit 0: damage ratio"), "{}", e[0]);
+}
+
+fn packet_fighter(id: u64, defense: Defense, stamina: f32) -> Fighter {
+    let s = sheet();
+    Fighter {
+        id: CharacterId(id),
+        moveset: s.key,
+        vitals: Vitals { health: Pool::full(100.0), stamina: Pool::full(stamina), poise: None },
+        weapon: s.weapon,
+        hurt: HurtShape::from_capsule(0.4, 1.8),
+        offense: Offense { attack: 20.0 },
+        defense,
+        hostile: true,
+        min_tier: Tier::Small,
+    }
+}
+
+fn packet_contact(damage: DamageSplit, guarded: bool) -> Contact {
+    Contact {
+        attacker: CharacterId(1),
+        defender: CharacterId(2),
+        move_key: RuleKey::of("test.light1"),
+        hit: 0,
+        strength: 0.5,
+        kind: TagId::of("slash"),
+        mv: 1.5,
+        damage,
+        flags: HitMask(0),
+        guard_damage: 20.0,
+        point: Vec3::ZERO,
+        direction: Vec3::Z,
+        side: Side::Front,
+        defender_state: DefenderState { guarded, ..DefenderState::default() },
+    }
+}
+
+/// `StandardRules` (flat default): `attack x mv x strength x (1 - absorb)` (20 x 1.5 x 0.5 x 0.5 =
+/// 7.5) split by the row's ratios with one absorb for every type, `defender.health` is minus the
+/// packet's sum, a guard scales every type by `(1 - guard_absorb)`, and no buildup.
+#[test]
+fn standard_rules_split_damage_by_the_row_with_one_flat_absorb() {
+    let rules = StandardRules::default();
+    let (phys, fire) = (DamageType::of("physical"), DamageType::of("fire"));
+    let attacker = packet_fighter(1, Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 1.0 }, 100.0);
+    let defender = packet_fighter(2, Defense { absorb: 0.5, guard_absorb: 0.75, guard_stability: 1.0 }, 100.0);
+    let (split, _) = DamageSplit::from_ratios(&[(phys, 0.75), (fire, 0.25)]).unwrap();
+
+    let o = rules.resolve_contact(&packet_contact(split, false), &attacker, &defender);
+    assert!(o.landed && !o.guarded);
+    assert_eq!(o.damage.as_slice(), &[(phys, 5.625), (fire, 1.875)]);
+    assert_eq!(o.defender, PoolDelta { health: -7.5, stamina: 0.0, poise: 0.0 });
+    assert!(o.buildup.is_empty());
+
+    // Guarded: 7.5 x (1 - 0.75) = 1.875, split alike; stamina 20 x 0.55 / 1 = 11.
+    let o = rules.resolve_contact(&packet_contact(split, true), &attacker, &defender);
+    assert!(o.guarded && !o.guard_break);
+    assert_eq!(o.damage.as_slice(), &[(phys, 1.40625), (fire, 0.46875)]);
+    assert_eq!(o.defender, PoolDelta { health: -1.875, stamina: -11.0, poise: 0.0 });
+    assert!(o.buildup.is_empty());
+
+    // One type: the whole hit, the same number as before the packet.
+    let o = rules.resolve_contact(&packet_contact(DamageSplit::single(phys), false), &attacker, &defender);
+    assert_eq!(o.damage.as_slice(), &[(phys, 7.5)]);
+    assert_eq!(o.defender.health, -7.5);
+    // Full absorb: an empty packet, no health change.
+    let wall = packet_fighter(3, Defense { absorb: 1.0, guard_absorb: 0.0, guard_stability: 1.0 }, 100.0);
+    let o = rules.resolve_contact(&packet_contact(split, false), &attacker, &wall);
+    assert!(o.landed && o.damage.is_empty());
+    assert_eq!(o.defender.health, 0.0);
+}
+
+/// Through the pipeline: the hit row's split reaches the rules' `Contact` and the defender loses
+/// the packet's sum.
+#[test]
+fn the_rows_split_reaches_the_contact_through_the_pipeline() {
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let rules = Recording(StandardRules::default(), seen.clone());
+    let mut w = World::new(Box::new(rules));
+    w.spawn(Vec3::ZERO, 0.0);
+    w.spawn(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+    w.settle();
+    for t in 0..60 {
+        w.run(&[if t == 0 { press(ActionClass::Light) } else { Command::default() }]);
+    }
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(seen[0].0.parts(), &[(DamageType::of("physical"), 1.0)]);
+    assert_eq!(seen[0].1, 10.0, "attack 10 x mv 1 x strength 1");
+    assert_eq!(w.actors[1].fighter.vitals.health.cur, 90.0);
+}
+
+/// Wraps rules and records each contact's split and the outcome's damage sum.
+struct Recording(StandardRules, Arc<std::sync::Mutex<Vec<(DamageSplit, f32)>>>);
+
+impl CombatRules for Recording {
+    fn begin_swing(&self, swing: &Swing<'_>) -> SwingPlan {
+        self.0.begin_swing(swing)
+    }
+    fn resolve_contact(&self, c: &Contact, a: &Fighter, d: &Fighter) -> Outcome {
+        let o = self.0.resolve_contact(c, a, d);
+        self.1.lock().unwrap().push((c.damage, packet_sum(&o.damage)));
+        o
+    }
+    fn can_start(&self, who: &Fighter, class: ActionClass) -> bool {
+        self.0.can_start(who, class)
+    }
+    fn cost(&self, who: &Fighter, base: f32, strength: f32) -> PoolDelta {
+        self.0.cost(who, base, strength)
+    }
+    fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta {
+        self.0.regen(who, state)
+    }
 }

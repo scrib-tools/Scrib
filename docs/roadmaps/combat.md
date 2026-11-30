@@ -202,7 +202,7 @@ brawler out with fists, then finish or spare him.
 
 | ID | Deliverable | Crate | Depends | Verify |
 |---|---|---|---|---|
-| C12 | Damage packet + buildup in `Outcome`; `StandardRules` flat default | `sf_combat` | C0a | exact packet math |
+| C12 | Damage packet + buildup in `Outcome`; `StandardRules` flat default | `sf_combat` | C0a | exact packet math. **Built 2026-12-01**: row `damage` split, `Outcome.damage`/`buildup` |
 | C13 | Morrowind mapping: chop/slash/thrust ranges, armour rating, resistances, `OnStrike` enchantments | `mw_combat` | C12, C0d | exact vs records |
 | C22 | Morrowind non-lethal mapping: `NonLethal` tags on `HandToHand` and blunt types, essential NPCs `always_recover`, `Knockdown`/`Knockout` groups as downed clips (AN35) | `mw_combat` data | C20, C3d, AN35 | exact tags vs records; owner CB-15 |
 | S1/S2 | Shape set per rig + posing (character-shapes; physics owns S1-S4; no row ID in the physics lane yet: the physics fix pass names them before S5 or C6f start) | `sf_ragdoll`, `sf_combat` | - | spec tests |
