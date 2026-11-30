@@ -10,6 +10,7 @@
 
 pub mod accent;
 pub mod feel;
+pub mod modern;
 pub mod poise;
 pub mod windows;
 
@@ -133,7 +134,7 @@ mod tests {
         ("guard.sword_1h.break", 1.07),
     ];
 
-    fn first_candidates(slot: &str) -> Option<f32> {
+    pub(crate) fn first_candidates(slot: &str) -> Option<f32> {
         if slot.starts_with("react.") {
             return Some(0.6);
         }

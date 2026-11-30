@@ -133,6 +133,11 @@ refresh (equip, attribute change) for the rules wrapper. Keys `mw.combat.poise.*
   the attacker (on the target for projectiles); never a bolt (OpenMW `spellcasting.cpp` 299-310 with
   `launchProjectile` false, `applyOnStrikeEnchantment` `combat.cpp` 49-69). Elemental shields (`applyElementalShields`,
   `combat.cpp` 352) hit melee attackers the same way. Poisons later, on this path; `Outcome.buildup` stays empty.
+- As built 2026-12-01 (C13a): `mw_combat::modern::ModernRules` (`StandardRules` + a `CharacterId` stats table of
+  `AttackStats` / `DefendStats`), the physical packet, armour absorb, typed and normal-weapon resistances, silver x
+  werewolf and hit poise x weight / direction / blunt as above; type ids are the sheets' (`physical`, `fire`, ...: a
+  sheet's default is `physical`), not `mw.`-prefixed. No stats = exactly `StandardRules`. Not wired yet: the record
+  mapping (C13b), on-strike (C13c), the charge multiplier (C3b) and stamina by weight wait.
 
 ## Hit feel (C29)
 

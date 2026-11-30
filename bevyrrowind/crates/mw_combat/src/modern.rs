@@ -1,0 +1,524 @@
+//! Morrowind's modern combat rules (C13a; `docs/specs/combat-adapter.md` "Damage types, armour and
+//! resistances", "Swing types", "Poise (modern)" hit poise, "Skill mapping"): `sf_combat::StandardRules`
+//! with a per-character stats table the record mapping fills (C13b).
+//!
+//! - **Physical damage**: `max[swing] × condition × str_term × skill_term × mv × strength`. `swing` is the
+//!   hit row's `kind` (chop / slash / thrust) when the weapon offers it (its max ≥ [`DIR_MIN_FRAC`] × the
+//!   best max), else the weapon's best ("always use best attack" as a rule). The max, not a roll: modern
+//!   has no hit roll. Without the attacker's stats, the fighter's `offense.attack` as in `StandardRules`.
+//! - **Armour** (physical only): absorb `.absorb_max × AR / (AR + .ar_half)` ([`armour_absorb`]); without
+//!   the defender's stats, its flat `defense.absorb` on every type as in `StandardRules`.
+//! - **Resistances** ([`resist_mult`]: `1 − clamp(resist − weakness, −100, 100) / 100`): Resist Normal
+//!   Weapons on physical damage from a normal weapon (`OpenMW` `isNormalWeapon` / `resistNormalWeapon`,
+//!   `apps/openmw/mwmechanics/combat.cpp` 180-207); a typed entry's own resistance (fire, frost, ...). Silver
+//!   on a werewolf × `fWereWolfSilverWeaponDamageMult` (`combat.cpp` 209-222; [`ModernParams::silver_mult`],
+//!   the record value, set by the mapping).
+//! - **Hit poise** (unguarded): the row's `poise × armor` × `(weight / .ref_weight)^.weight_exp` × the
+//!   swing's direction factor × `.blunt_mult` for blunt weapons. A weapon of weight 0 (fists) keeps factor 1.
+//! - Guarded hits, costs, regeneration and starts are `StandardRules`'.
+//! - Not here: the charge multiplier on heavy rows (C3b, the charged heavy), stamina by weapon weight, the
+//!   weapon's feel class (C29w), on-strike enchantments (C13c).
+
+use std::collections::HashMap;
+
+use sf_action::{ActionClass, CharacterId, TagId};
+use sf_combat::{CombatRules, Contact, DamagePacket, DamageType, Fighter, Outcome, PoolDelta, RegenState, StandardRules, Swing, SwingPlan, add_capped, packet_sum};
+use sf_tunables::{Def, Net, Source, def};
+
+/// Damage types (the sheets' ids; a sheet's default is `physical`).
+pub const PHYSICAL: DamageType = DamageType::of("physical");
+pub const FIRE: DamageType = DamageType::of("fire");
+pub const FROST: DamageType = DamageType::of("frost");
+pub const SHOCK: DamageType = DamageType::of("shock");
+pub const POISON: DamageType = DamageType::of("poison");
+pub const MAGICKA: DamageType = DamageType::of("magicka");
+
+pub const ABSORB_MAX: Def<f32> = def!(float "mw.combat.armor.absorb_max" = 0.8)
+    .range(0.0, 1.0)
+    .help("Modern armour: the most physical damage armour can absorb (share)")
+    .source(Source::Reference("Skyrim 80 % armour cap (combat-adapter.md C13)"))
+    .net(Net::Gameplay);
+
+pub const AR_HALF: Def<f32> = def!(float "mw.combat.armor.ar_half" = 60.0)
+    .range(10.0, 200.0)
+    .help("Modern armour: the armour rating that absorbs half of absorb_max")
+    .source(Source::Reference("Veloren p / (60 + p) protection curve (combat-adapter.md C13)"))
+    .net(Net::Gameplay);
+
+pub const DIR_MIN_FRAC: Def<f32> = def!(float "mw.combat.dir_min_frac" = 0.5)
+    .range(0.0, 1.0)
+    .help("Swing types: a weapon offers a chop/slash/thrust whose max reaches this share of its best max; else the best plays")
+    .net(Net::Gameplay);
+
+pub const SKILL_DMG_BASE: Def<f32> = def!(float "mw.combat.skill_dmg_base" = 0.75)
+    .range(0.0, 2.0)
+    .help("Weapon skill damage term at skill 0 (1 at skill 50 with the default per-point)")
+    .net(Net::Gameplay);
+
+pub const SKILL_DMG_PER: Def<f32> = def!(float "mw.combat.skill_dmg_per" = 0.005)
+    .range(0.0, 0.05)
+    .help("Weapon skill damage term per skill point")
+    .net(Net::Gameplay);
+
+pub const REF_WEIGHT: Def<f32> = def!(float "mw.combat.poise.ref_weight" = 20.0)
+    .range(1.0, 100.0)
+    .help("Hit poise: the weapon weight that deals the row's poise as authored (a longsword)")
+    .net(Net::Gameplay);
+
+pub const WEIGHT_EXP: Def<f32> = def!(float "mw.combat.poise.weight_exp" = 0.5)
+    .range(0.0, 1.0)
+    .help("Hit poise: exponent of weight / ref_weight (0.5: dagger ~0.45, warhammer ~1.7)")
+    .net(Net::Gameplay);
+
+pub const CHOP_POISE: Def<f32> = def!(float "mw.combat.poise.chop" = 1.2)
+    .range(0.5, 2.0)
+    .help("Hit poise multiplier of a chop")
+    .net(Net::Gameplay);
+
+pub const SLASH_POISE: Def<f32> = def!(float "mw.combat.poise.slash" = 1.0)
+    .range(0.5, 2.0)
+    .help("Hit poise multiplier of a slash")
+    .net(Net::Gameplay);
+
+pub const THRUST_POISE: Def<f32> = def!(float "mw.combat.poise.thrust" = 0.8)
+    .range(0.5, 2.0)
+    .help("Hit poise multiplier of a thrust")
+    .net(Net::Gameplay);
+
+pub const BLUNT_MULT: Def<f32> = def!(float "mw.combat.poise.blunt_mult" = 1.25)
+    .range(1.0, 2.0)
+    .help("Hit poise multiplier of a blunt weapon")
+    .source(Source::Reference("Veloren Crushing (combat-veloren.md)"))
+    .net(Net::Gameplay);
+
+/// The modern rules' tunables, for live registration.
+pub const TUNABLES: [&Def<f32>; 11] = [
+    &ABSORB_MAX,
+    &AR_HALF,
+    &DIR_MIN_FRAC,
+    &SKILL_DMG_BASE,
+    &SKILL_DMG_PER,
+    &REF_WEIGHT,
+    &WEIGHT_EXP,
+    &CHOP_POISE,
+    &SLASH_POISE,
+    &THRUST_POISE,
+    &BLUNT_MULT,
+];
+
+/// A hit row's swing type (its `kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwingType {
+    Chop,
+    Slash,
+    Thrust,
+}
+
+impl SwingType {
+    pub const ALL: [Self; 3] = [Self::Chop, Self::Slash, Self::Thrust];
+
+    /// The swing type a row's `kind` names (`chop`, `slash`, `thrust`); `None` for any other kind.
+    #[must_use]
+    pub fn of_kind(kind: TagId) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.tag() == kind)
+    }
+
+    /// The row kind tag.
+    #[must_use]
+    pub fn tag(self) -> TagId {
+        match self {
+            Self::Chop => TagId::of("chop"),
+            Self::Slash => TagId::of("slash"),
+            Self::Thrust => TagId::of("thrust"),
+        }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// A weapon's numbers (record values; fists from Hand To Hand).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WeaponStats {
+    /// Record (min, max) damage per swing type: chop, slash, thrust.
+    pub ranges: [(f32, f32); 3],
+    /// Condition / max condition, 0..1 (1: unbreakable, fists).
+    pub condition: f32,
+    /// Record weight (0: fists).
+    pub weight: f32,
+    pub blunt: bool,
+    /// Not silver, magical or enchanted: Resist Normal Weapons applies.
+    pub normal: bool,
+    pub silver: bool,
+}
+
+impl WeaponStats {
+    /// The record max of a swing type.
+    #[must_use]
+    pub fn max(&self, t: SwingType) -> f32 {
+        self.ranges[t.index()].1
+    }
+
+    /// The best swing type (the largest max; the first on ties: chop, slash, thrust).
+    #[must_use]
+    pub fn best(&self) -> SwingType {
+        SwingType::ALL.into_iter().fold(SwingType::Chop, |b, t| if self.max(t) > self.max(b) { t } else { b })
+    }
+
+    /// Does the weapon offer `t` (its max reaches `min_frac` × the best max)?
+    #[must_use]
+    pub fn offers(&self, t: SwingType, min_frac: f32) -> bool {
+        self.max(t) >= min_frac * self.max(self.best())
+    }
+
+    /// The swing type a move of `t` deals: `t` when offered, else the best.
+    #[must_use]
+    pub fn swing(&self, t: SwingType, min_frac: f32) -> SwingType {
+        if self.offers(t, min_frac) { t } else { self.best() }
+    }
+}
+
+/// What an attacker brings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AttackStats {
+    pub weapon: WeaponStats,
+    /// [`str_term`] of its Strength.
+    pub str_term: f32,
+    /// [`ModernParams::skill_term`] of its weapon skill.
+    pub skill_term: f32,
+}
+
+/// What a defender brings.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DefendStats {
+    /// Morrowind's armour rating (skill-adjusted, condition-weighted, with Shield).
+    pub armor_rating: f32,
+    /// Resistance minus weakness per damage type, in points (fire, frost, ...).
+    pub resist: Vec<(DamageType, f32)>,
+    /// Resist minus Weakness to Normal Weapons, in points.
+    pub resist_normal: f32,
+    /// Silver weapons deal [`ModernParams::silver_mult`].
+    pub werewolf: bool,
+}
+
+impl DefendStats {
+    /// The points against `ty` (0 without an entry).
+    #[must_use]
+    pub fn resist_of(&self, ty: DamageType) -> f32 {
+        self.resist.iter().find(|(t, _)| *t == ty).map_or(0.0, |(_, p)| *p)
+    }
+}
+
+/// One character's entry in the stats table.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CombatStats {
+    pub attack: Option<AttackStats>,
+    pub defend: Option<DefendStats>,
+}
+
+/// Morrowind's Strength damage term: `base + Strength × mult × 0.1` (`OpenMW` `adjustWeaponDamage`,
+/// `combat.cpp` 452-476; GMSTs `fDamageStrengthBase`, `fDamageStrengthMult`: 1 at Strength 50 in vanilla).
+#[must_use]
+pub fn str_term(strength: f32, base: f32, mult: f32) -> f32 {
+    base + strength * mult * 0.1
+}
+
+/// The damage multiplier of `points` of resistance (minus weakness): `1 − clamp(points, −100, 100) / 100`.
+#[must_use]
+pub fn resist_mult(points: f32) -> f32 {
+    1.0 - points.clamp(-100.0, 100.0) / 100.0
+}
+
+/// The modern rules' values.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModernParams {
+    pub absorb_max: f32,
+    pub ar_half: f32,
+    pub dir_min_frac: f32,
+    pub skill_dmg_base: f32,
+    pub skill_dmg_per: f32,
+    pub ref_weight: f32,
+    pub weight_exp: f32,
+    /// Hit poise per swing type: chop, slash, thrust.
+    pub dir_poise: [f32; 3],
+    pub blunt_mult: f32,
+    /// `fWereWolfSilverWeaponDamageMult` (a record value: 1 until the mapping sets it).
+    pub silver_mult: f32,
+}
+
+impl Default for ModernParams {
+    fn default() -> Self {
+        Self::from_values(Def::default_value)
+    }
+}
+
+impl ModernParams {
+    /// From `read` (the tunables store's live values); `silver_mult` 1.
+    pub fn from_values(read: impl Fn(&Def<f32>) -> f32) -> Self {
+        Self {
+            absorb_max: read(&ABSORB_MAX),
+            ar_half: read(&AR_HALF),
+            dir_min_frac: read(&DIR_MIN_FRAC),
+            skill_dmg_base: read(&SKILL_DMG_BASE),
+            skill_dmg_per: read(&SKILL_DMG_PER),
+            ref_weight: read(&REF_WEIGHT),
+            weight_exp: read(&WEIGHT_EXP),
+            dir_poise: [read(&CHOP_POISE), read(&SLASH_POISE), read(&THRUST_POISE)],
+            blunt_mult: read(&BLUNT_MULT),
+            silver_mult: 1.0,
+        }
+    }
+
+    /// The share of physical damage an armour rating absorbs: `absorb_max × AR / (AR + ar_half)`.
+    #[must_use]
+    pub fn armour_absorb(&self, armor_rating: f32) -> f32 {
+        let ar = armor_rating.max(0.0);
+        (self.absorb_max * ar / (ar + self.ar_half.max(f32::EPSILON))).clamp(0.0, 1.0)
+    }
+
+    /// The weapon skill damage term: `skill_dmg_base + skill_dmg_per × skill`.
+    #[must_use]
+    pub fn skill_term(&self, skill: f32) -> f32 {
+        self.skill_dmg_base + self.skill_dmg_per * skill
+    }
+
+    /// The hit poise multiplier of a weapon swinging `t`.
+    #[must_use]
+    pub fn poise_mult(&self, weapon: &WeaponStats, t: SwingType) -> f32 {
+        let weight = if weapon.weight > 0.0 { (weapon.weight / self.ref_weight.max(f32::EPSILON)).powf(self.weight_exp) } else { 1.0 };
+        let blunt = if weapon.blunt { self.blunt_mult } else { 1.0 };
+        weight * self.dir_poise[t.index()] * blunt
+    }
+}
+
+/// `StandardRules` with Morrowind's numbers (module docs).
+#[derive(Clone, Debug, Default)]
+pub struct ModernRules {
+    pub standard: StandardRules,
+    pub params: ModernParams,
+    /// Per character; a missing entry (or half) falls back to the fighter's own numbers.
+    pub stats: HashMap<CharacterId, CombatStats>,
+}
+
+impl ModernRules {
+    /// The damage multiplier on `ty` for this attacker and defender: armour and resistances (1 without the
+    /// defender's stats: its flat absorb is already in the total).
+    fn type_mult(&self, ty: DamageType, attack: Option<&AttackStats>, defend: Option<&DefendStats>) -> f32 {
+        let Some(d) = defend else { return 1.0 };
+        if ty != PHYSICAL {
+            return resist_mult(d.resist_of(ty));
+        }
+        let mut mult = 1.0 - self.params.armour_absorb(d.armor_rating);
+        if let Some(a) = attack {
+            if a.weapon.normal {
+                mult *= resist_mult(d.resist_normal);
+            }
+            if a.weapon.silver && d.werewolf {
+                mult *= self.params.silver_mult;
+            }
+        }
+        mult
+    }
+}
+
+impl CombatRules for ModernRules {
+    fn begin_swing(&self, swing: &Swing<'_>) -> SwingPlan {
+        self.standard.begin_swing(swing)
+    }
+
+    fn resolve_contact(&self, c: &Contact, attacker: &Fighter, defender: &Fighter) -> Outcome {
+        let attack = self.stats.get(&c.attacker).and_then(|s| s.attack.as_ref());
+        let defend = self.stats.get(&c.defender).and_then(|s| s.defend.as_ref());
+        let swing = SwingType::of_kind(c.kind);
+        let (base, swing) = match (attack, swing) {
+            (Some(a), Some(t)) => {
+                let t = a.weapon.swing(t, self.params.dir_min_frac);
+                (a.weapon.max(t) * a.weapon.condition * a.str_term * a.skill_term, Some(t))
+            }
+            _ => (attacker.offense.attack, swing),
+        };
+        let guarded = c.defender_state.guarded;
+        let mut total = base * c.mv * c.strength;
+        if defend.is_none() {
+            // `StandardRules`' flat absorb, in its order (no stats = exactly its numbers).
+            total *= 1.0 - defender.defense.absorb.clamp(0.0, 1.0);
+        }
+        if guarded {
+            total *= 1.0 - defender.defense.guard_absorb.clamp(0.0, 1.0);
+        }
+        let mut damage = DamagePacket::new();
+        for &(ty, ratio) in c.damage.parts() {
+            add_capped(&mut damage, ty, (total * ratio * self.type_mult(ty, attack, defend)).max(0.0));
+        }
+        let health = -packet_sum(&damage);
+        if !guarded {
+            let mult = match (attack, swing) {
+                (Some(a), Some(t)) => self.params.poise_mult(&a.weapon, t),
+                _ => 1.0,
+            };
+            let poise = -(c.poise * c.armor * mult).max(0.0);
+            return Outcome { landed: true, defender: PoolDelta { health, stamina: 0.0, poise }, damage, ..Outcome::miss() };
+        }
+        let stamina = self.standard.guard_stamina_damage(c.guard_damage, defender);
+        let guard_break = defender.vitals.stamina.cur - stamina <= 0.0;
+        Outcome { landed: true, defender: PoolDelta { health, stamina: -stamina, poise: 0.0 }, guarded: true, guard_break, damage, ..Outcome::miss() }
+    }
+
+    fn can_start(&self, who: &Fighter, class: ActionClass) -> bool {
+        self.standard.can_start(who, class)
+    }
+
+    fn cost(&self, who: &Fighter, base: f32, strength: f32) -> PoolDelta {
+        self.standard.cost(who, base, strength)
+    }
+
+    fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta {
+        self.standard.regen(who, state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3;
+    use sf_action::RuleKey;
+    use sf_combat::{DamageSplit, DefenderState, HitMask, Side};
+
+    const A: CharacterId = CharacterId(1);
+    const D: CharacterId = CharacterId(2);
+
+    fn fighters() -> (Fighter, Fighter) {
+        let sheet = sf_combat::load(crate::SWORD_1H, &crate::tests::first_candidates).expect("sword_1h compiles");
+        (crate::fighter(A, &sheet, 100.0, 200.0, (0.3, 1.8), true), crate::fighter(D, &sheet, 100.0, 200.0, (0.3, 1.8), true))
+    }
+
+    fn contact(kind: &str, damage: DamageSplit, guarded: bool) -> Contact {
+        Contact {
+            attacker: A,
+            defender: D,
+            move_key: RuleKey::of("test.light1"),
+            hit: 0,
+            strength: 0.5,
+            kind: TagId::of(kind),
+            mv: 1.5,
+            damage,
+            poise: 20.0,
+            armor: 1.0,
+            flags: HitMask(0),
+            guard_damage: 20.0,
+            point: Vec3::ZERO,
+            direction: Vec3::Z,
+            side: Side::Front,
+            defender_state: DefenderState { guarded, ..DefenderState::default() },
+        }
+    }
+
+    /// A longsword-like weapon: chop 10, slash 8, thrust 3 (refused at 0.5 x 10), half condition, weight 20.
+    fn sword() -> WeaponStats {
+        WeaponStats { ranges: [(1.0, 10.0), (1.0, 8.0), (1.0, 3.0)], condition: 0.5, weight: 20.0, blunt: false, normal: true, silver: false }
+    }
+
+    /// Attacker: the sword, `str_term` 1.2, `skill_term` 1; defender: AR 60 (absorb 0.4), Resist Normal Weapons 50,
+    /// fire 25.
+    fn rules(weapon: WeaponStats, werewolf: bool) -> ModernRules {
+        let mut r = ModernRules::default();
+        r.stats.insert(A, CombatStats { attack: Some(AttackStats { weapon, str_term: 1.2, skill_term: 1.0 }), defend: None });
+        let defend = DefendStats { armor_rating: 60.0, resist: vec![(FIRE, 25.0)], resist_normal: 50.0, werewolf };
+        r.stats.insert(D, CombatStats { attack: None, defend: Some(defend) });
+        r
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-5
+    }
+
+    #[test]
+    fn terms() {
+        assert!(close(str_term(50.0, 0.5, 0.1), 1.0));
+        let p = ModernParams::default();
+        assert!(close(p.skill_term(50.0), 1.0) && close(p.skill_term(100.0), 1.25));
+        assert!(close(p.armour_absorb(60.0), 0.4) && close(p.armour_absorb(0.0), 0.0));
+        assert!(close(resist_mult(150.0), 0.0) && close(resist_mult(-150.0), 2.0) && close(resist_mult(25.0), 0.75));
+    }
+
+    /// Offered swing types: slash 8 >= 5 plays as itself, thrust 3 < 5 plays the best (chop); unknown kinds none.
+    #[test]
+    fn swing_types_offered_by_the_record() {
+        let w = sword();
+        assert_eq!(w.best(), SwingType::Chop);
+        assert_eq!(w.swing(SwingType::Slash, 0.5), SwingType::Slash);
+        assert_eq!(w.swing(SwingType::Thrust, 0.5), SwingType::Chop);
+        assert_eq!(w.swing(SwingType::Thrust, 0.3), SwingType::Thrust);
+        assert_eq!(SwingType::of_kind(TagId::of("thrust")), Some(SwingType::Thrust));
+        assert_eq!(SwingType::of_kind(TagId::of("bash")), None);
+    }
+
+    /// Slash: 8 x 0.5 x 1.2 x 1 = 4.8; x mv 1.5 x strength 0.5 = 3.6; x (1 - 0.4) x resist normal 0.5 = 1.08.
+    /// Poise 20 x weight 1 x slash 1. A refused thrust deals the chop: 10 x 0.5 x 1.2 x 0.75 x 0.6 x 0.5 = 1.35,
+    /// poise x chop 1.2 = 24.
+    #[test]
+    fn physical_damage_from_the_record_armour_and_normal_weapon_resistance() {
+        let (a, d) = fighters();
+        let r = rules(sword(), false);
+        let out = r.resolve_contact(&contact("slash", DamageSplit::single(PHYSICAL), false), &a, &d);
+        assert!(out.landed && close(out.defender.health, -1.08) && close(out.defender.poise, -20.0), "{out:?}");
+        assert_eq!(out.damage.len(), 1);
+        assert!(out.damage[0].0 == PHYSICAL && close(out.damage[0].1, 1.08));
+        let out = r.resolve_contact(&contact("thrust", DamageSplit::single(PHYSICAL), false), &a, &d);
+        assert!(close(out.defender.health, -1.35) && close(out.defender.poise, -24.0), "{out:?}");
+    }
+
+    /// 3.6 split 0.75 physical / 0.25 fire: physical 2.7 x 0.6 x 0.5 = 0.81, fire 0.9 x (1 - 0.25) = 0.675
+    /// (armour never on fire).
+    #[test]
+    fn typed_entries_take_their_own_resistance() {
+        let (a, d) = fighters();
+        let (split, _) = DamageSplit::from_ratios(&[(PHYSICAL, 0.75), (FIRE, 0.25)]).unwrap();
+        let out = rules(sword(), false).resolve_contact(&contact("slash", split, false), &a, &d);
+        let of = |ty| out.damage.iter().find(|(t, _)| *t == ty).map(|(_, v)| *v).unwrap();
+        assert!(close(of(PHYSICAL), 0.81) && close(of(FIRE), 0.675) && close(out.defender.health, -1.485), "{out:?}");
+    }
+
+    /// A silver blade on a werewolf: no normal-weapon resistance, x `silver_mult` (1.5 here): 3.6 x 0.6 x 1.5 = 3.24.
+    /// Blunt weight 80: poise x (80 / 20)^0.5 = 2 x 1.25 = 50. Fists (weight 0) keep the row's poise.
+    #[test]
+    fn silver_blunt_and_fists() {
+        let (a, d) = fighters();
+        let silver = WeaponStats { normal: false, silver: true, ..sword() };
+        let mut r = rules(silver, true);
+        r.params.silver_mult = 1.5;
+        let out = r.resolve_contact(&contact("slash", DamageSplit::single(PHYSICAL), false), &a, &d);
+        assert!(close(out.defender.health, -3.24), "{out:?}");
+        let blunt = WeaponStats { weight: 80.0, blunt: true, ..sword() };
+        let out = rules(blunt, false).resolve_contact(&contact("slash", DamageSplit::single(PHYSICAL), false), &a, &d);
+        assert!(close(out.defender.poise, -50.0), "{out:?}");
+        let fists = WeaponStats { weight: 0.0, ..sword() };
+        let out = rules(fists, false).resolve_contact(&contact("slash", DamageSplit::single(PHYSICAL), false), &a, &d);
+        assert!(close(out.defender.poise, -20.0), "{out:?}");
+    }
+
+    /// Guarded: 3.6 x (1 - 0.65) x 0.6 x 0.5 = 0.378, stamina 20 x 0.55 / 1 = 11, no poise.
+    #[test]
+    fn guarded_hits_keep_the_standard_guard() {
+        let (a, d) = fighters();
+        let out = rules(sword(), false).resolve_contact(&contact("slash", DamageSplit::single(PHYSICAL), true), &a, &d);
+        assert!(out.guarded && !out.guard_break, "{out:?}");
+        assert!(close(out.defender.health, -0.378) && close(out.defender.stamina, -11.0) && out.defender.poise == 0.0, "{out:?}");
+    }
+
+    /// Without stats the rules are exactly `StandardRules`, guarded or not, on any split.
+    #[test]
+    fn no_stats_is_exactly_standard_rules() {
+        let (a, mut d) = fighters();
+        d.defense.absorb = 0.3;
+        let (split, _) = DamageSplit::from_ratios(&[(PHYSICAL, 0.75), (FIRE, 0.25)]).unwrap();
+        let modern = ModernRules::default();
+        for guarded in [false, true] {
+            for kind in ["slash", "bash"] {
+                let c = contact(kind, split, guarded);
+                assert_eq!(modern.resolve_contact(&c, &a, &d), StandardRules::default().resolve_contact(&c, &a, &d), "{kind} {guarded}");
+            }
+        }
+    }
+}
