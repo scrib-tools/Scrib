@@ -3,14 +3,14 @@
 [workspace]
 resolver = "3"
 members = ["superfargoth/crates/*", "bevyrrowind/crates/*", "bevyrrowind/apps/*"]
-# `superfargoth/vendor`: patched third-party crates (`[patch.crates-io]` below), not ours to lint or test.
+# `superfargoth/vendor`, `bevyrrowind/vendor`: patched third-party crates (`[patch]` below), not ours to lint or test.
 # `superfargoth/plugins`: the NVIDIA-linking DLSS plugin (`plugins/sf_dlss`) is its own workspace, shipped apart.
-exclude = ["superfargoth/vendor", "superfargoth/plugins"]
+exclude = ["superfargoth/vendor", "bevyrrowind/vendor", "superfargoth/plugins"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.97.1"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/TODO/scrib"
 
@@ -75,6 +75,18 @@ bevy_flair = { version = "0.9", default-features = false }
 # Grass blades (sf_groundcover_bevy only, groundcover.md "Blades: integration facts (GC-3R)"). Exact pin: struct
 # literals break between 0.20.x releases (its CHANGELOG). Features avian, rapier, debug stay off.
 bevy_grass = { version = "=0.20.6", default-features = false }
+# declared for a later adoption, not used yet (owner 2026-11-30); first use: bevyrrowind/docs/specs/nif-runtime.md
+# "Why our own particles" (GPU particles). Would need feature `3d` (its default adds `2d` and `gpu_tests`).
+bevy_hanabi = { version = "=0.20.0", default-features = false }
+# declared for a later adoption, not used yet (owner 2026-11-30); first use: superfargoth/docs/specs/audio.md "Backend"
+# (Firewheel mixer). Would need `cpal` (output) + `wav` + `mp3` (mw_audio resolves .mp3/.wav) + `reflect`.
+bevy_seedling = { version = "=0.9.0", default-features = false }
+# declared for a later adoption, not used yet (owner 2026-11-30); first use: superfargoth/docs/specs/ui.md
+# (world-anchored UI, e.g. enemy health bars). No features.
+bevy_ui_anchor = { version = "=0.13.0", default-features = false }
+# declared for a later adoption, not used yet (owner 2026-11-30); first use: superfargoth/docs/specs/ui.md localization
+# (beside the direct `fluent-bundle` below). No features.
+bevy_fluent = { version = "=0.16.0", default-features = false }
 # Full engine. Framework: examples and tools only (dev-dependency), never a direct library dependency; bevy_grass
 # pulls it into sf_groundcover_bevy as a normal (transitive) dependency.
 # Game: no features here; each crate asks for exactly what it uses, the app picks the full set.
@@ -133,7 +145,7 @@ rapier3d = { version = "0.36.1", default-features = false, features = ["dim3", "
 # churn, upgrades only in the "update all" pass). `libm`: identical floats on every platform (host-authoritative
 # co-op, reproducible bakes); `polyref64`: upstream DT_POLYREF64 tiles. No `crowd`/`tilecache` yet (NV8, NV10),
 # `parallel` only in the bake crate (NV4). Vendored with a small own patch (superfargoth/vendor/README.md).
-navmesh-rs = { version = "=0.2.2", default-features = false, features = ["libm", "recast", "detour", "polyref64"] }
+navmesh-rs = { version = "=0.2.6", default-features = false, features = ["libm", "recast", "detour", "polyref64"] }
 # Save/wire format (sf_save) and the game's round-trip tests.
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rayon = "1.12"
@@ -145,7 +157,7 @@ rstar = { version = "0.13", default-features = false }
 rustfft = "6.4"
 semver = { version = "1", features = ["serde"] }
 # Saved-type shape goldens (save.md "Drift guard"); tests only (sf_save_bevy).
-serde-reflection = { version = "0.6", default-features = false }
+serde-reflection = { version = "0.7", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smallvec = "1"
@@ -153,7 +165,7 @@ smallvec = "1"
 spade = "2.15"
 tempfile = "3"
 thiserror = "2"
-toml = "0.9"
+toml = "1"
 # Bink 1 video decoding (sf_video; video.md "Reuse"). GPL-3.0-or-later, pure Rust.
 infinitier_bik_decoder = "0.1.0"
 # FBX import at bake time (sf_anim `fbx` feature): bindings to the single-file ufbx C library, built with `cc`.
@@ -176,13 +188,13 @@ delirium-sdk = { git = "https://github.com/ronokopl/delirium-physics-no-game", r
 # `kv::unlock_own`: the fork's stand-in engine numbers (safe Rust; the SDK's `nm_unlock_own` is the C entry).
 delirium-data = { git = "https://github.com/ronokopl/delirium-physics-no-game", rev = "cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e" }
 # Platform data directories: the bake cache lives in the local data dir.
-dirs = "6"
+dirs = "7"
 encoding_rs = "0.8"
 # Seeded RNG for NPC wander rolls (same version Bevy already pulls in).
 fastrand = "2.5"
 # Pathgrid graphs and A* (same version Bevy already pulls in).
 petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
-winreg = "0.55"
+winreg = "0.56"
 
 # Framework crates: `version` matches `workspace.package.version` (cargo-deny `wildcards`; crates.io needs it).
 # Feature unification (build-perf.md "Feature unification", BS1c): a feature of a Bevy-using crate that the game
@@ -344,7 +356,7 @@ mw_worldgen = { path = "bevyrrowind/crates/mw_worldgen" }
 # big_space with dirty-tree pruning in low-precision propagation (superfargoth/vendor/big_space,
 # "superfargoth patch" comments; superfargoth/docs/research/perf/README.md item 2). Drop once upstream has it.
 big_space = { path = "superfargoth/vendor/big_space" }
-# Bevy 0.20.0 with bevyengine/bevy PRs #26149 (`Core3dShadows`: a slim schedule for point/spot shadow
+# Bevy 0.20.1 with bevyengine/bevy PRs #26149 (`Core3dShadows`: a slim schedule for point/spot shadow
 # views) and #26161 (skip re-rendering unchanged point/spot shadow maps); superfargoth/vendor/README.md.
 # Drop on the Bevy release that ships both.
 bevy_core_pipeline = { path = "superfargoth/vendor/bevy_core_pipeline" }
@@ -352,10 +364,10 @@ bevy_pbr = { path = "superfargoth/vendor/bevy_pbr" }
 bevy_render = { path = "superfargoth/vendor/bevy_render" }
 # bevy_grass 0.20.6, own patches for the floating origin (superfargoth/vendor/README.md); unchanged so far.
 bevy_grass = { path = "superfargoth/vendor/bevy_grass" }
-# bevy_shader 0.20.0, own patch W2a (superfargoth/vendor/README.md): `ShaderCache::{prepare, finish}` + `ShaderJob`, so
+# bevy_shader 0.20.1, own patch W2a (superfargoth/vendor/README.md): `ShaderCache::{prepare, finish}` + `ShaderJob`, so
 # shader composition runs outside the pipeline cache's shader lock (bevyengine/bevy#26152). Drop when upstream does.
 bevy_shader = { path = "superfargoth/vendor/bevy_shader" }
-# bevy_solari 0.20.0, own patch (superfargoth/vendor/README.md): the scene bind group exists whenever the TLAS
+# bevy_solari 0.20.1, own patch (superfargoth/vendor/README.md): the scene bind group exists whenever the TLAS
 # has instances, lights or not (probe GI traces lightless interiors; Solari's lighting still skips them), plus
 # read-only scene counts. Drop when upstream builds the bind group without lights.
 bevy_solari = { path = "superfargoth/vendor/bevy_solari" }
@@ -363,15 +375,21 @@ bevy_solari = { path = "superfargoth/vendor/bevy_solari" }
 # (superfargoth/plugins/sf_dlss), loaded at runtime from <exe>/dlss/; superfargoth/vendor/README.md.
 # Keep while the game is GPL.
 dlss_wgpu = { path = "superfargoth/vendor/dlss_wgpu" }
-# navmesh-rs 0.2.2, own patch (superfargoth/vendor/README.md): `DetachedQuery` public, so sf_nav_recast keeps each
+# navmesh-rs 0.2.6, own patch (superfargoth/vendor/README.md): `DetachedQuery` public, so sf_nav_recast keeps each
 # sliced A* in its own job. Drop when upstream exposes detached (or self-owned) sliced A* state.
 navmesh-rs = { path = "superfargoth/vendor/navmesh-rs" }
-# wgpu-core 30.0.1, own patch (superfargoth/vendor/README.md, docs/research/wgpu-pass-rewalk-2026-11-17.md): an
+# wgpu-core 30.0.2, own patch (superfargoth/vendor/README.md, docs/research/wgpu-pass-rewalk-2026-11-17.md): an
 # opt-in, default-off switch so a render pass walks each bind group's textures once (`command::bind_group_walk`),
 # plus walk counters. Drop when upstream stops re-walking bind groups on rebind (gfx-rs/wgpu#9738).
 wgpu-core = { path = "superfargoth/vendor/wgpu-core" }
 # Our feature-unification crate in place of the crates.io stub (`workspace-hack` above).
 workspace-hack = { path = "superfargoth/crates/workspace-hack" }
+
+# delirium at the pinned commit with its `=0.20.0` Bevy pins widened to `0.20` (manifest only; sources untouched),
+# so the workspace takes Bevy 0.20.1 (bevyrrowind/vendor/README.md). Game-only, GPL-3.0-only. Drop when the fork's
+# manifest allows 0.20.1.
+[patch."https://github.com/ronokopl/delirium-physics-no-game"]
+delirium = { path = "bevyrrowind/vendor/delirium" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

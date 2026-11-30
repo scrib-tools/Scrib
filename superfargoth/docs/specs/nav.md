@@ -58,10 +58,14 @@ avoidance, and take only `PathCorridor` and `LocalBoundary` from Detour. Fliers:
 ## Reuse (Bevy, then crates, then our own)
 
 - **Bevy 0.20** ships no navigation.
-- **`navmesh-rs` 0.2.2** (MIT OR Apache-2.0 + zlib, pure Rust Recast + Detour + DetourCrowd + TileCache, bit-exact
-  with upstream `9f4ce644`; one author): **adopted (NV0, 2026-11-11)**, pinned `=0.2.2`, features `libm`
+- **`navmesh-rs` 0.2.6** (MIT OR Apache-2.0 + zlib, pure Rust Recast + Detour + DetourCrowd + TileCache, bit-exact
+  with upstream `9f4ce644`; one author): **adopted (NV0, 2026-11-11)**, pinned `=0.2.6`, features `libm`
   (cross-platform determinism) + `polyref64`, vendored with one own patch (`superfargoth/vendor/README.md`), behind
   `NavBackend` in `sf_nav_recast`. [Spike report](../research/navmesh-spike-nv0-2026-11-11.md).
+  As built (UP-4, 2026-11-30): re-pinned 0.2.2 -> 0.2.6, patch rebased (upstream still keeps `DetachedQuery`
+  crate-private). The `sf_nav_bake` synthetic-town bake (10 tiles, 2 coarse, links) is byte-identical on both, so
+  `sf_nav_recast::BAKE_TAG` keeps its "0.2.2" text on purpose: it names the tile format, and changing it would rebake
+  every nav cache for nothing. Bump it once a navmesh-rs update changes tile bytes.
 - Rejected (research §5.2): `rerecast` (no tiles; re-check at "update all"), `landmass` (glam 0.30 + `dodgy_2d`, no
   dynamic obstacles; its islands idea becomes nav regions), `vleue_navigator`/`polyanya` (2D/layered),
   `oxidized_navigation` (archived), `bevy_northstar`/flow-field crates (grids). `petgraph` covers the graphs.

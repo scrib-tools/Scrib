@@ -17,6 +17,9 @@ use super::{
 use crate::budget::spend_one;
 use crate::{Budget, Budgeted, Error, UpstreamFixes};
 
+/// A landing polygon and the point on it, if one was found within the search radius.
+type LinkLanding = Option<(PolyRef, [f32; 3])>;
+
 pub(crate) const H_SCALE: f32 = 0.999;
 
 #[inline]
@@ -32,6 +35,11 @@ const DETAIL_MASK: u32 = 0x0ff_ffff;
 
 /// Polygon filter and traversal cost (`dtQueryFilter`).
 pub trait QueryFilter {
+    /// Uniform positive traversal multiplier, or `None` for unsupported costs.
+    /// Implementations opting in promise the same cost on every passable polygon.
+    fn uniform_cost(&self) -> Option<f32> {
+        None
+    }
     /// Whether the polygon may be visited.
     fn pass_filter(&self, r: PolyRef, tile: &MeshTile, poly: &Poly) -> bool;
     /// Cost of moving from `pa` to `pb` across `cur` (between `prev` and `next`,
@@ -69,6 +77,11 @@ impl Default for DefaultFilter {
 }
 
 impl QueryFilter for DefaultFilter {
+    fn uniform_cost(&self) -> Option<f32> {
+        let first = self.area_cost[0];
+        (first.is_finite() && first > 0.0 && self.area_cost.iter().all(|&c| c == first))
+            .then_some(first)
+    }
     #[inline]
     fn pass_filter(&self, _r: PolyRef, _tile: &MeshTile, poly: &Poly) -> bool {
         (poly.flags & self.include_flags) != 0 && (poly.flags & self.exclude_flags) == 0
@@ -143,6 +156,9 @@ pub(crate) struct QueryData {
 /// Whether a tile that a search's node pool touched was unloaded or removed since
 /// `epoch` (see [`NavMesh::changed_since`]).
 pub(crate) fn pool_changed(nav: &NavMesh, epoch: u64, pool: &NodePool) -> bool {
+    if nav.runtime_links_changed_at() > epoch {
+        return true;
+    }
     if nav.epoch() == epoch {
         return false;
     }
@@ -205,6 +221,36 @@ impl<'a> NavMeshQuery<'a> {
     /// The navmesh this query reads.
     pub fn nav(&self) -> &'a NavMesh {
         self.nav
+    }
+
+    #[inline]
+    pub(crate) fn passes_filter<F: QueryFilter + ?Sized>(
+        &self,
+        (r, tile, poly): Tp<'_>,
+        filter: &F,
+    ) -> bool {
+        if !filter.pass_filter(r, tile, poly) {
+            return false;
+        }
+        if !tile.managed_link_tile {
+            return true;
+        }
+
+        // Only enter a managed link if both of its ground endpoints pass the
+        // same filter. This also keeps blocked links out of partial paths.
+        let mut next = poly.first_link;
+        if next == NULL_LINK {
+            return false;
+        }
+        while next != NULL_LINK {
+            let edge = tile.links[next as usize];
+            let (r, tile, poly) = self.tp(edge.r#ref);
+            if !filter.pass_filter(r, tile, poly) {
+                return false;
+            }
+            next = edge.next;
+        }
+        true
     }
 
     #[inline]
@@ -441,7 +487,7 @@ impl<'a> NavMeshQuery<'a> {
                     continue;
                 }
                 let nei = self.tp(nref);
-                if !filter.pass_filter(nref, nei.1, nei.2) {
+                if !self.passes_filter(nei, filter) {
                     continue;
                 }
                 let Some((va, vb)) = self.portal_points_tp(best, nei) else {
@@ -587,10 +633,7 @@ impl<'a> NavMeshQuery<'a> {
                 let Some(poly) = tile.polys.get(ip as usize) else {
                     return true;
                 };
-                if filter.pass_filter(r, tile, poly) && !f(tile, ip as usize, r) {
-                    return false;
-                }
-                true
+                !filter.pass_filter(r, tile, poly) || f(tile, ip as usize, r)
             })
         });
         Ok(())
@@ -692,6 +735,39 @@ impl<'a> NavMeshQuery<'a> {
         let (r, exhausted) = budget
             .scoped(|b| self.find_nearest_poly_impl(center, half_extents, filter, &mut Some(b)));
         Ok(Budgeted::of(r?, exhausted))
+    }
+
+    pub(crate) fn find_link_landing(
+        &self,
+        point: [f32; 3],
+        radius: f32,
+        filter: &DefaultFilter,
+        budget: &mut Budget,
+    ) -> Result<Budgeted<LinkLanding>, Error> {
+        let mut best = f64::INFINITY;
+        let mut result = None;
+        let radius2 = f64::from(radius) * f64::from(radius);
+        let (scan, exhausted) = budget.scoped(|b| {
+            self.query_polygons_until(
+                &point,
+                &[radius; 3],
+                filter,
+                &mut |tile, ip, poly| {
+                    if let Some((snap, distance)) =
+                        super::navmesh::link_landing_candidate(tile, ip, point)
+                        && distance <= radius2
+                        && distance < best
+                    {
+                        best = distance;
+                        result = Some((poly, snap));
+                    }
+                    true
+                },
+                &mut Some(b),
+            )
+        });
+        scan?;
+        Ok(Budgeted::of(result, exhausted))
     }
 
     fn find_nearest_poly_impl<F: QueryFilter + ?Sized>(
@@ -946,7 +1022,7 @@ impl<'a> NavMeshQuery<'a> {
                     continue;
                 }
                 let nei = self.tp(nref);
-                if !filter.pass_filter(nref, nei.1, nei.2) {
+                if !self.passes_filter(nei, filter) {
                     continue;
                 }
                 let cross_side = if link.side != 0xff { link.side >> 1 } else { 0 };
@@ -1249,7 +1325,7 @@ impl<'a> NavMeshQuery<'a> {
                     continue;
                 }
                 let nei = self.tp(nref);
-                if !filter.pass_filter(nref, nei.1, nei.2) {
+                if !self.passes_filter(nei, filter) {
                     continue;
                 }
                 let cross_side =
@@ -1838,9 +1914,10 @@ pub(crate) fn closest_point_on_boundary(tile: &MeshTile, poly: &Poly, pos: &[f32
 // between crowd updates. Attaching borrows the navmesh only for that update.
 //
 // superfargoth patch (own: public detached query): `DetachedQuery` was crate-private and
-// built only with `crowd` (for `PathQueue`). Public and ungated here, so a caller can own
-// sliced A* state (one detached query per search, poolable: no lifetime) and attach it to
-// a borrowed navmesh only for each step, like the resumable searches. To offer upstream.
+// built only with `crowd` or `route` (for `PathQueue` and the route window). Public and
+// ungated here, so a caller can own sliced A* state (one detached query per search,
+// poolable: no lifetime) and attach it to a borrowed navmesh only for each step, like the
+// resumable searches. To offer upstream.
 /// A [`NavMeshQuery`] without its navmesh borrow (not in recastnavigation): the node
 /// pools, the open list and the sliced-search state, kept across steps while the
 /// caller mutates tiles. [`DetachedQuery::attach`] borrows a navmesh for one step and
@@ -1850,10 +1927,10 @@ pub(crate) fn closest_point_on_boundary(tile: &MeshTile, poly: &Poly, pos: &[f32
 /// [`NavMeshQuery::update_sliced_find_path`]: removing a tile the search touched fails
 /// it with [`Error::MeshChanged`]; added tiles do not.
 pub struct DetachedQuery {
-    node_pool: NodePool,
+    pub(crate) node_pool: NodePool,
     tiny_node_pool: NodePool,
-    open_list: NodeQueue,
-    query: QueryData,
+    pub(crate) open_list: NodeQueue,
+    pub(crate) query: QueryData,
     fixes: UpstreamFixes,
 }
 impl DetachedQuery {

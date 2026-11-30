@@ -27,6 +27,10 @@ pub enum Error {
     Failed,
     /// A polygon or tile reference is stale, out of range or of the wrong kind.
     InvalidRef,
+    /// Persisted reference layout differs from the receiving navmesh.
+    RefLayoutMismatch,
+    /// A tile-cache processor changed the cached tile location.
+    TileCacheRetargeted,
     /// Navmesh tile bytes are malformed.
     InvalidTileData(TileDataError),
     /// Stored tile state (polygon flags and areas) was rejected.
@@ -35,6 +39,15 @@ pub enum Error {
     TileSlotOccupied,
     /// The navmesh has no free tile slot (or the requested slot is in use).
     NoFreeTile,
+    /// A ground tile has no reserved link capacity for the requested connection.
+    NoLinkCapacity {
+        /// Tile column x.
+        x: i32,
+        /// Tile column y.
+        y: i32,
+        /// Ground tile layer.
+        layer: i32,
+    },
     /// Advancing a tile slot salt would reuse an old reference generation.
     SaltExhausted,
     /// Ear clipping was incomplete in strict mode (not in recastnavigation).
@@ -49,10 +62,31 @@ pub enum Error {
     /// A tile lies outside a keyed navmesh's grid (not in recastnavigation).
     TileOutsideGrid,
     /// A resumable or sliced search was continued after a tile it had touched was
-    /// unloaded or removed (not in recastnavigation); restart the search.
+    /// unloaded or removed, or after a runtime link edit. Restart the search.
     MeshChanged,
     /// The call was stopped by its [`CancelToken`] (not in recastnavigation).
     Cancelled,
+    /// The requested algorithm does not support this traversal model.
+    Unsupported,
+    /// Snapshot bytes are malformed (not in recastnavigation).
+    InvalidSnapshot(SnapshotError),
+}
+
+/// Why snapshot bytes were rejected.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub enum SnapshotError {
+    /// The bytes end before the snapshot does.
+    TooShort,
+    /// The magic number is not the snapshot's.
+    WrongMagic,
+    /// The version is not one this build reads.
+    WrongVersion,
+    /// A stored value is out of its valid range (the message names it).
+    InvalidValue(&'static str),
+    /// Bytes follow the end of the snapshot.
+    TrailingBytes,
 }
 
 /// Why stored tile state was rejected on restore.
@@ -79,7 +113,7 @@ pub enum TileStateError {
 pub enum TileDataError {
     /// The magic number is not `'DNAV'`.
     WrongMagic,
-    /// The version is not 7.
+    /// The version is not 7, or a reference-layout trailer names an unknown version.
     WrongVersion,
     /// A count in the header is negative or the sections do not fit the buffer.
     BadSize,
@@ -107,12 +141,20 @@ impl fmt::Display for Error {
             Error::AllocationFailed => f.write_str("allocation failed"),
             Error::FormatLimit(p) => write!(f, "format limit: {p}"),
             Error::Failed => f.write_str("query failed"),
+            Error::RefLayoutMismatch => f.write_str("reference layout mismatch"),
+            Error::TileCacheRetargeted => f.write_str("tile-cache processor changed tile location"),
             Error::InvalidRef => f.write_str("invalid reference"),
             Error::InvalidTileData(r) => write!(f, "invalid tile data: {r:?}"),
             Error::InvalidTileState(r) => write!(f, "invalid tile state: {r:?}"),
             Error::TileSlotOccupied => f.write_str("tile location already occupied"),
             Error::SaltExhausted => f.write_str("tile slot salt exhausted"),
             Error::NoFreeTile => f.write_str("no free tile slot"),
+            Error::NoLinkCapacity { x, y, layer } => {
+                write!(
+                    f,
+                    "no reserved runtime link capacity in tile ({x}, {y}, {layer})"
+                )
+            }
             Error::PartialTriangulation {
                 failed_contours,
                 missing_triangles,
@@ -124,6 +166,8 @@ impl fmt::Display for Error {
             Error::TileOutsideGrid => f.write_str("tile outside the keyed grid"),
             Error::MeshChanged => f.write_str("navmesh changed under the search"),
             Error::Cancelled => f.write_str("cancelled"),
+            Error::Unsupported => f.write_str("unsupported traversal model"),
+            Error::InvalidSnapshot(r) => write!(f, "invalid snapshot: {r:?}"),
         }
     }
 }
@@ -225,7 +269,9 @@ pub struct Workspace {
     usage: Usage,
     /// Set only by the crate's own pipelines while every compact field they pass
     /// to a stage was built by this crate and not exposed to caller edits since.
+    #[cfg(feature = "recast")]
     compact_trusted: bool,
+    #[cfg(feature = "recast")]
     pub(crate) regions_removed_small: u32,
     /// Checked at every work charge when present.
     cancel: Option<CancelToken>,
@@ -242,7 +288,9 @@ impl Workspace {
         Workspace {
             limits,
             usage: Usage::default(),
+            #[cfg(feature = "recast")]
             compact_trusted: false,
+            #[cfg(feature = "recast")]
             regions_removed_small: 0,
             cancel: None,
         }
@@ -256,11 +304,13 @@ impl Workspace {
 
     /// Whether the compact field passed to the running stage is known valid, so the
     /// whole-grid connection scan can be skipped (its work is still charged).
+    #[cfg(feature = "recast")]
     #[inline]
     pub(crate) fn compact_trusted(&self) -> bool {
         self.compact_trusted
     }
 
+    #[cfg(all(feature = "recast", any(feature = "detour", test)))]
     pub(crate) fn set_compact_trusted(&mut self, trusted: bool) {
         self.compact_trusted = trusted;
     }
@@ -280,11 +330,13 @@ impl Workspace {
         self.usage
     }
 
+    #[cfg(any(feature = "recast", feature = "crowd"))]
     pub(crate) fn begin(&mut self) {
         self.usage = Usage::default();
     }
 
     /// Charges `n` work units.
+    #[cfg(any(feature = "recast", feature = "crowd"))]
     #[inline]
     pub(crate) fn work(&mut self, n: u64) -> Result<(), Error> {
         if let Some(token) = &self.cancel
@@ -329,6 +381,7 @@ impl Workspace {
     }
 
     /// Grows `v` by `additional` elements of capacity, charging the bytes.
+    #[cfg(any(feature = "recast", feature = "crowd"))]
     pub(crate) fn reserve<T>(&mut self, v: &mut Vec<T>, additional: usize) -> Result<(), Error> {
         if v.capacity() - v.len() >= additional {
             return Ok(());
@@ -344,6 +397,7 @@ impl Workspace {
     }
 
     /// Pushes onto `v`, growing it through the workspace.
+    #[cfg(feature = "recast")]
     #[inline]
     pub(crate) fn push<T>(&mut self, v: &mut Vec<T>, value: T) -> Result<(), Error> {
         if v.len() == v.capacity() {
@@ -430,6 +484,7 @@ pub(crate) fn ceilf(x: f32) -> f32 {
 
 /// `floorf(x) as i32` without the library call: truncate, then step down for a
 /// negative fraction. Saturates and maps NaN to zero exactly like the `as` cast.
+#[cfg(any(feature = "recast", feature = "crowd-world", test))]
 #[inline(always)]
 pub(crate) fn floor_i32(x: f32) -> i32 {
     let t = x as i32;
@@ -441,6 +496,7 @@ pub(crate) fn floor_i32(x: f32) -> i32 {
 }
 
 /// `ceilf(x) as i32` without the library call (see [`floor_i32`]).
+#[cfg(any(feature = "recast", test))]
 #[inline(always)]
 pub(crate) fn ceil_i32(x: f32) -> i32 {
     let t = x as i32;
@@ -451,6 +507,7 @@ pub(crate) fn ceil_i32(x: f32) -> i32 {
     }
 }
 
+#[cfg(any(feature = "recast", feature = "crowd"))]
 #[inline]
 pub(crate) fn cosf(x: f32) -> f32 {
     #[cfg(all(feature = "std", not(feature = "libm")))]
@@ -464,24 +521,28 @@ pub(crate) fn cosf(x: f32) -> f32 {
 }
 
 /// `rcMin` for floats: `a < b ? a : b` (not `f32::min`, which treats NaN differently).
+#[cfg(feature = "recast")]
 #[inline(always)]
 pub(crate) fn fmin(a: f32, b: f32) -> f32 {
     if a < b { a } else { b }
 }
 
 /// `rcMax` for floats: `a > b ? a : b`.
+#[cfg(feature = "recast")]
 #[inline(always)]
 pub(crate) fn fmax(a: f32, b: f32) -> f32 {
     if a > b { a } else { b }
 }
 
 /// `rcSqr`.
+#[cfg(feature = "recast")]
 #[inline(always)]
 pub(crate) fn sqr(a: f32) -> f32 {
     a * a
 }
 
 /// `rcClamp` for integers.
+#[cfg(feature = "recast")]
 #[inline(always)]
 pub(crate) fn clamp(v: i32, lo: i32, hi: i32) -> i32 {
     if v < lo {
@@ -493,11 +554,13 @@ pub(crate) fn clamp(v: i32, lo: i32, hi: i32) -> i32 {
     }
 }
 
+#[cfg(feature = "recast")]
 #[inline(always)]
 pub(crate) fn vsub(a: &[f32], b: &[f32]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
+#[cfg(feature = "recast")]
 #[inline(always)]
 pub(crate) fn vcross(v1: &[f32; 3], v2: &[f32; 3]) -> [f32; 3] {
     [
@@ -507,6 +570,7 @@ pub(crate) fn vcross(v1: &[f32; 3], v2: &[f32; 3]) -> [f32; 3] {
     ]
 }
 
+#[cfg(feature = "recast")]
 #[inline(always)]
 pub(crate) fn vnormalize(v: &mut [f32; 3]) {
     let d = 1.0 / sqrtf(sqr(v[0]) + sqr(v[1]) + sqr(v[2]));
@@ -515,6 +579,7 @@ pub(crate) fn vnormalize(v: &mut [f32; 3]) {
     v[2] *= d;
 }
 
+#[cfg(feature = "recast")]
 #[inline(always)]
 pub(crate) fn vmin(mn: &mut [f32; 3], v: &[f32]) {
     mn[0] = fmin(mn[0], v[0]);
@@ -522,6 +587,7 @@ pub(crate) fn vmin(mn: &mut [f32; 3], v: &[f32]) {
     mn[2] = fmin(mn[2], v[2]);
 }
 
+#[cfg(feature = "recast")]
 #[inline(always)]
 pub(crate) fn vmax(mx: &mut [f32; 3], v: &[f32]) {
     mx[0] = fmax(mx[0], v[0]);
@@ -529,6 +595,7 @@ pub(crate) fn vmax(mx: &mut [f32; 3], v: &[f32]) {
     mx[2] = fmax(mx[2], v[2]);
 }
 
+#[cfg(feature = "recast")]
 #[inline(always)]
 pub(crate) fn v3(s: &[f32]) -> [f32; 3] {
     [s[0], s[1], s[2]]

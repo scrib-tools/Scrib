@@ -18,7 +18,7 @@ Vvardenfell [5]. **Classic** uses the same navigation (OpenMW navigates by navme
 
 - **Owner-verified:** NV-1 baked tiles stream around the player and follow the terrain (Balmora, 2026-11-18); NV-2 NPCs
   walk smoothly on the fixed tick at any fps (NV7a); MA3 wander on the navmesh (AI-2).
-- **Built, headless:** `sf_nav` core + `navmesh-rs` 0.2.2 backend (vendored, one patch); bake `nav.tiles` (humanoid
+- **Built, headless:** `sf_nav` core + `navmesh-rs` 0.2.6 backend (vendored, one patch); bake `nav.tiles` (humanoid
   57,516 tiles 215.8 s, `large` 69 s, 304.5 MiB; warm re-bake 2.2 s); NV4c ring (one anchor, humanoid only, scaffold
   `NavRingScaffold`; 517 tiles resident at Seyda Neen); NV6 sliced query service; NV8 corridor (Detour parity);
   **NV11a-d1** (2026-11-26): stable `LinkId`, `WorldGraph` door routes, `portal_query` (distance, LOS through seamless
@@ -77,7 +77,9 @@ Vvardenfell [5]. **Classic** uses the same navigation (OpenMW navigates by navme
     2026-11-23). All new numbers (field resolution, clearance, stuck window, rebuild cap) are `ai.nav.*` tunables.
 15. **Net-ready:** host-only paths and rebuilds, applied at tick boundaries in key order; clients route only for UI.
 16. **Re-pin `navmesh-rs`** (0.2.2 → 0.2.6 upstream) only in the batched update-all pass, after checking whether upstream
-    took our detached-query patch (NV-R1).
+    took our detached-query patch (NV-R1). **Done 2026-11-30 (UP-4):** upstream did not take it (still crate-private), so
+    the patch is rebased; synthetic-town bake products are byte-identical to 0.2.2 (no rebake). 0.2.3+
+    `NavMesh::replace_tile` / `replace_tile_budgeted` (`src/detour/navmesh/replace.rs`) are now available to NV10b.
 
 ## 4. Stages
 
@@ -150,7 +152,7 @@ Ends with: a pilgrim walks Balmora to Caldera; leave and come back, and she's fu
 | ID | Deliverable | Crate | Depends | Verify |
 |---|---|---|---|---|
 | NV10a | Door polys: closed = cost, locked = filtered unless admitted; zero rebuilds | `sf_nav`, `sf_nav_bevy` | MA21 | exact filter cases |
-| NV10b | Dirty-tile runtime rebuild: worker, budget, coalesced, atomic swap at tick boundary; first move navmesh-rs 0.2.2 -> 0.2.6 (0.2.3 `replace_tile` / `replace_tile_budgeted` is the swap; rebase our `DetachedQuery` patch, upstream keeps it crate-private; compare tile-blob blake3 before/after, differ = rebake), unless the batched "update all" pass does it first (NV-R1, `docs/research/gameplay-2026-11-25/nav-r1.md`) | `sf_nav_bevy`, `sf_nav_bake` | NV0b | rebuilt tile = offline bake bit for bit; ≤ budget |
+| NV10b | Dirty-tile runtime rebuild: worker, budget, coalesced, atomic swap at tick boundary; `replace_tile` / `replace_tile_budgeted` is the swap (navmesh-rs 0.2.6 since UP-4 2026-11-30: patch rebased, tile blobs byte-identical to 0.2.2) | `sf_nav_bevy`, `sf_nav_bake` | NV0b | rebuilt tile = offline bake bit for bit; ≤ budget |
 | NV10c | Missing-tile generation with disk cache, off the frame (loading screen or workers ahead of streaming; owner Q1, yes) | `sf_nav_bevy` | NV10b | generated = baked; second load reads cache |
 | NV15 | Destruction feed: `Destroyed` on walkable geometry marks tiles dirty | `sf_interaction_bevy` → `sf_nav_bevy` | NV10b, IN1 | broken barricade opens a path; owner NV-4 |
 | NV16 | Activators and containers are navmesh obstacles (the mover's solid set; IN32d dc64d84b) | `mw_bake` | – | **done 2026-11-26** (`is_solid` = `mw_world::source::MOVER_SOLID`, shared with the physics hook; `RULES_VERSION` 2; 2 tests) |

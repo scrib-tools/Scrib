@@ -1,5 +1,6 @@
 //! The navmesh (`dtNavMesh`): tile slots, poly refs and links.
 
+use alloc::collections::BTreeSet;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
@@ -7,16 +8,23 @@ use super::math::*;
 use super::tile::{MeshTile, Poly, peek_header};
 use super::{
     DETAIL_EDGE_BOUNDARY, EXT_LINK, NAVMESH_STATE_MAGIC, NAVMESH_STATE_VERSION, NULL_LINK,
-    OFFMESH_CON_BIDIR, POLYTYPE_OFFMESH_CONNECTION, PolyRef, TileRef, VERTS_PER_POLYGON,
+    OFFMESH_CON_BIDIR, OffMeshKind, POLYTYPE_OFFMESH_CONNECTION, PolyRef, TileRef,
+    VERTS_PER_POLYGON,
 };
 use crate::common::floorf;
 use crate::{Error, Limits, TileDataError};
 use alloc::boxed::Box;
 
+mod links;
+#[cfg(feature = "dynamic")]
+mod modifiers;
+mod replace;
+pub use links::{Landing, LinkId, LinkReport, LinkSpec};
 pub(crate) mod stream;
+pub use replace::Replaced;
 pub use stream::{
     Committed, EdgeKind, PreparedTile, REMOVAL_LOG_CAPACITY, RefState, ResidencyRecord, SlotPolicy,
-    TileKey, UnloadedTile, content_hash, prepare_tile,
+    TileKey, UnloadedTile, content_hash, prepare_tile, prepare_tile_with_layout,
 };
 
 // An owner token survives moves. A cloned mesh gets a new token because the two
@@ -60,6 +68,12 @@ struct Slot {
     /// Set while the slot's tile is unloaded: the slot is reserved for that tile and
     /// keeps its salt.
     parked: Option<stream::Parked>,
+    /// Content hash of the resident tile when it is known without hashing again
+    /// (tiles committed from a [`PreparedTile`]).
+    hash: Option<[u8; 32]>,
+    change_stamp: u64,
+    #[cfg(feature = "dynamic")]
+    state_stamp: u64,
 }
 
 /// A never-allocated slot (read through [`SlotTable`] for pages not allocated yet).
@@ -69,6 +83,10 @@ static EMPTY_SLOT: Slot = Slot {
     tile: None,
     used: false,
     parked: None,
+    hash: None,
+    change_stamp: 0,
+    #[cfg(feature = "dynamic")]
+    state_stamp: 0,
 };
 
 /// Slots per page of a keyed navmesh (pages are allocated on first use, so a large
@@ -171,11 +189,13 @@ impl core::ops::IndexMut<usize> for SlotTable {
 ///
 /// Each tile slot carries a salt that is part of every ref into it; removing a
 /// tile increments the salt, so refs to the removed tile stop validating. The salt
-/// has `salt_bits` bits (16 with 64-bit refs, at least 10 with 32-bit refs) and
-/// skips 0. At salt `2^salt_bits - 1`, a removal, forgotten reservation or
-/// replacement requiring a new salt fails with [`Error::SaltExhausted`] before
-/// mutation. Thus a slot permits at most `2^salt_bits - 2` salt advances in its
-/// lifetime (65,534 with 64-bit refs). Identical unload/reload remains possible.
+/// has `salt_bits` bits (16 with 64-bit refs, at least 10 with 32-bit refs, or as
+/// set by a [`RefLayout`]) and skips 0. At salt `2^salt_bits - 1`, a removal,
+/// forgotten reservation or replacement requiring a new salt fails with
+/// [`Error::SaltExhausted`] before mutation. Thus a slot permits at most
+/// `2^salt_bits - 2` salt advances in its lifetime (65,534 with 64-bit refs;
+/// [`NavMesh::salt_headroom`] reports what is left). Identical unload/reload and
+/// [`NavMesh::replace_tile`] with identical content remain possible.
 ///
 /// [`NavMesh::unload_tile`] evicts a tile without changing its salt, so refs
 /// survive an identical reload; see the streaming section of the `detour` module
@@ -199,8 +219,14 @@ pub struct NavMesh {
     occupied: Option<[i32; 4]>,
     /// Whether off-mesh connections resolve their far endpoint in any tile.
     global_off_mesh: bool,
+    // Ordered by destination column and layer, then owning slot.
+    baked_link_owners: BTreeSet<(i32, i32, i32, usize)>,
+    runtime_links: links::RuntimeLinks,
     /// Streaming state: slot policy, unloaded tiles, known columns, epoch.
     stream: stream::StreamState,
+    change_epoch: u64,
+    #[cfg(feature = "dynamic")]
+    modifiers: modifiers::Modifiers,
 }
 
 /// A slot chosen for a tile, before anything changed.
@@ -225,9 +251,55 @@ enum Placement {
     Restore { idx: u32, salt: u32, stale: bool },
 }
 
-/// Salt, tile and polygon bits of the ref layout of `params`, after checking the
-/// parameters (`dtNavMesh::init`).
-fn layout_bits(params: &NavMeshParams) -> Result<(u32, u32, u32), Error> {
+/// How the bits of a 64-bit ref are split between salt, tile index and polygon
+/// index (not in recastnavigation; see [`NavMesh::with_layout`]).
+///
+/// The default, 16 salt / 28 tile / 20 polygon bits, is upstream's `DT_POLYREF64`
+/// layout and what [`NavMesh::new`] uses. [`RefLayout::WIDE_SALT`] trades polygon
+/// bits for salt bits: 16,384 polygons per tile and 4,194,302 salt advances per
+/// slot instead of 65,534, for slots whose tiles are replaced often over a long
+/// session. The layout defines the meaning of every ref; callers must keep it
+/// alongside persisted refs. Residency records and unload-state blobs name it
+/// explicitly and are refused by a navmesh with another layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct RefLayout {
+    /// Salt bits (at least 10, at most 32).
+    pub salt_bits: u8,
+    /// Tile index bits (at most 31); `max_tiles` must fit.
+    pub tile_bits: u8,
+    /// Polygon index bits (at most 31); `max_polys` and every tile's polygon count
+    /// must fit.
+    pub poly_bits: u8,
+}
+
+impl RefLayout {
+    /// 22 salt, 28 tile and 14 polygon bits.
+    pub const WIDE_SALT: RefLayout = RefLayout {
+        salt_bits: 22,
+        tile_bits: 28,
+        poly_bits: 14,
+    };
+
+    /// A layout of the given field widths; [`NavMesh::with_layout`] checks it.
+    pub const fn new(salt_bits: u8, tile_bits: u8, poly_bits: u8) -> RefLayout {
+        RefLayout {
+            salt_bits,
+            tile_bits,
+            poly_bits,
+        }
+    }
+}
+
+impl Default for RefLayout {
+    /// Upstream's 64-bit layout: 16 salt, 28 tile, 20 polygon bits.
+    fn default() -> Self {
+        RefLayout::new(16, 28, 20)
+    }
+}
+
+/// Checks the counts, origin and tile sizes of `params` (`dtNavMesh::init`).
+fn check_params(params: &NavMeshParams) -> Result<(), Error> {
     if params.max_tiles <= 0 || params.max_polys <= 0 {
         return Err(Error::InvalidParameter(
             "max_tiles and max_polys must be positive",
@@ -237,6 +309,13 @@ fn layout_bits(params: &NavMeshParams) -> Result<(u32, u32, u32), Error> {
     if !visfinite(&params.orig) || !size_ok(params.tile_width) || !size_ok(params.tile_height) {
         return Err(Error::InvalidParameter("orig, tile size"));
     }
+    Ok(())
+}
+
+/// Salt, tile and polygon bits of the ref layout of `params`, after checking the
+/// parameters (`dtNavMesh::init`).
+fn layout_bits(params: &NavMeshParams) -> Result<(u32, u32, u32), Error> {
+    check_params(params)?;
     if PolyRef::BITS == 64 {
         if params.max_tiles > 1 << 28 || params.max_polys > 1 << 20 {
             return Err(Error::InvalidParameter(
@@ -258,6 +337,37 @@ fn layout_bits(params: &NavMeshParams) -> Result<(u32, u32, u32), Error> {
         }
         Ok((salt_bits, tile_bits, poly_bits))
     }
+}
+
+/// [`layout_bits`] with an explicit layout: with 64-bit refs any layout whose
+/// fields fit (and fit `params`); with 32-bit refs only the layout `params`
+/// implies.
+fn layout_bits_with(params: &NavMeshParams, layout: RefLayout) -> Result<(u32, u32, u32), Error> {
+    let want = (
+        u32::from(layout.salt_bits),
+        u32::from(layout.tile_bits),
+        u32::from(layout.poly_bits),
+    );
+    if PolyRef::BITS != 64 {
+        let derived = layout_bits(params)?;
+        if derived != want {
+            return Err(Error::InvalidParameter(
+                "an explicit ref layout needs 64-bit refs",
+            ));
+        }
+        return Ok(derived);
+    }
+    check_params(params)?;
+    let (salt, tile, poly) = want;
+    if !(10..=32).contains(&salt) || tile > 31 || poly > 31 || salt + tile + poly > 64 {
+        return Err(Error::InvalidParameter("ref layout field widths"));
+    }
+    if params.max_tiles as u64 > 1u64 << tile || params.max_polys as u64 > 1u64 << poly {
+        return Err(Error::InvalidParameter(
+            "max_tiles or max_polys beyond the ref layout",
+        ));
+    }
+    Ok(want)
 }
 
 /// Tile-grid offset of a portal side (`0` is +x, counter-clockwise).
@@ -351,9 +461,15 @@ fn alloc_link(tile: &mut MeshTile) -> u32 {
 }
 
 fn free_link(tile: &mut MeshTile, link: u32) {
+    let ordinary = tile.links.len() - tile.spare_links as usize;
     if let Some(l) = tile.links.get_mut(link as usize) {
-        l.next = tile.links_free_list;
-        tile.links_free_list = link;
+        let free = if link as usize >= ordinary {
+            &mut tile.runtime_links_free_list
+        } else {
+            &mut tile.links_free_list
+        };
+        l.next = *free;
+        *free = link;
     }
 }
 
@@ -443,6 +559,27 @@ pub(crate) fn poly_height(tile: &MeshTile, ip: usize, pos: &[f32]) -> Option<f32
         }
     }
     Some(closest_point_on_detail_edges(tile, ip, pos, false)[1])
+}
+
+// Shared by in-mesh runtime links and cross-frame dock endpoints.
+pub(crate) fn link_landing_candidate(
+    tile: &MeshTile,
+    ip: usize,
+    point: [f32; 3],
+) -> Option<([f32; 3], f64)> {
+    if tile.polys.get(ip)?.poly_type() != super::POLYTYPE_GROUND {
+        return None;
+    }
+    let (snap, _) = closest_point_on_poly_in_tile(tile, ip, &point);
+    let d = snap
+        .into_iter()
+        .zip(point)
+        .map(|(a, b)| {
+            let delta = f64::from(a) - f64::from(b);
+            delta * delta
+        })
+        .sum();
+    Some((snap, d))
 }
 
 /// `dtNavMesh::closestPointOnPoly` on polygon `ip` of `tile`.
@@ -559,6 +696,34 @@ pub(crate) fn find_nearest_poly_in_tile(
     nearest
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum OffMeshPair {
+    Legacy,
+    Global,
+    Baked,
+    RefreshSteps,
+}
+
+// A sampled landing is inside its ground polygon. Rank stacked polygons by
+// actual surface height, without collapsing differences within walkable_climb.
+fn baked_landing(tile: &MeshTile, p: &[f32], radius: f32) -> Option<(u32, V3)> {
+    let half = [radius, radius.max(tile.header.walkable_climb), radius];
+    let min = vsub(p, &half);
+    let max = vadd(p, &half);
+    let mut best = None;
+    let mut distance = f32::INFINITY;
+    query_polygons_in_tile_with(tile, &min, &max, &mut |poly| {
+        let (pos, over) = closest_point_on_poly_in_tile(tile, poly as usize, p);
+        let dy = (pos[1] - p[1]).abs();
+        if over && dy <= half[1] && dy < distance {
+            distance = dy;
+            best = Some((poly, pos));
+        }
+        true
+    });
+    best
+}
+
 impl NavMesh {
     /// Creates an empty navmesh (`dtNavMesh::init` with parameters). The origin must
     /// be finite and the tile sizes finite and positive.
@@ -581,7 +746,31 @@ impl NavMesh {
         limits: Limits,
         policy: SlotPolicy,
     ) -> Result<NavMesh, Error> {
-        let (salt_bits, tile_bits, poly_bits) = layout_bits(params)?;
+        Self::build(params, limits, policy, layout_bits(params)?)
+    }
+
+    /// [`NavMesh::with_policy`] with an explicit 64-bit ref layout, for example
+    /// [`RefLayout::WIDE_SALT`] for slots whose tiles are replaced often (see
+    /// [`RefLayout`]). Tiles for this navmesh are prepared with
+    /// [`prepare_tile_with_layout`]. [`Error::InvalidParameter`] when a field is
+    /// outside its range, the fields need more than 64 bits, `params.max_tiles` or
+    /// `params.max_polys` do not fit, or, with 32-bit refs, `layout` is not the
+    /// layout `params` implies.
+    pub fn with_layout(
+        params: &NavMeshParams,
+        limits: Limits,
+        policy: SlotPolicy,
+        layout: RefLayout,
+    ) -> Result<NavMesh, Error> {
+        Self::build(params, limits, policy, layout_bits_with(params, layout)?)
+    }
+
+    fn build(
+        params: &NavMeshParams,
+        limits: Limits,
+        policy: SlotPolicy,
+        (salt_bits, tile_bits, poly_bits): (u32, u32, u32),
+    ) -> Result<NavMesh, Error> {
         policy.validate(params)?;
         let keyed = matches!(policy, SlotPolicy::Keyed { .. });
         let mut lut = if keyed {
@@ -640,12 +829,57 @@ impl NavMesh {
             resident: 0,
             occupied: None,
             global_off_mesh: false,
+            baked_link_owners: BTreeSet::new(),
+            runtime_links: links::RuntimeLinks::default(),
             stream: stream::StreamState::new(policy)?,
+            change_epoch: 0,
+            #[cfg(feature = "dynamic")]
+            modifiers: modifiers::Modifiers::default(),
         })
     }
 
     pub(crate) fn report_identity(&self) -> &Arc<()> {
         &self.identity.0
+    }
+
+    /// Current revision of tile residency, content, effective polygon state
+    /// and runtime link connectivity. Independent of the structural epoch.
+    pub fn change_epoch(&self) -> u64 {
+        self.change_epoch
+    }
+
+    /// Last change revision of a resident tile. Returns `None` for a stale or
+    /// unloaded tile reference.
+    pub fn tile_change_stamp(&self, tile: TileRef) -> Option<u64> {
+        let ti = self.resident_slot(tile).ok()?;
+        Some(self.slots[ti].change_stamp)
+    }
+
+    fn advance_change_epoch(&mut self) -> u64 {
+        self.change_epoch = self.change_epoch.saturating_add(1);
+        self.change_epoch
+    }
+
+    fn stamp_tile_change(&mut self, ti: usize) {
+        let stamp = self.advance_change_epoch();
+        self.slots[ti].change_stamp = stamp;
+    }
+
+    fn stamp_state(&mut self, ti: usize) {
+        #[cfg(feature = "dynamic")]
+        {
+            self.slots[ti].state_stamp = self.modifiers.advance();
+        }
+        self.stamp_tile_change(ti);
+    }
+
+    // A watched corridor can still name a slot after it loses its tile or salt.
+    #[cfg(feature = "crowd")]
+    pub(crate) fn corridor_tile_changed(&self, poly: PolyRef, since: u64) -> bool {
+        let ti = self.decode_poly_id_tile(poly) as usize;
+        self.slots
+            .get(ti)
+            .is_some_and(|slot| slot.change_stamp > since)
     }
 
     /// The limits the tile reader applies.
@@ -681,6 +915,28 @@ impl NavMesh {
     /// Maximum number of tiles.
     pub fn max_tiles(&self) -> i32 {
         self.params.max_tiles
+    }
+
+    /// The ref layout: salt, tile and polygon bits (with 32-bit refs, the layout
+    /// the parameters imply).
+    pub fn ref_layout(&self) -> RefLayout {
+        RefLayout::new(
+            self.salt_bits as u8,
+            self.tile_bits as u8,
+            self.poly_bits as u8,
+        )
+    }
+
+    /// Whether the layout differs from the one [`NavMesh::new`] gives the same
+    /// parameters (only possible with 64-bit refs). Such a navmesh writes the
+    /// layout into residency records and tile state blobs.
+    pub(crate) fn has_explicit_layout(&self) -> bool {
+        PolyRef::BITS == 64 && self.ref_layout() != RefLayout::default()
+    }
+
+    /// The largest salt a slot can hold; a slot at this salt cannot advance.
+    pub(crate) fn salt_mask(&self) -> u32 {
+        ((1u64 << self.salt_bits) - 1) as u32
     }
 
     /// The tile in slot `i`, if any.
@@ -814,6 +1070,17 @@ impl NavMesh {
             .collect()
     }
 
+    fn ground_tiles_at(&self, x: i32, y: i32, max: usize) -> Vec<usize> {
+        self.chain(x, y)
+            .filter(|&i| {
+                self.tile(i).is_some_and(|t| {
+                    t.header.x == x && t.header.y == y && self.link_layer() != Some(t.header.layer)
+                })
+            })
+            .take(max)
+            .collect()
+    }
+
     /// Tile-grid bounds `[min x, min y, max x, max y]` that cover every resident
     /// tile (`None` when the navmesh is empty). The bounds grow as tiles are added
     /// and may stay wider than the resident tiles after removals.
@@ -845,7 +1112,7 @@ impl NavMesh {
         if cells <= self.slots.len() as u64 {
             for y in y0..=y1 {
                 for x in x0..=x1 {
-                    for ti in self.tiles_at(x, y, 32) {
+                    for ti in self.ground_tiles_at(x, y, 32) {
                         if !f(ti) {
                             return;
                         }
@@ -865,7 +1132,7 @@ impl NavMesh {
         locs.sort_unstable();
         locs.dedup();
         for (y, x) in locs {
-            for ti in self.tiles_at(x, y, 32) {
+            for ti in self.ground_tiles_at(x, y, 32) {
                 if !f(ti) {
                     return;
                 }
@@ -877,7 +1144,7 @@ impl NavMesh {
         let (dx, dy) = side_offset(side);
         // A neighbour outside the i32 grid does not exist.
         match (x.checked_add(dx), y.checked_add(dy)) {
-            (Some(nx), Some(ny)) => self.tiles_at(nx, ny, 32),
+            (Some(nx), Some(ny)) => self.ground_tiles_at(nx, ny, 32),
             _ => Vec::new(),
         }
     }
@@ -961,34 +1228,67 @@ impl NavMesh {
         tile.off_mesh_cons.get(usize::try_from(ip).ok()?)
     }
 
-    fn poly_mut(&mut self, r: PolyRef) -> Result<&mut Poly, Error> {
-        self.tile_and_poly_by_ref(r)?;
-        let (_, it, ip) = self.decode_poly_id(r);
-        self.slots
-            .get_mut(it as usize)
-            .and_then(|s| s.tile.as_deref_mut())
-            .and_then(|t| t.polys.get_mut(ip as usize))
-            .ok_or(Error::InvalidRef)
-    }
-
-    /// Sets a polygon's flags.
+    /// Sets a polygon's flags. On a modifier-managed polygon this sets the
+    /// caller's base flags except for bits owned by enabled flag effects.
+    /// Owned bits keep their previous base values so effective flags can be
+    /// used in a read-modify-write.
     pub fn set_poly_flags(&mut self, r: PolyRef, flags: u16) -> Result<(), Error> {
-        self.poly_mut(r)?.flags = flags;
+        self.tile_and_poly_by_ref(r)?;
+        let (_, ti, ip) = self.decode_poly_id(r);
+        let (ti, ip) = (ti as usize, ip as usize);
+        #[cfg(feature = "dynamic")]
+        if self.set_modifier_base(
+            ti,
+            ip,
+            crate::dynamic::BaseState {
+                flags: Some(flags),
+                area: None,
+            },
+        )? {
+            return Ok(());
+        }
+        let poly = &mut self.tile_mut(ti).polys[ip];
+        let changed = poly.flags != flags;
+        poly.flags = flags;
+        if changed {
+            self.stamp_state(ti);
+        }
         Ok(())
     }
 
-    /// A polygon's flags.
+    /// A polygon's effective flags.
     pub fn poly_flags(&self, r: PolyRef) -> Result<u16, Error> {
         Ok(self.tile_and_poly_by_ref(r)?.1.flags)
     }
 
-    /// Sets a polygon's area.
+    /// Sets a polygon's area, masked to six bits. On a modifier-managed
+    /// polygon this sets the caller's base area when no enabled area effect
+    /// owns it. While owned, the base area is preserved.
     pub fn set_poly_area(&mut self, r: PolyRef, area: u8) -> Result<(), Error> {
-        self.poly_mut(r)?.set_area(area);
+        self.tile_and_poly_by_ref(r)?;
+        let (_, ti, ip) = self.decode_poly_id(r);
+        let (ti, ip) = (ti as usize, ip as usize);
+        #[cfg(feature = "dynamic")]
+        if self.set_modifier_base(
+            ti,
+            ip,
+            crate::dynamic::BaseState {
+                flags: None,
+                area: Some(area & 63),
+            },
+        )? {
+            return Ok(());
+        }
+        let poly = &mut self.tile_mut(ti).polys[ip];
+        let before = poly.area();
+        poly.set_area(area);
+        if before != poly.area() {
+            self.stamp_state(ti);
+        }
         Ok(())
     }
 
-    /// A polygon's area.
+    /// A polygon's effective area.
     pub fn poly_area(&self, r: PolyRef) -> Result<u8, Error> {
         Ok(self.tile_and_poly_by_ref(r)?.1.area())
     }
@@ -1001,10 +1301,21 @@ impl NavMesh {
         let polys = usize::try_from(t.header.poly_count).map_err(|_| Error::InvalidRef)?;
         polys
             .checked_mul(TILE_POLY_STATE_SIZE)
-            .and_then(|n| n.checked_add(TILE_STATE_HEADER_SIZE))
+            .and_then(|n| {
+                n.checked_add(TILE_STATE_HEADER_SIZE + usize::from(self.has_explicit_layout()) * 4)
+            })
             .ok_or(Error::SizeOverflow)
     }
 
+    /// Persisted layout checks cover `restore_tile_state`, `restore_tile`,
+    /// `restore_tile_allow_stale`, `add_tile`, `prepare_tile`,
+    /// `prepare_tile_with_layout`, `commit`, `commit_budgeted`,
+    /// `commit_with_state`, `replace_tile`, `replace_tile_budgeted` and
+    /// `restore_residency` (also after `ResidencyRecord::from_bytes`). Untagged
+    /// legacy artifacts mean default layout; unknown layouts are rejected.
+    /// Nondefault state uses version 2 and four layout bytes after the polygons;
+    /// default state retains version 1 byte for byte.
+    ///
     /// Writes the state of a resident tile into `out` (`dtNavMesh::storeTileState`)
     /// and returns the bytes written, [`NavMesh::tile_state_size`].
     ///
@@ -1012,7 +1323,11 @@ impl NavMesh {
     /// and area. It is bound to the tile's current ref, so it can be restored only
     /// into the same tile incarnation, not after the tile was removed and added
     /// again. The blob is little-endian; polygon entries are `u16` flags, `u8` area
-    /// and a zero pad byte (upstream leaves the pad uninitialised).
+    /// and a pad byte (upstream leaves the pad uninitialised). The pad is 0 for an
+    /// ordinary polygon and 2 for a polygon the modifier layer manages, whose
+    /// stored values are effective ones: a restore leaves those polygons as the
+    /// current layer derives them. [`NavMesh::unload_tile`] also writes 1 for an
+    /// unmanaged polygon with caller edits.
     /// [`Error::BufferTooSmall`] when `out` is shorter than the state.
     pub fn store_tile_state(&self, tile: TileRef, out: &mut [u8]) -> Result<usize, Error> {
         let size = self.tile_state_size(tile)?;
@@ -1020,42 +1335,83 @@ impl NavMesh {
             return Err(Error::BufferTooSmall);
         }
         let t = self.tile_by_ref(tile).ok_or(Error::InvalidRef)?;
+        #[cfg(feature = "dynamic")]
+        let slot = self.decode_poly_id(tile).1 as usize;
         out[0..4].copy_from_slice(&NAVMESH_STATE_MAGIC.to_le_bytes());
-        out[4..8].copy_from_slice(&NAVMESH_STATE_VERSION.to_le_bytes());
+        let version = if self.has_explicit_layout() {
+            2
+        } else {
+            NAVMESH_STATE_VERSION
+        };
+        out[4..8].copy_from_slice(&version.to_le_bytes());
         out[8..TILE_STATE_HEADER_SIZE].copy_from_slice(&tile.to_le_bytes());
-        for (p, s) in t
+        for (ip, (p, s)) in t
             .polys
             .iter()
             .zip(out[TILE_STATE_HEADER_SIZE..size].chunks_exact_mut(TILE_POLY_STATE_SIZE))
+            .enumerate()
         {
             s[0..2].copy_from_slice(&p.flags.to_le_bytes());
             s[2] = p.area();
-            s[3] = 0;
+            #[cfg(feature = "dynamic")]
+            {
+                s[3] = self.modifiers.state_pad(slot, ip);
+            }
+            #[cfg(not(feature = "dynamic"))]
+            {
+                let _ = ip;
+                s[3] = 0;
+            }
+        }
+        if self.has_explicit_layout() {
+            let l = self.ref_layout();
+            out[size - 4..size].copy_from_slice(&[l.salt_bits, l.tile_bits, l.poly_bits, 0]);
         }
         Ok(size)
     }
 
     /// Restores polygon flags and areas stored by [`NavMesh::store_tile_state`]
     /// (`dtNavMesh::restoreTileState`). The tile's ref and polygon refs do not
-    /// change.
+    /// change. Modifier-managed polygons keep the result derived from the
+    /// current layer, including caller base edits saved in that layer.
     ///
     /// The blob is untrusted: it is checked completely before the tile is touched.
     /// Errors, in upstream's order: [`Error::InvalidRef`] for a ref that is not a
     /// resident tile; [`Error::InvalidTileState`] with
     /// [`TileStateError::TooShort`](crate::TileStateError::TooShort) when `data` is shorter than the tile's state,
     /// `WrongMagic`, `WrongVersion`, or `WrongTile` when the stored ref differs from
-    /// `tile`. Bytes after the state and the pad bytes are ignored. Area ids are
+    /// `tile`. Layout mismatches return [`Error::RefLayoutMismatch`]. A supplied
+    /// unload footer is also checked for layout. Other trailing bytes and pad
+    /// bytes are ignored. Area ids are
     /// masked to 6 bits, as `setPolyArea` does.
     pub fn restore_tile_state(&mut self, tile: TileRef, data: &[u8]) -> Result<(), Error> {
         let polys = self.tile_by_ref(tile).ok_or(Error::InvalidRef)?.polys.len();
-        let size = stream::check_state(tile, polys, data)?;
+        let size = stream::check_state(tile, polys, data, self.ref_layout())?;
         let (_, it, _) = self.decode_poly_id(tile);
-        let t = self
+        self.restore_checked_state(it as usize, data, size)
+    }
+
+    fn restore_checked_state(&mut self, ti: usize, data: &[u8], size: usize) -> Result<(), Error> {
+        let tile = self
             .slots
-            .get_mut(it as usize)
+            .get_mut(ti)
             .and_then(|s| s.tile.as_deref_mut())
             .ok_or(Error::InvalidRef)?;
-        stream::apply_state(t, data, size);
+        // Entries marked as managed hold effective values: the tile already
+        // derives those polygons from the current layer over the caller base.
+        if stream::apply_state(tile, data, size, |ip, pad| {
+            #[cfg(feature = "dynamic")]
+            {
+                pad == modifiers::MANAGED_PAD || self.modifiers.manages_state(ti, ip)
+            }
+            #[cfg(not(feature = "dynamic"))]
+            {
+                let _ = (ip, pad);
+                false
+            }
+        }) {
+            self.stamp_state(ti);
+        }
         Ok(())
     }
 
@@ -1071,6 +1427,9 @@ impl NavMesh {
     /// saved navmesh with the same refs. The slot must be free, and either have
     /// never held a tile (any salt is accepted) or `tile_ref` must carry the slot's
     /// current salt, so a ref to a removed tile can never become valid again.
+    /// Bytes exported by nondefault meshes carry an NRFL layout trailer;
+    /// untagged bytes mean default layout. A different or unknown layout returns
+    /// [`Error::RefLayoutMismatch`] before mutation.
     /// Errors: [`Error::InvalidRef`] for a null ref, a ref with bits outside the
     /// layout, salt 0 or a stale salt; [`Error::NoFreeTile`] when the slot is out
     /// of range or in use; otherwise as [`NavMesh::add_tile`].
@@ -1099,6 +1458,10 @@ impl NavMesh {
         if tile_ref == 0 || !self.ref_in_layout(tile_ref) {
             return Err(Error::InvalidRef);
         }
+        let stored = super::tile::stored_layout(&data)?;
+        if stored.map_or(self.has_explicit_layout(), |l| l != self.ref_layout()) {
+            return Err(Error::RefLayoutMismatch);
+        }
         let (salt, idx, _) = self.decode_poly_id(tile_ref);
         if salt == 0 {
             return Err(Error::InvalidRef);
@@ -1106,8 +1469,9 @@ impl NavMesh {
         self.insert_tile(data, Placement::Restore { idx, salt, stale })
     }
 
-    fn insert_tile(&mut self, data: Vec<u8>, place: Placement) -> Result<TileRef, Error> {
+    fn insert_tile(&mut self, mut data: Vec<u8>, place: Placement) -> Result<TileRef, Error> {
         let h = peek_header(&data)?;
+        self.check_ground_layer(h.layer)?;
         if PolyRef::BITS == 32
             && (h.poly_count < 0 || self.poly_bits < ilog2(next_pow2(h.poly_count as u32)))
         {
@@ -1119,6 +1483,7 @@ impl NavMesh {
         if h.poly_count < 0 || h.poly_count as u64 > (1u64 << self.poly_bits) {
             return Err(Error::InvalidTileData(TileDataError::TooManyPolys));
         }
+        super::tile::tag_layout(&mut data, self.ref_layout())?;
         // Find the slot (and its free-list predecessor) without changing anything, so
         // every check below can still fail with the navmesh untouched.
         let target = self.choose_slot(h.x, h.y, h.layer, place)?;
@@ -1219,18 +1584,40 @@ impl NavMesh {
         hash: Option<[u8; 32]>,
         internally_linked: bool,
     ) -> Result<TileRef, Error> {
-        let ti = target.ti;
         let salt = if target.parked_hash.is_some_and(|old| hash != Some(old)) {
             self.next_salt(target.salt)?
         } else {
             target.salt
         };
         // Finish fallible preflight before the slot and free list change.
-        self.slots.ensure(ti)?;
+        self.slots.ensure(target.ti)?;
+        Ok(self.attach(tile, target, salt, hash, internally_linked))
+    }
+
+    /// The infallible half of [`NavMesh::link_in`]: puts `tile` into slot
+    /// `target.ti` (whose page is allocated) with `salt` and links it.
+    fn attach(
+        &mut self,
+        tile: MeshTile,
+        target: Target,
+        salt: u32,
+        hash: Option<[u8; 32]>,
+        internally_linked: bool,
+    ) -> TileRef {
+        let ti = target.ti;
+        let mut tile = tile;
+        tile.managed_link_tile = self.link_layer() == Some(tile.header.layer);
+        #[cfg(feature = "dynamic")]
+        let stamp = {
+            if let Some(old) = target.parked_hash.filter(|&old| hash != Some(old)) {
+                self.modifiers
+                    .prune_bases((tile.header.x, tile.header.y, tile.header.layer, old));
+            }
+            self.modifiers.attach_tile(&mut tile, ti, hash)
+        };
         let h = &tile.header;
         let (hx, hy, hl) = (h.x, h.y, h.layer);
 
-        // Commit: nothing below fails.
         if let Some(prev) = target.prev {
             let nxt = self.slots[ti].next;
             if prev < 0 {
@@ -1251,7 +1638,13 @@ impl NavMesh {
         s.salt = salt;
         s.parked = None;
         s.tile = Some(Box::new(tile));
+        #[cfg(feature = "dynamic")]
+        {
+            s.state_stamp = stamp;
+        }
+        s.hash = hash;
         s.used = true;
+        self.stamp_tile_change(ti);
         self.stream.bump_epoch();
         self.resident += 1;
         self.occupied = Some(match self.occupied {
@@ -1259,6 +1652,9 @@ impl NavMesh {
             Some([x0, y0, x1, y1]) => [x0.min(hx), y0.min(hy), x1.max(hx), y1.max(hy)],
         });
 
+        if self.link_layer() == Some(hl) {
+            return self.tile_ref(ti);
+        }
         let base = self.base_ref(ti);
         let tile = self.tile_mut(ti);
         if internally_linked {
@@ -1275,7 +1671,7 @@ impl NavMesh {
         }
         self.base_off_mesh_links(ti);
         self.connect_ext_off_mesh_links(ti, ti, -1);
-        for j in self.tiles_at(hx, hy, 32) {
+        for j in self.ground_tiles_at(hx, hy, 32) {
             if j == ti {
                 continue;
             }
@@ -1295,18 +1691,23 @@ impl NavMesh {
         if self.global_off_mesh {
             self.rebuild_global_links();
         }
-        Ok(self.tile_ref(ti))
+        self.attach_baked_links(ti);
+        self.runtime_ground_changed();
+        self.tile_ref(ti)
     }
 
     /// Removes a tile and returns the bytes it was added from (`removeTile`). The
     /// slot's salt is incremented, so refs to the removed tile no longer validate
     /// (see the salt exhaustion limit on [`NavMesh`]). All or nothing: on error the
-    /// navmesh is unchanged.
+    /// navmesh is unchanged. Nondefault-layout bytes include an NRFL provenance
+    /// trailer, which must be retained alongside saved refs.
     pub fn remove_tile(&mut self, r: TileRef) -> Result<Vec<u8>, Error> {
         let ti = self.resident_slot(r)?;
+        self.check_ground_layer(self.tile_unchecked(ti as u32).header.layer)?;
         let next = self.next_salt(self.slots[ti].salt)?;
-        let tile = self.detach(ti);
+        let tile = self.detach(ti, false);
         self.release_slot(ti, next);
+        self.runtime_ground_changed();
         Ok(tile.map(|t| t.data).unwrap_or_default())
     }
 
@@ -1331,8 +1732,7 @@ impl NavMesh {
 
     /// The next salt, refusing reuse before any mutation.
     fn next_salt(&self, salt: u32) -> Result<u32, Error> {
-        let mask = ((1u64 << self.salt_bits) - 1) as u32;
-        if salt >= mask {
+        if salt >= self.salt_mask() {
             Err(Error::SaltExhausted)
         } else {
             Ok(salt + 1)
@@ -1358,12 +1758,19 @@ impl NavMesh {
     /// Takes the tile out of slot `ti`: lookup list, links from its neighbours and
     /// global pairs. The slot's salt, free-list state and reservation are left to
     /// the caller.
-    fn detach(&mut self, ti: usize) -> Option<Box<MeshTile>> {
-        let (x, y) = self.tile(ti).map(|t| (t.header.x, t.header.y))?;
+    fn detach(&mut self, ti: usize, retain_dynamic_bases: bool) -> Option<Box<MeshTile>> {
+        let (x, y, layer) = self
+            .tile(ti)
+            .map(|t| (t.header.x, t.header.y, t.header.layer))?;
+        let ground = self.link_layer() != Some(layer);
+        if ground {
+            self.clear_runtime_edges();
+            self.detach_baked_links(ti);
+        }
         if !self.stream.is_keyed() {
             self.unlink_lookup(ti, x, y);
         }
-        for j in self.tiles_at(x, y, 32) {
+        for j in self.ground_tiles_at(x, y, 32) {
             if j != ti {
                 self.unconnect_links(j, ti);
             }
@@ -1373,12 +1780,23 @@ impl NavMesh {
                 self.unconnect_links(j, ti);
             }
         }
-        if self.global_off_mesh {
+        if self.global_off_mesh && ground {
             self.disconnect_global_pairs(ti);
         }
         let tile = self.slots[ti].tile.take();
+        #[cfg(feature = "dynamic")]
+        if let Some(tile) = tile.as_deref() {
+            if !retain_dynamic_bases {
+                self.modifiers.prune_resident_bases(tile, ti);
+            }
+            self.modifiers.detach_tile(tile, ti);
+        }
+        #[cfg(not(feature = "dynamic"))]
+        let _ = retain_dynamic_bases;
+        self.slots[ti].hash = None;
+        self.stamp_tile_change(ti);
         self.resident = self.resident.saturating_sub(1);
-        if self.global_off_mesh {
+        if self.global_off_mesh && ground {
             self.rebuild_global_links();
         }
         if self.resident == 0 {
@@ -1446,7 +1864,12 @@ impl NavMesh {
             let con = tile.off_mesh_cons[i];
             let half = [con.rad, tile.header.walkable_climb, con.rad];
             let p = &con.pos[0..3];
-            let Some((ip, nearest)) = find_nearest_poly_in_tile(tile, p, &half) else {
+            let landing = if con.kind().is_some() {
+                baked_landing(tile, p, con.rad)
+            } else {
+                find_nearest_poly_in_tile(tile, p, &half)
+            };
+            let Some((ip, nearest)) = landing else {
                 continue;
             };
             if sqr(nearest[0] - p[0]) + sqr(nearest[2] - p[2]) > sqr(con.rad) {
@@ -1581,14 +2004,14 @@ impl NavMesh {
     }
 
     fn connect_ext_off_mesh_links(&mut self, ti: usize, target: usize, side: i32) {
-        self.link_off_mesh(ti, target, side, false);
+        self.link_off_mesh(ti, target, side, OffMeshPair::Legacy);
     }
 
     /// Links the off-mesh connections of `target` whose far endpoint lies outside its
     /// bounds to the polygons of `ti`, wherever `ti` is in the grid (global links,
     /// not in recastnavigation). Pairs upstream already resolves are left to it.
     fn connect_global_off_mesh_links(&mut self, ti: usize, target: usize) {
-        self.link_off_mesh(ti, target, -1, true);
+        self.link_off_mesh(ti, target, -1, OffMeshPair::Global);
     }
 
     /// Whether upstream resolves the far endpoint of a connection of `owner` with
@@ -1601,7 +2024,7 @@ impl NavMesh {
             .contains(&landing)
     }
 
-    fn link_off_mesh(&mut self, ti: usize, target: usize, side: i32, global: bool) {
+    fn link_off_mesh(&mut self, ti: usize, target: usize, side: i32, pair: OffMeshPair) {
         let opposite = if side == -1 {
             0xff
         } else {
@@ -1616,13 +2039,31 @@ impl NavMesh {
         for i in 0..ncons {
             let tt = self.tile_unchecked(target as u32);
             let con = tt.off_mesh_cons[i];
-            if global {
-                if con.side == 0xff || ti == target || self.upstream_resolves(target, con.side, ti)
+            let kind = con.kind();
+            let baked = kind.is_some();
+            if baked != matches!(pair, OffMeshPair::Baked | OffMeshPair::RefreshSteps)
+                || (pair == OffMeshPair::RefreshSteps && kind != Some(OffMeshKind::Step))
+            {
+                continue;
+            }
+            match pair {
+                OffMeshPair::Legacy if con.side != opposite => continue,
+                OffMeshPair::Global
+                    if con.side == 0xff
+                        || ti == target
+                        || self.upstream_resolves(target, con.side, ti) =>
                 {
                     continue;
                 }
-            } else if con.side != opposite {
-                continue;
+                OffMeshPair::Baked | OffMeshPair::RefreshSteps => {
+                    let landing = &self.tile_unchecked(ti as u32).header;
+                    if self.baked_link_destination(tt, &con)
+                        != (landing.x, landing.y, landing.layer)
+                    {
+                        continue;
+                    }
+                }
+                _ => {}
             }
             let cp = con.poly as usize;
             if tt.polys[cp].first_link == NULL_LINK {
@@ -1630,13 +2071,33 @@ impl NavMesh {
             }
             let half = [con.rad, tt.header.walkable_climb, con.rad];
             let p = &con.pos[3..6];
-            let Some((ip, nearest)) =
-                find_nearest_poly_in_tile(self.tile_unchecked(ti as u32), p, &half)
-            else {
+            let tile = self.tile_unchecked(ti as u32);
+            let landing = if baked {
+                baked_landing(tile, p, con.rad)
+            } else {
+                find_nearest_poly_in_tile(tile, p, &half)
+            };
+            let Some((ip, nearest)) = landing else {
                 continue;
             };
             if sqr(nearest[0] - p[0]) + sqr(nearest[2] - p[2]) > sqr(con.rad) {
                 continue;
+            }
+            if kind == Some(OffMeshKind::Step) {
+                let end = tile_base | ip as PolyRef;
+                let duplicate = self.legacy_covers_step(tt, cp, end);
+                if duplicate || pair == OffMeshPair::RefreshSteps {
+                    let attached = Self::poly_links(tt, cp).any(|link| link.edge == 1);
+                    if duplicate {
+                        if attached {
+                            remove_links_where(self.tile_mut(target), Some(cp), |r| r == end);
+                        }
+                        continue;
+                    }
+                    if attached {
+                        continue;
+                    }
+                }
             }
             let tt = self.tile_mut(target);
             let v = tt.polys[cp].verts[1] as usize * 3;
@@ -1647,7 +2108,11 @@ impl NavMesh {
                 let l = &mut tt.links[idx as usize];
                 l.r#ref = tile_base | ip as PolyRef;
                 l.edge = 1;
-                l.side = if global { 0xff } else { opposite };
+                l.side = if pair == OffMeshPair::Legacy {
+                    opposite
+                } else {
+                    0xff
+                };
                 l.bmin = 0;
                 l.bmax = 0;
                 l.next = first;
@@ -1662,7 +2127,7 @@ impl NavMesh {
                     let l = &mut tile.links[tidx as usize];
                     l.r#ref = target_base | con.poly as PolyRef;
                     l.edge = 0xff;
-                    l.side = if global || side == -1 {
+                    l.side = if pair != OffMeshPair::Legacy || side == -1 {
                         0xff
                     } else {
                         side as u8
@@ -1671,6 +2136,92 @@ impl NavMesh {
                     l.bmax = 0;
                     l.next = first;
                     tile.polys[land].first_link = tidx;
+                }
+            }
+        }
+    }
+
+    fn poly_links(tile: &MeshTile, poly: usize) -> impl Iterator<Item = &super::Link> {
+        core::iter::successors(
+            tile.links.get(tile.polys[poly].first_link as usize),
+            |link| tile.links.get(link.next as usize),
+        )
+    }
+
+    // The departure and both connection polygons are in the owner tile.
+    // Their attached end refs identify the exact directed pair across a seam.
+    fn legacy_covers_step(&self, tile: &MeshTile, step: usize, end: PolyRef) -> bool {
+        let Some(start) = Self::poly_links(tile, step).find(|link| link.edge == 0) else {
+            return false;
+        };
+        let first = tile.header.off_mesh_base as usize;
+        let (_, owner, start_poly) = self.decode_poly_id(start.r#ref);
+        Self::poly_links(tile, start_poly as usize).any(|link| {
+            let (_, slot, poly) = self.decode_poly_id(link.r#ref);
+            let poly = poly as usize;
+            if slot != owner || poly < first {
+                return false;
+            }
+            tile.off_mesh_cons
+                .get(poly - first)
+                .is_some_and(|con| con.kind().is_none())
+                && Self::poly_links(tile, poly).any(|link| link.edge == 1 && link.r#ref == end)
+        })
+    }
+
+    fn baked_link_destination(
+        &self,
+        owner: &MeshTile,
+        con: &super::OffMeshConnection,
+    ) -> (i32, i32, i32) {
+        let (x, y) = self.calc_tile_loc(&v3(&con.pos[3..]));
+        (x, y, owner.header.layer)
+    }
+
+    fn baked_destinations(&self, owner: usize) -> BTreeSet<(i32, i32, i32)> {
+        let tile = self.tile_unchecked(owner as u32);
+        tile.off_mesh_cons
+            .iter()
+            .filter(|con| con.kind().is_some())
+            .map(|con| self.baked_link_destination(tile, con))
+            .collect()
+    }
+
+    fn baked_owners_at(&self, x: i32, y: i32, layer: i32) -> impl Iterator<Item = usize> + '_ {
+        self.baked_link_owners
+            .range((x, y, layer, 0)..=(x, y, layer, usize::MAX))
+            .map(|&(_, _, _, owner)| owner)
+    }
+
+    fn attach_baked_links(&mut self, slot: usize) {
+        let h = &self.tile_unchecked(slot as u32).header;
+        let key = (h.x, h.y, h.layer);
+        let owners: Vec<_> = self.baked_owners_at(key.0, key.1, key.2).collect();
+        for owner in owners {
+            self.link_off_mesh(slot, owner, -1, OffMeshPair::Baked);
+        }
+        for (x, y, layer) in self.baked_destinations(slot) {
+            if (x, y, layer) != key {
+                self.baked_link_owners.insert((x, y, layer, slot));
+            }
+            if let Some(landing) = self.tile_index_at(x, y, layer) {
+                self.link_off_mesh(landing, slot, -1, OffMeshPair::Baked);
+            }
+        }
+    }
+
+    fn detach_baked_links(&mut self, slot: usize) {
+        let h = &self.tile_unchecked(slot as u32).header;
+        let key = (h.x, h.y, h.layer);
+        let owners: Vec<_> = self.baked_owners_at(key.0, key.1, key.2).collect();
+        for owner in owners {
+            self.unconnect_links(owner, slot);
+        }
+        for (x, y, layer) in self.baked_destinations(slot) {
+            if (x, y, layer) != key {
+                self.baked_link_owners.remove(&(x, y, layer, slot));
+                if let Some(landing) = self.tile_index_at(x, y, layer) {
+                    self.unconnect_links(landing, slot);
                 }
             }
         }
@@ -1686,7 +2237,7 @@ impl NavMesh {
     /// Rebuild global pairs in lexicographic tile-key order. Prepending links
     /// makes the greatest landing key the snapped endpoint and first link.
     fn rebuild_global_links(&mut self) {
-        let mut resident = self.resident_slots();
+        let mut resident = self.ground_slots();
         resident.sort_unstable_by_key(|&i| {
             let h = &self.tile_unchecked(i as u32).header;
             (h.x, h.y, h.layer)
@@ -1720,7 +2271,7 @@ impl NavMesh {
             for i in 0..count {
                 let t = self.tile_unchecked(owner as u32);
                 let con = t.off_mesh_cons[i];
-                if con.side == 0xff {
+                if con.side == 0xff || con.kind().is_some() {
                     continue;
                 }
                 let p = [con.pos[3], con.pos[4], con.pos[5]];
@@ -1747,7 +2298,7 @@ impl NavMesh {
 
     /// Removes the global links between `ti` and every other tile, in both roles.
     fn disconnect_global_pairs(&mut self, ti: usize) {
-        for j in self.resident_slots() {
+        for j in self.ground_slots() {
             if j != ti {
                 self.disconnect_global_pair(j, ti);
                 self.disconnect_global_pair(ti, j);
@@ -1777,7 +2328,11 @@ impl NavMesh {
         let (pb, tb) = (self.poly_bits, self.tile_bits);
         let decode_tile = move |r: PolyRef| ((r >> pb) & (((1u64 << tb) - 1) as PolyRef)) as u32;
         let cons: Vec<(u8, u16)> = self.slots[owner].tile.as_ref().map_or(Vec::new(), |t| {
-            t.off_mesh_cons.iter().map(|c| (c.side, c.poly)).collect()
+            t.off_mesh_cons
+                .iter()
+                .filter(|c| c.kind().is_none())
+                .map(|c| (c.side, c.poly))
+                .collect()
         });
         for (con_side, poly) in cons {
             if con_side == 0xff || self.upstream_resolves(owner, con_side, landing) {
@@ -1828,7 +2383,7 @@ impl NavMesh {
         if enabled == self.global_off_mesh {
             return;
         }
-        let resident = self.resident_slots();
+        let resident = self.ground_slots();
         if enabled {
             self.global_off_mesh = true;
             self.rebuild_global_links();
@@ -1842,6 +2397,23 @@ impl NavMesh {
             }
             self.reset_global_endpoints(&resident);
             self.global_off_mesh = false;
+        }
+        for &owner in &resident {
+            if !self
+                .tile_unchecked(owner as u32)
+                .off_mesh_cons
+                .iter()
+                .any(|con| con.kind() == Some(OffMeshKind::Step))
+            {
+                continue;
+            }
+            for (x, y, layer) in self.baked_destinations(owner) {
+                if let Some(landing) = self.tile_index_at(x, y, layer)
+                    && owner != landing
+                {
+                    self.link_off_mesh(landing, owner, -1, OffMeshPair::RefreshSteps);
+                }
+            }
         }
     }
 
@@ -1913,4 +2485,7 @@ static EMPTY_TILE: MeshTile = MeshTile {
     off_mesh_cons: Vec::new(),
     data: Vec::new(),
     links_free_list: NULL_LINK,
+    runtime_links_free_list: NULL_LINK,
+    spare_links: 0,
+    managed_link_tile: false,
 };

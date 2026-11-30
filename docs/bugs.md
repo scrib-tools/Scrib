@@ -54,6 +54,7 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 - BG-13 | open | Rug-edge black bands under RT. | visual-checks/rendering.md DL-4 | DL-4
 - BG-14 | open | Far-field L1/L2/L3 F5 tint: rejected, all green to the horizon, L2/L3 never selected (2026-10-30). | visual-checks/rendering.md FF-2; hard-problems second tier | FF-2
 - BG-15 | open | F7 wireframe drawn away from the model (2026-10-30). | visual-checks/rendering.md RO-13 | RO-13
+- BG-115 | diagnosed | DLSS Super Resolution renders below its quality mode: our facade's `render_resolution()` returns NGX's minimum dynamic size, not the optimal one (`vendor/dlss_wgpu/src/super_resolution.rs:210`); Bevy sets `MainPassResolutionOverride` from it (`bevy_anti_alias` 0.20.1 `dlss/prepare.rs:111`) while the feature is created for the optimal size (`:72`). Upstream fix: dlss_wgpu 6.0.1 (found 2026-11-30, UP-5). DLSS perf numbers so far may be at the lower size. | `.ralph/upstream/dlss_wgpu-6.0.0-to-6.0.1.diff`; vendor/README.md dlss_wgpu row | -
 - BG-83 | open | `mw_actors::held::DayCycle` claims to come from `Morrowind.ini` `[Weather]` (`Sunrise Time`, `Sunset Time` + `Sunset Duration`), but nothing reads it: the only caller passes `DayCycle::default()` (`mw_actors_bevy/src/held.rs` 210), so a modded INI day length never moves torch (or, from AI27d, lamp) hours (found 2026-11-29, AI27-REV). | ai-freetime.md section 1 | -
 
 ## Weather: clouds, fog, wind, precipitation
@@ -157,7 +158,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 - BG-52 | open | Door travel held 10 s at black: the reveal gate waits on pending pipelines (455 into Karlirah's house, 12 into Arrille's, 17 Census office) (owner 2026-11-26). Fix belongs to 1.5b W4b3/W5/W6 + a startup shader compile step and an on-disk pipeline cache. | `%TEMP%/bw-owner-2026-11-26-2011`, `-2003` | ROADMAP 1.30
 - BG-53 | open | Streaming Upload budget multiply-charges a multi-frame stage (latent, not live; `sf_world_bevy/src/stream.rs:814`); fix when any stage first spans frames. | `superfargoth/docs/DECISIONS.md:1725` | ROADMAP 1.19
-- BG-54 | open | Flaky test `sf_world_bevy` `tests::reload_resident_respawns_cells_from_the_loaded_overlay` (`tests.rs:398`): order- or timing-dependent under the full parallel run (2 of 3 on 2026-11-15, CI 45799749773, 1c699df9); also `park_tests::the_street_parks_while_inside_and_comes_back_whole` once (2026-11-24). | - | ROADMAP 1.21, 1.12
+- BG-54 | open | Flaky test `sf_world_bevy` `tests::reload_resident_respawns_cells_from_the_loaded_overlay` (`tests.rs:398`): order- or timing-dependent under the full parallel run (2 of 3 on 2026-11-15, CI 45799749773, 1c699df9); also `park_tests::the_street_parks_while_inside_and_comes_back_whole` once (2026-11-24). 2026-11-30 (crates loop UP-2, wt/crates): failed 3 of 3 full lib runs (passed in the UP-1 run an hour before), also with `--test-threads=1` (so an earlier test, not parallelism), passes alone; `Discards` stays 0 after the reload. UP-3 run: `park_tests::flipping_live_indoors_and_a_late_spawn_unpark` failed once instead (serde-reflection bump, not in sf_world_bevy's tree), the reload test again on the re-run. | - | ROADMAP 1.21, 1.12
 
 ## World generation
 
@@ -181,6 +182,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 - BG-67 | open | A bake whose nav tiles are all cache hits still spends 390 s in the nav step (humanoid: 110885 tiles, 1 built) (2026-11-26, exe 1c699df9). | `bake.log` / `bake2.log` (meta-7) | ROADMAP 1.34
 - BG-84 | open | `mw_exterior_bevy` `real_install_eight_plates_has_slots_npc_bodies_can_play` (AI14c) fails on the current shared bake cache: "body male: 0 loadable seat clips" (48 loaded at bc767ea7 earlier on 2026-11-29), so the AI14h tavern-seat check has no playable seats until the cache is rebaked or the seat clip sets come back; a rebake by another session is the likely cause (found 2026-11-29 by the npc-ai loop at AI27d3, which touches no clips or bake). | `mw_exterior_bevy/src/npc_slots_reach_tests.rs` 112-128; ledger ai.md AI14c line | -
+- BG-114 | diagnosed | `mw_bake` `anim_sources_real_install::mantle_clip_retargets_onto_the_humanoid_skeletons` fails on the owner's machine (90 library clips vs 243 expected; crates loop UP-1, 2026-11-30): `mw_bake::sources::default_dir()` (`<repo>/../animation packs`) is missing for both checkouts, so only the 30 bundled Quaternius slots bake; the test assumes every manifest slot's library is present. Not Bevy-related. | `mw_bake/tests/it/anim_sources_real_install.rs:166`, `mw_bake/src/sources.rs:29` | -
 
 
 ## Net, co-op

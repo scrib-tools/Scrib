@@ -15,14 +15,21 @@ use crate::detour::{
 };
 use crate::{Budget, Budgeted, Error, Limits, UpstreamFixes, Workspace};
 use alloc::vec::Vec;
+mod arrival;
+pub use arrival::{ArrivalPolicy, GoalSlots};
 mod avoidance;
 mod boundary;
 mod orca;
 // Public helper calls reset usage; internal `_in` calls compose within the
 // manager's existing per-call budget.
 mod corridor;
+mod external;
+use external::PendingTraversal;
+pub use external::{OffMeshMode, OffMeshReached};
+pub mod field;
 mod grid;
 mod queue;
+mod replan;
 pub use avoidance::{ObstacleAvoidanceParams, ObstacleAvoidanceQuery};
 pub use boundary::LocalBoundary;
 pub use corridor::PathCorridor;
@@ -64,7 +71,7 @@ pub enum AgentState {
     Invalid = 0,
     /// Moving on the surface.
     Walking = 1,
-    /// Animating across a connection.
+    /// Animating or waiting for the caller to traverse a connection.
     Offmesh = 2,
 }
 /// Move request state, with upstream numeric values.
@@ -137,6 +144,12 @@ pub struct AgentParams {
     pub obstacle_avoidance_type: usize,
     /// Local velocity planner, gated by [`OBSTACLE_AVOIDANCE`].
     pub avoidance: AvoidanceMode,
+    /// Whether to animate connections or hand traversal to the caller.
+    pub off_mesh: OffMeshMode,
+    /// Behavior after reaching a point target; defaults to keeping the target.
+    pub arrival_policy: ArrivalPolicy,
+    /// Positive planar arrival distance; vertical distance is bounded by height.
+    pub arrival_distance: f32,
     /// Filter slot (0..16).
     pub query_filter_type: usize,
 }
@@ -153,13 +166,17 @@ impl Default for AgentParams {
             update_flags: 31,
             obstacle_avoidance_type: 3,
             avoidance: AvoidanceMode::Sampled,
+            off_mesh: OffMeshMode::Animate,
             query_filter_type: 0,
+            arrival_policy: ArrivalPolicy::Keep,
+            arrival_distance: 0.5,
         }
     }
 }
 impl AgentParams {
     fn validate(&self, max_radius: f32) -> Result<(), Error> {
         for v in [
+            self.arrival_distance,
             self.radius,
             self.height,
             self.max_speed,
@@ -231,6 +248,7 @@ pub struct CrowdAgent {
     pub target_pos: V3,
     /// Whether the full search returned a partial path.
     pub partial: bool,
+    arrived: bool,
     waiting_tile: Option<TileKey>,
     topology_time: f32,
     replan_time: f32,
@@ -240,8 +258,32 @@ pub struct CrowdAgent {
     nneis: usize,
     disp: V3,
     anim: Animation,
+    pending_off_mesh: Option<PendingTraversal>,
+    pending_link_replan: bool,
+    pending_stamp_replan: bool,
+    blocked_poly: PolyRef,
 }
 impl CrowdAgent {
+    fn parked(&self) -> bool {
+        self.held_for_replan()
+            || (self.arrived && self.params.arrival_policy == ArrivalPolicy::Park)
+    }
+    fn walking(&self) -> bool {
+        self.state == AgentState::Walking && !self.held_for_replan()
+    }
+    fn held_for_replan(&self) -> bool {
+        self.pending_stamp_replan
+            || (self.target_state == TargetState::Failed && self.blocked_poly != 0)
+    }
+    /// Whether the current point request has triggered its arrival policy.
+    pub fn arrived(&self) -> bool {
+        self.arrived
+    }
+    /// Whether a tile change is waiting for replan budget or the agent's
+    /// current off-mesh traversal to finish.
+    pub fn replan_pending(&self) -> bool {
+        self.pending_stamp_replan
+    }
     /// The neighbours kept by the last update (six for sampled mode, the configured
     /// cap for ORCA), nearest first, as
     /// the neighbour's agent slot and its squared planar distance.
@@ -254,8 +296,101 @@ impl CrowdAgent {
         self.waiting_tile
             .filter(|_| self.target_state == TargetState::WaitingForTile)
     }
+    /// An inactive slot with its storage allocated through `ws`.
+    fn new_in(ws: &mut Workspace) -> Result<Self, Error> {
+        Ok(CrowdAgent {
+            active: false,
+            state: AgentState::Invalid,
+            target_state: TargetState::None,
+            npos: [0.; 3],
+            vel: [0.; 3],
+            nvel: [0.; 3],
+            dvel: [0.; 3],
+            desired_speed: 0.,
+            corridor: PathCorridor::new_in(ws, 256)?,
+            boundary: LocalBoundary::new_in(ws)?,
+            corners: ws.vec_with_capacity(4)?,
+            params: AgentParams::default(),
+            target_ref: 0,
+            target_pos: [0.; 3],
+            partial: false,
+            arrived: false,
+            waiting_tile: None,
+            topology_time: 0.,
+            replan_time: 0.,
+            replan: false,
+            pathq: 0,
+            neis: ws.vec(6, (0, 0.))?,
+            nneis: 0,
+            disp: [0.; 3],
+            anim: Animation::default(),
+            pending_off_mesh: None,
+            pending_link_replan: false,
+            pending_stamp_replan: false,
+            blocked_poly: 0,
+        })
+    }
+    /// Occupies a reset slot at the polygon `r` (zero: no polygon near, invalid).
+    fn place(&mut self, r: PolyRef, pos: V3, p: AgentParams) -> Result<(), Error> {
+        self.reset_slot();
+        self.params = p;
+        self.corridor.reset(r, pos)?;
+        self.npos = pos;
+        self.state = if r != 0 {
+            AgentState::Walking
+        } else {
+            AgentState::Invalid
+        };
+        self.target_state = TargetState::None;
+        self.active = true;
+        Ok(())
+    }
+    /// Sets a move target; `waiting` names the unloaded column holding `r`.
+    fn request_target(
+        &mut self,
+        r: PolyRef,
+        pos: V3,
+        waiting: Option<TileKey>,
+    ) -> Result<(), Error> {
+        self.arrived = false;
+        self.clear_stamp_replan();
+        self.target_ref = r;
+        self.target_pos = pos;
+        self.pathq = 0;
+        self.replan = false;
+        self.waiting_tile = waiting;
+        if waiting.is_some() {
+            self.target_state = TargetState::WaitingForTile;
+            if self.state == AgentState::Walking {
+                self.corridor.reset(self.corridor.first_poly(), self.npos)?;
+            }
+        } else {
+            self.target_state = TargetState::Requesting;
+        }
+        Ok(())
+    }
+    fn request_velocity(&mut self, vel: V3) {
+        self.arrived = false;
+        self.clear_stamp_replan();
+        self.target_ref = 0;
+        self.target_pos = vel;
+        self.pathq = 0;
+        self.replan = false;
+        self.target_state = TargetState::Velocity;
+    }
+    fn reset_target(&mut self) {
+        self.arrived = false;
+        self.clear_stamp_replan();
+        self.target_ref = 0;
+        self.target_pos = [0.; 3];
+        self.dvel = [0.; 3];
+        self.pathq = 0;
+        self.replan = false;
+        self.target_state = TargetState::None;
+    }
     // Preserve allocated storage, but no state belonging to a previous occupant.
     fn reset_slot(&mut self) {
+        self.arrived = false;
         self.active = false;
         self.state = AgentState::Invalid;
         self.target_state = TargetState::None;
@@ -281,6 +416,14 @@ impl CrowdAgent {
         self.nneis = 0;
         self.disp = [0.; 3];
         self.anim = Animation::default();
+        self.pending_off_mesh = None;
+        self.pending_link_replan = false;
+        self.clear_stamp_replan();
+    }
+
+    fn clear_stamp_replan(&mut self) {
+        self.pending_stamp_replan = false;
+        self.blocked_poly = 0;
     }
 }
 /// Fixed-capacity single-threaded crowd manager.
@@ -294,6 +437,11 @@ pub struct Crowd {
     filters: [DefaultFilter; 16],
     pathq: PathQueue,
     active: Vec<usize>,
+    link_epoch: u64,
+    stamp_revalidation: bool,
+    replan_epoch: u64,
+    replan_limit: u32,
+    replan_cursor: u32,
     velocity_samples: usize,
     fixes: UpstreamFixes,
 }
@@ -315,32 +463,7 @@ impl Crowd {
         let pathq = PathQueue::new_in(ws, nav, 256, 4096)?;
         let mut agents = ws.vec_with_capacity(max_agents)?;
         for _ in 0..max_agents {
-            agents.push(CrowdAgent {
-                active: false,
-                state: AgentState::Invalid,
-                target_state: TargetState::None,
-                npos: [0.; 3],
-                vel: [0.; 3],
-                nvel: [0.; 3],
-                dvel: [0.; 3],
-                desired_speed: 0.,
-                corridor: PathCorridor::new_in(ws, 256)?,
-                boundary: LocalBoundary::new_in(ws)?,
-                corners: ws.vec_with_capacity(4)?,
-                params: AgentParams::default(),
-                target_ref: 0,
-                target_pos: [0.; 3],
-                partial: false,
-                waiting_tile: None,
-                topology_time: 0.,
-                replan_time: 0.,
-                replan: false,
-                pathq: 0,
-                neis: ws.vec(6, (0, 0.))?,
-                nneis: 0,
-                disp: [0.; 3],
-                anim: Animation::default(),
-            });
+            agents.push(CrowdAgent::new_in(ws)?);
         }
         Ok(Self {
             agents,
@@ -353,8 +476,30 @@ impl Crowd {
             filters: core::array::from_fn(|_| DefaultFilter::default()),
             active: ws.vec_with_capacity(max_agents)?,
             velocity_samples: 0,
+            link_epoch: nav.runtime_links_changed_at(),
+            stamp_revalidation: false,
+            replan_epoch: nav.change_epoch(),
+            replan_limit: replan::DEFAULT_LIMIT,
+            replan_cursor: 0,
             fixes: UpstreamFixes::NONE,
         })
+    }
+    /// Enables same-tick corridor replanning on tile changes. Off by default.
+    pub fn set_stamp_revalidation(&mut self, enabled: bool) {
+        self.stamp_revalidation = enabled;
+        if !enabled {
+            self.replan_cursor = 0;
+            for a in &mut self.agents {
+                a.clear_stamp_replan();
+            }
+        }
+    }
+
+    /// Caps stamp-triggered replans per update. Admission resumes in slot order
+    /// after the last admitted agent when this cap is filled.
+    /// The default limit is 1,024.
+    pub fn set_replan_limit(&mut self, limit: u32) {
+        self.replan_limit = limit;
     }
     /// Selects the upstream defect corrections the crowd applies; the default is
     /// [`UpstreamFixes::NONE`]. The crowd uses [`UpstreamFixes::NEAREST_NEIGHBOURS`],
@@ -466,18 +611,7 @@ impl Crowd {
             .find_nearest_poly(&pos, &self.extents, &self.filters[p.query_filter_type])
             .unwrap_or((0, pos, false));
         let nearest = if r == 0 { pos } else { nearest };
-        let a = &mut self.agents[idx];
-        a.reset_slot();
-        a.params = p;
-        a.corridor.reset(r, nearest)?;
-        a.npos = nearest;
-        a.state = if r != 0 {
-            AgentState::Walking
-        } else {
-            AgentState::Invalid
-        };
-        a.target_state = TargetState::None;
-        a.active = true;
+        self.agents[idx].place(r, nearest, p)?;
         Ok(AgentId(idx))
     }
     /// Releases a slot for reuse, clearing its animation, target and cached state.
@@ -501,50 +635,29 @@ impl Crowd {
         pos: V3,
     ) -> Result<(), Error> {
         finite(pos)?;
-        // A polygon of an unloaded tile is accepted: the agent stops where it is
-        // and waits for the tile (`TargetState::WaitingForTile`).
-        let waiting = match nav.ref_state(r) {
-            RefState::Valid => None,
-            RefState::Unloaded(k) => Some(k),
-            _ => return Err(Error::InvalidRef),
-        };
-        let a = self.agent_mut(id)?;
-        a.target_ref = r;
-        a.target_pos = pos;
-        a.pathq = 0;
-        a.replan = false;
-        a.waiting_tile = waiting;
-        if waiting.is_some() {
-            a.target_state = TargetState::WaitingForTile;
-            if a.state == AgentState::Walking {
-                a.corridor.reset(a.corridor.first_poly(), a.npos)?;
-            }
-        } else {
-            a.target_state = TargetState::Requesting;
-        }
-        Ok(())
+        let waiting = target_tile(nav, r)?;
+        self.agent_mut(id)?.request_target(r, pos, waiting)
     }
     /// Switches to direct velocity control.
     pub fn request_move_velocity(&mut self, id: AgentId, vel: V3) -> Result<(), Error> {
         finite(vel)?;
-        let a = self.agent_mut(id)?;
-        a.target_ref = 0;
-        a.target_pos = vel;
-        a.pathq = 0;
-        a.replan = false;
-        a.target_state = TargetState::Velocity;
+        self.agent_mut(id)?.request_velocity(vel);
         Ok(())
     }
     /// Clears a movement request and its desired velocity.
     pub fn reset_move_target(&mut self, id: AgentId) -> Result<(), Error> {
-        let a = self.agent_mut(id)?;
-        a.target_ref = 0;
-        a.target_pos = [0.; 3];
-        a.dvel = [0.; 3];
-        a.pathq = 0;
-        a.replan = false;
-        a.target_state = TargetState::None;
+        self.agent_mut(id)?.reset_target();
         Ok(())
+    }
+}
+/// The unloaded column holding a target polygon, `None` when it is resident.
+/// A polygon of an unloaded tile is accepted: the agent stops where it is and
+/// waits for the tile (`TargetState::WaitingForTile`).
+fn target_tile(nav: &NavMesh, r: PolyRef) -> Result<Option<TileKey>, Error> {
+    match nav.ref_state(r) {
+        RefState::Valid => Ok(None),
+        RefState::Unloaded(k) => Ok(Some(k)),
+        _ => Err(Error::InvalidRef),
     }
 }
 fn finite(v: V3) -> Result<(), Error> {
@@ -588,4 +701,8 @@ fn insert_pos<T>(items: &[T], value: f32, key: impl Fn(&T) -> f32) -> usize {
             .unwrap_or(items.len())
     }
 }
+mod phases;
+pub mod platforms;
 mod update;
+#[cfg(feature = "crowd-world")]
+pub mod world;

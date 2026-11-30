@@ -137,8 +137,9 @@ manifest to the new grid and `apply` merges the job's `manifest_delta`, refusing
 under another configuration. Rebaking only the dirty tiles gives exactly the tiles and
 manifest of a full bake. `step` works in slices of a `Budget`, `run_parallel` uses the rayon
 pool, and a `CancelToken` stops a job without ever returning a partial tile. A navmesh fed
-by `TileInstaller` replaces a resident tile with its rebake and keeps the newest queued
-version of each tile; after a cancel, every tile is whole, new exactly where
+by `TileInstaller` replaces a resident tile with its rebake in place (`NavMesh::replace_tile`:
+identical bytes keep refs and runtime flags, a refused tile stays as it was) and keeps the
+newest queued version of each tile; after a cancel, every tile is whole, new exactly where
 `manifest_delta` lists it. For a large `Input`, `Input::indexed` builds the spatial index
 once so each fetch costs what the tile holds, not what the mesh holds. Manifest digests are
 not collision resistant: use the manifest as a cache for trusted content.
@@ -197,6 +198,21 @@ eight avoidance parameter slots, and read-only agent state. `PathCorridor`,
 be used independently. Agent handles name reusable slots. The mesh is borrowed only
 during calls, allowing tile changes between ticks. An update error may leave earlier
 phases applied; do not consume that tick as a successful simulation result.
+
+For larger crowds, the opt-in `crowd-world` feature adds `crowd::world::CrowdWorld`:
+up to 2^24 agents behind generational handles, a world-wide sorted-cell neighbour
+grid, steps charged per active agent to a `Budget` before they run, and `'DCRW'`
+snapshots. `CrowdWorld::default_agent_params()` selects ORCA; explicitly supplied
+agent parameters are preserved. With `parallel`, its per-agent phases run on the current rayon pool and
+give the same result for every thread count. Each agent follows the same trajectory as in
+`Crowd` with `UpstreamFixes::NEAREST_NEIGHBOURS`, bit for bit.
+
+For many agents with one destination, `crowd::field::GoalField` (not in
+recastnavigation) computes path costs from the goal over a region's polygons once, with
+Detour's cost model, and steers each agent through a short funnel along it.
+Builds are budgeted and resumable. A tile change in the region starts a budgeted rebuild,
+and earlier values are served as stale until it finishes. `GoalFieldCache` shares fields by
+goal, filter and region under a byte cap.
 
 ## Dynamic obstacles
 
@@ -272,11 +288,13 @@ resource use; they write into the cache's budgeted output slices.
 |---|---|---|
 | `recast` | yes | navmesh generation |
 | `detour` | yes | tile data, navmesh, queries |
+| `dynamic` | no | [Gates and cost zones](docs/DYNAMIC-MODIFIERS.md) over baked polygons. Implies `detour`. |
 | `tilecache` | yes | Cached layers, dynamic obstacles and incremental rebuilds; implies `recast` and `detour`. |
 | `crowd` | yes | Agent simulation, corridors, avoidance and path queue; implies `detour`. |
 | `std` | yes | floating-point functions from the platform libm |
 | `libm` | no | floating-point functions from the `libm` crate (identical on every target); required without `std` |
-| `parallel` | no | rayon tile workers; serial bake API remains available without it |
+| `crowd-world` | no | `CrowdWorld`: many agents with handles, sorted-cell grid, budgeted steps, snapshots; implies `crowd` |
+| `parallel` | no | rayon tile workers and crowd-world phases; serial paths remain available without it |
 | `polyref64` | yes | 64-bit poly refs; off gives upstream's 32-bit refs |
 
 `no_std`: `default-features = false, features = ["libm", "recast", "detour", "crowd", "tilecache", "polyref64"]`.

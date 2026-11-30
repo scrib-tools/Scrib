@@ -142,39 +142,41 @@ Snapshot of 2026-10-10; versions may have moved since (see Cargo.toml).
 | Physics | `rapier3d` 0.36 (direct, Bevy-free `sf_physics`) | n/a | Decided 2026-10-12 (§10, specs/physics.md): same parry3d as our probes, per-axis joint motors, own floating-origin rebase. `avian3d` 0.8 is the fallback. |
 | Lua | `mlua` 0.12, **Luau** | n/a | Sandboxed by design, 5.1-compatible, optional native codegen, type checker for mod authors. |
 | Char. controller | own (`sf_controller`) | — | Kinematic mover kept for M4 (§10 2026-10-12); `bevy_tnua` not adopted. |
-| VFX | `bevy_hanabi` 0.19 | 0.19 | GPU particles: rain, ash, magic. |
+| VFX | `bevy_hanabi` 0.20.0 (declared, not wired; owner 2026-11-30) | 0.20 | GPU particles: splashes, magic (adoption parked by the owner 2026-11-30). Rain, snow and ash don't need it (weather/precipitation-surface.md). |
 | Clouds, fog, weather | own (`sf_atmos_bevy` et al., spec `weather.md`) | — | No built-in clouds or height fog in Bevy; we use its `Atmosphere` (aerial perspective) and `DirectionalLightTexture` (cloud shadows). Nubis math ported from the owner's Megalophobia (license gate in weather.md). |
 | IK | own | — | Existing crates are stale (Bevy 0.8–0.14). |
 | Grass, ocean, terrain | own | — | No maintained crates for 0.20. These are core to the vision anyway. |
 
-**Ecosystem lag tracker** (re-checked 2026-10-18 on crates.io + git main; first checked 2026-10-11, three days after Bevy 0.20
-shipped on 2026-10-08; re-check with the crates.io API before each
-milestone). For 0.19, the main crates ported within about two weeks
-(avian, tnua, hanabi, input managers: June 19–27, 2026).
+**Ecosystem lag tracker** (re-checked 2026-11-30 with `cargo info -v` / `cargo search` against crates.io, UP-5; before
+that 2026-10-18; first checked 2026-10-11, three days after Bevy 0.20 shipped on 2026-10-08; re-check before each
+milestone). We are on Bevy 0.20.1 (UP-1). For 0.19, the main crates ported within about two weeks
+(avian, tnua, hanabi, input managers: June 19–27, 2026); for 0.20, `bevy_hanabi` shipped 2026-11-01, 3.5 weeks after Bevy.
 
 | Crate | Need (milestone) | On 0.20? | Latest / Bevy |
 |---|---|---|---|
-| `big_space` | coordinates (M2) | rc | 0.14.0-rc.0 / 0.20-rc |
-| `bevy_3d_tiles` | far-field evaluation (M2) | no | 0.5.1 / 0.19 |
-| `avian3d` | physics fallback (M4; rapier3d chosen, §10 2026-10-12) | no | 0.7 / 0.19; main 0.8.0-dev still on 0.19, PR #1070 (0.20 port) still open (2026-10-18) |
-| `bevy_tnua` | not adopted (own kinematic mover, §10 2026-10-12) | yes | 0.33.0 / 0.20 (2026-10-15) |
-| `bevy_hanabi` | GPU VFX: splashes, magic (M5–M6); rain/snow/ash don't need it (weather/precipitation-surface.md) | git only | 0.19 / 0.19; main migrated to 0.20 + WESL shaders 2026-10-15 (#576), no release yet |
+| `big_space` | coordinates (M2) | rc | 0.14.0-rc.0 / 0.20.0-rc.2 (no newer release 2026-11-30); vendored copy |
+| `bevy_3d_tiles` | far-field evaluation (M2) | yes | 0.6.0 / 0.20 (loop setup's crates.io check 2026-11-30; adoption re-check parked by the owner 2026-11-30) |
+| `avian3d` | physics fallback (M4; rapier3d chosen, §10 2026-10-12) | yes | 0.8.0 / 0.20 |
+| `bevy_tnua` | not adopted (own kinematic mover, §10 2026-10-12) | yes | 0.33.2 / 0.20 |
+| `bevy_hanabi` | GPU VFX: splashes, magic (M5–M6); rain/snow/ash don't need it (weather/precipitation-surface.md) | yes | 0.20.0 / 0.20 (MIT OR Apache-2.0, MSRV 1.97.1); declared in the root manifest, not wired (UP-6, owner 2026-11-30); compiles on our 0.20.1 (`3d`); Bevy `bevy_render`, `bevy_core_pipeline`, `bevy_asset`, `bevy_log`, `x11`: subset of the app's, no second Bevy |
+| `bevy_seedling` | audio backend candidate (Firewheel; audio.md) | yes | 0.9.0 / 0.20 (MIT OR Apache-2.0); declared, not wired (UP-6); compiles (`cpal`, `wav`, `mp3`, `reflect`); Bevy sub-crates only, no second Bevy; pulls 3 MPL-2.0 crates (deny exceptions at adoption) and duplicates cpal/symphonia unless it replaces `bevy_audio` (audio.md) |
+| `bevy_mod_outline` | console selection outline (console.md) | yes | 0.14.0 / ^0.20.1 (MIT OR Apache-2.0); the console swap is parked (owner 2026-11-30) |
 | `bevy-aqua` | water reference (M6) | no | 0.1.3 / 0.19 |
 | `bevy_fast_clouds`, `bevy_weather` | clouds/weather **references only** (M6, weather.md) | no | 0.19.0 / 0.19, 0.2.0 / 0.19.1 |
 | `bevy-volumetric-clouds` | rejected (skybox clouds, ignores depth) | no | 0.2.0 / 0.18 |
 | `bevy_feronia` | grass/wind reference (M6) | no | 0.8.4 / 0.18 |
 | `bevy_enoki` | rejected (2D particles only) | yes | 0.8.0 / 0.20 |
-| `bevy_landmass` | navmesh candidate (M10) | no | 0.12.1 / 0.19 |
-| `bevy_enhanced_input` | input candidate (UI actions, M5) | yes | 0.27.0 / 0.20 (2026-10-14); `leafwing-input-manager` 0.22.0 / 0.20 (2026-10-16) |
-| `bevy_flair` | UI styling, modder CSS (M5) | yes | 0.9.0 / 0.20 (2026-10-14): no git pin or fork needed; the mod contract is still our documented CSS subset (ui.md R2b) |
-| `bevy_ui_anchor` | world-anchored UI candidate (M5) | no | 0.12 / 0.19 |
-| `bevy_fluent` | localization candidate (M5; or `fluent-bundle` directly) | no | 0.15 / 0.19 |
-| `bevy-inspector-egui` | dev inspector (complements BRP, CLAUDE.md "Live inspection") | yes | 0.38.0 / 0.20 (2026-10-18) |
-| `bevy_egui` | dev UI | yes | 0.43.1 |
-| `bevy_kira_audio` | audio candidate | yes | 0.27 |
-| `bevy_asset_loader` | loading states | yes | 0.28 |
-| `bevy_mod_scripting` | rejected for Lua (§10 2026-10-13; Lua parked 2026-10-18) | yes | 0.23.0 / 0.20 (2026-10-15) |
-| `bevy_rapier3d` | not used (we call `rapier3d` directly, Bevy-free) | yes | 0.37.0 / 0.20 (2026-10-10) |
+| `bevy_landmass` | navmesh candidate (M10; `navmesh-rs` adopted, nav.md) | ? | 0.12.1 / 0.19 as of 2026-10-18; not re-checked (owner 2026-11-30 parked the re-check) |
+| `bevy_enhanced_input` | input candidate (UI actions, M5) | yes | 0.27.2 / 0.20 (in use); `leafwing-input-manager` 0.22.0 / 0.20 |
+| `bevy_flair` | UI styling, modder CSS (M5) | yes | 0.9.0 / 0.20: no git pin or fork needed; the mod contract is still our documented CSS subset (ui.md R2b) |
+| `bevy_ui_anchor` | world-anchored UI candidate (M5) | yes | 0.13.0 / 0.20 (MIT); declared, not wired (UP-6); compiles; Bevy `bevy_ui`, `bevy_window`, `bevy_log`, no second Bevy |
+| `bevy_fluent` | localization candidate (M5; or `fluent-bundle` directly) | yes | 0.16.0 / 0.20 (MIT OR Apache-2.0); declared, not wired (UP-6); compiles; Bevy `bevy_asset`, `bevy_log`, no second Bevy; carries `fluent-bundle` 0.15 (ours is 0.16) and deprecated `serde_yaml` (unmaintained `unsafe-libyaml` advisory) (ui.md) |
+| `bevy-inspector-egui` | dev inspector (complements BRP, CLAUDE.md "Live inspection") | yes | 0.38.0 / 0.20 |
+| `bevy_egui` | dev UI | yes | 0.43.1 / 0.20 |
+| `bevy_kira_audio` | audio candidate | yes | 0.27.1 / 0.20 |
+| `bevy_asset_loader` | loading states | yes | 0.28.1 / 0.20 |
+| `bevy_mod_scripting` | rejected for Lua (§10 2026-10-13; Lua parked 2026-10-18) | yes | 0.24.0 / 0.20 |
+| `bevy_rapier3d` | not used (we call `rapier3d` directly, Bevy-free) | yes | 0.37.0 / 0.20 |
 | `bevy_brp_extras` + `bevy_brp_mcp` | agent live inspection (dev only) | yes | 0.23.0 / 0.20 |
 | `mlua` (Luau) | Lua mods | n/a | Bevy-independent |
 

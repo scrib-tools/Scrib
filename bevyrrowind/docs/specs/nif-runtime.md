@@ -81,6 +81,9 @@ simulation is unit-tested without a GPU. Revisit for dense exterior weather
 (`blizzard.nif`, ash storms) if profiling shows CPU cost, or when hanabi
 tracks our Bevy version: the `ParticleSystem` description maps onto its
 modifiers.
+2026-11-30 (UP-6): hanabi now tracks it: `bevy_hanabi` 0.20.0 is declared in the root manifest (not wired; adoption
+parked by the owner) and compiles against our Bevy 0.20.1 with feature `3d`; its Bevy features (`bevy_render`,
+`bevy_core_pipeline`, `bevy_asset`, `bevy_log`, `x11`) are a subset of the app's, so no second Bevy build.
 
 ## Data model
 

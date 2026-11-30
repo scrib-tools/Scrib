@@ -2144,3 +2144,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-30 (owner) Crippled limbs (per-limb condition, legs slow, arms spoil aim) are wanted, much later, built with
   Delirium hit reactions; source to port: ByroRedux `crates/core/src/character/limb_effects.rs` (MIT, f7da2b3d).
   Report `docs/reviews/byroredux-2026-11-30.html`.
+- 2026-11-30 (owner) Crate "update all" pass: Bevy 0.20.1, wgpu 30.0.2, navmesh-rs 0.2.6, every compatible bump; meshopt 0.7,
+  rstar 0.14, notify-debouncer-full 0.8 wait (bake output / pinned by parry3d and bevy_asset). `bevy_hanabi`, `bevy_seedling`,
+  `bevy_ui_anchor`, `bevy_fluent` are declared and compile-checked, not adopted; console outline skipped (ledger `build.md`).
