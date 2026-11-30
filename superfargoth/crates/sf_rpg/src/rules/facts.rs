@@ -277,6 +277,21 @@ pub mod event {
         "event.reply",
         "event.margin",
     ];
+
+    // Exchange keys (dialogue-exchanges.md, DQ-45a), interned after `frame` so no earlier key moves
+    // (`FactKey.0` = 12 + index).
+    /// The line's index in its exchange, from 0.
+    pub const LINE: FactKey = FactKey(12);
+    /// `1` when a player hears the line (DQ-45b).
+    pub const OVERHEARD: FactKey = FactKey(13);
+    /// The fact a gossip exchange presents (from the AI swap record, `AI42b`).
+    pub const FACT: FactKey = FactKey(14);
+    /// Who told the gossiping speaker (`AI42b`).
+    pub const TELLER: FactKey = FactKey(15);
+    /// How many tellings the fact has passed through (`AI42b`).
+    pub const HOPS: FactKey = FactKey(16);
+
+    pub(crate) const EXCHANGE_TEXTS: [&str; 5] = ["event.line", "event.overheard", "event.fact", "event.teller", "event.hops"];
 }
 
 /// Framework keys a host reads itself (not only rules), pre-interned after [`event`]
@@ -321,7 +336,7 @@ impl Default for FactTable {
         for s in sym::TEXTS {
             t.sym(s);
         }
-        for k in event::TEXTS.iter().chain(frame::TEXTS.iter()) {
+        for k in event::TEXTS.iter().chain(frame::TEXTS.iter()).chain(event::EXCHANGE_TEXTS.iter()) {
             // Infallible: the pre-interned event and framework keys are well formed.
             let _ = t.intern(k, &NoResolver);
         }

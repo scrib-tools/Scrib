@@ -129,8 +129,8 @@ impl ExchangeRunner {
 }
 ```
 
-New pre-interned event keys (appended after `MARGIN`, so existing `FactKey`s keep their index): `event.line` (11),
-`event.overheard` (12), `event.fact` (13), `event.teller` (14), `event.hops` (15); the last three are filled by AI42b.
+New pre-interned event keys (interned after `frame`, so existing `FactKey`s keep their index): `event.line` (12),
+`event.overheard` (13), `event.fact` (14), `event.teller` (15), `event.hops` (16); the last three are filled by AI42b.
 
 Per host tick:
 1. **Admit** cues: drop past `exchanges.cue_ttl_s`; drop when no player is within `exchanges.run_range_m` of either
@@ -316,7 +316,7 @@ Prefix `exchanges.` / `dialogue.walk.`; Net G (gameplay, host) unless marked. A 
 
 | ID | Deliverable + test | Crates | Depends | Verify |
 |---|---|---|---|---|
-| DQ-45a | `ChatCue`, `ExchangeRunner`, `ExchangeLine`, `ExchangeTick`, `LineTiming`, event keys 11-15, `BarkQueue::hold`/`speaking`/`cut_held`, chat load checks. Tests DQ-45a | `sf_rpg` | DQ-25a, DQ-31a | `cargo test -p sf_rpg`; clippy `sf_rpg` + dependents |
+| DQ-45a | `ChatCue`, `ExchangeRunner`, `ExchangeLine`, `ExchangeTick`, `LineTiming`, event keys 12-16, `BarkQueue::hold`/`speaking`/`cut_held`, chat load checks. Tests DQ-45a | `sf_rpg` | DQ-25a, DQ-31a | `cargo test -p sf_rpg`; clippy `sf_rpg` + dependents |
 | DQ-45b | Hearing per line, `record_heard`, `RuleDb::heard_read`, `DialogueEffect::Learn` (+ its arm in the game's effect map, `AddTopic`), `event.overheard`. Tests DQ-45b | `sf_rpg`, `mw_rpg_bevy` (one arm) | DQ-45a | `cargo test -p sf_rpg -p mw_rpg_bevy` |
 | DQ-45c | Morrowind host: `ExchangeHost` over actors (rapier ear ray, `line_timing` from INFO/pack labels), runner system, exchange subtitles on the bark toast path, `data/dialogue/chat.ron` (2 showcase chains, labels), talk-lab cue key; DJ-16 registered | `mw_rpg_bevy`, `bevyrrowind` data, talk-lab level | DQ-45b | headless real install; DJ-16 |
 | DQ-46a | `SessionMode::Walking`, `WalkCursor`, pause/resume (distance + host), deadline freeze, `ResumeRecord.next`, `claim_walking` + mode-aware `blocks_save`, `sf/walktalk` v1. Tests DQ-46a | `sf_rpg`, `sf_save_bevy` | DQ-31a | `cargo test -p sf_rpg -p sf_save_bevy` |
@@ -336,3 +336,13 @@ DQ-45b is `sf_rpg` only; (10) an unsourced BG3 claim about topics dropped; (11) 
 player beside the game's single `Talk`, host pause on another conversation, `claim_walking`; (12) the walk-away skip and
 `OpenWalking` moved to DQ-46b's host part (nothing opens a walking talk before it); (13) tests made exact (bark lengths
 against `wait_s`, the 30 m case inside `run_range_m`, hold/cut, deadline freeze).
+
+## As built
+
+- **DQ-45a (2026-12-01).** `sf_rpg::exchange`: `ChatCue`, `ExchangeRunner` (`push`, `run`, `cancel`, `exchange_of`),
+  `ExchangeLine`, `ExchangeTick { lines, fired, ended, queries }`, `LineTiming`, `ExchangeHost: BarkHost`, `ExchangeParams`
+  and the `exchanges.*` tunables (hearing ones wait for DQ-45b; `ExchangeLine.heard` and `ExchangeTick.learned` too).
+  `BarkQueue::hold`/`speaking`, `BarkTick.cut_held`; `RuleError::Chat` (no effects at all until `Learn` exists). Event keys
+  are **12-16**, not 11-15: `frame::SPEAKER_CAN_SPEAK` already held 11, and appending keeps every index. `finished` was
+  not built: lines are paced from `LineTiming` alone. Admission runs before stepping, so a cue's first line plays the tick
+  it starts; a `max_concurrent` of 0 runs none. Tests `sf_rpg/src/tests_exchange.rs` (16, exact).

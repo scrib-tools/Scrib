@@ -414,6 +414,8 @@ pub enum RuleError {
     WriteOutsideMemory { rule: RecordId, key: String },
     #[error("rule `{rule}`: unknown fact key {key}")]
     UnknownKey { rule: RecordId, key: u32 },
+    #[error("chat rule `{rule}`: {why}")]
+    Chat { rule: RecordId, why: &'static str },
 }
 
 /// Store-order class: speaker id tests, then event facts, then the rest, soft last.

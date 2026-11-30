@@ -235,6 +235,33 @@ impl RuleDbBuilder {
         self.insert(rule)
     }
 
+    /// Why a `chat.*` rule (a two-NPC exchange line, dialogue-exchanges.md "Content rules") can't
+    /// load: exchanges take no player input, teach only, and the query's player is only the
+    /// nearest one, so nothing may land in a player's scope.
+    fn chat_refusal(&self, rule: &Rule) -> Option<&'static str> {
+        let Concept::Named(id) = &rule.concept else { return None };
+        if !id.as_str().starts_with(crate::exchange::CHAT_PREFIX) {
+            return None;
+        }
+        if rule.response.replies.is_some() || rule.response.options.is_some() || rule.check.is_some() {
+            return Some("exchanges take no player input (no replies, options or check)");
+        }
+        if !rule.effects.is_empty() {
+            return Some("exchange lines carry no effects");
+        }
+        let player_write = rule
+            .writes
+            .iter()
+            .any(|w| matches!(self.table.spec(w.key), Some(FactSpec::Memory { scope: MemScopeKind::Player, .. })));
+        if rule.once == Some(MemScopeKind::Player)
+            || rule.cooldown.as_ref().is_some_and(|c| c.scope == MemScopeKind::Player)
+            || player_write
+        {
+            return Some("no player-scoped once, cooldown or write (the query's player is only the nearest)");
+        }
+        None
+    }
+
     /// Inserts a rule (adapters insert compiled rules directly). A duplicate id replaces the
     /// earlier rule in place (last mod wins; listed by [`RuleDbBuilder::replaced`]). Refuses a
     /// write outside `memory.*` and keys the table does not know.
@@ -247,6 +274,9 @@ impl RuleDbBuilder {
                 }
                 None => return Err(RuleError::UnknownKey { rule: rule.id, key: w.key.0 }),
             }
+        }
+        if let Some(why) = self.chat_refusal(&rule) {
+            return Err(RuleError::Chat { rule: rule.id, why });
         }
         for c in rule.criteria.iter().chain(&rule.requires) {
             for key in std::iter::once(c.key).chain(match c.test {

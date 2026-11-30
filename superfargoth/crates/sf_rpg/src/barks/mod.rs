@@ -114,6 +114,9 @@ pub struct BarkTick {
     pub lines: Vec<BarkLine>,
     /// Lines cut for a more urgent one (stop their voice).
     pub cut: Vec<ActorKey>,
+    /// Speakers whose held exchange line a more urgent bark cut ([`BarkQueue::hold`]): the host
+    /// cancels their exchange (`ExchangeRunner::cancel`, dialogue-exchanges.md).
+    pub cut_held: Vec<ActorKey>,
     /// Fires already applied to the memory, for `RuleFired` listeners.
     pub fired: Vec<RuleFired>,
     /// Queries run this tick.
@@ -140,7 +143,7 @@ impl BarkBudget {
         Self { max_queries: p.max_queries_per_tick, deadline: Some(start + std::time::Duration::from_secs_f32(p.tick_budget_ms / 1000.0)) }
     }
 
-    fn spent(&self, used: u32) -> bool {
+    pub(crate) fn spent(&self, used: u32) -> bool {
         used >= self.max_queries || self.deadline.is_some_and(|d| Instant::now() >= d)
     }
 }
@@ -277,7 +280,8 @@ struct Said {
 
 /// What the gates say about a cue this tick.
 enum Gate {
-    Pass,
+    /// Say it; `true` cuts the speaker's held exchange line first.
+    Pass(bool),
     Drop,
     /// A follow-up whose speaker is still talking: next tick, within its TTL.
     Wait,
@@ -304,6 +308,8 @@ pub struct BarkQueue {
     playing: Vec<Playing>,
     said: Vec<Said>,
     last_line: BTreeMap<ActorKey, u64>,
+    /// Exchange lines (speaker, end tick): busy for barks, outside `max_concurrent`.
+    held: Vec<(ActorKey, u64)>,
 }
 
 fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -313,7 +319,15 @@ fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 impl BarkQueue {
     pub fn new(params: BarkParams) -> Self {
-        Self { params, cues: Vec::new(), delayed: Vec::new(), playing: Vec::new(), said: Vec::new(), last_line: BTreeMap::new() }
+        Self {
+            params,
+            cues: Vec::new(),
+            delayed: Vec::new(),
+            playing: Vec::new(),
+            said: Vec::new(),
+            last_line: BTreeMap::new(),
+            held: Vec::new(),
+        }
     }
 
     pub fn params(&self) -> BarkParams {
@@ -346,12 +360,29 @@ impl BarkQueue {
 
     /// No cue waiting, no follow-up due later and no line playing: a tick has nothing to do.
     pub fn is_idle(&self) -> bool {
-        self.cues.is_empty() && self.delayed.is_empty() && self.playing.is_empty()
+        self.cues.is_empty() && self.delayed.is_empty() && self.playing.is_empty() && self.held.is_empty()
     }
 
     /// The presenter's report: the speaker's line ended (or was stopped).
     pub fn finished(&mut self, speaker: ActorKey) {
         self.playing.retain(|p| p.speaker != speaker);
+    }
+
+    /// Holds `speaker` for an exchange line until `until` (dialogue-exchanges.md "The runner" 4):
+    /// busy for an `Ambient` cue, cut by a more urgent one when `preempt` is on
+    /// ([`BarkTick::cut_held`]); never counted against `max_concurrent`. Replaces an older hold.
+    pub fn hold(&mut self, speaker: ActorKey, until: DialogueTick) {
+        self.held.retain(|(s, _)| *s != speaker);
+        self.held.push((speaker, until.0));
+    }
+
+    /// `speaker` is saying a bark or holds an exchange line at `now` (one line per actor).
+    pub fn speaking(&self, speaker: ActorKey, now: DialogueTick) -> bool {
+        self.playing.iter().any(|p| p.speaker == speaker) || self.holding(speaker, now.0)
+    }
+
+    fn holding(&self, speaker: ActorKey, t: u64) -> bool {
+        self.held.iter().any(|(s, until)| *s == speaker && *until > t)
     }
 
     /// One host tick ("Barks" 1-5). Fires go to `mem` as they happen, so a `once` rule cannot be
@@ -377,6 +408,7 @@ impl BarkQueue {
         self.said.retain(|s| t.saturating_sub(s.tick) < p.concept_gap_ticks);
         self.last_line.retain(|_, at| t.saturating_sub(*at) < p.speaker_gap_ticks);
         self.playing.retain(|pl| host.position(pl.speaker).is_some());
+        self.held.retain(|(_, until)| *until > t);
 
         // Resolve against the world: gone speakers and cues with no player in range drop.
         let mut ready: Vec<Ready> = Vec::with_capacity(self.cues.len());
@@ -403,14 +435,14 @@ impl BarkQueue {
 
         let mut iter = ready.into_iter();
         while let Some(r) = iter.next() {
-            match self.gates(&r, t, facts, db) {
-                Gate::Pass => {}
+            let cut_hold = match self.gates(&r, t, facts, db) {
+                Gate::Pass(c) => c,
                 Gate::Drop => continue,
                 Gate::Wait => {
                     self.cues.push(r.cue);
                     continue;
                 }
-            }
+            };
             // The concurrent cap: wait-free drop, or a cut of the least urgent, oldest line.
             let cut = if p.max_concurrent > 0 && self.playing.len() >= p.max_concurrent as usize {
                 let lowest = self.playing.iter().enumerate().min_by_key(|(_, pl)| (pl.urgency, pl.started)).map(|(i, pl)| (i, pl.urgency));
@@ -428,7 +460,7 @@ impl BarkQueue {
                 break;
             }
             out.queries += 1;
-            self.say(r, cut, now, facts, db, mem, &mut out);
+            self.say(r, cut, cut_hold, now, facts, db, mem, &mut out);
         }
         out.carried = u32::try_from(self.cues.len()).unwrap_or(u32::MAX);
         out
@@ -437,7 +469,10 @@ impl BarkQueue {
     /// Free speaker, `speaker.can_speak`, the speaker's gap, the concept gap nearby. A follow-up
     /// skips both gaps and waits for a busy speaker.
     fn gates(&self, r: &Ready, t: u64, facts: &dyn Facts, db: &RuleDb) -> Gate {
-        let busy = self.playing.iter().any(|pl| pl.speaker == r.cue.speaker);
+        let held = self.holding(r.cue.speaker, t);
+        // An exchange line yields to a more urgent cue (pre-empt on); otherwise it is busy.
+        let cut_hold = held && self.params.preempt && r.cue.urgency > BarkUrgency::Ambient;
+        let busy = self.playing.iter().any(|pl| pl.speaker == r.cue.speaker) || (held && !cut_hold);
         if r.cue.follow_up && busy {
             return Gate::Wait;
         }
@@ -455,7 +490,7 @@ impl BarkQueue {
         let repeated = radius > 0.0
             && gap > 0
             && self.said.iter().any(|s| s.concept == r.cue.concept && t.saturating_sub(s.tick) < gap && dist(s.pos, r.pos) <= radius);
-        if repeated && !r.cue.follow_up { Gate::Drop } else { Gate::Pass }
+        if repeated && !r.cue.follow_up { Gate::Drop } else { Gate::Pass(cut_hold) }
     }
 
     #[expect(clippy::too_many_arguments, reason = "one tick's state, passed through from run")]
@@ -463,6 +498,7 @@ impl BarkQueue {
         &mut self,
         r: Ready,
         cut: Option<usize>,
+        cut_hold: bool,
         now: DialogueTick,
         facts: &dyn Facts,
         db: &RuleDb,
@@ -491,6 +527,10 @@ impl BarkQueue {
         let Some(line) = pick.response.line else { return };
         if let Some(i) = cut {
             out.cut.push(self.playing.swap_remove(i).speaker);
+        }
+        if cut_hold {
+            self.held.retain(|(s, _)| *s != r.cue.speaker);
+            out.cut_held.push(r.cue.speaker);
         }
         self.playing.push(Playing { speaker: r.cue.speaker, urgency: r.cue.urgency, started: now.0 });
         self.said.push(Said { concept: r.cue.concept.clone(), pos: r.pos, tick: now.0 });

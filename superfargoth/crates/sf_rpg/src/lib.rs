@@ -9,6 +9,7 @@ pub mod barks;
 pub mod checks;
 mod dialogue;
 mod equip;
+pub mod exchange;
 mod ids;
 pub mod interrupt;
 mod item;
@@ -54,3 +55,5 @@ mod tests_checks;
 mod tests_outcomes;
 #[cfg(test)]
 mod tests_look;
+#[cfg(test)]
+mod tests_exchange;
