@@ -260,3 +260,23 @@ fn the_poise_override_dresses_sparring_dummies_and_switches_pools_off() {
     assert_eq!(pool(&app), Some(Pool { cur: 100.0, max: 100.0 }), "back on, full");
     assert_eq!(DummyOutfit::Own.next().next().next(), DummyOutfit::Own);
 }
+
+/// C13b: a combatant with a sheet gets its defence in the rules' table: a weightless helm rating 10 (the test
+/// table has no armour skills, so bare slots rate 0) gives 0.1 x 10 = 1; the GMST's silver multiplier is
+/// copied. Its fighter id keys the entry.
+#[test]
+fn a_combatant_with_a_sheet_gets_its_defence_in_the_rules_table() {
+    use crate::defense::{DefenseRecords, WornArmour, WornPiece};
+    use mw_combat::poise::ArmourPart;
+    let (mut app, player, _) = armed_with_stats();
+    let rules = mw_actors::equip::EquipRules::from_db(&RecordDb::new());
+    defense::systems(&mut app, DefenseRecords::new(Arc::new(RecordDb::new()), rules, 1.5));
+    app.world_mut().entity_mut(player).insert(WornArmour(vec![WornPiece { part: ArmourPart::Helmet, rating: 10.0, class: None }]));
+    frames(&mut app, 3);
+    let id = app.world().get::<Combatant>(player).unwrap().fighter.id;
+    let modern = &app.world().resource::<combat::ModernRules>().0;
+    let defend = modern.stats.get(&id).and_then(|s| s.defend.clone()).expect("a defence entry");
+    assert!((defend.armor_rating - 1.0).abs() < 1e-5, "{defend:?}");
+    assert!(defend.resist.is_empty() && defend.resist_normal == 0.0);
+    assert!((modern.params.silver_mult - 1.5).abs() < 1e-6);
+}

@@ -25,6 +25,8 @@ use sf_action::{ActionClass, CharacterId, TagId};
 use sf_combat::{CombatRules, Contact, DamagePacket, DamageType, Fighter, Outcome, PoolDelta, RegenState, StandardRules, Swing, SwingPlan, add_capped, packet_sum};
 use sf_tunables::{Def, Net, Source, def};
 
+use crate::poise::ArmourPart;
+
 /// Damage types (the sheets' ids; a sheet's default is `physical`).
 pub const PHYSICAL: DamageType = DamageType::of("physical");
 pub const FIRE: DamageType = DamageType::of("fire");
@@ -222,6 +224,26 @@ pub struct CombatStats {
 #[must_use]
 pub fn str_term(strength: f32, base: f32, mult: f32) -> f32 {
     base + strength * mult * 0.1
+}
+
+/// Morrowind's armour rating of a body (`OpenMW` `Npc::getArmorRating`, `apps/openmw/mwclass/npc.cpp`
+/// 1025-1080 via combat-adapter.md): each slot of a full set ([`ArmourPart::FULL_SET`]) takes the next worn
+/// piece of its part (its effective rating: skill-adjusted, condition-weighted) or `unarmored` when bare,
+/// weighted by [`ArmourPart::share`]. Pieces past a part's slots count nothing.
+#[must_use]
+pub fn armour_rating(pieces: &[(ArmourPart, f32)], unarmored: f32) -> f32 {
+    let mut used = vec![false; pieces.len()];
+    ArmourPart::FULL_SET
+        .iter()
+        .map(|&part| {
+            let piece = pieces.iter().enumerate().find(|(i, (p, _))| *p == part && !used[*i]);
+            let rating = piece.map_or(unarmored, |(i, (_, r))| {
+                used[i] = true;
+                *r
+            });
+            part.share() * rating
+        })
+        .sum()
 }
 
 /// The damage multiplier of `points` of resistance (minus weakness): `1 − clamp(points, −100, 100) / 100`.
@@ -440,6 +462,17 @@ mod tests {
         assert!(close(p.skill_term(50.0), 1.0) && close(p.skill_term(100.0), 1.25));
         assert!(close(p.armour_absorb(60.0), 0.4) && close(p.armour_absorb(0.0), 0.0));
         assert!(close(resist_mult(150.0), 0.0) && close(resist_mult(-150.0), 2.0) && close(resist_mult(25.0), 0.75));
+    }
+
+    /// Bare: the unarmored rating (shares sum to 1). A cuirass 40 and one gauntlet 10 over unarmored 2:
+    /// 0.3 x 40 + 0.05 x 10 + (1 - 0.35) x 2 = 13.8; a third gauntlet counts nothing.
+    #[test]
+    fn armour_rating_fills_the_slots() {
+        assert!(close(armour_rating(&[], 2.0), 2.0));
+        let worn = [(ArmourPart::Cuirass, 40.0), (ArmourPart::Gauntlet, 10.0)];
+        assert!(close(armour_rating(&worn, 2.0), 13.8));
+        let three = [(ArmourPart::Gauntlet, 10.0), (ArmourPart::Gauntlet, 10.0), (ArmourPart::Gauntlet, 10.0)];
+        assert!(close(armour_rating(&three, 0.0), 1.0));
     }
 
     /// Offered swing types: slash 8 >= 5 plays as itself, thrust 3 < 5 plays the best (chop); unknown kinds none.

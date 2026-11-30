@@ -138,6 +138,11 @@ refresh (equip, attribute change) for the rules wrapper. Keys `mw.combat.poise.*
   werewolf and hit poise x weight / direction / blunt as above; type ids are the sheets' (`physical`, `fire`, ...: a
   sheet's default is `physical`), not `mw.`-prefixed. No stats = exactly `StandardRules`. Not wired yet: the record
   mapping (C13b), on-strike (C13c), the charge multiplier (C3b) and stamina by weight wait.
+- As built 2026-12-01 (C13b): `mw_player_bevy::defense`: `WornArmour` from the avatar's `NPC_` outfit; each tick a
+  combatant with a sheet gets `DefendStats` (AR from the pieces' effective ratings + unarmored bare slots, resist −
+  weakness from the sheet's effect magnitudes, normal weapons) and the GMST silver multiplier; `weapon_stats` maps a WEAP
+  record. `ModernRules` is now the game's rules resource. Attack stats wait for a gameplay equipment source (as C29w):
+  attackers keep `offense.attack`; the Shield effect (no sheet stat), held shields and werewolves add nothing yet.
 
 ## Hit feel (C29)
 

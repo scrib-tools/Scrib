@@ -244,5 +244,19 @@ mod tests {
         let pool = mw_player_bevy::poise::params::PoiseParams::default().pool_max(&outfit, 0.0, 0.0);
         eprintln!("{DUMMY_RECORD}: outfit {outfit:?}, poise pool before attributes {pool}");
         assert!(pool >= mw_player_bevy::poise::params::BASE.default_value(), "{pool}");
+        // C13b: the sword's record maps to its stats (ranges, weight, flags) and the dummy's worn armour matches its
+        // poise outfit piece for piece.
+        let weapon = db.get::<tes3::esp::Weapon>(&RecordId::new(held)).unwrap();
+        let stats = mw_player_bevy::defense::weapon_stats(weapon);
+        let d = &weapon.data;
+        assert_eq!(
+            stats.ranges,
+            [(d.chop_min, d.chop_max), (d.slash_min, d.slash_max), (d.thrust_min, d.thrust_max)].map(|(a, b)| (f32::from(a), f32::from(b)))
+        );
+        assert!((stats.weight - d.weight).abs() < 1e-6);
+        assert_eq!(stats.normal, d.flags.is_empty() && weapon.enchanting.is_empty());
+        eprintln!("{held}: {stats:?}");
+        let worn = mw_player_bevy::defense::npc_armour(&db, &rules, &RecordId::new(DUMMY_RECORD));
+        assert_eq!(worn.iter().map(|p| p.part).collect::<Vec<_>>(), outfit.iter().map(|(p, _)| *p).collect::<Vec<_>>());
     }
 }

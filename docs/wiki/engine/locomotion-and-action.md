@@ -60,6 +60,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   **Damage packet** (C12, `sf_combat/src/packet.rs`): a hit row's `damage` ratios split its motion value across up to
   3 content `DamageType`s (else the sheet's `defaults.damage`); the rules answer `Outcome.damage` per type and
   `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup).
+  Morrowind's rules (C13, `mw_combat/src/modern.rs`, resource `mw_player_bevy::combat::ModernRules`): armour rating
+  absorbs physical damage (`0.8 x AR / (AR + 60)`), resist - weakness scales each type, hit poise scales by weapon weight and
+  swing type; defence comes from records each tick (`mw_player_bevy/src/defense.rs`), attackers keep `offense.attack` until
+  fighters have equipped weapons.
   **Poise** (C3a, `sf_combat/src/poise.rs`): with a pool (`Vitals.poise`), an unguarded hit flinches (`Additive`)
   until the pool empties, then breaks one tier up (or the fighter's `break_tier`; `Knockdown` on a big overflow), refills
   it and sets `poise_broken`; move `armor` windows scale poise damage; regen after a delay. No pool: the row's tier.

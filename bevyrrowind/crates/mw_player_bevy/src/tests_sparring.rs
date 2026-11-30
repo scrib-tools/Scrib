@@ -609,9 +609,9 @@ fn a_held_guard_takes_the_sparring_dummys_strikes_first_person() {
 fn the_guard_breaks_when_a_strike_empties_the_stamina() {
     let mut s = Spar::new(1.2, 0.0, ViewChoice::ThirdPerson, false);
     s.app
-        .insert_resource(combat::ModernRules(sf_combat::StandardRules {
-            regen_per_s: 0.0,
-            ..sf_combat::StandardRules::default()
+        .insert_resource(combat::ModernRules(mw_combat::modern::ModernRules {
+            standard: sf_combat::StandardRules { regen_per_s: 0.0, ..sf_combat::StandardRules::default() },
+            ..mw_combat::modern::ModernRules::default()
         }));
     s.app
         .world_mut()

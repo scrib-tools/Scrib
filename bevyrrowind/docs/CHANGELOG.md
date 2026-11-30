@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (loop-combat, C13b): armour and resistances now cut the damage fighters take (armour rating from what they wear and their armour skills, resist and weakness effects); weapon damage still uses one flat number until fighters have real equipment.
 - 2026-12-01 (loop-combat, C13a): the Morrowind damage rules exist (weapon damage by chop/slash/thrust, armour, resistances, silver against werewolves, heavier and blunt weapons breaking poise faster) but nothing uses them yet: the next slice reads them from the records.
 - 2026-12-01 (loop-combat, CB-10): the sparring level gains two keys for the poise check: L dresses the sparring dummy in its own clothes, nothing, or full heavy armour, and U turns poise off for everyone; the key line shows the dummy's poise.
 - 2026-12-01 (loop-combat, C3a-mw): the player and the sparring dummies now have poise from their armour and Strength/Endurance (a bare body breaks on the third light sword hit, full heavy armour on about the sixth); until then hits only make them flinch.

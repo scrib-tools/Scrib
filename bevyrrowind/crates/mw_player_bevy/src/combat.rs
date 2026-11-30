@@ -41,8 +41,9 @@
 //!   (damage x 0.35, stamina taken, a flinch instead of a reaction), a guarded hit that empties
 //!   stamina breaks it (`guard.break`), regen runs at half rate. First person the body follows the
 //!   view at the guard's turn rate (free yaw, attack pitch limits). HUD cue: not yet.
-//! - **Rules.** [`ModernRules`]: `sf_combat::StandardRules` as a resource (the classic rules
-//!   would replace it, combat-adapter.md "Rules").
+//! - **Rules.** [`ModernRules`]: `mw_combat::modern::ModernRules` as a resource (C13: Morrowind damage,
+//!   armour and resistances, filled by `crate::defense`; the classic rules would replace it,
+//!   combat-adapter.md "Rules").
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -59,7 +60,7 @@ use sf_anim_graph::{MontageClip, SlotId, SlotRequest};
 use sf_character::{Readiness, ReadyChange, ReadyClip};
 use sf_character_bevy::{CharacterReadiness, CharacterSystems};
 use sf_combat::{
-    CombatRules, CompiledSheet, Contact, Fighter, Outcome, PoolDelta, RegenState, SocketTracks, StandardRules, Swing, SwingPlan,
+    CombatRules, CompiledSheet, Contact, Fighter, Outcome, PoolDelta, RegenState, SocketTracks, Swing, SwingPlan,
 };
 use sf_combat_bevy::{
     CombatData, CombatSystems, Combatant, LockMarkerPlugin, LockMarkerTemplate, LockOwner, SfCombatPlugin, SfLockOnPlugin,
@@ -79,9 +80,10 @@ pub const UNSHEETED_VITALS: [f32; 2] = [100.0, 100.0];
 /// block only with a weapon or shield ready).
 const ATTACKS: ClassSet = ClassSet::of(&[ActionClass::Light, ActionClass::Heavy, ActionClass::Guard]);
 
-/// The modern combat rules as a resource (`sf_combat::StandardRules`).
-#[derive(Resource, Clone, Copy, Debug, Default)]
-pub struct ModernRules(pub StandardRules);
+/// The modern combat rules as a resource (`mw_combat::modern::ModernRules`: `StandardRules` with
+/// Morrowind's numbers and a per-character stats table, filled by `crate::defense`).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct ModernRules(pub mw_combat::modern::ModernRules);
 
 impl CombatRules for ModernRules {
     fn begin_swing(&self, swing: &Swing) -> SwingPlan {

@@ -46,6 +46,7 @@
 
 pub mod avatar;
 pub mod combat;
+pub mod defense;
 pub mod dummy;
 pub mod feel;
 pub mod grip;
@@ -189,6 +190,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     let reach_m = activate_reach_m(db.as_deref());
     hit_feel::add(app, db.clone());
     poise::add(app, db.clone());
+    defense::add(app, db.clone());
     let sheet = combat::load_sheet(&clips);
     let seat_names = clips.slots.iter().map(|c| &c.slot).filter(|s| is_seat_clip(s)).cloned();
     let avatar_slots = avatar::AvatarSlots::new(player_slots().into_iter().chain(seat_names), clips.slots.iter().map(|c| (c.slot.clone(), c.clip.duration)))
