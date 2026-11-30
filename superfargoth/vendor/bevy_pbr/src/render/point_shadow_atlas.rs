@@ -39,6 +39,7 @@ use bevy_reflect::Reflect;
 use bevy_render::{
     batching::gpu_preprocessing::{
         BatchedInstanceBuffers, BuildIndirectParametersMetadata, GpuPreprocessingMode,
+        GpuPreprocessingSupport,
         IndirectParametersBuffers, PhaseBatchedInstanceBuffers,
     },
     diagnostic::RecordDiagnostics,
@@ -1222,24 +1223,42 @@ fn despawn_atlas_views(commands: &mut Commands, views: Vec<Entity>) {
 /// face in `confirmed` (static) or `confirmed_live` (Live Atlas) when it came out complete.
 pub fn finalize_point_shadow_atlas_views(
     mut commands: Commands,
-    views: Query<(Entity, &ExtractedView, &AtlasShadowView, Has<SkipRootViewRendering>)>,
+    views: Query<(
+        Entity,
+        &ExtractedView,
+        &AtlasShadowView,
+        Has<SkipRootViewRendering>,
+        Has<PreprocessBindGroups>,
+    )>,
     phases: Res<ViewBinnedRenderPhases<Shadow>>,
     pipeline_cache: Res<PipelineCache>,
     pending: Res<PendingShadowQueues>,
     feedback: Option<Res<PointShadowAtlasFeedback>>,
+    (preprocess_pipelines, preprocessing_support): (
+        Option<Res<PreprocessPipelines>>,
+        Res<GpuPreprocessingSupport>,
+    ),
 ) {
     // superfargoth patch (own, local-shadows v2 L2): every drawn face is reported, static and
     // live, complete or not, all under one lock (a plan's report is never drained half-written).
     let mut drawn: Vec<(Entity, u64, u8, bool, bool)> = Vec::new();
-    for (view_entity, view, atlas, skipped) in &views {
+    for (view_entity, view, atlas, skipped, has_preprocess_bind_groups) in &views {
         if atlas.draws_this_frame {
             if skipped {
                 commands.entity(view_entity).remove::<SkipRootViewRendering>();
             }
             let retained = view.retained_view_entity;
-            let complete = phases
-                .get(&retained)
-                .is_some_and(|phase| atlas_phase_ready(phase, &pipeline_cache))
+            // superfargoth patch (own, SH-44: truthful shadow completeness): `DrawMesh` skips
+            // every mesh while GPU preprocessing can't run for the view (its compute pipelines
+            // still compiling at load, or no preprocess bind groups yet), so such a draw is empty.
+            let meshes_drawn = preprocess_pipelines.as_deref().is_none_or(|pipelines| {
+                has_preprocess_bind_groups
+                    && pipelines.pipelines_are_loaded(&pipeline_cache, &preprocessing_support)
+            });
+            let complete = meshes_drawn
+                && phases
+                    .get(&retained)
+                    .is_some_and(|phase| atlas_phase_ready(phase, &pipeline_cache))
                 && pending
                     .get(&retained)
                     .is_none_or(|queues| queues.current_frame.is_empty());

@@ -674,6 +674,12 @@ pub struct PointShadowCacheSkip<'w, 's> {
     pending: Res<'w, PendingShadowQueues>,
     feedback: Option<Res<'w, PointShadowCacheFeedback>>,
     stats: ResMut<'w, PointShadowCacheStats>,
+    // superfargoth patch (own, SH-44: truthful shadow completeness)
+    preprocess: (
+        Option<Res<'w, crate::PreprocessPipelines>>,
+        Res<'w, bevy_render::batching::gpu_preprocessing::GpuPreprocessingSupport>,
+        Query<'w, 's, (), With<crate::PreprocessBindGroups>>,
+    ),
 }
 
 impl PointShadowCacheSkip<'_, '_> {
@@ -683,6 +689,7 @@ impl PointShadowCacheSkip<'_, '_> {
         &mut self,
         light_entity: Entity,
         main_light: Option<MainEntity>,
+        view_entity: Entity,
         retained: RetainedViewEntity,
         phase: Option<&BinnedRenderPhase<Shadow>>,
     ) -> Option<bool> {
@@ -696,7 +703,14 @@ impl PointShadowCacheSkip<'_, '_> {
         if load {
             self.stats.loaded += 1;
         }
-        let complete = phase.is_some_and(|phase| phase_ready(phase, &self.pipeline_cache))
+        // `DrawMesh` skips every mesh while GPU preprocessing can't run for the view (compute
+        // pipelines still compiling at load, or no preprocess bind groups yet): an empty capture.
+        let (pipelines, support, bind_groups) = &self.preprocess;
+        let meshes_drawn = pipelines.as_deref().is_none_or(|pipelines| {
+            bind_groups.contains(view_entity) && pipelines.pipelines_are_loaded(&self.pipeline_cache, support)
+        });
+        let complete = meshes_drawn
+            && phase.is_some_and(|phase| phase_ready(phase, &self.pipeline_cache))
             && self
                 .pending
                 .get(&retained)

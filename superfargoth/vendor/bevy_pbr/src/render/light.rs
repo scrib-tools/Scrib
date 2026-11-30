@@ -1741,6 +1741,7 @@ pub fn skip_unchanged_shadow_views(
         if let Some(draw) = cache.draws(
             light_entity,
             main_entities.get(light_entity).ok().copied(),
+            view_entity,
             retained,
             phases.get(&retained),
         ) {
