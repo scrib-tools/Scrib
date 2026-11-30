@@ -105,6 +105,25 @@ refresh (equip, attribute change) for the rules wrapper. Keys `mw.combat.poise.*
   combatant a pool; `dummy` dresses the sparring dummies own / bare / full heavy (`ArmourPart::full_set`), each change
   refilling them. `level-sparring` keys L (armour) and U (poise), the line shows the dummy's pool.
 
+## Roll by load (C27)
+
+Framework: [combat-load.md](../../../superfargoth/docs/specs/combat-load.md) (spec 2026-12-01). Bevyrrowind supplies each
+fighter's `EquipLoad` ratio at the same refresh that sets its poise pool (`mw_player_bevy::poise`, same worn outfit).
+- **Ratio** = worn armour and shield weight / (Strength × `fEncumbranceStrMult` × `mw.combat.load.equip_share`).
+  Capacity is Morrowind's own (`mw_stats::derived::capacity`, OpenMW `getCapacity`); the share (0.2-2, 0.85, `Guess`)
+  makes it an equip-load capacity. At Strength 50 a full set at the light weight cap (GMST base 100 × `fLightMaxMod` 0.6
+  = 60) is 0.28 (Light), at the medium cap (× `fMedMaxMod` 0.9 = 90) 0.42 (Medium); heavy sets climb into Heavy and,
+  at low Strength, Over. The build prints every full vanilla set's class at Strength 30 / 50 / 80 (a measurement test)
+  to calibrate the share; the owner judges the feel (CB-19).
+- **Overburden**: carrying more than capacity is Over whatever the worn ratio: Morrowind's own rule (OpenMW
+  `apps/openmw/mwclass/npc.cpp` 890-892 and 920-921 @ `388d36c`: move speed and jump 0 when normalized encumbrance > 1).
+  Joins once the inventory carries weight (`mw_rpg_bevy` inventory leftover "weight and encumbrance").
+- Weapon weight joins when the held weapon has a gameplay source (C29w's blocker). Creatures: no load (Light).
+- **Sword sheet** (`sword_1h.ron`): `roll` `[Light]` as today; `roll_mid` `[Medium]` same clip and i-frames, `root_scale`
+  0.65, `Cancel` windows +0.06 s; `roll_heavy` `[Heavy]` rate 1.3, `root_scale` 0.55, i-frames 0.02-0.37 s (DS3's 12 of
+  13 frames), cancels +0.15 s; `backstep` `[Light, Medium, Heavy]`. Values `Guess`, sheet data (live-tunable like the
+  other sheet moves), judged at CB-19.
+
 ## Damage types, armour and resistances (C13)
 
 - **Types** (`DamageType` ids): `mw.physical`, the default (weapons, fists, creature attacks, thrown bodies); `mw.fire`,
