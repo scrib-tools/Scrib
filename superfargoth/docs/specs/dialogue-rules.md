@@ -1,8 +1,11 @@
 # Dialogue rules: facts, criteria, selection, memory, barks (`sf_rpg::rules`, `sf_rpg::barks`)
 
-Status: **spec (DQ-22, 2026-11-26)**, nothing built. As built today: per topic an ordered response list and "first
-response the adapter `accepts`" (`superfargoth/crates/sf_rpg/src/dialogue.rs:88` `select`, `:93` `select_greeting`,
-`:112` `DialogueRules`). Lane roadmap: `docs/roadmaps/dialogue-quests.md` Stage 4 (DQ-23..DQ-25, DQ-39), decisions 4,
+Status: **spec (DQ-22, 2026-11-26; reviewed against code DQ-REV 2026-11-30)**, nothing built. As built today: per
+topic an ordered response list and "first response the adapter `accepts`" (`superfargoth/crates/sf_rpg/src/dialogue.rs:89`
+`select`, `:94` `select_greeting`, `:113` `DialogueRules`, `:101` `ConversationCtx`). **Not built yet, read as
+seams:** quests.md DQ-17a (`QuestFact`, `quest_fact`, `TargetRef`, objectives, aliases: the store is still
+`QuestLog { stage, finished }`, `quest.rs:11`), ai-memory.md AI13 (no `knows` store in `sf_ai`), and no framework
+Bevy crate hosts `WorldRpg` (the game's `mw_rpg` / `mw_rpg_bevy` do). Lane roadmap: `docs/roadmaps/dialogue-quests.md` Stage 4 (DQ-23..DQ-25, DQ-39), decisions 4,
 5, 9, 10. Related: [rpg.md](rpg.md) "Dialogue" (session machine, the session-facing contract), [quests.md](quests.md)
 "Quest facts", [ai.md](ai.md) "Interrupt contract" (`BarkCue`, AI30), [ai-memory.md](ai-memory.md) (facts NPCs know,
 reputation), [world-reactions.md](world-reactions.md) (`ConcernRules` Bark rung), [crime.md](crime.md) (`OffenceDef.say`),
@@ -77,7 +80,8 @@ state (quests, AI memory, stats, the adapter's world view). Keys follow quests.m
 ```rust
 // sf_rpg::rules (Bevy-free). Illustrative.
 pub struct FactKey(u32);                      // interned at load by FactTable; criteria compare keys as integers
-pub enum FactValue { Missing, Int(i64), Float(f32), Id(RecordId), Ref(TargetRef) }  // TargetRef: quests.md
+pub struct Sym(u32);                          // a key segment interned by the same FactTable
+pub enum FactValue { Missing, Int(i64), Float(f32), Id(RecordId) }  // + Ref(TargetRef) when DQ-17a lands (quests.md)
 pub enum FactSpec {                           // parsed once per key at intern time
     Quest(QuestFact), Speaker(Sym), Listener(Sym), Player(Sym), World(Sym), Event(Sym),
     Memory { scope: MemScope, name: Sym }, Ext(u32) /* adapter namespace, resolved by FactResolver */,
@@ -96,6 +100,13 @@ pub trait FactResolver { fn resolve(&self, text: &str) -> Option<u32>; }  // ada
 | `event.` | the query's own context (eager, from the emitter) | `reason`, `target`, `offence`, `damage`, `distance_m`, `roll` (0-99, emitter-seeded), `choice` (pending choice value), `topic` | emitter |
 | `memory.` | this engine's writes | `memory.world.<name>`, `memory.speaker.<name>`, `memory.player.<name>` | `DialogueMemory` |
 
+- **Seams until their owners land (DQ-REV):** `quest.` answers `<id>.stage` (`QuestLog::stage`) and `<id>.status`
+  from today's store (0 not started = absent, 1 active, 2 = `finished`; 3 failed needs DQ-17a); `.objective.*`,
+  `.alias.*` and `alias_in` read `Missing` until DQ-17a, then `quest_fact` replaces the shim with no rule change.
+  `speaker.knows.*` reads `Missing` until AI13 (DQ-49a). `player.rep.*` reads `Missing` until AI44.
+- **Event keys are pre-interned** (`rules::event::{REASON, TARGET, OFFENCE, DAMAGE, DISTANCE_M, ROLL, CHOICE, TOPIC}`,
+  `FactKey` constants reserved at the head of every `FactTable`), so emitters (`sf_ai`, `sf_crime`, the game) fill a
+  cue's context without reaching the table; adapter event keys are interned at load and handed to their emitter.
 - `event.*` values arrive in the query (`Query.event`, ≤ 8 pairs, Valve's query bag); everything else is read lazily
   and memoised per query (`QueryMemo`: 16 inline slots, then a map), so a rule's cost is the facts it tests.
 - `Missing` is a value: each criterion says what it does on `Missing` (Morrowind: a missing global passes, a missing
@@ -138,7 +149,8 @@ pub struct FactWrite { key: FactKey /* memory.* only */, op: Set(i64) | Add(i64)
   the session's `RunResult` (adapter scripts) or the line's commands, so each piece of state keeps one writer.
 - **Rule records:** `sf.dialogue.rule` (RON, through `sf_records` / `sf_mods`, mod-patchable by id). Text form of a
   criterion: `"<key> <op> <value>"`, `"<key> is <id>"`, `"<key> present"`, `"<key> absent"`, suffix `?pass` / `?fail` for missing, `^w`
-  for weight. Adapters may insert compiled rules directly (`RuleDb::insert`).
+  for weight. Adapters may insert compiled rules directly (`RuleDb::insert`). Records author `cooldown`,
+  `then.delay` and `expires` in seconds; load converts them to ticks at the host's fixed rate (rounded up, ≥ 1).
 - **Validation at load:** unknown namespace, a write outside `memory.*`, a `Named` concept nobody emits (warning, the
   bark census lists emitted concepts), duplicate ids (last mod wins, logged).
 
@@ -146,7 +158,9 @@ pub struct FactWrite { key: FactKey /* memory.* only */, op: Set(i64) | Add(i64)
 
 ```rust
 pub struct QueryCtx { player: PlayerId, speaker: Option<ActorKey>, speaker_base: Option<RecordId>, listener: Option<Holder> }
-pub struct Query { concept: Concept, ctx: QueryCtx, tick: u64 /* host fixed tick */, event: SmallVec<[(FactKey, FactValue); 8]>, mode: Mode }
+                                              // From<&ConversationCtx> (dialogue.rs:101); `choice` goes to `event.choice`
+pub struct DialogueTick(pub u64);             // host fixed-tick counter (pattern: AiExecTick, InteractionTick)
+pub struct Query { concept: Concept, ctx: QueryCtx, tick: DialogueTick, event: SmallVec<[(FactKey, FactValue); 8]>, mode: Mode }
 pub enum Mode { Best, Exists, Ranked { max: u8 } }
 pub enum Selection { Picked(SmallVec<[Pick; 1]>), None { near_miss: bool } }
 pub struct Pick { rule: RuleIdx, response: Response }
@@ -164,11 +178,14 @@ impl RuleDb { pub fn select(&self, q: &Query, facts: &dyn Facts, mem: &DialogueM
    best rule per `slot` (rules without a slot count as their own), up to `max`, in rank order.
 4. **Tie-break** in a tie group of n > 1: least recently fired (`DialogueMemory.last` within
    `dialogue.recency_window_s`; never or forgotten = oldest); among the equally old, index `h % k` with
-   `h = splitmix64(tick ^ speaker_key ^ hash(concept))`. Pure function of the query: no RNG state in `sf_rpg`
+   `h = splitmix64(tick ^ fold(speaker_key) ^ fnv1a64(concept))`, `fold` = high ^ low half of the `u128` key (0
+   without a speaker), `fnv1a64` over the concept's id text with a tag byte per variant: a stable hash, never std's
+   `DefaultHasher` (not guaranteed across Rust releases). Pure function of the query: no RNG state in `sf_rpg`
    (rpg.md "Co-op" rule 1), identical on replay.
 5. **Result.** The caller shows the line and, if the rule has `once`, `cooldown`, `writes` or a tie group > 1,
-   sends `RpgCommand::RuleFired { rule, ctx, tick }`; Morrowind's compiled rules have none of these, so classic
-   conversations write nothing.
+   hands `RuleFired { rule, ctx, tick }` to `DialogueMemory::fire` (DQ-REV: not an `RpgCommand`, since
+   `WorldRpg::apply` would put memory into `sf/rpg`; selection is host-only, so no client ever sends it). Morrowind's
+   compiled rules have none of these, so classic conversations write nothing.
 
 **Cost** (standard technique: Ruskin's sorted buckets with early out; rules evaluated on events, never per frame).
 Expected, to be printed by DQ-24's measurement test on the real install: a criterion is a memo probe plus a
@@ -189,9 +206,12 @@ pub struct DialogueMemory {
 }
 ```
 
-- `RuleFired` (host, on its tick) marks `once`, stamps `last` for the rule's cooldown scope and recency (speaker
-  scope when there is a speaker, else world), applies `writes` in order, and returns `RpgEvent::DialogueMemory {
-  rule, keys }`. Expired facts read `Missing` and are dropped on the next write (lazy, no tick work).
+- `DialogueMemory::fire(&RuleDb, &RuleFired)` (host, on its tick) marks `once`, stamps `last` for the rule's
+  cooldown scope and recency (speaker scope when there is a speaker, else world), applies `writes` in order, and
+  returns `MemoryChanged { rule, keys }` (an `sf_rpg::memory` type, not an `RpgEvent`: `WorldRpg` does not hold
+  this state). Expired facts read `Missing` and are dropped on the next write (lazy, no tick work).
+- **Time base:** sim ticks, like Valve's `curtime` and every other `sf_*` counter: game-clock skips (wait, rest,
+  travel) do not age cooldowns or expiries. A rule that must outlast a rest tests a `world.*` time fact instead.
 - Bounds: `dialogue.memory.max_entries` total, `dialogue.memory.per_speaker` per actor; eviction drops the oldest
   `last` entries first, then expired facts; `once` marks are progress and never evicted (they count toward the cap
   and log a warning when the cap is reached).
@@ -201,7 +221,8 @@ pub struct DialogueMemory {
 ## Barks (`sf_rpg::barks`)
 
 **Contract in.** `BarkCue { speaker: ActorKey, concept: RecordId, urgency: BarkUrgency, context: SmallVec<[(FactKey,
-FactValue); 4]>, tick }` is **owned by ai.md (AI30)**: sf_ai emits it from Notice rungs (world-reactions.md
+FactValue); 4]>, tick }` is defined here, in `sf_rpg::barks` (DQ-REV: `sf_ai` and `sf_crime` already depend on
+`sf_rpg`; ai.md only points here), and **ai.md (AI30) owns when it is sent**: sf_ai emits it from Notice rungs (world-reactions.md
 `ConcernRules` `Bark`), greetings, combat, flee, companion remarks (followers.md AI42), and crime witnesses with
 `OffenceDef.say` as the concept. Its hearing/LOS gate toward a listener is AI's. `BarkUrgency`: `Ambient < Greet <
 Reaction < Alarm < Combat` (`const` order).
@@ -224,7 +245,15 @@ Reaction < Alarm < Combat` (`const` order).
    `barks.tick_budget_us` or `barks.max_queries_per_tick` is spent (the rest wait for the next tick, inside TTL).
 5. Emit `BarkLine { speaker, rule, line: LineRef, then }` (data, replicated to clients in range) and `RuleFired`;
    a `then` follow-up becomes a delayed cue. The `Barks` presenter (DQ-25; DQ-26 presenters) shows the subtitle
-   and plays the voice (`DialogueRules::voice(line)`, default none) and reports when the line ends.
+   and plays the voice (`DialogueRules::voice(line)`, added by DQ-25a with a default of none) and reports when the
+   line ends.
+
+**Host wiring (DQ-REV).** `BarkQueue` and its types are Bevy-free; a `bevy` feature on `sf_rpg` (precedent:
+`sf_ids` `GameClock`, clock.md C2) derives `Message` on `BarkCue` / `BarkLine` and `Resource` on `BarkQueue`,
+`DialogueMemory`, `DialogueTick`, so `sf_ai_bevy` writes cues without a new crate. The system that runs the queue
+needs the adapter's `Facts`, so it lives in the game's rpg host (`mw_rpg_bevy`, beside `WorldRpg`) and is a thin call
+of `BarkQueue::run`. Seconds become ticks with `BarkParams.tick_hz`, read from Bevy's `Time<Fixed>` (pattern:
+`InteractParams.tick_hz`), never a tunable.
 
 **Storm budget.** 20 simultaneous cues: dedupe and gates first (map probes, ~1 µs each), then at most
 `max_concurrent` queries (~50 µs each worst case) = well under the 0.2 ms `barks.tick_budget_us`, inside the
@@ -243,7 +272,8 @@ Reaction < Alarm < Combat` (`const` order).
 
 - Selection runs on the host only, on its fixed tick, from host state; the seed is the host tick and speaker key,
   so a replay or a host migration repeats the pick. Clients receive `DialogueOutput` (rpg.md) and `BarkLine`.
-- **`sf/dialogue` v1** (new section next to `sf/rpg` in `sf_save_bevy/src/sections/mod.rs`): `DialogueMemory` with
+- **`sf/dialogue` v1** (shape and version owned by `sf_rpg::memory`: `DIALOGUE_SECTION`, `DIALOGUE_VERSION`,
+  registered in `sf_save_bevy/src/sections/mod.rs` like `services`, `:304`): `DialogueMemory` with
   ticks saved as **ages** (save tick minus stamp; expiries as remaining ticks) and rebased on load, so no global
   tick has to persist; player scopes as `PlayerKey`. Load: rule ids no rule has any more are kept (dormant mod
   data, save.md) within the caps. A save without the section loads an empty memory. Golden shape + postcard round
@@ -284,7 +314,8 @@ bands, urgency order, save version, memo inline size.
 
 Exact, synthetic rules: rank order (priority over specificity over order); specificity sums weights; `Missing`
 pass/fail; `soft` near miss; tie group least-recent then seeded pick (fixed tick and key give a fixed index; two
-ticks differ); `once` per scope (world vs speaker vs player); cooldown expiry; writes only `memory.*` (load error
+ticks differ; the seed of one fixed query is a literal in the test, so a hasher change fails it); quest shim
+(`quest.<id>.stage`/`.status` from `QuestLog`, objectives `Missing`); `once` per scope (world vs speaker vs player); cooldown expiry; writes only `memory.*` (load error
 otherwise); expiring fact reads `Missing`; `Exists` and `Ranked` per slot; speaker sub-bucket merge equals a flat
 scan; bark dedupe, gates, budget carry-over, TTL drop, pre-empt; memory caps and eviction; `sf/dialogue` round trip
 and age rebase. Measurement (`#[ignore]`): query µs per bucket size on the real install (DQ-24).
