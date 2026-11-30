@@ -333,50 +333,67 @@ PH-15, PH-16): [archive/combat-adapter-history.md](archive/combat-adapter-histor
 
 ## NPC fighters (C17a)
 
-Design 2026-12-01 (spec pass; build rows C17a1-C17a3). A world NPC is a walker: an `sf_controller_bevy::Mover` driven by
-the wander scaffold, with no `ActionBody`, so `sf_combat_bevy::step` (it queries `Combatant` + `ActionCharacter` +
-`ActionBody`) never sees it. C17a makes humanoid NPCs fighters without any AI: they take hits, react and die. MA15 (a
-hit turns the NPC's sight check due) and DQ-12 (`OnDeath`, `OnPCHitMe`) read the NPC's own entity, so it must keep it.
+Design 2026-12-01, reviewed against the code the same day (C17a-R; build rows C17a1-C17a3). A world NPC is a walker: an
+`sf_controller_bevy::Mover` driven by the wander scaffold, with no `ActionBody`, so `sf_combat_bevy::step` (it queries
+`Combatant` + `ActionCharacter` + `ActionBody`) never sees it. C17a makes humanoid NPCs fighters without any AI: they take
+hits, react and die. MA15 (a hit turns the NPC's sight check due) and DQ-12 (`OnDeath`, `OnPCHitMe`) read the NPC's own
+entity, so it must keep it.
 
-- **Promotion in place, not a migration.** A walker near a fight becomes an action character on the **same entity**:
-  its `Mover` (same `Locomotion`, `MoverParams`, `frame_origin` as an `ActionBody`) is swapped for an `ActionBody`, it
-  gets `ActionCharacter`, `walkers::ActionDriven` and a `Combatant`; the wander driver is suspended, not removed. Back
-  out (demotion) the swap runs the other way and the wander resumes. Industry: UE5 Mass swaps an agent's representation
-  (instanced mesh, low- or high-resolution actor) by LOD distance ([Mass overview](https://dev.epicgames.com/documentation/unreal-engine/overview-of-mass-gameplay-in-unreal-engine);
+- **Promotion in place, not a migration.** A walker near a drawn weapon becomes an action character on the **same
+  entity** (the dressed root: `Character`, `CharacterBody`, its `Stats`, `AiActor` and sight observer stay): its `Mover`
+  (same `Locomotion`, `MoverParams`, `frame_origin` as an `ActionBody`) is replaced by an `ActionBody` in **one command**
+  with `walkers::ActionDriven` (`walkers::attach` rebuilds a walker for any dressed record without `Mover` or
+  `ActionDriven`), plus `ActionCharacter`, `Combatant` and the marker `NpcFighter`. Every walker system that queries
+  `Mover` (wander, ORCA, doors, greetings, head-track, poses, processing range) then skips it; `sf_action_bevy`'s step,
+  move and `interpolate` and the walkers' `action_capsules` take any `ActionBody` (its `CharacterCapsule` carries over).
+  Demotion removes the action components and `ActionDriven`; `attach` then rebuilds the walker where it stands (a fresh
+  `Mover`, `Dormant` until `processing_range`, a fresh `Walker`: the wander plan restarts rather than resumes).
+  Industry: UE5 Mass swaps an agent's representation (instanced mesh, low- or high-resolution actor) by LOD distance
+  ([Mass overview](https://dev.epicgames.com/documentation/unreal-engine/overview-of-mass-gameplay-in-unreal-engine);
   City Sample's high-res actors are a character class plus a Mass agent component: forum report, U); OpenMW stacks a
-  combat package in front of the AI sequence and suspends the running one until `stopCombat` removes it
-  (`components/esm3/aisequence.hpp`, [Debian 0.49.0](https://sources.debian.org/src/openmw/0.49.0-1/components/esm3/aisequence.hpp), U: read via search summary).
-  Migrating every walker to an action character is the standard end state (one character class for the player and
-  NPCs, as UE's `ACharacter`) but it rewrites the walkers' drive, avoidance and door passes: out of C17a's scope.
-- **When.** Without AI the trigger is distance to a drawn weapon: a living `NPC_`-kind walker in processing range is
-  promoted while a combatant with `Readiness::Ready` stands within `mw.combat.npc.promote_radius_m` (m, Guess 6: sword
-  reach + step-in + a roll, so a fighter exists before a swing can reach it); it is demoted after
+  combat package in front of the AI sequence and suspends the running one until `stopCombat`
+  ([`aisequence.hpp`, 0.49.0](https://sources.debian.org/src/openmw/0.49.0-1/components/esm3/aisequence.hpp), U: via
+  search summary). Migrating every walker to an action character (one class for player and NPCs, as UE's `ACharacter`)
+  is the end state but rewrites the walkers' drive, avoidance and door passes: not C17a.
+- **When.** Without AI the trigger is distance to a drawn weapon: a living, non-`Dormant` `NPC_`-kind walker is promoted
+  while a body whose `combat::Stance` is `Drawn` or drawing stands within `mw.combat.npc.promote_radius_m` (m, Guess 6:
+  sword reach + step-in + a roll, so the fighter exists before a swing can reach it); it is demoted after
   `mw.combat.npc.demote_s` (s, Guess 5) with none within the radius + `mw.combat.npc.demote_margin_m` (m, Guess 2,
-  hysteresis), alive, not `Downed`, in its idle move. A dead fighter is never demoted (its corpse below). Creatures and
-  their sheets: C17b.
-- **Fighter.** `mw_combat::fighter` with health and fatigue from its own record stat sheet (the vitals link every
-  dressed character with a sheet gets; no override, unlike the dummy's 100), its poise outfit from its worn armour
-  (`poise::npc_outfit`), capsule from its `MoverParams`, hostile (Morrowind lets the player strike anyone; the crime
-  answer is C16). Moveset: the humanoid sheet the player's combat loaded (only its reactions are used without AI; per
-  weapon and rig: C17b, C13d). `CharacterId`: the next free id of a session counter above the dummies'; a promoted
-  fighter is not saved as one (a save during a fight loads walkers; gap, logged when saves meet combat).
-- **Look.** Its dressed body stays where it is (the root's `CharacterBody`); the avatar feed and slot player
-  (`mw_player_bevy::avatar`) take it while promoted, as they take the dummies' avatar children: reactions are the same
-  forced Clip moves. The walkers' own feed skips it (no `Mover`).
-- **Knockdown.** Delirium declines a body without a walker mover (`mw_delirium_bevy` `knockdown_reaction` /
-  `death_reaction`: `mover && HUMAN_SKELETONS`), so a promoted fighter's knockdown is the C2c fallback (Morrowind's
-  `Knockdown` clip, then the get-up). Delirium on promoted fighters is a later row (its crate).
-- **Death.** The takeover's `Death` goes to the hook first (declined as above), then to the walkers' own death path: a
-  `mw_walkers_bevy::physics::Kill { root, point, impulse }` message the walkers answer with `kill` (the graph's `dead`
-  clip, then the limp ragdoll after `DEATH_HANDOFF`), never combat calling walkers internals. The root gets `Dead`;
-  the tick after its `CombatantDied` it loses `ActionBody`, `ActionCharacter` and `Combatant` (a corpse is the ragdoll's).
-- **Hand-back move.** The walkers' `got_up` applies its root shift to an `ActionBody` as it does to a `Mover`
-  (`ActionBody::restore`), closing C2c2's gap for a taken action character.
-- **Build rows.** C17a1 (`mw_walkers_bevy`): `Kill` message, `got_up` moves an `ActionBody`, walkers' systems skip a
-  promoted root; test: headless walkers. C17a2 (`mw_player_bevy`): promotion and demotion, fighter from the record,
-  avatar feed on the root; test: headless, a walker near a readied player is promoted, struck, reacts, dies through the
-  walkers' death path (`Dead`, `CombatantDied` with its entity), and a far one is demoted. C17a3: owner check in a test
-  level (an NPC to strike, both views), reachability over the real record.
+  hysteresis), alive, not `Downed`, in its idle move. Promotion order is by `AiActor` key (deterministic). Creatures: C17b.
+- **Fighter.** `mw_combat::fighter` with health and fatigue from its own sheet, **not hostile** (`Fighter::hostile` only
+  makes sprinting and jumping cost stamina within `sf_combat::step::HOSTILE_RANGE`; any living unit can be struck
+  whatever its flag; the AI sets it when the NPC fights back), capsule from its `MoverParams`. Moveset: the humanoid sheet
+  the player's combat loaded (without AI only its reactions are used; per weapon and rig: C17b, C13d). `CharacterId`: a
+  session counter from `NPC_FIGHTER_IDS` = `1 << 32` (above any level's dummies), never reused. Not saved as a fighter (a
+  save during a fight loads walkers; gap). The modern rules' stats table entry is refreshed like a dummy's
+  (`defense::refresh_defense`) and left stale after demotion (harmless: keyed by an unused id).
+- **One lookup for "the combatant's dressed character".** Five places assume it is a child (the dummy's avatar):
+  `vitals::link_sheets` (`Stats`), `defense::dress_armour`, `poise::dress_poise`, `hit_feel` (each `Query<(&ChildOf,
+  &Character)>` keyed on the parent) and `avatar::link`. C17a2 adds one helper: the entity's own dressed character when it
+  has one, else its avatar child's, and uses it in all five.
+- **Look.** The avatar feed and the slot player (`avatar::feed`, `grip`: filters `Or<(With<PlayerBody>,
+  With<TrainingDummy>)>`) gain `NpcFighter`; promotion inserts `PlayerFeed { animator: Some(own body) }` directly (no
+  child link). The walkers' own feed skips it (no `Mover`). Reactions are the same forced Clip moves as the dummies'.
+- **Physics.** Delirium declines a body without a walker mover (`mw_delirium_bevy` `knockdown_reaction` /
+  `death_reaction`: `mover && HUMAN_SKELETONS`), so a promoted fighter's combat knockdown is the C2c fallback
+  (Morrowind's `Knockdown` clip, then the get-up), never taken by a layer: C2c2's "taken action character" gap stays
+  closed by construction. Capsule impacts (balls, thrown props) on a promoted root (its `CharacterBody` is on the root,
+  so the walkers' `knockdown` would match it) only kick the graph's `HitReact`: no hook, no powered-ragdoll knockdown
+  (combat owns its falls). Delirium on promoted fighters is a later row (its crate).
+- **Death.** The takeover's `Death` asks the hook (declined as above), then sends `mw_walkers_bevy::physics::Kill {
+  root, point, impulse }`, which the walkers answer with `kill` (the graph's `dead` clip, then the limp ragdoll after
+  `DEATH_HANDOFF`; `kill` reads no `Mover`). The root gets `Dead`; the tick after its `CombatantDied` it loses
+  `ActionBody`, `ActionCharacter` and `Combatant` but **keeps `ActionDriven`** (else `attach`, which doesn't filter
+  `Dead`, would rebuild a walker on the corpse). Visible difference from a walker's death: the limp ragdoll, not
+  Delirium's fall (human NPCs, until Delirium takes action bodies).
+- **Build rows.** C17a1 (`mw_walkers_bevy`): the `Kill` message answered by `kill`; `knockdown` gives a root with an
+  `ActionBody` the `HitReact` kick only. Test: headless walkers (a `Kill` on a mover-less dressed root plays `dead` and
+  inserts the limp `Ragdoll`; an impact over `KNOCKDOWN_IMPULSE` on an action root asks no hook and knocks nothing down).
+  C17a2 (`mw_player_bevy` `npc_fighters.rs` + the five lookups): promotion, demotion, fighter from the record, feed,
+  death to `Kill`, corpse cleanup. Test: headless, a walker near a drawn player is promoted (same entity, sheet health),
+  struck, reacts, dies (`Dead`, `CombatantDied` naming its entity, `ActionDriven` kept, no new `Mover`); one left alone
+  for `demote_s` out of range is a walker again. C17a3: owner check in a test level (an NPC to strike, both views),
+  reachability over the real record.
 
 ## Character shapes (Morrowind)
 
