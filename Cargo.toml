@@ -176,7 +176,7 @@ delirium-sdk = { git = "https://github.com/ronokopl/delirium-physics-no-game", r
 # `kv::unlock_own`: the fork's stand-in engine numbers (safe Rust; the SDK's `nm_unlock_own` is the C entry).
 delirium-data = { git = "https://github.com/ronokopl/delirium-physics-no-game", rev = "cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e" }
 # Platform data directories: the bake cache lives in the local data dir.
-dirs = "6"
+dirs = "7"
 encoding_rs = "0.8"
 # Seeded RNG for NPC wander rolls (same version Bevy already pulls in).
 fastrand = "2.5"
