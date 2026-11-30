@@ -23,6 +23,7 @@ pub mod item_use;
 pub mod load;
 mod lock;
 pub mod npc;
+pub mod npc_react;
 mod packet;
 pub mod poise;
 mod react;

@@ -17,7 +17,8 @@
 //!   else `Wait` on the ring with a token request for the best row that lacks one; else `Close` to
 //!   the band of the best row out of reach; else `Wait`. Moves never read a swing direction
 //!   (decision 7): the move names its clip.
-//! - Reactions (C6c) and boss phases (C6f) come later; their table fields are ignored until then.
+//! - Reactions (C6c) are [`crate::npc_react`] (the table's `react` odds, `NpcState.reacted_to`); boss
+//!   phases (C6f) come later and their table field is ignored until then.
 
 use std::collections::BTreeMap;
 
@@ -25,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use sf_action::{CharacterId, ClockTime, TICK_HZ, TagId, Tick};
 use sf_tunables::{Def, Net, Unit, def};
 
+use crate::npc_react::{ReactOdds, Reaction};
 use crate::react::Tier;
 use crate::sheet::MoveSpec;
 use crate::tokens::{TokenBook, TokenKind, TokenRequest, TokenTuning};
@@ -275,18 +277,21 @@ impl Default for TacticRow {
 #[serde(default)]
 pub struct Tactics {
     pub sheet: String,
-    /// 0..1 (C6c's reactions read it).
-    pub skill: f32,
+    /// 0..1; unset: `combat.npc.skill.default` ([`crate::npc_react::effective_skill`]).
+    pub skill: Option<f32>,
+    /// Reaction odds (C6c).
+    pub react: ReactOdds,
     pub rows: Vec<TacticRow>,
 }
 
 impl Tactics {
-    /// Parses a table (unknown fields, such as C6c's `react` and C6f's `phases`, are ignored for now).
+    /// Parses a table (`Option` fields take a bare value; unknown fields, such as C6f's `phases`,
+    /// are ignored for now).
     ///
     /// # Errors
     /// The RON error.
     pub fn from_ron(text: &str) -> Result<Self, ron::error::SpannedError> {
-        ron::from_str(text)
+        ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME).from_str(text)
     }
 
     fn row(&self, mov: &str) -> Option<&TacticRow> {
@@ -362,6 +367,10 @@ pub struct NpcState {
     pub cooldowns: BTreeMap<TagId, Tick>,
     /// Since when it has waited for a token (its placement's wait term).
     pub waiting_since: Option<Tick>,
+    /// Attacker → the start tick of the last swing it rolled a reaction for (one roll per swing).
+    pub reacted_to: BTreeMap<CharacterId, Tick>,
+    /// The aim error of the swing being pressed, degrees ([`crate::npc_react::aim_error`]).
+    pub aim_err_deg: f32,
 }
 
 /// The move running on the fighter.
@@ -401,6 +410,8 @@ pub struct PickInput<'a> {
 pub enum NpcIntent {
     /// Press this move (it holds the token it needs).
     Attack { mov: String },
+    /// Answer an incoming swing ([`crate::npc_react::react`]).
+    React(Reaction),
     /// Close in to this centre distance (inside the best row's band).
     Close { to_m: f32 },
     /// Circle on this ring (no token yet, or nothing legal).

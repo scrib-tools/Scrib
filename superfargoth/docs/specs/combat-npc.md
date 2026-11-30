@@ -261,8 +261,18 @@ Rows and verification: combat roadmap Stage 4 (and C8e in Stage 5).
 ## As built (C6b, 2026-12-01)
 
 - `sf_combat::npc`: `MoveReach` (`timing()` from the compiled move; travel / sweep / arc given by the caller until the bake
-  measures them, C6e), `Tactics` / `TacticRow` / `Gate` (RON; `token: Some(Melee)`; `react` / `phases` ignored until C6c / C6f),
+  measures them, C6e), `Tactics` / `TacticRow` / `Gate` (RON; `token: Some(Melee)`; `phases` ignored until C6f),
   `TargetView`, `NpcState { memory, cooldowns, waiting_since }`, `candidates()` + `pick(input, tactics, state, &PickTuning,
   &TokenTuning) -> (NpcIntent, Option<TokenRequest>)`. A `band` overrides min and max; `Close` goes to its middle; the punish
   rule compares startup only (travel is inside it); habits fade linearly (1 per `habit_decay_s`, deterministic) and gate at
   `combat.npc.pick.habit_min` 1.0 (Guess, new). Tests: `npc_tests.rs` (seed 42 golden).
+
+## As built (C6c, 2026-12-01)
+
+- `sf_combat::npc_react`: `TargetTrace` (`Seen { tick, view, swing: Option<Swing> }`, 32 ticks), `delay_ticks` (rounded to the
+  tick, floor-clamped), `react(&ReactInput, &ReactOdds, &mut NpcState, &ReactTuning) -> Option<Reaction { Guard, Dodge(DodgeSide),
+  Parry { press_at } }>` (roll keyed on the swing's start; shares scaled to sum ≤ 1; `ParryTiming { open_ticks, window_ticks }` from
+  the guarding item), `counter(&CounterInput, ..) -> Option<TokenRequest>`, `aim_error`, `effective_skill`. `Tactics.skill` is
+  `Option` (`combat.npc.skill.default`; `from_ron` takes bare values for `Option` fields), `Tactics.react`; `NpcState.reacted_to`,
+  `aim_err_deg`; `NpcIntent::React`. `Swing.unblockable` / `no_parry` are given by the caller until the row flags exist (C6e).
+  Tests: `npc_react_tests.rs`.
