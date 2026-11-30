@@ -66,12 +66,14 @@ mod global_scripts;
 mod local_scripts;
 mod persuasion;
 mod pin;
+mod script_audio;
 mod services;
 pub mod service_list_screen;
 pub mod trade_screen;
 mod walk_away;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
 pub use local_scripts::{RegionCell, ScriptRegion};
+pub use script_audio::{ScriptMusic, ScriptSay};
 use global_scripts::ScriptLocals;
 /// The `mw/scripts` section's parts ([`ScriptsSave`]; v1 held a `GlobalsSnapshot` only) and the
 /// local instances' key ([`GlobalScripts::locals`]).
@@ -773,7 +775,8 @@ impl Rpg {
                 | ResultEffect::SetDisposition { target, .. }
                 | ResultEffect::SetLocal { target, .. }
                 | ResultEffect::Stats { target, .. }
-                | ResultEffect::Ai { target, .. } = &mut effect
+                | ResultEffect::Ai { target, .. }
+                | ResultEffect::Say { target, .. } = &mut effect
                 && *target == Target::Speaker
             {
                 *target = Target::Player;
@@ -986,7 +989,12 @@ impl Rpg {
             ResultEffect::SetGlobal { name, value } => {
                 self.state.globals.insert(name, value);
             }
-            e @ (ResultEffect::MessageBox { .. } | ResultEffect::PlaySound(_)) => self.events.push(e),
+            e @ (ResultEffect::MessageBox { .. } | ResultEffect::PlaySound(_) | ResultEffect::StreamMusic { .. }) => self.events.push(e),
+            // A `Say`'s speaker resolves now (its key as a `Ref`): the event outlives the context.
+            e @ ResultEffect::Say { .. } => {
+                let e = script_audio::resolve_say(e, |t| target_key(self, t));
+                self.events.extend(e);
+            }
             // The context player's sheet, or the actor's by its key (net rule 6: never a singleton).
             ResultEffect::Stats { target, ops } => {
                 let owner = match &target {
@@ -1095,6 +1103,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
     if !app.is_plugin_added::<EnhancedInputPlugin>() {
         app.add_plugins(EnhancedInputPlugin);
     }
+    script_audio::add(app);
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()
@@ -1545,18 +1554,20 @@ pub(crate) fn sync_ai_runs(runs: Option<Res<AiRuns>>, mut rpg: ResMut<Rpg>) {
 }
 
 /// Result-script message boxes: with buttons a modal box, without a timed toast (Morrowind's
-/// button-less boxes time out). Sounds: TODO(audio) route `PlaySound` to `sf_audio_bevy`.
+/// button-less boxes time out). Sounds, voices and music go to audio ([`script_audio`], DQ-14).
 #[allow(clippy::needless_pass_by_value)]
 fn show_events(
     mut rpg: ResMut<Rpg>,
     mut toasts: ResMut<Toasts>,
     mut boxes: ResMut<MessageBoxes>,
     config: Option<Res<MessageBoxConfig>>,
+    mut audio: script_audio::ScriptAudio,
 ) {
     if !rpg.has_events() {
         return;
     }
     for event in rpg.take_events() {
+        let Some(event) = audio.send(event, &mut toasts) else { continue };
         match event {
             ResultEffect::MessageBox { text, buttons } if buttons.is_empty() => {
                 toasts.push(text);
@@ -1565,7 +1576,6 @@ fn show_events(
                 let config = config.as_deref().cloned().unwrap_or_default();
                 boxes.show(text, buttons, &config);
             }
-            ResultEffect::PlaySound(sound) => debug!("dialogue: sound {sound} (not routed yet)"),
             _ => {}
         }
     }

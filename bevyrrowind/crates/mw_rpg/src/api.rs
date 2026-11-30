@@ -122,6 +122,29 @@ pub enum GameOp {
         target: Target,
         push: AiPush,
     },
+    /// `[ref->]Say`: `target` speaks the voice file `path` (normalized, under `sound/`) with
+    /// `subtitle`. Audio and subtitle events, never state (DQ-14).
+    Say {
+        target: Target,
+        path: String,
+        subtitle: String,
+    },
+    /// `StreamMusic`: play the track `path` (normalized, under `music/`) now.
+    StreamMusic { path: String },
+}
+
+/// A script's file argument as `OpenMW` resolves it (`Misc::ResourceHelpers::correctSoundPath`
+/// / `correctMusicPath` at 4e718b50: `folder / file`, a normalized VFS path): `/` separators,
+/// ASCII lowercase, no empty or `.` segments. The `.mp3` fallback for a missing `.wav` is the
+/// player's (it needs the VFS).
+pub fn asset_path(folder: &str, file: &str) -> String {
+    let mut out = String::from(folder);
+    for segment in file.split(['/', '\\']).filter(|s| !s.is_empty() && *s != ".") {
+        out.push('/');
+        out.push_str(segment);
+    }
+    out.make_ascii_lowercase();
+    out
 }
 
 /// A script variable and its declared type.
@@ -444,6 +467,17 @@ impl<'a> GameRun<'a> {
 
     pub fn play_sound(&mut self, sound: RecordId) {
         self.ops.push(GameOp::PlaySound(sound));
+    }
+
+    /// `Say` (`OpenMW` `soundextensions.cpp` `OpSay` at 4e718b50): the voice file under
+    /// `sound/`, the text as its subtitle.
+    pub fn say(&mut self, target: Target, file: &str, text: &str) {
+        self.ops.push(GameOp::Say { target, path: asset_path("sound", file), subtitle: text.to_owned() });
+    }
+
+    /// `StreamMusic` (`OpStreamMusic`): the track under `music/`.
+    pub fn stream_music(&mut self, file: &str) {
+        self.ops.push(GameOp::StreamMusic { path: asset_path("music", file) });
     }
 
     // Stats, factions, crime (`script_stats`).

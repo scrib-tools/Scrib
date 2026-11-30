@@ -517,6 +517,8 @@ impl<'w> Bot<'w> {
             ResultEffect::Journal { .. }
             | ResultEffect::MessageBox { .. }
             | ResultEffect::PlaySound(_)
+            | ResultEffect::Say { .. }
+            | ResultEffect::StreamMusic { .. }
             | ResultEffect::Ai { .. } => {}
         }
     }

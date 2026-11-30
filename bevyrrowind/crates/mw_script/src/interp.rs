@@ -57,13 +57,15 @@ pub enum Builtin {
     ModDisposition,
     MessageBox,
     PlaySound,
+    Say,
+    StreamMusic,
     StartScript,
     StopScript,
     ScriptRunning,
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 16] = [
+    pub const ALL: [Builtin; 18] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -77,6 +79,8 @@ impl Builtin {
         Builtin::ModDisposition,
         Builtin::MessageBox,
         Builtin::PlaySound,
+        Builtin::Say,
+        Builtin::StreamMusic,
         Builtin::StartScript,
         Builtin::StopScript,
         Builtin::ScriptRunning,
@@ -98,6 +102,8 @@ impl Builtin {
             Builtin::ModDisposition => "ModDisposition",
             Builtin::MessageBox => "MessageBox",
             Builtin::PlaySound => "PlaySound",
+            Builtin::Say => "Say",
+            Builtin::StreamMusic => "StreamMusic",
             Builtin::StartScript => "StartScript",
             Builtin::StopScript => "StopScript",
             Builtin::ScriptRunning => "ScriptRunning",
@@ -156,6 +162,15 @@ pub enum MessageArg {
     Word(String),
 }
 
+/// A text argument as written (a quoted string, a bare word or an id); empty when missing.
+fn text_arg(call: &Call, i: usize) -> String {
+    match call.args.get(i) {
+        Some(Arg::Str(s) | Arg::Word(s)) => s.clone(),
+        Some(Arg::Id(id)) => id.text.clone(),
+        _ => String::new(),
+    }
+}
+
 /// A global script control call, as [`Host::script`] receives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScriptOp {
@@ -194,6 +209,22 @@ pub trait Host {
     /// `message_box_from_args` takes the same argument kinds ([`MessageArg`]).
     fn message_box(&mut self, format: &str, args: &[MessageArg]);
     fn play_sound(&mut self, sound: &Ident);
+
+    /// `[ref->]Say "file" "text"`: `target` speaks the voice file (`file` as written, a path
+    /// under the sound folder) with `text` as its subtitle (`OpenMW` `soundextensions.cpp`
+    /// `OpSay`). `false`: this host doesn't play sounds, and the call goes to
+    /// [`Host::unhandled`]. Default: `false`.
+    fn say(&mut self, target: &Target, file: &str, text: &str) -> bool {
+        let _ = (target, file, text);
+        false
+    }
+
+    /// `StreamMusic "file"`: play this track now (`file` as written, a path under the music
+    /// folder; `OpStreamMusic`). `false` and default as [`Host::say`].
+    fn stream_music(&mut self, file: &str) -> bool {
+        let _ = file;
+        false
+    }
 
     /// A stat, faction or crime function ([`StatFn`]) on `target`; the call reads the returned
     /// value (ignored for void functions). `None`: this host doesn't run stats, and the call
@@ -620,11 +651,25 @@ impl Run<'_, '_> {
                 self.host.message_box(format, &args);
             }
             Builtin::PlaySound => self.host.play_sound(&id(0)),
+            Builtin::Say | Builtin::StreamMusic => self.sound_call(builtin, call),
             Builtin::StartScript => return self.script_call(ScriptOp::Start, call, &id(0)),
             Builtin::StopScript => return self.script_call(ScriptOp::Stop, call, &id(0)),
             Builtin::ScriptRunning => return self.script_call(ScriptOp::Running, call, &id(0)),
         }
         0.0
+    }
+
+    /// `Say` / `StreamMusic` through [`Host::say`] / [`Host::stream_music`], else
+    /// [`Host::unhandled`] (both void).
+    fn sound_call(&mut self, builtin: Builtin, call: &Call) {
+        let handled = if builtin == Builtin::Say {
+            self.host.say(&call.target, &text_arg(call, 0), &text_arg(call, 1))
+        } else {
+            self.host.stream_music(&text_arg(call, 0))
+        };
+        if !handled {
+            self.host.unhandled(self.interp.table.function(call.function), call);
+        }
     }
 
     /// `StartScript` / `StopScript` / `ScriptRunning` through [`Host::script`], else

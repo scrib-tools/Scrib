@@ -233,3 +233,36 @@ fn ref_start_script_targets_resolve_as_self() {
     tick(&set, &interp, &mut instances, &mut reports);
     assert_eq!(reports.drain(), [], "reported once");
 }
+
+/// DQ-14: a global script's `fargoth->Say` and `StreamMusic` are ops; a bare `Say` in a plain
+/// global has no self: reported, dropped.
+#[test]
+fn global_say_and_stream_music() {
+    let script = concat!(
+        "Begin dq_music\n",
+        r#"fargoth->Say "Vo\x.mp3" "Hi""#,
+        "\n",
+        r#"Say "vo\y.mp3" "Lost""#,
+        "\n",
+        r#"StreamMusic "Explore\a.mp3""#,
+        "\nEnd\n",
+    );
+    let set = set_of(&[("dq_music", script)]);
+    let interp = Interpreter::new(FunctionTable::vanilla());
+    let mut instances = GlobalInstances::default();
+    instances.start(&set, "dq_music", None);
+    let mut reports = ScriptReports::default();
+    let ops = tick(&set, &interp, &mut instances, &mut reports);
+    assert_eq!(
+        ops,
+        [
+            GameOp::Say { target: Target::Actor(id("fargoth")), path: "sound/vo/x.mp3".into(), subtitle: "Hi".into() },
+            GameOp::StreamMusic { path: "music/explore/a.mp3".into() },
+        ],
+        "{:?}",
+        reports.drain()
+    );
+    let ops = tick(&set, &interp, &mut instances, &mut reports);
+    assert_eq!(ops.len(), 2, "runs every tick");
+    assert_eq!(reports.drain(), [ScriptReport::NoSelf { script: "dq_music".into(), function: "Say".into() }]);
+}

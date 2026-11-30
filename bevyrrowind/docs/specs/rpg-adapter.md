@@ -112,7 +112,7 @@ over the W1 AST (the Luau translation W1/W2 is superseded by the interpreter, DQ
 | `ModDisposition n` / `SetDisposition` | `mw_rpg` NPC state: disposition modifier per `ActorKey` (world state, serde) |
 | `ModPCFacRep`, `PCRaiseRank`, `ModReputation`, … | not interpreted yet: neutral value, reported once (M7 factions) |
 | `set <local> to v` / `set <global> to v` | speaker's script locals / globals (host, through `MwWorld`) |
-| `MessageBox "fmt" v… "button"…` / `PlaySound s` | UI / audio events |
+| `MessageBox "fmt" v… "button"…` / `PlaySound s`, `Say f t`, `StreamMusic f` | UI / audio events (`mw_rpg_bevy::dialogue::script_audio`, DQ-14) |
 
 Selection rule for `Journal` text: the INFO under the journal topic whose index equals `n`; if
 none, the stage is set with no entry (vanilla behaviour, verify). Duplicate `Journal` calls at the

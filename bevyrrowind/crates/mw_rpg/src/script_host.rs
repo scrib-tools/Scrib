@@ -319,6 +319,18 @@ impl Host for ScriptHost<'_> {
         self.run.play_sound(api::rid(sound));
     }
 
+    fn say(&mut self, target: &AstTarget, file: &str, text: &str) -> bool {
+        if let Some(t) = self.bind(target, "Say") {
+            self.run.say(t, file, text);
+        }
+        true
+    }
+
+    fn stream_music(&mut self, file: &str) -> bool {
+        self.run.stream_music(file);
+        true
+    }
+
     fn stat(&mut self, target: &AstTarget, call: &StatCall) -> Option<f64> {
         let name = format!("{:?}", call.function);
         Some(

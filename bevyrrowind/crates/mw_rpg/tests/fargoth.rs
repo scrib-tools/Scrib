@@ -268,7 +268,10 @@ impl Host<'_> {
             ResultEffect::SetGlobal { name, value } => {
                 self.s.globals.insert(name, value);
             }
-            e @ (ResultEffect::MessageBox { .. } | ResultEffect::PlaySound(_)) => {
+            e @ (ResultEffect::MessageBox { .. }
+            | ResultEffect::PlaySound(_)
+            | ResultEffect::Say { .. }
+            | ResultEffect::StreamMusic { .. }) => {
                 self.events.push(e);
             }
             ResultEffect::Journal { .. } => unreachable!("handled by the caller"),

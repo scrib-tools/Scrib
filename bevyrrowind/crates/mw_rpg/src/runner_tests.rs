@@ -283,6 +283,29 @@ fn ui_session_and_sound_effects() {
     );
 }
 
+/// DQ-14: `Say` names its speaker and the normalized voice path under `sound/` (`OpenMW`
+/// `correctSoundPath`), the text kept as the subtitle; `StreamMusic` the track under `music/`.
+#[test]
+fn say_and_stream_music_effects() {
+    let mut f = Fixture::new();
+    let effects = f.run(
+        "Say \"Vo\\Misc\\Yagrum_1.MP3\" \"Welcome, %PCName.\"\nplayer->Say \"\\vo\\.\\x.wav\" \"\"\n\
+         StreamMusic \"Special\\MW_Triumph.mp3\"",
+    );
+    assert_eq!(
+        effects,
+        [
+            ResultEffect::Say {
+                target: Target::Speaker,
+                path: "sound/vo/misc/yagrum_1.mp3".into(),
+                subtitle: "Welcome, %PCName.".into()
+            },
+            ResultEffect::Say { target: Target::Player, path: "sound/vo/x.wav".into(), subtitle: String::new() },
+            ResultEffect::StreamMusic { path: "music/special/mw_triumph.mp3".into() },
+        ]
+    );
+}
+
 #[test]
 fn unhandled_functions_are_reported_once() {
     let mut f = Fixture::new();

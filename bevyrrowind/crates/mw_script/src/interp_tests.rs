@@ -112,6 +112,19 @@ impl Host for Recorder {
     fn play_sound(&mut self, sound: &Ident) {
         self.log.push(format!("play_sound {}", sound.key));
     }
+    /// Plays sounds when `stats` is on (logged), like `stat`.
+    fn say(&mut self, target: &Target, file: &str, text: &str) -> bool {
+        if self.stats {
+            self.log.push(format!("say {} {file:?} {text:?}", who(target)));
+        }
+        self.stats
+    }
+    fn stream_music(&mut self, file: &str) -> bool {
+        if self.stats {
+            self.log.push(format!("stream_music {file:?}"));
+        }
+        self.stats
+    }
     fn stat(&mut self, target: &Target, call: &StatCall) -> Option<f64> {
         if !self.stats {
             return None;
@@ -392,6 +405,29 @@ fn message_box_text_placeholders_take_strings_and_words() {
     );
 }
 
+/// DQ-14: `Say` hands the target, the file and the subtitle as written; `StreamMusic` the
+/// track; a host that doesn't play sounds sends both to `unhandled`.
+#[test]
+fn say_and_stream_music_reach_the_host() {
+    let mut host = Recorder { stats: true, ..recorder() };
+    run_as(
+        "Say \"Vo\\Misc\\Yagrum_1.mp3\" \"Welcome, friend.\"\nfargoth->Say, \"vo\\x.wav\", \"Hi\"\nStreamMusic \"Special\\MW_Triumph.mp3\"",
+        SourceKind::DialogueResult,
+        &mut host,
+    )
+    .unwrap();
+    assert_eq!(
+        host.log,
+        [
+            r#"say self "Vo\\Misc\\Yagrum_1.mp3" "Welcome, friend.""#,
+            r#"say fargoth "vo\\x.wav" "Hi""#,
+            r#"stream_music "Special\\MW_Triumph.mp3""#,
+        ]
+    );
+    let host = result("Say \"vo\\x.wav\" \"Hi\"\nStreamMusic \"a.mp3\"");
+    assert_eq!(host.log, ["unhandled Say", "unhandled StreamMusic"]);
+}
+
 #[test]
 fn play_sound_and_unhandled_functions() {
     let host =
@@ -577,6 +613,10 @@ fn binding_matches_the_dispatch_for_every_function() {
         }
         if let Binding::Ai(_) = binding {
             assert!(host.log.first().is_some_and(|e| e.starts_with("ai ")), "{}", f.name);
+        }
+        if let Binding::Builtin(b @ (crate::Builtin::Say | crate::Builtin::StreamMusic)) = binding {
+            let want = if b == crate::Builtin::Say { "say " } else { "stream_music " };
+            assert!(host.log.first().is_some_and(|e| e.starts_with(want)), "{}", f.name);
         }
         bound += usize::from(binding.is_bound());
     }

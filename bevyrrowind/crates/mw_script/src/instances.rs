@@ -555,6 +555,12 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
     fn play_sound(&mut self, sound: &Ident) {
         self.inner.play_sound(sound);
     }
+    fn say(&mut self, target: &Target, file: &str, text: &str) -> bool {
+        self.inner.say(target, file, text)
+    }
+    fn stream_music(&mut self, file: &str) -> bool {
+        self.inner.stream_music(file)
+    }
     fn stat(&mut self, target: &Target, call: &StatCall) -> Option<f64> {
         self.inner.stat(target, call)
     }

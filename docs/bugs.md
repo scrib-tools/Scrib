@@ -156,6 +156,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 ## Audio
 
 - BG-51 | open | Third-person listener sits in the character's head, not the camera (2026-10-30). | visual-checks/audio.md AU-6 | AU-6
+- BG-121 | diagnosed | Script `Say` and `StreamMusic` reach audio as `ScriptSay` / `ScriptMusic` messages (DQ-14, dialogue loop 2026-12-01) but nothing plays them: no consumer maps a `sound/` voice path to a cue on the speaker (with OpenMW's `.mp3` fallback), and `sf_audio`'s `MusicPlayer` has no "play this track now" request. Subtitles show (toast). | `mw_rpg_bevy/src/dialogue/script_audio.rs`; scripting-adapter.md "Function status" | -
 
 ## Textures (cook, residency, normal maps)
 

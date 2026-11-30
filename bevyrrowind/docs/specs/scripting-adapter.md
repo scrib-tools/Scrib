@@ -340,6 +340,12 @@ host; the console runs one line as the selected actor or the player (`mw_rpg_bev
 local scripts run, the speaker's locals that results and filters (`Local`, `NotLocal`) read are that speaker's
 local instance: one store, not a copy.
 
+**Sound functions (DQ-14, 2026-12-01).** `Say` and `StreamMusic` are builtins (`Host::say` / `stream_music`, default
+unhandled; `Scoped` forwards them), `GameOp::Say { target, path, subtitle }` / `StreamMusic { path }` with OpenMW's
+`correctSoundPath` / `correctMusicPath` (`sound/`, `music/` + the normalized file, `api::asset_path`; 4e718b50
+`soundextensions.cpp`). `mw_rpg_bevy::dialogue::script_audio`: `PlaySound` -> `sf_audio_bevy::PlaySound` at the
+listener; `Say` -> `ScriptSay` (speaker resolved in `Rpg::apply`, subtitle as a toast); `StreamMusic` -> `ScriptMusic`.
+
 ## The Luau layer later (parked), and OpenMW Lua mods (option)
 
 - **Luau** (`superfargoth/docs/specs/scripting.md`, parked after L3) binds the framework operations as `@sf/*` and
@@ -376,7 +382,7 @@ Today, by family:
 | `MessageBox` | results: formatted, buttons parsed (modal untested); `GetButtonPressed` not bound | DQ-8 |
 | `Choice`, `Goodbye`, `ModDisposition`/`SetDisposition` | live in results | outside results, `GetDisposition`: DQ-9 |
 | Stats, skills, factions, crime (`statfn`) | bound, unit-tested only | DQ-10 on real data |
-| `PlaySound`, `Say`, `StreamMusic` | events only | audio lane |
+| `PlaySound`, `Say`, `StreamMusic` | bound (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` -> `ScriptSay` (speaker, `sound/` path, subtitle shown as a toast), `StreamMusic` -> `ScriptMusic` (`music/` path) | audio: a `ScriptSay`/`ScriptMusic` player (`docs/bugs.md`); `SayDone`, `PlaySound3D*`, `StopSound` |
 | AI packages, combat, death/hit events | stub, never fire | ai-adapter MA* (Stage 2) |
 | Magic, weather, `ShowMap`, `ForceGreeting` | stub | their lanes; `ForceGreeting` DQ-9 |
 

@@ -5857,6 +5857,7 @@ dependencies = [
  "serde",
  "sf_ai",
  "sf_ai_bevy",
+ "sf_audio_bevy",
  "sf_calendar",
  "sf_character",
  "sf_character_bevy",

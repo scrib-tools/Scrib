@@ -304,6 +304,16 @@ impl Host for RunHost<'_> {
         self.run.play_sound(api::rid(sound));
     }
 
+    fn say(&mut self, target: &AstTarget, file: &str, text: &str) -> bool {
+        self.run.say(api::target(target), file, text);
+        true
+    }
+
+    fn stream_music(&mut self, file: &str) -> bool {
+        self.run.stream_music(file);
+        true
+    }
+
     fn stat(&mut self, target: &AstTarget, call: &StatCall) -> Option<f64> {
         Some(self.run.stat(&api::target(target), call))
     }
