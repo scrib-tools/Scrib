@@ -264,7 +264,7 @@ of `BarkQueue::run`. Seconds become ticks with `BarkParams.tick_hz`, read from B
 - **Quick replies:** a bark rule's `Response.replies = Some(set)` asks for a reply offer: the host runs `Ranked {
   max: dialogue.replies.max }` on `Named("reply.<set>")` with the line's facts (one winner per `slot`: defuse, pay,
   retort, ignore). Each reply rule's `then` is the outcome concept; the timeout fires `reply.<set>.ignored`.
-  DQ-39 owns the panel, timing and outcomes; this spec owns only `Ranked`, `slot`, `replies`, `then`.
+  DQ-39 owns the panel, timing and outcomes ([quick-replies.md](quick-replies.md)); this spec owns only `Ranked`, `slot`, `replies`, `then`.
 - **Interrupts:** the host's `Interrupt { reason }` (DQ-31) ends the session and queries `talk.interrupted` with
   `event.reason` (`combat`, `damage`, `crime`) for the speaker's break-off line. No new types.
 

@@ -1,0 +1,185 @@
+# Quick replies: answering an NPC who addresses you, without the dialogue window (DQ-39)
+
+Status: spec (2026-12-01, DQ-39-S). Lane roadmap `docs/roadmaps/dialogue-quests.md` row DQ-39 (owner 2026-11-25: quick
+replies replace GTA's greet/antagonise button). Builds on `dialogue-rules.md` (`Ranked`, `slot`, `Response.replies`,
+`then`, barks) and `dialogue-presentation.md` (`Deadline`, DQ-31b). Crates: `sf_rpg` (Bevy-free core), `sf_rpg_ui`
+(view-model), `sf_ui_screens` (widget), `mw_rpg_bevy` + `bevyrrowind/data/dialogue/replies.ron` (Morrowind host and
+content).
+
+> **In short.** When an NPC's bark addresses the player (a greeting, "can I help you?", a guard's warning), the bark
+> rule (or a `replies.<concept>` rule attached to that bark's concept) names a reply set. The host asks the rule database for the best reply per slot
+> (`Ranked`, at most `dialogue.replies.max`), and the player sees 2-3 short replies under the subtitle with a shrinking
+> bar, keeps walking, and taps one or lets the bar run out (= ignore; walking away is ignoring too). The pick fires its
+> rule (memory writes, once, cooldown) and its `then` concept becomes the speaker's answer, chosen by the rule database
+> from the speaker's facts (temperament once AI49 exists). A `ReplyResolved` event tells AI (leave or escalate, AI50) and
+> the adapter (disposition, gold, open the dialogue window) what happened. One open offer per player; no window, no
+> camera, no pause.
+
+## Goal (what the player sees)
+
+- A guard calls "What do you want?" as you pass. Under the subtitle: `1 Just passing through.`, `2 Mind your own
+  business.`, `3 I'd like a word.`, with a thin bar. You keep moving.
+- Tap 1: the guard nods it off ("Move along, then."). Tap 2: he answers coldly; his disposition drops. Tap 3: the dialogue
+  window opens with him, as if you had activated him. Do nothing, or walk out of earshot: the bar runs out and he may
+  mutter after you.
+- Later, with AI rows: a guard warning about a drawn weapon offers "Sorry, putting it away" / "Make me"; a beggar
+  offers "Here's a coin" (only shown if you have the gold) / "Not today". The outcome depends on the NPC's temperament.
+
+## Today (verified in code 2026-12-01)
+
+- `Response.replies: Option<RecordId>` and `RuleDef.replies` exist (`sf_rpg/src/rules/rule.rs:184`, `:299`); `Mode::Ranked
+  { max }` picks one winner per `slot` (`rules/mod.rs:409`). Nothing reads `replies`: `BarkQueue::run` emits
+  `BarkLine { speaker, listener, concept, rule, line, urgency, tick }` (`barks/mod.rs:63`) and drops it.
+- `Deadline { at_tick, default }` exists on `DialogueSession` (DQ-31b) with `remaining`/`due`.
+- `FollowWho::Listener` follow-ups are not handled by the bark queue (speaker only, `barks/mod.rs:445`).
+- No game code loads `sf.dialogue.rule` records: the Morrowind rule DB holds only compiled INFOs (`mw_rpg::rules`).
+  Built-in pack data follows the `mw_ai::lamp_rounds` pattern (`include_str!` of `bevyrrowind/data/...ron`).
+- Morrowind greetings play as barks on `bark.greet` (DQ-25b, `mw_rpg_bevy/src/dialogue/barks.rs`).
+
+## Reuse check (CONTRIBUTING rule 0)
+
+1. **Bevy 0.20:** nothing for dialogue or timed prompts; the HUD widget uses `bevy_ui` like the bark subtitle.
+2. **Crates:** Yarn Spinner has no built-in option timer; its docs ship a "Make Options Timeout" sample that does it in
+   the presenter ([docs.yarnspinner.dev](https://docs.yarnspinner.dev/next/yarn-spinner-for-unity/samples/make-options-timeout),
+   title only, U). Our own `Deadline` (DQ-31b) already does this on the host tick, which co-op needs.
+3. **Ours:** the rule DB (`Ranked`, `slot`, memory, `then`) and the bark queue already carry every decision; DQ-39 adds
+   one small host type (`ReplyOffers`), one event, a view-model and a widget. No new selection mechanism.
+
+## Industry comparison
+
+| Behaviour | Industry | Ours | Verdict |
+|---|---|---|---|
+| Social verbs outside a menu, player keeps moving | RDR2: hold L2 on an NPC, then Greet/Defuse or Antagonize on face buttons ([rdr2.org wiki](https://www.rdr2.org/wiki/nonplayable-characters-npcs/), U; [Twinfinite](https://twinfinite.net/guides/red-dead-redemption-2-talk-to-npcs-start-fight-how/), U); GTA 6 hold L2 to greet or antagonise (`gta6.md` §1) | HUD replies under the subtitle, no window, no camera, no pause | **match** |
+| Defuse after a provocation, pay or refuse | RDR2 defuse or antagonize further; a stranger asks to be paid, refusing starts a fight ([Kotaku](https://kotaku.com/being-naughty-and-nice-in-red-dead-redemption-2-1830044669), U; search excerpts) | slots `defuse`, `pay`, `retort`; outcome concepts; `ReplyResolved` to AI | **match** |
+| NPC addresses the player first ("can I help you?") then leaves or escalates by temperament | GTA 6 ladder notice -> verbal -> aggressive or leave, per-NPC temperament (`gta6.md` §1, IGN/Nelson) | the offer rides on the bark; escalation is AI50's ladder reading `ReplyResolved`; temperament AI49 | **match** once AI49/AI50 exist |
+| Timed choice, timeout picks a default or nothing; NPCs react to how long you take | Cyberpunk 2077: timed prompts, expiry lets the scene proceed with a default or no answer (PowerPyx walkthroughs, forum reports; search excerpts, U); Mass Effect interrupts appear during a line with no text hint (`dialogue-beyond.md` [8]) | `Deadline` with default = ignore, `reply.<set>.ignored` lets the NPC react | **match** |
+| Reputation colours the answer | RDR2: honourable players get praised when greeting (rdr2.org wiki, U) | outcome rules read `player.rep.*`, `speaker.disposition` like any rule | **match** |
+
+## Design
+
+### Where the reply set comes from
+
+A `BarkLine` asks for replies when either its winning rule has `Response.replies = Some(set)` (authored barks) or,
+when it has none, a `Best` query on `Named("replies.<line concept>")` (e.g. `replies.bark.greet`) with the line's
+speaker and player picks a rule whose `replies` is the set. The second form lets a pack attach replies to lines it does
+not own (Morrowind greetings are compiled INFOs) with plain rules: criteria on speaker class, disposition, crime; a
+`cooldown` (scope `Speaker`, the pair) keeps the same NPC from asking every pass. One mechanism, mod-patchable by id.
+
+`BarkLine` gains `replies: Option<RecordId>`, filled by the queue from the pick (the attach query runs in the reply host,
+not in the queue, so the queue's budget is unchanged).
+
+### Offer (`sf_rpg::replies`, host, Bevy-free)
+
+```rust
+pub const REPLY_IGNORE: i32 = -1;                       // the Deadline default
+pub struct ReplyOption { pub value: i32 /* 0.. */, pub slot: RecordId, pub rule: RecordId, pub label: Option<LineRef> }
+pub struct ReplyOffer { pub id: u32, pub speaker: ActorKey, pub player: PlayerId, pub set: RecordId,
+                        pub urgency: BarkUrgency, pub options: SmallVec<[ReplyOption; 4]>, pub deadline: Deadline }
+pub struct ReplyOffers { /* per player: Option<ReplyOffer>; last offer tick per player (gap); next id */ }   // Resource behind `bevy`
+pub enum ReplyEnd { Picked(RecordId /* slot */), Ignored, Cancelled }
+pub struct ReplyResolved { pub speaker: ActorKey, pub player: PlayerId, pub set: RecordId, pub rule: Option<RecordId>, pub end: ReplyEnd, pub tick: DialogueTick }  // Message
+```
+
+`ReplyOffers::offer(line, set, db, facts, mem, now, params)`:
+1. Refused (no offer, the line still plays) when the player has a dialogue session open, or an open offer of equal or
+   higher urgency, or the last offer to that player started less than `dialogue.replies.gap_s` ago.
+2. Query `Ranked { max: dialogue.replies.max }` on `Named("reply.<set>")`, speaker = the line's speaker, player = its
+   listener. Fewer than 1 winner: no offer. Winners become options `0..n` in rank order; `label` = the rule's `line`.
+3. A lower-urgency open offer is replaced: it ends `Cancelled` (no outcome; a guard's warning outranks a greeting).
+4. `deadline = Deadline { at_tick: now + dialogue.replies.window_s, default: REPLY_IGNORE }`.
+
+The selection is pure; nothing fires until the player picks.
+
+### Resolve
+
+- **Pick** (`ReplyCommand::Pick { player, offer, value }`, input as a command, host-validated: offer id current, value
+  offered): the picked rule's `RuleFired` goes to memory (once, cooldown, `memory.*` writes such as
+  `memory.speaker.insulted`); its `then` (who = `Speaker`) becomes a `BarkCue { speaker, concept: then.concept,
+  urgency: Reaction }` with `event.reply` = the slot id and `event.reason` = the set, delayed `then.delay`; the reserved
+  outcome concept `talk.open` instead opens the dialogue window with that speaker (the session's normal open path).
+  `ReplyResolved { end: Picked(slot), rule: Some(id) }`.
+- **Ignore:** on `deadline.at_tick`, or when player and speaker are farther apart than `dialogue.interrupt.leave_range_m`
+  (walking away is ignoring, as Left ends a conversation): a `BarkCue` on `reply.<set>.ignored` (urgency `Reaction`), and
+  `ReplyResolved { end: Ignored, rule: None }`.
+- **Cancel** (no outcome cue): the speaker can no longer speak (`speaker.can_speak = 0`, dead, gone), its line was cut
+  by a more urgent bark of the same speaker, combat or a crime interrupt involves either (DQ-31a reasons), the player
+  opens any dialogue session, or a higher-urgency offer replaced it. `ReplyResolved { end: Cancelled }`.
+- **Effects beyond memory** belong to the adapter reading `ReplyResolved` (rule ids are stable): Morrowind maps reply
+  rules to disposition and gold changes in `replies.ron` (see below). AI reads it for AI50 (leave, escalate). One writer
+  per state, as in dialogue-rules.md "Rules".
+
+Outcome lines are ordinary bark rules on the `then` concepts. Rules that should vary by temperament test
+`speaker.temperament` (AI49) with `?pass` so they hold until AI49 lands; nothing in DQ-39 waits for it.
+
+### Presentation (`sf_rpg_ui::replies` view-model, `sf_ui_screens` widget)
+
+- Under the bark subtitle, bottom-centre: one row per option, `<key> <label>`, and one shrinking bar from
+  `deadline.remaining(now)` over the offer's full window. A pick highlights its row for `ui.replies.confirm_s` before
+  the panel closes (visible confirmation, CONTRIBUTING "Tests and visual checks"); ignore fades it.
+- Player control is never taken: no cursor, no camera, no pause (RDR2, GTA 6). Keys are keymap actions `reply_1` ..
+  `reply_4` (rebindable): keyboard 1-4, gamepad face buttons. RDR2 uses face buttons under a held focus; we skip the
+  hold because the NPC initiated (no source for a keyboard standard: Guess, rebindable).
+- Labels: `LineRef` resolved by the adapter's text hook. Morrowind: `replies.ron` carries the label text per rule id
+  until string tables (DQ-37a) exist; then the label becomes a `LineId` and the table holds the text (named scaffold,
+  removal path DQ-37a).
+- Classic preset: no offers (Morrowind has none); the lines play as plain barks.
+
+### Co-op, saves
+
+Offers are per player (the line's listener), host-run on host ticks; the offer is replicated to that player only, other
+players see only the subtitle. `ReplyCommand` is a client command. Offers are not saved (like sessions and bark lines); a
+load starts with none. An open offer does not block saving.
+
+### Morrowind content (`bevyrrowind/data/dialogue/replies.ron`)
+
+```ron
+(rules: [ /* RuleDef records: replies.bark.greet attachers, reply.<set> options, outcome lines */ ],
+ labels: { "reply.guard.pass": "Just passing through.", ... },        // until DQ-37a
+ effects: { "reply.guard.retort": (disposition: -5), "reply.beggar.pay": (gold: -5, to_speaker: true) })
+```
+
+Loaded at content load into the Morrowind rule DB with `RuleDbBuilder::insert_def` (pack rules beside compiled INFOs,
+`PRIORITY_CONTENT`), validated (unknown keys fail the load test). Sets shipped first, on greetings only (reachable today):
+`guard` (class Guard), `merchant` (any service flag), `common` (everyone else, disposition >= 30). Weapon warnings,
+beggars and hawkers need AI cues (AI28 `WeaponDrawn`, AI50) and are added with those rows.
+
+## Tunables
+
+| Key | Default | Range | Unit | Net | Source |
+|---|---|---|---|---|---|
+| `dialogue.replies.max` (exists in dialogue-rules.md) | 3 | 2-4 | count | Gameplay | Owner (2026-11-25: 2-3) |
+| `dialogue.replies.window_s` | 5 | 1.5-15 | s, host time | Gameplay | Guess (Cyberpunk timers "a few seconds", U) |
+| `dialogue.replies.gap_s` | 20 | 0-300 | s | Gameplay | Guess (no offer spam on a crowded street) |
+| `ui.replies.confirm_s` | 0.4 | 0.1-1.5 | s | Local | Guess |
+
+`const`: `REPLY_IGNORE`, the reserved concept names `reply.<set>`, `reply.<set>.ignored`, `replies.<concept>`,
+`talk.open`, the 4-option capacity.
+
+## Tests
+
+- **Exact (sf_rpg):** an offer per slot in rank order, capped at `max`; attach query used only when the bark rule has no
+  set; refused when a session is open, during the gap, or under an equal/higher offer; a higher-urgency offer cancels
+  the lower; pick fires memory and cues `then` with `event.reply`; `talk.open` asks the host to open a session, no cue;
+  timeout on `at_tick` and not before = ignored cue; walking past range = ignored; each cancel reason ends without a
+  cue; stale offer id or unoffered value refused.
+- **Unit (sf_rpg_ui):** rows, keys, bar fraction, confirmation then close.
+- **Headless real install (mw_rpg_bevy, skips without data):** `replies.ron` loads into the rule DB without error; a
+  Seyda Neen guard's greeting (`bark.greet`) yields the `guard` set with 3 labelled options; a pick applies the mapped
+  disposition change; `talk.open` opens his session. This is the reachability proof for the owner check.
+
+## Verification (owner)
+
+**DJ-15 quick replies** in the `talk-lab` test level (a guard, a merchant and a commoner from real records, noon, clear;
+keys: one line on screen). (1) When an NPC greets you, do the replies appear under the line without stopping you? (2) Is
+there enough time to read and pick? (3) Does each pick get a fitting answer, and "I'd like a word" open the window? (4)
+Does ignoring or walking away feel natural?
+
+## Slices
+
+| ID | Deliverable + test | Crates / files | Depends |
+|---|---|---|---|
+| DQ-39a | `BarkLine.replies`; `sf_rpg::replies` (`ReplyOffers` offer/pick/expire/cancel, attach query, `ReplyResolved`, outcome cues, `talk.open`); tunables. Exact tests above | `sf_rpg` (`barks/mod.rs`, new `replies.rs`) | DQ-25a, DQ-31b |
+| DQ-39b | Reply panel view-model. Unit tests above | `sf_rpg_ui` (new `replies.rs`) | DQ-39a |
+| DQ-39c | Morrowind host: load `replies.ron` (rules, labels, effects) into the rule DB, run offers on the bark tick, keymap actions, pick commands, effects, `talk.open`, leave range, cancels. Headless real-install tests above | `mw_rpg_bevy` (new `dialogue/replies.rs`), `bevyrrowind/data/dialogue/replies.ron` | DQ-39a, DQ-25b |
+| DQ-39d | HUD widget (rows, bar, confirmation) + `talk-lab` level (if not built yet) + DJ-15 registered | `sf_ui_screens` (new file), `mw_rpg_bevy`, level files | DQ-39b, DQ-39c |
+| later | weapon warning, beggar, hawker sets; temperament outcomes | pack data | AI28, AI49, AI50 (AI lane) |
