@@ -9,6 +9,7 @@
 //! the clips' text keys (AN33, combat-clips.md "Morrowind attack clips"; [`windows::cook_sheet`] at load).
 
 pub mod accent;
+pub mod creature;
 pub mod feel;
 pub mod modern;
 pub mod noise;

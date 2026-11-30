@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (loop-combat, C17b): the game now knows how each creature fights: beasts with their own attack animations, armed skeletons and daedra with their weapon, the werewolf with its claws, and ravens as targets only (not yet used: creatures don't fight until later rows).
 - 2026-12-01 (loop-combat, C15): combat now tells the rest of the game who hit whom, how much damage of which kind, and who killed whom (for crime, quests and dialogue); every landed blow is a noise nearby people can hear, a clash of blades louder than a plain hit.
 - 2026-12-01 (loop-combat, C17a3): the sparring level now has two townspeople to strike beside the start: draw your sword near them, hit them to see them flinch, press I and hit to knock one down, keep hitting to kill it; check CB-17a is ready for the owner.
 - 2026-12-01 (loop-combat, C17a2): townsfolk can now be fought: an NPC near your drawn weapon becomes a fighter where it stands (its own health, it does not strike back yet), flinches when hit and dies to Morrowind's death fall and a limp body; put the weapon away and walk off, and after a few seconds it goes back to its routine. Not yet shown in a test scene (C17a3).

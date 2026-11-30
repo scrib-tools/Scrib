@@ -190,6 +190,11 @@ follows. `.` = `mw.combat.clips.`; tactics and the lunge rule: combat-adapter.md
   (`chooseRandomGroup("attack")`); attack 1 / 2 / 3 use the record's chop / slash / thrust damage pair. Modern picks by
   `Tactics` rows.
 - **Root travel**: open, combat-adapter.md "Open questions" 4.
+- *As built C17b (2026-12-01):* `mw_combat::creature::route` picks the sheet from the rig's groups and the record, no
+  rig names: weapon flag + a held weapon whose group the rig has + (biped or no `Attack1-3`) → `Weapon(group)`; else
+  consecutive `Attack1..N` → `Rig { attacks }`; else `HandToHand` → `Fist`; else `Target`. Test `creature::tests`
+  (synthetic rigs: beast, gap, weapon biped armed / empty / unswingable, goblin biped vs not, werewolf, raven). Not yet:
+  the caller (C6f spawns creature fighters) and the group → sheet table (C3d `weapon_classes.ron`).
 
 ## Reuse check
 
