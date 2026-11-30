@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.88"
 name = "navmesh-rs"
-version = "0.2.2"
+version = "0.2.6"
 build = false
 include = [
     "/src",
@@ -47,6 +47,7 @@ repository = "https://github.com/Tavrin/navmesh-rs"
 
 [features]
 crowd = ["detour"]
+crowd-world = ["crowd"]
 default = [
     "std",
     "recast",
@@ -56,10 +57,12 @@ default = [
     "polyref64",
 ]
 detour = ["dep:sha2"]
+dynamic = ["detour"]
 libm = ["dep:libm"]
 parallel = ["dep:rayon"]
 polyref64 = []
 recast = []
+route = ["dynamic"]
 serde = ["dep:serde"]
 std = []
 tilecache = [
@@ -93,6 +96,9 @@ version = "0.10.9"
 features = ["force-soft"]
 optional = true
 default-features = false
+
+[dev-dependencies.cpu-time]
+version = "1.0"
 
 [dev-dependencies.serde_json]
 version = "1"

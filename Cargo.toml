@@ -133,7 +133,7 @@ rapier3d = { version = "0.36.1", default-features = false, features = ["dim3", "
 # churn, upgrades only in the "update all" pass). `libm`: identical floats on every platform (host-authoritative
 # co-op, reproducible bakes); `polyref64`: upstream DT_POLYREF64 tiles. No `crowd`/`tilecache` yet (NV8, NV10),
 # `parallel` only in the bake crate (NV4). Vendored with a small own patch (superfargoth/vendor/README.md).
-navmesh-rs = { version = "=0.2.2", default-features = false, features = ["libm", "recast", "detour", "polyref64"] }
+navmesh-rs = { version = "=0.2.6", default-features = false, features = ["libm", "recast", "detour", "polyref64"] }
 # Save/wire format (sf_save) and the game's round-trip tests.
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rayon = "1.12"
@@ -363,7 +363,7 @@ bevy_solari = { path = "superfargoth/vendor/bevy_solari" }
 # (superfargoth/plugins/sf_dlss), loaded at runtime from <exe>/dlss/; superfargoth/vendor/README.md.
 # Keep while the game is GPL.
 dlss_wgpu = { path = "superfargoth/vendor/dlss_wgpu" }
-# navmesh-rs 0.2.2, own patch (superfargoth/vendor/README.md): `DetachedQuery` public, so sf_nav_recast keeps each
+# navmesh-rs 0.2.6, own patch (superfargoth/vendor/README.md): `DetachedQuery` public, so sf_nav_recast keeps each
 # sliced A* in its own job. Drop when upstream exposes detached (or self-owned) sliced A* state.
 navmesh-rs = { path = "superfargoth/vendor/navmesh-rs" }
 # wgpu-core 30.0.2, own patch (superfargoth/vendor/README.md, docs/research/wgpu-pass-rewalk-2026-11-17.md): an

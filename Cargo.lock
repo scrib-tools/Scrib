@@ -6264,7 +6264,7 @@ dependencies = [
 
 [[package]]
 name = "navmesh-rs"
-version = "0.2.2"
+version = "0.2.6"
 dependencies = [
  "libm",
  "sha2",

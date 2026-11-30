@@ -4,7 +4,8 @@
 //!   connections) into tile bytes in upstream's `DNAV` v7 layout.
 //! - [`NavMesh`] owns tiles: it validates tile bytes before adding them (upstream
 //!   trusts them), links polygons inside and across tiles and hands out [`PolyRef`]s
-//!   with upstream's salt/tile/poly bit layout.
+//!   with upstream's salt/tile/poly bit layout (or, opt-in, a wider-salt
+//!   [`RefLayout`]).
 //! - [`NavMeshQuery`] runs every upstream query over a borrowed navmesh, with a
 //!   [`QueryFilter`] and its own node pools.
 //!
@@ -31,23 +32,31 @@
     clippy::unnecessary_cast
 )]
 
+mod any_angle;
+pub use any_angle::{AnyAnglePath, AnyAnglePoint, AnyAngleSearch};
 mod builder;
 mod endian;
 pub(crate) mod math;
 mod navmesh;
-mod node;
+#[cfg(feature = "recast")]
+pub(crate) use tile::LINK_SIZE;
+pub(crate) mod node;
 pub(crate) mod query;
 mod query_local;
 mod resumable;
 mod tile;
 
-pub use builder::{NavMeshCreateParams, create_nav_mesh_data, create_nav_mesh_data_f32};
+pub use builder::{
+    NavMeshCreateParams, create_nav_mesh_data, create_nav_mesh_data_f32,
+    create_nav_mesh_data_with_spare_links,
+};
 pub use endian::{
     nav_mesh_data_swap_endian, nav_mesh_header_swap_endian, nav_mesh_swap_off_mesh_user_ids,
 };
 pub use navmesh::{
-    Committed, EdgeKind, NavMesh, NavMeshParams, PreparedTile, REMOVAL_LOG_CAPACITY, RefState,
-    ResidencyRecord, SlotPolicy, TileKey, UnloadedTile, content_hash, prepare_tile,
+    Committed, EdgeKind, Landing, LinkId, LinkReport, LinkSpec, NavMesh, NavMeshParams,
+    PreparedTile, REMOVAL_LOG_CAPACITY, RefLayout, RefState, Replaced, ResidencyRecord, SlotPolicy,
+    TileKey, UnloadedTile, content_hash, prepare_tile, prepare_tile_with_layout,
 };
 // superfargoth patch (own: public detached query): `DetachedQuery` exported.
 pub use query::{
@@ -58,7 +67,9 @@ pub use resumable::{
     DistanceToWallSearch, LocalNeighbourhoodSearch, PolysAroundSearch, RaycastSearch,
     SurfaceMoveSearch,
 };
-pub use tile::{BvNode, Link, MeshHeader, MeshTile, OffMeshConnection, Poly, PolyDetail};
+pub use tile::{
+    BvNode, Link, MeshHeader, MeshTile, OffMeshConnection, OffMeshKind, Poly, PolyDetail,
+};
 
 use crate::{Error, TileDataError, TileStateError};
 
@@ -216,4 +227,4 @@ pub fn raw_status<T>(r: &Result<T, Error>, ok: impl FnOnce(&T) -> Status) -> u32
 pub(crate) use tile::check_bake_tile_limits;
 
 #[cfg(feature = "recast")]
-pub(crate) use builder::create_with_limits;
+pub(crate) use builder::create_bake_tile;

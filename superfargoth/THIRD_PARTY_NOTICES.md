@@ -255,7 +255,7 @@ SOFTWARE.
 
 ## navmesh-rs / recastnavigation (vendored, altered)
 
-- Source: navmesh-rs 0.2.2 (crates.io; https://github.com/Tavrin/navmesh-rs), a translation of recastnavigation
+- Source: navmesh-rs 0.2.6 (crates.io; https://github.com/Tavrin/navmesh-rs), a translation of recastnavigation
   (https://github.com/recastnavigation/recastnavigation) at commit `9f4ce64458dfae86e1239c525ddc219c4e9e06f1`.
 - Licence: navmesh-rs's own code MIT OR Apache-2.0; the translated Recast and Detour sources zlib (below, also
   in `vendor/navmesh-rs/NOTICE`).
