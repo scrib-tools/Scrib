@@ -64,3 +64,5 @@ mod tests_exchange;
 mod tests_walking;
 #[cfg(test)]
 mod tests_recall;
+#[cfg(test)]
+mod tests_recall_flow;

@@ -43,7 +43,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `RuleDb::read` to `Facts::knows` with the query's `event.fact` (default `Missing`; hosts answer with `knows_fact`).
   `once_per: fact` marks `<rule>@<fact hex>` (each deed once); rules on `talk.recall.*`/`bark.recall.*` must declare
   `voice` (`saw` adds `hops == 0`, `heard` `>= 1`); `expand`/`check_text` handle `{place}{when}{teller}{value}`. No
-  `RecallSource` exists yet (DQ-49a after AI13) and nothing picks recall lines yet (DQ-50).
+  `RecallSource` exists yet (DQ-49a after AI13). Flow (DQ-50): `recall::pick` tries the speaker's facts best first
+  (at most `dialogue.recall.max_candidates`, first winner fires and starts the meeting cap `dialogue.recall.gap_s`);
+  `recall::greeting` lets recall replace only a plain greeting (`RuleDb::yields_to_recall`: quest, crime and functional
+  greetings stay); `DialogueSession::open_recall` expands the text; `BarkQueue::run_with_recall` tries
+  `bark.recall.<kind>` on a `bark.greet` cue inside the bark budget (`BarkLine.recall`). The game does not call them yet.
   Interrupts (DQ-31a, `sf_rpg::interrupt::interrupt`): ends the session, releases the claim, keeps a `ResumeRecord`
   (last `dialogue.resume.history_lines` lines for `dialogue.resume.window_s`; the greeting then gets `event.resumed`)
   and returns `Interrupted` plus a `talk.interrupted` cue (`event.reason`; none for `Left` or a self-started fight,

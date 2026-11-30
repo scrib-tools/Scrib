@@ -127,6 +127,14 @@ fn signed(t: DialogueTick) -> i64 {
     i64::try_from(t.0).unwrap_or(i64::MAX)
 }
 
+/// Speaker-scope memory name of the meeting cap: `recall.<player key, hex>`.
+fn recall_name(player: PlayerKey) -> String {
+    format!("{RECALL_PREFIX}{:x}", player.0)
+}
+
+/// Prefix of the meeting-cap memory name ([`DialogueMemory::mark_recall`]).
+pub const RECALL_PREFIX: &str = "recall.";
+
 /// First key of `scope` in a `(scope, id)` map.
 fn scope_start(scope: MemScopeKey) -> Bound<(MemScopeKey, RecordId)> {
     Bound::Included((scope, RecordId::new("")))
@@ -284,6 +292,28 @@ impl DialogueMemory {
         self.fact_count = self.fact_count + map.len() - before;
         self.enforce_total(signed(now), &mut MemoryChanged::default());
         true
+    }
+
+    /// A recall was said by `speaker` to `player` (dialogue-recall.md "Meeting cap"): writes
+    /// `recall.<player key, hex>` = 1 in the speaker's scope, expiring after `gap_ticks`. No rule
+    /// reads the name; [`DialogueMemory::recall_live`] does.
+    pub fn mark_recall(&mut self, speaker: ActorKey, player: PlayerKey, gap_ticks: u32, now: DialogueTick) {
+        let key = MemScopeKey::Speaker(speaker);
+        let now = signed(now);
+        self.drop_expired(key, now);
+        let map = self.facts.entry(key).or_default();
+        let before = map.len();
+        map.insert(recall_name(player), MemFact { value: 1, expires: Some(now.saturating_add(i64::from(gap_ticks))) });
+        self.fact_count = self.fact_count + map.len() - before;
+        self.enforce_total(now, &mut MemoryChanged::default());
+    }
+
+    /// `speaker` said a recall to `player` less than its gap ago: one recall per meeting.
+    pub fn recall_live(&self, speaker: ActorKey, player: PlayerKey, now: DialogueTick) -> bool {
+        self.facts
+            .get(&MemScopeKey::Speaker(speaker))
+            .and_then(|m| m.get(&recall_name(player)))
+            .is_some_and(|f| f.expires.is_none_or(|e| e > signed(now)))
     }
 
     fn drop_expired(&mut self, key: MemScopeKey, now: i64) {

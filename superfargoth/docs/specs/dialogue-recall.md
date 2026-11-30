@@ -300,3 +300,9 @@ the AI-backed impl and may land last).
   `Facts::knows(ctx, &KnowsKey, event fact)`; `MemoryView::once_spent` keeps its signature (eval passes the composed mark);
   a last segment that is no detail belongs to a dotted kind (`speaker.knows.my.theft`), so an unknown detail is not a load
   error; `player.did.*` moves to DQ-51 with `Tell`; the per-fact-once warning is `RuleDbBuilder::fact_once_elsewhere()`.
+- **DQ-50 (2026-12-01):** `recall::{pick, greeting, validate}`, `RecallParams` (`dialogue.recall.on/gap_s/max_candidates`),
+  `DialogueMemory::{mark_recall, recall_live}`, `RuleDb::yields_to_recall` (computed per call, not stored),
+  `DialogueSession::open_recall`, `BarkLine.recall`, `BarkQueue::run_with_recall` (`run` = no recall); tests
+  `tests_recall_flow.rs`. `pick` commits (fires the rule, starts the cap). Caveat: a cue whose try spends the whole budget
+  restarts next tick, so `barks.max_queries_per_tick` must exceed `max_candidates` (defaults 8 > 4). Tunables are not yet
+  bound in the game (DQ-53 host).

@@ -3,6 +3,9 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (dialogue loop, DQ-50): NPCs can now bring up what they know of you when they first see you or greet you,
+  one deed per meeting and each deed once, worded by how their town sees you; quest and arrest greetings always come
+  first. The framework is ready; the game feeds it once NPC memory exists (AI loop) and its showcase lines land (DQ-53).
 - 2026-12-01 (dialogue loop, DQ-49b): dialogue rules can now talk about one specific deed an NPC knows of you: a line
   says "I saw" only when the NPC witnessed it and "they say" only when it heard, each deed comes up once per NPC, and lines
   can name the place, the time, who told them and the amount. Nothing feeds it real NPC memory yet (after the AI memory).

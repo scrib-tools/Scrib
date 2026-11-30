@@ -15,10 +15,20 @@ use sf_records::RecordId;
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::ids::{ActorKey, Holder, PlayerId};
+use crate::recall::{self, BARK_RECALL, GREET_CONCEPT, KnownView, RecallEnv, RecallParams, RecallSource};
 use crate::rules::{
-    Concept, DialogueMemory, DialogueTick, FactKey, FactValue, Facts, FollowWho, LineRef, Query, QueryCtx, RuleDb,
+    Concept, DialogueMemory, DialogueTick, FactKey, FactValue, Facts, FollowWho, LineRef, Pick, Query, QueryCtx, RuleDb,
     RuleFired, Selection, frame, splitmix64,
 };
+
+/// A line about to be emitted: the pick, its fire (already applied), the concept it answered and,
+/// for a recall line, the fact.
+struct Spoken {
+    pick: Pick,
+    fired: Option<RuleFired>,
+    concept: RecordId,
+    recall: Option<KnownView>,
+}
 
 /// How much a cue matters; a higher urgency is served first and may cut a lower line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -83,6 +93,9 @@ pub struct BarkLine {
     /// The winning rule's quick-reply set (`Response.replies`); `None` lets the reply host try the
     /// attach query `replies.<concept>` ([`crate::replies`], DQ-39).
     pub replies: Option<RecordId>,
+    /// A recall line (`bark.recall.<kind>`, dialogue-recall.md): the fact it speaks of, so the
+    /// presenter expands `{place}`, `{when}`, `{teller}`, `{value}` ([`crate::recall::expand`]).
+    pub recall: Option<KnownView>,
 }
 
 /// A line [`BarkTick::cut`] ended for a more urgent one: the presenter stops its voice (the queue
@@ -396,6 +409,24 @@ impl BarkQueue {
         mem: &mut DialogueMemory,
         budget: BarkBudget,
     ) -> BarkTick {
+        self.run_with_recall(now, host, facts, db, mem, budget, None)
+    }
+
+    /// [`BarkQueue::run`] with recall (dialogue-recall.md "First sight"): a `bark.greet` cue that
+    /// passed its gates first tries `bark.recall.<kind>` for the speaker's known facts; a pick is
+    /// said as a [`BarkLine`] with `recall`, else the cue goes on as `bark.greet`. Every candidate
+    /// query counts against `budget`; a try cut by the budget waits a tick like any cue.
+    #[expect(clippy::too_many_arguments, reason = "run's arguments plus the recall seam")]
+    pub fn run_with_recall(
+        &mut self,
+        now: DialogueTick,
+        host: &dyn BarkHost,
+        facts: &dyn Facts,
+        db: &RuleDb,
+        mem: &mut DialogueMemory,
+        budget: BarkBudget,
+        recall: Option<(&dyn RecallSource, RecallParams)>,
+    ) -> BarkTick {
         let p = self.params;
         let t = now.0;
         let mut out = BarkTick::default();
@@ -453,6 +484,34 @@ impl BarkQueue {
             } else {
                 None
             };
+            if let Some((source, params)) = recall
+                && r.cue.concept.as_str() == GREET_CONCEPT
+            {
+                let env = RecallEnv { source, params, db, facts };
+                let ctx = QueryCtx {
+                    player: r.player,
+                    speaker: Some(r.cue.speaker),
+                    speaker_base: Some(r.base.clone()),
+                    listener: Some(Holder::Player(r.player)),
+                };
+                let mut used = out.queries;
+                let tried = recall::pick(BARK_RECALL, &ctx, now, &r.cue.context, &env, mem, &mut || {
+                    let ok = !budget.spent(used);
+                    used += u32::from(ok);
+                    ok
+                });
+                out.queries = used;
+                if tried.out_of_budget {
+                    self.cues.push(r.cue);
+                    self.cues.extend(iter.map(|r| r.cue));
+                    break;
+                }
+                if let Some(p) = tried.pick {
+                    let spoken = Spoken { pick: p.pick, fired: p.fired, concept: p.concept, recall: Some(p.known) };
+                    self.emit(r, cut, cut_hold, now, db, spoken, &mut out);
+                    continue;
+                }
+            }
             if budget.spent(out.queries) {
                 // This cue and every later one wait a tick (still inside their TTL).
                 self.cues.push(r.cue);
@@ -505,16 +564,25 @@ impl BarkQueue {
         mem: &mut DialogueMemory,
         out: &mut BarkTick,
     ) {
-        let ctx = QueryCtx { player: r.player, speaker: Some(r.cue.speaker), speaker_base: Some(r.base), listener: Some(Holder::Player(r.player)) };
+        let ctx = QueryCtx { player: r.player, speaker: Some(r.cue.speaker), speaker_base: Some(r.base.clone()), listener: Some(Holder::Player(r.player)) };
         let mut q = Query::new(Concept::Named(r.cue.concept.clone()), ctx, now);
         q.event.extend(r.cue.context.iter().cloned());
         let Selection::Picked(picks) = db.select(&q, facts, mem) else { return };
         let Some(pick) = picks.into_iter().next() else { return };
-        if pick.fire {
+        let fired = pick.fire.then(|| {
             let fired = RuleFired { rule: pick.rule, ctx: q.ctx.clone(), tick: now, fact: pick.fact };
             mem.fire(db, &fired);
-            out.fired.push(fired);
-        }
+            fired
+        });
+        let concept = r.cue.concept.clone();
+        self.emit(r, cut, cut_hold, now, db, Spoken { pick, fired, concept, recall: None }, out);
+    }
+
+    /// Reports the fire, queues the speaker's `then` and emits the line (cutting what it cuts).
+    #[expect(clippy::too_many_arguments, reason = "one tick's state, passed through from run")]
+    fn emit(&mut self, r: Ready, cut: Option<usize>, cut_hold: bool, now: DialogueTick, db: &RuleDb, spoken: Spoken, out: &mut BarkTick) {
+        let Spoken { pick, fired, concept, recall } = spoken;
+        out.fired.extend(fired);
         if let Some(then) = &pick.response.then {
             // A bark's listener is a player, who never barks: only the speaker follows up.
             if then.who == FollowWho::Speaker {
@@ -540,12 +608,13 @@ impl BarkQueue {
         out.lines.push(BarkLine {
             speaker: r.cue.speaker,
             listener: r.player,
-            concept: r.cue.concept,
+            concept,
             rule: db.rule(pick.rule).id.clone(),
             line,
             urgency: r.cue.urgency,
             tick: now,
             replies: pick.response.replies,
+            recall,
         });
     }
 }

@@ -465,6 +465,31 @@ impl RuleDb {
         self.heard.contains(rule)
     }
 
+    /// A plain greeting a recall line may replace (dialogue-recall.md "Order and band variants"):
+    /// no effects, check, `then`, replies or options, and no criterion or `requires` on `quest.*`
+    /// or `player.crime`. Quest and functional greetings (an arrest) are always shown. The host
+    /// also keeps a winner whose response runs an adapter result script.
+    pub fn yields_to_recall(&self, i: RuleIdx) -> bool {
+        let r = self.rule(i);
+        let story = |c: &Criterion| {
+            let other = match c.test {
+                Test::CmpFact(_, other) => Some(other),
+                _ => None,
+            };
+            std::iter::once(c.key).chain(other).any(|k| match self.table.spec(k) {
+                Some(FactSpec::Quest(_)) => true,
+                Some(FactSpec::Player(p)) => p.head == sym::CRIME,
+                _ => false,
+            })
+        };
+        r.effects.is_empty()
+            && r.check.is_none()
+            && r.response.then.is_none()
+            && r.response.replies.is_none()
+            && r.response.options.is_none()
+            && !r.criteria.iter().chain(&r.requires).any(story)
+    }
+
     pub fn len(&self) -> usize {
         self.rules.len()
     }

@@ -859,6 +859,7 @@ mod tests {
             urgency: BarkUrgency::Greet,
             tick: DialogueTick(0),
             replies: None,
+            recall: None,
         };
         app.world_mut().write_message(line);
     }

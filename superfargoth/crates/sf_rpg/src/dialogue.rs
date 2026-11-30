@@ -381,8 +381,42 @@ impl DialogueSession {
         }
     }
 
+    /// Opens a conversation with a recall line as its greeting (dialogue-recall.md "Order"): the
+    /// same outputs as [`DialogueSession::open`], the text expanded from the picked fact after the
+    /// adapter's `render` (topics are learned from the expanded text).
+    pub fn open_recall(
+        db: &DialogueDb,
+        rules: &dyn DialogueRules,
+        ctx: ConversationCtx,
+        pick: &crate::recall::RecallPick,
+        names: &dyn crate::recall::RecallNames,
+    ) -> (Self, Vec<DialogueOutput>) {
+        let mut session = Self::bare(ctx);
+        let out = match &pick.pick.response.line {
+            Some(line) => {
+                session.current = Some(line.topic.clone());
+                session.show_with(db, rules, line.topic.clone(), line.response.clone(), |text| {
+                    crate::recall::expand(&text, &pick.known, names)
+                })
+            }
+            None => vec![DialogueOutput::NoResponse { topic: None }],
+        };
+        (session, out)
+    }
+
     fn show(&mut self, db: &DialogueDb, rules: &dyn DialogueRules, topic: RecordId, response: RecordId) -> Vec<DialogueOutput> {
-        let text = rules.render(&self.ctx, &topic, &response);
+        self.show_with(db, rules, topic, response, |text| text)
+    }
+
+    fn show_with(
+        &mut self,
+        db: &DialogueDb,
+        rules: &dyn DialogueRules,
+        topic: RecordId,
+        response: RecordId,
+        finish: impl FnOnce(String) -> String,
+    ) -> Vec<DialogueOutput> {
+        let text = finish(rules.render(&self.ctx, &topic, &response));
         self.option_set = rules.option_set(&self.ctx, &topic, &response);
         self.pending_check = None;
         let mut out = vec![DialogueOutput::Line { topic: topic.clone(), response: response.clone(), text: text.clone() }];

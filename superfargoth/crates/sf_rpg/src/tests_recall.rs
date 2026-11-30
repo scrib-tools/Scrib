@@ -15,18 +15,18 @@ use crate::rules::{
 };
 use crate::RecordId;
 
-const WITNESS: ActorKey = ActorKey(0xaa);
+pub(crate) const WITNESS: ActorKey = ActorKey(0xaa);
 const SHOPKEEP: ActorKey = ActorKey(0xbb);
 const RAVIS: ActorKey = ActorKey(0xcc);
-const HZ: f32 = 60.0;
+pub(crate) const HZ: f32 = 60.0;
 
-fn kv(fact: u64, kind: &str, hops: u8, conf: u8) -> KnownView {
+pub(crate) fn kv(fact: u64, kind: &str, hops: u8, conf: u8) -> KnownView {
     KnownView { fact: FactRef(fact), kind: RecordId::new(kind), hops, conf, age_days: 0, value: 0, teller: None, place: None }
 }
 
 /// Per holder, facts in `known_about` order (best first).
 #[derive(Default)]
-struct Source(HashMap<ActorKey, Vec<KnownView>>);
+pub(crate) struct Source(pub(crate) HashMap<ActorKey, Vec<KnownView>>);
 
 impl RecallSource for Source {
     fn known_about(&self, holder: ActorKey, _: PlayerKey, out: &mut SmallVec<[KnownView; 8]>) {
@@ -49,11 +49,11 @@ impl Facts for Host {
     }
 }
 
-fn ctx(speaker: ActorKey) -> QueryCtx {
+pub(crate) fn ctx(speaker: ActorKey) -> QueryCtx {
     QueryCtx { player: PlayerId::new(0).expect("player"), speaker: Some(speaker), speaker_base: None, listener: None }
 }
 
-fn def(id: &str, concept: &str) -> RuleDef {
+pub(crate) fn def(id: &str, concept: &str) -> RuleDef {
     RuleDef {
         id: RecordId::new(id),
         concept: Concept::Named(RecordId::new(concept)),
@@ -76,7 +76,7 @@ fn def(id: &str, concept: &str) -> RuleDef {
     }
 }
 
-fn build(defs: &[RuleDef]) -> RuleDb {
+pub(crate) fn build(defs: &[RuleDef]) -> RuleDb {
     let mut b = RuleDbBuilder::new();
     for d in defs {
         b.insert_def(d, &NoResolver, HZ).expect("rule");
@@ -108,7 +108,7 @@ fn say(db: &RuleDb, host: &Host, mem: &mut DialogueMemory, q: &Query) -> Option<
     Some(db.rule(pick.rule).id.to_string())
 }
 
-fn once_marks(mem: &DialogueMemory) -> Vec<String> {
+pub(crate) fn once_marks(mem: &DialogueMemory) -> Vec<String> {
     let mut marks: Vec<String> = mem.to_save(DialogueTick(0)).once.iter().map(|(_, id)| id.to_string()).collect();
     marks.sort();
     marks

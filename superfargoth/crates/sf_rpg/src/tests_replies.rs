@@ -154,6 +154,7 @@ fn line(speaker: ActorKey, urgency: BarkUrgency, set: Option<&str>) -> BarkLine 
         urgency,
         tick: DialogueTick(0),
         replies: set.map(id),
+        recall: None,
     }
 }
 

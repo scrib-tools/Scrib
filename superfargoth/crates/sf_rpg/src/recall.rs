@@ -12,8 +12,15 @@ use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 use sf_records::RecordId;
 
+use std::collections::BTreeSet;
+
+use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+
 use crate::ids::{ActorKey, PlayerKey};
-use crate::rules::{FactPath, FactTable, FactValue, Query, event};
+use crate::rules::{
+    Concept, DialogueMemory, DialogueTick, FactKey, FactPath, FactTable, FactValue, Facts, Pick, Query, QueryCtx, RuleDb, RuleFired,
+    RuleIdx, Selection, event, secs_to_ticks,
+};
 
 /// Recall concepts said as the greeting: `talk.recall.<kind>`.
 pub const TALK_RECALL: &str = "talk.recall.";
@@ -21,6 +28,183 @@ pub const TALK_RECALL: &str = "talk.recall.";
 pub const BARK_RECALL: &str = "bark.recall.";
 /// Exchange gossip (dialogue-exchanges.md): queried with `event.fact` like recall.
 pub const CHAT_GOSSIP: &str = "chat.gossip";
+/// The first-sight cue a bark host tries recall on (AI sends it, ai.md AI30).
+pub const GREET_CONCEPT: &str = "bark.greet";
+
+pub const ON: Def<bool> = def!(bool "dialogue.recall.on" = true)
+    .help("NPCs bring up what they know of the player (Classic preset: false, Morrowind has no recall)")
+    .source(Source::Reference("dialogue-recall.md; KCD reputation per town, Watch Dogs: Legion memories"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+pub const GAP_S: Def<f32> = def!(float "dialogue.recall.gap_s" = 300.0)
+    .range(0.0, 7200.0)
+    .unit(Unit::Seconds)
+    .help("One recall per meeting: after a recall the same speaker recalls nothing to that player for this long")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+pub const MAX_CANDIDATES: Def<u32> = def!(count "dialogue.recall.max_candidates" = 4)
+    .range(1, 16)
+    .unit(Unit::Count)
+    .help("Known facts tried per recall, one rule query each (cost bound)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The recall tunables in ticks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecallParams {
+    pub on: bool,
+    pub gap_ticks: u32,
+    pub max_candidates: u32,
+}
+
+impl RecallParams {
+    pub fn new(on: bool, gap_s: f32, max_candidates: u32, tick_hz: f32) -> Self {
+        Self { on, gap_ticks: secs_to_ticks(gap_s, tick_hz), max_candidates }
+    }
+
+    pub fn defaults(tick_hz: f32) -> Self {
+        Self::new(ON.default_value(), GAP_S.default_value(), MAX_CANDIDATES.default_value(), tick_hz)
+    }
+}
+
+/// What a recall try reads: the memory seam, the params, the rules and the host's facts.
+pub struct RecallEnv<'a> {
+    pub source: &'a dyn RecallSource,
+    pub params: RecallParams,
+    pub db: &'a RuleDb,
+    pub facts: &'a dyn Facts,
+}
+
+/// A recall line picked for one known fact.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecallPick {
+    /// `talk.recall.<kind>` or `bark.recall.<kind>`.
+    pub concept: RecordId,
+    pub pick: Pick,
+    pub known: KnownView,
+    /// Already applied to the memory (once, cooldown, writes), for `RuleFired` listeners.
+    pub fired: Option<RuleFired>,
+}
+
+/// One recall try.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RecallTry {
+    pub pick: Option<RecallPick>,
+    /// Rule queries run.
+    pub queries: u32,
+    /// Stopped because `can_query` refused (the bark budget): try again next tick.
+    pub out_of_budget: bool,
+}
+
+/// Tries `<prefix><kind>` for the speaker's known facts about the context player, best first, at
+/// most `max_candidates`, each with `event.fact`, `event.hops` and (when known) `event.teller` = 1
+/// plus `context`; the first winner is the pick. A pick is committed: its rule fires and the
+/// meeting cap starts. No query at all when recall is off, the speaker or facts are missing, or
+/// the meeting cap is live. `can_query` is asked before each query (the bark budget).
+pub fn pick(
+    prefix: &str,
+    ctx: &QueryCtx,
+    now: DialogueTick,
+    context: &[(FactKey, FactValue)],
+    env: &RecallEnv<'_>,
+    mem: &mut DialogueMemory,
+    can_query: &mut dyn FnMut() -> bool,
+) -> RecallTry {
+    let mut out = RecallTry::default();
+    let Some(speaker) = ctx.speaker.filter(|_| env.params.on) else { return out };
+    let player = mem.player_key(ctx.player);
+    if mem.recall_live(speaker, player, now) {
+        return out;
+    }
+    let mut known = SmallVec::new();
+    env.source.known_about(speaker, player, &mut known);
+    known.truncate(usize::try_from(env.params.max_candidates).unwrap_or(usize::MAX));
+    for k in known {
+        if !can_query() {
+            out.out_of_budget = true;
+            return out;
+        }
+        out.queries += 1;
+        let concept = RecordId::new(&format!("{prefix}{}", k.kind));
+        let mut q = Query::new(Concept::Named(concept.clone()), ctx.clone(), now);
+        q.event.extend(context.iter().cloned());
+        q.event.push((event::FACT, k.fact.to_value()));
+        q.event.push((event::HOPS, FactValue::Int(i64::from(k.hops))));
+        if k.teller.is_some() {
+            q.event.push((event::TELLER, FactValue::Int(1)));
+        }
+        let Selection::Picked(picks) = env.db.select(&q, env.facts, mem) else { continue };
+        let Some(pick) = picks.into_iter().next() else { continue };
+        let fired = pick.fire.then(|| {
+            let f = RuleFired { rule: pick.rule, ctx: ctx.clone(), tick: now, fact: pick.fact };
+            mem.fire(env.db, &f);
+            f
+        });
+        mem.mark_recall(speaker, player, env.params.gap_ticks, now);
+        out.pick = Some(RecallPick { concept, pick, known: k, fired });
+        return out;
+    }
+    out
+}
+
+/// What a greeting shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Greeting {
+    Rule(Pick),
+    Recall(Box<RecallPick>),
+}
+
+/// The greeting order (Modern): a winner that does not yield (`RuleDb::yields_to_recall` false,
+/// or a result script) is shown; otherwise a recall pick if `recall` finds one, else the winner.
+pub fn greeting(winner: Option<Pick>, yields: bool, recall: impl FnOnce() -> RecallTry) -> Option<Greeting> {
+    if winner.is_some() && !yields {
+        return winner.map(Greeting::Rule);
+    }
+    match recall().pick {
+        Some(p) => Some(Greeting::Recall(Box::new(p))),
+        None => winner.map(Greeting::Rule),
+    }
+}
+
+/// A recall content gap (load log, never fatal).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RecallIssue {
+    /// A shareable kind with no `talk.recall.<kind>` rule and not listed silent.
+    NoLines { kind: RecordId },
+    /// A recall rule names a kind the pack does not define.
+    UnknownKind { rule: RecordId, kind: RecordId },
+}
+
+/// Checks recall content against the pack's fact kinds `(id, shareable)` (voices are checked at
+/// load by the builder).
+pub fn validate(kinds: &[(RecordId, bool)], db: &RuleDb, silent: &BTreeSet<RecordId>) -> Vec<RecallIssue> {
+    let mut issues = Vec::new();
+    let mut spoken: BTreeSet<RecordId> = BTreeSet::new();
+    for i in 0..db.len() {
+        let rule = db.rule(RuleIdx(u32::try_from(i).unwrap_or(u32::MAX)));
+        let Concept::Named(c) = &rule.concept else { continue };
+        let Some(kind) = recall_kind(c.as_str()) else { continue };
+        let kind = RecordId::new(kind);
+        if !kinds.iter().any(|(k, _)| *k == kind) {
+            issues.push(RecallIssue::UnknownKind { rule: rule.id.clone(), kind });
+        } else if c.as_str().starts_with(TALK_RECALL) {
+            spoken.insert(kind);
+        }
+    }
+    for (kind, shareable) in kinds {
+        if *shareable && !spoken.contains(kind) && !silent.contains(kind) {
+            issues.push(RecallIssue::NoLines { kind: kind.clone() });
+        }
+    }
+    issues
+}
 
 /// The memory owner's fact id (`sf_ai` `FactId`). `event.fact` carries it as `FactValue::Int`,
 /// bit for bit.
