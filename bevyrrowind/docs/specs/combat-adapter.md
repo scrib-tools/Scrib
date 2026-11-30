@@ -31,9 +31,10 @@ sheets there, no code. Groups: OpenMW `apps/openmw/mwworld/store.cpp` 887-922 (`
 | none | `HandToHand` | `fist` | chop, slash, thrust |
 | bow, crossbow, thrown | `BowAndArrow`, `Crossbow`, `ThrowWeapon` | `bow`, `crossbow`, `thrown` | `shoot` ("Ranged weapons") |
 
-- **Directions** (decision 7: the stick picks chop/slash/thrust): a direction is offered when its record max ≥
-  `mw.combat.dir_min_frac` × the record's best max (×, 0-1, Guess 0.5); a refused one plays the best (OpenMW's "always
-  use best attack" option, as a rule). A spear with small chop and slash ranges offers thrust only: per record, not per class.
+- **Swing types** (roadmap decision 7, 2026-11-30: each sheet move names its chop/slash/thrust; the movement keys pick
+  nothing): a move's damage reads its type's record min/max. A type is offered when its record max ≥
+  `mw.combat.dir_min_frac` × the record's best max (×, 0-1, Guess 0.5); a move whose type is refused plays the best
+  (OpenMW's "always use best attack" option, as a rule). A spear with small chop and slash ranges offers thrust only: per record, not per class.
 - **Per-weapon numbers** live in the rules' stats table (keyed by `CharacterId`, combat.md "The rules seam"), never in the
   sheet: damage per direction (C13), poise by weight ("Poise"), stamina by weight (`cost` = `base × (.stamina.weight_base
   + .stamina.per_weight × weight)`, `mw.combat.stamina.*`, ×, 0-2, Guess 0.8; per unit, 0-0.05, 0.01; the shape of OpenMW

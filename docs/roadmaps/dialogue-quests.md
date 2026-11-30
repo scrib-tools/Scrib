@@ -5,15 +5,21 @@ the wiki and the four specs. No ledger yet. New slices: **DQ**; visual checks: *
 
 ## 1. Player-facing goal
 
-**Modern Morrowind (default):** every vanilla quest that its own scripts and dialogue can drive works: talk to an NPC,
-get orders, the world reacts (doors unlock, items appear, NPCs follow or attack), the journal records it.
-Conversations are staged scenes: the camera frames the speaker, who looks at you and gestures, lines pace to reading
-time, topics are the choices; combat or a crime breaks it off with a bark. The journal keeps the book and adds a quest
-view (active / finished / failed, one tracked quest on the HUD as text). No markers (owner 2026-11-25).
+Rewritten 2026-11-30 (owner: dialogue goes past Morrowind in three directions, DECISIONS 2026-11-30).
 
-**Classic option keeps:** the OpenMW-look topic window with the camera on the player, the book journal, no markers.
-**Framework, other games:** the same core with objectives, a compass with markers, authored scenes (Yarn syntax),
-NPC barks and ambient reactive lines, localised line IDs.
+**Framework (any game on Scrib).** A conversation is gameplay, not a menu: options are gated by skills, stats, reputation and carried
+items, the requirement or the odds are visible before you choose, a failed check has a consequence and a rule for when you may try again,
+and what you say or fail to say changes what the world knows. The street talks without you: NPCs hold short exchanges you can overhear
+(and learn from), companions and guides talk while walking or riding, and the lines they pick follow weather, hour, quest state and what
+the town has heard. People remember you: a deed becomes a typed fact that travels NPC to NPC at walking speed, so a town you have never
+visited can greet you by what you did elsewhere, saying "I saw it" or "they say" as is true, and you can see what a place thinks of you.
+All of it is data (rules, scenes, line tables) on one rule engine; generated lines stay an off-by-default seam that never writes state.
+
+**Morrowind showcase.** *Modern Morrowind (default):* every vanilla quest still works through its own scripts and dialogue; topics stay
+the way to ask about the world, persuasion shows its odds, and a handful of optional text-only exchange and recall lines (written for the
+showcase, not Bethesda text) let Balmora talk about the thief who robbed a house two days ago. Conversations are staged scenes
+(Cinematic) or, while walking, a HUD subtitle conversation. No markers (owner 2026-11-25). *Classic option keeps:* the OpenMW-look topic
+window, the book journal, vanilla fame instead of gossip, no new lines.
 
 ## 2. Where we are
 
@@ -48,6 +54,7 @@ NPC barks and ambient reactive lines, localised line IDs.
    specific rule wins, recency-demoted random seeded from the host tick. INFO filters compile to criteria with a
    priority equal to today's OpenMW order, so classic selection is unchanged (equivalence test). Departs from rpg.md
    "first passing response wins". A module of `sf_rpg`, not an `sf_rules` crate (DECISIONS: none until Luau unparks).
+   Criteria may also compare two facts (`Test::CmpFact`, DQ-41a, 2026-11-30), for checks and retry locks.
 5. **Presentation is a `DialoguePresenter` choice over one session** (note §3): `Classic` (window), `Cinematic` (auto
    camera, choices panel), `Barks` (subtitle only). Cinematic is the Modern Morrowind default (owner 2026-11-25).
    Auto camera: our own shot solver (two-shot / over-shoulder / close by distance and speaker change, physics ray for
@@ -62,7 +69,8 @@ NPC barks and ambient reactive lines, localised line IDs.
 9. **Co-op (net-ready):** quest log, journal and topics stay shared host world state (`WorldRpg`, as built; BG3 /
    Divinity co-op share quest progress). `JournalSeen` and the tracked quest are per player. One player drives a
    conversation (`Conversations` claim, as built); others nearby receive its lines. Timed-choice deadlines and rule
-   randomness use host ticks. The research note's "per-player" for quests is not taken.
+   randomness use host ticks. The research note's "per-player" for quests is not taken. Check locks and
+   `memory.player.heard.*` are per player; exchanges are host-run, their lines replicated to players in range (2026-11-30).
 10. **LLM: seam only, off** (note §6): `LineProvider` returns presentation text with no game effect.
 
 ## 4. Stages
@@ -155,7 +163,24 @@ engine ready for ambient lines.
 | DQ-24b | Session, topic list, Info/Service Refusal on the rule DB (rpg.md "Adapter hook"); `accepts` kept only as the test oracle | `sf_rpg`, `mw_rpg`, `mw_rpg_bevy` | DQ-24a | DQ-24a test still exact; DQ-3 unchanged |
 | DQ-25a | `sf_rpg::barks`: `BarkCue` queue, dedupe, gates, budget, `BarkLine` out (dialogue-rules.md "Barks") | `sf_rpg` | DQ-23b | headless exact (storm of 20 cues) |
 | DQ-25b | Morrowind Voice DIAL on rules (`voice.rs` `select`, choice 0, result script), triggers from AI/combat/crime events, Barks presenter | `mw_audio`, `mw_rpg_bevy` | DQ-25a, DQ-24a, DQ-14 | headless trigger tests; owner DJ-7 |
-| DQ-39 | Quick replies (owner 2026-11-25, replaces GTA's greet/antagonise button): when an NPC addresses the player (guard warning, "can I help you?", beggar, hawker), 2-3 short timed replies on screen without the dialogue window (defuse/apologise, pay, retort, ignore); the outcome by temperament (AI49) and rule DB | `sf_rpg`, `sf_rpg_ui`, `mw_rpg_bevy` | DQ-23, DQ-25, AI50 | headless: each reply's outcome, timeout = ignore; owner DJ-8 |
+| DQ-39 | Quick replies (owner 2026-11-25, replaces GTA's greet/antagonise button): when an NPC addresses the player (guard warning, "can I help you?", beggar, hawker), 2-3 short timed replies on screen without the dialogue window (defuse/apologise, pay, retort, ignore); the outcome by temperament (AI49) and rule DB | `sf_rpg`, `sf_rpg_ui`, `mw_rpg_bevy` | DQ-23, DQ-25, AI50 | headless: each reply's outcome, timeout = ignore; owner DJ-15 (was DJ-8, which DQ-29b keeps) |
+
+### Stage 4b: dialogue as gameplay (owner 2026-11-30)
+
+| ID | Deliverable | Crates | Depends | Verify |
+|---|---|---|---|---|
+| DQ-40 | SPEC in dialogue-rules.md "Checks and gated options": `Test::CmpFact`, `OptionState`, `Check`/`CheckRules`, retry policy in memory, `check.*` outcome concepts, passive interjections, `player.look.*`; industry comparison from [1]-[5]; append DQ-41..43 rows to the loop plan | docs | DQ-22 | **done** when the section, the "Tests" cases and rows with exact tests exist; DQ-40-REV reviews them against `sf_rpg` as built |
+| DQ-41a | `Test::CmpFact`; option gating: `DialogueSession::options()` returns `OptionState` per choice (`Open`, `Locked{reqs: [{fact, need, have}]}`, `Hidden`); `Choice` and `SceneOption` gain `lock: Show\|Hide` | `sf_rpg` | DQ-23a, DQ-35a | exact: `player.stat.persuasion >= 40`, stat 35 -> `Locked{need 40, have 35}`, stat 40 -> `Open`; `lock: Hide` -> `Hidden`; `CmpFact(>, memory.player.c1.failed_at)` with stat 36 vs 35 -> `Open`; `Missing` per `on_missing` |
+| DQ-41b | `CheckRules` trait (adapter: modifier, difficulty, formula) + `Check { stat, dc, mode: Roll\|Score, retry }`; `odds()`; seeded roll (`hash(first-attempt tick, speaker, option)`), result and retry lock stored in `DialogueMemory` | `sf_rpg` | DQ-41a, DQ-23b | exact: same inputs, same roll; attempt, save, load, retry -> same result and `Locked`; `OnStatGain` reopens at stat+1 only; `Never` never; odds table for d20+mod vs dc exact for 5 mods; no RNG state outside the seed |
+| DQ-41c | Outcomes: queries `check.<id>.pass` / `.fail` (with `event.margin`), `DialogueOutput::Effect` for `AddFact`, `StatOp`, disposition, `RuleFired` writes; passive interjections as `Concept::Named("passive.<scene>")` queried after each NPC line (`Ranked`, `max 2`) | `sf_rpg` | DQ-41b, DQ-25a | exact: fail queries `check.x.fail` once and emits exactly one `AddFact` effect; passive rule fires only at stat >= threshold, cooldown honoured, speaker = the skill cast member |
+| DQ-42 | UI: option row shows have/need or odds band + number, locked greyed with reason, failed-check line, interjection line; Classic window shows the same text in its list; Cinematic panel | `sf_rpg_ui`, `sf_ui_screens` | DQ-41c, DQ-29a | unit view-model: row text per state; owner **DJ-11** (an arena scene with one gate, one roll, one passive) |
+| DQ-43a | Morrowind: `CheckRules` = the host's persuasion formula (Admire/Intimidate/Taunt/Bribe), Modern shows its odds, Classic unchanged | `mw_rpg`, `mw_rpg_bevy` | DQ-41b, DQ-24b | real-install exact: shown odds come from the same function that resolves a try (call both); DQ-24a equivalence and DQ-3 unchanged |
+| DQ-43b | `player.look.*` facts: visible attire value (data on items, outer layer per body zone), `bloody`, `groomed`; used by gates | `sf_rpg`, `mw_rpg_bevy` | DQ-41a, equipment as built | exact: a coat over rags uses the coat; unequip changes the fact the same tick |
+
+Changes to existing rows: **DQ-35a** (`SceneOption` gets `lock`); **DQ-23a** (`CmpFact` is DQ-41a, kept out of 23a to avoid reopening it);
+**DQ-39** replies may carry a check (`reply` rule with `Check`) and an optional in-line window ("interject" during a line, no text hint,
+Mass Effect [8]) reusing `Deadline`; **DQ-24b** emits `options()`.
+ Rows from `docs/research/gameplay-2026-11-30/dialogue-beyond.md` §5 (sources there).
 
 ### Stage 5: cinematic conversations
 
@@ -178,6 +203,22 @@ Ends with: Modern Morrowind talks in staged scenes; Classic keeps the window; co
 | DQ-32a | `VisemeTrack`, Rhubarb TSV reader, talk from visemes. Exact | `sf_dialogue_stage` | DQ-30a | `cargo test -p sf_dialogue_stage` |
 | DQ-32b | Bake: decode, Rhubarb, cache by hash; log counts and seconds | `mw_bake` | DQ-32a | `cargo test -p mw_bake`; DJ-10 |
 
+### Stage 5b: living conversations (owner 2026-11-30)
+
+| ID | Deliverable | Crates | Depends | Verify |
+|---|---|---|---|---|
+| DQ-44 | SPEC in dialogue-rules.md "Exchanges" and dialogue-presentation.md "Walking": `ChatCue`, `Exchange`, audibility, overhear effects, truthful gossip lines, `SceneMode::Walking`, `Pause` vs `Interrupt`, escort pace contract; industry comparison [9][12][14][15][16] | docs | DQ-26, DQ-25a | **done** when sections, tests and rows exist; DQ-44-REV |
+| DQ-45a | `sf_rpg::exchange`: `ChatCue{a,b,concept,context}`, `ExchangeRunner` (chain via `then`, gaps, per-line bark gates, `exchanges.max_concurrent`, tick budget, cancel on `can_speak`/`Interrupt`/partner gone) | `sf_rpg` | DQ-25a, DQ-31a | exact: 4-line chain order and gaps; busy speaker delays the next line, never overlaps; partner despawned cancels; 10 cues -> at most `max_concurrent` run and queries stay under budget |
+| DQ-45b | Overhearing: range + LOS falloff per line, partial hearing, `event.overheard`, `memory.player.heard.<id>` once per player, optional `Learned(topic)`/lead from an exchange | `sf_rpg`, `sf_rpg_ui` | DQ-45a | exact: player at 8 m hears all lines, at 30 m none, at the edge only the nearer speaker's; hearing twice writes once; two players hear independently |
+| AI42b (ai.md) | Chatter slots and gossip swaps emit `ChatCue`; the line is built from the swap record (`event.fact`, `event.teller`, `event.hops`) | `sf_ai` | AI42, AI43, DQ-45a | exact: swap result identical with and without an audible player (tier-invariance); every emitted line names a fact the speaker holds |
+| DQ-46a | Walking session: `SceneMode::Walking{range_m, pause_m}`, `Pause`/resume on the session, resume record shared with DQ-31a, lines paced to walk time | `sf_rpg` | DQ-31a, DQ-35b | exact: leaving range pauses without losing history; returning resumes at the next unplayed line; combat `Interrupt` ends and queries `talk.interrupted`; save mid-pause round-trips |
+| DQ-46b | `Walking` presenter (HUD subtitles, reply panel via DQ-39 widgets, gameplay camera untouched) + escort contract: speaker holds `Follow`/`Escort` pace while a walking session is open; mounted leader uses the same mode when travel's mount exists | `sf_rpg_ui`, `sf_ui_screens`, `sf_ai` | DQ-46a, DQ-29b, AI38 (followers) | view-model unit; headless sim: a speaker stays within `walk.pace_range_m` of a player moving at run speed over 60 s; owner **DJ-12** |
+| DQ-47 | Morrowind showcase pack (owner question 4): ~12 text-only exchanges per showcase town written to the facts (weather, hour, quest stage, a known deed), one walking scene; flagged "Scrib content" | `bevyrrowind` data, `mw_rpg_bevy` | DQ-45b, DQ-46b, AI42b | reachability test over the real content: every exchange has a context that selects it (CONTRIBUTING "check is proven reachable"); owner **DJ-13** |
+
+Changes: **DQ-25a** unchanged (barks stay single-speaker); **DQ-31a** the resume record also serves `Pause`; **AI42** splits into AI42
+(companion remarks) and AI42b; the roadmap sentence "walk-and-talk scenes: queued after Stage 6, seam only" becomes DQ-46a/b.
+ Rows from `docs/research/gameplay-2026-11-30/dialogue-beyond.md` §5 (sources there).
+
 ### Stage 6: authoring for new content (framework)
 
 | ID | Deliverable | Crates | Depends | Verify |
@@ -192,8 +233,25 @@ Ends with: Modern Morrowind talks in staged scenes; Classic keeps the window; co
 | DQ-37b | `SceneLine` in the dialogue view-model + journal re-render from `source`. Unit | `sf_rpg_ui` | DQ-37a, DQ-35b | `cargo test -p sf_rpg_ui` |
 | DQ-38 | `LineProvider` seam, off by default. Unit: no state writes | `sf_rpg` | DQ-35b | `cargo test -p sf_rpg` |
 
-Ink importer (`bladeink`), radiant quest templates (alias `Query` fill) and walk-and-talk scenes: queued after
-Stage 6, seam only today.
+Ink importer (`bladeink`) and radiant quest templates (alias `Query` fill): queued after Stage 6, seam only today.
+Walk-and-talk is built in Stage 5b (DQ-46a/b).
+
+### Stage 7: NPCs remember the player (owner 2026-11-30)
+
+| ID | Deliverable | Crates | Depends | Verify |
+|---|---|---|---|---|
+| DQ-48 | SPEC in dialogue-rules.md "Recall" + ai-memory.md pointer: `knows.*` detail keys, per-fact once, template args, recall concepts and order, band variants, `Tell`/`Silence` effects, journal read-out, validator; industry comparison [6][9][10][11][12] | docs | DQ-22, AI0e | **done** when sections, tests and rows exist; DQ-48-REV |
+| DQ-49a | Facts `speaker.knows.<kind>.{conf,hops,age_days,value,teller,place}` and `event.fact` resolved from `sf_ai` memory (impl of `FactResolver`) | `sf_ai` | AI13, DQ-23a | exact: witnessed -> hops 0, conf 255; second-hand -> hops 2 and teller set; retracted or decayed below `ai.memory.forget_below` -> `Missing` |
+| DQ-49b | Per-fact once key (`once` scope may include `event.fact`) and fact-driven line macros (`{place}`, `{when}`, `{teller}`); `render` choice "I saw"/"they say" by `hops` | `sf_rpg` | DQ-23b, DQ-49a | exact: a speaker with 3 facts mentions each at most once over 5 greetings; text differs for hops 0 vs 2; unknown macro is a load error |
+| DQ-50 | Recall flow: `bark.recall.<kind>` on first sight (cooldown per speaker) and greeting order quest > recall > generic, cap one recall per meeting; band variants by `player.rep.here` | `sf_rpg` | DQ-49b, DQ-25a | exact on a fixture town: Hated vs Admired pick different lines for the same fact; one recall per meeting; `speaker.knows` Missing -> generic greeting |
+| DQ-51 | `Tell` and `Silence` as dialogue effects: `Tell` makes the listener hold a `Known{heard_from: player, hops+1}` at a confidence from a check; `Silence` retracts one fact at one holder after a check; true facts only | `sf_rpg`, `sf_ai` | DQ-41c, AI43 | exact: telling a held deed adds it to the listener and the next swap spreads it; telling an unheld fact is refused; silence drops exactly one holder's copy, others keep theirs |
+| DQ-52 | Journal "What they say" page: per settlement band and the rumours the player has heard about themselves (from `memory.player.heard.*` and told-by facts), nothing unheard | `sf_rpg_ui`, `sf_ui_screens` | DQ-49a, AI44, DQ-45b | exact view-model: a place's band text; a rumour appears only after it was told or overheard; owner **DJ-14** |
+| DQ-53 | Morrowind: quest stages as fact kinds (`deeds.ron`: quest, stage -> kind, value); fact kinds and Classic = fame (MA13); showcase recall lines | `mw_ai`, `mw_rpg` | DQ-50, MA13 | real-install exact: setting a mapped stage writes the deed once (reload does not duplicate); Classic keeps vanilla greeting selection (DQ-24a equivalence) |
+
+Changes: **AI44**/**MA13** expose `ReputationView` read by `player.rep.*` (already named); **DQ-25b** adds `bark.recall` triggers to its
+list; **DQ-38** unchanged (a provider may only paraphrase a recall line, never choose one).
+ Rows from `docs/research/gameplay-2026-11-30/dialogue-beyond.md` §5 (sources there).
+
 
 ## 5. Spec changes (spec slices before build slices)
 
@@ -212,6 +270,8 @@ Stage 6, seam only today.
 - **Interaction:** activation contract IN31 (DQ-6). **Crime:** `LockState` (crime-adapter A0/A5) for `Lock`/`Unlock` (DQ-7).
 - **AI:** MA2 packages + script AI functions, MA4 Hello/Fight/Flee, MA5 detection, MA6 jail (ai-adapter). Gossip
   spreading reputation (owner 2026-11-25) is AI-owned; it writes reputation facts this lane's rules read (DQ-23).
+  This lane owns the dialogue side of memory (2026-11-30): `knows.*` detail keys, per-fact once, recall, `Tell`/`Silence`
+  (DQ-49a-DQ-51); AI42b emits `ChatCue` from gossip swaps (DQ-45a). DQ-39 waits for AI49/AI50 (AI lane, not built).
 - **Combat:** death and hit events (DQ-12); interrupts consume combat start (DQ-31).
 - **Crime:** fines/jail hooks (DQ-15); witness reports interrupt conversations (DQ-31).
 - **Animation:** look-at, additive talk layer, `PlayGroup` slots (DQ-30).
@@ -231,3 +291,13 @@ Stage 6, seam only today.
    **Recommend yes.**
 
 Owner answers 2026-11-25: all five yes, as recommended.
+
+**Owner answers 2026-11-30** (research `docs/research/gameplay-2026-11-30/dialogue-beyond.md` §7):
+6. A failed check reopens only when something changed (skill rose, a new fact or item, the situation); reloading gives
+   the same roll; story-critical checks are one-shot and marked. (DQ-41b)
+7. The player may boast about true deeds to spread them faster; no invented rumours; silencing stays (2026-11-26). (DQ-51)
+8. New text-only showcase lines: yes, about a dozen exchanges per showcase town, optional, Modern only, off in Classic. (DQ-47)
+Decided from the standard, not asked: a walking conversation pauses when you fall behind and resumes at the next line;
+a fight or crime ends it with a remark (DQ-46a).
+Definition fixes still owed (research §6), for the loop's REV passes: DQ-14's check (DJ-4 vs AU-3/AI-13), vague verify
+cells in DQ-5b4, DQ-5f2, DQ-5f3, DQ-6/7/8, DQ-3d, DQ-11, DQ-27, DQ-31a/b, DQ-32b; DQ-35a/b carry DQ-41a's `lock` field.

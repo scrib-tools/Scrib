@@ -18,8 +18,8 @@ AI, paired clips and cutscene kills, damage numbers, weapon skills (later data),
 Ranged and magic are in scope, designed in [combat-delivery.md](combat-delivery.md) (C0c).
 
 Owner direction: Elden Ring in third person (2026-10-27); first person after Dark Messiah / Faithkeeper (kicks, directional
-and charged attacks, parries, environmental kills, finishers; 2026-11-15); swing direction from the movement keys (KCD2,
-2026-11-12); one button, tap = roll, hold = sprint (2026-10-27). Clips are Morrowind's own, retimed (roadmap decision 6); the
+and charged attacks, parries, environmental kills, finishers; 2026-11-15); the attack comes from the button and the situation, never the
+movement keys (2026-11-30, replaces 2026-11-12; roadmap decision 7); both views first-class (2026-11-30); one button, tap = roll, hold = sprint (2026-10-27). Clips are Morrowind's own, retimed (roadmap decision 6); the
 roll stays UAL `Roll`. Reference:
 [Brutal Morrowind](https://github.com/incident201/brutal-morrowind) (GPL-3.0 OpenMW 0.51.0 fork; diff before porting).
 
