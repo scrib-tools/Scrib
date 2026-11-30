@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::{ActionClass, ClassSet};
 use crate::ids::{MovesetKey, RuleKey, SlotKey, TagId};
+use crate::time_warp::TimeWarp;
 use crate::windows::SlotSource;
 
 /// What a move is (presentation and tooling; the chooser orders by [`Category`]).
@@ -82,12 +83,13 @@ pub enum Owner {
     /// (action.md "Motion owners": Clip): translation is the root delta over the tick x
     /// `root_scale`, rotated by the gameplay yaw; yaw turns at the open `Turn` window's rate toward
     /// the lock target, else the stick, never inside `NoTurn`. Gravity stays on (the shell's mover).
-    /// `rate`: clip seconds per move second (slot lengths are move time; root tracks clip time).
+    /// `warp`: move time -> clip time (slot lengths and windows are move time; root tracks clip
+    /// time), one rate or one per phase ([`TimeWarp`], AN34); authored `warp: [(0.0, 1.6)]`.
     Clip {
         root_scale: f32,
         square_up: SquareUp,
-        #[serde(default = "one")]
-        rate: f32,
+        #[serde(default)]
+        warp: TimeWarp,
     },
     /// Held in an interaction slot (interaction.md "Using a slot" 3, Docked-like): the root is pinned
     /// where the enter warp ([`WarpTarget::Slot`]) landed and the mover is off (no gravity, stick or
@@ -103,10 +105,6 @@ pub enum Owner {
     /// `max_m` refuses it at the start ([`crate::Refused::ApproachTooFar`]); it holds its slot in
     /// [`crate::ApproachState`]. Its slot is the locomotion loop.
     Approach { arrive_m: f32, arrive_rad: f32, timeout_s: f32, max_m: f32 },
-}
-
-fn one() -> f32 {
-    1.0
 }
 
 /// A Clip move's facing on its first tick.
@@ -541,10 +539,10 @@ impl RuleSetBuilder {
             if let Some(m) = crate::approach::validate(r) {
                 errors.push(err(origin, r, m.into()));
             }
-            if let Owner::Clip { root_scale, rate, .. } = r.owner
-                && !(root_scale.is_finite() && root_scale >= 0.0 && rate.is_finite() && rate > 0.0)
+            if let Owner::Clip { root_scale, warp, .. } = r.owner
+                && !(root_scale.is_finite() && root_scale >= 0.0 && warp.is_valid())
             {
-                errors.push(err(origin, r, "clip root_scale must be finite and >= 0, rate finite and > 0".into()));
+                errors.push(err(origin, r, "clip root_scale must be finite and >= 0, warp rates finite and > 0".into()));
             }
             if r.kind == MoveKind::Forced && !r.entry.classes.is_empty() {
                 errors.push(err(origin, r, "a Forced-kind move starts only when forced: no request classes".into()));

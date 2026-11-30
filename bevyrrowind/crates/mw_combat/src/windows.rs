@@ -77,8 +77,59 @@ pub const CREATURE_HIT_FRAC: Def<f32> = def!(float "mw.combat.creature.hit_frac"
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// AN34 phase rate (clip s per move s, x the sheet `rate`): anticipation, `Start`..`Min Attack`.
+pub const RATE_ANTIC: Def<f32> = def!(float "mw.combat.clips.rate.antic" = 1.2)
+    .range(0.5, 3.0)
+    .unit(Unit::Ratio)
+    .help("Morrowind attack clips: play rate of the wind-up (Start to Min Attack)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// AN34 phase rate: charge, `Min Attack`..`Max Attack`, in a light swing (a charged heavy holds it: C3b).
+pub const RATE_CHARGE: Def<f32> = def!(float "mw.combat.clips.rate.charge" = 1.5)
+    .range(0.5, 3.0)
+    .unit(Unit::Ratio)
+    .help("Morrowind attack clips: play rate of the charge span (Min Attack to Max Attack) in a light swing")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// AN34 phase rate: strike, `Max Attack`..`Hit`.
+pub const RATE_STRIKE: Def<f32> = def!(float "mw.combat.clips.rate.strike" = 1.5)
+    .range(0.5, 3.0)
+    .unit(Unit::Ratio)
+    .help("Morrowind attack clips: play rate of the strike (Max Attack to Hit)")
+    .source(Source::Owner("anim decision 9, 2026-11-25: Morrowind strikes played 1.3-1.6x (combat-clips.md)"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// AN34 phase rate: recovery, the follow-through.
+pub const RATE_RECOVER: Def<f32> = def!(float "mw.combat.clips.rate.recover" = 1.0)
+    .range(0.5, 3.0)
+    .unit(Unit::Ratio)
+    .help("Morrowind attack clips: play rate of the follow-through")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// The tunables of this module, for registration.
-pub const TUNABLES: [&Def<f32>; 6] = [&HIT_TAIL, &HIT_MIN, &CANCEL_CHAIN, &CANCEL_DODGE, &CANCEL_MOVE, &CREATURE_HIT_FRAC];
+pub const TUNABLES: [&Def<f32>; 10] = [
+    &HIT_TAIL,
+    &HIT_MIN,
+    &CANCEL_CHAIN,
+    &CANCEL_DODGE,
+    &CANCEL_MOVE,
+    &CREATURE_HIT_FRAC,
+    &RATE_ANTIC,
+    &RATE_CHARGE,
+    &RATE_STRIKE,
+    &RATE_RECOVER,
+];
 
 /// The cook's tunable values ([`Default`]: the declared defaults).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -89,6 +140,8 @@ pub struct WindowParams {
     pub dodge_s: f32,
     pub move_s: f32,
     pub creature_hit_frac: f32,
+    /// Phase rates: anticipation, charge, strike, recovery (AN34).
+    pub rates: [f32; 4],
 }
 
 impl Default for WindowParams {
@@ -100,6 +153,7 @@ impl Default for WindowParams {
             dodge_s: CANCEL_DODGE.default_value(),
             move_s: CANCEL_MOVE.default_value(),
             creature_hit_frac: CREATURE_HIT_FRAC.default_value(),
+            rates: [RATE_ANTIC.default_value(), RATE_CHARGE.default_value(), RATE_STRIKE.default_value(), RATE_RECOVER.default_value()],
         }
     }
 }
@@ -210,6 +264,9 @@ pub struct CookedAttack {
     /// `Hit(0)`, move clip s.
     pub hit: (f32, f32),
     pub windows: Vec<WindowDef>,
+    /// Per-phase rates `(clip start s, rate)` (AN34): anticipation from 0, charge from `Min Attack`, strike from
+    /// `Max Attack`, recovery from `Hit`; an empty phase (two keys at one time) is skipped. The sheet's `phases`.
+    pub phases: Vec<(f32, f32)>,
 }
 
 /// Cooks one attack: strike `Start`..`Hit`, then the `size` follow-through. `turn` is the sheet's turn rate
@@ -239,7 +296,15 @@ pub fn cook_attack(keys: &AttackKeys, size: FollowSize, turn: f32, p: &WindowPar
         WindowDef::Turn(turn, 0.0, At::Secs(max_t)),
         WindowDef::NoTurn(max_t, At::Secs(hit_t)),
     ];
-    CookedAttack { strike, follow, length, hit: (hit_start, hit_end), windows }
+    let mut phases: Vec<(f32, f32)> = Vec::with_capacity(4);
+    for (at, rate) in [0.0, rel(keys.min_attack), max_t, hit_t].into_iter().zip(p.rates) {
+        match phases.last_mut() {
+            // Two keys at one time: the later phase replaces the empty one.
+            Some(last) if at <= last.0 => last.1 = rate,
+            _ => phases.push((at, rate)),
+        }
+    }
+    CookedAttack { strike, follow, length, hit: (hit_start, hit_end), windows, phases }
 }
 
 /// One creature attack group's keys (`Attack1`), group seconds: only `Start`, `Hit`, `Stop` exist (`AN32b`).
@@ -297,10 +362,12 @@ pub fn cook_creature_attack(keys: &CreatureKeys, turn: f32, p: &WindowParams) ->
     CookedCreatureAttack { length, hit_at, synthetic_hit, hit, windows }
 }
 
-/// Writes a cooked attack's times into a sheet move: its windows, and the window of its first hit row (the
-/// original honours one hit per attack). Slots, `mv`, `tier` and the other rows stay the sheet's.
+/// Writes a cooked attack's times into a sheet move: its windows and phases (its times are then clip time,
+/// AN34), and the window of its first hit row (the original honours one hit per attack). Slots, `rate`, `mv`,
+/// `tier` and the other rows stay the sheet's.
 pub fn apply(cooked: &CookedAttack, mv: &mut MoveDef) {
     mv.windows.clone_from(&cooked.windows);
+    mv.phases.clone_from(&cooked.phases);
     if let Some(h) = mv.hits.first_mut() {
         h.window = (cooked.hit.0, At::Secs(cooked.hit.1));
     }
@@ -466,5 +533,67 @@ mod tests {
         let (a, b) = hit_window(&mv.hits[0]);
         assert!(close(a, 0.6) && b.is_some_and(|b| close(b, 0.833)));
         assert!(close(mv.hits[0].mv, 1.0), "the sheet's motion value stays");
+        assert_eq!(mv.phases, c.phases);
+    }
+
+    /// Keys of a section at `Start` 0: min attack, max attack, hit; one unsized follow of 0.3 s.
+    fn keys(min_attack: f32, max_attack: f32, hit: f32) -> AttackKeys {
+        AttackKeys { start: 0.0, min_attack, max_attack, min_hit: None, hit, follows: [(hit + 0.1, hit + 0.4); 3] }
+    }
+
+    #[test]
+    fn default_phase_rates_land_the_spec_hit_times() {
+        let p = WindowParams::default();
+        // combat-clips.md "Per-phase rate": 1H slash, 1H thrust, 2H chop, spear thrust (AN32a keys).
+        for (k, want) in [
+            (keys(0.333, 0.467, 0.800), 0.589),
+            (keys(0.133, 0.267, 0.533), 0.378),
+            (keys(0.200, 0.533, 0.800), 0.567),
+            (keys(0.133, 0.267, 0.467), 0.333),
+        ] {
+            let c = cook_attack(&k, FollowSize::Small, 360.0, &p);
+            assert_eq!(c.phases.len(), 4);
+            let w = sf_action::TimeWarp::from_phases(&c.phases, 1.0).unwrap();
+            let hit = w.move_at(k.hit);
+            assert!((hit - want).abs() < 5e-4, "{k:?}: hit at {hit} s, want {want}");
+        }
+        // Two keys at one time (a crossbow's min = max attack): the empty phase is dropped.
+        let c = cook_attack(&keys(0.2, 0.2, 0.5), FollowSize::Small, 360.0, &p);
+        assert_eq!(c.phases, vec![(0.0, p.rates[0]), (0.2, p.rates[2]), (0.5, p.rates[3])]);
+    }
+
+    #[test]
+    fn a_cooked_move_compiles_its_clip_times_to_move_time_through_its_phases() {
+        let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+        let mut def: sf_combat::SheetDef = ron.from_str(crate::SWORD_1H).unwrap();
+        let p = WindowParams::default();
+        let c = cook_attack(&AttackKeys::parse("slash", one_hand_slash()).unwrap(), FollowSize::Small, def.defaults.turn, &p);
+        apply(&c, def.moves.get_mut("light1").unwrap());
+        // The strike slot plays 0.8 clip s, the small follow 0.333 (AN33's cut).
+        let lens = |slot: &str| match slot {
+            "attack.sword_1h.light1" => Some(0.8),
+            "attack.sword_1h.light1_rec" => Some(0.333),
+            s if s.starts_with("react.") => Some(0.6),
+            _ => Some(1.0),
+        };
+        let sheet = sf_combat::compile(&def, &lens).expect("compiles");
+        let spec = &sheet.moves.moves[&sheet.rule_key("light1")];
+        let w = sf_action::TimeWarp::from_phases(&c.phases, 1.0).unwrap();
+        let ct = sf_action::ClockTime::from_secs;
+        assert_eq!(spec.warp, w);
+        assert_eq!(spec.slots[0].len, ct(w.move_at(0.8)), "strike slot ends at the Hit key's move time");
+        assert_eq!(spec.length, ct(w.move_at(0.8 + 0.333)));
+        assert_eq!((spec.hits[0].start, spec.hits[0].end), (ct(w.move_at(0.6)), ct(w.move_at(0.833))));
+        assert!((spec.hits[0].end.secs() - (0.589 + 0.033)).abs() < 1e-3, "{:?}", spec.hits[0].end.secs());
+        // Slot progress reads the clip back through the warp.
+        let (slot, clip) = spec.slot_at(spec.hits[0].start).unwrap();
+        assert_eq!(slot, spec.slots[0].key);
+        assert!((clip - 0.6).abs() < 2e-4, "{clip}");
+        let (slot, clip) = spec.slot_at(spec.slots[1].start).unwrap();
+        assert_eq!(slot, spec.slots[1].key);
+        assert!(clip.abs() < 1e-4, "the follow starts at its own clip 0: {clip}");
+        // An uncooked move keeps one rate and move-time windows (today's path).
+        let roll = &sheet.moves.moves[&sheet.rule_key("roll")];
+        assert!(roll.warp.is_uniform() && (roll.warp.first_rate() - 1.6).abs() < 1e-6);
     }
 }

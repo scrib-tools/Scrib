@@ -118,6 +118,11 @@ time (rate 1, `Charge` waits for C3b); six `mw.combat.*` tunables. `mw_graphs::a
 12 male sections + the dremora equal `mw_anim`'s parse and the AN32a timings, slots span the keys, joins printed (0-1.8 cm,
 `HandToHand` thrust 13 cm); cliffracer keyed, draugr synthetic hit. No sheet uses it until C4.
 
+**As built (AN34 warp, 2026-12-01).** `CookedAttack.phases` = antic from 0, charge from `Min Attack`, strike from `Max
+Attack`, recovery from `Hit` at `.rate.*` (an empty phase dropped); `apply` writes them as `MoveDef.phases`, the sheet
+converts the cooked clip-time windows through `sf_action::TimeWarp`. Tests (`mw_combat` windows): hit at 0.589 / 0.378 /
+0.567 / 0.333 s; a cooked `light1` compiles slot ends, hit row and `slot_at` through the warp. **Not built: accents** (AN34b).
+
 ## Creature attack clips (AN32b; AN33 cooks, C6f uses)
 
 Input AN32b (ledger animation; `mw_bake/tests/it/attack_clips_survey.rs`, ignored test `creature_attack_clips`): 89 creature

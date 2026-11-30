@@ -3,7 +3,9 @@
 //! the slots' windows ([`SlotInfo`]) and a combat [`MoveTable`] (costs, hits, i-frames).
 //!
 //! Times in a sheet are move time (after `rate`), from the move's start across its slot chain;
-//! `End` is the chain's end. Slots whose clip the content doesn't have are dropped from the chain
+//! `End` is the chain's end. A move with `phases` (per-phase rates, AN34) authors its times in clip
+//! time instead (seconds into its slot chain at rate 1, as cooked from the clips' keys); they are
+//! converted to move time through its [`TimeWarp`] at load. Slots whose clip the content doesn't have are dropped from the chain
 //! at compile (a warning); a move with every slot dropped is not loaded.
 
 use std::collections::{BTreeMap, HashMap};
@@ -13,7 +15,7 @@ use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 use sf_action::{
     ActionClass, Category, ClassSet, ClockTime, Entry, LookRule, StickSide, MoveKind, MoveRule, MovesetKey, Origin, Owner, Prev, RuleKey, RuleSetBuilder, SlotInfo, SlotKey,
-    SlotTable, SquareUp, TagId, Window, WindowKind, WindowPolicy,
+    SlotTable, SquareUp, TagId, TimeWarp, Window, WindowKind, WindowPolicy,
 };
 
 pub use sf_action::HitMask;
@@ -137,6 +139,10 @@ pub struct MoveDef {
     pub slots: Vec<String>,
     #[serde(default = "one")]
     pub rate: f32,
+    /// Per-phase rates `(clip start s, rate)` over the slot chain, each x `rate` (AN34; first at 0):
+    /// the move's times are then clip time. Empty = one `rate`, times in move time.
+    #[serde(default)]
+    pub phases: Vec<(f32, f32)>,
     #[serde(default = "one")]
     pub root_scale: f32,
     #[serde(default)]
@@ -291,7 +297,8 @@ pub struct MoveSpec {
     pub id: String,
     pub category: Category,
     pub classes: ClassSet,
-    pub rate: f32,
+    /// Move time -> clip time (one `rate`, or per phase).
+    pub warp: TimeWarp,
     /// Stamina at start.
     pub cost: f32,
     pub slots: Vec<SlotSpan>,
@@ -305,10 +312,11 @@ pub struct MoveSpec {
 }
 
 impl MoveSpec {
-    /// The slot playing at move time `t` and the clip time inside it (seconds, after `rate`).
+    /// The slot playing at move time `t` and the clip time inside it (seconds, through the warp).
     pub fn slot_at(&self, t: ClockTime) -> Option<(SlotKey, f32)> {
         let s = self.slots.iter().find(|s| t < ClockTime(s.start.0 + s.len.0)).or(self.slots.last())?;
-        Some((s.key, ClockTime(t.0.saturating_sub(s.start.0).min(s.len.0)).secs() * self.rate))
+        let end = ClockTime(s.start.0 + t.0.saturating_sub(s.start.0).min(s.len.0));
+        Some((s.key, self.warp.clip_span(s.start, end)))
     }
 
     /// The i-frame mask open at `t`.
@@ -431,9 +439,10 @@ const fn lock_side(s: Side) -> StickSide {
     }
 }
 
-fn secs(a: At, end: ClockTime) -> ClockTime {
+/// A window end through `at` (authored time -> move time), `End` as is.
+fn at_or_end(a: At, end: ClockTime, at: &impl Fn(f32) -> ClockTime) -> ClockTime {
     match a {
-        At::Secs(s) => ClockTime::from_secs(s),
+        At::Secs(s) => at(s),
         At::End => end,
     }
 }
@@ -495,20 +504,34 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             errors.push(err(Some(name), "rate must be > 0 and root_scale >= 0".into()));
             continue;
         }
+        let warp = match TimeWarp::from_phases(&m.phases, m.rate) {
+            Ok(w) => w,
+            Err(e) => {
+                errors.push(err(Some(name), format!("phases: {e}")));
+                continue;
+            }
+        };
+        // Authored times -> move time: clip time through the warp for a phased move, as is otherwise.
+        let phased = !m.phases.is_empty();
+        let at = |s: f32| if phased { ClockTime::from_secs(warp.move_at(s)) } else { ClockTime::from_secs(s) };
         if m.slots.is_empty() {
             errors.push(err(Some(name), "no slots".into()));
             continue;
         }
         let mut spans = Vec::new();
         let mut t = ClockTime::ZERO;
+        let mut clip_t = 0.0_f32;
         let mut present = Vec::new();
         for s in &m.slots {
             match clip_len(s) {
                 Some(len) => {
-                    let len = ClockTime::from_secs(len / m.rate);
-                    spans.push(SlotSpan { key: SlotKey::of(s), start: t, len });
+                    // A phased move's slot ends where its clip end maps (no drift from summed rounding).
+                    let len_m =
+                        if phased { ClockTime(at(clip_t + len).0.saturating_sub(t.0)) } else { ClockTime::from_secs(warp.move_len(clip_t, len)) };
+                    spans.push(SlotSpan { key: SlotKey::of(s), start: t, len: len_m });
                     present.push(s.clone());
-                    t = ClockTime(t.0 + len.0);
+                    t = ClockTime(t.0 + len_m.0);
+                    clip_t += len;
                 }
                 None => warnings.push(format!("moveset '{}', move '{name}': slot '{s}' has no clip; dropped from the chain", def.id)),
             }
@@ -546,11 +569,11 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                 WindowDef::Turn(rate, a, b) => (WindowKind::Turn(rate.max(0.0) as u16), *a, *b),
                 WindowDef::NoTurn(a, b) => (WindowKind::NoTurn, *a, *b),
             };
-            windows.push(Window { kind, start: ClockTime::from_secs(a), end: secs(b, end) });
+            windows.push(Window { kind, start: at(a), end: at_or_end(b, end, &at) });
         }
         let mut hits = Vec::new();
         for (i, h) in m.hits.iter().enumerate() {
-            let (start, end) = (ClockTime::from_secs(h.window.0), secs(h.window.1, end));
+            let (start, end) = (at(h.window.0), at_or_end(h.window.1, end, &at));
             if start >= end || !h.mv.is_finite() || !h.stamina.is_finite() {
                 errors.push(err(Some(name), format!("hit {i}: empty window or bad numbers")));
                 continue;
@@ -575,7 +598,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         if hits.len() > 32 {
             errors.push(err(Some(name), "more than 32 hit rows".into()));
         }
-        let iframes: Vec<_> = m.iframes.iter().map(|&(a, b, k)| (ClockTime::from_secs(a), secs(b, end), k.mask())).collect();
+        let iframes: Vec<_> = m.iframes.iter().map(|&(a, b, k)| (at(a), at_or_end(b, end, &at), k.mask())).collect();
         for &(start, end, k) in &iframes {
             windows.push(Window { kind: WindowKind::IFrames(k), start, end });
         }
@@ -625,7 +648,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             category: m.category,
             rank,
             slots: present,
-            owner: Owner::Clip { root_scale: m.root_scale, square_up: m.square_up, rate: m.rate },
+            owner: Owner::Clip { root_scale: m.root_scale, square_up: m.square_up, warp },
             entry: Entry { classes: m.classes.clone(), moveset: Some(def.id.clone()), from, lock: variant.map(|(_, s)| s), ..Entry::default() },
             windows: WindowPolicy::Committed,
             exits: Vec::new(),
@@ -636,7 +659,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         });
         moves.moves.insert(
             RuleKey::of(&id),
-            MoveSpec { id, category: m.category, classes: ClassSet::of(&m.classes), rate: m.rate, cost: m.cost, slots: spans, length, hits, iframes, regen_from, guard },
+            MoveSpec { id, category: m.category, classes: ClassSet::of(&m.classes), warp, cost: m.cost, slots: spans, length, hits, iframes, regen_from, guard },
         );
     }
     let mut reactions = ReactionTable::default();
@@ -657,7 +680,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             category: Category::Forced,
             rank: 0,
             slots: vec![slot.clone()],
-            owner: Owner::Clip { root_scale: 1.0, square_up: SquareUp::Keep, rate: 1.0 },
+            owner: Owner::Clip { root_scale: 1.0, square_up: SquareUp::Keep, warp: TimeWarp::default() },
             entry: Entry { moveset: Some(def.id.clone()), ..Entry::default() },
             windows: WindowPolicy::Committed,
             exits: Vec::new(),
@@ -679,7 +702,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             id,
             category: Category::Forced,
             classes: ClassSet::EMPTY,
-            rate: 1.0,
+            warp: TimeWarp::default(),
             cost: 0.0,
             slots: vec![span],
             length: len,

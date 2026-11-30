@@ -99,7 +99,9 @@ Live sheet: `bevyrrowind/crates/mw_combat/data/movesets/sword_1h.ron`; the C1 sh
   windows (R6 §12).
 - **Per-phase rate**: a move may carry phases (clip s, rate); the loader builds a piecewise `TimeWarp` (move time ↔
   clip time) that root motion, slot progress and sweeps share (AN34; a content use: the Bevyrrowind adapter's
-  `combat-clips.md`).
+  `combat-clips.md`). As built 2026-12-01: `sf_action::TimeWarp` (`Copy`, at most 8 phases, authored `[(clip s,
+  rate)]`) replaces `Owner::Clip.rate` and `MoveSpec.rate`; `MoveDef.phases` makes the move's times clip time,
+  converted at load (slot ends at their clip end's move time); no phases = one rate, times move time, bit for bit as before.
 - **Hit row**: window, `mv` (motion value), `stamina` (charged when the window opens), `kind` (content tag), `tier` (reaction
   on a poise break, or always without a pool), `stop` (hit-stop hold, s), `guard_damage` (default `stamina`), `poise`,
   `damage` (typed split), `push`; flags `Unblockable | NoParry | Critical | Sweep | Thrust | Grab`; `source: Sweep | Cone`

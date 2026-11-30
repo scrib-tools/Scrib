@@ -256,7 +256,7 @@ pub struct ClipOutput {
     pub delta: Vec3,
     /// The gameplay yaw at the end of the tick, radians.
     pub yaw: f32,
-    /// Clip seconds into the slot chain at the end of the tick (move time x `rate`;
+    /// Clip seconds into the slot chain at the end of the tick (move time through the warp;
     /// `GraphInstance::set_slot_progress`).
     pub progress: f32,
 }
@@ -590,7 +590,7 @@ fn steers(r: &CompiledRule) -> bool {
 /// "C2b"). A hold move's looping last slot wraps its progress ([`looped_progress`]).
 fn write_clip(ctx: &StepCtx<'_>, cur: Option<usize>, cmd: &Command, sense: &Sense, fresh: bool, out: &mut ActionOutput) {
     let Some(r) = cur.map(|i| ctx.rules.at(i)) else { return };
-    let Owner::Clip { root_scale, square_up, rate } = r.rule.owner else { return };
+    let Owner::Clip { root_scale, square_up, warp } = r.rule.owner else { return };
     let (t0, t1) = out.clock;
     let attack = r.rule.category == Category::Attack;
     let view = (cmd.face_view && faces_view(r.rule.category)).then(|| Vec2::new(cmd.view.yaw.sin(), cmd.view.yaw.cos()));
@@ -624,8 +624,8 @@ fn write_clip(ctx: &StepCtx<'_>, cur: Option<usize>, cmd: &Command, sense: &Sens
         let diff = (want - yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         yaw += diff.clamp(-max, max);
     }
-    // Root tracks and slot progress run in clip time: move time x `rate`.
-    let (c0, c1) = (t0.secs() * rate, t1.secs() * rate);
+    // Root tracks and slot progress run in clip time: move time through the move's warp.
+    let (c0, c1) = (warp.clip_at(t0.secs()), warp.clip_at(t1.secs()));
     let (local, dyaw) = clip_root(r, ctx.slots, |path| {
         let (a, b) = (path.root_at(c0), path.root_at(c1));
         (glam::Quat::from_rotation_y(-a.yaw) * (b.position - a.position), b.yaw - a.yaw)

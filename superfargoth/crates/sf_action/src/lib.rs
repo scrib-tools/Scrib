@@ -39,6 +39,7 @@ mod ids;
 mod rule;
 mod state;
 mod step;
+mod time_warp;
 mod windows;
 
 #[cfg(test)]
@@ -76,6 +77,7 @@ pub use state::{
 pub use step::{ActionEvent, ActionOutput, ClipOutput, EventKind, Focus, MAX_SETTLE, Obstacle, Prompt, Refusal, Refused, SeatSense, Sense, StepCtx, SwimSense, WarpOutput, step};
 /// The root-path trait a [`SlotSource`] hands Warp moves (hosts implement or box it).
 pub use sf_anim::RootPath;
+pub use time_warp::{MAX_PHASES, TimeWarp};
 pub use windows::{Gates, HitMask, Located, SlotInfo, SlotSource, SlotTable, Window, WindowKind, buffering, gates, locate, open_windows};
 
 /// The framework's base move rules (A1: locomotion, air, landing bands, activation), loaded as
