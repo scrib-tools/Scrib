@@ -148,7 +148,7 @@ in the world; only the release start path (or a session working on the menu) sho
 - [p] Seamless portals: M9a player (SI0-SI11), M9b world (SI12b, NV11, AI12/MA9, AI10, SI16); far-field M8.
 - [p] Co-op N1–N8 (`specs/net.md`; N1–N5 after this phase, N6–N8 after M7).
 - [p] Lua/Luau beyond L3; mods demo (M5 E1, U7, X1, X2); rule hooks `rule-hooks.md` (Rust first, Luau later, owner 2026-11-08).
-- [p] Crate "update all" pass once `bevy_hanabi` supports Bevy 0.20.
+- [~] Crate "update all" pass (unparked 2026-11-30: `bevy_hanabi` 0.20 shipped 2026-11-01): loop `wt/crates` (`.ralph/fix_plan.md`), log `docs/ledger/build.md`.
 - [p] Classic option (owner 2026-10-20/23, ARCHITECTURE §1b): classic graphics preset; classic rules (`mw_rules`) behind the seams.
 - [p] Setup screen (owner 2026-10-26, `specs/setup.md`): first-run Morrowind path, mods, downloads, bake queue.
 - [p] Living world AI (owner 2026-10-28, `specs/ai.md`; built part in 3.10): Nemesis-like rivalries first (AI13).

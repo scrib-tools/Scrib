@@ -2138,3 +2138,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-29 (owner) Local light shadows: one 2D atlas, one cache rule per face (static layer + live layer while a mover is
   inside, completeness feedback), owner hysteresis, never-dark fallback; stock cube patches, CW-4 and CW-13a deleted.
   No VSM, no "nearest 4 redrawn" design. Spec `specs/local-shadows.md`; evidence `docs/reviews/shadow-architecture-2026-11-29.html`.
+- 2026-11-30 (owner) Crate "update all" pass: Bevy 0.20.1, wgpu 30.0.2, navmesh-rs 0.2.6, every compatible bump; meshopt 0.7,
+  rstar 0.14, notify-debouncer-full 0.8 wait (bake output / pinned by parry3d and bevy_asset). `bevy_hanabi`, `bevy_seedling`,
+  `bevy_ui_anchor`, `bevy_fluent` are declared and compile-checked, not adopted; console outline skipped (ledger `build.md`).

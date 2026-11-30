@@ -54,6 +54,7 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 - BG-13 | open | Rug-edge black bands under RT. | visual-checks/rendering.md DL-4 | DL-4
 - BG-14 | open | Far-field L1/L2/L3 F5 tint: rejected, all green to the horizon, L2/L3 never selected (2026-10-30). | visual-checks/rendering.md FF-2; hard-problems second tier | FF-2
 - BG-15 | open | F7 wireframe drawn away from the model (2026-10-30). | visual-checks/rendering.md RO-13 | RO-13
+- BG-115 | diagnosed | DLSS Super Resolution renders below its quality mode: our facade's `render_resolution()` returns NGX's minimum dynamic size, not the optimal one (`vendor/dlss_wgpu/src/super_resolution.rs:210`); Bevy sets `MainPassResolutionOverride` from it (`bevy_anti_alias` 0.20.1 `dlss/prepare.rs:111`) while the feature is created for the optimal size (`:72`). Upstream fix: dlss_wgpu 6.0.1 (found 2026-11-30, UP-5). DLSS perf numbers so far may be at the lower size. | `.ralph/upstream/dlss_wgpu-6.0.0-to-6.0.1.diff`; vendor/README.md dlss_wgpu row | -
 - BG-83 | open | `mw_actors::held::DayCycle` claims to come from `Morrowind.ini` `[Weather]` (`Sunrise Time`, `Sunset Time` + `Sunset Duration`), but nothing reads it: the only caller passes `DayCycle::default()` (`mw_actors_bevy/src/held.rs` 210), so a modded INI day length never moves torch (or, from AI27d, lamp) hours (found 2026-11-29, AI27-REV). | ai-freetime.md section 1 | -
 
 ## Weather: clouds, fog, wind, precipitation
