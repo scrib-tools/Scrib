@@ -333,4 +333,6 @@ confirmed by a green line under the overlay for 3 s (`LabCommand`, `mw_rpg_bevy:
 `hrisskar flat-foot` stand 3 m apart on a white pad behind the trader (z = -10, 16 m off the lane, out of earshot);
 lab key `0` (`LabCommand::Chat`) starts their next chat from `data/dialogue/chat.ron` (weather, then a rumour that
 teaches "Dwemer"), confirmed by the green line; reachability `the_lab_pair_chats_and_only_a_near_player_reads_it` +
-`the_talk_lab_stands_the_pair_side_by_side`. Later dialogue checks add their NPCs and keys here.
+`the_talk_lab_stands_the_pair_side_by_side`. Voice barks (DJ-7, DQ-25b): lab keys `7` / `8` (`LabCommand::Thief` /
+`Attack`, `mw_rpg_bevy::dialogue::lab_voices`) cue the nearest NPC's Thief / Attack voice, confirmed by the green line;
+reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. Later dialogue checks add their NPCs and keys here.

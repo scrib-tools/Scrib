@@ -3,6 +3,8 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (dialogue loop, DJ-7): in the talk lab, `7` makes the nearest NPC react to a theft and `8` start a fight,
+  each with its own Morrowind voice line and subtitle (stand-ins until crime and AI send these); owner check DJ-7 registered.
 - 2026-12-01 (dialogue loop, DQ-50): NPCs can now bring up what they know of you when they first see you or greet you,
   one deed per meeting and each deed once, worded by how their town sees you; quest and arrest greetings always come
   first. The framework is ready; the game feeds it once NPC memory exists (AI loop) and its showcase lines land (DQ-53).

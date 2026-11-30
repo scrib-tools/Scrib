@@ -10,6 +10,10 @@
 //! - Overheard exchange (DJ-16, DQ-45c): Fargoth and Hrisskar stand side by side; `0` makes them start their
 //!   next chat (`data/dialogue/chat.ron`, two chains in turn), confirmed under the overlay; their lines show as
 //!   toasts only while the player is in earshot.
+//! - Voice barks (DJ-7, DQ-25b): NPCs greet with their Hello voice; `7` makes the NPC nearest the
+//!   player react to a theft (`bark.thief`), `8` start a fight (`bark.attack`), through the real bark
+//!   queue (`mw_rpg_bevy::dialogue::lab_voices`: stand-ins for crime's witnesses and the AI's combat
+//!   start, not built yet), confirmed under the overlay.
 
 use bevy::prelude::*;
 use mw_rpg_bevy::dialogue::checks::{LAB_RAISE, LAB_SKILLS, LabCommand};
@@ -19,7 +23,7 @@ pub const LEVEL: &str = "talk-lab";
 
 /// The overlay line.
 pub const LINE: &str =
-    "F11 walk  ·  go up to someone: they greet you  ·  1-4 / D-pad reply  ·  talk to the trader for options  ·  = skills +5  ·  - forget checks  ·  0 the pair chats";
+    "F11 walk  ·  go up to someone: they greet you  ·  1-4 / D-pad reply  ·  talk to the trader for options  ·  = skills +5  ·  - forget checks  ·  0 the pair chats  ·  7 theft seen  ·  8 fight starts";
 
 /// How long a key's confirmation stays on screen.
 // tunables: const (fixture of a test scene's overlay, not a game value)
@@ -33,9 +37,15 @@ pub struct TalkLabText;
 #[derive(Component, Default)]
 pub struct TalkLabConfirm(f32);
 
-/// The lab keys: `=` raises the tested skills, `-` forgets the checks, `0` starts the pair's chat.
-pub const KEYS: [(KeyCode, LabCommand); 3] =
-    [(KeyCode::Equal, LabCommand::RaiseSkills), (KeyCode::Minus, LabCommand::ResetChecks), (KeyCode::Digit0, LabCommand::Chat)];
+/// The lab keys: `=` raises the tested skills, `-` forgets the checks, `0` starts the pair's chat,
+/// `7` / `8` the nearest NPC's Thief / Attack voice.
+pub const KEYS: [(KeyCode, LabCommand); 5] = [
+    (KeyCode::Equal, LabCommand::RaiseSkills),
+    (KeyCode::Minus, LabCommand::ResetChecks),
+    (KeyCode::Digit0, LabCommand::Chat),
+    (KeyCode::Digit7, LabCommand::Thief),
+    (KeyCode::Digit8, LabCommand::Attack),
+];
 
 /// Adds the lab's overlay and keys to a level run.
 pub fn add(app: &mut App) {
@@ -67,6 +77,8 @@ pub fn confirmation(cmd: LabCommand) -> String {
         LabCommand::RaiseSkills => format!("{} +{LAB_RAISE}", LAB_SKILLS.map(capitalised).join(", ")),
         LabCommand::ResetChecks => "Checks forgotten: failed options can be tried again".to_owned(),
         LabCommand::Chat => "Fargoth and Hrisskar start talking".to_owned(),
+        LabCommand::Thief => "Theft seen by the nearest NPC".to_owned(),
+        LabCommand::Attack => "The nearest NPC starts a fight".to_owned(),
     }
 }
 

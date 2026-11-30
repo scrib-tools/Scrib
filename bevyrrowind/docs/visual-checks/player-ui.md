@@ -355,3 +355,17 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
   `the_talk_lab_stands_the_pair_side_by_side` (the level file). Not proven headless: the level spawn registering the pair
   with the dialogue host (the same path DJ-15's NPCs take) and the wall ray (the lab has no walls).
 - Status: awaiting owner. Source: dialogue-exchanges.md (DQ-44..45c).
+
+### DJ-7: NPCs speak their Morrowind voice lines (DQ-25b, 2026-12-01)
+- Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear, sound on: `owner_launch.sh --sound`):
+  the Imperial guard, Arrille and Elone from the real records, 20 m apart. Keys on the overlay: `7` the NPC nearest you saw a
+  theft, `8` it starts a fight (stand-ins for crime's witnesses and the AI's combat start, not built yet); a green line confirms.
+- Do: walk up to the guard and let him greet you; press `7`, then `7` again at once; wait ~6 s, press `7`; press `8`. Repeat
+  at the trader and the scout.
+- Questions (yes/no): 1. Does each NPC greet you in a voice that fits him or her, with the subtitle shown? 2. Do `7` and `8`
+  get a fitting spoken line from the nearest NPC only? 3. Does a quick second `7` stay silent, with no line repeated back to back?
+- Proof: `mw_rpg_bevy` `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys` (real install: each of the 5 cast records
+  says a voiced Hello, Thief and Attack INFO with its subtitle toast, the key reaches the nearest NPC only, a second Thief
+  inside the 6 s concept gap says nothing), with `Random100` set as the game's `Main` script rolls it each frame (most
+  Voice INFOs filter on it; `global_scripts` runs `Main` in the game). Not proven headless: the audio presenter playing the file.
+- Status: awaiting owner. Source: rpg-adapter.md "Voice barks" (DQ-25).

@@ -263,6 +263,10 @@ said = voiced + presented. `mw_audio_bevy::voices` = cue source (idle, `SayVoice
 Left: Classic `barks.*` preset values, the memory's save wiring, emitters for flee/attack (AI30) and thief/intruder
 (crime LW9a) write `BarkCue`; the hit bark waits for DQ-12.
 
+**As built (DJ-7 check, 2026-12-01).** Talk lab keys `7`/`8` (`mw_rpg_bevy::dialogue::lab_voices`) cue `bark.thief`
+(Reaction) / `bark.attack` (Combat) for the record NPC nearest the player, the same `BarkCue` crime's witnesses and AI30
+will send; proof `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys` (real install). Owner check DJ-7.
+
 ## Presentation (DQ-26)
 
 Framework: `superfargoth/docs/specs/dialogue-presentation.md`. **Presets:** Classic = `Classic` presenter (today's

@@ -92,6 +92,10 @@ pub enum LabCommand {
     ResetChecks,
     /// The lab's chatting pair starts its next exchange (DJ-16, `exchanges::lab_chat`).
     Chat,
+    /// The NPC nearest the player saw a theft: its `bark.thief` voice cue (DJ-7, `lab_voices`).
+    Thief,
+    /// The NPC nearest the player starts a fight: its `bark.attack` voice cue (DJ-7, `lab_voices`).
+    Attack,
 }
 
 /// What the host system needs beside the conversation.
@@ -356,8 +360,8 @@ fn run_lab_commands(
                     info!("talk lab: dialogue memory cleared (checks can be tried again)");
                 }
             }
-            // The exchanges host's own system starts it.
-            LabCommand::Chat => {}
+            // The exchanges host and the lab voices start these.
+            LabCommand::Chat | LabCommand::Thief | LabCommand::Attack => {}
         }
     }
 }

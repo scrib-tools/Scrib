@@ -69,6 +69,7 @@ pub mod barks;
 pub mod checks;
 pub mod exchanges;
 mod global_scripts;
+mod lab_voices;
 mod local_scripts;
 pub mod look;
 mod persuasion;
@@ -1171,6 +1172,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
     script_audio::add(app);
     barks::add(app);
     exchanges::add(app);
+    lab_voices::add(app);
     replies::add(app);
     checks::add(app);
     look::add(app);
