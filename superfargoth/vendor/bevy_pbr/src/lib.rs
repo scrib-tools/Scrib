@@ -485,6 +485,11 @@ impl Plugin for PbrPlugin {
                         .in_set(bevy_render::renderer::RenderGraphSystems::Render)
                         .after(record_cached_point_shadow_copies)
                         .before(bevy_core_pipeline::schedule::camera_driver),
+                    // superfargoth patch (own, local-shadows v2 fit): completeness once the
+                    // preprocess bind groups of this frame exist.
+                    report_point_shadow_atlas_draws
+                        .in_set(bevy_render::renderer::RenderGraphSystems::Render)
+                        .before(record_point_shadow_atlas),
                     // superfargoth patch (own, CW-13b: 2D point shadow atlas)
                     record_point_shadow_atlas
                         .in_set(bevy_render::renderer::RenderGraphSystems::Render)

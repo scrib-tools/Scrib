@@ -899,6 +899,64 @@ pub(crate) fn lamp_shadow_mobility(class: PlacementClass, item: bool) -> Option<
     (!moves).then_some(sf_sky_bevy::lamp_cache::LampShadowMobility::Static)
 }
 
+/// Puts the lamp shadows' mark ([`lamp_shadow_mobility`]) on what another spawner spawned for a
+/// placement: the new children of `cx.parent`. The framework's cooked path (`StaticSpawner`, the
+/// LOD parts of every cooked model) spawns parts straight under the load step's batch, shared by
+/// many placements, so the batch itself is never marked (a door under it would read as static).
+/// Without this, every cooked container, activator and fixture was a dynamic caster (SH-46 census
+/// log 2026-11-30: 100-226 dynamic casters per lamp, the queue never emptied).
+pub(crate) struct LampMarkSpawner(pub(crate) Arc<dyn PlacementSpawner>);
+
+impl PlacementSpawner for LampMarkSpawner {
+    fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, placement: &IndexedPlacement) -> u32 {
+        let item = world.get::<sf_physics_bevy::ItemPivot>(cx.parent).is_some();
+        let Some(mark) = lamp_shadow_mobility(placement.placement.class, item) else {
+            return self.0.spawn(world, cx, placement);
+        };
+        let before = world.get::<Children>(cx.parent).map_or(0, RelationshipTarget::len);
+        let n = self.0.spawn(world, cx, placement);
+        // Children are appended in spawn order: the new ones are the tail.
+        let fresh: Vec<Entity> = world.get::<Children>(cx.parent).map(|c| c.iter().skip(before).collect()).unwrap_or_default();
+        for entity in fresh {
+            if world.get::<sf_sky_bevy::lamp_cache::LampShadowMobility>(entity).is_none() {
+                world.entity_mut(entity).insert(mark);
+            }
+        }
+        n
+    }
+
+    fn needs_model(&self, placement: &IndexedPlacement) -> bool {
+        self.0.needs_model(placement)
+    }
+
+    fn prepare(&self, assets: &AssetServer, placement: &IndexedPlacement, model: Option<&LoadedModel>) -> Option<UntypedHandle> {
+        self.0.prepare(assets, placement, model)
+    }
+
+    fn activate(&self, world: &mut World, cx: &sf_world_bevy::ActivateCx<'_>, placement: &IndexedPlacement) {
+        self.0.activate(world, cx, placement);
+    }
+
+    fn deactivate(&self, world: &mut World, cx: &sf_world_bevy::ActivateCx<'_>, placement: &IndexedPlacement) {
+        self.0.deactivate(world, cx, placement);
+    }
+}
+
+/// Wraps every class's spawner and the default one (containers and activators are content-pack
+/// classes, served by the default) in [`LampMarkSpawner`]; the uncooked one (`NifSpawner`) marks
+/// its root itself.
+pub(crate) fn mark_lamp_shadow_statics(spawners: &mut PlacementSpawners) {
+    let wrap = |inner: &Arc<dyn PlacementSpawner>| -> Arc<dyn PlacementSpawner> { Arc::new(LampMarkSpawner(inner.clone())) };
+    for class in [PlacementClass::Static, PlacementClass::Dynamic, PlacementClass::Light, PlacementClass::Door] {
+        if let Some(s) = spawners.for_class(class).map(wrap) {
+            spawners.set(class, s);
+        }
+    }
+    // An unregistered class reads the default.
+    let default = spawners.for_class(PlacementClass::Custom(u16::MAX)).map(wrap);
+    spawners.set_default(default);
+}
+
 impl PlacementSpawner for NifSpawner {
     fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, placement: &IndexedPlacement) -> u32 {
         let p = &placement.placement;
@@ -1022,6 +1080,7 @@ fn setup_spawners(
         spawners.set_default(Some(tint));
     }
     mw_devtools_bevy::perf::apply_off(&mut spawners, &off);
+    mark_lamp_shadow_statics(&mut spawners);
     if walkers.is_some() {
         mw_walkers_bevy::walkers::hook_colliders(&mut spawners);
     }

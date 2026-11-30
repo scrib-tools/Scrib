@@ -216,22 +216,58 @@ pub struct AtlasPointShadowReport {
 }
 
 /// Main-world + render-world shared feedback channel for the 2D Shadow Atlas.
+// superfargoth patch (own, local-shadows v2 fit, 2026-11-30): one report per plan, not per light.
+// The render world finalizes plan N+1 before the main world drains plan N (pipelined rendering),
+// so a single entry per light lost every confirmation of a light drawn in consecutive plans (a
+// lamp over a walking NPC never confirmed its static faces).
 #[derive(Resource, Clone, Default)]
-pub struct PointShadowAtlasFeedback(Arc<Mutex<EntityHashMap<AtlasPointShadowReport>>>);
+pub struct PointShadowAtlasFeedback(Arc<Mutex<EntityHashMap<Vec<AtlasPointShadowReport>>>>);
+
+/// Undrained plans kept per light; older ones go (their draws count as unconfirmed).
+const MAX_UNDRAINED_PLANS: usize = 8; // tunables: const (capacity: plans in flight)
 
 impl PointShadowAtlasFeedback {
+    /// Every report since the last drain, oldest plan first per light.
     #[must_use]
     pub fn drain(&self) -> Vec<(Entity, AtlasPointShadowReport)> {
         self.0
             .lock()
-            .map(|mut map| map.drain().collect())
+            .map(|mut map| {
+                map.drain()
+                    .flat_map(|(light, reports)| reports.into_iter().map(move |r| (light, r)))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
     fn report(&self, light: Entity, update: impl FnOnce(&mut AtlasPointShadowReport)) {
         if let Ok(mut map) = self.0.lock() {
-            update(map.entry(light).or_default());
+            let reports = map.entry(light).or_default();
+            if reports.is_empty() {
+                reports.push(AtlasPointShadowReport::default());
+            }
+            update(reports.last_mut().expect("pushed above"));
         }
+    }
+
+    /// The report of `plan` for `light`, created when missing.
+    fn plan_report(
+        map: &mut EntityHashMap<Vec<AtlasPointShadowReport>>,
+        light: Entity,
+        plan: u64,
+    ) -> &mut AtlasPointShadowReport {
+        let reports = map.entry(light).or_default();
+        let at = match reports.iter().position(|r| r.plan == plan) {
+            Some(at) => at,
+            None => {
+                if reports.len() >= MAX_UNDRAINED_PLANS {
+                    reports.remove(0);
+                }
+                reports.push(AtlasPointShadowReport { plan, ..Default::default() });
+                reports.len() - 1
+            }
+        };
+        &mut reports[at]
     }
 }
 
@@ -1218,18 +1254,31 @@ fn despawn_atlas_views(commands: &mut Commands, views: Vec<Entity>) {
 }
 
 /// Runs right after `skip_unchanged_shadow_views` (and before `ApplyDeferred` +
-/// `prepare_view_uniforms`): sets/clears `SkipRootViewRendering` on [`AtlasShadowView`] entities
-/// and reports every face drawn this frame to [`PointShadowAtlasFeedback`]: its plan, and the
-/// face in `confirmed` (static) or `confirmed_live` (Live Atlas) when it came out complete.
+/// `prepare_view_uniforms`): sets/clears `SkipRootViewRendering` on [`AtlasShadowView`] entities.
 pub fn finalize_point_shadow_atlas_views(
     mut commands: Commands,
-    views: Query<(
-        Entity,
-        &ExtractedView,
-        &AtlasShadowView,
-        Has<SkipRootViewRendering>,
-        Has<PreprocessBindGroups>,
-    )>,
+    views: Query<(Entity, &AtlasShadowView, Has<SkipRootViewRendering>)>,
+) {
+    for (view_entity, atlas, skipped) in &views {
+        if atlas.draws_this_frame {
+            if skipped {
+                commands.entity(view_entity).remove::<SkipRootViewRendering>();
+            }
+        } else if !skipped {
+            commands.entity(view_entity).insert(SkipRootViewRendering);
+        }
+    }
+}
+
+/// Runs in the render graph, before [`record_point_shadow_atlas`] draws: reports every face drawn
+/// this frame to [`PointShadowAtlasFeedback`], its plan, and the face in `confirmed` (static) or
+/// `confirmed_live` (Live Atlas) when it comes out complete.
+// superfargoth patch (own, local-shadows v2 fit, 2026-11-30): split from
+// `finalize_point_shadow_atlas_views`, which ran before `prepare_preprocess_bind_groups`: a view
+// skipped last frame had no `PreprocessBindGroups` yet, so a face drawn alone (one plan, not two
+// running) was always reported incomplete and redrawn forever (census: 4 of 16 lamps).
+pub fn report_point_shadow_atlas_draws(
+    views: Query<(&ExtractedView, &AtlasShadowView, Has<PreprocessBindGroups>)>,
     phases: Res<ViewBinnedRenderPhases<Shadow>>,
     pipeline_cache: Res<PipelineCache>,
     pending: Res<PendingShadowQueues>,
@@ -1242,41 +1291,33 @@ pub fn finalize_point_shadow_atlas_views(
     // superfargoth patch (own, local-shadows v2 L2): every drawn face is reported, static and
     // live, complete or not, all under one lock (a plan's report is never drained half-written).
     let mut drawn: Vec<(Entity, u64, u8, bool, bool)> = Vec::new();
-    for (view_entity, view, atlas, skipped, has_preprocess_bind_groups) in &views {
-        if atlas.draws_this_frame {
-            if skipped {
-                commands.entity(view_entity).remove::<SkipRootViewRendering>();
-            }
-            let retained = view.retained_view_entity;
-            // superfargoth patch (own, SH-44: truthful shadow completeness): `DrawMesh` skips
-            // every mesh while GPU preprocessing can't run for the view (its compute pipelines
-            // still compiling at load, or no preprocess bind groups yet), so such a draw is empty.
-            let meshes_drawn = preprocess_pipelines.as_deref().is_none_or(|pipelines| {
-                has_preprocess_bind_groups
-                    && pipelines.pipelines_are_loaded(&pipeline_cache, &preprocessing_support)
-            });
-            let complete = meshes_drawn
-                && phases
-                    .get(&retained)
-                    .is_some_and(|phase| atlas_phase_ready(phase, &pipeline_cache))
-                && pending
-                    .get(&retained)
-                    .is_none_or(|queues| queues.current_frame.is_empty());
-            drawn.push((atlas.main_light.id(), atlas.plan, atlas.face, atlas.is_static_capture, complete));
-        } else if !skipped {
-            commands.entity(view_entity).insert(SkipRootViewRendering);
+    for (view, atlas, has_preprocess_bind_groups) in &views {
+        if !atlas.draws_this_frame {
+            continue;
         }
+        let retained = view.retained_view_entity;
+        // superfargoth patch (own, SH-44: truthful shadow completeness): `DrawMesh` skips
+        // every mesh while GPU preprocessing can't run for the view (its compute pipelines
+        // still compiling at load, or no preprocess bind groups yet), so such a draw is empty.
+        let meshes_drawn = preprocess_pipelines.as_deref().is_none_or(|pipelines| {
+            has_preprocess_bind_groups
+                && pipelines.pipelines_are_loaded(&pipeline_cache, &preprocessing_support)
+        });
+        let complete = meshes_drawn
+            && phases
+                .get(&retained)
+                .is_some_and(|phase| atlas_phase_ready(phase, &pipeline_cache))
+            && pending
+                .get(&retained)
+                .is_none_or(|queues| queues.current_frame.is_empty());
+        drawn.push((atlas.main_light.id(), atlas.plan, atlas.face, atlas.is_static_capture, complete));
     }
     if let Some(feedback) = feedback.as_deref()
         && !drawn.is_empty()
         && let Ok(mut map) = feedback.0.lock()
     {
         for (light, plan, face, is_static, complete) in drawn {
-            let report = map.entry(light).or_default();
-            if report.plan != plan {
-                // An older plan not drained yet: replaced (its draws count as unconfirmed).
-                *report = AtlasPointShadowReport { plan, lost: report.lost, ..Default::default() };
-            }
+            let report = PointShadowAtlasFeedback::plan_report(&mut map, light, plan);
             if complete {
                 if is_static {
                     report.confirmed |= 1 << face;
