@@ -25,3 +25,6 @@ Open visual checks: texture streaming (TX-3). Older TX- checks (TX-lab, TX-5, TX
   changed smoothly with no flicker (Q2 only at the floor); B not judged (nothing above the floor to drop); N switches all
   at once (Q4 yes). Cause: the wanted pass read `ViewVisibility` between Bevy's reset and `CheckVisibility`, so every
   panel looked hidden (no `texture.stream:` line all run). Fixed (Wanted after `CheckVisibility`); re-check all four.
+  PASS 2026-11-30, run 2 (807306ca, owner): nearest panels sharpen to 2 = the cap of the owner's saved Medium preset
+  (1024 on a 4096 chart; log "sg.textures medium"), no flicker, B: none black or vanishing, N all at once. Log: ~100
+  promotions, B demotes and Shift+B re-promotes, no GPU error: first GPU run of the level copy OK.
