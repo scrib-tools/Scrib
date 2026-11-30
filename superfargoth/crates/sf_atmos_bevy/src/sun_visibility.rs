@@ -11,7 +11,8 @@
 //!
 //! 1. `sun_vis_march`: each pixel marches its view ray to min(scene depth, [`SUN_VIS_MAX_DISTANCE`])
 //!    (sky: to the max distance) with [`SUN_VIS_SAMPLES`] jittered samples (`reach · x²`, denser
-//!    near the camera; R2 + R1 jitter, [`sf_atmos::sun_visibility`]). Every sample reads the
+//!    near the camera; R2 + R1 jitter, [`sf_atmos::sun_visibility`]); with [`SUN_VIS_ADAPTIVE`] a
+//!    ray that stops early takes `sample_count` of them (the full ray's spacing). Every sample reads the
 //!    shared `sun_visibility(p)` (`shaders/sun_visibility.wesl`: the cascades inside their range,
 //!    the terrain's far map beyond, × the cloud shadow; the froxels' rule). Two weighted means:
 //!    `V_atmo` (Bevy's medium scattering × its transmittance, the combined density LUT) and
@@ -84,6 +85,14 @@ pub const SUN_VIS_SAMPLES: Def<u32> = def!(count "sky.sun_vis.samples" = 16)
     .source(Source::Guess)
     .group(Group::Sky);
 
+/// `sky.sun_vis.adaptive_samples`: a ray that stops at geometry before the reach takes
+/// `sf_atmos::sun_visibility::sample_count` samples (the full ray's spacing) instead of all of
+/// [`SUN_VIS_SAMPLES`]. Off = every ray takes them all (the A/B arm).
+pub const SUN_VIS_ADAPTIVE: Def<bool> = def!(bool "sky.sun_vis.adaptive_samples" = true)
+    .help("Sun visibility: rays that stop at nearby geometry take fewer samples (same spacing as the long rays); off = every ray takes them all")
+    .source(Source::Guess)
+    .group(Group::Sky);
+
 /// `sky.sun_vis.max_distance_m`: how far the samples reach; farther, the ray counts as lit (the
 /// far map ends at about ±4.6 km).
 pub const SUN_VIS_MAX_DISTANCE: Def<f32> = def!(float "sky.sun_vis.max_distance_m" = 5000.0)
@@ -106,6 +115,8 @@ pub const SUN_VIS_HISTORY: Def<f32> = def!(float "sky.sun_vis.history" = 0.9)
 pub struct SunVisibility {
     pub enabled: bool,
     pub samples: u32,
+    /// Short rays take fewer samples ([`SUN_VIS_ADAPTIVE`]).
+    pub adaptive: bool,
     /// Reach of the march, meters.
     pub max_distance_m: f32,
     /// History weight, `0..1`.
@@ -117,6 +128,7 @@ impl Default for SunVisibility {
         Self {
             enabled: SUN_VIS_ENABLED.default_value(),
             samples: SUN_VIS_SAMPLES.default_value(),
+            adaptive: SUN_VIS_ADAPTIVE.default_value(),
             max_distance_m: SUN_VIS_MAX_DISTANCE.default_value(),
             history: SUN_VIS_HISTORY.default_value(),
         }
@@ -137,6 +149,7 @@ pub(crate) fn build(app: &mut App) {
     let _bound = app.add_tunable(&SUN_VIS_ENABLED).bind_resource(|s: &mut SunVisibility, v| s.enabled = v);
     app.add_feature_switch(&SUN_VIS);
     let _bound = app.add_tunable(&SUN_VIS_SAMPLES).bind_resource(|s: &mut SunVisibility, v| s.samples = v);
+    let _bound = app.add_tunable(&SUN_VIS_ADAPTIVE).bind_resource(|s: &mut SunVisibility, v| s.adaptive = v);
     let _bound = app.add_tunable(&SUN_VIS_MAX_DISTANCE).bind_resource(|s: &mut SunVisibility, v| s.max_distance_m = v);
     let _bound = app.add_tunable(&SUN_VIS_HISTORY).bind_resource(|s: &mut SunVisibility, v| s.history = v);
 
@@ -207,6 +220,7 @@ pub(crate) struct SunVisUniform {
     pub full_size: Vec2,
     pub far_fade: f32,
     pub sky_end: f32,
+    pub adaptive: u32,
     pub fog: FogUniform,
 }
 
@@ -224,6 +238,8 @@ pub(crate) struct SunVisUseUniform {
 pub struct SunVisViewParams {
     /// Samples per pixel (clamped to the tunable's range).
     pub samples: u32,
+    /// Short rays take fewer of them.
+    pub adaptive: bool,
     /// The march's reach, meters.
     pub max_distance: f32,
     /// Where a sky pixel's weights end, meters (at least the reach).
@@ -242,6 +258,7 @@ impl SunVisViewParams {
         let max_distance = settings.max_distance_m.max(0.0);
         Self {
             samples: settings.samples.clamp(1, MAX_SAMPLES),
+            adaptive: settings.adaptive,
             max_distance,
             sky_end: fog_sky_distance.unwrap_or(0.0).max(max_distance),
             fog_start: froxels_far.unwrap_or(0.0).max(0.0),
@@ -531,6 +548,7 @@ fn prepare_views(
             full_size: full.as_vec2(),
             far_fade: cloud.far_shape.fade_start,
             sky_end: params.sky_end,
+            adaptive: u32::from(params.adaptive),
             fog: FogUniform::new(fog, &cloud.fog_offsets, cloud.fog_ambient, crate::render::FOG_STEPS, cloud.fog_bank_edges),
         };
         let even = h.frame.is_multiple_of(2);

@@ -55,6 +55,22 @@ pub fn sample_distance(x: f32, reach: f32) -> f32 {
     reach * x * x
 }
 
+/// Samples for a ray that stops at `reach` when a ray of the full `max_distance` takes `samples`:
+/// `ceil(samples · sqrt(reach / max_distance))`, at least 1. With distances at `reach · x²` this
+/// keeps every ray on the full ray's spacing (segment `i` ends at or before
+/// `max_distance · (i / samples)²`), so a short ray stops paying for samples packed far tighter
+/// than the long rays' (`sky.sun_vis.adaptive_samples`).
+#[must_use]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "sample counts are small and positive")]
+pub fn sample_count(samples: u32, reach: f32, max_distance: f32) -> u32 {
+    let samples = samples.max(1);
+    if max_distance <= 0.0 || reach >= max_distance {
+        return samples;
+    }
+    let n = (samples as f32 * (reach.max(0.0) / max_distance).sqrt()).ceil() as u32;
+    n.clamp(1, samples)
+}
+
 /// Segment `i` of `n` (its stratum), `(t0, t1)`: `n` segments tile `[0, reach]` exactly.
 #[must_use]
 #[allow(clippy::cast_precision_loss, reason = "sample counts are small")]
@@ -237,6 +253,29 @@ mod tests {
         // Quadratic: the first segment is reach/n², the last (2n − 1)·reach/n².
         assert_eq!(segment(0, 4, 16.0), (0.0, 1.0));
         assert_eq!(segment(3, 4, 16.0), (9.0, 16.0));
+    }
+
+    /// Logic: a short ray takes fewer samples and is never spaced wider than the full ray.
+    #[test]
+    #[allow(clippy::cast_precision_loss, reason = "sample counts are small")]
+    fn short_rays_keep_the_full_rays_spacing() {
+        let (samples, max) = (16_u32, 5000.0_f32);
+        assert_eq!(sample_count(samples, max, max), samples);
+        assert_eq!(sample_count(samples, 2.0 * max, max), samples);
+        assert_eq!(sample_count(samples, 0.0, max), 1);
+        assert_eq!(sample_count(samples, 20.0, max), 2);
+        assert_eq!(sample_count(samples, 1250.0, max), 8);
+        assert_eq!(sample_count(0, 100.0, max), 1);
+        assert_eq!(sample_count(samples, 100.0, 0.0), samples);
+        for reach in [0.5_f32, 7.0, 20.0, 150.0, 900.0, 1250.0, 4999.0] {
+            let n = sample_count(samples, reach, max);
+            assert!((1..=samples).contains(&n), "{reach}: {n}");
+            for i in 1..=n {
+                let (_, t1) = segment(i - 1, n, reach);
+                let full = sample_distance(i as f32 / samples as f32, max);
+                assert!(t1 <= full * 1.0001 + 1e-4, "{reach} m, segment {i} of {n}: {t1} past the full ray's {full}");
+            }
+        }
     }
 
     #[test]

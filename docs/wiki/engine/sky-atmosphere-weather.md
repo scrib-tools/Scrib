@@ -31,7 +31,8 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   transmittance underflowed under weather haze and drew coloured bands on far terrain at eye level (SK-HB).
 - **Sun visibility in the haze (FG-12, A1-A3).** One rule, `sf_atmos_bevy/src/shaders/sun_visibility.wesl` (cascades,
   terrain far map, cloud shadows; the froxels import it). `sun_visibility.rs`: a half-res march per pixel (16 samples,
-  5 km reach, lit beyond, 3x3-clipped history) gives `V_atmo` (weighted by Bevy's medium) and `V_fog` (our fog past the
+  5 km reach, lit beyond, 3x3-clipped history; a ray that stops at geometry takes `ceil(16 sqrt(reach / 5 km))` of them, the
+  sky ray's spacing: `sky.sun_vis.adaptive_samples`, on, `sf_atmos/src/sun_visibility.rs` `sample_count`) gives `V_atmo` (weighted by Bevy's medium) and `V_fog` (our fog past the
   froxels). The vendored aerial LUT writes the sun's single scattering apart (`aerial_view_key_lut`); `render_sky` takes
   `total - (1 - V_atmo) key`, so the sky fill, multiple scattering and moon stay; the composite's fog sun term x `V_fog`.
   `--off sunvis` = stock. The older AS (LUT x far map, blocky) and LSO (screen-space mask, dark disc) are off, A/B arms

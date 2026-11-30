@@ -448,6 +448,28 @@ fn register_or_check(tunables: &mut Tunables, def: &dyn AnyDef) -> Option<Tunabl
     }
 }
 
+/// One [`TunableBuilder::bind_resource`] binding: copies its tunable into `R` when the value's
+/// generation is not the one it last applied (never applied: due).
+type ResourceBind<R> = Box<dyn for<'w> FnMut(&sf_tunables::Tunables, &mut ResMut<'w, R>) + Send + Sync>;
+
+/// Every binding into resource `R`, in registration order, run by [`run_resource_binds`].
+#[derive(Resource)]
+struct ResourceBinds<R: Resource<Mutability = bevy_ecs::component::Mutable>>(Vec<ResourceBind<R>>);
+
+/// Runs `R`'s bindings while `R` exists. `R` is marked changed only by a binding that applies.
+fn run_resource_binds<R: Resource<Mutability = bevy_ecs::component::Mutable>>(
+    tunables: Res<Tunables>,
+    target: Option<ResMut<R>>,
+    mut binds: ResMut<ResourceBinds<R>>,
+) {
+    let Some(mut target) = target else {
+        return;
+    };
+    for bind in &mut binds.bypass_change_detection().0 {
+        bind(&tunables, &mut target);
+    }
+}
+
 /// Binds a registered tunable ([`TunablesAppExt::add_tunable`]).
 pub struct TunableBuilder<'a, T: Type> {
     app: &'a mut App,
@@ -469,22 +491,24 @@ impl<T: Type + Sync + Send> TunableBuilder<'_, T> {
         apply: impl for<'v> Fn(&mut R, T::Read<'v>) + Send + Sync + 'static,
     ) -> Self {
         let id = self.id;
-        let system = move |tunables: Res<Tunables>,
-                           target: Option<ResMut<R>>,
-                           mut seen: Local<Option<u64>>| {
+        let mut seen = None;
+        // Runs only while the resource exists, so a change is kept for when it appears.
+        let bind: ResourceBind<R> = Box::new(move |tunables, target| {
             let generation = tunables.var(id.untyped()).generation();
-            if *seen == Some(generation) {
+            if seen == Some(generation) {
                 return;
             }
-            // Without the resource, keep the change for when it appears.
-            let Some(mut target) = target else {
-                return;
-            };
-            apply(&mut *target, tunables.read(id));
-            *seen = Some(generation);
-        };
-        self.app
-            .add_systems(PreUpdate, system.in_set(TunableSystems::Bind));
+            apply(&mut **target, tunables.read(id));
+            seen = Some(generation);
+        });
+        // One system per bound resource type, not per binding: an idle binding system still cost
+        // the executor about 1 µs a frame (428 of them: docs/ledger/perf.md 2026-11-30).
+        if !self.app.world().contains_resource::<ResourceBinds<R>>() {
+            self.app.insert_resource(ResourceBinds::<R>(Vec::new()));
+            self.app
+                .add_systems(PreUpdate, run_resource_binds::<R>.in_set(TunableSystems::Bind));
+        }
+        self.app.world_mut().resource_mut::<ResourceBinds<R>>().0.push(bind);
         self
     }
 

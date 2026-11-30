@@ -31,15 +31,15 @@ fn the_tunables_reach_the_settings() {
     let mut app = app();
     app.update();
     let s = *app.world().resource::<SunVisibility>();
-    assert_eq!(s, SunVisibility { enabled: true, samples: 16, max_distance_m: 5000.0, history: 0.9 });
-    for (name, value) in [("sky.sun_vis.samples", "24"), ("sky.sun_vis.max_distance_m", "3000"), ("sky.sun_vis.history", "0.5"), ("sky.sun_vis.enabled", "false")] {
+    assert_eq!(s, SunVisibility { enabled: true, samples: 16, adaptive: true, max_distance_m: 5000.0, history: 0.9 });
+    for (name, value) in [("sky.sun_vis.samples", "24"), ("sky.sun_vis.adaptive_samples", "false"), ("sky.sun_vis.max_distance_m", "3000"), ("sky.sun_vis.history", "0.5"), ("sky.sun_vis.enabled", "false")] {
         app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
     }
     app.update();
-    assert_eq!(*app.world().resource::<SunVisibility>(), SunVisibility { enabled: false, samples: 24, max_distance_m: 3000.0, history: 0.5 });
+    assert_eq!(*app.world().resource::<SunVisibility>(), SunVisibility { enabled: false, samples: 24, adaptive: false, max_distance_m: 3000.0, history: 0.5 });
     let listed: Vec<&str> = TUNABLES.iter().map(|d| d.name()).collect();
     let store = app.world().resource::<sf_tunables_bevy::Tunables>();
-    for name in ["sky.sun_vis.enabled", "sky.sun_vis.samples", "sky.sun_vis.max_distance_m", "sky.sun_vis.history"] {
+    for name in ["sky.sun_vis.enabled", "sky.sun_vis.samples", "sky.sun_vis.adaptive_samples", "sky.sun_vis.max_distance_m", "sky.sun_vis.history"] {
         assert!(listed.contains(&name), "{name} in TUNABLES");
         assert!(store.0.id(name).is_some(), "{name} registered");
     }
@@ -51,7 +51,7 @@ fn the_tunables_reach_the_settings() {
 fn view_params_follow_the_settings() {
     let s = SunVisibility::default();
     let p = SunVisViewParams::new(&s, Some(20_000.0), Some(384.0));
-    assert_eq!(p, SunVisViewParams { samples: 16, max_distance: 5000.0, sky_end: 20_000.0, fog_start: 384.0, history: 0.9 });
+    assert_eq!(p, SunVisViewParams { samples: 16, adaptive: true, max_distance: 5000.0, sky_end: 20_000.0, fog_start: 384.0, history: 0.9 });
     let p = SunVisViewParams::new(&SunVisibility { samples: 0, history: 2.0, ..s }, Some(1000.0), None);
     assert_eq!((p.samples, p.sky_end, p.fog_start, p.history), (1, 5000.0, 0.0, 1.0));
     assert_eq!(SunVisViewParams::new(&SunVisibility { samples: 500, ..s }, None, None).samples, 64);

@@ -407,12 +407,12 @@ fn sun_visibility_passes_compile_and_keep_the_layout() {
     let fields = [
         "prev_clip_from_world", "camera", "max_distance", "forward", "samples", "sun_dir", "frame", "origin_shift", "history", "shadow_center",
         "cloud_shadow", "shadow_x", "history_valid", "shadow_y", "fog_start", "planet_center", "inner_radius", "far_map", "far_vis", "half_size",
-        "full_size", "far_fade", "sky_end", "fog",
+        "full_size", "far_fade", "sky_end", "adaptive", "fog",
     ];
     let rust_size = crate::sun_visibility::SunVisUniform::min_size().get();
     let mut failures = Vec::new();
     for (module, defs, needs) in [
-        ("sf_atmos_bevy::shaders::sun_vis_march", &[][..], &["fn march", "sun_visibility(", "sample_density_lut", "fog_depths"][..]),
+        ("sf_atmos_bevy::shaders::sun_vis_march", &[][..], &["fn march", "sun_visibility(", "sample_density_lut", "fog_depths", "sample_count(", "sv.adaptive"][..]),
         ("sf_atmos_bevy::shaders::sun_vis_march", &["MULTISAMPLED"][..], &["fn march", "texture_depth_multisampled_2d"][..]),
         ("sf_atmos_bevy::shaders::sun_vis_resolve", &[][..], &["fn resolve", "clip_history2"][..]),
     ] {

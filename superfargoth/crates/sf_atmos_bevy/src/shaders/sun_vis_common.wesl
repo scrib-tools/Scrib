@@ -44,6 +44,8 @@ struct SunVisPass {
     far_fade: f32,
     // Where a sky pixel's weights end (the fog's sky distance, at least `max_distance`), m.
     sky_end: f32,
+    // 1: a ray shorter than `max_distance` takes fewer samples (`sample_count`).
+    adaptive: u32,
     fog: Fog,
 };
 
@@ -68,6 +70,16 @@ const MAX_STORED_DISTANCE: f32 = 60000.0;
 // The march's distance `x` (0..1) of the way through its samples: `reach · x²`, denser near the camera.
 fn sample_distance(x: f32, reach: f32) -> f32 {
     return reach * x * x;
+}
+
+// Samples for a ray that stops at `reach` when a full `max_distance` ray takes `samples`: the full
+// ray's spacing, no tighter (`sf_atmos::sun_visibility::sample_count`).
+fn sample_count(samples: u32, reach: f32, max_distance: f32) -> u32 {
+    let n = max(samples, 1u);
+    if max_distance <= 0.0 || reach >= max_distance {
+        return n;
+    }
+    return clamp(u32(ceil(f32(n) * sqrt(max(reach, 0.0) / max_distance))), 1u, n);
 }
 
 // This frame's jitter of half-resolution pixel `px` in [0, 1): R2 over the pixel, R1 over the

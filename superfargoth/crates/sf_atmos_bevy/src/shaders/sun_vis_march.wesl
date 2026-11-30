@@ -1,7 +1,8 @@
 // Sun-visibility march (aerial-shadow.md "Architecture review", FG-12 A2; `sun_visibility.rs`): at
 // half the view's internal resolution, each pixel marches its view ray from the camera to
 // min(scene depth, `max_distance`) (sky: to `max_distance`), `samples` jittered samples placed at
-// `reach · x²` (denser near the camera), each reading the shared `sun_visibility(p)`
+// `reach · x²` (denser near the camera; with `adaptive`, a ray that ends early takes
+// `sample_count` of them: the full ray's spacing), each reading the shared `sun_visibility(p)`
 // (`sun_visibility.wesl`: cascades, far map, cloud shadow). One march, two weighted means:
 //
 // - V_atmo (R): weights = Bevy's medium scattering density (the combined density LUT, row 1) ×
@@ -19,7 +20,7 @@ import bevy_pbr::atmosphere::bindings::{atmosphere, view, lights};
 import bevy_pbr::atmosphere::functions::{uv_to_ndc, uv_to_ray_direction, sample_density_lut};
 import super::fog::fog_depths;
 import super::sun_visibility::{SunShadowMaps, csm_visibility, far_visibility, cloud_visibility, sun_visibility};
-import super::sun_vis_common::{SunVisPass, MIN_WEIGHT, MIN_EXTINCTION, MAX_STORED_DISTANCE, sample_distance, sun_vis_jitter};
+import super::sun_vis_common::{SunVisPass, MIN_WEIGHT, MIN_EXTINCTION, MAX_STORED_DISTANCE, sample_count, sample_distance, sun_vis_jitter};
 
 @if(MULTISAMPLED)
 @group(0) @binding(13) var depth_texture: texture_depth_multisampled_2d;
@@ -118,7 +119,11 @@ fn march(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 
     let li = sun_light_index();
     let maps = SunShadowMaps(sv.far_map, sv.far_vis, sv.camera, sv.far_fade, sv.shadow_center, sv.cloud_shadow, sv.shadow_x, sv.shadow_y);
-    let n = max(sv.samples, 1u);
+    // A ray that ends early keeps the full ray's spacing instead of its count (`sample_count`).
+    var n = max(sv.samples, 1u);
+    if sv.adaptive != 0u {
+        n = sample_count(sv.samples, reach, sv.max_distance);
+    }
     let nf = f32(n);
     let j = sun_vis_jitter(px, sv.frame);
     var ta = 1.0;

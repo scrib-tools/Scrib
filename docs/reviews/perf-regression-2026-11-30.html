@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frame-time regression audit, 2026-11-30</title>
+<style>
+  :root { color-scheme: light dark; --fg:#1c1c1c; --bg:#fbfaf7; --muted:#666; --line:#d8d4cc; --bad:#b3261e; --good:#1b6e3c; --card:#fff; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e8e6e1; --bg:#17181a; --muted:#9a9a9a; --line:#34363a; --bad:#ff8a80; --good:#7fd69b; --card:#1f2023; } }
+  body { font: 15px/1.5 system-ui, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); max-width: 980px; margin: 2rem auto; padding: 0 1.2rem; }
+  h1 { font-size: 1.6rem; margin-bottom: .2rem; } h2 { font-size: 1.2rem; margin-top: 2.2rem; border-bottom: 1px solid var(--line); padding-bottom: .3rem; }
+  .sub { color: var(--muted); margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0; background: var(--card); }
+  th, td { border: 1px solid var(--line); padding: .35rem .6rem; text-align: left; vertical-align: top; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bad { color: var(--bad); font-weight: 600; } .good { color: var(--good); font-weight: 600; }
+  code { font: 13px ui-monospace, Consolas, monospace; }
+  .box { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--bad); padding: .6rem 1rem; margin: 1rem 0; }
+  .box.ok { border-left-color: var(--good); }
+  small { color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>Frame-time regression audit</h1>
+<p class="sub">2026-11-30. Read-only audit plus two fixes. No new benchmark was run (the machine was busy with the shadow session): every
+number below comes from two saved runs of the same scenario, compared counter by counter.</p>
+
+<div class="box">
+<b>The Balmora walk went from 10.5 ms (95 fps) to 13.8 ms (73 fps).</b> The optimization pass is intact. The loss is new work:
++4.5 ms on the GPU and +3.2 ms on the main thread. About 2.0 ms of the GPU part is the DLSS fix, which renders 1.78x more pixels
+than every earlier number, including the session where you saw about 110 fps.
+</div>
+
+<h2>What was compared</h2>
+<p>Scenario <code>balmora_walk</code> (4 m/s at eye height, 254 m of streets), High preset, 2560x1440, DLSS Quality, profiling exe,
+RTX 4060 laptop.</p>
+<ul>
+<li><b>Nov 17:</b> <code>benchmarks/runs/pt_statics</code>, arm <code>scene</code> (static scene on, as shipped today), run 2, commit <code>c4d9ef50</code>.</li>
+<li><b>Nov 30:</b> <code>benchmarks/runs/texstream_ab</code>, arm <code>base</code>, one run, commit <code>80bd545a</code> (contains the DLSS fix BG-115).</li>
+</ul>
+<table>
+<tr><th></th><th class="n">Nov 17</th><th class="n">Nov 30</th><th class="n">Change</th><th>Note</th></tr>
+<tr><td>Frame, median</td><td class="n">10.5 ms</td><td class="n">13.8 ms</td><td class="n bad">+3.3</td><td>p99 16.2 to 22.2 ms</td></tr>
+<tr><td>GPU (timed passes)</td><td class="n">8.0</td><td class="n">12.5</td><td class="n bad">+4.5</td><td>GPU load 80 % to 94 %: the GPU now sets the frame</td></tr>
+<tr><td>Main thread</td><td class="n">8.7</td><td class="n">11.9</td><td class="n bad">+3.2</td><td>Would cap the frame at about 12 ms even with a free GPU</td></tr>
+<tr><td>Render thread</td><td class="n">8.8</td><td class="n">9.9</td><td class="n">+1.1</td><td>0.8 of it is waiting for the GPU (<code>render/acquire</code>), 0.3 is real</td></tr>
+</table>
+
+<div class="box ok">
+<b>The optimization pass still works.</b> Static scene: 21.5 k slots in 4 batches over 115 cells, same as Nov 17. Bind-group walker:
+skips still counted. Skin skip: joints written per frame 5997 to 794. Selection gates: terrain and far-field selection
+0.48 to 0.05 ms. Nothing there regressed.
+</div>
+
+<h2>GPU: +4.5 ms</h2>
+<table>
+<tr><th>Pass</th><th class="n">Nov 17</th><th class="n">Nov 30</th><th class="n">Change</th><th>Cause</th></tr>
+<tr><td>Main opaque</td><td class="n">1.63</td><td class="n">2.94</td><td class="n bad">+1.31</td><td rowspan="2">DLSS fix BG-115: Quality rendered 1280x720 before (NGX's minimum size) and renders 1707x960 now. Every pass that scales with pixels grew: about <b>+2.0 ms</b> in total (opaque, prepass, SSAO, water velocity, clouds, sky).</td></tr>
+<tr><td>Other pixel-bound passes</td><td class="n">1.5</td><td class="n">2.2</td><td class="n bad">+0.7</td></tr>
+<tr><td>Sun visibility in the haze (FG-12)</td><td class="n">none</td><td class="n">1.22</td><td class="n bad">+1.22</td><td>New on Nov 22. Its ledger line says "cost not measured". 16 samples on every half-res pixel.</td></tr>
+<tr><td>Water caustics (U5)</td><td class="n">none</td><td class="n">0.68</td><td class="n bad">+0.68</td><td>New on Nov 28. Four planes redrawn every frame while any water is in the frustum, whether or not a caustic can be seen.</td></tr>
+<tr><td>Lamp shadow atlas, at noon</td><td class="n">none</td><td class="n">0.17</td><td class="n bad">+0.17</td><td>7 shadowed lamps on a daytime walk, plus about 0.4 ms of render-thread encoding. Shadow session's code.</td></tr>
+<tr><td>Fog froxels</td><td class="n">0.15</td><td class="n">0.31</td><td class="n bad">+0.16</td><td>Same grid, twice the cost since the shared sun-visibility rule. Not investigated.</td></tr>
+<tr><td>DLSS itself</td><td class="n">2.04</td><td class="n">2.09</td><td class="n">+0.05</td><td>Fixed cost of the upscale at 1440p output.</td></tr>
+</table>
+<p><small>Sun cascade drawing has no GPU timer, so the true GPU frame is a little higher than the timed sum.</small></p>
+
+<h2>Main thread: +3.2 ms</h2>
+<table>
+<tr><th>Schedule</th><th class="n">Nov 17</th><th class="n">Nov 30</th><th class="n">Change</th><th>What the code reading found (not measured per system)</th></tr>
+<tr><td>Fixed tick (60 Hz)</td><td class="n">0.21</td><td class="n">1.67</td><td class="n bad">+1.45</td><td>One tick now costs about 2 ms against 0.34 ms. Systems in FixedUpdate went from 32 to 98 registrations (about 125 new systems). Suspects, in order: MWScript interpreting every global and nearby local script each tick with per-tick clones (<code>mw_rpg_bevy/src/dialogue/global_scripts.rs:504</code>); the executor cost of about 125 tiny chained systems; AI light and sight raycasts every tick, in daylight too (<code>sf_ai_bevy/src/light.rs:84</code>); the fire step walking every flammable object with nothing burning (<code>sf_interaction_bevy/src/fire.rs:321</code>); tier-0 AI full passes (<code>mw_walkers_bevy/src/logical.rs:645</code>).</td></tr>
+<tr><td>PostUpdate</td><td class="n">5.14</td><td class="n">6.52</td><td class="n bad">+1.37</td><td>Partly explained: groundcover <code>drive</code> redoes its whole reconcile every frame (<code>sf_groundcover_bevy/src/lib.rs:315</code>); lamp shadows v2 admission not costed. The rest is unexplained without a trace.</td></tr>
+<tr><td>PreUpdate</td><td class="n">0.36</td><td class="n">0.81</td><td class="n bad">+0.46</td><td>Explained: one system per tunable binding, and bindings grew from 28 to about 430. <b>Fixed below.</b></td></tr>
+<tr><td>Update, First, Last</td><td class="n">2.85</td><td class="n">2.75</td><td class="n">-0.10</td><td>Flat.</td></tr>
+</table>
+
+<h2>Fixes written in this session (uncommitted)</h2>
+<table>
+<tr><th>Fix</th><th>What it does</th><th>Expected</th><th>State</th></tr>
+<tr><td>Sun visibility: sample count follows the ray length<br><code>sky.sun_vis.adaptive_samples</code> (on, live)</td><td>A ray that hits a wall 20 m away took the same 16 samples as a 5 km sky ray. It now takes <code>ceil(16 x sqrt(reach / 5 km))</code>: exactly the sky ray's spacing, never coarser (proved by a test). Off = the old behaviour, so the comparison is one key in one scene.</td><td>About half of the pass in a town (my estimate: 0.5 to 0.6 ms). Less on open views.</td><td>Tests pass (sf_atmos 111, sf_atmos_bevy 43), clippy clean on both crates and their 6 dependents. Gain not measured. Look not checked.</td></tr>
+<tr><td>Tunables: one bind system per resource type<br><code>sf_tunables_bevy/src/lib.rs</code></td><td>About 430 near-empty systems ran every frame, one per binding. They are now one system per bound resource, same behaviour.</td><td>Most of the +0.46 ms of PreUpdate (estimate).</td><td>Tests pass (sf_tunables_bevy 19, sf_atmos_bevy 43, sf_water_bevy 69, mw_environment_bevy 70), clippy clean on those four crates. Gain not measured.</td></tr>
+</table>
+
+<h2>Next, ranked by expected gain</h2>
+<table>
+<tr><th>#</th><th>Item</th><th class="n">Expected</th><th>Needs</th></tr>
+<tr><td>1</td><td><b>DLSS mode of the High preset.</b> Performance at 1440p is 1280x720, the size every number before today was measured at.</td><td class="n">2.0 ms GPU</td><td>Your decision (below).</td></tr>
+<tr><td>2</td><td><b>Fixed tick.</b> One traced walk names the systems; then time-slice MWScript, gate the daylight light rays, give the fire step an empty-set early-out, and run FixedUpdate single-threaded if the trace shows executor overhead.</td><td class="n">up to 1.4 ms main</td><td>One traced run (about 2 min) on a quiet machine, then code.</td></tr>
+<tr><td>3</td><td><b>Caustics.</b> Draw 2 of the 4 planes per frame (the water FFT already alternates its cascades the same way), and land each grid point once instead of 18 times per cell.</td><td class="n">0.3 to 0.5 ms GPU</td><td>Water lane; look check WA-19 is still open.</td></tr>
+<tr><td>4</td><td><b>PostUpdate.</b> Groundcover reconcile only on a ring change; trace the unexplained rest.</td><td class="n">0.5 to 1.4 ms main</td><td>The same traced run.</td></tr>
+<tr><td>5</td><td><b>Water velocity pass</b> draws the whole water grid with no depth test: 908 k fragments on a street view. Bind the scene depth read-only.</td><td class="n">about 0.2 ms GPU</td><td>Code + a DLSS ghosting look at water.</td></tr>
+<tr><td>6</td><td><b>Lamp shadows at noon</b>: 7 lamps pass the day gate on the walk.</td><td class="n">0.2 GPU + 0.4 render</td><td>Shadow session (its files).</td></tr>
+<tr><td>7</td><td><b>Water reflection (SSPR)</b> computes 2560x1440 texels while the view renders 1707x960: the size is read in the main world, where the DLSS size does not exist.</td><td class="n">about 0.1 ms GPU</td><td>Small code change.</td></tr>
+</table>
+<p>With items 1 to 4 the walk should return to about 10 ms. Reaching the 8.3 ms target needs more than undoing the regression:
+PostUpdate was already 5.1 ms on Nov 17 and is the largest single block of the frame.</p>
+
+<h2>One decision for you</h2>
+<div class="box">
+<b>High preset: DLSS Quality or Performance?</b><br>
+Until today "Quality" really rendered 1280x720, which is what Performance renders at 1440p. That is the picture you judged and the
+speed you measured. The fix made Quality honest (1707x960): sharper, and about 2 ms slower on this laptop. The vendored DLSS
+library's own automatic rule picks Performance at exactly 2560x1440 (<code>vendor/dlss_wgpu/src/types.rs:29-40</code>).
+Keep the sharper picture, or go back to the faster one you had?
+</div>
+
+<h2>Method and limits</h2>
+<ul>
+<li>One run per date; runs of this suite agree within about 0.2 ms, the deltas here are 5 to 20 times that.</li>
+<li>The main-thread system ranking comes from reading code, not from timers: no counter exists for scripts, fire or the AI light rays. The traced run settles it.</li>
+<li>Expected gains are estimates until a bench runs. Nothing was benchmarked and no scene was launched in this session.</li>
+</ul>
+</body>
+</html>
