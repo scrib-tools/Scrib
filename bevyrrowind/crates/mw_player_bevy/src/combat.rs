@@ -148,6 +148,8 @@ pub struct CombatTuning {
     pub hit_feel: bool,
     pub windows: mw_combat::windows::WindowParams,
     pub accent: mw_combat::accent::AccentParams,
+    /// Morrowind poise (C3a-mw): pool formula and the framework's poise numbers.
+    pub poise: mw_combat::poise::PoiseParams,
 }
 
 impl Default for CombatTuning {
@@ -157,6 +159,7 @@ impl Default for CombatTuning {
             hit_feel: sf_combat_bevy::HitFeelSettings::default().enabled,
             windows: mw_combat::windows::WindowParams::default(),
             accent: mw_combat::accent::AccentParams::default(),
+            poise: mw_combat::poise::PoiseParams::default(),
         }
     }
 }
@@ -175,12 +178,13 @@ impl CombatTuning {
     pub fn read_tunables(&mut self, read: impl Fn(&mw_combat::sf_tunables::Def<f32>) -> f32) {
         self.windows = mw_combat::windows::WindowParams::from_values(&read);
         self.accent = mw_combat::accent::AccentParams::from_values(&read);
+        self.poise = mw_combat::poise::PoiseParams::from_values(&read);
     }
 }
 
-/// The tunables [`CombatTuning`] reads: the cook's windows, rates and step-in, then the accents.
+/// The tunables [`CombatTuning`] reads: the cook's windows, rates and step-in, the accents, then poise.
 pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::Def<f32>> {
-    mw_combat::windows::TUNABLES.into_iter().chain(mw_combat::accent::TUNABLES)
+    mw_combat::windows::TUNABLES.into_iter().chain(mw_combat::accent::TUNABLES).chain(mw_combat::poise::TUNABLES)
 }
 
 /// Whether the player's camera is in first person (the feel gate's overlay; [`face_view`] keeps it).
@@ -221,14 +225,20 @@ pub fn retune_sheet(
     player.sheet = Some(sheet);
 }
 
-/// Copies [`CombatTuning`]'s hit feel switch into `HitFeelSettings` and its accent params into the avatar
-/// slots (the accents read them each tick).
+/// Copies [`CombatTuning`]'s hit feel switch into `HitFeelSettings`, its accent params into the avatar
+/// slots (the accents read them each tick) and its poise numbers into the movesets (`crate::poise`).
 #[allow(clippy::needless_pass_by_value)]
 pub fn follow_tuning(
     tuning: Res<CombatTuning>,
     mut feel: ResMut<sf_combat_bevy::HitFeelSettings>,
     avatar_slots: Option<ResMut<crate::avatar::AvatarSlots>>,
+    data: Option<ResMut<CombatData>>,
 ) {
+    if let Some(mut data) = data
+        && data.movesets.poise != tuning.poise.tuning()
+    {
+        data.movesets.poise = tuning.poise.tuning();
+    }
     if feel.enabled != tuning.hit_feel {
         feel.enabled = tuning.hit_feel;
         info!("combat: hit feel {}", if tuning.hit_feel { "on" } else { "off" });

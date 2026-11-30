@@ -196,3 +196,37 @@ fn a_sparring_hit_lowers_the_players_sheet_health_by_the_rules_amount() {
     assert_eq!(combat_changes(&app, PLAYER, HEALTH), [(PLAYER_POOLS[0], after)]);
     assert_eq!(app.world().get::<Combatant>(player).unwrap().fighter.vitals.health.cur, after, "combat reads it back");
 }
+
+/// C3a-mw: a combatant with an outfit and a sheet gets its Morrowind poise pool and behaviour, and the
+/// movesets take the Morrowind poise numbers. The test table has no Strength/Endurance: a heavy cuirass
+/// gives base 40 + 0.3 x 60 = 58, full; bare, the maximum drops to 40 and the current value with it.
+#[test]
+fn an_outfitted_combatant_gets_its_morrowind_poise_pool() {
+    use mw_combat::feel::HEAVY_ARMOR;
+    use mw_combat::poise::{ArmourPart, PoiseParams};
+    use sf_combat::Pool;
+    let (mut app, player, _) = armed_with_stats();
+    let fighter = |app: &App| app.world().get::<Combatant>(player).unwrap().fighter.clone();
+    assert_eq!(fighter(&app).vitals.poise, None, "no outfit, no pool");
+    let params = PoiseParams::default();
+    assert_eq!(app.world().resource::<sf_combat_bevy::CombatData>().movesets.poise, params.tuning());
+    app.world_mut().entity_mut(player).insert(poise::PoiseOutfit(vec![(ArmourPart::Cuirass, HEAVY_ARMOR)]));
+    frames(&mut app, 3);
+    let f = fighter(&app);
+    let pool = f.vitals.poise.expect("a pool");
+    assert!((pool.max - 58.0).abs() < 1e-4 && pool.cur == pool.max, "{pool:?}");
+    assert_eq!(f.poise, params.spec());
+    app.world_mut().entity_mut(player).insert(poise::PoiseOutfit(Vec::new()));
+    frames(&mut app, 3);
+    assert_eq!(fighter(&app).vitals.poise, Some(Pool { cur: 40.0, max: 40.0 }));
+}
+
+/// The pool keeps its current value under a new maximum, full the first time.
+#[test]
+fn poise_pool_keeps_current_up_to_the_new_max() {
+    use crate::vitals::poise_pool;
+    use sf_combat::Pool;
+    assert_eq!(poise_pool(None, 58.0), Pool { cur: 58.0, max: 58.0 });
+    assert_eq!(poise_pool(Some(Pool { cur: 30.0, max: 58.0 }), 70.0), Pool { cur: 30.0, max: 70.0 });
+    assert_eq!(poise_pool(Some(Pool { cur: 50.0, max: 58.0 }), 40.0), Pool { cur: 40.0, max: 40.0 });
+}

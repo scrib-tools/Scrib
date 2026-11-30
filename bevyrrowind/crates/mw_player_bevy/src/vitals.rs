@@ -10,6 +10,9 @@
 //!   1:1 (a current below the pool's `depleted_below` is 0, dead to combat as to the sheet),
 //!   stamina = fatigue x [`mw_combat::STAMINA_PER_FATIGUE`] (a negative fatigue shows as 0). What
 //!   was written is kept.
+//! - **Poise** (C3a-mw, `crate::poise`): a combatant with a `PoiseOutfit` gets its Morrowind pool from the
+//!   outfit and the sheet's Strength/Endurance (modified values), [`poise_pool`] keeping its current value;
+//!   the pool stays combat's own (nothing goes back to the sheet).
 //! - **Differences back** ([`return_differences`], `StatSystems::Combat`, after the combat step):
 //!   each pool's change since the refresh, exactly what combat applied with its clamping, goes to
 //!   the sheet as `PoolAdjust` (fatigue / `STAMINA_PER_FATIGUE`), cause `Combat`, synchronously.
@@ -84,6 +87,12 @@ pub fn vitals_of(s: &SheetRead<'_>, (health, fatigue): (StatIdx, StatIdx), poise
     Vitals { health: Pool { cur, max }, stamina: Pool { cur: stamina, max: stamina_max }, poise }
 }
 
+/// A poise pool with a new maximum: full the first time, else the current value up to it (C3a-mw).
+#[must_use]
+pub fn poise_pool(old: Option<Pool>, max: f32) -> Pool {
+    old.map_or(Pool::full(max), |p| Pool { cur: p.cur.min(max), max })
+}
+
 /// Links each new combatant to its sheet (module docs, "Link").
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn link_sheets(
@@ -109,14 +118,17 @@ fn link_sheets(
 fn refresh_vitals(
     table: Option<Res<StatTableRes>>,
     index: Option<Res<StatIndex>>,
-    mut fighters: Query<(&mut Combatant, &mut CombatSheet)>,
+    tuning: Option<Res<crate::combat::CombatTuning>>,
+    mut fighters: Query<(&mut Combatant, &mut CombatSheet, Option<&crate::poise::PoiseOutfit>)>,
     mut sheets: Query<&mut Stats>,
     mut linked: Local<Vec<StatOwner>>,
 ) {
+    let params = tuning.map_or_else(mw_combat::poise::PoiseParams::default, |t| t.poise);
+    let attrs = (table.as_ref().and_then(|t| t.0.find("strength")), table.as_ref().and_then(|t| t.0.find("endurance")));
     let (Some(table), Some(index)) = (table, index) else { return };
     let Some(pools) = roles(&table.0) else { return };
     linked.clear();
-    for (mut combatant, mut link) in &mut fighters {
+    for (mut combatant, mut link, outfit) in &mut fighters {
         let Some(mut stats) = index.get(link.owner).and_then(|e| sheets.get_mut(e).ok()) else {
             link.written = None;
             continue;
@@ -125,7 +137,14 @@ fn refresh_vitals(
         if !stats.inputs.combatant {
             stats.inputs.combatant = true;
         }
-        let vitals = vitals_of(&stats.view(&table.0), pools, combatant.fighter.vitals.poise);
+        let view = stats.view(&table.0);
+        let mut poise = combatant.fighter.vitals.poise;
+        if let Some(outfit) = outfit {
+            let attr = |i: Option<StatIdx>| i.map_or(0.0, |i| view.modified(i));
+            poise = Some(poise_pool(poise, params.pool_max(&outfit.0, attr(attrs.0), attr(attrs.1))));
+            combatant.fighter.poise = params.spec();
+        }
+        let vitals = vitals_of(&view, pools, poise);
         combatant.fighter.vitals = vitals;
         link.written = Some(vitals);
     }

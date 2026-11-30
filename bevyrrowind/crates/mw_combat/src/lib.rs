@@ -10,6 +10,7 @@
 
 pub mod accent;
 pub mod feel;
+pub mod poise;
 pub mod windows;
 
 /// The tunables crate, for readers of [`windows::TUNABLES`] and [`accent::TUNABLES`] (their `Def` type).
@@ -104,7 +105,7 @@ pub fn fighter(id: CharacterId, sheet: &CompiledSheet, health: f32, fatigue: f32
         defense: Defense { absorb: 0.0, guard_absorb: GUARD_ABSORB, guard_stability: GUARD_STABILITY },
         hostile,
         min_tier: Tier::Small,
-        poise: sf_combat::PoiseSpec::default(),
+        poise: poise::PoiseParams::default().spec(),
     }
 }
 

@@ -189,5 +189,10 @@ mod tests {
         let rules = mw_actors::equip::EquipRules::from_db(&db);
         let materials = mw_player_bevy::hit_feel::npc_materials(&db, &rules, &RecordId::new(DUMMY_RECORD));
         assert_eq!(materials.len(), mw_player_bevy::hit_feel::ARMOUR_SLOTS.len(), "{DUMMY_RECORD} dresses a material per slot");
+        // C3a-mw: the dummy's worn outfit gives its poise pool (its sheet's attributes add on top in play).
+        let outfit = mw_player_bevy::poise::npc_outfit(&db, &rules, &RecordId::new(DUMMY_RECORD));
+        let pool = mw_player_bevy::poise::params::PoiseParams::default().pool_max(&outfit, 0.0, 0.0);
+        eprintln!("{DUMMY_RECORD}: outfit {outfit:?}, poise pool before attributes {pool}");
+        assert!(pool >= mw_player_bevy::poise::params::BASE.default_value(), "{pool}");
     }
 }

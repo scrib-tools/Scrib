@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (loop-combat, C3a-mw): the player and the sparring dummies now have poise from their armour and Strength/Endurance (a bare body breaks on the third light sword hit, full heavy armour on about the sixth); until then hits only make them flinch.
 - 2026-12-01 (loop-combat, C3a): fighters can now have poise: light hits only make them flinch until their poise runs out, then the hit staggers one step harder (or knocks down), and attacks can carry hyper-armour; nobody has a poise pool yet, so the game plays as before.
 - 2026-12-01 (loop-combat, C12): a hit can now deal several damage types at once (a sheet row splits its damage, e.g. 75 % physical and 25 % fire) and report status buildup; the default rules apply armour the same to every type, so today's numbers are unchanged.
 - 2026-12-01 (loop-combat, C4): the sword now swings with Morrowind's own animations only: light attacks chain a slash, a thrust and an overhead chop, heavy attacks an overhead chop then a slash, each with its own Morrowind recovery; the timing of every swing (when it can hit, turn and be cancelled) comes from the animation's own markers, so a mod's animations retime it too. A short step toward the target comes next (C4w); needs a re-bake (`bevyrrowind bake`) before playing.

@@ -75,12 +75,18 @@ impl HitFeelRecords {
 /// The hit materials of an `NPC_` record's worn outfit, one per armour slot ([`armour_materials`]); empty
 /// without the record (a body without one is flesh all over).
 pub fn npc_materials(db: &RecordDb, rules: &EquipRules, id: &RecordId) -> Vec<TagId> {
-    let Some(npc) = db.get::<tes3::esp::Npc>(id) else { return Vec::new() };
+    with_npc_worn(db, rules, id, |worn| armour_materials(rules, worn)).unwrap_or_default()
+}
+
+/// `f` over the outfit an `NPC_` record wears (`auto_equip` of its inventory, levelled lists by record,
+/// as the footsteps read it); `None` without the record. Shared with the poise pool ([`crate::poise`]).
+pub fn with_npc_worn<T>(db: &RecordDb, rules: &EquipRules, id: &RecordId, f: impl FnOnce(&[(EquipSlot, Item<'_>)]) -> T) -> Option<T> {
+    let npc = db.get::<tes3::esp::Npc>(id)?;
     let beast = db.get::<tes3::esp::Race>(&RecordId::new(&npc.race)).is_some_and(|r| r.data.flags.contains(tes3::esp::RaceFlags::BEAST_RACE));
     let inventory = npc.inventory.iter().map(|(count, item)| (*count, item.as_str()));
     let items = inventory_items(db, id, inventory, LevelledSeed::BY_RECORD);
     let worn = auto_equip(db, rules, items.iter().map(RecordId::as_str), &npc_skills(db, npc), beast);
-    armour_materials(rules, &worn)
+    Some(f(&worn))
 }
 
 pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
