@@ -35,7 +35,7 @@ use std::marker::PhantomData;
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
 use sf_action::{ClassSet, Refused, SlotKey, TagId};
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionGate, ActionLoad, ActionSystems, ActionTick};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionGate, ActionLoad, ActionSystems, ActionTick, PlayerControls};
 use sf_anim::{Clip, Skeleton};
 use sf_combat::{
     Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, DamageType, Dealt, FightState, Fighter, GuardResult, Movesets, Side, SocketTracks, StatusId,
@@ -114,6 +114,8 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
 pub struct CombatData {
     pub movesets: Movesets,
     pub sockets: SocketTracks,
+    /// The active difficulty row (C28; set by the settings bridge, C28c). `None`: no damage scaling.
+    pub difficulty: Option<sf_combat::difficulty::DifficultyRow>,
     /// The last step's events (tests, overlays); cleared each tick.
     pub events: Vec<CombatEvent>,
 }
@@ -234,7 +236,7 @@ fn step<R: CombatRules + Resource>(
     tick: Res<ActionTick>,
     mut data: ResMut<CombatData>,
     rules: Res<R>,
-    mut fighters: Query<(Entity, &mut Combatant, &mut ActionCharacter, &ActionBody)>,
+    mut fighters: Query<(Entity, &mut Combatant, &mut ActionCharacter, &ActionBody, Has<PlayerControls>)>,
     mut hits: MessageWriter<HitLanded>,
     mut deaths: MessageWriter<CombatantDied>,
     mut uses: MessageWriter<ItemUse>,
@@ -243,21 +245,21 @@ fn step<R: CombatRules + Resource>(
     let data = &mut *data;
     let mut rows: Vec<_> = fighters.iter_mut().collect();
     // Deterministic order (co-op, replays): by character id, not by archetype iteration.
-    rows.sort_by_key(|(_, _, c, _)| c.id);
-    let Some(anchor) = rows.first().map(|(_, _, _, b)| b.loco.position) else { return };
+    rows.sort_by_key(|(_, _, c, _, _)| c.id);
+    let Some(anchor) = rows.first().map(|(_, _, _, b, _)| b.loco.position) else { return };
     let entities: Vec<Entity> = rows.iter().map(|(e, ..)| *e).collect();
     let mut units: Vec<Unit<'_>> = rows
         .iter_mut()
-        .map(|(_, combatant, character, body)| {
+        .map(|(_, combatant, character, body, player)| {
             let (pos, yaw) = (body.loco.position, body.loco.motion.yaw);
             let (prev_pos, prev_yaw) = combatant.last.unwrap_or((pos, yaw));
             let body = Body { pos: anchor.delta_f32(pos), yaw, prev_pos: anchor.delta_f32(prev_pos), prev_yaw };
             combatant.last = Some((pos, yaw));
             let (combatant, character) = (&mut **combatant, &mut **character);
-            Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body }
+            Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, player: *player }
         })
         .collect();
-    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets };
+    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref() };
     let mut out = CombatOutput::default();
     sf_combat::step(&ctx, &mut units, &*rules, &mut out);
     let ids: HashMap<_, _> = units.iter().zip(&entities).map(|(u, &e)| (u.fighter.id, e)).collect();

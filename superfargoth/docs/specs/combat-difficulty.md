@@ -151,3 +151,11 @@ assist is ours (Stellar Blade's 0.5 s press-to-skill note in the research is abo
   a missing default row, non-finite or negative scales, `startup_rate` outside `(0, 1]`; errors as text), shipped
   `sf_combat/data/difficulty.ron`, `Assists`, `AssistTuning` (`combat.assist.*`), and the seven functions. A lowered cap shows
   in the pool's `cap` only: holders are kept (`tokens::step` already reads caps per tick). Tests: `difficulty_tests.rs`.
+
+## As built (C28b, 2026-12-01)
+
+- `CombatCtx.difficulty: Option<&DifficultyRow>` and `Unit.player`; `step::scale_by_difficulty` multiplies the outcome's
+  `defender.health` and its damage packet (so the hit event reports what was dealt) right after `resolve_contact`. Bevy:
+  `CombatData.difficulty` (`None` until the C28c bridge sets it), player = `Has<PlayerControls>` (local players; a remote
+  player gets the same marker when co-op lands). The early buffer is its own slice, C28b2. Test: `tests/combat.rs`
+  `difficulty_scales_damage_between_players_and_npcs_only`.

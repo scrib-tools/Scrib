@@ -147,6 +147,8 @@ struct Actor {
     hand_back: bool,
     /// The body's load class (`Sense::load`; C27).
     load: LoadClass,
+    /// A player character (C28 damage scales).
+    player: bool,
 }
 
 struct World {
@@ -158,6 +160,8 @@ struct World {
     combat: Box<dyn CombatRules>,
     actors: Vec<Actor>,
     tick: Tick,
+    /// The active difficulty row (C28).
+    difficulty: Option<sf_combat::difficulty::DifficultyRow>,
     /// Every combat event with its tick.
     log: Vec<(Tick, CombatEvent)>,
 }
@@ -176,7 +180,7 @@ impl World {
         let rules = rule_set(&sheet);
         let mut movesets = Movesets::default();
         movesets.insert(sheet.clone());
-        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), log: Vec::new() }
+        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), difficulty: None, log: Vec::new() }
     }
 
     fn standard() -> Self {
@@ -213,6 +217,7 @@ impl World {
             events: Vec::new(),
             hand_back: false,
             load: LoadClass::Light,
+            player: false,
         });
         i
     }
@@ -280,11 +285,11 @@ impl World {
                 a.body.yaw = c.yaw;
             }
         }
-        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets };
+        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets, difficulty: self.difficulty.as_ref() };
         let mut units: Vec<Unit<'_>> = self
             .actors
             .iter_mut()
-            .map(|a| Unit { fighter: &mut a.fighter, fight: &mut a.fight, action: &mut a.state, output: &a.out, body: a.body })
+            .map(|a| Unit { fighter: &mut a.fighter, fight: &mut a.fight, action: &mut a.state, output: &a.out, body: a.body, player: a.player })
             .collect();
         let mut out = CombatOutput::default();
         sf_combat::step(&ctx, &mut units, &*self.combat, &mut out);
@@ -639,6 +644,28 @@ fn refusals_name_the_moveset_and_prev() {
     assert_eq!(w.actors[0].state.mov, loco());
     let r = &w.actors[0].out.refusals;
     assert!(r.iter().any(|r| r.rule == w.key("light1") && r.reason == Refused::Moveset), "{r:?}");
+}
+
+#[test]
+fn difficulty_scales_damage_between_players_and_npcs_only() {
+    // C28b: the story row's 0.5 to / 1.5 by the player, after the rules; a light1 deals 10.
+    let story = sf_combat::difficulty::DifficultyTable::builtin().row("story").clone();
+    for (row, attacker_player, defender_player, health) in [
+        (None, false, true, 90.0),
+        (Some(story.clone()), false, true, 95.0),
+        (Some(story.clone()), true, false, 85.0),
+        (Some(story.clone()), true, true, 90.0),
+        (Some(story), false, false, 90.0),
+    ] {
+        let mut w = World::duel(1.0);
+        w.difficulty = row;
+        w.actors[0].player = attacker_player;
+        w.actors[1].player = defender_player;
+        w.press(ActionClass::Light);
+        w.until_loco(0, 200);
+        assert_eq!(w.landings().len(), 1);
+        assert_eq!(w.actors[1].fighter.vitals.health.cur, health, "attacker player {attacker_player}, defender player {defender_player}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

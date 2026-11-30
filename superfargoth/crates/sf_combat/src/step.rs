@@ -11,6 +11,7 @@ use sf_action::{ActionOutput, ActionState, CharacterId, ClassSet, ClockTime, For
 use sf_anim::SocketTrack;
 use smallvec::SmallVec;
 
+use crate::difficulty::{DifficultyRow, damage_scale};
 use crate::fighter::{FightState, Fighter, SwingState};
 use crate::hitstop::{HitStop, ticks};
 use crate::packet::{DamageType, Dealt, StatusId};
@@ -91,6 +92,9 @@ pub struct CombatCtx<'a> {
     pub tick: Tick,
     pub movesets: &'a Movesets,
     pub sockets: &'a dyn SocketSource,
+    /// The active difficulty row (C28): its damage scales apply to landed hits between a player
+    /// character and a non-player. `None`: no scaling.
+    pub difficulty: Option<&'a DifficultyRow>,
 }
 
 /// A body's pose after this tick's mover step and before it, in one local frame the shell picks
@@ -123,6 +127,8 @@ pub struct Unit<'a> {
     /// This tick's `sf_action::step` output.
     pub output: &'a ActionOutput,
     pub body: Body,
+    /// A player character (the difficulty's damage scales, C28).
+    pub player: bool,
 }
 
 /// Whether a landed hit met a guard (C2b).
@@ -379,6 +385,17 @@ fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>]) -> Vec<Pending> {
     pending
 }
 
+/// The difficulty's damage scale (C28) on a contact's health damage and its packet: after the
+/// rules, so every rules set (classic included) gets it; between a player and a non-player only.
+fn scale_by_difficulty(outcome: &mut crate::rules::Outcome, row: Option<&DifficultyRow>, attacker_player: bool, defender_player: bool) {
+    let Some(row) = row else { return };
+    let scale = damage_scale(row, attacker_player, defender_player);
+    outcome.defender.health *= scale;
+    for (_, v) in &mut outcome.damage {
+        *v *= scale;
+    }
+}
+
 /// Items 6-8 for one contact: dead -> skip; open i-frames -> no landing, pair unspent; a raised
 /// guard with the attacker in its arc -> `guarded` (C2b: the guard move's `raise` time before this
 /// tick, the arc around the defender's facing toward the attacker's position); then the rules,
@@ -430,7 +447,8 @@ fn resolve<R: CombatRules + ?Sized>(
         side,
         defender_state: DefenderState { guarded, in_reaction, poise_broken, ..DefenderState::default() },
     };
-    let outcome = rules.resolve_contact(&contact, a.fighter, d.fighter);
+    let mut outcome = rules.resolve_contact(&contact, a.fighter, d.fighter);
+    scale_by_difficulty(&mut outcome, ctx.difficulty, a.player, d.player);
     if let Some(sw) = units[p.attacker].fight.swing.as_mut() {
         sw.landed.push((p.hit, did));
     }
