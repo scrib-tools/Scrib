@@ -443,7 +443,8 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Questions: (1) A: are the lamp shadows of walls, railings and crates there from the start? (2) A: do walkers' shadows
   (from lamps and their own torches) move smoothly, with no steps or flicker? (3) A: walking and turning, does nothing
   pop in late or go missing? (4) Is A at least as complete as B?
-- Status: awaiting owner.
+- Status: PASS 2026-11-30 (owner): 1 yes, 2 yes, 3 nothing pops in or goes missing, 4 "A is more complete. B still has
+  the 'some lights don't cast shadows' issue".
 
 ### SH-50: Rebuilt lamp shadows in a tavern (local-shadows v2 before default, built 2026-11-30)
 - Built: as SH-49, in the Eight Plates (Balmora): candles and lamps over tables, patrons walking between them.
@@ -452,7 +453,7 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Questions: (1) A: are the shadows of tables, chairs and things on them there from the start? (2) A: do the walking
   patrons' shadows move smoothly with them? (3) A: does nothing pop in, flicker or go missing as you move? (4) Is A at
   least as complete as B?
-- Status: awaiting owner.
+- Status: PASS 2026-11-30 (owner): 1 yes, 2 yes, 3 nothing pops in, flickers or goes missing, 4 "A is more complete".
 
 ### SH-51: Rebuilt lamp shadows in a cave (local-shadows v2 before default, built 2026-11-30)
 - Built: as SH-49, in Addamasartus: rock walls and a wooden lantern post lit only by torches and lanterns.
@@ -460,7 +461,7 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Reachable: `mw_exterior_bevy` `v2_real_world_scenes_have_lamps_npcs_and_statics_near_their_cameras` (ignored, install): 6 lamps within 20 m, 6 NPCs, 87 statics.
 - Questions: (1) A: are the post's and the rocks' shadows there from the start? (2) A: is the rock free of speckles or
   stripes? (3) A: moving down the tunnel, does nothing pop in, flicker or go missing? (4) Is A at least as complete as B?
-- Status: awaiting owner.
+- Status: PASS 2026-11-30 (owner): "all good and as usual, more complete in A".
 
 ### SH-48: BG-79 re-check, close lamp shadows and the street lantern (built 2026-11-30, off by default)
 - Built: no code change; the contact corner re-laid so each question has one cause (bottle's top 14 cm from the flame,
