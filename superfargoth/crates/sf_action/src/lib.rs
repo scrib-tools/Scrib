@@ -54,6 +54,8 @@ mod tests_seat;
 mod tests_approach;
 #[cfg(test)]
 mod tests_warp;
+#[cfg(test)]
+mod tests_step;
 
 pub use alias::{Aliased, SlotAliases};
 pub use approach::ApproachState;

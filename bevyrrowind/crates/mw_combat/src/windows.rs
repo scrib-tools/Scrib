@@ -117,8 +117,38 @@ pub const RATE_RECOVER: Def<f32> = def!(float "mw.combat.clips.rate.recover" = 1
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// C4w step-in: the most an attack closes on its target over `Min Attack`..`Hit` (combat.md "Attack step-in (C4w)").
+pub const STEP_MAX: Def<f32> = def!(float "mw.combat.clips.step.max_m" = 0.75)
+    .range(0.0, 2.0)
+    .unit(Unit::Meters)
+    .help("Morrowind attack clips: the most a swing steps toward its target")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// C4w step-in: the swing stops this far short of its target (along the facing).
+pub const STEP_STOP: Def<f32> = def!(float "mw.combat.clips.step.stop_m" = 1.1)
+    .range(0.6, 2.5)
+    .unit(Unit::Meters)
+    .help("Morrowind attack clips: a swing's step stops this far from its target (two body radii plus a blade's reach)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// C4w step-in: no step toward a target further than this off the facing (half-angle).
+pub const STEP_CONE: Def<f32> = def!(float "mw.combat.clips.step.cone_deg" = 45.0)
+    .range(0.0, 90.0)
+    .unit(Unit::Degrees)
+    .help("Morrowind attack clips: a swing steps only toward a target within this angle of its facing")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// The tunables of this module, for registration.
-pub const TUNABLES: [&Def<f32>; 10] = [
+pub const TUNABLES: [&Def<f32>; 13] = [
     &HIT_TAIL,
     &HIT_MIN,
     &CANCEL_CHAIN,
@@ -129,6 +159,9 @@ pub const TUNABLES: [&Def<f32>; 10] = [
     &RATE_CHARGE,
     &RATE_STRIKE,
     &RATE_RECOVER,
+    &STEP_MAX,
+    &STEP_STOP,
+    &STEP_CONE,
 ];
 
 /// The cook's tunable values ([`Default`]: the declared defaults).
@@ -142,6 +175,8 @@ pub struct WindowParams {
     pub creature_hit_frac: f32,
     /// Phase rates: anticipation, charge, strike, recovery (AN34).
     pub rates: [f32; 4],
+    /// Step-in (C4w): max m, stop m, cone half-angle deg.
+    pub step: (f32, f32, f32),
 }
 
 impl Default for WindowParams {
@@ -154,6 +189,7 @@ impl Default for WindowParams {
             move_s: CANCEL_MOVE.default_value(),
             creature_hit_frac: CREATURE_HIT_FRAC.default_value(),
             rates: [RATE_ANTIC.default_value(), RATE_CHARGE.default_value(), RATE_STRIKE.default_value(), RATE_RECOVER.default_value()],
+            step: (STEP_MAX.default_value(), STEP_STOP.default_value(), STEP_CONE.default_value()),
         }
     }
 }
@@ -306,6 +342,7 @@ pub struct CookedAttack {
 /// | `Accept(Light, Heavy, Dodge, Guard)` | `Min Attack` | End |
 /// | `Cancel(Light, Heavy)` / `(Dodge, Guard)` / `(Move)` | `Hit` + chain / dodge / move (capped at End) | End |
 /// | `Turn`, then `NoTurn` | 0, then `Max Attack` | `Max Attack`, then the follow start |
+/// | `Step` (C4w) | `Min Attack` | `Hit` |
 pub fn cook_attack(keys: &AttackKeys, size: FollowSize, turn: f32, p: &WindowParams) -> CookedAttack {
     let strike = (keys.start, keys.hit);
     let follow = keys.follow(size);
@@ -323,6 +360,7 @@ pub fn cook_attack(keys: &AttackKeys, size: FollowSize, turn: f32, p: &WindowPar
         WindowDef::Cancel(vec![ActionClass::Move], after_hit(p.move_s), At::End),
         WindowDef::Turn(turn, 0.0, At::Secs(max_t)),
         WindowDef::NoTurn(max_t, At::Secs(hit_t)),
+        WindowDef::Step(p.step.0, p.step.1, p.step.2, rel(keys.min_attack), At::Secs(hit_t)),
     ];
     let mut phases: Vec<(f32, f32)> = Vec::with_capacity(4);
     for (at, rate) in [0.0, rel(keys.min_attack), max_t, hit_t].into_iter().zip(p.rates) {
@@ -674,6 +712,9 @@ mod tests {
                 }
                 (WindowDef::Turn(r, t, e), WindowDef::Turn(q, u, f)) => close(*r, *q) && close(*t, *u) && close(at(e), at(f)),
                 (WindowDef::NoTurn(t, e), WindowDef::NoTurn(u, f)) => close(*t, *u) && close(at(e), at(f)),
+                (WindowDef::Step(m, s, c, t, e), WindowDef::Step(n, r, d, u, f)) => {
+                    close(*m, *n) && close(*s, *r) && close(*c, *d) && close(*t, *u) && close(at(e), at(f))
+                }
                 _ => false,
             })
     }

@@ -83,6 +83,9 @@ pub enum WindowDef {
     /// deg/s.
     Turn(f32, f32, At),
     NoTurn(f32, At),
+    /// Attack step-in (combat.md "Attack step-in (C4w)"): max m, stop m, cone half-angle deg, from,
+    /// to. One per move, inside one slot.
+    Step(f32, f32, f32, f32, At),
 }
 
 /// A hit row.
@@ -576,6 +579,17 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 WindowDef::Turn(rate, a, b) => (WindowKind::Turn(rate.max(0.0) as u16), *a, *b),
                 WindowDef::NoTurn(a, b) => (WindowKind::NoTurn, *a, *b),
+                WindowDef::Step(max, stop, cone, a, b) => {
+                    let ok = |v: f32, hi: f32| v.is_finite() && (0.0..=hi).contains(&v);
+                    if !(ok(*max, 100.0) && ok(*stop, 100.0) && ok(*cone, 180.0)) {
+                        errors.push(err(Some(name), "step: max and stop must be in [0, 100] m, cone in [0, 180] degrees".into()));
+                        continue;
+                    }
+                    // In range above: metres to whole cm and degrees fit u16 / u8.
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let kind = WindowKind::Step { max_cm: (max * 100.0).round() as u16, stop_cm: (stop * 100.0).round() as u16, cone_deg: cone.round() as u8 };
+                    (kind, *a, *b)
+                }
             };
             windows.push(Window { kind, start: at(a), end: at_or_end(b, end, &at) });
         }
@@ -609,6 +623,12 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         let iframes: Vec<_> = m.iframes.iter().map(|&(a, b, k)| (at(a), at_or_end(b, end, &at), k.mask())).collect();
         for &(start, end, k) in &iframes {
             windows.push(Window { kind: WindowKind::IFrames(k), start, end });
+        }
+        // One step-in per move, inside one slot (its cap spans the whole window: action `step_in`).
+        let steps: Vec<&Window> = windows.iter().filter(|w| matches!(w.kind, WindowKind::Step { .. })).collect();
+        let split = steps.iter().any(|w| spans.iter().filter(|s| w.start.0 < s.start.0 + s.len.0 && s.start.0 < w.end.0).count() > 1);
+        if steps.len() > 1 || split {
+            errors.push(err(Some(name), "step: at most one step window per move, inside one slot".into()));
         }
         // Split the move's windows into its slots' local windows.
         let last = spans.len() - 1;

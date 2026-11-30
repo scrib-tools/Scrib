@@ -384,6 +384,12 @@ clock), so no `ActionState` field and no save change; the mover's collide-and-sl
   (`superfargoth/docs/research/coop/README.md`).
 - **Scale lunge** (action.md `lunge(min, max, standoff)`): stays designed for clips with real travel; not built.
 
+As built 2026-12-01 (C4w): `WindowKind::Step { max_cm, stop_cm, cone_deg }`, `sf_action/src/step.rs` `step_in` (called
+from `write_clip`, after the yaw); sheet `WindowDef::Step` (one per move, inside one slot, else a load error); Morrowind
+cook `mw_combat/src/windows.rs` `cook_attack` + the three `mw.combat.clips.step.*` tunables, authored in `sword_1h.ron`.
+Tests: `sf_action` `tests_step` (exact travel at 1.0 / 1.5 / 2.0 / 4.0 m, cone, no target, soft aim on attacks only,
+hit-stop, first person), `sf_combat` `a_step_window_compiles_into_its_slot_and_bad_ones_are_refused`.
+
 ## Reactions, ragdoll and Delirium
 
 `Tier { Additive, Small, Medium, Large, Knockdown, Death }` x `Side { Front, Back, Left, Right }` (ER four tiers plus SK's

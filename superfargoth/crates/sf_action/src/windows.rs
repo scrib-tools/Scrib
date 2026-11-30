@@ -41,6 +41,10 @@ pub enum WindowKind {
     Turn(u16),
     /// Clip owner: no turning (wins over an overlapping `Turn`).
     NoTurn,
+    /// Clip owner, attack step-in (combat.md "Attack step-in (C4w)"): the root closes along the facing
+    /// toward the lock (else an attack's soft-aim) target to `stop_cm` short of it, at most `max_cm`
+    /// over the window, never with the target past `cone_deg` (half-angle) off the facing.
+    Step { max_cm: u16, stop_cm: u16, cone_deg: u8 },
     /// Hit `n` of the move's combat table is active (the combat layer sweeps it).
     Hit(u8),
     /// Hits of these kinds don't land (they stay unspent: action.md "Windows").
@@ -237,7 +241,7 @@ pub fn gates(rule: &CompiledRule, slots: &dyn SlotSource, t: ClockTime) -> Gates
             WindowKind::Accept(c) => g.accept = g.accept.union(c),
             WindowKind::Cancel(c) => g.cancel = g.cancel.union(c),
             WindowKind::Tail => g.cancel = g.cancel.union(ClassSet::TAIL),
-            WindowKind::Turn(_) | WindowKind::NoTurn | WindowKind::Hit(_) | WindowKind::IFrames(_) => {}
+            WindowKind::Turn(_) | WindowKind::NoTurn | WindowKind::Step { .. } | WindowKind::Hit(_) | WindowKind::IFrames(_) => {}
         }
     }
     g

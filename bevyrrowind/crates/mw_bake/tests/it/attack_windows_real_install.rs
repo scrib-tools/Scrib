@@ -138,6 +138,7 @@ fn check_section(set: &mut AnimSet, group: &str, attack: &str, p: &WindowParams)
         assert!(matches!(&c.windows[2], WindowDef::Cancel(_, t, At::End) if close(*t, (rel(keys.hit) + p.chain_s).min(len))), "{tag}: chain");
         assert!(matches!(&c.windows[4], WindowDef::Turn(_, _, At::Secs(t)) if close(*t, rel(keys.max_attack))), "{tag}: turn");
         assert!(matches!(&c.windows[5], WindowDef::NoTurn(a, At::Secs(b)) if close(*a, rel(keys.max_attack)) && close(*b, rel(keys.hit))), "{tag}: no turn");
+        assert!(matches!(&c.windows[6], WindowDef::Step(_, _, _, a, At::Secs(b)) if close(*a, rel(keys.min_attack)) && close(*b, rel(keys.hit))), "{tag}: step-in (C4w)");
     }
     keys
 }
@@ -253,7 +254,9 @@ fn the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys() {
     for name in &cooked {
         let (a, c) = (&authored.moves[name], &def.moves[name]);
         let secs = |w: &WindowDef| match w {
-            WindowDef::Accept(_, t, e) | WindowDef::Cancel(_, t, e) | WindowDef::Turn(_, t, e) | WindowDef::NoTurn(t, e) => (*t, if let At::Secs(s) = e { *s } else { -1.0 }),
+            WindowDef::Accept(_, t, e) | WindowDef::Cancel(_, t, e) | WindowDef::Turn(_, t, e) | WindowDef::NoTurn(t, e) | WindowDef::Step(_, _, _, t, e) => {
+                (*t, if let At::Secs(s) = e { *s } else { -1.0 })
+            }
         };
         // Turn's first number is its rate; compare the times only. Key times are frames at 1/30 s, the RON rounds to ms.
         for (x, y) in a.windows.iter().zip(&c.windows) {

@@ -374,6 +374,33 @@ fn sheet_load_errors_name_the_move() {
     assert!(load(&bad, &clip_len).is_err());
 }
 
+/// C4w: a `Step` window (m, m, deg) reaches its slot in whole cm and degrees; bad numbers, two steps on one
+/// move and a step spanning two slots are load errors naming the move.
+#[test]
+fn a_step_window_compiles_into_its_slot_and_bad_ones_are_refused() {
+    let at = r"NoTurn(0.15, 0.32),";
+    let with = |step: &str| SHEET.replacen(at, &format!("{at} {step}"), 1);
+    let s = load(&with("Step(0.75, 1.1, 45.0, 0.10, 0.32),"), &clip_len).expect("sheet with a step compiles");
+    let slot = |n: &str| &s.slots.iter().find(|(k, _)| k == n).unwrap().1;
+    let steps = |i: &SlotInfo| i.windows.iter().filter_map(|w| matches!(w.kind, sf_action::WindowKind::Step { .. }).then_some((w.kind, w.start.secs(), w.end.secs()))).collect::<Vec<_>>();
+    let got = steps(slot("attack.test.light1"));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, sf_action::WindowKind::Step { max_cm: 75, stop_cm: 110, cone_deg: 45 });
+    assert!((got[0].1 - 0.10).abs() < 1e-3 && (got[0].2 - 0.32).abs() < 1e-3, "{got:?}");
+    assert!(steps(slot("attack.test.light1_rec")).is_empty());
+    for bad in [
+        "Step(-0.1, 1.1, 45.0, 0.10, 0.32),",
+        "Step(0.75, 1.1, 200.0, 0.10, 0.32),",
+        "Step(0.75, 1.1, 45.0, 0.10, 0.2), Step(0.75, 1.1, 45.0, 0.2, 0.32),",
+        "Step(0.75, 1.1, 45.0, 0.10, 0.7),",
+    ] {
+        let errs = load(&with(bad), &clip_len).unwrap_err();
+        assert_eq!(errs.len(), 1, "{bad}: {errs:?}");
+        assert_eq!(errs[0].mov.as_deref(), Some("light1"));
+        assert!(errs[0].message.starts_with("step:"), "{bad}: {}", errs[0]);
+    }
+}
+
 /// A sheet move's `look` (bare, as authored) becomes its generated rule's `MoveRule.look`;
 /// moves without one and reactions get none; bad numbers name the move.
 #[test]

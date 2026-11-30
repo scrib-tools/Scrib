@@ -616,7 +616,8 @@ fn write_clip(ctx: &StepCtx<'_>, cur: Option<usize>, cmd: &Command, sense: &Sens
         }
     }
     let soft = sense.soft_target.filter(|_| attack).map(|v| Vec2::new(v.x, v.z)).filter(|v| v.length_squared() > 1e-6);
-    let aim = lock_dir(sense).or(soft).or(free);
+    let target = lock_dir(sense).or(soft);
+    let aim = target.or(free);
     if let (Some(rate), Some(aim), false) = (turn, aim, no_turn) {
         #[allow(clippy::cast_precision_loss)]
         let max = f32::from(rate).to_radians() * (t1.0 - t0.0) as f32 / (1000.0 * TICK_HZ as f32);
@@ -632,10 +633,38 @@ fn write_clip(ctx: &StepCtx<'_>, cur: Option<usize>, cmd: &Command, sense: &Sens
     })
     .unwrap_or((Vec3::ZERO, 0.0));
     yaw += dyaw;
-    let delta = glam::Quat::from_rotation_y(yaw) * Vec3::new(local.x, 0.0, local.z) * root_scale;
+    let delta = glam::Quat::from_rotation_y(yaw) * Vec3::new(local.x, 0.0, local.z) * root_scale + step_in(r, ctx.slots, target, yaw, t0, t1);
     let duration = clip_root(r, ctx.slots, |p| p.duration()).unwrap_or(f32::INFINITY);
     let progress = looped_progress(r, ctx.slots, c1).unwrap_or(c1.min(duration));
     out.clip = Some(ClipOutput { delta, yaw, progress });
+}
+
+/// The attack step-in over this tick's clock interval `[t0, t1)` (combat.md "Attack step-in (C4w)"):
+/// with a `Step` window open at `t0` and the `target` (planar, from the feet) inside its cone of the
+/// facing `yaw`, the root moves along the facing by what is left of the gap to `stop` spread over
+/// what is left of the window, capped at `max` over the whole window. Along the facing, not toward
+/// the target: inside `NoTurn` the line is committed and a target that rolls aside is not chased.
+/// Stateless: a held clock (hit-stop) steps nothing.
+fn step_in(r: &CompiledRule, slots: &dyn SlotSource, target: Option<Vec2>, yaw: f32, t0: ClockTime, t1: ClockTime) -> Vec3 {
+    let at = locate(r, slots, t0);
+    let (Some(info), false, Some(target)) = (at.info, at.ended, target) else { return Vec3::ZERO };
+    let Some((w, max_cm, stop_cm, cone_deg)) = info.windows.iter().find_map(|w| match w.kind {
+        WindowKind::Step { max_cm, stop_cm, cone_deg } if w.start <= at.local && at.local < w.end => Some((w, max_cm, stop_cm, cone_deg)),
+        _ => None,
+    }) else {
+        return Vec3::ZERO;
+    };
+    let facing = Vec2::new(yaw.sin(), yaw.cos());
+    let ahead = target.dot(facing);
+    let need = ahead - f32::from(stop_cm) / 100.0;
+    if need <= 0.0 || ahead < target.length() * f32::from(cone_deg).to_radians().cos() {
+        return Vec3::ZERO;
+    }
+    let local1 = at.local.0.saturating_add(t1.0.saturating_sub(t0.0)).min(w.end.0);
+    #[allow(clippy::cast_precision_loss)]
+    let (dt, left, len) = ((local1 - at.local.0) as f32, (w.end.0 - at.local.0) as f32, (w.end.0 - w.start.0) as f32);
+    let step = (need * dt / left).min(f32::from(max_cm) / 100.0 * dt / len);
+    Vec3::new(facing.x, 0.0, facing.y) * step
 }
 
 /// Categories whose Clip moves face the view in first person ([`Command::face_view`]): attacks
