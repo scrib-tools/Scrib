@@ -6,7 +6,7 @@
 
 use glam::Vec2;
 use sf_action::{
-    ActionClass, ActionOutput, ActionState, BASE_RULES, CharacterParams, ClockTime, InputSampler, Mode, Origin, RuleKey, RuleSet, RuleSetBuilder,
+    ActionClass, ActionOutput, ActionState, BASE_RULES, CharacterParams, ClockTime, InputSampler, LoadClass, Mode, Origin, RuleKey, RuleSet, RuleSetBuilder,
     Sense, SlotInfo, SlotTable, StepCtx, TapHold, Tick,
 };
 use sf_combat::{CompiledSheet, SheetDef, WindowDef};
@@ -23,6 +23,8 @@ struct Rig {
     input: InputSampler,
     button: usize,
     tick: Tick,
+    /// The body's load class (`Sense::load`, C27).
+    load: LoadClass,
 }
 
 impl Rig {
@@ -44,7 +46,7 @@ impl Rig {
         state.mode.combat = true;
         let mut input = InputSampler::new();
         let button = input.bind(TapHold::DODGE_SPRINT);
-        let mut rig = Self { sheet, rules, slots, params: CharacterParams::default(), state, out: ActionOutput::default(), input, button, tick: Tick(0) };
+        let mut rig = Self { sheet, rules, slots, params: CharacterParams::default(), state, out: ActionOutput::default(), input, button, tick: Tick(0), load: LoadClass::Light };
         for _ in 0..5 {
             rig.step();
         }
@@ -61,7 +63,7 @@ impl Rig {
         self.tick = self.tick.next();
         self.input.set_buffering(self.out.buffering);
         let cmd = self.input.sample(self.tick, None);
-        let sense = Sense { grounded: true, ..Sense::default() };
+        let sense = Sense { grounded: true, load: self.load, ..Sense::default() };
         let ctx = StepCtx { rules: &self.rules, slots: &self.slots, params: &self.params, source: sf_action::CharacterId(1) };
         sf_action::step(&ctx, &mut self.state, &cmd, &sense, &mut self.out);
     }
@@ -183,4 +185,42 @@ fn a_hold_from_neutral_still_sprints() {
     r.step();
     assert_ne!(r.state.mov, r.key("roll"));
     assert_eq!(r.state.mode.mode, Mode::Normal);
+}
+
+/// Roll by load (C27): a directed tap rolls `roll` light, `roll_mid` medium, `roll_heavy` heavy; a neutral tap
+/// backsteps below the cap; over the cap neither starts.
+#[test]
+fn the_sword_rolls_by_load_class() {
+    let tap = |r: &mut Rig, stick: Vec2| {
+        r.input.set_stick(stick);
+        r.input.press_shared(r.button);
+        r.step();
+        r.input.release_shared(r.button);
+        r.step();
+    };
+    for (load, roll) in [(LoadClass::Light, "roll"), (LoadClass::Medium, "roll_mid"), (LoadClass::Heavy, "roll_heavy"), (LoadClass::Over, "")] {
+        let mut r = Rig::new();
+        r.load = load;
+        tap(&mut r, Vec2::Y);
+        if roll.is_empty() {
+            assert_eq!(r.state.mov, RuleKey::of("loco"), "{load:?}: no roll over the cap");
+        } else {
+            assert!(r.started(roll), "{load:?} rolls {roll}, got {:?}", r.state.mov);
+        }
+        let mut r = Rig::new();
+        r.load = load;
+        tap(&mut r, Vec2::ZERO);
+        if load == LoadClass::Over {
+            assert_eq!(r.state.mov, RuleKey::of("loco"), "no backstep over the cap");
+        } else {
+            assert!(r.started("backstep"), "{load:?} backsteps, got {:?}", r.state.mov);
+        }
+    }
+    // Heavier rolls travel less and recover later (the variants' data).
+    let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+    let def: SheetDef = ron.from_str(SWORD_1H).unwrap();
+    let scale = |m: &str| def.moves[m].root_scale;
+    assert!(scale("roll") > scale("roll_mid") && scale("roll_mid") > scale("roll_heavy"));
+    assert!(opens("roll", ActionClass::Dodge, true) < opens("roll_mid", ActionClass::Dodge, true));
+    assert!(opens("roll_mid", ActionClass::Dodge, true) < opens("roll_heavy", ActionClass::Dodge, true));
 }

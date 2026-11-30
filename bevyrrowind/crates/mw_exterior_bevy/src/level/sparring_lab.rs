@@ -338,6 +338,17 @@ mod tests {
         let pool = mw_player_bevy::poise::params::PoiseParams::default().pool_max(&outfit, 0.0, 0.0);
         eprintln!("{DUMMY_RECORD}: outfit {outfit:?}, poise pool before attributes {pool}");
         assert!(pool >= mw_player_bevy::poise::params::BASE.default_value(), "{pool}");
+        // C27: the dummy's worn weight (its equip load), and the full sets the load share is calibrated on
+        // (combat-adapter.md "Roll by load", UESP) weigh what the records say.
+        let (_, worn) = mw_player_bevy::poise::npc_outfit_and_weight(&db, &rules, &RecordId::new(DUMMY_RECORD));
+        eprintln!("{DUMMY_RECORD}: worn armour weight {worn}");
+        let set = |ids: &[&str]| -> f32 { ids.iter().map(|id| db.get::<tes3::esp::Armor>(&RecordId::new(id)).unwrap_or_else(|| panic!("armour {id}")).data.weight).sum() };
+        let glass = set(&["glass_helm", "glass_cuirass", "glass_pauldron_left", "glass_pauldron_right", "glass_greaves", "glass_boots", "glass_bracer_left", "glass_bracer_right"]);
+        let daedric = set(&[
+            "daedric_god_helm", "daedric_cuirass", "daedric_pauldron_left", "daedric_pauldron_right", "daedric_greaves", "daedric_boots", "daedric_gauntlet_left",
+            "daedric_gauntlet_right",
+        ]);
+        assert!((glass - 45.0).abs() < 1e-3 && (daedric - 309.0).abs() < 1e-3, "glass {glass}, daedric {daedric}");
         // C13b: the sword's record maps to its stats (ranges, weight, flags) and the dummy's worn armour matches its
         // poise outfit piece for piece.
         let weapon = db.get::<tes3::esp::Weapon>(&RecordId::new(held)).unwrap();

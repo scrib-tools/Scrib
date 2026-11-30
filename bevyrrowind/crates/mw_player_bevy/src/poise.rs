@@ -70,6 +70,26 @@ pub fn npc_outfit(db: &RecordDb, rules: &EquipRules, id: &RecordId) -> Vec<(Armo
     crate::hit_feel::with_npc_worn(db, rules, id, |worn| outfit_pieces(rules, worn)).unwrap_or_default()
 }
 
+/// A combatant's worn armour weight, shield included (C27: its equip load; clothing weighs nothing
+/// here). Set with its [`PoiseOutfit`]; 0 for bare bodies and the dummies' synthetic override sets.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct WornWeight(pub f32);
+
+/// The summed weight of the armour pieces in `worn` (clothing ignored).
+pub fn outfit_weight(worn: &[(EquipSlot, Item<'_>)]) -> f32 {
+    worn.iter()
+        .map(|(_, item)| match item {
+            Item::Armor(a) => a.data.weight,
+            Item::Clothing(_) => 0.0,
+        })
+        .sum()
+}
+
+/// The armour pieces and their summed weight an `NPC_` record wears (empty and 0 without the record).
+pub fn npc_outfit_and_weight(db: &RecordDb, rules: &EquipRules, id: &RecordId) -> (Vec<(ArmourPart, TagId)>, f32) {
+    crate::hit_feel::with_npc_worn(db, rules, id, |worn| (outfit_pieces(rules, worn), outfit_weight(worn))).unwrap_or_default()
+}
+
 /// What the sparring dummies wear for their pool (a test-scene override, CB-10).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DummyOutfit {
@@ -177,16 +197,16 @@ fn dress_poise(
 ) {
     for (body, sparring) in &bodies {
         let Some((_, character)) = dressed.of(body) else { continue };
-        let pieces = match (sparring.then(|| over.dummy.pieces()).flatten(), records.as_deref()) {
-            (Some(pieces), _) => pieces,
+        let (pieces, weight) = match (sparring.then(|| over.dummy.pieces()).flatten(), records.as_deref()) {
+            (Some(pieces), _) => (pieces, 0.0),
             // Without records nobody is dressed but by the override.
             (None, None) => continue,
             (None, Some(records)) => match character {
-                Character::Record { kind, id, .. } if &**kind == NPC_KIND => npc_outfit(&records.db, &records.rules, id),
-                _ => Vec::new(),
+                Character::Record { kind, id, .. } if &**kind == NPC_KIND => npc_outfit_and_weight(&records.db, &records.rules, id),
+                _ => (Vec::new(), 0.0),
             },
         };
-        commands.entity(body).insert(PoiseOutfit(pieces));
+        commands.entity(body).insert((PoiseOutfit(pieces), WornWeight(weight), sf_combat_bevy::EquipLoad::default()));
     }
 }
 

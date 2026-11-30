@@ -74,7 +74,7 @@ challenge, so they stay U; four independent pages agree on 30 / 70 / 100. Also N
 - **`sf_combat_bevy::EquipLoad(f32)`**: the fighter's ratio, written by content at its stat refresh (equip change,
   attribute change); the combat shell classifies it each tick into `ActionLoad` (`set_if_neq`). Presentation never
   writes it (net: the host computes it; a remote player is another fighter).
-- **Sheet**: `MoveDef.load: Vec<LoadClass>` copied into `Entry.load` (as `still`). A sheet gives each roll variant its own
+- **Sheet**: `MoveDef.load: Vec<LoadClass>` copied into `Entry.load` (as `still`). A sheet gives each roll variant its own slot (windows live on the slot: BG-121) and
   move (`roll` `[Light]`, `roll_mid` `[Medium]`, `roll_heavy` `[Heavy]`) and its backstep `[Light, Medium, Heavy]`. Load
   lint (a `CompiledSheet.warnings` line): when any Dodge move names a `load`, every class but Over needs a directed
   (`still: false`) Dodge move that admits it, else "no roll at <class>". Sheets with no `load` anywhere behave exactly as

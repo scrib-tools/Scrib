@@ -15,6 +15,8 @@
 //!   outfit and the sheet's Strength/Endurance (modified values), [`poise_pool`] keeping its current value;
 //!   the pool stays combat's own (nothing goes back to the sheet). `PoiseOverride::on` false (test scenes)
 //!   leaves every combatant without a pool.
+//! - **Equip load** (C27, `mw_combat::load`): a combatant dressed with a `WornWeight` gets its `EquipLoad` ratio
+//!   from it, the sheet's carry capacity and carried weight (`Role::CarryCapacity`, `Role::Encumbrance`).
 //! - **Differences back** ([`return_differences`], `StatSystems::Combat`, after the combat step):
 //!   each pool's change since the refresh, exactly what combat applied with its clamping, goes to
 //!   the sheet as `PoolAdjust` (fatigue / `STAMINA_PER_FATIGUE`), cause `Combat`, synchronously.
@@ -30,7 +32,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use sf_combat::{Pool, Vitals};
-use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied};
+use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied, EquipLoad};
 use sf_stats_bevy::sf_stats::{Cause, CauseKind, Role, SheetRead, StatEvent, StatIdx, StatKind, StatOp, StatOwner, StatTable};
 use sf_stats_bevy::{PendingStatEvents, StatIndex, StatMessage, StatRules, StatSystems, StatTableRes, StatTick, Stats};
 
@@ -116,6 +118,15 @@ fn link_sheets(
     }
 }
 
+/// What [`refresh_vitals`] writes per combatant: its fighter and sheet link, the poise outfit, and the
+/// worn weight with the equip load it sets (C27).
+type RefreshQuery = (
+    &'static mut Combatant,
+    &'static mut CombatSheet,
+    Option<&'static crate::poise::PoiseOutfit>,
+    Option<(&'static crate::poise::WornWeight, &'static mut EquipLoad)>,
+);
+
 /// Sheet → combat vitals (module docs, "Refresh"); keeps `Inputs::combatant` current.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn refresh_vitals(
@@ -123,17 +134,18 @@ fn refresh_vitals(
     index: Option<Res<StatIndex>>,
     tuning: Option<Res<crate::combat::CombatTuning>>,
     over: Option<Res<crate::poise::PoiseOverride>>,
-    mut fighters: Query<(&mut Combatant, &mut CombatSheet, Option<&crate::poise::PoiseOutfit>)>,
+    mut fighters: Query<RefreshQuery>,
     mut sheets: Query<&mut Stats>,
     mut linked: Local<Vec<StatOwner>>,
 ) {
+    let load_params = tuning.as_ref().map_or_else(mw_combat::load::LoadParams::default, |t| t.load);
     let params = tuning.map_or_else(mw_combat::poise::PoiseParams::default, |t| t.poise);
     let pools_on = over.is_none_or(|o| o.on);
     let attrs = (table.as_ref().and_then(|t| t.0.find("strength")), table.as_ref().and_then(|t| t.0.find("endurance")));
     let (Some(table), Some(index)) = (table, index) else { return };
     let Some(pools) = roles(&table.0) else { return };
     linked.clear();
-    for (mut combatant, mut link, outfit) in &mut fighters {
+    for (mut combatant, mut link, outfit, load) in &mut fighters {
         let Some(mut stats) = index.get(link.owner).and_then(|e| sheets.get_mut(e).ok()) else {
             link.written = None;
             continue;
@@ -150,6 +162,12 @@ fn refresh_vitals(
             let attr = |i: Option<StatIdx>| i.map_or(0.0, |i| view.modified(i));
             poise = Some(poise_pool(poise, params.pool_max(&outfit.0, attr(attrs.0), attr(attrs.1))));
             combatant.fighter.poise = params.spec();
+        }
+        // Equip load (C27): worn weight over the sheet's carry capacity; overburdened is past every tier.
+        if let Some((worn, mut equip)) = load {
+            let role = |r: Role| view.role(r).map_or(0.0, |i| view.modified(i));
+            let ratio = load_params.ratio(worn.0, role(Role::CarryCapacity), role(Role::Encumbrance));
+            equip.set_if_neq(EquipLoad(ratio));
         }
         let vitals = vitals_of(&view, pools, poise);
         combatant.fighter.vitals = vitals;

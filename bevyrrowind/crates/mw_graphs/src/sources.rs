@@ -405,6 +405,8 @@ mod tests {
                 "attack.sword_1h.thrust.small",
                 "dodge.backstep",
                 "dodge.roll.fwd",
+                "dodge.roll.heavy",
+                "dodge.roll.mid",
                 "getup.prone",
                 "getup.side_right",
                 "getup.supine",

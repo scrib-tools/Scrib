@@ -11,6 +11,7 @@
 pub mod accent;
 pub mod creature;
 pub mod feel;
+pub mod load;
 pub mod modern;
 pub mod noise;
 pub mod npc;
@@ -125,7 +126,7 @@ mod tests {
 
     /// Slot clip lengths, clip seconds: the Morrowind swings (male `WeaponOneHand`, `AN32a` digest: strike
     /// `Start`..`Hit`, follow-throughs), the roll and the guard's library clips.
-    const CLIP_LENGTHS: [(&str, f32); 14] = [
+    const CLIP_LENGTHS: [(&str, f32); 16] = [
         ("attack.sword_1h.chop", 0.80),
         ("attack.sword_1h.chop.small", 0.333),
         ("attack.sword_1h.chop.medium", 0.333),
@@ -135,6 +136,8 @@ mod tests {
         ("attack.sword_1h.thrust", 0.533),
         ("attack.sword_1h.thrust.small", 0.333),
         ("dodge.roll.fwd", 1.47),
+        ("dodge.roll.mid", 1.47),
+        ("dodge.roll.heavy", 1.47),
         // AN37 `pose:backstep` (mw_graphs `backstep.pose.ron`, keys to 0.5 s).
         ("dodge.backstep", 0.5),
         ("guard.sword_1h.raise", 0.21),
@@ -154,9 +157,11 @@ mod tests {
     #[test]
     fn the_sword_sheet_compiles_with_every_move_and_reaction() {
         let sheet = sf_combat::load(SWORD_1H, &first_candidates).expect("sword_1h compiles");
-        for mov in ["light1", "light2", "light3", "heavy1", "heavy2", "roll", "guard"] {
+        for mov in ["light1", "light2", "light3", "heavy1", "heavy2", "roll", "roll_mid", "roll_heavy", "guard"] {
             assert!(sheet.moves.moves.contains_key(&sheet.rule_key(mov)), "move {mov}");
         }
+        // A roll for every load class below the cap (C27): no load lint.
+        assert!(!sheet.warnings.iter().any(|w| w.contains("no roll at load")), "{:?}", sheet.warnings);
         // Every attack limits the first-person look while committed (C4b), the guard its pitch
         // (C2b: free yaw); the roll looks free.
         for r in &sheet.rules {
@@ -170,8 +175,8 @@ mod tests {
         assert_eq!(sheet.reactions.guard_break, Some(sheet.rule_key("guard.break")));
         assert_eq!(sheet.reactions.guard_hit, None, "no guard-hit clip: the guard holds");
         let slots = sheet_slots(SWORD_1H).unwrap();
-        // C2c2: + the backstep, the knockdown and its get-up; C32: + the drink.
-        assert_eq!(slots.len(), 22, "{slots:?}");
+        // C2c2: + the backstep, the knockdown and its get-up; C32: + the drink; C27: + the medium and heavy rolls.
+        assert_eq!(slots.len(), 24, "{slots:?}");
         assert!(["dodge.backstep", "react.knockdown", "react.knockdown.get_up", "use.drink"].iter().all(|s| slots.iter().any(|x| x == s)), "{slots:?}");
         // C32: the drink walks at half speed on the upper body, sips at 0.8 s, and no warning names it.
         let drink = sheet.rules.iter().find(|r| r.id == "sword_1h.use").expect("the use move");

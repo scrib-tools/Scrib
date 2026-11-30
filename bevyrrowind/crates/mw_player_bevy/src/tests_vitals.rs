@@ -223,6 +223,24 @@ fn an_outfitted_combatant_gets_its_morrowind_poise_pool() {
     assert_eq!(fighter(&app).vitals.poise, Some(Pool { cur: 40.0, max: 40.0 }));
 }
 
+/// C27: a dressed combatant's worn weight becomes its `EquipLoad` at the refresh and the gate's `ActionLoad`.
+/// The test table has no carry capacity (no Strength): bare is 0 (Light), anything worn is past every tier.
+#[test]
+fn a_dressed_combatant_gets_its_equip_load() {
+    use sf_action::LoadClass;
+    use sf_action_bevy::ActionLoad;
+    use sf_combat_bevy::EquipLoad;
+    let (mut app, player, _) = armed_with_stats();
+    app.world_mut().entity_mut(player).insert((poise::WornWeight(0.0), EquipLoad(0.5)));
+    frames(&mut app, 3);
+    assert_eq!(app.world().get::<EquipLoad>(player), Some(&EquipLoad(0.0)), "bare: 0");
+    assert_eq!(app.world().get::<ActionLoad>(player), Some(&ActionLoad(LoadClass::Light)));
+    app.world_mut().entity_mut(player).insert(poise::WornWeight(10.0));
+    frames(&mut app, 3);
+    assert_eq!(app.world().get::<EquipLoad>(player), Some(&EquipLoad(mw_combat::load::OVERBURDENED)), "no capacity");
+    assert_eq!(app.world().get::<ActionLoad>(player), Some(&ActionLoad(LoadClass::Over)));
+}
+
 /// The pool keeps its current value under a new maximum, full the first time.
 #[test]
 fn poise_pool_keeps_current_up_to_the_new_max() {

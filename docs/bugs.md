@@ -109,6 +109,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 ## Locomotion, action, controller
 
 - BG-37 | open | Arms extend sideways whenever the character brushes past a wall; should only brace when glued to a wall for long or before an impact (owner 2026-11-27). | ROADMAP 3.1 (AL-11) | owner-bugs #3
+- BG-121 | diagnosed | Two moveset moves on one animation slot silently share one move's windows: `sf_combat::compile` pushes each move's slot windows under the slot key, the last wins (combat loop 2026-12-01, C27b: the light roll chained at the medium roll's cancel). Worked around with one slot per roll variant; the compiler should reject a shared slot. | `superfargoth/crates/sf_combat/src/sheet.rs` ~787-795; ledger combat-feel 2026-12-01 C27b |
 - BG-38 | open | Player run looks sideways: runs on a diagonal to its travel (owner 2026-11-15); many generated takes don't go straight either (owner 2026-11-26). | visual-checks/player-ui.md PL-9 | PL-9
 
 ## Animation

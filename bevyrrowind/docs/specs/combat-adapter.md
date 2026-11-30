@@ -124,9 +124,14 @@ so no weapon (below).
   `apps/openmw/mwclass/npc.cpp` 890-892 and 920-921 @ `388d36c`: move speed and jump 0 when normalized encumbrance > 1).
   Joins once the inventory carries weight (`mw_rpg_bevy` inventory leftover "weight and encumbrance").
 - Weapon weight joins when the held weapon has a gameplay source (C29w's blocker). Creatures: no load (Light).
+- *As built C27b (2026-12-01)*: `mw_combat::load` (`LoadParams::ratio`, `EQUIP_SHARE`, `OVERBURDENED` = `f32::MAX` so
+  the tiers read it Over); `mw_player_bevy::poise::WornWeight` set with the outfit (`npc_outfit_and_weight`; 0 for the
+  dummies' synthetic override sets) plus `EquipLoad`; the vitals refresh writes the ratio from `Role::CarryCapacity` /
+  `Role::Encumbrance`; `CombatTuning.{load, load_tiers}` live, copied into `CombatLoadTiers`; sword `roll_mid` / `roll_heavy`
+  on their own slots `dodge.roll.mid` / `dodge.roll.heavy` (sources.ron: UAL1 `Roll`, as `dodge.roll.fwd`; re-bake).
 - **CB-19 sets** (C27c): the player cycles bare / glass / bonemold / ebony / daedric by real record ids (weights from the
   db), not the dummy L key's synthetic `full_set` (weight classes only, no weights).
-- **Sword sheet** (`sword_1h.ron`): `roll` `[Light]` as today; `roll_mid` `[Medium]` same clip and i-frames, `root_scale`
+- **Sword sheet** (`sword_1h.ron`): `roll` `[Light]` as today; `roll_mid` `[Medium]` same clip (own slot `dodge.roll.mid`: windows live on the slot, BG-121) and i-frames, `root_scale`
   0.65, `Cancel` windows +0.06 s; `roll_heavy` `[Heavy]` rate 1.3, `root_scale` 0.55, i-frames 0.02-0.37 s (DS3's 12 of
   13 frames), cancels +0.15 s; `backstep` `[Light, Medium, Heavy]`. Values `Guess`, sheet data (live-tunable like the
   other sheet moves), judged at CB-19. Checked against the roll clip (root travel stops at clip 0.867 s, sheet comment):

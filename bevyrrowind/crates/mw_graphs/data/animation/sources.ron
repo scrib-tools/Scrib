@@ -381,6 +381,24 @@
       root: Progress,
       fallback: Drop,
     ),
+    // Roll by load (C27): the medium and heavy rolls play the same clip from their own slots (a sheet's
+    // windows live on the slot, so two moves can't share one).
+    "dodge.roll.mid": (
+      graph: "humanoid",
+      candidates: [
+        (source: "quaternius_ual1", clip: "Roll"),
+      ],
+      root: Progress,
+      fallback: Drop,
+    ),
+    "dodge.roll.heavy": (
+      graph: "humanoid",
+      candidates: [
+        (source: "quaternius_ual1", clip: "Roll"),
+      ],
+      root: Progress,
+      fallback: Drop,
+    ),
     // Guard (combat.md "C2b", the sword sheet's `guard` move): UAL2 Sword_Block (1.23 s) raises the
     // sword into a crouched guard by 0.21 s, holds it to 0.51 s (hands within 3 cm), then lowers it.
     // The raise plays once, the hold loops while Guard is down (no lowering: the move ends on
