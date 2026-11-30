@@ -2147,3 +2147,14 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-30 (owner) Crate "update all" pass: Bevy 0.20.1, wgpu 30.0.2, navmesh-rs 0.2.6, every compatible bump; meshopt 0.7,
   rstar 0.14, notify-debouncer-full 0.8 wait (bake output / pinned by parry3d and bevy_asset). `bevy_hanabi`, `bevy_seedling`,
   `bevy_ui_anchor`, `bevy_fluent` are declared and compile-checked, not adopted; console outline skipped (ledger `build.md`).
+- 2026-11-30 (owner) Dialogue goes past Morrowind's topic window in three directions: dialogue as gameplay (choices
+  gated by skills, stats, reputation, carried items, with visible checks and lasting consequences), living conversations
+  (NPC-to-NPC talk, overheard lines, walk-and-talk) and NPCs remembering the player (deeds spread as gossip/reputation).
+  Generated (LLM) lines stay a seam only. Combat stays modern-first; only its clips are Morrowind's (2026-11-25).
+- 2026-11-30 (owner) Combat: attacks come from the button and the situation, never the movement keys (the 2026-11-12
+  movement-key rule was asked for first person only, never confirmed, and is Morrowind's own rule); parry window is the
+  guarding item's data; both views equal (every feel check in both); weapon skills on focus; interruptible potions
+  mid-fight; key-pose swings are the fallback if Morrowind's fail the feel gate (CB-1r). `docs/roadmaps/combat.md` 3, 6-7, 16, 19, 21-23.
+- 2026-11-30 (owner, BG-119): a placed light whose model has no attach node shines from the model's glowing
+  geometry, not its root (the hook or ceiling mount, 0.7-2 m off for 13 of 138 Morrowind lamp models); differs
+  from OpenMW/vanilla on purpose, since lamp shadows and light pools must start where the lamp visibly glows.
