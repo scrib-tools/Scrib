@@ -519,6 +519,8 @@ impl<'w> Bot<'w> {
             | ResultEffect::PlaySound(_)
             | ResultEffect::Say { .. }
             | ResultEffect::StreamMusic { .. }
+            | ResultEffect::Crime(_)
+            | ResultEffect::ShowMap { .. }
             | ResultEffect::Ai { .. } => {}
         }
     }

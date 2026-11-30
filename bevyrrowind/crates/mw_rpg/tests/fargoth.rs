@@ -271,7 +271,9 @@ impl Host<'_> {
             e @ (ResultEffect::MessageBox { .. }
             | ResultEffect::PlaySound(_)
             | ResultEffect::Say { .. }
-            | ResultEffect::StreamMusic { .. }) => {
+            | ResultEffect::StreamMusic { .. }
+            | ResultEffect::Crime(_)
+            | ResultEffect::ShowMap { .. }) => {
                 self.events.push(e);
             }
             ResultEffect::Journal { .. } => unreachable!("handled by the caller"),

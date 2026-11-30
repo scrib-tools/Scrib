@@ -44,7 +44,7 @@ pub use locals::{
     ACTIVE_RADIUS, LocalInstance, LocalInstances, LocalKey, LocalReport, LocalsSnapshot, SavedLocalInstance,
 };
 pub use interp::{
-    Binding, Builtin, Host, Interpreter, Locals, MessageArg, RunError, SCRIPT_TUNABLES, STEP_LIMIT,
+    Binding, Builtin, CrimeFn, Host, Interpreter, Locals, MessageArg, RunError, SCRIPT_TUNABLES, STEP_LIMIT,
     ScriptOp,
 };
 pub use resolve::{Env, MemberLookup, NoEnv};

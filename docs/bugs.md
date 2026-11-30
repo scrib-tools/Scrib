@@ -151,7 +151,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-47 | fix built, awaiting owner (UI-1) | A hovered dialogue keyword stays highlighted after the mouse moves away (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #11
 - BG-48 | fix built, awaiting owner (UI-1) | Some keywords have different colours but can't be clicked (cause: names the speaker has nothing on were drawn greyed, `LinkState::Unavailable`; now plain text as OpenMW) (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #12
 - BG-49 | fix built, awaiting owner (UI-1; headless) | The NPC or the player can walk away during a dialogue and the window stays open (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #13
-- BG-50 | open | Flaky test `mw_rpg_bevy` `training_raises_the_skill` (`service_list_screen.rs:728`, (21,21) vs (20,21)): failed once, passed on rerun (2026-11-24, groundcover session). | `.sessions/groundcover.md` | -
+- BG-50 | open | Flaky test `mw_rpg_bevy` `training_raises_the_skill` (`service_list_screen.rs:728`, (21,21) vs (20,21)): failed once, passed on rerun (2026-11-24, groundcover session); again once on 2026-12-01 (dialogue loop DQ-15a, wt/dialogue, same values), passed on rerun. | `.sessions/groundcover.md` | -
 
 ## Audio
 

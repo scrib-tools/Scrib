@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 
-use mw_script::{AiCall, StatCall};
+use mw_script::{AiCall, CrimeFn, StatCall};
 use mw_script::ast::{Ident, Target as AstTarget, VarRef, VarType};
 use mw_script::interp::store;
 use mw_ui::message::{MessageArg, message_box_from_args};
@@ -131,6 +131,20 @@ pub enum GameOp {
     },
     /// `StreamMusic`: play the track `path` (normalized, under `music/`) now.
     StreamMusic { path: String },
+    /// `PayFine`, `PayFineThief` or `GoToJail`: crime settles the context player's bounty
+    /// (dialogue-crime-hooks.md; the host maps it 1:1 to `mw_crime::MwCrimeScript`).
+    Crime(CrimeCall),
+    /// `ShowMap`: every exterior cell whose name starts with `prefix` (case-insensitive) is
+    /// marked visited on the world map. Never empty (the hosts report an empty prefix).
+    ShowMap { prefix: String },
+}
+
+/// A crime script call ([`GameOp::Crime`]); `mw_rpg`'s own enum, so it needs no crime crate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CrimeCall {
+    PayFine,
+    PayFineThief,
+    GoToJail,
 }
 
 /// A script's file argument as `OpenMW` resolves it (`Misc::ResourceHelpers::correctSoundPath`
@@ -176,6 +190,13 @@ pub trait MwWorld {
     /// nothing is done and no package runs (-1).
     fn ai(&self) -> &dyn MwAi {
         &NoAi
+    }
+
+    /// `GetPCInJail`: the player was sent to jail and the sentence has not ended. Default:
+    /// `false` (no crime host).
+    fn pc_in_jail(&self, ctx: &ConversationCtx) -> bool {
+        let _ = ctx;
+        false
     }
 
     /// The actor `target` names (`None`: the player, or no such actor). Default: the speaker.
@@ -239,6 +260,9 @@ pub struct Overlay {
     globals: HashMap<RecordId, f32>,
     /// The run's copies of the sheets it changed.
     stats: StatOverlay,
+    /// A `GoToJail` ran: `GetPCInJail` reads 1 for the rest of the run (`OpenMW` sets
+    /// `mPlayerInJail` at the first call).
+    jailed: bool,
 }
 
 /// A point a [`GameRun`] can return to ([`GameRun::rollback`]): the script host drops a faulted
@@ -488,6 +512,45 @@ impl<'a> GameRun<'a> {
         self.overlay
             .stats
             .call(self.view.ctx, self.view.env, target, call, &mut self.ops)
+    }
+
+    // Crime and map (dialogue-crime-hooks.md).
+
+    /// `PayFine`, `PayFineThief`, `GoToJail`: appends its [`GameOp::Crime`]; `GoToJail` also
+    /// puts the player in jail for the rest of the run ([`GameRun::pc_in_jail`]).
+    pub fn crime(&mut self, call: CrimeCall) {
+        if call == CrimeCall::GoToJail {
+            self.overlay.jailed = true;
+        }
+        self.ops.push(GameOp::Crime(call));
+    }
+
+    /// A crime function as both script hosts run it: the three settles append their op (0),
+    /// `GetPCInJail` reads [`GameRun::pc_in_jail`] (1 or 0).
+    pub fn crime_fn(&mut self, f: CrimeFn) -> f64 {
+        match f {
+            CrimeFn::PayFine => self.crime(CrimeCall::PayFine),
+            CrimeFn::PayFineThief => self.crime(CrimeCall::PayFineThief),
+            CrimeFn::GoToJail => self.crime(CrimeCall::GoToJail),
+            CrimeFn::GetPcInJail => return f64::from(u8::from(self.pc_in_jail())),
+        }
+        0.0
+    }
+
+    /// `GetPCInJail` as this run sees it: a `GoToJail` earlier in the run, or the world's
+    /// [`MwWorld::pc_in_jail`].
+    pub fn pc_in_jail(&self) -> bool {
+        self.overlay.jailed || self.view.env.pc_in_jail(self.view.ctx)
+    }
+
+    /// `ShowMap`: appends its [`GameOp::ShowMap`]; `false` (and no op) for an empty prefix, which
+    /// `OpenMW` refuses (`guiextensions.cpp` `OpShowMap` throws and ends the script).
+    pub fn show_map(&mut self, prefix: &str) -> bool {
+        if prefix.is_empty() {
+            return false;
+        }
+        self.ops.push(GameOp::ShowMap { prefix: prefix.to_owned() });
+        true
     }
 
     // AI packages (`script_ai`).

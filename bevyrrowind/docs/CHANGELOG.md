@@ -3,6 +3,9 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (dialogue loop, DQ-15a): the guards' "pay the fine" / "go to jail" lines and map-marking lines now run
+  their script calls instead of skipping them (all 455 such lines in Morrowind); nothing happens in game yet until the
+  next slice hands them to crime and the map.
 - 2026-12-01 (dialogue loop, DJ-7): in the talk lab, `7` makes the nearest NPC react to a theft and `8` start a fight,
   each with its own Morrowind voice line and subtitle (stand-ins until crime and AI send these); owner check DJ-7 registered.
 - 2026-12-01 (dialogue loop, DQ-50): NPCs can now bring up what they know of you when they first see you or greet you,

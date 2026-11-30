@@ -10,7 +10,7 @@ use std::fmt;
 
 use mw_script::ast::{Call, Ident, Target as AstTarget, VarRef, VarType};
 use mw_script::functions::Function;
-use mw_script::interp::{Host, Interpreter, Locals, MessageArg};
+use mw_script::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg};
 use mw_script::{
     AiCall, Env, FunctionTable, MemberLookup, Parsed, SourceKind, StatCall, parse_and_resolve,
 };
@@ -39,6 +39,9 @@ pub enum ResultReport {
     Inert { response: RecordId, reason: String },
     /// A variable nobody declares (`"global x"`, `"speaker.x"`, `"id.x"`): read 0, write dropped.
     UnknownVariable(String),
+    /// `ShowMap` with an empty prefix: nothing marked (`OpenMW` ends the script there; the rest
+    /// of ours runs, dialogue-crime-hooks.md).
+    EmptyShowMap,
 }
 
 impl fmt::Display for ResultReport {
@@ -49,6 +52,7 @@ impl fmt::Display for ResultReport {
                 write!(f, "result of {response} does not compile ({reason})")
             }
             Self::UnknownVariable(name) => write!(f, "result scripts: unknown variable {name}"),
+            Self::EmptyShowMap => write!(f, "result scripts: ShowMap with an empty prefix ignored"),
         }
     }
 }
@@ -320,6 +324,17 @@ impl Host for RunHost<'_> {
 
     fn ai(&mut self, target: &AstTarget, call: &AiCall) -> Option<f64> {
         Some(self.run.ai(&api::target(target), call))
+    }
+
+    fn crime(&mut self, f: CrimeFn) -> Option<f64> {
+        Some(self.run.crime_fn(f))
+    }
+
+    fn show_map(&mut self, prefix: &str) -> bool {
+        if !self.run.show_map(prefix) {
+            self.reports.push(ResultReport::EmptyShowMap);
+        }
+        true
     }
 
     fn unhandled(&mut self, function: &Function, _call: &Call) -> f64 {

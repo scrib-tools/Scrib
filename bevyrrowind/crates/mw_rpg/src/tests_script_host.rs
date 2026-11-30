@@ -10,7 +10,7 @@ use sf_records::RecordId;
 use sf_rpg::{ActorKey, CharacterRpg, ConversationCtx, PlayerId, WorldRpg};
 
 use crate::{
-    GameOp, GameView, GlobalNumber, MwWorld, ScriptHost, ScriptReport, ScriptReports, ScriptVar,
+    CrimeCall, GameOp, GameView, GlobalNumber, MwWorld, ScriptHost, ScriptReport, ScriptReports, ScriptVar,
     Target,
 };
 
@@ -265,4 +265,61 @@ fn global_say_and_stream_music() {
     let ops = tick(&set, &interp, &mut instances, &mut reports);
     assert_eq!(ops.len(), 2, "runs every tick");
     assert_eq!(reports.drain(), [ScriptReport::NoSelf { script: "dq_music".into(), function: "Say".into() }]);
+}
+
+/// DQ-15a: a global script's crime calls and `ShowMap` become ops; an empty prefix is reported
+/// and dropped; `GetPCInJail` sees a `GoToJail` committed earlier in the tick, not a rolled-back
+/// one.
+#[test]
+fn global_crime_calls_show_map_and_jail_read_back() {
+    let fine = "Begin dq_fine
+PayFineThief
+ShowMap \"Vivec\"
+ShowMap \"\"
+End
+";
+    let runaway = "Begin dq_jail
+GoToJail
+while ( 1 )
+set g_count to g_count + 1
+endwhile
+End
+";
+    let reader = "Begin dq_read
+set g_seen to GetPCInJail
+End
+";
+    let jail = "Begin dq_jok
+GoToJail
+End
+";
+    let set = set_of(&[("dq_fine", fine), ("dq_jail", runaway), ("dq_read", reader), ("dq_jok", jail)]);
+    let mut interp = Interpreter::new(FunctionTable::vanilla());
+    interp.step_limit = 1000;
+    let mut instances = GlobalInstances::default();
+    for script in ["dq_fine", "dq_jail", "dq_read"] {
+        instances.start(&set, script, None);
+    }
+    let mut reports = ScriptReports::default();
+    let ops = tick(&set, &interp, &mut instances, &mut reports);
+    assert_eq!(
+        ops,
+        [
+            GameOp::Crime(CrimeCall::PayFineThief),
+            GameOp::ShowMap { prefix: "Vivec".into() },
+            // dq_jail hit the step limit: its GoToJail is gone, so dq_read sees no jail.
+            GameOp::SetGlobal { name: id("g_seen"), value: 0.0 },
+        ]
+    );
+    assert_eq!(reports.drain(), [ScriptReport::EmptyShowMap { script: "dq_fine".into() }]);
+
+    let mut instances = GlobalInstances::default();
+    for script in ["dq_jok", "dq_read"] {
+        instances.start(&set, script, None);
+    }
+    let ops = tick(&set, &interp, &mut instances, &mut reports);
+    assert_eq!(
+        ops,
+        [GameOp::Crime(CrimeCall::GoToJail), GameOp::SetGlobal { name: id("g_seen"), value: 1.0 }]
+    );
 }

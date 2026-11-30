@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use crate::aifn::AiCall;
 use crate::ast::{Call, Ident, Script, Target, VarRef, VarType};
 use crate::functions::{Function, FunctionTable};
-use crate::interp::{Host, Interpreter, Locals, MessageArg, RunError, ScriptOp, store};
+use crate::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg, RunError, ScriptOp, store};
 use crate::locals::LocalKey;
 use crate::resolve::Env;
 use crate::statfn::StatCall;
@@ -566,6 +566,12 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
     }
     fn ai(&mut self, target: &Target, call: &AiCall) -> Option<f64> {
         self.inner.ai(target, call)
+    }
+    fn crime(&mut self, f: CrimeFn) -> Option<f64> {
+        self.inner.crime(f)
+    }
+    fn show_map(&mut self, prefix: &str) -> bool {
+        self.inner.show_map(prefix)
     }
     fn script(&mut self, target: &Target, op: ScriptOp, script: &Ident) -> Option<f64> {
         let id = script.key.clone();

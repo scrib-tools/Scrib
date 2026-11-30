@@ -150,3 +150,12 @@ an empty `ShowMap` prefix skips the call instead of ending the script (the insta
 | DQ-15b | `crime_hooks.rs`: messages out/in, `PcInJail`, two-call jail, arrest globals | `mw_rpg_bevy` (+ `mw_crime` dep) | `test -p mw_rpg_bevy`; deny, hakari |
 | DQ-15c | `sf_rpg::talk` (`TalkRequest`, `TalkClosed`, `TalkCause`), host wiring | `sf_rpg`, `mw_rpg_bevy` | `test -p sf_rpg -p mw_rpg_bevy` |
 | DQ-15d | real-install reachability; "For the crime loop" message list | `mw_rpg_bevy` | `test -p mw_rpg_bevy` |
+
+## As built
+
+- **DQ-15a** (2026-12-01): the five are `Builtin`s (`PayFine`, `PayFineThief`, `GoToJail`, `GetPcInJail`, `ShowMap`)
+  dispatching to `Host::crime(CrimeFn)` / `Host::show_map` (the `ScriptOp` pattern, no new `Binding` family);
+  `InstanceHost` forwards both. `GameRun::{crime, crime_fn, pc_in_jail, show_map}` + `Overlay::jailed`; reports
+  `ResultReport::EmptyShowMap`, `ScriptReport::EmptyShowMap { script }`. `mw_rpg_bevy` logs the two ops at debug until
+  DQ-15b. Real install: 455 INFO results + 6 scripts use them, all run (14 crime ops, 522 `ShowMap` ops on a first
+  pass), no empty prefix, **0 results read `GetPCCrimeLevel` after settling**, so the same-run gap needs no overlay.

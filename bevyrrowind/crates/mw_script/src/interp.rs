@@ -62,10 +62,15 @@ pub enum Builtin {
     StartScript,
     StopScript,
     ScriptRunning,
+    PayFine,
+    PayFineThief,
+    GoToJail,
+    GetPcInJail,
+    ShowMap,
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 18] = [
+    pub const ALL: [Builtin; 23] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -84,6 +89,11 @@ impl Builtin {
         Builtin::StartScript,
         Builtin::StopScript,
         Builtin::ScriptRunning,
+        Builtin::PayFine,
+        Builtin::PayFineThief,
+        Builtin::GoToJail,
+        Builtin::GetPcInJail,
+        Builtin::ShowMap,
     ];
 
     /// The function table's canonical name.
@@ -107,6 +117,11 @@ impl Builtin {
             Builtin::StartScript => "StartScript",
             Builtin::StopScript => "StopScript",
             Builtin::ScriptRunning => "ScriptRunning",
+            Builtin::PayFine => "PayFine",
+            Builtin::PayFineThief => "PayFineThief",
+            Builtin::GoToJail => "GoToJail",
+            Builtin::GetPcInJail => "GetPCInJail",
+            Builtin::ShowMap => "ShowMap",
         }
     }
 }
@@ -182,6 +197,20 @@ pub enum ScriptOp {
     Running,
 }
 
+/// A crime function, as [`Host::crime`] receives it (`OpenMW` `mwscript/miscextensions.cpp`
+/// 1351-1393 at 4e718b50; dialogue-crime-hooks.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CrimeFn {
+    /// `PayFine`: bounty 0, stolen goods confiscated, crimes forgiven, weapon holstered.
+    PayFine,
+    /// `PayFineThief`: bounty 0, crimes forgiven (the Thieves Guild's fence).
+    PayFineThief,
+    /// `GoToJail`: settles now; the jail itself comes once the player leaves the dialogue.
+    GoToJail,
+    /// `GetPCInJail`: 1 from the first `GoToJail` until the sentence ends.
+    GetPcInJail,
+}
+
 /// What the interpreter needs from the game. Ids arrive as written (`Ident::key` is the
 /// lowercase lookup form); counts and indices are already truncated to integers.
 pub trait Host {
@@ -250,6 +279,23 @@ pub trait Host {
     fn script(&mut self, target: &Target, op: ScriptOp, script: &Ident) -> Option<f64> {
         let _ = (target, op, script);
         None
+    }
+
+    /// A crime function ([`CrimeFn`]); the call reads the returned value (`GetPCInJail` only).
+    /// `None`: this host doesn't run crime, and the call goes to [`Host::unhandled`]. Default:
+    /// `None`.
+    fn crime(&mut self, f: CrimeFn) -> Option<f64> {
+        let _ = f;
+        None
+    }
+
+    /// `ShowMap "prefix"`: mark every exterior cell whose name starts with `prefix` as visited
+    /// on the world map (`OpenMW` `mwscript/guiextensions.cpp` `OpShowMap`; `prefix` as written,
+    /// maybe empty: the host reports that). `false`: this host has no map, and the call goes to
+    /// [`Host::unhandled`]. Default: `false`.
+    fn show_map(&mut self, prefix: &str) -> bool {
+        let _ = prefix;
+        false
     }
 
     /// Any other function. Its numeric arguments were evaluated (calls inside them ran);
@@ -633,30 +679,56 @@ impl Run<'_, '_> {
                 let delta = self.int(call, 0);
                 self.host.mod_disposition(target, delta);
             }
-            Builtin::MessageBox => {
-                let format = match call.args.first() {
-                    Some(Arg::Str(s) | Arg::Word(s)) => s.as_str(),
-                    _ => "",
-                };
-                let mut args = Vec::with_capacity(call.args.len().saturating_sub(1));
-                for a in call.args.iter().skip(1) {
-                    args.push(match a {
-                        Arg::Expr(e) => MessageArg::Num(self.expr(e)),
-                        Arg::Str(s) => MessageArg::Str(s.clone()),
-                        Arg::Word(s) => MessageArg::Word(s.clone()),
-                        Arg::Id(id) => MessageArg::Word(id.text.clone()),
-                        Arg::Axis(_) | Arg::Missing => continue,
-                    });
-                }
-                self.host.message_box(format, &args);
-            }
+            Builtin::MessageBox => self.message_box_call(call),
             Builtin::PlaySound => self.host.play_sound(&id(0)),
             Builtin::Say | Builtin::StreamMusic => self.sound_call(builtin, call),
             Builtin::StartScript => return self.script_call(ScriptOp::Start, call, &id(0)),
             Builtin::StopScript => return self.script_call(ScriptOp::Stop, call, &id(0)),
             Builtin::ScriptRunning => return self.script_call(ScriptOp::Running, call, &id(0)),
+            Builtin::PayFine => return self.crime_call(CrimeFn::PayFine, call),
+            Builtin::PayFineThief => return self.crime_call(CrimeFn::PayFineThief, call),
+            Builtin::GoToJail => return self.crime_call(CrimeFn::GoToJail, call),
+            Builtin::GetPcInJail => return self.crime_call(CrimeFn::GetPcInJail, call),
+            Builtin::ShowMap => self.show_map_call(call),
         }
         0.0
+    }
+
+    /// `MessageBox`: the format text and the evaluated arguments after it, to
+    /// [`Host::message_box`].
+    fn message_box_call(&mut self, call: &Call) {
+        let format = match call.args.first() {
+            Some(Arg::Str(s) | Arg::Word(s)) => s.as_str(),
+            _ => "",
+        };
+        let mut args = Vec::with_capacity(call.args.len().saturating_sub(1));
+        for a in call.args.iter().skip(1) {
+            args.push(match a {
+                Arg::Expr(e) => MessageArg::Num(self.expr(e)),
+                Arg::Str(s) => MessageArg::Str(s.clone()),
+                Arg::Word(s) => MessageArg::Word(s.clone()),
+                Arg::Id(id) => MessageArg::Word(id.text.clone()),
+                Arg::Axis(_) | Arg::Missing => continue,
+            });
+        }
+        self.host.message_box(format, &args);
+    }
+
+    /// `ShowMap` through [`Host::show_map`], else [`Host::unhandled`] (void).
+    fn show_map_call(&mut self, call: &Call) {
+        if !self.host.show_map(&text_arg(call, 0)) {
+            self.host.unhandled(self.interp.table.function(call.function), call);
+        }
+    }
+
+    /// A crime function through [`Host::crime`], else [`Host::unhandled`]; only `GetPCInJail`
+    /// has a value.
+    fn crime_call(&mut self, f: CrimeFn, call: &Call) -> f64 {
+        let value = match self.host.crime(f) {
+            Some(v) => v,
+            None => self.host.unhandled(self.interp.table.function(call.function), call),
+        };
+        if f == CrimeFn::GetPcInJail { value } else { 0.0 }
     }
 
     /// `Say` / `StreamMusic` through [`Host::say`] / [`Host::stream_music`], else

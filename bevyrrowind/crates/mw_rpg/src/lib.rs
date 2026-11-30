@@ -60,7 +60,7 @@ pub use rules::{
     CompileStats, MwFacts, MwKey, MwRules, PackRuleError, SERVICE_REFUSAL_CONCEPT, VOICE_CONCEPTS, voice_concept,
 };
 pub use result::{ResultCall, ResultEffect, ResultError, ResultRunner, Target};
-pub use api::{Checkpoint, GameOp, GameRun, GameView, MwWorld, ScriptVar};
+pub use api::{Checkpoint, CrimeCall, GameOp, GameRun, GameView, MwWorld, ScriptVar};
 pub use runner::{MwResultRunner, MwResults, ResultReport, ResultState, WorldEnv};
 pub use script_ai::{AiPush, MwAi, NoAi};
 pub use script_host::{ScriptHost, ScriptReport, ScriptReports};
@@ -91,6 +91,8 @@ mod tests;
 mod tests_barter;
 #[cfg(test)]
 mod tests_calendar;
+#[cfg(test)]
+mod tests_crime_install;
 #[cfg(test)]
 mod tests_disposition;
 #[cfg(test)]

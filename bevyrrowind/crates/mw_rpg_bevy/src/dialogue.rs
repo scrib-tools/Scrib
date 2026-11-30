@@ -829,6 +829,7 @@ impl Rpg {
                 mw_rpg::ResultReport::Unhandled(name) => return Err(format!("{name}: not runnable from the console yet")),
                 mw_rpg::ResultReport::Inert { reason, .. } => return Err(reason),
                 mw_rpg::ResultReport::UnknownVariable(name) => out.push(format!("note: unknown variable {name}")),
+                mw_rpg::ResultReport::EmptyShowMap => out.push("note: ShowMap with an empty prefix ignored".into()),
             }
         }
         for mut effect in effects {
@@ -1080,6 +1081,8 @@ impl Rpg {
                     debug!("result scripts: AI push {push:?} on {target:?} names no actor");
                 }
             }
+            // No consumer yet: DQ-15b sends these as messages (dialogue-crime-hooks.md "Host side").
+            e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => debug!("result scripts: {e:?} not wired yet (DQ-15b)"),
         }
         events
     }

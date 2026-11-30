@@ -135,7 +135,9 @@ No `--off` part. Unknown MWScript functions are reported once per session by `Mw
 
 ## Known limits
 Object (local) MWScripts do not run yet (DQ-5); globals do, with ~63 % of call sites bound (DQ-2): unbound calls are
-reported once. Step limit is the tunable's default, not the store's. Luau beyond L3 is `[p]` (ROADMAP). Crime, crafting and services have adapter
+reported once. Step limit is the tunable's default, not the store's. The guards' `PayFine`/`PayFineThief`/`GoToJail`
+and `ShowMap` run and yield `GameOp::Crime`/`ShowMap` (DQ-15a), but the game only logs them until DQ-15b sends them to
+crime and the map; `GetPCInJail` is 1 only after a `GoToJail` in the same tick (`MwWorld::pc_in_jail` defaults false). Luau beyond L3 is `[p]` (ROADMAP). Crime, crafting and services have adapter
 specs; check each ROADMAP line for status before relying on them.
 
 ## Crime host (`sf_crime_bevy`)

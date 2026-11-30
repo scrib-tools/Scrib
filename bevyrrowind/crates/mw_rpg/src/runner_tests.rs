@@ -9,7 +9,7 @@ use sf_rpg::{
 };
 
 use crate::{
-    GlobalNumber, MwResults, MwWorld, ResultCall, ResultEffect, ResultError, ResultReport,
+    CrimeCall, GlobalNumber, MwResults, MwWorld, ResultCall, ResultEffect, ResultError, ResultReport,
     ResultRunner, ResultState, ScriptVar, Target, VarType,
 };
 
@@ -23,9 +23,14 @@ struct TestWorld {
     globals: HashMap<RecordId, GlobalNumber>,
     vars: HashMap<(Target, RecordId), ScriptVar>,
     items: HashMap<(Target, RecordId), u64>,
+    /// `GetPCInJail`'s world answer.
+    jailed: bool,
 }
 
 impl MwWorld for TestWorld {
+    fn pc_in_jail(&self, _: &ConversationCtx) -> bool {
+        self.jailed
+    }
     fn global(&self, name: &RecordId) -> Option<GlobalNumber> {
         self.globals.get(name).copied()
     }
@@ -378,4 +383,34 @@ fn message_box_formats_as_openmw() {
             },
         ]
     );
+}
+
+/// DQ-15a: the crime calls and `ShowMap` become effects in call order; `GetPCInJail` reads the
+/// world, and 1 after a `GoToJail` earlier in the same result; an empty prefix is reported once
+/// and dropped.
+#[test]
+fn crime_calls_show_map_and_jail_reads() {
+    let mut f = Fixture::new();
+    let state = |v: f32| ResultEffect::SetLocal { target: Target::Speaker, name: id("state"), value: v };
+    assert_eq!(
+        f.run("set state to GetPCInJail
+PayFine
+PayFineThief
+GoToJail
+set state to GetPCInJail
+ShowMap \"Vivec\""),
+        [
+            state(0.0),
+            ResultEffect::Crime(CrimeCall::PayFine),
+            ResultEffect::Crime(CrimeCall::PayFineThief),
+            ResultEffect::Crime(CrimeCall::GoToJail),
+            state(1.0),
+            ResultEffect::ShowMap { prefix: "Vivec".into() },
+        ]
+    );
+    f.env.jailed = true;
+    assert_eq!(f.run_as("in_jail", "set state to GetPCInJail").unwrap(), [state(1.0)]);
+    assert_eq!(f.run_as("empty", "ShowMap \"\"
+PayFine").unwrap(), [ResultEffect::Crime(CrimeCall::PayFine)]);
+    assert_eq!(f.results.drain_reports(), [ResultReport::EmptyShowMap]);
 }
