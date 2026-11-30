@@ -1,0 +1,11 @@
+// The framework's shipped difficulty table (combat-difficulty.md "Profile"). Content replaces or adds
+// rows. All values are Guess: no shipped game's numbers were sourced. `tokens` are offsets on the
+// Normal counts (combat.npc.tokens.*); `startup_rate` (0, 1] slows NPC windups.
+DifficultyTable(
+    default: "normal",
+    rows: [
+        (id: "story", tokens: (-1, -1, 0), skill_scale: 0.5, startup_rate: 0.85, damage_to_player: 0.5, damage_by_player: 1.5),
+        (id: "normal", tokens: (0, 0, 0), skill_scale: 1.0, startup_rate: 1.0, damage_to_player: 1.0, damage_by_player: 1.0),
+        (id: "hard", tokens: (1, 1, 1), skill_scale: 1.25, startup_rate: 1.0, damage_to_player: 1.5, damage_by_player: 1.0),
+    ],
+)

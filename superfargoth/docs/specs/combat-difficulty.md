@@ -144,3 +144,10 @@ assist is ours (Stellar Blade's 0.5 s press-to-skill note in the research is abo
 - **C28c** settings: `ui.setting` records + the `sf_combat_bevy` bridge into `CombatDifficulty` and the player's
   `Assists`. Test: a store change gives the resource and component the same frame (headless app).
 - C6e, C2d, C26 call the rest when they land (their rows, not C28's).
+
+## As built (C28a, 2026-12-01)
+
+- `sf_combat::difficulty`: `DifficultyRow` (unset fields neutral), `DifficultyTable::{from_ron, builtin, row}` (`from_ron` refuses
+  a missing default row, non-finite or negative scales, `startup_rate` outside `(0, 1]`; errors as text), shipped
+  `sf_combat/data/difficulty.ron`, `Assists`, `AssistTuning` (`combat.assist.*`), and the seven functions. A lowered cap shows
+  in the pool's `cap` only: holders are kept (`tokens::step` already reads caps per tick). Tests: `difficulty_tests.rs`.

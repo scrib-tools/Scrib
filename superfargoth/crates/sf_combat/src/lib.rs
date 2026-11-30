@@ -16,6 +16,7 @@
 #![allow(clippy::many_single_char_names)]
 
 mod aim;
+pub mod difficulty;
 pub mod feel;
 mod fighter;
 mod hitstop;
