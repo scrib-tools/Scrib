@@ -164,6 +164,12 @@ pub enum CombatEvent {
     Missed { attacker: CharacterId, defender: CharacterId, hit: u8 },
     /// Health reached 0; `killer`: the killing hit's credit.
     Died { who: CharacterId, killer: Option<CharacterId> },
+    /// An item-use move (C32): the host takes one piece of the item it offered (`spend`) and applies
+    /// it to `who` (`apply`). By default one event at the sip with both; `combat.use.spend_on_start`
+    /// splits it (spend on the start tick, apply at the sip).
+    ItemUse { who: CharacterId, spend: bool, apply: bool },
+    /// The item-use move ended before its sip (a forced reaction, death): nothing applies (C32).
+    ItemUseCancelled { who: CharacterId },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -202,6 +208,7 @@ pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]
     let near: Vec<bool> = (0..units.len()).map(|i| hostile_near(units, i)).collect();
     for (u, near) in units.iter_mut().zip(near) {
         vitals(ctx, u, rules, near);
+        crate::item_use::track(ctx, u, out);
     }
     let pending = sweep(ctx, units);
     let mut stops: Vec<Option<HitStop>> = vec![None; units.len()];

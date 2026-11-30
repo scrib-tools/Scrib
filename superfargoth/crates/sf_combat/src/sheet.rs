@@ -14,7 +14,7 @@ use glam::Vec3;
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 use sf_action::{
-    ActionClass, Category, ClassSet, ClockTime, Entry, Exit, ExitOn, ExitTo, LookRule, StickSide, MoveKind, MoveRule, MovesetKey, Origin, Owner, Prev, RuleKey, RuleSetBuilder, SlotInfo, SlotKey,
+    ActionClass, Category, ClassSet, ClockTime, Entry, Exit, ExitOn, ExitTo, Layer, LookRule, StickSide, MoveKind, MoveRule, MovesetKey, Origin, Owner, Prev, RuleKey, RuleSetBuilder, SlotInfo, SlotKey,
     SlotTable, SquareUp, TagId, TimeWarp, Window, WindowKind, WindowPolicy,
 };
 
@@ -188,6 +188,25 @@ pub struct MoveDef {
     /// backstep; rank it above the roll).
     #[serde(default)]
     pub still: bool,
+    /// An item-use move (C32; classes `[Item]`): drinking, eating. `sip` (move time) is where the
+    /// item is spent and applied (`CombatEvent::ItemUse`).
+    #[serde(default)]
+    pub use_item: Option<UseItemDef>,
+    /// Walk while it plays (C32, C8): `Some(s)` makes a body-steered move (`Owner::Sim`), walking
+    /// at most, x `s` (0 = rooted); `None` (default) a clip-driven one.
+    #[serde(default)]
+    pub move_scale: Option<f32>,
+    /// Where the host plays its clips (`Upper`: over locomotion, a masked slot).
+    #[serde(default)]
+    pub layer: Layer,
+}
+
+/// An item-use move's timing (C32).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UseItemDef {
+    /// The sip: the item is spent and applied here (move time, clip time for a phased move).
+    pub sip: f32,
 }
 
 /// The hit-stop's ease back to full rate. The hold comes from the hit row's `stop` or the hit feel
@@ -389,6 +408,8 @@ pub struct MoveSpec {
     pub regen_from: ClockTime,
     /// A guard move's guard (regeneration then runs at the guarding rate throughout).
     pub guard: Option<GuardSpec>,
+    /// An item-use move's sip (C32): the item is spent and applied when the clock reaches it.
+    pub sip: Option<ClockTime>,
 }
 
 impl MoveSpec {
@@ -466,6 +487,8 @@ pub struct Movesets {
     pub feel: crate::HitFeelTable,
     /// Poise numbers (C3a; the built-in values until the content sets them).
     pub poise: crate::PoiseTuning,
+    /// Item-use rule (C32; the built-in value until the content sets it).
+    pub use_item: crate::UseTuning,
 }
 
 impl Movesets {
@@ -758,6 +781,28 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             .map(|w| w.start)
             .min()
             .unwrap_or(end);
+        // Item use (C32): the sip inside the move; no cancel before it (the drink commits).
+        if m.move_scale.is_some_and(|s| !(s.is_finite() && (0.0..=1.0).contains(&s))) {
+            errors.push(err(Some(name), "move_scale must be in [0, 1]".into()));
+        }
+        let sip = match m.use_item {
+            Some(_) if !m.classes.contains(&ActionClass::Item) => {
+                errors.push(err(Some(name), "use_item: only an Item move (classes [Item]) uses an item".into()));
+                None
+            }
+            Some(u) if !(u.sip.is_finite() && u.sip >= 0.0 && at(u.sip) < length) => {
+                errors.push(err(Some(name), "use_item: sip must be inside the move".into()));
+                None
+            }
+            Some(u) => {
+                let sip = at(u.sip);
+                if windows.iter().any(|w| matches!(w.kind, WindowKind::Cancel(_)) && w.start < sip) {
+                    warnings.push(format!("moveset '{}', move '{name}': a cancel window opens before the sip (the use can end unspent)", def.id));
+                }
+                Some(sip)
+            }
+            None => None,
+        };
         // `from`: authored (sheet names prefixed) plus chain sources; a lock-on variant with none
         // authored takes its base's.
         let variant = variants.get(name.as_str()).copied();
@@ -782,18 +827,35 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             category: m.category,
             rank,
             slots: present,
-            owner: Owner::Clip { root_scale: m.root_scale, square_up: m.square_up, warp },
+            // A walking move (C32) is body-steered; the rest are clip-driven.
+            owner: if m.move_scale.is_some() { Owner::Sim } else { Owner::Clip { root_scale: m.root_scale, square_up: m.square_up, warp } },
             entry: Entry { classes: m.classes.clone(), still: m.still, moveset: Some(def.id.clone()), from, lock: variant.map(|(_, s)| s), ..Entry::default() },
             windows: WindowPolicy::Committed,
             exits: Vec::new(),
             launch: None,
-            steer: false,
+            steer: m.move_scale.is_some_and(|s| s > 0.0),
             redo_ticks: 0,
             look: m.look,
+            move_scale: m.move_scale.unwrap_or(1.0),
+            layer: m.layer,
         });
         moves.moves.insert(
             RuleKey::of(&id),
-            MoveSpec { id, category: m.category, classes: ClassSet::of(&m.classes), warp, cost: m.cost, slots: spans, length, hits, iframes, armor, regen_from, guard },
+            MoveSpec {
+                id,
+                category: m.category,
+                classes: ClassSet::of(&m.classes),
+                warp,
+                cost: m.cost,
+                slots: spans,
+                length,
+                hits,
+                iframes,
+                armor,
+                regen_from,
+                guard,
+                sip,
+            },
         );
     }
     let mut reactions = ReactionTable::default();
@@ -910,6 +972,8 @@ fn forced_rule(id: &str, moveset: &str, slot: &str, owner: Owner, exits: Vec<Exi
         steer: false,
         redo_ticks: 0,
         look: None,
+        move_scale: 1.0,
+        layer: Layer::Full,
     }
 }
 
@@ -928,6 +992,7 @@ fn forced_spec(id: String, warp: TimeWarp, slot: &str, len: ClockTime, iframes: 
         armor: Vec::new(),
         regen_from,
         guard: None,
+        sip: None,
     }
 }
 

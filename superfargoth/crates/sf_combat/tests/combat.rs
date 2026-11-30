@@ -50,6 +50,7 @@ const CLIPS: &[(&str, f32)] = &[
     ("react.test.down", 1.0),
     ("react.test.get_up", 1.2),
     ("dodge.test.backstep", 0.6),
+    ("use.test.drink", 1.4),
 ];
 
 /// Roll root track: straight ahead over the clip.
@@ -2199,4 +2200,152 @@ fn a_neutral_dodge_backsteps_and_a_directed_one_rolls() {
     assert!(w.started(0, w.key("roll")));
     let backstep = w.key("backstep");
     assert!(w.actors[0].out.refusals.iter().any(|r| r.rule == backstep && r.reason == Refused::Still));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Consumables mid-fight (C32)
+
+/// An item-use move: sip at 0.8 s of 1.4 s, walking at half the walk speed on the upper body,
+/// half poise damage throughout, no cancel before 1.1 s.
+const USE_MOVE: &str = r#"moves: {
+        "use": (
+            category: Interact, classes: [Item], from: [Any], rank: 10,
+            slots: ["use.test.drink"], use_item: (sip: 0.8), move_scale: Some(0.5), layer: Upper,
+            armor: [(0.0, End, 0.5)],
+            windows: [Cancel([Move, Dodge, Guard], 1.1, End)],
+        ),"#;
+
+fn use_sheet_with(moves: &str) -> Result<CompiledSheet, Vec<sf_combat::SheetError>> {
+    let text = SHEET.replacen("moves: {", moves, 1);
+    assert_ne!(text, SHEET, "the test sheet has a moves map");
+    load(&text, &clip_len)
+}
+
+fn use_world() -> World {
+    let sheet = use_sheet_with(USE_MOVE).expect("use sheet loads");
+    let mut w = World::with_sheet(Box::new(StandardRules::default()), &sheet);
+    w.spawn(Vec3::ZERO, 0.0);
+    w.spawn(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+    w.settle();
+    w
+}
+
+/// `(tick, event)` of actor `i`'s item-use events.
+fn uses(w: &World, i: usize) -> Vec<(Tick, CombatEvent)> {
+    let who = w.actors[i].fighter.id;
+    w.log
+        .iter()
+        .filter(|(_, e)| matches!(*e, CombatEvent::ItemUse { who: x, .. } | CombatEvent::ItemUseCancelled { who: x } if x == who))
+        .copied()
+        .collect()
+}
+
+/// Actor 1 (the drinker) presses Item; actor 0 presses `attack` on the same tick (if any). Runs until
+/// the drinker is back in Loco; returns the drinker's start tick.
+fn drink(w: &mut World, attack: Option<ActionClass>) -> Tick {
+    let a0 = attack.map(press).unwrap_or_default();
+    w.run(&[a0, press(ActionClass::Item)]);
+    assert!(w.started(1, w.key("use")), "the drink starts on its press");
+    let start = w.tick;
+    w.until_loco(1, 400);
+    start
+}
+
+#[test]
+fn an_item_use_move_compiles_to_a_walking_upper_body_move_and_others_stay_clip() {
+    let s = use_sheet_with(USE_MOVE).unwrap();
+    let rule = |m: &str| s.rules.iter().find(|r| r.id == format!("test_sword.{m}")).unwrap().clone();
+    let drink = rule("use");
+    assert_eq!((drink.owner, drink.steer, drink.move_scale, drink.layer), (sf_action::Owner::Sim, true, 0.5, sf_action::Layer::Upper));
+    let light = rule("light1");
+    assert!(matches!(light.owner, sf_action::Owner::Clip { .. }));
+    assert_eq!((light.steer, light.move_scale, light.layer), (false, 1.0, sf_action::Layer::Full));
+    let spec = &s.moves.moves[&s.rule_key("use")];
+    assert_eq!(spec.sip, Some(sf_action::ClockTime::from_secs(0.8)));
+    assert_eq!(s.moves.moves[&s.rule_key("light1")].sip, None);
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+}
+
+#[test]
+fn item_use_load_checks() {
+    // A cancel before the sip warns (the use could end unspent).
+    let early = USE_MOVE.replace("Cancel([Move, Dodge, Guard], 1.1, End)", "Cancel([Dodge], 0.5, End)");
+    let s = use_sheet_with(&early).unwrap();
+    assert!(s.warnings.iter().any(|w| w.contains("before the sip")), "{:?}", s.warnings);
+    // Only an Item move uses an item; the sip lies inside the move; the scale in [0, 1].
+    for (from, to) in [("classes: [Item]", "classes: [Interact]"), ("sip: 0.8", "sip: 1.4"), ("Some(0.5)", "Some(1.5)")] {
+        let err = use_sheet_with(&USE_MOVE.replace(from, to)).unwrap_err();
+        assert!(err.iter().any(|e| e.message.contains("use_item") || e.message.contains("move_scale")), "{to}: {err:?}");
+    }
+}
+
+#[test]
+fn a_drink_sips_once_on_its_tick_walking_at_the_cap() {
+    let mut w = use_world();
+    // Full stick forward the whole time: the drink walks (it never runs) and keeps playing.
+    let stick = Command { stick: Vec2::Y, ..Command::default() };
+    let mut first = press(ActionClass::Item);
+    first.stick = Vec2::Y;
+    w.run(&[Command::default(), first]);
+    assert!(w.started(1, w.key("use")));
+    let start = w.tick;
+    for _ in 0..30 {
+        w.run(&[Command::default(), stick]);
+        assert_eq!(w.actors[1].state.mov, w.key("use"));
+        assert_eq!(format!("{:?}", w.actors[1].out.intent.gait), "Walk");
+        assert!(w.actors[1].out.intent.desired_velocity.length() > 0.0, "the stick steers the drink");
+    }
+    w.until_loco(1, 400);
+    // 0.8 s = 48 ticks; the start tick plays the first.
+    assert_eq!(uses(&w, 1), vec![(Tick(start.0 + 47), CombatEvent::ItemUse { who: w.actors[1].fighter.id, spend: true, apply: true })]);
+}
+
+#[test]
+fn a_hit_on_a_fighter_without_a_pool_cancels_the_drink_unspent() {
+    let mut w = use_world();
+    drink(&mut w, Some(ActionClass::Light));
+    assert_eq!(w.landings().len(), 1, "{:?}", w.log);
+    let who = w.actors[1].fighter.id;
+    let ev = uses(&w, 1);
+    assert_eq!(ev.len(), 1, "{ev:?}");
+    assert_eq!(ev[0].1, CombatEvent::ItemUseCancelled { who });
+    // Cancelled on the tick the reaction replaced the drink (the tick after the landing).
+    assert_eq!(ev[0].0, w.landings()[0].0.next());
+}
+
+#[test]
+fn a_held_poise_pool_flinches_and_the_drink_sips_after_the_hold() {
+    let mut w = use_world();
+    w.actors[1].fighter.vitals.poise = Some(Pool::full(100.0));
+    let start = drink(&mut w, Some(ActionClass::Light));
+    assert_eq!(w.landings().len(), 1, "{:?}", w.log);
+    let ev = uses(&w, 1);
+    assert_eq!(ev.len(), 1, "{ev:?}");
+    assert_eq!(ev[0].1, CombatEvent::ItemUse { who: w.actors[1].fighter.id, spend: true, apply: true });
+    // The flinch's hit-stop holds the drinker's clock: the sip comes later than unhit.
+    assert!(ev[0].0.0 > start.0 + 47, "{ev:?}");
+    // The armour halved the poise damage (light1 mv 1.0 x 10 per mv).
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 95.0);
+}
+
+#[test]
+fn spend_on_start_spends_on_the_press_and_applies_at_the_sip() {
+    let mut w = use_world();
+    w.movesets.use_item.spend_on_start = true;
+    let who = w.actors[1].fighter.id;
+    let start = drink(&mut w, None);
+    assert_eq!(
+        uses(&w, 1),
+        vec![
+            (start, CombatEvent::ItemUse { who, spend: true, apply: false }),
+            (Tick(start.0 + 47), CombatEvent::ItemUse { who, spend: false, apply: true }),
+        ]
+    );
+    // Interrupted: spent on the press, then cancelled, never applied.
+    let mut w = use_world();
+    w.movesets.use_item.spend_on_start = true;
+    let start = drink(&mut w, Some(ActionClass::Light));
+    let ev: Vec<_> = uses(&w, 1).into_iter().map(|(_, e)| e).collect();
+    assert_eq!(ev, vec![CombatEvent::ItemUse { who, spend: true, apply: false }, CombatEvent::ItemUseCancelled { who }]);
+    assert_eq!(uses(&w, 1)[0].0, start);
 }

@@ -119,6 +119,9 @@ pub struct FightState {
     /// Poise-broken (riposte-eligible) before this tick (C3a).
     #[serde(default)]
     pub poise_broken_until: Option<Tick>,
+    /// An item-use move before its sip (C32).
+    #[serde(default)]
+    pub using: Option<crate::UseRun>,
 }
 
 impl FightState {

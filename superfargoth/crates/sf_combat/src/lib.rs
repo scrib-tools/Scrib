@@ -19,6 +19,7 @@ mod aim;
 pub mod feel;
 mod fighter;
 mod hitstop;
+pub mod item_use;
 mod lock;
 mod packet;
 pub mod poise;
@@ -33,6 +34,7 @@ pub use aim::{SoftAimInput, soft_aim_axis, soft_aim_wanted, update_soft_aim};
 pub use feel::{FeelPatch, FeelTuning, HitFeel, HitFeelDef, HitFeelRowDef, HitFeelTable, Rumble};
 pub use fighter::{Defense, FightState, Fighter, Offense, Pool, SwingState, Vitals};
 pub use hitstop::{HitStop, ticks};
+pub use item_use::{UseRun, UseTuning};
 pub use lock::{LockEvent, LockInput, lock_key, update_lock};
 pub use packet::{BUILDUPS, BuildupPacket, DAMAGE_TYPES, DEALT_CAP, DamagePacket, DamageSplit, DamageType, Dealt, SplitFixes, StatusId, add_capped, packet_sum};
 pub use poise::{PoiseResult, PoiseSpec, PoiseTuning, escalate};
@@ -40,7 +42,7 @@ pub use react::{ReactionTable, Side, Tier};
 pub use rules::{CombatRules, Contact, DefenderState, Outcome, PoolDelta, RegenState, StandardRules, Swing, SwingPlan, roll};
 pub use shape::{HurtShape, SWEEP_STEPS, WeaponShape, closest_on_segment, closest_points, segment_distance};
 pub use sheet::{
-    At, CompiledSheet, Costs, Defaults, GuardDef, GuardSpec, HitDef, HitMask, HitRow, HitStopDef, MaskDef, MoveDef, MoveSpec, MoveTable, Movesets, REACTION_FREE, ReactionDef, SheetDef, SheetError,
+    At, CompiledSheet, Costs, Defaults, GuardDef, GuardSpec, HitDef, HitMask, HitRow, HitStopDef, MaskDef, MoveDef, MoveSpec, MoveTable, Movesets, REACTION_FREE, ReactionDef, SheetDef, SheetError, UseItemDef,
     SlotSpan, WeaponDef, WindowDef, compile, load,
 };
 pub use spar::SparSchedule;

@@ -19,6 +19,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   The resting intent (stick at rest, or a move that does not steer) has zero velocity and keeps the stance's gait:
   `Gait::Sneak` in `Mode::Sneak` (crouch is held by its button, not by speed: the graph's `sneaking` and `sneak_idle`
   follow it), `Walk` in every other mode (`step.rs` `rest`, ROADMAP 2.1f).
+  A steering move with `MoveRule.move_scale` below 1 (C32: drinking; later aiming, casting) walks at most (sprint or a
+  run stick walk, sneak stays sneak), velocity × the scale (`step.rs` `slowed`); `MoveRule.layer: Upper` asks the host
+  to play its clips in the masked upper slot (the action layer never reads it).
 - **Moving bases** (IN11a): on ground with a body, `Locomotion::ride_base` (`mover.rs:406`, first in `begin`) moves
   the feet with the base (rotation about its instantaneous centre from `GroundHit` point velocity and yaw rate) and
   turns yaw with it; `moved` excludes it, so an idle rider plays standing. Leaving keeps the base's horizontal

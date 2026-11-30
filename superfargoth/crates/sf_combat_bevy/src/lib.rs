@@ -89,6 +89,8 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
             .add_message::<HitLanded>()
             .add_message::<StaminaFlash>()
             .add_message::<CombatantDied>()
+            .add_message::<ItemUse>()
+            .add_message::<ItemUseCancelled>()
             .init_resource::<HitFeelSettings>()
             .add_message::<HitFeelCue>()
             .add_message::<bevy_input::gamepad::GamepadRumbleRequest>()
@@ -173,6 +175,21 @@ pub struct CombatantDied {
     pub killer: Option<Entity>,
 }
 
+/// An item-use move reached its sip, or started under `combat.use.spend_on_start` (C32): the host
+/// takes one piece of the item it offered `who` (`spend`) and applies it to `who` (`apply`).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemUse {
+    pub who: Entity,
+    pub spend: bool,
+    pub apply: bool,
+}
+
+/// An item-use move ended before its sip (a forced reaction, death): nothing applies (C32; HUD, AI).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemUseCancelled {
+    pub who: Entity,
+}
+
 /// Bakes the weapon socket track of each slot clip: the socket joint `bone` in root space at
 /// 60 Hz (`sf_anim::sample_socket_track`), with its reach bound. Run once at load.
 pub fn socket_tracks<'a>(skeleton: &Skeleton, bone: usize, clips: impl IntoIterator<Item = (SlotKey, &'a Clip)>) -> SocketTracks {
@@ -193,7 +210,7 @@ fn gate<R: CombatRules + Resource>(rules: Res<R>, mut fighters: Query<(&Combatan
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn step<R: CombatRules + Resource>(
     tick: Res<ActionTick>,
     mut data: ResMut<CombatData>,
@@ -201,6 +218,8 @@ fn step<R: CombatRules + Resource>(
     mut fighters: Query<(Entity, &mut Combatant, &mut ActionCharacter, &ActionBody)>,
     mut hits: MessageWriter<HitLanded>,
     mut deaths: MessageWriter<CombatantDied>,
+    mut uses: MessageWriter<ItemUse>,
+    mut cancels: MessageWriter<ItemUseCancelled>,
 ) {
     let data = &mut *data;
     let mut rows: Vec<_> = fighters.iter_mut().collect();
@@ -236,6 +255,16 @@ fn step<R: CombatRules + Resource>(
             CombatEvent::Died { who, killer } => {
                 if let Some(&who) = ids.get(&who) {
                     deaths.write(CombatantDied { who, killer: killer.and_then(|k| ids.get(&k).copied()) });
+                }
+            }
+            CombatEvent::ItemUse { who, spend, apply } => {
+                if let Some(&who) = ids.get(&who) {
+                    uses.write(ItemUse { who, spend, apply });
+                }
+            }
+            CombatEvent::ItemUseCancelled { who } => {
+                if let Some(&who) = ids.get(&who) {
+                    cancels.write(ItemUseCancelled { who });
                 }
             }
             CombatEvent::Evaded { .. } | CombatEvent::Missed { .. } => {}

@@ -572,9 +572,16 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     // 9. Move (Sim owner): the mover's intent, slowed with the clock under hit-stop. Locked on,
     // the body faces the target, standing still too.
     // Swimming, the swim keys steer with no stick too (swimming.md SW-5).
+    // A move with `move_scale` below 1 walks at most, slowed (C32: drinking, aiming).
     let lock = lock_facing(sense, facts.mode);
+    let scale = cur.map_or(1.0, |i| rules.at(i).rule.move_scale);
     out.intent = match (sense.swim, stick_active, cur.is_none_or(|i| steers(rules.at(i)))) {
-        (Some(swim), _, true) => swim_intent(p, facts.mode, stick_active.then_some(stick), cmd, swim.below_top, sense.yaw, lock),
+        (Some(swim), _, true) => {
+            let mut it = swim_intent(p, facts.mode, stick_active.then_some(stick), cmd, swim.below_top, sense.yaw, lock);
+            it.desired_velocity *= scale;
+            it
+        }
+        (None, true, true) if scale < 1.0 => slowed(p, facts.mode, stick, sense.yaw, lock, scale),
         (None, true, true) => intent(p, facts.mode, stick, sense.yaw, lock),
         (None, false, true) => rest(facts.mode, lock),
         (_, _, false) => rest(facts.mode, None),
@@ -1110,6 +1117,19 @@ fn lock_facing(sense: &Sense, mode: Mode) -> Option<f32> {
 /// to it at the mover's own turn rates and the stick strafes, the side and back speeds
 /// measured against that facing.
 fn intent(p: &CharacterParams, mode: Mode, stick: Vec2, yaw: f32, lock: Option<f32>) -> LocomotionIntent {
+    gait_intent(p, mode, stick, yaw, lock, false)
+}
+
+/// [`intent`] during a move with `move_scale` below 1 (`MoveRule::move_scale`, C32): no run or
+/// sprint (a free-run walks at the normal profile), sneak stays sneak, the velocity x `scale`.
+fn slowed(p: &CharacterParams, mode: Mode, stick: Vec2, yaw: f32, lock: Option<f32>, scale: f32) -> LocomotionIntent {
+    let mode = if mode == Mode::FreeRun { Mode::Normal } else { mode };
+    let mut it = gait_intent(p, mode, stick, yaw, lock, true);
+    it.desired_velocity *= scale;
+    it
+}
+
+fn gait_intent(p: &CharacterParams, mode: Mode, stick: Vec2, yaw: f32, lock: Option<f32>, walk_cap: bool) -> LocomotionIntent {
     let yaw = match lock {
         Some(l) => l,
         None if stick.length_squared() > 1e-12 => stick.x.atan2(stick.y),
@@ -1119,7 +1139,7 @@ fn intent(p: &CharacterParams, mode: Mode, stick: Vec2, yaw: f32, lock: Option<f
     let gait = match mode {
         Mode::Sneak => Gait::Sneak,
         Mode::FreeRun => Gait::Sprint,
-        Mode::Normal if len >= p.run_threshold => Gait::Run,
+        Mode::Normal if len >= p.run_threshold && !walk_cap => Gait::Run,
         Mode::Normal => Gait::Walk,
     };
     let dir = Vec3::new(stick.x, 0.0, stick.y);

@@ -382,10 +382,30 @@ pub struct MoveRule {
     /// First-person look limits while the move is committed ([`LookRule`]); `None`: free look.
     #[serde(default)]
     pub look: Option<LookRule>,
+    /// Sim owner, steering: below 1 the gait caps at walk (sneak stays sneak) and the velocity is
+    /// scaled by it (combat.md "Consumables mid-fight (C32)": drinking, aiming, small casts).
+    #[serde(default = "one")]
+    pub move_scale: f32,
+    /// Where the host plays the move's clips ([`Layer`]).
+    #[serde(default)]
+    pub layer: Layer,
 }
 
 fn yes() -> bool {
     true
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+/// Where the host plays a move's clips: the whole body, or the upper body over locomotion (a
+/// masked slot; combat.md "Consumables mid-fight (C32)"). The action layer itself never reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Layer {
+    #[default]
+    Full,
+    Upper,
 }
 
 /// Where a rule came from, for reports and the mod category limit.
@@ -525,6 +545,9 @@ impl RuleSetBuilder {
             }
             if r.entry.classes.iter().any(|c| !ClassSet::LATCHABLE.contains(*c)) {
                 errors.push(err(origin, r, "Move, Sprint and Sneak are state classes, not requests".into()));
+            }
+            if !(r.move_scale.is_finite() && (0.0..=1.0).contains(&r.move_scale)) {
+                errors.push(err(origin, r, "move_scale must be in [0, 1]".into()));
             }
             if r.entry.focus.is_some() && !r.entry.classes.contains(&ActionClass::Interact) {
                 errors.push(err(origin, r, "focus needs the Interact class".into()));
