@@ -1,6 +1,8 @@
 //! DQ-45a exact tests (dialogue-exchanges.md "Tests"): chain order and gaps, a busy speaker delays
 //! and never overlaps, a gone partner cancels, the concurrent cap and the query budget, the player
 //! range gate, the gossip truth gate, `max_lines`, the line hold shared with barks, chat load checks.
+//! DQ-45b: who hears each line (range, cover, partial and co-op hearing), `heard.<rule>` memory
+//! and `Learn` once per player.
 
 use std::collections::BTreeMap;
 
@@ -24,6 +26,8 @@ fn params() -> ExchangeParams {
     ExchangeParams {
         max_concurrent: 2,
         run_range_m: 30.0,
+        hear_m: 15.0,
+        occluded_mul: 0.5,
         apart_m: 6.0,
         cue_ttl_ticks: 50,
         wait_ticks: 30,
@@ -102,15 +106,22 @@ fn mem() -> DialogueMemory {
     DialogueMemory::new(MemoryParams::defaults(HZ))
 }
 
-/// Actors on the x axis; the one player stands at the origin; every line is voiced, 1 s long.
+/// Actors on the x axis; player `i` stands at `players[i]` (one at the origin by default);
+/// every line is voiced, 1 s long; `occluded` blocks every line of sight.
 struct World {
     actors: BTreeMap<ActorKey, [f32; 3]>,
     busy: Vec<ActorKey>,
+    players: Vec<[f32; 3]>,
+    occluded: bool,
 }
 
 impl World {
     fn new() -> Self {
-        Self { actors: BTreeMap::new(), busy: Vec::new() }
+        Self { actors: BTreeMap::new(), busy: Vec::new(), players: vec![[0.0; 3]], occluded: false }
+    }
+
+    fn players(&self) -> impl Iterator<Item = (PlayerId, [f32; 3])> + '_ {
+        self.players.iter().enumerate().map(|(i, p)| (PlayerId::new(u8::try_from(i).unwrap()).unwrap(), *p))
     }
 
     fn with(mut self, a: ActorKey, x: f32) -> Self {
@@ -119,8 +130,8 @@ impl World {
     }
 }
 
-fn dist0(p: [f32; 3]) -> f32 {
-    (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt()
+fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
 impl BarkHost for World {
@@ -131,17 +142,19 @@ impl BarkHost for World {
         self.actors.get(&s).copied()
     }
     fn nearest_player(&self, pos: [f32; 3]) -> Option<(PlayerId, f32)> {
-        Some((PlayerId::HOST, dist0(pos)))
+        self.players().map(|(id, p)| (id, dist(pos, p))).min_by(|a, b| a.1.total_cmp(&b.1))
     }
 }
 
 impl ExchangeHost for World {
     fn players_near(&self, pos: [f32; 3], range_m: f32) -> SmallVec<[(PlayerId, f32); 4]> {
-        let d = dist0(pos);
-        if d <= range_m { SmallVec::from_slice(&[(PlayerId::HOST, d)]) } else { SmallVec::new() }
+        self.players().map(|(id, p)| (id, dist(pos, p))).filter(|(_, d)| *d <= range_m).collect()
+    }
+    fn player_position(&self, player: PlayerId) -> Option<[f32; 3]> {
+        self.players.get(usize::from(player.index())).copied()
     }
     fn line_of_sight(&self, _: [f32; 3], _: [f32; 3]) -> bool {
-        true
+        !self.occluded
     }
     fn line_timing(&self, _: &LineRef) -> LineTiming {
         LineTiming { voice_s: Some(1.0), chars: 0 }
@@ -169,6 +182,8 @@ struct Rig {
     lines: Vec<(u64, ExchangeLine)>,
     /// (tick, exchange) for every end.
     ended: Vec<(u64, u32)>,
+    /// (tick, player, effect) for every `Learn` sent.
+    learned: Vec<(u64, PlayerId, DialogueEffect)>,
     max_queries_seen: u32,
 }
 
@@ -182,6 +197,7 @@ impl Rig {
             world,
             lines: Vec::new(),
             ended: Vec::new(),
+            learned: Vec::new(),
             max_queries_seen: 0,
         }
     }
@@ -192,6 +208,7 @@ impl Rig {
         self.max_queries_seen = self.max_queries_seen.max(out.queries);
         self.lines.extend(out.lines.into_iter().map(|l| (t, l)));
         self.ended.extend(out.ended.into_iter().map(|e| (t, e.0)));
+        self.learned.extend(out.learned.into_iter().map(|(p, e)| (t, p, e)));
     }
 
     fn ticks(&mut self, range: std::ops::Range<u64>) {
@@ -452,4 +469,167 @@ fn chat_rules_refuse_player_input_and_player_state() {
     let mut bark = def("b", "bark.x");
     bark.replies = Some(RecordId::new("set"));
     assert!(load(bark).is_ok());
+}
+
+// ---- DQ-45b: overhearing ----
+
+const HOST: PlayerId = PlayerId::HOST;
+
+/// The `chat.t` chain with A at `xa`, B at `xb` and the player at the origin.
+fn hearing(xa: f32, xb: f32) -> Rig {
+    let mut r = Rig::new(params(), World::new().with(A, xa).with(B, xb));
+    r.run.push(ChatCue::new(A, B, "chat.t", DialogueTick(0)));
+    r
+}
+
+/// Per line said: (speaker, who heard it).
+fn heard(r: &Rig) -> Vec<(ActorKey, Vec<PlayerId>)> {
+    r.lines.iter().map(|(_, l)| (l.speaker, l.heard.to_vec())).collect()
+}
+
+#[test]
+fn a_near_player_hears_every_line_a_far_one_none() {
+    let mut near = hearing(8.0, 9.0);
+    near.ticks(0..60);
+    assert_eq!(heard(&near), vec![(A, vec![HOST]), (B, vec![HOST]), (A, vec![HOST]), (B, vec![HOST])]);
+    // 30 m: inside `run_range_m`, so the exchange runs, but past `hear_m`.
+    let mut far = hearing(30.0, 31.0);
+    far.ticks(0..60);
+    assert_eq!(heard(&far), vec![(A, vec![]), (B, vec![]), (A, vec![]), (B, vec![])]);
+}
+
+#[test]
+fn at_the_edge_only_the_nearer_partner_is_heard() {
+    let mut r = hearing(12.0, 18.0);
+    r.ticks(0..60);
+    assert_eq!(heard(&r), vec![(A, vec![HOST]), (B, vec![]), (A, vec![HOST]), (B, vec![])]);
+}
+
+#[test]
+fn cover_halves_the_range() {
+    let mut r = hearing(10.0, 11.0);
+    r.world.occluded = true;
+    r.ticks(0..60);
+    assert_eq!(r.lines.len(), 4);
+    assert!(r.lines.iter().all(|(_, l)| l.heard.is_empty()), "10 m behind cover > 15 x 0.5");
+}
+
+#[test]
+fn arriving_mid_exchange_hears_the_end() {
+    // The player stands 25 m off (the exchange runs, nobody hears), then walks up after line 2.
+    let mut r = hearing(8.0, 9.0);
+    r.world.players = vec![[33.0, 0.0, 0.0]];
+    r.ticks(0..20);
+    assert_eq!(r.lines.len(), 2);
+    r.world.players = vec![[0.0; 3]];
+    r.ticks(20..60);
+    assert_eq!(heard(&r), vec![(A, vec![]), (B, vec![]), (A, vec![HOST]), (B, vec![HOST])]);
+}
+
+/// `chat.secret` teaches `ashlanders`; `bark.recall` reads `heard.t2`; `chat.t` as in [`db`].
+fn hearing_db() -> RuleDb {
+    let mut secret = def("secret", "chat.secret");
+    secret.effects = vec![DialogueEffect::Learn(RecordId::new("ashlanders"))];
+    let mut recall = def("recall", "bark.recall");
+    recall.criteria = vec!["memory.player.heard.t2 == 1".into()];
+    let mut b = RuleDbBuilder::new();
+    for d in [
+        then(def("t1", "chat.t"), "chat.t2"),
+        then(def("t2", "chat.t2"), "chat.t3"),
+        then(def("t3", "chat.t3"), "chat.t4"),
+        def("t4", "chat.t4"),
+        secret,
+        recall,
+    ] {
+        b.insert_def(&d, &NoResolver, HZ).expect("rule");
+    }
+    b.build()
+}
+
+fn heard_fact(r: &Rig, player: PlayerId, rule: &str) -> FactValue {
+    use crate::rules::{MemScope, MemoryView};
+    r.mem.fact(MemScope::Player(player), &format!("heard.{rule}"), DialogueTick(1000))
+}
+
+fn ashlanders() -> DialogueEffect {
+    DialogueEffect::Learn(RecordId::new("ashlanders"))
+}
+
+#[test]
+fn a_teaching_line_heard_twice_teaches_once() {
+    let mut r = Rig::new(params(), pair());
+    r.db = hearing_db();
+    assert!(!r.db.heard_read(&RecordId::new("secret")) && r.db.heard_read(&RecordId::new("t2")));
+    r.run.push(ChatCue::new(A, B, "chat.secret", DialogueTick(0)));
+    r.ticks(0..20);
+    r.run.push(ChatCue::new(A, B, "chat.secret", DialogueTick(20)));
+    r.ticks(20..40);
+    assert_eq!(r.lines.len(), 2, "said twice");
+    assert!(r.lines.iter().all(|(_, l)| l.heard.as_slice() == [HOST]), "heard twice");
+    assert_eq!(r.learned, vec![(0, HOST, ashlanders())]);
+    assert_eq!(heard_fact(&r, HOST, "secret"), FactValue::Int(1));
+    assert_eq!(r.mem.len(), 1);
+    // `record_heard` itself: true the first time only.
+    let mut m = mem();
+    assert!(m.record_heard(HOST, &RecordId::new("x"), DialogueTick(0)));
+    assert!(!m.record_heard(HOST, &RecordId::new("x"), DialogueTick(5)));
+    assert_eq!(m.len(), 1);
+}
+
+#[test]
+fn only_lines_a_rule_reads_are_remembered() {
+    let mut r = Rig::new(params(), pair());
+    r.db = hearing_db();
+    r.run.push(ChatCue::new(A, B, "chat.t", DialogueTick(0)));
+    r.ticks(0..60);
+    assert_eq!(r.lines.len(), 4);
+    // t2 is read by `bark.recall`: remembered; t1, t3, t4 nobody reads: nothing written.
+    assert_eq!(heard_fact(&r, HOST, "t2"), FactValue::Int(1));
+    assert_eq!(heard_fact(&r, HOST, "t1"), FactValue::Missing);
+    assert_eq!(r.mem.len(), 1);
+    assert!(r.learned.is_empty());
+    // And the recall bark now passes its criterion.
+    let recall = r.bark(60, BarkCue::new(A, "bark.recall", BarkUrgency::Ambient, DialogueTick(60)));
+    assert_eq!(recall.lines.len(), 1);
+}
+
+#[test]
+fn co_op_players_hear_and_learn_independently() {
+    let p1 = PlayerId::new(1).unwrap();
+    let mut r = Rig::new(params(), World::new().with(A, 8.0).with(B, 9.0));
+    r.db = hearing_db();
+    // The host 8 m from A; player 1 30 m from A.
+    r.world.players = vec![[0.0; 3], [38.0, 0.0, 0.0]];
+    r.run.push(ChatCue::new(A, B, "chat.secret", DialogueTick(0)));
+    r.ticks(0..20);
+    assert_eq!(heard(&r), vec![(A, vec![HOST])]);
+    assert_eq!(r.learned, vec![(0, HOST, ashlanders())]);
+    assert_eq!(heard_fact(&r, HOST, "secret"), FactValue::Int(1));
+    assert_eq!(heard_fact(&r, p1, "secret"), FactValue::Missing);
+}
+
+#[test]
+fn overheard_reaches_the_query() {
+    // A line only for listeners (`event.overheard == 1`): nobody in earshot, no line, the cue ends.
+    let hush = || {
+        let mut d = def("hush", "chat.hush");
+        d.criteria = vec!["event.overheard == 1".into()];
+        let mut b = RuleDbBuilder::new();
+        b.insert_def(&d, &NoResolver, HZ).expect("rule");
+        b.build()
+    };
+    for (xa, said) in [(20.0, 0), (5.0, 1)] {
+        let mut r = Rig::new(params(), World::new().with(A, xa).with(B, xa + 1.0));
+        r.db = hush();
+        r.run.push(ChatCue::new(A, B, "chat.hush", DialogueTick(0)));
+        r.ticks(0..5);
+        assert_eq!(r.lines.len(), said, "A at {xa} m");
+    }
+}
+
+#[test]
+fn chat_rules_may_teach() {
+    let mut learn = def("l", "chat.x");
+    learn.effects = vec![DialogueEffect::Learn(RecordId::new("topic"))];
+    assert!(RuleDbBuilder::new().insert_def(&learn, &NoResolver, HZ).is_ok());
 }

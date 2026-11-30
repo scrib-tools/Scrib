@@ -3,6 +3,9 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (dialogue loop, DQ-45b): each line of an NPC exchange knows which players hear it (close enough to its
+  speaker, less through walls; walking up mid-way catches only the end), and a line can teach the listener a topic once.
+  Framework and game map only; nothing sends an exchange in the game yet (DQ-45c).
 - 2026-12-01 (dialogue loop, DQ-45a): the framework can run a short exchange between two NPCs (one speaks, the other answers, taking turns with natural gaps, never over a bark; an urgent bark like spotting a thief cuts it off). Nothing sends one in the game yet: the talk-lab key comes with DQ-45c.
 - 2026-12-01 (dialogue loop, DQ-43b): NPCs can now judge how you are dressed: dialogue options and checks may test how fine your outfit looks (the outermost piece on each of head, torso, legs, feet and hands, a robe covering the rest, finer by its gold value), and it changes the moment you take something off.
 - 2026-12-01 (dialogue loop, DQ-43a): persuasion shows its odds: each Admire, Intimidate, Taunt and bribe in the Persuasion menu now starts with its exact chance of success (`[62%] Admire`), counted from the same formula that decides the attempt, so the number moves as the NPC warms to you or your skills rise; a Classic switch hides it.

@@ -237,3 +237,10 @@ fn the_talk_lab_trader_offers_checks_and_gated_options() {
     assert!(lab.interjections().is_empty(), "the passive spoke once");
     assert_eq!(lab.rows().len(), 3, "the set again");
 }
+
+/// DQ-45b: a `Learn` effect (an overheard exchange line, a session rule) teaches as `AddTopic`.
+#[test]
+fn learn_effect_is_add_topic() {
+    let op = super::effect_op(&sf_rpg::rules::DialogueEffect::Learn(id("ashlanders")), &mw_rpg::NoSheets);
+    assert_eq!(op, Some(mw_rpg::ResultEffect::AddTopic(id("ashlanders"))));
+}

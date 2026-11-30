@@ -111,6 +111,7 @@ pub struct ExchangeLine {                  // out: one line, data, replicated to
 }
 pub trait ExchangeHost: BarkHost {         // BarkHost gives base records, positions, nearest player
     fn players_near(&self, pos: [f32; 3], range_m: f32) -> SmallVec<[(PlayerId, f32); 4]>;
+    fn player_position(&self, player: PlayerId) -> Option<[f32; 3]>; // the ray's far end (DQ-45b)
     fn line_of_sight(&self, from: [f32; 3], to: [f32; 3]) -> bool;   // ear-height ray, the AI hearing seam
     fn line_timing(&self, line: &LineRef) -> LineTiming;            // LineRef is ids: the adapter has the text
     fn busy(&self, actor: ActorKey) -> bool;                         // `Conversations::holder(actor).is_some()`
@@ -346,3 +347,9 @@ against `wait_s`, the 30 m case inside `run_range_m`, hold/cut, deadline freeze)
   are **12-16**, not 11-15: `frame::SPEAKER_CAN_SPEAK` already held 11, and appending keeps every index. `finished` was
   not built: lines are paced from `LineTiming` alone. Admission runs before stepping, so a cue's first line plays the tick
   it starts; a `max_concurrent` of 0 runs none. Tests `sf_rpg/src/tests_exchange.rs` (16, exact).
+- **DQ-45b (2026-12-01).** Hearing per line (`ExchangeParams::hearers`, tunables `exchanges.hear_m`, `occluded_mul`; the
+  ray is cast only past the occluded range), `ExchangeLine.heard`, `ExchangeTick.learned`, `event.overheard` (0 or 1 on
+  every line), `RuleDb::heard_read` (criteria and requires, both sides of a fact comparison), `HEARD_PREFIX`,
+  `DialogueMemory::record_heard`, `DialogueEffect::Learn` (the only effect a `chat.*` rule may carry; the game's arm is
+  `ResultEffect::AddTopic`). `ExchangeHost` gained `player_position` (the ray's far end: `players_near` gives distances
+  only). Tests: 9 more in `tests_exchange.rs` + `mw_rpg_bevy` `learn_effect_is_add_topic`.

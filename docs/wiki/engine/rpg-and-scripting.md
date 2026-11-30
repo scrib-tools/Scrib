@@ -24,7 +24,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   Exchanges (DQ-45a, `sf_rpg::exchange`, spec dialogue-exchanges.md): a `ChatCue { a, b, concept }` starts a two-NPC
   chain of `chat.*` queries through `then` (`Listener` swaps roles), paced on the host from `LineTiming`; each line holds
   its speaker in the `BarkQueue` (`hold`; an urgent bark cuts it, `BarkTick.cut_held`, then `ExchangeRunner::cancel`).
-  Nothing in the game runs the runner yet (DQ-45c).
+  Each line lists who hears it (`ExchangeLine.heard`: players within `exchanges.hear_m` of its speaker, x `occluded_mul`
+  without line of sight; `event.overheard` in the query); a heard line a criterion reads (`RuleDb::heard_read`) or that
+  teaches is remembered as `memory.player.heard.<rule>` (`DialogueMemory::record_heard`) and its `DialogueEffect::Learn`
+  goes out once per player (`ExchangeTick.learned`; the game maps `Learn` to AddTopic). Nothing in the game runs the
+  runner yet (DQ-45c).
   Interrupts (DQ-31a, `sf_rpg::interrupt::interrupt`): ends the session, releases the claim, keeps a `ResumeRecord`
   (last `dialogue.resume.history_lines` lines for `dialogue.resume.window_s`; the greeting then gets `event.resumed`)
   and returns `Interrupted` plus a `talk.interrupted` cue (`event.reason`; none for `Left` or a self-started fight,

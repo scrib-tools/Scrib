@@ -271,6 +271,9 @@ pub enum DialogueEffect {
     Fact { key: String, value: i64 },
     /// Gold to the context player (negative: taken).
     Gold(i64),
+    /// Teaches the context player a topic or lead (dialogue-exchanges.md "Overhearing"); on an
+    /// exchange line, once per player who hears it.
+    Learn(RecordId),
 }
 
 impl Rule {

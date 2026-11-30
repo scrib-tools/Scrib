@@ -13,7 +13,7 @@ mod rule;
 
 pub(crate) use rule::fnv1a64;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use smallvec::SmallVec;
 use sf_records::RecordId;
@@ -23,7 +23,7 @@ pub use facts::{
     NoResolver, QueryCtx, QuestField, QuestPath, Sym, event, frame, quest_fact, sym,
 };
 pub use memory::{
-    DIALOGUE_SECTION, DIALOGUE_VERSION, DialogueMemory, DialogueMemorySave, MAX_ENTRIES, MemScopeKey, MemoryChanged,
+    DIALOGUE_SECTION, DIALOGUE_VERSION, DialogueMemory, DialogueMemorySave, HEARD_PREFIX, MAX_ENTRIES, MemScopeKey, MemoryChanged,
     MemoryParams, PER_SPEAKER, RECENCY_WINDOW_S, RuleFired,
 };
 pub use rule::{
@@ -246,8 +246,8 @@ impl RuleDbBuilder {
         if rule.response.replies.is_some() || rule.response.options.is_some() || rule.check.is_some() {
             return Some("exchanges take no player input (no replies, options or check)");
         }
-        if !rule.effects.is_empty() {
-            return Some("exchange lines carry no effects");
+        if rule.effects.iter().any(|e| !matches!(e, DialogueEffect::Learn(_))) {
+            return Some("exchange lines carry no effect but `Learn`");
         }
         let player_write = rule
             .writes
@@ -334,8 +334,29 @@ impl RuleDbBuilder {
                 list.sort_by_key(rank);
             }
         }
-        RuleDb { table: self.table, rules: self.rules, buckets }
+        let heard = heard_reads(&self.rules, &self.table);
+        RuleDb { table: self.table, rules: self.rules, buckets, heard }
     }
+}
+
+/// Rule ids some criterion reads as `memory.player.heard.<rule id>` (overhearing: only these
+/// lines, and those that teach, are remembered when heard; dialogue-exchanges.md).
+fn heard_reads(rules: &[Rule], table: &FactTable) -> HashSet<RecordId> {
+    let mut heard = HashSet::new();
+    for c in rules.iter().flat_map(|r| r.criteria.iter().chain(&r.requires)) {
+        let other = match c.test {
+            Test::CmpFact(_, other) => Some(other),
+            _ => None,
+        };
+        for key in std::iter::once(c.key).chain(other) {
+            if let Some(FactSpec::Memory { scope: MemScopeKind::Player, name }) = table.spec(key)
+                && let Some(rule) = table.sym_text(*name).strip_prefix(HEARD_PREFIX)
+            {
+                heard.insert(RecordId::new(rule));
+            }
+        }
+    }
+    heard
 }
 
 /// The speaker id a rule requires (a non-soft `speaker.id is X`), for the speaker sub-bucket.
@@ -352,6 +373,8 @@ pub struct RuleDb {
     table: FactTable,
     rules: Vec<Rule>,
     buckets: HashMap<Concept, Bucket>,
+    /// Rules read as `memory.player.heard.<id>` ([`RuleDb::heard_read`]).
+    heard: HashSet<RecordId>,
 }
 
 /// Per-query memo of fact reads: 16 inline slots, then a map.
@@ -395,6 +418,12 @@ impl RuleDb {
 
     pub fn rule(&self, i: RuleIdx) -> &Rule {
         &self.rules[i.0 as usize]
+    }
+
+    /// Whether some criterion reads `memory.player.heard.<rule>`: a heard line of it is
+    /// remembered ([`DialogueMemory::record_heard`]).
+    pub fn heard_read(&self, rule: &RecordId) -> bool {
+        self.heard.contains(rule)
     }
 
     pub fn len(&self) -> usize {

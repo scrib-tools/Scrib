@@ -8,7 +8,7 @@
 //!   answers through its `then`; a check option is tried ([`checks::resolve`] with
 //!   [`MwSkillCheckRules`], seeded, recorded in memory) and answered by `check.<id>.pass/.fail`.
 //!   Rules that fired are reported to memory; the answer's effects apply after its line, as result
-//!   scripts' ops ([`effect_op`]: disposition, stats, gold, globals and locals).
+//!   scripts' ops ([`effect_op`]: disposition, stats, gold, globals and locals, `Learn` as `AddTopic`).
 //! - **Passives.** After every NPC line the player's skill interjections for its concept
 //!   (`options::passives`) are shown before the options, once per their rule's memory.
 //! - **Lab controls** ([`LabCommand`]): the talk lab's keys raise the tested skills and forget
@@ -139,6 +139,7 @@ pub fn effect_op(effect: &DialogueEffect, sheets: &dyn MwSheets) -> Option<Resul
                 None
             }
         }
+        DialogueEffect::Learn(topic) => Some(ResultEffect::AddTopic(topic.clone())),
     }
 }
 
@@ -148,7 +149,7 @@ impl Rpg {
         for e in effects {
             if let Some(op) = effect_op(e, sheets) {
                 let events = self.apply(None, ctx, op, sheets);
-                debug_assert!(events.is_empty() || matches!(e, DialogueEffect::Fact { .. }), "{e:?}");
+                debug_assert!(events.is_empty() || matches!(e, DialogueEffect::Fact { .. } | DialogueEffect::Learn(_)), "{e:?}");
             }
         }
     }

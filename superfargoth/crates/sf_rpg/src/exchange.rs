@@ -9,7 +9,9 @@
 //! host from voice or text length, so clients and replays share the timing; each line holds its
 //! speaker in the [`BarkQueue`] so a bark never plays over it, and a more urgent bark cuts it
 //! (`BarkTick::cut_held`, the host then calls [`ExchangeRunner::cancel`]). Exchanges are cosmetic:
-//! nothing here changes the simulation. Hearing (who reads each line) is DQ-45b. Bevy-free.
+//! nothing here changes the simulation. Each line lists the players who hear it (within
+//! `exchanges.hear_m` of its speaker, less behind cover), and a heard line a rule reads or that
+//! teaches is remembered per player (`heard.<rule>`), its `Learn` effects sent once. Bevy-free.
 
 use smallvec::SmallVec;
 use sf_records::RecordId;
@@ -18,8 +20,8 @@ use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use crate::barks::{BarkBudget, BarkHost, BarkQueue};
 use crate::ids::{ActorKey, Holder, PlayerId};
 use crate::rules::{
-    Concept, DialogueMemory, DialogueTick, FactKey, FactValue, Facts, FollowWho, LineRef, Query, QueryCtx, RuleDb,
-    RuleFired, Selection, event, frame, secs_to_ticks,
+    Concept, DialogueEffect, DialogueMemory, DialogueTick, FactKey, FactValue, Facts, FollowWho, LineRef, Query, QueryCtx,
+    RuleDb, RuleFired, Selection, event, frame, secs_to_ticks,
 };
 
 /// Concepts of exchange lines (`chat.idle`, `chat.weather`, `chat.gossip`, a pack's own); the rule
@@ -41,6 +43,24 @@ pub const RUN_RANGE_M: Def<f32> = def!(float "exchanges.run_range_m" = 30.0)
     .range(5.0, 100.0)
     .unit(Unit::Meters)
     .help("An exchange starts only with a player within this distance of a partner (nobody nearer, no query)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+pub const HEAR_M: Def<f32> = def!(float "exchanges.hear_m" = 15.0)
+    .range(2.0, 60.0)
+    .unit(Unit::Meters)
+    .help("A player within this distance of a line's speaker hears the line (no roll)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+pub const OCCLUDED_MUL: Def<f32> = def!(float "exchanges.occluded_mul" = 0.5)
+    .range(0.0, 1.0)
+    .unit(Unit::None)
+    .help("Hearing range factor when no line of sight joins the speaker and the player")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
@@ -189,6 +209,8 @@ pub struct ExchangeLine {
     pub line: LineRef,
     /// Host-paced length: the voice, else the text at `exchanges.read_cps`.
     pub duration_s: f32,
+    /// Players who hear it (only they get the subtitle); empty: nobody, nothing to replicate.
+    pub heard: SmallVec<[PlayerId; 4]>,
     pub tick: DialogueTick,
 }
 
@@ -203,9 +225,11 @@ pub struct LineTiming {
 
 /// The host's world for exchanges, on top of the bark host's (base records, positions, players).
 pub trait ExchangeHost: BarkHost {
-    /// Players within `range_m` of `pos` and their distances (hearing, DQ-45b).
+    /// Players within `range_m` of `pos` and their distances (hearing).
     fn players_near(&self, pos: [f32; 3], range_m: f32) -> SmallVec<[(PlayerId, f32); 4]>;
-    /// Ear-height line of sight (hearing, DQ-45b).
+    /// Where a player's ears are (the far end of the hearing ray).
+    fn player_position(&self, player: PlayerId) -> Option<[f32; 3]>;
+    /// Ear-height line of sight (hearing; the AI hearing seam).
     fn line_of_sight(&self, from: [f32; 3], to: [f32; 3]) -> bool;
     fn line_timing(&self, line: &LineRef) -> LineTiming;
     /// Claimed by a conversation (`Conversations::holder(actor).is_some()`).
@@ -216,6 +240,8 @@ pub trait ExchangeHost: BarkHost {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExchangeTick {
     pub lines: Vec<ExchangeLine>,
+    /// `Learn` effects for the players who heard their line for the first time (the host teaches).
+    pub learned: Vec<(PlayerId, DialogueEffect)>,
     /// Fires already applied to the memory.
     pub fired: Vec<RuleFired>,
     /// Exchanges that ended this tick (last line done, cancelled, no answer).
@@ -228,6 +254,8 @@ pub struct ExchangeTick {
 pub struct ExchangeParams {
     pub max_concurrent: u32,
     pub run_range_m: f32,
+    pub hear_m: f32,
+    pub occluded_mul: f32,
     pub apart_m: f32,
     pub cue_ttl_ticks: u64,
     pub wait_ticks: u64,
@@ -252,6 +280,8 @@ impl ExchangeParams {
         Self {
             max_concurrent: MAX_CONCURRENT.default_value(),
             run_range_m: RUN_RANGE_M.default_value(),
+            hear_m: HEAR_M.default_value(),
+            occluded_mul: OCCLUDED_MUL.default_value(),
             apart_m: APART_M.default_value(),
             cue_ttl_ticks: ticks(CUE_TTL_S.default_value(), tick_hz),
             wait_ticks: ticks(WAIT_S.default_value(), tick_hz),
@@ -273,6 +303,19 @@ impl ExchangeParams {
         timing.voice_s.unwrap_or_else(|| {
             (self.read_base_s + timing.chars as f32 / self.read_cps.max(1.0)).clamp(self.min_line_s, self.max_line_s)
         })
+    }
+
+    /// Who hears a line said at `pos`: within `hear_m`, times `occluded_mul` behind cover.
+    pub fn hearers(&self, host: &dyn ExchangeHost, pos: [f32; 3]) -> SmallVec<[PlayerId; 4]> {
+        let near = self.hear_m * self.occluded_mul;
+        host.players_near(pos, self.hear_m)
+            .into_iter()
+            .filter(|&(player, d)| {
+                d <= self.hear_m
+                    && (d <= near || host.player_position(player).is_some_and(|ears| host.line_of_sight(pos, ears)))
+            })
+            .map(|(player, _)| player)
+            .collect()
     }
 
     /// The query budget from `start` (`exchanges.tick_budget_ms`).
@@ -479,9 +522,11 @@ impl ExchangeRunner {
         {
             return Err(r.id);
         }
+        let heard = p.hearers(host, pos);
         let mut q = Query::new(Concept::Named(concept.clone()), ctx, now);
         q.event.extend(r.context.iter().cloned());
         q.event.push((event::LINE, FactValue::Int(i64::from(r.index))));
+        q.event.push((event::OVERHEARD, FactValue::Int(i64::from(!heard.is_empty()))));
         out.queries += 1;
         let Selection::Picked(picks) = db.select(&q, facts, mem) else { return Err(r.id) };
         let Some(pick) = picks.into_iter().next() else { return Err(r.id) };
@@ -494,15 +539,27 @@ impl ExchangeRunner {
         let duration_s = p.line_s(host.line_timing(&line));
         let end = t + ticks(duration_s, p.tick_hz).max(1);
         barks.hold(speaker, DialogueTick(end));
+        let rule = db.rule(pick.rule);
+        let teaches = rule.effects.iter().any(|e| matches!(e, DialogueEffect::Learn(_)));
+        if teaches || db.heard_read(&rule.id) {
+            for &player in &heard {
+                if mem.record_heard(player, &rule.id, now) {
+                    out.learned.extend(
+                        rule.effects.iter().filter(|e| matches!(e, DialogueEffect::Learn(_))).map(|e| (player, e.clone())),
+                    );
+                }
+            }
+        }
         out.lines.push(ExchangeLine {
             exchange: r.id,
             index: r.index,
             speaker,
             listener,
             concept,
-            rule: db.rule(pick.rule).id.clone(),
+            rule: rule.id.clone(),
             line,
             duration_s,
+            heard,
             tick: now,
         });
         r.index = r.index.saturating_add(1);

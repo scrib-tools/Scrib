@@ -20,6 +20,9 @@ use crate::ids::{ActorKey, MAX_PLAYERS, PlayerId, PlayerKey};
 pub const DIALOGUE_SECTION: &str = "sf/dialogue";
 /// Schema version of [`DIALOGUE_SECTION`].
 pub const DIALOGUE_VERSION: u32 = 1;
+/// Player-scope memory name of a heard exchange line: `heard.<rule id>` = 1, no expiry
+/// ([`DialogueMemory::record_heard`]); rules read it as `memory.player.heard.<rule id>`.
+pub const HEARD_PREFIX: &str = "heard.";
 
 pub const RECENCY_WINDOW_S: Def<f32> = def!(float "dialogue.recency_window_s" = 900.0)
     .range(0.0, 14_400.0)
@@ -259,6 +262,24 @@ impl DialogueMemory {
         }
         self.enforce_total(now, &mut changed);
         changed
+    }
+
+    /// A player heard an exchange line of `rule` (dialogue-exchanges.md "Overhearing"): writes
+    /// `heard.<rule>` = 1 in the player's scope, no expiry. True the first time (the host then
+    /// sends the rule's `Learn` effects). The host calls it only for rules some criterion reads
+    /// ([`RuleDb::heard_read`]) or that teach, so ambient chatter fills nothing.
+    pub fn record_heard(&mut self, player: PlayerId, rule: &RecordId, now: DialogueTick) -> bool {
+        let key = self.key(MemScope::Player(player));
+        let name = format!("{HEARD_PREFIX}{}", rule.as_str());
+        let map = self.facts.entry(key).or_default();
+        if map.get(&name).is_some_and(|f| f.value == 1 && f.expires.is_none()) {
+            return false;
+        }
+        let before = map.len();
+        map.insert(name, MemFact { value: 1, expires: None });
+        self.fact_count = self.fact_count + map.len() - before;
+        self.enforce_total(signed(now), &mut MemoryChanged::default());
+        true
     }
 
     fn drop_expired(&mut self, key: MemScopeKey, now: i64) {
