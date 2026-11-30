@@ -178,6 +178,10 @@ mod shafts_reach_tests;
 mod interior_swim_reach_tests;
 
 #[cfg(test)]
+#[path = "lamp_fixture_reach_tests.rs"]
+mod lamp_fixture_reach_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

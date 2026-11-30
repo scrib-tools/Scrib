@@ -223,6 +223,8 @@ Local shadows v2 (`shadow.lamp.v2`, off; spec `local-shadows.md`, L2 built 2026-
   cleanup slices proposed in the ledger (2026-11-22).
 - The lamp pick uses the camera position: a third-person orbit can still hand a slot over when more lamps than slots
   are near; with all slots held, a far lamp ahead may have no shadow (SH-25).
+- A lamp model with no `AttachLight` lights from its root (BG-119): a hanging street lantern or chain lamp lights from
+  its hook, and with `shadow.lamp.fixture_out` off (default) its own body shadows the ground under it (BG-79, SH-48).
 - Objects past the last cascade get no object shadows; terrain does (ledger 2026-10-19).
 - A moving lamp is drawn whole by Bevy until it stops; torch-bearers cost about six faces per frame.
 - Low has no lamp maps; Medium and High hold 48 (the atlas cap; 16 vs 48 measured no ms difference, ledger 2026-11-22),

@@ -346,3 +346,73 @@ fn a_picked_up_item_redraws_its_face_every_frame_it_moves() {
     println!("carried: {frames:?}");
     assert_eq!(live_draws(&frames[3..], 0), 17, "face 0 redrawn every frame after the pickup: {frames:?}");
 }
+
+/// BG-79 (SH-43, SH-47), the shadow lab's contact corner as placed (`levels/shadow-lab.ron`, light
+/// points and model boxes measured on the installed content by the app's
+/// `lamp_models_attach_census` / `shadow_lab_lamps_attach_points`): a candle whose light sits at
+/// its flame 0.39 m over a table, and a street light whose light sits at its hook with its whole
+/// lantern hanging 0-0.70 m below it (a model with no attach node lights from its root). Per arm
+/// of `shadow.lamp.bias.texel` (which leaves the fixture out): both lights hold a slot and a ready
+/// map, the near plane they are drawn with, and the -Y face lists. Off, the street light's own
+/// lantern is in its downward face and reaches past the 0.25 m near plane, so the lantern shadows
+/// the ground under it (the extra shadows B showed); on, it is out, and the candle's list never
+/// changes: what the owner saw lost in A was the street light no longer blocked by its lantern
+/// (the measurement probe: the candle's shadows there went from 0.74 to 0.28 mean depth).
+#[test]
+#[allow(clippy::float_cmp)] // exact: values the code copies, never computes
+fn the_shadow_lab_contact_corner_per_bias_arm() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins).add_plugins(PointShadowPlugin);
+    app.finish();
+    app.cleanup();
+    app.insert_resource(PointShadowBudget { max: 4, fade_time: 0.0, ..PointShadowBudget::default() });
+    app.init_resource::<Drawn>().init_resource::<Unprepared>().add_systems(Last, render_stand_in);
+    app.world_mut().spawn((Camera3d::default(), GlobalTransform::from_xyz(1.3, 1.7, 61.6)));
+    let boxed = |app: &mut App, lo: Vec3, hi: Vec3| {
+        let e = caster(app, 0.5 * (lo + hi));
+        app.world_mut().entity_mut(e).insert((Aabb::from_min_max(0.5 * (lo - hi), 0.5 * (hi - lo)), LampShadowMobility::Static));
+        e
+    };
+    let lamp = |app: &mut App, at: Vec3, range: f32, lo: Vec3, hi: Vec3| {
+        let model = app.world_mut().spawn(GlobalTransform::IDENTITY).id();
+        let mesh = boxed(app, lo, hi);
+        app.world_mut().entity_mut(mesh).insert(ChildOf(model));
+        let near = PointLight { range, shadow_map_near_z: 0.25, ..Default::default() };
+        let light = (near, BudgetedShadow::default(), GlobalTransform::from_translation(at), InheritedVisibility::VISIBLE, ViewVisibility::VISIBLE);
+        (app.world_mut().spawn((light, crate::LampFixture(model))).id(), mesh)
+    };
+    let (candle, candle_model) =
+        lamp(&mut app, Vec3::new(-0.12, 1.14, 57.95), 7.32, Vec3::new(-0.24, 0.64, 57.83), Vec3::new(0.0, 1.04, 58.07));
+    let (street, lantern) = lamp(&mut app, Vec3::new(3.0, 2.7, 58.3), 29.26, Vec3::new(2.85, 2.0, 58.15), Vec3::new(3.15, 2.71, 58.45));
+    let table = boxed(&mut app, Vec3::new(-0.6, 0.0, 57.65), Vec3::new(0.6, 0.75, 58.35));
+    let cup = boxed(&mut app, Vec3::new(-0.37, 0.75, 57.88), Vec3::new(-0.29, 0.85, 57.96));
+    let book = boxed(&mut app, Vec3::new(-0.2, 0.75, 58.125), Vec3::new(0.0, 0.79, 58.275));
+    let bottle = boxed(&mut app, Vec3::new(0.025, 0.75, 58.015), Vec3::new(0.095, 1.0, 58.085));
+    let torso = boxed(&mut app, Vec3::new(1.05, 0.85, 58.175), Vec3::new(1.5, 1.55, 58.425));
+    set(&mut app, &sf_sky::shadow_atlas::ENABLED, true);
+    set(&mut app, &sf_sky::local_shadows::V2, true);
+
+    let down = |app: &App, light: Entity| app.world().get::<CubemapVisibleEntities>(light).expect("a point light").get(3).entities.clone();
+    let ready = |app: &App, light: Entity| app.world().get::<ShadowMapCached>(light).is_some_and(|c| c.ready);
+    let near = |app: &App, light: Entity| app.world().get::<PointLight>(light).expect("a light").shadow_map_near_z;
+    for (texel, want_near) in [(false, 0.25), (true, sf_sky::shadow_atlas::NEAR_M.default_value())] {
+        set(&mut app, &sf_sky::shadow_atlas::TEXEL_BIAS, texel);
+        for _ in 0..8 {
+            app.update();
+        }
+        let arm = if texel { "A (texel bias)" } else { "B (old)" };
+        for light in [candle, street] {
+            assert!(ready(&app, light), "{arm}: both lamps hold a ready map");
+            assert_eq!(near(&app, light), want_near, "{arm}: the near plane");
+        }
+        let (c, s) = (down(&app, candle), down(&app, street));
+        assert!([table, cup, book, bottle].iter().all(|e| c.contains(e)), "{arm}: the candle's -Y face lists the table and its things: {c:?}");
+        assert_eq!(c.contains(&candle_model), !texel, "{arm}: the candle's own model");
+        assert!(s.contains(&table) && s.contains(&torso), "{arm}: the street light's -Y face: {s:?}");
+        assert_eq!(s.contains(&lantern), !texel, "{arm}: the street light's own lantern");
+    }
+    // The bottle's top is inside the old near plane from the candle's flame (B clips it, A draws
+    // it); the lantern's bottom, 0.70 m under its light, is past it (B draws it): face depths.
+    let bottle_top = (Vec3::new(0.025, 1.0, 58.015) - Vec3::new(-0.12, 1.14, 57.95)).abs().max_element();
+    assert!(bottle_top < 0.25, "the bottle's top {bottle_top} m from the flame");
+}

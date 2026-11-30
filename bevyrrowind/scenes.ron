@@ -1142,6 +1142,17 @@
             ab: (set: "shadow.lamp.fixture_out", a: (value: "true", label: "near plane 5 cm"), b: (value: "false", label: "old near plane 25 cm")),
         ),
         (
+            name: "level-shadow-lab-bg79",
+            level: "shadow-lab",
+            camera: "contact-wide",
+            hour: 22.0,
+            description: "BG-79 re-check of the shadow lab's contact corner (rebuilt lamp shadows on): a candle on a table with a bottle, a cup and a book, a figure, and a street light 3 m east whose lantern hangs below its light; Tab switches the lamp shadow bias live (texel bias, 5 cm near plane, the lamp's own model out of its shadow; or the old 8 cm bias and 25 cm near plane)",
+            look_for: "A: the bottle, the cup and the book each throw a candle shadow onto the table (B: the bottle's is short, the book's missing); A has no dark round patch on the ground under the street light (B's patch is its lantern hiding its own light); no speckles or stripes in A",
+            flags: ["--weather", "clear", "--set", "shadow.lamp.v2=true"],
+            checks: ["SH-48"],
+            ab: (set: "shadow.lamp.bias.texel", a: (value: "true", label: "texel bias, lamp model out"), b: (value: "false", label: "old bias")),
+        ),
+        (
             name: "level-shadow-lab-kernel",
             level: "shadow-lab",
             camera: "kernel",

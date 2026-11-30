@@ -434,6 +434,19 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   (4) A: does the street light's lantern or the candle throw no stripes of its own model?
 - Status: **owner FAIL 2026-11-29 (all sg.* forced High, exe acda27be): "wildly different shadows between A and B"; close to the candle the shadows disappear in A and B.** Owner screenshots ShareX/Screenshots/2026-11/texel/ (4, 21:29): in A the table and the figure cast one shadow each; in B the same objects also cast a second, larger shadow to the lower right (stair-stepped edges) and the lattice wall has a shadow at its base, both missing in A: A appears to lose a whole lamp's shadows (suspect: the texel-scaled bias grows past the casters on a coarse tile, or the own-fixture exclusion drops casters). Diagnose before any default.
 
+### SH-48: BG-79 re-check, close lamp shadows and the street lantern (built 2026-11-30, off by default)
+- Built: no code change; the contact corner re-laid so each question has one cause (bottle's top 14 cm from the flame,
+  street light 3 m east). SH-43/SH-47's "A misses shadows B has" was B's street lantern hiding its own light (its light
+  sits at the hook, the lantern hangs below it); A's candle shadows were filled by that street light (ledger 2026-11-30).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-bg79` (lab, camera `contact-wide`, 22:00, clear,
+  rebuilt lamp shadows on). Tab: A "texel bias, lamp model out" / B "old bias" (`shadow.lamp.bias.texel`).
+- Reachable: `mw_exterior_bevy` `the_bg79_recheck_corner_and_its_scene`; lists per arm `sf_sky_bevy`
+  `the_shadow_lab_contact_corner_per_bias_arm`.
+- Questions: (1) A: do the bottle, the cup and the book each throw a candle shadow onto the table (B: the bottle's short,
+  the book's missing)? (2) Does B show a dark round patch on the ground under the street light that A does not have?
+  (3) A: are the table top, the bottle and the ground free of speckles or stripes? (4) Apart from these, do A and B look alike?
+- Status: awaiting owner.
+
 ### SH-47: Things right next to a lamp cast its shadow (BG-79, built 2026-11-30, off by default)
 - Built: `shadow.lamp.fixture_out`: the lamp's near plane drops from 25 cm to 5 cm and its own model is left out of its
   shadow (so a lantern's cage doesn't stripe the room); unlike SH-43 the 8 cm depth bias stays. Rebuilt lamp shadows on.

@@ -535,6 +535,42 @@ mod tests {
         assert!(depth(&app).abs() < f32::EPSILON, "arm B: the light's own meter bias only");
     }
 
+    /// SH-48 is reachable (BG-79 re-check): the contact corner laid out so each question has one
+    /// cause. The candle's light sits at its flame, 0.39 m over its placement (`AttachLight`, app
+    /// test `shadow_lab_lamps_attach_points`): the bottle's top is inside the old 25 cm near plane
+    /// from it, the cup and the book outside (their candle shadows differ only by the bias); the
+    /// street light stands far enough east that the candle is the table's main light; the camera
+    /// sees the table and the ground under the street light; the scene switches the texel arm.
+    #[test]
+    fn the_bg79_recheck_corner_and_its_scene() {
+        let level = level();
+        let placed = |id: &str| level.placed.iter().find(|p| p.id == id && (p.at.z - 58.0).abs() < 1.0).unwrap_or_else(|| panic!("{id}")).at;
+        let flame = placed("light_com_candle_01") + Vec3::new(0.0, 0.39, 0.0);
+        let depth = |name: &str| {
+            let o = level.objects.iter().find(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{name}"));
+            let (w, l) = o.shape.footprint();
+            let half = Vec3::new(0.5 * w, 0.0, 0.5 * l);
+            let (lo, hi) = (o.at - half, o.at + half + Vec3::Y * o.shape.height());
+            (flame.clamp(lo, hi) - flame).abs().max_element()
+        };
+        assert!(depth("contact-bottle") < 0.25, "the bottle's top inside the old near plane: {}", depth("contact-bottle"));
+        for name in ["contact-cup", "contact-book"] {
+            assert!(depth(name) > 0.25, "{name} outside the old near plane: {}", depth(name));
+        }
+        let street = placed("light_de_streetlight_01");
+        assert!((street - flame).with_y(0.0).length() > 2.5, "the street light away from the table");
+        let camera = level.cameras.iter().find(|c| c.name == "contact-wide").expect("camera contact-wide");
+        assert!(camera.target.x > 0.0 && camera.target.x < street.x, "the camera aims between the table and the street light");
+
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-bg79\"").expect("scene level-shadow-lab-bg79");
+        let entry = &registry[start..start + registry[start..].find("
+        ),").expect("entry end")];
+        for needle in ["level: \"shadow-lab\"", "camera: \"contact-wide\"", "hour: 22.0", "\"--weather\", \"clear\"", "shadow.lamp.v2=true", "set: \"shadow.lamp.bias.texel\"", "\"SH-48\""] {
+            assert!(entry.contains(needle), "level-shadow-lab-bg79 lacks {needle}");
+        }
+    }
+
     /// The lantern mover takes the lantern corner's light (the smaller z), not the cage's.
     #[test]
     fn the_lantern_keys_move_the_lantern_corner_light_only() {
