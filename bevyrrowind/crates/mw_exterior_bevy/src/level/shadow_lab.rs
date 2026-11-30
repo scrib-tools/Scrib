@@ -154,9 +154,11 @@ fn move_lantern(
 }
 
 
-/// Turns `mover-arm` about its post and slides `mover-block` back and forth along x (F7, SH-42),
+/// Turns `mover-arm` about its post and slides `mover-block` and `lantern-mover` (BG-112) back and
+/// forth along x (F7, SH-42); marks them movable for the lamp shadows (level geometry is static),
 /// from where the level placed them, on the app's time (the game clock may be held).
 fn animate_movers(
+    mut commands: Commands,
     time: Res<Time>,
     mut objects: Query<(Entity, &Name, &mut Transform), With<super::LevelObject>>,
     mut placed: Local<Vec<(Entity, Transform)>>,
@@ -165,15 +167,16 @@ fn animate_movers(
     for (entity, name, mut transform) in &mut objects {
         let home = match placed.iter().find(|(e, _)| *e == entity) {
             Some((_, home)) => *home,
-            None if matches!(name.as_str(), "mover-arm" | "mover-block") => {
+            None if matches!(name.as_str(), "mover-arm" | "mover-block" | "lantern-mover") => {
                 placed.push((entity, *transform));
+                commands.entity(entity).insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Movable);
                 *transform
             }
             None => continue,
         };
         match name.as_str() {
             "mover-arm" => transform.rotation = home.rotation * Quat::from_rotation_y(ARM_RAD_PER_S * t),
-            "mover-block" => {
+            "mover-block" | "lantern-mover" => {
                 transform.translation = home.translation + Vec3::X * BLOCK_SLIDE_M * (core::f32::consts::TAU * t / BLOCK_PERIOD_S).sin();
             }
             _ => {}
@@ -319,6 +322,38 @@ mod tests {
         app.world_mut().write_message(SetTunable::new("shadow.lamp.v2", "false", SetBy::Console));
         app.update();
         assert!(!v2(&app), "arm B: the v1 lamp cache");
+    }
+
+    /// The lantern corner shows both lamp layers (BG-112): its level boxes are world statics
+    /// (the static layer) and `lantern-mover`, which the lab slides between the lamp and the
+    /// wall, is a moving caster drawn over it.
+    #[test]
+    fn the_lantern_corner_has_world_statics_and_a_mover_between_lamp_and_wall() {
+        use sf_sky_bevy::lamp_cache::LampShadowMobility;
+        let level = level();
+        let mover = level.objects.iter().find(|o| o.name.as_deref() == Some("lantern-mover")).expect("lantern-mover");
+        let wall = level.objects.iter().find(|o| o.name.as_deref() == Some("lantern-wall")).expect("lantern-wall");
+        assert!(mover.dynamic.is_none() && !mover.collide, "a scripted mover, no physics body");
+        assert!(mover.at.z > wall.at.z && mover.at.z < 20.0, "between the wall and the lamp (z 20)");
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).add_systems(Update, animate_movers);
+        // As `level.rs` spawns level geometry.
+        let spawn = |app: &mut App, name: &str, at: Vec3| {
+            app.world_mut()
+                .spawn((Name::new(name.to_owned()), super::super::LevelObject, Transform::from_translation(at), LampShadowMobility::Static))
+                .id()
+        };
+        let crate_ = spawn(&mut app, "lantern-crate-w", Vec3::new(-1.6, 0.0, 19.0));
+        let moving = spawn(&mut app, "lantern-mover", mover.at);
+        app.update();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        app.update();
+        let mark = |app: &App, e: Entity| *app.world().get::<LampShadowMobility>(e).expect("marked");
+        assert_eq!(mark(&app, crate_), LampShadowMobility::Static, "a level box stays a world static");
+        assert_eq!(mark(&app, moving), LampShadowMobility::Movable, "the mover is drawn over the static layer");
+        let x = app.world().get::<Transform>(moving).expect("transform").translation.x;
+        assert!((x - mover.at.x).abs() > 0.0 && (x - mover.at.x).abs() <= BLOCK_SLIDE_M + 1e-4, "it slides within its track: {x}");
     }
 
     /// SH-38 is reachable (F4): the cage corner (a wall, a bar lattice, a second placed light, its

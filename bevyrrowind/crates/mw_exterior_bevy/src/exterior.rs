@@ -511,6 +511,7 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     }
     // Terrain stays in the precipitation occlusion map: hills shelter their lee from a storm (WE-5).
     app.add_observer(no_precip_occlusion_proxy);
+    app.add_observer(animated_nodes_move);
     if off_parts.has(Part::PrecipOcc) {
         app.insert_resource(sf_weather_bevy::sf_precip_bevy::PrecipOcclusionConfig(false));
     }
@@ -895,6 +896,12 @@ impl PlacementSpawner for NifSpawner {
         }
         let Some(model) = &p.model else { return 0 };
         let root = Self::spawn_nif(world, cx, model.as_str());
+        // A static placement is world geometry: the lamp shadows' static layer at once
+        // (local-shadows §3.1; UE actor mobility, HDRP static flags). Its animated nodes
+        // (`NodeAnimation`) are marked movable below, the nearest mark wins.
+        if p.class == PlacementClass::Static {
+            world.entity_mut(root).insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Static);
+        }
         let lights = if p.class == PlacementClass::Light { self.spawn_light(world, cx, placement, Some(root)) } else { 0 };
         1 + lights
     }
@@ -1501,6 +1508,12 @@ fn far_lights_night(sun: Query<&GlobalTransform, With<SunLight>>, mut night: Res
     if (night.0 - value).abs() > 1e-3 {
         night.0 = value;
     }
+}
+
+/// A model node its NIF animates moves for the lamp shadows, under a static placement too (a
+/// banner, a wheel): drawn over the static layer, so it never redraws that layer every frame.
+fn animated_nodes_move(add: On<Add<mw_assets::NodeAnimation>>, mut commands: Commands) {
+    commands.entity(add.entity).try_insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Movable);
 }
 
 /// Far proxies stay out of the rain occlusion map.

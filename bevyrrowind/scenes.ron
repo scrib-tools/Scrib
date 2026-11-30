@@ -1092,10 +1092,10 @@
             level: "shadow-lab",
             camera: "lantern",
             hour: 22.0,
-            description: "Lantern corner of the shadow lab at night with the rebuilt lamp shadows (local-shadows v2): a placed street light in front of a wall, two crates, a stool and a post; B carries the lantern 2 m along the wall and puts it down (B again: back); Tab switches new (A) and old (B) lamp shadows live",
-            look_for: "A: the crate, stool and post shadows are there from the start, before the lantern is touched; they follow it while carried and stay on with no fade or flash when put down; B shows the old bugs (no shadow until carried)",
+            description: "Lantern corner of the shadow lab at night with the rebuilt lamp shadows (local-shadows v2): a placed street light in front of a wall, two crates, a stool and a post (world statics), a red post sliding between the lamp and the wall; B carries the lantern 2 m along the wall and puts it down (B again: back); Tab switches new (A) and old (B) lamp shadows live",
+            look_for: "A: the crate, stool and post shadows are there from the start, before the lantern is touched; they follow it while carried and stay on with no fade or flash when put down; the red sliding post's shadow moves smoothly across the wall with no cut or jump, and the other shadows stay still while it moves",
             flags: ["--weather", "clear"],
-            checks: ["SH-44"],
+            checks: ["SH-44", "SH-45"],
             ab: (set: "shadow.lamp.v2", a: (value: "true", label: "new lamp shadows"), b: (value: "false", label: "old lamp shadows")),
         ),
         (

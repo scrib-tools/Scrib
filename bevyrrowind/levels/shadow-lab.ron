@@ -143,6 +143,9 @@
         (name: "lantern-crate-e", shape: Box(size: (0.6, 0.6, 0.6)), at: (0.6, 0.0, 18.8), material: Orange),
         (name: "lantern-stool", shape: Box(size: (0.4, 1.0, 0.4)), at: (-0.2, 0.0, 18.4), material: Yellow),
         (name: "lantern-post", shape: Box(size: (0.12, 1.6, 0.12)), at: (1.4, 0.0, 19.4), material: Blue),
+        // A post the lab slides 1.5 m either side of the lamp, between it and the wall (moving
+        // caster over the static layer, crossing the lamp's cube face seams).
+        (name: "lantern-mover", shape: Box(size: (0.3, 1.2, 0.3)), at: (-1.0, 0.0, 17.6), material: Red, collide: false),
 
         // Cage corner (F4, SH-38, scene level-shadow-lab-cage): a wall north of a bar lattice (13
         // vertical 3 cm bars 20 cm apart, 7 horizontal 30 cm apart) 0.9 m in front of it, lit from

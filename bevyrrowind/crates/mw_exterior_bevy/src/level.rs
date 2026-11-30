@@ -316,6 +316,9 @@ fn spawn(
             transform,
             RenderLayers::layer(entry.layer),
             ChildOf(entry.root),
+            // Level geometry: world statics for the lamp shadows (a lab that animates one marks
+            // it movable, `shadow_lab::animate_movers`).
+            sf_sky_bevy::lamp_cache::LampShadowMobility::Static,
         ));
     }
     // `dummy*` spawns: training dummies (scaffold `TrainingDummy`, combat C1b, `levels/arena.ron`);

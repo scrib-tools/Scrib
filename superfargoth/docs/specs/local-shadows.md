@@ -53,7 +53,11 @@ already draws every face in one encoder with no per-face views. **Crates:** none
 
 A caster is **static** if it is world geometry: a GPU instance batch, `NoCpuCulling`, or marked
 `LampShadowMobility::Static`. Everything else is **dynamic**: characters, props, doors, anything with a transform that
-can change. There is no class by observed motion. A parked dynamic caster costs nothing: its hash does not change, so
+can change. There is no class by observed motion, so the host marks its world geometry (2026-11-30, BG-112):
+v1 found unmarked statics by waiting (`settle_time_s`, 1 s still, then baked); v2 doesn't wait, and an unmarked wall
+is dynamic forever (every face with a walker redraws it). Bevyrrowind marks STAT placements `Static` at spawn (the NIF
+spawner; interiors are not batched), NIF-animated nodes `Movable`, level geometry `Static` (UE actor mobility,
+HDRP static flags: content says what is fixed). A parked dynamic caster costs nothing: its hash does not change, so
 its face is not redrawn. `NotLampShadowCaster` (grass) and hidden or other-layer meshes are never casters.
 
 A light is **moving** if the game marks it (`CarriedLight`) or its position changed since last frame (1 mm, floating
@@ -153,7 +157,11 @@ available, unpatched, for a game that runs with the atlas off.
   put-down lantern, flashing, mover shadows, seams). A failure is fixed before anything else. (b) Only once it passes:
   one `perf ab` of `shadow.lamp.v2` (lab + one town walk; target: lamp shadows within the 8.3 ms frame; expect ≤ v1
   render ms, since parked props and still lamps no longer redraw), logged in `docs/ledger/perf.md`. v2 on by default
-  after both.
+  after both. The runs cover what v1's timers did (Chesterton, owner 2026-11-30): (1) Live Atlas fill in a town at
+  night (doors and props stay dynamic, v1 baked them after 1 s; it ran 100 % full at 48 lamps on 2026-11-22);
+  (2) hitches crossing cell borders (no 2 s recapture throttle, only the budget); (3) p99 on a crowded street at night
+  (no 16/30 m rate tiers or 12-face cap, only `draws_per_frame`); plus one interior (Census office). v1, now with both
+  completeness fixes (b39bb465), is the fair arm: if v2 is not better, v1 stays.
 - **L4 Delete.** §4, tags, `tools/tunables-census.mjs --check`, the success test in §1.
 
 ## 7. Open, not in this rebuild

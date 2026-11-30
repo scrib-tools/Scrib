@@ -434,6 +434,20 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   (4) A: does the street light's lantern or the candle throw no stripes of its own model?
 - Status: **owner FAIL 2026-11-29 (all sg.* forced High, exe acda27be): "wildly different shadows between A and B"; close to the candle the shadows disappear in A and B.** Owner screenshots ShareX/Screenshots/2026-11/texel/ (4, 21:29): in A the table and the figure cast one shadow each; in B the same objects also cast a second, larger shadow to the lower right (stair-stepped edges) and the lattice wall has a shadow at its base, both missing in A: A appears to lose a whole lamp's shadows (suspect: the texel-scaled bias grows past the casters on a coarse tile, or the own-fixture exclusion drops casters). Diagnose before any default.
 
+### SH-45: Rebuilt lamp shadows with world statics and a mover (local-shadows v2, BG-112, built 2026-11-30)
+- Built: the lantern corner's boxes are now world statics (the lamp's saved static layer; before, every lab box was
+  a dynamic caster and only the live path was tested), and a red post slides 1.5 m either side of the lamp between it
+  and the wall (a moving caster drawn over the static layer, crossing the lamp's cube face seams). Game side: Morrowind
+  STAT placements and level geometry are marked static at spawn, NIF-animated nodes movable (spec §3.1).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-lantern-v2` (camera `lantern`, 22:00, clear).
+  Starts on A (new). `B` carries the lantern and puts it down. Tab: new / old lamp shadows.
+- Reachable: `mw_exterior_bevy` test `the_lantern_corner_has_world_statics_and_a_mover_between_lamp_and_wall`; live
+  log (dev run): static atlas 69 % full (was 0 %), 3 mover faces redrawn a frame, no other draws.
+- Questions (A): (1) Do the crate, stool and post shadows show from the start? (2) Does the red post's shadow slide
+  smoothly on the wall, with no cut, jump or gap as it passes under the lamp? (3) While it slides, do the other
+  shadows stay still, with no flicker? (4) After `B` (carry, put down), are all shadows still there?
+- Status: **owner PASS 2026-11-30** (09:36 exe): (1) yes, (2) yes, (3) yes, (4) yes.
+
 ### SH-44: Rebuilt lamp shadows in the lantern corner (local-shadows v2, L3a, built 2026-11-30, off by default)
 - Built: lamp shadows redrawn by one rule (a face redraws only when what it would draw changed, and keeps its last
   draw until the new one is confirmed), one queue, no timers (spec `superfargoth/docs/specs/local-shadows.md` v2).
