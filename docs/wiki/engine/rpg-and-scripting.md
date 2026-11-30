@@ -38,6 +38,12 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `WalkChange::End(Left)` and the host calls `interrupt` (`ResumeRecord.next` keeps the unplayed step). Claims via
   `Conversations::claim_walking` never block saving; open talks save as `sf/walktalk` and load paused. Nothing in the game
   opens one yet (DQ-46b host, after AI38).
+  Recall (DQ-49b, `sf_rpg::recall`, spec dialogue-recall.md): memory reaches rules through the `RecallSource` seam
+  (`KnownView`: fact, kind, hops, conf, age, value, teller, place); `speaker.knows.<kind>[.<detail>]` is routed by
+  `RuleDb::read` to `Facts::knows` with the query's `event.fact` (default `Missing`; hosts answer with `knows_fact`).
+  `once_per: fact` marks `<rule>@<fact hex>` (each deed once); rules on `talk.recall.*`/`bark.recall.*` must declare
+  `voice` (`saw` adds `hops == 0`, `heard` `>= 1`); `expand`/`check_text` handle `{place}{when}{teller}{value}`. No
+  `RecallSource` exists yet (DQ-49a after AI13) and nothing picks recall lines yet (DQ-50).
   Interrupts (DQ-31a, `sf_rpg::interrupt::interrupt`): ends the session, releases the claim, keeps a `ResumeRecord`
   (last `dialogue.resume.history_lines` lines for `dialogue.resume.window_s`; the greeting then gets `event.resumed`)
   and returns `Interrupted` plus a `talk.interrupted` cue (`event.reason`; none for `Left` or a self-started fight,

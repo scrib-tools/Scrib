@@ -28,6 +28,8 @@ fn def(id: &str) -> RuleDef {
         criteria: vec![],
         priority: 0,
         once: None,
+        once_per: OncePer::Rule,
+        voice: None,
         cooldown: None,
         slot: None,
         line: None,
@@ -58,7 +60,7 @@ fn idx(db: &RuleDb, id: &str) -> RuleIdx {
 }
 
 fn fire(mem: &mut DialogueMemory, db: &RuleDb, id: &str, c: &QueryCtx, tick: u64) -> MemoryChanged {
-    mem.fire(db, &RuleFired { rule: idx(db, id), ctx: c.clone(), tick: DialogueTick(tick) })
+    mem.fire(db, &RuleFired { rule: idx(db, id), ctx: c.clone(), tick: DialogueTick(tick), fact: None })
 }
 
 fn pick(db: &RuleDb, mem: &DialogueMemory, c: &QueryCtx, tick: u64) -> Option<String> {
@@ -124,7 +126,7 @@ fn recency_rotates_a_tie_group_inside_the_window() {
         let Selection::Picked(p) = db.select(&q, &NoFacts, &mem) else { panic!("pick") };
         assert!(p[0].fire, "tie wins are reported");
         heard.push(db.rule(p[0].rule).id.to_string());
-        mem.fire(&db, &RuleFired { rule: p[0].rule, ctx: guard.clone(), tick: DialogueTick(t) });
+        mem.fire(&db, &RuleFired { rule: p[0].rule, ctx: guard.clone(), tick: DialogueTick(t), fact: p[0].fact });
     }
     heard.sort();
     assert_eq!(heard, ["a", "b", "c"], "three greetings, three different lines");

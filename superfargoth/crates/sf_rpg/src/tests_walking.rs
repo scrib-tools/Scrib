@@ -8,7 +8,7 @@ use crate::exchange::{LinePacing, LineTiming};
 use crate::interrupt::{InterruptReason, ResumeParams, ResumeRecords, TALK_INTERRUPTED, interrupt};
 use crate::rules::{
     Concept, DialogueMemory, DialogueTick, FactKey, FactSpec, FactValue, Facts, FollowUp, FollowUpDef, FollowWho, LineRef,
-    Lock, MemoryParams, NoResolver, QueryCtx, RuleDb, RuleDbBuilder, RuleDef,
+    Lock, MemoryParams, NoResolver, OncePer, QueryCtx, RuleDb, RuleDbBuilder, RuleDef,
 };
 use crate::walk::{WalkChange, WalkEnv, WalkParams, WalkSave, WalkState, WalkTick};
 use crate::*;
@@ -29,6 +29,8 @@ fn def(name: &str, concept: &str, then: Option<&str>) -> RuleDef {
         criteria: vec![],
         priority: 0,
         once: None,
+        once_per: OncePer::Rule,
+        voice: None,
         cooldown: None,
         slot: None,
         line: Some(LineRef { topic: id("tour"), response: id(name) }),

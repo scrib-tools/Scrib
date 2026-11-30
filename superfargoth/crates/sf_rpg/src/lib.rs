@@ -16,6 +16,7 @@ mod item;
 pub mod look;
 mod link;
 pub mod options;
+pub mod recall;
 mod quest;
 pub mod replies;
 pub mod rules;
@@ -61,3 +62,5 @@ mod tests_look;
 mod tests_exchange;
 #[cfg(test)]
 mod tests_walking;
+#[cfg(test)]
+mod tests_recall;

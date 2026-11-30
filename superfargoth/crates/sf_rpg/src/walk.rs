@@ -402,7 +402,7 @@ impl DialogueSession {
         out.out.push(DialogueOutput::RunResult { topic: topic.clone(), response: response.clone() });
         out.out.extend(env.rule_db.rule(line.rule).effects.iter().cloned().map(DialogueOutput::Effect));
         if line.fire {
-            let fired = RuleFired { rule: line.rule, ctx: QueryCtx::from(&self.ctx), tick: now };
+            let fired = RuleFired { rule: line.rule, ctx: QueryCtx::from(&self.ctx), tick: now, fact: None };
             mem.fire(env.rule_db, &fired);
             out.fired.push(fired);
         }

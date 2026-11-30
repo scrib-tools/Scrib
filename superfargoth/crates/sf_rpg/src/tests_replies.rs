@@ -38,6 +38,8 @@ fn def(rule: &str, concept: &str) -> RuleDef {
         criteria: vec![],
         priority: 0,
         once: None,
+        once_per: crate::rules::OncePer::Rule,
+        voice: None,
         cooldown: None,
         slot: None,
         line: Some(LineRef { topic: id("reply"), response: id(rule) }),

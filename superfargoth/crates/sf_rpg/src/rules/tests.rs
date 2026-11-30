@@ -341,6 +341,8 @@ fn writes_outside_memory_are_refused() {
         criteria: vec![],
         priority: 0,
         once: None,
+        once_per: OncePer::Rule,
+        voice: None,
         cooldown: Some(CooldownDef { scope: MemScopeKind::Speaker, seconds: 2.5 }),
         slot: None,
         line: None,

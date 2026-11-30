@@ -153,6 +153,14 @@ impl From<&crate::dialogue::ConversationCtx> for QueryCtx {
 /// own the state (quests, AI memory, stats, the adapter's world view).
 pub trait Facts {
     fn get(&self, ctx: &QueryCtx, key: FactKey, spec: &FactSpec) -> FactValue;
+
+    /// `speaker.knows.<kind>[.<detail>]` with the query's `event.fact` (dialogue-recall.md): a
+    /// host with a [`crate::recall::RecallSource`] answers through [`crate::recall::knows_fact`].
+    /// Default: `Missing` (nothing known, generic greetings).
+    fn knows(&self, ctx: &QueryCtx, key: &crate::recall::KnowsKey, fact: Option<crate::recall::FactRef>) -> FactValue {
+        let _ = (ctx, key, fact);
+        FactValue::Missing
+    }
 }
 
 /// Framework key segments, pre-interned in this order at the head of every [`FactTable`].

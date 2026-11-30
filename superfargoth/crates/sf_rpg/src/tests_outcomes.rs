@@ -34,6 +34,8 @@ fn def(rule: &str, concept: &str) -> RuleDef {
         criteria: vec![],
         priority: 0,
         once: None,
+        once_per: crate::rules::OncePer::Rule,
+        voice: None,
         cooldown: None,
         slot: None,
         line: Some(LineRef { topic: id("opts"), response: id(rule) }),
@@ -251,7 +253,7 @@ fn passives(db: &RuleDb, facts: &Stats, m: &mut DialogueMemory, tick: DialogueTi
     let got = options::passives(&env, &Adapter { db, facts, mem: &*m }, &ctx(), &Concept::Topic(id("talk")));
     let fired: Vec<RuleIdx> = got.fired.to_vec();
     for rule in fired {
-        m.fire(db, &RuleFired { rule, ctx: QueryCtx::from(&ctx()), tick });
+        m.fire(db, &RuleFired { rule, ctx: QueryCtx::from(&ctx()), tick, fact: None });
     }
     got.out
         .into_iter()

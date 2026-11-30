@@ -6,6 +6,7 @@ use smallvec::SmallVec;
 use sf_records::RecordId;
 
 use super::facts::{FactKey, FactResolver, FactSpec, FactTable, KeyError, MemScopeKind, sym};
+use crate::recall::{FactRef, RecallVoice};
 
 /// Pack lines that replace content lines.
 // tunables: const (priority band, a data layout: dialogue-rules.md "Tunables" lists bands as const)
@@ -227,6 +228,15 @@ pub struct FactWrite {
     pub expires_ticks: Option<u32>,
 }
 
+/// What a rule's `once` marks (dialogue-recall.md "Per-fact once"): the rule, or the rule per
+/// `event.fact` (each deed mentioned once).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OncePer {
+    #[default]
+    Rule,
+    Fact,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cooldown {
     pub scope: MemScopeKind,
@@ -244,6 +254,7 @@ pub struct Rule {
     pub order: u32,
     pub specificity: u32,
     pub once: Option<MemScopeKind>,
+    pub once_per: OncePer,
     pub cooldown: Option<Cooldown>,
     /// Ranked queries: one winner per slot (quick replies).
     pub slot: Option<RecordId>,
@@ -257,6 +268,9 @@ pub struct Rule {
     pub check: Option<RecordId>,
     /// Applied by the host after the line, in order (DQ-41c).
     pub effects: Vec<DialogueEffect>,
+    /// Recall rules (`talk.recall.*`, `bark.recall.*`): what the line claims; the builder adds the
+    /// hops criterion (dialogue-recall.md "Honest voice").
+    pub voice: Option<RecallVoice>,
 }
 
 /// A consequence of an answer, as plain data the host applies (dialogue-checks.md "Outcomes and
@@ -286,6 +300,7 @@ impl Rule {
             order: 0,
             specificity: 0,
             once: None,
+            once_per: OncePer::Rule,
             cooldown: None,
             slot: None,
             response: Response::default(),
@@ -294,6 +309,17 @@ impl Rule {
             lock: Lock::Show,
             check: None,
             effects: Vec::new(),
+            voice: None,
+        }
+    }
+
+    /// The id `once` marks for a query carrying `fact` (`event.fact`): the rule id, or
+    /// `<rule id>@<fact, hex>` for `once_per: fact`; `None` when a per-fact rule has no fact
+    /// (it never matches then).
+    pub fn once_mark(&self, fact: Option<FactRef>) -> Option<std::borrow::Cow<'_, RecordId>> {
+        match self.once_per {
+            OncePer::Rule => Some(std::borrow::Cow::Borrowed(&self.id)),
+            OncePer::Fact => fact.map(|f| std::borrow::Cow::Owned(RecordId::new(&format!("{}@{:x}", self.id, f.0)))),
         }
     }
 
@@ -344,6 +370,9 @@ pub struct RuleDef {
     pub priority: i32,
     #[serde(default)]
     pub once: Option<MemScopeKind>,
+    /// `Fact`: `once` marks each `event.fact` apart (recall, gossip).
+    #[serde(default)]
+    pub once_per: OncePer,
     #[serde(default)]
     pub cooldown: Option<CooldownDef>,
     #[serde(default)]
@@ -369,6 +398,9 @@ pub struct RuleDef {
     /// What the host applies after this rule's line, in order (an option's answer).
     #[serde(default)]
     pub effects: Vec<DialogueEffect>,
+    /// Required on recall concepts: `Saw`, `Heard` or `Any`.
+    #[serde(default)]
+    pub voice: Option<RecallVoice>,
 }
 
 impl RuleDef {
@@ -377,6 +409,8 @@ impl RuleDef {
         let mut rule = Rule::new(self.id.clone(), self.concept.clone());
         rule.priority = self.priority;
         rule.once = self.once;
+        rule.once_per = self.once_per;
+        rule.voice = self.voice;
         rule.cooldown = self.cooldown.as_ref().map(|c| Cooldown { scope: c.scope, ticks: secs_to_ticks(c.seconds, tick_hz) });
         rule.slot.clone_from(&self.slot);
         rule.response = Response {
@@ -419,6 +453,8 @@ pub enum RuleError {
     UnknownKey { rule: RecordId, key: u32 },
     #[error("chat rule `{rule}`: {why}")]
     Chat { rule: RecordId, why: &'static str },
+    #[error("recall rule `{rule}` declares no `voice` (saw, heard or any)")]
+    RecallVoice { rule: RecordId },
 }
 
 /// Store-order class: speaker id tests, then event facts, then the rest, soft last.

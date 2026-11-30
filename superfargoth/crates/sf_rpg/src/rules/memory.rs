@@ -94,6 +94,8 @@ pub struct RuleFired {
     pub rule: RuleIdx,
     pub ctx: QueryCtx,
     pub tick: DialogueTick,
+    /// The pick's `event.fact` ([`super::Pick::fact`]): a per-fact `once` marks it.
+    pub fact: Option<crate::recall::FactRef>,
 }
 
 /// What a fire changed.
@@ -181,8 +183,10 @@ impl DialogueMemory {
         let rule = db.rule(fired.rule);
         let now = signed(fired.tick);
         let mut changed = MemoryChanged { rule: Some(rule.id.clone()), ..MemoryChanged::default() };
-        if let Some(kind) = rule.once {
-            self.once.insert((self.key(scope_of(kind, &fired.ctx)), rule.id.clone()));
+        if let Some(kind) = rule.once
+            && let Some(mark) = rule.once_mark(fired.fact)
+        {
+            self.once.insert((self.key(scope_of(kind, &fired.ctx)), mark.into_owned()));
         }
         self.last.insert((self.key(scope_of(MemScopeKind::Speaker, &fired.ctx)), rule.id.clone()), now);
         if let Some(c) = rule.cooldown {

@@ -511,7 +511,7 @@ impl BarkQueue {
         let Selection::Picked(picks) = db.select(&q, facts, mem) else { return };
         let Some(pick) = picks.into_iter().next() else { return };
         if pick.fire {
-            let fired = RuleFired { rule: pick.rule, ctx: q.ctx.clone(), tick: now };
+            let fired = RuleFired { rule: pick.rule, ctx: q.ctx.clone(), tick: now, fact: pick.fact };
             mem.fire(db, &fired);
             out.fired.push(fired);
         }

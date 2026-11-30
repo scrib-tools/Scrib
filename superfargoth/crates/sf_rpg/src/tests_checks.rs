@@ -38,6 +38,8 @@ fn opt(rule: &str, slot: &str, priority: i32, check: Option<&str>) -> RuleDef {
         criteria: vec![],
         priority,
         once: None,
+        once_per: crate::rules::OncePer::Rule,
+        voice: None,
         cooldown: None,
         slot: Some(id(slot)),
         line: Some(LineRef { topic: id("opts"), response: id(rule) }),

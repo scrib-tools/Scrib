@@ -337,7 +337,7 @@ impl ReplyOffers {
 
         let replaced = self.open.remove(&player).map(|o| resolved(&o, None, ReplyEnd::Cancelled, now));
         let fired = attach.map(|rule| {
-            let f = RuleFired { rule, ctx: ctx.clone(), tick: now };
+            let f = RuleFired { rule, ctx: ctx.clone(), tick: now, fact: None };
             mem.fire(db, &f);
             f
         });
@@ -369,7 +369,7 @@ impl ReplyOffers {
         let Some(open) = self.open.remove(&player) else { return Err(PickRejected::NoOffer) };
         let idx = open.rules[i];
         let option = &open.offer.options[i];
-        let fired = RuleFired { rule: idx, ctx: open.ctx.clone(), tick: now };
+        let fired = RuleFired { rule: idx, ctx: open.ctx.clone(), tick: now, fact: None };
         mem.fire(db, &fired);
 
         let mut cue = None;

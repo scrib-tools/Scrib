@@ -34,6 +34,8 @@ fn def(rule: &str, concept: Concept) -> RuleDef {
         criteria: vec![],
         priority: 0,
         once: None,
+        once_per: crate::rules::OncePer::Rule,
+        voice: None,
         cooldown: None,
         slot: None,
         line: None,

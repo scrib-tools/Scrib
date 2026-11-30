@@ -167,7 +167,7 @@ impl Rpg {
     /// Reports fired rules to memory (`RuleFired`).
     fn report(&self, mem: &mut DialogueMemory, fired: &[RuleIdx], ctx: &ConversationCtx, now: DialogueTick) {
         for &rule in fired {
-            mem.fire(&self.content.dialogue.rules.db, &RuleFired { rule, ctx: QueryCtx::from(ctx), tick: now });
+            mem.fire(&self.content.dialogue.rules.db, &RuleFired { rule, ctx: QueryCtx::from(ctx), tick: now, fact: None });
         }
     }
 

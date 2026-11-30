@@ -3,6 +3,9 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (dialogue loop, DQ-49b): dialogue rules can now talk about one specific deed an NPC knows of you: a line
+  says "I saw" only when the NPC witnessed it and "they say" only when it heard, each deed comes up once per NPC, and lines
+  can name the place, the time, who told them and the amount. Nothing feeds it real NPC memory yet (after the AI memory).
 - 2026-12-01 (dialogue loop, DQ-46a): the framework can run a walking talk: an NPC keeps talking while you walk with
   them, pauses when you fall behind and picks up the cut line when you catch up; a fight still ends it with a remark, and
   it never blocks saving (it saves paused). Nothing opens one in the game yet (DQ-46b, after the AI followers).

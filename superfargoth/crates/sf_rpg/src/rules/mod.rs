@@ -28,7 +28,7 @@ pub use memory::{
 };
 pub use rule::{
     CmpOp, Concept, Cooldown, CooldownDef, Criterion, DialogueEffect, FactWrite, FollowUp, FollowUpDef, FollowWho, LineRef, Lock,
-    MissingIs, PRIORITY_CONTENT, PRIORITY_FALLBACK, PRIORITY_OVERRIDE, Response, Rule, RuleDef, RuleError, Test,
+    MissingIs, OncePer, PRIORITY_CONTENT, PRIORITY_FALLBACK, PRIORITY_OVERRIDE, Response, Rule, RuleDef, RuleError, Test,
     WriteDef, WriteOp, secs_to_ticks,
 };
 
@@ -156,6 +156,9 @@ pub struct Pick {
     /// Send `RuleFired` to memory: the rule has `once`, `cooldown` or writes, or won a tie
     /// group of more than one (recency).
     pub fire: bool,
+    /// The query's `event.fact` (recall, gossip): `RuleFired::fact`, so a per-fact `once` marks
+    /// this fact.
+    pub fact: Option<crate::recall::FactRef>,
 }
 
 /// An unmet requirement: the criterion's key and test, and what was read (dialogue-checks.md
@@ -217,6 +220,7 @@ pub struct RuleDbBuilder {
     rules: Vec<Rule>,
     ids: HashMap<RecordId, usize>,
     replaced: Vec<RecordId>,
+    fact_once_elsewhere: Vec<RecordId>,
 }
 
 impl RuleDbBuilder {
@@ -278,6 +282,19 @@ impl RuleDbBuilder {
         if let Some(why) = self.chat_refusal(&rule) {
             return Err(RuleError::Chat { rule: rule.id, why });
         }
+        self.recall_voice(&mut rule)?;
+        let concept = match &rule.concept {
+            Concept::Named(id) => id.as_str(),
+            _ => "",
+        };
+        if rule.once.is_some()
+            && rule.once_per == OncePer::Fact
+            && crate::recall::recall_kind(concept).is_none()
+            && concept != crate::recall::CHAT_GOSSIP
+            && !self.fact_once_elsewhere.contains(&rule.id)
+        {
+            self.fact_once_elsewhere.push(rule.id.clone());
+        }
         for c in rule.criteria.iter().chain(&rule.requires) {
             for key in std::iter::once(c.key).chain(match c.test {
                 Test::CmpFact(_, other) => Some(other),
@@ -312,6 +329,28 @@ impl RuleDbBuilder {
     /// Ids a later insert replaced (load log).
     pub fn replaced(&self) -> &[RecordId] {
         &self.replaced
+    }
+
+    /// Rules with a per-fact `once` on a concept queried without `event.fact` (neither recall nor
+    /// `chat.gossip`): they never match (load warning).
+    pub fn fact_once_elsewhere(&self) -> &[RecordId] {
+        &self.fact_once_elsewhere
+    }
+
+    /// A recall rule must declare its voice; `saw` and `heard` gain the hops criterion
+    /// (`speaker.knows.<kind>.hops == 0` / `>= 1`, dialogue-recall.md "Honest voice").
+    fn recall_voice(&mut self, rule: &mut Rule) -> Result<(), RuleError> {
+        let Concept::Named(id) = &rule.concept else { return Ok(()) };
+        let Some(kind) = crate::recall::recall_kind(id.as_str()) else { return Ok(()) };
+        let test = match rule.voice {
+            None => return Err(RuleError::RecallVoice { rule: rule.id.clone() }),
+            Some(crate::recall::RecallVoice::Any) => return Ok(()),
+            Some(crate::recall::RecallVoice::Saw) => Test::Cmp(CmpOp::Eq, 0.0),
+            Some(crate::recall::RecallVoice::Heard) => Test::Cmp(CmpOp::Ge, 1.0),
+        };
+        let key = self.table.intern(&format!("speaker.knows.{kind}.hops"), &NoResolver)?;
+        rule.criteria.push(Criterion::new(key, test));
+        Ok(())
     }
 
     pub fn build(self) -> RuleDb {
@@ -475,7 +514,7 @@ impl RuleDb {
             Mode::Exists => {
                 for i in self.walk(q) {
                     match self.eval(i, q, facts, mem, &mut memo) {
-                        Eval::Pass => return Selection::Picked(SmallVec::from_elem(self.pick(i, false), 1)),
+                        Eval::Pass => return Selection::Picked(SmallVec::from_elem(self.pick(i, false, q), 1)),
                         Eval::NearMiss => near_miss = true,
                         Eval::Fail => {}
                     }
@@ -501,8 +540,8 @@ impl RuleDb {
                 }
                 match group.len() {
                     0 => Selection::None { near_miss },
-                    1 => Selection::Picked(SmallVec::from_elem(self.pick(group[0], false), 1)),
-                    _ => Selection::Picked(SmallVec::from_elem(self.pick(self.tie_break(&group, q, mem), true), 1)),
+                    1 => Selection::Picked(SmallVec::from_elem(self.pick(group[0], false, q), 1)),
+                    _ => Selection::Picked(SmallVec::from_elem(self.pick(self.tie_break(&group, q, mem), true, q), 1)),
                 }
             }
             Mode::Ranked { max } => {
@@ -520,7 +559,7 @@ impl RuleDb {
                     match self.eval(i, q, facts, mem, &mut memo) {
                         Eval::Pass => {
                             slots.push(slot.clone());
-                            picks.push(self.pick(i, false));
+                            picks.push(self.pick(i, false, q));
                         }
                         Eval::NearMiss => near_miss = true,
                         Eval::Fail => {}
@@ -531,9 +570,9 @@ impl RuleDb {
         }
     }
 
-    fn pick(&self, i: RuleIdx, tie: bool) -> Pick {
+    fn pick(&self, i: RuleIdx, tie: bool, q: &Query) -> Pick {
         let r = self.rule(i);
-        Pick { rule: i, response: r.response.clone(), fire: tie || r.writes_memory() }
+        Pick { rule: i, response: r.response.clone(), fire: tie || r.writes_memory(), fact: crate::recall::event_fact(q) }
     }
 
     /// Least recently fired first (never = oldest), then `seed % k` among the equally old, in
@@ -552,8 +591,11 @@ impl RuleDb {
 
     fn eval(&self, i: RuleIdx, q: &Query, facts: &dyn Facts, mem: &dyn MemoryView, memo: &mut QueryMemo) -> Eval {
         let r = self.rule(i);
-        if r.once.is_some_and(|k| mem.once_spent(&r.id, q.scope(k))) {
-            return Eval::Fail;
+        if let Some(k) = r.once {
+            match r.once_mark(crate::recall::event_fact(q)) {
+                Some(mark) if !mem.once_spent(&mark, q.scope(k)) => {}
+                _ => return Eval::Fail,
+            }
         }
         if r.cooldown.is_some_and(|c| mem.cooling(&r.id, q.scope(c.scope), c.ticks, q.tick)) {
             return Eval::Fail;
@@ -612,6 +654,10 @@ impl RuleDb {
                 }
                 mem.fact(q.scope(*scope), self.table.sym_text(*name), q.tick)
             }
+            FactSpec::Speaker(p) if p.head == sym::KNOWS => memo.get_or(key, || {
+                crate::recall::KnowsKey::parse(p, &self.table)
+                    .map_or(FactValue::Missing, |k| facts.knows(&q.ctx, &k, crate::recall::event_fact(q)))
+            }),
             _ => memo.get_or(key, || facts.get(&q.ctx, key, spec)),
         }
     }

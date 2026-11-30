@@ -294,3 +294,9 @@ the AI-backed impl and may land last).
 - **DQ-48-REV (2026-12-01, docs):** checked against `sf_rpg` and `sf_ids` code: `PlayerKey` source, no AI13 type ask
   (`ActorKey::player`), `once_per` sibling field, `Pick.fact`/`RuleFired.fact` sites, `mark_recall`/`recall_live`, recall
   inside the bark `TickBudget`, plain-greeting rule (`yields_to_recall`) so arrest greetings are never replaced.
+- **DQ-49b (2026-12-01):** `sf_rpg/src/recall.rs` (types, `knows_fact`, `KnowsKey`, `expand`, `check_text`, `RecallNames`),
+  `RuleDef/Rule.once_per` + `voice`, `Rule::once_mark`, `Pick.fact` -> `RuleFired.fact`; tests `tests_recall.rs`. Deviations:
+  `Facts::get` never sees the query's events, so `RuleDb::read` routes `speaker.knows.*` to a new default method
+  `Facts::knows(ctx, &KnowsKey, event fact)`; `MemoryView::once_spent` keeps its signature (eval passes the composed mark);
+  a last segment that is no detail belongs to a dotted kind (`speaker.knows.my.theft`), so an unknown detail is not a load
+  error; `player.did.*` moves to DQ-51 with `Tell`; the per-fact-once warning is `RuleDbBuilder::fact_once_elsewhere()`.

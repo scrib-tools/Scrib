@@ -32,6 +32,8 @@ fn def(id: &str, concept: &str) -> RuleDef {
         criteria: vec![],
         priority: 0,
         once: None,
+        once_per: crate::rules::OncePer::Rule,
+        voice: None,
         cooldown: None,
         slot: None,
         line: Some(LineRef { topic: RecordId::new("bark"), response: RecordId::new(id) }),
