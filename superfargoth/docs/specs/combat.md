@@ -325,6 +325,39 @@ C9, C10, decision 12 (owner 2026-11-12 "dedicated kick with physics pushes"; Dar
 - **Credit** reaches `HitLanded` and `Died { killer }` (C15, C16); a fall death reports `pushed_by` as the killer.
 - Tunables: `combat.push.credit_s` (s, 1-10, Guess 3), `.max_shove_m` (m, 0.2-3), `.body_hit_mps` (m/s, 2-15); Guess.
 
+## Consumables mid-fight (C32)
+
+Decision 22 (owner 2026-11-30: drinking or eating is an upper-body `UseItem` move you can walk during, with a commit
+window; a poise break cancels it; whether the item is lost is a tunable, default lost after the sip tick; classic applies
+instantly). Research: `gameplay-2026-11-30/combat-review.md` (gap row "Healing / consumables", question 4).
+- **Reuse check**: Bevy 0.20 has no ability or item-use layer, no maintained crate has one (decision 1's survey); the
+  action layer, the poise armour and the inventory's host path (`mw_rpg_bevy::item_use`, below) are ours and reused.
+- **Canonical technique**: an ability that plays a montage and applies its effect at a point in it, ended early by an
+  interruption callback (UE Gameplay Abilities `PlayMontageAndWait`: `OnInterrupted` fires when another montage overrides
+  it; dev.epicgames.com UAbilityTask_PlayMontageAndWait, search text). Elden Ring commits the player to the drink and
+  enemies read its start (PC Gamer "Elden Ring dataminer explains why enemies smack you when you reach for a potion",
+  search text only: U). Whether ER refunds an interrupted flask was not found in any source read (U): the default is the
+  owner's.
+- **Move**: a sheet move with `classes: [Item]` and `use_item: (sip: s)` (move time). It is a `Sim`-owner move that steers
+  (the stick walks the body, `MoveRule.steer`) at the walk gait × `move_scale` (sheet data, the field C8d's casts share;
+  0 = rooted), its clip on the upper body over locomotion (`MoveRule.layer: Upper`, default `Full`; the host routes it to
+  the graph's masked upper slot, as draw/sheathe). The press starts it only when the host offers an item (the host's
+  `Combatant::withheld` holds `Item` back otherwise: no quick item, none left, hands busy).
+- **Commit**: no `Cancel` window opens before `sip` (load warning otherwise); after it the sheet's `Cancel([Move, Dodge,
+  ...])` windows apply. Its `armor: [(0.0, End, scale)]` row keeps flinches `Additive` while the poise pool holds (C3a);
+  any forced reaction (a poise break, a `Large`+ tier, a fighter without a pool: its row tier) ends the move.
+- **Spend and apply**: `CombatEvent::ItemUse { who, spend, apply }`. Default: one event at the sip tick with both (an
+  interrupted drink keeps its item and applies nothing). `combat.use.spend_on_start` (bool, Guess false; true = the item
+  is spent when the move starts, the Souls rule) splits it: `spend` at the start tick, `apply` at the sip if reached. An
+  interruption before the sip sends `ItemUseCancelled { who }` (HUD, AI). The framework never names items: which stack
+  the move uses is host state (the quick item at the press).
+- **Classic** (C5): content without a `use_item` move applies on the press (no move), as OpenMW's `ActionApply`.
+- **Morrowind** (combat-adapter.md "Consumables (C32)"): the clip is a key-pose `drink` (AN37 `PoseSeq`: hand to mouth,
+  tilt, lower; Morrowind has no drink clip); `spend + apply` is the inventory's own host request (`UseItemRequest` →
+  `apply_item_use`: one piece off the stack, the potion's effects on the drinker, `ItemUsed`).
+- Tests (C32a): exact ticks of `ItemUse` (sip) and none after an interrupt, `spend_on_start` split, Additive flinch keeps
+  the move, the walk speed cap; owner CB-17 (C32b): drink while the sparring partner swings, both views.
+
 ## Views
 
 Decision 19 (owner 2026-11-26, Q7-9; research `gameplay-2026-11-25/combat-views.md` §3).

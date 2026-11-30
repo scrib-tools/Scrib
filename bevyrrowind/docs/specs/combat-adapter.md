@@ -412,6 +412,19 @@ standing level actors) 4 m east of the start, inside the promote radius; the kno
 now primes NPC fighters as well as the player. Tests: `tests_npc` `the_armed_knockdown_blow_knocks_an_npc_fighter_down_and_it_gets_up`,
 `mw_exterior_bevy` `real_install_the_townspeople_to_strike_are_reachable`.
 
+## Consumables (C32)
+
+combat.md "Consumables mid-fight". The sword sheet (and every humanoid sheet) gets a `use` move: `classes: [Item]`,
+slot `use.drink` = an AN37 key-pose `PoseSeq` (`mw_graphs::poses`: right hand to the mouth, head tilt, lower), `rate` 1,
+`use_item: (sip: 0.8)`, `move_scale: 0.5`, `armor: [(0.0, End, 0.5)]`, `Cancel([Move, Dodge, Guard], 1.1, End)`, length
+1.4 s (all Guess, authored data; ER's flask timing is not sourced). The quick item is host state, `QuickItem(Option<stack
+id>)` on the player body: the inventory stack the press uses; `withheld` holds `Item` back while it is `None` or empty.
+At `spend + apply` the shell writes the inventory's `UseItemRequest { player, stack }` (`mw_rpg_bevy::item_use`: host
+checks, one piece off, `map_potion` → `inflict` on the drinker, `ItemUsed` with the `Drink` sound). `spend` alone and
+`apply` alone (the `spend_on_start` arm) need the host to take and apply separately: not in `item_use` yet (its owner's
+row). Who sets `QuickItem` in play: Morrowind's quick keys (UI, not built); `level-sparring` stocks restore-health
+potions and sets it (C32b).
+
 ## Events and combat noise (C15)
 
 Other systems read the framework's events (combat.md "Non-lethal and mercy" Events): `HitLanded` (with `credit` and the

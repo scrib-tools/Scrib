@@ -207,7 +207,7 @@ brawler out with fists, then finish or spare him.
 | C22 | Morrowind non-lethal mapping: `NonLethal` tags on `HandToHand` and blunt types, essential NPCs `always_recover`, `Knockdown`/`Knockout` groups as downed clips (AN35) | `mw_combat` data | C20, C3d, AN35 | exact tags vs records; owner CB-15 |
 | S1/S2 | Shape set per rig + posing (character-shapes; physics owns S1-S4; no row ID in the physics lane yet: the physics fix pass names them before S5 or C6f start) | `sf_ragdoll`, `sf_combat` | - | spec tests |
 | C27 | Dodge variants by load: the rules give a load class, the sheet picks the roll `MoveSpec` per class (ER light/medium/heavy, none over the cap), so heavy armour's poise (C3a) has a cost | `mw_combat` data, `sf_combat` rules | C3a | exact variant per load |
-| C32 | Consumables mid-fight (decision 22): `UseItem` upper-body move, walk allowed, commit window, poise break cancels, item lost after the sip tick (tunable); Morrowind potions from records | `sf_combat`, `mw_combat` data | C3a | exact interrupt and loss; owner CB-17 |
+| C32 | Consumables mid-fight (decision 22): `UseItem` upper-body move, walk allowed, commit window, poise break cancels, item lost after the sip tick (tunable); Morrowind potions from records | `sf_combat`, `mw_combat` data | C3a | exact interrupt and loss; owner CB-17. **Spec 2026-12-01** (combat.md "Consumables mid-fight (C32)": Sim-owner walkable move, upper layer, sip tick, `ItemUse` events; Morrowind via `item_use`'s `UseItemRequest`; rows C32a, C32b) |
 | S5 | Two-phase sweep against per-bone hurt shapes, region in the contact | `sf_combat` | S1, S2 | blade into an arm hits, beside misses |
 
 ### Stage 4: enemies that fight well
