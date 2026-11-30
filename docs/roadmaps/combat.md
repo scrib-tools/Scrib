@@ -217,7 +217,7 @@ then, with AI15, three guards take turns while others circle (ai.md Stage 6).
 
 | ID | Deliverable | Crate | Depends | Verify |
 |---|---|---|---|---|
-| C6a | Token pools: request, hold, release, steal, counts per difficulty; view-independent (no view-aware requests); serde host state | `sf_combat` | C0b | exact pool tests |
+| C6a | Token pools: request, hold, release, steal, counts per difficulty; view-independent (no view-aware requests); serde host state | `sf_combat` | C0b | exact pool tests; built 2026-12-01 (`sf_combat::tokens`) |
 | C6b | Move picker: bands from baked windows, weighted RON table, cooldowns, anti-spam memory | `sf_combat` | C0b | exact picks per table |
 | C6c | Skill reactions from the target's `FightState`; aim error vs target speed | `sf_combat` | C6b | exact probabilities by seed |
 | C6d | Telegraph lint at sheet load | `sf_combat` | C0b | warns below floor |

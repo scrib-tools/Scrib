@@ -249,3 +249,11 @@ Rows and verification: combat roadmap Stage 4 (and C8e in Stage 5).
 2. Where AI15's engage executor calls C6: `sf_ai_bevy → sf_combat` (Bevy-free leaf, cheap) is the expected edge; AI15 decides.
 3. The `ranged` pool's sharing between bows and spells, and its band and LOS rules: C0c.
 4. Morrowind skill → `skill` mapping and creature sheets from `Attack1-3`: C0d (combat-adapter.md).
+
+## As built (C6a, 2026-12-01)
+
+- `sf_combat::tokens`: `TokenBook { pools, cooldowns }`, `TokenPool`, `Holder` (+ `placement` at grant: what a thief must
+  beat), `TokenKind`, `TokenTuning` (`combat.npc.tokens.*`, `placement()` formula), `step(book, &TokenTuning, requests,
+  releases, tick)` (the tuning is a parameter beside the spec signature): expiries, releases, then sorted requests; robbed
+  and expired holds cool down too. `TokenRelease { Hold, Fighter, Target }`; `commit` on an attack start, `at_recovery` gives
+  the Recovery / ChainCap release. Bevy glue (`CombatSystems::Tokens`) lands with its first caller (C6e). Tests: `tokens_tests.rs`.
