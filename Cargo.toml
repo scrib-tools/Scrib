@@ -145,7 +145,7 @@ rstar = { version = "0.13", default-features = false }
 rustfft = "6.4"
 semver = { version = "1", features = ["serde"] }
 # Saved-type shape goldens (save.md "Drift guard"); tests only (sf_save_bevy).
-serde-reflection = { version = "0.6", default-features = false }
+serde-reflection = { version = "0.7", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smallvec = "1"
