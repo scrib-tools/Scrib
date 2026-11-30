@@ -267,6 +267,11 @@ Left: Classic `barks.*` preset values, the memory's save wiring, emitters for fl
 (Reaction) / `bark.attack` (Combat) for the record NPC nearest the player, the same `BarkCue` crime's witnesses and AI30
 will send; proof `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys` (real install). Owner check DJ-7.
 
+## Crime hooks (DQ-15)
+
+Guards' `PayFine` / `PayFineThief` / two-call `GoToJail`, `GetPCInJail`, `ShowMap`, the arrest globals and the
+arrest hand-off (`TalkRequest`): [dialogue-crime-hooks.md](dialogue-crime-hooks.md).
+
 ## Presentation (DQ-26)
 
 Framework: `superfargoth/docs/specs/dialogue-presentation.md`. **Presets:** Classic = `Classic` presenter (today's
