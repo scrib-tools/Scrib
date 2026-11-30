@@ -62,6 +62,7 @@ use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
 
 use crate::stats::MwStats;
 
+pub mod barks;
 mod global_scripts;
 mod local_scripts;
 mod persuasion;
@@ -1104,6 +1105,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
         app.add_plugins(EnhancedInputPlugin);
     }
     script_audio::add(app);
+    barks::add(app);
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()

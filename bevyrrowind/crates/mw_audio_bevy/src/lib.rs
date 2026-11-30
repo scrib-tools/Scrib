@@ -19,11 +19,12 @@
 //!   emitters above); the `AmbienceLayers` "cell" bed table for the modern preset is a follow-up.
 //!
 //! Dev builds only (`dev` feature) until the owner hears them (visual-checks.md AU-3..AU-5):
-//! - NPC voices ([`voices`]): the Hello the walkers' greeting asks for
-//!   (`mw_walkers_bevy::greeting`), idle chatter, [`voices::SayVoice`] for the Phase 3 combat and
-//!   crime barks, one line per NPC, on the Voice bus (speech ducks music), and the
-//!   [`voices::LipSync`] loudness on the speaker. Without this plugin nobody can say Hello, so no
-//!   NPC greets (`OpenMW`: a greeting whose `say` fails goes straight to Done).
+//! - NPC voices ([`voices`]): the bark presenter. Idle chatter and [`voices::SayVoice`] go out as
+//!   `sf_rpg::barks::BarkCue`s; the RPG host picks the line (`mw_rpg_bevy::dialogue::barks`,
+//!   DQ-25b, also the greeting's Hello) and this plays each `BarkLine`, one per NPC, on the Voice
+//!   bus (speech ducks music), with the [`voices::LipSync`] loudness on the speaker. Without this
+//!   plugin no line is voiced, so no NPC greets (`OpenMW`: a greeting whose `say` fails goes
+//!   straight to Done).
 //! - Boots: an NPC's footsteps follow the boots it wears (`mw_actors` auto-equip, weight class).
 
 use std::collections::HashMap;
@@ -384,20 +385,23 @@ fn swing_door_sounds(
     }
 }
 
-/// NPC voices (`mw_audio::voice`): who speaks when, the line's voice on the speaker, its
-/// loudness for lip-sync.
+/// NPC voices (`mw_audio::voice`): who wants to speak, the line's voice on the speaker, its
+/// loudness for lip-sync. Which line is the RPG host's (`mw_rpg_bevy::dialogue::barks`, DQ-25b:
+/// `sf_rpg::barks` over the compiled Voice rules); this module is the bark presenter.
 ///
-/// **Hello** (`MA4c2`): the walkers' greeting machine (`mw_walkers_bevy::greeting`) decides when an
-/// NPC greets; [`say_hellos`] answers its request on the fixed tick between
-/// `GreetSystems::Decide` and `GreetSystems::Apply` (`OpenMW`'s `DialogueManager::say(actor,
-/// "hello")`: refused while the NPC already speaks or when no voiced Hello INFO passes its
-/// filters). The [`Greeting`] in progress also keeps the director's idle chatter quiet.
+/// - **Cues out.** The director's idle chatter and [`SayVoice`] requests become [`BarkCue`]s
+///   (`bark.idle`, `bark.attack`, ...). The walkers' greeting asks the RPG host directly.
+/// - **Lines in.** Each [`BarkLine`] plays its INFO's sound on the speaker (Voice bus) and marks it
+///   [`Speaking`]; one line per NPC ([`VoiceDirector::begin`], `OpenMW` `sayActive`). When the voice
+///   ends, the speaker is free again and the queue is told ([`BarkQueue::finished`]); a line that
+///   cannot play (no sound, no file, the speaker busy or not loaded) is reported at once. A
+///   [`BarkCut`] stops the speaker's voice.
 #[cfg(feature = "dev")]
 pub mod voices {
     use std::collections::HashMap;
     use std::sync::Arc;
 
-    use bevy_app::{App, FixedUpdate, Plugin, Update};
+    use bevy_app::{App, Plugin, Update};
     use bevy_asset::{AssetServer, Assets, Handle};
     use bevy_audio::{AudioSink, AudioSinkPlayback, AudioSource, Decodable, Source, SpatialAudioSink, SpatialListener};
     use bevy_ecs::prelude::*;
@@ -406,13 +410,15 @@ pub mod voices {
     use bevy_tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
     use bevy_time::Time;
     use bevy_transform::components::GlobalTransform;
-    use mw_audio::voice::{BarkView, ENVELOPE_HZ, Envelope, VoiceDirector, VoiceRules, VoiceSense, VoiceTopic, ducking, select};
-    use mw_rpg::{ActorFacts, GlobalNumber, MwDialogue};
-    use mw_walkers_bevy::greeting::{GreetSystems, Greeting, HelloAsk};
+    use mw_audio::voice::{ENVELOPE_HZ, Envelope, VoiceDirector, VoiceRules, VoiceSense, VoiceTopic, ducking, voice_cue};
+    use mw_rpg::{MwDialogue, voice_concept};
+    use mw_walkers_bevy::greeting::Greeting;
     use sf_audio_bevy::{AudioBank, AudioDucking, AudioSystems, CueInstance, PlaySound, SoundAt};
-    use sf_character_bevy::Character;
+    use sf_character_bevy::{Character, CharacterPlacement};
     use sf_records::{RecordDb, RecordId};
-    use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
+    use sf_rpg::ActorKey;
+    use sf_rpg::barks::{BarkCue, BarkCut, BarkLine, BarkPresenter, BarkQueue, BarkUrgency};
+    use sf_rpg::rules::DialogueTick;
 
     /// A line whose voice never started (beyond its range, over a cap) ends after this.
     const START_GRACE_S: f32 = 0.5;
@@ -423,19 +429,29 @@ pub mod voices {
     /// Decoded envelopes kept (a few KB each); the cache restarts past it.
     const ENVELOPE_CACHE: usize = 256;
 
-    /// Ask an NPC to bark a voice topic (the Phase 3 combat and crime hooks: Attack, Hit,
-    /// Flee, Thief, Intruder, Alarm). Dropped while the NPC is already saying something.
+    /// Ask an NPC to bark a Morrowind voice topic (a [`BarkCue`] of its concept; AI and crime
+    /// write `BarkCue`s themselves).
     #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
     pub struct SayVoice {
         pub actor: Entity,
         pub topic: VoiceTopic,
     }
 
-    /// An NPC that can speak: its record's facts for the INFO filters.
-    #[derive(Component, Debug)]
+    /// How urgent a voice topic is (dialogue-rules.md "Barks": `Ambient < Greet < Reaction <
+    /// Alarm < Combat`).
+    pub fn urgency(topic: VoiceTopic) -> BarkUrgency {
+        match topic {
+            VoiceTopic::Idle => BarkUrgency::Ambient,
+            VoiceTopic::Hello => BarkUrgency::Greet,
+            VoiceTopic::Thief | VoiceTopic::Intruder => BarkUrgency::Reaction,
+            VoiceTopic::Alarm => BarkUrgency::Alarm,
+            VoiceTopic::Attack | VoiceTopic::Hit | VoiceTopic::Flee => BarkUrgency::Combat,
+        }
+    }
+
+    /// An NPC that can speak.
+    #[derive(Component, Debug, Default)]
     pub struct Speaker {
-        facts: ActorFacts,
-        disposition: i32,
         last: Option<Vec3>,
         speed_mps: f32,
     }
@@ -460,13 +476,14 @@ pub mod voices {
     struct VoiceContent {
         db: Arc<RecordDb>,
         dialogue: MwDialogue,
-        globals: HashMap<RecordId, GlobalNumber>,
-        /// The player's facts (no player character yet: none).
-        player: ActorFacts,
     }
 
     #[derive(Resource)]
     pub struct Director(pub VoiceDirector);
+
+    /// The actor key of each speaking entity (a despawned speaker's key is gone with it).
+    #[derive(Resource, Default)]
+    struct Saying(HashMap<Entity, ActorKey>);
 
     #[derive(Resource, Default)]
     struct Envelopes {
@@ -496,111 +513,54 @@ pub mod voices {
                     ducker.0.add_rule(rule);
                 }
             }
-            app.insert_resource(VoiceContent {
-                globals: mw_audio::voice::start_globals(&self.db),
-                db: Arc::clone(&self.db),
-                dialogue,
-                player: ActorFacts { npc: true, ..ActorFacts::default() },
-            })
-            .insert_resource(Director(VoiceDirector::new(rules, 0x5eed)))
-            .init_resource::<Envelopes>()
-            .add_message::<SayVoice>()
-            .add_systems(Update, (add_speakers, npc_voices, track_lines, end_lines, envelopes).chain().before(AudioSystems))
-            .add_systems(FixedUpdate, say_hellos.after(GreetSystems::Decide).before(GreetSystems::Apply));
+            app.insert_resource(VoiceContent { db: Arc::clone(&self.db), dialogue })
+                .insert_resource(Director(VoiceDirector::new(rules, 0x5eed)))
+                .insert_resource(BarkPresenter)
+                .init_resource::<Saying>()
+                .init_resource::<Envelopes>()
+                .add_message::<SayVoice>()
+                .add_message::<BarkCue>()
+                .add_message::<BarkLine>()
+                .add_message::<BarkCut>()
+                .add_systems(
+                    Update,
+                    (add_speakers, npc_voices, present_lines, track_lines, end_lines, envelopes).chain().before(AudioSystems),
+                );
         }
     }
 
-    fn key(e: Entity) -> ActorKey {
-        ActorKey(u128::from(e.to_bits()))
+    /// The RPG host's key of an actor: its placement id, else the entity
+    /// (`mw_rpg_bevy::dialogue::key`).
+    pub fn key(e: Entity, placement: Option<&CharacterPlacement>) -> ActorKey {
+        placement.map_or(ActorKey(u128::from(e.to_bits())), |p| ActorKey(p.0.0))
     }
 
     #[allow(clippy::needless_pass_by_value)]
     fn add_speakers(mut commands: Commands, content: Res<VoiceContent>, fresh: Query<(Entity, &Character), Added<Character>>) {
         for (e, character) in &fresh {
             let Character::Record { id, .. } = character else { continue };
-            let Some(npc) = content.db.get::<tes3::esp::Npc>(id) else { continue };
-            commands.entity(e).try_insert(Speaker {
-                facts: ActorFacts::from_npc(&content.db, npc, ""),
-                disposition: i32::from(npc.data.disposition),
-                last: None,
-                speed_mps: 0.0,
-            });
-        }
-    }
-
-    /// Answers the walkers' Hello requests (module docs): the line plays, or the request is
-    /// refused.
-    #[allow(clippy::needless_pass_by_value)]
-    fn say_hellos(
-        content: Res<VoiceContent>,
-        bank: Res<AudioBank>,
-        mut director: ResMut<Director>,
-        mut greetings: Query<(Entity, &mut Greeting, Option<&Speaker>)>,
-        mut play: MessageWriter<PlaySound>,
-        mut commands: Commands,
-    ) {
-        for (e, mut greeting, speaker) in &mut greetings {
-            if greeting.hello != HelloAsk::Asked {
-                continue;
+            if content.db.get::<tes3::esp::Npc>(id).is_some() {
+                commands.entity(e).try_insert(Speaker::default());
             }
-            let said = speaker.is_some_and(|s| say(&content, &bank, &mut director, e, s, VoiceTopic::Hello, &mut play, &mut commands));
-            greeting.answer_hello(said);
         }
     }
 
-    /// Says `topic` as `e` if it has a voiced line for it and is not speaking: starts the line on
-    /// the Voice bus and marks the speaker [`Speaking`]. `false`: nothing plays.
-    #[allow(clippy::too_many_arguments)]
-    fn say(
-        content: &VoiceContent,
-        bank: &AudioBank,
-        director: &mut Director,
-        e: Entity,
-        speaker: &Speaker,
-        topic: VoiceTopic,
-        play: &mut MessageWriter<PlaySound>,
-        commands: &mut Commands,
-    ) -> bool {
-        let view = BarkView {
-            records: &content.db,
-            speaker: speaker.facts.clone(),
-            player: &content.player,
-            globals: &content.globals,
-            disposition: speaker.disposition,
-        };
-        let ctx = ConversationCtx { player: PlayerId::HOST, speaker: key(e), speaker_base: speaker.facts.id.clone(), choice: None };
-        let Some(line) = select(&content.dialogue, &view, &ctx, topic) else { return false };
-        let Some(file) = bank.0.get(&line.cue) else { return false };
-        if !director.0.begin(key(e)) {
-            return false;
-        }
-        // Subtitles wait for the message box (ROADMAP 2.2 U4); the log shows them.
-        debug!("audio: {} says {:?}: {}", speaker.facts.id.as_str(), topic, line.subtitle);
-        play.write(PlaySound { cue: line.cue.clone(), at: SoundAt::Entity(e) });
-        commands.entity(e).try_insert((
-            Speaking { cue: line.cue, path: file.path.clone(), elapsed: 0.0, heard: false },
-            LipSync::default(),
-        ));
-        true
-    }
-
-    /// Idle chatter from the director, plus [`SayVoice`] requests, become lines.
-    #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+    /// Idle chatter from the director, plus [`SayVoice`] requests, become [`BarkCue`]s.
+    #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
     fn npc_voices(
         time: Res<Time>,
-        content: Res<VoiceContent>,
-        bank: Res<AudioBank>,
+        tick: Option<Res<DialogueTick>>,
         mut director: ResMut<Director>,
         mut says: MessageReader<SayVoice>,
         listener: Query<&GlobalTransform, With<SpatialListener>>,
-        mut speakers: Query<(Entity, &mut Speaker, &GlobalTransform, Option<&Greeting>)>,
-        mut play: MessageWriter<PlaySound>,
-        mut commands: Commands,
+        mut speakers: Query<(Entity, &mut Speaker, &GlobalTransform, Option<&CharacterPlacement>, Option<&Greeting>)>,
+        mut cues: MessageWriter<BarkCue>,
     ) {
         let dt = time.delta_secs();
+        let now = tick.map_or(DialogueTick(0), |t| *t);
         let Some(ear) = listener.iter().next().map(GlobalTransform::translation) else { return };
         let mut senses = Vec::new();
-        for (e, mut s, global, greeting) in &mut speakers {
+        for (e, mut s, global, placement, greeting) in &mut speakers {
             let pos = global.translation();
             if let Some(last) = s.last.replace(pos)
                 && dt > 0.0
@@ -611,7 +571,7 @@ pub mod voices {
             // character exists (ROADMAP 2.1 A2), every NPC sees the player (no line-of-sight or
             // sneak test yet) and is free to talk (no combat or conversation state yet).
             senses.push(VoiceSense {
-                actor: key(e),
+                actor: key(e, placement),
                 distance_m: (pos + Vec3::Y * EYE_M).distance(ear),
                 aware: true,
                 free: true,
@@ -619,12 +579,67 @@ pub mod voices {
                 greeting: greeting.is_some_and(Greeting::in_progress),
             });
         }
-        let by_key: HashMap<ActorKey, Entity> = speakers.iter().map(|(e, ..)| (key(e), e)).collect();
-        let wanted = director.0.update(dt, &senses).into_iter().filter_map(|r| by_key.get(&r.actor).map(|e| (*e, r.topic)));
-        let asked: Vec<(Entity, VoiceTopic)> = says.read().map(|s| (s.actor, s.topic)).collect();
-        for (e, topic) in wanted.chain(asked) {
-            let Ok((_, speaker, ..)) = speakers.get(e) else { continue };
-            say(&content, &bank, &mut director, e, speaker, topic, &mut play, &mut commands);
+        for request in director.0.update(dt, &senses) {
+            cues.write(BarkCue::new(request.actor, voice_concept(request.topic.name()), urgency(request.topic), now));
+        }
+        for say in says.read() {
+            let Ok((e, _, _, placement, _)) = speakers.get(say.actor) else { continue };
+            cues.write(BarkCue::new(key(e, placement), voice_concept(say.topic.name()), urgency(say.topic), now));
+        }
+    }
+
+    /// Plays each [`BarkLine`]'s voice on its speaker, or reports at once a line that cannot
+    /// play; stops the voice of a [`BarkCut`] speaker.
+    #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)]
+    fn present_lines(
+        content: Res<VoiceContent>,
+        bank: Res<AudioBank>,
+        mut director: ResMut<Director>,
+        mut saying: ResMut<Saying>,
+        mut queue: Option<ResMut<BarkQueue>>,
+        mut lines: MessageReader<BarkLine>,
+        mut cuts: MessageReader<BarkCut>,
+        speakers: Query<(Entity, Option<&CharacterPlacement>, Option<&Children>), With<Speaker>>,
+        voices: Query<&CueInstance>,
+        mut play: MessageWriter<PlaySound>,
+        mut commands: Commands,
+    ) {
+        if lines.is_empty() && cuts.is_empty() {
+            return;
+        }
+        let by_key: HashMap<ActorKey, (Entity, Option<&Children>)> =
+            speakers.iter().map(|(e, placement, children)| (key(e, placement), (e, children))).collect();
+        for cut in cuts.read() {
+            let Some((e, children)) = by_key.get(&cut.speaker) else { continue };
+            for c in children.iter().flat_map(|c| c.iter()) {
+                if voices.get(c).is_ok() {
+                    commands.entity(c).try_despawn();
+                }
+            }
+            commands.entity(*e).try_remove::<(Speaking, LipSync)>();
+        }
+        for line in lines.read() {
+            let started = by_key.get(&line.speaker).is_some_and(|(e, _)| {
+                let Some(info) = content.dialogue.info(&line.line.response) else { return false };
+                if info.sound_path.trim().is_empty() {
+                    return false;
+                }
+                let cue = voice_cue(&info.sound_path);
+                let Some(file) = bank.0.get(&cue) else { return false };
+                if !director.0.begin(line.speaker) {
+                    return false;
+                }
+                debug!("audio: {:?} says {}: {}", line.speaker, line.concept.as_str(), info.text);
+                play.write(PlaySound { cue: cue.clone(), at: SoundAt::Entity(*e) });
+                commands
+                    .entity(*e)
+                    .try_insert((Speaking { cue, path: file.path.clone(), elapsed: 0.0, heard: false }, LipSync::default()));
+                saying.0.insert(*e, line.speaker);
+                true
+            });
+            if !started && let Some(queue) = queue.as_deref_mut() {
+                queue.finished(line.speaker);
+            }
         }
     }
 
@@ -653,10 +668,20 @@ pub mod voices {
         }
     }
 
-    /// A finished line (or a despawned speaker) frees the NPC for the next one.
-    fn end_lines(mut ended: RemovedComponents<Speaking>, mut director: ResMut<Director>) {
+    /// A finished line (or a despawned speaker) frees the NPC for the next one, here and in the
+    /// bark queue.
+    fn end_lines(
+        mut ended: RemovedComponents<Speaking>,
+        mut director: ResMut<Director>,
+        mut saying: ResMut<Saying>,
+        mut queue: Option<ResMut<BarkQueue>>,
+    ) {
         for e in ended.read() {
-            director.0.end(key(e));
+            let Some(actor) = saying.0.remove(&e) else { continue };
+            director.0.end(actor);
+            if let Some(queue) = queue.as_deref_mut() {
+                queue.finished(actor);
+            }
         }
     }
 
@@ -728,13 +753,16 @@ mod tests {
     use sf_audio_bevy::{AudioEvent, AudioMixer, CueInstance};
     use sf_character::CharacterState;
     use sf_character_bevy::Character;
+    use sf_rpg::barks::{BarkCue, BarkCut, BarkLine, BarkPresenter, BarkUrgency};
+    use sf_rpg::rules::{DialogueTick, LineRef};
+    use sf_rpg::PlayerId;
     use tes3::esp::{
         Armor, ArmorData, ArmorType, Dialogue, DialogueInfo, DialogueType2, FixedString, Npc, NpcData, NpcStats,
     };
 
-    use mw_walkers_bevy::greeting::{Greeting, GreetingState, HelloAsk};
+    use mw_walkers_bevy::greeting::{Greeting, GreetingState};
 
-    use super::voices::{Director, LipSync, SayVoice, Speaking, VoicePlugin};
+    use super::voices::{Director, LipSync, SayVoice, Speaking, VoicePlugin, key};
     use super::*;
 
     const HELLO: &str = "voice/vo/d/m/hlo_test.mp3";
@@ -750,7 +778,8 @@ mod tests {
         (mw_rpg::response_id(topic, info), i)
     }
 
-    /// A Dunmer with a Hello, an Attack and an Idle line, wearing light boots; a heavy-booted Nord.
+    /// A Dunmer with a Hello, an Attack, an Idle and a silent Flee line, wearing light boots; a
+    /// heavy-booted Nord.
     fn db() -> Arc<RecordDb> {
         let mut db = RecordDb::new();
         db.register::<Dialogue>("DIAL").unwrap();
@@ -758,13 +787,14 @@ mod tests {
         db.register::<Npc>("NPC_").unwrap();
         db.register::<Armor>("ARMO").unwrap();
         let esm = db.add_source("Test.esm", &[]);
-        for (topic, kind) in [("hello", DialogueType2::Voice), ("attack", DialogueType2::Voice), ("idle", DialogueType2::Voice)] {
-            db.define(esm, id(topic), Dialogue { id: topic.into(), dialogue_type: kind, ..Dialogue::default() }).unwrap();
+        for topic in ["hello", "attack", "idle", "flee"] {
+            db.define(esm, id(topic), Dialogue { id: topic.into(), dialogue_type: DialogueType2::Voice, ..Dialogue::default() }).unwrap();
         }
         for (key, i) in [
             info("hello", "h1", "dark elf", "Vo\\d\\m\\Hlo_test.mp3"),
             info("attack", "a1", "", "Vo\\d\\m\\Atk_test.mp3"),
             info("idle", "i1", "dark elf", "Vo\\d\\m\\Idl_test.mp3"),
+            info("flee", "f1", "", ""),
         ] {
             db.define(esm, key, i).unwrap();
         }
@@ -786,6 +816,13 @@ mod tests {
         Arc::new(db)
     }
 
+    #[derive(Resource, Default)]
+    struct Cues(Vec<BarkCue>);
+
+    fn hear(mut cues: MessageReader<BarkCue>, mut out: ResMut<Cues>) {
+        out.0.extend(cues.read().cloned());
+    }
+
     fn app(db: &Arc<RecordDb>) -> App {
         let sounds = mw_audio::build(db, |raw| Some(raw.to_ascii_lowercase()));
         let mut app = App::new();
@@ -794,7 +831,9 @@ mod tests {
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)))
             .add_plugins(SfAudioPlugin { bank: sounds.bank, playback: false })
             .insert_resource(AudioCues(sounds.cues))
-            .add_plugins(VoicePlugin { db: Arc::clone(db) });
+            .add_plugins(VoicePlugin { db: Arc::clone(db) })
+            .init_resource::<Cues>()
+            .add_systems(Update, hear.after(sf_audio_bevy::AudioSystems));
         // An eye 1.6 m above the floor the NPCs stand on.
         let eye = Transform::from_xyz(0.0, 1.6, 0.0);
         app.world_mut().spawn((SpatialListener::new(0.2), eye, GlobalTransform::from(eye)));
@@ -808,13 +847,19 @@ mod tests {
         app.world_mut().spawn((character, placed, Greeting::default())).id()
     }
 
-    /// What the walkers' Decide does when a greeting starts: ask for the Hello.
-    fn ask_hello(app: &mut App, e: Entity) {
-        app.world_mut().get_mut::<Greeting>(e).expect("a greeting").hello = HelloAsk::Asked;
-    }
-
-    fn answer(app: &App, e: Entity) -> HelloAsk {
-        app.world().get::<Greeting>(e).expect("a greeting").hello
+    /// What the RPG host sends once it chose `topic`'s INFO `info` for `e`.
+    fn say_line(app: &mut App, e: Entity, topic: &str, info: &str) {
+        let response = mw_rpg::response_id(topic, info);
+        let line = BarkLine {
+            speaker: key(e, None),
+            listener: PlayerId::HOST,
+            concept: mw_rpg::voice_concept(topic),
+            rule: response.clone(),
+            line: LineRef { topic: id(topic), response },
+            urgency: BarkUrgency::Greet,
+            tick: DialogueTick(0),
+        };
+        app.world_mut().write_message(line);
     }
 
     fn voice_cues(app: &mut App) -> Vec<(RecordId, Bus)> {
@@ -822,58 +867,74 @@ mod tests {
         events.into_iter().filter_map(|e| if let AudioEvent::Cue { cue, bus, .. } = e { Some((cue, bus)) } else { None }).collect()
     }
 
-    fn speaking(app: &App, e: Entity) -> bool {
-        app.world().resource::<Director>().0.speaking(ActorKey(u128::from(e.to_bits())))
+    fn cues(app: &mut App) -> Vec<(String, BarkUrgency)> {
+        std::mem::take(&mut app.world_mut().resource_mut::<Cues>().0).into_iter().map(|c| (c.concept.as_str().to_owned(), c.urgency)).collect()
     }
 
-    use sf_rpg::ActorKey;
+    fn speaking(app: &App, e: Entity) -> bool {
+        app.world().resource::<Director>().0.speaking(key(e, None))
+    }
+
+    fn voice_of(app: &mut App, e: Entity) -> Option<Entity> {
+        app.world_mut().query::<(Entity, &CueInstance, &ChildOf)>().iter(app.world()).find(|(_, _, p)| p.parent() == e).map(|(v, ..)| v)
+    }
 
     #[test]
-    fn a_greetings_hello_plays_on_the_voice_bus_once_one_line_at_a_time() {
+    fn a_bark_line_plays_on_the_voice_bus_once_one_line_at_a_time() {
         let db = db();
         let mut app = app(&db);
+        assert!(app.world().get_resource::<BarkPresenter>().is_some(), "the host knows lines are voiced");
         let quiet = npc(&mut app, "dunmer", Vec3::new(1.0, 0.0, 0.0));
         let near = npc(&mut app, "dunmer", Vec3::new(2.0, 0.0, 0.0));
         app.update();
         app.update();
-        // No Hello of the voices' own: only an asked greeting speaks.
+        // Nothing of the voices' own but cues: no line, no voice.
         assert!(voice_cues(&mut app).is_empty() && app.world().get::<Speaking>(quiet).is_none());
-        ask_hello(&mut app, near);
+        say_line(&mut app, near, "hello", "h1");
         app.update();
         assert_eq!(voice_cues(&mut app), vec![(id(HELLO), Bus::Voice)], "the Hello plays once");
-        assert_eq!(answer(&app, near), HelloAsk::Said);
         assert!(app.world().get::<Speaking>(near).is_some() && app.world().get::<LipSync>(near).is_some());
         // The line's voice is the speaker's child; speech ducks the music.
-        let voice = app.world_mut().query::<(Entity, &CueInstance, &ChildOf)>().iter(app.world()).find(|(_, c, p)| c.0 == id(HELLO) && p.parent() == near).map(|(e, ..)| e).expect("a voice under the speaker");
+        let voice = voice_of(&mut app, near).expect("a voice under the speaker");
         for _ in 0..3 {
             app.update();
         }
         assert!(voice_cues(&mut app).is_empty(), "said once, not again");
         assert!(app.world().resource::<AudioMixer>().0.bus_gain(Bus::Music) < 0.5);
-        // A busy speaker refuses a Hello; a combat bark while the greeting plays is dropped.
-        ask_hello(&mut app, near);
-        app.world_mut().write_message(SayVoice { actor: near, topic: VoiceTopic::Attack });
+        // A second line while the first plays is dropped (one line per actor).
+        say_line(&mut app, near, "attack", "a1");
         app.update();
-        assert_eq!(answer(&app, near), HelloAsk::Refused);
         assert!(voice_cues(&mut app).is_empty());
-        // The voice ends: the line ends, the next bark plays.
+        // The voice ends: the line ends, the next line plays.
         app.world_mut().despawn(voice);
         app.update();
         assert!(app.world().get::<Speaking>(near).is_none() && !speaking(&app, near));
-        app.world_mut().write_message(SayVoice { actor: near, topic: VoiceTopic::Attack });
+        say_line(&mut app, near, "attack", "a1");
         app.update();
         assert_eq!(voice_cues(&mut app), vec![(id("voice/vo/d/m/atk_test.mp3"), Bus::Voice)]);
-        // No Hello line for a Nord: refused, the greeting passes in silence.
-        let nord = npc(&mut app, "nord", Vec3::new(0.0, 0.0, 2.0));
-        app.update();
-        ask_hello(&mut app, nord);
-        app.update();
-        assert_eq!(answer(&app, nord), HelloAsk::Refused);
-        assert!(voice_cues(&mut app).is_empty() && app.world().get::<Speaking>(nord).is_none());
     }
 
     #[test]
-    fn idle_chatter_waits_while_greeting() {
+    fn a_silent_line_plays_nothing_and_a_cut_stops_the_voice() {
+        let db = db();
+        let mut app = app(&db);
+        let near = npc(&mut app, "dunmer", Vec3::new(2.0, 0.0, 0.0));
+        app.update();
+        say_line(&mut app, near, "flee", "f1");
+        app.update();
+        assert!(voice_cues(&mut app).is_empty() && !speaking(&app, near), "no sound: nothing plays");
+        say_line(&mut app, near, "hello", "h1");
+        app.update();
+        assert!(speaking(&app, near) && voice_of(&mut app, near).is_some());
+        app.world_mut().write_message(BarkCut { speaker: key(near, None) });
+        app.update();
+        app.update();
+        assert!(voice_of(&mut app, near).is_none(), "the cut line's voice is gone");
+        assert!(app.world().get::<Speaking>(near).is_none() && !speaking(&app, near));
+    }
+
+    #[test]
+    fn idle_chatter_and_say_requests_go_out_as_bark_cues() {
         let db = db();
         let mut app = app(&db);
         // Chatter every frame, so only the greeting can keep it quiet.
@@ -883,10 +944,15 @@ mod tests {
         for _ in 0..5 {
             app.update();
         }
-        assert!(voice_cues(&mut app).is_empty(), "no idle line while greeting");
+        assert!(cues(&mut app).is_empty(), "no idle cue while greeting");
         app.world_mut().get_mut::<Greeting>(near).unwrap().greet.state = GreetingState::Done;
         app.update();
-        assert_eq!(voice_cues(&mut app), vec![(id("voice/vo/d/m/idl_test.mp3"), Bus::Voice)]);
+        assert!(cues(&mut app).contains(&("bark.idle".to_owned(), BarkUrgency::Ambient)));
+        app.world_mut().resource_mut::<Director>().0.rules.idle_odds = 0.0;
+        app.world_mut().write_message(SayVoice { actor: near, topic: VoiceTopic::Attack });
+        app.update();
+        assert_eq!(cues(&mut app), [("bark.attack".to_owned(), BarkUrgency::Combat)]);
+        assert!(voice_cues(&mut app).is_empty(), "a cue is not a line: the RPG host picks it");
     }
 
     #[test]
@@ -895,13 +961,14 @@ mod tests {
         let mut app = app(&db);
         let near = npc(&mut app, "dunmer", Vec3::new(2.0, 0.0, 0.0));
         app.update();
-        ask_hello(&mut app, near);
+        say_line(&mut app, near, "hello", "h1");
         app.update();
         assert!(speaking(&app, near));
         app.world_mut().entity_mut(near).despawn();
         app.update();
         assert!(!speaking(&app, near));
     }
+
 
     #[test]
     fn boots_set_the_footstep_class() {

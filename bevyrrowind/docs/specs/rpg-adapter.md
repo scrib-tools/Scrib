@@ -254,6 +254,15 @@ speaker, and `VoiceDirector` stays the one-line gate behind `sf_rpg::barks`.
 Classic keeps OpenMW's triggers and gates (`barks.*` Classic values: no dedupe, cap or gaps; no pre-empt). Modern adds
 dedupe, caps and rule packs as data; compiled Voice rules are the same in both.
 
+**As built (DQ-25b, 2026-12-01).** `voice::select` = `MwRules::voice` with choice 0 (real install: equal to the
+`accepts` scan for every NPC x Voice topic; `VoiceLine.result` added). Host `mw_rpg_bevy::dialogue::barks` (`FixedUpdate`,
+between `GreetSystems::Decide`/`Apply`): Hello asks + `BarkCue` messages -> `BarkQueue` over `MwFacts` on the RPG view,
+`barks.*` tunables bound (`BarkSettings`), `DialogueTick`/`DialogueMemory` resources; per line subtitle toast, result
+script as the speaker (`Rpg::apply`), `BarkLine` out; silent INFO or no `BarkPresenter` -> finished at once; greeting
+said = voiced + presented. `mw_audio_bevy::voices` = cue source (idle, `SayVoice`) + presenter (keys by placement).
+Left: Classic `barks.*` preset values, the memory's save wiring, emitters for flee/attack (AI30) and thief/intruder
+(crime LW9a) write `BarkCue`; the hit bark waits for DQ-12.
+
 ## Presentation (DQ-26)
 
 Framework: `superfargoth/docs/specs/dialogue-presentation.md`. **Presets:** Classic = `Classic` presenter (today's

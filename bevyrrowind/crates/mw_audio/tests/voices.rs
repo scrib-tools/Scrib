@@ -122,3 +122,35 @@ fn fargoth_says_hello() {
     eprintln!("{line:?}");
     assert!(line.cue.as_str().starts_with("voice/vo/"), "{}", line.cue.as_str());
 }
+
+/// DQ-25b: the rule query `select` runs equals the `accepts` scan (`MwDialogueRules`, the DQ-24a
+/// oracle) with `OpenMW`'s pending choice 0 for every NPC and Voice topic; prints how many picks
+/// choice 0 changes against no choice (INFOs with a `Choice` filter under a Voice topic).
+#[test]
+fn voice_picks_on_rules_equal_the_filter_scan_with_choice_zero() {
+    let Some(l) = load() else { return };
+    let dialogue = MwDialogue::from_records(&l.db).unwrap();
+    let globals = start_globals(&l.db);
+    let player = ActorFacts { npc: true, ..ActorFacts::default() };
+    let (mut asked, mut changed, mut differ) = (0usize, 0usize, Vec::new());
+    for (n, (id, npc)) in l.db.iter::<Npc>().enumerate() {
+        let speaker = ActorFacts::from_npc(&l.db, npc, "");
+        let view = BarkView { records: &l.db, speaker, player: &player, globals: &globals, disposition: i32::from(npc.data.disposition) };
+        let scan = mw_rpg::MwDialogueRules::new(&dialogue, &view);
+        let ctx = ConversationCtx { player: PlayerId::HOST, speaker: ActorKey(n as u128), speaker_base: id.clone(), choice: None };
+        let said = ConversationCtx { choice: Some(mw_audio::voice::SAY_CHOICE), ..ctx.clone() };
+        for topic in VoiceTopic::ALL {
+            asked += 1;
+            let oracle = dialogue.db.select(&scan, &said, &topic.topic());
+            let none = dialogue.db.select(&scan, &ctx, &topic.topic());
+            changed += usize::from(oracle != none);
+            let picked = select(&dialogue, &view, &ctx, topic).map(|l| l.response);
+            let voiced = oracle.filter(|r| dialogue.info(r).is_some_and(|i| !i.sound_path.trim().is_empty()));
+            if picked != voiced {
+                differ.push(format!("{} {topic:?}: rules {picked:?}, scan {voiced:?}", id.as_str()));
+            }
+        }
+    }
+    eprintln!("{asked} NPC x Voice topic picks; choice 0 changes {changed} of them against no choice");
+    assert!(differ.is_empty(), "{} picks differ: {:#?}", differ.len(), &differ[..differ.len().min(20)]);
+}

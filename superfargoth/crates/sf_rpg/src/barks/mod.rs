@@ -71,6 +71,20 @@ pub struct BarkLine {
     pub tick: DialogueTick,
 }
 
+/// A line [`BarkTick::cut`] ended for a more urgent one: the presenter stops its voice (the queue
+/// already counts it finished).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::message::Message))]
+pub struct BarkCut {
+    pub speaker: ActorKey,
+}
+
+/// Present while a presenter plays [`BarkLine`]s and reports their end ([`BarkQueue::finished`]);
+/// without one the host finishes each line as it emits it, so nobody stays busy forever.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
+pub struct BarkPresenter;
+
 /// The host's view of the world a bark needs (positions in metres, framework units).
 pub trait BarkHost {
     /// The speaker's base record (rule sub-bucket, `speaker.id`); `None`: gone, drop its cues.
@@ -300,6 +314,11 @@ impl BarkQueue {
     /// Lines playing now.
     pub fn playing(&self) -> usize {
         self.playing.len()
+    }
+
+    /// No cue waiting, no follow-up due later and no line playing: a tick has nothing to do.
+    pub fn is_idle(&self) -> bool {
+        self.cues.is_empty() && self.delayed.is_empty() && self.playing.is_empty()
     }
 
     /// The presenter's report: the speaker's line ended (or was stopped).
