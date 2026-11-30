@@ -7,6 +7,8 @@
 //!   `mw_combat::poise::PoiseParams::pool_max` of its outfit and the sheet's Strength/Endurance, and the
 //!   Morrowind poise behaviour (`PoiseParams::spec`); the current value keeps up to a new maximum (full the
 //!   first time). Without a sheet a combatant keeps no pool (every hit staggers at its row tier).
+//! - **Override** ([`PoiseOverride`], test scenes; owner check CB-10): pools off for everyone, or the
+//!   sparring dummies dressed bare or in full heavy instead of their own outfit; a change re-dresses them full.
 //! - **Pipeline numbers**: `crate::combat::follow_tuning` copies `PoiseParams::tuning` into the
 //!   movesets (per motion value, broken time, knockdown overflow).
 //! - Not yet: the player's own equipment (no gameplay equipment source: a player body whose avatar is no
@@ -68,6 +70,78 @@ pub fn npc_outfit(db: &RecordDb, rules: &EquipRules, id: &RecordId) -> Vec<(Armo
     crate::hit_feel::with_npc_worn(db, rules, id, |worn| outfit_pieces(rules, worn)).unwrap_or_default()
 }
 
+/// What the sparring dummies wear for their pool (a test-scene override, CB-10).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DummyOutfit {
+    /// Their avatar's own outfit (module docs, "Outfit").
+    #[default]
+    Own,
+    /// No armour.
+    Bare,
+    /// A full heavy set.
+    Heavy,
+}
+
+impl DummyOutfit {
+    /// The next in the cycle own → bare → heavy → own.
+    #[must_use]
+    pub fn next(self) -> Self {
+        match self {
+            Self::Own => Self::Bare,
+            Self::Bare => Self::Heavy,
+            Self::Heavy => Self::Own,
+        }
+    }
+
+    /// Its short name.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Own => "own",
+            Self::Bare => "bare",
+            Self::Heavy => "full heavy",
+        }
+    }
+
+    /// The pieces it puts on (`None`: the avatar's own).
+    fn pieces(self) -> Option<Vec<(ArmourPart, TagId)>> {
+        match self {
+            Self::Own => None,
+            Self::Bare => Some(Vec::new()),
+            Self::Heavy => Some(ArmourPart::full_set(HEAVY_ARMOR)),
+        }
+    }
+}
+
+/// Test-scene switches over the poise pools (owner check CB-10, `level-sparring`): `on` false gives no
+/// combatant a pool (every hit staggers at its row tier); `dummy` dresses the sparring dummies. A change
+/// re-dresses them with a full pool.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PoiseOverride {
+    pub on: bool,
+    pub dummy: DummyOutfit,
+}
+
+impl Default for PoiseOverride {
+    fn default() -> Self {
+        Self { on: true, dummy: DummyOutfit::Own }
+    }
+}
+
+/// The first sparring dummy's poise pool, for a test scene's overlay.
+#[derive(bevy_ecs::system::SystemParam)]
+pub struct DummyPoise<'w, 's> {
+    dummies: Query<'w, 's, &'static Combatant, With<crate::dummy::Sparring>>,
+}
+
+impl DummyPoise<'_, '_> {
+    /// (current, max); `None` without a sparring dummy or a pool.
+    #[must_use]
+    pub fn pool(&self) -> Option<(f32, f32)> {
+        self.dummies.iter().next()?.fighter.vitals.poise.map(|p| (p.cur, p.max))
+    }
+}
+
 /// The records the outfits read.
 #[derive(Resource)]
 struct PoiseRecords {
@@ -76,27 +150,42 @@ struct PoiseRecords {
 }
 
 pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
+    app.init_resource::<PoiseOverride>()
+        .add_systems(Update, (redress_on_override.run_if(resource_changed::<PoiseOverride>), dress_poise).chain());
     if let Some(db) = db {
-        app.insert_resource(PoiseRecords { rules: EquipRules::from_db(&db), db }).add_systems(Update, dress_poise);
+        app.insert_resource(PoiseRecords { rules: EquipRules::from_db(&db), db });
     }
 }
 
-/// A combatant without an outfit takes its avatar's (module docs, "Outfit").
+/// An override change undresses the sparring dummies, their pool emptied so the next dressing fills it.
+fn redress_on_override(mut commands: Commands, mut dummies: Query<(Entity, &mut Combatant), With<crate::dummy::Sparring>>) {
+    for (body, mut combatant) in &mut dummies {
+        combatant.fighter.vitals.poise = None;
+        commands.entity(body).remove::<PoiseOutfit>();
+    }
+}
+
+/// A combatant without an outfit takes its avatar's (module docs, "Outfit"), or the override's for a
+/// sparring dummy.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn dress_poise(
     mut commands: Commands,
-    records: Res<PoiseRecords>,
+    records: Option<Res<PoiseRecords>>,
+    over: Res<PoiseOverride>,
     avatars: Query<(&ChildOf, &Character)>,
-    bodies: Query<(), (With<Combatant>, Without<PoiseOutfit>)>,
+    bodies: Query<Has<crate::dummy::Sparring>, (With<Combatant>, Without<PoiseOutfit>)>,
 ) {
     for (child_of, character) in &avatars {
         let body = child_of.parent();
-        if bodies.get(body).is_err() {
-            continue;
-        }
-        let pieces = match character {
-            Character::Record { kind, id, .. } if &**kind == NPC_KIND => npc_outfit(&records.db, &records.rules, id),
-            _ => Vec::new(),
+        let Ok(sparring) = bodies.get(body) else { continue };
+        let pieces = match (sparring.then(|| over.dummy.pieces()).flatten(), records.as_deref()) {
+            (Some(pieces), _) => pieces,
+            // Without records nobody is dressed but by the override.
+            (None, None) => continue,
+            (None, Some(records)) => match character {
+                Character::Record { kind, id, .. } if &**kind == NPC_KIND => npc_outfit(&records.db, &records.rules, id),
+                _ => Vec::new(),
+            },
         };
         commands.entity(body).insert(PoiseOutfit(pieces));
     }

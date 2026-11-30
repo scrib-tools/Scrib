@@ -5,6 +5,9 @@
 //!   AN34's per-phase retime, or the clips at their own speed); the sheet re-cooks on the spot.
 //! - **N** switches the hit feel (hit-stop, shake, view kick, rumble: `sf_combat_bevy::HitFeelSettings`).
 //! - **Tab** (the game's view key) flips third / first person; the line says which is live.
+//! - **L** cycles the sparring dummy's armour for its poise pool (its own / bare / full heavy) and **U** turns
+//!   poise pools on and off for everyone (`mw_player_bevy::poise::PoiseOverride`; owner check CB-10); the
+//!   line shows the dummy's poise (current/max).
 //! - The cook's tunables (`mw.combat.clips.*`, `.accent.*`: windows, phase rates, step-in, accents) are
 //!   registered here, so the console `set` and the dev tunables panel retune the swings live.
 //!
@@ -13,6 +16,7 @@
 
 use bevy::prelude::*;
 use mw_player_bevy::combat::{CombatTuning, PlayerView, live_tunables};
+use mw_player_bevy::poise::{DummyPoise, PoiseOverride};
 use sf_tunables_bevy::sf_tunables::AnyDef;
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
 
@@ -23,6 +27,11 @@ pub const LEVEL: &str = "sparring";
 pub const SOURCE_KEY: KeyCode = KeyCode::KeyK;
 /// Switches the hit feel.
 pub const FEEL_KEY: KeyCode = KeyCode::KeyN;
+
+/// Cycles the sparring dummy's armour (CB-10).
+pub const ARMOUR_KEY: KeyCode = KeyCode::KeyL;
+/// Turns poise pools on and off (CB-10).
+pub const POISE_KEY: KeyCode = KeyCode::KeyU;
 
 /// The overlay line.
 #[derive(Component)]
@@ -38,6 +47,7 @@ pub fn add(app: &mut App) {
     app.register_tunables(&defs)
         .init_resource::<CombatTuning>()
         .init_resource::<PlayerView>()
+        .init_resource::<PoiseOverride>()
         .init_resource::<LastPress>()
         .add_systems(Startup, spawn_overlay)
         .add_systems(Update, (keys, read_tunables, overlay).chain().before(mw_player_bevy::combat::retune_sheet).before(mw_player_bevy::combat::follow_tuning));
@@ -46,7 +56,7 @@ pub fn add(app: &mut App) {
 fn spawn_overlay(mut commands: Commands) {
     commands.spawn((
         SparringLabText,
-        Text::new(line(false, &CombatTuning::default(), "")),
+        Text::new(line(false, &CombatTuning::default(), PoiseOverride::default(), None, "")),
         TextFont::from_font_size(15.0),
         TextColor(Color::srgb(0.95, 0.95, 0.85)),
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
@@ -54,18 +64,23 @@ fn spawn_overlay(mut commands: Commands) {
     ));
 }
 
-/// The overlay's text: what is live, the keys, the last press's confirmation.
-pub fn line(first_person: bool, t: &CombatTuning, last: &str) -> String {
+/// The overlay's text: what is live (with the dummy's poise, current/max), the keys, the last press's
+/// confirmation.
+pub fn line(first_person: bool, t: &CombatTuning, poise: PoiseOverride, dummy: Option<(f32, f32)>, last: &str) -> String {
     let view = if first_person { "first person" } else { "third person" };
-    let feel = if t.hit_feel { "ON" } else { "OFF" };
+    let on_off = |b: bool| if b { "ON" } else { "OFF" };
+    let pool = dummy.map_or_else(|| "none".to_owned(), |(cur, max)| format!("{cur:.0}/{max:.0}"));
     let keys = format!(
-        "Tab view: {view} | K clips: {} | N hit feel: {feel} | F ready, LMB light, R heavy, RMB guard, Shift roll, MMB lock",
-        t.source.label()
+        "Tab view: {view} | K clips: {} | N hit feel: {} | L dummy armour: {} | U poise: {} (dummy {pool}) | F ready, LMB light, R heavy, RMB guard, Shift roll, MMB lock",
+        t.source.label(),
+        on_off(t.hit_feel),
+        poise.dummy.label(),
+        on_off(poise.on),
     );
     if last.is_empty() { keys } else { format!("{keys} | {last}") }
 }
 
-fn keys(input: Option<Res<ButtonInput<KeyCode>>>, mut tuning: ResMut<CombatTuning>, mut last: ResMut<LastPress>) {
+fn keys(input: Option<Res<ButtonInput<KeyCode>>>, mut tuning: ResMut<CombatTuning>, mut poise: ResMut<PoiseOverride>, mut last: ResMut<LastPress>) {
     let Some(input) = input else { return };
     if input.just_pressed(SOURCE_KEY) {
         tuning.source = tuning.source.next();
@@ -74,6 +89,14 @@ fn keys(input: Option<Res<ButtonInput<KeyCode>>>, mut tuning: ResMut<CombatTunin
     if input.just_pressed(FEEL_KEY) {
         tuning.hit_feel = !tuning.hit_feel;
         last.0 = format!("hit feel set: {}", if tuning.hit_feel { "ON" } else { "OFF" });
+    }
+    if input.just_pressed(ARMOUR_KEY) {
+        poise.dummy = poise.dummy.next();
+        last.0 = format!("dummy armour set: {}", poise.dummy.label());
+    }
+    if input.just_pressed(POISE_KEY) {
+        poise.on = !poise.on;
+        last.0 = format!("poise set: {}", if poise.on { "ON" } else { "OFF" });
     }
 }
 
@@ -87,8 +110,15 @@ fn read_tunables(tunables: Res<Tunables>, mut tuning: ResMut<CombatTuning>) {
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn overlay(view: Res<PlayerView>, tuning: Res<CombatTuning>, last: Res<LastPress>, mut text: Query<&mut Text, With<SparringLabText>>) {
-    let s = line(view.first_person, &tuning, &last.0);
+fn overlay(
+    view: Res<PlayerView>,
+    tuning: Res<CombatTuning>,
+    poise: Res<PoiseOverride>,
+    dummy: DummyPoise,
+    last: Res<LastPress>,
+    mut text: Query<&mut Text, With<SparringLabText>>,
+) {
+    let s = line(view.first_person, &tuning, *poise, dummy.pool(), &last.0);
     for mut t in &mut text {
         if t.0 != s {
             t.0.clone_from(&s);
@@ -154,6 +184,26 @@ mod tests {
         }
         app.update();
         assert!((app.world().resource::<CombatTuning>().windows.step.0 - 0.5).abs() < 1e-6);
+    }
+
+    /// CB-10's keys: L cycles the dummy's armour (own → bare → full heavy), U turns pools off and on; the line
+    /// shows both and the dummy's pool ("none" here: no dummy) and confirms each press. What the switches do
+    /// to the pool: `mw_player_bevy` `the_poise_override_dresses_sparring_dummies_and_switches_pools_off`.
+    #[test]
+    fn the_poise_keys_switch_the_override_and_the_line_confirms_each() {
+        use mw_player_bevy::poise::DummyOutfit;
+        let mut app = lab();
+        assert!(shown(&mut app).contains("L dummy armour: own | U poise: ON (dummy none)"), "{}", shown(&mut app));
+        press(&mut app, ARMOUR_KEY);
+        assert_eq!(app.world().resource::<PoiseOverride>().dummy, DummyOutfit::Bare);
+        assert!(shown(&mut app).ends_with("dummy armour set: bare"), "{}", shown(&mut app));
+        press(&mut app, ARMOUR_KEY);
+        assert_eq!(app.world().resource::<PoiseOverride>().dummy, DummyOutfit::Heavy);
+        assert!(shown(&mut app).contains("L dummy armour: full heavy") && shown(&mut app).ends_with("dummy armour set: full heavy"));
+        press(&mut app, POISE_KEY);
+        assert!(!app.world().resource::<PoiseOverride>().on);
+        assert!(shown(&mut app).contains("U poise: OFF") && shown(&mut app).ends_with("poise set: OFF"));
+        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), Some((37.4, 100.0)), "").contains("(dummy 37/100)"));
     }
 
     /// CB-1r is reachable (CONTRIBUTING "A check is proven reachable first"): the level the scene opens runs this

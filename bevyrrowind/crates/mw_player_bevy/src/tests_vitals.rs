@@ -230,3 +230,33 @@ fn poise_pool_keeps_current_up_to_the_new_max() {
     assert_eq!(poise_pool(Some(Pool { cur: 30.0, max: 58.0 }), 70.0), Pool { cur: 30.0, max: 70.0 });
     assert_eq!(poise_pool(Some(Pool { cur: 50.0, max: 58.0 }), 40.0), Pool { cur: 40.0, max: 40.0 });
 }
+
+/// CB-10's switches (`poise::PoiseOverride`): a sparring dummy dressed full heavy gets base 40 + 60 = 100 (the
+/// test table has no Strength/Endurance), bare 40, each change full; pools off leaves it none; its own outfit
+/// (no records here) none either. The body stands in for a sparring dummy (`dummy::Sparring`).
+#[test]
+fn the_poise_override_dresses_sparring_dummies_and_switches_pools_off() {
+    use crate::poise::{DummyOutfit, PoiseOverride};
+    use sf_combat::Pool;
+    let (mut app, body, _) = armed_with_stats();
+    poise::add(&mut app, None);
+    app.world_mut().entity_mut(body).insert(dummy::Sparring::default());
+    app.world_mut().spawn((sf_character_bevy::Character::record("NPC_", RecordId::new("fargoth")), ChildOf(body)));
+    let pool = |app: &App| app.world().get::<Combatant>(body).unwrap().fighter.vitals.poise;
+    let set = |app: &mut App, over: PoiseOverride| {
+        *app.world_mut().resource_mut::<PoiseOverride>() = over;
+        frames(app, 3);
+    };
+    frames(&mut app, 3);
+    assert_eq!(pool(&app), None, "own outfit without records: no pool");
+    set(&mut app, PoiseOverride { on: true, dummy: DummyOutfit::Heavy });
+    assert_eq!(pool(&app), Some(Pool { cur: 100.0, max: 100.0 }));
+    app.world_mut().get_mut::<Combatant>(body).unwrap().fighter.vitals.poise = Some(Pool { cur: 20.0, max: 100.0 });
+    set(&mut app, PoiseOverride { on: true, dummy: DummyOutfit::Bare });
+    assert_eq!(pool(&app), Some(Pool { cur: 40.0, max: 40.0 }), "a change refills");
+    set(&mut app, PoiseOverride { on: false, dummy: DummyOutfit::Bare });
+    assert_eq!(pool(&app), None, "pools off");
+    set(&mut app, PoiseOverride { on: true, dummy: DummyOutfit::Heavy });
+    assert_eq!(pool(&app), Some(Pool { cur: 100.0, max: 100.0 }), "back on, full");
+    assert_eq!(DummyOutfit::Own.next().next().next(), DummyOutfit::Own);
+}

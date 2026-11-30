@@ -21,6 +21,17 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
 - Reachable: `mw_exterior_bevy` `real_install_the_sparring_gate_is_reachable` (level, dummies, sword, hit sounds, the dummy's
   armour materials) + `mw_bake` `the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys`. Status: awaiting owner (2026-12-01).
 
+### CB-10: Heavy armour shrugs off light hits; poise breaks into a stagger (C3a, C3a-mw)
+- Same launch and sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`, F to draw). Extra keys on the line: **L** the
+  sparring dummy's armour (own: none on Fargoth / bare / full heavy), **U** poise on/off for everyone; the line shows the dummy's
+  poise (current/max: bare 40 + a tenth of Strength + Endurance, full heavy 60 more) and confirms each press. Ask every question in third, then first person (Tab).
+- (1) L to full heavy: do light swings land (sound, hit feel) without staggering the dummy, until a run of hits breaks it into a
+  clear stagger? (2) L to bare: does it flinch on almost every hit? (3) U off: does every hit stagger as before poise, and is "on" the
+  better fight? (4) After a break, does the dummy recover and shrug again a moment later (not stagger-locked)?
+- Reachable: `mw_exterior_bevy` `the_poise_keys_switch_the_override_and_the_line_confirms_each` (keys, line) + `mw_player_bevy`
+  `the_poise_override_dresses_sparring_dummies_and_switches_pools_off` (bare 40 / heavy 100 before attributes, refill, off = no pool)
+  + `real_install_the_sparring_gate_is_reachable` (the real dummy's outfit gives a pool). Status: awaiting owner (2026-12-01).
+
 ### CB-6: Spammable roll: press during a move rolls at once, mashing chains (roll-chain, 2026-11-25)
 - Bake first (`bevyrrowind bake`: roll rate changed). `cargo dev scene level-sparring` (cameras `behind`, `side`), F11, F to draw.
 - Feel for: mash Shift: rolls chain every ~0.58 s with no dead time (was ~0.9-1.3 s, presses dropped); Shift pressed during an

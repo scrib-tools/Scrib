@@ -101,6 +101,9 @@ refresh (equip, attribute change) for the rules wrapper. Keys `mw.combat.poise.*
   `.regen_delay_s`, `.regen_per_s`, `.broken_s`, `.knockdown_overflow` (live in `level-sparring`), not `Mod`-layer
   records. Not yet: weapon weight / direction / blunt / charge multipliers on hit poise (C13 rules wrapper), creatures,
   cast armour, the player's own equipment (a player avatar that is no `NPC_` record is bare).
+- As built 2026-12-01 (CB-10 scene): `mw_player_bevy::poise::PoiseOverride` (test scenes only): `on` false gives no
+  combatant a pool; `dummy` dresses the sparring dummies own / bare / full heavy (`ArmourPart::full_set`), each change
+  refilling them. `level-sparring` keys L (armour) and U (poise), the line shows the dummy's pool.
 
 ## Damage types, armour and resistances (C13)
 

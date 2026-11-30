@@ -100,6 +100,24 @@ impl ArmourPart {
             Self::Gauntlet => 0.05,
         }
     }
+
+    /// The pieces of a full set (two pauldrons, two gauntlets; shares sum to 1).
+    pub const FULL_SET: [Self; 9] = [
+        Self::Cuirass,
+        Self::Shield,
+        Self::Helmet,
+        Self::Greaves,
+        Self::Boots,
+        Self::Pauldron,
+        Self::Pauldron,
+        Self::Gauntlet,
+        Self::Gauntlet,
+    ];
+
+    /// A full set of weight class `class` (a tag: [`LIGHT_ARMOR`] ...), as pool pieces.
+    pub fn full_set(class: TagId) -> Vec<(Self, TagId)> {
+        Self::FULL_SET.iter().map(|&p| (p, class)).collect()
+    }
 }
 
 /// The poise tunables' values ([`Default`]: the declared defaults).
@@ -170,21 +188,9 @@ impl PoiseParams {
 mod tests {
     use super::*;
 
-    const FULL: [ArmourPart; 9] = [
-        ArmourPart::Cuirass,
-        ArmourPart::Shield,
-        ArmourPart::Helmet,
-        ArmourPart::Greaves,
-        ArmourPart::Boots,
-        ArmourPart::Pauldron,
-        ArmourPart::Pauldron,
-        ArmourPart::Gauntlet,
-        ArmourPart::Gauntlet,
-    ];
-
     #[test]
     fn a_full_set_sums_to_one() {
-        let sum: f32 = FULL.iter().map(|p| p.share()).sum();
+        let sum: f32 = ArmourPart::FULL_SET.iter().map(|p| p.share()).sum();
         assert!((sum - 1.0).abs() < 1e-6, "{sum}");
     }
 
@@ -193,7 +199,7 @@ mod tests {
     fn pool_per_outfit() {
         let p = PoiseParams::default();
         assert!((p.pool_max(&[], 50.0, 50.0) - 50.0).abs() < 1e-6);
-        let set = |class| FULL.iter().map(|&part| (part, class)).collect::<Vec<_>>();
+        let set = ArmourPart::full_set;
         assert!((p.pool_max(&set(HEAVY_ARMOR), 100.0, 100.0) - 120.0).abs() < 1e-4);
         assert!((p.pool_max(&set(MEDIUM_ARMOR), 50.0, 50.0) - 85.0).abs() < 1e-4);
         assert!((p.pool_max(&set(LIGHT_ARMOR), 50.0, 50.0) - 65.0).abs() < 1e-4);

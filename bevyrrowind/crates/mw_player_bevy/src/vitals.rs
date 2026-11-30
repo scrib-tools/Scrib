@@ -12,7 +12,8 @@
 //!   was written is kept.
 //! - **Poise** (C3a-mw, `crate::poise`): a combatant with a `PoiseOutfit` gets its Morrowind pool from the
 //!   outfit and the sheet's Strength/Endurance (modified values), [`poise_pool`] keeping its current value;
-//!   the pool stays combat's own (nothing goes back to the sheet).
+//!   the pool stays combat's own (nothing goes back to the sheet). `PoiseOverride::on` false (test scenes)
+//!   leaves every combatant without a pool.
 //! - **Differences back** ([`return_differences`], `StatSystems::Combat`, after the combat step):
 //!   each pool's change since the refresh, exactly what combat applied with its clamping, goes to
 //!   the sheet as `PoolAdjust` (fatigue / `STAMINA_PER_FATIGUE`), cause `Combat`, synchronously.
@@ -119,11 +120,13 @@ fn refresh_vitals(
     table: Option<Res<StatTableRes>>,
     index: Option<Res<StatIndex>>,
     tuning: Option<Res<crate::combat::CombatTuning>>,
+    over: Option<Res<crate::poise::PoiseOverride>>,
     mut fighters: Query<(&mut Combatant, &mut CombatSheet, Option<&crate::poise::PoiseOutfit>)>,
     mut sheets: Query<&mut Stats>,
     mut linked: Local<Vec<StatOwner>>,
 ) {
     let params = tuning.map_or_else(mw_combat::poise::PoiseParams::default, |t| t.poise);
+    let pools_on = over.is_none_or(|o| o.on);
     let attrs = (table.as_ref().and_then(|t| t.0.find("strength")), table.as_ref().and_then(|t| t.0.find("endurance")));
     let (Some(table), Some(index)) = (table, index) else { return };
     let Some(pools) = roles(&table.0) else { return };
@@ -139,7 +142,9 @@ fn refresh_vitals(
         }
         let view = stats.view(&table.0);
         let mut poise = combatant.fighter.vitals.poise;
-        if let Some(outfit) = outfit {
+        if !pools_on {
+            poise = None;
+        } else if let Some(outfit) = outfit {
             let attr = |i: Option<StatIdx>| i.map_or(0.0, |i| view.modified(i));
             poise = Some(poise_pool(poise, params.pool_max(&outfit.0, attr(attrs.0), attr(attrs.1))));
             combatant.fighter.poise = params.spec();
