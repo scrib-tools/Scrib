@@ -415,8 +415,8 @@ now primes NPC fighters as well as the player. Tests: `tests_npc` `the_armed_kno
 ## Consumables (C32)
 
 combat.md "Consumables mid-fight". The sword sheet (and every humanoid sheet) gets a `use` move: `classes: [Item]`,
-slot `use.drink` = an AN37 key-pose `PoseSeq` (`mw_graphs::poses`: right hand to the mouth, head tilt, lower), `rate` 1,
-`use_item: (sip: 0.8)`, `move_scale: 0.5`, `armor: [(0.0, End, 0.5)]`, `Cancel([Move, Dodge, Guard], 1.1, End)`, length
+slot `use.drink` = an AN37 key-pose `PoseSeq` (`mw_graphs::poses`: left hand to the mouth, head tilt, lower), `rate` 1,
+`use_item: (sip: 0.8)`, `move_scale: Some(0.5)`, `armor: [(0.0, End, 0.5)]`, `Cancel([Move, Dodge, Guard], 1.1, End)`, length
 1.4 s (all Guess, authored data; ER's flask timing is not sourced). The quick item is host state, `QuickItem(Option<stack
 id>)` on the player body: the inventory stack the press uses; `withheld` holds `Item` back while it is `None` or empty.
 At `spend + apply` the shell writes the inventory's `UseItemRequest { player, stack }` (`mw_rpg_bevy::item_use`: host
@@ -424,6 +424,21 @@ checks, one piece off, `map_potion` → `inflict` on the drinker, `ItemUsed` wit
 `apply` alone (the `spend_on_start` arm) need the host to take and apply separately: not in `item_use` yet (its owner's
 row). Who sets `QuickItem` in play: Morrowind's quick keys (UI, not built); `level-sparring` stocks restore-health
 potions and sets it (C32b).
+
+Host details (review C32-R, 2026-12-01, against the code):
+- **Key**: no control presses `Item` yet (`mw_controls_bevy::Control` has none). C32b adds `UseItem`: default X on
+  keyboard (Cyberpunk 2077's "Use Consumable"; Elden Ring's R is our heavy attack), d-pad down on a gamepad (Guess: the
+  face buttons and bumpers are taken), hold-free tap.
+- **Upper slot**: the avatar plays action moves in the full-body slot (`avatar.rs` `start`, `TRAVERSAL_SLOT`); a
+  `layer: Upper` move goes to the graph's `upper` slot (both graphs: `mw_humanoid` and `mw_first_person`). Draw and
+  sheathe are not action moves but stance clips in that same slot (`combat.rs` `play_stance`), so the two never
+  overlap: `Item` is withheld while the stance changes, and a ready-weapon press waits while the use move runs.
+- **`withheld` is shared**: `combat.rs` assigns it outright on stance changes (`ATTACKS` or empty); C32b composes the
+  stance's set with the item's (`Item` while `QuickItem` is `None` or its stack is empty). Drinking works sheathed too
+  (`Item` is not in `ATTACKS`).
+- **Pose**: `data/animation/poses/drink.pose.ron` + a `POSES` entry, `pose:drink` clip on both graphs, the left hand
+  to the mouth (the right holds a drawn weapon); then re-bake. No potion in the hand (no item attachment yet): the
+  check says so.
 
 ## Events and combat noise (C15)
 

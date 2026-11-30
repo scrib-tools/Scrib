@@ -338,14 +338,21 @@ instantly). Research: `gameplay-2026-11-30/combat-review.md` (gap row "Healing /
   enemies read its start (PC Gamer "Elden Ring dataminer explains why enemies smack you when you reach for a potion",
   search text only: U). Whether ER refunds an interrupted flask was not found in any source read (U): the default is the
   owner's.
-- **Move**: a sheet move with `classes: [Item]` and `use_item: (sip: s)` (move time). It is a `Sim`-owner move that steers
-  (the stick walks the body, `MoveRule.steer`) at the walk gait × `move_scale` (sheet data, the field C8d's casts share;
-  0 = rooted), its clip on the upper body over locomotion (`MoveRule.layer: Upper`, default `Full`; the host routes it to
-  the graph's masked upper slot, as draw/sheathe). The press starts it only when the host offers an item (the host's
+- **Move**: a sheet move with `classes: [Item]` and `use_item: (sip: s)` (move time; clip time when the move has AN34
+  `phases`, as its hits). Today every sheet move compiles to `Owner::Clip` with `steer: false` (`sf_combat` sheet.rs
+  `compile`): C32a adds `MoveDef.move_scale: Option<f32>` (the field combat-delivery.md's bows and casts name
+  `MoveSpec.move_scale`); `Some(s)` compiles to `Owner::Sim` with `steer: s > 0` and `MoveRule.move_scale = s`, `None`
+  stays `Clip`. `sf_action` step 9 applies it where the hit-stop rate already scales the intent: below 1 the gait caps
+  at `Walk` (no run, no sprint) and the velocity × `s` (roadmap section 3 Q3 "slowed walk"; 0 = rooted). Its clip plays
+  on the upper body over locomotion (`MoveRule.layer: Upper`, default `Full`): the host plays it in the graph's masked
+  `upper` slot instead of the full-body slot. The press starts it only when the host offers an item (the host's
   `Combatant::withheld` holds `Item` back otherwise: no quick item, none left, hands busy).
 - **Commit**: no `Cancel` window opens before `sip` (load warning otherwise); after it the sheet's `Cancel([Move, Dodge,
-  ...])` windows apply. Its `armor: [(0.0, End, scale)]` row keeps flinches `Additive` while the poise pool holds (C3a);
-  any forced reaction (a poise break, a `Large`+ tier, a fighter without a pool: its row tier) ends the move.
+  ...])` windows apply. What keeps it going is the poise pool (C3a): while the pool holds, every unguarded hit is an
+  `Additive` flinch whatever its row tier (`PoiseResult::Held`; the reaction table has no `Additive` rule), so no forced
+  move starts; its `armor: [(0.0, End, scale)]` row scales the poise damage taken so the pool holds longer. Any hit that
+  finds a reaction rule ends the move: a poise break, a fighter without a pool (its row tier, `Small`+), a rules
+  `tier_hint`, death.
 - **Spend and apply**: `CombatEvent::ItemUse { who, spend, apply }`. Default: one event at the sip tick with both (an
   interrupted drink keeps its item and applies nothing). `combat.use.spend_on_start` (bool, Guess false; true = the item
   is spent when the move starts, the Souls rule) splits it: `spend` at the start tick, `apply` at the sip if reached. An
@@ -355,8 +362,12 @@ instantly). Research: `gameplay-2026-11-30/combat-review.md` (gap row "Healing /
 - **Morrowind** (combat-adapter.md "Consumables (C32)"): the clip is a key-pose `drink` (AN37 `PoseSeq`: hand to mouth,
   tilt, lower; Morrowind has no drink clip); `spend + apply` is the inventory's own host request (`UseItemRequest` →
   `apply_item_use`: one piece off the stack, the potion's effects on the drinker, `ItemUsed`).
-- Tests (C32a): exact ticks of `ItemUse` (sip) and none after an interrupt, `spend_on_start` split, Additive flinch keeps
-  the move, the walk speed cap; owner CB-17 (C32b): drink while the sparring partner swings, both views.
+- Tests (C32a): exact ticks of `ItemUse` (sip, also under a hit-stop) and none after an interrupt, `spend_on_start`
+  split, Additive flinch keeps the move, a no-pool fighter's `Small` hit ends it, the walk speed cap (a run stick gives
+  walk × scale), a `None` move stays `Clip`; owner CB-17 (C32b): drink while the sparring partner swings, both views.
+- *Review C32-R (2026-12-01)*: checked against `sf_action` rule.rs/step.rs, `sf_combat` sheet.rs/step.rs/poise.rs/react.rs,
+  `mw_player_bevy` avatar.rs/combat.rs, `mw_controls_bevy`, `mw_rpg_bevy::item_use`, `mw_graphs::poses`; fixed the
+  owner/steer compile, the speed cap's home, the interruption rule (no "`Large`+": a held pool is always `Additive`).
 
 ## Views
 
