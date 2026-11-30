@@ -182,7 +182,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 ## Diagnostics, perf, gates
 - BG-108 | open | The dev console does not pause the game while open (owner 2026-11-29: it should, like OpenMW's). | AI-20 session | -
 
-- BG-66 | open | Performance took a massive hit (owner 2026-11-27, "to be confirmed"). Confirm with one `perf suite` run against the last ledger numbers, then an optimization pass (ROADMAP 1.22, 1.25). | `docs/ledger/perf.md` | owner-bugs #1
+- BG-66 | open | Performance took a massive hit (owner 2026-11-27, "to be confirmed"). Confirm with one `perf suite` run against the last ledger numbers, then an optimization pass (ROADMAP 1.22, 1.25). Evidence 2026-11-30 (texstream_ab base arm, streaming off, quiet, 80bd545a+): `balmora_walk` 13.77 ms median, main busy 11.9 ms (PostUpdate 6.5), render busy 9.9, GPU 94 %; `run` 15.30 ms; last ledger `balmora_walk_night` 9.9 ms (2026-11-22). | `docs/ledger/perf.md`, `benchmarks/runs/texstream_ab` | owner-bugs #1
 
 ## Bake
 
