@@ -108,6 +108,13 @@ pub struct TalkClosed { pub speaker: ActorKey, pub player: PlayerId, pub cause: 
   `Activate`), so crime sees an arrest the player walked away from with the session still open (crime decides:
   `Resist`, crime.md).
 - `TalkCause::Script` is for `ForceGreeting` (DQ-9, out of this lane's scope): the type is ready, not wired.
+- **`Alarmed`** (found by DQ-15d): the pursuit arrest greetings ("Pay the court %PCCrimeLevel gold", choices Pay 1 /
+  Jail 2 / Resist 3) filter on `Alarmed` 1; the "you turned yourself in" ones (90 % turn-in, choice Pay 5) on
+  `PcCrimeLevel` alone. OpenMW 4e718b50 sets a guard alarmed when he starts pursuing (`mwmechanics/actors.cpp`
+  1172-1198, `mechanicsmanagerimp.cpp` 1406-1409), clears it once the player paid (`actors.cpp` 1203-1215), and the
+  filter reads it (`mwdialogue/filter.cpp` 657-659). Every `TalkRequest { Arrest }` is a pursuing guard, so its speaker
+  reads `Alarmed` 1 until the window closes; elsewhere the function stays unhandled (neutral 0, reported) until crime or
+  AI exposes their alarm state.
 
 ## Reuse check
 
@@ -170,3 +177,8 @@ an empty `ShowMap` prefix skips the call instead of ending the script (the insta
   `ActiveTalk.cause`; `open_dialogue` takes the cause and returns whether it opened; `end_closed_talk` writes
   `TalkClosed { opened: true }` when the app registers it. Real install: bounty 1001 on `chargen boat guard 1` greets
   with the turn-yourself-in arrest INFO (reads `PcCrimeLevel`), bounty 0 with "Move along."
+- **DQ-15d** (2026-12-01): reachability, real install (a Seyda Neen `imperial guard`, chargen skipped as a new game does):
+  bounty 1001 + gold, `TalkRequest { Arrest }` -> "Pay the court 1001 gold" (`Alarmed`, `PCHasCrimeGold` 1); Pay Gold ->
+  `RemoveItem Gold_001 GetPCCrimeLevel`, `SetPCCrimeLevel 0`, `PayFine`: exactly 1001 gold gone, one
+  `MwCrimeScriptCall { PayFine }` from that guard to the host. Activation by a wanted player = turn-in line (900).
+  `Content::alarmed` (not saved) is the `Alarmed` set. Owner check waits for crime's LW14/LW15.

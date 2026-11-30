@@ -152,6 +152,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-48 | fix built, awaiting owner (UI-1) | Some keywords have different colours but can't be clicked (cause: names the speaker has nothing on were drawn greyed, `LinkState::Unavailable`; now plain text as OpenMW) (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #12
 - BG-49 | fix built, awaiting owner (UI-1; headless) | The NPC or the player can walk away during a dialogue and the window stays open (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #13
 - BG-50 | open | Flaky test `mw_rpg_bevy` `training_raises_the_skill` (`service_list_screen.rs:728`, (21,21) vs (20,21)): failed once, passed on rerun (2026-11-24, groundcover session); again once on 2026-12-01 (dialogue loop DQ-15a, wt/dialogue, same values), passed on rerun. | `.sessions/groundcover.md` | -
+- BG-122 | diagnosed | Dialogue filter `Alarmed` reads 0 for everyone except a guard crime sent to arrest the player (dialogue loop DQ-15d, 2026-12-01): an NPC alarmed by a crime it witnessed (OpenMW sets it in commitCrime and on a guard's pursuit) is not known to dialogue until crime or AI exposes its alarm state. | dialogue-crime-hooks.md "Arrest hand-off"; `mw_rpg_bevy/src/dialogue.rs` `View::function` | -
 
 ## Audio
 

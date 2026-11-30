@@ -7,14 +7,27 @@
 //! one gets its `TalkClosed { opened: true, cause }` from `end_closed_talk`, the one close point, so crime
 //! sees an arrest the player walked away from. `OpenMW` pushes the dialogue window on the guard the same way
 //! (`mwmechanics/aipursue.cpp` 30-79 at 4e718b50). Dialogue never touches crime's `ArrestSession`.
+//!
+//! **`Alarmed`:** the guards' pursuit arrest greetings (`"Pay the court %PCCrimeLevel gold"`) filter on `Alarmed` 1; the
+//! "you turned yourself in" ones (the turn-in discount) on `PcCrimeLevel` alone. `OpenMW` marks a guard alarmed when
+//! he starts pursuing a wanted player (`mwmechanics/actors.cpp` 1172-1198, `mechanicsmanagerimp.cpp` 1406-1409 at
+//! 4e718b50) and clears it once the player paid (`actors.cpp` 1203-1215); the filter reads that flag
+//! (`mwdialogue/filter.cpp` 657-659). Every arrest crime asks for is a pursuing guard, so the speaker of a
+//! [`TalkCause::Arrest`] conversation reads `Alarmed` 1 until it closes; elsewhere the filter stays unhandled until
+//! crime or AI exposes their alarm state.
+
+use std::collections::BTreeSet;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use sf_rpg::PlayerId;
-use sf_rpg::talk::{TalkClosed, TalkRequest};
+use sf_rpg::talk::{TalkCause, TalkClosed, TalkRequest};
+use sf_rpg::{ActorKey, PlayerId};
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
 
 use super::{ActiveTalk, DialogueSheets, Rpg, menu_open, open_dialogue};
+
+/// The speakers the `Alarmed` filter reads as 1 (in `Content`: world-side, not saved).
+pub(super) type Alarmed = BTreeSet<ActorKey>;
 
 /// Opens the windows other systems asked for, in order; the first that opens makes the rest busy.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
@@ -31,11 +44,18 @@ pub(super) fn talk_on_request(
     let mut busy = active.is_some();
     for req in requests.read() {
         let free = !busy && !menu_open(&stack) && req.player == PlayerId::HOST && rpg.knows_actor(req.speaker);
+        let arrest = free && req.cause == TalkCause::Arrest;
+        if arrest {
+            rpg.content.alarmed.insert(req.speaker);
+        }
         if free && open_dialogue(&mut commands, &mut rpg, &mut stack, &registry, req.speaker, &sheets, req.cause) {
             busy = true;
-        } else {
-            closed.write(req.refused());
+            continue;
         }
+        if arrest {
+            rpg.content.alarmed.remove(&req.speaker);
+        }
+        closed.write(req.refused());
     }
 }
 
@@ -54,14 +74,16 @@ mod tests {
     use mw_install::MorrowindInstall;
     use mw_stats::{MwGmst, MwTable, openmw_rules};
     use sf_records::{RecordDb, RecordId};
-    use sf_rpg::ActorKey;
-    use sf_rpg::talk::TalkCause;
+    use sf_rpg::SessionState;
+    use sf_rpg_ui::DialogueRequest;
     use sf_stats_bevy::sf_stats::{Inputs, StatOp, StatOwner};
     use sf_stats_bevy::{SfStatsPlugin, StatRules, StatTableRes, Stats};
     use tes3::esp::{Cell, Dialogue, DialogueInfo, DialogueType2, FilterFunction, FilterType, Npc};
 
     use super::super::{DialogueClose, DialogueRequestEvent, add_ui_router, close_dialogue, end_closed_talk, host_dialogue, id, registry};
+    use super::super::crime_hooks;
     use super::*;
+    use crate::inventory::GOLD;
     use crate::stats::MwStats;
 
     const GUARD: ActorKey = ActorKey(1);
@@ -146,6 +168,7 @@ mod tests {
             assert_eq!((active.talk.speaker, active.cause), (GUARD, TalkCause::Arrest), "{how:?}");
             assert!(app.world().resource::<ScreenStackRes>().0.is_open("dialogue"), "{how:?}");
             assert!(closed(&app).is_empty(), "{how:?}: no answer while open");
+            assert!(app.world().resource::<Rpg>().content.alarmed.contains(&GUARD), "{how:?}: the guard reads Alarmed");
             let screen = active.screen;
 
             request(&mut app, CLERK, PlayerId::HOST, TalkCause::Activate);
@@ -158,6 +181,7 @@ mod tests {
             let ended = TalkClosed { speaker: GUARD, player: PlayerId::HOST, cause: TalkCause::Arrest, opened: true };
             assert_eq!(closed(&app), [busy, ended], "{how:?}: one answer when it closes");
             assert!(!app.world().contains_resource::<ActiveTalk>(), "{how:?}");
+            assert!(app.world().resource::<Rpg>().content.alarmed.is_empty(), "{how:?}: Alarmed ends with the talk");
         }
     }
 
@@ -186,7 +210,8 @@ mod tests {
         assert!(!app.world().resource::<ScreenStackRes>().0.is_open("dialogue"));
     }
 
-    /// The first NPC of class Guard placed in Seyda Neen's exterior cells (by record id).
+    /// The first NPC of class Guard placed in Seyda Neen's exterior cells (by record id), past the chargen guards (their
+    /// own scripted lines).
     fn seyda_neen_guard(db: &RecordDb) -> Option<String> {
         let mut guards: Vec<String> = db
             .iter::<Cell>()
@@ -195,14 +220,15 @@ mod tests {
             .filter(|r| r.deleted != Some(true))
             .filter(|r| db.get::<Npc>(&RecordId::new(&r.id)).is_some_and(|n| n.class.eq_ignore_ascii_case("guard")))
             .map(|r| r.id.to_ascii_lowercase())
+            .filter(|id| !id.starts_with("chargen"))
             .collect();
         guards.sort();
         guards.into_iter().next()
     }
 
-    /// The greeting the real host picks when crime asks a Seyda Neen guard to arrest a player with `bounty`: the
-    /// INFO's text and whether one of its filters reads `PcCrimeLevel`.
-    fn arrest_greeting(db: &Arc<RecordDb>, guard: &str, bounty: f32) -> (String, bool) {
+    /// The real host (stats, crime hooks) after a conversation with a Seyda Neen guard opened for `cause`, the player
+    /// with `bounty` and `gold`.
+    fn arrested(db: &Arc<RecordDb>, guard: &str, bounty: f32, gold: u32, cause: TalkCause) -> App {
         let table = Arc::new(MwTable::from_db(db).unwrap());
         let (gmst, _) = MwGmst::from_db(db);
         let rules = openmw_rules(&table, &gmst);
@@ -212,8 +238,14 @@ mod tests {
         let pc = Inputs { is_player: true, ..Inputs::default() };
         let player = mw_stats::new_sheet(&table, &rules, StatOwner::Player(HOST_KEY), &pc, &ops).0;
         let mut rpg = Rpg::new(db.clone()).unwrap();
+        rpg.skip_chargen(); // as a new game does (dialogue::add): the chargen lines are off
         assert!(rpg.add_actor(GUARD, &id(guard), "Seyda Neen"));
+        if gold > 0 {
+            rpg.state.pc.loadout.add(id(GOLD), gold, sf_rpg::Attrs::new()).unwrap();
+        }
         let mut app = app(rpg);
+        crime_hooks::add(&mut app);
+        app.init_resource::<Calls>().add_systems(Update, collect_calls.after(crime_hooks::send_crime_hooks));
         app.add_plugins(SfStatsPlugin)
             .insert_resource(StatTableRes(Arc::new(table.table.clone())))
             .insert_resource(StatRules(Arc::new(rules)))
@@ -221,34 +253,97 @@ mod tests {
         app.world_mut().spawn(Stats::new(StatOwner::Player(HOST_KEY), player, pc));
         app.finish();
         app.update();
-        request(&mut app, GUARD, PlayerId::HOST, TalkCause::Arrest);
-        let active = app.world().resource::<ActiveTalk>();
-        assert_eq!(active.cause, TalkCause::Arrest);
-        let shown = active.talk.session.history().first().expect("the guard greets").clone();
-        let info = db.get::<DialogueInfo>(&shown.response).expect("the greeting is an INFO");
-        let reads_crime = info.filters.iter().any(|f| f.filter_type == FilterType::Function && f.function == FilterFunction::PcCrimeLevel);
-        (shown.text, reads_crime)
+        request(&mut app, GUARD, PlayerId::HOST, cause);
+        assert_eq!(app.world().resource::<ActiveTalk>().cause, cause);
+        app
     }
 
-    /// Real install (skips without): crime's arrest request on a Seyda Neen guard with the player's bounty over
-    /// `iCrimeThreshold` opens his window on a greeting whose filters read `PcCrimeLevel`; with bounty 0 his
-    /// ordinary greeting, another INFO.
-    #[test]
-    fn a_wanted_players_arrest_greets_with_the_guards_crime_line() {
+    /// The greeting a Seyda Neen guard opens with for `cause` (no gold): its text and which of `Alarmed` (a pursuit
+    /// arrest) and `PcCrimeLevel` (a crime line) its filters read.
+    fn greeting_for(db: &Arc<RecordDb>, guard: &str, bounty: f32, cause: TalkCause) -> (String, bool, bool) {
+        let app = arrested(db, guard, bounty, 0, cause);
+        let active = app.world().resource::<ActiveTalk>();
+        let shown = active.talk.session.history().first().expect("the guard greets").clone();
+        let info = db.get::<DialogueInfo>(&shown.response).expect("the greeting is an INFO");
+        let reads = |function| info.filters.iter().any(|f| f.filter_type == FilterType::Function && f.function == function);
+        (shown.text, reads(FilterFunction::Alarmed), reads(FilterFunction::PcCrimeLevel))
+    }
+
+    /// Every crime script call the host sent.
+    #[derive(Resource, Default)]
+    struct Calls(Vec<crime_hooks::MwCrimeScriptCall>);
+
+    fn collect_calls(mut calls: MessageReader<crime_hooks::MwCrimeScriptCall>, mut seen: ResMut<Calls>) {
+        seen.0.extend(calls.read().cloned());
+    }
+
+    /// The real install's records, or `None` (the test skips).
+    fn install_db() -> Option<Arc<RecordDb>> {
         let Ok((install, _)) = MorrowindInstall::detect(None) else {
             eprintln!("no Morrowind install detected; skipping");
-            return;
+            return None;
         };
         let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
-        let db = Arc::new(mw_records::load(&vfs, &install.game_files()).unwrap().db);
+        Some(Arc::new(mw_records::load(&vfs, &install.game_files()).unwrap().db))
+    }
+
+    /// DQ-15d reachability (real install, skips without): a Seyda Neen guard arrests a player with bounty
+    /// `iCrimeThreshold + 1` and gold to spare; his pursuit greeting (`Alarmed`, `PCHasCrimeGold` 1) offers a choice;
+    /// picking the pay choice runs its result script: the whole bounty in gold leaves the inventory and one
+    /// `MwCrimeScriptCall { PayFine }` from this guard to this player goes to crime. Crime's `run_crime_script` then
+    /// zeroes the bounty in the arrest's jurisdiction (LW14).
+    #[test]
+    fn a_wanted_players_pay_fine_choice_reaches_crime() {
+        let Some(db) = install_db() else { return };
+        let guard = seyda_neen_guard(&db).expect("a guard placed in Seyda Neen");
+        let threshold = MwCrimeGmst::from_db(&db).crime_threshold;
+        let bounty = u32::try_from(threshold + 1).unwrap();
+        let gold = 5000;
+        #[allow(clippy::cast_precision_loss)] // a GMST bounty, far below 2^24
+        let mut app = arrested(&db, &guard, bounty as f32, gold, TalkCause::Arrest);
+        let has_gold = app.world().resource::<Rpg>().state.globals.get(&id("PCHasCrimeGold")).copied();
+        assert_eq!(has_gold, Some(1.0), "the greeting's filters saw PCHasCrimeGold 1");
+        let first = app.world().resource::<ActiveTalk>().talk.session.history().first().unwrap().response.clone();
+        let filters = &db.get::<DialogueInfo>(&first).unwrap().filters;
+        assert!(filters.iter().any(|f| f.function == FilterFunction::Alarmed), "the pursuit line: {filters:?}");
+        let (screen, greeting, choices) = {
+            let active = app.world().resource::<ActiveTalk>();
+            let SessionState::Choosing(choices) = active.talk.session.state() else {
+                panic!("the arrest greeting offers a choice: {:?}", active.talk.session.history())
+            };
+            let greeting = active.talk.session.history().first().unwrap().text.clone();
+            (active.screen, greeting, choices.clone())
+        };
+        eprintln!("{guard}: {greeting:?}; choices {:?}", choices.iter().map(|c| (&c.label, c.value)).collect::<Vec<_>>());
+        let before = app.world().resource::<Rpg>().state.pc.loadout.count(&id(GOLD)); // the new game's gold + ours
+        let pay = choices.iter().find(|c| c.label.to_ascii_lowercase().contains("pay")).expect("a pay choice");
+        app.world_mut().write_message(DialogueRequestEvent { screen, request: DialogueRequest::Choose(pay.value) });
+        for _ in 0..3 {
+            app.update();
+        }
+        let calls: Vec<_> = app.world().resource::<Calls>().0.iter().map(|c| (c.player, c.speaker, c.script)).collect();
+        assert_eq!(calls, [(PlayerId::HOST, Some(GUARD), crime_hooks::MwCrimeScript::PayFine)], "one PayFine to crime");
+        let left = app.world().resource::<Rpg>().state.pc.loadout.count(&id(GOLD));
+        assert_eq!(left, before - u64::from(bounty), "the guard's result script took the bounty in gold");
+        assert!(app.world().contains_resource::<ActiveTalk>(), "the guard's answer stays readable");
+    }
+
+    /// Real install (skips without), a Seyda Neen guard and a player with bounty `iCrimeThreshold + 1`: crime's arrest
+    /// request opens his window on a pursuit arrest line (`Alarmed`); the player walking up to him instead gets the
+    /// "turned yourself in" line (`PcCrimeLevel`, not `Alarmed`); a clean player gets his ordinary greeting.
+    #[test]
+    fn a_wanted_players_arrest_greets_with_the_guards_crime_line() {
+        let Some(db) = install_db() else { return };
         let guard = seyda_neen_guard(&db).expect("a guard placed in Seyda Neen");
         let threshold = MwCrimeGmst::from_db(&db).crime_threshold;
         #[allow(clippy::cast_precision_loss)] // a GMST bounty, far below 2^24
-        let wanted = arrest_greeting(&db, &guard, (threshold + 1) as f32);
-        let clean = arrest_greeting(&db, &guard, 0.0);
-        eprintln!("{guard}, iCrimeThreshold {threshold}: wanted {wanted:?}; clean {clean:?}");
-        assert!(wanted.1, "the arrest greeting reads PcCrimeLevel");
-        assert_ne!(wanted.0, clean.0, "a clean player gets the ordinary greeting");
-        assert!(!clean.1, "the ordinary greeting is not a crime line");
+        let bounty = (threshold + 1) as f32;
+        let pursued = greeting_for(&db, &guard, bounty, TalkCause::Arrest);
+        let turned_in = greeting_for(&db, &guard, bounty, TalkCause::Activate);
+        let clean = greeting_for(&db, &guard, 0.0, TalkCause::Activate);
+        eprintln!("{guard}, iCrimeThreshold {threshold}: pursued {pursued:?}; turned in {turned_in:?}; clean {clean:?}");
+        assert!(pursued.1, "an arrest greets with the pursuit line (Alarmed)");
+        assert!(!turned_in.1 && turned_in.2, "walking up to him: the turn-in line (PcCrimeLevel, not Alarmed)");
+        assert!(!clean.1 && !clean.2, "a clean player gets the ordinary greeting");
     }
 }

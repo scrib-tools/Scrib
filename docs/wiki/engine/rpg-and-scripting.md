@@ -141,7 +141,8 @@ the player closes the window after `GoToJail`, `ShowMapRequest`; `JailStatus` in
 LW14 host, no world map). The arrest globals (`PCHasCrimeGold`...) are written before each greeting and after each step.
 Other systems open a conversation with `sf_rpg::talk::TalkRequest` (DQ-15c, `dialogue/talk_requests.rs`: crime's arrest
 uses `TalkCause::Arrest`; the guard's ordinary greeting selection is the arrest screen) and hear its end, or an at-once
-refusal, as `TalkClosed`; nothing sends one yet (crime's LW14). Luau beyond L3 is `[p]` (ROADMAP). Crime, crafting and services have adapter
+refusal, as `TalkClosed`; nothing sends one yet (crime's LW14). The speaker of an arrest talk reads the `Alarmed`
+filter as 1 (the guards' pursuit lines, full fine); elsewhere `Alarmed` is still unhandled (neutral 0). Luau beyond L3 is `[p]` (ROADMAP). Crime, crafting and services have adapter
 specs; check each ROADMAP line for status before relying on them.
 
 ## Crime host (`sf_crime_bevy`)

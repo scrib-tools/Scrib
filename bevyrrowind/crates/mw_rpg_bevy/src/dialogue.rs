@@ -245,6 +245,8 @@ struct Content {
     crime_gmst: mw_crime::MwCrimeGmst,
     /// Players `GetPCInJail` reads as jailed: a `GoToJail` until crime's [`crime_hooks::JailStatus`] ends it.
     in_jail: crime_hooks::InJail,
+    /// Speakers the `Alarmed` filter reads as 1: a guard crime sent to arrest the player ([`talk_requests`]).
+    alarmed: talk_requests::Alarmed,
 }
 
 /// Bevy's default `Time<Fixed>` rate (64 Hz), the tick rate when the host gives none.
@@ -455,6 +457,9 @@ impl MwView for View<'_> {
             let value = if wears { clothing_value(&self.c.records, loadout) } else { self.c.starting_clothes };
             return (ctx.player == PlayerId::HOST).then_some(value as f32);
         }
+        if function == FilterFunction::Alarmed && self.c.alarmed.contains(&ctx.speaker) {
+            return Some(1.0);
+        }
         mw_rpg::sheet_function(self.sheets, &self.c.records, ctx, self.speaker(ctx)?, function)
     }
 }
@@ -642,6 +647,7 @@ impl Rpg {
                 stat_names,
                 crime_gmst,
                 in_jail: crime_hooks::InJail::new(),
+                alarmed: talk_requests::Alarmed::new(),
             },
             state: RpgState::default(),
             results: MwResults::new(),
@@ -1599,6 +1605,9 @@ fn end_closed_talk(
     }
     rpg.end_talk(&mut active.talk, &sheets);
     rpg.talk_closed(&active.talk);
+    if active.cause == TalkCause::Arrest {
+        rpg.content.alarmed.remove(&active.talk.speaker);
+    }
     if let Some(mut closed) = closed {
         let player = active.talk.session.ctx().player;
         closed.write(TalkClosed { speaker: active.talk.speaker, player, cause: active.cause, opened: true });
