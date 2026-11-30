@@ -34,8 +34,8 @@ use bevy_ui::{ComputedNode, ScrollPosition, UiGlobalTransform};
 use bevy_ui_widgets::{Activate, ScrollArea};
 use sf_rpg::RecordId;
 use sf_rpg_ui::{
-    ActionId, DialogueAction, DialogueFocus, DialogueNav, DialogueRequest, DialogueView, Entry,
-    EntryId, EntryKind, LinkState,
+    ActionId, DialogueAction, DialogueFocus, DialogueMode, DialogueNav, DialogueRequest, DialogueView, Entry,
+    EntryId, EntryKind, LinkState, interjection_line,
 };
 use sf_ui_bevy::{
     ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot,
@@ -89,6 +89,8 @@ pub struct DialogueParts {
     topics: KeyedChildren<RecordId>,
     topic_shown: HashMap<RecordId, (u64, Entity)>,
     choices: KeyedChildren<(usize, String)>,
+    /// Rule options (DQ-42): index, text, pickable.
+    options: KeyedChildren<(usize, String, bool)>,
     goodbye: Entity,
     lit_link: Option<Entity>,
     seen: Option<u64>,
@@ -152,6 +154,14 @@ impl DialogueParts {
             .map(|(_, e)| e)
     }
 
+    /// The row of a rule option ([`DialogueView::options`] index).
+    pub fn option(&self, index: usize) -> Option<Entity> {
+        self.options
+            .iter()
+            .find(|((i, _, _), _)| *i == index)
+            .map(|(_, e)| e)
+    }
+
     pub fn goodbye(&self) -> Entity {
         self.goodbye
     }
@@ -165,6 +175,7 @@ impl DialogueParts {
         match focus {
             DialogueFocus::Topic(t) => self.topic(t),
             DialogueFocus::Choice(i) => self.choice(*i),
+            DialogueFocus::Option(i) => self.option(*i),
             DialogueFocus::Goodbye => Some(self.goodbye),
             DialogueFocus::Link { .. } => None,
             DialogueFocus::Action(a) => self.action(a),
@@ -322,6 +333,17 @@ pub(crate) fn spawn_dialogue(
                 ChildOf(main),
             ))
             .id();
+        let options = commands
+            .spawn((
+                part("sf-dialogue-options"),
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(4.0),
+                    ..Node::default()
+                },
+                ChildOf(main),
+            ))
+            .id();
         let side = commands
             .spawn((
                 part_as("sf-dialogue-side", role::BOX),
@@ -383,6 +405,7 @@ pub(crate) fn spawn_dialogue(
             topics: KeyedChildren::new(topics),
             topic_shown: HashMap::new(),
             choices: KeyedChildren::new(choices),
+            options: KeyedChildren::new(options),
             goodbye,
             lit_link: None,
             seen: None,
@@ -477,6 +500,17 @@ fn spawn_entry_content(
                 ChildOf(parent),
             ));
         }
+        EntryKind::Interjection { skill, text } => {
+            commands.spawn((
+                label_in(
+                    "sf-dialogue-interjection",
+                    interjection_line(skill, text),
+                    colors.link,
+                    colors,
+                ),
+                ChildOf(parent),
+            ));
+        }
     }
 }
 
@@ -485,6 +519,7 @@ fn entry_class(kind: &EntryKind) -> &'static str {
         EntryKind::Line(_) => "line",
         EntryKind::Chosen { .. } => "chosen",
         EntryKind::JournalUpdated { .. } => "notice",
+        EntryKind::Interjection { .. } => "interjection",
     }
 }
 
@@ -679,6 +714,38 @@ pub(crate) fn sync_dialogue(
                         .insert(DialogueTarget(DialogueFocus::Choice(*i)));
                     row
                 });
+            // Rule options (DQ-42), numbered after any choices; locked ones greyed.
+            let options: Vec<(usize, String, bool)> = if view.mode() == DialogueMode::Talking {
+                view.options()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, o)| (i, o.text(), o.enabled))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            parts
+                .options
+                .sync(&mut commands, options, |commands, (i, text, enabled)| {
+                    let color = if *enabled { colors.text } else { colors.muted };
+                    let (row, _) = spawn_button(
+                        commands,
+                        None,
+                        "sf-dialogue-option",
+                        format!("{}. {text}", i + 1),
+                        colors,
+                    );
+                    commands.entity(row).insert(classes(
+                        "sf-dialogue-option",
+                        &[("disabled", !*enabled)],
+                    ));
+                    set_disabled(commands, row, !*enabled);
+                    relabel(commands, row, format!("{}. {text}", i + 1), color);
+                    commands
+                        .entity(row)
+                        .insert(DialogueTarget(DialogueFocus::Option(*i)));
+                    row
+                });
             set_disabled(&mut commands, parts.goodbye, !view.can_goodbye());
             commands.entity(parts.goodbye).insert(classes(
                 "sf-dialogue-goodbye sf-framed",
@@ -789,9 +856,9 @@ pub(crate) fn dialogue_input(
                 _ => {}
             }
         }
-        // Numbered choices (BG3, Disco Elysium): 1-9 while choosing.
+        // Numbered choices (BG3, Disco Elysium): 1-9 while choosing, else the rule options.
         if is_target(&stack, root)
-            && !view.choices().is_empty()
+            && (!view.choices().is_empty() || !view.options().is_empty())
             && let Some(keys) = &keys
         {
             const DIGITS: [KeyCode; 9] = [
@@ -807,7 +874,12 @@ pub(crate) fn dialogue_input(
             ];
             for (i, key) in DIGITS.iter().enumerate() {
                 if keys.just_pressed(*key) {
-                    send(view.activate(DialogueFocus::Choice(i)));
+                    let target = if view.choices().is_empty() {
+                        DialogueFocus::Option(i)
+                    } else {
+                        DialogueFocus::Choice(i)
+                    };
+                    send(view.activate(target));
                 }
             }
         }

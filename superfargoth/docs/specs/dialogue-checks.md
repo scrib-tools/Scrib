@@ -238,6 +238,8 @@ pub fn odds(rules: &dyn CheckRules, spec: CheckSpec, stat: f64) -> u32       // 
 |---|---|---|---|---|---|
 | `dialogue.options.max` | 4 | 2-8 | count | Gameplay | Guess (Cyberpunk shows 2-5 options, [3] U) |
 | `dialogue.passive.max` | 2 | 0-4 | count | Gameplay | Roadmap DQ-41c (`max 2`) |
+| `ui.dialogue.odds_unlikely_below` | 350 | 1-999 | permille | Presentation | Guess (band edges from the odds, so any stat scale reads alike) |
+| `ui.dialogue.odds_likely_from` | 650 | 1-999 | permille | Presentation | Guess |
 | `mw.look.attire_full_gold` | 1000 | 50-50000 | gold | Gameplay | Guess (Morrowind fine clothes cost hundreds) |
 | `mw.check.percent_per_point` | 1.0 | 0.25-5 | % per skill point | Gameplay | Guess (1:1 as Morrowind's percentile rolls, `persuasion.rs`) |
 
@@ -306,6 +308,12 @@ data). The full list is in the DQ-40-REV commit message.
   `FactKey(10)`; `speaker.can_speak` moved to 11) + `event.choice`. `RuleDef/Rule.effects: Vec<DialogueEffect>` follow
   the answer line as `DialogueOutput::Effect`; `OptionPicked.answered` names the concept for `options::passives(env,
   rules, ctx, line)` (`PASSIVE_MAX`, returns `Interjection`s + rules to fire, as selection). Tests `tests_outcomes.rs` (6).
+- **DQ-42 (2026-12-01):** `sf_rpg_ui::option_rows` (`option_row` -> `OptionRowView { value, label, tags, enabled, band
+  }`, `[tag] label`; bands Impossible/Unlikely/Even/Likely/Certain from the odds; `OptionLabels`; score checks as
+  have/need; `interjection_line` = `SKILL - text`). `DialogueView::{set_options, options, set_skill_names}`,
+  `DialogueFocus::Option`, `DialogueRequest::PickOption(value)` (host routes it; `apply` is a no-op),
+  `EntryKind::Interjection`; the window numbers option rows after choices (1-9 keys), greys locked ones. Tests
+  `sf_rpg_ui/src/tests_option_rows.rs` (6) + `sf_ui_screens` `dialogue_option_rows_are_numbered_greyed_and_pickable`.
 
 ## Slices
 

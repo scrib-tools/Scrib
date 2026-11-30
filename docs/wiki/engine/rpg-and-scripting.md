@@ -50,6 +50,10 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `effects` (`DialogueEffect`: disposition, stat, fact, gold) follow its line as `DialogueOutput::Effect` for the host
   to apply. After an NPC line the host calls `options::passives` for the player's skill interjections
   (`passive.<concept>`, at most `dialogue.passive.max`), shown as `DialogueOutput::Interjection`.
+  Window (DQ-42): the host turns `options()` into `sf_rpg_ui::option_row`s (`[Persuasion 35/40]`, `[Failed]`,
+  `[Persuasion: Likely 70%]`, `[One chance]`) and hands them to `DialogueView::set_options`; the window numbers them
+  after any choices (keys 1-9), greys locked ones, and a pick sends `DialogueRequest::PickOption(value)` for the host's
+  `pick_option`. Interjections land in the scrollback as `SKILL - text`.
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list, quick-reply panel (`ReplyPanel`:
   rows, bar, press = `ReplyCommand`, confirm/fade/close; DQ-39b); screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus); the reply panel (DQ-39d) is `sf_ui_screens::replies` under the HUD
