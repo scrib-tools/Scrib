@@ -55,6 +55,7 @@ pub mod hud;
 pub mod move_preview;
 pub mod poise;
 pub mod swim_keys;
+pub mod takeover;
 pub mod vitals;
 
 use std::collections::{HashMap, VecDeque};

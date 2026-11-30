@@ -70,9 +70,13 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   **Knockdown** (C2c1, framework only): a reaction entry with `get_up` compiles to an `Owner::Physics` down move
   (`sf_combat/src/sheet.rs`): its start tick puts `ActionOutput::takeover` (the blow from `ActionState::push`, set by
   `sf_combat` with the forced move), it holds invulnerable and latches nothing until `Sense::handed_back` takes its
-  `ExitOn::HandBack` exit into the get-up (i-frames to `roll_out`, Dodge from there). No shipped sheet authors one yet and
-  `sf_action_bevy` senses no hand-back (C2c2). Reaction free points accept and cancel their classes. **Backstep**: a sheet
-  move with `still: true` (`Entry::still`) starts only with the stick in the deadzone; ranked above the roll.
+  `ExitOn::HandBack` exit into the get-up (i-frames to `roll_out`, Dodge from there); the shell sets it through
+  `sf_action_bevy::PhysicsHandBack`. In the game (C2c2, `mw_player_bevy/src/takeover.rs`) the sword's knockdown (and a
+  death, which falls back to it) asks the walkers' takeover hook; it gets up on `mw_walkers_bevy::physics::HandedBack`, or,
+  when nothing takes it (the player and the dummies: no walker mover), once Morrowind's `Knockdown` clip has played (a
+  death only if refilled). Reaction free points accept and cancel their classes. **Backstep**: a sheet move with
+  `still: true` (`Entry::still`) starts only with the stick in the deadzone, ranked above the roll: the sword's
+  `backstep` (`pose:backstep`) on a neutral Shift tap.
 
 - **The approach before a sit** (IN2c4): an offered seat whose enter warp would refuse (correction over half the
   clip's travel) starts `interact.sit.approach` (`sf_action/src/approach.rs`, `Owner::Approach`): the action layer

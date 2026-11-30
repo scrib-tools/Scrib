@@ -312,6 +312,17 @@ frame). Death: the same hook (kind `Death`): Delirium's terminal mode for humans
 limp ragdoll (`DEATH_HANDOFF`). Hand-back ends the forced move in `sf_action`. Cosmetic `HitReact` springs
 stay on every landing (Additive tier).
 
+*As built C2c2 (2026-12-01):* the sword sheet's `(Knockdown, Front)` is `react.knockdown` (Morrowind `Knockdown`) with
+get-up `react.knockdown.get_up` (`Knockout@tail`, roll-out / free `mw.combat.clips.knockdown.{roll_out_s,free_s}`); a death
+falls back to it (terminal). `mw_player_bevy/src/takeover.rs` turns `ActionOutput::takeover` into the walkers' hook (kind
+`Knockdown`/`Death`, impulse = direction x mv x `mw.combat.knockdown.impulse_per_mv`, the root's or its avatar's body) and
+sets `sf_action_bevy::PhysicsHandBack` on `mw_walkers_bevy::physics::HandedBack` (the powered ragdoll's get-up, Delirium's
+forwarded by the host). Nothing takes it (action characters today: the layers need a walker's mover): hand-back once the
+down clip played, a terminal one only if alive again (a refill). Gap: a taken action character isn't held or re-placed.
+The sheet's `backstep` (`still`, `pose:backstep`) answers a neutral dodge tap. Tests: `mw_player_bevy` `tests_sparring`
+(4: no layer, layer holds until its hand-back, killing blow on a refilled fighter, neutral tap vs directed); real
+install `mw_bake` `the_sword_knockdown_and_backstep_play_baked_clips` (Knockdown 2.667 s, `Knockout@tail` 1.6 s).
+
 As built 2026-11-05 (hits and deaths of walkers: the `RagdollTakeover` hook, Delirium `HitRules`, measured pushes, corpses;
 PH-15, PH-16): [archive/combat-adapter-history.md](archive/combat-adapter-history.md#ragdoll-routing-as-built-2026-11-05).
 

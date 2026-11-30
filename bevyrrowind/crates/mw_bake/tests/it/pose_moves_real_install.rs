@@ -172,3 +172,30 @@ fn pose_joint_axes() {
         }
     }
 }
+
+/// C2c2 reachability: the sword sheet's knockdown slots are Morrowind's own clips in the baked humanoid graph
+/// (`react.knockdown` = `Knockdown`, 2.667 s; `react.knockdown.get_up` = `Knockout@tail`), every slot the sheet names
+/// (the get-up included) is one the player loads, and the sheet compiled on the baked lengths keeps its knockdown and
+/// backstep (no drop warning).
+#[test]
+fn the_sword_knockdown_and_backstep_play_baked_clips() {
+    let Some(b) = bake() else { return };
+    let graph = b.library.graph(Template::Humanoid.path(), HUMANOID_SETS[0].skeleton).unwrap();
+    let len = |slot: &str| graph.slot_clip(slot).map(|c| graph.clips[usize::from(c)].duration);
+    let reference = |slot: &str| graph.slot_clip(slot).map(|c| graph.clips[usize::from(c)].reference.clone());
+    assert_eq!(reference("react.knockdown").as_deref(), Some("Knockdown"));
+    assert_eq!(reference("react.knockdown.get_up").as_deref(), Some("Knockout@tail"));
+    let (down, up) = (len("react.knockdown").unwrap(), len("react.knockdown.get_up").unwrap());
+    eprintln!("Knockdown {down:.3} s, Knockout@tail {up:.3} s");
+    assert!((down - 2.667).abs() < 0.01, "Knockdown {down} s");
+    let slots = mw_combat::sheet_slots(mw_combat::SWORD_1H).unwrap();
+    for s in ["react.knockdown", "react.knockdown.get_up", "dodge.backstep"] {
+        assert!(slots.iter().any(|x| x == s), "{s} is not a player slot: {slots:?}");
+    }
+    let sheet = sf_combat::load(mw_combat::SWORD_1H, &len).expect("the sword sheet compiles on the baked clips");
+    assert!(sheet.warnings.iter().all(|w| !w.contains("knockdown") && !w.contains("backstep")), "{:?}", sheet.warnings);
+    let down_key = sheet.reactions.lookup(sf_combat::Tier::Knockdown, sf_combat::Side::Front).expect("a knockdown");
+    assert_eq!(down_key, sheet.rule_key("react.knockdown.front"));
+    assert!(sheet.moves.moves.contains_key(&sheet.rule_key("react.knockdown.front.get_up")));
+    assert!(sheet.moves.moves.contains_key(&sheet.rule_key("backstep")));
+}

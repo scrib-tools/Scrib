@@ -128,7 +128,21 @@
             ],
             // Locked on (C1c), every side keeps this roll squared up to the stick: no `locked`
             // variants, since UAL1's Dodge_Left/Right are side hops, not rolls (owner, live
-            // 2026-10-27), and there is no back-roll or backstep clip yet.
+            // 2026-10-27). A dodge with no direction backsteps instead (below).
+        ),
+        // Backstep (C2c): a dodge tap with the stick in the deadzone (`still`), ranked above the
+        // roll (Elden Ring: a dodge without a direction backsteps). The AN37 key-pose hop back
+        // (`pose:backstep`, 0.5 s, 1.4 m of root, driven). Same cost as the roll; i-frames over the
+        // hop's airborne half (fewer than the roll's, as ER's backstep); it recovers sooner than the
+        // roll (cancels from the landing at 0.3-0.4 s). Locked on, it backs away from the target.
+        "backstep": (
+            category: Dodge, classes: [Dodge], from: [Any], rank: 20, still: true,
+            slots: ["dodge.backstep"], root_scale: 1.0, square_up: Lock,
+            cost: 12.0, iframes: [(0.02, 0.25, All)],
+            windows: [
+                Accept([Dodge, Light, Heavy, Guard], 0.15, End),
+                Cancel([Light, Heavy, Guard], 0.30, End), Cancel([Dodge], 0.32, End), Cancel([Move], 0.40, End), NoTurn(0.0, End),
+            ],
         ),
     },
     // Reactions (AN35): slots only here; each tier's rate and free point come from the
@@ -140,6 +154,12 @@
         (Small, Back): (slot: "react.small.back"),
         (Medium, Front): (slot: "react.medium.front"),
         (Large, Front): (slot: "react.large.front"),
+        // Knockdown (C2c; combat-adapter.md "Ragdoll routing"): the physics layer takes the body (Delirium, the
+        // walkers' ragdoll); Morrowind's `Knockdown` is the pose until it does and the whole fall when none does,
+        // `Knockout@tail` the get-up on the hand-back. A death without an entry of its own goes down the same way.
+        // The get-up's roll-out and free point are `mw.combat.clips.knockdown.*` (cooked at load; these are the
+        // defaults).
+        (Knockdown, Front): (slot: "react.knockdown", get_up: (slot: "react.knockdown.get_up", roll_out: 0.5, free: 1.0)),
     },
     // Guard break (stamina gone on a guarded hit): UAL2 Idle_Shield_Break (guard knocked open, 1.07 s).
     // No guard-hit reaction: a sword has no shield, and Morrowind's `Shield@block` is a shield's recoil

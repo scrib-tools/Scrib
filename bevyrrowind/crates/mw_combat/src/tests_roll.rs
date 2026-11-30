@@ -99,7 +99,8 @@ fn mashing_dodge_during_a_roll_chains_rolls_at_the_dodge_cancel() {
     let cancel = opens("roll", ActionClass::Dodge, true);
     let accept = opens("roll", ActionClass::Dodge, false);
     assert!(accept < cancel, "the roll buffers Dodge before its cancel ({accept} < {cancel})");
-    // From free movement the tap rolls on release.
+    // From free movement the tap rolls on release (with a direction: a neutral tap backsteps, C2c2).
+    r.input.set_stick(Vec2::Y);
     r.input.press_shared(r.button);
     r.step();
     assert_eq!(r.state.mov, RuleKey::of("loco"));
@@ -142,6 +143,8 @@ fn a_press_during_an_attacks_dodge_window_rolls_without_waiting_for_the_release(
     }
     for (press_at, rolls_at) in cases {
         let mut r = Rig::new();
+        // A direction: a neutral press backsteps (C2c2).
+        r.input.set_stick(Vec2::Y);
         r.input.press(ActionClass::Light);
         r.step();
         r.input.release(ActionClass::Light);

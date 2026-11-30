@@ -85,7 +85,9 @@ pub fn parse_sheet(sheet: &str) -> Result<SheetDef, SheetError> {
 pub fn sheet_slots(sheet: &str) -> Result<Vec<String>, SheetError> {
     let def = parse_sheet(sheet)?;
     let guard = def.guard_hit.into_iter().chain(def.guard_break);
-    let mut out: Vec<String> = def.moves.values().flat_map(|m| m.slots.iter().cloned()).chain(def.reactions.into_values().chain(guard).map(|r| r.slot)).collect();
+    // A knockdown's get-up (C2c) is a slot of its own.
+    let reactions = def.reactions.into_values().chain(guard).flat_map(|r| std::iter::once(r.slot).chain(r.get_up.map(|g| g.slot)));
+    let mut out: Vec<String> = def.moves.values().flat_map(|m| m.slots.iter().cloned()).chain(reactions).collect();
     out.sort();
     out.dedup();
     Ok(out)
@@ -120,7 +122,7 @@ mod tests {
 
     /// Slot clip lengths, clip seconds: the Morrowind swings (male `WeaponOneHand`, `AN32a` digest: strike
     /// `Start`..`Hit`, follow-throughs), the roll and the guard's library clips.
-    const CLIP_LENGTHS: [(&str, f32); 12] = [
+    const CLIP_LENGTHS: [(&str, f32); 13] = [
         ("attack.sword_1h.chop", 0.80),
         ("attack.sword_1h.chop.small", 0.333),
         ("attack.sword_1h.chop.medium", 0.333),
@@ -130,6 +132,8 @@ mod tests {
         ("attack.sword_1h.thrust", 0.533),
         ("attack.sword_1h.thrust.small", 0.333),
         ("dodge.roll.fwd", 1.47),
+        // AN37 `pose:backstep` (mw_graphs `backstep.pose.ron`, keys to 0.5 s).
+        ("dodge.backstep", 0.5),
         ("guard.sword_1h.raise", 0.21),
         ("guard.sword_1h.idle", 0.30),
         ("guard.sword_1h.break", 1.07),
@@ -161,7 +165,9 @@ mod tests {
         assert_eq!(sheet.reactions.guard_break, Some(sheet.rule_key("guard.break")));
         assert_eq!(sheet.reactions.guard_hit, None, "no guard-hit clip: the guard holds");
         let slots = sheet_slots(SWORD_1H).unwrap();
-        assert_eq!(slots.len(), 18, "{slots:?}");
+        // C2c2: + the backstep, the knockdown and its get-up.
+        assert_eq!(slots.len(), 21, "{slots:?}");
+        assert!(["dodge.backstep", "react.knockdown", "react.knockdown.get_up"].iter().all(|s| slots.iter().any(|x| x == s)), "{slots:?}");
         assert!(slots.iter().all(|s| first_candidates(s).is_some()), "{slots:?}");
     }
 
@@ -197,8 +203,8 @@ mod tests {
     }
 
     /// Reaction pick by tier x side on the sword sheet (combat.md "Reactions"): Small has all four
-    /// sides; Medium and Large only Front (a missing side falls back to Front); Knockdown and Death
-    /// have none (a missing tier falls back to the next lower: Large); Additive is no move.
+    /// sides; Medium, Large and Knockdown only Front (a missing side falls back to Front); Death has
+    /// none (a missing tier falls back to the next lower: the knockdown, C2c2); Additive is no move.
     #[test]
     fn reactions_by_tier_and_side_fall_back_to_front_then_the_next_lower_tier() {
         use sf_combat::Side;
@@ -211,8 +217,8 @@ mod tests {
                 (Tier::Small, Some(key(&small))),
                 (Tier::Medium, Some(key("react.medium.front"))),
                 (Tier::Large, Some(key("react.large.front"))),
-                (Tier::Knockdown, Some(key("react.large.front"))),
-                (Tier::Death, Some(key("react.large.front"))),
+                (Tier::Knockdown, Some(key("react.knockdown.front"))),
+                (Tier::Death, Some(key("react.knockdown.front"))),
             ];
             for (tier, mov) in want {
                 assert_eq!(sheet.reactions.lookup(tier, side), mov, "{tier:?} x {side:?}");

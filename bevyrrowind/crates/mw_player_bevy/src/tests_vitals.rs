@@ -75,6 +75,8 @@ fn the_player_body_links_its_characters_sheet_and_combat_sees_its_pools() {
 fn press_dodge(mut chars: Query<&mut ActionCharacter, With<PlayerBody>>, mut done: Local<bool>) {
     for mut c in &mut chars {
         if !*done {
+            // With a direction: a neutral dodge backsteps (C2c2).
+            c.command.stick = Vec2::Y;
             c.command.buttons.pressed.insert(ActionClass::Dodge);
             c.command.buttons.held.insert(ActionClass::Dodge);
             *done = true;

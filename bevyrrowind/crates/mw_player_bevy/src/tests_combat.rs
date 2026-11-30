@@ -619,7 +619,9 @@ fn a_move_without_look_limits_leaves_the_first_person_view_free() {
     fn press_dodge(mut chars: Query<&mut ActionCharacter, With<PlayerBody>>, mut done: Local<bool>) {
         for mut c in &mut chars {
             if !*done {
-                c.command.buttons.pressed.insert(ActionClass::Dodge);
+                // With a direction: a neutral dodge backsteps (C2c2).
+            c.command.stick = Vec2::Y;
+            c.command.buttons.pressed.insert(ActionClass::Dodge);
                 c.command.buttons.held.insert(ActionClass::Dodge);
                 *done = true;
             }

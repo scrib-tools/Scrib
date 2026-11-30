@@ -298,6 +298,9 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
             true
         })),
     );
+    // Its hand-backs end a combat knockdown like the walkers' own get-ups (C2c).
+    #[cfg(feature = "delirium")]
+    app.add_message::<mw_walkers_bevy::physics::HandedBack>().add_systems(Update, forward_delirium_hand_back);
     // Tunables T4/T5a/T5b: the render settings register the shadow, light, GTAO and upscaling tunables
     // (`sf_sky_bevy::ShadowQualityPlugin` binds them live), `quality_presets` the rest and the preset
     // drivers; the loaded profile's `sf.tunable` records go to the `Mod` layer, the quality level of
@@ -1924,6 +1927,16 @@ pub(crate) fn cloud_settings(base_lift_m: f32) -> sf_atmos_bevy::sf_atmos::Cloud
     settings
 }
 
+
+/// Delirium's hand-backs as the walkers' [`mw_walkers_bevy::physics::HandedBack`] (C2c: combat's knockdown move
+/// gets up on it; combat-adapter.md "Ragdoll routing").
+#[cfg(feature = "delirium")]
+fn forward_delirium_hand_back(
+    mut from: MessageReader<mw_delirium_bevy::DeliriumHandedBack>,
+    mut to: MessageWriter<mw_walkers_bevy::physics::HandedBack>,
+) {
+    to.write_batch(from.read().map(|h| mw_walkers_bevy::physics::HandedBack { root: h.root }));
+}
 
 /// The sun receives the cloud shadow map.
 fn cloud_shadow_light(mut commands: Commands, suns: Query<Entity, (With<SunLight>, Without<sf_atmos_bevy::CloudShadowLight>)>) {

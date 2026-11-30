@@ -69,8 +69,41 @@ pub const BLOCK_RATE: Def<f32> = def!(float "mw.combat.clips.block.rate" = 1.5)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// Knockdown get-up (`Knockout@tail`, C2c): seconds played before a dodge rolls out of it; invulnerable until then.
+pub const GET_UP_ROLL_OUT: Def<f32> = def!(float "mw.combat.clips.knockdown.roll_out_s" = 0.5)
+    .range(0.0, 3.0)
+    .unit(Unit::Seconds)
+    .help("Morrowind knockdown: seconds into the get-up before a dodge rolls out of it (invulnerable until then)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// Knockdown get-up free point: seconds played before walk, dodge, guard or attack cancel it.
+pub const GET_UP_FREE: Def<f32> = def!(float "mw.combat.clips.knockdown.free_s" = 1.0)
+    .range(0.0, 3.0)
+    .unit(Unit::Seconds)
+    .help("Morrowind knockdown: seconds into the get-up before moving, guarding or attacking cancels it")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// A knockdown blow's push per motion value of the hit, N·s (C2c): the physics layer that takes the body (Delirium, the
+/// walkers' ragdoll) gets `direction x mv x this` as its impulse. 20 puts a heavy (mv 1.5-1.8) at 30-36 N·s, twice the
+/// walkers' own impact knockdown threshold (15 N·s, `mw_walkers_bevy::physics::KNOCKDOWN_IMPULSE`).
+pub const KNOCKDOWN_IMPULSE_PER_MV: Def<f32> = def!(float "mw.combat.knockdown.impulse_per_mv" = 20.0)
+    .range(0.0, 100.0)
+    .unit(Unit::Ratio)
+    .help("Combat knockdown: push per motion value of the knockdown blow handed to the physics layer (N s)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// Every reaction tunable, in [`ReactParams::from_values`] order.
-pub const TUNABLES: [&Def<f32>; 6] = [&SMALL_RATE, &MEDIUM_RATE, &LARGE_RATE, &SMALL_FREE, &MEDIUM_FREE, &BLOCK_RATE];
+pub const TUNABLES: [&Def<f32>; 8] =
+    [&SMALL_RATE, &MEDIUM_RATE, &LARGE_RATE, &SMALL_FREE, &MEDIUM_FREE, &BLOCK_RATE, &GET_UP_ROLL_OUT, &GET_UP_FREE];
 
 /// The reaction tunables' values ([`Default`]: the declared defaults).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,6 +114,8 @@ pub struct ReactParams {
     pub free: [f32; 2],
     /// The guard-hit reaction's rate.
     pub block_rate: f32,
+    /// A knockdown's get-up: roll-out and free point (played s).
+    pub get_up: (f32, f32),
 }
 
 impl Default for ReactParams {
@@ -96,6 +131,7 @@ impl ReactParams {
             rates: [read(&SMALL_RATE), read(&MEDIUM_RATE), read(&LARGE_RATE)],
             free: [read(&SMALL_FREE), read(&MEDIUM_FREE)],
             block_rate: read(&BLOCK_RATE),
+            get_up: (read(&GET_UP_ROLL_OUT), read(&GET_UP_FREE)),
         }
     }
 
@@ -118,12 +154,16 @@ impl ReactParams {
 }
 
 /// Writes `p` into `def`'s reaction entries: Small / Medium / Large get their tier's rate and free point (every
-/// side), the guard-hit reaction the block rate; Knockdown, Death and the guard break keep what the sheet authors.
+/// side), the guard-hit reaction the block rate, every knockdown's get-up its roll-out and free point; the knockdown's
+/// down clip, its rates and the guard break keep what the sheet authors.
 pub fn cook_reactions(def: &mut SheetDef, p: &ReactParams) {
     for (&(tier, _), r) in &mut def.reactions {
         if let Some((rate, free)) = p.of(tier) {
             r.rate = rate;
             r.free = free;
+        }
+        if let Some(g) = &mut r.get_up {
+            (g.roll_out, g.free) = (p.get_up.0, Some(p.get_up.1));
         }
     }
     if let Some(r) = &mut def.guard_hit {
@@ -150,7 +190,11 @@ mod tests {
         assert_eq!(row(Tier::Small, Side::Back), Some(("react.small.back", 1.6, Some(0.4))));
         assert_eq!(row(Tier::Medium, Side::Front), Some(("react.medium.front", 1.2, Some(0.7))));
         assert_eq!(row(Tier::Large, Side::Front), Some(("react.large.front", 0.75, None)));
-        assert_eq!(def.reactions.len(), 6);
+        // C2c: the knockdown is Morrowind's fall under physics, its get-up `Knockout@tail` timed by the tunables.
+        let kd = def.reactions.get(&(Tier::Knockdown, Side::Front)).expect("knockdown");
+        let up = kd.get_up.as_ref().expect("a knockdown gets up");
+        assert_eq!((kd.slot.as_str(), up.slot.as_str(), up.roll_out, up.free), ("react.knockdown", "react.knockdown.get_up", 0.5, Some(1.0)));
+        assert_eq!(def.reactions.len(), 7);
         assert_eq!(def.guard_break.as_ref().map(|r| (r.slot.as_str(), r.rate, r.free)), Some(("guard.sword_1h.break", 1.0, None)));
         assert!(def.guard_hit.is_none(), "a sword has no shield recoil");
 
@@ -169,6 +213,10 @@ mod tests {
         assert_eq!(ticks(Tier::Medium, Side::Left), (60, Some((42, 60))));
         // 1.2 / 0.75 = 1.6 s = 96 ticks, no free point.
         assert_eq!(ticks(Tier::Large, Side::Right), (96, None));
+        // A death (no entry of its own) and a knockdown from any side go down under physics.
+        let down = sheet.reactions.lookup(Tier::Death, Side::Left).expect("death");
+        assert_eq!(Some(down), sheet.reactions.lookup(Tier::Knockdown, Side::Back));
+        assert_eq!(sheet.rules.iter().find(|r| sf_action::RuleKey::of(&r.id) == down).map(|r| r.owner), Some(sf_action::Owner::Physics));
         let key = sheet.reactions.lookup(Tier::Small, Side::Front).expect("small");
         assert_eq!(sheet.moves.moves[&key].regen_from, sf_action::ClockTime::from_ticks(24), "regeneration opens at the free point");
         let cancel = sheet

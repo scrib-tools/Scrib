@@ -117,6 +117,7 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
         .insert_resource(ragdolls)
         .init_resource::<Peaks>()
         .init_resource::<Balls>()
+        .add_message::<HandedBack>()
         .insert_resource(Auto::from_env())
         .add_systems(PostStartup, hook)
         .init_resource::<FpsCap>()
@@ -351,6 +352,15 @@ pub struct PhysicsTakeover<'a> {
 #[derive(Resource, Clone)]
 pub struct RagdollTakeover(pub Arc<TakeRagdoll>);
 
+/// A physics layer handed a character back to its animation (C2c, combat-adapter.md "Ragdoll routing"): the powered
+/// ragdoll got it up (or could not spawn: back on its feet), or the host forwards another layer's hand-back (Delirium,
+/// `mw_exterior_bevy`). Combat ends its knockdown move on it (`sf_action_bevy::PhysicsHandBack`).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HandedBack {
+    /// The character's root.
+    pub root: Entity,
+}
+
 /// The [`RagdollTakeover`] claim: true when it took the hit, knockdown or death.
 pub type TakeRagdoll = dyn Fn(&PhysicsTakeover, &mut Commands) -> bool + Send + Sync;
 
@@ -438,6 +448,7 @@ fn got_up(
     mut failed: MessageReader<RagdollFailed>,
     mut roots: Query<(Entity, &CharacterBody, &KnockedDown, &mut Transform, Option<&mut Mover>)>,
     mut locals: Query<(&mut Transform, Option<&mut Animator>), Without<KnockedDown>>,
+    mut handed: MessageWriter<HandedBack>,
     mut commands: Commands,
 ) {
     for e in failed.read() {
@@ -449,10 +460,12 @@ fn got_up(
             }
         }
         commands.entity(root).try_remove::<(KnockedDown, Held, Dormant)>();
+        handed.write(HandedBack { root });
         info!("ragdoll: {root} has no ragdoll: knockdown cancelled, back on its feet");
     }
     for e in events.read() {
         let Some((root, _, down, mut t, mover)) = roots.iter_mut().find(|(_, b, ..)| b.body == e.entity) else { continue };
+        handed.write(HandedBack { root });
         let Ok((mut local, _)) = locals.get_mut(e.entity) else {
             commands.entity(root).try_remove::<(KnockedDown, Held, Dormant)>();
             continue;

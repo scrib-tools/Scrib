@@ -419,6 +419,8 @@ mod tests {
                 "loco.sprint.cycle",
                 "loco.walk.cycle",
                 "parry.sword_1h",
+                "react.knockdown",
+                "react.knockdown.get_up",
                 "react.large.front",
                 "react.medium.front",
                 "react.parried",

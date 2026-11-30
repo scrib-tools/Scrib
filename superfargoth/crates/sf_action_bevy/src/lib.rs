@@ -156,6 +156,13 @@ pub struct NoClip {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct AwaitingGround;
 
+/// The physics layer handed this character's body back ([`Sense::handed_back`], C2c): the content's
+/// physics shell sets it before [`ActionSystems::Step`] once the layer that took an
+/// [`sf_action::Owner::Physics`] move (`ActionOutput::takeover`) lets the body go; the step reads
+/// it into its sense and clears it, so the move takes its `ExitOn::HandBack` exit (the get-up).
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PhysicsHandBack(pub bool);
+
 /// Request classes the start gate refuses for this character this tick ([`Sense::refused`]):
 /// written before [`ActionSystems::Step`] by a gate (combat: `sf_combat::gate`, no stamina).
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -293,7 +300,8 @@ impl ActionBody {
 /// How far ahead the ledge probe looks, m (the context probe's `ObstacleAhead` range).
 const OBSTACLE_RANGE_M: f32 = 1.5;
 
-/// What [`step_actions`] reads per character: the gate, the lock and soft-aim senses and the seat and the slot aliases.
+/// What [`step_actions`] reads per character: the gate, the lock and soft-aim senses, the seat, the slot aliases and
+/// the physics hand-back.
 type StepQuery = (
     &'static mut ActionCharacter,
     &'static ActionBody,
@@ -302,6 +310,7 @@ type StepQuery = (
     Option<&'static SoftAim>,
     Option<&'static SeatAim>,
     Option<&'static ActionAliases>,
+    Option<&'static mut PhysicsHandBack>,
 );
 
 /// The character's numbers for one step: `params` with the braking of the body's own mover
@@ -319,7 +328,7 @@ fn step_actions<G: GroundProbe + Resource>(
     mut characters: Query<StepQuery>,
 ) {
     let Some(rules) = rules else { return };
-    for (mut c, body, gate, lock, soft, seat, aliases) in &mut characters {
+    for (mut c, body, gate, lock, soft, seat, aliases, hand_back) in &mut characters {
         let c = &mut *c;
         let base: &dyn SlotSource = &*rules.slots;
         let aliased = aliases.filter(|a| !a.0.is_empty()).map(|a| Aliased { base, aliases: &a.0 });
@@ -349,9 +358,8 @@ fn step_actions<G: GroundProbe + Resource>(
             soft_target: soft.and_then(|s| s.0),
             seat: seat.and_then(|s| s.0),
             swim: swim_sense(body),
-            // The physics hand-back (C2c) is sensed by the content shell that holds the takeover; none
-            // here yet (no shipped sheet authors a physics move).
-            handed_back: false,
+            // The physics hand-back (C2c): the content shell that holds the takeover sets it, once.
+            handed_back: hand_back.is_some_and(|mut h| std::mem::take(&mut h.0)),
         };
         sf_action::step(&ctx, &mut c.state, &c.command, &sense, &mut c.output);
         log_traversal_press(&rules.rules, &c.command, obstacle.as_ref(), &c.output);

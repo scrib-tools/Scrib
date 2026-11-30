@@ -152,6 +152,8 @@ pub struct CombatTuning {
     pub accent: mw_combat::accent::AccentParams,
     /// Morrowind poise (C3a-mw): pool formula and the framework's poise numbers.
     pub poise: mw_combat::poise::PoiseParams,
+    /// A knockdown blow's push per motion value, N·s ([`mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV`]; C2c).
+    pub knockdown_impulse_per_mv: f32,
 }
 
 impl Default for CombatTuning {
@@ -162,6 +164,7 @@ impl Default for CombatTuning {
             windows: mw_combat::windows::WindowParams::default(),
             accent: mw_combat::accent::AccentParams::default(),
             poise: mw_combat::poise::PoiseParams::default(),
+            knockdown_impulse_per_mv: mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(),
         }
     }
 }
@@ -182,12 +185,19 @@ impl CombatTuning {
         self.windows = mw_combat::windows::WindowParams::from_values(&read);
         self.accent = mw_combat::accent::AccentParams::from_values(&read);
         self.poise = mw_combat::poise::PoiseParams::from_values(&read);
+        self.knockdown_impulse_per_mv = read(&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV);
     }
 }
 
-/// The tunables [`CombatTuning`] reads: the cook's windows, rates and step-in, the reactions, the accents, then poise.
+/// The tunables [`CombatTuning`] reads: the cook's windows, rates and step-in, the reactions, the accents, poise, then
+/// the knockdown push.
 pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::Def<f32>> {
-    mw_combat::windows::TUNABLES.into_iter().chain(mw_combat::react::TUNABLES).chain(mw_combat::accent::TUNABLES).chain(mw_combat::poise::TUNABLES)
+    mw_combat::windows::TUNABLES
+        .into_iter()
+        .chain(mw_combat::react::TUNABLES)
+        .chain(mw_combat::accent::TUNABLES)
+        .chain(mw_combat::poise::TUNABLES)
+        .chain([&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV])
 }
 
 /// Whether the player's camera is in first person (the feel gate's overlay; [`face_view`] keeps it).
@@ -413,6 +423,7 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
         info!("combat: sheet {} with {} slots, {} moves", sheet.id, sheet.slots.len(), sheet.moves.moves.len());
     }
     crate::vitals::add(app);
+    crate::takeover::add(app);
     app.insert_resource(PlayerCombat { sheet })
         .insert_resource(StanceClips::from_clips(clips))
         .insert_resource(SheetClips(clips.clone()))

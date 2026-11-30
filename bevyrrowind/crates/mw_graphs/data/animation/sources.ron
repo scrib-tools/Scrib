@@ -449,6 +449,19 @@
       root: Progress,
       fallback: Clip("Hit5"),
     ),
+    // Knockdown (C2c, combat-adapter.md "Ragdoll routing"): Morrowind's own fall, the pose until a physics layer
+    // takes the body and the whole fall when none does; then `Knockout@tail` (Knockout's get-up) on the hand-back.
+    // Both drive, as the graph's own knockdown states (the original accumulates Bip01 travel in them).
+    "react.knockdown": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("Knockdown"),
+    ),
+    "react.knockdown.get_up": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("Knockout@tail"),
+    ),
     // Key-pose moves (AN37, mw_graphs::poses; combat-clips.md "Missing moves"): no Morrowind clip and no library
     // candidate (decision 6: no Quaternius/Kimodo/mocap combat clips), so each slot plays its `pose:` move, cooked
     // from Morrowind's own key poses on the actor's skeleton.
