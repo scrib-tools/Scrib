@@ -444,6 +444,12 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     } else {
         warn!("assets: no texture alpha classes baked; cutout candidates decode their texture at load");
     }
+    // Lamp emitters (BG-119): lamps without an `AttachLight` light from their glowing geometry.
+    if let Some(lamps) = mw_bake::lamps::load_lamp_emitters(&options.store, &manifest) {
+        info!("assets: {} lamp emitters from the bake", mw_assets::lights::seed_lamp_emitters(&lamps));
+    } else {
+        warn!("assets: no lamp emitters baked (run `bevyrrowind bake`); lamps light from their model root");
+    }
     // Per-frame budgets of the main-thread work streaming starts but does not schedule itself
     // (2026-11-22 walk): static-scene cell loads and finished character builds. Live tunables.
     {

@@ -1185,6 +1185,17 @@
             ab: (set: "shadow.lamp.bias.texel", a: (value: "true", label: "texel bias, lamp model out"), b: (value: "false", label: "old bias")),
         ),
         (
+            name: "level-shadow-lab-attach",
+            level: "shadow-lab",
+            camera: "attach",
+            hour: 22.0,
+            description: "BG-119: Morrowind's street light, whose model has no light node, hanging over bare ground in front of a wall at night; Tab moves its light live between the lantern's glowing glass (only the glass left out of its own shadow, the holder casting) and the old spot at the hook above it (the whole lamp left out)",
+            look_for: "A: the light pool on the ground and the wall is centred under the lantern's glass, the lantern's holder and cap throw a small shadow, no large dark patch under the lamp; B: the light comes from the hook above the lantern",
+            flags: ["--weather", "clear"],
+            checks: ["SH-52"],
+            ab: (set: "light.attach.emitter", a: (value: "true", label: "light at the glass"), b: (value: "false", label: "light at the hook")),
+        ),
+        (
             name: "level-shadow-lab-kernel",
             level: "shadow-lab",
             camera: "kernel",

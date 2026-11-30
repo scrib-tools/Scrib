@@ -455,6 +455,21 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   least as complete as B?
 - Status: PASS 2026-11-30 (owner): 1 yes, 2 yes, 3 nothing pops in, flickers or goes missing, 4 "A is more complete".
 
+### SH-52: A lamp lights from its glowing glass, its holder casts (BG-119, built 2026-11-30, on by default)
+- Built: lamps whose model has no light node (the street light, candles, sconces, chandeliers: 42 of 138) now light
+  from their glowing part, found once at the bake (`mw.lamp.emitters`); only that part (glass, flame) stays out of the
+  lamp's own shadow, the holder, frame and bracket cast it. The street light's light moves 0.36 m down, into its lantern.
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-attach` (lab, camera `attach`, 22:00, clear; starts
+  on A). Tab: A "light at the glass" / B "light at the hook" (`light.attach.emitter`). Needs a fresh `bevyrrowind bake`.
+- Reachable: `mw_exterior_bevy` `the_attach_corner_and_its_scene`; app `shadow_lab_lamps_attach_points` (install: the
+  street light's emitter inside its glass); `mw_bake` `lamp_emitters_real_install` (install, all 138 models). Log:
+  `assets: 138 lamp emitters from the bake`.
+- Questions: (1) A: does the light pool on the ground and the wall sit centred on the lantern's glass, where B's comes
+  from the hook above it? (2) A: do the lantern's frame and cap throw shadows (the lantern no longer looks see-through to
+  its own light), with no large dark patch on the ground under it? (3) A: are the ground and the wall free of speckles
+  or flicker around the lantern?
+- Status: awaiting owner.
+
 ### SH-51: Rebuilt lamp shadows in a cave (local-shadows v2 before default, built 2026-11-30)
 - Built: as SH-49, in Addamasartus: rock walls and a wooden lantern post lit only by torches and lanterns.
 - Run: `bash bevyrrowind/tools/owner_launch.sh scene lamps-v2-cave` (starts on A). Tab: new / old. Free camera (F11).

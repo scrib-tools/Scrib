@@ -62,6 +62,7 @@ pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] = &[
     &crate::lights::EXPOSURE_FLOOR,
     &crate::lights::NIGHT_AMBIENT,
     &crate::lights::MOON_FLOOR_RATIO,
+    &crate::lights::EMITTER_ATTACH,
     &sf_sky_bevy::sf_sky::NIGHT_GLOW_RATIO,
 ];
 

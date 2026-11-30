@@ -329,6 +329,29 @@ fn with_the_fixture_out_a_caster_close_to_the_lamp_casts_and_the_cage_does_not()
     assert!(room.ready());
 }
 
+/// BG-119: with a [`crate::LampEnclosure`] only the enclosure (the glass) is left out of the lamp's
+/// own shadow; the rest of its fixture (the holder) casts. Removing the enclosure leaves the whole
+/// fixture out again, live.
+#[test]
+fn an_enclosure_leaves_only_the_glass_out_and_the_holder_casts() {
+    let mut room = room(true);
+    let lamp = room.lamp;
+    let fixture = room.app.world_mut().spawn(GlobalTransform::IDENTITY).id();
+    let glass = caster(&mut room.app, Vec3::new(0.1, 0.0, 0.0));
+    let holder = caster(&mut room.app, Vec3::new(1.0, 0.0, 0.0));
+    for part in [glass, holder] {
+        room.app.world_mut().entity_mut(part).insert((ChildOf(fixture), LampShadowMobility::Static));
+    }
+    room.app.world_mut().entity_mut(lamp).insert((crate::LampFixture(fixture), crate::LampEnclosure(vec![glass])));
+    room.run(6);
+    assert!(room.list(0).contains(&holder), "the holder casts: {:?}", room.list(0));
+    assert!(!room.list(0).contains(&glass), "the glass is out");
+    room.app.world_mut().entity_mut(lamp).remove::<crate::LampEnclosure>();
+    room.run(6);
+    assert!(!room.list(0).contains(&holder) && !room.list(0).contains(&glass), "no enclosure: the whole fixture is out");
+    assert!(room.ready());
+}
+
 /// BG-116 (owner 2026-11-30, SH-46): an item resting as world geometry (its pivot marked static),
 /// picked up (pivot marked movable) and carried: its face is redrawn every frame it moves.
 #[test]

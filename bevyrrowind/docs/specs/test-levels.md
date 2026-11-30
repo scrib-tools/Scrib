@@ -173,6 +173,10 @@ Reusable sun- and lamp-shadow lab. `levels/shadow-lab.ron`, scene `level-shadow-
   table (z = 58) with a cup and a book within 0.25 m of a placed `light_com_candle_01` (on the table top), a bottle and a
   1.2 cm plate; a figure (legs, feet, torso) 0.7 m east of it; a third `light_de_streetlight_01` at (0.65, 2.7, 58.3)
   between them; camera `contact` 2.4 m away. Its `ab:` switches `shadow.lamp.bias.texel`.
+- **Attach corner (BG-119, scene `level-shadow-lab-attach`, SH-52, 22:00, clear):** a fourth `light_de_streetlight_01`
+  at (25, 2.9, 22) (lantern 2.2-2.9 m, no `AttachLight` node) alone 1.5 m south of an 8 x 3.5 m wall (z = 20.5); camera
+  `attach` 4.5 m from the lamp. Its `ab:` switches `light.attach.emitter` (light at the lantern's glass with only the
+  glass out of its shadow, or at the hook with the whole lamp out).
 
 ## Texture lab (built, tx-lab, 2026-11-13)
 

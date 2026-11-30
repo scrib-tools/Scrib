@@ -28,6 +28,7 @@ pub mod cook;
 pub mod delight;
 pub mod demand;
 pub mod interact;
+pub mod lamps;
 mod importer;
 mod inputs;
 pub mod nav;

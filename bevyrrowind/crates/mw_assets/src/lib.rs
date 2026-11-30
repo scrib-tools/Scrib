@@ -131,7 +131,6 @@ impl Plugin for MwAssetsPlugin {
                     animation::animate_materials,
                     (animation::assign_phases, animation::animate_nodes).chain(),
                     (particles::sync_materials, particles::start_particles, particles::simulate_particles, particles::upload_particles).chain(),
-                    lights::attach_lights,
                     lights::mark_lamp_bodies,
                     lights::animate_lights,
                     cooked::spawn_cooked,
@@ -143,6 +142,7 @@ impl Plugin for MwAssetsPlugin {
         // `mw.matctrl.gate`, opt-in until its A/B). A `MaterialUsers` inserted before the plugin turns
         // it on from code (tests, A/B tools).
         animation::add_live_gate(app);
+        lights::add_emitter_attach(app);
         app
             // `--off normalmaps` / `--off orm` and their live flips (TX-lab).
             .add_systems(PostUpdate, map_ab::apply_material_maps.before(bevy::asset::AssetEventSystems));
@@ -189,6 +189,7 @@ impl AssetLoader for NifLoader {
     }
 }
 
+#[allow(clippy::too_many_lines)] // one pass over the nodes, each concern a few lines
 fn build_world(model: &Model, vfs: &Vfs, load_context: &mut LoadContext<'_>) -> WorldAsset {
     let materials: Vec<Handle<StandardMaterial>> = model
         .materials
@@ -231,6 +232,8 @@ fn build_world(model: &Model, vfs: &Vfs, load_context: &mut LoadContext<'_>) -> 
 
     let mut world = World::default();
     let root_name = load_context.path().to_string();
+    // BG-119: a lamp model's baked emitter (`mw.lamp.emitters`): its enclosure and light node.
+    let emitter = lights::lamp_emitter(&root_name);
     let root = world
         .spawn((
             Transform::IDENTITY,
@@ -302,6 +305,9 @@ fn build_world(model: &Model, vfs: &Vfs, load_context: &mut LoadContext<'_>) -> 
         entities.push(entity.id());
     }
 
+    if let Some(e) = &emitter {
+        lights::mark_emitter(&mut world, root, &entities, e);
+    }
     WorldAsset::new(world)
 }
 

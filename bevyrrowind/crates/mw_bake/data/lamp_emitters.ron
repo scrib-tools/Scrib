@@ -1,0 +1,5 @@
+// Lamp emitter overrides (`mw_bake::lamps`, BG-119): model path -> (node: Some("emitter node"), offset: Some((x, y, z)) meters,
+// model axes). Detection covers every shipped lamp model today; add an entry when it misses one. A mod overrides an
+// entry with its own `scrib/lamp_emitters.ron` in the VFS.
+{
+}

@@ -73,6 +73,8 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>) -> Result {
     let nav = mw_bake::nav::bake_nav(&mut baker, &db, &paths);
     // Furniture interactable defs (interaction-adapter.md "Defs from the census"): census models measured.
     let interact = mw_bake::interact::bake_interact(&mut baker, &db);
+    // Lamp emitters (local-shadows.md 3.7, BG-119): where each lamp model lights from, its enclosure.
+    let lamps = mw_bake::lamps::bake_lamp_emitters(&mut baker, &db);
     // Far field (far-field.md): L1-L3 proxies and impostors over the exterior.
     let far = mw_bake::far::bake_far(&mut baker, &db, &[world::exterior()]);
     // Animation (bake-adapter.md "Animation"): skeletons, clips and graphs of every actor.
@@ -220,6 +222,10 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>) -> Result {
     for (key, error) in &interact.failures {
         eprintln!("  failed: {key}: {error}");
     }
+    println!("{lamps}");
+    for (key, error) in &lamps.failures {
+        eprintln!("  failed: {key}: {error}");
+    }
     let fingerprint_hex = fingerprint.hex();
     println!("profile fingerprint {} ({})", &fingerprint_hex[..12], if profile_changed { "changed since the last bake" } else { "unchanged" });
     println!(
@@ -268,6 +274,9 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>) -> Result {
     }
     if !interact.failures.is_empty() {
         errors.push("furniture interactable defs failed".to_owned());
+    }
+    if !lamps.failures.is_empty() {
+        errors.push("lamp emitters failed".to_owned());
     }
     if let Err(e) = &catalog {
         errors.push(format!("pipeline catalog not baked ({e})"));

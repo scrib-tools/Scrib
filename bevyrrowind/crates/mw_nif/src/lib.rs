@@ -642,10 +642,28 @@ pub fn no_collision_marker(value: &str) -> bool {
 
 /// Engine-space bounds of all visible geometry, `(min, max)`.
 pub fn visible_bounds(model: &Model) -> Option<([f32; 3], [f32; 3])> {
+    bounds_where(model, |_| true)
+}
+
+/// Whether a surface glows by itself, as the asset layer draws it: an emissive color or a glow
+/// map on a lit surface, or emissive vertex colors on an unlit one (flames, halos).
+pub fn glows(m: &Material) -> bool {
+    let unlit_vertex_glow = m.vertex_colors == VertexColorMode::Emissive && (m.unlit_lighting || !m.diffuse.iter().any(|c| *c > 0.0));
+    unlit_vertex_glow || (!m.unlit_lighting && (m.glow_texture.is_some() || m.emissive.iter().any(|c| *c > 0.0)))
+}
+
+/// Engine-space bounds of the visible meshes `keep` accepts, `(min, max)`. A node is visible when
+/// it and all its parents are.
+fn bounds_where(model: &Model, keep: impl Fn(&Mesh) -> bool) -> Option<([f32; 3], [f32; 3])> {
     let world = world_transforms(model);
+    let mut shown: Vec<bool> = Vec::with_capacity(model.nodes.len());
     let mut bounds: Option<(Vec3, Vec3)> = None;
     for (node, transform) in model.nodes.iter().zip(&world) {
-        if let (true, Some(mesh)) = (node.visible, node.mesh) {
+        let visible = node.visible && node.parent.is_none_or(|p| shown[p]);
+        shown.push(visible);
+        if let (true, Some(mesh)) = (visible, node.mesh)
+            && keep(&model.meshes[mesh])
+        {
             for p in &model.meshes[mesh].positions {
                 let p = transform.transform_point3(Vec3::from_array(*p));
                 bounds = Some(bounds.map_or((p, p), |(lo, hi)| (lo.min(p), hi.max(p))));

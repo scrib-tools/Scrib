@@ -167,8 +167,16 @@ struct ViewKey {
     reach: u32,
     near: u32,
     layers: RenderLayers,
-    fixture: Option<Entity>,
 }
+
+/// On a [`BudgetedShadow`] point light with a [`LampFixture`]: the parts of that fixture that
+/// enclose the light (its flame, glass, shade), each with its subtree. With the fixture out of its
+/// shadow (`shadow.lamp.fixture_out`, `shadow.lamp.bias.texel`) only these are left out and the
+/// rest of the fixture (holder, bracket, chain) casts (BG-119; UE "Ray End Bias ... a lamp's
+/// enclosure mesh", Godot `Light3D.shadow_caster_mask`: a per-light exclusion). How the parts were
+/// found is the game's business.
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct LampEnclosure(pub Vec<Entity>);
 
 struct Light {
     /// Where it last moved to, moved along with floating-origin shifts.
@@ -178,6 +186,8 @@ struct Light {
     /// Times it moved: its pose.
     moves: u64,
     view: ViewKey,
+    /// Roots of the subtrees left out of its shadow: its [`LampEnclosure`] or [`LampFixture`].
+    out: Vec<Entity>,
     reach: f32,
     frusta: CubemapFrusta,
     face_tan: f32,
@@ -195,6 +205,7 @@ impl Light {
             pos,
             moves: 0,
             view,
+            out: Vec::new(),
             reach,
             frusta: CubemapFrusta::default(),
             face_tan: 1.0,
@@ -279,14 +290,24 @@ struct Scene<'w, 's> {
     parents: Query<'w, 's, &'static ChildOf>,
     marks: Query<'w, 's, &'static LampShadowMobility>,
     fixtures: Query<'w, 's, &'static LampFixture>,
+    enclosures: Query<'w, 's, &'static LampEnclosure>,
     index: Option<Res<'w, BatchedStaticCasters>>,
     origin: Option<Res<'w, WorldOrigin>>,
 }
 
 impl Scene<'_, '_> {
-    /// Whether `entity` is `fixture` or under it (F8).
-    fn in_fixture(&self, entity: Entity, fixture: Option<Entity>) -> bool {
-        fixture.is_some_and(|fixture| self.ancestry(entity).any(|e| e == fixture))
+    /// Whether `entity` is one of `out` or under one (F8, BG-119).
+    fn in_fixture(&self, entity: Entity, out: &[Entity]) -> bool {
+        !out.is_empty() && self.ancestry(entity).any(|e| out.contains(&e))
+    }
+
+    /// What `light` leaves out of its own shadow: its enclosure, else its whole fixture (F8, BG-119).
+    fn left_out(&self, light: Entity) -> &[Entity] {
+        match (self.enclosures.get(light), self.fixtures.get(light)) {
+            (Ok(enclosure), Ok(_)) => &enclosure.0,
+            (_, Ok(fixture)) => std::slice::from_ref(&fixture.0),
+            _ => &[],
+        }
     }
 
     fn ancestry(&self, entity: Entity) -> impl Iterator<Item = Entity> + '_ {
@@ -324,7 +345,7 @@ impl Scene<'_, '_> {
     fn caster(&self, entity: Entity, light: &Light) -> Option<Caster> {
         let (_, (transform, aabb, shown, layers, (unculled, no_cpu, skinned, morphed), range, mesh)) =
             self.meshes.get(entity).ok()?;
-        if !shown.get() || !light.view.layers.intersects(layers.unwrap_or_default()) || self.in_fixture(entity, light.view.fixture) {
+        if !shown.get() || !light.view.layers.intersects(layers.unwrap_or_default()) || self.in_fixture(entity, &light.out) {
             return None;
         }
         let affine = transform.affine();
@@ -483,8 +504,8 @@ fn local_shadows(
         held.insert(entity);
         let pos = at.translation_vec3a();
         let reach = shadowed_reach(light, reach);
-        let fixture = if cfg.fixture_out() { scene.fixtures.get(entity).ok().map(|f| f.0) } else { None };
-        let view = ViewKey { reach: reach.to_bits(), near: light.shadow_map_near_z.to_bits(), layers: layers.cloned().unwrap_or_default(), fixture };
+        let out: &[Entity] = if cfg.fixture_out() { scene.left_out(entity) } else { &[] };
+        let view = ViewKey { reach: reach.to_bits(), near: light.shadow_map_near_z.to_bits(), layers: layers.cloned().unwrap_or_default() };
         let shift = state.origin.of(entity, &scene.parents);
         let h = state.lights.entry(entity).or_insert_with(|| Light::new(pos, view.clone(), reach));
         h.anchor += shift;
@@ -495,6 +516,10 @@ fn local_shadows(
         }
         h.rescan |= moved || h.view != view;
         h.view = view;
+        if h.out != out {
+            h.out = out.to_vec();
+            h.rescan = true;
+        }
         h.pos = pos;
         h.reach = reach;
         h.frusta = cube_frusta_fov(at, light.shadow_map_near_z, reach, fov_y);

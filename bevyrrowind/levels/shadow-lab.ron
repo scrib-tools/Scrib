@@ -31,6 +31,8 @@
         (name: "contact", eye: (0.7, 1.45, 60.3), target: (0.6, 0.45, 58.1)),
         // BG-79 re-check (SH-48): the table, the figure and the ground under the street light.
         (name: "contact-wide", eye: (1.3, 1.7, 61.6), target: (1.3, 0.4, 58.2)),
+        // BG-119 (SH-52): the attach corner's street light 4.5 m away, its lantern, the ground under it and the wall.
+        (name: "attach", eye: (25.8, 1.8, 26.5), target: (25.0, 1.5, 21.5)),
     ],
     spawns: [
         (name: "start", at: (100.0, 0.0, 2.0)),
@@ -149,6 +151,11 @@
         // caster over the static layer, crossing the lamp's cube face seams).
         (name: "lantern-mover", shape: Box(size: (0.3, 1.2, 0.3)), at: (-1.0, 0.0, 17.6), material: Red, collide: false),
 
+        // Attach corner (BG-119, scene level-shadow-lab-attach): a street light hanging over bare
+        // ground 1.5 m in front of a wall, nothing else near it; the lamp's own holder is the only
+        // caster close to its light.
+        (name: "attach-wall", shape: Box(size: (8.0, 3.5, 0.2)), at: (25.0, 0.0, 20.5), material: White),
+
         // Cage corner (F4, SH-38, scene level-shadow-lab-cage): a wall north of a bar lattice (13
         // vertical 3 cm bars 20 cm apart, 7 horizontal 30 cm apart) 0.9 m in front of it, lit from
         // 1.6 m behind the bars by a second street light; the camera stands 2 m from the bars.
@@ -199,5 +206,7 @@
         // The contact corner's: a candle on the table, a street light east of the figure.
         (id: "light_com_candle_01", at: (-0.12, 0.75, 57.95)),
         (id: "light_de_streetlight_01", at: (3.0, 2.7, 58.3)),
+        // The attach corner's (BG-119): the street light 1.5 m south of its wall.
+        (id: "light_de_streetlight_01", at: (25.0, 2.9, 22.0)),
     ],
 )

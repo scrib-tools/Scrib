@@ -362,7 +362,7 @@ mod tests {
     #[test]
     fn the_cage_corner_and_its_scene_switch_the_screen_tiers_live() {
         let level = level();
-        assert_eq!(level.placed.iter().filter(|p| p.id == "light_de_streetlight_01").count(), 3, "lantern, cage and contact lights");
+        assert_eq!(level.placed.iter().filter(|p| p.id == "light_de_streetlight_01").count(), 4, "lantern, cage, contact and attach lights");
         for name in ["cage-wall", "cage-bar-v-0", "cage-bar-v-12", "cage-bar-h-6"] {
             assert!(level.objects.iter().any(|o| o.name.as_deref() == Some(name)), "{name}");
         }
@@ -568,6 +568,32 @@ mod tests {
         ),").expect("entry end")];
         for needle in ["level: \"shadow-lab\"", "camera: \"contact-wide\"", "hour: 22.0", "\"--weather\", \"clear\"", "shadow.lamp.v2=true", "set: \"shadow.lamp.bias.texel\"", "\"SH-48\""] {
             assert!(entry.contains(needle), "level-shadow-lab-bg79 lacks {needle}");
+        }
+    }
+
+    /// SH-52 is reachable (BG-119): the attach corner's street light hangs alone 1.5 m in front of
+    /// its wall, the lantern keys keep the lantern corner's light (smaller z), the camera sees the
+    /// lamp and the wall, and the scene switches `light.attach.emitter` at 22:00 in clear weather
+    /// (the light's position in the real model: app test `shadow_lab_lamps_attach_points`).
+    #[test]
+    fn the_attach_corner_and_its_scene() {
+        let level = level();
+        let street = level.placed.iter().find(|p| p.id == "light_de_streetlight_01" && (p.at.x - 25.0).abs() < 0.5).expect("the attach street light").at;
+        let lantern = level.placed.iter().map(|p| p.at.z).fold(f32::INFINITY, f32::min);
+        assert!(street.z > lantern, "the lantern keys keep the lantern corner's light");
+        let wall = level.objects.iter().find(|o| o.name.as_deref() == Some("attach-wall")).expect("attach-wall");
+        assert!((street.z - wall.at.z - 1.5).abs() < 0.2 && wall.shape.height() > street.y, "1.5 m in front of a wall taller than the lamp");
+        let near = level.objects.iter().filter(|o| o.name.as_deref() != Some("ground") && (o.at - street).with_y(0.0).length() < 6.0).count();
+        assert_eq!(near, 1, "nothing but the wall within 6 m");
+        let camera = level.cameras.iter().find(|c| c.name == "attach").expect("camera attach");
+        assert!(camera.eye.z > street.z && camera.target.z < street.z && camera.target.z > wall.at.z, "the camera looks past the lamp at the wall");
+
+        let registry = include_str!("../../../../scenes.ron");
+        let start = registry.find("name: \"level-shadow-lab-attach\"").expect("scene level-shadow-lab-attach");
+        let entry = &registry[start..start + registry[start..].find("
+        ),").expect("entry end")];
+        for needle in ["level: \"shadow-lab\"", "camera: \"attach\"", "hour: 22.0", "\"--weather\", \"clear\"", "set: \"light.attach.emitter\"", "\"SH-52\""] {
+            assert!(entry.contains(needle), "level-shadow-lab-attach lacks {needle}");
         }
     }
 

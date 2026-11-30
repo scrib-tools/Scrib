@@ -150,5 +150,15 @@ mod tests {
         let (street, (lo, hi)) = attach("light_de_streetlight_01");
         assert_eq!(street, None, "the street light has no AttachLight: its light stays at the hook");
         assert!(lo[1] < -0.6 && hi[1] < 0.05, "the lantern hangs below its light: {lo:?}..{hi:?}");
+        // BG-119 (SH-52): its baked emitter puts the light inside the lantern's glowing glass, and
+        // only part of the lantern is its enclosure (the rest casts).
+        let model = mw_bake::model_path("l/light_de_streetlight_01.nif").expect("path");
+        let nif = mw_nif::load(&vfs.read(&sf_vfs::VfsPath::new(&model).unwrap()).unwrap()).expect("model parses");
+        let emitter = mw_bake::lamps::detect(&nif, None);
+        let (glo, ghi) = mw_bake::lamps::glow_bounds(&nif).expect("the lantern glows");
+        let at = emitter.light_at.expect("a light position");
+        assert!((0..3).all(|i| at[i] >= glo[i] - 1e-3 && at[i] <= ghi[i] + 1e-3), "the light inside the glass: {at:?} in {glo:?}..{ghi:?}");
+        let meshes = nif.nodes.iter().filter(|n| n.mesh.is_some_and(|m| !nif.meshes[m].collision)).count();
+        assert!(!emitter.enclosure.is_empty() && emitter.enclosure.len() < meshes, "a part of the lantern is its enclosure: {emitter:?}");
     }
 }

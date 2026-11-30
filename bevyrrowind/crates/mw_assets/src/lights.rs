@@ -310,15 +310,157 @@ pub fn spawn_light(
     id
 }
 
+/// `light.attach.emitter`: a placed lamp lights from its baked emitter (BG-119,
+/// `mw_bake::lamps`): a model with no `AttachLight` node from the middle of its glowing geometry,
+/// and only its enclosure (flame, glass, shade) stays out of its own shadow. Off: the model root
+/// (as `OpenMW`) and the whole lamp model out of its shadow (the arm before BG-119).
+pub const EMITTER_ATTACH: Def<bool> = def!(bool "light.attach.emitter" = true)
+    .help("Lamps without an AttachLight node light from their glowing geometry, and only that part stays out of their own shadow (off: the model root and the whole lamp model, as OpenMW)")
+    .source(Source::Owner("2026-11-30 BG-119: a lamp lights from where it visibly glows; its holder casts"))
+    .group(Group::Shadows)
+    .net(Net::Presentation);
+
+/// [`EMITTER_ATTACH`]'s live value.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EmitterAttach {
+    pub on: bool,
+}
+
+impl Default for EmitterAttach {
+    fn default() -> Self {
+        Self { on: EMITTER_ATTACH.default_value() }
+    }
+}
+
+/// The node the NIF loader adds where a lamp model's baked emitter puts its light (a model with no
+/// `AttachLight`, `mw_bake::lamps::LampEmitter::light_at`).
+#[derive(Component, Clone, Copy, Debug, Default, Reflect)]
+#[reflect(Component)]
+pub struct EmitterNode;
+
+/// On a lamp model's node: part of its enclosure (`mw_bake::lamps::LampEmitter::enclosure`), left
+/// out of its own light's shadow with its subtree.
+#[derive(Component, Clone, Copy, Debug, Default, Reflect)]
+#[reflect(Component)]
+pub struct EnclosurePart;
+
+/// On a placed light: its model's [`EnclosurePart`]s, mirrored to the framework's
+/// [`sf_sky_bevy::LampEnclosure`] while [`EmitterAttach`] is on.
+#[derive(Component, Clone, Debug, Default)]
+pub struct EnclosureParts(pub Vec<Entity>);
+
+type EmitterTable = std::collections::HashMap<String, mw_bake::lamps::LampEmitter>;
+
+/// Baked lamp emitters by model path (lowercase, `meshes/...`): seeded by the app from
+/// `mw.lamp.emitters` ([`seed_lamp_emitters`]), read by the NIF loader.
+static LAMP_EMITTERS: std::sync::LazyLock<std::sync::RwLock<EmitterTable>> = std::sync::LazyLock::new(Default::default);
+
+/// Seeds the NIF loader with the bake's lamp emitters ([`mw_bake::lamps::load_lamp_emitters`]);
+/// models loaded before keep their authored attach. Returns how many models were seeded.
+pub fn seed_lamp_emitters(emitters: &mw_bake::lamps::LampEmitters) -> usize {
+    let Ok(mut table) = LAMP_EMITTERS.write() else { return 0 };
+    table.extend(emitters.models.iter().map(|(k, v)| (k.clone(), v.clone())));
+    emitters.models.len()
+}
+
+/// The baked emitter of the model at `path` (an asset path; source prefix, case and separators
+/// ignored).
+pub(crate) fn lamp_emitter(path: &str) -> Option<mw_bake::lamps::LampEmitter> {
+    let key = path.rsplit("://").next().unwrap_or(path).replace('\\', "/").to_ascii_lowercase();
+    LAMP_EMITTERS.read().ok()?.get(&key).cloned()
+}
+
+/// Marks a lamp model's baked emitter in its spawned scene (`entities`: one per model node, in
+/// order): its [`EnclosurePart`]s, and an [`EmitterNode`] under `root` where its light goes.
+pub(crate) fn mark_emitter(world: &mut World, root: Entity, entities: &[Entity], emitter: &mw_bake::lamps::LampEmitter) {
+    for node in &emitter.enclosure {
+        if let Some(entity) = usize::try_from(*node).ok().and_then(|i| entities.get(i)) {
+            world.entity_mut(*entity).insert(EnclosurePart);
+        }
+    }
+    if let Some(at) = emitter.light_at {
+        world.spawn((Transform::from_translation(Vec3::from_array(at)), Visibility::Inherited, Name::new("EmitterNode"), EmitterNode, ChildOf(root)));
+    }
+}
+
+/// Registers [`EMITTER_ATTACH`] and the systems that follow it live.
+pub(crate) fn add_emitter_attach(app: &mut App) {
+    app.init_resource::<EmitterAttach>();
+    let _ = app.add_tunable(&EMITTER_ATTACH).bind_resource(|e: &mut EmitterAttach, on| e.on = on);
+    app.add_systems(Update, (attach_lights, collect_enclosures, switch_emitters).chain());
+}
+
+/// Moves a placed light to its model's `AttachLight` node, or (switch on) its [`EmitterNode`],
+/// as the model spawns.
 pub(crate) fn attach_lights(
     mut commands: Commands,
-    added: Query<Entity, Added<AttachLight>>,
+    switch: Res<EmitterAttach>,
+    authored: Query<Entity, Added<AttachLight>>,
+    emitters: Query<Entity, Added<EmitterNode>>,
     parents: Query<&ChildOf>,
     carriers: Query<&CarriedLight>,
 ) {
-    for node in &added {
+    let derived = emitters.iter().filter(|_| switch.on);
+    for node in authored.iter().chain(derived) {
         if let Some(light) = parents.iter_ancestors(node).find_map(|a| carriers.get(a).ok()) {
             commands.entity(light.0).try_insert((ChildOf(node), Transform::IDENTITY));
+        }
+    }
+}
+
+/// Files each new [`EnclosurePart`] on its placed light ([`EnclosureParts`], and the framework's
+/// [`sf_sky_bevy::LampEnclosure`] while the switch is on).
+pub(crate) fn collect_enclosures(
+    mut commands: Commands,
+    switch: Res<EmitterAttach>,
+    added: Query<Entity, Added<EnclosurePart>>,
+    parents: Query<&ChildOf>,
+    carriers: Query<&CarriedLight>,
+    have: Query<&EnclosureParts>,
+    mut found: Local<std::collections::HashMap<Entity, Vec<Entity>>>,
+) {
+    for part in &added {
+        if let Some(light) = parents.iter_ancestors(part).find_map(|a| carriers.get(a).ok()) {
+            found.entry(light.0).or_default().push(part);
+        }
+    }
+    for (light, parts) in found.drain() {
+        let mut all = have.get(light).map(|h| h.0.clone()).unwrap_or_default();
+        all.extend(parts);
+        let mut e = commands.entity(light);
+        if switch.on {
+            e.try_insert(sf_sky_bevy::LampEnclosure(all.clone()));
+        }
+        e.try_insert(EnclosureParts(all));
+    }
+}
+
+/// The switch flipped: every placed light moves to its [`EmitterNode`] (on) or back to its
+/// authored `AttachLight` node or model root (off), and its enclosure follows.
+pub(crate) fn switch_emitters(
+    mut commands: Commands,
+    switch: Res<EmitterAttach>,
+    carriers: Query<(Entity, &CarriedLight)>,
+    children: Query<&Children>,
+    emitters: Query<(), With<EmitterNode>>,
+    authored: Query<(), With<AttachLight>>,
+    parts: Query<&EnclosureParts>,
+) {
+    if !switch.is_changed() || switch.is_added() {
+        return;
+    }
+    for (root, light) in &carriers {
+        let emitter = if switch.on { children.iter_descendants(root).find(|n| emitters.contains(*n)) } else { None };
+        let home = emitter.or_else(|| children.iter_descendants(root).find(|n| authored.contains(*n))).unwrap_or(root);
+        let mut e = commands.entity(light.0);
+        e.try_insert((ChildOf(home), Transform::IDENTITY));
+        match parts.get(light.0) {
+            Ok(p) if switch.on => {
+                e.try_insert(sf_sky_bevy::LampEnclosure(p.0.clone()));
+            }
+            _ => {
+                e.try_remove::<sf_sky_bevy::LampEnclosure>();
+            }
         }
     }
 }
@@ -550,5 +692,34 @@ mod tests {
         world.entity_mut(torch).insert(CarriedLight(light));
         schedule.run(&mut world);
         assert!(world.get::<GiSkipEmissive>(torch_flame).is_some());
+    }
+
+    /// BG-119: a lamp model spawned with its baked emitter (an [`EmitterNode`] below the hook, its
+    /// glass an [`EnclosurePart`]): the light goes to the emitter and only the glass is its
+    /// enclosure; `light.attach.emitter` off moves it back to the root and drops the enclosure
+    /// (the whole fixture out again), on brings both back, live.
+    #[test]
+    fn a_lamp_lights_from_its_emitter_and_the_switch_moves_it_live() {
+        let mut app = App::new();
+        app.add_plugins(sf_tunables_bevy::TunablesPlugin);
+        add_emitter_attach(&mut app);
+        let light = app.world_mut().spawn(PointLight::default()).id();
+        let root = app.world_mut().spawn(CarriedLight(light)).id();
+        app.world_mut().entity_mut(light).insert((ChildOf(root), sf_sky_bevy::LampFixture(root)));
+        app.update();
+        // The model spawns: a hook arm, the glass (enclosure) and the emitter node at the glass.
+        let model = app.world_mut().spawn(ChildOf(root)).id();
+        let _arm = app.world_mut().spawn(ChildOf(model)).id();
+        let glass = app.world_mut().spawn((ChildOf(model), EnclosurePart)).id();
+        let emitter = app.world_mut().spawn((ChildOf(model), EmitterNode, Transform::from_xyz(0.0, -0.36, 0.0))).id();
+        app.update();
+        let parent = |app: &App| app.world().get::<ChildOf>(light).map(ChildOf::parent);
+        let enclosure = |app: &App| app.world().get::<sf_sky_bevy::LampEnclosure>(light).map(|e| e.0.clone());
+        assert_eq!(parent(&app), Some(emitter), "the light at the emitter");
+        assert_eq!(enclosure(&app), Some(vec![glass]), "only the glass is left out");
+        set(&mut app, "light.attach.emitter", "false");
+        assert_eq!((parent(&app), enclosure(&app)), (Some(root), None), "off: the root, the whole fixture out");
+        set(&mut app, "light.attach.emitter", "true");
+        assert_eq!((parent(&app), enclosure(&app)), (Some(emitter), Some(vec![glass])), "on again");
     }
 }

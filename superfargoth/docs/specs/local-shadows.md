@@ -158,6 +158,33 @@ holder hysteresis, contrast and day gates) and fades them. The atlas follows its
 
 The render side (`point_shadow_atlas.rs`) is kept as is, plus dynamic-draw confirmation (§3.3).
 
+### 3.7 Lamp emitters and enclosures (BG-119, 2026-11-30)
+
+**What.** A lamp shines from where it visibly glows, and only the glowing part (flame, glass, shade, and what sits
+inside it) stays out of its own shadow; the holder, bracket and chain cast it (owner 2026-11-30, DECISIONS; SH-48).
+**Framework input (generic):** `sf_sky_bevy::LampEnclosure(Vec<Entity>)` on a light with a `LampFixture`: under the
+fixture-out arm (`shadow.lamp.bias.texel` / `fixture_out`) only those subtrees are left out of its shadow, else the
+whole fixture (as before). A change of the list rescans the light. The framework does not know how the parts were found.
+**Game (Morrowind):** found once at the bake, never per frame or at load. `mw_bake::lamps` (`mw.lamp.emitters`, one
+product over every `LIGH` model) writes per model the light position (model space) when it has no `AttachLight` node,
+and its enclosure node indices. Detection: the visible meshes that glow as the asset layer draws them
+(`mw_nif::glows`: emissive color or glow map, unlit emissive vertex colors) and the emitters of its particle flames
+(Morrowind's candles, sconces, chandeliers and fires glow only through particles), the light at the middle of their bounds;
+the enclosure is those meshes plus any mesh wholly inside their bounds (a frame flush with its glass). Overrides are data:
+`mw_bake/data/lamp_emitters.ron` (shipped) under a mod's VFS `scrib/lamp_emitters.ron` (node name and/or offset). At
+run time the exterior seeds the table (`mw_assets::lights::seed_lamp_emitters`); the NIF loader adds an `EmitterNode` at
+the light position and marks `EnclosurePart`s; `light.attach.emitter` (on; off = the model root and the whole model,
+the A/B arm) moves the light and sets `LampEnclosure` live. Census 2026-11-30 (`mw_bake` `lamp_emitters_real_install`):
+138 lamp models, 96 authored, 41 detected, 1 with nothing glowing (an unlit paper lantern, root kept).
+**Industry (read 2026-11-30):** engines attach the light to an authored node and fall back to the root (`OpenMW`
+`components/sceneutil/lightutil.cpp` `addLight`: "AttachLight", else the node itself); no engine source found places a
+light from emissive geometry, so the detection is ours (owner decision, with a data override as the escape hatch).
+Keeping a fixture out of its own light: per-mesh cast-shadow off (Unity `Renderer.shadowCastingMode`, Godot
+`GeometryInstance3D.cast_shadow`, Bevy `NotShadowCaster`) is per mesh for every light; a per-light exclusion is Godot's
+`Light3D.shadow_caster_mask`; UE's point light "Ray End Bias" exists "to fix self-occlusion artifacts between the light
+and nearby geometry, such as a lamp's enclosure mesh" (Epic, point-lights doc). `LampEnclosure` is the per-light
+exclusion, limited to the enclosure, so the bracket still shadows this light and the glass still shadows other lights.
+
 ## 4. Deleted (L4)
 
 The stock cube path's shadow patches in the vendored `light.rs` (per-face hashing, 1-light LRU, moved vote,

@@ -90,6 +90,7 @@ pub use cascade_hold::{bind_tunables as bind_cascade_hold_tunables, CascadeHoldS
 pub use cascades::{cascade_texel_sizes, CascadeSplits};
 pub use path::{GiActive, GiEnabled, GiSkipEmissive, NoRayTracing, RayTracingMesh, RayTracingSupport, RenderPathCamera};
 pub use lamp_cache::{CarriedLight, LampCaptureWarmup, LampCapturesPending, LampFixture, SpawnShadowBias};
+pub use local_shadows::LampEnclosure;
 pub use proxy::{LightProxy, NoLightProxy, PointLightProxy};
 pub use shadow_budget::{
     importance as shadow_importance, pick_shadowed, BudgetedShadow, PointShadowBudget, PointShadowBudgetStats, PointShadowPlugin,

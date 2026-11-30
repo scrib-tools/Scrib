@@ -223,8 +223,13 @@ Local shadows v2 (`shadow.lamp.v2`, on by default since 2026-11-30 after SH-46/4
   cleanup slices proposed in the ledger (2026-11-22).
 - The lamp pick uses the camera position: a third-person orbit can still hand a slot over when more lamps than slots
   are near; with all slots held, a far lamp ahead may have no shadow (SH-25).
-- A lamp model with no `AttachLight` lights from its root (BG-119): a hanging street lantern or chain lamp lights from
-  its hook; with the texel arm (default) its whole model, holder included, is left out of its shadow (SH-48).
+- Lamp emitters (BG-119, built 2026-11-30, SH-52 awaiting owner): the bake (`mw_bake::lamps`, `mw.lamp.emitters`) puts
+  a lamp model without `AttachLight` at the middle of its glowing meshes and particle-flame emitters (41 of 42 such
+  models; `light_paper_lantern_off` keeps its root) and names every lamp's enclosure (those parts and what lies inside
+  them). `mw_assets` seeds it at start (`assets: N lamp emitters from the bake`), the NIF loader adds an `EmitterNode`
+  and `EnclosurePart`s, and `sf_sky_bevy::LampEnclosure` leaves only the enclosure out of the light's own shadow under the
+  fixture-out arm (`local_shadows.rs` `Scene::left_out`), so holders, frames and brackets cast. `light.attach.emitter`
+  off = the model root and the whole model out (as before). Without a bake, lamps keep the root (warn at start).
 - Objects past the last cascade get no object shadows; terrain does (ledger 2026-10-19).
 - A moving lamp is drawn whole by Bevy until it stops; torch-bearers cost about six faces per frame.
 - Low has no lamp maps; Medium and High hold 48 (the atlas cap; 16 vs 48 measured no ms difference, ledger 2026-11-22),

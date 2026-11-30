@@ -19,6 +19,7 @@ mod generated_arms;
 mod generated_pose;
 mod generated_real_install;
 mod interact_real_install;
+mod lamp_emitters_real_install;
 mod lafan1_retarget_real_install;
 mod leg_snap;
 mod loop_cut;
