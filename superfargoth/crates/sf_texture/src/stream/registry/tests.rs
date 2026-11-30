@@ -586,3 +586,68 @@ fn the_pass_is_independent_of_map_order() {
         assert_eq!(run(), first);
     }
 }
+
+/// BC1 bytes of level `l` of a 2048×2048 chain (12 levels).
+fn bc1_2k_level(l: u32) -> u64 {
+    let side = (2048u64 >> l).max(1);
+    side.div_ceil(4).pow(2) * 8
+}
+
+/// `ByroRedux` §12.6's synthetic pass: 3 000 streamed 2048² BC1 textures with their floor at
+/// level 3 (256 px), resident from levels 0..=3, two thirds of them wanted at levels 0..=3 and
+/// last wanted over the past 1 000 frames, the budget equal to what is resident (`over_permille`
+/// 0: tight, nothing over) or that much under it. Built fresh for each timed pass, since a pass
+/// queues changes.
+fn synthetic_pass(over_permille: u64) -> (StreamRegistry, HashMap<TextureHandle, WantedMip>) {
+    const COUNT: u32 = 3_000;
+    const FRAME: u64 = 1_000;
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next = move |modulo: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % modulo
+    };
+    let mut reg = registry();
+    let mut resident = 0;
+    let mut wanted = HashMap::new();
+    for _ in 0..COUNT {
+        let first = u32::try_from(next(4)).unwrap();
+        let mut r = Residency::at_floor(12, 3, (3..12).map(bc1_2k_level).sum());
+        r.first_resident = first;
+        let handle = reg.insert(StreamSource::new(2048, 2048, (0..12).map(bc1_2k_level).collect()), r);
+        resident += reg.source(handle).unwrap().bytes_from(first);
+        reg.source_mut(handle).unwrap().last_wanted_frame = FRAME - next(FRAME);
+        if next(3) != 0 {
+            let level = u32::try_from(next(4)).unwrap();
+            #[allow(clippy::cast_precision_loss)]
+            let distance = 1.0 + next(20_000) as f32 / 100.0;
+            wanted.insert(handle, WantedMip { level, case: WantedCase::Drawn, distance });
+        }
+    }
+    reg.set_texture_budget(Some(budget_of(resident - resident * over_permille / 1_000)));
+    reg.set_frame(FRAME);
+    (reg, wanted)
+}
+
+/// `ByroRedux` §12.6 timed `apply_wanted` on 3 000 streamed textures, median of 301 passes:
+/// 0.18 ms with the budget tight and nothing over, 0.26 ms with a quarter over budget.
+#[test]
+#[ignore = "measurement: apply_wanted ms over 3 000 streamed textures, median of 301 (run with --release)"]
+fn apply_wanted_cost_3000_textures() {
+    for (label, over_permille) in [("tight, nothing over", 0), ("a quarter over budget", 200)] {
+        let mut ms = Vec::with_capacity(301);
+        let mut stats = WantedStats::default();
+        for _ in 0..301 {
+            let (mut reg, wanted) = synthetic_pass(over_permille);
+            let start = std::time::Instant::now();
+            stats = std::hint::black_box(reg.apply_wanted(&wanted));
+            ms.push(start.elapsed().as_secs_f64() * 1_000.0);
+        }
+        ms.sort_by(f64::total_cmp);
+        println!(
+            "apply_wanted 3000 textures, {label}: median {:.3} ms, p90 {:.3} ms (deficits {}, requests {}, evictions {}, declines {})",
+            ms[150], ms[270], stats.deficits, stats.requests, stats.evictions, stats.declines
+        );
+    }
+}
