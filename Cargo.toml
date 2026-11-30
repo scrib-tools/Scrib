@@ -75,6 +75,18 @@ bevy_flair = { version = "0.9", default-features = false }
 # Grass blades (sf_groundcover_bevy only, groundcover.md "Blades: integration facts (GC-3R)"). Exact pin: struct
 # literals break between 0.20.x releases (its CHANGELOG). Features avian, rapier, debug stay off.
 bevy_grass = { version = "=0.20.6", default-features = false }
+# declared for a later adoption, not used yet (owner 2026-11-30); first use: bevyrrowind/docs/specs/nif-runtime.md
+# "Why our own particles" (GPU particles). Would need feature `3d` (its default adds `2d` and `gpu_tests`).
+bevy_hanabi = { version = "=0.20.0", default-features = false }
+# declared for a later adoption, not used yet (owner 2026-11-30); first use: superfargoth/docs/specs/audio.md "Backend"
+# (Firewheel mixer). Would need `cpal` (output) + `wav` + `mp3` (mw_audio resolves .mp3/.wav) + `reflect`.
+bevy_seedling = { version = "=0.9.0", default-features = false }
+# declared for a later adoption, not used yet (owner 2026-11-30); first use: superfargoth/docs/specs/ui.md
+# (world-anchored UI, e.g. enemy health bars). No features.
+bevy_ui_anchor = { version = "=0.13.0", default-features = false }
+# declared for a later adoption, not used yet (owner 2026-11-30); first use: superfargoth/docs/specs/ui.md localization
+# (beside the direct `fluent-bundle` below). No features.
+bevy_fluent = { version = "=0.16.0", default-features = false }
 # Full engine. Framework: examples and tools only (dev-dependency), never a direct library dependency; bevy_grass
 # pulls it into sf_groundcover_bevy as a normal (transitive) dependency.
 # Game: no features here; each crate asks for exactly what it uses, the app picks the full set.

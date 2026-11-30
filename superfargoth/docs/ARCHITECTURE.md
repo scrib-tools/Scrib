@@ -155,8 +155,8 @@ milestone). We are on Bevy 0.20.1 (UP-1). For 0.19, the main crates ported withi
 | `bevy_3d_tiles` | far-field evaluation (M2) | yes | 0.6.0 / 0.20 (loop setup's crates.io check 2026-11-30; adoption re-check parked by the owner 2026-11-30) |
 | `avian3d` | physics fallback (M4; rapier3d chosen, §10 2026-10-12) | yes | 0.8.0 / 0.20 |
 | `bevy_tnua` | not adopted (own kinematic mover, §10 2026-10-12) | yes | 0.33.2 / 0.20 |
-| `bevy_hanabi` | GPU VFX: splashes, magic (M5–M6); rain/snow/ash don't need it (weather/precipitation-surface.md) | yes | 0.20.0 / 0.20 (MIT OR Apache-2.0, MSRV 1.97.1); declared in the root manifest, not wired (UP-6, owner 2026-11-30) |
-| `bevy_seedling` | audio backend candidate (Firewheel; audio.md) | yes | 0.9.0 / 0.20 (MIT OR Apache-2.0); declared, not wired (UP-6) |
+| `bevy_hanabi` | GPU VFX: splashes, magic (M5–M6); rain/snow/ash don't need it (weather/precipitation-surface.md) | yes | 0.20.0 / 0.20 (MIT OR Apache-2.0, MSRV 1.97.1); declared in the root manifest, not wired (UP-6, owner 2026-11-30); compiles on our 0.20.1 (`3d`); Bevy `bevy_render`, `bevy_core_pipeline`, `bevy_asset`, `bevy_log`, `x11`: subset of the app's, no second Bevy |
+| `bevy_seedling` | audio backend candidate (Firewheel; audio.md) | yes | 0.9.0 / 0.20 (MIT OR Apache-2.0); declared, not wired (UP-6); compiles (`cpal`, `wav`, `mp3`, `reflect`); Bevy sub-crates only, no second Bevy; pulls 3 MPL-2.0 crates (deny exceptions at adoption) and duplicates cpal/symphonia unless it replaces `bevy_audio` (audio.md) |
 | `bevy_mod_outline` | console selection outline (console.md) | yes | 0.14.0 / ^0.20.1 (MIT OR Apache-2.0); the console swap is parked (owner 2026-11-30) |
 | `bevy-aqua` | water reference (M6) | no | 0.1.3 / 0.19 |
 | `bevy_fast_clouds`, `bevy_weather` | clouds/weather **references only** (M6, weather.md) | no | 0.19.0 / 0.19, 0.2.0 / 0.19.1 |
@@ -166,8 +166,8 @@ milestone). We are on Bevy 0.20.1 (UP-1). For 0.19, the main crates ported withi
 | `bevy_landmass` | navmesh candidate (M10; `navmesh-rs` adopted, nav.md) | ? | 0.12.1 / 0.19 as of 2026-10-18; not re-checked (owner 2026-11-30 parked the re-check) |
 | `bevy_enhanced_input` | input candidate (UI actions, M5) | yes | 0.27.2 / 0.20 (in use); `leafwing-input-manager` 0.22.0 / 0.20 |
 | `bevy_flair` | UI styling, modder CSS (M5) | yes | 0.9.0 / 0.20: no git pin or fork needed; the mod contract is still our documented CSS subset (ui.md R2b) |
-| `bevy_ui_anchor` | world-anchored UI candidate (M5) | yes | 0.13.0 / 0.20; declared, not wired (UP-6) |
-| `bevy_fluent` | localization candidate (M5; or `fluent-bundle` directly) | yes | 0.16.0 / 0.20; declared, not wired (UP-6) |
+| `bevy_ui_anchor` | world-anchored UI candidate (M5) | yes | 0.13.0 / 0.20 (MIT); declared, not wired (UP-6); compiles; Bevy `bevy_ui`, `bevy_window`, `bevy_log`, no second Bevy |
+| `bevy_fluent` | localization candidate (M5; or `fluent-bundle` directly) | yes | 0.16.0 / 0.20 (MIT OR Apache-2.0); declared, not wired (UP-6); compiles; Bevy `bevy_asset`, `bevy_log`, no second Bevy; carries `fluent-bundle` 0.15 (ours is 0.16) and deprecated `serde_yaml` (unmaintained `unsafe-libyaml` advisory) (ui.md) |
 | `bevy-inspector-egui` | dev inspector (complements BRP, CLAUDE.md "Live inspection") | yes | 0.38.0 / 0.20 |
 | `bevy_egui` | dev UI | yes | 0.43.1 / 0.20 |
 | `bevy_kira_audio` | audio candidate | yes | 0.27.1 / 0.20 |

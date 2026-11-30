@@ -93,7 +93,8 @@ Binds the mod contract ([full text](archive/ui-history.md#r2b-bevy_flair-licence
 2. **Feathers: dev tools only** (its docs say so).
 3. **Crates**: `bevy_flair` for styling (decision 3; MPL caveat, R2b), inside `sf_ui_css`.
    `fluent-bundle` for strings. `bevy_enhanced_input` 0.27 for actions (chosen 2026-10-18,
-   Open questions 4). Evaluate `bevy_ui_anchor` in the slice.
+   Open questions 4). Evaluate `bevy_ui_anchor` in the slice (0.13.0, MIT, declared in the root manifest and
+   compile-checked on our Bevy 0.20.1 2026-11-30, UP-6; not wired; Bevy `bevy_ui` + `bevy_window` + `bevy_log`).
    `bevy_egui` + inspector for dev UI only.
 4. **Own** (no crate does these on 0.20): screen registry and layers, input router, extension
    slots, view-models and list models, virtualized list, glyph prompts, stylesheet composer,
@@ -237,6 +238,9 @@ overrides are saved; the rebinding sample offers swap on duplicates).
   Reuse: the BEM/utility-class idiom; OpenMW assigns one frame skin per widget role. Gap: frames draw at image
   pixels (1 px = 1 logical px), so an HD pack's thicker pieces draw thicker (pixel density, follow-up).
 - Fluent strings; parley bidi + `complex_script_segmentation`; RTL mirroring later.
+  `bevy_fluent` 0.16.0 (MIT/Apache) is declared in the root manifest, not wired (UP-6, 2026-11-30): it compiles on our
+  Bevy 0.20.1 but carries `fluent-bundle` 0.15 (a second copy beside our direct 0.16) and the deprecated `serde_yaml`
+  (advisory: `unsafe-libyaml` unmaintained), so adopting it needs both resolved; the direct `fluent-bundle` path stands.
 - AccessKit roles from headless widgets; high-contrast and colorblind token sets;
   reduce-motion turns off transitions and animations (root class); screen-reader pass with
   Narrator.
