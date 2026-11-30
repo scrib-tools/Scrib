@@ -282,6 +282,7 @@ PUI-SV3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Trade scree
 PUI-SV4 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Training list over the dialogue: top 3 skills, prices, refusals, buy +1 and 2 h pass, Back (A3)
 DJ-15 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Quick replies under a greeting: 2-3 timed replies, a pick answers, "I'd like a word." opens the window, ignore fades (scene level-talk-lab, DQ-39d)
 DJ-11 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Checks and gated options: Arrille's Mercantile gate shows have/need, the Speechcraft check its odds, a failure stays locked until the skill rises, the skill interjection (scene level-talk-lab, DQ-42b)
+DJ-16 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Two NPCs talk to each other: turns with gaps, read close by and not from afar, walking up catches the end, a rumour teaches a topic (scene level-talk-lab, DQ-45c)
 SV-1 | confirmed with follow-up | [player-ui](visual-checks/player-ui.md) | Quicksave / quickload; load sometimes spawns below the floor
 PP-1 | confirmed, follow-up | [rendering](visual-checks/rendering.md) | F3 perf panel (CW-17, release build): numbers refresh, bound-by matches the feel, flipping a CW switch moves them (2026-11-16)
 PP-2 | confirmed, follow-up | [rendering](visual-checks/rendering.md) | Graphics presets live: Shift+F4 cycles extremely_low..ultra in Balmora night and day, F3 follows, custom after a hand change (T5b, 2026-11-16)

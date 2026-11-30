@@ -41,6 +41,8 @@ mw_walkers_bevy.workspace = true
 # Overlay `stats` blobs (`stats`).
 postcard.workspace = true
 serde.workspace = true
+# `ExchangeHost::players_near` returns a `SmallVec` (`dialogue::exchanges`, DQ-45c); already in the graph.
+smallvec.workspace = true
 # The dialogue partner's tier pin (`dialogue::pin`, MA20b); already in the graph through
 # `mw_walkers_bevy`.
 sf_ai.workspace = true
@@ -49,6 +51,9 @@ sf_ai_bevy.workspace = true
 sf_audio_bevy.workspace = true
 # The content's calendar the `MWScript` date globals follow (`services::sync_clock`).
 sf_calendar = { workspace = true, features = ["bevy"] }
+# The exchanges' hearing ray on the physics probe (`dialogue::exchanges`, DQ-45c: `GroundProbe`,
+# `ProbeQuery`); Bevy-free, already in the graph through `sf_physics_bevy`.
+sf_controller.workspace = true
 # `Readiness`: whether the player's weapon is drawn for a bash (`bash`, IN37c3); already in the graph.
 sf_character.workspace = true
 sf_character_bevy = { workspace = true, features = ["world"] }

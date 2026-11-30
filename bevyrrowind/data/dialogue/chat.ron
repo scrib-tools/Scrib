@@ -1,0 +1,70 @@
+// Exchanges between two NPCs, the showcase chains (dialogue-exchanges.md, DQ-45c). Rules are
+// `sf.dialogue.rule` records (sf_rpg RuleDef) under `chat.*` concepts: no player input, no effect
+// but `Learn`. Each line's `then` hands the next step to the partner (`who: Listener`). The talk
+// lab's cue key alternates the two chains between Fargoth and Hrisskar (`LAB_CHATS`). Lines are
+// our own writing, text only (no voice: paced at `exchanges.read_cps`). `labels`: every pack
+// line's text by response id, until string tables (DQ-37a).
+(
+    rules: [
+        // Small talk about the weather.
+        (
+            id: "chat.lab.weather.1",
+            concept: Named("chat.lab.weather"),
+            line: Some((topic: "chat", response: "chat.lab.weather.1")),
+            then: Some((concept: "chat.lab.weather.2", who: Listener)),
+        ),
+        (
+            id: "chat.lab.weather.2",
+            concept: Named("chat.lab.weather.2"),
+            line: Some((topic: "chat", response: "chat.lab.weather.2")),
+            then: Some((concept: "chat.lab.weather.3", who: Listener)),
+        ),
+        (
+            id: "chat.lab.weather.3",
+            concept: Named("chat.lab.weather.3"),
+            line: Some((topic: "chat", response: "chat.lab.weather.3")),
+            then: Some((concept: "chat.lab.weather.4", who: Listener)),
+        ),
+        (
+            id: "chat.lab.weather.4",
+            concept: Named("chat.lab.weather.4"),
+            line: Some((topic: "chat", response: "chat.lab.weather.4")),
+        ),
+
+        // A rumour: whoever hears the second line learns the topic "Dwemer".
+        (
+            id: "chat.lab.rumour.1",
+            concept: Named("chat.lab.rumour"),
+            line: Some((topic: "chat", response: "chat.lab.rumour.1")),
+            then: Some((concept: "chat.lab.rumour.2", who: Listener)),
+        ),
+        (
+            id: "chat.lab.rumour.2",
+            concept: Named("chat.lab.rumour.2"),
+            line: Some((topic: "chat", response: "chat.lab.rumour.2")),
+            then: Some((concept: "chat.lab.rumour.3", who: Listener)),
+            effects: [Learn("dwemer")],
+        ),
+        (
+            id: "chat.lab.rumour.3",
+            concept: Named("chat.lab.rumour.3"),
+            line: Some((topic: "chat", response: "chat.lab.rumour.3")),
+            then: Some((concept: "chat.lab.rumour.4", who: Listener)),
+        ),
+        (
+            id: "chat.lab.rumour.4",
+            concept: Named("chat.lab.rumour.4"),
+            line: Some((topic: "chat", response: "chat.lab.rumour.4")),
+        ),
+    ],
+    labels: {
+        "chat.lab.weather.1": "Clear skies again. The silt strider pilots will be in a good mood.",
+        "chat.lab.weather.2": "Good mood or not, they charge the same.",
+        "chat.lab.weather.3": "You could always walk to Balmora.",
+        "chat.lab.weather.4": "And meet every cliff racer on the way? I'll pay.",
+        "chat.lab.rumour.1": "Someone saw lights in the old ruins north of here last night.",
+        "chat.lab.rumour.2": "Dwemer ruins. Folk who go poking around in those don't come back.",
+        "chat.lab.rumour.3": "Then who keeps the lights burning?",
+        "chat.lab.rumour.4": "Not my business, and not yours either.",
+    },
+)

@@ -67,6 +67,7 @@ use crate::stats::MwStats;
 
 pub mod barks;
 pub mod checks;
+pub mod exchanges;
 mod global_scripts;
 mod local_scripts;
 pub mod look;
@@ -558,12 +559,14 @@ impl Rpg {
     }
 
     /// [`Self::new`] for a host ticking at `tick_hz`: the pack's quick-reply rules
-    /// (`data/dialogue/replies.ron`, DQ-39c) and showcase checks (`data/dialogue/checks.ron`,
-    /// DQ-42b) compile beside the INFOs with their seconds in ticks.
+    /// (`data/dialogue/replies.ron`, DQ-39c), showcase checks (`data/dialogue/checks.ron`,
+    /// DQ-42b) and exchanges (`data/dialogue/chat.ron`, DQ-45c) compile beside the INFOs with
+    /// their seconds in ticks.
     pub fn new_at(records: Arc<RecordDb>, tick_hz: f32) -> Result<Self, String> {
         let replies = PackReplies::builtin().map_err(|e| e.to_string())?;
         let mut pack = replies.to_pack();
         pack.extend(DialoguePack::builtin_checks().map_err(|e| e.to_string())?);
+        pack.extend(DialoguePack::builtin_chat().map_err(|e| e.to_string())?);
         let dialogue = MwDialogue::from_records_with(&records, &pack, tick_hz).map_err(|e| e.to_string())?;
         let stat_names = mw_rpg::checks::stat_names(&records);
         let global_types = records
@@ -1167,6 +1170,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
     }
     script_audio::add(app);
     barks::add(app);
+    exchanges::add(app);
     replies::add(app);
     checks::add(app);
     look::add(app);

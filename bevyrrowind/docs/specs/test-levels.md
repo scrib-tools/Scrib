@@ -329,5 +329,8 @@ pick; one overlay line says what to do (`mw_exterior_bevy/src/level/talk_lab.rs`
 options (DJ-11, DQ-42b): Arrille offers the showcase set (`data/dialogue/checks.ron`) under his greeting and "latest
 rumors"; lab keys `=` (Speechcraft and Mercantile +5) and `-` (forget the checks: the dialogue memory is cleared), each
 confirmed by a green line under the overlay for 3 s (`LabCommand`, `mw_rpg_bevy::dialogue::checks`); reachability
-`the_talk_lab_trader_offers_checks_and_gated_options`. Later dialogue checks (exchanges, overhearing) add their NPCs
-and keys here.
+`the_talk_lab_trader_offers_checks_and_gated_options`. Overheard exchange (DJ-16, DQ-45c): `fargoth` and
+`hrisskar flat-foot` stand 3 m apart on a white pad behind the trader (z = -10, 16 m off the lane, out of earshot);
+lab key `0` (`LabCommand::Chat`) starts their next chat from `data/dialogue/chat.ron` (weather, then a rumour that
+teaches "Dwemer"), confirmed by the green line; reachability `the_lab_pair_chats_and_only_a_near_player_reads_it` +
+`the_talk_lab_stands_the_pair_side_by_side`. Later dialogue checks add their NPCs and keys here.

@@ -90,6 +90,8 @@ pub enum LabCommand {
     RaiseSkills,
     /// Forget every check try (and every other dialogue memory): failed options reopen.
     ResetChecks,
+    /// The lab's chatting pair starts its next exchange (DJ-16, `exchanges::lab_chat`).
+    Chat,
 }
 
 /// What the host system needs beside the conversation.
@@ -354,6 +356,8 @@ fn run_lab_commands(
                     info!("talk lab: dialogue memory cleared (checks can be tried again)");
                 }
             }
+            // The exchanges host's own system starts it.
+            LabCommand::Chat => {}
         }
     }
 }

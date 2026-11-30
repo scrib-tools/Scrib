@@ -1,15 +1,16 @@
-// Synthetic test level (docs/specs/test-levels.md, "Talk lab"; DQ-39d): three NPCs from real
+// Synthetic test level (docs/specs/test-levels.md, "Talk lab"; DQ-39d): five NPCs from real
 // Morrowind records, standing still on their spawns (level actors drop the wander scaffold), so
 // their greetings, voices, classes and dispositions are the game's: an Imperial guard
 // (`imperial guard`, class Guard: the `guard` reply set), a trader (`arrille`) and a scout
 // (`elone`) (the `common` set, at disposition 30+). Noon, clear. They stand 20 m apart, more than
 // `dialogue.replies.leave_m` (15 m), so walking on to the next one is walking away from the last.
 // Quick replies (DJ-15): walk up to one, he greets you, 1-4 (D-pad) picks a reply, walking on or
-// waiting ignores it. Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z; `at` =
-// footprint center at the bottom. Open with `bevyrrowind scene level-talk-lab`.
+// waiting ignores it. Overheard exchange (DJ-16, DQ-45c): Fargoth and Hrisskar stand 3 m apart
+// behind the trader, 16 m off the lane; `0` starts their next chat, heard within 15 m. Meters,
+// y up, x east, z south; spawn yaw in degrees, 0 faces -z; `at` = footprint center at the bottom. Open with `bevyrrowind scene level-talk-lab`.
 (
     name: "talk-lab",
-    description: "talk lab: an Imperial guard, a trader and a scout 20 m apart facing the player's lane, noon, clear (quick replies)",
+    description: "talk lab: an Imperial guard, a trader and a scout 20 m apart facing the player's lane, a chatting pair behind the trader, noon, clear (quick replies, checks, overheard exchange)",
     hour: Some(12.0),
     weather: Some("clear"),
     cameras: [
@@ -22,6 +23,9 @@
         (name: "guard", at: (-20.0, 0.0, 0.0), yaw: 180.0),
         (name: "trader", at: (0.0, 0.0, 0.0), yaw: 180.0),
         (name: "scout", at: (20.0, 0.0, 0.0), yaw: 180.0),
+        // The chatting pair, side by side (inside `exchanges.apart_m`, 6 m).
+        (name: "chat-a", at: (-1.5, 0.0, -10.0), yaw: 180.0),
+        (name: "chat-b", at: (1.5, 0.0, -10.0), yaw: 180.0),
     ],
     objects: [
         (name: "floor", shape: Ground(size: (70.0, 40.0)), at: (0.0, 0.0, 5.0)),
@@ -29,11 +33,14 @@
         (name: "pad-guard", shape: Box(size: (2.0, 0.02, 2.0)), at: (-20.0, 0.0, 0.0), material: Blue, collide: false),
         (name: "pad-trader", shape: Box(size: (2.0, 0.02, 2.0)), at: (0.0, 0.0, 0.0), material: Yellow, collide: false),
         (name: "pad-scout", shape: Box(size: (2.0, 0.02, 2.0)), at: (20.0, 0.0, 0.0), material: Green, collide: false),
+        (name: "pad-chat", shape: Box(size: (5.0, 0.02, 2.0)), at: (0.0, 0.0, -10.0), material: White, collide: false),
         (name: "lane", shape: Box(size: (50.0, 0.02, 0.4)), at: (0.0, 0.0, 6.0), material: White, collide: false),
     ],
     actors: [
         (id: "imperial guard", spawn: "guard"),
         (id: "arrille", spawn: "trader"),
         (id: "elone", spawn: "scout"),
+        (id: "fargoth", spawn: "chat-a"),
+        (id: "hrisskar flat-foot", spawn: "chat-b"),
     ],
 )

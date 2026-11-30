@@ -238,8 +238,9 @@ fn every_talk_lab_npc_greets_with_quick_replies() {
     let content = mw_records::load(&vfs, &install.game_files()).unwrap();
     let db = Arc::new(content.db);
     let cast = talk_lab_cast();
-    assert_eq!(cast, ["imperial guard", "arrille", "elone"], "the level's actors");
-    for npc in &cast {
+    // The first three greet with quick replies (DJ-15); the chatting pair is DJ-16's (`exchanges_tests`).
+    assert_eq!(cast, ["imperial guard", "arrille", "elone", "fargoth", "hrisskar flat-foot"], "the level's actors");
+    for npc in &cast[..3] {
         assert!(db.get::<Npc>(&id(npc)).is_some(), "{npc}: an NPC record");
         let (mut app, [(entity, speaker), _]) = app(Arc::clone(&db), npc);
         hello(&mut app, entity);

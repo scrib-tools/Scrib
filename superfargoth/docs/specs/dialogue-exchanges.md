@@ -353,3 +353,9 @@ against `wait_s`, the 30 m case inside `run_range_m`, hold/cut, deadline freeze)
   `DialogueMemory::record_heard`, `DialogueEffect::Learn` (the only effect a `chat.*` rule may carry; the game's arm is
   `ResultEffect::AddTopic`). `ExchangeHost` gained `player_position` (the ray's far end: `players_near` gives distances
   only). Tests: 9 more in `tests_exchange.rs` + `mw_rpg_bevy` `learn_effect_is_add_topic`.
+- **DQ-45c (2026-12-01).** Game host `mw_rpg_bevy::dialogue::exchanges`: `ExchangeSettings` (the `exchanges.*` tunables
+  live, plus the game's `mw.exchanges.ear_height_m`), `run_exchanges` on `FixedUpdate` after `run_barks` (same queue,
+  memory, tick), `ExchangeWorld` (host player only; the ray on `sf_physics_bevy::Physics` from the player's `WorldPos`
+  anchor; `line_timing` text-only, Morrowind gives no voice length), toasts "Name: line" for the host player in `heard`,
+  `Learn` through the game's effect map; `run_barks` cancels on `cut_held`. Pack `data/dialogue/chat.ron` (2 chains,
+  `DialoguePack::builtin_chat`); talk lab: Fargoth + Hrisskar, key `0`. Tests: 3 in `exchanges_tests.rs` (real install).

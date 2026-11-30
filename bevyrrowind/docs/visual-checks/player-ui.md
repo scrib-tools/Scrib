@@ -340,3 +340,18 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
   stats, a pick resolves and answers with its disposition effect, the failed check stays locked, the gate opens and the
   passive speaks once at high skills). Not proven headless: the keys' stat command reaching the sheet in the game.
 - Status: awaiting owner. Source: dialogue-checks.md (DQ-40..42b); the persuasion odds join with DQ-43a.
+
+### DJ-16: Two NPCs talk to each other, heard near, not far (DQ-45c, 2026-12-01)
+- Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear): Fargoth and Hrisskar stand 3 m apart
+  on the white pad behind the trader, 16 m off the lane. Key on the overlay: `0` makes them start their next chat (two
+  short chats in turn; a green line confirms). Their lines show as toasts, "Name: line", only while you are in earshot (15 m).
+- Do: press `0` from the start; walk to about 10 m in front of them (closer, they may greet you, which ends the chat); press
+  `0` again and listen through; then press `0` and walk up only when the first line is gone.
+- Questions (yes/no): 1. Do the two take turns, with natural gaps and no line over another? 2. Close by, do you read every
+  line, and from the start position none? 3. Walking up mid-way, do you catch only the end? 4. After the second chat, is
+  "Dwemer" among your topics when you next talk to someone?
+- Proof: `mw_rpg_bevy` `the_lab_pair_chats_and_only_a_near_player_reads_it` (real install: both records, the shipped chains,
+  the cue key: 4 lines in turns heard at 8 m with the toasts, none heard at 30 m, the rumour teaches "Dwemer" near only) +
+  `the_talk_lab_stands_the_pair_side_by_side` (the level file). Not proven headless: the level spawn registering the pair
+  with the dialogue host (the same path DJ-15's NPCs take) and the wall ray (the lab has no walls).
+- Status: awaiting owner. Source: dialogue-exchanges.md (DQ-44..45c).

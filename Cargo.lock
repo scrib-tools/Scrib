@@ -5862,6 +5862,7 @@ dependencies = [
  "sf_calendar",
  "sf_character",
  "sf_character_bevy",
+ "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
  "sf_effects_bevy",
@@ -5881,6 +5882,7 @@ dependencies = [
  "sf_vfs",
  "sf_world",
  "sf_world_bevy",
+ "smallvec",
  "tes3",
  "workspace-hack",
 ]

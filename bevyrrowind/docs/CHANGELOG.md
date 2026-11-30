@@ -3,6 +3,9 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (dialogue loop, DQ-45c): in the talk lab, Fargoth and Hrisskar now chat when you press `0` (two short
+  conversations in turn). Their lines show as "Name: line" while you are within earshot, walls cut that in half, and
+  overhearing the rumour teaches you the topic "Dwemer". Owner check DJ-16 is registered (scene `level-talk-lab`).
 - 2026-12-01 (dialogue loop, DQ-45b): each line of an NPC exchange knows which players hear it (close enough to its
   speaker, less through walls; walking up mid-way catches only the end), and a line can teach the listener a topic once.
   Framework and game map only; nothing sends an exchange in the game yet (DQ-45c).

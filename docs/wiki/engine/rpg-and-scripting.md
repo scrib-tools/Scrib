@@ -27,8 +27,10 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   Each line lists who hears it (`ExchangeLine.heard`: players within `exchanges.hear_m` of its speaker, x `occluded_mul`
   without line of sight; `event.overheard` in the query); a heard line a criterion reads (`RuleDb::heard_read`) or that
   teaches is remembered as `memory.player.heard.<rule>` (`DialogueMemory::record_heard`) and its `DialogueEffect::Learn`
-  goes out once per player (`ExchangeTick.learned`; the game maps `Learn` to AddTopic). Nothing in the game runs the
-  runner yet (DQ-45c).
+  goes out once per player (`ExchangeTick.learned`; the game maps `Learn` to AddTopic). The game runs it in
+  `mw_rpg_bevy/src/dialogue/exchanges.rs` (`FixedUpdate` after the barks; hearing ray on the physics probe at
+  `mw.exchanges.ear_height_m`; lines as "Name: line" toasts for a hearing player); content `data/dialogue/chat.ron`;
+  nothing sends `ChatCue` yet but the talk lab's `0` key (AI42/AI42b will).
   Interrupts (DQ-31a, `sf_rpg::interrupt::interrupt`): ends the session, releases the claim, keeps a `ResumeRecord`
   (last `dialogue.resume.history_lines` lines for `dialogue.resume.window_s`; the greeting then gets `event.resumed`)
   and returns `Interrupted` plus a `talk.interrupted` cue (`event.reason`; none for `Left` or a self-started fight,

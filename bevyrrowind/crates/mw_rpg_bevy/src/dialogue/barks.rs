@@ -36,6 +36,7 @@ use sf_records::RecordId;
 use sf_rpg::barks::{
     self as b, BarkBudget, BarkCue, BarkCut, BarkHost, BarkLine, BarkParams, BarkPresenter, BarkQueue, BarkTick, BarkUrgency,
 };
+use sf_rpg::exchange::ExchangeRunner;
 use sf_rpg::rules::{DialogueMemory, DialogueTick, FactValue, MemoryParams, event, secs_to_ticks};
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
 use sf_ui_bevy::Toasts;
@@ -215,6 +216,8 @@ pub(super) struct BarkState<'w> {
     settings: Res<'w, BarkSettings>,
     fixed: Res<'w, Time<Fixed>>,
     presenter: Option<Res<'w, BarkPresenter>>,
+    /// A bark that cuts a held exchange line ends that exchange (`BarkTick::cut_held`).
+    exchanges: Option<ResMut<'w, ExchangeRunner>>,
 }
 
 /// Where the actors and the player stand.
@@ -280,7 +283,7 @@ pub(super) fn run_barks(
     }
     let host = world.host();
     let budget = BarkBudget::from_params(&params, Instant::now());
-    let BarkState { queue, mem, presenter, .. } = &mut state;
+    let BarkState { queue, mem, presenter, exchanges, .. } = &mut state;
     let tick = rpg.run_bark_queue(queue, now, &host, mem, budget, &sheets);
     let mut voiced = Vec::new();
     for line in tick.lines {
@@ -304,6 +307,11 @@ pub(super) fn run_barks(
     }
     for speaker in tick.cut {
         cut.write(BarkCut { speaker });
+    }
+    if let Some(runner) = exchanges.as_deref_mut() {
+        for speaker in tick.cut_held {
+            runner.cancel(speaker);
+        }
     }
 }
 

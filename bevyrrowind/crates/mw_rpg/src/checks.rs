@@ -28,6 +28,10 @@ use crate::stats::stat_function;
 /// The shipped `bevyrrowind/data/dialogue/checks.ron`.
 pub const BUILTIN: &str = include_str!("../../../data/dialogue/checks.ron");
 
+/// The shipped `bevyrrowind/data/dialogue/chat.ron`: the showcase exchanges between two NPCs
+/// (dialogue-exchanges.md, DQ-45c).
+pub const BUILTIN_CHAT: &str = include_str!("../../../data/dialogue/chat.ron");
+
 /// The fact key prefix of the player's attributes and skills.
 pub const STAT_PREFIX: &str = "player.stat.";
 
@@ -65,6 +69,11 @@ impl DialoguePack {
     /// The shipped showcase checks.
     pub fn builtin_checks() -> Result<Self, DialoguePackError> {
         Self::parse(BUILTIN)
+    }
+
+    /// The shipped showcase exchanges ([`BUILTIN_CHAT`]).
+    pub fn builtin_chat() -> Result<Self, DialoguePackError> {
+        Self::parse(BUILTIN_CHAT)
     }
 
     /// Appends `other` (its rules after ours; a later label for the same response wins).
