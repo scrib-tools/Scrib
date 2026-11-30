@@ -49,6 +49,9 @@ SOFTWARE.
   GTA IV's) as a Cargo git dependency. The game app's `delirium` feature
   (on by default since 2026-11-05, off 2026-11-10 to 2026-11-19, release builds included) links both, so default game binaries are GPL-3.0-only;
   the GPU-vendor permission (`LICENSE-EXCEPTION.md`) doesn't extend to this code.
+- Vendored (altered, 2026-11-30): the fork's `crates/delirium` at `cb8ccec` is copied to `bevyrrowind/vendor/delirium`
+  with its `LICENSE`; only its `Cargo.toml` changed (Bevy pins `=0.20.0` widened to `0.20`, stated at the top of the
+  file); sources unchanged (`bevyrrowind/vendor/README.md`).
 
 ## OpenMW Clockwork (sunsoft directional PCSS)
 

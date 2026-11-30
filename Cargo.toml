@@ -3,14 +3,14 @@
 [workspace]
 resolver = "3"
 members = ["superfargoth/crates/*", "bevyrrowind/crates/*", "bevyrrowind/apps/*"]
-# `superfargoth/vendor`: patched third-party crates (`[patch.crates-io]` below), not ours to lint or test.
+# `superfargoth/vendor`, `bevyrrowind/vendor`: patched third-party crates (`[patch]` below), not ours to lint or test.
 # `superfargoth/plugins`: the NVIDIA-linking DLSS plugin (`plugins/sf_dlss`) is its own workspace, shipped apart.
-exclude = ["superfargoth/vendor", "superfargoth/plugins"]
+exclude = ["superfargoth/vendor", "bevyrrowind/vendor", "superfargoth/plugins"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.97.1"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/TODO/scrib"
 
@@ -344,7 +344,7 @@ mw_worldgen = { path = "bevyrrowind/crates/mw_worldgen" }
 # big_space with dirty-tree pruning in low-precision propagation (superfargoth/vendor/big_space,
 # "superfargoth patch" comments; superfargoth/docs/research/perf/README.md item 2). Drop once upstream has it.
 big_space = { path = "superfargoth/vendor/big_space" }
-# Bevy 0.20.0 with bevyengine/bevy PRs #26149 (`Core3dShadows`: a slim schedule for point/spot shadow
+# Bevy 0.20.1 with bevyengine/bevy PRs #26149 (`Core3dShadows`: a slim schedule for point/spot shadow
 # views) and #26161 (skip re-rendering unchanged point/spot shadow maps); superfargoth/vendor/README.md.
 # Drop on the Bevy release that ships both.
 bevy_core_pipeline = { path = "superfargoth/vendor/bevy_core_pipeline" }
@@ -352,10 +352,10 @@ bevy_pbr = { path = "superfargoth/vendor/bevy_pbr" }
 bevy_render = { path = "superfargoth/vendor/bevy_render" }
 # bevy_grass 0.20.6, own patches for the floating origin (superfargoth/vendor/README.md); unchanged so far.
 bevy_grass = { path = "superfargoth/vendor/bevy_grass" }
-# bevy_shader 0.20.0, own patch W2a (superfargoth/vendor/README.md): `ShaderCache::{prepare, finish}` + `ShaderJob`, so
+# bevy_shader 0.20.1, own patch W2a (superfargoth/vendor/README.md): `ShaderCache::{prepare, finish}` + `ShaderJob`, so
 # shader composition runs outside the pipeline cache's shader lock (bevyengine/bevy#26152). Drop when upstream does.
 bevy_shader = { path = "superfargoth/vendor/bevy_shader" }
-# bevy_solari 0.20.0, own patch (superfargoth/vendor/README.md): the scene bind group exists whenever the TLAS
+# bevy_solari 0.20.1, own patch (superfargoth/vendor/README.md): the scene bind group exists whenever the TLAS
 # has instances, lights or not (probe GI traces lightless interiors; Solari's lighting still skips them), plus
 # read-only scene counts. Drop when upstream builds the bind group without lights.
 bevy_solari = { path = "superfargoth/vendor/bevy_solari" }
@@ -372,6 +372,12 @@ navmesh-rs = { path = "superfargoth/vendor/navmesh-rs" }
 wgpu-core = { path = "superfargoth/vendor/wgpu-core" }
 # Our feature-unification crate in place of the crates.io stub (`workspace-hack` above).
 workspace-hack = { path = "superfargoth/crates/workspace-hack" }
+
+# delirium at the pinned commit with its `=0.20.0` Bevy pins widened to `0.20` (manifest only; sources untouched),
+# so the workspace takes Bevy 0.20.1 (bevyrrowind/vendor/README.md). Game-only, GPL-3.0-only. Drop when the fork's
+# manifest allows 0.20.1.
+[patch."https://github.com/ronokopl/delirium-physics-no-game"]
+delirium = { path = "bevyrrowind/vendor/delirium" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,28 @@
+# Vendored copy of `crates/delirium` from github.com/ronokopl/delirium-physics-no-game, commit
+# cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e (GPL-3.0-only, LICENSE beside this file). Scrib change, manifest only:
+# the Bevy pins `=0.20.0` widened to `0.20` so the workspace can take Bevy 0.20.1 (UP-1, 2026-11-30), and the
+# workspace-inherited fields written out. Sources untouched. Drop when the fork's own manifest allows 0.20.1
+# (bevyrrowind/vendor/README.md).
+[package]
+name = "delirium"
+version = "0.7.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[features]
+bevy = ["dep:bevy_ecs"]
+# Portal mode: portals' holes in the world.
+portal = []
+
+[dependencies]
+delirium-data = { git = "https://github.com/ronokopl/delirium-physics-no-game", rev = "cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e" }
+bevy_math = { version = "0.20", default-features = false, features = ["std"] }
+bevy_transform = { version = "0.20", default-features = false, features = ["std"] }
+bevy_tasks = { version = "0.20", default-features = false, features = ["multi_threaded"] }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+bevy_ecs = { version = "0.20", optional = true }
+
+# A path dependency is linted like our own code (a git dependency is lint-capped): keep the upstream source quiet.
+[lints.rust]
+unused = { level = "allow", priority = -1 }
