@@ -20,6 +20,8 @@ bevy_color = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_enhanced_input.workspace = true
 bevy_gizmos = { workspace = true, optional = true }
+# Hit feel rumble (`feel`, C29: `GamepadRumbleRequest`); same features as `sf_camera_bevy`'s, so no new Bevy.
+bevy_input = { workspace = true, features = ["std", "bevy_reflect", "keyboard", "mouse", "gamepad"] }
 bevy_math = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 bevy_ui.workspace = true

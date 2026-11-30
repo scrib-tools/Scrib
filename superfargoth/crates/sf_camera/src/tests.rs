@@ -530,3 +530,26 @@ fn trauma_shake_is_rotation_only_bounded_and_decays() {
         assert!((-1.0..=1.0).contains(&n));
     }
 }
+
+/// C29: the first-person kick starts at its peak, returns as (1 - u)^2, ends exactly at its time,
+/// a weaker kick never cuts a stronger one short, and the shake switch mutes it.
+#[test]
+fn view_kick_returns_on_its_curve_and_obeys_the_shake_switch() {
+    let on = ComfortSettings::default();
+    let off = ComfortSettings { shake: false, ..on };
+    let mut k = ViewKick::default();
+    assert_eq!(k.update(&on, 0.1), Quat::IDENTITY);
+    k.add(2.0, 0.2);
+    assert!(close(k.offset_deg(), 2.0, 1e-6));
+    let q = k.update(&on, 0.1);
+    let (_, pitch, _) = q.to_euler(glam::EulerRot::YXZ);
+    assert!(close(pitch, 2f32.to_radians(), 1e-5), "{pitch}");
+    // Half-way: 2 x 0.5^2.
+    assert!(close(k.offset_deg(), 0.5, 1e-5));
+    k.add(0.2, 0.2);
+    assert!(close(k.offset_deg(), 0.5, 1e-5), "a weaker kick keeps the stronger one");
+    k.update(&on, 0.1);
+    assert!(close(k.offset_deg(), 0.0, 0.0));
+    k.add(1.0, 0.2);
+    assert_eq!(k.update(&off, 0.05), Quat::IDENTITY);
+}

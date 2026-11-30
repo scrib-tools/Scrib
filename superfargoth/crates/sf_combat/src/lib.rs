@@ -16,6 +16,7 @@
 #![allow(clippy::many_single_char_names)]
 
 mod aim;
+pub mod feel;
 mod fighter;
 mod hitstop;
 mod lock;
@@ -27,6 +28,7 @@ mod spar;
 mod step;
 
 pub use aim::{SoftAimInput, soft_aim_axis, soft_aim_wanted, update_soft_aim};
+pub use feel::{FeelPatch, FeelTuning, HitFeel, HitFeelDef, HitFeelRowDef, HitFeelTable, Rumble};
 pub use fighter::{Defense, FightState, Fighter, Offense, Pool, SwingState, Vitals};
 pub use hitstop::{HitStop, ticks};
 pub use lock::{LockEvent, LockInput, lock_key, update_lock};

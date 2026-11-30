@@ -99,7 +99,7 @@ pub struct HitDef {
     pub kind: String,
     /// Unguarded reaction tier.
     pub tier: Tier,
-    /// Hit-stop hold, s (`None`: the sheet default).
+    /// Hit-stop hold, s (`None`: the hit feel table by weight class and tier, C29).
     #[serde(default)]
     pub stop: Option<f32>,
     #[serde(default)]
@@ -171,20 +171,21 @@ pub struct MoveDef {
     pub guard: Option<GuardDef>,
 }
 
+/// The hit-stop's ease back to full rate. The hold comes from the hit row's `stop` or the hit feel
+/// table (C29, [`crate::HitFeelTable::hit_stop`]).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct HitStopDef {
-    pub hold: f32,
     pub ease: f32,
 }
 
 impl Default for HitStopDef {
     fn default() -> Self {
-        Self { hold: 0.06, ease: 0.10 }
+        Self { ease: 0.10 }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Defaults {
     /// deg/s, for content tools (sheet `Turn` windows name their own rate).
@@ -192,11 +193,14 @@ pub struct Defaults {
     pub hit_stop: HitStopDef,
     /// Slot blend-in, s (presentation).
     pub blend_in: f32,
+    /// The hit feel weight class of this sheet's hits when the rules name none
+    /// (`Outcome::feel`; C29).
+    pub feel: String,
 }
 
 impl Default for Defaults {
     fn default() -> Self {
-        Self { turn: 360.0, hit_stop: HitStopDef::default(), blend_in: 0.10 }
+        Self { turn: 360.0, hit_stop: HitStopDef::default(), blend_in: 0.10, feel: "medium".into() }
     }
 }
 
@@ -258,8 +262,8 @@ pub struct HitRow {
     pub stamina: f32,
     pub kind: TagId,
     pub tier: Tier,
-    /// Hit-stop hold, s.
-    pub stop: f32,
+    /// Authored hit-stop hold, s (`None`: the hit feel table, C29).
+    pub stop: Option<f32>,
     pub flags: HitMask,
     /// Stamina damage when guarded, before the rules scale it.
     pub guard_damage: f32,
@@ -345,6 +349,8 @@ pub struct CompiledSheet {
     pub socket: String,
     pub weapon: WeaponShape,
     pub hit_stop: HitStopDef,
+    /// The hit feel weight class when the rules name none (C29).
+    pub feel: TagId,
     pub costs: Costs,
     pub warnings: Vec<String>,
 }
@@ -375,6 +381,8 @@ impl CompiledSheet {
 #[derive(Clone, Debug, Default)]
 pub struct Movesets {
     pub sheets: HashMap<MovesetKey, CompiledSheet>,
+    /// The hit feel table (C29; the built-in values until the content loads one).
+    pub feel: crate::HitFeelTable,
 }
 
 impl Movesets {
@@ -590,7 +598,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                 stamina: h.stamina,
                 kind: TagId::of(&h.kind),
                 tier: h.tier,
-                stop: h.stop.unwrap_or(def.defaults.hit_stop.hold),
+                stop: h.stop,
                 flags: HitMask(h.flags),
                 guard_damage: h.guard_damage.unwrap_or(h.stamina),
             });
@@ -728,6 +736,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         socket: def.weapon.socket.clone(),
         weapon: WeaponShape { a: Vec3::new(ax, ay, az), b: Vec3::new(bx, by, bz), radius: def.weapon.radius },
         hit_stop: def.defaults.hit_stop,
+        feel: TagId::of(&def.defaults.feel),
         costs: def.costs,
         warnings,
     })

@@ -26,7 +26,7 @@ use crate::*;
 const SHEET: &str = r#"(
     id: "app_sword",
     rig: "test",
-    defaults: (turn: 360.0, hit_stop: (hold: 0.06, ease: 0.10), blend_in: 0.10),
+    defaults: (turn: 360.0, hit_stop: (ease: 0.10), blend_in: 0.10),
     weapon: (socket: "weapon", segment: ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0)), radius: 0.05),
     moves: {
         "light1": (
@@ -321,4 +321,122 @@ fn press_dodge(mut chars: Query<&mut ActionCharacter>, mut done: Local<bool>) {
             *done = true;
         }
     }
+}
+
+// --- Hit feel (C29) ------------------------------------------------------------------------
+
+/// Hit feel cues and rumble requests seen.
+#[derive(Resource, Default)]
+struct FeelLog {
+    cues: Vec<HitFeelCue>,
+    rumbles: usize,
+}
+
+fn feel_log(mut cues: MessageReader<HitFeelCue>, mut rumble: MessageReader<bevy_input::gamepad::GamepadRumbleRequest>, mut out: ResMut<FeelLog>) {
+    out.cues.extend(cues.read().copied());
+    out.rumbles += rumble.read().count();
+}
+
+fn feel_app(enabled: bool) -> App {
+    let mut app = app();
+    app.insert_resource(HitFeelSettings { enabled })
+        .init_resource::<FeelLog>()
+        .add_systems(FixedUpdate, feel_log.in_set(CombatSystems::Apply).after(feel::hit_feel));
+    app
+}
+
+/// The presentation half never feeds gameplay: the same scripted chain with hit feel on and off
+/// gives identical fight state, vitals, bodies and combat events on every tick (the player camera
+/// follows the attacker, so trauma and rumble paths run); cues only with it on.
+#[test]
+fn hit_feel_on_or_off_never_changes_the_fight() {
+    let run = |enabled: bool| {
+        let mut app = feel_app(enabled);
+        let attacker = spawn(&mut app, ATTACKER, Vec3::ZERO, 0.0);
+        let dummy = spawn(&mut app, DUMMY, Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+        app.world_mut().spawn(sf_camera_bevy::PlayerCamera::new(attacker));
+        app.world_mut().spawn(bevy_input::gamepad::Gamepad::default());
+        let mut trace = Vec::new();
+        for _ in 0..240 {
+            app.update();
+            for e in [attacker, dummy] {
+                let c = app.world().get::<Combatant>(e).unwrap();
+                let body = app.world().get::<ActionBody>(e).unwrap();
+                trace.push(format!("{:?} {:?} {:?} {}", c.fight, c.fighter.vitals, body.loco.position, body.loco.motion.yaw));
+            }
+            trace.push(format!("{:?}", app.world().resource::<CombatData>().events));
+        }
+        let log = app.world().resource::<FeelLog>();
+        (trace, log.cues.len(), log.rumbles)
+    };
+    let (on, cues, rumbles) = run(true);
+    let (off, none, no_rumble) = run(false);
+    assert_eq!(on, off);
+    assert_eq!((cues, rumbles), (4, 4), "one cue and one rumble per landed hit");
+    assert_eq!((none, no_rumble), (0, 0));
+}
+
+/// Cue routing: the attacking player's camera takes the attacker trauma (+ the kick only in first
+/// person), the struck player's the defender trauma; an NPC-vs-NPC hit touches no camera and
+/// rumbles nothing; rumble needs a gamepad; the material comes from `HitMaterial` (the guard's
+/// on a guarded hit).
+#[test]
+fn hit_feel_cues_route_to_the_player_camera_and_gamepad() {
+    use sf_camera_bevy::PlayerCamera;
+    use sf_combat::feel::{FLESH, MEDIUM};
+    let mut app = feel_app(true);
+    let w = app.world_mut();
+    let (player, enemy, npc1, npc2) = (w.spawn_empty().id(), w.spawn_empty().id(), w.spawn_empty().id(), w.spawn_empty().id());
+    let plate = TagId::of("plate");
+    let shield = TagId::of("shield");
+    w.entity_mut(enemy).insert(HitMaterial { body: plate, guard: Some(shield) });
+    let third = w.spawn(PlayerCamera::new(player)).id();
+    let mut fp = PlayerCamera::new(player);
+    fp.set_view(sf_camera::ViewChoice::FirstPerson);
+    let first = w.spawn(fp).id();
+    let hit = |attacker, defender, guard| HitLanded {
+        attacker,
+        defender,
+        hit: 0,
+        point: WorldPos::ORIGIN,
+        kind: TagId::of("slash"),
+        tier: Tier::Medium,
+        side: Side::Front,
+        guard,
+        feel: MEDIUM,
+    };
+    let send = |app: &mut App, h: HitLanded| {
+        app.world_mut().write_message(h);
+        for _ in 0..3 {
+            app.update();
+        }
+    };
+    let feel = sf_combat::HitFeelTable::default().feel(MEDIUM, Tier::Medium, plate);
+    let cam = |app: &App, e: Entity| {
+        let c = app.world().get::<PlayerCamera>(e).unwrap();
+        (c.trauma(), c.kick_deg())
+    };
+    for _ in 0..3 {
+        app.update();
+    }
+    // NPC vs NPC: a cue, no camera, no rumble (and no gamepad yet).
+    send(&mut app, hit(npc1, npc2, GuardResult::Unguarded));
+    assert_eq!((cam(&app, third), cam(&app, first)), ((0.0, 0.0), (0.0, 0.0)));
+    let log = app.world().resource::<FeelLog>();
+    assert_eq!((log.cues.len(), log.cues[0].material, log.rumbles), (1, FLESH, 0));
+    // The player strikes: attacker trauma on both of its cameras, the kick in first person only.
+    send(&mut app, hit(player, enemy, GuardResult::Unguarded));
+    assert_eq!(cam(&app, third), (feel.trauma_attacker, 0.0));
+    assert_eq!(cam(&app, first), (feel.trauma_attacker, feel.kick_deg));
+    let log = app.world().resource::<FeelLog>();
+    assert_eq!((log.cues[1].material, log.cues[1].feel, log.rumbles), (plate, feel, 0), "no gamepad, no rumble");
+    // The player is struck through a raised shield, with a gamepad connected.
+    app.world_mut().spawn(bevy_input::gamepad::Gamepad::default());
+    let player_cam = app.world_mut().spawn(PlayerCamera::new(enemy)).id();
+    send(&mut app, hit(player, enemy, GuardResult::Held));
+    let struck = sf_combat::HitFeelTable::default().feel(MEDIUM, Tier::Medium, shield);
+    assert_eq!(cam(&app, player_cam), (struck.trauma_defender, 0.0));
+    let log = app.world().resource::<FeelLog>();
+    assert_eq!((log.cues[2].material, log.rumbles), (shield, 1));
+    assert!(struck.trauma_defender > struck.trauma_attacker);
 }

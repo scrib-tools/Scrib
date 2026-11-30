@@ -52,7 +52,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `bevyrrowind/crates/mw_combat/data/movesets/sword_1h.ron`, player glue `mw_player_bevy/src/combat.rs`. Morrowind
   attack text keys cook into sheet windows in `mw_combat/src/windows.rs` (AN33; strike + one follow slot, cut by the
   `mw_graphs` reference forms `<G>@<s>.strike` / `.small|.medium|.large`, `source.rs` `attack_part`); no sheet uses
-  them until C4.
+  them until C4. **Hit feel** (C29, `sf_combat/src/feel.rs`): a landed hit's hit-stop comes from the row's `stop`, else
+  the hit feel table by the attacker's weight class (`Outcome.feel`, else the sheet's `defaults.feel`) and tier, x0.8
+  guarded; `sf_combat_bevy/src/feel.rs` turns `HitLanded` into a `HitFeelCue`, the player camera's trauma, a
+  first-person attacker's view kick (`sf_camera::ViewKick`) and gamepad rumble (presentation only).
 
 - **The approach before a sit** (IN2c4): an offered seat whose enter warp would refuse (correction over half the
   clip's travel) starts `interact.sit.approach` (`sf_action/src/approach.rs`, `Owner::Approach`): the action layer

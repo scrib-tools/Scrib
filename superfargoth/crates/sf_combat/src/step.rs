@@ -137,7 +137,8 @@ pub enum GuardResult {
 /// Presentation and gameplay messages.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum CombatEvent {
-    HitLanded { attacker: CharacterId, defender: CharacterId, hit: u8, point: Vec3, kind: TagId, tier: Tier, side: Side, guard: GuardResult },
+    /// `feel`: the hit feel weight class (C29), for the presentation lookup.
+    HitLanded { attacker: CharacterId, defender: CharacterId, hit: u8, point: Vec3, kind: TagId, tier: Tier, side: Side, guard: GuardResult, feel: TagId },
     /// A sweep touched a defender inside its i-frames: no landing, the pair stays unspent.
     Evaded { attacker: CharacterId, defender: CharacterId, hit: u8 },
     /// The rules said the contact doesn't land (the pair is spent).
@@ -418,13 +419,16 @@ fn resolve<R: CombatRules + ?Sized>(
     if let Some(rule) = rule {
         victim.action.forced = Some(Forced { rule, side: side.index() });
     }
-    let ease = ctx.movesets.sheets.get(&units[p.attacker].fighter.moveset).map_or(0.0, |s| s.hit_stop.ease);
-    let stop = HitStop::new(p.row.stop, ease);
+    // Hit feel (C29): the hold by the attacker's weight class and the tier, never the material.
+    let sheet = ctx.movesets.sheets.get(&units[p.attacker].fighter.moveset);
+    let feel = outcome.feel.or(sheet.map(|s| s.feel)).unwrap_or(crate::feel::MEDIUM);
+    let hold = ctx.movesets.feel.hit_stop(p.row.stop, feel, tier, guard != GuardResult::Unguarded);
+    let stop = HitStop::new(hold, sheet.map_or(0.0, |s| s.hit_stop.ease));
     if !stop.is_empty() {
         stops[p.attacker] = Some(stop);
         stops[p.defender] = Some(stop);
     }
-    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard });
+    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel });
     if killed {
         out.events.push(CombatEvent::Died { who: did });
     }

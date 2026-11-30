@@ -103,6 +103,9 @@ pub struct Outcome {
     /// A guarded hit broke the guard: the forced guard-break reaction.
     pub guard_break: bool,
     pub tier_hint: Option<Tier>,
+    /// The hit feel weight class (C29; the adapter reads it off the attacker's weapon). `None`:
+    /// the attacker sheet's `defaults.feel`.
+    pub feel: Option<TagId>,
     /// Content tags (other pools, effects).
     pub events: SmallVec<[TagId; 2]>,
 }
@@ -116,6 +119,7 @@ impl Outcome {
             guarded: false,
             guard_break: false,
             tier_hint: None,
+            feel: None,
             events: SmallVec::new(),
         }
     }

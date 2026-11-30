@@ -347,13 +347,13 @@ fn sheet_compiles_rules_slots_and_table() {
     assert_eq!(l1.length.secs(), 1.0);
     assert_eq!(l1.regen_from.secs(), 0.80);
     assert_eq!(l1.hits.len(), 1);
-    assert_eq!(l1.hits[0].stop, 0.05);
+    assert_eq!(l1.hits[0].stop, Some(0.05));
     let roll = &s.moves.moves[&s.rule_key("roll")];
     // 1 s clip at rate 1.25.
     assert_eq!(roll.length.secs(), 0.8);
     assert_eq!(roll.cost, 12.0);
-    // The thrust row takes the sheet default stop.
-    assert_eq!(s.moves.moves[&s.rule_key("thrust")].hits[0].stop, 0.06);
+    // The thrust row authors no stop: the hit feel table decides (C29).
+    assert_eq!(s.moves.moves[&s.rule_key("thrust")].hits[0].stop, None);
     // Windows split per slot: light1's hit window lives in its first slot only.
     let slot = |n: &str| &s.slots.iter().find(|(k, _)| k == n).unwrap().1;
     let hit = |i: &SlotInfo| i.windows.iter().filter(|w| matches!(w.kind, sf_action::WindowKind::Hit(0))).count();
@@ -1206,6 +1206,60 @@ fn measure_roll() {
         ticks as f32 * DT,
         100.0 * iframe_ticks as f32 / ticks as f32
     );
+}
+
+/// Standard rules that name the attacker's hit feel weight class (C29).
+struct Classed(Option<sf_action::TagId>);
+
+impl CombatRules for Classed {
+    fn begin_swing(&self, s: &Swing<'_>) -> SwingPlan {
+        StandardRules::default().begin_swing(s)
+    }
+    fn resolve_contact(&self, c: &Contact, a: &Fighter, d: &Fighter) -> Outcome {
+        Outcome { feel: self.0, ..StandardRules::default().resolve_contact(c, a, d) }
+    }
+    fn can_start(&self, w: &Fighter, c: ActionClass) -> bool {
+        StandardRules::default().can_start(w, c)
+    }
+    fn cost(&self, w: &Fighter, b: f32, s: f32) -> PoolDelta {
+        StandardRules::default().cost(w, b, s)
+    }
+    fn regen(&self, w: &Fighter, s: RegenState) -> PoolDelta {
+        StandardRules::default().regen(w, s)
+    }
+}
+
+/// C29: a hit row with no authored `stop` (the thrust, tier Medium) takes its hold from the hit
+/// feel table by the rules' weight class, else the sheet's `defaults.feel` (medium): both sides
+/// hold the same ticks, and `HitLanded` carries the class.
+#[test]
+fn unauthored_stop_comes_from_the_hit_feel_table_by_weight_class() {
+    use sf_combat::feel::{HEAVY, MEDIUM};
+    let land = |class: Option<sf_action::TagId>| {
+        let mut w = World::new(Box::new(Classed(class)));
+        w.spawn(Vec3::ZERO, 0.0);
+        w.spawn(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+        w.settle();
+        w.press(ActionClass::Heavy);
+        for _ in 0..60 {
+            let out = w.idle();
+            let hit = out.events.iter().find_map(|e| match *e {
+                CombatEvent::HitLanded { tier, feel, .. } => Some((tier, feel)),
+                _ => None,
+            });
+            if let Some((tier, feel)) = hit {
+                assert_eq!(tier, Tier::Medium);
+                let (a, d) = (w.actors[0].fight.hit_stop.unwrap(), w.actors[1].fight.hit_stop.unwrap());
+                assert_eq!(a, d);
+                return (feel, a.hold);
+            }
+        }
+        panic!("the thrust lands at 1 m");
+    };
+    // Sheet default class medium: 0.06 s = 4 ticks (today's owner-confirmed hold).
+    assert_eq!(land(None), (MEDIUM, 4));
+    // Heavy: 0.06 x 1.3 = 0.078 s = 5 ticks.
+    assert_eq!(land(Some(HEAVY)), (HEAVY, 5));
 }
 
 #[test]

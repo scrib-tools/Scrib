@@ -17,6 +17,8 @@ sf_camera.workspace = true
 sf_coords.workspace = true
 sf_action.workspace = true
 sf_anim.workspace = true
+# Hit feel tunables (`feel.rs`, C29); already in the graph through `sf_action`.
+sf_tunables.workspace = true
 smallvec = { workspace = true, features = ["serde"] }
 thiserror.workspace = true
 

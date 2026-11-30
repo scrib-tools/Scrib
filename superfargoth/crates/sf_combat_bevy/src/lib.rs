@@ -36,6 +36,7 @@ use sf_anim::{Clip, Skeleton};
 use sf_combat::{Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, FightState, Fighter, GuardResult, Movesets, Side, SocketTracks, Tier, Unit};
 use sf_coords::WorldPos;
 
+pub mod feel;
 pub mod lock;
 pub mod marker;
 #[cfg(test)]
@@ -45,6 +46,7 @@ mod tests_lock;
 #[cfg(test)]
 mod tests_marker;
 
+pub use feel::{HitFeelCue, HitFeelSettings, HitMaterial};
 pub use lock::{LockConfig, LockOnAction, LockOwner, SfLockOnPlugin, spawn_lock_action};
 pub use marker::{LockMarker, LockMarkerPlugin, LockMarkerShown, LockMarkerStyle, LockMarkerTemplate};
 
@@ -81,11 +83,14 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
             .add_message::<HitLanded>()
             .add_message::<StaminaFlash>()
             .add_message::<CombatantDied>()
+            .init_resource::<HitFeelSettings>()
+            .add_message::<HitFeelCue>()
+            .add_message::<bevy_input::gamepad::GamepadRumbleRequest>()
             .configure_sets(FixedUpdate, CombatSystems::Gate.after(ActionSystems::Command).before(ActionSystems::Step))
             .configure_sets(FixedUpdate, (CombatSystems::Stats, CombatSystems::Step, CombatSystems::Apply).chain().after(ActionSystems::Move))
             .add_systems(FixedUpdate, gate::<R>.in_set(CombatSystems::Gate))
             .add_systems(FixedUpdate, step::<R>.in_set(CombatSystems::Step))
-            .add_systems(FixedUpdate, flash.in_set(CombatSystems::Apply));
+            .add_systems(FixedUpdate, (flash, feel::hit_feel).in_set(CombatSystems::Apply));
         // Only where Bevy's gizmo plugin runs (`GizmoConfigStore`): a headless app or test built
         // with `debug` (`--all-features`) has none, and `Gizmos` would fail validation.
         #[cfg(feature = "debug")]
@@ -137,6 +142,8 @@ pub struct HitLanded {
     pub side: Side,
     /// Whether it met a guard (C2b): held (`Additive` tier) or broken.
     pub guard: GuardResult,
+    /// The attacker's hit feel weight class (C29).
+    pub feel: TagId,
 }
 
 /// A press was refused by the gate (the HUD flashes the stamina bar).
@@ -204,9 +211,9 @@ fn step<R: CombatRules + Resource>(
     drop(units);
     for e in &out.events {
         match *e {
-            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard } => {
+            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel } => {
                 if let (Some(&attacker), Some(&defender)) = (ids.get(&attacker), ids.get(&defender)) {
-                    hits.write(HitLanded { attacker, defender, hit, point: anchor.offset(point), kind, tier, side, guard });
+                    hits.write(HitLanded { attacker, defender, hit, point: anchor.offset(point), kind, tier, side, guard, feel });
                 }
             }
             CombatEvent::Died { who } => {
