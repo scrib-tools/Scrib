@@ -31,7 +31,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   the host's attach query `replies.<concept>`); `ReplyOffers::offer` opens one timed offer per player (`Ranked` on
   `reply.<set>`), `pick` fires memory and returns the outcome cue (`event.reply`, push with `BarkQueue::push_later`)
   or `open_talk`, `tick` ends ignored/cancelled offers; every end is a `ReplyResolved`. No host runs it yet (DQ-39c).
-- **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list; screens never read `sf_rpg`. Widgets
+- **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list, quick-reply panel (`ReplyPanel`:
+  rows, bar, press = `ReplyCommand`, confirm/fade/close; DQ-39b); screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus).
 - **Stats** (`sf_stats`): `StatTable` (content defines stats), `Sheet`, `StatOp` run by pure `apply`/`tick`
   (`ops.rs:158`, `:187`); layered source-tracked modifiers, never mutate-and-undo. Content rules: `DerivedModel`,

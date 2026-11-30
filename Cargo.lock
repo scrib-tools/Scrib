@@ -9057,6 +9057,7 @@ dependencies = [
  "postcard",
  "serde",
  "sf_rpg",
+ "sf_tunables",
  "sf_ui",
  "sf_ui_inventory",
 ]

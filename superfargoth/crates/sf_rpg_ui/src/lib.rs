@@ -41,6 +41,7 @@
 pub mod book;
 mod dialogue;
 mod labels;
+mod replies;
 mod rows;
 mod screen;
 mod search;
@@ -52,6 +53,8 @@ mod trade;
 mod tests_dialogue;
 #[cfg(test)]
 mod tests_journal;
+#[cfg(test)]
+mod tests_replies;
 #[cfg(test)]
 mod tests_service_list;
 #[cfg(test)]
@@ -66,6 +69,7 @@ pub use dialogue::{
     Entry, EntryId, EntryKind, LinkState, TextRun, TopicLink, TopicRow, ViewLine,
 };
 pub use labels::JournalLabels;
+pub use replies::{CONFIRM_S, REPLY_ACTIONS, ReplyPanel, ReplyPanelState, ReplyRow};
 pub use rows::{
     Alphabet, LetterTab, QuestRow, TopicIndexRow, letter_tabs, quest_rows, topic_rows,
 };

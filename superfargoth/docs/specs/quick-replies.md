@@ -221,3 +221,7 @@ page (now the hands-on preview), Cyberpunk now links its walkthrough. Confirmed 
   distance, session open). The gap holds only offers of equal or lower urgency than the last one, so a warning right
   after a greeting still opens. `ReplyOffer.opened` gives the bar its full length; the outcome cue is due on its tick
   (`BarkQueue::push_later`); `tick` cancels on gone, `speaker.can_speak = 0` or a session the player opened.
+- **DQ-39b (2026-12-01):** `sf_rpg_ui::ReplyPanel` (`replies.rs`, 4 unit tests). Rows carry value, slot, action
+  (`REPLY_ACTIONS`), the input layer's key name and the text hook's label (the slot id when it has none). `press` returns
+  the `ReplyCommand` and highlights the row; `resolved` highlights a host-reported pick, fades an ignore and closes a
+  cancel at once; `update(dt)` closes after `ui.replies.confirm_s` (the fade reuses it). `bar(now)` hides once picked.
