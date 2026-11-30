@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_asset::{AssetEvent, AssetEventSystems, AssetId, AssetPath, AssetServer, Assets, RenderAssetUsages};
 use bevy_camera::{Camera, Projection};
-use bevy_camera::visibility::ViewVisibility;
+use bevy_camera::visibility::{ViewVisibility, VisibilitySystems};
 use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
@@ -291,6 +291,10 @@ impl<M: Material> Plugin for TextureStreamPlugin<M> {
                     .chain()
                     .after(AssetEventSystems),
             )
+            // `ViewVisibility` is cleared every frame (`VisibilityPropagate`) and set again in
+            // `CheckVisibility`: read it in between and every draw looks hidden, so nothing is ever
+            // wanted (TX-3, 2026-11-30).
+            .configure_sets(PostUpdate, TextureStreamSystems::Wanted.after(VisibilitySystems::CheckVisibility))
             .add_systems(
                 PostUpdate,
                 (

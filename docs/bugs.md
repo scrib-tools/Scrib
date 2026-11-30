@@ -157,6 +157,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 ## Textures (cook, residency, normal maps)
 
+- BG-118 | open | The 11 `texture.stream.*` tunables are declared but missing from `mw_devtools_bevy::perf::tunables::CATALOG` (one WARN each at start), so `bevyrrowind tunables --md` does not list them. Fix: add them to the catalog. | TX-3 run 1 log 2026-11-30 | ROADMAP 1.20
 - BG-117 | diagnosed | Streamed textures read whole files through the VFS: `VfsAssetReader` (`sf_vfs/src/bevy.rs:47`) and `VfsSource::read` return the whole file, so the loader's floor load and every promotion read (prefix reads, textures.md S4b) read all of it (texture-stream lab: 32 x 10.7 MB at load). Fix: ranged reads in `VfsSource` (loose file seek, archive slice). | ledger/textures.md 2026-11-30 S4d | ROADMAP 1.20
 
 ## Coordinates, streaming, world

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, TaskPoolPlugin};
 use bevy_asset::{AssetApp, AssetPlugin, AssetServer, Assets, Handle};
+use bevy_camera::visibility::ViewVisibility;
 use bevy_camera::{Camera, PerspectiveProjection, Projection};
 use bevy_image::{CompressedImageFormatSupport, CompressedImageFormats, Image};
 use bevy_mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology};
@@ -129,5 +130,54 @@ fn a_near_draw_promotes_from_the_floor_and_moving_away_demotes() {
     assert!(jobs[0].upload.is_empty(), "a demotion uploads nothing");
     let line = app.world().resource::<TextureStreamer>().line(0.0);
     assert!(line.contains("promotions=1 demotions=1"), "{line}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// With Bevy's camera and visibility plugins running (as in the game), a drawn mesh's
+/// `ViewVisibility` is reset and set again every frame: the wanted pass must read it after
+/// `CheckVisibility`, or every draw looks hidden and nothing ever promotes (TX-3, 2026-11-30: the
+/// lab's panels stayed at their floor).
+#[test]
+fn a_near_draw_promotes_with_bevy_visibility_running() {
+    let dir = std::env::temp_dir().join(format!("sf_texture_stream_vis_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("chart.ktx2"), stream::chart::level_chart(SIDE, true, [128, 128, 128])).unwrap();
+    let mut app = App::new();
+    app.add_plugins((
+        TaskPoolPlugin::default(),
+        TimePlugin,
+        AssetPlugin { file_path: dir.to_string_lossy().into_owned(), ..AssetPlugin::default() },
+        bevy_transform::TransformPlugin,
+    ));
+    app.init_asset::<Image>().init_asset::<Mesh>().init_asset::<StandardMaterial>();
+    app.init_asset::<bevy_mesh::skinning::SkinnedMeshInverseBindposes>();
+    app.add_plugins(bevy_camera::CameraPlugin);
+    app.insert_resource(CompressedImageFormatSupport(CompressedImageFormats::BC));
+    app.add_plugins((
+        TextureCapPlugin { cap: None, stream_floor_px: Some(256) },
+        ImageRebindPlugin::<StandardMaterial>::default(),
+        TextureStreamPlugin::<StandardMaterial>::default(),
+    ));
+    app.finish();
+    app.cleanup();
+
+    let image: Handle<Image> = app.world().resource::<AssetServer>().load("chart.ktx2");
+    let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(quad(4.0));
+    let material = app
+        .world_mut()
+        .resource_mut::<Assets<StandardMaterial>>()
+        .add(StandardMaterial { base_color_texture: Some(image.clone()), ..StandardMaterial::default() });
+    let panel = app.world_mut().spawn((Mesh3d(mesh), MeshMaterial3d(material), Transform::default())).id();
+    app.world_mut().spawn((
+        Camera::default(),
+        Projection::Perspective(PerspectiveProjection::default()),
+        Transform::from_xyz(0.0, 3.0, 0.0).looking_at(bevy_math::Vec3::ZERO, bevy_math::Vec3::Z),
+    ));
+
+    let id = image.id();
+    let promoted = pump(&mut app, |app| app.world().resource::<TextureStreamer>().resident_level(id) == Some(0));
+    let seen = app.world().get::<ViewVisibility>(panel).is_some_and(|v| v.get());
+    assert!(seen, "the panel is in the camera's view (visibility ran)");
+    assert!(promoted, "a visible near draw promotes to level 0 with Bevy's visibility running");
     let _ = std::fs::remove_dir_all(&dir);
 }

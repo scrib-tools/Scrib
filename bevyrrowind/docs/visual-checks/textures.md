@@ -21,4 +21,7 @@ Open visual checks: texture streaming (TX-3). Older TX- checks (TX-lab, TX-5, TX
   (4) N: do all panels switch at once and stay sharp near?
 - Reachable: `mw_exterior_bevy` `level::texture_stream_lab::tests` (headless: 32 charts at their floor in the
   `StreamCatalog` through the VFS source, nearest panel promoted to 0, farthest at its floor, N and B act).
-- Status: awaiting owner.
+- Status: FAIL 2026-11-30, run 1 (owner): "minimum digit was 4, nothing under 4 even being very close"; floor levels
+  changed smoothly with no flicker (Q2 only at the floor); B not judged (nothing above the floor to drop); N switches all
+  at once (Q4 yes). Cause: the wanted pass read `ViewVisibility` between Bevy's reset and `CheckVisibility`, so every
+  panel looked hidden (no `texture.stream:` line all run). Fixed (Wanted after `CheckVisibility`); re-check all four.
