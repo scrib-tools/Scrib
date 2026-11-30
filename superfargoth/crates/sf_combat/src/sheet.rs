@@ -14,7 +14,7 @@ use glam::Vec3;
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 use sf_action::{
-    ActionClass, Category, ClassSet, ClockTime, Entry, LookRule, StickSide, MoveKind, MoveRule, MovesetKey, Origin, Owner, Prev, RuleKey, RuleSetBuilder, SlotInfo, SlotKey,
+    ActionClass, Category, ClassSet, ClockTime, Entry, Exit, ExitOn, ExitTo, LookRule, StickSide, MoveKind, MoveRule, MovesetKey, Origin, Owner, Prev, RuleKey, RuleSetBuilder, SlotInfo, SlotKey,
     SlotTable, SquareUp, TagId, TimeWarp, Window, WindowKind, WindowPolicy,
 };
 
@@ -184,6 +184,10 @@ pub struct MoveDef {
     /// A guard move (C2b; classes `[Guard]`: a hold move whose last slot loops while held).
     #[serde(default)]
     pub guard: Option<GuardDef>,
+    /// Starts only with the stick inside the deadzone (C2c: a dodge with no direction is the
+    /// backstep; rank it above the roll).
+    #[serde(default)]
+    pub still: bool,
 }
 
 /// The hit-stop's ease back to full rate. The hold comes from the hit row's `stop` or the hit feel
@@ -275,13 +279,35 @@ pub struct ReactionDef {
     /// window, the reaction plays out.
     #[serde(default)]
     pub free: Option<f32>,
+    /// A knockdown (C2c): the reaction is a physics takeover ([`sf_action::Owner::Physics`]).
+    /// `slot` is the pose until the physics layer takes the body (and the pose it holds when
+    /// none does; `rate` and `free` are unused), the fighter is invulnerable while down, and the
+    /// hand-back plays this get-up.
+    #[serde(default)]
+    pub get_up: Option<GetUpDef>,
 }
 
 impl ReactionDef {
     /// `slot` at rate 1, playing out.
     pub fn slot(slot: impl Into<String>) -> Self {
-        Self { slot: slot.into(), rate: 1.0, free: None }
+        Self { slot: slot.into(), rate: 1.0, free: None, get_up: None }
     }
+}
+
+/// A knockdown's get-up (C2c), authored `(slot: "react.get_up", roll_out: 0.6)`: a forced Clip
+/// move. The fighter stays invulnerable until `roll_out`, where a dodge may cut it short (the
+/// roll-out); [`REACTION_FREE`] opens at `free`, else it plays out.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GetUpDef {
+    pub slot: String,
+    #[serde(default = "one")]
+    pub rate: f32,
+    /// Seconds played (move time) where `Dodge` cancels open and the i-frames end.
+    pub roll_out: f32,
+    /// Seconds played where [`REACTION_FREE`] cancels open, to the end; `None`: plays out.
+    #[serde(default)]
+    pub free: Option<f32>,
 }
 
 /// What a reaction's free point opens (AN35): walk, dodge, guard or attack out of it. Idle, the
@@ -757,7 +783,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             rank,
             slots: present,
             owner: Owner::Clip { root_scale: m.root_scale, square_up: m.square_up, warp },
-            entry: Entry { classes: m.classes.clone(), moveset: Some(def.id.clone()), from, lock: variant.map(|(_, s)| s), ..Entry::default() },
+            entry: Entry { classes: m.classes.clone(), still: m.still, moveset: Some(def.id.clone()), from, lock: variant.map(|(_, s)| s), ..Entry::default() },
             windows: WindowPolicy::Committed,
             exits: Vec::new(),
             launch: None,
@@ -785,33 +811,50 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             continue;
         };
         let id = full(&name);
-        let warp = TimeWarp::uniform(r.rate);
-        let len = ClockTime::from_secs(warp.move_len(0.0, clip));
-        // The free point: the cancels open there and stay open to the end.
-        let free = r.free.map(ClockTime::from_secs).filter(|&f| {
-            let inside = f < len;
-            if !inside {
-                warnings.push(format!("moveset '{}': reaction '{name}' frees at or past its end; it plays out", def.id));
+        if let Some(g) = &r.get_up {
+            // A knockdown (C2c): down under the physics layer, then the get-up on the hand-back.
+            if !(g.rate.is_finite() && g.rate > 0.0 && g.roll_out.is_finite() && g.roll_out >= 0.0 && g.free.is_none_or(|f| f.is_finite() && f >= 0.0)) {
+                errors.push(err(Some(name.as_str()), "get_up: rate must be > 0, roll_out and free >= 0".into()));
+                continue;
             }
-            inside
-        });
-        let windows: Vec<Window> = free.map(|f| Window { kind: WindowKind::Cancel(ClassSet::of(&REACTION_FREE)), start: f, end: len }).into_iter().collect();
-        slots.push((slot.clone(), SlotInfo { length: Some(len), windows }));
-        rules.push(MoveRule {
-            id: id.clone(),
-            kind: MoveKind::Forced,
-            category: Category::Forced,
-            rank: 0,
-            slots: vec![slot.clone()],
-            owner: Owner::Clip { root_scale: 1.0, square_up: SquareUp::Keep, warp },
-            entry: Entry { moveset: Some(def.id.clone()), ..Entry::default() },
-            windows: WindowPolicy::Committed,
-            exits: Vec::new(),
-            launch: None,
-            steer: false,
-            redo_ticks: 0,
-            look: None,
-        });
+            let Some(up_clip) = clip_len(&g.slot) else {
+                warnings.push(format!("moveset '{}': get-up slot '{}' has no clip; knockdown '{name}' dropped", def.id, g.slot));
+                continue;
+            };
+            // Down: its slot loops (no end) until the hand-back; invulnerable throughout.
+            let up_id = format!("{id}.get_up");
+            slots.push((slot.clone(), SlotInfo { length: None, windows: Vec::new() }));
+            let exits = vec![Exit { on: ExitOn::HandBack, to: ExitTo::Rule(up_id.clone()) }];
+            rules.push(forced_rule(&id, &def.id, slot, Owner::Physics, exits));
+            let down = vec![(ClockTime::ZERO, ClockTime(u32::MAX), HitMask::ALL)];
+            moves.moves.insert(RuleKey::of(&id), forced_spec(id.clone(), TimeWarp::uniform(1.0), slot, ClockTime::from_secs(clip), down, ClockTime::ZERO));
+            // Get-up: invulnerable to the roll-out, a dodge from there, the free point's classes after.
+            let warp = TimeWarp::uniform(g.rate);
+            let len = ClockTime::from_secs(warp.move_len(0.0, up_clip));
+            let roll = ClockTime::from_secs(g.roll_out).min(len);
+            let free = free_point(g.free, len).inspect_err(|()| warnings.push(format!("moveset '{}': get-up of '{name}' frees at or past its end; it plays out", def.id))).ok().flatten();
+            let mut windows = Vec::new();
+            if roll < len {
+                windows.extend(freed(&[ActionClass::Dodge], roll, len));
+            }
+            windows.extend(free.into_iter().flat_map(|f| freed(&REACTION_FREE, f, len)));
+            if roll > ClockTime::ZERO {
+                windows.push(Window { kind: WindowKind::IFrames(HitMask::ALL), start: ClockTime::ZERO, end: roll });
+            }
+            slots.push((g.slot.clone(), SlotInfo { length: Some(len), windows }));
+            rules.push(forced_rule(&up_id, &def.id, &g.slot, Owner::Clip { root_scale: 1.0, square_up: SquareUp::Keep, warp }, Vec::new()));
+            let up = vec![(ClockTime::ZERO, roll, HitMask::ALL)];
+            moves.moves.insert(RuleKey::of(&up_id), forced_spec(up_id, warp, &g.slot, len, up, free.unwrap_or(len)));
+        } else {
+            let warp = TimeWarp::uniform(r.rate);
+            let len = ClockTime::from_secs(warp.move_len(0.0, clip));
+            // The free point: the classes are taken (accept) and cancel there, to the end.
+            let free = free_point(r.free, len).inspect_err(|()| warnings.push(format!("moveset '{}': reaction '{name}' frees at or past its end; it plays out", def.id))).ok().flatten();
+            let windows: Vec<Window> = free.into_iter().flat_map(|f| freed(&REACTION_FREE, f, len)).collect();
+            slots.push((slot.clone(), SlotInfo { length: Some(len), windows }));
+            rules.push(forced_rule(&id, &def.id, slot, Owner::Clip { root_scale: 1.0, square_up: SquareUp::Keep, warp }, Vec::new()));
+            moves.moves.insert(RuleKey::of(&id), forced_spec(id.clone(), warp, slot, len, Vec::new(), free.unwrap_or(len)));
+        }
         let rule = RuleKey::of(&id);
         match key {
             Some(k) => {
@@ -820,22 +863,6 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             None if name == "guard.hit" => reactions.guard_hit = Some(rule),
             None => reactions.guard_break = Some(rule),
         }
-        let span = SlotSpan { key: SlotKey::of(slot), start: ClockTime::ZERO, len };
-        let spec = MoveSpec {
-            id,
-            category: Category::Forced,
-            classes: ClassSet::EMPTY,
-            warp,
-            cost: 0.0,
-            slots: vec![span],
-            length: len,
-            hits: Vec::new(),
-            iframes: Vec::new(),
-            armor: Vec::new(),
-            regen_from: free.unwrap_or(len),
-            guard: None,
-        };
-        moves.moves.insert(rule, spec);
     }
     if !errors.is_empty() {
         return Err(errors);
@@ -856,4 +883,56 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         costs: def.costs,
         warnings,
     })
+}
+
+/// A reaction's free point inside its length (`Ok(None)`: none authored; `Err`: at or past the
+/// end, so the reaction plays out).
+fn free_point(free: Option<f32>, len: ClockTime) -> Result<Option<ClockTime>, ()> {
+    match free.map(ClockTime::from_secs) {
+        Some(f) if f >= len => Err(()),
+        f => Ok(f),
+    }
+}
+
+/// The rule of a one-slot forced move (a reaction, a knockdown's down or get-up).
+fn forced_rule(id: &str, moveset: &str, slot: &str, owner: Owner, exits: Vec<Exit>) -> MoveRule {
+    MoveRule {
+        id: id.to_owned(),
+        kind: MoveKind::Forced,
+        category: Category::Forced,
+        rank: 0,
+        slots: vec![slot.to_owned()],
+        owner,
+        entry: Entry { moveset: Some(moveset.to_owned()), ..Entry::default() },
+        windows: WindowPolicy::Committed,
+        exits,
+        launch: None,
+        steer: false,
+        redo_ticks: 0,
+        look: None,
+    }
+}
+
+/// The [`MoveSpec`] of a one-slot forced move.
+fn forced_spec(id: String, warp: TimeWarp, slot: &str, len: ClockTime, iframes: Vec<(ClockTime, ClockTime, HitMask)>, regen_from: ClockTime) -> MoveSpec {
+    MoveSpec {
+        id,
+        category: Category::Forced,
+        classes: ClassSet::EMPTY,
+        warp,
+        cost: 0.0,
+        slots: vec![SlotSpan { key: SlotKey::of(slot), start: ClockTime::ZERO, len }],
+        length: len,
+        hits: Vec::new(),
+        iframes,
+        armor: Vec::new(),
+        regen_from,
+        guard: None,
+    }
+}
+
+/// A reaction's way out from `from` to its end `len`: `classes` latch (accept) and cancel there.
+fn freed(classes: &[ActionClass], from: ClockTime, len: ClockTime) -> [Window; 2] {
+    let set = ClassSet::of(classes);
+    [Window { kind: WindowKind::Accept(set), start: from, end: len }, Window { kind: WindowKind::Cancel(set), start: from, end: len }]
 }

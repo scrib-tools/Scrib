@@ -67,6 +67,9 @@ pub struct Sense {
     /// The body swims ([`Phase::Swimming`]): the shell fills it from the mover's swim mode, never
     /// while a traversal warp owns the body.
     pub swim: Option<SwimSense>,
+    /// The physics layer handed the body back this tick (C2c): an [`Owner::Physics`] move takes
+    /// its [`crate::ExitOn::HandBack`] exit (the get-up). True on that tick only.
+    pub handed_back: bool,
 }
 
 /// A swimming body, as the shell senses it.
@@ -185,6 +188,8 @@ pub enum Refused {
     ApproachTimeout,
     /// An [`Owner::Approach`] move's target is further than its `max_m` at the start.
     ApproachTooFar,
+    /// The stick is past the deadzone ([`crate::Entry::still`]: a backstep).
+    Still,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,6 +234,10 @@ pub struct ActionOutput {
     pub warp: Option<WarpOutput>,
     /// Clip owner: this tick's root motion and yaw.
     pub clip: Option<ClipOutput>,
+    /// Physics owner (C2c): a move started this tick asks the shell's physics layer to take the
+    /// body, with this blow ([`crate::ActionState::push`]; default: none). The move holds until
+    /// the shell senses the hand-back ([`Sense::handed_back`]).
+    pub takeover: Option<crate::Push>,
     /// The action-clock interval this tick plays, `(t0, t1]` (equal under a full hit-stop). Chain
     /// time of the current move; windows, root motion and sweeps use it.
     pub clock: (ClockTime, ClockTime),
@@ -269,6 +278,7 @@ impl ActionOutput {
         self.prompt = None;
         self.warp = None;
         self.clip = None;
+        self.takeover = None;
         self.events.clear();
         self.refusals.clear();
     }
@@ -333,6 +343,9 @@ impl Facts {
         }
         if e.need_forward && !self.forward_ok(e) {
             return Err(Refused::Forward);
+        }
+        if e.still && self.stick.is_some() {
+            return Err(Refused::Still);
         }
         if e.lock.is_some() && e.lock != self.lock_side {
             return Err(Refused::Lock);
@@ -415,9 +428,11 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     };
 
     // 3. Buffer: latch inside accept; an airborne Jump goes to the jump buffer instead.
+    // Physics (C2c): down, nothing latches; the get-up's windows take presses again.
+    let held = seated || cur.is_some_and(|i| rules.at(i).rule.owner == Owner::Physics);
     let g = gates_of(cur, state);
-    let g = if seated { Gates { accept: ClassSet::EMPTY, ..g } } else { g };
-    let pressed = if seated { ClassSet::EMPTY } else { cmd.buttons.pressed.intersection(ClassSet::LATCHABLE) };
+    let g = if held { Gates { accept: ClassSet::EMPTY, ..g } } else { g };
+    let pressed = if held { ClassSet::EMPTY } else { cmd.buttons.pressed.intersection(ClassSet::LATCHABLE) };
     for c in pressed.iter() {
         if c == ActionClass::Jump && !sense.grounded && !coyote && !swimming {
             state.timers.jump_pressed = Some(tick);
@@ -463,6 +478,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
         started[MAX_SETTLE + 1] = i;
         cur = Some(i);
     }
+    state.push = None;
     for round in 0..=MAX_SETTLE {
         let g = gates_of(cur, state);
         let (exit, open) = match cur {
@@ -475,6 +491,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
                     ExitOn::Airborne => !sense.grounded && !fresh,
                     ExitOn::Stand => stand && !fresh,
                     ExitOn::Arrived => approach.is_some_and(|a| a.arrived(i)) && !fresh,
+                    ExitOn::HandBack => sense.handed_back && !fresh,
                 });
                 // An automatic move lasts while its entry holds; a hold move while its class is held.
                 let released = r.holds() && !fresh && cmd.buttons.held.intersection(r.classes).is_empty();
@@ -1028,6 +1045,9 @@ fn start(
     }
     if let Some(f) = focus {
         out.events.push(event(Some(f.target), EventKind::Activate(f.tag)));
+    }
+    if r.rule.owner == Owner::Physics {
+        out.takeover = Some(state.push.take().unwrap_or_default());
     }
     if let Some(l) = r.rule.launch {
         let v = match l {

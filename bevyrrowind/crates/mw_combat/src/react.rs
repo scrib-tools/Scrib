@@ -175,9 +175,10 @@ mod tests {
             .slots
             .iter()
             .find(|(n, _)| n == "react.small.front")
-            .and_then(|(_, i)| i.windows.first())
-            .map(|w| w.kind);
-        assert_eq!(cancel, Some(sf_action::WindowKind::Cancel(sf_action::ClassSet::of(&sf_combat::REACTION_FREE))));
+            .map(|(_, i)| i.windows.iter().map(|w| w.kind).collect::<Vec<_>>());
+        // The free classes latch (accept) and cancel from the free point (C2c fix).
+        let free = sf_action::ClassSet::of(&sf_combat::REACTION_FREE);
+        assert_eq!(cancel, Some(vec![sf_action::WindowKind::Accept(free), sf_action::WindowKind::Cancel(free)]));
     }
 
     #[test]

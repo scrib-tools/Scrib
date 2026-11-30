@@ -349,6 +349,9 @@ fn step_actions<G: GroundProbe + Resource>(
             soft_target: soft.and_then(|s| s.0),
             seat: seat.and_then(|s| s.0),
             swim: swim_sense(body),
+            // The physics hand-back (C2c) is sensed by the content shell that holds the takeover; none
+            // here yet (no shipped sheet authors a physics move).
+            handed_back: false,
         };
         sf_action::step(&ctx, &mut c.state, &c.command, &sense, &mut c.output);
         log_traversal_press(&rules.rules, &c.command, obstacle.as_ref(), &c.output);

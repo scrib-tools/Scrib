@@ -60,7 +60,7 @@ impl Category {
 }
 
 /// Who moves the gameplay body (action.md "Motion owners"). A1 built `Sim`, B2a `Warp`, E1 `Clip`,
-/// `IN2a` `Seated`; `Docked` and `Physics` arrive with B3 and the ragdoll work.
+/// `IN2a` `Seated`, C2c `Physics`; `Docked` arrives with B3.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Owner {
     #[default]
@@ -105,6 +105,13 @@ pub enum Owner {
     /// `max_m` refuses it at the start ([`crate::Refused::ApproachTooFar`]); it holds its slot in
     /// [`crate::ApproachState`]. Its slot is the locomotion loop.
     Approach { arrive_m: f32, arrive_rad: f32, timeout_s: f32, max_m: f32 },
+    /// Held by the shell's physics layer (a knockdown or a death; combat.md "Reactions, ragdoll and
+    /// Delirium", C2c): its first tick asks for the takeover ([`crate::ActionOutput::takeover`],
+    /// with the blow in [`crate::ActionState::push`]). While it holds there is no intent, root
+    /// motion or steering, presses don't latch, and its slot (the pose before the takeover, also
+    /// the fallback) loops; it leaves only through its [`ExitOn::HandBack`] exit, when the shell
+    /// senses the hand-back ([`crate::Sense::handed_back`]). A terminal takeover never hands back.
+    Physics,
 }
 
 /// A Clip move's facing on its first tick.
@@ -216,6 +223,8 @@ pub struct Entry {
     /// Needs the stick within 60° of the facing; with an obstacle probe, within 65° of the sensed
     /// face's inward normal instead (the traversal input cone: the body may face anywhere).
     pub need_forward: bool,
+    /// Needs the stick inside the deadzone: a dodge with no direction is a backstep (C2c).
+    pub still: bool,
     pub modes: Vec<Mode>,
     /// Any of these.
     pub states: Vec<Phase>,
@@ -287,6 +296,9 @@ pub enum ExitOn {
     Stand,
     /// An [`Owner::Approach`] move reached its target pose. Not on its first tick.
     Arrived,
+    /// An [`Owner::Physics`] move's exit: the physics layer handed the body back this tick
+    /// ([`crate::Sense::handed_back`]). Not on its first tick.
+    HandBack,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -535,6 +547,13 @@ impl RuleSetBuilder {
             }
             if r.owner != Owner::Seated && r.exits.iter().any(|e| e.on == ExitOn::Stand) {
                 errors.push(err(origin, r, "exit on Stand needs a Seated owner".into()));
+            }
+            let hand_back = r.exits.iter().any(|e| e.on == ExitOn::HandBack);
+            if r.owner == Owner::Physics && (r.slots.is_empty() || r.launch.is_some() || !hand_back) {
+                errors.push(err(origin, r, "a Physics owner needs a slot (its pose until the takeover), no launch and an exit on HandBack".into()));
+            }
+            if r.owner != Owner::Physics && hand_back {
+                errors.push(err(origin, r, "exit on HandBack needs a Physics owner".into()));
             }
             if let Some(m) = crate::approach::validate(r) {
                 errors.push(err(origin, r, m.into()));

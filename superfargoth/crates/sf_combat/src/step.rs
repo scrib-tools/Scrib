@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
-use sf_action::{ActionOutput, ActionState, CharacterId, ClassSet, ClockTime, Forced, Mode, RATE_ONE, SlotKey, TICK_HZ, TagId, Tick};
+use sf_action::{ActionOutput, ActionState, CharacterId, ClassSet, ClockTime, Forced, Mode, Push, RATE_ONE, SlotKey, TICK_HZ, TagId, Tick};
 use sf_anim::SocketTrack;
 use smallvec::SmallVec;
 
@@ -452,6 +452,8 @@ fn resolve<R: CombatRules + ?Sized>(
     });
     if let Some(rule) = rule {
         victim.action.forced = Some(Forced { rule, side: side.index() });
+        // A knockdown or death reaction under physics (C2c) takes the blow along.
+        victim.action.push = Some(Push { point: p.point - victim.body.pos, direction: toward, strength: p.row.mv, terminal: killed });
     }
     // Hit feel (C29): the hold by the attacker's weight class and the tier, never the material.
     let sheet = ctx.movesets.sheets.get(&units[p.attacker].fighter.moveset);

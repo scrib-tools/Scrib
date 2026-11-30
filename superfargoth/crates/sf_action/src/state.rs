@@ -98,6 +98,12 @@ pub struct ActionState {
     /// A reaction the combat layer (or physics) forces: the next step starts it before anything
     /// else, whatever the windows say, then clears it.
     pub forced: Option<Forced>,
+    /// The blow that comes with [`Self::forced`] (C2c): when the forced move is an
+    /// [`crate::Owner::Physics`] one, its start tick hands it to the shell in
+    /// [`crate::ActionOutput::takeover`]; the step clears it either way. Not serialized: it lives
+    /// from the combat step to the next action step.
+    #[serde(skip)]
+    pub push: Option<Push>,
     /// The lock-on target (stable id); the shell senses its position ([`crate::Sense::lock_target`]).
     pub lock: Option<TargetId>,
     /// The interaction slot this character is entering, seated in or leaving (`IN2a`): set when a
@@ -142,6 +148,21 @@ pub struct Forced {
     pub side: u8,
 }
 
+/// The blow behind a physics takeover ([`ActionState::push`], [`crate::ActionOutput::takeover`]).
+/// The default is no blow (a takeover with nothing pushing, at the feet).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Push {
+    /// Where it landed, relative to the feet (world axes), m.
+    pub point: glam::Vec3,
+    /// Its direction, unit (world axes; zero: none).
+    pub direction: glam::Vec3,
+    /// How hard, in the sender's unit (combat: the hit's motion value): the shell's physics layer
+    /// turns it into an impulse.
+    pub strength: f32,
+    /// A death: the physics layer keeps the body (never hands it back).
+    pub terminal: bool,
+}
+
 /// A Warp move's plan, fixed at start. Positions are relative to the feet on the start tick (the
 /// shell keeps that world anchor), axes are world axes.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -164,6 +185,7 @@ impl ActionState {
             body: BodyMemory { grounded: true, ..BodyMemory::default() },
             warp: None,
             forced: None,
+            push: None,
             lock: None,
             seat: None,
             seat_sensed: None,

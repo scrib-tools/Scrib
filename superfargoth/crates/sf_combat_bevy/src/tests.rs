@@ -60,7 +60,7 @@ const SHEET: &str = r#"(
             windows: [Cancel([Move], 0.70, End), NoTurn(0.0, End)],
         ),
     },
-    reactions: { (Small, Front): "react.app.small.front", (Medium, Front): "react.app.medium.front" },
+    reactions: { (Small, Front): (slot: "react.app.small.front"), (Medium, Front): (slot: "react.app.medium.front") },
     costs: (jump: 10.0, sprint_per_s: 11.0),
 )"#;
 

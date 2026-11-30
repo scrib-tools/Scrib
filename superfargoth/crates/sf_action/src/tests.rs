@@ -1043,3 +1043,20 @@ fn on_land_the_swim_keys_and_the_pitch_do_nothing() {
     assert!(v.y.abs() < 1e-6, "{v}");
     assert!(planar(v) > 0.5, "{v}");
 }
+
+// ---- Physics owner (C2c) ------------------------------------------------------------------
+
+#[test]
+fn a_physics_owner_needs_a_hand_back_exit_and_only_it_takes_one() {
+    let load = |r: &str| RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("C".into()), r).build();
+    let up = r#"(id: "up", kind: Forced, category: Forced, slots: ["up"])"#;
+    let good = format!(r#"[(id: "down", kind: Forced, category: Forced, slots: ["down"], owner: Physics, exits: [(on: HandBack, to: Rule("up"))]), {up}]"#);
+    assert!(load(&good).is_ok(), "{:?}", load(&good).err());
+    let no_exit = format!(r#"[(id: "down", kind: Forced, category: Forced, slots: ["down"], owner: Physics), {up}]"#);
+    let errors = load(&no_exit).unwrap_err();
+    assert!(errors.iter().any(|e| e.message.starts_with("a Physics owner needs")), "{errors:?}");
+    let no_slot = format!(r#"[(id: "down", kind: Forced, category: Forced, owner: Physics, exits: [(on: HandBack, to: Rule("up"))]), {up}]"#);
+    assert!(load(&no_slot).unwrap_err().iter().any(|e| e.message.starts_with("a Physics owner needs")));
+    let clip = format!(r#"[(id: "down", kind: Forced, category: Forced, slots: ["down"], exits: [(on: HandBack, to: Rule("up"))]), {up}]"#);
+    assert!(load(&clip).unwrap_err().iter().any(|e| e.message == "exit on HandBack needs a Physics owner"));
+}

@@ -47,6 +47,9 @@ const CLIPS: &[(&str, f32)] = &[
     ("guard.test.raise", 0.2),
     ("guard.test.idle", 0.5),
     ("react.test.guard.break", 0.8),
+    ("react.test.down", 1.0),
+    ("react.test.get_up", 1.2),
+    ("dodge.test.backstep", 0.6),
 ];
 
 /// Roll root track: straight ahead over the clip.
@@ -139,6 +142,8 @@ struct Actor {
     swim: Option<SwimSense>,
     /// (tick, event) of every action event.
     events: Vec<ActionEvent>,
+    /// The physics layer hands the body back on the next tick (`Sense::handed_back`; C2c).
+    hand_back: bool,
 }
 
 struct World {
@@ -160,7 +165,11 @@ fn loco() -> RuleKey {
 
 impl World {
     fn new(combat: Box<dyn CombatRules>) -> Self {
-        let sheet = sheet();
+        Self::with_sheet(combat, &sheet())
+    }
+
+    fn with_sheet(combat: Box<dyn CombatRules>, sheet: &CompiledSheet) -> Self {
+        let sheet = sheet.clone();
         let rules = rule_set(&sheet);
         let mut movesets = Movesets::default();
         movesets.insert(sheet.clone());
@@ -199,6 +208,7 @@ impl World {
             soft_aim: false,
             swim: None,
             events: Vec::new(),
+            hand_back: false,
         });
         i
     }
@@ -251,6 +261,7 @@ impl World {
                 lock_target: locks[i],
                 soft_target: soft_target.flatten(),
                 swim: a.swim,
+                handed_back: std::mem::take(&mut a.hand_back),
                 ..Sense::default()
             };
             let ctx = StepCtx { rules: &self.rules, slots: &a.slots, params: &self.params, source: a.fighter.id };
@@ -439,8 +450,11 @@ fn a_reaction_entry_plays_at_its_rate_and_frees_at_its_point() {
     let info = &s.slots.iter().find(|(n, _)| n == "react.test.small.front").unwrap().1;
     assert_eq!(info.length, Some(ClockTime::from_ticks(12)));
     let w = info.windows.as_slice();
-    assert_eq!(w.len(), 1);
-    assert_eq!((w[0].kind, w[0].start, w[0].end), (WindowKind::Cancel(ClassSet::of(&sf_combat::REACTION_FREE)), ClockTime::from_ticks(6), ClockTime::from_ticks(12)));
+    let free = ClassSet::of(&sf_combat::REACTION_FREE);
+    let got: Vec<_> = w.iter().map(|w| (w.kind, w.start, w.end)).collect();
+    let (f, end) = (ClockTime::from_ticks(6), ClockTime::from_ticks(12));
+    // Accepted and cancelling from the free point: a press there fires (C2c fix).
+    assert_eq!(got, vec![(WindowKind::Accept(free), f, end), (WindowKind::Cancel(free), f, end)]);
     // The medium entry stays at rate 1 with no window: it plays out.
     let medium = &s.slots.iter().find(|(n, _)| n == "react.test.medium.front").unwrap().1;
     assert!(medium.windows.is_empty() && medium.length == Some(ClockTime::from_secs(0.6)));
@@ -2016,4 +2030,152 @@ fn poise_rows_and_armor_windows_compile() {
     assert_eq!(l1.armor_at(l1.length), 1.0);
     let e = load(&armored("(0.10, 0.30, -0.5)"), &clip_len).unwrap_err();
     assert!(e.iter().any(|e| e.mov.as_deref() == Some("light1") && e.message.starts_with("armor:")), "{e:?}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Knockdown and backstep (C2c)
+
+/// The test sheet with a knockdown: the thrust knocks down, `(Knockdown, Front)` goes down under
+/// physics and gets up (roll-out 0.5 s, free 0.8 s of a 1.2 s clip), and a neutral-stick backstep.
+fn knockdown_text() -> String {
+    let text = SHEET
+        .replace(r#"kind: "pierce", tier: Medium"#, r#"kind: "pierce", tier: Knockdown"#)
+        .replace(
+            r#"(Medium, Front): (slot: "react.test.medium.front") }"#,
+            r#"(Medium, Front): (slot: "react.test.medium.front"), (Knockdown, Front): (slot: "react.test.down", get_up: (slot: "react.test.get_up", roll_out: 0.5, free: 0.8)) }"#,
+        )
+        .replace(
+            r#"        "roll": ("#,
+            r#"        "backstep": (
+            category: Dodge, classes: [Dodge], from: [Any], rank: 20, still: true,
+            slots: ["dodge.test.backstep"], cost: 12.0, iframes: [(0.0, 0.2, All)],
+            windows: [Cancel([Move], 0.5, End)],
+        ),
+        "roll": ("#,
+        );
+    assert!(text.contains("tier: Knockdown") && text.contains("react.test.down") && text.contains("\"backstep\""), "the test sheet changed");
+    text
+}
+
+fn knockdown_sheet() -> CompiledSheet {
+    load(&knockdown_text(), &clip_len).expect("knockdown sheet loads")
+}
+
+#[test]
+fn a_knockdown_compiles_to_a_physics_down_and_a_get_up_with_exact_windows() {
+    use sf_action::{ClassSet, ClockTime, ExitOn, ExitTo, Owner, WindowKind};
+    let s = knockdown_sheet();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    let down = s.rule_key("react.knockdown.front");
+    let up = s.rule_key("react.knockdown.front.get_up");
+    assert_eq!(s.reactions.lookup(Tier::Knockdown, Side::Back), Some(down), "a missing side falls back to front");
+    assert_eq!(s.reactions.lookup(Tier::Death, Side::Left), Some(down), "a death goes down under physics too");
+    // Down: physics-owned, out only on the hand-back into the get-up; its slot loops; invulnerable.
+    let rule = s.rules.iter().find(|r| RuleKey::of(&r.id) == down).unwrap();
+    assert_eq!(rule.owner, Owner::Physics);
+    assert_eq!(rule.exits.len(), 1);
+    assert_eq!(rule.exits[0].on, ExitOn::HandBack);
+    assert!(matches!(&rule.exits[0].to, ExitTo::Rule(id) if RuleKey::of(id) == up));
+    let info = |slot: &str| &s.slots.iter().find(|(n, _)| n == slot).unwrap().1;
+    assert_eq!(info("react.test.down").length, None);
+    assert!(info("react.test.down").windows.is_empty());
+    assert_eq!(s.moves.moves[&down].iframes, vec![(ClockTime::ZERO, ClockTime(u32::MAX), HitMask::ALL)]);
+    // Get-up: 1.2 s = 72 ticks; i-frames to the roll-out (30), dodge from it, the free classes from 48.
+    let spec = &s.moves.moves[&up];
+    let (roll, free, end) = (ClockTime::from_ticks(30), ClockTime::from_ticks(48), ClockTime::from_ticks(72));
+    assert_eq!((spec.length, spec.regen_from), (end, free));
+    assert_eq!(spec.iframes, vec![(ClockTime::ZERO, roll, HitMask::ALL)]);
+    let (dodge, all) = (ClassSet::of(&[ActionClass::Dodge]), ClassSet::of(&sf_combat::REACTION_FREE));
+    let got: Vec<_> = info("react.test.get_up").windows.iter().map(|w| (w.kind, w.start, w.end)).collect();
+    assert_eq!(
+        got,
+        vec![
+            (WindowKind::Accept(dodge), roll, end),
+            (WindowKind::Cancel(dodge), roll, end),
+            (WindowKind::Accept(all), free, end),
+            (WindowKind::Cancel(all), free, end),
+            (WindowKind::IFrames(HitMask::ALL), ClockTime::ZERO, roll),
+        ]
+    );
+
+    let bad = knockdown_text().replace("roll_out: 0.5", "roll_out: -1.0");
+    let errs = load(&bad, &clip_len).unwrap_err();
+    assert!(errs.iter().any(|e| e.message.starts_with("get_up:")), "{errs:?}");
+    let missing = load(&knockdown_text().replace("react.test.get_up", "react.test.nothing"), &clip_len).expect("compiles");
+    assert_eq!(missing.warnings, vec!["moveset 'test_sword': get-up slot 'react.test.nothing' has no clip; knockdown 'react.knockdown.front' dropped".to_owned()]);
+    assert_eq!(missing.reactions.lookup(Tier::Knockdown, Side::Front), missing.reactions.lookup(Tier::Medium, Side::Front));
+}
+
+#[test]
+fn a_knockdown_holds_under_physics_invulnerable_until_the_hand_back_then_rolls_out() {
+    let mut w = World::with_sheet(Box::new(StandardRules::default()), &knockdown_sheet());
+    w.spawn(Vec3::ZERO, 0.0);
+    let d = w.spawn(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+    w.settle();
+    let (down, up) = (w.key("react.knockdown.front"), w.key("react.knockdown.front.get_up"));
+    w.press(ActionClass::Heavy);
+    let landed = (0..60).find_map(|_| {
+        w.idle().events.iter().find_map(|e| match *e {
+            CombatEvent::HitLanded { tier, .. } => Some(tier),
+            _ => None,
+        })
+    });
+    assert_eq!(landed, Some(Tier::Knockdown));
+    // The blow rides with the forced move: along the attack (+Z), the thrust's motion value.
+    let push = w.actors[d].state.push.expect("pushed");
+    assert_eq!((push.direction, push.strength, push.terminal), (Vec3::Z, 1.5, false));
+    w.idle();
+    assert!(w.started(d, down));
+    assert_eq!(w.actors[d].out.takeover, Some(push), "the start tick asks for the takeover");
+    assert!(w.actors[d].state.push.is_none());
+    // Down: held past its clip's length, nothing latches, a second thrust is evaded.
+    let defender = w.actors[d].fighter.id;
+    let thrust = w.key("thrust");
+    let mut second = false;
+    for i in 0..150u32 {
+        let attack = if i == 90 { press(ActionClass::Heavy) } else { Command::default() };
+        let mash = match i % 10 {
+            0 => press(ActionClass::Light),
+            5 => press(ActionClass::Dodge),
+            _ => Command::default(),
+        };
+        w.run(&[attack, mash]);
+        second |= w.started(0, thrust);
+        let a = &w.actors[d];
+        assert_eq!(a.state.mov, down, "tick {i}: held until the hand-back");
+        assert!(a.out.takeover.is_none() && a.state.buffer.latched.is_empty(), "tick {i}");
+    }
+    assert!(second, "the second thrust ran");
+    assert_eq!(w.landings().len(), 1, "invulnerable while down");
+    assert!(w.log.iter().any(|(_, e)| matches!(*e, CombatEvent::Evaded { defender: who, .. } if who == defender)));
+    // The hand-back plays the get-up; a dodge mashed from its first tick rolls out at 0.5 s exactly.
+    w.actors[d].hand_back = true;
+    w.idle();
+    assert!(w.started(d, up));
+    let t0 = w.tick;
+    loop {
+        w.run(&[Command::default(), press(ActionClass::Dodge)]);
+        if w.actors[d].state.mov != up {
+            break;
+        }
+        assert!(w.tick.0 - t0.0 < 72, "no roll-out");
+    }
+    assert!(w.started(d, w.key("backstep")), "a neutral dodge out of the get-up is the backstep");
+    assert_eq!(w.tick.0 - t0.0, 30);
+}
+
+#[test]
+fn a_neutral_dodge_backsteps_and_a_directed_one_rolls() {
+    let mut w = World::with_sheet(Box::new(StandardRules::default()), &knockdown_sheet());
+    w.spawn(Vec3::ZERO, 0.0);
+    w.settle();
+    w.press(ActionClass::Dodge);
+    assert!(w.started(0, w.key("backstep")));
+    w.until_loco(0, 120);
+    let mut cmd = press(ActionClass::Dodge);
+    cmd.stick = Vec2::Y;
+    w.run(&[cmd]);
+    assert!(w.started(0, w.key("roll")));
+    let backstep = w.key("backstep");
+    assert!(w.actors[0].out.refusals.iter().any(|r| r.rule == backstep && r.reason == Refused::Still));
 }

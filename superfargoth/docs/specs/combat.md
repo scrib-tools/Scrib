@@ -413,6 +413,17 @@ Front, a missing tier to the next lower.
 - **Knockdown / Death**: a forced move with `Owner::Physics`: `sf_action` emits `PhysicsTakeover { impulse, point }` and
   holds the move until the shell's hand-back; invulnerable while down, a roll-out window on the get-up. The content routes it
   to its ragdoll (Bevyrrowind: walkers' powered ragdoll or Delirium, combat-adapter.md).
+  *As built C2c (framework, 2026-12-01):* a reaction entry with `get_up: (slot, rate, roll_out, free)` compiles to a
+  `Physics`-owned down move (its slot loops, i-frames `All` to the end, out only on `ExitOn::HandBack`) and a forced
+  get-up Clip move: i-frames to `roll_out`, `Dodge` accepted and cancelling from it (the roll-out), `REACTION_FREE` from
+  `free`. The combat step sets `ActionState::push` (point, direction, the row's mv, `terminal` on a kill) with the forced
+  move; a Death with no entry of its own falls back to the knockdown's. Reaction free points now accept their classes
+  too (before, a press there never latched). Get-up i-frames to the roll-out: a downed fighter is never hit before it
+  can act (ER gives i-frames on the get-up's first frames, cyberpost.co "invincibility frames in Elden Ring", search
+  text only: U). Tests: `sf_combat` `a_knockdown_*` (2), `sf_action` `a_physics_owner_needs_a_hand_back_exit_*`.
+- **Backstep** (C2c): a sheet move with `still: true` (`Entry::still`: the stick inside the deadzone, else
+  `Refused::Still`) ranked above the roll: a dodge with no direction backsteps, with one rolls (Elden Ring: Sportskeeda
+  "How to sprint in Elden Ring", a tap without a direction backsteps). Test `a_neutral_dodge_backsteps_*`.
 - **Physics tint**: a Medium or Large reaction may add a Stagger tint over its clip (the clip stays the move and the
   fallback; owner 2026-11-26); Knockdown/Death promote it to the takeover: [physics-tint.md](physics-tint.md) "Hits".
 

@@ -51,7 +51,7 @@ you want", R8 §1.2):
 | `Warp` | the baked root track, warped onto a target, playhead from planned progress | `Progress` root mode | vault, mantle, ledge catch, climb up, ladder ends, sit, door, lever |
 | `Docked` | the mover, along an edge or ladder | `Progress` or cycle by edge distance | hang, shimmy, ladder climb |
 | `Clip` | the baked root track at the action clock, with turn-rate and lunge windows, played through the move's `TimeWarp` (one rate, or per phase: combat.md "Moveset sheet") | `Progress` (seconds) | attacks, dodges, reactions, paired moves |
-| `Physics` | `sf_ragdoll` | `PoseInput` | knockdown, death, ragdoll victim |
+| `Physics` | the shell's physics layer (`sf_ragdoll`, a content layer such as Delirium): asked on the start tick (`ActionOutput::takeover`, the blow from `ActionState::push`), held until `Sense::handed_back` fires its `ExitOn::HandBack` exit (built C2c 2026-12-01) | `PoseInput` | knockdown, death, ragdoll victim |
 
 Gameplay never reads the evaluated pose. It reads **baked** data sampled on the action clock: root
 tracks, windows, contact times, end poses, weapon socket tracks (R6 adopt 1). That is what makes
