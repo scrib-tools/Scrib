@@ -38,6 +38,7 @@ fn def(id: &str) -> RuleDef {
         requires: vec![],
         lock: Lock::Show,
         check: None,
+        effects: vec![],
     }
 }
 

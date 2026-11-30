@@ -45,6 +45,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   the roll is seeded without the tick (player key, speaker key, check id, attempt), and `resolve` records the try in
   the player's dialogue memory per speaker (`check.<id>.<speaker>.*`, fixed point). `checks::lock` makes a passed
   check's option leave the list and a failed one `Locked { failed }` until its retry rule reopens it.
+  Outcomes (DQ-41c): picking a check option returns `OptionPicked.check`; the host runs `checks::resolve`, then
+  `DialogueSession::answer_check` answers through `check.<id>.pass/.fail` (`event.margin`). An answering rule's
+  `effects` (`DialogueEffect`: disposition, stat, fact, gold) follow its line as `DialogueOutput::Effect` for the host
+  to apply. After an NPC line the host calls `options::passives` for the player's skill interjections
+  (`passive.<concept>`, at most `dialogue.passive.max`), shown as `DialogueOutput::Interjection`.
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list, quick-reply panel (`ReplyPanel`:
   rows, bar, press = `ReplyCommand`, confirm/fade/close; DQ-39b); screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus); the reply panel (DQ-39d) is `sf_ui_screens::replies` under the HUD

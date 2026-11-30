@@ -255,6 +255,22 @@ pub struct Rule {
     pub lock: Lock,
     /// The check this option rolls (DQ-41b).
     pub check: Option<RecordId>,
+    /// Applied by the host after the line, in order (DQ-41c).
+    pub effects: Vec<DialogueEffect>,
+}
+
+/// A consequence of an answer, as plain data the host applies (dialogue-checks.md "Outcomes and
+/// effects"): rules never write outside `memory.*` themselves, as result scripts run on the host.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DialogueEffect {
+    /// On the speaker toward the context player.
+    Disposition(i32),
+    /// A stat of the context player by id (the host makes its stat operation).
+    Stat { stat: String, delta: i32 },
+    /// A world or AI fact the host routes (key text, value).
+    Fact { key: String, value: i64 },
+    /// Gold to the context player (negative: taken).
+    Gold(i64),
 }
 
 impl Rule {
@@ -274,6 +290,7 @@ impl Rule {
             requires: SmallVec::new(),
             lock: Lock::Show,
             check: None,
+            effects: Vec::new(),
         }
     }
 
@@ -346,6 +363,9 @@ pub struct RuleDef {
     pub lock: Lock,
     #[serde(default)]
     pub check: Option<RecordId>,
+    /// What the host applies after this rule's line, in order (an option's answer).
+    #[serde(default)]
+    pub effects: Vec<DialogueEffect>,
 }
 
 impl RuleDef {
@@ -374,6 +394,7 @@ impl RuleDef {
         }
         rule.lock = self.lock;
         rule.check.clone_from(&self.check);
+        rule.effects.clone_from(&self.effects);
         for w in &self.writes {
             let key = table.intern(&w.key, resolver)?;
             rule.writes.push(FactWrite { key, op: w.op, expires_ticks: w.expires_s.map(|s| secs_to_ticks(s, tick_hz)) });

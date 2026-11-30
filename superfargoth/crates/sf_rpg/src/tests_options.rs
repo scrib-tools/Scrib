@@ -44,6 +44,7 @@ fn def(rule: &str, concept: Concept) -> RuleDef {
         requires: vec![],
         lock: Lock::Show,
         check: None,
+        effects: vec![],
     }
 }
 

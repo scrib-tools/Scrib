@@ -27,7 +27,7 @@ pub use memory::{
     MemoryParams, PER_SPEAKER, RECENCY_WINDOW_S, RuleFired,
 };
 pub use rule::{
-    CmpOp, Concept, Cooldown, CooldownDef, Criterion, FactWrite, FollowUp, FollowUpDef, FollowWho, LineRef, Lock,
+    CmpOp, Concept, Cooldown, CooldownDef, Criterion, DialogueEffect, FactWrite, FollowUp, FollowUpDef, FollowWho, LineRef, Lock,
     MissingIs, PRIORITY_CONTENT, PRIORITY_FALLBACK, PRIORITY_OVERRIDE, Response, Rule, RuleDef, RuleError, Test,
     WriteDef, WriteOp, secs_to_ticks,
 };

@@ -12,7 +12,8 @@ use crate::ids::{ActorKey, PlayerId};
 use crate::link::{LinkError, LinkRules, TopicLinker};
 use crate::quest::Topics;
 use crate::options::{self, OptionEnv, OptionRow, OptionState};
-use crate::rules::{Concept, DialogueTick, FactValue, Query, QueryCtx, RuleIdx, Selection, event};
+use crate::checks::{self, CheckTry};
+use crate::rules::{Concept, DialogueEffect, DialogueTick, FactValue, Query, QueryCtx, RuleIdx, Selection, event};
 
 /// What a topic is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -161,6 +162,11 @@ pub enum DialogueOutput {
     RunResult { topic: RecordId, response: RecordId },
     /// No response passed (`None`: no greeting).
     NoResponse { topic: Option<RecordId> },
+    /// The host applies this after the line that carries it (DQ-41c), in order.
+    Effect(DialogueEffect),
+    /// The player's own thought in a skill's name (a passive check, DQ-41c): shown before the
+    /// options, no voice, never in the NPC's history.
+    Interjection { skill: RecordId, topic: RecordId, response: RecordId, text: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +228,8 @@ pub enum DialogueError {
     NoChoices,
     #[error("option {0} is locked")]
     Locked(i32),
+    #[error("no check is waiting for check `{0}`")]
+    NoCheckPending(RecordId),
     #[error("unknown topic {0}")]
     UnknownTopic(RecordId),
     #[error("{speaker:?} is talking to {holder:?}")]
@@ -239,6 +247,18 @@ pub struct DialogueSession {
     deadline: Option<Deadline>,
     /// The option set of the last shown line (non-modal, beside the topics; DQ-41a).
     option_set: Option<RecordId>,
+    /// A picked check option waiting for the host's try (DQ-41c): host-only, within one tick.
+    #[serde(skip)]
+    pending_check: Option<PendingCheck>,
+}
+
+/// A picked check option between [`DialogueSession::pick_option`] and
+/// [`DialogueSession::answer_check`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PendingCheck {
+    value: i32,
+    rule: RuleIdx,
+    check: RecordId,
 }
 
 /// What [`DialogueSession::pick_option`] produced.
@@ -249,12 +269,17 @@ pub struct OptionPicked {
     /// Rules the host reports to memory (`RuleFired`): the option's, if it has `once`,
     /// `cooldown` or writes, then the answer's, if its pick says so.
     pub fired: smallvec::SmallVec<[RuleIdx; 2]>,
+    /// A check option: the host tries this check ([`crate::checks::resolve`]) and passes the try
+    /// to [`DialogueSession::answer_check`]; `out` and `fired` are empty until then.
+    pub check: Option<RecordId>,
+    /// The concept that answered (for [`crate::options::passives`]); `None` without a line.
+    pub answered: Option<Concept>,
 }
 
 impl DialogueSession {
     /// Opens a conversation with the first accepted greeting.
     pub fn open(db: &DialogueDb, rules: &dyn DialogueRules, ctx: ConversationCtx) -> (Self, Vec<DialogueOutput>) {
-        let mut session = Self { ctx, state: SessionState::Talking, current: None, history: Vec::new(), deadline: None, option_set: None };
+        let mut session = Self { ctx, state: SessionState::Talking, current: None, history: Vec::new(), deadline: None, option_set: None, pending_check: None };
         let out = match db.select_greeting(rules, &session.ctx) {
             Some((topic, response)) => {
                 session.current = Some(topic.clone());
@@ -336,6 +361,7 @@ impl DialogueSession {
     fn show(&mut self, db: &DialogueDb, rules: &dyn DialogueRules, topic: RecordId, response: RecordId) -> Vec<DialogueOutput> {
         let text = rules.render(&self.ctx, &topic, &response);
         self.option_set = rules.option_set(&self.ctx, &topic, &response);
+        self.pending_check = None;
         let mut out = vec![DialogueOutput::Line { topic: topic.clone(), response: response.clone(), text: text.clone() }];
         if let Some(linker) = db.linker() {
             let mut learned: Vec<RecordId> = Vec::new();
@@ -447,8 +473,10 @@ impl DialogueSession {
     }
 
     /// The player picked option `value`: refused unless [`OptionState::Open`] now (a client never
-    /// decides it); the option's `then` concept answers at once (`Best`, `event.choice` =
-    /// `value`; its `delay` does not apply to an answer), shown like [`DialogueSession::ask`].
+    /// decides it). An option with a `check` waits for the host's try ([`OptionPicked::check`],
+    /// then [`DialogueSession::answer_check`]); any other answers at once through its `then`
+    /// concept (`Best`, `event.choice` = `value`; its `delay` does not apply to an answer), shown
+    /// like [`DialogueSession::ask`], followed by the answering rule's effects.
     pub fn pick_option(
         &mut self,
         db: &DialogueDb,
@@ -462,27 +490,56 @@ impl DialogueSession {
             return Err(DialogueError::Locked(value));
         }
         self.option_set = None;
-        let rule = env.rules.rule(row.idx);
-        let mut fired = smallvec::SmallVec::new();
-        if rule.writes_memory() {
-            fired.push(row.idx);
+        if let Some(check) = row.check {
+            self.pending_check = Some(PendingCheck { value, rule: row.idx, check: check.clone() });
+            return Ok(OptionPicked { out: Vec::new(), fired: smallvec::SmallVec::new(), check: Some(check), answered: None });
         }
-        let answer = rule.response.then.as_ref().and_then(|then| {
-            let q = Query::new(Concept::Named(then.concept.clone()), QueryCtx::from(&self.ctx), env.now)
-                .with(event::CHOICE, FactValue::Int(i64::from(value)));
-            match env.rules.select(&q, env.facts, env.mem) {
-                Selection::Picked(picks) => picks.into_iter().next(),
-                Selection::None { .. } => None,
-            }
+        let then = env.rules.rule(row.idx).response.then.as_ref().map(|t| Concept::Named(t.concept.clone()));
+        let q = then.map(|c| Query::new(c, QueryCtx::from(&self.ctx), env.now).with(event::CHOICE, FactValue::Int(i64::from(value))));
+        Ok(self.answer(db, rules, env, row.idx, q))
+    }
+
+    /// The host tried the pending check option (`tried`, from [`crate::checks::resolve`] after
+    /// [`DialogueSession::pick_option`]): `check.<id>.pass` or `.fail` answers (`Best`, with
+    /// `event.margin` and `event.choice`), then the answering rule's effects (dialogue-checks.md
+    /// "Outcomes and effects"). Refused unless that check is pending.
+    pub fn answer_check(
+        &mut self,
+        db: &DialogueDb,
+        rules: &dyn DialogueRules,
+        env: &OptionEnv<'_>,
+        tried: &CheckTry,
+    ) -> Result<OptionPicked, DialogueError> {
+        self.check_talking()?;
+        let pending = self.pending_check.take_if(|p| p.check == tried.check).ok_or_else(|| DialogueError::NoCheckPending(tried.check.clone()))?;
+        let q = Query::new(Concept::Named(checks::outcome_concept(&tried.check, tried.passed)), QueryCtx::from(&self.ctx), env.now)
+            .with(event::MARGIN, FactValue::Int(i64::from(tried.margin)))
+            .with(event::CHOICE, FactValue::Int(i64::from(pending.value)));
+        Ok(self.answer(db, rules, env, pending.rule, Some(q)))
+    }
+
+    /// Answers an option (`option`) with the winner of `q`: its line, then its effects in order.
+    fn answer(&mut self, db: &DialogueDb, rules: &dyn DialogueRules, env: &OptionEnv<'_>, option: RuleIdx, q: Option<Query>) -> OptionPicked {
+        let mut fired = smallvec::SmallVec::new();
+        if env.rules.rule(option).writes_memory() {
+            fired.push(option);
+        }
+        let answer = q.as_ref().and_then(|q| match env.rules.select(q, env.facts, env.mem) {
+            Selection::Picked(picks) => picks.into_iter().next(),
+            Selection::None { .. } => None,
         });
         if let Some(p) = answer.as_ref().filter(|p| p.fire) {
             fired.push(p.rule);
         }
-        let out = match answer.and_then(|p| p.response.line) {
-            Some(line) => self.show(db, rules, line.topic, line.response),
-            None => vec![DialogueOutput::NoResponse { topic: self.current.clone() }],
+        let (out, answered) = match answer.and_then(|p| p.response.line.clone().map(|l| (p, l))) {
+            Some((p, line)) => {
+                let mut out = self.show(db, rules, line.topic, line.response);
+                out.extend(env.rules.rule(p.rule).effects.iter().cloned().map(DialogueOutput::Effect));
+                (out, q.map(|q| q.concept))
+            }
+            None => (vec![DialogueOutput::NoResponse { topic: self.current.clone() }], None),
         };
-        Ok(OptionPicked { out, fired })
+        OptionPicked { out, fired, check: None, answered }
     }
 
     /// Known conversation topics this speaker has an accepted response for, by name.

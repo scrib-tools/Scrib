@@ -48,6 +48,7 @@ fn def(rule: &str, concept: &str) -> RuleDef {
         requires: vec![],
         lock: crate::rules::Lock::Show,
         check: None,
+        effects: vec![],
     }
 }
 

@@ -351,6 +351,7 @@ fn writes_outside_memory_are_refused() {
         requires: vec![],
         lock: Lock::Show,
         check: None,
+        effects: vec![],
     };
     b.insert_def(&ok, &NoResolver, 60.0).expect("memory write");
     let mut bad = ok.clone();

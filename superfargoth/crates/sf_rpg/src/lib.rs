@@ -49,3 +49,5 @@ mod tests_replies;
 mod tests_options;
 #[cfg(test)]
 mod tests_checks;
+#[cfg(test)]
+mod tests_outcomes;

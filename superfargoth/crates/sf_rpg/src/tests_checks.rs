@@ -48,6 +48,7 @@ fn opt(rule: &str, slot: &str, priority: i32, check: Option<&str>) -> RuleDef {
         requires: vec![],
         lock: Lock::Show,
         check: check.map(id),
+        effects: vec![],
     }
 }
 

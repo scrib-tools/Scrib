@@ -22,6 +22,7 @@ use sf_records::RecordId;
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::checks::{self, CheckDb, CheckLock};
+use crate::dialogue::{ConversationCtx, DialogueOutput, DialogueRules};
 use crate::rules::{
     Concept, DialogueTick, Facts, LineRef, Lock, MemoryView, Mode, Query, QueryCtx, Req, RuleDb, RuleIdx, Selection,
 };
@@ -30,6 +31,15 @@ pub const MAX: Def<u32> = def!(count "dialogue.options.max" = 4)
     .range(2, 8)
     .unit(Unit::Count)
     .help("Dialogue options listed under an NPC's line at most")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+pub const PASSIVE_MAX: Def<u32> = def!(count "dialogue.passive.max" = 2)
+    .range(0, 4)
+    .unit(Unit::Count)
+    .help("Skill interjections shown after one NPC line at most (0: none)")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
@@ -81,12 +91,14 @@ pub struct OptionEnv<'a> {
     pub max: u8,
     /// The checks options name (`None`: no retry lock is read, DQ-41a hosts).
     pub checks: Option<&'a CheckDb>,
+    /// Skill interjections per line at most ([`PASSIVE_MAX`]'s live value).
+    pub passive_max: u8,
 }
 
 impl<'a> OptionEnv<'a> {
     /// At [`MAX`]'s default.
     pub fn new(rules: &'a RuleDb, facts: &'a dyn Facts, mem: &'a dyn MemoryView, now: DialogueTick) -> Self {
-        Self { rules, facts, mem, now, max: max_options(MAX.default_value()), checks: None }
+        Self { rules, facts, mem, now, max: max_options(MAX.default_value()), checks: None, passive_max: passive_count(PASSIVE_MAX.default_value()) }
     }
 
     /// With the checks options name (their retry lock applies).
@@ -100,6 +112,11 @@ impl<'a> OptionEnv<'a> {
 /// A count from the tunable, clamped to a `Ranked` query's `u8`.
 pub fn max_options(max: u32) -> u8 {
     u8::try_from(max).unwrap_or(u8::MAX).max(1)
+}
+
+/// A count from [`PASSIVE_MAX`], clamped to a `Ranked` query's `u8` (0 allowed: none).
+pub fn passive_count(max: u32) -> u8 {
+    u8::try_from(max).unwrap_or(u8::MAX)
 }
 
 /// Whether the player may pick an option.
@@ -153,4 +170,50 @@ pub fn rows(set: &RecordId, ctx: QueryCtx, env: &OptionEnv<'_>) -> Vec<OptionRow
             OptionRow { value, rule: rule.id.clone(), idx: pick.rule, label: pick.response.line, check: rule.check.clone(), state }
         })
         .collect()
+}
+
+/// `passive.<concept>`: the passive query after a line of that concept (`passive.topic.<id>`,
+/// `passive.greeting`, `passive.<named concept>`).
+pub fn passive_concept(line: &Concept) -> RecordId {
+    RecordId::from(match line {
+        Concept::Topic(id) => format!("passive.topic.{}", id.as_str()),
+        Concept::Greeting => "passive.greeting".to_owned(),
+        Concept::Named(id) => format!("passive.{}", id.as_str()),
+    })
+}
+
+/// What [`passives`] produced.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Passives {
+    /// [`DialogueOutput::Interjection`]s, in rank order.
+    pub out: Vec<DialogueOutput>,
+    /// Rules the host reports to memory (`RuleFired`): their `once` and `cooldown` hold.
+    pub fired: SmallVec<[RuleIdx; 2]>,
+}
+
+/// The player's skill interjections after an NPC line of concept `line` (dialogue-checks.md
+/// "Passive interjections", Disco Elysium's passive checks): `passive.<concept>` `Ranked`, one
+/// winner per `slot` (the skill's stat id), at most `env.passive_max`. Each is the player's own
+/// thought in the skill's name (no voice, not the NPC's line). The session has no rule database, so
+/// the host calls this after each NPC line; [`crate::DialogueSession::answer_check`] and
+/// [`crate::DialogueSession::pick_option`] report their answer's concept for it.
+pub fn passives(env: &OptionEnv<'_>, rules: &dyn DialogueRules, ctx: &ConversationCtx, line: &Concept) -> Passives {
+    if env.passive_max == 0 {
+        return Passives::default();
+    }
+    let q = Query::new(Concept::Named(passive_concept(line)), QueryCtx::from(ctx), env.now)
+        .mode(Mode::Ranked { max: env.passive_max });
+    let Selection::Picked(picks) = env.rules.select(&q, env.facts, env.mem) else { return Passives::default() };
+    let mut out = Passives::default();
+    for pick in picks {
+        let rule = env.rules.rule(pick.rule);
+        if pick.fire {
+            out.fired.push(pick.rule);
+        }
+        let Some(l) = pick.response.line else { continue };
+        let text = rules.render(ctx, &l.topic, &l.response);
+        let skill = rule.slot.clone().unwrap_or_else(|| rule.id.clone());
+        out.out.push(DialogueOutput::Interjection { skill, topic: l.topic, response: l.response, text });
+    }
+    out
 }

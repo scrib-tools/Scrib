@@ -195,7 +195,7 @@ pub fn odds(rules: &dyn CheckRules, spec: CheckSpec, stat: f64) -> u32       // 
 
 ### Passive interjections (DQ-41c)
 
-- After each NPC line in a session, the host calls `options::passives(env_mut, ctx, concept)` (the session has no rule
+- After each NPC line in a session, the host calls `options::passives(env, rules, ctx, concept)` (the session has no rule
   DB, Today), which queries `passive.<concept>` (the line's concept: `passive.topic.<id>`, `passive.greeting`)
   `Ranked`, one winner per `slot` (the skill's stat id), at most `dialogue.passive.max` (2), and reports each pick to
   `DialogueMemory::fire`. Typical rule: criteria `player.stat.speechcraft >= 60`, `once: player` (a `cooldown`
@@ -300,6 +300,12 @@ data). The full list is in the DQ-40-REV commit message.
   refused unless `Ready`; a stat that is not a number is `CheckError::NoStat`), `DialogueMemory::{record_check,
   player_key}`, `RuleDb::read_fact`. `OptionEnv::with_checks` turns the lock on in `rows` (spent dropped before the cap:
   queried at `u8::MAX`, then capped). Tests `sf_rpg/src/tests_checks.rs` (10).
+- **DQ-41c (2026-12-01):** one pick is two host calls: `pick_option` on a check option returns `OptionPicked.check`
+  (nothing answered), the host runs `checks::resolve` (it needs `&mut DialogueMemory`, which an adapter holding a
+  memory view cannot share), then `answer_check(tried)` queries `checks::outcome_concept` with `event.margin` (new
+  `FactKey(10)`; `speaker.can_speak` moved to 11) + `event.choice`. `RuleDef/Rule.effects: Vec<DialogueEffect>` follow
+  the answer line as `DialogueOutput::Effect`; `OptionPicked.answered` names the concept for `options::passives(env,
+  rules, ctx, line)` (`PASSIVE_MAX`, returns `Interjection`s + rules to fire, as selection). Tests `tests_outcomes.rs` (6).
 
 ## Slices
 

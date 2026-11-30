@@ -342,6 +342,11 @@ pub fn lock(check: &Check, db: &RuleDb, facts: &dyn Facts, mem: &dyn MemoryView,
     if reopened { CheckLock::Ready } else { CheckLock::Failed }
 }
 
+/// `check.<id>.pass` or `check.<id>.fail`: the concept that answers a try (DQ-41c).
+pub fn outcome_concept(check: &RecordId, passed: bool) -> RecordId {
+    RecordId::from(format!("check.{}.{}", check.as_str(), if passed { "pass" } else { "fail" }))
+}
+
 /// Why a check could not be tried.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CheckError {
@@ -351,11 +356,14 @@ pub enum CheckError {
     NoStat(RecordId),
     #[error("check `{0}`: locked ({1:?})")]
     Locked(RecordId, CheckLock),
+    #[error("check `{0}`: no such check")]
+    Unknown(RecordId),
 }
 
 /// A resolved try.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckTry {
+    pub check: RecordId,
     pub passed: bool,
     pub margin: i32,
     pub roll: u32,
@@ -393,5 +401,5 @@ pub fn resolve(
     };
     let mark = CheckMark { check: check.id.clone(), speaker, passed, stat_at: fixed(stat), facts: facts_at };
     let changed = mem.record_check(ctx.player, &mark, now);
-    Ok(CheckTry { passed, margin, roll: r, attempt, odds: odds(rules, check.spec, stat), changed })
+    Ok(CheckTry { check: check.id.clone(), passed, margin, roll: r, attempt, odds: odds(rules, check.spec, stat), changed })
 }
