@@ -337,14 +337,32 @@ impl MwRules {
     /// A topic's line, with `OpenMW`'s Info Refusal when a Conversation topic failed only on
     /// disposition (`DialogueDb::select` + `MwDialogueRules::fallback`).
     pub fn topic(&self, ctx: &ConversationCtx, topic: &RecordId, facts: &dyn Facts) -> Option<(RecordId, RecordId)> {
+        match self.topic_pick(ctx, topic, facts) {
+            Ok(line) => Some(line),
+            Err(near_miss) => self.info_refusal(ctx, topic, near_miss, facts),
+        }
+    }
+
+    /// A topic's own line (`DialogueDb::select`), or whether its best INFO failed only on
+    /// disposition (`Err(true)`: a near miss).
+    pub fn topic_pick(&self, ctx: &ConversationCtx, topic: &RecordId, facts: &dyn Facts) -> Result<(RecordId, RecordId), bool> {
         let s = self.best(Concept::Topic(topic.clone()), ctx, facts, &NoMemory);
-        if let Some(l) = self.line(&s) {
-            return Some(l);
+        self.line(&s).ok_or(matches!(s, Selection::None { near_miss: true }))
+    }
+
+    /// The Info Refusal line after a near miss on a Conversation topic (`MwDialogueRules::
+    /// fallback`; none for other kinds, `OpenMW` `startDialogue` :175).
+    pub fn info_refusal(
+        &self,
+        ctx: &ConversationCtx,
+        topic: &RecordId,
+        near_miss: bool,
+        facts: &dyn Facts,
+    ) -> Option<(RecordId, RecordId)> {
+        if !near_miss || !self.conversation.contains(topic) {
+            return None;
         }
-        if matches!(s, Selection::None { near_miss: true }) && self.conversation.contains(topic) {
-            return self.line(&self.best(Concept::Topic(RecordId::new(INFO_REFUSAL)), ctx, facts, &NoMemory));
-        }
-        None
+        self.line(&self.best(Concept::Topic(RecordId::new(INFO_REFUSAL)), ctx, facts, &NoMemory))
     }
 
     /// The greeting (`DialogueDb::select_greeting`): no Info Refusal.

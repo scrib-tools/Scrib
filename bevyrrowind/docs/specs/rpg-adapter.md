@@ -326,4 +326,11 @@ Slice notes (slice 2 `MwDialogue`/`MwDialogueRules`, W3 interpreter, persuasion 
 a raw `mw.raw.<n>` fallback for ids the dotted form cannot carry: 0 on the install). `MwFacts` over `MwView`; picks
 `topic` (Info Refusal), `greeting`, `voice`, `service_refusal`. Real install: 28,045 rules, 114,565 criteria, built in
 ~0.17 s; equivalence exact over 902,268 queries (142 speakers x 3 states x every topic), 0.70 µs/query vs 2.51 for
-`accepts` (debug test build). Not wired into the session yet (DQ-24b).
+`accepts` (debug test build).
+
+**DQ-24b (2026-12-01).** `sf_rpg::DialogueRules` gained `select` / `select_greeting` (default: the first-accepted
+scan; `DialogueDb::select*` delegate), so the session, `available_topics` and `choose` need no change. `mw_rpg::
+MwRuleDialogue` (`rule_dialogue.rs`) answers them, `fallback` (Info Refusal), `speaker_answers` and `service_refusal`
+with rule queries (`MwRules::topic_pick` / `info_refusal`); text and `accepts` stay on `MwDialogueRules`, the oracle.
+The game (`mw_rpg_bevy` dialogue, services), fargoth and the DQ-3 trace use it. Install: 2.69 M session-path checks
+exact; DQ-3 output identical (15 / 355), 1.8 -> 1.4 s. `options()` comes with DQ-41a. Voice stays on `accepts` until DQ-25b.

@@ -16,6 +16,7 @@ mod filter;
 mod levelled;
 mod persuasion;
 mod result;
+mod rule_dialogue;
 mod rules;
 mod runner;
 mod script_ai;
@@ -48,6 +49,7 @@ pub use persuasion::{
     persuader_stats, persuasion_ai_ops, persuasion_change, persuasion_input, persuasion_ratings, persuasion_roll,
     session_perm_change, speechcraft_use,
 };
+pub use rule_dialogue::MwRuleDialogue;
 pub use rules::{
     CompileStats, MwFacts, MwKey, MwRules, SERVICE_REFUSAL_CONCEPT, VOICE_CONCEPTS, voice_concept,
 };

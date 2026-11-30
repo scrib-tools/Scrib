@@ -15,7 +15,7 @@ use tes3::esp::{
 };
 
 use crate::db::info;
-use crate::{ActorFacts, GlobalNumber, MwDialogue, MwDialogueRules, MwFacts, MwView};
+use crate::{ActorFacts, GlobalNumber, MwDialogue, MwDialogueRules, MwFacts, MwRuleDialogue, MwView};
 
 const SPEAKER: ActorKey = ActorKey(7);
 
@@ -110,6 +110,8 @@ fn ctx(base: &RecordId, choice: Option<i32>) -> ConversationCtx {
 #[derive(Default)]
 struct Tally {
     queries: u64,
+    /// Session-path comparisons (DQ-24b).
+    session: u64,
     mismatches: Vec<String>,
     picked: u64,
     refusals: u64,
@@ -172,6 +174,38 @@ fn compare_all(dlg: &MwDialogue, view: &dyn MwView, c: &ConversationCtx, t: &mut
     let s = Instant::now();
     let b = dlg.rules.service_refusal(c, &facts).map(|r| (topic.clone(), r));
     check("service refusal", a, b, ta, s.elapsed());
+    compare_session(dlg, view, c, t);
+}
+
+/// DQ-24b: the session's calls through [`MwRuleDialogue`] (`DialogueDb::select` /
+/// `select_greeting`, `fallback`, `speaker_answers`, `service_refusal`) answer as the oracle's.
+fn compare_session(dlg: &MwDialogue, view: &dyn MwView, c: &ConversationCtx, t: &mut Tally) {
+    let oracle = MwDialogueRules::new(dlg, view);
+    let ruled = MwRuleDialogue::new(dlg, view);
+    let mut check = |what: &str, a: &dyn std::fmt::Debug, b: &dyn std::fmt::Debug, same: bool| {
+        t.session += 1;
+        if !same && t.mismatches.len() < 20 {
+            t.mismatches.push(format!("session {what} speaker {} choice {:?}: oracle {a:?} rules {b:?}", c.speaker_base, c.choice));
+        }
+    };
+    for (topic, entry) in dlg.db.topics() {
+        let a = dlg.db.select(&oracle, c, topic);
+        let b = dlg.db.select(&ruled, c, topic);
+        check(topic.as_str(), &a, &b, a == b);
+        if entry.kind == TopicKind::Conversation {
+            let (a, b) = (oracle.fallback(c, topic), ruled.fallback(c, topic));
+            // The session asks `fallback` only after `select` found nothing.
+            if dlg.db.select(&oracle, c, topic).is_none() {
+                check("fallback", &a, &b, a == b);
+            }
+            let (a, b) = (oracle.speaker_answers(c, topic), ruled.speaker_answers(c, topic));
+            check("speaker_answers", &a, &b, a == b);
+        }
+    }
+    let (a, b) = (dlg.db.select_greeting(&oracle, c), dlg.db.select_greeting(&ruled, c));
+    check("greeting", &a, &b, a == b);
+    let (a, b) = (oracle.service_refusal(c), ruled.service_refusal(c));
+    check("service refusal", &a, &b, a == b);
 }
 
 // ---- synthetic ----
@@ -407,9 +441,10 @@ fn real_install_equivalence() {
     #[expect(clippy::cast_precision_loss, reason = "a printed mean")]
     let per = |d: Duration| d.as_secs_f64() * 1e6 / t.queries.max(1) as f64;
     eprintln!(
-        "DQ-24a: {} speakers, {} queries, {} picked, {} info refusals; µs per query: rules {:.2}, accepts {:.2}",
+        "DQ-24a/b: {} speakers, {} queries ({} session checks), {} picked, {} info refusals; µs per query: rules {:.2}, accepts {:.2}",
         speakers.len(),
         t.queries,
+        t.session,
         t.picked,
         t.refusals,
         per(t.rules),

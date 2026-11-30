@@ -25,7 +25,7 @@ use bevy_input::prelude::*;
 use bevy_log::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use mw_rpg::{
-    ActorFacts, BoundItems, DispositionExtras, DispositionInput, GlobalNumber, MwDialogue, MwDialogueRules, MwResults, MwSheets, MwSlot,
+    ActorFacts, BoundItems, DispositionExtras, DispositionInput, GlobalNumber, MwDialogue, MwRuleDialogue, MwResults, MwSheets, MwSlot,
     MwAi, MwView, MwWorld, NoSheets, NpcStates, PersuasionSession, ResultCall, ResultEffect, ResultRunner, ResultState, ScriptVar, Target, VarType, clothing_value, rank_name, record_clothing_value,
 };
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRuns, ScriptAiPush};
@@ -796,7 +796,7 @@ impl Rpg {
         let ctx = ConversationCtx { player: PlayerId::HOST, speaker, speaker_base: actor.facts.id.clone(), choice: None };
         let (session, out) = {
             let view = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
-            let rules = MwDialogueRules::new(&self.content.dialogue, &view);
+            let rules = MwRuleDialogue::new(&self.content.dialogue, &view);
             DialogueSession::open(&self.content.dialogue.db, &rules, ctx)
         };
         let mut talk = Talk { session, speaker, persuasion: PersuasionSession::default() };
@@ -821,7 +821,7 @@ impl Rpg {
         }
         let out = {
             let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
-            let rules = MwDialogueRules::new(&self.content.dialogue, &v);
+            let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
             request.apply(&mut talk.session, &self.content.dialogue.db, &rules)
         };
         match out {
@@ -845,7 +845,7 @@ impl Rpg {
         let mut effects = Vec::new();
         {
             let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
-            let rules = MwDialogueRules::new(dlg, &v);
+            let rules = MwRuleDialogue::new(dlg, &v);
             let state = ResultState { world: &self.state.world, player: &self.state.pc, env: &v };
             let mut runner = self.results.runner(state);
             for o in out {
@@ -885,7 +885,7 @@ impl Rpg {
         // The action buttons follow the state the step left (a bribe's gold, ...).
         self.refresh_actions(talk, view);
         let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
-        let rules = MwDialogueRules::new(&self.content.dialogue, &v);
+        let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
         view.refresh_from(&talk.session, &self.content.dialogue.db, &rules, &self.state.world.topics);
     }
 
@@ -915,7 +915,7 @@ impl Rpg {
             ResultEffect::Journal { quest, index } => {
                 let cmd = {
                     let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
-                    let rules = MwDialogueRules::new(&self.content.dialogue, &v);
+                    let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
                     self.content.dialogue.journal_command(&self.state.world, &quest, index, self.game_time(), |t| {
                         rules.expand(ctx, t)
                     })

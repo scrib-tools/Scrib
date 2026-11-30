@@ -14,7 +14,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   concept (`RuleDb::select`), `DialogueMemory` (once, cooldown, recency, `memory.*`; save `sf/dialogue` v1) and the
   `BarkQueue` (cues in, TTL, urgency order, dedupe, gates, cap + pre-empt, query budget, `BarkLine` out; `run` in
   `barks/mod.rs`). Morrowind INFOs compile onto it at load (`mw_rpg::rules`, `MwDialogue::rules`; equal to `accepts`
-  on the install). Not wired into the game yet: the session moves onto rules with DQ-24b, voice barks with DQ-25b.
+  on the install). Since DQ-24b the game's dialogue session, topic list, link learning and refusals pick through it (`mw_rpg::MwRuleDialogue`, the `DialogueRules::select` hooks); voice barks move with DQ-25b.
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list; screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus).
 - **Stats** (`sf_stats`): `StatTable` (content defines stats), `Sheet`, `StatOp` run by pure `apply`/`tick`

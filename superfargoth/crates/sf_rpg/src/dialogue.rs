@@ -85,14 +85,21 @@ impl DialogueDb {
         self.linker.as_ref()
     }
 
-    /// The first response under `topic` that the rules accept.
+    /// The response the rules pick under `topic` ([`DialogueRules::select`]; by default the
+    /// first one they accept).
     pub fn select(&self, rules: &dyn DialogueRules, ctx: &ConversationCtx, topic: &RecordId) -> Option<RecordId> {
-        self.topics.get(topic)?.responses.iter().find(|r| rules.accepts(ctx, topic, r)).cloned()
+        rules.select(self, ctx, topic)
     }
 
-    /// The first accepted response across the greeting topics, in order.
+    /// The greeting the rules pick ([`DialogueRules::select_greeting`]; by default the first
+    /// accepted response across the greeting topics, in order).
     pub fn select_greeting(&self, rules: &dyn DialogueRules, ctx: &ConversationCtx) -> Option<(RecordId, RecordId)> {
-        self.greetings.iter().find_map(|g| self.select(rules, ctx, g).map(|r| (g.clone(), r)))
+        rules.select_greeting(self, ctx)
+    }
+
+    /// The first response under `topic` that `accepts` passes (the default pick).
+    pub fn first_accepted(&self, topic: &RecordId, mut accepts: impl FnMut(&RecordId) -> bool) -> Option<RecordId> {
+        self.topics.get(topic)?.responses.iter().find(|r| accepts(r)).cloned()
     }
 }
 
@@ -112,6 +119,17 @@ pub struct ConversationCtx {
 /// world and character state their filters need.
 pub trait DialogueRules {
     fn accepts(&self, ctx: &ConversationCtx, topic: &RecordId, response: &RecordId) -> bool;
+    /// The response to show for `topic`. Default: the first one [`DialogueRules::accepts`]
+    /// passes, in the topic's order. An adapter on the rule database (`crate::rules`) answers
+    /// with one query instead (dialogue-rules.md "Selection").
+    fn select(&self, db: &DialogueDb, ctx: &ConversationCtx, topic: &RecordId) -> Option<RecordId> {
+        db.first_accepted(topic, |r| self.accepts(ctx, topic, r))
+    }
+    /// The greeting as (topic, response). Default: the first [`DialogueRules::select`] across
+    /// the greeting topics, in order.
+    fn select_greeting(&self, db: &DialogueDb, ctx: &ConversationCtx) -> Option<(RecordId, RecordId)> {
+        db.greetings().iter().find_map(|g| self.select(db, ctx, g).map(|r| (g.clone(), r)))
+    }
     /// The response text with macros expanded.
     fn render(&self, ctx: &ConversationCtx, topic: &RecordId, response: &RecordId) -> String;
     /// A line to show when no response under `topic` is accepted (e.g. a refusal when only

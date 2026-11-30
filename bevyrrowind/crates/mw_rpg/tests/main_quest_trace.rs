@@ -1,6 +1,6 @@
 //! DQ-3 main-quest trace (`docs/roadmaps/dialogue-quests.md` §3 decision 3): a greedy
 //! walkthrough bot over the real DIAL/INFO data, through the game's filters
-//! ([`MwDialogueRules`]) and result runner ([`MwResults`]), from the new-game state. It prints
+//! (the rule database, [`MwRuleDialogue`], since DQ-24b) and result runner ([`MwResults`]), from the new-game state. It prints
 //! the furthest stage per main-quest quest and why each one stalled. Measurement only (the
 //! lane gauge, rerun after every slice); skips (passes) when no Morrowind install is detected.
 //!
@@ -19,7 +19,7 @@ use std::time::Instant;
 
 use mw_install::MorrowindInstall;
 use mw_rpg::{
-    ActorFacts, GlobalNumber, MwDialogue, MwDialogueRules, MwResults, MwView, MwWorld, NpcStates,
+    ActorFacts, GlobalNumber, MwDialogue, MwDialogueRules, MwRuleDialogue, MwResults, MwView, MwWorld, NpcStates,
     ResultCall, ResultEffect, ResultRunner, ResultState, ScriptVar, Target, VarType, rank_name,
 };
 use sf_records::{RecordDb, RecordId};
@@ -380,7 +380,7 @@ impl<'w> Bot<'w> {
                 s: &*s,
                 player: w.player_at(ix),
             };
-            let rules = MwDialogueRules::new(w.dlg, &view);
+            let rules = MwRuleDialogue::new(w.dlg, &view);
             let state = ResultState {
                 world: &s.world,
                 player: &s.pc,
@@ -419,7 +419,7 @@ impl<'w> Bot<'w> {
             if let ResultEffect::Journal { quest, index } = &effect {
                 let cmd = {
                     let view = self.view(s, ix);
-                    let rules = MwDialogueRules::new(w.dlg, &view);
+                    let rules = MwRuleDialogue::new(w.dlg, &view);
                     w.dlg
                         .journal_command(&s.world, quest, *index, GameTime::default(), |t| {
                             rules.expand(&ctx, t)
@@ -525,7 +525,7 @@ impl<'w> Bot<'w> {
     fn open(&mut self, s: &mut State, ix: usize) -> DialogueSession {
         let (mut session, out) = {
             let view = self.view(s, ix);
-            let rules = MwDialogueRules::new(self.w.dlg, &view);
+            let rules = MwRuleDialogue::new(self.w.dlg, &view);
             DialogueSession::open(&self.w.dlg.db, &rules, self.w.ctx(ix))
         };
         self.after(s, ix, &mut session, &out);
@@ -535,7 +535,7 @@ impl<'w> Bot<'w> {
     fn ask(&mut self, s: &mut State, ix: usize, session: &mut DialogueSession, topic: &RecordId) {
         let out = {
             let view = self.view(s, ix);
-            let rules = MwDialogueRules::new(self.w.dlg, &view);
+            let rules = MwRuleDialogue::new(self.w.dlg, &view);
             session.ask(&self.w.dlg.db, &rules, topic)
         };
         if let Ok(out) = out {
@@ -546,7 +546,7 @@ impl<'w> Bot<'w> {
     fn choose(&mut self, s: &mut State, ix: usize, session: &mut DialogueSession, value: i32) {
         let out = {
             let view = self.view(s, ix);
-            let rules = MwDialogueRules::new(self.w.dlg, &view);
+            let rules = MwRuleDialogue::new(self.w.dlg, &view);
             session.choose(&self.w.dlg.db, &rules, value)
         };
         if let Ok(out) = out {
@@ -827,7 +827,7 @@ fn filter_failure(
 /// Why a setter whose conditions all pass at `ctx`'s speaker was not reached: another
 /// response wins its topic (greetings: across the greeting topics), or it needs an answer.
 fn unreached(view: &View<'_>, ctx: &ConversationCtx, setter: &Setter) -> String {
-    let rules = MwDialogueRules::new(view.w.dlg, view);
+    let rules = MwRuleDialogue::new(view.w.dlg, view);
     let db = &view.w.dlg.db;
     let speaker = &view.w.npc(ctx.speaker).expect("placed speaker").base;
     let selected = if setter.greeting {
@@ -1298,7 +1298,7 @@ fn new_game(bot: &mut Bot<'_>) -> State {
             ResultEffect::Journal { quest, index } => {
                 let cmd = {
                     let view = bot.view(&s, ix);
-                    let rules = MwDialogueRules::new(w.dlg, &view);
+                    let rules = MwRuleDialogue::new(w.dlg, &view);
                     w.dlg
                         .journal_command(&s.world, &quest, index, GameTime::default(), |t| {
                             rules.expand(&ctx, t)

@@ -21,7 +21,7 @@
 //!   [`MwService::BUTTON_ORDER`], labelled from their GMSTs; `onSelectListItem`: a button does
 //!   nothing during a choice or after goodbye, the general refusal check comes first.
 //! - `mwdialogue/dialoguemanagerimp.cpp` `checkServiceRefused`: the refusal's INFO is shown as a
-//!   dialogue line and its result script runs ([`mw_rpg::MwDialogueRules::service_refusal`]).
+//!   dialogue line and its result script runs ([`mw_rpg::MwRuleDialogue::service_refusal`]).
 //! - `mwdialogue/dialoguemanagerimp.cpp` `applyBarterDispositionChange`: a deal's disposition
 //!   change goes on the speaker's base at once, through the conversation's persuasion
 //!   bookkeeping, and is temporary (`barter disposition change is permanent` defaults off), so
@@ -47,7 +47,7 @@
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use mw_rpg::{
-    BarterTerms, Calendar, MwDialogueRules, MwEquipKind, MwEquipRules, MwService, MwServiceRules,
+    BarterTerms, Calendar, MwRuleDialogue, MwEquipKind, MwEquipRules, MwService, MwServiceRules,
     MwSheets, MwTradeHost, MwView, NoSheets, PartyTerms, PersuaderStats, TrainingSheets,
     advance_calendar, is_gold, persuader_stats, record_entry_stack,
 };
@@ -172,7 +172,7 @@ impl MwTradeHost for View<'_> {
     }
 
     fn service_refusal(&self, ctx: &ConversationCtx) -> Option<RecordId> {
-        MwDialogueRules::new(&self.c.dialogue, self).service_refusal(ctx)
+        MwRuleDialogue::new(&self.c.dialogue, self).service_refusal(ctx)
     }
 
     fn training_sheets(&self, player: PlayerId, provider: ActorKey) -> Option<TrainingSheets<'_>> {
@@ -632,7 +632,7 @@ impl Rpg {
                         g: &self.script_locals,
                         sheets,
                     };
-                    let rules = MwDialogueRules::new(&self.content.dialogue, &v);
+                    let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
                     talk.session
                         .say(&self.content.dialogue.db, &rules, &topic, &response)
                 };
