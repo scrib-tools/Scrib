@@ -341,3 +341,223 @@ fn assert_no_overlap(plans: &[(LightId, LightPlan)]) {
         }
     }
 }
+
+/// `n` still lamps, importance falling with the id, each wanting `tile_px`.
+fn lamps(n: u64, tile_px: u16) -> Vec<LightInput> {
+    #[allow(clippy::cast_precision_loss)]
+    (1..=n).map(|id| LightInput { tile_px, ..lamp(id, 100.0 / id as f32) }).collect()
+}
+
+/// Every light shows a static tile on all six faces, one side per light, within the fill.
+fn assert_all_shadowed(core: &LocalShadows, plans: &[(LightId, LightPlan)], atlas_px: u16) {
+    for (id, p) in plans {
+        assert!(p.ready, "light {id:?} is shadowed");
+        let sides: Vec<u16> = p.static_rects.iter().flatten().map(|r| r.size).collect();
+        assert_eq!(sides.len(), FACES, "light {id:?} has all six faces");
+        assert!(sides.iter().all(|s| *s == sides[0]), "one side per light: {sides:?}");
+    }
+    let texels: u64 = plans.iter().flat_map(|(_, p)| p.static_rects).flatten().map(|r| u64::from(r.size).pow(2)).sum();
+    let cap = u64::from(atlas_px).pow(2);
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let fill_cap = (cap as f64 * f64::from(FIT_FILL.default_value())) as u64;
+    assert!(texels <= fill_cap, "{texels} texels within the fill of {cap}");
+    assert_eq!(core.stats().no_tile, 0);
+    assert_eq!(core.stats().queued, 0);
+}
+
+#[test]
+fn an_oversubscribed_atlas_shadows_every_light() {
+    // Medium: 16 lamps x 6 faces x 512² = 25 M texels wanted, a 4096² atlas holds 16.8 M.
+    let sizes = AtlasSizes { static_px: 4096, live_px: 4096, min_tile: 128, max_tile: 512 };
+    let mut core = LocalShadows::new(sizes);
+    let lights = lamps(16, 512);
+    settle_all(&mut core, &lights);
+    let plans = core.plan(&lights, None);
+    assert_all_shadowed(&core, &plans, 4096);
+    // The room left goes to the most important: lamp 1 keeps 512, the last ones 256.
+    assert_eq!(plan_of(&plans, 1).static_rects[0].map(|r| r.size), Some(512));
+    assert_eq!(plan_of(&plans, 16).static_rects[0].map(|r| r.size), Some(256));
+
+    // High: 48 lamps wanting 512 to 1024 in an 8192² atlas.
+    let sizes = AtlasSizes { static_px: 8192, live_px: 8192, min_tile: 128, max_tile: 1024 };
+    let mut core = LocalShadows::new(sizes);
+    let mut lights = lamps(48, 1024);
+    for l in lights.iter_mut().skip(12) {
+        l.tile_px = 512;
+    }
+    settle_all(&mut core, &lights);
+    let plans = core.plan(&lights, None);
+    assert_all_shadowed(&core, &plans, 8192);
+}
+
+#[test]
+fn lights_arriving_one_by_one_all_end_shadowed() {
+    // New holders come one a frame while earlier ones hold big tiles: the earlier ones shrink,
+    // each face showing its old tile until the new one is drawn.
+    let sizes = AtlasSizes { static_px: 4096, live_px: 4096, min_tile: 128, max_tile: 512 };
+    let mut core = LocalShadows::new(sizes);
+    let all = lamps(16, 512);
+    for n in 1..=all.len() {
+        let lights = &all[..n];
+        let plans = core.plan(lights, Some(256));
+        assert_no_overlap(&plans);
+        confirm(&mut core, &plans);
+    }
+    for _ in 0..200 {
+        let plans = core.plan(&all, Some(256));
+        assert_no_overlap(&plans);
+        confirm(&mut core, &plans);
+    }
+    let plans = core.plan(&all, Some(256));
+    assert_all_shadowed(&core, &plans, 4096);
+}
+
+#[test]
+fn small_importance_changes_do_not_flip_tile_sides() {
+    let sizes = AtlasSizes { static_px: 4096, live_px: 4096, min_tile: 128, max_tile: 512 };
+    let mut core = LocalShadows::new(sizes);
+    let mut lights = lamps(16, 512);
+    settle_all(&mut core, &lights);
+    let before: Vec<_> = core.plan(&lights, None).into_iter().map(|(id, p)| (id, p.static_rects)).collect();
+    let mut seed = 0x9E37_u64;
+    for _ in 0..300 {
+        for l in &mut lights {
+            seed = mix(seed, 3);
+            // Within 15 % of its importance: neighbours swap places in the order often.
+            #[allow(clippy::cast_precision_loss)]
+            let jitter = 0.85 + 0.3 * (seed % 1000) as f32 / 1000.0;
+            #[allow(clippy::cast_precision_loss)]
+            let base = 100.0 / l.id.0 as f32;
+            l.importance = base * jitter;
+        }
+        let plans = core.plan(&lights, None);
+        assert_eq!(plans.iter().map(|(_, p)| u32::from(p.draw_mask())).sum::<u32>(), 0, "nothing redraws");
+        confirm(&mut core, &plans);
+    }
+    let after: Vec<_> = core.plan(&lights, None).into_iter().map(|(id, p)| (id, p.static_rects)).collect();
+    assert_eq!(before, after, "every tile kept");
+}
+
+#[test]
+fn a_resized_tile_shows_its_old_rect_until_its_redraw_is_confirmed() {
+    let sizes = AtlasSizes { static_px: 2048, live_px: 2048, min_tile: 128, max_tile: 512 };
+    let mut core = LocalShadows::new(sizes);
+    // Alone, lamp 1 gets 512 tiles.
+    let first = lamps(1, 512);
+    settle_all(&mut core, &first);
+    let old = plan_of(&core.plan(&first, None), 1).static_rects;
+    assert!(old.iter().all(|r| r.is_some_and(|r| r.size == 512)));
+    // Six more lamps: 42 faces x 512² overflow the 2048² atlas, so lamp 1 shrinks.
+    let all = lamps(7, 512);
+    let plans = core.plan(&all, None);
+    let p = plan_of(&plans, 1);
+    assert_eq!(p.static_rects, old, "still shows its drawn tiles");
+    assert!(p.draw_static_rects.iter().flatten().all(|r| r.size < 512), "redraws into smaller ones");
+    assert_ne!(p.draw_mask(), 0, "faces with room redraw first, the rest when tiles free");
+    assert!(p.ready);
+    assert_no_overlap(&plans);
+    // Unconfirmed: the old tiles stay shown.
+    let p = plan_of(&core.plan(&all, None), 1);
+    assert_eq!(p.static_rects, old);
+    // Confirmed: the new ones are shown.
+    for _ in 0..12 {
+        let plans = core.plan(&all, None);
+        confirm(&mut core, &plans);
+    }
+    let p = plan_of(&core.plan(&all, None), 1);
+    assert!(p.static_rects.iter().all(|r| r.is_some_and(|r| r.size < 512)));
+    assert!(p.static_rects.iter().all(|r| !old.contains(r)), "the old tiles went back");
+}
+
+#[test]
+fn a_lamp_of_no_importance_is_drawn_within_a_bounded_wait() {
+    // A lamp fading out of the budget (importance 0) beside a skinned NPC that redraws every frame.
+    let mut core = LocalShadows::new(SIZES);
+    let mut hi = lamp(1, 100.0);
+    let fading = lamp(2, 0.0);
+    settle_all(&mut core, &[hi]);
+    let mut drawn_at = None;
+    for frame in 0..400u64 {
+        hi.faces[0].dynamics = casters(frame, 1);
+        let plans = core.plan(&[hi, fading], Some(1));
+        if plan_of(&plans, 2).draw_mask() != 0 {
+            drawn_at = Some(frame);
+            break;
+        }
+        confirm(&mut core, &plans);
+    }
+    let floor = QUEUE_FLOOR.default_value();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let bound = (1.0 / floor).ceil() as u64 + 1;
+    let at = drawn_at.expect("the fading lamp is drawn");
+    assert!(at <= bound, "drawn at frame {at}, bound {bound}");
+}
+
+#[test]
+fn live_tiles_fit_the_live_atlas() {
+    // 16 lamps, every face holding a walking NPC: 96 live faces in a 4096² Live Atlas.
+    let sizes = AtlasSizes { static_px: 4096, live_px: 4096, min_tile: 128, max_tile: 512 };
+    let mut core = LocalShadows::new(sizes);
+    let mut lights = lamps(16, 512);
+    settle_all(&mut core, &lights);
+    for frame in 0..400u64 {
+        for l in &mut lights {
+            for f in 0..FACES {
+                l.faces[f].dynamics = casters(frame, 1);
+            }
+        }
+        let plans = core.plan(&lights, Some(4096));
+        assert_no_overlap(&plans);
+        confirm(&mut core, &plans);
+    }
+    let plans = core.plan(&lights, Some(4096));
+    assert_eq!(core.stats().no_tile, 0);
+    for (id, p) in &plans {
+        assert_eq!(p.live_mask(), 0b11_1111, "light {id:?} has a live tile on every face");
+    }
+    assert!(core.stats().live_fill <= 1.0);
+}
+
+#[test]
+fn statics_appearing_everywhere_at_once_end_drawn_under_a_budget() {
+    // The census on arrival: 16 lamps hold big tiles for one face, then their other faces' statics
+    // stream in at once, while an animated NPC moves in face 1 of each. The atlas must shrink
+    // everyone while full, under a 256-caster budget, and no face may wait for a tile forever.
+    // Fourteen 1024² tiles on face 0 fill the 4096² atlas to the fit before the rest arrive.
+    let sizes = AtlasSizes { static_px: 4096, live_px: 4096, min_tile: 128, max_tile: 1024 };
+    let mut core = LocalShadows::new(sizes);
+    let mut lights = lamps(14, 1024);
+    for l in &mut lights {
+        for f in 1..FACES {
+            l.faces[f].statics = Casters::default();
+        }
+        l.faces[0].statics = casters(1, 40);
+    }
+    settle_all(&mut core, &lights);
+    for l in &mut lights {
+        for f in 1..FACES {
+            l.faces[f].statics = casters(2, 40);
+        }
+    }
+    let mut settled_at = None;
+    for frame in 0..600u64 {
+        for l in &mut lights {
+            l.faces[1].dynamics = casters(frame, 3);
+        }
+        let plans = core.plan(&lights, Some(256));
+        assert_no_overlap(&plans);
+        let all_static = plans.iter().all(|(_, p)| p.ready && p.static_rects.iter().all(Option::is_some));
+        if all_static && core.stats().no_tile == 0 && settled_at.is_none() {
+            settled_at = Some(frame);
+        }
+        confirm(&mut core, &plans);
+    }
+    let at = settled_at.expect("every face ends with a drawn static tile");
+    assert!(at < 400, "settled at frame {at}");
+    // Steady state: only the NPC faces redraw, over a copy of their static layer.
+    let plans = core.plan(&lights, Some(256));
+    for (_, p) in &plans {
+        assert_eq!(p.draw_mask() & !0b10, 0);
+        assert!(p.draws[1] == Draw::None || p.draws[1] == Draw::DynamicOverStatic);
+    }
+}

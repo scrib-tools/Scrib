@@ -46,7 +46,7 @@ use bevy_shape::ViewFrustum;
 use bevy_transform::components::GlobalTransform;
 use sf_diag_bevy::DiagCounters;
 use sf_sky::local_shadows::{
-    self as policy, mix, AtlasSizes, Casters as CasterSet, Draw, FaceInput, FrameStats, LightId, LightInput, LightPlan,
+    self as policy, mix, AtlasSizes, Fit, Casters as CasterSet, Draw, FaceInput, FrameStats, LightId, LightInput, LightPlan,
     LocalShadows, FACES,
 };
 use sf_sky::shadow_atlas::{guard_band_fov_y, pick_tile_size, sphere_faces, AtlasRect};
@@ -79,11 +79,12 @@ pub const LOG_EVERY_FRAMES: u64 = 120; // tunables: const (fixture: diagnostic l
 /// Folded into a GPU instance batch's caster key.
 const BATCH_TAG: u64 = 0xBA7C; // tunables: const (format: hash tag)
 
-/// `shadow.lamp.v2` and `shadow.lamp.draws_per_frame`, bound live.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// `shadow.lamp.v2`, `shadow.lamp.draws_per_frame` and the fit tunables, bound live.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct LocalShadowsSettings {
     pub v2: bool,
     pub draws_per_frame: u32,
+    pub fit: Fit,
 }
 
 /// What the host did this frame (also the `local_shadows/*` gauges).
@@ -105,6 +106,9 @@ pub(crate) fn add(app: &mut App) {
     app.register_tunables(policy::TUNABLES);
     let _v2 = app.add_tunable(&policy::V2).bind_resource(|s: &mut LocalShadowsSettings, v| s.v2 = v);
     let _draws = app.add_tunable(&policy::DRAWS_PER_FRAME).bind_resource(|s: &mut LocalShadowsSettings, v| s.draws_per_frame = v);
+    let _fill = app.add_tunable(&policy::FIT_FILL).bind_resource(|s: &mut LocalShadowsSettings, v| s.fit.fill = v);
+    let _hyst = app.add_tunable(&policy::FIT_HYSTERESIS).bind_resource(|s: &mut LocalShadowsSettings, v| s.fit.hysteresis = v);
+    let _floor = app.add_tunable(&policy::QUEUE_FLOOR).bind_resource(|s: &mut LocalShadowsSettings, v| s.fit.queue_floor = v);
     app.init_resource::<LocalShadowsSettings>()
         .init_resource::<LocalShadowsStats>()
         .init_resource::<HostState>()
@@ -445,6 +449,7 @@ fn local_shadows(
         LocalShadows::new(sizes)
     });
     core.configure(sizes);
+    core.set_fit(inputs.settings.fit);
     state.frames += 1;
     state.origin.update(inputs.grids.iter());
 

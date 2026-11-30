@@ -98,8 +98,9 @@ keeps an empty depth. The budget's fade (`ShadowSlot`) rises only once every fac
 
 ### 3.4 The one queue and the budget
 
-Every frame, all stale layers are candidates. Priority = `ShadowSlot::importance` of the light × (1 + frames the layer
-has waited), and 0 for a face no camera sees (`point_shadow_faces_seen`; it waits, keeping its last draw). Candidates
+Every frame, all stale layers are candidates. Priority = the light's `ShadowSlot::importance` as a share of the frame's
+top importance, floored at `shadow.lamp.queue_floor` (a holder fading out ranks 0; unfloored it waited forever, 1148
+frames in the census log), × (1 + frames the layer has waited), and 0 for a face no camera sees (`point_shadow_faces_seen`; it waits, keeping its last draw). Candidates
 are drawn in priority order until `shadow.lamp.draws_per_frame` is spent. A layer's cost is the number of casters it
 draws (a batch counts 1, a copy counts 1). Waiting raises priority, so nothing starves; importance puts close, large
 lights first, so a carried torch and the faces around the player are drawn first.
@@ -112,9 +113,21 @@ moved, tile, statics, dynamics, unconfirmed), queue length and oldest wait, atla
 
 The budget (`shadow_budget.rs`) stays the one ranker: it picks the lights that hold a shadow (`shadow.lamp.count`,
 holder hysteresis, contrast and day gates) and fades them. The atlas follows its order:
-- tile size per light from screen size (`pick_tile_size`, F4 tiers, hysteresis `shadow.lamp.atlas.tier_hysteresis`);
-- new holders are allocated in importance order; one that doesn't fit gets the next smaller tile, down to the smallest;
-  if that fails too it holds no tile, and the budget keeps it unshadowed (its fade never rises), never dark;
+- wanted side per light from screen size (`pick_tile_size`, F4 tiers, hysteresis `shadow.lamp.atlas.tier_hysteresis`);
+- **fit (2026-11-30, SH-46: greedy allocation left 12 of 16 census lamps without tiles):** every frame the granted
+  sides must fit each atlas times `shadow.lamp.atlas.fit_fill` (the rest is room for resizes and fragmentation).
+  URP's rule (`AdditionalLightsShadowAtlasLayout.cs`: total texels vs atlas, all slices halved together until they
+  fit, the tail of the priority order dropped only below the minimum resolution; HDRP's Dynamic Rescale also scales
+  every request by one factor, `HDDynamicShadowAtlas.cs`): all wanted sides halve together; then the room left
+  upgrades lights one octave at a time, most important first. Hysteresis (Godot keeps a slot's size until the change
+  persists, `light_storage.cpp` `shadow_atlas_realloc_tolerance_msec`): a light holding a larger side ranks
+  `shadow.lamp.atlas.fit_hysteresis` times its importance, and all sides grow back only once the larger ones fit that
+  many times over. The Live Atlas is fitted the same way over the faces holding a dynamic layer (a still light's live
+  side never exceeds its static side, the copy source);
+- a face whose granted side changed takes a new tile when there is room and keeps sampling its old one until the new
+  draw is confirmed (§3.2); without room it keeps its tile and tries again next frame. A face with no tile takes the
+  largest smaller tile free, so a new holder is shadowed at once; only when even the smallest tiles cannot fit does a
+  light hold none (the budget keeps it unshadowed, never dark);
 - a light leaving the budget frees its tiles; a dynamic layer whose face no longer has a dynamic caster frees its tile.
 
 ### 3.6 Bevy side
@@ -144,6 +157,9 @@ available, unpatched, for a game that runs with the atlas off.
 |---|---|---|---|---|
 | `shadow.lamp.v2` (until L4) | bool | | off, on after L3 | switch: v1 lamp cache vs this |
 | `shadow.lamp.draws_per_frame` | casters drawn | 16-4096 | 256 | Guess; Hitman ~8 maps/frame, calibrated by L0 counters |
+| `shadow.lamp.atlas.fit_fill` | ratio | 0.5-1 | 0.875 | Guess: room for resizes + buddy fragmentation (§3.5) |
+| `shadow.lamp.atlas.fit_hysteresis` | ratio | 1-4 | 1.5 | Godot slot realloc tolerance (§3.5) |
+| `shadow.lamp.queue_floor` | ratio | 0.001-1 | 0.02 | Guess: bounds a wait to ~50 frames (§3.4) |
 | `shadow.lamp.atlas.tier_hysteresis` (kept) | octaves | 0-1 | as built | Makepad `desired_tile` |
 | `shadow.lamp.atlas.static_size`, `.live_size`, `.max_tile_px` (kept) | px | | as built | preset data |
 

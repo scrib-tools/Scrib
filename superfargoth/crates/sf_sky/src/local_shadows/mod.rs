@@ -25,7 +25,7 @@ use std::collections::HashMap;
 
 use crate::shadow_atlas::{AtlasRect, BuddyAtlas};
 
-pub use tunables::{DRAWS_PER_FRAME, TUNABLES, V2};
+pub use tunables::{DRAWS_PER_FRAME, FIT_FILL, FIT_HYSTERESIS, QUEUE_FLOOR, TUNABLES, V2};
 
 /// Faces of a point light.
 pub const FACES: usize = 6; // tunables: const (layout: the six cube faces)
@@ -205,10 +205,10 @@ struct Face {
 #[derive(Clone, Debug, Default)]
 struct Light {
     faces: [Face; FACES],
-    /// Side of its static tile set (0: none).
+    /// Static tile side granted by the fit (0: none).
     tile_px: u16,
-    /// The wanted side the set was made for: a new wanted side allocates again.
-    made_for: u16,
+    /// Live tile side granted by the fit (0: none).
+    live_px: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,13 +237,39 @@ pub struct AtlasSizes {
     pub max_tile: u16,
 }
 
+/// How tile sides are fitted into the atlases and how the queue ages (`shadow.lamp.atlas.fit_*`,
+/// `shadow.lamp.queue_floor`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    /// Share of each atlas the granted sides may fill.
+    pub fill: f32,
+    /// Incumbent bonus in the upgrade order, and the room margin before every side grows back.
+    pub hysteresis: f32,
+    /// Least share of the frame's top importance a stale layer queues with.
+    pub queue_floor: f32,
+}
+
+impl Default for Fit {
+    fn default() -> Self {
+        Self {
+            fill: FIT_FILL.default_value(),
+            hysteresis: FIT_HYSTERESIS.default_value(),
+            queue_floor: QUEUE_FLOOR.default_value(),
+        }
+    }
+}
+
 /// The policy: per-face records, the queue, the two atlases.
 #[derive(Debug)]
 pub struct LocalShadows {
     sizes: AtlasSizes,
+    fit: Fit,
     static_atlas: BuddyAtlas,
     live_atlas: BuddyAtlas,
     lights: HashMap<LightId, Light>,
+    /// Octaves every wanted side is halved by to fit (§3.5), per atlas.
+    static_level: u32,
+    live_level: u32,
     frame: u64,
     stats: FrameStats,
 }
@@ -253,9 +279,12 @@ impl LocalShadows {
     pub fn new(sizes: AtlasSizes) -> Self {
         Self {
             sizes,
-            static_atlas: BuddyAtlas::new(sizes.static_px, sizes.min_tile, sizes.max_tile),
-            live_atlas: BuddyAtlas::new(sizes.live_px, sizes.min_tile, sizes.max_tile),
+            fit: Fit::default(),
+            static_atlas: BuddyAtlas::new(sizes.static_px, sizes.min_tile, sizes.max_tile).with_reserve_texels(reserve(sizes)),
+            live_atlas: BuddyAtlas::new(sizes.live_px, sizes.min_tile, sizes.max_tile).with_reserve_texels(reserve(sizes)),
             lights: HashMap::new(),
+            static_level: 0,
+            live_level: 0,
             frame: 0,
             stats: FrameStats::default(),
         }
@@ -264,8 +293,13 @@ impl LocalShadows {
     /// New sizes drop every tile and record (the render side recreates its textures).
     pub fn configure(&mut self, sizes: AtlasSizes) {
         if sizes != self.sizes {
-            *self = Self { frame: self.frame, ..Self::new(sizes) };
+            *self = Self { frame: self.frame, fit: self.fit, ..Self::new(sizes) };
         }
+    }
+
+    /// The fit and queue tunables (live).
+    pub fn set_fit(&mut self, fit: Fit) {
+        self.fit = fit;
     }
 
     /// The atlas textures were recreated: every draw is lost, every layer stale.
@@ -322,9 +356,12 @@ impl LocalShadows {
             }
         }
 
-        // Layers no longer wanted give their tiles back; then tile sets, most important first.
+        // Layers no longer wanted give their tiles back.
+        let min = self.sizes.min_tile.max(1);
+        let mut live_faces = Vec::with_capacity(lights.len());
         for input in lights {
             let light = self.lights.entry(input.id).or_default();
+            let mut keep_live = 0u32;
             for (f, fi) in input.faces.iter().enumerate() {
                 let face = &mut light.faces[f];
                 expire(&mut face.stat, frame, &mut self.static_atlas, true, &mut stats);
@@ -333,29 +370,76 @@ impl LocalShadows {
                 if !want.stat {
                     face.stat.free(&mut self.static_atlas);
                 }
-                if !want.keep_dyn {
+                if want.keep_dyn {
+                    keep_live += 1;
+                } else {
                     face.dyn_.free(&mut self.live_atlas);
                 }
             }
+            live_faces.push(keep_live);
         }
-        let mut order: Vec<&LightInput> = lights.iter().collect();
-        order.sort_by(|a, b| b.importance.total_cmp(&a.importance).then(a.id.cmp(&b.id)));
-        for input in &order {
-            let light = self.lights.get_mut(&input.id).expect("light entered above");
-            let needed = mask(|f| !input.moving && input.faces[f].statics.any());
-            allocate(light, needed, input.tile_px, self.sizes.min_tile, &mut self.static_atlas, &mut stats);
+
+        // Sides that fit both atlases (§3.5), then the tile sets, most important first.
+        let needed: Vec<u8> = lights.iter().map(needed_static).collect();
+        let static_demand: Vec<Demand> = lights
+            .iter()
+            .zip(&needed)
+            .map(|(l, n)| Demand {
+                importance: l.importance,
+                want: l.tile_px.max(min),
+                faces: n.count_ones(),
+                current: self.lights[&l.id].tile_px,
+            })
+            .collect();
+        let static_cap = capacity(&self.static_atlas, self.fit.fill);
+        let (static_sides, level) = fit(&static_demand, static_cap, min, self.fit.hysteresis, self.static_level);
+        self.static_level = level;
+        let live_demand: Vec<Demand> = lights
+            .iter()
+            .zip(&static_sides)
+            .zip(&live_faces)
+            .map(|((l, &side), &faces)| Demand {
+                importance: l.importance,
+                // A still light's live tile starts as a copy of its static tile: never larger.
+                want: if side > 0 && !l.moving { side } else { l.tile_px.max(min) },
+                faces,
+                current: self.lights[&l.id].live_px,
+            })
+            .collect();
+        let live_cap = capacity(&self.live_atlas, self.fit.fill);
+        let (live_sides, level) = fit(&live_demand, live_cap, min, self.fit.hysteresis, self.live_level);
+        self.live_level = level;
+        let mut order: Vec<usize> = (0..lights.len()).collect();
+        order.sort_by(|&a, &b| lights[b].importance.total_cmp(&lights[a].importance).then(lights[a].id.cmp(&lights[b].id)));
+        // Faces with no tile first (a face without one shows no shadow), then resizes.
+        for resize in [false, true] {
+            for &i in &order {
+                let light = self.lights.get_mut(&lights[i].id).expect("light entered above");
+                allocate(light, needed[i], static_sides[i], min, resize, &mut self.static_atlas, &mut stats);
+            }
+        }
+        for i in order {
+            let light = self.lights.get_mut(&lights[i].id).expect("light entered above");
+            light.live_px = live_sides[i];
+            if static_sides[i] < static_demand[i].want && needed[i] != 0 || live_sides[i] < live_demand[i].want && live_faces[i] > 0 {
+                stats.downsized += 1;
+            }
         }
 
         let candidates = self.candidates(lights);
-        let plans = self.draw(candidates, lights, budget, frame, &mut stats);
+        let plans = self.draw(candidates, budget, frame, &mut stats);
         self.finish(lights, plans, stats)
     }
 
     /// Stale layers this frame.
     fn candidates(&self, lights: &[LightInput]) -> Vec<Candidate> {
         let mut candidates = Vec::new();
+        let top = lights.iter().map(|l| l.importance).fold(0.0_f32, f32::max);
         for input in lights {
             let light = &self.lights[&input.id];
+            // Importance as a share of the frame's top, floored: every layer's wait is bounded.
+            let share = if top > 0.0 { input.importance / top } else { 1.0 };
+            let rank = share.max(self.fit.queue_floor).min(1.0);
             for (f, fi) in input.faces.iter().enumerate() {
                 let face = &light.faces[f];
                 let want = wants(input, fi, face);
@@ -371,13 +455,17 @@ impl LocalShadows {
                             draw: Draw::Static,
                             content,
                             cost: fi.statics.count,
-                            priority: priority(input.importance, face.stat.waited),
+                            priority: priority(rank, face.stat.waited),
                         });
                     }
                 }
                 if let Some((draw, content, cost)) = want.dyn_ {
-                    let size_ok = face.dyn_.shown.is_some_and(|r| r.size == light_tile(light, input));
-                    if !(face.dyn_.has(content) && size_ok) && fi.seen {
+                    let size_ok = face.dyn_.shown.is_some_and(|r| r.size == light.live_px);
+                    // A still light whose static layer is on its way: the face keeps its last
+                    // dynamic draw until it can draw over the static copy, instead of drawing every
+                    // caster (all its statics) each frame an animated caster moves.
+                    let await_static = draw == Draw::DynamicAll && !input.moving && want.stat && face.stat.target.is_some() && face.dyn_.shown.is_some();
+                    if !(face.dyn_.has(content) && size_ok) && fi.seen && !await_static {
                         candidates.push(Candidate {
                             light: input.id,
                             face: f,
@@ -385,7 +473,7 @@ impl LocalShadows {
                             draw,
                             content,
                             cost,
-                            priority: priority(input.importance, face.dyn_.waited),
+                            priority: priority(rank, face.dyn_.waited),
                         });
                     }
                 }
@@ -399,18 +487,16 @@ impl LocalShadows {
     fn draw(
         &mut self,
         mut candidates: Vec<Candidate>,
-        lights: &[LightInput],
         budget: Option<u32>,
         frame: u64,
         stats: &mut FrameStats,
     ) -> HashMap<LightId, LightPlan> {
         candidates.sort_by(|a, b| b.priority.total_cmp(&a.priority).then(a.light.cmp(&b.light)).then(a.face.cmp(&b.face)));
-        let wanted: HashMap<LightId, &LightInput> = lights.iter().map(|l| (l.id, l)).collect();
         let mut plans: HashMap<LightId, LightPlan> = HashMap::new();
         let mut spent = 0u32;
         for c in candidates {
             let light = self.lights.get_mut(&c.light).expect("candidate light");
-            let tile = light_tile(light, wanted[&c.light]);
+            let tile = light.live_px;
             let face = &mut light.faces[c.face];
             let fits = budget.is_none_or(|b| spent == 0 || spent.saturating_add(c.cost) <= b);
             let (layer, atlas) = match c.which {
@@ -456,9 +542,6 @@ impl LocalShadows {
                 }
                 Which::Dynamic => {
                     stats.dynamic_draws += 1;
-                    if rect.size < tile {
-                        stats.downsized += 1;
-                    }
                     // The live rect is sampled the frame it is drawn: the old one goes back now.
                     if let Some(old) = layer.shown.filter(|old| *old != rect) {
                         atlas.free(old);
@@ -496,9 +579,6 @@ impl LocalShadows {
                     ready = false;
                 }
             }
-            if light.tile_px > 0 && light.tile_px < input.tile_px {
-                stats.downsized += 1;
-            }
             plan.ready = ready;
             stats.lights += 1;
             stats.ready_lights += u32::from(ready);
@@ -511,56 +591,148 @@ impl LocalShadows {
     }
 }
 
-/// The tile side a light's layers use: its static set's, else the wanted one.
-fn light_tile(light: &Light, input: &LightInput) -> u16 {
-    if light.tile_px > 0 { light.tile_px } else { input.tile_px }
+/// Faces of a still light that need a static tile.
+fn needed_static(input: &LightInput) -> u8 {
+    mask(|f| !input.moving && input.faces[f].statics.any())
 }
 
-/// Gives `light` one static tile per `needed` face, all of one side (§3.5): the wanted side, else
-/// the next smaller ones; a light that fits nowhere keeps the set it has (or none: unshadowed).
-/// A set already covering the faces at the side made for `want` is kept as is.
-fn allocate(light: &mut Light, needed: u8, want: u16, min: u16, atlas: &mut BuddyAtlas, stats: &mut FrameStats) {
-    let covered = (0..FACES).all(|f| needed & (1 << f) == 0 || light.faces[f].stat.target.is_some());
-    if needed == 0 || (covered && light.made_for == want) {
-        return;
+/// One light's demand on one atlas (§3.5).
+#[derive(Clone, Copy, Debug)]
+struct Demand {
+    importance: f32,
+    /// Wanted side, a power of two at least the smallest tile.
+    want: u16,
+    /// Faces that need a tile of that side.
+    faces: u32,
+    /// Side granted last frame (0: none).
+    current: u16,
+}
+
+/// Room only a shrinking tile may take (one largest tile): a face that shrinks needs its new tile
+/// while its old one is still shown, so without it a full atlas could never shrink (census
+/// 2026-11-30: grants made while few faces had statics filled the atlas, then nothing moved).
+fn reserve(sizes: AtlasSizes) -> u64 {
+    u64::from(sizes.max_tile).pow(2)
+}
+
+/// The texels the granted sides of an atlas may fill (`shadow.lamp.atlas.fit_fill`), never the
+/// shrink reserve.
+fn capacity(atlas: &BuddyAtlas, fill: f32) -> u64 {
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let cap = (atlas.total_texels() as f64 * f64::from(fill.clamp(0.0, 1.0))) as u64;
+    cap.min(atlas.total_texels().saturating_sub(atlas.reserved_texels()))
+}
+
+fn texels(side: u16, faces: u32) -> u64 {
+    u64::from(side).pow(2) * u64::from(faces)
+}
+
+/// The side each light gets in one atlas (§3.5), and the level it fitted at. The URP rule
+/// (`AdditionalLightsShadowAtlasLayout`): every wanted side is halved, all together, until the sum
+/// of texels fits; below the smallest tile the least important lights hold none. Then the room
+/// left upgrades lights one octave at a time, most important first, up to their wanted side.
+/// Hysteresis (Godot keeps a slot's size until the change persists): the level drops (every side
+/// grows) only once the larger sides fit `hysteresis` times over, and a light holding an upgraded
+/// side ranks `hysteresis` times its importance, so sides do not flip as importance shifts.
+fn fit(demands: &[Demand], cap: u64, min: u16, hysteresis: f32, level: u32) -> (Vec<u16>, u32) {
+    let hysteresis = hysteresis.max(1.0);
+    let base = |d: &Demand, k: u32| (d.want >> k.min(15)).max(min).min(d.want.max(min));
+    let total = |k: u32| demands.iter().map(|d| texels(base(d, k), d.faces)).sum::<u64>();
+    let top = demands.iter().map(|d| d.want).max().unwrap_or(min).max(min);
+    let max_level = (top / min).max(1).ilog2();
+    let mut k = level.min(max_level);
+    while k < max_level && total(k) > cap {
+        k += 1;
     }
-    let mut size = want;
-    while size >= min.max(1) {
-        // Faces whose target already has this side keep it; the others get a new tile.
-        let mut fresh: Vec<(usize, AtlasRect)> = Vec::new();
-        let mut ok = true;
-        for f in (0..FACES).filter(|f| needed & (1 << f) != 0) {
-            if light.faces[f].stat.target.is_some_and(|t| t.size == size) {
-                continue;
-            }
-            let Some(r) = atlas.alloc(size) else {
-                ok = false;
+    #[allow(clippy::cast_precision_loss)]
+    let roomy = |k: u32| total(k) as f64 * f64::from(hysteresis) <= cap as f64;
+    while k > 0 && roomy(k - 1) {
+        k -= 1;
+    }
+    let mut sides: Vec<u16> = demands.iter().map(|d| base(d, k)).collect();
+    let mut used = total(k);
+    // Ranking with the incumbent's bonus: a light holding `side` (or more) counts more.
+    let rank = |i: usize, side: u16| demands[i].importance * if demands[i].current >= side { hysteresis } else { 1.0 };
+    if used > cap {
+        // Even the smallest tiles do not fit: the least important hold none.
+        let mut order: Vec<usize> = (0..demands.len()).filter(|&i| demands[i].faces > 0).collect();
+        order.sort_by(|&a, &b| rank(a, min).total_cmp(&rank(b, min)).then(b.cmp(&a)));
+        for i in order {
+            if used <= cap {
                 break;
-            };
-            fresh.push((f, r));
+            }
+            used -= texels(sides[i], demands[i].faces);
+            sides[i] = 0;
         }
-        if ok {
-            for (f, r) in fresh {
-                let layer = &mut light.faces[f].stat;
+        return (sides, k);
+    }
+    loop {
+        let mut order: Vec<usize> = (0..demands.len()).filter(|&i| sides[i] > 0 && sides[i] < demands[i].want).collect();
+        order.sort_by(|&a, &b| rank(b, sides[b] * 2).total_cmp(&rank(a, sides[a] * 2)).then(a.cmp(&b)));
+        let mut grew = false;
+        for i in order {
+            let up = sides[i] * 2;
+            let extra = texels(up, demands[i].faces) - texels(sides[i], demands[i].faces);
+            if used + extra <= cap {
+                sides[i] = up;
+                used += extra;
+                grew = true;
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    (sides, k)
+}
+
+/// Gives each `needed` face of `light` a static target of `side` (§3.5). A face whose target has
+/// another side gets a new one when the atlas has room and keeps showing its last draw until the
+/// new target is drawn; without room it keeps its target and tries again next frame. A face with
+/// no target at all takes the largest smaller tile free, so a new light is shadowed at once.
+/// `side` 0 (no room even for the smallest tiles): the light holds none.
+/// `resize`: this pass serves faces that have a target of another side, else faces without one.
+fn allocate(light: &mut Light, needed: u8, side: u16, min: u16, resize: bool, atlas: &mut BuddyAtlas, stats: &mut FrameStats) {
+    light.tile_px = side;
+    for f in (0..FACES).filter(|f| needed & (1 << f) != 0) {
+        let layer = &mut light.faces[f].stat;
+        if layer.target.is_some() != resize {
+            continue;
+        }
+        if side == 0 {
+            layer.free(atlas);
+            stats.no_tile += 1;
+            continue;
+        }
+        if layer.target.is_some_and(|t| t.size == side) {
+            continue;
+        }
+        // A shrinking face may take the reserve: it frees more than it takes once drawn.
+        let shrinks = layer.target.is_some_and(|t| t.size > side);
+        let fresh = if shrinks { atlas.alloc_handover(side) } else { atlas.alloc(side) }.or_else(|| {
+            if layer.target.is_some() {
+                return None;
+            }
+            let mut smaller = side / 2;
+            while smaller >= min {
+                if let Some(r) = atlas.alloc(smaller) {
+                    return Some(r);
+                }
+                smaller /= 2;
+            }
+            None
+        });
+        match fresh {
+            Some(r) => {
                 // An old target never shown and not in flight goes back.
                 if let Some(old) = layer.target.filter(|t| Some(*t) != layer.shown && layer.inflight.is_none_or(|i| i.rect != *t)) {
                     atlas.free(old);
                 }
                 layer.target = Some(r);
             }
-            light.tile_px = size;
-            light.made_for = want;
-            return;
+            None if layer.target.is_none() => stats.no_tile += 1,
+            None => {}
         }
-        for (_, r) in fresh {
-            atlas.free(r);
-        }
-        size /= 2;
-    }
-    // Fits nowhere: keep what it has, try again when the wanted side changes.
-    light.made_for = want;
-    if !covered {
-        stats.no_tile += 1;
     }
 }
 
@@ -616,7 +788,9 @@ fn live_rect(layer: &Layer, want: u16, min: u16, atlas: &mut BuddyAtlas) -> Opti
         if layer.shown.is_some_and(|r| r.size == size) {
             return layer.shown;
         }
-        if let Some(r) = atlas.alloc(size) {
+        // A shrinking tile may take the reserve (its old one goes back as it is drawn).
+        let shrinks = layer.shown.is_some_and(|r| r.size > size);
+        if let Some(r) = if shrinks { atlas.alloc_handover(size) } else { atlas.alloc(size) } {
             return Some(r);
         }
         size /= 2;
