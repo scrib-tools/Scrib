@@ -2,7 +2,7 @@
 //! `sf_action` move rules and a combat move table, fighters and vitals, hit and hurt volumes with
 //! sub-stepped weapon sweeps, the contact order, the [`CombatRules`] seam with the modern
 //! [`StandardRules`], reaction tiers and hit-stop, and a sparring partner's strike schedule
-//! ([`SparSchedule`], C2a), and the NPC attack token pools ([`tokens`], C6a; combat-npc.md).
+//! ([`SparSchedule`], C2a), and the NPC attack token pools ([`tokens`], C6a) and move picker ([`npc`], C6b; combat-npc.md).
 //!
 //! Slice C1a. The feel layer (this crate and `sf_action`) owns timing and never computes damage;
 //! rules decide numbers; content supplies sheets, clips and stats. Per fixed tick, a host runs
@@ -22,6 +22,7 @@ mod hitstop;
 pub mod item_use;
 pub mod load;
 mod lock;
+pub mod npc;
 mod packet;
 pub mod poise;
 mod react;

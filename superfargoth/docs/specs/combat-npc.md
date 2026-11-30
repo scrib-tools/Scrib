@@ -84,9 +84,9 @@ ER-style selection [M] with Veloren's gate fields (C-R1 §4): filter by legality
 - **Choice**: `sf_combat::roll(seed ^ SALT_PICK, fighter, tick)` over the summed weights (salts per stream: pick,
   react, aim; seed from the world's net seed). No legal row: `Close { to_m }` (the band of the best-weighted row out of
   reach) or `Wait`. Chains: a row's `chain` lists continuations, `on_hit` ones only after the previous move landed (ER).
-- **Output** `NpcIntent { Attack { move, class, dir, hold_ticks }, React(Reaction), Close { to_m }, Wait { ring_m }, Hold }`;
-  `npc::command` presses `class` with `stick` = the swing direction (decision 7), `hold_ticks` for charges, `view` at the
-  aim point and `face_view` set (no lock-on needed).
+- **Output** `NpcIntent { Attack { move }, React(Reaction), Close { to_m }, Wait { ring_m }, Hold }`;
+  `npc::command` (C6e) presses the move's class from the sheet (no swing direction: the move names its clip, decision 7 of
+  2026-11-30), `view` at the aim point and `face_view` set (no lock-on needed); charge holds come with C6e.
 
 Table shape (content RON, record kind `Tactics`, one per species or sheet; patchable like `Moveset`):
 
@@ -257,3 +257,12 @@ Rows and verification: combat roadmap Stage 4 (and C8e in Stage 5).
   releases, tick)` (the tuning is a parameter beside the spec signature): expiries, releases, then sorted requests; robbed
   and expired holds cool down too. `TokenRelease { Hold, Fighter, Target }`; `commit` on an attack start, `at_recovery` gives
   the Recovery / ChainCap release. Bevy glue (`CombatSystems::Tokens`) lands with its first caller (C6e). Tests: `tokens_tests.rs`.
+
+## As built (C6b, 2026-12-01)
+
+- `sf_combat::npc`: `MoveReach` (`timing()` from the compiled move; travel / sweep / arc given by the caller until the bake
+  measures them, C6e), `Tactics` / `TacticRow` / `Gate` (RON; `token: Some(Melee)`; `react` / `phases` ignored until C6c / C6f),
+  `TargetView`, `NpcState { memory, cooldowns, waiting_since }`, `candidates()` + `pick(input, tactics, state, &PickTuning,
+  &TokenTuning) -> (NpcIntent, Option<TokenRequest>)`. A `band` overrides min and max; `Close` goes to its middle; the punish
+  rule compares startup only (travel is inside it); habits fade linearly (1 per `habit_decay_s`, deterministic) and gate at
+  `combat.npc.pick.habit_min` 1.0 (Guess, new). Tests: `npc_tests.rs` (seed 42 golden).
