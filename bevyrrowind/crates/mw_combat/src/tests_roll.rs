@@ -72,11 +72,14 @@ impl Rig {
 
 }
 
-/// The first tick (move ticks after its start) a window of `mov` containing `class` opens.
+/// The first tick (move ticks after its start) a window of `mov` containing `class` opens. A move with
+/// `phases` (a cooked Morrowind swing, AN34) authors clip seconds: its warp maps them to move time.
 fn opens(mov: &str, class: ActionClass, cancel: bool) -> u32 {
     let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
     let def: SheetDef = ron.from_str(SWORD_1H).unwrap();
-    let start = def.moves[mov]
+    let m = &def.moves[mov];
+    let to_move = |s: f32| if m.phases.is_empty() { s } else { sf_action::TimeWarp::from_phases(&m.phases, m.rate).unwrap().move_at(s) };
+    let start = m
         .windows
         .iter()
         .find_map(|w| match w {
@@ -85,7 +88,7 @@ fn opens(mov: &str, class: ActionClass, cancel: bool) -> u32 {
             _ => None,
         })
         .unwrap_or_else(|| panic!("{mov}: no window for {class:?}"));
-    ClockTime::from_secs(start).0.div_ceil(ClockTime::from_ticks(1).0)
+    ClockTime::from_secs(to_move(start)).0.div_ceil(ClockTime::from_ticks(1).0)
 }
 
 /// Mashing the button through a roll (press one tick, release the next) chains a second roll
@@ -121,12 +124,23 @@ fn mashing_dodge_during_a_roll_chains_rolls_at_the_dodge_cancel() {
 }
 
 /// Inside an attack's Dodge cancel the press itself rolls (on its tick, the button still down);
-/// inside its accept but before the cancel, the held press is buffered and rolls at the cancel.
+/// inside its accept but before the cancel, the held press is buffered and rolls at the cancel. The
+/// Morrowind swings' Dodge cancel (`Hit` + `.cancel.dodge_s`) lands at or past their short follow's end
+/// (C4: light1 ends 0.33 s after its hit): the buffered press then rolls as the move ends.
 #[test]
 fn a_press_during_an_attacks_dodge_window_rolls_without_waiting_for_the_release() {
     let cancel = opens("light1", ActionClass::Dodge, true);
     let accept = opens("light1", ActionClass::Dodge, false);
-    for (press_at, rolls_at) in [(cancel + 3, cancel + 3), (u32::midpoint(accept, cancel), cancel)] {
+    let len = {
+        let r = Rig::new();
+        let spec = &r.sheet.moves.moves[&r.key("light1")];
+        spec.length.0.div_ceil(ClockTime::from_ticks(1).0)
+    };
+    let mut cases = vec![(u32::midpoint(accept, cancel), cancel.min(len))];
+    if cancel + 3 < len {
+        cases.push((cancel + 3, cancel + 3));
+    }
+    for (press_at, rolls_at) in cases {
         let mut r = Rig::new();
         r.input.press(ActionClass::Light);
         r.step();

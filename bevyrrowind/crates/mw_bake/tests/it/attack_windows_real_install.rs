@@ -216,3 +216,57 @@ fn creature_attack_keys_cook_into_windows() {
         check_section(&mut set, "WeaponOneHand", attack, &p);
     }
 }
+
+/// C4 on the real data: every attack slot of the sword sheet is a game-clip slot whose Morrowind part cooks on the male
+/// set, the strike clips carry the keys the game re-cooks the sheet from (`mw_player_bevy::combat::strike_keys`: the
+/// `attack.charge` window, `Min Hit`, `Hit` or the clip's end), that cook touches every attack move and gives the sheet's
+/// authored windows (the RON = this install's keys), and the cooked sheet compiles with every move.
+#[test]
+fn the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys() {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_HIT, ATTACK_MIN_HIT};
+    let Some(l) = load() else { return };
+    let male = &HUMANOID_SETS[0];
+    let files: Vec<String> = male.animations.iter().map(|f| (*f).to_owned()).collect();
+    let mut set = l.set(male.name, male.skeleton, &files).expect("male set loads");
+    let (refs, _) = mw_graphs::sources::SourcesManifest::builtin().graph_clips("humanoid");
+    let mut clips: Vec<(String, Arc<sf_anim::Clip>)> = Vec::new();
+    for slot in mw_combat::sheet_slots(mw_combat::SWORD_1H).unwrap().into_iter().filter(|s| s.starts_with("attack.")) {
+        let r = &refs.iter().find(|(n, _)| *n == slot).unwrap_or_else(|| panic!("{slot}: not a graph clip")).1;
+        assert!(r.source.starts_with("WeaponOneHand@"), "{slot}: plays {} (a Morrowind swing only)", r.source);
+        let clip = set.cooked(&r.source).unwrap_or_else(|e| panic!("{slot} ({}): {e}", r.source));
+        println!("C4 {slot}: {} {:.3} s, {} events", r.source, clip.duration, clip.events.len());
+        clips.push((slot, clip));
+    }
+    assert_eq!(clips.len(), 8, "three strikes, three small follows, two medium");
+    let clip = |s: &str| clips.iter().find(|(n, _)| n == s).map(|(_, c)| c.clone());
+    let keys_of = |slot: &str| {
+        let strike = clip(slot)?;
+        let charge = strike.events.iter().find(|e| e.name == ATTACK_CHARGE)?;
+        let at = |name: &str| strike.events.iter().find(|e| e.name == name && e.payload == charge.payload).map(|e| e.time);
+        let lens = FollowSize::ALL.map(|size| clip(&windows::follow_slot(slot, size)).map(|c| c.duration));
+        AttackKeys::from_strike(charge.time, charge.end?, at(ATTACK_MIN_HIT), at(ATTACK_HIT).unwrap_or(strike.duration), lens).ok()
+    };
+    let authored = mw_combat::parse_sheet(mw_combat::SWORD_1H).unwrap();
+    let mut def = authored.clone();
+    let cooked = windows::cook_sheet(&mut def, &keys_of, &WindowParams::default());
+    assert_eq!(cooked, ["heavy1", "heavy2", "light1", "light2", "light3"], "every attack cooks from its clip's keys");
+    for name in &cooked {
+        let (a, c) = (&authored.moves[name], &def.moves[name]);
+        let secs = |w: &WindowDef| match w {
+            WindowDef::Accept(_, t, e) | WindowDef::Cancel(_, t, e) | WindowDef::Turn(_, t, e) | WindowDef::NoTurn(t, e) => (*t, if let At::Secs(s) = e { *s } else { -1.0 }),
+        };
+        // Turn's first number is its rate; compare the times only. Key times are frames at 1/30 s, the RON rounds to ms.
+        for (x, y) in a.windows.iter().zip(&c.windows) {
+            let ((t0, e0), (t1, e1)) = (secs(x), secs(y));
+            assert!((t0 - t1).abs() < 2e-3 && (e0 - e1).abs() < 2e-3, "{name}: authored {x:?} vs the install's {y:?}");
+        }
+        let (ha, hc) = (windows::hit_window(&a.hits[0]), windows::hit_window(&c.hits[0]));
+        assert!((ha.0 - hc.0).abs() < 2e-3 && ha.1.zip(hc.1).is_some_and(|(x, y)| (x - y).abs() < 2e-3), "{name}: hit {ha:?} vs {hc:?}");
+    }
+    let len = |s: &str| clip(s).map(|c| c.duration).or(Some(0.5));
+    let sheet = sf_combat::compile(&def, &len).expect("the cooked sheet compiles");
+    for name in ["light1", "light2", "light3", "heavy1", "heavy2"] {
+        let spec = &sheet.moves.moves[&sheet.rule_key(name)];
+        println!("C4 {name}: {:.3} s, hit {:.3}-{:.3} s (move time)", spec.length.secs(), spec.hits[0].start.secs(), spec.hits[0].end.secs());
+    }
+}

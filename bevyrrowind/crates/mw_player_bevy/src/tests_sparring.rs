@@ -18,26 +18,30 @@ use crate::dummy::{DummyKind, Sparring, SparringRules, TrainingDummy};
 use crate::tests::Statics;
 use crate::tests_combat::{armed_with, look_right};
 
-/// The harness's slot length (every sheet slot, `armed_with`), s.
+/// The harness's slot length of the reactions (`armed_with`), s.
 const SLOT_LEN: f32 = 0.5;
+/// light1's strike clip (`attack.sword_1h.slash`, `Start`..`Hit`) and its hit stroke, clip s (male keys:
+/// `Min Hit` 0.600, `Hit` 0.800).
+const SLASH: (&str, f32, f32, f32) = ("attack.sword_1h.slash", 0.8, 0.6, 0.8);
 
 fn ramp(t: f32, a: f32, b: f32, from: f32, to: f32) -> f32 {
     from + (to - from) * ((t - a) / (b - a)).clamp(0.0, 1.0)
 }
 
-/// A straight slash across the attacker's front over light1's hit window (0.14-0.28 s): the
+/// A straight slash across the attacker's front over light1's strike (`Min Hit`..`Hit`, [`SLASH`]): the
 /// weapon socket at chest height 0.3 m ahead, sweeping x -1 -> 1, the blade pointing forward
 /// (socket +Y turned onto +Z), so it crosses a defender standing 0.7-1.5 m ahead.
 pub(crate) fn slash_tracks(app: &mut App) {
-    let track = SocketTrack::from_fn(SLOT_LEN, 60.0, |t| Trs {
-        translation: Vec3::new(ramp(t, 0.14, 0.28, -1.0, 1.0), 1.2, 0.3),
+    let (slot, len, from, to) = SLASH;
+    let track = SocketTrack::from_fn(len, 60.0, |t| Trs {
+        translation: Vec3::new(ramp(t, from, to, -1.0, 1.0), 1.2, 0.3),
         rotation: Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
         ..Trs::IDENTITY
     });
     app.world_mut()
         .resource_mut::<CombatData>()
         .sockets
-        .insert(SlotKey::of("attack.sword_1h.light1"), track);
+        .insert(SlotKey::of(slot), track);
 }
 
 /// Per fixed tick, after the combat step: move starts, landed hits and deaths.
@@ -237,6 +241,12 @@ fn strikes_in_reach(view: ViewChoice) {
         .collect();
     assert_eq!(hits.len(), 3, "one landing per swing: {hits:?}");
     let react = s.reaction(Tier::Small, Side::Front);
+    // light1's hit window in move time (its Morrowind keys through the per-phase rates).
+    let window = {
+        let sheet = s.app.world().resource::<PlayerCombat>().sheet.clone().unwrap();
+        let row = sheet.moves.moves[&sheet.rule_key("light1")].hits[0];
+        (row.start.secs(), row.end.secs())
+    };
     for (&(t, h), &strike) in hits.iter().zip(&want) {
         assert_eq!(
             (h.attacker, h.defender, h.tier, h.side),
@@ -244,8 +254,8 @@ fn strikes_in_reach(view: ViewChoice) {
         );
         let into = t - start - strike;
         assert!(
-            (ticks(0.14)..=ticks(0.28) + 1).contains(&into),
-            "landed {into} ticks into light1 (window 0.14-0.28 s)"
+            (ticks(window.0)..=ticks(window.1) + 1).contains(&into),
+            "landed {into} ticks into light1 (window {window:?} s)"
         );
         // The reaction starts on the next tick and ends (another move starts) within its clip
         // plus the hit-stop.

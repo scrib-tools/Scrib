@@ -129,6 +129,13 @@ first-person graphs carry 24 `Additive` nodes above both slots, `upper` mask, we
 (`mw_graphs::build::accent_param`, default 0); `mw_combat::accent::accent_weights` (smoothstep ramps, 3 `Presentation` tunables)
 is driven by `mw_player_bevy` from the playing clip's `attack.charge` end and `attack.hit` keys (library clips have none).
 
+**As built (C4 clip pass, 2026-12-01).** The sword sheet plays Morrowind's swings only: slots `attack.sword_1h.<chop|slash|
+thrust>` (strike) and `.small` / `.medium` (follows), game-clip slots in `sources.ron` (no library candidate: the slot's
+`Clip` fallback is its clip, `mw_graphs::sources`). Lights slash → thrust → chop (Medium finisher) on `.small`, heavies
+chop → slash on `.medium`, hit `kind` = the swing, `root_scale` 0. Authored windows = the cook of the male keys (test
+`authored_windows_are_the_male_keys_cook`); `mw_player_bevy::combat::load_sheet` re-cooks them from the baked clips' keys
+(`strike_keys`, `windows::cook_sheet`; test `the_sheet_cooks_its_swings_from_the_clips_keys`). Step-in: C4w. `ik.feet` (B5) absent.
+
 ## Creature attack clips (AN32b; AN33 cooks, C6f uses)
 
 Input AN32b (ledger animation; `mw_bake/tests/it/attack_clips_survey.rs`, ignored test `creature_attack_clips`): 89 creature

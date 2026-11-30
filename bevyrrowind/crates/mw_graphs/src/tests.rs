@@ -281,5 +281,6 @@ fn classic_keeps_the_morrowind_graph() {
 /// over-extension unplant, default 0.99). `AN1d`: `FootGuards` gained `plant_speed`,
 /// `heel_rise`, `toe_rise` and `lift` (plant detection on the final pose). `AN26b`: the seat
 /// montage slots (`seat.*`, sources.ron) joined `slot_clips`. `AN34b`: the 24 attack accent
-/// `Additive` nodes and params (weight 0 unless a host drives them).
-const CLASSIC_DIGEST: u64 = 0xbebd_e6b2_0d55_5a5d;
+/// `Additive` nodes and params (weight 0 unless a host drives them). C4: the sword's montage slots are
+/// Morrowind's swings (`attack.sword_1h.<chop|slash|thrust>[.small|.medium]`, sources.ron).
+const CLASSIC_DIGEST: u64 = 0x7c04_95ff_0634_c17f;

@@ -185,10 +185,37 @@ pub struct StancePlay(Option<(SlotId, Readiness)>);
 #[action_output(bool)]
 pub struct ReadyWeaponAction;
 
-/// Compiles the sword sheet against `clips`' lengths (warnings and errors logged).
+/// The attack keys of strike slot `slot` off its baked clip (C4): `Min Attack`..`Max Attack` from its
+/// `attack.charge` window, `Min Hit`, `Hit` (else the clip's end: the strike is cut `Start`..`Hit`), and its
+/// follow slots' lengths ([`mw_combat::windows::follow_slot`]). `None` for a clip without the keys (a library swing).
+pub fn strike_keys(clips: &PlayerClips, slot: &str) -> Option<mw_combat::windows::AttackKeys> {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_HIT, ATTACK_MIN_HIT};
+    use mw_combat::windows::{AttackKeys, FollowSize, follow_slot};
+    let clip = |s: &str| clips.slots.iter().find(|c| c.slot == s).map(|c| &c.clip);
+    let strike = clip(slot)?;
+    let charge = strike.events.iter().find(|e| e.name == ATTACK_CHARGE)?;
+    let at = |name: &str| strike.events.iter().find(|e| e.name == name && e.payload == charge.payload).map(|e| e.time);
+    let hit = at(ATTACK_HIT).unwrap_or(strike.duration);
+    let lens = FollowSize::ALL.map(|size| clip(&follow_slot(slot, size)).map(|c| c.duration));
+    AttackKeys::from_strike(charge.time, charge.end?, at(ATTACK_MIN_HIT), hit, lens)
+        .inspect_err(|e| warn!("combat: {slot}'s keys don't cook ({e}); its authored windows stand"))
+        .ok()
+}
+
+/// Compiles the sword sheet against `clips`' lengths, its Morrowind swings cooked from their clips' keys
+/// ([`strike_keys`], `mw_combat::windows::cook_sheet`; warnings and errors logged).
 pub fn load_sheet(clips: &PlayerClips) -> Option<CompiledSheet> {
     let len = |slot: &str| clips.slots.iter().find(|c| c.slot == slot).map(|c| c.clip.duration);
-    match sf_combat::load(mw_combat::SWORD_1H, &len) {
+    let mut def = match mw_combat::parse_sheet(mw_combat::SWORD_1H) {
+        Ok(def) => def,
+        Err(e) => {
+            warn!("combat sheet {}: {}; the player has no combat", e.sheet, e.message);
+            return None;
+        }
+    };
+    let cooked = mw_combat::windows::cook_sheet(&mut def, &|slot| strike_keys(clips, slot), &mw_combat::windows::WindowParams::default());
+    info!("combat: sheet {} cooks {cooked:?} from the clips' text keys", def.id);
+    match sf_combat::compile(&def, &len) {
         Ok(sheet) => {
             for w in &sheet.warnings {
                 warn!("combat sheet {}: {w}", sheet.id);

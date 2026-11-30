@@ -4,9 +4,9 @@
 //! in `mw_player_bevy` (player, training and sparring dummies; [`SPARRING`] is the sparring
 //! dummy's strike schedule).
 //!
-//! C1b: one sheet, [`SWORD_1H`]; the weapon-record mapping and Morrowind text-key windows come
-//! with C3 (combat-adapter.md "Weapon records to moveset sheets"). [`windows`] cooks sheet windows from
-//! Morrowind attack text keys (AN33, combat-clips.md "Morrowind attack clips").
+//! C1b: one sheet, [`SWORD_1H`]; the weapon-record mapping comes with C3 (combat-adapter.md "Weapon
+//! classes as data"). Its attacks play Morrowind's swings (C4), and [`windows`] cooks their windows from
+//! the clips' text keys (AN33, combat-clips.md "Morrowind attack clips"; [`windows::cook_sheet`] at load).
 
 pub mod accent;
 pub mod feel;
@@ -61,14 +61,23 @@ pub fn stamina_from_fatigue(fatigue: f32) -> f32 {
     fatigue.max(0.0) * STAMINA_PER_FATIGUE
 }
 
+/// A sheet's RON parsed as `sf_combat::load` reads it (optional fields bare), before compiling: the host cooks
+/// its Morrowind swings first ([`windows::cook_sheet`]).
+///
+/// # Errors
+/// The sheet's RON doesn't parse.
+pub fn parse_sheet(sheet: &str) -> Result<SheetDef, SheetError> {
+    let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+    ron.from_str(sheet).map_err(|e| SheetError { sheet: "?".into(), mov: None, message: e.to_string() })
+}
+
 /// Every slot `sheet` names (moves and reactions), sorted and deduplicated: the host looks up a
 /// clip for each.
 ///
 /// # Errors
 /// The sheet's RON doesn't parse.
 pub fn sheet_slots(sheet: &str) -> Result<Vec<String>, SheetError> {
-    let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-    let def: SheetDef = ron.from_str(sheet).map_err(|e| SheetError { sheet: "?".into(), mov: None, message: e.to_string() })?;
+    let def = parse_sheet(sheet)?;
     let guard = def.guard_hit.into_iter().chain(def.guard_break);
     let mut out: Vec<String> = def.moves.values().flat_map(|m| m.slots.iter().cloned()).chain(def.reactions.into_values()).chain(guard).collect();
     out.sort();
@@ -102,22 +111,17 @@ mod tests {
     #[path = "../tests_roll.rs"]
     mod roll;
 
-    /// First-candidate clip lengths (combat.md "C1b" table), clip seconds.
-    const CLIP_LENGTHS: [(&str, f32); 18] = [
-        ("attack.sword_1h.light1", 0.37),
-        ("attack.sword_1h.light1_rec", 0.50),
-        ("attack.sword_1h.light2", 0.43),
-        ("attack.sword_1h.light2_rec", 0.57),
-        ("attack.sword_1h.light3", 0.87),
-        ("attack.sword_1h.light3_rec", 0.70),
-        ("attack.sword_1h.light4", 1.67),
-        ("attack.sword_1h.heavy1", 0.73),
-        ("attack.sword_1h.heavy1_rec", 1.00),
-        ("attack.sword_1h.heavy2", 0.50),
-        ("attack.sword_1h.heavy2_rec", 0.77),
-        ("attack.sword_1h.heavy3", 0.70),
-        ("attack.sword_1h.heavy3_rec", 0.57),
-        ("attack.sword_1h.heavy4", 2.33),
+    /// Slot clip lengths, clip seconds: the Morrowind swings (male `WeaponOneHand`, `AN32a` digest: strike
+    /// `Start`..`Hit`, follow-throughs), the roll and the guard's library clips.
+    const CLIP_LENGTHS: [(&str, f32); 12] = [
+        ("attack.sword_1h.chop", 0.80),
+        ("attack.sword_1h.chop.small", 0.333),
+        ("attack.sword_1h.chop.medium", 0.333),
+        ("attack.sword_1h.slash", 0.80),
+        ("attack.sword_1h.slash.small", 0.333),
+        ("attack.sword_1h.slash.medium", 0.333),
+        ("attack.sword_1h.thrust", 0.533),
+        ("attack.sword_1h.thrust.small", 0.333),
         ("dodge.roll.fwd", 1.47),
         ("guard.sword_1h.raise", 0.21),
         ("guard.sword_1h.idle", 0.30),
@@ -134,7 +138,7 @@ mod tests {
     #[test]
     fn the_sword_sheet_compiles_with_every_move_and_reaction() {
         let sheet = sf_combat::load(SWORD_1H, &first_candidates).expect("sword_1h compiles");
-        for mov in ["light1", "light2", "light3", "light4", "heavy1", "heavy2", "heavy3", "heavy4", "roll", "guard"] {
+        for mov in ["light1", "light2", "light3", "heavy1", "heavy2", "roll", "guard"] {
             assert!(sheet.moves.moves.contains_key(&sheet.rule_key(mov)), "move {mov}");
         }
         // Every attack limits the first-person look while committed (C4b), the guard its pitch
@@ -150,59 +154,8 @@ mod tests {
         assert_eq!(sheet.reactions.guard_break, Some(sheet.rule_key("guard.break")));
         assert_eq!(sheet.reactions.guard_hit, None, "no guard-hit clip: the guard holds");
         let slots = sheet_slots(SWORD_1H).unwrap();
-        assert_eq!(slots.len(), 24, "{slots:?}");
+        assert_eq!(slots.len(), 18, "{slots:?}");
         assert!(slots.iter().all(|s| first_candidates(s).is_some()), "{slots:?}");
-    }
-
-    /// Horizontal root travel of each attack slot's first candidate, m: the retargeted UAL2 clips
-    /// in the bake, largest over the humanoid skeletons (measured 2026-10-27). The light
-    /// recoveries and `Sword_Heavy_C_Rec` stand on their back foot: no root travel.
-    const ROOT_TRAVEL: [(&str, f32); 14] = [
-        ("attack.sword_1h.light1", 0.37),
-        ("attack.sword_1h.light2", 0.43),
-        ("attack.sword_1h.light3", 1.69),
-        ("attack.sword_1h.light4", 2.03),
-        ("attack.sword_1h.light1_rec", 0.0),
-        ("attack.sword_1h.light2_rec", 0.0),
-        ("attack.sword_1h.light3_rec", 0.0),
-        ("attack.sword_1h.heavy1", 1.65),
-        ("attack.sword_1h.heavy1_rec", 0.41),
-        ("attack.sword_1h.heavy2", 0.89),
-        ("attack.sword_1h.heavy2_rec", 0.14),
-        ("attack.sword_1h.heavy3", 2.03),
-        ("attack.sword_1h.heavy3_rec", 0.0),
-        ("attack.sword_1h.heavy4", 1.68),
-    ];
-
-    fn root_travel(slot: &str) -> f32 {
-        ROOT_TRAVEL.iter().find(|(n, _)| *n == slot).unwrap_or_else(|| panic!("no travel for {slot}")).1
-    }
-
-    /// CB-1: a light attack played out (swing + recovery) steps a short way, not a stride.
-    #[test]
-    fn light_attacks_step_less_than_a_stride() {
-        let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let def: SheetDef = ron.from_str(SWORD_1H).unwrap();
-        for name in ["light1", "light2", "light3", "light4"] {
-            let m = &def.moves[name];
-            let travel = m.slots.iter().map(|s| root_travel(s)).sum::<f32>() * m.root_scale;
-            eprintln!("{name}: root_scale {} -> {travel:.2} m", m.root_scale);
-            assert!((0.2..=0.6).contains(&travel), "{name} steps {travel:.2} m");
-        }
-    }
-
-    /// A heavy attack played out steps further than a light one, still short of a lunge (sanity
-    /// range; the per-move numbers are printed).
-    #[test]
-    fn heavy_attacks_step_further_than_light_ones() {
-        let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let def: SheetDef = ron.from_str(SWORD_1H).unwrap();
-        for name in ["heavy1", "heavy2", "heavy3", "heavy4"] {
-            let m = &def.moves[name];
-            let travel = m.slots.iter().map(|s| root_travel(s)).sum::<f32>() * m.root_scale;
-            eprintln!("{name}: root_scale {} -> {travel:.2} m", m.root_scale);
-            assert!((0.4..=0.9).contains(&travel), "{name} steps {travel:.2} m");
-        }
     }
 
     /// Heavies chain among themselves; a light or a heavy cancels into the other class (light1 /
@@ -215,8 +168,8 @@ mod tests {
         let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
         let def: SheetDef = ron.from_str(SWORD_1H).unwrap();
         let hit = |n: &str| def.moves[n].hits[0].clone();
-        let lights = ["light1", "light2", "light3", "light4"].map(hit);
-        for (name, next) in [("heavy1", "heavy2"), ("heavy2", "heavy3"), ("heavy3", "heavy4"), ("heavy4", "heavy1")] {
+        let lights = ["light1", "light2", "light3"].map(hit);
+        for (name, next) in [("heavy1", "heavy2"), ("heavy2", "heavy1")] {
             assert_eq!(def.moves[name].next.get(&ActionClass::Heavy).map(String::as_str), Some(next));
             let h = hit(name);
             assert!(lights.iter().all(|l| h.mv > l.mv && h.stamina > l.stamina && h.tier >= l.tier && h.stop >= l.stop), "{name}");

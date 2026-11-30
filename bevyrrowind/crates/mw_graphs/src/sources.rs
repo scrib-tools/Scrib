@@ -9,6 +9,8 @@
 //! fallback), each sourced by a candidate reference `source:clip` (see
 //! [`Candidate::reference`]); `mw_bake` resolves those references to
 //! `anim.cook` + `anim.retarget` products when the library file is present.
+//! A slot with no candidates and a `Clip` fallback is a game-clip slot (C4: the sword's Morrowind swings):
+//! its one graph clip is that reference (`WeaponOneHand@slash.strike`), optional, dropped when the set lacks it.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -181,6 +183,8 @@ impl Candidate {
 pub struct Slot {
     /// The graph template it joins (`humanoid`, `first_person`, `creature`).
     pub graph: String,
+    /// Library clips, first present wins; none = the slot plays its `Clip` fallback (a game clip).
+    #[serde(default)]
     pub candidates: Vec<Candidate>,
     #[serde(default)]
     pub looping: Looping,
@@ -323,8 +327,16 @@ impl SourcesManifest {
     pub fn graph_clips(&self, graph: &str) -> (Vec<(String, ClipRef)>, Vec<String>) {
         let mut clips = Vec::new();
         let mut slots = Vec::new();
-        for (name, slot) in self.slots.iter().filter(|(_, s)| s.graph == graph && !s.candidates.is_empty()) {
+        for (name, slot) in self.slots.iter().filter(|(_, s)| s.graph == graph) {
             let n = slot.candidates.len();
+            if n == 0 {
+                // A game-clip slot: its fallback reference is its clip; nothing else to fall to.
+                if let ClipFallback::Clip(game) = &slot.fallback {
+                    clips.push((name.clone(), ClipRef { source: game.clone(), optional: true, fallback: Some(ClipFallback::Drop) }));
+                    slots.push(name.clone());
+                }
+                continue;
+            }
             for (i, c) in slot.candidates.iter().enumerate() {
                 let fallback = if i + 1 < n { ClipFallback::Clip(Slot::clip_name(name, i + 1)) } else { slot.fallback.clone() };
                 clips.push((Slot::clip_name(name, i), ClipRef { source: c.reference(), optional: true, fallback: Some(fallback) }));
@@ -382,20 +394,14 @@ mod tests {
         assert_eq!(
             slots,
             [
-                "attack.sword_1h.heavy1",
-                "attack.sword_1h.heavy1_rec",
-                "attack.sword_1h.heavy2",
-                "attack.sword_1h.heavy2_rec",
-                "attack.sword_1h.heavy3",
-                "attack.sword_1h.heavy3_rec",
-                "attack.sword_1h.heavy4",
-                "attack.sword_1h.light1",
-                "attack.sword_1h.light1_rec",
-                "attack.sword_1h.light2",
-                "attack.sword_1h.light2_rec",
-                "attack.sword_1h.light3",
-                "attack.sword_1h.light3_rec",
-                "attack.sword_1h.light4",
+                "attack.sword_1h.chop",
+                "attack.sword_1h.chop.medium",
+                "attack.sword_1h.chop.small",
+                "attack.sword_1h.slash",
+                "attack.sword_1h.slash.medium",
+                "attack.sword_1h.slash.small",
+                "attack.sword_1h.thrust",
+                "attack.sword_1h.thrust.small",
                 "dodge.roll.fwd",
                 "getup.prone",
                 "getup.side_right",
@@ -426,10 +432,15 @@ mod tests {
             clips.iter().find(|(n, _)| n == "getup.prone").unwrap().1.fallback,
             Some(ClipFallback::Clip("getup.prone.alt1".into()))
         );
-        let fallback = |slot: &str| clips.iter().find(|(n, _)| n == slot).unwrap().1.fallback.clone();
-        assert_eq!(fallback("attack.sword_1h.light1"), Some(ClipFallback::Clip("attack.sword_1h.light1.alt1".into())));
-        // The heavy chain: UAL2 only, then Morrowind's one-hand chop.
-        assert_eq!(fallback("attack.sword_1h.heavy1"), Some(ClipFallback::Clip("WeaponOneHand@chop".into())));
+        // C4: the sword's swings are game-clip slots, the Morrowind part itself (no library candidate).
+        let clip = |slot: &str| clips.iter().find(|(n, _)| n == slot).unwrap().1.clone();
+        assert_eq!(clip("attack.sword_1h.slash"), ClipRef { source: "WeaponOneHand@slash.strike".into(), optional: true, fallback: Some(ClipFallback::Drop) });
+        assert_eq!(clip("attack.sword_1h.chop.medium").source, "WeaponOneHand@chop.medium");
+        assert!(clips.iter().all(|(n, _)| !n.starts_with("attack.") || !n.contains(".alt")), "no library swing");
+        // A slot with neither a candidate nor a game clip joins no graph.
+        let mut bare = m.clone();
+        bare.slots.get_mut("attack.sword_1h.slash").unwrap().fallback = ClipFallback::Drop;
+        assert!(!bare.graph_clips("humanoid").1.iter().any(|s| s == "attack.sword_1h.slash"));
     }
 
     #[test]

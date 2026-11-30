@@ -13,9 +13,21 @@ fn armed() -> (App, Entity) {
     armed_with(|_| {})
 }
 
+/// The harness's slot clip lengths, s: the sword's Morrowind swings as baked (male `WeaponOneHand`, `AN32a` digest:
+/// strike `Start`..`Hit`, follow-throughs 0.333 s), every other slot 0.5.
+#[allow(clippy::unnecessary_wraps, reason = "a clip-length lookup for `sf_combat::load`")]
+pub(crate) fn slot_len(slot: &str) -> Option<f32> {
+    Some(match slot {
+        "attack.sword_1h.slash" | "attack.sword_1h.chop" => 0.8,
+        "attack.sword_1h.thrust" => 0.533,
+        s if s.starts_with("attack.sword_1h.") => 0.333,
+        _ => 0.5,
+    })
+}
+
 /// [`armed`], `extra` adding plugins before the app finishes.
 pub(crate) fn armed_with(extra: impl FnOnce(&mut App)) -> (App, Entity) {
-    let sheet = sf_combat::load(mw_combat::SWORD_1H, &|_| Some(0.5)).expect("sheet compiles");
+    let sheet = sf_combat::load(mw_combat::SWORD_1H, &slot_len).expect("sheet compiles");
     let (mut app, player) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
         combat::add(app, Some(sheet), &PlayerClips::default());
         extra(app);
@@ -272,7 +284,7 @@ fn the_draw_and_sheathe_clips_move_the_weapon_at_their_keys_and_gate_the_attacks
         ],
         skeleton: None,
     };
-    let sheet = sf_combat::load(mw_combat::SWORD_1H, &|_| Some(0.5)).expect("sheet compiles");
+    let sheet = sf_combat::load(mw_combat::SWORD_1H, &slot_len).expect("sheet compiles");
     let (mut app, player) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
         combat::add(app, Some(sheet.clone()), &clips);
     });
@@ -414,7 +426,7 @@ fn press_lock(app: &mut App) {
 }
 
 /// First person: a light attack with the dummy 20 deg off the view and 2.5 m away turns the body
-/// onto it inside the attack's `Turn` window (light1: 0-0.11 s at 360 deg/s), and not after:
+/// onto it inside the attack's `Turn` window (light1: to `Max Attack`, 0.37 s, at 360 deg/s), and not after:
 /// once the window has closed, neither the view swinging 60 deg away nor the dummy stepping to
 /// 40 deg moves the body (no dragging). The lock key locks nothing in first person.
 #[test]
@@ -435,7 +447,9 @@ fn first_person_light_attack_soft_aims_at_the_dummy_in_its_turn_window_only() {
     mock(&mut app, attack, true);
     let state = |app: &App| app.world().get::<ActionCharacter>(player).unwrap().state.clone();
     let (mut in_window, mut after) = (Vec::new(), Vec::new());
-    for _ in 0..60 {
+    let turn_end = window_secs("light1", true);
+    let mut target = None;
+    for _ in 0..90 {
         app.update();
         let s = state(&app);
         if s.mov != light1 {
@@ -446,7 +460,8 @@ fn first_person_light_attack_soft_aims_at_the_dummy_in_its_turn_window_only() {
         }
         app.world_mut().entity_mut(attack).insert(ActionMock::new(TriggerState::None, false, MockSpan::Manual));
         let t = s.clock.elapsed.secs();
-        if t <= 0.12 {
+        target = app.world().get::<Combatant>(player).unwrap().fight.swing.as_ref().and_then(|s| s.aim).or(target);
+        if t <= turn_end + 0.01 {
             in_window.push((t, yaw(&app)));
         } else {
             if after.is_empty() {
@@ -460,7 +475,6 @@ fn first_person_light_attack_soft_aims_at_the_dummy_in_its_turn_window_only() {
         }
     }
     assert!(!in_window.is_empty() && after.len() > 5, "light1 played: {in_window:?} then {after:?}");
-    let target = app.world().get::<Combatant>(player).unwrap().fight.swing.as_ref().and_then(|s| s.aim);
     assert_eq!(target, Some(sf_action::TargetId(app.world().get::<ActionCharacter>(d).unwrap().id.0)), "the dummy is the swing's soft target");
     let turned = in_window.last().unwrap().1;
     assert!((turned - bearing).abs() < 0.02, "on the dummy by the window's end: {turned:.3} vs {bearing:.3} ({in_window:?})");
@@ -510,27 +524,54 @@ impl LookSample {
 /// Starts `rule` with `start` and, with the mouse turning right ~2.9 deg a frame, samples every
 /// frame of it (the dummy 6 m ahead: out of soft-aim reach).
 fn turn_through(view: sf_camera::ViewChoice, start: impl FnOnce(&mut App, Entity), rule: &str) -> Vec<LookSample> {
+    turn_through_tail(view, start, rule, 0).0
+}
+
+/// [`turn_through`], then `tail` more frames once the move is over (their `t` counts on from its last).
+fn turn_through_tail(view: sf_camera::ViewChoice, start: impl FnOnce(&mut App, Entity), rule: &str, tail: usize) -> (Vec<LookSample>, Vec<LookSample>) {
     let (mut app, player, _, cam) = arena(6.0, 0.0, view, true);
     let key = app.world().resource::<combat::PlayerCombat>().sheet.as_ref().unwrap().rule_key(rule);
     start(&mut app, player);
     look_right(&mut app, 0.05);
-    let mut samples = Vec::new();
-    for _ in 0..120 {
+    let (mut samples, mut after) = (Vec::new(), Vec::new());
+    for _ in 0..120 + tail {
         app.update();
         let c = app.world().get::<ActionCharacter>(player).unwrap();
-        if c.state.mov != key {
-            if samples.is_empty() {
-                continue;
-            }
+        let ended = c.state.mov != key;
+        if ended && samples.is_empty() {
+            continue;
+        }
+        if ended && after.len() >= tail {
             break;
         }
-        let (t, command) = (c.state.clock.elapsed.secs(), c.command.view.yaw);
+        let command = c.command.view.yaw;
+        let t = if ended { samples.last().map_or(0.0, |s: &LookSample| s.t) + f32::from(u16::try_from(after.len() + 1).unwrap_or(u16::MAX)) / 60.0 } else { c.state.clock.elapsed.secs() };
         let body = app.world().get::<ActionBody>(player).unwrap().loco.motion.yaw;
         let view = app.world().get::<PlayerCamera>(cam).unwrap().look().yaw;
-        samples.push(LookSample { t, view, command, body });
+        let s = LookSample { t, view, command, body };
+        if ended { after.push(s) } else { samples.push(s) }
     }
     assert!(samples.len() > 10, "{rule} played: {samples:?}");
-    samples
+    (samples, after)
+}
+
+/// The move time (s) `rule`'s first window of `class` opens at, or the move's end: its sheet time through
+/// its per-phase warp (cooked Morrowind swings author clip seconds).
+fn window_secs(rule: &str, turn: bool) -> f32 {
+    use sf_combat::{At, WindowDef};
+    let def = mw_combat::parse_sheet(mw_combat::SWORD_1H).unwrap();
+    let m = &def.moves[rule];
+    let warp = sf_action::TimeWarp::from_phases(&m.phases, m.rate).unwrap();
+    let t = m
+        .windows
+        .iter()
+        .find_map(|w| match w {
+            WindowDef::Turn(_, _, At::Secs(e)) if turn => Some(*e),
+            WindowDef::Cancel(c, s, _) if !turn && c.contains(&ActionClass::Move) => Some(*s),
+            _ => None,
+        })
+        .unwrap();
+    warp.move_at(t)
 }
 
 fn press_light(app: &mut App, _: Entity) {
@@ -542,12 +583,13 @@ fn press_light(app: &mut App, _: Entity) {
 
 /// C4b: in first person a light attack holds the view within its `look` yaw (45 deg) of the body
 /// while committed, whatever the mouse does, and the commands carry that held view; once
-/// `Cancel(Move)` opens (light1: 0.57 s) the limits ease out and the view turns on freely.
+/// `Cancel(Move)` opens (light1: at its end, 0.92 s) the limits ease out and the view turns on freely.
 #[test]
 fn first_person_light_attack_holds_the_view_near_the_body_until_cancel_move() {
-    let samples = turn_through(sf_camera::ViewChoice::FirstPerson, press_light, "light1");
+    let (mut samples, after) = turn_through_tail(sf_camera::ViewChoice::FirstPerson, press_light, "light1", 30);
+    let cancel_move = window_secs("light1", false);
     let limit = 45.0;
-    let committed: Vec<_> = samples.iter().filter(|s| s.t < 0.57).collect();
+    let committed: Vec<_> = samples.iter().filter(|s| s.t < cancel_move).collect();
     assert!(committed.len() > 20, "{samples:?}");
     for s in &committed {
         assert!(s.off().abs() <= limit + 0.01, "the view left the limits at {:.3} s: {:.2} deg ({samples:?})", s.t, s.off());
@@ -558,7 +600,8 @@ fn first_person_light_attack_holds_the_view_near_the_body_until_cancel_move() {
     for s in &samples {
         assert!((s.command - s.view).abs() < 1e-5, "Command.view is the held look: {s:?}");
     }
-    let free = samples.iter().filter(|s| s.t > 0.57 + 0.15).map(|s| s.off().abs()).fold(0.0, f32::max);
+    samples.extend(after);
+    let free = samples.iter().filter(|s| s.t > cancel_move + 0.15).map(|s| s.off().abs()).fold(0.0, f32::max);
     assert!(free > limit + 10.0, "released after Cancel(Move): {free:.1} deg ({samples:?})");
 }
 
@@ -566,7 +609,7 @@ fn first_person_light_attack_holds_the_view_near_the_body_until_cancel_move() {
 #[test]
 fn third_person_attacks_never_limit_the_look() {
     let samples = turn_through(sf_camera::ViewChoice::ThirdPerson, press_light, "light1");
-    let off = samples.iter().filter(|s| s.t < 0.57).map(|s| s.off().abs()).fold(0.0, f32::max);
+    let off = samples.iter().filter(|s| s.t < window_secs("light1", false)).map(|s| s.off().abs()).fold(0.0, f32::max);
     assert!(off > 60.0, "third person turned freely while committed: {off:.1} deg ({samples:?})");
 }
 
@@ -621,4 +664,61 @@ fn attack_accents_come_from_a_morrowind_melee_section_clip_only() {
     assert!(accent_of(&cooked("WeaponOneHand@slash.strike", "slash", true)).is_some());
     assert!(accent_of(&cooked("Sword_Light_A", "", false)).is_none());
     assert!(accent_of(&cooked("BowAndArrow", "shoot", true)).is_none());
+}
+
+/// C4: the sheet cooks its Morrowind swings at load from the baked clips' own keys (a mod's set may move them):
+/// light1's strike clip keyed later than the male set moves its hit window, its follow clip's length its end;
+/// a strike clip without keys (a library swing) keeps the authored windows; every attack still compiles.
+#[test]
+fn the_sheet_cooks_its_swings_from_the_clips_keys() {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_HIT, ATTACK_MIN_HIT};
+    use sf_anim::{ClipRules, CookSettings, Event, cook_clip, fixtures};
+    use std::sync::Arc;
+    let skeleton = fixtures::biped();
+    let clip = |name: &str, len: f32, keys: Option<(f32, f32, f32, f32)>| {
+        let mut src = fixtures::gait(&skeleton, name, len, 0.0, 0.1, 0.6, &[("thigh_l", "foot_l", 0.0)]);
+        if let Some((min_attack, max_attack, min_hit, hit)) = keys {
+            let payload = name.split_once('@').map_or("", |(_, s)| s.split('.').next().unwrap_or(""));
+            let mut events = vec![Event::window(min_attack, max_attack, ATTACK_CHARGE), Event::point(min_hit, ATTACK_MIN_HIT), Event::point(hit, ATTACK_HIT)];
+            for e in &mut events {
+                e.payload = payload.into();
+            }
+            src.events = events;
+        }
+        Arc::new(cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).expect("cooks"))
+    };
+    let slot = |slot: &str, clip: Arc<Clip>| SlotClip { slot: slot.into(), clip };
+    let clips = PlayerClips {
+        slots: vec![
+            // Later than the male slash (0.333 / 0.467 / 0.600 / 0.800): Min Hit 0.7, Hit 1.0, follow 0.5.
+            slot("attack.sword_1h.slash", clip("WeaponOneHand@slash.strike", 1.0, Some((0.4, 0.6, 0.7, 1.0)))),
+            slot("attack.sword_1h.slash.small", clip("WeaponOneHand@slash.small", 0.5, None)),
+            // No keys: the authored chop stands.
+            slot("attack.sword_1h.chop", clip("Sword_Light_A", 0.8, None)),
+            slot("attack.sword_1h.chop.small", clip("WeaponOneHand@chop.small", 0.333, None)),
+        ],
+        skeleton: None,
+    };
+    let keys = combat::strike_keys(&clips, "attack.sword_1h.slash").expect("keyed strike");
+    assert_eq!((keys.min_attack, keys.max_attack, keys.min_hit, keys.hit), (0.4, 0.6, Some(0.7), 1.0));
+    assert_eq!(keys.follow(mw_combat::windows::FollowSize::Small), (1.0, 1.5));
+    assert!(combat::strike_keys(&clips, "attack.sword_1h.chop").is_none(), "a library swing has no keys");
+    // Lengths for the slots the fixture lacks; the slots it has use their clips.
+    let len = |s: &str| clips.slots.iter().find(|c| c.slot == s).map_or_else(|| slot_len(s), |c| Some(c.clip.duration));
+    let mut def = mw_combat::parse_sheet(mw_combat::SWORD_1H).unwrap();
+    let authored = def.clone();
+    let p = mw_combat::windows::WindowParams::default();
+    let cooked = mw_combat::windows::cook_sheet(&mut def, &|s| combat::strike_keys(&clips, s), &p);
+    assert_eq!(cooked, ["heavy2", "light1"], "the slash moves cook; chop and thrust keep their authored times");
+    let hit = |d: &sf_combat::SheetDef, m: &str| mw_combat::windows::hit_window(&d.moves[m].hits[0]);
+    assert_eq!(hit(&def, "light1"), (0.7, Some(1.0 + p.hit_tail_s)));
+    assert_eq!(def.moves["light3"], authored.moves["light3"]);
+    let sheet = sf_combat::compile(&def, &len).expect("compiles");
+    let spec = &sheet.moves.moves[&sheet.rule_key("light1")];
+    let warp = sf_action::TimeWarp::from_phases(&def.moves["light1"].phases, 1.0).unwrap();
+    assert_eq!(spec.length, sf_action::ClockTime::from_secs(warp.move_at(1.5)), "strike 1.0 + follow 0.5 clip s");
+    // `load_sheet` does the same on the real clips.
+    let loaded = combat::load_sheet(&clips).expect("loads");
+    let light1 = &loaded.moves.moves[&loaded.rule_key("light1")];
+    assert_eq!((light1.hits[0].start, light1.hits[0].end), (spec.hits[0].start, spec.hits[0].end));
 }

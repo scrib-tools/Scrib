@@ -28,7 +28,7 @@ fn log(mut events: MessageReader<StatMessage>, mut out: ResMut<Log>) {
 /// The armed player with the stats plugin, its character's sheet and the game's action rules
 /// (the sheet's moves, so a roll starts). Returns the body and the character entity.
 fn armed_with_stats() -> (App, Entity, Entity) {
-    let sheet_def = sf_combat::load(mw_combat::SWORD_1H, &|_| Some(0.5)).expect("sheet compiles");
+    let sheet_def = sf_combat::load(mw_combat::SWORD_1H, &tests_combat::slot_len).expect("sheet compiles");
     let (mut app, player) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
         add_stats(app);
         combat::add(app, Some(sheet_def.clone()), &PlayerClips::default());

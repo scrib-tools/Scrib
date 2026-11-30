@@ -14,7 +14,7 @@
 //! (`(group seconds, "<what>")`, the part after `<Group>:`).
 
 use sf_action::ActionClass;
-use sf_combat::{At, HitDef, MoveDef, WindowDef};
+use sf_combat::{At, HitDef, MoveDef, SheetDef, WindowDef};
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
 /// `Hit(0)` stays open this long after the `Hit` key (played s).
@@ -250,6 +250,34 @@ impl AttackKeys {
     pub const fn follow(&self, size: FollowSize) -> (f32, f32) {
         self.follows[size as usize]
     }
+
+    /// The keys as the baked clips carry them (C4): the strike clip (`<G>@<s>.strike`, `Start`..`Hit`) gives
+    /// `Min Attack`, `Max Attack`, `Min Hit` and `Hit` in its own seconds (its `Start` is 0), and each follow
+    /// clip only its length (`None`: that size's clip is missing; the first present length stands in). The
+    /// follows start at `Hit`, as the move plays them (strike, then follow).
+    ///
+    /// # Errors
+    /// No follow length at all, or the keys out of order.
+    pub fn from_strike(min_attack: f32, max_attack: f32, min_hit: Option<f32>, hit: f32, follow_lens: [Option<f32>; 3]) -> Result<Self, String> {
+        let any = follow_lens.iter().flatten().copied().next().ok_or("no follow-through clip")?;
+        let follows = follow_lens.map(|l| (hit, hit + l.unwrap_or(any)));
+        let keys = Self { start: 0.0, min_attack, max_attack, min_hit, hit, follows };
+        keys.check("strike")?;
+        Ok(keys)
+    }
+}
+
+impl FollowSize {
+    /// The size a follow slot names by its last part (`attack.sword_1h.slash.small`), if any.
+    pub fn of_slot(slot: &str) -> Option<Self> {
+        let last = slot.rsplit('.').next()?;
+        Self::ALL.into_iter().find(|s| s.word() == last)
+    }
+}
+
+/// The follow slot of `size` after strike slot `strike` (`attack.sword_1h.slash` -> `attack.sword_1h.slash.small`).
+pub fn follow_slot(strike: &str, size: FollowSize) -> String {
+    format!("{strike}.{}", size.word())
 }
 
 /// One cooked attack move: its two slots' ranges and its windows in move clip time.
@@ -372,6 +400,27 @@ pub fn apply(cooked: &CookedAttack, mv: &mut MoveDef) {
         h.window = (cooked.hit.0, At::Secs(cooked.hit.1));
     }
     mv.hits.truncate(1);
+}
+
+/// Cooks every Morrowind attack move of `def` (C4): an `Attack` move whose first slot has keys (`keys_of`, the host
+/// reads them off its baked clip) and whose second slot names a follow size ([`FollowSize::of_slot`]) gets the
+/// [`cook_attack`] of those keys ([`apply`]); the sheet's `defaults.turn` is the turn rate. Other moves keep their
+/// authored times. Returns the cooked move names, sorted.
+pub fn cook_sheet(def: &mut SheetDef, keys_of: &dyn Fn(&str) -> Option<AttackKeys>, p: &WindowParams) -> Vec<String> {
+    let turn = def.defaults.turn;
+    let mut cooked = Vec::new();
+    for (name, mv) in &mut def.moves {
+        if mv.category != sf_action::Category::Attack {
+            continue;
+        }
+        let [strike, follow, ..] = mv.slots.as_slice() else { continue };
+        let Some(size) = FollowSize::of_slot(follow) else { continue };
+        let Some(keys) = keys_of(strike) else { continue };
+        apply(&cook_attack(&keys, size, turn, p), mv);
+        cooked.push(name.clone());
+    }
+    cooked.sort();
+    cooked
 }
 
 /// A hit row's window as cooked (for tests and tools comparing a sheet with its clip).
@@ -524,7 +573,7 @@ mod tests {
     #[test]
     fn apply_writes_the_windows_and_the_one_hit_row() {
         let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let def: sf_combat::SheetDef = ron.from_str(crate::SWORD_1H).unwrap();
+        let def: SheetDef = ron.from_str(crate::SWORD_1H).unwrap();
         let mut mv = def.moves["light1"].clone();
         let c = cook_attack(&AttackKeys::parse("slash", one_hand_slash()).unwrap(), FollowSize::Small, def.defaults.turn, &WindowParams::default());
         apply(&c, &mut mv);
@@ -565,14 +614,14 @@ mod tests {
     #[test]
     fn a_cooked_move_compiles_its_clip_times_to_move_time_through_its_phases() {
         let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let mut def: sf_combat::SheetDef = ron.from_str(crate::SWORD_1H).unwrap();
+        let mut def: SheetDef = ron.from_str(crate::SWORD_1H).unwrap();
         let p = WindowParams::default();
         let c = cook_attack(&AttackKeys::parse("slash", one_hand_slash()).unwrap(), FollowSize::Small, def.defaults.turn, &p);
         apply(&c, def.moves.get_mut("light1").unwrap());
         // The strike slot plays 0.8 clip s, the small follow 0.333 (AN33's cut).
         let lens = |slot: &str| match slot {
-            "attack.sword_1h.light1" => Some(0.8),
-            "attack.sword_1h.light1_rec" => Some(0.333),
+            "attack.sword_1h.slash" => Some(0.8),
+            "attack.sword_1h.slash.small" => Some(0.333),
             s if s.starts_with("react.") => Some(0.6),
             _ => Some(1.0),
         };
@@ -595,5 +644,88 @@ mod tests {
         // An uncooked move keeps one rate and move-time windows (today's path).
         let roll = &sheet.moves.moves[&sheet.rule_key("roll")];
         assert!(roll.warp.is_uniform() && (roll.warp.first_rate() - 1.6).abs() < 1e-6);
+    }
+    /// The male `WeaponOneHand` keys of `section` as the baked strike and follow clips carry them (`AN32a` digest:
+    /// Min Attack, Max Attack, Min Hit, Hit; follow lengths small, medium, large).
+    fn male_one_hand(section: &str) -> AttackKeys {
+        let (mi, ma, mh, h, f) = match section {
+            "slash" => (0.333, 0.467, 0.600, 0.800, [0.333, 0.333, 0.266]),
+            "chop" => (0.133, 0.400, 0.667, 0.800, [0.333, 0.333, 0.333]),
+            "thrust" => (0.133, 0.267, 0.400, 0.533, [0.333, 0.466, 0.333]),
+            _ => panic!("{section}"),
+        };
+        AttackKeys::from_strike(mi, ma, Some(mh), h, f.map(Some)).unwrap()
+    }
+
+    fn strike_section(slot: &str) -> Option<AttackKeys> {
+        slot.strip_prefix("attack.sword_1h.").filter(|s| ["slash", "chop", "thrust"].contains(s)).map(male_one_hand)
+    }
+
+    fn approx_windows(a: &[WindowDef], b: &[WindowDef]) -> bool {
+        let at = |x: &At| match x {
+            At::Secs(s) => *s,
+            At::End => -1.0,
+        };
+        let close = |x: f32, y: f32| (x - y).abs() < 2e-3;
+        a.len() == b.len()
+            && a.iter().zip(b).all(|(x, y)| match (x, y) {
+                (WindowDef::Accept(c, t, e), WindowDef::Accept(d, u, f)) | (WindowDef::Cancel(c, t, e), WindowDef::Cancel(d, u, f)) => {
+                    c == d && close(*t, *u) && close(at(e), at(f))
+                }
+                (WindowDef::Turn(r, t, e), WindowDef::Turn(q, u, f)) => close(*r, *q) && close(*t, *u) && close(at(e), at(f)),
+                (WindowDef::NoTurn(t, e), WindowDef::NoTurn(u, f)) => close(*t, *u) && close(at(e), at(f)),
+                _ => false,
+            })
+    }
+
+    /// C4: every attack of the sword sheet names a Morrowind swing (its strike slot and a sized follow), its hit
+    /// row's `kind` is that swing, and its authored windows, phases and hit window are what [`cook_sheet`] cooks
+    /// from the male keys (a set without keys plays these).
+    #[test]
+    fn authored_windows_are_the_male_keys_cook() {
+        let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+        let authored: SheetDef = ron.from_str(crate::SWORD_1H).unwrap();
+        let mut def = authored.clone();
+        let cooked = cook_sheet(&mut def, &strike_section, &WindowParams::default());
+        assert_eq!(cooked, ["heavy1", "heavy2", "light1", "light2", "light3"]);
+        for name in &cooked {
+            let (a, c) = (&authored.moves[name], &def.moves[name]);
+            let swing = a.slots[0].strip_prefix("attack.sword_1h.").unwrap();
+            assert_eq!(a.hits[0].kind, swing, "{name}: the hit names its swing");
+            let size = FollowSize::of_slot(&a.slots[1]).unwrap();
+            assert_eq!(size, if a.classes.contains(&ActionClass::Light) { FollowSize::Small } else { FollowSize::Medium }, "{name}");
+            assert_eq!(a.slots[1], follow_slot(&a.slots[0], size));
+            assert!(approx_windows(&a.windows, &c.windows), "{name}: authored {:?}
+cooked {:?}", a.windows, c.windows);
+            assert!(a.phases.len() == c.phases.len() && a.phases.iter().zip(&c.phases).all(|(x, y)| (x.0 - y.0).abs() < 2e-3 && (x.1 - y.1).abs() < 1e-6), "{name}: {:?} vs {:?}", a.phases, c.phases);
+            let (ah, ch) = (hit_window(&a.hits[0]), hit_window(&c.hits[0]));
+            assert!((ah.0 - ch.0).abs() < 2e-3 && (ah.1.unwrap() - ch.1.unwrap()).abs() < 2e-3, "{name}: hit {ah:?} vs {ch:?}");
+            assert!(a.root_scale.abs() < 1e-6, "{name}: the clips go out and back");
+        }
+        // Moves that are not Morrowind swings keep their authored times.
+        assert_eq!(def.moves["roll"].windows, authored.moves["roll"].windows);
+        assert_eq!(def.moves["guard"].windows, authored.moves["guard"].windows);
+    }
+
+    /// Keys rebuilt from baked clips (strike + follow lengths) cook as the raw section keys do.
+    #[test]
+    fn keys_from_the_strike_clip_cook_as_the_section_keys() {
+        let p = WindowParams::default();
+        let raw = AttackKeys::parse("slash", one_hand_slash()).unwrap();
+        let rel = |t: f32| t - raw.start;
+        let lens = FollowSize::ALL.map(|s| Some(raw.follow(s).1 - raw.follow(s).0));
+        let baked = AttackKeys::from_strike(rel(raw.min_attack), rel(raw.max_attack), raw.min_hit.map(rel), rel(raw.hit), lens).unwrap();
+        for size in FollowSize::ALL {
+            let (a, b) = (cook_attack(&raw, size, 360.0, &p), cook_attack(&baked, size, 360.0, &p));
+            assert!((a.length - b.length).abs() < 1e-5 && (a.hit.0 - b.hit.0).abs() < 1e-5 && (a.hit.1 - b.hit.1).abs() < 1e-5, "{size:?}");
+            assert!(approx_windows(&a.windows, &b.windows), "{size:?}");
+        }
+        // A missing size takes the first present length; none at all is an error.
+        let k = AttackKeys::from_strike(0.1, 0.2, None, 0.5, [None, Some(0.3), None]).unwrap();
+        assert_eq!(k.follows, [(0.5, 0.8); 3]);
+        assert!(AttackKeys::from_strike(0.1, 0.2, None, 0.5, [None; 3]).is_err());
+        assert!(AttackKeys::from_strike(0.3, 0.2, None, 0.5, [Some(0.3); 3]).is_err(), "out of order");
+        assert_eq!(FollowSize::of_slot("attack.sword_1h.slash.medium"), Some(FollowSize::Medium));
+        assert_eq!(FollowSize::of_slot("attack.sword_1h.slash"), None);
     }
 }
