@@ -122,4 +122,33 @@ mod tests {
         let ids: std::collections::HashSet<_> = placed.iter().map(|p| p.id).collect();
         assert_eq!(ids.len(), 6, "placement ids are distinct");
     }
+    /// BG-79: where a placed lamp's light ends up in its model. The game moves the light to the
+    /// model's `AttachLight` node (`mw_assets::lights::attach_lights`); without one it stays at the
+    /// model root, as `OpenMW` does (`components/sceneutil/lightutil.cpp` `addLight`, 388d36cd).
+    /// The shadow lab's candle has the node at its flame (0.39 m up); its street light has none, so
+    /// its light sits at the hook with the whole lantern hanging below it (to -0.70 m): the lantern
+    /// is between its own light and everything under it. Skips without an install.
+    #[test]
+    fn shadow_lab_lamps_attach_points() {
+        let (_, level) = find("shadow-lab").expect("level parses and validates");
+        let Ok((install, _)) = MorrowindInstall::detect(None) else {
+            eprintln!("no Morrowind install detected; skipping");
+            return;
+        };
+        let (vfs, content) = mw_boot_bevy::load(&install, false).expect("content loads");
+        let placed = actors::resolve_placed(&level, &content.db);
+        let attach = |id: &str| {
+            let p = placed.iter().find(|p| p.base.id.as_str() == id).expect("placed in the lab");
+            let model = p.model.as_ref().expect("a lamp with a mesh");
+            let nif = mw_nif::load(&vfs.read(&sf_vfs::VfsPath::new(model.as_str()).unwrap()).unwrap()).expect("model parses");
+            let world = mw_nif::world_transforms(&nif);
+            let node = nif.nodes.iter().zip(&world).find(|(n, _)| n.name.eq_ignore_ascii_case("AttachLight")).map(|(_, t)| t.translation.y);
+            (node, mw_nif::visible_bounds(&nif).expect("visible geometry"))
+        };
+        let (candle, _) = attach("light_com_candle_01");
+        assert!(candle.is_some_and(|y| (0.3..0.5).contains(&y)), "candle light at its flame: {candle:?}");
+        let (street, (lo, hi)) = attach("light_de_streetlight_01");
+        assert_eq!(street, None, "the street light has no AttachLight: its light stays at the hook");
+        assert!(lo[1] < -0.6 && hi[1] < 0.05, "the lantern hangs below its light: {lo:?}..{hi:?}");
+    }
 }
