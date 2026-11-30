@@ -1,6 +1,6 @@
 [package]
 name = "navmesh-rs"
-version = "0.2.2"
+version = "0.2.6"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
@@ -26,18 +26,27 @@ libm = ["dep:libm"]
 recast = []
 # Navmesh runtime, tile data and queries (Detour).
 detour = ["dep:sha2"]
+# Declarative gates and cost zones over baked polygons.
+dynamic = ["detour"]
 # Agent simulation and local avoidance (DetourCrowd).
 crowd = ["detour"]
+# Crowd store for many agents with handles, a sorted-cell grid and data-parallel
+# phases (with `parallel`); not in recastnavigation.
+crowd-world = ["crowd"]
 # Dynamic obstacle carving over cached heightfield layers.
 tilecache = ["recast", "detour"]
 # 64-bit poly refs (upstream's DT_POLYREF64); without it refs are 32-bit. The width
 # is part of the tile byte format (links hold refs).
 polyref64 = []
-# Opt-in concurrent tile baking; the bake API also works serially without rayon.
+# Opt-in concurrent tile baking and crowd-world phases; both also work serially
+# without rayon.
 parallel = ["dep:rayon"]
 
 # Serialization of diagnostic report structs (also available with alloc only).
 serde = ["dep:serde"]
+
+# Opt-in sector summaries and resumable long-route queries.
+route = ["dynamic"]
 
 [dependencies]
 serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
@@ -47,6 +56,7 @@ rayon = { version = "1.11", optional = true }
 
 [dev-dependencies]
 serde_json = "1"
+cpu-time = "1.0"
 
 [workspace]
 members = ["parity"]

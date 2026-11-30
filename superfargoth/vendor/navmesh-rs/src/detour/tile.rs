@@ -111,6 +111,28 @@ pub struct BvNode {
     pub i: i32,
 }
 
+/// Explicit traversal kind carried by an extracted off-mesh connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OffMeshKind {
+    /// A bidirectional climb along an authored ladder.
+    Ladder,
+    /// A short step between disconnected walking surfaces.
+    Step,
+    /// A jump between landings at the same height.
+    LevelGap,
+}
+
+impl OffMeshKind {
+    pub(super) const fn flags(self) -> u8 {
+        match self {
+            Self::Ladder => 0xad,
+            Self::Step => 0xa8,
+            Self::LevelGap => 0xaa,
+        }
+    }
+}
+
 /// Off-mesh connection (`dtOffMeshConnection`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[allow(missing_docs)]
@@ -121,6 +143,18 @@ pub struct OffMeshConnection {
     pub flags: u8,
     pub side: u8,
     pub user_id: u32,
+}
+
+impl OffMeshConnection {
+    /// The explicit traversal kind, if the connection carries one.
+    pub fn kind(&self) -> Option<OffMeshKind> {
+        match self.flags {
+            0xad => Some(OffMeshKind::Ladder),
+            0xa8 => Some(OffMeshKind::Step),
+            0xaa => Some(OffMeshKind::LevelGap),
+            _ => None,
+        }
+    }
 }
 
 /// A tile resident in a navmesh (`dtMeshTile`), decoded from validated bytes.
@@ -147,6 +181,9 @@ pub struct MeshTile {
     /// The bytes the tile was created from.
     pub data: Vec<u8>,
     pub(crate) links_free_list: u32,
+    pub(crate) runtime_links_free_list: u32,
+    pub(crate) spare_links: u32,
+    pub(crate) managed_link_tile: bool,
 }
 
 /// A polygon without vertices or links (stands in for an out-of-range index).
@@ -350,7 +387,38 @@ fn check_limits(h: &MeshHeader, len: usize, limits: &Limits) -> Result<(), Error
     Ok(())
 }
 
+// The serialized link pool is scratch in DNAV. Use its first 12 bytes to
+// declare a reserved tail without changing section offsets or default bytes.
+pub(super) const SPARE_LINK_MAGIC: &[u8; 8] = b"NRSPARE1";
+
 impl MeshTile {
+    // The tile reader has already validated the sections and indices. Read
+    // only baked bytes, including when linking has snapped off-mesh vertices.
+    #[cfg(feature = "dynamic")]
+    pub(super) fn baked_state(&self, ip: usize) -> (u16, u8) {
+        let at = HEADER_SIZE + self.header.vert_count as usize * 12 + ip * POLY_SIZE;
+        let p = &self.data[at..at + POLY_SIZE];
+        let flags_at = 4 + VERTS_PER_POLYGON * 4;
+        (
+            u16::from_le_bytes([p[flags_at], p[flags_at + 1]]),
+            p[flags_at + 3] & 63,
+        )
+    }
+
+    #[cfg(feature = "dynamic")]
+    pub(super) fn baked_vertex(&self, vert: usize) -> [f32; 3] {
+        let at = HEADER_SIZE + vert * 12;
+        core::array::from_fn(|i| {
+            let v = at + 4 * i;
+            f32::from_le_bytes([
+                self.data[v],
+                self.data[v + 1],
+                self.data[v + 2],
+                self.data[v + 3],
+            ])
+        })
+    }
+
     /// Decodes and validates tile bytes. Every index upstream follows without a
     /// check is checked here, so a tile that passes cannot make a query read out of
     /// bounds. Same as [`MeshTile::parse_with_limits`] with [`Limits::UNLIMITED`]:
@@ -370,6 +438,7 @@ impl MeshTile {
         if total > data.len() {
             return Err(bad(TileDataError::BadSize));
         }
+        stored_layout(&data)?;
         check_limits(&h, data.len(), limits)?;
         // Every read below stays inside the sections, which fit `data` (checked above).
         let mut r = Reader {
@@ -404,7 +473,15 @@ impl MeshTile {
             p
         })?;
         next += s.polys;
-        // Links are rebuilt when the tile is added; their bytes are not read.
+        if s.links >= 12 && data[next..next + 8] == *SPARE_LINK_MAGIC {
+            r.at = next + 8;
+            t.spare_links = r.u32();
+            if t.spare_links == 0 || t.spare_links > h.max_link_count as u32 || h.off_mesh_base == 0
+            {
+                return Err(bad(TileDataError::BadSize));
+            }
+        }
+        // Link entries are rebuilt when the tile is added.
         t.links = try_vec(h.max_link_count as usize, Link::default)?;
         next += s.links;
         r.at = next;
@@ -553,10 +630,20 @@ impl MeshTile {
     /// Resets the link pool to one free list over every link (as `addTile` does).
     pub(crate) fn reset_links(&mut self) -> u32 {
         let n = self.links.len();
+        let ordinary = n - self.spare_links as usize;
         for (i, l) in self.links.iter_mut().enumerate() {
-            l.next = if i + 1 == n { NULL_LINK } else { i as u32 + 1 };
+            l.next = if i + 1 == n || i + 1 == ordinary {
+                NULL_LINK
+            } else {
+                i as u32 + 1
+            };
         }
-        if n == 0 { NULL_LINK } else { 0 }
+        self.runtime_links_free_list = if ordinary == n {
+            NULL_LINK
+        } else {
+            ordinary as u32
+        };
+        if ordinary == 0 { NULL_LINK } else { 0 }
     }
 }
 
@@ -564,4 +651,61 @@ impl MeshTile {
 #[cfg(feature = "recast")]
 pub(crate) fn check_bake_tile_limits(data: &[u8], limits: &Limits) -> Result<(), Error> {
     check_limits(&peek_header(data)?, data.len(), limits)
+}
+
+/// Optional provenance at the end of the canonical tile sections. Untagged
+/// geometry is default-layout when paired with a saved ref. Trailing bytes that
+/// are not an exact 12-byte `NRFL` trailer are ignored, as the sections-only
+/// format always did; a trailer with an unknown version is a version error.
+pub(crate) fn stored_layout(data: &[u8]) -> Result<Option<super::RefLayout>, Error> {
+    let h = peek_header(data)?;
+    let at = Sections::of(&h)
+        .and_then(|s| s.total())
+        .ok_or(Error::InvalidTileData(TileDataError::BadSize))?;
+    if data.len() < at {
+        return Err(Error::InvalidTileData(TileDataError::BadSize));
+    }
+    let tail = &data[at..];
+    if tail.len() != 12 || !tail.starts_with(b"NRFL") {
+        return Ok(None);
+    }
+    if tail[4..8] != 1u32.to_le_bytes() {
+        return Err(Error::InvalidTileData(TileDataError::WrongVersion));
+    }
+    if tail[11] != 0 {
+        return Err(Error::RefLayoutMismatch);
+    }
+    Ok(Some(super::RefLayout::new(tail[8], tail[9], tail[10])))
+}
+
+/// Checks provenance before allocating and tags nondefault resident geometry so
+/// every byte export (including MeshTile::data) keeps its saved-ref provenance.
+pub(crate) fn tag_layout(data: &mut Vec<u8>, layout: super::RefLayout) -> Result<(), Error> {
+    if let Some(stored) = stored_layout(data)? {
+        if stored != layout {
+            return Err(Error::RefLayoutMismatch);
+        }
+        if stored == super::RefLayout::default() {
+            // A trailer naming the default layout carries no information: drop
+            // it so the content hash is that of the untagged sections.
+            let h = peek_header(data)?;
+            let at = Sections::of(&h)
+                .and_then(|s| s.total())
+                .ok_or(Error::InvalidTileData(TileDataError::BadSize))?;
+            data.truncate(at);
+        }
+    } else if PolyRef::BITS == 64 && layout != super::RefLayout::default() {
+        let h = peek_header(data)?;
+        let at = Sections::of(&h)
+            .and_then(|s| s.total())
+            .ok_or(Error::InvalidTileData(TileDataError::BadSize))?;
+        if data.len() != at {
+            return Err(Error::InvalidTileData(TileDataError::BadSize));
+        }
+        data.try_reserve(12).map_err(|_| Error::AllocationFailed)?;
+        data.extend_from_slice(b"NRFL");
+        data.extend_from_slice(&1u32.to_le_bytes());
+        data.extend_from_slice(&[layout.salt_bits, layout.tile_bits, layout.poly_bits, 0]);
+    }
+    Ok(())
 }

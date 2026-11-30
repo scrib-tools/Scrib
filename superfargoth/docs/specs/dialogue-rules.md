@@ -174,7 +174,7 @@ impl RuleDb { pub fn select(&self, q: &Query, facts: &dyn Facts, mem: &DialogueM
 Expected, to be printed by DQ-24's measurement test on the real install: a criterion is a memo probe plus a
 compare (~5-20 ns); a Morrowind topic bucket averages ~10 rules (23 693 INFOs / 2 358 DIAL in Morrowind.esm,
 rpg-adapter "Data"), the greeting bucket a few thousand, but most reject on their first criterion (speaker id,
-race, faction, journal), so a greeting query stays under ~50 µs and a topic query under ~5 µs. The topic list
+race, faction, journal), so a greeting query stays under ~50 µs and a topic query under ~5 µs (Morrowind-calibrated; re-size for a worst-case bucket of ~1k rules, Morrowind a measured sample). The topic list
 (`Exists` per known topic, ~100-300 topics) is under ~1 ms and runs on conversation open and after a result,
 not per frame. Load: compiling ~37k INFOs (with expansions) and interning keys under ~50 ms, ~6 MB of rules.
 

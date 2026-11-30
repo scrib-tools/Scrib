@@ -105,7 +105,7 @@ The bake resamples every layer into fixed-size **texture arrays**, full mips
 (as built T6, textures.md §9): albedo + height BC7 sRGB, normal X/Y BC5
 (Z rebuilt in the shader), AO + roughness BC5 (two independent channels:
 BC5 keeps them apart where BC7 would share endpoints; one more fetch per
-projection, 3 instead of 2). Edge: the host's maximum (Morrowind 2048²)
+projection, 3 instead of 2). Edge: the host's maximum (adapter-set; Morrowind uses 2048²)
 but never past the largest source, rounded up to a power of two. At load
 the game drops top levels for the preset's texture cap (Low 512, Medium
 1024, High 2048, Ultra none) and a 1 GiB budget for the three arrays

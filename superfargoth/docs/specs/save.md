@@ -229,7 +229,7 @@ data for a plugin that is no longer in the list.
 | Measure | Budget | Basis |
 |---|---|---|
 | New game save | ≤ 256 KiB (thumbnail included) | |
-| 100-hour Morrowind-scale save | ≤ 8 MiB on disk | ~30k overlay changes at ~67 B before LZ4 (streaming.md page figure), 2k journal entries, ≤ 2 MiB script state; Morrowind `.ess` files are typically a few MB (unverified) |
+| 100-hour save in a showcase-scale world (calibrated on Morrowind; re-size against denser, larger worlds, `Guess`) | ≤ 8 MiB on disk | ~30k overlay changes at ~67 B before LZ4 (streaming.md page figure), 2k journal entries, ≤ 2 MiB script state; Morrowind `.ess` files are typically a few MB (unverified) |
 | Snapshot, main thread | ≤ 5 ms, plus Lua at scripting.md's 25-33 ms/MiB | clones of plain data |
 | Encode + write, off-thread | ≤ 500 ms for 8 MiB | LZ4 and blake3 at GB/s; the disk dominates |
 | Load before the streaming burst | ≤ 300 ms for 8 MiB | read, verify, migrate, decode |

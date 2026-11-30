@@ -52,7 +52,7 @@ waits when early (FFmpeg's ffplay, OpenMW `videostate.cpp`). Loops seek to start
 ## Build plan
 
 - **V1** `sf_video` trait + registry + the Bink decoder behind it; `#[ignore = "measurement"]` test decoding
-  every `.bik` of the install (ms/frame, failures). Gate: all Morrowind files decode, ≤ ~4 ms/frame at 640×480
+  every `.bik` of the install (ms/frame, failures). Gate: all Morrowind files decode (the fixture), ≤ ~4 ms/frame at 640×480 (showcase-calibrated; re-size to 1080p, 4K stretch)
   on the laptop; else the fallback port.
 - **V2** `sf_video_bevy` player: frames on an `ImageNode`, loop, no-audio clock. Test: headless play of a
   generated test stream, frame count and loop sanity.

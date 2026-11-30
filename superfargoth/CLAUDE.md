@@ -1,7 +1,8 @@
 # superfargoth
 
-Game-agnostic open-world ARPG framework on Bevy; its first content pack is Bevyrrowind (`../bevyrrowind`, same
-repo and Cargo workspace), which drives the roadmap. **All working rules are in `../CONTRIBUTING.md`** (the one
+Game-agnostic open-world ARPG framework on Bevy: the product. Bevyrrowind (`../bevyrrowind`, same repo and Cargo
+workspace) is its Morrowind showcase; it never limits what the framework does (`../CONTRIBUTING.md` "Design
+constraints"). **All working rules are in `../CONTRIBUTING.md`** (the one
 source of truth: reading order, building, parallel sessions, tests, docs). This file only adds framework-specific
 reference.
 

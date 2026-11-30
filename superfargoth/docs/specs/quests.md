@@ -7,7 +7,7 @@ commands, `WorldRpg`), [journal-ui.md](journal-ui.md) "Quest log and tracked que
 [map.md](map.md) "Compass (MAP4)" and "Guidance" (the one compass and the one route), [save.md](save.md),
 [tunables.md](tunables.md). Game side: `bevyrrowind/docs/specs/rpg-adapter.md` "Quests (DQ-18)".
 
-> **Agent summary.** The flat stage store stays (Morrowind needs it, it is free) and gains a generic layer in data:
+> **Agent summary.** The flat stage store stays (the simplest form, it is free) and gains a generic layer in data:
 > a quest has a **status** (`Active | Done | Failed`; absent = not started), **objectives** (`Hidden | Active | Done
 > | Failed`, optional, with a `TargetRef`) and **aliases** (named slots filled by a fixed ref, a command, later a
 > query). Definitions are `sf.quest` records in a `QuestDb` (not saved); state lives in `WorldRpg.quests` (host,

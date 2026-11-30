@@ -40,6 +40,10 @@ pub struct TileOutput {
     pub input_hash: u64,
     /// Digest of `data`; `None` when the tile has no polygons.
     pub output_hash: Option<u64>,
+    /// Generated traversal connections.
+    pub links: Vec<super::ExtractedLink>,
+    /// Generated ladders, steps and level gap jumps in bake order.
+    pub extended_links: Vec<super::ExtendedExtractedLink>,
 }
 
 struct Fetched {
@@ -72,7 +76,8 @@ impl<S: GeometrySource> Plan<'_, S> {
         let (bmin, bmax) = self.grid.tile_bounds(key);
         let cap = self.cfg.tile_limits.max_bytes;
         let mut triangles = TriangleSink::new(bmin, bmax, cap);
-        let mut volumes = VolumeSink::new(bmin, bmax, cap);
+        let mut volumes =
+            VolumeSink::new(bmin, bmax, cap, self.cfg.extended_links.ladders.is_some());
         let mut off_mesh = OffMeshSink::new(bmin, bmax, cap);
         self.src.triangles(bmin, bmax, &mut triangles)?;
         self.src.volumes(bmin, bmax, &mut volumes)?;
@@ -97,8 +102,8 @@ impl<S: GeometrySource> Plan<'_, S> {
         let mut task = TileTask::new(
             self.cfg,
             &tile_cfg,
-            key.x,
-            key.z,
+            key,
+            self.grid.origin,
             Cow::Owned(verts),
             TriSource::Fetched { areas, mode },
             VolumeRef::from_sink(fetched.volumes),
@@ -131,7 +136,13 @@ impl<S: GeometrySource> Plan<'_, S> {
                     Ok(Advance::More) => {}
                     Ok(Advance::Done(data, triangulation)) => {
                         report = task.report;
-                        return Ok(output(key, hash, data, triangulation));
+                        return Ok(output(
+                            key,
+                            hash,
+                            data,
+                            triangulation,
+                            core::mem::take(&mut task.links),
+                        ));
                     }
                     Err(error) => {
                         if let Some(stats) = &mut task.report {
@@ -147,11 +158,70 @@ impl<S: GeometrySource> Plan<'_, S> {
     }
 }
 
+/// Bakes one caller-selected column into encoded tile-cache layers.
+///
+/// Use the same [`GridLayout`] and voxel settings as the adjacent polygon bake.
+/// The raster grid, including both borders, must fit in 255 cells per side.
+/// The encoded layers store the interior grid and its seam portals. An empty
+/// column returns no layers.
+///
+/// Give only the remaining columns to [`BakeJob`]. Store the set of cache
+/// columns and the codec alongside the bake manifest. Layer data carries area
+/// volumes. Author any off-mesh connections for these columns through the
+/// cache's [`MeshProcess`](crate::tilecache::MeshProcess) hook.
+///
+/// # Errors
+/// Returns an error for an invalid grid/key, a raster grid or layer count
+/// beyond the zone limits, a resource limit, or a source or compressor failure.
+#[cfg(feature = "tilecache")]
+pub fn tile_cache_layers(
+    src: &impl GeometrySource,
+    cfg: &BakeConfig,
+    grid: &GridLayout,
+    key: TileKey,
+    compressor: &impl crate::tilecache::LayerCompressor,
+) -> Result<Vec<Vec<u8>>, BakeError> {
+    let at = |error| BakeError {
+        tile: Some([key.x, key.z]),
+        error,
+    };
+    super::validate_config(cfg)?;
+    grid.validate(cfg)?;
+    if !grid.contains(key) {
+        return Err(at(Error::InvalidParameter("tile outside the grid")));
+    }
+    let tile_cfg = grid.tile_config(cfg, key).map_err(at)?;
+    if tile_cfg.width > i32::from(u8::MAX) || tile_cfg.height > i32::from(u8::MAX) {
+        return Err(at(Error::FormatLimit("bordered tile-cache grid")));
+    }
+    super::check_total_bytes(cfg, 0, 1, 1)?;
+    let (bmin, bmax) = (tile_cfg.bmin, tile_cfg.bmax);
+    let cap = cfg.tile_limits.max_bytes;
+    let mut triangles = TriangleSink::new(bmin, bmax, cap);
+    let mut volumes = VolumeSink::new(bmin, bmax, cap, false);
+    src.triangles(bmin, bmax, &mut triangles).map_err(at)?;
+    src.volumes(bmin, bmax, &mut volumes).map_err(at)?;
+    let (verts, areas, mode) = triangles.into_parts();
+    let mut task = TileTask::new(
+        cfg,
+        &tile_cfg,
+        key,
+        grid.origin,
+        Cow::Owned(verts),
+        TriSource::Fetched { areas, mode },
+        VolumeRef::from_sink(volumes),
+        OffMesh::Owned(OffMeshSink::new(bmin, bmax, cap)),
+        None,
+    );
+    task.cache_layers(compressor).map_err(at)
+}
+
 fn output(
     key: TileKey,
     input_hash: u64,
     data: Option<Vec<u8>>,
     triangulation: TriangulationReport,
+    links: super::links::TileLinks,
 ) -> TileOutput {
     TileOutput {
         key,
@@ -159,6 +229,8 @@ fn output(
         data,
         triangulation,
         input_hash,
+        links: links.legacy,
+        extended_links: links.extended,
     }
 }
 
@@ -445,8 +517,10 @@ impl<'s, S: GeometrySource> BakeJob<'s, S> {
                 if let Some(report) = task.report.take() {
                     self.reports.tiles.push(report);
                 }
+                let links = core::mem::take(&mut task.links);
                 self.current = None;
-                self.ready.push_back(output(key, hash, data, triangulation));
+                self.ready
+                    .push_back(output(key, hash, data, triangulation, links));
                 Ok(cost)
             }
             Err(error) => {

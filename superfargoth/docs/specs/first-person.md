@@ -222,7 +222,7 @@ material, `SkinnedMesh` joints, morph weights and bounds), spawned, re-layered a
   the drawn pixel and the real view z; the real position is off the drawn ray by `(k - 1)` times its
   view-space x, y (< ~10 cm for arms within 1 m at `k` 1.24), so a light is missed only when its
   range ends within that distance of the arm, where Bevy's windowed falloff `(1 - (d/r)^4)^2` is
-  ~`16 (0.1/r)^2` (2 % at a 3 m light, Morrowind lamps 2-7 m). A fix needs the whole PBR fragment
+  ~`16 (0.1/r)^2` (2 % at a 3 m light; larger for a 1 m candle, so size the miss for lights of any radius). A fix needs the whole PBR fragment
   copied; FP-2c's lamp check decides. (b) **Occlusion culling** (exteriors) tests the real bounds
   against last frame's depth, which holds the copy's own near-slice depth: a copy culled in the
   early phase is redrawn in Bevy's late phase (no flicker, a little cost; FP-4 measures).

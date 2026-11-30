@@ -1,8 +1,9 @@
 # Bevyrrowind
 
 Morrowind, rebuilt on the [superfargoth](../superfargoth) framework and
-[Bevy](https://bevy.org). Not a faithful port: Morrowind if it were made in
-2026. You need your own copy of Morrowind; no game data is included.
+[Bevy](https://bevy.org): the showcase of a generic action-RPG engine, which
+could port Oblivion or any other game the same way. Not a faithful port:
+Morrowind if it were made in 2026. You need your own copy of Morrowind; no game data is included.
 
 Status: milestone M0 (data loading). See
 [superfargoth/docs/ARCHITECTURE.md](../superfargoth/docs/ARCHITECTURE.md).

@@ -1,3 +1,7 @@
+# superfargoth facade (2026-11-30)
+
+* Port of v6.0.1: `DlssSuperResolution::render_resolution` returns the quality mode's optimal size, not NGX's minimum (BG-115)
+
 # v6.0.0
 
 * Bump DLSS SDK to v310.9.1

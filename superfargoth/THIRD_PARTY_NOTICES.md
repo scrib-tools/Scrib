@@ -49,6 +49,9 @@ SOFTWARE.
   GTA IV's) as a Cargo git dependency. The game app's `delirium` feature
   (on by default since 2026-11-05, off 2026-11-10 to 2026-11-19, release builds included) links both, so default game binaries are GPL-3.0-only;
   the GPU-vendor permission (`LICENSE-EXCEPTION.md`) doesn't extend to this code.
+- Vendored (altered, 2026-11-30): the fork's `crates/delirium` at `cb8ccec` is copied to `bevyrrowind/vendor/delirium`
+  with its `LICENSE`; only its `Cargo.toml` changed (Bevy pins `=0.20.0` widened to `0.20`, stated at the top of the
+  file); sources unchanged (`bevyrrowind/vendor/README.md`).
 
 ## OpenMW Clockwork (sunsoft directional PCSS)
 
@@ -244,7 +247,7 @@ SOFTWARE.
 
 ## wgpu-core (vendored, altered)
 
-- Source: wgpu-core 30.0.1 (crates.io; https://github.com/gfx-rs/wgpu).
+- Source: wgpu-core 30.0.2 (crates.io, 30.0.1 until 2026-11-30; https://github.com/gfx-rs/wgpu).
 - Licence: MIT OR Apache-2.0 (`vendor/wgpu-core/LICENSE.MIT`, `LICENSE.APACHE`). Holder: the gfx-rs developers.
 - Used in: every renderer crate through Bevy, as the copy in `vendor/wgpu-core`, which we altered: the
   `superfargoth patch` hunks in `src/command/` add an opt-in, default-off switch so a render pass walks each bind
@@ -252,7 +255,7 @@ SOFTWARE.
 
 ## navmesh-rs / recastnavigation (vendored, altered)
 
-- Source: navmesh-rs 0.2.2 (crates.io; https://github.com/Tavrin/navmesh-rs), a translation of recastnavigation
+- Source: navmesh-rs 0.2.6 (crates.io; https://github.com/Tavrin/navmesh-rs), a translation of recastnavigation
   (https://github.com/recastnavigation/recastnavigation) at commit `9f4ce64458dfae86e1239c525ddc219c4e9e06f1`.
 - Licence: navmesh-rs's own code MIT OR Apache-2.0; the translated Recast and Detour sources zlib (below, also
   in `vendor/navmesh-rs/NOTICE`).

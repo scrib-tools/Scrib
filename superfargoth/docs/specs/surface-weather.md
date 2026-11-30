@@ -23,8 +23,7 @@ Crates: `sf_surface` (new, Bevy-free), `sf_surface_bevy` (new, thin plugin); tou
 Owner (2026-10-21/22, 2026-11-05): the world reacts to weather. After rain, ground and objects are wet and
 puddles fill low spots, rippling while it rains; snow and ash settle on up-facing, exposed surfaces and stay
 after the storm; actors leave trails in snow, ash and mud; feet kick up splashes and puffs; all of it survives
-a save and agrees between co-op peers. Morrowind needs rain wetness everywhere, ash around Red Mountain, snow
-on Solstheim.
+a save and agrees between co-op peers. The engine needs rain, ash and snow as data-driven climates; the showcase uses all three.
 
 **Non-goals (v1):** SSR/planar puddle reflections (sky/probe first, SSR after a depth prepass: owner
 2026-11-05); persistent terrain edits (terrain.md layer 2); trails off terrain; gameplay effects of cover

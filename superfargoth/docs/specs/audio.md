@@ -147,6 +147,7 @@ Re-evaluated 2026-10-21 for the full sound pass (positional SFX, buses, music, m
 | `bevy_audio` 0.20 (built in, rodio 0.22) | yes | MIT/Apache | spatial panning via `SpatialListener` + `PlaybackSettings::with_spatial`; per-sink volume and speed; loops; one rodio player per voice into one mixer. No buses, tweens, attenuation curves or DSP |
 | `bevy_kira_audio` 0.27.1 (2026-10-13) | yes | MIT/Apache | kira 0.12: tracks (buses), tweens, spatial emitters with distance curves, clock-synced music. A second audio stack beside Bevy's, more compile time |
 | `bevy_seedling` 0.8.0 (2026-08-09, Firewheel) | no (0.19 only; no 0.20 release as of 2026-10-21) | MIT/Apache | best mixer graph (sample pools, buses, filters, HRTF option) |
+| `bevy_seedling` 0.9.0 (re-checked 2026-11-30, UP-6) | yes: declared in the root manifest, not wired; compiles on our 0.20.1 with `cpal`, `wav`, `mp3`, `reflect` | MIT/Apache; pulls MPL-2.0 `symphonia-codec-pcm`, `symphonia-format-riff`, `triple_buffer` (deny.toml exceptions needed at adoption, allowed unmodified) | beside `bevy_audio` it duplicates cpal (0.18 vs 0.17) and symphonia (0.6 vs 0.5): replace `bevy_audio`, don't run both |
 
 Pick: **stay on `bevy_audio`.** Each gap is small, pure and tested in `sf_audio`: buses are gain
 products, fades and crossfades are `fade_toward`/`equal_power`, the attenuation curve is ours.

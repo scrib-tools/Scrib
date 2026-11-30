@@ -2,7 +2,8 @@
 
 # Scrib
 
-A modern open-world action RPG engine on [Bevy](https://bevy.org), and Morrowind running on it.
+A modern, generic open-world action RPG engine on [Bevy](https://bevy.org). Morrowind runs on it as a showcase;
+any other game could take its place.
 
 | Part | What it is | Start here |
 |---|---|---|

@@ -65,7 +65,7 @@ them, mods patch them like any other record):
 ```rust
 pub struct Worldspace {
     pub name: String,
-    pub partition: Partition,         // Grid { shift: -1 } = 128 m cells | Single (load whole)
+    pub partition: Partition,         // Grid { shift: -1 } = 128 m cells (default; showcase-calibrated, per-worldspace, `Guess`) | Single (load whole)
     pub rings: Option<RingOverrides>, // per-worldspace radius tweaks
     pub has_terrain: bool,            // terrain.md
     pub sea_level: Option<f32>,       // until sf_water bodies replace it (M6)

@@ -319,5 +319,5 @@ number of legs (the leg list is in the API, quadruped samples unverified).
 3. Procedural stepping for creatures with no locomotion clips (Industry
    comparison): a `ProceduralGait` op (feet step when their ground target
    drifts past a radius, alternating limb groups from the profile) would
-   let mod rigs walk without clips. Not needed for current content; revisit
-   when a content pack ships clip-less creatures.
+   let mod rigs walk without clips. Deferred, not built yet; needed by any pack
+   with clip-less rigs (no slice ID yet).

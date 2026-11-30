@@ -207,7 +207,7 @@ pub enum PurseRule { Pool { base: i64, reset_hours: u32 }, Unlimited, Inventory 
 - Trades apply `purse_delta`; list services add their price (`Pay`). The purse may go above `base` (paid
   services) until the next restock resets it.
 - `Unlimited` (Elden Ring): no purse. `Inventory`: the provider's own currency stacks are its money (a later
-  "realistic" option; no game uses it yet).
+  "realistic" option, scheduled with the services roadmap).
 - Purses live in `WorldServices { purses: BTreeMap<ActorKey, Purse> }`, created on first open. Sessions sit
   beside it in a host resource (`ServiceSessions`), not in saved state.
 

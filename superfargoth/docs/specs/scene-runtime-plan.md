@@ -857,11 +857,10 @@ enabling `bake` downstream would unify those bake features into the app build �
 shipped binary, a longer cold build, the runtime depending on the baker. Step A1 moves them.
 
 **Interiors: exteriors only for now** (`SceneConfig::worldspaces` names which spaces get a table;
-default, those with a `scene.cells` product). A few hundred statics × 6-8 views is a small slice of
-the 46-55k this design exists to remove; a door crossing cycles a whole worldspace in one frame, the
+default, those with a `scene.cells` product). Judge by large interiors (tens of thousands of statics possible; owner rule 2026-11-30), not the showcase's small ones: a door crossing cycles a whole worldspace in one frame, the
 worst case for chain churn and for §4.4's bound; promotion is the common case indoors (containers,
 scripted statics), so much of an interior stays entities anyway; and the bake would grow a product
-per cell across hundreds of worldspaces. The bake already *can* (a landless worldspace is legal,
+per cell across many worldspaces. The bake already *can* (a landless worldspace is legal,
 `bake.rs:472-484`), so this is a runtime switch. **Owner decision; default off.**
 
 **Spec corrections requested** (the spec is owned elsewhere): (1) `chain.rs:14-15` and §2/§3 — the

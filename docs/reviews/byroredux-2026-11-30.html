@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ByroRedux: what Scrib takes (2026-11-30)</title>
+<style>
+  :root { --fg:#1d1f23; --muted:#5b616b; --bg:#fbfaf7; --line:#e2dfd8; --accent:#2f5d8a; --code:#f1efe9; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e6e4df; --muted:#9aa0a8; --bg:#17191c; --line:#30333a; --accent:#7fb0e0; --code:#23262b; } }
+  body { font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--fg); background:var(--bg); max-width: 980px; margin: 2.5rem auto; padding: 0 1.25rem; }
+  h1 { font-size: 1.6rem; margin-bottom: .2rem; } h2 { font-size: 1.15rem; margin-top: 2.2rem; border-bottom: 1px solid var(--line); padding-bottom: .3rem; }
+  .sub { color: var(--muted); margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; margin: .6rem 0 1rem; font-size: 14px; }
+  th, td { text-align: left; vertical-align: top; padding: .45rem .55rem; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .03em; }
+  code { background: var(--code); padding: .05rem .3rem; border-radius: 3px; font-size: 12.5px; }
+  .tag { display:inline-block; font-size: 11.5px; padding: .05rem .4rem; border-radius: 3px; border:1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .code { color: var(--accent); border-color: var(--accent); }
+  ul { padding-left: 1.2rem; } li { margin: .25rem 0; }
+  .box { border-left: 3px solid var(--accent); padding: .3rem .9rem; margin: 1rem 0; }
+</style>
+</head>
+<body>
+<h1>ByroRedux: what Scrib takes</h1>
+<p class="sub">2026-11-30 · github.com/matiaszanolli/ByroRedux @ <code>f7da2b3d</code> · MIT · read from a local clone (code + docs), two survey passes plus spot checks</p>
+
+<p><strong>Status (owner 2026-11-30):</strong> texture streaming is being ported (ROADMAP 1.20). The other ports were planned as 14 rows and then parked before any ran (ROADMAP 3.12; plan <code>byroredux-ports-plan-2026-11-30.md</code> in this folder). Not now: VATS, perks, stealth maths. Crippled limbs: much later, with Delirium (DECISIONS 2026-11-30).</p>
+<div class="box">
+<p><strong>What it is.</strong> A Rust engine (own ECS, raw Vulkan through <code>ash</code>, Rapier, kira, egui), started 2026-03-28, about 1.1M lines, built mostly by AI agents. It loads Oblivion through Starfield data. It is an engine project like ours, so its generic systems are fair game whatever game it targets. MIT is compatible with our GPL: ported code cites file + commit and gets a <code>THIRD_PARTY_NOTICES</code> entry.</p>
+<p><strong>Verdict.</strong> On rendering, streaming, groundcover, cross-cell AI and conflict reporting we are at or past them. Worth taking: texture streaming (being ported now), a terrain height generator, the save profile/mod diff, character seam blending, and their doc and bench hygiene tooling. Gameplay: about 3.5% of their gameplay code is copyable (section 2); the rest is first-version, tied to their ECS, or reads Bethesda files.</p>
+<p>Their numbers are from an RTX 4070 Ti desktop, not our 4060 laptop. Interiors run at 11.6-28 ms per frame (ROADMAP bench table).</p>
+</div>
+
+<h2>1. Take as code</h2>
+<table>
+<tr><th>#</th><th>What they have</th><th>What we have</th><th>Why</th><th>Port</th></tr>
+<tr><td>1</td><td><strong>Texture streaming</strong>: wanted mip per frame from draws, promotion queue, per-frame caps, budget from the live device budget, eviction, floor-first residency, stream pool. <code>crates/renderer/src/texture_registry/*</code> (~5.5k), <code>byroredux/src/texture_streamer.rs</code> (595), <code>docs/engine/texture-streaming.md</code></td><td>Planner S3a and baked demand S3b, never run in game; no streamer (S4) (<code>wiki/engine/textures.md</code>)</td><td>Measured resident texture bytes: FO4 MedTek 766 → 136 MiB, Skyrim 399 → 55 MiB</td><td><span class="tag code">in progress</span> agent in worktree <code>texstream</code>, with a lab scene</td></tr>
+<tr><td>2</td><td><strong>Terrain layer height generator</strong>: authored height, else height integrated from the normal map and high-passed, else high-passed luminance; BC4 with mips, cached by source hash + generator version. <code>crates/terrain-height</code> (1.4k, pure CPU), <code>docs/engine/exal-terrain-height.md</code></td><td><code>terrain-and-water.md:170</code>: "layer height for the height blend comes from the albedo's alpha only (a pack's <code>_nh</code> height isn't used)"</td><td>Fills a stated gap for PBR packs; fits our bake's caching</td><td><span class="tag code">code</span> bake step in <code>sf_terrain</code></td></tr>
+<tr><td>3</td><td><strong>Save profile record + mod diff</strong>: plugins in load order with a content hash each, mod roots, one fingerprint; on load, logs removed / added / changed / reordered. <code>byroredux/src/profile_fingerprint.rs</code> (294), <code>docs/engine/save-load-roundtrip.md</code></td><td><code>saves.md</code> Known limits: "No load-side identity check or mod diff (save.md S3)"</td><td>Exactly our open S3 item; their code leaves the policy for a changed mod list open, so we decide that ourselves</td><td><span class="tag code">code</span> record + diff</td></tr>
+<tr><td>4</td><td><strong>Character seam blending</strong>: at spawn, open-edge vertices of head and hands snap to the body's skin within 2.5 units, normals averaged across the cut, skin tone blended into vertex colours over 4 units. <code>byroredux/src/npc_spawn/seam_blend.rs</code> + <code>tone.rs</code> + <code>vertex_grid.rs</code> (~910)</td><td>Nothing (<code>characters.md</code> has the content seam only)</td><td>Generic fix for any actor built from separate skinned parts; their gaps measured 0.4-2.4 units at wrists</td><td><span class="tag code">code</span> Bevy-free logic + adapter; constants become tunables (they tuned by eye)</td></tr>
+<tr><td>5</td><td><strong>Doc path + symbol validator</strong>: resolves every backticked path (with <code>:NN</code> ranges) and snake_case symbol against tracked files; stale paths fail. <code>.claude/commands/_audit-validate.sh</code> (903)</td><td><code>tools/doccheck.sh links</code> checks relative links and anchors only; nothing checks the wiki's <code>path:line</code> citations</td><td>Catches wiki rot in the commit that causes it</td><td><span class="tag code">code</span> as a <code>doccheck.sh</code> mode</td></tr>
+<tr><td>6</td><td><strong>Bench hygiene scripts</strong>: harness provenance derived from git, not copied forward (<code>scripts/check-bench-harness-provenance.sh</code>, 163); a scene run 3× must reach identical state (<code>check-bench-determinism.sh</code>, 274); a content fingerprint gate (a scene that loaded near-empty gave 1792 fps)</td><td><code>perf ab</code>, <code>perf suite</code>; no fingerprint or provenance gate</td><td>Cheap guards on the "one run per arm" method. They also saw identical builds split into two clusters across fresh processes (<code>renderer-evaluation.md</code>), a warning for our ~0.2 ms agreement assumption</td><td><span class="tag code">code</span> (two scripts) + design</td></tr>
+<tr><td>7</td><td><strong>Pre-save integrity gate</strong>: parent/child edges, equipment against inventory, instance ids; a broken world is refused loudly, not saved. <code>crates/save/src/validate.rs</code> (914)</td><td><code>SaveGate</code> (transient blockers) + read-back verify</td><td>Per-owner <code>validate</code> hooks fit our owner-keyed sections</td><td><span class="tag">design</span> + small code</td></tr>
+<tr><td>8</td><td><strong>MO2 / Vortex load-order import</strong>: <code>crates/plugin/src/load_order_import.rs</code> (721; cites LOOT libloadorder + MO2 source)</td><td>Nothing</td><td>MO2 and Vortex parts are game-agnostic; low priority</td><td><span class="tag code">code</span> later</td></tr>
+</table>
+
+<h2>2. Gameplay code: how much we can take</h2>
+<p>Rule (owner 2026-11-30): copy a system when its way of working is close enough to the industry standard to take as is or with small changes; Skyrim and Fallout are one reference among several. Classes: <strong>A</strong> copy as is, <strong>B</strong> copy with small changes, <strong>C</strong> design only (good approach, code tied to their ECS or to Bethesda records), <strong>D</strong> not usable (below the standard, a stub, a file-format importer, or ours is already ahead).</p>
+<p><strong>Result: about 7,300 lines are copyable (B), about 3.5% of the ~213k lines of gameplay code surveyed; about 12,500 more (C) are designs worth reading. Nothing is A: every B file needs its game settings turned into our tunables.</strong> The share is small because their gameplay systems layer is mostly a first version by their own account (<code>combat_ai.rs</code>: "v0 scope… No NAVM routing… No animation"; <code>patrol.rs</code>: Patrol is Wander until it follows routes) and the rest is bound to their ECS (<code>story_manager.rs</code>: 41 references to it) or to Bethesda records. What is clean is the pure-rules code in <code>crates/core</code> and the music controller (1 ECS reference in 1,150 lines).</p>
+<table>
+<tr><th>System</th><th>Their files (LOC, tests)</th><th>Class</th><th>Ours today</th><th>Target</th></tr>
+<tr><td>Stealth detection maths: sound, light, motion, skill; alert states; sneak-attack multipliers per weapon class</td><td><code>crates/core/src/stealth*</code> (2,690 incl. ~780 test lines)</td><td>B</td><td><code>Awareness</code> meter + <code>DetectionRules</code> seam (<code>ai.md</code>); theirs is a formula preset (Skyrim-like), ours a graded meter (TLOU2, Hitman)</td><td><code>sf_ai</code> preset. Their comments cite executable addresses: take the structure, re-derive the numbers as tunables</td></tr>
+<tr><td>Layered music: Sting &gt; Script &gt; Battle &gt; Location + hold; ducking, battle intro/outro, stems, output trait</td><td><code>byroredux/src/music/{controller,directive}.rs</code> (1,150 + 1,062 test lines, 27 tests)</td><td>B</td><td>Mood-tag playlists with crossfades; <code>CombatMusic</code> never set (<code>audio.md</code>)</td><td><code>sf_audio</code></td></tr>
+<tr><td>Staged scenes: phases, actions (dialogue, package, timer), conditions</td><td><code>crates/scripting/src/scene.rs</code> + <code>scene/playback.rs</code> (920 + 471)</td><td>B</td><td>Nothing for multi-actor quest scenes</td><td><code>sf_rpg</code>; must save playback state (theirs doesn't)</td></tr>
+<tr><td>VATS hit-chance model + action-point regen</td><td><code>crates/core/src/character/vats.rs</code> (673); the mode itself (1,753) is C</td><td>B</td><td>Nothing</td><td><code>sf_combat</code>; changes what the player can do: <em>owner decision</em></td></tr>
+<tr><td>Story manager policy (event → node tree → quest start; round-robin, reset windows, max concurrent)</td><td><code>story_manager.rs</code> core ~450 of 1,412 (+ 2,338 test lines)</td><td>B core / C rest</td><td>"Event-started and generated quests" missing (wishlist 11)</td><td><code>sf_rpg::story</code></td></tr>
+<tr><td>Challenges + stat counters (achievements)</td><td><code>challenges.rs</code> + <code>misc_stats.rs</code> (446 + 165)</td><td>B</td><td>Missing (wishlist 16)</td><td><code>sf_stats</code>, <code>sf_rpg</code></td></tr>
+<tr><td>Perk entry points: ordered Set/Add/Multiply at named formula hooks, rank filter, condition tabs</td><td><code>perk_entry_points*</code> core ~250 of 2,219 (66 tests)</td><td>B core / C rest</td><td>Perks are a non-goal in <code>stats.md:17</code>; same shape as the UE GAS aggregator our spec cites</td><td><code>sf_rules</code></td></tr>
+<tr><td>Control-lock layers (cutscenes, scripted sequences), saved</td><td><code>input_layers.rs</code> (210)</td><td>B</td><td>Nothing</td><td><code>sf_action</code></td></tr>
+<tr><td>Crippled limbs (legs slow, arms spread aim)</td><td><code>character/limb_effects.rs</code> (182)</td><td>B</td><td>Hit region only; dismemberment parked</td><td><code>sf_combat</code>, <code>sf_stats</code></td></tr>
+<tr><td>Fall damage</td><td><code>character/fall.rs</code> (188)</td><td>B</td><td>"Fall damage (not built)"</td><td><code>sf_character</code></td></tr>
+<tr><td>Encounter zones + difficulty scaling</td><td><code>encounter_level.rs</code> (156)</td><td>B</td><td>Nothing</td><td><code>sf_rpg</code></td></tr>
+<tr><td>Quest alias casting: fill by conditions, closest, reservations; faction/inventory/keyword overlays while cast</td><td><code>scene/quest_alias.rs</code> (1,781 + 2,604 test lines)</td><td>C</td><td><code>AliasFill::Query</code> marked "gap" (<code>quests.md:55</code>)</td><td><code>sf_rpg::quest</code></td></tr>
+<tr><td>Faction standing × aggression × confidence; aggro radius, ambush gate, lose-contact grace</td><td><code>systems/faction_hostility.rs</code> (~30 lines of logic in 1,400)</td><td>C</td><td>No generic who-attacks-whom rule</td><td><code>sf_ai</code>, <code>sf_stats</code></td></tr>
+<tr><td>NPC-to-NPC conversations: social radius, pair cooldown, chance, allowed activities</td><td><code>systems/random_conversation.rs</code> (1,221)</td><td>C</td><td>Research notes, planned barks (AI30)</td><td><code>sf_ai</code> "Talk" pairing</td></tr>
+<tr><td>Tags (keywords, form lists) + nested locations</td><td><code>keywords.rs</code>, <code>form_lists.rs</code>, <code>location*.rs</code> (885)</td><td>C</td><td>Tag-filtered modifiers a later gap; places flat (<code>map.md</code>)</td><td><code>sf_rpg</code>, <code>sf_map</code></td></tr>
+<tr><td>Mines, player-only kills, OR-groups + roles in conditions</td><td><code>systems/mines.rs</code>, <code>bleedout.rs</code>, <code>condition/</code></td><td>C</td><td>Partial (<code>Area</code> contact, <code>Downed</code>, AND-only <code>Criterion</code>)</td><td>various</td></tr>
+</table>
+<p><strong>D (not usable), the bulk:</strong></p>
+<ul>
+<li>AI procedures (follow, patrol, guard, sandbox…): straight-line first versions; ours (directive stack, slots, ORCA) is ahead.</li>
+<li>Combat AI, projectiles, knockdown: first versions; their arrows have no gravity (<code>bow.rs:7</code>).</li>
+<li>Havok behaviour-graph interpreter: skips pose modifiers; we have <code>sf_anim_graph</code>.</li>
+<li>Lip sync: plays Bethesda's pre-made <code>.lip</code> curves onto FaceGen morphs, no audio-to-viseme generation.</li>
+<li>Crime, crafting, dialogue, quest stages, classic Oblivion formulas: our specs are as complete or more.</li>
+<li>Their UIs (Ruffle, MenuXml, egui), the NPC and AI-package importers (~20k), physics from NIF data, and the Oblivion/Papyrus script VMs (~13k).</li>
+</ul>
+<p>About 80k lines of format-bound code were classed from file lists, not read line by line.</p>
+
+<h2>3. Other design references</h2>
+<ul>
+<li><strong>Swim solver fixes</strong> (<code>docs/engine/watal.md</code> 825-886, cited to OpenMW <code>movementsolver.cpp</code>): input drops the buoyancy spring, surface clamp, a swimmer is never grounded, water exit starts from rest. Same failure classes as our BG-26, BG-86 (BG-109 not covered).</li>
+<li><strong>Mod settings page</strong> (<code>mcm-host.md</code>): their SkyUI emulation is Bethesda-specific; the generic part, an in-game settings page per mod declared by data, is worth a line in the mods spec.</li>
+<li><strong>Mod preflight</strong> (<code>byroredux/src/preflight.rs</code>, <code>mod_catalog.rs</code>, <code>mechanisms.toml</code>): every file a mod ships is classified against a data catalog; anything unknown fails; nothing runs.</li>
+<li><strong>Launcher</strong> (<code>tools/byro-launcher</code>, <code>launcher.md</code> §2, §4.3): runs even when the engine can't start; GPU preflight picks the RT tier (non-RT below ~6 GB); tests fail if a preset names an unknown setting. We need the same gate for Solari.</li>
+<li><strong>Streaming boundary smoke test</strong> (<code>docs/smoke-tests/m-exteriors.sh</code> <code>grid-cross</code>): a headless crossing of three boundaries that hard-fails unsettled boundaries and records queue/apply/unload latency.</li>
+<li><strong>Delta-first audits</strong> (<code>_audit-common.md</code>, <code>_audit-owners.md</code>): an audit dimension with no commits since its last report gets a one-line check on a small model; the owners table could be generated from <code>docs/SYSTEMS.md</code>.</li>
+<li><strong>Numeric lighting references</strong> (<code>docs/prd/reference-lighting.md</code>): energy ratios against a path-traced Cornell box, not pictures. Could check Solari against raster without breaking our no-screenshot rule; owner decision.</li>
+<li><strong>Terrain displacement near the camera, ray-traced</strong> (<code>docs/engine/terrain-displacement.md</code>, TSD-4): a fixed pool of 16 camera-following patches (3.66 m squares, 5.7 cm lattice) that a compute pass displaces upward every frame from the same layer height their parallax marches, with each patch's BLAS refit every frame so ray-traced shadows, reflections and GI see the relief. Measured +0.64 to +1.39 ms (4070 Ti). Ours: terrain spec "Detail displacement" (two extra CDLOD levels within ~64 m, 0.25 m and 0.125 m spacing, up to 8 cm per layer), and terrain parallax was asked for (ROADMAP 1.20). The part we lack: our CDLOD geometry can't enter Solari's acceleration structure (terrain spec, "Solari": static 2 m RT proxies instead), so Ultra's RT shadows don't see near-ground relief. Their patch + BLAS refit design is the answer to that gap. <em>Owner decision.</em></li>
+<li><strong>WASM mod sandbox</strong> (<code>crates/mod-runtime</code>, 8.4k, wasmtime): only if native-language mods ever replace Luau.</li>
+</ul>
+
+<h2>4. Looked at: we already do it, or it is engine-specific</h2>
+<ul>
+<li>Renderer (ReSTIR-DI, SVGF, clustered lights, exposure, sky IBL): Bevy and Solari provide the equivalents.</li>
+<li>Fire volumetrics: 0.6-0.7 ms inject, looks blocky up close (their own notes); interior sky apertures need per-asset conversion.</li>
+<li>Groundcover trample, cross-cell actor travel, merged record index + conflict report, door runtime: ours already does it.</li>
+<li><code>byro-dbg</code> query language: BRP + <code>bevy_brp_extras</code> cover it.</li>
+<li>Memory budget accounting and VkPipelineCache: Vulkan-specific; our pipeline catalog covers warm-up.</li>
+<li>Reverb / underwater DSP: their own comment says the constants have no provenance.</li>
+<li>Crime, detection formulas, NAVM navmesh, water physics: per-game rules or Havok imports; we have our own seams (<code>mw_crime</code>, <code>DetectionRules</code>, Recast, the buoyancy lane).</li>
+<li>Their issue workflow (<code>fix-issue</code>, <code>session-close</code>, ~7,200 issue folders): our ROADMAP + bugs list + ledger cover it.</li>
+<li>Not read in depth: Havok behaviour graphs (<code>hkx</code>), egui native UI, FaceGen.</li>
+</ul>
+
+<h2>Sources</h2>
+<p>Clone at commit <code>f7da2b3d6bdee6e9ba92615e474e1bbd3f8fbec2</code>. Line counts measured with <code>wc -l</code> on the files named. Our side: <code>docs/wiki/engine/*.md</code>, <code>docs/bugs.md</code>, <code>superfargoth/docs/specs/textures.md</code> §6, <code>docs/ledger/textures.md</code>.</p>
+</body>
+</html>

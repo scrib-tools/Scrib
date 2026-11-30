@@ -20,7 +20,7 @@ touches), deterministic, runnable from a CLI or at game start, and never
 blocks streaming. This settles WISHLIST early decision 6.
 
 **Budget (owner: "a one-time step under a few minutes", like a "compiling shaders" screen).** The first bake of a
-full profile (vanilla + expansions, everything in "Inventory") targets **≤ 3 min, ceiling 5 min**, on the owner's
+full profile (vanilla + expansions, everything in "Inventory") targets **≤ 3 min, ceiling 5 min** (calibrated on the Morrowind showcase; re-size per content volume, Morrowind the reference run), on the owner's
 laptop (Ryzen 7 7435HS 8C/16T, RTX 4060 Laptop, NVMe). It was 2 min on an "RTX 3070-class" machine (2026-10-11), but
 measured products already take ~1.5 min with navmesh, static scene and warm-up to come (owner question 1). Then a
 start bakes nothing; a mod change or game update re-bakes only what it touches. A step that would break the budget

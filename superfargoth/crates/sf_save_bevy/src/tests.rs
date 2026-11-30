@@ -260,7 +260,7 @@ pub(crate) fn play(app: &mut App, y: &Yard) {
         rpg.0.apply(RpgCommand::HearLine { topic: RecordId::new("little secret"), line }).unwrap();
     }
     // 7 real hours at x30: 210 game hours after noon of day 0 (day 9.25 on a 24-hour day).
-    w.resource_mut::<Sky>().0.advance(std::time::Duration::from_secs(3600 * 7));
+    w.resource_mut::<Sky>().0.advance(std::time::Duration::from_hours(7));
     {
         let mut weather = w.resource_mut::<Weather>();
         weather.0.weather = WeatherState::new(42);
@@ -561,7 +561,7 @@ fn autosave_fires_on_play_time() {
     assert_eq!(done.len(), 2, "{done:?}");
     assert!(done.iter().all(|d| d.0.as_ref().is_ok_and(|r| r.reason == SaveReason::Auto)));
     let session = a.world().resource::<SaveSession>();
-    assert_eq!(session.play_time, Duration::from_secs(25 * 60));
+    assert_eq!(session.play_time, Duration::from_mins(25));
     let meta = SaveFile::open(std::fs::read(session.last_path.as_ref().unwrap()).unwrap()).unwrap().meta().unwrap();
     assert_eq!(meta.play_time_ms, 20 * 60 * 1000);
 }
