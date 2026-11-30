@@ -247,7 +247,7 @@ SOFTWARE.
 
 ## wgpu-core (vendored, altered)
 
-- Source: wgpu-core 30.0.1 (crates.io; https://github.com/gfx-rs/wgpu).
+- Source: wgpu-core 30.0.2 (crates.io, 30.0.1 until 2026-11-30; https://github.com/gfx-rs/wgpu).
 - Licence: MIT OR Apache-2.0 (`vendor/wgpu-core/LICENSE.MIT`, `LICENSE.APACHE`). Holder: the gfx-rs developers.
 - Used in: every renderer crate through Bevy, as the copy in `vendor/wgpu-core`, which we altered: the
   `superfargoth patch` hunks in `src/command/` add an opt-in, default-off switch so a render pass walks each bind
