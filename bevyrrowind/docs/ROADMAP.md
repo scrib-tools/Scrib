@@ -132,6 +132,7 @@ in the world; only the release start path (or a session working on the menu) sho
 - [~] 3.9 **NPC navigation** (M7): NV0-NV4d, NV4f done (154k tiles baked, warm nav 2.18 s, `BEVYRROWIND_BAKE_SKIP_NAV` removed); NV4c done (player ring scaffold, terrain origin fixed + re-baked 2026-11-18, owner: NV-1); NV6 query service built 2026-11-17; NV7a NPC fixed tick done (owner: NV-2); NV8 corridor built 2026-11-18 (headless); next NV5, NV7b, NV9-NV12. `specs/nav.md`.
 - [~] 3.10 **NPC AI** (M7): AI1-AI7 built; MA3 done 2026-11-18, owner AI-2 OK (Morrowind wander/idle HTN methods on `sf_ai`, ground wanderers path on `sf_nav` via `NavCorridor`, `PathWalkScaffold` removed); next MA2 (packages + MWScript AI -> directives, OpenMW `StackPolicy`), MA4 (Hello/Fight/Flee considerations), AI8-AI13. `specs/ai.md`, `ai-as-built.md`, `docs/specs/ai-adapter.md`.
 - [ ] 3.11 **World interactivity** (owner 2026-11-11): crates, buildings, chairs, grabbing, mounts; owner answered; next IN0 core, IN1 crates break. `specs/interaction.md`, `world-reactions.md`.
+- [p] 3.12 **ByroRedux ports** (owner 2026-11-30: parked before any row ran, "not sure it's such a gain of time"): 14 rows BP-1..14 (layered music, save mod-list diff, terrain layer heights, staged scenes, story manager, achievements, control locks, fall damage, encounter zones, seam blending, pre-save gate, MO2/Vortex import, doc path check, bench guards). Plan `docs/reviews/byroredux-ports-plan-2026-11-30.md`, survey `docs/reviews/byroredux-2026-11-30.html`.
 
 ## Phase 4: eye candy and the wider world (after phase 2)
 

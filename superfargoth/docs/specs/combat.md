@@ -257,7 +257,7 @@ C12, decision 5, owner Q6. Fields on `Contact` and `Outcome`, no second pipeline
 - `DamageType`, `StatusId`: content ids (`sf_ids`). Row `damage: [(DamageType, ratio)]` splits `mv`; absent, the default type.
 - `Outcome.damage` is after the rules' armour and resistances (for `HitLanded`, sound, VFX); `defender.health` is its sum.
   `Outcome.buildup` goes to `sf_effects` as `(target, status, amount, credit)`; meters, procs and ticks are its own.
-- The adapter owns resistances (C0d, C13); Morrowind ships no buildup at first. 3 and 2 are capacities (consts); more types
+- The adapter owns resistances (C0d, C13); Buildup is adapter data, none shipped at first. 3 and 2 are capacities (consts; engine reason to state, else tunables); more types
   keep the largest, with a load warning.
 
 ## Non-lethal and mercy

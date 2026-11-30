@@ -275,5 +275,5 @@ water-bodies lane's.
   `magna-urbis-terrain` §5.3).
 - Per-region climate into MU's water budget once WG-E1 exists (MU takes two scalars: a vendored patch for rasters).
 - Building on water (floating houses, houses on stilts) for a culture that has it: culture data in the vendored
-  Magna Urbis, no slice now (owner 2026-11-26; kept towns of the first pack never stand in water, question 1).
+  Magna Urbis, not built yet, no slice now (owner 2026-11-26, question 1); any universe with stilt towns needs it.
 - Oxbow lakes written; wetness raster beyond `flow_area.f32`; tiled water for worlds over 8192 cells a side.

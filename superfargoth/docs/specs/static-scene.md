@@ -519,7 +519,7 @@ mesh entities did not move the frame once already (§Why), so "no change" is a p
   port audit's A9 framing. (`bevyrrowind/docs/perf.md:53-54` still names our extra sun views as `NoIndirectDrawing`;
   that line predates the inheritance above and is stale.)
 - **Motion vectors** for wind-swayed foliage need the prepass to evaluate two times; verify DLSS ghosting (owner).
-- **Bindless limits** on the 4060 Laptop with Morrowind + mod texture counts; atlases only if measured.
+- **Bindless limits** on the 4060 Laptop with a 10x texture-count stress set (the showcase plus mods is one data point); atlases only if measured.
 - **Memory:** a full worldspace table is small (≈ 80 B × instances; 100k ≈ 8 MB), but a chain's **vertex** memory is
   ≈ 1.7-2× its LOD0 (levels concatenated, not shared, §2) and the per-view output buffer dwarfs both (Budgets); check
   heavy mod lists.
@@ -529,10 +529,9 @@ mesh entities did not move the frame once already (§Why), so "no change" is a p
   `BARRED` copies precombine's bar set (`sf_scene/src/bake.rs:69-70`) — so they stay entities for ever and pay exactly
   the per-entity cost this system exists to remove. But `NO_LOD` means "keep full detail at every distance", which the
   static scene could honour by **pinning level 0** instead. Flagged, not decided.
-- **Open, for the owner: are interiors in the static scene at all?** (§11.) The case for leaving them out for now: a
-  few hundred statics each against the 46-55k this design exists to remove; a door crossing cycles a whole worldspace
+- **Open, for the owner: are interiors in the static scene at all?** (§11.) The case for leaving them out for now (owner rule 2026-11-30: judge by large interiors, which can hold tens of thousands of statics, not by the showcase's): a door crossing cycles a whole worldspace
   in one frame, the worst case for chain churn and for §3's slot bound; promotion is the common case indoors, so
-  much of an interior stays entities anyway; and the bake grows a product per cell across hundreds of worldspaces
+  much of an interior stays entities anyway; and the bake grows a product per cell across many worldspaces
   (scene-runtime-plan.md §12 recommends off by default). **Owner decision.**
 - Open: per-instance tint and vertex colour variation within a class (the `MeshTag` route, §5); animated-but-static NIF
   controllers (which stay entities, and how many in a town); warm-up for the compute pipelines this design adds (cull,

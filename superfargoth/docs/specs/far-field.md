@@ -15,7 +15,7 @@ fallback, counters)
 <!-- agent-summary -->
 > **Agent summary (2026-10-26).** Status: implemented and verified on Morrowind (2026-10-11). Open: ROADMAP 1.8 (L2/L3 never selected/tinted FF-2, Ghostfence far copy GF-1), 1.9 (streaming spikes, precombine, hard problem H1).
 > Crates / key types: `sf_lod` (Bevy-free: node tree, clusters, impostor capture, light batches, bake behind feature `bake`), `sf_lod_bevy` (`FarFieldPlugin`, `ProxyMaterial`, `ImpostorMaterial`).
-> Decisions: HLOD hierarchy L0-L3 (128 m cell to 4 km) with REPLACE refinement; octahedral impostors for foliage; `VisibilityRange` crossfades with lead bands, so no holes ("Selection, residency, and crossfade"); only L1 casts shadows; distant light sprites. Vvardenfell (~5 km) never selects L3.
+> Decisions: HLOD hierarchy L0-L3 (128 m cell to 4 km; ladder showcase-calibrated, per-worldspace tunable, `Guess`) with REPLACE refinement; octahedral impostors for foliage; `VisibilityRange` crossfades with lead bands, so no holes ("Selection, residency, and crossfade"); only L1 casts shadows; distant light sprites. L3 is untested until a world needs views past 2 km (synthetic large-world test to schedule).
 > Read next: "Selection, residency, and crossfade"; "Bevy 0.20 pitfalls"; "Runtime"; "Bake steps"; `precombine.md` for per-cell merging.
 <!-- /agent-summary -->
 
@@ -58,8 +58,7 @@ lead bands). Each level's **error budget** is one pixel at the nearest
 distance the level is fully drawn (`e = d · 2·tan(fov/2) / H`, bake.md,
 1440p, 70°). Objects whose bounds radius projects under 2 px there leave
 the level. Each node stores its actual geometric error (≤ budget), as 3D
-Tiles does. Levels exist only as far as the world needs them: a 6 km
-world never selects L3.
+Tiles does. Levels exist only as far as the world needs them: L2/L3 selection and tint are unvalidated until a world over 2 km view exists (the showcase never reaches them).
 
 **Albedo in vertex colors (phase 1, every level).** A per-vertex albedo
 (source vertex color × the source texture's average over the vertex's
@@ -214,7 +213,7 @@ offset `o`, list of impostor models) followed by:
 
 **Impostor atlas** (per foliage model, bake product): hemi-octahedral
 8×8 views (full octahedral when the profile allows flight), 32 px frames
-(256² atlas, enough for a 10 m tree at `d1`), two RGBA8 images: albedo +
+(256² atlas, enough for a 10 m tree at `d1`; sized on the showcase's trees, so re-size from a stated tree-height range and the projected px at `d1`, atlas edge a tunable, `Guess`), two RGBA8 images: albedo +
 alpha and normal + depth. Plus the model's bounds, pivot and the frame
 radius. The runtime builds one texture array from the atlases a
 worldspace references.
@@ -339,7 +338,7 @@ Moved to [history](archive/far-field-history.md#measured-on-morrowind-2026-10-11
 
 1. Handoff distances `d1`–`d3`: d1 calibrated (400 m high, 300 m low
    candidate, above); d2/d3 only matter once views reach 2 km+ in
-   bigger worlds (Vvardenfell is ~5 km across: L3 never selects).
+   bigger worlds (L2/L3 untested until a synthetic large world exercises them).
 2. Streaming spikes (1.6–1.9× median): Bevy re-extracts every
    `VisibilityRange` whenever one changes (`extract_visibility_ranges`
    walks all of them), and spawn/despawn run in the same frames. Levers:

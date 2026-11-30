@@ -10,9 +10,12 @@ Morrowind content pack and game built on it.
 
 ## 1. Vision
 
-An open-world action-RPG framework on Bevy, with Morrowind as its first and
-flagship content pack. Not a faithful port: "Morrowind if Bethesda made it in
-2026". Morrowind's 2002 feature set is a floor, not a ceiling.
+A generic open-world action-RPG engine on Bevy. Morrowind is a showcase: the
+engine can port it to show what it does, as it could Oblivion or any other game
+(owner 2026-11-30). The showcase never limits the engine: no design is sized or
+capped by Morrowind's data, scale or 2002 mechanics (CONTRIBUTING "Design
+constraints"). The Morrowind port itself is not a faithful one: "Morrowind if
+Bethesda made it in 2026".
 
 Required from day one of the design (not bolted on later):
 

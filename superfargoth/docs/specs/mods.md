@@ -148,7 +148,7 @@ RON (TOML accepted for simple cases) with explicit operations, per §6.1:
 8. **Report**: `ModReport` (below) to the log, `sf_diag`, the CLI, and (later) the mod manager.
 
 Steps 1–4 are Bevy-free and timed (Morrowind today: VFS 45 ms + records 371 ms for 3 files).
-Gate: steps 1–4 + 6–7 ≤ 1 s for the vanilla profile + 20 small mods; cold start overall stays
+Gate: steps 1–4 + 6–7 ≤ 1 s for the vanilla profile + 20 small mods (showcase-calibrated; re-size per record/file count, `Guess`); cold start overall stays
 in WISHLIST §0's < 10 s after the first bake.
 
 ## Validation and conflict reports

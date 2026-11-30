@@ -21,7 +21,8 @@ Tool: [frankbria/ralph-claude-code](https://github.com/frankbria/ralph-claude-co
 2. In the worktree: `.ralphrc` from `tools/loop/ralphrc.template`; `.ralph/PROMPT.md` from
    `tools/loop/PROMPT.template.md` (fill the lane, sources, crates); `.ralph/fix_plan.md` = a `PLAN` item first (the
    loop writes its own rows), or rows already specced (one deliverable + its exact test each, `- [ ] <ID> ...`);
-   empty `.ralph/QUESTIONS.md`. `.ralph/` is not committed.
+   empty `.ralph/QUESTIONS.md`; `.ralph/AGENT.md` (build and test notes: copy one from another loop's worktree; ralph's
+   start-up integrity check refuses to run without it, 2026-11-30). `.ralph/` is not committed.
 3. Register `.sessions/loop-<name>.md` in the main checkout (Scope, Status).
 4. Launch in its own window so it outlives your session:
    `powershell -Command "Start-Process 'C:\Program Files\Git\bin\bash.exe' -ArgumentList '-l','/d/Gamedev/Bevyrrowind/tools/loop/run.sh','/d/Gamedev/scrib-wt/<name>'"`.

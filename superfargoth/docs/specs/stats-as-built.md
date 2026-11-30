@@ -26,8 +26,7 @@ Decisions taken while building (the spec text is the design; these are the detai
 - **Dirty is per sheet, not per stat.** `DerivedModel` declares no dependencies, so any change recomputes values, then
   pool maxima (`pool_base`), then derived stats in table order. A per-stat bitset would not let pools or derived stats
   skip. Inputs that changed (seed excluded) also recompute.
-- **Pool max** = `max(0, (eff_base + temp) × (1 + Σmul))`: pools take `Mul` modifiers like values (no content needs it
-  today; one formula). A `Mul` in the Permanent layer acts on the whole value like a Temporary one.
+- **Pool max** = `max(0, (eff_base + temp) × (1 + Σmul))`: pools take `Mul` modifiers like values (one formula). A `Mul` in the Permanent layer acts on the whole value like a Temporary one.
 - **Rebase** runs when a recompute moves a max: `KeepRatio` (a 0 old max leaves 0), `KeepCurrent` (lowered to the new
   max only when the max falls below it), `KeepDeficit`. `PoolModMax` moves base, current and the cached max together,
   so no rebase follows it. `PoolSetCurrent` sets exactly (no clamping).

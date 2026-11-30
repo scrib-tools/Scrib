@@ -2138,3 +2138,9 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-29 (owner) Local light shadows: one 2D atlas, one cache rule per face (static layer + live layer while a mover is
   inside, completeness feedback), owner hysteresis, never-dark fallback; stock cube patches, CW-4 and CW-13a deleted.
   No VSM, no "nearest 4 redrawn" design. Spec `specs/local-shadows.md`; evidence `docs/reviews/shadow-architecture-2026-11-29.html`.
+- 2026-11-30 (owner) Scrib is a generic action-RPG engine; Morrowind is a showcase (Oblivion would serve the same):
+  no decision is shaped, sized or capped by Morrowind's data, scale or mechanics (CONTRIBUTING "Design constraints").
+  ByroRedux (MIT) approved as a code source: texture streaming is ported from it, not rebuilt.
+- 2026-11-30 (owner) Crippled limbs (per-limb condition, legs slow, arms spoil aim) are wanted, much later, built with
+  Delirium hit reactions; source to port: ByroRedux `crates/core/src/character/limb_effects.rs` (MIT, f7da2b3d).
+  Report `docs/reviews/byroredux-2026-11-30.html`.

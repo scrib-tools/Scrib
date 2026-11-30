@@ -95,6 +95,12 @@ Read in this order, and only what your task needs:
 
 ## Design constraints
 
+- **The framework is the product; Morrowind is a showcase (owner 2026-11-30).** Scrib is a generic open-world
+  action-RPG engine that can also port Morrowind to show what it does; Oblivion or any other game would serve the
+  same purpose with the same result. No decision is shaped, sized or capped by Morrowind: not its data sizes,
+  texture resolutions, world size, actor or object counts, formats, 2002 mechanics or what "vanilla needs". Design
+  for modern content (HD packs, dense worlds, other games) and let the showcase adapt to the framework, never the
+  reverse. "Morrowind doesn't need it" is never a reason to skip or shrink a feature.
 - **Tie-breaker:** runs as fast as possible, looks as good as possible. Baking is acceptable only as a
   one-time step under a few minutes; nothing bakes during play. Exception (owner 2026-11-26): navmesh tiles that are
   missing or whose ground changed, built once off the frame (loading screen, or worker threads ahead of streaming),

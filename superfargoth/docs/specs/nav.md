@@ -335,7 +335,7 @@ walking is slower, Naismith/Tobler), `ai.nav.route.max_expansions` 200000 count 
 64 m (8-1024), `ai.nav.route.simplify_m` 0.25 m (0-5, bake), `ai.nav.route.door_connect_m` 60 m (0-500, bake).
 `MAX_EDGE_M` and the 1 cm quantum are formats (const).
 
-**Budgets** (to measure, NV12d/NVM): Vvardenfell ≤ 10k nodes, 20k edges, 60k points (≤ 1.5 MiB; vanilla PGRDs measured 8.8k / 17.7k / 38k / 1.31 MiB, NV12c2; was a 5k / 6k Guess); 10x world ≤ 50k nodes,
+**Budgets** (to measure, NV12d/NVM): Vvardenfell ≤ 10k nodes (Morrowind-calibrated; re-size per km² of walkable area, Morrowind one measured data point), 20k edges, 60k points (≤ 1.5 MiB; vanilla PGRDs measured 8.8k / 17.7k / 38k / 1.31 MiB, NV12c2; was a 5k / 6k Guess); 10x world ≤ 50k nodes,
 60k edges, 600k points (≤ 12 MiB resident, index included). `route` ≤ 0.2 ms cross-island on Vvardenfell and ≤ 2 ms
 worst on 10x (planned once per directive, worker-friendly); `nearest_point` ≤ 5 µs at 250 m; `position_at` ≤ 1 µs.
 

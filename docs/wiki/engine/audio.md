@@ -42,7 +42,7 @@ audio.
 
 ## Known limits
 `CombatMusic` is never set (no combat yet), so battle music does not play. Interior `AmbienceLayers` "cell" beds
-for the modern preset are a follow-up; vanilla interiors rely on sound activators. Voices are dev-only. No reverb or
+are missing (not built, a follow-up); any pack with interiors needs them. Voices are dev-only. No reverb or
 occlusion in the code reviewed here.
 
 ## Specs

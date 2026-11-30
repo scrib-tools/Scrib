@@ -369,7 +369,7 @@ Reference laptop (Ryzen 7 7435HS), release build, calibrate in L1/L2 with `sf_di
 
 | Item | Budget | L1 measured (`cargo bench -p sf_script`, release, `send`) |
 |---|---|---|
-| All script slots per frame, typical load (vanilla content-pack scripts in a city + 10 native mods) | ≤ 1.0 ms | L2/W3 (needs the Bevy slots) |
+| All script slots per frame, typical load (showcase-calibrated: vanilla content-pack scripts in a city + 10 native mods; re-size to a generic N scripts / M events per s, `Guess`) | ≤ 1.0 ms | L2/W3 (needs the Bevy slots) |
 | HUD Lua (ui.md) | ≤ 0.2 ms | U7 |
 | Rust → Luau handler call | ≤ 0.3 µs median | 66 ns raw, 148 ns guarded (watchdog, stats, `catch_unwind`); ~200 ns per handler in a dispatch incl. payload: **met** |
 | Luau → Rust API call (simple getter) | ≤ 0.15 µs median | 38 ns (getter), 48 ns (number → number): **met** |
