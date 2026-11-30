@@ -286,8 +286,8 @@ fn classic_keeps_the_morrowind_graph() {
 /// slots are Morrowind's `Hit1-5` with no library candidate, `guard.sword_1h.idle` has no `Shield@block` fallback.
 /// AN37: the nine key-pose move slots (`pose:<name>` clips: backstep, parry, riposte, kick, held guards, parried,
 /// jumping attack). C2c2: the knockdown slots (`react.knockdown` = `Knockdown`, `react.knockdown.get_up` =
-/// `Knockout@tail`).
-const CLASSIC_DIGEST: u64 = 0xa5dc_41da_318d_7679;
+/// `Knockout@tail`). C32: the drink slot (`use.drink` = `pose:drink`).
+const CLASSIC_DIGEST: u64 = 0x23ec_e290_20e6_a83c;
 
 /// AN37: every shipped key-pose move parses, starts at 0 with time-sorted keys, and is the clip of exactly the
 /// humanoid slots that name it; every `pose:` reference the manifest makes has a shipped move and its VFS file.

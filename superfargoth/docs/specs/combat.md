@@ -369,7 +369,8 @@ instantly). Research: `gameplay-2026-11-30/combat-review.md` (gap row "Healing /
   `mw_player_bevy` avatar.rs/combat.rs, `mw_controls_bevy`, `mw_rpg_bevy::item_use`, `mw_graphs::poses`; fixed the
   owner/steer compile, the speed cap's home, the interruption rule (no "`Large`+": a held pool is always `Additive`).
 - *As built C32a (2026-12-01)*: `sf_action` `MoveRule.move_scale` (load-checked [0, 1]) + `Layer` (step 9 `slowed`);
-  sheet `use_item`, `move_scale`, `layer` (`MoveSpec.sip`, load errors + the cancel-before-sip warning); `sf_combat::item_use`
+  sheet `use_item`, `move_scale`, `layer` (`MoveSpec.sip`; a cancel before the sip warns, a sip past a short clip warns
+  and lands on the last tick, C32b); `sf_combat::item_use`
   (`track` after vitals, before contacts: a sip and a hit on one tick, the sip lands; `FightState.using`), tunable
   `combat.use.spend_on_start`, `sf_combat_bevy` `ItemUse` / `ItemUseCancelled`. Tests: `sf_action` `tests_move_scale`,
   `sf_combat` combat.rs "Consumables mid-fight (C32)" (sip = start + 47 ticks for 0.8 s).

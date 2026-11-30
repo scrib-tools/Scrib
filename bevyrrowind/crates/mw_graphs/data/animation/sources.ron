@@ -519,5 +519,11 @@
       root: Drive,
       fallback: Clip("pose:jump_attack_1h"),
     ),
+    // Drinking a potion mid-fight (C32): played in the upper-body slot over locomotion.
+    "use.drink": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("pose:drink"),
+    ),
   },
 )

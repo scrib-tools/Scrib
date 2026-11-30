@@ -790,12 +790,17 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                 errors.push(err(Some(name), "use_item: only an Item move (classes [Item]) uses an item".into()));
                 None
             }
-            Some(u) if !(u.sip.is_finite() && u.sip >= 0.0 && at(u.sip) < length) => {
-                errors.push(err(Some(name), "use_item: sip must be inside the move".into()));
+            Some(u) if !(u.sip.is_finite() && u.sip >= 0.0) => {
+                errors.push(err(Some(name), "use_item: sip must be a time >= 0".into()));
                 None
             }
             Some(u) => {
-                let sip = at(u.sip);
+                // A shorter clip than authored (a mod's) keeps the move: the sip lands on its last tick.
+                let mut sip = at(u.sip);
+                if sip >= length {
+                    warnings.push(format!("moveset '{}', move '{name}': the sip lies past the move's end; it lands on the last tick", def.id));
+                    sip = ClockTime(length.0.saturating_sub(1));
+                }
                 if windows.iter().any(|w| matches!(w.kind, WindowKind::Cancel(_)) && w.start < sip) {
                     warnings.push(format!("moveset '{}', move '{name}': a cancel window opens before the sip (the use can end unspent)", def.id));
                 }

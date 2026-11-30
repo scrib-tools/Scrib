@@ -51,7 +51,7 @@ use bevy_time::Fixed;
 use bevy_transform::prelude::*;
 use std::collections::HashMap;
 
-use sf_action::{RuleKey, SlotAliases, SlotKey, Tick};
+use sf_action::{Layer, RuleKey, SlotAliases, SlotKey, Tick};
 use sf_action_bevy::{ActionAliases, ActionBody, ActionCharacter};
 use sf_anim::{RootDelta, RootMotionMode};
 use sf_anim_bevy::{AnimLod, AnimTier, Animator};
@@ -71,6 +71,8 @@ use mw_graphs::build::params as gp;
 
 /// The montage slot traversal clips play in.
 const TRAVERSAL_SLOT: &str = mw_graphs::build::slots::FULL;
+/// The montage slot a `layer: Upper` move plays in (masked to the upper body, over locomotion).
+const UPPER_SLOT: &str = mw_graphs::build::slots::UPPER;
 /// Inertialization into a traversal clip and back to locomotion, seconds.
 pub(crate) const TRAVERSAL_BLEND_IN: f32 = 0.12;
 pub(crate) const TRAVERSAL_BLEND_OUT: f32 = 0.25;
@@ -295,8 +297,11 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
     slots: Option<Res<AvatarSlots>>,
     builtin: Local<AvatarSlots>,
     mut animators: Query<(&mut Animator, Option<&Transform>)>,
+    rules: Option<Res<sf_action_bevy::ActionRules>>,
 ) {
     let slots = slots.as_deref().unwrap_or(&builtin);
+    // Where each move plays (C32: an upper-body drink).
+    let layer = |c: &ActionCharacter| rules.as_deref().and_then(|r| r.rules.get(c.state.mov)).map_or(Layer::Full, |r| r.rule.layer);
     let fallback = ControllerSettings::default();
     let settings = settings.as_deref().unwrap_or(&fallback);
     let ab = loco_ab.as_deref().copied().unwrap_or_default();
@@ -379,7 +384,7 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
         } else {
             probes.queue(entity, a, drawn, scale, settings);
         }
-        traversal(feed, a, character, aliases.map(|x| &x.0), slots, body.warp_progress(), alpha);
+        traversal(feed, a, character, aliases.map(|x| &x.0), slots, body.warp_progress(), alpha, layer(character));
     }
     if let Some(ground) = ground.as_deref()
         && !probes.is_empty()
@@ -399,6 +404,9 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
 /// move's progress runs over its whole slot chain (attack, then recovery): each slot plays from
 /// the chain progress minus the clips before it (`slots`' durations). The rule's slot plays the
 /// clip its `aliases` bind it to (a seat's `interact.sit.*`); a changed alias restarts the play.
+/// A `layer: Upper` move (C32: a drink the stick walks through) plays in the masked `upper` slot over
+/// locomotion, on its slot's playhead (a Sim move has no warp or clip progress).
+#[allow(clippy::too_many_arguments)] // the drawn body's inputs
 pub(crate) fn traversal(
     feed: &mut PlayerFeed,
     a: &mut Animator,
@@ -407,13 +415,18 @@ pub(crate) fn traversal(
     slots: &AvatarSlots,
     ticks: Option<(f32, f32)>,
     alpha: f32,
+    layer: Layer,
 ) {
     let out = &character.output;
+    let upper = layer == Layer::Upper;
     let (moving, blend_in) = match (out.warp, out.clip) {
         (Some(w), _) => (Some(w.progress), TRAVERSAL_BLEND_IN),
         (None, Some(c)) => (Some(c.progress), CLIP_BLEND_IN),
+        (None, None) if upper && out.slot.is_some() => (Some(out.playhead), CLIP_BLEND_IN),
         (None, None) => (None, CLIP_BLEND_IN),
     };
+    let ticks = if upper { None } else { ticks };
+    let montage = if upper { UPPER_SLOT } else { TRAVERSAL_SLOT };
     // A looping slot (a held guard, combat.md "C2b") wraps its progress: across the wrap the
     // playhead jumps to the current tick's instead of scrubbing back through the loop.
     let progress = |fallback: f32, offset: f32| {
@@ -435,12 +448,13 @@ pub(crate) fn traversal(
                 _ => 0.0,
             };
             let previous = current.map(|t| t.slot);
-            feed.traversal = start(a, slots, clip, blend_in).map(|slot| {
+            feed.traversal = start(a, slots, clip, blend_in, montage).map(|slot| {
                 a.instance.set_slot_progress(slot, progress(p, offset));
                 Traversal { key, clip, slot, rule: out.rule, since: character.state.started, chain: out.chain, offset }
             });
-            if feed.traversal.is_none()
-                && let Some(slot) = previous
+            // The previous move's slot stops unless the new clip took it over (it inertializes from it).
+            if let Some(slot) = previous
+                && feed.traversal.map(|t| t.slot) != Some(slot)
             {
                 stop(a, slot);
             }
@@ -476,15 +490,15 @@ fn accents(feed: &mut PlayerFeed, a: &mut Animator, slots: &AvatarSlots, chain_s
     }
 }
 
-/// Plays the graph's clip for action slot `key` (one of [`AvatarSlots`]) in the full-body
-/// montage slot, driven by progress. A new clip in the same montage slot inertializes from the
-/// one playing.
-fn start(a: &mut Animator, slots: &AvatarSlots, key: SlotKey, blend_in: f32) -> Option<SlotId> {
+/// Plays the graph's clip for action slot `key` (one of [`AvatarSlots`]) in montage slot `montage`
+/// (the full body, or the upper body), driven by progress. A new clip in the same montage slot
+/// inertializes from the one playing.
+fn start(a: &mut Animator, slots: &AvatarSlots, key: SlotKey, blend_in: f32, montage: &str) -> Option<SlotId> {
     let name = slots.name(key)?;
     let asset = a.asset.clone();
     let graph = &asset.graph;
-    let (Some(slot), Some(clip)) = (graph.slot(TRAVERSAL_SLOT), graph.slot_clip(name)) else {
-        bevy_log::warn_once!("player avatar: the graph has no {TRAVERSAL_SLOT} slot or no clip for {name}");
+    let (Some(slot), Some(clip)) = (graph.slot(montage), graph.slot_clip(name)) else {
+        bevy_log::warn_once!("player avatar: the graph has no {montage} slot or no clip for {name}");
         return None;
     };
     let req = SlotRequest {

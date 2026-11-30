@@ -21,6 +21,8 @@ pub(crate) fn slot_len(slot: &str) -> Option<f32> {
         "attack.sword_1h.slash" | "attack.sword_1h.chop" => 0.8,
         "attack.sword_1h.thrust" => 0.533,
         s if s.starts_with("attack.sword_1h.") => 0.333,
+        // C32 `pose:drink` (keys to 1.4 s).
+        "use.drink" => 1.4,
         _ => 0.5,
     })
 }
@@ -785,4 +787,67 @@ fn keyed_clips() -> PlayerClips {
         ],
         skeleton: None,
     }
+}
+
+/// Collected [`sf_combat_bevy::ItemUse`]s (C32).
+#[derive(Resource, Default)]
+struct Uses(Vec<sf_combat_bevy::ItemUse>, Vec<combat::PlayerItemUse>);
+
+fn collect_uses(mut uses: MessageReader<sf_combat_bevy::ItemUse>, mut player: MessageReader<combat::PlayerItemUse>, mut out: ResMut<Uses>) {
+    out.0.extend(uses.read().copied());
+    out.1.extend(player.read().copied());
+}
+
+
+/// C32 (combat.md "Consumables mid-fight"): without a ready quick item the use-item press does nothing
+/// (`Item` withheld); with one, sheathed too, it starts the sheet's drink, which sends one `ItemUse` for
+/// the player (spent and applied at the sip) and ends in locomotion; F is ignored meanwhile.
+#[test]
+fn a_ready_quick_item_drinks_and_sends_one_item_use() {
+    use crate::combat::QuickItem;
+    let (mut app, player) = armed_with(|app| {
+        app.init_resource::<Uses>().add_systems(Update, collect_uses);
+    });
+    let sheet = app.world().resource::<combat::PlayerCombat>().sheet.clone();
+    app.insert_resource(rules(&[], sheet.as_ref()));
+    let drink = sheet.as_ref().unwrap().rule_key("use");
+    for _ in 0..30 {
+        app.update();
+    }
+    let withheld = |app: &App| app.world().get::<Combatant>(player).unwrap().withheld.contains(ActionClass::Item);
+    let mov = |app: &App| app.world().get::<ActionCharacter>(player).unwrap().state.mov;
+    assert!(withheld(&app), "no quick item: Item withheld");
+    let item = action(&mut app, PlayerAction::Button(ActionClass::Item));
+    mock(&mut app, item, true);
+    for _ in 0..6 {
+        app.update();
+        assert_ne!(mov(&app), drink, "a press without a quick item drank");
+    }
+    app.world_mut().entity_mut(item).insert(ActionMock::new(TriggerState::None, false, MockSpan::Manual));
+    app.update();
+    app.world_mut().entity_mut(player).insert(QuickItem { ready: true });
+    app.update();
+    assert!(!withheld(&app), "a ready quick item lets Item through");
+    mock(&mut app, item, true);
+    let mut started = false;
+    for _ in 0..6 {
+        app.update();
+        started |= mov(&app) == drink;
+    }
+    app.world_mut().entity_mut(item).insert(ActionMock::new(TriggerState::None, false, MockSpan::Manual));
+    assert!(started, "the press drinks");
+    // F mid-drink is ignored (the drink holds the upper-body slot).
+    for down in [true, true, false, false] {
+        hold_key(&mut app, KeyCode::KeyF, down);
+        app.update();
+    }
+    assert_eq!(mov(&app), drink, "still drinking");
+    assert_eq!(*app.world().get::<Stance>(player).unwrap(), Stance::Sheathed, "F drew mid-drink");
+    for _ in 0..120 {
+        app.update();
+    }
+    assert_ne!(mov(&app), drink, "the drink ended");
+    let uses = app.world().resource::<Uses>();
+    assert_eq!(uses.0, vec![sf_combat_bevy::ItemUse { who: player, spend: true, apply: true }]);
+    assert_eq!(uses.1, vec![combat::PlayerItemUse::Used { spend: true, apply: true }]);
 }

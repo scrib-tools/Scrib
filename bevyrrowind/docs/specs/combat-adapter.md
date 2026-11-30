@@ -417,28 +417,36 @@ now primes NPC fighters as well as the player. Tests: `tests_npc` `the_armed_kno
 combat.md "Consumables mid-fight". The sword sheet (and every humanoid sheet) gets a `use` move: `classes: [Item]`,
 slot `use.drink` = an AN37 key-pose `PoseSeq` (`mw_graphs::poses`: left hand to the mouth, head tilt, lower), `rate` 1,
 `use_item: (sip: 0.8)`, `move_scale: Some(0.5)`, `armor: [(0.0, End, 0.5)]`, `Cancel([Move, Dodge, Guard], 1.1, End)`, length
-1.4 s (all Guess, authored data; ER's flask timing is not sourced). The quick item is host state, `QuickItem(Option<stack
-id>)` on the player body: the inventory stack the press uses; `withheld` holds `Item` back while it is `None` or empty.
-At `spend + apply` the shell writes the inventory's `UseItemRequest { player, stack }` (`mw_rpg_bevy::item_use`: host
-checks, one piece off, `map_potion` → `inflict` on the drinker, `ItemUsed` with the `Drink` sound). `spend` alone and
-`apply` alone (the `spend_on_start` arm) need the host to take and apply separately: not in `item_use` yet (its owner's
-row). Who sets `QuickItem` in play: Morrowind's quick keys (UI, not built); `level-sparring` stocks restore-health
-potions and sets it (C32b).
+1.4 s (all Guess, authored data; ER's flask timing is not sourced). The quick item is the inventory host's: it keeps
+`mw_player_bevy::combat::QuickItem { ready }` on the player body while its quick stack has a piece (`withheld` holds
+`Item` back otherwise) and answers `combat::PlayerItemUse` (the framework's `ItemUse` / `ItemUseCancelled` of a player
+body) with the inventory's `UseItemRequest { player, stack }` (`mw_rpg_bevy::item_use`: host checks, one piece off,
+`map_potion` → `inflict` on the drinker, `ItemUsed` with the `Drink` sound). The host can't live in `mw_player_bevy`:
+`mw_rpg_bevy` depends on it. `spend` alone and `apply` alone (the `spend_on_start` arm) need the host to take and apply
+separately: not in `item_use` yet (its owner's row). Who binds the quick item in play: Morrowind's quick keys (UI, not
+built). Until then `level-sparring` runs the named scaffold `SparringDrinks` (`mw_exterior_bevy::level::sparring_drinks`:
+5 × `p_restore_health_s` in the pack, `QuickItem` while one is left, the drink answered; removal path in its docs).
 
 Host details (review C32-R, 2026-12-01, against the code):
 - **Key**: no control presses `Item` yet (`mw_controls_bevy::Control` has none). C32b adds `UseItem`: default X on
   keyboard (Cyberpunk 2077's "Use Consumable"; Elden Ring's R is our heavy attack), d-pad down on a gamepad (Guess: the
   face buttons and bumpers are taken), hold-free tap.
 - **Upper slot**: the avatar plays action moves in the full-body slot (`avatar.rs` `start`, `TRAVERSAL_SLOT`); a
-  `layer: Upper` move goes to the graph's `upper` slot (both graphs: `mw_humanoid` and `mw_first_person`). Draw and
-  sheathe are not action moves but stance clips in that same slot (`combat.rs` `play_stance`), so the two never
-  overlap: `Item` is withheld while the stance changes, and a ready-weapon press waits while the use move runs.
-- **`withheld` is shared**: `combat.rs` assigns it outright on stance changes (`ATTACKS` or empty); C32b composes the
-  stance's set with the item's (`Item` while `QuickItem` is `None` or its stack is empty). Drinking works sheathed too
-  (`Item` is not in `ATTACKS`).
-- **Pose**: `data/animation/poses/drink.pose.ron` + a `POSES` entry, `pose:drink` clip on both graphs, the left hand
-  to the mouth (the right holds a drawn weapon); then re-bake. No potion in the hand (no item attachment yet): the
-  check says so.
+  `layer: Upper` move goes to the graph's `upper` slot on its slot playhead (a Sim move has no warp or clip progress).
+  The player's body plays the humanoid graph in both views (first person hides the head), so the slot is in
+  `mw_humanoid` only. Draw and sheathe are not action moves but stance clips in that same slot (`combat.rs`
+  `play_stance`), so the two never overlap: `Item` is withheld while the stance changes, and a ready-weapon press is
+  ignored during an upper-body move (as during a draw).
+- **`withheld` is shared**: `combat.rs` `set_stance` sets the attack bits and keeps the `Item` bit, which
+  `withhold_item` owns (fixed tick, before the gate). Drinking works sheathed too (`Item` is not in `ATTACKS`).
+- **Pose**: `data/animation/poses/drink.pose.ron` + a `POSES` entry, slot `use.drink` (`sources.ron`, the humanoid
+  graph), the left hand to the mouth (the right holds a drawn weapon); re-bake before a live check. On the real
+  skeleton the hand is 0.20 m from the head at the sip (`mw_bake` `every_pose_move_bakes_and_spans_its_keys`). No potion
+  in the hand (no item attachment yet): the check says so.
+- *As built C32b (2026-12-01)*: all of the above except the key: `Control` is the stopped interaction lane's crate
+  (`mw_controls_bevy`), so `UseItem` (X / d-pad down), its overlay entry and owner check CB-17 are row C32c. Tests:
+  `mw_player_bevy` `a_ready_quick_item_drinks_and_sends_one_item_use`, `an_upper_body_move_plays_in_the_upper_slot_on_its_playhead`;
+  `mw_combat` sheet test; `mw_exterior_bevy` `real_install_the_sparring_potion_is_a_restore_health_drink`.
 
 ## Events and combat noise (C15)
 

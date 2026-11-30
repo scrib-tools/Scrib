@@ -144,6 +144,18 @@
                 Cancel([Light, Heavy, Guard], 0.30, End), Cancel([Dodge], 0.32, End), Cancel([Move], 0.40, End), NoTurn(0.0, End),
             ],
         ),
+        // Drink (C32, combat.md "Consumables mid-fight"): the use-item key drinks the quick item (the host
+        // withholds Item without one). The AN37 key-pose `pose:drink` (1.4 s) on the upper body: the stick
+        // walks at half the walk speed meanwhile (no run, no sprint). The potion is spent and applied at
+        // the sip (0.8 s); poise damage is halved throughout, so a held pool only flinches and the drink
+        // goes on; a poise break or a reaction ends it unspent. Committed until 1.1 s. All Guess (Elden
+        // Ring's flask timing is not sourced); tune at CB-17.
+        "use": (
+            category: Interact, classes: [Item], from: [Any], rank: 10,
+            slots: ["use.drink"], use_item: (sip: 0.8), move_scale: Some(0.5), layer: Upper,
+            armor: [(0.0, End, 0.5)],
+            windows: [Cancel([Move, Dodge, Guard], 1.1, End)],
+        ),
     },
     // Reactions (AN35): slots only here; each tier's rate and free point come from the
     // `mw.combat.clips.react.*` tunables at load (mw_combat::react::cook_reactions).

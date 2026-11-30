@@ -440,10 +440,11 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
         .insert_resource(SheetClips(clips.clone()))
         .init_resource::<CombatTuning>()
         .init_resource::<PlayerView>()
-        .add_systems(Update, (retune_sheet, follow_tuning).before(CharacterSystems))
+        .add_message::<PlayerItemUse>()
+        .add_systems(Update, ((retune_sheet, follow_tuning).before(CharacterSystems), player_item_use))
         .add_systems(Update, ((arm, ready_weapon, show_stance).chain().after(crate::apply_mode).before(CharacterSystems), tag_crosshair))
         .add_systems(RunFixedMainLoop, face_view.in_set(sf_action_bevy::ActionSystems::Gather))
-        .add_systems(FixedUpdate, advance_stance.before(CombatSystems::Gate))
+        .add_systems(FixedUpdate, (advance_stance, withhold_item).chain().before(CombatSystems::Gate))
         .add_systems(PostUpdate, play_stance.after(crate::avatar::feed::<Physics>).in_set(sf_anim_bevy::AnimSystems::Probe));
     #[cfg(feature = "debug")]
     app.add_systems(Update, toggle_gizmos);
@@ -506,6 +507,7 @@ fn arm(
         let fighter = mw_combat::fighter(PLAYER_CHARACTER, sheet, health, fatigue, (p.radius, p.height), true);
         let mut combatant = Combatant::new(fighter);
         combatant.withheld = ATTACKS;
+        combatant.withheld.insert(ActionClass::Item);
         commands.entity(entity).insert((combatant, Stance::Sheathed, StancePlay::default(), LockOwner::default()));
     }
 }
@@ -517,10 +519,69 @@ pub(crate) fn spawn_lock(commands: &mut Commands, keymap: &sf_ui::Keymap, body: 
     mw_controls_bevy::bind(commands, keymap, mw_controls_bevy::Control::LockOn, lock, |_, _| {});
 }
 
-/// Withholds the attacks unless drawn (so while drawing and sheathing too).
+/// Withholds the attacks unless drawn (so while drawing and sheathing too); the item bit is
+/// [`withhold_item`]'s.
 fn set_stance(stance: &mut Stance, combatant: &mut Combatant, to: Stance) {
     *stance = to;
+    let item = combatant.withheld.contains(ActionClass::Item);
     combatant.withheld = if to == Stance::Drawn { ClassSet::EMPTY } else { ATTACKS };
+    if item {
+        combatant.withheld.insert(ActionClass::Item);
+    }
+}
+
+/// The item the use-item press consumes is ready (C32; combat-adapter.md "Consumables (C32)"): the
+/// inventory host keeps it while its quick stack has a piece left and answers the drink's
+/// `sf_combat_bevy::ItemUse`. Without it (or not ready) the press does nothing.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct QuickItem {
+    pub ready: bool,
+}
+
+/// Fixed tick, before the combat gate: `Item` is withheld without a ready [`QuickItem`] and while a
+/// draw or sheathe plays (both use the upper-body slot).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn withhold_item(mut bodies: Query<(&Stance, Option<&QuickItem>, &mut Combatant), With<PlayerBody>>) {
+    for (stance, quick, mut combatant) in &mut bodies {
+        let refuse = !quick.is_some_and(|q| q.ready) || matches!(stance, Stance::Changing(_));
+        if refuse != combatant.withheld.contains(ActionClass::Item) {
+            if refuse {
+                combatant.withheld.insert(ActionClass::Item);
+            } else {
+                combatant.withheld.remove(ActionClass::Item);
+            }
+        }
+    }
+}
+
+/// The player's drink reached its sip, or ended before it (C32): what the inventory host answers. `Used`:
+/// take one piece of the quick item (`spend`) and apply it to the player (`apply`; one event with both by
+/// default, `combat.use.spend_on_start` splits them). `Cancelled`: nothing applies.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerItemUse {
+    Used { spend: bool, apply: bool },
+    Cancelled,
+}
+
+/// The framework's item-use messages of a player body, as [`PlayerItemUse`].
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn player_item_use(
+    mut uses: MessageReader<sf_combat_bevy::ItemUse>,
+    mut cancels: MessageReader<sf_combat_bevy::ItemUseCancelled>,
+    players: Query<(), With<PlayerBody>>,
+    mut out: MessageWriter<PlayerItemUse>,
+) {
+    for u in uses.read().filter(|u| players.contains(u.who)) {
+        out.write(PlayerItemUse::Used { spend: u.spend, apply: u.apply });
+    }
+    for _ in cancels.read().filter(|c| players.contains(c.who)) {
+        out.write(PlayerItemUse::Cancelled);
+    }
+}
+
+/// Whether the body plays an upper-body move (C32: a drink): a draw or sheathe waits for it.
+fn upper_move(rules: Option<&sf_action_bevy::ActionRules>, character: &ActionCharacter) -> bool {
+    rules.and_then(|r| r.rules.get(character.state.mov)).is_some_and(|r| r.rule.layer == sf_action::Layer::Upper)
 }
 
 /// Starts a draw or sheathe of `clip` towards `to`; a clip of no length ends it at once.
@@ -529,17 +590,22 @@ fn start_change(stance: &mut Stance, combatant: &mut Combatant, to: Readiness, c
     set_stance(stance, combatant, if change.done() { Stance::rest(to) } else { Stance::Changing(change) });
 }
 
-/// F draws a sheathed weapon and sheathes a drawn one (ignored while either plays).
+/// F draws a sheathed weapon and sheathes a drawn one (ignored while either plays, and during an
+/// upper-body move such as a drink: both play in the upper-body slot).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn ready_weapon(
     presses: Query<&ActionEvents, With<Action<ReadyWeaponAction>>>,
     clips: Res<StanceClips>,
-    mut bodies: Query<(&mut Stance, &mut Combatant), With<PlayerBody>>,
+    rules: Option<Res<sf_action_bevy::ActionRules>>,
+    mut bodies: Query<(&mut Stance, &mut Combatant, &ActionCharacter), With<PlayerBody>>,
 ) {
     if !presses.iter().any(|e| e.contains(ActionEvents::START)) {
         return;
     }
-    for (mut stance, mut combatant) in &mut bodies {
+    for (mut stance, mut combatant, character) in &mut bodies {
+        if upper_move(rules.as_deref(), character) {
+            continue;
+        }
         match *stance {
             Stance::Sheathed => start_change(&mut stance, &mut combatant, Readiness::Drawn, clips.draw),
             Stance::Drawn => start_change(&mut stance, &mut combatant, Readiness::Sheathed, clips.sheathe),

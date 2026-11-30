@@ -118,6 +118,14 @@ fn every_pose_move_bakes_and_spans_its_keys() {
                 let out = (foot - pelvis).dot(fwd);
                 assert!(out > 0.35 && foot.y > p[b.skeleton.find("Bip01 L Foot").unwrap()].y + 0.3, "{name}: foot {out:+.2} m ahead, at {foot}");
             }
+            "drink" => {
+                // The sip (0.8 s): the left hand at the mouth, near the head.
+                let p = model_at(&b.skeleton, &clip, 0.8);
+                let hand = p[b.skeleton.find("Bip01 L Hand").unwrap()];
+                let head = p[b.skeleton.find("Bip01 Head").unwrap()];
+                eprintln!("{name}: left hand {:.2} m from the head at the sip", hand.distance(head));
+                assert!(hand.distance(head) < 0.3, "{name}: the hand stays {:.2} m from the head", hand.distance(head));
+            }
             _ => {}
         }
         // Its slot plays it.

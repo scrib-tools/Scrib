@@ -432,7 +432,8 @@ mod tests {
                 "traverse.climb.up",
                 "traverse.mantle.high",
                 "traverse.mantle.waist",
-                "traverse.vault"
+                "traverse.vault",
+                "use.drink"
             ]
         );
         // Combat slots fall back to Morrowind's groups (rolls drop).

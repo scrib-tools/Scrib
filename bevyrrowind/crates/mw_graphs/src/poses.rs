@@ -14,7 +14,7 @@ use sf_anim::{Clip, CookSettings, LocalPose, PoseBase, PoseSeq, Skeleton, Trs, c
 pub const POSE_PREFIX: &str = "pose:";
 
 /// The shipped moves: `(name, RON text)`.
-pub const POSES: [(&str, &str); 9] = [
+pub const POSES: [(&str, &str); 10] = [
     ("backstep", include_str!("../data/animation/poses/backstep.pose.ron")),
     ("parry_1h", include_str!("../data/animation/poses/parry_1h.pose.ron")),
     ("riposte_1h", include_str!("../data/animation/poses/riposte_1h.pose.ron")),
@@ -24,6 +24,7 @@ pub const POSES: [(&str, &str); 9] = [
     ("guard_shield", include_str!("../data/animation/poses/guard_shield.pose.ron")),
     ("parried", include_str!("../data/animation/poses/parried.pose.ron")),
     ("jump_attack_1h", include_str!("../data/animation/poses/jump_attack_1h.pose.ron")),
+    ("drink", include_str!("../data/animation/poses/drink.pose.ron")),
 ];
 
 /// The VFS path of move `name`.

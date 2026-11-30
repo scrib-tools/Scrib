@@ -2272,8 +2272,13 @@ fn item_use_load_checks() {
     let early = USE_MOVE.replace("Cancel([Move, Dodge, Guard], 1.1, End)", "Cancel([Dodge], 0.5, End)");
     let s = use_sheet_with(&early).unwrap();
     assert!(s.warnings.iter().any(|w| w.contains("before the sip")), "{:?}", s.warnings);
-    // Only an Item move uses an item; the sip lies inside the move; the scale in [0, 1].
-    for (from, to) in [("classes: [Item]", "classes: [Interact]"), ("sip: 0.8", "sip: 1.4"), ("Some(0.5)", "Some(1.5)")] {
+    // A clip shorter than the sip (a mod's) keeps the move: a warning, the sip on the last tick.
+    let late = use_sheet_with(&USE_MOVE.replace("sip: 0.8", "sip: 1.4")).unwrap();
+    assert!(late.warnings.iter().any(|w| w.contains("past the move's end")), "{:?}", late.warnings);
+    let spec = &late.moves.moves[&late.rule_key("use")];
+    assert!(spec.sip.unwrap() < spec.length, "{:?} vs {:?}", spec.sip, spec.length);
+    // Only an Item move uses an item; the sip is a time >= 0; the scale in [0, 1].
+    for (from, to) in [("classes: [Item]", "classes: [Interact]"), ("sip: 0.8", "sip: -1.0"), ("Some(0.5)", "Some(1.5)")] {
         let err = use_sheet_with(&USE_MOVE.replace(from, to)).unwrap_err();
         assert!(err.iter().any(|e| e.message.contains("use_item") || e.message.contains("move_scale")), "{to}: {err:?}");
     }

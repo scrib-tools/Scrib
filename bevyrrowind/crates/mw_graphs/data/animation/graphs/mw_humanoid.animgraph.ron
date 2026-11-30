@@ -335,6 +335,7 @@
     "traverse.mantle.waist": (source: "quaternius_ual2:ClimbUp_1m", optional: true, fallback: Some(Clip("traverse.mantle.waist.alt1"))),
     "traverse.mantle.waist.alt1": (source: "lafan1:bvh/obstacles4_subject3.bvh:obstacles4_subject3@199.4-201.2", optional: true, fallback: Some(Drop)),
     "traverse.vault": (source: "quaternius_ual2:SafetyVault", optional: true, fallback: Some(Drop)),
+    "use.drink": (source: "pose:drink", optional: true, fallback: Some(Drop)),
   },
   masks: {
     "left_arm": (default: 0.0, rules: [(joint: Rig("leftShoulder"), weight: 1.0, subtree: true)]),
@@ -678,5 +679,6 @@
     "traverse.mantle.high",
     "traverse.mantle.waist",
     "traverse.vault",
+    "use.drink",
   ],
 )
