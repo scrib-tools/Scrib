@@ -1,6 +1,6 @@
 //! Dialogue database, adapter hook and the conversation state machine (rpg.md "Dialogue").
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,7 @@ use crate::quest::Topics;
 use crate::options::{self, OptionEnv, OptionRow, OptionState};
 use crate::checks::{self, CheckTry};
 use crate::rules::{Concept, DialogueEffect, DialogueTick, FactValue, Query, QueryCtx, RuleIdx, Selection, event};
+use crate::walk::{SessionMode, WalkCursor};
 
 /// What a topic is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -234,19 +235,26 @@ pub enum DialogueError {
     UnknownTopic(RecordId),
     #[error("{speaker:?} is talking to {holder:?}")]
     Busy { speaker: ActorKey, holder: PlayerId },
+    #[error("{player:?} already has a walking talk with {speaker:?}")]
+    WalkingTalkOpen { player: PlayerId, speaker: ActorKey },
 }
 
-/// One conversation: plain data, run on the host.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// One conversation: plain data, run on the host. `PartialEq` only: a walking mode carries
+/// distances in metres ([`SessionMode`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DialogueSession {
-    ctx: ConversationCtx,
-    state: SessionState,
-    current: Option<RecordId>,
-    history: Vec<ShownLine>,
+    pub(crate) ctx: ConversationCtx,
+    pub(crate) state: SessionState,
+    pub(crate) current: Option<RecordId>,
+    pub(crate) history: Vec<ShownLine>,
     /// Set only while `state` is `Choosing` from [`DialogueSession::offer_choices_timed`].
-    deadline: Option<Deadline>,
+    pub(crate) deadline: Option<Deadline>,
     /// The option set of the last shown line (non-modal, beside the topics; DQ-41a).
-    option_set: Option<RecordId>,
+    pub(crate) option_set: Option<RecordId>,
+    /// Standing (the window) or walking (DQ-46a, [`crate::walk`]).
+    pub(crate) mode: SessionMode,
+    /// The walking talk's own line chain; `None` for a standing conversation.
+    pub(crate) walk: Option<WalkCursor>,
     /// A picked check option waiting for the host's try (DQ-41c): host-only, within one tick.
     #[serde(skip)]
     pending_check: Option<PendingCheck>,
@@ -277,9 +285,24 @@ pub struct OptionPicked {
 }
 
 impl DialogueSession {
+    /// A standing session with nothing shown yet.
+    pub(crate) fn bare(ctx: ConversationCtx) -> Self {
+        Self {
+            ctx,
+            state: SessionState::Talking,
+            current: None,
+            history: Vec::new(),
+            deadline: None,
+            option_set: None,
+            mode: SessionMode::Standard,
+            walk: None,
+            pending_check: None,
+        }
+    }
+
     /// Opens a conversation with the first accepted greeting.
     pub fn open(db: &DialogueDb, rules: &dyn DialogueRules, ctx: ConversationCtx) -> (Self, Vec<DialogueOutput>) {
-        let mut session = Self { ctx, state: SessionState::Talking, current: None, history: Vec::new(), deadline: None, option_set: None, pending_check: None };
+        let mut session = Self::bare(ctx);
         let out = match db.select_greeting(rules, &session.ctx) {
             Some((topic, response)) => {
                 session.current = Some(topic.clone());
@@ -414,7 +437,11 @@ impl DialogueSession {
     /// The host's per-tick check: once the pending choice's deadline is due at `now` (on
     /// `at_tick`, never before), picks its default exactly as [`DialogueSession::choose`] does.
     /// `None` when nothing was due.
+    /// A paused walking talk's deadline is frozen: nothing expires until it resumes (DQ-46a).
     pub fn expire(&mut self, db: &DialogueDb, rules: &dyn DialogueRules, now: DialogueTick) -> Option<Vec<DialogueOutput>> {
+        if self.is_paused() {
+            return None;
+        }
         let deadline = self.deadline.filter(|d| d.due(now))?;
         self.choose(db, rules, deadline.default).ok()
     }
@@ -568,19 +595,41 @@ pub const LEAVE_RANGE_M: Def<f32> = def!(float "dialogue.interrupt.leave_range_m
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// The host's claim table: one conversation per speaker (net.md "Concurrency").
+/// The host's claim table: one conversation per speaker (net.md "Concurrency"), each standing (the
+/// window) or walking (DQ-46a).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Conversations {
     claims: BTreeMap<ActorKey, PlayerId>,
+    /// Claims held by a walking talk ([`Conversations::claim_walking`]); the rest are standing.
+    walking: BTreeSet<ActorKey>,
 }
 
 impl Conversations {
-    /// Claims `speaker` for `player`; re-claiming by the same player is fine.
+    /// Claims `speaker` for `player` for a standing conversation; re-claiming by the same player
+    /// is fine, and turns that player's walking claim on `speaker` into a standing one (the talk
+    /// verb opens the window on a walking talk).
     pub fn claim(&mut self, speaker: ActorKey, player: PlayerId) -> Result<(), DialogueError> {
         match self.claims.get(&speaker) {
             Some(holder) if *holder != player => Err(DialogueError::Busy { speaker, holder: *holder }),
             _ => {
                 self.claims.insert(speaker, player);
+                self.walking.remove(&speaker);
+                Ok(())
+            }
+        }
+    }
+
+    /// Claims `speaker` for `player`'s walking talk. A player holds at most one walking talk (a
+    /// capacity), beside one standing conversation.
+    pub fn claim_walking(&mut self, speaker: ActorKey, player: PlayerId) -> Result<(), DialogueError> {
+        if let Some(&other) = self.walking.iter().find(|s| **s != speaker && self.claims.get(s) == Some(&player)) {
+            return Err(DialogueError::WalkingTalkOpen { player, speaker: other });
+        }
+        match self.claims.get(&speaker) {
+            Some(holder) if *holder != player => Err(DialogueError::Busy { speaker, holder: *holder }),
+            _ => {
+                self.claims.insert(speaker, player);
+                self.walking.insert(speaker);
                 Ok(())
             }
         }
@@ -588,22 +637,31 @@ impl Conversations {
 
     pub fn release(&mut self, speaker: ActorKey) {
         self.claims.remove(&speaker);
+        self.walking.remove(&speaker);
     }
 
     /// Releases every claim a player holds (disconnect).
     pub fn release_player(&mut self, player: PlayerId) {
         self.claims.retain(|_, p| *p != player);
+        let claims = &self.claims;
+        self.walking.retain(|s| claims.contains_key(s));
     }
 
     pub fn holder(&self, speaker: ActorKey) -> Option<PlayerId> {
         self.claims.get(&speaker).copied()
     }
 
+    /// The claim on `speaker` is a walking talk's.
+    pub fn is_walking(&self, speaker: ActorKey) -> bool {
+        self.walking.contains(&speaker)
+    }
+
     /// The save gate (dialogue-presentation.md "Co-op, saves, accessibility"; BG3 and Witcher 3
-    /// never save in dialogue): true while any conversation is open. The game's `can_save` refuses
-    /// manual and quick saves on it, and a refused autosave stays pending until it clears; the
-    /// exit save ignores it (nothing of a session is saved).
+    /// never save in dialogue): true while any standing conversation is open. Walking talks never
+    /// block (pausing for minutes must not lock saves; they save as `sf/walktalk`). The game's
+    /// `can_save` refuses manual and quick saves on it, and a refused autosave stays pending until
+    /// it clears; the exit save ignores it (nothing of a standing session is saved).
     pub fn blocks_save(&self) -> bool {
-        !self.claims.is_empty()
+        self.claims.keys().any(|s| !self.walking.contains(s))
     }
 }

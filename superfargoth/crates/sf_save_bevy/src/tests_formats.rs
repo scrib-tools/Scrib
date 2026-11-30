@@ -116,6 +116,10 @@ fn saved_shapes_match_their_goldens() {
         &v(sections::DIALOGUE, sections::DIALOGUE_VERSION),
         &shape::<sf_rpg::rules::DialogueMemorySave>(None, &[&traced::<sf_rpg::rules::MemScopeKey>]),
     );
+    check_golden(
+        &v(sections::WALKTALK, sections::WALKTALK_VERSION),
+        &shape::<sf_rpg::walk::WalkTalksSave>(None, &[&traced::<sf_rpg::rules::FollowWho>]),
+    );
     check_golden(&v(sections::EFFECTS, sections::EFFECTS_VERSION), &shape::<sections::EffectsWorldSave>(None, &[]));
     check_golden(
         &v(sections::CHARACTER, sections::CHARACTER_VERSION),

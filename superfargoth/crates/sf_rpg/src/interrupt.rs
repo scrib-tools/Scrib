@@ -24,7 +24,7 @@ use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use crate::barks::{BarkCue, BarkUrgency};
 use crate::dialogue::{Conversations, DialogueSession, SessionState, ShownLine};
 use crate::ids::{ActorKey, PlayerId};
-use crate::rules::{DialogueTick, FactValue, event, secs_to_ticks};
+use crate::rules::{DialogueTick, FactValue, FollowUp, event, secs_to_ticks};
 
 /// The bark concept a speaker reacts to a broken-off conversation with.
 pub const TALK_INTERRUPTED: &str = "talk.interrupted";
@@ -104,6 +104,8 @@ pub struct ResumeRecord {
     /// The last lines, oldest first, at most `history_lines`.
     pub history: Vec<ShownLine>,
     pub ended_tick: DialogueTick,
+    /// A walking talk's unplayed step (DQ-46a): talking to the speaker again offers the rest.
+    pub next: Option<FollowUp>,
 }
 
 /// Resume window and cap in ticks and lines.
@@ -208,6 +210,7 @@ pub fn interrupt(
             topic: session.current_topic().cloned(),
             history: history[keep..].to_vec(),
             ended_tick: now,
+            next: session.walk().and_then(|w| w.next.clone()),
         });
     }
     let self_fight = self_started && reason == InterruptReason::Combat;

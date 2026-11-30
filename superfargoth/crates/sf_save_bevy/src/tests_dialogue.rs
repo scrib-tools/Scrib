@@ -8,11 +8,13 @@ use sf_rpg::ActorKey;
 use sf_rpg::rules::{
     DIALOGUE_SECTION, DialogueMemory, DialogueMemorySave, DialogueTick, FactValue, MemScope, MemScopeKey, MemoryView,
 };
-use sf_rpg::{PlayerId, RecordId};
+use sf_rpg::rules::{FollowUp, FollowWho};
+use sf_rpg::walk::{WALKTALK_SECTION, WalkSave, WalkState, WalkTalksSave};
+use sf_rpg::{ConversationCtx, DialogueSession, PlayerId, RecordId, ShownLine};
 use sf_save::{SaveFile, SectionFlags};
 
 use crate::sections;
-use crate::tests::{DIALOGUE_PARAMS, Dialogue, HERO, app, load, new_game, play, save, wire, with_extra};
+use crate::tests::{DIALOGUE_PARAMS, Dialogue, HERO, WalkTalks, app, load, new_game, play, save, wire, with_extra};
 use crate::{LoadError, LoadRequest, MigrateError, SaveRequest};
 
 const GUARD: ActorKey = ActorKey(0x0bad_cafe_0000_0000_0000_0000_0000_0007);
@@ -97,4 +99,61 @@ fn a_newer_sf_dialogue_is_refused_before_anything_applies() {
     );
     assert!(err.to_string().contains("sf/dialogue"), "{err}");
     assert_eq!(*b.world().resource::<Dialogue>(), before);
+}
+
+/// A guide's walking talk, paused 120 ticks ago, one line in.
+fn walk_talks() -> WalkTalks {
+    WalkTalks(WalkTalksSave {
+        talks: vec![WalkSave {
+            speaker: GUARD,
+            player: HERO,
+            pause_m: 12.0,
+            resume_m: 6.0,
+            history: vec![ShownLine { topic: RecordId::new("tour"), response: RecordId::new("w1"), text: "This way.".into() }],
+            next: Some(FollowUp { concept: RecordId::new("walk.t2"), delay_ticks: 0, who: FollowWho::Speaker }),
+            played: 1,
+            paused_age: 120,
+        }],
+    })
+}
+
+/// `sf/walktalk` through the real codec: a paused talk round trips (same bytes on re-save) and
+/// restores paused at its unplayed step; a save without the section loads none, and no open talk
+/// writes no section. The shape golden is `tests/shapes/sf.walktalk.v1.json`.
+#[test]
+fn a_paused_walking_talk_round_trips_and_loads_paused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, y) = new_game(dir.path());
+    play(&mut a, &y);
+    a.world_mut().insert_resource(walk_talks());
+    let first = save(&mut a, SaveRequest::quick());
+    let key = sections::key(sections::WALKTALK);
+    assert_eq!(key.to_string(), WALKTALK_SECTION);
+    let f = SaveFile::open(std::fs::read(&first.path).unwrap()).unwrap();
+    assert_eq!(f.entry(&key).unwrap().version, sections::WALKTALK_VERSION);
+
+    let (mut b, _) = new_game(dir.path());
+    load(&mut b, LoadRequest::path(&first.path)).unwrap();
+    let loaded = b.world().resource::<WalkTalks>().clone();
+    assert_eq!(loaded, walk_talks());
+    let ctx = ConversationCtx { player: PlayerId::HOST, speaker: GUARD, speaker_base: RecordId::new("guide"), choice: None };
+    let session = DialogueSession::restore_walking(&loaded.0.talks[0], ctx, DialogueTick(1_000));
+    assert_eq!(session.walk().unwrap().state, WalkState::Paused { since: DialogueTick(880), host: false });
+    assert_eq!(session.walk().unwrap().next, walk_talks().0.talks[0].next);
+    let again = save(&mut b, SaveRequest::quick());
+    let raw = |p: &std::path::Path| SaveFile::open(std::fs::read(p).unwrap()).unwrap().raw(&key).unwrap();
+    assert_eq!(raw(&again.path), raw(&first.path));
+}
+
+#[test]
+fn a_save_without_sf_walktalk_loads_no_walking_talk() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let none = save(&mut a, SaveRequest::quick());
+    let key = sections::key(sections::WALKTALK);
+    assert!(SaveFile::open(std::fs::read(&none.path).unwrap()).unwrap().entry(&key).is_none(), "no open talk, no section");
+    let (mut b, _) = new_game(dir.path());
+    b.world_mut().insert_resource(walk_talks());
+    load(&mut b, LoadRequest::path(&none.path)).unwrap();
+    assert!(b.world().resource::<WalkTalks>().0.is_empty(), "full replace: no walking talk");
 }

@@ -223,6 +223,36 @@ pub struct LineTiming {
     pub chars: u32,
 }
 
+/// How long the host holds a line (exchanges and walking talks, dialogue-exchanges.md "Pacing"):
+/// the host paces from this, never from a client's reading speed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinePacing {
+    pub read_cps: f32,
+    pub read_base_s: f32,
+    pub min_line_s: f32,
+    pub max_line_s: f32,
+}
+
+impl LinePacing {
+    /// The `exchanges.read_*` and `exchanges.*_line_s` defaults.
+    pub fn defaults() -> Self {
+        Self {
+            read_cps: READ_CPS.default_value(),
+            read_base_s: READ_BASE_S.default_value(),
+            min_line_s: MIN_LINE_S.default_value(),
+            max_line_s: MAX_LINE_S.default_value(),
+        }
+    }
+
+    /// A line's length in seconds: the voice, else clamp(base + chars / cps, min, max).
+    #[expect(clippy::cast_precision_loss, reason = "a subtitle's character count")]
+    pub fn line_s(&self, timing: LineTiming) -> f32 {
+        timing.voice_s.unwrap_or_else(|| {
+            (self.read_base_s + timing.chars as f32 / self.read_cps.max(1.0)).clamp(self.min_line_s, self.max_line_s)
+        })
+    }
+}
+
 /// The host's world for exchanges, on top of the bark host's (base records, positions, players).
 pub trait ExchangeHost: BarkHost {
     /// Players within `range_m` of `pos` and their distances (hearing).
@@ -297,12 +327,14 @@ impl ExchangeParams {
         }
     }
 
-    /// A line's length in seconds: the voice, else clamp(base + chars / cps, min, max).
-    #[expect(clippy::cast_precision_loss, reason = "a subtitle's character count")]
+    /// The line pacing part.
+    pub fn pacing(&self) -> LinePacing {
+        LinePacing { read_cps: self.read_cps, read_base_s: self.read_base_s, min_line_s: self.min_line_s, max_line_s: self.max_line_s }
+    }
+
+    /// A line's length in seconds ([`LinePacing::line_s`]).
     pub fn line_s(&self, timing: LineTiming) -> f32 {
-        timing.voice_s.unwrap_or_else(|| {
-            (self.read_base_s + timing.chars as f32 / self.read_cps.max(1.0)).clamp(self.min_line_s, self.max_line_s)
-        })
+        self.pacing().line_s(timing)
     }
 
     /// Who hears a line said at `pos`: within `hear_m`, times `occluded_mul` behind cover.

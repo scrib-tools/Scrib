@@ -21,6 +21,7 @@ pub mod replies;
 pub mod rules;
 pub mod service;
 mod state;
+pub mod walk;
 
 pub use dialogue::{
     Choice, ConversationCtx, Conversations, Deadline, DialogueDb, DialogueError, DialogueOutput, DialogueRules,
@@ -35,6 +36,7 @@ pub use quest::{
     Topics,
 };
 pub use sf_records::RecordId;
+pub use walk::{SessionMode, WalkState};
 pub use state::{CharacterRpg, RpgCommand, RpgError, RpgEvent, WorldRpg};
 
 #[cfg(test)]
@@ -57,3 +59,5 @@ mod tests_outcomes;
 mod tests_look;
 #[cfg(test)]
 mod tests_exchange;
+#[cfg(test)]
+mod tests_walking;

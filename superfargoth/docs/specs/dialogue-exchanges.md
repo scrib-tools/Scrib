@@ -359,3 +359,13 @@ against `wait_s`, the 30 m case inside `run_range_m`, hold/cut, deadline freeze)
   anchor; `line_timing` text-only, Morrowind gives no voice length), toasts "Name: line" for the host player in `heard`,
   `Learn` through the game's effect map; `run_barks` cancels on `cut_held`. Pack `data/dialogue/chat.ron` (2 chains,
   `DialoguePack::builtin_chat`); talk lab: Fargoth + Hrisskar, key `0`. Tests: 3 in `exchanges_tests.rs` (real install).
+- **DQ-46a (2026-12-01).** `sf_rpg::walk`: `SessionMode` (on the session; `DialogueSession` is `PartialEq` only now, the
+  mode carries metres), `WalkState::Paused { since, host }` (a host pause is never resumed by distance nor timed out),
+  `WalkCursor { next, playing, due, played }`, `WalkParams`/`WalkEnv`, `WalkTick { out, fired, change: Option<WalkChange>,
+  queries }` (`Paused { cut }`, `Resumed`, `End`, `Done`: one per tick); `open_walking(ctx, pause_m, resume_m, first, now)` plays its first line on the first `walk_tick` (needs the
+  rule DB). A line is history, `RunResult`, effects and memory fire only once finished, so a cut line replays exactly;
+  `then.who` is ignored (the speaker says every line). End past `end_m`/timeout is `WalkChange::End(Left)` (host calls
+  `interrupt`); chain out = goodbye + `Done`. `LinePacing` shared with exchanges. `Conversations::claim_walking`/`is_walking`
+  (one per player, `DialogueError::WalkingTalkOpen`; `claim` on it turns it standing), `ResumeRecord.next`,
+  `sf/walktalk` v1 (`WalkTalksSave`, `paused_age` in ticks; a pending choice is not saved: the talk reloads at its next
+  step). Tests: 8 in `sf_rpg/src/tests_walking.rs`, 2 in `sf_save_bevy` `tests_dialogue.rs` + shape `sf.walktalk.v1`.

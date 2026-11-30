@@ -24,6 +24,7 @@ use sf_ai::AiSave;
 use sf_effects::EffectIdAlloc;
 use sf_rpg::WorldRpg;
 use sf_rpg::rules::DialogueMemorySave;
+use sf_rpg::walk::WalkTalksSave;
 use sf_rpg::service::WorldServices;
 use sf_save::{Family, SectionKey};
 use sf_ids::GameClock;
@@ -66,6 +67,10 @@ pub const SERVICES_VERSION: u32 = sf_rpg::service::SERVICES_VERSION;
 /// version owned by `sf_rpg::rules` ([`sf_rpg::rules::DIALOGUE_SECTION`]).
 pub const DIALOGUE: &str = "dialogue";
 pub const DIALOGUE_VERSION: u32 = sf_rpg::rules::DIALOGUE_VERSION;
+/// `sf/walktalk`: open walking talks (dialogue-exchanges.md "Walking talks"); shape and version
+/// owned by `sf_rpg::walk` ([`sf_rpg::walk::WALKTALK_SECTION`]).
+pub const WALKTALK: &str = "walktalk";
+pub const WALKTALK_VERSION: u32 = sf_rpg::walk::WALKTALK_VERSION;
 /// `sf/effects`: the world's effect state (effects.md "Saves": the host's instance counter).
 pub const EFFECTS: &str = "effects";
 pub const EFFECTS_VERSION: u32 = 1;
@@ -92,6 +97,8 @@ pub mod order {
     pub const SERVICES: i32 = 320;
     /// `sf/dialogue`: after the RPG state; keys on rule ids, actor and player keys only.
     pub const DIALOGUE: i32 = 325;
+    /// `sf/walktalk`: after the dialogue memory; keys on actor and player keys only.
+    pub const WALKTALK: i32 = 326;
     /// `sf/effects`: before the characters, whose restored instances move the counter past theirs.
     pub const EFFECTS: i32 = 330;
     /// `sf/ai`: after the overlay and clock it refers to, before the adapter (whose rules may read it).
@@ -325,6 +332,19 @@ pub fn dialogue(
     set: impl Fn(&mut World, DialogueMemorySave) + Send + Sync + 'static,
 ) -> SaveSection {
     SaveSection::value(key(DIALOGUE), DIALOGUE_VERSION, get, set).order(order::DIALOGUE)
+}
+
+/// `sf/walktalk` (dialogue-exchanges.md "Walking talks"): every open walking talk, pauses as ages
+/// ([`sf_rpg::DialogueSession::to_walk_save`]); the game restores each **paused**
+/// ([`sf_rpg::DialogueSession::restore_walking`]), so it resumes when its player catches up. `get`
+/// returns `None` when no walking talk is open, so such a world writes no section; a save without
+/// one loads none. Standing conversations are never saved (they block saving). No check: a talk
+/// whose speaker is gone ends on the host's first tick.
+pub fn walktalk(
+    get: impl Fn(&World) -> Option<WalkTalksSave> + Send + Sync + 'static,
+    set: impl Fn(&mut World, WalkTalksSave) + Send + Sync + 'static,
+) -> SaveSection {
+    SaveSection::value(key(WALKTALK), WALKTALK_VERSION, get, set).order(order::WALKTALK)
 }
 
 /// `sf/effects` (effects.md "Saves"): the host's effect instance counter. A save without the

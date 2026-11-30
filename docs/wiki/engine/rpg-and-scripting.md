@@ -31,6 +31,13 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `mw_rpg_bevy/src/dialogue/exchanges.rs` (`FixedUpdate` after the barks; hearing ray on the physics probe at
   `mw.exchanges.ear_height_m`; lines as "Name: line" toasts for a hearing player); content `data/dialogue/chat.ron`;
   nothing sends `ChatCue` yet but the talk lab's `0` key (AI42/AI42b will).
+  Walking talks (DQ-46a, `sf_rpg::walk`): a session in `SessionMode::Walking` plays its own `walk.*` rule chain
+  (`DialogueSession::open_walking`, then `walk_tick(now, dist_m, env, mem)` each host tick; lines paced by the shared
+  `LinePacing`); past `pause_m` it pauses (line cut, replayed on resume within `resume_m`; a timed choice's deadline moves
+  by the pause), `pause`/`resume` hold it for the host, past `dialogue.walk.end_m` or the pause timeout `walk_tick` reports
+  `WalkChange::End(Left)` and the host calls `interrupt` (`ResumeRecord.next` keeps the unplayed step). Claims via
+  `Conversations::claim_walking` never block saving; open talks save as `sf/walktalk` and load paused. Nothing in the game
+  opens one yet (DQ-46b host, after AI38).
   Interrupts (DQ-31a, `sf_rpg::interrupt::interrupt`): ends the session, releases the claim, keeps a `ResumeRecord`
   (last `dialogue.resume.history_lines` lines for `dialogue.resume.window_s`; the greeting then gets `event.resumed`)
   and returns `Interrupted` plus a `talk.interrupted` cue (`event.reason`; none for `Left` or a self-started fight,
