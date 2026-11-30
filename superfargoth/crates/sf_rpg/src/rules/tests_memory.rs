@@ -34,6 +34,10 @@ fn def(id: &str) -> RuleDef {
         then: None,
         replies: None,
         writes: vec![],
+        options: None,
+        requires: vec![],
+        lock: Lock::Show,
+        check: None,
     }
 }
 

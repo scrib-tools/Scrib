@@ -293,7 +293,7 @@ fn speaker_sub_bucket_equals_flat_scan() {
                 .filter(|&i| {
                     db.rule(i).criteria.iter().all(|c| {
                         let spec = db.table().spec(c.key).expect("spec");
-                        holds(c, &f.get(&q.ctx, c.key, spec))
+                        holds(c, &f.get(&q.ctx, c.key, spec), None)
                     })
                 })
                 .map(|i| db.rule(i).id.to_string())
@@ -347,6 +347,10 @@ fn writes_outside_memory_are_refused() {
         then: Some(FollowUpDef { concept: RecordId::new("bark.idle"), delay_s: 0.5, who: FollowWho::Listener }),
         replies: None,
         writes: vec![WriteDef { key: "memory.player.met".into(), op: WriteOp::Set(1), expires_s: Some(1.0) }],
+        options: None,
+        requires: vec![],
+        lock: Lock::Show,
+        check: None,
     };
     b.insert_def(&ok, &NoResolver, 60.0).expect("memory write");
     let mut bad = ok.clone();

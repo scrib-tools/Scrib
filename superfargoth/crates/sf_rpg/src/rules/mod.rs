@@ -25,7 +25,7 @@ pub use memory::{
     MemoryParams, PER_SPEAKER, RECENCY_WINDOW_S, RuleFired,
 };
 pub use rule::{
-    CmpOp, Concept, Cooldown, CooldownDef, Criterion, FactWrite, FollowUp, FollowUpDef, FollowWho, LineRef,
+    CmpOp, Concept, Cooldown, CooldownDef, Criterion, FactWrite, FollowUp, FollowUpDef, FollowWho, LineRef, Lock,
     MissingIs, PRIORITY_CONTENT, PRIORITY_FALLBACK, PRIORITY_OVERRIDE, Response, Rule, RuleDef, RuleError, Test,
     WriteDef, WriteOp, secs_to_ticks,
 };
@@ -156,6 +156,34 @@ pub struct Pick {
     pub fire: bool,
 }
 
+/// An unmet requirement: the criterion's key and test, and what was read (dialogue-checks.md
+/// "Gates": the option row shows have/need).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Req {
+    pub key: FactKey,
+    pub test: Test,
+    /// The fact's value (`Missing` when nothing answered).
+    pub have: FactValue,
+    /// [`Test::CmpFact`]: the other fact's value.
+    pub other: Option<FactValue>,
+}
+
+impl Req {
+    /// The number the criterion needs: a `Cmp` constant or the other fact's value.
+    pub fn need(&self) -> Option<f64> {
+        match &self.test {
+            Test::Cmp(_, v) => Some(*v),
+            Test::CmpFact(..) => self.other.as_ref().and_then(FactValue::number),
+            _ => None,
+        }
+    }
+
+    /// The player's number (`None`: `Missing` or not a number).
+    pub fn have(&self) -> Option<f64> {
+        self.have.number()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Selection {
     Picked(SmallVec<[Pick; 1]>),
@@ -216,6 +244,16 @@ impl RuleDbBuilder {
                     return Err(RuleError::WriteOutsideMemory { rule: rule.id, key: self.table.text(w.key).to_owned() });
                 }
                 None => return Err(RuleError::UnknownKey { rule: rule.id, key: w.key.0 }),
+            }
+        }
+        for c in rule.criteria.iter().chain(&rule.requires) {
+            for key in std::iter::once(c.key).chain(match c.test {
+                Test::CmpFact(_, other) => Some(other),
+                _ => None,
+            }) {
+                if self.table.spec(key).is_none() {
+                    return Err(RuleError::UnknownKey { rule: rule.id.clone(), key: key.0 });
+                }
             }
         }
         let mut classes = Vec::with_capacity(rule.criteria.len());
@@ -460,12 +498,41 @@ impl RuleDb {
             return Eval::Fail;
         }
         for c in &r.criteria {
-            let value = self.read(c.key, q, facts, mem, memo);
-            if !holds(c, &value) {
+            if !self.test(c, q, facts, mem, memo).0 {
                 return if c.soft { Eval::NearMiss } else { Eval::Fail };
             }
         }
         Eval::Pass
+    }
+
+    /// One criterion: whether it holds, its fact's value and, for [`Test::CmpFact`], the other's.
+    fn test(
+        &self,
+        c: &Criterion,
+        q: &Query,
+        facts: &dyn Facts,
+        mem: &dyn MemoryView,
+        memo: &mut QueryMemo,
+    ) -> (bool, FactValue, Option<FactValue>) {
+        let value = self.read(c.key, q, facts, mem, memo);
+        let other = match c.test {
+            Test::CmpFact(_, other) => Some(self.read(other, q, facts, mem, memo)),
+            _ => None,
+        };
+        (holds(c, &value, other.as_ref()), value, other)
+    }
+
+    /// The criteria of `criteria` that fail for `q`, with what they need and what was read (an
+    /// option's `requires`, dialogue-checks.md "Gates"). Pure, like [`RuleDb::select`].
+    pub fn failing(&self, criteria: &[Criterion], q: &Query, facts: &dyn Facts, mem: &dyn MemoryView) -> SmallVec<[Req; 2]> {
+        let mut memo = QueryMemo::default();
+        criteria
+            .iter()
+            .filter_map(|c| {
+                let (ok, have, other) = self.test(c, q, facts, mem, &mut memo);
+                (!ok).then(|| Req { key: c.key, test: c.test.clone(), have, other })
+            })
+            .collect()
     }
 
     fn read(&self, key: FactKey, q: &Query, facts: &dyn Facts, mem: &dyn MemoryView, memo: &mut QueryMemo) -> FactValue {
@@ -483,13 +550,17 @@ impl RuleDb {
     }
 }
 
-/// Whether a criterion holds for `value`.
-fn holds(c: &Criterion, value: &FactValue) -> bool {
+/// Whether a criterion holds for `value` (and, for [`Test::CmpFact`], the `other` fact's value).
+fn holds(c: &Criterion, value: &FactValue, other: Option<&FactValue>) -> bool {
     let missing = || c.on_missing == MissingIs::Pass;
     match (&c.test, value) {
         (Test::Present, v) => *v != FactValue::Missing,
         (Test::Absent, v) => *v == FactValue::Missing,
         (_, FactValue::Missing) => missing(),
+        (Test::CmpFact(op, _), v) => match other {
+            None | Some(FactValue::Missing) => missing(),
+            Some(o) => v.number().zip(o.number()).is_some_and(|(a, b)| op.holds(a, b)),
+        },
         (Test::Cmp(op, b), v) => v.number().is_some_and(|a| op.holds(a, *b)),
         (Test::Is(id), FactValue::Id(v)) => v == id,
         (Test::IsNot(id), FactValue::Id(v)) => v != id,

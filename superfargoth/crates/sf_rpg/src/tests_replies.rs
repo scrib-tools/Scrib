@@ -44,6 +44,10 @@ fn def(rule: &str, concept: &str) -> RuleDef {
         then: None,
         replies: None,
         writes: vec![],
+        options: None,
+        requires: vec![],
+        lock: crate::rules::Lock::Show,
+        check: None,
     }
 }
 

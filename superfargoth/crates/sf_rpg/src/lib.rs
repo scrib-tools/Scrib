@@ -12,6 +12,7 @@ mod ids;
 pub mod interrupt;
 mod item;
 mod link;
+pub mod options;
 mod quest;
 pub mod replies;
 pub mod rules;
@@ -20,7 +21,7 @@ mod state;
 
 pub use dialogue::{
     Choice, ConversationCtx, Conversations, Deadline, DialogueDb, DialogueError, DialogueOutput, DialogueRules,
-    DialogueSession, LEAVE_RANGE_M, SessionState, ShownLine, TopicEntry, TopicKind,
+    DialogueSession, LEAVE_RANGE_M, OptionPicked, SessionState, ShownLine, TopicEntry, TopicKind,
 };
 pub use equip::{EquipChange, EquipPlacement, EquipRules, Loadout, MAX_SLOTS, SlotId, SlotTable, SlotTableError};
 pub use ids::{ActorKey, Holder, MAX_PLAYERS, PlayerId, PlayerKey};
@@ -43,3 +44,5 @@ mod tests_interrupt;
 mod tests_deadline;
 #[cfg(test)]
 mod tests_replies;
+#[cfg(test)]
+mod tests_options;

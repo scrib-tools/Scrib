@@ -34,6 +34,12 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `mw_rpg_bevy::dialogue::replies` on the fixed tick after the bark queue, pack data `data/dialogue/replies.ron`
   (guard and common sets on greetings, compiled with the INFOs), keys `1`-`4` / D-pad in context `quick_replies`.
   Follow-up cues (`BarkCue.follow_up`: `then`, reply answers) skip the speaker's gaps and wait for a busy speaker.
+  Gated options (DQ-41a, `sf_rpg::options`, spec dialogue-checks.md): a shown line's set comes from the adapter's
+  `DialogueRules::option_set` (`options::line_set`: the rule's `Response.options`, else attach `options.<concept>`);
+  `DialogueSession::options(env)` lists `option.<set>` `Ranked` with `OptionState` (`requires` unmet -> `Locked` with
+  `Req` have/need, or `Hidden` under `lock: Hide`); non-modal beside the topics, dropped by an ask or script choices;
+  `pick_option` refuses locked and answers through the rule's `then` (`event.choice`), returning rules to fire.
+  Criteria compare two facts with `Test::CmpFact` (`"<key> > @<key>"`). No host uses it yet (DQ-42b).
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list, quick-reply panel (`ReplyPanel`:
   rows, bar, press = `ReplyCommand`, confirm/fade/close; DQ-39b); screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus); the reply panel (DQ-39d) is `sf_ui_screens::replies` under the HUD

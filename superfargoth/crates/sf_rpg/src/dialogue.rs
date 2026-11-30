@@ -11,7 +11,8 @@ use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use crate::ids::{ActorKey, PlayerId};
 use crate::link::{LinkError, LinkRules, TopicLinker};
 use crate::quest::Topics;
-use crate::rules::DialogueTick;
+use crate::options::{self, OptionEnv, OptionRow, OptionState};
+use crate::rules::{Concept, DialogueTick, FactValue, Query, QueryCtx, RuleIdx, Selection, event};
 
 /// What a topic is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -140,6 +141,13 @@ pub trait DialogueRules {
         let _ = (ctx, topic);
         None
     }
+    /// The option set (`option.<set>`) a shown line carries (dialogue-checks.md "Gates"): the
+    /// session never sees the rule that picked the line, the adapter does
+    /// ([`crate::options::line_set`]). Default: none.
+    fn option_set(&self, ctx: &ConversationCtx, topic: &RecordId, response: &RecordId) -> Option<RecordId> {
+        let _ = (ctx, topic, response);
+        None
+    }
 }
 
 /// What a step produced, in order.
@@ -212,6 +220,8 @@ pub enum DialogueError {
     InvalidChoice(i32),
     #[error("no choices given")]
     NoChoices,
+    #[error("option {0} is locked")]
+    Locked(i32),
     #[error("unknown topic {0}")]
     UnknownTopic(RecordId),
     #[error("{speaker:?} is talking to {holder:?}")]
@@ -227,12 +237,24 @@ pub struct DialogueSession {
     history: Vec<ShownLine>,
     /// Set only while `state` is `Choosing` from [`DialogueSession::offer_choices_timed`].
     deadline: Option<Deadline>,
+    /// The option set of the last shown line (non-modal, beside the topics; DQ-41a).
+    option_set: Option<RecordId>,
+}
+
+/// What [`DialogueSession::pick_option`] produced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptionPicked {
+    /// The answer, as [`DialogueSession::ask`] returns it.
+    pub out: Vec<DialogueOutput>,
+    /// Rules the host reports to memory (`RuleFired`): the option's, if it has `once`,
+    /// `cooldown` or writes, then the answer's, if its pick says so.
+    pub fired: smallvec::SmallVec<[RuleIdx; 2]>,
 }
 
 impl DialogueSession {
     /// Opens a conversation with the first accepted greeting.
     pub fn open(db: &DialogueDb, rules: &dyn DialogueRules, ctx: ConversationCtx) -> (Self, Vec<DialogueOutput>) {
-        let mut session = Self { ctx, state: SessionState::Talking, current: None, history: Vec::new(), deadline: None };
+        let mut session = Self { ctx, state: SessionState::Talking, current: None, history: Vec::new(), deadline: None, option_set: None };
         let out = match db.select_greeting(rules, &session.ctx) {
             Some((topic, response)) => {
                 session.current = Some(topic.clone());
@@ -280,6 +302,7 @@ impl DialogueSession {
             return Err(DialogueError::UnknownTopic(topic.clone()));
         }
         self.current = Some(topic.clone());
+        self.option_set = None;
         Ok(self.select_and_show(db, rules, topic.clone()))
     }
 
@@ -312,6 +335,7 @@ impl DialogueSession {
 
     fn show(&mut self, db: &DialogueDb, rules: &dyn DialogueRules, topic: RecordId, response: RecordId) -> Vec<DialogueOutput> {
         let text = rules.render(&self.ctx, &topic, &response);
+        self.option_set = rules.option_set(&self.ctx, &topic, &response);
         let mut out = vec![DialogueOutput::Line { topic: topic.clone(), response: response.clone(), text: text.clone() }];
         if let Some(linker) = db.linker() {
             let mut learned: Vec<RecordId> = Vec::new();
@@ -334,6 +358,7 @@ impl DialogueSession {
             return Err(DialogueError::NoChoices);
         }
         self.state = SessionState::Choosing(choices);
+        self.option_set = None;
         self.deadline = None;
         Ok(())
     }
@@ -350,6 +375,7 @@ impl DialogueSession {
             return Err(DialogueError::InvalidChoice(deadline.default));
         }
         self.state = SessionState::Choosing(choices);
+        self.option_set = None;
         self.deadline = Some(deadline);
         Ok(())
     }
@@ -387,6 +413,7 @@ impl DialogueSession {
         self.state = SessionState::Talking;
         self.deadline = None;
         let topic = self.current.clone().expect("a choice is offered only after a line");
+        self.option_set = None;
         self.ctx.choice = Some(value);
         let out = self.select_and_show(db, rules, topic);
         self.ctx.choice = None;
@@ -405,6 +432,57 @@ impl DialogueSession {
     pub fn goodbye(&mut self) {
         self.state = SessionState::Ended;
         self.deadline = None;
+    }
+
+    /// The option set the last line carries, if options are on offer (none while choosing,
+    /// after goodbye, or once a topic was asked).
+    pub fn option_set(&self) -> Option<&RecordId> {
+        (self.state == SessionState::Talking).then_some(self.option_set.as_ref()).flatten()
+    }
+
+    /// The last line's options with their state, evaluated on the host (dialogue-checks.md
+    /// "Gates"). Non-modal: the player may also ask a topic, which drops them.
+    pub fn options(&self, env: &OptionEnv<'_>) -> Vec<OptionRow> {
+        self.option_set().map_or_else(Vec::new, |set| options::rows(set, QueryCtx::from(&self.ctx), env))
+    }
+
+    /// The player picked option `value`: refused unless [`OptionState::Open`] now (a client never
+    /// decides it); the option's `then` concept answers at once (`Best`, `event.choice` =
+    /// `value`; its `delay` does not apply to an answer), shown like [`DialogueSession::ask`].
+    pub fn pick_option(
+        &mut self,
+        db: &DialogueDb,
+        rules: &dyn DialogueRules,
+        env: &OptionEnv<'_>,
+        value: i32,
+    ) -> Result<OptionPicked, DialogueError> {
+        self.check_talking()?;
+        let row = self.options(env).into_iter().find(|r| r.value == value).ok_or(DialogueError::InvalidChoice(value))?;
+        if row.state != OptionState::Open {
+            return Err(DialogueError::Locked(value));
+        }
+        self.option_set = None;
+        let rule = env.rules.rule(row.idx);
+        let mut fired = smallvec::SmallVec::new();
+        if rule.writes_memory() {
+            fired.push(row.idx);
+        }
+        let answer = rule.response.then.as_ref().and_then(|then| {
+            let q = Query::new(Concept::Named(then.concept.clone()), QueryCtx::from(&self.ctx), env.now)
+                .with(event::CHOICE, FactValue::Int(i64::from(value)));
+            match env.rules.select(&q, env.facts, env.mem) {
+                Selection::Picked(picks) => picks.into_iter().next(),
+                Selection::None { .. } => None,
+            }
+        });
+        if let Some(p) = answer.as_ref().filter(|p| p.fire) {
+            fired.push(p.rule);
+        }
+        let out = match answer.and_then(|p| p.response.line) {
+            Some(line) => self.show(db, rules, line.topic, line.response),
+            None => vec![DialogueOutput::NoResponse { topic: self.current.clone() }],
+        };
+        Ok(OptionPicked { out, fired })
     }
 
     /// Known conversation topics this speaker has an accepted response for, by name.

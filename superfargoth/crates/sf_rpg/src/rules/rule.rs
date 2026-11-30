@@ -85,10 +85,13 @@ impl CmpOp {
     }
 }
 
-/// A criterion's test. Ints and floats compare as `f64`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// A criterion's test. Ints and floats compare as `f64`. Not serde: a [`FactKey`] is an index
+/// into one load's [`FactTable`] (records hold the text form).
+#[derive(Clone, Debug, PartialEq)]
 pub enum Test {
     Cmp(CmpOp, f64),
+    /// Compares with another fact read the same way (`"<key> <op> @<other>"`, DQ-41a).
+    CmpFact(CmpOp, FactKey),
     Is(RecordId),
     IsNot(RecordId),
     Present,
@@ -119,8 +122,9 @@ impl Criterion {
         Self { key, test, on_missing: MissingIs::Fail, weight: 1, soft: false }
     }
 
-    /// Parses the text form: `"<key> <op> <number>"`, `"<key> is <id>"`, `"<key> is not <id>"`,
-    /// `"<key> present"`, `"<key> absent"`, then optional `?pass` / `?fail` and `^<weight>`.
+    /// Parses the text form: `"<key> <op> <number>"`, `"<key> <op> @<other key>"`, `"<key> is <id>"`,
+    /// `"<key> is not <id>"`, `"<key> present"`, `"<key> absent"`, then optional `?pass` / `?fail`
+    /// and `^<weight>`.
     pub fn parse(text: &str, table: &mut FactTable, resolver: &dyn FactResolver) -> Result<Self, RuleError> {
         let refuse = || RuleError::BadCriterion(text.to_owned());
         let mut toks: Vec<&str> = text.split_whitespace().collect();
@@ -146,7 +150,13 @@ impl Criterion {
             ["absent"] => Test::Absent,
             ["is", "not", id] => Test::IsNot(RecordId::new(id)),
             ["is", id] => Test::Is(RecordId::new(id)),
-            [op, v] => Test::Cmp(CmpOp::parse(op).ok_or_else(refuse)?, v.parse().map_err(|_| refuse())?),
+            [op, v] => {
+                let op = CmpOp::parse(op).ok_or_else(refuse)?;
+                match v.strip_prefix('@') {
+                    Some(other) => Test::CmpFact(op, table.intern(other, resolver)?),
+                    None => Test::Cmp(op, v.parse().map_err(|_| refuse())?),
+                }
+            }
             _ => return Err(refuse()),
         };
         let key = table.intern(key, resolver)?;
@@ -182,6 +192,18 @@ pub struct Response {
     pub then: Option<FollowUp>,
     /// A quick-reply set (`reply.<set>`, DQ-39).
     pub replies: Option<RecordId>,
+    /// A dialogue option set (`option.<set>`, DQ-41a).
+    pub options: Option<RecordId>,
+}
+
+/// How an option whose `requires` fail is offered (dialogue-checks.md "Gates").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Lock {
+    /// Listed, greyed, with what it needs and what the player has (Cyberpunk 2077).
+    #[default]
+    Show,
+    /// Not listed until met (secrets).
+    Hide,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,6 +243,12 @@ pub struct Rule {
     pub slot: Option<RecordId>,
     pub response: Response,
     pub writes: SmallVec<[FactWrite; 2]>,
+    /// Option rules: whether the option is open (listing is `criteria`); never part of selection
+    /// or specificity (DQ-41a).
+    pub requires: SmallVec<[Criterion; 2]>,
+    pub lock: Lock,
+    /// The check this option rolls (DQ-41b).
+    pub check: Option<RecordId>,
 }
 
 impl Rule {
@@ -237,6 +265,9 @@ impl Rule {
             slot: None,
             response: Response::default(),
             writes: SmallVec::new(),
+            requires: SmallVec::new(),
+            lock: Lock::Show,
+            check: None,
         }
     }
 
@@ -299,6 +330,16 @@ pub struct RuleDef {
     pub replies: Option<RecordId>,
     #[serde(default)]
     pub writes: Vec<WriteDef>,
+    /// The option set this line offers (`option.<set>`).
+    #[serde(default)]
+    pub options: Option<RecordId>,
+    /// Option rules: criteria (text form) that make the option open.
+    #[serde(default)]
+    pub requires: Vec<String>,
+    #[serde(default)]
+    pub lock: Lock,
+    #[serde(default)]
+    pub check: Option<RecordId>,
 }
 
 impl RuleDef {
@@ -317,10 +358,16 @@ impl RuleDef {
                 who: t.who,
             }),
             replies: self.replies.clone(),
+            options: self.options.clone(),
         };
         for c in &self.criteria {
             rule.criteria.push(Criterion::parse(c, table, resolver)?);
         }
+        for c in &self.requires {
+            rule.requires.push(Criterion::parse(c, table, resolver)?);
+        }
+        rule.lock = self.lock;
+        rule.check.clone_from(&self.check);
         for w in &self.writes {
             let key = table.intern(&w.key, resolver)?;
             rule.writes.push(FactWrite { key, op: w.op, expires_ticks: w.expires_s.map(|s| secs_to_ticks(s, tick_hz)) });
@@ -334,7 +381,7 @@ impl RuleDef {
 pub enum RuleError {
     #[error(transparent)]
     Key(#[from] KeyError),
-    #[error("criterion `{0}`: expected `<key> <op> <number>`, `<key> is [not] <id>`, `present` or `absent`")]
+    #[error("criterion `{0}`: expected `<key> <op> <number>`, `<key> <op> @<key>`, `<key> is [not] <id>`, `present` or `absent`")]
     BadCriterion(String),
     #[error("rule `{rule}` writes `{key}`: rules write only `memory.*`")]
     WriteOutsideMemory { rule: RecordId, key: String },

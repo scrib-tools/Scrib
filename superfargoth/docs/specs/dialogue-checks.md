@@ -288,6 +288,14 @@ Checked against `sf_rpg` as built (`a9d4ed0d`) and research §2; 13 fixes folded
 sees the rule DB, `Choice` left alone, per-speaker fixed-point memory keys, percentile Morrowind checks, effects as
 data). The full list is in the DQ-40-REV commit message.
 
+## As built
+
+- **DQ-41a (2026-12-01):** `sf_rpg::options` (`MAX`, `line_set`, `rows`, `OptionEnv`, `OptionRow` with the rule's
+  `RuleIdx`, `OptionState`), `rules::Req` (key, `Test`, `have`, `other`; `need()`/`have()` numbers: a generalised
+  `{fact, op, need, have}` so `Is`/`Present` gates fit), pub `RuleDb::failing`; `pick_option` returns `OptionPicked {
+  out, fired }` (the host reports `RuleFired`, as selection does) instead of taking `&mut DialogueMemory`. Insert
+  validates `CmpFact` and `requires` keys. Tests `sf_rpg/src/tests_options.rs` (8).
+
 ## Slices
 
 | ID | Deliverable + test | Crates / files | Depends |
