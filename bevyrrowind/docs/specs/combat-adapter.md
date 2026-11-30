@@ -323,6 +323,11 @@ The sheet's `backstep` (`still`, `pose:backstep`) answers a neutral dodge tap. T
 (4: no layer, layer holds until its hand-back, killing blow on a refilled fighter, neutral tap vs directed); real
 install `mw_bake` `the_sword_knockdown_and_backstep_play_baked_clips` (Knockdown 2.667 s, `Knockout@tail` 1.6 s).
 
+*As built C2c3 (2026-12-01, owner check CB-3c):* `mw_player_bevy::dummy::KnockdownBlow` (armed by `I` in `level-sparring`)
+makes the player's next unguarded hit a knockdown: while armed every player body's least tier is `Knockdown` and its
+poise pool is set aside (after `CombatSystems::Stats`, so the vitals refresh can't put it back); the first knockdown
+that lands disarms it and restores the least tier. Test: `the_armed_knockdown_blow_lands_once_then_disarms`.
+
 As built 2026-11-05 (hits and deaths of walkers: the `RagdollTakeover` hook, Delirium `HitRules`, measured pushes, corpses;
 PH-15, PH-16): [archive/combat-adapter-history.md](archive/combat-adapter-history.md#ragdoll-routing-as-built-2026-11-05).
 

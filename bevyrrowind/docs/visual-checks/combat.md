@@ -32,6 +32,18 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   `the_poise_override_dresses_sparring_dummies_and_switches_pools_off` (bare 40 / heavy 100 before attributes, refill, off = no pool)
   + `real_install_the_sparring_gate_is_reachable` (the real dummy's outfit gives a pool). Status: awaiting owner (2026-12-01).
 
+### CB-3c: Knockdown and get-up; backstep (C2c)
+- Bake first (`bevyrrowind bake`: new knockdown and backstep slots). Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera
+  `behind`, F to draw); stand in the partner's reach. **I** arms the knockdown blow (line: "I knockdown blow: armed", back to "off"
+  once it lands); **Shift** tapped with no direction backsteps, with a direction rolls. Ask every question in third, then first person (Tab).
+- (1) I, then take the partner's next blow unguarded: does the player fall (Morrowind's knockdown clip), stay down a moment and get up
+  on its own, with no pop or slide? (2) While down and getting up, do the partner's blows pass without hitting, and can a
+  Shift press roll out of the get-up? (3) Does a neutral Shift tap step back out of a swing, quick and short, facing the partner?
+- Reachable: `mw_exterior_bevy` `the_knockdown_key_arms_the_blow_and_the_line_confirms_each` + `mw_player_bevy`
+  `the_armed_knockdown_blow_lands_once_then_disarms`, `a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back`,
+  `a_neutral_dodge_tap_backsteps_and_a_directed_one_rolls` + `mw_bake` `the_sword_knockdown_and_backstep_play_baked_clips`. No physics
+  layer takes the player's body yet (combat-adapter.md "As built C2c2": the layers need a walker's mover), so the fall is the clip alone. Status: awaiting owner (2026-12-01).
+
 ### CB-6: Spammable roll: press during a move rolls at once, mashing chains (roll-chain, 2026-11-25)
 - Bake first (`bevyrrowind bake`: roll rate changed). `cargo dev scene level-sparring` (cameras `behind`, `side`), F11, F to draw.
 - Feel for: mash Shift: rolls chain every ~0.58 s with no dead time (was ~0.9-1.3 s, presses dropped); Shift pressed during an

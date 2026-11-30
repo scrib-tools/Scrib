@@ -11,6 +11,9 @@
 //! - **J** plays the next key-pose combat move on the player (AN37, owner check ANIM-13: backstep, 1H guard, parry,
 //!   riposte, parried recoil, kick, jumping chop, 2H guard, shield guard; `mw_player_bevy::move_preview`), once, in
 //!   place; the line names it.
+//! - **I** arms the knockdown blow (owner check CB-3c, `mw_player_bevy::dummy::KnockdownBlow`): the sparring
+//!   partner's next blow that lands unguarded knocks the player down (Morrowind's knockdown, then the get-up;
+//!   no physics layer takes the player's body yet); the line says "armed" until it lands. Shift with no direction backsteps.
 //! - The cook's tunables (`mw.combat.clips.*`, `.accent.*`: windows, phase rates, step-in, accents) are
 //!   registered here, so the console `set` and the dev tunables panel retune the swings live.
 //!
@@ -19,6 +22,7 @@
 
 use bevy::prelude::*;
 use mw_player_bevy::combat::{CombatTuning, PlayerView, live_tunables};
+use mw_player_bevy::dummy::KnockdownBlow;
 use mw_player_bevy::move_preview::{self, MovePreview, POSE_MOVES};
 use mw_player_bevy::poise::{DummyPoise, PoiseOverride};
 use sf_tunables_bevy::sf_tunables::AnyDef;
@@ -39,6 +43,9 @@ pub const POISE_KEY: KeyCode = KeyCode::KeyU;
 
 /// Plays the next key-pose move (ANIM-13).
 pub const MOVES_KEY: KeyCode = KeyCode::KeyJ;
+
+/// Arms the knockdown blow (CB-3c).
+pub const KNOCKDOWN_KEY: KeyCode = KeyCode::KeyI;
 
 /// The player's words for [`POSE_MOVES`], in the same order.
 pub const MOVE_LABELS: [&str; 9] =
@@ -66,6 +73,7 @@ pub fn add(app: &mut App) {
         .init_resource::<PoiseOverride>()
         .init_resource::<LastPress>()
         .init_resource::<MoveCursor>()
+        .init_resource::<KnockdownBlow>()
         .add_systems(Startup, spawn_overlay)
         .add_systems(Update, (keys, read_tunables, overlay).chain().before(mw_player_bevy::combat::retune_sheet).before(mw_player_bevy::combat::follow_tuning));
 }
@@ -73,7 +81,7 @@ pub fn add(app: &mut App) {
 fn spawn_overlay(mut commands: Commands) {
     commands.spawn((
         SparringLabText,
-        Text::new(line(false, &CombatTuning::default(), PoiseOverride::default(), None, None, "")),
+        Text::new(line(false, &CombatTuning::default(), PoiseOverride::default(), None, None, false, "")),
         TextFont::from_font_size(15.0),
         TextColor(Color::srgb(0.95, 0.95, 0.85)),
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
@@ -81,19 +89,20 @@ fn spawn_overlay(mut commands: Commands) {
     ));
 }
 
-/// The overlay's text: what is live (with the dummy's poise, current/max, and the last key-pose move played), the
-/// keys, the last press's confirmation.
-pub fn line(first_person: bool, t: &CombatTuning, poise: PoiseOverride, dummy: Option<(f32, f32)>, moved: Option<&str>, last: &str) -> String {
+/// The overlay's text: what is live (with the dummy's poise, current/max, the last key-pose move played and whether
+/// the knockdown blow is armed), the keys, the last press's confirmation.
+pub fn line(first_person: bool, t: &CombatTuning, poise: PoiseOverride, dummy: Option<(f32, f32)>, moved: Option<&str>, knock: bool, last: &str) -> String {
     let view = if first_person { "first person" } else { "third person" };
     let on_off = |b: bool| if b { "ON" } else { "OFF" };
     let pool = dummy.map_or_else(|| "none".to_owned(), |(cur, max)| format!("{cur:.0}/{max:.0}"));
     let keys = format!(
-        "Tab view: {view} | K clips: {} | N hit feel: {} | L dummy armour: {} | U poise: {} (dummy {pool}) | J move: {} | F ready, LMB light, R heavy, RMB guard, Shift roll, MMB lock",
+        "Tab view: {view} | K clips: {} | N hit feel: {} | L dummy armour: {} | U poise: {} (dummy {pool}) | J move: {} | I knockdown blow: {} | F ready, LMB light, R heavy, RMB guard, Shift roll (no direction: backstep), MMB lock",
         t.source.label(),
         on_off(t.hit_feel),
         poise.dummy.label(),
         on_off(poise.on),
         moved.unwrap_or("none"),
+        if knock { "armed" } else { "off" },
     );
     if last.is_empty() { keys } else { format!("{keys} | {last}") }
 }
@@ -105,8 +114,13 @@ fn keys(
     mut last: ResMut<LastPress>,
     mut cursor: ResMut<MoveCursor>,
     mut preview: ResMut<MovePreview>,
+    mut knock: ResMut<KnockdownBlow>,
 ) {
     let Some(input) = input else { return };
+    if input.just_pressed(KNOCKDOWN_KEY) {
+        knock.armed = !knock.armed;
+        (if knock.armed { "knockdown blow armed" } else { "knockdown blow off" }).clone_into(&mut last.0);
+    }
     if input.just_pressed(MOVES_KEY) {
         let i = cursor.0 % POSE_MOVES.len();
         preview.request = Some(POSE_MOVES[i].to_owned());
@@ -140,7 +154,7 @@ fn read_tunables(tunables: Res<Tunables>, mut tuning: ResMut<CombatTuning>) {
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn overlay(
     view: Res<PlayerView>,
     tuning: Res<CombatTuning>,
@@ -148,10 +162,11 @@ fn overlay(
     dummy: DummyPoise,
     last: Res<LastPress>,
     preview: Res<MovePreview>,
+    knock: Res<KnockdownBlow>,
     mut text: Query<&mut Text, With<SparringLabText>>,
 ) {
     let moved = preview.playing.as_deref().and_then(|p| POSE_MOVES.iter().position(|m| *m == p)).map(|i| MOVE_LABELS[i]);
-    let s = line(view.first_person, &tuning, *poise, dummy.pool(), moved, &last.0);
+    let s = line(view.first_person, &tuning, *poise, dummy.pool(), moved, knock.armed, &last.0);
     for mut t in &mut text {
         if t.0 != s {
             t.0.clone_from(&s);
@@ -236,7 +251,7 @@ mod tests {
         press(&mut app, POISE_KEY);
         assert!(!app.world().resource::<PoiseOverride>().on);
         assert!(shown(&mut app).contains("U poise: OFF") && shown(&mut app).ends_with("poise set: OFF"));
-        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), Some((37.4, 100.0)), None, "").contains("(dummy 37/100)"));
+        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), Some((37.4, 100.0)), None, false, "").contains("(dummy 37/100)"));
     }
 
     /// ANIM-13's key: J asks the player's avatar for each key-pose move in turn (all nine, then round again) and the
@@ -261,7 +276,25 @@ mod tests {
         assert_eq!(app.world().resource::<MoveCursor>().0, 9);
         press(&mut app, MOVES_KEY);
         assert!(shown(&mut app).ends_with("move 1/9: backstep"), "{}", shown(&mut app));
-        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), None, Some("kick"), "").contains("| J move: kick |"));
+        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), None, Some("kick"), false, "").contains("| J move: kick |"));
+    }
+
+    /// CB-3c's key: I arms the knockdown blow and disarms it, the line says which and confirms each press. What the
+    /// armed blow does to the player (knocked down once through a pool that would hold, then disarmed):
+    /// `mw_player_bevy` `the_armed_knockdown_blow_lands_once_then_disarms`; the fall and get-up under the takeover:
+    /// `a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back`; the backstep on a neutral Shift tap:
+    /// `a_neutral_dodge_tap_backsteps_and_a_directed_one_rolls`; the sheet's slots on Morrowind's baked clips:
+    /// `mw_bake` `the_sword_knockdown_and_backstep_play_baked_clips`.
+    #[test]
+    fn the_knockdown_key_arms_the_blow_and_the_line_confirms_each() {
+        let mut app = lab();
+        assert!(shown(&mut app).contains("| I knockdown blow: off |"), "{}", shown(&mut app));
+        press(&mut app, KNOCKDOWN_KEY);
+        assert!(app.world().resource::<KnockdownBlow>().armed);
+        assert!(shown(&mut app).contains("| I knockdown blow: armed |") && shown(&mut app).ends_with("knockdown blow armed"), "{}", shown(&mut app));
+        press(&mut app, KNOCKDOWN_KEY);
+        assert!(!app.world().resource::<KnockdownBlow>().armed);
+        assert!(shown(&mut app).contains("| I knockdown blow: off |") && shown(&mut app).ends_with("knockdown blow off"), "{}", shown(&mut app));
     }
 
     /// CB-1r is reachable (CONTRIBUTING "A check is proven reachable first"): the level the scene opens runs this

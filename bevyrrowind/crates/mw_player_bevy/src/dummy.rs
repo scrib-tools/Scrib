@@ -21,6 +21,10 @@
 //! - **Look.** A dressed `NPC_` record ([`DUMMY_RECORD`]) tagged [`DummyAvatar`] (not
 //!   `PlayerAvatar`: first person would hide it); a sparring dummy's avatar is also a
 //!   [`SparringAvatar`], shown drawn (the level host gives it the level's `player_held` sword).
+//! - **Knockdown blow** ([`KnockdownBlow`], owner check CB-3c): armed (the sparring level's key), the player's
+//!   next unguarded hit is a knockdown: its least tier is `Knockdown` and its poise pool is set aside while armed
+//!   (a held pool would turn the blow into a flinch). The first knockdown that lands disarms it and restores the
+//!   player's least tier; a guarded blow or a dodged one leaves it armed.
 //! - **Spawn.** The level host calls [`spawn_kind`] for its `dummy*` and `sparring*` spawn points
 //!   ([`DummyKind::of_spawn`]; `levels/arena.ron`, `levels/sparring.ron`).
 
@@ -34,7 +38,7 @@ use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, AwaitingGround};
 use sf_character::Readiness;
 use sf_character_bevy::CharacterReadiness;
-use sf_combat::{Pool, SparSchedule};
+use sf_combat::{Pool, SparSchedule, Tier};
 use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied, HitLanded};
 use sf_controller::{GroundProbe, Locomotion};
 use sf_coords::WorldPos;
@@ -104,6 +108,17 @@ pub struct Sparring {
     pub start: Option<sf_action::Tick>,
 }
 
+/// The knockdown blow (module docs): `armed` until a knockdown lands on a player body; `landed` counts them.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KnockdownBlow {
+    pub armed: bool,
+    pub landed: u32,
+}
+
+/// A player body under an armed [`KnockdownBlow`]: its least tier before it.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KnockdownPrimed(pub Tier);
+
 /// The sparring schedule (`mw_combat::SPARRING`); `None`: it didn't parse, sparring dummies stand.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct SparringRules(pub Option<SparSchedule>);
@@ -123,12 +138,52 @@ pub(crate) fn add(app: &mut App) {
 pub(crate) fn systems<P: GroundProbe + Resource>(app: &mut App) {
     app.init_resource::<ActiveWorldspace>()
         .init_resource::<SparringRules>()
+        .init_resource::<KnockdownBlow>()
         .add_systems(Update, (arm, release::<P>).chain().after(crate::apply_mode))
         .add_systems(FixedUpdate, spar.in_set(ActionSystems::Command))
         .add_systems(FixedUpdate, dummy_sheet.after(VitalsSystems::Link).before(CombatSystems::Stats))
         // After the sheet death hook (a sheet death is a `CombatantDied` too) and the vitals
         // differences (the refill must not be undone by this tick's damage going back).
-        .add_systems(FixedUpdate, refill.in_set(CombatSystems::Apply).after(VitalsSystems::Deaths));
+        .add_systems(FixedUpdate, refill.in_set(CombatSystems::Apply).after(VitalsSystems::Deaths))
+        // After the vitals refresh (it would put the pool back), before the contacts read it.
+        .add_systems(FixedUpdate, prime_knockdown.after(CombatSystems::Stats).before(CombatSystems::Step))
+        .add_systems(FixedUpdate, land_knockdown.in_set(CombatSystems::Apply));
+}
+
+/// An armed [`KnockdownBlow`] on every player body: least tier `Knockdown`, no poise pool; disarmed, the least
+/// tier it had comes back (the pool refills on the next refresh).
+fn prime_knockdown(
+    mut commands: Commands,
+    blow: Res<KnockdownBlow>,
+    mut players: Query<(Entity, &mut Combatant, Option<&KnockdownPrimed>), With<PlayerBody>>,
+) {
+    for (entity, mut combatant, primed) in &mut players {
+        match (blow.armed, primed) {
+            (true, primed) => {
+                if primed.is_none() {
+                    commands.entity(entity).insert(KnockdownPrimed(combatant.fighter.min_tier));
+                }
+                combatant.fighter.min_tier = Tier::Knockdown;
+                combatant.fighter.vitals.poise = None;
+            }
+            (false, Some(&KnockdownPrimed(tier))) => {
+                combatant.fighter.min_tier = tier;
+                commands.entity(entity).remove::<KnockdownPrimed>();
+            }
+            (false, None) => {}
+        }
+    }
+}
+
+/// The first knockdown (or worse) on a player body while armed disarms the [`KnockdownBlow`].
+fn land_knockdown(mut hits: MessageReader<HitLanded>, players: Query<(), With<PlayerBody>>, mut blow: ResMut<KnockdownBlow>) {
+    for hit in hits.read() {
+        if blow.armed && hit.tier >= Tier::Knockdown && players.contains(hit.defender) {
+            blow.armed = false;
+            blow.landed += 1;
+            info!("sparring: knockdown blow landed ({})", blow.landed);
+        }
+    }
 }
 
 /// Spawns standing dummy `index` ([`spawn_kind`]).

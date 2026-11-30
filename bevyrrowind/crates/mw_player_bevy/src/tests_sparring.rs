@@ -839,6 +839,39 @@ fn a_killing_blow_on_a_refilled_fighter_goes_down_then_gets_up() {
     assert_eq!(&starts[..2], [(t + 1, down), (t + 1 + ticks(SLOT_LEN) + 1, up)], "{starts:?}");
 }
 
+/// CB-3c's knockdown blow: armed, the sparring dummy's next blow knocks the player down even through a poise pool
+/// that would hold it (set aside while armed); landing disarms it, the player's least tier comes back and the next
+/// blow is an ordinary hit again.
+#[test]
+fn the_armed_knockdown_blow_lands_once_then_disarms() {
+    use crate::dummy::{KnockdownBlow, KnockdownPrimed};
+    let mut s = Spar::new(1.2, 0.0, ViewChoice::ThirdPerson, false);
+    s.frames(30);
+    let before = s.app.world().get::<Combatant>(s.player).unwrap().fighter.min_tier;
+    assert!(before < Tier::Knockdown, "{before:?}");
+    s.app.world_mut().get_mut::<Combatant>(s.player).unwrap().fighter.vitals.poise = Some(sf_combat::Pool::full(1000.0));
+    s.app.world_mut().resource_mut::<KnockdownBlow>().armed = true;
+    let t = s.until_hit(ticks(6.0));
+    let hit = s.log().hits[0].1;
+    assert_eq!((hit.attacker, hit.defender, hit.tier), (s.dummy, s.player, Tier::Knockdown));
+    s.frames(2);
+    assert_eq!(*s.app.world().resource::<KnockdownBlow>(), KnockdownBlow { armed: false, landed: 1 });
+    assert!(s.app.world().get::<KnockdownPrimed>(s.player).is_none(), "unprimed");
+    assert_eq!(s.app.world().get::<Combatant>(s.player).unwrap().fighter.min_tier, before, "the least tier back");
+    let (down, _) = s.knockdown();
+    assert_eq!(s.player_starts_after(t)[0], (t + 1, down));
+    // The next blow (after the get-up) is the sword's own tier.
+    for _ in 0..ticks(12.0) {
+        s.app.update();
+        if s.log().hits.len() > 1 {
+            break;
+        }
+    }
+    let next = s.log().hits.get(1).expect("a second blow").1;
+    assert!(next.tier < Tier::Knockdown, "{:?}", next.tier);
+    assert_eq!(s.app.world().resource::<KnockdownBlow>().landed, 1);
+}
+
 /// C2c2: Shift (the shared Dodge / Sprint key) tapped with no direction backsteps; tapped with W held it rolls.
 fn dodge_tap(forward: bool) -> RuleKey {
     let mut s = Spar::new(10.0, 180.0, ViewChoice::ThirdPerson, false);
