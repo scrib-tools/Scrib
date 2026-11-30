@@ -251,7 +251,7 @@ fn deaths(
         if cause.kind == CauseKind::Combat && combatant.fighter.vitals.health.cur <= 0.0 {
             continue;
         }
-        out.write(CombatantDied { who });
+        out.write(CombatantDied { who, killer: None });
     }
 }
 

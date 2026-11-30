@@ -46,6 +46,7 @@
 
 pub mod avatar;
 pub mod combat;
+pub mod combat_noise;
 pub mod defense;
 pub mod dummy;
 pub mod feel;
@@ -192,6 +193,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     }
     let reach_m = activate_reach_m(db.as_deref());
     hit_feel::add(app, db.clone());
+    combat_noise::add(app);
     poise::add(app, db.clone());
     defense::add(app, db.clone());
     let sheet = combat::load_sheet(&clips);

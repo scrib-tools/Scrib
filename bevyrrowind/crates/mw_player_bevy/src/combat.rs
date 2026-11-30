@@ -156,6 +156,8 @@ pub struct CombatTuning {
     pub knockdown_impulse_per_mv: f32,
     /// When world NPCs become fighters and walkers again (C17a, `mw_combat::npc`).
     pub npc: mw_combat::npc::NpcParams,
+    /// How far a landed hit is heard (C15, `mw_combat::noise`).
+    pub noise: mw_combat::noise::NoiseParams,
 }
 
 impl Default for CombatTuning {
@@ -168,6 +170,7 @@ impl Default for CombatTuning {
             poise: mw_combat::poise::PoiseParams::default(),
             knockdown_impulse_per_mv: mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(),
             npc: mw_combat::npc::NpcParams::default(),
+            noise: mw_combat::noise::NoiseParams::default(),
         }
     }
 }
@@ -190,11 +193,12 @@ impl CombatTuning {
         self.poise = mw_combat::poise::PoiseParams::from_values(&read);
         self.knockdown_impulse_per_mv = read(&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV);
         self.npc = mw_combat::npc::NpcParams::from_values(&read);
+        self.noise = mw_combat::noise::NoiseParams::from_values(&read);
     }
 }
 
 /// The tunables [`CombatTuning`] reads: the cook's windows, rates and step-in, the reactions, the accents, poise, then
-/// the knockdown push, then the NPC fighters' promotion.
+/// the knockdown push, then the NPC fighters' promotion, then the combat noise.
 pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::Def<f32>> {
     mw_combat::windows::TUNABLES
         .into_iter()
@@ -203,6 +207,7 @@ pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::
         .chain(mw_combat::poise::TUNABLES)
         .chain([&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV])
         .chain(mw_combat::npc::TUNABLES)
+        .chain(mw_combat::noise::TUNABLES)
 }
 
 /// Whether the player's camera is in first person (the feel gate's overlay; [`face_view`] keeps it).

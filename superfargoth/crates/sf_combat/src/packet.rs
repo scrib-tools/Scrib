@@ -50,6 +50,48 @@ pub fn packet_sum<K>(packet: &[(K, f32)]) -> f32 {
     packet.iter().map(|e| e.1).sum()
 }
 
+/// Entries a [`Dealt`] holds: the larger of the two packet capacities.
+// tunables: const (capacity: the larger packet's inline array)
+pub const DEALT_CAP: usize = if DAMAGE_TYPES > BUILDUPS { DAMAGE_TYPES } else { BUILDUPS };
+
+/// A packet as a `Copy` value for the hit event (C15): the damage dealt or the buildup, up to
+/// [`DEALT_CAP`] (key, amount) entries in the packet's order.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Dealt<K> {
+    parts: [(K, f32); DEALT_CAP],
+    len: u8,
+}
+
+impl<K: Copy + Default> Default for Dealt<K> {
+    fn default() -> Self {
+        Self { parts: [(K::default(), 0.0); DEALT_CAP], len: 0 }
+    }
+}
+
+impl<K: Copy + Default> Dealt<K> {
+    /// The first [`DEALT_CAP`] entries of `packet` (packets are capped at or below it).
+    pub fn from_packet(packet: &[(K, f32)]) -> Self {
+        let mut d = Self::default();
+        for (slot, &e) in d.parts.iter_mut().zip(packet) {
+            *slot = e;
+        }
+        #[allow(clippy::cast_possible_truncation)] // at most DEALT_CAP
+        let len = packet.len().min(DEALT_CAP) as u8;
+        d.len = len;
+        d
+    }
+
+    /// The (key, amount) entries.
+    pub fn parts(&self) -> &[(K, f32)] {
+        &self.parts[..usize::from(self.len)]
+    }
+
+    /// The amounts' sum.
+    pub fn total(&self) -> f32 {
+        packet_sum(self.parts())
+    }
+}
+
 /// A hit row's damage split: up to [`DAMAGE_TYPES`] (type, ratio) parts summing to 1. `Copy`,
 /// so hit rows and contacts stay plain values.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -117,6 +159,18 @@ impl DamageSplit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dealt_copies_a_packet_in_order() {
+        let (fire, cut) = (DamageType::of("fire"), DamageType::of("physical"));
+        let mut p = DamagePacket::new();
+        add_capped(&mut p, cut, 4.0);
+        add_capped(&mut p, fire, 2.5);
+        let d = Dealt::from_packet(&p);
+        assert_eq!(d.parts(), [(cut, 4.0), (fire, 2.5)]);
+        assert!((d.total() - 6.5).abs() < 1e-6);
+        assert!(Dealt::<StatusId>::from_packet(&BuildupPacket::new()).parts().is_empty());
+    }
 
     const PHYS: DamageType = DamageType::of("physical");
     const FIRE: DamageType = DamageType::of("fire");

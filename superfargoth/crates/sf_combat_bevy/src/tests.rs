@@ -269,6 +269,36 @@ fn the_three_hit_chain_on_a_dummy_lands_four_hits_and_the_dummy_stays_on_the_flo
 }
 
 #[test]
+fn a_killing_hit_names_its_credit_then_the_death_names_the_killer_on_the_same_tick() {
+    // C15: the events other systems read, as entities, in order.
+    #[derive(Resource, Default)]
+    struct Deaths(Vec<(u32, CombatantDied)>, Vec<(u32, HitLanded)>);
+    let mut app = app();
+    app.init_resource::<Deaths>().add_systems(
+        FixedUpdate,
+        (|t: Res<ActionTick>, mut h: MessageReader<HitLanded>, mut d: MessageReader<CombatantDied>, mut n: ResMut<Deaths>| {
+            let hits: Vec<_> = h.read().map(|h| (t.0.0, *h)).collect();
+            n.1.extend(hits);
+            let deaths: Vec<_> = d.read().map(|d| (t.0.0, *d)).collect();
+            n.0.extend(deaths);
+        })
+        .in_set(CombatSystems::Apply),
+    );
+    let attacker = spawn(&mut app, ATTACKER, Vec3::ZERO, 0.0);
+    let dummy = spawn(&mut app, DUMMY, Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+    app.world_mut().get_mut::<Combatant>(dummy).unwrap().fighter.vitals.health.cur = 1.0;
+    for _ in 0..240 {
+        app.update();
+    }
+    let Deaths(deaths, hits) = app.world().resource::<Deaths>();
+    assert_eq!(hits.len(), 1, "no contact after death: {hits:?}");
+    let (t, hit) = hits[0];
+    assert_eq!((hit.attacker, hit.defender, hit.credit), (attacker, dummy, Some(attacker)));
+    assert!(hit.damage.total() > 0.0);
+    assert_eq!(deaths.as_slice(), [(t, CombatantDied { who: dummy, killer: Some(attacker) })]);
+}
+
+#[test]
 fn a_withheld_class_is_refused_and_flashes() {
     #[derive(Resource, Default)]
     struct Flashes(usize);
@@ -405,6 +435,9 @@ fn hit_feel_cues_route_to_the_player_camera_and_gamepad() {
         side: Side::Front,
         guard,
         feel: MEDIUM,
+        credit: Some(attacker),
+        damage: Dealt::default(),
+        buildup: Dealt::default(),
     };
     let send = |app: &mut App, h: HitLanded| {
         app.world_mut().write_message(h);

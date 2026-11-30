@@ -412,6 +412,19 @@ standing level actors) 4 m east of the start, inside the promote radius; the kno
 now primes NPC fighters as well as the player. Tests: `tests_npc` `the_armed_knockdown_blow_knocks_an_npc_fighter_down_and_it_gets_up`,
 `mw_exterior_bevy` `real_install_the_townspeople_to_strike_are_reachable`.
 
+## Events and combat noise (C15)
+
+Other systems read the framework's events (combat.md "Non-lethal and mercy" Events): `HitLanded` (with `credit` and the
+damage/buildup packets) then `CombatantDied { who, killer }`, on the hit's tick, naming the roots' entities (a promoted
+NPC's own root). A stat drain's death (`vitals::deaths`) has no killer. Combat noise is the game's: each `HitLanded` is
+one perception `NoiseEvent` at the hit point (`mw_player_bevy::combat_noise`), the footsteps' vocabulary: reach
+`mw.combat.noise.hit_m` (20 m) or `.clash_m` (30 m, a guarded hit: weapon on weapon or shield), both Guess (above a
+sprinting step, 18 m); source = the credit (player body → the host player, a fighter with `AiActor` → that actor, a
+level dummy → none), revealed when known; kinds `noise.hit` / `noise.clash` from id 0x200 until `NoiseKind` records
+exist; heard on the next perception tick (the interaction noises' order). Swings that miss make no noise yet.
+*As built C15 (2026-12-01):* tests `mw_player_bevy` `combat_noise::tests`, `sf_combat` / `sf_combat_bevy`
+`a_killing_hit_*`. `Downed`, `Spared`, `Finished` come with the state that makes them (C20, C21).
+
 ## Character shapes (Morrowind)
 
 Design 2026-11-05 (nothing built; framework spec `superfargoth/docs/specs/character-shapes.md`, slices S0-S7). Why

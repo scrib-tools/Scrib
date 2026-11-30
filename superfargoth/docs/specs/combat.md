@@ -271,8 +271,8 @@ C12, decision 5, owner Q6. Fields on `Contact` and `Outcome`, no second pipeline
 - As built 2026-12-01 (C12): `sf_ids::{DamageType, StatusId}` (FNV-1a keys like `TagId`); `sf_combat/src/packet.rs`: `Copy`
   `DamageSplit` on `HitRow` and `Contact` (duplicates merge, ratios scaled to 1, > 3 types keep the largest: load warnings;
   negative ratio: load error), sheet `defaults.damage` (default `"physical"`), `Outcome.{damage, buildup}` capped by
-  `add_capped`. `StandardRules`: one flat absorb for every type, `health = -sum`, no buildup. Not yet: the hit event and
-  `sf_effects` don't carry the packet (C15 events). Tests: `tests/combat.rs` "Damage packet", `packet.rs` units.
+  `add_capped`. `StandardRules`: one flat absorb for every type, `health = -sum`, no buildup. The hit event carries the
+  packets since C15; not yet: `sf_effects` doesn't read the buildup. Tests: `tests/combat.rs` "Damage packet", `packet.rs` units.
 
 ## Non-lethal and mercy
 
@@ -302,6 +302,11 @@ plus per-attack override for chokes and stealth knock-outs, no global toggle).
   `finish` move with a `Critical` row, always `Lethal`, victim's forced death clip from the downed pose). Leaving spares.
 - **Events** (C15): `Downed { who, kind, credit }`, `Spared`, `Finished` beside `HitLanded`, `Died { killer }`; quest hooks
   read `Downed` as defeated; crime reads them in content (C23, Q14).
+  - As built 2026-12-01 (C15): `CombatEvent::HitLanded` carries `credit` (the attacker for a weapon hit) and the
+    `Outcome` packets as `Copy` `Dealt<DamageType>` / `Dealt<StatusId>` (`packet.rs`); a killing hit's `Died { who,
+    killer }` follows it on the same tick. `sf_combat_bevy` maps them to entities (`HitLanded.credit/damage/buildup`,
+    `CombatantDied.killer`). Combat noise is the content's (it reads `HitLanded`; combat-adapter.md C15). `Downed`,
+    `Spared`, `Finished` are emitted by C20/C21, which build the state. Tests: `a_killing_hit_*` (core and app).
 - **Co-op**: `Downed` is host state replicated with `FightState`; Finish is a client command the host validates like a hit
   claim. Player yield (Q15): `Yield` is a command on any fighter; no player input yet.
 - Tunables `combat.downed.*`: `knockout_s` (s, 10-600, Guess 90), `wake_health` (x max, 0.05-1, Guess 0.25), `leave_m`

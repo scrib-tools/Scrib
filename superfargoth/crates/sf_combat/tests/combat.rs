@@ -756,6 +756,27 @@ fn a_dead_defender_is_skipped_and_refuses_everything() {
     assert_eq!(gate(&StandardRules::default(), &w.actors[1].fighter, &w.actors[1].fight), sf_action::ClassSet::LATCHABLE);
 }
 
+#[test]
+fn a_killing_hit_reports_its_credit_and_packet_then_the_death_naming_the_killer() {
+    // C15: the events other systems read, in order, on the same tick.
+    let mut w = World::duel(1.0);
+    let (a, d) = (w.actors[0].fighter.id, w.actors[1].fighter.id);
+    w.actors[1].fighter.vitals.health.cur = 5.0;
+    for _ in 0..120 {
+        w.press(ActionClass::Light);
+    }
+    assert_eq!(w.log.len(), 2, "{:?}", w.log);
+    let ((t0, hit), (t1, died)) = (w.log[0], w.log[1]);
+    assert_eq!(t0, t1, "the death comes on its hit's tick");
+    let CombatEvent::HitLanded { attacker, defender, credit, damage, buildup, .. } = hit else { panic!("first: {hit:?}") };
+    assert_eq!((attacker, defender, credit), (a, d, Some(a)));
+    assert_eq!(damage.parts().len(), 1);
+    assert_eq!(damage.parts()[0].0, DamageType::of("physical"));
+    assert!(damage.total() >= 5.0, "dealt {}", damage.total());
+    assert!(buildup.parts().is_empty(), "StandardRules deals no buildup");
+    assert_eq!(died, CombatEvent::Died { who: d, killer: Some(a) });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Sparring (C2a): a scheduled partner's swings on the player, through its own `Command`
 

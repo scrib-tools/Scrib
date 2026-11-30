@@ -12,7 +12,10 @@
 //!    order, outcomes, reactions, hit-stop), on the bodies' poses before and after the mover, in
 //!    one frame anchored at the first combatant (`WorldPos` deltas, never `Entity`).
 //! 5. [`CombatSystems::Apply`]: presentation messages ([`HitLanded`], [`StaminaFlash`],
-//!    [`CombatantDied`]).
+//!    [`CombatantDied`]). The events other systems read (C15): [`HitLanded`] with its credit and
+//!    packets, then [`CombatantDied`] with its killer, in the core's contact order (a killing
+//!    hit's `HitLanded` right before its death); the content turns them into crime, quest and
+//!    perception input (combat noise).
 //!
 //! The spec's `Vitals`, `Sweep` and `Resolve` sets are one set here ([`CombatSystems::Step`]): the
 //! core runs them in one call so contact order stays deterministic across them.
@@ -33,7 +36,10 @@ use bevy_ecs::prelude::*;
 use sf_action::{ClassSet, Refused, SlotKey, TagId};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionGate, ActionSystems, ActionTick};
 use sf_anim::{Clip, Skeleton};
-use sf_combat::{Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, FightState, Fighter, GuardResult, Movesets, Side, SocketTracks, Tier, Unit};
+use sf_combat::{
+    Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, DamageType, Dealt, FightState, Fighter, GuardResult, Movesets, Side, SocketTracks, StatusId,
+    Tier, Unit,
+};
 use sf_coords::WorldPos;
 
 pub mod feel;
@@ -144,6 +150,12 @@ pub struct HitLanded {
     pub guard: GuardResult,
     /// The attacker's hit feel weight class (C29).
     pub feel: TagId,
+    /// Who gets the blame (crime, quests, perception; C15): the attacker for a weapon hit.
+    pub credit: Option<Entity>,
+    /// Damage dealt per type, after the rules' armour and resistances (C12).
+    pub damage: Dealt<DamageType>,
+    /// Status buildup per status (C12), for the effects system.
+    pub buildup: Dealt<StatusId>,
 }
 
 /// A press was refused by the gate (the HUD flashes the stamina bar).
@@ -152,10 +164,13 @@ pub struct StaminaFlash {
     pub who: Entity,
 }
 
-/// A combatant's health reached 0.
+/// A combatant's health reached 0. A hit's death comes right after that hit's [`HitLanded`]
+/// (C15).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CombatantDied {
     pub who: Entity,
+    /// The killing hit's credit; `None`: no one (a stat drain, a fall without a pusher).
+    pub killer: Option<Entity>,
 }
 
 /// Bakes the weapon socket track of each slot clip: the socket joint `bone` in root space at
@@ -211,14 +226,16 @@ fn step<R: CombatRules + Resource>(
     drop(units);
     for e in &out.events {
         match *e {
-            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel } => {
+            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup } => {
                 if let (Some(&attacker), Some(&defender)) = (ids.get(&attacker), ids.get(&defender)) {
-                    hits.write(HitLanded { attacker, defender, hit, point: anchor.offset(point), kind, tier, side, guard, feel });
+                    let credit = credit.and_then(|c| ids.get(&c).copied());
+                    let point = anchor.offset(point);
+                    hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup });
                 }
             }
-            CombatEvent::Died { who } => {
+            CombatEvent::Died { who, killer } => {
                 if let Some(&who) = ids.get(&who) {
-                    deaths.write(CombatantDied { who });
+                    deaths.write(CombatantDied { who, killer: killer.and_then(|k| ids.get(&k).copied()) });
                 }
             }
             CombatEvent::Evaded { .. } | CombatEvent::Missed { .. } => {}

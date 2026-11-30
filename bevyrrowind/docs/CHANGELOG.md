@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (loop-combat, C15): combat now tells the rest of the game who hit whom, how much damage of which kind, and who killed whom (for crime, quests and dialogue); every landed blow is a noise nearby people can hear, a clash of blades louder than a plain hit.
 - 2026-12-01 (loop-combat, C17a3): the sparring level now has two townspeople to strike beside the start: draw your sword near them, hit them to see them flinch, press I and hit to knock one down, keep hitting to kill it; check CB-17a is ready for the owner.
 - 2026-12-01 (loop-combat, C17a2): townsfolk can now be fought: an NPC near your drawn weapon becomes a fighter where it stands (its own health, it does not strike back yet), flinches when hit and dies to Morrowind's death fall and a limp body; put the weapon away and walk off, and after a few seconds it goes back to its routine. Not yet shown in a test scene (C17a3).
 - 2026-12-01 (loop-combat, C2c3): in the sparring level, I now arms a knockdown blow: the partner's next blow that lands unguarded knocks you down, you get up on your own, and the line says when it is armed; the knockdown and backstep check (CB-3c) waits for the owner.

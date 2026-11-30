@@ -144,7 +144,7 @@ fn a_training_dummy_lands_on_the_floor_armed_and_refills_when_down() {
     let mut c = app.world_mut().get_mut::<Combatant>(d).expect("armed");
     assert!(c.fighter.hostile && (c.fighter.vitals.health.max - dummy::DUMMY_HEALTH).abs() < 1e-3);
     c.fighter.vitals.health.cur = 0.0;
-    app.world_mut().write_message(sf_combat_bevy::CombatantDied { who: d });
+    app.world_mut().write_message(sf_combat_bevy::CombatantDied { who: d, killer: None });
     for _ in 0..3 {
         app.update();
     }

@@ -43,6 +43,9 @@ mw_walkers_bevy.workspace = true
 mw_world.workspace = true
 sf_action.workspace = true
 sf_action_bevy.workspace = true
+# Combat noise (`combat_noise.rs`, C15): landed hits as perception noises.
+sf_ai.workspace = true
+sf_ai_bevy.workspace = true
 sf_anim.workspace = true
 sf_anim_bevy.workspace = true
 sf_anim_graph.workspace = true

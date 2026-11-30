@@ -13,6 +13,7 @@ use smallvec::SmallVec;
 
 use crate::fighter::{FightState, Fighter, SwingState};
 use crate::hitstop::{HitStop, ticks};
+use crate::packet::{DamageType, Dealt, StatusId};
 use crate::poise::{PoiseResult, escalate};
 use crate::react::{Side, Tier};
 use crate::rules::{CombatRules, Contact, DefenderState, RegenState, Swing};
@@ -135,16 +136,34 @@ pub enum GuardResult {
     Broken,
 }
 
-/// Presentation and gameplay messages.
+/// Presentation and gameplay messages, in contact order; a killing hit's `HitLanded` comes
+/// right before its `Died` (C15).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum CombatEvent {
-    /// `feel`: the hit feel weight class (C29), for the presentation lookup.
-    HitLanded { attacker: CharacterId, defender: CharacterId, hit: u8, point: Vec3, kind: TagId, tier: Tier, side: Side, guard: GuardResult, feel: TagId },
+    /// `feel`: the hit feel weight class (C29), for the presentation lookup. `credit`: who gets
+    /// the blame (crime, quests, AI): the attacker for a weapon hit (an environment contact names
+    /// its pusher, C10). `damage` / `buildup`: the rules' `Outcome` packets (C12), for sound, VFX
+    /// and the effects system.
+    HitLanded {
+        attacker: CharacterId,
+        defender: CharacterId,
+        hit: u8,
+        point: Vec3,
+        kind: TagId,
+        tier: Tier,
+        side: Side,
+        guard: GuardResult,
+        feel: TagId,
+        credit: Option<CharacterId>,
+        damage: Dealt<DamageType>,
+        buildup: Dealt<StatusId>,
+    },
     /// A sweep touched a defender inside its i-frames: no landing, the pair stays unspent.
     Evaded { attacker: CharacterId, defender: CharacterId, hit: u8 },
     /// The rules said the contact doesn't land (the pair is spent).
     Missed { attacker: CharacterId, defender: CharacterId, hit: u8 },
-    Died { who: CharacterId },
+    /// Health reached 0; `killer`: the killing hit's credit.
+    Died { who: CharacterId, killer: Option<CharacterId> },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -464,8 +483,10 @@ fn resolve<R: CombatRules + ?Sized>(
         stops[p.attacker] = Some(stop);
         stops[p.defender] = Some(stop);
     }
-    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel });
+    let credit = Some(aid);
+    let (damage, buildup) = (Dealt::from_packet(&outcome.damage), Dealt::from_packet(&outcome.buildup));
+    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup });
     if killed {
-        out.events.push(CombatEvent::Died { who: did });
+        out.events.push(CombatEvent::Died { who: did, killer: credit });
     }
 }
