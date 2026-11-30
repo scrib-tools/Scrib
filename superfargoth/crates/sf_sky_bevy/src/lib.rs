@@ -25,6 +25,7 @@
 //!   `shadow.lamp.v2`, off by default; replaces `lamp_cache` in L4).
 
 mod cascade_hold;
+mod caster_grid;
 mod cascades;
 mod env_refresh;
 mod gpu_culled_casters;

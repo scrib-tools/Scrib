@@ -69,6 +69,7 @@ pub(crate) fn add(app: &mut App) {
     bind(app, &policy::SLOPE_BIAS, |a, v| a.config.slope_bias = v);
     bind(app, &policy::SLOPE_BIAS_MAX_TEXELS, |a, v| a.config.slope_bias_max_texels = v);
     bind(app, &policy::NEAR_M, |a, v| a.config.near_m = v);
+    bind(app, &policy::FIXTURE_OUT, |a, v| a.config.fixture_out = v);
     let _contact = app
         .add_tunable(&policy::CONTACT_MAX)
         .bind_resource(|b: &mut PointShadowBudget, v| b.contact_max = v as usize);

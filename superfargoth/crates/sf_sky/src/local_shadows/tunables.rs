@@ -34,7 +34,7 @@ pub const FIT_HYSTERESIS: Def<f32> = def!(float "shadow.lamp.atlas.fit_hysteresi
     .range(1.0, 4.0)
     .unit(Unit::Ratio)
     .help("Importance ratio a lamp needs to take a larger shadow tile from its holder; room ratio before all tiles grow back")
-    .source(Source::Industry("Godot shadow_atlas_realloc_tolerance_msec: a light keeps its slot size until the change persists"))
+    .source(Source::Guess)
     .group(Group::Shadows);
 
 /// `shadow.lamp.queue_floor`: the least share of the frame's top importance a stale layer queues

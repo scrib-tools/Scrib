@@ -57,6 +57,7 @@ use sf_world_bevy::{
     WorldOrigin,
 };
 
+use crate::caster_grid::CasterGrid;
 use crate::gpu_culled_casters::{caster_faces, list_gpu_culled_casters};
 use crate::lamp_cache::{
     cube_frusta_fov, shadowed_reach, tier_input, CarriedLight, LampCaptureWarmup, LampAdmission, LampFixture,
@@ -248,6 +249,8 @@ struct HostState {
     core: Option<LocalShadows>,
     lights: EntityHashMap<Light>,
     origin: OriginShifts,
+    /// Caster bounds by cell: a moving light rescans only its neighbourhood.
+    grid: CasterGrid,
     frames: u64,
     scans: u64,
 }
@@ -480,7 +483,7 @@ fn local_shadows(
         held.insert(entity);
         let pos = at.translation_vec3a();
         let reach = shadowed_reach(light, reach);
-        let fixture = if cfg.texel_bias { scene.fixtures.get(entity).ok().map(|f| f.0) } else { None };
+        let fixture = if cfg.fixture_out() { scene.fixtures.get(entity).ok().map(|f| f.0) } else { None };
         let view = ViewKey { reach: reach.to_bits(), near: light.shadow_map_near_z.to_bits(), layers: layers.cloned().unwrap_or_default(), fixture };
         let shift = state.origin.of(entity, &scene.parents);
         let h = state.lights.entry(entity).or_insert_with(|| Light::new(pos, view.clone(), reach));
@@ -504,7 +507,7 @@ fn local_shadows(
     }
     state.lights.retain(|e, _| held.contains(e));
 
-    state.scans += update_casters(&mut state.lights, &scene, &mut changes);
+    state.scans += update_casters(&mut state.lights, &mut state.grid, &scene, &mut changes);
 
     let frame = state.frames;
     let mut cfg_inputs: Vec<LightInput> = Vec::with_capacity(light_inputs.len());
@@ -566,9 +569,9 @@ fn write_plans(
     }
 }
 
-/// Rescans the lights that need it (one pass over the world for all of them), then applies the
-/// frame's caster changes to the others. Returns the lights scanned.
-fn update_casters(lights: &mut EntityHashMap<Light>, scene: &Scene, changes: &mut Changes) -> u64 {
+/// Keeps the caster grid current, rescans the lights that need it (each over the grid cells of
+/// its reach), then applies the frame's caster changes to the others. Returns the lights scanned.
+fn update_casters(lights: &mut EntityHashMap<Light>, grid: &mut CasterGrid, scene: &Scene, changes: &mut Changes) -> u64 {
     let removed: EntityHashSet = changes.removed.read().chain(changes.removed_batches.read()).chain(changes.shadowless.iter()).collect();
     let boxes: Vec<Aabb> = changes.boxes.read().map(|c| Aabb::from_min_max(c.min, c.max)).collect();
     let remarked = changes.marks.iter().filter(|(_, m)| m.is_changed() && !m.is_added()).map(|(e, _)| e);
@@ -581,32 +584,46 @@ fn update_casters(lights: &mut EntityHashMap<Light>, scene: &Scene, changes: &mu
         .map(|e| (e, scene.meshes.get(e).ok().map(|(_, (t, a, _, _, (u, ..), ..))| bounds(t, a, u))))
         .collect();
 
-    let mut scanned = 0;
-    let mut fresh: Vec<&mut Light> = lights.values_mut().filter(|h| h.rescan).collect();
-    if !fresh.is_empty() {
-        for h in &mut fresh {
-            h.casters.clear();
-            scanned += 1;
+    // The grid: every caster once, then only the frame's changes.
+    if grid.built() {
+        for e in &removed {
+            grid.remove(*e);
         }
-        for (entity, (transform, aabb, shown, _, (unculled, ..), ..)) in &scene.meshes {
-            if !shown.get() {
-                continue;
+        for &(e, b) in &touched {
+            match b {
+                Some(b) => grid.file(e, b),
+                None => grid.remove(e),
             }
-            let b = bounds(transform, aabb, unculled);
-            for h in &mut fresh {
-                if !out_of_reach(h, b)
-                    && let Some(c) = scene.caster(entity, h)
-                {
-                    h.casters.insert(entity, c);
-                }
+        }
+    } else {
+        for (entity, (transform, aabb, _, _, (unculled, ..), ..)) in &scene.meshes {
+            grid.file(entity, bounds(transform, aabb, unculled));
+        }
+        grid.mark_built();
+    }
+
+    let mut scanned = 0;
+    for h in lights.values_mut().filter(|h| h.rescan) {
+        h.casters.clear();
+        scanned += 1;
+        // The grid's neighbourhood of its reach, or every mesh when the reach spans too many cells.
+        let near: Vec<Entity> = match grid.near(h.pos, h.reach) {
+            Some(near) => near.into_iter().collect(),
+            None => scene.meshes.iter().map(|(e, _)| e).collect(),
+        };
+        for entity in near {
+            let Ok((_, (transform, aabb, shown, _, (unculled, ..), ..))) = scene.meshes.get(entity) else { continue };
+            if shown.get()
+                && !out_of_reach(h, bounds(transform, aabb, unculled))
+                && let Some(c) = scene.caster(entity, h)
+            {
+                h.casters.insert(entity, c);
             }
         }
         for (entity, shown, layers, listed) in &scene.batches {
-            for h in &mut fresh {
-                if shown.get() && h.view.layers.intersects(layers.unwrap_or_default()) {
-                    let faces = if listed { scene.indexed_faces(h) } else { ALL_FACES };
-                    h.casters.insert(entity, batch_caster(entity, faces));
-                }
+            if shown.get() && h.view.layers.intersects(layers.unwrap_or_default()) {
+                let faces = if listed { scene.indexed_faces(h) } else { ALL_FACES };
+                h.casters.insert(entity, batch_caster(entity, faces));
             }
         }
     }

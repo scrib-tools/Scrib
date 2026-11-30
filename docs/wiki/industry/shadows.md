@@ -32,17 +32,32 @@
 - Bevy `ContactShadows` default: 16 steps, 0.3 m ray.
 - Mudcrab (Bevy, Skyrim data): 4 cascades at 2048 squared, `maximum_distance` fitted to the streamed radius; its doc
   names distance, then cascade count, then map size as the levers (`superfargoth/docs/research/perf/README.md` Q5).
-- Our local lights: 8 shadowed lamps at 512 px on High, 12 at 1024 on Ultra.
+- Our local lights (local-shadows v2 presets, 2026-11-30): Medium and High 48 shadowed lamps in one 2D atlas, tiles
+  128-1024 px by screen size. Godot's default atlas holds ~44 omni shadows (88 slots, 2 per omni); HDRP's code default
+  is 128 shadow requests (`HDShadowManager.cs` `k_DefaultMaxShadowRequests`).
+- Bevy 0.20 point light defaults: near plane 0.1 m, depth bias 0.08 m, normal bias 0.6 (`bevy_light` 0.20.1
+  `point_light.rs:150-154`); ours sets near 0.25 m on the default arm (`mw_assets/src/lights.rs:279`, BG-79).
+
+## Local-light shadow policy (sourced 2026-11-30)
+| Question | Standard | Source |
+|---|---|---|
+| Which casters are cached as static | Author-set: UE4 Mobility Static/Stationary; HDRP per-Renderer "Static Shadow Caster" + "Always draw dynamic". UE5 VSM decides at runtime: "a Movable mesh that isn't updating" goes into the static cache | [UE movable lights](https://dev.epicgames.com/documentation/en-us/unreal-engine/movable-light-mobility-in-unreal-engine), [HDRP shadows](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/Shadows-in-HDRP.html), [UE VSM](https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine) |
+| What invalidates (VSM) | Light moves; casters move, are added or removed (pages under their bounds); WPO; skeletal animation every frame. Per-primitive Auto / Always / Rigid / Static | UE VSM |
+| HDRP update modes | Every Frame, On Enable (also past a translation threshold), On Demand (script) | [HDRP update mode](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/shadow-update-mode.html) |
+| Atlas too full | URP: one power-of-two factor halves every tile, repack, lights under the minimum dropped; never upgrades. HDRP: uniform `LayoutResize`. Godot: no free slot = no shadow, least-recently-used stealing | URP `AdditionalLightsShadowAtlasLayout.cs`, HDRP `HDDynamicShadowAtlas.cs` (Graphics master); Godot 4.3 `light_storage.cpp` |
+| Resize hysteresis | Godot: time, `shadow_atlas_realloc_tolerance_msec` 500 (`light_storage.h:368`), no size ratio | Godot 4.3-stable |
+| Update budget | S&box: `(frames since drawn) * exp(6 * screen size)`, 8 updates per frame, new and moved lights bypass; HypeHype: a priority queue over frames | [sbox-public 8f20bf9](https://github.com/facepunch/sbox-public/commit/8f20bf944f72b0e527e818a54ea936449fc9dc32), [HypeHype 2025](https://advances.realtimerendering.com/s2025/content/s2025_stb_lighting_v1.1_notes.pdf) |
+| Light over the count cap | Dropped (HDRP, Godot) or every tile shrunk (URP, HDRP atlas); no engine found fading on a count cut. Godot fades shadows by distance (`distance_fade_shadow`) | as above |
+| Lamp's own model | Per-light caster masks exist (Godot `shadow_caster_mask`, HDRP custom shadow layers, UE Cast Shadow); a written rule "exclude only the fixture" not found | [Godot Light3D](https://docs.godotengine.org/en/stable/classes/class_light3d.html) |
 
 ## Where Scrib stands
-Match: shadowed-light budget with importance and hysteresis, selection all around the viewer, on screen or not.
-Partial (audit 2026-11-16, `docs/reviews/technique-gap-audit-2026-11-16.md`): lamp faces are skipped only while
-nothing in them changed (vendored fork of bevy #26149 and #26161); this is **not** static caster caching: a mover
-redraws the face whole, every face stays a render view with its CPU cost, and the static cache `sf_shadow_cache_bevy`
-is off (`POINT_SHADOW_CACHE`, `bevyrrowind/crates/mw_environment_bevy/src/render.rs:37`). The importance is range over
-distance, with no sun or ambient term (lamps shadow at noon). Gaps against UE5/RDR2: no static lamp cache, no
-per-face culling, no virtual map or atlas with per-light resolution (one cube size), no per-cascade size-based caster
-culling, no distance-field far shadows beyond terrain, no static cascade cache (far cascades are held up to 4 frames).
+Match: shadowed-light budget with importance and hysteresis, selection all around the viewer, on screen or not;
+lamp faces in one 2D atlas with per-light tile size by screen size (default since 2026-11-20). Local-shadows v2
+(behind `shadow.lamp.v2`, 2026-11-30) adds the standard cached static layer + dynamic over a copy, author-marked
+statics and an aged priority queue; its non-standard parts (upgrade pass, shrink reserve, queue floor, count-cut fade)
+are listed in `docs/reviews/local-shadows-audit-2026-11-30.html`. The importance is range over distance, with no sun
+or ambient term. Gaps against UE5/RDR2: no per-cascade size-based caster culling, no distance-field far shadows beyond
+terrain, no static cascade cache (far cascades are held up to 4 frames).
 Contact shadows: sun and moon, lamps on High and Ultra. Screen-space shadows for the lamps beyond the budget
 (Days Gone's Bend SSS; no extra views, fits our CPU-bound frame): [Crimson Desert](crimson-desert.md). See
 [engine/shadows](../engine/shadows.md), [engine/lights](../engine/lights.md) and [ledger/shadows](../../ledger/shadows.md).
@@ -52,3 +67,5 @@ Contact shadows: sun and moon, lamps on High and Ultra. Screen-space shadows for
   `superfargoth/docs/specs/industry-audit.md` rows 13-14.
 - Web research done 2026-11-12. Not found: RDR2 cached far-cascade detail, Decima shadow cascade and local-light detail, HDRP max shadowed lights.
 - Research 2026-11-29: [shadows-literature-2026-11-29](../../../superfargoth/docs/research/shadows-literature-2026-11-29.md) (HypeHype 2025 persistent atlas, static/dynamic maps, octahedral omni via cube-then-convert; Hitman atlas; Bo Li static cache 0.84 ms for 2,507 lights on PS4; RAGE: GTA V/RDR2 only, no Rockstar talk); [shadows-ecosystem-2026-11-29](../../../superfargoth/docs/research/shadows-ecosystem-2026-11-29.md) (Makepad local_shadows.rs policy, DynamicLighting-Bevy, Godot, Wicked redraws all, SPUD/Mudcrab 4 lights per frame, OpenMW sun only; Bevy #26161 closed). Gap: HPG/EGSR/JCGT blocked (403/404).
+- Sourced review 2026-11-30 (UE, HDRP/URP source, Godot 4.3 source, S&box, Bevy 0.20.1): table above;
+  `docs/reviews/local-shadows-audit-2026-11-30.html`. Not found: UE physics sleep and caching, HDRP per-quality max shadows.

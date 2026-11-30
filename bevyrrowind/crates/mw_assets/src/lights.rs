@@ -273,10 +273,11 @@ fn sync_night_sky(tunables: Res<Tunables>, ids: Res<NightIds>, sky: Option<ResMu
 
 /// Casters nearer a light than this (meters) don't shadow it: a lantern's
 /// cage or a torch's own head around the flame (`AttachLight`) would
-/// otherwise stripe the room with its own bars. The `shadow.lamp.bias.texel`
-/// off arm only (F8): on, the light's own model is left out of its shadow
+/// otherwise stripe the room with its own bars. Only while
+/// `shadow.lamp.fixture_out` is off (BG-79: it also erases a candle or a hand
+/// this close): on, the light's own model is left out of its shadow
 /// ([`sf_sky_bevy::LampFixture`]) and `shadow.lamp.near_m` holds.
-pub const SHADOW_NEAR_Z: f32 = 0.25;
+pub const SHADOW_NEAR_Z: f32 = 0.25; // tunables: const (fixture: the fixture_out off arm, BG-79)
 
 /// Spawns the light for a placement. With a `model` root, the light starts
 /// at the root and moves to the model's `AttachLight` node when it spawns.

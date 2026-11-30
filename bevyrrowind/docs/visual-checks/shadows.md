@@ -434,6 +434,17 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   (4) A: does the street light's lantern or the candle throw no stripes of its own model?
 - Status: **owner FAIL 2026-11-29 (all sg.* forced High, exe acda27be): "wildly different shadows between A and B"; close to the candle the shadows disappear in A and B.** Owner screenshots ShareX/Screenshots/2026-11/texel/ (4, 21:29): in A the table and the figure cast one shadow each; in B the same objects also cast a second, larger shadow to the lower right (stair-stepped edges) and the lattice wall has a shadow at its base, both missing in A: A appears to lose a whole lamp's shadows (suspect: the texel-scaled bias grows past the casters on a coarse tile, or the own-fixture exclusion drops casters). Diagnose before any default.
 
+### SH-47: Things right next to a lamp cast its shadow (BG-79, built 2026-11-30, off by default)
+- Built: `shadow.lamp.fixture_out`: the lamp's near plane drops from 25 cm to 5 cm and its own model is left out of its
+  shadow (so a lantern's cage doesn't stripe the room); unlike SH-43 the 8 cm depth bias stays. Rebuilt lamp shadows on.
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene level-shadow-lab-near` (synthetic `levels/shadow-lab.ron`, camera
+  `contact`, 22:00, clear). Tab: A "near plane 5 cm" / B "old near plane 25 cm".
+- Reachable: `sf_sky_bevy` test `with_the_fixture_out_a_caster_close_to_the_lamp_casts_and_the_cage_does_not` (a caster
+  0.15 m from the lamp listed only with A; the lamp's own cage out).
+- Questions: (1) A: do the cup and book next to the candle throw a candle shadow onto the table, and B not? (2) Apart
+  from that, does A look like B (no shadows lost, no new stripes or speckles)?
+- Status: awaiting owner.
+
 ### SH-46: Rebuilt lamp shadows in the Census Office (local-shadows v2 in context, built 2026-11-30, off by default)
 - Built: v2 (SH-44, SH-45 passed in the lab) in a real interior: 27 lamps, 93 world statics (`STAT`, static layer),
   124 items and 12 containers left to the caster scan (dynamic, drawn once while they stay put).

@@ -197,8 +197,19 @@ pub const SLOPE_BIAS_MAX_TEXELS: Def<f32> = def!(float "shadow.lamp.bias.slope_m
     .help("Largest slope term of the lamp shadow bias, in texels of the tile (grazing receivers)")
     .group(Group::Shadows);
 
-/// `shadow.lamp.near_m`: lamp shadow near plane (`shadow.lamp.bias.texel` on): casters nearer
-/// the light than this along a face's axis cast nothing.
+/// `shadow.lamp.fixture_out`: a lamp's own model (its cage, candle, torch head) is left out of
+/// its own shadow and the near plane comes down to `shadow.lamp.near_m`; the light keeps its depth
+/// bias in meters (BG-79: the spawn near plane, 0.25 m, erased every caster that close). Also on
+/// under `shadow.lamp.bias.texel`. Off: the spawn near plane, fixture casting.
+pub const FIXTURE_OUT: Def<bool> = def!(bool "shadow.lamp.fixture_out" = false)
+    .help("Lamp's own model out of its own shadow, near plane shadow.lamp.near_m (off: the spawn near plane, 0.25 m in Bevyrrowind)")
+    .source(Source::Industry(
+        "per-light caster exclusion: Godot Light3D shadow_caster_mask, HDRP custom shadow layers; near plane HDRP default 0.1 m, Bevy PointLight 0.1 m (bevy_light 0.20.1 point_light.rs:150-154)",
+    ))
+    .group(Group::Shadows);
+
+/// `shadow.lamp.near_m`: lamp shadow near plane (`shadow.lamp.fixture_out` or
+/// `shadow.lamp.bias.texel` on): casters nearer the light than this along a face's axis cast nothing.
 pub const NEAR_M: Def<f32> = def!(float "shadow.lamp.near_m" = 0.05)
     .range(0.01, 0.5)
     .unit(Unit::Meters)
@@ -231,6 +242,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &SLOPE_BIAS,
     &SLOPE_BIAS_MAX_TEXELS,
     &NEAR_M,
+    &FIXTURE_OUT,
 ];
 
 /// Shadow atlas policy configuration (one field per tunable except [`ENABLED`]).
@@ -274,8 +286,10 @@ pub struct ShadowAtlasConfig {
     pub slope_bias: f32,
     /// Slope term cap in tile texels (`texel_bias`).
     pub slope_bias_max_texels: f32,
-    /// Lamp shadow near plane in meters (`texel_bias`).
+    /// Lamp shadow near plane in meters ([`Self::fixture_out`]).
     pub near_m: f32,
+    /// The lamp's own model out of its shadow, [`Self::near_m`] (also on under `texel_bias`).
+    pub fixture_out: bool,
 }
 
 impl Default for ShadowAtlasConfig {
@@ -302,6 +316,7 @@ impl Default for ShadowAtlasConfig {
             slope_bias: SLOPE_BIAS.default_value(),
             slope_bias_max_texels: SLOPE_BIAS_MAX_TEXELS.default_value(),
             near_m: NEAR_M.default_value(),
+            fixture_out: FIXTURE_OUT.default_value(),
         }
     }
 }
@@ -330,7 +345,15 @@ impl ShadowAtlasConfig {
             slope_bias: t.read(t.id_of(&SLOPE_BIAS)?),
             slope_bias_max_texels: t.read(t.id_of(&SLOPE_BIAS_MAX_TEXELS)?),
             near_m: t.read(t.id_of(&NEAR_M)?),
+            fixture_out: t.read(t.id_of(&FIXTURE_OUT)?),
         })
+    }
+
+    /// The lamp's own fixture is out of its shadow and the near plane is [`Self::near_m`]
+    /// (`shadow.lamp.fixture_out`, or the texel-bias arm, which always did both).
+    #[must_use]
+    pub fn fixture_out(&self) -> bool {
+        self.fixture_out || self.texel_bias
     }
 
     /// Static atlas size snapped to the nearest valid power of two in `[1024, 8192]`.

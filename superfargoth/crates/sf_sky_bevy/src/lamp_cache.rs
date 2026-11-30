@@ -523,9 +523,9 @@ struct LampCacheState {
     static_full_at_gen: Option<(u64, bool)>,
     /// Per-grid floating-origin shifts: lamp anchors move by their grid's (F2, F3).
     origin: OriginShifts,
-    /// `(shadow.lamp.bias.texel, shadow.lamp.near_m bits)` the cached lamps were captured with:
+    /// `(shadow.lamp.bias.texel, fixture out, shadow.lamp.near_m bits)` the cached lamps were captured with:
     /// a change re-admits them (their depth encodes the near plane, their lists the fixture; F8).
-    bias_key: Option<(bool, u32)>,
+    bias_key: Option<(bool, bool, u32)>,
 }
 
 type CasterData<'a> = (
@@ -556,9 +556,9 @@ struct Casters<'w, 's> {
 }
 
 impl Casters<'_, '_> {
-    /// `light`'s [`LampFixture`] while the atlas runs with `shadow.lamp.bias.texel` on (F8).
+    /// `light`'s [`LampFixture`] while the atlas runs with its fixture out (F8, BG-79).
     fn fixture_of(&self, light: Entity) -> Option<Entity> {
-        let on = self.atlas.as_deref().is_some_and(|a| a.enabled && a.config.texel_bias);
+        let on = self.atlas.as_deref().is_some_and(|a| a.enabled && a.config.fixture_out());
         if on { self.fixtures.get(light).ok().map(|f| f.0) } else { None }
     }
 
@@ -830,14 +830,17 @@ fn apply_lamp_bias(
     atlas: Option<Res<LampShadowAtlas>>,
     mut lights: Query<(Entity, &mut PointLight, Option<&SpawnShadowBias>), With<BudgetedShadow>>,
 ) {
-    let texel = atlas.as_deref().filter(|a| a.enabled && a.config.texel_bias).map(|a| a.config.near_m);
+    let cfg = atlas.as_deref().filter(|a| a.enabled).map(|a| a.config);
+    let texel = cfg.is_some_and(|c| c.texel_bias);
+    let near = cfg.filter(sf_sky::shadow_atlas::ShadowAtlasConfig::fixture_out).map(|c| c.near_m);
     for (entity, mut light, spawn) in &mut lights {
         let spawn = spawn.copied().unwrap_or_else(|| {
             let s = SpawnShadowBias { depth_m: light.shadow_depth_bias, near_m: light.shadow_map_near_z };
             commands.entity(entity).try_insert(s);
             s
         });
-        let (depth_m, near_m) = texel.map_or((spawn.depth_m, spawn.near_m), |near| (0.0, near));
+        let depth_m = if texel { 0.0 } else { spawn.depth_m };
+        let near_m = near.unwrap_or(spawn.near_m);
         if light.shadow_depth_bias != depth_m || light.shadow_map_near_z != near_m {
             light.shadow_depth_bias = depth_m;
             light.shadow_map_near_z = near_m;
@@ -940,7 +943,7 @@ fn admit_lamps(
         }
         // The near plane or the fixture rule changed (F8): every cached lamp re-admits with fresh
         // captures, as after a move. Moving lamps redraw every frame with the light's near plane.
-        let bias_key = (acfg.texel_bias, acfg.near_m.to_bits());
+        let bias_key = (acfg.texel_bias, acfg.fixture_out(), acfg.near_m.to_bits());
         if state.bias_key.replace(bias_key).is_some_and(|k| k != bias_key) {
             for (entity, mut light, .., slot, _) in &mut lamps {
                 if let Some(lamp) = state.lamps.remove(&entity) {

@@ -275,3 +275,55 @@ fn a_face_drawn_while_a_caster_loads_is_redrawn_until_complete() {
     assert!(loaded[2..].iter().all(|(draw, _)| *draw == 0), "then nothing redraws: {loaded:?}");
     assert!(room.ready());
 }
+
+/// The caster grid (`caster_grid.rs`): a moving light rescans only its neighbourhood, so a caster
+/// spawned after the grid was built must still reach it (filed from the frame's changes), and one
+/// far away must not.
+#[test]
+fn a_caster_spawned_next_to_a_carried_light_is_listed_and_a_far_one_is_not() {
+    let mut room = room(true);
+    let lamp = room.lamp;
+    room.app.world_mut().entity_mut(lamp).insert(CarriedLight);
+    room.run(3);
+    let near = caster(&mut room.app, Vec3::new(4.0, 0.0, 0.0));
+    let far = caster(&mut room.app, Vec3::new(400.0, 0.0, 0.0));
+    room.translate(lamp, Vec3::new(0.01, 0.0, 0.0));
+    room.run(2);
+    assert!(room.list(0).contains(&near), "+X lists the new caster: {:?}", room.list(0));
+    assert!((0..6).all(|f| !room.list(f).contains(&far)), "the far caster is in no list");
+    // It walks off: out of every list once the light rescans.
+    room.translate(near, Vec3::new(400.0, 0.0, 0.0));
+    room.translate(lamp, Vec3::new(0.01, 0.0, 0.0));
+    room.run(2);
+    assert!((0..6).all(|f| !room.list(f).contains(&near)), "moved away, unlisted");
+}
+
+/// BG-79: `shadow.lamp.fixture_out` leaves the lamp's own model out of its shadow and brings the
+/// near plane down to `shadow.lamp.near_m`, keeping the light's meter bias. A caster 0.15 m from
+/// the lamp is listed either way; the near plane the face is drawn with (the GPU clips nearer
+/// depth) decides whether it shows: 0.25 m off, `near_m` on.
+#[test]
+#[allow(clippy::float_cmp)] // exact: values the code copies, never computes
+fn with_the_fixture_out_a_caster_close_to_the_lamp_casts_and_the_cage_does_not() {
+    let mut room = room(true);
+    let lamp = room.lamp;
+    room.app.world_mut().get_mut::<PointLight>(lamp).expect("a light").shadow_map_near_z = 0.25;
+    let fixture = room.app.world_mut().spawn(GlobalTransform::IDENTITY).id();
+    let cage = caster(&mut room.app, Vec3::new(1.0, 0.0, 0.0));
+    room.app.world_mut().entity_mut(cage).insert((ChildOf(fixture), LampShadowMobility::Static));
+    room.app.world_mut().entity_mut(lamp).insert(crate::LampFixture(fixture));
+    let candle = caster(&mut room.app, Vec3::new(0.15, 0.0, 0.0));
+    room.app.world_mut().entity_mut(candle).insert((Aabb::from_min_max(Vec3::splat(-0.04), Vec3::splat(0.04)), LampShadowMobility::Static));
+    room.run(6);
+    let spawn_bias = room.app.world().get::<PointLight>(lamp).expect("a light").shadow_depth_bias;
+    assert_eq!(room.app.world().get::<PointLight>(lamp).expect("a light").shadow_map_near_z, 0.25, "off: the spawn near plane");
+    assert!(room.list(0).contains(&cage) && room.list(0).contains(&candle), "off: the cage casts: {:?}", room.list(0));
+
+    set(&mut room.app, &sf_sky::shadow_atlas::FIXTURE_OUT, true);
+    room.run(6);
+    let light = *room.app.world().get::<PointLight>(lamp).expect("a light");
+    assert_eq!((light.shadow_depth_bias, light.shadow_map_near_z), (spawn_bias, sf_sky::shadow_atlas::NEAR_M.default_value()), "meter bias kept, low near plane");
+    assert!(room.list(0).contains(&candle), "on: the close caster is listed: {:?}", room.list(0));
+    assert!(!room.list(0).contains(&cage), "on: the lamp's own cage is out");
+    assert!(room.ready());
+}

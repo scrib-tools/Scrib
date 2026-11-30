@@ -53,14 +53,14 @@ already draws every face in one encoder with no per-face views. **Crates:** none
 
 A caster is **static** if it is world geometry: a GPU instance batch, `NoCpuCulling`, or marked
 `LampShadowMobility::Static`. Everything else is **dynamic**: characters, props, doors, anything with a transform that
-can change. There is no class by observed motion, so the host marks its world geometry (2026-11-30, BG-112):
+can change. No timer classifies by motion, so the host marks its world geometry (2026-11-30, BG-112):
 v1 found unmarked statics by waiting (`settle_time_s`, 1 s still, then baked); v2 doesn't wait, and an unmarked wall
 is dynamic forever (every face with a walker redraws it). Bevyrrowind marks at spawn every placement that never moves
 by itself `Static` (statics, containers, activators, lamp fixtures: the NIF spawner; interiors are not batched),
-NIF-animated nodes `Movable`, level geometry `Static` (UE actor mobility, HDRP static flags: content says what is
-fixed). Doors and actors stay dynamic. A physics item's pivot is `Static` while its body sleeps and `Movable` while it
-is awake or carried, from the physics' own Woke/Slept events (UE virtual shadow maps: a resting primitive keeps its
-cached pages); a mark changed after spawn re-classes the meshes under it. A parked dynamic caster draws once, but it
+NIF-animated nodes `Movable`, level geometry `Static` (UE4 Mobility Static/Stationary, HDRP per-Renderer "Static Shadow
+Caster": content says what is fixed). Doors and actors stay dynamic. A physics item's pivot is `Static` while its body sleeps and `Movable` while it
+is awake or carried, from the physics' own Woke/Slept events (UE5 VSM classifies at runtime: "a Movable mesh that isn't
+updating" goes to the static cache; our signal is the physics sleep, UE's is not documented); a mark changed after spawn re-classes the meshes under it. A parked dynamic caster draws once, but it
 holds a Live Atlas tile on every face it is in: SH-46 (2026-11-30) failed when the Census office's 124 placed items
 were dynamic (live atlas full, 18 faces with no tile, lamps dark). `NotLampShadowCaster` (grass) and hidden or other-layer meshes are never casters.
 
@@ -124,8 +124,9 @@ holder hysteresis, contrast and day gates) and fades them. The atlas follows its
   URP's rule (`AdditionalLightsShadowAtlasLayout.cs`: total texels vs atlas, all slices halved together until they
   fit, the tail of the priority order dropped only below the minimum resolution; HDRP's Dynamic Rescale also scales
   every request by one factor, `HDDynamicShadowAtlas.cs`): all wanted sides halve together; then the room left
-  upgrades lights one octave at a time, most important first. Hysteresis (Godot keeps a slot's size until the change
-  persists, `light_storage.cpp` `shadow_atlas_realloc_tolerance_msec`): a light holding a larger side ranks
+  upgrades lights one octave at a time, most important first (own: URP never upgrades and leaves the rest unused;
+  HDRP's `LayoutResize` fills the atlas with one continuous factor, which power-of-two tiles approach this way). Hysteresis (own; Godot keeps a slot's size for
+  `shadow_atlas_realloc_tolerance_msec` 500 ms, a timer): a light holding a larger side ranks
   `shadow.lamp.atlas.fit_hysteresis` times its importance, and all sides grow back only once the larger ones fit that
   many times over. The Live Atlas is fitted the same way over the faces holding a dynamic layer (a still light's live
   side never exceeds its static side, the copy source);
@@ -162,8 +163,8 @@ available, unpatched, for a game that runs with the atlas off.
 |---|---|---|---|---|
 | `shadow.lamp.v2` (until L4) | bool | | off, on after L3 | switch: v1 lamp cache vs this |
 | `shadow.lamp.draws_per_frame` | casters drawn | 16-4096 | 256 | Guess; Hitman ~8 maps/frame, calibrated by L0 counters |
-| `shadow.lamp.atlas.fit_fill` | ratio | 0.5-1 | 0.875 | Guess: room for resizes + buddy fragmentation (§3.5) |
-| `shadow.lamp.atlas.fit_hysteresis` | ratio | 1-4 | 1.5 | Godot slot realloc tolerance (§3.5) |
+| `shadow.lamp.atlas.fit_fill` | ratio | 0.5-1 | 0.875 | Guess: room for resizes + buddy fragmentation (URP fits at 100 %, repacking every frame) |
+| `shadow.lamp.atlas.fit_hysteresis` | ratio | 1-4 | 1.5 | Guess (Godot's tolerance is time, 500 ms, `light_storage.h:368`; a timer is out here) |
 | `shadow.lamp.queue_floor` | ratio | 0.001-1 | 0.02 | Guess: bounds a wait to ~50 frames (§3.4) |
 | `shadow.lamp.atlas.tier_hysteresis` (kept) | octaves | 0-1 | as built | Makepad `desired_tile` |
 | `shadow.lamp.atlas.static_size`, `.live_size`, `.max_tile_px` (kept) | px | | as built | preset data |

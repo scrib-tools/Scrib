@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local shadows v2: audit and sourced review (2026-11-30)</title>
+<style>
+:root { color-scheme: light dark; --bg:#fbfaf8; --fg:#1d1d1f; --mut:#5f6368; --line:#e2dfda; --keep:#1e7a46; --fix:#a15c00; --drop:#b3261e; --card:#ffffff; }
+@media (prefers-color-scheme: dark) { :root { --bg:#17181a; --fg:#e8e6e3; --mut:#a0a4a8; --line:#2f3134; --keep:#5cc98b; --fix:#e0a54a; --drop:#f08077; --card:#1f2023; } }
+body { background:var(--bg); color:var(--fg); font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif; margin:0; }
+main { max-width:1080px; margin:0 auto; padding:32px 24px 64px; }
+h1 { font-size:26px; margin:0 0 4px; } h2 { font-size:19px; margin:36px 0 10px; border-bottom:1px solid var(--line); padding-bottom:6px; }
+.sub { color:var(--mut); margin:0 0 20px; }
+.box { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 18px; margin:12px 0; }
+table { border-collapse:collapse; width:100%; font-size:14px; background:var(--card); }
+th, td { border:1px solid var(--line); padding:7px 9px; vertical-align:top; text-align:left; }
+th { font-weight:600; }
+code { font:13px ui-monospace,Consolas,monospace; }
+.keep { color:var(--keep); font-weight:600; } .fix { color:var(--fix); font-weight:600; } .drop { color:var(--drop); font-weight:600; }
+a { color:inherit; } li { margin:3px 0; }
+.num { font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body><main>
+<h1>Local shadows v2: audit and sourced review</h1>
+<p class="sub">2026-11-30. The review the last handoff asked for ("did every design decision follow the state of the art?"). It covers code as of <code>eea08875</code>. Every industry claim below comes from a page or source file read on 2026-11-30; anything not found is marked "not found". No code changed.</p>
+
+<div class="box">
+<b>Short answer.</b> Yes, the new policy is simpler: about 1,680 lines against v1's ~3,100, inside the spec's 2,000-line target. But v1 is still in the tree, and five extra rules have crept back in on top of "one rule". The overall shape is standard: cached static layer plus dynamic over a copy (UE, HDRP, Doom), and a priority queue aged by wait (S&amp;box, HypeHype). Six specific decisions are not standard, and three citations in the spec are wrong. Two findings matter most. Each moving lamp rescans every mesh in the world each frame, which likely causes v2's +0.4 ms main-thread cost. And BG-79 (shadows vanish near the lamp) has an untested cause in the default arm: a hardcoded 0.25 m near plane.
+</div>
+
+<h2>1. Coordination with the crates loop</h2>
+<ul>
+<li>No build was running at 11:47. The crates Ralph loop is in its first pass in <code>D:\Gamedev\scrib-wt\crates</code>, applying the 0.20.1 upstream diffs to the vendored crates (no compile yet).</li>
+<li><b>No file overlap.</b> The loop changes the vendored crates' <code>Cargo.toml</code>, <code>volumetric_fog/*</code>, <code>buffer_vec.rs</code>, the root manifests and new crates. Shadows changes <code>bevy_pbr/src/render/{light,point_shadow_atlas,point_shadow_cache}.rs</code>, <code>sf_sky(_bevy)</code>, the <code>mw_*</code> lamp marks and <code>mw_assets/src/lights.rs</code>, and no manifests.</li>
+<li><b>Unfinished code is not a risk.</b> v2 is committed, main CI is green through <code>eea08875</code> (the loop's branch point), and v2 stays off unless <code>shadow.lamp.v2</code> is switched on.</li>
+<li><b>The one real collision is the perf A/B.</b> It must run while the loop isn't compiling, with both arms on one Bevy version, never on opposite sides of the 0.20.1 merge. When the loop's update stage merges, the main tree rebuilds Bevy once.</li>
+<li>Agreed rule: a shadow test that goes red in the loop's checks gets one line in <code>.ralph/QUESTIONS.md</code> and is fixed here in main. This is written in <code>.sessions/local-shadows.md</code> and was sent to the <code>crates-ec</code> session.</li>
+</ul>
+
+<h2>2. Is it simpler?</h2>
+<table>
+<tr><th>Part</th><th class="num">Lines</th><th>State</th></tr>
+<tr><td>v2 core <code>sf_sky/src/local_shadows/</code> (mod + tunables)</td><td class="num">889</td><td>Clean, Bevy-free, 14 tests</td></tr>
+<tr><td>v2 host <code>sf_sky_bevy/src/local_shadows.rs</code></td><td class="num">789</td><td>Still imports six helpers from v1's <code>lamp_cache.rs</code></td></tr>
+<tr><td>v1 <code>sf_sky/lamp_cache.rs</code> + <code>sf_sky_bevy/lamp_cache.rs</code></td><td class="num">3,123</td><td>Deleted at L4 (after v2 is the default)</td></tr>
+<tr><td>Vendored <code>light.rs</code> markers / <code>point_shadow_cache.rs</code></td><td class="num">142 / 832</td><td>Mostly v1 patches, deleted at L4</td></tr>
+</table>
+<p>The spec's success test (one path, ≤ 2,000 policy lines, ≤ 6 policy tunables, no timer) is met by v2 alone. The tree as a whole won't be simpler until L4. Rules added on top of the "one rule" since L1, each with no engine source yet:</p>
+<ol>
+<li>One max-size tile kept in reserve for shrinking faces (<code>reserve</code>, <code>alloc_handover</code>).</li>
+<li>A queue floor of 2 % of the top light (<code>queue_floor</code>).</li>
+<li>A still light's full redraw waits while its static layer is on its way (<code>await_static</code>).</li>
+<li>A light that was put down keeps its old dynamic draw until its static layer is valid (<code>handing_over</code>).</li>
+<li>Two-pass allocation: faces with no tile first, then resizes.</li>
+</ol>
+
+<h2>3. Decisions against shipped engines</h2>
+<table>
+<tr><th>Decision (by)</th><th>What shipped engines do (source)</th><th>Verdict</th></tr>
+<tr><td>Placements marked Static at spawn (797d68ec)</td><td>UE4 local-light shadow caching works from the author-set Mobility (Static/Stationary) (<a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/movable-light-mobility-in-unreal-engine">UE movable lights</a>). HDRP: a per-Renderer "Static Shadow Caster" flag with "Always draw dynamic" (<a href="https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/Shadows-in-HDRP.html">HDRP shadows</a>). UE5 VSM caches Static-mobility meshes as static by default (<a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine">UE VSM</a>).</td><td class="keep">Keep. Standard.</td></tr>
+<tr><td>Item pivots Static while asleep, Movable while awake or carried (797d68ec)</td><td>UE5 VSM decides "at runtime and doesn't primarily depend on mobility": "a Movable mesh that isn't updating" goes into the static cache (UE VSM page). Its trigger is "not updating". No source says it uses physics sleep. UE4 and HDRP have no flip.</td><td class="fix">Keep, fix the text.</td> </tr>
+<tr><td></td><td colspan="2">The flip is VSM-style classification by observed motion, with physics sleep as the signal (no timer). Spec §3.1 says "There is no class by observed motion", which contradicts it. Reword §3.1 and cite VSM's runtime rule.</td></tr>
+<tr><td>Fit: every side halves together until the texels fit 87.5 %; spare room upgrades the top lights one octave at a time (bfb0afe6)</td><td>URP <code>AdditionalLightsShadowAtlasLayout.cs</code> doubles one power-of-two factor while requested texels exceed the atlas, repacks, drops lights below the minimum resolution, and <b>never upgrades</b>. It has no 87.5 % target (<a href="https://raw.githubusercontent.com/Unity-Technologies/Graphics/master/Packages/com.unity.render-pipelines.universal/Runtime/Passes/AdditionalLightsShadowAtlasLayout.cs">URP source</a>, lines ~178-345). HDRP <code>LayoutResize</code> scales every rect uniformly.</td><td class="fix">Halving: keep. Upgrade pass: drop.</td></tr>
+<tr><td></td><td colspan="2">Recommendation: take URP's rule as is. That removes the upgrade loop and the incumbent bonus. <code>fit_fill</code> stays only as headroom for buddy fragmentation, recorded as own/Guess, not URP.</td></tr>
+<tr><td>Incumbent hysteresis ×1.5 "Godot realloc tolerance" (bfb0afe6)</td><td>Godot's tolerance is <b>time</b>: <code>shadow_atlas_realloc_tolerance_msec = 500</code> (<code>light_storage.h:368</code>, 4.3-stable). It skips reallocation and slot stealing within 500 ms (<code>light_storage.cpp:2134, 2189, 2292</code>). Godot has no ×1.5.</td><td class="fix">Wrong citation.</td></tr>
+<tr><td></td><td colspan="2">With the upgrade pass gone, only the level's grow-back margin is left. Keep it as own/Guess: a timer would break the spec's no-timer rule. The tile-tier hysteresis (Makepad) already covers per-light flips.</td></tr>
+<tr><td>One max tile reserved for shrinking (bfb0afe6)</td><td>Not found in URP, HDRP or Godot. URP repacks every frame and has no persistent tiles. HDRP re-lays-out the whole atlas. Godot uses fixed quadrants with least-recently-used stealing.</td><td class="fix">Keep, label as our own.</td></tr>
+<tr><td></td><td colspan="2">It follows from our persistent atlas, which shows the old rect until the new draw lands. HypeHype's persistent atlas shows the need is real, but its notes don't say how it shrinks (not found).</td></tr>
+<tr><td>Queue priority = importance × (1 + frames waited), floored at 2 % (bfb0afe6)</td><td>S&amp;box (Facepunch): <code>Priority = (FrameStamp - RenderedFrame) * exp(6 * ScreenSize)</code>, <code>r.shadows.updates</code> default 8; new and moved lights bypass the budget; no floor (<a href="https://github.com/facepunch/sbox-public/commit/8f20bf944f72b0e527e818a54ea936449fc9dc32">sbox-public 8f20bf9</a>). HypeHype: "a priority queue system to spread the shadow map rendering across multiple frames", metric not given (<a href="https://advances.realtimerendering.com/s2025/content/s2025_stb_lighting_v1.1_notes.pdf">SIGGRAPH 2025 notes</a>).</td><td class="keep">Aging: standard.</td></tr>
+<tr><td></td><td colspan="2">The floor is our own. It exists only because a fading holder has importance 0. S&amp;box's <code>exp()</code> never reaches 0, so its form needs no floor: adopting it removes a tunable.</td></tr>
+<tr><td>Medium preset 16 → 48 shadowed lamps (7ed7f6c2)</td><td>Godot default positional atlas: 4+4+16+64 = 88 slots, and an omni light takes two slots (dual-paraboloid layout), so about 44 omni lights (<code>light_storage.cpp</code>, 4.3-stable). HDRP code default <code>k_DefaultMaxShadowRequests = 128</code> (<code>HDShadowManager.cs</code>). Per-quality defaults: not found.</td><td class="fix">Plausible. Measure it.</td></tr>
+<tr><td></td><td colspan="2">48 is in Godot's range, but it rests on the 2026-11-22 measurement. The perf A/B covers it.</td></tr>
+<tr><td>Fade a lamp's shadow at the budget's cut, <code>budget_edge_fade</code> (7ed7f6c2)</td><td>No engine found that fades on a count cut. HDRP stops adding requests past the cap (<code>ReserveShadowResolutions</code> returns -1). Godot gives no shadow when no slot is free. URP and HDRP's dynamic atlas shrink every tile instead. Godot fades shadows by distance only (<code>distance_fade_shadow</code> + <code>length</code>).</td><td class="fix">Keep, own mechanism.</td></tr>
+<tr><td></td><td colspan="2">The owner's no-pop request goes further than the engines read. With the URP fit, every lamp in the fade band already gets a smaller tile instead of none, so the cut should rarely trigger. The ledger should count how often it fires.</td></tr>
+<tr><td>Lamp near plane 0.25 m (<code>SHADOW_NEAR_Z</code>, <code>bevyrrowind/crates/mw_assets/src/lights.rs:279</code>)</td><td>Bevy 0.20 default <code>shadow_map_near_z</code> 0.1 (<code>bevy_light-0.20.1/src/point_light.rs:150-154</code>); each face uses <code>perspective_infinite_reverse(π/2, 1, near)</code> (<code>vendor/bevy_pbr/src/render/light.rs:2360</code>, <code>point_shadow_atlas.rs:1017</code>), so a caster nearer than <code>near</code> is clipped and writes nothing. HDRP exposes a per-light "Shadow Near Plane" (default not found). Godot, HDRP and UE all offer a per-light caster mask or layer to leave a fixture out.</td><td class="drop">Cause of BG-79 in the default arm.</td></tr>
+<tr><td></td><td colspan="2">Fix: leave the lamp's own model out of its shadow (the standard mechanism) and use a small near plane. The value is also a bare <code>const</code>, which breaks the no-hardcoded-tunables rule.</td></tr>
+</table>
+
+<h2>4. BG-79: shadows vanish near the lamp</h2>
+<ul>
+<li><b>Default arm</b> (<code>shadow.lamp.bias.texel</code> off): the near plane is 0.25 m, so anything within 0.25 m of the lamp along a face's axis casts nothing: a candle beside the lamp, a hand around a torch. The shader check shows the 0.08 m depth bias does not do this: it moves the receiver 0.08 m toward the light (<code>shadows.wesl:197-216</code>), which can only cost thin contact shadows, never a whole near caster.</li>
+<li><b>Texel arm</b> (on): the near plane is 0.05 m and the lamp's model (<code>LampFixture</code>) is left out. In that arm the candle's whole shadow disappears, and the bug line already showed that neither the near plane nor the texel terms explain it. The suspect left is the fixture exclusion (<code>local_shadows.rs:285</code>, <code>Scene::in_fixture</code>; fixture = the light's model root, <code>lights.rs:302</code>; for held torches, the light's parent, <code>held.rs:291</code>).</li>
+<li><b>The two arms cover different facts.</b> The 2026-11-30 conclusion "not the near plane" came from the texel arm only. The default arm's near plane was never tested.</li>
+<li><b>Structural issue:</b> one switch (<code>shadow.lamp.bias.texel</code>) couples three separate things: texel-scaled bias, the near plane, and the fixture exclusion. The standard pairing (fixture out of its own shadow + small near plane) should not depend on the bias model.</li>
+</ul>
+
+<h2>5. Code findings</h2>
+<table>
+<tr><th>Where</th><th>Finding</th><th>Fix</th></tr>
+<tr><td><code>sf_sky_bevy/src/local_shadows.rs:493, 585-611</code></td><td>Every light that moves, such as an NPC's torch, sets <code>rescan</code>, and a rescan walks <b>every mesh in the world</b> on the main thread each frame. This likely explains the measured +0.38 ms main / +0.42 ms median on the street (gauges: scans grew to 821).</td><td>A spatial index of caster bounds (grid or BVH, updated from the changed transforms the host already reads). It replaces the world walk for movers, as UE's scene octree and Unity's culling do for light views.</td></tr>
+<tr><td><code>local_shadows.rs:574</code></td><td>The mark-change check iterates every <code>LampShadowMobility</code> entity each frame and filters with <code>is_changed()</code> by hand.</td><td>A <code>Changed&lt;LampShadowMobility&gt;</code> query filter.</td></tr>
+<tr><td><code>local_shadows.rs:634-644</code></td><td>Each still light loops over every GPU batch each frame (lights × batches) just to catch visibility changes.</td><td>One <code>Changed&lt;InheritedVisibility&gt;</code> query over batches, shared by all lights.</td></tr>
+<tr><td><code>local_shadows.rs:61-64</code></td><td>v2 imports <code>cube_frusta_fov</code>, <code>shadowed_reach</code>, <code>tier_input</code>, <code>OriginShifts</code>, <code>Viewer</code>, <code>LampShadowMobility</code> from v1's <code>lamp_cache.rs</code>.</td><td>Move them out before L4 (already planned).</td></tr>
+<tr><td>Spec §2, §3.1, §3.5, §5</td><td>Three citations are wrong or overstated: Godot ×1.5 (Godot uses 500 ms), URP 87.5 % and upgrades (URP has neither), and "no class by observed motion" (the sleep flip is exactly that).</td><td>Doc fix; see §3.</td></tr>
+<tr><td><code>sf_sky/src/local_shadows/mod.rs:311, 345</code></td><td>The <code>unconfirmed</code> gauge is a running total (known, open small).</td><td>Per-frame value.</td></tr>
+</table>
+
+<h2>6. Proposed order (each a slice: test + clippy + commit)</h2>
+<ol>
+<li><b>Spec and wiki citations</b>: no code. The wiki industry page already carries the sourced findings (this session).</li>
+<li><b>Fit = URP's rule</b>: drop the upgrade pass and incumbent bonus; queue priority in S&amp;box's form, which removes <code>queue_floor</code>. Core tests updated. Fewer rules, one or two tunables fewer.</li>
+<li><b>Host scan cost</b>: spatial index for moving lights, changed-filter queries. Headless test: a moving torch scans only casters near it.</li>
+<li><b>BG-79</b>: split the fixture exclusion and the near plane from the texel bias, then a headless census test that the candle's table and figure stay casters with the fixture excluded. Default: fixture out of its own shadow, near plane a tunable at Bevy's 0.1 m or lower.</li>
+<li><b>Perf A/B</b> of <code>shadow.lamp.v2</code> (street camera, census), while the crates loop is between compiles, one Bevy. Log it with the two untracked 11-30 runs in <code>docs/ledger/perf.md</code>.</li>
+<li><b>SH-46 back to "re-run awaiting owner"</b>, then one owner sitting with yes/no questions.</li>
+</ol>
+
+<h2>Sources read 2026-11-30</h2>
+<ul>
+<li>Epic: <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine">Virtual Shadow Maps</a>; <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/movable-light-mobility-in-unreal-engine">Movable light mobility</a>.</li>
+<li>Unity: <a href="https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/shadow-update-mode.html">HDRP shadow update mode</a>; <a href="https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/Shadows-in-HDRP.html">HDRP shadows</a>; URP <code>AdditionalLightsShadowAtlasLayout.cs</code>, HDRP <code>HDShadowManager.cs</code> and <code>HDDynamicShadowAtlas.cs</code> (Unity-Technologies/Graphics master, 2026-11-30).</li>
+<li>Godot 4.3-stable: <code>servers/rendering/renderer_rd/storage_rd/light_storage.{h,cpp}</code>, <code>scene/main/viewport.cpp</code>; <a href="https://docs.godotengine.org/en/stable/tutorials/3d/lights_and_shadows.html">lights and shadows</a>; <a href="https://docs.godotengine.org/en/stable/classes/class_light3d.html">Light3D</a>.</li>
+<li>Facepunch <a href="https://github.com/facepunch/sbox-public/commit/8f20bf944f72b0e527e818a54ea936449fc9dc32">sbox-public 8f20bf9</a>; HypeHype <a href="https://advances.realtimerendering.com/s2025/content/s2025_stb_lighting_v1.1_notes.pdf">SIGGRAPH 2025 notes</a>.</li>
+<li>Bevy: <code>bevy_light-0.20.1/src/point_light.rs</code> (registry), vendored <code>bevy_pbr</code> <code>light.rs</code>, <code>point_shadow_atlas.rs</code>, <code>shadows.wesl</code>.</li>
+<li>Not found: UE physics/sleep and shadow caching; HDRP per-quality max shadows; URP and UE numeric bias defaults; a documented fixture-exclusion practice (the mechanisms exist, the rule wasn't found).</li>
+</ul>
+</main></body>
+</html>
