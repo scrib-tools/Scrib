@@ -189,6 +189,9 @@ impl AnimSet {
         if let Some(c) = self.cooked.get(reference) {
             return Ok(c.clone());
         }
+        if let Some(name) = crate::poses::pose_name(reference) {
+            return self.cooked_pose(reference, name);
+        }
         let (file, group, range) = self.resolve(reference)?;
         let animation = &self.animations[file].1;
         let mut source = animation.source_clip(group);
@@ -196,6 +199,22 @@ impl AnimSet {
         let part = reference.split_once('@').map_or("", |(_, p)| p);
         let rules = range.map_or_else(|| mw_anim::clip_rules(group), |r| r.rules(&group.name, part));
         let clip = Arc::new(cook_clip(&self.skeleton, &source, &rules, &self.settings).map_err(|e| format!("{reference}: {e}"))?);
+        self.cooked.insert(reference.to_owned(), clip.clone());
+        Ok(clip)
+    }
+
+    /// A shipped key-pose move (`pose:<name>`, [`crate::poses`]) on this skeleton, its bases cooked from its groups.
+    fn cooked_pose(&mut self, reference: &str, name: &str) -> Result<Arc<Clip>, String> {
+        let text = crate::poses::builtin_pose(name).ok_or_else(|| format!("no key-pose move {name:?}"))?;
+        let seq = crate::poses::parse_pose(text).map_err(|e| format!("{reference}: {e}"))?;
+        let mut bases = HashMap::new();
+        for b in crate::poses::base_clips(&seq) {
+            if let Ok(c) = self.cooked(b) {
+                bases.insert(b.to_owned(), c);
+            }
+        }
+        let skeleton = self.skeleton.clone();
+        let clip = Arc::new(crate::poses::cook_pose(&seq, reference, &skeleton, &|b| bases.get(b).cloned())?);
         self.cooked.insert(reference.to_owned(), clip.clone());
         Ok(clip)
     }
@@ -226,7 +245,8 @@ impl CompileSource for AnimSet {
     }
 
     fn available(&mut self, reference: &str) -> Result<bool, String> {
-        Ok(self.cooked.contains_key(reference) || self.resolve(reference).is_ok())
+        let pose = crate::poses::pose_name(reference).is_some_and(|n| crate::poses::builtin_pose(n).is_some());
+        Ok(pose || self.cooked.contains_key(reference) || self.resolve(reference).is_ok())
     }
 
     fn subgraph(&mut self, path: &str) -> Result<GraphAsset, String> {

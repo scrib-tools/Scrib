@@ -284,4 +284,40 @@ fn classic_keeps_the_morrowind_graph() {
 /// `Additive` nodes and params (weight 0 unless a host drives them). C4: the sword's montage slots are
 /// Morrowind's swings (`attack.sword_1h.<chop|slash|thrust>[.small|.medium]`, sources.ron). AN35: the `react.*`
 /// slots are Morrowind's `Hit1-5` with no library candidate, `guard.sword_1h.idle` has no `Shield@block` fallback.
-const CLASSIC_DIGEST: u64 = 0x0d45_258c_55fa_de59;
+/// AN37: the nine key-pose move slots (`pose:<name>` clips: backstep, parry, riposte, kick, held guards, parried,
+/// jumping attack).
+const CLASSIC_DIGEST: u64 = 0x6cde_f778_d926_ce9b;
+
+/// AN37: every shipped key-pose move parses, starts at 0 with time-sorted keys, and is the clip of exactly the
+/// humanoid slots that name it; every `pose:` reference the manifest makes has a shipped move and its VFS file.
+#[test]
+fn shipped_pose_moves_parse_and_are_used() {
+    use crate::poses::{POSES, builtin_pose, parse_pose, pose_name, pose_path};
+    use crate::sources::SourcesManifest;
+    use sf_anim_graph::asset::ClipFallback;
+    let layer = crate::builtin_source();
+    for (name, text) in POSES {
+        let seq = parse_pose(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(seq.name, name);
+        assert!(seq.keys[0].at.abs() <= 0.0, "{name}: the first key is at 0");
+        assert!(seq.keys.windows(2).all(|w| w[0].at < w[1].at), "{name}: keys out of order");
+        assert!(seq.duration() > 0.0, "{name}");
+        assert!(sf_vfs::VfsSource::read(&layer, &sf_vfs::VfsPath::new(&pose_path(name)).unwrap()).is_ok(), "{name}: not in the builtin layer");
+    }
+    let manifest = SourcesManifest::builtin();
+    let mut used = Vec::new();
+    for (slot, s) in &manifest.slots {
+        if let ClipFallback::Clip(r) = &s.fallback
+            && let Some(name) = pose_name(r)
+        {
+            assert!(builtin_pose(name).is_some(), "{slot}: no move {name:?}");
+            assert_eq!(s.graph, "humanoid", "{slot}");
+            assert!(s.candidates.is_empty(), "{slot}: a pose move is the slot's own clip");
+            used.push(name);
+        }
+    }
+    for (name, _) in POSES {
+        assert!(used.contains(&name), "{name}: no slot plays it");
+    }
+    assert_eq!(used.len(), POSES.len(), "one slot per move");
+}

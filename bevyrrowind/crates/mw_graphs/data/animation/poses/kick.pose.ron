@@ -1,0 +1,32 @@
+// Front kick: chamber the right knee, drive the foot out, recover (C9).
+// AN37 key-pose move (mw_graphs::poses). Times and angles: Guess, tuned at owner check ANIM-13. Joint offsets:
+// (joint, (x, y, z)) degrees in the joint's local frame, after the base pose. Root: metres in model space at frame 0
+// (+Y up, +Z forward).
+(
+  name: "kick",
+  rate: 60.0,
+  keys: [
+    (at: 0.0, pose: (from: Clip(clip: "Idle1h", at: 0.0))),
+    // Chamber: knee up, foot tucked.
+    (at: 0.2, ease: InOut, pose: (from: Clip(clip: "Idle1h", at: 0.0), joints: [
+      ("Bip01 R Thigh", (0.0, 70.0, 0.0)), ("Bip01 R Calf", (0.0, -90.0, 0.0)),
+      ("Bip01 Spine1", (0.0, -5.0, 0.0)),
+    ])),
+    // Extension: the leg drives straight out, the torso leans back against it.
+    (at: 0.32, ease: Out, pose: (from: Clip(clip: "Idle1h", at: 0.0), joints: [
+      ("Bip01 R Thigh", (0.0, 80.0, 0.0)), ("Bip01 R Calf", (0.0, -5.0, 0.0)),
+      ("Bip01 Spine1", (0.0, -12.0, 0.0)),
+    ])),
+    (at: 0.45, ease: In, pose: (from: Clip(clip: "Idle1h", at: 0.0), joints: [
+      ("Bip01 R Thigh", (0.0, 60.0, 0.0)), ("Bip01 R Calf", (0.0, -70.0, 0.0)),
+      ("Bip01 Spine1", (0.0, -5.0, 0.0)),
+    ])),
+    (at: 0.7, ease: InOut, pose: (from: Clip(clip: "Idle1h", at: 0.0))),
+  ],
+  root: [
+    (at: 0.0, pos: (0.0, 0.0, 0.0)),
+    (at: 0.32, pos: (0.0, 0.0, 0.15)),
+    (at: 0.7, pos: (0.0, 0.0, 0.1)),
+  ],
+  events: [(at: 0.32, name: "hit")],
+)

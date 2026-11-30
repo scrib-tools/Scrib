@@ -1,0 +1,29 @@
+// Jumping 1H chop: leap in with the sword raised, chop on landing (C3c).
+// AN37 key-pose move (mw_graphs::poses). Times, angles and distances: Guess, tuned at owner check ANIM-13. Joint
+// offsets: (joint, (x, y, z)) degrees in the joint's local frame, after the base pose. Root: metres in model space at
+// frame 0 (+Y up, +Z forward).
+(
+  name: "jump_attack_1h",
+  rate: 60.0,
+  keys: [
+    (at: 0.0, pose: (from: Clip(clip: "Idle1h", at: 0.0))),
+    // Airborne, sword up: the chop strike's first frame (Max Attack), knees tucked.
+    (at: 0.3, ease: Out, pose: (from: Clip(clip: "WeaponOneHand@chop.strike", at: 0.0), joints: [
+      ("Bip01 L Thigh", (0.0, 30.0, 0.0)), ("Bip01 L Calf", (0.0, -50.0, 0.0)),
+      ("Bip01 R Thigh", (0.0, 15.0, 0.0)), ("Bip01 R Calf", (0.0, -40.0, 0.0)),
+    ])),
+    // Landing chop: the strike's last frame, knees taking the landing.
+    (at: 0.55, ease: In, pose: (from: Clip(clip: "WeaponOneHand@chop.strike", at: 10.0), joints: [
+      ("Bip01 L Thigh", (0.0, 20.0, 0.0)), ("Bip01 L Calf", (0.0, -35.0, 0.0)),
+      ("Bip01 R Thigh", (0.0, 20.0, 0.0)), ("Bip01 R Calf", (0.0, -35.0, 0.0)),
+    ])),
+    (at: 1.0, ease: InOut, pose: (from: Clip(clip: "Idle1h", at: 0.0))),
+  ],
+  root: [
+    (at: 0.0, pos: (0.0, 0.0, 0.0)),
+    (at: 0.3, pos: (0.0, 0.45, 0.9)),
+    (at: 0.55, pos: (0.0, 0.0, 1.5)),
+    (at: 1.0, pos: (0.0, 0.0, 1.6)),
+  ],
+  events: [(at: 0.55, name: "hit")],
+)

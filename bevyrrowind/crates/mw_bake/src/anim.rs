@@ -545,8 +545,8 @@ struct LibraryRef {
     usable: Option<bool>,
 }
 
-/// Base of [`GraphRules::version`].
-const GRAPH_RULES_VERSION: u32 = 2;
+/// Base of [`GraphRules::version`] (3: `pose:` references, AN37).
+const GRAPH_RULES_VERSION: u32 = 3;
 
 /// The adapter's `AnimRules` and `GraphRules`, built from the group tables
 /// and cooked skeletons of [`bake_animation`]'s first phase. Deterministic
@@ -706,6 +706,9 @@ impl GraphRules for MwAnimRules {
     /// references (`source:clip`) cook on the library's skeleton and
     /// retarget onto the actor's.
     fn clip_product(&self, _graph: &str, skeleton: &str, reference: &str) -> Option<ProductKey> {
+        if let Some(name) = mw_graphs::poses::pose_name(reference) {
+            return self.skeletons.contains_key(skeleton).then(|| ProductKey::new(ANIM_POSE, pose_subject(skeleton, name)));
+        }
         if self.library.contains_key(reference) {
             return self.library_product(skeleton, reference);
         }
@@ -717,6 +720,9 @@ impl GraphRules for MwAnimRules {
     /// A library reference needs its library file: dropping the file into
     /// the folder recompiles the graphs that asked for it.
     fn clip_files(&self, _graph: &str, skeleton: &str, reference: &str) -> Vec<String> {
+        if let Some(name) = mw_graphs::poses::pose_name(reference) {
+            return vec![mw_graphs::poses::pose_path(name)];
+        }
         if let Some(r) = self.library.get(reference) {
             return vec![r.file.clone()];
         }
@@ -803,6 +809,69 @@ fn library_keys(rules: &MwAnimRules, sets: &ActorSets, sources: &AnimSources, re
     lines
 }
 
+/// `mw.anim.pose`: a key-pose move (`pose:<name>`, [`mw_graphs::poses`], AN37) cooked on an actor's skeleton.
+pub const ANIM_POSE: &str = "mw.anim.pose";
+
+/// The [`ANIM_POSE`] subject: move `name` on the skeleton from `skeleton`.
+pub fn pose_subject(skeleton: &str, name: &str) -> String {
+    format!("{skeleton}|{name}")
+}
+
+/// Every shipped key-pose move on every set whose graphs include the humanoid template (the slots that play them,
+/// `mw_graphs` sources), baked with the clips so the graph compile finds them cooked. A mod graph naming another
+/// move cooks it inline.
+fn pose_keys(rules: &MwAnimRules, sets: &ActorSets, keys: &mut Vec<ProductKey>) {
+    let humanoid = mw_graphs::Template::Humanoid.path();
+    for set in sets.sets.values().filter(|s| s.graphs.contains(humanoid) && rules.skeletons.contains_key(&s.skeleton)) {
+        keys.extend(mw_graphs::poses::POSES.iter().map(|(name, _)| ProductKey::new(ANIM_POSE, pose_subject(&set.skeleton, name))));
+    }
+}
+
+/// [`ANIM_POSE`]: reads the move's RON from the VFS (a mod replaces it), cooks its base clips' products on the same
+/// skeleton (`Idle1h`, `WeaponOneHand@thrust.strike`: [`MwAnimRules`] resolves them like any graph reference) and
+/// the sequence on top ([`mw_graphs::poses::cook_pose`]). A base that doesn't resolve fails the move (the graph then
+/// drops its slot).
+pub struct PoseClipStep(pub Arc<MwAnimRules>);
+
+impl PoseClipStep {
+    fn parse(subject: &str) -> Result<(&str, &str), BakeError> {
+        subject.rsplit_once('|').ok_or_else(|| BakeError::step(&ProductKey::new(ANIM_POSE, subject), "bad subject"))
+    }
+}
+
+impl Step for PoseClipStep {
+    fn id(&self) -> &'static str {
+        ANIM_POSE
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
+        let (skeleton, name) = Self::parse(subject)?;
+        cx.file(mw_graphs::poses::pose_path(name)).product(SKELETON_COOK, skeleton);
+        cx.param("settings", CookSettings::default().key_bytes());
+        Ok(())
+    }
+    fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
+        let key = ProductKey::new(ANIM_POSE, subject);
+        let (skeleton_path, name) = Self::parse(subject)?;
+        let text = cx.read_file(&mw_graphs::poses::pose_path(name))?;
+        let text = std::str::from_utf8(&text).map_err(|e| BakeError::step(&key, e))?;
+        let seq = mw_graphs::poses::parse_pose(text).map_err(|e| BakeError::step(&key, e))?;
+        let skeleton = Skeleton::from_bytes(&cx.product(SKELETON_COOK, skeleton_path)?).map_err(|e| BakeError::step(&key, e))?;
+        let mut bases: HashMap<&str, Arc<Clip>> = HashMap::new();
+        for base in mw_graphs::poses::base_clips(&seq) {
+            // A move never bases on another move (no cycles).
+            let Some(k) = self.0.clip_product("", skeleton_path, base).filter(|k| k.step != ANIM_POSE) else { continue };
+            let clip = Clip::from_bytes(&cx.product(&k.step, &k.subject)?).map_err(|e| BakeError::step(&key, format!("{base}: {e}")))?;
+            bases.insert(base, Arc::new(clip));
+        }
+        let reference = format!("{}{name}", mw_graphs::poses::POSE_PREFIX);
+        let clip = mw_graphs::poses::cook_pose(&seq, &reference, &skeleton, &|b| bases.get(b).cloned()).map_err(|e| BakeError::step(&key, e))?;
+        Ok(clip.to_bytes())
+    }
+}
+
 fn product_bytes(baker: &Baker, key: &ProductKey) -> Result<Vec<u8>, String> {
     let digest = baker.product(key).map_err(|e| e.to_string())?;
     baker.store().get(&digest).map_err(|e| e.to_string())
@@ -869,6 +938,7 @@ pub fn bake_animation(baker: &mut Baker, sets: &ActorSets, sources: &AnimSources
     let bake = AnimBake::new(anim_importers(), rules.clone(), CookSettings::default());
     bake.register(baker);
     AnimGraphCompileStep::register(rules.clone(), baker);
+    baker.register(PoseClipStep(rules.clone()));
     let mut keys = Vec::new();
     for set in sets.sets.values().filter(|s| rules.skeletons.contains_key(&s.skeleton)) {
         let groups = rules.set_groups(&set.skeleton);
@@ -876,6 +946,7 @@ pub fn bake_animation(baker: &mut Baker, sets: &ActorSets, sources: &AnimSources
         keys.extend(groups.into_iter().map(|(file, group)| ProductKey::new(ANIM_COOK, anim_subject(&set.skeleton, file, group))));
     }
     report.slots = library_keys(&rules, sets, sources, &refused, &mut keys);
+    pose_keys(&rules, sets, &mut keys);
     report.library_clips = keys.iter().filter(|k| k.step == ANIM_RETARGET).count();
     let graphs: Vec<ProductKey> =
         sets.graph_pairs().filter(|(_, s)| rules.skeletons.contains_key(*s)).map(|(g, s)| ProductKey::new(ANIMGRAPH_COMPILE, graph_subject(g, s))).collect();

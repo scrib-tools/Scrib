@@ -25,6 +25,7 @@ mod leg_snap;
 mod loop_cut;
 mod mantle_grip_real_install;
 mod particles_real_install;
+mod pose_moves_real_install;
 mod rewrap_real_install;
 mod roll_travel_real_install;
 mod scene_cells_real_install;

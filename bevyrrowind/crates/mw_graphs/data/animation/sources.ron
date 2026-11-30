@@ -449,5 +449,62 @@
       root: Progress,
       fallback: Clip("Hit5"),
     ),
+    // Key-pose moves (AN37, mw_graphs::poses; combat-clips.md "Missing moves"): no Morrowind clip and no library
+    // candidate (decision 6: no Quaternius/Kimodo/mocap combat clips), so each slot plays its `pose:` move, cooked
+    // from Morrowind's own key poses on the actor's skeleton.
+    // Backstep (ER backstep: a short hop back, no roll).
+    "dodge.backstep": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("pose:backstep"),
+    ),
+    // Parry flick out of the 1H guard (C2d plays it; the window is the guarding item's data, decision 3).
+    "parry.sword_1h": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("pose:parry_1h"),
+    ),
+    // Riposte: the 1H thrust with a lunge, into a parried or downed foe.
+    "riposte.sword_1h": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("pose:riposte_1h"),
+    ),
+    // Front kick (C9).
+    "kick.front": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("pose:kick"),
+    ),
+    // Held 1H weapon guard, a still pose (C2b2).
+    "guard.sword_1h.hold": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("pose:guard_1h"),
+    ),
+    // Held 2H weapon guard, a still pose (C2b2).
+    "guard.sword_2h.hold": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("pose:guard_2h"),
+    ),
+    // Held shield guard: Shield at its Block Hit key (C2b2).
+    "guard.shield.hold": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("pose:guard_shield"),
+    ),
+    // The attacker's recoil when parried (until now Hit5).
+    "react.parried": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("pose:parried"),
+    ),
+    // Jumping 1H chop (C3c).
+    "attack.sword_1h.jump": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("pose:jump_attack_1h"),
+    ),
   },
 )

@@ -735,7 +735,8 @@ Animation window do it in-editor, never as a runtime format: we cook at bake lik
 **As built (AN36, 2026-12-01).** `sf_anim::pose_seq` (`PoseSeq`, `PoseKey`, `KeyPose`, `PoseBase`, `RootKey`, `SeqEvent`,
 `Ease`, `PoseSeqError`); `PoseSeq::frames` → `FrameClip` (meta `Drive` with root keys, else `Ignore`). Tests
 `pose_seq_tests` (6): bit-exact key poses, eases at fixed fractions, `Step`, quadratic root start/stop, the cooked clip within
-1e-3 rad / 0.1 mm at a key, a `Clip` base and the five errors. No content uses it until AN37 (the bake reads `PoseSeq` RON).
+1e-3 rad / 0.1 mm at a key, a `Clip` base and the five errors. Content: AN37's nine combat moves, cooked per skeleton by the
+game's bake (`bevyrrowind/docs/specs/combat-clips.md` "Missing moves").
 
 ## Motion matching: later, not in M3 (WISHLIST §8 kept)
 

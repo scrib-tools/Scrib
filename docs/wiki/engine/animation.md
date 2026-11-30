@@ -59,6 +59,11 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `anim.retarget` (library clips onto the humanoid rig) and `animgraph.compile`. The manifest
   `bevyrrowind/crates/mw_graphs/data/animation/sources.ron` maps slots to `source:clip` chains; only the CC0
   Quaternius UAL1/UAL2 packs ship (LFS). The game reads the last bake: re-run it after changing slots.
+- **Key-pose moves** (AN37, 2026-12-01): a graph clip `pose:<name>` is a `sf_anim::PoseSeq` RON at
+  `animation/poses/<name>.pose.ron` (shipped in `mw_graphs::builtin_source`, `mw_graphs/src/poses.rs`), cooked on each
+  actor skeleton by the `mw.anim.pose` step from Morrowind base clips (`Idle1h`, `WeaponOneHand@thrust.strike`...).
+  Nine combat moves (backstep, parry, riposte, kick, held 1H/2H/shield guards, parried recoil, jumping attack) fill
+  humanoid slots (`dodge.backstep`, `guard.*.hold`, ...). Bip01 joints: +Z forward, limbs flex about local Y.
 - **Distance curve** (B1, 2026-11-26): `ClipRules::distance: Some((curve: Start|Stop|Pivot))` makes the cook append a
   `distance` curve (`sf_anim/src/distance.rs`): path length of the root's XZ travel, from frame 0 (Start), minus the distance
   left to rest (Stop), signed from the slowest interior frame (Pivot); steps under `anim.cook.distance.rest_speed_mps` (0.05)
