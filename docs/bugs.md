@@ -21,6 +21,7 @@ holds briefs for the hardest ones (tagged `H<n>` here).
   were before this file: [`archive/bugs-sources-2026-11-29.md`](archive/bugs-sources-2026-11-29.md).
 
 ## Shadows
+- BG-120 | open | Lamp shadows run in full daylight: 7 lamps cast shadows at noon on the `balmora_walk` bench (about 0.2 ms GPU plus render-thread time, lamp shadow code), where the sun should outweigh them (`shadow.lamp.day_gate` meant to drop them). Check the gate (contrast vs sun, per lamp) on the v2 path once it is the default. | another session's perf reading 2026-11-30 (balmora_walk, noon) | ROADMAP 1.4
 
 Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 
