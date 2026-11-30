@@ -1,0 +1,470 @@
+//! Morrowind attack text keys -> sheet windows (AN33; `docs/specs/combat-clips.md` "Morrowind attack clips" and
+//! "Creature attack clips").
+//!
+//! A humanoid melee section (`WeaponOneHand` `slash`) carries `Start`, `Min Attack`, `Max Attack`, `Min Hit`, `Hit`,
+//! then three follow-throughs `Large`, `Medium`, `Small` (`Follow Start` / `Follow Stop`) laid out one after another
+//! (`AN32a`). `OpenMW` jumps from `Hit` to the follow chosen by strength (`apps/openmw/mwmechanics/character.cpp`
+//! 1794-1808 @ `4e718b5`); here a move is two slots, the strike `<G>@<s>.strike` (`Start`..`Hit`) then one follow
+//! `<G>@<s>.small|.medium|.large` (`mw_graphs::source` reference forms). Light plays `.small`, Heavy `.medium`,
+//! Charged `.large` (C3b picks at release).
+//!
+//! The cook writes times only, in **move clip time** (seconds from the section's `Start`, the follow slot
+//! concatenated after the strike: rate 1; AN34 maps them through the per-phase rate). `mv`, `tier`, `poise` and the
+//! rest stay sheet rows. Bevy-free, and free of the animation crates: the caller passes the section's raw key lines
+//! (`(group seconds, "<what>")`, the part after `<Group>:`).
+
+use sf_action::ActionClass;
+use sf_combat::{At, HitDef, MoveDef, WindowDef};
+use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+
+/// `Hit(0)` stays open this long after the `Hit` key (played s).
+pub const HIT_TAIL: Def<f32> = def!(float "mw.combat.clips.hit_tail_s" = 0.033)
+    .range(0.0, 0.2)
+    .unit(Unit::Seconds)
+    .help("Morrowind attack clips: the hit window stays open this long past the clip's Hit key")
+    .source(Source::Reference("Elden Ring active frames 2-4 at 30 fps (AtomechLLC game-animation-library, combat-clips.md)"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `Hit(0)` is at least this long (a section without `Min Hit`: `Hit` - this .. `Hit` + [`HIT_TAIL`]).
+pub const HIT_MIN: Def<f32> = def!(float "mw.combat.clips.hit_min_s" = 0.067)
+    .range(0.0, 0.2)
+    .unit(Unit::Seconds)
+    .help("Morrowind attack clips: shortest hit window; a clip without a Min Hit key opens it this long before Hit")
+    .source(Source::Reference("Elden Ring active frames 2-4 at 30 fps (AtomechLLC game-animation-library, combat-clips.md)"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `Cancel(Light, Heavy)` opens this long after `Hit` (played s).
+pub const CANCEL_CHAIN: Def<f32> = def!(float "mw.combat.clips.cancel.chain_s" = 0.133)
+    .range(0.0, 1.0)
+    .unit(Unit::Seconds)
+    .help("Morrowind attack clips: the next attack chains in this long after the hit")
+    .source(Source::Reference("Elden Ring straight sword R1: hit frame 14, chain 18 at 30 fps (combat-clips.md)"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `Cancel(Dodge, Guard)` opens this long after `Hit` (played s).
+pub const CANCEL_DODGE: Def<f32> = def!(float "mw.combat.clips.cancel.dodge_s" = 0.367)
+    .range(0.0, 1.0)
+    .unit(Unit::Seconds)
+    .help("Morrowind attack clips: a dodge or guard cuts the recovery this long after the hit")
+    .source(Source::Reference("Elden Ring straight sword R1: hit frame 14, dodge 25 at 30 fps (combat-clips.md)"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `Cancel(Move)` opens this long after `Hit` (played s).
+pub const CANCEL_MOVE: Def<f32> = def!(float "mw.combat.clips.cancel.move_s" = 0.533)
+    .range(0.0, 1.0)
+    .unit(Unit::Seconds)
+    .help("Morrowind attack clips: walking cuts the recovery this long after the hit")
+    .source(Source::Reference("Elden Ring straight sword R1: hit frame 14, move 30 at 30 fps (combat-clips.md)"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// A creature attack group without a `Hit` key strikes at this share of its `Start`..`Stop` span.
+pub const CREATURE_HIT_FRAC: Def<f32> = def!(float "mw.combat.creature.hit_frac" = 0.5)
+    .range(0.2, 0.8)
+    .unit(Unit::Ratio)
+    .help("Creature attacks without a Hit key (draugr, ice troll) strike at this share of the clip")
+    .source(Source::Measured("docs/ledger/animation.md 2026-11-26 AN32b: keyed creature hits sit at 0.50 of the span (median)"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The tunables of this module, for registration.
+pub const TUNABLES: [&Def<f32>; 6] = [&HIT_TAIL, &HIT_MIN, &CANCEL_CHAIN, &CANCEL_DODGE, &CANCEL_MOVE, &CREATURE_HIT_FRAC];
+
+/// The cook's tunable values ([`Default`]: the declared defaults).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowParams {
+    pub hit_tail_s: f32,
+    pub hit_min_s: f32,
+    pub chain_s: f32,
+    pub dodge_s: f32,
+    pub move_s: f32,
+    pub creature_hit_frac: f32,
+}
+
+impl Default for WindowParams {
+    fn default() -> Self {
+        Self {
+            hit_tail_s: HIT_TAIL.default_value(),
+            hit_min_s: HIT_MIN.default_value(),
+            chain_s: CANCEL_CHAIN.default_value(),
+            dodge_s: CANCEL_DODGE.default_value(),
+            move_s: CANCEL_MOVE.default_value(),
+            creature_hit_frac: CREATURE_HIT_FRAC.default_value(),
+        }
+    }
+}
+
+/// A follow-through size: which recovery a swing plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum FollowSize {
+    /// Light attacks.
+    Small,
+    /// Heavy attacks released early.
+    Medium,
+    /// Charged attacks.
+    Large,
+}
+
+impl FollowSize {
+    pub const ALL: [Self; 3] = [Self::Small, Self::Medium, Self::Large];
+
+    /// The key word and reference suffix (`small`).
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Medium => "medium",
+            Self::Large => "large",
+        }
+    }
+}
+
+/// One humanoid attack section's keys, group seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AttackKeys {
+    pub start: f32,
+    pub min_attack: f32,
+    pub max_attack: f32,
+    /// Absent in some data: `Hit(0)` then opens [`WindowParams::hit_min_s`] before `Hit`.
+    pub min_hit: Option<f32>,
+    pub hit: f32,
+    /// `(Follow Start, Follow Stop)` by [`FollowSize`] order (small, medium, large); a section without sized
+    /// follows uses its unsized `Follow Start` / `Stop` for all three.
+    pub follows: [(f32, f32); 3],
+}
+
+/// Folds a key's event part: lowercase, trailing `.` dropped (`Stop.`), outer spaces trimmed.
+fn fold(what: &str) -> String {
+    what.trim().trim_end_matches('.').trim().to_ascii_lowercase()
+}
+
+impl AttackKeys {
+    /// The keys of `section` (`slash`) among a group's raw key lines `(group s, what)`; `what` is the part after
+    /// `<Group>:` (`"Slash Min Attack"`), any case. `Start` is the section's first `<s> Start`; the other keys are
+    /// the first of their kind at or after it.
+    ///
+    /// # Errors
+    /// The section has no `Start`, `Min Attack`, `Max Attack` or `Hit`, a follow-through is missing (sized and
+    /// unsized), or the keys are out of order.
+    pub fn parse<'a>(section: &str, keys: impl IntoIterator<Item = (f32, &'a str)>) -> Result<Self, String> {
+        let s = section.to_ascii_lowercase();
+        let mut lines: Vec<(f32, String)> = keys.into_iter().map(|(t, w)| (t, fold(w))).collect();
+        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let start = lines.iter().find(|(_, w)| *w == format!("{s} start")).map(|(t, _)| *t).ok_or_else(|| format!("{s}: no Start key"))?;
+        let at = |verb: &str| {
+            let want = format!("{s} {verb}");
+            lines.iter().find(|(t, w)| *t >= start && *w == want).map(|(t, _)| *t)
+        };
+        let need = |verb: &str| at(verb).ok_or_else(|| format!("{s}: no {verb:?} key"));
+        let min_attack = need("min attack")?;
+        let max_attack = need("max attack")?;
+        let hit = need("hit")?;
+        let min_hit = at("min hit");
+        let plain = at("follow start").zip(at("follow stop"));
+        let mut follows = [(0.0, 0.0); 3];
+        for (i, size) in FollowSize::ALL.iter().enumerate() {
+            let w = size.word();
+            follows[i] = at(&format!("{w} follow start"))
+                .zip(at(&format!("{w} follow stop")))
+                .or(plain)
+                .ok_or_else(|| format!("{s}: no {w} follow-through"))?;
+        }
+        let keys = Self { start, min_attack, max_attack, min_hit, hit, follows };
+        keys.check(&s)?;
+        Ok(keys)
+    }
+
+    fn check(&self, s: &str) -> Result<(), String> {
+        let ordered = self.start <= self.min_attack
+            && self.min_attack <= self.max_attack
+            && self.max_attack <= self.hit
+            && self.min_hit.is_none_or(|m| m <= self.hit)
+            && self.follows.iter().all(|(a, b)| a < b && *a >= self.hit);
+        if ordered { Ok(()) } else { Err(format!("{s}: keys out of order: {self:?}")) }
+    }
+
+    /// The follow-through of `size`, group seconds.
+    pub const fn follow(&self, size: FollowSize) -> (f32, f32) {
+        self.follows[size as usize]
+    }
+}
+
+/// One cooked attack move: its two slots' ranges and its windows in move clip time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CookedAttack {
+    /// The strike slot `<G>@<s>.strike`, group seconds (`Start`..`Hit`).
+    pub strike: (f32, f32),
+    /// The follow slot `<G>@<s>.<size>`, group seconds.
+    pub follow: (f32, f32),
+    /// Strike + follow, move clip s.
+    pub length: f32,
+    /// `Hit(0)`, move clip s.
+    pub hit: (f32, f32),
+    pub windows: Vec<WindowDef>,
+}
+
+/// Cooks one attack: strike `Start`..`Hit`, then the `size` follow-through. `turn` is the sheet's turn rate
+/// (deg/s, its `defaults.turn`).
+///
+/// | Window | From | To |
+/// |---|---|---|
+/// | `Hit(0)` | `Min Hit` | `Hit` + tail, at least `hit_min_s` long |
+/// | `Accept(Light, Heavy, Dodge, Guard)` | `Min Attack` | End |
+/// | `Cancel(Light, Heavy)` / `(Dodge, Guard)` / `(Move)` | `Hit` + chain / dodge / move (capped at End) | End |
+/// | `Turn`, then `NoTurn` | 0, then `Max Attack` | `Max Attack`, then the follow start |
+pub fn cook_attack(keys: &AttackKeys, size: FollowSize, turn: f32, p: &WindowParams) -> CookedAttack {
+    let strike = (keys.start, keys.hit);
+    let follow = keys.follow(size);
+    let hit_t = keys.hit - keys.start;
+    let length = hit_t + (follow.1 - follow.0);
+    let rel = |t: f32| t - keys.start;
+    let hit_end = (hit_t + p.hit_tail_s).min(length);
+    let hit_start = keys.min_hit.map_or(hit_t - p.hit_min_s, rel).min(hit_end - p.hit_min_s).max(0.0);
+    let after_hit = |s: f32| (hit_t + s).min(length);
+    let max_t = rel(keys.max_attack);
+    let windows = vec![
+        WindowDef::Accept(vec![ActionClass::Light, ActionClass::Heavy, ActionClass::Dodge, ActionClass::Guard], rel(keys.min_attack), At::End),
+        WindowDef::Cancel(vec![ActionClass::Dodge, ActionClass::Guard], after_hit(p.dodge_s), At::End),
+        WindowDef::Cancel(vec![ActionClass::Light, ActionClass::Heavy], after_hit(p.chain_s), At::End),
+        WindowDef::Cancel(vec![ActionClass::Move], after_hit(p.move_s), At::End),
+        WindowDef::Turn(turn, 0.0, At::Secs(max_t)),
+        WindowDef::NoTurn(max_t, At::Secs(hit_t)),
+    ];
+    CookedAttack { strike, follow, length, hit: (hit_start, hit_end), windows }
+}
+
+/// One creature attack group's keys (`Attack1`), group seconds: only `Start`, `Hit`, `Stop` exist (`AN32b`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CreatureKeys {
+    pub start: f32,
+    pub stop: f32,
+    /// `None`: no `Hit` key (draugr, ice troll); the cook puts it at [`WindowParams::creature_hit_frac`].
+    pub hit: Option<f32>,
+}
+
+impl CreatureKeys {
+    /// The keys among a creature attack group's raw key lines `(group s, what)`.
+    ///
+    /// # Errors
+    /// No `Start` or `Stop`, or `Hit` outside them.
+    pub fn parse<'a>(keys: impl IntoIterator<Item = (f32, &'a str)>) -> Result<Self, String> {
+        let lines: Vec<(f32, String)> = keys.into_iter().map(|(t, w)| (t, fold(w))).collect();
+        let at = |w: &str| lines.iter().filter(|(_, x)| x == w).map(|(t, _)| *t).reduce(f32::min);
+        let start = at("start").ok_or("no Start key")?;
+        let stop = lines.iter().filter(|(t, w)| w == "stop" && *t > start).map(|(t, _)| *t).reduce(f32::min).ok_or("no Stop key")?;
+        let hit = at("hit");
+        if hit.is_some_and(|h| !(start..=stop).contains(&h)) {
+            return Err(format!("Hit {hit:?} outside {start}..{stop}"));
+        }
+        Ok(Self { start, stop, hit })
+    }
+}
+
+/// One cooked creature attack: one slot `Start`..`Stop`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CookedCreatureAttack {
+    pub length: f32,
+    /// The hit, move clip s (the key, or synthesised).
+    pub hit_at: f32,
+    /// True when the group had no `Hit` key (the host logs it once per rig).
+    pub synthetic_hit: bool,
+    /// `Hit(0)`, move clip s.
+    pub hit: (f32, f32),
+    pub windows: Vec<WindowDef>,
+}
+
+/// Cooks a creature attack: `Hit(0)` = `Hit` - `hit_min_s` .. `Hit` + `hit_tail_s`; `Turn` to the window, `NoTurn`
+/// over it; `Cancel(Move)` from `Hit` + `move_s` (capped at `Stop`). No sections, no `Charge`, no follow.
+pub fn cook_creature_attack(keys: &CreatureKeys, turn: f32, p: &WindowParams) -> CookedCreatureAttack {
+    let length = keys.stop - keys.start;
+    let synthetic_hit = keys.hit.is_none();
+    let hit_at = keys.hit.map_or(length * p.creature_hit_frac, |h| h - keys.start);
+    let hit = ((hit_at - p.hit_min_s).max(0.0), (hit_at + p.hit_tail_s).min(length));
+    let windows = vec![
+        WindowDef::Cancel(vec![ActionClass::Move], (hit_at + p.move_s).min(length), At::End),
+        WindowDef::Turn(turn, 0.0, At::Secs(hit.0)),
+        WindowDef::NoTurn(hit.0, At::Secs(hit.1)),
+    ];
+    CookedCreatureAttack { length, hit_at, synthetic_hit, hit, windows }
+}
+
+/// Writes a cooked attack's times into a sheet move: its windows, and the window of its first hit row (the
+/// original honours one hit per attack). Slots, `mv`, `tier` and the other rows stay the sheet's.
+pub fn apply(cooked: &CookedAttack, mv: &mut MoveDef) {
+    mv.windows.clone_from(&cooked.windows);
+    if let Some(h) = mv.hits.first_mut() {
+        h.window = (cooked.hit.0, At::Secs(cooked.hit.1));
+    }
+    mv.hits.truncate(1);
+}
+
+/// A hit row's window as cooked (for tests and tools comparing a sheet with its clip).
+pub fn hit_window(h: &HitDef) -> (f32, Option<f32>) {
+    (h.window.0, match h.window.1 {
+        At::Secs(s) => Some(s),
+        At::End => None,
+    })
+}
+
+#[cfg(test)]
+#[allow(clippy::many_single_char_names, reason = "short test bindings: keys, cooked, params")]
+mod tests {
+    use super::*;
+
+    /// `WeaponOneHand` slash keys of the male set (`AN32a` digest), section start at 10 s of the group.
+    fn one_hand_slash() -> Vec<(f32, &'static str)> {
+        let s = 10.0;
+        vec![
+            (s, "Slash Start"),
+            (s + 0.333, "Slash Min Attack"),
+            (s + 0.467, "Slash Max Attack"),
+            (s + 0.600, "Slash Min Hit"),
+            (s + 0.800, "Slash Hit"),
+            (s + 0.867, "Slash Large Follow Start"),
+            (s + 1.133, "Slash Large Follow Stop"),
+            (s + 1.200, "Slash Medium Follow Start"),
+            (s + 1.533, "Slash Medium Follow Stop."),
+            (s + 1.600, "slash small follow start"),
+            (s + 1.933, "Slash Small Follow Stop"),
+            // Another section's keys are ignored.
+            (s + 2.0, "Chop Start"),
+            (s + 2.5, "Chop Hit"),
+        ]
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn a_light_slash_cooks_the_small_follow_and_its_windows_from_the_keys() {
+        let keys = AttackKeys::parse("slash", one_hand_slash()).unwrap();
+        let p = WindowParams::default();
+        let c = cook_attack(&keys, FollowSize::Small, 360.0, &p);
+        assert_eq!(c.strike, (10.0, 10.8));
+        assert!(close(c.follow.0, 11.6) && close(c.follow.1, 11.933), "{:?}", c.follow);
+        assert!(close(c.length, 0.8 + 0.333), "{}", c.length);
+        assert!(close(c.hit.0, 0.600) && close(c.hit.1, 0.833), "{:?}", c.hit);
+        let w = &c.windows;
+        assert!(matches!(&w[0], WindowDef::Accept(cls, t, At::End) if cls.len() == 4 && close(*t, 0.333)));
+        assert!(matches!(&w[1], WindowDef::Cancel(cls, t, At::End) if cls == &[ActionClass::Dodge, ActionClass::Guard] && close(*t, 0.8 + 0.333)), "dodge capped at End: {:?}", w[1]);
+        assert!(matches!(&w[2], WindowDef::Cancel(cls, t, At::End) if cls == &[ActionClass::Light, ActionClass::Heavy] && close(*t, 0.933)));
+        assert!(matches!(&w[3], WindowDef::Cancel(cls, t, At::End) if cls == &[ActionClass::Move] && close(*t, c.length)), "move capped at End");
+        assert!(matches!(&w[4], WindowDef::Turn(r, a, At::Secs(b)) if close(*r, 360.0) && close(*a, 0.0) && close(*b, 0.467)));
+        assert!(matches!(&w[5], WindowDef::NoTurn(a, At::Secs(b)) if close(*a, 0.467) && close(*b, 0.8)));
+    }
+
+    #[test]
+    fn a_charged_slash_plays_the_large_follow() {
+        let keys = AttackKeys::parse("slash", one_hand_slash()).unwrap();
+        let p = WindowParams::default();
+        let c = cook_attack(&keys, FollowSize::Large, 360.0, &p);
+        assert!(close(c.follow.0, 10.867) && close(c.follow.1, 11.133));
+        assert!(close(c.length, 0.8 + 0.266), "{}", c.length);
+        // The chain cancel fits inside the large follow; dodge and move are capped at its end.
+        assert!(matches!(&c.windows[2], WindowDef::Cancel(_, t, At::End) if close(*t, 0.933)));
+        assert!(matches!(&c.windows[1], WindowDef::Cancel(_, t, At::End) if close(*t, c.length)));
+        let m = cook_attack(&keys, FollowSize::Medium, 360.0, &p);
+        assert!(close(m.follow.0, 11.2) && close(m.length, 0.8 + 0.333), "{}", m.length);
+    }
+
+    #[test]
+    fn a_section_without_min_hit_or_sizes_gets_synthetic_keys() {
+        let keys = vec![
+            (0.0, "Thrust Start"),
+            (0.1, "Thrust Min Attack"),
+            (0.2, "Thrust Max Attack"),
+            (0.5, "Thrust Hit"),
+            (0.6, "Thrust Follow Start"),
+            (0.9, "Thrust Follow Stop"),
+        ];
+        let k = AttackKeys::parse("thrust", keys).unwrap();
+        assert_eq!(k.min_hit, None);
+        assert_eq!(k.follow(FollowSize::Small), (0.6, 0.9));
+        assert_eq!(k.follow(FollowSize::Large), (0.6, 0.9));
+        let p = WindowParams::default();
+        let c = cook_attack(&k, FollowSize::Small, 360.0, &p);
+        assert!(close(c.hit.0, 0.5 - p.hit_min_s) && close(c.hit.1, 0.5 + p.hit_tail_s), "{:?}", c.hit);
+    }
+
+    #[test]
+    fn a_min_hit_right_at_the_hit_still_opens_hit_min_s() {
+        let keys = vec![
+            (0.0, "Chop Start"),
+            (0.1, "Chop Min Attack"),
+            (0.2, "Chop Max Attack"),
+            (0.5, "Chop Min Hit"),
+            (0.5, "Chop Hit"),
+            (0.6, "Chop Small Follow Start"),
+            (0.9, "Chop Small Follow Stop"),
+            (0.6, "Chop Medium Follow Start"),
+            (0.9, "Chop Medium Follow Stop"),
+            (0.6, "Chop Large Follow Start"),
+            (0.9, "Chop Large Follow Stop"),
+        ];
+        let p = WindowParams::default();
+        let c = cook_attack(&AttackKeys::parse("chop", keys).unwrap(), FollowSize::Small, 360.0, &p);
+        assert!(close(c.hit.1 - c.hit.0, p.hit_min_s), "{:?}", c.hit);
+    }
+
+    #[test]
+    fn missing_or_disordered_keys_are_refused() {
+        assert!(AttackKeys::parse("slash", vec![(0.0, "Slash Start"), (0.5, "Slash Hit")]).is_err());
+        let backwards = vec![
+            (0.0, "Slash Start"),
+            (0.4, "Slash Min Attack"),
+            (0.2, "Slash Max Attack"),
+            (0.5, "Slash Hit"),
+            (0.6, "Slash Follow Start"),
+            (0.9, "Slash Follow Stop"),
+        ];
+        assert!(AttackKeys::parse("slash", backwards).is_err());
+    }
+
+    #[test]
+    fn creature_attacks_cook_one_slot_around_the_hit_key() {
+        let p = WindowParams::default();
+        let k = CreatureKeys::parse(vec![(2.0, "Start"), (2.4, "Hit"), (3.0, "Stop")]).unwrap();
+        let c = cook_creature_attack(&k, 360.0, &p);
+        assert!(!c.synthetic_hit);
+        assert!(close(c.length, 1.0) && close(c.hit_at, 0.4));
+        assert!(close(c.hit.0, 0.4 - p.hit_min_s) && close(c.hit.1, 0.4 + p.hit_tail_s));
+        assert!(matches!(&c.windows[0], WindowDef::Cancel(cls, t, At::End) if cls == &[ActionClass::Move] && close(*t, 0.933)));
+        assert!(matches!(&c.windows[1], WindowDef::Turn(_, a, At::Secs(b)) if close(*a, 0.0) && close(*b, c.hit.0)));
+        assert!(matches!(&c.windows[2], WindowDef::NoTurn(a, At::Secs(b)) if close(*a, c.hit.0) && close(*b, c.hit.1)));
+    }
+
+    #[test]
+    fn a_creature_attack_without_a_hit_key_strikes_at_hit_frac() {
+        let p = WindowParams::default();
+        let k = CreatureKeys::parse(vec![(0.0, "Start"), (1.2, "Stop.")]).unwrap();
+        let c = cook_creature_attack(&k, 360.0, &p);
+        assert!(c.synthetic_hit);
+        assert!(close(c.hit_at, 0.6), "{}", c.hit_at);
+        // Cancel(Move) capped at Stop.
+        assert!(matches!(&c.windows[0], WindowDef::Cancel(_, t, At::End) if close(*t, 1.133)));
+    }
+
+    #[test]
+    fn apply_writes_the_windows_and_the_one_hit_row() {
+        let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+        let def: sf_combat::SheetDef = ron.from_str(crate::SWORD_1H).unwrap();
+        let mut mv = def.moves["light1"].clone();
+        let c = cook_attack(&AttackKeys::parse("slash", one_hand_slash()).unwrap(), FollowSize::Small, def.defaults.turn, &WindowParams::default());
+        apply(&c, &mut mv);
+        assert_eq!(mv.windows, c.windows);
+        assert_eq!(mv.hits.len(), 1);
+        let (a, b) = hit_window(&mv.hits[0]);
+        assert!(close(a, 0.6) && b.is_some_and(|b| close(b, 0.833)));
+        assert!(close(mv.hits[0].mv, 1.0), "the sheet's motion value stays");
+    }
+}

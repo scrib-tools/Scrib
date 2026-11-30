@@ -5,7 +5,10 @@
 //! dummy's strike schedule).
 //!
 //! C1b: one sheet, [`SWORD_1H`]; the weapon-record mapping and Morrowind text-key windows come
-//! with C3 (combat-adapter.md "Weapon records to moveset sheets").
+//! with C3 (combat-adapter.md "Weapon records to moveset sheets"). [`windows`] cooks sheet windows from
+//! Morrowind attack text keys (AN33, combat-clips.md "Morrowind attack clips").
+
+pub mod windows;
 
 use sf_action::CharacterId;
 use sf_combat::{CompiledSheet, Defense, Fighter, HurtShape, Offense, Pool, SheetDef, SheetError, SparSchedule, Tier, Vitals};

@@ -8,6 +8,7 @@ mod anim_cook_survey;
 mod anim_real_install;
 mod anim_sources_real_install;
 mod attack_clips_survey;
+mod attack_windows_real_install;
 mod census_real_install;
 mod collision_real_install;
 mod creature_parts_real_install;

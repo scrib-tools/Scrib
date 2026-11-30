@@ -1,6 +1,6 @@
 # Combat clips: Morrowind's attack, reaction and block clips as sheet moves
 
-Status: spec (2026-11-26; nothing built). Split from [combat-adapter.md](combat-adapter.md) on 2026-11-26 (size); quoted
+Status: spec (2026-11-26); AN33 built 2026-12-01. Split from [combat-adapter.md](combat-adapter.md) on 2026-11-26 (size); quoted
 section names that are not in this file are sections of [combat-adapter.md](combat-adapter.md). Framework side:
 [combat.md](../../../superfargoth/docs/specs/combat.md) (sheets, windows), [action.md](../../../superfargoth/docs/specs/action.md)
 (motion owners). Rows: anim roadmap AN33, AN33b, AN34, AN35, AN37; combat roadmap C3b, C4, C6f. Inputs: AN32a (humanoids), AN32b
@@ -28,7 +28,7 @@ per move (`sf_action/src/step.rs:590-591`); no `Charge` kind (`windows.rs:32-48`
 **Keys to a move (AN33).** Phases: anticipation `Start`..`Min Attack` (0.07-0.33 s), charge `Min Attack`..`Max Attack`
 (0.13-0.33), strike `Max Attack`..`Hit` (0.20-0.40), recovery = ONE `<Size> Follow Start`..`Stop` (0.20-0.53). The follow
 windows sit one after another; OpenMW jumps from `Hit` to the chosen one (`character.cpp` 1794-1808 @ `4e718b5`), and the
-root at `Hit` equals the root at every follow start (U): root-safe. A move = two slots, `<G>@<s>.strike` (`Start`..`Hit`)
+root at `Hit` is within 1.8 cm of every follow start, except `HandToHand` thrust (13 cm; AN33 measured, ledger animation). A move = two slots, `<G>@<s>.strike` (`Start`..`Hit`)
 then `<G>@<s>.large|.medium|.small` (new reference forms cut from the keys in `mw_graphs::source`), on the existing
 attack + `_rec` chain (`mw_player_bevy/src/avatar.rs:330-372`): no splice, no runtime jump. Light → `.small`, Heavy released
 early → `.medium`, Charged → `.large` (C3b picks at release; OpenMW by strength < 0.33 / < 0.66, `character.cpp` 1797).
@@ -110,6 +110,13 @@ character.cpp` 380-479, 1230-1243, 1293-1322, 1763-1808 @ `4e718b5`). **Net-read
 at the joins < 1 cm, synthetic keys for a missing `Min Hit` or size. AN34: `TimeWarp` round trip within one `ClockTime`
 unit, one segment = today's path, the hit times above exact; accents no NaN, weight 0 = the clip. AN35: exact (tier, side)
 rows. Sets: aligned keys on the male keys, identity except beast HandToHand and first-person 2H chop.
+
+**As built (AN33, 2026-12-01).** `mw_combat::windows` (`AttackKeys::parse` / `cook_attack`, `CreatureKeys::parse` /
+`cook_creature_attack`, `apply` into a `MoveDef`) reads a section's raw key lines and writes the table above in move clip
+time (rate 1, `Charge` waits for C3b); six `mw.combat.*` tunables. `mw_graphs::attack_part` cuts `<G>@<s>.strike` and
+`.small|.medium|.large` (unsized `Follow` for all three when a section has no sizes). Test `mw_bake` `attack_windows_real_install`:
+12 male sections + the dremora equal `mw_anim`'s parse and the AN32a timings, slots span the keys, joins printed (0-1.8 cm,
+`HandToHand` thrust 13 cm); cliffracer keyed, draugr synthetic hit. No sheet uses it until C4.
 
 ## Creature attack clips (AN32b; AN33 cooks, C6f uses)
 

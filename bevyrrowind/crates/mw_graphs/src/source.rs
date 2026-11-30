@@ -63,6 +63,27 @@ pub fn creature_animations(model: &str, biped: bool, exists: impl Fn(&str) -> bo
 /// A reference resolved: file index, group, and the clip range in it.
 type Resolved<'a> = (usize, &'a Group, Option<(f32, f32)>);
 
+/// The range, group seconds, of an attack part cut from a section's keys (AN33, combat-clips.md "Morrowind attack
+/// clips"): `slash.strike` = `Slash Start`..`Slash Hit`; `slash.small` / `.medium` / `.large` = that follow-through
+/// (`Small Follow Start`..`Stop`), or the unsized `Follow Start`..`Stop` when the section has no sizes. A move plays
+/// the strike then one follow: `OpenMW` jumps from `Hit` to the follow chosen by strength (`character.cpp` 1794-1808
+/// @ `4e718b5`). `None` when the section or its keys are missing.
+pub fn attack_part(group: &Group, part: &str) -> Option<(f32, f32)> {
+    use mw_anim::events::{ATTACK_FOLLOW, ATTACK_HIT};
+    let (section, sub) = part.split_once('.')?;
+    let sec = group.section(section)?;
+    let inside = |t: f32| t >= sec.start - 1e-4 && t <= sec.stop + 1e-4;
+    let hit = group.events.iter().find(|e| e.name == ATTACK_HIT && e.payload == section && inside(e.time)).map(|e| e.time);
+    let follow = |payload: &str| {
+        group.events.iter().find(|e| e.name == ATTACK_FOLLOW && e.payload == payload && inside(e.time)).and_then(|e| Some((e.time, e.end?)))
+    };
+    match sub {
+        "strike" => hit.filter(|&h| h > sec.start).map(|h| (sec.start, h)),
+        "small" | "medium" | "large" => follow(&format!("{section} {sub}")).or_else(|| follow(section)),
+        _ => None,
+    }
+}
+
 /// One skeleton with its animation groups: resolves the graph templates'
 /// clip references (`Group`, `Group@section`, `Group@head`, `Group@tail`)
 /// and cooks them.
@@ -118,6 +139,7 @@ impl AnimSet {
         let range = match part {
             None => None,
             Some(p @ ("head" | "tail")) => Some(g.loop_part(p).ok_or_else(|| format!("{group} has no loop {p}"))?),
+            Some(p) if p.contains('.') => Some(attack_part(g, p).ok_or_else(|| format!("{group} has no {p:?} attack part"))?),
             Some(s) => {
                 let sec = g.section(s).ok_or_else(|| format!("{group} has no {s:?} section"))?;
                 Some((sec.start, sec.stop))
