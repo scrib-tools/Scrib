@@ -707,6 +707,36 @@ doesn't fall with the rate). The bound is stricter than the industry's (see
 "Industry comparison", clip compression), not wrong; these clips cook at
 the best rate and record their error.
 
+### Key-pose sequences (`PoseSeq`, AN36)
+
+A short move nobody recorded (backstep, parry, kick, guard poses: AN37) is authored as a handful of key poses with eases
+and a root arc, cooked once into an ordinary [`Clip`] that every slot, graph and sheet already plays. Technique: Rosen,
+"An Indie Approach to Procedural Animation" (Overgrowth, GDC 2014, [vault](https://gdcvault.com/play/1020049/)): few keyed
+poses, eased interpolation, procedural root (research `docs/research/gameplay-2026-11-25/anim.md` §1). **Reuse check.**
+Bevy 0.20's eases (`bevy_curve` 0.20.1 `src/easing.rs` `EaseFunction`) need `bevy_reflect`, which a Bevy-free core
+can't take (compile-time rule); `sf_anim` keeps its own five, the same formulas (`cubic_in/out/in_out`, `smoothstep`,
+`back_out`, lines 1113-1271). No crate carries skeletal key-pose authoring; UE's Control Rig / Sequencer keys and Unity's
+Animation window do it in-editor, never as a runtime format: we cook at bake like any source.
+
+- **Asset** (`PoseSeq`, RON): `name`, `rate` (samples/s, the cook's; format), `keys` (time-sorted, first at 0, last =
+  duration), `root` keys, `events`. A key: `at` (s), `ease` into it from the previous key (`Linear | In | Out | InOut |
+  Smooth | Overshoot | Step`; `Step` holds the previous pose to the key), `pose`: `from` (`Rest` or `Clip { clip, at }`,
+  a pose read off another clip: Morrowind's own first, AN37) plus `joints` offsets `(joint, [x, y, z] deg)` applied in
+  the joint's local frame (XYZ Euler, rotation after the base).
+- **Cook** (`PoseSeq::frames(skeleton, base)` → `FrameClip`, then `cook_frames`): each frame slerps the joint rotations
+  and lerps translations of the two keys around it at the eased factor; the root follows its keys through a cubic Hermite
+  with Catmull-Rom tangents over the key times, zero velocity at both ends (it starts and stops at rest), yaw the same;
+  the root-motion joint stays at rest (its travel is the root track). Exact at keys: a frame on a key time is the key's
+  pose and root.
+- **Errors:** no key, keys out of order or the first not at 0, a joint or base clip that doesn't resolve, a non-finite
+  number. **Tests:** exact at keys (joint rotations, root), eases at fixed fractions, `Step`, root zero velocity at the
+  ends, the cooked clip within the cook's error at the keys.
+
+**As built (AN36, 2026-12-01).** `sf_anim::pose_seq` (`PoseSeq`, `PoseKey`, `KeyPose`, `PoseBase`, `RootKey`, `SeqEvent`,
+`Ease`, `PoseSeqError`); `PoseSeq::frames` → `FrameClip` (meta `Drive` with root keys, else `Ignore`). Tests
+`pose_seq_tests` (6): bit-exact key poses, eases at fixed fractions, `Step`, quadratic root start/stop, the cooked clip within
+1e-3 rad / 0.1 mm at a key, a `Clip` base and the five errors. No content uses it until AN37 (the bake reads `PoseSeq` RON).
+
 ## Motion matching: later, not in M3 (WISHLIST §8 kept)
 
 Motion matching (Clavet, *Motion Matching and The Road to Next-Gen
