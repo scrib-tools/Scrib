@@ -12,7 +12,8 @@ use sf_anim::SocketTrack;
 use smallvec::SmallVec;
 
 use crate::fighter::{FightState, Fighter, SwingState};
-use crate::hitstop::HitStop;
+use crate::hitstop::{HitStop, ticks};
+use crate::poise::{PoiseResult, escalate};
 use crate::react::{Side, Tier};
 use crate::rules::{CombatRules, Contact, DefenderState, RegenState, Swing};
 use crate::shape::{HurtShape, SWEEP_STEPS, WeaponShape};
@@ -263,6 +264,19 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
         u.fighter.vitals.apply(d);
     }
     u.fight.update_winded(u.fighter.vitals.stamina);
+    // Poise (C3a): regenerates `regen_delay` after the last poise damage, whatever the move.
+    if let Some(p) = u.fighter.vitals.poise
+        && p.cur < p.max
+    {
+        let delay = u32::from(ticks(u.fighter.poise.regen_delay));
+        if u.fight.poise_hit.is_none_or(|t| ctx.tick.0.wrapping_sub(t.0) >= delay) {
+            let d = rules.regen(u.fighter, RegenState::Poise);
+            u.fighter.vitals.apply(d);
+        }
+    }
+    if u.fight.poise_broken_until.is_some() && !u.fight.poise_broken(ctx.tick) {
+        u.fight.poise_broken_until = None;
+    }
 }
 
 /// Within this range of a living hostile fighter, sprinting and jumping cost stamina (m).
@@ -370,6 +384,8 @@ fn resolve<R: CombatRules + ?Sized>(
     let in_reaction = dspec.is_some_and(|s| s.category == sf_action::Category::Forced);
     let facing = Vec3::new(d.body.yaw.sin(), 0.0, d.body.yaw.cos());
     let guarded = dspec.and_then(|s| s.guard).is_some_and(|g| g.covers(d.output.clock.0, facing.dot(-toward)));
+    let armor = dspec.map_or(1.0, |s| s.armor_at(d.output.clock.1));
+    let poise_broken = d.fight.poise_broken(ctx.tick);
     let contact = Contact {
         attacker: aid,
         defender: did,
@@ -379,12 +395,14 @@ fn resolve<R: CombatRules + ?Sized>(
         kind: p.row.kind,
         mv: p.row.mv,
         damage: p.row.damage,
+        poise: p.row.poise.unwrap_or(p.row.mv * ctx.movesets.poise.per_mv),
+        armor,
         flags: p.row.flags,
         guard_damage: p.row.guard_damage,
         point: p.point,
         direction: toward,
         side,
-        defender_state: DefenderState { guarded, in_reaction, ..DefenderState::default() },
+        defender_state: DefenderState { guarded, in_reaction, poise_broken, ..DefenderState::default() },
     };
     let outcome = rules.resolve_contact(&contact, a.fighter, d.fighter);
     if let Some(sw) = units[p.attacker].fight.swing.as_mut() {
@@ -396,14 +414,29 @@ fn resolve<R: CombatRules + ?Sized>(
         return;
     }
     let victim = &mut units[p.defender];
+    let poise_before = victim.fighter.vitals.poise;
     victim.fighter.vitals.apply(outcome.defender);
     let guard = match (outcome.guarded, outcome.guard_break) {
         (false, _) => GuardResult::Unguarded,
         (true, false) => GuardResult::Held,
         (true, true) => GuardResult::Broken,
     };
+    // Poise (C3a): an unguarded hit flinches while the pool holds and escalates when it breaks
+    // (the pool refills, the fighter stays poise-broken); no pool: the row's tier.
+    let poise_damage = (-outcome.defender.poise).max(0.0);
+    if poise_damage > 0.0 {
+        victim.fight.poise_hit = Some(ctx.tick);
+    }
+    let poise = escalate(poise_before, poise_damage, p.row.tier, victim.fighter.min_tier, &victim.fighter.poise, &ctx.movesets.poise);
+    if guard == GuardResult::Unguarded
+        && matches!(poise, PoiseResult::Broken(_))
+        && let Some(pool) = &mut victim.fighter.vitals.poise
+    {
+        pool.cur = pool.max;
+        victim.fight.poise_broken_until = Some(Tick(ctx.tick.0.wrapping_add(u32::from(ticks(ctx.movesets.poise.broken_s)))));
+    }
     let mut tier = match guard {
-        GuardResult::Unguarded => outcome.tier_hint.unwrap_or(p.row.tier).max(victim.fighter.min_tier),
+        GuardResult::Unguarded => outcome.tier_hint.map_or_else(|| poise.tier(), |h| h.max(victim.fighter.min_tier)),
         GuardResult::Held => outcome.tier_hint.unwrap_or(Tier::Additive),
         GuardResult::Broken => outcome.tier_hint.unwrap_or(Tier::Large),
     };

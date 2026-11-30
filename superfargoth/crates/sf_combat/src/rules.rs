@@ -70,6 +70,8 @@ pub struct DefenderState {
     pub down: bool,
     pub unaware: bool,
     pub in_reaction: bool,
+    /// Poise-broken (C3a): riposte-eligible.
+    pub poise_broken: bool,
 }
 
 /// A sweep met a defender, after the i-frame and guard tests.
@@ -85,6 +87,10 @@ pub struct Contact {
     /// The hit row's split of `mv` across damage types (C12; the sheet's default type when the
     /// row names none).
     pub damage: DamageSplit,
+    /// The hit row's poise damage (C3a; `mv x combat.poise.per_mv` when the row authors none).
+    pub poise: f32,
+    /// The defender's `armor` window scale at contact (C3a hyper-armour; 1 outside one).
+    pub armor: f32,
     pub flags: HitMask,
     /// The hit row's stamina damage when guarded, before the rules scale it.
     pub guard_damage: f32,
@@ -143,6 +149,8 @@ pub enum RegenState {
     Open,
     /// Guard raised (C2).
     Guarding,
+    /// Poise, past the fighter's `PoiseSpec::regen_delay` since its last poise damage (C3a).
+    Poise,
 }
 
 pub trait CombatRules: Send + Sync {
@@ -162,7 +170,8 @@ pub trait CombatRules: Send + Sync {
 
 /// The modern rules: no hit roll, damage `attack x mv x strength x (1 - absorb)` split by the
 /// row's ratios with one flat absorb for every type (C12; content rules own per-type resistances)
-/// and no status buildup, starts need
+/// and no status buildup, unguarded poise damage `poise x armor` (C3a; guarded hits cost stamina,
+/// not poise), starts need
 /// stamina > 0 (the last action may overdraw), costs = base, regen 45/s (x0.5 guarding). Guarded
 /// (C2b): damage also x `(1 - guard_absorb)`, stamina damage `guard_damage x guard_stamina /
 /// guard_stability`, and the guard breaks when that empties the pool (at 0 exactly too).
@@ -215,7 +224,8 @@ impl CombatRules for StandardRules {
         }
         let health = -packet_sum(&damage);
         if !guarded {
-            return Outcome { landed: true, defender: PoolDelta { health, ..PoolDelta::ZERO }, damage, ..Outcome::miss() };
+            let poise = -(c.poise * c.armor).max(0.0);
+            return Outcome { landed: true, defender: PoolDelta { health, stamina: 0.0, poise }, damage, ..Outcome::miss() };
         }
         let stamina = self.guard_stamina_damage(c.guard_damage, defender);
         let guard_break = defender.vitals.stamina.cur - stamina <= 0.0;
@@ -230,13 +240,18 @@ impl CombatRules for StandardRules {
         PoolDelta::stamina(-base)
     }
 
-    fn regen(&self, _who: &Fighter, state: RegenState) -> PoolDelta {
+    fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta {
         #[allow(clippy::cast_precision_loss)]
-        let per_tick = self.regen_per_s / TICK_HZ as f32;
-        PoolDelta::stamina(match state {
-            RegenState::Open => per_tick,
-            RegenState::Guarding => per_tick * self.guard_regen,
-        })
+        let hz = TICK_HZ as f32;
+        let per_tick = self.regen_per_s / hz;
+        match state {
+            RegenState::Open => PoolDelta::stamina(per_tick),
+            RegenState::Guarding => PoolDelta::stamina(per_tick * self.guard_regen),
+            RegenState::Poise => {
+                let max = who.vitals.poise.map_or(0.0, |p| p.max);
+                PoolDelta { poise: who.poise.regen_per_s.max(0.0) * max / hz, ..PoolDelta::ZERO }
+            }
+        }
     }
 }
 

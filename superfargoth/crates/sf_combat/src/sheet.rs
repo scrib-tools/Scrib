@@ -117,6 +117,9 @@ pub struct HitDef {
     /// (load warnings). Empty: all of it as the sheet's `defaults.damage`.
     #[serde(default)]
     pub damage: Vec<(String, f32)>,
+    /// Poise damage (C3a; `None`: `mv x combat.poise.per_mv`).
+    #[serde(default)]
+    pub poise: Option<f32>,
 }
 
 /// A guard move's guard (combat.md "C2b"): hits inside the arc count as guarded once it is raised.
@@ -161,6 +164,9 @@ pub struct MoveDef {
     pub cost: f32,
     #[serde(default)]
     pub iframes: Vec<(f32, At, MaskDef)>,
+    /// Hyper-armour (C3a): `(from, to, scale)`, poise damage taken inside x `scale` (0 = none).
+    #[serde(default)]
+    pub armor: Vec<(f32, At, f32)>,
     #[serde(default)]
     pub windows: Vec<WindowDef>,
     #[serde(default)]
@@ -280,6 +286,8 @@ pub struct HitRow {
     pub guard_damage: f32,
     /// The motion value's split across damage types (C12).
     pub damage: DamageSplit,
+    /// Authored poise damage (C3a; `None`: from `mv`, [`Movesets::poise`]).
+    pub poise: Option<f32>,
 }
 
 /// A guard move's guard, compiled.
@@ -322,6 +330,8 @@ pub struct MoveSpec {
     pub length: ClockTime,
     pub hits: Vec<HitRow>,
     pub iframes: Vec<(ClockTime, ClockTime, HitMask)>,
+    /// Hyper-armour windows `(start, end, poise scale)` (C3a).
+    pub armor: Vec<(ClockTime, ClockTime, f32)>,
     /// Regeneration opens here: the first `Cancel(Move)` (else the end).
     pub regen_from: ClockTime,
     /// A guard move's guard (regeneration then runs at the guarding rate throughout).
@@ -339,6 +349,11 @@ impl MoveSpec {
     /// The i-frame mask open at `t`.
     pub fn iframes_at(&self, t: ClockTime) -> HitMask {
         HitMask(self.iframes.iter().filter(|(a, b, _)| *a <= t && t < *b).fold(0, |m, (_, _, k)| m | k.0))
+    }
+
+    /// The poise damage scale at `t`: the lowest open `armor` window's, else 1 (C3a).
+    pub fn armor_at(&self, t: ClockTime) -> f32 {
+        self.armor.iter().filter(|(a, b, _)| *a <= t && t < *b).map(|w| w.2).fold(1.0, f32::min)
     }
 }
 
@@ -396,6 +411,8 @@ pub struct Movesets {
     pub sheets: HashMap<MovesetKey, CompiledSheet>,
     /// The hit feel table (C29; the built-in values until the content loads one).
     pub feel: crate::HitFeelTable,
+    /// Poise numbers (C3a; the built-in values until the content sets them).
+    pub poise: crate::PoiseTuning,
 }
 
 impl Movesets {
@@ -606,7 +623,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         let mut hits = Vec::new();
         for (i, h) in m.hits.iter().enumerate() {
             let (start, end) = (at(h.window.0), at_or_end(h.window.1, end, &at));
-            if start >= end || !h.mv.is_finite() || !h.stamina.is_finite() {
+            if start >= end || !h.mv.is_finite() || !h.stamina.is_finite() || h.poise.is_some_and(|p| !p.is_finite() || p < 0.0) {
                 errors.push(err(Some(name), format!("hit {i}: empty window or bad numbers")));
                 continue;
             }
@@ -646,6 +663,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                 flags: HitMask(h.flags),
                 guard_damage: h.guard_damage.unwrap_or(h.stamina),
                 damage,
+                poise: h.poise,
             });
         }
         if hits.len() > 32 {
@@ -654,6 +672,10 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         let iframes: Vec<_> = m.iframes.iter().map(|&(a, b, k)| (at(a), at_or_end(b, end, &at), k.mask())).collect();
         for &(start, end, k) in &iframes {
             windows.push(Window { kind: WindowKind::IFrames(k), start, end });
+        }
+        let armor: Vec<_> = m.armor.iter().map(|&(a, b, k)| (at(a), at_or_end(b, end, &at), k)).collect();
+        if armor.iter().any(|&(a, b, k)| a >= b || !k.is_finite() || k < 0.0) {
+            errors.push(err(Some(name), "armor: empty window or a negative scale".into()));
         }
         // One step-in per move, inside one slot (its cap spans the whole window: action `step_in`).
         let steps: Vec<&Window> = windows.iter().filter(|w| matches!(w.kind, WindowKind::Step { .. })).collect();
@@ -718,7 +740,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         });
         moves.moves.insert(
             RuleKey::of(&id),
-            MoveSpec { id, category: m.category, classes: ClassSet::of(&m.classes), warp, cost: m.cost, slots: spans, length, hits, iframes, regen_from, guard },
+            MoveSpec { id, category: m.category, classes: ClassSet::of(&m.classes), warp, cost: m.cost, slots: spans, length, hits, iframes, armor, regen_from, guard },
         );
     }
     let mut reactions = ReactionTable::default();
@@ -767,6 +789,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             length: len,
             hits: Vec::new(),
             iframes: Vec::new(),
+            armor: Vec::new(),
             regen_from: len,
             guard: None,
         };

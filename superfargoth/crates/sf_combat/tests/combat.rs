@@ -186,6 +186,7 @@ impl World {
             defense: Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 0.0 },
             hostile: true,
             min_tier: Tier::Small,
+            poise: sf_combat::PoiseSpec::default(),
         };
         self.actors.push(Actor {
             fighter,
@@ -1756,6 +1757,7 @@ fn packet_fighter(id: u64, defense: Defense, stamina: f32) -> Fighter {
         defense,
         hostile: true,
         min_tier: Tier::Small,
+        poise: sf_combat::PoiseSpec::default(),
     }
 }
 
@@ -1769,6 +1771,8 @@ fn packet_contact(damage: DamageSplit, guarded: bool) -> Contact {
         kind: TagId::of("slash"),
         mv: 1.5,
         damage,
+        poise: 0.0,
+        armor: 1.0,
         flags: HitMask(0),
         guard_damage: 20.0,
         point: Vec3::ZERO,
@@ -1854,4 +1858,126 @@ impl CombatRules for Recording {
     fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta {
         self.0.regen(who, state)
     }
+}
+
+// --- Poise (C3a) ---------------------------------------------------------------------------------
+
+/// Actor 0 swings light1 (mv 1, tier Small: poise 1 x `combat.poise.per_mv` 10) and runs until it
+/// is back in Loco; returns the landed hits' tiers.
+fn swing_light(w: &mut World) -> Vec<Tier> {
+    let from = w.log.len();
+    w.press(ActionClass::Light);
+    for _ in 0..200 {
+        w.idle();
+        if w.actors[0].state.mov == loco() {
+            break;
+        }
+    }
+    w.log[from..].iter().filter_map(|&(_, e)| if let CombatEvent::HitLanded { tier, .. } = e { Some(tier) } else { None }).collect()
+}
+
+/// A defender with a 15-poise pool: the first light (10 poise) only flinches (`Additive`, pool 5);
+/// the second empties it: `Small` one up = `Medium`, the pool refills to 15 and the defender is
+/// poise-broken for `combat.poise.broken_s` (1 s = 60 ticks).
+#[test]
+fn a_poise_pool_flinches_then_breaks_one_tier_up_and_refills() {
+    let mut w = World::duel(1.0);
+    w.actors[1].fighter.vitals.poise = Some(Pool::full(15.0));
+    assert_eq!(swing_light(&mut w), [Tier::Additive]);
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 5.0);
+    assert!(!w.actors[1].fight.poise_broken(w.tick));
+    let from = w.log.len();
+    assert_eq!(swing_light(&mut w), [Tier::Medium]);
+    let hit = w.log[from..].iter().find(|(_, e)| matches!(e, CombatEvent::HitLanded { .. })).unwrap().0;
+    assert_eq!(w.actors[1].fight.poise_broken_until, Some(Tick(hit.0 + 60)));
+    assert_eq!(w.actors[1].fight.poise_hit, Some(hit));
+    // Refilled at the break (no regen yet: the delay runs from the hit).
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 15.0);
+    // Without a pool every light staggers at its row tier, as before.
+    let mut w = World::duel(1.0);
+    assert_eq!(swing_light(&mut w), [Tier::Small]);
+    assert_eq!(swing_light(&mut w), [Tier::Small]);
+}
+
+/// A boss's `break_tier` replaces the step up; a breaking hit that overflows the pool by more than
+/// `combat.poise.knockdown_overflow` (0.5) x max knocks down.
+#[test]
+fn break_tier_and_overflow_escalate_through_the_pipeline() {
+    let mut w = World::duel(1.0);
+    w.actors[1].fighter.vitals.poise = Some(Pool { cur: 5.0, max: 15.0 });
+    w.actors[1].fighter.poise.break_tier = Some(Tier::Large);
+    w.actors[1].fight.poise_hit = Some(w.tick);
+    assert_eq!(swing_light(&mut w), [Tier::Large]);
+    // 10 poise on 2 left: 8 over > 7.5.
+    let mut w = World::duel(1.0);
+    w.actors[1].fighter.vitals.poise = Some(Pool { cur: 2.0, max: 15.0 });
+    w.actors[1].fight.poise_hit = Some(w.tick);
+    assert_eq!(swing_light(&mut w), [Tier::Knockdown]);
+}
+
+/// Poise regenerates only `regen_delay` (2 s = 120 ticks) after the last poise damage, at
+/// `regen_per_s` (0.25 x max 15 = 3.75/s = 0.0625 per tick), up to the maximum.
+#[test]
+fn poise_regenerates_after_its_delay() {
+    let mut w = World::duel(10.0);
+    w.actors[1].fighter.vitals.poise = Some(Pool { cur: 5.0, max: 15.0 });
+    w.actors[1].fight.poise_hit = Some(w.tick);
+    for _ in 0..119 {
+        w.idle();
+    }
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 5.0);
+    w.idle();
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 5.0625);
+    w.idle();
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 5.125);
+    for _ in 0..400 {
+        w.idle();
+    }
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 15.0);
+}
+
+/// `StandardRules`: unguarded poise damage = the contact's poise x the defender's armor scale;
+/// guarded hits cost stamina, not poise.
+#[test]
+fn standard_rules_poise_damage_scales_by_armor_and_skips_guarded_hits() {
+    let rules = StandardRules::default();
+    let a = packet_fighter(1, Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 1.0 }, 100.0);
+    let d = packet_fighter(2, Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 1.0 }, 100.0);
+    let mut c = packet_contact(DamageSplit::single(DamageType::of("physical")), false);
+    c.poise = 12.0;
+    assert_eq!(rules.resolve_contact(&c, &a, &d).defender.poise, -12.0);
+    c.armor = 0.25;
+    assert_eq!(rules.resolve_contact(&c, &a, &d).defender.poise, -3.0);
+    c.armor = 0.0;
+    assert_eq!(rules.resolve_contact(&c, &a, &d).defender.poise, 0.0);
+    c.armor = 1.0;
+    c.defender_state.guarded = true;
+    assert_eq!(rules.resolve_contact(&c, &a, &d).defender.poise, 0.0);
+}
+
+/// A row's `poise` overrides `mv x per_mv`; a move's `armor` windows compile to move time (the
+/// lowest open scale wins, 1 outside); bad ones are refused.
+#[test]
+fn poise_rows_and_armor_windows_compile() {
+    let s = sheet();
+    assert_eq!(s.moves.moves[&s.rule_key("light1")].hits[0].poise, None);
+    let row = r#"mv: 1.0, stamina: 12.0, kind: "slash", tier: Small, stop: 0.05)],
+            next: { Light: "light2" },"#;
+    let edit = |with: &str| SHEET.replacen(row, &row.replacen("stop: 0.05)", &format!("stop: 0.05{with})"), 1), 1);
+    let s = load(&edit(", poise: 25.0"), &clip_len).unwrap();
+    assert_eq!(s.moves.moves[&s.rule_key("light1")].hits[0].poise, Some(25.0));
+    assert!(load(&edit(", poise: -1.0"), &clip_len).is_err());
+
+    let hits = "hits: [(window: (0.18, 0.32), mv: 1.0";
+    let armored = |w: &str| SHEET.replacen(hits, &format!("armor: [{w}], {hits}"), 1);
+    let s = load(&armored("(0.10, 0.30, 0.5), (0.20, End, 0.25)"), &clip_len).expect("armor windows compile");
+    let l1 = &s.moves.moves[&s.rule_key("light1")];
+    let t = sf_action::ClockTime::from_ticks;
+    assert_eq!(l1.armor_at(t(3)), 1.0);
+    assert_eq!(l1.armor_at(t(7)), 0.5);
+    assert_eq!(l1.armor_at(t(15)), 0.25);
+    assert_eq!(l1.armor_at(t(29)), 0.25);
+    assert_eq!(l1.armor_at(l1.length), 1.0);
+    let e = load(&armored("(0.10, 0.30, -0.5)"), &clip_len).unwrap_err();
+    assert!(e.iter().any(|e| e.mov.as_deref() == Some("light1") && e.message.starts_with("armor:")), "{e:?}");
 }

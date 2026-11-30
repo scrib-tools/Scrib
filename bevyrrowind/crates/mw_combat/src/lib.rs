@@ -104,6 +104,7 @@ pub fn fighter(id: CharacterId, sheet: &CompiledSheet, health: f32, fatigue: f32
         defense: Defense { absorb: 0.0, guard_absorb: GUARD_ABSORB, guard_stability: GUARD_STABILITY },
         hostile,
         min_tier: Tier::Small,
+        poise: sf_combat::PoiseSpec::default(),
     }
 }
 
@@ -247,6 +248,8 @@ mod tests {
                 kind: row.kind,
                 mv: row.mv,
                 damage: row.damage,
+                poise: row.poise.unwrap_or(0.0),
+                armor: 1.0,
                 flags: row.flags,
                 guard_damage: row.guard_damage,
                 point: Default::default(),

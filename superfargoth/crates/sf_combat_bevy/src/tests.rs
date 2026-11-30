@@ -236,6 +236,7 @@ fn spawn(app: &mut App, id: CharacterId, at: Vec3, yaw: f32) -> Entity {
         defense: Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 0.0 },
         hostile: true,
         min_tier: Tier::Small,
+        poise: sf_combat::PoiseSpec::default(),
     };
     app.world_mut().spawn((character, body, Transform::default(), Combatant::new(fighter))).id()
 }

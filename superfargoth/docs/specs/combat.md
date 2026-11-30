@@ -223,6 +223,11 @@ replaces "every unguarded hit staggers".
   cast's `Armor` window cancels the cast (C8d, [combat-delivery.md](combat-delivery.md)).
 - Tunables: `combat.poise.per_mv` (poise/mv, 0-100), `.regen_delay_s` (s, 0.5-5), `.regen_per_s` (max/s, 0.05-1),
   `.broken_s` (s, 0.3-3), `.knockdown_overflow` (x max, 0-2); all Guess.
+- As built 2026-12-01 (C3a): `sf_combat/src/poise.rs` (`escalate`, `PoiseSpec` on `Fighter`, `PoiseTuning` in `Movesets`;
+  defaults 10/mv, 2 s, 0.25 max/s, 1 s, 0.5), `Tier::raise` (caps at `Knockdown`); armour is a move field
+  `armor: [(from, to, scale)]` beside `iframes` (lowest open scale wins), not a `WindowDef`; `Contact.{poise, armor}`,
+  `DefenderState.poise_broken`, `FightState.{poise_hit, poise_broken_until}`, `RegenState::Poise`. A rules `tier_hint`
+  still wins over the poise tier. Content pools (Morrowind armour → poise) are not set yet: every fighter has `poise: None`.
 
 ## Parry
 

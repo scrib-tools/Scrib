@@ -60,6 +60,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   **Damage packet** (C12, `sf_combat/src/packet.rs`): a hit row's `damage` ratios split its motion value across up to
   3 content `DamageType`s (else the sheet's `defaults.damage`); the rules answer `Outcome.damage` per type and
   `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup).
+  **Poise** (C3a, `sf_combat/src/poise.rs`): with a pool (`Vitals.poise`), an unguarded hit flinches (`Additive`)
+  until the pool empties, then breaks one tier up (or the fighter's `break_tier`; `Knockdown` on a big overflow), refills
+  it and sets `poise_broken`; move `armor` windows scale poise damage; regen after a delay. No pool: the row's tier.
 
 - **The approach before a sit** (IN2c4): an offered seat whose enter warp would refuse (correction over half the
   clip's travel) starts `interact.sit.approach` (`sf_action/src/approach.rs`, `Owner::Approach`): the action layer
