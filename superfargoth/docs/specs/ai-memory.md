@@ -128,6 +128,16 @@ pub struct FactKind {                  // record `sf.ai.fact_kind`, mod-patchabl
 - **Classic** (adapter MA13): no swaps, no settlement score (`GossipRules::None`); Morrowind's global fame and faction
   reputation, moved by scripts only, as vanilla.
 
+## Dialogue recall (DQ-48)
+
+Dialogue reads this store through `sf_rpg::recall::RecallSource` (`known_about(holder, player)`, `deeds_of(player)`,
+returning `KnownView`: fact, kind, hops, confidence, age in days, value, teller, place) and speaks it as rules: spec
+[dialogue-recall.md](dialogue-recall.md). The impl is a new `sf_ai` file over `Memory` (DQ-49a, after AI13), decay and
+retraction applied on read. `event.fact` carries `FactId` as an integer. Two commands for dialogue effects (DQ-51, after
+AI43): `learn` (the player's `Tell`: hops 1, confidence `dialogue.tell.confidence`) and `forget_one` (`Silence`: one holder
+drops one fact; no retraction). **Asked of AI13:** `Known.heard_from` must be able to name a player (the told-by chain for
+a boast), e.g. `Option<Agent>`.
+
 ## Consequences (`ConsequenceRules`, AI25)
 
 world-reactions.md decision 7 on this store: one aggregated `Fact` per (culprit, kind, owner), `value` counting

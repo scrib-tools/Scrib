@@ -277,6 +277,16 @@ budget; a player hears each line by distance to its speaker and line of sight (n
 writes `memory.player.heard.<rule>` once per player and may `Learn` a topic. Gossip cues carry the AI swap's `event.fact`.
 Slices DQ-45a-c.
 
+## Recall (DQ-48)
+
+Spec: `dialogue-recall.md` (split out for size). In short: what a speaker knows of the player comes through the
+`RecallSource` seam (sf_ai memory implements it, DQ-49a) as `KnownView`s; `speaker.knows.<kind>.{conf,hops,age_days,value,
+teller,place}` reads the fact named by `event.fact`, else the best of that kind; recall is rules on `talk.recall.<kind>`
+(greeting: quest > recall > generic) and `bark.recall.<kind>` (first sight), tried per candidate fact, one per meeting
+(`dialogue.recall.gap_s`); `once` may be per fact (`<rule>@<fact>` marks, `sf/dialogue` unchanged); recall rules declare a
+`voice` (`saw` implies `hops == 0`, `heard` `>= 1`); `{place}`, `{when}`, `{teller}`, `{value}` expand from the fact; `Tell`
+and `Silence` are effects applied by sf_ai. Slices DQ-49a, DQ-49b, DQ-50, DQ-51 (DQ-52, DQ-53 parked on AI44, MA13).
+
 ## Seams for quick replies (DQ-39) and interrupts (DQ-31)
 
 - **Quick replies:** a bark rule's `Response.replies = Some(set)` asks for a reply offer: the host runs `Ranked {
