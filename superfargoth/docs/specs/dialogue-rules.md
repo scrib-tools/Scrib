@@ -268,6 +268,15 @@ function, roll seeded without the tick, result and retry lock in `DialogueMemory
 `DialogueOutput::Effect`, passive interjections (`passive.<concept>`), `player.look.*`. Slices DQ-41a-c, DQ-42, DQ-42b,
 DQ-43a-b.
 
+## Exchanges (DQ-44)
+
+Spec: `dialogue-exchanges.md` (split out for size). In short: `ChatCue { a, b, concept, context }` opens a two-NPC exchange;
+`ExchangeRunner` chains `chat.*` rule queries through `then` (`who: Listener` swaps the roles, so the bark rule that drops a
+listener follow-up today is the exchange's step), with per-line bark gates, a line lock shared with `BarkQueue`, a cap and a
+budget; a player hears each line by distance to its speaker and line of sight (no roll), and a heard line read by some rule
+writes `memory.player.heard.<rule>` once per player and may `Learn` a topic. Gossip cues carry the AI swap's `event.fact`.
+Slices DQ-45a-c.
+
 ## Seams for quick replies (DQ-39) and interrupts (DQ-31)
 
 - **Quick replies:** a bark rule's `Response.replies = Some(set)` asks for a reply offer: the host runs `Ranked {

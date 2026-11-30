@@ -229,6 +229,14 @@ pub struct ResumeRecord { pub speaker: ActorKey, pub player: PlayerId, pub topic
   picks the default as `choose` does, on `at_tick` and never before; any way out of `Choosing` clears it. Nothing
   calls `expire` in the game yet (no content offers a timed choice before DQ-39). Tests `tests_deadline.rs` (exact).
 
+### Walking (DQ-44)
+
+Spec: `dialogue-exchanges.md` "Walking talks" (split out for size). A session opened in `SessionMode::Walking` keeps the
+gameplay camera (presenter `Walking`: HUD subtitles, DQ-39 reply panel), plays its NPC lines as a rule chain, **pauses**
+(not `Interrupt`) when the player falls past `dialogue.walk.pause_m` and resumes at the next unplayed line within
+`resume_m`; combat, damage and crime still end it (above) with `ResumeRecord.next`. It never blocks saving (`sf/walktalk`).
+This answers open question 3 below for walking talks only. Slices DQ-46a-b.
+
 ### Viseme bake
 
 `VisemeTrack { cues: Vec<(u32 /* ms */, Viseme)> }`, `Viseme = A..H | X` (Rhubarb's shapes); one postcard bake file
