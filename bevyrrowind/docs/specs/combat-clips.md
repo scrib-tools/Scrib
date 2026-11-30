@@ -121,7 +121,13 @@ time (rate 1, `Charge` waits for C3b); six `mw.combat.*` tunables. `mw_graphs::a
 **As built (AN34 warp, 2026-12-01).** `CookedAttack.phases` = antic from 0, charge from `Min Attack`, strike from `Max
 Attack`, recovery from `Hit` at `.rate.*` (an empty phase dropped); `apply` writes them as `MoveDef.phases`, the sheet
 converts the cooked clip-time windows through `sf_action::TimeWarp`. Tests (`mw_combat` windows): hit at 0.589 / 0.378 /
-0.567 / 0.333 s; a cooked `light1` compiles slot ends, hit row and `slot_at` through the warp. **Not built: accents** (AN34b).
+0.567 / 0.333 s; a cooked `light1` compiles slot ends, hit row and `slot_at` through the warp. Accents: AN34b below.
+
+**As built (AN34b accents, 2026-12-01).** `<G>@<s>.antic` / `.over` (`mw_graphs::attack_part`, the bake's `GroupInfo.attack_parts`,
+`mw.anim.groups` v3) cook one frame additive over `AdditiveBase::Time` (now sampled outside the range too). The humanoid and
+first-person graphs carry 24 `Additive` nodes above both slots, `upper` mask, weight `accent.<group>.<section>.antic|over`
+(`mw_graphs::build::accent_param`, default 0); `mw_combat::accent::accent_weights` (smoothstep ramps, 3 `Presentation` tunables)
+is driven by `mw_player_bevy` from the playing clip's `attack.charge` end and `attack.hit` keys (library clips have none).
 
 ## Creature attack clips (AN32b; AN33 cooks, C6f uses)
 

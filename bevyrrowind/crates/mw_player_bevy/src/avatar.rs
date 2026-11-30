@@ -65,6 +65,7 @@ use sf_controller_bevy::{ControllerSettings, FeedGait, FeedValues, FootProbes, M
 use mw_game_core::player::{LocoAb, PlayerAvatar, PlayerBody};
 
 use crate::dummy::{DummyAvatar, TrainingDummy};
+use mw_combat::accent::{AccentKeys, AccentParams, accent_weights};
 use mw_graphs::build::params as gp;
 
 /// The montage slot traversal clips play in.
@@ -125,6 +126,35 @@ pub struct PlayerFeed {
     air: AirDebounce,
     /// The last `sneaking` written to the graph (its edges are logged).
     sneaking: bool,
+    /// The attack accents being driven (`AN34b`), if the move playing has them.
+    accent: Option<AccentRun>,
+}
+
+/// A move's attack accents being driven (`AN34b`, `mw_combat::accent`): the graph params and the
+/// keys of its first slot clip, for the move that started at `since`.
+#[derive(Clone, Debug)]
+struct AccentRun {
+    rule: RuleKey,
+    since: Tick,
+    /// `antic`, `over` params (`mw_graphs::build::accent_param`).
+    params: [String; 2],
+    keys: AccentKeys,
+}
+
+/// The accent params and keys of a Morrowind melee section clip (`AN34b`): its `attack.charge`
+/// window's end (`Max Attack`) and its `attack.hit` key, clip seconds from the section's `Start`,
+/// and the group named by the clip (`WeaponOneHand` as baked, `WeaponOneHand@slash.strike` as
+/// `mw_graphs` cooks it). `None` for any other clip (a library swing has no such keys).
+pub fn accent_of(clip: &sf_anim::Clip) -> Option<([String; 2], AccentKeys)> {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_HIT};
+    let charge = clip.events.iter().find(|e| e.name == ATTACK_CHARGE)?;
+    let hit = clip.events.iter().find(|e| e.name == ATTACK_HIT && e.payload == charge.payload)?;
+    let group = clip.name.split_once('@').map_or(clip.name.as_str(), |(g, _)| g);
+    let section = charge.payload.as_str();
+    mw_graphs::build::accent_sections().find(|(g, s)| g.eq_ignore_ascii_case(group) && s.eq_ignore_ascii_case(section))?;
+    let [antic, over] = mw_graphs::build::ACCENTS;
+    let params = [mw_graphs::build::accent_param(group, section, antic), mw_graphs::build::accent_param(group, section, over)];
+    Some((params, AccentKeys { max_attack: charge.end?, hit: hit.time }))
 }
 
 /// The graph's `sneaking` param from the mover's intent: the sneak gait, standing still too
@@ -158,6 +188,8 @@ struct Traversal {
 pub struct AvatarSlots {
     names: HashMap<SlotKey, String>,
     durations: HashMap<SlotKey, f32>,
+    /// The slot clips with attack accents ([`accent_of`]).
+    accents: HashMap<SlotKey, ([String; 2], AccentKeys)>,
 }
 
 impl Default for AvatarSlots {
@@ -171,7 +203,20 @@ impl AvatarSlots {
         Self {
             names: names.into_iter().map(|n| (SlotKey::of(&n), n)).collect(),
             durations: durations.into_iter().map(|(n, d)| (SlotKey::of(&n), d)).collect(),
+            accents: HashMap::new(),
         }
+    }
+
+    /// Adds the slot clips' attack accents (`AN34b`): `(slot, clip)` pairs, kept where [`accent_of`] finds keys.
+    #[must_use]
+    pub fn with_accents<'a>(mut self, clips: impl IntoIterator<Item = (&'a str, &'a sf_anim::Clip)>) -> Self {
+        self.accents = clips.into_iter().filter_map(|(n, c)| Some((SlotKey::of(n), accent_of(c)?))).collect();
+        self
+    }
+
+    /// How many slot clips carry attack accents.
+    pub fn accent_count(&self) -> usize {
+        self.accents.len()
     }
 
     fn name(&self, key: SlotKey) -> Option<&str> {
@@ -371,6 +416,7 @@ pub(crate) fn traversal(
         (p - offset).max(0.0)
     };
     let moving = moving.zip(out.slot).map(|(p, key)| (p, key, aliases.map_or(key, |al| al.resolve(key))));
+    let chain_secs = moving.map(|(p, ..)| progress(p, 0.0));
     match (moving, feed.traversal.as_mut()) {
         (Some((p, key, clip)), Some(t)) if t.key == key && t.clip == clip && t.rule == out.rule && t.since == character.state.started => {
             a.instance.set_slot_progress(t.slot, progress(p, t.offset));
@@ -399,6 +445,28 @@ pub(crate) fn traversal(
             feed.traversal = None;
         }
         (None, None) => {}
+    }
+    accents(feed, a, slots, chain_secs);
+}
+
+/// Drives the attack accents (`AN34b`) of the move playing: on its first clip's keys, by the chain's
+/// clip seconds; zeroes the last move's params when it ends or another starts.
+fn accents(feed: &mut PlayerFeed, a: &mut Animator, slots: &AvatarSlots, chain_secs: Option<f32>) {
+    let playing = feed.traversal.zip(chain_secs);
+    let same = |r: &AccentRun| playing.is_some_and(|(t, _)| t.rule == r.rule && t.since == r.since);
+    if feed.accent.as_ref().is_some_and(|r| !same(r)) {
+        for p in &feed.accent.take().expect("checked").params {
+            a.set_float(p, 0.0);
+        }
+    }
+    let Some((t, secs)) = playing else { return };
+    if feed.accent.is_none() && t.chain == 0 {
+        feed.accent = slots.accents.get(&t.clip).map(|(params, keys)| AccentRun { rule: t.rule, since: t.since, params: params.clone(), keys: *keys });
+    }
+    if let Some(r) = &feed.accent {
+        let (antic, over) = accent_weights(r.keys, secs, AccentParams::default());
+        a.set_float(&r.params[0], antic);
+        a.set_float(&r.params[1], over);
     }
 }
 

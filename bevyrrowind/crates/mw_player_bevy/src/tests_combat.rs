@@ -590,3 +590,35 @@ fn a_move_without_look_limits_leaves_the_first_person_view_free() {
     // Past an attack's 45 deg limit (the roll is short: 19 frames of mouse at 0.05 rad).
     assert!(off > 50.0, "free look through the roll: {off:.1} deg ({samples:?})");
 }
+
+/// `AN34b`: a Morrowind melee section clip carries its accents (params named by group and section,
+/// `Max Attack` and `Hit` in clip seconds from its `Start`); a library clip without attack keys,
+/// and a section that has no accent nodes (a bow's `shoot`), carry none.
+#[test]
+fn attack_accents_come_from_a_morrowind_melee_section_clip_only() {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_HIT};
+    use crate::avatar::accent_of;
+    use mw_combat::accent::AccentKeys;
+    use mw_graphs::build::accent_param;
+    use sf_anim::{ClipRules, CookSettings, Event, cook_clip, fixtures};
+    let skeleton = fixtures::biped();
+    let cooked = |name: &str, payload: &str, keys: bool| {
+        let mut src = fixtures::gait(&skeleton, name, 1.0, 0.0, 0.1, 0.6, &[("thigh_l", "foot_l", 0.0)]);
+        if keys {
+            let mut charge = Event::window(0.125, 0.375, ATTACK_CHARGE);
+            charge.payload = payload.into();
+            let mut hit = Event::point(0.625, ATTACK_HIT);
+            hit.payload = payload.into();
+            src.events = vec![charge, hit];
+        }
+        cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).expect("cooks")
+    };
+    let (params, keys) = accent_of(&cooked("WeaponOneHand", "slash", true)).expect("a slash has accents");
+    assert_eq!(params, [accent_param("WeaponOneHand", "slash", "antic"), accent_param("WeaponOneHand", "slash", "over")]);
+    assert_eq!(params[0], "accent.weapononehand.slash.antic");
+    assert_eq!(keys, AccentKeys { max_attack: 0.375, hit: 0.625 });
+    // `mw_graphs` names its cooks by reference.
+    assert!(accent_of(&cooked("WeaponOneHand@slash.strike", "slash", true)).is_some());
+    assert!(accent_of(&cooked("Sword_Light_A", "", false)).is_none());
+    assert!(accent_of(&cooked("BowAndArrow", "shoot", true)).is_none());
+}

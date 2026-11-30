@@ -114,7 +114,9 @@ impl Default for RootMotionRules {
 pub enum AdditiveBase {
     FirstFrame,
     Rest,
-    /// The clip's own pose at this source time.
+    /// The source's pose at this source time: the cooked frame nearest it when inside the
+    /// clip's range, else sampled there (a one-frame key-pose accent is one pose over another,
+    /// combat-clips.md "Per-phase rate and accents").
     Time(f32),
 }
 
@@ -183,6 +185,10 @@ fn default_root_blend() -> f32 {
 /// Leg length assumed for a contact joint with no leg above it (a bare
 /// foot joint): the defaults then mean about 5 cm and 0.3 m/s.
 const FALLBACK_LEG_LENGTH: f32 = 0.85;
+
+/// Source seconds within which an [`AdditiveBase::Time`] counts as inside the clip's range
+/// (float slack on key times, well under one frame).
+const TIME_EPS: f32 = 1e-4;
 
 /// Rest-pose leg length of a contact joint without a profile: the chain
 /// from it up two joints (foot, shin, thigh); [`FALLBACK_LEG_LENGTH`] when
@@ -1082,9 +1088,22 @@ impl Truth<'_> {
         }
     }
 
+    /// Local pose at source time `t`, anywhere in the source (an additive base outside the
+    /// clip's range, [`AdditiveBase::Time`]).
+    fn at(&self, t: f32, out: &mut [Trs]) {
+        self.unfitted_at(t, out);
+        if let Some((rig, plan)) = &self.fit {
+            fit_pose(self.skeleton, rig, plan, out, 0.0);
+        }
+    }
+
     /// [`Self::frame`] without the pelvis fit.
     fn unfitted(&self, f: usize, n: usize, out: &mut [Trs]) {
-        self.bound.sample(self.start + frame_time(f, n, self.duration), self.skeleton.rest(), out);
+        self.unfitted_at(self.start + frame_time(f, n, self.duration), out);
+    }
+
+    fn unfitted_at(&self, t: f32, out: &mut [Trs]) {
+        self.bound.sample(t, self.skeleton.rest(), out);
         if let Some((rm, inverse)) = self.anchor {
             let parent = ancestors(self.skeleton, rm).iter().fold(Affine3A::IDENTITY, |m, &j| m * out[j].to_affine());
             let local = parent.inverse() * inverse * parent * out[rm].to_affine();
@@ -1149,6 +1168,11 @@ impl Pass {
             let base: Vec<Trs> = match b {
                 AdditiveBase::FirstFrame => frames[..joints].to_vec(),
                 AdditiveBase::Rest => skeleton.rest().to_vec(),
+                AdditiveBase::Time(t) if t < start - TIME_EPS || t > start + duration + TIME_EPS => {
+                    let mut pose = vec![Trs::IDENTITY; joints];
+                    truth.at(t, &mut pose);
+                    pose
+                }
                 AdditiveBase::Time(t) => {
                     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
                     let f = (((t - start) / duration.max(f32::EPSILON)) * (n - 1) as f32).round().clamp(0.0, (n - 1) as f32) as usize;

@@ -112,7 +112,7 @@ committed. Look at the player's light attacks (LMB, each stick direction) and at
 (3) Does the recovery play out with no pop between the strike and the follow-through? yes/no
 (4) Let the dummy hit you: is the reaction a short flinch that frees you quickly (~0.4 s), its side readable from the body kick? yes/no
 Tune live if "no": `mw.combat.clips.rate.*`, `.accent.*`, `.react.*`. Proof log: `sparring: the player: hit N <tier> from the <side>` in last.log
-(reactions fire); the attack-clip proof line is named when AN34 lands.
+(reactions fire); `player: N attack slot clips carry accents` with N > 0 once C4 puts the sword sheet on Morrowind sections (AN34b; 0 while UAL plays).
 Status: planned (after AN34 + AN35; spec combat-adapter.md "Morrowind attack clips").
 
 ## ANIM-13: missing moves as key-pose clips (AN37)

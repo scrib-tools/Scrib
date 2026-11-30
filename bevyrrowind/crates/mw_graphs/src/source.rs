@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use mw_anim::{Animation, Group};
-use sf_anim::{Clip, ClipRules, CookSettings, Looping, RigProfile, Skeleton, cook_clip};
+use sf_anim::{AdditiveBase, Clip, ClipRules, CookSettings, Looping, RigProfile, RootMotionRules, Skeleton, cook_clip};
 use sf_anim_graph::asset::GraphAsset;
 use sf_anim_graph::{CompileSource, CompiledGraph};
 use sf_bake::ProductKey;
@@ -60,26 +60,62 @@ pub fn creature_animations(model: &str, biped: bool, exists: impl Fn(&str) -> bo
     (path, out)
 }
 
-/// A reference resolved: file index, group, and the clip range in it.
-type Resolved<'a> = (usize, &'a Group, Option<(f32, f32)>);
+/// A reference resolved: file index, group, and the part of it (range, accent base).
+type Resolved<'a> = (usize, &'a Group, Option<ClipPart>);
 
-/// The range, group seconds, of an attack part cut from a section's keys (AN33, combat-clips.md "Morrowind attack
-/// clips"): `slash.strike` = `Slash Start`..`Slash Hit`; `slash.small` / `.medium` / `.large` = that follow-through
+/// A part of a group (a loop part, a section, an attack part): its range, group seconds, and for an accent the
+/// additive base time ([`attack_part`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClipPart {
+    pub range: (f32, f32),
+    /// An accent's base pose time: the part cooks additive over it (`AdditiveBase::Time`).
+    pub base: Option<f32>,
+}
+
+impl ClipPart {
+    /// The cook rules of this part of group `group`.
+    pub fn rules(self, group: &str, part: &str) -> ClipRules {
+        match self.base {
+            // A one-frame pose over another: no root motion (the upper-body mask drops the root anyway).
+            Some(t) => ClipRules {
+                range: Some(self.range),
+                looping: Looping::Once,
+                root_motion: RootMotionRules { extract: false, ..RootMotionRules::default() },
+                additive: Some(AdditiveBase::Time(t)),
+                ..ClipRules::default()
+            },
+            None => ClipRules { range: Some(self.range), looping: Looping::Once, root_motion: mw_anim::root_motion_rules(group, Some(part)), ..ClipRules::default() },
+        }
+    }
+}
+
+/// The sub-parts [`attack_part`] cuts from an attack section (`<section>.<sub>`).
+pub const ATTACK_SUBPARTS: [&str; 6] = ["strike", "small", "medium", "large", "antic", "over"];
+
+/// An attack part cut from a section's keys (`AN33`, `AN34b`; combat-clips.md "Morrowind attack clips"):
+/// `slash.strike` = `Slash Start`..`Slash Hit`; `slash.small` / `.medium` / `.large` = that follow-through
 /// (`Small Follow Start`..`Stop`), or the unsized `Follow Start`..`Stop` when the section has no sizes. A move plays
 /// the strike then one follow: `OpenMW` jumps from `Hit` to the follow chosen by strength (`character.cpp` 1794-1808
-/// @ `4e718b5`). `None` when the section or its keys are missing.
-pub fn attack_part(group: &Group, part: &str) -> Option<(f32, f32)> {
-    use mw_anim::events::{ATTACK_FOLLOW, ATTACK_HIT};
+/// @ `4e718b5`). The accents are one-frame additive poses: `slash.antic` = the `Max Attack` pose over the `Start`
+/// pose, `slash.over` = the `Hit` pose over the `Max Attack` pose. `None` when the section or its keys are missing.
+pub fn attack_part(group: &Group, part: &str) -> Option<ClipPart> {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_FOLLOW, ATTACK_HIT};
     let (section, sub) = part.split_once('.')?;
     let sec = group.section(section)?;
     let inside = |t: f32| t >= sec.start - 1e-4 && t <= sec.stop + 1e-4;
-    let hit = group.events.iter().find(|e| e.name == ATTACK_HIT && e.payload == section && inside(e.time)).map(|e| e.time);
+    let key = |name: &str| group.events.iter().find(|e| e.name == name && e.payload == section && inside(e.time));
+    let hit = key(ATTACK_HIT).map(|e| e.time);
+    let max_attack = key(ATTACK_CHARGE).and_then(|e| e.end);
     let follow = |payload: &str| {
         group.events.iter().find(|e| e.name == ATTACK_FOLLOW && e.payload == payload && inside(e.time)).and_then(|e| Some((e.time, e.end?)))
     };
+    let plain = |range| ClipPart { range, base: None };
+    let accent = |pose: f32, base: f32| ClipPart { range: (pose, pose), base: Some(base) };
     match sub {
-        "strike" => hit.filter(|&h| h > sec.start).map(|h| (sec.start, h)),
-        "small" | "medium" | "large" => follow(&format!("{section} {sub}")).or_else(|| follow(section)),
+        "strike" => hit.filter(|&h| h > sec.start).map(|h| plain((sec.start, h))),
+        "small" | "medium" | "large" => follow(&format!("{section} {sub}")).or_else(|| follow(section)).map(plain),
+        "antic" => max_attack.filter(|&m| m >= sec.start).map(|m| accent(m, sec.start)),
+        "over" => max_attack.zip(hit).filter(|&(m, h)| h >= m).map(|(m, h)| accent(h, m)),
         _ => None,
     }
 }
@@ -138,11 +174,11 @@ impl AnimSet {
         let (file, g) = self.groups.iter().find(|(_, g)| g.name.eq_ignore_ascii_case(group)).ok_or_else(|| format!("no group {group:?}"))?;
         let range = match part {
             None => None,
-            Some(p @ ("head" | "tail")) => Some(g.loop_part(p).ok_or_else(|| format!("{group} has no loop {p}"))?),
+            Some(p @ ("head" | "tail")) => Some(ClipPart { range: g.loop_part(p).ok_or_else(|| format!("{group} has no loop {p}"))?, base: None }),
             Some(p) if p.contains('.') => Some(attack_part(g, p).ok_or_else(|| format!("{group} has no {p:?} attack part"))?),
             Some(s) => {
                 let sec = g.section(s).ok_or_else(|| format!("{group} has no {s:?} section"))?;
-                Some((sec.start, sec.stop))
+                Some(ClipPart { range: (sec.start, sec.stop), base: None })
             }
         };
         Ok((*file, g, range))
@@ -157,15 +193,8 @@ impl AnimSet {
         let animation = &self.animations[file].1;
         let mut source = animation.source_clip(group);
         reference.clone_into(&mut source.name);
-        let rules = match range {
-            Some(r) => ClipRules {
-                range: Some(r),
-                looping: Looping::Once,
-                root_motion: mw_anim::root_motion_rules(&group.name, reference.split_once('@').map(|(_, p)| p)),
-                ..ClipRules::default()
-            },
-            None => mw_anim::clip_rules(group),
-        };
+        let part = reference.split_once('@').map_or("", |(_, p)| p);
+        let rules = range.map_or_else(|| mw_anim::clip_rules(group), |r| r.rules(&group.name, part));
         let clip = Arc::new(cook_clip(&self.skeleton, &source, &rules, &self.settings).map_err(|e| format!("{reference}: {e}"))?);
         self.cooked.insert(reference.to_owned(), clip.clone());
         Ok(clip)

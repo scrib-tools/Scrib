@@ -186,7 +186,9 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     let reach_m = activate_reach_m(db.as_deref());
     let sheet = combat::load_sheet(&clips);
     let seat_names = clips.slots.iter().map(|c| &c.slot).filter(|s| is_seat_clip(s)).cloned();
-    let avatar_slots = avatar::AvatarSlots::new(player_slots().into_iter().chain(seat_names), clips.slots.iter().map(|c| (c.slot.clone(), c.clip.duration)));
+    let avatar_slots = avatar::AvatarSlots::new(player_slots().into_iter().chain(seat_names), clips.slots.iter().map(|c| (c.slot.clone(), c.clip.duration)))
+        .with_accents(clips.slots.iter().map(|c| (c.slot.as_str(), &*c.clip)));
+    bevy_log::info!("player: {} attack slot clips carry accents (Morrowind sections)", avatar_slots.accent_count());
     let seat_sets = sf_interaction_bevy::SeatClipSets::from_names(clips.slots.iter().map(|c| c.slot.as_str()), SEAT_FALLBACK_FAMILY);
     mw_controls_bevy::add(app);
     app.add_plugins((SfActionPlugin::<Physics>::default(), ActionInputPlugin, SfCameraPlugin::<Physics>::default()))

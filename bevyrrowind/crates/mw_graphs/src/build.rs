@@ -146,6 +146,25 @@ pub mod params {
     /// Humanoids with the gait set ([`super::gaits`]), Float: horizontal speed, m/s (the
     /// mover's, unscaled by the race). Picks the walk / jog / sprint lanes.
     pub const SPEED: &str = "speed";
+    /// Humanoids, Float 0..1 per melee section and accent ([`super::accent_param`]): the weight of
+    /// the section's one-frame accent pose over the attack (`AN34b`, combat-clips.md "Per-phase rate
+    /// and accents"). Default 0: the clip as cooked.
+    pub const ACCENT_PREFIX: &str = "accent.";
+}
+
+/// The two attack accents (`AN34b`): `antic` = the section's `Max Attack` pose over its `Start` pose,
+/// `over` = its `Hit` pose over its `Max Attack` pose (`mw_graphs::attack_part`).
+pub const ACCENTS: [&str; 2] = ["antic", "over"];
+
+/// The melee sections that carry accents: the attack sections of [`WEAPON_SECTIONS`].
+pub fn accent_sections() -> impl Iterator<Item = (&'static str, &'static str)> {
+    WEAPON_SECTIONS.iter().flat_map(|(g, ss)| ss.iter().filter(|s| matches!(**s, "chop" | "slash" | "thrust")).map(move |s| (*g, *s)))
+}
+
+/// The graph parameter weighting accent `accent` of `group`'s `section`: `accent.<group>.<section>.<accent>`,
+/// lowercase (`accent.weapononehand.slash.antic`).
+pub fn accent_param(group: &str, section: &str, accent: &str) -> String {
+    format!("{}{}.{}.{}", params::ACCENT_PREFIX, group.to_ascii_lowercase(), section.to_ascii_lowercase(), accent)
 }
 
 /// Which locomotion free movement plays (owner 2026-11-12, ROADMAP 3.4c): the modern gait
@@ -803,6 +822,11 @@ impl Builder {
                 MaskSpec { default: 0.0, rules: vec![MaskRule { joint: JointRef::Rig("leftShoulder".into()), weight: 1.0, subtree: true }] },
             );
             self.param(params::TORCH, ParamKind::Float(0.0));
+            for (g, sec) in accent_sections() {
+                for accent in ACCENTS {
+                    self.param(&accent_param(g, sec, accent), ParamKind::Float(0.0));
+                }
+            }
         }
 
         // Clip slots of the animation-sources manifest (libraries the user
@@ -1015,6 +1039,24 @@ impl Builder {
             top = self.node("torch_layer", NodeSpec::LayeredPerBone { base: top, layers });
         }
         top = self.node("full_slot", NodeSpec::Slot { slot: slots::FULL.into(), input: top, group: Some(slots::FULL.into()), mask: None });
+        if humanoid {
+            // Attack accents (AN34b): each melee section's one-frame poses, additive over the upper
+            // body at their own weight (0 skips the node), above both slots (the player's attacks play
+            // in `full`, an NPC's in `upper`). A section without the keys drops its clip and the node
+            // passes the pose through.
+            for (g, sec) in accent_sections() {
+                for accent in ACCENTS {
+                    let param = accent_param(g, sec, accent);
+                    let clip = self.clip(&format!("{g}@{sec}.{accent}"), true, None);
+                    let pose = self.node(
+                        &format!("{param}.pose"),
+                        NodeSpec::Clip { clip, rate: ValueSpec::Const(0.0), looping: Some(false), start: 0.0, sync: None, root_motion: None, distance: None },
+                    );
+                    let weight = ValueSpec::Param(param.clone());
+                    top = self.node(&param, NodeSpec::Additive { base: top, additive: pose, weight, mask: Some("upper".into()) });
+                }
+            }
+        }
         self.a.layers = vec![LayerSpec { node: top, mode: LayerMode::Override, mask: None, weight: ValueSpec::default() }];
 
         // Clips gameplay plays by name: weapon sub-actions, creature attacks.

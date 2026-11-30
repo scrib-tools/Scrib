@@ -8,6 +8,7 @@
 //! with C3 (combat-adapter.md "Weapon records to moveset sheets"). [`windows`] cooks sheet windows from
 //! Morrowind attack text keys (AN33, combat-clips.md "Morrowind attack clips").
 
+pub mod accent;
 pub mod windows;
 
 use sf_action::CharacterId;

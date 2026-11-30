@@ -27,7 +27,7 @@ use std::fmt::Write as _;
 
 pub use build::{Stance, Template, asset, to_ron};
 use sf_anim_graph::CompiledGraph;
-pub use source::{AnimSet, HUMANOID_SETS, HumanoidSet, attack_part, creature_animations};
+pub use source::{ATTACK_SUBPARTS, AnimSet, ClipPart, HUMANOID_SETS, HumanoidSet, attack_part, creature_animations};
 
 /// The shipped graph assets: `(VFS path, RON text)`.
 pub const BUILTIN: [(&str, &str); 3] = [

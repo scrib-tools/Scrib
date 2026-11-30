@@ -216,6 +216,9 @@ pub struct GroupInfo {
     pub loop_range: Option<(f32, f32)>,
     /// `(action word, start, stop)`, seconds from the group start.
     pub sections: Vec<(String, f32, f32)>,
+    /// The attack parts its keys cut (`slash.strike`, `slash.antic`, ...: [`mw_graphs::attack_part`]):
+    /// `(part, range, accent base)`, seconds from the group start.
+    pub attack_parts: Vec<(String, (f32, f32), Option<f32>)>,
 }
 
 impl GroupInfo {
@@ -226,6 +229,12 @@ impl GroupInfo {
             looping: group.looping(),
             loop_range: group.loop_range,
             sections: group.sections.iter().map(|s| (s.name.clone(), s.start, s.stop)).collect(),
+            attack_parts: group
+                .sections
+                .iter()
+                .flat_map(|s| mw_graphs::ATTACK_SUBPARTS.iter().map(move |sub| format!("{}.{sub}", s.name)))
+                .filter_map(|p| mw_graphs::attack_part(group, &p).map(|c| (p, c.range, c.base)))
+                .collect(),
         }
     }
 
@@ -237,6 +246,11 @@ impl GroupInfo {
         match part {
             None => Some(ClipRules { looping: self.looping, ..ClipRules::default() }),
             Some(p @ ("head" | "tail")) => mw_anim::loop_part(self.loop_range, self.duration, p).map(once),
+            Some(p) if p.contains('.') => self
+                .attack_parts
+                .iter()
+                .find(|(n, ..)| n == p)
+                .map(|(_, range, base)| mw_graphs::ClipPart { range: *range, base: *base }.rules(&self.name, p)),
             Some(s) => self.sections.iter().find(|(n, ..)| n == s).map(|(_, a, b)| once((*a, *b))),
         }
     }
@@ -262,9 +276,10 @@ impl Step for AnimGroupsStep {
         ANIM_GROUPS
     }
     /// 2: a zero-length loop (`Jump`) is kept as `loop_range` (its hold
-    /// point), so `Group@head` / `Group@tail` resolve.
+    /// point), so `Group@head` / `Group@tail` resolve. 3: attack parts
+    /// (`Group@slash.strike`, `.small`, `.antic`, ...).
     fn version(&self) -> u32 {
-        2
+        3
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         cx.file(subject);
@@ -1017,6 +1032,7 @@ mod tests {
             looping: Looping::Once,
             loop_range: Some((0.5, 1.0)),
             sections: vec![("chop".into(), 0.2, 0.8)],
+            attack_parts: vec![("chop.strike".into(), (0.2, 0.5), None), ("chop.antic".into(), (0.4, 0.4), Some(0.2))],
         }
     }
 
@@ -1028,6 +1044,12 @@ mod tests {
         assert_eq!(g.rules(Some("tail")).unwrap().range, Some((1.0, 3.0)));
         assert_eq!(g.rules(Some("head")).unwrap().range, Some((0.0, 0.5)));
         assert!(g.rules(Some("slash")).is_none());
+        // Attack parts (AN33, AN34b): a strike range; an accent one frame, additive over its base.
+        assert_eq!(g.rules(Some("chop.strike")).unwrap().range, Some((0.2, 0.5)));
+        let antic = g.rules(Some("chop.antic")).unwrap();
+        assert_eq!((antic.range, antic.additive), (Some((0.4, 0.4)), Some(sf_anim::AdditiveBase::Time(0.2))));
+        assert!(!antic.root_motion.extract);
+        assert!(g.rules(Some("chop.over")).is_none());
         // A zero-length loop (`Jump`) splits the group at its hold point.
         let jump = GroupInfo { name: "Jump".into(), duration: 0.667, loop_range: Some((0.267, 0.267)), sections: vec![], ..g };
         assert_eq!(jump.rules(Some("head")).unwrap().range, Some((0.0, 0.267)));
