@@ -26,6 +26,9 @@ mw_controls_bevy.workspace = true
 # Morrowind's MGEF table for the effects glue (`effects`).
 mw_effects.workspace = true
 mw_game_core.workspace = true
+# The guards' crime hooks (`dialogue/crime_hooks.rs`, DQ-15b): `MwCrimeScript`, the arrest dialogue globals and their
+# GMSTs (Bevy-free core).
+mw_crime.workspace = true
 # The verb rule of the talk and take defaults (`runs_default`, IN32c2; Bevy-free).
 mw_interaction.workspace = true
 mw_records.workspace = true

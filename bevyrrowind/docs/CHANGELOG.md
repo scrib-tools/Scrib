@@ -3,6 +3,9 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (dialogue loop, DQ-15b): guards now know whether you can pay your fine (their greetings see your bounty
+  and gold), and choosing to pay or go to jail sends the request to crime; the jail waits until you close the window, so
+  the guard's line stays readable. Crime still has to act on it (its arrest and jail screens).
 - 2026-12-01 (dialogue loop, DQ-15a): the guards' "pay the fine" / "go to jail" lines and map-marking lines now run
   their script calls instead of skipping them (all 455 such lines in Morrowind); nothing happens in game yet until the
   next slice hands them to crime and the map.

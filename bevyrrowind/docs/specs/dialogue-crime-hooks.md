@@ -159,3 +159,8 @@ an empty `ShowMap` prefix skips the call instead of ending the script (the insta
   `ResultReport::EmptyShowMap`, `ScriptReport::EmptyShowMap { script }`. `mw_rpg_bevy` logs the two ops at debug until
   DQ-15b. Real install: 455 INFO results + 6 scripts use them, all run (14 crime ops, 522 `ShowMap` ops on a first
   pass), no empty prefix, **0 results read `GetPCCrimeLevel` after settling**, so the same-run gap needs no overlay.
+- **DQ-15b** (2026-12-01): `mw_rpg_bevy/src/dialogue/crime_hooks.rs`: messages `MwCrimeScriptCall`, `JailDue`,
+  `ShowMapRequest` out, `JailStatus` in, sent by `send_crime_hooks` (after `end_closed_talk`). `GetPCInJail` reads
+  `Content::in_jail` (not saved, as `ai_runs`); `Talk::jail_pending` is set by the first `GoToJail` and
+  `end_closed_talk` makes the jail due (`Rpg::talk_closed`); outside a talk it is due on the next run. Arrest globals
+  in `Rpg::open` before the greeting and at the end of `Rpg::after`; GMSTs via `MwCrimeGmst::from_db` at load.

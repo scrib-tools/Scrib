@@ -5842,6 +5842,7 @@ dependencies = [
  "mw_actors_bevy",
  "mw_boot_bevy",
  "mw_controls_bevy",
+ "mw_crime",
  "mw_effects",
  "mw_game_core",
  "mw_install",

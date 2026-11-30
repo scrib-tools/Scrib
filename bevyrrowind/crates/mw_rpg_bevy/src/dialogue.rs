@@ -67,6 +67,7 @@ use crate::stats::MwStats;
 
 pub mod barks;
 pub mod checks;
+pub mod crime_hooks;
 pub mod exchanges;
 mod global_scripts;
 mod lab_voices;
@@ -238,6 +239,10 @@ struct Content {
     replies: PackReplies,
     /// Attribute and skill display names by id (GMSTs): option rows and interjections.
     stat_names: BTreeMap<RecordId, String>,
+    /// The crime GMSTs the arrest globals read ([`crime_hooks`]).
+    crime_gmst: mw_crime::MwCrimeGmst,
+    /// Players `GetPCInJail` reads as jailed: a `GoToJail` until crime's [`crime_hooks::JailStatus`] ends it.
+    in_jail: crime_hooks::InJail,
 }
 
 /// Bevy's default `Time<Fixed>` rate (64 Hz), the tick rate when the host gives none.
@@ -252,6 +257,8 @@ pub struct Talk {
     pub persuasion: PersuasionSession,
     /// Lines of the session's history whose passives ran ([`Rpg::options_tick`]).
     pub lines_seen: usize,
+    /// A `GoToJail` ran in this conversation: the jail is due once it closes ([`crime_hooks`]).
+    pub jail_pending: bool,
 }
 
 /// The game's RPG host: content, state, the result runner.
@@ -268,6 +275,8 @@ pub struct Rpg {
     /// AI package pushes scripts made (`MA2c2`), sent as [`ScriptAiPush`] messages by
     /// `send_ai_pushes`; the walkers stack them on the next fixed tick.
     ai_pushes: Vec<ScriptAiPush>,
+    /// Crime calls, map marks and due jails scripts asked for, sent by [`crime_hooks::send_crime_hooks`].
+    crime: crime_hooks::CrimeHooks,
     /// Merchant purses on the game clock, saved as `sf/services` (`mw_saves_bevy`).
     pub services: WorldServices,
     /// Open trade sessions, by id and player (not saved: staged items never moved).
@@ -453,6 +462,10 @@ impl MwWorld for View<'_> {
         self.global_value(name)
     }
 
+    fn pc_in_jail(&self, ctx: &ConversationCtx) -> bool {
+        self.c.in_jail.contains(&ctx.player)
+    }
+
     /// `id.var` names a global script's local when `id` is a script record, else a local of
     /// the placed object with base record `id` (rule 7) or of the exact reference, else of the
     /// registered actor (see [`ScriptLocals`] for the precedence, `ObjectLocals` for the objects).
@@ -602,6 +615,7 @@ impl Rpg {
         };
         // Missing GMSTs take vanilla values (the stats glue logs them).
         let (gmst, _) = MwGmst::from_db(&records);
+        let crime_gmst = crime_hooks::gmst(&records);
         let bound = BoundItems::from_records(&records);
         let containers = crate::inventory::container_refs(&records);
         Ok(Self {
@@ -624,12 +638,15 @@ impl Rpg {
                 ai_runs: AiRuns::default(),
                 replies,
                 stat_names,
+                crime_gmst,
+                in_jail: crime_hooks::InJail::new(),
             },
             state: RpgState::default(),
             results: MwResults::new(),
             events: Vec::new(),
             stat_commands: Vec::new(),
             ai_pushes: Vec::new(),
+            crime: crime_hooks::CrimeHooks::default(),
             services: WorldServices::default(),
             sessions: ServiceSessions::new(),
             service_events: Vec::new(),
@@ -862,12 +879,14 @@ impl Rpg {
         let actor = self.content.actors.get(&speaker)?;
         let name = actor.facts.name.clone();
         let ctx = ConversationCtx { player: PlayerId::HOST, speaker, speaker_base: actor.facts.id.clone(), choice: None };
+        // The guards' greetings filter on the arrest globals (`OpenMW` `startDialogue`).
+        self.write_arrest_globals(ctx.player, sheets);
         let (session, out) = {
             let view = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
             let rules = MwRuleDialogue::new(&self.content.dialogue, &view);
             DialogueSession::open(&self.content.dialogue.db, &rules, ctx)
         };
-        let mut talk = Talk { session, speaker, persuasion: PersuasionSession::default(), lines_seen: 0 };
+        let mut talk = Talk { session, speaker, persuasion: PersuasionSession::default(), lines_seen: 0, jail_pending: false };
         let mut view = DialogueView::new(name);
         view.set_skill_names(self.content.stat_names.clone());
         self.after(&mut talk, &mut view, &out, sheets);
@@ -951,6 +970,8 @@ impl Rpg {
             events.extend(self.apply(Some(&mut *talk), &ctx, effect, sheets));
         }
         view.apply_events(&events);
+        // The next topic list and choices see the gold and bounty the step left (`OpenMW` `updateActorKnownTopics`).
+        self.write_arrest_globals(ctx.player, sheets);
         // The action buttons follow the state the step left (a bribe's gold, ...).
         self.refresh_actions(talk, view, sheets);
         let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
@@ -1081,8 +1102,7 @@ impl Rpg {
                     debug!("result scripts: AI push {push:?} on {target:?} names no actor");
                 }
             }
-            // No consumer yet: DQ-15b sends these as messages (dialogue-crime-hooks.md "Host side").
-            e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => debug!("result scripts: {e:?} not wired yet (DQ-15b)"),
+            e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events
     }
@@ -1178,6 +1198,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
     lab_voices::add(app);
     replies::add(app);
     checks::add(app);
+    crime_hooks::add(app);
     look::add(app);
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
@@ -1560,6 +1581,7 @@ fn end_closed_talk(
         return;
     }
     rpg.end_talk(&mut active.talk, &sheets);
+    rpg.talk_closed(&active.talk);
     commands.remove_resource::<ActiveTalk>();
 }
 
