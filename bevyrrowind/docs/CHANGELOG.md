@@ -3,6 +3,9 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (dialogue loop, DQ-15c): crime can now ask a guard to talk to a wanted player: his window opens on his
+  arrest line (a real Seyda Neen guard picks his "You violated the law" greeting at bounty 1001, "Move along" at 0), and
+  crime hears when the player leaves it. Crime's arrest still has to send the request (its LW14).
 - 2026-12-01 (dialogue loop, DQ-15b): guards now know whether you can pay your fine (their greetings see your bounty
   and gold), and choosing to pay or go to jail sends the request to crime; the jail waits until you close the window, so
   the guard's line stays readable. Crime still has to act on it (its arrest and jail screens).

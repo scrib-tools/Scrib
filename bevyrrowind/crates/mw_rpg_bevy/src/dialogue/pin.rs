@@ -120,7 +120,7 @@ mod tests {
 
     fn open(app: &mut App, speaker: ActorKey) {
         let (talk, _) = app.world_mut().resource_mut::<Rpg>().open(speaker, &NoSheets).unwrap();
-        app.insert_resource(ActiveTalk { talk, screen: Entity::PLACEHOLDER });
+        app.insert_resource(ActiveTalk { talk, screen: Entity::PLACEHOLDER, cause: sf_rpg::talk::TalkCause::Activate });
         frame(app);
     }
 

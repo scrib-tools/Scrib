@@ -138,7 +138,10 @@ Object (local) MWScripts do not run yet (DQ-5); globals do, with ~63 % of call s
 reported once. Step limit is the tunable's default, not the store's. The guards' `PayFine`/`PayFineThief`/`GoToJail`
 and `ShowMap` leave the RPG host as messages (`dialogue/crime_hooks.rs`, DQ-15b: `MwCrimeScriptCall`, `JailDue` once
 the player closes the window after `GoToJail`, `ShowMapRequest`; `JailStatus` in), but nothing consumes them yet (crime's
-LW14 host, no world map). The arrest globals (`PCHasCrimeGold`...) are written before each greeting and after each step. Luau beyond L3 is `[p]` (ROADMAP). Crime, crafting and services have adapter
+LW14 host, no world map). The arrest globals (`PCHasCrimeGold`...) are written before each greeting and after each step.
+Other systems open a conversation with `sf_rpg::talk::TalkRequest` (DQ-15c, `dialogue/talk_requests.rs`: crime's arrest
+uses `TalkCause::Arrest`; the guard's ordinary greeting selection is the arrest screen) and hear its end, or an at-once
+refusal, as `TalkClosed`; nothing sends one yet (crime's LW14). Luau beyond L3 is `[p]` (ROADMAP). Crime, crafting and services have adapter
 specs; check each ROADMAP line for status before relying on them.
 
 ## Crime host (`sf_crime_bevy`)

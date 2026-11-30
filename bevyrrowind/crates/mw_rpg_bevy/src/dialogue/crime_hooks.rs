@@ -314,7 +314,7 @@ mod tests {
         add(&mut app);
         app.add_systems(Update, collect.after(send_crime_hooks));
         let screen = app.world_mut().spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view))).id();
-        app.insert_resource(ActiveTalk { talk, screen });
+        app.insert_resource(ActiveTalk { talk, screen, cause: sf_rpg::talk::TalkCause::Activate });
         app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry(), "dialogue").unwrap();
         app.finish();
         (app, screen)

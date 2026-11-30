@@ -22,6 +22,7 @@ pub mod replies;
 pub mod rules;
 pub mod service;
 mod state;
+pub mod talk;
 pub mod walk;
 
 pub use dialogue::{

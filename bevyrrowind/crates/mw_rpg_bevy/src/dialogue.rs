@@ -42,6 +42,7 @@ use sf_rpg::{
     HeardLine, Holder, JournalEntry, PlayerId, RpgCommand, RpgEvent, SessionState, TopicKind, WorldRpg,
 };
 use sf_rpg::service::{ServiceEvent, ServiceSessions, WorldServices};
+use sf_rpg::talk::{TalkCause, TalkClosed};
 use sf_rpg_ui::{Alphabet, DialogueRequest, DialogueView, JournalLabels, JournalScreen, JournalSeen};
 use sf_script_bevy::{PLAYER, ScriptPlacements};
 use sf_ui::{Layer, UiRegistry, register_kinds};
@@ -80,6 +81,7 @@ pub mod replies;
 mod script_audio;
 mod services;
 pub mod service_list_screen;
+pub mod talk_requests;
 pub mod trade_screen;
 mod walk_away;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
@@ -1156,11 +1158,12 @@ pub(crate) fn registry() -> UiRegistry {
 #[derive(Component)]
 pub struct Talkable;
 
-/// The open conversation and its screen.
+/// The open conversation, its screen and why it was opened (sent back in [`TalkClosed`]).
 #[derive(Resource)]
 struct ActiveTalk {
     talk: Talk,
     screen: Entity,
+    cause: TalkCause,
 }
 
 /// The player's journal "new" markers for this session. TODO(saves, ROADMAP 2.5): keep it with
@@ -1199,6 +1202,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
     replies::add(app);
     checks::add(app);
     crime_hooks::add(app);
+    talk_requests::add(app);
     look::add(app);
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
@@ -1210,7 +1214,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
         .insert_resource(OpenAtStart(open_ui))
         .add_systems(
             Update,
-            (track_actors, dev_give_ring, talk_on_activate.after(ActivationSystems::Default), toggle_journal, open_at_start)
+            (track_actors, dev_give_ring, talk_on_activate.after(ActivationSystems::Default), talk_requests::talk_on_request, toggle_journal, open_at_start)
                 .chain()
                 .before(ScreenSystems::Spawn),
         )
@@ -1421,21 +1425,32 @@ fn talk_on_activate(
         return;
     }
     if rpg.knows_actor(speaker) {
-        open_dialogue(&mut commands, &mut rpg, &mut stack, &registry, speaker, &sheets);
+        open_dialogue(&mut commands, &mut rpg, &mut stack, &registry, speaker, &sheets, TalkCause::Activate);
     } else {
         warn!("dialogue: activated NPC {:032x} was never registered (no character spawned?)", speaker.0);
     }
 }
 
-/// Opens the dialogue window on `speaker`.
-fn open_dialogue(commands: &mut Commands, rpg: &mut Rpg, stack: &mut ScreenStackRes, registry: &UiRegistryRes, speaker: ActorKey, sheets: &dyn MwSheets) {
-    let Some((talk, view)) = rpg.open(speaker, sheets) else { return };
-    info!("dialogue: talking to {}", rpg.actor_name(talk.speaker).unwrap_or("?"));
+/// Opens the dialogue window on `speaker` for `cause`. `false`: no conversation (an unknown
+/// speaker); otherwise its [`TalkClosed`] follows when it ends (at once if the window could not go
+/// on the stack: `end_closed_talk` settles it on the next pass).
+fn open_dialogue(
+    commands: &mut Commands,
+    rpg: &mut Rpg,
+    stack: &mut ScreenStackRes,
+    registry: &UiRegistryRes,
+    speaker: ActorKey,
+    sheets: &dyn MwSheets,
+    cause: TalkCause,
+) -> bool {
+    let Some((talk, view)) = rpg.open(speaker, sheets) else { return false };
+    info!("dialogue: talking to {} ({cause:?})", rpg.actor_name(talk.speaker).unwrap_or("?"));
     let screen = commands.spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view))).id();
-    commands.insert_resource(ActiveTalk { talk, screen });
+    commands.insert_resource(ActiveTalk { talk, screen, cause });
     if let Err(e) = stack.0.push(&registry.0, "dialogue") {
         warn!("dialogue: {e:?}");
     }
+    true
 }
 
 /// `J` opens the journal when no other menu is open and closes it when it is (Back closes it
@@ -1503,7 +1518,7 @@ fn open_at_start(
                 open.0 = Some("dialogue".to_owned());
                 return;
             };
-            open_dialogue(&mut commands, &mut rpg, &mut stack, &registry, speaker, &sheets);
+            open_dialogue(&mut commands, &mut rpg, &mut stack, &registry, speaker, &sheets, TalkCause::Activate);
         }
         other => warn!("--open-ui: unknown screen `{other}` (journal, dialogue, message)"),
     }
@@ -1568,13 +1583,15 @@ fn host_dialogue(
 /// Back closes it without one): once `dialogue` is off the stack, whenever in the frame it was
 /// closed (a close after this system is settled on the next frame's pass). Keyed on the stack,
 /// not on the window's root, which the router despawns in `PostUpdate` (`sf_ui_bevy`
-/// `despawn_closed_roots`); `ActiveTalk` goes, so it settles once.
+/// `despawn_closed_roots`); `ActiveTalk` goes, so it settles once. Tells whoever opened it
+/// ([`TalkClosed`] with its cause, when the app registers the message: `talk_requests::add`).
 fn end_closed_talk(
     mut commands: Commands,
     stack: Res<ScreenStackRes>,
     active: Option<ResMut<ActiveTalk>>,
     mut rpg: ResMut<Rpg>,
     sheets: DialogueSheets,
+    closed: Option<ResMut<Messages<TalkClosed>>>,
 ) {
     let Some(mut active) = active else { return };
     if stack.0.is_open("dialogue") {
@@ -1582,6 +1599,10 @@ fn end_closed_talk(
     }
     rpg.end_talk(&mut active.talk, &sheets);
     rpg.talk_closed(&active.talk);
+    if let Some(mut closed) = closed {
+        let player = active.talk.session.ctx().player;
+        closed.write(TalkClosed { speaker: active.talk.speaker, player, cause: active.cause, opened: true });
+    }
     commands.remove_resource::<ActiveTalk>();
 }
 

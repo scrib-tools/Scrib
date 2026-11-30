@@ -33,6 +33,7 @@ use sf_rpg::barks::{BarkCut, BarkLine, BarkQueue};
 use sf_rpg::replies::{self as r, ReplyCommand, ReplyEnd, ReplyHost, ReplyOffers, ReplyParams, ReplyResolved, ReplyStep};
 use sf_rpg::rules::{DialogueMemory, DialogueTick, LineRef};
 use mw_rpg::MwSheets;
+use sf_rpg::talk::TalkCause;
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
 use sf_ui::{ActionDef, ActionRef, Keymap};
 use sf_ui_bevy::{ScreenStackRes, UiKeymap, UiRegistryRes, keymap_bindings};
@@ -247,7 +248,7 @@ fn open_requested_talk(
     if active.is_some() || menu_open(&stack) || !rpg.knows_actor(req.speaker) {
         return;
     }
-    open_dialogue(&mut commands, &mut rpg, &mut stack, &registry, req.speaker, &sheets);
+    open_dialogue(&mut commands, &mut rpg, &mut stack, &registry, req.speaker, &sheets, TalkCause::Activate);
 }
 
 // ---- Input ----

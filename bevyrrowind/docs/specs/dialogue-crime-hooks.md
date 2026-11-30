@@ -164,3 +164,9 @@ an empty `ShowMap` prefix skips the call instead of ending the script (the insta
   `Content::in_jail` (not saved, as `ai_runs`); `Talk::jail_pending` is set by the first `GoToJail` and
   `end_closed_talk` makes the jail due (`Rpg::talk_closed`); outside a talk it is due on the next run. Arrest globals
   in `Rpg::open` before the greeting and at the end of `Rpg::after`; GMSTs via `MwCrimeGmst::from_db` at load.
+- **DQ-15c** (2026-12-01): `sf_rpg::talk` (`TalkCause`, `TalkRequest` + `refused()`, `TalkClosed`); host
+  `mw_rpg_bevy/src/dialogue/talk_requests.rs` `talk_on_request` (in the activation chain after `talk_on_activate`;
+  first request of a frame wins; also refuses a non-host player, since `Rpg::open` talks for the host only).
+  `ActiveTalk.cause`; `open_dialogue` takes the cause and returns whether it opened; `end_closed_talk` writes
+  `TalkClosed { opened: true }` when the app registers it. Real install: bounty 1001 on `chargen boat guard 1` greets
+  with the turn-yourself-in arrest INFO (reads `PcCrimeLevel`), bounty 0 with "Move along."
