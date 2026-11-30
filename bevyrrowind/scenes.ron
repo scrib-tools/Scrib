@@ -1099,6 +1099,17 @@
             ab: (set: "shadow.lamp.v2", a: (value: "true", label: "new lamp shadows"), b: (value: "false", label: "old lamp shadows")),
         ),
         (
+            name: "census-lamps-v2",
+            cell: "Seyda Neen, Census and Excise Office",
+            camera: "1.0,4.2,5.0,1.0,3.6,-6.0",
+            // Same viewer as `census` (interiors otherwise open streamed, with the player).
+            flags: ["--single-cell"],
+            description: "Census Office lamp shadows in context (local-shadows v2): 27 lamps over 93 world statics, the room's items and containers as dynamic casters; Tab switches new (A) and old (B) lamp shadows live",
+            look_for: "A: lamp shadows of walls, furniture and items there from the start; flying around (free camera) nothing flickers, pops in late or goes missing; A at least as complete as B",
+            checks: ["SH-46"],
+            ab: (set: "shadow.lamp.v2", a: (value: "true", label: "new lamp shadows"), b: (value: "false", label: "old lamp shadows")),
+        ),
+        (
             name: "level-shadow-lab-cage",
             level: "shadow-lab",
             camera: "cage",

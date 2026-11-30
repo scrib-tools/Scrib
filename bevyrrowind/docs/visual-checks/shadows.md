@@ -434,6 +434,17 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
   (4) A: does the street light's lantern or the candle throw no stripes of its own model?
 - Status: **owner FAIL 2026-11-29 (all sg.* forced High, exe acda27be): "wildly different shadows between A and B"; close to the candle the shadows disappear in A and B.** Owner screenshots ShareX/Screenshots/2026-11/texel/ (4, 21:29): in A the table and the figure cast one shadow each; in B the same objects also cast a second, larger shadow to the lower right (stair-stepped edges) and the lattice wall has a shadow at its base, both missing in A: A appears to lose a whole lamp's shadows (suspect: the texel-scaled bias grows past the casters on a coarse tile, or the own-fixture exclusion drops casters). Diagnose before any default.
 
+### SH-46: Rebuilt lamp shadows in the Census Office (local-shadows v2 in context, built 2026-11-30, off by default)
+- Built: v2 (SH-44, SH-45 passed in the lab) in a real interior: 27 lamps, 93 world statics (`STAT`, static layer),
+  124 items and 12 containers left to the caster scan (dynamic, drawn once while they stay put).
+- Run: `bash bevyrrowind/tools/owner_launch.sh scene census-lamps-v2` (`--single-cell`, census camera). Starts on A
+  (new). Tab: new / old lamp shadows. Free camera (F11) to move around.
+- Reachable: `mw_exterior_bevy` test `census_office_has_lamps_and_static_casters` (ignored, real install). Log: the
+  `local_shadows/*` gauges show static fill > 0.
+- Questions: (1) A: are the lamp shadows (walls, furniture, items) there from the start? (2) A: moving around the room,
+  does nothing flicker, pop in late or go missing? (3) Is A at least as complete as B (Tab)?
+- Status: awaiting owner.
+
 ### SH-45: Rebuilt lamp shadows with world statics and a mover (local-shadows v2, BG-112, built 2026-11-30)
 - Built: the lantern corner's boxes are now world statics (the lamp's saved static layer; before, every lab box was
   a dynamic caster and only the live path was tested), and a red post slides 1.5 m either side of the lamp between it

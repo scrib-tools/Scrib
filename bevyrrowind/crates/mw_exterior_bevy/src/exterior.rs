@@ -888,6 +888,13 @@ impl NifSpawner {
     }
 }
 
+/// The lamp shadows' mark a placement's root gets at spawn (local-shadows §3.1): a `STAT` is world
+/// geometry (static layer); every other class is left to the caster scan (drawn as dynamic, once
+/// while it stays put).
+pub(crate) fn lamp_shadow_mobility(class: PlacementClass) -> Option<sf_sky_bevy::lamp_cache::LampShadowMobility> {
+    (class == PlacementClass::Static).then_some(sf_sky_bevy::lamp_cache::LampShadowMobility::Static)
+}
+
 impl PlacementSpawner for NifSpawner {
     fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, placement: &IndexedPlacement) -> u32 {
         let p = &placement.placement;
@@ -899,8 +906,8 @@ impl PlacementSpawner for NifSpawner {
         // A static placement is world geometry: the lamp shadows' static layer at once
         // (local-shadows §3.1; UE actor mobility, HDRP static flags). Its animated nodes
         // (`NodeAnimation`) are marked movable below, the nearest mark wins.
-        if p.class == PlacementClass::Static {
-            world.entity_mut(root).insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Static);
+        if let Some(mark) = lamp_shadow_mobility(p.class) {
+            world.entity_mut(root).insert(mark);
         }
         let lights = if p.class == PlacementClass::Light { self.spawn_light(world, cx, placement, Some(root)) } else { 0 };
         1 + lights
