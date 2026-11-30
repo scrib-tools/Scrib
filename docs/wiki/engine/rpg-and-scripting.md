@@ -39,7 +39,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `DialogueSession::options(env)` lists `option.<set>` `Ranked` with `OptionState` (`requires` unmet -> `Locked` with
   `Req` have/need, or `Hidden` under `lock: Hide`); non-modal beside the topics, dropped by an ask or script choices;
   `pick_option` refuses locked and answers through the rule's `then` (`event.choice`), returning rules to fire.
-  Criteria compare two facts with `Test::CmpFact` (`"<key> > @<key>"`). No host uses it yet (DQ-42b).
+  Criteria compare two facts with `Test::CmpFact` (`"<key> > @<key>"`).
   Checks (DQ-41b, `sf_rpg::checks`): an option's `check` names a `CheckDb` record (stat key, dc, `Roll`/`Score`,
   retry); the adapter's `CheckRules` resolves it (`D20Rules` default), `odds` counts the faces the same `pass` accepts,
   the roll is seeded without the tick (player key, speaker key, check id, attempt), and `resolve` records the try in
@@ -54,6 +54,13 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `[Persuasion: Likely 70%]`, `[One chance]`) and hands them to `DialogueView::set_options`; the window numbers them
   after any choices (keys 1-9), greys locked ones, and a pick sends `DialogueRequest::PickOption(value)` for the host's
   `pick_option`. Interjections land in the scrollback as `SKILL - text`.
+  Morrowind host (DQ-42b, `mw_rpg::checks`, `mw_rpg_bevy/src/dialogue/checks.rs`): pack rules, checks and line text
+  (`data/dialogue/replies.ron` + `checks.ron`, one `DialoguePack`) compile beside the INFOs; `player.stat.<id>` reads the
+  `Pc<Attribute>`/`Pc<Skill>` filter function (unknown ids refused at load); pack `Roll` checks are percentile
+  (`MwSkillCheckRules`: 50 % at `dc`, `mw.check.percent_per_point`). `host_dialogue` routes `PickOption` to
+  `Rpg::pick_option` and calls `Rpg::options_tick` each frame (passives of new lines, option rows from the shared
+  `DialogueMemory`); answer and reply effects apply as result-script ops. Showcase: Arrille's greeting and "latest
+  rumors" (talk lab, check DJ-11).
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list, quick-reply panel (`ReplyPanel`:
   rows, bar, press = `ReplyCommand`, confirm/fade/close; DQ-39b); screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus); the reply panel (DQ-39d) is `sf_ui_screens::replies` under the HUD

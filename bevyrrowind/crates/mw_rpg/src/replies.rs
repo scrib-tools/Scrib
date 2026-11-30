@@ -1,7 +1,8 @@
 //! The pack's quick replies (quick-replies.md "Morrowind content", DQ-39c): the rules (attachers
-//! on `replies.bark.greet`, the options of each `reply.<set>`, the outcome lines), the text of
-//! every pack line by its response id (reply labels and outcome lines) and each reply rule's
-//! effect, read by the host from `sf_rpg::replies::ReplyResolved`. Morrowind has no quick replies:
+//! on `replies.bark.greet`, the options of each `reply.<set>`, the outcome lines) and the text of
+//! every pack line by its response id (reply labels and outcome lines). A reply's effect is its
+//! rule's `effects` (`DialogueEffect`, as an option's answer, DQ-42b), applied by the host on
+//! `sf_rpg::replies::ReplyResolved`. Morrowind has no quick replies:
 //! these are the modern preset's own lines. Shipped as `bevyrrowind/data/dialogue/replies.ron`
 //! (pattern: `mw_ai::lamp_rounds`). The text map is the named scaffold `PackLineText`; removal
 //! path: string tables (DQ-37a), then labels are `LineId`s.
@@ -12,17 +13,10 @@ use serde::Deserialize;
 use sf_records::RecordId;
 use sf_rpg::rules::RuleDef;
 
+use crate::checks::DialoguePack;
+
 /// The shipped `bevyrrowind/data/dialogue/replies.ron`.
 pub const BUILTIN: &str = include_str!("../../../data/dialogue/replies.ron");
-
-/// What a picked reply does beyond memory (the adapter's half of "Effects beyond memory").
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReplyEffect {
-    /// Added to the speaker's disposition modifier (as `ModDisposition`).
-    #[serde(default)]
-    pub disposition: i32,
-}
 
 /// The data file.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -33,9 +27,6 @@ pub struct PackReplies {
     /// Line text by response id (`LineRef.response`).
     #[serde(default)]
     pub labels: BTreeMap<RecordId, String>,
-    /// Effects by reply rule id.
-    #[serde(default)]
-    pub effects: BTreeMap<RecordId, ReplyEffect>,
 }
 
 /// The data file does not parse.
@@ -58,8 +49,8 @@ impl PackReplies {
         self.labels.get(response).map(String::as_str)
     }
 
-    /// A reply rule's effect.
-    pub fn effect(&self, rule: &RecordId) -> Option<ReplyEffect> {
-        self.effects.get(rule).copied()
+    /// As a [`DialoguePack`] (rules and text, no checks), to load beside the INFOs.
+    pub fn to_pack(&self) -> DialoguePack {
+        DialoguePack { rules: self.rules.clone(), checks: Vec::new(), labels: self.labels.clone() }
     }
 }

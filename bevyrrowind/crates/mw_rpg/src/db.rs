@@ -9,9 +9,9 @@ use sf_rpg::{
     DialogueDb, EntryDraft, GameTime, LinkError, LinkRules, RpgCommand, StageFlags, TopicEntry,
     TopicKind, WorldRpg,
 };
-use sf_rpg::rules::RuleDef;
 use tes3::esp::{Dialogue, DialogueInfo, DialogueType2, QuestState};
 
+use crate::checks::DialoguePack;
 use crate::rules::{MwRules, PackRuleError};
 
 /// The persuasion topic shown when only a disposition check failed.
@@ -111,12 +111,14 @@ pub struct MwDialogue {
     infos: HashMap<RecordId, DialogueInfo>,
     /// The INFOs compiled onto the rule database (DQ-24a); shared, built once.
     pub rules: Arc<MwRules>,
+    /// The pack's line text by response id (scaffold `PackLineText`, [`crate::DialoguePack`]).
+    pack_text: Arc<BTreeMap<RecordId, String>>,
 }
 
 impl MwDialogue {
     /// From the merged record db: INFO order per topic rebuilt from `prev_id` links.
     pub fn from_records(records: &RecordDb) -> Result<Self, LinkError> {
-        Self::from_records_with(records, &[], 0.0).map_err(|e| match e {
+        Self::from_records_with(records, &DialoguePack::default(), 0.0).map_err(|e| match e {
             DialogueLoadError::Link(e) => e,
             DialogueLoadError::Pack(_) => unreachable!("no pack rules"),
         })
@@ -124,7 +126,7 @@ impl MwDialogue {
 
     /// [`Self::from_records`] with a pack's own rules compiled beside the INFOs
     /// ([`MwRules::compile_with`]; quick replies, DQ-39c).
-    pub fn from_records_with(records: &RecordDb, pack: &[RuleDef], tick_hz: f32) -> Result<Self, DialogueLoadError> {
+    pub fn from_records_with(records: &RecordDb, pack: &DialoguePack, tick_hz: f32) -> Result<Self, DialogueLoadError> {
         let mut per_topic: HashMap<&str, Vec<&DialogueInfo>> = HashMap::new();
         // `iter` is first-definition order, i.e. load order then file order.
         for (key, info) in records.iter::<DialogueInfo>() {
@@ -143,7 +145,7 @@ impl MwDialogue {
     pub fn from_topics(
         topics: impl IntoIterator<Item = (Dialogue, Vec<DialogueInfo>)>,
     ) -> Result<Self, LinkError> {
-        Self::from_topics_with(topics, &[], 0.0).map_err(|e| match e {
+        Self::from_topics_with(topics, &DialoguePack::default(), 0.0).map_err(|e| match e {
             DialogueLoadError::Link(e) => e,
             DialogueLoadError::Pack(_) => unreachable!("no pack rules"),
         })
@@ -152,7 +154,7 @@ impl MwDialogue {
     /// [`Self::from_topics`] with a pack's own rules.
     pub fn from_topics_with(
         topics: impl IntoIterator<Item = (Dialogue, Vec<DialogueInfo>)>,
-        pack: &[RuleDef],
+        pack: &DialoguePack,
         tick_hz: f32,
     ) -> Result<Self, DialogueLoadError> {
         let mut db = DialogueDb::new();
@@ -190,11 +192,16 @@ impl MwDialogue {
         db.set_greetings(greetings);
         db.build_linker(LINK_RULES)?;
         let rules = Arc::new(MwRules::compile_with(&db, &infos, pack, tick_hz)?);
-        Ok(Self { db, journal, infos, rules })
+        Ok(Self { db, journal, infos, rules, pack_text: Arc::new(pack.labels.clone()) })
     }
 
     pub fn info(&self, response: &RecordId) -> Option<&DialogueInfo> {
         self.infos.get(response)
+    }
+
+    /// A pack line's text (an option's label, its answer), unexpanded.
+    pub fn pack_text(&self, response: &RecordId) -> Option<&str> {
+        self.pack_text.get(response).map(String::as_str)
     }
 
     /// The `Journal quest index` command (`OpenMW` `Journal::addEntry`): adds the stage's entry

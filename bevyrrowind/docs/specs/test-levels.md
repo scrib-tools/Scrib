@@ -325,5 +325,9 @@ records standing still 20 m apart facing the player's lane: `imperial guard` (th
 `elone` (the `common` set). 20 m is past `dialogue.replies.leave_m` (15 m), so walking on to the next NPC is walking
 away from the last one's offer. No lab keys: the reply keys are the game's (1-4, D-pad) and the reply panel confirms each
 pick; one overlay line says what to do (`mw_exterior_bevy/src/level/talk_lab.rs`). Reachability:
-`mw_rpg_bevy` `every_talk_lab_npc_greets_with_quick_replies` reads the cast from the level file. Later dialogue checks
-(checks and gated options, exchanges, overhearing) add their NPCs and keys here.
+`mw_rpg_bevy` `every_talk_lab_npc_greets_with_quick_replies` reads the cast from the level file. Checks and gated
+options (DJ-11, DQ-42b): Arrille offers the showcase set (`data/dialogue/checks.ron`) under his greeting and "latest
+rumors"; lab keys `=` (Speechcraft and Mercantile +5) and `-` (forget the checks: the dialogue memory is cleared), each
+confirmed by a green line under the overlay for 3 s (`LabCommand`, `mw_rpg_bevy::dialogue::checks`); reachability
+`the_talk_lab_trader_offers_checks_and_gated_options`. Later dialogue checks (exchanges, overhearing) add their NPCs
+and keys here.

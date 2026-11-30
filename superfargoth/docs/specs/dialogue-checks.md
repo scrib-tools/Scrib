@@ -314,6 +314,13 @@ data). The full list is in the DQ-40-REV commit message.
   `DialogueFocus::Option`, `DialogueRequest::PickOption(value)` (host routes it; `apply` is a no-op),
   `EntryKind::Interjection`; the window numbers option rows after choices (1-9 keys), greys locked ones. Tests
   `sf_rpg_ui/src/tests_option_rows.rs` (6) + `sf_ui_screens` `dialogue_option_rows_are_numbered_greyed_and_pickable`.
+- **DQ-42b (2026-12-01):** `mw_rpg::checks` (`DialoguePack` = rules + checks + line text, replies and checks load as
+  one; `MwSkillCheckRules`; `stat_function`, `unknown_stats` -> `PackRuleError::UnknownStat` at load; `stat_names` from
+  the GMSTs), `MwFacts` answers `player.stat.<id>` through `MwKey::Function(Pc<Stat>)`, `MwRules.checks` + pack ids,
+  `MwRuleDialogue::option_set` (pack line's rule, else attach) and pack-line `render`. Host `mw_rpg_bevy::dialogue::checks`:
+  `Rpg::pick_option` (pick, resolve, answer, report, effects as result ops via `effect_op`), `options_tick` per frame
+  (passives of new lines, rows); DQ-39c reply effects moved onto `RuleDef.effects`. Showcase on Arrille; talk-lab keys
+  `=`/`-` (`LabCommand`). Tests `mw_rpg` `tests_checks.rs` (4) + `checks_tests.rs` real install (DJ-11's proof).
 
 ## Slices
 

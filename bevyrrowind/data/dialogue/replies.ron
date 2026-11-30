@@ -4,7 +4,7 @@
 // speaker's answer, `talk.open` opens the dialogue window, `reply.<set>.ignored` is said when the
 // player lets the offer run out. Lines are our own writing (Morrowind has no quick replies).
 // `labels`: every pack line's text by response id, until string tables (DQ-37a).
-// `effects`: what a picked reply does beyond memory, by reply rule id.
+// A reply's `effects` (sf_rpg DialogueEffect) are what picking it does beyond memory.
 (
     rules: [
         // Attachers: which set a greeting offers. A guard asks every 2 minutes at most; anyone
@@ -41,6 +41,7 @@
             line: Some((topic: "replies", response: "reply.guard.retort")),
             then: Some((concept: "reply.guard.retort_ok", delay_s: 0.4, who: Speaker)),
             writes: [(key: "memory.speaker.insulted", op: Set(1), expires_s: Some(600.0))],
+            effects: [Disposition(-5)],
         ),
         (
             id: "reply.guard.talk",
@@ -81,6 +82,7 @@
             priority: 20,
             slot: Some("retort"),
             line: Some((topic: "replies", response: "reply.common.busy")),
+            effects: [Disposition(-1)],
         ),
         (
             id: "reply.common.talk",
@@ -107,9 +109,5 @@
         "reply.common.busy": "Not now.",
         "reply.common.talk": "Do you have a moment?",
         "reply.common.hello_ok": "And to you.",
-    },
-    effects: {
-        "reply.guard.retort": (disposition: -5),
-        "reply.common.busy": (disposition: -1),
     },
 )

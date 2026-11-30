@@ -11,17 +11,20 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use sf_records::RecordId;
+use sf_rpg::checks::CheckDb;
 use sf_rpg::rules::{
-    CmpOp, Concept, Criterion, FactKey, FactPath, FactResolver, FactSpec, FactValue, Facts, LineRef, MemoryView,
-    MissingIs, Mode, NoMemory, NoResolver, PRIORITY_CONTENT, Query, QueryCtx, QuestField, Rule, RuleDb, RuleDbBuilder, RuleDef,
-    RuleError, Selection, Test, event, sym,
+    CmpOp, Concept, Criterion, FactKey, FactPath, FactResolver, FactSpec, FactValue, Facts, KeyError, LineRef, MemoryView,
+    MissingIs, Mode, NoMemory, NoResolver, PRIORITY_CONTENT, Query, QueryCtx, QuestField, Rule, RuleDb, RuleDbBuilder,
+    RuleError, RuleIdx, Selection, Test, event, sym,
 };
 use sf_rpg::{ConversationCtx, DialogueDb, TopicKind};
 use tes3::esp::{DialogueInfo, Filter, FilterComparison, FilterFunction, FilterType, FilterValue, Sex};
 
 use crate::barter::SERVICE_REFUSAL_TOPIC;
+use crate::checks::{DialoguePack, unknown_stats};
 use crate::db::INFO_REFUSAL;
 use crate::filter::{ActorFacts, MwView, starts_with_ci};
+use crate::stats::stat_function;
 
 /// Voice DIAL id -> bark concept (rpg-adapter.md "Voice barks").
 pub const VOICE_CONCEPTS: [(&str, &str); 8] = [
@@ -105,6 +108,12 @@ pub struct MwRules {
     keys: Vec<MwKey>,
     conversation: HashSet<RecordId>,
     pub stats: CompileStats,
+    /// The pack's check records (DQ-42b), keys in `db`'s table.
+    pub checks: CheckDb,
+    /// Pack rules by id (an INFO's rule is never looked up by id).
+    pack: HashMap<RecordId, RuleIdx>,
+    /// Pack lines whose rule offers an option set, by response id ([`MwRules::line_options`]).
+    option_lines: HashMap<RecordId, RuleIdx>,
 }
 
 struct Compiler {
@@ -114,9 +123,23 @@ struct Compiler {
 }
 
 impl Compiler {
-    fn finish(self, conversation: HashSet<RecordId>) -> MwRules {
+    fn finish(self, conversation: HashSet<RecordId>, checks: CheckDb, pack: &HashSet<RecordId>) -> MwRules {
         let keys = self.resolver.keys.borrow().clone();
-        MwRules { db: self.b.build(), keys, conversation, stats: self.stats }
+        let db = self.b.build();
+        let mut by_id = HashMap::new();
+        let mut option_lines = HashMap::new();
+        for i in 0..u32::try_from(db.len()).unwrap_or(u32::MAX) {
+            let idx = RuleIdx(i);
+            let rule = db.rule(idx);
+            if !pack.contains(&rule.id) {
+                continue;
+            }
+            by_id.insert(rule.id.clone(), idx);
+            if let (Some(line), Some(_)) = (&rule.response.line, &rule.response.options) {
+                option_lines.insert(line.response.clone(), idx);
+            }
+        }
+        MwRules { db, keys, conversation, stats: self.stats, checks, pack: by_id, option_lines }
     }
 
     /// A framework key, or a raw `mw.*` key when the text does not parse.
@@ -292,33 +315,59 @@ fn literal(v: FilterValue) -> f64 {
 
 /// A pack rule (`sf.dialogue.rule`) the compile refused.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("pack rule {id}: {error}")]
-pub struct PackRuleError {
-    pub id: RecordId,
-    pub error: RuleError,
+pub enum PackRuleError {
+    #[error("pack rule {id}: {error}")]
+    Rule { id: RecordId, error: RuleError },
+    #[error("pack check {id}: {error}")]
+    Check { id: RecordId, error: KeyError },
+    /// `player.stat.<id>` names no attribute or skill.
+    #[error("pack {id}: `{key}` names no attribute or skill")]
+    UnknownStat { id: RecordId, key: String },
 }
 
 impl MwRules {
     /// Compiles every topic of `db` (INFOs from `infos`, in the order `db` holds them).
     pub fn compile(db: &DialogueDb, infos: &HashMap<RecordId, DialogueInfo>) -> Self {
         let (c, conversation) = Self::infos(db, infos);
-        c.finish(conversation)
+        c.finish(conversation, CheckDb::new(), &HashSet::new())
     }
 
-    /// [`Self::compile`] plus a pack's own rules beside the INFOs (quick replies, DQ-39c:
-    /// `replies.<concept>` attachers, `reply.<set>` options, outcome lines), their seconds in
-    /// ticks at the host's `tick_hz`. One build: the DB is immutable once built.
+    /// [`Self::compile`] plus a pack's own rules and checks beside the INFOs (quick replies,
+    /// DQ-39c: `replies.<concept>` attachers, `reply.<set>` options, outcome lines; option sets
+    /// and checks, DQ-42b), their seconds in ticks at the host's `tick_hz`. One build: the DB is
+    /// immutable once built. A `player.stat.<id>` naming no attribute or skill is refused.
     pub fn compile_with(
         db: &DialogueDb,
         infos: &HashMap<RecordId, DialogueInfo>,
-        pack: &[RuleDef],
+        pack: &DialoguePack,
         tick_hz: f32,
     ) -> Result<Self, PackRuleError> {
-        let (mut c, conversation) = Self::infos(db, infos);
-        for def in pack {
-            c.b.insert_def(def, &c.resolver, tick_hz).map_err(|error| PackRuleError { id: def.id.clone(), error })?;
+        if let Some((id, key)) = unknown_stats(pack).into_iter().next() {
+            return Err(PackRuleError::UnknownStat { id, key });
         }
-        Ok(c.finish(conversation))
+        let (mut c, conversation) = Self::infos(db, infos);
+        for def in &pack.rules {
+            c.b.insert_def(def, &c.resolver, tick_hz).map_err(|error| PackRuleError::Rule { id: def.id.clone(), error })?;
+        }
+        let mut checks = CheckDb::new();
+        for def in &pack.checks {
+            checks
+                .insert_def(def, c.b.table(), &c.resolver)
+                .map_err(|error| PackRuleError::Check { id: def.id.clone(), error })?;
+        }
+        let ids = pack.rules.iter().map(|r| r.id.clone()).collect();
+        Ok(c.finish(conversation, checks, &ids))
+    }
+
+    /// A pack rule by id (the effects of a picked quick reply, DQ-39c).
+    pub fn pack_rule(&self, id: &RecordId) -> Option<RuleIdx> {
+        self.pack.get(id).copied()
+    }
+
+    /// The rule that said a pack line and names its option set (an option's answer leading to
+    /// more options; dialogue-checks.md "Gates": the line's own `Response.options` first).
+    pub fn line_options(&self, response: &RecordId) -> Option<RuleIdx> {
+        self.option_lines.get(response).copied()
     }
 
     /// Every INFO compiled into a builder not yet built.
@@ -520,6 +569,9 @@ impl Facts for MwFacts<'_> {
             FactSpec::Speaker(path) => self.speaker_fact(who, &conv, path),
             FactSpec::Player(path) => match (path.head, &path.arg, path.tail) {
                 (head, Some(item), None) if head == sym::ITEM => self.item(&conv, item),
+                // `player.stat.<id>`: the `Pc<Attribute>` / `Pc<Skill>` filter function (DQ-42b).
+                (head, Some(stat), None) if head == sym::STAT => stat_function(stat.as_str())
+                    .map_or(FactValue::Missing, |f| self.mw(who, &conv, &MwKey::Function(f))),
                 (head, Some(faction), Some(tail)) if head == sym::FACTION && tail == sym::RANK => self.rank(&conv, faction),
                 _ => FactValue::Missing,
             },

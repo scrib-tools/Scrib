@@ -1,0 +1,100 @@
+// Dialogue checks and gated options, the Modern preset's showcase (dialogue-checks.md "Morrowind",
+// DQ-42b). Rules are `sf.dialogue.rule` records (sf_rpg RuleDef), checks `sf.dialogue.check`
+// records (sf_rpg CheckDef). Arrille (the Seyda Neen trader, in the talk lab) offers a set under
+// his greeting and under "latest rumors": a gate the player's Mercantile must meet, a Speechcraft
+// roll (Morrowind's percentile checks: even odds at `dc`, `mw.check.percent_per_point` per point),
+// and a plain way out; a passive Speechcraft thought follows his line at a high skill. Lines are
+// our own writing (Morrowind has no such options). `labels`: every pack line's text by response
+// id, until string tables (DQ-37a). The Classic preset will offer none once presets exist.
+(
+    rules: [
+        // Attachers: the lines that carry the set.
+        (
+            id: "options.arrille.greeting",
+            concept: Named("options.greeting"),
+            criteria: ["speaker.id is arrille"],
+            options: Some("arrille.deal"),
+        ),
+        (
+            id: "options.arrille.rumors",
+            concept: Named("options.topic.latest rumors"),
+            criteria: ["speaker.id is arrille"],
+            options: Some("arrille.deal"),
+        ),
+
+        // The set, in rank order.
+        (
+            id: "option.arrille.deal.back",
+            concept: Named("option.arrille.deal"),
+            priority: 30,
+            slot: Some("back"),
+            line: Some((topic: "checks", response: "option.arrille.deal.back")),
+            requires: ["player.stat.mercantile >= 50"],
+            then: Some((concept: "arrille.deal.back", who: Speaker)),
+        ),
+        (
+            id: "option.arrille.deal.haggle",
+            concept: Named("option.arrille.deal"),
+            priority: 20,
+            slot: Some("haggle"),
+            line: Some((topic: "checks", response: "option.arrille.deal.haggle")),
+            check: Some("arrille.haggle"),
+        ),
+        (
+            id: "option.arrille.deal.leave",
+            concept: Named("option.arrille.deal"),
+            priority: 10,
+            slot: Some("leave"),
+            line: Some((topic: "checks", response: "option.arrille.deal.leave")),
+            then: Some((concept: "arrille.deal.leave", who: Speaker)),
+        ),
+
+        // The answers.
+        (
+            id: "arrille.deal.back",
+            concept: Named("arrille.deal.back"),
+            line: Some((topic: "checks", response: "arrille.deal.back")),
+            effects: [Disposition(5)],
+        ),
+        (
+            id: "arrille.deal.leave",
+            concept: Named("arrille.deal.leave"),
+            line: Some((topic: "checks", response: "arrille.deal.leave")),
+        ),
+        (
+            id: "check.arrille.haggle.pass",
+            concept: Named("check.arrille.haggle.pass"),
+            line: Some((topic: "checks", response: "check.arrille.haggle.pass")),
+            effects: [Disposition(10)],
+        ),
+        (
+            id: "check.arrille.haggle.fail",
+            concept: Named("check.arrille.haggle.fail"),
+            line: Some((topic: "checks", response: "check.arrille.haggle.fail")),
+            effects: [Disposition(-2)],
+        ),
+
+        // The passive: the player's own Speechcraft notices something, once per speaker.
+        (
+            id: "passive.arrille.speechcraft",
+            concept: Named("passive.greeting"),
+            criteria: ["speaker.id is arrille", "player.stat.speechcraft >= 25"],
+            slot: Some("speechcraft"),
+            once: Some(Speaker),
+            line: Some((topic: "checks", response: "passive.arrille.speechcraft")),
+        ),
+    ],
+    checks: [
+        (id: "arrille.haggle", stat: "player.stat.speechcraft", dc: 20, mode: Roll),
+    ],
+    labels: {
+        "option.arrille.deal.back": "You keep the good stock in the back, don't you?",
+        "option.arrille.deal.haggle": "Surely you can do better on prices for a friend.",
+        "option.arrille.deal.leave": "Never mind.",
+        "arrille.deal.back": "Hah. A trader's eye. For you, the back room is open.",
+        "arrille.deal.leave": "As you like.",
+        "check.arrille.haggle.pass": "For you? All right. A little better, then.",
+        "check.arrille.haggle.fail": "Friend? We met a minute ago.",
+        "passive.arrille.speechcraft": "He smiles with his mouth only. He has already counted your purse.",
+    },
+)

@@ -7,6 +7,7 @@
 /// The game API scripts run against (scripting-adapter.md "The game API").
 pub mod api;
 mod barter;
+pub mod checks;
 /// Morrowind's calendar globals from the game clock ([`calendar::globals`], clock.md C3).
 pub mod calendar;
 mod db;
@@ -66,7 +67,8 @@ pub use services::{
     barter_price, effective_value, repair_price, spell_price, training_price, travel_price,
 };
 pub use state::NpcStates;
-pub use stats::{MwSheets, NoSheets, player_rank, sheet_function};
+pub use checks::{DialoguePack, MwSkillCheckRules};
+pub use stats::{MwSheets, NoSheets, player_rank, sheet_function, stat_function};
 pub use training::{
     Calendar, TRAINER_SKILLS, TRAINING_HOURS, TrainingOptions, TrainingSheets, advance_calendar, days_per_month,
     refusal_label, skill_entry, trainer_skills, training_entries, training_purchase,
@@ -105,3 +107,5 @@ mod tests_training;
 mod tests_rules;
 #[cfg(test)]
 mod tests_replies;
+#[cfg(test)]
+mod tests_checks;

@@ -6,9 +6,9 @@ use std::collections::HashMap;
 use sf_records::RecordId;
 use sf_rpg::DialogueDb;
 use sf_rpg::replies::TALK_OPEN;
-use sf_rpg::rules::{Concept, RuleDef};
+use sf_rpg::rules::{Concept, DialogueEffect, RuleDef};
 
-use crate::replies::{PackReplies, ReplyEffect};
+use crate::replies::PackReplies;
 use crate::{MwDialogue, MwRules};
 
 fn id(s: &str) -> RecordId {
@@ -18,7 +18,7 @@ fn id(s: &str) -> RecordId {
 #[test]
 fn builtin_pack_parses_and_compiles_beside_the_infos() {
     let pack = PackReplies::builtin().expect("replies.ron parses");
-    let rules = MwRules::compile_with(&DialogueDb::new(), &HashMap::new(), &pack.rules, 60.0).expect("pack rules compile");
+    let rules = MwRules::compile_with(&DialogueDb::new(), &HashMap::new(), &pack.to_pack(), 60.0).expect("pack rules compile");
     assert_eq!(rules.db.len(), pack.rules.len());
     // The guard and common sets each offer three slots, each with a label.
     for set in ["guard", "common"] {
@@ -41,15 +41,17 @@ fn builtin_pack_parses_and_compiles_beside_the_infos() {
         let line = outcome.line.as_ref().expect("outcome line");
         assert!(pack.text(&line.response).is_some(), "{}", outcome.id);
     }
-    assert_eq!(pack.effect(&id("reply.guard.retort")), Some(ReplyEffect { disposition: -5 }));
-    assert_eq!(pack.effect(&id("reply.guard.pass")), None);
+    // A reply's effect is its rule's (DQ-42b), found by id on the compiled pack.
+    let effects = |r: &str| rules.pack_rule(&id(r)).map(|i| rules.db.rule(i).effects.clone());
+    assert_eq!(effects("reply.guard.retort"), Some(vec![DialogueEffect::Disposition(-5)]));
+    assert_eq!(effects("reply.guard.pass"), Some(Vec::new()));
 }
 
 #[test]
 fn a_bad_pack_rule_fails_the_load_with_its_id() {
     let text = r#"(rules: [(id: "reply.bad", concept: Named("reply.x"), criteria: ["speaker.class sometimes guard"])])"#;
     let pack = PackReplies::parse(text).expect("parses");
-    let err = MwDialogue::from_topics_with(Vec::new(), &pack.rules, 60.0).expect_err("refused");
+    let err = MwDialogue::from_topics_with(Vec::new(), &pack.to_pack(), 60.0).expect_err("refused");
     assert!(err.to_string().contains("reply.bad"), "{err}");
     assert!(PackReplies::parse("(rules: [], colour: 3)").is_err(), "unknown fields are refused");
 }

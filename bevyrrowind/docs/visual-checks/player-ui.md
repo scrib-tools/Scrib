@@ -326,3 +326,17 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
   opens `guard` / `common` with labelled panel rows) + `a_seyda_neen_guards_greeting_offers_the_guard_replies` (pick,
   answer, window); level actors get `AiActor` + `Mover`, so the walkers' greeting runs on them (`walkers.rs:596`).
 - Status: awaiting owner. Source: quick-replies.md (DQ-39).
+
+### DJ-11: Checks and gated options in dialogue (DQ-42b, 2026-12-01)
+- Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear); talk to Arrille, the trader on the
+  yellow pad: under his greeting (and "latest rumors") three options: a Mercantile gate, a Speechcraft check with its odds,
+  "Never mind.". Keys on the overlay: `=` Speechcraft and Mercantile +5, `-` forget the checks (a green line confirms each).
+- Do: read the rows; pick the check (1-9 keys); ask "latest rumors" again; press `=` a few times and watch the rows; `-`
+  and retry. Past Speechcraft 25 his greeting is followed by your own Speechcraft thought (once per conversation partner).
+- Questions (yes/no): 1. Is it clear what a locked option needs and what you have? 2. Do the odds next to the check feel
+  honest after a few tries (`-` between)? 3. After a failure, does the option stay closed until you raise the skill, then
+  reopen? 4. Is the Speechcraft interjection readable and clearly your own thought?
+- Proof: `mw_rpg_bevy` `the_talk_lab_trader_offers_checks_and_gated_options` (real install: Arrille's rows with the real
+  stats, a pick resolves and answers with its disposition effect, the failed check stays locked, the gate opens and the
+  passive speaks once at high skills). Not proven headless: the keys' stat command reaching the sheet in the game.
+- Status: awaiting owner. Source: dialogue-checks.md (DQ-40..42b); the persuasion odds join with DQ-43a.

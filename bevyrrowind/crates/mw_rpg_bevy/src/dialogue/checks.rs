@@ -1,0 +1,362 @@
+//! Dialogue options and checks, Morrowind host (dialogue-checks.md "Morrowind", DQ-42b).
+//!
+//! - **Options.** After each step the open conversation's options are evaluated on the host
+//!   (`DialogueSession::options` over the pack rules, [`MwFacts`] and the shared
+//!   [`DialogueMemory`]) and fed to the window as rows (`sf_rpg_ui::option_rows`): locked gates
+//!   with have/need, checks with their odds, failed checks greyed until their retry rule reopens.
+//! - **A pick** ([`Rpg::pick_option`], the window's `DialogueRequest::PickOption`): an open option
+//!   answers through its `then`; a check option is tried ([`checks::resolve`] with
+//!   [`MwSkillCheckRules`], seeded, recorded in memory) and answered by `check.<id>.pass/.fail`.
+//!   Rules that fired are reported to memory; the answer's effects apply after its line, as result
+//!   scripts' ops ([`effect_op`]: disposition, stats, gold, globals and locals).
+//! - **Passives.** After every NPC line the player's skill interjections for its concept
+//!   (`options::passives`) are shown before the options, once per their rule's memory.
+//! - **Lab controls** ([`LabCommand`]): the talk lab's keys raise the tested skills and forget
+//!   every check (the whole dialogue memory), so the owner can retry (DJ-11).
+//!
+//! The words of the rows are `OptionLabels`' English defaults until string tables (DQ-37a).
+
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_log::{debug, info, warn};
+use mw_game_core::player::HOST_KEY;
+use mw_rpg::checks::stat_id;
+use mw_rpg::{MwRuleDialogue, MwSheets, MwSkillCheckRules, ResultEffect, Target};
+use sf_records::RecordId;
+use sf_rpg::checks::{self, CheckError, CheckMode, CheckTry};
+use sf_rpg::options::{self, OptionEnv};
+use sf_rpg::rules::{Concept, DialogueEffect, DialogueMemory, DialogueTick, MemoryView, Query, QueryCtx, Req, RuleFired, RuleIdx};
+use sf_rpg::{ConversationCtx, DialogueOutput, DialogueRules};
+use sf_rpg_ui::{CheckShown, DialogueView, LIKELY_FROM, OddsEdges, OptionLabels, UNLIKELY_BELOW, option_row};
+use sf_stats_bevy::StatCommand;
+use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
+use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::sf_tunables::{Def, Net, Scope, Source, Unit, def};
+
+use super::{Rpg, Talk, View};
+use crate::stats::MwStats;
+
+/// `mw.check.percent_per_point`: [`MwSkillCheckRules::percent_per_point`].
+pub const PERCENT_PER_POINT: Def<f32> = def!(float "mw.check.percent_per_point" = 1.0)
+    .range(0.25, 5.0)
+    .unit(Unit::Ratio)
+    .help("Percent of odds a skill point is worth in a Morrowind dialogue check (50 % at the check's difficulty)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay);
+
+/// Morrowind's gold item.
+// tunables: const (a Morrowind record id)
+const GOLD: &str = "gold_001";
+
+/// The skills the talk lab's raise key lifts: the showcase's gate and check (`checks.ron`).
+// tunables: const (fixture: the showcase's stats)
+pub const LAB_SKILLS: [&str; 2] = ["speechcraft", "mercantile"];
+
+/// Points the raise key adds (spec: "raise the tested skill by 5").
+// tunables: const (fixture of the owner check DJ-11)
+pub const LAB_RAISE: f32 = 5.0;
+
+/// The option and check tunables, bound live.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct OptionSettings {
+    pub percent_per_point: f32,
+    pub max: u32,
+    pub passive_max: u32,
+    pub edges: OddsEdges,
+}
+
+impl Default for OptionSettings {
+    fn default() -> Self {
+        Self {
+            percent_per_point: PERCENT_PER_POINT.default_value(),
+            max: options::MAX.default_value(),
+            passive_max: options::PASSIVE_MAX.default_value(),
+            edges: OddsEdges::default(),
+        }
+    }
+}
+
+impl OptionSettings {
+    pub fn check_rules(&self) -> MwSkillCheckRules {
+        MwSkillCheckRules { percent_per_point: f64::from(self.percent_per_point) }
+    }
+}
+
+/// The talk lab's controls (DJ-11), sent by the level's keys.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LabCommand {
+    /// [`LAB_SKILLS`] + [`LAB_RAISE`] on the host player's sheet.
+    RaiseSkills,
+    /// Forget every check try (and every other dialogue memory): failed options reopen.
+    ResetChecks,
+}
+
+/// What the host system needs beside the conversation.
+#[derive(SystemParam)]
+pub(crate) struct OptionHost<'w> {
+    pub mem: Option<ResMut<'w, DialogueMemory>>,
+    pub tick: Option<Res<'w, DialogueTick>>,
+    /// Defaults when absent (test apps that only host the window).
+    pub settings: Option<Res<'w, OptionSettings>>,
+}
+
+/// Registers the settings and the lab controls (called by `dialogue::add`).
+pub(crate) fn add(app: &mut bevy_app::App) {
+    app.init_resource::<OptionSettings>().add_message::<LabCommand>().add_systems(bevy_app::Update, run_lab_commands);
+    let _ = app.add_tunable(&PERCENT_PER_POINT).bind_resource(|s: &mut OptionSettings, v| s.percent_per_point = v);
+    let _ = app.add_tunable(&options::MAX).bind_resource(|s: &mut OptionSettings, v| s.max = v);
+    let _ = app.add_tunable(&options::PASSIVE_MAX).bind_resource(|s: &mut OptionSettings, v| s.passive_max = v);
+    let _ = app.add_tunable(&UNLIKELY_BELOW).bind_resource(|s: &mut OptionSettings, v| s.edges.unlikely_below = v);
+    let _ = app.add_tunable(&LIKELY_FROM).bind_resource(|s: &mut OptionSettings, v| s.edges.likely_from = v);
+}
+
+/// An answer's effect as the result-script op that applies it (the speaker and the context
+/// player as targets); `None` when Morrowind has nothing to route it to (logged).
+pub fn effect_op(effect: &DialogueEffect, sheets: &dyn MwSheets) -> Option<ResultEffect> {
+    match effect {
+        DialogueEffect::Disposition(delta) => Some(ResultEffect::ModDisposition { target: Target::Speaker, delta: *delta }),
+        DialogueEffect::Stat { stat, delta } => {
+            #[expect(clippy::cast_precision_loss, reason = "stat deltas are small integers")]
+            let delta = *delta as f32;
+            let stat = sheets.table()?.table.find(&stat.to_ascii_lowercase())?;
+            Some(ResultEffect::Stats { target: Target::Player, ops: vec![StatOp::ModBase { stat, delta }] })
+        }
+        DialogueEffect::Gold(g) => {
+            let count = u32::try_from(g.unsigned_abs()).unwrap_or(u32::MAX);
+            let (target, item) = (Target::Player, RecordId::new(GOLD));
+            Some(if *g >= 0 { ResultEffect::AddItem { target, item, count } } else { ResultEffect::RemoveItem { target, item, count } })
+        }
+        DialogueEffect::Fact { key, value } => {
+            #[expect(clippy::cast_precision_loss, reason = "script variables are f32 in Morrowind")]
+            let value = *value as f32;
+            if let Some(name) = key.strip_prefix("world.var.") {
+                Some(ResultEffect::SetGlobal { name: RecordId::new(name), value })
+            } else if let Some(name) = key.strip_prefix("speaker.var.") {
+                Some(ResultEffect::SetLocal { target: Target::Speaker, name: RecordId::new(name), value })
+            } else {
+                debug!("dialogue: effect fact `{key}` has no Morrowind route");
+                None
+            }
+        }
+    }
+}
+
+impl Rpg {
+    /// Applies an answer's effects for `ctx` (its speaker and player).
+    pub(crate) fn apply_dialogue_effects(&mut self, ctx: &ConversationCtx, effects: &[DialogueEffect], sheets: &dyn MwSheets) {
+        for e in effects {
+            if let Some(op) = effect_op(e, sheets) {
+                let events = self.apply(None, ctx, op, sheets);
+                debug_assert!(events.is_empty() || matches!(e, DialogueEffect::Fact { .. }), "{e:?}");
+            }
+        }
+    }
+
+    /// A stat's display name from a fact key (`player.stat.<id>`), else the key.
+    fn stat_label(&self, key: &str) -> String {
+        stat_id(key)
+            .and_then(|id| self.content.stat_names.get(&RecordId::new(id)))
+            .cloned()
+            .unwrap_or_else(|| key.to_owned())
+    }
+
+    /// Reports fired rules to memory (`RuleFired`).
+    fn report(&self, mem: &mut DialogueMemory, fired: &[RuleIdx], ctx: &ConversationCtx, now: DialogueTick) {
+        for &rule in fired {
+            mem.fire(&self.content.dialogue.rules.db, &RuleFired { rule, ctx: QueryCtx::from(ctx), tick: now });
+        }
+    }
+
+    /// The player picked option `value` of the open conversation (module docs).
+    #[allow(clippy::too_many_arguments)]
+    pub fn pick_option(
+        &mut self,
+        talk: &mut Talk,
+        view: &mut DialogueView,
+        value: i32,
+        mem: &mut DialogueMemory,
+        now: DialogueTick,
+        settings: &OptionSettings,
+        sheets: &dyn MwSheets,
+    ) -> Result<Option<CheckTry>, String> {
+        let ctx = talk.session.ctx().clone();
+        let rolls = settings.check_rules();
+        let (picked, tried) = {
+            let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
+            let dlg = &self.content.dialogue;
+            let rules = MwRuleDialogue::new(dlg, &v);
+            let picked = talk.session.pick_option(&dlg.db, &rules, &option_env(dlg, &rules, &*mem, now, settings), value).map_err(|e| e.to_string())?;
+            match picked.check.clone() {
+                None => (picked, None),
+                Some(id) => {
+                    let check = dlg.rules.checks.get(&id).ok_or_else(|| CheckError::Unknown(id.clone()).to_string())?;
+                    let tried = checks::resolve(check, &rolls, &dlg.rules.db, rules.facts(), mem, &QueryCtx::from(&ctx), now)
+                        .map_err(|e| e.to_string())?;
+                    let answered = talk
+                        .session
+                        .answer_check(&dlg.db, &rules, &option_env(dlg, &rules, &*mem, now, settings), &tried)
+                        .map_err(|e| e.to_string())?;
+                    (answered, Some(tried))
+                }
+            }
+        };
+        if let Some(t) = &tried {
+            info!("dialogue: check {} rolled {} at {}\u{2030}: {} by {}", t.check, t.roll, t.odds, if t.passed { "passed" } else { "failed" }, t.margin);
+        }
+        self.report(mem, &picked.fired, &ctx, now);
+        self.after(talk, view, &picked.out, sheets);
+        let effects: Vec<DialogueEffect> =
+            picked.out.iter().filter_map(|o| if let DialogueOutput::Effect(e) = o { Some(e.clone()) } else { None }).collect();
+        self.apply_dialogue_effects(&ctx, &effects, sheets);
+        if let Some(concept) = &picked.answered {
+            self.passives(view, &ctx, concept, mem, now, settings, sheets);
+        }
+        talk.lines_seen = talk.session.history().len();
+        self.refresh_options(talk, view, mem, now, settings, sheets);
+        Ok(tried)
+    }
+
+    /// The per-frame step of an open conversation: the passives of lines shown since the last
+    /// call, then the option rows (stats or memory may have changed them).
+    #[allow(clippy::too_many_arguments)]
+    pub fn options_tick(
+        &mut self,
+        talk: &mut Talk,
+        view: &mut DialogueView,
+        mem: &mut DialogueMemory,
+        now: DialogueTick,
+        settings: &OptionSettings,
+        sheets: &dyn MwSheets,
+    ) {
+        let shown = talk.session.history().len();
+        if shown > talk.lines_seen {
+            talk.lines_seen = shown;
+            let ctx = talk.session.ctx().clone();
+            let concept = talk.session.history().last().and_then(|l| {
+                let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
+                MwRuleDialogue::new(&self.content.dialogue, &v).line_concept(&l.topic)
+            });
+            if let Some(concept) = concept {
+                self.passives(view, &ctx, &concept, mem, now, settings, sheets);
+            }
+        }
+        self.refresh_options(talk, view, mem, now, settings, sheets);
+    }
+
+    /// The skill interjections after a line of `concept`, shown and reported.
+    #[allow(clippy::too_many_arguments)]
+    fn passives(
+        &self,
+        view: &mut DialogueView,
+        ctx: &ConversationCtx,
+        concept: &Concept,
+        mem: &mut DialogueMemory,
+        now: DialogueTick,
+        settings: &OptionSettings,
+        sheets: &dyn MwSheets,
+    ) {
+        let found = {
+            let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
+            let dlg = &self.content.dialogue;
+            let rules = MwRuleDialogue::new(dlg, &v);
+            options::passives(&option_env(dlg, &rules, &*mem, now, settings), &rules, ctx, concept)
+        };
+        self.report(mem, &found.fired, ctx, now);
+        view.apply_outputs(&self.content.dialogue.db, &found.out);
+    }
+
+    /// The window's option rows for the open conversation.
+    fn refresh_options(
+        &self,
+        talk: &Talk,
+        view: &mut DialogueView,
+        mem: &dyn MemoryView,
+        now: DialogueTick,
+        settings: &OptionSettings,
+        sheets: &dyn MwSheets,
+    ) {
+        let ctx = talk.session.ctx();
+        let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
+        let dlg = &self.content.dialogue;
+        let rules = MwRuleDialogue::new(dlg, &v);
+        let env = option_env(dlg, &rules, mem, now, settings);
+        let rolls = settings.check_rules();
+        let labels = OptionLabels::default();
+        let q = Query::new(Concept::Greeting, QueryCtx::from(ctx), now);
+        let req_name = |r: &Req| self.stat_label(dlg.rules.db.table().text(r.key));
+        let rows = talk
+            .session
+            .options(&env)
+            .iter()
+            .filter_map(|row| {
+                let label = row.label.as_ref().map_or_else(String::new, |l| rules.render(ctx, &l.topic, &l.response));
+                let shown = row.check.as_ref().and_then(|id| dlg.rules.checks.get(id)).map(|c| {
+                    let have = dlg.rules.db.read_fact(c.stat, &q, rules.facts(), mem).number().unwrap_or(0.0);
+                    CheckShown {
+                        stat: self.stat_label(dlg.rules.db.table().text(c.stat)),
+                        odds: checks::odds(&rolls, c.spec, have),
+                        score: c.spec.mode == CheckMode::Score,
+                        have,
+                        dc: c.spec.dc,
+                        critical: c.critical,
+                    }
+                });
+                option_row(row, &label, shown.as_ref(), &req_name, &labels, settings.edges)
+            })
+            .collect();
+        view.set_options(rows);
+    }
+}
+
+/// The env options and passives evaluate against.
+fn option_env<'a>(
+    dlg: &'a mw_rpg::MwDialogue,
+    rules: &'a MwRuleDialogue<'_>,
+    mem: &'a dyn MemoryView,
+    now: DialogueTick,
+    settings: &OptionSettings,
+) -> OptionEnv<'a> {
+    let mut env = OptionEnv::new(&dlg.rules.db, rules.facts(), mem, now).with_checks(&dlg.rules.checks);
+    env.max = options::max_options(settings.max);
+    env.passive_max = options::passive_count(settings.passive_max);
+    env
+}
+
+/// The lab controls ([`LabCommand`]).
+#[allow(clippy::needless_pass_by_value)]
+fn run_lab_commands(
+    mut commands: MessageReader<LabCommand>,
+    mut stats_out: MessageWriter<StatCommand>,
+    stats: Option<Res<MwStats>>,
+    mem: Option<ResMut<DialogueMemory>>,
+) {
+    let mut mem = mem;
+    for cmd in commands.read() {
+        match cmd {
+            LabCommand::RaiseSkills => {
+                let Some(stats) = stats.as_deref() else {
+                    warn!("talk lab: no stats to raise");
+                    continue;
+                };
+                let ops = LAB_SKILLS
+                    .iter()
+                    .filter_map(|s| stats.table.table.find(s))
+                    .map(|stat| StatOp::ModBase { stat, delta: LAB_RAISE })
+                    .collect();
+                stats_out.write(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Debug, ops));
+                info!("talk lab: {} +{LAB_RAISE}", LAB_SKILLS.join(", "));
+            }
+            LabCommand::ResetChecks => {
+                if let Some(mem) = mem.as_deref_mut() {
+                    *mem = DialogueMemory::new(mem.params());
+                    info!("talk lab: dialogue memory cleared (checks can be tried again)");
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "checks_tests.rs"]
+mod tests;

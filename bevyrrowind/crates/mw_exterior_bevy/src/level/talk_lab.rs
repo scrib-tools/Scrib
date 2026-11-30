@@ -1,23 +1,42 @@
-//! The talk lab (`view level:talk-lab`, scene `level-talk-lab`; `docs/specs/test-levels.md` "Talk lab", DQ-39d):
-//! three NPCs from real records for the quick-reply check (DJ-15). No lab keys: the reply keys are the game's
-//! (`quick_replies/reply_1..4`), and the reply panel itself confirms each press (the picked row stays highlighted).
-//! The one overlay line says what to do.
+//! The talk lab (`view level:talk-lab`, scene `level-talk-lab`; `docs/specs/test-levels.md` "Talk lab"):
+//! three NPCs from real records.
+//!
+//! - Quick replies (DJ-15, DQ-39d): the reply keys are the game's (`quick_replies/reply_1..4`), and the reply
+//!   panel itself confirms each press (the picked row stays highlighted).
+//! - Checks and gated options (DJ-11, DQ-42b): Arrille, the trader, offers the showcase set under his greeting
+//!   and "latest rumors" (`data/dialogue/checks.ron`). Two lab keys: `=` raises the tested skills
+//!   (Speechcraft, Mercantile) by 5, `-` forgets every check try so a failed option reopens; each press shows a
+//!   confirmation line under the overlay for a few seconds.
 
 use bevy::prelude::*;
+use mw_rpg_bevy::dialogue::checks::{LAB_RAISE, LAB_SKILLS, LabCommand};
 
 /// The level's name: the lab's overlay runs in it.
 pub const LEVEL: &str = "talk-lab";
 
 /// The overlay line.
-pub const LINE: &str = "F11 walk  ·  go up to someone: they greet you  ·  1-4 / D-pad reply  ·  wait or walk on to ignore";
+pub const LINE: &str =
+    "F11 walk  ·  go up to someone: they greet you  ·  1-4 / D-pad reply  ·  talk to the trader for options  ·  = skills +5  ·  - forget checks";
+
+/// How long a key's confirmation stays on screen.
+// tunables: const (fixture of a test scene's overlay, not a game value)
+const CONFIRM_S: f32 = 3.0;
 
 /// The overlay line's marker.
 #[derive(Component)]
 pub struct TalkLabText;
 
-/// Adds the lab's overlay to a level run.
+/// The confirmation line's marker and its time left.
+#[derive(Component, Default)]
+pub struct TalkLabConfirm(f32);
+
+/// The lab keys: `=` raises the tested skills, `-` forgets the checks.
+pub const KEYS: [(KeyCode, LabCommand); 2] = [(KeyCode::Equal, LabCommand::RaiseSkills), (KeyCode::Minus, LabCommand::ResetChecks)];
+
+/// Adds the lab's overlay and keys to a level run.
 pub fn add(app: &mut App) {
-    app.add_systems(Startup, spawn_overlay);
+    // Registered by the dialogue host too (a no-op then); here so a run without records still starts.
+    app.add_message::<LabCommand>().add_systems(Startup, spawn_overlay).add_systems(Update, (press_keys, fade_confirm).chain());
 }
 
 fn spawn_overlay(mut commands: Commands) {
@@ -29,4 +48,49 @@ fn spawn_overlay(mut commands: Commands) {
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
         Node { position_type: PositionType::Absolute, top: Val::Px(6.0), left: Val::Px(6.0), padding: UiRect::all(Val::Px(6.0)), ..Node::default() },
     ));
+    commands.spawn((
+        TalkLabConfirm::default(),
+        Text::new(""),
+        TextFont::from_font_size(15.0),
+        TextColor(Color::srgb(0.6, 1.0, 0.6)),
+        Node { position_type: PositionType::Absolute, top: Val::Px(38.0), left: Val::Px(12.0), ..Node::default() },
+    ));
+}
+
+/// What a key's confirmation says.
+pub fn confirmation(cmd: LabCommand) -> String {
+    match cmd {
+        LabCommand::RaiseSkills => format!("{} +{LAB_RAISE}", LAB_SKILLS.map(capitalised).join(", ")),
+        LabCommand::ResetChecks => "Checks forgotten: failed options can be tried again".to_owned(),
+    }
+}
+
+fn capitalised(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn press_keys(input: Res<ButtonInput<KeyCode>>, mut out: MessageWriter<LabCommand>, mut confirm: Query<(&mut Text, &mut TalkLabConfirm)>) {
+    for (key, cmd) in KEYS {
+        if input.just_pressed(key) {
+            out.write(cmd);
+            for (mut text, mut left) in &mut confirm {
+                text.0 = confirmation(cmd);
+                left.0 = CONFIRM_S;
+            }
+        }
+    }
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn fade_confirm(time: Res<Time>, mut confirm: Query<(&mut Text, &mut TalkLabConfirm)>) {
+    for (mut text, mut left) in &mut confirm {
+        if left.0 > 0.0 {
+            left.0 -= time.delta_secs();
+            if left.0 <= 0.0 {
+                text.0.clear();
+            }
+        }
+    }
 }

@@ -32,7 +32,8 @@ use sf_records::RecordId;
 use sf_rpg::barks::{BarkCut, BarkLine, BarkQueue};
 use sf_rpg::replies::{self as r, ReplyCommand, ReplyEnd, ReplyHost, ReplyOffers, ReplyParams, ReplyResolved, ReplyStep};
 use sf_rpg::rules::{DialogueMemory, DialogueTick, LineRef};
-use sf_rpg::{ActorKey, PlayerId};
+use mw_rpg::MwSheets;
+use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
 use sf_ui::{ActionDef, ActionRef, Keymap};
 use sf_ui_bevy::{ScreenStackRes, UiKeymap, UiRegistryRes, keymap_bindings};
 
@@ -138,14 +139,16 @@ impl Rpg {
         self.content.replies.text(&line.response)
     }
 
-    /// The pack's effect of a picked reply rule: its disposition change on the speaker.
-    fn apply_reply(&mut self, resolved: &ReplyResolved) {
+    /// The effects of a picked reply rule (its `effects`, as an option answer's: DQ-42b), on its
+    /// speaker and player.
+    fn apply_reply(&mut self, resolved: &ReplyResolved, sheets: &dyn MwSheets) {
         let (ReplyEnd::Picked(_), Some(rule)) = (&resolved.end, &resolved.rule) else { return };
-        if let Some(effect) = self.content.replies.effect(rule)
-            && effect.disposition != 0
-        {
-            self.state.npcs.modify(resolved.speaker, effect.disposition);
-        }
+        let rules = &self.content.dialogue.rules;
+        let Some(idx) = rules.pack_rule(rule) else { return };
+        let effects = rules.db.rule(idx).effects.clone();
+        let Some(base) = self.content.actors.get(&resolved.speaker).map(|a| a.facts.id.clone()) else { return };
+        let ctx = ConversationCtx { player: resolved.player, speaker: resolved.speaker, speaker_base: base, choice: None };
+        self.apply_dialogue_effects(&ctx, &effects, sheets);
     }
 }
 
@@ -153,11 +156,12 @@ impl Rpg {
 fn settle(
     step: ReplyStep,
     rpg: &mut Rpg,
+    sheets: &dyn MwSheets,
     queue: &mut BarkQueue,
     open: &mut MessageWriter<OpenTalk>,
     out: &mut MessageWriter<ReplyResolved>,
 ) {
-    rpg.apply_reply(&step.resolved);
+    rpg.apply_reply(&step.resolved, sheets);
     if let Some(cue) = step.cue {
         queue.push_later(cue);
     }
@@ -224,7 +228,7 @@ fn run_replies(
         steps.extend(offers.tick(now, &replies, &rules.db, &facts));
     }
     for step in steps {
-        settle(step, &mut rpg, &mut queue, &mut open, &mut out);
+        settle(step, &mut rpg, &sheets, &mut queue, &mut open, &mut out);
     }
 }
 

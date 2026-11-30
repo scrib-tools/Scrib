@@ -28,6 +28,7 @@ use mw_rpg::{
     ActorFacts, BoundItems, DispositionExtras, DispositionInput, GlobalNumber, MwDialogue, MwRuleDialogue, MwResults, MwSheets, MwSlot,
     MwAi, MwView, MwWorld, NoSheets, NpcStates, PersuasionSession, ResultCall, ResultEffect, ResultRunner, ResultState, ScriptVar, Target, VarType, clothing_value, rank_name, record_clothing_value,
 };
+use mw_rpg::DialoguePack;
 use mw_rpg::replies::PackReplies;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRuns, ScriptAiPush};
 use mw_script::aifn::package_type;
@@ -64,6 +65,7 @@ use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
 use crate::stats::MwStats;
 
 pub mod barks;
+pub mod checks;
 mod global_scripts;
 mod local_scripts;
 mod persuasion;
@@ -221,8 +223,10 @@ struct Content {
     /// What the AI script reads see (`GetAIPackageDone`, `GetCurrentAIPackage`): the walkers'
     /// [`AiRuns`] as of the last [`sync_ai_runs`].
     ai_runs: AiRuns,
-    /// The pack's quick replies: line text and reply effects (the rules are in `dialogue`).
+    /// The pack's quick replies: their line text (the rules and effects are in `dialogue`).
     replies: PackReplies,
+    /// Attribute and skill display names by id (GMSTs): option rows and interjections.
+    stat_names: BTreeMap<RecordId, String>,
 }
 
 /// Bevy's default `Time<Fixed>` rate (64 Hz), the tick rate when the host gives none.
@@ -235,6 +239,8 @@ pub struct Talk {
     pub speaker: ActorKey,
     /// Persuasion's bookkeeping for this conversation ([`Rpg::persuade`], settled at goodbye).
     pub persuasion: PersuasionSession,
+    /// Lines of the session's history whose passives ran ([`Rpg::options_tick`]).
+    pub lines_seen: usize,
 }
 
 /// The game's RPG host: content, state, the result runner.
@@ -528,10 +534,14 @@ impl Rpg {
     }
 
     /// [`Self::new`] for a host ticking at `tick_hz`: the pack's quick-reply rules
-    /// (`data/dialogue/replies.ron`, DQ-39c) compile beside the INFOs with their seconds in ticks.
+    /// (`data/dialogue/replies.ron`, DQ-39c) and showcase checks (`data/dialogue/checks.ron`,
+    /// DQ-42b) compile beside the INFOs with their seconds in ticks.
     pub fn new_at(records: Arc<RecordDb>, tick_hz: f32) -> Result<Self, String> {
         let replies = PackReplies::builtin().map_err(|e| e.to_string())?;
-        let dialogue = MwDialogue::from_records_with(&records, &replies.rules, tick_hz).map_err(|e| e.to_string())?;
+        let mut pack = replies.to_pack();
+        pack.extend(DialoguePack::builtin_checks().map_err(|e| e.to_string())?);
+        let dialogue = MwDialogue::from_records_with(&records, &pack, tick_hz).map_err(|e| e.to_string())?;
+        let stat_names = mw_rpg::checks::stat_names(&records);
         let global_types = records
             .iter::<GlobalVariable>()
             .map(|(gid, g)| {
@@ -579,6 +589,7 @@ impl Rpg {
                 containers,
                 ai_runs: AiRuns::default(),
                 replies,
+                stat_names,
             },
             state: RpgState::default(),
             results: MwResults::new(),
@@ -820,8 +831,9 @@ impl Rpg {
             let rules = MwRuleDialogue::new(&self.content.dialogue, &view);
             DialogueSession::open(&self.content.dialogue.db, &rules, ctx)
         };
-        let mut talk = Talk { session, speaker, persuasion: PersuasionSession::default() };
+        let mut talk = Talk { session, speaker, persuasion: PersuasionSession::default(), lines_seen: 0 };
         let mut view = DialogueView::new(name);
+        view.set_skill_names(self.content.stat_names.clone());
         self.after(&mut talk, &mut view, &out, sheets);
         Some((talk, view))
     }
@@ -1125,6 +1137,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
     script_audio::add(app);
     barks::add(app);
     replies::add(app);
+    checks::add(app);
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()
@@ -1442,9 +1455,11 @@ fn keep_journal_seen(mut changes: MessageReader<JournalSeenChanged>, mut store: 
     }
 }
 
-/// Window requests → the session (action buttons → [`Rpg::route_action`]); a closed
+/// Window requests → the session (action buttons → [`Rpg::route_action`], option rows →
+/// [`Rpg::pick_option`]), then the passives and option rows ([`Rpg::options_tick`]); a closed
 /// conversation closes its window. The fixed tick (`StatTick`, 0 without the stats plugin)
 /// seeds persuasion rolls.
+#[allow(clippy::too_many_arguments)]
 fn host_dialogue(
     mut requests: MessageReader<DialogueRequestEvent>,
     mut rpg: ResMut<Rpg>,
@@ -1453,6 +1468,7 @@ fn host_dialogue(
     sheets: DialogueSheets,
     mut stack: ResMut<ScreenStackRes>,
     tick: Option<Res<StatTick>>,
+    mut options: checks::OptionHost,
 ) {
     let Some(mut active) = active else {
         requests.clear();
@@ -1461,10 +1477,25 @@ fn host_dialogue(
     let tick = tick.map_or(0, |t| u64::from(t.0));
     let screen = active.screen;
     let Ok(mut window) = screens.get_mut(screen) else { return };
+    let now = options.tick.as_deref().copied().unwrap_or_default();
+    let settings = options.settings.as_deref().copied().unwrap_or_default();
     for event in requests.read() {
-        if event.screen == screen {
-            rpg.request_at(&mut active.talk, &mut window.view, &event.request, &sheets, tick);
+        if event.screen != screen {
+            continue;
         }
+        match (&event.request, options.mem.as_deref_mut()) {
+            (DialogueRequest::PickOption(value), Some(mem)) => {
+                if let Err(e) = rpg.pick_option(&mut active.talk, &mut window.view, *value, mem, now, &settings, &sheets) {
+                    warn!("dialogue: option {value} refused: {e}");
+                }
+            }
+            (request, _) => rpg.request_at(&mut active.talk, &mut window.view, request, &sheets, tick),
+        }
+    }
+    if let Some(mem) = options.mem.as_deref_mut()
+        && *active.talk.session.state() != SessionState::Ended
+    {
+        rpg.options_tick(&mut active.talk, &mut window.view, mem, now, &settings, &sheets);
     }
     if window.view.is_closed() {
         stack.0.close("dialogue");
