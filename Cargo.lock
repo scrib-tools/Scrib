@@ -9388,6 +9388,7 @@ dependencies = [
  "ktx2",
  "ron",
  "serde",
+ "sf_tunables",
  "texpresso",
 ]
 

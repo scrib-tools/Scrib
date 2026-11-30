@@ -12,6 +12,7 @@ intel_tex_2.workspace = true
 ktx2.workspace = true
 serde.workspace = true
 texpresso.workspace = true
+sf_tunables.workspace = true
 
 [dev-dependencies]
 # `profile` round trip in the data format profiles ship in.

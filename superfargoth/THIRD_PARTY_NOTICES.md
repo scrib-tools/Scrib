@@ -312,3 +312,37 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## ByroRedux (texture streaming)
+
+- Source: https://github.com/matiaszanolli/ByroRedux, commit `f7da2b3d6bdee6e9ba92615e474e1bbd3f8fbec2` (owner
+  decision 2026-11-30: port its texture streaming as directly as the language allows).
+- Licence: MIT, copyright "2026 ByroRedux contributors".
+- Ported into: `crates/sf_texture/src/stream/` (from `crates/renderer/src/texture_registry/{residency,budget,mod,upload,release}.rs`,
+  `crates/renderer/src/texture_registry_tests.rs`, `crates/renderer/src/mesh.rs` texel density, `byroredux/src/texture_streamer.rs`)
+  and `crates/sf_texture_bevy/src/stream*.rs` (the stream pool and the GPU level copy of `texture_streamer.rs` and
+  `upload.rs`), with the changes listed in each file's header.
+
+```text
+MIT License
+
+Copyright (c) 2026 ByroRedux contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
