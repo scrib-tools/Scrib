@@ -473,7 +473,10 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Questions: (1) A: do the bottle, the cup and the book each throw a candle shadow onto the table (B: the bottle's short,
   the book's missing)? (2) Does B show a dark round patch on the ground under the street light that A does not have?
   (3) A: are the table top, the bottle and the ground free of speckles or stripes? (4) Apart from these, do A and B look alike?
-- Status: awaiting owner.
+- Status: PASS 2026-11-30 (owner): 1 yes, 2 yes, 3 yes, 4 "mostly: the shadows of the objects on the table in B are a bit
+  botched" (B worse, as expected). New: the street lantern's holding piece casts no shadow at its base in either arm
+  (A leaves the whole model out, B's light sits at the hook inside 25 cm): goes to BG-119 (only the glowing part stays
+  out of its own shadow once the light moves there). Next: `shadow.lamp.bias.texel` default on + DECISIONS line.
 
 ### SH-47: Things right next to a lamp cast its shadow (BG-79, built 2026-11-30, off by default)
 - Built: `shadow.lamp.fixture_out`: the lamp's near plane drops from 25 cm to 5 cm and its own model is left out of its
