@@ -1,6 +1,7 @@
 # Combat load (C27): the roll by equipment load
 
-Status: spec 2026-12-01 (loop-combat, C27-S); review C27-R next, then the build rows C27a (framework) and C27b (game).
+Status: spec 2026-12-01 (loop-combat, C27-S), reviewed 2026-12-01 (C27-R: claims checked against the code, vanilla
+weights from UESP); next the build rows C27a (framework), C27b (game), C27c (owner check).
 Build row: C27 in the [combat roadmap](../../../docs/roadmaps/combat.md). Parent spec: [combat.md](combat.md) "Moveset
 sheet" (move entry) and "Poise" (the armour it trades against). Morrowind mapping:
 [combat-adapter.md](../../../bevyrrowind/docs/specs/combat-adapter.md) "Roll by load (C27)".
@@ -17,12 +18,15 @@ fighter alike (player, NPCs, a remote player), in both views (one dodge `MoveSpe
 - One roll per sheet (V): the 1H sword sheet's `roll` (`mw_combat/data/movesets/sword_1h.ron` 117-132: rate 1.6,
   `root_scale` 0.75, i-frames 0.02-0.40 s, cost 12, `Cancel(Dodge)` at 0.58 s) and `backstep` (`still: true`, rank 20).
 - Move choice (V): a sheet move compiles to an `sf_action::MoveRule` whose `Entry` predicates all must pass
-  (`sf_action/src/rule.rs` `Entry`; checked in `step.rs` `entry()` ~330-375, each failure a `Refused` reason); the
-  highest rank among passing rules starts. `still` (C2c) is the precedent for a sheet-authored predicate.
+  (`sf_action/src/rule.rs` `Entry`; checked in `step.rs` `entry()` ~330-375, each failure a `Refused` reason); rules
+  are tried by category, then highest rank (`rule.rs` 661). `still` (C2c) is the precedent for a sheet-authored
+  predicate (`sf_combat/src/sheet.rs` 190 `MoveDef.still` -> 837 `Entry { still, .. }`).
 - Per-character inputs to the step (V): the shell writes components before `ActionSystems::Step` (`ActionGate`,
   `LockAim`, `PhysicsHandBack` in `sf_action_bevy/src/lib.rs` 160-175) that become `Sense` fields.
-- No load anywhere in `sf_combat` or `sf_action` (V, grep). Saves store none of `Fighter`, `MoveRule` or `Sense` (V: no
-  match in `sf_save_bevy/src`).
+- No load anywhere in `sf_combat` or `sf_action` (V, grep). Saves store `sf_action::ActionState` (V:
+  `sf_save_bevy/src/sections/character.rs`), which holds no `Entry`, `Sense` or `Fighter`: no save format change.
+- Sheet load warnings (V): `CompiledSheet.warnings: Vec<String>` (`sheet.rs` 457, pushed at 650-716); `sf_combat` has
+  no logging dependency, so the load lint is one more warning there.
 
 ## Canonical technique and sources
 
@@ -36,7 +40,8 @@ Sources (search-result text, pages not read in full: U): Sportskeeda "How to dod
 "Elden Ring equip load explained" (same tiers as DS3); Fextralife DS3 "Equip Load"
 (https://darksouls3.wiki.fextralife.com/Equip+Load); Attack of the Fanboy (heavy from 71 %: boundary sources disagree by
 1 %); i-frame counts from the DS3 wiki and Steam threads (U, sources disagree, as `combat-review.md` row "Dodge tiers by
-load" already noted). Also No Rest for the Wicked (gamerguides "Equip load and dodging", U): the same tiered-dodge model.
+load" already noted). C27-R tried to read the wiki pages in full: Fextralife refused the fetch and wiki.gg served a bot
+challenge, so they stay U; four independent pages agree on 30 / 70 / 100. Also No Rest for the Wicked (gamerguides "Equip load and dodging", U): the same tiered-dodge model.
 
 ## Reuse check
 
@@ -65,14 +70,16 @@ load" already noted). Also No Rest for the Wicked (gamerguides "Equip load and d
   (a fighter with no load data rolls as today).
 - **`sf_combat::load`**: `LoadTiers { medium, heavy, over }` from the tunables, `classify(ratio) -> LoadClass`:
   `< medium` Light, `< heavy` Medium, `<= over` Heavy, `> over` Over (strictly over, as Sportskeeda and OpenMW's
-  overburden `> 1.0`). Non-finite or negative ratio = Light, with a debug log.
+  overburden `> 1.0`). Non-finite or negative ratio = Light (no logging in the Bevy-free crate; the content clamps).
 - **`sf_combat_bevy::EquipLoad(f32)`**: the fighter's ratio, written by content at its stat refresh (equip change,
   attribute change); the combat shell classifies it each tick into `ActionLoad` (`set_if_neq`). Presentation never
   writes it (net: the host computes it; a remote player is another fighter).
 - **Sheet**: `MoveDef.load: Vec<LoadClass>` copied into `Entry.load` (as `still`). A sheet gives each roll variant its own
   move (`roll` `[Light]`, `roll_mid` `[Medium]`, `roll_heavy` `[Heavy]`) and its backstep `[Light, Medium, Heavy]`. Load
-  check: a sheet whose Dodge moves leave a non-Over class with no roll warns (that fighter could not roll at that load).
-  Sheets with no `load` anywhere behave exactly as before.
+  lint (a `CompiledSheet.warnings` line): when any Dodge move names a `load`, every class but Over needs a directed
+  (`still: false`) Dodge move that admits it, else "no roll at <class>". Sheets with no `load` anywhere behave exactly as
+  before and raise no warning. The variants are separate moves, so openers that chain from a roll (`from: [...]`) list
+  every variant; the sword sheet has none today (all its `from` are `[Any]`).
 
 ## Tunables
 
@@ -90,9 +97,10 @@ source `Industry` (ER/DS3 tiers above); load-checked `medium <= heavy <= over`. 
 
 ## Owner check
 
-CB-19 in `level-sparring` (C27c): a key cycles the player's armour (bare / full medium / full heavy, as the dummy's L key),
-the overlay shows the load class; mash the roll in each and compare distance and recovery, and that heavy shrugs off a
-light hit but rolls short. Asked in third and first person (decision 19).
+CB-19 in `level-sparring` (C27c): a key cycles the player's armour through real sets (load needs real weights: the
+dummy's L key dresses a synthetic `full_set` with weight classes only), the overlay shows the set, the load class and a
+confirmation; mash the roll in each and compare distance and recovery, and that heavy shrugs off a light hit but rolls
+short. Asked in third and first person (decision 19).
 
 ## Open
 

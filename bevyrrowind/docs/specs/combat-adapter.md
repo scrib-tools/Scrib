@@ -107,22 +107,31 @@ refresh (equip, attribute change) for the rules wrapper. Keys `mw.combat.poise.*
 
 ## Roll by load (C27)
 
-Framework: [combat-load.md](../../../superfargoth/docs/specs/combat-load.md) (spec 2026-12-01). Bevyrrowind supplies each
-fighter's `EquipLoad` ratio at the same refresh that sets its poise pool (`mw_player_bevy::poise`, same worn outfit).
+Framework: [combat-load.md](../../../superfargoth/docs/specs/combat-load.md) (spec + review 2026-12-01). Bevyrrowind
+supplies each fighter's `EquipLoad` ratio at the same refresh that sets its poise pool (`mw_player_bevy::poise`): the
+same `hit_feel::with_npc_worn` lookup, summing `Armor.data.weight` of the worn pieces (`outfit_pieces` keeps only the
+weight class, so the build adds the weight sum beside it). The worn list holds armour and clothing only (`Item` enum),
+so no weapon (below).
 - **Ratio** = worn armour and shield weight / (Strength × `fEncumbranceStrMult` × `mw.combat.load.equip_share`).
   Capacity is Morrowind's own (`mw_stats::derived::capacity`, OpenMW `getCapacity`); the share (0.2-2, 0.85, `Guess`)
-  makes it an equip-load capacity. At Strength 50 a full set at the light weight cap (GMST base 100 × `fLightMaxMod` 0.6
-  = 60) is 0.28 (Light), at the medium cap (× `fMedMaxMod` 0.9 = 90) 0.42 (Medium); heavy sets climb into Heavy and,
-  at low Strength, Over. The build prints every full vanilla set's class at Strength 30 / 50 / 80 (a measurement test)
-  to calibrate the share; the owner judges the feel (CB-19).
+  makes it an equip-load capacity. Full vanilla sets (helm, cuirass, 2 pauldrons, greaves, boots, 2 gauntlets; shield
+  apart), weights from UESP "Morrowind:Base Armor" (raw wikitext read in full 2026-12-01): glass 45 (light), bonemold
+  81.4 (medium), steel 103, ebony 206, daedric 309 (heavy). At Strength 50 (equip capacity 212.5): glass 0.21 Light,
+  bonemold 0.38 and steel 0.48 Medium, ebony 0.97 Heavy, daedric 1.45 Over (rolls from Strength 73, Heavy). That is the
+  intended trade (Souls: the heaviest set needs the stat); the build's measurement test prints every full set at
+  Strength 30 / 50 / 80 and CB-19 asks the owner whether the Daedric line feels right.
 - **Overburden**: carrying more than capacity is Over whatever the worn ratio: Morrowind's own rule (OpenMW
   `apps/openmw/mwclass/npc.cpp` 890-892 and 920-921 @ `388d36c`: move speed and jump 0 when normalized encumbrance > 1).
   Joins once the inventory carries weight (`mw_rpg_bevy` inventory leftover "weight and encumbrance").
 - Weapon weight joins when the held weapon has a gameplay source (C29w's blocker). Creatures: no load (Light).
+- **CB-19 sets** (C27c): the player cycles bare / glass / bonemold / ebony / daedric by real record ids (weights from the
+  db), not the dummy L key's synthetic `full_set` (weight classes only, no weights).
 - **Sword sheet** (`sword_1h.ron`): `roll` `[Light]` as today; `roll_mid` `[Medium]` same clip and i-frames, `root_scale`
   0.65, `Cancel` windows +0.06 s; `roll_heavy` `[Heavy]` rate 1.3, `root_scale` 0.55, i-frames 0.02-0.37 s (DS3's 12 of
   13 frames), cancels +0.15 s; `backstep` `[Light, Medium, Heavy]`. Values `Guess`, sheet data (live-tunable like the
-  other sheet moves), judged at CB-19.
+  other sheet moves), judged at CB-19. Checked against the roll clip (root travel stops at clip 0.867 s, sheet comment):
+  at rate 1.6 travel ends at move 0.54 s, so `roll_mid`'s cancels (0.62 / 0.64 / 0.66 s) are pure extra recovery; at
+  1.3 it ends at 0.67 s, `roll_heavy`'s cancels (0.71 / 0.73 / 0.75 s) follow it. Accept stays 0.25 s on all three.
 
 ## Damage types, armour and resistances (C13)
 
