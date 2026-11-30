@@ -9,9 +9,10 @@ use sf_rpg::{
     DialogueDb, EntryDraft, GameTime, LinkError, LinkRules, RpgCommand, StageFlags, TopicEntry,
     TopicKind, WorldRpg,
 };
+use sf_rpg::rules::RuleDef;
 use tes3::esp::{Dialogue, DialogueInfo, DialogueType2, QuestState};
 
-use crate::rules::MwRules;
+use crate::rules::{MwRules, PackRuleError};
 
 /// The persuasion topic shown when only a disposition check failed.
 pub const INFO_REFUSAL: &str = "info refusal";
@@ -92,6 +93,15 @@ impl MwJournalDb {
     }
 }
 
+/// Why the dialogue did not load.
+#[derive(Debug, thiserror::Error)]
+pub enum DialogueLoadError {
+    #[error(transparent)]
+    Link(#[from] LinkError),
+    #[error(transparent)]
+    Pack(#[from] PackRuleError),
+}
+
 /// Morrowind's dialogue data: the framework `DialogueDb`, the journal table and the INFO
 /// records the rules read. Built once at load; not saved.
 #[derive(Clone, Debug)]
@@ -106,6 +116,15 @@ pub struct MwDialogue {
 impl MwDialogue {
     /// From the merged record db: INFO order per topic rebuilt from `prev_id` links.
     pub fn from_records(records: &RecordDb) -> Result<Self, LinkError> {
+        Self::from_records_with(records, &[], 0.0).map_err(|e| match e {
+            DialogueLoadError::Link(e) => e,
+            DialogueLoadError::Pack(_) => unreachable!("no pack rules"),
+        })
+    }
+
+    /// [`Self::from_records`] with a pack's own rules compiled beside the INFOs
+    /// ([`MwRules::compile_with`]; quick replies, DQ-39c).
+    pub fn from_records_with(records: &RecordDb, pack: &[RuleDef], tick_hz: f32) -> Result<Self, DialogueLoadError> {
         let mut per_topic: HashMap<&str, Vec<&DialogueInfo>> = HashMap::new();
         // `iter` is first-definition order, i.e. load order then file order.
         for (key, info) in records.iter::<DialogueInfo>() {
@@ -117,13 +136,25 @@ impl MwDialogue {
             let infos = per_topic.remove(id.as_str()).unwrap_or_default();
             (dial.clone(), order_infos(&infos))
         });
-        Self::from_topics(topics)
+        Self::from_topics_with(topics, pack, tick_hz)
     }
 
     /// From topics whose INFOs are already in priority order (tests, tools).
     pub fn from_topics(
         topics: impl IntoIterator<Item = (Dialogue, Vec<DialogueInfo>)>,
     ) -> Result<Self, LinkError> {
+        Self::from_topics_with(topics, &[], 0.0).map_err(|e| match e {
+            DialogueLoadError::Link(e) => e,
+            DialogueLoadError::Pack(_) => unreachable!("no pack rules"),
+        })
+    }
+
+    /// [`Self::from_topics`] with a pack's own rules.
+    pub fn from_topics_with(
+        topics: impl IntoIterator<Item = (Dialogue, Vec<DialogueInfo>)>,
+        pack: &[RuleDef],
+        tick_hz: f32,
+    ) -> Result<Self, DialogueLoadError> {
         let mut db = DialogueDb::new();
         let mut journal = MwJournalDb::default();
         let mut infos = HashMap::new();
@@ -158,7 +189,7 @@ impl MwDialogue {
             .collect();
         db.set_greetings(greetings);
         db.build_linker(LINK_RULES)?;
-        let rules = Arc::new(MwRules::compile(&db, &infos));
+        let rules = Arc::new(MwRules::compile_with(&db, &infos, pack, tick_hz)?);
         Ok(Self { db, journal, infos, rules })
     }
 

@@ -28,6 +28,7 @@ use mw_rpg::{
     ActorFacts, BoundItems, DispositionExtras, DispositionInput, GlobalNumber, MwDialogue, MwRuleDialogue, MwResults, MwSheets, MwSlot,
     MwAi, MwView, MwWorld, NoSheets, NpcStates, PersuasionSession, ResultCall, ResultEffect, ResultRunner, ResultState, ScriptVar, Target, VarType, clothing_value, rank_name, record_clothing_value,
 };
+use mw_rpg::replies::PackReplies;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRuns, ScriptAiPush};
 use mw_script::aifn::package_type;
 use serde::{Deserialize, Serialize};
@@ -67,6 +68,7 @@ mod global_scripts;
 mod local_scripts;
 mod persuasion;
 mod pin;
+pub mod replies;
 mod script_audio;
 mod services;
 pub mod service_list_screen;
@@ -218,7 +220,13 @@ struct Content {
     /// What the AI script reads see (`GetAIPackageDone`, `GetCurrentAIPackage`): the walkers'
     /// [`AiRuns`] as of the last [`sync_ai_runs`].
     ai_runs: AiRuns,
+    /// The pack's quick replies: line text and reply effects (the rules are in `dialogue`).
+    replies: PackReplies,
 }
+
+/// Bevy's default `Time<Fixed>` rate (64 Hz), the tick rate when the host gives none.
+// tunables: const (Bevy's own default, mirrored; the host passes its real rate to `Rpg::new_at`)
+pub const DEFAULT_TICK_HZ: f32 = 64.0;
 
 /// One conversation (host side).
 pub struct Talk {
@@ -513,9 +521,16 @@ fn declared_locals(text: &str) -> HashMap<RecordId, VarType> {
 }
 
 impl Rpg {
-    /// Over the loaded records (DIAL/INFO, GLOB, CELL names).
+    /// Over the loaded records (DIAL/INFO, GLOB, CELL names), at Bevy's default fixed rate.
     pub fn new(records: Arc<RecordDb>) -> Result<Self, String> {
-        let dialogue = MwDialogue::from_records(&records).map_err(|e| e.to_string())?;
+        Self::new_at(records, DEFAULT_TICK_HZ)
+    }
+
+    /// [`Self::new`] for a host ticking at `tick_hz`: the pack's quick-reply rules
+    /// (`data/dialogue/replies.ron`, DQ-39c) compile beside the INFOs with their seconds in ticks.
+    pub fn new_at(records: Arc<RecordDb>, tick_hz: f32) -> Result<Self, String> {
+        let replies = PackReplies::builtin().map_err(|e| e.to_string())?;
+        let dialogue = MwDialogue::from_records_with(&records, &replies.rules, tick_hz).map_err(|e| e.to_string())?;
         let global_types = records
             .iter::<GlobalVariable>()
             .map(|(gid, g)| {
@@ -562,6 +577,7 @@ impl Rpg {
                 bound,
                 containers,
                 ai_runs: AiRuns::default(),
+                replies,
             },
             state: RpgState::default(),
             results: MwResults::new(),
@@ -1091,7 +1107,8 @@ struct DevGiveRing;
 /// start for dev screenshots ([`OpenAtStart`]).
 pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
     let Some(db) = db else { return };
-    let mut rpg = match Rpg::new(db) {
+    let hz = app.world().get_resource::<bevy_time::Time<bevy_time::Fixed>>().map_or(DEFAULT_TICK_HZ, barks::fixed_hz);
+    let mut rpg = match Rpg::new_at(db, hz) {
         Ok(r) => r,
         Err(e) => {
             warn!("dialogue off: {e}");
@@ -1106,6 +1123,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
     }
     script_audio::add(app);
     barks::add(app);
+    replies::add(app);
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()

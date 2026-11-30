@@ -1,0 +1,115 @@
+// Quick replies under a greeting (quick-replies.md "Morrowind content", DQ-39c). Rules are
+// `sf.dialogue.rule` records (sf_rpg RuleDef): `replies.bark.greet` attachers pick a set,
+// `reply.<set>` rules are its options (one per slot, rank order), their `then` concept is the
+// speaker's answer, `talk.open` opens the dialogue window, `reply.<set>.ignored` is said when the
+// player lets the offer run out. Lines are our own writing (Morrowind has no quick replies).
+// `labels`: every pack line's text by response id, until string tables (DQ-37a).
+// `effects`: what a picked reply does beyond memory, by reply rule id.
+(
+    rules: [
+        // Attachers: which set a greeting offers. A guard asks every 2 minutes at most; anyone
+        // else only when they like the player well enough.
+        (
+            id: "replies.guard",
+            concept: Named("replies.bark.greet"),
+            criteria: ["speaker.class is guard"],
+            cooldown: Some((scope: Speaker, seconds: 120.0)),
+            replies: Some("guard"),
+        ),
+        (
+            id: "replies.common",
+            concept: Named("replies.bark.greet"),
+            criteria: ["speaker.class is not guard", "speaker.disposition >= 30"],
+            cooldown: Some((scope: Speaker, seconds: 120.0)),
+            replies: Some("common"),
+        ),
+
+        // The guard set.
+        (
+            id: "reply.guard.pass",
+            concept: Named("reply.guard"),
+            priority: 30,
+            slot: Some("defuse"),
+            line: Some((topic: "replies", response: "reply.guard.pass")),
+            then: Some((concept: "reply.guard.pass_ok", delay_s: 0.4, who: Speaker)),
+        ),
+        (
+            id: "reply.guard.retort",
+            concept: Named("reply.guard"),
+            priority: 20,
+            slot: Some("retort"),
+            line: Some((topic: "replies", response: "reply.guard.retort")),
+            then: Some((concept: "reply.guard.retort_ok", delay_s: 0.4, who: Speaker)),
+            writes: [(key: "memory.speaker.insulted", op: Set(1), expires_s: Some(600.0))],
+        ),
+        (
+            id: "reply.guard.talk",
+            concept: Named("reply.guard"),
+            priority: 10,
+            slot: Some("talk"),
+            line: Some((topic: "replies", response: "reply.guard.talk")),
+            then: Some((concept: "talk.open", who: Speaker)),
+        ),
+        (
+            id: "reply.guard.pass_ok",
+            concept: Named("reply.guard.pass_ok"),
+            line: Some((topic: "replies", response: "reply.guard.pass_ok")),
+        ),
+        (
+            id: "reply.guard.retort_ok",
+            concept: Named("reply.guard.retort_ok"),
+            line: Some((topic: "replies", response: "reply.guard.retort_ok")),
+        ),
+        (
+            id: "reply.guard.ignored",
+            concept: Named("reply.guard.ignored"),
+            line: Some((topic: "replies", response: "reply.guard.ignored")),
+        ),
+
+        // The common set.
+        (
+            id: "reply.common.hello",
+            concept: Named("reply.common"),
+            priority: 30,
+            slot: Some("defuse"),
+            line: Some((topic: "replies", response: "reply.common.hello")),
+            then: Some((concept: "reply.common.hello_ok", delay_s: 0.4, who: Speaker)),
+        ),
+        (
+            id: "reply.common.busy",
+            concept: Named("reply.common"),
+            priority: 20,
+            slot: Some("retort"),
+            line: Some((topic: "replies", response: "reply.common.busy")),
+        ),
+        (
+            id: "reply.common.talk",
+            concept: Named("reply.common"),
+            priority: 10,
+            slot: Some("talk"),
+            line: Some((topic: "replies", response: "reply.common.talk")),
+            then: Some((concept: "talk.open", who: Speaker)),
+        ),
+        (
+            id: "reply.common.hello_ok",
+            concept: Named("reply.common.hello_ok"),
+            line: Some((topic: "replies", response: "reply.common.hello_ok")),
+        ),
+    ],
+    labels: {
+        "reply.guard.pass": "Just passing through.",
+        "reply.guard.retort": "Mind your own business.",
+        "reply.guard.talk": "I'd like a word.",
+        "reply.guard.pass_ok": "Move along, then.",
+        "reply.guard.retort_ok": "Careful how you speak to the Watch.",
+        "reply.guard.ignored": "Hmph. Outlanders.",
+        "reply.common.hello": "Good day to you.",
+        "reply.common.busy": "Not now.",
+        "reply.common.talk": "Do you have a moment?",
+        "reply.common.hello_ok": "And to you.",
+    },
+    effects: {
+        "reply.guard.retort": (disposition: -5),
+        "reply.common.busy": (disposition: -1),
+    },
+)

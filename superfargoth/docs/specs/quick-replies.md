@@ -225,3 +225,11 @@ page (now the hands-on preview), Cyberpunk now links its walkthrough. Confirmed 
   (`REPLY_ACTIONS`), the input layer's key name and the text hook's label (the slot id when it has none). `press` returns
   the `ReplyCommand` and highlights the row; `resolved` highlights a host-reported pick, fades an ignore and closes a
   cancel at once; `update(dt)` closes after `ui.replies.confirm_s` (the fade reuses it). `bar(now)` hides once picked.
+- **DQ-39c (2026-12-01):** `mw_rpg::replies::PackReplies` reads `bevyrrowind/data/dialogue/replies.ron` (rules, `labels` =
+  text of every pack line by response id, so outcome lines too, `effects` = disposition only until a gold set exists);
+  `MwRules::compile_with` / `MwDialogue::from_records_with` add pack rules in the one INFO build; `Rpg::new_at(records,
+  tick_hz)`. Host `mw_rpg_bevy::dialogue::replies` (fixed tick after the bark queue; keys `quick_replies/reply_1..4` in a
+  context at `UI_CONTEXT_PRIORITY - 1`; `OpenTalk` -> the window). Bark subtitles fall back to pack text. Fix found
+  here: a `then`/reply answer was dropped by its speaker's own gap or a busy speaker; `BarkCue.follow_up` now skips
+  both gaps and waits within its TTL (sf_rpg barks). Not yet: Classic preset (no preset exists), interrupt cancels
+  (DQ-31c). Tests: `mw_rpg` pack 2, `mw_rpg_bevy` synthetic + real install (Seyda Neen `chargen boat guard 1`).

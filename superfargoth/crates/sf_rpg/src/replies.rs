@@ -383,7 +383,8 @@ impl ReplyOffers {
                 cue = Some(
                     BarkCue::new(open.offer.speaker, then.concept.clone(), BarkUrgency::Reaction, due)
                         .with(event::REPLY, FactValue::Id(option.slot.clone()))
-                        .with(event::REASON, FactValue::Id(open.offer.set.clone())),
+                        .with(event::REASON, FactValue::Id(open.offer.set.clone()))
+                        .follow_up(),
                 );
             }
         }
@@ -410,6 +411,7 @@ impl ReplyOffers {
             let cue = (end == ReplyEnd::Ignored).then(|| {
                 BarkCue::new(speaker, ignored_concept(&o.offer.set), BarkUrgency::Reaction, now)
                     .with(event::REASON, FactValue::Id(o.offer.set.clone()))
+                    .follow_up()
             });
             out.push(ReplyStep { resolved: resolved(o, None, end, now), cue, open_talk: false, fired: None });
             false

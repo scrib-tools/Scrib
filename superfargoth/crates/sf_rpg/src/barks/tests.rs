@@ -302,3 +302,37 @@ fn defaults_convert_seconds_to_ticks() {
     assert_eq!((p.max_concurrent, p.max_queries_per_tick), (3, 8));
     assert!(p.preempt);
 }
+
+/// A follow-up (a rule's `then`, a quick reply's answer) waits for its busy speaker within its
+/// TTL instead of dropping, then skips the speaker's own gap and the concept gap; a plain cue
+/// still obeys both.
+#[test]
+fn follow_up_waits_for_its_speaker_and_skips_the_gaps() {
+    let mut rig = Rig::new(params(), World::default().with(1, 5.0).with(2, 6.0).with(3, 30.0));
+    rig.q.push(cue(1, "bark.thief", BarkUrgency::Reaction, 0));
+    rig.q.push(cue(3, "bark.alarm", BarkUrgency::Alarm, 0));
+    assert_eq!(speakers(&rig.run(0, 8)), vec![3, 1]);
+    // Speaker 1 is still talking: its follow-up waits.
+    rig.q.push(cue(1, "bark.greet", BarkUrgency::Reaction, 2).follow_up());
+    assert!(rig.run(2, 8).lines.is_empty());
+    assert_eq!(rig.q.pending(), 1, "kept, not dropped");
+    // Its line ended: the follow-up is said inside the speaker's 40-tick gap.
+    rig.q.finished(ActorKey(1));
+    assert_eq!(speakers(&rig.run(3, 8)), vec![1]);
+    rig.q.finished(ActorKey(1));
+    // A plain cue of the same speaker is still held by the gap.
+    rig.q.push(cue(1, "bark.idle", BarkUrgency::Ambient, 4));
+    assert!(rig.run(4, 8).lines.is_empty());
+    assert_eq!(rig.q.pending(), 0, "dropped");
+    // A follow-up of a concept said 5 ticks ago nearby is not deduped; a plain one is.
+    rig.q.push(cue(2, "bark.thief", BarkUrgency::Reaction, 5));
+    assert!(rig.run(5, 8).lines.is_empty());
+    rig.q.push(cue(2, "bark.thief", BarkUrgency::Reaction, 6).follow_up());
+    assert_eq!(speakers(&rig.run(6, 8)), vec![2]);
+    // A follow-up whose speaker never stops talking expires with its TTL (15 ticks).
+    rig.q.push(cue(3, "bark.greet", BarkUrgency::Reaction, 7).follow_up());
+    assert!(rig.run(22, 8).lines.is_empty());
+    assert_eq!(rig.q.pending(), 1);
+    assert!(rig.run(23, 8).lines.is_empty());
+    assert_eq!(rig.q.pending(), 0, "past its TTL");
+}

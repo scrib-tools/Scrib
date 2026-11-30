@@ -9,6 +9,8 @@ description = "Morrowind RPG adapter: DIAL/INFO filtering, topic linking, journa
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+# `replies`: the pack's quick-reply data (`data/dialogue/replies.ron`, DQ-39c).
+ron.workspace = true
 thiserror.workspace = true
 tes3 = { workspace = true, features = ["esp"] }
 sf_records.workspace = true

@@ -297,6 +297,7 @@ fn pick_fires_memory_and_cues_then_with_event_reply() {
     assert_eq!(cue.concept, id("reply.guard.retort_ok"));
     assert_eq!(cue.urgency, BarkUrgency::Reaction);
     assert_eq!(cue.tick, DialogueTick(108), "due after then's 0.5 s");
+    assert!(cue.follow_up, "the answer waits for the greeting and skips the speaker's gap");
     let ctx: SmallVec<[(FactKey, FactValue); 4]> =
         [(event::REPLY, FactValue::Id(id("retort"))), (event::REASON, FactValue::Id(id("guard")))].into_iter().collect();
     assert_eq!(cue.context, ctx);
@@ -340,6 +341,7 @@ fn timeout_on_at_tick_and_not_before_is_ignored_with_a_cue() {
     assert_eq!(cue.concept, id("reply.guard.ignored"));
     assert_eq!(cue.urgency, BarkUrgency::Reaction);
     assert_eq!(cue.tick, DialogueTick(150));
+    assert!(cue.follow_up);
     assert!(r.offers.is_empty());
 }
 

@@ -5813,6 +5813,7 @@ dependencies = [
  "mw_ui",
  "mw_vfs",
  "postcard",
+ "ron",
  "serde",
  "sf_calendar",
  "sf_ids",

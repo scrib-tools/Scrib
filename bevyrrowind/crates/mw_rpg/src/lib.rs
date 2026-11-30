@@ -15,6 +15,7 @@ mod equip;
 mod filter;
 mod levelled;
 mod persuasion;
+pub mod replies;
 mod result;
 mod rule_dialogue;
 mod rules;
@@ -35,7 +36,7 @@ pub use barter::{
     provider_facts, record_entry_stack, trade_item,
 };
 pub use db::{
-    INFO_REFUSAL, JournalStage, LINK_RULES, MwDialogue, MwJournalDb, MwQuest, response_id,
+    DialogueLoadError, INFO_REFUSAL, JournalStage, LINK_RULES, MwDialogue, MwJournalDb, MwQuest, response_id,
 };
 pub use disposition::{
     DispositionExtras, DispositionInput, PlayerFaction, derived_disposition, derived_disposition_unclamped,
@@ -51,7 +52,7 @@ pub use persuasion::{
 };
 pub use rule_dialogue::MwRuleDialogue;
 pub use rules::{
-    CompileStats, MwFacts, MwKey, MwRules, SERVICE_REFUSAL_CONCEPT, VOICE_CONCEPTS, voice_concept,
+    CompileStats, MwFacts, MwKey, MwRules, PackRuleError, SERVICE_REFUSAL_CONCEPT, VOICE_CONCEPTS, voice_concept,
 };
 pub use result::{ResultCall, ResultEffect, ResultError, ResultRunner, Target};
 pub use api::{Checkpoint, GameOp, GameRun, GameView, MwWorld, ScriptVar};
@@ -102,3 +103,5 @@ mod tests_stats;
 mod tests_training;
 #[cfg(test)]
 mod tests_rules;
+#[cfg(test)]
+mod tests_replies;

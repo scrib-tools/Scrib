@@ -13,8 +13,8 @@ use std::collections::{HashMap, HashSet};
 use sf_records::RecordId;
 use sf_rpg::rules::{
     CmpOp, Concept, Criterion, FactKey, FactPath, FactResolver, FactSpec, FactValue, Facts, LineRef, MemoryView,
-    MissingIs, Mode, NoMemory, NoResolver, PRIORITY_CONTENT, Query, QueryCtx, QuestField, Rule, RuleDb, RuleDbBuilder, Selection,
-    Test, event, sym,
+    MissingIs, Mode, NoMemory, NoResolver, PRIORITY_CONTENT, Query, QueryCtx, QuestField, Rule, RuleDb, RuleDbBuilder, RuleDef,
+    RuleError, Selection, Test, event, sym,
 };
 use sf_rpg::{ConversationCtx, DialogueDb, TopicKind};
 use tes3::esp::{DialogueInfo, Filter, FilterComparison, FilterFunction, FilterType, FilterValue, Sex};
@@ -114,6 +114,11 @@ struct Compiler {
 }
 
 impl Compiler {
+    fn finish(self, conversation: HashSet<RecordId>) -> MwRules {
+        let keys = self.resolver.keys.borrow().clone();
+        MwRules { db: self.b.build(), keys, conversation, stats: self.stats }
+    }
+
     /// A framework key, or a raw `mw.*` key when the text does not parse.
     fn key(&mut self, text: &str, fallback: MwKey) -> FactKey {
         if let Ok(k) = self.b.table().intern(text, &self.resolver) {
@@ -285,9 +290,39 @@ fn literal(v: FilterValue) -> f64 {
     }
 }
 
+/// A pack rule (`sf.dialogue.rule`) the compile refused.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("pack rule {id}: {error}")]
+pub struct PackRuleError {
+    pub id: RecordId,
+    pub error: RuleError,
+}
+
 impl MwRules {
     /// Compiles every topic of `db` (INFOs from `infos`, in the order `db` holds them).
     pub fn compile(db: &DialogueDb, infos: &HashMap<RecordId, DialogueInfo>) -> Self {
+        let (c, conversation) = Self::infos(db, infos);
+        c.finish(conversation)
+    }
+
+    /// [`Self::compile`] plus a pack's own rules beside the INFOs (quick replies, DQ-39c:
+    /// `replies.<concept>` attachers, `reply.<set>` options, outcome lines), their seconds in
+    /// ticks at the host's `tick_hz`. One build: the DB is immutable once built.
+    pub fn compile_with(
+        db: &DialogueDb,
+        infos: &HashMap<RecordId, DialogueInfo>,
+        pack: &[RuleDef],
+        tick_hz: f32,
+    ) -> Result<Self, PackRuleError> {
+        let (mut c, conversation) = Self::infos(db, infos);
+        for def in pack {
+            c.b.insert_def(def, &c.resolver, tick_hz).map_err(|error| PackRuleError { id: def.id.clone(), error })?;
+        }
+        Ok(c.finish(conversation))
+    }
+
+    /// Every INFO compiled into a builder not yet built.
+    fn infos(db: &DialogueDb, infos: &HashMap<RecordId, DialogueInfo>) -> (Compiler, HashSet<RecordId>) {
         let mut c = Compiler { b: RuleDbBuilder::new(), resolver: KeyResolver::default(), stats: CompileStats::default() };
         let mut conversation = HashSet::new();
         // Greetings: one concept, the index running across `greeting 0..9` in order
@@ -313,8 +348,7 @@ impl MwRules {
                 c.service_refusals(id, &entry.responses, infos);
             }
         }
-        let keys = c.resolver.keys.borrow().clone();
-        Self { db: c.b.build(), keys, conversation, stats: c.stats }
+        (c, conversation)
     }
 
     pub fn key(&self, i: u32) -> Option<&MwKey> {

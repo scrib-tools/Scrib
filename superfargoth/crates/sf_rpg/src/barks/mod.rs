@@ -42,11 +42,22 @@ pub struct BarkCue {
     pub context: SmallVec<[(FactKey, FactValue); 4]>,
     /// The host tick it was noticed on (its age counts from here).
     pub tick: DialogueTick,
+    /// Part of an exchange already under way (a rule's `then`, a quick reply's answer): the
+    /// speaker's own gap and the concept gap do not hold it, and a speaker still talking makes it
+    /// wait (within its TTL) instead of dropping it.
+    pub follow_up: bool,
 }
 
 impl BarkCue {
     pub fn new(speaker: ActorKey, concept: impl Into<RecordId>, urgency: BarkUrgency, tick: DialogueTick) -> Self {
-        Self { speaker, concept: concept.into(), urgency, context: SmallVec::new(), tick }
+        Self { speaker, concept: concept.into(), urgency, context: SmallVec::new(), tick, follow_up: false }
+    }
+
+    /// Marks the cue a follow-up ([`Self::follow_up`]).
+    #[must_use]
+    pub fn follow_up(mut self) -> Self {
+        self.follow_up = true;
+        self
     }
 
     #[must_use]
@@ -264,6 +275,14 @@ struct Said {
     tick: u64,
 }
 
+/// What the gates say about a cue this tick.
+enum Gate {
+    Pass,
+    Drop,
+    /// A follow-up whose speaker is still talking: next tick, within its TTL.
+    Wait,
+}
+
 /// A cue resolved against the world for one tick.
 struct Ready {
     cue: BarkCue,
@@ -384,8 +403,13 @@ impl BarkQueue {
 
         let mut iter = ready.into_iter();
         while let Some(r) = iter.next() {
-            if !self.gates_pass(&r, t, facts, db) {
-                continue;
+            match self.gates(&r, t, facts, db) {
+                Gate::Pass => {}
+                Gate::Drop => continue,
+                Gate::Wait => {
+                    self.cues.push(r.cue);
+                    continue;
+                }
             }
             // The concurrent cap: wait-free drop, or a cut of the least urgent, oldest line.
             let cut = if p.max_concurrent > 0 && self.playing.len() >= p.max_concurrent as usize {
@@ -410,22 +434,28 @@ impl BarkQueue {
         out
     }
 
-    /// Free speaker, `speaker.can_speak`, the speaker's gap, the concept gap nearby.
-    fn gates_pass(&self, r: &Ready, t: u64, facts: &dyn Facts, db: &RuleDb) -> bool {
-        if self.playing.iter().any(|pl| pl.speaker == r.cue.speaker) || self.last_line.contains_key(&r.cue.speaker) {
-            return false;
+    /// Free speaker, `speaker.can_speak`, the speaker's gap, the concept gap nearby. A follow-up
+    /// skips both gaps and waits for a busy speaker.
+    fn gates(&self, r: &Ready, t: u64, facts: &dyn Facts, db: &RuleDb) -> Gate {
+        let busy = self.playing.iter().any(|pl| pl.speaker == r.cue.speaker);
+        if r.cue.follow_up && busy {
+            return Gate::Wait;
+        }
+        if busy || (!r.cue.follow_up && self.last_line.contains_key(&r.cue.speaker)) {
+            return Gate::Drop;
         }
         if let Some(spec) = db.table().spec(frame::SPEAKER_CAN_SPEAK) {
             let ctx = QueryCtx { player: r.player, speaker: Some(r.cue.speaker), speaker_base: Some(r.base.clone()), listener: Some(Holder::Player(r.player)) };
             if facts.get(&ctx, frame::SPEAKER_CAN_SPEAK, spec).number().is_some_and(|v| v == 0.0) {
-                return false;
+                return Gate::Drop;
             }
         }
         let radius = self.params.dedupe_radius_m;
         let gap = self.params.concept_gap_ticks;
-        !(radius > 0.0
+        let repeated = radius > 0.0
             && gap > 0
-            && self.said.iter().any(|s| s.concept == r.cue.concept && t.saturating_sub(s.tick) < gap && dist(s.pos, r.pos) <= radius))
+            && self.said.iter().any(|s| s.concept == r.cue.concept && t.saturating_sub(s.tick) < gap && dist(s.pos, r.pos) <= radius);
+        if repeated && !r.cue.follow_up { Gate::Drop } else { Gate::Pass }
     }
 
     #[expect(clippy::too_many_arguments, reason = "one tick's state, passed through from run")]
@@ -452,7 +482,8 @@ impl BarkQueue {
         if let Some(then) = &pick.response.then {
             // A bark's listener is a player, who never barks: only the speaker follows up.
             if then.who == FollowWho::Speaker {
-                let mut next = BarkCue::new(r.cue.speaker, then.concept.clone(), r.cue.urgency, DialogueTick(now.0 + u64::from(then.delay_ticks)));
+                let mut next =
+                    BarkCue::new(r.cue.speaker, then.concept.clone(), r.cue.urgency, DialogueTick(now.0 + u64::from(then.delay_ticks))).follow_up();
                 next.context.clone_from(&r.cue.context);
                 self.delayed.push(next);
             }

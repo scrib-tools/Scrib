@@ -113,7 +113,7 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(FixedUpdate, run_barks.after(GreetSystems::Decide).before(GreetSystems::Apply));
 }
 
-fn fixed_hz(t: &Time<Fixed>) -> f32 {
+pub(super) fn fixed_hz(t: &Time<Fixed>) -> f32 {
     1.0 / t.timestep().as_secs_f32().max(1.0e-4)
 }
 
@@ -132,9 +132,9 @@ fn bind_settings(app: &mut App) {
 }
 
 /// The world a tick of barks sees: loaded record actors by key, and the player.
-struct Host {
-    actors: HashMap<ActorKey, (RecordId, [f32; 3])>,
-    player: Option<[f32; 3]>,
+pub(super) struct Host {
+    pub(super) actors: HashMap<ActorKey, (RecordId, [f32; 3])>,
+    pub(super) player: Option<[f32; 3]>,
 }
 
 impl BarkHost for Host {
@@ -177,7 +177,10 @@ impl Rpg {
     /// and whether the INFO has a sound.
     pub(crate) fn bark_said(&mut self, line: &BarkLine, sheets: &dyn mw_rpg::MwSheets) -> Option<(String, bool)> {
         let base = self.content.actors.get(&line.speaker)?.facts.id.clone();
-        let info = self.content.dialogue.info(&line.line.response)?.clone();
+        let Some(info) = self.content.dialogue.info(&line.line.response).cloned() else {
+            // A pack line (quick replies, DQ-39c): its text, no voice, no result script.
+            return self.content.replies.text(&line.line.response).map(|t| (t.to_owned(), false));
+        };
         let ctx = ConversationCtx { player: line.listener, speaker: line.speaker, speaker_base: base, choice: Some(0) };
         let (subtitle, effects) = {
             let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
@@ -205,7 +208,7 @@ impl Rpg {
 
 /// The queue and its clock.
 #[derive(SystemParam)]
-struct BarkState<'w> {
+pub(super) struct BarkState<'w> {
     queue: ResMut<'w, BarkQueue>,
     mem: ResMut<'w, DialogueMemory>,
     tick: ResMut<'w, DialogueTick>,
@@ -216,14 +219,14 @@ struct BarkState<'w> {
 
 /// Where the actors and the player stand.
 #[derive(SystemParam)]
-struct BarkWorld<'w, 's> {
+pub(super) struct BarkWorld<'w, 's> {
     actors: Query<'w, 's, (Entity, &'static Character, Option<&'static CharacterPlacement>, &'static GlobalTransform)>,
     bodies: Query<'w, 's, &'static GlobalTransform, With<PlayerBody>>,
     cameras: Query<'w, 's, &'static GlobalTransform, With<FreeCameraState>>,
 }
 
 impl BarkWorld<'_, '_> {
-    fn host(&self) -> Host {
+    pub(super) fn host(&self) -> Host {
         let actors = self
             .actors
             .iter()
@@ -239,7 +242,7 @@ impl BarkWorld<'_, '_> {
 
 /// The host tick (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
-fn run_barks(
+pub(super) fn run_barks(
     mut rpg: ResMut<Rpg>,
     mut state: BarkState,
     world: BarkWorld,
