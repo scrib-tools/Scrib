@@ -16,6 +16,7 @@ mod filter;
 mod levelled;
 mod persuasion;
 mod result;
+mod rules;
 mod runner;
 mod script_ai;
 mod script_host;
@@ -46,6 +47,9 @@ pub use persuasion::{
     AiNudge, PersuaderStats, PersuasionInput, PersuasionKind, PersuasionOutcome, PersuasionRatings, PersuasionSession,
     persuader_stats, persuasion_ai_ops, persuasion_change, persuasion_input, persuasion_ratings, persuasion_roll,
     session_perm_change, speechcraft_use,
+};
+pub use rules::{
+    CompileStats, MwFacts, MwKey, MwRules, SERVICE_REFUSAL_CONCEPT, VOICE_CONCEPTS, voice_concept,
 };
 pub use result::{ResultCall, ResultEffect, ResultError, ResultRunner, Target};
 pub use api::{Checkpoint, GameOp, GameRun, GameView, MwWorld, ScriptVar};
@@ -94,3 +98,5 @@ mod tests_services;
 mod tests_stats;
 #[cfg(test)]
 mod tests_training;
+#[cfg(test)]
+mod tests_rules;

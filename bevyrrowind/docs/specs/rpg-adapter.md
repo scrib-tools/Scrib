@@ -320,3 +320,10 @@ journal (world state) and shows the last lines greyed within `dialogue.resume.wi
 
 Slice notes (slice 2 `MwDialogue`/`MwDialogueRules`, W3 interpreter, persuasion in the host 2026-11-08) live in
 [archive/rpg-adapter-as-built.md](archive/rpg-adapter-as-built.md).
+
+**DQ-24a (2026-12-01).** `mw_rpg::rules` (`rules.rs`): `MwRules::compile` runs in `MwDialogue::from_topics` (so
+`from_records` too; `MwDialogue::rules`, an `Arc`), criteria as the table above (`mw.*` keys: `MwKey`, readable text,
+a raw `mw.raw.<n>` fallback for ids the dotted form cannot carry: 0 on the install). `MwFacts` over `MwView`; picks
+`topic` (Info Refusal), `greeting`, `voice`, `service_refusal`. Real install: 28,045 rules, 114,565 criteria, built in
+~0.17 s; equivalence exact over 902,268 queries (142 speakers x 3 states x every topic), 0.70 µs/query vs 2.51 for
+`accepts` (debug test build). Not wired into the session yet (DQ-24b).

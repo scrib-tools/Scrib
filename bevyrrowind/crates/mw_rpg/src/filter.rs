@@ -415,7 +415,7 @@ impl MacroSource for Macros<'_, '_> {
     }
 }
 
-fn starts_with_ci(text: &str, prefix: &str) -> bool {
+pub(crate) fn starts_with_ci(text: &str, prefix: &str) -> bool {
     text.get(..prefix.len())
         .is_some_and(|p| p.eq_ignore_ascii_case(prefix))
 }

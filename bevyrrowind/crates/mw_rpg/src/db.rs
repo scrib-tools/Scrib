@@ -2,6 +2,7 @@
 //! `DialogueDb`").
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{
@@ -9,6 +10,8 @@ use sf_rpg::{
     TopicKind, WorldRpg,
 };
 use tes3::esp::{Dialogue, DialogueInfo, DialogueType2, QuestState};
+
+use crate::rules::MwRules;
 
 /// The persuasion topic shown when only a disposition check failed.
 pub const INFO_REFUSAL: &str = "info refusal";
@@ -96,6 +99,8 @@ pub struct MwDialogue {
     pub db: DialogueDb,
     pub journal: MwJournalDb,
     infos: HashMap<RecordId, DialogueInfo>,
+    /// The INFOs compiled onto the rule database (DQ-24a); shared, built once.
+    pub rules: Arc<MwRules>,
 }
 
 impl MwDialogue {
@@ -153,7 +158,8 @@ impl MwDialogue {
             .collect();
         db.set_greetings(greetings);
         db.build_linker(LINK_RULES)?;
-        Ok(Self { db, journal, infos })
+        let rules = Arc::new(MwRules::compile(&db, &infos));
+        Ok(Self { db, journal, infos, rules })
     }
 
     pub fn info(&self, response: &RecordId) -> Option<&DialogueInfo> {
