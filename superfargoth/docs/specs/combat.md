@@ -51,6 +51,7 @@ part a field on `Contact`, `Outcome` or `MoveSpec` or a new `source`, never a se
 | Parry | Lies of P perfect guard (first frames of the raise) [M]; Mordhau parry + riposte [V pcgamer]; Sekiro payoff = posture break | window on raise, attacker poise damage, no HUD bar |
 | Criticals | ER backstab/riposte x2-3.5, paired clips [M]; UE Motion Warping aligns a montage to a target | rules multiplier; two ordinary clips aligned by `Warp` |
 | Damage | ER types, per-type defence, status buildup [M]; UE GAS attributes apart from notifies | packet ≤ 3 types + ≤ 2 buildups, ids only |
+| Step-in | UE Motion Warping window to the strike [V docs]; Sekiro-like clamped lunge, falls short, tracking stops pre-strike [R6 §5] | additive `Step` window along the facing, clamped, stateless (C4w) |
 | Push | Dark Messiah kick, hazard kills [M] | `Kick` class, `Environment` contacts with credit |
 | Views | Avowed one timing in both views [V gamedeveloper]; Chivalry 2, Mordhau: 3P is a camera option, feint/morph for all [V gamepressure] | one rules core, per-view profile |
 | Unseen hits | Doom/Arkham token caps, Arkham attacker icon [V Sulman]; Dead Island 2 cuts unseen damage | tokens + cues; no view-aware rule (owner Q9) |
@@ -335,6 +336,54 @@ The third-person profile of "Views"; contacts never read the lock.
 Lock acquire, break (20 m, 1.5 s unseen, death, traversal), framing, locked locomotion and soft aim as built:
 [history](archive/combat-history.md) "Lock-on and camera as built (moved from combat.md 2026-11-26)". Left: C4c.
 
+## Attack step-in (C4w)
+
+Owner Q2 2026-11-25: an attack commits "with a short step-in". Swing clips with no net travel (Morrowind's go out and
+back, 0.02-0.52 m, so they play `root_scale` 0: `bevyrrowind/docs/specs/combat-clips.md`) would otherwise swing in
+place at a target one step too far.
+
+**Sources (read 2026-12-01).** UE Motion Warping: a montage window, placed from near the start to the moment the strike
+lands, adjusts the root so it lines up with a named warp target, with Warp Translation and Ignore Z switches
+([UE docs](https://dev.epicgames.com/documentation/unreal-engine/motion-warping-in-unreal-engine),
+[`URootMotionModifier_Warp`](https://dev.epicgames.com/documentation/unreal-engine/API/Plugins/MotionWarping/URootMotionModifier_Warp);
+search summaries, U). Sekiro-like rules (R6 §5, `superfargoth/docs/research/animation/06-souls-combat-feel.md`, from
+sekiro-rs `2ad2539`): tracking is yaw, separate from translation; the translation toward the target is clamped and
+deliberately falls short of a far target; with no target nothing changes; the late-roll gap comes from tracking that
+stops before the strike. Skyrim's True Directional Movement mod corrects melee angle toward an enemy without a lock
+([Nexus](https://www.nexusmods.com/skyrimspecialedition/mods/51614), U). No sourced numbers for any shipped game: the
+defaults below are `Guess`, tuned live at CB-1r. Elden Ring and God of War tracking values: not found, dropped.
+
+**Canonical technique, adapted.** A UE-style warp window, but additive and clamped rather than snapped: an `Owner::Clip`
+window `Step { max, stop, cone }` (`sf_action::WindowKind`, values in the window, cm and deg as integers like
+`Turn`). Each tick the window overlaps (move time, so `TimeWarp` and hit-stop apply: a held clock steps nothing), with
+`f` = this tick's facing after the `Turn`/`NoTurn` and clip yaw, and `T` = the lock target, else an attack's soft-aim
+target (the same `Sense` fields the `Turn` windows read), planar:
+
+1. No `T`, or `T` outside `cone` (half-angle from `f`): no step.
+2. `need = dot(T, f) - stop`; `need <= 0`: no step.
+3. `step = min(need * dt / (end - t0), max * dt / (end - start))`, added to the clip's root delta along `f` (after
+   `root_scale`). `dt` = the tick's overlap with the window.
+
+So the step spreads what is left of the gap over what is left of the window (it arrives at the window's end, as UE's
+warp does), never travels more than `max` over the window (the cap is a speed), and never ends closer than `stop` along
+the facing: with `T` at angle θ the end distance is ≥ `stop`, so it never passes through the target. It moves along the
+facing, not toward `T`: inside `NoTurn` (`Max Attack`..`Hit`) the line is committed and a target that rolls aside makes
+`need` shrink or leaves the cone instead of being chased (R6 §5's late-roll gap). Stateless (reads `Sense` and the
+clock), so no `ActionState` field and no save change; the mover's collide-and-slide still stops it at walls.
+
+- **Data.** Sheet `WindowDef::Step(max_m, stop_m, cone_deg, from, to)`, validated at load (finite, `max`, `stop` ≥ 0,
+  `cone` ≤ 180; two `Step` windows that overlap on one slot are a load error). The game cooks it on attacks (`bevyrrowind/docs/specs/combat-clips.md`): `Min Attack`..`Hit`, values
+  from `mw.combat.clips.step.max_m` (m, 0-2, 0.75, Guess), `.step.stop_m` (m, 0.6-2.5, 1.1, Guess: two capsule radii
+  plus a blade's reach), `.step.cone_deg` (deg, 0-90, 45, Guess: wider than the 30° soft-aim cone so a locked target
+  still inside the `Turn` catch-up is stepped to).
+- **Views.** One rule for both (decision 19). In first person the attack squares up to the view and the soft aim picks
+  along the view (`sf_combat/src/aim.rs`), so the step goes where the player looks; the camera rides the body forward
+  and is never turned.
+- **NPCs** use the same window on their sheets, toward their lock target. **Co-op:** gameplay root on the fixed tick
+  from host-sensed targets; a remote target is the interpolated one, with a small correction
+  (`superfargoth/docs/research/coop/README.md`).
+- **Scale lunge** (action.md `lunge(min, max, standoff)`): stays designed for clips with real travel; not built.
+
 ## Reactions, ragdoll and Delirium
 
 `Tier { Additive, Small, Medium, Large, Knockdown, Death }` x `Side { Front, Back, Left, Right }` (ER four tiers plus SK's
@@ -406,7 +455,7 @@ In `bevyrrowind/docs/visual-checks/combat.md`. The spec's old "CB-6 classic swin
 | **C1c** lock-on | built (parts 1-4); strafe clips C1c-2b | breaks past 20 m, on a mantle | CB-2 |
 | **C2** guard, reactions | **C2a**, **C2b** built 2026-11-10; **C2c** backstep, knockdown via `Physics` | contact order; guard break at 0 | CB-3a, CB-3b, CB-3c |
 | **C3** heavy, openers, poise | C3a-d (poise, heavy + charge, openers, second classes) | second class adds no code | CB-10, CB-4, CB-4b |
-| **C4** targeting | soft aim, C4b built; C4c flick switch, shake; per-bone hurt shapes (S5) | flicked side; soft-aim pick | CB-5, CB-5b, CB-5c |
+| **C4** targeting | soft aim, C4b built; C4c flick switch, shake; per-bone hurt shapes (S5); **C4w** attack step-in ("Attack step-in") | flicked side; soft-aim pick; exact step travel | CB-5, CB-5b, CB-5c; step-in at CB-1r |
 | **C5** classic rules | classic `CombatRules` (game side), cone contacts, Classic profile | formula tests | CB-14 |
 | **C6** NPC combat | tokens, picker, skill, telegraphs: [combat-npc.md](combat-npc.md); per-rig sheets | baked reach and recovery | CB-7 |
 | **C7** net | host-authoritative hits, own-start prediction (co-op phase F) | replay determinism | none |

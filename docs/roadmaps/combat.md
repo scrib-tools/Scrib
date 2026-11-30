@@ -165,7 +165,7 @@ charged attacks, running and rolling attacks, heavy armour shrugging off a light
 
 | ID | Deliverable | Crate | Depends | Verify |
 |---|---|---|---|---|
-| (anim) | AN32-AN35, anim C4 attack clip pass (each move names its chop/slash/thrust clip, decision 7; step-in `Warp`) | anim lane | - | owner CB-1 re-check |
+| (anim) | AN32-AN35, anim C4 attack clip pass (each move names its chop/slash/thrust clip, decision 7; step-in = C4w `Step` window, combat.md "Attack step-in") | anim lane | - | owner CB-1 re-check |
 | C-G | **Feel gate** (decision 6): one 1H sword sheet on AN33 + AN34 + anim C4 with C29 hit feel, in `level-sparring` with live keys for view and clip source; registers CB-1r (both views, 2-4 yes/no). Rows marked "gate" wait for its pass; on a fail, AN37 key-pose swings take the sheet | `mw_combat` data, `mw_exterior_bevy` level | AN33, AN34, anim C4, C29 | headless reachability (sheet loads, every move plays its clip); owner CB-1r |
 | C29 | Hit feel as data: hit-stop by weapon weight and tier, camera shake, view-model recoil (1P), sound and VFX tags per `(weapon class, tier, material)` (Avowed per-weapon hitstop) | `sf_combat`, `sf_combat_bevy`, `sf_camera_bevy` (kick), `mw_combat` data | - | exact lookup per row; no gameplay feed; spec 2026-12-01 (`combat-hit-feel.md`); **built 2026-12-01** (framework; Morrowind material + sounds C29m; weapon class from records waits for an equipment source, C29w) |
 | C2b2 | Guard fix: still held pose (AN37 weapon/shield guard), `Shield@block` as `guard_hit` (AN35), regen delay so the break can be tested; at 0 stamina a blocked hit costs health (KCD2) | `mw_combat` data, `sf_combat` | AN35, AN37; gate | exact regen and 0-stamina rule; owner CB-3b |

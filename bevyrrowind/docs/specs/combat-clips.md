@@ -32,7 +32,7 @@ root at `Hit` is within 1.8 cm of every follow start, except `HandToHand` thrust
 then `<G>@<s>.large|.medium|.small` (new reference forms cut from the keys in `mw_graphs::source`), on the existing
 attack + `_rec` chain (`mw_player_bevy/src/avatar.rs:330-372`): no splice, no runtime jump. Light → `.small`, Heavy released
 early → `.medium`, Charged → `.large` (C3b picks at release; OpenMW by strength < 0.33 / < 0.66, `character.cpp` 1797).
-Cooked moves play `root_scale` 0 (the clips go out and back, 0.02-0.52 m, U); the step-in is C4's `Warp`, `Min
+Cooked moves play `root_scale` 0 (the clips go out and back, 0.02-0.52 m, U); the step-in is a `Step` window (combat.md "Attack step-in", C4w), `Min
 Attack`..`Hit` (owner Q2 2026-11-25). The cook writes times only; `mv`, `tier`, `poise`... stay sheet rows.
 
 | Window | From | To |
@@ -42,6 +42,7 @@ Attack`..`Hit` (owner Q2 2026-11-25). The cook writes times only; `mv`, `tier`, 
 | `Accept(Light, Heavy, Dodge, Guard)` | `Min Attack` | End |
 | `Cancel(Light, Heavy)` / `(Dodge, Guard)` / `(Move)` | `Hit` + `.cancel.chain_s` / `.dodge_s` / `.move_s` (played, capped at the follow stop) | End |
 | `Turn` (sheet default), then `NoTurn` | 0, then `Max Attack` | `Max Attack`, then the follow start |
+| `Step(.step.max_m, .step.stop_m, .step.cone_deg)` (C4w) | `Min Attack` | `Hit` |
 
 **Per-phase rate and accents (AN34).** Rate = clip s per played s, per phase, × the sheet `rate`. A monotone
 piecewise-linear `TimeWarp` (move time ↔ clip time) replaces the scalar in `Owner::Clip` (`sf_action/src/rule.rs:86-91`)

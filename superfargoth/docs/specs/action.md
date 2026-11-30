@@ -171,7 +171,8 @@ moveset sheet. The action layer reads them on the action clock.
 | `cancel(class)` | a latched `class` request may start its move here (execute) |
 | `tail` | traversal: the last contact ended; `cancel(Move, Jump, Dodge, Down)` open |
 | `turn(rate)` / `no_turn` | gameplay yaw tracks stick or target at `rate`; none inside `no_turn` |
-| `lunge(min, max, standoff)` | root translation scaled toward the target, clamped (R6 §5) |
+| `lunge(min, max, standoff)` | root translation scaled toward the target, clamped (R6 §5); designed, not built |
+| `step(max, stop, cone)` | additive clamped step along the facing toward the target (combat.md "Attack step-in", C4w) |
 | `warp(target, profile)` | Warp owner: where the correction is applied |
 | `contact(hand/foot, side)` | inferred contacts: IK latching, validation, `tail` start |
 | `launch(velocity, air_control)` / `gravity_off` | air and traversal phases |
