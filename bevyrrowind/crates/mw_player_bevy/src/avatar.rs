@@ -71,8 +71,8 @@ use mw_graphs::build::params as gp;
 /// The montage slot traversal clips play in.
 const TRAVERSAL_SLOT: &str = mw_graphs::build::slots::FULL;
 /// Inertialization into a traversal clip and back to locomotion, seconds.
-const TRAVERSAL_BLEND_IN: f32 = 0.12;
-const TRAVERSAL_BLEND_OUT: f32 = 0.25;
+pub(crate) const TRAVERSAL_BLEND_IN: f32 = 0.12;
+pub(crate) const TRAVERSAL_BLEND_OUT: f32 = 0.25;
 /// Inertialization into a combat clip (sheet `defaults.blend_in`, combat.md "C1b"), seconds.
 const CLIP_BLEND_IN: f32 = 0.10;
 /// A drawn root that moved further than this in a frame was teleported (door, load): the feed

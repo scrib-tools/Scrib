@@ -52,6 +52,7 @@ pub mod feel;
 pub mod grip;
 pub mod hit_feel;
 pub mod hud;
+pub mod move_preview;
 pub mod poise;
 pub mod swim_keys;
 pub mod vitals;

@@ -97,6 +97,9 @@ up); bases are Morrowind clips (`Idle1h`, `WeaponOneHand@<swing>.strike` first a
 `dodge.backstep`, `parry.sword_1h`, `riposte.sword_1h`, `kick.front`, `guard.{sword_1h,sword_2h,shield}.hold`, `react.parried`,
 `attack.sword_1h.jump` (sources.ron). Bip01 axes measured (`pose_joint_axes`): +Z forward, limbs flex about local Y (thigh +Y
 forward, calf and forearm -Y bend, upper arm -Y raise, spine +Y lean forward). Times and angles Guess until ANIM-13 (AN37b).
+**As built (AN37b, 2026-12-01).** `level-sparring` key **J** plays the next move on the player once, in place, in the
+full-body montage slot (`mw_player_bevy::move_preview`, the traversal slot's blends); the line shows `J move: <name>`.
+Guards hold 1.5 s. Root travel waits for the rows that drive it (C2c, C2d, C3c, C9). Owner check ANIM-13.
 
 **Classic seam** (C5, never early): hold plays `Start`..`Max Attack`, strength = the share of `Min Attack`..`Max Attack`
 played; release plays `Max Attack`..`Hit` skipping `(1 - strength) × (Min Hit - Max Attack) / (Hit - Max Attack)`, then the

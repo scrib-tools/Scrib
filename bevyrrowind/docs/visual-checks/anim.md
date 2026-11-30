@@ -116,13 +116,18 @@ Tune live if "no": `mw.combat.clips.rate.*`, `.accent.*`, `.react.*`. Proof log:
 Status: planned (after AN34 + AN35; spec combat-adapter.md "Morrowind attack clips").
 
 ## ANIM-13: missing moves as key-pose clips (AN37)
-`owner_launch.sh scene level-sparring` (synthetic greybox, muted; F11 player, F to draw). Not built yet: launch only after AN37 is committed;
-keys for backstep, kick and parry are named in this entry at build time. Questions:
-(1) Backstep: does it read as a quick hop back with the roll's weight? yes/no
-(2) Hold guard with a shield, then with a 2H weapon: a braced guard, not a frozen frame? yes/no
-(3) Kick: does it read as a kick (weight shift, foot out, back)? yes/no
-(4) Parry then riposte (only if C2d is built): one deflect, then one stab? yes/no
-Status: planned (after AN36 + AN37).
+`owner_launch.sh scene level-sparring` (10:00, clear, camera `behind`; same sitting as CB-1r; F to draw). Built: nine moves
+Morrowind never had, as key poses on its own clips. **J** plays the next one on the player, once and in place (the body
+doesn't travel yet: backstep, lunge and leap move it when their rules land); the line shows `J move: <name>` and `move n/9`.
+Order: backstep, 1H guard, parry, riposte, parried recoil, kick, jumping chop, 2H guard, shield guard (guards hold 1.5 s).
+Ask every question in third, then first person (Tab). Angles and times are first guesses: a "no" says which move.
+(1) Do backstep, kick and jumping chop each read as that move (weight shift, limbs going the right way, no limb through the body)? yes/no
+(2) Do the three guards (1H, 2H, shield) read as a braced guard, not a frozen idle? yes/no
+(3) Do parry, riposte and the parried recoil read as a deflect, a stab and a knocked-open swing? yes/no
+(4) Does every move blend in from standing and back out without a pop? yes/no
+Reachable: `mw_bake` `every_pose_move_bakes_and_spans_its_keys` (all nine bake on `base_anim` from Morrowind clips, each humanoid
+slot plays its move) + `mw_player_bevy` `each_pose_move_plays_once_in_the_full_body_slot` + `mw_exterior_bevy`
+`the_moves_key_cycles_the_key_pose_moves_and_the_line_confirms_each`. Re-run `bevyrrowind bake` first. Status: awaiting owner (2026-12-01).
 
 ## ANIM-14: bed batch 1, lying loops (AN30a)
 

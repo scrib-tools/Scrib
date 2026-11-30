@@ -8,6 +8,9 @@
 //! - **L** cycles the sparring dummy's armour for its poise pool (its own / bare / full heavy) and **U** turns
 //!   poise pools on and off for everyone (`mw_player_bevy::poise::PoiseOverride`; owner check CB-10); the
 //!   line shows the dummy's poise (current/max).
+//! - **J** plays the next key-pose combat move on the player (AN37, owner check ANIM-13: backstep, 1H guard, parry,
+//!   riposte, parried recoil, kick, jumping chop, 2H guard, shield guard; `mw_player_bevy::move_preview`), once, in
+//!   place; the line names it.
 //! - The cook's tunables (`mw.combat.clips.*`, `.accent.*`: windows, phase rates, step-in, accents) are
 //!   registered here, so the console `set` and the dev tunables panel retune the swings live.
 //!
@@ -16,6 +19,7 @@
 
 use bevy::prelude::*;
 use mw_player_bevy::combat::{CombatTuning, PlayerView, live_tunables};
+use mw_player_bevy::move_preview::{self, MovePreview, POSE_MOVES};
 use mw_player_bevy::poise::{DummyPoise, PoiseOverride};
 use sf_tunables_bevy::sf_tunables::AnyDef;
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
@@ -33,6 +37,17 @@ pub const ARMOUR_KEY: KeyCode = KeyCode::KeyL;
 /// Turns poise pools on and off (CB-10).
 pub const POISE_KEY: KeyCode = KeyCode::KeyU;
 
+/// Plays the next key-pose move (ANIM-13).
+pub const MOVES_KEY: KeyCode = KeyCode::KeyJ;
+
+/// The player's words for [`POSE_MOVES`], in the same order.
+pub const MOVE_LABELS: [&str; 9] =
+    ["backstep", "1H guard", "parry", "riposte", "parried recoil", "kick", "jumping chop", "2H guard", "shield guard"];
+
+/// The next move [`MOVES_KEY`] plays (index into [`POSE_MOVES`]).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MoveCursor(pub usize);
+
 /// The overlay line.
 #[derive(Component)]
 pub struct SparringLabText;
@@ -44,11 +59,13 @@ pub struct LastPress(pub String);
 /// Adds the gate's keys, live tunables and overlay to a level run.
 pub fn add(app: &mut App) {
     let defs: Vec<&dyn AnyDef> = live_tunables().map(|d| d as &dyn AnyDef).collect();
+    move_preview::add(app);
     app.register_tunables(&defs)
         .init_resource::<CombatTuning>()
         .init_resource::<PlayerView>()
         .init_resource::<PoiseOverride>()
         .init_resource::<LastPress>()
+        .init_resource::<MoveCursor>()
         .add_systems(Startup, spawn_overlay)
         .add_systems(Update, (keys, read_tunables, overlay).chain().before(mw_player_bevy::combat::retune_sheet).before(mw_player_bevy::combat::follow_tuning));
 }
@@ -56,7 +73,7 @@ pub fn add(app: &mut App) {
 fn spawn_overlay(mut commands: Commands) {
     commands.spawn((
         SparringLabText,
-        Text::new(line(false, &CombatTuning::default(), PoiseOverride::default(), None, "")),
+        Text::new(line(false, &CombatTuning::default(), PoiseOverride::default(), None, None, "")),
         TextFont::from_font_size(15.0),
         TextColor(Color::srgb(0.95, 0.95, 0.85)),
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
@@ -64,24 +81,38 @@ fn spawn_overlay(mut commands: Commands) {
     ));
 }
 
-/// The overlay's text: what is live (with the dummy's poise, current/max), the keys, the last press's
-/// confirmation.
-pub fn line(first_person: bool, t: &CombatTuning, poise: PoiseOverride, dummy: Option<(f32, f32)>, last: &str) -> String {
+/// The overlay's text: what is live (with the dummy's poise, current/max, and the last key-pose move played), the
+/// keys, the last press's confirmation.
+pub fn line(first_person: bool, t: &CombatTuning, poise: PoiseOverride, dummy: Option<(f32, f32)>, moved: Option<&str>, last: &str) -> String {
     let view = if first_person { "first person" } else { "third person" };
     let on_off = |b: bool| if b { "ON" } else { "OFF" };
     let pool = dummy.map_or_else(|| "none".to_owned(), |(cur, max)| format!("{cur:.0}/{max:.0}"));
     let keys = format!(
-        "Tab view: {view} | K clips: {} | N hit feel: {} | L dummy armour: {} | U poise: {} (dummy {pool}) | F ready, LMB light, R heavy, RMB guard, Shift roll, MMB lock",
+        "Tab view: {view} | K clips: {} | N hit feel: {} | L dummy armour: {} | U poise: {} (dummy {pool}) | J move: {} | F ready, LMB light, R heavy, RMB guard, Shift roll, MMB lock",
         t.source.label(),
         on_off(t.hit_feel),
         poise.dummy.label(),
         on_off(poise.on),
+        moved.unwrap_or("none"),
     );
     if last.is_empty() { keys } else { format!("{keys} | {last}") }
 }
 
-fn keys(input: Option<Res<ButtonInput<KeyCode>>>, mut tuning: ResMut<CombatTuning>, mut poise: ResMut<PoiseOverride>, mut last: ResMut<LastPress>) {
+fn keys(
+    input: Option<Res<ButtonInput<KeyCode>>>,
+    mut tuning: ResMut<CombatTuning>,
+    mut poise: ResMut<PoiseOverride>,
+    mut last: ResMut<LastPress>,
+    mut cursor: ResMut<MoveCursor>,
+    mut preview: ResMut<MovePreview>,
+) {
     let Some(input) = input else { return };
+    if input.just_pressed(MOVES_KEY) {
+        let i = cursor.0 % POSE_MOVES.len();
+        preview.request = Some(POSE_MOVES[i].to_owned());
+        cursor.0 = i + 1;
+        last.0 = format!("move {}/{}: {}", i + 1, POSE_MOVES.len(), MOVE_LABELS[i]);
+    }
     if input.just_pressed(SOURCE_KEY) {
         tuning.source = tuning.source.next();
         last.0 = format!("clips set: {}", tuning.source.label());
@@ -116,9 +147,11 @@ fn overlay(
     poise: Res<PoiseOverride>,
     dummy: DummyPoise,
     last: Res<LastPress>,
+    preview: Res<MovePreview>,
     mut text: Query<&mut Text, With<SparringLabText>>,
 ) {
-    let s = line(view.first_person, &tuning, *poise, dummy.pool(), &last.0);
+    let moved = preview.playing.as_deref().and_then(|p| POSE_MOVES.iter().position(|m| *m == p)).map(|i| MOVE_LABELS[i]);
+    let s = line(view.first_person, &tuning, *poise, dummy.pool(), moved, &last.0);
     for mut t in &mut text {
         if t.0 != s {
             t.0.clone_from(&s);
@@ -203,7 +236,32 @@ mod tests {
         press(&mut app, POISE_KEY);
         assert!(!app.world().resource::<PoiseOverride>().on);
         assert!(shown(&mut app).contains("U poise: OFF") && shown(&mut app).ends_with("poise set: OFF"));
-        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), Some((37.4, 100.0)), "").contains("(dummy 37/100)"));
+        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), Some((37.4, 100.0)), None, "").contains("(dummy 37/100)"));
+    }
+
+    /// ANIM-13's key: J asks the player's avatar for each key-pose move in turn (all nine, then round again) and the
+    /// line confirms each press by name; with no avatar here nothing plays, so the live part says "none". That each
+    /// move plays in the full-body slot: `mw_player_bevy` `each_pose_move_plays_once_in_the_full_body_slot`; that the
+    /// baked humanoid graph names every slot, from Morrowind's clips: `mw_bake` `every_pose_move_bakes_and_spans_its_keys`.
+    #[test]
+    fn the_moves_key_cycles_the_key_pose_moves_and_the_line_confirms_each() {
+        let mut app = lab();
+        assert!(shown(&mut app).contains("| J move: none |"), "{}", shown(&mut app));
+        for (i, label) in MOVE_LABELS.iter().enumerate() {
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(MOVES_KEY);
+            app.update();
+            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.release(MOVES_KEY);
+            input.clear();
+            app.update();
+            // The request was taken (no avatar here: nothing starts).
+            assert_eq!(*app.world().resource::<MovePreview>(), MovePreview::default());
+            assert!(shown(&mut app).ends_with(&format!("move {}/9: {label}", i + 1)), "{}", shown(&mut app));
+        }
+        assert_eq!(app.world().resource::<MoveCursor>().0, 9);
+        press(&mut app, MOVES_KEY);
+        assert!(shown(&mut app).ends_with("move 1/9: backstep"), "{}", shown(&mut app));
+        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), None, Some("kick"), "").contains("| J move: kick |"));
     }
 
     /// CB-1r is reachable (CONTRIBUTING "A check is proven reachable first"): the level the scene opens runs this
