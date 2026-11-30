@@ -182,7 +182,7 @@ encoding_rs = "0.8"
 fastrand = "2.5"
 # Pathgrid graphs and A* (same version Bevy already pulls in).
 petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
-winreg = "0.55"
+winreg = "0.56"
 
 # Framework crates: `version` matches `workspace.package.version` (cargo-deny `wildcards`; crates.io needs it).
 # Feature unification (build-perf.md "Feature unification", BS1c): a feature of a Bevy-using crate that the game
