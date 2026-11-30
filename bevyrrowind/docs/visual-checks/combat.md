@@ -57,6 +57,19 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   walkers' Kill; the armed knockdown blow on a fighter; demoted after 5 s). The death is the knockdown fall, then the walkers' death
   pose and limp ragdoll (not Delirium's fall: it takes only walkers). Status: awaiting owner (2026-12-01).
 
+### CB-19: Roll by armour weight (C27)
+- Bake first (`bevyrrowind bake`: new `dodge.roll.mid` / `.heavy` slots). Same sitting as CB-1r (`level-sparring`, 10:00, clear,
+  camera `behind`, F to draw). **M** cycles the player's armour through real full sets: own / bare / glass / bonemold / ebony /
+  daedric; the line shows the set, its worn weight and the roll class ("light / medium / heavy / over roll") and confirms each press.
+  Numbers only: the body keeps its look. Ask every question in third, then first person (Tab).
+- (1) Mash Shift with a direction in glass, then bonemold, then ebony: is the roll shorter and slower to recover at each step, each
+  still worth using? (2) Daedric ("over roll"): Shift does nothing (no roll, no backstep); is that a fair price for the heaviest
+  set? (3) In ebony, do the partner's light blows land without staggering you, where bare they stagger you at once?
+- Reachable: `mw_exterior_bevy` `the_player_armour_key_cycles_the_sets_and_the_line_confirms_each` (key, line) +
+  `real_install_the_player_armour_sets_are_reachable` (every id an armour record; 45 / 81.4 / 206 / 309; light / medium / heavy / over
+  at Strength 50) + `mw_player_bevy` `the_player_armour_override_dresses_the_player_and_sets_its_load` (pieces, weight, load class,
+  refill). The class depends on the player's Strength; the line shows the live one. Status: awaiting owner (2026-12-01).
+
 ### CB-6: Spammable roll: press during a move rolls at once, mashing chains (roll-chain, 2026-11-25)
 - Bake first (`bevyrrowind bake`: roll rate changed). `cargo dev scene level-sparring` (cameras `behind`, `side`), F11, F to draw.
 - Feel for: mash Shift: rolls chain every ~0.58 s with no dead time (was ~0.9-1.3 s, presses dropped); Shift pressed during an

@@ -114,3 +114,11 @@ short. Asked in third and first person (decision 19).
   TUNABLES}` (`from_values` sorts the tiers up so a live edit never inverts them); sheet `MoveDef.load` + `lint_load`
   (lock-on variants don't count as rolls). `sf_combat_bevy::{EquipLoad, CombatLoadTiers}`; `Combatant` requires
   `ActionLoad`; the gate system writes it. Tests: `load.rs` edges, `tests/combat.rs` "Roll by load", shell classify test.
+
+## As built (C27c, 2026-12-01)
+
+- CB-19 in `level-sparring`: **M** cycles `mw_player_bevy::poise::PlayerArmour` (own / bare / glass / bonemold / ebony /
+  daedric, real record ids; `PoiseOverride.player`), dressed by `dress_poise` from the records (`set_outfit_and_weight`: pieces,
+  classes, summed weight) so the refresh sets the player's `EquipLoad`; a set change refills only the player. The line shows the
+  set, worn weight and class (`PlayerLoad`). Numbers only: the body keeps its look. Tests: `mw_player_bevy`
+  `the_player_armour_override_dresses_the_player_and_sets_its_load`, `mw_exterior_bevy` lab key + real-install sets test.

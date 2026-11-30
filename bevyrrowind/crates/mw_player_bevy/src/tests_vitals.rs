@@ -269,16 +269,72 @@ fn the_poise_override_dresses_sparring_dummies_and_switches_pools_off() {
     };
     frames(&mut app, 3);
     assert_eq!(pool(&app), None, "own outfit without records: no pool");
-    set(&mut app, PoiseOverride { on: true, dummy: DummyOutfit::Heavy });
+    set(&mut app, PoiseOverride { on: true, dummy: DummyOutfit::Heavy, ..PoiseOverride::default() });
     assert_eq!(pool(&app), Some(Pool { cur: 100.0, max: 100.0 }));
     app.world_mut().get_mut::<Combatant>(body).unwrap().fighter.vitals.poise = Some(Pool { cur: 20.0, max: 100.0 });
-    set(&mut app, PoiseOverride { on: true, dummy: DummyOutfit::Bare });
+    set(&mut app, PoiseOverride { on: true, dummy: DummyOutfit::Bare, ..PoiseOverride::default() });
     assert_eq!(pool(&app), Some(Pool { cur: 40.0, max: 40.0 }), "a change refills");
-    set(&mut app, PoiseOverride { on: false, dummy: DummyOutfit::Bare });
+    set(&mut app, PoiseOverride { on: false, dummy: DummyOutfit::Bare, ..PoiseOverride::default() });
     assert_eq!(pool(&app), None, "pools off");
-    set(&mut app, PoiseOverride { on: true, dummy: DummyOutfit::Heavy });
+    set(&mut app, PoiseOverride { on: true, dummy: DummyOutfit::Heavy, ..PoiseOverride::default() });
     assert_eq!(pool(&app), Some(Pool { cur: 100.0, max: 100.0 }), "back on, full");
     assert_eq!(DummyOutfit::Own.next().next().next(), DummyOutfit::Own);
+}
+
+/// CB-19's switch (`poise::PoiseOverride::player`, C27c): the player dressed in a set wears its records' pieces and
+/// summed weight (an id without its record adds nothing), so its equip load follows (the test table has no carry
+/// capacity: anything worn is Over, bare Light); bare and its own outfit weigh 0; each change refills its pool;
+/// the sparring dummies' override leaves the player alone. Real sets and weights: `mw_exterior_bevy`
+/// `real_install_the_sparring_gate_is_reachable`.
+#[test]
+fn the_player_armour_override_dresses_the_player_and_sets_its_load() {
+    use crate::poise::{DummyOutfit, PlayerArmour, PoiseOutfit, PoiseOverride, WornWeight};
+    use sf_action::LoadClass;
+    use sf_action_bevy::ActionLoad;
+    use tes3::esp::{Armor, ArmorData, ArmorType};
+    let (mut app, player, _) = armed_with_stats();
+    let mut db = RecordDb::new();
+    db.register::<Armor>("ARMO").unwrap();
+    let src = db.add_source("test", &[]);
+    for (id, armor_type, weight) in [("glass_helm", ArmorType::Helmet, 3.0), ("glass_cuirass", ArmorType::Cuirass, 18.0)] {
+        let a = Armor { id: id.into(), data: ArmorData { armor_type, weight, ..Default::default() }, ..Default::default() };
+        db.define(src, RecordId::new(id), a).unwrap();
+    }
+    let rules = mw_actors::equip::EquipRules::from_db(&db);
+    let glass = poise::set_outfit_and_weight(&db, &rules, PlayerArmour::Glass.ids().unwrap());
+    assert_eq!(glass.0.len(), 2, "only the two records found");
+    assert!((glass.1 - 21.0).abs() < 1e-6, "{}", glass.1);
+    poise::add(&mut app, Some(Arc::new(db)));
+    app.world_mut().spawn((sf_character_bevy::Character::record("NPC_", RecordId::new("player")), ChildOf(player)));
+    let set = |app: &mut App, player: PlayerArmour, dummy: DummyOutfit| {
+        app.world_mut().resource_mut::<PoiseOverride>().player = player;
+        app.world_mut().resource_mut::<PoiseOverride>().dummy = dummy;
+        frames(app, 3);
+    };
+    let worn = |app: &App| (app.world().get::<WornWeight>(player).copied(), app.world().get::<ActionLoad>(player).copied());
+    let pool = |app: &App| app.world().get::<Combatant>(player).unwrap().fighter.vitals.poise;
+    frames(&mut app, 3);
+    assert_eq!(worn(&app), (Some(WornWeight(0.0)), Some(ActionLoad(LoadClass::Light))), "own outfit, no record: bare");
+    set(&mut app, PlayerArmour::Glass, DummyOutfit::Own);
+    assert_eq!(worn(&app), (Some(WornWeight(21.0)), Some(ActionLoad(LoadClass::Over))));
+    assert_eq!(app.world().get::<PoiseOutfit>(player), Some(&PoiseOutfit(glass.0.clone())));
+    let full = pool(&app).expect("a pool");
+    assert!((full.cur - full.max).abs() < 1e-6);
+    app.world_mut().get_mut::<Combatant>(player).unwrap().fighter.vitals.poise = Some(sf_combat::Pool { cur: 1.0, max: full.max });
+    set(&mut app, PlayerArmour::Glass, DummyOutfit::Heavy);
+    // Not refilled (its regeneration may have added a little).
+    assert!(pool(&app).is_some_and(|p| p.cur < 0.5 * full.max), "the dummies' switch leaves the player as it is: {:?}", pool(&app));
+    set(&mut app, PlayerArmour::Bare, DummyOutfit::Heavy);
+    assert_eq!(worn(&app), (Some(WornWeight(0.0)), Some(ActionLoad(LoadClass::Light))));
+    assert_eq!(pool(&app).map(|p| p.cur == p.max), Some(true), "a change refills");
+    let mut cycle = PlayerArmour::Own;
+    let labels: Vec<_> = (0..6)
+        .map(|_| {
+            cycle = cycle.next();
+            cycle.label()
+        })
+        .collect();
+    assert_eq!(labels, ["bare", "glass", "bonemold", "ebony", "daedric", "own"]);
 }
 
 /// C13b: a combatant with a sheet gets its defence in the rules' table: a weightless helm rating 10 (the test

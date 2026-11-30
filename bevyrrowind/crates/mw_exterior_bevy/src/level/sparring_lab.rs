@@ -8,6 +8,10 @@
 //! - **L** cycles the sparring dummy's armour for its poise pool (its own / bare / full heavy) and **U** turns
 //!   poise pools on and off for everyone (`mw_player_bevy::poise::PoiseOverride`; owner check CB-10); the
 //!   line shows the dummy's poise (current/max).
+//! - **M** cycles the player's armour through real vanilla full sets (own / bare / glass / bonemold / ebony /
+//!   daedric, `mw_player_bevy::poise::PlayerArmour`; owner check CB-19, roll by load C27): their records' weights
+//!   set the player's equip load, so its roll; the line shows the set, its worn weight and the load class. Numbers
+//!   only: the body keeps its look.
 //! - **J** plays the next key-pose combat move on the player (AN37, owner check ANIM-13: backstep, 1H guard, parry,
 //!   riposte, parried recoil, kick, jumping chop, 2H guard, shield guard; `mw_player_bevy::move_preview`), once, in
 //!   place; the line names it.
@@ -27,7 +31,8 @@ use bevy::prelude::*;
 use mw_player_bevy::combat::{CombatTuning, PlayerView, live_tunables};
 use mw_player_bevy::dummy::KnockdownBlow;
 use mw_player_bevy::move_preview::{self, MovePreview, POSE_MOVES};
-use mw_player_bevy::poise::{DummyPoise, PoiseOverride};
+use mw_player_bevy::poise::{DummyPoise, PlayerLoad, PoiseOverride};
+use sf_action::LoadClass;
 use sf_tunables_bevy::sf_tunables::AnyDef;
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
 
@@ -43,6 +48,8 @@ pub const FEEL_KEY: KeyCode = KeyCode::KeyN;
 pub const ARMOUR_KEY: KeyCode = KeyCode::KeyL;
 /// Turns poise pools on and off (CB-10).
 pub const POISE_KEY: KeyCode = KeyCode::KeyU;
+/// Cycles the player's armour (CB-19).
+pub const PLAYER_ARMOUR_KEY: KeyCode = KeyCode::KeyM;
 
 /// Plays the next key-pose move (ANIM-13).
 pub const MOVES_KEY: KeyCode = KeyCode::KeyJ;
@@ -84,7 +91,7 @@ pub fn add(app: &mut App) {
 fn spawn_overlay(mut commands: Commands) {
     commands.spawn((
         SparringLabText,
-        Text::new(line(false, &CombatTuning::default(), PoiseOverride::default(), None, None, false, "")),
+        Text::new(line(false, &CombatTuning::default(), PoiseOverride::default(), (None, None), None, false, "")),
         TextFont::from_font_size(15.0),
         TextColor(Color::srgb(0.95, 0.95, 0.85)),
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
@@ -92,18 +99,43 @@ fn spawn_overlay(mut commands: Commands) {
     ));
 }
 
-/// The overlay's text: what is live (with the dummy's poise, current/max, the last key-pose move played and whether
-/// the knockdown blow is armed), the keys, the last press's confirmation.
-pub fn line(first_person: bool, t: &CombatTuning, poise: PoiseOverride, dummy: Option<(f32, f32)>, moved: Option<&str>, knock: bool, last: &str) -> String {
+/// What the line shows of the fighters: the dummy's poise (current, max) and the player's worn weight and load class.
+pub type Fighters = (Option<(f32, f32)>, Option<(f32, LoadClass)>);
+
+/// The player's equip load for the line: worn weight and class (CB-19).
+fn load_label((weight, class): (f32, LoadClass)) -> String {
+    let class = match class {
+        LoadClass::Light => "light",
+        LoadClass::Medium => "medium",
+        LoadClass::Heavy => "heavy",
+        LoadClass::Over => "over",
+    };
+    format!("{weight:.0} wt, {class} roll")
+}
+
+/// The overlay's text: what is live (with the dummy's poise, current/max, and the player's worn weight and load
+/// class as `(dummy, player)`, the last key-pose move played and whether the knockdown blow is armed), the keys, the
+/// last press's confirmation.
+pub fn line(
+    first_person: bool,
+    t: &CombatTuning,
+    poise: PoiseOverride,
+    (dummy, player): Fighters,
+    moved: Option<&str>,
+    knock: bool,
+    last: &str,
+) -> String {
     let view = if first_person { "first person" } else { "third person" };
     let on_off = |b: bool| if b { "ON" } else { "OFF" };
     let pool = dummy.map_or_else(|| "none".to_owned(), |(cur, max)| format!("{cur:.0}/{max:.0}"));
+    let load = player.map_or_else(|| "none".to_owned(), load_label);
     let keys = format!(
-        "Tab view: {view} | K clips: {} | N hit feel: {} | L dummy armour: {} | U poise: {} (dummy {pool}) | J move: {} | I knockdown blow: {} | F ready, LMB light, R heavy, RMB guard, Shift roll (no direction: backstep), MMB lock",
+        "Tab view: {view} | K clips: {} | N hit feel: {} | L dummy armour: {} | U poise: {} (dummy {pool}) | M my armour: {} ({load}) | J move: {} | I knockdown blow: {} | F ready, LMB light, R heavy, RMB guard, Shift roll (no direction: backstep), MMB lock",
         t.source.label(),
         on_off(t.hit_feel),
         poise.dummy.label(),
         on_off(poise.on),
+        poise.player.label(),
         moved.unwrap_or("none"),
         if knock { "armed" } else { "off" },
     );
@@ -142,6 +174,10 @@ fn keys(
         poise.dummy = poise.dummy.next();
         last.0 = format!("dummy armour set: {}", poise.dummy.label());
     }
+    if input.just_pressed(PLAYER_ARMOUR_KEY) {
+        poise.player = poise.player.next();
+        last.0 = format!("my armour set: {}", poise.player.label());
+    }
     if input.just_pressed(POISE_KEY) {
         poise.on = !poise.on;
         last.0 = format!("poise set: {}", if poise.on { "ON" } else { "OFF" });
@@ -163,13 +199,14 @@ fn overlay(
     tuning: Res<CombatTuning>,
     poise: Res<PoiseOverride>,
     dummy: DummyPoise,
+    player: PlayerLoad,
     last: Res<LastPress>,
     preview: Res<MovePreview>,
     knock: Res<KnockdownBlow>,
     mut text: Query<&mut Text, With<SparringLabText>>,
 ) {
     let moved = preview.playing.as_deref().and_then(|p| POSE_MOVES.iter().position(|m| *m == p)).map(|i| MOVE_LABELS[i]);
-    let s = line(view.first_person, &tuning, *poise, dummy.pool(), moved, knock.armed, &last.0);
+    let s = line(view.first_person, &tuning, *poise, (dummy.pool(), player.load()), moved, knock.armed, &last.0);
     for mut t in &mut text {
         if t.0 != s {
             t.0.clone_from(&s);
@@ -254,7 +291,68 @@ mod tests {
         press(&mut app, POISE_KEY);
         assert!(!app.world().resource::<PoiseOverride>().on);
         assert!(shown(&mut app).contains("U poise: OFF") && shown(&mut app).ends_with("poise set: OFF"));
-        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), Some((37.4, 100.0)), None, false, "").contains("(dummy 37/100)"));
+        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), (Some((37.4, 100.0)), None), None, false, "").contains("(dummy 37/100)"));
+    }
+
+    /// CB-19's key: M cycles the player's armour (own → bare → glass → bonemold → ebony → daedric → own); the line
+    /// names the set with the player's worn weight and load class ("none" here: no player) and confirms each press.
+    /// What a set does to the player's load and pool: `mw_player_bevy`
+    /// `the_player_armour_override_dresses_the_player_and_sets_its_load`; the real sets:
+    /// `real_install_the_player_armour_sets_are_reachable`.
+    #[test]
+    fn the_player_armour_key_cycles_the_sets_and_the_line_confirms_each() {
+        use mw_player_bevy::poise::PlayerArmour;
+        let mut app = lab();
+        assert!(shown(&mut app).contains("| M my armour: own (none) |"), "{}", shown(&mut app));
+        for (set, label) in [
+            (PlayerArmour::Bare, "bare"),
+            (PlayerArmour::Glass, "glass"),
+            (PlayerArmour::Bonemold, "bonemold"),
+            (PlayerArmour::Ebony, "ebony"),
+            (PlayerArmour::Daedric, "daedric"),
+            (PlayerArmour::Own, "own"),
+        ] {
+            press(&mut app, PLAYER_ARMOUR_KEY);
+            assert_eq!(app.world().resource::<PoiseOverride>().player, set);
+            let s = shown(&mut app);
+            assert!(s.contains(&format!("| M my armour: {label} (")) && s.ends_with(&format!("my armour set: {label}")), "{s}");
+        }
+        assert_eq!(app.world().resource::<PoiseOverride>().dummy, mw_player_bevy::poise::DummyOutfit::Own, "the dummy's armour untouched");
+        let s = line(false, &CombatTuning::default(), PoiseOverride::default(), (None, Some((206.4, LoadClass::Heavy))), None, false, "");
+        assert!(s.contains("| M my armour: own (206 wt, heavy roll) |"), "{s}");
+    }
+
+    /// CB-19 is reachable: over the real install every set M puts on is whole (each id an armour record of the
+    /// part it names), weighs what combat-adapter.md "Roll by load" says (UESP), and at Strength 50 falls in the
+    /// class the check asks about with the default tunables: glass light, bonemold medium, ebony heavy, daedric over.
+    #[test]
+    fn real_install_the_player_armour_sets_are_reachable() {
+        use mw_player_bevy::poise::{PlayerArmour, set_outfit_and_weight};
+        use sf_vfs::Vfs;
+        let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+            eprintln!("no Morrowind install detected; skipping");
+            return;
+        };
+        let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+        let db = mw_records::load(&vfs, &install.game_files()).unwrap().db;
+        let rules = mw_actors::equip::EquipRules::from_db(&db);
+        let tuning = CombatTuning::default();
+        // Strength 50 × fEncumbranceStrMult 5 (vanilla GMST): carry capacity 250.
+        let capacity = 250.0;
+        for (set, weight, class) in [
+            (PlayerArmour::Glass, 45.0, LoadClass::Light),
+            (PlayerArmour::Bonemold, 81.4, LoadClass::Medium),
+            (PlayerArmour::Ebony, 206.0, LoadClass::Heavy),
+            (PlayerArmour::Daedric, 309.0, LoadClass::Over),
+        ] {
+            let ids = set.ids().unwrap();
+            let (pieces, worn) = set_outfit_and_weight(&db, &rules, ids);
+            assert_eq!(pieces.len(), ids.len(), "{}: every id is an armour record", set.label());
+            let ratio = tuning.load.ratio(worn, capacity, 0.0);
+            eprintln!("{}: {worn} wt, ratio {ratio:.2}, pieces {pieces:?}", set.label());
+            assert!((worn - weight).abs() < 1e-3, "{}: {worn}", set.label());
+            assert_eq!(tuning.load_tiers.classify(ratio), class, "{} at Strength 50", set.label());
+        }
     }
 
     /// ANIM-13's key: J asks the player's avatar for each key-pose move in turn (all nine, then round again) and the
@@ -279,7 +377,7 @@ mod tests {
         assert_eq!(app.world().resource::<MoveCursor>().0, 9);
         press(&mut app, MOVES_KEY);
         assert!(shown(&mut app).ends_with("move 1/9: backstep"), "{}", shown(&mut app));
-        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), None, Some("kick"), false, "").contains("| J move: kick |"));
+        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), (None, None), Some("kick"), false, "").contains("| J move: kick |"));
     }
 
     /// CB-3c's key: I arms the knockdown blow and disarms it, the line says which and confirms each press. What the
