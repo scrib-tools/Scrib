@@ -317,3 +317,13 @@ N lands/ends the `water_lab` source on the player's sheet, the overlay line read
 `shore` camera) and a `light_tikitorch00` on the dock (27, 1.91, 2.5) for the translucents check (`water-translucents.md`
 WT-5); `the_lab_translucents_resolve_on_the_install` (real install) proves they resolve, carry emitters and sit under
 / above the water. WT-5b adds the camera `bubbles` (11, -2, 0.5) under the water looking east, for scene `level-water-fog`.
+
+## Talk lab (built, DQ-39d, 2026-12-01)
+
+`levels/talk-lab.ron`, scene `level-talk-lab` (camera `talk`, noon, clear; check DJ-15). Three NPCs from the real
+records standing still 20 m apart facing the player's lane: `imperial guard` (the `guard` reply set), `arrille` and
+`elone` (the `common` set). 20 m is past `dialogue.replies.leave_m` (15 m), so walking on to the next NPC is walking
+away from the last one's offer. No lab keys: the reply keys are the game's (1-4, D-pad) and the reply panel confirms each
+pick; one overlay line says what to do (`mw_exterior_bevy/src/level/talk_lab.rs`). Reachability:
+`mw_rpg_bevy` `every_talk_lab_npc_greets_with_quick_replies` reads the cast from the level file. Later dialogue checks
+(checks and gated options, exchanges, overhearing) add their NPCs and keys here.

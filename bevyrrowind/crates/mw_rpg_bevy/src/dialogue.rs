@@ -68,6 +68,7 @@ mod global_scripts;
 mod local_scripts;
 mod persuasion;
 mod pin;
+mod reply_panel;
 pub mod replies;
 mod script_audio;
 mod services;

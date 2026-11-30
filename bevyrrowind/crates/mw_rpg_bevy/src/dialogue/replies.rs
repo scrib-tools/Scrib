@@ -19,8 +19,8 @@
 //!   use-secondary on the D-pad pause meanwhile).
 //!
 //! Not yet: interrupts (combat, crime) cancel through `sf_rpg::interrupt` once a game trigger
-//! calls it (DQ-31c); the Classic preset (no offers) once a rules preset exists; the panel
-//! widget is DQ-39d.
+//! calls it (DQ-31c); the Classic preset (no offers) once a rules preset exists. The HUD panel
+//! is fed by `reply_panel.rs` (DQ-39d).
 
 use bevy_app::{App, FixedUpdate, PreUpdate, Startup, Update};
 use bevy_ecs::prelude::*;
@@ -54,6 +54,8 @@ pub struct ReplySettings {
     pub window_s: f32,
     pub gap_s: f32,
     pub leave_m: f32,
+    /// `ui.replies.confirm_s`: the panel's pick highlight and ignore fade (`reply_panel.rs`).
+    pub confirm_s: f32,
 }
 
 impl Default for ReplySettings {
@@ -63,6 +65,7 @@ impl Default for ReplySettings {
             window_s: r::WINDOW_S.default_value(),
             gap_s: r::GAP_S.default_value(),
             leave_m: r::LEAVE_M.default_value(),
+            confirm_s: sf_rpg_ui::CONFIRM_S.default_value(),
         }
     }
 }
@@ -83,6 +86,7 @@ pub struct OpenTalk {
 pub(crate) fn add(app: &mut App) {
     add_host(app);
     add_input(app);
+    super::reply_panel::add(app);
     app.add_systems(Update, open_requested_talk);
 }
 
@@ -94,6 +98,7 @@ pub(crate) fn add_host(app: &mut App) {
     let _ = app.add_tunable(&r::WINDOW_S).bind_resource(|s: &mut ReplySettings, v| s.window_s = v);
     let _ = app.add_tunable(&r::GAP_S).bind_resource(|s: &mut ReplySettings, v| s.gap_s = v);
     let _ = app.add_tunable(&r::LEAVE_M).bind_resource(|s: &mut ReplySettings, v| s.leave_m = v);
+    let _ = app.add_tunable(&sf_rpg_ui::CONFIRM_S).bind_resource(|s: &mut ReplySettings, v| s.confirm_s = v);
     let hz = app.world().get_resource::<Time<Fixed>>().map_or(super::DEFAULT_TICK_HZ, fixed_hz);
     let settings = *app.world().resource::<ReplySettings>();
     app.insert_resource(ReplyOffers::new(settings.params(hz)))

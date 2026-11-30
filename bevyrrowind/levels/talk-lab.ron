@@ -1,0 +1,39 @@
+// Synthetic test level (docs/specs/test-levels.md, "Talk lab"; DQ-39d): three NPCs from real
+// Morrowind records, standing still on their spawns (level actors drop the wander scaffold), so
+// their greetings, voices, classes and dispositions are the game's: an Imperial guard
+// (`imperial guard`, class Guard: the `guard` reply set), a trader (`arrille`) and a scout
+// (`elone`) (the `common` set, at disposition 30+). Noon, clear. They stand 20 m apart, more than
+// `dialogue.replies.leave_m` (15 m), so walking on to the next one is walking away from the last.
+// Quick replies (DJ-15): walk up to one, he greets you, 1-4 (D-pad) picks a reply, walking on or
+// waiting ignores it. Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z; `at` =
+// footprint center at the bottom. Open with `bevyrrowind scene level-talk-lab`.
+(
+    name: "talk-lab",
+    description: "talk lab: an Imperial guard, a trader and a scout 20 m apart facing the player's lane, noon, clear (quick replies)",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        // Behind the player's start, eye height, looking at the guard (F11 drops the player here).
+        (name: "talk", eye: (-20.0, 1.7, 14.0), target: (-20.0, 1.2, 0.0)),
+        (name: "overview", eye: (0.0, 14.0, 26.0), target: (0.0, 0.0, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (-20.0, 0.0, 12.0)),
+        (name: "guard", at: (-20.0, 0.0, 0.0), yaw: 180.0),
+        (name: "trader", at: (0.0, 0.0, 0.0), yaw: 180.0),
+        (name: "scout", at: (20.0, 0.0, 0.0), yaw: 180.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (70.0, 40.0)), at: (0.0, 0.0, 5.0)),
+        // A pad under each NPC and the lane the player walks along (z = 6), no colliders.
+        (name: "pad-guard", shape: Box(size: (2.0, 0.02, 2.0)), at: (-20.0, 0.0, 0.0), material: Blue, collide: false),
+        (name: "pad-trader", shape: Box(size: (2.0, 0.02, 2.0)), at: (0.0, 0.0, 0.0), material: Yellow, collide: false),
+        (name: "pad-scout", shape: Box(size: (2.0, 0.02, 2.0)), at: (20.0, 0.0, 0.0), material: Green, collide: false),
+        (name: "lane", shape: Box(size: (50.0, 0.02, 0.4)), at: (0.0, 0.0, 6.0), material: White, collide: false),
+    ],
+    actors: [
+        (id: "imperial guard", spawn: "guard"),
+        (id: "arrille", spawn: "trader"),
+        (id: "elone", spawn: "scout"),
+    ],
+)

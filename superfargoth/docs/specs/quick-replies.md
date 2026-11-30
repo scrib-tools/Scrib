@@ -233,3 +233,8 @@ page (now the hands-on preview), Cyberpunk now links its walkthrough. Confirmed 
   here: a `then`/reply answer was dropped by its speaker's own gap or a busy speaker; `BarkCue.follow_up` now skips
   both gaps and waits within its TTL (sf_rpg barks). Not yet: Classic preset (no preset exists), interrupt cancels
   (DQ-31c). Tests: `mw_rpg` pack 2, `mw_rpg_bevy` synthetic + real install (Seyda Neen `chargen boat guard 1`).
+- **DQ-39d (2026-12-01):** `sf_ui_screens::replies`: one panel node under each HUD root (bottom 4 %, under the toast
+  column), rows `<glyph> <label>` (the keymap's glyph for `ReplyPanelView.context` + the row's action, live per device;
+  the row's `key` as fallback), the bar's fill from `ReplyPanel::bar(view.now)`; touched only when what it shows changes;
+  closed panels leave the view. Feed `mw_rpg_bevy::dialogue::reply_panel` (new panel per host offer, labels from the pack,
+  ends forwarded, `ui.replies.confirm_s` live). Test level `talk-lab` (scene `level-talk-lab`), check DJ-15.

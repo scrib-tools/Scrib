@@ -36,7 +36,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   Follow-up cues (`BarkCue.follow_up`: `then`, reply answers) skip the speaker's gaps and wait for a busy speaker.
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list, quick-reply panel (`ReplyPanel`:
   rows, bar, press = `ReplyCommand`, confirm/fade/close; DQ-39b); screens never read `sf_rpg`. Widgets
-  live in `sf_ui_screens` (see ui-and-menus).
+  live in `sf_ui_screens` (see ui-and-menus); the reply panel (DQ-39d) is `sf_ui_screens::replies` under the HUD
+  root, fed `ReplyPanelView` by `mw_rpg_bevy::dialogue::reply_panel`. Test level `talk-lab` (scene `level-talk-lab`).
 - **Stats** (`sf_stats`): `StatTable` (content defines stats), `Sheet`, `StatOp` run by pure `apply`/`tick`
   (`ops.rs:158`, `:187`); layered source-tracked modifiers, never mutate-and-undo. Content rules: `DerivedModel`,
   `SkillUseModel`, `LevelingModel`. `sf_stats_bevy` schedules it (`Stats` component, owner by `StatOwner`, no

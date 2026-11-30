@@ -313,3 +313,16 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
   moving: does it stay crouched without popping up? 3. Walk, then stop while still sneaking: does it stay crouched?
 - Proof line: `player: sneak on` on the press, `player: sneak off` on the release (edge only, `mw_player_bevy/src/avatar.rs`).
 - Status: awaiting owner. Source: gameplay-roadmaps-15 (2.1f).
+
+### DJ-15: Quick replies when an NPC greets you (DQ-39d, 2026-12-01)
+- Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear): an Imperial guard, Arrille (trader)
+  and Elone (scout) from the real records, 20 m apart; F11 walks the player, one line of keys at the top.
+- Do: walk up to the guard; when he greets you, pick a reply with 1-4 (D-pad); wait 20 s, then let the trader's offer run
+  out; walk up to the scout and walk on past 15 m; later pick "I'd like a word." on the guard.
+- Questions (yes/no): 1. When an NPC greets you, do the replies appear under his line without stopping you? 2. Is there
+  enough time to read and pick? 3. Does each pick get a fitting answer, and "I'd like a word." open the window?
+  4. Does ignoring or walking away feel natural?
+- Proof: `mw_rpg_bevy` `every_talk_lab_npc_greets_with_quick_replies` (real install: each cast record's Hello is said,
+  opens `guard` / `common` with labelled panel rows) + `a_seyda_neen_guards_greeting_offers_the_guard_replies` (pick,
+  answer, window); level actors get `AiActor` + `Mover`, so the walkers' greeting runs on them (`walkers.rs:596`).
+- Status: awaiting owner. Source: quick-replies.md (DQ-39).

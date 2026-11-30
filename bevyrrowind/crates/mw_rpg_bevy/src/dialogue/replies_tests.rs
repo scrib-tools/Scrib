@@ -24,6 +24,7 @@ use sf_rpg::replies::{ReplyCommand, ReplyEnd, ReplyOffers, ReplyResolved};
 use sf_rpg::rules::DialogueTick;
 use sf_rpg::{ActorKey, PlayerId};
 use sf_ui_bevy::Toasts;
+use sf_ui_screens::ReplyPanelView;
 use tes3::esp::{Cell, Dialogue, DialogueInfo, DialogueType2, Npc};
 
 use super::{OpenTalk, ReplySettings};
@@ -59,6 +60,7 @@ fn app(db: Arc<RecordDb>, guard: &str) -> (App, [(Entity, ActorKey); 2]) {
         .insert_resource(Time::<Fixed>::from_hz(HZ));
     barks::add(&mut app);
     super::add_host(&mut app);
+    crate::dialogue::reply_panel::add(&mut app);
     let guards = [3.0, 4.0].map(|x| {
         let at = Transform::from_xyz(x, 0.0, 0.0);
         let character = Character::Record { kind: "npc".into(), id: id(guard), state: CharacterState::default() };
@@ -109,6 +111,14 @@ fn offered(app: &App) -> (String, Vec<String>) {
     (offer.set.as_str().to_owned(), labels)
 }
 
+/// The HUD panel's rows `(key, label, picked)` (DQ-39d; the widget is `sf_ui_screens`).
+fn panel_rows(app: &App) -> Vec<(String, String, bool)> {
+    let view = app.world().resource::<ReplyPanelView>();
+    assert_eq!(view.context, super::CONTEXT);
+    let panel = view.panel.as_ref().expect("a panel for the open offer");
+    panel.rows().iter().map(|r| (r.key.clone(), r.label.clone(), r.picked)).collect()
+}
+
 /// The whole DQ-39c path for one guard record.
 fn scenario(db: Arc<RecordDb>, guard: &str) {
     let (mut app, [(a_entity, a), (b_entity, b)]) = app(db, guard);
@@ -122,11 +132,19 @@ fn scenario(db: Arc<RecordDb>, guard: &str) {
         ("guard".to_owned(), vec!["Just passing through.".to_owned(), "Mind your own business.".to_owned(), "I'd like a word.".to_owned()]),
         "{guard}"
     );
+    // DQ-39d: the HUD panel shows the same rows, keyed 1-3, its bar full.
+    assert_eq!(
+        panel_rows(&app),
+        [("1", "Just passing through.", false), ("2", "Mind your own business.", false), ("3", "I'd like a word.", false)]
+            .map(|(k, l, p)| (k.to_owned(), l.to_owned(), p)),
+        "{guard}: the panel"
+    );
 
     // "Mind your own business.": the pack's -5 disposition, then the guard's answer as a subtitle.
     let before = app.world().resource::<Rpg>().state.npcs.modifier(a);
     pick(&mut app, 1);
     assert_eq!(app.world().resource::<Rpg>().state.npcs.modifier(a), before - 5);
+    assert!(panel_rows(&app)[1].2, "{guard}: the panel highlights the pick");
     let resolved = app.world().resource::<Seen>().resolved.last().cloned().expect("resolved");
     assert_eq!((resolved.speaker, resolved.end), (a, ReplyEnd::Picked(id("retort"))));
     for _ in 0..30 {
@@ -197,4 +215,40 @@ fn a_seyda_neen_guards_greeting_offers_the_guard_replies() {
     let guard = seyda_neen_guard(&db).expect("a guard placed in Seyda Neen");
     eprintln!("Seyda Neen guard: {guard}");
     scenario(db, &guard);
+}
+
+/// The talk lab's cast (`levels/talk-lab.ron`, owner check DJ-15), read from the level file.
+fn talk_lab_cast() -> Vec<String> {
+    include_str!("../../../../levels/talk-lab.ron")
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("(id: \"")?.split('"').next().map(str::to_owned))
+        .collect()
+}
+
+/// DQ-39d reachability of DJ-15 on the real install: every talk-lab NPC is a record, and his
+/// greeting is said and opens a reply set (`guard` for the guard, `common` for the others) with
+/// labelled rows on the HUD panel.
+#[test]
+fn every_talk_lab_npc_greets_with_quick_replies() {
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = Arc::new(content.db);
+    let cast = talk_lab_cast();
+    assert_eq!(cast, ["imperial guard", "arrille", "elone"], "the level's actors");
+    for npc in &cast {
+        assert!(db.get::<Npc>(&id(npc)).is_some(), "{npc}: an NPC record");
+        let (mut app, [(entity, speaker), _]) = app(Arc::clone(&db), npc);
+        hello(&mut app, entity);
+        let said = app.world().resource::<Seen>().lines.iter().any(|l| l.speaker == speaker && l.concept.as_str() == barks::GREET);
+        assert!(said, "{npc}: his Hello is said");
+        let (set, labels) = offered(&app);
+        let want = if npc == "imperial guard" { "guard" } else { "common" };
+        assert_eq!(set, want, "{npc}: the reply set");
+        assert!(labels.len() >= 2 && labels.iter().all(|l| l != "?"), "{npc}: labelled replies {labels:?}");
+        assert_eq!(panel_rows(&app).len(), labels.len(), "{npc}: one panel row per reply");
+    }
 }
