@@ -230,6 +230,20 @@ the level's `slope` object). Rocks generate on the async compute pool from the l
 the terrain's land-texture tiling). No colliders yet (RG-2). Keys: X texture, Z class, R new seed, L LOD tint, M wireframe,
 I info; `--rock-textures a,b,...` replaces the four defaults.
 
+## Texture-stream lab (built, textures S4d, 2026-11-30)
+
+The texture-streaming check (`superfargoth/docs/specs/textures.md` §6, S4d; visual check TX-3): `levels/texture-stream-lab.ron`
+(60 x 260 m ground, 12:00 clear; cameras `start`, `mid`, `top`), scene `level-texture-stream-lab` (`--set
+texture.stream.enabled=true`), code `crates/mw_exterior_bevy/src/level/texture_stream_lab.rs`. 16 upright 4 m unlit panels
+facing the start camera, alternating 2.4 m left / right of x = 0 at 3-200 m along -z (geometric steps), each with its own
+4096² BC1 level chart (`sf_texture::stream::chart`: the level's number on every mip; tinted = one colour per level, neutral =
+the panel's colour). The charts are written once to `<bake cache>/labs/texture-stream-lab` and mounted by `view
+level:texture-stream-lab` as a loose top layer of the VFS (`texture_stream_lab::mount`), the game's default asset source: they
+load, cap and stream through the same loader and reads as game textures. Keys: Up/Down fly along the row, B halves the room
+the levels above the floors have (`texture.stream.budget_mib`, console layer), Shift+B automatic budget, N tinted/neutral
+(T stays the dev clock key). Two lines: keys + last key's confirmation; resident / budget MiB, queue, largest upload per
+frame of the last second. Headless reachability test: `level::texture_stream_lab::tests`.
+
 ## Water lab (WL-S, 2026-11-29; built WL-1, WL-2)
 
 The swimming lab (owner 2026-11-29: a test scene is a minimal synthetic level, CONTRIBUTING "Tests and visual checks"):

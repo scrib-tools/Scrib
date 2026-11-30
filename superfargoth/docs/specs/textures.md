@@ -375,7 +375,15 @@ queue, counters), `wanted` (`wanted_level`, `merge_wanted`, `uv_texel_density`, 
 `texture.stream.enabled` + `floor_px` read at start (`quality_presets::start_values`), the rest bound live to
 `TextureStreamSettings`; `exterior.rs` adds the plugin when on; `sf_scene_bevy::texture_demand` (`DemandAsset` loader on
 `baked://`, `.sftd`; `want_scene_demand`: clusters in a view's frustum, the space's frame offset, ids by path stem;
-`hold_reveal_for_promotions`). Gaps: the render-world copy has not run on a GPU yet (the lab is its first check).
+`hold_reveal_for_promotions`). S4d: `mw_exterior_bevy/src/level/texture_stream_lab.rs` + `levels/texture-stream-lab.ron`
+(test-levels.md "Texture-stream lab"): 16 unlit 4 m `Mesh3d` panels at 3-200 m, each its own 4096² BC1 `chart` (tinted +
+neutral, 32 files written once to `<bake cache>/labs/texture-stream-lab`), served as a loose `DirSource` top layer of the
+VFS (`mount`, called by `view level:` before the app starts): the VFS is the default asset source, so the charts take the
+game's loader and read path, with no asset source of its own and no `exterior.rs` change (a dedicated file source would
+have to be registered before `DefaultPlugins`, i.e. plumbed into `exterior::run`, and would hide BG-117). Keys Up/Down fly,
+B halves the room above the floors (`texture.stream.budget_mib` at the console layer), Shift+B auto, N tinted/neutral.
+Headless `level::texture_stream_lab::tests`. Gaps: the render-world copy has not run on a GPU yet (TX-3 is its first
+check); VFS reads are whole-file (BG-117); the lab's perf entry needs an owner run.
 
 **S3b as built** (2026-11-13, tx-s3b). UV density: `sf_model::uv_density` (UE's mesh UV density, `FUVDensityAccumulator`:
 per LOD0 triangle `d = sqrt(A / a)` m per UV weighted by `sqrt(A)`, lowest and highest 10 % of the weight dropped, `ρ = 1/d`;

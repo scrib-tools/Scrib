@@ -39,6 +39,7 @@ pub mod nav;
 pub mod rock_lab;
 pub mod shadow_lab;
 pub mod texture_lab;
+pub mod texture_stream_lab;
 pub mod water_lab;
 
 /// `view level:<name>`.
@@ -60,6 +61,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("shadow-lab", include_str!("../../../levels/shadow-lab.ron")),
     ("perception-lab", include_str!("../../../levels/perception-lab.ron")),
     ("water-lab", include_str!("../../../levels/water-lab.ron")),
+    ("texture-stream-lab", include_str!("../../../levels/texture-stream-lab.ron")),
 ];
 
 /// When `view level:` started: the load time is measured from here.
@@ -213,6 +215,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     if setup.level.name == shadow_lab::NAME {
         shadow_lab::add(app, &setup.camera);
+    }
+    if setup.level.name == texture_stream_lab::NAME {
+        texture_stream_lab::add(app);
     }
     app.insert_resource(WorldIndexSource(Arc::new(LevelIndex::new(&setup.worldspace, base, placements))))
         .insert_resource(ActiveLevel(setup))

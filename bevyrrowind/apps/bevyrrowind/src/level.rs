@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use mw_exterior_bevy::level::{LevelSetup, STARTED, actors, find, pick_camera, rock_lab, texture_lab::{self, LabContent}, worldspace};
+use mw_exterior_bevy::level::{LevelSetup, STARTED, actors, find, pick_camera, rock_lab, texture_lab::{self, LabContent}, texture_stream_lab, worldspace};
 use mw_install::MorrowindInstall;
 use sf_level::Level;
 
@@ -25,7 +25,13 @@ pub(crate) fn view(install: &MorrowindInstall, name: &str, mut flags: crate::Vie
         level.cameras.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")
     );
     let (vfs, content) = mw_boot_bevy::load(install, false)?;
-    let vfs = flags.delight(install, vfs)?;
+    let mut vfs = flags.delight(install, vfs)?;
+    // The texture-stream lab's charts: generated once into the cache, a loose top layer of the VFS (the
+    // game's default asset source), so they load and stream like any game texture (textures.md S4d).
+    if level.name == texture_stream_lab::NAME {
+        let dir = mw_boot_bevy::bake::cache_root(flags.cache.clone())?.join("labs").join(texture_stream_lab::NAME);
+        vfs = texture_stream_lab::mount(&vfs, &dir)?;
+    }
     println!("content loaded in {:.2} s", started.elapsed().as_secs_f32());
     let ws = worldspace(&level.name);
     let start = crate::StreamStart::Interior { worldspace: ws.clone(), eye: camera.eye.as_dvec3(), target: camera.target.as_dvec3() };

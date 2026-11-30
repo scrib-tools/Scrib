@@ -22,7 +22,8 @@ render world copies the shared levels from the old texture and writes the new on
 demotion waits 120 frames. The budget is re-derived twice a second from `texture.stream.device_mib` (wgpu has no budget
 query). While promotions are pending, `RevealHolds` holds `texture.stream`. Game: `exterior.rs` adds the plugin when
 `texture.stream.enabled`; tunables in `quality_presets.rs` (`start_values`, `bind_live`). Line `texture.stream:` once each
-burst settles. Not yet run on a GPU (lab S4d next).
+burst settles. Not yet run on a GPU: the lab `level-texture-stream-lab` (`mw_exterior_bevy/src/level/texture_stream_lab.rs`,
+charts as a loose VFS layer) is its first check, TX-3. Reads through the VFS are whole-file (BG-117).
 
 ## How it works
 
