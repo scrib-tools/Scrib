@@ -583,6 +583,7 @@ fn atlas_live_toggle_contact_cap_and_moving_lamp() {
         ("shadow.lamp.contact", "on"),
         ("shadow.lamp.day_gate", "off"),
         ("shadow.lamp.atlas.enabled", "on"),
+        ("shadow.lamp.v2", "off"), // the v1 lamp cache under test (v2 default since 2026-11-30)
         ("shadow.lamp.contact_max", "4"),
     ] {
         app.world_mut().write_message(SetTunable::new(name, val, SetBy::Console));
@@ -696,6 +697,7 @@ fn atlas_tier_resize_keeps_statics_baked_and_hands_over_on_confirm() {
         ("shadow.lamp.fade_time_s", "0"),
         ("shadow.lamp.day_gate", "off"),
         ("shadow.lamp.atlas.enabled", "on"),
+        ("shadow.lamp.v2", "off"), // the v1 lamp cache under test (v2 default since 2026-11-30)
         // The distance tiers this test walks through (F4's screen tiers are tested on their own).
         ("shadow.lamp.atlas.screen_tiers", "off"),
         ("shadow.lamp.atlas.tier_512_m", "10"),
@@ -809,6 +811,7 @@ fn atlas_moving_torch_publishes_only_drawn_faces() {
         ("shadow.lamp.fade_time_s", "0"),
         ("shadow.lamp.day_gate", "off"),
         ("shadow.lamp.atlas.enabled", "on"),
+        ("shadow.lamp.v2", "off"), // the v1 lamp cache under test (v2 default since 2026-11-30)
     ] {
         app.world_mut().write_message(SetTunable::new(name, val, SetBy::Console));
     }

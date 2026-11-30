@@ -315,13 +315,13 @@ mod tests {
         app.add_plugins((MinimalPlugins, TunablesPlugin, sf_sky_bevy::PointShadowPlugin));
         app.update();
         let v2 = |app: &App| app.world().resource::<sf_sky_bevy::local_shadows::LocalShadowsSettings>().v2;
-        assert!(!v2(&app), "off by default");
-        app.world_mut().write_message(SetTunable::new("shadow.lamp.v2", "true", SetBy::Console));
-        app.update();
-        assert!(v2(&app), "arm A: the v2 host");
+        assert!(v2(&app), "on by default (owner 2026-11-30)");
         app.world_mut().write_message(SetTunable::new("shadow.lamp.v2", "false", SetBy::Console));
         app.update();
         assert!(!v2(&app), "arm B: the v1 lamp cache");
+        app.world_mut().write_message(SetTunable::new("shadow.lamp.v2", "true", SetBy::Console));
+        app.update();
+        assert!(v2(&app), "arm A: the v2 host");
     }
 
     /// The lantern corner shows both lamp layers (BG-112): its level boxes are world statics
@@ -526,13 +526,13 @@ mod tests {
         assert!(!app.world().contains_resource::<Lantern>(), "clock held, no lantern keys");
         app.update();
         let depth = |app: &App| app.world().resource::<bevy::pbr::PointShadowAtlasConfig>().depth_bias_texels;
-        assert!(depth(&app).abs() < f32::EPSILON, "default: the old meter bias (F8 off, SH-43)");
-        app.world_mut().write_message(SetTunable::new("shadow.lamp.bias.texel", "true", SetBy::Console));
-        app.update();
-        assert!(depth(&app) > 0.0, "arm A: the tiles carry a texel bias");
+        assert!(depth(&app) > 0.0, "default: the texel bias (SH-48 PASS, BG-79)");
         app.world_mut().write_message(SetTunable::new("shadow.lamp.bias.texel", "false", SetBy::Console));
         app.update();
         assert!(depth(&app).abs() < f32::EPSILON, "arm B: the light's own meter bias only");
+        app.world_mut().write_message(SetTunable::new("shadow.lamp.bias.texel", "true", SetBy::Console));
+        app.update();
+        assert!(depth(&app) > 0.0, "arm A: the tiles carry a texel bias");
     }
 
     /// SH-48 is reachable (BG-79 re-check): the contact corner laid out so each question has one

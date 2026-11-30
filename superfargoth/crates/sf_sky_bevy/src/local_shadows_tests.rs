@@ -307,6 +307,7 @@ fn a_caster_spawned_next_to_a_carried_light_is_listed_and_a_far_one_is_not() {
 fn with_the_fixture_out_a_caster_close_to_the_lamp_casts_and_the_cage_does_not() {
     let mut room = room(true);
     let lamp = room.lamp;
+    set(&mut room.app, &sf_sky::shadow_atlas::TEXEL_BIAS, false); // the arm without the fixture out
     room.app.world_mut().get_mut::<PointLight>(lamp).expect("a light").shadow_map_near_z = 0.25;
     let fixture = room.app.world_mut().spawn(GlobalTransform::IDENTITY).id();
     let cage = caster(&mut room.app, Vec3::new(1.0, 0.0, 0.0));

@@ -107,6 +107,9 @@ fn set_switch(app: &mut App, on: bool) {
     tunables.set(atlas_id.untyped(), false.to_value()).expect("a bool");
     let id = tunables.id_of(&sf_sky::lamp_cache::ENABLED).expect("registered");
     tunables.set(id.untyped(), on.to_value()).expect("a bool");
+    // The v1 lamp cache under test (v2 is the default since 2026-11-30).
+    let v2 = tunables.id_of(&sf_sky::local_shadows::V2).expect("registered");
+    tunables.set(v2.untyped(), false.to_value()).expect("a bool");
 }
 
 impl Room {

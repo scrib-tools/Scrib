@@ -162,10 +162,10 @@ pub const CONTACT_MAX: Def<u32> = def!(count "shadow.lamp.contact_max" = 8)
 /// `shadow.lamp.bias.texel`: lamp shadow bias in texels of the lamp's own tile, a lower near
 /// plane and the lamp's own fixture left out of its shadow (shadow fix F8, BG-79); off: the
 /// light's own depth bias in meters (Bevy's 0.08 m) and its spawn near plane.
-pub const TEXEL_BIAS: Def<bool> = def!(bool "shadow.lamp.bias.texel" = false)
+pub const TEXEL_BIAS: Def<bool> = def!(bool "shadow.lamp.bias.texel" = true)
     .help("Lamp shadow bias scaled by the texel size of the lamp's tile (constant + receiver slope), near plane shadow.lamp.near_m, the lamp's own fixture out of its shadow (off: the light's own meter bias and spawn near plane)")
     .source(Source::Owner(
-        "2026-11-29 SH-43 FAIL: on drops a whole lamp's shadows next to the old arm; off until diagnosed. On = HDRP: punctual-light normal bias in world texels of the light's map times the receiver distance, a fixed tiny constant, a slope-scaled bias (HDShadowAlgorithms.hlsl EvalShadow_NormalBiasProj, Graphics 09e812d2); MJP shadow-maps: bias scaled per cascade so its world size follows the map",
+        "2026-11-30 SH-48 PASS (BG-79 fixed: the old arm's table shadows botched, its lanterns shadowed their own light; SH-43's lost shadows were the street lantern's own). On = HDRP: punctual-light normal bias in world texels of the light's map times the receiver distance, a fixed tiny constant, a slope-scaled bias (HDShadowAlgorithms.hlsl EvalShadow_NormalBiasProj, Graphics 09e812d2); MJP shadow-maps: bias scaled per cascade so its world size follows the map",
     ))
     .group(Group::Shadows);
 

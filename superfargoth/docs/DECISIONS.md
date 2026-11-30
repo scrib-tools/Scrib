@@ -2158,3 +2158,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-30 (owner, BG-119): a placed light whose model has no attach node shines from the model's glowing
   geometry, not its root (the hook or ceiling mount, 0.7-2 m off for 13 of 138 Morrowind lamp models); differs
   from OpenMW/vanilla on purpose, since lamp shadows and light pools must start where the lamp visibly glows.
+- 2026-11-30 (owner, SH-48..51 PASS): lamp shadows v2 (`shadow.lamp.v2`) and the texel arm (`shadow.lamp.bias.texel`:
+  texel bias, 5 cm near plane, the lamp's own model out of its shadow) are the defaults in every preset; v1 is
+  deleted next (L4), the old meter bias + 25 cm near plane stay as the texel switch's off arm.

@@ -171,7 +171,7 @@ available, unpatched, for a game that runs with the atlas off.
 
 | Name | Unit | Range | Default | Source |
 |---|---|---|---|---|
-| `shadow.lamp.v2` (until L4) | bool | | off, on after L3 | switch: v1 lamp cache vs this |
+| `shadow.lamp.v2` (until L4) | bool | | on (2026-11-30, SH-46/49..51 PASS) | switch: v1 lamp cache vs this |
 | `shadow.lamp.draws_per_frame` | casters drawn | 16-4096 | 256 | Guess; Hitman ~8 maps/frame, calibrated by L0 counters |
 | `shadow.lamp.atlas.fit_fill` | ratio | 0.5-1 | 0.875 | Guess: room for resizes + buddy fragmentation (URP fits at 100 %, repacking every frame) |
 | `shadow.lamp.atlas.fit_hysteresis` | ratio | 1-4 | 1.5 | Guess (Godot's tolerance is time, 500 ms, `light_storage.h:368`; a timer is out here) |
@@ -206,8 +206,8 @@ available, unpatched, for a game that runs with the atlas off.
   after L4 if a game needs it.
 - **Unshadowed reach** (`ShadowReach::unshadowed`, shorter than the shadowed reach so a lamp without a map doesn't light
   through walls) is the budget's, unchanged here; with the atlas nearly every holder has a map.
-- **F8** (texel bias, `LampFixture`) stays as built behind `shadow.lamp.bias.texel` (off after SH-43); the host honours
-  the fixture exclusion only when that switch is on.
+- **F8** (texel bias, `LampFixture`) stays as built behind `shadow.lamp.bias.texel`, on by default since SH-48 PASS
+  (2026-11-30, BG-79); the host honours the fixture exclusion only when that switch (or `fixture_out`) is on.
 - **Octahedral tiles** (HypeHype) are a wishlist item: live atlas use peaked at 26 %, so storage is not a constraint.
 
 ## 8. Co-op
