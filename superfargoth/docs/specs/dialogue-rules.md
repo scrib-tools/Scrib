@@ -259,6 +259,15 @@ of `BarkQueue::run`. Seconds become ticks with `BarkParams.tick_hz`, read from B
 `max_concurrent` queries (~50 µs each worst case) = well under the 0.2 ms `barks.tick_budget_ms`, inside the
 8.3 ms frame on the fixed tick. Cues are events, so a quiet tick costs nothing.
 
+## Checks and gated options (DQ-40)
+
+Spec: `dialogue-checks.md` (split out for size). In short: `Test::CmpFact` compares two facts; option sets
+(`option.<set>`, attach `options.<concept>`) offer rule-driven options whose `requires` make them `Open`, `Locked`
+(have/need) or `Hidden`; a `check` resolves on the host through the adapter's `CheckRules` (odds from the same
+function, roll seeded without the tick, result and retry lock in `DialogueMemory`); `check.<id>.pass/.fail` answers,
+`DialogueOutput::Effect`, passive interjections (`passive.<concept>`), `player.look.*`. Slices DQ-41a-c, DQ-42, DQ-42b,
+DQ-43a-b.
+
 ## Seams for quick replies (DQ-39) and interrupts (DQ-31)
 
 - **Quick replies:** a bark rule's `Response.replies = Some(set)` asks for a reply offer: the host runs `Ranked {
