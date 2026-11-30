@@ -19,6 +19,7 @@ mod aim;
 pub mod feel;
 mod fighter;
 mod hitstop;
+pub mod lint;
 pub mod item_use;
 pub mod load;
 mod lock;

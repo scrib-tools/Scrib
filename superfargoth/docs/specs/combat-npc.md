@@ -126,7 +126,7 @@ The NPC reads the player's `FightState`, which is the telegraph itself, so readi
 ## Telegraph lint (C6d)
 
 - At load, for every move a `Tactics` row names: `startup_s` = ticks from start to the first `Hit` window (authored
-  `Accept` holds count: that is how delayed swings are made, decision 10). Floor `telegraph.light_s` (Light, Offhand),
+  holds count: a slow windup phase, AN34 `phases`, runs move time on; that is how delayed swings are made, decision 10). Floor `telegraph.light_s` (Light, Offhand),
   `telegraph.heavy_s` (Heavy, `Charged` token, `Unblockable` or `Grab` rows).
 - Below the floor: `SheetWarning::TelegraphBelowFloor { tactics, move, startup_s, floor_s }` in the load log; the sheet still
   loads (warns, never refuses). Player-only moves are not linted.
@@ -276,3 +276,10 @@ Rows and verification: combat roadmap Stage 4 (and C8e in Stage 5).
   `Option` (`combat.npc.skill.default`; `from_ron` takes bare values for `Option` fields), `Tactics.react`; `NpcState.reacted_to`,
   `aim_err_deg`; `NpcIntent::React`. `Swing.unblockable` / `no_parry` are given by the caller until the row flags exist (C6e).
   Tests: `npc_react_tests.rs`.
+
+## As built (C6d, 2026-12-01)
+
+- `sf_combat::lint`: `telegraph(id, &Tactics, &CompiledSheet, &TelegraphFloors) -> Vec<SheetWarning>` (the table's record id is
+  a parameter beside the spec signature), `SheetWarning { TelegraphBelowFloor { tactics, mov, startup_s, floor_s }, MoveMissing }`
+  (`Display` for the load log), tunables `combat.npc.telegraph.light_s` / `heavy_s`. Heavy floor: a `Heavy` move or a `Charged`
+  row; the `Unblockable` / `Grab` row flags don't exist yet (C6e). Moves without hits are skipped. Tests: `lint_tests.rs`.
