@@ -325,6 +325,11 @@ data). The full list is in the DQ-40-REV commit message.
   `persuasion_odds(input, g)` (permille through `checks::odds`); host `Rpg::persuasion_odds` shares `attempt_input` with
   `persuade`, `persuasion_action(player, speaker, sheets)` labels `[62%] Admire` while `Rpg::show_persuasion_odds` (on
   until a rules preset; Classic off), `refresh_actions` takes the sheets. Tests: `tests_disposition.rs` sweep + host real install.
+- **DQ-43b (2026-12-01):** `sf_rpg::look` (`LookRules { zone_count, item -> LookItem { zones: bit mask, layer, value } }`:
+  a mask, not one zone, so a robe is one entry; same layer: the finer item shows; `attire`, `worn(&Loadout)`,
+  `look_fact`), `sym::LOOK`. `mw_rpg::look::MwLookRules` (new file, not `rules.rs`), `MwView::look` (default `Missing`)
+  answered by the host from the loadout, else the `player` record's outfit (`record_outfit`, the `StartingClothesFallback`
+  scaffold); `mw.look.attire_full_gold` bound live. Tests `sf_rpg` `tests_look.rs` (3), `mw_rpg` look, host `dialogue/look.rs`.
 
 ## Slices
 

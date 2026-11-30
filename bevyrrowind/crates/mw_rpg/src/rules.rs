@@ -573,6 +573,8 @@ impl Facts for MwFacts<'_> {
                 (head, Some(stat), None) if head == sym::STAT => stat_function(stat.as_str())
                     .map_or(FactValue::Missing, |f| self.mw(who, &conv, &MwKey::Function(f))),
                 (head, Some(faction), Some(tail)) if head == sym::FACTION && tail == sym::RANK => self.rank(&conv, faction),
+                // `player.look.<field>`: the host's worn items over `MwLookRules` (DQ-43b).
+                (head, _, _) if head == sym::LOOK => self.view.look(conv.player, path),
                 _ => FactValue::Missing,
             },
             FactSpec::World(path) => match (path.head, &path.arg) {

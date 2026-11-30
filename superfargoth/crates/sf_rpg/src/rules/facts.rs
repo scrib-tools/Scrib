@@ -197,9 +197,11 @@ pub mod sym {
     pub const ROLL: Sym = Sym(35);
     pub const CHOICE: Sym = Sym(36);
     pub const TOPIC: Sym = Sym(37);
+    /// `player.look.<field>` (dialogue-checks.md "`player.look.*`", DQ-43b).
+    pub const LOOK: Sym = Sym(38);
 
     /// Texts of the constants above, index = `Sym.0`.
-    pub(crate) const TEXTS: [&str; 38] = [
+    pub(crate) const TEXTS: [&str; 39] = [
         "id",
         "ref",
         "npc",
@@ -238,6 +240,7 @@ pub mod sym {
         "roll",
         "choice",
         "topic",
+        "look",
     ];
 }
 

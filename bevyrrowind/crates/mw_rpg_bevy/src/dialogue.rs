@@ -26,7 +26,7 @@ use bevy_log::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use mw_rpg::{
     ActorFacts, BoundItems, DispositionExtras, DispositionInput, GlobalNumber, MwDialogue, MwRuleDialogue, MwResults, MwSheets, MwSlot,
-    MwAi, MwView, MwWorld, NoSheets, NpcStates, PersuasionSession, ResultCall, ResultEffect, ResultRunner, ResultState, ScriptVar, Target, VarType, clothing_value, rank_name, record_clothing_value,
+    MwAi, MwView, MwWorld, NoSheets, NpcStates, PersuasionSession, ResultCall, ResultEffect, ResultRunner, ResultState, ScriptVar, Target, VarType, clothing_value, rank_name, record_outfit, MwLookRules,
 };
 use mw_rpg::DialoguePack;
 use mw_rpg::replies::PackReplies;
@@ -58,7 +58,8 @@ use sf_world_bevy::StreamCell;
 use bevy_ecs::system::SystemParam;
 use mw_game_core::player::HOST_KEY;
 use mw_stats::{MwGmst, MwTable};
-use sf_rpg::PlayerKey;
+use sf_rpg::{Loadout, PlayerKey};
+use sf_rpg::rules::{FactPath, FactValue};
 use sf_stats_bevy::sf_stats::{CauseKind, Rules, Sheet, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
 
@@ -68,6 +69,7 @@ pub mod barks;
 pub mod checks;
 mod global_scripts;
 mod local_scripts;
+pub mod look;
 mod persuasion;
 mod pin;
 mod reply_panel;
@@ -210,6 +212,13 @@ struct Content {
     /// so without this every NPC greets a naked player. Removal path: the new game puts the
     /// record's starting inventory, equipped, in `RpgState::pc`.
     starting_clothes: u64,
+    /// The same scaffold for `player.look.*`: the `player` record's outfit, worn while the
+    /// loadout wears nothing.
+    starting_outfit: Loadout,
+    /// How worn items look (`player.look.attire`, DQ-43b).
+    look: MwLookRules,
+    /// The `mw.look.attire_full_gold` value `look` was built with.
+    look_full_gold: f32,
     /// Script locals the skipped chargen left on NPCs, by base id (scaffold `SkipChargen`):
     /// the initial value [`Rpg::add_actor`] gives a local the actor has no value for yet.
     chargen_locals: HashMap<RecordId, Vec<(RecordId, f32)>>,
@@ -396,6 +405,18 @@ impl MwView for View<'_> {
         self.s.pc.loadout.count(item)
     }
 
+    /// `player.look.*` over what the player wears (the record's outfit while nothing is worn,
+    /// as `PcClothingModifier`). TODO(co-op): `RpgState::pc` is the host's loadout.
+    fn look(&self, player: PlayerId, path: &FactPath) -> FactValue {
+        if player != PlayerId::HOST {
+            return FactValue::Missing;
+        }
+        let loadout = &self.s.pc.loadout;
+        let wears = loadout.equipped().any(|(slot, _)| slot.0 <= MwSlot::Belt as u8);
+        let worn = if wears { loadout } else { &self.c.starting_outfit };
+        sf_rpg::look::look_fact(&self.c.look, sf_rpg::look::worn(worn), path)
+    }
+
     /// No deaths tracked yet (Phase 3 combat).
     fn dead_count(&self, _base: &RecordId) -> i32 {
         0
@@ -561,7 +582,10 @@ impl Rpg {
             .filter(|(_, c)| !c.is_interior() && !c.name.is_empty())
             .map(|(_, c)| (c.data.grid, c.name.clone()))
             .collect();
-        let starting_clothes = records.get::<Npc>(&id("player")).map_or(0, |p| record_clothing_value(&records, p));
+        let starting_outfit = records.get::<Npc>(&id("player")).map_or_else(Loadout::new, |p| record_outfit(&records, p));
+        let starting_clothes = clothing_value(&records, &starting_outfit);
+        let look_full_gold = look::ATTIRE_FULL_GOLD.default_value();
+        let look = MwLookRules::from_records(&records, f64::from(look_full_gold));
         info!("dialogue: PcClothingModifier is {starting_clothes} (the player record's clothes) while nothing is worn (scaffold StartingClothesFallback)");
         // Scaffold `PlayerFactsPlaceholder` (no character generation yet): a nameless,
         // raceless player, so race/sex filters stay neutral. Removal path: chargen (M7).
@@ -585,6 +609,9 @@ impl Rpg {
                 actors: HashMap::new(),
                 player,
                 starting_clothes,
+                starting_outfit,
+                look,
+                look_full_gold,
                 chargen_locals: HashMap::new(),
                 disposition: Box::new(DerivedDisposition { gmst: gmst.clone() }),
                 gmst,
@@ -1142,6 +1169,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
     barks::add(app);
     replies::add(app);
     checks::add(app);
+    look::add(app);
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()

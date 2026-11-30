@@ -261,6 +261,11 @@ pub fn clothing_value(records: &RecordDb, loadout: &Loadout) -> u64 {
 /// [`clothing_value`] of an NPC record's armor and clothing equipped as listed (the first item
 /// for a slot keeps it; `OpenMW`'s `autoEquip` picks by value and rating, not modelled).
 pub fn record_clothing_value(records: &RecordDb, npc: &Npc) -> u64 {
+    clothing_value(records, &record_outfit(records, npc))
+}
+
+/// An NPC record's armor and clothing, equipped as listed ([`record_clothing_value`]).
+pub fn record_outfit(records: &RecordDb, npc: &Npc) -> Loadout {
     let rules = MwEquipRules::from_records(records);
     let mut worn = Loadout::new();
     for (_, item) in npc.inventory.iter().filter(|(n, _)| *n > 0) {
@@ -273,7 +278,7 @@ pub fn record_clothing_value(records: &RecordDb, npc: &Npc) -> u64 {
             let _ = rules.equip(&mut worn, stack);
         }
     }
-    clothing_value(records, &worn)
+    worn
 }
 
 struct Fixed {

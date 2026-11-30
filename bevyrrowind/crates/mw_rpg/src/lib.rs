@@ -15,6 +15,7 @@ mod disposition;
 mod equip;
 mod filter;
 mod levelled;
+pub mod look;
 mod persuasion;
 pub mod replies;
 mod result;
@@ -43,9 +44,12 @@ pub use disposition::{
     DispositionExtras, DispositionInput, PlayerFaction, derived_disposition, derived_disposition_unclamped,
     disposition_input, faction_reaction, faction_standing,
 };
-pub use equip::{MwEquipKind, MwEquipRules, MwSlot, SLOT_NAMES, clothing_value, record_clothing_value, slot_table};
+pub use equip::{
+    MwEquipKind, MwEquipRules, MwSlot, SLOT_NAMES, clothing_value, record_clothing_value, record_outfit, slot_table,
+};
 pub use filter::{ActorFacts, MwDialogueRules, MwView, rank_name};
 pub use levelled::{LevelledRoll, initial_items, levelled_item};
+pub use look::MwLookRules;
 pub use persuasion::{
     AiNudge, MwPersuasionRules, PersuaderStats, PersuasionInput, PersuasionKind, PersuasionOutcome, PersuasionRatings,
     PersuasionSession, persuader_stats, persuasion_ai_ops, persuasion_change, persuasion_input, persuasion_odds,

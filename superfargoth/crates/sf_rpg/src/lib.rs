@@ -12,6 +12,7 @@ mod equip;
 mod ids;
 pub mod interrupt;
 mod item;
+pub mod look;
 mod link;
 pub mod options;
 mod quest;
@@ -51,3 +52,5 @@ mod tests_options;
 mod tests_checks;
 #[cfg(test)]
 mod tests_outcomes;
+#[cfg(test)]
+mod tests_look;
