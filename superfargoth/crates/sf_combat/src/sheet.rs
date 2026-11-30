@@ -247,19 +247,46 @@ pub struct SheetDef {
     pub defaults: Defaults,
     pub weapon: WeaponDef,
     pub moves: BTreeMap<String, MoveDef>,
-    /// (tier, side) -> the reaction's slot.
+    /// (tier, side) -> the reaction entry.
     #[serde(default)]
-    pub reactions: BTreeMap<(Tier, Side), String>,
-    /// A guarded hit's reaction slot (C2b; `None`: the guard holds, an `Additive` flinch only).
+    pub reactions: BTreeMap<(Tier, Side), ReactionDef>,
+    /// A guarded hit's reaction (C2b; `None`: the guard holds, an `Additive` flinch only).
     #[serde(default)]
-    pub guard_hit: Option<String>,
-    /// The guard break's reaction slot (stamina gone on a guarded hit; `None`: the `Large`
+    pub guard_hit: Option<ReactionDef>,
+    /// The guard break's reaction (stamina gone on a guarded hit; `None`: the `Large`
     /// reaction).
     #[serde(default)]
-    pub guard_break: Option<String>,
+    pub guard_break: Option<ReactionDef>,
     #[serde(default)]
     pub costs: Costs,
 }
+
+/// One reaction entry (combat.md "Reactions, ragdoll and Delirium", AN35): the forced move's slot,
+/// its play rate and its free point. Authored `(slot: "react.small.front")`; content may fill
+/// `rate` and `free` from its own tunables before compiling.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReactionDef {
+    pub slot: String,
+    /// Play rate (the move lasts the clip's length / `rate`).
+    #[serde(default = "one")]
+    pub rate: f32,
+    /// Seconds played (move time) where [`REACTION_FREE`] cancels open, to the end; `None`: no
+    /// window, the reaction plays out.
+    #[serde(default)]
+    pub free: Option<f32>,
+}
+
+impl ReactionDef {
+    /// `slot` at rate 1, playing out.
+    pub fn slot(slot: impl Into<String>) -> Self {
+        Self { slot: slot.into(), rate: 1.0, free: None }
+    }
+}
+
+/// What a reaction's free point opens (AN35): walk, dodge, guard or attack out of it. Idle, the
+/// reaction plays to its end.
+pub const REACTION_FREE: [ActionClass; 5] = [ActionClass::Move, ActionClass::Dodge, ActionClass::Guard, ActionClass::Light, ActionClass::Heavy];
 
 /// A sheet problem, naming the sheet and move.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -745,23 +772,38 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
     }
     let mut reactions = ReactionTable::default();
     let guard_reactions = [("guard.hit", def.guard_hit.as_ref()), ("guard.break", def.guard_break.as_ref())];
-    let tiered = def.reactions.iter().map(|(&(tier, side), slot)| (Some((tier, side)), format!("react.{tier:?}.{side:?}").to_lowercase(), slot));
-    let guarded = guard_reactions.into_iter().filter_map(|(n, s)| s.map(|s| (None, n.to_owned(), s)));
-    for (key, name, slot) in tiered.chain(guarded) {
-        let Some(len) = clip_len(slot) else {
+    let tiered = def.reactions.iter().map(|(&(tier, side), r)| (Some((tier, side)), format!("react.{tier:?}.{side:?}").to_lowercase(), r));
+    let guarded = guard_reactions.into_iter().filter_map(|(n, r)| r.map(|r| (None, n.to_owned(), r)));
+    for (key, name, r) in tiered.chain(guarded) {
+        let slot = &r.slot;
+        if !(r.rate.is_finite() && r.rate > 0.0 && r.free.is_none_or(|f| f.is_finite() && f >= 0.0)) {
+            errors.push(err(Some(name.as_str()), "reaction: rate must be > 0 and free >= 0".into()));
+            continue;
+        }
+        let Some(clip) = clip_len(slot) else {
             warnings.push(format!("moveset '{}': reaction slot '{slot}' has no clip; dropped", def.id));
             continue;
         };
         let id = full(&name);
-        let len = ClockTime::from_secs(len);
-        slots.push((slot.clone(), SlotInfo { length: Some(len), windows: Vec::new() }));
+        let warp = TimeWarp::uniform(r.rate);
+        let len = ClockTime::from_secs(warp.move_len(0.0, clip));
+        // The free point: the cancels open there and stay open to the end.
+        let free = r.free.map(ClockTime::from_secs).filter(|&f| {
+            let inside = f < len;
+            if !inside {
+                warnings.push(format!("moveset '{}': reaction '{name}' frees at or past its end; it plays out", def.id));
+            }
+            inside
+        });
+        let windows: Vec<Window> = free.map(|f| Window { kind: WindowKind::Cancel(ClassSet::of(&REACTION_FREE)), start: f, end: len }).into_iter().collect();
+        slots.push((slot.clone(), SlotInfo { length: Some(len), windows }));
         rules.push(MoveRule {
             id: id.clone(),
             kind: MoveKind::Forced,
             category: Category::Forced,
             rank: 0,
             slots: vec![slot.clone()],
-            owner: Owner::Clip { root_scale: 1.0, square_up: SquareUp::Keep, warp: TimeWarp::default() },
+            owner: Owner::Clip { root_scale: 1.0, square_up: SquareUp::Keep, warp },
             entry: Entry { moveset: Some(def.id.clone()), ..Entry::default() },
             windows: WindowPolicy::Committed,
             exits: Vec::new(),
@@ -783,14 +825,14 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             id,
             category: Category::Forced,
             classes: ClassSet::EMPTY,
-            warp: TimeWarp::default(),
+            warp,
             cost: 0.0,
             slots: vec![span],
             length: len,
             hits: Vec::new(),
             iframes: Vec::new(),
             armor: Vec::new(),
-            regen_from: len,
+            regen_from: free.unwrap_or(len),
             guard: None,
         };
         moves.moves.insert(rule, spec);

@@ -177,6 +177,8 @@ pub struct WindowParams {
     pub rates: [f32; 4],
     /// Step-in (C4w): max m, stop m, cone half-angle deg.
     pub step: (f32, f32, f32),
+    /// Reaction rates and free points (AN35, [`crate::react`]).
+    pub react: crate::react::ReactParams,
 }
 
 impl Default for WindowParams {
@@ -197,6 +199,7 @@ impl WindowParams {
             creature_hit_frac: read(&CREATURE_HIT_FRAC),
             rates: [read(&RATE_ANTIC), read(&RATE_CHARGE), read(&RATE_STRIKE), read(&RATE_RECOVER)],
             step: (read(&STEP_MAX), read(&STEP_STOP), read(&STEP_CONE)),
+            react: crate::react::ReactParams::from_values(&read),
         }
     }
 }
@@ -450,8 +453,10 @@ pub fn apply(cooked: &CookedAttack, mv: &mut MoveDef) {
 /// Cooks every Morrowind attack move of `def` (C4): an `Attack` move whose first slot has keys (`keys_of`, the host
 /// reads them off its baked clip) and whose second slot names a follow size ([`FollowSize::of_slot`]) gets the
 /// [`cook_attack`] of those keys ([`apply`]); the sheet's `defaults.turn` is the turn rate. Other moves keep their
-/// authored times. Returns the cooked move names, sorted.
+/// authored times. The reaction entries get their tier's rate and free point ([`crate::react::cook_reactions`]).
+/// Returns the cooked move names, sorted.
 pub fn cook_sheet(def: &mut SheetDef, keys_of: &dyn Fn(&str) -> Option<AttackKeys>, p: &WindowParams) -> Vec<String> {
+    crate::react::cook_reactions(def, &p.react);
     let turn = def.defaults.turn;
     let mut cooked = Vec::new();
     for (name, mv) in &mut def.moves {

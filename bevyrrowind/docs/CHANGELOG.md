@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (loop-combat, AN35): getting hit now plays Morrowind's own hit reactions (front, left, right or back for a light hit, a heavier stagger for medium and large ones), each sped up to its weight; after a small hit you can walk, dodge, guard or attack again 0.4 s in, after a medium one 0.7 s in, while a large one plays out. The raised sword guard no longer falls back to the shield-block animation.
 - 2026-12-01 (loop-combat, C13b): armour and resistances now cut the damage fighters take (armour rating from what they wear and their armour skills, resist and weakness effects); weapon damage still uses one flat number until fighters have real equipment.
 - 2026-12-01 (loop-combat, C13a): the Morrowind damage rules exist (weapon damage by chop/slash/thrust, armour, resistances, silver against werewolves, heavier and blunt weapons breaking poise faster) but nothing uses them yet: the next slice reads them from the records.
 - 2026-12-01 (loop-combat, CB-10): the sparring level gains two keys for the poise check: L dresses the sparring dummy in its own clothes, nothing, or full heavy armour, and U turns poise off for everyone; the key line shows the dummy's poise.

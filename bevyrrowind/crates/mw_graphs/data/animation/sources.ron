@@ -384,7 +384,7 @@
     // Guard (combat.md "C2b", the sword sheet's `guard` move): UAL2 Sword_Block (1.23 s) raises the
     // sword into a crouched guard by 0.21 s, holds it to 0.51 s (hands within 3 cm), then lowers it.
     // The raise plays once, the hold loops while Guard is down (no lowering: the move ends on
-    // release and blends out). Morrowind's shield block behind the hold, none behind the raise.
+    // release and blends out). No Morrowind fallback behind either (UAL2 is bundled).
     "guard.sword_1h.raise": (
       graph: "humanoid",
       candidates: [
@@ -400,7 +400,9 @@
       ],
       looping: Whole,
       root: Progress,
-      fallback: Clip("Shield@block"),
+      // No Morrowind fallback: `Shield@block` is the guard-hit reaction, not a held pose (AN35; the held
+      // shield and weapon guard poses are AN37's key poses).
+      fallback: Drop,
     ),
     // The guard break: UAL2 Idle_Shield_Break (1.07 s: the guard knocked open, arms flung, then
     // back), else the knockback, else Morrowind's Hit5.
@@ -413,54 +415,37 @@
       root: Progress,
       fallback: Clip("Hit5"),
     ),
-    // Hit reactions (forced Clip moves by tier and side), Morrowind's Hit1-5 behind.
+    // Hit reactions (forced Clip moves by tier and side; AN35, combat-clips.md "Reactions"): Morrowind's own
+    // Hit1-5 (decisions 6, 9; the UAL hits are out), no library candidate: the slot plays the game clip. Small by
+    // side Hit1 front, Hit2 left, Hit3 right, Hit4 back; Medium and Large share Hit5 (the sheet sets each tier's
+    // rate and free point, mw_combat::react). All in place.
     "react.small.front": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual1", clip: "Hit_Chest"),
-      ],
       root: Progress,
       fallback: Clip("Hit1"),
     ),
     "react.small.left": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual1", clip: "Hit_Shoulder_L"),
-      ],
       root: Progress,
       fallback: Clip("Hit2"),
     ),
     "react.small.right": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual1", clip: "Hit_Shoulder_R"),
-      ],
       root: Progress,
       fallback: Clip("Hit3"),
     ),
     "react.small.back": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual1", clip: "Hit_Stomach"),
-      ],
       root: Progress,
       fallback: Clip("Hit4"),
     ),
-    // Medium and Large share the knockback (spec: root x0.25 / x0.6 once the manifest
-    // carries a root scale; full travel until then).
     "react.medium.front": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Hit_Knockback"),
-      ],
       root: Progress,
       fallback: Clip("Hit5"),
     ),
     "react.large.front": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Hit_Knockback"),
-      ],
       root: Progress,
       fallback: Clip("Hit5"),
     ),

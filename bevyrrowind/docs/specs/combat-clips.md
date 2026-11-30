@@ -60,7 +60,7 @@ mask (`sf_anim_graph/src/asset.rs:385-392`).
 
 **Reactions (AN35).** `Hit1-5` have no inner keys, direction or strength (U). Tier = clip + rate + free point (played s
 where `Cancel(Move, Dodge, Guard, Light, Heavy)` opens; idle, it plays out); lengths from Veloren's stuns 0.4 / 0.7 / 1.5 /
-3.0 s ("Poise (modern)"). Reaction entries become `(slot, rate, free_s)` (`sf_combat`; a bare slot today, `sheet.rs:225`).
+3.0 s ("Poise (modern)"). Reaction entries are `(slot, rate, free_s)` (`sf_combat::ReactionDef`, AN35).
 
 | Tier | Clip | Rate | Free | Over it |
 |---|---|---|---|---|
@@ -143,6 +143,14 @@ phase rate 1, hit feel switch, the cook's `windows` + `accent` params); `retune_
 `mw_exterior_bevy` `level/sparring_lab.rs` (level `sparring`): K / N / Tab, one line ending in the last key's result, and the
 `mw.combat.clips.*` + `.accent.*` tunables registered live. Tests: `the_combat_tuning_re_cooks_the_sheet_in_play`, the lab's
 key test and `real_install_the_sparring_gate_is_reachable`. Owner check CB-1r.
+
+**As built (AN35, 2026-12-01).** Sheet entries are `sf_combat::ReactionDef { slot, rate, free }` (`reactions`, `guard_hit`,
+`guard_break`): the forced move plays at `TimeWarp::uniform(rate)`, a `Cancel(REACTION_FREE)` window from `free` to the end
+(none past the end: a warning), regeneration from `free`. `mw_combat::react::cook_reactions` (from `windows::cook_sheet`,
+`WindowParams.react`, live in the gate; `Raw` = rate 1) fills Small / Medium / Large by tier and `guard_hit` at `.block.rate`.
+`react.*` slots are `Hit1-5` only (no UAL candidate); `guard.sword_1h.idle` has no `Shield@block` fallback. Test
+`mw_combat` `react::sword_rows_per_tier_and_side` (45/24, 60/42, 96 ticks at 1.2 s clips). Not built: `Shield@block` from
+`Block Hit` with the left-arm mask (no shield sheet yet; the sword has no guard-hit reaction): row AN35b.
 
 ## Creature attack clips (AN32b; AN33 cooks, C6f uses)
 

@@ -420,6 +420,42 @@ fn a_moves_look_limits_reach_its_rule() {
     assert!(errs[0].message.starts_with("look:"), "{}", errs[0]);
 }
 
+/// AN35: a reaction entry's rate sets its length, its free point opens the reaction's cancels to the end and starts
+/// regeneration; a free point past the end plays out (a warning), bad numbers are errors.
+#[test]
+fn a_reaction_entry_plays_at_its_rate_and_frees_at_its_point() {
+    use sf_action::{ClassSet, ClockTime, WindowKind};
+    let with = SHEET.replace(
+        r#"(Small, Front): (slot: "react.test.small.front")"#,
+        r#"(Small, Front): (slot: "react.test.small.front", rate: 2.0, free: 0.1)"#,
+    );
+    let s = load(&with, &clip_len).expect("compiles");
+    let key = s.reactions.lookup(Tier::Small, Side::Back).expect("small falls back to front");
+    let spec = &s.moves.moves[&key];
+    // 0.4 s at rate 2 = 0.2 s = 12 ticks; free at 0.1 s = 6 ticks.
+    assert_eq!(spec.length, ClockTime::from_ticks(12));
+    assert_eq!(spec.regen_from, ClockTime::from_ticks(6));
+    assert!(spec.warp.is_uniform() && (spec.warp.first_rate() - 2.0).abs() < 1e-6);
+    let info = &s.slots.iter().find(|(n, _)| n == "react.test.small.front").unwrap().1;
+    assert_eq!(info.length, Some(ClockTime::from_ticks(12)));
+    let w = info.windows.as_slice();
+    assert_eq!(w.len(), 1);
+    assert_eq!((w[0].kind, w[0].start, w[0].end), (WindowKind::Cancel(ClassSet::of(&sf_combat::REACTION_FREE)), ClockTime::from_ticks(6), ClockTime::from_ticks(12)));
+    // The medium entry stays at rate 1 with no window: it plays out.
+    let medium = &s.slots.iter().find(|(n, _)| n == "react.test.medium.front").unwrap().1;
+    assert!(medium.windows.is_empty() && medium.length == Some(ClockTime::from_secs(0.6)));
+
+    let past = SHEET.replace(r#"(Small, Front): (slot: "react.test.small.front")"#, r#"(Small, Front): (slot: "react.test.small.front", free: 0.4)"#);
+    let s = load(&past, &clip_len).expect("compiles");
+    assert_eq!(s.warnings, vec!["moveset 'test_sword': reaction 'react.small.front' frees at or past its end; it plays out".to_owned()]);
+    assert!(s.slots.iter().find(|(n, _)| n == "react.test.small.front").unwrap().1.windows.is_empty());
+
+    let bad = SHEET.replace(r#"(Small, Front): (slot: "react.test.small.front")"#, r#"(Small, Front): (slot: "react.test.small.front", rate: 0.0)"#);
+    let errs = load(&bad, &clip_len).unwrap_err();
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert!(errs[0].message.starts_with("reaction:"), "{}", errs[0]);
+}
+
 #[test]
 fn a_dropped_slot_shortens_the_move_with_a_warning() {
     let s = load(SHEET, &|n| if n == "attack.test.light1_rec" { None } else { clip_len(n) }).unwrap();

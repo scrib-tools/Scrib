@@ -12,6 +12,7 @@ pub mod accent;
 pub mod feel;
 pub mod modern;
 pub mod poise;
+pub mod react;
 pub mod windows;
 
 /// The tunables crate, for readers of [`windows::TUNABLES`] and [`accent::TUNABLES`] (their `Def` type).
@@ -84,7 +85,7 @@ pub fn parse_sheet(sheet: &str) -> Result<SheetDef, SheetError> {
 pub fn sheet_slots(sheet: &str) -> Result<Vec<String>, SheetError> {
     let def = parse_sheet(sheet)?;
     let guard = def.guard_hit.into_iter().chain(def.guard_break);
-    let mut out: Vec<String> = def.moves.values().flat_map(|m| m.slots.iter().cloned()).chain(def.reactions.into_values()).chain(guard).collect();
+    let mut out: Vec<String> = def.moves.values().flat_map(|m| m.slots.iter().cloned()).chain(def.reactions.into_values().chain(guard).map(|r| r.slot)).collect();
     out.sort();
     out.dedup();
     Ok(out)

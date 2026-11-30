@@ -282,5 +282,6 @@ fn classic_keeps_the_morrowind_graph() {
 /// `heel_rise`, `toe_rise` and `lift` (plant detection on the final pose). `AN26b`: the seat
 /// montage slots (`seat.*`, sources.ron) joined `slot_clips`. `AN34b`: the 24 attack accent
 /// `Additive` nodes and params (weight 0 unless a host drives them). C4: the sword's montage slots are
-/// Morrowind's swings (`attack.sword_1h.<chop|slash|thrust>[.small|.medium]`, sources.ron).
-const CLASSIC_DIGEST: u64 = 0x7c04_95ff_0634_c17f;
+/// Morrowind's swings (`attack.sword_1h.<chop|slash|thrust>[.small|.medium]`, sources.ron). AN35: the `react.*`
+/// slots are Morrowind's `Hit1-5` with no library candidate, `guard.sword_1h.idle` has no `Shield@block` fallback.
+const CLASSIC_DIGEST: u64 = 0x0d45_258c_55fa_de59;

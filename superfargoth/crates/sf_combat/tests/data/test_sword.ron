@@ -74,7 +74,7 @@
             look: (yaw: 180.0, pitch: (-45.0, 20.0), ease: 0.10),
         ),
     },
-    reactions: { (Small, Front): "react.test.small.front", (Medium, Front): "react.test.medium.front" },
-    guard_break: "react.test.guard.break",
+    reactions: { (Small, Front): (slot: "react.test.small.front"), (Medium, Front): (slot: "react.test.medium.front") },
+    guard_break: (slot: "react.test.guard.break"),
     costs: (jump: 10.0, sprint_per_s: 11.0),
 )

@@ -167,11 +167,12 @@ impl Default for CombatTuning {
 }
 
 impl CombatTuning {
-    /// The window params the cook uses: [`Self::windows`], every phase rate 1 for [`ClipSource::Raw`].
+    /// The window params the cook uses: [`Self::windows`], every phase and reaction rate 1 for [`ClipSource::Raw`].
     pub fn cook_params(&self) -> mw_combat::windows::WindowParams {
         let mut p = self.windows;
         if self.source == ClipSource::Raw {
             p.rates = [1.0; 4];
+            p.react = p.react.raw();
         }
         p
     }
@@ -184,9 +185,9 @@ impl CombatTuning {
     }
 }
 
-/// The tunables [`CombatTuning`] reads: the cook's windows, rates and step-in, the accents, then poise.
+/// The tunables [`CombatTuning`] reads: the cook's windows, rates and step-in, the reactions, the accents, then poise.
 pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::Def<f32>> {
-    mw_combat::windows::TUNABLES.into_iter().chain(mw_combat::accent::TUNABLES).chain(mw_combat::poise::TUNABLES)
+    mw_combat::windows::TUNABLES.into_iter().chain(mw_combat::react::TUNABLES).chain(mw_combat::accent::TUNABLES).chain(mw_combat::poise::TUNABLES)
 }
 
 /// Whether the player's camera is in first person (the feel gate's overlay; [`face_view`] keeps it).

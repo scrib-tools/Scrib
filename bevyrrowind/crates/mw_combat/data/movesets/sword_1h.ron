@@ -131,17 +131,19 @@
             // 2026-10-27), and there is no back-roll or backstep clip yet.
         ),
     },
+    // Reactions (AN35): slots only here; each tier's rate and free point come from the
+    // `mw.combat.clips.react.*` tunables at load (mw_combat::react::cook_reactions).
     reactions: {
-        (Small, Front): "react.small.front",
-        (Small, Left): "react.small.left",
-        (Small, Right): "react.small.right",
-        (Small, Back): "react.small.back",
-        (Medium, Front): "react.medium.front",
-        (Large, Front): "react.large.front",
+        (Small, Front): (slot: "react.small.front"),
+        (Small, Left): (slot: "react.small.left"),
+        (Small, Right): (slot: "react.small.right"),
+        (Small, Back): (slot: "react.small.back"),
+        (Medium, Front): (slot: "react.medium.front"),
+        (Large, Front): (slot: "react.large.front"),
     },
     // Guard break (stamina gone on a guarded hit): UAL2 Idle_Shield_Break (guard knocked open, 1.07 s).
-    // No guard-hit recoil clip in the free packs (combat.md open question 2): a held guard flinches
-    // (Additive) and stays up.
-    guard_break: "guard.sword_1h.break",
+    // No guard-hit reaction: a sword has no shield, and Morrowind's `Shield@block` is a shield's recoil
+    // (combat-clips.md "Block"); a held guard flinches (Additive) and stays up.
+    guard_break: (slot: "guard.sword_1h.break"),
     costs: (jump: 10.0, sprint_per_s: 11.0),
 )
