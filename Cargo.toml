@@ -153,7 +153,7 @@ smallvec = "1"
 spade = "2.15"
 tempfile = "3"
 thiserror = "2"
-toml = "0.9"
+toml = "1"
 # Bink 1 video decoding (sf_video; video.md "Reuse"). GPL-3.0-or-later, pure Rust.
 infinitier_bik_decoder = "0.1.0"
 # FBX import at bake time (sf_anim `fbx` feature): bindings to the single-file ufbx C library, built with `cc`.
