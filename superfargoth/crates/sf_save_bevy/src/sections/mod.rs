@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use sf_ai::AiSave;
 use sf_effects::EffectIdAlloc;
 use sf_rpg::WorldRpg;
+use sf_rpg::rules::DialogueMemorySave;
 use sf_rpg::service::WorldServices;
 use sf_save::{Family, SectionKey};
 use sf_ids::GameClock;
@@ -61,6 +62,10 @@ pub const AI_VERSION: u32 = sf_ai::AI_VERSION;
 /// `sf_rpg::service` ([`sf_rpg::service::SERVICES_SECTION`]).
 pub const SERVICES: &str = "services";
 pub const SERVICES_VERSION: u32 = sf_rpg::service::SERVICES_VERSION;
+/// `sf/dialogue`: dialogue memory (dialogue-rules.md "Co-op, determinism, saves"); shape and
+/// version owned by `sf_rpg::rules` ([`sf_rpg::rules::DIALOGUE_SECTION`]).
+pub const DIALOGUE: &str = "dialogue";
+pub const DIALOGUE_VERSION: u32 = sf_rpg::rules::DIALOGUE_VERSION;
 /// `sf/effects`: the world's effect state (effects.md "Saves": the host's instance counter).
 pub const EFFECTS: &str = "effects";
 pub const EFFECTS_VERSION: u32 = 1;
@@ -85,6 +90,8 @@ pub mod order {
     pub const RPG: i32 = 300;
     /// `sf/services`: after the RPG state; refers to actors by stable key only.
     pub const SERVICES: i32 = 320;
+    /// `sf/dialogue`: after the RPG state; keys on rule ids, actor and player keys only.
+    pub const DIALOGUE: i32 = 325;
     /// `sf/effects`: before the characters, whose restored instances move the counter past theirs.
     pub const EFFECTS: i32 = 330;
     /// `sf/ai`: after the overlay and clock it refers to, before the adapter (whose rules may read it).
@@ -306,6 +313,18 @@ pub fn services(
     set: impl Fn(&mut World, WorldServices) + Send + Sync + 'static,
 ) -> SaveSection {
     SaveSection::value(key(SERVICES), SERVICES_VERSION, get, set).order(order::SERVICES)
+}
+
+/// `sf/dialogue` (dialogue-rules.md "Co-op, determinism, saves"): dialogue memory with ticks as
+/// ages ([`sf_rpg::rules::DialogueMemory::to_save`] at the host's tick), rebased on load by
+/// [`sf_rpg::rules::DialogueMemory::restore`]. `get` returns `None` for an empty memory, so such a
+/// world writes no section; a save without one loads an empty memory. No check: rule ids no rule
+/// has any more stay as dormant data.
+pub fn dialogue(
+    get: impl Fn(&World) -> Option<DialogueMemorySave> + Send + Sync + 'static,
+    set: impl Fn(&mut World, DialogueMemorySave) + Send + Sync + 'static,
+) -> SaveSection {
+    SaveSection::value(key(DIALOGUE), DIALOGUE_VERSION, get, set).order(order::DIALOGUE)
 }
 
 /// `sf/effects` (effects.md "Saves"): the host's effect instance counter. A save without the

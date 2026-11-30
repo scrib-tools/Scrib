@@ -4,10 +4,11 @@
 //! specific, then the least recently used, then a seeded pick wins. Pure and host-only: no RNG
 //! state, never per frame.
 //!
-//! DQ-23a: facts, rules, the database and selection. `DialogueMemory` (once, cooldown, recency,
-//! writes) is DQ-23b; selection reads it through [`MemoryView`].
+//! DQ-23a: facts, rules, the database and selection. DQ-23b: [`DialogueMemory`] (once, cooldown,
+//! recency, writes, the `sf/dialogue` save), which selection reads through [`MemoryView`].
 
 mod facts;
+mod memory;
 mod rule;
 
 use std::collections::HashMap;
@@ -18,6 +19,10 @@ use sf_records::RecordId;
 pub use facts::{
     FactKey, FactPath, FactResolver, FactSpec, FactTable, FactValue, Facts, KeyError, MemScope, MemScopeKind,
     NoResolver, QueryCtx, QuestField, QuestPath, Sym, event, quest_fact, sym,
+};
+pub use memory::{
+    DIALOGUE_SECTION, DIALOGUE_VERSION, DialogueMemory, DialogueMemorySave, MAX_ENTRIES, MemScopeKey, MemoryChanged,
+    MemoryParams, PER_SPEAKER, RECENCY_WINDOW_S, RuleFired,
 };
 pub use rule::{
     CmpOp, Concept, Cooldown, CooldownDef, Criterion, FactWrite, FollowUp, FollowUpDef, FollowWho, LineRef,
@@ -39,10 +44,11 @@ pub trait MemoryView {
     fn once_spent(&self, rule: &RecordId, scope: MemScope) -> bool;
     /// The rule fired in `scope` less than `ticks` ago.
     fn cooling(&self, rule: &RecordId, scope: MemScope, ticks: u32, now: DialogueTick) -> bool;
-    /// When the rule last fired in `scope`, if still inside the recency window.
-    fn last_fired(&self, rule: &RecordId, scope: MemScope, now: DialogueTick) -> Option<DialogueTick>;
-    /// A `memory.*` fact (`Missing` when unset or expired).
-    fn fact(&self, scope: MemScope, name: Sym, now: DialogueTick) -> FactValue;
+    /// Ticks since the rule last fired in `scope`, if still inside the recency window (`None`:
+    /// never, or forgotten; the oldest).
+    fn fired_ago(&self, rule: &RecordId, scope: MemScope, now: DialogueTick) -> Option<u64>;
+    /// A `memory.*` fact by name (`Missing` when unset or expired).
+    fn fact(&self, scope: MemScope, name: &str, now: DialogueTick) -> FactValue;
 }
 
 /// An empty memory: nothing spent, cooling or remembered.
@@ -55,10 +61,10 @@ impl MemoryView for NoMemory {
     fn cooling(&self, _: &RecordId, _: MemScope, _: u32, _: DialogueTick) -> bool {
         false
     }
-    fn last_fired(&self, _: &RecordId, _: MemScope, _: DialogueTick) -> Option<DialogueTick> {
+    fn fired_ago(&self, _: &RecordId, _: MemScope, _: DialogueTick) -> Option<u64> {
         None
     }
-    fn fact(&self, _: MemScope, _: Sym, _: DialogueTick) -> FactValue {
+    fn fact(&self, _: MemScope, _: &str, _: DialogueTick) -> FactValue {
         FactValue::Missing
     }
 }
@@ -101,13 +107,9 @@ impl Query {
         self
     }
 
-    /// The memory scope `kind` means for this query; `Speaker` without a speaker is `World`.
+    /// The memory scope `kind` means for this query ([`scope_of`]).
     pub fn scope(&self, kind: MemScopeKind) -> MemScope {
-        match (kind, self.ctx.speaker) {
-            (MemScopeKind::Speaker, Some(s)) => MemScope::Speaker(s),
-            (MemScopeKind::Player, _) => MemScope::Player(self.ctx.player),
-            _ => MemScope::World,
-        }
+        scope_of(kind, &self.ctx)
     }
 
     /// The recency scope: the speaker when there is one, else the world.
@@ -123,6 +125,15 @@ impl Query {
             folded
         });
         splitmix64(self.tick.0 ^ speaker ^ self.concept.stable_hash())
+    }
+}
+
+/// The memory scope `kind` means for `ctx`; `Speaker` without a speaker is `World`.
+pub fn scope_of(kind: MemScopeKind, ctx: &QueryCtx) -> MemScope {
+    match (kind, ctx.speaker) {
+        (MemScopeKind::Speaker, Some(s)) => MemScope::Speaker(s),
+        (MemScopeKind::Player, _) => MemScope::Player(ctx.player),
+        _ => MemScope::World,
     }
 }
 
@@ -429,9 +440,9 @@ impl RuleDb {
     /// rank order.
     fn tie_break(&self, group: &[RuleIdx], q: &Query, mem: &dyn MemoryView) -> RuleIdx {
         let scope = q.recency_scope();
-        let ages: SmallVec<[Option<DialogueTick>; 4]> =
-            group.iter().map(|&i| mem.last_fired(&self.rule(i).id, scope, q.tick)).collect();
-        let oldest = ages.iter().min().copied().flatten();
+        let ages: SmallVec<[u64; 4]> =
+            group.iter().map(|&i| mem.fired_ago(&self.rule(i).id, scope, q.tick).unwrap_or(u64::MAX)).collect();
+        let oldest = ages.iter().max().copied().unwrap_or(u64::MAX);
         let candidates: SmallVec<[RuleIdx; 4]> =
             group.iter().zip(&ages).filter(|(_, a)| **a == oldest).map(|(&i, _)| i).collect();
         #[expect(clippy::cast_possible_truncation, reason = "the remainder is below the group size")]
@@ -464,7 +475,7 @@ impl RuleDb {
                 if *scope == MemScopeKind::Speaker && q.ctx.speaker.is_none() {
                     return FactValue::Missing;
                 }
-                mem.fact(q.scope(*scope), *name, q.tick)
+                mem.fact(q.scope(*scope), self.table.sym_text(*name), q.tick)
             }
             _ => memo.get_or(key, || facts.get(&q.ctx, key, spec)),
         }
@@ -488,3 +499,5 @@ fn holds(c: &Criterion, value: &FactValue) -> bool {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_memory;

@@ -198,17 +198,17 @@ not per frame. Load: compiling ~37k INFOs (with expansions) and interning keys u
 ## Memory, once, cooldown, writes
 
 ```rust
-pub enum MemScope { World, Speaker(ActorKey), Player(PlayerId) }   // saved as PlayerKey
+pub enum MemScope { World, Speaker(ActorKey), Player(PlayerId) }   // query side; stored as MemScopeKey (players by PlayerKey, `bind_player`)
 pub struct DialogueMemory {
-    once: BTreeSet<(RecordId, MemScopeKey)>,
-    last: BTreeMap<(RecordId, MemScopeKey), u64 /* tick */>,     // recency and cooldown
-    facts: BTreeMap<(MemScopeKey, Sym), MemFact { value: i64, expires: Option<u64> }>,
+    once: BTreeSet<(MemScopeKey, RecordId)>,                          // keyed scope first: per-actor range scans for the cap
+    last: BTreeMap<(MemScopeKey, RecordId), i64 /* tick, signed: loaded stamps predate tick 0 */>,
+    facts: BTreeMap<MemScopeKey, BTreeMap<String /* name text, stable across loads */, MemFact { value: i64, expires: Option<i64> }>>,
 }
 ```
 
 - `DialogueMemory::fire(&RuleDb, &RuleFired)` (host, on its tick) marks `once`, stamps `last` for the rule's
   cooldown scope and recency (speaker scope when there is a speaker, else world), applies `writes` in order, and
-  returns `MemoryChanged { rule, keys }` (an `sf_rpg::memory` type, not an `RpgEvent`: `WorldRpg` does not hold
+  returns `MemoryChanged { rule, keys }` (an `sf_rpg::rules` type, not an `RpgEvent`: `WorldRpg` does not hold
   this state). Expired facts read `Missing` and are dropped on the next write (lazy, no tick work).
 - **Time base:** sim ticks, like Valve's `curtime` and every other `sf_*` counter: game-clock skips (wait, rest,
   travel) do not age cooldowns or expiries. A rule that must outlast a rest tests a `world.*` time fact instead.
@@ -272,7 +272,7 @@ of `BarkQueue::run`. Seconds become ticks with `BarkParams.tick_hz`, read from B
 
 - Selection runs on the host only, on its fixed tick, from host state; the seed is the host tick and speaker key,
   so a replay or a host migration repeats the pick. Clients receive `DialogueOutput` (rpg.md) and `BarkLine`.
-- **`sf/dialogue` v1** (shape and version owned by `sf_rpg::memory`: `DIALOGUE_SECTION`, `DIALOGUE_VERSION`,
+- **`sf/dialogue` v1** (shape and version owned by `sf_rpg::rules` (`memory.rs`): `DIALOGUE_SECTION`, `DIALOGUE_VERSION`,
   registered in `sf_save_bevy/src/sections/mod.rs` like `services`, `:304`): `DialogueMemory` with
   ticks saved as **ages** (save tick minus stamp; expiries as remaining ticks) and rebased on load, so no global
   tick has to persist; player scopes as `PlayerKey`. Load: rule ids no rule has any more are kept (dormant mod
@@ -331,3 +331,10 @@ segments, pre-interned `sym::*` and `event::*`), `FactSpec` per namespace (`Fact
 shim, `Criterion::parse` text form, `RuleDef` record compiled with seconds -> ticks, `RuleDbBuilder` -> `RuleDb`
 (speaker sub-bucket, rank sort), `select` (`Best` / `Exists` / `Ranked`, near miss, memo, least-recent then seeded tie).
 Memory is read through the `MemoryView` trait (`NoMemory` until DQ-23b). `Response.scene` waits for DQ-35a. 15 exact tests.
+
+**As built (DQ-23b, 2026-12-01).** `sf_rpg::rules::memory`: `DialogueMemory` implements `MemoryView` (`fired_ago` age
+within `dialogue.recency_window_s`, `fact` by name text so saves survive re-interning), `fire(&RuleDb, &RuleFired)`
+marks once, stamps recency + cooldown scope, applies writes (expired facts of the written scope dropped first), then
+the per-speaker and total caps (oldest stamps, then expired facts; once marks never, `capped` reported). Players key
+by `PlayerKey` (`bind_player` at join). `sf/dialogue` v1 (`DialogueMemorySave`: ages and remaining ticks) registered
+in `sf_save_bevy::sections::dialogue` (order 325); `restore(save, now)` rebases onto the loading session's tick.

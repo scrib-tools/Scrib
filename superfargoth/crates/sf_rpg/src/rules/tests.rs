@@ -30,7 +30,7 @@ struct TestMemory {
     once: HashSet<(RecordId, MemScope)>,
     cooling: HashSet<(RecordId, MemScope)>,
     last: HashMap<(RecordId, MemScope), DialogueTick>,
-    facts: HashMap<(MemScope, Sym), FactValue>,
+    facts: HashMap<(MemScope, String), FactValue>,
 }
 
 impl MemoryView for TestMemory {
@@ -40,11 +40,11 @@ impl MemoryView for TestMemory {
     fn cooling(&self, rule: &RecordId, scope: MemScope, _ticks: u32, _now: DialogueTick) -> bool {
         self.cooling.contains(&(rule.clone(), scope))
     }
-    fn last_fired(&self, rule: &RecordId, scope: MemScope, _now: DialogueTick) -> Option<DialogueTick> {
-        self.last.get(&(rule.clone(), scope)).copied()
+    fn fired_ago(&self, rule: &RecordId, scope: MemScope, now: DialogueTick) -> Option<u64> {
+        self.last.get(&(rule.clone(), scope)).map(|t| now.0 - t.0)
     }
-    fn fact(&self, scope: MemScope, name: Sym, _now: DialogueTick) -> FactValue {
-        self.facts.get(&(scope, name)).cloned().unwrap_or_default()
+    fn fact(&self, scope: MemScope, name: &str, _now: DialogueTick) -> FactValue {
+        self.facts.get(&(scope, name.to_owned())).cloned().unwrap_or_default()
     }
 }
 
@@ -321,10 +321,8 @@ fn event_and_memory_facts_read_from_query_and_memory() {
     add(&mut b, "plain", 0, &[]);
     let db = b.build();
     let f = MapFacts::default();
-    let warned = db.table().key("memory.speaker.warned").and_then(|k| db.table().spec(k).cloned());
-    let Some(FactSpec::Memory { name, .. }) = warned else { panic!("memory key") };
     let mut mem = TestMemory::default();
-    mem.facts.insert((MemScope::Speaker(SPEAKER), name), FactValue::Int(1));
+    mem.facts.insert((MemScope::Speaker(SPEAKER), "warned".to_owned()), FactValue::Int(1));
     let q = query().with(event::ROLL, FactValue::Int(10));
     assert_eq!(picked(&db, &db.select(&q, &f, &mem)), ["rolled"]);
     let q = query().with(event::ROLL, FactValue::Int(40));
