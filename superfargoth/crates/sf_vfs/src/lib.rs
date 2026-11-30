@@ -12,6 +12,7 @@
 
 mod dir;
 mod mem;
+mod open;
 mod path;
 mod rebuild;
 mod shared;
@@ -24,6 +25,7 @@ pub mod bevy;
 
 pub use dir::DirSource;
 pub use mem::MemSource;
+pub use open::{FileWindow, ReadSeek, VfsReader};
 pub use path::{PathError, VfsPath};
 pub use rebuild::{ChangeKind, VfsChange};
 pub use shared::SharedVfs;
@@ -43,6 +45,13 @@ pub trait VfsSource: Send + Sync + 'static {
 
     /// Reads a file this source reported in [`VfsSource::visit_files`].
     fn read(&self, path: &VfsPath) -> io::Result<Vec<u8>>;
+
+    /// Opens a file this source reported, for reading only the bytes a caller needs (a texture's
+    /// prefix, BG-117). Sources backed by plain files override it; the default reads the whole
+    /// file into memory.
+    fn open(&self, path: &VfsPath) -> io::Result<VfsReader> {
+        Ok(Box::new(io::Cursor::new(self.read(path)?)))
+    }
 
     /// The file's location on disk, if it is a plain file there.
     fn real_path(&self, _path: &VfsPath) -> Option<PathBuf> {
@@ -195,6 +204,14 @@ impl Vfs {
     pub fn read(&self, path: &VfsPath) -> io::Result<Vec<u8>> {
         match self.resolve(path) {
             Some(source) => self.source(source).read(path),
+            None => Err(io::Error::new(io::ErrorKind::NotFound, format!("{path} not found in VFS"))),
+        }
+    }
+
+    /// Opens the winning version of `path` ([`VfsSource::open`]).
+    pub fn open(&self, path: &VfsPath) -> io::Result<VfsReader> {
+        match self.resolve(path) {
+            Some(source) => self.source(source).open(path),
             None => Err(io::Error::new(io::ErrorKind::NotFound, format!("{path} not found in VFS"))),
         }
     }

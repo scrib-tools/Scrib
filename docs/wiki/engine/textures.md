@@ -23,7 +23,7 @@ demotion waits 120 frames. The budget is re-derived twice a second from `texture
 query). While promotions are pending, `RevealHolds` holds `texture.stream`. Game: `exterior.rs` adds the plugin when
 `texture.stream.enabled`; tunables in `quality_presets.rs` (`start_values`, `bind_live`). Line `texture.stream:` once each
 burst settles. Not yet run on a GPU: the lab `level-texture-stream-lab` (`mw_exterior_bevy/src/level/texture_stream_lab.rs`,
-charts as a loose VFS layer) is its first check, TX-3. Reads through the VFS are whole-file (BG-117).
+charts as a loose VFS layer) is its first check, TX-3. Reads through the VFS are in place and seekable (`VfsSource::open`, `sf_vfs/src/open.rs`): the loader and the streamer read only the prefix they need from loose files and the bake store (BSA entries still copy whole).
 
 ## How it works
 

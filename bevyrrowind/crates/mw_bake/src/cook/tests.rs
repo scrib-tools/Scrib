@@ -219,6 +219,18 @@ fn layer_serves_current_entries_only() {
     assert_eq!(b.len(), split_product(&product).unwrap().0);
     assert_eq!(resolve(&vfs, "textures/c.tga").as_str(), "textures/c.dds", "in place: the shipped DDS loads");
     assert_eq!(layer_index(&vfs), Some(SourceIndex(1)));
+    // BG-117: opened in place, the same bytes (trailer cut, raw de-light object), and a prefix
+    // read stops early.
+    for p in ["textures/a.ktx2", "textures/b.ktx2"] {
+        let mut whole = Vec::new();
+        std::io::Read::read_to_end(&mut vfs.open(&VfsPath::new(p).unwrap()).unwrap(), &mut whole).unwrap();
+        assert_eq!(whole, read(&vfs, p), "{p}");
+    }
+    let mut opened = vfs.open(&VfsPath::new("textures/b.ktx2").unwrap()).unwrap();
+    let mut head = [0u8; 6];
+    std::io::Read::read_exact(&mut opened, &mut head).unwrap();
+    assert_eq!(&head, b"\xABKTX 2");
+    assert_eq!(std::io::Seek::seek(&mut opened, std::io::SeekFrom::End(0)).unwrap(), b.len() as u64, "the window ends before the trailer");
 
     // Without de-light, the cook serves `a` too.
     let (vfs, stats) = mount(&base, None);

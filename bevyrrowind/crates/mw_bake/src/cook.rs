@@ -1333,6 +1333,34 @@ impl VfsSource for CookedTextureLayer {
         }
         Ok(bytes)
     }
+
+    /// A served cook product read in place when its object is stored raw (they all are:
+    /// `texture.cook` does not compress), so a texture loaded at its floor or a streamed level
+    /// reads only the prefix it needs (BG-117); index files and LZ4 objects come from memory.
+    fn open(&self, path: &VfsPath) -> std::io::Result<sf_vfs::VfsReader> {
+        let Some(served) = self.files.get(path) else { return Ok(Box::new(std::io::Cursor::new(self.read(path)?))) };
+        let Some((file, start, len)) = self.store.open_raw(&served.object)? else {
+            return Ok(Box::new(std::io::Cursor::new(self.read(path)?)));
+        };
+        let mut window = sf_vfs::FileWindow::new(file, start, len)?;
+        if served.trailer {
+            let len = product_len(&mut window)
+                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{path}: cook product has no meta")))?;
+            window = sf_vfs::FileWindow::new(window.into_file(), start, len)?;
+        }
+        Ok(Box::new(window))
+    }
+}
+
+/// The length of a product before its meta trailer ([`split_product`]'s layout: bytes, meta,
+/// meta length as a little-endian u32), read from the end of `product` without reading the rest.
+fn product_len(product: &mut sf_vfs::FileWindow) -> Option<u64> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let total = product.len();
+    product.seek(SeekFrom::Start(total.checked_sub(4)?)).ok()?;
+    let mut word = [0u8; 4];
+    product.read_exact(&mut word).ok()?;
+    total.checked_sub(4)?.checked_sub(u64::from(u32::from_le_bytes(word)))
 }
 
 /// The normal-map companions the mounted layer serves ([`COMPANIONS_PATH`]): base reference stem

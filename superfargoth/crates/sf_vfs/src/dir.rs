@@ -77,6 +77,13 @@ impl VfsSource for DirSource {
         }
     }
 
+    fn open(&self, path: &VfsPath) -> io::Result<crate::VfsReader> {
+        match self.files.get(path) {
+            Some((real, _)) => Ok(Box::new(crate::FileWindow::whole(std::fs::File::open(real)?)?)),
+            None => Err(io::Error::new(io::ErrorKind::NotFound, format!("{path} not in {}", self.label))),
+        }
+    }
+
     fn real_path(&self, path: &VfsPath) -> Option<PathBuf> {
         self.files.get(path).map(|(real, _)| real.clone())
     }

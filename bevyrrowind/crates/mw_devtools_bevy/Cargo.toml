@@ -76,6 +76,8 @@ sf_controller.workspace = true
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
 sf_diag_bevy = { workspace = true, features = ["assets", "pipelines", "views"] }
+# perf/tunables.rs CATALOG: the texture streaming tunables (BG-118).
+sf_texture.workspace = true
 # console.rs: the `tex` texture viewer (registered render targets in a screen corner).
 sf_texview_bevy.workspace = true
 # console.rs `render.gi_intensity` / `render.gi_ambient`: they write `GiVolume`.

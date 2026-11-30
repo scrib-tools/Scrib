@@ -17,14 +17,19 @@
 //! to [`AssetEvents`]; the VFS watcher sends the *winning* changes there, so
 //! Bevy reloads loaded assets whose winner changed.
 
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 
 use bevy_asset::io::{
-    AssetReader, AssetReaderError, AssetSourceBuilder, AssetSourceEvent, AssetWatcher, PathStream, Reader, VecReader,
+    AssetReader, AssetReaderError, AssetSourceBuilder, AssetSourceEvent, AssetWatcher, PathStream, Reader,
+    ReaderNotSeekableError, SeekableReader, VecReader,
 };
+use futures_lite::io::{AsyncRead, AsyncSeek};
 
-use crate::{ChangeKind, DirEntry, SharedVfs, Vfs, VfsChange, VfsPath};
+use crate::{ChangeKind, DirEntry, SharedVfs, Vfs, VfsChange, VfsPath, VfsReader};
 
 /// An [`AssetReader`] over the current snapshot of a [`SharedVfs`].
 #[derive(Clone)]
@@ -42,9 +47,9 @@ impl VfsAssetReader {
     }
 
     // Reads are synchronous: archive sources are memory-mapped copies and
-    // loose files are small. They run on Bevy's IO task pool, not the main
-    // thread. Revisit if profiling shows pool starvation.
-    fn read_bytes(&self, path: &Path, suffix: &str) -> Result<Vec<u8>, AssetReaderError> {
+    // loose files are read in place. They run on Bevy's IO task pool, not the
+    // main thread. Revisit if profiling shows pool starvation.
+    fn resolve(&self, path: &Path, suffix: &str) -> Result<(Arc<Vfs>, VfsPath), AssetReaderError> {
         let not_found = || AssetReaderError::NotFound(path.to_path_buf());
         let raw = path.to_str().ok_or_else(not_found)?;
         let vpath = VfsPath::new(&format!("{raw}{suffix}")).map_err(|_| not_found())?;
@@ -52,13 +57,48 @@ impl VfsAssetReader {
         if !vfs.contains(&vpath) {
             return Err(not_found());
         }
+        Ok((vfs, vpath))
+    }
+
+    fn read_bytes(&self, path: &Path, suffix: &str) -> Result<Vec<u8>, AssetReaderError> {
+        let (vfs, vpath) = self.resolve(path, suffix)?;
         vfs.read(&vpath).map_err(|e| AssetReaderError::Io(Arc::new(e)))
+    }
+}
+
+/// A [`VfsReader`] as a Bevy [`Reader`]: seekable, so a loader reads only the bytes it asks for
+/// (BG-117: the texture loader's floor loads and the streamer's level reads read a prefix).
+pub struct VfsFileReader(VfsReader);
+
+impl AsyncRead for VfsFileReader {
+    fn poll_read(self: Pin<&mut Self>, _cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<std::io::Result<usize>> {
+        Poll::Ready(self.get_mut().0.read(buf))
+    }
+}
+
+impl AsyncSeek for VfsFileReader {
+    fn poll_seek(self: Pin<&mut Self>, _cx: &mut Context<'_>, pos: SeekFrom) -> Poll<std::io::Result<u64>> {
+        Poll::Ready(self.get_mut().0.seek(pos))
+    }
+}
+
+impl Reader for VfsFileReader {
+    fn read_to_end<'a>(
+        &'a mut self,
+        buf: &'a mut Vec<u8>,
+    ) -> bevy_asset::io::StackFuture<'a, std::io::Result<usize>, { bevy_asset::io::STACK_FUTURE_SIZE }> {
+        bevy_asset::io::StackFuture::from(async { self.0.read_to_end(buf) })
+    }
+
+    fn seekable(&mut self) -> Result<&mut dyn SeekableReader, ReaderNotSeekableError> {
+        Ok(self)
     }
 }
 
 impl AssetReader for VfsAssetReader {
     async fn read<'a>(&'a self, path: &'a Path) -> Result<impl Reader + 'a, AssetReaderError> {
-        self.read_bytes(path, "").map(VecReader::new)
+        let (vfs, vpath) = self.resolve(path, "")?;
+        vfs.open(&vpath).map(VfsFileReader).map_err(|e| AssetReaderError::Io(Arc::new(e)))
     }
 
     async fn read_meta<'a>(&'a self, path: &'a Path) -> Result<impl Reader + 'a, AssetReaderError> {
@@ -225,5 +265,27 @@ mod tests {
         assert!(matches!(rx.try_recv(), Ok(AssetSourceEvent::AddedMeta(p)) if p == Path::new("t/x.png")));
         drop(rx);
         assert_eq!(events.send(&changes), 0, "closed channels are dropped");
+    }
+    /// BG-117: a loose file opens in place as a seekable reader; a prefix read and a seek see
+    /// the file's own bytes.
+    #[test]
+    fn loose_files_read_in_place_and_seek() {
+        use bevy_asset::{AsyncReadExt as _, AsyncSeekExt as _};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("t")).unwrap();
+        std::fs::write(dir.path().join("t/big.ktx2"), (0..=255u8).cycle().take(10_000).collect::<Vec<_>>()).unwrap();
+        let vfs = Vfs::builder().mount(crate::DirSource::scan("loose", dir.path()).unwrap()).build();
+        let reader = VfsAssetReader::new(Arc::new(vfs));
+        block_on(async {
+            let mut file = reader.read(Path::new("t/big.ktx2")).await.unwrap();
+            let mut head = [0u8; 4];
+            file.read_exact(&mut head).await.unwrap();
+            assert_eq!(head, [0, 1, 2, 3]);
+            let seek = file.seekable().expect("a VFS file is seekable");
+            assert_eq!(seek.seek(SeekFrom::Start(300)).await.unwrap(), 300);
+            seek.read_exact(&mut head).await.unwrap();
+            assert_eq!(head, [44, 45, 46, 47], "300 % 256 = 44");
+            assert_eq!(seek.seek(SeekFrom::End(0)).await.unwrap(), 10_000);
+        });
     }
 }

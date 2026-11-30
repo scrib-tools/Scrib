@@ -27,7 +27,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -149,6 +149,21 @@ impl Store {
             Some((&TAG_LZ4, rest)) => {
                 lz4_flex::decompress_size_prepended(rest).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
             }
+            _ => Err(io::Error::new(io::ErrorKind::InvalidData, format!("object {d} has an unknown encoding"))),
+        }
+    }
+
+    /// Opens a stored-raw object for reading in place: the file, where the object's bytes start
+    /// in it and how many there are. `None` for an LZ4 object (it decompresses as a whole: use
+    /// [`Store::get`]). Lets a reader take only a prefix of a large product (BG-117).
+    pub fn open_raw(&self, d: &Digest) -> io::Result<Option<(File, u64, u64)>> {
+        let mut file = File::open(self.object_path(d))?;
+        let len = file.metadata()?.len();
+        let mut tag = [0u8; 1];
+        file.read_exact(&mut tag)?;
+        match tag[0] {
+            TAG_RAW => Ok(Some((file, 1, len - 1))),
+            TAG_LZ4 => Ok(None),
             _ => Err(io::Error::new(io::ErrorKind::InvalidData, format!("object {d} has an unknown encoding"))),
         }
     }

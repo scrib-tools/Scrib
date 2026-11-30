@@ -2,6 +2,11 @@
 
 Bugs fixed and confirmed (or verified headless), moved out of [`../bugs.md`](../bugs.md). Newest first. Grep by BG or old ID.
 
+## 2026-11-30
+
+- BG-117 | fixed 2026-11-30 (`VfsSource::open` + `FileWindow`: loose files and raw bake-store objects open in place, cook products windowed before their trailer, the Bevy reader is seekable; tests `loose_files_read_in_place_and_seek`, `file_window_stays_inside_its_range`, `layer_serves_current_entries_only`; BSA entries still copy, they sit under the floor) | Streamed textures read whole files through the VFS: `VfsAssetReader` (`sf_vfs/src/bevy.rs:47`) and `VfsSource::read` return the whole file, so the loader's floor load and every promotion read (prefix reads, textures.md S4b) read all of it (texture-stream lab: 32 x 10.7 MB at load). Fix: ranged reads in `VfsSource` (loose file seek, archive slice). | ledger/textures.md 2026-11-30 S4d | ROADMAP 1.20
+- BG-118 | fixed 2026-11-30 (`sf_texture::stream` in the CATALOG) | The 11 `texture.stream.*` tunables are declared but missing from `mw_devtools_bevy::perf::tunables::CATALOG` (one WARN each at start), so `bevyrrowind tunables --md` does not list them. Fix: add them to the catalog. | TX-3 run 1 log 2026-11-30 | ROADMAP 1.20
+
 ## 2026-11-29
 
 - BG-69 | fixed 2026-11-29 (lock dir in %TEMP%, race-tested with 3 launchers + stale and live holders) | `bevyrrowind/tools/owner_launch.sh` has no cross-session lock: two sessions launching in the same minute both pass the "no game window" check, share one `%TEMP%\bw-owner-<minute>` folder and open two scenes (2026-11-22). Fix: a lock file held from the check to the window's start. | - | ROADMAP 0.6

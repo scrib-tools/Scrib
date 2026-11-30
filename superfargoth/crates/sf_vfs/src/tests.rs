@@ -141,3 +141,26 @@ fn vfs_is_send_and_sync() {
     fn check<T: Send + Sync>() {}
     check::<Vfs>();
 }
+
+/// BG-117: a window reads and seeks inside its range only.
+#[test]
+fn file_window_stays_inside_its_range() {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("obj");
+    std::fs::write(&path, b"TabcdefTRAILER").unwrap();
+    let mut w = FileWindow::new(std::fs::File::open(&path).unwrap(), 1, 6).unwrap();
+    let mut all = Vec::new();
+    w.read_to_end(&mut all).unwrap();
+    assert_eq!(all, b"abcdef");
+    assert_eq!(w.seek(SeekFrom::End(-2)).unwrap(), 4);
+    let mut two = [0u8; 2];
+    w.read_exact(&mut two).unwrap();
+    assert_eq!(&two, b"ef");
+    assert!(w.seek(SeekFrom::Current(-10)).is_err(), "no seek before the start");
+    // A memory source opens as a copy (the default).
+    let vfs = Vfs::builder().mount(MemSource::new("m").with("a.txt", "hello")).build();
+    let mut s = String::new();
+    vfs.open(&p("a.txt")).unwrap().read_to_string(&mut s).unwrap();
+    assert_eq!(s, "hello");
+}
