@@ -21,10 +21,11 @@
 //! - **Look.** A dressed `NPC_` record ([`DUMMY_RECORD`]) tagged [`DummyAvatar`] (not
 //!   `PlayerAvatar`: first person would hide it); a sparring dummy's avatar is also a
 //!   [`SparringAvatar`], shown drawn (the level host gives it the level's `player_held` sword).
-//! - **Knockdown blow** ([`KnockdownBlow`], owner check CB-3c): armed (the sparring level's key), the player's
-//!   next unguarded hit is a knockdown: its least tier is `Knockdown` and its poise pool is set aside while armed
-//!   (a held pool would turn the blow into a flinch). The first knockdown that lands disarms it and restores the
-//!   player's least tier; a guarded blow or a dodged one leaves it armed.
+//! - **Knockdown blow** ([`KnockdownBlow`], owner checks CB-3c, CB-17a): armed (the sparring level's key), the next
+//!   unguarded hit on the player or on a promoted NPC fighter (`crate::npc_fighters`) is a knockdown: their least
+//!   tier is `Knockdown` and their poise pool is set aside while armed (a held pool would turn the blow into a
+//!   flinch). The first knockdown that lands disarms it and restores the least tiers; a guarded blow or a dodged one
+//!   leaves it armed.
 //! - **Spawn.** The level host calls [`spawn_kind`] for its `dummy*` and `sparring*` spawn points
 //!   ([`DummyKind::of_spawn`]; `levels/arena.ron`, `levels/sparring.ron`).
 
@@ -49,6 +50,7 @@ use sf_world_bevy::{ActiveWorldspace, from_grid, to_grid};
 
 use crate::avatar::PlayerFeed;
 use crate::combat::PlayerCombat;
+use crate::npc_fighters::NpcFighter;
 use crate::vitals::{CombatSheet, SheetOps, VitalsSystems};
 use crate::{ARRIVAL_GROUND_MARGIN_M, GROUND_OFFSET_M, PlayerBody, feel, ground_below};
 
@@ -108,14 +110,14 @@ pub struct Sparring {
     pub start: Option<sf_action::Tick>,
 }
 
-/// The knockdown blow (module docs): `armed` until a knockdown lands on a player body; `landed` counts them.
+/// The knockdown blow (module docs): `armed` until a knockdown lands on a primed body; `landed` counts them.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KnockdownBlow {
     pub armed: bool,
     pub landed: u32,
 }
 
-/// A player body under an armed [`KnockdownBlow`]: its least tier before it.
+/// A body (the player's, an NPC fighter's) under an armed [`KnockdownBlow`]: its least tier before it.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KnockdownPrimed(pub Tier);
 
@@ -150,12 +152,15 @@ pub(crate) fn systems<P: GroundProbe + Resource>(app: &mut App) {
         .add_systems(FixedUpdate, land_knockdown.in_set(CombatSystems::Apply));
 }
 
-/// An armed [`KnockdownBlow`] on every player body: least tier `Knockdown`, no poise pool; disarmed, the least
+/// The bodies a [`KnockdownBlow`] primes: the player's and the promoted NPC fighters'.
+type Primable = Or<(With<PlayerBody>, With<NpcFighter>)>;
+
+/// An armed [`KnockdownBlow`] on every primable body: least tier `Knockdown`, no poise pool; disarmed, the least
 /// tier it had comes back (the pool refills on the next refresh).
 fn prime_knockdown(
     mut commands: Commands,
     blow: Res<KnockdownBlow>,
-    mut players: Query<(Entity, &mut Combatant, Option<&KnockdownPrimed>), With<PlayerBody>>,
+    mut players: Query<(Entity, &mut Combatant, Option<&KnockdownPrimed>), Primable>,
 ) {
     for (entity, mut combatant, primed) in &mut players {
         match (blow.armed, primed) {
@@ -175,8 +180,8 @@ fn prime_knockdown(
     }
 }
 
-/// The first knockdown (or worse) on a player body while armed disarms the [`KnockdownBlow`].
-fn land_knockdown(mut hits: MessageReader<HitLanded>, players: Query<(), With<PlayerBody>>, mut blow: ResMut<KnockdownBlow>) {
+/// The first knockdown (or worse) on a primable body while armed disarms the [`KnockdownBlow`].
+fn land_knockdown(mut hits: MessageReader<HitLanded>, players: Query<(), Primable>, mut blow: ResMut<KnockdownBlow>) {
     for hit in hits.read() {
         if blow.armed && hit.tier >= Tier::Knockdown && players.contains(hit.defender) {
             blow.armed = false;

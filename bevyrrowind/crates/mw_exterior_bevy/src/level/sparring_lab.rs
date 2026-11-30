@@ -14,6 +14,9 @@
 //! - **I** arms the knockdown blow (owner check CB-3c, `mw_player_bevy::dummy::KnockdownBlow`): the sparring
 //!   partner's next blow that lands unguarded knocks the player down (Morrowind's knockdown, then the get-up;
 //!   no physics layer takes the player's body yet); the line says "armed" until it lands. Shift with no direction backsteps.
+//! - **Townspeople** (owner check CB-17a): two level actors (`levels/sparring.ron`) 4 m east of the start become
+//!   fighters near the drawn sword (`mw_player_bevy::npc_fighters`): they flinch, fall to the armed knockdown blow
+//!   (I now primes them too) and die; they never strike back.
 //! - The cook's tunables (`mw.combat.clips.*`, `.accent.*`: windows, phase rates, step-in, accents) are
 //!   registered here, so the console `set` and the dev tunables panel retune the swings live.
 //!
@@ -349,5 +352,42 @@ mod tests {
         eprintln!("{held}: {stats:?}");
         let worn = mw_player_bevy::defense::npc_armour(&db, &rules, &RecordId::new(DUMMY_RECORD));
         assert_eq!(worn.iter().map(|p| p.part).collect::<Vec<_>>(), outfit.iter().map(|(p, _)| *p).collect::<Vec<_>>());
+    }
+
+    /// CB-17a is reachable: the level's townspeople stand within the NPC fighters' promote radius of the start (so
+    /// drawing there promotes them; `mw.combat.npc.promote_radius_m` at its default) and, over the real install, are
+    /// `NPC_` records (level actors: walkers) that dress a hit material per armour slot and an outfit for their poise.
+    /// What promotion, a hit, the knockdown blow and a death do to such a walker: `mw_player_bevy` `tests_npc`.
+    #[test]
+    fn real_install_the_townspeople_to_strike_are_reachable() {
+        use sf_records::RecordId;
+        use sf_vfs::Vfs;
+        let (_, level) = crate::level::find(LEVEL).expect("the sparring level loads");
+        let start = level.spawn("start").expect("a start").at;
+        let npc = CombatTuning::default().npc;
+        assert_eq!(level.actors.len(), 2, "two townspeople");
+        for a in &level.actors {
+            let at = level.spawn(&a.spawn).expect("the actor's spawn").at;
+            assert!(npc.promotes(at.distance(start)), "{} {:.1} m from the start", a.id, at.distance(start));
+            assert!(a.path.is_none() && a.action.is_none(), "{} stands still", a.id);
+        }
+        let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+            eprintln!("no Morrowind install detected; skipping");
+            return;
+        };
+        let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+        let db = mw_records::load(&vfs, &install.game_files()).unwrap().db;
+        let actors = crate::level::actors::resolve(&level, &db);
+        assert_eq!(actors.len(), 2, "both records resolve");
+        let rules = mw_actors::equip::EquipRules::from_db(&db);
+        for a in &actors {
+            assert_eq!(a.kind, mw_actors::NPC_KIND, "{} is an NPC", a.def.id);
+            let id = RecordId::new(&a.def.id);
+            let materials = mw_player_bevy::hit_feel::npc_materials(&db, &rules, &id);
+            assert_eq!(materials.len(), mw_player_bevy::hit_feel::ARMOUR_SLOTS.len(), "{} dresses a material per slot", a.def.id);
+            let outfit = mw_player_bevy::poise::npc_outfit(&db, &rules, &id);
+            let level_of = db.get::<tes3::esp::Npc>(&id).map(|n| n.data.level);
+            eprintln!("{}: level {level_of:?}, outfit {outfit:?}", a.def.id);
+        }
     }
 }

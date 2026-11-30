@@ -44,6 +44,19 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   `a_neutral_dodge_tap_backsteps_and_a_directed_one_rolls` + `mw_bake` `the_sword_knockdown_and_backstep_play_baked_clips`. No physics
   layer takes the player's body yet (combat-adapter.md "As built C2c2": the layers need a walker's mover), so the fall is the clip alone. Status: awaiting owner (2026-12-01).
 
+### CB-17a: Townspeople to strike: flinch, knockdown, death (C17a)
+- Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`). Two townspeople stand 4 m east of the start; F to draw
+  near them makes them fighters (they never strike back: no AI yet). **I** arms the knockdown blow, now also for them (line:
+  "I knockdown blow: armed", back to "off" once it lands). Ask every question in third, then first person (Tab): one townsperson each.
+- (1) A light hit: does the townsperson flinch toward the side it was hit from, then stand again? (2) I, then hit: does it fall
+  (Morrowind's knockdown clip), stay down a moment and get up on its own, with no pop or slide? (3) Keep hitting: does it die (fall
+  into the death, then go limp) and stay a corpse where it fell? (4) Sheathe and walk ~10 m away: after ~5 s, does the living one
+  go back to standing on its own, with no pop?
+- Reachable: `mw_exterior_bevy` `real_install_the_townspeople_to_strike_are_reachable` (both records are `NPC_` level actors within
+  the 6 m promote radius of the start, dressed) + `mw_player_bevy` `tests_npc` (promoted, struck, reaction next tick, dies via the
+  walkers' Kill; the armed knockdown blow on a fighter; demoted after 5 s). The death is the knockdown fall, then the walkers' death
+  pose and limp ragdoll (not Delirium's fall: it takes only walkers). Status: awaiting owner (2026-12-01).
+
 ### CB-6: Spammable roll: press during a move rolls at once, mashing chains (roll-chain, 2026-11-25)
 - Bake first (`bevyrrowind bake`: roll rate changed). `cargo dev scene level-sparring` (cameras `behind`, `side`), F11, F to draw.
 - Feel for: mash Shift: rolls chain every ~0.58 s with no dead time (was ~0.9-1.3 s, presses dropped); Shift pressed during an

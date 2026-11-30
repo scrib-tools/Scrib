@@ -180,3 +180,33 @@ fn a_fighter_left_alone_past_demote_s_is_a_walker_again() {
     assert!(w.get::<ActionDriven>(npc).is_none() && w.get::<Mover>(npc).is_none() && w.get::<Character>(npc).is_some());
     assert!(w.get::<Dead>(npc).is_none());
 }
+
+/// CB-17a's knockdown: the sparring level's armed knockdown blow (I) primes NPC fighters too: the player's next light
+/// hit on the townsperson lands as a knockdown through its outfit's poise, the down move starts on the next tick,
+/// the blow disarms, and once the down clip has played it gets up a living fighter.
+#[test]
+fn the_armed_knockdown_blow_knocks_an_npc_fighter_down_and_it_gets_up() {
+    use crate::dummy::{KnockdownBlow, KnockdownPrimed};
+    use crate::takeover::Downed;
+    let (mut app, player) = armed();
+    dummy::systems::<tests::Statics>(&mut app);
+    let npc = walker(&mut app, player, 1.2);
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    assert!(app.world().get::<NpcFighter>(npc).is_some(), "promoted");
+    app.world_mut().resource_mut::<KnockdownBlow>().armed = true;
+    let hits = strike(&mut app, npc, 1, 6);
+    let (t, hit) = *hits.first().expect("a hit on the fighter");
+    assert_eq!((hit.defender, hit.tier), (npc, sf_combat::Tier::Knockdown));
+    let sheet = app.world().resource::<PlayerCombat>().sheet.clone().unwrap();
+    let down = sheet.reactions.lookup(sf_combat::Tier::Knockdown, hit.side).expect("a knockdown entry");
+    assert!(app.world().resource::<Log>().starts.contains(&(t + 1, npc, down)), "down on the next tick");
+    assert_eq!(*app.world().resource::<KnockdownBlow>(), KnockdownBlow { armed: false, landed: 1 });
+    // The down clip (the harness's 0.5 s) has played and the get-up with it: standing, alive, still a fighter.
+    frames(&mut app, 120);
+    let w = app.world();
+    assert!(w.get::<Downed>(npc).is_none(), "got up");
+    assert!(w.get::<KnockdownPrimed>(npc).is_none(), "unprimed");
+    assert!(w.get::<NpcFighter>(npc).is_some() && !w.get::<Combatant>(npc).unwrap().fighter.dead());
+    assert!(w.resource::<Log>().died.is_empty());
+}

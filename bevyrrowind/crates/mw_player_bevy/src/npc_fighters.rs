@@ -41,6 +41,7 @@ use sf_stats_bevy::{StatTableRes, Stats};
 
 use crate::avatar::PlayerFeed;
 use crate::combat::{CombatTuning, PlayerCombat, Stance};
+use crate::dummy::KnockdownPrimed;
 use crate::takeover::{Downed, take_over};
 use crate::vitals::{CombatSheet, VitalsSystems};
 
@@ -199,7 +200,7 @@ fn demote(
         if npc.away_s < params.demote_s || combatant.fighter.dead() || character.state.mov != idle {
             continue;
         }
-        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack)>();
+        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed)>();
         if let Ok(mut lod) = lods.get_mut(dressed.body) {
             lod.forced = None;
         }
@@ -237,7 +238,7 @@ fn bury(
             .takeover
             .map_or((feet.offset(Vec3::Y * CHEST_M), Vec3::ZERO), |push| (feet.offset(push.point), crate::takeover::impulse(&push, per_mv)));
         kills.write(Kill { root, point, impulse });
-        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack)>();
+        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed)>();
         info!("combat: {root} died, a corpse ({:.0} N·s)", impulse.length());
     }
 }

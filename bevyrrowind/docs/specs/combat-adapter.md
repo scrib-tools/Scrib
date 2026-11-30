@@ -407,6 +407,11 @@ A walker with no stat sheet or none at 0 health is never promoted. `npc_fighters
 link, armour, poise outfit, hit materials, `avatar::link`); promotion forces the body's animation tier to A0, demotion
 frees it. Tests: `tests_npc` (promoted, struck, reacts next tick, dies to a corpse; demoted after `demote_s`).
 
+*As built C17a3 (2026-12-01, owner check CB-17a):* `levels/sparring.ron` has two townspeople (Morrowind.esm commoners,
+standing level actors) 4 m east of the start, inside the promote radius; the knockdown blow (I, `dummy::KnockdownBlow`)
+now primes NPC fighters as well as the player. Tests: `tests_npc` `the_armed_knockdown_blow_knocks_an_npc_fighter_down_and_it_gets_up`,
+`mw_exterior_bevy` `real_install_the_townspeople_to_strike_are_reachable`.
+
 ## Character shapes (Morrowind)
 
 Design 2026-11-05 (nothing built; framework spec `superfargoth/docs/specs/character-shapes.md`, slices S0-S7). Why
