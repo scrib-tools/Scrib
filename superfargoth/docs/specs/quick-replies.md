@@ -213,3 +213,11 @@ once, so pack rules enter there (DQ-39c claims `mw_rpg/src/rules.rs`); (7) the R
 page (now the hands-on preview), Cyberpunk now links its walkthrough. Confirmed as written: `rule.rs:184`/`:299`,
 `mod.rs:409`, `barks/mod.rs:63`/`:445`, `Deadline` (DQ-31b), `open_dialogue` (`mw_rpg_bevy/src/dialogue.rs:1337`) for
 `talk.open`, `speaker.class` ids lowercased by `RecordId::new` (`guard` matches), DJ-15 is the roadmap's ID.
+
+## As built
+
+- **DQ-39a (2026-12-01):** `sf_rpg::replies` (`replies.rs`, tests `tests_replies.rs`, 13 exact). `offer(line, host, db,
+  facts, mem, now)` resolves the set itself (line's set, else the attach query) behind a `ReplyHost` (speaker base,
+  distance, session open). The gap holds only offers of equal or lower urgency than the last one, so a warning right
+  after a greeting still opens. `ReplyOffer.opened` gives the bar its full length; the outcome cue is due on its tick
+  (`BarkQueue::push_later`); `tick` cancels on gone, `speaker.can_speak = 0` or a session the player opened.

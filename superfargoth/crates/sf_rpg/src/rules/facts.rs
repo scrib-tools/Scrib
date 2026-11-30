@@ -256,8 +256,10 @@ pub mod event {
     pub const TOPIC: FactKey = FactKey(7);
     /// `1` on a greeting asked within the resume window after an interrupt (DQ-31a).
     pub const RESUMED: FactKey = FactKey(8);
+    /// The slot id of the quick reply the player picked (DQ-39), on its outcome cue.
+    pub const REPLY: FactKey = FactKey(9);
 
-    pub(crate) const TEXTS: [&str; 9] = [
+    pub(crate) const TEXTS: [&str; 10] = [
         "event.reason",
         "event.target",
         "event.offence",
@@ -267,16 +269,17 @@ pub mod event {
         "event.choice",
         "event.topic",
         "event.resumed",
+        "event.reply",
     ];
 }
 
 /// Framework keys a host reads itself (not only rules), pre-interned after [`event`]
-/// (`FactKey.0` = 9 + index).
+/// (`FactKey.0` = 10 + index).
 pub mod frame {
     use super::FactKey;
 
     /// `speaker.can_speak`: the bark gate (0 swimming, unconscious, dead; DQ-25a).
-    pub const SPEAKER_CAN_SPEAK: FactKey = FactKey(9);
+    pub const SPEAKER_CAN_SPEAK: FactKey = FactKey(10);
 
     pub(crate) const TEXTS: [&str; 1] = ["speaker.can_speak"];
 }

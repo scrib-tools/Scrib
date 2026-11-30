@@ -69,6 +69,9 @@ pub struct BarkLine {
     pub line: LineRef,
     pub urgency: BarkUrgency,
     pub tick: DialogueTick,
+    /// The winning rule's quick-reply set (`Response.replies`); `None` lets the reply host try the
+    /// attach query `replies.<concept>` ([`crate::replies`], DQ-39).
+    pub replies: Option<RecordId>,
 }
 
 /// A line [`BarkTick::cut`] ended for a more urgent one: the presenter stops its voice (the queue
@@ -306,6 +309,12 @@ impl BarkQueue {
         self.cues.push(cue);
     }
 
+    /// A cue due on its `tick` (a follow-up, a reply outcome after its delay): it waits outside
+    /// the TTL until then, like a rule's own `then`.
+    pub fn push_later(&mut self, cue: BarkCue) {
+        self.delayed.push(cue);
+    }
+
     /// Cues waiting (not yet due follow-ups excluded).
     pub fn pending(&self) -> usize {
         self.cues.len()
@@ -465,6 +474,7 @@ impl BarkQueue {
             line,
             urgency: r.cue.urgency,
             tick: now,
+            replies: pick.response.replies,
         });
     }
 }

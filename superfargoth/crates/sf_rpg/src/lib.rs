@@ -13,6 +13,7 @@ pub mod interrupt;
 mod item;
 mod link;
 mod quest;
+pub mod replies;
 pub mod rules;
 pub mod service;
 mod state;
@@ -40,3 +41,5 @@ mod tests_service;
 mod tests_interrupt;
 #[cfg(test)]
 mod tests_deadline;
+#[cfg(test)]
+mod tests_replies;

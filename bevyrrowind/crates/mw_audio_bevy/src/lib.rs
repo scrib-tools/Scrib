@@ -858,6 +858,7 @@ mod tests {
             line: LineRef { topic: id(topic), response },
             urgency: BarkUrgency::Greet,
             tick: DialogueTick(0),
+            replies: None,
         };
         app.world_mut().write_message(line);
     }
