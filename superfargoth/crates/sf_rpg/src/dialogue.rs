@@ -406,4 +406,12 @@ impl Conversations {
     pub fn holder(&self, speaker: ActorKey) -> Option<PlayerId> {
         self.claims.get(&speaker).copied()
     }
+
+    /// The save gate (dialogue-presentation.md "Co-op, saves, accessibility"; BG3 and Witcher 3
+    /// never save in dialogue): true while any conversation is open. The game's `can_save` refuses
+    /// manual and quick saves on it, and a refused autosave stays pending until it clears; the
+    /// exit save ignores it (nothing of a session is saved).
+    pub fn blocks_save(&self) -> bool {
+        !self.claims.is_empty()
+    }
 }

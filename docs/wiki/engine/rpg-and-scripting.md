@@ -21,6 +21,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   speaker and `BarkLine`/`BarkCut` out; `mw_audio_bevy::voices` (dev) turns idle chatter and `SayVoice` into cues and
   plays lines (`BarkPresenter`; it reports ends with `BarkQueue::finished`). No AI flee/combat or crime witness
   emitter exists yet (AI30, LW9a): they write `BarkCue`.
+  Interrupts (DQ-31a, `sf_rpg::interrupt::interrupt`): ends the session, releases the claim, keeps a `ResumeRecord`
+  (last `dialogue.resume.history_lines` lines for `dialogue.resume.window_s`; the greeting then gets `event.resumed`)
+  and returns `Interrupted` plus a `talk.interrupted` cue (`event.reason`; none for `Left` or a self-started fight,
+  whose last line finishes as a bark). `Conversations::blocks_save` is the save gate. No game trigger calls it yet
+  (DQ-31c); the walk-away close (BG-49) still settles as Back.
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list; screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus).
 - **Stats** (`sf_stats`): `StatTable` (content defines stats), `Sheet`, `StatOp` run by pure `apply`/`tick`

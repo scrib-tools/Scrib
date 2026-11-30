@@ -206,8 +206,8 @@ pub struct ResumeRecord { pub speaker: ActorKey, pub player: PlayerId, pub topic
   Witcher 3: no source found. `OpenMW` pauses the world in menus instead, so nobody walks:
   `windowmanagerimp.cpp` + `scripts/omw/ui.lua` @ 4e718b5. `mw_rpg_bevy/src/dialogue/walk_away.rs` closes the window
   when player and speaker are farther apart than `dialogue.interrupt.leave_range_m` (`sf_rpg::LEAVE_RANGE_M`, 6 m,
-  2-30, Guess) or the speaker is gone; the close settles as Back does. The session-side effect below (DQ-31a) is not
-  built yet; this detector stays its `Left` trigger. The speaker holding still while talked to is the AI lane's.
+  2-30, Guess) or the speaker is gone; the close settles as Back does. The session-side effect below (DQ-31a) is built but not
+  called by the game yet (DQ-31c); this detector stays its `Left` trigger. The speaker holding still while talked to is the AI lane's.
 - **Effect** (one tick): session `Ended`, claim released, `RpgEvent::Interrupted`; except for `Left`, a `BarkCue` on
   `talk.interrupted` with `event.reason` (urgency `Reaction`). A fight started by the speaker's own last result
   script lets that line finish as a bark subtitle, no break-off.
@@ -216,6 +216,13 @@ pub struct ResumeRecord { pub speaker: ActorKey, pub player: PlayerId, pub topic
 - **Timed choices:** `SessionState::Choosing` gains `deadline: Option<Deadline { at_tick: u64, default: i32 }>`
   (content, `offer_choices_timed`); on `at_tick` the host applies `Choose(default)`; clients draw the bar from the
   replicated host tick. Quick replies (DQ-39) reuse `Deadline`.
+- **DQ-31a as built (2026-12-01):** `sf_rpg::interrupt`: `interrupt(session, claims, resume, reason, self_started, tick,
+  params)` does the effect in one call (`None` on an ended session; a claim another player holds is kept) and returns
+  `Interrupted` (own message type, not an `RpgEvent` variant: sessions live beside `WorldRpg`, not in it), the cue
+  (`event.reason` = `combat`/`damage`/`crime`) and, for a self-started fight, `finish_as_bark` = the last line.
+  `ResumeRecords` (resource, per speaker + player; `get`/`take`/`prune`), `event.resumed` pre-interned (FactKey 8).
+  `Conversations::blocks_save` = the save gate; tunables `dialogue.interrupt.combat_radius_m`, `dialogue.resume.*`.
+  Tests `sf_rpg/src/tests_interrupt.rs` (exact).
 
 ### Viseme bake
 

@@ -9,6 +9,7 @@ pub mod barks;
 mod dialogue;
 mod equip;
 mod ids;
+pub mod interrupt;
 mod item;
 mod link;
 mod quest;
@@ -35,3 +36,5 @@ pub use state::{CharacterRpg, RpgCommand, RpgError, RpgEvent, WorldRpg};
 mod tests;
 #[cfg(test)]
 mod tests_service;
+#[cfg(test)]
+mod tests_interrupt;
