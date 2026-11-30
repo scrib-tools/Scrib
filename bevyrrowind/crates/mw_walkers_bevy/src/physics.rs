@@ -31,6 +31,8 @@
 //!   state plays the death clip and after [`DEATH_HANDOFF`] it goes limp
 //!   (the `ragdoll.cook` product of its skeleton). Those corpses are `RAGDOLL`
 //!   bodies the carry driver drags by the grabbed limb.
+//! - Kill requests ([`Kill`], [`kills`]; combat-adapter.md "NPC fighters (C17a)"): another layer's death of a
+//!   dressed root (combat's promoted NPC fighters, which have no mover) goes through [`kill`] too.
 //! - Knockdowns (P8b) and hit reactions (P9): capsule impacts of at least
 //!   [`KNOCKDOWN_IMPULSE`] knock a walker down: the host's
 //!   [`RagdollTakeover`] hook first (Delirium for human walkers in the app),
@@ -38,7 +40,8 @@
 //!   frame); lighter ones kick the graph's
 //!   `HitReact` springs. An impact is the incoming body's momentum at first
 //!   contact (`sf_physics::impact_impulse`), never the solver's contact
-//!   force: walking into a ball lying on the street is no hit.
+//!   force: walking into a ball lying on the street is no hit. A root with an `ActionBody` (combat's
+//!   promoted NPC fighters) only gets the `HitReact` kick: combat owns its falls, no hook, no knockdown.
 //! - `BEVYRROWIND_AUTO` ([`Auto`]): scripted kills, throws and screenshots
 //!   for agents verifying without a keyboard.
 //! - Library rocks (`rockgen/<class>/<index>` ids, RG-P5b): [`add_rock_shapes`] answers them from the variant hulls.
@@ -118,6 +121,7 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
         .init_resource::<Peaks>()
         .init_resource::<Balls>()
         .add_message::<HandedBack>()
+        .add_message::<Kill>()
         .insert_resource(Auto::from_env())
         .add_systems(PostStartup, hook)
         .init_resource::<FpsCap>()
@@ -129,7 +133,7 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
                 toggle_debug,
                 auto.before(throw_ball).before(knockdown),
                 throw_ball,
-                (knockdown, got_up, ragdoll_log).chain(),
+                (kills, knockdown, got_up, ragdoll_log).chain(),
                 peaks.after(sf_physics_bevy::PhysicsSystems::WriteBack),
                 shapes_log.after(sf_physics_bevy::ShapeSystems::Activate),
                 (attach_holder, carry_keys).chain().before(sf_physics_bevy::PhysicsSystems::Carry),
@@ -273,6 +277,27 @@ fn kill(v: Victim, point: sf_coords::WorldPos, impulse: Vec3, takeover: Option<&
     true
 }
 
+/// A death another layer decided (combat-adapter.md "NPC fighters (C17a)": combat's promoted NPC fighters, whose
+/// takeover nobody took): [`kills`] answers it with [`kill`], as the console's `kill` does.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct Kill {
+    /// The dressed root (its `CharacterBody` entity).
+    pub root: Entity,
+    /// Where the killing blow landed.
+    pub point: sf_coords::WorldPos,
+    /// N·s, world: the blow's direction times its momentum (zero for none).
+    pub impulse: Vec3,
+}
+
+/// Answers [`Kill`] requests: the living root dies through [`kill`] (a root already dead or gone is skipped).
+#[allow(clippy::needless_pass_by_value)]
+pub fn kills(mut requests: MessageReader<Kill>, victims: Victims, takeover: Option<Res<RagdollTakeover>>, mut animators: Query<&mut Animator>, mut commands: Commands) {
+    for k in requests.read() {
+        let Ok((root, body, mover, held, down)) = victims.get(k.root) else { continue };
+        kill(Victim { root, body, mover, held, down }, k.point, k.impulse, takeover.as_deref(), &mut animators, &mut commands);
+    }
+}
+
 /// Impact momentum on a character's capsule (N·s) that knocks it down when no
 /// physics layer takes the hit (the powered ragdoll: creatures, beasts, the
 /// app without Delirium): the P8b debug driver's threshold (a `V` ball at
@@ -373,7 +398,7 @@ pub type TakeRagdoll = dyn Fn(&PhysicsTakeover, &mut Commands) -> bool + Send + 
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
 fn knockdown(
     mut impacts: MessageReader<ImpactOnCharacter>,
-    characters: Query<(&CharacterBody, Has<Mover>, Has<Held>, Has<KnockedDown>, Option<&BodyProxies>)>,
+    characters: Query<(&CharacterBody, Has<Mover>, Has<Held>, Has<KnockedDown>, Option<&BodyProxies>, Has<ActionBody>)>,
     mut bodies: Query<(&mut Animator, &Transform, &GlobalTransform)>,
     pos_of: WorldPosOf,
     source: Res<RagdollSource>,
@@ -385,11 +410,13 @@ fn knockdown(
         if hit.impulse < HIT_REACT_IMPULSE || seen.contains(&hit.entity) {
             continue;
         }
-        let Ok((body, mover, held, knocked, proxies)) = characters.get(hit.entity) else { continue };
+        let Ok((body, mover, held, knocked, proxies, action)) = characters.get(hit.entity) else { continue };
         if knocked {
             continue;
         }
-        if let Some(take) = takeover.as_deref() {
+        if !action
+            && let Some(take) = takeover.as_deref()
+        {
             let impulse = hit.direction * hit.impulse;
             let joint = hit.shape.zip(proxies).and_then(|(s, p)| p.joint(s));
             let request = PhysicsTakeover { root: hit.entity, skeleton: &body.skeleton, mover, held, point: hit.point, impulse, joint, kind: TakeoverKind::Hit };
@@ -406,13 +433,13 @@ fn knockdown(
         }
         let Ok((mut animator, local, global)) = bodies.get_mut(body.body) else { continue };
         seen.push(hit.entity);
-        if hit.impulse < KNOCKDOWN_IMPULSE {
+        if hit.impulse < KNOCKDOWN_IMPULSE || action {
             // Into the model frame: the body's world rotation and scale.
             let Some(origin) = pos_of.get(body.body) else { continue };
             let (scale, rotation, _) = global.to_scale_rotation_translation();
             let inverse = rotation.inverse();
             let point = inverse * origin.delta_f32(hit.point) / scale.y.max(1e-6);
-            let strength = hit.impulse / KNOCKDOWN_IMPULSE;
+            let strength = (hit.impulse / KNOCKDOWN_IMPULSE).min(1.0);
             animator.instance.hit(Hit { point, direction: inverse * hit.direction, strength, joint: None });
             info!("hit react: {} ({:.1} N·s, strength {strength:.2})", hit.entity, hit.impulse);
             continue;

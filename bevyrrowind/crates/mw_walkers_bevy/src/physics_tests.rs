@@ -320,3 +320,58 @@ fn action_bodies_get_the_movers_capsule() {
     assert_eq!(app.world().resource::<CharacterStats>().capsules, 1, "the player has a capsule, the ghost none");
     assert!(app.world().get::<Holder>(player).unwrap().carrier.holder_body.is_some(), "the holder's own body is its capsule");
 }
+
+// C17a1 (combat-adapter.md "NPC fighters (C17a)"): combat's promoted NPC fighters are dressed roots with an
+// `ActionBody` and no mover.
+
+/// A dressed root driven by the action layer (no `Mover`); returns (root, body).
+fn action_root(app: &mut App, skeleton: &str) -> (Entity, Entity) {
+    use sf_action_bevy::ActionBody;
+    use sf_controller::Locomotion;
+    let body = app.world_mut().spawn((Transform::IDENTITY, GlobalTransform::IDENTITY, Animator::new(asset()))).id();
+    let key = OutfitCacheKey { skeleton: skeleton.to_owned(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
+    let character = CharacterBody { body, skeleton: skeleton.to_owned(), key, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() };
+    let action = ActionBody::new(Locomotion::new(WorldPos::ORIGIN, 0.0), MoverParams::default(), WorldPos::ORIGIN);
+    let root = app.world_mut().spawn((character, action, Transform::IDENTITY)).id();
+    (root, body)
+}
+
+/// A hook that claims every request (so a request that reaches it shows as `Claimed`).
+fn claims_all() -> RagdollTakeover {
+    RagdollTakeover(Arc::new(|t: &PhysicsTakeover, commands: &mut Commands| {
+        commands.entity(t.root).insert(Claimed { impulse: t.impulse, kind: t.kind, held: t.held });
+        true
+    }))
+}
+
+/// A hard impact on an action root (a ball past the knockdown threshold) asks no hook and knocks nothing down: combat
+/// owns its falls; the graph only gets the `HitReact` kick.
+#[test]
+fn an_impact_on_an_action_root_never_knocks_it_down() {
+    let mut app = App::new();
+    app.add_message::<ImpactOnCharacter>().insert_resource(RagdollSource(Arc::new(|_| None))).insert_resource(claims_all()).add_systems(Update, knockdown);
+    let (root, body) = action_root(&mut app, HUMAN);
+    app.world_mut().write_message(ImpactOnCharacter { entity: root, impulse: KNOCKDOWN_IMPULSE + 5.0, point: WorldPos::ORIGIN.offset(Vec3::Y), direction: Vec3::X, shape: None });
+    app.update();
+    assert!(app.world().get::<Claimed>(root).is_none(), "no hook asked");
+    assert!(app.world().get::<Ragdoll>(body).is_none(), "no powered ragdoll");
+    assert!(app.world().get::<KnockedDown>(root).is_none() && app.world().get::<Held>(root).is_none(), "not down, not held");
+}
+
+/// A `Kill` request on an action root (nothing takes it: no hook) plays the death clip and goes limp, like a walker's
+/// death; a second request on the dead root is skipped.
+#[test]
+fn a_kill_request_on_an_action_root_dies_limp() {
+    use super::{Kill, kills};
+    let mut app = App::new();
+    app.add_message::<Kill>().add_systems(Update, kills);
+    let (root, body) = action_root(&mut app, HUMAN);
+    let request = Kill { root, point: WorldPos::ORIGIN.offset(Vec3::Y), impulse: Vec3::X * 20.0 };
+    app.world_mut().write_message(request);
+    app.update();
+    assert!(limp_death(&app, body), "Ragdoll {{ Death }} on the body");
+    assert!(app.world().get::<Dead>(root).is_some(), "Dead");
+    app.world_mut().write_message(request);
+    app.update();
+    assert!(limp_death(&app, body) && app.world().get::<Dead>(root).is_some(), "still dead, nothing else");
+}

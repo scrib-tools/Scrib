@@ -395,6 +395,11 @@ entity, so it must keep it.
   for `demote_s` out of range is a walker again. C17a3: owner check in a test level (an NPC to strike, both views),
   reachability over the real record.
 
+*As built C17a1 (2026-12-01):* `mw_walkers_bevy::physics::Kill { root, point, impulse }` (registered by the physics
+plugin) is answered by the public system `kills` through `kill` (a dead or missing root is skipped); `knockdown` gives a
+root with an `ActionBody` the `HitReact` kick only (strength capped at 1, no hook, no powered ragdoll). Tests:
+`physics_tests` `an_impact_on_an_action_root_never_knocks_it_down`, `a_kill_request_on_an_action_root_dies_limp`.
+
 ## Character shapes (Morrowind)
 
 Design 2026-11-05 (nothing built; framework spec `superfargoth/docs/specs/character-shapes.md`, slices S0-S7). Why
