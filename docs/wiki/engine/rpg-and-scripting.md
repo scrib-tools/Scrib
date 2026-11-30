@@ -40,6 +40,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `Req` have/need, or `Hidden` under `lock: Hide`); non-modal beside the topics, dropped by an ask or script choices;
   `pick_option` refuses locked and answers through the rule's `then` (`event.choice`), returning rules to fire.
   Criteria compare two facts with `Test::CmpFact` (`"<key> > @<key>"`). No host uses it yet (DQ-42b).
+  Checks (DQ-41b, `sf_rpg::checks`): an option's `check` names a `CheckDb` record (stat key, dc, `Roll`/`Score`,
+  retry); the adapter's `CheckRules` resolves it (`D20Rules` default), `odds` counts the faces the same `pass` accepts,
+  the roll is seeded without the tick (player key, speaker key, check id, attempt), and `resolve` records the try in
+  the player's dialogue memory per speaker (`check.<id>.<speaker>.*`, fixed point). `checks::lock` makes a passed
+  check's option leave the list and a failed one `Locked { failed }` until its retry rule reopens it.
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list, quick-reply panel (`ReplyPanel`:
   rows, bar, press = `ReplyCommand`, confirm/fade/close; DQ-39b); screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus); the reply panel (DQ-39d) is `sf_ui_screens::replies` under the HUD

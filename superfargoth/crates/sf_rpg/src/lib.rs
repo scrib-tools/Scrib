@@ -6,6 +6,7 @@
 //! stable ids.
 
 pub mod barks;
+pub mod checks;
 mod dialogue;
 mod equip;
 mod ids;
@@ -46,3 +47,5 @@ mod tests_deadline;
 mod tests_replies;
 #[cfg(test)]
 mod tests_options;
+#[cfg(test)]
+mod tests_checks;

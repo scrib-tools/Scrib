@@ -13,7 +13,8 @@ use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use super::facts::{FactSpec, FactValue, MemScope, MemScopeKind, QueryCtx};
 use super::rule::{WriteOp, secs_to_ticks};
 use super::{DialogueTick, MemoryView, RuleDb, RuleIdx, scope_of};
-use crate::ids::{ActorKey, MAX_PLAYERS, PlayerKey};
+use crate::checks::{CheckMark, check_key};
+use crate::ids::{ActorKey, MAX_PLAYERS, PlayerId, PlayerKey};
 
 /// The save section ([`DialogueMemorySave`]); `sf_save_bevy` registers it.
 pub const DIALOGUE_SECTION: &str = "sf/dialogue";
@@ -143,7 +144,7 @@ impl DialogueMemory {
     }
 
     /// Binds a session slot to its player's persistent key (host, at join).
-    pub fn bind_player(&mut self, id: crate::ids::PlayerId, key: PlayerKey) {
+    pub fn bind_player(&mut self, id: PlayerId, key: PlayerKey) {
         self.players[usize::from(id.index())] = Some(key);
     }
 
@@ -152,10 +153,13 @@ impl DialogueMemory {
         match scope {
             MemScope::World => MemScopeKey::World,
             MemScope::Speaker(a) => MemScopeKey::Speaker(a),
-            MemScope::Player(p) => MemScopeKey::Player(
-                self.players[usize::from(p.index())].unwrap_or(PlayerKey(u128::from(p.index()))),
-            ),
+            MemScope::Player(p) => MemScopeKey::Player(self.player_key(p)),
         }
+    }
+
+    /// A session slot's persistent key (an unbound slot keys on its index): the check roll's seed.
+    pub fn player_key(&self, id: PlayerId) -> PlayerKey {
+        self.players[usize::from(id.index())].unwrap_or(PlayerKey(u128::from(id.index())))
     }
 
     /// Entries held (once marks + stamps + facts).
@@ -215,6 +219,43 @@ impl DialogueMemory {
         }
         if let Some(a) = fired.ctx.speaker {
             self.enforce_speaker(MemScopeKey::Speaker(a), now, &mut changed);
+        }
+        self.enforce_total(now, &mut changed);
+        changed
+    }
+
+    /// Records one check try in the player's scope (dialogue-checks.md "Checks", memory): `.result`
+    /// (1 pass, -1 fail), `.attempts` + 1, `.stat_at` and each retry fact `.f<i>` (no key when it
+    /// was `Missing`), keyed per speaker, no expiry. The only write path besides rule `writes`.
+    pub fn record_check(&mut self, player: PlayerId, mark: &CheckMark, now: DialogueTick) -> MemoryChanged {
+        let key = self.key(MemScope::Player(player));
+        let now = signed(now);
+        let name = |field: &str| check_key(&mark.check, mark.speaker, field);
+        let attempts = self.facts.get(&key).and_then(|m| m.get(&name("attempts"))).map_or(0, |f| f.value);
+        let mut writes = vec![
+            (name("result"), Some(if mark.passed { 1 } else { -1 })),
+            (name("attempts"), Some(attempts.saturating_add(1))),
+            (name("stat_at"), Some(mark.stat_at)),
+        ];
+        writes.extend(mark.facts.iter().enumerate().map(|(i, v)| (name(&format!("f{i}")), *v)));
+        let mut changed = MemoryChanged::default();
+        for (n, v) in writes {
+            let map = self.facts.entry(key).or_default();
+            let before = map.len();
+            match v {
+                Some(value) => {
+                    map.insert(n.clone(), MemFact { value, expires: None });
+                }
+                None => {
+                    map.remove(&n);
+                }
+            }
+            let after = map.len();
+            if after == 0 {
+                self.facts.remove(&key);
+            }
+            self.fact_count = self.fact_count + after - before;
+            changed.keys.push(n);
         }
         self.enforce_total(now, &mut changed);
         changed

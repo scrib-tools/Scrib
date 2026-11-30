@@ -295,6 +295,11 @@ data). The full list is in the DQ-40-REV commit message.
   `{fact, op, need, have}` so `Is`/`Present` gates fit), pub `RuleDb::failing`; `pick_option` returns `OptionPicked {
   out, fired }` (the host reports `RuleFired`, as selection does) instead of taking `&mut DialogueMemory`. Insert
   validates `CmpFact` and `requires` keys. Tests `sf_rpg/src/tests_options.rs` (8).
+- **DQ-41b (2026-12-01):** `sf_rpg::checks` (`CheckDef`/`Check`/`CheckDb`, `CheckRules`, `D20Rules`, `odds`, `roll`,
+  `encode`/`fixed`, `check_key`, `recalled`, `lock` -> `CheckLock {Ready, Spent, Failed}`, `resolve` -> `CheckTry`,
+  refused unless `Ready`; a stat that is not a number is `CheckError::NoStat`), `DialogueMemory::{record_check,
+  player_key}`, `RuleDb::read_fact`. `OptionEnv::with_checks` turns the lock on in `rows` (spent dropped before the cap:
+  queried at `u8::MAX`, then capped). Tests `sf_rpg/src/tests_checks.rs` (10).
 
 ## Slices
 

@@ -49,6 +49,12 @@ fn fnv1a64_step(h: u64, b: u8) -> u64 {
     (h ^ u64::from(b)).wrapping_mul(FNV_PRIME)
 }
 
+/// `fnv1a64` of `bytes` (the constants [`Concept::stable_hash`] uses): check ids in the roll seed
+/// and `Id` facts in check memory (dialogue-checks.md "Checks").
+pub(crate) fn fnv1a64(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(FNV_OFFSET, |h, b| fnv1a64_step(h, *b))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CmpOp {
     Eq,

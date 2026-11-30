@@ -11,6 +11,8 @@ mod facts;
 mod memory;
 mod rule;
 
+pub(crate) use rule::fnv1a64;
+
 use std::collections::HashMap;
 
 use smallvec::SmallVec;
@@ -533,6 +535,12 @@ impl RuleDb {
                 (!ok).then(|| Req { key: c.key, test: c.test.clone(), have, other })
             })
             .collect()
+    }
+
+    /// One fact for `q`, read as criteria read it (`event.*` from the query, `memory.*` from
+    /// `mem`, the rest from `facts`): a check's stat and its retry facts (dialogue-checks.md).
+    pub fn read_fact(&self, key: FactKey, q: &Query, facts: &dyn Facts, mem: &dyn MemoryView) -> FactValue {
+        self.read(key, q, facts, mem, &mut QueryMemo::default())
     }
 
     fn read(&self, key: FactKey, q: &Query, facts: &dyn Facts, mem: &dyn MemoryView, memo: &mut QueryMemo) -> FactValue {
