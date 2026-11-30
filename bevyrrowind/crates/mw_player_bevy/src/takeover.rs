@@ -64,7 +64,7 @@ type Downs = (
 
 /// Starts this tick's takeovers and hands back the bodies that are free again (module docs).
 #[allow(clippy::needless_pass_by_value)]
-fn take_over(
+pub(crate) fn take_over(
     tick: Res<ActionTick>,
     (tuning, data): (Option<Res<CombatTuning>>, Option<Res<CombatData>>),
     hook: Option<Res<RagdollTakeover>>,
@@ -113,7 +113,7 @@ fn take_over(
 }
 
 /// The impulse a blow hands the physics layer: its direction x its strength (the hit's motion value) x `per_mv`, N·s.
-fn impulse(push: &Push, per_mv: f32) -> Vec3 {
+pub(crate) fn impulse(push: &Push, per_mv: f32) -> Vec3 {
     push.direction * push.strength * per_mv
 }
 

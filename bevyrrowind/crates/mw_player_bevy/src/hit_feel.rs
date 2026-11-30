@@ -101,14 +101,11 @@ pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
 fn dress_materials(
     mut commands: Commands,
     records: Res<HitFeelRecords>,
-    avatars: Query<(&ChildOf, &Character)>,
-    bodies: Query<(), (With<Combatant>, Without<HitMaterial>)>,
+    dressed: crate::npc_fighters::Dressed,
+    bodies: Query<Entity, (With<Combatant>, Without<HitMaterial>)>,
 ) {
-    for (child_of, character) in &avatars {
-        let body = child_of.parent();
-        if bodies.get(body).is_err() {
-            continue;
-        }
+    for body in &bodies {
+        let Some((_, character)) = dressed.of(body) else { continue };
         let materials = match character {
             Character::Record { kind, id, .. } if &**kind == NPC_KIND => records.npc_materials(id),
             _ => Vec::new(),

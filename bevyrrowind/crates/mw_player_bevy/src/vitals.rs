@@ -3,7 +3,8 @@
 //!
 //! - **Link.** A [`Combatant`] gets a [`CombatSheet`] once its sheet exists ([`link_sheets`]): the
 //!   player body's is the [`PlayerCharacter`]'s (`mw_rpg_bevy::stats`, [`HOST_KEY`]), any other
-//!   combatant's is on a child (the training dummy's dressed `NPC_` character). The linked sheet's
+//!   combatant's is on its dressed character (`crate::npc_fighters::Dressed`: the training dummy's avatar child, a
+//!   promoted NPC's own root). The linked sheet's
 //!   `Inputs::combatant` is set (combat owns its stamina regen: `DerivedModel::regen` skips it), and
 //!   cleared when no combatant links it any more (the body despawned with the free camera).
 //! - **Refresh** ([`refresh_vitals`], `CombatSystems::Stats`, after `StatSystems::Apply`): health
@@ -65,7 +66,7 @@ pub(crate) fn add(app: &mut App) {
 }
 
 /// The pools combat sees: (health, fatigue) by role.
-fn roles(table: &StatTable) -> Option<(StatIdx, StatIdx)> {
+pub(crate) fn roles(table: &StatTable) -> Option<(StatIdx, StatIdx)> {
     Some((table.role(Role::Health)?, table.role(Role::Stamina)?))
 }
 
@@ -98,15 +99,16 @@ pub fn poise_pool(old: Option<Pool>, max: f32) -> Pool {
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn link_sheets(
     mut commands: Commands,
-    new: Query<(Entity, Has<PlayerBody>, Option<&Children>), (With<Combatant>, Without<CombatSheet>)>,
+    new: Query<(Entity, Has<PlayerBody>), (With<Combatant>, Without<CombatSheet>)>,
     players: Query<(&PlayerCharacter, &Stats)>,
     sheets: Query<&Stats>,
+    dressed: crate::npc_fighters::Dressed,
 ) {
-    for (e, player, children) in &new {
+    for (e, player) in &new {
         let owner = if player {
             players.iter().find(|(p, _)| p.key == HOST_KEY).map(|(_, s)| s.owner)
         } else {
-            children.and_then(|c| c.iter().find_map(|child| sheets.get(child).ok().map(|s| s.owner)))
+            dressed.of(e).and_then(|(d, _)| sheets.get(d).ok()).map(|s| s.owner)
         };
         if let Some(owner) = owner {
             commands.entity(e).try_insert(CombatSheet { owner, written: None });

@@ -65,6 +65,7 @@ use sf_controller_bevy::{ControllerSettings, FeedGait, FeedValues, FootProbes, M
 use mw_game_core::player::{LocoAb, PlayerAvatar, PlayerBody};
 
 use crate::dummy::{DummyAvatar, TrainingDummy};
+use crate::npc_fighters::NpcFighter;
 use mw_combat::accent::{AccentKeys, AccentParams, accent_weights};
 use mw_graphs::build::params as gp;
 
@@ -261,12 +262,14 @@ pub(crate) fn avatar_bundle() -> impl Bundle {
 /// outfit swap), and pins the player's animation tier to every-frame updates.
 #[allow(clippy::type_complexity)]
 pub(crate) fn link(
-    avatars: Query<(&ChildOf, &CharacterBody), (Or<(With<PlayerAvatar>, With<DummyAvatar>)>, Changed<CharacterBody>)>,
+    avatars: Query<(Entity, Option<&ChildOf>, &CharacterBody), (Or<(With<PlayerAvatar>, With<DummyAvatar>, With<NpcFighter>)>, Changed<CharacterBody>)>,
     mut feeds: Query<&mut PlayerFeed>,
     mut lods: Query<&mut AnimLod>,
 ) {
-    for (parent, body) in &avatars {
-        if let Ok(mut feed) = feeds.get_mut(parent.parent()) {
+    for (dressed, parent, body) in &avatars {
+        // The feed's body: the dressed character's own (a promoted NPC), else its parent (an avatar).
+        let owner = if feeds.contains(dressed) { Some(dressed) } else { parent.map(ChildOf::parent) };
+        if let Some(mut feed) = owner.and_then(|o| feeds.get_mut(o).ok()) {
             feed.animator = Some(body.body);
         }
         if let Ok(mut lod) = lods.get_mut(body.body) {
@@ -287,7 +290,7 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
     mut probes: Local<FootProbes>,
     mut players: Query<
         (&ActionBody, &ActionCharacter, Option<&ActionAliases>, &Transform, &mut PlayerFeed),
-        Or<(With<PlayerBody>, With<TrainingDummy>)>,
+        Or<(With<PlayerBody>, With<TrainingDummy>, With<NpcFighter>)>,
     >,
     slots: Option<Res<AvatarSlots>>,
     builtin: Local<AvatarSlots>,

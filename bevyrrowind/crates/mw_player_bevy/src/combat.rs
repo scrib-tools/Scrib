@@ -154,6 +154,8 @@ pub struct CombatTuning {
     pub poise: mw_combat::poise::PoiseParams,
     /// A knockdown blow's push per motion value, N·s ([`mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV`]; C2c).
     pub knockdown_impulse_per_mv: f32,
+    /// When world NPCs become fighters and walkers again (C17a, `mw_combat::npc`).
+    pub npc: mw_combat::npc::NpcParams,
 }
 
 impl Default for CombatTuning {
@@ -165,6 +167,7 @@ impl Default for CombatTuning {
             accent: mw_combat::accent::AccentParams::default(),
             poise: mw_combat::poise::PoiseParams::default(),
             knockdown_impulse_per_mv: mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(),
+            npc: mw_combat::npc::NpcParams::default(),
         }
     }
 }
@@ -186,11 +189,12 @@ impl CombatTuning {
         self.accent = mw_combat::accent::AccentParams::from_values(&read);
         self.poise = mw_combat::poise::PoiseParams::from_values(&read);
         self.knockdown_impulse_per_mv = read(&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV);
+        self.npc = mw_combat::npc::NpcParams::from_values(&read);
     }
 }
 
 /// The tunables [`CombatTuning`] reads: the cook's windows, rates and step-in, the reactions, the accents, poise, then
-/// the knockdown push.
+/// the knockdown push, then the NPC fighters' promotion.
 pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::Def<f32>> {
     mw_combat::windows::TUNABLES
         .into_iter()
@@ -198,6 +202,7 @@ pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::
         .chain(mw_combat::accent::TUNABLES)
         .chain(mw_combat::poise::TUNABLES)
         .chain([&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV])
+        .chain(mw_combat::npc::TUNABLES)
 }
 
 /// Whether the player's camera is in first person (the feel gate's overlay; [`face_view`] keeps it).
@@ -424,6 +429,7 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
     }
     crate::vitals::add(app);
     crate::takeover::add(app);
+    crate::npc_fighters::add(app);
     app.insert_resource(PlayerCombat { sheet })
         .insert_resource(StanceClips::from_clips(clips))
         .insert_resource(SheetClips(clips.clone()))

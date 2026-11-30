@@ -76,7 +76,11 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   when nothing takes it (the player and the dummies: no walker mover), once Morrowind's `Knockdown` clip has played (a
   death only if refilled). Reaction free points accept and cancel their classes. **Backstep**: a sheet move with
   `still: true` (`Entry::still`) starts only with the stick in the deadzone, ranked above the roll: the sword's
-  `backstep` (`pose:backstep`) on a neutral Shift tap.
+  `backstep` (`pose:backstep`) on a neutral Shift tap. **NPC fighters** (C17a, `mw_player_bevy/src/npc_fighters.rs`): a
+  world `NPC_` walker within `mw.combat.npc.promote_radius_m` of a drawn weapon becomes an action character on its own
+  entity (`Mover` -> `ActionBody` + `walkers::ActionDriven`, its sheet's health, not hostile); its death sends
+  `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll); left alone `demote_s` it sheds the action components and
+  the walkers rebuild it.
 
 - **The approach before a sit** (IN2c4): an offered seat whose enter warp would refuse (correction over half the
   clip's travel) starts `interact.sit.approach` (`sf_action/src/approach.rs`, `Owner::Approach`): the action layer

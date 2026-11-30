@@ -58,7 +58,7 @@ pub(crate) fn feed(
     physics: Option<Res<Physics>>,
     players: Query<
         (Entity, &ActionBody, &ActionCharacter, &Transform, &PlayerFeed, Option<&Stance>),
-        Or<(With<PlayerBody>, With<TrainingDummy>)>,
+        Or<(With<PlayerBody>, With<TrainingDummy>, With<crate::npc_fighters::NpcFighter>)>,
     >,
     mut animators: Query<(&mut Animator, Option<&Transform>)>,
     mut logged: Local<HashMap<Entity, Tick>>,

@@ -33,6 +33,7 @@ use sf_stats_bevy::sf_stats::{StatIdx, StatTable};
 use sf_stats_bevy::{StatIndex, StatTableRes, Stats};
 use tes3::esp::{Weapon, WeaponFlags, WeaponType};
 
+use crate::npc_fighters::Dressed;
 use crate::vitals::CombatSheet;
 
 /// A worn armour piece: its part, record rating and weight class (`None`: weight 0, the rating as is).
@@ -140,14 +141,11 @@ pub(crate) fn systems(app: &mut App, records: DefenseRecords) {
 fn dress_armour(
     mut commands: Commands,
     records: Res<DefenseRecords>,
-    avatars: Query<(&ChildOf, &Character)>,
-    bodies: Query<(), (With<Combatant>, Without<WornArmour>)>,
+    dressed: Dressed,
+    bodies: Query<Entity, (With<Combatant>, Without<WornArmour>)>,
 ) {
-    for (child_of, character) in &avatars {
-        let body = child_of.parent();
-        if bodies.get(body).is_err() {
-            continue;
-        }
+    for body in &bodies {
+        let Some((_, character)) = dressed.of(body) else { continue };
         let pieces = match character {
             Character::Record { kind, id, .. } if &**kind == NPC_KIND => npc_armour(&records.db, &records.rules, id),
             _ => Vec::new(),

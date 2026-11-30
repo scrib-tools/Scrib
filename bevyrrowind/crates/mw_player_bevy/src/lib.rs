@@ -53,6 +53,7 @@ pub mod grip;
 pub mod hit_feel;
 pub mod hud;
 pub mod move_preview;
+pub mod npc_fighters;
 pub mod poise;
 pub mod swim_keys;
 pub mod takeover;
@@ -1108,6 +1109,8 @@ mod tests_avatar;
 mod tests_feel;
 #[cfg(test)]
 mod tests_combat;
+#[cfg(test)]
+mod tests_npc;
 #[cfg(test)]
 mod tests_sparring;
 #[cfg(test)]

@@ -400,6 +400,13 @@ plugin) is answered by the public system `kills` through `kill` (a dead or missi
 root with an `ActionBody` the `HitReact` kick only (strength capped at 1, no hook, no powered ragdoll). Tests:
 `physics_tests` `an_impact_on_an_action_root_never_knocks_it_down`, `a_kill_request_on_an_action_root_dies_limp`.
 
+*As built C17a2 (2026-12-01):* `mw_player_bevy::npc_fighters` (tunables `mw_combat::npc`, live through `CombatTuning::npc`):
+`promote` / `demote` before `ActionSystems::Command`; the death is marked (`Dying`, after `VitalsSystems::Deaths`) and
+buried the next tick after `takeover::take_over` (the `Kill` carries the death move's push, else none at the chest).
+A walker with no stat sheet or none at 0 health is never promoted. `npc_fighters::Dressed` is the one lookup (sheet
+link, armour, poise outfit, hit materials, `avatar::link`); promotion forces the body's animation tier to A0, demotion
+frees it. Tests: `tests_npc` (promoted, struck, reacts next tick, dies to a corpse; demoted after `demote_s`).
+
 ## Character shapes (Morrowind)
 
 Design 2026-11-05 (nothing built; framework spec `superfargoth/docs/specs/character-shapes.md`, slices S0-S7). Why

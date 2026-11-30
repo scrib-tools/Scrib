@@ -167,17 +167,16 @@ fn redress_on_override(mut commands: Commands, mut dummies: Query<(Entity, &mut 
 
 /// A combatant without an outfit takes its avatar's (module docs, "Outfit"), or the override's for a
 /// sparring dummy.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn dress_poise(
     mut commands: Commands,
     records: Option<Res<PoiseRecords>>,
     over: Res<PoiseOverride>,
-    avatars: Query<(&ChildOf, &Character)>,
-    bodies: Query<Has<crate::dummy::Sparring>, (With<Combatant>, Without<PoiseOutfit>)>,
+    dressed: crate::npc_fighters::Dressed,
+    bodies: Query<(Entity, Has<crate::dummy::Sparring>), (With<Combatant>, Without<PoiseOutfit>)>,
 ) {
-    for (child_of, character) in &avatars {
-        let body = child_of.parent();
-        let Ok(sparring) = bodies.get(body) else { continue };
+    for (body, sparring) in &bodies {
+        let Some((_, character)) = dressed.of(body) else { continue };
         let pieces = match (sparring.then(|| over.dummy.pieces()).flatten(), records.as_deref()) {
             (Some(pieces), _) => pieces,
             // Without records nobody is dressed but by the override.

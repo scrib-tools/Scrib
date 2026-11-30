@@ -11,6 +11,7 @@
 pub mod accent;
 pub mod feel;
 pub mod modern;
+pub mod npc;
 pub mod poise;
 pub mod react;
 pub mod windows;
