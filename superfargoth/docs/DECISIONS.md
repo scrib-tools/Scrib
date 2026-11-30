@@ -2158,3 +2158,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-30 (owner, BG-119): a placed light whose model has no attach node shines from the model's glowing
   geometry, not its root (the hook or ceiling mount, 0.7-2 m off for 13 of 138 Morrowind lamp models); differs
   from OpenMW/vanilla on purpose, since lamp shadows and light pools must start where the lamp visibly glows.
+- 2026-12-01 (loop-combat, C29-S): hit feel is one table keyed by (weapon weight class, tier, material); its hit-stop
+  length is gameplay (class from the rules' Outcome, never the defender's material) and the shake, 1P kick, sound, VFX
+  and rumble are presentation behind one switch that must leave the fight identical (`combat-hit-feel.md`).

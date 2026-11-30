@@ -124,6 +124,23 @@ refresh (equip, attribute change) for the rules wrapper. Keys `mw.combat.poise.*
   `launchProjectile` false, `applyOnStrikeEnchantment` `combat.cpp` 49-69). Elemental shields (`applyElementalShields`,
   `combat.cpp` 352) hit melee attackers the same way. Poisons later, on this path; `Outcome.buildup` stays empty.
 
+## Hit feel (C29)
+
+Framework: [combat-hit-feel.md](../../../superfargoth/docs/specs/combat-hit-feel.md) (table keyed by weight class, tier and
+material). Morrowind fills the two keys it owns, `mw.combat.feel.*`:
+
+- **Weight class** (`Outcome.feel`, from the attacker's equipped weapon record): `HandToHand` and creatures without a weapon
+  `unarmed`; else by record weight, `light` below `.light_max_wt`, `heavy` from `.heavy_min_wt`, `medium` between (weight
+  units, 0-100, Guess 10 / 25: daggers and short blades light, two-handers heavy; checked against the record table at build).
+- **Material** (`HitMaterial`, presentation): OpenMW's rule (`files/data-mw/scripts/omw/combat/local.lua` 20-47 @ `388d36c`):
+  one armour slot of the defender picked at random; a light, medium or heavy armour piece there gives `light_armor`,
+  `medium_armor`, `heavy_armor` (its armour skill), another armour item `armor`, an empty slot `flesh`. The pick hashes
+  (hit tick, attacker, defender, hit row), so peers agree. A blocked hit: the shield's armour class (`combat.cpp` blocker
+  sound, same commit). Creatures: `flesh` (blood types U).
+- **Sound** (adapter, `PlaySound` at the hit point): `light_armor` -> `Light Armor Hit`, `medium_armor` -> `Medium Armor
+  Hit`, `heavy_armor` -> `Heavy Armor Hit`, `armor` -> `Hand To Hand Hit`, `flesh` -> none; then `Health Damage` when the hit
+  took health (OpenMW `local.lua` 100-110). VFX tag `blood` when it took health (OpenMW spawns blood at the hit point).
+
 ## Ranged weapons (C8b data)
 
 - **Draw** (`MoveSpec.draw`, cooked by AN33 from the `shoot` keys, numbers from AN32): `min_s` = `shoot min attack` −

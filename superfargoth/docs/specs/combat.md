@@ -154,7 +154,8 @@ In `FixedUpdate`, `CombatSystems::Gate` runs before `ActionSystems::Step`; the o
    guard holds); `guard_break`: tier `Large` and `guard_break` (else the Large reaction). Otherwise poise picks the tier
    ("Poise"); no pool: `max(rules hint or row tier, defender.min_tier)`.
 8. **Apply**: the reaction becomes `ActionState::forced` for the next `Step`; hit-stop starts on both sides; presentation
-   messages (`HitLanded { point, kind, tier }`, `CameraShake`, sound tag).
+   messages (`HitLanded { point, kind, tier }`, `CameraShake`, sound tag); stop length and every cue come from the hit-feel table
+   ([combat-hit-feel.md](combat-hit-feel.md), C29).
 
 Hit-stop: `ActionClock::rate` follows the curve (0 for `hold`, then `1 - (1 - u)^2` over `ease`), so windows, root motion,
 slot progress and sweeps freeze together while input still latches. A new stop replaces a running one; Sim-owned
