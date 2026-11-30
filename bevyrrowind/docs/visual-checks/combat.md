@@ -11,13 +11,15 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
 
 
 
-### CB-1 re-check (CB-1r): sword attacks on Morrowind clips, both views, step-in (anim C4, combat C-G)
-- `owner_launch.sh scene level-arena` (synthetic greybox; F11 player, F to draw). Not built yet: launch only after anim C4 is committed.
-- Questions (yes/no): (1) Does each attack (light chain, heavy, running) play a Morrowind swing that fits it, and feel the same in
-  both views (live view key)? (Re-scoped 2026-11-30: no movement-key directions, roadmap decision 7; scene `level-sparring`, row C-G.) (2) Does the step-in close the gap to the
-  dummy without sliding feet or overshooting it? (3) Does the dummy react as the blade arrives (no early or late hit)? (4) Is LMB x3 still
-  a fluent chain on the Morrowind clips (no stall between swings)?
-- Proof log: `training dummy: hit N <tier> from the <side>` in last.log. Status: planned (after anim C4).
+### CB-1 re-check (CB-1r): the swing feel gate: Morrowind swings, step-in, hit feel, both views (anim C4, combat C4w, C29, C-G)
+- `owner_launch.sh scene level-sparring --sound` (10:00, clear; camera `behind`; F to draw). Keys on the one line: **Tab** view,
+  **K** clips (Morrowind retimed / raw), **N** hit feel on/off; LMB light x3, R heavy x2. Each key's result shows at the line's end.
+  Tunables `mw.combat.clips.*` (rates, cancels, step-in) live in the console `set` / dev panel. Ask every question in third, then first person.
+- (1) Does each swing (light chain, heavy) read as a real attack, and is the retimed set (K) better than raw? (2) Started a step too far,
+  does the swing step in and connect, never shoving through the dummy or sliding? (3) Does the dummy react as the blade arrives, and does a
+  hit feel like a hit (N off for contrast; the armour or flesh sound)? (4) Is LMB x3 a fluent chain with no stall between swings?
+- Reachable: `mw_exterior_bevy` `real_install_the_sparring_gate_is_reachable` (level, dummies, sword, hit sounds, the dummy's
+  armour materials) + `mw_bake` `the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys`. Status: awaiting owner (2026-12-01).
 
 ### CB-6: Spammable roll: press during a move rolls at once, mashing chains (roll-chain, 2026-11-25)
 - Bake first (`bevyrrowind bake`: roll rate changed). `cargo dev scene level-sparring` (cameras `behind`, `side`), F11, F to draw.

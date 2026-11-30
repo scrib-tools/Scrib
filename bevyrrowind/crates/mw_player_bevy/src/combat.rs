@@ -108,6 +108,138 @@ pub struct PlayerCombat {
     pub sheet: Option<CompiledSheet>,
 }
 
+/// Which timing the Morrowind swings play (the feel gate's clip-source key, combat.md row C-G): AN34's
+/// per-phase retime, or the clips at their own speed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClipSource {
+    /// AN34 phase rates (`mw.combat.clips.rate.*`).
+    #[default]
+    Retimed,
+    /// Every phase at rate 1: Morrowind's own timing.
+    Raw,
+}
+
+impl ClipSource {
+    /// The other source (the key cycles them; a key-pose source joins with AN37).
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Retimed => Self::Raw,
+            Self::Raw => Self::Retimed,
+        }
+    }
+
+    /// Its overlay name.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Retimed => "Morrowind retimed",
+            Self::Raw => "Morrowind raw",
+        }
+    }
+}
+
+/// The swing feel's live settings (combat.md row C-G): the clip source, the hit feel switch and the
+/// cook's tunables (`mw_combat::windows::TUNABLES`, `mw_combat::accent::TUNABLES`; [`live_tunables`]). A
+/// change re-cooks the sheet ([`retune_sheet`]) and copies the hit feel into `HitFeelSettings`; the
+/// accents read it each tick. Default: the declared defaults, retimed, hit feel as `HitFeelSettings`.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct CombatTuning {
+    pub source: ClipSource,
+    pub hit_feel: bool,
+    pub windows: mw_combat::windows::WindowParams,
+    pub accent: mw_combat::accent::AccentParams,
+}
+
+impl Default for CombatTuning {
+    fn default() -> Self {
+        Self {
+            source: ClipSource::default(),
+            hit_feel: sf_combat_bevy::HitFeelSettings::default().enabled,
+            windows: mw_combat::windows::WindowParams::default(),
+            accent: mw_combat::accent::AccentParams::default(),
+        }
+    }
+}
+
+impl CombatTuning {
+    /// The window params the cook uses: [`Self::windows`], every phase rate 1 for [`ClipSource::Raw`].
+    pub fn cook_params(&self) -> mw_combat::windows::WindowParams {
+        let mut p = self.windows;
+        if self.source == ClipSource::Raw {
+            p.rates = [1.0; 4];
+        }
+        p
+    }
+
+    /// [`Self::windows`] and [`Self::accent`] from `read` (the tunables store's live values).
+    pub fn read_tunables(&mut self, read: impl Fn(&mw_combat::sf_tunables::Def<f32>) -> f32) {
+        self.windows = mw_combat::windows::WindowParams::from_values(&read);
+        self.accent = mw_combat::accent::AccentParams::from_values(&read);
+    }
+}
+
+/// The tunables [`CombatTuning`] reads: the cook's windows, rates and step-in, then the accents.
+pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::Def<f32>> {
+    mw_combat::windows::TUNABLES.into_iter().chain(mw_combat::accent::TUNABLES)
+}
+
+/// Whether the player's camera is in first person (the feel gate's overlay; [`face_view`] keeps it).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayerView {
+    pub first_person: bool,
+}
+
+/// The baked clips the sheet was cooked from, kept to re-cook it ([`retune_sheet`]).
+#[derive(Resource, Clone, Default)]
+pub struct SheetClips(pub PlayerClips);
+
+/// Re-cooks the sheet when [`CombatTuning`]'s source or cook params change (not on its first frame: the
+/// startup sheet is the default cook): the new sheet replaces the player's rules (`ActionRules`, the
+/// dummies' too), its moveset in `CombatData` and [`PlayerCombat`]. A run without baked clips, or a cook
+/// that doesn't compile, keeps the sheet it has. ([`follow_tuning`] copies the rest.)
+#[allow(clippy::needless_pass_by_value)]
+pub fn retune_sheet(
+    tuning: Res<CombatTuning>,
+    clips: Res<SheetClips>,
+    mut cooked: Local<Option<(ClipSource, mw_combat::windows::WindowParams)>>,
+    mut rules: ResMut<sf_action_bevy::ActionRules>,
+    mut data: ResMut<CombatData>,
+    mut player: ResMut<PlayerCombat>,
+) {
+    let key = (tuning.source, tuning.windows);
+    let first = cooked.is_none();
+    if cooked.replace(key) == Some(key) || first || clips.0.slots.is_empty() {
+        return;
+    }
+    let Some(sheet) = load_sheet_with(&clips.0, &tuning.cook_params()) else {
+        warn!("combat: the re-cooked sheet doesn't compile; the sheet in play stays");
+        return;
+    };
+    info!("combat: sheet {} re-cooked ({})", sheet.id, tuning.source.label());
+    *rules = crate::rules(&clips.0.slots, Some(&sheet));
+    data.movesets.insert(sheet.clone());
+    player.sheet = Some(sheet);
+}
+
+/// Copies [`CombatTuning`]'s hit feel switch into `HitFeelSettings` and its accent params into the avatar
+/// slots (the accents read them each tick).
+#[allow(clippy::needless_pass_by_value)]
+pub fn follow_tuning(
+    tuning: Res<CombatTuning>,
+    mut feel: ResMut<sf_combat_bevy::HitFeelSettings>,
+    avatar_slots: Option<ResMut<crate::avatar::AvatarSlots>>,
+) {
+    if feel.enabled != tuning.hit_feel {
+        feel.enabled = tuning.hit_feel;
+        info!("combat: hit feel {}", if tuning.hit_feel { "on" } else { "off" });
+    }
+    if let Some(mut slots) = avatar_slots
+        && slots.accent_params != tuning.accent
+    {
+        slots.accent_params = tuning.accent;
+    }
+}
+
 /// Whether the weapon is drawn (the player body; module docs).
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub enum Stance {
@@ -205,6 +337,11 @@ pub fn strike_keys(clips: &PlayerClips, slot: &str) -> Option<mw_combat::windows
 /// Compiles the sword sheet against `clips`' lengths, its Morrowind swings cooked from their clips' keys
 /// ([`strike_keys`], `mw_combat::windows::cook_sheet`; warnings and errors logged).
 pub fn load_sheet(clips: &PlayerClips) -> Option<CompiledSheet> {
+    load_sheet_with(clips, &mw_combat::windows::WindowParams::default())
+}
+
+/// [`load_sheet`] with the cook's params `p` (the live tunables, [`CombatTuning::cook_params`]).
+pub fn load_sheet_with(clips: &PlayerClips, p: &mw_combat::windows::WindowParams) -> Option<CompiledSheet> {
     let len = |slot: &str| clips.slots.iter().find(|c| c.slot == slot).map(|c| c.clip.duration);
     let mut def = match mw_combat::parse_sheet(mw_combat::SWORD_1H) {
         Ok(def) => def,
@@ -213,7 +350,7 @@ pub fn load_sheet(clips: &PlayerClips) -> Option<CompiledSheet> {
             return None;
         }
     };
-    let cooked = mw_combat::windows::cook_sheet(&mut def, &|slot| strike_keys(clips, slot), &mw_combat::windows::WindowParams::default());
+    let cooked = mw_combat::windows::cook_sheet(&mut def, &|slot| strike_keys(clips, slot), p);
     info!("combat: sheet {} cooks {cooked:?} from the clips' text keys", def.id);
     match sf_combat::compile(&def, &len) {
         Ok(sheet) => {
@@ -265,6 +402,10 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
     crate::vitals::add(app);
     app.insert_resource(PlayerCombat { sheet })
         .insert_resource(StanceClips::from_clips(clips))
+        .insert_resource(SheetClips(clips.clone()))
+        .init_resource::<CombatTuning>()
+        .init_resource::<PlayerView>()
+        .add_systems(Update, (retune_sheet, follow_tuning).before(CharacterSystems))
         .add_systems(Update, ((arm, ready_weapon, show_stance).chain().after(crate::apply_mode).before(CharacterSystems), tag_crosshair))
         .add_systems(RunFixedMainLoop, face_view.in_set(sf_action_bevy::ActionSystems::Gather))
         .add_systems(FixedUpdate, advance_stance.before(CombatSystems::Gate))
@@ -277,10 +418,12 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
 /// is in first person (`Command::face_view`: attacks square up to the view and soft-aim around
 /// it, no hard lock-on; camera.md "First person"). The view choice reaches gameplay only as this
 /// input bit, as the look does through `Command::view`.
-fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut PlayerInput>) {
+fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut PlayerInput>, mut view: ResMut<PlayerView>) {
     for cam in &cameras {
         if let Ok(mut input) = players.get_mut(cam.follow) {
-            input.sampler.set_face_view(cam.view() == ViewChoice::FirstPerson);
+            let first_person = cam.view() == ViewChoice::FirstPerson;
+            input.sampler.set_face_view(first_person);
+            view.set_if_neq(PlayerView { first_person });
         }
     }
 }

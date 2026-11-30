@@ -671,34 +671,7 @@ fn attack_accents_come_from_a_morrowind_melee_section_clip_only() {
 /// a strike clip without keys (a library swing) keeps the authored windows; every attack still compiles.
 #[test]
 fn the_sheet_cooks_its_swings_from_the_clips_keys() {
-    use mw_anim::events::{ATTACK_CHARGE, ATTACK_HIT, ATTACK_MIN_HIT};
-    use sf_anim::{ClipRules, CookSettings, Event, cook_clip, fixtures};
-    use std::sync::Arc;
-    let skeleton = fixtures::biped();
-    let clip = |name: &str, len: f32, keys: Option<(f32, f32, f32, f32)>| {
-        let mut src = fixtures::gait(&skeleton, name, len, 0.0, 0.1, 0.6, &[("thigh_l", "foot_l", 0.0)]);
-        if let Some((min_attack, max_attack, min_hit, hit)) = keys {
-            let payload = name.split_once('@').map_or("", |(_, s)| s.split('.').next().unwrap_or(""));
-            let mut events = vec![Event::window(min_attack, max_attack, ATTACK_CHARGE), Event::point(min_hit, ATTACK_MIN_HIT), Event::point(hit, ATTACK_HIT)];
-            for e in &mut events {
-                e.payload = payload.into();
-            }
-            src.events = events;
-        }
-        Arc::new(cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).expect("cooks"))
-    };
-    let slot = |slot: &str, clip: Arc<Clip>| SlotClip { slot: slot.into(), clip };
-    let clips = PlayerClips {
-        slots: vec![
-            // Later than the male slash (0.333 / 0.467 / 0.600 / 0.800): Min Hit 0.7, Hit 1.0, follow 0.5.
-            slot("attack.sword_1h.slash", clip("WeaponOneHand@slash.strike", 1.0, Some((0.4, 0.6, 0.7, 1.0)))),
-            slot("attack.sword_1h.slash.small", clip("WeaponOneHand@slash.small", 0.5, None)),
-            // No keys: the authored chop stands.
-            slot("attack.sword_1h.chop", clip("Sword_Light_A", 0.8, None)),
-            slot("attack.sword_1h.chop.small", clip("WeaponOneHand@chop.small", 0.333, None)),
-        ],
-        skeleton: None,
-    };
+    let clips = keyed_clips();
     let keys = combat::strike_keys(&clips, "attack.sword_1h.slash").expect("keyed strike");
     assert_eq!((keys.min_attack, keys.max_attack, keys.min_hit, keys.hit), (0.4, 0.6, Some(0.7), 1.0));
     assert_eq!(keys.follow(mw_combat::windows::FollowSize::Small), (1.0, 1.5));
@@ -721,4 +694,93 @@ fn the_sheet_cooks_its_swings_from_the_clips_keys() {
     let loaded = combat::load_sheet(&clips).expect("loads");
     let light1 = &loaded.moves.moves[&loaded.rule_key("light1")];
     assert_eq!((light1.hits[0].start, light1.hits[0].end), (spec.hits[0].start, spec.hits[0].end));
+}
+
+/// C-G: the feel gate's live settings re-cook the sheet in play: the raw clip source plays light1 at the clips' own
+/// speed (1.5 s: strike 1.0 + follow 0.5) in the player's rules and `CombatData`, retimed brings AN34's length back; a
+/// cook tunable (the step-in max) reaches the sword's `Step` window; the hit feel switch and the accent params follow.
+#[test]
+fn the_combat_tuning_re_cooks_the_sheet_in_play() {
+    let clips = keyed_clips();
+    let sheet = combat::load_sheet(&clips).expect("loads");
+    let (mut app, _) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
+        combat::add(app, Some(sheet.clone()), &clips);
+        app.init_resource::<avatar::AvatarSlots>();
+    });
+    app.insert_resource(rules(&clips.slots, Some(&sheet)));
+    app.update();
+    let light1 = |app: &App| {
+        let data = app.world().resource::<sf_combat_bevy::CombatData>();
+        let sheet = app.world().resource::<combat::PlayerCombat>().sheet.clone().expect("a sheet");
+        let key = sheet.rule_key("light1");
+        let rules = &app.world().resource::<ActionRules>().rules;
+        let warp = match rules.get(key).expect("light1 is a player rule").rule.owner {
+            sf_action::Owner::Clip { warp, .. } => warp,
+            o => panic!("{o:?}"),
+        };
+        let live = data.movesets.spec(sheet.key, key).expect("the sheet's moveset").length;
+        (sheet.moves.moves[&key].length, live, (warp.move_at(1.5) - 1.5).abs() < 1e-5)
+    };
+    let retimed = light1(&app);
+    assert!(!retimed.2, "AN34 retimes light1 by phase");
+    assert_eq!(retimed.0, retimed.1);
+
+    app.world_mut().resource_mut::<combat::CombatTuning>().source = combat::ClipSource::Raw;
+    app.update();
+    let raw = light1(&app);
+    assert_eq!(raw.0, sf_action::ClockTime::from_secs(1.5), "the clips' own speed");
+    assert_eq!(raw.1, raw.0, "CombatData plays the re-cooked sheet");
+    assert!(raw.2, "clip time is move time");
+
+    app.world_mut().resource_mut::<combat::CombatTuning>().source = combat::ClipSource::Retimed;
+    app.update();
+    assert_eq!(light1(&app), retimed);
+
+    let mut tuning = *app.world().resource::<combat::CombatTuning>();
+    tuning.windows.step.0 = 0.5;
+    tuning.hit_feel = false;
+    tuning.accent.antic = 0.0;
+    *app.world_mut().resource_mut::<combat::CombatTuning>() = tuning;
+    app.update();
+    let sheet = app.world().resource::<combat::PlayerCombat>().sheet.clone().unwrap();
+    let step = sheet.slots.iter().find(|(s, _)| s == "attack.sword_1h.slash").unwrap().1.windows.iter().find_map(|w| match w.kind {
+        sf_action::WindowKind::Step { max_cm, .. } => Some(max_cm),
+        _ => None,
+    });
+    assert_eq!(step, Some(50), "the step-in max, cm");
+    assert!(!app.world().resource::<sf_combat_bevy::HitFeelSettings>().enabled);
+    assert!(app.world().resource::<avatar::AvatarSlots>().accent_params.antic.abs() < 1e-6);
+}
+
+/// The swings' keyed clips: light1's slash keyed later than the male set (Min Attack 0.4, Max Attack 0.6, Min Hit
+/// 0.7, Hit 1.0; small follow 0.5 s), a chop without keys (a library swing).
+fn keyed_clips() -> PlayerClips {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_HIT, ATTACK_MIN_HIT};
+    use sf_anim::{ClipRules, CookSettings, Event, cook_clip, fixtures};
+    use std::sync::Arc;
+    let skeleton = fixtures::biped();
+    let clip = |name: &str, len: f32, keys: Option<(f32, f32, f32, f32)>| {
+        let mut src = fixtures::gait(&skeleton, name, len, 0.0, 0.1, 0.6, &[("thigh_l", "foot_l", 0.0)]);
+        if let Some((min_attack, max_attack, min_hit, hit)) = keys {
+            let payload = name.split_once('@').map_or("", |(_, s)| s.split('.').next().unwrap_or(""));
+            let mut events = vec![Event::window(min_attack, max_attack, ATTACK_CHARGE), Event::point(min_hit, ATTACK_MIN_HIT), Event::point(hit, ATTACK_HIT)];
+            for e in &mut events {
+                e.payload = payload.into();
+            }
+            src.events = events;
+        }
+        Arc::new(cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).expect("cooks"))
+    };
+    let slot = |slot: &str, clip: Arc<Clip>| SlotClip { slot: slot.into(), clip };
+    PlayerClips {
+        slots: vec![
+            // Later than the male slash (0.333 / 0.467 / 0.600 / 0.800): Min Hit 0.7, Hit 1.0, follow 0.5.
+            slot("attack.sword_1h.slash", clip("WeaponOneHand@slash.strike", 1.0, Some((0.4, 0.6, 0.7, 1.0)))),
+            slot("attack.sword_1h.slash.small", clip("WeaponOneHand@slash.small", 0.5, None)),
+            // No keys: the authored chop stands.
+            slot("attack.sword_1h.chop", clip("Sword_Light_A", 0.8, None)),
+            slot("attack.sword_1h.chop.small", clip("WeaponOneHand@chop.small", 0.333, None)),
+        ],
+        skeleton: None,
+    }
 }

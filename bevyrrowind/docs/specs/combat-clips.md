@@ -137,6 +137,13 @@ chop → slash on `.medium`, hit `kind` = the swing, `root_scale` 0. Authored wi
 `authored_windows_are_the_male_keys_cook`); `mw_player_bevy::combat::load_sheet` re-cooks them from the baked clips' keys
 (`strike_keys`, `windows::cook_sheet`; test `the_sheet_cooks_its_swings_from_the_clips_keys`). Step-in: C4w. `ik.feet` (B5) absent.
 
+**Feel gate (C-G), as built 2026-12-01.** `mw_player_bevy::combat::CombatTuning` (clip source `Retimed` | `Raw` = every
+phase rate 1, hit feel switch, the cook's `windows` + `accent` params); `retune_sheet` re-cooks the sheet from the kept clips
+(`SheetClips`) when source or params change and swaps the player's `ActionRules`, `CombatData` moveset and `PlayerCombat`.
+`mw_exterior_bevy` `level/sparring_lab.rs` (level `sparring`): K / N / Tab, one line ending in the last key's result, and the
+`mw.combat.clips.*` + `.accent.*` tunables registered live. Tests: `the_combat_tuning_re_cooks_the_sheet_in_play`, the lab's
+key test and `real_install_the_sparring_gate_is_reachable`. Owner check CB-1r.
+
 ## Creature attack clips (AN32b; AN33 cooks, C6f uses)
 
 Input AN32b (ledger animation; `mw_bake/tests/it/attack_clips_survey.rs`, ignored test `creature_attack_clips`): 89 creature

@@ -39,6 +39,7 @@ pub mod nav;
 pub mod rock_lab;
 pub mod shadow_lab;
 pub mod texture_lab;
+pub mod sparring_lab;
 pub mod texture_stream_lab;
 pub mod water_lab;
 
@@ -206,6 +207,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     if let Some(content) = setup.rock_lab.clone() {
         rock_lab::add(app, content);
+    }
+    if setup.level.name == sparring_lab::LEVEL {
+        sparring_lab::add(app);
     }
     if setup.level.name == water_lab::LEVEL {
         water_lab::add(app);

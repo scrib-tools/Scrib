@@ -181,15 +181,22 @@ pub struct WindowParams {
 
 impl Default for WindowParams {
     fn default() -> Self {
+        Self::from_values(Def::default_value)
+    }
+}
+
+impl WindowParams {
+    /// The params with each of [`TUNABLES`] read by `read` (live values: the tunables store).
+    pub fn from_values(read: impl Fn(&Def<f32>) -> f32) -> Self {
         Self {
-            hit_tail_s: HIT_TAIL.default_value(),
-            hit_min_s: HIT_MIN.default_value(),
-            chain_s: CANCEL_CHAIN.default_value(),
-            dodge_s: CANCEL_DODGE.default_value(),
-            move_s: CANCEL_MOVE.default_value(),
-            creature_hit_frac: CREATURE_HIT_FRAC.default_value(),
-            rates: [RATE_ANTIC.default_value(), RATE_CHARGE.default_value(), RATE_STRIKE.default_value(), RATE_RECOVER.default_value()],
-            step: (STEP_MAX.default_value(), STEP_STOP.default_value(), STEP_CONE.default_value()),
+            hit_tail_s: read(&HIT_TAIL),
+            hit_min_s: read(&HIT_MIN),
+            chain_s: read(&CANCEL_CHAIN),
+            dodge_s: read(&CANCEL_DODGE),
+            move_s: read(&CANCEL_MOVE),
+            creature_hit_frac: read(&CREATURE_HIT_FRAC),
+            rates: [read(&RATE_ANTIC), read(&RATE_CHARGE), read(&RATE_STRIKE), read(&RATE_RECOVER)],
+            step: (read(&STEP_MAX), read(&STEP_STOP), read(&STEP_CONE)),
         }
     }
 }

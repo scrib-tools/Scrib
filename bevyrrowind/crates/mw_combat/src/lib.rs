@@ -12,6 +12,9 @@ pub mod accent;
 pub mod feel;
 pub mod windows;
 
+/// The tunables crate, for readers of [`windows::TUNABLES`] and [`accent::TUNABLES`] (their `Def` type).
+pub use sf_tunables;
+
 use sf_action::CharacterId;
 use sf_combat::{CompiledSheet, Defense, Fighter, HurtShape, Offense, Pool, SheetDef, SheetError, SparSchedule, Tier, Vitals};
 

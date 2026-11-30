@@ -52,7 +52,14 @@ pub struct AccentParams {
 
 impl Default for AccentParams {
     fn default() -> Self {
-        Self { antic: ACCENT_ANTIC.default_value(), over: ACCENT_OVER.default_value(), over_s: ACCENT_OVER_S.default_value() }
+        Self::from_values(Def::default_value)
+    }
+}
+
+impl AccentParams {
+    /// The params with each of [`TUNABLES`] read by `read` (live values: the tunables store).
+    pub fn from_values(read: impl Fn(&Def<f32>) -> f32) -> Self {
+        Self { antic: read(&ACCENT_ANTIC), over: read(&ACCENT_OVER), over_s: read(&ACCENT_OVER_S) }
     }
 }
 

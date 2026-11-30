@@ -190,6 +190,8 @@ pub struct AvatarSlots {
     durations: HashMap<SlotKey, f32>,
     /// The slot clips with attack accents ([`accent_of`]).
     accents: HashMap<SlotKey, ([String; 2], AccentKeys)>,
+    /// The accent weights' live params (`CombatTuning::accent`, copied by `combat::retune_sheet`).
+    pub accent_params: AccentParams,
 }
 
 impl Default for AvatarSlots {
@@ -204,6 +206,7 @@ impl AvatarSlots {
             names: names.into_iter().map(|n| (SlotKey::of(&n), n)).collect(),
             durations: durations.into_iter().map(|(n, d)| (SlotKey::of(&n), d)).collect(),
             accents: HashMap::new(),
+            accent_params: AccentParams::default(),
         }
     }
 
@@ -464,7 +467,7 @@ fn accents(feed: &mut PlayerFeed, a: &mut Animator, slots: &AvatarSlots, chain_s
         feed.accent = slots.accents.get(&t.clip).map(|(params, keys)| AccentRun { rule: t.rule, since: t.since, params: params.clone(), keys: *keys });
     }
     if let Some(r) = &feed.accent {
-        let (antic, over) = accent_weights(r.keys, secs, AccentParams::default());
+        let (antic, over) = accent_weights(r.keys, secs, slots.accent_params);
         a.set_float(&r.params[0], antic);
         a.set_float(&r.params[1], over);
     }

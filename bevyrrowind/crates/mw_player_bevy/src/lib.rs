@@ -166,6 +166,7 @@ pub fn is_seat_clip(name: &str) -> bool {
 /// A baked slot clip: its length and root track (action.md B2a; a cooked clip is a `RootPath`).
 /// A traversal slot without one refuses its move (`Refused::NoRootPath`: the mantle falls back to
 /// a plain jump); a combat slot without one is dropped by the sheet.
+#[derive(Clone)]
 pub struct SlotClip {
     pub slot: String,
     pub clip: Arc<Clip>,
@@ -173,7 +174,7 @@ pub struct SlotClip {
 
 /// The clips of [`player_slots`] and the seat clips ([`is_seat_clip`]) the host could load, and
 /// the skeleton they were cooked for (the weapon socket tracks are sampled on it).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct PlayerClips {
     pub slots: Vec<SlotClip>,
     pub skeleton: Option<Arc<Skeleton>>,
