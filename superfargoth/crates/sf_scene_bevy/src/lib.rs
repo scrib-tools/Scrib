@@ -36,6 +36,7 @@ pub mod residency;
 pub mod shadows;
 pub mod shift;
 pub mod slabs;
+pub mod texture_demand;
 pub mod upload;
 #[cfg(test)]
 mod tests;
@@ -69,7 +70,9 @@ use bevy_render::batching::gpu_preprocessing::GpuPreprocessingSupport;
 use bevy_render::renderer::RenderGraph;
 use bevy_render::{ExtractSchedule, MainWorld, RenderApp};
 use sf_diag_bevy::DiagCounters;
+use sf_scene::demand::{DEMAND_EXT, DEMAND_STEP};
 use sf_scene::{CELLS_EXT, CELLS_STEP, CHAINS_EXT, CHAINS_STEP, SpaceConfig};
+use sf_texture_bevy::{TextureStreamSystems, TextureStreamer};
 use sf_world::WorldspaceId;
 use sf_world_bevy::{SceneCells, StreamingSystems, WorldOriginSystems, WorldspaceRegistry};
 
@@ -195,7 +198,25 @@ impl Plugin for ScenePlugin {
             // Fix 5: the cached lamp shadows recapture where batch slots changed (`shadows`).
             .init_resource::<ReportedCells>()
             .add_systems(PostUpdate, report_shadow_casters.after(WorldOriginSystems).in_set(sf_world_bevy::StaticCastersReport))
-            .add_systems(Last, publish_scene_gauges.run_if(resource_exists::<DiagCounters>));
+            .add_systems(Last, publish_scene_gauges.run_if(resource_exists::<DiagCounters>))
+            // Texture streaming (S4c): the resident cells' `texture.demand` feeds the streamer
+            // (`texture_demand`); idle unless `sf_texture_bevy::TextureStreamPlugin` runs.
+            .init_asset::<texture_demand::DemandAsset>()
+            .register_asset_loader(texture_demand::DemandLoader)
+            .init_resource::<texture_demand::SceneDemand>()
+            .add_systems(
+                PostUpdate,
+                (texture_demand::track_scene_demand, texture_demand::want_scene_demand)
+                    .chain()
+                    .in_set(TextureStreamSystems::Wanted)
+                    .run_if(resource_exists::<TextureStreamer>),
+            )
+            .add_systems(
+                PostUpdate,
+                texture_demand::hold_reveal_for_promotions
+                    .after(TextureStreamSystems::Apply)
+                    .run_if(resource_exists::<TextureStreamer>),
+            );
         if self.config.enabled {
             app.insert_resource(SceneCells(Some(Arc::new(SceneHook))));
         }
@@ -229,14 +250,15 @@ impl Plugin for ScenePlugin {
 
 /// File extensions of static-scene products for `sf_model_bevy::baked_source`.
 ///
-/// Both steps are here, including `scene.chains` — whose extension is the
+/// Every step is here, including `scene.chains` — whose extension is the
 /// `sf_model` one, read by the existing `.sfmesh` loader: `BakedReader` strips
 /// the extension through this map before the manifest lookup, so without the
 /// entry a chain's subject would keep its `.sfmesh` suffix and the lookup would
 /// miss. Two steps mapping to one extension is fine (the map is keyed by step).
 ///
 /// (`sf_lod_bevy::baked_extensions` iterates an `EXTENSIONS` table; `sf_scene`
-/// has none, so the pairs are built from its four consts.)
+/// has none, so the pairs are built from its consts.) `texture.demand` is read by
+/// [`texture_demand::DemandLoader`].
 pub fn baked_extensions() -> impl Iterator<Item = (String, String)> {
-    [(CELLS_STEP, CELLS_EXT), (CHAINS_STEP, CHAINS_EXT)].into_iter().map(|(s, e)| (s.to_owned(), e.to_owned()))
+    [(CELLS_STEP, CELLS_EXT), (CHAINS_STEP, CHAINS_EXT), (DEMAND_STEP, DEMAND_EXT)].into_iter().map(|(s, e)| (s.to_owned(), e.to_owned()))
 }

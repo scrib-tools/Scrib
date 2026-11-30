@@ -155,6 +155,10 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 - BG-51 | open | Third-person listener sits in the character's head, not the camera (2026-10-30). | visual-checks/audio.md AU-6 | AU-6
 
+## Textures (cook, residency, normal maps)
+
+- BG-117 | diagnosed | Streamed textures read whole files through the VFS: `VfsAssetReader` (`sf_vfs/src/bevy.rs:47`) and `VfsSource::read` return the whole file, so the loader's floor load and every promotion read (prefix reads, textures.md S4b) read all of it (texture-stream lab: 32 x 10.7 MB at load). Fix: ranged reads in `VfsSource` (loose file seek, archive slice). | ledger/textures.md 2026-11-30 S4d | ROADMAP 1.20
+
 ## Coordinates, streaming, world
 
 - BG-52 | open | Door travel held 10 s at black: the reveal gate waits on pending pipelines (455 into Karlirah's house, 12 into Arrille's, 17 Census office) (owner 2026-11-26). Fix belongs to 1.5b W4b3/W5/W6 + a startup shader compile step and an on-disk pipeline cache. | `%TEMP%/bw-owner-2026-11-26-2011`, `-2003` | ROADMAP 1.30

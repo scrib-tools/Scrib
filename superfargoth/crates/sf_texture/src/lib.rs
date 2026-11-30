@@ -12,8 +12,8 @@
 //!   run on the blocks of a rewrap (textures.md §7, slice T2b).
 //! - [`level_cap`]: the load-time level-0 size cap on a KTX2 file (top levels dropped, the rest
 //!   byte-identical; textures.md §6, slice S1).
-//! - [`residency`]: the mip residency planner: wanted level per texture from its demands, pool
-//!   budget and hysteresis, as a request list for the streamer (textures.md §6, slice S3a).
+//! - [`stream`]: mip streaming, ported from `ByroRedux`: floor-first residency, wanted mip per draw,
+//!   promotion queue, budget and eviction order, hysteresis, telemetry (textures.md §6, slice S4).
 //! - [`profile`]: a texture pack's conventions as data, converted to the canonical layout
 //!   at bake (textures.md §7).
 //!
@@ -26,8 +26,8 @@ pub mod ktx2_out;
 pub mod level_cap;
 pub mod profile;
 pub mod remap;
-pub mod residency;
 pub mod rewrap;
+pub mod stream;
 
 pub use cook::{
     AlphaUse, Channel, PlaneLevel, Role, SourceY, blinn_phong_roughness, cook_levels, cook_rgba,

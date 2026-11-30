@@ -1,9 +1,9 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 3180,
-    "T": 1214,
-    "C": 1468,
+    "rows": 3185,
+    "T": 1211,
+    "C": 1476,
     "?": 498
   },
   "crates": {
@@ -1727,23 +1727,20 @@
       ]
     },
     "sf_texture": {
-      "T": 7,
-      "?": 5,
-      "C": 6,
+      "T": 4,
+      "?": 3,
+      "C": 9,
       "tunables": [
         "src/delight.rs DEFAULT_STRENGTH",
         "src/delight.rs LUMINANCE_WEIGHTS",
         "src/ktx2_out.rs CLEAR_WEIGHT",
-        "src/ktx2_out.rs COVERAGE_STEPS",
-        "src/residency.rs DOWNGRADE_WAIT_S",
-        "src/residency.rs TAIL_SIZE",
-        "src/residency.rs UPGRADE_STABLE_S"
+        "src/ktx2_out.rs COVERAGE_STEPS"
       ]
     },
     "sf_texture_bevy": {
       "T": 1,
-      "?": 0,
-      "C": 0,
+      "?": 2,
+      "C": 5,
       "tunables": [
         "src/lib.rs SETTLE"
       ]

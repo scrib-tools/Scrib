@@ -1182,6 +1182,16 @@
             look_for: "relief on the swatches that moves with the lamp; N flips normal maps, M ORM maps (also console flip normalmaps / orm): the info panel says per swatch whether a normal / ORM map exists and is bound, its format and mips, and whether the mesh has tangents",
         ),
         (
+            name: "level-texture-stream-lab",
+            level: "texture-stream-lab",
+            camera: "start",
+            hour: 12.0,
+            description: "Texture streaming lab (textures.md S4d, ROADMAP 1.20): 16 upright 4 m panels at 3-200 m in a row, each a 4096² BC1 chart whose every mip level shows its number (tinted: red 0, orange 1, yellow 2, green 3, cyan 4 = the floor every texture keeps, blue 5, purple 6, magenta 7); streaming on; Up/Down fly along the row, B halves the budget, Shift+B automatic budget, N tinted/neutral (cameras start, mid, top)",
+            look_for: "near panels sharpen from a blurry cyan 4 to a crisp low digit (0-2) within a second or two, never black or missing; far panels show higher digits; flying with Up/Down, digits drop ahead of you and come back behind you, no flicker or garbage when a level lands; B: the sharpened panels fall back toward 4 (blurrier) but none goes black or vanishes; N swaps every panel at once",
+            flags: ["--weather", "clear", "--set", "texture.stream.enabled=true"],
+            checks: ["TX-3"],
+        ),
+        (
             name: "level-rock-lab",
             level: "rock-lab",
             hour: 9.0,

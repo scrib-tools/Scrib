@@ -122,3 +122,93 @@ the key); `mw_bake::cook::tangent_rule()` = lit material whose base texture has 
 (static, skinned, RT mesh). Streamed statics use `mw_assets::cooked::material_mapper`. Gaps: `sf_character`
 assembly (`AssembledMesh`) and `sf_scene`'s `scene.chains` concatenation drop tangents (actors keep
 `cooked_material`); morph targets carry no tangent deltas; no `--off normals` A/B (needs `main.rs`/`perf.rs`).
+
+## §6 residency design, S3 version (2026-11-11; superseded 2026-11-30 by the ByroRedux port, S4)
+
+**Units.** A *streamable* texture has level 0 over 512² (BC7 512² + chain = 341 KiB); smaller ones and every
+texture's levels at or below 128² (the *mip tail*) are always resident. Vanilla Morrowind is mostly 256²-512²,
+so vanilla runs with no streaming at all; residency engages for HD packs.
+
+**Wanted level** (UE's texel-per-pixel rule), per texture, each update:
+`px_per_m(d) = H_out / (2 · d · tan(fov_y / 2))`, `texels_per_m = ρ · W` (ρ = UV units per metre of the densest
+demand using it, W = level-0 width), `wanted = clamp(floor(log2(texels_per_m / px_per_m(d))) + bias_preset, 0,
+tail)`. `d` = distance from the camera to the demand's bounding sphere (0 inside), using the streaming scheduler's
+effective distance `min(dist(now), dist(now + v·t))` (streaming.md "Priority") so upgrades run ahead of travel.
+`H_out` is the output height (DLSS samples at output resolution with a negative view `MipBias`).
+
+**Demand.** A framework interface, fed by whoever draws:
+- *Static scene*: a baked `texture.demand` product per cell: clusters of ≤ 16 m radius, each `{ sphere, textures:
+  [(id, ρ)] }` (ρ from `mesh.uv_density`, per-material UV density read from `mesh.cook`, UE's "mesh UV density"). Resident cells contribute.
+- *Dynamic*: a `TextureDemand { textures, radius }` component on actors and items, set by their spawner.
+- *Fallback* (no data): ρ = 1 UV per metre, distance to the owning cell: conservative (Unity/UE fallback).
+
+**Planner** (`sf_texture::residency`, Bevy-free, deterministic, 4 Hz). Input: per texture (level bytes, wanted,
+resident, last-wanted time, in-reveal-radius flag) and the pool size. Output: a target level per texture and an
+ordered request list. Rules: target = wanted; while the sum exceeds the pool, raise by one level the texture with
+the largest `(target − wanted, then least recently wanted, then bytes)` that is not in the reveal radius; then
+textures in the radius, farthest first, logging `warn!` once per episode (the pool is too small for the preset).
+Downgrades free memory before upgrades spend it. Hysteresis: an upgrade needs `wanted` stable for 0.5 s; a
+downgrade waits 5 s (UE keeps unwanted mips cached while the pool allows).
+
+**Upload.** The plugin (`sf_texture_bevy`) reads the needed levels from the store on the IO pool (the level table
+gives offsets), builds a new `Image` (level-0 size = first resident level, `mip_level_count` = resident levels,
+block-aligned start levels only) and **replaces the asset under its existing handle** (`Assets<Image>::insert`):
+Bevy re-prepares a new `GpuImage` (`create_texture_with_data`). The old texture drops when no bind group holds it.
+Then every material using that image is touched (S2 reverse index) so its bind group picks up the new view. Budget:
+a class below cell loads inside streaming's GPU upload budget (8 MiB per frame, streaming.md "Budgets"), ×20 in
+burst mode behind fades. Bevy's `RenderAssetBytesPerFrame` stays off.
+
+**Reveal gate.** `RevealGate` (pipeline-warmup.md §5.4) gains one input: textures with a demand inside the reveal
+radius whose resident level is coarser than wanted (counted, not drawn late). Doors and loads hold the fade until
+it is 0 or the cap fires (`warn!` with the texture ids). During play, upgrades happen at distances where one level
+is below a pixel's difference by construction; the `mip_deficit_visible` counter (§8) proves it stays at 0 while
+walking and running.
+
+**Pool per preset** (proposal, owner question 3): Low 1 GiB, Medium 1.5 GiB, High 2.5 GiB, Ultra 4 GiB, and a
+load-time size cap (S1) Low 512², Medium 1024², High 2048², Ultra none. A preset change re-plans; with S2 built
+the change applies live, before it on the next load. **Size cap decided (S1, 2026-11-13, industry standard)**: an
+absolute cap on level 0's larger side, like UE's texture-group `MaxLODSize` per device profile (Unity's relative
+`globalTextureMipmapLimit` / "Max Level Reduction" would halve vanilla 256² on Low too); values as proposed: High keeps 2K
+packs whole (the content's authored size), Medium = one level off 2K (UE scalability `TextureQuality` 1, `MipBias` 1), Low
+512² = the vanilla size. Ultra uncapped (4K packs). The pool sizes stay a proposal until S3/S4.
+
+**Not in v1**: GPU-side copy of resident levels (we re-upload the lower levels: +1/3 of the top level's bytes,
+no render-world code), terrain layer arrays (fixed size per preset, terrain.md), far-field atlases (fixed).
+
+## S3a as built (2026-11-13; planner deleted at S4a 2026-11-30)
+
+**S3a as built** (2026-11-13). `sf_texture::residency` (Bevy-free): `TextureLevels` (`new(w, h, block, level bytes,
+cap first level)` or `from_layout(&Layout, cap)` from S1's header + level index; start levels = cap's first level to the
+mip tail, block-aligned only; capped level 0 ≤ 512²: one start, not streamed), `Demand { distance, rho: Option, in_reveal_radius }`
+(`effective_distance` = nearer of now and `now + v·t`), `View { h_out, fov_y, bias, fallback_rho }`, `Settings { pool_bytes,
+upgrade_stable_s 0.5, downgrade_wait_s 5 }`, `Residency::plan(view, settings, inputs, now) -> Plan { targets, requests,
+counters, pool_warning }`. Levels are the file's (0 = uncapped full size). Choices: `floor(log2)` read from the f64 exponent
+(exact at powers of two); a texture wants its finest demand; no demand = its tail. Hysteresis state is the `Residency`
+value the caller owns (one per view): an upgrade goes to the coarsest level wanted over the last 0.5 s of finer wants, a
+downgrade to the finest over 5 s of coarser ones; first sight takes the wanted level at once (loads behind fades don't
+wait); textures absent from an input lose their state. Pool order, the §6 rule with "target − wanted" read in resolution:
+most levels finer than currently wanted first (levels kept by the 5 s hysteresis go before any wanted level, UE's
+cached-unwanted-mips-first), so the loss then spreads one level at a time; then least recently wanted (last time a demand
+wanted finer than the tail), then most bytes freed (UE drops the largest first); in the reveal radius only after, farthest
+first, `pool_warning` (ids) on the first plan of an episode. Requests: downgrades by bytes freed, then upgrades (reveal
+radius, largest visible deficit, nearest); every tie ends on the id (packed `u128` keys), so the output is independent of
+input and map order. Counters: textures, streamable, bytes resident / wanted / target, `over_budget`, `limited_by_pool`,
+`limited_in_radius`, `mip_deficit_visible` (in-radius demands whose texture is resident coarser than they want), up /
+downgrades. Tests exact (`residency/tests.rs`, 12); `#[ignore = "measurement: ..."]` 10k textures × 4 demands, release,
+owner laptop (noisy clocks): median 0.7-1.4 ms with the pool fitting, 1.5-1.7 ms with the pool at half the wanted bytes
+and 41 % of textures in the reveal radius (stress); at 4 Hz that is ≤ 0.7 % of a core, on S4's worker, not the frame.
+For S3b/S4: S3b supplies ρ per (cluster, texture) and the clusters; S4 builds `TextureLevels` once per texture
+(`from_layout`), computes `Demand.distance` with `effective_distance` per cluster, runs `plan` at 4 Hz off the main
+thread, executes `requests` in order under the upload budget (downgrades free memory first), logs `pool_warning` once as
+`warn!`, feeds `mip_deficit_visible` to `RevealGate`, and maps file levels to the loaded image (level-0 = first resident
+level). Pool sizes per preset stay the §6 proposal until S4 measures.
+
+## Lines replaced at S4 (2026-11-30)
+
+| Streaming / residency | none (whole-image upload; `RenderAssetBytesPerFrame` is whole-asset and kept off) | none on crates.io for Bevy | **ours**: Bevy-free planner + thin plugin on public APIs (`Assets<Image>` replace, material touch) |
+| S3a | `sf_texture::residency` planner (Bevy-free, deterministic) | exact: wanted levels for fixed inputs, tail/cap clamps, over-budget order, reveal radius last + one warn, hysteresis, determinism; measurement: time for 10k textures |
+| S4 | `sf_texture_bevy` streamer: demand → plan → IO → image replace under the upload budget; reveal-gate input | exact: plan executes within byte budget per frame in a headless app; **visual check TX-3**; perf entry |
+
+- A pool too small for the preset starves textures in view: logged, never silent; the planner falls back to the
+  global size cap.
+3. Texture pool and size cap per preset (§6 proposal)?

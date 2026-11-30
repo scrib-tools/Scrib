@@ -6,7 +6,24 @@ At bake time every texture a referenced model uses becomes block-compressed KTX2
 BC4 masks), albedo painted with baked-in light is de-lit, and normal-map companions from texture packs are converted to
 the canonical layout. At runtime a VFS layer serves the KTX2 files above every mod while they are still the winners.
 At load, `.ktx2` files start at the first mip level within the quality preset's size cap (S1); an image replaced under its handle re-binds the materials using it (S2,
-`sf_texture_bevy/src/rebind.rs`, line `texture.rebind:`; detail in the spec §9); no residency streamer yet: the planner is `sf_texture/src/residency.rs` (S3a), demand data is baked per cell (`texture.demand`, UV density `mesh.uv_density`; S3b, `superfargoth/crates/sf_scene/src/demand.rs`), the streamer is S4.
+`sf_texture_bevy/src/rebind.rs`, line `texture.rebind:`; detail in the spec §9). **Mip streaming (S4, ByroRedux port; off
+by default until the lab check, `texture.stream.enabled`)**: textures over 256 px load only down to their floor and finer
+levels stream in by distance from what is drawn, under a device-derived budget; see "Streaming" below.
+
+## Streaming (S4, 2026-11-30)
+
+Rules in `superfargoth/crates/sf_texture/src/stream.rs` (file map; ByroRedux MIT `f7da2b3d`), Bevy side in
+`sf_texture_bevy/src/stream.rs` + `stream_gpu.rs`. Each frame in `PostUpdate` (`TextureStreamSystems`): `track_images`
+registers images the loader loaded at their floor (`StreamCatalog`), `want_mesh_draws::<StandardMaterial>` wants levels for
+visible `Mesh3d` draws, `sf_scene_bevy/src/texture_demand.rs` for the static scene's clusters (baked `texture.demand`,
+`.sftd` on `baked://`), then `stream_step` runs the registry's wanted pass (`apply_wanted`, 0.35 ms over 3 000 textures),
+starts IO reads (4 in flight), and lands changes as a data-less `Image` of the new level range under the same handle; the
+render world copies the shared levels from the old texture and writes the new ones (`stream_gpu.rs`), S2 re-binds. A
+demotion waits 120 frames. The budget is re-derived twice a second from `texture.stream.device_mib` (wgpu has no budget
+query). While promotions are pending, `RevealHolds` holds `texture.stream`. Game: `exterior.rs` adds the plugin when
+`texture.stream.enabled`; tunables in `quality_presets.rs` (`start_values`, `bind_live`). Line `texture.stream:` once each
+burst settles. Not yet run on a GPU: the lab `level-texture-stream-lab` (`mw_exterior_bevy/src/level/texture_stream_lab.rs`,
+charts as a loose VFS layer) is its first check, TX-3. Reads through the VFS are whole-file (BG-117).
 
 ## How it works
 

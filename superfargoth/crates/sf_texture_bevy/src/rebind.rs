@@ -85,6 +85,11 @@ impl<M: Asset> ImageUsers<M> {
 
     /// Indexed materials (those with at least one image).
     #[must_use]
+    /// The distinct images a material uses (empty when unknown): the streamer's draw walk.
+    pub fn images_of_material(&self, material: AssetId<M>) -> &[AssetId<Image>] {
+        self.by_material.get(&material).map_or(&[], Vec::as_slice)
+    }
+
     pub fn materials(&self) -> usize {
         self.by_material.len()
     }

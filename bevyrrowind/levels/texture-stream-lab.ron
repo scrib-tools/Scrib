@@ -1,0 +1,23 @@
+// Synthetic test level (docs/specs/test-levels.md, "Texture-stream lab"; textures.md S4d, visual check TX-3):
+// the texture-streaming lab. Flat ground under the sky; the game adds (mw_exterior_bevy
+// level/texture_stream_lab.rs) 16 upright 4 m panels facing the start camera, alternating 2.4 m left and right
+// of the row's axis (x = 0) at 3 to 200 m along -z (geometric steps), each with its own 4096² BC1 level chart
+// whose every mip level shows its level number (tinted: one colour per level; N: neutral). Up / Down fly the
+// camera along the row. Meters, y up, x east, z south; `at` = footprint center at the bottom.
+(
+    name: "texture-stream-lab",
+    description: "16 level-chart panels (4096² BC1, the level number on every mip) at 3-200 m in a row on flat ground (texture streaming lab)",
+    cameras: [
+        (name: "start", eye: (0.0, 2.0, 0.0), target: (0.0, 2.0, -60.0)),
+        (name: "mid", eye: (0.0, 2.0, -30.0), target: (0.0, 2.0, -90.0)),
+        (name: "top", eye: (0.0, 40.0, 20.0), target: (0.0, 0.0, -80.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 0.0)),
+    ],
+    objects: [
+        (name: "ground", shape: Ground(size: (60.0, 260.0)), at: (0.0, 0.0, -100.0)),
+    ],
+    hour: Some(12.0),
+    weather: Some("clear"),
+)

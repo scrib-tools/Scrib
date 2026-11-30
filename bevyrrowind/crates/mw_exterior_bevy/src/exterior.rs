@@ -392,10 +392,18 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     .add_plugins((MwAssetsPlugin { vfs: vfs.clone() }, FreeCameraPlugin))
     // `.ktx2` loads under the preset's texture size cap (textures.md S1); after DefaultPlugins so it
     // replaces Bevy's loader for that extension. Log line `texture.cap:`.
-    .add_plugins(sf_texture_bevy::TextureCapPlugin { cap: start_values.texture_cap })
+    // With `texture.stream.enabled` it loads streamable files down to the floor (textures.md S4).
+    .add_plugins(sf_texture_bevy::TextureCapPlugin { cap: start_values.texture_cap, stream_floor_px: start_values.texture_stream_floor })
     // A replaced image re-binds the materials using it (textures.md S2). Log line `texture.rebind:`.
     .add_plugins(sf_texture_bevy::ImageRebindPlugin::<StandardMaterial>::default())
     .add_plugins(WorldStreamingPlugin { config: streaming });
+    // Texture streaming (textures.md S4c): finer levels stream in by distance from what is drawn (entity
+    // meshes here, the static scene through its baked `texture.demand`, `sf_scene_bevy::texture_demand`).
+    // Live knobs `texture.stream.*` (`quality_presets::bind_live`). Log line `texture.stream:`.
+    if let Some(floor_px) = start_values.texture_stream_floor {
+        app.insert_resource(sf_texture_bevy::TextureStreamSettings { enabled: true, floor_px, ..default() })
+            .add_plugins(sf_texture_bevy::TextureStreamPlugin::<StandardMaterial>::default());
+    }
     // One mesh slab per vertex layout (ROADMAP 1.22 F4): 2 GiB slab cap; `--off meshslabs` keeps stock 512 MiB.
     // Log lines `mesh.slabs:` (census) in both.
     app.add_plugins(sf_world_bevy::mesh_slabs::MeshSlabsPlugin { raise_cap: !perf.off.has(Part::MeshSlabs) });

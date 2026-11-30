@@ -33,13 +33,16 @@ use bevy_log::{info, warn};
 use bevy_reflect::TypePath;
 use bevy_time::{Real, Time};
 use futures_lite::AsyncReadExt;
-use sf_texture::level_cap::{CapError, CapPlan, HEADER_LEN, Layout, level_index_len, trim};
+use sf_texture::level_cap::{CapError, CapPlan, HEADER_LEN, Layout, level_index_len, level_size, trim};
 
 /// Loads KTX2 levels from the cap down (see the crate docs). `cap`: largest side of level 0 in
 /// texels, `None` for the full chain.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TextureCapPlugin {
     pub cap: Option<u32>,
+    /// Streaming (S4): load streamable files only down to this floor edge and record them in the
+    /// app's [`StreamCatalog`]; `None`: no streaming, files load whole under the cap.
+    pub stream_floor_px: Option<u32>,
 }
 
 /// The counters of the capped loader, shared with it (read with [`CapCounters::snapshot`]).
@@ -103,11 +106,20 @@ pub struct CappedKtx2Loader {
     inner: ImageLoader,
     cap: Option<u32>,
     counters: Arc<CapCounters>,
+    /// Streaming: the floor edge and the catalog the streamer reads (S4).
+    stream: Option<(u32, StreamCatalog)>,
 }
 
 impl CappedKtx2Loader {
     pub fn new(formats: CompressedImageFormats, cap: Option<u32>, counters: Arc<CapCounters>) -> Self {
-        Self { inner: ImageLoader::new(formats), cap, counters }
+        Self { inner: ImageLoader::new(formats), cap, counters, stream: None }
+    }
+
+    /// The same loader loading streamable files at their floor (`floor_px`) into `catalog`.
+    #[must_use]
+    pub fn streaming(mut self, floor_px: u32, catalog: StreamCatalog) -> Self {
+        self.stream = Some((floor_px, catalog));
+        self
     }
 }
 
@@ -154,10 +166,17 @@ impl AssetLoader for CappedKtx2Loader {
         settings: &ImageLoaderSettings,
         load_context: &mut LoadContext<'_>,
     ) -> Result<Image, CappedKtx2Error> {
-        let (bytes, plan) = read_capped(reader, self.cap).await?;
+        let floor = self.stream.as_ref().map(|(floor, _)| *floor);
+        let (bytes, plan, streamable) = read_for_stream(reader, self.cap, floor).await?;
         self.counters.record(&plan);
         let mut trimmed = VecReader::new(bytes);
-        self.inner.load(&mut trimmed, settings, load_context).await.map_err(CappedKtx2Error::Image)
+        let mut image = self.inner.load(&mut trimmed, settings, load_context).await.map_err(CappedKtx2Error::Image)?;
+        if let (Some(file), Some((_, catalog))) = (streamable, &self.stream) {
+            // A later residency change copies the levels it keeps out of this texture.
+            image.texture_descriptor.usage |= bevy_render::render_resource::TextureUsages::COPY_SRC;
+            catalog.insert(load_context.path().clone(), file);
+        }
+        Ok(image)
     }
 
     fn extensions(&self) -> &[&str] {
@@ -171,6 +190,20 @@ impl AssetLoader for CappedKtx2Loader {
 /// # Errors
 /// IO errors and files the cap can't parse ([`CapError`]).
 pub async fn read_capped(reader: &mut dyn Reader, cap: Option<u32>) -> Result<(Vec<u8>, CapPlan), CappedKtx2Error> {
+    read_for_stream(reader, cap, None).await.map(|(bytes, plan, _)| (bytes, plan))
+}
+
+/// [`read_capped`], and with `floor_px` a streamable file (2D, one layer and face, no
+/// supercompression, whole blocks at every level from the cap to the floor, a floor coarser than
+/// the cap) is read only down to its floor and described for the streamer.
+///
+/// # Errors
+/// As [`read_capped`].
+pub async fn read_for_stream(
+    reader: &mut dyn Reader,
+    cap: Option<u32>,
+    floor_px: Option<u32>,
+) -> Result<(Vec<u8>, CapPlan, Option<stream::StreamableFile>), CappedKtx2Error> {
     let mut bytes = vec![0; HEADER_LEN];
     reader.read_exact(&mut bytes).await?;
     let head: &[u8; HEADER_LEN] = bytes[..].try_into().expect("HEADER_LEN bytes");
@@ -178,10 +211,14 @@ pub async fn read_capped(reader: &mut dyn Reader, cap: Option<u32>) -> Result<(V
     bytes.resize(HEADER_LEN + index_len, 0);
     reader.read_exact(&mut bytes[HEADER_LEN..]).await?;
     let layout = Layout::parse(&bytes)?;
-    let plan = layout.plan(cap);
+    let mut plan = layout.plan(cap);
+    let streamable = floor_px.and_then(|floor| streamable_file(&layout, plan.skip, floor));
+    if let Some(file) = &streamable {
+        plan = layout.plan(Some(level_size(file.width, file.floor_first).max(level_size(file.height, file.floor_first))));
+    }
     let Some(read_len) = plan.read_len else {
         Reader::read_to_end(reader, &mut bytes).await?;
-        return Ok((bytes, plan));
+        return Ok((bytes, plan, streamable));
     };
     let read_len = usize::try_from(read_len).map_err(|_| CapError::Truncated)?;
     let start = bytes.len();
@@ -190,7 +227,33 @@ pub async fn read_capped(reader: &mut dyn Reader, cap: Option<u32>) -> Result<(V
         reader.read_exact(&mut bytes[start..]).await?;
     }
     let trimmed = trim(&bytes, &layout, &plan)?;
-    Ok((trimmed, plan))
+    Ok((trimmed, plan, streamable))
+}
+
+/// The streamer's description of a file whose levels from `finest` (the cap's first level) can
+/// stream above a floor of `floor_px`, or `None` when it loads whole.
+pub fn streamable_file(layout: &Layout, finest: u32, floor_px: u32) -> Option<stream::StreamableFile> {
+    let h = &layout.header;
+    let (block, _) = layout.block.ok()?;
+    if h.supercompression_scheme.is_some() || h.face_count > 1 || h.layer_count > 1 || h.pixel_depth > 1 {
+        return None;
+    }
+    let levels = u32::try_from(layout.levels.len()).ok()?;
+    let floor_first = sf_texture::stream::floor_first_level(h.pixel_width, h.pixel_height.max(1), levels, floor_px)?;
+    let aligned = |l: u32| {
+        level_size(h.pixel_width, l).is_multiple_of(block.0) && level_size(h.pixel_height.max(1), l).is_multiple_of(block.1)
+    };
+    if floor_first <= finest || !(finest..=floor_first).all(aligned) {
+        return None;
+    }
+    Some(stream::StreamableFile {
+        width: h.pixel_width,
+        height: h.pixel_height.max(1),
+        mip_count: levels,
+        finest,
+        floor_first,
+        levels: layout.levels.iter().map(|l| (l.byte_offset, l.byte_length)).collect(),
+    })
 }
 
 impl Plugin for TextureCapPlugin {
@@ -210,7 +273,12 @@ impl Plugin for TextureCapPlugin {
             |support| support.0,
         );
         let counters = app.world().resource::<TextureCapStats>().counters.clone();
-        app.register_asset_loader(CappedKtx2Loader::new(formats, self.cap, counters));
+        let mut loader = CappedKtx2Loader::new(formats, self.cap, counters);
+        if let Some(floor) = self.stream_floor_px {
+            let catalog = app.world_mut().get_resource_or_init::<StreamCatalog>().clone();
+            loader = loader.streaming(floor, catalog);
+        }
+        app.register_asset_loader(loader);
     }
 }
 
@@ -258,3 +326,9 @@ pub use rebind::{ImageRebindPlugin, ImageRebindStats, ImageUsers};
 
 #[cfg(test)]
 mod rebind_tests;
+
+pub mod stream;
+pub mod stream_gpu;
+/// The Bevy-free core (its `stream` tunables and rules), for apps that bind them.
+pub use sf_texture;
+pub use stream::{StreamCatalog, TextureStreamPlugin, TextureStreamSettings, TextureStreamSystems, TextureStreamer};

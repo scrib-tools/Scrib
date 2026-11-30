@@ -22,6 +22,8 @@ bevy_camera.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 # IVec3 of the streaming seam.
 bevy_math = { workspace = true, features = ["std"] }
+# Image: the streamed images the texture demand wants (`texture_demand`).
+bevy_image.workspace = true
 # Mesh: a chain level's geometry.
 bevy_mesh.workspace = true
 # StandardMaterial: a chain's material.
@@ -30,6 +32,8 @@ bevy_pbr.workspace = true
 bevy_reflect = { workspace = true, features = ["std"] }
 # MainWorld, ExtractSchedule, MeshAllocator: the render-world slab feedback.
 bevy_render.workspace = true
+# GlobalTransform: a view's eye for the texture demand.
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 log.workspace = true
 # WorldPos: the render frame a batch slot is placed in (B4a).
 sf_coords.workspace = true
@@ -37,6 +41,9 @@ sf_diag_bevy.workspace = true
 # CookedModelAsset (a chain product is an `.sfmesh`), baked_path.
 sf_model_bevy.workspace = true
 sf_scene.workspace = true
+# The texture streamer the scene's demand feeds (`texture_demand`).
+sf_texture.workspace = true
+sf_texture_bevy.workspace = true
 # WorldspaceId, PlacementId.
 sf_world.workspace = true
 # The CellScene hook this crate implements.
