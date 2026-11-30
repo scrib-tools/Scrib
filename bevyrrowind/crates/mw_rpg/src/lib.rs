@@ -47,9 +47,9 @@ pub use equip::{MwEquipKind, MwEquipRules, MwSlot, SLOT_NAMES, clothing_value, r
 pub use filter::{ActorFacts, MwDialogueRules, MwView, rank_name};
 pub use levelled::{LevelledRoll, initial_items, levelled_item};
 pub use persuasion::{
-    AiNudge, PersuaderStats, PersuasionInput, PersuasionKind, PersuasionOutcome, PersuasionRatings, PersuasionSession,
-    persuader_stats, persuasion_ai_ops, persuasion_change, persuasion_input, persuasion_ratings, persuasion_roll,
-    session_perm_change, speechcraft_use,
+    AiNudge, MwPersuasionRules, PersuaderStats, PersuasionInput, PersuasionKind, PersuasionOutcome, PersuasionRatings,
+    PersuasionSession, persuader_stats, persuasion_ai_ops, persuasion_change, persuasion_input, persuasion_odds,
+    persuasion_ratings, persuasion_roll, session_perm_change, speechcraft_use,
 };
 pub use rule_dialogue::MwRuleDialogue;
 pub use rules::{

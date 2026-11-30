@@ -60,7 +60,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   (`MwSkillCheckRules`: 50 % at `dc`, `mw.check.percent_per_point`). `host_dialogue` routes `PickOption` to
   `Rpg::pick_option` and calls `Rpg::options_tick` each frame (passives of new lines, option rows from the shared
   `DialogueMemory`); answer and reply effects apply as result-script ops. Showcase: Arrille's greeting and "latest
-  rumors" (talk lab, check DJ-11).
+  rumors" (talk lab, check DJ-11). Persuasion (DQ-43a): the Persuasion submenu prefixes each attempt with its exact
+  odds, `[62%] Admire` (`mw_rpg::persuasion_odds`: the passing rolls of the same `persuasion_change` that resolves it,
+  via `MwPersuasionRules: CheckRules`); `Rpg::show_persuasion_odds` is the Classic switch (on until a rules preset).
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list, quick-reply panel (`ReplyPanel`:
   rows, bar, press = `ReplyCommand`, confirm/fade/close; DQ-39b); screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus); the reply panel (DQ-39d) is `sf_ui_screens::replies` under the HUD

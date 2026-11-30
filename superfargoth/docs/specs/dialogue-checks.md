@@ -321,6 +321,10 @@ data). The full list is in the DQ-40-REV commit message.
   `Rpg::pick_option` (pick, resolve, answer, report, effects as result ops via `effect_op`), `options_tick` per frame
   (passives of new lines, rows); DQ-39c reply effects moved onto `RuleDef.effects`. Showcase on Arrille; talk-lab keys
   `=`/`-` (`LabCommand`). Tests `mw_rpg` `tests_checks.rs` (4) + `checks_tests.rs` real install (DJ-11's proof).
+- **DQ-43a (2026-12-01):** `mw_rpg::MwPersuasionRules { input, gmst }` (margin = the roll's `temp_change`) and
+  `persuasion_odds(input, g)` (permille through `checks::odds`); host `Rpg::persuasion_odds` shares `attempt_input` with
+  `persuade`, `persuasion_action(player, speaker, sheets)` labels `[62%] Admire` while `Rpg::show_persuasion_odds` (on
+  until a rules preset; Classic off), `refresh_actions` takes the sheets. Tests: `tests_disposition.rs` sweep + host real install.
 
 ## Slices
 

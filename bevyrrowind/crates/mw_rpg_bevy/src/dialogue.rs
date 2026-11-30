@@ -279,6 +279,9 @@ pub struct Rpg {
     /// Global scripts' locals as dialogue results, the console and the globals' own tick read
     /// and write them (`scriptid.var`, DQ-4b2c), published by [`GlobalScripts`].
     script_locals: ScriptLocals,
+    /// The Persuasion submenu shows each attempt's exact odds (Modern, DQ-43a; Classic shows
+    /// none). On until a rules preset exists, as DQ-39c's quick replies.
+    pub show_persuasion_odds: bool,
 }
 
 impl Content {
@@ -604,6 +607,7 @@ impl Rpg {
             script_locals: ScriptLocals::default(),
             clock: None,
             clock_calendar: false,
+            show_persuasion_odds: true,
         })
     }
 
@@ -916,7 +920,7 @@ impl Rpg {
         }
         view.apply_events(&events);
         // The action buttons follow the state the step left (a bribe's gold, ...).
-        self.refresh_actions(talk, view);
+        self.refresh_actions(talk, view, sheets);
         let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
         let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
         view.refresh_from(&talk.session, &self.content.dialogue.db, &rules, &self.state.world.topics);

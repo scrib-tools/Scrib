@@ -20,11 +20,11 @@
 
 use bevy_log::prelude::*;
 use mw_rpg::{
-    MwSheets, PersuasionKind, PersuasionOutcome, Target, persuasion_ai_ops, persuasion_change, persuasion_input,
-    persuasion_roll, speechcraft_use,
+    MwSheets, PersuasionInput, PersuasionKind, PersuasionOutcome, Target, persuasion_ai_ops, persuasion_change,
+    persuasion_input, persuasion_odds, persuasion_roll, speechcraft_use,
 };
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::{ActorKey, Attrs, RpgCommand, SessionState};
+use sf_rpg::{ActorKey, Attrs, PlayerId, RpgCommand, SessionState};
 use sf_rpg_ui::{ActionId, ActionOption, DialogueAction, DialogueRequest, DialogueView};
 use sf_stats_bevy::StatCommand;
 use sf_stats_bevy::sf_stats::{CauseKind, StatOwner};
@@ -112,13 +112,8 @@ impl Rpg {
             return Err(PersuadeRefused::NotEnoughGold);
         }
         let record_base = actor.base_disposition;
-        let disposition = {
-            let cx = self.content.disposition_ctx(&self.state, sheets, ctx.player, speaker, actor);
-            self.content.disposition.disposition(&cx)
-        };
         let roll = persuasion_roll(speaker, ctx.player, tick, talk.persuasion.attempts);
-        let input =
-            persuasion_input(sheets, ctx.player, speaker, kind, disposition, roll).ok_or(PersuadeRefused::NoStats)?;
+        let input = self.attempt_input(ctx.player, speaker, kind, sheets, roll).ok_or(PersuadeRefused::NoStats)?;
         let outcome = persuasion_change(&input, &self.content.gmst);
 
         let base = record_base + self.state.npcs.modifier(speaker);
@@ -161,12 +156,40 @@ impl Rpg {
         Ok(persuaded)
     }
 
+    /// Every number of `player`'s `kind` attempt on `speaker` with `roll`: the speaker's derived
+    /// disposition now and both sheets. `None` unless `speaker` is a registered NPC with a sheet
+    /// and the stats table is there.
+    fn attempt_input(
+        &self,
+        player: PlayerId,
+        speaker: ActorKey,
+        kind: PersuasionKind,
+        sheets: &dyn MwSheets,
+        roll: u8,
+    ) -> Option<PersuasionInput> {
+        let actor = self.content.actors.get(&speaker).filter(|a| a.facts.npc)?;
+        let disposition = {
+            let cx = self.content.disposition_ctx(&self.state, sheets, player, speaker, actor);
+            self.content.disposition.disposition(&cx)
+        };
+        persuasion_input(sheets, player, speaker, kind, disposition, roll)
+    }
+
+    /// `player`'s odds of a `kind` attempt on `speaker` now, permille ([`persuasion_odds`]: the
+    /// same formula [`Rpg::persuade`] resolves, counted over every roll); `None` without stats.
+    pub fn persuasion_odds(&self, player: PlayerId, speaker: ActorKey, kind: PersuasionKind, sheets: &dyn MwSheets) -> Option<u32> {
+        let input = self.attempt_input(player, speaker, kind, sheets, 0)?;
+        Some(persuasion_odds(&input, &self.content.gmst))
+    }
+
     /// The Persuasion button with its six options; `None` unless `speaker` is a registered NPC
     /// (`DialogueWindow` adds `sPersuasion` for NPCs only). Labels from `sPersuasion`,
     /// `sAdmire`, `sIntimidate`, `sTaunt`, `sBribe 10 Gold`, ...; a bribe is disabled while the
-    /// player has less gold than it offers (`PersuasionDialog::onOpen`).
+    /// player has less gold than it offers (`PersuasionDialog::onOpen`). Modern
+    /// ([`Rpg::show_persuasion_odds`] on, DQ-43a) puts `player`'s exact odds before each label,
+    /// `[62%] Admire`, as the option rows tag a rolled check; none without stats.
     /// TODO(co-op): the gold is the host's (`RpgState::pc`), as in [`Rpg::persuade`].
-    pub fn persuasion_action(&self, speaker: ActorKey) -> Option<DialogueAction> {
+    pub fn persuasion_action(&self, player: PlayerId, speaker: ActorKey, sheets: &dyn MwSheets) -> Option<DialogueAction> {
         if !self.content.actors.get(&speaker).is_some_and(|a| a.facts.npc) {
             return None;
         }
@@ -176,7 +199,13 @@ impl Rpg {
             .iter()
             .map(|&(option, kind, gmst, vanilla)| {
                 let price = u64::try_from(kind.gold()).unwrap_or(u64::MAX);
-                ActionOption::new(option, gmst_text(db, gmst, vanilla)).enabled(gold >= price)
+                let label = gmst_text(db, gmst, vanilla);
+                let odds = self.show_persuasion_odds.then(|| self.persuasion_odds(player, speaker, kind, sheets)).flatten();
+                let label = match odds {
+                    Some(permille) => format!("[{}%] {label}", (permille + 5) / 10),
+                    None => label,
+                };
+                ActionOption::new(option, label).enabled(gold >= price)
             })
             .collect();
         let label = gmst_text(db, "sPersuasion", "Persuasion");
@@ -187,8 +216,9 @@ impl Rpg {
     /// one button per service offer, as `OpenMW`'s `updateTopicsPane` lists them
     /// ([`Rpg::service_actions`]). Called after every conversation step and every routed
     /// action, so a bribe's enabled state follows the player's gold.
-    pub fn refresh_actions(&self, talk: &Talk, view: &mut DialogueView) {
-        let mut actions: Vec<DialogueAction> = self.persuasion_action(talk.speaker).into_iter().collect();
+    pub fn refresh_actions(&self, talk: &Talk, view: &mut DialogueView, sheets: &dyn MwSheets) {
+        let player = talk.session.ctx().player;
+        let mut actions: Vec<DialogueAction> = self.persuasion_action(player, talk.speaker, sheets).into_iter().collect();
         actions.extend(self.service_actions(talk));
         view.set_actions(actions);
     }
@@ -222,7 +252,7 @@ impl Rpg {
             }
             None
         };
-        self.refresh_actions(talk, view);
+        self.refresh_actions(talk, view, sheets);
         result
     }
 
@@ -262,7 +292,6 @@ mod tests {
         derived_disposition_unclamped, disposition_input, session_perm_change,
     };
     use mw_stats::{MwGmst, MwTable};
-    use sf_rpg::PlayerId;
     use sf_stats_bevy::sf_stats::{Inputs, Sheet};
     use tes3::esp::Npc;
 
@@ -312,8 +341,8 @@ mod tests {
         let want = menu([false, false, false]);
         assert_eq!(view.actions(), std::slice::from_ref(&want));
         assert!(view.actions()[0].is_live());
-        assert_eq!(rpg.persuasion_action(FARGOTH), Some(want));
-        assert_eq!(rpg.persuasion_action(ActorKey(99)), None, "no menu for an unregistered speaker");
+        assert_eq!(rpg.persuasion_action(PlayerId::HOST, FARGOTH, &NoSheets), Some(want));
+        assert_eq!(rpg.persuasion_action(PlayerId::HOST, ActorKey(99), &NoSheets), None, "no menu for an unregistered speaker");
         let kinds: Vec<_> = PERSUASION_OPTIONS.iter().map(|&(key, ..)| persuasion_kind(&ActionId::new(key))).collect();
         assert_eq!(
             kinds,
@@ -334,13 +363,13 @@ mod tests {
     fn persuasion_bribes_follow_the_players_gold() {
         let (mut rpg, mut talk, mut view) = headless();
         rpg.state.pc.loadout.add(id(GOLD), 100, Attrs::new()).unwrap();
-        assert_eq!(rpg.persuasion_action(FARGOTH), Some(menu([true, true, false])), "100 gold pays 10 and 100");
+        assert_eq!(rpg.persuasion_action(PlayerId::HOST, FARGOTH, &NoSheets), Some(menu([true, true, false])), "100 gold pays 10 and 100");
         // The window's buttons are refreshed after an attempt (refused here: no stats).
         let r = rpg.route_action(&mut talk, &mut view, &ActionId::new(PERSUASION_ACTION), Some(&ActionId::new("admire")), &NoSheets, 0);
         assert_eq!(r, Some(Err(PersuadeRefused::NoStats)));
         assert_eq!(view.actions(), std::slice::from_ref(&menu([true, true, false])));
         rpg.state.pc.loadout.add(id(GOLD), 900, Attrs::new()).unwrap();
-        rpg.refresh_actions(&talk, &mut view);
+        rpg.refresh_actions(&talk, &mut view, &NoSheets);
         assert_eq!(view.actions(), std::slice::from_ref(&menu([true, true, true])), "1000 gold pays every bribe");
     }
 
@@ -424,11 +453,12 @@ mod tests {
         TestSheets { table: stats.table, player, npc }
     }
 
-    #[test]
-    fn persuasion_through_the_host_matches_the_formula() {
+    /// The real records, their sheets and GMSTs, and a host with Fargoth registered; `None`
+    /// (logged) when no Morrowind install is detected.
+    fn real_host() -> Option<(Arc<RecordDb>, TestSheets, MwGmst, Rpg)> {
         let Ok((install, _)) = MorrowindInstall::detect(None) else {
             eprintln!("no Morrowind install detected; skipping");
-            return;
+            return None;
         };
         let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
         let content = mw_records::load(&vfs, &install.game_files()).unwrap();
@@ -437,6 +467,49 @@ mod tests {
         let gmst = MwGmst::from_db(&db).0;
         let mut rpg = Rpg::new(db.clone()).unwrap();
         assert!(rpg.add_actor(FARGOTH, &id("fargoth"), "Seyda Neen"));
+        Some((db, sheets, gmst, rpg))
+    }
+
+    /// DQ-43a: the window's labels carry each attempt's odds, the count of rolls 0..=99
+    /// `persuasion_change` passes for Fargoth's input now, over a sweep of his disposition;
+    /// Classic shows the GMST labels alone.
+    #[test]
+    fn persuasion_menu_shows_the_odds_of_each_attempt() {
+        let Some((_db, sheets, gmst, mut rpg)) = real_host() else { return };
+        let (talk, mut view) = rpg.open(FARGOTH, &sheets).unwrap();
+        let ctx = talk.session.ctx().clone();
+        let record_base = rpg.content.actors[&FARGOTH].base_disposition;
+        let modifier = rpg.state.npcs.modifier(FARGOTH);
+        let labels = |view: &DialogueView| view.actions()[0].submenu.iter().map(|o| o.label.clone()).collect::<Vec<_>>();
+        let want = |rpg: &Rpg| {
+            let host = View { c: &rpg.content, s: &rpg.state, g: &rpg.script_locals, sheets: &sheets };
+            let disposition = MwView::disposition(&host, &ctx);
+            PERSUASION_OPTIONS
+                .iter()
+                .map(|&(_, kind, label, vanilla)| {
+                    let i = persuasion_input(&sheets, PlayerId::HOST, FARGOTH, kind, disposition, 0).unwrap();
+                    let passing = (0..=99u8).filter(|&roll| persuasion_change(&PersuasionInput { roll, ..i }, &gmst).success).count();
+                    format!("[{passing}%] {}", gmst_text(&rpg.content.records, label, vanilla))
+                })
+                .collect::<Vec<_>>()
+        };
+        eprintln!("persuasion labels: {:?}", labels(&view));
+        assert_eq!(labels(&view), want(&rpg));
+        for shift in [-40, -15, 20, 60] {
+            rpg.state.npcs.set(FARGOTH, record_base, record_base + modifier + shift);
+            rpg.refresh_actions(&talk, &mut view, &sheets);
+            assert_eq!(labels(&view), want(&rpg), "disposition shifted by {shift}");
+        }
+        // Classic: the GMST labels alone.
+        rpg.show_persuasion_odds = false;
+        rpg.refresh_actions(&talk, &mut view, &sheets);
+        let plain: Vec<_> = PERSUASION_OPTIONS.iter().map(|&(_, _, g, v)| gmst_text(&rpg.content.records, g, v)).collect();
+        assert_eq!(labels(&view), plain);
+    }
+
+    #[test]
+    fn persuasion_through_the_host_matches_the_formula() {
+        let Some((db, sheets, gmst, mut rpg)) = real_host() else { return };
         let input_at = |rpg: &Rpg, base: i32, modifier: i32| {
             let facts = &rpg.content.actors[&FARGOTH].facts;
             let extras = DispositionExtras { base, modifier, ..DispositionExtras::default() };
