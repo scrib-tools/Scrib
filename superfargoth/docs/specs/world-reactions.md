@@ -250,6 +250,9 @@ effects), `ResetRules` (class × place kind → ttl; classes include `burnt` and
 | AIM2 | Concern-check ms per tier (concerns × listeners) | AI21 | `#[ignore = "measurement: ..."]`, owner runs |
 | MWR1 | Adapter defaults: Morrowind `ConcernRules`/`SuspicionRules`/`ConsequenceRules`/`ResetRules`/`LootRules`, vandalism offence, Classic preset off | the above | exact table rows |
 
+*As built AI19a (2026-12-01):* the board core is `sf_ai::concern` (ai-as-built.md "AI19a"); room merges are per kind
+(`merge_by_room`, from the kind table), the culprit is the latest known one; the host board and its feed are AI19c.
+
 IN14, IN15 and LW10 need no AI and can follow IN1. The AI slices wait for 3.10 being wired into the game. Visual
 checks (owner): prefix `WR-` in `bevyrrowind/docs/visual-checks/interaction.md` (smash a crate in a shop, move a shop
 chair, sleep in an owned bed, leave a body, drop a weapon in town); agents build and hand the scene names over.

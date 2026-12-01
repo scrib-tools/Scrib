@@ -3,6 +3,15 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## AI19a: concern board core `sf_ai::concern` (2026-12-01)
+
+`ConcernBoard` per (worldspace, partition cell at `cell_shift` -1 = 128 m), `cap_per_cell` 16 (both Guess, bound in
+`sf_ai_bevy` with AI19c). `raise` merges same kind + same object, or same room for kinds the host marks
+`merge_by_room` (count, max severity, latest position, longer remaining ttl, latest known culprit); a full cell evicts
+its lowest severity (oldest, then lowest id) or refuses a weaker newcomer. `resolve`, `remove`, `expire`, `claim` /
+`release`, `near` (nearest first). Kinds are `ConcernKindId` (data). Choices where the spec was silent: the merge
+moves the concern (it may sit one over its new cell's cap until expiry); 3D cells. Tests `tests_concern.rs` (9).
+
 ## MA15b: damage as a stimulus, forced sight check (2026-12-01)
 
 `sf_ai_bevy::damage`: the host writes `AiDamaged { victim, by, at }`; `apply_damage` (set `AiPerceptionSystems::Damage`,

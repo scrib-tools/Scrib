@@ -57,6 +57,7 @@
 
 pub mod alloc;
 pub mod ambient;
+pub mod concern;
 pub mod directive;
 pub mod drive;
 pub mod exec;
@@ -82,6 +83,7 @@ pub use alloc::{
     decide_due, first_decide_after,
 };
 pub use ambient::{AmbientChange, AmbientConfig, AmbientInput, AmbientKeys, AmbientRules, NightEdges, NoAmbientRules};
+pub use concern::{Concern, ConcernBoard, ConcernConfig, ConcernId, ConcernIn, ConcernObject, RaiseOutcome};
 pub use free_time::{
     AmbientEnv, FreeTime, FreeTimeConfig, FreeTimePick, LampEnv, Shelter, ShelterEnv, ShelterKind, end_round, end_shelter,
     dawn_round_order, find_shelter, is_round, is_shelter, lamp_act, LampAct, leave_at, round_order,
@@ -103,7 +105,7 @@ pub use htn::{
     Decomposition, LoadError, LoadReport, Library, METHOD_KIND, MethodDef, NoPlan, Operators, Replan, Resume,
     SEARCH_DEPTH, SEARCH_TRIES, SubtaskDef, TASK_KIND, TaskDef, decompose, mtr_better, register_kinds, replan, resume,
 };
-pub use ids::{ConsiderationId, DirectiveId, DriveId, InputId, MethodId, NoiseKindId, OperatorId, StatId, TaskId};
+pub use ids::{ConsiderationId, DirectiveId, DriveId, InputId, MethodId, NoiseKindId, OperatorId, StatId, TaskId, ConcernKindId};
 pub use light::{
     LightConfig, LightSource, MAX_LIGHT_RAYS, Stance, VISIBILITY_MODIFIERS_CAPACITY, VisibilityFactors, is_dark,
     light_exposure, source_contribution,
@@ -159,6 +161,8 @@ mod tests;
 mod tests_alloc;
 #[cfg(test)]
 mod tests_ambient;
+#[cfg(test)]
+mod tests_concern;
 #[cfg(test)]
 mod tests_directive;
 #[cfg(test)]
