@@ -30,13 +30,15 @@
 //! [`Warning`], [`ArrestSession`] over [`ArrestOptionDef`] records settling into [`CrimeEffect`]s,
 //! [`Sentence`] with its [`JailClock`], and [`JailRules`] with [`StandardJail`].
 //!
-//! Report delivery and the host follow in later slices.
+//! `LW7` ships the `sf/crime` save shape ([`save`]): [`CrimeSave`] with [`PlayerLaw`] per player
+//! and the sparse [`ObjectLawSave`] overlay. The host is `sf_crime_bevy`.
 
 mod law;
 mod lock;
 mod offence;
 mod ownership;
 mod report;
+pub mod save;
 mod stealth;
 mod stolen;
 #[cfg(test)]
@@ -55,7 +57,7 @@ mod tests_stolen;
 pub use law::{
     ArrestIn, ArrestKind, ArrestOptionDef, ArrestRefusal, ArrestSession, CrimeEffect, JailClock, JailIn, JailRules,
     Jurisdiction, LadderStep, LawCtx, LawRules, LawStance, OfferedOption, Sentence, Settle, StandardJail, StandardLaw,
-    Warning, decay, ladder_stance,
+    DEFAULT_BOUNTY_STAT, DEFAULT_GUARD_CLASS, StandardLadder, Warning, decay, ladder_stance,
 };
 pub use lock::{
     ActorView, Attempt, AttemptKind, Chance, Gate, LockConfig, LockOutcome, LockRules, LockState, LockTier, ObjectLaw,
@@ -75,10 +77,11 @@ pub use ownership::{
     UseCtx, UseRules, UseVerdict,
 };
 pub use report::{
-    CancelCause, ClassicRecognition, HeatCause, HeatConfig, HeatRaise, Report, ReportChanged, ReportEvent, ReportId,
-    ReportPolicy, ReportState, StandardRecognition, StopBy, StopIn, TimeoutPolicy, file_reports, seen_wanted,
+    CancelCause, ClassicRecognition, Delivery, HeatCause, HeatConfig, HeatRaise, Report, ReportChanged, ReportEvent, ReportId,
+    ReportPolicy, ReportState, StandardRecognition, StopBy, StopIn, TimeoutPolicy, deliver, file_reports, seen_wanted,
     stop_report,
 };
+pub use save::{CRIME_VERSION, CrimeSave, CrimeSaveError, ObjectLawSave, PlayerLaw};
 pub use sf_ai::{Stance, StatId, VisibilityFactors};
 pub use stolen::{
     CONFISCATE_LABEL, Confiscated, Cooling, FenceRules, Lot, MerchantView, NoFences, REFUSE_LABEL, StolenLedger,

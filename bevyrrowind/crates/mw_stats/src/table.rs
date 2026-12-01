@@ -334,6 +334,12 @@ pub fn roles() -> Vec<(Role, StatKey)> {
 impl MwTable {
     /// The table with the SKIL data of `db` (every skill must have its record).
     pub fn from_db(db: &RecordDb) -> Result<Self, MwTableError> {
+        Self::from_db_with(db, Vec::new())
+    }
+
+    /// [`Self::from_db`] plus `extra` stats appended after [`defs`] (another system's own counters, such
+    /// as crime's per-jurisdiction bounties): the built-in indices do not move, saves find them by key.
+    pub fn from_db_with(db: &RecordDb, extra: Vec<StatDef>) -> Result<Self, MwTableError> {
         let mut found: [Option<SkillInfo>; 27] = [None; 27];
         for (_, skill) in db.iter::<Skill>() {
             let Ok(i) = usize::try_from(skill.skill_id as i32) else { continue };
@@ -352,12 +358,19 @@ impl MwTable {
         for (i, f) in found.iter().enumerate() {
             skills[i] = f.ok_or(MwTableError::MissingSkill(i))?;
         }
-        Self::with_skills(skills)
+        Self::with_skills_and(skills, extra)
     }
 
     /// The table with given SKIL data (tests, or content without SKIL records).
     pub fn with_skills(skills: [SkillInfo; 27]) -> Result<Self, MwTableError> {
-        let table = StatTable::new(defs(), &roles())?;
+        Self::with_skills_and(skills, Vec::new())
+    }
+
+    /// [`Self::with_skills`] plus `extra` stats appended after [`defs`] ([`Self::from_db_with`]).
+    pub fn with_skills_and(skills: [SkillInfo; 27], extra: Vec<StatDef>) -> Result<Self, MwTableError> {
+        let mut all = defs();
+        all.extend(extra);
+        let table = StatTable::new(all, &roles())?;
         let at = |key: &str| table.find(key).expect("defined in defs()");
         let idx = MwIdx {
             attributes: ATTRIBUTES.map(at),

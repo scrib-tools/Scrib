@@ -83,7 +83,7 @@ the index line goes; the entry stays as the repro).
 
 One line per open ID: `ID | status | file | title`. Entries live in [`visual-checks/`](visual-checks/); closed ones in [`archive/visual-checks-closed.md`](archive/visual-checks-closed.md). Add a new entry to the right system file and a line here.
 
-### Awaiting owner (143)
+### Awaiting owner (144)
 
 UI-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | UI fix pass 1: message box cursor, dialogue keyword hover/plain names; `view "Seyda Neen" --open-ui message` (2026-11-29)
 UI-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Inventory: icons at once, equip/take off by click, equipped frame, F draws the equipped dagger; `view "Seyda Neen" --open-ui inventory` (2026-11-29)
@@ -216,6 +216,7 @@ IN-19 | blocked (owner 2026-11-27: E = Take on carryable lights, Snuff unreachab
 IN-33 | partly confirmed 2026-11-26 (q1 opens and closes, q2 door sound); q3-q5 awaiting owner | [interaction](visual-checks/interaction.md) | Swing doors: inner doors turn open and closed on E, stop for the player, sound, "Close" prompt, stay open across a cell reload (IN33a-c3; replaces AU-5)
 IN-38 | awaiting owner (BG-42 fix built 2026-11-29) | [interaction](visual-checks/interaction.md) | Breakables: the dev key `Delete` breaks the aimed crate, barrel, sack or pot; it vanishes (model + collision) and stays gone across a reload (IN38b1-b2)
 IN-1d | awaiting owner | [interaction](visual-checks/interaction.md) | Break debris: a crate bursts into ~8 textured planks, a pot into ~5 shards, they settle and shrink away (IN1c, IN1d1-d2)
+LW-7 | awaiting owner | [crime](visual-checks/crime.md) | Stolen goods: a held Take of an item Arrille owns files a theft; Arrille refuses to buy it back and takes it; an honest item still sells (LW-WIRE, LW-WIRE2; 2026-12-01)
 PM-1 | confirmed with follow-up (2026-10-30: mouse sliders, mute icon, Main menu button) | [player-ui](visual-checks/player-ui.md) | Escape menu and options (volume live and saved)
 SV-2 | confirmed with follow-up (2026-10-30: thumbnails missing) | [player-ui](visual-checks/player-ui.md) | Save/load screens from the pause menu (save, overwrite, load, delete)
 MM-1 | confirmed with follow-up (2026-11-11: flow works; look crude, text over grey boxes, not Morrowind/OpenMW) | [player-ui](visual-checks/player-ui.md) | Release start: intro logos, main menu with no world behind it, New game

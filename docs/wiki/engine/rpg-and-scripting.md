@@ -150,10 +150,48 @@ specs; check each ROADMAP line for status before relying on them.
 (`ObjectLaws`: adapter base + changed overlay) and each player's `StolenLedger`. Its `lock_gate` runs in
 `ActivationSystems::Gates`: a held key opens and disarms, a locked object refuses `locked`, a trap refuses `trap_sprung`
 and fires once. On the fixed tick it applies the gate's changes, `Bashed` blows as force, `LockRequest` (force, Open and
-Lock spells), script `CrimeCommand::{Lock, Unlock}`, and the game's `ItemTaken` / `HeldChanged` / `StolenConfiscated`,
+Lock spells), script and scheduled `CrimeCommand::{Lock, Unlock}` (a level-less Lock: the adapter's `script_lock_level`,
+Morrowind 100; shop night locks are edges of these, crime-locks.md "Scheduled locks"), and the game's `ItemTaken` / `HeldChanged` / `StolenConfiscated`,
 and files trespass, vandalism and theft as `OffenceAttempted` (nothing judges them yet: LW9a). It mirrors `locked` and
-`trapped` into `InteractionStateTags`. Not wired into the game yet: Bevyrrowind must add the plugin, fill `ObjectLaws`
-from `mw_crime::RefLaw`, keep `CrimeView` current and write `ItemTaken` from its take paths.
+`trapped` into `InteractionStateTags`. Saves: `sf/crime` (`crime_save`/`crime_load`, LW7) holds each player's law and
+the sparse overlay of changed locks, traps and ownership. In the game (LW-WIRE, `mw_crime_bevy::add`, called from
+`mw_exterior_bevy` after the inventory): every CELL ref's owner, lock and trap (`mw_crime::RefLaw`) fills `ObjectLaws` at
+load; `sync_view` keeps `CrimeView` current (the host player from `PlayerCharacter` + its `ActionBody`, held keys, ranks in
+owning factions, nonzero lifting globals, `stolen_goods` chests, the day from `Rpg::game_time`); `mw_rpg_bevy`'s take paths
+(`apply_takes`, the container window's moves and Take all) write `inventory::ItemsTaken`, forwarded as `ItemTaken`; and
+the barter trade path asks `Rpg::stolen_vet` (`mw_rpg::StolenVet`, a ledger snapshot published on change) at Accept.
+`mw_saves_bevy` registers `sf/crime`. A vetoed Accept writes `dialogue::SaleVetoed`; on the confiscation label
+`mw_crime_bevy::confiscate_vetoed` moves the victim's pieces to the merchant's store and writes `StolenConfiscated` (theft
+against the merchant). Modern only, `reconcile_held` writes `HeldChanged` each tick for any ledger item the inventory holds
+fewer of (sale, drop, use, script removal alike; LW-WIRE2).
+
+Reports and bounty (`sf_crime_bevy/src/reports.rs`, LW9a): the game assesses each `OffenceAttempted` in
+`CrimeHostSystems::Assess` (its `WitnessQuery` and rules) into `OffenceAssessed`; the host opens a `CrimeId` in the crime's
+jurisdiction, files one `Report` per reporter (`ReportFiled`, for AI22's walk), advances them on `ReportUpdate` (walk
+started/arrived, reporter died/downed), `LawCommand::StopReport` and the `crime.report.timeout_s` tick (Modern cancels,
+Classic delivers), and on delivery charges once per crime in the report's jurisdiction from `CrimeView::bounties`:
+`LawEffect(SetBounty)` for the game's stat, `OffenceCommitted` the first time; `Description` reports hold their sum until
+`LawCommand::Identify`, `LawCommand::Pardon` pardons every id so far. Ledgers and open reports are saved in `sf/crime`. Not
+in the game yet: no witness query on this branch (the AI loop's `AiWitnesses`), so Bevyrrowind assesses nothing.
+
+Bounty in Bevyrrowind (`mw_crime_bevy/src/bounty.rs`, LW9b): Modern keeps one `bounty.<id>` counter per jurisdiction on the
+player's sheet (appended to the stat table); `bounty`, which dialogue and scripts read (`PcCrimeLevel`), mirrors the current
+jurisdiction's (the one at the player's place): a script's write lands in the current counter, a move shows the new place's.
+`sync_bounties` fills `CrimeView::bounties` before the reports; `apply_law_effects` writes `LawEffect(SetBounty)` back as
+`CounterSet` (log `crime: bounty <id> = <v>`). Classic: `bounty` only. Rules: `mw_offence_table`, Modern timeout cancels.
+
+Concern (`sf_crime_bevy/src/concern.rs`, LW-AI1): after the reports the host marks a player as concerning every observer
+while wanted in its current jurisdiction (`crime.concern.wanted_from`) or for `crime.concern.offending_s` after a seen
+offence (`CrimeConcerns`, `ConcernChanged`, `JurisdictionEntered`). `mw_crime_bevy::concern::mirror_concern::<M>` puts the
+AI's marker on `PlayerBody` (wired with `AiConcerning` once the AI branch is merged); log `crime: concern ... on/off`.
+
+Arrest (`sf_crime_bevy/src/arrest.rs`, LW14a): `CrimeHostSystems::Arrest` after the reports. `LawQuery::stance(player,
+guard, jurisdiction, wanted_known)` is AI29's read: the ladder over the guard's own jurisdiction's bounty (a record in
+`CrimeJurisdictions`, else the default from `crime.law.*`), kill on sight only with a murder on that ledger, then the guard's
+warning (`crime.law.warn_window_s`, then `Arrest`). `ArrestRequest::{Warn, Confront, Surrender, Choose, Dismiss}` drive one
+session per player; `ArrestEvent` reports each step, and a settled option's effects (gold, bounty 0, confiscation, pardon,
+holster, heat, the guard's fight, the sentence) go out as `LawEffect`. Not in the game yet: Bevyrrowind sends no request and
+applies only `SetBounty`/`Pardon` (LW14b).
 
 ## Specs
 `superfargoth/docs/specs/rpg.md`, `stats.md`, `scripting.md`, `rule-hooks.md`, `services.md`, `crime.md`;

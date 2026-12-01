@@ -291,6 +291,27 @@ default). `jail_for` (closest marker in the caller's worldspace, else the first)
 not read, U), `to_modern`, `to_classic` (ids offset per jurisdiction, causes in tick order, held sums dropped). The esm test
 prints the table: 2887 cells (1383 by the default, 579 through doors), 8 prison markers.
 
+### Bounty stats (LW9b)
+
+- **Counters.** Modern: one `bounty.<id>` counter per jurisdiction row (`0..`, hidden; LW17 lists them), appended to the
+  stat table after `mw_stats::defs` (`MwTable::from_db_with`; saves find stats by key, so old saves load them as 0).
+  Classic: vanilla's `bounty` only.
+- **The single value.** `bounty` (`MwIdx::bounty`) is what every single-value reader reads (`GetPCCrimeLevel`, the
+  `PcCrimeLevel` filter, the arrest globals, `fDispCrimeMod`). In Modern it mirrors the current jurisdiction's counter
+  (`MwBountyMirror`, one step per fixed tick): a change made outside the mirror (a script's `Set/ModPCCrimeLevel`, the
+  console, an old save's one bounty) is written into the current counter, which is "writes touch the current one only"
+  and the old-save migration in one rule; otherwise `bounty` takes the current counter's value (a move into another
+  authority, a delivery). So dialogue and scripts need no jurisdiction argument; the arrest session's and the dialogue
+  law actor's jurisdiction take over `current` when LW14 / DQ-15 exist.
+- **Delivery.** The host's `LawEffect(SetBounty)` goes into the jurisdiction's counter (and `bounty` when current) as
+  `StatOp::CounterSet`; `CrimeView::bounties` is filled from the counters before the reports run.
+
+**As built (LW9b, 2026-12-01):** `mw_crime` `bounty.rs` (`bounty_stat_defs`, `bounty_stat_of`, `MwBountyMirror`),
+`mw_crime_bevy` `bounty.rs` (`law_rules`: `mw_offence_table`, Modern `Cancel` / Classic `Deliver`; `MwJurisdictions`;
+`sync_bounties` after the stat commands and before the reports; `apply_law_effects` after them; one `crime: bounty <id> =
+<v>` log line per charge). The assess system (`mw_assess` over the AI lane's `WitnessQuery`) waits for the AI merge.
+Test: `a_delivered_report_sets_the_bounty_dialogue_reads_per_jurisdiction` (real install).
+
 ## Sleeping in a bed (A3)
 
 `sleepInBed` (MM 927-952): werewolf and enemies nearby refuse; an owned bed is `commitCrime(SleepingInOwnedBed)`:
@@ -452,6 +473,17 @@ One deliverable per slice; rows, order and checks: [crime roadmap](../../../docs
   jurisdiction script mapping, migration: Stage 3, with A3.
 - **A4** pickpocket roll and window: Stage 4. **A8** options UI: Stage 5.
 - A6 dropped (decision 14, MA5); no A7 (host, saves, prompt are framework LW slices).
+- **As built (LW-WIRE, 2026-12-01):** new thin crate `mw_crime_bevy` (`add`, after `mw_rpg_bevy::inventory::add`): the
+  `RefLaw` table into `ObjectLaws` once at load (sparse, ~45k vanilla entries; per-cell filling not needed: save entries
+  wait for their base), `mw_rules` (offence ids `mw.crime.*`, `open` and the primary use = `VerbClass::Open`, `MW_FENCES`,
+  Modern stolen defaults), `sync_view`, `ItemsTaken` -> `ItemTaken` (value from `mw_rpg::trade_item`, gold = currency), and
+  `MwStolenVet` published into `Rpg::stolen_vet` (`mw_rpg::StolenVet`, asked by `MwServiceRules::vet_deal`; the merchant's
+  faction from `MwTradeHost::provider_faction`). Proof: `arrille_tradehouse_owned_take_is_theft_and_arrille_refuses_it`.
+- **As built (LW-WIRE2, 2026-12-01):** the trade host writes `mw_rpg_bevy::dialogue::SaleVetoed` (player, merchant, its
+  faction, the deal's lines, the veto label) for every vetoed Accept; `confiscate_vetoed` re-runs the pure veto on the
+  current ledger and, on `crime.stolen.confiscate`, moves the victim's pieces to the merchant's store and writes
+  `StolenConfiscated` (lots back, theft against the merchant). `reconcile_held` (Modern, `MwStolenMode::reconcile`; Classic
+  off) polls the ledger's items each tick and writes `HeldChanged` where the inventory holds fewer: every removal path at once.
 
 ## Open questions
 

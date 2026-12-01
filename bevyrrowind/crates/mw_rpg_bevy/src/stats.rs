@@ -1,7 +1,7 @@
 //! Character stats on the player, NPCs and creatures (stats.md S4, stats-adapter.md "Crates"):
 //! `sf_stats_bevy` with Morrowind's table and `OpenMW`'s rules (`mw_stats`).
 //!
-//! - **Setup** ([`add`]): `MwTable::from_db`, `MwGmst::from_db` (missing names logged) and
+//! - **Setup** ([`add`]): [`game_table`], `MwGmst::from_db` (missing names logged) and
 //!   `openmw_rules` into `StatTableRes` / `StatRules`, plus [`MwStats`] for the glue.
 //! - **Player**: the sheet lives on its own entity, [`PlayerCharacter`], not on the body (the
 //!   body comes and goes with the free camera; the character stays). Owner
@@ -132,7 +132,7 @@ pub struct NewGameSheets {
 
 impl NewGameSheets {
     pub fn from_db(db: Arc<RecordDb>) -> Option<Self> {
-        let table = Arc::new(MwTable::from_db(&db).ok()?);
+        let table = Arc::new(game_table(&db).ok()?);
         let (gmst, _) = MwGmst::from_db(&db);
         let rules = mw_stats::openmw_rules(&table, &gmst);
         let stats = MwStats { table, gmst, db };
@@ -155,6 +155,12 @@ impl mw_rpg::MwSheets for NewGameSheets {
     }
 }
 
+/// Morrowind's stat table plus the counters other systems keep on the sheet: crime's per-jurisdiction
+/// bounties (`mw_crime::bounty_stat_defs`, crime-adapter.md "Bounty stats (`LW9b`)").
+pub fn game_table(db: &RecordDb) -> Result<MwTable, mw_stats::MwTableError> {
+    MwTable::from_db_with(db, mw_crime::bounty_stat_defs(&mw_crime::MwJurisdictionRows::vanilla()))
+}
+
 /// The player's inputs (`carried`: see the module docs).
 fn player_inputs() -> Inputs {
     Inputs { is_player: true, ..Inputs::default() }
@@ -164,7 +170,7 @@ fn player_inputs() -> Inputs {
 /// character. `db`: the loaded records (`None`: no stats).
 pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     let Some(db) = db else { return };
-    let table = match MwTable::from_db(&db) {
+    let table = match game_table(&db) {
         Ok(t) => Arc::new(t),
         Err(e) => {
             warn!("stats off: {e}");

@@ -24,7 +24,12 @@
 //! (Classic and Modern ladders), [`mw_law`], [`MwDialogueGlobals`], [`run_crime_script`] (`PayFine`,
 //! `PayFineThief`, `GoToJail`), [`MwClassicJail`] (the skill loss) and [`sleep_in_bed`]; `law` module docs
 //! cite `OpenMW`.
+//!
+//! `LW9b` ships where bounty lives ("Bounty stats (`LW9b`)"): [`bounty_stat_defs`] (Modern's `bounty.<id>`
+//! counters), [`bounty_stat_of`] and [`MwBountyMirror`] (`bounty` = the current jurisdiction's, for every
+//! single-value reader).
 
+mod bounty;
 mod gmst;
 mod jurisdiction;
 mod law;
@@ -34,6 +39,8 @@ mod refs;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_bounty;
+#[cfg(test)]
 mod tests_jurisdiction;
 #[cfg(test)]
 mod tests_law;
@@ -42,6 +49,7 @@ mod tests_offences;
 #[cfg(test)]
 mod tests_ownership;
 
+pub use bounty::{MirrorStep, MwBountyMirror, bounty_stat_defs, bounty_stat_of};
 pub use gmst::{MwCrimeGmst, gmst_float, gmst_int};
 pub use jurisdiction::{
     CLASSIC_BOUNTY, DEFAULT_JURISDICTION, GUARD_CLASS, JURISDICTION_PREFIX, MwCellKey, MwCellRow, MwCrimeScriptScope, MwDoor,
@@ -63,5 +71,5 @@ pub use ownership::{
     is_lifted, is_owned, item_taken, merchant_view, theft_value,
 };
 pub use refs::{
-    PLAYER_ID, RefLaw, RefLawCounts, RefLawRow, ZERO_LOCK, clean, lock_from_content, ownership, trap_from_content,
+    PLAYER_ID, RefLaw, RefLawCounts, RefLawRow, SCRIPT_LOCK_LEVEL, ZERO_LOCK, clean, lock_from_content, ownership, trap_from_content,
 };

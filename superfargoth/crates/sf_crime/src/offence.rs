@@ -570,6 +570,12 @@ impl CrimeLedger {
         id != CrimeId::NONE && id <= self.paid_through
     }
 
+    /// A guard identified the player from a learned description (`CrimeCommand::Identify`): every
+    /// held sum leaves [`held`](Self::held) and is returned, to be added to the bounty.
+    pub fn identify(&mut self) -> i32 {
+        self.held.drain(..).fold(0, |sum, (_, s)| sum.saturating_add(s))
+    }
+
     /// Pay up (fine, jail, a bounty write reaching 0: `OpenMW` `recordCrimeId`): every opened id is
     /// pardoned and held sums are dropped. Returns the event the host emits.
     pub fn pardon(&mut self, player: PlayerId, jurisdiction: JurisdictionId, tick: u64) -> Pardon {

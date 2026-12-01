@@ -93,7 +93,7 @@ use global_scripts::ScriptLocals;
 /// local instances' key ([`GlobalScripts::locals`]).
 pub use mw_script::{GlobalsSnapshot, LocalKey, LocalsSnapshot};
 pub use persuasion::{PERSUASION_ACTION, PERSUASION_OPTIONS, PersuadeRefused, Persuaded, persuasion_kind};
-pub use services::{ServiceEventMessage, TradeQuotes, seed_store, trade_config};
+pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, seed_store, trade_config};
 
 /// Fargoth's ring (scaffold [`DevGiveRing`]).
 const RING: &str = "ring_keley";
@@ -288,6 +288,8 @@ pub struct Rpg {
     sessions: ServiceSessions,
     /// Service events for the screens since the last [`Rpg::take_service_events`].
     service_events: Vec<ServiceEvent>,
+    /// Vetoed deals since the last [`Rpg::take_vetoed_sales`] (crime LW-WIRE2).
+    vetoed_sales: Vec<SaleVetoed>,
     /// Open list services (training...), by player and provider, with the rows last listed
     /// (not saved, like sessions).
     lists: Vec<services::OpenList>,
@@ -312,6 +314,9 @@ pub struct Rpg {
     /// The stats the showcase checks file tests (`checks::tested_stats`): what the talk lab's
     /// raise key lifts (DJ-11).
     pub(crate) lab_skills: Vec<String>,
+    /// The crime host's stolen-goods veto for the trade path (`mw_crime_bevy` keeps it current;
+    /// `None`: no crime host, every deal passes).
+    pub stolen_vet: Option<Arc<dyn mw_rpg::StolenVet>>,
 }
 
 impl Rpg {
@@ -676,6 +681,7 @@ impl Rpg {
             services: WorldServices::default(),
             sessions: ServiceSessions::new(),
             service_events: Vec::new(),
+            vetoed_sales: Vec::new(),
             lists: Vec::new(),
             sky_hours: 0.0,
             script_locals: ScriptLocals::default(),
@@ -684,6 +690,7 @@ impl Rpg {
             show_persuasion_odds: persuasion::SHOW_ODDS.default_value(),
             words: words::DialogueWords::default(),
             lab_skills,
+            stolen_vet: None,
         })
     }
 
@@ -1268,6 +1275,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()
+        .add_message::<SaleVetoed>()
         .add_message::<ScriptAiPush>()
         .insert_resource(UiRegistryRes(registry()))
         .insert_resource(rpg)

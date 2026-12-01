@@ -6,7 +6,8 @@
 //! reports; [`Report::apply`] is the pure state machine the host runs on the fixed tick (AI22's
 //! walk starts, arrives, the reporter dies or is downed, the timeout passes, a guard witness
 //! delivers on the next tick); [`stop_report`] settles a bribe or threat through
-//! [`ReportRules::stop`]. A cancelled report files nothing; delivery and its bounty are `LW9`.
+//! [`ReportRules::stop`]. A cancelled report files nothing; [`deliver`] charges a delivered one
+//! (`LW9a`), once per crime, in the report's jurisdiction.
 //!
 //! Recognition is fixed at sight: [`StandardRecognition`] (visibility x (1 - disguise) against two
 //! thresholds, one tier higher for law and acquaintances) and [`ClassicRecognition`] (always
@@ -19,8 +20,8 @@ use sf_ids::{ActorKey, PlayerId};
 use sf_records::RecordId;
 
 use crate::{
-    Assessment, CrimeId, JurisdictionId, OffenceAttempt, PlaceView, Recognition, RecognitionIn, RecognitionRules,
-    ReportRules, ReportTarget,
+    Assessment, BountyCause, CrimeId, CrimeLedger, JurisdictionId, OffenceAttempt, OffenceDef, PlaceView, Recognition,
+    RecognitionIn, RecognitionRules, ReportRules, ReportTarget,
 };
 
 /// A report's id, unique on the host.
@@ -185,6 +186,57 @@ impl Report {
         self.state = next;
         Some(ReportChanged { report: self.id, player: self.offender, state: next, tick: now })
     }
+}
+
+/// What one delivered report did to its jurisdiction's [`CrimeLedger`] and bounty ([`deliver`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Delivery {
+    /// The bounty added now (0: a `Description` held its sum, or the crime was charged already).
+    pub charged: i32,
+    /// The bounty after it: `max(0, bounty + charged)`.
+    pub bounty: i32,
+    /// The sum this report put in [`CrimeLedger::held`] (a first `Description`), else 0.
+    pub held: i32,
+    /// This crime reached the law for the first time (`OffenceCommitted` goes out).
+    pub first: bool,
+    pub cause: BountyCause,
+}
+
+/// A delivered report at fixed tick `now` (crime.md "Reports and recognition"; `LW9a`), on the
+/// ledger of the report's own jurisdiction, whoever received it. `None` (nothing changes): the crime
+/// is pardoned, or the reporter could not tell who did it (`Unknown`, AI23 suspicion only).
+/// Otherwise the cause is listed and, once per [`CrimeId`]: `Identified` charges
+/// `def.bounty.amount(arg)`; `Description` holds that sum until [`CrimeLedger::identify`]; a later
+/// `Identified` report of a held crime charges the held sum. Later reports of a charged crime add
+/// only a cause. The sum is the offence's at delivery (`OpenMW` `reportCrime`, MM 1464-1466:
+/// `max(0, bounty + amount)`).
+pub fn deliver(report: &Report, def: &OffenceDef, ledger: &mut CrimeLedger, bounty: i32, now: u64) -> Option<Delivery> {
+    if ledger.is_pardoned(report.crime) || report.recognition == Recognition::Unknown {
+        return None;
+    }
+    let first = !ledger.causes.iter().any(|c| c.crime == report.crime);
+    let held_at = ledger.held.iter().position(|(id, _)| *id == report.crime);
+    let amount = def.bounty.amount(report.arg);
+    let (charged, held) = match (report.recognition, held_at) {
+        (Recognition::Identified, Some(i)) => (ledger.held.remove(i).1, 0),
+        (Recognition::Identified, None) if first => (amount, 0),
+        (Recognition::Description, None) if first => {
+            ledger.held.push((report.crime, amount));
+            (0, amount)
+        }
+        _ => (0, 0),
+    };
+    let cause = BountyCause {
+        crime: report.crime,
+        kind: report.kind.clone(),
+        reporter: report.reporter,
+        place: report.place.clone(),
+        item: report.item.clone(),
+        recognition: report.recognition,
+        tick: now,
+    };
+    ledger.causes.push(cause.clone());
+    Some(Delivery { charged, bounty: bounty.saturating_add(charged).max(0), held, first, cause })
 }
 
 /// How the offender tries to stop a report (dialogue or an interaction verb: `ReportRequest::Stop`).

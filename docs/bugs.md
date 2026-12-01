@@ -169,6 +169,10 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-133 | open | The pair's rumour chat doesn't teach its topic: no "Dwemer" in the player's topics after both chats (owner 2026-12-01, DJ-16; headless test says near-only teaching works). | last.log: `chat.lab.rumour cued`; `the_lab_pair_chats_and_only_a_near_player_reads_it` | -
 - BG-134 | open | Theft seen / Fight starts (talk lab) give no spoken line, only the kit toast (owner 2026-12-01, DJ-7). Log: each `bark.thief` / `bark.attack` cued for the same ActorKey(4294964888) wherever the owner stood (not the nearest NPC) and no `audio: cue` follows any of them; greetings do play. | last.log bw-owner-2026-12-01-114740; visual-checks/player-ui.md DJ-7 | -
 
+## Crime, law, stealth, locks and traps
+
+- BG-138 | open | A stolen-goods veto in barter shows no reason: Accept just closes the trade window and the merchant takes the item back (crime loop, 2026-12-01, LW-7). The veto labels `crime.stolen.confiscate` / `crime.stolen.refuse` (`sf_crime/src/stolen.rs:253`) have no Fluent text and the trade screen shows no veto message. | visual-checks/crime.md LW-7; `mw_rpg_bevy/src/dialogue/services.rs:792` | -
+
 ## Audio
 
 - BG-51 | open | Third-person listener sits in the character's head, not the camera (2026-10-30). | visual-checks/audio.md AU-6 | AU-6

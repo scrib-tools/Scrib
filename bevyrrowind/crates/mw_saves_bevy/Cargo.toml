@@ -27,6 +27,8 @@ serde.workspace = true
 sf_action_bevy.workspace = true
 # Every actor's directive stack (`sf/ai`, ai.md "Saves").
 sf_ai_bevy.workspace = true
+# `crime_save` / `crime_load`: the `sf/crime` section (LW7).
+sf_crime_bevy.workspace = true
 # The content calendar (`CalendarView`) for the save menu's in-game date (clock.md "Calendar (C3)").
 sf_calendar = { workspace = true, features = ["bevy"] }
 sf_camera.workspace = true

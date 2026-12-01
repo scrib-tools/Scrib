@@ -40,6 +40,8 @@ sf_action.workspace = true
 sf_ai.workspace = true
 sf_controller.workspace = true
 sf_coords.workspace = true
+# `sf/crime`: `CrimeSave` (shape and version owned by `sf_crime::save`).
+sf_crime.workspace = true
 # `sf/effects` and the character's `effects` (Bevy-free `sf_effects`).
 sf_effects.workspace = true
 sf_records.workspace = true

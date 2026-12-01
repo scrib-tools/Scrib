@@ -98,13 +98,13 @@ the prompt shows owned, stolen, tier, trapped; Arrille refuses the stolen goods.
 
 | ID | Deliverable | Crate | Depends | Verify |
 |---|---|---|---|---|
-| LW1 | Ownership, `use_allowed`, ledger (reconcile, cool-down, confiscate), `StolenVeto`, fences | `sf_crime` | LW0d | exact |
-| LW3 | `LockState`(+hp), `TrapState`, gate, `LockRules` pick/probe/force, `Roll`, trespass | `sf_crime` | LW0c | exact, seeded |
-| A0 | Reference owner/lock/key/trap fields, load rule, `MwCrimeGmst` | `mw_crime`, `mw_world` | LW3 | exact; real-install counts |
-| A1 | `isOwned`, `isAllowedToUse`, Classic stolen map, services veto | `mw_crime` | LW1, A0 | exact vs OpenMW |
+| LW1 | Ownership, `use_allowed`, ledger (reconcile, cool-down, confiscate), `StolenVeto`, fences | `sf_crime` | LW0d | exact; **done 2026-11-29** (e26d5c9b) |
+| LW3 | `LockState`(+hp), `TrapState`, gate, `LockRules` pick/probe/force, `Roll`, trespass | `sf_crime` | LW0c | exact, seeded; **done 2026-11-29** (ff86e6af) |
+| A0 | Reference owner/lock/key/trap fields, load rule, `MwCrimeGmst` | `mw_crime`, `mw_world` | LW3 | exact; real-install counts; **done 2026-11-29** (ba801929) |
+| A1 | `isOwned`, `isAllowedToUse`, Classic stolen map, services veto | `mw_crime` | LW1, A0 | exact vs OpenMW; **done 2026-11-29** (02df724a) |
 | A5 | `pickLock`/`probeTrap` terms, keys, traps, Open spell, `Lock`/`Unlock` (DQ-7) | `mw_crime` | LW3, A0 | exact vs `security.cpp` |
-| LW6 | Host: requests/events, gate before IN31 default, take, veto, `LockChanged` | `scb` | LW1, LW3, IN31 | headless, two players |
-| LW7 | `sf/crime` save: lock/trap overlay, ledger | `scb`, `sf_save_bevy` | LW6 | round trip, goldens |
+| LW6 | Host: requests/events, gate before IN31 default, take, veto, `LockChanged` | `scb` | LW1, LW3, IN31 | headless, two players; **done 2026-11-29** (5f058653) |
+| LW7 | `sf/crime` save: lock/trap overlay, ledger | `scb`, `sf_save_bevy` | LW6 | round trip, goldens; **done 2026-12-01** (6d556dde) |
 | LW11 | Lock minigame: seeded sweet spot, window from `PickIn`, jam/snap, input stream | `sf_crime`, `ui` | LW6, Q1 | re-simulation; owner LW-2 |
 | LW8 | `InteractPrompt`: owned, stolen count, tier label, trapped | `ui` | LW6, A5 | exact vs rules; owner LW-1 |
 
@@ -131,14 +131,14 @@ resist, flee), pursues, searches, cools off, bounty kept; the journal names the 
 
 | ID | Deliverable | Crate | Depends | Verify |
 |---|---|---|---|---|
-| LW2 | `OffenceDef`, `assess` → reactions + `ReportPlan`, `CrimeLedger`, `Pardon`, `WitnessQuery` | `sf_crime` | LW0a | exact; no bounty at assess |
-| LW2b | `ReportState`, `Recognition`, heat record, pure transitions | `sf_crime` | LW2 | exact, cancel causes |
-| LW5 | Ladder, murder threshold, `ArrestSession`, options, `Sentence`, `JailRules`, decay | `sf_crime` | LW2 | exact, fake clock |
-| A2 | Offence table, `commitCrime`, `reportCrime` at delivery to the crime's jurisdiction, `recordCrimeId` | `mw_crime` | LW2, LW0e | exact vs OpenMW |
-| A3 | Thresholds, `PayFine`/`PayFineThief`/`GoToJail` on the current jurisdiction, Classic skill loss, bed rule | `mw_crime` | LW5, A2, A3b | exact vs OpenMW |
-| A3b | Jurisdiction records + rows, `MwJurisdictionMap` (`at`/`of_law`), current-jurisdiction script/dialogue mapping, `MwCrimeScriptScope`, save/preset migration | `mw_crime` | LW5, A2 | exact; esm test prints the settlement table |
-| LW9 | `WitnessQuery` from AI8b, reports to AI22, bounty on delivery, `Pardon` | `scb`, `sf_ai_bevy` | LW2b, LW6, AI8b | stopped reporter files nothing |
-| LW14 | Arrest: guard claim, dialogue options, flee/surrender into AI29 heat | `scb`, `ui` | LW5, LW9, DQ-15 | headless per option |
+| LW2 | `OffenceDef`, `assess` → reactions + `ReportPlan`, `CrimeLedger`, `Pardon`, `WitnessQuery` | `sf_crime` | LW0a | exact; no bounty at assess; **done 2026-11-29** (fac6fc8b) |
+| LW2b | `ReportState`, `Recognition`, heat record, pure transitions | `sf_crime` | LW2 | exact, cancel causes; **done 2026-11-29** (e4307e11) |
+| LW5 | Ladder, murder threshold, `ArrestSession`, options, `Sentence`, `JailRules`, decay | `sf_crime` | LW2 | exact, fake clock; **done 2026-11-29** (ebd8f426) |
+| A2 | Offence table, `commitCrime`, `reportCrime` at delivery to the crime's jurisdiction, `recordCrimeId` | `mw_crime` | LW2, LW0e | exact vs OpenMW; **done 2026-11-29** (6c38b613) |
+| A3 | Thresholds, `PayFine`/`PayFineThief`/`GoToJail` on the current jurisdiction, Classic skill loss, bed rule | `mw_crime` | LW5, A2, A3b | exact vs OpenMW; **done 2026-11-29** (578fb10a) |
+| A3b | Jurisdiction records + rows, `MwJurisdictionMap` (`at`/`of_law`), current-jurisdiction script/dialogue mapping, `MwCrimeScriptScope`, save/preset migration | `mw_crime` | LW5, A2 | exact; esm test prints the settlement table; **done 2026-11-29** (4941a66c) |
+| LW9 | `WitnessQuery` from AI8b, reports to AI22, bounty on delivery, `Pardon` | `scb`, `sf_ai_bevy` | LW2b, LW6, AI8b | stopped reporter files nothing; crime side done 2026-12-01 (LW9a ff730337, LW9b bounty stats); game assess waits for the AI merge |
+| LW14 | Arrest: guard claim, dialogue options, flee/surrender into AI29 heat | `scb`, `ui` | LW5, LW9, DQ-15 | headless per option; host side done 2026-12-01 (LW14a arrest.rs); Morrowind side LW14b |
 | LW15 | Jail: local scene, confiscation, days passed (solo `PassTime`) or credited (co-op `Credit`), release; sentence + reports saved | `scb` | LW14, LW7 | resume; `PassTime` moves the clock, `Credit` never |
 | LW16 | Recognition: item `Disguise`, law/acquaintance tier, descriptions → AI23 | `scb`, `mw_crime` | LW9, AI23, Q2 | exact tiers |
 | LW17 | Crime record: each bounty's cause in journal and stats screen | `ui` | LW9 | exact; owner LW-4 (with AI-5) |

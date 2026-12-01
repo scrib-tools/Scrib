@@ -38,10 +38,10 @@ use bevy_ecs::prelude::*;
 use sf_coords::WorldPos;
 use sf_crime::{
     ActorTargetState, ActorView, Confiscated, Cooling, FenceRules, Gate, LockConfig, LockOutcome, LockRules, LockState,
-    MerchantView, NoFences, ObjectLaw, OffenceAttempt, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict,
+    MerchantView, NoFences, ObjectLaw, ObjectLawSave, OffenceAttempt, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict,
     PlaceView, REASON_LOCKED, REASON_TRAP_SPRUNG, StandardLockRules, StandardOwnership, StandardUse, StolenLedger,
     StolenRefusal, TAG_LOCKED, TAG_TRAPPED, Taken, UseCtx, UseRules, UseVerdict, VerbClass, VetoPolicy, force,
-    gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, script_lock, script_unlock, settle_gate,
+    JurisdictionId, gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, script_lock, script_unlock, settle_gate,
     stolen_veto,
 };
 use sf_ids::{ActorKey, PlayerId, PlayerKey};
@@ -56,6 +56,11 @@ use sf_script_bevy::sf_script::Handle;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::PlacementId;
+
+use crate::reports::{
+    CrimeLaw, CrimeLawRules, CrimeReportSettings, DESCRIBE_AT, IDENTIFY_AT, LawCommand, LawEffect, OffenceAssessed,
+    OffenceCommitted, REPORT_TIMEOUT_S, ReportFiled, ReportStateChanged, ReportUpdate, advance_reports, file_assessed,
+};
 
 // --- Tunables ---------------------------------------------------------------------------------
 
@@ -216,6 +221,14 @@ pub struct CrimeView {
     pub never_take: BTreeSet<PlacementId>,
     /// `GameTime::day`: lot days and cooling.
     pub day: u32,
+    /// Each player's bounty per jurisdiction, from the game's bounty stats (absent = 0): report
+    /// delivery adds to it (`LW9a`).
+    pub bounties: BTreeMap<(PlayerId, JurisdictionId), i32>,
+    /// Each player's current jurisdiction (the game's `JurisdictionRules::at` of its place, or its
+    /// arrest's): "wanted" reads its bounty (`LW-AI1`), a change is `JurisdictionEntered`.
+    pub current: BTreeMap<PlayerId, JurisdictionId>,
+    /// Each player's gold (absent = 0): an arrest offers `Pay` only when it covers the fine (`LW14`).
+    pub gold: BTreeMap<PlayerId, i32>,
 }
 
 impl CrimeView {
@@ -245,14 +258,25 @@ impl CrimeView {
 pub struct ObjectLaws {
     base: BTreeMap<PlacementId, ObjectLaw>,
     changed: BTreeMap<PlacementId, ObjectLaw>,
+    /// Loaded overlay entries whose object has no base yet (its cell is not loaded): applied by
+    /// [`ObjectLaws::insert_base`], saved again as they are.
+    pending: BTreeMap<PlacementId, ObjectLawSave>,
     /// Objects whose interaction tags need a refresh.
     dirty: BTreeSet<PlacementId>,
 }
 
 impl ObjectLaws {
-    /// The adapter's content law of `object` (loading a cell; a later call replaces it).
+    /// The adapter's content law of `object` (loading a cell; a later call replaces it). A loaded
+    /// save entry waiting for it applies now.
     pub fn insert_base(&mut self, object: PlacementId, law: ObjectLaw) {
-        if self.changed.get(&object) == Some(&law) {
+        if let Some(entry) = self.pending.remove(&object) {
+            let now = entry.apply(&law);
+            if now == law {
+                self.changed.remove(&object);
+            } else {
+                self.changed.insert(object, now);
+            }
+        } else if self.changed.get(&object) == Some(&law) {
             self.changed.remove(&object);
         }
         self.base.insert(object, law);
@@ -265,12 +289,50 @@ impl ObjectLaws {
         self.changed.get(&object).or_else(|| self.base.get(&object))
     }
 
-    /// The objects play changed, with their law now (the save overlay, `LW7`).
+    /// The objects play changed, with their law now.
     pub fn changed(&self) -> impl Iterator<Item = (PlacementId, &ObjectLaw)> {
         self.changed.iter().map(|(k, v)| (*k, v))
     }
 
-    /// Host and save only: `object`'s law becomes `law`; equal to its base, the change goes.
+    /// The `sf/crime` overlay (`LW7`): what changed from each base, plus the loaded entries still
+    /// waiting for their cell; ordered by object.
+    #[must_use]
+    pub fn overlay(&self) -> Vec<ObjectLawSave> {
+        let mut out: BTreeMap<PlacementId, ObjectLawSave> = self.pending.clone();
+        for (object, now) in &self.changed {
+            let base = self.base.get(object).cloned().unwrap_or_default();
+            if let Some(entry) = ObjectLawSave::diff(*object, &base, now) {
+                out.insert(*object, entry);
+            }
+        }
+        out.into_values().collect()
+    }
+
+    /// Load (full replace): every change goes, then each entry applies to its base, or waits for
+    /// it.
+    pub fn restore(&mut self, overlay: Vec<ObjectLawSave>) {
+        let old: Vec<PlacementId> = self.changed.keys().chain(self.pending.keys()).copied().collect();
+        self.dirty.extend(old);
+        self.changed.clear();
+        self.pending.clear();
+        for entry in overlay {
+            let object = entry.object;
+            match self.base.get(&object) {
+                Some(base) => {
+                    let now = entry.apply(base);
+                    if now != *base {
+                        self.changed.insert(object, now);
+                    }
+                    self.dirty.insert(object);
+                }
+                None => {
+                    self.pending.insert(object, entry);
+                }
+            }
+        }
+    }
+
+    /// Host only: `object`'s law becomes `law`; equal to its base, the change goes.
     pub(crate) fn set(&mut self, object: PlacementId, law: ObjectLaw) {
         if self.base.get(&object) == Some(&law) {
             self.changed.remove(&object);
@@ -423,11 +485,37 @@ pub struct OffenceAttempted(pub OffenceAttempt);
 
 // --- Plugin ---------------------------------------------------------------------------------------
 
+/// Binds `crate::arrest::ARREST_TUNABLES` into `CrimeArrestSettings`.
+fn bind_arrest(app: &mut App) {
+    use crate::arrest::{
+        ARREST_FROM, CrimeArrestSettings as S, HEAT_ON_FLEE, HEAT_ON_RESIST, HEAT_ON_SEEN_WANTED, JAIL_BOUNTY_PER_DAY,
+        KILL_ON_SIGHT, PURSUE_FROM, WARN_FROM, WARN_WINDOW_S, bounty_of,
+    };
+    let _ = app.add_tunable(&WARN_WINDOW_S).bind_resource(|s: &mut S, v| s.warn_window_s = v);
+    let _ = app.add_tunable(&HEAT_ON_FLEE).bind_resource(|s: &mut S, v| s.heat.on_flee = v);
+    let _ = app.add_tunable(&HEAT_ON_RESIST).bind_resource(|s: &mut S, v| s.heat.on_resist = v);
+    let _ = app.add_tunable(&HEAT_ON_SEEN_WANTED).bind_resource(|s: &mut S, v| s.heat.on_seen_wanted = v);
+    let _ = app.add_tunable(&WARN_FROM).bind_resource(|s: &mut S, v| s.ladder.warn_from = bounty_of(v));
+    let _ = app.add_tunable(&ARREST_FROM).bind_resource(|s: &mut S, v| s.ladder.arrest_from = bounty_of(v));
+    let _ = app.add_tunable(&PURSUE_FROM).bind_resource(|s: &mut S, v| s.ladder.pursue_from = bounty_of(v));
+    let _ = app.add_tunable(&KILL_ON_SIGHT).bind_resource(|s: &mut S, v| s.ladder.kill_on_sight = bounty_of(v));
+    let _ = app.add_tunable(&JAIL_BOUNTY_PER_DAY).bind_resource(|s: &mut S, v| s.jail_bounty_per_day = bounty_of(v));
+}
+
 /// The host's fixed-tick sets (module docs).
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CrimeHostSystems {
     /// Lock work, then takes and the ledgers.
     Apply,
+    /// The game's assessment of this tick's `OffenceAttempted` (its witness query and rules) into
+    /// `OffenceAssessed` (`crate::reports`).
+    Assess,
+    /// Reports filed, advanced and delivered; law commands (`crate::reports`).
+    Reports,
+    /// Warnings and arrest sessions (`crate::arrest`).
+    Arrest,
+    /// Who concerns every observer: wanted here, caught offending (`crate::concern`).
+    Concern,
     /// `locked` / `trapped` into `InteractionStateTags`.
     Tags,
 }
@@ -445,6 +533,7 @@ impl Plugin for CrimeHostPlugin {
             .init_resource::<ObjectLaws>()
             .init_resource::<StolenLedgers>()
             .init_resource::<GateWork>()
+            .init_resource::<crate::save::HeldLaw>()
             .add_message::<LockRequest>()
             .add_message::<CrimeCommand>()
             .add_message::<ItemTaken>()
@@ -455,10 +544,53 @@ impl Plugin for CrimeHostPlugin {
             .add_message::<LockAttempted>()
             .add_message::<StolenChanged>()
             .add_message::<OffenceAttempted>()
-            .configure_sets(FixedUpdate, (CrimeHostSystems::Apply.after(BashSystems::Land), CrimeHostSystems::Tags).chain())
+            .init_resource::<CrimeReportSettings>()
+            .init_resource::<CrimeLawRules>()
+            .init_resource::<CrimeLaw>()
+            .add_message::<OffenceAssessed>()
+            .add_message::<ReportUpdate>()
+            .add_message::<LawCommand>()
+            .add_message::<ReportFiled>()
+            .add_message::<ReportStateChanged>()
+            .add_message::<OffenceCommitted>()
+            .add_message::<LawEffect>()
+            .init_resource::<crate::concern::CrimeConcernSettings>()
+            .init_resource::<crate::concern::CrimeConcerns>()
+            .add_message::<crate::concern::ConcernChanged>()
+            .add_message::<crate::concern::JurisdictionEntered>()
+            .init_resource::<crate::arrest::CrimeArrestSettings>()
+            .init_resource::<crate::arrest::CrimeJurisdictions>()
+            .init_resource::<crate::arrest::CrimeArrests>()
+            .add_message::<crate::arrest::ArrestRequest>()
+            .add_message::<crate::arrest::ArrestEvent>()
+            .configure_sets(
+                FixedUpdate,
+                (
+                    CrimeHostSystems::Apply.after(BashSystems::Land),
+                    CrimeHostSystems::Assess,
+                    CrimeHostSystems::Reports,
+                    CrimeHostSystems::Arrest,
+                    CrimeHostSystems::Concern,
+                    CrimeHostSystems::Tags,
+                )
+                    .chain(),
+            )
             .add_systems(Update, lock_gate.in_set(ActivationSystems::Gates))
-            .add_systems(FixedUpdate, (apply_locks, apply_takes).chain().in_set(CrimeHostSystems::Apply))
+            .add_systems(FixedUpdate, (crate::save::adopt_held_law, apply_locks, apply_takes).chain().in_set(CrimeHostSystems::Apply))
+            .add_systems(FixedUpdate, (file_assessed, advance_reports).chain().in_set(CrimeHostSystems::Reports))
+            .add_systems(FixedUpdate, crate::arrest::advance_arrests.in_set(CrimeHostSystems::Arrest))
+            .add_systems(FixedUpdate, crate::concern::update_concerns.in_set(CrimeHostSystems::Concern))
             .add_systems(FixedUpdate, mirror_lock_tags.in_set(CrimeHostSystems::Tags));
+        let _ = app
+            .add_tunable(&crate::concern::WANTED_FROM)
+            .bind_resource(|s: &mut crate::concern::CrimeConcernSettings, v| s.wanted_from = v);
+        let _ = app
+            .add_tunable(&crate::concern::OFFENDING_S)
+            .bind_resource(|s: &mut crate::concern::CrimeConcernSettings, v| s.offending_s = v);
+        bind_arrest(app);
+        let _ = app.add_tunable(&REPORT_TIMEOUT_S).bind_resource(|s: &mut CrimeReportSettings, v| s.timeout_s = v);
+        let _ = app.add_tunable(&IDENTIFY_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.identify_at = v);
+        let _ = app.add_tunable(&DESCRIBE_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.describe_at = v);
         let _ = app.add_tunable(&TIER_APPRENTICE).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[0] = i32_of(v));
         let _ = app.add_tunable(&TIER_ADEPT).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[1] = i32_of(v));
         let _ = app.add_tunable(&TIER_EXPERT).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[2] = i32_of(v));

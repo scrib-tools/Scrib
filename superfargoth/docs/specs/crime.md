@@ -299,6 +299,24 @@ settled reports never move, a guard witness delivers on the first tick after fil
 `StandardRecognition { identify_at, describe_at }`, `ClassicRecognition`; `HeatRaise { .., amount, tick }` from
 `HeatConfig` (`crime.heat.on_*`), `seen_wanted` only for the guard's own jurisdiction. Tunables bind in the host.
 
+**As built (LW9a, 2026-12-01):** pure `sf_crime::deliver(report, def, &mut CrimeLedger, bounty, now) -> Option<Delivery>`
+(rule above; `Unknown` and pardoned crimes change nothing; a cause is listed for every `Description`/`Identified`
+delivery) and `CrimeLedger::identify`. Host `sf_crime_bevy/src/reports.rs`: assessing is the game's system in
+`CrimeHostSystems::Assess` writing `OffenceAssessed` (Morrowind's reaction and report rules borrow its actors' stats per call,
+so they can't be host rule slots); the host files, advances (`ReportUpdate`, `LawCommand::StopReport` via
+`CrimeLawRules::stops`), delivers from `CrimeView::bounties` and emits `ReportFiled`, `ReportStateChanged`,
+`OffenceCommitted`, `LawEffect(CrimeEffect::{SetBounty, Pardon})`. `Identify`/`Pardon` are `LawCommand`s (not
+`CrimeCommand`, the lock scripts' stream). Tunables `crime.report.timeout_s`, `crime.recognition.*` (`CrimeReportSettings`).
+
+**Concern (LW-AI1, 2026-12-01).** The AI's sight climbs past Curious only toward a target someone has a concern about
+(ai.md "Who sight concerns", `MA4g`); crime decides when a player concerns every observer: **wanted** (the bounty of its
+current jurisdiction `>= crime.concern.wanted_from`; a bounty elsewhere concerns no one here, as no bounty spreads) or
+**caught offending** (an offence somebody saw within `crime.concern.offending_s`; an unseen one, never). Trespassing joins
+with the Stage 4 zones. As built: `sf_crime_bevy/src/concern.rs` `CrimeConcerns` (not saved: rebuilt from the bounty,
+the window is seconds) in `CrimeHostSystems::Concern` after the reports, `ConcernChanged`, and `JurisdictionEntered` on a
+change of `CrimeView::current` (the game fills it from its `at`, with the bounties); the game mirrors the AI's
+`AiConcerning` onto the player's perceivable body.
+
 ### Reactions, arrest, jail
 
 - **Notice on sight** is a perception event in the AI lane (AI29), never a scan; crime supplies the stance.
@@ -331,12 +349,22 @@ Flee }` in the jurisdiction's order, Pay needs the gold; `choose(option, &mut Se
 a `Jailed` fact. The host binds `crime.jail.bounty_per_day` and `crime.law.warn_window_s`. `CrimeEffect::RaiseSkill { skill,
 source }` (A3, 2026-11-29) asks the stats rules for one skill level: the Classic jail sends `Penalty` once a day.
 
+**As built (LW14a, 2026-12-01):** `sf_crime_bevy/src/arrest.rs`, set `CrimeHostSystems::Arrest` after `Reports`.
+`CrimeJurisdictions` (records, option defs, `LawRules`, jail clock, murder kind; an unlisted id is
+`Jurisdiction::standard` from `crime.law.{warn,arrest,pursue}_from` / `kill_on_sight`); `LawQuery::stance` (AI29's
+seam: own-jurisdiction bounty, murder on that ledger, then the guard's `Warning`). `ArrestRequest { Warn, Confront,
+Surrender, Choose, Dismiss }` (one session per player, keyed by player rather than a session id) -> `ArrestEvent`; settling
+writes its `CrimeEffect`s as `LawEffect`s. Heat config and `crime.jail.bounty_per_day` bound here; decay and
+`murder_floor`, `jail.scene_s` come with their rows. The game side (Morrowind records, gold, effects, dialogue) is LW14b.
+
 **Crime tunables** (tunables.md; `crime.law.*` set the default jurisdiction only; heat cooling is AI29's):
 
 | Tunable | Unit | Range | Default | Source |
 |---|---|---|---|---|
 | `crime.report.timeout_s` | s (sim) | 30-900 | 180 | Guess |
 | `crime.recognition.identify_at` / `describe_at` | score 0-1 | 0-1 | 0.6 / 0.25 | Guess |
+| `crime.concern.wanted_from` | bounty | 1-100000 | 1 | Guess (any bounty here: Skyrim's hold guards) |
+| `crime.concern.offending_s` | s (sim) | 0-300 | 20 | Guess |
 | `crime.law.warn_window_s` | s (sim) | 2-30 | 8 | Guess (KCD2, Skyrim warn beat) |
 | `crime.heat.on_flee` / `on_resist` / `on_seen_wanted` | heat level 0-1 | 0-1 | 0.5 / 1.0 / 0.25 | Guess |
 | `crime.law.warn_from` / `arrest_from` / `pursue_from` | bounty | 0-10000 | 1 / 40 / 1000 | Guess |
@@ -466,6 +494,14 @@ merchant), `HeldChanged` (reconcile), daily `cool` (`crime.stolen.cool_*`; Class
   load); a `Report` saves its jurisdiction. Adapter-side migrations of old single-bounty saves: the adapter's spec.
 - Arrest sessions are not saved (the guard re-offers on sight). A `Sentence` resumes mid-scene with its `JailClock`
   (LW15). Unknown object keys are dropped and reported (save.md). Shape golden for v1; no migration yet.
+
+**As built (LW7, 2026-11-29):** shape `sf_crime::save` (`CrimeSave`, `PlayerLaw`, `ObjectLawSave::{diff, apply}`,
+`check`: overlay strictly ordered, one ledger per jurisdiction), section `sf_save_bevy::sections::crime` (order 340,
+after RPG/overlay, before AI), golden `tests/shapes/sf.crime.v1.json`; host `sf_crime_bevy::{crime_save, crime_load}`.
+Entries whose object has no base yet wait in `ObjectLaws` (applied on `insert_base`, saved again as they are), so
+"unknown keys dropped" is not done: crime cannot tell an unloaded cell from a removed object. `HeldLaw` keeps an absent
+player's law and the parts no host resource holds yet (ledgers, reports, sentence until LW9a/LW15); a joining player
+gets its ledger by `adopt_held_law`. `Report.offender` / `Sentence.player` stay `PlayerId` (remap on load: LW9a/LW15).
 
 ## Performance
 
