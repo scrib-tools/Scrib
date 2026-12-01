@@ -343,6 +343,7 @@ mw_saves_bevy = { path = "bevyrrowind/crates/mw_saves_bevy" }
 mw_viewers_bevy = { path = "bevyrrowind/crates/mw_viewers_bevy" }
 mw_walkers_bevy = { path = "bevyrrowind/crates/mw_walkers_bevy" }
 mw_records = { path = "bevyrrowind/crates/mw_records" }
+mw_records_codec = { path = "bevyrrowind/crates/mw_records_codec" }
 mw_rpg = { path = "bevyrrowind/crates/mw_rpg" }
 mw_script = { path = "bevyrrowind/crates/mw_script" }
 mw_stats = { path = "bevyrrowind/crates/mw_stats" }
@@ -429,6 +430,18 @@ debug = false
 # their users; optimized, they expand faster.
 [profile.dev.build-override]
 opt-level = 3
+
+# Cold generic code: the serde codecs of the TES3 record kinds (~1.8 M lines of LLVM IR; run only for
+# native RON patches, record inspection and bake fingerprints). Unoptimized, it builds in seconds
+# instead of minutes (docs/ledger/build.md 2026-12-01).
+[profile.dev.package.mw_records_codec]
+opt-level = 0
+
+# The record load path, kept off the codec crate's unoptimized generics: at opt-level 0 and 1 a crate
+# uses monomorphized items (store methods, drop glue) that a dependency already instantiated; at 2 it
+# instantiates its own (Cargo Book, "Profiles: Overrides"). Small crate, so 2 costs a few seconds.
+[profile.dev.package.mw_records]
+opt-level = 2
 
 # Full debug info for stepping through our code in a debugger.
 [profile.debugging]

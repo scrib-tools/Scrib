@@ -7,13 +7,20 @@ license.workspace = true
 publish = false
 
 [dependencies]
+mw_records_codec.workspace = true
 semver.workspace = true
 sf_mods.workspace = true
 sf_records.workspace = true
 sf_vfs.workspace = true
-# `serde`: TES3 records are serde kinds (native RON patches over vanilla records, fingerprints).
+# `serde`: TES3 records are serde kinds (native RON patches over vanilla records, fingerprints); their
+# codecs are instantiated in `mw_records_codec` (build time).
 tes3 = { workspace = true, features = ["esp", "serde"] }
 thiserror.workspace = true
+
+[dev-dependencies]
+# Measurement test only: load time of the real install (`real_install_load_time`).
+mw_install.workspace = true
+mw_vfs.workspace = true
 
 [lints]
 workspace = true

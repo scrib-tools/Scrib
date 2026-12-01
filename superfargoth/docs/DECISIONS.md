@@ -2171,3 +2171,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   on screen, a panel on a non-colliding chord (sliders, toggles, buttons bound to tunables or scene actions, declared per
   scene as data), a Checks tab with Yes/No/Skip and a note box saved to a file agents read, and the Features panel as one
   of its tabs. Built on `bevy_ui_widgets` (no egui). The world keeps running while the panel is open.
+- 2026-12-01 Build: cold generic code (serde codecs over many types) lives in its own crate built at dev opt-level 0, its
+  hot user at 2 so it never links the cold crate's unoptimized monomorphizations (first: `mw_records_codec`; serde-only
+  generic part via `RecordDb::add_serde_codec`). Find the next with `cargo llvm-lines` (build-perf.md, ledger build.md).
