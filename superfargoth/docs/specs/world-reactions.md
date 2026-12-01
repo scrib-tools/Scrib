@@ -259,6 +259,9 @@ effects), `ResetRules` (class × place kind → ttl; classes include `burnt` and
 the witnesses who saw (`Concern::known_by`); ai-as-built.md "AI19c".
 *As built AI20a (2026-12-01):* `ConcernRules` is the record `sf.ai.concern_rule`, keyed by id
 `<kind>.<relation>.<known|unknown|any>`; relation "self" is `owner`; a missing row is Ignore; ai-as-built.md "AI20a".
+*As built AI20b (2026-12-01):* `sf_ai::notice` (pick, rate limit, overlays vs the weight-2 `notice` drive, a won
+decision pushes a `Reaction` `Investigate`); the band stays with AI8h2's reaction layer; unbuilt rungs stand in
+(Confront/Report/Tidy investigate, Flee glances); ai-as-built.md "AI20b".
 
 IN14, IN15 and LW10 need no AI and can follow IN1. The AI slices wait for 3.10 being wired into the game. Visual
 checks (owner): prefix `WR-` in `bevyrrowind/docs/visual-checks/interaction.md` (smash a crate in a shop, move a shop

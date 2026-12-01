@@ -119,7 +119,7 @@ pub use sight::{
     seen_recently,
 };
 pub use concerns::{
-    AiConcernBoard, AiConcernFeeds, AiConcernInbox, AiConcernPlugin, AiConcernRules, AiConcernSystems, CONCERN_TUNABLES, load_concern_feeds,
+    AiConcernBoard, AiConcernFeeds, AiConcernInbox, AiConcernPlugin, AiConcernRules, AiConcernSystems, AiNoticeConfig, CONCERN_TUNABLES, load_concern_feeds,
 };
 pub use witness::{AiCannotReport, AiWitnesses, CrimeWitnesses, WitnessSight};
 

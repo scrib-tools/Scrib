@@ -51,6 +51,27 @@ pub enum Rung {
     Flee,
 }
 
+impl Rung {
+    /// Every rung, cheapest first.
+    pub const ALL: [Self; 8] = [
+        Self::Ignore,
+        Self::Glance,
+        Self::Bark,
+        Self::Investigate,
+        Self::Confront,
+        Self::Report,
+        Self::Tidy,
+        Self::Flee,
+    ];
+
+    /// Its place on the ladder (`Ignore` 0 ... `Flee` 7), the `notice.rung` drive input.
+    #[must_use]
+    pub fn index(self) -> u8 {
+        // Bounded by `ALL`'s length (8).
+        Self::ALL.iter().position(|&r| r == self).and_then(|i| u8::try_from(i).ok()).unwrap_or(0)
+    }
+}
+
 /// The observer's relation to a concern (module docs; the host decides through [`RelationOf`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ConcernRelation {

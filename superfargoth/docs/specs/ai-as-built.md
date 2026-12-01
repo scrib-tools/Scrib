@@ -3,6 +3,21 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## AI20b: the Notice drive (2026-12-01)
+
+`sf_ai::notice`: `notice()` picks, of the concerns an actor discovered, the heaviest rung (`rung_for`), then
+severity, then lowest id; skips `Ignore` and concerns inside the per-actor, per-concern rate limit (`NoticeMemory`,
+`ai.notice.repeat_s` 30 s Guess) whose due ticks chain (`due + repeat`), so every decision rate notices as often.
+`NoticeAct`: Glance/Bark overlays; Investigate heavy (Confront/Report/Tidy stand in as Investigate, Flee as Glance
+until AI22/AI24/AI37); a heavy rung on a concern another actor claimed glances. Default drives `sf_ai/data/drives.ron`
+(`directive` weight 1 floor 1, `notice` weight 2 over `notice.severity` × `notice.heavy`: beats content above severity
+~0.38). A won decision → `push_investigation`: board claim, earlier investigation cancelled, `DirectiveSource::Reaction`
+(appended; modern rank 3, above Ambient, below Memory) `DirectiveKind::Investigate(Location)` (appended; tier 0 walks
+there and waits) for `ai.notice.investigate_min` 10 game minutes, origin = concern kind. `sf_ai_bevy::AiNoticeConfig`
+bound by `AiConcernPlugin`. Save: `AI_VERSION` 4 → 5, v4's source and kind frozen in `legacy::v4` (v3 and v2 now
+step through it), step 4 registered in `sf_save_bevy::sections::ai`, shape golden `sf.ai.v5.json`. No host system calls
+it yet (AI21 discovery); the game's builtin mod ships no drive records until its host runs the arbiter.
+
 ## AI20a: concern rules as data (2026-12-01)
 
 `sf_ai::concern_rules`: record `sf.ai.concern_rule`, key in the id `<kind>.<relation>.<known|unknown|any>` (one row

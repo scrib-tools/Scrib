@@ -198,6 +198,7 @@ fn frozen(s: sf_ai::SavedStack) -> sf_ai::save::legacy::v2::SavedStack {
         DirectiveKind::Fight(who) => v2::DirectiveKind::Fight(who),
         DirectiveKind::Custom(id) => v2::DirectiveKind::Custom(id),
         DirectiveKind::UseNear { .. } => panic!("no UseNear in v2"),
+        DirectiveKind::Investigate(_) => panic!("no Investigate in v2"),
     };
     let entries = s
         .entries
@@ -252,6 +253,7 @@ fn frozen_source(s: DirectiveSource) -> sf_ai::save::legacy::v3::DirectiveSource
         DirectiveSource::Script => V3::Script,
         DirectiveSource::Quest => V3::Quest,
         DirectiveSource::Ambient => panic!("no Ambient in v3"),
+        DirectiveSource::Reaction => panic!("no Reaction in v3"),
     }
 }
 
@@ -264,7 +266,7 @@ fn frozen_v3(s: sf_ai::SavedStack) -> sf_ai::save::legacy::v3::SavedStack {
         .map(|d| v3::Directive {
             id: d.id,
             spec: v3::DirectiveSpec {
-                kind: d.spec.kind,
+                kind: frozen_kind_v4(d.spec.kind),
                 source: frozen_source(d.spec.source),
                 priority: d.spec.priority,
                 repeat: d.spec.repeat,
@@ -310,4 +312,85 @@ fn a_v3_sf_ai_loads_unchanged_through_the_step_and_v4_keeps_ambient() {
     let back = c.world().resource::<Ai>().0.clone().into_stacks().unwrap();
     assert_eq!(back, got);
     assert!(back[0].iter().any(|d| d.spec == shelter), "{:?}", back[0]);
+}
+
+/// A live kind in v4's frozen form (the test stacks hold no `Investigate`).
+fn frozen_kind_v4(k: DirectiveKind) -> sf_ai::save::legacy::v4::DirectiveKind {
+    use sf_ai::save::legacy::v4::DirectiveKind as V4;
+    match k {
+        DirectiveKind::StayNear { home, radius } => V4::StayNear { home, radius },
+        DirectiveKind::GoTo(to) => V4::GoTo(to),
+        DirectiveKind::Follow(who) => V4::Follow(who),
+        DirectiveKind::Escort { who, to } => V4::Escort { who, to },
+        DirectiveKind::Use(id) => V4::Use(id),
+        DirectiveKind::Fight(who) => V4::Fight(who),
+        DirectiveKind::Custom(id) => V4::Custom(id),
+        DirectiveKind::UseNear { place, radius, want } => V4::UseNear { place, radius, want },
+        DirectiveKind::Investigate(_) => panic!("no Investigate in v4"),
+    }
+}
+
+/// A live stack in v4's frozen form (no `Reaction`, no `Investigate`).
+fn frozen_v4(s: sf_ai::SavedStack) -> sf_ai::save::legacy::v4::SavedStack {
+    use sf_ai::save::legacy::v4;
+    let source = |s: DirectiveSource| match s {
+        DirectiveSource::Record => v4::DirectiveSource::Record,
+        DirectiveSource::Schedule => v4::DirectiveSource::Schedule,
+        DirectiveSource::Memory => v4::DirectiveSource::Memory,
+        DirectiveSource::Script => v4::DirectiveSource::Script,
+        DirectiveSource::Quest => v4::DirectiveSource::Quest,
+        DirectiveSource::Ambient => v4::DirectiveSource::Ambient,
+        DirectiveSource::Reaction => panic!("no Reaction in v4"),
+    };
+    let entries = s
+        .entries
+        .into_iter()
+        .map(|d| v4::Directive {
+            id: d.id,
+            spec: v4::DirectiveSpec {
+                kind: frozen_kind_v4(d.spec.kind),
+                source: source(d.spec.source),
+                priority: d.spec.priority,
+                repeat: d.spec.repeat,
+                limit: d.spec.limit,
+                origin: d.spec.origin,
+            },
+            served: d.served,
+        })
+        .collect();
+    v4::SavedStack { entries, next_id: s.next_id, clock: s.clock, serving: s.serving }
+}
+
+/// `AI20b`: a v4 `sf/ai` (before the `reaction` source and `Investigate`) loads every stack as it was; the
+/// re-save writes v5, and a reaction investigation pushed after the load survives a save and load.
+#[test]
+fn a_v4_sf_ai_loads_unchanged_through_the_step_and_v5_keeps_an_investigation() {
+    use sf_ai::save::legacy::v4;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let base = save(&mut a, SaveRequest::quick());
+    let key = sections::key(sections::AI);
+    let live = stacks();
+    let old = v4::AiSave {
+        actors: live.iter().map(|s| (s.actor(), v4::ActorSave { directives: Some(frozen_v4(s.to_saved())), logical: None })).collect(),
+    };
+    let path = with_extra(&base.path, &[(key.clone(), 4, SectionFlags::NONE, sf_save::encode(&old))]);
+    let (mut b, _) = new_game(dir.path());
+    let report = load(&mut b, LoadRequest::path(&path)).unwrap();
+    assert_eq!(report.migrated, [(key.clone(), 4, sections::AI_VERSION)]);
+    let mut original = live;
+    original.sort_by_key(DirectiveStack::actor);
+    let mut got = b.world().resource::<Ai>().0.clone().into_stacks().unwrap();
+    assert_eq!(got, original);
+
+    let look = DirectiveSpec::new(DirectiveKind::Investigate(at("yard")), DirectiveSource::Reaction).limit(Limit::For { minutes: 10 });
+    got[0].push(look.clone(), t(700), &ModernPolicy, &mut Vec::new());
+    b.world_mut().resource_mut::<Ai>().0 = AiSave::from_stacks(&got);
+    let again = save(&mut b, SaveRequest::quick());
+    let (mut c, _) = new_game(dir.path());
+    let report = load(&mut c, LoadRequest::path(&again.path)).unwrap();
+    assert!(report.migrated.is_empty(), "{:?}", report.migrated);
+    let back = c.world().resource::<Ai>().0.clone().into_stacks().unwrap();
+    assert_eq!(back, got);
+    assert!(back[0].iter().any(|d| d.spec == look), "{:?}", back[0]);
 }

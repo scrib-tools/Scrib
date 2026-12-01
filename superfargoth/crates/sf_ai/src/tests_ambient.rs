@@ -131,23 +131,26 @@ fn the_none_rules_shelter_nobody_and_keep_their_edges() {
 fn ambient_ranks_above_schedule_and_below_memory_scripts_and_quests() {
     use DirectiveSource as S;
     let ranks: Vec<(&str, u8)> = DirectiveSource::ALL.iter().map(|s| (s.name(), s.modern_rank())).collect();
-    assert_eq!(ranks, [("record", 0), ("schedule", 1), ("memory", 3), ("script", 4), ("quest", 5), ("ambient", 2)]);
+    assert_eq!(
+        ranks,
+        [("record", 0), ("schedule", 1), ("memory", 4), ("script", 5), ("quest", 6), ("ambient", 2), ("reaction", 3)]
+    );
 
     // Pushed in a scrambled order at one priority, the modern stack reads quest first, record last.
     let mut stack = DirectiveStack::new(ActorKey(1), GameTime { day: 0, minute: 0 });
     let mut ev = Vec::new();
-    for source in [S::Schedule, S::Quest, S::Record, S::Ambient, S::Script, S::Memory] {
+    for source in [S::Schedule, S::Quest, S::Record, S::Reaction, S::Ambient, S::Script, S::Memory] {
         let spec = DirectiveSpec::new(DirectiveKind::Custom(RecordId::new("x")), source);
         stack.push(spec, GameTime { day: 0, minute: 1 }, &ModernPolicy, &mut ev);
     }
     let order: Vec<&str> = stack.iter().map(|d| d.spec.source.name()).collect();
-    assert_eq!(order, ["quest", "script", "memory", "ambient", "schedule", "record"]);
+    assert_eq!(order, ["quest", "script", "memory", "reaction", "ambient", "schedule", "record"]);
 
     // A higher priority never lifts an ambient pick over a script.
     let lifted = DirectiveSpec::new(DirectiveKind::Custom(RecordId::new("y")), DirectiveSource::Ambient).priority(255);
     stack.push(lifted, GameTime { day: 0, minute: 2 }, &ModernPolicy, &mut ev);
     let order: Vec<(&str, u8)> = stack.iter().map(|d| (d.spec.source.name(), d.spec.priority)).collect();
-    assert_eq!(order[2..5], [("memory", 0), ("ambient", 255), ("ambient", 0)]);
+    assert_eq!(order[3..6], [("reaction", 0), ("ambient", 255), ("ambient", 0)]);
     // `Ord` follows the rank, not the declaration order.
     assert!(DirectiveSource::Ambient < DirectiveSource::Memory);
     assert!(DirectiveSource::Schedule < DirectiveSource::Ambient);

@@ -187,8 +187,22 @@ fn legacy_shapes_match_their_goldens() {
         &shape::<sf_ai::save::legacy::v3::AiSave>(
             None,
             &[
-                &traced::<sf_ai::DirectiveKind>,
+                &traced::<sf_ai::save::legacy::v4::DirectiveKind>,
                 &traced::<sf_ai::save::legacy::v3::DirectiveSource>,
+                &traced::<sf_ai::Limit>,
+                &traced::<sf_ai::Serving>,
+                &traced::<sf_ai::ActivityRef>,
+                &traced::<sf_ai::Arrival>,
+            ],
+        ),
+    );
+    check_golden(
+        &format!("sf.{}.v4", sections::AI),
+        &shape::<sf_ai::save::legacy::v4::AiSave>(
+            None,
+            &[
+                &traced::<sf_ai::save::legacy::v4::DirectiveKind>,
+                &traced::<sf_ai::save::legacy::v4::DirectiveSource>,
                 &traced::<sf_ai::Limit>,
                 &traced::<sf_ai::Serving>,
                 &traced::<sf_ai::ActivityRef>,

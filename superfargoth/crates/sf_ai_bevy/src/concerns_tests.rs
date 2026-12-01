@@ -157,6 +157,14 @@ fn the_tunables_reach_the_board_through_the_store() {
     app.update();
     let cfg = app.world().resource::<AiConcernBoard>().board.config();
     assert_eq!((cfg.cap_per_cell, cfg.cell_shift, cfg.known_cap), (2, 0, 4));
+    // AI20b: the notice rate limit and investigation length.
+    assert_eq!(app.world().resource::<AiNoticeConfig>().0, sf_ai::NoticeConfig::default());
+    for (name, value) in [("ai.notice.repeat_s", "12.5"), ("ai.notice.investigate_min", "3")] {
+        app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+    }
+    app.update();
+    let n = app.world().resource::<AiNoticeConfig>().0;
+    assert_eq!((n.repeat_s, n.investigate_min), (12.5, 3));
 }
 
 #[test]

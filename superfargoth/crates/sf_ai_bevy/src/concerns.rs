@@ -15,7 +15,7 @@
 //!   `merge_by_room`.
 //! - **Expiry:** every tick after the raises.
 //! - **Tunables** (`ai.concern.*`, [`CONCERN_TUNABLES`]): the per-cell cap, the cell size and how many
-//!   witnesses a concern remembers, bound to the board.
+//!   witnesses a concern remembers, bound to the board; `ai.notice.*` (`AI20b`) bound to [`AiNoticeConfig`].
 //!
 //! Not here: discovery by NPCs who were not witnesses (`AI21`), what they do about it (`AI20`), saves
 //! (concerns are rebuilt, never saved). The board is host-only.
@@ -26,7 +26,7 @@ use std::marker::PhantomData;
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
 use sf_ai::{
-    ActorKey, ConcernBoard, ConcernConfig, ConcernFeeds, ConcernIn, ConcernObject, ConcernRules, Feed, PerceptTarget,
+    ActorKey, ConcernBoard, ConcernConfig, ConcernFeeds, ConcernIn, ConcernObject, ConcernRules, Feed, NoticeConfig, PerceptTarget,
 };
 use sf_controller::GroundProbe;
 use sf_coords::WorldPos;
@@ -67,8 +67,32 @@ pub const KNOWN_CAP: Def<u32> = def!(count "ai.concern.known_cap" = 32)
     .lifetime(Lifetime::Live)
     .help("Witnesses a concern remembers as knowing the culprit at most (as ai.perception.witness_max)");
 
-/// The concern tunables (`ai.concern.*`), bound by [`AiConcernPlugin`].
-pub const CONCERN_TUNABLES: &[&dyn AnyDef] = &[&CAP_PER_CELL, &CELL_SHIFT, &KNOWN_CAP];
+pub const NOTICE_REPEAT_S: Def<f32> = def!(float "ai.notice.repeat_s" = 30.0)
+    .range(0.5, 600.0)
+    .unit(Unit::Seconds)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("Seconds before an NPC notices the same concern again (a glance, a bark or an investigation; AI20b rate limit)");
+// Game minutes: no `Unit` for them (the help names it).
+pub const NOTICE_INVESTIGATE_MIN: Def<u32> = def!(count "ai.notice.investigate_min" = 10)
+    .range(1, 240)
+    .unit(Unit::None)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("Game minutes an NPC spends investigating a concern before its routine resumes (AI20b)");
+
+/// The concern tunables (`ai.concern.*`, `ai.notice.*`), bound by [`AiConcernPlugin`].
+pub const CONCERN_TUNABLES: &[&dyn AnyDef] =
+    &[&CAP_PER_CELL, &CELL_SHIFT, &KNOWN_CAP, &NOTICE_REPEAT_S, &NOTICE_INVESTIGATE_MIN];
+
+/// How NPCs notice concerns (`AI20b`, [`sf_ai::notice`]): the rate limit and the investigation length, from the
+/// tunables store.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct AiNoticeConfig(pub NoticeConfig);
 
 /// The board (module docs).
 #[derive(Resource, Clone, Debug)]
@@ -182,6 +206,7 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
         app.init_resource::<AiConcernBoard>()
             .init_resource::<AiConcernFeeds>()
             .init_resource::<AiConcernRules>()
+            .init_resource::<AiNoticeConfig>()
             .init_resource::<AiConcernInbox>()
             .configure_sets(FixedUpdate, AiConcernSystems.after(AiPerceptionSystems::Sight))
             .add_systems(FixedUpdate, raise_concerns::<G>.in_set(AiConcernSystems));
@@ -194,6 +219,8 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
         let _ = app
             .add_tunable(&KNOWN_CAP)
             .bind_resource(|b: &mut AiConcernBoard, v| b.update_config(|c| c.known_cap = u16::try_from(v).unwrap_or(u16::MAX)));
+        let _ = app.add_tunable(&NOTICE_REPEAT_S).bind_resource(|n: &mut AiNoticeConfig, v| n.0.repeat_s = v);
+        let _ = app.add_tunable(&NOTICE_INVESTIGATE_MIN).bind_resource(|n: &mut AiNoticeConfig, v| n.0.investigate_min = v);
     }
 }
 

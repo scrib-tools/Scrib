@@ -1,0 +1,26 @@
+// The framework's default drives (ai.md "Interrupt contract", AI7 records, slice AI20b): every row a mod or a game's
+// base mod may patch or replace. Loaded by `sf_ai::notice` (`DEFAULT_DRIVES`); a host applies it below its mods once
+// it runs the drive arbiter.
+//
+// Weights are IAUS levels (score 0-10, Guess after Dave Mark's 1/2/3/5, ai.md "Scores decide; ranks are defaults"):
+// - `directive` (row 5, weight 1, floor 1): the actor serves its directive stack whenever it has one.
+// - `notice` (row 4, weight 2): a concern the actor noticed whose rung is heavier than a bark (Investigate and up),
+//   scaled by its severity. Compensated product of two considerations: it beats the directive's floor of 1 only when
+//   the product passes 0.5, i.e. severity above (3 - sqrt 5) / 2 ~ 0.38 for a heavy rung (a faint notice never beats content).
+//   Glance and Bark rungs score 0 here: they are overlays and pre-empt nothing.
+// Momentum and commit are 0: a won Notice pushes a `Reaction` directive and the stack serves it from the next
+// decision on, so the drive needs no stickiness of its own.
+[
+  define(kind: "sf.ai.consideration", id: "directive.has", value: (input: "directive.has", range: (0.0, 1.0),
+    curve: Polynomial(slope: 1.0, exponent: 1.0, x_shift: 0.0, y_shift: 0.0))),
+  define(kind: "sf.ai.consideration", id: "notice.severity", value: (input: "notice.severity", range: (0.0, 1.0),
+    curve: Polynomial(slope: 1.0, exponent: 1.0, x_shift: 0.0, y_shift: 0.0))),
+  // The rung's ladder index (Ignore 0, Glance 1, Bark 2, Investigate 3, ...): 0 up to Bark, 1 from Investigate on.
+  define(kind: "sf.ai.consideration", id: "notice.heavy", value: (input: "notice.rung", range: (2.0, 3.0),
+    curve: Polynomial(slope: 1.0, exponent: 1.0, x_shift: 0.0, y_shift: 0.0))),
+
+  define(kind: "sf.ai.drive", id: "directive", value: (considerations: ["directive.has"], weight: 1.0, momentum: 0.0,
+    commit_ticks: 0, floor: Some(1.0), directive: true)),
+  define(kind: "sf.ai.drive", id: "notice", value: (considerations: ["notice.severity", "notice.heavy"], weight: 2.0,
+    momentum: 0.0, commit_ticks: 0)),
+]

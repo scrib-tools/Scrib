@@ -68,6 +68,7 @@ pub mod htn;
 pub mod ids;
 pub mod light;
 pub mod logical;
+pub mod notice;
 pub mod perception;
 pub mod profile;
 pub mod promote;
@@ -162,6 +163,10 @@ pub use trace::{
     PathState, Plan, PlanOutcome, PlanStep, RejectReason, Rejection, TRACE_LEN, Trace, TraceEntry, TraceNames,
     TraceStore, Trigger, format_trace, format_trace_with,
 };
+pub use notice::{
+    DEFAULT_DRIVES, DEFAULT_DRIVES_PATH, DIRECTIVE_HAS_INPUT, NOTICE_DRIVE, NOTICE_RUNG_INPUT, NOTICE_SEVERITY_INPUT, NoticeAct,
+    NoticeConfig, NoticeInputs, NoticeMemory, Noticed, apply_default_drives, notice, push_investigation,
+};
 pub use witness::{WitnessCandidate, WitnessConfig, WitnessScratch, WitnessSeen, WitnessTarget, witness_check};
 
 #[cfg(test)]
@@ -192,6 +197,8 @@ mod tests_light;
 mod tests_logical;
 #[cfg(test)]
 mod tests_notify;
+#[cfg(test)]
+mod tests_notice;
 #[cfg(test)]
 mod tests_perception;
 #[cfg(test)]

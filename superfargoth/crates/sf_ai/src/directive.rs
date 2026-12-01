@@ -68,6 +68,10 @@ pub enum DirectiveKind {
     /// same place and radius ([`Self::stay_near`]). Appended last: older saved kinds keep their
     /// encodings.
     UseNear { place: Location, radius: f32, want: SlotWant },
+    /// Go to a place, look and search around it, then let the stack resume (a [`DirectiveSource::Reaction`]
+    /// to a concern, world-reactions.md "Pipeline" 5, `AI20b`). Appended last: older saved kinds keep their
+    /// encodings.
+    Investigate(Location),
 }
 
 /// The slot tags a [`DirectiveKind::UseNear`] wants, all of them (a verb, a family). Saved as
@@ -89,6 +93,7 @@ impl DirectiveKind {
             Self::Fight(_) => "fight",
             Self::Custom(_) => "custom",
             Self::UseNear { .. } => "use_near",
+            Self::Investigate(_) => "investigate",
         }
     }
 
@@ -107,7 +112,7 @@ impl DirectiveKind {
 /// Who pushed a directive. **Declaration order is the save encoding** (variant index): new
 /// sources are appended, never inserted. The order [`ModernPolicy`] ranks them in is
 /// [`DirectiveSource::modern_rank`] (ai.md drives row 5: record defaults, schedules, ambient
-/// free time, memory-driven goals, scripts, quests), and `Ord` follows that rank.
+/// free time, reactions, memory-driven goals, scripts, quests), and `Ord` follows that rank.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DirectiveSource {
@@ -124,23 +129,28 @@ pub enum DirectiveSource {
     /// A free-time pick on an ambient key edge: shelter from a storm, a dusk lamp round
     /// (ai-freetime.md, AI27). Ranked above `Schedule`, below `Memory`.
     Ambient,
+    /// A reaction to something the actor noticed (investigate a concern, world-reactions.md, `AI20b`).
+    /// Ranked above `Ambient`, below `Memory` (ai.md drives row 5).
+    Reaction,
 }
 
 impl DirectiveSource {
     /// Every source, in declaration (encoding) order.
-    pub const ALL: [Self; 6] = [Self::Record, Self::Schedule, Self::Memory, Self::Script, Self::Quest, Self::Ambient];
+    pub const ALL: [Self; 7] =
+        [Self::Record, Self::Schedule, Self::Memory, Self::Script, Self::Quest, Self::Ambient, Self::Reaction];
 
-    /// The modern rank, lowest first: record 0 < schedule 1 < ambient 2 < memory 3 < script 4 <
-    /// quest 5 (ai-freetime.md "Source and rank"; reactions slot in when AI19-21 add them).
+    /// The modern rank, lowest first: record 0 < schedule 1 < ambient 2 < reaction 3 < memory 4 <
+    /// script 5 < quest 6 (ai-freetime.md "Source and rank", ai.md drives row 5).
     #[must_use]
     pub const fn modern_rank(self) -> u8 {
         match self {
             Self::Record => 0,
             Self::Schedule => 1,
             Self::Ambient => 2,
-            Self::Memory => 3,
-            Self::Script => 4,
-            Self::Quest => 5,
+            Self::Reaction => 3,
+            Self::Memory => 4,
+            Self::Script => 5,
+            Self::Quest => 6,
         }
     }
 
@@ -154,6 +164,7 @@ impl DirectiveSource {
             Self::Script => "script",
             Self::Quest => "quest",
             Self::Ambient => "ambient",
+            Self::Reaction => "reaction",
         }
     }
 }

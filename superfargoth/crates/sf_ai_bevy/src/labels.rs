@@ -190,6 +190,7 @@ fn kind_line(kind: &DirectiveKind, names: &dyn LabelNames, world: &World) -> Str
         DirectiveKind::Fight(a) => format!("fight {}", short_hex(a.0)),
         DirectiveKind::Escort { who, to } => format!("escort {} to {}", short_hex(who.0), place(to)),
         DirectiveKind::Custom(id) => format!("custom {}", id.as_str()),
+        DirectiveKind::Investigate(at) => format!("investigate {}", place(at)),
     }
 }
 
@@ -245,11 +246,11 @@ pub fn label_lines(stack: Option<&DirectiveStack>, names: &dyn LabelNames, world
 }
 
 /// Where line 1 goes, for the path line: `GoTo`'s target, `StayNear`'s home, `UseNear`'s place,
-/// `Escort`'s destination; `None` for kinds with no place (`Use`, `Follow`, `Fight`, `Custom`).
+/// `Escort`'s destination, what `Investigate` looks into; `None` for kinds with no place (`Use`, `Follow`, `Fight`, `Custom`).
 #[must_use]
 pub fn destination(kind: &DirectiveKind) -> Option<&Location> {
     match kind {
-        DirectiveKind::GoTo(to) | DirectiveKind::Escort { to, .. } => Some(to),
+        DirectiveKind::GoTo(to) | DirectiveKind::Escort { to, .. } | DirectiveKind::Investigate(to) => Some(to),
         DirectiveKind::StayNear { home: at, .. } | DirectiveKind::UseNear { place: at, .. } => Some(at),
         DirectiveKind::Use(_) | DirectiveKind::Follow(_) | DirectiveKind::Fight(_) | DirectiveKind::Custom(_) => None,
     }
