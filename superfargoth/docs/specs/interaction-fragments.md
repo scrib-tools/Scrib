@@ -253,6 +253,25 @@ Each row: one deliverable and its exact headless test; the look is the owner's (
   at first break, bodies and draws at `awake_max`, the physics step with 48 hull pieces; one `docs/ledger/interaction.md`
   line and the wiki page update. Not a bench marathon: one headless run.
 
+
+Owner additions 2026-12-01 (in the plan, not for now: built with IN49 when the owner gives the go):
+- **IN49h, solidify open meshes before the cut** (`sf_fracture` `solidify.rs`, called by `fracture.cook` before the sites):
+  a mesh that is not closed (the IN49c census counts them) gets an inner shell offset along its normals by a per-material
+  wall thickness (tunable `mw.interact.fragment.wall_mm.<material>`, Guess) and its border rims filled, so the cut caps a
+  real wall edge. Robust over speed (it runs offline): edges with more than two faces are the known failure of the
+  simple algorithm (Blender manual, Solidify modifier, docs.blender.org/manual/en/5.2/modeling/modifiers/generate/
+  solidify.html: "does not work on geometry where edges have more than two adjacent faces"; its Complex mode exists for
+  them); a mesh solidify cannot close keeps today's double-sided uncapped shards. Test: an open hemisphere bowl comes
+  out closed (every edge two faces), volume = shell area x thickness within 2 %, deterministic bytes.
+- **IN49i, runtime fallback on worker threads** (owner 2026-12-01: "the runtime break could be a good fallback if there
+  are no bake"): a breakable that streams in with no product (no bake run yet, a mod added after the bake) is cut by
+  the same `sf_fracture` code on a worker thread ahead of need and written to the same cache, under the same exception as
+  missing navmesh tiles (CONTRIBUTING "Design constraints", owner 2026-11-26): off the frame, cached to disk, never at
+  the moment of a break. A break before the job is done gets today's boxes. Not parry's `TriMesh::split`: it keeps
+  positions only, no UVs or normals (`parry3d-0.31.1/src/query/split/split_trimesh.rs:76`, read 2026-12-01). Test:
+  headless, a cell with an unbaked breakable fills the cache within N ticks with no frame-thread work; an earlier break
+  spawns boxes; the product equals the bake's bytes.
+
 Parked (not in scope, owner's go needed): several fracture variants per base chosen by `break_seed` (needs the shell to
 pick one set from a list), a coarse/fine piece hierarchy by distance, hit-dependent cuts, scaling pieces with the
 placement's scale, fracturing meshes that are not static cooked models (skinned, animated).

@@ -2182,3 +2182,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-01 (locomotion, owner): climbing and parkour (AC-style traversal) is a future locomotion lane (ROADMAP 3.1b, parked).
   github.com/Banned445/AC1-Movement-Rewritten is a reference only: MIT-labelled but a port of AC1's disassembled code (function
   addresses, RE notes), so clean room per WISHLIST "Reference policy": behaviour specs from an analysis session, never its code.
+- 2026-12-01 (interaction, owner): real fracture pieces (BG-138, interaction-fragments.md IN49a-i) are planned, not for now. Open
+  meshes are solidified before the cut; a missing product is cut on worker threads ahead of need and cached, the same
+  exception as navmesh tiles (never at the break, boxes until ready).
