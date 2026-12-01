@@ -481,6 +481,16 @@ Host details (review C32-R, 2026-12-01, against the code):
   `mw_player_bevy` `a_ready_quick_item_drinks_and_sends_one_item_use`, `an_upper_body_move_plays_in_the_upper_slot_on_its_playhead`;
   `mw_combat` sheet test; `mw_exterior_bevy` `real_install_the_sparring_potion_is_a_restore_health_drink`.
 
+## Weapon skills (C24)
+
+Framework: [combat-skills.md](../../../superfargoth/docs/specs/combat-skills.md) (spec 2026-12-01; build gated on CB-1r).
+Morrowind has no weapon skills: they are a modern-rules addition, Classic refuses the class. The player's fighter gets
+`focus: Some(Pool { max: 100 })` (Guess), NPCs `None`. Each weapon sheet carries one `Skill` move; the sword's
+(`sword_1h.ron`) is a lunging thrust from Morrowind's own one-hand thrust clip, retimed with AN34 `phases`, forward root
+motion, `Thrust`, `mv` 2.4, poise ×2, `focus` 30 (AN37 key poses if the clip reads wrong). Other classes get theirs with
+their sheet (C11). Binding `Control::WeaponSkill` (`key:KeyG`, `pad:LeftTrigger2`) in `mw_controls_bevy`; a fourth HUD
+bar "Focus" in `mw_player_bevy::hud` reads `Combatant` (not a stat role). Owner check CB-19 in `level-sparring`.
+
 ## Events and combat noise (C15)
 
 Other systems read the framework's events (combat.md "Non-lethal and mercy" Events): `HitLanded` (with `credit` and the

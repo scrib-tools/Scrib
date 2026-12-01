@@ -14,8 +14,8 @@ third person. Game-agnostic: content supplies sheets, clips and rules; classic r
 lock-on or hit-stop) sit behind one seam (ARCHITECTURE §1b). Order and slices: [combat roadmap](../../../docs/roadmaps/combat.md).
 
 Non-goals: *whether* and *whom* to fight (`sf_ai`, AI15; C6 only decides how an engaged fighter fights, C0b), view-aware
-AI, paired clips and cutscene kills, damage numbers, weapon skills (later data), dismemberment and mounted combat (parked).
-Ranged and magic are in scope, designed in [combat-delivery.md](combat-delivery.md) (C0c).
+AI, paired clips and cutscene kills, damage numbers, dismemberment and mounted combat (parked).
+Ranged and magic are in scope, designed in [combat-delivery.md](combat-delivery.md) (C0c); weapon skills and focus in [combat-skills.md](combat-skills.md) (C24, decision 21).
 
 Owner direction: Elden Ring in third person (2026-10-27); first person after Dark Messiah / Faithkeeper (kicks, directional
 and charged attacks, parries, environmental kills, finishers; 2026-11-15); the attack comes from the button and the situation, never the
