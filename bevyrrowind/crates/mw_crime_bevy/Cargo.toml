@@ -48,6 +48,8 @@ workspace-hack.workspace = true
 [dev-dependencies]
 bevy_time = { workspace = true, features = ["std"] }
 sf_tunables_bevy.workspace = true
+# `DialogueRequest`: the owner check LW-8 test picks a guard's arrest choices.
+sf_rpg_ui.workspace = true
 # The Arrille's Tradehouse test over the real install (skipped without one).
 mw_install.workspace = true
 mw_records.workspace = true

@@ -4,7 +4,9 @@
 //! evidence chest; a framework `Pay` takes the fine from the player's gold.
 
 use bevy_app::FixedUpdate;
+use mw_rpg_bevy::stats::MwStats;
 use sf_crime::{LawStance, ladder_stance};
+use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_crime_bevy::{ArrestRequest, CrimeArrests, CrimeJurisdictions};
 use sf_rpg::Attrs;
 use sf_rpg::rules::DialogueTick;
@@ -155,4 +157,96 @@ fn a_balmora_guards_arrest_pays_off_the_bounty_and_takes_the_stolen_goods() {
     ticks(&mut app, 3);
     assert_eq!(count(&app, Holder::Player(PlayerId::HOST), mw_rpg_bevy::inventory::GOLD), 400);
     assert_eq!(stat(&mut app, "bounty"), 0);
+}
+
+/// A placed `Guard` in an exterior cell named `town` (its key, NPC record and cell name).
+fn guard_in(db: &RecordDb, town: &str) -> (ActorKey, RecordId, String) {
+    for (_, cell) in db.iter::<Cell>() {
+        if cell.is_interior() || !clean(&cell.name).eq_ignore_ascii_case(town) {
+            continue;
+        }
+        for (&(source, refr), r) in &cell.references {
+            let base = clean(&r.id);
+            if db.get::<tes3::esp::Npc>(&RecordId::new(&base)).is_some_and(|n| clean(&n.class) == mw_crime::GUARD_CLASS) {
+                let key = ActorKey(mw_world::ids::placement_id(&db.source(SourceId(source)).name, refr).0);
+                return (key, RecordId::new(&base), clean(&cell.name));
+            }
+        }
+    }
+    panic!("a guard is placed in {town}")
+}
+
+/// What one greeting choice of a Balmora guard did: the player's gold after it, `GetPCInJail`.
+fn choose(rpg: &mut Rpg, guard: ActorKey, value: i32, sheets: &mw_rpg_bevy::dialogue::WorldSheets<'_>) -> (u64, bool) {
+    let (mut talk, mut view) = rpg.open(guard, sheets).expect("the guard talks");
+    rpg.request(&mut talk, &mut view, &sf_rpg_ui::DialogueRequest::Choose(value), sheets);
+    (rpg.state.pc.loadout.count(&RecordId::new(mw_rpg_bevy::inventory::GOLD)), rpg.pc_in_jail(PlayerId::HOST))
+}
+
+/// Reachability for owner check LW-8 in the game, without the AI side (no guard walks up yet): a bounty set from
+/// the dev console (`SetPCCrimeLevel`), then talking to a real Balmora guard offers the arrest choices; one choice's
+/// result script takes the fine from the player's gold, another sends the player to jail (`GoToJail`:
+/// `GetPCInJail` 1). The calls leaving the dialogue (`mw_rpg_bevy` `crime_hooks` tests), the fine and the
+/// confiscation (above) and the prison (`tests_jail`) are proven by their own tests.
+#[test]
+fn a_balmora_guard_offers_pay_and_jail_to_a_player_with_a_console_bounty() {
+    const GOLD_HELD: u64 = 500;
+    let Some(db) = tests::install_db() else { return };
+    let db = Arc::new(db);
+    let mut app = bounty_app(db.clone());
+    ticks(&mut app, 2);
+    go_to(&mut app, "hlaalu");
+    let (guard, base, cell) = guard_in(&db, "Balmora");
+    let named = app.world().resource::<MwJurisdictions>().0.npc_law.get(&guard).cloned();
+    assert!(named.as_ref().is_none_or(|l| *l == j("hlaalu")), "{base} keeps Hlaalu's law: {named:?}");
+
+    // The console line: a script write to the single value, which the mirror moves into Hlaalu's counter.
+    let mut rpg = Rpg::new(db.clone()).expect("an Rpg over the install");
+    let out = rpg.run_console("SetPCCrimeLevel 150", None, &mw_rpg_bevy::dialogue::WorldSheets(app.world())).expect("the console runs it");
+    assert!(out.iter().any(|l| l.contains("CounterSet")), "a bounty write: {out:?}");
+    // The game's host sends the console's stat write as this command (`stat_commands`).
+    let mut characters = app.world_mut().query::<&PlayerCharacter>();
+    let owner = StatOwner::Player(characters.single(app.world()).unwrap().key);
+    let single = app.world().resource::<MwStats>().table.idx.bounty;
+    app.world_mut().write_message(StatCommand::new(owner, CauseKind::Script, vec![StatOp::CounterSet { stat: single, value: 150.0 }]));
+    ticks(&mut app, 3);
+    assert_eq!((stat(&mut app, "bounty"), stat(&mut app, "bounty.hlaalu")), (150, 150));
+
+    assert!(rpg.add_actor(guard, &base, &cell), "{base} in {cell}");
+    rpg.state.pc.loadout.add(RecordId::new(mw_rpg_bevy::inventory::GOLD), u32::try_from(GOLD_HELD).unwrap(), Attrs::new()).expect("gold");
+    let sheets = mw_rpg_bevy::dialogue::WorldSheets(app.world());
+    let (_, view) = rpg.open(guard, &sheets).expect("the guard talks");
+    let choices: Vec<_> = view.choices().iter().map(|c| (c.label.clone(), c.value)).collect();
+    eprintln!("{base} in {cell} greets a 150 bounty with {choices:?}");
+    assert!(choices.len() >= 2, "the arrest greeting offers choices: {choices:?}");
+
+    let mut paid = None;
+    let mut jailed = None;
+    for (label, value) in &choices {
+        let mut fresh = Rpg::new(db.clone()).expect("an Rpg");
+        assert!(fresh.add_actor(guard, &base, &cell));
+        fresh.state.pc.loadout.add(RecordId::new(mw_rpg_bevy::inventory::GOLD), u32::try_from(GOLD_HELD).unwrap(), Attrs::new()).expect("gold");
+        let (gold, in_jail) = choose(&mut fresh, guard, *value, &sheets);
+        eprintln!("  {label:?} ({value}): gold {gold}, in jail {in_jail}");
+        if gold < GOLD_HELD && !in_jail {
+            paid = Some(label.clone());
+        }
+        if in_jail {
+            jailed = Some(label.clone());
+        }
+    }
+    assert!(paid.is_some(), "a choice pays the fine from the gold: {choices:?}");
+    assert!(jailed.is_some(), "a choice goes to jail: {choices:?}");
+
+    // The check's second town: Sadrith Mora is under another law, with a guard to talk to.
+    let map = app.world().resource::<MwJurisdictions>().0.clone();
+    let (_, _, far) = guard_in(&db, "Sadrith Mora");
+    let grid = db
+        .iter::<Cell>()
+        .find(|(_, c)| !c.is_interior() && clean(&c.name) == far)
+        .map(|(_, c)| c.data.grid)
+        .expect("Sadrith Mora's cell");
+    let law = map.cell(&mw_crime::MwCellKey::Exterior(grid.0, grid.1)).map(|(jur, _)| jur.clone());
+    eprintln!("Sadrith Mora is under {law:?}");
+    assert!(law.is_some_and(|l| l != j("hlaalu")), "another jurisdiction than Balmora's");
 }
