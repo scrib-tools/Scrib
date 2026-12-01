@@ -341,7 +341,7 @@ teaches "Dwemer"), confirmed by the green line; reachability `the_lab_pair_chats
 `Attack`, `mw_rpg_bevy::dialogue::lab_voices`) cue the nearest NPC's Thief / Attack voice, confirmed by the green line;
 reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. Later dialogue checks add their NPCs and keys here.
 
-## AI lab (spec AIL-S 2026-12-01; to build AIL-2a, AIL-2b)
+## AI lab (spec AIL-S 2026-12-01; built AIL-2a1, AIL-2a2; to build AIL-2b1..2b3)
 
 `levels/ai-lab.ron`, scene `level-ai` (camera `overview`, start hour 12, weather clear, `--set ai.labels=true`; the
 labels: `superfargoth/docs/specs/ai-debug.md`). Every AI owner check runs here from now on (lane roadmap AIL rows);
@@ -384,37 +384,50 @@ rounds on a town's exterior cells (`mw_ai::lamp_rounds`): a level has neither. A
 lamplighter `eldafire` (the Seyda Neen round's, refuse rules already pass), one wanderer with no schedule (record
 `AI_W` only, the control). Five NPCs: tier 2 all, well under the High cap of 128 (AIM).
 
-**Keys** (lab only; none of them bound by the game: checked against `mw_controls_bevy` defaults W A S D E Q R F I Tab
-Space Shift Ctrl, the journal J, map M, UI X C, dev keys H Y P T K O V G B U Delete F1-F12 backquote; digits 1-4 are
-the reply keys while a reply panel is open). One line on screen (the scene's own, no global dev overlay):
-`N select  ,/. prev/next  5 dawn  6 noon  7 dusk  8 night  9 next edge  0 storm  L door  Z sit`
-- `N` selects the NPC whose head is nearest the screen centre (`pick_actor`); `,` / `.` cycle the cast.
-- `5`-`8` skip forward to the next 06:00 / 12:00 / 19:00 / 23:00 as the game's services do (`mw_rpg_bevy/src/
+**Controls: the scene kit** (`superfargoth/docs/specs/test-scene-kit.md`, merged 2026-12-01; replaces the bare key
+table AIL-S planned): `levels/ai-lab.kit.ron`, Ctrl+Backspace (pad L3+R3) opens the panel, the kit's toast confirms
+every press with the action's own text, nothing global on screen. Quick keys are `Alt+5`..`Alt+9` only (`Alt+1..4`
+would collide with the reply digits: TK-6's `quick_keys_and_the_open_chord_collide_with_no_game_or_dev_key` checks
+every kit). Sections and buttons (action id, quick key):
+| section | buttons |
+|---|---|
+| NPC | Select nearest (`select`, Alt+5), Previous (`prev`), Next (`next`), Through the load door (`door`, Alt+8), Sit on a free seat (`sit`, Alt+9) |
+| Time | Dawn 06:00 (`dawn`), Noon 12:00 (`noon`), Dusk 19:00 (`dusk`), Night 23:00 (`night`), Next schedule edge (`edge`, Alt+6) |
+| Weather | Storm on/off (`storm`, Alt+7) |
+- `select` picks the NPC whose head is nearest the screen centre (`pick_actor`); `prev` / `next` cycle the cast.
+- `dawn`..`night` skip forward to the next 06:00 / 12:00 / 19:00 / 23:00 as the game's services do (`mw_rpg_bevy/src/
   dialogue/services.rs:1155-1168`): `GameClock::skip` **and** `AiTimeSkips::record(from, now)`, without which no
   fast-forward runs (`sf_ai_bevy/src/logical.rs:516-527`); the NPCs are then placed by the tier-0 fast-forward (MA7b).
-  The MWScript calendar is not moved (the lab runs no scripts); `9` skips to `edge_lead_min` game minutes (lab data, 2) before the selected NPC's next schedule edge
-  (else any cast member's), so the walk can be watched starting. Hours only go forward (the stack ignores a past
-  clock, ai-schedules.md AI11-REV), so there is no reset key: relaunch the scene.
-- `0` toggles a forced **Ashstorm** and back to clear, on every climate (`mw_environment_bevy::weather::force_live`,
+  The MWScript calendar is not moved (the lab runs no scripts); `edge` skips to `edge_lead_min` game minutes (lab
+  data, 2) before the selected NPC's next schedule edge (else any cast member's), so the walk can be watched starting.
+  Hours only go forward (the stack ignores a past clock, ai-schedules.md AI11-REV), so there is no reset: relaunch.
+- `storm` toggles a forced **Ashstorm** and back to clear, on every climate (`mw_environment_bevy::weather::force_live`,
   the C key's path, `mw_devtools_bevy/src/live_ab.rs:533-551`). Not a thunderstorm: the AI's storm key counts only
   Ashstorm, Blight and Blizzard, Rain and Thunderstorm feed the rain key (`mw_exterior_bevy/src/ai_ambient.rs:13-16`).
-- `L` sends the selected NPC through the load door (`mw_walkers_bevy::send_to::send_to`, the `ai.sendto` verb, AI-18).
-- `Z` tells the selected NPC to sit on a free seat (`use_verb::use_near` with `seat` within `mw.ai.use_radius_m`,
+- `door` sends the selected NPC through the load door (`mw_walkers_bevy::send_to::send_to`, the `ai.sendto` verb, AI-18).
+- `sit` tells the selected NPC to sit on a free seat (`use_verb::use_near` with `seat` within `mw.ai.use_radius_m`,
   the `ai.use` verb and its tunable, `use_verb.rs:43`, AI-20).
-- Every press writes one confirmation under the key line until the next press, e.g. `selected: eldafire`, `skipped
-  to 19:00 (7 h 0 min)`, `storm on`, `eldafire -> Balmora, Eight Plates: 1 door`, `no NPC selected` (no timer: no
-  timing value to declare, and the last action stays visible).
+- Confirmations (the action's return, shown by the kit's toast), e.g. `selected: eldafire`, `skipped to 19:00 (7 h 0
+  min)`, `storm on`, `eldafire -> Balmora, Eight Plates: 1 door`, `no NPC selected`.
 
-**Reachability (AIL-2b, headless over the real install, read from the level file):**
+**Seams the storm station needs (found at AIL-2b, 2026-12-01; not in AIL-2a1):** free time shelters only the
+shelterers `mw_ai::AmbientIndex` finds in cell placements (`MorrowindAmbientRules::new(night, shelterers)`,
+`mw_ai/src/ambient.rs:157`), and "outdoors" is Morrowind's exterior only (`AmbientShelters::exterior`,
+`mw_walkers_bevy/src/ambient.rs:149,429`): a level worldspace is neither. The lab adds its shelterers (every `ai`
+actor that passes `shelter_veto`, the same rule as the index) to the rules it builds, and `AmbientShelters` gains a
+set of extra outdoor worldspaces (the lab's), framework-neutral, empty in the game. The lab's lamp round goes into
+the same rules (`with_round`), its schedules into the index before `MorrowindSchedules::new` (`ai_schedules::add`):
+all at app build, where the level setup is known.
+
+**Reachability (AIL-2b3, headless over the real install, read from the level file):**
 `every_ai_lab_station_is_reached_in_a_day` (fast-forward a day from 12:00: the shopkeeper at the counter by 08:00
 and within its bed window's 3 m after 20:00, each commoner within its bed's 3 m after 21:00, the lamplighter's round
 relights all 6 lamps after dusk, an Ashstorm forced at noon puts the commoners under the shed roof),
 `the_ai_lab_storm_key_turns_the_storm_on` (the `0` key's force makes `ai_ambient`'s storm share reach
 `ai.ambient.storm_on` in the level worldspace: a level's weather site is not proven yet; if it reads 0 the lab feeds
 its own site and says so), `the_ai_lab_load_door_links_to_the_eight_plates` (a `send_to` route of one door),
-`the_ai_lab_seats_offer_slots_every_cast_body_can_play` (the AI14c probe on the lab's furniture),
-`the_ai_lab_keys_are_bound_by_nothing_else` (the key list against the game's input map, the dialogue screen's digits
-1-9 only while it is open, and the global dev keys).
+`the_ai_lab_seats_offer_slots_every_cast_body_can_play` (the AI14c probe on the lab's furniture). The kit's keys are
+checked by TK-6's test over every `levels/*.kit.ron` (the planned `the_ai_lab_keys_are_bound_by_nothing_else` is that).
 
 Review (AIL-REV, 2026-12-01): time keys must also `AiTimeSkips::record` (skip alone fast-forwards nothing); the storm
 key forces Ashstorm (Thunderstorm is the rain key); beds are a stay until AN30c bakes lie clips (the spec said
