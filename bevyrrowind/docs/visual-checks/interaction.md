@@ -17,12 +17,14 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Owner 2026-11-26 (dev exe at 1c699df9, Arrille's Tradehouse with sound, proof `1 swing doors indexed`): (1) yes ("Door opens and closes"). (2) yes ("the sound of door worked (just tried)"; cues `door heavy open` / `door heavy close` in the log), so AU-5 passes with it. (3)-(5) not answered.
 - Status: partly confirmed 2026-11-26 (q1, q2); q3-q5 awaiting owner.
 
-### IN-19: Snuff and relight candles and lanterns (`owner_launch.sh view "Seyda Neen, Arrille's Tradehouse"`; IN19c)
+### IN-19: Snuff and relight candles and lanterns (`owner_launch.sh view "Seyda Neen, Arrille's Tradehouse"`; IN19c, re-registered after IN47)
 - Kind: game location, player mode, default flags, any hour (interior). Proof in `last.log`: `interact: N LIGH records, M snuffable fire lights` (M > 0) and `interact: K lights indexed in` (K > 0).
-- Do: face a candle or a wall lantern (fixed flames have no name), press E, then E again.
-- Ask (yes/no): (1) Does the prompt read "Snuff" on a burning candle and "Relight" once it is out? (2) After Snuff: does the light it cast on the walls and table go out, and its flame/glow disappear, with nothing else of the candle or lantern missing? (3) Relight: does it come back exactly as before? (4) Snuff one, walk out to Seyda Neen and back in: is it still out?
-- Known, not part of this check: the fire's loop sound keeps playing; NPCs don't see the darkness yet (AI light copy); carryable lanterns keep "Take" (snuff on the hold list, no hold list UI yet).
-- Status: **blocked, owner 2026-11-27 (exe main 5b29ccaa)**: could not test, E is "Take" on the candles and lanterns (carryable LIGH), so Snuff is never offered. Fix for later (owner 2026-11-27: not for the running loops).
+- Reachable (headless, real install): `mw_interaction_bevy` `tests_reach.rs` `the_tradehouse_lights_offer_take_and_snuff_then_relight_and_list_both` (the room's 6 carryable lights: the 4 candles are Arrille's and show `E Snuff  Q Take` with Q held to take; the 2 lanterns show `E Take  Q Snuff`; Relight on the same key after Snuff; held E lists Take and Snuff). Reload: `tests_light.rs` `snuff_and_relight_are_saved_and_a_saved_state_is_restored`.
+- Do: face a candle, tap E, then E again; face a lantern, tap Q, then Q again; snuff one, walk out to Seyda Neen and back in.
+- Ask (yes/no): (1) On a candle the prompt reads `E Snuff`, and on a lantern `E Take  Q Snuff`; after snuffing, the same key reads Relight? (2) After Snuff, does the light it cast on the walls and table go out, with nothing else of the candle or lantern missing? (3) Relight: does the light come back as before? (4) Snuffed, out to Seyda Neen and back in: is it still out?
+- Known, not part of this check: the flame and glow particles stay after Snuff (BG-102, open); the fire's loop sound keeps playing; NPCs don't react to the darkness yet.
+- History: blocked by the owner 2026-11-27 (exe main 5b29ccaa: E was Take on every carryable light, Snuff unreachable, BG-41); fixed by the contextual actions IN47a-e, which the owner passed 2026-11-29.
+- Status: **awaiting owner** (re-registered 2026-12-01).
 
 ### IN-38: Break a crate or a pot with the dev key (`owner_launch.sh view "Seyda Neen"`; IN38b1 + IN38b2, BG-42 fix)
 - Kind: game location (dev build), player mode, default flags, daytime, the crates and barrels on the docks (chargen's: a new game's census officer hides them, a dev start keeps them). Proof in `last.log`: `interact: breakables: N records (Barrel .., Crate .., ...)` with Crate and Barrel listed, then per press `interact: dev break: ... blunt on chargen_crate_01` (or another dock crate) and `break <id> stage 0: Live`.
