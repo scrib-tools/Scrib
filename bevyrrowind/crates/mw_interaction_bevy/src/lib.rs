@@ -120,6 +120,8 @@ mod tests_debris;
 #[cfg(test)]
 mod tests_door_body;
 #[cfg(test)]
+mod tests_hearing_reach;
+#[cfg(test)]
 mod tests_input;
 #[cfg(test)]
 mod tests_light;
