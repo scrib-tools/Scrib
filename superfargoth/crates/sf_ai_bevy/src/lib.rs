@@ -74,6 +74,7 @@ mod perception_gizmos;
 pub mod schedule;
 pub mod sight;
 pub mod slots;
+pub mod witness;
 
 pub use alloc::{
     ALLOC_TUNABLES, AiAllocPlugin, AiAllocSettings, AiAllocStats, AiAllocSystems, AiDecideGate, AiDecideStats,
@@ -116,6 +117,7 @@ pub use sight::{
     AiPerceptClock, AiPerceptionSystems, AiRays, AiSightCache, AiSightPlugin, LosScratch, ProbeLos, VISIBILITY_UNMODELLED,
     seen_recently,
 };
+pub use witness::{AiCannotReport, AiWitnesses, CrimeWitnesses, WitnessSight};
 
 #[cfg(test)]
 mod alloc_tests;
@@ -123,6 +125,8 @@ mod alloc_tests;
 mod ambient_tests;
 #[cfg(test)]
 mod concern_tests;
+#[cfg(test)]
+mod witness_tests;
 #[cfg(test)]
 mod damage_tests;
 #[cfg(test)]

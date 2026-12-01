@@ -213,7 +213,7 @@ impl Default for SightScratch {
 }
 
 /// The resolve of an actor with neither profile nor states: exactly the globals.
-fn global_perception(s: &AiPerceptionSettings, tick: u64) -> EffectivePerception {
+pub(crate) fn global_perception(s: &AiPerceptionSettings, tick: u64) -> EffectivePerception {
     resolve(&PerceptionProfile::default(), &PerceptionStates::new(), |_| None, &s.awareness, &s.sight, &s.search, tick)
 }
 

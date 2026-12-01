@@ -77,6 +77,7 @@ pub mod sight;
 pub mod slot_use;
 pub mod state;
 pub mod trace;
+pub mod witness;
 
 pub use alloc::{
     AllocConfig, AllocInput, AllocStats, Allocation, Allocator, CpuTier, Pin, Tier, TierCaps, TierChange,
@@ -154,6 +155,7 @@ pub use trace::{
     PathState, Plan, PlanOutcome, PlanStep, RejectReason, Rejection, TRACE_LEN, Trace, TraceEntry, TraceNames,
     TraceStore, Trigger, format_trace, format_trace_with,
 };
+pub use witness::{WitnessCandidate, WitnessConfig, WitnessScratch, WitnessSeen, WitnessTarget, witness_check};
 
 #[cfg(test)]
 mod tests;
@@ -199,3 +201,5 @@ mod tests_sight;
 mod tests_slot_use;
 #[cfg(test)]
 mod tests_traverse;
+#[cfg(test)]
+mod tests_witness;

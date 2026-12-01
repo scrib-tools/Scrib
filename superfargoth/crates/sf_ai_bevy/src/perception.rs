@@ -15,7 +15,7 @@ use bevy_ecs::prelude::*;
 use glam::Vec3;
 use sf_ai::{
     AwarenessConfig, AwarenessMeter, EffectivePerception, LightConfig, PerceptTarget, PerceptionProfile, PerceptionState,
-    PerceptionStates, ReactConfig, SearchConfig, SearchPatternConfig, SightBudget, SightConfig, SightTimer,
+    PerceptionStates, ReactConfig, SearchConfig, SearchPatternConfig, SightBudget, SightConfig, SightTimer, WitnessConfig,
 };
 use sf_coords::WorldPos;
 use sf_records::{RecordDb, RecordId};
@@ -245,6 +245,14 @@ pub const LIGHT_FALLOFF_EXP: Def<f32> = gp(def!(float "ai.perception.light_fallo
     .range(1.0, 8.0)
     .help("Exponent k of a light's falloff window saturate(1 - (d/r)^k)^2 (UE4/Frostbite use 4)"));
 
+pub const WITNESS_RADIUS_M: Def<f32> = gp(def!(float "ai.perception.witness_radius_m" = 25.0)
+    .range(1.0, 100.0)
+    .unit(Unit::Meters)
+    .help("Event-time witness check: actors within this of an event count as there, at any tier (AI19b; a crime request passes its own)"));
+pub const WITNESS_MAX: Def<u32> = gp_count(def!(count "ai.perception.witness_max" = 32)
+    .range(1, 256)
+    .help("Most witnesses one event lists, the nearest kept (AI19b)"));
+
 /// The perception tunables (`ai.perception.*`, `ai.awareness.*`), bound by [`add_perception_tunables`].
 pub const PERCEPTION_TUNABLES: &[&dyn AnyDef] = &[
     &SIGHT_RANGE_M,
@@ -301,6 +309,8 @@ pub const PERCEPTION_TUNABLES: &[&dyn AnyDef] = &[
     &DARK_THRESHOLD,
     &ROOF_SKY_MUL,
     &LIGHT_FALLOFF_EXP,
+    &WITNESS_RADIUS_M,
+    &WITNESS_MAX,
 ];
 
 /// The global perception config, bound from [`PERCEPTION_TUNABLES`]. A change (a tunable reload)
@@ -319,6 +329,8 @@ pub struct AiPerceptionSettings {
     pub hearing: HearingConfig,
     /// Curious / Suspicious band reactions (`AI8h`, `sf_ai::react`).
     pub react: ReactConfig,
+    /// The event-time witness check (`AI19b`, [`crate::witness`]).
+    pub witness: WitnessConfig,
 }
 
 macro_rules! bind {
@@ -384,6 +396,8 @@ pub fn add_perception_tunables(app: &mut App) {
     bind!(app, DARK_THRESHOLD, |s, v| s.light.dark_threshold = v);
     bind!(app, ROOF_SKY_MUL, |s, v| s.light.roof_sky_mul = v);
     bind!(app, LIGHT_FALLOFF_EXP, |s, v| s.light.light_falloff_exp = v);
+    bind!(app, WITNESS_RADIUS_M, |s, v| s.witness.radius_m = v);
+    bind!(app, WITNESS_MAX, |s, v| s.witness.max = v);
 }
 
 // --- Components -------------------------------------------------------------------------------

@@ -3,6 +3,15 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## AI19b: event-time witness query (2026-12-01)
+
+Core `sf_ai::witness_check`: candidates with feet within the radius, nearest first (`ActorKey` on ties), capped at
+`witness_max`; *saw* = `sight_rate` (range, cone, visibility × alertness ≥ `skip_gain`, never "seen before") then a
+chest ray, head on block, cast synchronously in two batches. Host `sf_ai_bevy::AiWitnesses<G>` (system param, every
+non-`Dormant` `AiObserver`, any tier, culprit body skipped; no probe = nobody saw); `AiCannotReport` and players
+can't report. `CrimeWitnesses` = crime's `WitnessQuery` (`heard` = within the request radius: distance-only hearing,
+spaces unmodelled as in sight; `visibility` 0 unless seen). Tests `sf_ai/src/tests_witness.rs`, `sf_ai_bevy/src/witness_tests.rs`.
+
 ## AI19a: concern board core `sf_ai::concern` (2026-12-01)
 
 `ConcernBoard` per (worldspace, partition cell at `cell_shift` -1 = 128 m), `cap_per_cell` 16 (both Guess, bound in

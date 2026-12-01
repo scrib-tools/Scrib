@@ -398,7 +398,7 @@ in `ActorKey` order; cached `sight_cache_s` unless a side moves > `cache_move_m`
 reach, then `path_distance`.
 **Tier 1**: sight every `tier1_period_s` and hearing by distance + same space, no rays or paths. **Tier 0**: none.
 **Event-time queries** (witnesses, alarms, greetings) stay tier-independent: a full check over every simulated actor
-within `witness_radius_m`, outside the cap, nearest first up to `witness_max`. Floor share 0.15 ms per tick (sight,
+within `witness_radius_m`, outside the cap, nearest first up to `witness_max` (AI19b: `sf_ai_bevy::witness`). Floor share 0.15 ms per tick (sight,
 hearing, light); `ai.stats` reports perception ms per tier and rays issued/deferred. 48 tier-2 actors at 10 Hz ≈ 5
 checks per tick (≤ 10 rays) plus ≤ 3 light rays per player: fits Floor's cap.
 
