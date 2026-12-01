@@ -423,3 +423,19 @@ fn the_ai_lab_cast_passes_the_vetoes() {
     let lamps = (1u128..=6).map(PlacementId);
     assert_eq!(LampRounds::default().insert_placed("ai lab", npc, ActorKey(99), lamps), Ok(()));
 }
+
+/// `MA5`: the installed game's awareness settings are the fallbacks `mw_ai::awareness` ships (`OpenMW`'s editor
+/// defaults); printed either way.
+#[test]
+fn awareness_settings_from_the_real_install_match_the_fallbacks() {
+    use mw_ai::awareness::AwarenessGmst;
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let read = AwarenessGmst::from_db(&content.db);
+    println!("awareness settings: {read:?}");
+    assert_eq!(read, AwarenessGmst::default());
+}

@@ -295,6 +295,12 @@ a `StatCommand` on the speaker); the unsaved `ai_settings` overlay and `Actor.ai
   `mw_rpg::persuasion`.
 - **Awareness** (`DetectionModel`): `awarenessCheck` (`mechanicsmanagerimp.cpp` 1603) with its sneak, attribute,
   fatigue, chameleon/invisibility and facing terms; light enters only through `VisibilityFactors` (AI8d, crime LW0b), never inside MA5.
+  **As built (MA5, 2026-12-01):** `mw_ai::awareness` (OpenMW `ca5e2576`, `mechanicsmanagerimp.cpp` 1603-1674 and
+  `creaturestats.cpp` 39-53 read from source): `AwarenessGmst::from_db` (fallbacks = OpenCS `defaultgmsts.cpp`; the
+  install's Morrowind.esm reads the same: `fSneakSkillMult` 1, `fSneakBootMult` -1, distance 0.5 + 0.002/unit, view
+  1.5 / 0.5), `target_term` (x, the Meter's concealment), `observer_term` (y; 0 without a facing; behind = more than
+  90 degrees), `classic_concealment` (x - y), `awareness_check(roll)` (dead or disabled never). Pure: the Classic
+  preset's `AiDetectionRules` wiring (observer stats from crime's views) is a later row.
 - **Perception profile** (`mw_ai::perception`, AI0g; ai.md "Perception profile"): presets and state records in
   `bevyrrowind/data/ai/perception.ron`, curves as `mw.perception.*` tunables (source `Guess` unless OpenMW gives the
   number; OpenMW lines below checked on a local checkout at `4e718b50`, `awarenessCheck` at 1603 as at `b8285cc9`).
@@ -591,7 +597,7 @@ filters through a new function family; named enemies remembering and returning a
 | **MA2** packages | AI_* records and MWScript functions → directives, OpenMW `StackPolicy`, `GetAIPackageDone` | exact stack orders vs OpenMW cases; script tests per function | AI4 |
 | **MA3** wander methods (**built 2026-11-18**) | Morrowind wander/idle method set on `sf_ai`; `PathWalkScaffold` removed | headless: wanderers stay within radius; idle chances exact (`roll_idle_with` vs OpenMW `getRandomIdle` at b8285cc; `drive_tests.rs` runs the real Bevy `drive`) | AI6 |
 | **MA4** settings | Hello/Fight/Flee stats + considerations | exact ratings vs OpenMW formulas | AI7 |
-| **MA5** awareness | `awarenessCheck` port as `DetectionModel` Classic; Meter profile split (AI0g) | exact vs formula cases; Classic ignores profile sight fields | AI8 |
+| **MA5** awareness | `awarenessCheck` port as `DetectionModel` Classic; Meter profile split (AI0g) | exact vs formula cases; Classic ignores profile sight fields; **port done 2026-12-01** (`mw_ai::awareness`, 4 + 1 real-install tests), game wiring with the Classic preset | AI8 |
 | **MA6** crime | glue only: a guard's crime `Stance` (crime.md ladder) -> directives (`Warn` approach, `Arrest` talk, `Pursue`, `Attack`); witnesses, reports and bounty are `mw_crime`'s (crime lane decision 14) | scripted stance changes give the expected directive | MA5 |
 | **MA7** fast-forward | `fastForward` rules | exact placement for wanderers and travellers | AI10 |
 | **MA8** schedules | data pack (three patterns, guards unscheduled), anchors, validator, `ai.schedules` setting | validator report per pattern on a real install; classic = vanilla stacks; unresolved anchors keep vanilla | AI10, AI11, AI12 |

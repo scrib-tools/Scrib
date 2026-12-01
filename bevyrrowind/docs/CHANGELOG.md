@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (npc-ai, MA5): Morrowind's own sneak-detection roll (sneak skill, boots, distance, fatigue, Chameleon, Invisibility against the watcher's skill, facing and Blind) is ported, checked against OpenMW's formula and the game's own settings; the Classic rules will use it (Modern keeps its awareness meter).
 - 2026-12-01 (npc-ai, MA8f): shops whose keeper keeps hours lock their street doors at night (20:00-08:00) and open when the keeper is back; the keeper walks through its own locked door, other NPCs are turned away; taverns stay open. Classic keeps shops open (switch `mw.rules.ai.shops_lock_at_night`). For now only NPCs obey the lock: the player's door lock check comes with the crime lane.
 - 2026-12-01 (npc-ai, AI27g): street lamps are dark by day: at dawn the town's lamplighter walks the street and puts the lamps out, at dusk lights them again (also over a wait). Classic keeps them lit all day (switch `mw.rules.ai.lamps_dark_by_day`). Owner check: AI lab, Dusk then Dawn button (AI-22).
 - 2026-12-01 (combat-feel, BG-123): sword attacks no longer slide you forward: the step-in only closes the distance your blade can't already reach (each kind of swing has its own reach) and moves at most a short step, about walking pace.

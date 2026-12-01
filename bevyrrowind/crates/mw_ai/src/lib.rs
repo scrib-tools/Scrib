@@ -18,6 +18,7 @@
 //!   rating and flee decision (`MA4f`), the greeting state machine (`MA4c1`).
 
 pub mod ambient;
+pub mod awareness;
 pub mod fast_forward;
 pub mod lab;
 pub mod lamp_rounds;
@@ -51,6 +52,8 @@ pub use wander::{
 mod tests;
 #[cfg(test)]
 mod tests_ambient;
+#[cfg(test)]
+mod tests_awareness;
 #[cfg(test)]
 mod tests_fast_forward;
 #[cfg(test)]
