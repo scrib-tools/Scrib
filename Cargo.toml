@@ -269,6 +269,8 @@ sf_save = { path = "superfargoth/crates/sf_save", version = "0.1.0" }
 sf_save_bevy = { path = "superfargoth/crates/sf_save_bevy", version = "0.1.0" }
 sf_scene = { path = "superfargoth/crates/sf_scene", version = "0.1.0" }
 sf_scene_bevy = { path = "superfargoth/crates/sf_scene_bevy", version = "0.1.0" }
+sf_scenekit = { path = "superfargoth/crates/sf_scenekit", version = "0.1.0" }
+sf_scenekit_bevy = { path = "superfargoth/crates/sf_scenekit_bevy", version = "0.1.0" }
 sf_script = { path = "superfargoth/crates/sf_script", version = "0.1.0" }
 sf_script_bevy = { path = "superfargoth/crates/sf_script_bevy", version = "0.1.0" }
 sf_sky = { path = "superfargoth/crates/sf_sky", version = "0.1.0" }

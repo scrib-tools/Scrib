@@ -133,6 +133,7 @@ sitting per day). The questions are the entry's own; the kit never judges.
 | TK-11 | Checks tab and `scene-verdicts.toml` | answering Yes writes one row with scene, check, question; the questions equal the entry's; at most 4 per check (validation) |
 | TK-12 | Pad: `L3+R3` open, d-pad focus navigation | pad press opens; focus moves over rows by d-pad in order; A activates |
 | TK-13 | Docs: `test-levels.md` (both) "Scene kit" section; CONTRIBUTING line (orchestrator applies) that new test scenes declare a `.kit.ron` | doc check only |
+| TK-14 | Features panel as a tab of the kit panel (owner answer 2): Ctrl+F3 opens the kit panel on its Features tab; the feature-switch registry stays, only its rows move into the tab (`ExternalTabs` + `KitTabBody`) | Ctrl+F3 opens the panel with the Features tab selected and its rows spawned under the tab body; the chord then closes it and restores `PlayerMode::paused`; a row toggle still flips its switch |
 
 ## Owner answers (2026-12-01)
 
