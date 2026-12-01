@@ -467,6 +467,14 @@ merchant), `HeldChanged` (reconcile), daily `cool` (`crime.stolen.cool_*`; Class
 - Arrest sessions are not saved (the guard re-offers on sight). A `Sentence` resumes mid-scene with its `JailClock`
   (LW15). Unknown object keys are dropped and reported (save.md). Shape golden for v1; no migration yet.
 
+**As built (LW7, 2026-11-29):** shape `sf_crime::save` (`CrimeSave`, `PlayerLaw`, `ObjectLawSave::{diff, apply}`,
+`check`: overlay strictly ordered, one ledger per jurisdiction), section `sf_save_bevy::sections::crime` (order 340,
+after RPG/overlay, before AI), golden `tests/shapes/sf.crime.v1.json`; host `sf_crime_bevy::{crime_save, crime_load}`.
+Entries whose object has no base yet wait in `ObjectLaws` (applied on `insert_base`, saved again as they are), so
+"unknown keys dropped" is not done: crime cannot tell an unloaded cell from a removed object. `HeldLaw` keeps an absent
+player's law and the parts no host resource holds yet (ledgers, reports, sentence until LW9a/LW15); a joining player
+gets its ledger by `adopt_held_law`. `Report.offender` / `Sentence.player` stay `PlayerId` (remap on load: LW9a/LW15).
+
 ## Performance
 
 Event-rate only: an offence is one assess call (<= 64 candidate witnesses: <= 0.1 ms excluding the AI query; the

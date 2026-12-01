@@ -74,6 +74,10 @@ pub(crate) const DIALOGUE_PARAMS: sf_rpg::rules::MemoryParams =
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub(crate) struct WalkTalks(pub sf_rpg::walk::WalkTalksSave);
 
+/// The crime host's law state (`sf_crime_bevy::crime_save` in a game), as its `sf/crime` value.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub(crate) struct Crime(pub sf_crime::CrimeSave);
+
 /// The world's effect state (`sf_effects_bevy::EffectIds` in a game), as its `sf/effects` value.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub(crate) struct FxWorld(pub sections::EffectsWorldSave);
@@ -171,6 +175,12 @@ pub(crate) fn wire(app: &mut App) {
                 w.insert_resource(WalkTalks(v));
             },
         ))
+        .add_save_section(sections::crime(
+            |w: &World| w.get_resource::<Crime>().filter(|c| !c.0.is_empty()).map(|c| c.0.clone()),
+            |w: &mut World, v| {
+                w.insert_resource(Crime(v));
+            },
+        ))
         .add_save_section(sections::effects(
             |w: &World| w.get_resource::<FxWorld>().filter(|f| f.0 != sections::EffectsWorldSave::default()).map(|f| f.0),
             |w: &mut World, v| {
@@ -204,6 +214,7 @@ pub(crate) fn app(root: &Path, background: bool) -> App {
         .init_resource::<Services>()
         .init_resource::<Dialogue>()
         .init_resource::<WalkTalks>()
+        .init_resource::<Crime>()
         .init_resource::<FxWorld>();
     app.world_mut().resource_mut::<Autosave>().interval = None;
     app
@@ -327,6 +338,7 @@ pub(crate) struct State {
     globals: Globals,
     ai: Ai,
     services: Services,
+    crime: Crime,
 }
 
 pub(crate) fn state(app: &App) -> State {
@@ -341,6 +353,7 @@ pub(crate) fn state(app: &App) -> State {
         globals: w.resource::<Globals>().clone(),
         ai: w.resource::<Ai>().clone(),
         services: w.resource::<Services>().clone(),
+        crime: w.get_resource::<Crime>().cloned().unwrap_or_default(),
     }
 }
 

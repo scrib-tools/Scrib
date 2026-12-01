@@ -21,27 +21,27 @@ use sf_tunables_bevy::TunablesPlugin;
 
 use super::*;
 
-const DOOR: PlacementId = PlacementId(10);
-const CHEST: PlacementId = PlacementId(11);
-const STRONGBOX: PlacementId = PlacementId(12);
-const CUPBOARD: PlacementId = PlacementId(13);
-const OWNER: ActorKey = ActorKey(77);
-const NPC: ActorKey = ActorKey(88);
-const P1_HANDLE: Handle = Handle(500);
+pub(crate) const DOOR: PlacementId = PlacementId(10);
+pub(crate) const CHEST: PlacementId = PlacementId(11);
+pub(crate) const STRONGBOX: PlacementId = PlacementId(12);
+pub(crate) const CUPBOARD: PlacementId = PlacementId(13);
+pub(crate) const OWNER: ActorKey = ActorKey(77);
+pub(crate) const NPC: ActorKey = ActorKey(88);
+pub(crate) const P1_HANDLE: Handle = Handle(500);
 
-fn p1() -> PlayerId {
+pub(crate) fn p1() -> PlayerId {
     PlayerId::new(1).expect("player 1")
 }
 
-fn rid(s: &str) -> RecordId {
+pub(crate) fn rid(s: &str) -> RecordId {
     RecordId::new(s)
 }
 
-fn place() -> PlaceView {
+pub(crate) fn place() -> PlaceView {
     PlaceView { worldspace: None, pos: sf_coords::WorldPos::ORIGIN }
 }
 
-fn player(id: PlayerId, key: u128, handle: Handle) -> CrimePlayer {
+pub(crate) fn player(id: PlayerId, key: u128, handle: Handle) -> CrimePlayer {
     CrimePlayer { id, key: PlayerKey(key), handle, place: place(), exterior: sf_coords::WorldPos::ORIGIN }
 }
 
@@ -54,7 +54,7 @@ fn lock(level: i32, key: Option<&str>, hp: u32) -> LockState {
 }
 
 #[derive(Resource, Default)]
-struct Seen {
+pub(crate) struct Seen {
     approved: Vec<(Handle, PlacementId)>,
     refused: Vec<(Handle, PlacementId, TagId)>,
     changed: Vec<LockChanged>,
@@ -89,7 +89,7 @@ fn gather_host(
     seen.offences.extend(offences.read().map(|o| o.0.clone()));
 }
 
-fn app() -> App {
+pub(crate) fn app() -> App {
     let mut app = App::new();
     app.insert_resource(Scripts::new(ScriptRuntime::default()))
         .add_plugins((TunablesPlugin, ScriptsPlugin, InteractionPlugin, CrimeHostPlugin))
@@ -127,7 +127,7 @@ fn app() -> App {
 }
 
 /// Opens `target` (primary use) as each actor, in one frame, then runs one fixed tick.
-fn open(app: &mut App, actors: &[Handle], target: PlacementId) {
+pub(crate) fn open(app: &mut App, actors: &[Handle], target: PlacementId) {
     for actor in actors {
         app.world_mut().write_message(ScriptActivate { target: Handle(target.0), actor: *actor, verb: None });
     }
@@ -135,19 +135,19 @@ fn open(app: &mut App, actors: &[Handle], target: PlacementId) {
     app.world_mut().run_schedule(FixedUpdate);
 }
 
-fn tick(app: &mut App) {
+pub(crate) fn tick(app: &mut App) {
     app.world_mut().run_schedule(FixedUpdate);
 }
 
-fn take_seen(app: &mut App) -> Seen {
+pub(crate) fn take_seen(app: &mut App) -> Seen {
     std::mem::take(&mut *app.world_mut().resource_mut::<Seen>())
 }
 
-fn tags(app: &App, object: PlacementId) -> Vec<TagId> {
+pub(crate) fn tags(app: &App, object: PlacementId) -> Vec<TagId> {
     app.world().resource::<InteractionStateTags>().tags(object).to_vec()
 }
 
-fn law(app: &App, object: PlacementId) -> ObjectLaw {
+pub(crate) fn law(app: &App, object: PlacementId) -> ObjectLaw {
     app.world().resource::<ObjectLaws>().get(object).cloned().expect("law")
 }
 
@@ -268,7 +268,7 @@ fn sell_cup(player: PlayerId) -> TradeLine {
     }
 }
 
-fn taken(player: PlayerId, from: TakenFrom, item: &str, count: u32, value: i32, currency: bool) -> ItemTaken {
+pub(crate) fn taken(player: PlayerId, from: TakenFrom, item: &str, count: u32, value: i32, currency: bool) -> ItemTaken {
     ItemTaken { player, from, item: rid(item), count, value, currency }
 }
 

@@ -1,0 +1,471 @@
+{
+  "ActorKey": {
+    "NEWTYPESTRUCT": "U128"
+  },
+  "BountyCause": {
+    "STRUCT": [
+      {
+        "crime": "U64"
+      },
+      {
+        "kind": "STR"
+      },
+      {
+        "reporter": {
+          "TYPENAME": "ActorKey"
+        }
+      },
+      {
+        "place": {
+          "TYPENAME": "PlaceView"
+        }
+      },
+      {
+        "item": {
+          "OPTION": "STR"
+        }
+      },
+      {
+        "recognition": {
+          "TYPENAME": "Recognition"
+        }
+      },
+      {
+        "tick": "U64"
+      }
+    ]
+  },
+  "CancelCause": {
+    "ENUM": {
+      "0": {
+        "Dead": "UNIT"
+      },
+      "1": {
+        "Downed": "UNIT"
+      },
+      "2": {
+        "Bribed": "UNIT"
+      },
+      "3": {
+        "Threatened": "UNIT"
+      },
+      "4": {
+        "Timeout": "UNIT"
+      }
+    }
+  },
+  "CrimeLedger": {
+    "STRUCT": [
+      {
+        "next_id": "U64"
+      },
+      {
+        "paid_through": "U64"
+      },
+      {
+        "causes": {
+          "SEQ": {
+            "TYPENAME": "BountyCause"
+          }
+        }
+      },
+      {
+        "held": {
+          "SEQ": {
+            "TUPLE": [
+              "U64",
+              "I32"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "CrimeSave": {
+    "STRUCT": [
+      {
+        "players": {
+          "MAP": {
+            "KEY": {
+              "TYPENAME": "PlayerKey"
+            },
+            "VALUE": {
+              "TYPENAME": "PlayerLaw"
+            }
+          }
+        }
+      },
+      {
+        "objects": {
+          "SEQ": {
+            "TYPENAME": "ObjectLawSave"
+          }
+        }
+      }
+    ]
+  },
+  "Grid": {
+    "STRUCT": [
+      {
+        "cell": {
+          "TUPLEARRAY": {
+            "CONTENT": "I32",
+            "SIZE": 3
+          }
+        }
+      },
+      {
+        "local": {
+          "TUPLEARRAY": {
+            "CONTENT": "F32",
+            "SIZE": 3
+          }
+        }
+      }
+    ]
+  },
+  "JailClock": {
+    "ENUM": {
+      "0": {
+        "PassTime": "UNIT"
+      },
+      "1": {
+        "Credit": "UNIT"
+      }
+    }
+  },
+  "LockState": {
+    "STRUCT": [
+      {
+        "level": "I32"
+      },
+      {
+        "locked": "BOOL"
+      },
+      {
+        "key": {
+          "OPTION": "STR"
+        }
+      },
+      {
+        "hp": "U32"
+      },
+      {
+        "broken": "BOOL"
+      },
+      {
+        "impossible": "BOOL"
+      }
+    ]
+  },
+  "Lot": {
+    "STRUCT": [
+      {
+        "count": "U32"
+      },
+      {
+        "day": "U32"
+      },
+      {
+        "at": {
+          "TYPENAME": "Grid"
+        }
+      }
+    ]
+  },
+  "ObjectLawSave": {
+    "STRUCT": [
+      {
+        "object": "U128"
+      },
+      {
+        "lock": {
+          "OPTION": {
+            "TYPENAME": "LockState"
+          }
+        }
+      },
+      {
+        "trap": {
+          "OPTION": {
+            "OPTION": "STR"
+          }
+        }
+      },
+      {
+        "ownership": {
+          "OPTION": {
+            "TYPENAME": "Ownership"
+          }
+        }
+      }
+    ]
+  },
+  "Owner": {
+    "ENUM": {
+      "0": {
+        "None": "UNIT"
+      },
+      "1": {
+        "Actor": {
+          "NEWTYPE": {
+            "TYPENAME": "ActorKey"
+          }
+        }
+      },
+      "2": {
+        "Faction": {
+          "STRUCT": [
+            {
+              "id": "STR"
+            },
+            {
+              "min_rank": "I32"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "OwnerKey": {
+    "ENUM": {
+      "0": {
+        "Actor": {
+          "NEWTYPE": {
+            "TYPENAME": "ActorKey"
+          }
+        }
+      },
+      "1": {
+        "Faction": {
+          "NEWTYPE": "STR"
+        }
+      }
+    }
+  },
+  "Ownership": {
+    "STRUCT": [
+      {
+        "owner": {
+          "TYPENAME": "Owner"
+        }
+      },
+      {
+        "lifted_by": {
+          "OPTION": "STR"
+        }
+      }
+    ]
+  },
+  "PlaceView": {
+    "STRUCT": [
+      {
+        "worldspace": {
+          "OPTION": "STR"
+        }
+      },
+      {
+        "pos": {
+          "TYPENAME": "Grid"
+        }
+      }
+    ]
+  },
+  "PlayerKey": {
+    "NEWTYPESTRUCT": "U128"
+  },
+  "PlayerLaw": {
+    "STRUCT": [
+      {
+        "stolen": {
+          "TYPENAME": "StolenLedger"
+        }
+      },
+      {
+        "crime": {
+          "SEQ": {
+            "TUPLE": [
+              "STR",
+              {
+                "TYPENAME": "CrimeLedger"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "reports": {
+          "SEQ": {
+            "TYPENAME": "Report"
+          }
+        }
+      },
+      {
+        "sentence": {
+          "OPTION": {
+            "TYPENAME": "Sentence"
+          }
+        }
+      }
+    ]
+  },
+  "Recognition": {
+    "ENUM": {
+      "0": {
+        "Unknown": "UNIT"
+      },
+      "1": {
+        "Description": "UNIT"
+      },
+      "2": {
+        "Identified": "UNIT"
+      }
+    }
+  },
+  "Report": {
+    "STRUCT": [
+      {
+        "id": "U64"
+      },
+      {
+        "crime": "U64"
+      },
+      {
+        "offender": "U8"
+      },
+      {
+        "reporter": {
+          "TYPENAME": "ActorKey"
+        }
+      },
+      {
+        "jurisdiction": "STR"
+      },
+      {
+        "recognition": {
+          "TYPENAME": "Recognition"
+        }
+      },
+      {
+        "target": {
+          "TYPENAME": "ReportTarget"
+        }
+      },
+      {
+        "kind": "STR"
+      },
+      {
+        "arg": "I32"
+      },
+      {
+        "place": {
+          "TYPENAME": "PlaceView"
+        }
+      },
+      {
+        "item": {
+          "OPTION": "STR"
+        }
+      },
+      {
+        "born": "U64"
+      },
+      {
+        "state": {
+          "TYPENAME": "ReportState"
+        }
+      }
+    ]
+  },
+  "ReportState": {
+    "ENUM": {
+      "0": {
+        "Pending": "UNIT"
+      },
+      "1": {
+        "Walking": {
+          "NEWTYPE": {
+            "TYPENAME": "ActorKey"
+          }
+        }
+      },
+      "2": {
+        "Delivered": "UNIT"
+      },
+      "3": {
+        "Cancelled": {
+          "NEWTYPE": {
+            "TYPENAME": "CancelCause"
+          }
+        }
+      }
+    }
+  },
+  "ReportTarget": {
+    "ENUM": {
+      "0": {
+        "Guard": {
+          "NEWTYPE": {
+            "TYPENAME": "ActorKey"
+          }
+        }
+      },
+      "1": {
+        "Post": {
+          "NEWTYPE": {
+            "TYPENAME": "PlaceView"
+          }
+        }
+      }
+    }
+  },
+  "Sentence": {
+    "STRUCT": [
+      {
+        "player": "U8"
+      },
+      {
+        "jurisdiction": "STR"
+      },
+      {
+        "days": "U32"
+      },
+      {
+        "release_place": {
+          "TYPENAME": "PlaceView"
+        }
+      },
+      {
+        "clock": {
+          "TYPENAME": "JailClock"
+        }
+      },
+      {
+        "served": "BOOL"
+      }
+    ]
+  },
+  "StolenLedger": {
+    "STRUCT": [
+      {
+        "entries": {
+          "MAP": {
+            "KEY": {
+              "TUPLE": [
+                "STR",
+                {
+                  "TYPENAME": "OwnerKey"
+                }
+              ]
+            },
+            "VALUE": {
+              "SEQ": {
+                "TYPENAME": "Lot"
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

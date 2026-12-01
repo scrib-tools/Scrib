@@ -38,7 +38,7 @@ use bevy_ecs::prelude::*;
 use sf_coords::WorldPos;
 use sf_crime::{
     ActorTargetState, ActorView, Confiscated, Cooling, FenceRules, Gate, LockConfig, LockOutcome, LockRules, LockState,
-    MerchantView, NoFences, ObjectLaw, OffenceAttempt, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict,
+    MerchantView, NoFences, ObjectLaw, ObjectLawSave, OffenceAttempt, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict,
     PlaceView, REASON_LOCKED, REASON_TRAP_SPRUNG, StandardLockRules, StandardOwnership, StandardUse, StolenLedger,
     StolenRefusal, TAG_LOCKED, TAG_TRAPPED, Taken, UseCtx, UseRules, UseVerdict, VerbClass, VetoPolicy, force,
     gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, script_lock, script_unlock, settle_gate,
@@ -245,14 +245,25 @@ impl CrimeView {
 pub struct ObjectLaws {
     base: BTreeMap<PlacementId, ObjectLaw>,
     changed: BTreeMap<PlacementId, ObjectLaw>,
+    /// Loaded overlay entries whose object has no base yet (its cell is not loaded): applied by
+    /// [`ObjectLaws::insert_base`], saved again as they are.
+    pending: BTreeMap<PlacementId, ObjectLawSave>,
     /// Objects whose interaction tags need a refresh.
     dirty: BTreeSet<PlacementId>,
 }
 
 impl ObjectLaws {
-    /// The adapter's content law of `object` (loading a cell; a later call replaces it).
+    /// The adapter's content law of `object` (loading a cell; a later call replaces it). A loaded
+    /// save entry waiting for it applies now.
     pub fn insert_base(&mut self, object: PlacementId, law: ObjectLaw) {
-        if self.changed.get(&object) == Some(&law) {
+        if let Some(entry) = self.pending.remove(&object) {
+            let now = entry.apply(&law);
+            if now == law {
+                self.changed.remove(&object);
+            } else {
+                self.changed.insert(object, now);
+            }
+        } else if self.changed.get(&object) == Some(&law) {
             self.changed.remove(&object);
         }
         self.base.insert(object, law);
@@ -265,12 +276,50 @@ impl ObjectLaws {
         self.changed.get(&object).or_else(|| self.base.get(&object))
     }
 
-    /// The objects play changed, with their law now (the save overlay, `LW7`).
+    /// The objects play changed, with their law now.
     pub fn changed(&self) -> impl Iterator<Item = (PlacementId, &ObjectLaw)> {
         self.changed.iter().map(|(k, v)| (*k, v))
     }
 
-    /// Host and save only: `object`'s law becomes `law`; equal to its base, the change goes.
+    /// The `sf/crime` overlay (`LW7`): what changed from each base, plus the loaded entries still
+    /// waiting for their cell; ordered by object.
+    #[must_use]
+    pub fn overlay(&self) -> Vec<ObjectLawSave> {
+        let mut out: BTreeMap<PlacementId, ObjectLawSave> = self.pending.clone();
+        for (object, now) in &self.changed {
+            let base = self.base.get(object).cloned().unwrap_or_default();
+            if let Some(entry) = ObjectLawSave::diff(*object, &base, now) {
+                out.insert(*object, entry);
+            }
+        }
+        out.into_values().collect()
+    }
+
+    /// Load (full replace): every change goes, then each entry applies to its base, or waits for
+    /// it.
+    pub fn restore(&mut self, overlay: Vec<ObjectLawSave>) {
+        let old: Vec<PlacementId> = self.changed.keys().chain(self.pending.keys()).copied().collect();
+        self.dirty.extend(old);
+        self.changed.clear();
+        self.pending.clear();
+        for entry in overlay {
+            let object = entry.object;
+            match self.base.get(&object) {
+                Some(base) => {
+                    let now = entry.apply(base);
+                    if now != *base {
+                        self.changed.insert(object, now);
+                    }
+                    self.dirty.insert(object);
+                }
+                None => {
+                    self.pending.insert(object, entry);
+                }
+            }
+        }
+    }
+
+    /// Host only: `object`'s law becomes `law`; equal to its base, the change goes.
     pub(crate) fn set(&mut self, object: PlacementId, law: ObjectLaw) {
         if self.base.get(&object) == Some(&law) {
             self.changed.remove(&object);
@@ -445,6 +494,7 @@ impl Plugin for CrimeHostPlugin {
             .init_resource::<ObjectLaws>()
             .init_resource::<StolenLedgers>()
             .init_resource::<GateWork>()
+            .init_resource::<crate::save::HeldLaw>()
             .add_message::<LockRequest>()
             .add_message::<CrimeCommand>()
             .add_message::<ItemTaken>()
@@ -457,7 +507,7 @@ impl Plugin for CrimeHostPlugin {
             .add_message::<OffenceAttempted>()
             .configure_sets(FixedUpdate, (CrimeHostSystems::Apply.after(BashSystems::Land), CrimeHostSystems::Tags).chain())
             .add_systems(Update, lock_gate.in_set(ActivationSystems::Gates))
-            .add_systems(FixedUpdate, (apply_locks, apply_takes).chain().in_set(CrimeHostSystems::Apply))
+            .add_systems(FixedUpdate, (crate::save::adopt_held_law, apply_locks, apply_takes).chain().in_set(CrimeHostSystems::Apply))
             .add_systems(FixedUpdate, mirror_lock_tags.in_set(CrimeHostSystems::Tags));
         let _ = app.add_tunable(&TIER_APPRENTICE).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[0] = i32_of(v));
         let _ = app.add_tunable(&TIER_ADEPT).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[1] = i32_of(v));

@@ -111,6 +111,21 @@ fn saved_shapes_match_their_goldens() {
             ],
         ),
     );
+    check_golden(
+        &v(sections::CRIME, sections::CRIME_VERSION),
+        &shape::<sf_crime::CrimeSave>(
+            None,
+            &[
+                &traced::<sf_crime::Owner>,
+                &traced::<sf_crime::OwnerKey>,
+                &traced::<sf_crime::Recognition>,
+                &traced::<sf_crime::ReportTarget>,
+                &traced::<sf_crime::ReportState>,
+                &traced::<sf_crime::CancelCause>,
+                &traced::<sf_crime::JailClock>,
+            ],
+        ),
+    );
     check_golden(&v(sections::SERVICES, sections::SERVICES_VERSION), &shape::<sf_rpg::service::WorldServices>(None, &[]));
     check_golden(
         &v(sections::DIALOGUE, sections::DIALOGUE_VERSION),

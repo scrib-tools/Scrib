@@ -152,7 +152,8 @@ specs; check each ROADMAP line for status before relying on them.
 and fires once. On the fixed tick it applies the gate's changes, `Bashed` blows as force, `LockRequest` (force, Open and
 Lock spells), script `CrimeCommand::{Lock, Unlock}`, and the game's `ItemTaken` / `HeldChanged` / `StolenConfiscated`,
 and files trespass, vandalism and theft as `OffenceAttempted` (nothing judges them yet: LW9a). It mirrors `locked` and
-`trapped` into `InteractionStateTags`. Not wired into the game yet: Bevyrrowind must add the plugin, fill `ObjectLaws`
+`trapped` into `InteractionStateTags`. Saves: `sf/crime` (`crime_save`/`crime_load`, LW7) holds each player's law and
+the sparse overlay of changed locks, traps and ownership. Not wired into the game yet: Bevyrrowind must add the plugin, fill `ObjectLaws`
 from `mw_crime::RefLaw`, keep `CrimeView` current and write `ItemTaken` from its take paths.
 
 ## Specs

@@ -244,6 +244,8 @@ Rows and checks: [crime roadmap](../../../docs/roadmaps/crime.md) §4, Stage 1:
   `CrimeCommand::{Lock, Unlock}`, `LockChanged`/`TrapSprung`/`LockAttempted`, trespass + vandalism as
   `OffenceAttempted`; `locked`/`trapped` tags mirrored by insert/remove. `lock.tier_levels.*`, `lock.hp_per_level` bound.
 - **LW7** `sf/crime` save: lock and trap overlay.
+  **As built (2026-11-29):** `ObjectLaws::overlay()` (per-field diff against the base: `lock`, `trap: Option<Option<_>>`,
+  `ownership`) and `restore()` (full replace); a script `Lock` back to the content state drops the entry.
 - **LW11** minigame: seeded sweet spot, window from `PickIn`, jam and snap, input stream, re-simulation (owner Q1).
 - **LW8** `InteractPrompt`: tier label, trapped.
 - **LW13** outcome noises and their `NoiseKind` rows.

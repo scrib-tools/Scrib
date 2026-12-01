@@ -9131,6 +9131,7 @@ dependencies = [
  "sf_ai",
  "sf_controller",
  "sf_coords",
+ "sf_crime",
  "sf_diag_bevy",
  "sf_effects",
  "sf_ids",

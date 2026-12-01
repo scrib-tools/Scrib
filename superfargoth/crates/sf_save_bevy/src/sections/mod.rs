@@ -59,6 +59,10 @@ pub const RPG_VERSION: u32 = 1;
 /// (`AI14b`); v4: the `ambient` source (`AI27a`); older shapes in `sf_ai::save::legacy`.
 pub const AI: &str = "ai";
 pub const AI_VERSION: u32 = sf_ai::AI_VERSION;
+/// `sf/crime`: law state per player and the lock/trap/ownership overlay (crime.md "Saves"); shape
+/// and version owned by `sf_crime::save`.
+pub const CRIME: &str = "crime";
+pub const CRIME_VERSION: u32 = sf_crime::CRIME_VERSION;
 /// `sf/services`: merchant purses (services.md "Saves"); shape and version owned by
 /// `sf_rpg::service` ([`sf_rpg::service::SERVICES_SECTION`]).
 pub const SERVICES: &str = "services";
@@ -101,6 +105,8 @@ pub mod order {
     pub const WALKTALK: i32 = 326;
     /// `sf/effects`: before the characters, whose restored instances move the counter past theirs.
     pub const EFFECTS: i32 = 330;
+    /// `sf/crime`: after the RPG state and the overlay (crime.md "Seams in code"), before AI.
+    pub const CRIME: i32 = 340;
     /// `sf/ai`: after the overlay and clock it refers to, before the adapter (whose rules may read it).
     pub const AI: i32 = 350;
     pub const PARTY: i32 = 400;
@@ -309,6 +315,20 @@ pub fn ai(
         .typed_step(2, sf_ai::save::legacy::v2::AiSave::migrate)
         .typed_step(3, sf_ai::save::legacy::v3::AiSave::migrate)
         .order(order::AI)
+}
+
+/// `sf/crime` (crime.md "Saves"; the game wires `sf_crime_bevy::crime_save` / `crime_load`): law
+/// state per player key and the sparse overlay of changed locks, traps and ownership. `get` returns
+/// `None` when there is nothing, so such a world writes no section and a save without one loads as
+/// content state with no stolen goods. The check refuses an unordered overlay or a jurisdiction
+/// listed twice, before anything applies.
+pub fn crime(
+    get: impl Fn(&World) -> Option<sf_crime::CrimeSave> + Send + Sync + 'static,
+    set: impl Fn(&mut World, sf_crime::CrimeSave) + Send + Sync + 'static,
+) -> SaveSection {
+    SaveSection::value(key(CRIME), CRIME_VERSION, get, set)
+        .check(|_: &World, v: &sf_crime::CrimeSave| v.check().map_err(|e| e.to_string()))
+        .order(order::CRIME)
 }
 
 /// `sf/services`: merchant purses by stable actor key (services.md "Saves"). `get` returns `None`
