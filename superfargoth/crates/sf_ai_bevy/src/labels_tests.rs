@@ -236,5 +236,5 @@ fn a_headless_app_with_labels_on_runs_and_draws_nothing() {
     assert!(app.world().resource::<Tunables>().flag(var));
     // No gizmo plugin: the draw systems (feature `debug`) never run, so no frame is filled.
     #[cfg(feature = "debug")]
-    assert!(app.world().resource::<crate::labels_draw::AiLabelFrame>().labels.is_empty());
+    assert!(app.world().resource::<labels_draw::AiLabelFrame>().labels.is_empty());
 }
