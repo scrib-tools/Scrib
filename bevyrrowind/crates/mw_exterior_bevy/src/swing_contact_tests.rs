@@ -381,12 +381,15 @@ struct Swing {
     travel: f32,
     /// The fastest planar root speed of the swing (m/s: one tick's delta x the tick rate).
     peak: f32,
+    /// Each tick's planar root travel where it moved: ticks into the swing, the clip's delta and the feet's (m).
+    steps: Vec<(u32, f32, f32, f32)>,
     progress_err: f32,
 }
 
 fn swings(samples: &[Sample], names: &HashMap<RuleKey, String>) -> Vec<Swing> {
     let mut out: Vec<Swing> = Vec::new();
     let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
+    let mut prev_feet: Option<Vec3> = None;
     for s in samples {
         if s.started || out.is_empty() {
             out.push(Swing {
@@ -403,6 +406,7 @@ fn swings(samples: &[Sample], names: &HashMap<RuleKey, String>) -> Vec<Swing> {
                 dist: (flat(s.other - s.feet).length(), 0.0),
                 travel: 0.0,
                 peak: 0.0,
+                steps: Vec::new(),
                 progress_err: 0.0,
             });
         }
@@ -431,6 +435,11 @@ fn swings(samples: &[Sample], names: &HashMap<RuleKey, String>) -> Vec<Swing> {
         #[allow(clippy::cast_precision_loss)]
         let speed = flat(s.delta).length() * sf_action::TICK_HZ as f32;
         w.peak = w.peak.max(speed);
+        let moved = prev_feet.map_or(0.0, |p| flat(s.feet - p).length());
+        if flat(s.delta).length() > 0.0 || moved > 1e-4 {
+            w.steps.push((into, flat(s.delta).length(), moved, flat(s.other - s.feet).length()));
+        }
+        prev_feet = Some(s.feet);
         if s.progress.0.is_finite() {
             w.progress_err = w.progress_err.max((s.progress.0 - s.progress.1).abs());
         }
@@ -575,6 +584,78 @@ fn every_in_window_overlap_lands_both_ways() {
     // The partner swings only within its reach, so its swing there must land.
     let partner_far = &cases.last().expect("the partner case").1;
     assert!(!partner_far.is_empty() && partner_far.iter().all(|s| s.contact.is_some()), "the partner's light1 at its schedule's reach ({reach} m) lands");
+}
+
+/// BG-123's guard, on the real baked clips and the cooked sheet (skips without an install or its bake): the attack
+/// step-in closes only the gap the blade can't reach, under a speed cap. With the standing partner 0.3 m beyond its
+/// swing kind's `step.stop_*_m` (soft aim on it), the player's light1 (slash) and heavy1 (chop) step toward that stop,
+/// never closer, and land; from 2.5 m they step `step.max_m` at most and never faster than `max` over the move's
+/// `Step` window (the swing falls short, Sekiro-like); from inside the stop they don't move; the partner (no lock or
+/// soft-aim target) never steps. Both swings' roots yaw with the blow (Morrowind's clips turn the body ~10-20 deg by
+/// the hit), so the step, along the turning facing, closes 80-100 % of its gap and ends a few cm outside the stop.
+#[test]
+fn the_step_in_closes_only_the_gap_beyond_the_blade() {
+    use mw_combat::windows::{STEP_MAX, STEP_STOP_CHOP, STEP_STOP_SLASH};
+    use sf_action::WindowKind;
+    let Some(real) = load() else { return };
+    let max = STEP_MAX.default_value();
+    for (class, name, stop) in [(ActionClass::Light, "light1", STEP_STOP_SLASH.default_value()), (ActionClass::Heavy, "heavy1", STEP_STOP_CHOP.default_value())] {
+        let spec = &real.sheet.moves.moves[&real.sheet.rule_key(name)];
+        let strike = spec.slots[0].key;
+        let window = real
+            .sheet
+            .slots
+            .iter()
+            .filter(|(slot, _)| SlotKey::of(slot) == strike)
+            .flat_map(|(_, info)| &info.windows)
+            .find_map(|w| matches!(w.kind, WindowKind::Step { .. }).then(|| ClockTime(w.end.0 - w.start.0).secs()))
+            .expect("the strike slot carries its Step window");
+        let cap = max / window;
+        for (far, gap) in [(stop + 0.3, 0.3), (2.5, max)] {
+            let s = &run(&real, class, far, false, true, 0.0)[0];
+            // The distance when the step ended (the defender's own hit reaction moves it afterwards).
+            let end = s.steps.last().map_or(far, |x| x.3);
+            println!(
+                "BG-123 {name} from {far:.2} m (stop {stop} m): travel {:.3} m (gap {gap:.3}), {end:.3} m away when the step ends, peak {:.2} m/s (cap {cap:.2}: {max} m over {window:.3} s), contact {:?}",
+                s.travel, s.peak, s.contact
+            );
+            assert_eq!(s.mov, name);
+            assert!(s.travel <= gap + 1e-3, "{name} from {far}: travel {} m past {gap} m", s.travel);
+            assert!(end >= stop - 1e-3, "{name} from {far}: ends {end} m away, inside its stop");
+            assert!(s.peak <= cap + 1e-3, "{name} from {far}: peak {} m/s over the cap {cap} m/s", s.peak);
+            assert!(s.travel >= 0.75 * gap, "{name} from {far}: travel {} of {gap} m", s.travel);
+            if far < 2.0 {
+                assert!(s.contact.is_some(), "{name} from {far}: the swing lands after its step");
+            }
+        }
+        let near = &run(&real, class, stop - 0.1, false, true, 0.0)[0];
+        assert!(near.travel < 1e-4, "{name} inside its stop: travel {} m", near.travel);
+    }
+    let partner = run(&real, ActionClass::Light, 1.8, true, false, 0.2);
+    assert!(!partner.is_empty() && partner.iter().all(|s| s.travel < 1e-4), "no target, no step");
+}
+
+/// BG-123: how far each sword attack lands with no step-in (the attacker has no lock or soft-aim target), the light
+/// chain and the heavy pair mashed at fixed distances: per move, the distances (feet to feet, cm) it landed from and
+/// missed from. What `mw.combat.clips.step.stop_m` must stay under so a stepped swing lands. Prints.
+#[test]
+#[ignore = "measurement: BG-123 landing reach per attack without step-in (prints)"]
+fn bg123_landing_reach_without_step() {
+    let Some(real) = load() else { return };
+    let mut table: std::collections::BTreeMap<String, (Vec<u32>, Vec<u32>)> = std::collections::BTreeMap::new();
+    for cm in (110..=200).step_by(5) {
+        #[allow(clippy::cast_precision_loss)]
+        let d = cm as f32 / 100.0;
+        for class in [ActionClass::Light, ActionClass::Heavy] {
+            for s in run(&real, class, d, true, false, 1.5) {
+                let e = table.entry(s.mov.clone()).or_default();
+                if s.contact.is_some() { e.0.push(cm) } else { e.1.push(cm) }
+            }
+        }
+    }
+    for (mov, (landed, missed)) in &table {
+        println!("BG-123 reach {mov}: landed from {landed:?} cm, missed from {missed:?} cm");
+    }
 }
 
 /// Each attack's blade in its root frame over its move (every 2 ticks, `*` = a hit window open): the clip time, the

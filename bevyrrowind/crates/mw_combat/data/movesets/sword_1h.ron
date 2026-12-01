@@ -38,7 +38,7 @@
             windows: [
                 Accept([Light, Heavy, Dodge, Guard], 0.333, End),
                 Cancel([Dodge, Guard], 1.133, End), Cancel([Light, Heavy], 0.933, End), Cancel([Move], 1.133, End),
-                Turn(360.0, 0.0, 0.467), NoTurn(0.467, 0.8), Step(0.75, 1.1, 45.0, 0.333, 0.8),
+                Turn(360.0, 0.0, 0.467), NoTurn(0.467, 0.8), Step(0.4, 1.4, 45.0, 0.333, 0.8),
             ],
             hits: [(window: (0.6, 0.833), mv: 1.0, stamina: 12.0, guard_damage: 24.0, kind: "slash", tier: Small, stop: 0.05)],
             look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
@@ -51,7 +51,7 @@
             windows: [
                 Accept([Light, Heavy, Dodge, Guard], 0.133, End),
                 Cancel([Dodge, Guard], 0.866, End), Cancel([Light, Heavy], 0.666, End), Cancel([Move], 0.866, End),
-                Turn(360.0, 0.0, 0.267), NoTurn(0.267, 0.533), Step(0.75, 1.1, 45.0, 0.133, 0.533),
+                Turn(360.0, 0.0, 0.267), NoTurn(0.267, 0.533), Step(0.4, 1.7, 45.0, 0.133, 0.533),
             ],
             hits: [(window: (0.4, 0.566), mv: 1.0, stamina: 12.0, guard_damage: 24.0, kind: "thrust", tier: Small, stop: 0.05)],
             look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
@@ -64,7 +64,7 @@
             windows: [
                 Accept([Light, Heavy, Dodge, Guard], 0.133, End),
                 Cancel([Dodge, Guard], 1.133, End), Cancel([Light, Heavy], 0.933, End), Cancel([Move], 1.133, End),
-                Turn(360.0, 0.0, 0.4), NoTurn(0.4, 0.8), Step(0.75, 1.1, 45.0, 0.133, 0.8),
+                Turn(360.0, 0.0, 0.4), NoTurn(0.4, 0.8), Step(0.4, 1.1, 45.0, 0.133, 0.8),
             ],
             hits: [(window: (0.667, 0.833), mv: 1.2, stamina: 14.0, guard_damage: 28.0, kind: "chop", tier: Medium, stop: 0.07)],
             look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
@@ -78,7 +78,7 @@
             windows: [
                 Accept([Light, Heavy, Dodge, Guard], 0.133, End),
                 Cancel([Dodge, Guard], 1.133, End), Cancel([Light, Heavy], 0.933, End), Cancel([Move], 1.133, End),
-                Turn(360.0, 0.0, 0.4), NoTurn(0.4, 0.8), Step(0.75, 1.1, 45.0, 0.133, 0.8),
+                Turn(360.0, 0.0, 0.4), NoTurn(0.4, 0.8), Step(0.4, 1.1, 45.0, 0.133, 0.8),
             ],
             hits: [(window: (0.667, 0.833), mv: 1.5, stamina: 20.0, guard_damage: 40.0, kind: "chop", tier: Medium, stop: 0.08)],
             look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
@@ -91,7 +91,7 @@
             windows: [
                 Accept([Light, Heavy, Dodge, Guard], 0.333, End),
                 Cancel([Dodge, Guard], 1.133, End), Cancel([Light, Heavy], 0.933, End), Cancel([Move], 1.133, End),
-                Turn(360.0, 0.0, 0.467), NoTurn(0.467, 0.8), Step(0.75, 1.1, 45.0, 0.333, 0.8),
+                Turn(360.0, 0.0, 0.467), NoTurn(0.467, 0.8), Step(0.4, 1.4, 45.0, 0.333, 0.8),
             ],
             hits: [(window: (0.6, 0.833), mv: 1.8, stamina: 24.0, guard_damage: 48.0, kind: "slash", tier: Large, stop: 0.10)],
             look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
