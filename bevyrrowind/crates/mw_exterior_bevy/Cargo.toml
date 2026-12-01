@@ -133,6 +133,10 @@ sf_action_bevy.workspace = true
 sf_anim.workspace = true
 sf_interaction_bevy.workspace = true
 sf_script_bevy.workspace = true
+# `swing_contact_tests.rs` (BG-123/BG-124): the sparring swings replayed headless on the baked Morrowind clips.
+mw_combat.workspace = true
+sf_combat.workspace = true
+sf_combat_bevy.workspace = true
 # `level/nav.rs` tests: a throwaway bake store.
 tempfile.workspace = true
 
