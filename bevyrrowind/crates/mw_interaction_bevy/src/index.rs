@@ -138,18 +138,24 @@ fn sit_on(world: &World) -> bool {
     read.unwrap_or(mw_interaction::tunables::SIT.default_value())
 }
 
-/// `p`'s defs: its baked def under the data layers (`crate::data`), then its destructible when it
-/// breaks ([`crate::breakable::attach`]: the breakables table wins over a layer's).
+/// `p`'s defs: its baked def (with `bash` on a bashable container, `crate::bash`) under the data
+/// layers (`crate::data`), then its destructible when it breaks ([`crate::breakable::attach`]: the
+/// breakables table wins over a layer's).
 fn defs_of(world: &mut World, p: &Placement) -> Defs {
     let code = world.get_resource::<FurnitureDefs>().and_then(|d| d.get(&p.base.id)).cloned();
+    let code = crate::bash::code_default(world, p, code);
+    let bash = crate::bash::bashable(world, p);
     let picked = crate::data::pick(world, p, code, true);
     let breakable = crate::breakable::attach(world, &p.base.id, picked.def.as_ref());
     // A code breakable without furniture is its own def; one with furniture keeps a slotless copy
-    // for while sitting is off. A data def disables its pose slots instead.
+    // for while sitting is off (a bashable one keeps its class verb and `bash`). A data def
+    // disables its pose slots instead.
     let bare = match (&picked.def, &breakable) {
         _ if picked.data() => None,
         (None, Some(def)) => Some(Arc::clone(def)),
-        (Some(_), Some(def)) => Some(Arc::new(crate::breakable::bare_of(def))),
+        (Some(_), Some(def)) => Some(Arc::new(crate::bash::bare_of(bash, def))),
+        (Some(def), None) if bash.is_some() && def.slots.is_empty() => Some(Arc::clone(def)),
+        (Some(def), None) if bash.is_some() => Some(Arc::new(crate::bash::bare_of(bash, def))),
         _ => None,
     };
     Defs { furniture: breakable.or(picked.def), bare, keys: picked.keys }
@@ -174,6 +180,7 @@ pub(crate) fn activated(world: &mut World, cx: &ActivateCx<'_>, placement: &Inde
     if let Some((def, disabled)) = resident.def(sit) {
         let breaks = def.destructible.is_some();
         world.write_message(insert(p.id, &resident, def, disabled));
+        crate::bash::count(world, p, def);
         if breaks {
             crate::breakable::restore(world, p.id);
         }

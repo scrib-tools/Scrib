@@ -173,7 +173,7 @@ fn a_door_layer_removing_close_leaves_open() {
     tick(&mut app, 1);
     let seen = seen_for(&app, crate::tests_door::DOOR);
     let [IndexChange::Insert { def, .. }] = seen.as_slice() else { panic!("one Insert: {seen:?}") };
-    assert_eq!(verbs(def), [VERB_OPEN]);
+    assert_eq!(verbs(def), [VERB_OPEN, TagId::of("bash")], "open, and IN37c2's bash");
     assert!(!verbs(def).contains(&VERB_CLOSE));
     assert!(def.door().is_some(), "the pass slot stays");
 }

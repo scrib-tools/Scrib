@@ -362,6 +362,15 @@ exist, correcting the review note above), so the clamp reads the current health 
 `CONT` placement's (`ActivePlacements`, seeded if never opened) or an existing one; `fragile_losses(db, stacks, risk,
 seed)` is public (record class from `ALCH`/`MISC` in the db). One `debug!` per blow. 4 tests (`tests_bash.rs`).
 
+**As built (IN37c2, 2026-12-01).** `mw_interaction_bevy/src/bash.rs`: `BashSwitch`, `OrganicContainers` (filled by
+`breakable::insert_records` from the same `CONT` records, so no new host call), `code_default` puts `bash` in the code
+default *before* the data layers (a mod's `verbs: {"bash": None}` still removes it). Swing door `door_def` + `bash`;
+travel door `bash_def` through `DoorHook`'s non-swing branch (`TravelDoors`, removed on deactivate); a `CONT` gets
+`with_bash` on its census or breakable def, else `bash_def`. Sitting off keeps a bashable container's `open` + `bash`
+(`bash::bare_of`: `bash_def` with the def's material and destructible; `breakable::bare_of` dropped them). Not done:
+travel doors do not re-resolve on a dev data reload (swing doors and furniture do). 6 tests (`tests_bash.rs`); 4 older
+tests now expect `bash` on doors and the breakable crate.
+
 ## Host fills (INHF: IN41a, IN14c, IN1d)
 
 Three shell resources wait for the game (empty today: impacts use the reference reach, fire has no candidates,

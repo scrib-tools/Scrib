@@ -86,6 +86,7 @@
 //!
 //! [`FocusState::command`]: sf_interaction_bevy::FocusState::command
 
+pub mod bash;
 pub mod breakable;
 pub mod data;
 pub mod debris;
@@ -104,6 +105,8 @@ mod tests;
 mod tests_data;
 #[cfg(test)]
 mod tests_door;
+#[cfg(test)]
+mod tests_bash;
 #[cfg(test)]
 mod tests_breakable;
 #[cfg(test)]
@@ -141,10 +144,11 @@ use sf_physics_bevy::PhysicsSystems;
 use sf_records::RecordId;
 use sf_tunables_bevy::{TunablesAppExt, tunable_changed};
 
+pub use bash::{BashSwitch, OrganicContainers};
 pub use breakable::{BreakSettings, BreakablesTable};
 pub use data::PackVocabulary;
 pub use debris::{DebrisLooks, DebrisSettings};
-pub use door::{DoorHook, DoorPivot, DoorPivots, SwingDoor, SwingDoors};
+pub use door::{DoorHook, DoorPivot, DoorPivots, SwingDoor, SwingDoors, TravelDoors};
 pub use index::{Extent, ResidentFurniture, SitSwitch};
 pub use input::{InteractLatch, commit_rules, furniture_prompt, long_lists};
 pub use noise::InteractionNoiseKinds;
@@ -199,6 +203,8 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
     app.register_tunables(mw_interaction::TUNABLES);
     let sit = app.add_tunable(&mw_interaction::tunables::SIT).id();
     let snuff = app.add_tunable(&mw_interaction::tunables::SNUFF).id();
+    let bash = app.add_tunable(&mw_interaction::tunables::BASH).id();
+    app.insert_resource(BashSwitch(bash)).add_systems(Update, bash::log_indexed);
     breakable::bind_settings(app);
     app.add_systems(FixedUpdate, breakable::sync_rules.run_if(resource_changed::<BreakSettings>).before(DestroySystems::Damage))
         .add_systems(FixedUpdate, breakable::save_rest.after(DestroySystems::Damage));

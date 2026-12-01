@@ -154,7 +154,10 @@ fn breakables_register_with_rules_and_stay_indexed_with_sitting_off() {
     assert_eq!(registry.len(), 2);
     let crate_ = registry.get(CRATE).expect("the crate registers");
     assert_eq!(crate_.def.material, Some(material::WOOD));
-    assert!(crate_.def.slots.is_empty() && crate_.def.verbs.is_empty(), "no furniture: a slotless def");
+    // No furniture: a slotless def; a container's class verb and `bash` (IN37c2).
+    let verbs: Vec<_> = crate_.def.verbs.iter().map(|v| v.verb).collect();
+    assert!(crate_.def.slots.is_empty(), "no furniture: a slotless def");
+    assert_eq!(verbs, [sf_interaction::TagId::of("open"), sf_interaction::TagId::of("bash")]);
     assert_eq!(health(&app, CRATE), Some(15.0));
     assert_eq!(health(&app, POT), Some(2.0));
     let rules = app.world().resource::<DestructionRules>();

@@ -23,7 +23,7 @@
 //! it changed; a re-insert whose slots moved goes through a `Remove`, so its rest comes back from
 //! the overlay.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, PoisonError};
 
 use bevy_asset::{AssetServer, UntypedHandle};
@@ -131,9 +131,32 @@ fn saved_rest(world: &World, id: PlacementId) -> Option<DoorState> {
     DoorState::from_rest_bytes(overlay.state(id, DOOR_STATE_OWNER)?)
 }
 
-/// `p`'s def: `mw_interaction::door_def` at `doorway` under the data layers.
+/// `p`'s def: `mw_interaction::door_def` at `doorway` (with `bash`, `crate::bash`) under the data
+/// layers.
 fn def_of(world: &mut World, p: &Placement, doorway: Vec3) -> Picked {
-    crate::data::pick(world, p, Some(Arc::new(door_def(&p.base.id, doorway))), false)
+    let code = crate::bash::code_default(world, p, Some(Arc::new(door_def(&p.base.id, doorway))));
+    crate::data::pick(world, p, code, false)
+}
+
+/// The travel doors in R0 indexed with their `bash_def` (`crate::bash`), by placement.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct TravelDoors(BTreeSet<PlacementId>);
+
+impl TravelDoors {
+    #[must_use]
+    pub fn contains(&self, id: PlacementId) -> bool {
+        self.0.contains(&id)
+    }
+}
+
+/// A travel door entered R0: indexed with its `bash_def` under the data layers when bashable.
+fn activate_travel(world: &mut World, cx: &ActivateCx<'_>, p: &Placement) {
+    let code = crate::bash::code_default(world, p, None);
+    let Some(def) = crate::data::pick(world, p, code, false).def else { return };
+    let object = frame_of(&p.transform);
+    world.write_message(IndexChange::Insert { placement: p.id, def: Arc::clone(&def), object, owner: cx.cell_entity, disabled: SmallVec::new() });
+    crate::bash::count(world, p, &def);
+    world.get_resource_or_init::<TravelDoors>().0.insert(p.id);
 }
 
 /// The doorway of `id`'s spawned pivot (zero without one).
@@ -275,6 +298,7 @@ impl PlacementSpawner for DoorHook {
         self.0.activate(world, cx, placement);
         let p = &placement.placement;
         if !swing(world, p.id) {
+            activate_travel(world, cx, p);
             return;
         }
         let picked = def_of(world, p, doorway(world, p.id));
@@ -288,6 +312,7 @@ impl PlacementSpawner for DoorHook {
         };
         if let Some(def) = &door.picked.def {
             world.write_message(insert(p.id, def, &door));
+            crate::bash::count(world, p, def);
         }
         if let Some(mut kinematic) = world.get_resource_mut::<KinematicPlacements>() {
             kinematic.insert(cx.worldspace, p.id);
@@ -302,6 +327,10 @@ impl PlacementSpawner for DoorHook {
     fn deactivate(&self, world: &mut World, cx: &ActivateCx<'_>, placement: &IndexedPlacement) {
         self.0.deactivate(world, cx, placement);
         let id = placement.placement.id;
+        if world.get_resource_mut::<TravelDoors>().is_some_and(|mut t| t.0.remove(&id)) {
+            world.write_message(IndexChange::unload(id));
+            return;
+        }
         if let Some((entity, translation, rotation)) = parked_pivot(world, id)
             && let Some(mut t) = world.get_mut::<Transform>(entity)
             && (t.translation != translation || t.rotation != rotation)

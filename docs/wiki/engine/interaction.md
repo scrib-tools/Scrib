@@ -227,7 +227,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   Strength, the avatar's `CharacterReadiness` and the `CarriedRight` loadout weapon (empty today: live blows are fists).
   Applying (IN37c4) `apply_bashed` (FixedUpdate after `Land`, the host's blows only): `self_damage` off health (never
   below 1), `weapon_wear` -> `wear_points` off the weapon's `mw.health` (unequipped at 0), fragile store pieces break by
-  `kept_count` with the blow's seed (`fragile_losses`). Nothing indexes a bash def yet (IN37c2).
+  `kept_count` with the blow's seed (`fragile_losses`). Defs (IN37c2, `mw_interaction_bevy/src/bash.rs`): `bash` in the code default (before data layers) of every non-organic door and container in R0: swing `door_def`, travel doors' `bash_def` (`DoorHook` non-swing branch, `TravelDoors`), census and breakable containers' defs, else `bash_def`; switch `mw.rules.interaction.bash` read at index time; sitting off keeps a container's `open` + `bash`. Offered only while `locked` (crime LW6 sets it; not built).
 
 ## Bevy features used
 
