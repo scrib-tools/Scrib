@@ -388,6 +388,23 @@ them (AI0g). The framework knows only fields and record ids, never a stat or a r
 - **Ownership:** the adapter writes `PerceptionProfile` (on spawn, load, and when its inputs change past its own
   steps) and pushes or clears states; `sf_ai_bevy` resolves. Floor share unchanged (rebuilds are events, not ticks).
 
+### Temperament (per individual; AI49)
+
+Owner 2026-11-25 (DECISIONS; gta6.md GX2): ordinary NPCs answer by temperament and role (guards and fighters always
+stand up, merchants rarely, scholars never), Modern; Classic keeps Morrowind's Fight/Flee. The framework names no role.
+
+- **Records** (`sf_ai::temperament`, in `DEFAULT_CONCERNS`): `sf.ai.temperament` = a name and a **remap**, rung to rung,
+  applied after the concern table ([world-reactions.md](world-reactions.md) "Pipeline" 5): the shipped five are
+  `confront` (keeps the table), `fight` (Bark -> Confront: walks up instead of calling out), `test` (Glance -> Bark),
+  `freeze` (Bark, Investigate, Confront -> Glance: stays put and watches), `flee` (Confront -> Flee). Guess remaps.
+- **Who has which**: `sf.ai.temperament_of`, an opaque host key per row (the game: `npc:<record>` over
+  `class:<class>`); the host picks once per actor ([`Temperaments::pick`], keys in priority order) and answers
+  `RelationOf::temperament`, so every tier (tier 0 included) reads the same pick. No pick = the table's rung.
+- **Later readers**: morale (AI37) and the combat drive (AI15: a `fight` NPC's Confront on a threat becomes a fight)
+  read the same pick; MA10 maps Morrowind Fight/Flee for Classic.
+- *As built AI49 (2026-12-01):* `ConcernRules::rung_for` applies the remap; the game ties each spawned NPC's pick in
+  `mw_ai::relations` (`mw.rules.ai.temperament`, Modern on); class rows `mw_mods/data/records/temperaments.ron`.
+
 ### Cost and budget
 
 Tier 2 sight, staggered by `hash(ActorKey)` over `sight_period_s` (damage, noise or notify force a check next tick):

@@ -143,6 +143,10 @@ impl RelationOf for Relations<'_> {
     fn relation(&self, observer: ActorKey, concern: &Concern) -> ConcernRelation {
         self.0.relation(observer, concern)
     }
+
+    fn temperament(&self, observer: ActorKey) -> Option<sf_ai::TemperamentId> {
+        self.0.temperament(observer)
+    }
 }
 
 /// The drive records the arbiter runs (`sf.ai.drive`, `sf.ai.consideration`) and the `Notice` inputs.

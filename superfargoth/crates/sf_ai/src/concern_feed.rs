@@ -74,6 +74,8 @@ pub fn register_concern_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<ConcernKindDef>(CONCERN_KIND_KIND)?;
     db.register_serde::<ConcernFeedDef>(CONCERN_FEED_KIND)?;
     db.register_serde::<crate::concern_rules::ConcernRuleDef>(crate::concern_rules::CONCERN_RULE_KIND)?;
+    db.register_serde::<crate::temperament::TemperamentDef>(crate::temperament::TEMPERAMENT_KIND)?;
+    db.register_serde::<crate::temperament::TemperamentOfDef>(crate::temperament::TEMPERAMENT_OF_KIND)?;
     Ok(())
 }
 

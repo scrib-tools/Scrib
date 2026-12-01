@@ -11,6 +11,9 @@
 //!   at a Hlaalu door answers as a guard); the object's group owner (`Concern::owner_group`), or its owning
 //!   NPC's faction, or for an actor concern the actor's faction, is the observer's faction is `Faction`;
 //!   anything else is `Stranger`.
+//! - **Temperament** (`AI49`): the tie also carries the NPC's pick from the loaded `sf.ai.temperament_of` rows
+//!   ([`temperament_keys`]: the NPC record first, then its class), answered as [`RelationOf::temperament`]; none
+//!   (no row, or the Classic rules) keeps the concern table's rung.
 //! - **Not yet**: `Kin` (Morrowind records no households; a later row may read a house's residents) and
 //!   `Employer` (no employment record). Faction rank and expulsion are not read: membership is the record's.
 //!
@@ -19,7 +22,7 @@
 use std::collections::HashMap;
 
 use mw_interaction::TagId;
-use sf_ai::{Concern, ConcernObject, ConcernRelation, PerceptTarget, RelationOf};
+use sf_ai::{Concern, ConcernObject, ConcernRelation, PerceptTarget, RelationOf, TemperamentId, Temperaments};
 use sf_ids::ActorKey;
 
 use crate::ambient::GUARD_CLASS;
@@ -39,14 +42,32 @@ pub struct ActorTie {
     pub guard: bool,
     /// Its faction's group key ([`faction_key`]).
     pub faction: Option<u64>,
+    /// Its temperament (module docs).
+    pub temperament: Option<TemperamentId>,
 }
 
 impl ActorTie {
-    /// From an NPC record's class and faction ids.
+    /// From an NPC record's class and faction ids (no temperament).
     #[must_use]
     pub fn of(class: &str, faction: &str) -> Self {
-        Self { guard: class.trim().eq_ignore_ascii_case(GUARD_CLASS), faction: faction_key(faction) }
+        Self { guard: class.trim().eq_ignore_ascii_case(GUARD_CLASS), faction: faction_key(faction), temperament: None }
     }
+
+    /// [`Self::of`] with the temperament `temperaments` picks for the NPC record `npc` of `class`
+    /// ([`temperament_keys`]).
+    #[must_use]
+    pub fn with_temperament(class: &str, faction: &str, npc: &str, temperaments: &Temperaments) -> Self {
+        let keys = temperament_keys(npc, class);
+        Self { temperament: temperaments.pick(keys.iter().map(String::as_str)), ..Self::of(class, faction) }
+    }
+}
+
+/// The `sf.ai.temperament_of` keys of an NPC record, in priority order: `npc:<id>`, then `class:<class>`
+/// (lowercase, trimmed).
+#[must_use]
+pub fn temperament_keys(npc: &str, class: &str) -> [String; 2] {
+    let clean = |s: &str| s.trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_ascii_lowercase();
+    [format!("npc:{}", clean(npc)), format!("class:{}", clean(class))]
 }
 
 /// The game's relation hook (module docs).
@@ -102,5 +123,9 @@ impl RelationOf for MwRelations {
             return ConcernRelation::Faction;
         }
         ConcernRelation::Stranger
+    }
+
+    fn temperament(&self, observer: ActorKey) -> Option<TemperamentId> {
+        self.tie(observer).temperament
     }
 }

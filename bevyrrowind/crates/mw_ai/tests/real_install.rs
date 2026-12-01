@@ -500,3 +500,39 @@ fn relations_over_the_real_npc_records() {
     assert_eq!(r.relation(g, &mates_chest), ConcernRelation::Guard);
     assert_eq!(r.relation(l, &mates_chest), ConcernRelation::Stranger);
 }
+
+/// `AI49` reachability: every NPC of the real content gets a temperament from the shipped rows
+/// (`mw_mods/data/records/temperaments.ron` over `sf_ai`'s five), through the same keys the game asks; prints the
+/// spread.
+#[test]
+fn every_real_npc_class_has_a_temperament() {
+    use mw_ai::relations::ActorTie;
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let mut rows = sf_records::RecordDb::new();
+    sf_ai::register_concern_kinds(&mut rows).unwrap();
+    let source = rows.add_source("rows", &[]);
+    assert!(sf_ai::apply_default_concerns(&mut rows, source).unwrap().errors.is_empty());
+    let text = include_str!("../../mw_mods/data/records/temperaments.ron");
+    let out = sf_records::apply_record_file(&mut rows, source, text, sf_records::RecordFormat::Ron).unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let (t, errors) = sf_ai::Temperaments::from_db(&rows);
+    assert!(errors.is_empty(), "{errors:?}");
+    let mut spread: std::collections::BTreeMap<&str, u32> = std::collections::BTreeMap::new();
+    let mut missing = std::collections::BTreeSet::new();
+    for (id, npc) in content.db.iter::<Npc>() {
+        match ActorTie::with_temperament(&npc.class, &npc.faction, id.as_str(), &t).temperament {
+            Some(p) => *spread.entry(t.name(p).unwrap()).or_default() += 1,
+            None => {
+                missing.insert(npc.class.to_ascii_lowercase());
+            }
+        }
+    }
+    eprintln!("temperaments of {} NPC records: {spread:?}", content.db.iter::<Npc>().count());
+    assert!(missing.is_empty(), "classes without a temperament row: {missing:?}");
+    assert_eq!(spread.len(), 5, "every shipped temperament is used");
+}

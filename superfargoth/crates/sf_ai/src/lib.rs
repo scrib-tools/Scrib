@@ -80,6 +80,7 @@ pub mod search;
 pub mod sight;
 pub mod slot_use;
 pub mod state;
+pub mod temperament;
 pub mod trace;
 pub mod witness;
 
@@ -94,6 +95,7 @@ pub use concern_feed::{
     FeedRaise, apply_default_concerns, register_concern_kinds,
 };
 pub use concern_rules::{CONCERN_RULE_KIND, ConcernRelation, ConcernRuleDef, ConcernRules, OwnerOrStranger, RelationOf, Rung};
+pub use temperament::{RungSwap, TEMPERAMENT_KIND, TEMPERAMENT_OF_KIND, TemperamentDef, TemperamentId, TemperamentOfDef, Temperaments};
 pub use discover::{DiscoverConfig, concern_ray, concern_seen, room_pass, schedule_edge, sight_checks};
 pub use free_time::{
     AmbientEnv, FreeTime, FreeTimeConfig, FreeTimePick, LampEnv, Shelter, ShelterEnv, ShelterKind, end_round, end_shelter,
@@ -183,6 +185,8 @@ mod tests_concern;
 mod tests_concern_feed;
 #[cfg(test)]
 mod tests_concern_rules;
+#[cfg(test)]
+mod tests_temperament;
 #[cfg(test)]
 mod tests_directive;
 #[cfg(test)]

@@ -25,6 +25,7 @@ use sf_records::RecordDb;
 use crate::concern::Concern;
 use crate::concern_feed::ConcernFeeds;
 use crate::ids::ConcernKindId;
+use crate::temperament::{TemperamentId, Temperaments};
 
 /// `sf_records` kind of the concern → rung rows.
 pub const CONCERN_RULE_KIND: &str = "sf.ai.concern_rule";
@@ -111,9 +112,14 @@ impl ConcernRelation {
     }
 }
 
-/// The host's hook: how `observer` relates to `concern` (its object's owner, or the actor it is about).
+/// The host's hook: how `observer` relates to `concern` (its object's owner, or the actor it is about), and
+/// (`AI49`) the temperament it picked for `observer` ([`crate::Temperaments::pick`]; none by default).
 pub trait RelationOf {
     fn relation(&self, observer: ActorKey, concern: &Concern) -> ConcernRelation;
+
+    fn temperament(&self, _observer: ActorKey) -> Option<TemperamentId> {
+        None
+    }
 }
 
 /// The framework's default hook (`AI21`): the observer owns what [`Concern::owner`] names, and is a
@@ -146,6 +152,7 @@ enum Knowledge {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ConcernRules {
     rows: BTreeMap<(ConcernKindId, ConcernRelation, Knowledge), Rung>,
+    temperaments: Temperaments,
 }
 
 impl ConcernRules {
@@ -162,7 +169,9 @@ impl ConcernRules {
                 Err(e) => errors.push(format!("{CONCERN_RULE_KIND} {}: {e}; ignored", id.as_str())),
             }
         }
-        (Self { rows }, errors)
+        let (temperaments, t_errors) = Temperaments::from_db(db);
+        errors.extend(t_errors);
+        (Self { rows, temperaments }, errors)
     }
 
     /// The framework defaults alone ([`crate::DEFAULT_CONCERNS`]).
@@ -193,10 +202,18 @@ impl ConcernRules {
     }
 
     /// [`Self::rung`] for `observer` and `concern`: the relation from the host, culprit known when
-    /// `observer` witnessed it ([`Concern::knows_culprit`]).
+    /// `observer` witnessed it ([`Concern::knows_culprit`]), then the observer's temperament (`AI49`,
+    /// [`RelationOf::temperament`]).
     #[must_use]
     pub fn rung_for(&self, observer: ActorKey, concern: &Concern, host: &impl RelationOf) -> Rung {
-        self.rung(concern.kind, host.relation(observer, concern), concern.knows_culprit(observer))
+        let rung = self.rung(concern.kind, host.relation(observer, concern), concern.knows_culprit(observer));
+        self.temperaments.apply(host.temperament(observer), rung)
+    }
+
+    /// The loaded temperaments (`AI49`), for the host's picks.
+    #[must_use]
+    pub fn temperaments(&self) -> &Temperaments {
+        &self.temperaments
     }
 
     /// The number of rows loaded.

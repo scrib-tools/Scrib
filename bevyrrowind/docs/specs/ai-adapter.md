@@ -293,6 +293,12 @@ a `StatCommand` on the speaker); the unsaved `ai_settings` overlay and `Actor.ai
   confirmed in `defaultgmsts.cpp`: 7.0, 0.3, 20, 100, 3000. Vanilla never flees below Flee 100 (best case 56.7): this
   is the Classic rule; the modern response (flee by temperament and danger) is AI49. Intimidation already lives in
   `mw_rpg::persuasion`.
+- **Temperament** (AI49, Modern; `superfargoth/docs/specs/ai.md` "Temperament"): every class of the shipped content
+  has an `sf.ai.temperament_of` row `class:<class>` (`mw_mods/data/records/temperaments.ron`): fight for guards,
+  Ordinators, Armigers and combat classes (and their service variants), test for rogues, thieves, agents, acrobats,
+  smugglers, monks, hunters and Dreamers, flee for savants, bards, pilgrims, healers, priests, alchemists, enchanters,
+  wise women, freeze for paupers and slaves, confront for the rest (merchants, nobles, casters, townsfolk). An
+  `npc:<record id>` row overrides one NPC. `mw.rules.ai.temperament` off (Classic) picks none.
 - **Awareness** (`DetectionModel`): `awarenessCheck` (`mechanicsmanagerimp.cpp` 1603) with its sneak, attribute,
   fatigue, chameleon/invisibility and facing terms; light enters only through `VisibilityFactors` (AI8d, crime LW0b), never inside MA5.
   **As built (MA5, 2026-12-01):** `mw_ai::awareness` (OpenMW `ca5e2576`, `mechanicsmanagerimp.cpp` 1603-1674 and

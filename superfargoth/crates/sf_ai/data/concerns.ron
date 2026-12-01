@@ -123,4 +123,16 @@
   define(kind: "sf.ai.concern_rule", id: "loitering.kin.known", value: (rung: Glance)),
   define(kind: "sf.ai.concern_rule", id: "loitering.employer.known", value: (rung: Glance)),
   define(kind: "sf.ai.concern_rule", id: "loitering.guard.known", value: (rung: Glance)),
+
+  // `sf.ai.temperament` (AI49, `sf_ai::temperament`, ai.md "Temperament"): how one NPC bends the rung above; a rung a
+  // temperament does not list is kept. Who has which is the game's `sf.ai.temperament_of` rows. Remaps are Guess,
+  // from the owner's 2026-11-25 answer (guards and fighters always stand up, merchants rarely, scholars never):
+  // `confront` keeps the table, `fight` walks up instead of calling out (the combat drive AI15 turns its Confront into
+  // a fight), `test` calls out instead of only looking, `freeze` stays where it is and watches, `flee` gets away
+  // instead of confronting.
+  define(kind: "sf.ai.temperament", id: "confront", value: ()),
+  define(kind: "sf.ai.temperament", id: "fight", value: (remap: [(from: Bark, to: Confront)])),
+  define(kind: "sf.ai.temperament", id: "test", value: (remap: [(from: Glance, to: Bark)])),
+  define(kind: "sf.ai.temperament", id: "freeze", value: (remap: [(from: Bark, to: Glance), (from: Investigate, to: Glance), (from: Confront, to: Glance)])),
+  define(kind: "sf.ai.temperament", id: "flee", value: (remap: [(from: Confront, to: Flee)])),
 ]

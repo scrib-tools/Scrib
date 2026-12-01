@@ -7,48 +7,89 @@
 //!   actor's NPC record (the leveled pick it shows, as `crate::door_openers::Opener::of`) into the hook:
 //!   its class (guard) and faction. A creature or a recipe character has no tie (a stranger to everything
 //!   it does not own).
+//! - **Temperament** (`AI49`): with `mw.rules.ai.temperament` on (Modern), the tie also carries the NPC's pick from
+//!   the loaded concern rules' temperaments (`sf_ai_bevy::AiConcernRules`; the rows `sf.ai.temperament_of` of
+//!   `mw_mods/data/records/temperaments.ron`: its record's row, else its class's); off (Classic) picks none, so
+//!   Morrowind's own Fight/Flee stays the only temperament. The rules reloading or the switch changing re-ties every
+//!   actor (temperament ids are table indices).
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use mw_ai::relations::{ActorTie, MwRelations};
-use sf_ai_bevy::{AiActor, AiDiscoverySystems, AiRelations};
+use sf_ai::Temperaments;
+use sf_ai_bevy::{AiActor, AiConcernRules, AiDiscoverySystems, AiRelations};
 use sf_character_bevy::Character;
 use sf_records::RecordDb;
+use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use tes3::esp::Npc;
 
 use crate::walkers::WalkerContent;
 
-/// Installs the game's hook and its snapshot system.
+pub const TEMPERAMENT: Def<bool> = def!(bool "mw.rules.ai.temperament" = true)
+    .help("NPCs answer what they notice by their own temperament (a scholar flees, a guard walks up); off = the concern table alone, Morrowind's Fight/Flee being the Classic temperament")
+    .source(Source::Owner("owner 2026-11-25 (gta6.md GX2): yes in Modern, by temperament and role; Classic keeps Fight/Flee"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The relation hook's tunables (the game's catalog lists them).
+pub const TUNABLES: &[&dyn AnyDef] = &[&TEMPERAMENT];
+
+/// Whether ties carry a temperament, bound from [`TEMPERAMENT`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TemperamentRule(pub bool);
+
+impl Default for TemperamentRule {
+    fn default() -> Self {
+        Self(TEMPERAMENT.default_value())
+    }
+}
+
+/// Installs the game's hook, its snapshot system and the temperament switch.
 pub fn add(app: &mut App) {
-    app.insert_resource(AiRelations(Box::new(MwRelations::default())));
+    app.insert_resource(AiRelations(Box::new(MwRelations::default()))).init_resource::<TemperamentRule>();
+    let _ = app.add_tunable(&TEMPERAMENT).bind_resource(|r: &mut TemperamentRule, v| r.0 = v);
     app.add_systems(FixedUpdate, record_ties.before(AiDiscoverySystems));
 }
 
-/// The tie an NPC character's record gives (module docs); `None`: not an NPC record.
+/// The tie an NPC character's record gives (module docs), with its temperament from `temperaments` when given;
+/// `None`: not an NPC record.
 #[must_use]
-pub fn tie_of(db: &RecordDb, character: &Character) -> Option<ActorTie> {
+pub fn tie_of(db: &RecordDb, character: &Character, temperaments: Option<&Temperaments>) -> Option<ActorTie> {
     let Character::Record { id, .. } = character else { return None };
     let picked = mw_actors::leveled_pick(db, id).map(|(_, picked)| picked);
-    db.get::<Npc>(picked.as_ref().unwrap_or(id)).map(|npc| ActorTie::of(&npc.class, &npc.faction))
+    let npc_id = picked.as_ref().unwrap_or(id);
+    db.get::<Npc>(npc_id).map(|npc| match temperaments {
+        Some(t) => ActorTie::with_temperament(&npc.class, &npc.faction, npc_id.as_str(), t),
+        None => ActorTie::of(&npc.class, &npc.faction),
+    })
 }
 
 /// Newly spawned AI actors, or ones whose character changed.
 type Spawned = Or<(Added<AiActor>, Changed<Character>)>;
 
-/// `FixedUpdate`: each newly spawned AI actor's tie into the hook (module docs).
+/// `FixedUpdate`: each newly spawned AI actor's tie into the hook, every actor's when the rules or the switch
+/// changed (module docs).
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn record_ties(
     content: Option<Res<WalkerContent>>,
+    rules: Option<Res<AiConcernRules>>,
+    rule: Res<TemperamentRule>,
     mut relations: ResMut<AiRelations>,
     spawned: Query<(&AiActor, &Character), Spawned>,
+    all: Query<(&AiActor, &Character)>,
 ) {
     let Some(content) = content else { return };
-    if spawned.is_empty() {
+    let refresh = rule.is_changed() || rules.as_ref().is_some_and(DetectChanges::is_changed);
+    if spawned.is_empty() && !refresh {
         return;
     }
+    let temperaments = rules.as_ref().filter(|_| rule.0).map(|r| r.0.temperaments());
     let Some(hook) = relations.hook_mut::<MwRelations>() else { return };
-    for (actor, character) in &spawned {
-        if let Some(tie) = tie_of(&content.db, character) {
+    let actors: Box<dyn Iterator<Item = (&AiActor, &Character)>> = if refresh { Box::new(all.iter()) } else { Box::new(spawned.iter()) };
+    for (actor, character) in actors {
+        if let Some(tie) = tie_of(&content.db, character, temperaments) {
             hook.set(actor.0, tie);
         }
     }
