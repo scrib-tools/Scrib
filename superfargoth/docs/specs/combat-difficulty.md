@@ -159,3 +159,11 @@ assist is ours (Stellar Blade's 0.5 s press-to-skill note in the research is abo
   `CombatData.difficulty` (`None` until the C28c bridge sets it), player = `Has<PlayerControls>` (local players; a remote
   player gets the same marker when co-op lands). The early buffer is its own slice, C28b2. Test: `tests/combat.rs`
   `difficulty_scales_damage_between_players_and_npcs_only`.
+
+## As built (C28b2, 2026-12-01)
+
+- `CharacterParams.accept_early_ticks` (0 = the two-stage model as is; the C28c bridge sets it from `buffer_early_ticks`).
+  A press while its `accept` is shut records its tick in `InputBuffer.early` (`#[serde(skip)]`, per class); on a tick whose
+  `accept` holds that class, a record at most that many ticks old latches, older ones are forgotten; before the hold pass,
+  so an early Guard still needs holding. Starting a move clears it. Test: `sf_action` `tests.rs`
+  `early_buffer_latches_a_press_just_before_accept_only_when_on` (6 early: dropped at 0, fired at 9; 10 early: dropped).

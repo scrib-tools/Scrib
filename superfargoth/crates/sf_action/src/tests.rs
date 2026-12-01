@@ -341,6 +341,46 @@ fn press_before_accept_is_lost() {
     }
 }
 
+/// C28b2 (combat-difficulty.md "Tests"): a Dodge pressed 6 ticks before the light attack's
+/// accept opens (0.2 s = s+12) with `accept_early_ticks` `early`; returns whether it fired at the
+/// cancel tick (s+24) and the buffer's bytes on the tick after the press.
+fn early_press(early: u8, before: u32) -> (bool, Vec<u8>) {
+    let mut sim = combat();
+    sim.params.accept_early_ticks = early;
+    let s = attack(&mut sim);
+    while sim.tick.0 + 1 < s + 12 - before {
+        sim.idle();
+    }
+    sim.press(ActionClass::Dodge);
+    assert!(sim.state.buffer.latched.is_empty(), "accept is still shut");
+    let pending = sim.state.buffer.early[ActionClass::Dodge as usize].is_some();
+    assert_eq!(pending, early > 0, "kept only while the early buffer is on");
+    // The early memory is never saved: the state serializes as without it.
+    let bytes = postcard::to_allocvec(&sim.state).unwrap();
+    let mut cleared = sim.state.clone();
+    cleared.buffer.early = [None; 16];
+    assert_eq!(postcard::to_allocvec(&cleared).unwrap(), bytes);
+    while sim.tick.0 + 1 < s + 24 {
+        assert_eq!(sim.idle().rule, RuleKey::of("light"));
+    }
+    let fired = started(sim.idle(), "dodge");
+    assert!(sim.state.buffer.early.iter().all(Option::is_none), "nothing early is left");
+    (fired, bytes)
+}
+
+#[test]
+fn early_buffer_latches_a_press_just_before_accept_only_when_on() {
+    let (off, _) = early_press(0, 6);
+    assert!(!off, "0 early ticks: dropped, as today");
+    let (on, bytes) = early_press(9, 6);
+    assert!(on, "9 early ticks: latched when accept opens, fired on the cancel tick");
+    let (late, _) = early_press(9, 10);
+    assert!(!late, "10 ticks early is past the 9-tick buffer");
+    // ... and loads with none.
+    let loaded: ActionState = postcard::from_bytes(&bytes).unwrap();
+    assert!(loaded.buffer.early.iter().all(Option::is_none));
+}
+
 #[test]
 fn guard_fires_from_the_buffer_only_if_still_held() {
     for keep_holding in [false, true] {

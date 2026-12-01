@@ -16,7 +16,7 @@ use sf_anim::{RootChain, RootPath, RootPose, WarpPlan};
 
 use crate::ids::{CharacterId, ClockTime, MovesetKey, RuleKey, SlotKey, TagId, TargetId, Tick, TICK_HZ};
 use crate::rule::{Category, CompiledRule, ExitOn, Launch, LoadClass, StickSide, Mode, ObstacleClass, Owner, Phase, PrevKey, ProbeNeed, RuleSet, SquareUp, WarpTarget};
-use crate::state::{ActionClock, ActionState, CharacterParams, RATE_ONE, SeatState, WarpState};
+use crate::state::{ActionClock, ActionState, CharacterParams, InputBuffer, RATE_ONE, SeatState, WarpState};
 use crate::windows::{Gates, SlotSource, WindowKind, buffering, gates, locate, open_windows};
 
 /// Extra choose rounds when a move ends or exits on its first tick (bounded settle).
@@ -448,6 +448,17 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
             state.timers.jump_pressed = Some(tick);
         } else if g.accept.contains(c) {
             state.buffer.latched.insert(c);
+        } else if p.accept_early_ticks > 0 {
+            state.buffer.early[c as usize] = Some(tick);
+        }
+    }
+    // Early buffer (C28b2): a press at most `accept_early_ticks` before its accept opened latches
+    // now; an older one is forgotten. Before the hold pass, so an early Guard still needs holding.
+    if p.accept_early_ticks > 0 {
+        for c in g.accept.intersection(ClassSet::LATCHABLE).iter() {
+            if state.buffer.early[c as usize].take().is_some_and(|t| tick.since(t) <= u32::from(p.accept_early_ticks)) {
+                state.buffer.latched.insert(c);
+            }
         }
     }
     // A held hold class (Guard) latches each tick like a fresh press while it is accepted and not
@@ -1041,7 +1052,7 @@ fn start(
     state.started = tick;
     // A new move restarts the clock but keeps its rate: a running hit-stop spans the change.
     state.clock = ActionClock { rate: state.clock.rate, ..ActionClock::default() };
-    state.buffer.latched = ClassSet::EMPTY;
+    state.buffer = InputBuffer::default();
     state.warp = warp;
     if r.classes.contains(ActionClass::Jump) {
         state.timers.jump_pressed = None;

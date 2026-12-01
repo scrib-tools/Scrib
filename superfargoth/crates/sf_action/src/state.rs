@@ -47,6 +47,13 @@ pub struct ModeState {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputBuffer {
     pub latched: ClassSet,
+    /// The early buffer (C28b2, combat-difficulty.md `early_buffer`): the tick each class was last
+    /// pressed while its `accept` was shut, indexed by `ActionClass as usize`; a press up to
+    /// [`CharacterParams::accept_early_ticks`] old latches when `accept` opens. Kept only while
+    /// that is above 0; starting any move clears it. Not serialized: a few ticks of input, so a
+    /// load drops it and the save format is unchanged.
+    #[serde(skip)]
+    pub early: [Option<Tick>; 16],
 }
 
 /// Tick timers (R1 adopt 3), stored as ticks so the windows are exact.
@@ -271,6 +278,10 @@ pub struct CharacterParams {
     pub coyote_ticks: u8,
     /// A Jump pressed in the air up to this many ticks before the landing tick fires on it.
     pub jump_buffer_ticks: u8,
+    /// A press up to this many ticks before its `accept` window opens latches when it opens
+    /// (C28b2, the early-buffer assist: `sf_combat::difficulty::buffer_early_ticks`). 0 = the
+    /// two-stage model as is: a press before `accept` is dropped.
+    pub accept_early_ticks: u8,
     /// Stick length below which there is no move input.
     pub deadzone: f32,
     /// Stick length from which the gait is Run (below: Walk, scaled).
@@ -302,6 +313,8 @@ impl Default for CharacterParams {
             jump_height: 1.0,
             coyote_ticks: 6,
             jump_buffer_ticks: 6,
+            // tunables: const (off: the value is bound from combat.assist.buffer_early_s by the C28c settings bridge)
+            accept_early_ticks: 0,
             deadzone: 0.15,
             run_threshold: 0.6,
             height: 1.8,
