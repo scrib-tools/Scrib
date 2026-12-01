@@ -213,6 +213,16 @@ impl CrimeArrests {
     pub fn warning(&self, guard: ActorKey, player: PlayerId) -> Option<&Warning> {
         self.warnings.get(&(guard, player))
     }
+
+    /// The open session, for a game whose content settles it (Morrowind's guard dialogue scripts).
+    pub fn session_mut(&mut self, player: PlayerId) -> Option<&mut ArrestSession> {
+        self.sessions.get_mut(&player)
+    }
+
+    /// Ends the player's session if it is no longer open (the content settled it); returns it.
+    pub fn end_settled(&mut self, player: PlayerId) -> Option<ArrestSession> {
+        if self.sessions.get(&player).is_some_and(|s| !s.open) { self.sessions.remove(&player) } else { None }
+    }
 }
 
 /// Requests to the arrest host (AI29, the dialogue, the player's input).

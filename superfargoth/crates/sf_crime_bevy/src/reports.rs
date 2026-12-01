@@ -130,6 +130,11 @@ impl CrimeLaw {
         self.ledgers.get(&(player, jurisdiction.clone()))
     }
 
+    /// The ledger a game's own settlement writes (Morrowind's `PayFine` pardons in it).
+    pub fn ledger_mut(&mut self, player: PlayerId, jurisdiction: &JurisdictionId) -> &mut CrimeLedger {
+        self.ledgers.entry((player, jurisdiction.clone())).or_default()
+    }
+
     /// One player's ledgers, by jurisdiction.
     pub fn ledgers_of(&self, player: PlayerId) -> impl Iterator<Item = (&JurisdictionId, &CrimeLedger)> {
         self.ledgers.iter().filter(move |((p, _), _)| *p == player).map(|((_, j), l)| (j, l))

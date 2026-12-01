@@ -353,6 +353,11 @@ impl StolenLedgers {
         self.0.get(&player)
     }
 
+    /// A player's ledger for a game's own confiscation (an arrest's `Confiscate` into its evidence chest).
+    pub fn get_mut(&mut self, player: PlayerId) -> Option<&mut StolenLedger> {
+        self.0.get_mut(&player)
+    }
+
     /// The stolen-goods check of a sale (crime.md "Fences and stolen goods in services") for the
     /// game's trade host: `held(item)` is what the player holds before the deal. On `Confiscate`
     /// the trade host moves the goods and writes [`StolenConfiscated`].

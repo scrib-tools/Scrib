@@ -37,9 +37,12 @@
 //! - **Concern** ([`concern`], `LW-AI1`): the current jurisdiction goes into `CrimeView::current`; a
 //!   `crime: concern` line per change of the host's `CrimeConcerns`; `mirror_concern::<M>` puts the AI's
 //!   marker on the player's body (registered after the AI merge).
+//! - **Arrest** ([`arrest`], `LW14b`): Morrowind's jurisdiction records, options and law in the host's
+//!   `CrimeJurisdictions`; the guards' `PayFine` / `PayFineThief` / `GoToJail` settle the open arrest; gold
+//!   taken, stolen goods into the prison's evidence chest; the player's gold into `CrimeView::gold`.
 //! - **Not yet**: NPC keys, actor conditions for inventories (pickpocket is Stage 4).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate, Update};
@@ -71,10 +74,13 @@ use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 use tes3::esp::Cell;
 
+pub mod arrest;
 pub mod bounty;
 pub mod concern;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_arrest;
 #[cfg(test)]
 mod tests_bounty;
 #[cfg(test)]
@@ -91,6 +97,8 @@ pub struct MwCrimeContent {
     pub lifting_globals: BTreeSet<RecordId>,
     /// The evidence chests (`stolen_goods` refs).
     pub never_take: BTreeSet<PlacementId>,
+    /// Each interior's evidence chest, by clean cell name (an arrest's confiscation, `LW14b`).
+    pub evidence: BTreeMap<String, PlacementId>,
 }
 
 impl MwCrimeContent {
@@ -112,7 +120,11 @@ impl MwCrimeContent {
             for (&(source, refr_index), r) in &cell.references {
                 if clean(&r.id) == STOLEN_GOODS {
                     let file = &db.source(SourceId(source)).name;
-                    out.never_take.insert(mw_world::ids::placement_id(file, refr_index));
+                    let chest = mw_world::ids::placement_id(file, refr_index);
+                    out.never_take.insert(chest);
+                    if cell.is_interior() {
+                        out.evidence.entry(clean(&cell.name)).or_insert(chest);
+                    }
                 }
             }
         }
@@ -174,7 +186,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     info!("crime: {} object laws ({:?})", law.objects.len(), law.counts);
     let content = MwCrimeContent::new(&db, &law);
     let jurisdictions = bounty::MwJurisdictions::from_records(&db, false);
-    let law_rules = bounty::law_rules(&mw_crime::MwCrimeGmst::from_db(&db), jurisdictions.0.classic);
+    let gmst = mw_crime::MwCrimeGmst::from_db(&db);
+    let law_rules = bounty::law_rules(&gmst, jurisdictions.0.classic);
     {
         let mut laws = app.world_mut().resource_mut::<ObjectLaws>();
         for (object, l) in law.objects {
@@ -184,6 +197,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     app.insert_resource(mw_rules())
         .insert_resource(law_rules)
         .insert_resource(jurisdictions)
+        .insert_resource(arrest::MwLaw { gmst })
+        .add_message::<mw_rpg_bevy::dialogue::crime_hooks::MwCrimeScriptCall>()
         .init_resource::<bounty::MwBountyState>()
         .add_message::<StatCommand>()
         .insert_resource(content)
@@ -205,7 +220,14 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
                 .after(CrimeHostSystems::Apply)
                 .before(CrimeHostSystems::Reports),
         )
-        .add_systems(FixedUpdate, bounty::apply_law_effects.after(CrimeHostSystems::Reports))
+        .add_systems(FixedUpdate, arrest::sync_jurisdictions.before(CrimeHostSystems::Reports))
+        .add_systems(
+            FixedUpdate,
+            (arrest::settle_dialogue_calls, bounty::apply_law_effects, arrest::apply_arrest_effects)
+                .chain()
+                .after(CrimeHostSystems::Arrest)
+                .before(CrimeHostSystems::Concern),
+        )
         .add_systems(FixedUpdate, concern::log_concerns.after(CrimeHostSystems::Concern));
 }
 
@@ -277,6 +299,8 @@ pub fn sync_view(
         .cloned()
         .collect();
     view.day = rpg.game_time().day;
+    let gold = rpg.state.pc.loadout.count(&RecordId::new(mw_rpg_bevy::inventory::GOLD));
+    view.gold.insert(PlayerId::HOST, i32::try_from(gold).unwrap_or(i32::MAX));
 }
 
 /// `ItemsTaken` into the host's `ItemTaken` (module docs).

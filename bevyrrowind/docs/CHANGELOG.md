@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (crime, LW14b): Morrowind's guards now settle an arrest: paying the fine through their dialogue clears the bounty of their town and hands your stolen goods to the nearest prison's evidence chest; guards still need the NPC side to come up to you.
 - 2026-12-01 (crime, LW14a): guards can now warn, then arrest: a warned player has a few seconds to comply, an arrest offers paying the fine (only with the gold), jail, resisting or fleeing, surrendering works unless the guards are out to kill, and a guard only acts on the bounty of its own town or region. The game does not call it yet (next: Morrowind's guards and dialogue).
 - 2026-12-01 (crime, LW-AI1): the crime side of who NPCs keep an eye on: while you have a bounty where you stand, or for a short while after someone saw you commit a crime, everyone counts you as a concern; otherwise ordinary villagers will not treat a law-abiding player as an intruder once the NPC side is merged.
 - 2026-12-01 (crime, LW9a-b): a crime a witness reports now reaches the law: the bounty is charged when the report arrives, in the town or faction whose law was broken, and each one keeps its own bounty (a Balmora bounty is not owed in Sadrith Mora; guards' and scripts' crime checks read the bounty of the place you are in). Witnesses do not walk to the guards yet (that comes with the NPC side).

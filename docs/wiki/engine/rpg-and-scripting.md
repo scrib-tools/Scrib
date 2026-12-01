@@ -190,8 +190,11 @@ guard, jurisdiction, wanted_known)` is AI29's read: the ladder over the guard's 
 `CrimeJurisdictions`, else the default from `crime.law.*`), kill on sight only with a murder on that ledger, then the guard's
 warning (`crime.law.warn_window_s`, then `Arrest`). `ArrestRequest::{Warn, Confront, Surrender, Choose, Dismiss}` drive one
 session per player; `ArrestEvent` reports each step, and a settled option's effects (gold, bounty 0, confiscation, pardon,
-holster, heat, the guard's fight, the sentence) go out as `LawEffect`. Not in the game yet: Bevyrrowind sends no request and
-applies only `SetBounty`/`Pardon` (LW14b).
+holster, heat, the guard's fight, the sentence) go out as `LawEffect`. In Bevyrrowind (`mw_crime_bevy/src/arrest.rs`, LW14b)
+the jurisdictions are Morrowind's records, the guards' `PayFine` / `PayFineThief` / `GoToJail` (`MwCrimeScriptCall`) settle
+the open arrest, `TakeGold` removes `gold_001` and `Confiscate` moves the stolen pieces into the prison's `stolen_goods`
+chest (locked at 50); holster, heat, the fight and the jail are logged (`crime: arrest ...`) until their rows. Nothing sends
+`Confront`/`Warn` yet: AI29 does, after the AI merge.
 
 ## Specs
 `superfargoth/docs/specs/rpg.md`, `stats.md`, `scripting.md`, `rule-hooks.md`, `services.md`, `crime.md`;
