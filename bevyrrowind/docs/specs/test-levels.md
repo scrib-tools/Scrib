@@ -340,3 +340,67 @@ teaches "Dwemer"), confirmed by the green line; reachability `the_lab_pair_chats
 `the_talk_lab_stands_the_pair_side_by_side`. Voice barks (DJ-7, DQ-25b): lab keys `7` / `8` (`LabCommand::Thief` /
 `Attack`, `mw_rpg_bevy::dialogue::lab_voices`) cue the nearest NPC's Thief / Attack voice, confirmed by the green line;
 reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. Later dialogue checks add their NPCs and keys here.
+
+## AI lab (spec AIL-S 2026-12-01; to build AIL-2a, AIL-2b)
+
+`levels/ai-lab.ron`, scene `level-ai` (camera `overview`, start hour 12, weather clear, `--set ai.labels=true`; the
+labels: `superfargoth/docs/specs/ai-debug.md`). Every AI owner check runs here from now on (lane roadmap AIL rows);
+real towns are the later in-context check. NPCs come from the real records and the game's own AI drives them
+(schedules, free time, slots, doors), nothing scripted.
+
+**What the level format lacks today (checked 2026-12-01):** (1) every level actor loses its walker AI:
+`level/actors.rs` `script` removes `Walker` and `Avoider` from all of them (a path or not); (2) `sf_level::Placed` has
+no name, so lab data cannot point at a placed bed or door; (3) door links come only from the record db's cell
+references (`mw_doors_bevy` `WorldLinks::build`), so a placed door leads nowhere; (4) schedules anchor on db placements
+(`mw_ai::schedules` `ScheduleIndex::build`: post = placement, bed = an owned bed in the NPC's cell or town) and lamp
+rounds on a town's exterior cells (`mw_ai::lamp_rounds`): a level has neither. Additions (AIL-2a):
+- `sf_level::Actor.ai: bool` (default false, framework-neutral: "the host's own AI drives it"; no `path`/`action`
+  allowed with it, a load error): `script` keeps `Walker` + `Avoider` for these; the level spawner gives them the same
+  components `CharacterSpawner` gives a cell NPC.
+- `sf_level::Placed.name: Option<String>` (unique when given, as `Object.name`).
+- Game-side lab data `bevyrrowind/data/ai/labs/ai-lab.ron` (read through `sf_vfs`, patchable by a mod; mw kinds):
+  `schedules: [(actor, pattern, bed: <placed name>)]` (the pattern = a real `sf.ai.schedule` id such as `mw.shop`;
+  post = the actor's spawn; the MA8c vetoes still apply and report), `lamp_round: (lamplighter: <actor>, lamps:
+  [<placed names>])`, `doors: [(placed: <name>, to: (cell, at, yaw), locked: bool)]`. The lab module turns them into
+  `ScheduleIndex` entries, a `LampRounds` round, `DoorLinks` entries (+ the reverse link from the cell side, so the
+  NPC can come back) and `NpcRefusedDoors` / lock states. Feeding these needs one insertion API per index in
+  `mw_ai` / `mw_doors_bevy` (no level-specific code there).
+
+**Stations** (a 100 x 80 m greybox floor, 25 m apart, each with a camera of its name):
+| station | what | behaviour (row) |
+|---|---|---|
+| `seats` | an open-sided roofed room: 2 `furn_de_p_chair_01`, 1 `furn_de_r_bench_01`, a table, a bed (a real bed record with a `bed.lie` slot, AIL-2a picks it from the AI14c/MA8e lists) | sit and sleep (AI14b-e), schedule bed window (MA8) |
+| `doors` | a wall with a swing door (a real `DOOR` record, no destination) and a second one `locked: true` | door pass (AI14f), refused door (AI12c/AI14f2) |
+| `load door` | a facade with a placed door linked to `Balmora, Eight Plates` | a traveller fades through out of view (AI12, AI-18) |
+| `shelter` | a roofed shed (collide) beside an open yard | storm shelter (AI27d) |
+| `lamps` | a row of 6 `light_com_lantern_02` on posts, out at load (the lab snuffs them through the IN19 light API) | dusk lamp round (AI27e); dark by day once AI27g lands |
+| `street` | two small houses (beds) and a shop counter on one lane | schedules: post by day, bed at night (AI11, MA8) |
+
+**Cast (real records, AIL-2a confirms each passes the MA8c vetoes and the lamp rule):** a shopkeeper on `mw.shop`
+(post at the counter, bed in house 1), two commoners on `mw.commoner` (beds in house 2 and the seats room), the
+lamplighter `eldafire` (the Seyda Neen round's, refuse rules already pass), one wanderer with no schedule (record
+`AI_W` only, the control). Five NPCs: tier 2 all, well under the High cap of 128 (AIM).
+
+**Keys** (lab only; none of them bound by the game: checked against `mw_controls_bevy` defaults W A S D E Q R F I Tab
+Space Shift Ctrl, the journal J, map M, UI X C, dev keys H Y P T K O V G B U Delete F1-F12 backquote; digits 1-4 are
+the reply keys while a reply panel is open). One line on screen (the scene's own, no global dev overlay):
+`N select  ,/. prev/next  5 dawn  6 noon  7 dusk  8 night  9 next edge  0 storm  L door  Z sit`
+- `N` selects the NPC whose head is nearest the screen centre (`pick_actor`); `,` / `.` cycle the cast.
+- `5`-`8` skip forward to the next 06:00 / 12:00 / 19:00 / 23:00 (`GameClock::skip`, the game's wait path: NPCs are
+  placed by the tier-0 fast-forward, MA7b); `9` skips to `edge_lead_min` game minutes (lab data, 2) before the selected NPC's next schedule edge
+  (else any cast member's), so the walk can be watched starting. Hours only go forward (the stack ignores a past
+  clock, ai-schedules.md AI11-REV), so there is no reset key: relaunch the scene.
+- `0` toggles a forced thunderstorm (`mw_environment_bevy::weather::force_live`, the C key's path) and back to clear.
+- `L` sends the selected NPC through the load door (`mw_walkers_bevy::send_to::send_to`, the `ai.sendto` verb, AI-18).
+- `Z` tells the selected NPC to sit on a free seat (`use_verb::use_near` with `seat`, the `ai.use` verb, AI-20).
+- Every press writes one confirmation under the key line until the next press, e.g. `selected: eldafire`, `skipped
+  to 19:00 (7 h 0 min)`, `storm on`, `eldafire -> Balmora, Eight Plates: 1 door`, `no NPC selected` (no timer: no
+  timing value to declare, and the last action stays visible).
+
+**Reachability (AIL-2b, headless over the real install, read from the level file):**
+`every_ai_lab_station_is_reached_in_a_day` (fast-forward a day from 12:00: the shopkeeper at the counter by 08:00
+and in bed after 20:00, each commoner in bed after 21:00, the lamplighter's round relights all 6 lamps after dusk, a
+storm forced at noon puts the commoners under the shed roof), `the_ai_lab_load_door_links_to_the_eight_plates` (a
+`send_to` route of one door), `the_ai_lab_seats_offer_slots_every_cast_body_can_play` (the AI14c probe on the lab's
+furniture), `the_ai_lab_keys_are_bound_by_nothing_else` (the key list against the game's input map and the global dev
+keys).

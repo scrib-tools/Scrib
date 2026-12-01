@@ -193,6 +193,17 @@ Ends with: Balmora runs dawn to night and through a 3 h wait; lamps lit at dusk;
 | MA8 | Schedule pack (3 patterns, guards on post), anchors, `ai.schedules` | `mw_ai`, data | AI11, AI27 | validator report; owner **AI-4** (Balmora day, wait, storm) |
 | AIM | Cap sweeps Floor/High, AI + mover + animation ms | measurement | AI9, MA8 | one run; provisional rows filled; **done 2026-11-29** (headless tier-2 sweep: High 128 measured at 0.75-0.80 ms, three runs; animation, tier 1, Floor hardware not measured) |
 
+### AI test lab (owner 2026-12-01: every AI owner check runs here; specs `ai-debug.md`, game `test-levels.md` "AI lab")
+
+| ID | Deliverable | Crates | Needs | Test / check |
+|---|---|---|---|---|
+| AIL-S | [x] Spec: labels over every NPC (doing what -> where / why, tier colour, path), pick without the console; the lab level, cast, keys (2026-12-01) | docs | AIL-R | review AIL-REV |
+| AIL-1 | Labels + `pick_actor` + `ai.labels.*` tunables; Morrowind `LabelNames` | `sf_ai_bevy`, `mw_walkers_bevy` | AIL-S | exact label text per source and kind; nothing drawn headless |
+| AIL-2a | Level format + feeds: `Actor.ai`, `Placed.name`, lab data (schedules, lamp round, doors) into the game's indexes | `sf_level`, `mw_exterior_bevy`, `mw_ai`, `mw_doors_bevy`, data | AIL-S | headless: a lab actor keeps its walker; each feed lands in its index |
+| AIL-2b | `levels/ai-lab.ron` + `scenes.ron` `level-ai` + the lab keys and one key line | `mw_exterior_bevy`, levels | AIL-1, AIL-2a | reachability: every station reached in a fast-forwarded day; keys bound by nothing else |
+| AIL-3 | Owner check AI-21 in `level-ai` (labels, sit/sleep, doors, shelter, lamps) | docs | AIL-2b | owner |
+| AIL-4 | Re-home AI-18 (load door) and AI-20 (sit) into `level-ai` | docs | AIL-2b | owner |
+
 ### Stage 3: NPCs notice and react
 
 Ends with: steal in a Balmora shop; the clerk walks to a guard; stop her, or the guard warns, pursues, searches, cools
