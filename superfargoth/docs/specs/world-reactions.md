@@ -279,6 +279,11 @@ and ends with the state; the game reports the player's drawn weapon and sneak. L
 (`AiOwnedNear`), the framework runs one clock per owner (`ai.concern.loiter_r_m` 3 m, `ai.concern.loiter_s` 30 s,
 Guess) and raises `actor.loitering` (0.25) carrying the place's owner; the owner who sees it barks, kin, employer and
 guards glance. The game lists resident doors and indexed furniture with a `ChangeOwners` owner near the player.
+*As built AI50 (2026-12-01):* personal space and tailing (`sf_ai_bevy::personal_space`; GTA 6 via IGN: too close
+draws "can I help you?", following draws "oh, hey", then aggression or leaving): two clocks per marked actor against the
+nearest NPC (`ai.concern.personal_r_m` 1.2 m / `crowd_s` 3 s; `tail_r_m` 5 m / `tail_s` 12 s once it walked `tail_travel_m`
+8 m; `press_s` 8 s to the pressed stage; Guess) raise `crowding` / `tailing` (0.3, Bark) then `*_pressed` (0.5, Confront),
+owned by that NPC so only it answers; temperament bends it (fight Confront at once, freeze Glance, flee Flee when pressed).
 
 IN14, IN15 and LW10 need no AI and can follow IN1. The AI slices wait for 3.10 being wired into the game. Visual
 checks (owner): prefix `WR-` in `bevyrrowind/docs/visual-checks/interaction.md` (smash a crate in a shop, move a shop

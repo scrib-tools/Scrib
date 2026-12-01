@@ -112,3 +112,33 @@ fn rung_for_bends_the_table_rung_by_the_observers_temperament() {
     assert_eq!(rules.rung_for(ActorKey(2), c, &host), Rung::Bark, "a testing stranger calls out");
     assert_eq!(rules.rung_for(ActorKey(3), c, &host), Rung::Glance, "no temperament: the table's rung");
 }
+
+/// `AI50`: the shipped crowding and tailing ladder of the NPC it is about (the concern's owner), first stage then
+/// pressed, per temperament; anyone else ignores it.
+#[test]
+fn personal_space_ladder_per_temperament() {
+    use ConcernRelation::{Owner, Stranger};
+    use Rung::{Bark, Confront, Flee, Glance, Ignore};
+    let feeds = ConcernFeeds::defaults();
+    let rules = ConcernRules::defaults();
+    let t = rules.temperaments();
+    let want = [
+        (None, [Bark, Confront]),
+        (Some("confront"), [Bark, Confront]),
+        (Some("fight"), [Confront, Confront]),
+        (Some("test"), [Bark, Confront]),
+        (Some("freeze"), [Glance, Glance]),
+        (Some("flee"), [Bark, Flee]),
+    ];
+    for pair in [["crowding", "crowding_pressed"], ["tailing", "tailing_pressed"]] {
+        for (name, ladder) in want {
+            let id = name.map(|n| t.id(n).unwrap());
+            for known in [true, false] {
+                let got = pair.map(|k| t.apply(id, rules.rung(feeds.kind(k).unwrap(), Owner, known)));
+                assert_eq!(got, ladder, "{pair:?} {name:?} known {known}");
+                let stranger = pair.map(|k| t.apply(id, rules.rung(feeds.kind(k).unwrap(), Stranger, known)));
+                assert_eq!(stranger, [Ignore, Ignore], "{pair:?} {name:?}: only the NPC it is about answers");
+            }
+        }
+    }
+}

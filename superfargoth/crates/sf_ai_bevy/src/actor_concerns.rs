@@ -18,6 +18,9 @@
 //! - **Loitering** (`AI28c`, [`crate::loiter`]): an actor whose [`AiLoiter`] clock is due also shows
 //!   [`crate::ACTOR_LOITERING`]; that concern carries the clock's owner (actor or group), so the observers' relation
 //!   to the place's owner picks their rung.
+//! - **Crowding and tailing** (`AI50`, [`crate::personal_space`]): an actor whose [`AiSpace`] clocks are due shows
+//!   [`crate::ACTOR_CROWDING`] / [`crate::ACTOR_TAILING`] (or their pressed stage); that concern carries the NPC it is
+//!   about as its owner, so only that NPC answers.
 //!
 //! Not saved (as the board). Bevy glue over `sf_ai::concern`.
 
@@ -32,6 +35,7 @@ use sf_interaction::TagId;
 use crate::concerns::{AiConcernBoard, AiConcernFeeds};
 use crate::loiter::{ACTOR_LOITERING, AiLoiter, AiLoiterConfig};
 use crate::perception::{Perceivable, PerceivablePose};
+use crate::personal_space::{AiPersonalSpaceConfig, AiSpace};
 use crate::sight::AiPerceptClock;
 use crate::witness::AiWitnesses;
 
@@ -48,14 +52,22 @@ pub struct AiActorStates(pub Vec<TagId>);
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct AiActorConcerns(pub BTreeSet<(PerceptTarget, ConcernKindId)>);
 
-/// An actor's identity, states, feet and loiter clock.
+/// An actor's identity, states, feet, loiter clock and personal-space clocks.
 type ActorData = (
     &'static Perceivable,
     &'static AiActorStates,
     Option<&'static Mover>,
     Option<&'static PerceivablePose>,
     Option<&'static AiLoiter>,
+    Option<&'static AiSpace>,
 );
+
+/// The bound clock settings the raise reads.
+#[derive(bevy_ecs::system::SystemParam)]
+pub(crate) struct ClockConfigs<'w> {
+    loiter: Res<'w, AiLoiterConfig>,
+    space: Res<'w, AiPersonalSpaceConfig>,
+}
 
 /// `FixedUpdate`, in [`crate::AiConcernSystems`] after the world changes: raise, follow, end (module docs).
 #[allow(clippy::needless_pass_by_value)]
@@ -65,17 +77,22 @@ pub(crate) fn raise_actor_concerns<G: GroundProbe + Resource>(
     mut board: ResMut<AiConcernBoard>,
     mut held: ResMut<AiActorConcerns>,
     witnesses: AiWitnesses<G>,
-    loiter_cfg: Res<AiLoiterConfig>,
+    cfgs: ClockConfigs,
     actors: Query<ActorData>,
 ) {
     let now = clock.clock();
     let AiConcernBoard { board, active } = &mut *board;
     let mut holding = BTreeSet::new();
-    for (p, states, mover, pose, loiter) in &actors {
+    for (p, states, mover, pose, loiter, space) in &actors {
         let Some(at) = mover.map(|m| m.loco.position).or(pose.map(|q| q.feet)) else { continue };
         let object = ConcernObject::Actor(p.target);
-        let loitering = loiter.and_then(|l| l.0).filter(|c| c.due(now, loiter_cfg.after_s));
-        for tag in states.0.iter().copied().chain(loitering.map(|_| ACTOR_LOITERING)) {
+        // Each state with the owner its concern carries: the place's owner (loitering), the NPC (crowding, tailing).
+        let loitering = loiter.and_then(|l| l.0).filter(|c| c.due(now, cfgs.loiter.after_s));
+        let owned = loitering
+            .map(|c| (ACTOR_LOITERING, c.owner, c.owner_group))
+            .into_iter()
+            .chain(space.map(|s| crate::personal_space::states(s, now, &cfgs.space)).into_iter().flatten().map(|(t, npc)| (t, Some(npc), None)));
+        for (tag, owner, owner_group) in states.0.iter().map(|&t| (t, None, None)).chain(owned) {
             let Some(raise) = feeds.feed(tag).and_then(|f| f.raise.map(|r| (r, f.witnessed_only))) else { continue };
             let (raise, witnessed_only) = raise;
             if board.follow(raise.kind, object, at, now).is_none() {
@@ -88,8 +105,8 @@ pub(crate) fn raise_actor_concerns<G: GroundProbe + Resource>(
                     kind: raise.kind,
                     object: Some(object),
                     room: None,
-                    owner: loitering.filter(|_| tag == ACTOR_LOITERING).and_then(|c| c.owner),
-                    owner_group: loitering.filter(|_| tag == ACTOR_LOITERING).and_then(|c| c.owner_group),
+                    owner,
+                    owner_group,
                     space: active.clone(),
                     at,
                     culprit: (!known_by.is_empty()).then_some(p.target),

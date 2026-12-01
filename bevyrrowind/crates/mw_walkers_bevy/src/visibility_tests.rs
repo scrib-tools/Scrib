@@ -310,3 +310,28 @@ fn standing_by_a_guards_bed_becomes_loitering_with_the_guard_as_owner() {
     app.update();
     assert!(concern_kinds(&app).is_empty());
 }
+
+/// `AI50` through the game's wiring ([`crate::actor_states::player_states`] marks the player body): the guard 1 m in
+/// front of the player, after `ai.concern.crowd_s` (0.5 s here), faces one `crowding` concern that carries the guard
+/// as owner, so its own temperament picks the rung; it ends when the guard steps away.
+#[test]
+fn standing_in_a_guards_face_becomes_crowding_with_the_guard_as_owner() {
+    use sf_ai_bevy::{AiPersonalSpace, AiPersonalSpaceConfig};
+    let mut app = app(false);
+    let g = guard(&mut app);
+    let p = player(&mut app, Mode::Normal);
+    app.world_mut().get_mut::<Mover>(g).unwrap().loco.position = WorldPos::ORIGIN.offset(Vec3::new(0.0, 0.0, DIST_M - 1.0));
+    app.world_mut().insert_resource(AiPersonalSpaceConfig { crowd_s: 0.5, ..AiPersonalSpaceConfig::default() });
+    app.update();
+    assert!(app.world().get::<AiPersonalSpace>(p).is_some(), "the wiring marks the player body");
+    assert!(concern_kinds(&app).is_empty(), "not crowding yet");
+    for _ in 0..40 {
+        app.update();
+    }
+    assert_eq!(concern_kinds(&app), ["crowding"]);
+    let board = app.world().resource::<sf_ai_bevy::AiConcernBoard>();
+    assert_eq!(board.board.iter().next().unwrap().owner, Some(ActorKey(7)));
+    app.world_mut().get_mut::<Mover>(g).unwrap().loco.position = WorldPos::ORIGIN;
+    app.update();
+    assert!(concern_kinds(&app).is_empty());
+}

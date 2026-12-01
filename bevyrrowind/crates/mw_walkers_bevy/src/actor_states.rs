@@ -10,6 +10,10 @@
 //! [`ChangeOwners`] (the CELL refs' `ANAM` owner or `CNAM` faction, `mw_interaction_bevy::owner`). A faction owner is
 //! the same group key the relation hook reads ([`group_key`]). The framework runs the clock and raises the concern.
 //!
+//! **Crowding and tailing** (`AI50`, `sf_ai_bevy::personal_space`): the player body carries [`AiPersonalSpace`], so
+//! the framework runs its clocks against every NPC ([`sf_ai_bevy::AiActor`] with a mover) and raises the concern the
+//! NPC it is about answers by temperament.
+//!
 //! Only the player is a sight target in the game today ([`crate::sight`]); an NPC's states join when NPCs become
 //! [`sf_ai_bevy::Perceivable`] (AI15).
 
@@ -22,7 +26,7 @@ use mw_game_core::player::PlayerBody;
 use sf_action::Mode;
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems};
 use sf_ai_bevy::{
-    ACTOR_SNEAKING, ACTOR_WEAPON_DRAWN, AiActorStates, AiConcernSystems, AiLoiterConfig, AiOwnedNear, OwnedPlace, group_key,
+    ACTOR_SNEAKING, ACTOR_WEAPON_DRAWN, AiActorStates, AiPersonalSpace, AiConcernSystems, AiLoiterConfig, AiOwnedNear, OwnedPlace, group_key,
 };
 use sf_character::Readiness;
 use sf_character_bevy::CharacterReadiness;
@@ -52,7 +56,8 @@ pub fn states(mode: Mode, readiness: Readiness) -> AiActorStates {
 /// A player body, its children (the avatar) and its states so far.
 type BodyData = (Entity, &'static ActionCharacter, Option<&'static Children>, Option<&'static mut AiActorStates>);
 
-/// `FixedUpdate`: the player body's states this tick (inserted, then set only when they change).
+/// `FixedUpdate`: the player body's states this tick (inserted with [`AiPersonalSpace`], then set only when they
+/// change).
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn player_states(
     mut commands: Commands,
@@ -67,7 +72,7 @@ pub(crate) fn player_states(
                 s.set_if_neq(want);
             }
             None => {
-                commands.entity(entity).try_insert(want);
+                commands.entity(entity).try_insert((want, AiPersonalSpace));
             }
         }
     }

@@ -73,6 +73,7 @@ pub mod light;
 pub mod logical;
 pub mod loiter;
 pub mod perception;
+pub mod personal_space;
 #[cfg(feature = "debug")]
 mod perception_gizmos;
 pub mod schedule;
@@ -123,6 +124,10 @@ pub use sight::{
 };
 pub use actor_concerns::{ACTOR_SNEAKING, ACTOR_WEAPON_DRAWN, AiActorConcerns, AiActorStates};
 pub use loiter::{ACTOR_LOITERING, AiLoiter, AiLoiterConfig, AiOwnedNear, LoiterClock, OwnedPlace};
+pub use personal_space::{
+    ACTOR_CROWDING, ACTOR_CROWDING_PRESSED, ACTOR_TAILING, ACTOR_TAILING_PRESSED, AiPersonalSpace, AiPersonalSpaceConfig, AiSpace, SpaceClock,
+    SpaceStage,
+};
 pub use concerns::{
     AiConcernBoard, AiConcernFeeds, AiConcernInbox, AiConcernPlugin, AiConcernRules, AiConcernSystems, AiNoticeConfig, CONCERN_TUNABLES, group_key, load_concern_feeds,
 };
@@ -142,6 +147,8 @@ mod concern_tests;
 mod actor_concerns_tests;
 #[cfg(test)]
 mod loiter_tests;
+#[cfg(test)]
+mod personal_space_tests;
 #[cfg(test)]
 mod concerns_tests;
 #[cfg(test)]
