@@ -6,4 +6,20 @@
     value: "35,45",
     source: "guess: covers Balmora street blocks without nearby lamp shadow pop-in (visual-checks/shadows.md, audit 2026-11-01; framework default 15-25 m)",
   )),
+  define(kind: "sf.tunable", id: "combat.poise.per_mv", value: (
+    value: "20",
+    source: "reference: Veloren poise ladder on a 100 pool, a 1H light ~20 so a bare body breaks on the third (combat-veloren.md §4, combat-adapter.md; was mw.combat.poise.per_mv, BG-126)",
+  )),
+  define(kind: "sf.tunable", id: "combat.poise.regen_delay_s", value: (
+    value: "1",
+    source: "reference: Veloren 1 s re-stun buffer (combat-veloren.md §4; was mw.combat.poise.regen_delay_s)",
+  )),
+  define(kind: "sf.tunable", id: "combat.poise.regen_per_s", value: (
+    value: "0.1",
+    source: "reference: Veloren 10/s cap on a 100 pool (combat-veloren.md §4; was mw.combat.poise.regen_per_s)",
+  )),
+  define(kind: "sf.tunable", id: "combat.poise.broken_s", value: (
+    value: "1.5",
+    source: "reference: Veloren Dazed stun, its crit window (combat-veloren.md §4; was mw.combat.poise.broken_s)",
+  )),
 ]

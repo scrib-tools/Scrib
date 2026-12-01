@@ -918,3 +918,31 @@ fn a_ready_quick_item_drinks_and_sends_one_item_use() {
     assert_eq!(uses.0, vec![sf_combat_bevy::ItemUse { who: player, spend: true, apply: true }]);
     assert_eq!(uses.1, vec![combat::PlayerItemUse::Used { spend: true, apply: true }]);
 }
+
+/// BG-126: the combat plugin registers every combat tunable and reads them from the store: a
+/// console set of `combat.poise.per_mv` reaches the movesets' poise numbers, one of the cook's
+/// (`mw.combat.clips.step.max_m`) the cook params, with no test level in the app.
+#[test]
+fn combat_tunables_are_registered_and_read_by_the_plugin() {
+    use sf_console_bevy::sf_tunables_bevy::{SetBy, Tunables, Value};
+    let (mut app, _) = armed();
+    {
+        let t = app.world().resource::<Tunables>();
+        for def in combat::SF_COMBAT_TUNABLES.iter().chain(combat::MW_COMBAT_TUNABLES) {
+            assert!(t.id(def.name()).is_some(), "{} registered by the plugin", def.name());
+        }
+    }
+    {
+        let mut t = app.world_mut().resource_mut::<Tunables>();
+        let per_mv = t.id("combat.poise.per_mv").unwrap();
+        t.set_by(per_mv, Value::Float(33.0), SetBy::Console).unwrap();
+        let step = t.id("mw.combat.clips.step.max_m").unwrap();
+        t.set_by(step, Value::Float(0.5), SetBy::Console).unwrap();
+    }
+    app.update();
+    let tuning = *app.world().resource::<combat::CombatTuning>();
+    assert!((tuning.poise.per_mv - 33.0).abs() < 1e-6);
+    assert!((tuning.windows.step.0 - 0.5).abs() < 1e-6);
+    let data = app.world().resource::<sf_combat_bevy::CombatData>();
+    assert!((data.movesets.poise.per_mv - 33.0).abs() < 1e-6, "the movesets follow the store");
+}

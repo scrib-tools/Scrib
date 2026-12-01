@@ -47,7 +47,7 @@ pub use disposition::{
 pub use equip::{
     MwEquipKind, MwEquipRules, MwSlot, SLOT_NAMES, clothing_value, record_clothing_value, record_outfit, slot_table,
 };
-pub use filter::{ActorFacts, MwDialogueRules, MwView, rank_name};
+pub use filter::{ActorFacts, MwDialogueRules, MwView, SAY_CHOICE, rank_name};
 pub use levelled::{LevelledRoll, initial_items, levelled_item};
 pub use look::MwLookRules;
 pub use persuasion::{

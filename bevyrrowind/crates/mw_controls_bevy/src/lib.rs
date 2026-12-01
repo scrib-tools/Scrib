@@ -498,7 +498,7 @@ fn sync_list_context(
 /// The builtin mod's UI strings (`l10n/en/bevyrrowind.ftl`: keybind labels
 /// `keybind-<context>-<action>`). TODO(l10n): from every mod's `l10n/<locale>/<mod>.ftl` through
 /// `sf_ui_bevy::insert_from_profile` once the app builds its UI state from the loaded profile.
-fn strings() -> UiLocalizer {
+pub fn strings() -> UiLocalizer {
     let en: LanguageIdentifier = "en".parse().expect("valid locale");
     let source = L10nSource {
         mod_id: "bevyrrowind".into(),

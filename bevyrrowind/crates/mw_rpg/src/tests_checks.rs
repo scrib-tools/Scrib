@@ -108,3 +108,20 @@ fn percentile_checks_are_even_at_dc_and_move_k_percent_per_point() {
     assert_eq!(checks::odds(&k1, score, 30.0), 1000);
     assert_eq!(checks::odds(&k1, score, 29.0), 0);
 }
+
+/// The pack files come from the reader (the VFS) by path, the embedded copy where it has none;
+/// the three compile into one pack (BG-127).
+#[test]
+fn pack_texts_read_by_path_and_fall_back_per_file() {
+    use crate::checks::{CHAT_PATH, CHECKS_PATH, PackTexts};
+    let modded = "(checks: [])";
+    let read = |path: &str| (path == CHECKS_PATH).then(|| modded.to_owned());
+    let (texts, missing) = PackTexts::read(&read);
+    assert_eq!(texts.checks, modded, "the reader's file wins");
+    assert_eq!(texts.chat, PackTexts::builtin().chat);
+    assert_eq!(missing, [crate::checks::REPLIES_PATH, CHAT_PATH]);
+    let (_, pack) = texts.pack().expect("compiles");
+    assert!(pack.checks.is_empty(), "the replaced file's checks are gone");
+    let (_, shipped) = PackTexts::builtin().pack().expect("the shipped files compile");
+    assert!(!shipped.checks.is_empty());
+}

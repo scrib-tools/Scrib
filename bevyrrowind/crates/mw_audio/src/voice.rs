@@ -100,8 +100,8 @@ pub fn select(dialogue: &MwDialogue, view: &dyn MwView, ctx: &ConversationCtx, t
     line(dialogue, &MwDialogueRules::new(dialogue, view), &ctx, topic, response)
 }
 
-/// The choice a voice search has pending (`OpenMW` `say`: `Filter(actor, 0, talkedToPlayer)`).
-pub const SAY_CHOICE: i32 = 0;
+/// The choice a voice search has pending (`OpenMW` `say`), [`mw_rpg::SAY_CHOICE`].
+pub use mw_rpg::SAY_CHOICE;
 
 /// The greeting a conversation opens with, if its INFO is voiced.
 pub fn select_greeting(dialogue: &MwDialogue, view: &dyn MwView, ctx: &ConversationCtx) -> Option<VoiceLine> {

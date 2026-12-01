@@ -31,13 +31,11 @@
 //! key's confirmation (owner 2026-11-26: minimal overlay, a visible confirmation of every action).
 
 use bevy::prelude::*;
-use mw_player_bevy::combat::{CombatHudSettings, CombatTuning, PlayerView, live_tunables};
+use mw_player_bevy::combat::{CombatHudSettings, CombatTuning, PlayerView};
 use mw_player_bevy::dummy::{DummyBoss, KnockdownBlow};
 use mw_player_bevy::move_preview::{self, MovePreview, POSE_MOVES};
 use mw_player_bevy::poise::{DummyPoise, PlayerLoad, PoiseOverride};
 use sf_action::LoadClass;
-use sf_tunables_bevy::sf_tunables::AnyDef;
-use sf_tunables_bevy::{Tunables, TunablesAppExt};
 
 /// The level's name: the gate's keys and overlay run in it.
 pub const LEVEL: &str = "sparring";
@@ -81,12 +79,11 @@ pub struct SparringLabText;
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct LastPress(pub String);
 
-/// Adds the gate's keys, live tunables and overlay to a level run.
+/// Adds the gate's keys and overlay to a level run (the combat tunables are the combat plugin's:
+/// `mw_player_bevy::combat::register_tunables`, `read_tunables`).
 pub fn add(app: &mut App) {
-    let defs: Vec<&dyn AnyDef> = live_tunables().map(|d| d as &dyn AnyDef).collect();
     move_preview::add(app);
-    app.register_tunables(&defs)
-        .init_resource::<CombatTuning>()
+    app.init_resource::<CombatTuning>()
         .init_resource::<PlayerView>()
         .init_resource::<PoiseOverride>()
         .init_resource::<LastPress>()
@@ -95,7 +92,7 @@ pub fn add(app: &mut App) {
         .init_resource::<DummyBoss>()
         .init_resource::<CombatHudSettings>()
         .add_systems(Startup, spawn_overlay)
-        .add_systems(Update, (keys, read_tunables, overlay).chain().before(mw_player_bevy::combat::retune_sheet).before(mw_player_bevy::combat::follow_tuning));
+        .add_systems(Update, (keys, overlay).chain().before(mw_player_bevy::combat::retune_sheet).before(mw_player_bevy::combat::follow_tuning));
 }
 
 fn spawn_overlay(mut commands: Commands) {
@@ -206,15 +203,6 @@ fn keys(
     }
 }
 
-/// Copies the cook's live tunables into [`CombatTuning`] when one changed.
-fn read_tunables(tunables: Res<Tunables>, mut tuning: ResMut<CombatTuning>) {
-    let mut next = *tuning;
-    next.read_tunables(|d| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id)));
-    if next != *tuning {
-        *tuning = next;
-    }
-}
-
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn overlay(
     view: Res<PlayerView>,
@@ -245,9 +233,27 @@ mod tests {
     fn lab() -> App {
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>();
+        // The combat plugin's tunables, as the game has them beside the lab.
+        mw_player_bevy::combat::register_tunables(&mut app);
+        app.add_systems(Update, mw_player_bevy::combat::read_tunables.before(keys));
         add(&mut app);
         app.update();
         app
+    }
+
+    /// BG-126: the builtin mod's `combat.poise.*` records give the game's poise numbers (the
+    /// values the removed `mw.combat.poise.*` copies held), read through the store.
+    #[test]
+    fn the_builtin_mod_sets_the_game_poise_numbers() {
+        let mut app = App::new();
+        mw_player_bevy::combat::register_tunables(&mut app);
+        let mut t = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+        let refused = mw_environment_bevy::shadow_tunables::apply_mod_records(&mut t, mw_environment_bevy::shadow_tunables::base_records());
+        assert!(!refused.iter().any(|r| r.contains("combat.")), "{refused:?}");
+        let mut tuning = CombatTuning::default();
+        tuning.read_tunables(|d| t.id_of(d).map_or_else(|_| d.default_value(), |id| t.read(id)));
+        let p = tuning.poise;
+        assert_eq!((p.per_mv, p.regen_delay, p.regen_per_s, p.broken_s, p.knockdown_overflow), (20.0, 1.0, 0.1, 1.5, 0.5));
     }
 
     fn press(app: &mut App, key: KeyCode) {
@@ -288,8 +294,8 @@ mod tests {
 
         // A live tunable reaches the cook's params (the step-in's max, m).
         {
-            let mut tunables = app.world_mut().resource_mut::<Tunables>();
-            let def = live_tunables().find(|d| d.name() == "mw.combat.clips.step.max_m").expect("the step-in max is live");
+            let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+            let def = mw_player_bevy::combat::live_tunables().find(|d| d.name() == "mw.combat.clips.step.max_m").expect("the step-in max is live");
             let id = tunables.id_of(def).unwrap();
             tunables.set(id.untyped(), sf_tunables_bevy::sf_tunables::Type::to_value(0.5_f32)).unwrap();
         }

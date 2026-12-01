@@ -37,17 +37,17 @@ use sf_rpg::barks::{
     self as b, BarkBudget, BarkCue, BarkCut, BarkHost, BarkLine, BarkParams, BarkPresenter, BarkQueue, BarkTick, BarkUrgency,
 };
 use sf_rpg::exchange::ExchangeRunner;
-use sf_rpg::rules::{DialogueMemory, DialogueTick, FactValue, MemoryParams, event, secs_to_ticks};
+use sf_rpg::rules::{
+    DialogueMemory, DialogueTick, FactValue, MAX_ENTRIES, MemoryParams, PER_SPEAKER, RECENCY_WINDOW_S, event,
+    secs_to_ticks,
+};
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
 use sf_ui_bevy::Toasts;
 
-use super::{DialogueSheets, Rpg, View, key};
+use super::{DEFAULT_TICK_HZ, DialogueSheets, Rpg, View, key};
 
 /// The greeting's concept (rpg-adapter.md "Voice barks": Hello -> `bark.greet`).
 pub const GREET: &str = "bark.greet";
-
-/// The choice every voice search has pending (`OpenMW` `say`).
-const SAY_CHOICE: i64 = 0;
 
 /// The `barks.*` tunables, bound live (seconds; ticks at the fixed rate each tick).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -79,6 +79,31 @@ impl Default for BarkSettings {
     }
 }
 
+/// The dialogue memory tunables (`dialogue.recency_window_s`, `dialogue.memory.*`), bound live;
+/// [`run_barks`] hands them to the shared [`DialogueMemory`] at the fixed rate.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct MemorySettings {
+    pub recency_window_s: f32,
+    pub max_entries: u32,
+    pub per_speaker: u32,
+}
+
+impl Default for MemorySettings {
+    fn default() -> Self {
+        Self {
+            recency_window_s: RECENCY_WINDOW_S.default_value(),
+            max_entries: MAX_ENTRIES.default_value(),
+            per_speaker: PER_SPEAKER.default_value(),
+        }
+    }
+}
+
+impl MemorySettings {
+    pub fn params(&self, tick_hz: f32) -> MemoryParams {
+        MemoryParams::new(self.recency_window_s, self.max_entries, self.per_speaker, tick_hz)
+    }
+}
+
 /// Seconds to ticks rounded up; 0 stays 0 (a gate that is off).
 fn ticks(secs: f32, hz: f32) -> u64 {
     if secs > 0.0 { u64::from(secs_to_ticks(secs, hz)) } else { 0 }
@@ -103,10 +128,11 @@ impl BarkSettings {
 /// Registers the host (called by `dialogue::add`).
 pub(crate) fn add(app: &mut App) {
     bind_settings(app);
-    let hz = app.world().get_resource::<Time<Fixed>>().map_or(64.0, fixed_hz);
+    let hz = app.world().get_resource::<Time<Fixed>>().map_or(DEFAULT_TICK_HZ, fixed_hz);
     let settings = *app.world().resource::<BarkSettings>();
+    let memory = *app.world().resource::<MemorySettings>();
     app.insert_resource(BarkQueue::new(settings.params(hz)))
-        .insert_resource(DialogueMemory::new(MemoryParams::defaults(hz)))
+        .insert_resource(DialogueMemory::new(memory.params(hz)))
         .init_resource::<DialogueTick>()
         .add_message::<BarkCue>()
         .add_message::<BarkLine>()
@@ -130,6 +156,10 @@ fn bind_settings(app: &mut App) {
     let _ = app.add_tunable(&b::CUE_TTL_S).bind_resource(|s: &mut BarkSettings, v| s.cue_ttl_s = v);
     let _ = app.add_tunable(&b::TICK_BUDGET_MS).bind_resource(|s: &mut BarkSettings, v| s.tick_budget_ms = v);
     let _ = app.add_tunable(&b::MAX_QUERIES_PER_TICK).bind_resource(|s: &mut BarkSettings, v| s.max_queries_per_tick = v);
+    app.init_resource::<MemorySettings>();
+    let _ = app.add_tunable(&RECENCY_WINDOW_S).bind_resource(|s: &mut MemorySettings, v| s.recency_window_s = v);
+    let _ = app.add_tunable(&MAX_ENTRIES).bind_resource(|s: &mut MemorySettings, v| s.max_entries = v);
+    let _ = app.add_tunable(&PER_SPEAKER).bind_resource(|s: &mut MemorySettings, v| s.per_speaker = v);
 }
 
 /// The world a tick of barks sees: loaded record actors by key, and the player.
@@ -214,6 +244,7 @@ pub(super) struct BarkState<'w> {
     mem: ResMut<'w, DialogueMemory>,
     tick: ResMut<'w, DialogueTick>,
     settings: Res<'w, BarkSettings>,
+    memory: Res<'w, MemorySettings>,
     fixed: Res<'w, Time<Fixed>>,
     presenter: Option<Res<'w, BarkPresenter>>,
     /// A bark that cuts a held exchange line ends that exchange (`BarkTick::cut_held`).
@@ -258,11 +289,16 @@ pub(super) fn run_barks(
 ) {
     state.tick.0 += 1;
     let now = *state.tick;
-    let params = state.settings.params(fixed_hz(&state.fixed));
+    let hz = fixed_hz(&state.fixed);
+    let params = state.settings.params(hz);
     if state.queue.params() != params {
         state.queue.set_params(params);
     }
-    let choice = (event::CHOICE, FactValue::Int(SAY_CHOICE));
+    let mem_params = state.memory.params(hz);
+    if state.mem.params() != mem_params {
+        state.mem.set_params(mem_params);
+    }
+    let choice = (event::CHOICE, FactValue::Int(i64::from(mw_rpg::SAY_CHOICE)));
     let mut asked = Vec::new();
     for (e, greeting, placement) in &greetings {
         if greeting.hello == HelloAsk::Asked {

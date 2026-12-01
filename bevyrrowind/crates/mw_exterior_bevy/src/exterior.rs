@@ -311,6 +311,7 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     // then switch live (options menu > Graphics, console `preset`).
     render.insert(&mut app);
     crate::quality_presets::register(&mut app);
+    crate::quality_presets::reapply_mod_records(&mut app, options.actors.clone());
     let (presets, start_values) = {
         let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
         let book = crate::quality_presets::apply(&mut tunables, options.actors.as_deref(), options.quality, &perf.off, options.texture_cap);
@@ -436,7 +437,7 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     }
     let cloud_base_lift_m = options.worldgen.as_ref().map_or(0.0, |w| w.cloud_base_lift_m);
     // ROADMAP 2.4: the dialogue window on mw_rpg (`dialogue.rs`).
-    mw_rpg_bevy::dialogue::add(&mut app, options.actors.clone(), options.open_ui.clone());
+    mw_rpg_bevy::dialogue::add(&mut app, options.actors.clone(), options.open_ui.clone(), Some(vfs.as_ref()));
     // Character stats (stats.md S4): the player's sheet, NPC and creature sheets at spawn.
     mw_rpg_bevy::stats::add(&mut app, options.actors.clone());
 
