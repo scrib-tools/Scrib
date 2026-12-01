@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (interaction loop, IN47g): the hold-E list names each action once ("Sit", "Lean") instead of one row per seat or counter place repeating the same word (BG-104).
 - 2026-12-01 (interaction loop, IN47f): a bench or a counter no longer shows the same word on both keys ("Sit" / "Lean" on E and Q, BG-103); the second key shows a different action or nothing.
 - 2026-12-01 (interaction loop, IN19d): snuffing a candle or lantern now also puts out its flame particles (they kept burning, BG-102); relight brings them back, and a candle saved snuffed loads without a flame.
 - 2026-12-01 (interaction loop, IN44): measured what interactions cost per game tick: claims, fire spread and breaking debris. Small loads fit the budget; large towns, a fire's idle check and a stream of breaks do not, so three fixes are now in the bug list (BG-140, BG-141, BG-142).

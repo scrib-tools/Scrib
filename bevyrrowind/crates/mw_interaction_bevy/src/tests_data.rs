@@ -302,3 +302,46 @@ fn a_two_seat_bench_shows_sit_once() {
     let t = focus.target.as_ref().expect("a prompt");
     assert_eq!(t.extras.secondary, None, "the second seat's Sit is not a second key");
 }
+
+/// BG-104 (IN47g): holding interact on a bench with two seats and a lean place lists each action
+/// once, by name ("Sit", "Lean"), not one row per seat.
+#[test]
+fn the_hold_list_names_each_action_once() {
+    use mw_game_core::player::{ButtonEdges, InteractButtons};
+    let mut app = data_app();
+    let mut lean = seat(0.0);
+    lean.verb.verb = TagId::of("lean");
+    let def = Arc::new(InteractableDef {
+        id: RecordId::new("furn_bench_01"),
+        slots: vec![seat(-0.4), seat(0.4), lean],
+        verbs: SmallVec::new(),
+        material: None,
+        destructible: None,
+        carry: None,
+        adverts: Vec::new(),
+    });
+    app.world_mut().resource_mut::<FurnitureDefs>().0.insert(RecordId::new("furn_bench_01"), def);
+    let bench = placement(BENCH, "furn_bench_01", DVec3::ZERO, Quat::IDENTITY);
+    residency(&mut app, &bench, true);
+    tick(&mut app, 1);
+    assert_eq!(prompted(&mut app, BENCH, "furn_bench_01").as_deref(), Some("Sit"));
+    let verbs: Vec<TagId> =
+        app.world().resource::<sf_interaction_bevy::PlayerFocus>().get(PLAYER_USER).expect("focus").verbs().iter().map(|c| c.verb).collect();
+    assert_eq!(verbs, [TagId::of("sit"), TagId::of("lean")], "one choice per action");
+
+    let hold = usize::try_from(app.world().resource::<InteractionClaims>().0.params().focus_hold_ticks()).expect("ticks fit");
+    let use_key = |down: bool, pressed: bool| InteractButtons {
+        use_btn: ButtonEdges { down, pressed, released: false },
+        ..InteractButtons::default()
+    };
+    *app.world_mut().resource_mut::<InteractButtons>() = use_key(true, true);
+    app.update();
+    tick(&mut app, 1);
+    *app.world_mut().resource_mut::<InteractButtons>() = use_key(true, false);
+    app.update();
+    tick(&mut app, hold);
+    app.update();
+    let focus = app.world().resource::<mw_player_bevy::Focus>();
+    let rows: Vec<String> = focus.target.as_ref().expect("a prompt").extras.rows.iter().map(ToString::to_string).collect();
+    assert_eq!(rows, ["Sit", "Lean"]);
+}

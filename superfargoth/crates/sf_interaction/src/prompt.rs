@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use smallvec::SmallVec;
 
 use crate::def::{InteractableDef, SlotKind, TagId};
 use crate::params::InteractParams;
@@ -91,6 +92,21 @@ pub fn prompt_slots(verbs: &[VerbChoice], commit_required: impl Fn(TagId) -> boo
         secondary_commit: secondary.is_some_and(|i| commits[i]),
         list: verbs.len() >= 2,
     }
+}
+
+/// One choice per verb, the best ranked kept, in `verbs`' order (`IN47g`, BG-104): a bench offers
+/// Sit once per seat and a counter Lean once per standing place, but the prompt and its hold list
+/// name actions, not slots. The kept choice is the first offered, so a seat another user holds
+/// (dropped by `rank_verbs`) never hides a free one.
+#[must_use]
+pub fn distinct_verbs(verbs: &[VerbChoice]) -> SmallVec<[VerbChoice; 4]> {
+    let mut out: SmallVec<[VerbChoice; 4]> = SmallVec::new();
+    for c in verbs {
+        if !out.iter().any(|o| o.verb == c.verb) {
+            out.push(*c);
+        }
+    }
+    out
 }
 
 /// The most uses `def` can ever list at once: its use slots (not put-down surfaces) and slotless

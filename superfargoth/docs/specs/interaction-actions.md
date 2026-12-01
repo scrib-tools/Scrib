@@ -200,5 +200,13 @@ then `E Relight`; the 2 lanterns are not: `E Take`, `Q Snuff`, then `Q Relight`.
 
 The secondary fallback was "the next verb after the primary", so a bench (one Sit per seat) or a counter (one Lean
 per standing place) showed the same word on `E` and `Q`. `prompt_slots` now takes the next offered verb that is
-another verb than the primary (rule 1); the list still lists every seat. Tests: core
+another verb than the primary (rule 1); since IN47g the focus holds one choice per verb anyway. Tests: core
 `the_secondary_is_the_next_other_verb_never_the_primary_again`, shell `tests_data.rs` `a_two_seat_bench_shows_sit_once`.
+
+## As built (IN47g, 2026-12-01, BG-104)
+
+The hold list showed one row per offered choice, so a counter listed "Lean" once per standing place. The focus now keeps
+one choice per verb (`sf_interaction::distinct_verbs`, the first ranked: `rank_verbs` already drops a seat someone
+holds, so it is a free one), so the keys, the rows and the commands name actions. Which seat of a bench the player
+gets is the first free one in def order, not the nearest (a later aim-aware pick, unplanned). Tests: core
+`distinct_verbs_keep_the_first_choice_of_each_verb`, shell `tests_data.rs` `the_hold_list_names_each_action_once`.

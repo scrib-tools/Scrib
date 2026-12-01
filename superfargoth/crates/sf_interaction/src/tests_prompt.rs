@@ -139,3 +139,18 @@ fn the_secondary_is_the_next_other_verb_never_the_primary_again() {
     assert_eq!(names(&seats, slots), (Some(tag("sit")), None));
     assert!(slots.list);
 }
+
+/// BG-104 (IN47g): the list names actions: a bench's Sit, Sit, Lean is one Sit (the first seat
+/// offered) and one Lean, in rank order.
+#[test]
+fn distinct_verbs_keep_the_first_choice_of_each_verb() {
+    let choice = |verb: &str, verb_index: u8| VerbChoice {
+        verb: tag(verb),
+        priority: 0,
+        target: VerbTarget::Slotless { placement: CANDLE, verb: verb_index },
+    };
+    let bench = [choice("sit", 3), choice("lean", 2), choice("sit", 1)];
+    let distinct = distinct_verbs(&bench);
+    assert_eq!(distinct.as_slice(), [choice("sit", 3), choice("lean", 2)]);
+    assert!(distinct_verbs(&[]).is_empty());
+}
