@@ -383,3 +383,43 @@ fn schedule_validator_report_over_the_real_install() {
     assert!(publicans.len() >= 3, "{publicans:?}");
     assert!(publicans.iter().all(|(_, script, scheduled)| !script.is_empty() && !scheduled), "{publicans:?}");
 }
+
+/// AIL-2a2: the AI lab's cast (`data/ai/labs/ai-lab.ron`) passes the schedule vetoes on its patterns and the
+/// lamplighter rule on the real records, so the lab's NPCs run what its stations show.
+#[test]
+fn the_ai_lab_cast_passes_the_vetoes() {
+    use mw_ai::lab::AiLabData;
+    use mw_ai::schedules::{QuestSafety, ScheduleIndex, register_schedule_kinds};
+    use mw_ai::LampRounds;
+    use sf_ai::ActorKey;
+    use sf_records::{RecordFormat, apply_record_file};
+    use sf_world::{Location, PlacementId, WorldspaceId};
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let mut content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &mut content.db;
+    register_schedule_kinds(db).unwrap();
+    let builtin = db.add_source("mw", &[]);
+    let text = include_str!("../../mw_mods/data/records/schedules.ron");
+    assert!(apply_record_file(db, builtin, text, RecordFormat::Ron).unwrap().errors.is_empty());
+    let db = &content.db;
+    let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
+    let safety = QuestSafety::build(db);
+    let data = AiLabData::builtin().unwrap();
+    let lab = WorldspaceId::new("level/ai-lab");
+    let at = |x: f32| Location::new(lab.clone(), world_pos([x, 0.0, 0.0]));
+    let mut index = ScheduleIndex::default();
+    for (i, s) in (0u128..).zip(&data.schedules) {
+        let npc = db.get::<Npc>(&RecordId::new(&s.actor)).unwrap_or_else(|| panic!("{} is no NPC record", s.actor));
+        let pattern = RecordId::new(&s.pattern);
+        let inserted = index.insert_placed(db, &cal, &safety, ActorKey(i), npc, &pattern, &at(0.0), Some(&at(500.0)));
+        assert_eq!(inserted, Ok(()), "{} on {}", s.actor, s.pattern);
+    }
+    let round = data.lamp_round.unwrap();
+    let npc = db.get::<Npc>(&RecordId::new(&round.lamplighter)).expect("lamplighter record");
+    let lamps = (1u128..=6).map(PlacementId);
+    assert_eq!(LampRounds::default().insert_placed("ai lab", npc, ActorKey(99), lamps), Ok(()));
+}

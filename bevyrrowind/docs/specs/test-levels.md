@@ -428,3 +428,12 @@ avoider (the spawner already gave them what `CharacterSpawner` gives). Insertion
 report; `PlacedSkip`), `mw_ai::lamp_rounds::LampRounds::insert_placed` (same lamplighter rules), and
 `mw_doors_bevy::placed_door_link` (one-way point link from the door; the caller pushes it into `DoorLinks`).
 `NpcRefusedDoors` is already a public set. The lab data file and its feed are AIL-2a2.
+
+As built (AIL-2a2, 2026-12-01): `data/ai/labs/ai-lab.ron` parsed by `mw_ai::lab::AiLabData` (Bevy-free; unknown
+fields are errors; a mod's file at `data/ai/labs/ai-lab.ron` in the VFS wins, `level::ai_lab_data::load`), fed by
+`mw_exterior_bevy::level::ai_lab_data::feed` (actor record ids and placed names resolved against the level; each miss
+or refusal one report line, the rest lands). A door `to` may omit `at`: it then arrives at the cell's own entrance,
+the first world link into it. Cast (from the real Balmora schedule report, vetoes rechecked by `mw_ai`
+`the_ai_lab_cast_passes_the_vetoes`): `clagius clanler` on `mw.shop`, `dralcea arethi` and `dralosa athren` on
+`mw.commoner`, `eldafire` lights the round. Placed names the level must carry (AIL-2b): `bed house 1`, `bed house 2`,
+`bed seats`, `lamp 1`-`lamp 6`, `locked door`, `load door`.

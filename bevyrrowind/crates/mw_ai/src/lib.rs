@@ -19,6 +19,7 @@
 
 pub mod ambient;
 pub mod fast_forward;
+pub mod lab;
 pub mod lamp_rounds;
 pub mod methods;
 pub mod nav;

@@ -82,20 +82,32 @@ pub fn resolve_placed(level: &Level, db: &RecordDb) -> Vec<Placement> {
                 return None;
             };
             Some(Placement {
-                id: PlacementId::from_key("level", format!("{}/placed/{i}", level.name).as_bytes()),
+                id: placed_id(&level.name, i),
                 base: RecordRef::new(base.tag, def.id.as_str()),
                 model: base.model.and_then(|m| sf_vfs::VfsPath::new(&m).ok()),
-                transform: WorldTransform {
-                    pos: WorldPos::from_f64(def.at.as_dvec3()),
-                    // Engine yaw (0 faces -z), as `mw_nif::coords::reference_rotation` turns a reference.
-                    rotation: Quat::from_rotation_y(def.yaw.to_radians()),
-                    scale: Vec3::ONE,
-                },
+                transform: placed_transform(def),
                 class: base.class,
                 flags: PlacementFlags::empty(),
             })
         })
         .collect()
+}
+
+/// The placement id of the level's `i`th `placed` entry (stable across loads: the level's name and the index).
+#[must_use]
+pub fn placed_id(level: &str, i: usize) -> PlacementId {
+    PlacementId::from_key("level", format!("{level}/placed/{i}").as_bytes())
+}
+
+/// Where a `placed` entry stands.
+#[must_use]
+pub fn placed_transform(def: &sf_level::Placed) -> WorldTransform {
+    WorldTransform {
+        pos: WorldPos::from_f64(def.at.as_dvec3()),
+        // Engine yaw (0 faces -z), as `mw_nif::coords::reference_rotation` turns a reference.
+        rotation: Quat::from_rotation_y(def.yaw.to_radians()),
+        scale: Vec3::ONE,
+    }
 }
 
 /// The level's placements: its actors at their spawns, and invisible

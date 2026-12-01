@@ -1,0 +1,25 @@
+// The AI lab's data (bevyrrowind/docs/specs/test-levels.md "AI lab"; parsed by mw_ai::lab, fed by
+// mw_exterior_bevy::level::ai_lab_data). Actors are the level's NPC record ids, beds, lamps and doors the
+// level's placed names (levels/ai-lab.ron). The cast passes the schedule vetoes and the lamp rule on the real
+// records (mw_ai tests/real_install.rs the_ai_lab_cast_passes_the_vetoes): the Balmora outfitter and two
+// Balmora commoners already run these patterns in town, the lamplighter is Seyda Neen's.
+(
+    // Game minutes before the next schedule edge that the lab's "next edge" key lands on.
+    edge_lead_min: 2,
+    schedules: [
+        // Post at the street's counter by day, bed in house 1.
+        (actor: "clagius clanler", pattern: "mw.shop", bed: Some("bed house 1")),
+        (actor: "dralcea arethi", pattern: "mw.commoner", bed: Some("bed house 2")),
+        (actor: "dralosa athren", pattern: "mw.commoner", bed: Some("bed seats")),
+    ],
+    lamp_round: Some((
+        lamplighter: "eldafire",
+        lamps: ["lamp 1", "lamp 2", "lamp 3", "lamp 4", "lamp 5", "lamp 6"],
+    )),
+    doors: [
+        // NPCs refuse it; the plain swing door beside it needs no entry.
+        (placed: "locked door", locked: true),
+        // One way: nothing leads back from the tavern (relaunch the scene).
+        (placed: "load door", to: Some((cell: "Balmora, Eight Plates"))),
+    ],
+)
