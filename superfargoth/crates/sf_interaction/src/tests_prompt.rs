@@ -119,3 +119,23 @@ fn list_rows_count_use_slots_and_verbs_and_lint_past_the_cap() {
     assert_eq!(InteractParams::default().focus_list_warn_rows, 6);
     assert_eq!(InteractParams::default().focus_commit_hold_ticks(), 60, "1 s at 60 Hz");
 }
+
+/// BG-103 (IN47f): a bench's two seats both offer Sit, its back Lean: Sit on interact, Lean (the
+/// next other verb) on the secondary, never Sit twice; with only the seats, no secondary.
+#[test]
+fn the_secondary_is_the_next_other_verb_never_the_primary_again() {
+    let choice = |verb: &str, verb_index: u8| VerbChoice {
+        verb: tag(verb),
+        priority: 0,
+        target: VerbTarget::Slotless { placement: CANDLE, verb: verb_index },
+    };
+    let bench = [choice("sit", 0), choice("sit", 1), choice("lean", 2)];
+    let slots = prompt_slots(&bench, |_| false);
+    assert_eq!(names(&bench, slots), (Some(tag("sit")), Some(tag("lean"))));
+    assert_eq!(slots.secondary, Some(2));
+    assert!(slots.list, "both seats stay in the list");
+    let seats = [choice("sit", 0), choice("sit", 1)];
+    let slots = prompt_slots(&seats, |_| false);
+    assert_eq!(names(&seats, slots), (Some(tag("sit")), None));
+    assert!(slots.list);
+}

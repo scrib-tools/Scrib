@@ -68,7 +68,8 @@ pub struct PromptSlots {
     /// The interact key's tap: the first verb that needs no commit. `None` when every offered verb
     /// needs one (an owned item with only Take).
     pub primary: Option<usize>,
-    /// The secondary key: the first verb that needs a commit, else the next verb after the primary.
+    /// The secondary key: the first verb that needs a commit, else the next verb after the primary
+    /// that is another verb (a bench's second seat offers the same Sit: no second key for it).
     pub secondary: Option<usize>,
     /// The secondary must be held to commit (the prompt shows the ring).
     pub secondary_commit: bool,
@@ -82,7 +83,8 @@ pub struct PromptSlots {
 pub fn prompt_slots(verbs: &[VerbChoice], commit_required: impl Fn(TagId) -> bool) -> PromptSlots {
     let commits: Vec<bool> = verbs.iter().map(|c| commit_required(c.verb)).collect();
     let primary = commits.iter().position(|c| !c);
-    let secondary = commits.iter().position(|c| *c).or_else(|| (0..verbs.len()).find(|&i| Some(i) != primary));
+    let first = primary.map(|i| verbs[i].verb);
+    let secondary = commits.iter().position(|c| *c).or_else(|| (0..verbs.len()).find(|&i| Some(verbs[i].verb) != first));
     PromptSlots {
         primary,
         secondary,

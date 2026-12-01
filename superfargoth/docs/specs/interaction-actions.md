@@ -36,7 +36,8 @@ the research left to build time say so and give their reason.
 ## The model
 
 1. **Two verbs on the prompt (R1, R5).** From the offered list (`rank_verbs` order): **primary** = the first verb
-   whose commit is not required (below), on `E` (tap); **secondary** = the next offered verb, on the Secondary key.
+   whose commit is not required (below), on `E` (tap); **secondary** = the next offered verb that is another verb than the primary
+   (a bench's two seats both offer Sit: one key, BG-103), on the Secondary key.
    A verb whose commit is required is never primary: it takes the secondary slot first, so `E` keeps one meaning (tap = primary, hold = list; Hitman, RDR2 clash, pattern
    3). No primary (the only verb needs a commit: an owned item) shows `E` nothing and the secondary alone.
    The secondary shows only when a second valid verb exists (R1). R2 reads "hold ring on the same verb slot as
@@ -194,3 +195,10 @@ Tradehouse" (real `LightFactsTable`, owners from `owner::insert_records`, the ra
 frame), through the game's light hook, focus and input. 4 candles are Arrille's (owned): `E Snuff`, `Q` held `Take`,
 then `E Relight`; the 2 lanterns are not: `E Take`, `Q Snuff`, then `Q Relight`. Every one starts `lit`, held `E` lists
 `Take`, `Snuff` (highlight none), `Back` closes it with nothing run. So the owner check's candles show the owned prompt.
+
+## As built (IN47f, 2026-12-01, BG-103)
+
+The secondary fallback was "the next verb after the primary", so a bench (one Sit per seat) or a counter (one Lean
+per standing place) showed the same word on `E` and `Q`. `prompt_slots` now takes the next offered verb that is
+another verb than the primary (rule 1); the list still lists every seat. Tests: core
+`the_secondary_is_the_next_other_verb_never_the_primary_again`, shell `tests_data.rs` `a_two_seat_bench_shows_sit_once`.

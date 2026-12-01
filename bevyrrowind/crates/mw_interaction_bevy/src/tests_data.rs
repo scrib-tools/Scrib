@@ -287,3 +287,18 @@ fn row_words_stay_borrowed_and_only_data_labels_allocate() {
     assert!(matches!(verb_label(Some(&vocab), sit), Some(Cow::Owned(l)) if l == "Take a seat"));
     assert_eq!(verb_label(Some(&vocab), TagId::of("nothing")), None, "no label, no row");
 }
+
+/// BG-103 (IN47f): a two-seat bench offers Sit twice (one per seat); the prompt shows it once, on
+/// interact, with no secondary.
+#[test]
+fn a_two_seat_bench_shows_sit_once() {
+    let mut app = data_app();
+    add_benches(&mut app);
+    let bench = placement(BENCH, "furn_bench_01", DVec3::ZERO, Quat::IDENTITY);
+    residency(&mut app, &bench, true);
+    tick(&mut app, 1);
+    assert_eq!(prompted(&mut app, BENCH, "furn_bench_01").as_deref(), Some("Sit"));
+    let focus = app.world().resource::<mw_player_bevy::Focus>();
+    let t = focus.target.as_ref().expect("a prompt");
+    assert_eq!(t.extras.secondary, None, "the second seat's Sit is not a second key");
+}

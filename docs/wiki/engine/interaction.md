@@ -101,7 +101,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`sf_interaction_bevy/src/activate.rs:216`, `rank_verbs` in `verbs.rs:32`, which skips `Surface` slots), the same check validation uses,
   so the prompt never offers a refused use. Contextual actions (IN47a-b, `interaction-actions.md`): `prompt_slots`
   (`sf_interaction/src/prompt.rs`) puts the primary on interact, the secondary (a commit verb first, per-verb
-  `CommitRules`, owned via `ChangeOwners`) on its own key; the host's `InteractInput` runs a `GestureMachine`
+  `CommitRules`, owned via `ChangeOwners`; else the next other verb, never the primary's again, IN47f) on its own key; the host's `InteractInput` runs a `GestureMachine`
   (`gesture.rs`: tap on release, hold list, commit hold, toggle modes) into `FocusState::gesture_command`. Game keys
   (IN47c, `mw_controls_bevy`): Use `E`/West, Use Secondary `Q`/DPadRight (lock-on left `Q`), the list's own
   `interact_list` context (wheel, arrows, DPadDown/Up, Escape/East) live only while `InteractListOpen`, published per
