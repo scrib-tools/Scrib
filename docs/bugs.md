@@ -95,7 +95,7 @@ Buoyancy loop (`wt/buoyancy`), spec `swimming.md`.
 
 The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-plan.md`) is on BG-28 to BG-31.
 
-- BG-28 | fixing (physics-pass) | The player walks through NPCs (owner 2026-11-26, exe 1c699df9, Seyda Neen hour 12). Code: `sf_action_bevy` `block_actors` separates `ActionBody` bodies only; walkers are `sf_controller_bevy::Mover`s, not in the world casts. | `%TEMP%/bw-owner-2026-11-26-2011/last.log` | ROADMAP 2.1d
+- BG-28 | open (the physics pass ended without a fix; no commit names BG-28) | The player walks through NPCs (owner 2026-11-26, exe 1c699df9, Seyda Neen hour 12; again 2026-12-01 in `level-sparring`). Code: `sf_action_bevy` `block_actors` separates `ActionBody` bodies only; walkers are `sf_controller_bevy::Mover`s, not in the world casts. | `%TEMP%/bw-owner-2026-11-26-2011/last.log` | ROADMAP 2.1d
 - BG-29 | fixing (physics-pass) | Props jump on room entry (diagnosed 2026-11-28: fix plan slice 12, S1-b). | physics-fix-plan.md | ROADMAP 3.3
 - BG-30 | fixing (physics-pass) | Held object vs the player capsule (PH-H). | physics-fix-plan.md | ROADMAP 3.3
 - BG-31 | fixing (physics-pass) | Holes in the world still seen (owner 2026-11-29), incl. the walkable hole in the Census Office floor (again 2026-10-30). | visual-checks/physics.md PH-12, PH-11 | PH-12, ROADMAP 3.3

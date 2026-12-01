@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scrib NPC AI: how it works, what it does, what's next (2026-12-01)</title>
+<style>
+  :root { --bg:#fbfaf7; --fg:#1d1d1b; --muted:#6b6862; --line:#e2dfd8; --card:#ffffff; --accent:#2f5d8a; --ok:#2e7d4f; --run:#b7791f; --later:#8a8680; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#17181a; --fg:#e8e6e1; --muted:#9c9890; --line:#2c2d30; --card:#1f2023; --accent:#7fb0e0; --ok:#6cc08f; --run:#e3b05a; --later:#8f8b84; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 40px 22px 80px; }
+  h1 { font-size: 1.7rem; margin: 0 0 4px; }
+  h2 { font-size: 1.2rem; margin: 40px 0 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  p { margin: 8px 0; }
+  .layers { display: grid; gap: 8px; margin: 14px 0; }
+  .layer { display: grid; grid-template-columns: 190px 1fr; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+  .layer b { color: var(--accent); }
+  .arrow { text-align: center; color: var(--muted); font-size: .85rem; margin: -4px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: .95rem; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .85rem; }
+  .tag { display: inline-block; font-size: .75rem; font-weight: 600; padding: 1px 7px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
+  .done { color: var(--ok); } .run { color: var(--run); } .later { color: var(--later); }
+  ul { margin: 6px 0 6px 20px; padding: 0; } li { margin: 3px 0; }
+  .note { color: var(--muted); font-size: .9rem; }
+  @media (max-width: 600px) { .layer { grid-template-columns: 1fr; gap: 2px; } }
+</style>
+</head>
+<body>
+<main>
+<h1>NPC AI: how it works, what it does, what's next</h1>
+
+<p>Each NPC <b>senses</b> the world, keeps a short <b>list of things it has been asked to do</b> (by its schedule, a script, a quest, the weather, a reaction), <b>picks</b> the one that matters most, <b>plans</b> it as a few concrete steps, and <b>executes</b> those steps by walking a navmesh and using objects. NPCs far from you or out of view keep living in a cheap "on paper" mode and get a body back only where you can't see it appear. The framework part (<code>sf_ai</code>) knows no game; Morrowind's rules (packages, greetings, schedules, Fight/Flee) live in the adapter (<code>mw_ai</code>), with a Classic option that keeps vanilla behaviour.</p>
+
+<h2>The layers, top to bottom</h2>
+<div class="layers">
+  <div class="layer"><b>Senses</b><span>Sight by distance, view cone, light level and your stance; hearing of noises, including through doors and between interior and exterior. Suspicion builds up in steps (noticed, suspicious, searching, alerted) before an NPC acts; a searching NPC goes to your last known position and looks around.</span></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><b>Directives</b><span>A small stack per NPC of "what I've been asked to do": schedule ("be at the shop 8-20"), script/quest orders, ambient needs (storm: find shelter), reactions. A priority policy decides which one is on top; the others wait and resume.</span></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><b>Drives</b><span>For free time and reactions, a utility score (each option scores a few considerations, highest wins, with some "momentum" so NPCs don't flip-flop). This is the standard "utility AI" used by many modern games.</span></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><b>HTN planner</b><span>Hierarchical Task Network: a task like "wander" or "go sit in the tavern" is broken into concrete steps (walk to the door, open it, walk to a free chair, sit). Methods are data records, so new step recipes don't need engine changes. If the world changes mid-plan (door locked, chair taken), it replans.</span></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><b>Executors</b><span>The steps themselves: move to, wait, face, go through a door or a load door, use a slot (sit, sleep, light a lamp, open a swing door).</span></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><b>Navigation</b><span>A baked navmesh (Recast/Detour) around the player, path corridors that smooth the walk, and a graph of doors linking cells and interiors so an NPC can route from a street into a house.</span></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><b>Level of detail (tiers)</b><span>Near you: full AI, decides every 0.15 s. Further: reduced, once a second. Out of range or unseen: "tier 0", simulated on paper event to event (arrives at 18:04, sleeps until 07:00). When it comes back near you, its body appears where it should be, only where you can't see it pop. Waiting or sleeping fast-forwards everyone the same way.</span></div>
+</div>
+<p class="note">Also: smart objects (chairs, beds, doors, lamps) are claimed through the interaction system so two NPCs never take one seat; every decision is recorded in a trace you can inspect; all AI state is saved.</p>
+
+<h2>What already works</h2>
+<table>
+<tr><th>Feature</th><th></th></tr>
+<tr><td>NPCs see and hear you (sight, light, noise through doors), get suspicious, search, then calm down</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Wandering and idling on the navmesh (replaces Morrowind's pathgrid walks)</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Schedules: shopkeepers and commoners keep hours and sleep in their own bed (7 Balmora shopkeepers + commoners so far)</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Storms and rain: people go indoors or under cover, come back out one by one</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Dusk lamp round in Seyda Neen (a lamplighter relights lamps)</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Sitting on chairs, sleeping in beds (wakes on noise or a hit), opening swing doors, passing doors they own</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Going through load doors (street ↔ house) only when you don't see it; NPCs continue their day off screen</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Morrowind greetings (the vanilla Hello machine) and Morrowind packages and script orders</td><td><span class="tag done">done</span></td></tr>
+<tr><td>AI cost limits per CPU tier, saves, decision traces</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Labels over NPCs for testing ("doing what → where / why")</td><td><span class="tag done">done today</span></td></tr>
+</table>
+<p class="note">Most of this was checked by headless tests; several owner looks are still open (AI-13 to AI-20), now being moved into a dedicated AI test lab.</p>
+
+<h2>What this AI loop run adds (running now)</h2>
+<table>
+<tr><th>Feature</th><th></th></tr>
+<tr><td>AI test lab: one small level with a station per behaviour, labels on, keys (soon the test-scene panel) to trigger each one</td><td><span class="tag run">in progress</span></td></tr>
+<tr><td>Shop hours differ per business and per person; data edits without rebuilding; AI data reloads live in dev builds</td><td><span class="tag run">queued</span></td></tr>
+<tr><td>Street lamps dark by day, lit at dusk; shops lock at night (getting in = trespass)</td><td><span class="tag run">queued</span></td></tr>
+<tr><td>NPCs react to you by temperament: drawn weapon, snuffed lamp, following them too closely; they bark a line; a hit NPC always sees who hit it</td><td><span class="tag run">queued</span></td></tr>
+<tr><td>Enemies that fight: engage, take turns (attack tokens), circle, reposition, search; flee or yield when beaten</td><td><span class="tag run">queued</span></td></tr>
+<tr><td>Memory and gossip: NPCs remember what you did, rumours spread NPC to NPC, reputation per town and faction; dialogue can bring it up</td><td><span class="tag run">queued</span></td></tr>
+</table>
+
+<h2>Roadmap (lane stages)</h2>
+<table>
+<tr><th>Stage</th><th>Rows done / total</th><th>Status</th></tr>
+<tr><td>0 Specs</td><td>6 / 6</td><td><span class="tag done">done</span></td></tr>
+<tr><td>1 See and hear</td><td>43 / 54</td><td><span class="tag run">leftovers this run</span></td></tr>
+<tr><td>2 A day in town</td><td>25 / 31</td><td><span class="tag run">lamps, shops this run</span></td></tr>
+<tr><td>3 Notice and react</td><td>0 / 12</td><td><span class="tag run">this run (minus witness reports)</span></td></tr>
+<tr><td>4 Carrying and errands (pick up, carry, tidy up)</td><td>0 / 4</td><td><span class="tag later">later, needs carry system</span></td></tr>
+<tr><td>5 Climb, vault, fliers and swimmers in 3D</td><td>0 / 4</td><td><span class="tag later">later, needs 3D navigation + climb clips</span></td></tr>
+<tr><td>6 Combat tactics</td><td>0 / 4</td><td><span class="tag run">this run</span></td></tr>
+<tr><td>7 Followers and companions (command wheel, sneak with you)</td><td>0 / 6</td><td><span class="tag later">later, needs UI</span></td></tr>
+<tr><td>8 Memory, gossip, reputation</td><td>0 / 5</td><td><span class="tag run">this run</span></td></tr>
+<tr><td>9 Caravaners, shipmasters, road travellers</td><td>0 / 2</td><td><span class="tag later">later, with travel</span></td></tr>
+</table>
+<p>If the run finishes its plan, about 100 of 128 roadmap rows are done: the town AI is essentially complete (routines, reactions, fights, gossip). What remains needs other systems first.</p>
+<ul>
+  <li><b>Blocked on crime:</b> a witness walking to a guard (you can stop them), guards warning, pursuing and cooling off.</li>
+  <li><b>Later lanes:</b> carrying and errands, 3D movers and climbing, companions, travellers.</li>
+  <li><b>Classic rules:</b> Morrowind's own AI formulas as the Classic preset, kept for after the modern side.</li>
+</ul>
+
+<h2>How you'll check it</h2>
+<p>One AI lab scene with NPC labels on and a control panel (Ctrl+Backspace) to trigger each behaviour: send an NPC through a door, call a seat, skip to dusk, start a storm, draw a weapon, start a fight. A Checks tab lists the yes/no questions and saves your answers. Real towns (Balmora, Seyda Neen) come after, as the in-context check.</p>
+</main>
+</body>
+</html>
