@@ -305,12 +305,7 @@ impl ScheduleIndex {
                     .flatten()
                     .filter(|b| b.cell == *cell_id || (!town.is_empty() && same(&b.town, town)))
                     .min_by_key(|b| b.placement);
-                let place = |p: &PlaceRef| match p {
-                    PlaceRef::Anchor(a) if same(a, ANCHOR_POST) => Some(post.clone()),
-                    PlaceRef::Anchor(a) if same(a, ANCHOR_BED) => bed.map(|b| b.at.clone()),
-                    PlaceRef::Anchor(_) => None,
-                    PlaceRef::At(at) => Some(at.clone()),
-                };
+                let place = |p: &PlaceRef| anchor_place(p, &post, bed.map(|b| &b.at));
                 let found = candidates.find_map(|(rule, def)| {
                     let sched = sf_ai::schedule::resolve(rule.schedule.clone(), def, cal, place).ok().flatten()?;
                     Some(with_post_radius(sched, def, Wander::of_npc(npc).map_or(0.0, |w| w.distance)))
@@ -345,6 +340,45 @@ impl ScheduleIndex {
         lines
     }
 
+    /// Adds one NPC placed outside the record db's cells (a test level's actor, the AI lab, AIL-2a)
+    /// on the named `schedule`, at the `post` and `bed` the caller gives: the same quest vetoes,
+    /// post radius and report as [`Self::build`], without the rules' pick (the caller chose).
+    ///
+    /// # Errors
+    /// Why the NPC keeps its record packages ([`PlacedSkip`]); vetoes and unresolved anchors are
+    /// counted in the report as in a build.
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_placed(
+        &mut self,
+        db: &RecordDb,
+        cal: &CalendarView,
+        safety: &QuestSafety,
+        actor: ActorKey,
+        npc: &Npc,
+        schedule: &RecordId,
+        post: &Location,
+        bed: Option<&Location>,
+    ) -> Result<(), PlacedSkip> {
+        let def = db.get::<ScheduleDef>(schedule).ok_or(PlacedSkip::NoSchedule)?;
+        if let Some(why) = safety.veto(npc) {
+            *self.report.entry(schedule.clone()).or_default().vetoed.entry(why).or_default() += 1;
+            return Err(PlacedSkip::Vetoed(why));
+        }
+        let place = |p: &PlaceRef| anchor_place(p, post, bed);
+        let sched = match sf_ai::schedule::resolve(schedule.clone(), def, cal, place) {
+            Ok(Some(sched)) => sched,
+            Ok(None) => {
+                self.report.entry(schedule.clone()).or_default().no_bed += 1;
+                return Err(PlacedSkip::NoPlace);
+            }
+            Err(e) => return Err(PlacedSkip::Calendar(e.to_string())),
+        };
+        let sched = with_post_radius(sched, def, Wander::of_npc(npc).map_or(0.0, |w| w.distance));
+        self.report.entry(sched.id.clone()).or_default().resolved += 1;
+        self.schedules.insert(actor, sched);
+        Ok(())
+    }
+
     /// The rules in order whose schedule exists and passes its calendar checks; the others go to
     /// [`Self::bad_rules`].
     fn valid_rules<'a>(&mut self, db: &'a RecordDb, cal: &CalendarView) -> Vec<(&'a ScheduleRule, &'a ScheduleDef)> {
@@ -362,6 +396,30 @@ impl ScheduleIndex {
             }
         }
         rules
+    }
+}
+
+/// Why [`ScheduleIndex::insert_placed`] left an NPC on its record packages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlacedSkip {
+    /// No `sf.ai.schedule` record of that id.
+    NoSchedule,
+    /// The schedule fails its calendar checks.
+    Calendar(String),
+    /// Quest safety keeps it vanilla.
+    Vetoed(ScheduleVeto),
+    /// A window's anchor has no place (no bed given for a bed window).
+    NoPlace,
+}
+
+/// Where a window's place lands: [`ANCHOR_POST`] at `post`, [`ANCHOR_BED`] at `bed`, a fixed
+/// place as is; any other anchor nowhere.
+fn anchor_place(p: &PlaceRef, post: &Location, bed: Option<&Location>) -> Option<Location> {
+    match p {
+        PlaceRef::Anchor(a) if same(a, ANCHOR_POST) => Some(post.clone()),
+        PlaceRef::Anchor(a) if same(a, ANCHOR_BED) => bed.cloned(),
+        PlaceRef::Anchor(_) => None,
+        PlaceRef::At(at) => Some(at.clone()),
     }
 }
 

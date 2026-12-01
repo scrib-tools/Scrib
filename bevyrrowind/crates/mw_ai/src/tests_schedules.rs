@@ -288,3 +288,39 @@ fn a_rule_without_its_schedule_is_left_out_and_towns_come_from_cell_names() {
     assert_eq!(town_of(&cell("", false)), "");
     assert_eq!(town_of(&cell("Vivec, Foreign Quarter, Lower Waistworks", true)), "Vivec");
 }
+
+/// AIL-2a: an NPC placed by a test level gets the named pattern at the post and bed it is given,
+/// with the same vetoes, post radius and report as a build.
+#[test]
+fn a_level_npc_is_inserted_on_its_named_schedule() {
+    use crate::schedules::PlacedSkip;
+
+    let f = Fixture::new();
+    let cal = CalendarView::new(&Calendar::default()).unwrap();
+    let safety = crate::schedules::QuestSafety::default();
+    let mut index = ScheduleIndex::default();
+    let post = at("lab", true, [100.0, 0.0, 0.0]);
+    let bed = at("lab", true, [500.0, 0.0, 0.0]);
+    let keeper = npc("lab_keeper", "Trader", ServiceFlags::BARTERS_WEAPONS, WANDER_UNITS);
+    let shop = RecordId::new("mw.shop");
+    index.insert_placed(&f.db, &cal, &safety, ActorKey(7), &keeper, &shop, &post, Some(&bed)).expect("inserted");
+    let rules = MorrowindSchedules::new(index.clone());
+    // The record wander (7.3 m) caps the shop's 16 m post radius, as a build does.
+    let (id, p, radius, b) = shape(&rules, ActorKey(7)).expect("scheduled");
+    assert_eq!((id.as_str(), p, b), ("mw.shop", post.clone(), bed.clone()));
+    assert!((radius - mw_world::convert::meters(f32::from(WANDER_UNITS))).abs() < 1e-3, "{radius}");
+
+    // No bed for a bed window: left out and counted.
+    assert_eq!(index.insert_placed(&f.db, &cal, &safety, ActorKey(8), &keeper, &shop, &post, None), Err(PlacedSkip::NoPlace));
+    assert_eq!(
+        index.insert_placed(&f.db, &cal, &safety, ActorKey(9), &keeper, &RecordId::new("mw.none"), &post, Some(&bed)),
+        Err(PlacedSkip::NoSchedule)
+    );
+    let mut essential = keeper.clone();
+    essential.npc_flags |= NpcFlags::ESSENTIAL;
+    let vetoed = index.insert_placed(&f.db, &cal, &safety, ActorKey(10), &essential, &shop, &post, Some(&bed));
+    assert_eq!(vetoed, Err(PlacedSkip::Vetoed(ScheduleVeto::Quest(NoShelter::Essential))));
+    assert_eq!(index.schedules.keys().copied().collect::<Vec<_>>(), [ActorKey(7)]);
+    let report = &index.report[&shop];
+    assert_eq!((report.resolved, report.no_bed, report.vetoed.values().sum::<usize>()), (1, 1, 1));
+}

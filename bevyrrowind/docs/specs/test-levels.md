@@ -420,3 +420,11 @@ Review (AIL-REV, 2026-12-01): time keys must also `AiTimeSkips::record` (skip al
 key forces Ashstorm (Thunderstorm is the rain key); beds are a stay until AN30c bakes lie clips (the spec said
 "sleep"); no return link from the tavern (one way) and `locked` binds NPCs only; `Z`'s radius is the existing
 `mw.ai.use_radius_m`; the storm in a level worldspace gets its own reachability test.
+
+As built (AIL-2a1, 2026-12-01; AIL-2a split in two): `sf_level::Actor.ai` (a path or action with it is a load
+problem), `Placed.name` (unique, `Level::placed_named`); `level/actors.rs` `script` leaves `ai` actors their walker and
+avoider (the spawner already gave them what `CharacterSpawner` gives). Insertion APIs, no level code in them:
+`mw_ai::schedules::ScheduleIndex::insert_placed` (named pattern, given post and bed, same vetoes / post radius /
+report; `PlacedSkip`), `mw_ai::lamp_rounds::LampRounds::insert_placed` (same lamplighter rules), and
+`mw_doors_bevy::placed_door_link` (one-way point link from the door; the caller pushes it into `DoorLinks`).
+`NpcRefusedDoors` is already a public set. The lab data file and its feed are AIL-2a2.

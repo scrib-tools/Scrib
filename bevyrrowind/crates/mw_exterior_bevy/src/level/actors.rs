@@ -235,10 +235,11 @@ pub struct ActorScript {
 /// Once `walkers.rs` gave a level actor its mover: its script replaces the
 /// `AI_W` scaffold and local avoidance (scripted paths stay on their line). The perception
 /// reactions (`Reaction`, the navmesh corridor and the searcher) stay: a scripted actor still
-/// searches and walks back (`AI8i`).
+/// searches and walks back (`AI8i`). An `ai` actor keeps its walker and avoidance: the game's
+/// AI drives it like any placed NPC (the AI lab, AIL-2a).
 fn script(mut commands: Commands, actors: Res<LevelActors>, fresh: Query<(Entity, &LevelActor, &Mover), Added<Mover>>) {
     for (entity, actor, mover) in &fresh {
-        let Some(setup) = actors.0.get(actor.index) else { continue };
+        let Some(setup) = actors.0.get(actor.index).filter(|s| !s.def.ai) else { continue };
         let follower = setup.def.path.as_ref().map(|p| {
             let n = p.points.len();
             let nodes = p
@@ -456,5 +457,27 @@ mod tests {
         // 5 m at 1.5 m/s (plus the start and the brake): the corridor's idle never took the intent.
         assert_eq!(idle_ticks, 0, "{idle_ticks} ticks of IDLE intent while walking the path");
         assert!(done < 8 * 60, "took {done} ticks for 5 m");
+    }
+
+    fn setup(id: &str, ai: bool, i: usize) -> ActorSetup {
+        let def = sf_level::Actor { id: id.into(), spawn: "s".into(), outfit: None, path: None, action: None, ai };
+        ActorSetup { def, kind: "NPC_", placement: PlacementId(i as u128 + 1) }
+    }
+
+    /// AIL-2a: an `ai` level actor keeps the walker's local avoidance (and its walker: the same
+    /// remove) and gets no script; a plain one loses them to its script.
+    #[test]
+    fn an_ai_level_actor_keeps_its_walker() {
+        let mut app = App::new();
+        add(&mut app, Arc::from(vec![setup("lab_npc", true, 0), setup("guard", false, 1)]));
+        let spawn = |app: &mut App, index: usize| {
+            let mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
+            app.world_mut().spawn((LevelActor { index }, mover, Avoider::default())).id()
+        };
+        let (ai, plain) = (spawn(&mut app, 0), spawn(&mut app, 1));
+        app.update();
+        let world = app.world();
+        assert!(world.get::<Avoider>(ai).is_some() && world.get::<ActorScript>(ai).is_none(), "the ai actor lost its AI");
+        assert!(world.get::<Avoider>(plain).is_none() && world.get::<ActorScript>(plain).is_some(), "the plain actor kept its AI");
     }
 }
