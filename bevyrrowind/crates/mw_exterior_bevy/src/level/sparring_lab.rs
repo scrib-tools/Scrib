@@ -464,6 +464,12 @@ mod tests {
         assert!(kinds.iter().any(|(k, d)| *k == DummyKind::Sparring && *d <= 4.0), "a sparring dummy a few steps ahead: {kinds:?}");
         assert!(kinds.iter().any(|(k, _)| *k == DummyKind::Standing), "a standing dummy: {kinds:?}");
         assert_eq!(level.player_held.len(), 1, "the player's sword");
+        // CB-1r re-ask (BG-124): the sheet's blade is this sword's measured mesh (other swords: BG-136); the hits both
+        // ways and the step-in on the baked clips: `swing_contact_tests` `every_in_window_overlap_lands_both_ways`,
+        // `the_step_in_closes_only_the_gap_beyond_the_blade` (BG-123).
+        assert_eq!(level.player_held[0], "iron longsword", "the sword the sheet's blade was measured on");
+        let partner = mw_combat::sparring(mw_combat::SPARRING).expect("sparring.ron").reach;
+        assert!(partner <= 1.5, "the partner swings only from where its light1 lands (1.50 m): {partner}");
 
         let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
             eprintln!("no Morrowind install detected; skipping");

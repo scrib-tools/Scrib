@@ -18,10 +18,21 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
 - (1) Does each swing (light chain, heavy) read as a real attack, and is the retimed set (K) better than raw? (2) Started a step too far,
   does the swing step in and connect, never shoving through the dummy or sliding? (3) Does the dummy react as the blade arrives, and does a
   hit feel like a hit (N off for contrast; the armour or flesh sound)? (4) Is LMB x3 a fluent chain with no stall between swings?
-- Reachable: `mw_exterior_bevy` `real_install_the_sparring_gate_is_reachable` (level, dummies, sword, hit sounds, the dummy's
-  armour materials) + `mw_bake` `the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys`. Status: **FAIL (owner 2026-12-01, first fight)**: Q4 chain OK;
-  Q2 fail, the player slides forward during the attack (BG-123); Q3 fail, hits often not registered both ways, the partner's sword passes
-  through the player without a hit (BG-124); Q1 not answered. Gate rows stay parked. Scene overlay judged unusable (BG-125).
+- Reachable: `mw_exterior_bevy` `real_install_the_sparring_gate_is_reachable` (level, dummies, the iron longsword the blade
+  was measured on, hit sounds, the dummy's armour materials, partner reach) + `mw_bake`
+  `the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys`; on the baked clips `swing_contact_tests`
+  `every_in_window_overlap_lands_both_ways` and `the_step_in_closes_only_the_gap_beyond_the_blade`. First fight (owner
+  2026-12-01): **FAIL**: Q4 chain OK; Q2 the player slid forward during attacks (BG-123); Q3 hits often not registered both
+  ways (BG-124); Q1 not answered. Scene overlay judged unusable (BG-125).
+- **Fix built, awaiting owner (re-ask 2026-12-01).** What changed: the hit test now uses the drawn sword's real blade (it
+  stuck out sideways from the hand) and checks fast and grazing swings finely; the partner only swings when its blade can
+  reach you (1.4 m); the step-in only closes the distance your blade can't reach (each swing kind its own) and at most a
+  short step at about walking pace (was up to 0.75 m at 2.4 m/s). A swing started from well out of reach now falls short.
+  Same launch and keys; this fix needs no re-bake (the sheet cooks at load). Ask in third, then first person:
+  (1) Do your swings land on the partner whenever the blade visibly meets it, and only then? (2) Do the partner's swings
+  hit you whenever its blade visibly meets you? (3) Started a step or so away, is the forward glide gone, leaving at most one short
+  step in (the feet may still slip a little over it: foot planting is a later fix, BG-137)? (4) Does the reach feel right: in range you hit without stepping, out of range you fall
+  short rather than lunge?
 
 ### CB-10: Heavy armour shrugs off light hits; poise breaks into a stagger (C3a, C3a-mw)
 - Same launch and sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`, F to draw). Extra keys on the line: **L** the
