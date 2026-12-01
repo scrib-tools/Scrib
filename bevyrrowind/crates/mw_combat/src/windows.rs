@@ -118,21 +118,47 @@ pub const RATE_RECOVER: Def<f32> = def!(float "mw.combat.clips.rate.recover" = 1
     .lifetime(Lifetime::Live);
 
 /// C4w step-in: the most an attack closes on its target over `Min Attack`..`Hit` (combat.md "Attack step-in (C4w)").
-pub const STEP_MAX: Def<f32> = def!(float "mw.combat.clips.step.max_m" = 0.75)
+/// Also its speed cap (this over the window): Morrowind swings keep the feet planted, so every metre of step is a
+/// slide (BG-123: 0.75 m skated at up to 2.4 m/s); 0.4 m keeps it under ~1.3 m/s on the shortest window that steps
+/// far (light1's slash, 0.31 s), about a walk, until foot IK (B5, BG-137) plants the feet.
+pub const STEP_MAX: Def<f32> = def!(float "mw.combat.clips.step.max_m" = 0.4)
     .range(0.0, 2.0)
     .unit(Unit::Meters)
-    .help("Morrowind attack clips: the most a swing steps toward its target")
+    .help("Morrowind attack clips: the most a swing steps toward its target (also its speed: this over the step window)")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// C4w step-in: the swing stops this far short of its target (along the facing).
-pub const STEP_STOP: Def<f32> = def!(float "mw.combat.clips.step.stop_m" = 1.1)
+/// C4w step-in: a slash stops this far short of its target (along the facing): where its blade already lands, so
+/// the step closes only the gap it can't (BG-123). Each swing kind has its own, from how far it lands with no step
+/// (`mw_exterior_bevy` `bg123_landing_reach_without_step`, feet to feet on the baked clips): slashes up to 1.50 m,
+/// thrusts 1.80 m, chops 1.20 m (the chop's body turns with the blow); each stop is that less 0.1 m.
+pub const STEP_STOP_SLASH: Def<f32> = def!(float "mw.combat.clips.step.stop_slash_m" = 1.4)
     .range(0.6, 2.5)
     .unit(Unit::Meters)
-    .help("Morrowind attack clips: a swing's step stops this far from its target (two body radii plus a blade's reach)")
-    .source(Source::Guess)
+    .help("Morrowind attack clips: a slash's step stops this far from its target (where its blade already lands)")
+    .source(Source::Measured("BG-123: slashes land from up to 1.50 m without a step (mw_exterior_bevy bg123_landing_reach_without_step), less 0.1 m"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// C4w step-in: a thrust's stop ([`STEP_STOP_SLASH`]).
+pub const STEP_STOP_THRUST: Def<f32> = def!(float "mw.combat.clips.step.stop_thrust_m" = 1.7)
+    .range(0.6, 2.5)
+    .unit(Unit::Meters)
+    .help("Morrowind attack clips: a thrust's step stops this far from its target (where its blade already lands)")
+    .source(Source::Measured("BG-123: thrusts land from up to 1.80 m without a step (mw_exterior_bevy bg123_landing_reach_without_step), less 0.1 m"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// C4w step-in: a chop's stop ([`STEP_STOP_SLASH`]).
+pub const STEP_STOP_CHOP: Def<f32> = def!(float "mw.combat.clips.step.stop_chop_m" = 1.1)
+    .range(0.6, 2.5)
+    .unit(Unit::Meters)
+    .help("Morrowind attack clips: a chop's step stops this far from its target (where its blade already lands)")
+    .source(Source::Measured("BG-123: chops land from up to 1.20 m without a step (mw_exterior_bevy bg123_landing_reach_without_step), less 0.1 m"))
     .scope(Scope::Dev)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
@@ -148,7 +174,7 @@ pub const STEP_CONE: Def<f32> = def!(float "mw.combat.clips.step.cone_deg" = 45.
     .lifetime(Lifetime::Live);
 
 /// The tunables of this module, for registration.
-pub const TUNABLES: [&Def<f32>; 13] = [
+pub const TUNABLES: [&Def<f32>; 15] = [
     &HIT_TAIL,
     &HIT_MIN,
     &CANCEL_CHAIN,
@@ -160,7 +186,9 @@ pub const TUNABLES: [&Def<f32>; 13] = [
     &RATE_STRIKE,
     &RATE_RECOVER,
     &STEP_MAX,
-    &STEP_STOP,
+    &STEP_STOP_SLASH,
+    &STEP_STOP_THRUST,
+    &STEP_STOP_CHOP,
     &STEP_CONE,
 ];
 
@@ -175,8 +203,11 @@ pub struct WindowParams {
     pub creature_hit_frac: f32,
     /// Phase rates: anticipation, charge, strike, recovery (AN34).
     pub rates: [f32; 4],
-    /// Step-in (C4w): max m, stop m, cone half-angle deg.
+    /// Step-in (C4w): max m, stop m, cone half-angle deg; [`cook_attack`] cooks this stop, [`cook_sheet`] sets it per
+    /// swing kind from `stops`.
     pub step: (f32, f32, f32),
+    /// Step-in stops by swing kind: slash, thrust, chop (m; the slash's is `step.1`'s default).
+    pub stops: [f32; 3],
     /// Reaction rates and free points (AN35, [`crate::react`]).
     pub react: crate::react::ReactParams,
 }
@@ -198,7 +229,8 @@ impl WindowParams {
             move_s: read(&CANCEL_MOVE),
             creature_hit_frac: read(&CREATURE_HIT_FRAC),
             rates: [read(&RATE_ANTIC), read(&RATE_CHARGE), read(&RATE_STRIKE), read(&RATE_RECOVER)],
-            step: (read(&STEP_MAX), read(&STEP_STOP), read(&STEP_CONE)),
+            step: (read(&STEP_MAX), read(&STEP_STOP_SLASH), read(&STEP_CONE)),
+            stops: [read(&STEP_STOP_SLASH), read(&STEP_STOP_THRUST), read(&STEP_STOP_CHOP)],
             react: crate::react::ReactParams::from_values(&read),
         }
     }
@@ -352,7 +384,7 @@ pub struct CookedAttack {
 /// | `Accept(Light, Heavy, Dodge, Guard)` | `Min Attack` | End |
 /// | `Cancel(Light, Heavy)` / `(Dodge, Guard)` / `(Move)` | `Hit` + chain / dodge / move (capped at End) | End |
 /// | `Turn`, then `NoTurn` | 0, then `Max Attack` | `Max Attack`, then the follow start |
-/// | `Step` (C4w) | `Min Attack` | `Hit` |
+/// | `Step` (C4w; stop by swing kind in [`cook_sheet`]) | `Min Attack` | `Hit` |
 pub fn cook_attack(keys: &AttackKeys, size: FollowSize, turn: f32, p: &WindowParams) -> CookedAttack {
     let strike = (keys.start, keys.hit);
     let follow = keys.follow(size);
@@ -466,7 +498,14 @@ pub fn cook_sheet(def: &mut SheetDef, keys_of: &dyn Fn(&str) -> Option<AttackKey
         let [strike, follow, ..] = mv.slots.as_slice() else { continue };
         let Some(size) = FollowSize::of_slot(follow) else { continue };
         let Some(keys) = keys_of(strike) else { continue };
-        apply(&cook_attack(&keys, size, turn, p), mv);
+        // The step stops where this swing kind's blade lands (BG-123): `<G>.slash` / `.thrust` / `.chop`.
+        let mut pk = *p;
+        pk.step.1 = match strike.rsplit('.').next() {
+            Some("thrust") => p.stops[1],
+            Some("chop") => p.stops[2],
+            _ => p.stops[0],
+        };
+        apply(&cook_attack(&keys, size, turn, &pk), mv);
         cooked.push(name.clone());
     }
     cooked.sort();

@@ -30,12 +30,13 @@ fn ramp(t: f32, a: f32, b: f32, from: f32, to: f32) -> f32 {
 
 /// A straight slash across the attacker's front over light1's strike (`Min Hit`..`Hit`, [`SLASH`]): the
 /// weapon socket at chest height 0.3 m ahead, sweeping x -1 -> 1, the blade pointing forward
-/// (socket +Y turned onto +Z), so it crosses a defender standing 0.7-1.5 m ahead.
+/// (the sheet's blade lies along socket -Z, turned onto +Z: 0.38-1.07 m ahead, tip 1.15 m with its
+/// radius), so it crosses a defender standing 0.7-1.3 m ahead.
 pub(crate) fn slash_tracks(app: &mut App) {
     let (slot, len, from, to) = SLASH;
     let track = SocketTrack::from_fn(len, 60.0, |t| Trs {
         translation: Vec3::new(ramp(t, from, to, -1.0, 1.0), 1.2, 0.3),
-        rotation: Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+        rotation: Quat::from_rotation_y(std::f32::consts::PI),
         ..Trs::IDENTITY
     });
     app.world_mut()
@@ -294,10 +295,10 @@ fn the_sparring_dummy_strikes_a_player_in_reach_on_schedule_first_person() {
     strikes_in_reach(ViewChoice::FirstPerson);
 }
 
-/// Out of reach (3 m, reach 2 m) the dummy never swings and the player is never hit.
+/// Out of reach (2 m, reach 1.4 m) the dummy never swings and the player is never hit.
 #[test]
 fn a_player_out_of_reach_is_never_struck() {
-    let mut s = Spar::new(3.0, 0.0, ViewChoice::ThirdPerson, false);
+    let mut s = Spar::new(2.0, 0.0, ViewChoice::ThirdPerson, false);
     s.frames(30 + 420);
     assert!(
         s.app

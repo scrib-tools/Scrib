@@ -26,13 +26,16 @@ plugin (never only by a test level), read back from the store, with a headless o
 2. Item kinds:
    - `PLAN`: read the lane sources, check what is actually built (code + git log, not just docs), then append the
      next rows to fix_plan.md in dependency order, 6-12 of them: one deliverable + its exact test each, the row ID
-     and the files it claims. Rows whose spec is missing become a RESEARCH + SPEC + REVIEW triple first. Add a
-     `PLAN` item again after them, so the plan refills itself. Commit fix_plan.md is not needed (it is ignored).
-   - `RESEARCH`, `SPEC`, `REVIEW`: docs only, no code. CONTRIBUTING "How we decide what to build" 0-3 (Bevy native,
-     crates, industry; our references: Cyberpunk 2077, RDR2, KCD2, GTA, OpenMW for Morrowind behaviour). WebSearch and
-     WebFetch allowed. Research docs are Markdown; cite sources, mark what you could not read in full as U. REVIEW is
-     adversarial: check every claim against code and sources, fix the spec.
-   - A build row: build its deliverable and its exact test, no scope beyond the row.
+     and the files it claims. Never plan RESEARCH, SPEC or REVIEW rows (CONTRIBUTING "How we decide" 0): rows under a
+     big feature build against its spec; tools, test levels, overlays and fixes just build. A row whose design looks
+     open goes to `.ralph/QUESTIONS.md` as "needs research?" and is PARKED. Add a `PLAN` item again after them, so the
+     plan refills itself. Commit fix_plan.md is not needed (it is ignored).
+   - `RESEARCH` (only when the owner put one in the plan for a new big feature): one pass, docs only, no code:
+     CONTRIBUTING "How we decide what to build" 0-3 (Bevy native, crates, industry; our references: Cyberpunk 2077,
+     RDR2, KCD2, GTA, OpenMW for Morrowind behaviour), written straight into the spec, which ends checked against the
+     code. WebSearch and WebFetch allowed; cite sources.
+   - A build row: first check the spec section against the code it touches (fix the spec in the same commit if it is
+     wrong), then build its deliverable and its exact test, no scope beyond the row.
    - `STOP`: append the summary and the owner's decisions to `.ralph/QUESTIONS.md`, end with EXIT_SIGNAL: true.
 3. **Owner questions park, they do not stop.** Performance, formats, budgets and defaults you decide from the
    industry standard and write the choice + source in the spec (CONTRIBUTING). Only taste, scope, or what the player

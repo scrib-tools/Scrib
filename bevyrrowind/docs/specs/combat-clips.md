@@ -42,7 +42,7 @@ Attack`..`Hit` (owner Q2 2026-11-25). The cook writes times only; `mv`, `tier`, 
 | `Accept(Light, Heavy, Dodge, Guard)` | `Min Attack` | End |
 | `Cancel(Light, Heavy)` / `(Dodge, Guard)` / `(Move)` | `Hit` + `.cancel.chain_s` / `.dodge_s` / `.move_s` (played, capped at the follow stop) | End |
 | `Turn` (sheet default), then `NoTurn` | 0, then `Max Attack` | `Max Attack`, then the follow start |
-| `Step(.step.max_m, .step.stop_m, .step.cone_deg)` (C4w) | `Min Attack` | `Hit` |
+| `Step(.step.max_m, .step.stop_<kind>_m, .step.cone_deg)` (C4w; stop by the strike slot's swing kind, slash / thrust / chop, BG-123) | `Min Attack` | `Hit` |
 
 **Per-phase rate and accents (AN34).** Rate = clip s per played s, per phase, × the sheet `rate`. A monotone
 piecewise-linear `TimeWarp` (move time ↔ clip time) replaces the scalar in `Owner::Clip` (`sf_action/src/rule.rs:86-91`)

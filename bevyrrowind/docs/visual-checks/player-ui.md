@@ -341,7 +341,7 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Proof: `mw_rpg_bevy` `the_talk_lab_trader_offers_checks_and_gated_options` (real install: Arrille's rows with the real
   stats, a pick resolves and answers with its disposition effect, the failed check stays locked, the gate opens and the
   passive speaks once at high skills). Not proven headless: the keys' stat command reaching the sheet in the game.
-- Status: awaiting owner. Source: dialogue-checks.md (DQ-40..42b); the persuasion odds join with DQ-43a.
+- Status: FAIL 2026-12-01 (owner, panel clicks dead so answered in chat): Q1 no (impossible options such as "pay 1000 gold" not greyed, BG-131; the Mercantile option could not be picked); Q2 not judged (Skills +5 never changed the odds, BG-130); Q3, Q4 not reachable (same cause). Also: quick replies only on the first greeting (BG-129). Picking the Speechcraft check and "Never mind." worked. Source: dialogue-checks.md (DQ-40..42b); the persuasion odds join with DQ-43a.
 
 ### DJ-16: Two NPCs talk to each other, heard near, not far (DQ-45c, 2026-12-01)
 - Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear): Fargoth and Hrisskar stand 3 m apart
@@ -356,7 +356,7 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
   the cue key: 4 lines in turns heard at 8 m with the toasts, none heard at 30 m, the rumour teaches "Dwemer" near only) +
   `the_talk_lab_stands_the_pair_side_by_side` (the level file). Not proven headless: the level spawn registering the pair
   with the dialogue host (the same path DJ-15's NPCs take) and the wall ray (the lab has no walls).
-- Status: awaiting owner. Source: dialogue-exchanges.md (DQ-44..45c).
+- Status: FAIL 2026-12-01 (owner): Q1 partly (they do talk in turns, but Fargoth keeps wandering and the two never face each other, BG-132); Q4 no ("Dwemer" not learned, BG-133); Q2, Q3 not answered. Source: dialogue-exchanges.md (DQ-44..45c).
 
 ### DJ-7: NPCs speak their Morrowind voice lines (DQ-25b, 2026-12-01)
 - Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear, sound on: `owner_launch.sh --sound`):
@@ -370,4 +370,4 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
   says a voiced Hello, Thief and Attack INFO with its subtitle toast, the key reaches the nearest NPC only, a second Thief
   inside the 6 s concept gap says nothing), with `Random100` set as the game's `Main` script rolls it each frame (most
   Voice INFOs filter on it; `global_scripts` runs `Main` in the game). Not proven headless: the audio presenter playing the file.
-- Status: awaiting owner. Source: rpg-adapter.md "Voice barks" (DQ-25).
+- Status: FAIL 2026-12-01 (owner): Q1 yes (greetings play in fitting voices); Q2 no (Theft seen / Fight starts give only the kit toast, no line; log shows every bark cued on one actor and no audio cue, BG-134); Q3 not judgeable (nothing plays). Source: rpg-adapter.md "Voice barks" (DQ-25).

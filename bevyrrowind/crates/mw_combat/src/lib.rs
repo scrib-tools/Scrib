@@ -32,7 +32,7 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &npc::PROMOTE_RADIUS, &npc::DEMOTE_S, &npc::DEMOTE_MARGIN,
     &poise::BASE, &poise::LIGHT, &poise::MEDIUM, &poise::HEAVY, &poise::PER_ATTR,
     &react::SMALL_RATE, &react::MEDIUM_RATE, &react::LARGE_RATE, &react::SMALL_FREE, &react::MEDIUM_FREE, &react::BLOCK_RATE, &react::GET_UP_ROLL_OUT, &react::GET_UP_FREE, &react::KNOCKDOWN_IMPULSE_PER_MV,
-    &windows::HIT_TAIL, &windows::HIT_MIN, &windows::CANCEL_CHAIN, &windows::CANCEL_DODGE, &windows::CANCEL_MOVE, &windows::CREATURE_HIT_FRAC, &windows::RATE_ANTIC, &windows::RATE_CHARGE, &windows::RATE_STRIKE, &windows::RATE_RECOVER, &windows::STEP_MAX, &windows::STEP_STOP, &windows::STEP_CONE,
+    &windows::HIT_TAIL, &windows::HIT_MIN, &windows::CANCEL_CHAIN, &windows::CANCEL_DODGE, &windows::CANCEL_MOVE, &windows::CREATURE_HIT_FRAC, &windows::RATE_ANTIC, &windows::RATE_CHARGE, &windows::RATE_STRIKE, &windows::RATE_RECOVER, &windows::STEP_MAX, &windows::STEP_STOP_SLASH, &windows::STEP_STOP_THRUST, &windows::STEP_STOP_CHOP, &windows::STEP_CONE,
 ];
 
 use sf_action::CharacterId;
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn the_sparring_schedule_parses_and_strikes_light() {
         let s = sparring(SPARRING).expect("sparring.ron");
-        assert_eq!(s, SparSchedule { class: sf_action::ActionClass::Light, first: 1.5, period: 2.5, reach: 2.0 });
+        assert_eq!(s, SparSchedule { class: sf_action::ActionClass::Light, first: 1.5, period: 2.5, reach: 1.4 });
         assert!(sparring("(class: Light, first: 0.0, period: 0.0, reach: 2.0)").is_err());
         assert!(sparring("(class: Light, first: 0.0, period: 1.0)").is_err(), "reach is required");
     }

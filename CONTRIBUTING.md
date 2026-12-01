@@ -57,10 +57,23 @@ Read in this order, and only what your task needs:
 
 ## How we decide what to build
 
-0. **Every time, for anything new (owner 2026-11-11, repeated).** Each new system *or feature inside one*
-   starts with three checks, written down before any code: Bevy's native features (the source, examples and
-   upstream issues/PRs of our version), the current crate ecosystem, and the industry standard. Specs record
-   them in "Reuse check" and "Industry comparison"; every brief for new work asks for them (rules 1-3 below).
+0. **Research per big feature, never per row (owner 2026-11-11; scoped 2026-12-01: "research AND THEN review is
+   bonkers for a lot of things").** A **big feature** is a lane or a new capability inside one (grass, clouds, combat
+   AI, NPC schedules, gossip, ship buoyancy): a roadmap line the owner approved. It starts with **one research pass**
+   that writes the three checks (Bevy's native features in the source, examples and upstream issues/PRs of our
+   version; the current crate ecosystem; the industry standard; rules 1-3) straight into its spec ("Reuse check",
+   "Industry comparison") and ends by checking that spec against the code, in the same pass. That spec is then the
+   contract for every row under it. The rest gets no research and no separate review pass:
+
+   | Work | Process |
+   |---|---|
+   | Row under a big feature | Build against the spec; the build agent checks the spec against the code first. |
+   | Dev tools, debug overlays, test levels, scene kit, scripts | Build; a few lines in the spec or wiki say what was built. |
+   | Bug fix | Diagnose, fix, test; the diagnosis is the only paperwork. |
+
+   Agents and loops never create research rows: a row that looks like it needs research is flagged in the handoff and
+   the owner decides. A new spec pass costs a fresh context (~$1.40) before any code: never split research, spec and
+   review into three.
 1. **Research first, and challenge our docs.** Before designing or building a system, research how the
    industry does it today: papers, GDC/SIGGRAPH talks, engine docs, OpenMW and the modding community, and
    the current crate ecosystem (versions, Bevy compatibility, maintenance). Our specs and ARCHITECTURE.md
@@ -150,7 +163,9 @@ anywhere in Bevy's dependency closure (`superfargoth/docs/build-perf.md` "Featur
   from the repo root; same workspace from any folder). It is a first-come queue shared by every session
   (`--queue` lists it; `--stats` sums its log of waits and build times), waits for any build from any project, and runs at BelowNormal priority. While
   `.sessions/BUILD-FREEZE` exists, only commands run with `SCRIB_BUILD_FREEZE_OK=1` go through (someone is
-  fixing manifests). `cargo tree`, `cargo deny` and `cargo hakari` don't compile and skip the queue.
+  fixing manifests). A freeze is for minutes, never a measurement: cold-build or timing runs use their own target
+  folder and wait for a quiet machine (2026-12-01: a 66 min freeze for the sccache probe stalled the AI loop).
+  `cargo tree`, `cargo deny` and `cargo hakari` don't compile and skip the queue.
   `cargo test` holds the queue only while it builds: its binaries then run outside it (`test-run` in `--stats`),
   so a long test run no longer holds everyone (`--doc` and `--no-run` stay one phase).
 - **These share one Bevy:** `test -p <any crate>`, `test --workspace`, `build -p bevyrrowind` (and the same with
