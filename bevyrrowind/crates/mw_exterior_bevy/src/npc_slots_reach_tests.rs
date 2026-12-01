@@ -21,7 +21,7 @@ const NO_FALLBACK: &str = "";
 const BED_LIE: &str = "bed.lie";
 
 /// `sf_interaction_bevy/src/seat.rs` `band_cm` (private there).
-fn band_cm(band: f32) -> u16 {
+pub(crate) fn band_cm(band: f32) -> u16 {
     let cm = (band * 100.0).round();
     if cm.is_nan() || cm <= 0.0 {
         0
@@ -35,21 +35,21 @@ fn band_cm(band: f32) -> u16 {
 }
 
 /// One NPC body: its seat clip sets (no fallback) and the seat clip names whose clip loads.
-struct Body {
-    name: &'static str,
+pub(crate) struct Body {
+    pub(crate) name: &'static str,
     sets: SeatClipSets,
     loadable: Vec<String>,
 }
 
 impl Body {
     /// The slot's own family has a seated loop at the nearest band, and its clip loads.
-    fn plays(&self, family: &str, band: u16) -> bool {
+    pub(crate) fn plays(&self, family: &str, band: u16) -> bool {
         let Some(key) = self.sets.resolve(family, band).and_then(sf_interaction_bevy::SeatSet::seated) else { return false };
         self.loadable.iter().any(|name| SlotKey::of(name) == key)
     }
 }
 
-fn bodies(store: &sf_bake::Store, manifest: &sf_bake::Manifest) -> Vec<Body> {
+pub(crate) fn bodies(store: &sf_bake::Store, manifest: &sf_bake::Manifest) -> Vec<Body> {
     let library = mw_bake::anim::AnimLibrary::new(store.clone(), manifest.clone());
     mw_graphs::HUMANOID_SETS
         .iter()

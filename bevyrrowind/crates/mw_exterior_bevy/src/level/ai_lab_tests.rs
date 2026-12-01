@@ -17,7 +17,7 @@ use crate::ai_schedules::ScheduleSwitch;
 use crate::level::actors::{self, placed_id};
 
 /// The installed game's records with the builtin mod's schedule patterns, or `None` without an install.
-fn real_db() -> Option<RecordDb> {
+pub(super) fn real_db() -> Option<RecordDb> {
     let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
         eprintln!("no Morrowind install detected; skipping");
         return None;

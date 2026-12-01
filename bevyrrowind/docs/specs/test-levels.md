@@ -463,3 +463,9 @@ load door cell and `edge_lead_min` from the lab data via `wire`, storm flag). `s
 nearest the centre (no radius: the overlay pick's `pick_px` would miss a far NPC), the pick is `AiSelected`; hours wrap
 to the next day when pressed on the hour; `edge` asks `AiSchedules` (none: "schedules are off"); `storm` forces
 Ashstorm / Clear with the climate's own transition (the C key's); `sit` reads `mw.ai.use_radius_m` live.
+
+As built (AIL-2b3, 2026-12-01): `level/ai_lab_reach_tests.rs`, the four tests above over the real install (the seats
+one also needs a bake). The day runs the game's env chain at tier 0 every game minute from 12:00 (the lab cast's
+stations are in one worldspace: a straight walk). The storm test reads the real region raster's site under the lab's
+spawn: a level's weather site exists, so the lab feeds no site of its own. Not proven headless: shelter under the
+shed (tier 0 casts no roof rays, `TierZeroShelter`); AI-21 asks the owner.

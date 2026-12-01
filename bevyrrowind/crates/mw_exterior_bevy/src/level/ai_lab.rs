@@ -377,3 +377,7 @@ fn sit(world: &mut World) -> String {
 #[cfg(test)]
 #[path = "ai_lab_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ai_lab_reach_tests.rs"]
+mod reach_tests;
