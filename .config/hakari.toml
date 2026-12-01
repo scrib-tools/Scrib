@@ -104,6 +104,7 @@ workspace-members = [
     "mw_nif",
     "mw_physics",
     "mw_records",
+    "mw_records_codec",
     "mw_rpg",
     "mw_script",
     "mw_stats",

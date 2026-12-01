@@ -16,7 +16,7 @@ lock-free index. `Vfs::read` `:195`, `resolve_preferring` `:210`. Changed layers
 
 **Records.** `RecordDb` (`sf_records/src/store.rs`) keeps the resolved value of every record plus provenance per source
 (`Op` `:10`, `Touch` `:18`). Kinds are arbitrary Rust types; serde kinds also load from RON/TOML record files
-(`apply_record_file`, `file.rs`), patched by field path (`PatchOp`, `patch.rs:14`), so the conflict report separates real
+(`apply_record_file`, `file.rs`; `register_serde`, or `register` then `add_serde_codec`), patched by field path (`PatchOp`, `patch.rs:14`), so the conflict report separates real
 conflicts from disjoint-field merges (`report.rs`).
 
 **Mods.** `ContentAdapter` (`sf_mods/src/adapter.rs:19`) synthesizes manifests and record loaders for legacy formats.
@@ -27,8 +27,9 @@ conflicts from disjoint-field merges (`report.rs`).
 **Morrowind adapters.**
 - `mw_vfs`: `BsaSource` (`mw_vfs/src/lib.rs:17`) and `mount_install` (`:108`): `Morrowind.bsa`, then INI archives, then
   loose `Data Files`; loose beats archives.
-- `mw_records`: ESM/ESP onto `RecordDb` (`load` `lib.rs:186`, `apply_plugin` `:256`); later files replace records, cells
-  merge references (keyed by source id), INFO keyed under topic.
+- `mw_records`: ESM/ESP onto `RecordDb` (`load` `lib.rs:174`, `apply_plugin` `:244`); later files replace records, cells
+  merge references (keyed by source id), INFO keyed under topic. The kind list (`tes3_kinds!`) and the serde codecs live in
+  `mw_records_codec`, built unoptimized in dev (cold code); `mw_records` registers the kinds, then `add_serde_codecs`.
 - `mw_mods`: `MwAdapter` (`mw_mods/src/lib.rs:329`), the builtin `mw` mod (shipped graphs, Luau runtime) pinned first.
 - `mw_nif`: `parse` (`lib.rs:159`) and `convert` (`:164`) NIF to engine-neutral `sf_model::Model` (Y up, meters, properties
   inherited, controllers to tracks). `mw_bake::to_model` (`importer.rs:207`) adapts it for the bake.

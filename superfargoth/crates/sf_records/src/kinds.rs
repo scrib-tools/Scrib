@@ -10,14 +10,14 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::patch::{PatchOp, PathError, apply_ops, path_exists};
-use crate::store::Store;
 use crate::value::{Value, ValueError};
-use crate::{RecordId, SourceId};
+use crate::{ErasedStore, RecordId, SourceId};
 
 /// A 32-byte content fingerprint (blake3 for the default).
 pub type Fingerprint = [u8; 32];
 
-pub(crate) type FingerprintFn = Box<dyn Fn(&dyn Any, &RecordId) -> Option<Fingerprint> + Send + Sync>;
+/// Fingerprint of one live record (passed as `&dyn Any`, the kind's type).
+pub(crate) type FingerprintFn = Box<dyn Fn(&dyn Any) -> Option<Fingerprint> + Send + Sync>;
 
 pub(crate) struct KindEntry {
     pub(crate) type_id: TypeId,
@@ -39,11 +39,16 @@ pub(crate) enum PatchFailure {
     Value(ValueError),
 }
 
-/// Type-erased serde access to one kind's store.
+/// Type-erased serde conversion of one kind's records. Only this part is
+/// generic over the record type: store access and the patch logic below go
+/// through `ErasedStore`, so the crate that adds a codec instantiates serde
+/// code and nothing the hot record paths share (build time: cold codecs can
+/// compile unoptimized, docs/ledger/build.md 2026-12-01).
 pub(crate) trait Codec: Send + Sync {
-    fn define(&self, store: &mut dyn Any, source: SourceId, id: RecordId, value: &Value) -> Result<(), ValueError>;
-    fn patch(&self, store: &mut dyn Any, source: SourceId, id: &RecordId, ops: &[PatchOp]) -> Result<(), PatchFailure>;
-    fn to_value(&self, store: &dyn Any, id: &RecordId) -> Option<Result<Value, ValueError>>;
+    /// Deserializes a value tree into a boxed record of the kind's type.
+    fn decode(&self, value: &Value) -> Result<Box<dyn Any>, ValueError>;
+    /// Serializes a record (the kind's type behind `&dyn Any`) into a value tree.
+    fn encode(&self, record: &dyn Any) -> Result<Value, ValueError>;
 }
 
 pub(crate) struct SerdeCodec<T>(PhantomData<fn() -> T>);
@@ -54,51 +59,70 @@ impl<T> SerdeCodec<T> {
     }
 }
 
-fn store<T: 'static>(store: &dyn Any) -> &Store<T> {
-    store.downcast_ref::<Store<T>>().expect("codec matches its store type")
-}
-
-fn store_mut<T: 'static>(store: &mut dyn Any) -> &mut Store<T> {
-    store.downcast_mut::<Store<T>>().expect("codec matches its store type")
+fn record<T: 'static>(record: &dyn Any) -> &T {
+    record.downcast_ref::<T>().expect("codec matches its store type")
 }
 
 impl<T: Serialize + DeserializeOwned + Send + Sync + 'static> Codec for SerdeCodec<T> {
-    fn define(&self, store: &mut dyn Any, source: SourceId, id: RecordId, value: &Value) -> Result<(), ValueError> {
+    fn decode(&self, value: &Value) -> Result<Box<dyn Any>, ValueError> {
         let value: T = value.deserialize_into()?;
-        store_mut::<T>(store).define(source, id, value);
-        Ok(())
+        Ok(Box::new(value))
     }
 
-    fn patch(&self, s: &mut dyn Any, source: SourceId, id: &RecordId, ops: &[PatchOp]) -> Result<(), PatchFailure> {
-        let current = store::<T>(s).get(id).ok_or(PatchFailure::Missing)?;
-        let mut tree = Value::from_serialize(current).map_err(PatchFailure::Value)?;
-        let written = apply_ops(&mut tree, ops).map_err(PatchFailure::Path)?;
-        let patched: T = tree.deserialize_into().map_err(PatchFailure::Value)?;
-        // Serde ignores unknown struct fields unless the type denies them, so
-        // check that everything written made it into the record.
-        let result = Value::from_serialize(&patched).map_err(PatchFailure::Value)?;
-        if let Some(path) = written.values.iter().find(|p| !path_exists(&result, p)) {
-            let message = "does not exist in this record kind".to_owned();
-            return Err(PatchFailure::Path(PathError { path: path.clone(), message }));
-        }
-        store_mut::<T>(s).patch(source, id, |v| *v = patched, Some(written.all()));
-        Ok(())
+    fn encode(&self, r: &dyn Any) -> Result<Value, ValueError> {
+        Value::from_serialize(record::<T>(r))
     }
+}
 
-    fn to_value(&self, s: &dyn Any, id: &RecordId) -> Option<Result<Value, ValueError>> {
-        store::<T>(s).get(id).map(Value::from_serialize)
+/// Defines (or fully replaces) a record from a value tree.
+pub(crate) fn define(
+    codec: &dyn Codec,
+    store: &mut dyn ErasedStore,
+    source: SourceId,
+    id: RecordId,
+    value: &Value,
+) -> Result<(), ValueError> {
+    let value = codec.decode(value)?;
+    store.define_any(source, id, value);
+    Ok(())
+}
+
+/// Patches a live record with field-path operations, all or nothing.
+pub(crate) fn patch(
+    codec: &dyn Codec,
+    store: &mut dyn ErasedStore,
+    source: SourceId,
+    id: &RecordId,
+    ops: &[PatchOp],
+) -> Result<(), PatchFailure> {
+    let current = store.get_any(id).ok_or(PatchFailure::Missing)?;
+    let mut tree = codec.encode(current).map_err(PatchFailure::Value)?;
+    let written = apply_ops(&mut tree, ops).map_err(PatchFailure::Path)?;
+    let patched = codec.decode(&tree).map_err(PatchFailure::Value)?;
+    // Serde ignores unknown struct fields unless the type denies them, so
+    // check that everything written made it into the record.
+    let result = codec.encode(&*patched).map_err(PatchFailure::Value)?;
+    if let Some(path) = written.values.iter().find(|p| !path_exists(&result, p)) {
+        let message = "does not exist in this record kind".to_owned();
+        return Err(PatchFailure::Path(PathError { path: path.clone(), message }));
     }
+    store.patch_any(source, id, patched, written.all());
+    Ok(())
+}
+
+/// A live record as a value tree, `None` when absent or deleted.
+pub(crate) fn to_value(codec: &dyn Codec, store: &dyn ErasedStore, id: &RecordId) -> Option<Result<Value, ValueError>> {
+    store.get_any(id).map(|r| codec.encode(r))
 }
 
 /// The default fingerprint of serde kinds: blake3 of the postcard bytes.
 pub(crate) fn serde_fingerprint<T: Serialize + 'static>() -> FingerprintFn {
-    Box::new(|s, id| {
-        let value = store::<T>(s).get(id)?;
-        let bytes = postcard::to_stdvec(value).ok()?;
+    Box::new(|r| {
+        let bytes = postcard::to_stdvec(record::<T>(r)).ok()?;
         Some(*blake3::hash(&bytes).as_bytes())
     })
 }
 
 pub(crate) fn custom_fingerprint<T: 'static>(f: fn(&T) -> Fingerprint) -> FingerprintFn {
-    Box::new(move |s, id| store::<T>(s).get(id).map(f))
+    Box::new(move |r| Some(f(record::<T>(r))))
 }

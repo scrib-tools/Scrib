@@ -212,3 +212,38 @@ fn land_texture_indices_are_per_file() {
     // The record itself merges by id: the plugin's redefinition wins.
     assert_eq!(loaded.db.get::<LandscapeTexture>(&"rock".into()).unwrap().index, 5);
 }
+
+/// Load time of the configured game files of a real install (dev or release
+/// profile): read, parse and apply per file, best of five loads, plus the
+/// median total. Prints; skips without an install.
+#[test]
+#[ignore = "measurement: real-install load time per content file"]
+fn real_install_load_time() {
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let ms = |d: Duration| d.as_secs_f64() * 1e3;
+    let mut runs: Vec<(Duration, Vec<ContentFile>)> = (0..5)
+        .map(|_| {
+            let start = Instant::now();
+            let loaded = load(&vfs, &install.game_files()).unwrap();
+            (start.elapsed(), loaded.files)
+        })
+        .collect();
+    runs.sort_by_key(|(total, _)| *total);
+    let (best, files) = &runs[0];
+    for f in files {
+        eprintln!(
+            "{:<20} {:>7} objects  read {:>6.1} ms  parse {:>7.1} ms  apply {:>7.1} ms",
+            f.name,
+            f.objects,
+            ms(f.read_time),
+            ms(f.parse_time),
+            ms(f.apply_time),
+        );
+    }
+    let apply: Duration = files.iter().map(|f| f.apply_time).sum();
+    eprintln!("best total {:.1} ms (apply {:.1} ms), median total {:.1} ms", ms(*best), ms(apply), ms(runs[2].0));
+}

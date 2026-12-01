@@ -36,10 +36,13 @@ macro_rules! kinds {
 
         /// Registers every TES3 record kind under its four-letter tag, with
         /// serde (native record files can define and patch them; their
-        /// fingerprint is blake3 of their postcard bytes).
+        /// fingerprint is blake3 of their postcard bytes). The kinds are
+        /// registered here, with the hot record code; their serde codecs come
+        /// from `mw_records_codec` (build time, see its docs).
         pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
-            $(db.register_serde::<tes3::esp::$variant>($tag)?;)*
-            $(db.register_serde::<tes3::esp::$svariant>($stag)?;)*
+            $(db.register::<tes3::esp::$variant>($tag)?;)*
+            $(db.register::<tes3::esp::$svariant>($stag)?;)*
+            mw_records_codec::add_serde_codecs(db)?;
             db.register::<LandTextureSlot>(LandTextureSlot::KIND)?;
             Ok(())
         }
@@ -64,22 +67,7 @@ macro_rules! kinds {
     };
 }
 
-kinds! {
-    simple {
-        GameSetting => "GMST", GlobalVariable => "GLOB", Class => "CLAS", Faction => "FACT",
-        Race => "RACE", Sound => "SOUN", SoundGen => "SNDG", Skill => "SKIL", MagicEffect => "MGEF",
-        Script => "SCPT", Region => "REGN", Birthsign => "BSGN", StartScript => "SSCR",
-        LandscapeTexture => "LTEX", Spell => "SPEL", Static => "STAT", Door => "DOOR",
-        MiscItem => "MISC", Weapon => "WEAP", Container => "CONT", Creature => "CREA",
-        Bodypart => "BODY", Light => "LIGH", Enchanting => "ENCH", Npc => "NPC_", Armor => "ARMO",
-        Clothing => "CLOT", RepairItem => "REPA", Activator => "ACTI", Apparatus => "APPA",
-        Lockpick => "LOCK", Probe => "PROB", Ingredient => "INGR", Book => "BOOK", Alchemy => "ALCH",
-        LeveledItem => "LEVI", LeveledCreature => "LEVC", Dialogue => "DIAL",
-    }
-    special {
-        Cell => "CELL", Landscape => "LAND", PathGrid => "PGRD", DialogueInfo => "INFO",
-    }
-}
+mw_records_codec::tes3_kinds!(kinds);
 
 /// One content file's land texture index. `VTEX` values in a file's `LAND`
 /// records are `INTV + 1` of an `LTEX` *defined in that same file* (0 is the

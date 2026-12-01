@@ -1,0 +1,15 @@
+[package]
+name = "mw_records_codec"
+description = "Serde codecs of the TES3 record kinds (cold code, split from mw_records for build time)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sf_records.workspace = true
+# `serde`: TES3 records are serde kinds (native RON patches over vanilla records, fingerprints).
+tes3 = { workspace = true, features = ["esp", "serde"] }
+
+[lints]
+workspace = true

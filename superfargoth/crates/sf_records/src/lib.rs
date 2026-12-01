@@ -156,7 +156,21 @@ impl RecordDb {
         T: Serialize + DeserializeOwned + Send + Sync + 'static,
     {
         self.register::<T>(kind)?;
-        let entry = self.kinds.kinds.get_mut(kind).expect("registered above");
+        self.add_serde_codec::<T>(kind)
+    }
+
+    /// Gives a kind already registered as `T` ([`Self::register`]) its serde
+    /// codec, as [`Self::register_serde`] does. Its own step so a game can
+    /// register its kinds where the hot record code lives and add the codecs
+    /// from a crate built for cold code (only serde code is generic here).
+    pub fn add_serde_codec<T>(&mut self, kind: &str) -> Result<(), RecordError>
+    where
+        T: Serialize + DeserializeOwned + Send + Sync + 'static,
+    {
+        let entry = self.kinds.kinds.get_mut(kind).ok_or_else(|| RecordError::UnknownKind(kind.to_owned()))?;
+        if entry.type_id != TypeId::of::<T>() {
+            return Err(RecordError::DuplicateKindName(kind.to_owned()));
+        }
         entry.codec.get_or_insert_with(|| Box::new(SerdeCodec::<T>::new()));
         entry.fingerprint.get_or_insert_with(kinds::serde_fingerprint::<T>);
         Ok(())
@@ -192,9 +206,8 @@ impl RecordDb {
     pub fn define_value(&mut self, source: SourceId, kind: &str, id: RecordId, value: &Value) -> Result<(), RecordError> {
         let entry = self.kinds.kinds.get(kind).ok_or_else(|| RecordError::UnknownKind(kind.to_owned()))?;
         let codec = entry.codec.as_ref().ok_or_else(|| RecordError::NotSerde(kind.to_owned()))?;
-        let store = self.stores.get_mut(&entry.type_id).expect("registered kinds have stores").as_any_mut();
-        codec
-            .define(store, source, id.clone(), value)
+        let store = self.stores.get_mut(&entry.type_id).expect("registered kinds have stores");
+        kinds::define(codec.as_ref(), store.as_mut(), source, id.clone(), value)
             .map_err(|error| RecordError::Value { kind: kind.to_owned(), id, error })
     }
 
@@ -203,8 +216,8 @@ impl RecordDb {
     pub fn patch_value(&mut self, source: SourceId, kind: &str, id: &RecordId, ops: &[PatchOp]) -> Result<(), RecordError> {
         let entry = self.kinds.kinds.get(kind).ok_or_else(|| RecordError::UnknownKind(kind.to_owned()))?;
         let codec = entry.codec.as_ref().ok_or_else(|| RecordError::NotSerde(kind.to_owned()))?;
-        let store = self.stores.get_mut(&entry.type_id).expect("registered kinds have stores").as_any_mut();
-        codec.patch(store, source, id, ops).map_err(|failure| {
+        let store = self.stores.get_mut(&entry.type_id).expect("registered kinds have stores");
+        kinds::patch(codec.as_ref(), store.as_mut(), source, id, ops).map_err(|failure| {
             let (kind, id) = (kind.to_owned(), id.clone());
             match failure {
                 PatchFailure::Missing => RecordError::PatchMissing { kind, id },
@@ -226,8 +239,8 @@ impl RecordDb {
     pub fn value_of(&self, kind: &str, id: &RecordId) -> Result<Option<Value>, RecordError> {
         let entry = self.kind_entry(kind)?;
         let codec = entry.codec.as_ref().ok_or_else(|| RecordError::NotSerde(kind.to_owned()))?;
-        let store = self.stores[&entry.type_id].as_any();
-        codec.to_value(store, id).transpose().map_err(|error| RecordError::Value { kind: kind.to_owned(), id: id.clone(), error })
+        let store = self.stores[&entry.type_id].as_ref();
+        kinds::to_value(codec.as_ref(), store, id).transpose().map_err(|error| RecordError::Value { kind: kind.to_owned(), id: id.clone(), error })
     }
 
     /// The record's fingerprint (`Ok(None)` when absent or deleted). A kind
@@ -235,7 +248,7 @@ impl RecordDb {
     pub fn fingerprint(&self, kind: &str, id: &RecordId) -> Result<Option<Fingerprint>, RecordError> {
         let entry = self.kind_entry(kind)?;
         let f = entry.fingerprint.as_ref().ok_or_else(|| RecordError::NoFingerprint(kind.to_owned()))?;
-        Ok(f(self.stores[&entry.type_id].as_any(), id))
+        Ok(self.stores[&entry.type_id].get_any(id).and_then(f))
     }
 
     /// The history of a record of any kind, by name.
@@ -345,6 +358,13 @@ trait ErasedStore: Send + Sync {
     fn summarize(&self, knows: &[Vec<bool>]) -> KindSummary;
     fn delete(&mut self, source: SourceId, id: RecordId);
     fn history(&self, id: &RecordId) -> Option<Vec<Touch>>;
+    /// The live record (the store's type behind `&dyn Any`).
+    fn get_any(&self, id: &RecordId) -> Option<&dyn Any>;
+    /// Defines a record; `value` is the store's type, boxed.
+    fn define_any(&mut self, source: SourceId, id: RecordId, value: Box<dyn Any>);
+    /// Replaces a live record's value as a patch writing `fields`; false when
+    /// the record is absent or deleted.
+    fn patch_any(&mut self, source: SourceId, id: &RecordId, value: Box<dyn Any>, fields: Vec<String>) -> bool;
 }
 
 impl<T: Send + Sync + 'static> ErasedStore for Store<T> {
@@ -362,6 +382,17 @@ impl<T: Send + Sync + 'static> ErasedStore for Store<T> {
     }
     fn history(&self, id: &RecordId) -> Option<Vec<Touch>> {
         self.entries.get(id).map(|e| e.history.to_vec())
+    }
+    fn get_any(&self, id: &RecordId) -> Option<&dyn Any> {
+        self.get(id).map(|r| r as &dyn Any)
+    }
+    fn define_any(&mut self, source: SourceId, id: RecordId, value: Box<dyn Any>) {
+        let value = value.downcast::<T>().expect("value matches its store type");
+        self.define(source, id, *value);
+    }
+    fn patch_any(&mut self, source: SourceId, id: &RecordId, value: Box<dyn Any>, fields: Vec<String>) -> bool {
+        let value = value.downcast::<T>().expect("value matches its store type");
+        self.patch(source, id, |v| *v = *value, Some(fields))
     }
 }
 

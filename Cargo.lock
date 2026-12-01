@@ -5808,12 +5808,23 @@ dependencies = [
 name = "mw_records"
 version = "0.1.0"
 dependencies = [
+ "mw_install",
+ "mw_records_codec",
+ "mw_vfs",
  "semver",
  "sf_mods",
  "sf_records",
  "sf_vfs",
  "tes3",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mw_records_codec"
+version = "0.1.0"
+dependencies = [
+ "sf_records",
+ "tes3",
 ]
 
 [[package]]

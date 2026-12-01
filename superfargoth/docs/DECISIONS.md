@@ -2172,3 +2172,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   scene as data), a Checks tab with Yes/No/Skip and a note box saved to a file agents read, and the Features panel as one
   of its tabs. Built on `bevy_ui_widgets` (no egui). The world keeps running while the panel is open.
 - 2026-12-01 (owner): research is per big feature (a lane or new capability: grass, clouds, combat AI, schedules), one pass written into its spec and checked against code; rows under it, tools, test levels and fixes get no research or review pass; agents and loops never plan research rows (CONTRIBUTING "How we decide" 0, loop template).
+- 2026-12-01 Build: cold generic code (serde codecs over many types) lives in its own crate built at dev opt-level 0, its
+  hot user at 2 so it never links the cold crate's unoptimized monomorphizations (first: `mw_records_codec`; serde-only
+  generic part via `RecordDb::add_serde_codec`). Find the next with `cargo llvm-lines` (build-perf.md, ledger build.md).
