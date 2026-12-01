@@ -3,6 +3,12 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## AIM2: concern-check cost per tier (2026-12-01)
+
+`sf_ai_bevy` `measure_concern_checks_per_tier` (`#[ignore]`, release), 64 concerns in a 30 m square: tier 2 x128
+0.064 ms/tick (whole tick +0.040 ms), tier 1 x400 0.022 ms/tick, tier 0 4.4 µs per schedule edge (512 at once =
+2.3 ms on one tick: BG-140, a per-tick edge budget is the standard answer). Numbers in `docs/ledger/ai.md`.
+
 ## AI30: barks from notices (2026-12-01)
 
 `sf_ai_bevy::barks` (`AiBarkSystems`, after discovery) turns each `AiNoticed` into at most one `sf_rpg::barks::BarkCue`:
