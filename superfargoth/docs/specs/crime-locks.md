@@ -163,6 +163,13 @@ Client to host: `LockRequest`, `PickInput` stream, `CrimeCommand::{ Lock, Unlock
 with tick, player): `PickStarted { session, seed, window }`, `LockAttempted { object, outcome }`, `LockChanged { object,
 lock, trap }`, `TrapSprung { object, actor, source }`, `Refused { reason }`. `GetLocked` reads `LockState.locked`.
 
+**Scheduled locks** (a shop's street door at closing; MA8f, 2026-12-01): the schedule's owner (the AI's shop hours) sends
+`CrimeCommand::Lock { level }` at the closing edge and `Unlock` at the opening edge, as a script would. No second,
+rule-owned lock layer: crime stays the one source of lock state, so the gate, the `locked` tag, the prompt and the
+`sf/crime` save need nothing new, and a pick, bash or Open spell between edges wins until the next edge (the morning
+`Unlock` is a no-op on an open door; the evening `Lock` relocks a forced one, `broken` cleared like a script `Lock`).
+A level-less `Lock` uses the adapter's default (`script_lock_level`; Morrowind 100); the schedule may pass its own.
+
 ## Co-op
 
 Host-authoritative on the fixed tick; lock and trap state is world state, one copy on the host. Clients send requests

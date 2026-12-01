@@ -150,7 +150,8 @@ specs; check each ROADMAP line for status before relying on them.
 (`ObjectLaws`: adapter base + changed overlay) and each player's `StolenLedger`. Its `lock_gate` runs in
 `ActivationSystems::Gates`: a held key opens and disarms, a locked object refuses `locked`, a trap refuses `trap_sprung`
 and fires once. On the fixed tick it applies the gate's changes, `Bashed` blows as force, `LockRequest` (force, Open and
-Lock spells), script `CrimeCommand::{Lock, Unlock}`, and the game's `ItemTaken` / `HeldChanged` / `StolenConfiscated`,
+Lock spells), script and scheduled `CrimeCommand::{Lock, Unlock}` (a level-less Lock: the adapter's `script_lock_level`,
+Morrowind 100; shop night locks are edges of these, crime-locks.md "Scheduled locks"), and the game's `ItemTaken` / `HeldChanged` / `StolenConfiscated`,
 and files trespass, vandalism and theft as `OffenceAttempted` (nothing judges them yet: LW9a). It mirrors `locked` and
 `trapped` into `InteractionStateTags`. Saves: `sf/crime` (`crime_save`/`crime_load`, LW7) holds each player's law and
 the sparse overlay of changed locks, traps and ownership. In the game (LW-WIRE, `mw_crime_bevy::add`, called from

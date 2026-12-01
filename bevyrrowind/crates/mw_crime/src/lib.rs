@@ -63,5 +63,5 @@ pub use ownership::{
     is_lifted, is_owned, item_taken, merchant_view, theft_value,
 };
 pub use refs::{
-    PLAYER_ID, RefLaw, RefLawCounts, RefLawRow, ZERO_LOCK, clean, lock_from_content, ownership, trap_from_content,
+    PLAYER_ID, RefLaw, RefLawCounts, RefLawRow, SCRIPT_LOCK_LEVEL, ZERO_LOCK, clean, lock_from_content, ownership, trap_from_content,
 };

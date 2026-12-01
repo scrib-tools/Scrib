@@ -39,6 +39,12 @@ fn named(id: Option<&str>) -> Option<String> {
     id.map(clean).filter(|s| !s.is_empty())
 }
 
+/// The level a script `Lock` with no level gives an object whose lock level is 0 (never set):
+/// `OpenMW` `OpLock` (`apps/openmw/mwscript/miscextensions.cpp` 332-357; crime-adapter.md "Locks").
+/// Also the default of a scheduled lock with no level (a shop's night lock, crime-locks.md).
+// tunables: const (Morrowind content rule ported from OpenMW: the script Lock default)
+pub const SCRIPT_LOCK_LEVEL: i32 = 100;
+
 /// The lock of a content ref: `None` with no level and no key.
 #[must_use]
 pub fn lock_from_content(level: Option<i32>, key: Option<&str>, rules: &dyn LockRules) -> Option<LockState> {

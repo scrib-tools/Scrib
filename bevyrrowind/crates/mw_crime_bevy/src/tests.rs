@@ -202,6 +202,51 @@ fn classic_keeps_the_ledger_after_a_sale() {
     assert_eq!(stolen(&app, "apple"), 1, "Classic: stolen forever, as OpenMW");
 }
 
+fn lock_edge(app: &mut App, command: sf_crime_bevy::CrimeCommand) {
+    app.world_mut().write_message(command);
+    app.world_mut().run_schedule(FixedUpdate);
+}
+
+fn lock_of(app: &App, object: PlacementId) -> Option<(i32, bool)> {
+    app.world().resource::<ObjectLaws>().get(object)?.lock.as_ref().map(|l| (l.level, l.locked))
+}
+
+fn tagged_locked(app: &App, object: PlacementId) -> bool {
+    let tags = app.world().resource::<sf_interaction_bevy::InteractionStateTags>();
+    tags.tags(object).contains(&sf_interaction::TagId::of(sf_crime::TAG_LOCKED))
+}
+
+/// LW-AI2: a scheduled lock (a shop's street door at closing) is a `CrimeCommand` edge: a level-less
+/// `Lock` on a door with no lock locks it at Morrowind's script default, the gate's `locked` tag
+/// follows, the morning `Unlock` opens it keeping the level; a content lock keeps its own level.
+#[test]
+fn scheduled_lock_edges_lock_a_shop_door_at_the_script_default_and_open_it_at_morning() {
+    use sf_crime_bevy::CrimeCommand::{Lock, Unlock};
+    const SHOP_DOOR: PlacementId = PlacementId(40);
+    const VAULT: PlacementId = PlacementId(41);
+    let mut app = app(Arc::new(RecordDb::default()));
+    assert_eq!(lock_of(&app, SHOP_DOOR), None, "no lock in the content");
+    lock_edge(&mut app, Lock { object: SHOP_DOOR, level: None });
+    assert_eq!(lock_of(&app, SHOP_DOOR), Some((mw_crime::SCRIPT_LOCK_LEVEL, true)), "evening: locked at 100");
+    assert!(tagged_locked(&app, SHOP_DOOR), "the gate and prompt see it locked");
+    lock_edge(&mut app, Unlock { object: SHOP_DOOR });
+    assert_eq!(lock_of(&app, SHOP_DOOR), Some((mw_crime::SCRIPT_LOCK_LEVEL, false)), "morning: open, level kept");
+    assert!(!tagged_locked(&app, SHOP_DOOR));
+    // A door with its own (unlocked) content lock relocks at its own level.
+    app.world_mut().resource_mut::<ObjectLaws>().insert_base(
+        VAULT,
+        ObjectLaw {
+            lock: Some(sf_crime::LockState { level: 30, locked: false, ..sf_crime::LockState::default() }),
+            ..ObjectLaw::default()
+        },
+    );
+    lock_edge(&mut app, Lock { object: VAULT, level: None });
+    assert_eq!(lock_of(&app, VAULT), Some((30, true)));
+    // An explicit level (the AI's choice for night locks) wins.
+    lock_edge(&mut app, Lock { object: SHOP_DOOR, level: Some(20) });
+    assert_eq!(lock_of(&app, SHOP_DOOR), Some((20, true)));
+}
+
 fn install_db() -> Option<RecordDb> {
     let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
         eprintln!("no Morrowind install detected; skipping");

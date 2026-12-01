@@ -8,7 +8,8 @@
 //!   one-time `BTreeMap` fill; per-cell filling waits until a world needs it (crime.md "Saves": a
 //!   save entry for an object with no base yet waits for it, so either works).
 //! - **Rules** ([`mw_rules`]): Morrowind's offence ids (`mw.crime.theft`, ...), the `open` verb and
-//!   the primary use as [`VerbClass::Open`], the framework's Modern stolen-goods defaults
+//!   the primary use as [`VerbClass::Open`], a level-less `Lock` at `mw_crime::SCRIPT_LOCK_LEVEL` (100;
+//!   scripts and the AI's scheduled shop locks send `CrimeCommand`s), the framework's Modern stolen-goods defaults
 //!   (`VetoPolicy::Hot`, cooling from the host tunables), Morrowind's fences (none).
 //! - **The view** ([`sync_view`], each frame before the gate and each fixed tick before the host):
 //!   the host player (key from `PlayerCharacter`, position from its `ActionBody`, place from
@@ -139,6 +140,7 @@ pub fn mw_rules() -> CrimeHostRules {
         primary: VerbClass::Open,
         // tunables: const (rule slot: Morrowind content has no fences, crime-adapter.md A1)
         fences: Arc::new(mw_crime::MW_FENCES),
+        script_lock_level: mw_crime::SCRIPT_LOCK_LEVEL,
         ..CrimeHostRules::default()
     };
     rules.verbs.insert(VERB_OPEN, VerbClass::Open);
