@@ -158,6 +158,16 @@ impl Hostilities {
         }
     }
 
+    /// Moves every clock reading to `now_tick` (a load: the perception clock is per session, so a saved tick means
+    /// nothing in the next one). Each entry counts as seen at the load, so a reload never forgets a fight at once.
+    pub fn rebase(&mut self, now_tick: u64) {
+        for e in &mut self.entries {
+            e.since_tick = now_tick;
+            e.last_seen_tick = now_tick;
+        }
+        self.decayed_tick = now_tick;
+    }
+
     /// Decays threat to `now` and forgets entries unseen for `forget_s`; returns the forgotten targets.
     pub fn tick(&mut self, now: PerceptClock, cfg: &CombatConfig) -> Vec<PerceptTarget> {
         let dt = seconds(self.decayed_tick, now);

@@ -34,23 +34,23 @@ pub struct CombatConfig {
 impl Default for CombatConfig {
     fn default() -> Self {
         Self {
-            // tunables: const (bound from ai.combat.max_hostile in sf_ai_bevy, AI15a2)
+            // tunables: const (default of ai.combat.max_hostile, bound in sf_ai_bevy::combat)
             max_hostile: 8,
-            // tunables: const (bound from ai.combat.forget_s in sf_ai_bevy, AI15a2)
+            // tunables: const (default of ai.combat.forget_s, bound in sf_ai_bevy::combat)
             forget_s: 60.0,
-            // tunables: const (bound from ai.combat.threat_half_s in sf_ai_bevy, AI15a2)
+            // tunables: const (default of ai.combat.threat_half_s, bound in sf_ai_bevy::combat)
             threat_half_s: 20.0,
-            // tunables: const (bound from ai.combat.threat_w in sf_ai_bevy, AI15a2)
+            // tunables: const (default of ai.combat.threat_w, bound in sf_ai_bevy::combat)
             threat_w: 0.5,
-            // tunables: const (bound from ai.combat.target_max_m in sf_ai_bevy, AI15a2)
+            // tunables: const (default of ai.combat.target_max_m, bound in sf_ai_bevy::combat)
             target_max_m: 40.0,
-            // tunables: const (bound from ai.combat.dist_floor in sf_ai_bevy, AI15a2)
+            // tunables: const (default of ai.combat.dist_floor, bound in sf_ai_bevy::combat)
             dist_floor: 0.2,
-            // tunables: const (bound from ai.combat.unreachable_mul in sf_ai_bevy, AI15a2)
+            // tunables: const (default of ai.combat.unreachable_mul, bound in sf_ai_bevy::combat)
             unreachable_mul: 0.3,
-            // tunables: const (bound from ai.combat.keep_bonus in sf_ai_bevy, AI15a2)
+            // tunables: const (default of ai.combat.keep_bonus, bound in sf_ai_bevy::combat)
             keep_bonus: 0.25,
-            // tunables: const (bound from ai.combat.switch_margin in sf_ai_bevy, AI15a2)
+            // tunables: const (default of ai.combat.switch_margin, bound in sf_ai_bevy::combat)
             switch_margin: 0.15,
         }
     }

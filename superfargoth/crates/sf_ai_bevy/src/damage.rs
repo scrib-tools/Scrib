@@ -33,6 +33,14 @@ pub struct AiDamaged {
     pub by: Option<Entity>,
     /// Where it landed (the attacker's position when it has none of its own).
     pub at: WorldPos,
+    /// The harm as a fraction of the victim's max health (`AI15a2`: the hostility's threat); 0 when the host
+    /// doesn't know it.
+    pub harm: f32,
+}
+
+/// Who `by` is to perception: its [`Perceivable`] target (the player body), else its [`AiActor`] key (an NPC).
+pub(crate) fn source_target(perceivable: Option<&Perceivable>, actor: Option<&AiActor>) -> Option<PerceptTarget> {
+    perceivable.map(|p| p.target).or_else(|| actor.map(|a| PerceptTarget::Actor(a.0)))
 }
 
 /// Adds [`AiDamaged`] and [`apply_damage`] in [`AiPerceptionSystems::Damage`] (called by the sight plugin).
@@ -55,7 +63,7 @@ pub fn apply_damage(
     for d in damaged.read() {
         let Ok((mut meter, mut timer, eff)) = victims.get_mut(d.victim) else { continue };
         let source = d.by.filter(|&by| by != d.victim).and_then(|by| sources.get(by).ok());
-        let by = source.and_then(|(p, a, _, _)| p.map(|p| p.target).or_else(|| a.map(|a| PerceptTarget::Actor(a.0))));
+        let by = source.and_then(|(p, a, _, _)| source_target(p, a));
         let at = source
             .and_then(|(_, _, pose, mover)| pose.map(|p| p.feet).or_else(|| mover.map(|m| m.loco.position)))
             .unwrap_or(d.at);

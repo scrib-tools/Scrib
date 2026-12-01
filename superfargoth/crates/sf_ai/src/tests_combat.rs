@@ -74,6 +74,20 @@ fn an_unseen_hostile_is_forgotten_at_forget_s_and_seeing_it_restarts_the_clock()
 }
 
 #[test]
+fn a_rebase_counts_every_entry_as_seen_at_the_load_and_keeps_threat() {
+    let cfg = CombatConfig { forget_s: 6.0, ..CombatConfig::default() };
+    let mut h = Hostilities::default();
+    h.hit(player(), 0.5, at(5000), &cfg);
+    // A new session's clock starts low: without the rebase the entry would be "seen in the future".
+    h.rebase(10);
+    let e = h.get(player()).unwrap();
+    assert_eq!((e.since_tick, e.last_seen_tick, e.reason), (10, 10, HostileReason::Attacked));
+    assert!(close(e.threat, 0.5));
+    assert!(h.tick(at(69), &cfg).is_empty(), "5.9 s after the load: kept");
+    assert_eq!(h.tick(at(70), &cfg), [player()]);
+}
+
+#[test]
 fn threat_halves_every_half_life() {
     let cfg = CombatConfig { threat_half_s: 2.0, forget_s: 1000.0, ..CombatConfig::default() };
     let mut h = Hostilities::default();

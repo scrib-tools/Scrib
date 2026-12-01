@@ -11,7 +11,7 @@ use super::*;
 use crate::sight_tests::{PLAYER, app, mover, observer, step, target, wpos};
 
 fn hit(app: &mut App, victim: Entity, by: Option<Entity>, at: Vec3) {
-    app.world_mut().write_message(AiDamaged { victim, by, at: wpos(at) });
+    app.world_mut().write_message(AiDamaged { victim, by, at: wpos(at), harm: 0.0 });
 }
 
 fn meter(app: &App, e: Entity) -> &sf_ai::AwarenessMeter {

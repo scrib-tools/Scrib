@@ -248,3 +248,9 @@ Temperament `bravery`, `can_yield`, `accepts_yield` and the `attacked` concern r
   highest target; `answer_attack` reads the new `attacked` kind's `attacked.owner.any` = Confront row through the
   victim's temperament (Confront fights back, Flee/Report flees, else cowers). AI save v6 adds `ActorSave.combat`
   (`AiSave::with_combat` / `combat()`; v5 frozen in `legacy::v5`, step registered in `sf_save_bevy`).
+- **AI15a2 (2026-12-01).** `sf_ai_bevy::combat`: `AiHostilities` is a resource by actor key (as `AiDirectives`: a
+  hostile NPC that streams out and back stays hostile), fed by `answer_hits` from `AiDamaged` (new `harm` field; the
+  game's `hurt` = dealt total / `Combatant` max health); Flee writes `AiFleeRequest` for AI37. Forgetting reads the
+  meter's `last_seen` (sight, revealing noise, hit). `concerned()` takes hostility (sight + footsteps). A load rebases
+  every entry to the current perception tick (`Hostilities::rebase`: the clock is per session). Nine `ai.combat.*`
+  declared, bound by `AiConcernPlugin`, in the game `CATALOG`; the drive/ring ones wait for the rows that read them.

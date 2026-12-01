@@ -57,6 +57,7 @@ use sf_records::RecordDb;
 pub mod alloc;
 pub mod barks;
 pub mod actor_concerns;
+pub mod combat;
 pub mod concerns;
 pub mod ambient;
 mod console;
@@ -100,6 +101,7 @@ pub use exec::{
 pub use gizmos::AiGizmoVar;
 #[cfg(feature = "debug")]
 pub use perception_gizmos::{AiPerceptionGizmoVar, RecentNoise, RecentNoises};
+pub use combat::{AiCombatConfig, AiCombatSystems, AiFleeRequest, AiHostilities, COMBAT_TUNABLES};
 pub use damage::AiDamaged;
 pub use detection::{AiDetectionRules, AiVisibilityFactors};
 pub use hearing::{
@@ -164,6 +166,8 @@ mod witness_tests;
 mod glance_tests;
 #[cfg(test)]
 mod damage_tests;
+#[cfg(test)]
+mod combat_tests;
 #[cfg(test)]
 mod detection_tests;
 #[cfg(test)]
@@ -351,19 +355,23 @@ impl AiDirectives {
     }
 }
 
-/// `get` of the `sf/ai` section (`sf_save_bevy::sections::ai`): every directive stack and every
-/// tier-0 state ([`AiLogical`]); `None` when there are neither, so a world without AI
-/// writes no section (and loads back as one).
+/// `get` of the `sf/ai` section (`sf_save_bevy::sections::ai`): every directive stack, every
+/// tier-0 state ([`AiLogical`]) and every hostility list ([`AiHostilities`], `AI15a2`); `None` when
+/// there are none, so a world without AI writes no section (and loads back as one).
 pub fn ai_save(world: &World) -> Option<AiSave> {
     let stacks = world.get_resource::<AiDirectives>();
     let states = world.get_resource::<AiLogical>();
-    let save = AiSave::from_parts(stacks.into_iter().flat_map(AiDirectives::iter), states.into_iter().flat_map(AiLogical::to_saved));
+    let hostile = world.get_resource::<AiHostilities>();
+    let save = AiSave::from_parts(stacks.into_iter().flat_map(AiDirectives::iter), states.into_iter().flat_map(AiLogical::to_saved))
+        .with_combat(hostile.into_iter().flat_map(AiHostilities::iter).map(|(k, h)| (k, h.clone())));
     (!save.actors.is_empty()).then_some(save)
 }
 
-/// `set` of the `sf/ai` section: replaces [`AiDirectives`] and [`AiLogical`] (each
-/// inserted if absent).
+/// `set` of the `sf/ai` section: replaces [`AiDirectives`], [`AiLogical`] and [`AiHostilities`] (each
+/// inserted if absent; hostilities rebased to the perception clock's tick).
 pub fn ai_load(world: &mut World, save: AiSave) {
+    let tick = world.get_resource::<AiPerceptClock>().map_or(0, |c| c.tick);
+    world.get_resource_or_insert_with(AiHostilities::default).restore(save.combat(), tick);
     let states = world.get_resource_or_insert_with(AiDirectives::default).restore(save);
     world.get_resource_or_insert_with(AiLogical::default).restore(states);
     // The saved stacks hold every edge up to the save: the next-edge cache restarts from them.

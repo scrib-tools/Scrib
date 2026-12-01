@@ -457,11 +457,11 @@ pub struct AiWatchful;
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AiConcerning;
 
-/// Whether an observer has a concern about a target (`MA4g`): it is [`AiWatchful`] or the target
-/// is [`AiConcerning`]. Hostility toward one target joins here with the combat drive (`AI15`).
+/// Whether an observer has a concern about a target (`MA4g`): it is [`AiWatchful`], the target is
+/// [`AiConcerning`], or the observer is hostile to that target (`AI15a2`, [`crate::AiHostilities`]).
 #[must_use]
-pub fn concerned(watchful: bool, target_concerning: bool) -> bool {
-    watchful || target_concerning
+pub fn concerned(watchful: bool, target_concerning: bool, hostile: bool) -> bool {
+    watchful || target_concerning || hostile
 }
 
 /// Where a [`Perceivable`] without a `Mover` stands (a player's action body, a remote player, a

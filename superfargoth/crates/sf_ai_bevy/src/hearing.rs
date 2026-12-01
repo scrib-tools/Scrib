@@ -215,6 +215,7 @@ fn hear_noise(
     graph: Option<Res<NavWorldGraph>>,
     doors: Option<Res<NavDoorStates>>,
     weather: Option<Res<AiWeatherMask>>,
+    hostilities: Option<Res<crate::AiHostilities>>,
     mut noises: MessageReader<NoiseEvent>,
     mut listeners: Query<
         (
@@ -290,7 +291,7 @@ fn hear_noise(
                 at: ev.at,
                 loudness_m: reach,
                 distance_m: path.path_m + door_m * path.closed_doors as f32,
-                concerned: concerned(watchful, source_concerning),
+                concerned: concerned(watchful, source_concerning, ev.source.is_some_and(|src| hostilities.as_ref().is_some_and(|h| h.hostile(actor.0, src)))),
             };
             let heard = meter.0.apply(cfg, &Stimulus::Noise(noise), now);
             if let Some(notify) = ev.notify {
