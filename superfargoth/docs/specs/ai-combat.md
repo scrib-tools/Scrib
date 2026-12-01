@@ -108,7 +108,9 @@ from C6, `stick` from AI's steer). Requested components, in `sf_combat_bevy` (co
 `NpcEngage { target: Option<CharacterId> }` (also asks C17a to promote, and holds demotion while set),
 `NpcSteer { to: Vec3 /* world point */, gait }`, and the per-tick `NpcIntent` readable as a component. `UnawareOf`
 (combat-npc.md "Awareness input") is written by AI15c from `Awareness`. Until C6e lands, rows that need a fighter
-are parked; walker-side behaviour (approach, search, flee, rally) builds and runs on walkers now.
+are parked; walker-side behaviour (approach, search, flee, rally) builds and runs on walkers now. `NpcSteer` must
+move *any* promoted NPC, not only an engaged one: C17a promotes every walker within its radius of a drawn weapon, and
+walker systems skip a fighter, so a struck NPC that flees, rallies or yields is a fighter AI can move only by steer.
 
 ## Ring slots and alert sharing (AI36)
 
