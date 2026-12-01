@@ -362,6 +362,14 @@ arrests: each game day passed since the last tick (`CrimeDecayClock`, not saved;
 restart it) runs `decay` on every bounty of a player in the view, starting from this tick's `LawEffect(SetBounty)` when there is
 one. `crime.law.decay_per_day` / `murder_floor` live in `StandardLadder` (default jurisdiction; a game's Modern ones read it).
 
+**As built (LW15a, 2026-12-01):** `sf_crime_bevy/src/jail.rs`, `advance_jail` in `CrimeHostSystems::Jail` (after
+Concern, so a game's own settlement after the arrests lands the same tick). `CrimeSentences` holds every
+`SentenceStarted` of the `LawEffect` stream, one per player (`in_jail`); the game sends `JailRequest::Begin { player,
+place }` once its arrest screen closed and it moved the player (`place` becomes the release place: the game's own jail
+spot); the scene is `crime.jail.scene_s` counted in fixed ticks (a paused game pauses it, so "s (real)" is sim seconds at
+the real rate); then `Sentence::serve` with `CrimeJurisdictions::jail` (`None` = `StandardJail`) goes out as `LawEffect`s.
+The settle's `MoveTo(jail_place)` stays the framework's default move; a game with its own jail placement may ignore it.
+
 **Crime tunables** (tunables.md; `crime.law.*` set the default jurisdiction only; heat cooling is AI29's):
 
 | Tunable | Unit | Range | Default | Source |
@@ -497,8 +505,8 @@ merchant), `HeldChanged` (reconcile), daily `cool` (`crime.stolen.cool_*`; Class
 - Elsewhere: bounty is a stat per jurisdiction (`sf.character`), witness crime ids are AI facts, heat is AI29's
   directive, evidence stores are containers. `CurrentJurisdiction` is not saved (re-resolved from the position on
   load); a `Report` saves its jurisdiction. Adapter-side migrations of old single-bounty saves: the adapter's spec.
-- Arrest sessions are not saved (the guard re-offers on sight). A `Sentence` resumes mid-scene with its `JailClock`
-  (LW15). Unknown object keys are dropped and reported (save.md). Shape golden for v1; no migration yet.
+- Arrest sessions are not saved (the guard re-offers on sight). A `Sentence` resumes with its `JailClock` (LW15a: held
+  again and marked resumed; its scene restarts on the game's next `Begin`, the days not yet passed). Unknown object keys are dropped and reported (save.md). Shape golden for v1; no migration yet.
 
 **As built (LW7, 2026-11-29):** shape `sf_crime::save` (`CrimeSave`, `PlayerLaw`, `ObjectLawSave::{diff, apply}`,
 `check`: overlay strictly ordered, one ledger per jurisdiction), section `sf_save_bevy::sections::crime` (order 340,

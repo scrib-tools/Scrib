@@ -201,6 +201,11 @@ bounty by its jurisdiction's `decay_per_day`, never under `murder_floor` with a 
 The default jurisdiction and Morrowind's Modern ones read `crime.law.decay_per_day` (10) and `murder_floor` (1000); Classic has
 none. The clock is not saved: the first day seen, an earlier day or a load only restart it.
 
+Jail (`sf_crime_bevy/src/jail.rs`, LW15a): `CrimeSentences` holds each started sentence (`in_jail`) until the game sends
+`JailRequest::Begin { player, place }`; after `crime.jail.scene_s` (12 s, fixed ticks) the sentence is served: the days pass
+(`AdvanceTime`, solo) or are credited (`CreditDays`, co-op), `CrimeJurisdictions::jail` rules apply (default a `Jailed` fact),
+`MoveTo` the release place, `SentenceServed`. An unserved sentence is saved and waits for a new `Begin` after a load.
+
 ## Specs
 `superfargoth/docs/specs/rpg.md`, `stats.md`, `scripting.md`, `rule-hooks.md`, `services.md`, `crime.md`;
 `bevyrrowind/docs/specs/rpg-adapter.md`, `stats-adapter.md`, `scripting-adapter.md`, `services-adapter.md`.

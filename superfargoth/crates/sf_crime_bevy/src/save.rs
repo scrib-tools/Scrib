@@ -3,13 +3,14 @@
 //! crime_load)`.
 //!
 //! - [`crime_save`]: the objects' overlay ([`ObjectLaws::overlay`]) and, per player key, the
-//!   stolen ledger, the crime ledgers and the open reports ([`CrimeLaw`]) of each player in
-//!   [`CrimeView`], plus what [`HeldLaw`] keeps; `None` when all of it is empty (no section).
+//!   stolen ledger, the crime ledgers, the open reports ([`CrimeLaw`]) and the unserved sentence
+//!   ([`CrimeSentences`], `LW15a`) of each player in [`CrimeView`], plus what [`HeldLaw`] keeps;
+//!   `None` when all of it is empty (no section).
 //! - [`crime_load`] (full replace): the overlay applies to each loaded base or waits for its cell;
-//!   each player present in [`CrimeView`] gets its stolen ledger, crime ledgers and reports back;
-//!   everything else waits in [`HeldLaw`] (a player not joined yet, and the sentence no host
-//!   resource holds until `LW15`), saved again as it is; the decay clock restarts at the loaded
-//!   day. [`adopt_held_law`] hands a held player's law to it once it joins.
+//!   each player present in [`CrimeView`] gets its stolen ledger, crime ledgers, reports and
+//!   sentence back (held again, resumed: the game begins its scene anew); everything else waits in
+//!   [`HeldLaw`] (a player not joined yet), saved again as it is; the decay clock restarts at the
+//!   loaded day. [`adopt_held_law`] hands a held player's law to it once it joins.
 
 use std::collections::BTreeMap;
 
@@ -18,6 +19,7 @@ use sf_crime::{CrimeSave, PlayerLaw};
 use sf_ids::{PlayerId, PlayerKey};
 
 use crate::host::{CrimeView, ObjectLaws, StolenLedgers};
+use crate::jail::CrimeSentences;
 use crate::reports::CrimeLaw;
 
 /// Saved player law no live host resource holds (module docs).
@@ -48,6 +50,12 @@ pub fn crime_save(world: &World) -> Option<CrimeSave> {
                 saved.reports = reports;
             }
         }
+        if let Some(sentences) = world.get_resource::<CrimeSentences>() {
+            for (id, serving) in sentences.iter() {
+                let Some(k) = key(id) else { continue };
+                players.entry(k).or_default().sentence = Some(serving.sentence.clone());
+            }
+        }
     }
     players.retain(|_, law| !law.is_empty());
     let objects = world.get_resource::<ObjectLaws>().map(ObjectLaws::overlay).unwrap_or_default();
@@ -63,11 +71,15 @@ pub fn crime_load(world: &mut World, save: CrimeSave) {
         .unwrap_or_default();
     let mut ledgers = BTreeMap::new();
     let mut law = CrimeLaw::default();
+    let mut sentences = CrimeSentences::default();
     let mut held = BTreeMap::new();
     for (key, mut saved) in save.players {
         if let Some(id) = keys.get(&key) {
             ledgers.insert(*id, std::mem::take(&mut saved.stolen));
             law.restore(*id, std::mem::take(&mut saved.crime), std::mem::take(&mut saved.reports));
+            if let Some(sentence) = saved.sentence.take() {
+                sentences.resume(*id, sentence);
+            }
         }
         if !saved.is_empty() {
             held.insert(key, saved);
@@ -75,6 +87,7 @@ pub fn crime_load(world: &mut World, save: CrimeSave) {
     }
     world.insert_resource(StolenLedgers(ledgers));
     world.insert_resource(law);
+    world.insert_resource(sentences);
     world.insert_resource(HeldLaw(held));
     // The loaded day is a new start: no decay for the days between the running game and the save.
     world.insert_resource(crate::decay::CrimeDecayClock::default());
@@ -89,6 +102,7 @@ pub fn adopt_held_law(
     mut held: ResMut<HeldLaw>,
     mut ledgers: ResMut<StolenLedgers>,
     mut law: ResMut<CrimeLaw>,
+    mut sentences: ResMut<CrimeSentences>,
 ) {
     if held.0.is_empty() {
         return;
@@ -101,6 +115,11 @@ pub fn adopt_held_law(
         let has_law = law.ledgers_of(p.id).next().is_some() || law.reports().any(|r| r.offender == p.id);
         if (!saved.crime.is_empty() || !saved.reports.is_empty()) && !has_law {
             law.restore(p.id, std::mem::take(&mut saved.crime), std::mem::take(&mut saved.reports));
+        }
+        if !sentences.in_jail(p.id)
+            && let Some(sentence) = saved.sentence.take()
+        {
+            sentences.resume(p.id, sentence);
         }
         if saved.is_empty() {
             held.0.remove(&p.key);

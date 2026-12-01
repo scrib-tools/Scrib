@@ -523,6 +523,8 @@ pub enum CrimeHostSystems {
     Arrest,
     /// Who concerns every observer: wanted here, caught offending (`crate::concern`).
     Concern,
+    /// Jail sentences held, scenes begun, sentences served (`crate::jail`).
+    Jail,
     /// `locked` / `trapped` into `InteractionStateTags`.
     Tags,
 }
@@ -571,6 +573,9 @@ impl Plugin for CrimeHostPlugin {
             .add_message::<crate::arrest::ArrestRequest>()
             .add_message::<crate::arrest::ArrestEvent>()
             .init_resource::<crate::decay::CrimeDecayClock>()
+            .init_resource::<crate::jail::CrimeJailSettings>()
+            .init_resource::<crate::jail::CrimeSentences>()
+            .add_message::<crate::jail::JailRequest>()
             .configure_sets(
                 FixedUpdate,
                 (
@@ -579,6 +584,7 @@ impl Plugin for CrimeHostPlugin {
                     CrimeHostSystems::Reports,
                     CrimeHostSystems::Arrest,
                     CrimeHostSystems::Concern,
+                    CrimeHostSystems::Jail,
                     CrimeHostSystems::Tags,
                 )
                     .chain(),
@@ -591,6 +597,7 @@ impl Plugin for CrimeHostPlugin {
                 (crate::arrest::advance_arrests, crate::decay::decay_bounties).chain().in_set(CrimeHostSystems::Arrest),
             )
             .add_systems(FixedUpdate, crate::concern::update_concerns.in_set(CrimeHostSystems::Concern))
+            .add_systems(FixedUpdate, crate::jail::advance_jail.in_set(CrimeHostSystems::Jail))
             .add_systems(FixedUpdate, mirror_lock_tags.in_set(CrimeHostSystems::Tags));
         let _ = app
             .add_tunable(&crate::concern::WANTED_FROM)
@@ -599,6 +606,9 @@ impl Plugin for CrimeHostPlugin {
             .add_tunable(&crate::concern::OFFENDING_S)
             .bind_resource(|s: &mut crate::concern::CrimeConcernSettings, v| s.offending_s = v);
         bind_arrest(app);
+        let _ = app
+            .add_tunable(&crate::jail::SCENE_S)
+            .bind_resource(|s: &mut crate::jail::CrimeJailSettings, v| s.scene_s = v);
         let _ = app.add_tunable(&REPORT_TIMEOUT_S).bind_resource(|s: &mut CrimeReportSettings, v| s.timeout_s = v);
         let _ = app.add_tunable(&IDENTIFY_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.identify_at = v);
         let _ = app.add_tunable(&DESCRIBE_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.describe_at = v);

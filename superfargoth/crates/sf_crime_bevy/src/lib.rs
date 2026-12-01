@@ -3,7 +3,8 @@
 //! lock and trap state, the activation gate, lock requests, takes and the stolen ledgers); slice
 //! `LW7`: its `sf/crime` save ([`save`]); slice `LW9a`: reports, delivery and bounty ([`reports`]);
 //! slice `LW-AI1`: who concerns every observer ([`concern`]); slice `LW14a`: warnings and arrests
-//! ([`arrest`]); slice `LW5d`: the daily bounty decay ([`decay`]).
+//! ([`arrest`]); slice `LW5d`: the daily bounty decay ([`decay`]); slice `LW15a`: jail sentences
+//! ([`jail`]).
 //!
 //! - [`TUNABLES`]: the `crime.stealth.*` tunables, one per [`StandardDetectionConfig`] field, live
 //!   (net `Gameplay`, scope `Dev`, source `Guess`). Their defaults are the struct's
@@ -31,6 +32,7 @@ pub mod arrest;
 pub mod concern;
 pub mod decay;
 pub mod host;
+pub mod jail;
 pub mod reports;
 pub mod save;
 #[cfg(test)]
@@ -43,6 +45,8 @@ mod tests_concern;
 mod tests_decay;
 #[cfg(test)]
 mod tests_host;
+#[cfg(test)]
+mod tests_jail;
 #[cfg(test)]
 mod tests_reports;
 #[cfg(test)]
@@ -62,6 +66,7 @@ pub use host::{
     OffenceAttempted, StolenChanged, StolenConfiscated, StolenLedgers, TakenFrom, TrapSprung, lock_gate,
     mirror_lock_tags,
 };
+pub use jail::{CrimeJailSettings, CrimeSentences, JAIL_TUNABLES, JailRequest, Serving, advance_jail};
 pub use reports::{
     CrimeLaw, CrimeLawRules, CrimeReportSettings, LawCommand, LawEffect, OffenceAssessed, OffenceCommitted,
     REPORT_TUNABLES, ReportFiled, ReportStateChanged, ReportUpdate, advance_reports, file_assessed,

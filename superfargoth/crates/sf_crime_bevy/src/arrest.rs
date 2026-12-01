@@ -157,6 +157,8 @@ pub struct CrimeJurisdictions {
     pub clock: JailClock,
     /// The murder offence: on record, it allows kill on sight (Modern).
     pub murder: Option<RecordId>,
+    /// What serving a sentence costs (`crate::jail`); `None`: [`sf_crime::StandardJail`].
+    pub jail: Option<Arc<dyn sf_crime::JailRules>>,
 }
 
 impl Default for CrimeJurisdictions {
@@ -175,6 +177,7 @@ impl Default for CrimeJurisdictions {
             clock: JailClock::PassTime,
             // tunables: const (record id: the adapter names its murder offence)
             murder: Some(RecordId::new("crime.murder")),
+            jail: None,
         }
     }
 }
