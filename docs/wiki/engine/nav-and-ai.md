@@ -77,7 +77,17 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   packages and keeps them), a fresh stack on seed. In play the rules are Morrowind's day patterns (MA8,
   `mw_exterior_bevy/src/ai_schedules.rs`: `mw_ai::schedules::ScheduleIndex` built at load, report in the log): shops
   08-20, commoners 07-21, then home to an owned bed; publicans, guards and quest NPCs stay vanilla.
-  `mw.rules.ai.schedules` (on; Classic off) inserts or removes `AiSchedules` live.
+  `mw.rules.ai.schedules` (on; Classic off) inserts or removes `AiSchedules` live. Each NPC's hours move by its own
+  seeded offset within `ai.schedule.offset_max_s` (20 game min either way; `sf_ai::stagger_minutes`,
+  `MorrowindSchedules::staggered`, rebuilt live), so a town's shops don't all switch on one minute; a rule by NPC or
+  cell (`Who::Npc`, `Who::Cell`) gives one business its own pattern (AIX-1).
+  Dev builds reload them live (AIX-3): `schedules.ron` is read from the checkout (AIX-2), and on `RecordsChanged`
+  `reload_schedules` rebuilds the index (the AI lab's cast re-fed by its `IndexExtender`) and replaces `AiSchedules`, so
+  each NPC re-picks its window and walks there; a reload with record errors keeps the old schedules.
+  Shops lock at night (MA8f, Modern, `mw.rules.ai.shops_lock_at_night`; `mw_exterior_bevy/src/shop_locks.rs`): while
+  none of a shop's keepers is in a post window, its free street doors read `Locked` in `NavDoorStates` and its keepers
+  pass them (`LockOpeners::keepers`); level from the rule's `night_lock`; taverns never. The player's door gate (crime
+  lane) is not in the game yet, so only NPC routes see it.
 - **Free time: storms** (AI27, `superfargoth/docs/specs/ai-freetime.md`): `mw_exterior_bevy/src/ai_ambient.rs` inserts
   `AiAmbient` (shelterers and public interiors from `mw_ai::AmbientIndex`) and each fixed tick reads storm / rain as the
   storm and rain presets' blend shares (hysteresis 0.5/0.3, 0.6/0.4) and night 19-6. When the storm or rain key comes on,
@@ -88,9 +98,13 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   out when unlit; at dusk the lamplighter's `Ambient` `Use(lamp)`s are walked to the navmesh point at each lamp's foot and
   relit with an explicit `VERB_RELIGHT` (a lamp someone lit first refuses it, never toggles), each use then finishes; tier
   0 finishes them inside its step (`LogicalEnv::use_arrived`), so a wait lights the same lamps. The rounds are data
-  (`bevyrrowind/data/ai/lamp_rounds.ron`, `mw_ai::lamp_rounds`, AI27f): Seyda Neen only, `eldafire` and the 8 hanging
-  lanterns; Balmora's street lamps are glow lights the interaction shell never registers (BG-85). A lantern hung higher
+  (`bevyrrowind/data/ai/lamp_rounds.ron`, `mw_ai::lamp_rounds`, AI27f; read through the VFS at `ai/lamp_rounds.ron`, so
+  a mod replaces it, and reloaded live in dev builds on `DataChanged` / `RecordsChanged`, AIX-3b, the lab's round kept;
+  the new set lights at the next dusk edge): Seyda Neen only, `eldafire` and the 8 hanging lanterns; Balmora's street lamps are glow lights the interaction shell never registers (BG-85). A lantern hung higher
   than the 4 m on-navmesh box is walked to the ground under it, down to `ai.ambient.lamp_hang_max_m` (8 m, AI27e2).
+  **Dark by day** (AI27g, `mw.rules.ai.lamps_dark_by_day`, on in Modern): at dawn the lamplighter walks a round of its
+  lit lamps and snuffs them (`VERB_SNUFF`); the verb is read from the clock at each lamp (`sf_ai::lamp_act`), each night
+  edge ends the previous round. Off: lamps stay lit all day (vanilla).
 - **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `mw_walkers_bevy/src/slot_use.rs`): a serving `UseNear`
   claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph
   loops), walks to its entrance, is pinned on the slot frame with the loop on the `full` montage slot (wander paused,
@@ -109,7 +123,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky
   with a twilight floor down to -6° sun (MA17), interior AMBI, LIGH lamps, dropped when their placement leaves R0), sight rays batch under `max_rays_per_tick`, `NoiseEvent`s are heard (AI8c3: tier-2
   listeners by `WorldGraph::path_distance` through doors and into other worldspaces, closed doors + `closed_door_m`,
-  `hearing.rs` `PortalPaths`; tier 1 straight line in its space; no `NavWorldGraph`: straight line, same space only). A walker whose strongest entry is Searching stops wandering and searches (`search.rs`: LKP, look,
+  `hearing.rs` `PortalPaths`; tier 1 straight line in its space; no `NavWorldGraph`: straight line, same space only). A landed hit (`HitLanded`, `mw_walkers_bevy/src/hurt.rs`) is an `AiDamaged` (`sf_ai_bevy/src/damage.rs`, set
+  `AiPerceptionSystems::Damage`, after combat's `Apply`): the defender is Alerted toward the hit's credit at its feet on
+  that tick (MA15b); damage and a landed notify (MA15a) force the next tick's sight check. A walker whose strongest entry is Searching stops wandering and searches (`search.rs`: LKP, look,
   widening rings) while the band is held, until the ttl gives up, then decays and wanders again.
 - **Tiers** (AI9; `sf_ai_bevy/src/alloc.rs`): the allocator gives each awake `AiActor` an `AiTier` (Full / Reduced /
   Logical, caps per CPU tier) and a staggered `first_decide_tick`. Sight checks at its tier's period (AI9e). The wander
@@ -210,14 +226,18 @@ Resources and console commands only; gizmos behind feature `debug`. No Bevy navm
 `nav.stats` (tiles per class, polys, MiB, queue/tick stats, and a `ring` part: pending, empty, unbaked, failed, loaded, dropped, last ms),
 `nav.draw tiles|paths|off` (outlines along the detail mesh, `TileGeometry::for_each_edge`), tunables `ai.nav.ring.*`,
 `ai.nav.query.*`, `ai.nav.corridor.*`, `ai.exec.*` (live). Log: `nav ring: N tiles resident in <worldspace> (...)` once
-per worldspace. `ai.select`, `ai.trace`, `ai.tiers`, `ai.stats` and `ai.gizmos` work in game on `AiActor` entities. Walkers' physics follows
+per worldspace. `ai.select`, `ai.trace`, `ai.tiers`, `ai.stats` and `ai.gizmos` work in game on `AiActor` entities.
+`ai.labels` (off; dev builds draw it) puts two lines over every NPC near the camera: what it does -> where, and why
+(directive source, origin, `until HH:MM` / `for N min`), tier colour, path line (`sf_ai_bevy/src/labels.rs` text and
+selection, `labels_draw.rs` drawing + `pick_in_view`; Morrowind names `mw_walkers_bevy/src/labels.rs`: nearest seat,
+bed or door, interior name, exterior grid; tunables `ai.labels.*`, `mw.ai.labels.place_near_m`). Walkers' physics follows
 `--off physics` (`exterior.rs:241`). No nav or AI `--off` part yet.
 
 ## Known limits
 One anchor (the player), humanoid class only, synchronous store reads: portals and the large class wait for
 NV5 ([ledger](../../ledger/nav.md)). Only `AI_W` wander and search run on `sf_ai` so far; packages (`MA2`), drives
 (`MA4`), Classic awareness (`MA5`) are next. No game noise emitters yet (AI8c2); pitch dark hides fully from sight
-(visibility from crime's `DetectionRules` via `AiDetectionRules`, default `StandardDetection`: light, stance, speed, facing; `sf_ai_bevy/src/detection.rs`, LW4b1; the player's sneak mode sets `Stance::Crouched` there, `mw_walkers_bevy/src/visibility.rs`, MA18); Reactions (AI8i, `mw_walkers_bevy/src/reaction.rs`) are a layer over the routine: Searching pre-empts wander, post or level script for any ground actor with a corridor, then the actor walks back to its anchor and facing (its walks borrow an ORCA `Avoider` when it has none, returned at the hand-back, AI8j); Curious turns to face the stimulus and Suspicious walks `ai.perception.react_step_m` (3 m) toward the last-known position, then stands facing it until the band drops (AI8h2). Alerted NPCs do nothing yet. See `docs/ROADMAP.md` 3.9/3.10.
+(visibility from crime's `DetectionRules` via `AiDetectionRules`, default `StandardDetection`: light, stance, speed, facing; `sf_ai_bevy/src/detection.rs`, LW4b1; the player's sneak mode sets `Stance::Crouched` there, `mw_walkers_bevy/src/visibility.rs`, MA18); Reactions (AI8i, `mw_walkers_bevy/src/reaction.rs`) are a layer over the routine: Searching pre-empts wander, post or level script for any ground actor with a corridor, then the actor walks back to its anchor and facing (its walks borrow an ORCA `Avoider` when it has none, returned at the hand-back, AI8j); Curious turns to face the stimulus and Suspicious walks `ai.perception.react_step_m` (3 m) toward the last-known position, then stands facing it until the band drops (AI8h2). Alerted NPCs do nothing yet. Only a concern climbs the bands (MA4g, ai.md "Who sight concerns"): an observer on watch (`sf_ai_bevy::AiWatchful`; level actors `watchful: true`, the perception lab's guards) or a target that concerns everyone (`AiConcerning`: wanted, trespassing; nothing sets it until crime does); otherwise sight and footsteps stop at `ai.awareness.unconcerned_cap` (0: Unaware, contact refreshed for greetings and head looks), so villagers keep their routine around a lawful player. Who witnessed an event is asked at event time, at any tier: `sf_ai_bevy::AiWitnesses` (`witness.rs`, AI19b) lists every observer within `ai.perception.witness_radius_m` (25 m) nearest first, capped at `witness_max` (32), each with whether it saw the culprit (sight range, cone, visibility, a synchronous chest/head ray), its band and whether it can report; `CrimeWitnesses` is crime's `WitnessQuery` over it. The world's lasting changes (a door opened, a lamp snuffed, a crate destroyed: `sf_interaction` `WorldChanged`, forwarded by `mw_walkers_bevy/src/concerns.rs`) become concerns on `sf_ai_bevy::AiConcernBoard` (`concerns.rs`, AI19c) through the records `sf.ai.concern_kind` / `sf.ai.concern_feed` (framework rows `sf_ai/data/concerns.ron`): one per object, merged, capped per cell, forgotten after their ttl; only the witnesses who saw the culprit know who did it. What an NPC would do about one is the record table `sf.ai.concern_rule` (AI20a, `sf_ai/src/concern_rules.rs`): concern kind x the NPC's relation to it (owner, kin, employer, faction, stranger, guard; the game answers) x whether it saw the culprit -> a rung of the ladder Ignore, Glance, Bark, Investigate, Confront, Report, Tidy, Flee (no row = Ignore). `sf_ai::notice` (AI20b) turns a noticed concern into an act: Glance and Bark are overlays; heavier rungs feed the weight-2 `notice` drive (framework drive records `sf_ai/data/drives.ron`; it beats the directive's floor only above severity ~0.38) and a win pushes a `Reaction` `Investigate` directive (above free time, below memory goals) for `ai.notice.investigate_min` game minutes; each NPC notices a concern again only after `ai.notice.repeat_s`. Who finds which concern is `sf_ai_bevy::AiDiscovery` (AI21, `discovery.rs` over `sf_ai/src/discover.rs`): a full-detail NPC tests the nearest `ai.discover.max_checks` concerns within 15 m by queued rays (at most 2 each), a reduced one notices what is within 8 m of it (its room), an off-screen one finds every concern within 12 m of the place its schedule brought it to; the same concern leads to the same act on every tier, and every notice is an `AiNoticed` message. The framework's relation is owner (the concern's owning actor) or stranger; the game answers through `mw_ai::relations::MwRelations` (AI21c, filled as NPCs spawn by `mw_walkers_bevy/src/relations.rs`): owner, else guard (class Guard, whoever owns it), else faction-mate (the object's owning faction, its owning NPC's or the actor's), else stranger; kin and employer are not read yet. The game runs it every fixed tick (`mw_walkers_bevy/src/concerns.rs`, AI21b) with the drives from the builtin mod (reloaded with the records in dev builds, `mw_exterior_bevy/src/ai_concerns.rs`); an NPC with an investigation walks to the place and stands there until its time runs out, then resumes its routine (`directive_drive.rs`). See `docs/ROADMAP.md` 3.9/3.10.
 
 ## Specs
 `superfargoth/docs/specs/nav.md`, `ai.md`, `ai-as-built.md`, `orca.md`; `bevyrrowind/docs/specs/ai-adapter.md`,

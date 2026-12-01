@@ -11,13 +11,15 @@
 //!    resolves of [`ShelterEnv`]'s home, public interior and covered spot ([`find_shelter`]).
 //! 2. **Lamp round**: the dusk edge, the actor's [`AmbientRules::lamp_round`] holds lamps that are
 //!    out, no round on its stack yet: one `Use(lamp)` per lamp, nearest-neighbour order from where
-//!    it stands ([`round_order`]).
+//!    it stands ([`round_order`]). `AI27g`: when the rules keep lamps dark by day
+//!    ([`AmbientRules::lamps_dark_by_day`]), the dawn edge gives the round of its lamps that are
+//!    lit ([`dawn_round_order`]); the host reads [`lamp_act`] at each lamp (put out by day).
 //!
 //! Both may pass at once (a lamplighter at a stormy dusk): [`FreeTime::apply`] pushes the round
 //! first and the shelter pair over it, so the round is walked when the storm ends. Every push is
 //! [`DirectiveSource::Ambient`] with no limit; the host ends them: [`end_shelter`] once both
 //! weather keys are off, each actor at its own [`leave_at`] (people trickle out, nobody pops out
-//! in a wave), [`end_round`] at dawn. Ambient directives are found by source and kind on the
+//! in a wave), [`end_round`] at the next night edge (dawn ends the dusk round, dusk the dawn one). Ambient directives are found by source and kind on the
 //! stack ([`is_shelter`], [`is_round`]): no side map, so a load needs nothing extra.
 //!
 //! **Tier 0** ([`AmbientEnv`]): night edges (for lamplighters) and leave instants (for
@@ -131,8 +133,38 @@ fn distance(a: &Location, b: &Location) -> f64 {
 /// first, then the nearest to it, and so on; ties (and other worldspaces) by placement id.
 /// Duplicates count once.
 pub fn round_order(lamps: &[PlacementId], from: &Location, env: &dyn LampEnv) -> Vec<PlacementId> {
-    let mut left: Vec<(PlacementId, Location)> =
-        lamps.iter().filter(|id| env.lamp_out(**id)).filter_map(|id| env.lamp_at(*id).map(|at| (*id, at))).collect();
+    order_where(lamps, from, env, true)
+}
+
+/// [`round_order`] over the lamps that are lit (the dawn round, `AI27g`).
+pub fn dawn_round_order(lamps: &[PlacementId], from: &Location, env: &dyn LampEnv) -> Vec<PlacementId> {
+    order_where(lamps, from, env, false)
+}
+
+/// What a lamplighter does at a lamp of its round (`AI27g`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LampAct {
+    /// Light it (the dusk round; every round when lamps are not dark by day).
+    Light,
+    /// Put it out (the dawn round of lamps dark by day).
+    PutOut,
+}
+
+/// The act at a round's lamp at `at`: put out by day when `rules` keeps lamps dark by day, light
+/// otherwise. Read at the lamp, not stored in the directive: every round edge ends the round
+/// before it, so the clock tells which round a `Use` belongs to (a dusk round still walked after
+/// dawn is ended at dawn).
+#[must_use]
+pub fn lamp_act(rules: &dyn AmbientRules, cal: &CalendarView, at: GameInstant) -> LampAct {
+    if rules.lamps_dark_by_day() && !rules.night().is_night_at(cal, at) { LampAct::PutOut } else { LampAct::Light }
+}
+
+fn order_where(lamps: &[PlacementId], from: &Location, env: &dyn LampEnv, out: bool) -> Vec<PlacementId> {
+    let mut left: Vec<(PlacementId, Location)> = lamps
+        .iter()
+        .filter(|id| env.lamp_out(**id) == out)
+        .filter_map(|id| env.lamp_at(*id).map(|at| (*id, at)))
+        .collect();
     left.sort_by_key(|(id, _)| *id);
     left.dedup_by_key(|(id, _)| *id);
     let mut here = from.clone();
@@ -154,7 +186,7 @@ pub fn round_order(lamps: &[PlacementId], from: &Location, env: &dyn LampEnv) ->
 pub struct FreeTimePick {
     /// Go for cover (gate 1).
     pub shelter: Option<Shelter>,
-    /// Light these lamps, in this order (gate 2).
+    /// Walk these lamps, in this order (gate 2): light them at dusk, put them out at dawn ([`lamp_act`]).
     pub round: Vec<PlacementId>,
 }
 
@@ -273,9 +305,11 @@ impl FreeTime<'_> {
         ids
     }
 
-    /// A key edge for one actor at `now`: dawn ends its round, then the pick under `keys` (dusk
-    /// when the night key turned on) is pushed. The end of a shelter waits for [`leave_at`]
-    /// (the host calls [`end_shelter`]). Returns the pick.
+    /// A key edge for one actor at `now`: a night edge ends its round (dusk's at dawn, dawn's at
+    /// dusk), then the pick under `keys` (dusk when the night key turned on; at dawn, rules that
+    /// keep lamps dark by day give the round of its lit lamps, [`dawn_round_order`]) is pushed.
+    /// The end of a shelter waits for [`leave_at`] (the host calls [`end_shelter`]). Returns the
+    /// pick.
     #[expect(clippy::too_many_arguments, reason = "one edge: who, where, which keys, the stack and its policy")]
     pub fn on_change<P: StackPolicy + ?Sized>(
         &self,
@@ -288,10 +322,13 @@ impl FreeTime<'_> {
         policy: &P,
         events: &mut Vec<DirectiveDone>,
     ) -> FreeTimePick {
-        if change.night == Some(false) {
+        if change.night.is_some() {
             end_round(stack, now, policy, events);
         }
-        let pick = self.pick(actor, pos, keys, change.night == Some(true), stack);
+        let mut pick = self.pick(actor, pos, keys, change.night == Some(true), stack);
+        if change.night == Some(false) && self.rules.lamps_dark_by_day() && !stack.iter().any(is_round) {
+            pick.round = dawn_round_order(self.rules.lamp_round(actor), pos, self.lamps);
+        }
         self.apply(&pick, stack, now, policy, events);
         pick
     }

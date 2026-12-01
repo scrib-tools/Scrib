@@ -72,6 +72,28 @@ impl WorldLinks {
     }
 }
 
+/// A one-way point link (a teleport, `extent` zero) from a door placed outside the record db's
+/// cells (a test level's door, the AI lab, AIL-2a) to `to`, arriving facing `to_yaw_deg` (engine
+/// yaw, 0 = -z). Leaves only from the door's end: nothing leads back. The caller pushes it into
+/// [`DoorLinks`]; the world graph's door states follow that resource.
+#[must_use]
+pub fn placed_door_link(
+    from: WorldspaceId,
+    door: sf_world::PlacementId,
+    door_pose: sf_coords::WorldTransform,
+    to: &Location,
+    to_yaw_deg: f32,
+) -> DoorLink {
+    let arrival = sf_coords::WorldTransform {
+        pos: to.pos,
+        rotation: Quat::from_rotation_y(to_yaw_deg.to_radians()),
+        scale: Vec3::ONE,
+    };
+    let a = LinkEnd { worldspace: from, frame: door_pose, arrival: door_pose, door: Some(door), extent: bevy_math::Vec2::ZERO };
+    let b = LinkEnd { worldspace: to.worldspace.clone(), frame: arrival, arrival, door: None, extent: bevy_math::Vec2::ZERO };
+    DoorLink { a, b, two_way: false }
+}
+
 /// Interior environments by worldspace.
 #[derive(Resource, Default)]
 pub struct Environments(pub HashMap<WorldspaceId, CellEnvironment>);
@@ -461,6 +483,23 @@ mod tests {
         // One-way links only leave from `a`.
         let inn = Location::new(WorldspaceId::new("inn"), WorldPos::from_f64(glam::DVec3::ZERO));
         assert!(pick(&links, &inn, Some(Vec3::NEG_Z), REACH_M).is_none());
+    }
+
+    /// AIL-2a: a placed door's link leaves from the door, lands where asked, and leads back nowhere.
+    #[test]
+    fn a_placed_door_link_is_one_way_from_the_door() {
+        let door = sf_world::PlacementId(42);
+        let pose = WorldTransform::from_pos(WorldPos::from_f64(glam::DVec3::new(0.0, 0.0, -2.0)));
+        let to = Location::new(WorldspaceId::new("Balmora, Eight Plates"), WorldPos::from_f64(glam::DVec3::new(5.0, 1.0, 5.0)));
+        let link = placed_door_link(WorldspaceId::new("level ai"), door, pose, &to, 90.0);
+        assert_eq!((link.a.door, link.b.door, link.two_way), (Some(door), None, false));
+        assert_eq!((link.b.worldspace.as_str(), link.b.arrival.pos), ("balmora, eight plates", to.pos));
+        assert!(link.b.arrival.rotation.abs_diff_eq(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2), 1e-6));
+        let links = vec![link];
+        let here = Location::new(WorldspaceId::new("level ai"), WorldPos::from_f64(glam::DVec3::ZERO));
+        let (_, out) = pick(&links, &here, Some(Vec3::NEG_Z), REACH_M).expect("the door leads in");
+        assert_eq!(out.worldspace, to.worldspace);
+        assert!(pick(&links, &to, Some(Vec3::NEG_Z), REACH_M).is_none(), "one way: nothing leads back");
     }
 
     /// A doorless link end in front opens on the Use action ([`UsePressed`], which follows

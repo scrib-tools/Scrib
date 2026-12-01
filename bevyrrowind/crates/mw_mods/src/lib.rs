@@ -49,6 +49,10 @@ use sf_records::{RecordDb, SourceId};
 use sf_vfs::{DirSource, MemSource, VfsPath, VfsSource};
 use tes3::esp::{FileType, Plugin};
 
+mod disk;
+pub use disk::BuiltinFolders;
+use disk::ListedDir;
+
 /// The adapter's name (`ModManifest::adapter` of its synthesized mods).
 pub const ADAPTER: &str = "morrowind";
 /// The builtin mod's id; its scripts live under `scripts/mw/`.
@@ -76,12 +80,16 @@ pub const RUNTIME_FUNCTIONS_PATH: &str = "scripts/mw/functions.luau";
 /// later mod patches them): the graphics presets (`sf.tunable_preset`: `sf.graphics_preset` and its
 /// `sg.*` groups, tunables slice T5b), Bevyrrowind's values over framework defaults (`sf.tunable`)
 /// the Tamrielic calendar (`sf.calendar` `main`, clock.md "Calendar (C3)") and the vanilla NPCs' day
-/// patterns (`sf.ai.schedule` + `mw.ai.schedule_rule`, ai-adapter.md "Schedules for vanilla NPCs").
-pub const BASE_RECORDS: [(&str, &str); 4] = [
+/// patterns (`sf.ai.schedule` + `mw.ai.schedule_rule`, ai-adapter.md "Schedules for vanilla NPCs"), and
+/// the framework's concern rows as shipped (`sf.ai.concern_kind` / `sf.ai.concern_feed`, `sf_ai`, `AI19c`)
+/// and the framework's drives the notice arbiter runs (`sf.ai.drive` / `sf.ai.consideration`, `AI21b`).
+pub const BASE_RECORDS: [(&str, &str); 6] = [
     ("records/calendar.ron", include_str!("../data/records/calendar.ron")),
     ("records/graphics_presets.ron", include_str!("../data/records/graphics_presets.ron")),
     ("records/schedules.ron", include_str!("../data/records/schedules.ron")),
     ("records/tunables.ron", include_str!("../data/records/tunables.ron")),
+    (sf_ai::DEFAULT_CONCERNS_PATH, sf_ai::DEFAULT_CONCERNS),
+    (sf_ai::DEFAULT_DRIVES_PATH, sf_ai::DEFAULT_DRIVES),
 ];
 
 /// Registers the tunables record kinds (`sf.tunable`, `sf.tunable_preset`).
@@ -99,11 +107,12 @@ fn base_records_source() -> Arc<dyn VfsSource> {
 /// The builtin mod's data files (`bevyrrowind/data/`), read by their systems through the VFS
 /// at these paths, so a mod's file at the same path replaces one (everything is a mod). Each
 /// reader keeps its own embedded copy only for runs without a VFS. Paths match the readers'
-/// constants (`mw_rpg::checks::{REPLIES_PATH, CHECKS_PATH, CHAT_PATH}`).
-pub const BUILTIN_DATA: [(&str, &str); 3] = [
+/// constants (`mw_rpg::checks::{REPLIES_PATH, CHECKS_PATH, CHAT_PATH}`, `mw_ai::lamp_rounds::PATH`).
+pub const BUILTIN_DATA: [(&str, &str); 4] = [
     ("dialogue/replies.ron", include_str!("../../../data/dialogue/replies.ron")),
     ("dialogue/checks.ron", include_str!("../../../data/dialogue/checks.ron")),
     ("dialogue/chat.ron", include_str!("../../../data/dialogue/chat.ron")),
+    ("ai/lamp_rounds.ron", include_str!("../../../data/ai/lamp_rounds.ron")),
 ];
 
 /// The builtin mod's layer of [`BUILTIN_DATA`].
@@ -118,6 +127,8 @@ pub fn base_record_db() -> RecordDb {
     register_tunable_kinds(&mut db).expect("tunables kinds register once");
     sf_calendar::register_kinds(&mut db).expect("calendar kind registers once");
     mw_ai::schedules::register_schedule_kinds(&mut db).expect("schedule kinds register once");
+    sf_ai::register_concern_kinds(&mut db).expect("concern kinds register once");
+    sf_ai::register_drive_kinds(&mut db).expect("drive kinds register once");
     let source = db.add_source(BUILTIN, &[]);
     for (path, text) in BASE_RECORDS {
         let outcome = sf_records::apply_record_file(&mut db, source, text, sf_records::RecordFormat::Ron)
@@ -261,6 +272,8 @@ pub struct MwAdapter {
     mount_warnings: Mutex<Vec<String>>,
     /// `[texture]` settings of synthesized mods, by id ([`Self::with_textures`]).
     textures: BTreeMap<ModId, TextureSection>,
+    /// Dev builds: the embedded tables' source folders ([`Self::with_builtin_from_disk`]).
+    from_disk: Option<BuiltinFolders>,
 }
 
 impl MwAdapter {
@@ -274,7 +287,40 @@ impl MwAdapter {
             content: Mutex::default(),
             mount_warnings: Mutex::default(),
             textures: BTreeMap::new(),
+            from_disk: None,
         }
+    }
+
+    /// Dev builds (AIX-2): the builtin mod also mounts the files of [`BASE_RECORDS`] and
+    /// [`BUILTIN_DATA`] from `folders` ([`BuiltinFolders::source`]), each over its embedded copy,
+    /// so edits show without a rebuild (the hot-reload watcher covers the folders). A missing
+    /// folder or file falls back to the embedded copy; release builds never call this.
+    #[must_use]
+    pub fn with_builtin_from_disk(mut self, folders: BuiltinFolders) -> Self {
+        self.from_disk = Some(folders);
+        self
+    }
+
+    /// An embedded table's layer, then (dev builds) the same files from its source folder over it.
+    fn embedded_with_disk(&self, embedded: Arc<dyn VfsSource>, table: &[(&str, &str)], folder: Option<&Path>) -> Vec<Arc<dyn VfsSource>> {
+        let mut layers = vec![embedded];
+        if let Some(folder) = folder {
+            match ListedDir::scan(&format!("builtin:mw disk {}", folder.display()), folder, table) {
+                Ok(dir) => layers.push(Arc::new(dir)),
+                Err(e) => self.warn_mount(format!("{}: {e} (the embedded copies serve)", folder.display())),
+            }
+        }
+        layers
+    }
+
+    /// The builtin mod's data files layers ([`BUILTIN_DATA`]).
+    fn data_layers(&self) -> Vec<Arc<dyn VfsSource>> {
+        self.embedded_with_disk(builtin_data_source(), &BUILTIN_DATA, self.from_disk.as_ref().map(|f| f.data.as_path()))
+    }
+
+    /// The builtin mod's record layers ([`BASE_RECORDS`]).
+    fn records_layers(&self) -> Vec<Arc<dyn VfsSource>> {
+        self.embedded_with_disk(base_records_source(), &BASE_RECORDS, self.from_disk.as_ref().map(|f| f.records.as_path()))
     }
 
     /// The `[texture]` settings its synthesized mods get, by mod id (from the user's
@@ -457,7 +503,7 @@ impl ContentAdapter for MwAdapter {
 
     fn mount(&self, manifest: &ModManifest) -> Result<Vec<Arc<dyn VfsSource>>, String> {
         match manifest.id.as_str() {
-            BUILTIN => Ok(self.builtin.iter().cloned().chain([builtin_data_source(), base_records_source()]).collect()),
+            BUILTIN => Ok(self.builtin.iter().cloned().chain(self.data_layers()).chain(self.records_layers()).collect()),
             // The generated record file: a marker the pipeline hands back to `apply_records`.
             WEATHER => Ok(vec![Arc::new(
                 MemSource::new("weather").with(WEATHER_RECORDS, "").with(mw_weather::EXTRA_PRESET_RECORDS, EXTRA_PRESETS_RON),
@@ -491,6 +537,10 @@ impl ContentAdapter for MwAdapter {
         sf_ai::register_perception_kinds(db).expect("perception kinds register once");
         // NPC day patterns (`sf.ai.schedule`) and who gets them (`mw.ai.schedule_rule`; any mod may add them).
         mw_ai::schedules::register_schedule_kinds(db).expect("schedule kinds register once");
+        // What world changes concern NPCs (`sf.ai.concern_kind`, `sf.ai.concern_feed`; any mod may patch them).
+        sf_ai::register_concern_kinds(db).expect("concern kinds register once");
+        // The drives NPCs arbitrate when they notice a concern (`sf.ai.drive`, `sf.ai.consideration`; AI21b).
+        sf_ai::register_drive_kinds(db).expect("drive kinds register once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {
@@ -543,7 +593,7 @@ impl ContentAdapter for MwAdapter {
         let mut out = format!("{ADAPTER} {VERSION}\n").into_bytes();
         if manifest.id.as_str() == BUILTIN {
             // Generated layers: their bytes (small: graphs, the Luau runtime, the base records).
-            for layer in self.builtin.iter().cloned().chain(std::iter::once(base_records_source())) {
+            for layer in self.builtin.iter().cloned().chain(self.records_layers()) {
                 let mut paths = Vec::new();
                 layer.visit_files(&mut |p| paths.push(p));
                 paths.sort_unstable();

@@ -196,6 +196,12 @@ handles hot reload from those events. Our VFS is one asset source over many dire
 Legacy archives (BSA) and legacy plugins are not watched (restart), like OpenMW's `reloadlua`
 not reloading packed scripts.
 
+**As built: a game's embedded files (Bevyrrowind AIX-2, 2026-12-01).** A host that embeds its builtin
+mod's files (`include_str!`) can mount, in dev builds only, a folder layer over each embedded table
+that serves just that table's paths from their source folder (`mw_mods::MwAdapter::with_builtin_from_disk`,
+`mw_mods/src/disk.rs`): it reports a watch root, so the watcher above covers it like any loose folder,
+and a missing folder or file falls back to the embedded copy (release never mounts it).
+
 ## Bake cache interaction
 
 The bake (bake.md) already keys every product on input fingerprints and keeps one manifest per

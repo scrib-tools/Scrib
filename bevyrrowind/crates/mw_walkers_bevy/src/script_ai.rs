@@ -104,7 +104,8 @@ pub fn package_kind(kind: &DirectiveKind) -> Option<AiPackageKind> {
         DirectiveKind::Escort { .. } => Some(AiPackageKind::Escort),
         DirectiveKind::Follow(_) => Some(AiPackageKind::Follow),
         DirectiveKind::Use(_) => Some(AiPackageKind::Activate),
-        DirectiveKind::Fight(_) | DirectiveKind::Custom(_) => None,
+        // AI20b: an investigation is a modern reaction, no Morrowind package.
+        DirectiveKind::Fight(_) | DirectiveKind::Custom(_) | DirectiveKind::Investigate(_) => None,
     }
 }
 

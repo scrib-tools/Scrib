@@ -55,13 +55,19 @@ use sf_ai::{
 use sf_records::RecordDb;
 
 pub mod alloc;
+pub mod concerns;
 pub mod ambient;
 mod console;
+pub mod damage;
 pub mod detection;
+pub mod discovery;
 pub mod exec;
 #[cfg(feature = "debug")]
 mod gizmos;
 pub mod hearing;
+pub mod labels;
+#[cfg(feature = "debug")]
+pub mod labels_draw;
 pub mod light;
 pub mod logical;
 pub mod perception;
@@ -70,6 +76,7 @@ mod perception_gizmos;
 pub mod schedule;
 pub mod sight;
 pub mod slots;
+pub mod witness;
 
 pub use alloc::{
     ALLOC_TUNABLES, AiAllocPlugin, AiAllocSettings, AiAllocStats, AiAllocSystems, AiDecideGate, AiDecideStats,
@@ -88,10 +95,12 @@ pub use exec::{
 pub use gizmos::AiGizmoVar;
 #[cfg(feature = "debug")]
 pub use perception_gizmos::{AiPerceptionGizmoVar, RecentNoise, RecentNoises};
+pub use damage::AiDamaged;
 pub use detection::{AiDetectionRules, AiVisibilityFactors};
 pub use hearing::{
     AiWeatherMask, HearingConfig, NoiseEvent, NoisePath, NoisePaths, NoisePropagation, NoiseWorld, PortalPaths, StraightLine,
 };
+pub use labels::{AiLabelNames, AiLabelSettings, AiLabelVar, DefaultLabelNames, LabelNames, label_lines};
 pub use light::{AiLightExposure, AiLightInputs};
 pub use logical::{
     AiBodilessStats, AiLogical, AiLogicalBody, AiLogicalPlugin, AiLogicalStats, AiLogicalSystems, AiPromoteQueue, AiPromoteSettings, AiSchedules,
@@ -100,7 +109,7 @@ pub use logical::{
     step_logical,
 };
 pub use perception::{
-    AiAwareness, AiEffectivePerception, AiObserver, AiPerceptionProfile, AiPerceptionSettings, AiPerceptionStateDefs,
+    AiAwareness, AiConcerning, AiEffectivePerception, AiWatchful, concerned, AiObserver, AiPerceptionProfile, AiPerceptionSettings, AiPerceptionStateDefs,
     AiPerceptionStates, AiSightTimer, PERCEPTION_PROFILE_KIND, PERCEPTION_STATE_KIND, PERCEPTION_TUNABLES, Perceivable,
     PerceivablePose, add_perception_tunables, load_perception_states, register_perception_kinds,
 };
@@ -110,11 +119,29 @@ pub use sight::{
     AiPerceptClock, AiPerceptionSystems, AiRays, AiSightCache, AiSightPlugin, LosScratch, ProbeLos, VISIBILITY_UNMODELLED,
     seen_recently,
 };
+pub use concerns::{
+    AiConcernBoard, AiConcernFeeds, AiConcernInbox, AiConcernPlugin, AiConcernRules, AiConcernSystems, AiNoticeConfig, CONCERN_TUNABLES, group_key, load_concern_feeds,
+};
+pub use discovery::{
+    AiDiscoverConfig, AiDiscovery, AiDiscoverySystems, AiDrives, AiNoticed, AiNoticers, AiRelations, AiRoom, RelationHook, DISCOVER_TUNABLES,
+    DiscoverStats, load_drives,
+};
+pub use witness::{AiCannotReport, AiWitnesses, CrimeWitnesses, WitnessSight};
 
 #[cfg(test)]
 mod alloc_tests;
 #[cfg(test)]
 mod ambient_tests;
+#[cfg(test)]
+mod concern_tests;
+#[cfg(test)]
+mod concerns_tests;
+#[cfg(test)]
+mod discovery_tests;
+#[cfg(test)]
+mod witness_tests;
+#[cfg(test)]
+mod damage_tests;
 #[cfg(test)]
 mod detection_tests;
 #[cfg(test)]
@@ -125,6 +152,8 @@ mod exec_traverse_tests;
 mod hearing_tests;
 #[cfg(test)]
 mod hearing_door_tests;
+#[cfg(test)]
+mod labels_tests;
 #[cfg(test)]
 mod light_tests;
 #[cfg(test)]
@@ -176,8 +205,11 @@ impl Plugin for AiPlugin {
             app.add_plugins(AiLogicalPlugin { timings: self.timings });
         }
         console::register(app);
+        labels::add(app);
         #[cfg(feature = "debug")]
         gizmos::add(app);
+        #[cfg(feature = "debug")]
+        labels_draw::add(app);
     }
 }
 

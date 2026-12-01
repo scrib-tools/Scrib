@@ -495,3 +495,50 @@ fn a_use_window_pushes_use_near_and_its_tags_are_checked() {
         Err("stay radius -2 m is not a distance".to_owned())
     );
 }
+
+// --- AIX-1: stagger ------------------------------------------------------------------------
+
+#[test]
+fn stagger_offsets_are_seeded_by_the_actor_and_bounded() {
+    let keys = [ActorKey(1), ActorKey(0xdead_beef), ActorKey(u128::MAX)];
+    let got: Vec<i32> = keys.iter().map(|k| stagger_minutes(*k, 20)).collect();
+    assert_eq!(got, [14, -14, -15], "exact offsets of three seeded actors");
+    assert!(keys.iter().all(|k| stagger_minutes(*k, 0) == 0), "no stagger at 0");
+    for k in 0..2000u128 {
+        let m = stagger_minutes(ActorKey(k * 7919), 20);
+        assert!((-20..=20).contains(&m), "{m}");
+    }
+    let spread: std::collections::BTreeSet<i32> = (0..2000u128).map(|k| stagger_minutes(ActorKey(k * 7919), 20)).collect();
+    assert_eq!(spread.len(), 41, "every minute of -20..=20 is used");
+}
+
+#[test]
+fn a_shift_moves_every_edge_and_wraps_round_the_day() {
+    let cal = view(&Calendar::default());
+    // Shop hours and the night at home, tiling the day.
+    let s = resolved(&cal, vec![window(None, (8, 0), (20, 0)), window(None, (20, 0), (8, 0))]);
+    let late = s.shifted(15, &cal);
+    assert_eq!((late.windows[0].from, late.windows[0].to), (DayMinute::hm(8, 15), DayMinute::hm(20, 15)));
+    assert_eq!((late.windows[1].from, late.windows[1].to), (DayMinute::hm(20, 15), DayMinute::hm(8, 15)));
+    assert_eq!(late.active_window(&cal, t(1, 8, 10)).map(|w| w.index), Some(1), "still at home at 08:10 (day 1: day 0 has no night before)");
+    assert_eq!(late.next_edge(&cal, t(0, 8, 0)), Some(t(0, 8, 15)));
+    assert_eq!(s.shifted(0, &cal), s);
+    assert_eq!(s.shifted(-15, &cal).windows[0].from, DayMinute::hm(7, 45));
+
+    // An end landing on midnight is the day's end; a start pushed past midnight is the next weekday's.
+    let evening = resolved(&cal, vec![window(Some(&["Monday"]), (20, 0), (23, 40))]);
+    let moved = evening.shifted(20, &cal);
+    assert_eq!((moved.windows[0].from, moved.windows[0].to), (DayMinute::hm(20, 20), DayMinute::hm(24, 0)));
+    assert_eq!(moved.windows[0].days, Some(vec![0]));
+    let night = resolved(&cal, vec![window(Some(&["Monday"]), (23, 50), (2, 0))]);
+    let next = night.shifted(20, &cal);
+    assert_eq!((next.windows[0].from, next.windows[0].to), (DayMinute::hm(0, 10), DayMinute::hm(2, 20)));
+    assert_eq!(next.windows[0].days, Some(vec![1]), "Tuesday");
+    assert_eq!(next.active_window(&cal, t(1, 0, 30)).map(|w| w.index), Some(0), "Tuesday 00:30");
+    let back = resolved(&cal, vec![window(Some(&["Tuesday"]), (0, 10), (2, 0))]).shifted(-20, &cal);
+    assert_eq!((back.windows[0].from, back.windows[0].days.clone()), (DayMinute::hm(23, 50), Some(vec![0])), "Monday 23:50");
+
+    // A whole day has no edge to move.
+    let all_day = resolved(&cal, vec![window(None, (0, 0), (24, 0))]);
+    assert_eq!(all_day.shifted(20, &cal), all_day);
+}

@@ -679,13 +679,14 @@ fn step_tier0(
         Option<Res<sf_interaction_bevy::InteractionSettings>>,
         Option<ResMut<Messages<sf_interaction_bevy::ActivateCommand>>>,
         Option<ResMut<crate::lamp_round::LampRoundStats>>,
+        Option<Res<sf_ai_bevy::AiAmbient>>,
     ),
 ) {
     let skip = skips.as_deref_mut().and_then(AiTimeSkips::take);
     if t0.store().is_empty() {
         return;
     }
-    let (lights, interact, mut activate, mut lamp_stats) = lamps;
+    let (lights, interact, mut activate, mut lamp_stats, ambient) = lamps;
     let mut no_stats = crate::lamp_round::LampRoundStats::default();
     let lamp_stats = lamp_stats.as_deref_mut().unwrap_or(&mut no_stats);
     // AI27e: the lamp round at tier 0 (placements and the arrival hook, `crate::lamp_round`).
@@ -729,7 +730,9 @@ fn step_tier0(
     tick.events = events;
     tick.renewed = policy.take();
     if let Some(out) = activate.as_deref_mut() {
-        relights.send(interact.as_deref(), out, lamp_stats);
+        // AI27g: snuff by day when lamps are dark by day.
+        let act = crate::lamp_round::act_now(ambient.as_deref(), world.clock.now);
+        relights.send(interact.as_deref(), out, lamp_stats, act);
     }
 }
 

@@ -5,6 +5,7 @@
 //! (`view level:` parses its flags there). `worldgen` opens a generated world as the exterior (`view world:`).
 
 pub mod ai_ambient;
+pub mod ai_concerns;
 pub mod ai_schedules;
 mod catalog_warm;
 pub mod exterior;
@@ -22,6 +23,7 @@ mod origin_rebase;
 mod item_lamp_mobility;
 pub mod quality_presets;
 pub mod restream;
+pub mod shop_locks;
 pub mod rock_materials;
 pub mod main_menu;
 pub mod pause_menu;

@@ -255,9 +255,13 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     // `render.skin.skip_unchanged`; their old env switches are aliases): `quality_presets::add_gates`.
     if let (Some(db), false) = (options.actors.clone(), perf.off.has(Part::Actors) || perf.off.has(Part::Walkers)) {
         // AI27d3: NPC free time's keys from the weather and the clock (`ai_ambient`).
-        crate::ai_ambient::add(&mut app, &db);
+        crate::ai_ambient::add(&mut app, &db, Some(&vfs));
+        // AIX-3b: the lamp rounds re-resolve against it on a reload until records reload (`LiveRecords` then).
+        app.insert_resource(crate::ai_ambient::AmbientDb(db.clone()));
         // MA8d: vanilla NPCs keep hours (`mw.rules.ai.schedules`, `ai_schedules`).
         crate::ai_schedules::add(&mut app, &db);
+        // AI21b: what NPCs notice and the drives they weigh it with reload with the records (dev builds).
+        crate::ai_concerns::add(&mut app);
         mw_walkers_bevy::walkers::add(&mut app, db, options.store.clone(), (*manifest).clone(), !perf.off.has(Part::Physics));
     }
     // nav.md NV4c: the navmesh with its baked tile ring around the player (`nav.stats`, `nav.draw tiles`; `--off nav` is a follow-up).
@@ -429,6 +433,8 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     .insert_resource(options.calibration);
     // WL-1: a wet level's pool, read before `level::add` takes the setup (handed to `water::add`).
     let wet_level = options.level.as_ref().and_then(crate::level::water_worldspace);
+    // AIL-2b1: the AI lab's share of the AI indexes, wired once they all exist (after the doors, below).
+    let ai_lab = options.level.as_ref().and_then(crate::level::ai_lab::LabParts::of);
     if let Some(level) = options.level {
         crate::level::add(&mut app, level, &options.store);
     }
@@ -787,7 +793,14 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     app.add_systems(Update, sea_wind.after(WeatherSystems::Apply));
     // MA21: the worldspace graph over the door links (pathgrid approach points, load-time locks).
     crate::nav_links::add(&mut app, options.actors.as_deref(), &options.world.links);
+    // MA8f: scheduled shops lock their street doors at night (`mw.rules.ai.shops_lock_at_night`, `shop_locks`).
+    if let Some(db) = options.actors.as_deref() {
+        crate::shop_locks::add(&mut app, db, &options.world.links);
+    }
     mw_doors_bevy::add(&mut app, options.world, options.use_door);
+    if let (Some(lab), Some(db)) = (&ai_lab, options.actors.as_deref()) {
+        crate::level::ai_lab::wire(app.world_mut(), db, &vfs, lab);
+    }
     mw_devtools_bevy::pipeline_watch::add(&mut app);
     mw_scripts_bevy::add(&mut app, vfs.clone(), options.activate);
     mw_rpg_bevy::inventory::add(&mut app, options.actors.clone());

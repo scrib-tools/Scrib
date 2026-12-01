@@ -5,6 +5,7 @@
 // (`light_de_streetlight_01`, LHDT radius 512 units = 7.3 m; a lantern hanging 0.7 m below its
 // origin, so placed 3 m up on a greybox post) placed as records (`placed`), so they light the
 // scene and feed the NPCs' light inputs (MA16) like any cell's lamp.
+// Every guard is `watchful` (on watch, MA4g): sight of the player climbs the whole stealth ladder.
 // Areas are 40 m apart so a guard never sees or hears the next area's test (sprint reach 18 m).
 // Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z; `at` = footprint center at
 // the bottom. Open with `bevyrrowind scene level-perception` (or `-light`, `-cover`, ...).
@@ -97,12 +98,12 @@
         (name: "lamp-6-arm", shape: Box(size: (0.6, 0.06, 0.06)), at: (3.25, 3.0, 37.0), material: Dark, collide: false),
     ],
     actors: [
-        (id: "imperial guard", spawn: "guard-lit"),
-        (id: "imperial guard", spawn: "guard-dark"),
-        (id: "imperial guard", spawn: "guard-cover"),
-        (id: "imperial guard", spawn: "guard-hearing"),
-        (id: "imperial guard", spawn: "guard-search"),
-        (id: "imperial guard", spawn: "guard-impacts"),
+        (id: "imperial guard", spawn: "guard-lit", watchful: true),
+        (id: "imperial guard", spawn: "guard-dark", watchful: true),
+        (id: "imperial guard", spawn: "guard-cover", watchful: true),
+        (id: "imperial guard", spawn: "guard-hearing", watchful: true),
+        (id: "imperial guard", spawn: "guard-search", watchful: true),
+        (id: "imperial guard", spawn: "guard-impacts", watchful: true),
     ],
     placed: [
         // Hooks 3 m up (the lantern hangs below). Light lane: two lamps 1.5 m east of the lane, 6 and

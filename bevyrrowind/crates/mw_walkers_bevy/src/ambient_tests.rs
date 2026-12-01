@@ -138,7 +138,7 @@ fn town() -> (App, bevy_ecs::entity::Entity, bevy_ecs::entity::Entity) {
     let cal = CalendarView::new(&Calendar::default()).unwrap();
     let night = NightEdges { dusk_h: 19.0, dawn_h: 6.0 };
     let rules = MorrowindAmbientRules::new(night, BTreeSet::from([ActorKey(AWAKE), ActorKey(TIER0)]));
-    app.insert_resource(AmbientShelters { exterior: nav_ws(), public: BTreeSet::from([inside()]) })
+    app.insert_resource(AmbientShelters { exterior: nav_ws(), public: BTreeSet::from([inside()]), also_outdoors: BTreeSet::new() })
         .insert_resource(AiAmbient::new(rules, cal));
     read(&mut app, 0.0, t(13, 0));
     for _ in 0..3 {
@@ -277,7 +277,7 @@ fn awning(max_rays: u32) -> (App, [bevy_ecs::entity::Entity; 3]) {
     let cal = CalendarView::new(&Calendar::default()).unwrap();
     let night = NightEdges { dusk_h: 19.0, dawn_h: 6.0 };
     let rules = MorrowindAmbientRules::new(night, BTreeSet::from([ActorKey(A), ActorKey(B), ActorKey(UNDER)]));
-    app.insert_resource(AmbientShelters { exterior: ws, public: BTreeSet::new() }).insert_resource(AiAmbient::new(rules, cal));
+    app.insert_resource(AmbientShelters { exterior: ws, public: BTreeSet::new(), also_outdoors: BTreeSet::new() }).insert_resource(AiAmbient::new(rules, cal));
     read(&mut app, 0.0, t(13, 0));
     app.update();
     (app, [a, b, under])

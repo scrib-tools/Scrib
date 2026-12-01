@@ -143,27 +143,68 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Status: awaiting owner. Headless: three scenes on the real streaming runtime (AI10c3c2b1) and their counts
   (AI10c3c2b2: one crossing write and one spawn per walker).
 
-### AI-18: an NPC sent into a Balmora interior goes through the door out of view (AI12h, 2026-11-29)
-- Kind: game, dev build. `owner_launch.sh view "Balmora" --hour 12` (exterior, noon), F11 drops the player.
-- Do: walk to The Eight Plates' door, pick an NPC in the street within ~100 m, open the console, click the NPC,
-  type `ai.sendto Balmora, Eight Plates` (the line answers `sent to ...: 1 door(s)`). Watch it walk to the door
-  and stand there while you look; then turn away (or step round a corner) for ~5 s, then go inside.
+### AI-18: an NPC sent through the lab's load door goes in out of view (AI12h, 2026-11-29; in the lab AIL-4, 2026-12-01)
+- Kind: game test scene, dev build. `owner_launch.sh scene level-ai` (AI lab, noon, clear, labels on). Later
+  in-context check, once this passes: Balmora, `ai.sendto Balmora, Eight Plates` from the console.
+- Do: aim at Fargoth near the start and press Select nearest (Alt+5), then Through the load door (Alt+8): the toast
+  answers `fargoth -> Balmora, Eight Plates`. Follow it to the yellow facade (camera `load door`) and watch it stand
+  at the door while you look; turn away for ~5 s, then go through the load door yourself (it leads into The Eight
+  Plates; nothing leads back to the lab: relaunch).
 - Proof log line: `ai.links: N crossed, M held seen, K refused` with N >= 1 and M >= 1 (it waited while seen).
 - Q1: while you watch, does it stand at the door rather than vanish in front of you? (expected yes)
 - Q2: once you looked away and went in, is it inside The Eight Plates? (expected yes)
-- Q3: is it there exactly once, and is there no copy of it left standing in the street? (expected yes)
-- Status: awaiting owner. Reachable: `mw_exterior_bevy` `real_install_send_to_routes_a_balmora_npc_through_a_balmora_door`
-  (real graph and door states: a Balmora street NPC's route into the tavern is one unrefused Balmora door);
-  `mw_walkers_bevy` `send_to_tests` (the verb pushes the GoTo, the drive takes the door); crossing: AI12e2 tests.
+- Q3: is it there exactly once, and is there no copy of it left standing in the lab? (expected yes)
+- Status: awaiting owner (moved into the lab 2026-12-01; the Balmora run was never rated). Reachable: `mw_exterior_bevy`
+  `level::ai_lab::reach_tests::the_ai_lab_load_door_links_to_the_eight_plates` (real install: a `send_to` route from
+  the lab's street into the tavern takes the one load door), `the_ai_lab_kit_runs_each_action_and_confirms_it` (the
+  key answers); `mw_walkers_bevy` `send_to_tests` (the verb pushes the GoTo, the drive takes the door); crossing:
+  AI12e2 tests. In town: `real_install_send_to_routes_a_balmora_npc_through_a_balmora_door`.
 
-### AI-20: an NPC told to sit takes a free chair in The Eight Plates and sits on it (AI14h, 2026-11-29)
-- Kind: game, dev build. `owner_launch.sh view "Balmora, Eight Plates" --hour 12` (the tavern, noon).
-- Do: open the console, click an NPC standing in the room, type `ai.use seat` (the line answers ``uses `seat`
-  within 8 m: N slot(s) it can use``; `ai.use seat 15` looks further). Watch it walk to a chair or bench, sit, and stay.
+### AI-20: an NPC told to sit takes a free seat in the lab and sits on it (AI14h, 2026-11-29; in the lab AIL-4, 2026-12-01)
+- Kind: game test scene, dev build. **Bake first** (`bevyrrowind bake`: a stale bake loads 0 seat clips, BG-84).
+  `owner_launch.sh scene level-ai` (AI lab, noon, clear, labels on). Later in-context check, once this passes: The
+  Eight Plates, `ai.use seat` from the console.
+- Do: aim at Fargoth near the start, Select nearest (Alt+5), then Sit on a free seat (Alt+9): the toast answers
+  `fargoth -> a seat (N within 70 m)`. Follow it to the roofed seats room (camera `seats`: two chairs, a bench) and
+  watch it sit. Then Next (panel, NPC tab) to another NPC and Alt+9 again.
 - Known gap: the seat's own collision may nudge a seated NPC off its frame (BG-98); note it, it is not this check.
 - Q1: does it walk to a free seat (not one someone already sits on) and sit down on it? (expected yes)
 - Q2: once seated, does it stay sitting, facing out of the seat, without sliding or jittering? (expected yes)
 - Q3: told the same on a second NPC, does it pick another free seat rather than the first one's? (expected yes)
-- Status: **owner FAIL 2026-11-29 (exe merge 70d5d447): unreachable**: clicking an NPC with the console open selects nothing (BG-107), so `ai.use seat` had no target; the player could not sit on the benches or stools either (BG-106); E and Q both read "Sit" (BG-103). Was: awaiting owner. Reachable: `mw_exterior_bevy` `real_install_eight_plates_has_slots_npc_bodies_can_play` (AI14c:
-  the tavern's chairs, benches and stools are pose slots every NPC body can loop); `mw_walkers_bevy` `use_verb_tests`
-  (the verb pushes the script `UseNear` and the NPC sits) and `slot_use_tests` (two NPCs take two seats).
+- Status: awaiting owner (moved into the lab 2026-12-01: the lab's Select key replaces the console click). Was: **owner
+  FAIL 2026-11-29 (exe merge 70d5d447): unreachable**: clicking an NPC with the console open selects nothing (BG-107),
+  so `ai.use seat` had no target; the player could not sit on the benches or stools either (BG-106); E and Q both read
+  "Sit" (BG-103). Reachable: `mw_exterior_bevy` `level::ai_lab::reach_tests`:
+  `the_ai_lab_seats_offer_slots_every_cast_body_can_play` (each lab chair and the bench is a pose slot every NPC body
+  loops; needs a bake), `the_ai_lab_sit_key_reaches_every_seat_from_every_post` (the lab's 70 m sit radius reaches all
+  three seats from every cast post; the game's 8 m room radius none); `mw_walkers_bevy` `use_verb_tests` (the verb
+  pushes the script `UseNear` and the NPC sits) and `slot_use_tests` (two NPCs take two seats).
+
+### AI-21: the AI lab: labels tell the truth, NPCs keep their hours, shelter from a storm (AIL-3, 2026-12-01)
+- Kind: game test scene, dev build. `owner_launch.sh scene level-ai` (lab level `ai-lab`, camera `overview`, noon,
+  clear, labels on). Ctrl+Backspace opens the lab panel (NPC / Time / Weather and the Checks tab); every press shows
+  its confirmation. Hours only go forward: relaunch to start over. Lying in bed waits for the lie clips (AN30c): a
+  bed window is a stay beside the bed.
+- Do: read the labels over the five NPCs at noon. Select the shopkeeper (clagius clanler: aim at it, Alt+5), press
+  Next schedule edge (Alt+6) and watch it leave the counter for its bed at 20:00. Press Storm on (Alt+7), wait until
+  the sky has turned to ashstorm, watch the two commoners, then Storm off. (The lamp question moved to AI-22.)
+- Q1: does every NPC's label say what it does, where to and why, and match what you see it do? (expected yes)
+- Q2: at its schedule edge, does the shopkeeper walk from the counter to the bed in its house and stay there? (expected yes)
+- Q3: in the storm, do the two commoners go under the shed roof, and come back out once it clears? (expected yes)
+- Status: awaiting owner. Reachable: `mw_exterior_bevy` `level::ai_lab::reach_tests` (real install):
+  `every_ai_lab_station_is_reached_in_a_day` (a tier-0 day: shopkeeper at the counter by day and at its bed after
+  20:00, commoners at their beds after 21:00, 6/6 lamps relit by 23:00), `the_ai_lab_storm_key_turns_the_storm_on`
+  (the button's Ashstorm reaches the lab's weather site); `the_ai_lab_wires_its_schedules_round_shelterers_doors_and_outdoors`
+  (both commoners are shelterers, the lab counts as outdoors); `the_ai_lab_kit_runs_each_action_and_confirms_it`;
+  labels: `sf_ai_bevy` `labels_tests`. **Not proven headless: Q3's shelter under the shed** (tier 0 casts no roof rays).
+
+### AI-22: street lamps lit at dusk, out at dawn, in the AI lab (AI27e/f + AI27g, 2026-12-01)
+- Kind: game test scene, dev build. `owner_launch.sh scene level-ai` (as AI-21), lab panel (Ctrl+Backspace) Time tab.
+  Lamps are dark by day in Modern (`mw.rules.ai.lamps_dark_by_day`, on); the lab starts at noon with the lamps out.
+- Do: look at the lamp row (camera `lamps`). Press Dusk 19:00 and watch the lamplighter (eldafire) walk the six lamps,
+  then Dawn 06:00 and watch again.
+- Q1: after dusk, does the lamplighter walk the lamp row and light all six lamps one by one? (expected yes; was AI-21 Q4)
+- Q2: after dawn, does the lamplighter walk the row again and put all six lamps out one by one? (expected yes)
+- Status: awaiting owner. Reachable: `mw_exterior_bevy` `level::ai_lab::reach_tests::every_ai_lab_station_is_reached_in_a_day`
+  (real install, tier-0 day over the lab's own six lamps: 0 lit before dusk, 6/6 by 23:00, 6/6 at 05:59, 0/6 by
+  08:00); the walker host's snuff over a skipped day: `mw_walkers_bevy` `street_lamps_dark_by_day_go_out_at_dawn_and_light_at_dusk`.

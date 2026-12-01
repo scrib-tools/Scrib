@@ -14,8 +14,12 @@
 //!   [`quest_veto`] (essential, scripted, guard, travel), then NPCs scripts address by position and NPCs with
 //!   own-cell dialogue; [`ScheduleIndex::report`] counts it all per pattern. An NPC with no rule whose anchors resolve keeps its vanilla packages (no owned bed: nobody
 //!   is sent to sleep on a floor).
+//! - `MA8f` (Modern, owner 2026-12-01): a rule's [`ScheduleRule::night_lock`] makes the interior an NPC it gives
+//!   hours to a shop that locks while none of its keepers is at its post: [`ScheduleIndex::keepers`] (the post
+//!   windows and the level), minus [`ScheduleIndex::always_open`] (an interior where someone serves without such
+//!   hours: a publican, a vetoed merchant). The doors and the hours: [`crate::night_locks`].
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use mw_interaction::{Kind, classify};
 use mw_world::convert::world_pos;
@@ -49,6 +53,16 @@ pub const SCHEDULES: Def<bool> = def!(bool "mw.rules.ai.schedules" = true)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `mw.rules.ai.shops_lock_at_night` (`MA8f`, owner 2026-12-01 Q2): the doors into a shop whose keeper keeps
+/// hours lock while no keeper is at its post (their rule's [`ScheduleRule::night_lock`]). Off = shops stay
+/// open as authored (Classic); schedules off locks nothing either.
+pub const SHOPS_LOCK_AT_NIGHT: Def<bool> = def!(bool "mw.rules.ai.shops_lock_at_night" = true)
+    .help("Shops whose keeper keeps hours lock their doors while the keeper is away (night); off = open as authored (Classic)")
+    .source(Source::Owner("ai.md section 7, owner 2026-12-01 (ai-schedules.md Q2): scheduled shops lock at night, Modern only"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// Which NPCs a rule picks.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Who {
@@ -58,6 +72,11 @@ pub enum Who {
     Class(String),
     /// Placed in an exterior cell with a wander package that has a distance.
     Wanderer,
+    /// One NPC by record id (AIX-1: one business keeps its own hours; ASCII case-insensitive).
+    Npc(String),
+    /// Every NPC placed in the cell of this name (AIX-1: a shop's own hours; ASCII case-insensitive; an exterior
+    /// name covers all of its grid cells).
+    Cell(String),
 }
 
 /// A rule giving a schedule to the NPCs it picks (`mw.ai.schedule_rule`).
@@ -69,6 +88,23 @@ pub struct ScheduleRule {
     pub who: Who,
     /// Lower first; ties by the rule's id.
     pub order: i32,
+    /// `MA8f`: the lock level the doors into the NPC's shop (its placement's interior) take while none of the
+    /// shop's keepers is at its post; `None` (or not above 0): never locked.
+    #[serde(default)]
+    pub night_lock: Option<i32>,
+}
+
+/// `MA8f`: an NPC whose rule locks its shop while it is away.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShopKeeper {
+    /// The shop: the interior the NPC is placed in.
+    pub shop: WorldspaceId,
+    /// The NPC's record id, lowercase (the doors' opener).
+    pub npc: String,
+    /// Its schedule's windows at [`ANCHOR_POST`] (indices into [`ResolvedSchedule::windows`]).
+    pub open: Vec<usize>,
+    /// The lock level, above 0.
+    pub level: i32,
 }
 
 /// Registers [`SCHEDULE_RULE_KIND`] and the framework's `sf.ai.schedule` it points at. Call once before loading
@@ -106,6 +142,8 @@ impl Who {
             Self::Serves => !npc.ai_data.services.is_empty(),
             Self::Class(class) => same(&npc.class, class),
             Self::Wanderer => !cell.is_interior() && Wander::of_npc(npc).is_some_and(|w| w.distance > 0.0),
+            Self::Npc(id) => same(&npc.id, id),
+            Self::Cell(name) => same(cell.name.trim(), name.trim()),
         }
     }
 }
@@ -269,6 +307,10 @@ pub struct ScheduleIndex {
     pub report: BTreeMap<RecordId, PatternReport>,
     /// Rules left out: their schedule is missing or fails its calendar checks.
     pub bad_rules: Vec<(RecordId, String)>,
+    /// `MA8f`: the NPCs whose shop locks while they are away, by actor key.
+    pub keepers: BTreeMap<ActorKey, ShopKeeper>,
+    /// `MA8f`: interiors where an NPC serves (barter or a service) without such hours: never locked.
+    pub always_open: BTreeSet<WorldspaceId>,
 }
 
 impl ScheduleIndex {
@@ -291,41 +333,70 @@ impl ScheduleIndex {
                     continue;
                 }
                 let Some(npc) = db.get::<Npc>(&RecordId::new(&reference.id)) else { continue };
-                let mut candidates = rules.iter().filter(|(rule, _)| rule.who.picks(npc, cell)).peekable();
-                let Some((first, _)) = candidates.peek() else { continue };
-                let first = first.schedule.clone();
-                if let Some(why) = safety.veto(npc) {
-                    *out.report.entry(first).or_default().vetoed.entry(why).or_default() += 1;
-                    continue;
-                }
-                let post = Location::new(worldspace_of(cell), world_pos(reference.translation));
-                let bed = beds
-                    .get(&npc.id.to_ascii_lowercase())
-                    .into_iter()
-                    .flatten()
-                    .filter(|b| b.cell == *cell_id || (!town.is_empty() && same(&b.town, town)))
-                    .min_by_key(|b| b.placement);
-                let place = |p: &PlaceRef| match p {
-                    PlaceRef::Anchor(a) if same(a, ANCHOR_POST) => Some(post.clone()),
-                    PlaceRef::Anchor(a) if same(a, ANCHOR_BED) => bed.map(|b| b.at.clone()),
-                    PlaceRef::Anchor(_) => None,
-                    PlaceRef::At(at) => Some(at.clone()),
-                };
-                let found = candidates.find_map(|(rule, def)| {
-                    let sched = sf_ai::schedule::resolve(rule.schedule.clone(), def, cal, place).ok().flatten()?;
-                    Some(with_post_radius(sched, def, Wander::of_npc(npc).map_or(0.0, |w| w.distance)))
-                });
-                match found {
-                    Some(sched) => {
-                        out.report.entry(sched.id.clone()).or_default().resolved += 1;
-                        let file = &db.source(SourceId(source)).name;
-                        out.schedules.insert(ActorKey(placement_id(file, refr_index).0), sched);
-                    }
-                    None => out.report.entry(first).or_default().no_bed += 1,
+                let file = &db.source(SourceId(source)).name;
+                let actor = ActorKey(placement_id(file, refr_index).0);
+                let kept = out.pick(&rules, &beds, safety, cal, (cell_id, cell, town), npc, reference, actor);
+                // MA8f: someone serving here without a shop's hours keeps the interior open.
+                if !kept && cell.is_interior() && Who::Serves.picks(npc, cell) {
+                    out.always_open.insert(worldspace_of(cell));
                 }
             }
         }
         out
+    }
+
+    /// One placed NPC through the rules ([`Self::build_with`]); `true` when it became a [`ShopKeeper`].
+    #[allow(clippy::too_many_arguments)]
+    fn pick(
+        &mut self,
+        rules: &[(&ScheduleRule, &ScheduleDef)],
+        beds: &HashMap<String, Vec<Bed>>,
+        safety: &QuestSafety,
+        cal: &CalendarView,
+        (cell_id, cell, town): (&RecordId, &Cell, &str),
+        npc: &Npc,
+        reference: &tes3::esp::Reference,
+        actor: ActorKey,
+    ) -> bool {
+        let out = self;
+        let mut candidates = rules.iter().filter(|(rule, _)| rule.who.picks(npc, cell)).peekable();
+        let Some((first, _)) = candidates.peek() else { return false };
+        let first = first.schedule.clone();
+        if let Some(why) = safety.veto(npc) {
+            *out.report.entry(first).or_default().vetoed.entry(why).or_default() += 1;
+            return false;
+        }
+        let post = Location::new(worldspace_of(cell), world_pos(reference.translation));
+        let bed = beds
+            .get(&npc.id.to_ascii_lowercase())
+            .into_iter()
+            .flatten()
+            .filter(|b| b.cell == *cell_id || (!town.is_empty() && same(&b.town, town)))
+            .min_by_key(|b| b.placement);
+        let place = |p: &PlaceRef| anchor_place(p, &post, bed.map(|b| &b.at));
+        let found = candidates.find_map(|(rule, def)| {
+            let sched = sf_ai::schedule::resolve(rule.schedule.clone(), def, cal, place).ok().flatten()?;
+            Some((rule, def, with_post_radius(sched, def, Wander::of_npc(npc).map_or(0.0, |w| w.distance))))
+        });
+        let Some((rule, def, sched)) = found else {
+            out.report.entry(first).or_default().no_bed += 1;
+            return false;
+        };
+        out.report.entry(sched.id.clone()).or_default().resolved += 1;
+        out.schedules.insert(actor, sched);
+        let open: Vec<usize> = def
+            .windows
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| matches!(&w.place, PlaceRef::Anchor(a) if same(a, ANCHOR_POST)))
+            .map(|(i, _)| i)
+            .collect();
+        let Some(level) = rule.night_lock.filter(|l| *l > 0 && cell.is_interior() && !open.is_empty()) else {
+            return false;
+        };
+        let shop = worldspace_of(cell);
+        out.keepers.insert(actor, ShopKeeper { shop, npc: npc.id.trim().to_ascii_lowercase(), open, level });
+        true
     }
 
     /// One line per pattern (`"mw.shop: 12 resolved, 30 no bed, vetoed 9 (Quest(Scripted) 7, CellDialogue 2)"`),
@@ -345,6 +416,45 @@ impl ScheduleIndex {
         lines
     }
 
+    /// Adds one NPC placed outside the record db's cells (a test level's actor, the AI lab, AIL-2a)
+    /// on the named `schedule`, at the `post` and `bed` the caller gives: the same quest vetoes,
+    /// post radius and report as [`Self::build`], without the rules' pick (the caller chose).
+    ///
+    /// # Errors
+    /// Why the NPC keeps its record packages ([`PlacedSkip`]); vetoes and unresolved anchors are
+    /// counted in the report as in a build.
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_placed(
+        &mut self,
+        db: &RecordDb,
+        cal: &CalendarView,
+        safety: &QuestSafety,
+        actor: ActorKey,
+        npc: &Npc,
+        schedule: &RecordId,
+        post: &Location,
+        bed: Option<&Location>,
+    ) -> Result<(), PlacedSkip> {
+        let def = db.get::<ScheduleDef>(schedule).ok_or(PlacedSkip::NoSchedule)?;
+        if let Some(why) = safety.veto(npc) {
+            *self.report.entry(schedule.clone()).or_default().vetoed.entry(why).or_default() += 1;
+            return Err(PlacedSkip::Vetoed(why));
+        }
+        let place = |p: &PlaceRef| anchor_place(p, post, bed);
+        let sched = match sf_ai::schedule::resolve(schedule.clone(), def, cal, place) {
+            Ok(Some(sched)) => sched,
+            Ok(None) => {
+                self.report.entry(schedule.clone()).or_default().no_bed += 1;
+                return Err(PlacedSkip::NoPlace);
+            }
+            Err(e) => return Err(PlacedSkip::Calendar(e.to_string())),
+        };
+        let sched = with_post_radius(sched, def, Wander::of_npc(npc).map_or(0.0, |w| w.distance));
+        self.report.entry(sched.id.clone()).or_default().resolved += 1;
+        self.schedules.insert(actor, sched);
+        Ok(())
+    }
+
     /// The rules in order whose schedule exists and passes its calendar checks; the others go to
     /// [`Self::bad_rules`].
     fn valid_rules<'a>(&mut self, db: &'a RecordDb, cal: &CalendarView) -> Vec<(&'a ScheduleRule, &'a ScheduleDef)> {
@@ -362,6 +472,30 @@ impl ScheduleIndex {
             }
         }
         rules
+    }
+}
+
+/// Why [`ScheduleIndex::insert_placed`] left an NPC on its record packages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlacedSkip {
+    /// No `sf.ai.schedule` record of that id.
+    NoSchedule,
+    /// The schedule fails its calendar checks.
+    Calendar(String),
+    /// Quest safety keeps it vanilla.
+    Vetoed(ScheduleVeto),
+    /// A window's anchor has no place (no bed given for a bed window).
+    NoPlace,
+}
+
+/// Where a window's place lands: [`ANCHOR_POST`] at `post`, [`ANCHOR_BED`] at `bed`, a fixed
+/// place as is; any other anchor nowhere.
+fn anchor_place(p: &PlaceRef, post: &Location, bed: Option<&Location>) -> Option<Location> {
+    match p {
+        PlaceRef::Anchor(a) if same(a, ANCHOR_POST) => Some(post.clone()),
+        PlaceRef::Anchor(a) if same(a, ANCHOR_BED) => bed.cloned(),
+        PlaceRef::Anchor(_) => None,
+        PlaceRef::At(at) => Some(at.clone()),
     }
 }
 
@@ -413,21 +547,55 @@ fn owned_beds(db: &RecordDb) -> HashMap<String, Vec<Bed>> {
     beds
 }
 
-/// Morrowind's Modern [`ScheduleRules`]: the [`ScheduleIndex`]'s answers.
+/// Morrowind's Modern [`ScheduleRules`]: the [`ScheduleIndex`]'s answers, each NPC's hours moved by its own
+/// seeded offset (AIX-1, [`sf_ai::stagger_minutes`]; the patterns' minutes stay in the index).
 #[derive(Clone, Debug, Default)]
 pub struct MorrowindSchedules {
-    pub index: ScheduleIndex,
+    index: ScheduleIndex,
+    stagger_max_min: u32,
+    /// The index's schedules shifted; empty without a stagger.
+    staggered: BTreeMap<ActorKey, ResolvedSchedule>,
 }
 
 impl MorrowindSchedules {
+    /// The index as resolved, every NPC on its pattern's minute.
     #[must_use]
     pub fn new(index: ScheduleIndex) -> Self {
-        Self { index }
+        Self { index, stagger_max_min: 0, staggered: BTreeMap::new() }
+    }
+
+    /// The index with each NPC's windows moved by its offset within `max_min` minutes either way.
+    #[must_use]
+    pub fn staggered(index: ScheduleIndex, max_min: u32, cal: &CalendarView) -> Self {
+        let staggered = if max_min == 0 {
+            BTreeMap::new()
+        } else {
+            index.schedules.iter().map(|(k, s)| (*k, s.shifted(sf_ai::stagger_minutes(*k, max_min), cal))).collect()
+        };
+        Self { index, stagger_max_min: max_min, staggered }
+    }
+
+    /// The resolved index (the patterns' own minutes).
+    #[must_use]
+    pub fn index(&self) -> &ScheduleIndex {
+        &self.index
+    }
+
+    /// The index back, to extend it and stagger again (the AI lab's actors).
+    #[must_use]
+    pub fn into_index(self) -> ScheduleIndex {
+        self.index
+    }
+
+    /// The largest offset, minutes either way (0: none).
+    #[must_use]
+    pub fn stagger_max_min(&self) -> u32 {
+        self.stagger_max_min
     }
 }
 
 impl ScheduleRules for MorrowindSchedules {
     fn schedule_of(&self, actor: ActorKey) -> Option<&ResolvedSchedule> {
-        self.index.schedules.get(&actor)
+        if self.stagger_max_min == 0 { self.index.schedules.get(&actor) } else { self.staggered.get(&actor) }
     }
 }

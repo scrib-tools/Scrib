@@ -14,8 +14,8 @@ What the player sees in Balmora and Seyda Neen (Stage 2 "Ends with"):
   and travellers stay out (owner Q4, 2026-11-25: "yes, and people find cover where they can"). When the storm passes
   they come back out, not all on the same tick.
 - **Lamps are lit at dusk.** A town's lamplighter walks a round of its street lamps at dusk and relights every one that
-  is out (the player snuffed it, rain put it out: IN19 rules). Whether street lamps are also dark by day (a dawn round
-  that puts them out) is owner question Q1 (below); until answered the dusk round only relights what is out.
+  is out (the player snuffed it, rain put it out: IN19 rules). In Modern street lamps are also dark by day: the
+  lamplighter walks a dawn round that puts them out (owner Q1, 2026-12-01; Classic: lit all day, as vanilla).
 
 Not here (Proposed next, `.ralph/QUESTIONS.md`): leisure picks (an evening seat in the tavern, a bench in the sun:
 utility choices among slots, AI7 drives in game), umbrellas, NPCs shielding their eyes in a storm (OpenMW `idlestorm`,
@@ -26,7 +26,8 @@ animation lane), weather per region for actors far from the player.
 - **Q3 (2026-11-25):** NPCs sleep at night except night workers: schedules (MA8), not this spec.
 - **Q4 (2026-11-25):** storms empty the streets; commoners shelter, guards and travellers stay; people find cover
   where they can. Modern only: Classic keeps vanilla (nobody shelters).
-- **Stage 2 deliverable:** "lamps lit at dusk". **Open: Q1** (dark by day or not), recommended answer below.
+- **Stage 2 deliverable:** "lamps lit at dusk". **Q1 (2026-12-01):** dark by day in Modern, exterior street lamps
+  only (the rounds' lamps); Classic always lit, as recommended (section 5, AI27g).
 
 ## Industry comparison (sources read 2026-11-29; U = search summary or abstract, not read in full)
 
@@ -186,7 +187,16 @@ roles decide). Classic: nobody (`ai.ambient = classic` installs `AmbientRules::N
   next step with no relight. Gap, logged: an unloaded lamp keeps its saved state (writing a placement's saved light
   state is interaction's, IN19). `LightChanged` carries the lamplighter as culprit at tiers 1-2, `None` at tier 0
   (no `InteractionUser` entity); `Relit` merges `Darkened` away (world-reactions.md).
-- **Dark by day (owner Q1, parked):** a dawn round that puts the same lamps out, and the lamps' rest state unlit by day.
+- **Dark by day (owner Q1 2026-12-01, AI27g):** `AmbientRules::lamps_dark_by_day` (default false; Morrowind: the
+  switch `mw.rules.ai.lamps_dark_by_day`, on in Modern). At the dawn edge the lamplighter gets the round of its lamps that
+  are **lit** (`dawn_round_order`, same order rule), and every night edge ends the round before it (dawn the dusk one,
+  dusk the dawn one). The directive stays `Use(lamp)`: no new kind, no save change. The act is read at the lamp from the
+  clock (`lamp_act`: put out by day when dark by day, light otherwise), so the host sends `VERB_SNUFF` by day and
+  `VERB_RELIGHT` by night; tier 0 reads it at the step's end, which leaves every lamp a skip walked in the state of the
+  skip's end hour. A snuff on a lamp already out is refused and finishes the use. Interiors, fires and carried lights are
+  never in a round, so they keep vanilla's state. Gap: a lamp whose cell is not loaded at dawn keeps its state (lit) until
+  the next round reaches it while loaded; a rest state by the clock for streamed-in lamps needs interaction's saved-state
+  seam (IN19), not built.
 
 ## Tunables (`ai.ambient.*`, `ai.shelter.*`; `Gameplay`, scope `Dev`, all Guess)
 
@@ -224,7 +234,7 @@ invariance: the same keys give the same pushes at tiers 0-2 except covered spots
 | AI27e | Walker host for `Use(light)`: walk to the slot, explicit `VERB_RELIGHT`, finish; the tier-0 hook (scan `Use(lamp)` activities, same command, finish; unloaded lamp: finish only) | `mw_walkers_bevy` | headless: three lamps, two out, one lit by the player first: both out ones lit, the lit one still lit (refused, not toggled), all three directives done; the same at tier 0 |
 | AI27f | Data: Balmora and Seyda Neen street lamps + one lamplighter each (`data/ai/lamp_rounds.ron`, before MA8's pack; Balmora waits on BG-85: its street lamps are glow lights) | `mw_ai`, `mw_exterior_bevy`, data | real install: lamps are registered lights reachable on the navmesh, the lamplighter resolves |
 | AI27e2 | Hanging lamps: the walk target is the navmesh point under the lamp (the host's box reaches down a hang height, tunable), not only around its origin | `mw_walkers_bevy` | headless: a lamp 6 m over flat ground is lit; real install: Seyda Neen's 8 lamps all have ground in the box |
-| AI27g | **PARKED (owner Q1)** dark by day: dawn round + rest state unlit by day | `mw_ai`, `mw_walkers_bevy` | headless day |
+| AI27g | Dark by day (owner Q1 yes, 2026-12-01): dawn round of the lit lamps, act by the clock; rest state of unloaded lamps left to IN19 | `sf_ai`, `mw_ai`, `mw_walkers_bevy`, `mw_exterior_bevy` | headless day |
 
 The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
 
@@ -328,6 +338,16 @@ The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
 - Tests: `a_lantern_hung_over_bare_ground_is_lit_from_the_ground_under_it` (6 m up: relit standing <= 0.6 m under it;
   hang 4 m: skipped unlit); the real-install Seyda Neen test now finds ground for all 8 lanterns.
 
+**As built AI27g (2026-12-01):**
+- `sf_ai`: `AmbientRules::lamps_dark_by_day` (default false), `dawn_round_order`, `LampAct` + `lamp_act`; `FreeTime::on_change`
+  ends the round on either night edge and, at dawn with the rules dark by day, pushes the lit lamps' round.
+- `mw_walkers_bevy::lamp_round`: `LAMPS_DARK_BY_DAY` (`mw.rules.ai.lamps_dark_by_day`, on, `TUNABLES` with the hang height,
+  both in the game's `CATALOG`), `act_now`, `LampRoundStats::snuffs`; tiers 1-2 and tier 0 send the act's verb.
+  `mw_ai::MorrowindAmbientRules::with_dark_by_day`; `mw_exterior_bevy::ai_ambient` registers the switch and rebuilds
+  `AiAmbient` on a change (`sync_dark_by_day`). Tests: `dark_by_day_rules_walk_a_dawn_round_of_the_lit_lamps` (sf_ai),
+  `street_lamps_dark_by_day_go_out_at_dawn_and_light_at_dusk` (tier 0, skips 05:00 -> 12:00 -> 22:00 -> 05:00),
+  `the_dark_by_day_switch_is_on_by_default_and_an_override_rebuilds_the_rules`.
+
 ## Review (AI27-REV, 2026-11-29, against code at `7a4271dd`)
 
 The fixes are folded into the sections above. Six claims were wrong or incomplete:
@@ -347,7 +367,7 @@ Confirmed as written: `MorrowindPolicy` takes `Ambient` with a one-source wideni
 
 ## Owner question
 
-**Q1 (lamps by day).** Should town street lamps be dark by day, with the lamplighter putting them out at dawn and
+**Q1 (lamps by day). Answered 2026-12-01: yes, as recommended (AI27g).** Should town street lamps be dark by day, with the lamplighter putting them out at dawn and
 lighting them at dusk? *Recommended: yes in Modern, exterior street lamps only (interiors, fires and carried lights
 stay lit as in vanilla); Classic keeps vanilla (always lit).* Without it, "lamps lit at dusk" shows only on lamps
 someone put out.

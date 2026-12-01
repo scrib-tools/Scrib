@@ -24,6 +24,9 @@ use tes3::esp::{Cell, Light, Npc};
 
 use crate::ambient::{NoShelter, shelter_veto};
 
+/// The file's VFS path (the builtin mod serves it, `mw_mods::BUILTIN_DATA`; a mod's file at this path replaces it).
+pub const PATH: &str = "ai/lamp_rounds.ron";
+
 /// The shipped `bevyrrowind/data/ai/lamp_rounds.ron`.
 pub const BUILTIN: &str = include_str!("../../../data/ai/lamp_rounds.ron");
 
@@ -134,6 +137,11 @@ fn resolve_town(db: &RecordDb, town: &TownRound) -> Result<ResolvedRound, RoundS
         }
     }
     let (placement, npc) = lighter.ok_or(RoundSkip::NoLamplighter)?;
+    checked_round(&town.town, npc, ActorKey(placement.0), lamps)
+}
+
+/// The round when `npc` may walk it and there are lamps (module docs: the lamplighter's rules).
+fn checked_round(town: &str, npc: &Npc, lamplighter: ActorKey, lamps: BTreeSet<PlacementId>) -> Result<ResolvedRound, RoundSkip> {
     if let Some(why) = shelter_veto(npc) {
         return Err(RoundSkip::Barred(why));
     }
@@ -143,7 +151,34 @@ fn resolve_town(db: &RecordDb, town: &TownRound) -> Result<ResolvedRound, RoundS
     if lamps.is_empty() {
         return Err(RoundSkip::NoLamps);
     }
-    Ok(ResolvedRound { town: town.town.clone(), lamplighter: ActorKey(placement.0), lamps: lamps.into_iter().collect() })
+    Ok(ResolvedRound { town: town.to_owned(), lamplighter, lamps: lamps.into_iter().collect() })
+}
+
+impl LampRounds {
+    /// Adds a round whose lamplighter and lamps were placed outside the record db's cells (a test
+    /// level, the AI lab, AIL-2a), named `town`: the same lamplighter rules as a town's; a refused
+    /// one goes to [`Self::skipped`].
+    ///
+    /// # Errors
+    /// Why the round was refused (also kept in [`Self::skipped`]).
+    pub fn insert_placed(
+        &mut self,
+        town: &str,
+        npc: &Npc,
+        lamplighter: ActorKey,
+        lamps: impl IntoIterator<Item = PlacementId>,
+    ) -> Result<(), RoundSkip> {
+        match checked_round(town, npc, lamplighter, lamps.into_iter().collect()) {
+            Ok(round) => {
+                self.rounds.push(round);
+                Ok(())
+            }
+            Err(why) => {
+                self.skipped.push((town.to_owned(), why));
+                Err(why)
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -156,5 +191,32 @@ mod tests {
         assert_eq!(data.towns.len(), 1);
         assert_eq!(data.towns[0].town, "Seyda Neen");
         assert!(LampRoundsData::parse("(towns: [(town: \"x\", lamplighter: \"y\", lamp: [])])").is_err());
+    }
+
+    /// AIL-2a: a level's round keeps the town's lamplighter rules.
+    #[test]
+    fn a_placed_round_keeps_the_lamplighter_rules() {
+        use tes3::esp::{AiPackage, AiWanderPackage, NpcFlags, ServiceFlags};
+        let walker = Npc {
+            id: "lighter".into(),
+            ai_packages: vec![AiPackage::Wander(AiWanderPackage { distance: 512, ..AiWanderPackage::default() })],
+            ..Npc::default()
+        };
+        let mut rounds = LampRounds::default();
+        let lamps = [PlacementId(3), PlacementId(1), PlacementId(2)];
+        rounds.insert_placed("ai lab", &walker, ActorKey(9), lamps).expect("round");
+        assert_eq!(
+            rounds.rounds,
+            [ResolvedRound { town: "ai lab".into(), lamplighter: ActorKey(9), lamps: vec![PlacementId(1), PlacementId(2), PlacementId(3)] }]
+        );
+        assert_eq!(rounds.insert_placed("no lamps", &walker, ActorKey(9), []), Err(RoundSkip::NoLamps));
+        let mut trader = walker.clone();
+        trader.ai_data.services = ServiceFlags::BARTERS_WEAPONS;
+        assert_eq!(rounds.insert_placed("shop", &trader, ActorKey(9), lamps), Err(RoundSkip::Services));
+        let mut essential = walker.clone();
+        essential.npc_flags |= NpcFlags::ESSENTIAL;
+        assert!(matches!(rounds.insert_placed("vip", &essential, ActorKey(9), lamps), Err(RoundSkip::Barred(_))));
+        assert_eq!(rounds.rounds.len(), 1);
+        assert_eq!(rounds.skipped.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["no lamps", "shop", "vip"]);
     }
 }

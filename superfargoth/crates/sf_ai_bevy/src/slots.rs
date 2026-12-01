@@ -30,7 +30,9 @@ impl ClaimTier {
         match source {
             DirectiveSource::Record => Self::Ambient,
             // A free-time pick (AI27: a lamp round, a shelter) outranks the routine like a window.
-            DirectiveSource::Schedule | DirectiveSource::Ambient | DirectiveSource::Memory => Self::Schedule,
+            DirectiveSource::Schedule | DirectiveSource::Ambient | DirectiveSource::Reaction | DirectiveSource::Memory => {
+                Self::Schedule
+            }
             DirectiveSource::Script | DirectiveSource::Quest => Self::Quest,
         }
     }

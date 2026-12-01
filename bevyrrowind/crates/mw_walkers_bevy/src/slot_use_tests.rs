@@ -197,7 +197,7 @@ fn asleep(app: &App, e: Entity) -> bool {
 /// Shows the player to `e` at full gain, 2 m away: what its meter did with the sight.
 fn show_player(app: &mut App, e: Entity) -> StimulusOutcome {
     let cfg = AwarenessConfig::default();
-    let sight = Stimulus::Sight { target: PLAYER, gain: 1.0e3, pos: home().offset(Vec3::new(0.0, 0.0, 2.0)), velocity: Vec3::ZERO };
+    let sight = Stimulus::Sight { target: PLAYER, gain: 1.0e3, pos: home().offset(Vec3::new(0.0, 0.0, 2.0)), velocity: Vec3::ZERO, concerned: true };
     let mut meter = app.world_mut().get_mut::<AiAwareness>(e).unwrap();
     meter.0.apply(&cfg, &sight, PerceptClock::new(1, 1.0 / 60.0))
 }

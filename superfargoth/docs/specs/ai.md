@@ -334,6 +334,20 @@ rate. Bands and `LastSeen` feed world-state keys and drives.
   confidence, hops }`; listeners who hear it get it at `tick + (path_distance / notify_speed_mps + notify_react_s)`,
   confidence × `notify_confidence_mul`, `hops ≤ notify_max_hops`; it raises at most to Searching.
 - **As built (AI8c3, 2026-11-26):** [ai-as-built.md](ai-as-built.md#ai8c3-noise-over-portal-paths-2026-11-26)
+- **Who sight concerns (MA4g, 2026-12-01).** The bands are suspicion, not "I can see you": sight and a revealing
+  noise climb past Curious only when the observer has a *concern* about the target: the observer is on watch
+  (`AiWatchful`: a sentry, a guard of a restricted place, an actor hostile to all) or the target concerns everyone
+  (`AiConcerning`: wanted, trespassing, caught offending; written by crime / the game's rules); per-target hostility
+  joins the same rule with the combat drive (AI15). Without one, the level stops at `unconcerned_cap` (default 0,
+  Unaware): contact (`last_contact`) still refreshes (a level-0 entry is kept while its contact is under `decay_delay_s` old), so greetings and head looks work, but there is no turn, step,
+  search or Alerted. A non-revealing noise (a thrown cup) is a distraction for anyone; Touch, Damage and Notify are
+  unchanged. A level raised under a concern since gone decays while the target stays in view. Source: The Dark Mod
+  turns off visual stimuli between neutral AIs and keeps them between friends only for greetings
+  ([TDM issue 2752](https://bugs.thedarkmod.com/view.php?id=2752)); Hitman's security reacts to trespassing and
+  suspicious acts ([Hitman wiki, NPC](https://hitman.fandom.com/wiki/NPC)). Measured before: a villager ran Curious,
+  a 3 m step, a search and Alerted on a lawful player at 1.5 m within ~1 s (AI-13). Test levels mark sentries
+  `watchful: true` (`sf_level::Actor`; the perception lab's six guards). The HUD eye reads the same meter, so it
+  stays shut near peaceful NPCs; crime witnesses use the event-time check, not the meter.
 - **Asleep** (bed activity; night workers keep their schedule, owner 2026-11-25): no sight; only noise received at ≥
   `asleep_wake_m` wakes, as do Touch and Damage, then `groggy_s` of low alertness. Rain and storms scale sight range
   (`weather_sight_mul`) and mask noise (`weather_mask`); storms also send people to cover (AI27, [ai-freetime.md](ai-freetime.md)).
@@ -384,7 +398,7 @@ in `ActorKey` order; cached `sight_cache_s` unless a side moves > `cache_move_m`
 reach, then `path_distance`.
 **Tier 1**: sight every `tier1_period_s` and hearing by distance + same space, no rays or paths. **Tier 0**: none.
 **Event-time queries** (witnesses, alarms, greetings) stay tier-independent: a full check over every simulated actor
-within `witness_radius_m`, outside the cap, nearest first up to `witness_max`. Floor share 0.15 ms per tick (sight,
+within `witness_radius_m`, outside the cap, nearest first up to `witness_max` (AI19b: `sf_ai_bevy::witness`). Floor share 0.15 ms per tick (sight,
 hearing, light); `ai.stats` reports perception ms per tier and rays issued/deferred. 48 tier-2 actors at 10 Hz ≈ 5
 checks per tick (≤ 10 rays) plus ≤ 3 light rays per player: fits Floor's cap.
 
@@ -402,6 +416,7 @@ unless noted; `hearing_mul` and the other `PerceptionProfile` / `PerceptionState
 | band thresholds Curious / Suspicious / Searching; `band_hysteresis` | 0.1 / 0.35 / 0.65; 0.05 | 0-1, 0-0.3 |
 | `alert_hold_s` / `decay_delay_s`; decay Curious / Suspicious / Searching | 6 / 3; 0.10 / 0.05 / 0.02 | 0-60, 0-1 |
 | `noise_gain` / `noise_cap` / `noise_confidence` / `closed_door_m` | 0.5 / 0.65 / 0.5 / 8 | 0-1, 0-50 |
+| `unconcerned_cap` (MA4g; Industry: TDM issue 2752) | 0 | 0-1 |
 | storm `weather_mask` / `weather_sight_mul` | 0.6 / 0.6 | 0-1 |
 | `notify_speed_mps` / `notify_react_s` / `notify_confidence_mul` / `notify_max_hops` (hop rule reused by gossip, [ai-memory.md](ai-memory.md)) | 6 / 0.8 / 0.7 / 3 | 0.5-50, 0-5, 0-1, 0-8 |
 | `asleep_wake_m` / `groggy_s` | 12 / 4 | 0-100, 0-30 |
@@ -540,7 +555,7 @@ The NPC side (AI14 = IN8: `UseNear`, `pick_slot`, the use steps, the walker's po
 |---|---|---|---|
 | Floor | Steam Deck (4c Zen 2) | **48 / 160** (research §8) | ≤ 0.55 ms |
 | Medium | 6-core desktop, Steam Machine class | 80 / 260 (provisional) | ≤ 0.75 ms (provisional) |
-| High | Ryzen 7 7435HS laptop (reference) | 128 / 400 (provisional) | ≤ 1.0 ms (provisional) |
+| High | Ryzen 7 7435HS laptop (reference) | 128 (measured, AIM) / 400 (provisional) | ≤ 1.0 ms |
 | Ultra | 12+ cores | 192 / 600 (provisional) | ≤ 1.3 ms (provisional) |
 | Dedicated | headless server, no render thread | 256 / 1000 at 8 cores, then measured per core (provisional) | ≤ 2.0 ms (provisional) |
 
@@ -548,6 +563,13 @@ Floor split per tick (research §8): steering 0.20, perception 0.15, decisions 0
 0.30 ms on a worker; animation has its own `AnimBudget`. Lane decision 13 keeps these numbers. **AIM** sets the
 provisional rows: tier-2 counts 32-256 in Balmora and a Vivec canton, 1 and 4 players, AI + mover/probes + animation
 ms together (128 × A0 ≈ 3.2 ms); the cap is the largest count that fits the tier's character budget.
+- **As built (AIM, 2026-11-29):** `mw_walkers_bevy` `walkers::search_tests::tier2_cap_sweep` (`#[ignore]`, run
+  `--release`): N tier-2 wanderers (wander drive, corridor, ORCA, mover + foot probes, sight observers of one player)
+  in a 40 m navmesh room, whole-app µs per tick minus the player-only app. Three runs on the High reference laptop (third 2026-12-01 on main 9c901698)
+  agree: 128 = 0.75-0.80 ms, 160 = 1.00-1.05 ms (160 fits only at the edge, no room for animation), so **High stays 128** (now measured). Floor stays 48 (0.32 ms here; no
+  Deck to measure on). Not in it: animation (its own `AnimBudget`), tier 1, Vivec, 4 players (tier-1 caps stay
+  provisional). Per NPC ~6 µs up to 160; 192 read 1.20 and 1.87 ms (noisy); at 256 in a 30 m square ~9-10 µs (denser
+  neighbours, not profiled).
 
 ## Scheduling (time slicing)
 

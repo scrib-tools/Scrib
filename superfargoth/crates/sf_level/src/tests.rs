@@ -207,3 +207,38 @@ fn water_parses_defaults_dry_and_is_checked() {
     let Err(LevelError::Invalid { problems, .. }) = Level::parse(&with(", water: Some((level: inf))")) else { panic!("an infinite level accepted") };
     assert_eq!(problems, ["water: level not finite"], "{problems:#?}");
 }
+
+/// AIL-2a: an `ai` actor (the host's AI drives it) takes no path or action; named `placed`
+/// records are unique and found by name.
+#[test]
+fn ai_actors_and_named_placed_records_are_checked() {
+    let with = |actors: &str, placed: &str| {
+        format!(
+            "(name: \"lab\", cameras: [(name: \"c\", eye: (0.0, 2.0, 5.0), target: (0.0, 0.0, 0.0))], objects: [(shape: Ground(size: (10.0, 10.0)))], \
+             spawns: [(name: \"s\", at: (0.0, 0.0, 0.0))], actors: [{actors}], placed: [{placed}])"
+        )
+    };
+    let level = Level::parse(&with(
+        "(id: \"npc\", spawn: \"s\", ai: true), (id: \"guard\", spawn: \"s\")",
+        "(name: \"bed 1\", id: \"bed\", at: (1.0, 0.0, 0.0)), (id: \"lamp\", at: (2.0, 0.0, 0.0))",
+    ))
+    .expect("ai lab parses");
+    assert_eq!((level.actors[0].ai, level.actors[1].ai), (true, false));
+    assert_eq!(level.placed_named("BED 1").map(|(i, p)| (i, p.id.as_str())), Some((0, "bed")));
+    assert_eq!(level.placed_named("lamp"), None);
+
+    let path = "path: (points: [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)])";
+    let action = "action: (trigger: \"wave\", every: 2.0)";
+    let actors = format!("(id: \"a\", spawn: \"s\", ai: true, {path}), (id: \"b\", spawn: \"s\", ai: true, {action})");
+    let placed = "(name: \"door\", id: \"d\", at: (0.0, 0.0, 0.0)), (name: \"Door\", id: \"d\", at: (1.0, 0.0, 0.0))";
+    let Err(LevelError::Invalid { problems, .. }) = Level::parse(&with(&actors, placed)) else { panic!("bad ai lab accepted") };
+    assert_eq!(
+        problems,
+        [
+            "actor #0 \"a\": an ai actor takes no path or action",
+            "actor #1 \"b\": an ai actor takes no path or action",
+            "placed \"Door\" defined twice",
+        ],
+        "{problems:#?}"
+    );
+}

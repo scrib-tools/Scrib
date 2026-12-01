@@ -75,3 +75,8 @@ id!(
     /// rules, never compared as a string in a tick.
     NoiseKindId(u16), "n"
 );
+id!(
+    /// A concern kind (`Darkened`, `Fire`, `Trespass`, ...; world-reactions.md "Pipeline" 3): index
+    /// into the concern-kind table the host loads from data (`AI19c`), never compared as a string in a tick.
+    ConcernKindId(u16), "ck"
+);

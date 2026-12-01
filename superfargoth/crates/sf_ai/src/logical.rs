@@ -165,6 +165,11 @@ impl LogicalTransitions {
             DirectiveKind::GoTo(to) | DirectiveKind::Escort { to, .. } => {
                 Transition::Travel { to: to.clone(), arrive: Arrival::Finish }
             }
+            // Out of view an investigation is the walk there and the look around it: wait on the spot until its
+            // `For` limit ends it (world-reactions.md "Pipeline" 4, tier 0).
+            DirectiveKind::Investigate(at) => {
+                Transition::Travel { to: at.clone(), arrive: Arrival::Activity(ActivityRef::Wait) }
+            }
             DirectiveKind::Follow(leader) => Transition::Follow(*leader),
             DirectiveKind::Use(id) => match input.env.placement(*id) {
                 Some(at) => Transition::Travel { to: at, arrive: Arrival::Activity(ActivityRef::Use(*id)) },

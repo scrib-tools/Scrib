@@ -320,3 +320,83 @@ fn builtin_data_files_mount_and_a_mod_replaces_one() {
     }
     assert_eq!(read("dialogue/checks.ron"), "(checks: [])", "the mod's file wins");
 }
+
+/// Dev builds (AIX-2): the builtin mod's record and data files come from their folders on disk
+/// when [`MwAdapter::with_builtin_from_disk`] names them, over the embedded copies; a file missing
+/// there and a missing folder fall back to the embedded copy; without the call (release) the
+/// embedded copies serve, and the folder layer rescans to the edited text (hot reload).
+#[test]
+fn dev_builds_read_the_builtin_files_from_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let install = install(dir.path());
+    let user = UserDirs::new(dir.path().join("user"));
+    let folders = BuiltinFolders { records: dir.path().join("src-records"), data: dir.path().join("src-data") };
+    let tunables = BASE_RECORDS.iter().find(|(path, _)| *path == "records/tunables.ron").unwrap().1;
+    let edited = tunables.replace("source: \"guess: covers Balmora", "source: \"edited on disk: covers Balmora");
+    assert_ne!(edited, tunables, "the fixture edit applies");
+    fs::create_dir_all(folders.records.join("records")).unwrap();
+    fs::write(folders.records.join("records/tunables.ron"), &edited).unwrap();
+    fs::create_dir_all(folders.data.join("dialogue")).unwrap();
+    fs::write(folders.data.join("dialogue/chat.ron"), "(edited: true)").unwrap();
+    fs::write(folders.data.join("unlisted.ron"), "not served").unwrap();
+
+    let load = |adapter: MwAdapter| {
+        let mods = Mods::open(adapter, user.clone(), DEFAULT_PROFILE).unwrap();
+        let loaded = mods.load(&api());
+        let fingerprint = mods.fingerprint(&loaded);
+        (loaded, fingerprint)
+    };
+    let read = |loaded: &LoadedProfile, path: &str| String::from_utf8(loaded.vfs.read(&p(path)).unwrap()).unwrap();
+    let source = |loaded: &LoadedProfile| loaded.records.get::<TunableRecord>(&RecordId::new("shadow.lamp.fade_m")).unwrap().source.clone();
+
+    let (dev, dev_print) = load(MwAdapter::new(install.clone(), builtin()).with_builtin_from_disk(folders.clone()));
+    assert_eq!(read(&dev, "records/tunables.ron"), edited, "the disk copy wins");
+    assert!(source(&dev).starts_with("edited on disk"), "the record step reads the disk copy");
+    assert_eq!(read(&dev, "dialogue/chat.ron"), "(edited: true)");
+    let replies = BUILTIN_DATA.iter().find(|(path, _)| *path == "dialogue/replies.ron").unwrap().1;
+    assert_eq!(read(&dev, "dialogue/replies.ron"), replies, "a file missing on disk: the embedded copy");
+    assert!(dev.vfs.read(&p("unlisted.ron")).is_err(), "only the table's files are served");
+
+    let (release, release_print) = load(MwAdapter::new(install.clone(), builtin()));
+    assert_eq!(read(&release, "records/tunables.ron"), tunables, "release serves the embedded copy");
+    assert!(source(&release).starts_with("guess"));
+    assert_eq!(read(&release, "dialogue/chat.ron"), BUILTIN_DATA.iter().find(|(path, _)| *path == "dialogue/chat.ron").unwrap().1);
+    assert_ne!(dev_print, release_print, "edited base records change the fingerprint");
+
+    let gone = BuiltinFolders { records: dir.path().join("no-records"), data: dir.path().join("no-data") };
+    let adapter = MwAdapter::new(install, builtin()).with_builtin_from_disk(gone);
+    let mods = Mods::open(adapter, user.clone(), DEFAULT_PROFILE).unwrap();
+    let missing = mods.load(&api());
+    assert_eq!(read(&missing, "records/tunables.ron"), tunables, "a missing folder: the embedded copy");
+    assert!(mods.adapter.take_mount_warnings().iter().any(|w| w.contains("no-records")), "and a mount warning");
+
+    // Hot reload: the watcher rescans the folder layer and sees the new text.
+    let layer = ListedDir::scan("t", &folders.data, &BUILTIN_DATA).unwrap();
+    fs::write(folders.data.join("dialogue/chat.ron"), "(edited: twice)").unwrap();
+    assert_eq!(layer.watch_root(), Some(folders.data.as_path()));
+    let rescanned = layer.rescan().unwrap().expect("a folder layer rescans");
+    assert_eq!(rescanned.read(&p("dialogue/chat.ron")).unwrap(), b"(edited: twice)");
+}
+
+/// The builtin mod ships the framework's concern rows (`AI19c`): they load with the record kinds and the
+/// AI's table reads every one of them (the same rows as `sf_ai`'s defaults).
+#[test]
+fn the_builtin_records_carry_the_concern_rows() {
+    let db = base_record_db();
+    let (feeds, errors) = sf_ai::ConcernFeeds::from_db(&db);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(feeds, sf_ai::ConcernFeeds::defaults());
+    assert!(feeds.feed("change.snuffed").is_some());
+}
+
+/// The builtin mod ships the framework's drives (`AI21b`): the notice arbiter's `directive` and `notice` drives
+/// build from the base records without an error.
+#[test]
+fn the_builtin_records_carry_the_notice_drives() {
+    let db = base_record_db();
+    let mut inputs = sf_ai::Inputs::new();
+    let _ = sf_ai::NoticeInputs::register(&mut inputs);
+    let drives = sf_ai::Drives::build(&db, &inputs).unwrap();
+    assert!(drives.drive_id(sf_ai::NOTICE_DRIVE).is_some());
+    assert!(drives.directive().is_some());
+}

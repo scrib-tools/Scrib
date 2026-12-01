@@ -295,6 +295,12 @@ a `StatCommand` on the speaker); the unsaved `ai_settings` overlay and `Actor.ai
   `mw_rpg::persuasion`.
 - **Awareness** (`DetectionModel`): `awarenessCheck` (`mechanicsmanagerimp.cpp` 1603) with its sneak, attribute,
   fatigue, chameleon/invisibility and facing terms; light enters only through `VisibilityFactors` (AI8d, crime LW0b), never inside MA5.
+  **As built (MA5, 2026-12-01):** `mw_ai::awareness` (OpenMW `ca5e2576`, `mechanicsmanagerimp.cpp` 1603-1674 and
+  `creaturestats.cpp` 39-53 read from source): `AwarenessGmst::from_db` (fallbacks = OpenCS `defaultgmsts.cpp`; the
+  install's Morrowind.esm reads the same: `fSneakSkillMult` 1, `fSneakBootMult` -1, distance 0.5 + 0.002/unit, view
+  1.5 / 0.5), `target_term` (x, the Meter's concealment), `observer_term` (y; 0 without a facing; behind = more than
+  90 degrees), `classic_concealment` (x - y), `awareness_check(roll)` (dead or disabled never). Pure: the Classic
+  preset's `AiDetectionRules` wiring (observer stats from crime's views) is a later row.
 - **Perception profile** (`mw_ai::perception`, AI0g; ai.md "Perception profile"): presets and state records in
   `bevyrrowind/data/ai/perception.ron`, curves as `mw.perception.*` tunables (source `Guess` unless OpenMW gives the
   number; OpenMW lines below checked on a local checkout at `4e718b50`, `awarenessCheck` at 1603 as at `b8285cc9`).
@@ -382,8 +388,16 @@ yet and no schedule record ships: MA8 is that.
 - **Records (moddable).** The three patterns are `sf.ai.schedule` records in the builtin mod
   (`mw_mods/data/records/schedules.ron`, kind registered in `register_kinds`); who gets which is a Morrowind record kind
   `mw.ai.schedule_rule { schedule, who, order }` (`who`: `Serves` = barter or any service flag but travel, `Class(name)`,
-  `Wanderer` = exterior placement with an `AI_W` distance). The first rule by `order` whose `who` matches and whose
+  `Wanderer` = exterior placement with an `AI_W` distance; AIX-1: `Npc(id)` one NPC, `Cell(name)` every NPC placed in
+  that cell, so a mod gives one business its own pattern with a lower `order`). The first rule by `order` whose `who` matches and whose
   anchors all resolve gives the schedule; none = vanilla.
+  As built AIX-3 (dev builds): a record hot reload (`mw_boot_bevy::RecordsChanged`, now with the reload's `errors`)
+  rebuilds the index from `LiveRecords` (`ai_schedules::reload_schedules`, `ScheduleSwitch::rebuild`; extenders re-feed
+  NPCs placed outside the cells, the AI lab's cast) and replaces `AiSchedules` (a rules change: windows re-picked, no
+  teleport); a reload with record errors keeps the old index. Lamp rounds (`ai/lamp_rounds.ron`, a data file the builtin
+  mod serves, `mw_mods::BUILTIN_DATA`) reload on the new `mw_boot_bevy::DataChanged` (non-record files changed, with the
+  new VFS) and on `RecordsChanged` (AIX-3b, `ai_ambient::reload_lamp_rounds`): town rounds re-resolved over the live
+  records, placed rounds kept (`AmbientBuild::placed_rounds`), a file that does not parse keeps the last good one.
 - **Anchors** (`mw_ai::schedules`, resolved once at load): `post` = the NPC's placement (cell, position); a `Stay` at
   `post` takes the record `AI_W` distance as its radius (capped by the window's), so by day an NPC wanders as in vanilla;
   `bed` = a bed reference (`mw_interaction::classify` gives `Kind::Bed`) whose owner is the NPC, in the NPC's own cell
@@ -403,9 +417,19 @@ yet and no schedule record ships: MA8 is that.
   as `GetDistance`'s argument, ASCII case-insensitive over every `SCPT` text) and **own-cell dialogue** (an `INFO` whose
   speaker is the NPC and whose cell filter is set). Scripts and quests outrank schedules anyway. The report prints per
   pattern: resolved, vetoed by reason, no bed (vanilla).
-- **Merchants never refuse service** (decisions (f)): a merchant found at home trades as vanilla. **No door locks**
-  from schedules (the shop is "closed" because its keeper is gone); locking shop doors at closing is owner Q2
-  (`.ralph/QUESTIONS.md`), a separate row if wanted.
+- **Merchants never refuse service** (decisions (f)): a merchant found at home trades as vanilla.
+- **Night locks** (owner 2026-12-01, ai-schedules Q2: Modern only, Classic as authored; Skyrim stores lock after hours
+  [UESP-SkyStores], Living Cities locks shops at night [UESP-LC]): a rule's `night_lock: Some(level)` (builtin: the shop
+  rule, 30 = vanilla's Balmora house doors, Guess; taverns none) makes the interior its NPC is placed in a shop whose
+  street doors lock while none of its keepers is in a post window. Locked: `Door` references outside the shop leading
+  into it with no lock of their own (no level, no key), no trap, no script; never its door out. An interior where
+  someone serves without such hours (a publican, a vetoed merchant) never locks. Keepers pass their own door (as
+  owners, MA8g1). Switch `mw.rules.ai.shops_lock_at_night` (on); schedules off = nothing locks. Derived from the clock.
+  **As built (MA8f):** `mw_ai::schedules` (`ScheduleRule::night_lock`, `ScheduleIndex::keepers` / `always_open`),
+  `mw_ai::night_locks` (`ShopDoors::build`, `locked_at`), `mw_exterior_bevy::shop_locks` (each new game minute:
+  `NavDoorStates` = load states + `Locked` entrances, `DoorOpeners` + `LockOpeners::keepers`; `ShopNightLocks::locked`
+  holds door, level, keepers for the player's gate). The player's door gate is crime's lock host, not in the game
+  yet: until then only NPC routes see the locks.
 - **Seam**: `mw.rules.ai.schedules` (bool tunable, default true = Modern, Classic preset false) installs
   `MorrowindSchedules` or `NoSchedules` into `AiSchedules` at load; a change at runtime is a rules change (AI11d
   reconciles every stack).
@@ -573,7 +597,7 @@ filters through a new function family; named enemies remembering and returning a
 | **MA2** packages | AI_* records and MWScript functions → directives, OpenMW `StackPolicy`, `GetAIPackageDone` | exact stack orders vs OpenMW cases; script tests per function | AI4 |
 | **MA3** wander methods (**built 2026-11-18**) | Morrowind wander/idle method set on `sf_ai`; `PathWalkScaffold` removed | headless: wanderers stay within radius; idle chances exact (`roll_idle_with` vs OpenMW `getRandomIdle` at b8285cc; `drive_tests.rs` runs the real Bevy `drive`) | AI6 |
 | **MA4** settings | Hello/Fight/Flee stats + considerations | exact ratings vs OpenMW formulas | AI7 |
-| **MA5** awareness | `awarenessCheck` port as `DetectionModel` Classic; Meter profile split (AI0g) | exact vs formula cases; Classic ignores profile sight fields | AI8 |
+| **MA5** awareness | `awarenessCheck` port as `DetectionModel` Classic; Meter profile split (AI0g) | exact vs formula cases; Classic ignores profile sight fields; **port done 2026-12-01** (`mw_ai::awareness`, 4 + 1 real-install tests), game wiring with the Classic preset | AI8 |
 | **MA6** crime | glue only: a guard's crime `Stance` (crime.md ladder) -> directives (`Warn` approach, `Arrest` talk, `Pursue`, `Attack`); witnesses, reports and bounty are `mw_crime`'s (crime lane decision 14) | scripted stance changes give the expected directive | MA5 |
 | **MA7** fast-forward | `fastForward` rules | exact placement for wanderers and travellers | AI10 |
 | **MA8** schedules | data pack (three patterns, guards unscheduled), anchors, validator, `ai.schedules` setting | validator report per pattern on a real install; classic = vanilla stacks; unresolved anchors keep vanilla | AI10, AI11, AI12 |
@@ -583,6 +607,7 @@ filters through a new function family; named enemies remembering and returning a
 | MA8d | game wiring: `mw.rules.ai.schedules` tunable, `AiSchedules::new` of `MorrowindSchedules` or `NoSchedules` at load (`mw_exterior_bevy`) | headless over the real db: a resolved Balmora shopkeeper's stack at 07:59 / 08:00 / 20:00 (bed pair, post pair, bed pair: the patterns tile 24 h); false = record stacks unchanged; **done 2026-11-29** | MA8c |
 | MA8e | AI-4 reachability: real install, each pattern's first Balmora NPC routes post -> bed (`WorldGraph::route`, unrefused doors) and its bed has a `bed.lie` slot | exact counts printed; feeds the AI-4 check entry; **done 2026-11-29** (9/9, commoners need MA8g) | MA8d |
 | MA8g1 | owners pass their own locked doors (tiers 1-2): a refused link opens for an actor when every refused end is a locked load door it owns (reference `owner`), whose owning faction it is in at rank, or whose key it carries; trapped and scripted stay shut; `DoorOpeners` beside `refused_doors`, read per actor by the directive drive (`GoTo` route + `Traverse` door state) [CK-Doors] | **done 2026-11-29**; a commoner's `GoTo` to her bed crosses her door; another NPC's into the same house is refused; MA8e uses `DoorOpeners` | MA8e |
+| MA8f | night locks (owner Q2, Modern): shops whose keepers keep hours lock their street doors while no keeper is at its post; level from the rule's data; keepers pass; Classic as authored | **done 2026-12-01**; fixture: locked 20:00 / 22:00 / 07:59, open 08:00, level 30, keeper passes, stranger refused, switch and schedules off open; real install (staggered hours): 115 entrances locked at 20:30 (10 in Balmora), each keeper passes, all open at 08:30 | MA8g1 |
 | MA8g2 | the same at tier 0: `LogicalEnv::point_on` / `position_at` / promotion take the actor key, so `WorldGraphEnv` routes and re-places with the actor's `DoorOpeners` view | a tier-0 owner routes through its locked door and is placed past it; a stranger holds | MA8g1 |
 | **MA9** doors | escort/follow/pursue through doors, follower fallback | headless: follower through the Census door, guard pursues out | AI12 |
 | **MA10** combat sheets | NPC and creature combat through C6 | scripted fight, no NaN | AI15 |

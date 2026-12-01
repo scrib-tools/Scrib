@@ -21,6 +21,7 @@
 
 pub mod ambient;
 pub mod bodiless;
+pub mod concerns;
 pub mod crossing;
 pub mod directive_drive;
 pub mod directives;
@@ -28,7 +29,9 @@ pub mod door_openers;
 pub mod door_pass;
 pub mod greeting;
 pub mod head_track;
+pub mod hurt;
 pub mod in_view;
+pub mod labels;
 pub mod lamp_round;
 pub mod link_cross;
 pub mod light_inputs;
@@ -38,6 +41,7 @@ pub mod noise_emitters;
 pub mod physics;
 pub mod poses;
 pub mod reaction;
+pub mod relations;
 pub mod schedule_edges;
 pub mod script_ai;
 pub mod search;

@@ -30,7 +30,10 @@ conflicts from disjoint-field merges (`report.rs`).
 - `mw_records`: ESM/ESP onto `RecordDb` (`load` `lib.rs:174`, `apply_plugin` `:244`); later files replace records, cells
   merge references (keyed by source id), INFO keyed under topic. The kind list (`tes3_kinds!`) and the serde codecs live in
   `mw_records_codec`, built unoptimized in dev (cold code); `mw_records` registers the kinds, then `add_serde_codecs`.
-- `mw_mods`: `MwAdapter` (`mw_mods/src/lib.rs:329`), the builtin `mw` mod (shipped graphs, Luau runtime) pinned first.
+- `mw_mods`: `MwAdapter` (`mw_mods/src/lib.rs:263`), the builtin `mw` mod (shipped graphs, Luau runtime) pinned first.
+  Its embedded record and data files (`BASE_RECORDS`, `BUILTIN_DATA`) are read from the checkout in dev builds
+  (`with_builtin_from_disk` `:299`, `disk.rs`), over the embedded copies, watched like any loose folder: edit
+  `schedules.ron` or a dialogue pack and the running game sees it (AIX-2).
 - `mw_nif`: `parse` (`lib.rs:159`) and `convert` (`:164`) NIF to engine-neutral `sf_model::Model` (Y up, meters, properties
   inherited, controllers to tracks). `mw_bake::to_model` (`importer.rs:207`) adapts it for the bake.
 - NIF controllers play in `mw_assets/src/animation.rs`: node keyframes and visibility per instance (`animate_nodes` `:296`);

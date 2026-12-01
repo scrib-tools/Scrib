@@ -32,17 +32,21 @@
 //!   cannot walk (its lamp left the index, no route: the state holds with no route) finishes before
 //!   the step with no relight ([`finish_unwalkable`]), and the actor is woken to take its next
 //!   directive. Gap (spec section 5): an unloaded lamp keeps its saved state.
+//! - **Dark by day** (`AI27g`): when the free-time rules keep lamps dark by day, the dawn round's
+//!   uses send **`VERB_SNUFF`** instead: the act is read from the clock at the lamp ([`act_now`],
+//!   `sf_ai::lamp_act`; tier 0 at the step's end), never stored, as each night edge ends the round
+//!   before it. A snuff on a lamp already out is refused and finishes the use like a refused relight.
 
 use std::cell::RefCell;
 
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
-use sf_ai::{ActivityRef, DirectiveDone, DirectiveId, DirectiveKind, DirectiveSource, DirectiveStack, GameTime, LampEnv, StackPolicy};
-use sf_ai_bevy::{AiActor, AiDirectives, AiExecSettings, AiLogicalBody, AiTierZero};
+use sf_ai::{ActivityRef, DirectiveDone, DirectiveId, DirectiveKind, DirectiveSource, DirectiveStack, GameTime, LampAct, LampEnv, StackPolicy};
+use sf_ai_bevy::{AiActor, AiAmbient, AiDirectives, AiExecSettings, AiLogicalBody, AiTierZero};
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldPos;
 use sf_ids::{ActorKey, GameInstant};
-use sf_interaction_bevy::sf_interaction::{UserKey, VERB_RELIGHT};
+use sf_interaction_bevy::sf_interaction::{UserKey, VERB_RELIGHT, VERB_SNUFF};
 use sf_interaction_bevy::{ActivateCommand, InteractionSettings, InteractionUser, Lights};
 use sf_nav::DEFAULT_EXTENT;
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries};
@@ -52,7 +56,7 @@ use sf_world::{Location, PlacementId, WorldspaceId};
 use sf_world_bevy::ActiveWorldspace;
 
 use sf_tunables_bevy::TunablesAppExt;
-use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::directives::{AiPackageExtras, Renewing};
@@ -70,6 +74,20 @@ pub const LAMP_HANG_MAX_M: Def<f32> = def!(float "ai.ambient.lamp_hang_max_m" = 
     .scope(Scope::Dev)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
+
+/// `mw.rules.ai.lamps_dark_by_day` (`AI27g`): street lamps are dark by day, the lamplighter's dawn
+/// round puts them out (`sf_ai::AmbientRules::lamps_dark_by_day`). Off = the dusk round only relights
+/// what is out, lamps lit all day as in vanilla (the Classic preset turns it off). Registered and read
+/// by the game's free-time rules (`mw_exterior_bevy::ai_ambient`), which rebuild on a change.
+pub const LAMPS_DARK_BY_DAY: Def<bool> = def!(bool "mw.rules.ai.lamps_dark_by_day" = true)
+    .help("Town street lamps are dark by day: the lamplighter puts them out at dawn and lights them at dusk; off = lit all day as in vanilla (Classic)")
+    .source(Source::Owner("owner Q1 2026-12-01: yes in Modern, exterior street lamps only, Classic always lit; ai-freetime.md section 5"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The lamp round's tunables (the game's catalog lists them).
+pub const TUNABLES: &[&dyn AnyDef] = &[&LAMP_HANG_MAX_M, &LAMPS_DARK_BY_DAY];
 
 /// The lamp walk's settings, bound from [`LAMP_HANG_MAX_M`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -145,13 +163,23 @@ fn world_pos(p: Vec3) -> WorldPos {
     WorldPos::from_f64(p.as_dvec3())
 }
 
-/// The relight command of `actor` on `lamp` (module docs).
-fn relight(actor: ActorKey, lamp: PlacementId, priority: u8) -> ActivateCommand {
+/// The act at a round's lamp now (`sf_ai::lamp_act`; no free-time rules: light, as before `AI27g`).
+#[must_use]
+pub fn act_now(ambient: Option<&AiAmbient>, now: GameInstant) -> LampAct {
+    ambient.map_or(LampAct::Light, |a| sf_ai::lamp_act(a.rules(), a.calendar(), now))
+}
+
+/// The command of `actor` on `lamp` for `act` (module docs): relight, or snuff (`AI27g`'s dawn
+/// round), never the toggling default verb.
+fn lamp_command(actor: ActorKey, lamp: PlacementId, priority: u8, act: LampAct) -> ActivateCommand {
     ActivateCommand {
         user: UserKey::Actor(actor),
         actor: Handle(actor.0),
         target: lamp,
-        verb: Some(VERB_RELIGHT),
+        verb: Some(match act {
+            LampAct::Light => VERB_RELIGHT,
+            LampAct::PutOut => VERB_SNUFF,
+        }),
         slot: None,
         priority,
         tags: npc_tags().collect(),
@@ -172,8 +200,19 @@ fn lamp_use(stack: &DirectiveStack) -> Option<(DirectiveId, PlacementId)> {
 pub struct LampRoundStats {
     /// Relights sent (tiers 1-2 and tier 0).
     pub relights: u32,
+    /// Snuffs sent (the dawn round of lamps dark by day, `AI27g`).
+    pub snuffs: u32,
     /// Free-time uses finished with no relight (unknown lamp, no way there).
     pub skipped: u32,
+}
+
+impl LampRoundStats {
+    fn count(&mut self, act: LampAct) {
+        match act {
+            LampAct::Light => self.relights += 1,
+            LampAct::PutOut => self.snuffs += 1,
+        }
+    }
 }
 
 /// A tier 1-2 walker's walk to a lamp under its serving free-time `Use` (module docs). Not saved.
@@ -187,7 +226,7 @@ pub struct WalkerLampUse {
 /// How a lamp walk's tick ends.
 enum Step {
     Walking,
-    /// At the lamp: relight, then finish.
+    /// At the lamp: relight (or snuff, by day), then finish.
     Relight,
     /// No way to it: finish with no relight.
     Skip,
@@ -200,7 +239,7 @@ pub(crate) fn drive_lamp_uses(
     clock: Option<Res<GameClock>>,
     mut store: ResMut<AiDirectives>,
     (lights, active, interact, exec): (Res<Lights>, Option<Res<ActiveWorldspace>>, Option<Res<InteractionSettings>>, Option<Res<AiExecSettings>>),
-    (meshes, settings): (Option<Res<NavMeshes>>, Option<Res<LampSettings>>),
+    (meshes, settings, ambient): (Option<Res<NavMeshes>>, Option<Res<LampSettings>>, Option<Res<AiAmbient>>),
     mut queries: Option<ResMut<NavQueries>>,
     runs: Option<ResMut<AiRuns>>,
     mut stats: ResMut<LampRoundStats>,
@@ -217,6 +256,7 @@ pub(crate) fn drive_lamp_uses(
     let arrive_m = exec.map_or(0.15, |e| e.config.arrive_dist_m);
     let hang_max_m = settings.map_or_else(|| LampSettings::default().hang_max_m, |s| s.hang_max_m);
     let priority = interact.as_deref().map(|s| priority_of(DirectiveSource::Ambient, s));
+    let act = act_now(ambient.as_deref(), now.instant());
     let policy = Renewing::default();
     let mut events = Vec::new();
     let mut ran = Vec::new();
@@ -294,8 +334,8 @@ pub(crate) fn drive_lamp_uses(
                     tags: npc_tags().collect(),
                 });
             }
-            activate.write(relight(actor.0, lamp, priority));
-            stats.relights += 1;
+            activate.write(lamp_command(actor.0, lamp, priority, act));
+            stats.count(act);
         } else {
             stats.skipped += 1;
         }
@@ -336,15 +376,16 @@ impl TierZeroRelights {
         true
     }
 
-    /// Sends the noted relights (none without the interaction shell's settings: no claim priority).
-    pub fn send(&self, interact: Option<&InteractionSettings>, out: &mut Messages<ActivateCommand>, stats: &mut LampRoundStats) {
+    /// Sends the noted uses as `act` (the act at the step's end, [`act_now`]; none without the
+    /// interaction shell's settings: no claim priority).
+    pub fn send(&self, interact: Option<&InteractionSettings>, out: &mut Messages<ActivateCommand>, stats: &mut LampRoundStats, act: LampAct) {
         let noted = std::mem::take(&mut *self.0.borrow_mut());
         let Some(priority) = interact.map(|s| priority_of(DirectiveSource::Ambient, s)) else {
             return;
         };
         for (actor, lamp) in noted {
-            out.write(relight(actor, lamp, priority));
-            stats.relights += 1;
+            out.write(lamp_command(actor, lamp, priority, act));
+            stats.count(act);
         }
     }
 }

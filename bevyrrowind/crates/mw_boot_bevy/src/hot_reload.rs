@@ -41,6 +41,19 @@ pub struct LiveRecords(pub Arc<sf_records::RecordDb>);
 pub struct RecordsChanged {
     /// The changed record files (VFS paths).
     pub files: Vec<String>,
+    /// The reload's record errors (a file that failed to parse applies nothing): consumers that
+    /// can keep what they built before do so when this isn't empty (AIX-3, the AI's schedules).
+    pub errors: Vec<String>,
+}
+
+/// Data files that are neither records, scripts nor styles changed (a system's own `.ron`, AIX-3b): the
+/// winning paths and the new snapshot to read them from. Bevy assets among them reload on their own.
+#[derive(Message, Clone)]
+pub struct DataChanged {
+    /// The changed files (VFS paths).
+    pub files: Vec<String>,
+    /// The VFS after the change.
+    pub vfs: Arc<Vfs>,
 }
 
 /// Keeps the loaded profile (records moved out) for record hot reload (dev builds).
@@ -65,7 +78,7 @@ mod dev {
     use sf_vfs::bevy::{AssetEvents, shared_asset_source};
     use sf_vfs::watch::{DEFAULT_DEBOUNCE, VfsUpdate, VfsWatcher, WatchEvent};
 
-    use super::{App, Arc, AssetSourceBuilder, LiveRecords, RecordsChanged, Vfs};
+    use super::{App, Arc, AssetSourceBuilder, DataChanged, LiveRecords, RecordsChanged, Vfs};
 
     /// The loaded profile kept by `mods::load_content` for record reloads.
     pub static PROFILE: OnceLock<Mutex<(mw_mods::Mods, sf_mods::LoadedProfile)>> = OnceLock::new();
@@ -97,6 +110,7 @@ mod dev {
                 println!("hot reload: watching {} directories", watcher.roots().len());
                 app.insert_resource(HotReload { updates: Mutex::new(rx), _watcher: Mutex::new(watcher) })
                     .add_message::<RecordsChanged>()
+                    .add_message::<DataChanged>()
                     .add_systems(Update, (apply, log_reloaded_images));
             }
             Err(e) => eprintln!("warning: hot reload off: {e}"),
@@ -143,6 +157,10 @@ mod dev {
                     warn!("hot reload: bake input {} changed: run `bevyrrowind bake` (dev re-bake during play not wired)", change.path);
                 }
             }
+            if !plan.assets.is_empty() {
+                let files = plan.assets.iter().map(|c| c.path.as_str().to_owned()).collect();
+                world.write_message(DataChanged { files, vfs: update.vfs.clone() });
+            }
         }
     }
 
@@ -167,11 +185,11 @@ mod dev {
             names.join(", "),
             db.conflict_report().total_live()
         );
-        for e in errors {
+        for e in &errors {
             warn!("hot reload: record error {e}");
         }
         world.insert_resource(LiveRecords(db));
-        world.write_message(RecordsChanged { files: files.iter().map(|(_, p)| p.as_str().to_owned()).collect() });
+        world.write_message(RecordsChanged { files: files.iter().map(|(_, p)| p.as_str().to_owned()).collect(), errors });
     }
 
     /// Logs images the asset server reloaded (the visible half of a texture hot reload).

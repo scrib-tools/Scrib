@@ -15,7 +15,7 @@ use bevy_ecs::prelude::*;
 use glam::Vec3;
 use sf_ai::{
     AwarenessConfig, AwarenessMeter, EffectivePerception, LightConfig, PerceptTarget, PerceptionProfile, PerceptionState,
-    PerceptionStates, ReactConfig, SearchConfig, SearchPatternConfig, SightBudget, SightConfig, SightTimer,
+    PerceptionStates, ReactConfig, SearchConfig, SearchPatternConfig, SightBudget, SightConfig, SightTimer, WitnessConfig,
 };
 use sf_coords::WorldPos;
 use sf_records::{RecordDb, RecordId};
@@ -170,6 +170,11 @@ pub const NOISE_CAP: Def<f32> = gp(def!(float "ai.awareness.noise_cap" = 0.65)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
     .help("Noise alone raises awareness at most to this"));
+pub const UNCONCERNED_CAP: Def<f32> = gp(def!(float "ai.awareness.unconcerned_cap" = 0.0)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Sight or footsteps of a target the observer has no concern about (not on watch, target not wanted or trespassing) raise awareness at most to this; 0 = it only notices, never turns suspicious"))
+.source(Source::Industry("The Dark Mod: neutral AIs ignore each other's visual stims, friendly ones keep them for greetings (bugs.thedarkmod.com issue 2752)"));
 pub const NOISE_CONFIDENCE: Def<f32> = gp(def!(float "ai.awareness.noise_confidence" = 0.5)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
@@ -240,6 +245,14 @@ pub const LIGHT_FALLOFF_EXP: Def<f32> = gp(def!(float "ai.perception.light_fallo
     .range(1.0, 8.0)
     .help("Exponent k of a light's falloff window saturate(1 - (d/r)^k)^2 (UE4/Frostbite use 4)"));
 
+pub const WITNESS_RADIUS_M: Def<f32> = gp(def!(float "ai.perception.witness_radius_m" = 25.0)
+    .range(1.0, 100.0)
+    .unit(Unit::Meters)
+    .help("Event-time witness check: actors within this of an event count as there, at any tier (AI19b; a crime request passes its own)"));
+pub const WITNESS_MAX: Def<u32> = gp_count(def!(count "ai.perception.witness_max" = 32)
+    .range(1, 256)
+    .help("Most witnesses one event lists, the nearest kept (AI19b)"));
+
 /// The perception tunables (`ai.perception.*`, `ai.awareness.*`), bound by [`add_perception_tunables`].
 pub const PERCEPTION_TUNABLES: &[&dyn AnyDef] = &[
     &SIGHT_RANGE_M,
@@ -277,6 +290,7 @@ pub const PERCEPTION_TUNABLES: &[&dyn AnyDef] = &[
     &DECAY_SEARCHING,
     &NOISE_GAIN,
     &NOISE_CAP,
+    &UNCONCERNED_CAP,
     &NOISE_CONFIDENCE,
     &ASLEEP_WAKE_M,
     &GROGGY_S,
@@ -295,6 +309,8 @@ pub const PERCEPTION_TUNABLES: &[&dyn AnyDef] = &[
     &DARK_THRESHOLD,
     &ROOF_SKY_MUL,
     &LIGHT_FALLOFF_EXP,
+    &WITNESS_RADIUS_M,
+    &WITNESS_MAX,
 ];
 
 /// The global perception config, bound from [`PERCEPTION_TUNABLES`]. A change (a tunable reload)
@@ -313,6 +329,8 @@ pub struct AiPerceptionSettings {
     pub hearing: HearingConfig,
     /// Curious / Suspicious band reactions (`AI8h`, `sf_ai::react`).
     pub react: ReactConfig,
+    /// The event-time witness check (`AI19b`, [`crate::witness`]).
+    pub witness: WitnessConfig,
 }
 
 macro_rules! bind {
@@ -359,6 +377,7 @@ pub fn add_perception_tunables(app: &mut App) {
     bind!(app, DECAY_SEARCHING, |s, v| s.awareness.decay_searching = v);
     bind!(app, NOISE_GAIN, |s, v| s.awareness.noise_gain = v);
     bind!(app, NOISE_CAP, |s, v| s.awareness.noise_cap = v);
+    bind!(app, UNCONCERNED_CAP, |s, v| s.awareness.unconcerned_cap = v);
     bind!(app, NOISE_CONFIDENCE, |s, v| s.awareness.noise_confidence = v);
     bind!(app, ASLEEP_WAKE_M, |s, v| s.awareness.asleep_wake_m = v);
     bind!(app, GROGGY_S, |s, v| s.awareness.groggy_s = v);
@@ -377,6 +396,8 @@ pub fn add_perception_tunables(app: &mut App) {
     bind!(app, DARK_THRESHOLD, |s, v| s.light.dark_threshold = v);
     bind!(app, ROOF_SKY_MUL, |s, v| s.light.roof_sky_mul = v);
     bind!(app, LIGHT_FALLOFF_EXP, |s, v| s.light.light_falloff_exp = v);
+    bind!(app, WITNESS_RADIUS_M, |s, v| s.witness.radius_m = v);
+    bind!(app, WITNESS_MAX, |s, v| s.witness.max = v);
 }
 
 // --- Components -------------------------------------------------------------------------------
@@ -422,6 +443,25 @@ pub struct Perceivable {
     pub chest_m: f32,
     /// Head above the feet, meters.
     pub head_m: f32,
+}
+
+/// An observer to which every target is a concern (`MA4g`, ai.md "Who sight concerns"): a sentry
+/// on watch, a guard of a restricted place, an actor hostile to everyone. Its sight and revealing
+/// noise of any target climb the full ladder. Without it (and without [`AiConcerning`] on the
+/// target), sight and footsteps stop at `ai.awareness.unconcerned_cap`. Written by the adapter.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AiWatchful;
+
+/// A [`Perceivable`] every observer has a concern about (`MA4g`): wanted, trespassing, caught in
+/// an offence. Written by the game's rules (crime), removed when the concern ends.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AiConcerning;
+
+/// Whether an observer has a concern about a target (`MA4g`): it is [`AiWatchful`] or the target
+/// is [`AiConcerning`]. Hostility toward one target joins here with the combat drive (`AI15`).
+#[must_use]
+pub fn concerned(watchful: bool, target_concerning: bool) -> bool {
+    watchful || target_concerning
 }
 
 /// Where a [`Perceivable`] without a `Mover` stands (a player's action body, a remote player, a

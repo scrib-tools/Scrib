@@ -116,7 +116,7 @@ pub fn use_near(world: &mut World, actor: ActorKey, tag: &str, radius_m: f32) ->
 }
 
 /// The radius when the line gives none: the live `mw.ai.use_radius_m`.
-fn default_radius(world: &World) -> f32 {
+pub fn default_radius(world: &World) -> f32 {
     world
         .get_resource::<sf_tunables_bevy::Tunables>()
         .and_then(|t| t.0.id_of(&USE_RADIUS_M).ok().map(|id| t.0.read(id)))

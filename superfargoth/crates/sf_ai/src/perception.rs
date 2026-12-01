@@ -149,6 +149,10 @@ pub struct HeardNoise {
     pub loudness_m: f32,
     /// `path_distance(at → listener)` plus `closed_door_m` per closed door, meters.
     pub distance_m: f32,
+    /// The listener has a reason to watch the source (as [`Stimulus::Sight`]'s `concerned`,
+    /// `MA4g`): without one a revealing noise raises it at most to
+    /// [`AwarenessConfig::unconcerned_cap`]. Ignored for a noise that reveals no source.
+    pub concerned: bool,
 }
 
 /// Shared knowledge carried by a shout or alarm (ai.md "Notify"): who it is about, where they
@@ -197,8 +201,11 @@ pub struct NotifyDelivered {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Stimulus {
     /// A sight check's gain (`rate × dt × f_dist × f_cone × visibility × alertness`, `AI8b`)
-    /// with the target's position and velocity.
-    Sight { target: PerceptTarget, gain: f32, pos: WorldPos, velocity: Vec3 },
+    /// with the target's position and velocity. `concerned`: the observer has a reason to watch
+    /// this target (on watch, or the target is wanted or trespassing: ai.md "Who sight concerns",
+    /// `MA4g`); without one, sight raises the level at most to [`AwarenessConfig::unconcerned_cap`]
+    /// (contact still refreshes).
+    Sight { target: PerceptTarget, gain: f32, pos: WorldPos, velocity: Vec3, concerned: bool },
     /// A heard noise.
     Noise(HeardNoise),
     /// Bumped into: always perceived, always wakes.
@@ -261,6 +268,10 @@ pub struct AwarenessConfig {
     pub noise_gain: f32,
     /// Hearing alone never raises a level above this.
     pub noise_cap: f32,
+    /// Sight or a revealing noise of a target the observer has no concern about never raises
+    /// its level above this (`MA4g`; below `curious` it stays Unaware: sight only refreshes
+    /// `last_contact`, which greetings and head looks read).
+    pub unconcerned_cap: f32,
     /// `LastSeen::confidence` of a revealing noise's position.
     pub noise_confidence: f32,
     /// A sleeper wakes only to a noise with at least this much reach left at its ears, meters.
@@ -312,6 +323,8 @@ impl Default for AwarenessConfig {
             noise_gain: 0.5,
             // tunables: const (bound from ai.awareness.noise_cap in sf_ai_bevy)
             noise_cap: 0.65,
+            // tunables: const (bound from ai.awareness.unconcerned_cap in sf_ai_bevy; MA4g)
+            unconcerned_cap: 0.0,
             // tunables: const (bound from ai.awareness.noise_confidence in sf_ai_bevy)
             noise_confidence: 0.5,
             // tunables: const (bound from ai.awareness.asleep_wake_m in sf_ai_bevy)
@@ -619,8 +632,12 @@ impl AwarenessMeter {
         for e in &mut self.entries {
             e.settle(cfg, now);
         }
-        // Spec gap: an Unaware entry at level 0 is forgotten (LKP included).
-        self.entries.retain(|e| e.level > 0.0 || e.band != AwarenessBand::Unaware);
+        // Spec gap: an Unaware entry at level 0 is forgotten (LKP included), unless it was in
+        // contact within `decay_delay_s` (`MA4g`: an unconcerned target in view stays at 0 and
+        // its contact is what greetings and head looks read).
+        self.entries.retain(|e| {
+            e.level > 0.0 || e.band != AwarenessBand::Unaware || e.last_contact.is_some_and(|c| now.since(c) < cfg.decay_delay_s)
+        });
         if self.distraction.is_some_and(|d| now.since(d.tick) >= cfg.distraction_ttl_s) {
             self.distraction = None;
         }
@@ -630,7 +647,7 @@ impl AwarenessMeter {
     pub fn apply(&mut self, cfg: &AwarenessConfig, stimulus: &Stimulus, now: PerceptClock) -> StimulusOutcome {
         let t = now.tick;
         match *stimulus {
-            Stimulus::Sight { target, gain, pos, velocity } => {
+            Stimulus::Sight { target, gain, pos, velocity, concerned } => {
                 if !valid(gain) || !valid_pos(pos) || !velocity.is_finite() {
                     return StimulusOutcome::Invalid;
                 }
@@ -638,8 +655,9 @@ impl AwarenessMeter {
                     return StimulusOutcome::Asleep;
                 }
                 let seen = LastSeen { pos, tick: t, velocity, confidence: CERTAIN };
+                let cap = if concerned { FULL } else { cfg.unconcerned_cap };
                 self.raise(cfg, target, seen, now, |e| {
-                    e.gain(cfg, gain, FULL, seen, t);
+                    e.gain(cfg, unconcerned_gain(concerned, gain, e.level, cap), cap, seen, t);
                     e.last_contact = Some(t);
                 })
             }
@@ -732,7 +750,10 @@ impl AwarenessMeter {
         match noise.source {
             Some(source) if noise.reveals_source => {
                 let seen = LastSeen { pos: noise.at, tick: t, velocity: Vec3::ZERO, confidence: cfg.noise_confidence };
-                self.raise(cfg, source, seen, now, |e| e.gain(cfg, gain, cfg.noise_cap, seen, t))
+                let cap = if noise.concerned { cfg.noise_cap } else { cfg.noise_cap.min(cfg.unconcerned_cap) };
+                self.raise(cfg, source, seen, now, |e| {
+                    e.gain(cfg, unconcerned_gain(noise.concerned, gain, e.level, cap), cap, seen, t);
+                })
             }
             // Spec gap: a revealing noise with no source is a distraction too.
             _ => {
@@ -886,6 +907,12 @@ impl Awareness {
         self.last_seen = seen;
         self.band = cfg.next_band(self.band, self.level).max(band);
     }
+}
+
+/// The gain an unconcerned stimulus applies (`MA4g`): none once the level is at its cap, so a
+/// level raised earlier (a concern since gone) still decays while the target stays in view.
+fn unconcerned_gain(concerned: bool, gain: f32, level: f32, cap: f32) -> f32 {
+    if concerned || level < cap { gain } else { 0.0 }
 }
 
 /// The HUD sneak eye's value for one player (ai.md "HUD"). Replicated to that player's client.

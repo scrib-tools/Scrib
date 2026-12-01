@@ -103,7 +103,8 @@ pub fn options(kind: &DirectiveKind) -> Options {
             ..d
         },
         // AiActivate (aiactivate.hpp: no makeDefaultOptions of its own).
-        DirectiveKind::Use(_) | DirectiveKind::Custom(_) => d,
+        // Investigate (AI20b) is a modern reaction with no `OpenMW` package: base defaults, as `Custom`.
+        DirectiveKind::Use(_) | DirectiveKind::Custom(_) | DirectiveKind::Investigate(_) => d,
         // AiCombat (aicombat.hpp:94-101).
         DirectiveKind::Fight(_) => {
             Options { priority: 1, can_cancel: false, should_cancel_previous_ai: false, ..d }

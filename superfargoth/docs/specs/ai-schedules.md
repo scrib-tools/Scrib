@@ -186,8 +186,22 @@ only when no stack exists yet (`directives.rs` 378-436), so the seed call happen
 
 ## Tunables
 
-None new. A window's times and radius are content (`sf.ai.schedule`), not engine tunables; the edge check has no
-budget, distance or threshold.
+A window's times and radius are content (`sf.ai.schedule`), not engine tunables; the edge check has no budget,
+distance or threshold. One tunable, the stagger below: `ai.schedule.offset_max_s` (1200 s = 20 game min, range
+0-3600, Guess, Live; `sf_ai_bevy::schedule::SCHEDULE_TUNABLES`, in the game's catalog).
+
+## Stagger (AIX-1, owner 2026-12-01 "staggered business hours")
+
+Everyone on a pattern switches on the same minute: at 20:00 every shop in a town empties at once. Each actor's
+resolved windows move by its own offset, `sf_ai::stagger_minutes(actor, max)`: whole minutes in `-max..=max` from
+`actor_hash` alone, so the same on every load and in every save (nothing stored). `ResolvedSchedule::shifted` moves
+every window by it, wrapping round the calendar day (`to` stays in `1..=day`; a start pushed past midnight takes the
+next weekday, before it the previous one); a whole-day window stays. All windows move together, so a valid schedule
+stays valid. The adapter applies it when it builds its rules (rules change on a new value: reconcile all). Per-business
+hours are content, not an offset: a rule picking one NPC or one cell gives it its own pattern (Morrowind: `Who::Npc`,
+`Who::Cell`, ai-adapter.md). Industry ("Industry comparison" above): Gothic's windows are per NPC to the minute,
+Skyrim's per actor, so authored content spreads by hand; a seeded offset spreads patterns shared by many NPCs. The
+size is a Guess, tuned by play.
 
 ## Build plan
 
@@ -247,3 +261,8 @@ Sources: research is search summaries only (U); no claim here rests on more than
   an 08:00 `GoTo` in that tick) runs `AiScheduleTick::apply` through `Renewing`; renewed repeats move their extras and
   homes (`follow_renewed`, shared with tier 0), the edges' ends feed `AiRuns`. `seed_schedule` gives a fresh stack the
   window `now` falls in; `ai_load` clears `AiScheduleEdges`. Nothing pushes until the game inserts `AiSchedules` (MA8).
+- **AIX-1** (`sf_ai/src/schedule.rs`, `sf_ai_bevy/src/schedule.rs`, `mw_ai/src/schedules.rs`,
+  `mw_exterior_bevy/src/ai_schedules.rs`): `stagger_minutes` + `ResolvedSchedule::shifted` ("Stagger");
+  `MorrowindSchedules::staggered(index, max, cal)` keeps the index on the patterns' minutes and answers the shifted
+  copies; `ai_schedules::add` registers `ai.schedule.offset_max_s` and builds staggered, `sync_stagger` rebuilds on a new
+  value (before the switch's sync) and replaces `AiSchedules`. Mw rules gain `Who::Npc(id)` and `Who::Cell(name)`.

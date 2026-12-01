@@ -250,6 +250,29 @@ effects), `ResetRules` (class × place kind → ttl; classes include `burnt` and
 | AIM2 | Concern-check ms per tier (concerns × listeners) | AI21 | `#[ignore = "measurement: ..."]`, owner runs |
 | MWR1 | Adapter defaults: Morrowind `ConcernRules`/`SuspicionRules`/`ConsequenceRules`/`ResetRules`/`LootRules`, vandalism offence, Classic preset off | the above | exact table rows |
 
+*As built AI19a (2026-12-01):* the board core is `sf_ai::concern` (ai-as-built.md "AI19a"); room merges are per kind
+(`merge_by_room`, from the kind table), the culprit is the latest known one; the host board and its feed are AI19c.
+*As built AI19b (2026-12-01):* step 2's query is `sf_ai_bevy::AiWitnesses` (ai-as-built.md "AI19b"), also crime's
+`WitnessQuery` (`CrimeWitnesses`); crime LW9a will call it too.
+*As built AI19c (2026-12-01):* `WorldChangeKinds` is the record pair `sf.ai.concern_kind` / `sf.ai.concern_feed`
+(framework rows `sf_ai/data/concerns.ron`); the host board is `sf_ai_bevy::AiConcernPlugin`, culprit known only to
+the witnesses who saw (`Concern::known_by`); ai-as-built.md "AI19c".
+*As built AI20a (2026-12-01):* `ConcernRules` is the record `sf.ai.concern_rule`, keyed by id
+`<kind>.<relation>.<known|unknown|any>`; relation "self" is `owner`; a missing row is Ignore; ai-as-built.md "AI20a".
+*As built AI20b (2026-12-01):* `sf_ai::notice` (pick, rate limit, overlays vs the weight-2 `notice` drive, a won
+decision pushes a `Reaction` `Investigate`); the band stays with AI8h2's reaction layer; unbuilt rungs stand in
+(Confront/Report/Tidy investigate, Flee glances); ai-as-built.md "AI20b".
+*As built AI21 (2026-12-01):* step 4 is `sf_ai::discover` + host `sf_ai_bevy::AiDiscovery` (tier 2 queued rays ≤ 2 per
+check and `ai.discover.max_checks` per decision, tier 1 room radius, tier 0 at the actors its step stepped); no view
+cone for concerns; "relation" defaults to owner-or-stranger through the new `Concern::owner`; ai-as-built.md "AI21".
+*As built AI21b (2026-12-01):* the game calls it each fixed tick, the drives ride in the builtin mod and reload with the
+records, and an investigation is walked then held until its limit; ai-as-built.md "AI21b".
+*As built AI21c (2026-12-01):* the game's hook answers owner > guard > faction > stranger from the NPC records
+(`Concern::owner_group` carries a group owner); kin and employer are not read yet; ai-as-built.md "AI21c".
+*As built AI28a (2026-12-01):* the world-change kinds (`darkened`, `fire` merged per room, `trespass` on opened or
+unlocked owned doors, `nuisance` on bashes and seen landings) were already shipped rows of `sf_ai/data/concerns.ron`
+(AI19c); AI28a tests each trigger exactly. The game emits no `Unlocked` or `Landed` yet (interaction's side).
+
 IN14, IN15 and LW10 need no AI and can follow IN1. The AI slices wait for 3.10 being wired into the game. Visual
 checks (owner): prefix `WR-` in `bevyrrowind/docs/visual-checks/interaction.md` (smash a crate in a shop, move a shop
 chair, sleep in an owned bed, leave a body, drop a weapon in town); agents build and hand the scene names over.

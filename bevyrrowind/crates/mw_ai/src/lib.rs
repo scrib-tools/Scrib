@@ -18,13 +18,17 @@
 //!   rating and flee decision (`MA4f`), the greeting state machine (`MA4c1`).
 
 pub mod ambient;
+pub mod awareness;
 pub mod fast_forward;
+pub mod lab;
 pub mod lamp_rounds;
 pub mod methods;
 pub mod nav;
+pub mod night_locks;
 pub mod packages;
 pub mod pathgrid;
 pub mod policy;
+pub mod relations;
 pub mod schedules;
 pub mod settings;
 pub mod wander;
@@ -50,11 +54,15 @@ mod tests;
 #[cfg(test)]
 mod tests_ambient;
 #[cfg(test)]
+mod tests_awareness;
+#[cfg(test)]
 mod tests_fast_forward;
 #[cfg(test)]
 mod tests_packages;
 #[cfg(test)]
 mod tests_policy;
+#[cfg(test)]
+mod tests_relations;
 #[cfg(test)]
 mod tests_schedules;
 #[cfg(test)]

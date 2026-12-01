@@ -200,6 +200,11 @@ pub trait AmbientRules: Send + Sync {
     fn shelters(&self, actor: ActorKey) -> bool;
     /// The street lamps `actor` walks at dusk, empty for anyone who is not a lamplighter.
     fn lamp_round(&self, actor: ActorKey) -> &[PlacementId];
+    /// Whether street lamps are dark by day: the lamplighter also walks a dawn round that puts its
+    /// lit lamps out (ai-freetime.md section 5, `AI27g`). Default off: the dusk round only relights.
+    fn lamps_dark_by_day(&self) -> bool {
+        false
+    }
 }
 
 /// The `None` rules (classic): nobody shelters, nobody walks a lamp round. Its night edges are

@@ -57,7 +57,11 @@
 
 pub mod alloc;
 pub mod ambient;
+pub mod concern;
+pub mod concern_feed;
+pub mod concern_rules;
 pub mod directive;
+pub mod discover;
 pub mod drive;
 pub mod exec;
 pub mod free_time;
@@ -65,6 +69,7 @@ pub mod htn;
 pub mod ids;
 pub mod light;
 pub mod logical;
+pub mod notice;
 pub mod perception;
 pub mod profile;
 pub mod promote;
@@ -76,15 +81,23 @@ pub mod sight;
 pub mod slot_use;
 pub mod state;
 pub mod trace;
+pub mod witness;
 
 pub use alloc::{
     AllocConfig, AllocInput, AllocStats, Allocation, Allocator, CpuTier, Pin, Tier, TierCaps, TierChange,
     decide_due, first_decide_after,
 };
 pub use ambient::{AmbientChange, AmbientConfig, AmbientInput, AmbientKeys, AmbientRules, NightEdges, NoAmbientRules};
+pub use concern::{Concern, ConcernBoard, ConcernConfig, ConcernId, ConcernIn, ConcernObject, RaiseOutcome};
+pub use concern_feed::{
+    CONCERN_FEED_KIND, CONCERN_KIND_KIND, ConcernFeedDef, ConcernFeeds, ConcernKindDef, DEFAULT_CONCERNS, DEFAULT_CONCERNS_PATH, Feed,
+    FeedRaise, apply_default_concerns, register_concern_kinds,
+};
+pub use concern_rules::{CONCERN_RULE_KIND, ConcernRelation, ConcernRuleDef, ConcernRules, OwnerOrStranger, RelationOf, Rung};
+pub use discover::{DiscoverConfig, concern_ray, concern_seen, room_pass, schedule_edge, sight_checks};
 pub use free_time::{
     AmbientEnv, FreeTime, FreeTimeConfig, FreeTimePick, LampEnv, Shelter, ShelterEnv, ShelterKind, end_round, end_shelter,
-    find_shelter, is_round, is_shelter, leave_at, round_order,
+    dawn_round_order, find_shelter, is_round, is_shelter, lamp_act, LampAct, leave_at, round_order,
 };
 pub use directive::{
     Directive, DirectiveDone, DirectiveEnd, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, DirectiveStatus,
@@ -103,7 +116,7 @@ pub use htn::{
     Decomposition, LoadError, LoadReport, Library, METHOD_KIND, MethodDef, NoPlan, Operators, Replan, Resume,
     SEARCH_DEPTH, SEARCH_TRIES, SubtaskDef, TASK_KIND, TaskDef, decompose, mtr_better, register_kinds, replan, resume,
 };
-pub use ids::{ConsiderationId, DirectiveId, DriveId, InputId, MethodId, NoiseKindId, OperatorId, StatId, TaskId};
+pub use ids::{ConsiderationId, DirectiveId, DriveId, InputId, MethodId, NoiseKindId, OperatorId, StatId, TaskId, ConcernKindId};
 pub use light::{
     LightConfig, LightSource, MAX_LIGHT_RAYS, Stance, VISIBILITY_MODIFIERS_CAPACITY, VisibilityFactors, is_dark,
     light_exposure, source_contribution,
@@ -131,6 +144,7 @@ pub use save::{AI_SECTION, AI_VERSION, ActorSave, AiParts, AiSave, AiSaveError, 
 pub use schedule::{
     DayMinute, NoSchedules, PlaceRef, Reconciled, ResolvedSchedule, ResolvedWindow, SCHEDULE_KIND, ScheduleDef,
     ScheduleError, ScheduleRules, ScheduledEnv, WindowAct, WindowDef, WindowSpan, reconcile, register_schedule_kinds,
+    stagger_minutes,
 };
 pub use search::{
     OP_SEARCH, SearchGoal, SearchParamError, SearchPatternConfig, SearchState, register_search_operator, search_seed,
@@ -151,6 +165,11 @@ pub use trace::{
     PathState, Plan, PlanOutcome, PlanStep, RejectReason, Rejection, TRACE_LEN, Trace, TraceEntry, TraceNames,
     TraceStore, Trigger, format_trace, format_trace_with,
 };
+pub use notice::{
+    DEFAULT_DRIVES, DEFAULT_DRIVES_PATH, DIRECTIVE_HAS_INPUT, NOTICE_DRIVE, NOTICE_RUNG_INPUT, NOTICE_SEVERITY_INPUT, NoticeAct,
+    NoticeConfig, NoticeInputs, NoticeMemory, Noticed, apply_default_drives, notice, push_investigation,
+};
+pub use witness::{WitnessCandidate, WitnessConfig, WitnessScratch, WitnessSeen, WitnessTarget, witness_check};
 
 #[cfg(test)]
 mod tests;
@@ -159,7 +178,15 @@ mod tests_alloc;
 #[cfg(test)]
 mod tests_ambient;
 #[cfg(test)]
+mod tests_concern;
+#[cfg(test)]
+mod tests_concern_feed;
+#[cfg(test)]
+mod tests_concern_rules;
+#[cfg(test)]
 mod tests_directive;
+#[cfg(test)]
+mod tests_discover;
 #[cfg(test)]
 mod tests_drive;
 #[cfg(test)]
@@ -174,6 +201,8 @@ mod tests_light;
 mod tests_logical;
 #[cfg(test)]
 mod tests_notify;
+#[cfg(test)]
+mod tests_notice;
 #[cfg(test)]
 mod tests_perception;
 #[cfg(test)]
@@ -194,3 +223,5 @@ mod tests_sight;
 mod tests_slot_use;
 #[cfg(test)]
 mod tests_traverse;
+#[cfg(test)]
+mod tests_witness;

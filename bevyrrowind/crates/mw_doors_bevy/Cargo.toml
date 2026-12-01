@@ -25,6 +25,8 @@ mw_world.workspace = true
 sf_action_bevy.workspace = true
 sf_atmos_bevy.workspace = true
 sf_audio_bevy.workspace = true
+# `placed_door_link`'s door pose (AIL-2a).
+sf_coords.workspace = true
 # `UseApproved` and `ActivationSystems`: the door opens on an approved use (IN32c2).
 sf_interaction_bevy.workspace = true
 sf_records.workspace = true
@@ -38,7 +40,6 @@ workspace-hack.workspace = true
 [dev-dependencies]
 bevy_input = { workspace = true, features = ["keyboard"] }
 glam.workspace = true
-sf_coords.workspace = true
 
 [lints]
 workspace = true

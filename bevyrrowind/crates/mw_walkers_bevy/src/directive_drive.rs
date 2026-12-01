@@ -28,6 +28,9 @@
 //!   the directive stays (as `OpenMW`'s package does); a [`DirectiveSource::Schedule`] walk is
 //!   exempt (`AI11f`: a shopkeeper's home door can be farther). A failed walk (no path) retries
 //!   after [`TRAVEL_RETRY_S`].
+//! - **`Investigate(location)`** (`AI21b`, a `Reaction` a noticed concern pushed): walked as a `GoTo` in the
+//!   same worldspace (none into another: the actor stays on its routine), then the actor stands at the place
+//!   instead of finishing; the directive's `Limit` ends it and the routine resumes.
 //! - **An empty stack** (`MA2d4`): the walker stands where it is ([`DirectiveDrive::stands`]),
 //!   as `OpenMW` runs nothing for an empty `AiSequence` (`aisequence.cpp` @ 5f3aafb, 264-268):
 //!   after a `GoTo` the actor stays at its destination, after a wander's `Limit` where it was.
@@ -265,6 +268,17 @@ struct GoTo {
     held: bool,
     /// `OpenMW`'s travel range applies (`isWithinMaxRange`): false for a `Schedule` walk (`AI11f`).
     ranged: bool,
+    /// What arriving does.
+    on_arrival: OnArrival,
+}
+
+/// What a walk does at its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OnArrival {
+    /// Finishes the directive (a `GoTo`).
+    Finish,
+    /// Stands there until the directive's `Limit` ends it (an `Investigate`, `AI21b`).
+    Stand,
 }
 
 /// An actor's directive executor state (module docs). Inserted with the stack's extras when the
@@ -462,7 +476,8 @@ pub(crate) fn drive_directives(
         let serving = stack.serving().map(|d| (d.id, d.spec.kind.clone()));
         let ranged = stack.serving().is_none_or(|d| d.spec.source != DirectiveSource::Schedule);
         let walkable_goto = match &serving {
-            Some((id, DirectiveKind::GoTo(goal))) => {
+            // AI21b: an investigation walks to its place as a go_to does (same worldspace only), then stands.
+            Some((id, kind @ (DirectiveKind::GoTo(goal) | DirectiveKind::Investigate(goal)))) => {
                 let loc = Location::new(space.0.clone(), pos);
                 let on_navmesh = matches!(mover.loco.mode, MoverMode::Ground)
                     && nav.as_ref().is_some_and(|n| {
@@ -475,6 +490,8 @@ pub(crate) fn drive_directives(
                     None
                 } else if goal.worldspace == space.0 {
                     Some((*id, goal.clone(), None))
+                } else if matches!(kind, DirectiveKind::Investigate(_)) {
+                    None
                 } else {
                     let opens = content.as_deref().zip(character).is_none_or(|(c, ch)| record_opens_doors(c, ch));
                     let leg = if opens { cross_leg(&mut drive, *id, speed, travel.retry_s, &|s| links.first_leg(&loc, goal, s, opener())) } else { None };
@@ -500,8 +517,20 @@ pub(crate) fn drive_directives(
             let drive = &mut *drive;
             if drive.goto.is_none() {
                 drive.stats.goto_started += 1;
-                drive.goto =
-                    Some(GoTo { id, goal, leg: None, runner: OpRunner::default(), running: false, near_s: 0.0, retry_left: 0.0, held: false, ranged });
+                let on_arrival =
+                    if matches!(serving, Some((_, DirectiveKind::Investigate(_)))) { OnArrival::Stand } else { OnArrival::Finish };
+                drive.goto = Some(GoTo {
+                    id,
+                    goal,
+                    leg: None,
+                    runner: OpRunner::default(),
+                    running: false,
+                    near_s: 0.0,
+                    retry_left: 0.0,
+                    held: false,
+                    ranged,
+                    on_arrival,
+                });
             }
             let g = drive.goto.as_mut().expect("set above");
             if !g.running {
@@ -527,6 +556,7 @@ pub(crate) fn drive_directives(
             let sight = Sight { views: &views, rules: view_rules, radius_m: body_radius_m(mover) };
             let walk = Walk { cfg: &exec_cfg, ops, travel: &travel, speed, half_height, door: &door, sight };
             let mut tally = AiLinkStats::default();
+            let on_arrival = g.on_arrival;
             let step = step_goto(g, &ctx, &walk, nav, &mut intent, queries.as_deref_mut(), &mut tally);
             if matches!(step, GoToStep::Crossed(_)) {
                 tally.crossed += 1;
@@ -540,6 +570,10 @@ pub(crate) fn drive_directives(
                             .and_then(|c| c.corners().first())
                             .map_or(Vec3::ZERO, |c| pos.delta_f32(c.pos).with_y(0.0).normalize_or_zero());
                     }
+                }
+                GoToStep::Done if on_arrival == OnArrival::Stand => {
+                    // An investigation stands at its place until its limit (module docs).
+                    stand(nav, &mut intent, yaw, queries.as_deref_mut());
                 }
                 GoToStep::Done => {
                     clear_corridor_goal(nav, queries.as_deref_mut());

@@ -46,11 +46,13 @@ const NIGHT: NightEdges = NightEdges { dusk_h: 19.0, dawn_h: 6.0 };
 struct Town {
     lamps: Vec<PlacementId>,
     lamplighter_shelters: bool,
+    /// Street lamps dark by day (`AI27g`).
+    dark_by_day: bool,
 }
 
 impl Town {
     fn new() -> Self {
-        Self { lamps: vec![lamp(1), lamp(2), lamp(3), lamp(4)], lamplighter_shelters: false }
+        Self { lamps: vec![lamp(1), lamp(2), lamp(3), lamp(4)], lamplighter_shelters: false, dark_by_day: false }
     }
 }
 
@@ -65,6 +67,10 @@ impl AmbientRules for Town {
 
     fn lamp_round(&self, actor: ActorKey) -> &[PlacementId] {
         if actor == LAMPLIGHTER { &self.lamps } else { &[] }
+    }
+
+    fn lamps_dark_by_day(&self) -> bool {
+        self.dark_by_day
     }
 }
 
@@ -482,4 +488,47 @@ fn leave_minutes_spread_inside_the_jitter() {
     let none = FreeTimeConfig { leave_jitter_ms: 0, ..cfg };
     assert_eq!(leave_at(NPC, off, &none), t(0, 15, 1));
     assert_eq!(leave_at(NPC, off.plus(30_000), &none), t(0, 15, 1));
+}
+
+/// `AI27g`: rules that keep lamps dark by day give the lamplighter a dawn round of its lit lamps
+/// (lamp 4 only), default rules none; the dusk edge ends a dawn round still on the stack and pushes
+/// the dusk one; the act at a lamp is "put out" by day and "light" by night, always "light" with the
+/// default rules.
+#[test]
+fn dark_by_day_rules_walk_a_dawn_round_of_the_lit_lamps() {
+    let dark = Town { dark_by_day: true, ..Town::new() };
+    let classic = Town::new();
+    let day = AmbientKeys::default();
+    let dawn = AmbientChange { shelter: None, night: Some(false) };
+    let mut stack = record_stack(LAMPLIGHTER, t(0, 5, 0));
+    let none = free(&classic).on_change(LAMPLIGHTER, &ext(0.0), day, dawn, &mut stack, gt(t(0, 6, 0)), &ModernPolicy, &mut Vec::new());
+    assert!(none.is_none(), "default rules: no dawn round");
+    assert_eq!(shape(&stack), vec![REC]);
+
+    let pick = free(&dark).on_change(LAMPLIGHTER, &ext(0.0), day, dawn, &mut stack, gt(t(0, 6, 0)), &ModernPolicy, &mut Vec::new());
+    assert_eq!(pick.round, vec![lamp(4)], "the lit lamp only");
+    assert_eq!(shape(&stack), vec![("use", DirectiveSource::Ambient, Some(4)), REC]);
+
+    // Dusk before the round was walked: it ends, the dusk round of the lamps out replaces it.
+    let night = AmbientKeys { night: true, ..day };
+    let dusk = AmbientChange { shelter: None, night: Some(true) };
+    let mut events = Vec::new();
+    let pick = free(&dark).on_change(LAMPLIGHTER, &ext(0.0), night, dusk, &mut stack, gt(t(0, 19, 0)), &ModernPolicy, &mut events);
+    assert_eq!(pick.round, vec![lamp(1), lamp(3), lamp(2)]);
+    assert_eq!(events.len(), 1, "the dawn round's use ended: {events:?}");
+    assert_eq!(
+        shape(&stack),
+        vec![
+            ("use", DirectiveSource::Ambient, Some(1)),
+            ("use", DirectiveSource::Ambient, Some(3)),
+            ("use", DirectiveSource::Ambient, Some(2)),
+            REC,
+        ]
+    );
+
+    let cal = view();
+    for (h, m, want) in [(5, 59, LampAct::Light), (6, 0, LampAct::PutOut), (12, 0, LampAct::PutOut), (18, 59, LampAct::PutOut), (19, 0, LampAct::Light), (23, 0, LampAct::Light)] {
+        assert_eq!(lamp_act(&dark, &cal, t(1, h, m)), want, "dark by day at {h}:{m:02}");
+        assert_eq!(lamp_act(&classic, &cal, t(1, h, m)), LampAct::Light, "default rules at {h}:{m:02}");
+    }
 }

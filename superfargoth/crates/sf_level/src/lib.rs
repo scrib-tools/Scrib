@@ -103,6 +103,15 @@ pub struct Actor {
     /// spawn, or waiting at a path's stops).
     #[serde(default)]
     pub action: Option<Action>,
+    /// The host's own AI drives it (its schedules, free time, slots and doors), as it drives
+    /// any placed character; no `path` or `action` with it.
+    #[serde(default)]
+    pub ai: bool,
+    /// On watch: every target concerns it, so its awareness climbs the whole stealth ladder (a
+    /// sentry; without it a lawful player only gets a look and a greeting, ai.md "Who sight
+    /// concerns").
+    #[serde(default)]
+    pub watchful: bool,
 }
 
 /// A scripted walk: feet positions visited in order (the host steers its
@@ -172,6 +181,9 @@ pub struct CameraDef {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Placed {
+    /// Optional label other data points at (a bed, a door; unique when given).
+    #[serde(default)]
+    pub name: Option<String>,
     pub id: String,
     pub at: Vec3,
     #[serde(default)]
@@ -400,6 +412,34 @@ impl Level {
         if self.player_held.iter().any(|item| item.trim().is_empty()) {
             out.push("empty player_held item".to_owned());
         }
+        self.actor_problems(&mut out);
+        for (i, p) in self.placed.iter().enumerate() {
+            if let Some(n) = &p.name
+                && !names.insert(("placed", n.to_ascii_lowercase()))
+            {
+                out.push(format!("placed {n:?} defined twice"));
+            }
+            if p.id.trim().is_empty() {
+                out.push(format!("placed #{i}: empty id"));
+            }
+            if !p.at.is_finite() || !p.yaw.is_finite() {
+                out.push(format!("placed #{i} {:?}: position or yaw not finite", p.id));
+            }
+        }
+        if let Some(p) = self.lights.as_ref().and_then(LightRig::problem) {
+            out.push(p);
+        }
+        if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
+            out.push("interior: ambient not finite".to_owned());
+        }
+        if self.water.is_some_and(|w| !w.level.is_finite()) {
+            out.push("water: level not finite".to_owned());
+        }
+        out
+    }
+
+    /// The actors' problems ([`Self::problems`]).
+    fn actor_problems(&self, out: &mut Vec<String>) {
         for (i, a) in self.actors.iter().enumerate() {
             let label = format!("actor #{i} {:?}", a.id);
             if a.id.trim().is_empty() {
@@ -427,30 +467,20 @@ impl Level {
             {
                 out.push(format!("{label}: action needs a trigger and every > 0"));
             }
-        }
-        for (i, p) in self.placed.iter().enumerate() {
-            if p.id.trim().is_empty() {
-                out.push(format!("placed #{i}: empty id"));
-            }
-            if !p.at.is_finite() || !p.yaw.is_finite() {
-                out.push(format!("placed #{i} {:?}: position or yaw not finite", p.id));
+            if a.ai && (a.path.is_some() || a.action.is_some()) {
+                out.push(format!("{label}: an ai actor takes no path or action"));
             }
         }
-        if let Some(p) = self.lights.as_ref().and_then(LightRig::problem) {
-            out.push(p);
-        }
-        if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
-            out.push("interior: ambient not finite".to_owned());
-        }
-        if self.water.is_some_and(|w| !w.level.is_finite()) {
-            out.push("water: level not finite".to_owned());
-        }
-        out
     }
 
     /// A spawn by name (case-insensitive).
     pub fn spawn(&self, name: &str) -> Option<&Spawn> {
         self.spawns.iter().find(|s| s.name.eq_ignore_ascii_case(name))
+    }
+
+    /// A named `placed` record's index and entry (case-insensitive).
+    pub fn placed_named(&self, name: &str) -> Option<(usize, &Placed)> {
+        self.placed.iter().enumerate().find(|(_, p)| p.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name)))
     }
 
     /// The horizontal bounds (min, max) of every object's footprint, a

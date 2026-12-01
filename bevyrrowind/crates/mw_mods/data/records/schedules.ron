@@ -32,6 +32,8 @@
   )),
   // Publicans serve too: their rule comes before the shop's.
   define(kind: "mw.ai.schedule_rule", id: "mw.tavern", value: (schedule: "mw.tavern", who: Class("Publican"), order: 10)),
-  define(kind: "mw.ai.schedule_rule", id: "mw.shop", value: (schedule: "mw.shop", who: Serves, order: 20)),
+  // MA8f (Modern, owner 2026-12-01): a shop locks its entrances while its keepers are away (`night_lock` = the
+  // lock level; Guess, the level vanilla gives Balmora's house doors, 30). Taverns have none: inns stay open.
+  define(kind: "mw.ai.schedule_rule", id: "mw.shop", value: (schedule: "mw.shop", who: Serves, order: 20, night_lock: Some(30))),
   define(kind: "mw.ai.schedule_rule", id: "mw.commoner", value: (schedule: "mw.commoner", who: Wanderer, order: 30)),
 ]

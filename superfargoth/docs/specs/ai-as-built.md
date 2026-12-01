@@ -3,6 +3,107 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## AI21c: the game's relation hook (2026-12-01)
+
+`sf_ai::Concern::owner_group` (opaque host key, first owner kept on merge) carries a `ChangeOwner::Group` as
+`sf_ai_bevy::group_key` (the tag's value); `AiRelations` holds a `RelationHook` the host finds again by type
+(`hook_mut`). The game's `mw_ai::relations::MwRelations` (`ActorKey -> ActorTie {guard, faction}`, filled from the NPC
+record of each spawned AI actor by `mw_walkers_bevy::relations`) answers owner, else guard (class Guard, the class
+crime's guards share), else faction (group owner, owning NPC's or the actor's faction), else stranger. Guard outranks
+faction: a guard's duty is to the peace, not to its faction's doors. Kin and employer have no Morrowind record yet.
+
+## AI21b: the game runs discovery (2026-12-01)
+
+`mw_walkers_bevy::concerns::discover` (`AiDiscoverySystems`, game clock, `Renewing` policy, `follow_renewed` after);
+the builtin mod ships `sf_ai::DEFAULT_DRIVES` (`mw_mods::BASE_RECORDS`, drive kinds registered beside the concern
+kinds) and `walkers::add` calls `load_drives` (a db with no drive rows keeps the framework's); `mw_exterior_bevy::
+ai_concerns` reloads concern rows and drives on `RecordsChanged` without errors. The directive drive walks an
+`Investigate` like a same-worldspace `GoTo` but stands at the place instead of finishing (`OnArrival::Stand`); its
+`Limit` ends it. The game's relation hook (guards, factions) is AI21c.
+
+## AI21: discovery by tier (2026-12-01)
+
+Core `sf_ai::discover`: tier 2 `sight_checks` (board `near` within `ai.discover.sight_radius_m` 15 m, nearest first,
+at most `max_checks` 4) + `concern_ray` (`RayKind::Concern`, eye to the concern +`ray_low_m` 0.3, fallback
++`ray_high_m` 1.2 only if blocked: ≤ 2 rays per check) + `concern_seen`; tier 1 `room_pass` (`room_radius_m` 8 m, and
+the same room when both are known); tier 0 `schedule_edge` (`place_radius_m` 12 m of where it stands). No view cone
+(a concern is lasting). `Concern::owner` (actor owner from `ChangeOwner::Actor`) and the default hook
+`OwnerOrStranger`. Host `sf_ai_bevy::discovery`: `AiDiscovery::step(now, policy, events)` (a SystemParam the game's
+system calls in `AiDiscoverySystems`, after `AiConcernSystems`): ray hits wait in `AiNoticers` for the owner's next
+decision (tier 2 decides on `AiTier::decides_at`, untiered on `sf_ai::due` over the full period), tier 0 reads
+`AiLogical::take_edges` (actors the last tier-0 step or fast-forward stepped, standing at no route); `notice` with
+`AiRelations`, a heavy rung runs `arbitrate` over `AiDrives` (framework `DEFAULT_DRIVES` until the host's
+`load_drives`) for actors with a stack, the `notice` drive's win → `push_investigation` (tier 0: `wake`); every
+notice is an `AiNoticed` message (overlay consumers: look-at, AI30 bark). Tunables `ai.discover.*` in the catalog.
+Choices: rate limit per actor in a key map so it survives tier changes; the game caller, the shipped drives and the
+game's relations are AI21b.
+
+## AI20b: the Notice drive (2026-12-01)
+
+`sf_ai::notice`: `notice()` picks, of the concerns an actor discovered, the heaviest rung (`rung_for`), then
+severity, then lowest id; skips `Ignore` and concerns inside the per-actor, per-concern rate limit (`NoticeMemory`,
+`ai.notice.repeat_s` 30 s Guess) whose due ticks chain (`due + repeat`), so every decision rate notices as often.
+`NoticeAct`: Glance/Bark overlays; Investigate heavy (Confront/Report/Tidy stand in as Investigate, Flee as Glance
+until AI22/AI24/AI37); a heavy rung on a concern another actor claimed glances. Default drives `sf_ai/data/drives.ron`
+(`directive` weight 1 floor 1, `notice` weight 2 over `notice.severity` × `notice.heavy`: beats content above severity
+~0.38). A won decision → `push_investigation`: board claim, earlier investigation cancelled, `DirectiveSource::Reaction`
+(appended; modern rank 3, above Ambient, below Memory) `DirectiveKind::Investigate(Location)` (appended; tier 0 walks
+there and waits) for `ai.notice.investigate_min` 10 game minutes, origin = concern kind. `sf_ai_bevy::AiNoticeConfig`
+bound by `AiConcernPlugin`. Save: `AI_VERSION` 4 → 5, v4's source and kind frozen in `legacy::v4` (v3 and v2 now
+step through it), step 4 registered in `sf_save_bevy::sections::ai`, shape golden `sf.ai.v5.json`. No host system calls
+it yet (AI21 discovery); the game's builtin mod ships no drive records until its host runs the arbiter.
+
+## AI20a: concern rules as data (2026-12-01)
+
+`sf_ai::concern_rules`: record `sf.ai.concern_rule`, key in the id `<kind>.<relation>.<known|unknown|any>` (one row
+per key, a mod overrides by id; the kind may hold dots, split from the right), value `(rung: Confront)`. `Rung` is the
+ladder, `Ord` cheapest first; `ConcernRelation` owner (the spec's "self") / kin / employer / faction / stranger / guard,
+answered by the host's `RelationOf` hook. Lookup: exact knowledge row, else `any`, else `Ignore`; `rung_for` takes the
+culprit as known only for the observer's own `known_by`. 40 Guess rows in `concerns.ron`; `sf_ai_bevy::AiConcernRules`
+loads beside the feeds (`load_concern_feeds`). Nothing reads it yet (AI20b Notice drive).
+
+## AI19c: the concern board fed by world changes (2026-12-01)
+
+Records `sf.ai.concern_kind` (name, `merge_by_room`) and `sf.ai.concern_feed` (id = `change.*` kind: `raise` +
+severity + ttl, or `resolve`; gates `owned_only`, `witnessed_only`); framework rows `sf_ai/data/concerns.ron`
+(Guess), shipped by the game's builtin mod so mods patch them; `ConcernFeeds` gives kind ids in name order, bad rows
+refused alone. `sf_ai_bevy::AiConcernPlugin<G>`: `AiConcernInbox` of `WorldChange`s → resolve / raise per row, the
+AI19b witnesses who saw = `known_by` (culprit kept only if one did), room = `home` folded, expiry each tick; tunables
+`ai.concern.cap_per_cell` 16 / `cell_shift` -1 / `known_cap` 32. Game: `mw_walkers_bevy::concerns` forwards
+`WorldChanged`. Choices: a group owner always counts as "someone else's"; no live reload yet (records load at boot).
+
+## AI19b: event-time witness query (2026-12-01)
+
+Core `sf_ai::witness_check`: candidates with feet within the radius, nearest first (`ActorKey` on ties), capped at
+`witness_max`; *saw* = `sight_rate` (range, cone, visibility × alertness ≥ `skip_gain`, never "seen before") then a
+chest ray, head on block, cast synchronously in two batches. Host `sf_ai_bevy::AiWitnesses<G>` (system param, every
+non-`Dormant` `AiObserver`, any tier, culprit body skipped; no probe = nobody saw); `AiCannotReport` and players
+can't report. `CrimeWitnesses` = crime's `WitnessQuery` (`heard` = within the request radius: distance-only hearing,
+spaces unmodelled as in sight; `visibility` 0 unless seen). Tests `sf_ai/src/tests_witness.rs`, `sf_ai_bevy/src/witness_tests.rs`.
+
+## AI19a: concern board core `sf_ai::concern` (2026-12-01)
+
+`ConcernBoard` per (worldspace, partition cell at `cell_shift` -1 = 128 m), `cap_per_cell` 16 (both Guess, bound in
+`sf_ai_bevy` with AI19c). `raise` merges same kind + same object, or same room for kinds the host marks
+`merge_by_room` (count, max severity, latest position, longer remaining ttl, latest known culprit); a full cell evicts
+its lowest severity (oldest, then lowest id) or refuses a weaker newcomer. `resolve`, `remove`, `expire`, `claim` /
+`release`, `near` (nearest first). Kinds are `ConcernKindId` (data). Choices where the spec was silent: the merge
+moves the concern (it may sit one over its new cell's cap until expiry); 3D cells. Tests `tests_concern.rs` (9).
+
+## MA15b: damage as a stimulus, forced sight check (2026-12-01)
+
+`sf_ai_bevy::damage`: the host writes `AiDamaged { victim, by, at }`; `apply_damage` (set `AiPerceptionSystems::Damage`,
+after Hearing, free of `Drive` so the host orders it after its damage source) applies `Stimulus::Damage` with `by`
+mapped through `Perceivable` or `AiActor` at the source's feet (pose, else mover, else `at`), and forces the timer.
+Game bridge `mw_walkers_bevy::hurt`: `HitLanded` (credit) after `CombatSystems::Apply`, so the hit tick alerts.
+
+## MA15a: a landed notify forces a sight check (2026-12-01)
+
+`apply_sight` updates each meter with `update_with`; a delivered notify that raised it forces the observer's
+`AiSightTimer`, so its check runs next tick (ai.md "Tier 2 sight"), not on its stagger up to `sight_period_s` later.
+The shout's own sound already forced one at hearing time (`AI8c1`). Generic, so no `mw_ai` part was needed. Test
+`hearing_tests::a_landed_notify_forces_the_next_sight_check`.
+
 ## AI9d: `sim.cpu_tier = auto` (2026-11-26)
 
 `auto` (default) resolves on every read through `auto_cpu_tier(logical_threads, headless)`: <= 8 Floor, <= 12 Medium,

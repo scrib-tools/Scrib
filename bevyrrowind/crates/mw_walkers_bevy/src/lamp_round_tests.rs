@@ -23,7 +23,9 @@ use sf_interaction_bevy::sf_interaction::{
     ClipFamily, Frame, IkTargets, InteractableDef, LIT, LightDef, Occupancy, SlotDef, SlotKind, TagFilter, UserKey,
     VERB_RELIGHT, VERB_SNUFF, VerbDef,
 };
-use sf_interaction_bevy::{ActivateCommand, ActivationSystems, IndexChange, InteractionPlugin, InteractionUser, LightChanged, LightSystems, Lights};
+use sf_interaction_bevy::{
+    ActivateCommand, ActivationSystems, IndexChange, InteractionPlugin, InteractionUser, LightChanged, LightRest, LightSystems, Lights,
+};
 use sf_nav::DoorState;
 use sf_nav_bevy::{NavDoorStates, NavWorldGraph};
 use sf_records::RecordId;
@@ -186,7 +188,7 @@ fn assert_round_done(app: &App, round: &[DirectiveId; 4], culprit: Option<UserKe
         assert_eq!(s.status(*id), DirectiveStatus::Ended, "{id:?} ended");
     }
     assert!(s.iter().all(|d| d.spec.source != DirectiveSource::Ambient), "no free-time directive left");
-    assert_eq!(stats, LampRoundStats { relights: 3, skipped: 1 });
+    assert_eq!(stats, LampRoundStats { relights: 3, skipped: 1, snuffs: 0 });
 }
 
 /// The feet's distance from each of `A`, `C` the first frame it shows lit.
@@ -292,9 +294,60 @@ fn hanging_round(hang_max_m: f32) -> (bool, LampRoundStats, f32) {
 fn a_lantern_hung_over_bare_ground_is_lit_from_the_ground_under_it() {
     let (lit_now, stats, from) = hanging_round(LampSettings::default().hang_max_m);
     assert!(lit_now, "lit: {stats:?}");
-    assert_eq!(stats, LampRoundStats { relights: 1, skipped: 0 });
+    assert_eq!(stats, LampRoundStats { relights: 1, skipped: 0, snuffs: 0 });
     assert!(from <= 0.6, "relit standing under it: {from} m");
     let (lit_now, stats, _) = hanging_round(sf_nav::DEFAULT_EXTENT.y);
     assert!(!lit_now);
-    assert_eq!(stats, LampRoundStats { relights: 0, skipped: 1 });
+    assert_eq!(stats, LampRoundStats { relights: 0, skipped: 1, snuffs: 0 });
+}
+
+const HOUR: u64 = 60 * MIN;
+
+/// `AI27g`: the lamplighter at tier 0 with the free-time rules (night 19:00-06:00, its round
+/// `A`, `B`, `C`, lamps dark by day or not), the three lamps lit at 05:00 of day 1, then the clock
+/// skipped (a wait, fast-forwarded) to noon, 22:00 and 05:00 of day 2: at each, which lamps are lit
+/// and the round's stats.
+fn day_of_lamps(dark_by_day: bool) -> Vec<(u64, [bool; 3], LampRoundStats)> {
+    use sf_calendar::{Calendar, CalendarView};
+    let (mut app, e) = app();
+    for l in [A, B, C] {
+        app.world_mut().write_message(LightRest { placement: l, lit: true });
+    }
+    app.world_mut().resource_mut::<GameClock>().now = GameInstant(29 * HOUR);
+    let rules = mw_ai::MorrowindAmbientRules::new(sf_ai::NightEdges { dusk_h: 19.0, dawn_h: 6.0 }, std::collections::BTreeSet::new())
+        .with_round(ActorKey(KEY), vec![A, B, C])
+        .with_dark_by_day(dark_by_day);
+    app.insert_resource(sf_ai_bevy::AiAmbient::new(rules, CalendarView::new(&Calendar::default()).expect("a calendar")));
+    app.init_resource::<sf_ai_bevy::AiTimeSkips>();
+    app.world_mut().entity_mut(e).insert(Dormant);
+    app.update();
+    assert!(app.world().resource::<AiLogical>().contains(ActorKey(KEY)), "demoted");
+    assert!([A, B, C].iter().all(|l| lit(&app, *l)), "lit at 05:00");
+    let mut out = Vec::new();
+    for to in [36, 46, 53] {
+        let from = app.world().resource::<GameClock>().now;
+        app.world_mut().resource_mut::<GameClock>().now = GameInstant(to * HOUR);
+        app.world_mut().resource_mut::<sf_ai_bevy::AiTimeSkips>().record(from, GameInstant(to * HOUR));
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(app.world().resource::<AiLogical>().contains(ActorKey(KEY)), "still tier 0 at {to} h");
+        out.push((to % 24, [A, B, C].map(|l| lit(&app, l)), *app.world().resource::<LampRoundStats>()));
+    }
+    out
+}
+
+/// `AI27g` over a fast-forwarded day: with lamps dark by day the dawn round puts the three lamps
+/// out (noon: all out, three snuffs), the dusk round lights them again (22:00: all lit, three
+/// relights), and they are still lit before the next dawn; with the switch off (Classic) they stay
+/// lit all day and the lamplighter never touches them.
+#[test]
+fn street_lamps_dark_by_day_go_out_at_dawn_and_light_at_dusk() {
+    let s = |relights, snuffs| LampRoundStats { relights, snuffs, skipped: 0 };
+    assert_eq!(
+        day_of_lamps(true),
+        vec![(12, [false; 3], s(0, 3)), (22, [true; 3], s(3, 3)), (5, [true; 3], s(3, 3))],
+        "dark by day"
+    );
+    assert_eq!(day_of_lamps(false), vec![(12, [true; 3], s(0, 0)), (22, [true; 3], s(0, 0)), (5, [true; 3], s(0, 0))], "Classic");
 }

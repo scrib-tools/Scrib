@@ -340,3 +340,138 @@ teaches "Dwemer"), confirmed by the green line; reachability `the_lab_pair_chats
 `the_talk_lab_stands_the_pair_side_by_side`. Voice barks (DJ-7, DQ-25b): lab keys `7` / `8` (`LabCommand::Thief` /
 `Attack`, `mw_rpg_bevy::dialogue::lab_voices`) cue the nearest NPC's Thief / Attack voice, confirmed by the green line;
 reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. Later dialogue checks add their NPCs and keys here.
+
+## AI lab (spec AIL-S 2026-12-01; built AIL-2a1..AIL-2b2; to build AIL-2b3)
+
+`levels/ai-lab.ron`, scene `level-ai` (camera `overview`, start hour 12, weather clear, `--set ai.labels=true`; the
+labels: `superfargoth/docs/specs/ai-debug.md`). Every AI owner check runs here from now on (lane roadmap AIL rows);
+real towns are the later in-context check. NPCs come from the real records and the game's own AI drives them
+(schedules, free time, slots, doors), nothing scripted.
+
+**What the level format lacks today (checked 2026-12-01):** (1) every level actor loses its walker AI:
+`level/actors.rs` `script` removes `Walker` and `Avoider` from all of them (a path or not); (2) `sf_level::Placed` has
+no name, so lab data cannot point at a placed bed or door; (3) door links come only from the record db's cell
+references (`mw_doors_bevy` `WorldLinks::build`), so a placed door leads nowhere; (4) schedules anchor on db placements
+(`mw_ai::schedules` `ScheduleIndex::build`: post = placement, bed = an owned bed in the NPC's cell or town) and lamp
+rounds on a town's exterior cells (`mw_ai::lamp_rounds`): a level has neither. Additions (AIL-2a):
+- `sf_level::Actor.ai: bool` (default false, framework-neutral: "the host's own AI drives it"; no `path`/`action`
+  allowed with it, a load error): `script` keeps `Walker` + `Avoider` for these; the level spawner gives them the same
+  components `CharacterSpawner` gives a cell NPC.
+- `sf_level::Placed.name: Option<String>` (unique when given, as `Object.name`).
+- Game-side lab data `bevyrrowind/data/ai/labs/ai-lab.ron` (read through `sf_vfs`, patchable by a mod; mw kinds):
+  `schedules: [(actor, pattern, bed: <placed name>)]` (the pattern = a real `sf.ai.schedule` id such as `mw.shop`;
+  post = the actor's spawn; the MA8c vetoes still apply and report), `lamp_round: (lamplighter: <actor>, lamps:
+  [<placed names>])`, `doors: [(placed: <name>, to: (cell, at, yaw), locked: bool)]`. The lab module turns them into
+  `ScheduleIndex` entries, a `LampRounds` round, `DoorLinks` entries and `NpcRefusedDoors` (+ `NavDoorStates` via
+  `nav_links::door_states`, which already rebuilds when `DoorLinks` changes: `sf_nav_bevy/src/world_graph.rs:165-187`).
+  Feeding these needs one insertion API per index in `mw_ai` / `mw_doors_bevy` (no level-specific code there).
+  One way only: no link back from the tavern (its own door leads to Balmora, so a player who follows the NPC in and
+  walks out lands in Balmora: relaunch the scene). `locked` refuses the door to NPCs only: level placements carry no
+  lock data, so the player can still open it.
+
+**Stations** (a 100 x 80 m greybox floor, 25 m apart, each with a camera of its name):
+| station | what | behaviour (row) |
+|---|---|---|
+| `seats` | an open-sided roofed room: 2 `furn_de_p_chair_01`, 1 `furn_de_r_bench_01`, a table, a bed (a real bed record with a `bed.lie` slot, AIL-2a picks it from the AI14c/MA8e lists) | sit (AI14b-d), schedule bed window (MA8); lying down waits for the animation lane's lie clips (AN30c, not baked): until then `bed.lie` is never offered (`ai-slots.md` "Only playable slots") and the bed window is a stay within its 3 m radius |
+| `doors` | a wall with a swing door (a real `DOOR` record, no destination) and a second one `locked: true` | door pass (AI14f), refused door (AI12c/AI14f2) |
+| `load door` | a facade with a placed door linked to `Balmora, Eight Plates` | a traveller fades through out of view (AI12, AI-18) |
+| `shelter` | a roofed shed (collide) beside an open yard | storm shelter (AI27d) |
+| `lamps` | a row of 6 `light_com_lantern_02` on posts, out at load (the lab snuffs them through the IN19 light API) | dusk lamp round (AI27e); dark by day once AI27g lands |
+| `street` | two small houses (beds) and a shop counter on one lane | schedules: post by day, bed at night (AI11, MA8) |
+
+**Cast (real records, AIL-2a confirms each passes the MA8c vetoes and the lamp rule):** a shopkeeper on `mw.shop`
+(post at the counter, bed in house 1), two commoners on `mw.commoner` (beds in house 2 and the seats room), the
+lamplighter `eldafire` (the Seyda Neen round's, refuse rules already pass), one wanderer with no schedule (record
+`AI_W` only, the control). Five NPCs: tier 2 all, well under the High cap of 128 (AIM).
+
+**Controls: the scene kit** (`superfargoth/docs/specs/test-scene-kit.md`, merged 2026-12-01; replaces the bare key
+table AIL-S planned): `levels/ai-lab.kit.ron`, Ctrl+Backspace (pad L3+R3) opens the panel, the kit's toast confirms
+every press with the action's own text, nothing global on screen. Quick keys are `Alt+5`..`Alt+9` only (`Alt+1..4`
+would collide with the reply digits: TK-6's `quick_keys_and_the_open_chord_collide_with_no_game_or_dev_key` checks
+every kit). Sections and buttons (action id, quick key):
+| section | buttons |
+|---|---|
+| NPC | Select nearest (`select`, Alt+5), Previous (`prev`), Next (`next`), Through the load door (`door`, Alt+8), Sit on a free seat (`sit`, Alt+9) |
+| Time | Dawn 06:00 (`dawn`), Noon 12:00 (`noon`), Dusk 19:00 (`dusk`), Night 23:00 (`night`), Next schedule edge (`edge`, Alt+6) |
+| Weather | Storm on/off (`storm`, Alt+7) |
+- `select` picks the NPC whose head is nearest the screen centre (`pick_actor`); `prev` / `next` cycle the cast.
+- `dawn`..`night` skip forward to the next 06:00 / 12:00 / 19:00 / 23:00 as the game's services do (`mw_rpg_bevy/src/
+  dialogue/services.rs:1155-1168`): `GameClock::skip` **and** `AiTimeSkips::record(from, now)`, without which no
+  fast-forward runs (`sf_ai_bevy/src/logical.rs:516-527`); the NPCs are then placed by the tier-0 fast-forward (MA7b).
+  The MWScript calendar is not moved (the lab runs no scripts); `edge` skips to `edge_lead_min` game minutes (lab
+  data, 2) before the selected NPC's next schedule edge (else any cast member's), so the walk can be watched starting.
+  Hours only go forward (the stack ignores a past clock, ai-schedules.md AI11-REV), so there is no reset: relaunch.
+- `storm` toggles a forced **Ashstorm** and back to clear, on every climate (`mw_environment_bevy::weather::force_live`,
+  the C key's path, `mw_devtools_bevy/src/live_ab.rs:533-551`). Not a thunderstorm: the AI's storm key counts only
+  Ashstorm, Blight and Blizzard, Rain and Thunderstorm feed the rain key (`mw_exterior_bevy/src/ai_ambient.rs:13-16`).
+- `door` sends the selected NPC through the load door (`mw_walkers_bevy::send_to::send_to`, the `ai.sendto` verb, AI-18).
+- `sit` tells the selected NPC to sit on a free seat (`use_verb::use_near` with `seat`, the `ai.use` verb, AI-20)
+  within the lab data's `sit_radius_m` (70 m, the whole lab; AIL-4), else `mw.ai.use_radius_m` (`use_verb.rs:43`):
+  the room radius (8 m) reaches no seat from any cast post.
+- Confirmations (the action's return, shown by the kit's toast), e.g. `selected: eldafire`, `skipped to 19:00 (7 h 0
+  min)`, `storm on`, `eldafire -> Balmora, Eight Plates: 1 door`, `no NPC selected`.
+
+**Seams the storm station needs (found at AIL-2b, 2026-12-01; not in AIL-2a1):** free time shelters only the
+shelterers `mw_ai::AmbientIndex` finds in cell placements (`MorrowindAmbientRules::new(night, shelterers)`,
+`mw_ai/src/ambient.rs:157`), and "outdoors" is Morrowind's exterior only (`AmbientShelters::exterior`,
+`mw_walkers_bevy/src/ambient.rs:149,429`): a level worldspace is neither. The lab adds its shelterers (every `ai`
+actor that passes `shelter_veto`, the same rule as the index) to the rules it builds, and `AmbientShelters` gains a
+set of extra outdoor worldspaces (the lab's), framework-neutral, empty in the game. The lab's lamp round goes into
+the same rules (`with_round`), its schedules into the index before `MorrowindSchedules::new` (`ai_schedules::add`):
+all at app build, where the level setup is known.
+
+**Reachability (AIL-2b3, headless over the real install, read from the level file):**
+`every_ai_lab_station_is_reached_in_a_day` (fast-forward a day from 12:00: the shopkeeper at the counter by 08:00
+and within its bed window's 3 m after 20:00, each commoner within its bed's 3 m after 21:00, the lamplighter's round
+relights all 6 lamps after dusk, an Ashstorm forced at noon puts the commoners under the shed roof),
+`the_ai_lab_storm_key_turns_the_storm_on` (the `0` key's force makes `ai_ambient`'s storm share reach
+`ai.ambient.storm_on` in the level worldspace: a level's weather site is not proven yet; if it reads 0 the lab feeds
+its own site and says so), `the_ai_lab_load_door_links_to_the_eight_plates` (a `send_to` route of one door),
+`the_ai_lab_seats_offer_slots_every_cast_body_can_play` (the AI14c probe on the lab's furniture). The kit's keys are
+checked by TK-6's test over every `levels/*.kit.ron` (the planned `the_ai_lab_keys_are_bound_by_nothing_else` is that).
+
+Review (AIL-REV, 2026-12-01): time keys must also `AiTimeSkips::record` (skip alone fast-forwards nothing); the storm
+key forces Ashstorm (Thunderstorm is the rain key); beds are a stay until AN30c bakes lie clips (the spec said
+"sleep"); no return link from the tavern (one way) and `locked` binds NPCs only; `Z`'s radius is the existing
+`mw.ai.use_radius_m`; the storm in a level worldspace gets its own reachability test.
+
+As built (AIL-2a1, 2026-12-01; AIL-2a split in two): `sf_level::Actor.ai` (a path or action with it is a load
+problem), `Placed.name` (unique, `Level::placed_named`); `level/actors.rs` `script` leaves `ai` actors their walker and
+avoider (the spawner already gave them what `CharacterSpawner` gives). Insertion APIs, no level code in them:
+`mw_ai::schedules::ScheduleIndex::insert_placed` (named pattern, given post and bed, same vetoes / post radius /
+report; `PlacedSkip`), `mw_ai::lamp_rounds::LampRounds::insert_placed` (same lamplighter rules), and
+`mw_doors_bevy::placed_door_link` (one-way point link from the door; the caller pushes it into `DoorLinks`).
+`NpcRefusedDoors` is already a public set. The lab data file and its feed are AIL-2a2.
+
+As built (AIL-2a2, 2026-12-01): `data/ai/labs/ai-lab.ron` parsed by `mw_ai::lab::AiLabData` (Bevy-free; unknown
+fields are errors; a mod's file at `data/ai/labs/ai-lab.ron` in the VFS wins, `level::ai_lab_data::load`), fed by
+`mw_exterior_bevy::level::ai_lab_data::feed` (actor record ids and placed names resolved against the level; each miss
+or refusal one report line, the rest lands). A door `to` may omit `at`: it then arrives at the cell's own entrance,
+the first world link into it. Cast (from the real Balmora schedule report, vetoes rechecked by `mw_ai`
+`the_ai_lab_cast_passes_the_vetoes`): `clagius clanler` on `mw.shop`, `dralcea arethi` and `dralosa athren` on
+`mw.commoner`, `eldafire` lights the round. Placed names the level must carry (AIL-2b): `bed house 1`, `bed house 2`,
+`bed seats`, `lamp 1`-`lamp 6`, `locked door`, `load door`.
+
+As built (AIL-2b1, 2026-12-01): `levels/ai-lab.ron` (six stations as tabled, real furniture records checked on the
+install: `active_de_r_bed_01` beds, `in_hlaalu_door` swing + locked, `ex_common_door_01` load door, `furn_de_r_table_03`
+counter and table; wanderer = `fargoth`), `levels/ai-lab.kit.ron` (rows only), scene `level-ai` (`--set ai.labels=true`).
+`level::ai_lab::wire` runs at the end of the app build (after `mw_doors_bevy::add`): feed into `ScheduleSwitch`'s index,
+`DoorLinks`, `NpcRefusedDoors`; free time via the new `ai_ambient::AmbientBuild` (lab round + `shelter_veto` shelterers,
+`AiAmbient` rebuilt); `AmbientShelters::also_outdoors` (empty in the game) holds the lab worldspace.
+
+As built (AIL-2b2, 2026-12-01): `level::ai_lab::add` registers the eleven actions and `AiLab` (cast in level order,
+load door cell and `edge_lead_min` from the lab data via `wire`, storm flag). `select` takes the cast member on screen
+nearest the centre (no radius: the overlay pick's `pick_px` would miss a far NPC), the pick is `AiSelected`; hours wrap
+to the next day when pressed on the hour; `edge` asks `AiSchedules` (none: "schedules are off"); `storm` forces
+Ashstorm / Clear with the climate's own transition (the C key's); `sit` reads `mw.ai.use_radius_m` live.
+
+As built (AIL-2b3, 2026-12-01): `level/ai_lab_reach_tests.rs`, the four tests above over the real install (the seats
+one also needs a bake). The day runs the game's env chain at tier 0 every game minute from 12:00 (the lab cast's
+stations are in one worldspace: a straight walk). The storm test reads the real region raster's site under the lab's
+spawn: a level's weather site exists, so the lab feeds no site of its own. Not proven headless: shelter under the
+shed (tier 0 casts no roof rays, `TierZeroShelter`); AI-21 asks the owner.
+
+As built (AIL-4, 2026-12-01): AI-18 (load door) and AI-20 (sit) run in `level-ai` (kit checks + entries; Balmora stays
+the later in-context check). The review's "existing `mw.ai.use_radius_m`" for `sit` reached no seat from any post (8 m;
+the nearest post is ~34 m away): lab data `sit_radius_m` (`mw_ai::lab`, 70 m) replaces it in the lab; reachability
+`the_ai_lab_sit_key_reaches_every_seat_from_every_post`.

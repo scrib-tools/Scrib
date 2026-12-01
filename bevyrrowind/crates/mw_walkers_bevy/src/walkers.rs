@@ -1124,6 +1124,15 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     if refused > 0 {
         warn!("walkers: {refused} perception records refused (out of range)");
     }
+    // What world changes concern NPCs (AI19c): the record db's concern kinds and feeds.
+    let refused = sf_ai_bevy::load_concern_feeds(app.world_mut(), &db);
+    if refused > 0 {
+        warn!("walkers: {refused} concern feed records refused");
+    }
+    // The drives a noticing NPC arbitrates (AI21b; the framework rows ride in the builtin mod).
+    if !sf_ai_bevy::load_drives(app.world_mut(), &db) {
+        warn!("walkers: no drive records loaded (none, or refused); NPCs keep the framework drives");
+    }
     add_drive(app, vocab);
     crate::greeting::insert_records(app, &db);
     let idle_mult = gmst_float(&db, "fIdleChanceMultiplier", mw_ai::wander::IDLE_CHANCE_MULTIPLIER);
@@ -1298,6 +1307,8 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     crate::send_to::add(app);
     // AI14h: the owner's `ai.use <tag> [radius]` verb.
     crate::use_verb::add(app);
+    // AIL-1: Morrowind's names in the AI debug labels.
+    crate::labels::add(app);
     // The drive reads `AiExecSettings` without `AiExecPlugin` (it steps its own runners): bind
     // the `ai.exec.*` tunables here unless the plugin already does.
     if !app.is_plugin_added::<AiExecPlugin>() {
@@ -1949,6 +1960,14 @@ mod greeting_tests;
 #[cfg(test)]
 #[path = "greeting_sight_tests.rs"]
 mod greeting_sight_tests;
+
+#[cfg(test)]
+#[path = "concerns_tests.rs"]
+mod concerns_tests;
+
+#[cfg(test)]
+#[path = "hurt_tests.rs"]
+mod hurt_tests;
 
 #[cfg(test)]
 #[path = "schedule_edges_tests.rs"]

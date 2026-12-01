@@ -52,7 +52,7 @@ fn alarm(about: PerceptTarget, confidence: f32, hops: u8) -> Notify {
 }
 
 fn shout(notify: Notify, distance_m: f32) -> Stimulus {
-    let noise = HeardNoise { source: None, reveals_source: true, at: pos(0.0), loudness_m: SHOUT_M, distance_m };
+    let noise = HeardNoise { source: None, reveals_source: true, at: pos(0.0), loudness_m: SHOUT_M, distance_m, concerned: true };
     Stimulus::Notify { noise, notify }
 }
 
@@ -135,7 +135,7 @@ fn an_existing_entry_keeps_the_higher_level_and_its_fresher_lkp() {
     let c = cfg();
     let mut m = AwarenessMeter::new();
     // Seen at tick 98 (fresher than the alarm's tick 96 LKP) and fully alerted.
-    let seen = Stimulus::Sight { target: PLAYER, gain: 1.0, pos: pos(9.0), velocity: Vec3::X };
+    let seen = Stimulus::Sight { target: PLAYER, gain: 1.0, pos: pos(9.0), velocity: Vec3::X, concerned: true };
     assert_eq!(m.apply(&c, &seen, at(98)), StimulusOutcome::Raised(AwarenessBand::Alerted));
     m.apply(&c, &shout(alarm(PLAYER, 1.0, 0), AB_M), at(100));
     let got = tick(&mut m, &c, 116);
@@ -181,7 +181,7 @@ fn a_sleeper_gets_a_notify_only_from_a_shout_loud_enough_to_wake() {
 fn a_meter_with_a_pending_delivery_round_trips_through_serde() {
     let c = cfg();
     let mut m = AwarenessMeter::new();
-    m.apply(&c, &Stimulus::Sight { target: PLAYER, gain: 0.25, pos: pos(1.0), velocity: Vec3::X }, at(10));
+    m.apply(&c, &Stimulus::Sight { target: PLAYER, gain: 0.25, pos: pos(1.0), velocity: Vec3::X, concerned: true }, at(10));
     m.apply(&c, &shout(alarm(PerceptTarget::Actor(ActorKey(4)), 1.0, 2), AB_M), at(10));
     assert_eq!(m.pending().len(), 1);
     let json: AwarenessMeter = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();

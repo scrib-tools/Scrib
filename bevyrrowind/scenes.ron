@@ -1272,6 +1272,17 @@
             flags: ["--weather", "clear"],
             checks: ["DJ-15"],
         ),
+        // ---- AI lab (levels/ai-lab.ron, AIL-2b1; controls levels/ai-lab.kit.ron) ----
+        (
+            name: "level-ai",
+            level: "ai-lab",
+            camera: "overview",
+            hour: 12.0,
+            description: "AI lab (AIL): six stations (seats + bed, doors, a load door to the Eight Plates, a storm shed, a lamp row, a two-house street) and five NPCs from the real records driven by the game's own AI, labels on; noon, clear",
+            look_for: "every NPC's label says what it does, where to and why; they keep their hours, sit, use the doors, shelter in a storm and light the lamps at dusk",
+            flags: ["--weather", "clear", "--set", "ai.labels=true"],
+            checks: ["AI-21", "AI-18", "AI-20"],
+        ),
         (
             name: "level-water-fog",
             level: "water-lab",
