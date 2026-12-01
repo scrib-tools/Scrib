@@ -12,6 +12,7 @@ Kit(
       Toggle( id: "hit_feel", label: "Hit feel", action: "hit_feel" ),
       Choice( id: "clips", label: "Sword clips", action: "clips", options: ["Morrowind retimed", "Morrowind raw"] ),
       Readout( id: "view", label: "View (Tab)", action: "view" ),
+      Toggle( id: "hit_shapes", label: "Hit shapes and blade trail (O)", action: "hit_shapes" ),
     ]),
     ( name: "Armour", rows: [
       Choice( id: "dummy_armour", label: "Dummy armour", action: "dummy_armour", options: ["own", "bare", "full heavy"], key: "Alt+7" ),

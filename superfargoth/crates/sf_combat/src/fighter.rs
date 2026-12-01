@@ -100,6 +100,31 @@ pub struct SwingState {
     /// The soft-aim target picked early in the swing (`crate::aim`), if any.
     #[serde(default)]
     pub aim: Option<TargetId>,
+    /// What the sweep saw of the defenders it passed (diagnostics only: the whiff report when the
+    /// swing ends, [`crate::CombatEvent::Whiff`]); never read by gameplay, never saved.
+    #[serde(skip)]
+    pub probes: SmallVec<[Probe; 4]>,
+}
+
+/// The sweep's closest approach to one defender for one hit row of a swing (diagnostics, the
+/// whiff report). `hit == Probe::OUTSIDE`: the blade outside every hit window of the swing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Probe {
+    pub hit: u8,
+    pub defender: CharacterId,
+    /// Closest surface gap, m (`INFINITY`: the defender stayed outside the blade's reach), and the
+    /// hurt shape it was nearest (`None`: the body capsule or the head sphere).
+    pub gap: f32,
+    pub shape: Option<u16>,
+    /// Feet-to-feet planar distance, and how far the blade reached from the attacker's feet
+    /// (the reach prefilter's bound, m), when the defender came nearest.
+    pub dist: f32,
+    pub reach: f32,
+}
+
+impl Probe {
+    /// The `hit` of the outside-the-window probe.
+    pub const OUTSIDE: u8 = u8::MAX;
 }
 
 /// A character's combat state beside its `ActionState`: plain serde, replicated (host-only parts

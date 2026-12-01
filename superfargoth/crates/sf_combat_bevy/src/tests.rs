@@ -518,3 +518,43 @@ fn the_gate_classifies_the_equip_load_into_the_action_load() {
     ticks(&mut app);
     assert_eq!(load(&app), LoadClass::Light, "removed: Light again");
 }
+
+/// Hit detection debug: with `trace` on, each attacker keeps its last swing's swept blades (every sub-step, relative
+/// to the step's anchor), a later swing replacing the earlier one; off, nothing is kept.
+#[test]
+fn traced_sweeps_keep_the_attackers_last_swing() {
+    let mut app = app();
+    let attacker = spawn(&mut app, ATTACKER, Vec3::ZERO, 0.0);
+    spawn(&mut app, DUMMY, Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+    app.world_mut().resource_mut::<CombatData>().trace = true;
+    let mut swings = std::collections::BTreeSet::new();
+    for _ in 0..240 {
+        app.update();
+        let data = app.world().resource::<CombatData>();
+        assert!(data.trails.iter().all(|r| r.attacker == attacker), "only the attacker swings");
+        let held: std::collections::BTreeSet<_> = data.trails.iter().map(|r| r.swing).collect();
+        assert!(held.len() <= 1, "one swing kept: {held:?}");
+        swings.extend(held);
+        for r in &data.trails {
+            assert!(r.trail.segments.len() >= sf_combat::SWEEP_STEPS && r.trail.segments.iter().all(|(p, q)| p.is_finite() && q.is_finite()));
+        }
+    }
+    assert!(swings.len() >= 3, "the chain's swings each traced: {swings:?}");
+    app.world_mut().resource_mut::<CombatData>().trace = false;
+    app.update();
+    app.update();
+    assert!(app.world().resource::<CombatData>().trails.is_empty());
+}
+
+#[test]
+fn a_whiff_reads_as_one_line() {
+    use sf_combat::WhiffReason;
+    assert_eq!(
+        whiff_line("player", "sword_1h.light1", 0, "partner", WhiffReason::Gap { gap: 0.034, shape: None }),
+        "combat whiff: player sword_1h.light1 hit 0 missed partner: 34 mm beside the body capsule"
+    );
+    assert_eq!(
+        whiff_line("player", "sword_1h.heavy1", 0, "partner", WhiffReason::OutOfReach { dist: 2.31, reach: 1.85 }),
+        "combat whiff: player sword_1h.heavy1 hit 0 missed partner: out of reach (2.31 m away, the blade reaches 1.85 m)"
+    );
+}

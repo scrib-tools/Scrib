@@ -24,7 +24,7 @@ use sf_camera::{Candidate, SoftAimParams};
 use sf_coords::WorldPos;
 use sf_combat::{
     At, Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, CompiledSheet, Contact, DamageSplit, DamageType, DefenderState, Defense, HitMask, FightState, Fighter, HitStop, HurtShape,
-    GuardResult, Movesets, Offense, Outcome, Pool, PoolDelta, RegenState, Side, SocketSource, SocketTracks, SoftAimInput, SparSchedule, StandardRules, Swing, SwingPlan, Tier, Unit, Vitals, gate,
+    GuardResult, Movesets, Offense, Outcome, Pool, PoolDelta, RegenState, Side, SocketSource, SocketTracks, SoftAimInput, SparSchedule, StandardRules, Swing, SwingPlan, Tier, Unit, Vitals, WhiffReason, gate,
     load, packet_sum, soft_aim_axis, update_soft_aim,
 };
 
@@ -162,8 +162,10 @@ struct World {
     tick: Tick,
     /// The active difficulty row (C28).
     difficulty: Option<sf_combat::difficulty::DifficultyRow>,
-    /// Every combat event with its tick.
+    /// Every combat event with its tick, but whiffs.
     log: Vec<(Tick, CombatEvent)>,
+    /// Every whiff (diagnostics) with its tick.
+    whiffs: Vec<(Tick, CombatEvent)>,
 }
 
 fn loco() -> RuleKey {
@@ -180,7 +182,7 @@ impl World {
         let rules = rule_set(&sheet);
         let mut movesets = Movesets::default();
         movesets.insert(sheet.clone());
-        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), difficulty: None, log: Vec::new() }
+        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), difficulty: None, log: Vec::new(), whiffs: Vec::new() }
     }
 
     fn standard() -> Self {
@@ -285,7 +287,7 @@ impl World {
                 a.body.yaw = c.yaw;
             }
         }
-        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets, difficulty: self.difficulty.as_ref() };
+        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets, difficulty: self.difficulty.as_ref(), trace: false };
         let mut units: Vec<Unit<'_>> = self
             .actors
             .iter_mut()
@@ -293,7 +295,9 @@ impl World {
             .collect();
         let mut out = CombatOutput::default();
         sf_combat::step(&ctx, &mut units, &*self.combat, &mut out);
-        self.log.extend(out.events.iter().map(|&e| (tick, e)));
+        for &e in &out.events {
+            if matches!(e, CombatEvent::Whiff { .. }) { self.whiffs.push((tick, e)) } else { self.log.push((tick, e)) }
+        }
         out
     }
 
@@ -719,6 +723,55 @@ fn out_of_reach_never_hits() {
     w.press(ActionClass::Heavy);
     w.until_loco(0, 200);
     assert!(w.log.is_empty(), "{:?}", w.log);
+}
+
+/// A whiff names the nearest fighter and why the row landed on no one: a landed swing has none;
+/// with no reach bound (plain socket tables) a swing 3 m short passes the body by a gap; with the
+/// baked reach bound ([`SocketTracks`]) the defender is out of reach; 2 m beyond reach nobody is
+/// near enough to name.
+#[test]
+fn whiffs_say_who_was_missed_and_why() {
+    let reasons = |w: &World| -> Vec<WhiffReason> {
+        w.whiffs.iter().filter_map(|&(_, e)| if let CombatEvent::Whiff { reason, .. } = e { Some(reason) } else { None }).collect()
+    };
+    let swing = |w: &mut World| {
+        w.press(ActionClass::Light);
+        w.until_loco(0, 200);
+    };
+    let mut w = World::duel(1.0);
+    swing(&mut w);
+    assert_eq!(w.landings().len(), 1);
+    assert!(w.whiffs.is_empty(), "{:?}", w.whiffs);
+
+    let mut w = World::duel(3.0);
+    swing(&mut w);
+    let r = reasons(&w);
+    assert_eq!(r.len(), 1, "{:?}", w.whiffs);
+    let CombatEvent::Whiff { attacker, defender, hit, move_key, .. } = w.whiffs[0].1 else { unreachable!() };
+    assert_eq!((attacker, defender, hit, move_key), (w.actors[0].fighter.id, w.actors[1].fighter.id, 0, w.key("light1")));
+    // The blade's far end reaches BLADE_Z + 1 (the blade is 1 m long) + its radius; the body is 3 m away.
+    let WhiffReason::Gap { gap, shape: None } = r[0] else { panic!("{r:?}") };
+    let expected = 3.0 - 0.32 - (BLADE_Z + 1.0) - w.sheet.weapon.radius;
+    assert!(gap > 0.5 && gap < expected + 0.05, "gap {gap}, at most {expected}");
+
+    let tracks = || {
+        let mut t = SocketTracks::default();
+        for (slot, track) in sockets() {
+            t.insert(slot, track);
+        }
+        t
+    };
+    let mut w = World::duel(3.0);
+    w.sockets = Box::new(tracks());
+    swing(&mut w);
+    let r = reasons(&w);
+    let [WhiffReason::OutOfReach { dist, reach }] = r[..] else { panic!("{r:?}") };
+    assert!((dist - 3.0).abs() < 0.05 && reach < dist, "{dist} {reach}");
+
+    let mut w = World::duel(6.0);
+    w.sockets = Box::new(tracks());
+    swing(&mut w);
+    assert!(w.whiffs.is_empty(), "nobody near: {:?}", w.whiffs);
 }
 
 /// Counts `resolve_contact` calls; otherwise standard.

@@ -12,7 +12,7 @@ use sf_anim::SocketTrack;
 use smallvec::SmallVec;
 
 use crate::difficulty::{DifficultyRow, damage_scale};
-use crate::fighter::{FightState, Fighter, SwingState};
+use crate::fighter::{FightState, Fighter, Probe, SwingState};
 use crate::hitstop::{HitStop, ticks};
 use crate::packet::{DamageType, Dealt, StatusId};
 use crate::poise::{PoiseResult, escalate};
@@ -95,6 +95,8 @@ pub struct CombatCtx<'a> {
     /// The active difficulty row (C28): its damage scales apply to landed hits between a player
     /// character and a non-player. `None`: no scaling.
     pub difficulty: Option<&'a DifficultyRow>,
+    /// Record each open hit row's blade sub-steps into [`CombatOutput::trails`] (debug drawing).
+    pub trace: bool,
 }
 
 /// A body's pose after this tick's mover step and before it, in one local frame the shell picks
@@ -176,11 +178,41 @@ pub enum CombatEvent {
     ItemUse { who: CharacterId, spend: bool, apply: bool },
     /// The item-use move ended before its sip (a forced reaction, death): nothing applies (C32).
     ItemUseCancelled { who: CharacterId },
+    /// A swing ended with a hit row whose window opened and landed on no one, while a living
+    /// fighter was near (diagnostics: the shell logs it; no gameplay reads it). `defender`: the
+    /// one the blade came nearest.
+    Whiff { attacker: CharacterId, defender: CharacterId, move_key: sf_action::RuleKey, hit: u8, reason: WhiffReason },
+}
+
+/// Why a hit row landed on no one ([`CombatEvent::Whiff`]).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum WhiffReason {
+    /// The defender stood beyond the blade's reach in the window: feet-to-feet distance and the
+    /// blade's reach from the attacker's feet plus the defender's hurt extent, m.
+    OutOfReach { dist: f32, reach: f32 },
+    /// The blade met the body only outside the hit window; `gap`: its closest surface gap inside
+    /// the window, m.
+    OutsideWindow { gap: f32 },
+    /// The blade passed `gap` m from the nearest hurt shape (`shape`: its index in the defender's
+    /// limb set, `None` the body capsule or head).
+    Gap { gap: f32, shape: Option<u16> },
+}
+
+/// One open hit row's blade over one tick as the sweep tested it ([`CombatCtx::trace`]): the
+/// sub-step segments in the step's frame, and the blade's radius.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trail {
+    pub attacker: CharacterId,
+    pub hit: u8,
+    pub radius: f32,
+    pub segments: Vec<(Vec3, Vec3)>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct CombatOutput {
     pub events: Vec<CombatEvent>,
+    /// With [`CombatCtx::trace`]: this tick's swept blades.
+    pub trails: Vec<Trail>,
 }
 
 /// The start gate (pipeline item 1): classes `who` may not start now, for `Sense::refused`. A
@@ -211,12 +243,18 @@ struct Pending {
 /// (attacker, hit row, sub-step, defender) order.
 pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>], rules: &R, out: &mut CombatOutput) {
     out.events.clear();
+    out.trails.clear();
     let near: Vec<bool> = (0..units.len()).map(|i| hostile_near(units, i)).collect();
     for (u, near) in units.iter_mut().zip(near) {
-        vitals(ctx, u, rules, near);
+        vitals(ctx, u, rules, near, out);
         crate::item_use::track(ctx, u, out);
     }
-    let pending = sweep(ctx, units);
+    let (pending, probes) = sweep(ctx, units, &mut out.trails);
+    for (ai, p) in probes {
+        if let Some(sw) = units[ai].fight.swing.as_mut() {
+            note_probe(sw, p);
+        }
+    }
     let mut stops: Vec<Option<HitStop>> = vec![None; units.len()];
     for p in pending {
         resolve(ctx, units, rules, &p, &mut stops, out);
@@ -238,15 +276,16 @@ pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]
 /// charges its row's stamina; a jump (a launch start) and sprinting cost the sheet's `costs` while
 /// a hostile is `near`; regen while open (not in a combat move, or past its first `Cancel(Move)`;
 /// never on a draining sprint tick), at the guarding rate throughout a guard move (C2b).
-fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules: &R, near: bool) {
+fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules: &R, near: bool, out: &mut CombatOutput) {
     if u.fighter.dead() {
+        end_swing(ctx, u, out);
         u.fight.regen_open = false;
         return;
     }
     let spec = ctx.movesets.spec(u.fighter.moveset, u.action.mov);
     let (t0, t1) = u.output.clock;
     if u.output.started {
-        u.fight.swing = None;
+        end_swing(ctx, u, out);
         if let Some(spec) = spec.filter(|s| !s.classes.is_empty()) {
             let plan = rules.begin_swing(&Swing { attacker: u.fighter.id, move_key: u.action.mov, strength: 1.0, candidates: &[] });
             if spec.cost > 0.0 {
@@ -254,7 +293,7 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
                 u.fighter.vitals.apply(d);
             }
             if !spec.hits.is_empty() {
-                u.fight.swing = Some(SwingState { mov: u.action.mov, start: ctx.tick, plan, landed: SmallVec::default(), charged: 0, aim: None });
+                u.fight.swing = Some(SwingState { mov: u.action.mov, start: ctx.tick, plan, landed: SmallVec::default(), charged: 0, aim: None, probes: SmallVec::default() });
             }
         }
     }
@@ -272,7 +311,7 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
             }
         }
     } else {
-        u.fight.swing = None;
+        end_swing(ctx, u, out);
     }
     // Jump and sprint cost stamina only while a hostile is near (calm-world movement is free, ER);
     // a sprinting tick drains instead of regenerating.
@@ -323,12 +362,34 @@ fn hostile_near(units: &[Unit<'_>], i: usize) -> bool {
         .any(|(j, o)| j != i && o.fighter.hostile && !o.fighter.dead() && o.body.pos.distance_squared(at) <= HOSTILE_RANGE * HOSTILE_RANGE)
 }
 
+/// Defenders this far beyond the blade's reach still get a whiff probe (diagnostics only: the
+/// whiff log names a fighter standing just out of reach, not one across the field).
+// tunables: const (diagnostic log filter: decides which miss a log line names, never a hit)
+const WHIFF_NEAR: f32 = 1.5;
+
+/// The defender's hurt volume against the blade `p`-`q` (radius `r`) a share `f` of the way
+/// through the tick: the surface gap (m, <= 0 touches) and the shape it is nearest (`None`: the
+/// capsule or head).
+fn hurt_gap(d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32) -> (f32, Option<u16>) {
+    let (pos, yaw) = d.body.lerp(f);
+    (d.fighter.hurt.gap(pos, yaw, p, q, r), None)
+}
+
+/// Where the blade first touches the defender's hurt volume, if it does.
+fn hurt_touch(d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32) -> Option<Vec3> {
+    let (pos, yaw) = d.body.lerp(f);
+    d.fighter.hurt.touch(pos, yaw, p, q, r)
+}
+
 /// Item 5: each open hit row in `(t0, t1]`, the blade at [`SWEEP_STEPS`] sub-steps or more
 /// ([`sweep_steps`] of its ends' path over the tick) on the interpolated root poses, against every
 /// other living unit's hurt shape, then refined around each defender's closest sub-step
-/// ([`crate::shape::refine_min`]). The first touch of a `(row, defender)` pair not yet landed is a contact.
-fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>]) -> Vec<Pending> {
-    let mut pending = Vec::new();
+/// ([`crate::shape::refine_min`]). The first touch of a `(row, defender)` pair not yet landed is a
+/// contact. Beside the contacts: the closest approach to every defender near the blade (whiff
+/// probes; outside the windows the blade at the tick's end) and, with [`CombatCtx::trace`], the
+/// tested sub-steps.
+fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>], trails: &mut Vec<Trail>) -> (Vec<Pending>, Vec<(usize, Probe)>) {
+    let mut out = Swept { pending: Vec::new(), probes: Vec::new(), trails };
     for (ai, a) in units.iter().enumerate() {
         let Some(sw) = a.fight.swing.as_ref().filter(|s| s.plan.connects && s.mov == a.action.mov) else { continue };
         let Some(spec) = ctx.movesets.spec(a.fighter.moveset, sw.mov) else { continue };
@@ -339,100 +400,216 @@ fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>]) -> Vec<Pending> {
         let w = a.fighter.weapon;
         // Reach prefilter: defenders whose hurt shape can't meet the blade this tick are skipped.
         let reach = reach_bound(ctx.sockets, spec, w, &a.body);
-        let in_reach: Vec<bool> = units
+        // Per unit: (planar distance, reach + its hurt extent) for the living others near the blade.
+        let near: Vec<Option<(f32, f32)>> = units
             .iter()
-            .map(|d| {
-                reach.is_none_or(|r| {
-                    let gap = Vec3::new(d.body.pos.x - a.body.pos.x, 0.0, d.body.pos.z - a.body.pos.z).length();
-                    gap <= r + hurt_bound(&d.fighter.hurt, &d.body)
-                })
+            .enumerate()
+            .map(|(di, d)| {
+                if di == ai || d.fighter.dead() {
+                    return None;
+                }
+                let dist = Vec3::new(d.body.pos.x - a.body.pos.x, 0.0, d.body.pos.z - a.body.pos.z).length();
+                let bound = reach.map_or(f32::INFINITY, |r| r + hurt_bound(&d.fighter.hurt, &d.body));
+                (dist <= bound + WHIFF_NEAR).then_some((dist, bound))
             })
             .collect();
-        if !in_reach.iter().enumerate().any(|(di, &ok)| ok && di != ai) {
+        let in_reach = near.iter().map(|n| n.is_some_and(|(dist, bound)| dist <= bound)).collect();
+        let attack = Attack { ctx, units, ai, spec, sw, w, near, in_reach, t0, t1 };
+        if spec.hits.iter().all(|row| t1 < row.start || t0 >= row.end) {
+            attack.outside(&mut out);
             continue;
         }
         for (n, row) in spec.hits.iter().enumerate() {
-            let (lo, hi) = (t0.0.max(row.start.0), t1.0.min(row.end.0));
-            if t1 < row.start || t0 >= row.end || lo > hi {
-                continue;
-            }
-            let hit = u8::try_from(n).unwrap_or(u8::MAX);
-            // The blade in world space at sub-step `s` (0..=1 over `lo..=hi`) and its tick fraction.
-            let blade = |s: f32| -> Option<(Vec3, Vec3, f32)> {
-                #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let t = ClockTime(lo + ((hi - lo) as f32 * s).round() as u32);
-                #[allow(clippy::cast_precision_loss)]
-                let f = (t.0 - t0.0) as f32 / (t1.0 - t0.0) as f32;
-                let (slot, clip_t) = spec.slot_at(t)?;
-                let track = ctx.sockets.socket(slot)?;
-                let (pos, yaw) = a.body.lerp(f);
-                let rot = Quat::from_rotation_y(yaw);
-                Some((pos + rot * track.point(clip_t, w.a), pos + rot * track.point(clip_t, w.b), f))
-            };
-            // Sub-steps: the blade ends' path over the floor's sub-steps sets how many (BG-124: a fast
-            // blade moved more than its radius between five and grazed past a body).
-            let mut path = (0.0f32, 0.0f32);
-            let mut last: Option<(Vec3, Vec3)> = None;
-            for k in 0..SWEEP_STEPS {
-                #[allow(clippy::cast_precision_loss)]
-                let Some((p, q, _)) = blade(k as f32 / (SWEEP_STEPS - 1) as f32) else { continue };
-                if let Some((lp, lq)) = last {
-                    path = (path.0 + p.distance(lp), path.1 + q.distance(lq));
-                }
-                last = Some((p, q));
-            }
-            let steps = sweep_steps(path.0.max(path.1), w.radius);
-            let open = |di: usize, d: &Unit<'_>| di != ai && in_reach[di] && !d.fighter.dead() && !sw.landed.iter().any(|&(h, id)| h == hit && id == d.fighter.id);
-            let mut found: Vec<usize> = Vec::new();
-            // Per defender, the sub-step where the blade came closest without touching: (gap m, k).
-            let mut closest: Vec<(f32, usize)> = vec![(f32::INFINITY, 0); units.len()];
+            attack.row(n, row, &mut out);
+        }
+    }
+    (out.pending, out.probes)
+}
+
+/// What the sweep found this tick.
+struct Swept<'t> {
+    pending: Vec<Pending>,
+    probes: Vec<(usize, Probe)>,
+    trails: &'t mut Vec<Trail>,
+}
+
+/// One attacker's swing this tick, against every unit.
+struct Attack<'s, 'c, 'u> {
+    ctx: &'s CombatCtx<'c>,
+    units: &'s [Unit<'u>],
+    ai: usize,
+    spec: &'s MoveSpec,
+    sw: &'s SwingState,
+    w: WeaponShape,
+    near: Vec<Option<(f32, f32)>>,
+    in_reach: Vec<bool>,
+    t0: ClockTime,
+    t1: ClockTime,
+}
+
+impl Attack<'_, '_, '_> {
+    fn probe(&self, hit: u8, di: usize, gap: f32, shape: Option<u16>) -> (usize, Probe) {
+        let (dist, reach) = self.near[di].unwrap_or((f32::INFINITY, f32::INFINITY));
+        (self.ai, Probe { hit, defender: self.units[di].fighter.id, gap, shape, dist, reach })
+    }
+
+    /// Outside the windows: the blade at the tick's end, for the "met the body only outside the
+    /// window" whiff reason.
+    fn outside(&self, out: &mut Swept<'_>) {
+        let a = &self.units[self.ai];
+        let Some((slot, clip_t)) = self.spec.slot_at(self.t1) else { return };
+        let Some(track) = self.ctx.sockets.socket(slot) else { return };
+        let rot = Quat::from_rotation_y(a.body.yaw);
+        let (p, q) = (a.body.pos + rot * track.point(clip_t, self.w.a), a.body.pos + rot * track.point(clip_t, self.w.b));
+        for (di, d) in self.units.iter().enumerate().filter(|&(di, _)| self.in_reach[di]) {
+            let (g, shape) = hurt_gap(d, 1.0, p, q, self.w.radius);
+            out.probes.push(self.probe(Probe::OUTSIDE, di, g, shape));
+        }
+    }
+
+    /// The blade in world space at sub-step `s` (0..=1 over `lo..=hi`) and its tick fraction.
+    fn blade(&self, (lo, hi): (u32, u32), s: f32) -> Option<(Vec3, Vec3, f32)> {
+        let a = &self.units[self.ai];
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let t = ClockTime(lo + ((hi - lo) as f32 * s).round() as u32);
+        #[allow(clippy::cast_precision_loss)]
+        let f = (t.0 - self.t0.0) as f32 / (self.t1.0 - self.t0.0) as f32;
+        let (slot, clip_t) = self.spec.slot_at(t)?;
+        let track = self.ctx.sockets.socket(slot)?;
+        let (pos, yaw) = a.body.lerp(f);
+        let rot = Quat::from_rotation_y(yaw);
+        Some((pos + rot * track.point(clip_t, self.w.a), pos + rot * track.point(clip_t, self.w.b), f))
+    }
+
+    /// Hit row `n` if its window overlaps the tick: sub-steps, then a refinement per defender
+    /// none of them touched.
+    fn row(&self, n: usize, row: &HitRow, out: &mut Swept<'_>) {
+        let (t0, t1, w, units) = (self.t0, self.t1, self.w, self.units);
+        let span = (t0.0.max(row.start.0), t1.0.min(row.end.0));
+        if t1 < row.start || t0 >= row.end || span.0 > span.1 {
+            return;
+        }
+        let hit = u8::try_from(n).unwrap_or(u8::MAX);
+        let open = |di: usize, d: &Unit<'_>| self.in_reach[di] && !self.sw.landed.iter().any(|&(h, id)| h == hit && id == d.fighter.id);
+        // Out of reach this tick: a probe each, no sweep.
+        for di in (0..units.len()).filter(|&di| self.near[di].is_some() && !self.in_reach[di]) {
+            out.probes.push(self.probe(hit, di, f32::INFINITY, None));
+        }
+        if !units.iter().enumerate().any(|(di, d)| open(di, d)) {
+            return;
+        }
+        let blade = |s: f32| self.blade(span, s);
+        // Sub-steps: the blade ends' path over the floor's sub-steps sets how many (BG-124: a fast
+        // blade moved more than its radius between five and grazed past a body).
+        let mut path = (0.0f32, 0.0f32);
+        let mut last: Option<(Vec3, Vec3)> = None;
+        for k in 0..SWEEP_STEPS {
             #[allow(clippy::cast_precision_loss)]
-            let spacing = 1.0 / (steps - 1) as f32;
-            for k in 0..steps {
-                #[allow(clippy::cast_precision_loss)]
-                let Some((p, q, f)) = blade(k as f32 * spacing) else { continue };
-                for (di, d) in units.iter().enumerate() {
-                    if !open(di, d) || found.contains(&di) {
-                        continue;
-                    }
-                    let (dpos, dyaw) = d.body.lerp(f);
-                    if let Some(point) = d.fighter.hurt.touch(dpos, dyaw, p, q, w.radius) {
-                        found.push(di);
-                        pending.push(Pending { attacker: ai, defender: di, hit, row: *row, point });
-                    } else {
-                        let g = d.fighter.hurt.gap(dpos, dyaw, p, q, w.radius);
-                        if g < closest[di].0 {
-                            closest[di] = (g, k);
-                        }
-                    }
-                }
+            let Some((p, q, _)) = blade(k as f32 / (SWEEP_STEPS - 1) as f32) else { continue };
+            if let Some((lp, lq)) = last {
+                path = (path.0 + p.distance(lp), path.1 + q.distance(lq));
             }
-            // A graze between two sub-steps (BG-124: the blade's tip at full extension dips a few mm
-            // into a body and back out between two samples): the gap's minimum around the closest
-            // sub-step, by ternary search over its two neighbouring intervals.
+            last = Some((p, q));
+        }
+        let steps = sweep_steps(path.0.max(path.1), w.radius);
+        let mut found: Vec<usize> = Vec::new();
+        // Per defender, the sub-step where the blade came closest without touching: (gap m, k, shape).
+        let mut closest: Vec<(f32, usize, Option<u16>)> = vec![(f32::INFINITY, 0, None); units.len()];
+        let mut trail = self.ctx.trace.then(|| Trail { attacker: units[self.ai].fighter.id, hit, radius: w.radius, segments: Vec::with_capacity(steps) });
+        #[allow(clippy::cast_precision_loss)]
+        let spacing = 1.0 / (steps - 1) as f32;
+        for k in 0..steps {
+            #[allow(clippy::cast_precision_loss)]
+            let Some((p, q, f)) = blade(k as f32 * spacing) else { continue };
+            if let Some(t) = &mut trail {
+                t.segments.push((p, q));
+            }
             for (di, d) in units.iter().enumerate() {
-                let (g, k) = closest[di];
-                if !g.is_finite() || !open(di, d) || found.contains(&di) {
+                if !open(di, d) || found.contains(&di) {
                     continue;
                 }
-                let gap_at = |s: f32| {
-                    blade(s).map_or(f32::INFINITY, |(p, q, f)| {
-                        let (dpos, dyaw) = d.body.lerp(f);
-                        d.fighter.hurt.gap(dpos, dyaw, p, q, w.radius)
-                    })
-                };
-                #[allow(clippy::cast_precision_loss)]
-                let s = refine_min(gap_at, ((k as f32) - 1.0).max(0.0) * spacing, ((k as f32 + 1.0) * spacing).min(1.0));
-                let Some((p, q, f)) = blade(s) else { continue };
-                let (dpos, dyaw) = d.body.lerp(f);
-                if let Some(point) = d.fighter.hurt.touch(dpos, dyaw, p, q, w.radius) {
+                if let Some(point) = hurt_touch(d, f, p, q, w.radius) {
                     found.push(di);
-                    pending.push(Pending { attacker: ai, defender: di, hit, row: *row, point });
+                    out.pending.push(Pending { attacker: self.ai, defender: di, hit, row: *row, point });
+                } else {
+                    let (g, shape) = hurt_gap(d, f, p, q, w.radius);
+                    if g < closest[di].0 {
+                        closest[di] = (g, k, shape);
+                    }
                 }
             }
         }
+        out.trails.extend(trail);
+        // A graze between two sub-steps (BG-124: the blade's tip at full extension dips a few mm
+        // into a body and back out between two samples): the gap's minimum around the closest
+        // sub-step, by ternary search over its two neighbouring intervals.
+        for (di, d) in units.iter().enumerate() {
+            if found.contains(&di) {
+                out.probes.push(self.probe(hit, di, 0.0, None));
+                continue;
+            }
+            let (g, k, shape) = closest[di];
+            if !g.is_finite() || !open(di, d) {
+                continue;
+            }
+            let gap_at = |s: f32| blade(s).map_or(f32::INFINITY, |(p, q, f)| hurt_gap(d, f, p, q, w.radius).0);
+            #[allow(clippy::cast_precision_loss)]
+            let s = refine_min(gap_at, ((k as f32) - 1.0).max(0.0) * spacing, ((k as f32 + 1.0) * spacing).min(1.0));
+            let Some((p, q, f)) = blade(s) else { continue };
+            if let Some(point) = hurt_touch(d, f, p, q, w.radius) {
+                out.pending.push(Pending { attacker: self.ai, defender: di, hit, row: *row, point });
+                out.probes.push(self.probe(hit, di, 0.0, None));
+            } else {
+                let (rg, rshape) = hurt_gap(d, f, p, q, w.radius);
+                let (g, shape) = if rg < g { (rg, rshape) } else { (g, shape) };
+                out.probes.push(self.probe(hit, di, g, shape));
+            }
+        }
     }
-    pending
+}
+
+/// Keeps a swing's closest approach per `(hit row, defender)`.
+fn note_probe(sw: &mut SwingState, p: Probe) {
+    let Some(old) = sw.probes.iter_mut().find(|o| o.hit == p.hit && o.defender == p.defender) else {
+        sw.probes.push(p);
+        return;
+    };
+    if p.gap < old.gap || (!old.gap.is_finite() && !p.gap.is_finite() && p.dist - p.reach < old.dist - old.reach) {
+        *old = p;
+    }
+}
+
+/// The swing ends (a new move, a forced reaction, death): every hit row whose window opened and
+/// landed on no one, with a fighter near, is a [`CombatEvent::Whiff`] naming the nearest one and
+/// why. A row whose blade touched someone without landing (i-frames) is no whiff.
+fn end_swing(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, out: &mut CombatOutput) {
+    let Some(sw) = u.fight.swing.take() else { return };
+    let Some(spec) = ctx.movesets.spec(u.fighter.moveset, sw.mov) else { return };
+    if !sw.plan.connects {
+        return;
+    }
+    // Finite gaps first (nearest), then the out-of-reach ones by how far beyond reach.
+    let key = |p: &Probe| if p.gap.is_finite() { p.gap } else { 1e3 + p.dist - p.reach };
+    for n in 0..spec.hits.len().min(32) {
+        let hit = u8::try_from(n).unwrap_or(u8::MAX);
+        if sw.charged & (1 << n) == 0 || sw.landed.iter().any(|&(h, _)| h == hit) {
+            continue;
+        }
+        // Nobody within `WHIFF_NEAR` of the blade (or of its reach): a swing at the air.
+        let Some(best) = sw.probes.iter().filter(|p| p.hit == hit && (p.gap <= WHIFF_NEAR || !p.gap.is_finite())).min_by(|a, b| key(a).total_cmp(&key(b))) else { continue };
+        if best.gap <= 0.0 {
+            continue;
+        }
+        let outside = sw.probes.iter().find(|p| p.hit == Probe::OUTSIDE && p.defender == best.defender).map_or(f32::INFINITY, |p| p.gap);
+        let reason = if !best.gap.is_finite() {
+            WhiffReason::OutOfReach { dist: best.dist, reach: best.reach }
+        } else if outside <= 0.0 {
+            WhiffReason::OutsideWindow { gap: best.gap }
+        } else {
+            WhiffReason::Gap { gap: best.gap, shape: best.shape }
+        };
+        out.events.push(CombatEvent::Whiff { attacker: u.fighter.id, defender: best.defender, move_key: sw.mov, hit, reason });
+    }
 }
 
 /// The difficulty's damage scale (C28) on a contact's health damage and its packet: after the

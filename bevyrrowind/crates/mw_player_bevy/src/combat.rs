@@ -66,7 +66,7 @@ use sf_combat_bevy::{
     CombatData, CombatSystems, Combatant, LockMarkerPlugin, LockMarkerTemplate, LockOwner, SfCombatPlugin, SfLockOnPlugin,
 };
 /// The enemy bar options (C30), for the test levels' keys.
-pub use sf_combat_bevy::CombatHudSettings;
+pub use sf_combat_bevy::{CombatGizmos, CombatHudSettings};
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
 use sf_physics_bevy::Physics;
@@ -531,7 +531,7 @@ pub const GIZMOS_KEY: bevy_input::keyboard::KeyCode = bevy_input::keyboard::KeyC
 /// [`GIZMOS_KEY`] toggles the combat gizmos.
 #[cfg(feature = "debug")]
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn toggle_gizmos(keys: Option<Res<bevy_input::ButtonInput<bevy_input::keyboard::KeyCode>>>, gizmos: Option<ResMut<sf_combat_bevy::CombatGizmos>>) {
+fn toggle_gizmos(keys: Option<Res<bevy_input::ButtonInput<bevy_input::keyboard::KeyCode>>>, gizmos: Option<ResMut<CombatGizmos>>) {
     let (Some(keys), Some(mut gizmos)) = (keys, gizmos) else { return };
     if keys.just_pressed(GIZMOS_KEY) {
         gizmos.enabled = !gizmos.enabled;

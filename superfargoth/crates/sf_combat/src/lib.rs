@@ -39,7 +39,7 @@ pub mod tokens;
 
 pub use aim::{SoftAimInput, soft_aim_axis, soft_aim_wanted, update_soft_aim};
 pub use feel::{FeelPatch, FeelTuning, HitFeel, HitFeelDef, HitFeelRowDef, HitFeelTable, Rumble};
-pub use fighter::{Defense, FightState, Fighter, Offense, Pool, SwingState, Vitals};
+pub use fighter::{Defense, FightState, Fighter, Offense, Pool, Probe, SwingState, Vitals};
 pub use hitstop::{HitStop, ticks};
 pub use item_use::{UseRun, UseTuning};
 pub use load::LoadTiers;
@@ -69,4 +69,4 @@ pub use sheet::{
     SlotSpan, WeaponDef, WindowDef, compile, load,
 };
 pub use spar::SparSchedule;
-pub use step::{Body, CombatCtx, CombatEvent, CombatOutput, GuardResult, HOSTILE_RANGE, SocketSource, SocketTracks, Unit, gate, step};
+pub use step::{Body, CombatCtx, CombatEvent, CombatOutput, GuardResult, HOSTILE_RANGE, SocketSource, SocketTracks, Trail, Unit, WhiffReason, gate, step};

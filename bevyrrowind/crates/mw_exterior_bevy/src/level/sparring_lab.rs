@@ -25,10 +25,13 @@
 //! - **Townspeople** (owner check CB-17a): two level actors (`levels/sparring.ron`) 4 m east of the start become
 //!   fighters near the drawn sword (`mw_player_bevy::npc_fighters`): they flinch, fall to the armed knockdown blow
 //!   (which primes them too) and die; they never strike back.
+//! - **Hit shapes** (`hit_shapes`, also the dev key O, `mw_player_bevy::combat::GIZMOS_KEY`): the combat gizmos
+//!   (`sf_combat_bevy::CombatGizmos`: hurt shapes, the blade, each attacker's last swept blade); either way the toast
+//!   confirms it. Every whiff is one `combat whiff:` log line (`sf_combat_bevy`).
 //! - The cook's tunables (`mw.combat.clips.*`, `.accent.*`) stay live in the console `set` and the dev tunables panel.
 
 use bevy::prelude::*;
-use mw_player_bevy::combat::{ClipSource, CombatHudSettings, CombatTuning, PlayerView};
+use mw_player_bevy::combat::{ClipSource, CombatGizmos, CombatHudSettings, CombatTuning, PlayerView};
 use mw_player_bevy::dummy::{DummyBoss, KnockdownBlow};
 use mw_player_bevy::move_preview::{self, MovePreview, POSE_MOVES};
 use mw_player_bevy::poise::{DummyOutfit, DummyPoise, PlayerArmour, PlayerLoad, PoiseOverride};
@@ -108,7 +111,8 @@ pub fn add(app: &mut App) {
         .init_resource::<DummyBoss>()
         .init_resource::<CombatHudSettings>()
         .init_resource::<Fighters>()
-        .add_systems(Update, fighters);
+        .init_resource::<CombatGizmos>()
+        .add_systems(Update, (fighters, confirm_hit_shapes));
     app.kit_action("next_move", |w, _| {
         let i = w.resource::<MoveCursor>().0 % POSE_MOVES.len();
         w.resource_mut::<MovePreview>().request = Some(POSE_MOVES[i].to_owned());
@@ -169,7 +173,33 @@ pub fn add(app: &mut App) {
         h.poise = flag(v, h.poise);
         format!("poise meter set: {}", on_off(h.poise))
     })
-    .kit_value("poise_meter", |w| Some(KitValue::Bool(w.resource::<CombatHudSettings>().poise)));
+    .kit_value("poise_meter", |w| Some(KitValue::Bool(w.resource::<CombatHudSettings>().poise)))
+    .kit_action("hit_shapes", |w, v| {
+        let mut g = w.resource_mut::<CombatGizmos>();
+        g.enabled = flag(v, g.enabled);
+        hit_shapes_label(g.enabled)
+    })
+    .kit_value("hit_shapes", |w| Some(KitValue::Bool(w.resource::<CombatGizmos>().enabled)));
+}
+
+/// The toast for the hit shapes switch.
+#[must_use]
+pub fn hit_shapes_label(on: bool) -> String {
+    format!("hit shapes set: {}", on_off(on))
+}
+
+/// The dev key O flips the gizmos outside the kit: the toast confirms it as the row does.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn confirm_hit_shapes(gizmos: Res<CombatGizmos>, time: Res<Time<Real>>, toast: Option<ResMut<sf_scenekit_bevy::KitToast>>, mut last: Local<Option<bool>>) {
+    let on = gizmos.enabled;
+    if last.replace(on).is_some_and(|was| was != on)
+        && let Some(mut toast) = toast
+    {
+        let text = hit_shapes_label(on);
+        if toast.text != text || toast.at.is_none() {
+            toast.show(text, time.elapsed_secs());
+        }
+    }
 }
 
 /// Copies the fighters' numbers for the readouts.
@@ -217,9 +247,23 @@ mod tests {
         let tunables = app.world().resource::<sf_tunables_bevy::Tunables>();
         let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
         kit.check_bindings(|t| tunables.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
-        assert_eq!(kit.rows().count(), 13);
+        assert_eq!(kit.rows().count(), 14);
         let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
         assert_eq!(keys, [5, 6, 7, 8, 9], "Alt+1..4 would also pick a dialogue reply");
+    }
+
+    /// Hit detection debug: the hit shapes row flips the combat gizmos and confirms each; the dev key's flip
+    /// (anything else setting the switch) is confirmed by the same toast.
+    #[test]
+    fn the_hit_shapes_row_flips_the_gizmos_and_confirms_each() {
+        let mut app = lab();
+        assert_eq!(row(&mut app, "hit_shapes"), "hit shapes set: ON");
+        assert!(app.world().resource::<CombatGizmos>().enabled);
+        assert_eq!(shows(&app, "hit_shapes"), "ON");
+        app.update();
+        app.world_mut().resource_mut::<CombatGizmos>().enabled = false;
+        app.update();
+        assert_eq!(app.world().resource::<sf_scenekit_bevy::KitToast>().text, "hit shapes set: OFF", "the O key's flip is confirmed");
     }
 
     /// TK-8: J (and every other old lab letter) is no longer read by the lab.

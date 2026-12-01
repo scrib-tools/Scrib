@@ -115,8 +115,9 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
             .add_systems(FixedUpdate, (flash, feel::hit_feel).in_set(CombatSystems::Apply));
         // Only where Bevy's gizmo plugin runs (`GizmoConfigStore`): a headless app or test built
         // with `debug` (`--all-features`) has none, and `Gizmos` would fail validation.
+        app.init_resource::<CombatGizmos>();
         #[cfg(feature = "debug")]
-        app.init_resource::<CombatGizmos>()
+        app.add_systems(bevy_app::Update, trace_with_gizmos)
             .add_systems(bevy_app::PostUpdate, draw_gizmos.run_if(resource_exists::<bevy_gizmos::config::GizmoConfigStore>));
     }
 }
@@ -130,6 +131,34 @@ pub struct CombatData {
     pub difficulty: Option<sf_combat::difficulty::DifficultyRow>,
     /// The last step's events (tests, overlays); cleared each tick.
     pub events: Vec<CombatEvent>,
+    /// Record the swept blades ([`CombatData::trails`]); the gizmo toggle sets it.
+    pub trace: bool,
+    /// With `trace`: each attacker's last swing as the sweep tested it, sub-step by sub-step.
+    pub trails: Vec<TrailRecord>,
+}
+
+/// One hit row's swept blade over one tick ([`CombatData::trails`]): `trail`'s points are
+/// relative to `anchor`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrailRecord {
+    pub attacker: Entity,
+    /// The swing's start tick (a new swing replaces the attacker's records).
+    pub swing: sf_action::Tick,
+    pub anchor: WorldPos,
+    pub trail: sf_combat::Trail,
+}
+
+/// A whiff as one log line: who swung what, who stood nearest and why the row landed on no one.
+#[must_use]
+pub fn whiff_line(attacker: &str, mov: &str, hit: u8, defender: &str, reason: sf_combat::WhiffReason) -> String {
+    use sf_combat::WhiffReason;
+    let why = match reason {
+        WhiffReason::OutOfReach { dist, reach } => format!("out of reach ({dist:.2} m away, the blade reaches {reach:.2} m)"),
+        WhiffReason::OutsideWindow { gap } => format!("window closed (the blade met the body only outside the hit window; {:.0} mm off inside it)", gap * 1000.0),
+        WhiffReason::Gap { gap, shape: None } => format!("{:.0} mm beside the body capsule", gap * 1000.0),
+        WhiffReason::Gap { gap, shape: Some(s) } => format!("{:.0} mm beside limb shape {s}", gap * 1000.0),
+    };
+    format!("combat whiff: {attacker} {mov} hit {hit} missed {defender}: {why}")
 }
 
 /// A fighting character: its fighter (vitals, shapes, numbers) and combat state beside its
@@ -249,6 +278,7 @@ fn step<R: CombatRules + Resource>(
     mut data: ResMut<CombatData>,
     rules: Res<R>,
     mut fighters: Query<(Entity, &mut Combatant, &mut ActionCharacter, &ActionBody, Has<PlayerControls>)>,
+    names: Query<&Name>,
     mut hits: MessageWriter<HitLanded>,
     mut deaths: MessageWriter<CombatantDied>,
     mut uses: MessageWriter<ItemUse>,
@@ -271,11 +301,22 @@ fn step<R: CombatRules + Resource>(
             Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, player: *player }
         })
         .collect();
-    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref() };
+    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), trace: data.trace };
     let mut out = CombatOutput::default();
     sf_combat::step(&ctx, &mut units, &*rules, &mut out);
     let ids: HashMap<_, _> = units.iter().zip(&entities).map(|(u, &e)| (u.fighter.id, e)).collect();
+    let swings: HashMap<_, _> = units.iter().filter_map(|u| u.fight.swing.as_ref().map(|s| (u.fighter.id, s.start))).collect();
     drop(units);
+    if data.trace {
+        for t in out.trails.drain(..) {
+            let (Some(&attacker), Some(&swing)) = (ids.get(&t.attacker), swings.get(&t.attacker)) else { continue };
+            data.trails.retain(|r| r.attacker != attacker || r.swing == swing);
+            data.trails.push(TrailRecord { attacker, swing, anchor, trail: t });
+        }
+    } else {
+        data.trails.clear();
+    }
+    let name = |e: Entity| names.get(e).map_or_else(|_| format!("{e}"), |n| n.as_str().to_owned());
     for e in &out.events {
         match *e {
             CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup } => {
@@ -300,6 +341,12 @@ fn step<R: CombatRules + Resource>(
                     cancels.write(ItemUseCancelled { who });
                 }
             }
+            CombatEvent::Whiff { attacker, defender, move_key, hit, reason } => {
+                if let (Some(&a), Some(&d)) = (ids.get(&attacker), ids.get(&defender)) {
+                    let mov = data.movesets.sheets.values().find_map(|s| s.moves.moves.get(&move_key)).map_or_else(|| format!("{move_key:?}"), |m| m.id.clone());
+                    bevy_log::info!("{}", whiff_line(&name(a), &mov, hit, &name(d), reason));
+                }
+            }
             CombatEvent::Evaded { .. } | CombatEvent::Missed { .. } => {}
         }
     }
@@ -318,13 +365,23 @@ fn flash(fighters: Query<(Entity, &ActionCharacter), With<Combatant>>, mut out: 
 // --- Gizmos ---------------------------------------------------------------------------------
 
 /// Combat gizmos: the weapon segment of a playing combat move (red while a hit window is open,
-/// yellow otherwise) and every combatant's hurt capsule and head (green; cyan in i-frames).
-/// Toggle `enabled` (the content binds it to its dev overlay). Drawn only when the app has Bevy's
-/// gizmo plugin (`GizmoConfigStore`; headless apps have none).
-#[cfg(feature = "debug")]
+/// yellow otherwise), each attacker's last swing as the sweep tested it (orange: every sub-step's
+/// blade, [`CombatData::trails`]) and every combatant's hurt capsule and head (green; cyan in
+/// i-frames). Toggle `enabled` (the content binds it to its dev overlay). Drawn only with the `debug` feature
+/// and when the app has Bevy's gizmo plugin (`GizmoConfigStore`; headless apps have none); the
+/// switch itself always exists, so a test level can offer it in any build.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct CombatGizmos {
     pub enabled: bool,
+}
+
+/// The sweep records its blades ([`CombatData::trace`]) while the gizmos are on.
+#[cfg(feature = "debug")]
+#[allow(clippy::needless_pass_by_value)]
+fn trace_with_gizmos(settings: Res<CombatGizmos>, mut data: ResMut<CombatData>) {
+    if data.trace != settings.enabled {
+        data.trace = settings.enabled;
+    }
 }
 
 #[cfg(feature = "debug")]
@@ -334,11 +391,29 @@ fn draw_gizmos(
     data: Res<CombatData>,
     mut gizmos: bevy_gizmos::gizmos::Gizmos,
     fighters: Query<(&Combatant, &ActionCharacter, &bevy_transform::components::GlobalTransform)>,
+    bodies: Query<&ActionBody>,
 ) {
     use bevy_color::Color;
     use sf_combat::SocketSource;
     if !settings.enabled {
         return;
+    }
+    // Each attacker's last swing as the sweep tested it: every sub-step's blade (orange), its
+    // hilt and tip paths joined.
+    let trail = Color::srgb(1.0, 0.5, 0.05);
+    for r in &data.trails {
+        let Ok(body) = bodies.get(r.attacker) else { continue };
+        let at = body.frame_origin.delta_f32(r.anchor);
+        let mut last: Option<(bevy_math::Vec3, bevy_math::Vec3)> = None;
+        for &(p, q) in &r.trail.segments {
+            let (p, q) = (at + p, at + q);
+            gizmos.line(p, q, trail);
+            if let Some((lp, lq)) = last {
+                gizmos.line(lp, p, trail);
+                gizmos.line(lq, q, trail);
+            }
+            last = Some((p, q));
+        }
     }
     for (c, character, gt) in &fighters {
         let spec = data.movesets.spec(c.fighter.moveset, character.state.mov);

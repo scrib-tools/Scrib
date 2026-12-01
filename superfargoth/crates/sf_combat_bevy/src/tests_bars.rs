@@ -103,7 +103,7 @@ fn first_person_swing_aim_shows_its_target_miss_included_then_holds_and_fades() 
     let me = player(&mut app);
     let a = spawn(&mut app, CharacterId(2), 2.0, 100.0);
     let b = spawn(&mut app, CharacterId(3), 4.0, 100.0);
-    let swing = SwingState { mov: RuleKey::of("light1"), start: Tick(0), plan: SwingPlan::FULL, landed: std::iter::empty().collect(), charged: 0, aim: Some(TargetId(2)) };
+    let swing = SwingState { mov: RuleKey::of("light1"), start: Tick(0), plan: SwingPlan::FULL, landed: std::iter::empty().collect(), charged: 0, aim: Some(TargetId(2)), probes: std::iter::empty().collect() };
     app.world_mut().get_mut::<Combatant>(me).unwrap().fight.swing = Some(swing);
     for n in [0, 30, 60] {
         let bars = frame(&mut app, n);
@@ -116,7 +116,7 @@ fn first_person_swing_aim_shows_its_target_miss_included_then_holds_and_fades() 
     assert_eq!(alpha(&frame(&mut app, 60 + 210)), None);
     // A lock outranks the soft aim.
     let mut swing = app.world().get::<Combatant>(me).unwrap().fight.clone();
-    swing.swing = Some(SwingState { mov: RuleKey::of("light1"), start: Tick(300), plan: SwingPlan::FULL, landed: std::iter::empty().collect(), charged: 0, aim: Some(TargetId(2)) });
+    swing.swing = Some(SwingState { mov: RuleKey::of("light1"), start: Tick(300), plan: SwingPlan::FULL, landed: std::iter::empty().collect(), charged: 0, aim: Some(TargetId(2)), probes: std::iter::empty().collect() });
     app.world_mut().get_mut::<Combatant>(me).unwrap().fight = swing;
     app.world_mut().entity_mut(me).insert(LockOn(b));
     assert_eq!(frame(&mut app, 300).target.map(|t| t.entity), Some(b));
