@@ -154,11 +154,7 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Q1: while you watch, does it stand at the door rather than vanish in front of you? (expected yes)
 - Q2: once you looked away and went in, is it inside The Eight Plates? (expected yes)
 - Q3: is it there exactly once, and is there no copy of it left standing in the lab? (expected yes)
-- Status: awaiting owner (moved into the lab 2026-12-01; the Balmora run was never rated). Reachable: `mw_exterior_bevy`
-  `level::ai_lab::reach_tests::the_ai_lab_load_door_links_to_the_eight_plates` (real install: a `send_to` route from
-  the lab's street into the tavern takes the one load door), `the_ai_lab_kit_runs_each_action_and_confirms_it` (the
-  key answers); `mw_walkers_bevy` `send_to_tests` (the verb pushes the GoTo, the drive takes the door); crossing:
-  AI12e2 tests. In town: `real_install_send_to_routes_a_balmora_npc_through_a_balmora_door`.
+- Status: **FAIL 2026-12-01** (owner, exe main 7406906a, scene level-ai): Q1 yes (waits at the door while watched); Q2 no, it was not inside The Eight Plates (BG-162). Owner: NPCs should not wait for the player to look away; they go through in view.
 
 ### AI-20: an NPC told to sit takes a free seat in the lab and sits on it (AI14h, 2026-11-29; in the lab AIL-4, 2026-12-01)
 - Kind: game test scene, dev build. **Bake first** (`bevyrrowind bake`: a stale bake loads 0 seat clips, BG-84).
@@ -171,14 +167,7 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Q1: does it walk to a free seat (not one someone already sits on) and sit down on it? (expected yes)
 - Q2: once seated, does it stay sitting, facing out of the seat, without sliding or jittering? (expected yes)
 - Q3: told the same on a second NPC, does it pick another free seat rather than the first one's? (expected yes)
-- Status: awaiting owner (moved into the lab 2026-12-01: the lab's Select key replaces the console click). Was: **owner
-  FAIL 2026-11-29 (exe merge 70d5d447): unreachable**: clicking an NPC with the console open selects nothing (BG-107),
-  so `ai.use seat` had no target; the player could not sit on the benches or stools either (BG-106); E and Q both read
-  "Sit" (BG-103). Reachable: `mw_exterior_bevy` `level::ai_lab::reach_tests`:
-  `the_ai_lab_seats_offer_slots_every_cast_body_can_play` (each lab chair and the bench is a pose slot every NPC body
-  loops; needs a bake), `the_ai_lab_sit_key_reaches_every_seat_from_every_post` (the lab's 70 m sit radius reaches all
-  three seats from every cast post; the game's 8 m room radius none); `mw_walkers_bevy` `use_verb_tests` (the verb
-  pushes the script `UseNear` and the NPC sits) and `slot_use_tests` (two NPCs take two seats).
+- Status: **FAIL 2026-12-01** (owner, exe main 7406906a, scene level-ai): Alt+9 answers `no body in a loaded cell` for fargoth and the others (BG-157); nobody sits.
 
 ### AI-19: NPCs notice and answer you, each by its temperament, in the AI lab (AI28-AI50, AI20g, MWR1c, 2026-12-01)
 - Kind: game test scene, dev build. `owner_launch.sh scene level-ai --sound` (as AI-21; sound on: the lines are the
@@ -190,10 +179,7 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Q2: sword drawn ~8 m from the guard, does it walk toward you? (expected yes; it stops ~6 m off, where combat takes it)
 - Q3: after ~30 s by the shopkeeper's bed, does the shopkeeper call out at you? (expected yes)
 - Q4: snuffing a lamp near the lamplighter, does it turn its head to the lamp for a few seconds? (expected yes)
-- Status: awaiting owner. Reachable: `mw_exterior_bevy` `level::ai_lab::react_tests` (real install): the guard is
-  `fight`, the scholar `flee`, the scholar has voiced Hello and Flee lines and the shopkeeper Intruder (static
-  speaker filters), the wired lab gives the bed to the shopkeeper (bake: the bed is indexed), the sword is real and
-  F draws, the six lanterns are snuffable. Not headless: the walk (combat promotes NPCs within 6 m of a drawn weapon).
+- Status: **FAIL 2026-12-01** (owner, exe main 7406906a, scene level-ai): Q1 unsure (maybe a line like "you will be disgraced for this"); Q2 no, the guard does not move even when hit (BG-160); Q3 no call-out at the bed (BG-161); Q4 not testable (panel not clickable, BG-128).
 
 ### AI-21: the AI lab: labels tell the truth, NPCs keep their hours, shelter from a storm (AIL-3, 2026-12-01)
 - Kind: game test scene, dev build. `owner_launch.sh scene level-ai` (lab level `ai-lab`, camera `overview`, noon,
@@ -206,12 +192,7 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Q1: does every NPC's label say what it does, where to and why, and match what you see it do? (expected yes)
 - Q2: at its schedule edge, does the shopkeeper walk from the counter to the bed in its house and stay there? (expected yes)
 - Q3: in the storm, do the two commoners go under the shed roof, and come back out once it clears? (expected yes)
-- Status: awaiting owner. Reachable: `mw_exterior_bevy` `level::ai_lab::reach_tests` (real install):
-  `every_ai_lab_station_is_reached_in_a_day` (a tier-0 day: shopkeeper at the counter by day and at its bed after
-  20:00, commoners at their beds after 21:00, 6/6 lamps relit by 23:00), `the_ai_lab_storm_key_turns_the_storm_on`
-  (the button's Ashstorm reaches the lab's weather site); `the_ai_lab_wires_its_schedules_round_shelterers_doors_and_outdoors`
-  (both commoners are shelterers, the lab counts as outdoors); `the_ai_lab_kit_runs_each_action_and_confirms_it`;
-  labels: `sf_ai_bevy` `labels_tests`. **Not proven headless: Q3's shelter under the shed** (tier 0 casts no roof rays).
+- Status: **PARTLY PASS 2026-12-01** (owner, exe main 7406906a, scene level-ai): Q1 yes but hard to read, wants an opaque box (BG-163); Q2 FAIL, the shopkeeper reaches its bed then circles it endlessly (BG-159); Q3 yes, the commoners shelter and come back out.
 
 ### AI-22: street lamps lit at dusk, out at dawn, in the AI lab (AI27e/f + AI27g, 2026-12-01)
 - Kind: game test scene, dev build. `owner_launch.sh scene level-ai` (as AI-21), lab panel (Ctrl+Backspace) Time tab.
@@ -220,6 +201,4 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
   then Dawn 06:00 and watch again.
 - Q1: after dusk, does the lamplighter walk the lamp row and light all six lamps one by one? (expected yes; was AI-21 Q4)
 - Q2: after dawn, does the lamplighter walk the row again and put all six lamps out one by one? (expected yes)
-- Status: awaiting owner. Reachable: `mw_exterior_bevy` `level::ai_lab::reach_tests::every_ai_lab_station_is_reached_in_a_day`
-  (real install, tier-0 day over the lab's own six lamps: 0 lit before dusk, 6/6 by 23:00, 6/6 at 05:59, 0/6 by
-  08:00); the walker host's snuff over a skipped day: `mw_walkers_bevy` `street_lamps_dark_by_day_go_out_at_dawn_and_light_at_dusk`.
+- Status: **FAIL 2026-12-01** (owner, exe main 7406906a, scene level-ai): Dusk not pressable (panel, BG-128); time set to 19:00 by hand, the lamplighter did nothing (BG-158); dawn: nothing either.

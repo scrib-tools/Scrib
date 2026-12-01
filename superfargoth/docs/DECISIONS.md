@@ -2185,3 +2185,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-01 (interaction, owner): real fracture pieces (BG-138, interaction-fragments.md IN49a-i) are planned, not for now. Open
   meshes are solidified before the cut; a missing product is cut on worker threads ahead of need and cached, the same
   exception as navmesh tiles (never at the break, boxes until ready).
+- 2026-12-01 (AI, owner): NPCs go through doors in view; they never wait at a door until the player looks away
+  (AI-18 sitting: "I don't think NPCs need to wait for the moment we don't watch to enter").
