@@ -174,3 +174,59 @@ fn the_tradehouse_lights_offer_take_and_snuff_then_relight_and_list_both() {
         assert_eq!(keys(&app), strings(want), "{base} after snuff");
     }
 }
+
+// IN48e: the pack's example mod (`mw_mods/data/examples/interact_example.ron`) over the real records.
+
+/// The example mod file shipped beside the builtin data (not in `BASE_RECORDS`).
+const EXAMPLE: &str = include_str!("../../mw_mods/data/examples/interact_example.ron");
+/// The builtin mod's interaction verbs (`BASE_RECORDS`).
+const BASE: &str = include_str!("../../mw_mods/data/records/interaction.ron");
+
+#[test]
+fn the_example_mod_validates_over_the_real_records_and_reaches_its_objects() {
+    use sf_interaction::TagId;
+    use sf_interaction::data::{ObjectFacts, register_kinds};
+    use sf_interaction_bevy::{InteractionData, Resolved};
+    use sf_records::{RecordFormat, RecordId, apply_record_file};
+
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("the install mounts").vfs;
+    let mut db = mw_records::load(&vfs, &install.game_files()).expect("the records load").db;
+    register_kinds(&mut db).expect("interaction kinds");
+    for (name, text) in [("mw", BASE), ("example", EXAMPLE)] {
+        let source = db.add_source(name, &[]);
+        let outcome = apply_record_file(&mut db, source, text, RecordFormat::Ron).expect("parses");
+        assert!(outcome.errors.is_empty(), "{name}: {:?}", outcome.errors);
+    }
+    let mut data = InteractionData::default();
+    data.rebuild(&db, &mw_interaction::data::vocabulary());
+    assert!(data.issues().is_empty(), "zero issues: {:?}", data.issues());
+
+    // The binding's prefix reaches the four Dunmer signposts, each offered "read_sign".
+    let read_sign = TagId::of("read_sign");
+    let signs: Vec<&RecordId> =
+        db.iter::<tes3::esp::Static>().map(|(id, _)| id).filter(|id| id.as_str().starts_with("furn_de_signpost_")).collect();
+    eprintln!("signposts: {signs:?}");
+    assert_eq!(signs.len(), 4, "furn_de_signpost_01 .. _04");
+    for id in signs {
+        let facts = ObjectFacts { record: id.clone(), model: None, class: TagId::of("stat") };
+        let Resolved::Data(r) = data.resolve(&facts, None) else { panic!("{id}: the example layer applies") };
+        assert!(r.def.verbs.iter().any(|v| v.verb == read_sign), "{id}: {:?}", r.def.verbs);
+    }
+    assert_eq!(data.vocabulary().label(read_sign), Some("Read"));
+
+    // The candle is a real carryable light: its code def offers take, the layer removes only that.
+    let candle = RecordId::new("light_com_candle_01_64");
+    let lights = LightFactsTable::build(&db);
+    let f = lights.get(&candle).expect("light_com_candle_01_64 is a LIGH");
+    let code = mw_interaction::light_interactable(&candle, f, glam::Vec3::ZERO, true).expect("a carryable light def");
+    let take = TagId::of("take");
+    assert!(code.verbs.iter().any(|v| v.verb == take), "the code def offers take: {:?}", code.verbs);
+    let facts = ObjectFacts { record: candle.clone(), model: None, class: TagId::of("ligh") };
+    let Resolved::Data(r) = data.resolve(&facts, Some(&code)) else { panic!("the candle layer applies") };
+    assert!(!r.def.verbs.iter().any(|v| v.verb == take), "take removed: {:?}", r.def.verbs);
+    assert_eq!(r.def.slots.len(), code.slots.len(), "snuff and the rest kept");
+}

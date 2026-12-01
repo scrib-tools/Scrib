@@ -220,5 +220,11 @@ borrowed); `FocusTarget::verb` and `PromptExtras::{secondary, rows}` are `Cow<'s
 `&'static str` (rows only). A def'd target nothing named (a static given a class verb by data) now prompts the verb
 alone instead of nothing.
 
+**As built (IN48e, 2026-12-01).** `bevyrrowind/crates/mw_mods/data/examples/interact_example.ron` (not loaded):
+`read_sign` verb, a def bound by `prefix: "furn_de_signpost_"`, and `light_com_candle_01_64` defined then patched
+`verbs.take: None`. `mw_interaction_bevy` `tests_reach.rs` (skips without an install) loads Morrowind.esm + the base
+file + the example: zero issues; the four signpost `STAT`s resolve with `read_sign`; the candle's real light def
+loses `take` only. The adapter section lists the base data's records.
+
 **Out of IN48:** new slot kinds or verb effects (code); jobs (IN42 adds its `sf.interact.job` kind through the same
 `register_kinds` and `Vocabulary`); a mod manager UI for issues (the mod report lists them).

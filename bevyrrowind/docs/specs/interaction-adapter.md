@@ -123,9 +123,13 @@ on top of the code defaults.
 - **IN48e example** (`mw_mods/data/examples/interact_example.ron`, not in `BASE_RECORDS`): the modder page's file with
   real ids, a `read_sign` verb on the signposts (`prefix: Some("furn_de_signpost")`: the four `STAT`s
   `furn_de_signpost_01` .. `_04` in Morrowind.esm, checked 2026-11-29; there is no `ex_signpost`; `active_signpost_01`,
-  `_02` are `ACTI`s and are left to their scripts) and a candle without `take` (`light_com_candle_06`, a `LIGH`; a
+  `_02` are `ACTI`s and are left to their scripts) and a candle without `take` (`light_com_candle_01_64`, a carryable `LIGH` in Arrille's Tradehouse; `_06` is not carryable, so has no `take`; a
   carryable light's `take` is a def verb, `mw_interaction/src/light.rs:96`, so the layer's `verbs: {"take": None}`
-  removes it; defined then patched).
+  removes it; defined then patched). Built and validated over Morrowind.esm (`tests_reach.rs`, IN48e).
+- **What the base data defines** (for modders: a `patch` needs a `define` before it): `sf.interact.verb` records
+  `search`, `pickpocket`, `browse`, `pass` (the verbs no offered row names; the rows' verbs, `take`, `sit`, `open`,
+  `snuff`, `bash` ..., are the code vocabulary and take a mod's `define` of the same id to relabel); no
+  `sf.interact.def` and no `sf.interact.bind` records.
 - **IN48f reachability**: in "Seyda Neen, Arrille's Tradehouse" (the IN47e cell), the test takes the first `STAT`
   placement with no def today (printing its record id), writes a temp mod dir with one record file giving it
   `read_sign`, and asserts the player's focus offers "Read" there; deleting the file + `rebuild` -> not offered.
