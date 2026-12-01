@@ -21,6 +21,12 @@ pub struct KitPanelRoot;
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct KitRowNode(pub String);
 
+
+/// The panel's draw and pick order: above every game UI layer (a host's screen stack: HUD, menus, modals, toasts,
+/// tooltips) and below the console (`i32::MAX - 1`) and a fade (`i32::MAX`). At 100 it sat under the HUD's full-screen
+/// root, which took every click (BG-128).
+pub const PANEL_Z: i32 = i32::MAX - 8;
+
 /// What a panel button does.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub enum KitButton {
@@ -193,7 +199,7 @@ pub(crate) fn rebuild(world: &mut World, mut built: Local<Option<(usize, u64)>>)
                 ..Node::default()
             },
             BackgroundColor(look.bg),
-            GlobalZIndex(100),
+            GlobalZIndex(PANEL_Z),
         ))
         .id();
     let head = line(world, root);

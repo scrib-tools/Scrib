@@ -2485,6 +2485,8 @@ fn hud_bars_keyed_and_prompt_glyph_follows_the_device() {
     demo::register_gameplay(&mut ui.world_mut().resource_mut::<UiKeymap>().0);
     ui.world_mut().insert_resource(demo::hud());
     let root = ui.open("hud", HudScreen);
+    // BG-128: the full-screen HUD root lets clicks through to UI under it.
+    assert_eq!(ui.world().get::<Pickable>(root), Some(&Pickable::IGNORE));
     let parts = ui.world().get::<HudParts>(root).unwrap();
     let health = parts.bar("health").unwrap();
     let glyph = parts.prompt_glyph();

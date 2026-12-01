@@ -6,6 +6,7 @@
 //! family, so a rebind or a pad pick-up relabels it the same frame.
 
 use bevy_ecs::prelude::*;
+use bevy_picking::Pickable;
 use bevy_text::TextColor;
 use bevy_ui::prelude::*;
 use sf_action::{Prompt, TagId, TargetId};
@@ -177,6 +178,9 @@ pub(crate) fn spawn_hud(
                 height: Val::Percent(100.0),
                 ..Node::default()
             },
+            // A full-screen layout box, never a click target: picked, it swallowed every click on UI drawn under the
+            // HUD layer (BG-128: the test-scene panel and the perf panel ignored the mouse).
+            Pickable::IGNORE,
         ));
         let bars = commands
             .spawn((
