@@ -15,7 +15,8 @@
 //!   any stance but kill on sight; `Choose` settles the open session's option once
 //!   ([`ArrestSession::choose`] on the jurisdiction's ledger, so `Pay` and `Jail` pardon there);
 //!   `Dismiss` drops it unsettled (the guard died, the player left: the guard re-offers on sight).
-//!   One session per player. Every outcome is an [`ArrestEvent`]; settling writes its
+//!   One session per player, and a session claims its guard: another player's request to that
+//!   guard is refused `Busy` until it settles or is dismissed. Every outcome is an [`ArrestEvent`]; settling writes its
 //!   [`CrimeEffect`]s as [`LawEffect`]s, the stream the game already applies (bounty, pardon), plus
 //!   gold, confiscation, holster, heat, the fight and the sentence for the rows that apply them.
 //! - **Heat** ([`CrimeArrestSettings::heat`], the `crime.heat.on_*` tunables): `Flee` and `Resist`
@@ -321,7 +322,8 @@ impl StanceIn<'_> {
         (player, guard, j): (PlayerId, ActorKey, &JurisdictionId),
         surrender: bool,
     ) -> Result<ArrestSession, ArrestRefusal> {
-        if arrests.sessions.contains_key(&player) {
+        // One session per player, and the session claims its guard (crime.md "Co-op" 5).
+        if arrests.sessions.contains_key(&player) || arrests.sessions.values().any(|s| s.guard == guard) {
             return Err(ArrestRefusal::Busy);
         }
         if !surrender {

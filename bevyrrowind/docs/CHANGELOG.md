@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (crime, LW-COOP): in co-op, each player's crimes, bounty and pardon stay their own, and a guard busy arresting one player can't arrest another at the same time; another guard can.
 - 2026-12-01 (crime, LW14c): when a guard arrests you, his arrest dialogue now opens by itself; walking away from it without paying or going to jail counts as resisting arrest, as in Morrowind; guards still need the NPC side to come up to you.
 - 2026-12-01 (crime, LW17): the crime record exists for the screens: each town where you have a bounty, and for each crime the offence, the stolen item, the place and who reported you, with whether it is charged, waiting on a description or paid; the stats and journal screens still have to show it.
 - 2026-12-01 (crime, LW15b): going to jail in Morrowind now works: once the guard's dialogue closes the screen fades to the town's prison, a short wait, then the days pass as a night's sleep does (Classic rules also cost a skill level a day) and you are released inside the prison, as in Morrowind; a game saved during a sentence picks it up again.

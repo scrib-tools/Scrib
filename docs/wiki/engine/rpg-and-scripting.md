@@ -192,7 +192,7 @@ Arrest (`sf_crime_bevy/src/arrest.rs`, LW14a): `CrimeHostSystems::Arrest` after 
 guard, jurisdiction, wanted_known)` is AI29's read: the ladder over the guard's own jurisdiction's bounty (a record in
 `CrimeJurisdictions`, else the default from `crime.law.*`), kill on sight only with a murder on that ledger, then the guard's
 warning (`crime.law.warn_window_s`, then `Arrest`). `ArrestRequest::{Warn, Confront, Surrender, Choose, Dismiss}` drive one
-session per player; `ArrestEvent` reports each step, and a settled option's effects (gold, bounty 0, confiscation, pardon,
+session per player, and a session claims its guard (another player's request to it is `Busy`, LW-COOP); `ArrestEvent` reports each step, and a settled option's effects (gold, bounty 0, confiscation, pardon,
 holster, heat, the guard's fight, the sentence) go out as `LawEffect`. In Bevyrrowind (`mw_crime_bevy/src/arrest.rs`, LW14b)
 the jurisdictions are Morrowind's records, the guards' `PayFine` / `PayFineThief` / `GoToJail` (`MwCrimeScriptCall`) settle
 the open arrest, `TakeGold` removes `gold_001` and `Confiscate` moves the stolen pieces into the prison's `stolen_goods`

@@ -361,6 +361,10 @@ seam: own-jurisdiction bounty, murder on that ledger, then the guard's `Warning`
 Surrender, Choose, Dismiss }` (one session per player, keyed by player rather than a session id) -> `ArrestEvent`; settling
 writes its `CrimeEffect`s as `LawEffect`s. Heat config and `crime.jail.bounty_per_day` bound here; decay and
 `murder_floor`, `jail.scene_s` come with their rows. The game side (Morrowind records, gold, effects, dialogue) is LW14b.
+**As built (LW-COOP, 2026-12-01):** `sf_crime_bevy/src/tests_coop.rs` (the "Tests" Co-op list). The arrest host now also
+refuses `Busy` a request to a guard holding another player's open session (Co-op 5, the claim; it was keyed by player
+only); two guards hold two arrests side by side. Reports, ledgers, `SetBounty` and `Pardon` were per player already;
+crime ids are per (player, jurisdiction) ledger, so A's charged crime 1 never dedupes B's.
 
 **As built (LW5d, 2026-12-01):** `sf_crime_bevy/src/decay.rs`, `decay_bounties` in `CrimeHostSystems::Arrest` after the
 arrests: each game day passed since the last tick (`CrimeDecayClock`, not saved; the first day, an earlier day and a load only

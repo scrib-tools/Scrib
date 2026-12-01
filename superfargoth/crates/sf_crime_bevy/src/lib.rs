@@ -42,6 +42,8 @@ mod tests_arrest;
 #[cfg(test)]
 mod tests_concern;
 #[cfg(test)]
+mod tests_coop;
+#[cfg(test)]
 mod tests_decay;
 #[cfg(test)]
 mod tests_host;

@@ -251,7 +251,8 @@ pub enum ArrestRefusal {
     UnknownOption,
     /// Not enough gold to pay.
     NotAvailable,
-    /// The host: this player already has an open session.
+    /// The host: this player already has an open session, or the guard holds another player's
+    /// (crime.md "Co-op" 5: the session claims the guard).
     Busy,
     /// The host: the guard's stance doesn't allow the request (a `Warn` still in its window
     /// confronts nobody; only a `Warn` stance warns).

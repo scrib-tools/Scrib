@@ -23,14 +23,14 @@ use crate::arrest::{
 
 /// 2 Hz: the default 8 s warn window is 16 ticks.
 const HZ: f64 = 2.0;
-const P: PlayerId = PlayerId::HOST;
-const GUARD: ActorKey = ActorKey(7);
+pub(crate) const P: PlayerId = PlayerId::HOST;
+pub(crate) const GUARD: ActorKey = ActorKey(7);
 
-fn jur(s: &str) -> JurisdictionId {
+pub(crate) fn jur(s: &str) -> JurisdictionId {
     JurisdictionId(RecordId::new(s))
 }
 
-fn origin() -> PlaceView {
+pub(crate) fn origin() -> PlaceView {
     PlaceView { worldspace: None, pos: WorldPos::ORIGIN }
 }
 
@@ -48,7 +48,7 @@ fn gather(mut seen: ResMut<Seen>, mut ev: MessageReader<ArrestEvent>, mut fx: Me
     seen.stance = Some(law.stance(P, GUARD, &jur("a"), true));
 }
 
-fn app(bounty: i32, gold: i32) -> App {
+pub(crate) fn app(bounty: i32, gold: i32) -> App {
     let mut app = App::new();
     app.insert_resource(Scripts::new(ScriptRuntime::default()))
         .add_plugins((TunablesPlugin, ScriptsPlugin, InteractionPlugin, CrimeHostPlugin))
@@ -70,16 +70,16 @@ fn tick(app: &mut App) {
     app.world_mut().run_schedule(FixedUpdate);
 }
 
-fn send(app: &mut App, r: ArrestRequest) {
+pub(crate) fn send(app: &mut App, r: ArrestRequest) {
     app.world_mut().write_message(r);
     tick(app);
 }
 
-fn events(app: &mut App) -> Vec<ArrestEvent> {
+pub(crate) fn events(app: &mut App) -> Vec<ArrestEvent> {
     std::mem::take(&mut app.world_mut().resource_mut::<Seen>().events)
 }
 
-fn effects(app: &mut App) -> Vec<CrimeEffect> {
+pub(crate) fn effects(app: &mut App) -> Vec<CrimeEffect> {
     std::mem::take(&mut app.world_mut().resource_mut::<Seen>().effects)
 }
 
