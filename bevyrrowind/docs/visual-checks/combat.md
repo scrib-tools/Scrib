@@ -19,7 +19,9 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   does the swing step in and connect, never shoving through the dummy or sliding? (3) Does the dummy react as the blade arrives, and does a
   hit feel like a hit (N off for contrast; the armour or flesh sound)? (4) Is LMB x3 a fluent chain with no stall between swings?
 - Reachable: `mw_exterior_bevy` `real_install_the_sparring_gate_is_reachable` (level, dummies, sword, hit sounds, the dummy's
-  armour materials) + `mw_bake` `the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys`. Status: awaiting owner (2026-12-01).
+  armour materials) + `mw_bake` `the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys`. Status: **FAIL (owner 2026-12-01, first fight)**: Q4 chain OK;
+  Q2 fail, the player slides forward during the attack (BG-123); Q3 fail, hits often not registered both ways, the partner's sword passes
+  through the player without a hit (BG-124); Q1 not answered. Gate rows stay parked. Scene overlay judged unusable (BG-125).
 
 ### CB-10: Heavy armour shrugs off light hits; poise breaks into a stagger (C3a, C3a-mw)
 - Same launch and sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`, F to draw). Extra keys on the line: **L** the

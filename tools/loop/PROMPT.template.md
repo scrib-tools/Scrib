@@ -14,6 +14,12 @@ owner checks). Anything else, even in the same roadmap line or spec (a feature n
 another system's work), is never planned: write it under "Proposed next" in `.ralph/QUESTIONS.md` and, once the
 list is done, add the STOP item.
 
+**No hardcoding (CONTRIBUTING "No hardcoded tunables" and "Declared is not enough").** Every distance, timing,
+threshold, count, budget or feel value is a declared tunable AND wired: in the game `CATALOG`, registered by the system's
+plugin (never only by a test level), read back from the store, with a headless override test. Content is data through
+`sf_vfs` / `sf_mods`; player text is Fluent; UI look values are `ui.theme` tokens. Run `node tools/tunables-census.mjs
+--check` per row and keep your crates' "unsure" count from rising.
+
 ## Each pass
 
 1. Read `.ralph/fix_plan.md`. Take the FIRST unchecked item that is not marked `PARKED`, and only that one.

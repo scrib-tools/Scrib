@@ -123,6 +123,16 @@ Read in this order, and only what your task needs:
   declared with its unit, range and source (`Guess` is allowed and counted), never a bare `const` or literal. Maths,
   units, formats, layouts, capacities and fixtures stay `const`. Once slice T0 lands, `node tools/tunables-census.mjs
   --check` must pass (a crate's count of candidate consts may only go down).
+- **Declared is not enough: wire it, and content is data (owner 2026-12-01, audit of the combat and dialogue loops:
+  ~120 tunables declared but changeable only in a test level).** Every crate's tunables list is in the game catalog
+  (`mw_devtools_bevy/src/perf/tunables.rs` `CATALOG`) and registered by the system's own plugin, never only by a test
+  level; the values a system reads are rebuilt from the `Tunables` store, with a headless test that an override changes
+  the behaviour. A game's value for a framework tunable is its base mod's override, never a parallel `mw.` copy. UI
+  look values (sizes, colours, margins) come from `ui.theme` tokens. Content (tables, movesets, poses, dialogue packs,
+  settings rows) is data read through `sf_vfs` / `sf_mods`, patchable by a mod; an embedded `include_str!` is at most
+  the bottom layer. Player-facing text is Fluent (`l10n/`), never an English literal. `// tunables: const (<reason>)`
+  only for the const cases above. This is also what keeps a later scripting layer (Luau) cheap: scripts and mods tune
+  and extend through the same tunables and data, not through Rust edits.
 - **Framework/game split, one-way:** `superfargoth/` never depends on `bevyrrowind/` and never names Morrowind
   (or any game's) formats, IDs, units or conventions; add an adapter hook instead. Morrowind-specific ports live
   in `bevyrrowind/`.

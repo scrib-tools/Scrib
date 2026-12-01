@@ -107,6 +107,8 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 ## Locomotion, action, controller
 
+- BG-123 | open | Player slides forward during sword attacks (owner 2026-12-01, `level-sparring`, CB-1r Q2; leads: C4w step-in window, no `ik.feet` curves on swings, B5 never built) | visual-checks/combat.md CB-1r | -
+- BG-124 | open | Sword hits often not registered both ways: the partner's blade passes through the player with no hit, and player swings miss (owner 2026-12-01, `level-sparring`, CB-1r Q3; leads: AN33 hit windows vs sweep ticks, retimed rates, hurt capsules) | visual-checks/combat.md CB-1r | -
 - BG-37 | open | Arms extend sideways whenever the character brushes past a wall; should only brace when glued to a wall for long or before an impact (owner 2026-11-27). | ROADMAP 3.1 (AL-11) | owner-bugs #3
 - BG-121 | diagnosed | Two moveset moves on one animation slot silently share one move's windows: `sf_combat::compile` pushes each move's slot windows under the slot key, the last wins (combat loop 2026-12-01, C27b: the light roll chained at the medium roll's cancel). Worked around with one slot per roll variant; the compiler should reject a shared slot. | `superfargoth/crates/sf_combat/src/sheet.rs` ~787-795; ledger combat-feel 2026-12-01 C27b |
 - BG-38 | open | Player run looks sideways: runs on a diagonal to its travel (owner 2026-11-15); many generated takes don't go straight either (owner 2026-11-26). | visual-checks/player-ui.md PL-9 | PL-9
@@ -135,6 +137,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 ## UI, screens, CSS theme
 
+- BG-125 | open | Test scenes are unusable (owner 2026-12-01, `level-sparring`): a big overlay at the top repeats global dev info (snow, ash, terrain textures, clouds) in every scene, and the scene keys collide with game bindings (J = journal and ANIM-13's move key). Overhaul: research + spec of a test-scene panel kit | visual-checks/combat.md CB-1r | -
 - BG-45 | fixing (ui-pass): equip/take off built, awaiting owner (UI-2); drop, read, eat, weight limit open (ui-adapter.md Parity audit) | Inventory not finished ("absolutely terrible"): many actions missing (drop items on the ground, etc.) (owner 2026-11-27). | ROADMAP 2.2 (`sf_rpg_ui`) | owner-bugs #9
 - BG-46 | cursor: fix built, awaiting owner (UI-1); gamepad on every screen: open (UI parity audit) | Message boxes show no mouse cursor (cause: `menu_open` saw the Menu layer only, a lone Modal box kept the grab); everything must be gamepad compatible (owner 2026-11-27). | ROADMAP 2.1b, 2.2 | owner-bugs #10
 - BG-90 | open | No screen feedback for damage or drowning (no hurt or asphyxia overlay) while the breath runs out (owner 2026-11-29, WA-21; "for later"). | visual-checks/terrain-water.md WA-21 | -
@@ -183,6 +186,8 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-65 | open | Sharp terrain stack: LOD-change bug (owner 2026-11-22). | visual-checks/worldgen.md WG-SHARP | WG-SHARP
 
 ## Diagnostics, perf, gates
+- BG-126 | diagnosed | Combat tunables declared but not wired (audit 2026-12-01): ~115 `combat.*`/`mw.combat.*` defs not in `CATALOG`, registered only by `level-sparring`; 5 `mw.combat.poise.*` duplicate `combat.poise.*`; `EnemyBarStyle` sizes/colours opted out dishonestly; difficulty table + sword moveset only via `include_str!` | `bevyrrowind/crates/mw_exterior_bevy/src/level/sparring_lab.rs:86`, `sf_combat/src/difficulty.rs:45` | -
+- BG-127 | diagnosed | Dialogue hardcoding (audit 2026-12-01): `dialogue.memory.*` + `dialogue.recency_window_s` never registered; `show_persuasion_odds` a literal; odds words and line formats English in Rust (`sf_rpg_ui/src/option_rows.rs:87`); quick-reply keybind labels missing; checks/chat/replies packs only via `include_str!` and live game-wide | `mw_rpg_bevy/src/dialogue/barks.rs:109`, `mw_rpg/src/checks.rs:29` | -
 - BG-108 | open | The dev console does not pause the game while open (owner 2026-11-29: it should, like OpenMW's). | AI-20 session | -
 
 - BG-66 | open | Performance took a massive hit (owner 2026-11-27, "to be confirmed"). Confirm with one `perf suite` run against the last ledger numbers, then an optimization pass (ROADMAP 1.22, 1.25). Evidence 2026-11-30 (texstream_ab base arm, streaming off, quiet, 80bd545a+): `balmora_walk` 13.77 ms median, main busy 11.9 ms (PostUpdate 6.5), render busy 9.9, GPU 94 %; `run` 15.30 ms; last ledger `balmora_walk_night` 9.9 ms (2026-11-22). | `docs/ledger/perf.md`, `benchmarks/runs/texstream_ab` | owner-bugs #1

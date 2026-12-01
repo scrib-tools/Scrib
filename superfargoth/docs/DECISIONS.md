@@ -2164,3 +2164,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-01 (loop-combat, C29-S): hit feel is one table keyed by (weapon weight class, tier, material); its hit-stop
   length is gameplay (class from the rules' Outcome, never the defender's material) and the shake, 1P kick, sound, VFX
   and rumble are presentation behind one switch that must leave the fight identical (`combat-hit-feel.md`).
+- 2026-12-01 (owner) AI: outdoor street lamps go dark by day and a townsperson lights them at dusk (interiors, fires,
+  carried lights stay lit); shops whose keeper keeps hours lock at night (doors without a lock of their own, lock level
+  from data). Both Modern only; Classic keeps vanilla (ai.md Q1, Q2; rows AI27g, MA8f).
