@@ -119,6 +119,9 @@ in the world; only the release start path (or a session working on the menu) sho
 ## Phase 3: animation, combat, physics
 
 - [~] 3.1 Traversal/action (R11, `specs/action.md`): mantle (AL-10), lip IK, wall brace/stop (AL-11 awaiting owner), vault (AL-12) built; left: vault hiccup/stall, run + Ctrl slide (later), MotionBricks eval. Clips: packs only. `docs/wiki/engine/locomotion-and-action.md`, `docs/ledger/animation.md`.
+  - [p] 3.1b Climbing and parkour lane (owner 2026-12-01: future locomotion lane, AC-style traversal: ledges, shimmy, wall
+    climb, climb jumps, beams, wall runs, haystack leaps, ladders with IN43). Reference: github.com/Banned445/AC1-Movement-Rewritten,
+    clean room only (it ports AC1's disassembled code: analysis sessions write behaviour specs, nothing copied). Waits for the go.
 - [~] 3.2 Ragdolls: Delirium default feature, human knockdowns/deaths via `RagdollTakeover` (PH-14, PH-15 confirmed); clip+limp deprecated; left: Morrowind knockout rule not wired (logged 2026-11-23: fatigue < 0 = unconscious until it recovers, agility knockdown chance on hits; knockdowns come only from a hard enough physics hit, `KNOCKDOWN_IMPULSE` / `HitRules::certain_fall`), strength-scaled fall threshold, corpse drag/saves, beasts, PH-9. `specs/animation-plan.md`.
 - [~] 3.2b Delirium experiment: DE-1 confirmed; 2026-11-19 adopted the no-game fork's stand-in numbers (no GTA IV), default on again, DE-1 re-confirmed (hand-back jump fixed); bugs: BG-35 (`docs/bugs.md`).
 - [~] 3.3 Physics follow-ups: fix plan slices 1-10 built (PH-11 awaiting owner); physics fix pass 2026-11-29 (`wt/physics`): slice 12 props-on-entry and slice 11 player capsule built (PH-18 awaiting owner), held object vs capsule diagnosed (PH-H: no cause in code, lead "grab what you stand on", owner question in PH-18), holes diagnosed (slice 13 proposal, owner go). `specs/physics-fix-plan.md`.

@@ -2179,3 +2179,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-01 (interaction, owner): fire is parked for later ("we will have fire but just, later. so many things to do
   before that"): no fire rows (IN39e, IN39f, IN40, IN41b, IN-39, IN-40) until the owner unparks them; the built core (IN17,
   IN39 basics) stays as is. Carry keys: interact picks up, attack throws, interact or secondary puts down (owner choice).
+- 2026-12-01 (locomotion, owner): climbing and parkour (AC-style traversal) is a future locomotion lane (ROADMAP 3.1b, parked).
+  github.com/Banned445/AC1-Movement-Rewritten is a reference only: MIT-labelled but a port of AC1's disassembled code (function
+  addresses, RE notes), so clean room per WISHLIST "Reference policy": behaviour specs from an analysis session, never its code.
