@@ -341,7 +341,7 @@ teaches "Dwemer"), confirmed by the green line; reachability `the_lab_pair_chats
 `Attack`, `mw_rpg_bevy::dialogue::lab_voices`) cue the nearest NPC's Thief / Attack voice, confirmed by the green line;
 reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. Later dialogue checks add their NPCs and keys here.
 
-## AI lab (spec AIL-S 2026-12-01; built AIL-2a1, AIL-2a2; to build AIL-2b1..2b3)
+## AI lab (spec AIL-S 2026-12-01; built AIL-2a1..AIL-2b2; to build AIL-2b3)
 
 `levels/ai-lab.ron`, scene `level-ai` (camera `overview`, start hour 12, weather clear, `--set ai.labels=true`; the
 labels: `superfargoth/docs/specs/ai-debug.md`). Every AI owner check runs here from now on (lane roadmap AIL rows);
@@ -457,3 +457,9 @@ counter and table; wanderer = `fargoth`), `levels/ai-lab.kit.ron` (rows only), s
 `level::ai_lab::wire` runs at the end of the app build (after `mw_doors_bevy::add`): feed into `ScheduleSwitch`'s index,
 `DoorLinks`, `NpcRefusedDoors`; free time via the new `ai_ambient::AmbientBuild` (lab round + `shelter_veto` shelterers,
 `AiAmbient` rebuilt); `AmbientShelters::also_outdoors` (empty in the game) holds the lab worldspace.
+
+As built (AIL-2b2, 2026-12-01): `level::ai_lab::add` registers the eleven actions and `AiLab` (cast in level order,
+load door cell and `edge_lead_min` from the lab data via `wire`, storm flag). `select` takes the cast member on screen
+nearest the centre (no radius: the overlay pick's `pick_px` would miss a far NPC), the pick is `AiSelected`; hours wrap
+to the next day when pressed on the hour; `edge` asks `AiSchedules` (none: "schedules are off"); `storm` forces
+Ashstorm / Clear with the climate's own transition (the C key's); `sit` reads `mw.ai.use_radius_m` live.

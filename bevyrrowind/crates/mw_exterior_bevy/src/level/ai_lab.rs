@@ -10,8 +10,18 @@
 //!   `ai` NPC that `mw_ai::shelter_veto` lets shelter (the same rule as the town index);
 //! - the lab's worldspace counts as outdoors for shelter (`AmbientShelters::also_outdoors`).
 //!
-//! Every report line is a warning; the parts that resolve still land. Controls: the scene kit
-//! (`levels/ai-lab.kit.ron`; the buttons' actions are AIL-2b2).
+//! Every report line is a warning; the parts that resolve still land.
+//!
+//! Controls: the scene kit (`levels/ai-lab.kit.ron`), whose actions [`add`] registers; each returns the
+//! confirmation the kit's toast shows ("Controls" in the spec):
+//! - `select` picks the cast member whose body projects nearest the screen centre (`sf_ai_bevy::labels::pick_actor`),
+//!   `prev` / `next` cycle the cast; the pick is `AiSelected` (the labels' highlight, the verbs' actor);
+//! - `dawn` / `noon` / `dusk` / `night` skip the clock forward to the next 06:00 / 12:00 / 19:00 / 23:00 and record
+//!   the span in `AiTimeSkips` (the tier-0 fast-forward places the NPCs, `MA7b`), as the game's services do; `edge`
+//!   skips to `edge_lead_min` (lab data) before the selected NPC's next schedule edge, else the cast's first;
+//! - `storm` forces an Ashstorm on every climate (`weather::force_live`, the C key's path) or back to Clear;
+//! - `door` sends the selected NPC through the load door (`send_to`), `sit` to a free seat (`use_near` within
+//!   `mw.ai.use_radius_m`).
 
 use std::sync::Arc;
 
@@ -20,9 +30,16 @@ use mw_ai::LampRounds;
 use mw_ai::schedules::QuestSafety;
 use mw_walkers_bevy::ambient::AmbientShelters;
 use mw_walkers_bevy::door_pass::NpcRefusedDoors;
+use mw_weather::WeatherType;
 use sf_ai::ActorKey;
+use sf_ai_bevy::{AiActor, AiSchedules, AiSelected, AiTimeSkips};
 use sf_level::Level;
 use sf_records::{RecordDb, RecordId};
+use sf_scenekit_bevy::KitAppExt;
+use sf_sky_bevy::sf_ids::GameInstant;
+use sf_sky_bevy::sf_ids::clock::{MS_PER_HOUR, MS_PER_MINUTE};
+use sf_sky_bevy::{GameClock, SkyConfig};
+use sf_weather_bevy::{WeatherRecords, WorldWeather, WorldWeatherMap};
 use sf_world::WorldspaceId;
 use sf_world_bevy::DoorLinks;
 use tes3::esp::Npc;
@@ -72,6 +89,11 @@ pub fn wire(world: &mut World, db: &RecordDb, vfs: &sf_vfs::Vfs, lab: &LabParts)
             return vec![e];
         }
     };
+    {
+        let mut state = world.get_resource_or_init::<AiLab>();
+        state.edge_lead_min = data.edge_lead_min;
+        state.load_cell = data.doors.iter().find_map(|d| d.to.as_ref()).map(|t| t.cell.clone());
+    }
     let safety = QuestSafety::build(db);
     let mut schedules = std::mem::take(&mut world.resource_mut::<ScheduleSwitch>().rules.index);
     let mut rounds = LampRounds::default();
@@ -105,6 +127,251 @@ pub fn wire(world: &mut World, db: &RecordDb, vfs: &sf_vfs::Vfs, lab: &LabParts)
         warn!("ai lab: {line}");
     }
     report
+}
+
+// --- The kit's actions --------------------------------------------------------------------------------------------
+
+/// The lab's state the kit's actions read: the cast ([`add`]), the load door's cell and the edge lead ([`wire`],
+/// from the lab data), whether the lab forced the storm.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct AiLab {
+    /// The `ai` actors in level order: key and record id.
+    pub cast: Vec<(ActorKey, String)>,
+    /// Where the load door leads (the first lab door with a `to`).
+    pub load_cell: Option<String>,
+    /// Game minutes before a schedule edge that `edge` lands on.
+    pub edge_lead_min: u32,
+    /// The lab's storm is forced on.
+    pub storm: bool,
+}
+
+impl AiLab {
+    fn name(&self, key: ActorKey) -> String {
+        self.cast.iter().find(|(k, _)| *k == key).map_or_else(|| sf_ai_bevy::actor_hex(key), |(_, n)| n.clone())
+    }
+}
+
+/// The hour buttons: action id and the hour of day it skips to (the kit's labels name them).
+// tunables: const (the kit's button labels state these hours)
+pub const HOURS: [(&str, u64); 4] = [("dawn", 6), ("noon", 12), ("dusk", 19), ("night", 23)];
+
+/// The slot tag `sit` asks for (`mw_interaction`'s seat slots).
+// tunables: const (a slot tag, a name not a value)
+const SEAT_TAG: &str = "seat";
+
+/// The kit's action ids other than the hours.
+pub const ACTIONS: [&str; 7] = ["select", "prev", "next", "edge", "storm", "door", "sit"];
+
+impl LabParts {
+    /// The `ai` actors in level order: key and record id.
+    #[must_use]
+    pub fn cast(&self) -> Vec<(ActorKey, String)> {
+        self.actors.iter().filter(|a| a.def.ai).map(|a| (ActorKey(a.placement.0), a.def.id.clone())).collect()
+    }
+}
+
+/// Registers the lab's kit actions and its [`AiLab`] state with `cast` ([`LabParts::cast`]).
+pub fn add(app: &mut App, cast: Vec<(ActorKey, String)>) {
+    app.world_mut().get_resource_or_init::<AiLab>().cast = cast;
+    app.kit_action("select", |world, _| select_centre(world));
+    app.kit_action("prev", |world, _| cycle(world, false));
+    app.kit_action("next", |world, _| cycle(world, true));
+    for (id, hour) in HOURS {
+        app.kit_action(id, move |world, _| skip_to_hour(world, hour));
+    }
+    app.kit_action("edge", |world, _| skip_to_edge(world));
+    app.kit_action("storm", |world, _| toggle_storm(world));
+    app.kit_action("door", |world, _| through_load_door(world));
+    app.kit_action("sit", |world, _| sit(world));
+}
+
+fn selected(world: &World) -> Option<ActorKey> {
+    world.get_resource::<AiSelected>().and_then(|s| s.0)
+}
+
+fn set_selected(world: &mut World, key: ActorKey) -> String {
+    world.get_resource_or_init::<AiSelected>().0 = Some(key);
+    format!("selected: {}", world.resource::<AiLab>().name(key))
+}
+
+/// `select`: the cast member on screen nearest the screen centre.
+fn select_centre(world: &mut World) -> String {
+    let cast: Vec<ActorKey> = world.resource::<AiLab>().cast.iter().map(|(k, _)| *k).collect();
+    let mut cams = world.query::<(&Camera, &GlobalTransform)>();
+    let Some((camera, cam)) = cams.iter(world).filter(|(c, _)| c.is_active).max_by_key(|(c, _)| c.order).map(|(c, t)| (c.clone(), *t)) else {
+        return "no camera: no NPC on screen".to_owned();
+    };
+    let Some(size) = camera.logical_viewport_size() else {
+        return "no viewport: no NPC on screen".to_owned();
+    };
+    let mut bodies = world.query::<(&AiActor, &GlobalTransform)>();
+    let heads: Vec<(ActorKey, Vec2)> = bodies
+        .iter(world)
+        .filter(|(a, _)| cast.contains(&a.0))
+        .filter_map(|(a, t)| camera.world_to_viewport(&cam, t.translation()).ok().map(|p| (a.0, p)))
+        .filter(|(_, p)| p.cmpge(Vec2::ZERO).all() && p.cmple(size).all())
+        .collect();
+    match sf_ai_bevy::labels::pick_actor(size * 0.5, heads, f32::INFINITY) {
+        Some(key) => set_selected(world, key),
+        None => "no lab NPC on screen".to_owned(),
+    }
+}
+
+/// The cast index after `current` (`None`: the first going forward, the last going back), wrapping.
+#[must_use]
+pub fn step(len: usize, current: Option<usize>, forward: bool) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    Some(match (current, forward) {
+        (None, true) => 0,
+        (None, false) => len - 1,
+        (Some(i), true) => (i + 1) % len,
+        (Some(i), false) => (i + len - 1) % len,
+    })
+}
+
+/// `prev` / `next`: the cast member before / after the selected one.
+fn cycle(world: &mut World, forward: bool) -> String {
+    let current = selected(world);
+    let lab = world.resource::<AiLab>();
+    let at = current.and_then(|s| lab.cast.iter().position(|(k, _)| *k == s));
+    match step(lab.cast.len(), at, forward).map(|i| lab.cast[i].0) {
+        Some(key) => set_selected(world, key),
+        None => "the lab has no cast".to_owned(),
+    }
+}
+
+/// Game ms in a day: the sky's calendar, else the schedules'.
+fn day_ms(world: &World) -> Option<u64> {
+    world
+        .get_resource::<SkyConfig>()
+        .map(SkyConfig::day_ms)
+        .or_else(|| world.get_resource::<ScheduleSwitch>().map(|s| s.cal.day_ms()))
+}
+
+/// Game ms from `now` to the next `at_ms` into a day of `day_ms` (a whole day when `now` is on it).
+#[must_use]
+pub fn until_time_of_day(now: GameInstant, at_ms: u64, day_ms: u64) -> u64 {
+    let day_ms = day_ms.max(1);
+    match (at_ms % day_ms + day_ms - now.0 % day_ms) % day_ms {
+        0 => day_ms,
+        d => d,
+    }
+}
+
+/// `hh:mm` of `t` in a day of `day_ms`.
+#[must_use]
+pub fn clock_text(t: GameInstant, day_ms: u64) -> String {
+    let minutes = t.0 % day_ms.max(1) / MS_PER_MINUTE;
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// A span of game ms as `h h m min`.
+#[must_use]
+pub fn span_text(ms: u64) -> String {
+    let minutes = ms / MS_PER_MINUTE;
+    format!("{} h {} min", minutes / 60, minutes % 60)
+}
+
+/// Skips the clock by `ms` and hands the span to the tier-0 fast-forward; the confirmation.
+fn skip(world: &mut World, ms: u64, day_ms: u64) -> Option<String> {
+    let mut clock = world.get_resource_mut::<GameClock>()?;
+    let from = clock.now;
+    clock.skip(ms);
+    let now = clock.now;
+    if let Some(mut skips) = world.get_resource_mut::<AiTimeSkips>() {
+        skips.record(from, now);
+    }
+    Some(format!("skipped to {} ({})", clock_text(now, day_ms), span_text(ms)))
+}
+
+/// `dawn` .. `night`: forward to the next `hour`:00.
+fn skip_to_hour(world: &mut World, hour: u64) -> String {
+    let (Some(day_ms), Some(now)) = (day_ms(world), world.get_resource::<GameClock>().map(|c| c.now)) else {
+        return "no clock in this run".to_owned();
+    };
+    let ms = until_time_of_day(now, hour * MS_PER_HOUR, day_ms);
+    skip(world, ms, day_ms).unwrap_or_else(|| "no clock in this run".to_owned())
+}
+
+/// `edge`: forward to `edge_lead_min` before the selected NPC's next schedule edge (else the cast's first).
+fn skip_to_edge(world: &mut World) -> String {
+    let (Some(day_ms), Some(now)) = (day_ms(world), world.get_resource::<GameClock>().map(|c| c.now)) else {
+        return "no clock in this run".to_owned();
+    };
+    let Some(schedules) = world.get_resource::<AiSchedules>() else {
+        return "schedules are off in this run".to_owned();
+    };
+    let lab = world.resource::<AiLab>();
+    let lead = u64::from(lab.edge_lead_min) * MS_PER_MINUTE;
+    let who: Vec<ActorKey> = match selected(world).filter(|s| schedules.rules().schedule_of(*s).is_some()) {
+        Some(s) => vec![s],
+        None => lab.cast.iter().map(|(k, _)| *k).collect(),
+    };
+    let next = who
+        .iter()
+        .filter_map(|k| schedules.rules().schedule_of(*k)?.next_edge(schedules.calendar(), now.plus(lead)).map(|e| (e, *k)))
+        .min();
+    let Some((edge, key)) = next else {
+        return "no schedule edge to come in the lab".to_owned();
+    };
+    let name = lab.name(key);
+    let ms = edge.0 - lead - now.0;
+    match skip(world, ms, day_ms) {
+        Some(text) => format!("{text}: {name}'s edge at {}", clock_text(edge, day_ms)),
+        None => "no clock in this run".to_owned(),
+    }
+}
+
+/// `storm`: a forced Ashstorm on every climate, or back to Clear.
+fn toggle_storm(world: &mut World) -> String {
+    let Some(now) = world.get_resource::<GameClock>().map(|c| c.now.hours()) else {
+        return "no clock in this run".to_owned();
+    };
+    let (Some(records), Some(climates)) = (
+        world.get_resource::<WeatherRecords>().map(|r| r.0.clone()),
+        world.get_resource::<WorldWeatherMap>().map(|m| m.climates().to_vec()),
+    ) else {
+        return "no weather in this run".to_owned();
+    };
+    let on = !world.resource::<AiLab>().storm;
+    let ty = if on { WeatherType::Ashstorm } else { WeatherType::Clear };
+    let Some(mut weather) = world.get_resource_mut::<WorldWeather>() else {
+        return "no weather in this run".to_owned();
+    };
+    mw_environment_bevy::weather::force_live(&records, &mut weather.0, &climates, Some(&ty.preset_id()), now, None);
+    world.resource_mut::<AiLab>().storm = on;
+    if on { "storm on (Ashstorm)".to_owned() } else { "storm off (Clear)".to_owned() }
+}
+
+/// `door`: the selected NPC walks through the load door.
+fn through_load_door(world: &mut World) -> String {
+    let Some(key) = selected(world) else {
+        return "no NPC selected".to_owned();
+    };
+    let lab = world.resource::<AiLab>();
+    let name = lab.name(key);
+    let Some(cell) = lab.load_cell.clone() else {
+        return "the lab has no load door".to_owned();
+    };
+    match mw_walkers_bevy::send_to::send_to(world, key, &cell) {
+        Ok(_) => format!("{name} -> {cell}"),
+        Err(e) => format!("{name}: {e}"),
+    }
+}
+
+/// `sit`: the selected NPC sits on a free seat within `mw.ai.use_radius_m`.
+fn sit(world: &mut World) -> String {
+    let Some(key) = selected(world) else {
+        return "no NPC selected".to_owned();
+    };
+    let name = world.resource::<AiLab>().name(key);
+    let radius = mw_walkers_bevy::use_verb::default_radius(world);
+    match mw_walkers_bevy::use_verb::use_near(world, key, SEAT_TAG, radius) {
+        Ok((_, count, _)) => format!("{name} -> a seat ({} within {radius} m)", count.playable),
+        Err(e) => format!("{name}: {e}"),
+    }
 }
 
 #[cfg(test)]

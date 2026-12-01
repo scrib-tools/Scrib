@@ -223,6 +223,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     if setup.level.name == talk_lab::LEVEL {
         talk_lab::add(app);
     }
+    if let Some(lab) = ai_lab::LabParts::of(&setup) {
+        ai_lab::add(app, lab.cast());
+    }
     if setup.level.name == water_lab::LEVEL {
         water_lab::add(app);
     }

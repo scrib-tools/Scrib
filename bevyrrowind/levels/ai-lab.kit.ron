@@ -1,6 +1,6 @@
 // The AI lab's controls (scene `level-ai`; test-scene-kit.md, test-levels.md "AI lab" "Controls"). Open the panel
 // with Ctrl+Backspace (pad L3+R3); Alt+5..9 press the quick buttons with the panel closed (Alt+1..4 would also pick a
-// dialogue reply). Hours only go forward: relaunch the scene to start over. The buttons' actions are AIL-2b2.
+// dialogue reply). Hours only go forward: relaunch the scene to start over. Actions: level/ai_lab.rs.
 Kit(
   title: "AI lab",
   sections: [
