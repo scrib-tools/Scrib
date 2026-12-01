@@ -141,6 +141,26 @@ impl Localizer {
         }
         Cow::Borrowed(key)
     }
+
+    /// Message `key` as a `{hole}` template (the screens' `.replace("{n}", ..)` convention):
+    /// each Fluent variable `$hole` of `holes` comes out as the text `{hole}`. `None` when no
+    /// bundle has the message, so the caller keeps its fallback. Selectors on these variables
+    /// see the text, not a number: a template message uses plain placeables.
+    pub fn template(&self, key: &str, holes: &[&str]) -> Option<String> {
+        if !self.has(key) {
+            return None;
+        }
+        let mut args = FluentArgs::new();
+        for hole in holes {
+            args.set(*hole, FluentValue::from(format!("{{{hole}}}")));
+        }
+        Some(self.format(key, Some(&args)).into_owned())
+    }
+
+    /// Message `key` without arguments, or `None` when no bundle has it.
+    pub fn text(&self, key: &str) -> Option<String> {
+        self.has(key).then(|| self.format(key, None).into_owned())
+    }
 }
 
 fn split_key(key: &str) -> (&str, Option<&str>) {

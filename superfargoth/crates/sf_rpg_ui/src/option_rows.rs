@@ -11,11 +11,13 @@
 //! - A `critical` check ("one chance", Disco Elysium's red checks) adds its mark.
 //!
 //! The band comes from the odds, not the difficulty, so it reads the same whatever scale an
-//! adapter's stats use. Words are [`OptionLabels`] (localisable data); the band edges are tunables.
+//! adapter's stats use. Words and line templates are [`OptionLabels`] (Fluent, English
+//! fallbacks); the band edges are tunables.
 
 use sf_rpg::options::{OptionRow, OptionState};
 use sf_rpg::rules::Req;
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_ui::Localizer;
 
 pub const UNLIKELY_BELOW: Def<u32> = def!(count "ui.dialogue.odds_unlikely_below" = 350)
     .range(1, 999)
@@ -72,30 +74,56 @@ impl OddsEdges {
     }
 }
 
-/// The window's words (English defaults; a host localises them).
+/// The window's words and line templates: English fallbacks in [`Default`], localised by the
+/// host from Fluent ([`OptionLabels::localized`], the message id on each field). Templates use
+/// the screens' `{hole}` convention ([`fill`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OptionLabels {
+    /// `dialogue-odds-impossible`, `-unlikely`, `-even`, `-likely`, `-certain`
     pub impossible: String,
     pub unlikely: String,
     pub even: String,
     pub likely: String,
     pub certain: String,
+    /// `dialogue-check-failed`
     pub failed: String,
+    /// `dialogue-check-one-chance`
     pub one_chance: String,
+    /// `dialogue-req-have-need`: a numeric requirement, `{name} {have}/{need}`.
+    pub req_have_need: String,
+    /// `dialogue-req-need`: a requirement whose current value is unknown, `{name} -/{need}`.
+    pub req_need: String,
+    /// `dialogue-check-score`: a score check, `{stat} {have}/{dc}`.
+    pub score: String,
+    /// `dialogue-check-odds`: a rolled check, `{stat}: {band} {percent}%`.
+    pub odds: String,
+    /// `dialogue-interjection`: a skill's passive line, `{skill} - {text}` (`{skill}` upper-cased).
+    pub interjection: String,
 }
 
 impl Default for OptionLabels {
     fn default() -> Self {
+        let s = |t: &str| t.to_owned();
         Self {
-            impossible: "Impossible".into(),
-            unlikely: "Unlikely".into(),
-            even: "Even".into(),
-            likely: "Likely".into(),
-            certain: "Certain".into(),
-            failed: "Failed".into(),
-            one_chance: "One chance".into(),
+            impossible: s("Impossible"),
+            unlikely: s("Unlikely"),
+            even: s("Even"),
+            likely: s("Likely"),
+            certain: s("Certain"),
+            failed: s("Failed"),
+            one_chance: s("One chance"),
+            req_have_need: s("{name} {have}/{need}"),
+            req_need: s("{name} -/{need}"),
+            score: s("{stat} {have}/{dc}"),
+            odds: s("{stat}: {band} {percent}%"),
+            interjection: s("{skill} - {text}"),
         }
     }
+}
+
+/// `template` with each `{hole}` replaced by its value.
+pub fn fill(template: &str, holes: &[(&str, &str)]) -> String {
+    holes.iter().fold(template.to_owned(), |t, (hole, value)| t.replace(&format!("{{{hole}}}"), value))
 }
 
 impl OptionLabels {
@@ -107,6 +135,35 @@ impl OptionLabels {
             OddsBand::Likely => &self.likely,
             OddsBand::Certain => &self.certain,
         }
+    }
+
+    /// The labels from `l10n`'s messages (ids on the fields); a missing message keeps its
+    /// fallback.
+    pub fn localized(l10n: &Localizer) -> Self {
+        let mut labels = Self::default();
+        let text = |field: &mut String, key: &str| {
+            if let Some(t) = l10n.text(key) {
+                *field = t;
+            }
+        };
+        text(&mut labels.impossible, "dialogue-odds-impossible");
+        text(&mut labels.unlikely, "dialogue-odds-unlikely");
+        text(&mut labels.even, "dialogue-odds-even");
+        text(&mut labels.likely, "dialogue-odds-likely");
+        text(&mut labels.certain, "dialogue-odds-certain");
+        text(&mut labels.failed, "dialogue-check-failed");
+        text(&mut labels.one_chance, "dialogue-check-one-chance");
+        let template = |field: &mut String, key: &str, holes: &[&str]| {
+            if let Some(t) = l10n.template(key, holes) {
+                *field = t;
+            }
+        };
+        template(&mut labels.req_have_need, "dialogue-req-have-need", &["name", "have", "need"]);
+        template(&mut labels.req_need, "dialogue-req-need", &["name", "need"]);
+        template(&mut labels.score, "dialogue-check-score", &["stat", "have", "dc"]);
+        template(&mut labels.odds, "dialogue-check-odds", &["stat", "band", "percent"]);
+        template(&mut labels.interjection, "dialogue-interjection", &["skill", "text"]);
+        labels
     }
 }
 
@@ -151,10 +208,12 @@ pub fn stat_number(v: f64) -> String {
 }
 
 /// `name have/need` for a numeric requirement, else its name alone.
-fn req_tag(req: &Req, name: &str) -> String {
+fn req_tag(req: &Req, name: &str, labels: &OptionLabels) -> String {
     match (req.have(), req.need()) {
-        (Some(have), Some(need)) => format!("{name} {}/{}", stat_number(have), stat_number(need)),
-        (None, Some(need)) => format!("{name} -/{}", stat_number(need)),
+        (Some(have), Some(need)) => {
+            fill(&labels.req_have_need, &[("name", name), ("have", &stat_number(have)), ("need", &stat_number(need))])
+        }
+        (None, Some(need)) => fill(&labels.req_need, &[("name", name), ("need", &stat_number(need))]),
         _ => name.to_owned(),
     }
 }
@@ -174,7 +233,7 @@ pub fn option_row(
         OptionState::Hidden => return None,
         OptionState::Open => (true, false),
         OptionState::Locked { reqs, failed } => {
-            tags.extend(reqs.iter().map(|r| req_tag(r, &req_name(r))));
+            tags.extend(reqs.iter().map(|r| req_tag(r, &req_name(r), labels)));
             (false, *failed)
         }
     };
@@ -183,11 +242,12 @@ pub fn option_row(
         tags.push(labels.failed.clone());
     } else if let Some(c) = check {
         if c.score {
-            tags.push(format!("{} {}/{}", c.stat, stat_number(c.have), c.dc));
+            tags.push(fill(&labels.score, &[("stat", &c.stat), ("have", &stat_number(c.have)), ("dc", &c.dc.to_string())]));
         } else {
             let b = edges.band(c.odds);
             band = Some(b);
-            tags.push(format!("{}: {} {}%", c.stat, labels.band(b), (c.odds + 5) / 10));
+            let percent = ((c.odds + 5) / 10).to_string();
+            tags.push(fill(&labels.odds, &[("stat", &c.stat), ("band", labels.band(b)), ("percent", &percent)]));
         }
     }
     if check.is_some_and(|c| c.critical) {
@@ -196,7 +256,8 @@ pub fn option_row(
     Some(OptionRowView { value: row.value, label: label.to_owned(), tags, enabled, band })
 }
 
-/// A skill interjection as one line, `SKILL - text`: the skill speaks, not the NPC.
-pub fn interjection_line(skill: &str, text: &str) -> String {
-    format!("{} - {text}", skill.to_uppercase())
+/// A skill interjection as one line from `template` ([`OptionLabels::interjection`], English
+/// `SKILL - text`): the skill speaks, not the NPC.
+pub fn interjection_line(template: &str, skill: &str, text: &str) -> String {
+    fill(template, &[("skill", &skill.to_uppercase()), ("text", text)])
 }

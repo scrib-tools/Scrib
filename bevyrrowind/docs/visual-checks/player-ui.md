@@ -325,7 +325,8 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Proof: `mw_rpg_bevy` `every_talk_lab_npc_greets_with_quick_replies` (real install: each cast record's Hello is said,
   opens `guard` / `common` with labelled panel rows) + `a_seyda_neen_guards_greeting_offers_the_guard_replies` (pick,
   answer, window); level actors get `AiActor` + `Mover`, so the walkers' greeting runs on them (`walkers.rs:596`).
-- Status: awaiting owner. Source: quick-replies.md (DQ-39).
+- Status: **PASS (owner 2026-12-01: Q1-Q4 yes, "it's a good system")**; the panel is barely visible: UI work, `ui-adapter.md` U-P9
+  (readability + gamepad). Source: quick-replies.md (DQ-39).
 
 ### DJ-11: Checks and gated options in dialogue (DQ-42b, 2026-12-01)
 - Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear); talk to Arrille, the trader on the

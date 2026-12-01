@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scrib NPC AI: overview and plan</title>
+<style>
+  :root { --bg:#fbfaf7; --fg:#1d1d1b; --muted:#6b6862; --line:#e2dfd8; --card:#ffffff; --accent:#2f5d8a; --ok:#2e7d4f; --run:#b7791f; --later:#8a8680; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#17181a; --fg:#e8e6e1; --muted:#9c9890; --line:#2c2d30; --card:#1f2023; --accent:#7fb0e0; --ok:#6cc08f; --run:#e3b05a; --later:#8f8b84; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 40px 22px 80px; }
+  h1 { font-size: 1.7rem; margin: 0 0 4px; }
+  h2 { font-size: 1.2rem; margin: 40px 0 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  p { margin: 8px 0; }
+  .layers { display: grid; gap: 8px; margin: 14px 0; }
+  .layer { display: grid; grid-template-columns: 190px 1fr; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+  .layer b { color: var(--accent); }
+  .arrow { text-align: center; color: var(--muted); font-size: .85rem; margin: -4px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: .95rem; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .85rem; }
+  .tag { display: inline-block; font-size: .75rem; font-weight: 600; padding: 1px 7px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
+  .done { color: var(--ok); } .run { color: var(--run); } .later { color: var(--later); }
+  ul { margin: 6px 0 6px 20px; padding: 0; } li { margin: 3px 0; }
+  .note { color: var(--muted); font-size: .9rem; }
+  @media (max-width: 600px) { .layer { grid-template-columns: 1fr; gap: 2px; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Scrib NPC AI: overview and plan</h1>
+
+<p>Each NPC <b>senses</b> the world, keeps a short <b>list of things it has been asked to do</b> (by its schedule, a script, a quest, the weather, a reaction), <b>picks</b> the one that matters most, <b>plans</b> it as a few concrete steps, and <b>executes</b> those steps by walking a navmesh and using objects. NPCs far from you or out of view keep living in a cheap "on paper" mode and get a body back only where you can't see it appear.
+
+
+<h2>The layers, top to bottom</h2>
+<div class="layers">
+  <div class="layer"><b>Senses</b><span>Sight by distance, view cone, light level and your stance; hearing of noises, including through doors and between interior and exterior. Suspicion builds up in steps (noticed, suspicious, searching, alerted) before an NPC acts; a searching NPC goes to your last known position and looks around.</span></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><b>Directives</b><span>A small stack per NPC of "what I've been asked to do": schedule ("be at the shop 8-20"), script/quest orders, ambient needs (storm: find shelter), reactions. A priority policy decides which one is on top; the others wait and resume.</span></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><b>Drives</b><span>For free time and reactions, a utility score (each option scores a few considerations, highest wins, with some "momentum" so NPCs don't flip-flop). This is the standard "utility AI" used by many modern games.</span></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><b>HTN planner</b><span>Hierarchical Task Network: a task like "wander" or "go sit in the tavern" is broken into concrete steps (walk to the door, open it, walk to a free chair, sit). Methods are data records, so new step recipes don't need engine changes. If the world changes mid-plan (door locked, chair taken), it replans.</span></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><b>Executors</b><span>The steps themselves: move to, wait, face, go through a door or a load door, use a slot (sit, sleep, light a lamp, open a swing door).</span></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><b>Navigation</b><span>A baked navmesh (Recast/Detour) around the player, path corridors that smooth the walk, and a graph of doors linking cells and interiors so an NPC can route from a street into a house.</span></div>
+  <div class="arrow">↓</div>
+  <div class="layer"><b>Level of detail (tiers)</b><span>Near you: full AI, decides every 0.15 s. Further: reduced, once a second. Out of range or unseen: "tier 0", simulated on paper event to event (arrives at 18:04, sleeps until 07:00). When it comes back near you, its body appears where it should be, only where you can't see it pop. Waiting or sleeping fast-forwards everyone the same way.</span></div>
+</div>
+<p >Smart objects (chairs, beds, doors, lamps) are claimed through the interaction system so two NPCs never take one seat.</p>
+
+<h2>Features</h2>
+<table>
+<tr><th>Feature</th><th>Status</th></tr>
+<tr><td>NPCs see and hear the player (sight, light, noise through doors), get suspicious, search, then calm down</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Wandering and idling on the navmesh</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Daily schedules: shopkeepers and townsfolk keep hours and sleep in their own beds</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Weather: people take shelter from storms and rain, then come back out one by one</td><td><span class="tag done">done</span></td></tr>
+<tr><td>A lamplighter relights street lamps at dusk</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Using the world: sitting, sleeping (woken by noise or a hit), opening doors they're allowed through</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Moving between streets and interiors out of the player's sight; life goes on off screen</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Morrowind's own AI packages, script orders and greetings</td><td><span class="tag done">done</span></td></tr>
+<tr><td>CPU budget per hardware tier, saves, decision traces for debugging</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Varied business hours; street lamps dark by day; shops locked at night</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>Reactions by temperament: to a drawn weapon, a snuffed lamp, being followed; spoken barks</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>Combat tactics: enemies take turns, circle, reposition, search; flee or yield when beaten</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>Memory and gossip: NPCs remember what the player did, rumours spread, reputation per town and faction</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>Witnesses report crimes to guards; guards warn, pursue and give up</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>Carrying and errands: picking things up, tidying what the player knocked over</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>Climbing and vaulting after the player; flying and swimming creatures that path in 3D</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>Companions: stay out of the way, take commands, sneak with the player</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>Caravaners and shipmasters at their stops; travellers on the roads</td><td><span class="tag later">planned</span></td></tr>
+</table>
+
+<h2>Roadmap</h2>
+<table>
+<tr><th>Stage</th><th>Status</th></tr>
+<tr><td>1. See and hear</td><td><span class="tag done">mostly done</span></td></tr>
+<tr><td>2. A day in town</td><td><span class="tag done">mostly done</span></td></tr>
+<tr><td>3. Notice and react</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>4. Combat tactics</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>5. Memory, gossip, reputation</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>6. Carrying and errands</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>7. Climbing, fliers and swimmers</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>8. Followers and companions</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>9. Caravaners and road travellers</td><td><span class="tag later">planned</span></td></tr>
+</table>
+</main>
+</body>
+</html>

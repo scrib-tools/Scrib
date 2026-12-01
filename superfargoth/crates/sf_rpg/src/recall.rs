@@ -32,7 +32,7 @@ pub const CHAT_GOSSIP: &str = "chat.gossip";
 pub const GREET_CONCEPT: &str = "bark.greet";
 
 pub const ON: Def<bool> = def!(bool "dialogue.recall.on" = true)
-    .help("NPCs bring up what they know of the player (Classic preset: false, Morrowind has no recall)")
+    .help("NPCs bring up what they know of the player (off: no recall)")
     .source(Source::Reference("dialogue-recall.md; KCD reputation per town, Watch Dogs: Legion memories"))
     .scope(Scope::Dev)
     .net(Net::Gameplay)

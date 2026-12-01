@@ -2,7 +2,8 @@
 # Git worktrees for parallel sessions (build-speed BS2b, 2026-11-26; CONTRIBUTING.md "Parallel sessions").
 # A worktree is a second checkout on its own branch, so one session's half-done edit never breaks another's build.
 #
-#   bash bevyrrowind/tools/worktree.sh new <name> [base]   # D:\Gamedev\scrib-wt\<name> on branch wt/<name> (base: HEAD)
+#   bash bevyrrowind/tools/worktree.sh take <slot> <name> [base]  # reuse a warm worktree: branch wt/<name> from base (main)
+#   bash bevyrrowind/tools/worktree.sh new <name> [base]   # only while fewer than SCRIB_WT_MAX (3) worktrees exist
 #   bash bevyrrowind/tools/worktree.sh init [dir]          # give an existing worktree (e.g. an Agent-tool one) its target
 #   bash bevyrrowind/tools/worktree.sh list
 #   bash bevyrrowind/tools/worktree.sh rm <name|dir>       # removes the checkout and its build folder; keeps the branch
@@ -10,8 +11,10 @@
 # Each worktree needs its OWN target folder. Cargo names a path crate's artifacts by its path relative to the
 # workspace root and checks freshness by mtime, so two checkouts sharing one target would reuse each other's
 # builds of the same crate. The build folder is C:\cargo-target\scrib-wt\<name> (D: is nearly full), reached
-# through `target` junctions like the main checkout's. Its first build compiles all of Bevy (~9 min, in the queue)
-# and it grows to tens of GB: use a worktree for long or risky slices, `rm` it when merged.
+# through `target` junctions like the main checkout's. A new worktree's first build compiles the whole workspace
+# (2026-12-01: 18-30 min, 20-40 GB). So worktrees are a fixed pool (owner 2026-12-01): at most SCRIB_WT_MAX (3, the
+# build-agent cap) exist, each keeps its build folder warm for good, and new work takes a clean slot with `take`
+# (a branch switch: only what differs from that slot's last build recompiles). `new` refuses once the pool is full.
 # Builds still go through tools/cargo_turn.sh, which uses the main checkout's queue from any worktree.
 set -e
 main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
@@ -41,9 +44,34 @@ init() {
     echo "worktree: $dir builds into $t"
 }
 
+pool_size() { git -C "$main" worktree list --porcelain | grep -c '^worktree ' | awk '{print $1 - 1}'; }
+
 case "$1" in
+    take)
+        [ -n "$2" ] && [ -n "$3" ] || { echo "usage: worktree.sh take <slot name|dir> <name> [base]" >&2; exit 2; }
+        dir="$2"; [ -d "$dir" ] || dir="$wt_root/$2"
+        [ -d "$dir" ] || { echo "worktree: no slot $2 (worktree.sh list)" >&2; exit 1; }
+        if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
+            echo "worktree: slot $dir has uncommitted changes; commit or stash them first (never discard someone's work)" >&2
+            exit 1
+        fi
+        base="${4:-main}"
+        if git -C "$main" show-ref --verify --quiet "refs/heads/wt/$3"; then
+            git -C "$dir" checkout "wt/$3" && git -C "$dir" merge --no-edit "$base"
+        else
+            git -C "$dir" checkout -b "wt/$3" "$base"
+        fi
+        echo "worktree: slot $dir now on wt/$3 (its build folder stays warm). Merge into main from the main checkout when done."
+        ;;
     new)
         [ -n "$2" ] || { echo "usage: worktree.sh new <name> [base]" >&2; exit 2; }
+        max="${SCRIB_WT_MAX:-3}"
+        if [ "$(pool_size)" -ge "$max" ]; then
+            echo "worktree: the pool is full ($(pool_size) of $max worktrees). Take a clean slot instead:" >&2
+            echo "  bash bevyrrowind/tools/worktree.sh take <slot> $2" >&2
+            git -C "$main" worktree list >&2
+            exit 1
+        fi
         dir="$wt_root/$2"
         mkdir -p "$wt_root"
         git -C "$main" worktree add -b "wt/$2" "$dir" "${3:-HEAD}"

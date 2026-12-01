@@ -14,7 +14,7 @@
 //! - **Lab controls** ([`LabCommand`]): the talk lab's keys raise the tested skills and forget
 //!   every check (the whole dialogue memory), so the owner can retry (DJ-11).
 //!
-//! The words of the rows are `OptionLabels`' English defaults until string tables (DQ-37a).
+//! The words of the rows are the host's localised `OptionLabels` ([`super::words`]).
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -27,7 +27,7 @@ use sf_rpg::checks::{self, CheckError, CheckMode, CheckTry};
 use sf_rpg::options::{self, OptionEnv};
 use sf_rpg::rules::{Concept, DialogueEffect, DialogueMemory, DialogueTick, MemoryView, Query, QueryCtx, Req, RuleFired, RuleIdx};
 use sf_rpg::{ConversationCtx, DialogueOutput, DialogueRules};
-use sf_rpg_ui::{CheckShown, DialogueView, LIKELY_FROM, OddsEdges, OptionLabels, UNLIKELY_BELOW, option_row};
+use sf_rpg_ui::{CheckShown, DialogueView, LIKELY_FROM, OddsEdges, UNLIKELY_BELOW, option_row};
 use sf_stats_bevy::StatCommand;
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_tunables_bevy::TunablesAppExt;
@@ -44,14 +44,6 @@ pub const PERCENT_PER_POINT: Def<f32> = def!(float "mw.check.percent_per_point" 
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay);
-
-/// Morrowind's gold item.
-// tunables: const (a Morrowind record id)
-const GOLD: &str = "gold_001";
-
-/// The skills the talk lab's raise key lifts: the showcase's gate and check (`checks.ron`).
-// tunables: const (fixture: the showcase's stats)
-pub const LAB_SKILLS: [&str; 2] = ["speechcraft", "mercantile"];
 
 /// Points the raise key adds (spec: "raise the tested skill by 5").
 // tunables: const (fixture of the owner check DJ-11)
@@ -86,7 +78,8 @@ impl OptionSettings {
 /// The talk lab's controls (DJ-11), sent by the level's keys.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LabCommand {
-    /// [`LAB_SKILLS`] + [`LAB_RAISE`] on the host player's sheet.
+    /// The stats the showcase checks test (`Rpg::lab_skills`) + [`LAB_RAISE`] on the host
+    /// player's sheet.
     RaiseSkills,
     /// Forget every check try (and every other dialogue memory): failed options reopen.
     ResetChecks,
@@ -130,7 +123,7 @@ pub fn effect_op(effect: &DialogueEffect, sheets: &dyn MwSheets) -> Option<Resul
         }
         DialogueEffect::Gold(g) => {
             let count = u32::try_from(g.unsigned_abs()).unwrap_or(u32::MAX);
-            let (target, item) = (Target::Player, RecordId::new(GOLD));
+            let (target, item) = (Target::Player, RecordId::new(crate::inventory::GOLD));
             Some(if *g >= 0 { ResultEffect::AddItem { target, item, count } } else { ResultEffect::RemoveItem { target, item, count } })
         }
         DialogueEffect::Fact { key, value } => {
@@ -289,7 +282,7 @@ impl Rpg {
         let rules = MwRuleDialogue::new(dlg, &v);
         let env = option_env(dlg, &rules, mem, now, settings);
         let rolls = settings.check_rules();
-        let labels = OptionLabels::default();
+        let labels = &self.words.options;
         let q = Query::new(Concept::Greeting, QueryCtx::from(ctx), now);
         let req_name = |r: &Req| self.stat_label(dlg.rules.db.table().text(r.key));
         let rows = talk
@@ -309,7 +302,7 @@ impl Rpg {
                         critical: c.critical,
                     }
                 });
-                option_row(row, &label, shown.as_ref(), &req_name, &labels, settings.edges)
+                option_row(row, &label, shown.as_ref(), &req_name, labels, settings.edges)
             })
             .collect();
         view.set_options(rows);
@@ -337,6 +330,7 @@ fn run_lab_commands(
     mut stats_out: MessageWriter<StatCommand>,
     stats: Option<Res<MwStats>>,
     mem: Option<ResMut<DialogueMemory>>,
+    rpg: Option<Res<Rpg>>,
 ) {
     let mut mem = mem;
     for cmd in commands.read() {
@@ -346,13 +340,14 @@ fn run_lab_commands(
                     warn!("talk lab: no stats to raise");
                     continue;
                 };
-                let ops = LAB_SKILLS
+                let skills = rpg.as_deref().map_or(&[][..], |r| r.lab_skills.as_slice());
+                let ops = skills
                     .iter()
                     .filter_map(|s| stats.table.table.find(s))
                     .map(|stat| StatOp::ModBase { stat, delta: LAB_RAISE })
                     .collect();
                 stats_out.write(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Debug, ops));
-                info!("talk lab: {} +{LAB_RAISE}", LAB_SKILLS.join(", "));
+                info!("talk lab: {} +{LAB_RAISE}", skills.join(", "));
             }
             LabCommand::ResetChecks => {
                 if let Some(mem) = mem.as_deref_mut() {

@@ -2167,3 +2167,7 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-01 (owner) AI: outdoor street lamps go dark by day and a townsperson lights them at dusk (interiors, fires,
   carried lights stay lit); shops whose keeper keeps hours lock at night (doors without a lock of their own, lock level
   from data). Both Modern only; Classic keeps vanilla (ai.md Q1, Q2; rows AI27g, MA8f).
+- 2026-12-01 (owner, BG-125) Test scenes get one generic kit (`superfargoth/docs/specs/test-scene-kit.md`): nothing global
+  on screen, a panel on a non-colliding chord (sliders, toggles, buttons bound to tunables or scene actions, declared per
+  scene as data), a Checks tab with Yes/No/Skip and a note box saved to a file agents read, and the Features panel as one
+  of its tabs. Built on `bevy_ui_widgets` (no egui). The world keeps running while the panel is open.

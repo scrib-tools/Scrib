@@ -165,8 +165,15 @@ one `test --workspace` with nothing to compile still ran 290 s. Three changes, r
   for itself must not assume it runs alone.
 - **Worktrees** (`tools/worktree.sh`): own target per checkout, `C:\cargo-target\scrib-wt\<name>` via junctions.
   A shared target is unsafe: cargo hashes a path crate by its path relative to the workspace root and checks
-  freshness by mtime, so two checkouts would reuse each other's artifacts. Not adopted yet: sccache to share the
-  registry crates between targets (the vendored Bevy patches are path crates, built incrementally, so uncacheable).
+  freshness by mtime, so two checkouts would reuse each other's artifacts. **sccache (adopted 2026-12-01, owner's
+  machine):** `~/.cargo/config.toml` `build.rustc-wrapper` = sccache 0.20.1 (`~/.cargo/bin/sccache.exe`, copied from
+  winget's Mozilla.sccache package), cache `%LOCALAPPDATA%\Mozilla\sccache\cache` capped at 100 GB in
+  `%APPDATA%\Mozilla\sccache\config\config` (cargo `[env]` does not reach the server). It caches every crates.io
+  crate and build-script C/C++ across all targets (99.8 % hits on a wiped target), adds no rebuild to a warm target
+  (the wrapper is not in cargo's fingerprint), and CI is unaffected. It does not cache our own crates or the vendored
+  Bevy patches (path crates, incremental) nor linked outputs: on a wiped target `test --workspace --no-run` still took
+  24.5 min, 88 % of the unit time in our crates; `mw_records` alone 736 s (serde over every TES3 kind, monomorphized
+  in one crate). So the first fix stays reusing a warm worktree (CONTRIBUTING "Parallel sessions" 2).
   Not adopted: cargo-nextest (process per test; several suites share one loaded fixture through statics).
 - **Cheap queue scans** (idle-1 L1): one `ps -W` (~0.12 s) lists every Windows process; PowerShell runs only when a
   cargo.exe or bevyrrowind.exe needs its command line; waiters poll every 1 s. Overhead per command 1.9 s -> 0.45 s.

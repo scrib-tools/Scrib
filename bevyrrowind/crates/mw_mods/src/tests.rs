@@ -79,9 +79,9 @@ fn default_profile_loads_like_the_install() {
     let errors: Vec<_> = loaded.report.issues.iter().filter(|i| i.severity() == Severity::Error).collect();
     assert!(errors.is_empty(), "{errors:?}");
 
-    // Layers: builtin (+ its base records) < Morrowind.bsa < Tribunal.bsa < Extra.bsa < Data Files.
+    // Layers: builtin (+ its data files and base records) < Morrowind.bsa < Tribunal.bsa < Extra.bsa < Data Files.
     let labels: Vec<String> = loaded.vfs.stats().into_iter().map(|s| s.label).collect();
-    assert_eq!(labels, ["builtin", "builtin:mw records", "Morrowind.bsa", "Tribunal.bsa", "Extra.bsa", "Data Files", "weather"]);
+    assert_eq!(labels, ["builtin", "builtin:mw data", "builtin:mw records", "Morrowind.bsa", "Tribunal.bsa", "Extra.bsa", "Data Files", "weather"]);
 
     // The builtin mod's native records (tunables T5b): the graphics presets and the game's tunable values.
     let shadows = loaded.records.get::<PresetRecord>(&RecordId::new("sg.shadows")).expect("sg.shadows preset");
@@ -299,4 +299,24 @@ fn the_builtin_schedules_tile_the_day_and_their_rules_are_ordered() {
             assert!(span.start <= at && at < span.end, "{id}: minute {m}");
         }
     }
+}
+
+/// The builtin mod serves its data files ([`BUILTIN_DATA`], the dialogue packs) through the VFS,
+/// and a user mod's file at the same path replaces one (BG-127).
+#[test]
+fn builtin_data_files_mount_and_a_mod_replaces_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let install = install(dir.path());
+    let user = UserDirs::new(dir.path().join("user"));
+    write_mod(&user, "my_checks", &[("dialogue/checks.ron", "(checks: [])")]);
+    let mut profile = default_profile(&install);
+    profile.enabled.push(ModId::new("my_checks").unwrap());
+    profile.save(&user.profiles()).unwrap();
+    let mods = Mods::open(MwAdapter::new(install, builtin()), user, DEFAULT_PROFILE).unwrap();
+    let loaded = mods.load(&api());
+    let read = |path: &str| String::from_utf8(loaded.vfs.read(&p(path)).unwrap()).unwrap();
+    for (path, text) in BUILTIN_DATA.iter().filter(|(path, _)| *path != "dialogue/checks.ron") {
+        assert_eq!(read(path), *text, "{path} from the builtin mod");
+    }
+    assert_eq!(read("dialogue/checks.ron"), "(checks: [])", "the mod's file wins");
 }

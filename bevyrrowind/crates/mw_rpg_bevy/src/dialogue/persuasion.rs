@@ -25,13 +25,23 @@ use mw_rpg::{
 };
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, Attrs, PlayerId, RpgCommand, SessionState};
-use sf_rpg_ui::{ActionId, ActionOption, DialogueAction, DialogueRequest, DialogueView};
+use sf_rpg_ui::{ActionId, ActionOption, DialogueAction, DialogueRequest, DialogueView, fill};
 use sf_stats_bevy::StatCommand;
 use sf_stats_bevy::sf_stats::{CauseKind, StatOwner};
+use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
 use tes3::esp::{GameSetting, GameSettingValue};
 
 use super::{Rpg, Talk, id, player_key};
 use crate::inventory::GOLD;
+
+/// `mw.persuasion.show_odds`: [`Rpg::show_persuasion_odds`], the modern presentation (DQ-43a);
+/// off is the classic menu, GMST labels alone.
+pub const SHOW_ODDS: Def<bool> = def!(bool "mw.persuasion.show_odds" = true)
+    .help("The Persuasion menu shows each attempt's odds before its label (off: the classic labels alone)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
 
 /// The Persuasion button's [`ActionId`] (its options' ids are in [`PERSUASION_OPTIONS`]).
 pub const PERSUASION_ACTION: &str = "persuasion";
@@ -202,7 +212,10 @@ impl Rpg {
                 let label = gmst_text(db, gmst, vanilla);
                 let odds = self.show_persuasion_odds.then(|| self.persuasion_odds(player, speaker, kind, sheets)).flatten();
                 let label = match odds {
-                    Some(permille) => format!("[{}%] {label}", (permille + 5) / 10),
+                    Some(permille) => {
+                        let percent = ((permille + 5) / 10).to_string();
+                        fill(&self.words.persuasion_odds, &[("percent", &percent), ("label", &label)])
+                    }
                     None => label,
                 };
                 ActionOption::new(option, label).enabled(gold >= price)
