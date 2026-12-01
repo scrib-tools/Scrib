@@ -169,9 +169,11 @@ impl Default for AiDrives {
 }
 
 /// Reads `db`'s drives into [`AiDrives`]; on refused records logs them (target `sf_ai`) and keeps the drives it
-/// had. Returns whether it loaded. The host applies [`sf_ai::DEFAULT_DRIVES`] below its mods first.
+/// had, and a db that defines no drive keeps them too (an app without the host's base records). Returns whether
+/// it loaded. The host applies [`sf_ai::DEFAULT_DRIVES`] below its mods first.
 pub fn load_drives(world: &mut World, db: &RecordDb) -> bool {
     match AiDrives::build(db) {
+        Ok(d) if d.drives.as_ref().is_none_or(Drives::is_empty) => false,
         Ok(d) => {
             world.insert_resource(d);
             true
@@ -277,6 +279,11 @@ struct Decision {
 }
 
 impl AiDiscovery<'_, '_> {
+    /// The stacks after [`Self::step`] (a host following renewed repeats reads them).
+    pub fn directives(&self) -> &AiDirectives {
+        &self.directives
+    }
+
     /// One tick of discovery and noticing at game time `now` (module docs).
     pub fn step(&mut self, now: GameInstant, policy: &dyn StackPolicy, events: &mut Vec<DirectiveDone>) -> DiscoverStats {
         let mut stats = DiscoverStats::default();

@@ -265,6 +265,8 @@ decision pushes a `Reaction` `Investigate`); the band stays with AI8h2's reactio
 *As built AI21 (2026-12-01):* step 4 is `sf_ai::discover` + host `sf_ai_bevy::AiDiscovery` (tier 2 queued rays ≤ 2 per
 check and `ai.discover.max_checks` per decision, tier 1 room radius, tier 0 at the actors its step stepped); no view
 cone for concerns; "relation" defaults to owner-or-stranger through the new `Concern::owner`; ai-as-built.md "AI21".
+*As built AI21b (2026-12-01):* the game calls it each fixed tick, the drives ride in the builtin mod and reload with the
+records, and an investigation is walked then held until its limit; ai-as-built.md "AI21b".
 
 IN14, IN15 and LW10 need no AI and can follow IN1. The AI slices wait for 3.10 being wired into the game. Visual
 checks (owner): prefix `WR-` in `bevyrrowind/docs/visual-checks/interaction.md` (smash a crate in a shop, move a shop

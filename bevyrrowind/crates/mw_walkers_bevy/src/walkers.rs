@@ -1129,6 +1129,10 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     if refused > 0 {
         warn!("walkers: {refused} concern feed records refused");
     }
+    // The drives a noticing NPC arbitrates (AI21b; the framework rows ride in the builtin mod).
+    if !sf_ai_bevy::load_drives(app.world_mut(), &db) {
+        warn!("walkers: no drive records loaded (none, or refused); NPCs keep the framework drives");
+    }
     add_drive(app, vocab);
     crate::greeting::insert_records(app, &db);
     let idle_mult = gmst_float(&db, "fIdleChanceMultiplier", mw_ai::wander::IDLE_CHANCE_MULTIPLIER);

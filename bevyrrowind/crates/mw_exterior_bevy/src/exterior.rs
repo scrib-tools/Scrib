@@ -260,6 +260,8 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
         app.insert_resource(crate::ai_ambient::AmbientDb(db.clone()));
         // MA8d: vanilla NPCs keep hours (`mw.rules.ai.schedules`, `ai_schedules`).
         crate::ai_schedules::add(&mut app, &db);
+        // AI21b: what NPCs notice and the drives they weigh it with reload with the records (dev builds).
+        crate::ai_concerns::add(&mut app);
         mw_walkers_bevy::walkers::add(&mut app, db, options.store.clone(), (*manifest).clone(), !perf.off.has(Part::Physics));
     }
     // nav.md NV4c: the navmesh with its baked tile ring around the player (`nav.stats`, `nav.draw tiles`; `--off nav` is a follow-up).

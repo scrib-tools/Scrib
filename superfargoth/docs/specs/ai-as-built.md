@@ -3,6 +3,15 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## AI21b: the game runs discovery (2026-12-01)
+
+`mw_walkers_bevy::concerns::discover` (`AiDiscoverySystems`, game clock, `Renewing` policy, `follow_renewed` after);
+the builtin mod ships `sf_ai::DEFAULT_DRIVES` (`mw_mods::BASE_RECORDS`, drive kinds registered beside the concern
+kinds) and `walkers::add` calls `load_drives` (a db with no drive rows keeps the framework's); `mw_exterior_bevy::
+ai_concerns` reloads concern rows and drives on `RecordsChanged` without errors. The directive drive walks an
+`Investigate` like a same-worldspace `GoTo` but stands at the place instead of finishing (`OnArrival::Stand`); its
+`Limit` ends it. The game's relation hook (guards, factions) is AI21c; until then owner-or-stranger.
+
 ## AI21: discovery by tier (2026-12-01)
 
 Core `sf_ai::discover`: tier 2 `sight_checks` (board `near` within `ai.discover.sight_radius_m` 15 m, nearest first,

@@ -388,3 +388,15 @@ fn the_builtin_records_carry_the_concern_rows() {
     assert_eq!(feeds, sf_ai::ConcernFeeds::defaults());
     assert!(feeds.feed("change.snuffed").is_some());
 }
+
+/// The builtin mod ships the framework's drives (`AI21b`): the notice arbiter's `directive` and `notice` drives
+/// build from the base records without an error.
+#[test]
+fn the_builtin_records_carry_the_notice_drives() {
+    let db = base_record_db();
+    let mut inputs = sf_ai::Inputs::new();
+    let _ = sf_ai::NoticeInputs::register(&mut inputs);
+    let drives = sf_ai::Drives::build(&db, &inputs).unwrap();
+    assert!(drives.drive_id(sf_ai::NOTICE_DRIVE).is_some());
+    assert!(drives.directive().is_some());
+}

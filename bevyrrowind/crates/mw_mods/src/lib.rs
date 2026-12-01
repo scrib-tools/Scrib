@@ -81,13 +81,15 @@ pub const RUNTIME_FUNCTIONS_PATH: &str = "scripts/mw/functions.luau";
 /// `sg.*` groups, tunables slice T5b), Bevyrrowind's values over framework defaults (`sf.tunable`)
 /// the Tamrielic calendar (`sf.calendar` `main`, clock.md "Calendar (C3)") and the vanilla NPCs' day
 /// patterns (`sf.ai.schedule` + `mw.ai.schedule_rule`, ai-adapter.md "Schedules for vanilla NPCs"), and
-/// the framework's concern rows as shipped (`sf.ai.concern_kind` / `sf.ai.concern_feed`, `sf_ai`, `AI19c`).
-pub const BASE_RECORDS: [(&str, &str); 5] = [
+/// the framework's concern rows as shipped (`sf.ai.concern_kind` / `sf.ai.concern_feed`, `sf_ai`, `AI19c`)
+/// and the framework's drives the notice arbiter runs (`sf.ai.drive` / `sf.ai.consideration`, `AI21b`).
+pub const BASE_RECORDS: [(&str, &str); 6] = [
     ("records/calendar.ron", include_str!("../data/records/calendar.ron")),
     ("records/graphics_presets.ron", include_str!("../data/records/graphics_presets.ron")),
     ("records/schedules.ron", include_str!("../data/records/schedules.ron")),
     ("records/tunables.ron", include_str!("../data/records/tunables.ron")),
     (sf_ai::DEFAULT_CONCERNS_PATH, sf_ai::DEFAULT_CONCERNS),
+    (sf_ai::DEFAULT_DRIVES_PATH, sf_ai::DEFAULT_DRIVES),
 ];
 
 /// Registers the tunables record kinds (`sf.tunable`, `sf.tunable_preset`).
@@ -126,6 +128,7 @@ pub fn base_record_db() -> RecordDb {
     sf_calendar::register_kinds(&mut db).expect("calendar kind registers once");
     mw_ai::schedules::register_schedule_kinds(&mut db).expect("schedule kinds register once");
     sf_ai::register_concern_kinds(&mut db).expect("concern kinds register once");
+    sf_ai::register_drive_kinds(&mut db).expect("drive kinds register once");
     let source = db.add_source(BUILTIN, &[]);
     for (path, text) in BASE_RECORDS {
         let outcome = sf_records::apply_record_file(&mut db, source, text, sf_records::RecordFormat::Ron)
@@ -536,6 +539,8 @@ impl ContentAdapter for MwAdapter {
         mw_ai::schedules::register_schedule_kinds(db).expect("schedule kinds register once");
         // What world changes concern NPCs (`sf.ai.concern_kind`, `sf.ai.concern_feed`; any mod may patch them).
         sf_ai::register_concern_kinds(db).expect("concern kinds register once");
+        // The drives NPCs arbitrate when they notice a concern (`sf.ai.drive`, `sf.ai.consideration`; AI21b).
+        sf_ai::register_drive_kinds(db).expect("drive kinds register once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {

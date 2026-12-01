@@ -379,3 +379,23 @@ fn a_schedule_go_to_past_the_travel_range_walks_a_script_one_stands() {
     assert!(sched_serving, "the schedule walk is still under way");
     assert!(sched_m > 2.0, "the schedule walk moved only {sched_m} m in 3 s");
 }
+
+/// `AI21b`: an `Investigate` above the wander walks to its place like a `GoTo`, then stands there serving
+/// (it never finishes on arrival: its `Limit` ends it), and the wander stays paused.
+#[test]
+fn an_investigation_walks_to_its_place_and_stands_there() {
+    let mut app = app_with(|_| {});
+    let point = home().offset(TRAVEL);
+    let (e, ids) = spawn(&mut app, 1, vec![DirectiveKind::Investigate(Location::new(nav_ws(), point))]);
+    let look = ids[0];
+    for _ in 0..(20 * HZ) {
+        app.update();
+    }
+    let at = position(&app, e);
+    assert!(planar(at, point) <= 2.0, "stands {} m from the place", planar(at, point));
+    assert_eq!(stack(&app, 1).status(look), DirectiveStatus::Serving, "arriving does not finish an investigation");
+    let drive = app.world().get::<DirectiveDrive>(e).unwrap();
+    assert_eq!((drive.stats.goto_started, drive.stats.goto_finished), (1, 0));
+    assert!(drive.owns(), "the investigation owns the actor");
+    assert_eq!(app.world().get::<Walker>(e).unwrap().driver.arrival_count(), 0, "the wander stayed paused");
+}

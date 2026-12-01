@@ -87,3 +87,64 @@ fn the_concern_tunables_are_registered_by_the_game_and_bind_from_the_store() {
     app.update();
     assert_eq!(app.world().resource::<AiConcernBoard>().board.config().cap_per_cell, 3);
 }
+
+/// `AI21b`: the game runs discovery. The player opens a door an NPC owns, 4 m in front of it: the NPC saw who
+/// did it (trespass, owner, culprit known: Confront, which investigates until AI22), the builtin drives let the
+/// `Notice` win over its empty routine, and a `Reaction` `Investigate` of the door is on its stack. A mod row that
+/// makes owners ignore a seen trespass pushes nothing.
+#[test]
+fn an_owner_investigates_its_opened_door_unless_a_mod_row_says_ignore() {
+    use sf_ai::{DirectiveKind, DirectiveSource, DirectiveStack, GameTime};
+    use sf_ai_bevy::AiDirectives;
+    use sf_ids::{GameClock, GameInstant};
+    use sf_interaction_bevy::sf_interaction::{CHANGE_OPENED, ChangeOwner};
+    use sf_records::{RecordFormat, apply_record_file};
+
+    const OWNER: ActorKey = ActorKey(2);
+    for ignore in [false, true] {
+        let mut app = app();
+        app.insert_resource(GameClock::new(GameInstant::ZERO, 1.0));
+        let mut db = game_db();
+        sf_ai::register_drive_kinds(&mut db).unwrap();
+        let drives = db.add_source("sf_ai drives", &[]);
+        assert!(sf_ai::apply_default_drives(&mut db, drives).unwrap().errors.is_empty());
+        if ignore {
+            let m = db.add_source("a mod", &[]);
+            let row = r#"[ define(kind: "sf.ai.concern_rule", id: "trespass.owner.known", value: (rung: Ignore)) ]"#;
+            assert!(apply_record_file(&mut db, m, row, RecordFormat::Ron).unwrap().errors.is_empty());
+        }
+        assert_eq!(sf_ai_bevy::load_concern_feeds(app.world_mut(), &db), 0);
+        assert!(sf_ai_bevy::load_drives(app.world_mut(), &db));
+        let params = MoverParams::default();
+        app.world_mut().spawn((Mover::new(WorldPos::ORIGIN, 0.0, params, WorldPos::ORIGIN), AiActor(OWNER), crate::sight::observer(params.height)));
+        let _ = app.world_mut().resource_mut::<AiDirectives>().insert(DirectiveStack::new(OWNER, GameTime::from_instant(GameInstant::ZERO)));
+        let door = WorldChange {
+            tick: Tick(0),
+            kind: CHANGE_OPENED,
+            object: PlacementId(21),
+            at: Vec3::new(0.0, 1.0, 4.0),
+            culprit: Some(UserKey::Player(HOST_KEY)),
+            owner: Some(ChangeOwner::Actor(OWNER)),
+            home: None,
+            cause: None,
+            detail: ChangeDetail::None,
+        };
+        app.world_mut().write_message(WorldChanged(door));
+        let mut top = None;
+        for _ in 0..120 {
+            app.world_mut().run_schedule(FixedUpdate);
+            top = app.world().resource::<AiDirectives>().get(OWNER).and_then(|s| s.top()).map(|d| (d.spec.source, d.spec.kind.clone()));
+            if top.is_some() {
+                break;
+            }
+        }
+        if ignore {
+            assert_eq!(top, None, "an ignored trespass pushes nothing");
+        } else {
+            let (source, kind) = top.expect("the owner investigates");
+            assert_eq!(source, DirectiveSource::Reaction);
+            let DirectiveKind::Investigate(at) = kind else { panic!("{kind:?}") };
+            assert!(at.pos.delta_f32(WorldPos::from_f64(bevy_math::DVec3::new(0.0, 1.0, 4.0))).length() < 0.01);
+        }
+    }
+}
