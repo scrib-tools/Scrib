@@ -5495,6 +5495,7 @@ dependencies = [
  "mw_game_core",
  "mw_graphs",
  "mw_install",
+ "mw_interaction",
  "mw_interaction_bevy",
  "mw_nif",
  "mw_physics",

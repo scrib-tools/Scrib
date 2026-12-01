@@ -25,4 +25,9 @@
         // One way: nothing leads back from the tavern (relaunch the scene).
         (placed: "load door", to: Some((cell: "Balmora, Eight Plates"))),
     ],
+    // Who owns what (a level has no CELL ref owners): the shopkeeper's bed, so lingering by it is loitering on
+    // its property and the shopkeeper answers (AI28c; owner check AI-19).
+    owners: [
+        (placed: "bed house 1", actor: "clagius clanler"),
+    ],
 )

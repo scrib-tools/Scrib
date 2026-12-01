@@ -23,6 +23,12 @@ Kit(
     ]),
   ],
   checks: [
+    ( id: "AI-19", look_for: "Reactions camera, noon: crowd the scholar; draw (F) 8 m from the guard; 30 s by the shopkeeper's bed; Dusk, then snuff a lamp by the lamplighter", questions: [
+      "Standing right in front of the scholar, does it ask what you want, and if you stay, cry out as if to run?",
+      "With your sword drawn about 8 m from the guard, does the guard walk toward you?",
+      "After half a minute beside the shopkeeper's bed in house 1, does the shopkeeper call out at you?",
+      "When you snuff a lit lamp near the lamplighter, does it turn its head to that lamp for a few seconds?",
+    ]),
     ( id: "AI-21", look_for: "labels at noon; shopkeeper selected + Next schedule edge; Storm on until ashstorm, then off", questions: [
       "Does every NPC's label say what it does, where to and why, and match what you see it do?",
       "At its schedule edge, does the shopkeeper walk from the counter to the bed in its house and stay there?",

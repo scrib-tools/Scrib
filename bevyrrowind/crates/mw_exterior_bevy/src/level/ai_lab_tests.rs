@@ -105,7 +105,7 @@ fn the_ai_lab_wires_its_schedules_round_shelterers_doors_and_outdoors() {
     let Some(db) = real_db() else { return };
     let (_, level) = crate::level::find(LEVEL).expect("the ai lab level");
     let setups = actors::resolve(&level, &db);
-    assert_eq!(setups.len(), 5, "every cast member is a real NPC");
+    assert_eq!(setups.len(), 7, "every cast member is a real NPC");
     assert_eq!(actors::resolve_placed(&level, &db).len(), level.placed.len(), "every placed record is real");
     let ws = crate::level::worldspace(&level.name);
     let lab = LabParts { level: Arc::new(level), worldspace: ws.clone(), actors: setups.into() };

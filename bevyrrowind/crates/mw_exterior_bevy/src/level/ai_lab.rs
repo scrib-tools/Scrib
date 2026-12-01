@@ -33,6 +33,8 @@ use mw_walkers_bevy::door_pass::NpcRefusedDoors;
 use mw_weather::WeatherType;
 use sf_ai::ActorKey;
 use sf_ai_bevy::{AiActor, AiSchedules, AiSelected, AiTimeSkips};
+use sf_interaction_bevy::sf_interaction::ChangeOwner;
+use sf_interaction_bevy::{ChangeOwners, ChangeOwnership};
 use sf_level::Level;
 use sf_records::{RecordDb, RecordId};
 use sf_scenekit_bevy::KitAppExt;
@@ -101,8 +103,16 @@ pub fn wire(world: &mut World, db: &RecordDb, vfs: &sf_vfs::Vfs, lab: &LabParts)
     let mut links = world.remove_resource::<DoorLinks>().unwrap_or_default();
     let mut refused = world.remove_resource::<NpcRefusedDoors>().unwrap_or_default();
     let cx = LabCx { level: &lab.level, worldspace: &lab.worldspace, actors: &lab.actors, db, cal: &cal, safety: &safety };
-    let mut out = LabIndexes { schedules: &mut schedules, rounds: &mut rounds, links: &mut links.0, refused: &mut refused.0 };
+    let mut owned = Vec::new();
+    let mut out =
+        LabIndexes { schedules: &mut schedules, rounds: &mut rounds, links: &mut links.0, refused: &mut refused.0, owned: &mut owned };
     let report = feed(&data, &cx, &mut out);
+    {
+        let mut owners = world.get_resource_or_init::<ChangeOwners>();
+        for (placement, owner) in owned {
+            owners.insert(placement, ChangeOwnership { owner: Some(ChangeOwner::Actor(owner)), home: None });
+        }
+    }
     world.resource_mut::<ScheduleSwitch>().set_index(schedules);
     // A live reload (AIX-3) rebuilds the index from the records: the lab's NPCs are fed again over it.
     let (again, parts) = (data.clone(), lab.clone());
@@ -392,3 +402,7 @@ mod tests;
 #[cfg(test)]
 #[path = "ai_lab_reach_tests.rs"]
 mod reach_tests;
+
+#[cfg(test)]
+#[path = "ai_lab_react_tests.rs"]
+mod react_tests;

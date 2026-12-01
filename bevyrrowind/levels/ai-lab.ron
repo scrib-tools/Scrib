@@ -1,13 +1,15 @@
 // Synthetic test level (docs/specs/test-levels.md, "AI lab"; AIL-2b1): six stations, one per built AI behaviour,
-// 25 m apart on a 100 x 80 m floor, and five NPCs from real Morrowind records that the game's own AI drives
+// 25 m apart on a 100 x 80 m floor, a reactions yard west of the start (AI-19), and seven NPCs from real Morrowind records that the game's own AI drives
 // (`ai: true`: schedules, free time, seats, doors; nothing scripted). Which NPC keeps which hours, sleeps in which
 // bed, lights which lamps, and where the doors lead is the lab data (`data/ai/labs/ai-lab.ron`), by the placed
 // names below. Controls: the scene kit (`ai-lab.kit.ron`, Ctrl+Backspace). Meters, y up, x east, z south; yaw in
 // degrees, 0 faces -z; `at` = footprint center at the bottom. Open with `bevyrrowind scene level-ai`.
 (
     name: "ai-lab",
-    description: "AI lab: seats + bed, swing and locked doors, a load door to the Eight Plates, a storm shed, a lamp row, a two-house street; a shopkeeper, two commoners, a lamplighter and a wanderer from the real records",
+    description: "AI lab: seats + bed, swing and locked doors, a load door to the Eight Plates, a storm shed, a lamp row, a two-house street, a reactions yard; a shopkeeper, two commoners, a lamplighter, a wanderer, a guard and a scholar from the real records",
     hour: Some(12.0),
+    // The player's sword (Morrowind.esm `iron longsword`), drawn with F: the reactions check draws it by the guard.
+    player_held: ["iron longsword"],
     weather: Some("clear"),
     cameras: [
         (name: "overview", eye: (0.0, 45.0, 60.0), target: (0.0, 0.0, 0.0)),
@@ -17,6 +19,7 @@
         (name: "shelter", eye: (-25.0, 7.0, 34.0), target: (-25.0, 0.5, 20.0)),
         (name: "lamps", eye: (0.0, 6.0, 32.0), target: (0.0, 1.5, 20.0)),
         (name: "street", eye: (25.0, 8.0, 34.0), target: (25.0, 0.5, 20.0)),
+        (name: "reactions", eye: (-12.0, 5.0, 12.0), target: (-12.0, 1.0, 0.0)),
     ],
     spawns: [
         (name: "start", at: (0.0, 0.0, 0.0)),
@@ -26,6 +29,9 @@
         (name: "commoner-b", at: (-30.0, 0.0, 24.0), yaw: 270.0),
         (name: "lamplighter", at: (-9.0, 0.0, 22.0), yaw: 90.0),
         (name: "wanderer", at: (0.0, 0.0, 4.0)),
+        // The reactions yard (AI-19): a guard and a scholar 8 m apart, facing the start.
+        (name: "guard", at: (-8.0, 0.0, 0.0), yaw: 90.0),
+        (name: "scholar", at: (-16.0, 0.0, 0.0), yaw: 90.0),
     ],
     objects: [
         (name: "floor", shape: Ground(size: (100.0, 80.0))),
@@ -70,6 +76,10 @@
         (id: "eldafire", spawn: "lamplighter", ai: true),
         // The control: no schedule, its record's own wander only.
         (id: "fargoth", spawn: "wanderer", ai: true),
+        // Balmora's Hlaalu guard (class Guard: temperament `fight`, walks up instead of calling out).
+        (id: "hlaalu guard", spawn: "guard", ai: true),
+        // A Balmora savant (class Savant: temperament `flee`, gets away instead of confronting).
+        (id: "ienas sarandas", spawn: "scholar", ai: true),
     ],
     placed: [
         (id: "furn_de_p_chair_01", at: (-27.0, 0.0, -21.5), yaw: 180.0),

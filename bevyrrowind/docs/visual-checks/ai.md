@@ -180,6 +180,21 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
   three seats from every cast post; the game's 8 m room radius none); `mw_walkers_bevy` `use_verb_tests` (the verb
   pushes the script `UseNear` and the NPC sits) and `slot_use_tests` (two NPCs take two seats).
 
+### AI-19: NPCs notice and answer you, each by its temperament, in the AI lab (AI28-AI50, AI20g, MWR1c, 2026-12-01)
+- Kind: game test scene, dev build. `owner_launch.sh scene level-ai --sound` (as AI-21; sound on: the lines are the
+  check), camera `reactions`, noon, clear. Game keys only: F draws the sword, E uses (a carryable lamp: hold E, Snuff).
+- Do: (1) stand right in front of the scholar (ienas sarandas, west) ~15 s; (2) step back to ~8 m from the guard
+  (hlaalu guard) and press F; (3) sheathe, walk to house 1 on the street and stand by its bed ~40 s while the
+  shopkeeper is at the counter; (4) Dusk 19:00, wait for the lamps, snuff one while the lamplighter is near it.
+- Q1: in front of the scholar, does it ask what you want, and if you stay, cry out as if to run? (expected yes)
+- Q2: sword drawn ~8 m from the guard, does it walk toward you? (expected yes; it stops ~6 m off, where combat takes it)
+- Q3: after ~30 s by the shopkeeper's bed, does the shopkeeper call out at you? (expected yes)
+- Q4: snuffing a lamp near the lamplighter, does it turn its head to the lamp for a few seconds? (expected yes)
+- Status: awaiting owner. Reachable: `mw_exterior_bevy` `level::ai_lab::react_tests` (real install): the guard is
+  `fight`, the scholar `flee`, the scholar has voiced Hello and Flee lines and the shopkeeper Intruder (static
+  speaker filters), the wired lab gives the bed to the shopkeeper (bake: the bed is indexed), the sword is real and
+  F draws, the six lanterns are snuffable. Not headless: the walk (combat promotes NPCs within 6 m of a drawn weapon).
+
 ### AI-21: the AI lab: labels tell the truth, NPCs keep their hours, shelter from a storm (AIL-3, 2026-12-01)
 - Kind: game test scene, dev build. `owner_launch.sh scene level-ai` (lab level `ai-lab`, camera `overview`, noon,
   clear, labels on). Ctrl+Backspace opens the lab panel (NPC / Time / Weather and the Checks tab); every press shows
