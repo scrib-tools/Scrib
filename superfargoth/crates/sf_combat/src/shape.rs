@@ -1,13 +1,51 @@
 //! Hit and hurt volumes (combat.md "Hit and hurt volumes"): the weapon is a segment and radius in
 //! socket space, carried by the baked socket track; the hurt shape is a capsule from the mover's
-//! capsule (radius x0.8) plus a head sphere. Sweeps test the weapon at [`SWEEP_STEPS`] sub-steps
-//! between two ticks, segment against capsule axis.
+//! capsule (radius x0.8) plus a head sphere. Sweeps test the weapon at [`SWEEP_STEPS`] sub-steps or
+//! more between two ticks, as many as keep each blade end within its radius of the last sub-step,
+//! then refined around the closest one (BG-124), segment against capsule axis.
 
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
-/// Sub-steps per tick a weapon sweep tests (ends included).
+/// Fewest sub-steps per tick a weapon sweep tests (ends included); a fast blade gets more
+/// ([`sweep_steps`]).
+// tunables: const (numerical method: the sweep's floor; its precision is the blade radius, `sweep_steps`)
 pub const SWEEP_STEPS: usize = 5;
+/// Most sub-steps per tick a weapon sweep tests (a teleported or hitched blade stops here).
+// tunables: const (capacity: bounds the sweep's work per row and tick, never reached by a swing)
+pub const SWEEP_STEPS_CAPACITY: usize = 64;
+/// Ternary-search iterations a sweep spends around a defender's closest sub-step when none touched
+/// (each keeps 2/3 of the interval: 12 leave 0.8% of two sub-steps).
+// tunables: const (numerical method: the refinement's precision, a fixed fraction of a sub-step)
+pub const SWEEP_REFINE: usize = 12;
+
+/// Sub-steps (ends included) for a blade whose end points travel `path` m over the tick (the
+/// longer of the two ends' paths): enough that neither end moves more than the blade's `radius`
+/// between two sub-steps, so a swept capsule leaves no gap a hurt shape could pass through.
+/// [`SWEEP_STEPS`] at least, [`SWEEP_STEPS_CAPACITY`] at most.
+#[must_use]
+pub fn sweep_steps(path: f32, radius: f32) -> usize {
+    if !(path.is_finite() && radius > 0.0) {
+        return if path.is_finite() { SWEEP_STEPS } else { SWEEP_STEPS_CAPACITY };
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+    let gaps = (path / radius).ceil().min(SWEEP_STEPS_CAPACITY as f32) as usize;
+    (gaps + 1).clamp(SWEEP_STEPS, SWEEP_STEPS_CAPACITY)
+}
+
+/// Where `f` is least over `[s0, s1]`, assuming one minimum there: [`SWEEP_REFINE`] ternary-search
+/// steps (the sweep's refinement around a defender's closest sub-step, BG-124).
+pub fn refine_min(f: impl Fn(f32) -> f32, mut s0: f32, mut s1: f32) -> f32 {
+    for _ in 0..SWEEP_REFINE {
+        let (m0, m1) = (s0 + (s1 - s0) / 3.0, s1 - (s1 - s0) / 3.0);
+        if f(m0) < f(m1) {
+            s1 = m1;
+        } else {
+            s0 = m0;
+        }
+    }
+    f32::midpoint(s0, s1)
+}
 
 /// The weapon's blade: a segment `a`-`b` in socket space, m, swept with `radius`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -45,6 +83,17 @@ impl HurtShape {
             head: Vec3::new(0.0, height * Self::HEAD_HEIGHT, 0.0),
             head_radius: Self::HEAD_RADIUS,
         }
+    }
+
+    /// The surface gap from the blade `p`-`q` (world, swept by `blade_radius`) to this shape placed
+    /// at `pos` facing `yaw`, m (<= 0: they touch, as [`Self::touch`] finds).
+    #[must_use]
+    pub fn gap(&self, pos: Vec3, yaw: f32, p: Vec3, q: Vec3, blade_radius: f32) -> f32 {
+        let rot = Quat::from_rotation_y(yaw);
+        let body = segment_distance(p, q, pos + rot * self.bottom, pos + rot * self.top) - blade_radius - self.radius;
+        let h = pos + rot * self.head;
+        let head = closest_on_segment(p, q, h).distance(h) - blade_radius - self.head_radius;
+        body.min(head)
     }
 
     /// Where the blade `p`-`q` (world, swept by `blade_radius`) first touches this shape placed at
@@ -137,5 +186,66 @@ mod tests {
         // Head height.
         let (p, q) = (Vec3::new(-1.0, 1.7, 0.15), Vec3::new(1.0, 1.7, 0.15));
         assert!(h.touch(Vec3::ZERO, 0.0, p, q, 0.08).is_some());
+    }
+
+    /// BG-124: a slow blade keeps the floor, a fast one gets a sub-step per radius of its path, a
+    /// runaway one stops at the capacity.
+    #[test]
+    fn sweep_sub_steps_follow_the_blade_path() {
+        assert_eq!(sweep_steps(0.0, 0.08), SWEEP_STEPS);
+        assert_eq!(sweep_steps(0.2, 0.08), SWEEP_STEPS);
+        assert_eq!(sweep_steps(1.0, 0.08), 14, "ceil(1.0 / 0.08) = 13 gaps");
+        assert_eq!(sweep_steps(100.0, 0.08), SWEEP_STEPS_CAPACITY);
+        assert_eq!(sweep_steps(f32::NAN, 0.08), SWEEP_STEPS_CAPACITY);
+        assert_eq!(sweep_steps(1.0, 0.0), SWEEP_STEPS);
+    }
+
+    /// BG-124: a body the blade end crosses between two floor sub-steps (a 6 mm graze at the
+    /// tip) is touched by the adaptive sub-steps: a tip sweeping 1.2 m across the front of a
+    /// capsule, 6 mm inside it, at the floor's 5 sub-steps and at `sweep_steps`.
+    #[test]
+    fn a_fast_graze_between_floor_sub_steps_is_caught() {
+        let h = HurtShape::from_capsule(0.3, 1.8);
+        let r = 0.08;
+        // The blade points along -Z (towards the capsule at the origin), its tip 6 mm inside the
+        // body's surface on the capsule's axis line; the sweep runs in x over [-0.75, 0.45].
+        let reach = h.radius + r - 0.006;
+        let blade = |x: f32| (Vec3::new(x, 1.0, reach + 0.69), Vec3::new(x, 1.0, reach));
+        let (x0, x1) = (-0.75f32, 0.45f32);
+        #[allow(clippy::cast_precision_loss)]
+        let hits = |n: usize| (0..n).any(|k| {
+            let (p, q) = blade(x0 + (x1 - x0) * k as f32 / (n - 1) as f32);
+            h.touch(Vec3::ZERO, 0.0, p, q, r).is_some()
+        });
+        assert!(!hits(SWEEP_STEPS), "the floor's sub-steps straddle the graze");
+        assert!(hits(sweep_steps(x1 - x0, r)), "the adaptive sub-steps catch it");
+    }
+
+    /// BG-124: a tip that reaches 6 mm into a body and draws back between two sub-steps (a swing at
+    /// the edge of its reach) is missed by the samples and found by the refinement; `gap` <= 0
+    /// exactly where `touch` touches.
+    #[test]
+    fn a_shallow_dip_between_sub_steps_is_found_by_the_refinement() {
+        let h = HurtShape::from_capsule(0.3, 1.8);
+        let r = 0.08;
+        // The tip on the capsule's axis line, its gap to the body 0.1 m outside s = 0.27..0.47, -6 mm at 0.37.
+        let surface = h.radius + r;
+        let blade = |s: f32| {
+            let z = surface + 0.1 - 0.106 * (1.0 - ((s - 0.37) / 0.1).powi(2)).max(0.0);
+            (Vec3::new(0.0, 1.0, z + 0.69), Vec3::new(0.0, 1.0, z))
+        };
+        let gap = |s: f32| {
+            let (p, q) = blade(s);
+            h.gap(Vec3::ZERO, 0.0, p, q, r)
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let sampled = (0..SWEEP_STEPS).map(|k| gap(k as f32 / (SWEEP_STEPS - 1) as f32)).fold(f32::INFINITY, f32::min);
+        assert!(sampled > 0.0, "the five samples miss the dip ({sampled} m)");
+        let s = refine_min(gap, 0.25, 0.75);
+        assert!((gap(s) + 0.006).abs() < 1e-3, "{s}: {} m", gap(s));
+        let (p, q) = blade(s);
+        assert!(h.touch(Vec3::ZERO, 0.0, p, q, r).is_some());
+        let (p, q) = blade(0.0);
+        assert!(h.touch(Vec3::ZERO, 0.0, p, q, r).is_none() && (h.gap(Vec3::ZERO, 0.0, p, q, r) - 0.1).abs() < 1e-5);
     }
 }

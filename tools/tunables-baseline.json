@@ -1,10 +1,10 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 3196,
-    "T": 1210,
-    "C": 1488,
-    "?": 498
+    "rows": 3276,
+    "T": 1209,
+    "C": 1564,
+    "?": 503
   },
   "crates": {
     "bevyrrowind": {
@@ -105,7 +105,7 @@
     "mw_bake": {
       "T": 21,
       "?": 11,
-      "C": 24,
+      "C": 26,
       "tunables": [
         "src/census.rs MAX_BANDS",
         "src/census.rs MAX_SPAN",
@@ -133,7 +133,7 @@
     "mw_combat": {
       "T": 0,
       "?": 4,
-      "C": 1,
+      "C": 3,
       "tunables": []
     },
     "mw_controls_bevy": {
@@ -242,7 +242,7 @@
     "mw_exterior_bevy": {
       "T": 7,
       "?": 1,
-      "C": 44,
+      "C": 46,
       "tunables": [
         "src/exterior.rs SUN_DEPTH_BIAS",
         "src/exterior.rs SUN_NORMAL_BIAS",
@@ -319,8 +319,8 @@
     },
     "mw_player_bevy": {
       "T": 31,
-      "?": 4,
-      "C": 2,
+      "?": 6,
+      "C": 4,
       "tunables": [
         "src/avatar.rs AIR_GRACE",
         "src/avatar.rs CLIP_BLEND_IN",
@@ -358,7 +358,7 @@
     "mw_rpg": {
       "T": 3,
       "?": 4,
-      "C": 9,
+      "C": 22,
       "tunables": [
         "src/barter.rs BarterOptions.cap_75",
         "src/training.rs TRAINING_HOURS",
@@ -368,7 +368,7 @@
     "mw_rpg_bevy": {
       "T": 0,
       "?": 4,
-      "C": 2,
+      "C": 5,
       "tunables": []
     },
     "mw_saves_bevy": {
@@ -503,7 +503,7 @@
     "sf_action": {
       "T": 20,
       "?": 22,
-      "C": 6,
+      "C": 7,
       "tunables": [
         "src/brace.rs BRACE_FIRM_SPEED",
         "src/brace.rs BRACE_HALFLIFE",
@@ -559,7 +559,7 @@
     "sf_anim": {
       "T": 53,
       "?": 8,
-      "C": 7,
+      "C": 9,
       "tunables": [
         "src/annotate.rs CONTACT_RELEASE",
         "src/annotate.rs CONTACT_SPEED",
@@ -867,9 +867,9 @@
       ]
     },
     "sf_combat": {
-      "T": 9,
-      "?": 3,
-      "C": 0,
+      "T": 8,
+      "?": 4,
+      "C": 22,
       "tunables": [
         "src/rules.rs MIN_STABILITY",
         "src/rules.rs StandardRules.guard_regen",
@@ -877,15 +877,14 @@
         "src/shape.rs HEAD_HEIGHT",
         "src/shape.rs HEAD_RADIUS",
         "src/shape.rs RADIUS_SCALE",
-        "src/shape.rs SWEEP_STEPS",
         "src/sheet.rs Defaults.blend_in",
         "src/step.rs HOSTILE_RANGE"
       ]
     },
     "sf_combat_bevy": {
       "T": 3,
-      "?": 1,
-      "C": 0,
+      "?": 3,
+      "C": 7,
       "tunables": [
         "src/lock.rs LockConfig.eye_height",
         "src/lock.rs LockConfig.los_radius",
@@ -1393,7 +1392,7 @@
     "sf_rpg": {
       "T": 0,
       "?": 0,
-      "C": 2,
+      "C": 18,
       "tunables": []
     },
     "sf_rpg_ui": {
@@ -1422,7 +1421,7 @@
     "sf_save_bevy": {
       "T": 2,
       "?": 1,
-      "C": 22,
+      "C": 26,
       "tunables": [
         "src/lib.rs SaveConfig.background",
         "src/sections/mod.rs V1_DAY_MS"

@@ -10,7 +10,10 @@
 // (`phases`). The clips go out and back (root 0.02-0.14 m): `root_scale` 0, the step-in comes with
 // the motion warp (C4w). Light chain slash -> thrust -> chop (the finisher, Medium) -> slash;
 // heavy chain chop -> slash (Elden Ring's R2 pair), each heavier than every light.
-// Weapon segment: in the "Weapon Bone" socket's space, m.
+// Weapon segment: in the "Weapon Bone" socket's space, m. Morrowind mounts its blades along the bone's -Z: the
+// iron longsword's mesh runs from the grip at the origin to its tip at (0, 0, -0.85) (BG-124, measured by
+// `mw_exterior_bevy` `bg124_the_sword_mesh_against_the_sheet_segment`), so the segment covers the blade past the
+// guard and its radius reaches the tip. Every sword uses this one blade until the per-item follow-up (BG-124).
 // First-person look limits (`look`, combat.md "C4b"): while an attack is committed (until its
 // Cancel(Move)) the view stays within 45 deg of the body's yaw, half the horizontal FOV at the
 // default 60 deg vertical on 16:9 (45.7 deg), so the swing in front of the body stays on screen;
@@ -25,7 +28,7 @@
     id: "sword_1h",
     rig: "humanoid",
     defaults: (turn: 360.0, hit_stop: (ease: 0.10), blend_in: 0.10),
-    weapon: (socket: "weapon", segment: ((0.0, 0.08, 0.0), (0.0, 0.95, 0.0)), radius: 0.08),
+    weapon: (socket: "weapon", segment: ((0.0, 0.0, -0.08), (0.0, 0.0, -0.77)), radius: 0.08),
     moves: {
         // Lights (R1): fast swings on the small follow-through. The finisher (chop) staggers harder.
         "light1": (

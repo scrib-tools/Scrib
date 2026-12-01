@@ -6,12 +6,15 @@
 // - period: a swing and its recovery (~0.9 s), the player's Small reaction (~0.6 s) and room to
 //   step in, roll or counter before the next one; Elden Ring's slow sparring foes (Godrick
 //   soldiers) swing every 2-3 s.
-// - reach: centre to centre; light1's blade at full extension (~1.5 m off the root) plus its
-//   0.37 m step and the defender's hurt radius. The sweep decides whether it lands.
+// - reach: centre to centre. The dummy has no lock or soft-aim target, so its light1 takes no
+//   step-in: its blade (the sheet's, along the sword's -Z) touches a hurt capsule up to ~1.5 m
+//   ahead (BG-124, `mw_exterior_bevy` `swing_contact_tests` trajectories); 1.4 m keeps every swing
+//   it starts inside that, so a swing it starts can land (the old 2.0 m, UAL-era, swung at air).
+//   The sweep decides whether it lands.
 // Tune at CB-3a (docs/visual-checks/combat.md).
 (
     class: Light,
     first: 1.5,
     period: 2.5,
-    reach: 2.0,
+    reach: 1.4,
 )

@@ -143,8 +143,11 @@ In `FixedUpdate`, `CombatSystems::Gate` runs before `ActionSystems::Step`; the o
 4. **Vitals**: a combat move start calls `rules.begin_swing` and charges its start cost; a hit window opening charges its
    row's stamina; `rules.regen` while regen is open (in `Loco`, or past the move's first `Cancel(Move)`; `Guarding` throughout
    a guard move).
-5. **Sweep**: each open `Hit(n)` in `(t0, t1]`: the weapon segment at 5 sub-steps between the track samples at `t0` and `t1`,
-   on the two ticks' root poses, against hurt shapes within the move's reach (segment-capsule distance). A first touch of
+5. **Sweep**: each open `Hit(n)` in `(t0, t1]`: the weapon segment at 5 sub-steps or more between the track samples at `t0`
+   and `t1` (as many as keep each blade end within the blade's radius of the last sub-step, capacity 64: BG-124, a fast
+   blade grazed past a body between five; `sf_combat` `sweep_steps`), then, for a defender none of them touched, a ternary
+   search for the gap's minimum around its closest sub-step (`refine_min`, 12 steps: a tip dipping a few mm in and out
+   between two samples), on the two ticks' root poses, against hurt shapes within the move's reach (segment-capsule distance). A first touch of
    `(n, defender)` is a `Contact`. Positions are relative to the attacker (WorldPos deltas, never `Entity`).
 6. **Contact order** (SK, R6 §7), the same for every `source`: dead → skip; defender `IFrames` open for the row's flags → no
    landing, pair unspent; guard move running, attacker within its arc, row not `Unblockable`: parry window open and row not

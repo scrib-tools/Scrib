@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn the_sparring_schedule_parses_and_strikes_light() {
         let s = sparring(SPARRING).expect("sparring.ron");
-        assert_eq!(s, SparSchedule { class: sf_action::ActionClass::Light, first: 1.5, period: 2.5, reach: 2.0 });
+        assert_eq!(s, SparSchedule { class: sf_action::ActionClass::Light, first: 1.5, period: 2.5, reach: 1.4 });
         assert!(sparring("(class: Light, first: 0.0, period: 0.0, reach: 2.0)").is_err());
         assert!(sparring("(class: Light, first: 0.0, period: 1.0)").is_err(), "reach is required");
     }

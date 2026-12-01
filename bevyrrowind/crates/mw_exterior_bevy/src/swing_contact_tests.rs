@@ -8,6 +8,7 @@
 //! the move plays, on the attacker's interpolated root) sampled densely over the whole swing against the defender's
 //! hurt capsule and head (`sf_combat::HurtShape`) and against its posed limbs (the drawn one-hand idle's bones), the
 //! hit window's ticks, and whether a contact landed. Skips (passes) without a Morrowind install or its bake.
+//! `every_in_window_overlap_lands_both_ways` asserts the fix; the `bg124_*` tests are ignored measurements.
 #![allow(
     clippy::cast_precision_loss,
     clippy::too_many_lines,
@@ -378,6 +379,8 @@ struct Swing {
     /// Distance at the start and at the end of the swing (feet to feet, planar), and the attacker's planar travel.
     dist: (f32, f32),
     travel: f32,
+    /// The fastest planar root speed of the swing (m/s: one tick's delta x the tick rate).
+    peak: f32,
     progress_err: f32,
 }
 
@@ -399,6 +402,7 @@ fn swings(samples: &[Sample], names: &HashMap<RuleKey, String>) -> Vec<Swing> {
                 contact: None,
                 dist: (flat(s.other - s.feet).length(), 0.0),
                 travel: 0.0,
+                peak: 0.0,
                 progress_err: 0.0,
             });
         }
@@ -424,6 +428,9 @@ fn swings(samples: &[Sample], names: &HashMap<RuleKey, String>) -> Vec<Swing> {
         }
         w.dist.1 = flat(s.other - s.feet).length();
         w.travel += flat(s.delta).length();
+        #[allow(clippy::cast_precision_loss)]
+        let speed = flat(s.delta).length() * sf_action::TICK_HZ as f32;
+        w.peak = w.peak.max(speed);
         if s.progress.0.is_finite() {
             w.progress_err = w.progress_err.max((s.progress.0 - s.progress.1).abs());
         }
@@ -454,7 +461,8 @@ fn run(real: &Real, class: ActionClass, dist: f32, first_person: bool, attacker_
     log.samples.get(&attacker).map(|s| swings(s, &names)).unwrap_or_default()
 }
 
-fn print(tag: &str, swings: &[Swing]) {
+/// Prints every swing with its verdict; returns (swings, landed).
+fn print(tag: &str, swings: &[Swing]) -> (usize, usize) {
     for s in swings {
         let verdict = match (s.overlap_window_ticks > 0, s.contact.is_some()) {
             (true, true) => "ok: overlap + contact",
@@ -465,7 +473,7 @@ fn print(tag: &str, swings: &[Swing]) {
             (false, false) => "miss: blade never on the body",
         };
         println!(
-            "BG-124 {tag} {:<7} +{:<4} window {:?} ({} ticks, {} on the body) gap window {:+.3} m, anywhere {:+.3} m at +{}, limb {:.3} m ({}), contact {:?}, dist {:.2}->{:.2} m, travel {:.3} m, progress err {:.4} s: {verdict}",
+            "BG-124 {tag} {:<7} +{:<4} window {:?} ({} ticks, {} on the body) gap window {:+.3} m, anywhere {:+.3} m at +{}, limb {:.3} m ({}), contact {:?}, dist {:.2}->{:.2} m, travel {:.3} m (peak {:.2} m/s), progress err {:.4} s: {verdict}",
             s.mov,
             s.start,
             s.window_span,
@@ -480,9 +488,11 @@ fn print(tag: &str, swings: &[Swing]) {
             s.dist.0,
             s.dist.1,
             s.travel,
+            s.peak,
             s.progress_err,
         );
     }
+    (swings.len(), swings.iter().filter(|s| s.contact.is_some()).count())
 }
 
 /// The diagnosis run (BG-124): every scenario, every swing printed with its verdict. Run with
@@ -494,32 +504,77 @@ fn bg124_swings_against_the_geometric_truth() {
     let lens: Vec<String> = real.sheet.moves.moves.values().filter(|m| !m.hits.is_empty()).map(|m| format!("{} {:.3}s hits {:?}", m.id, m.length.secs(), m.hits.iter().map(|h| (h.start.secs(), h.end.secs())).collect::<Vec<_>>())).collect();
     println!("BG-124 sheet: {lens:?}");
     scenarios(&real, "sheet blade");
-    // The iron longsword's mesh lies along its mount's -Z, tip 0.85 m (`bg124_the_sword_mesh_against_the_sheet_segment`).
-    real.sheet.weapon = sf_combat::WeaponShape { a: Vec3::new(0.0, 0.0, -0.08), b: Vec3::new(0.0, 0.0, -0.77), radius: real.sheet.weapon.radius };
-    scenarios(&real, "mesh blade");
+    // The blade before the BG-124 fix (along `Weapon Bone` +Y, the UAL socket's axis), for comparison.
+    real.sheet.weapon = sf_combat::WeaponShape { a: Vec3::new(0.0, 0.08, 0.0), b: Vec3::new(0.0, 0.95, 0.0), radius: real.sheet.weapon.radius };
+    scenarios(&real, "old +Y blade");
 }
 
 fn scenarios(real: &Real, blade: &str) {
     println!("BG-124 {blade}: weapon {:?}", real.sheet.weapon);
+    let mut total = (0, 0);
+    let mut add = |(n, l): (usize, usize)| total = (total.0 + n, total.1 + l);
     for (class, label) in [(ActionClass::Light, "light"), (ActionClass::Heavy, "heavy")] {
         for dist in [0.9, 1.2, 1.5, 1.8, 2.1] {
             for fp in [false, true] {
                 let tag = format!("{blade} player {label} d={dist} {}", if fp { "1st" } else { "3rd" });
-                print(&tag, &run(real, class, dist, fp, true, 3.0));
+                add(print(&tag, &run(real, class, dist, fp, true, 3.0)));
             }
         }
     }
-    for dist in [0.9, 1.2, 1.5, 1.8, 2.0] {
+    for dist in [0.9, 1.2, 1.4, 1.5, 1.8, 2.0] {
         // The sparring partner always faces its view (the player).
-        print(&format!("{blade} partner light d={dist}"), &run(real, ActionClass::Light, dist, true, false, 0.2));
+        add(print(&format!("{blade} partner light d={dist}"), &run(real, ActionClass::Light, dist, true, false, 0.2)));
     }
     // One press, the whole follow-through played (no chain cuts it).
     for (class, label) in [(ActionClass::Light, "light"), (ActionClass::Heavy, "heavy")] {
         for dist in [1.0, 1.2] {
-            print(&format!("{blade} player single {label} d={dist}"), &run(real, class, dist, false, true, 0.0));
+            add(print(&format!("{blade} player single {label} d={dist}"), &run(real, class, dist, false, true, 0.0)));
         }
     }
+    println!("BG-124 {blade}: {} of {} swings land", total.1, total.0);
     trajectories(real);
+}
+
+/// BG-124's guard, on the real baked clips and the cooked sheet (skips without an install or its bake): every swing
+/// whose blade sinks at least 1 mm into the defender's hurt shape inside a hit window lands, and every contact has the
+/// blade within 1 cm of the hurt shape inside the window (the dense truth, 24 samples a tick): the player's light
+/// chain and heavies into a standing partner in both views, from in reach and from the step-in's range, and the
+/// partner's light1 into the player within its schedule's reach and at the edge of its blade's (1.5 m: a 6 mm graze).
+#[test]
+fn every_in_window_overlap_lands_both_ways() {
+    let Some(real) = load() else { return };
+    let reach = mw_combat::sparring(mw_combat::SPARRING).expect("sparring.ron").reach;
+    let mut cases: Vec<(String, Vec<Swing>)> = Vec::new();
+    for (class, label) in [(ActionClass::Light, "light"), (ActionClass::Heavy, "heavy")] {
+        for dist in [1.2, 1.8] {
+            for fp in [false, true] {
+                let tag = format!("player {label} d={dist} {}", if fp { "1st" } else { "3rd" });
+                cases.push((tag, run(&real, class, dist, fp, true, 1.5)));
+            }
+        }
+    }
+    for dist in [1.0, 1.5, reach] {
+        cases.push((format!("partner light d={dist}"), run(&real, ActionClass::Light, dist, true, false, 0.2)));
+    }
+    let mut bad = Vec::new();
+    let mut total = (0, 0);
+    for (tag, swings) in &cases {
+        total.0 += swings.len();
+        total.1 += swings.iter().filter(|s| s.contact.is_some()).count();
+        for s in swings {
+            if s.gap_window <= -0.001 && s.contact.is_none() {
+                bad.push(format!("{tag} {} +{}: blade {:.3} m into the body in the window, no contact", s.mov, s.start, -s.gap_window));
+            }
+            if s.contact.is_some() && s.gap_window > 0.01 {
+                bad.push(format!("{tag} {} +{}: contact with the blade {:.3} m off the body", s.mov, s.start, s.gap_window));
+            }
+        }
+    }
+    println!("BG-124 guard: {} of {} swings land", total.1, total.0);
+    assert!(bad.is_empty(), "{bad:#?}");
+    // The partner swings only within its reach, so its swing there must land.
+    let partner_far = &cases.last().expect("the partner case").1;
+    assert!(!partner_far.is_empty() && partner_far.iter().all(|s| s.contact.is_some()), "the partner's light1 at its schedule's reach ({reach} m) lands");
 }
 
 /// Each attack's blade in its root frame over its move (every 2 ticks, `*` = a hit window open): the clip time, the
