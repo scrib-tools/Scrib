@@ -8,6 +8,7 @@
 //!   (`MwJurisdictionMap::from_records`); the current jurisdiction is the one at the player's place (the
 //!   arrest session's and the dialogue law actor's come with LW14 and DQ-15).
 //! - **Bounty in** ([`sync_bounties`], each fixed tick after the stat commands, before the reports): the
+//!   current jurisdiction into `CrimeView::current` (`LW-AI1`: "wanted" reads its bounty), the
 //!   player's counters (`bounty.<id>` in Modern, `bounty` in Classic) into `CrimeView::bounties`, and
 //!   Modern's single `bounty` kept as the current jurisdiction's ([`mw_crime::MwBountyMirror`]: a script's
 //!   `SetPCCrimeLevel` goes into the current counter, a move into another authority shows its bounty).
@@ -93,12 +94,16 @@ pub fn sync_bounties(
     mut out: MessageWriter<StatCommand>,
 ) {
     view.bounties.clear();
+    let Some(player) = view.player(PlayerId::HOST).cloned() else {
+        view.current.clear();
+        return;
+    };
+    let current = map.0.at(&player.place);
+    view.current.insert(PlayerId::HOST, current.clone());
     let (Some(table), Some((character, player_stats))) = (table, sheets.iter().next()) else { return };
-    let Some(player) = view.player(PlayerId::HOST).cloned() else { return };
     let table = &table.0;
     let owner = StatOwner::Player(character.key);
     let value = |j: &JurisdictionId| map.stat(table, j).map_or(0, |i| whole(player_stats.sheet.view(table).modified(i)));
-    let current = map.0.at(&player.place);
     let mut bounties: Vec<(JurisdictionId, i32)> = if map.0.classic {
         vec![(map.0.rows.default.clone(), value(&map.0.rows.default))]
     } else {

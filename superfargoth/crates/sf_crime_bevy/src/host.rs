@@ -224,6 +224,9 @@ pub struct CrimeView {
     /// Each player's bounty per jurisdiction, from the game's bounty stats (absent = 0): report
     /// delivery adds to it (`LW9a`).
     pub bounties: BTreeMap<(PlayerId, JurisdictionId), i32>,
+    /// Each player's current jurisdiction (the game's `JurisdictionRules::at` of its place, or its
+    /// arrest's): "wanted" reads its bounty (`LW-AI1`), a change is `JurisdictionEntered`.
+    pub current: BTreeMap<PlayerId, JurisdictionId>,
 }
 
 impl CrimeView {
@@ -490,6 +493,8 @@ pub enum CrimeHostSystems {
     Assess,
     /// Reports filed, advanced and delivered; law commands (`crate::reports`).
     Reports,
+    /// Who concerns every observer: wanted here, caught offending (`crate::concern`).
+    Concern,
     /// `locked` / `trapped` into `InteractionStateTags`.
     Tags,
 }
@@ -528,12 +533,17 @@ impl Plugin for CrimeHostPlugin {
             .add_message::<ReportStateChanged>()
             .add_message::<OffenceCommitted>()
             .add_message::<LawEffect>()
+            .init_resource::<crate::concern::CrimeConcernSettings>()
+            .init_resource::<crate::concern::CrimeConcerns>()
+            .add_message::<crate::concern::ConcernChanged>()
+            .add_message::<crate::concern::JurisdictionEntered>()
             .configure_sets(
                 FixedUpdate,
                 (
                     CrimeHostSystems::Apply.after(BashSystems::Land),
                     CrimeHostSystems::Assess,
                     CrimeHostSystems::Reports,
+                    CrimeHostSystems::Concern,
                     CrimeHostSystems::Tags,
                 )
                     .chain(),
@@ -541,7 +551,14 @@ impl Plugin for CrimeHostPlugin {
             .add_systems(Update, lock_gate.in_set(ActivationSystems::Gates))
             .add_systems(FixedUpdate, (crate::save::adopt_held_law, apply_locks, apply_takes).chain().in_set(CrimeHostSystems::Apply))
             .add_systems(FixedUpdate, (file_assessed, advance_reports).chain().in_set(CrimeHostSystems::Reports))
+            .add_systems(FixedUpdate, crate::concern::update_concerns.in_set(CrimeHostSystems::Concern))
             .add_systems(FixedUpdate, mirror_lock_tags.in_set(CrimeHostSystems::Tags));
+        let _ = app
+            .add_tunable(&crate::concern::WANTED_FROM)
+            .bind_resource(|s: &mut crate::concern::CrimeConcernSettings, v| s.wanted_from = v);
+        let _ = app
+            .add_tunable(&crate::concern::OFFENDING_S)
+            .bind_resource(|s: &mut crate::concern::CrimeConcernSettings, v| s.offending_s = v);
         let _ = app.add_tunable(&REPORT_TIMEOUT_S).bind_resource(|s: &mut CrimeReportSettings, v| s.timeout_s = v);
         let _ = app.add_tunable(&IDENTIFY_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.identify_at = v);
         let _ = app.add_tunable(&DESCRIBE_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.describe_at = v);

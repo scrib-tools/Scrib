@@ -180,6 +180,11 @@ jurisdiction's (the one at the player's place): a script's write lands in the cu
 `sync_bounties` fills `CrimeView::bounties` before the reports; `apply_law_effects` writes `LawEffect(SetBounty)` back as
 `CounterSet` (log `crime: bounty <id> = <v>`). Classic: `bounty` only. Rules: `mw_offence_table`, Modern timeout cancels.
 
+Concern (`sf_crime_bevy/src/concern.rs`, LW-AI1): after the reports the host marks a player as concerning every observer
+while wanted in its current jurisdiction (`crime.concern.wanted_from`) or for `crime.concern.offending_s` after a seen
+offence (`CrimeConcerns`, `ConcernChanged`, `JurisdictionEntered`). `mw_crime_bevy::concern::mirror_concern::<M>` puts the
+AI's marker on `PlayerBody` (wired with `AiConcerning` once the AI branch is merged); log `crime: concern ... on/off`.
+
 ## Specs
 `superfargoth/docs/specs/rpg.md`, `stats.md`, `scripting.md`, `rule-hooks.md`, `services.md`, `crime.md`;
 `bevyrrowind/docs/specs/rpg-adapter.md`, `stats-adapter.md`, `scripting-adapter.md`, `services-adapter.md`.

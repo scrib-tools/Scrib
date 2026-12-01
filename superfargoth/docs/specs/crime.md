@@ -308,6 +308,15 @@ so they can't be host rule slots); the host files, advances (`ReportUpdate`, `La
 `OffenceCommitted`, `LawEffect(CrimeEffect::{SetBounty, Pardon})`. `Identify`/`Pardon` are `LawCommand`s (not
 `CrimeCommand`, the lock scripts' stream). Tunables `crime.report.timeout_s`, `crime.recognition.*` (`CrimeReportSettings`).
 
+**Concern (LW-AI1, 2026-12-01).** The AI's sight climbs past Curious only toward a target someone has a concern about
+(ai.md "Who sight concerns", `MA4g`); crime decides when a player concerns every observer: **wanted** (the bounty of its
+current jurisdiction `>= crime.concern.wanted_from`; a bounty elsewhere concerns no one here, as no bounty spreads) or
+**caught offending** (an offence somebody saw within `crime.concern.offending_s`; an unseen one, never). Trespassing joins
+with the Stage 4 zones. As built: `sf_crime_bevy/src/concern.rs` `CrimeConcerns` (not saved: rebuilt from the bounty,
+the window is seconds) in `CrimeHostSystems::Concern` after the reports, `ConcernChanged`, and `JurisdictionEntered` on a
+change of `CrimeView::current` (the game fills it from its `at`, with the bounties); the game mirrors the AI's
+`AiConcerning` onto the player's perceivable body.
+
 ### Reactions, arrest, jail
 
 - **Notice on sight** is a perception event in the AI lane (AI29), never a scan; crime supplies the stance.
@@ -346,6 +355,8 @@ source }` (A3, 2026-11-29) asks the stats rules for one skill level: the Classic
 |---|---|---|---|---|
 | `crime.report.timeout_s` | s (sim) | 30-900 | 180 | Guess |
 | `crime.recognition.identify_at` / `describe_at` | score 0-1 | 0-1 | 0.6 / 0.25 | Guess |
+| `crime.concern.wanted_from` | bounty | 1-100000 | 1 | Guess (any bounty here: Skyrim's hold guards) |
+| `crime.concern.offending_s` | s (sim) | 0-300 | 20 | Guess |
 | `crime.law.warn_window_s` | s (sim) | 2-30 | 8 | Guess (KCD2, Skyrim warn beat) |
 | `crime.heat.on_flee` / `on_resist` / `on_seen_wanted` | heat level 0-1 | 0-1 | 0.5 / 1.0 / 0.25 | Guess |
 | `crime.law.warn_from` / `arrest_from` / `pursue_from` | bounty | 0-10000 | 1 / 40 / 1000 | Guess |

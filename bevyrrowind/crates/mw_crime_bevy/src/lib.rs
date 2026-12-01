@@ -34,6 +34,9 @@
 //! - **Bounty** ([`bounty`], `LW9b`): Morrowind's law rules for the host's reports, every cell's
 //!   jurisdiction, the player's bounty counters into `CrimeView::bounties` and the host's
 //!   `LawEffect(SetBounty)` back into them (Modern's `bounty` mirrors the current jurisdiction's).
+//! - **Concern** ([`concern`], `LW-AI1`): the current jurisdiction goes into `CrimeView::current`; a
+//!   `crime: concern` line per change of the host's `CrimeConcerns`; `mirror_concern::<M>` puts the AI's
+//!   marker on the player's body (registered after the AI merge).
 //! - **Not yet**: NPC keys, actor conditions for inventories (pickpocket is Stage 4).
 
 use std::collections::BTreeSet;
@@ -69,10 +72,13 @@ use sf_world_bevy::ActiveWorldspace;
 use tes3::esp::Cell;
 
 pub mod bounty;
+pub mod concern;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_bounty;
+#[cfg(test)]
+mod tests_concern;
 
 /// What the view reads of the content, found once at load.
 #[derive(Resource, Clone, Debug, Default)]
@@ -199,7 +205,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
                 .after(CrimeHostSystems::Apply)
                 .before(CrimeHostSystems::Reports),
         )
-        .add_systems(FixedUpdate, bounty::apply_law_effects.after(CrimeHostSystems::Reports));
+        .add_systems(FixedUpdate, bounty::apply_law_effects.after(CrimeHostSystems::Reports))
+        .add_systems(FixedUpdate, concern::log_concerns.after(CrimeHostSystems::Concern));
 }
 
 /// One log line per filed offence (module docs).

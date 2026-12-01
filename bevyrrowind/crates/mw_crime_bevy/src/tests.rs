@@ -23,7 +23,7 @@ fn gather(mut filed: ResMut<Filed>, mut offences: MessageReader<OffenceAttempted
     filed.0.extend(offences.read().map(|o| o.0.clone()));
 }
 
-fn app(db: Arc<RecordDb>) -> App {
+pub(crate) fn app(db: Arc<RecordDb>) -> App {
     let mut app = App::new();
     app.insert_resource(Scripts::new(ScriptRuntime::default()))
         .add_plugins((TunablesPlugin, ScriptsPlugin, InteractionPlugin))

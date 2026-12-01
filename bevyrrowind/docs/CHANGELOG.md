@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (crime, LW-AI1): the crime side of who NPCs keep an eye on: while you have a bounty where you stand, or for a short while after someone saw you commit a crime, everyone counts you as a concern; otherwise ordinary villagers will not treat a law-abiding player as an intruder once the NPC side is merged.
 - 2026-12-01 (crime, LW9a-b): a crime a witness reports now reaches the law: the bounty is charged when the report arrives, in the town or faction whose law was broken, and each one keeps its own bounty (a Balmora bounty is not owed in Sadrith Mora; guards' and scripts' crime checks read the bounty of the place you are in). Witnesses do not walk to the guards yet (that comes with the NPC side).
 - 2026-12-01 (crime, LW-AI2): a door a script locks without saying how hard now gets Morrowind's own lock level (it was locked at the easiest level), and shops' night locks will go through the same locks as everything else, so picking or bashing one open works until the shop's next closing.
 - 2026-12-01 (crime, LW-WIRE2): offering stolen goods back to their owner now costs you: the merchant takes its own goods back and counts it as theft. Goods you sell, drop or use stop counting as stolen, and selling your honest copy of an item first leaves the stolen one still hot.
