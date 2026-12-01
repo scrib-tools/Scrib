@@ -141,7 +141,7 @@ the player closes the window after `GoToJail`, `ShowMapRequest`; `JailStatus` in
 LW14 host, no world map). The arrest globals (`PCHasCrimeGold`...) are written before each greeting and after each step.
 Other systems open a conversation with `sf_rpg::talk::TalkRequest` (DQ-15c, `dialogue/talk_requests.rs`: crime's arrest
 uses `TalkCause::Arrest`; the guard's ordinary greeting selection is the arrest screen) and hear its end, or an at-once
-refusal, as `TalkClosed`; nothing sends one yet (crime's LW14). The speaker of an arrest talk reads the `Alarmed`
+refusal, as `TalkClosed`; crime sends one for every arrest that opens (LW14c, `mw_crime_bevy` `arrest_talks`). The speaker of an arrest talk reads the `Alarmed`
 filter as 1 (the guards' pursuit lines, full fine); elsewhere `Alarmed` is still unhandled (neutral 0). Luau beyond L3 is `[p]` (ROADMAP). Crime, crafting and services have adapter
 specs; check each ROADMAP line for status before relying on them.
 
@@ -196,8 +196,9 @@ session per player; `ArrestEvent` reports each step, and a settled option's effe
 holster, heat, the guard's fight, the sentence) go out as `LawEffect`. In Bevyrrowind (`mw_crime_bevy/src/arrest.rs`, LW14b)
 the jurisdictions are Morrowind's records, the guards' `PayFine` / `PayFineThief` / `GoToJail` (`MwCrimeScriptCall`) settle
 the open arrest, `TakeGold` removes `gold_001` and `Confiscate` moves the stolen pieces into the prison's `stolen_goods`
-chest (locked at 50); holster, heat, the fight and the jail are logged (`crime: arrest ...`) until their rows. Nothing sends
-`Confront`/`Warn` yet: AI29 does, after the AI merge.
+chest (locked at 50); holster, heat, the fight and the jail are logged (`crime: arrest ...`) until their rows. An opened
+arrest asks the dialogue for the guard's talk; closing it unsettled resists, a talk that could not open dismisses (LW14c).
+Nothing sends `Confront`/`Warn` yet: AI29 does, after the AI merge.
 
 Bounty decay (`sf_crime_bevy/src/decay.rs`, LW5d): after the arrests, each game day passed (`CrimeView::day`) lowers every
 bounty by its jurisdiction's `decay_per_day`, never under `murder_floor` with a murder on that ledger, as `LawEffect(SetBounty)`.

@@ -250,3 +250,84 @@ fn a_balmora_guard_offers_pay_and_jail_to_a_player_with_a_console_bounty() {
     eprintln!("Sadrith Mora is under {law:?}");
     assert!(law.is_some_and(|l| l != j("hlaalu")), "another jurisdiction than Balmora's");
 }
+
+#[derive(Resource, Default)]
+struct Talks {
+    asked: Vec<sf_rpg::talk::TalkRequest>,
+    events: Vec<sf_crime_bevy::ArrestEvent>,
+    heat: usize,
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn gather_talks(
+    mut seen: ResMut<Talks>,
+    mut asked: MessageReader<sf_rpg::talk::TalkRequest>,
+    mut events: MessageReader<sf_crime_bevy::ArrestEvent>,
+    mut effects: MessageReader<sf_crime_bevy::LawEffect>,
+) {
+    seen.asked.extend(asked.read().copied());
+    seen.events.extend(events.read().cloned());
+    seen.heat += effects.read().filter(|e| matches!(e.0, sf_crime::CrimeEffect::Heat(_))).count();
+}
+
+fn closed(guard: ActorKey, opened: bool) -> sf_rpg::talk::TalkClosed {
+    sf_rpg::talk::TalkClosed { speaker: guard, player: PlayerId::HOST, cause: sf_rpg::talk::TalkCause::Arrest, opened }
+}
+
+/// `LW14c` over the real install: a guard's arrest opens his talk; closing it unsettled resists (heat), a talk the
+/// dialogue could not open dismisses the arrest, a talk that paid closes on a settled session and adds nothing.
+#[test]
+fn an_arrest_opens_the_guards_talk_and_walking_away_resists() {
+    let Some(db) = tests::install_db() else { return };
+    let db = Arc::new(db);
+    let mut app = bounty_app(db.clone());
+    app.insert_resource(Rpg::new(db.clone()).expect("an Rpg over the install"))
+        .init_resource::<Talks>()
+        .add_systems(FixedUpdate, gather_talks.after(CrimeHostSystems::Concern));
+    ticks(&mut app, 2);
+    go_to(&mut app, "hlaalu");
+    guard_saw_theft(&mut app, "hlaalu", 150);
+    let map = app.world().resource::<MwJurisdictions>().0.clone();
+    let guard = hlaalu_guard(&db, &map);
+    let talk = sf_rpg::talk::TalkRequest { speaker: guard, player: PlayerId::HOST, cause: sf_rpg::talk::TalkCause::Arrest };
+
+    // The guard's arrest opens his arrest greeting, once.
+    let _ = confront(&mut app, guard);
+    ticks(&mut app, 1);
+    assert_eq!(app.world().resource::<Talks>().asked, vec![talk]);
+
+    // Another conversation's close, or another speaker's, changes nothing.
+    app.world_mut().write_message(sf_rpg::talk::TalkClosed { cause: sf_rpg::talk::TalkCause::Activate, ..closed(guard, true) });
+    app.world_mut().write_message(closed(ActorKey(1), true));
+    ticks(&mut app, 2);
+    assert!(app.world().resource::<CrimeArrests>().session(PlayerId::HOST).is_some());
+
+    // Walking away from it is the refusal: resist, heat, the session ends; the bounty stays.
+    app.world_mut().write_message(closed(guard, true));
+    ticks(&mut app, 2);
+    assert!(app.world().resource::<CrimeArrests>().session(PlayerId::HOST).is_none(), "resisted");
+    assert_eq!(app.world().resource::<Talks>().heat, 1, "resisting raises heat once");
+    assert_eq!(stat(&mut app, "bounty"), 150);
+
+    // A talk the dialogue could not open dismisses the arrest: no heat.
+    let _ = confront(&mut app, guard);
+    app.world_mut().write_message(closed(guard, false));
+    ticks(&mut app, 2);
+    assert!(app.world().resource::<CrimeArrests>().session(PlayerId::HOST).is_none(), "dismissed");
+    assert!(app.world().resource::<Talks>().events.iter().any(|e| matches!(e, sf_crime_bevy::ArrestEvent::Dismissed { .. })));
+    assert_eq!(app.world().resource::<Talks>().heat, 1);
+
+    // Paying in the talk settles at the call; its close in the same tick adds nothing.
+    let _ = confront(&mut app, guard);
+    app.world_mut().write_message(mw_rpg_bevy::dialogue::crime_hooks::MwCrimeScriptCall {
+        player: PlayerId::HOST,
+        speaker: Some(guard),
+        script: mw_crime::MwCrimeScript::PayFine,
+        tick: DialogueTick(0),
+    });
+    app.world_mut().write_message(closed(guard, true));
+    ticks(&mut app, 3);
+    assert_eq!(stat(&mut app, "bounty"), 0, "paid");
+    assert_eq!(app.world().resource::<Talks>().heat, 1, "no resist after paying");
+    assert_eq!(app.world().resource::<Talks>().asked, vec![talk; 3], "one talk per arrest");
+}

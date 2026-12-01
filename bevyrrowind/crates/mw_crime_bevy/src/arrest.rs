@@ -14,6 +14,12 @@
 //!   one (a guard's post: where it talks).
 //!   `mw_crime::run_crime_script` settles it there (no gold: the script removes it) and closes the session
 //!   (`ArrestEvent::Settled`); its effects go out as `LawEffect`, like a framework choice's.
+//! - **The talk** ([`arrest_talks`], `LW14c`): a session that opened (a guard confronted the player, or the player
+//!   surrendered) asks the dialogue for the guard's arrest greeting (`TalkRequest`, cause `Arrest`: Morrowind's guard
+//!   greetings with `Pay Gold` / `Go to Jail` / `Resist Arrest` are the screen, `OpenMW` `aipursue.cpp` 30-79). The
+//!   talk closing with the session still open is the refusal: `Resist` (heat, the guard fights; crime-adapter.md
+//!   "Arrest": "the refusal = Resist"); a talk the dialogue could not open (another window up) drops the session
+//!   (`Dismiss`: the guard re-offers on sight). A paying or jailing talk settled at the call, so its close does nothing.
 //! - **Effects** ([`apply_arrest_effects`]): `TakeGold` (a framework `Pay`) removes `gold_001`;
 //!   `Confiscate` moves the stolen pieces the player holds into the `stolen_goods` chest of the prison the
 //!   jurisdiction's closest marker leads to and locks it at 50 (`mw_crime::confiscate_to_chest`, `OpenMW`
@@ -26,18 +32,20 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_crime::{MwCrimeGmst, MwModernLaw, MwOffence, confiscate_to_chest, mw_arrest_options, mw_jurisdiction, mw_law, run_crime_script};
+use mw_crime::ARREST_RESIST;
 use mw_rpg_bevy::dialogue::crime_hooks::{MwCrimeScript, MwCrimeScriptCall};
 use mw_rpg_bevy::dialogue::{DialogueSheets, Rpg};
 use mw_rpg_bevy::inventory::{GOLD, container_store, move_stack, player_level};
 use sf_crime::{ArrestKind, CrimeEffect, JailClock, JurisdictionId, LockRules, PlaceView, StandardLockRules};
 use sf_crime_bevy::{
-    ArrestEvent, CrimeArrestSettings, CrimeArrests, CrimeCommand, CrimeHostRules, CrimeHostSettings, CrimeJurisdictions,
+    ArrestEvent, ArrestRequest, CrimeArrestSettings, CrimeArrests, CrimeCommand, CrimeHostRules, CrimeHostSettings, CrimeJurisdictions,
     CrimeLaw, CrimeView, LawEffect, ObjectLaws, StolenLedgers,
 };
 use sf_coords::WorldPos;
 use sf_ids::PlayerId;
 use sf_interaction_bevy::InteractionTick;
 use sf_records::RecordId;
+use sf_rpg::talk::{TalkCause, TalkClosed, TalkRequest};
 use sf_rpg::{ActorKey, Holder};
 use sf_world::PlacementId;
 
@@ -156,6 +164,36 @@ pub fn settle_dialogue_calls(
         }
         for e in effects {
             out.effects.write(LawEffect(e));
+        }
+    }
+}
+
+/// Opens the guard's arrest talk for every session that opened, and turns a talk that closed on an open session
+/// into the refusal or a dismissal (module docs). Runs after [`settle_dialogue_calls`], so a talk that paid or jailed
+/// in the same tick finds its session already settled.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn arrest_talks(
+    mut events: MessageReader<ArrestEvent>,
+    mut closed: MessageReader<TalkClosed>,
+    arrests: Res<CrimeArrests>,
+    mut talks: MessageWriter<TalkRequest>,
+    mut requests: MessageWriter<ArrestRequest>,
+) {
+    for e in events.read() {
+        if let ArrestEvent::Opened(s) = e {
+            talks.write(TalkRequest { speaker: s.guard, player: s.player, cause: TalkCause::Arrest });
+        }
+    }
+    for c in closed.read() {
+        if c.cause != TalkCause::Arrest || arrests.session(c.player).is_none_or(|s| s.guard != c.speaker) {
+            continue;
+        }
+        if c.opened {
+            info!("crime: arrest talk with {:?} closed unsettled: resisting", c.speaker);
+            requests.write(ArrestRequest::Choose { player: c.player, option: RecordId::new(ARREST_RESIST) });
+        } else {
+            info!("crime: arrest talk with {:?} could not open: dismissed", c.speaker);
+            requests.write(ArrestRequest::Dismiss { player: c.player });
         }
     }
 }

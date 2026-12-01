@@ -208,6 +208,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .add_message::<mw_rpg_bevy::dialogue::crime_hooks::JailDue>()
         .add_message::<mw_rpg_bevy::dialogue::crime_hooks::JailStatus>()
         .add_message::<sf_world_bevy::StartTravel>()
+        .add_message::<sf_rpg::talk::TalkRequest>()
+        .add_message::<sf_rpg::talk::TalkClosed>()
         .init_resource::<bounty::MwBountyState>()
         .add_message::<StatCommand>()
         .insert_resource(content)
@@ -232,7 +234,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .add_systems(FixedUpdate, arrest::sync_jurisdictions.before(CrimeHostSystems::Reports))
         .add_systems(
             FixedUpdate,
-            (arrest::settle_dialogue_calls, bounty::apply_law_effects, arrest::apply_arrest_effects)
+            (arrest::settle_dialogue_calls, arrest::arrest_talks, bounty::apply_law_effects, arrest::apply_arrest_effects)
                 .chain()
                 .after(CrimeHostSystems::Arrest)
                 .before(CrimeHostSystems::Concern),

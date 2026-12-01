@@ -238,6 +238,11 @@ one), closes it (`ArrestEvent::Settled`), effects as `LawEffect`. `apply_arrest_
 `Confiscate` into the `stolen_goods` of the prison `jail_for` leads to (`MwCrimeContent::evidence`), chest locked at 50;
 `Holster`, heat, fight, jail logged for their rows. `CrimeView::gold` = `gold_001` carried.
 
+**As built (LW14c, 2026-12-01):** `mw_crime_bevy` `arrest.rs` `arrest_talks` (after `settle_dialogue_calls`): every
+`ArrestEvent::Opened` sends `TalkRequest { guard, player, Arrest }` (the guard's arrest greeting is the screen); a
+`TalkClosed { Arrest }` on that guard's still-open session is the refusal, `Choose(mw.crime.arrest.resist)` (heat, the guard
+fights), or, `opened: false`, `Dismiss`. A paying or jailing talk settled at its call, so its close adds nothing.
+
 **As built (LW15b, 2026-12-01):** `mw_crime_bevy` `jail.rs`. `begin_jail` (Update): `JailDue` (the guard's window
 closed) -> `jail_for(sentence jurisdiction, player place)` -> `sf_world_bevy::StartTravel` of the `DoorUser` camera to the
 marker (eye height, facing north: the marker's yaw is not kept) and `JailRequest::Begin` there (the marker is also the
