@@ -5366,6 +5366,7 @@ dependencies = [
  "serde_json",
  "sf_action_bevy",
  "sf_ai_bevy",
+ "sf_anim",
  "sf_atmos_bevy",
  "sf_calendar",
  "sf_camera_bevy",
@@ -8126,6 +8127,7 @@ dependencies = [
  "sf_diag_bevy",
  "sf_model",
  "sf_model_bevy",
+ "sf_tunables_bevy",
  "tempfile",
  "workspace-hack",
 ]

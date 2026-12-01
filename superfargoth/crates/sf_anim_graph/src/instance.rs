@@ -263,6 +263,11 @@ pub struct GraphOutput {
     pub grade: f32,
     /// What `FootPlacement` corrected this update (guards that fired).
     pub feet: FootStats,
+    /// The local pose after the ops and before the physics stage, kept only while a physics input blends in
+    /// (`animated_valid`): a physics tint's follow target (`physics-tint.md` "Pose flow", `AN40a`). Otherwise stale.
+    pub animated: LocalPose,
+    /// Whether `animated` is this update's (a physics input blended in); else `pose` is the animated pose.
+    pub animated_valid: bool,
 }
 
 /// `FootPlacement` guard counts of one update (hosts sum them as
@@ -344,6 +349,8 @@ impl GraphOutput {
             slot_notices: Vec::new(),
             grade: 0.0,
             feet: FootStats::default(),
+            animated: LocalPose::new(0),
+            animated_valid: false,
         }
     }
 }
@@ -1120,7 +1127,14 @@ impl GraphInstance {
         // animated pose with its ops, so the ops never solve against a ragdoll's
         // limbs (pose audit F4) and joints physics fully owns show its pose
         // exactly (R0: no foot planted on the slope under a ragdoll).
+        out.animated_valid = false;
         if let Some(p) = &self.physics {
+            if out.animated.len() == out.pose.len() {
+                out.animated.copy_from(&out.pose);
+            } else {
+                out.animated = out.pose.clone();
+            }
+            out.animated_valid = true;
             let mut blended = false;
             for (j, (&w, &t)) in p.weights.iter().zip(&p.pose).enumerate() {
                 if w >= 1.0 {

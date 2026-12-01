@@ -28,7 +28,7 @@ impl CompileSource for Walk {
     }
 }
 
-fn walk_asset() -> Arc<AnimAsset> {
+pub(crate) fn walk_asset() -> Arc<AnimAsset> {
     let skeleton = biped();
     let mut src = gait(
         &skeleton,
@@ -84,6 +84,26 @@ fn app() -> App {
                 .after(crate::AnimSystems::Apply),
         );
     app
+}
+
+/// A walking character with its rig, no observers (other test modules).
+pub(crate) fn spawn_plain(app: &mut App, asset: &Arc<AnimAsset>, tier: AnimTier) -> Entity {
+    let world = app.world_mut();
+    let character = world
+        .spawn((
+            Transform::IDENTITY,
+            Animator::new(asset.clone()),
+            AnimLod::forced(tier),
+            AnimRootMotion {
+                apply: true,
+                ..default()
+            },
+        ))
+        .id();
+    let mut commands = world.commands();
+    spawn_rig(&mut commands, character, &asset.skeleton);
+    world.flush();
+    character
 }
 
 fn spawn(app: &mut App, asset: &Arc<AnimAsset>, tier: AnimTier) -> Entity {

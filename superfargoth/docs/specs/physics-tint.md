@@ -372,3 +372,26 @@ explains C's drift: `Sway` on balanced legs (provider data).
 3. (Answered, owner via meta-5, 2026-11-26: fallback only.) No second physics provider for creatures or beast races;
    they play the additive fallback. Quadruped reactions come later through a procedural animation system (WISHLIST 8,
    parked: no spec, no research until the owner says go).
+
+## As built
+
+**AN40a (2026-12-01).** `sf_anim::tint` (types, `sample`, `gate`, `TintBook`, 44 tunables `anim.tint.*` in `TUNABLES`,
+game catalog `sf_anim::tint`), `sf_anim_bevy::tint` (`TintPlugin`: messages, `TintSystems`, `TintConfig` bound from the
+store, `Tints` book resource; `TintTarget` copied after Evaluate), `sf_anim_graph` `GraphOutput::animated` (the pose before
+the physics stage, kept only while a physics input blends). Differences from "Design", and why:
+- **Root = the entity with the `Animator`** (the body; on a fighter or a dummy it is not the action root): `ActiveTint`,
+  `TintTarget`, the provider's `PhysicsPose` and the gate's `AnimLod` sit together; hosts map their character to it.
+- `TintImpulse.point` is **relative to that entity** (world axes): `sf_anim` carries no `WorldPos`.
+- **Held** = a `PhysicsPose` with weight > 0 on a root with no `ActiveTint` (a takeover or ragdoll shows it), so the
+  framework needs no controller type. Root motion keeps running while `ActiveTint` is present (`apply_root_and_events`).
+- Added: `Refusal::Busy` (another kind at an equal or higher priority is running; the state table left it open),
+  messages `TakeoverStarted { root }` (the game's physics layer reports claims: promotes / preempts) and
+  `TintEnded { root, why }`; `ActiveTint` carries `intensity`, `ready`, `impulse_seq` (each new blow applied once),
+  `legs_weight`, `impulse_gain`. `gate(g, s, cooling, active)` takes the book's two facts as arguments.
+- `sample(e, i, t, end)`: `end` = when the release began (`None`: the hold's end). A switch restarts the attack from
+  the current sample; an early end releases from it. Profiles come from the tunables (`TintConfig.set`), not a RON
+  asset; the fallback is `Additive { slot: "tint.fallback.<kind>" }` for every kind (an unmapped slot plays the kick).
+- Tier A3 or the preset off ends a tint at once (`OffScreen`); past `max_tier` or `max_distance_m + hysteresis` it
+  releases (`Time`). Tests: `sf_anim` `tint_tests` (exact, 11), `sf_anim_bevy` `tint_tests` (fake provider, 6).
+- Hurt volumes do not follow the tinted pose: `sf_combat::HurtShape` is a capsule in the root frame built from the
+  mover's (`sf_combat/src/shape.rs:58-66`), never a pose (checked by reading, no bug to log).
