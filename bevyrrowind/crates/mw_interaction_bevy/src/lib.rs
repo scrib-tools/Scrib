@@ -41,6 +41,9 @@
 //!   (`mw_player_bevy::UsePresses`, written by `mw_scripts_bevy`) still take the best verb
 //!   ([`FocusState::command`]). Baked defs listing more than `interact.focus.list_warn_rows` verbs
 //!   log once at startup.
+//! - **Carry** ([`carry`], IN-CARRY-KEYS): a loose item's second verb is Carry (Q; E on an owned
+//!   one), a grab into the body's hands, not an activation; while carrying, no focus, interact puts
+//!   down, attack throws and guard puts down (`mw_walkers_bevy` `carry_commands`).
 //! - **Lights** ([`light`], `IN19c`): a hook on the Light class spawns a fire light's visuals under
 //!   a [`LightAnchor`] carrying its lit state (saved byte, else lit) and, in R0, indexes it with
 //!   `mw_interaction::light_interactable` (slot disabled when `mw.rules.interaction.snuff` is off)
@@ -75,12 +78,21 @@
 //!   into the shell's `DebrisSets`, and each spawned piece gets a box mesh, the object's surface (or
 //!   its material's flat colour), its worldspace root as parent and that worldspace's content layer.
 //!
+//! - **Defs from data** ([`data`], `IN48c`): the furniture, door and light hooks resolve their code
+//!   defs through the shell's `InteractionData` (`sf.interact.*` records over [`PackVocabulary`]),
+//!   with the sit and snuff switches still winning; the host rebuilds it at load
+//!   ([`data::insert_records`]) and on a dev record reload ([`data::rebuild`]), and each change
+//!   re-indexes the residents whose def changed.
+//!
 //! Log lines: `interact: N furniture defs loaded (S slots)` at startup and
 //! `interact: indexed M furniture placements in <worldspace> (x, y, z)` once per cell activation.
 //!
 //! [`FocusState::command`]: sf_interaction_bevy::FocusState::command
 
+pub mod bash;
 pub mod breakable;
+pub mod carry;
+pub mod data;
 pub mod debris;
 pub mod door;
 pub mod door_body;
@@ -94,13 +106,21 @@ mod report;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_data;
+#[cfg(test)]
 mod tests_door;
 #[cfg(test)]
+mod tests_bash;
+#[cfg(test)]
 mod tests_breakable;
+#[cfg(test)]
+mod tests_carry;
 #[cfg(test)]
 mod tests_debris;
 #[cfg(test)]
 mod tests_door_body;
+#[cfg(test)]
+mod tests_hearing_reach;
 #[cfg(test)]
 mod tests_input;
 #[cfg(test)]
@@ -125,14 +145,18 @@ use mw_game_core::player::{FocusUpdate, InteractButtons, InteractListOpen};
 use mw_player_bevy::{Focus, UsePresses};
 use sf_bake::{Manifest, Store};
 use sf_interaction::InteractableDef;
-use sf_interaction_bevy::{DestroySystems, DoorSystems, InteractionCommits, InteractionPlugin, InteractionSystems, LightSystems};
+use sf_interaction_bevy::{
+    DestroySystems, DoorSystems, InteractionCommits, InteractionDataChanged, InteractionPlugin, InteractionSystems, LightSystems,
+};
 use sf_physics_bevy::PhysicsSystems;
 use sf_records::RecordId;
 use sf_tunables_bevy::{TunablesAppExt, tunable_changed};
 
+pub use bash::{BashSwitch, OrganicContainers};
 pub use breakable::{BreakSettings, BreakablesTable};
+pub use data::PackVocabulary;
 pub use debris::{DebrisLooks, DebrisSettings};
-pub use door::{DoorHook, DoorPivot, DoorPivots, SwingDoor, SwingDoors};
+pub use door::{DoorHook, DoorPivot, DoorPivots, SwingDoor, SwingDoors, TravelDoors};
 pub use index::{Extent, ResidentFurniture, SitSwitch};
 pub use input::{InteractLatch, commit_rules, furniture_prompt, long_lists};
 pub use noise::InteractionNoiseKinds;
@@ -187,12 +211,16 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
     app.register_tunables(mw_interaction::TUNABLES);
     let sit = app.add_tunable(&mw_interaction::tunables::SIT).id();
     let snuff = app.add_tunable(&mw_interaction::tunables::SNUFF).id();
+    let bash = app.add_tunable(&mw_interaction::tunables::BASH).id();
+    app.insert_resource(BashSwitch(bash)).add_systems(Update, bash::log_indexed);
     breakable::bind_settings(app);
     app.add_systems(FixedUpdate, breakable::sync_rules.run_if(resource_changed::<BreakSettings>).before(DestroySystems::Damage))
         .add_systems(FixedUpdate, breakable::save_rest.after(DestroySystems::Damage));
     #[cfg(feature = "dev")]
     app.add_systems(Update, breakable::dev_break);
     app.insert_resource(defs)
+        .insert_resource(PackVocabulary(mw_interaction::data::vocabulary()))
+        .add_systems(Update, data::reinsert_changed.run_if(on_message::<InteractionDataChanged>))
         .insert_resource(SitSwitch(sit))
         .insert_resource(SnuffSwitch(snuff))
         .init_resource::<LightFactsTable>()
@@ -221,7 +249,10 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .add_observer(door::forget_pivot)
         .add_systems(PostStartup, (index::hook_spawners, door::hook_spawners))
         .add_systems(Update, (index::sync_sit.run_if(tunable_changed(sit)), index::log_indexed, door::log_indexed, input::player_user))
+        .add_message::<sf_physics_bevy::CarryInput>()
+        .add_systems(Update, carry::hide_focus.in_set(FocusUpdate).after(mw_player_bevy::FocusRay).before(input::prompt))
         .add_systems(Update, input::prompt.in_set(FocusUpdate).after(mw_player_bevy::FocusRay))
+        .add_systems(FixedUpdate, carry::put_down.before(input::candidates))
         .add_systems(FixedUpdate, input::candidates.after(InteractionSystems::Apply).before(InteractionSystems::Focus))
         .add_systems(FixedUpdate, input::commands.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
         .add_systems(Update, door::save_rest.after(DoorSystems::Default))

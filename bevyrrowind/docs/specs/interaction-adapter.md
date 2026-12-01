@@ -111,20 +111,25 @@ on top of the code defaults.
   re-insert ends holds only on slots the new def drops or disables).
 - **Vocabulary**: built from `ROWS` (every `Offered` row's verb and prompt) + the `sf.interact.verb` records; tags from
   the code's tag consts (state `lit`, `locked`, `burning`, `wet`, `charred`; user `npc`; materials `material::*` and `breakable::kind`), families and
-  clip families from `defs.rs` (`seat`, `bed`, `counter`; `seat.chair` .. `counter.bar`). The prompt (`input.rs`
-  `verb_prompt`) shows a data label when one is defined, else the row's prompt, else `?`.
+  clip families from `defs.rs` (`seat`, `bed`, `counter`; `seat.chair` .. `counter.bar`): `mw_interaction::data`. The
+  prompt (`input.rs` `verb_label`) shows a data label when one is defined, else the row's prompt, else `?`.
 - **Classic**: data layers apply under every preset; a switch that turns a kind or verb off (`sit`, `bash`) still
   wins, because the hooks apply the switch to the resolved def as they do to the code one. Sit off: a data-resolved
   def keeps its other uses with its `Pose` slots listed `disabled` (a signpost's Read stays); a code def keeps today's
   `bare_of` (only material and destructible, `mw_interaction_bevy/src/breakable.rs:227`).
-- **Dev reload**: `mw_boot_bevy/src/hot_reload.rs` calls `InteractionData::rebuild` on the new `LiveRecords` when it
-  sends `RecordsChanged` (one call).
+- **Dev reload**: the host (`mw_exterior_bevy/src/exterior.rs` `reload_interaction_data`) calls
+  `mw_interaction_bevy::data::rebuild` when `LiveRecords` changes (a record hot reload; `mw_boot_bevy` does not depend
+  on the interaction crates), and `data::insert_records` once at load.
 - **IN48e example** (`mw_mods/data/examples/interact_example.ron`, not in `BASE_RECORDS`): the modder page's file with
   real ids, a `read_sign` verb on the signposts (`prefix: Some("furn_de_signpost")`: the four `STAT`s
   `furn_de_signpost_01` .. `_04` in Morrowind.esm, checked 2026-11-29; there is no `ex_signpost`; `active_signpost_01`,
-  `_02` are `ACTI`s and are left to their scripts) and a candle without `take` (`light_com_candle_06`, a `LIGH`; a
+  `_02` are `ACTI`s and are left to their scripts) and a candle without `take` (`light_com_candle_01_64`, a carryable `LIGH` in Arrille's Tradehouse; `_06` is not carryable, so has no `take`; a
   carryable light's `take` is a def verb, `mw_interaction/src/light.rs:96`, so the layer's `verbs: {"take": None}`
-  removes it; defined then patched).
+  removes it; defined then patched). Built and validated over Morrowind.esm (`tests_reach.rs`, IN48e).
+- **What the base data defines** (for modders: a `patch` needs a `define` before it): `sf.interact.verb` records
+  `search`, `pickpocket`, `browse`, `pass` (the verbs no offered row names; the rows' verbs, `take`, `sit`, `open`,
+  `snuff`, `bash` ..., are the code vocabulary and take a mod's `define` of the same id to relabel); no
+  `sf.interact.def` and no `sf.interact.bind` records.
 - **IN48f reachability**: in "Seyda Neen, Arrille's Tradehouse" (the IN47e cell), the test takes the first `STAT`
   placement with no def today (printing its record id), writes a temp mod dir with one record file giving it
   `read_sign`, and asserts the player's focus offers "Read" there; deleting the file + `rebuild` -> not offered.
@@ -356,6 +361,15 @@ already in the graph), `sync_rules` on a settings change, `refresh_blow` each fr
 exist, correcting the review note above), so the clamp reads the current health it changes. The store is the live
 `CONT` placement's (`ActivePlacements`, seeded if never opened) or an existing one; `fragile_losses(db, stacks, risk,
 seed)` is public (record class from `ALCH`/`MISC` in the db). One `debug!` per blow. 4 tests (`tests_bash.rs`).
+
+**As built (IN37c2, 2026-12-01).** `mw_interaction_bevy/src/bash.rs`: `BashSwitch`, `OrganicContainers` (filled by
+`breakable::insert_records` from the same `CONT` records, so no new host call), `code_default` puts `bash` in the code
+default *before* the data layers (a mod's `verbs: {"bash": None}` still removes it). Swing door `door_def` + `bash`;
+travel door `bash_def` through `DoorHook`'s non-swing branch (`TravelDoors`, removed on deactivate); a `CONT` gets
+`with_bash` on its census or breakable def, else `bash_def`. Sitting off keeps a bashable container's `open` + `bash`
+(`bash::bare_of`: `bash_def` with the def's material and destructible; `breakable::bare_of` dropped them). Not done:
+travel doors do not re-resolve on a dev data reload (swing doors and furniture do). 6 tests (`tests_bash.rs`); 4 older
+tests now expect `bash` on doors and the breakable crate.
 
 ## Host fills (INHF: IN41a, IN14c, IN1d)
 

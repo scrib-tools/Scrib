@@ -337,6 +337,13 @@ player's 0..; a material's tag `register`ed; unknown = `noise.object`) until `No
 `NoiseSystems::Emit` and `AiPerceptionSystems::Hearing` (heard next perception tick, deterministic; same tick would need the
 door/destroy/impact steps before hearing, which the physics order does not promise). 2 headless exact tests.
 
+**As built (IN18d, 2026-12-01).** Reachability over the real install (`mw_interaction_bevy/src/tests_hearing_reach.rs`, skips
+without one): in Seyda Neen the NPC nearest a listed dock crate (`chargen_crate_01_misc01`, boat guard 2.4 m) hears a
+whole landing (Impact 8.8 m) and the player's break (Break 20 m) as its distraction (no entry: neither names anyone), and
+the NPC nearest a swing door (`chargen door hall`, door guard 2.8 m) becomes Curious of the player from one toggle
+(level 0.29), each through the game's hooks, the bridge and `sf_ai_bevy` hearing. Open on the AI side: nothing in the
+game acts on a distraction yet (ai.md "Noise": investigate the spot), so drops and breaks are heard but not visited.
+
 ## Reuse check (CONTRIBUTING rule 0)
 
 - **Bevy 0.20:** `FixedUpdate`, messages and observers, `Image` assets for the burn texture; no chemistry, fire or

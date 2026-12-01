@@ -86,6 +86,8 @@ mw_vfs.workspace = true
 postcard.workspace = true
 # The door-body tests' leaf collider (a panel mesh).
 sf_controller.workspace = true
+# The hearing reach test's listener (IN18d): an observer's `Mover`.
+sf_controller_bevy.workspace = true
 # The door-body tests' model path (a body needs one).
 sf_vfs.workspace = true
 

@@ -122,7 +122,7 @@ is skipped. Never a panic, never a crash at use: a skipped entry is as if absent
 
 ## Reload, saves, net
 
-- **Dev hot reload.** On the game's `RecordsChanged`, the adapter calls `rebuild` on the new db; when the resolved
+- **Dev hot reload.** On the game's record reload (`LiveRecords` replaced), the host calls `rebuild` on the new db; when the resolved
   layers differ, `InteractionDataChanged` is sent and each hook re-resolves its resident placements and re-sends
   `Insert` for those whose def changed. The shell's re-insert ends holds **by slot index** only: on indices listed
   `disabled` or past the new slot count (`sf_interaction_bevy/src/lib.rs:931-934`). A layer that removes or inserts a
@@ -168,7 +168,7 @@ adapter page lists which records the base data defines and gives the pack's own 
 |---|---|---|---|
 | IN48a | core: `sf_interaction::data` (`DefData`, `BindData`, `VerbData`, `ObjectFacts`, `Vocabulary`, `slot_keys`, `overlay`, `Bindings::resolve`, `DataIssue`, `register_kinds`), Bevy-free | `sf_interaction/src/{data.rs,lib.rs,tests_data.rs}` | a chair default + a layer adding `read` and removing `sit_0` -> verbs `[.., read]`, slot `sit_0` gone, others unchanged, `slot_keys` match; `replace` -> the layer alone; an empty replace -> `None`; bench keys `sit_0..sit_4`; binding precedence record > model > longest prefix > class, ties by load order; unknown verb, unknown family and a dotted key -> one `DataIssue` each, entry skipped, the rest applied; `DefData` RON round trip with names; a `patch` `set: {"verbs.read": ..}` on a layer defined without `verbs` applies (plain default map) |
 | IN48b | shell: `InteractionData` (`rebuild`, `resolve` cache), `InteractionDataChanged` | `sf_interaction_bevy/src/{data.rs,lib.rs,tests_data.rs}` | a `RecordDb` from two RON record files (base defines, mod patches `verbs.read`) resolves the merged layer; a third file with an unknown verb logs one issue and keeps the rest; rebuild with a changed file sends one `InteractionDataChanged`, an unchanged one none; `#[ignore = "measurement: ..."]` rebuild time over 1,000 layers |
-| IN48c | game hooks: furniture, door and light hooks resolve through `InteractionData` (facts: base id, model path, class tag), data-only defs for the furniture hook's classes, re-insert residents on `InteractionDataChanged` (prefix rule above); with the sit switch off a `Resolved::Data` def keeps its non-`Pose` uses (its `Pose` slots go in `disabled`, indices stable; code defs keep today's `bare_of`); the dev `RecordsChanged` calls `rebuild` | `mw_interaction_bevy/src/{data.rs,index.rs,door.rs,light.rs,lib.rs,tests_data.rs}`, `mw_boot_bevy/src/hot_reload.rs` (one call) | headless: a synthetic static with no code def + a layer -> indexed, offers its verb, still offered with sit off; a door layer removing `close` -> `open` only; a changed layer + `InteractionDataChanged` re-inserts the resident once, an unchanged placement not at all; a layer removing `sit_0` under a sitter on `sit_1` ends that hold (Remove + Insert), a field change on `sit_0` keeps it |
+| IN48c | game hooks: furniture, door and light hooks resolve through `InteractionData` (facts: base id, model path, class tag), data-only defs for the furniture hook's classes, re-insert residents on `InteractionDataChanged` (prefix rule above); with the sit switch off a `Resolved::Data` def keeps its non-`Pose` uses (its `Pose` slots go in `disabled`, indices stable; code defs keep today's `bare_of`); the dev `RecordsChanged` calls `rebuild` | `mw_interaction_bevy/src/{data.rs,index.rs,door.rs,light.rs,lib.rs,tests_data.rs}`, `mw_exterior_bevy/src/exterior.rs` (host: load + reload) | headless: a synthetic static with no code def + a layer -> indexed, offers its verb, still offered with sit off; a door layer removing `close` -> `open` only; a changed layer + `InteractionDataChanged` re-inserts the resident once, an unchanged placement not at all; a layer removing `sit_0` under a sitter on `sit_1` ends that hold (Remove + Insert), a field change on `sit_0` keeps it |
 | IN48d | the pack's vocabulary: built in code from its ported activation table (every offered verb and its prompt) plus its base data's `sf.interact.verb` records (verbs no row names), mods adding or relabelling verbs; the kinds registered by the pack's content adapter; the prompt shows a data label when one is defined, else the row's prompt, else `?` (the adapter section names the files). Prompt strings become `Cow<'static, str>` (today `&'static str`: `mw_player_bevy/src/lib.rs:843-869` `FocusTarget::verb`, `PromptExtras`, `Activatable`), so row words stay borrowed and only data labels allocate | `mw_interaction/src/{data.rs,lib.rs}`, `mw_interaction_bevy/src/input.rs`, `mw_player_bevy/src/{lib.rs,hud.rs}` (the string type only), `mw_mods/src/lib.rs` (`register_kinds` line, `BASE_RECORDS` entry), `mw_mods/Cargo.toml` (+ `sf_interaction`, Bevy-free; `cargo deny check`, `cargo hakari generate --diff`), `mw_mods/data/records/interaction.ron` | every verb const of the pack's code has a label in the vocabulary; the prompt words of the IN47d tests are unchanged; a mod verb's label shows on the prompt; a mod relabel of a row verb shows the new label |
 | IN48e | example mod + modder page: the pack's example file (this page's file with real record ids) and the adapter section's record list | the example file, `bevyrrowind/docs/specs/interaction-adapter.md` | the example parses and validates with zero issues over the real record db (skip without data) |
 | IN48f | reachability over the pack's real content: a temp mod dir with one record file adds a labelled verb to a real object with no def today (the adapter section names the cell and how the test picks the object); its focus offers it with its label | `mw_interaction_bevy/src/tests_reach.rs` | skips with a message without Morrowind data; the verb is offered, the file removed + rebuild -> not offered, no rebuild of the game |
@@ -200,6 +200,36 @@ and fills each issue's `source`. A change in layers, bindings or vocabulary clea
 { Code, Data(Arc<ResolvedDef>), None }`, cached per (layer, record), because hooks build one code default per base
 record. A rebuild of 1,000 layers takes 2.7 ms (3.6 ms unchanged, debug build, 2026-11-29); it runs on load and reload only. The shell has no logger, so the game hook logs `issues()`. `sf_records` became a normal dependency (it was
 `physics`-only).
+
+**As built (IN48c, 2026-12-01).** `mw_interaction_bevy::data` (6 tests, `tests_data.rs`): `facts`, `pick_with`
+(no layer: the code default, no facts built), `change` (keep / insert / remove+insert / remove by the prefix rule),
+`rebuild` (logs issues once per changed rebuild), `PackVocabulary` (IN48d fills it). Furniture resolves per record;
+doors and lights per placement through the shell's new `resolve_fresh` (their doorway and flame differ per
+placement, so the per-record cache would be wrong). The breakables table is applied after the layer, so it wins on
+material and destructible. Every R0 placement of the furniture classes stays resident (a `Placement` clone, no
+allocation), so a layer added by a dev reload reaches loaded cells. Snuff off also strips `relight` from a data
+def. The reload call is a host system in `mw_exterior_bevy` on `LiveRecords` change, not in `hot_reload.rs`
+(`mw_boot_bevy` does not depend on the interaction crates).
+
+**As built (IN48d, 2026-12-01).** `mw_interaction::data::vocabulary` (4 tests): the offered rows' verbs (first row's
+prompt as label, the defs' priorities), tags `lit locked burning wet charred door.open npc`, the eight materials,
+families and clip families; the builtin `mw_mods/data/records/interaction.ron` adds `search`, `pickpocket`,
+`browse`, `pass`; `mw_mods` registers the kinds (adapter and `base_record_db`). Prompt words go through
+`mw_interaction_bevy::input::verb_label` (data label when it differs from the row's, owned; else the row's,
+borrowed); `FocusTarget::verb` and `PromptExtras::{secondary, rows}` are `Cow<'static, str>`, `Activatable` stays
+`&'static str` (rows only). A def'd target nothing named (a static given a class verb by data) now prompts the verb
+alone instead of nothing.
+
+**As built (IN48e, 2026-12-01).** `bevyrrowind/crates/mw_mods/data/examples/interact_example.ron` (not loaded):
+`read_sign` verb, a def bound by `prefix: "furn_de_signpost_"`, and `light_com_candle_01_64` defined then patched
+`verbs.take: None`. `mw_interaction_bevy` `tests_reach.rs` (skips without an install) loads Morrowind.esm + the base
+file + the example: zero issues; the four signpost `STAT`s resolve with `read_sign`; the candle's real light def
+loses `take` only. The adapter section lists the base data's records.
+
+**As built (IN48f, 2026-12-01).** `mw_interaction_bevy` `tests_reach.rs` (skips without an install): in Arrille's
+Tradehouse the first `STAT` that is no census furniture and that the hook leaves unindexed (`in_c_stair_plain_tall_01`)
+gets `read_sign` "Read" from a record file written to a temp mod dir; `data::rebuild` over a db re-read from disk
+indexes it and the focus prompt shows "Read"; the file deleted + rebuild removes it. Same app, no restart.
 
 **Out of IN48:** new slot kinds or verb effects (code); jobs (IN42 adds its `sf.interact.job` kind through the same
 `register_kinds` and `Vocabulary`); a mod manager UI for issues (the mod report lists them).

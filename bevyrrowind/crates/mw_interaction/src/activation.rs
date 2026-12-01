@@ -35,6 +35,14 @@ pub mod verb {
     pub const BROWSE: &str = "browse";
     /// An NPC walking through a swing door's doorway slot (`crate::defs::door_def`).
     pub const PASS: &str = "pass";
+    /// Pick a loose item up in the hands (IN-CARRY-KEYS): a def-less item's second class verb, run
+    /// by the host's carry (`mw_interaction_bevy::carry`), never an activation (no row, no script).
+    pub const CARRY: &str = "carry";
+
+    /// Every verb above (the vocabulary's test: each has a label, `crate::data`).
+    pub const ALL: [&str; 18] = [
+        TALK, OPEN, CLOSE, USE, READ, TAKE, SEARCH, PICKPOCKET, SNUFF, RELIGHT, SIT, LIE, LEAN, SLEEP, BASH, BROWSE, PASS, CARRY,
+    ];
 }
 
 /// A Morrowind record class as activation sees it; furniture is the census kind of a

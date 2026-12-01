@@ -8,7 +8,7 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_ids::PlayerKey;
 use sf_interaction::{BreakAction, DestructibleDef, Stage, TagId, UserKey};
 use sf_physics_bevy::sf_physics::{BodyDesc, Layer, ShapeRef};
-use sf_physics_bevy::{Physics, PhysicsBody, PhysicsFocus, PhysicsSystems};
+use sf_physics_bevy::{Physics, PhysicsBody, PhysicsFocus, PhysicsStreaming, PhysicsSystems};
 use sf_records::RecordId;
 use sf_tunables_bevy::TunablesPlugin;
 use sf_world::WorldspaceId;
@@ -165,6 +165,30 @@ fn the_cap_holds_and_the_oldest_fade_first() {
         fixed(&mut app, 1);
         let live = pieces(&mut app).iter().filter(|x| !x.3).count();
         assert!(live <= 6, "cap holds: {live}");
+    }
+}
+
+/// BG-139: a pot placed at x = 0, carried 3 m and dropped (its body now rests at x = 3) breaks
+/// where it is: every piece spawns around the drop point, none at the placement.
+#[test]
+fn a_carried_and_dropped_object_breaks_where_its_body_is() {
+    let mut app = app(Some(WorldPos::ORIGIN));
+    insert_pot(&mut app, PlacementId(5), 0.0);
+    let ws = WorldspaceId::new("test");
+    let dropped = WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::new(3.0, 0.2, 0.0)), ..WorldTransform::IDENTITY };
+    let id = app.world_mut().resource_mut::<Physics>().insert(
+        &ws,
+        &BodyDesc::fixed(dropped, ShapeRef::Box(Vec3::splat(0.2)), Layer::STATIC),
+    );
+    app.init_resource::<PhysicsStreaming>();
+    app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws, PlacementId(5), id);
+    smash(&mut app, PlacementId(5), 3.0);
+    let got = pieces(&mut app);
+    assert_eq!(got.len(), PIECES);
+    for (_, _, _, _, _, pos) in &got {
+        let at = WorldPos::ORIGIN.delta_f32(*pos);
+        // Spawn pose = body pose * local (x in -0.18..=0.18, y + 0.3); new bodies move next step.
+        assert!((at.x - 3.0).abs() < 0.25 && (at.y - 0.5).abs() < 0.05, "piece at the drop point: {at}");
     }
 }
 

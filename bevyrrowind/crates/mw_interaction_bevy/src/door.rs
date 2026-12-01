@@ -3,7 +3,8 @@
 //! [`DoorHook`] wraps the Door class's spawner. A swing door is a Door placement that is not a
 //! travel-door exit (`DoorLinks`). Its visuals spawn under a [`DoorPivot`] that carries the
 //! placement's translation and rotation, so the leaf can turn as one. On R0 activation it is
-//! indexed with `mw_interaction::door_def`, listed in `KinematicPlacements` (its body is
+//! indexed with `mw_interaction::door_def` under the data layers (`crate::data`; per placement:
+//! the doorway comes from the model), listed in `KinematicPlacements` (its body is
 //! kinematic) and, when the overlay holds a decodable door state, put back at that rest with a
 //! `DoorRest`. Deactivation undoes the index entry and the kinematic listing; the shell
 //! (`sf_interaction_bevy::Doors`) registers and swings the door from the index changes.
@@ -17,8 +18,12 @@
 //! an approved use or a close-behind) sets the door's `rest_bytes` (a swinging door's target) as
 //! its overlay blob, so the door is at that rest after its cell reloads and in a save. A flip is
 //! the only write: a door that never toggled has no blob, and a toggled closed door keeps one.
+//!
+//! On a data change ([`reresolve`]) each resident door re-resolves its def and is re-indexed when
+//! it changed; a re-insert whose slots moved goes through a `Remove`, so its rest comes back from
+//! the overlay.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, PoisonError};
 
 use bevy_asset::{AssetServer, UntypedHandle};
@@ -29,14 +34,15 @@ use bevy_math::{Quat, Vec3};
 use bevy_transform::components::Transform;
 use mw_interaction::door_def;
 use sf_coords::{WorldPos, WorldTransform};
-use sf_interaction::{DOOR_STATE_OWNER, DoorDef, DoorState};
+use sf_interaction::{DOOR_STATE_OWNER, DoorDef, DoorState, InteractableDef, InvalidReason};
 use sf_interaction_bevy::{DoorChanged, DoorRest, Doors, IndexChange};
 use sf_physics_bevy::KinematicPlacements;
 use sf_physics_bevy::sf_physics::BodyId;
-use sf_world::{DoorLink, IndexedPlacement, PlacementClass, PlacementId, WorldspaceId};
+use sf_world::{DoorLink, IndexedPlacement, Placement, PlacementClass, PlacementId, WorldspaceId};
 use sf_world_bevy::{ActivateCx, DoorLinks, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx, WorldOverlay};
 use smallvec::SmallVec;
 
+use crate::data::{Change, Picked, change, keys_of};
 use crate::door_body::leaf_pose;
 use crate::index::frame_of;
 
@@ -72,6 +78,12 @@ pub struct SwingDoor {
     pub transform: WorldTransform,
     /// The body `door_body` last saw for this door (a new one is posed at the leaf).
     pub(crate) posed: Option<BodyId>,
+    /// The placement (its facts for a re-resolve).
+    pub(crate) placement: Placement,
+    /// Its cell entity (the index owner).
+    pub(crate) owner: Entity,
+    /// The indexed def (`None`: a layer removed every use) and a data def's slot keys.
+    pub(crate) picked: Picked,
 }
 
 /// The swing doors in R0, by placement.
@@ -117,6 +129,90 @@ fn saved_rest(world: &World, id: PlacementId) -> Option<DoorState> {
     let overlay = world.get_resource::<WorldOverlay>()?;
     let overlay = overlay.0.read().unwrap_or_else(PoisonError::into_inner);
     DoorState::from_rest_bytes(overlay.state(id, DOOR_STATE_OWNER)?)
+}
+
+/// `p`'s def: `mw_interaction::door_def` at `doorway` (with `bash`, `crate::bash`) under the data
+/// layers.
+fn def_of(world: &mut World, p: &Placement, doorway: Vec3) -> Picked {
+    let code = crate::bash::code_default(world, p, Some(Arc::new(door_def(&p.base.id, doorway))));
+    crate::data::pick(world, p, code, false)
+}
+
+/// The travel doors in R0 indexed with their `bash_def` (`crate::bash`), by placement.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct TravelDoors(BTreeSet<PlacementId>);
+
+impl TravelDoors {
+    #[must_use]
+    pub fn contains(&self, id: PlacementId) -> bool {
+        self.0.contains(&id)
+    }
+}
+
+/// A travel door entered R0: indexed with its `bash_def` under the data layers when bashable.
+fn activate_travel(world: &mut World, cx: &ActivateCx<'_>, p: &Placement) {
+    let code = crate::bash::code_default(world, p, None);
+    let Some(def) = crate::data::pick(world, p, code, false).def else { return };
+    let object = frame_of(&p.transform);
+    world.write_message(IndexChange::Insert { placement: p.id, def: Arc::clone(&def), object, owner: cx.cell_entity, disabled: SmallVec::new() });
+    crate::bash::count(world, p, &def);
+    world.get_resource_or_init::<TravelDoors>().0.insert(p.id);
+}
+
+/// The doorway of `id`'s spawned pivot (zero without one).
+fn doorway(world: &World, id: PlacementId) -> Vec3 {
+    let pivot = world.get_resource::<DoorPivots>().and_then(|m| m.get(id));
+    pivot.and_then(|e| world.get::<DoorPivot>(e)).map_or(Vec3::ZERO, |d| d.doorway)
+}
+
+fn insert(id: PlacementId, def: &Arc<InteractableDef>, door: &SwingDoor) -> IndexChange {
+    IndexChange::Insert { placement: id, def: Arc::clone(def), object: frame_of(&door.transform), owner: door.owner, disabled: SmallVec::new() }
+}
+
+/// The interaction data changed: each resident swing door re-resolves its def (module docs).
+/// Returns how many were re-indexed or removed.
+pub(crate) fn reresolve(world: &mut World) -> u32 {
+    let all = crate::data::any_layer(world);
+    let ids: Vec<PlacementId> = world
+        .get_resource::<SwingDoors>()
+        .map(|d| d.0.iter().filter(|(_, d)| all || d.picked.data()).map(|(id, _)| *id).collect())
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return 0;
+    }
+    let vocab = crate::data::vocabulary(world);
+    let mut n = 0;
+    for id in ids {
+        let Some(old) = world.resource::<SwingDoors>().get(id).cloned() else { continue };
+        let picked = def_of(world, &old.placement, doorway(world, id));
+        let (before, after) = (old.picked.def.as_ref(), picked.def.as_ref());
+        let step = change(before.map(|d| (d, &[][..])), after.map(|d| (d, &[][..])), || {
+            let old_keys = keys_of(before.map(AsRef::as_ref), old.picked.keys.as_ref(), &vocab);
+            (old_keys, keys_of(after.map(AsRef::as_ref), picked.keys.as_ref(), &vocab))
+        });
+        let remove = IndexChange::Remove { placement: id, reason: InvalidReason::SlotDisabled };
+        match (step, after) {
+            (Change::Keep, _) => {}
+            (Change::Remove, _) | (_, None) => {
+                world.write_message(remove);
+            }
+            (Change::Insert, Some(def)) => {
+                world.write_message(insert(id, def, &old));
+            }
+            (Change::RemoveInsert, Some(def)) => {
+                world.write_message(remove);
+                world.write_message(insert(id, def, &old));
+                if let Some(rest) = saved_rest(world, id) {
+                    world.write_message(DoorRest { placement: id, open: rest.open, sign: rest.sign });
+                }
+            }
+        }
+        n += u32::from(step != Change::Keep);
+        if let Some(door) = world.resource_mut::<SwingDoors>().0.get_mut(&id) {
+            door.picked = picked;
+        }
+    }
+    n
 }
 
 /// The pivot's translation and rotation (under the parent at `origin`) of a door closed at
@@ -173,12 +269,12 @@ impl PlacementSpawner for DoorHook {
         };
         let origin = p.transform.pos.offset(-cx.local.translation);
         let mut pivot_local = Transform { translation: cx.local.translation, rotation: cx.local.rotation, scale: Vec3::ONE };
-        if let Some(rest) = saved_rest(world, p.id).filter(|r| r.open) {
-            let def = door_def(&p.base.id, doorway);
-            if let Some((_, _, swing_def)) = def.door() {
-                let rest = DoorState::resting(true, rest.sign);
-                (pivot_local.translation, pivot_local.rotation) = rest_pivot(origin, &p.transform, swing_def, &rest);
-            }
+        if let Some(rest) = saved_rest(world, p.id).filter(|r| r.open)
+            && let Some(def) = def_of(world, p, doorway).def
+            && let Some((_, _, swing_def)) = def.door()
+        {
+            let rest = DoorState::resting(true, rest.sign);
+            (pivot_local.translation, pivot_local.rotation) = rest_pivot(origin, &p.transform, swing_def, &rest);
         }
         let pivot = world
             .spawn((
@@ -202,24 +298,28 @@ impl PlacementSpawner for DoorHook {
         self.0.activate(world, cx, placement);
         let p = &placement.placement;
         if !swing(world, p.id) {
+            activate_travel(world, cx, p);
             return;
         }
-        let pivot = world.get_resource::<DoorPivots>().and_then(|m| m.get(p.id));
-        let doorway = pivot.and_then(|e| world.get::<DoorPivot>(e)).map_or(Vec3::ZERO, |d| d.doorway);
-        world.write_message(IndexChange::Insert {
-            placement: p.id,
-            def: Arc::new(door_def(&p.base.id, doorway)),
-            object: frame_of(&p.transform),
+        let picked = def_of(world, p, doorway(world, p.id));
+        let door = SwingDoor {
+            worldspace: cx.worldspace.clone(),
+            transform: p.transform,
+            posed: None,
+            placement: p.clone(),
             owner: cx.cell_entity,
-            disabled: SmallVec::new(),
-        });
+            picked,
+        };
+        if let Some(def) = &door.picked.def {
+            world.write_message(insert(p.id, def, &door));
+            crate::bash::count(world, p, def);
+        }
         if let Some(mut kinematic) = world.get_resource_mut::<KinematicPlacements>() {
             kinematic.insert(cx.worldspace, p.id);
         }
         if let Some(rest) = saved_rest(world, p.id) {
             world.write_message(DoorRest { placement: p.id, open: rest.open, sign: rest.sign });
         }
-        let door = SwingDoor { worldspace: cx.worldspace.clone(), transform: p.transform, posed: None };
         world.get_resource_or_init::<SwingDoors>().0.insert(p.id, door);
         let key = (cx.worldspace.as_str().to_owned(), cx.cell.to_array());
         *world.get_resource_or_init::<SwingDoorLog>().0.entry(key).or_default() += 1;
@@ -227,6 +327,10 @@ impl PlacementSpawner for DoorHook {
     fn deactivate(&self, world: &mut World, cx: &ActivateCx<'_>, placement: &IndexedPlacement) {
         self.0.deactivate(world, cx, placement);
         let id = placement.placement.id;
+        if world.get_resource_mut::<TravelDoors>().is_some_and(|mut t| t.0.remove(&id)) {
+            world.write_message(IndexChange::unload(id));
+            return;
+        }
         if let Some((entity, translation, rotation)) = parked_pivot(world, id)
             && let Some(mut t) = world.get_mut::<Transform>(entity)
             && (t.translation != translation || t.rotation != rotation)

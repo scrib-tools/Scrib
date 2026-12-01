@@ -7,7 +7,8 @@
 //!   no active physics world or an object that left the registry: no bodies (the stage swap and the
 //!   effect are the host's either way).
 //! - **Pieces**: for each of the crossed stage's `debris` records, the host's [`DebrisSets`] entry;
-//!   each piece is placed at `object * local`, inserted awake on `Layer::DEBRIS` with
+//!   each piece is placed at `object * local` (`object` = the placement's body pose when it has one,
+//!   so a carried, dropped or thrown object breaks where it is; else its registry frame), inserted awake on `Layer::DEBRIS` with
 //!   `ITEM_DAMPING`, and launched away from the hit along `dir` at `interact.debris.speed_mps`, its
 //!   direction, speed and spin jittered by `interact.debris.spread` from a stream seeded by the
 //!   break's seed and the piece's rank, so every client spawns the same set.
@@ -33,7 +34,7 @@ use glam::{Quat, Vec3};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction::{Frame, debris_lod, splitmix64};
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyKind, ITEM_DAMPING, Layer, ShapeRef};
-use sf_physics_bevy::{Physics, PhysicsBody, PhysicsFocus, PhysicsSystems};
+use sf_physics_bevy::{Physics, PhysicsBody, PhysicsFocus, PhysicsStreaming, PhysicsSystems};
 use sf_records::RecordId;
 use sf_world::PlacementId;
 use sf_world_bevy::transform_to_grid;
@@ -196,6 +197,7 @@ fn spawn(
     registry: Res<Destructibles>,
     sets: Res<DebrisSets>,
     focus: Res<PhysicsFocus>,
+    streaming: Option<Res<PhysicsStreaming>>,
     mut physics: ResMut<Physics>,
     mut order: ResMut<DebrisOrder>,
     mut breaks: MessageReader<Destroyed>,
@@ -221,7 +223,14 @@ fn spawn(
         else {
             continue;
         };
-        let (object, stage) = stage;
+        let (placed, stage) = stage;
+        // BG-139: a carried, dropped or thrown object breaks where its body is, not where it was placed.
+        let object = streaming
+            .as_deref()
+            .and_then(|s| s.body(&ws, b.placement))
+            .and_then(|id| physics.world(&ws)?.pose(id))
+            // `as_vec3`: interaction frames are f32 world metres (the inverse of `world_pos`).
+            .map_or(placed, |pose| Frame { translation: pose.pos.to_f64().as_vec3(), rotation: pose.rotation });
         let mut rank = 0u64;
         for set in &stage.debris {
             let Some(defs) = sets.get(set) else { continue };

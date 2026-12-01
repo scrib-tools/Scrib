@@ -73,3 +73,22 @@ rebuilt). **Risk**:
 medium (hand IK quality, carry clips); relocation is ahead of the industry (no verified shipped example), so it comes
 last (IN9).
 
+
+### Keys (IN-CARRY-KEYS, owner 2026-12-01)
+
+Pick up with interact, throw with attack, put down with interact or guard; all through the controls' actions, never
+raw keys. A loose item (a def-less target whose class verb is the pack's take or read) gets a **second class verb,
+Carry** (`InteractInput::class_second`): `E Take  Q Carry`; on an owned item, whose Take is held on Q to commit,
+Carry moves to E (moving is not theft, taking is). Carry is not an activation: the host turns its command into a grab
+of the holder's view (no script, no activation row). While the holder carries, the focus is hidden (nothing to take
+or open through the carried object), the prompt reads `<attack> Throw  <interact> Put down`, the attack press throws
+and the guard press puts down from the tick command (so a remote player carries the same way), and attack, heavy and
+guard never reach the chooser (no swing, no guard). Industry comparison: Dragon's Dogma 2 on PC holds E to grab,
+"Release" with E drops at your feet, a mouse button throws (allthings.how, "How to grab and carry ... on PC", read
+2026-12-01); Half-Life 2's gravity gun drops gently on Secondary Fire and throws hard on Primary Fire
+(uhs-hints.com/uhsweb/hints/halflife2/633, read 2026-12-01). The first-person spring and the third-person `HeldProp`
+both take these keys. **As built (2026-12-01):** shell `sf_interaction_bevy/src/focus.rs` (`class_second`,
+`class_slots`); game `mw_interaction_bevy/src/carry.rs` (hide focus, put down, grab) + `input.rs`
+(`def_less_words`); `mw_walkers_bevy/src/physics.rs` `carry_commands`; HUD `mw_player_bevy/src/hud.rs`
+`carry_prompt`. The free camera keeps the dev keys (hold left mouse, `V`). Grab uses the carrier's own view ray, as the
+old mouse grab did, so in third person it may pick another body than the prompt's on a crowded shelf (IN35 attaches).

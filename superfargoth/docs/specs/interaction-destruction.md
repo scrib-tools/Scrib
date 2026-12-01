@@ -623,6 +623,11 @@ clamp) away from the hit along `dir`, `interact.debris.{speed_mps, spread}` (new
 the cap keeps its newest pieces. Pieces carry `CellCoord` + `Transform` (physics write-back); the game's sets and mesh
 hook are not built yet, so the game shows no debris. Tests `tests_debris.rs` (4 headless).
 
+Fix BG-139 (2026-12-01): the pieces' frame is the placement's live body pose (`PhysicsStreaming::body` +
+`pose`) when it has one, else the registry frame: a carried, dropped or thrown object breaks where it is, not where it
+was placed (the registry frame only follows an `IndexChange::Move`, which carry never sends). Test: a pot placed at
+x = 0 whose body rests at x = 3 spawns every piece at x = 3.
+
 ## As built (IN38b1, 2026-11-27)
 
 `mw_interaction_bevy/src/breakable.rs`: `BreakablesTable::build(db)` classifies every `CONT` / `MISC` / `STAT` record

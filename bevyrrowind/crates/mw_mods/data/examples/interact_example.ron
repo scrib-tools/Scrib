@@ -1,0 +1,16 @@
+// Example interaction mod for Bevyrrowind (interaction-adapter.md "Defs from data (IN48)"; the format is
+// superfargoth's interaction-data.md "Modder page"). Not loaded by the game: copy it into your mod's
+// `records/` folder. Validated over the real Morrowind.esm by `mw_interaction_bevy` `tests_reach.rs`
+// (IN48e; skips without an install).
+//
+// 1. A new verb: people can read the Dunmer signposts (the four STATs `furn_de_signpost_01` .. `_04`).
+//    `runs: None`: no built-in action, a script attached to the object reacts to the `read_sign` activation.
+// 2. One candle loses "take": the base game defines no layer for it (every vanilla def is generated in code),
+//    so this file `define`s the layer first, then a `patch` removes the verb (a `patch` alone would be an error).
+[
+  define(kind: "sf.interact.verb", id: "read_sign", value: (label: "Read", priority: 1, runs: None)),
+  define(kind: "sf.interact.def", id: "example/signpost", value: (verbs: { "read_sign": Some((priority: Some(1))) })),
+  define(kind: "sf.interact.bind", id: "example/signposts", value: (match: (prefix: Some("furn_de_signpost_")), def: "example/signpost")),
+  define(kind: "sf.interact.def", id: "light_com_candle_01_64", value: ()),
+  patch(kind: "sf.interact.def", id: "light_com_candle_01_64", set: { "verbs.take": None }),
+]

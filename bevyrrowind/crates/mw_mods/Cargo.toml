@@ -19,6 +19,8 @@ semver.workspace = true
 sf_ai.workspace = true
 # The `sf.calendar` record kind (the builtin mod's Tamrielic calendar).
 sf_calendar.workspace = true
+# The `sf.interact.def` / `.bind` / `.verb` record kinds (interactions as data, IN48; Bevy-free).
+sf_interaction.workspace = true
 sf_mods.workspace = true
 sf_records.workspace = true
 # The `sf.tunable` / `sf.tunable_preset` record kinds (the builtin mod's graphics presets).

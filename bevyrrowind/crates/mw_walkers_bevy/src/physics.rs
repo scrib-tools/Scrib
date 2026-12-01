@@ -143,6 +143,10 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
         // The player's hand follows its tick pose (S2-b): after the move; the next tick's hands
         // record it (IN11b: the physics step runs before the movers).
         .add_systems(FixedUpdate, player_tick_view.after(sf_action_bevy::ActionSystems::Move))
+        .add_systems(
+            FixedUpdate,
+            carry_commands.after(sf_action_bevy::ActionSystems::Sample).before(sf_action_bevy::ActionSystems::Command),
+        )
         // Action-driven bodies (the player) get the movers' capsule, fed after their move
         // (physics-fix-plan.md slice 11).
         .add_systems(
@@ -530,10 +534,10 @@ fn ragdoll_log(stats: Res<RagdollStats>, mut last: Local<(usize, usize)>, mut pe
 
 // --- Carry, drag and throw (P6 debug driver) ---------------------------------------------
 
-/// The free camera carries, and in player mode the player's body (S2-b): hold
-/// the left mouse button on an item under the crosshair to carry it (or drag
-/// it when it is heavier than the carry mass), release to drop; `V` throws
-/// what is carried; `[` and `]` turn it. Limits from Strength
+/// The free camera carries, and in player mode the player's body (S2-b): an
+/// item under the crosshair is carried (or dragged when it is heavier than the
+/// carry mass) and dropped or thrown by [`carry_keys`] and [`carry_commands`];
+/// `[` and `]` turn it. Limits from Strength
 /// [`mw_physics::DEFAULT_STRENGTH`] (`BEVYRROWIND_STRENGTH` overrides it). PH-4.
 /// The body's holder sees from its [`TickView`] ([`player_tick_view`]), not
 /// from the camera: in third person the hand is in front of the body.
@@ -622,7 +626,10 @@ fn player_tick_view(
 }
 
 /// Carry keys go to the holder that sees: the player's body in player mode,
-/// else the free camera. One that stops seeing lets go.
+/// else the free camera. One that stops seeing lets go. The free camera keeps the dev keys (hold
+/// the left mouse to carry, release to drop, `V` throws); the body picks up through its Carry verb
+/// and puts down with interact (`mw_interaction_bevy::carry`), throws and puts down from its
+/// commands ([`carry_commands`]), IN-CARRY-KEYS. `[` and `]` turn what either carries.
 #[allow(clippy::needless_pass_by_value)]
 fn carry_keys(
     mouse: Res<ButtonInput<MouseButton>>,
@@ -640,21 +647,53 @@ fn carry_keys(
             }
             continue;
         }
-        if mouse.just_pressed(MouseButton::Left) {
+        if !body && mouse.just_pressed(MouseButton::Left) {
             input.write(CarryInput::Grab(e));
         }
         if h.carrier.held().is_none() {
             continue;
         }
-        if mouse.just_released(MouseButton::Left) {
-            input.write(CarryInput::Drop(e));
-        } else if keys.just_pressed(KeyCode::KeyV) {
-            input.write(CarryInput::Throw(e));
+        if !body {
+            if mouse.just_released(MouseButton::Left) {
+                input.write(CarryInput::Drop(e));
+            } else if keys.just_pressed(KeyCode::KeyV) {
+                input.write(CarryInput::Throw(e));
+            }
         }
         for (key, yaw) in [(KeyCode::BracketLeft, TURN), (KeyCode::BracketRight, -TURN)] {
             if keys.just_pressed(key) {
                 input.write(CarryInput::Rotate { holder: e, yaw, pitch: 0.0 });
             }
+        }
+    }
+}
+
+/// The button classes a carrying character's command loses: its hands are full (no swing, no
+/// guard). Attack throws, guard puts down ([`carry_commands`]).
+const CARRY_WITHHELD: [sf_action::ActionClass; 3] =
+    [sf_action::ActionClass::Light, sf_action::ActionClass::Heavy, sf_action::ActionClass::Guard];
+
+/// While an action-driven character's holder carries something (the player's body), this tick's
+/// attack press throws it and its guard press puts it down (IN-CARRY-KEYS, interaction-carry.md
+/// "Keys": Half-Life 2 and Dragon's Dogma 2 throw on the attack button), and the attack and guard
+/// classes never reach the chooser. From the tick command, so a remote player carries the same way.
+pub(crate) fn carry_commands(mut bodies: Query<(Entity, &Holder, &mut ActionCharacter)>, mut input: MessageWriter<CarryInput>) {
+    use sf_action::ActionClass;
+    for (e, h, mut character) in &mut bodies {
+        if h.carrier.held().is_none() {
+            continue;
+        }
+        let command = &mut character.command;
+        if command.pressed(ActionClass::Light) {
+            input.write(CarryInput::Throw(e));
+        } else if command.pressed(ActionClass::Guard) {
+            input.write(CarryInput::Drop(e));
+        }
+        for class in CARRY_WITHHELD {
+            command.buttons.pressed.remove(class);
+            command.buttons.held.remove(class);
+            command.buttons.released.remove(class);
+            command.hold_ticks[class as usize] = 0;
         }
     }
 }
@@ -1125,3 +1164,7 @@ fn frame_offset(eye: sf_coords::WorldPos, feet: sf_coords::WorldPos) -> Vec3 {
 #[cfg(test)]
 #[path = "physics_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "physics_carry_tests.rs"]
+mod carry_tests;

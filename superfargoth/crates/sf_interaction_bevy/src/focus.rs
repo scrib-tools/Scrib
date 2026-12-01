@@ -19,8 +19,10 @@
 //!   (primary, secondary, list; a verb whose [`InteractionCommits`] rule holds for this target,
 //!   owned or not by [`ChangeOwners`], is held to commit). [`FocusState::gesture`] is this tick's
 //!   ask, [`FocusState::gesture_command`] its command. A def-less target prompts the host's class
-//!   verb (`InteractInput::class_verb`) alone; its command is the primary use, as before. No input
-//!   message this tick = idle keys.
+//!   verb (`InteractInput::class_verb`), its command the primary use, as before; a second class
+//!   verb (`InteractInput::class_second`, a loose item's `carry`) goes on the secondary key, or on
+//!   the primary while the first must be held to commit ([`class_slots`]). No input message this
+//!   tick = idle keys.
 //!
 //! The host's input turns a state into the [`ActivateCommand`] it writes with
 //! [`FocusState::gesture_command`] (or [`FocusState::command`]: best verb, or a list choice), so
@@ -65,6 +67,9 @@ pub struct InteractInput {
     /// A def-less target's primary-use verb as the host knows it (its record class's: `take` for
     /// an item), for the commit rule and the prompt; `None` for a def'd or an unknown target.
     pub class_verb: Option<TagId>,
+    /// A def-less target's second verb as the host knows it (`carry` for a loose item, which the
+    /// host runs itself: no activation), never committed; `None` for none.
+    pub class_second: Option<TagId>,
 }
 
 /// The pack's commit rule per verb (interaction-actions.md: take `IfOwned`).
@@ -84,6 +89,8 @@ pub struct FocusState {
     slots: PromptSlots,
     gesture: Option<Gesture>,
     commit_progress: Option<f32>,
+    /// A def-less target's second class verb ([`InteractInput::class_second`]), frozen with the verbs.
+    class_second: Option<TagId>,
 }
 
 impl Default for FocusState {
@@ -100,6 +107,7 @@ impl Default for FocusState {
             slots: PromptSlots::default(),
             gesture: None,
             commit_progress: None,
+            class_second: None,
         }
     }
 }
@@ -150,8 +158,8 @@ impl FocusState {
     }
 
     /// The command for this tick's gesture: the primary's, the secondary's or the listed row's
-    /// verb; a def-less target's primary use for its one class verb; `None` for no gesture, a
-    /// cancel, or an empty slot.
+    /// verb; a def-less target's primary use for its class verb (index 0) or its second class verb
+    /// (index 1, [`Self::class_second`]); `None` for no gesture, a cancel, or an empty slot.
     #[must_use]
     pub fn gesture_command(&self, player: UserKey, actor: Handle) -> Option<ActivateCommand> {
         let index = match self.gesture? {
@@ -160,8 +168,19 @@ impl FocusState {
             Gesture::List(i) => i,
             Gesture::Cancelled => return None,
         };
+        if self.verbs.is_empty() && index == 1 {
+            let mut cmd = self.command(player, actor, None)?;
+            cmd.verb = Some(self.class_second?);
+            return Some(cmd);
+        }
         let choice = (!self.verbs.is_empty()).then_some(index);
         self.command(player, actor, choice)
+    }
+
+    /// A def-less target's second class verb (on [`PromptSlots`] index 1), `None` for a def'd one.
+    #[must_use]
+    pub fn class_second(&self) -> Option<TagId> {
+        self.class_second.filter(|_| self.verbs.is_empty())
     }
 
     /// The command activating the focused target as `actor` (its script handle): the verb at
@@ -244,9 +263,12 @@ pub(crate) fn focus(
             f.priority = m.priority;
             f.tags.clone_from(&m.tags);
             let owned = target.is_some_and(|t| owners.as_ref().is_some_and(|o| o.get(t).owner.is_some()));
+            f.class_second = input.and_then(|i| i.class_second);
             f.slots = match (target, input.and_then(|i| i.class_verb)) {
                 (None, _) => PromptSlots::default(),
-                (Some(_), class) if f.verbs.is_empty() => class_slots(class.is_some_and(|c| commits.0.required(c, owned))),
+                (Some(_), class) if f.verbs.is_empty() => {
+                    class_slots(class.is_some_and(|c| commits.0.required(c, owned)), f.class_second.is_some())
+                }
                 (Some(_), _) => prompt_slots(&f.verbs, |v| commits.0.required(v, owned)),
             };
         }
@@ -265,12 +287,14 @@ pub(crate) fn focus(
     }
 }
 
-/// A def-less target's one class verb: on the primary key, or held on the secondary when it must
-/// be committed (an owned item's take).
-const fn class_slots(commit: bool) -> PromptSlots {
+/// A def-less target's class verb (index 0): on the primary key, or held on the secondary when it
+/// must be committed (an owned item's take). Its `second` class verb (index 1, a loose item's
+/// carry) takes the key the first leaves: the secondary, or the primary when the first commits.
+const fn class_slots(commit: bool, second: bool) -> PromptSlots {
+    let other = if second { Some(1) } else { None };
     if commit {
-        PromptSlots { primary: None, secondary: Some(0), secondary_commit: true, list: false }
+        PromptSlots { primary: other, secondary: Some(0), secondary_commit: true, list: false }
     } else {
-        PromptSlots { primary: Some(0), secondary: None, secondary_commit: false, list: false }
+        PromptSlots { primary: Some(0), secondary: other, secondary_commit: false, list: false }
     }
 }

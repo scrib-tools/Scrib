@@ -60,6 +60,7 @@ pub mod swim_keys;
 pub mod takeover;
 pub mod vitals;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -825,6 +826,9 @@ pub struct Focus {
     /// The ray's first hit within reach, activatable or not (a nameless static such as a chair):
     /// the player's focus candidate for the interaction shell (`mw_interaction_bevy`).
     pub hit: Option<FocusHit>,
+    /// The player holds something in its hands (`mw_interaction_bevy::carry`, IN-CARRY-KEYS): no
+    /// target nor hit, and the HUD prompts the carried keys (attack throws, interact puts down).
+    pub carrying: bool,
 }
 
 /// The focus ray's raw first hit: the placement (its script handle) and its distance.
@@ -853,8 +857,9 @@ pub struct FocusTarget {
     pub record: String,
     /// The record's display name.
     pub name: String,
-    /// The prompt's verb (`None`: the name only, as Morrowind's tooltip).
-    pub verb: Option<&'static str>,
+    /// The prompt's verb (`None`: the name only, as Morrowind's tooltip). Row words are borrowed,
+    /// a data label (`sf.interact.verb`, `IN48d`) is owned.
+    pub verb: Option<Cow<'static, str>>,
     /// From the player's side (the camera arm subtracted), meters.
     pub distance: f32,
     /// The second verb, the ring, the hold list and state tags (`mw_interaction_bevy` fills them
@@ -866,13 +871,13 @@ pub struct FocusTarget {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PromptExtras {
     /// The Use Secondary key's verb (`None`: no second valid verb).
-    pub secondary: Option<&'static str>,
+    pub secondary: Option<Cow<'static, str>>,
     /// The secondary must be held to commit (the ring shows).
     pub commit: bool,
     /// How far that hold has filled (0-1), while it runs.
     pub commit_progress: Option<f32>,
     /// The hold list's rows in order while it is open (empty: closed).
-    pub rows: Vec<&'static str>,
+    pub rows: Vec<Cow<'static, str>>,
     /// The highlighted row (`None`: none).
     pub highlight: Option<usize>,
     /// The target's state tags (`lit`, `owned`).
@@ -990,7 +995,7 @@ fn update_focus(
     let cached = names.entry(placed.record.clone()).or_insert_with(|| activatable(db, &placed.record));
     let Some((name, verb)) = cached else { return };
     if distance <= reach {
-        focus.target = Some(FocusTarget { handle, record: placed.record.clone(), name: name.clone(), verb: *verb, distance, extras: PromptExtras::default() });
+        focus.target = Some(FocusTarget { handle, record: placed.record.clone(), name: name.clone(), verb: verb.map(Cow::Borrowed), distance, extras: PromptExtras::default() });
     }
 }
 

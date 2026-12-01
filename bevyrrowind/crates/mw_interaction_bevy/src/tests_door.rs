@@ -169,7 +169,7 @@ fn a_swing_door_is_indexed_and_kinematic_while_resident() {
     let changes = door_changes(&app);
     assert_eq!(changes.len(), 1);
     let IndexChange::Insert { def, object, disabled, .. } = &changes[0] else { panic!("an insert: {changes:?}") };
-    assert_eq!(**def, door_def(&RecordId::new(BASE), Vec3::new(1.0, 2.0, 0.0)));
+    assert_eq!(**def, mw_interaction::with_bash(door_def(&RecordId::new(BASE), Vec3::new(1.0, 2.0, 0.0))));
     assert_eq!(*object, frame_of(&p.placement.transform));
     assert!(disabled.is_empty());
     assert!(kinematic(&app));
@@ -240,7 +240,10 @@ fn a_travel_door_is_left_to_the_inner_spawner() {
     assert!(pivots(&mut app).is_empty());
     assert_eq!(recorder.calls(), vec![(parent, local())]);
     residency(&mut app, &hook, &p, true);
-    assert!(door_changes(&app).is_empty());
+    // Indexed only with its bash def (open + bash, IN37c2): no swing, no kinematic body.
+    let changes = door_changes(&app);
+    let [IndexChange::Insert { def, .. }] = changes.as_slice() else { panic!("one Insert: {changes:?}") };
+    assert_eq!(**def, mw_interaction::bash_def(&RecordId::new(BASE), mw_interaction::RecordClass::Door));
     assert!(!kinematic(&app));
 }
 

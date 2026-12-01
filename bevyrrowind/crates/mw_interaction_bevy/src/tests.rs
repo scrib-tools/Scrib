@@ -29,7 +29,7 @@ use smallvec::{SmallVec, smallvec};
 use crate::index::FurnitureHook;
 use crate::{FurnitureDefs, SitSwitch, add_with_defs, furniture_prompt, load_defs};
 
-const CHAIR: PlacementId = PlacementId(7);
+pub(crate) const CHAIR: PlacementId = PlacementId(7);
 const DOOR: PlacementId = PlacementId(10);
 const ROCK: PlacementId = PlacementId(11);
 const CHEST: PlacementId = PlacementId(12);
@@ -147,7 +147,7 @@ pub(crate) fn placement(id: PlacementId, record: &str, pos: DVec3, rotation: Qua
 }
 
 /// `placement` enters R0 (`on`) or leaves it, through the hook.
-fn residency(app: &mut App, placement: &IndexedPlacement, on: bool) {
+pub(crate) fn residency(app: &mut App, placement: &IndexedPlacement, on: bool) {
     let hook = FurnitureHook(Arc::new(Nothing));
     let world = app.world_mut();
     let cell_entity = world.spawn_empty().id();
@@ -170,7 +170,7 @@ pub(crate) fn tick(app: &mut App, n: usize) {
     }
 }
 
-fn set_sit(app: &mut App, on: bool) {
+pub(crate) fn set_sit(app: &mut App, on: bool) {
     let id = app.world().resource::<SitSwitch>().0;
     app.world_mut().resource_mut::<Tunables>().write(id, on, SetBy::Console).expect("sit switch is a bool");
 }
@@ -236,7 +236,7 @@ fn sit_switch_off_indexes_no_furniture_and_toggling_follows_live() {
     assert_eq!(app.world().resource::<Seen>().index.len(), 2);
 }
 
-fn aim(app: &mut App, target: PlacementId) {
+pub(crate) fn aim(app: &mut App, target: PlacementId) {
     app.world_mut().resource_mut::<Focus>().hit = Some(FocusHit { handle: Handle(target.0), distance: 1.0 });
 }
 
@@ -302,7 +302,7 @@ fn furniture_prompts_its_verb_only() {
     app.update();
     let focus = app.world().resource::<Focus>();
     let target = focus.target.as_ref().expect("the chair prompts");
-    assert_eq!((target.handle, target.record.as_str(), target.name.as_str(), target.verb), (Handle(CHAIR.0), "furn_chair_01", "", Some("Sit")));
+    assert_eq!((target.handle, target.record.as_str(), target.name.as_str(), target.verb.as_deref()), (Handle(CHAIR.0), "furn_chair_01", "", Some("Sit")));
     assert_eq!(furniture_prompt(TagId::of("lie")), Some("Lie down"));
     assert_eq!(furniture_prompt(TagId::of("lean")), Some("Lean"));
     assert_eq!(furniture_prompt(TagId::of("browse")), None, "not built");
@@ -315,12 +315,12 @@ fn a_defd_container_opens_first_with_activatables_prompt() {
     tick(&mut app, 1);
     aim(&mut app, CHEST);
     // What `activatable` shows for it (name + the class's verb).
-    let shown = FocusTarget { handle: Handle(CHEST.0), record: "com_chest_seat".into(), name: "Chest".into(), verb: Some("Open"), distance: 1.0, extras: mw_player_bevy::PromptExtras::default() };
+    let shown = FocusTarget { handle: Handle(CHEST.0), record: "com_chest_seat".into(), name: "Chest".into(), verb: Some("Open".into()), distance: 1.0, extras: mw_player_bevy::PromptExtras::default() };
     app.world_mut().resource_mut::<Focus>().target = Some(shown);
     tick(&mut app, 1);
     app.update();
     let target = app.world().resource::<Focus>().target.clone().expect("the class's prompt stays");
-    assert_eq!((target.handle, target.record.as_str(), target.name.as_str(), target.verb), (Handle(CHEST.0), "com_chest_seat", "Chest", Some("Open")));
+    assert_eq!((target.handle, target.record.as_str(), target.name.as_str(), target.verb.as_deref()), (Handle(CHEST.0), "com_chest_seat", "Chest", Some("Open")));
 
     press(&mut app, CHEST);
     tick(&mut app, 1);
@@ -348,15 +348,15 @@ fn aimed_swing_door(open: bool) -> (App, FocusTarget) {
     }
     tick(&mut app, 1);
     aim(&mut app, SWING);
-    let shown = FocusTarget { handle: Handle(SWING.0), record: "in_door_01".into(), name: "Door".into(), verb: Some("Open"), distance: 1.0, extras: mw_player_bevy::PromptExtras::default() };
+    let shown = FocusTarget { handle: Handle(SWING.0), record: "in_door_01".into(), name: "Door".into(), verb: Some("Open".into()), distance: 1.0, extras: mw_player_bevy::PromptExtras::default() };
     app.world_mut().resource_mut::<Focus>().target = Some(shown.clone());
     tick(&mut app, 1);
     (app, shown)
 }
 
 /// A prompt's fields, comparable (`FocusTarget` has no `PartialEq`).
-fn fields(t: &FocusTarget) -> (Handle, &str, &str, Option<&'static str>, f32) {
-    (t.handle, t.record.as_str(), t.name.as_str(), t.verb, t.distance)
+fn fields(t: &FocusTarget) -> (Handle, &str, &str, Option<&str>, f32) {
+    (t.handle, t.record.as_str(), t.name.as_str(), t.verb.as_deref(), t.distance)
 }
 
 #[test]
@@ -364,7 +364,7 @@ fn an_open_swing_door_prompts_its_close_row() {
     let (mut app, shown) = aimed_swing_door(true);
     app.update();
     let target = app.world().resource::<Focus>().target.clone().expect("the door keeps its prompt");
-    assert_eq!(fields(&target), fields(&FocusTarget { verb: Some("Close"), ..shown }));
+    assert_eq!(fields(&target), fields(&FocusTarget { verb: Some("Close".into()), ..shown }));
 }
 
 #[test]

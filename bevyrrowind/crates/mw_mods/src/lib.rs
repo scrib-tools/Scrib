@@ -79,13 +79,16 @@ pub const RUNTIME_FUNCTIONS_PATH: &str = "scripts/mw/functions.luau";
 /// The builtin mod's native record files (`.ron`, applied by `NativeRecords` in load order, so any
 /// later mod patches them): the graphics presets (`sf.tunable_preset`: `sf.graphics_preset` and its
 /// `sg.*` groups, tunables slice T5b), Bevyrrowind's values over framework defaults (`sf.tunable`)
-/// the Tamrielic calendar (`sf.calendar` `main`, clock.md "Calendar (C3)") and the vanilla NPCs' day
-/// patterns (`sf.ai.schedule` + `mw.ai.schedule_rule`, ai-adapter.md "Schedules for vanilla NPCs"), and
-/// the framework's concern rows as shipped (`sf.ai.concern_kind` / `sf.ai.concern_feed`, `sf_ai`, `AI19c`)
-/// and the framework's drives the notice arbiter runs (`sf.ai.drive` / `sf.ai.consideration`, `AI21b`).
-pub const BASE_RECORDS: [(&str, &str); 6] = [
+/// the Tamrielic calendar (`sf.calendar` `main`, clock.md "Calendar (C3)"), the vanilla NPCs' day
+/// patterns (`sf.ai.schedule` + `mw.ai.schedule_rule`, ai-adapter.md "Schedules for vanilla NPCs"),
+/// the interaction verbs no activation row names (`sf.interact.verb`, interaction-adapter.md
+/// "Defs from data (IN48)"), the framework's concern rows as shipped (`sf.ai.concern_kind` /
+/// `sf.ai.concern_feed`, `sf_ai`, `AI19c`) and the framework's drives the notice arbiter runs
+/// (`sf.ai.drive` / `sf.ai.consideration`, `AI21b`).
+pub const BASE_RECORDS: [(&str, &str); 7] = [
     ("records/calendar.ron", include_str!("../data/records/calendar.ron")),
     ("records/graphics_presets.ron", include_str!("../data/records/graphics_presets.ron")),
+    ("records/interaction.ron", include_str!("../data/records/interaction.ron")),
     ("records/schedules.ron", include_str!("../data/records/schedules.ron")),
     ("records/tunables.ron", include_str!("../data/records/tunables.ron")),
     (sf_ai::DEFAULT_CONCERNS_PATH, sf_ai::DEFAULT_CONCERNS),
@@ -129,6 +132,7 @@ pub fn base_record_db() -> RecordDb {
     mw_ai::schedules::register_schedule_kinds(&mut db).expect("schedule kinds register once");
     sf_ai::register_concern_kinds(&mut db).expect("concern kinds register once");
     sf_ai::register_drive_kinds(&mut db).expect("drive kinds register once");
+    sf_interaction::data::register_kinds(&mut db).expect("interaction kinds register once");
     let source = db.add_source(BUILTIN, &[]);
     for (path, text) in BASE_RECORDS {
         let outcome = sf_records::apply_record_file(&mut db, source, text, sf_records::RecordFormat::Ron)
@@ -541,6 +545,8 @@ impl ContentAdapter for MwAdapter {
         sf_ai::register_concern_kinds(db).expect("concern kinds register once");
         // The drives NPCs arbitrate when they notice a concern (`sf.ai.drive`, `sf.ai.consideration`; AI21b).
         sf_ai::register_drive_kinds(db).expect("drive kinds register once");
+        // Interactions as data (`sf.interact.def` / `.bind` / `.verb`; any mod may add them, IN48).
+        sf_interaction::data::register_kinds(db).expect("interaction kinds register once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {
