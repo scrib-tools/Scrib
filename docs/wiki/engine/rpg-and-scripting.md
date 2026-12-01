@@ -173,6 +173,9 @@ Classic delivers), and on delivery charges once per crime in the report's jurisd
 `LawEffect(SetBounty)` for the game's stat, `OffenceCommitted` the first time; `Description` reports hold their sum until
 `LawCommand::Identify`, `LawCommand::Pardon` pardons every id so far. Ledgers and open reports are saved in `sf/crime`. Not
 in the game yet: no witness query on this branch (the AI loop's `AiWitnesses`), so Bevyrrowind assesses nothing.
+The crime record (LW17, `sf_rpg_ui::crime_record`) turns a `PlayerLaw` and the game's bounty per jurisdiction into
+`BountyRow`s and per-crime `CrimeRow`s (offence, item, place, reporters, charged/held/paid) for the stats screen and the
+journal; no screen binds them yet.
 
 Bounty in Bevyrrowind (`mw_crime_bevy/src/bounty.rs`, LW9b): Modern keeps one `bounty.<id>` counter per jurisdiction on the
 player's sheet (appended to the stat table); `bounty`, which dialogue and scripts read (`PcCrimeLevel`), mirrors the current

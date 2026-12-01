@@ -9132,6 +9132,8 @@ version = "0.1.0"
 dependencies = [
  "postcard",
  "serde",
+ "sf_coords",
+ "sf_crime",
  "sf_rpg",
  "sf_tunables",
  "sf_ui",

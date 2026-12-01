@@ -227,6 +227,11 @@ resisting raise heat, never the stance.
 **Fairness** (decision 3; KCD2 players call unseen bounties unfair): every bounty entry carries `BountyCause {
 crime: CrimeId, kind, reporter, place, item, recognition, tick }`, listed in the journal and stats screen (LW17).
 
+**As built (LW17, 2026-12-01):** `sf_rpg_ui/src/crime_record.rs`, `crime_record(&PlayerLaw, bounties, current, &dyn
+CrimeLabels)`: `BountyRow` (`crime.bounty`) per jurisdiction with a bounty or a held sum, current first; `CrimeRow`
+(`crime.cause`) per crime id, newest first, with offence, item, place, every knowing reporter, best recognition and status
+`charged | held | paid` (`open()` = the stats screen's filter). `Unknown`-only crimes charge nothing and are not listed.
+
 `CrimeLedger { next_id, paid_through, causes: Vec<BountyCause>, held }` per (player, jurisdiction): every offence batch gets
 an increasing `CrimeId`; witnesses remember the ids they saw (AI fact `crime.witnessed`); paying sets `paid_through =
 next_id - 1` and the host emits `Pardon { player, jurisdiction, through }`; witnesses with ids `<= through` calm down and

@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (crime, LW17): the crime record exists for the screens: each town where you have a bounty, and for each crime the offence, the stolen item, the place and who reported you, with whether it is charged, waiting on a description or paid; the stats and journal screens still have to show it.
 - 2026-12-01 (crime, LW15b): going to jail in Morrowind now works: once the guard's dialogue closes the screen fades to the town's prison, a short wait, then the days pass as a night's sleep does (Classic rules also cost a skill level a day) and you are released inside the prison, as in Morrowind; a game saved during a sentence picks it up again.
 - 2026-12-01 (crime, LW15a): a jail sentence is now kept until it is served: once the game puts the player in jail, a short scene runs, then the days pass (or count for that player alone in co-op), the jail's cost applies and the player is released; a sentence saved before it was served resumes after loading. Morrowind's prison travel comes next.
 - 2026-12-01 (crime, LW5d): a bounty now cools with time: each game day lowers it a little (10 by default, tunable), but never under the murder threshold while a murder is on record; Classic rules keep Morrowind's bounty, which never cools.

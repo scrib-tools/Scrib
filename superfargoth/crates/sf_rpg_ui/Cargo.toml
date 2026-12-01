@@ -8,6 +8,8 @@ license.workspace = true
 
 [dependencies]
 serde.workspace = true
+# `PlayerLaw`, `CrimeLedger`, `BountyCause`: the crime record (LW17). Bevy-free.
+sf_crime.workspace = true
 sf_rpg.workspace = true
 # `ViewModel`, `UiValue`, `ListModel` (keyed, sortable, filterable rows): topic list, quest
 # list, topic index.
@@ -18,6 +20,8 @@ sf_ui_inventory.workspace = true
 sf_tunables.workspace = true
 
 [dev-dependencies]
+# `WorldPos` for the crime record test's places.
+sf_coords.workspace = true
 postcard.workspace = true
 
 [lints]
