@@ -8,8 +8,8 @@
 //! - [`crime_load`] (full replace): the overlay applies to each loaded base or waits for its cell;
 //!   each player present in [`CrimeView`] gets its stolen ledger, crime ledgers and reports back;
 //!   everything else waits in [`HeldLaw`] (a player not joined yet, and the sentence no host
-//!   resource holds until `LW15`), saved again as it is. [`adopt_held_law`] hands a held player's
-//!   law to it once it joins.
+//!   resource holds until `LW15`), saved again as it is; the decay clock restarts at the loaded
+//!   day. [`adopt_held_law`] hands a held player's law to it once it joins.
 
 use std::collections::BTreeMap;
 
@@ -76,6 +76,8 @@ pub fn crime_load(world: &mut World, save: CrimeSave) {
     world.insert_resource(StolenLedgers(ledgers));
     world.insert_resource(law);
     world.insert_resource(HeldLaw(held));
+    // The loaded day is a new start: no decay for the days between the running game and the save.
+    world.insert_resource(crate::decay::CrimeDecayClock::default());
     world.get_resource_or_init::<ObjectLaws>().restore(save.objects);
 }
 

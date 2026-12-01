@@ -357,6 +357,11 @@ Surrender, Choose, Dismiss }` (one session per player, keyed by player rather th
 writes its `CrimeEffect`s as `LawEffect`s. Heat config and `crime.jail.bounty_per_day` bound here; decay and
 `murder_floor`, `jail.scene_s` come with their rows. The game side (Morrowind records, gold, effects, dialogue) is LW14b.
 
+**As built (LW5d, 2026-12-01):** `sf_crime_bevy/src/decay.rs`, `decay_bounties` in `CrimeHostSystems::Arrest` after the
+arrests: each game day passed since the last tick (`CrimeDecayClock`, not saved; the first day, an earlier day and a load only
+restart it) runs `decay` on every bounty of a player in the view, starting from this tick's `LawEffect(SetBounty)` when there is
+one. `crime.law.decay_per_day` / `murder_floor` live in `StandardLadder` (default jurisdiction; a game's Modern ones read it).
+
 **Crime tunables** (tunables.md; `crime.law.*` set the default jurisdiction only; heat cooling is AI29's):
 
 | Tunable | Unit | Range | Default | Source |

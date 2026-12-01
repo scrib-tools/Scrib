@@ -1,5 +1,5 @@
-//! `LW14b` headless tests: Morrowind's records fill the host's jurisdictions (the Modern ladder follows the
-//! `crime.law.*` tunables), and over the real install (skipped without one) a Balmora guard's arrest:
+//! `LW14b` headless tests: Morrowind's records fill the host's jurisdictions (the Modern ladder and its
+//! decay, `LW5d`, follow the `crime.law.*` tunables), and over the real install (skipped without one) a Balmora guard's arrest:
 //! the guard's `PayFine` clears the bounty dialogue reads and moves the stolen goods into the prison's
 //! evidence chest; a framework `Pay` takes the fine from the player's gold.
 
@@ -33,11 +33,15 @@ fn morrowind_jurisdictions_fill_the_host_and_follow_the_ladder_tunables() {
     assert_eq!(js.murder, Some(RecordId::new(MwOffence::Murder.id())));
     assert_eq!(ladder_stance(&hlaalu, 39, false), LawStance::Warn);
     assert_eq!(ladder_stance(&hlaalu, 40, false), LawStance::Arrest, "crime.law.arrest_from 40");
-    app.world_mut().write_message(SetTunable::new("crime.law.arrest_from", "20", SetBy::Console));
-    app.update();
+    assert_eq!((hlaalu.decay_per_day, hlaalu.murder_floor), (10, 1000), "crime.law.decay_per_day / murder_floor");
+    for (name, v) in [("crime.law.arrest_from", "20"), ("crime.law.decay_per_day", "25")] {
+        app.world_mut().write_message(SetTunable::new(name, v, SetBy::Console));
+        app.update();
+    }
     app.world_mut().run_schedule(FixedUpdate);
     let hlaalu = app.world().resource::<CrimeJurisdictions>().by_id[&j("hlaalu")].clone();
     assert_eq!(ladder_stance(&hlaalu, 20, false), LawStance::Arrest, "rebuilt from the override");
+    assert_eq!(hlaalu.decay_per_day, 25, "decay rebuilt from the override");
 }
 
 /// A loose item some NPC owns (taking it is theft, so it is stolen).

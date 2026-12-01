@@ -69,9 +69,8 @@ pub fn sync_jurisdictions(
         arrest_from: l.arrest_from,
         pursue_from: l.pursue_from,
         kill_on_sight: l.kill_on_sight,
-        // Decay and its murder floor come with LW5d.
-        murder_floor: 0,
-        decay_per_day: 0,
+        murder_floor: l.murder_floor,
+        decay_per_day: l.decay_per_day,
     };
     let origin = PlaceView { worldspace: None, pos: WorldPos::ORIGIN };
     let classic = map.0.classic;

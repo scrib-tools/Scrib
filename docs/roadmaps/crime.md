@@ -133,7 +133,7 @@ resist, flee), pursues, searches, cools off, bounty kept; the journal names the 
 |---|---|---|---|---|
 | LW2 | `OffenceDef`, `assess` → reactions + `ReportPlan`, `CrimeLedger`, `Pardon`, `WitnessQuery` | `sf_crime` | LW0a | exact; no bounty at assess; **done 2026-11-29** (fac6fc8b) |
 | LW2b | `ReportState`, `Recognition`, heat record, pure transitions | `sf_crime` | LW2 | exact, cancel causes; **done 2026-11-29** (e4307e11) |
-| LW5 | Ladder, murder threshold, `ArrestSession`, options, `Sentence`, `JailRules`, decay | `sf_crime` | LW2 | exact, fake clock; **done 2026-11-29** (ebd8f426) |
+| LW5 | Ladder, murder threshold, `ArrestSession`, options, `Sentence`, `JailRules`, decay | `sf_crime` | LW2 | exact, fake clock; **done 2026-11-29** (ebd8f426); daily decay on the host done 2026-12-01 (LW5d) |
 | A2 | Offence table, `commitCrime`, `reportCrime` at delivery to the crime's jurisdiction, `recordCrimeId` | `mw_crime` | LW2, LW0e | exact vs OpenMW; **done 2026-11-29** (6c38b613) |
 | A3 | Thresholds, `PayFine`/`PayFineThief`/`GoToJail` on the current jurisdiction, Classic skill loss, bed rule | `mw_crime` | LW5, A2, A3b | exact vs OpenMW; **done 2026-11-29** (578fb10a) |
 | A3b | Jurisdiction records + rows, `MwJurisdictionMap` (`at`/`of_law`), current-jurisdiction script/dialogue mapping, `MwCrimeScriptScope`, save/preset migration | `mw_crime` | LW5, A2 | exact; esm test prints the settlement table; **done 2026-11-29** (4941a66c) |

@@ -3,7 +3,7 @@
 //! lock and trap state, the activation gate, lock requests, takes and the stolen ledgers); slice
 //! `LW7`: its `sf/crime` save ([`save`]); slice `LW9a`: reports, delivery and bounty ([`reports`]);
 //! slice `LW-AI1`: who concerns every observer ([`concern`]); slice `LW14a`: warnings and arrests
-//! ([`arrest`]).
+//! ([`arrest`]); slice `LW5d`: the daily bounty decay ([`decay`]).
 //!
 //! - [`TUNABLES`]: the `crime.stealth.*` tunables, one per [`StandardDetectionConfig`] field, live
 //!   (net `Gameplay`, scope `Dev`, source `Guess`). Their defaults are the struct's
@@ -29,6 +29,7 @@ use sf_tunables_bevy::{TunableSystems, TunablesAppExt};
 
 pub mod arrest;
 pub mod concern;
+pub mod decay;
 pub mod host;
 pub mod reports;
 pub mod save;
@@ -38,6 +39,8 @@ mod tests;
 mod tests_arrest;
 #[cfg(test)]
 mod tests_concern;
+#[cfg(test)]
+mod tests_decay;
 #[cfg(test)]
 mod tests_host;
 #[cfg(test)]
@@ -52,6 +55,7 @@ pub use arrest::{
 pub use concern::{
     CONCERN_TUNABLES, Concern, ConcernChanged, CrimeConcernSettings, CrimeConcerns, JurisdictionEntered, update_concerns,
 };
+pub use decay::{CrimeDecayClock, decay_bounties};
 pub use host::{
     CrimeCommand, CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView,
     HOST_TUNABLES, HeldChanged, HostOffences, ItemTaken, LockAction, LockAttempted, LockChanged, LockRequest, ObjectLaws,

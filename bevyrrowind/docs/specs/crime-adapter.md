@@ -231,8 +231,8 @@ host's seed); `sleep_in_bed` / `after_bed_crime`. `MwPrisonMarker.prison` = the 
 the install's 8 markers all link a prison, every Vvardenfell one a Legion jail, so House bounties go to the closest.
 
 **As built (LW14b, 2026-12-01):** `mw_crime_bevy` `arrest.rs`. `sync_jurisdictions` fills the host's `CrimeJurisdictions`
-from every `MwJurisdictionDef` (`mw_jurisdiction`, Modern ladder = `CrimeArrestSettings::ladder`, rebuilt on change; decay
-waits for LW5d), `mw_arrest_options`, `mw_law`, murder `mw.crime.murder`. `settle_dialogue_calls`: a guard's
+from every `MwJurisdictionDef` (`mw_jurisdiction`, Modern ladder and decay = `CrimeArrestSettings::ladder`, rebuilt on change;
+decay + floor since LW5d), `mw_arrest_options`, `mw_law`, murder `mw.crime.murder`. `settle_dialogue_calls`: a guard's
 `MwCrimeScriptCall` runs `run_crime_script` in the open session's jurisdiction (else a named guard row's, else the current
 one), closes it (`ArrestEvent::Settled`), effects as `LawEffect`. `apply_arrest_effects`: `TakeGold` (framework Pay only),
 `Confiscate` into the `stolen_goods` of the prison `jail_for` leads to (`MwCrimeContent::evidence`), chest locked at 50;

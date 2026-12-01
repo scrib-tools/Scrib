@@ -196,6 +196,11 @@ the open arrest, `TakeGold` removes `gold_001` and `Confiscate` moves the stolen
 chest (locked at 50); holster, heat, the fight and the jail are logged (`crime: arrest ...`) until their rows. Nothing sends
 `Confront`/`Warn` yet: AI29 does, after the AI merge.
 
+Bounty decay (`sf_crime_bevy/src/decay.rs`, LW5d): after the arrests, each game day passed (`CrimeView::day`) lowers every
+bounty by its jurisdiction's `decay_per_day`, never under `murder_floor` with a murder on that ledger, as `LawEffect(SetBounty)`.
+The default jurisdiction and Morrowind's Modern ones read `crime.law.decay_per_day` (10) and `murder_floor` (1000); Classic has
+none. The clock is not saved: the first day seen, an earlier day or a load only restart it.
+
 ## Specs
 `superfargoth/docs/specs/rpg.md`, `stats.md`, `scripting.md`, `rule-hooks.md`, `services.md`, `crime.md`;
 `bevyrrowind/docs/specs/rpg-adapter.md`, `stats-adapter.md`, `scripting-adapter.md`, `services-adapter.md`.

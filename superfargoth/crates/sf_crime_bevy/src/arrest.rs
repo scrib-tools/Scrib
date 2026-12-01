@@ -74,6 +74,12 @@ pub const PURSUE_FROM: Def<i64> = gp(def!(int "crime.law.pursue_from" = 1000)
 pub const KILL_ON_SIGHT: Def<i64> = gp(def!(int "crime.law.kill_on_sight" = 1000)
     .range(0, 10_000)
     .help("Default jurisdiction: bounty from which guards attack, with a murder on record (no arrest offered)"));
+pub const DECAY_PER_DAY: Def<i64> = gp(def!(int "crime.law.decay_per_day" = 10)
+    .range(0, 1000)
+    .help("Default jurisdiction: bounty forgotten per game day, 0 = none (RDR2: a bounty cools with time)"));
+pub const MURDER_FLOOR: Def<i64> = gp(def!(int "crime.law.murder_floor" = 1000)
+    .range(0, 10_000)
+    .help("Default jurisdiction: decay stops at this bounty while a murder is on record"));
 pub const JAIL_BOUNTY_PER_DAY: Def<i64> = gp(def!(int "crime.jail.bounty_per_day" = 100)
     .range(10, 1000)
     .help("Bounty served per day in jail (the framework law: max(1, bounty / this) days)"));
@@ -88,6 +94,8 @@ pub const ARREST_TUNABLES: &[&dyn AnyDef] = &[
     &ARREST_FROM,
     &PURSUE_FROM,
     &KILL_ON_SIGHT,
+    &DECAY_PER_DAY,
+    &MURDER_FLOOR,
     &JAIL_BOUNTY_PER_DAY,
 ];
 
@@ -101,7 +109,7 @@ pub(crate) const fn bounty_of(v: i64) -> i32 {
 pub struct CrimeArrestSettings {
     pub warn_window_s: f32,
     pub heat: HeatConfig,
-    /// The default jurisdiction's ladder (a game's Modern jurisdictions may read it too).
+    /// The default jurisdiction's ladder and decay (a game's Modern jurisdictions may read it too).
     pub ladder: StandardLadder,
     pub jail_bounty_per_day: i32,
 }
@@ -120,6 +128,8 @@ impl Default for CrimeArrestSettings {
                 arrest_from: bounty_of(ARREST_FROM.default_value()),
                 pursue_from: bounty_of(PURSUE_FROM.default_value()),
                 kill_on_sight: bounty_of(KILL_ON_SIGHT.default_value()),
+                decay_per_day: bounty_of(DECAY_PER_DAY.default_value()),
+                murder_floor: bounty_of(MURDER_FLOOR.default_value()),
             },
             jail_bounty_per_day: bounty_of(JAIL_BOUNTY_PER_DAY.default_value()),
         }
@@ -188,7 +198,7 @@ impl CrimeJurisdictions {
         self.law.clone().unwrap_or_else(|| Arc::new(StandardLaw { bounty_per_day: settings.jail_bounty_per_day }))
     }
 
-    fn murder_on_record(&self, ledger: Option<&CrimeLedger>) -> bool {
+    pub(crate) fn murder_on_record(&self, ledger: Option<&CrimeLedger>) -> bool {
         self.murder.as_ref().is_some_and(|m| ledger.is_some_and(|l| l.on_record(m)))
     }
 }

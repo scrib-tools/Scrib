@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (crime, LW5d): a bounty now cools with time: each game day lowers it a little (10 by default, tunable), but never under the murder threshold while a murder is on record; Classic rules keep Morrowind's bounty, which never cools.
 - 2026-12-01 (crime, LW14b): Morrowind's guards now settle an arrest: paying the fine through their dialogue clears the bounty of their town and hands your stolen goods to the nearest prison's evidence chest; guards still need the NPC side to come up to you.
 - 2026-12-01 (crime, LW14a): guards can now warn, then arrest: a warned player has a few seconds to comply, an arrest offers paying the fine (only with the gold), jail, resisting or fleeing, surrendering works unless the guards are out to kill, and a guard only acts on the bounty of its own town or region. The game does not call it yet (next: Morrowind's guards and dialogue).
 - 2026-12-01 (crime, LW-AI1): the crime side of who NPCs keep an eye on: while you have a bounty where you stand, or for a short while after someone saw you commit a crime, everyone counts you as a concern; otherwise ordinary villagers will not treat a law-abiding player as an intruder once the NPC side is merged.

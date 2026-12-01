@@ -68,14 +68,17 @@ pub struct Jurisdiction {
     pub guard_class: RecordId,
 }
 
-/// The default jurisdiction's ladder (the host's `crime.law.*` tunables): `Warn`, `Arrest`,
-/// `Pursue` from these bounties, `Attack` from `kill_on_sight` with a murder on record.
+/// The default jurisdiction's ladder and decay (the host's `crime.law.*` tunables): `Warn`,
+/// `Arrest`, `Pursue` from these bounties, `Attack` from `kill_on_sight` with a murder on record;
+/// `decay_per_day` forgotten each game day, never below `murder_floor` with a murder on record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StandardLadder {
     pub warn_from: i32,
     pub arrest_from: i32,
     pub pursue_from: i32,
     pub kill_on_sight: i32,
+    pub decay_per_day: i32,
+    pub murder_floor: i32,
 }
 
 /// The default jurisdiction's bounty stat (stats.md: `bounty` for the default).
@@ -85,8 +88,8 @@ pub const DEFAULT_GUARD_CLASS: &str = "crime.guard"; // tunables: const (record 
 
 impl Jurisdiction {
     /// The jurisdiction a game without jurisdiction records gets (module docs): the ladder, kill on
-    /// sight only with a murder on record (Modern, owner), no decay, jail and release at the origin
-    /// until the game names a place.
+    /// sight only with a murder on record (Modern, owner), the ladder's decay and murder floor, jail
+    /// and release at the origin until the game names a place.
     #[must_use]
     pub fn standard(id: JurisdictionId, ladder: &StandardLadder, options: Vec<RecordId>) -> Self {
         let step = |from, stance| LadderStep { from, stance };
@@ -101,8 +104,8 @@ impl Jurisdiction {
             ],
             kill_on_sight: Some(ladder.kill_on_sight),
             kill_needs_murder: true,
-            decay_per_day: 0,
-            murder_floor: 0,
+            decay_per_day: ladder.decay_per_day,
+            murder_floor: ladder.murder_floor,
             options,
             jail_place: origin.clone(),
             release_place: origin,
