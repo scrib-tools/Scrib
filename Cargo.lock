@@ -5712,6 +5712,7 @@ dependencies = [
  "sf_ai_bevy",
  "sf_bake",
  "sf_controller",
+ "sf_controller_bevy",
  "sf_coords",
  "sf_interaction",
  "sf_interaction_bevy",
