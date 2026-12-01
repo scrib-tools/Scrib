@@ -1,0 +1,236 @@
+//! The quick-reply panel on the HUD (quick-replies.md "Presentation", DQ-39d): under the bark
+//! subtitle (the toast column, `sf_ui_bevy::notify`), bottom-centre, one row per option
+//! (`<key> <label>`) and one shrinking bar over the offer's window. A picked row stays
+//! highlighted, an ignored panel fades, then it closes: the view-model
+//! ([`sf_rpg_ui::ReplyPanel`]) decides, this widget only draws it. The panel never takes the
+//! cursor, the camera or the clock.
+//!
+//! The game's reply host writes [`ReplyPanelView`] (a new panel per offer, the host's tick, the
+//! keymap context of the reply actions) and forwards each offer's end to
+//! [`ReplyPanel::resolved`]; the widget advances the confirmation and fade in local time and
+//! drops the panel once closed. A row's key is the glyph of its action for the last-used
+//! device and pad family, so a pad pick-up relabels it the same frame (as the HUD prompt);
+//! the row's own `key` is the fallback when the keymap has no glyph.
+
+use bevy_color::{Alpha, Color};
+use bevy_ecs::prelude::*;
+use bevy_time::Time;
+use bevy_ui::prelude::*;
+use sf_rpg::rules::DialogueTick;
+use sf_rpg_ui::ReplyPanel;
+use sf_ui::ActionRef;
+use sf_ui_bevy::{GamepadFamily, InputMode, UiKeymap};
+
+use crate::hud::HudScreen;
+use crate::widgets::{ScreenColors, classes, label_in, part, show};
+
+/// The quick-reply panel's view-model, written by the game's reply host.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct ReplyPanelView {
+    /// The local player's panel; `None` hides it. The widget clears it once closed.
+    pub panel: Option<ReplyPanel>,
+    /// The host's tick (the bar's clock).
+    pub now: DialogueTick,
+    /// The keymap context of the rows' actions (`ReplyRow::action`).
+    pub context: String,
+}
+
+/// The panel's parts, on its node (a child of the HUD root).
+#[derive(Component, Debug)]
+pub struct ReplyPanelParts {
+    rows: Entity,
+    track: Entity,
+    fill: Entity,
+    shown: Option<Shown>,
+}
+
+impl ReplyPanelParts {
+    /// The rows' column (one child per option: glyph, then label).
+    pub fn rows(&self) -> Entity {
+        self.rows
+    }
+
+    /// The bar's track (its child is the fill).
+    pub fn track(&self) -> Entity {
+        self.track
+    }
+
+    pub fn fill(&self) -> Entity {
+        self.fill
+    }
+}
+
+/// What the panel last drew: nodes are touched only when it changes.
+#[derive(Clone, Debug, PartialEq)]
+struct Shown {
+    /// Glyph, label, picked.
+    rows: Vec<(String, String, bool)>,
+    /// The bar's fill in thousandths; `None` hides the bar.
+    bar: Option<u16>,
+    /// Opacity in hundredths.
+    alpha: u8,
+}
+
+/// One panel node under each new HUD root, hidden until an offer.
+pub(crate) fn spawn_reply_panel(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<HudScreen>>) {
+    for root in &roots {
+        let panel = commands
+            .spawn((
+                part("sf-hud-replies"),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    right: Val::Px(0.0),
+                    // Under the subtitle column (toasts sit from 12 % up).
+                    bottom: Val::Percent(4.0),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    row_gap: Val::Px(2.0),
+                    display: Display::None,
+                    ..Node::default()
+                },
+                ChildOf(root),
+            ))
+            .id();
+        let rows = commands
+            .spawn((
+                part("sf-hud-replies-rows"),
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::FlexStart,
+                    row_gap: Val::Px(2.0),
+                    ..Node::default()
+                },
+                ChildOf(panel),
+            ))
+            .id();
+        let track = commands
+            .spawn((
+                part("sf-hud-replies-bar"),
+                Node {
+                    width: Val::Px(160.0),
+                    height: Val::Px(3.0),
+                    margin: UiRect::top(Val::Px(4.0)),
+                    ..Node::default()
+                },
+                BackgroundColor(colors.bar_track),
+                ChildOf(panel),
+            ))
+            .id();
+        let fill = commands
+            .spawn((
+                part("sf-hud-replies-bar-fill"),
+                Node {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..Node::default()
+                },
+                BackgroundColor(colors.bar_fill),
+                ChildOf(track),
+            ))
+            .id();
+        commands.entity(panel).insert(ReplyPanelParts { rows, track, fill, shown: None });
+    }
+}
+
+/// Advances the confirmation or the fade; a closed panel leaves the view.
+#[allow(clippy::needless_pass_by_value)]
+pub(crate) fn tick_reply_panel(view: Option<ResMut<ReplyPanelView>>, time: Res<Time>) {
+    let Some(mut view) = view else { return };
+    let Some(panel) = view.panel.as_ref() else { return };
+    let mut next = panel.clone();
+    next.update(time.delta_secs());
+    if next.is_closed() {
+        view.panel = None;
+    } else if &next != panel {
+        view.panel = Some(next);
+    }
+}
+
+/// [`ReplyPanelView`] → the panel's nodes, only when what it shows changed.
+#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
+pub(crate) fn sync_reply_panel(
+    mut commands: Commands,
+    view: Option<Res<ReplyPanelView>>,
+    keymap: Option<Res<UiKeymap>>,
+    mode: Option<Res<InputMode>>,
+    family: Option<Res<GamepadFamily>>,
+    colors: Res<ScreenColors>,
+    mut panels: Query<(Entity, &mut ReplyPanelParts)>,
+    mut nodes: Query<&mut Node>,
+    mut fills: Query<&mut BackgroundColor>,
+) {
+    let want = view.as_deref().and_then(|v| shown(v, keymap.as_deref(), mode.as_deref(), family.as_deref()));
+    for (entity, mut parts) in &mut panels {
+        if parts.shown == want {
+            continue;
+        }
+        if let Ok(mut node) = nodes.get_mut(entity) {
+            show(&mut node, want.is_some());
+        }
+        let Some(want) = want.clone() else {
+            commands.entity(parts.rows).despawn_related::<Children>();
+            parts.shown = None;
+            continue;
+        };
+        let alpha = f32::from(want.alpha) / 100.0;
+        if parts.shown.as_ref().is_none_or(|s| s.rows != want.rows || s.alpha != want.alpha) {
+            commands.entity(parts.rows).despawn_related::<Children>();
+            for (glyph, text, picked) in &want.rows {
+                spawn_row(&mut commands, parts.rows, glyph, text, *picked, alpha, &colors);
+            }
+            if let Ok(mut fill) = fills.get_mut(parts.fill) {
+                fill.0 = colors.bar_fill.with_alpha(alpha);
+            }
+        }
+        if let Ok(mut track) = nodes.get_mut(parts.track) {
+            show(&mut track, want.bar.is_some());
+        }
+        if let (Some(bar), Ok(mut fill)) = (want.bar, nodes.get_mut(parts.fill)) {
+            fill.width = Val::Percent(f32::from(bar) / 10.0);
+        }
+        parts.shown = Some(want);
+    }
+}
+
+/// What the view asks the panel to show.
+fn shown(view: &ReplyPanelView, keymap: Option<&UiKeymap>, mode: Option<&InputMode>, family: Option<&GamepadFamily>) -> Option<Shown> {
+    let panel = view.panel.as_ref().filter(|p| !p.is_closed())?;
+    let glyph = |action: &str, fallback: &str| {
+        let device = mode.map(|m| m.0).unwrap_or_default();
+        let family = family.map(|f| f.0).unwrap_or_default();
+        keymap
+            .and_then(|k| k.0.glyph(&ActionRef::new(view.context.as_str(), action), device, family))
+            .map_or_else(|| fallback.to_owned(), |g| g.label)
+    };
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 0-1 first")]
+    let thousandths = |f: f32| (f.clamp(0.0, 1.0) * 1000.0).round() as u16;
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 0-1 first")]
+    let alpha = (panel.alpha().clamp(0.0, 1.0) * 100.0).round() as u8;
+    Some(Shown {
+        rows: panel.rows().iter().map(|r| (glyph(r.action, &r.key), r.label.clone(), r.picked)).collect(),
+        bar: panel.bar(view.now).map(thousandths),
+        alpha,
+    })
+}
+
+/// One row: `<glyph> <label>`, classed `picked` (and highlighted) once chosen.
+fn spawn_row(commands: &mut Commands, rows: Entity, glyph: &str, text: &str, picked: bool, alpha: f32, colors: &ScreenColors) {
+    let row = commands
+        .spawn((
+            Name::new("sf-hud-replies-row"),
+            sf_ui_bevy::UiPart("sf-hud-replies-row"),
+            classes("sf-hud-replies-row", &[("picked", picked)]),
+            Node {
+                column_gap: Val::Px(8.0),
+                padding: UiRect::horizontal(Val::Px(4.0)),
+                ..Node::default()
+            },
+            BackgroundColor(if picked { colors.highlight.with_alpha(alpha) } else { Color::NONE }),
+            ChildOf(rows),
+        ))
+        .id();
+    let color = colors.text.with_alpha(alpha);
+    commands.spawn((label_in("sf-glyph", glyph, color, colors), ChildOf(row)));
+    commands.spawn((label_in("sf-hud-replies-label", text, color, colors), ChildOf(row)));
+}

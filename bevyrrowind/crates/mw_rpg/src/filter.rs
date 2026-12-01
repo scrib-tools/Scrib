@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 
 use sf_records::{RecordDb, RecordId};
+use sf_rpg::rules::{FactPath, FactValue};
 use sf_rpg::{ActorKey, ConversationCtx, DialogueRules, PlayerId, TopicKind};
 use tes3::esp::{
     Class, DialogueInfo, Faction, Filter, FilterComparison, FilterFunction, FilterType,
@@ -121,6 +122,12 @@ pub trait MwView {
     fn function(&self, ctx: &ConversationCtx, function: FilterFunction) -> Option<f32> {
         let _ = (ctx, function);
         None
+    }
+    /// A `player.look.<field>` fact for `player` (DQ-43b: `sf_rpg::look::look_fact` over the
+    /// player's worn items and [`crate::MwLookRules`]); `Missing` when the host has no loadout.
+    fn look(&self, player: PlayerId, path: &FactPath) -> FactValue {
+        let _ = (player, path);
+        FactValue::Missing
     }
 }
 
@@ -415,7 +422,7 @@ impl MacroSource for Macros<'_, '_> {
     }
 }
 
-fn starts_with_ci(text: &str, prefix: &str) -> bool {
+pub(crate) fn starts_with_ci(text: &str, prefix: &str) -> bool {
     text.get(..prefix.len())
         .is_some_and(|p| p.eq_ignore_ascii_case(prefix))
 }

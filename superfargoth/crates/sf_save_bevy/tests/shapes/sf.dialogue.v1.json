@@ -1,0 +1,74 @@
+{
+  "ActorKey": {
+    "NEWTYPESTRUCT": "U128"
+  },
+  "DialogueMemorySave": {
+    "STRUCT": [
+      {
+        "once": {
+          "SEQ": {
+            "TUPLE": [
+              {
+                "TYPENAME": "MemScopeKey"
+              },
+              "STR"
+            ]
+          }
+        }
+      },
+      {
+        "last": {
+          "SEQ": {
+            "TUPLE": [
+              {
+                "TYPENAME": "MemScopeKey"
+              },
+              "STR",
+              "U64"
+            ]
+          }
+        }
+      },
+      {
+        "facts": {
+          "SEQ": {
+            "TUPLE": [
+              {
+                "TYPENAME": "MemScopeKey"
+              },
+              "STR",
+              "I64",
+              {
+                "OPTION": "U64"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "MemScopeKey": {
+    "ENUM": {
+      "0": {
+        "World": "UNIT"
+      },
+      "1": {
+        "Speaker": {
+          "NEWTYPE": {
+            "TYPENAME": "ActorKey"
+          }
+        }
+      },
+      "2": {
+        "Player": {
+          "NEWTYPE": {
+            "TYPENAME": "PlayerKey"
+          }
+        }
+      }
+    }
+  },
+  "PlayerKey": {
+    "NEWTYPESTRUCT": "U128"
+  }
+}

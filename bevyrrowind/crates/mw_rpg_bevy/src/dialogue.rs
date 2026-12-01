@@ -25,9 +25,11 @@ use bevy_input::prelude::*;
 use bevy_log::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use mw_rpg::{
-    ActorFacts, BoundItems, DispositionExtras, DispositionInput, GlobalNumber, MwDialogue, MwDialogueRules, MwResults, MwSheets, MwSlot,
-    MwAi, MwView, MwWorld, NoSheets, NpcStates, PersuasionSession, ResultCall, ResultEffect, ResultRunner, ResultState, ScriptVar, Target, VarType, clothing_value, rank_name, record_clothing_value,
+    ActorFacts, BoundItems, DispositionExtras, DispositionInput, GlobalNumber, MwDialogue, MwRuleDialogue, MwResults, MwSheets, MwSlot,
+    MwAi, MwView, MwWorld, NoSheets, NpcStates, PersuasionSession, ResultCall, ResultEffect, ResultRunner, ResultState, ScriptVar, Target, VarType, clothing_value, rank_name, record_outfit, MwLookRules,
 };
+use mw_rpg::DialoguePack;
+use mw_rpg::replies::PackReplies;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRuns, ScriptAiPush};
 use mw_script::aifn::package_type;
 use serde::{Deserialize, Serialize};
@@ -40,6 +42,7 @@ use sf_rpg::{
     HeardLine, Holder, JournalEntry, PlayerId, RpgCommand, RpgEvent, SessionState, TopicKind, WorldRpg,
 };
 use sf_rpg::service::{ServiceEvent, ServiceSessions, WorldServices};
+use sf_rpg::talk::{TalkCause, TalkClosed};
 use sf_rpg_ui::{Alphabet, DialogueRequest, DialogueView, JournalLabels, JournalScreen, JournalSeen};
 use sf_script_bevy::{PLAYER, ScriptPlacements};
 use sf_ui::{Layer, UiRegistry, register_kinds};
@@ -56,22 +59,34 @@ use sf_world_bevy::StreamCell;
 use bevy_ecs::system::SystemParam;
 use mw_game_core::player::HOST_KEY;
 use mw_stats::{MwGmst, MwTable};
-use sf_rpg::PlayerKey;
+use sf_rpg::{Loadout, PlayerKey};
+use sf_rpg::rules::{FactPath, FactValue};
 use sf_stats_bevy::sf_stats::{CauseKind, Rules, Sheet, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
 
 use crate::stats::MwStats;
 
+pub mod barks;
+pub mod checks;
+pub mod crime_hooks;
+pub mod exchanges;
 mod global_scripts;
+mod lab_voices;
 mod local_scripts;
+pub mod look;
 mod persuasion;
 mod pin;
+mod reply_panel;
+pub mod replies;
+mod script_audio;
 mod services;
 pub mod service_list_screen;
+pub mod talk_requests;
 pub mod trade_screen;
 mod walk_away;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
 pub use local_scripts::{RegionCell, ScriptRegion};
+pub use script_audio::{ScriptMusic, ScriptSay};
 use global_scripts::ScriptLocals;
 /// The `mw/scripts` section's parts ([`ScriptsSave`]; v1 held a `GlobalsSnapshot` only) and the
 /// local instances' key ([`GlobalScripts::locals`]).
@@ -202,6 +217,13 @@ struct Content {
     /// so without this every NPC greets a naked player. Removal path: the new game puts the
     /// record's starting inventory, equipped, in `RpgState::pc`.
     starting_clothes: u64,
+    /// The same scaffold for `player.look.*`: the `player` record's outfit, worn while the
+    /// loadout wears nothing.
+    starting_outfit: Loadout,
+    /// How worn items look (`player.look.attire`, DQ-43b).
+    look: MwLookRules,
+    /// The `mw.look.attire_full_gold` value `look` was built with.
+    look_full_gold: f32,
     /// Script locals the skipped chargen left on NPCs, by base id (scaffold `SkipChargen`):
     /// the initial value [`Rpg::add_actor`] gives a local the actor has no value for yet.
     chargen_locals: HashMap<RecordId, Vec<(RecordId, f32)>>,
@@ -215,7 +237,21 @@ struct Content {
     /// What the AI script reads see (`GetAIPackageDone`, `GetCurrentAIPackage`): the walkers'
     /// [`AiRuns`] as of the last [`sync_ai_runs`].
     ai_runs: AiRuns,
+    /// The pack's quick replies: their line text (the rules and effects are in `dialogue`).
+    replies: PackReplies,
+    /// Attribute and skill display names by id (GMSTs): option rows and interjections.
+    stat_names: BTreeMap<RecordId, String>,
+    /// The crime GMSTs the arrest globals read ([`crime_hooks`]).
+    crime_gmst: mw_crime::MwCrimeGmst,
+    /// Players `GetPCInJail` reads as jailed: a `GoToJail` until crime's [`crime_hooks::JailStatus`] ends it.
+    in_jail: crime_hooks::InJail,
+    /// Speakers the `Alarmed` filter reads as 1: a guard crime sent to arrest the player ([`talk_requests`]).
+    alarmed: talk_requests::Alarmed,
 }
+
+/// Bevy's default `Time<Fixed>` rate (64 Hz), the tick rate when the host gives none.
+// tunables: const (Bevy's own default, mirrored; the host passes its real rate to `Rpg::new_at`)
+pub const DEFAULT_TICK_HZ: f32 = 64.0;
 
 /// One conversation (host side).
 pub struct Talk {
@@ -223,6 +259,10 @@ pub struct Talk {
     pub speaker: ActorKey,
     /// Persuasion's bookkeeping for this conversation ([`Rpg::persuade`], settled at goodbye).
     pub persuasion: PersuasionSession,
+    /// Lines of the session's history whose passives ran ([`Rpg::options_tick`]).
+    pub lines_seen: usize,
+    /// A `GoToJail` ran in this conversation: the jail is due once it closes ([`crime_hooks`]).
+    pub jail_pending: bool,
 }
 
 /// The game's RPG host: content, state, the result runner.
@@ -239,6 +279,8 @@ pub struct Rpg {
     /// AI package pushes scripts made (`MA2c2`), sent as [`ScriptAiPush`] messages by
     /// `send_ai_pushes`; the walkers stack them on the next fixed tick.
     ai_pushes: Vec<ScriptAiPush>,
+    /// Crime calls, map marks and due jails scripts asked for, sent by [`crime_hooks::send_crime_hooks`].
+    crime: crime_hooks::CrimeHooks,
     /// Merchant purses on the game clock, saved as `sf/services` (`mw_saves_bevy`).
     pub services: WorldServices,
     /// Open trade sessions, by id and player (not saved: staged items never moved).
@@ -261,6 +303,9 @@ pub struct Rpg {
     /// Global scripts' locals as dialogue results, the console and the globals' own tick read
     /// and write them (`scriptid.var`, DQ-4b2c), published by [`GlobalScripts`].
     script_locals: ScriptLocals,
+    /// The Persuasion submenu shows each attempt's exact odds (Modern, DQ-43a; Classic shows
+    /// none). On until a rules preset exists, as DQ-39c's quick replies.
+    pub show_persuasion_odds: bool,
 }
 
 impl Content {
@@ -375,6 +420,18 @@ impl MwView for View<'_> {
         self.s.pc.loadout.count(item)
     }
 
+    /// `player.look.*` over what the player wears (the record's outfit while nothing is worn,
+    /// as `PcClothingModifier`). TODO(co-op): `RpgState::pc` is the host's loadout.
+    fn look(&self, player: PlayerId, path: &FactPath) -> FactValue {
+        if player != PlayerId::HOST {
+            return FactValue::Missing;
+        }
+        let loadout = &self.s.pc.loadout;
+        let wears = loadout.equipped().any(|(slot, _)| slot.0 <= MwSlot::Belt as u8);
+        let worn = if wears { loadout } else { &self.c.starting_outfit };
+        sf_rpg::look::look_fact(&self.c.look, sf_rpg::look::worn(worn), path)
+    }
+
     /// No deaths tracked yet (Phase 3 combat).
     fn dead_count(&self, _base: &RecordId) -> i32 {
         0
@@ -400,6 +457,9 @@ impl MwView for View<'_> {
             let value = if wears { clothing_value(&self.c.records, loadout) } else { self.c.starting_clothes };
             return (ctx.player == PlayerId::HOST).then_some(value as f32);
         }
+        if function == FilterFunction::Alarmed && self.c.alarmed.contains(&ctx.speaker) {
+            return Some(1.0);
+        }
         mw_rpg::sheet_function(self.sheets, &self.c.records, ctx, self.speaker(ctx)?, function)
     }
 }
@@ -407,6 +467,10 @@ impl MwView for View<'_> {
 impl MwWorld for View<'_> {
     fn global(&self, name: &RecordId) -> Option<GlobalNumber> {
         self.global_value(name)
+    }
+
+    fn pc_in_jail(&self, ctx: &ConversationCtx) -> bool {
+        self.c.in_jail.contains(&ctx.player)
     }
 
     /// `id.var` names a global script's local when `id` is a script record, else a local of
@@ -510,9 +574,22 @@ fn declared_locals(text: &str) -> HashMap<RecordId, VarType> {
 }
 
 impl Rpg {
-    /// Over the loaded records (DIAL/INFO, GLOB, CELL names).
+    /// Over the loaded records (DIAL/INFO, GLOB, CELL names), at Bevy's default fixed rate.
     pub fn new(records: Arc<RecordDb>) -> Result<Self, String> {
-        let dialogue = MwDialogue::from_records(&records).map_err(|e| e.to_string())?;
+        Self::new_at(records, DEFAULT_TICK_HZ)
+    }
+
+    /// [`Self::new`] for a host ticking at `tick_hz`: the pack's quick-reply rules
+    /// (`data/dialogue/replies.ron`, DQ-39c), showcase checks (`data/dialogue/checks.ron`,
+    /// DQ-42b) and exchanges (`data/dialogue/chat.ron`, DQ-45c) compile beside the INFOs with
+    /// their seconds in ticks.
+    pub fn new_at(records: Arc<RecordDb>, tick_hz: f32) -> Result<Self, String> {
+        let replies = PackReplies::builtin().map_err(|e| e.to_string())?;
+        let mut pack = replies.to_pack();
+        pack.extend(DialoguePack::builtin_checks().map_err(|e| e.to_string())?);
+        pack.extend(DialoguePack::builtin_chat().map_err(|e| e.to_string())?);
+        let dialogue = MwDialogue::from_records_with(&records, &pack, tick_hz).map_err(|e| e.to_string())?;
+        let stat_names = mw_rpg::checks::stat_names(&records);
         let global_types = records
             .iter::<GlobalVariable>()
             .map(|(gid, g)| {
@@ -529,7 +606,10 @@ impl Rpg {
             .filter(|(_, c)| !c.is_interior() && !c.name.is_empty())
             .map(|(_, c)| (c.data.grid, c.name.clone()))
             .collect();
-        let starting_clothes = records.get::<Npc>(&id("player")).map_or(0, |p| record_clothing_value(&records, p));
+        let starting_outfit = records.get::<Npc>(&id("player")).map_or_else(Loadout::new, |p| record_outfit(&records, p));
+        let starting_clothes = clothing_value(&records, &starting_outfit);
+        let look_full_gold = look::ATTIRE_FULL_GOLD.default_value();
+        let look = MwLookRules::from_records(&records, f64::from(look_full_gold));
         info!("dialogue: PcClothingModifier is {starting_clothes} (the player record's clothes) while nothing is worn (scaffold StartingClothesFallback)");
         // Scaffold `PlayerFactsPlaceholder` (no character generation yet): a nameless,
         // raceless player, so race/sex filters stay neutral. Removal path: chargen (M7).
@@ -542,6 +622,7 @@ impl Rpg {
         };
         // Missing GMSTs take vanilla values (the stats glue logs them).
         let (gmst, _) = MwGmst::from_db(&records);
+        let crime_gmst = crime_hooks::gmst(&records);
         let bound = BoundItems::from_records(&records);
         let containers = crate::inventory::container_refs(&records);
         Ok(Self {
@@ -553,18 +634,27 @@ impl Rpg {
                 actors: HashMap::new(),
                 player,
                 starting_clothes,
+                starting_outfit,
+                look,
+                look_full_gold,
                 chargen_locals: HashMap::new(),
                 disposition: Box::new(DerivedDisposition { gmst: gmst.clone() }),
                 gmst,
                 bound,
                 containers,
                 ai_runs: AiRuns::default(),
+                replies,
+                stat_names,
+                crime_gmst,
+                in_jail: crime_hooks::InJail::new(),
+                alarmed: talk_requests::Alarmed::new(),
             },
             state: RpgState::default(),
             results: MwResults::new(),
             events: Vec::new(),
             stat_commands: Vec::new(),
             ai_pushes: Vec::new(),
+            crime: crime_hooks::CrimeHooks::default(),
             services: WorldServices::default(),
             sessions: ServiceSessions::new(),
             service_events: Vec::new(),
@@ -573,6 +663,7 @@ impl Rpg {
             script_locals: ScriptLocals::default(),
             clock: None,
             clock_calendar: false,
+            show_persuasion_odds: true,
         })
     }
 
@@ -763,6 +854,7 @@ impl Rpg {
                 mw_rpg::ResultReport::Unhandled(name) => return Err(format!("{name}: not runnable from the console yet")),
                 mw_rpg::ResultReport::Inert { reason, .. } => return Err(reason),
                 mw_rpg::ResultReport::UnknownVariable(name) => out.push(format!("note: unknown variable {name}")),
+                mw_rpg::ResultReport::EmptyShowMap => out.push("note: ShowMap with an empty prefix ignored".into()),
             }
         }
         for mut effect in effects {
@@ -773,7 +865,8 @@ impl Rpg {
                 | ResultEffect::SetDisposition { target, .. }
                 | ResultEffect::SetLocal { target, .. }
                 | ResultEffect::Stats { target, .. }
-                | ResultEffect::Ai { target, .. } = &mut effect
+                | ResultEffect::Ai { target, .. }
+                | ResultEffect::Say { target, .. } = &mut effect
                 && *target == Target::Speaker
             {
                 *target = Target::Player;
@@ -794,13 +887,16 @@ impl Rpg {
         let actor = self.content.actors.get(&speaker)?;
         let name = actor.facts.name.clone();
         let ctx = ConversationCtx { player: PlayerId::HOST, speaker, speaker_base: actor.facts.id.clone(), choice: None };
+        // The guards' greetings filter on the arrest globals (`OpenMW` `startDialogue`).
+        self.write_arrest_globals(ctx.player, sheets);
         let (session, out) = {
             let view = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
-            let rules = MwDialogueRules::new(&self.content.dialogue, &view);
+            let rules = MwRuleDialogue::new(&self.content.dialogue, &view);
             DialogueSession::open(&self.content.dialogue.db, &rules, ctx)
         };
-        let mut talk = Talk { session, speaker, persuasion: PersuasionSession::default() };
+        let mut talk = Talk { session, speaker, persuasion: PersuasionSession::default(), lines_seen: 0, jail_pending: false };
         let mut view = DialogueView::new(name);
+        view.set_skill_names(self.content.stat_names.clone());
         self.after(&mut talk, &mut view, &out, sheets);
         Some((talk, view))
     }
@@ -821,7 +917,7 @@ impl Rpg {
         }
         let out = {
             let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
-            let rules = MwDialogueRules::new(&self.content.dialogue, &v);
+            let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
             request.apply(&mut talk.session, &self.content.dialogue.db, &rules)
         };
         match out {
@@ -845,7 +941,7 @@ impl Rpg {
         let mut effects = Vec::new();
         {
             let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
-            let rules = MwDialogueRules::new(dlg, &v);
+            let rules = MwRuleDialogue::new(dlg, &v);
             let state = ResultState { world: &self.state.world, player: &self.state.pc, env: &v };
             let mut runner = self.results.runner(state);
             for o in out {
@@ -882,10 +978,12 @@ impl Rpg {
             events.extend(self.apply(Some(&mut *talk), &ctx, effect, sheets));
         }
         view.apply_events(&events);
+        // The next topic list and choices see the gold and bounty the step left (`OpenMW` `updateActorKnownTopics`).
+        self.write_arrest_globals(ctx.player, sheets);
         // The action buttons follow the state the step left (a bribe's gold, ...).
-        self.refresh_actions(talk, view);
+        self.refresh_actions(talk, view, sheets);
         let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
-        let rules = MwDialogueRules::new(&self.content.dialogue, &v);
+        let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
         view.refresh_from(&talk.session, &self.content.dialogue.db, &rules, &self.state.world.topics);
     }
 
@@ -915,7 +1013,7 @@ impl Rpg {
             ResultEffect::Journal { quest, index } => {
                 let cmd = {
                     let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
-                    let rules = MwDialogueRules::new(&self.content.dialogue, &v);
+                    let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
                     self.content.dialogue.journal_command(&self.state.world, &quest, index, self.game_time(), |t| {
                         rules.expand(ctx, t)
                     })
@@ -986,7 +1084,12 @@ impl Rpg {
             ResultEffect::SetGlobal { name, value } => {
                 self.state.globals.insert(name, value);
             }
-            e @ (ResultEffect::MessageBox { .. } | ResultEffect::PlaySound(_)) => self.events.push(e),
+            e @ (ResultEffect::MessageBox { .. } | ResultEffect::PlaySound(_) | ResultEffect::StreamMusic { .. }) => self.events.push(e),
+            // A `Say`'s speaker resolves now (its key as a `Ref`): the event outlives the context.
+            e @ ResultEffect::Say { .. } => {
+                let e = script_audio::resolve_say(e, |t| target_key(self, t));
+                self.events.extend(e);
+            }
             // The context player's sheet, or the actor's by its key (net rule 6: never a singleton).
             ResultEffect::Stats { target, ops } => {
                 let owner = match &target {
@@ -1007,6 +1110,7 @@ impl Rpg {
                     debug!("result scripts: AI push {push:?} on {target:?} names no actor");
                 }
             }
+            e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events
     }
@@ -1060,11 +1164,12 @@ pub(crate) fn registry() -> UiRegistry {
 #[derive(Component)]
 pub struct Talkable;
 
-/// The open conversation and its screen.
+/// The open conversation, its screen and why it was opened (sent back in [`TalkClosed`]).
 #[derive(Resource)]
 struct ActiveTalk {
     talk: Talk,
     screen: Entity,
+    cause: TalkCause,
 }
 
 /// The player's journal "new" markers for this session. TODO(saves, ROADMAP 2.5): keep it with
@@ -1082,7 +1187,8 @@ struct DevGiveRing;
 /// start for dev screenshots ([`OpenAtStart`]).
 pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
     let Some(db) = db else { return };
-    let mut rpg = match Rpg::new(db) {
+    let hz = app.world().get_resource::<bevy_time::Time<bevy_time::Fixed>>().map_or(DEFAULT_TICK_HZ, barks::fixed_hz);
+    let mut rpg = match Rpg::new_at(db, hz) {
         Ok(r) => r,
         Err(e) => {
             warn!("dialogue off: {e}");
@@ -1095,6 +1201,15 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
     if !app.is_plugin_added::<EnhancedInputPlugin>() {
         app.add_plugins(EnhancedInputPlugin);
     }
+    script_audio::add(app);
+    barks::add(app);
+    exchanges::add(app);
+    lab_voices::add(app);
+    replies::add(app);
+    checks::add(app);
+    crime_hooks::add(app);
+    talk_requests::add(app);
+    look::add(app);
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()
@@ -1105,7 +1220,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
         .insert_resource(OpenAtStart(open_ui))
         .add_systems(
             Update,
-            (track_actors, dev_give_ring, talk_on_activate.after(ActivationSystems::Default), toggle_journal, open_at_start)
+            (track_actors, dev_give_ring, talk_on_activate.after(ActivationSystems::Default), talk_requests::talk_on_request, toggle_journal, open_at_start)
                 .chain()
                 .before(ScreenSystems::Spawn),
         )
@@ -1316,21 +1431,32 @@ fn talk_on_activate(
         return;
     }
     if rpg.knows_actor(speaker) {
-        open_dialogue(&mut commands, &mut rpg, &mut stack, &registry, speaker, &sheets);
+        open_dialogue(&mut commands, &mut rpg, &mut stack, &registry, speaker, &sheets, TalkCause::Activate);
     } else {
         warn!("dialogue: activated NPC {:032x} was never registered (no character spawned?)", speaker.0);
     }
 }
 
-/// Opens the dialogue window on `speaker`.
-fn open_dialogue(commands: &mut Commands, rpg: &mut Rpg, stack: &mut ScreenStackRes, registry: &UiRegistryRes, speaker: ActorKey, sheets: &dyn MwSheets) {
-    let Some((talk, view)) = rpg.open(speaker, sheets) else { return };
-    info!("dialogue: talking to {}", rpg.actor_name(talk.speaker).unwrap_or("?"));
+/// Opens the dialogue window on `speaker` for `cause`. `false`: no conversation (an unknown
+/// speaker); otherwise its [`TalkClosed`] follows when it ends (at once if the window could not go
+/// on the stack: `end_closed_talk` settles it on the next pass).
+fn open_dialogue(
+    commands: &mut Commands,
+    rpg: &mut Rpg,
+    stack: &mut ScreenStackRes,
+    registry: &UiRegistryRes,
+    speaker: ActorKey,
+    sheets: &dyn MwSheets,
+    cause: TalkCause,
+) -> bool {
+    let Some((talk, view)) = rpg.open(speaker, sheets) else { return false };
+    info!("dialogue: talking to {} ({cause:?})", rpg.actor_name(talk.speaker).unwrap_or("?"));
     let screen = commands.spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view))).id();
-    commands.insert_resource(ActiveTalk { talk, screen });
+    commands.insert_resource(ActiveTalk { talk, screen, cause });
     if let Err(e) = stack.0.push(&registry.0, "dialogue") {
         warn!("dialogue: {e:?}");
     }
+    true
 }
 
 /// `J` opens the journal when no other menu is open and closes it when it is (Back closes it
@@ -1398,7 +1524,7 @@ fn open_at_start(
                 open.0 = Some("dialogue".to_owned());
                 return;
             };
-            open_dialogue(&mut commands, &mut rpg, &mut stack, &registry, speaker, &sheets);
+            open_dialogue(&mut commands, &mut rpg, &mut stack, &registry, speaker, &sheets, TalkCause::Activate);
         }
         other => warn!("--open-ui: unknown screen `{other}` (journal, dialogue, message)"),
     }
@@ -1412,9 +1538,11 @@ fn keep_journal_seen(mut changes: MessageReader<JournalSeenChanged>, mut store: 
     }
 }
 
-/// Window requests → the session (action buttons → [`Rpg::route_action`]); a closed
+/// Window requests → the session (action buttons → [`Rpg::route_action`], option rows →
+/// [`Rpg::pick_option`]), then the passives and option rows ([`Rpg::options_tick`]); a closed
 /// conversation closes its window. The fixed tick (`StatTick`, 0 without the stats plugin)
 /// seeds persuasion rolls.
+#[allow(clippy::too_many_arguments)]
 fn host_dialogue(
     mut requests: MessageReader<DialogueRequestEvent>,
     mut rpg: ResMut<Rpg>,
@@ -1423,6 +1551,7 @@ fn host_dialogue(
     sheets: DialogueSheets,
     mut stack: ResMut<ScreenStackRes>,
     tick: Option<Res<StatTick>>,
+    mut options: checks::OptionHost,
 ) {
     let Some(mut active) = active else {
         requests.clear();
@@ -1431,10 +1560,25 @@ fn host_dialogue(
     let tick = tick.map_or(0, |t| u64::from(t.0));
     let screen = active.screen;
     let Ok(mut window) = screens.get_mut(screen) else { return };
+    let now = options.tick.as_deref().copied().unwrap_or_default();
+    let settings = options.settings.as_deref().copied().unwrap_or_default();
     for event in requests.read() {
-        if event.screen == screen {
-            rpg.request_at(&mut active.talk, &mut window.view, &event.request, &sheets, tick);
+        if event.screen != screen {
+            continue;
         }
+        match (&event.request, options.mem.as_deref_mut()) {
+            (DialogueRequest::PickOption(value), Some(mem)) => {
+                if let Err(e) = rpg.pick_option(&mut active.talk, &mut window.view, *value, mem, now, &settings, &sheets) {
+                    warn!("dialogue: option {value} refused: {e}");
+                }
+            }
+            (request, _) => rpg.request_at(&mut active.talk, &mut window.view, request, &sheets, tick),
+        }
+    }
+    if let Some(mem) = options.mem.as_deref_mut()
+        && *active.talk.session.state() != SessionState::Ended
+    {
+        rpg.options_tick(&mut active.talk, &mut window.view, mem, now, &settings, &sheets);
     }
     if window.view.is_closed() {
         stack.0.close("dialogue");
@@ -1445,19 +1589,29 @@ fn host_dialogue(
 /// Back closes it without one): once `dialogue` is off the stack, whenever in the frame it was
 /// closed (a close after this system is settled on the next frame's pass). Keyed on the stack,
 /// not on the window's root, which the router despawns in `PostUpdate` (`sf_ui_bevy`
-/// `despawn_closed_roots`); `ActiveTalk` goes, so it settles once.
+/// `despawn_closed_roots`); `ActiveTalk` goes, so it settles once. Tells whoever opened it
+/// ([`TalkClosed`] with its cause, when the app registers the message: `talk_requests::add`).
 fn end_closed_talk(
     mut commands: Commands,
     stack: Res<ScreenStackRes>,
     active: Option<ResMut<ActiveTalk>>,
     mut rpg: ResMut<Rpg>,
     sheets: DialogueSheets,
+    closed: Option<ResMut<Messages<TalkClosed>>>,
 ) {
     let Some(mut active) = active else { return };
     if stack.0.is_open("dialogue") {
         return;
     }
     rpg.end_talk(&mut active.talk, &sheets);
+    rpg.talk_closed(&active.talk);
+    if active.cause == TalkCause::Arrest {
+        rpg.content.alarmed.remove(&active.talk.speaker);
+    }
+    if let Some(mut closed) = closed {
+        let player = active.talk.session.ctx().player;
+        closed.write(TalkClosed { speaker: active.talk.speaker, player, cause: active.cause, opened: true });
+    }
     commands.remove_resource::<ActiveTalk>();
 }
 
@@ -1545,18 +1699,20 @@ pub(crate) fn sync_ai_runs(runs: Option<Res<AiRuns>>, mut rpg: ResMut<Rpg>) {
 }
 
 /// Result-script message boxes: with buttons a modal box, without a timed toast (Morrowind's
-/// button-less boxes time out). Sounds: TODO(audio) route `PlaySound` to `sf_audio_bevy`.
+/// button-less boxes time out). Sounds, voices and music go to audio ([`script_audio`], DQ-14).
 #[allow(clippy::needless_pass_by_value)]
 fn show_events(
     mut rpg: ResMut<Rpg>,
     mut toasts: ResMut<Toasts>,
     mut boxes: ResMut<MessageBoxes>,
     config: Option<Res<MessageBoxConfig>>,
+    mut audio: script_audio::ScriptAudio,
 ) {
     if !rpg.has_events() {
         return;
     }
     for event in rpg.take_events() {
+        let Some(event) = audio.send(event, &mut toasts) else { continue };
         match event {
             ResultEffect::MessageBox { text, buttons } if buttons.is_empty() => {
                 toasts.push(text);
@@ -1565,7 +1721,6 @@ fn show_events(
                 let config = config.as_deref().cloned().unwrap_or_default();
                 boxes.show(text, buttons, &config);
             }
-            ResultEffect::PlaySound(sound) => debug!("dialogue: sound {sound} (not routed yet)"),
             _ => {}
         }
     }

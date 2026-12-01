@@ -2,6 +2,7 @@
 //! `OpenMW` formulas and vanilla GMSTs (`MwGmst::vanilla`). Synthetic data only.
 
 use sf_records::{RecordDb, RecordId};
+use sf_rpg::checks::{CheckMode, CheckRules, CheckSpec};
 use sf_rpg::{ActorKey, PlayerId};
 use sf_stats::{Inputs, Sheet, StatOp, StatOwner};
 use tes3::esp::{Faction, FactionReaction};
@@ -9,10 +10,10 @@ use tes3::esp::{Faction, FactionReaction};
 use mw_stats::{MwGmst, MwTable, SkillInfo, openmw_rules};
 
 use crate::{
-    ActorFacts, AiNudge, DispositionExtras, DispositionInput, MwSheets, PersuaderStats, PersuasionInput,
-    PersuasionKind, PersuasionOutcome, PersuasionRatings, PlayerFaction, derived_disposition,
+    ActorFacts, AiNudge, DispositionExtras, DispositionInput, MwPersuasionRules, MwSheets, PersuaderStats,
+    PersuasionInput, PersuasionKind, PersuasionOutcome, PersuasionRatings, PlayerFaction, derived_disposition,
     derived_disposition_unclamped, disposition_input, faction_reaction, faction_standing, persuasion_change,
-    persuasion_input, persuasion_ratings, session_perm_change,
+    persuasion_input, persuasion_odds, persuasion_ratings, session_perm_change,
 };
 
 const SPEAKER: ActorKey = ActorKey(7);
@@ -386,6 +387,44 @@ fn taunt() {
     assert_eq!(persuade(Taunt, 50, 0), outcome(true, -19, -19, Some(AiNudge { flee: 2, fight: 48 }), 0));
     // Fail: c = |floor(-17.5)| = 18, x = floor(-5.4) = -6, no minimum, no nudge.
     assert_eq!(persuade(Taunt, 50, 80), outcome(false, -6, -6, None, 0));
+}
+
+/// DQ-43a: the shown odds are the count of rolls 0..=99 `persuasion_change` calls a success,
+/// for every kind and a sweep of both sides' stats and the disposition.
+#[test]
+fn persuasion_odds_count_the_passing_rolls() {
+    use PersuasionKind::{Admire, Bribe10, Bribe100, Bribe1000, Intimidate, Taunt};
+    let g = MwGmst::vanilla();
+    let input = |kind, disposition| PersuasionInput { kind, player: player(), npc: npc(), disposition, npc_ai: AI, roll: 0 };
+    // Disposition 50: targets 62.5 (Admire, Taunt: rolls 0..=62), 47.5, bribes 90 / 130 / 205.
+    let even = [Admire, Intimidate, Taunt, Bribe10, Bribe100, Bribe1000].map(|k| persuasion_odds(&input(k, 50), &g));
+    assert_eq!(even, [630, 480, 630, 910, 1000, 1000]);
+    // Disposition 0: d = 0, so the speech and level targets fall to iPerMinChance 5 (rolls
+    // 0..=5) and a bribe keeps only its fBribe<N>Mod (35: rolls 0..=35).
+    let cold = [Admire, Intimidate, Bribe10].map(|k| persuasion_odds(&input(k, 0), &g));
+    assert_eq!(cold, [60, 60, 360]);
+    // The roll in the input is ignored.
+    assert_eq!(persuasion_odds(&PersuasionInput { roll: 99, ..input(Admire, 50) }, &g), 630);
+
+    let kinds = [Admire, Intimidate, Taunt, Bribe10, Bribe100, Bribe1000];
+    for kind in kinds {
+        for skill in (0..=100).step_by(20) {
+            for disposition in (0..=100).step_by(25) {
+                #[expect(clippy::cast_precision_loss, reason = "small whole numbers")]
+                let pc = PersuaderStats { speechcraft: skill as f32, mercantile: skill as f32, ..player() };
+                let i = PersuasionInput { player: pc, ..input(kind, disposition) };
+                let passing = (0..=99u8).filter(|&roll| persuasion_change(&PersuasionInput { roll, ..i }, &g).success);
+                let want = u32::try_from(passing.count()).unwrap() * 10;
+                assert_eq!(persuasion_odds(&i, &g), want, "{kind:?}, skill {skill}, disposition {disposition}");
+            }
+        }
+    }
+    // The rules as a check: 100 faces, the margin is the temporary change.
+    let rules = MwPersuasionRules { input: input(Admire, 50), gmst: &g };
+    let spec = CheckSpec { dc: 0, mode: CheckMode::Roll };
+    assert_eq!(rules.faces(spec), 100);
+    assert_eq!(rules.pass(spec, 0.0, 0), (true, 18));
+    assert_eq!(rules.pass(spec, 0.0, 63), (false, -1));
 }
 
 #[test]

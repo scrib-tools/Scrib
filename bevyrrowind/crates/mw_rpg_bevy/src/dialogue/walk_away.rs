@@ -98,7 +98,7 @@ mod tests {
             .add_systems(Update, (close_when_apart, end_closed_talk).chain());
         add(&mut app);
         let screen = app.world_mut().spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view))).id();
-        app.insert_resource(ActiveTalk { talk, screen });
+        app.insert_resource(ActiveTalk { talk, screen, cause: sf_rpg::talk::TalkCause::Activate });
         app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry(), "dialogue").unwrap();
         app.world_mut().spawn((PlayerAvatar, GlobalTransform::IDENTITY));
         let speaker = app

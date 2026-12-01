@@ -2782,3 +2782,35 @@ fn dialogue_action_buttons_and_submenu() {
 /// Main menu entry art and the version slot.
 #[path = "tests_main_menu_art.rs"]
 mod main_menu_art;
+
+#[test]
+fn dialogue_option_rows_are_numbered_greyed_and_pickable() {
+    let mut ui = Ui::new();
+    let root = open_dialogue(&mut ui);
+    let row = |value, label: &str, tags: &[&str], enabled| sf_rpg_ui::OptionRowView {
+        value,
+        label: label.into(),
+        tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+        enabled,
+        band: None,
+    };
+    ui.world_mut()
+        .get_mut::<DialogueScreen>(root)
+        .unwrap()
+        .view
+        .set_options(vec![row(1, "Convince him", &["Persuasion 35/40"], false), row(3, "Leave", &[], true)]);
+    ui.frames(2);
+    let (_, parts) = dialogue(&ui, root);
+    let (locked, leave) = (parts.option(0).unwrap(), parts.option(1).unwrap());
+    assert_eq!(ui.text_of(locked), "1. [Persuasion 35/40] Convince him");
+    assert_eq!(ui.text_of(leave), "2. Leave");
+    assert!(ui.world().get::<bevy_ui::InteractionDisabled>(locked).is_some());
+    assert!(ui.world().get::<bevy_ui::InteractionDisabled>(leave).is_none());
+    ui.world_mut().trigger(Activate { entity: leave });
+    ui.frames(2);
+    let (screen, _) = dialogue(&ui, root);
+    assert!(
+        screen.view.entries().any(|e| matches!(&e.kind, sf_rpg_ui::EntryKind::Chosen { label } if label == "Leave")),
+        "the pick is echoed"
+    );
+}

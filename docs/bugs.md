@@ -152,11 +152,13 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-47 | fix built, awaiting owner (UI-1) | A hovered dialogue keyword stays highlighted after the mouse moves away (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #11
 - BG-48 | fix built, awaiting owner (UI-1) | Some keywords have different colours but can't be clicked (cause: names the speaker has nothing on were drawn greyed, `LinkState::Unavailable`; now plain text as OpenMW) (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #12
 - BG-49 | fix built, awaiting owner (UI-1; headless) | The NPC or the player can walk away during a dialogue and the window stays open (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #13
-- BG-50 | open | Flaky test `mw_rpg_bevy` `training_raises_the_skill` (`service_list_screen.rs:728`, (21,21) vs (20,21)): failed once, passed on rerun (2026-11-24, groundcover session). | `.sessions/groundcover.md` | -
+- BG-50 | open | Flaky test `mw_rpg_bevy` `training_raises_the_skill` (`service_list_screen.rs:728`, (21,21) vs (20,21)): failed once, passed on rerun (2026-11-24, groundcover session); again once on 2026-12-01 (dialogue loop DQ-15a, wt/dialogue, same values), passed on rerun. | `.sessions/groundcover.md` | -
+- BG-122 | diagnosed | Dialogue filter `Alarmed` reads 0 for everyone except a guard crime sent to arrest the player (dialogue loop DQ-15d, 2026-12-01): an NPC alarmed by a crime it witnessed (OpenMW sets it in commitCrime and on a guard's pursuit) is not known to dialogue until crime or AI exposes its alarm state. | dialogue-crime-hooks.md "Arrest hand-off"; `mw_rpg_bevy/src/dialogue.rs` `View::function` | -
 
 ## Audio
 
 - BG-51 | open | Third-person listener sits in the character's head, not the camera (2026-10-30). | visual-checks/audio.md AU-6 | AU-6
+- BG-121 | diagnosed | Script `Say` and `StreamMusic` reach audio as `ScriptSay` / `ScriptMusic` messages (DQ-14, dialogue loop 2026-12-01) but nothing plays them: no consumer maps a `sound/` voice path to a cue on the speaker (with OpenMW's `.mp3` fallback), and `sf_audio`'s `MusicPlayer` has no "play this track now" request. Subtitles show (toast). | `mw_rpg_bevy/src/dialogue/script_audio.rs`; scripting-adapter.md "Function status" | -
 
 ## Textures (cook, residency, normal maps)
 

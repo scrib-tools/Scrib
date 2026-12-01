@@ -9,7 +9,9 @@ publish = false
 [features]
 # NPC voices, boots-weighted footsteps: dev builds until the owner hears
 # them (visual-checks AU-3..AU-5); the app's `dev` turns it on.
-dev = ["dep:bevy_tasks", "dep:mw_actors", "dep:mw_rpg", "dep:mw_walkers_bevy", "dep:sf_character_bevy", "dep:sf_rpg", "dep:tes3"]
+# `sf_rpg/bevy`: the bark messages and queue (DQ-25b); `sf_character_bevy/world`: actors by placement
+# key, as the RPG host keys them. Both are on in the app through `mw_rpg_bevy`.
+dev = ["dep:bevy_tasks", "dep:mw_actors", "dep:mw_rpg", "dep:mw_walkers_bevy", "dep:sf_character_bevy", "dep:sf_rpg", "dep:tes3", "sf_character_bevy/world", "sf_rpg/bevy"]
 
 [dependencies]
 # Sub-crates, as the framework's plugin crates take them (superfargoth ARCHITECTURE §8b rule 6).

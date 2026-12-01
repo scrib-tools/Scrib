@@ -38,6 +38,7 @@ pub mod cloud_lab;
 pub mod nav;
 pub mod rock_lab;
 pub mod shadow_lab;
+pub mod talk_lab;
 pub mod texture_lab;
 pub mod sparring_drinks;
 pub mod sparring_lab;
@@ -64,6 +65,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("perception-lab", include_str!("../../../levels/perception-lab.ron")),
     ("water-lab", include_str!("../../../levels/water-lab.ron")),
     ("texture-stream-lab", include_str!("../../../levels/texture-stream-lab.ron")),
+    ("talk-lab", include_str!("../../../levels/talk-lab.ron")),
 ];
 
 /// When `view level:` started: the load time is measured from here.
@@ -212,6 +214,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     if setup.level.name == sparring_lab::LEVEL {
         sparring_lab::add(app);
         sparring_drinks::add(app);
+    }
+    if setup.level.name == talk_lab::LEVEL {
+        talk_lab::add(app);
     }
     if setup.level.name == water_lab::LEVEL {
         water_lab::add(app);

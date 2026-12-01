@@ -7,6 +7,7 @@
 /// The game API scripts run against (scripting-adapter.md "The game API").
 pub mod api;
 mod barter;
+pub mod checks;
 /// Morrowind's calendar globals from the game clock ([`calendar::globals`], clock.md C3).
 pub mod calendar;
 mod db;
@@ -14,8 +15,12 @@ mod disposition;
 mod equip;
 mod filter;
 mod levelled;
+pub mod look;
 mod persuasion;
+pub mod replies;
 mod result;
+mod rule_dialogue;
+mod rules;
 mod runner;
 mod script_ai;
 mod script_host;
@@ -33,22 +38,29 @@ pub use barter::{
     provider_facts, record_entry_stack, trade_item,
 };
 pub use db::{
-    INFO_REFUSAL, JournalStage, LINK_RULES, MwDialogue, MwJournalDb, MwQuest, response_id,
+    DialogueLoadError, INFO_REFUSAL, JournalStage, LINK_RULES, MwDialogue, MwJournalDb, MwQuest, response_id,
 };
 pub use disposition::{
     DispositionExtras, DispositionInput, PlayerFaction, derived_disposition, derived_disposition_unclamped,
     disposition_input, faction_reaction, faction_standing,
 };
-pub use equip::{MwEquipKind, MwEquipRules, MwSlot, SLOT_NAMES, clothing_value, record_clothing_value, slot_table};
+pub use equip::{
+    MwEquipKind, MwEquipRules, MwSlot, SLOT_NAMES, clothing_value, record_clothing_value, record_outfit, slot_table,
+};
 pub use filter::{ActorFacts, MwDialogueRules, MwView, rank_name};
 pub use levelled::{LevelledRoll, initial_items, levelled_item};
+pub use look::MwLookRules;
 pub use persuasion::{
-    AiNudge, PersuaderStats, PersuasionInput, PersuasionKind, PersuasionOutcome, PersuasionRatings, PersuasionSession,
-    persuader_stats, persuasion_ai_ops, persuasion_change, persuasion_input, persuasion_ratings, persuasion_roll,
-    session_perm_change, speechcraft_use,
+    AiNudge, MwPersuasionRules, PersuaderStats, PersuasionInput, PersuasionKind, PersuasionOutcome, PersuasionRatings,
+    PersuasionSession, persuader_stats, persuasion_ai_ops, persuasion_change, persuasion_input, persuasion_odds,
+    persuasion_ratings, persuasion_roll, session_perm_change, speechcraft_use,
+};
+pub use rule_dialogue::MwRuleDialogue;
+pub use rules::{
+    CompileStats, MwFacts, MwKey, MwRules, PackRuleError, SERVICE_REFUSAL_CONCEPT, VOICE_CONCEPTS, voice_concept,
 };
 pub use result::{ResultCall, ResultEffect, ResultError, ResultRunner, Target};
-pub use api::{Checkpoint, GameOp, GameRun, GameView, MwWorld, ScriptVar};
+pub use api::{Checkpoint, CrimeCall, GameOp, GameRun, GameView, MwWorld, ScriptVar};
 pub use runner::{MwResultRunner, MwResults, ResultReport, ResultState, WorldEnv};
 pub use script_ai::{AiPush, MwAi, NoAi};
 pub use script_host::{ScriptHost, ScriptReport, ScriptReports};
@@ -59,7 +71,8 @@ pub use services::{
     barter_price, effective_value, repair_price, spell_price, training_price, travel_price,
 };
 pub use state::NpcStates;
-pub use stats::{MwSheets, NoSheets, player_rank, sheet_function};
+pub use checks::{DialoguePack, MwSkillCheckRules};
+pub use stats::{MwSheets, NoSheets, player_rank, sheet_function, stat_function};
 pub use training::{
     Calendar, TRAINER_SKILLS, TRAINING_HOURS, TrainingOptions, TrainingSheets, advance_calendar, days_per_month,
     refusal_label, skill_entry, trainer_skills, training_entries, training_purchase,
@@ -79,6 +92,8 @@ mod tests_barter;
 #[cfg(test)]
 mod tests_calendar;
 #[cfg(test)]
+mod tests_crime_install;
+#[cfg(test)]
 mod tests_disposition;
 #[cfg(test)]
 mod tests_levelled;
@@ -94,3 +109,9 @@ mod tests_services;
 mod tests_stats;
 #[cfg(test)]
 mod tests_training;
+#[cfg(test)]
+mod tests_rules;
+#[cfg(test)]
+mod tests_replies;
+#[cfg(test)]
+mod tests_checks;

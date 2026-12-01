@@ -41,6 +41,40 @@ One line per finished session, newest first (moved verbatim from the ROADMAP "Re
 - 2026-12-01 (loop-combat, AN34b): Morrowind swings gain two small pose accents: the wind-up leans a little further into its pull-back, and the blade carries a little past the hit before settling, in both views; they show once the sword plays Morrowind's own attacks (C4), and do nothing on other clips.
 - 2026-12-01 (loop-combat, AN34): a swing can now play each of its parts at its own speed: Morrowind's wind-up is hurried, its strike quickened and its follow-through kept, so a one-hand slash lands at 0.59 s instead of 0.80 s while keeping the original motion; every move without parts plays exactly as before. The small pose accents on the wind-up and the hit come next.
 - 2026-12-01 (loop-combat, AN33): Morrowind's own sword, axe, spear and fist swings now give the combat timing: when a swing can hit, chain, dodge or walk away is read from each clip's own key marks, and every swing is cut into the strike plus one of its three follow-throughs (light, heavy, charged); creatures too, with a default hit point for the draugr and ice troll clips that have none. Not used by the player's sword yet (next: per-phase speed, then the sword pass).
+- 2026-12-01 (dialogue loop, DQ-15d): a guard sent to arrest you now says his pursuit line ("Pay the court 1001 gold")
+  instead of the cheaper "you turned yourself in" one, and paying takes the whole fine and tells crime (checked on a
+  real Seyda Neen guard). Your arrest and jail screens still wait on crime's side.
+- 2026-12-01 (dialogue loop, DQ-15c): crime can now ask a guard to talk to a wanted player: his window opens on his
+  arrest line (a real Seyda Neen guard picks his "You violated the law" greeting at bounty 1001, "Move along" at 0), and
+  crime hears when the player leaves it. Crime's arrest still has to send the request (its LW14).
+- 2026-12-01 (dialogue loop, DQ-15b): guards now know whether you can pay your fine (their greetings see your bounty
+  and gold), and choosing to pay or go to jail sends the request to crime; the jail waits until you close the window, so
+  the guard's line stays readable. Crime still has to act on it (its arrest and jail screens).
+- 2026-12-01 (dialogue loop, DQ-15a): the guards' "pay the fine" / "go to jail" lines and map-marking lines now run
+  their script calls instead of skipping them (all 455 such lines in Morrowind); nothing happens in game yet until the
+  next slice hands them to crime and the map.
+- 2026-12-01 (dialogue loop, DJ-7): in the talk lab, `7` makes the nearest NPC react to a theft and `8` start a fight,
+  each with its own Morrowind voice line and subtitle (stand-ins until crime and AI send these); owner check DJ-7 registered.
+- 2026-12-01 (dialogue loop, DQ-50): NPCs can now bring up what they know of you when they first see you or greet you,
+  one deed per meeting and each deed once, worded by how their town sees you; quest and arrest greetings always come
+  first. The framework is ready; the game feeds it once NPC memory exists (AI loop) and its showcase lines land (DQ-53).
+- 2026-12-01 (dialogue loop, DQ-49b): dialogue rules can now talk about one specific deed an NPC knows of you: a line
+  says "I saw" only when the NPC witnessed it and "they say" only when it heard, each deed comes up once per NPC, and lines
+  can name the place, the time, who told them and the amount. Nothing feeds it real NPC memory yet (after the AI memory).
+- 2026-12-01 (dialogue loop, DQ-46a): the framework can run a walking talk: an NPC keeps talking while you walk with
+  them, pauses when you fall behind and picks up the cut line when you catch up; a fight still ends it with a remark, and
+  it never blocks saving (it saves paused). Nothing opens one in the game yet (DQ-46b, after the AI followers).
+- 2026-12-01 (dialogue loop, DQ-45c): in the talk lab, Fargoth and Hrisskar now chat when you press `0` (two short
+  conversations in turn). Their lines show as "Name: line" while you are within earshot, walls cut that in half, and
+  overhearing the rumour teaches you the topic "Dwemer". Owner check DJ-16 is registered (scene `level-talk-lab`).
+- 2026-12-01 (dialogue loop, DQ-45b): each line of an NPC exchange knows which players hear it (close enough to its
+  speaker, less through walls; walking up mid-way catches only the end), and a line can teach the listener a topic once.
+  Framework and game map only; nothing sends an exchange in the game yet (DQ-45c).
+- 2026-12-01 (dialogue loop, DQ-45a): the framework can run a short exchange between two NPCs (one speaks, the other answers, taking turns with natural gaps, never over a bark; an urgent bark like spotting a thief cuts it off). Nothing sends one in the game yet: the talk-lab key comes with DQ-45c.
+- 2026-12-01 (dialogue loop, DQ-43b): NPCs can now judge how you are dressed: dialogue options and checks may test how fine your outfit looks (the outermost piece on each of head, torso, legs, feet and hands, a robe covering the rest, finer by its gold value), and it changes the moment you take something off.
+- 2026-12-01 (dialogue loop, DQ-43a): persuasion shows its odds: each Admire, Intimidate, Taunt and bribe in the Persuasion menu now starts with its exact chance of success (`[62%] Admire`), counted from the same formula that decides the attempt, so the number moves as the NPC warms to you or your skills rise; a Classic switch hides it.
+- 2026-12-01 (dialogue loop, DQ-40..42b): dialogue as gameplay: options under an NPC's line can be locked behind a skill (shown with what you have and need), roll a skill check with honest odds (a failure stays closed until the skill rises), and your own skill sometimes speaks up as a thought. In the game: Arrille, the Seyda Neen trader, in the talk-lab scene (check DJ-11; `=` raises the skills, `-` forgets the checks).
+- 2026-12-01 (dialogue loop, DQ-39a-d): quick replies: when an NPC greets you, 2-3 short replies appear under his line with a shrinking bar while you keep walking (1-4 or the D-pad); a pick changes his disposition and he answers, "I'd like a word." opens the dialogue window, waiting or walking away ignores him. Guard and common reply sets for greetings; a talk-lab test scene (`level-talk-lab`) for the owner's check DJ-15.
 - 2026-11-30 (lane-defs): combat and dialogue roadmaps redefined with the owner before their loops: attacks come from the button and the situation (no movement-key directions), parry by weapon, both views equal, weapon skills, potions mid-fight, an early swing feel gate with a key-pose fallback; dialogue gains checks, living conversations and NPCs who remember the player (21 rows). Research in `docs/research/gameplay-2026-11-30/`.
 - 2026-11-30 (local-shadows, v2 real-world checks): three real places to compare the rebuilt lamp shadows with the old ones live (Tab) before they become the default: a Balmora street at night with torch-bearing walkers, the Eight Plates tavern with its patrons, and the Addamasartus cave (SH-49..51).
 - 2026-11-30 (local-shadows, BG-79 diagnosis): the lamp-shadow fix the owner rejected twice was right: the extra shadows of the old setting came from Morrowind's street lantern hiding its own light (its light sits at the hook above it), which also left the candle's shadows unfilled; small things by a candle lose their shadow to the old 8 cm bias, not the near plane. The shadow lab's contact corner was re-laid for a clean re-check (SH-48), and lamps without a light node logged (BG-119).

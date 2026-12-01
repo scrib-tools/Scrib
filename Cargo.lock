@@ -5820,6 +5820,7 @@ dependencies = [
  "mw_ui",
  "mw_vfs",
  "postcard",
+ "ron",
  "serde",
  "sf_calendar",
  "sf_ids",
@@ -5848,6 +5849,7 @@ dependencies = [
  "mw_actors_bevy",
  "mw_boot_bevy",
  "mw_controls_bevy",
+ "mw_crime",
  "mw_effects",
  "mw_game_core",
  "mw_install",
@@ -5864,9 +5866,11 @@ dependencies = [
  "serde",
  "sf_ai",
  "sf_ai_bevy",
+ "sf_audio_bevy",
  "sf_calendar",
  "sf_character",
  "sf_character_bevy",
+ "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
  "sf_effects_bevy",
@@ -5886,6 +5890,7 @@ dependencies = [
  "sf_vfs",
  "sf_world",
  "sf_world_bevy",
+ "smallvec",
  "tes3",
  "workspace-hack",
 ]
@@ -9053,6 +9058,7 @@ name = "sf_rpg"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
+ "bevy_ecs",
  "indexmap",
  "postcard",
  "serde",
@@ -9070,6 +9076,7 @@ dependencies = [
  "postcard",
  "serde",
  "sf_rpg",
+ "sf_tunables",
  "sf_ui",
  "sf_ui_inventory",
 ]

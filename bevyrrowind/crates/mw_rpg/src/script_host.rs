@@ -31,7 +31,7 @@ use std::fmt;
 
 use mw_script::ast::{Call, Ident, Target as AstTarget, VarRef};
 use mw_script::functions::Function;
-use mw_script::interp::{Host, MessageArg, ScriptOp};
+use mw_script::interp::{CrimeFn, Host, MessageArg, ScriptOp};
 use mw_script::{AiCall, InstanceHost, LocalKey, StatCall};
 use mw_ui::message::MessageArg as UiArg;
 use sf_records::RecordId;
@@ -49,6 +49,8 @@ pub enum ScriptReport {
     NoSelf { script: String, function: String },
     /// A dialogue-session call (`Choice`, `Goodbye`) in a global script: nothing done.
     OutsideDialogue { script: String, function: String },
+    /// `ShowMap` with an empty prefix: nothing marked (`OpenMW` ends the script there).
+    EmptyShowMap { script: String },
 }
 
 impl fmt::Display for ScriptReport {
@@ -62,6 +64,7 @@ impl fmt::Display for ScriptReport {
             Self::OutsideDialogue { script, function } => {
                 write!(f, "global script {script}: {function} outside dialogue")
             }
+            Self::EmptyShowMap { script } => write!(f, "global script {script}: ShowMap with an empty prefix ignored"),
         }
     }
 }
@@ -319,6 +322,18 @@ impl Host for ScriptHost<'_> {
         self.run.play_sound(api::rid(sound));
     }
 
+    fn say(&mut self, target: &AstTarget, file: &str, text: &str) -> bool {
+        if let Some(t) = self.bind(target, "Say") {
+            self.run.say(t, file, text);
+        }
+        true
+    }
+
+    fn stream_music(&mut self, file: &str) -> bool {
+        self.run.stream_music(file);
+        true
+    }
+
     fn stat(&mut self, target: &AstTarget, call: &StatCall) -> Option<f64> {
         let name = format!("{:?}", call.function);
         Some(
@@ -333,6 +348,18 @@ impl Host for ScriptHost<'_> {
             || if *call == AiCall::CurrentPackage { -1.0 } else { 0.0 },
             |t| self.run.ai(&t, call),
         ))
+    }
+
+    /// Crime is the player's, never a self's: no `bind` needed.
+    fn crime(&mut self, f: CrimeFn) -> Option<f64> {
+        Some(self.run.crime_fn(f))
+    }
+
+    fn show_map(&mut self, prefix: &str) -> bool {
+        if !self.run.show_map(prefix) {
+            self.reports.push(ScriptReport::EmptyShowMap { script: self.script.clone() });
+        }
+        true
     }
 
     /// Script control belongs to the instance set; reached only outside a tick.

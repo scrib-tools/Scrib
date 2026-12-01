@@ -381,7 +381,7 @@ impl DemoTalk {
                     "wells" => self.session.force_goodbye(),
                     _ => {}
                 },
-                DialogueOutput::NoResponse { .. } => {}
+                DialogueOutput::NoResponse { .. } | DialogueOutput::Effect(_) | DialogueOutput::Interjection { .. } => {}
             }
         }
         view.refresh_from(&self.session, &self.db, &DemoRules, &world.topics);

@@ -108,7 +108,7 @@ ShowRestMenu            -                   void   ui          later    -
 MenuTest                num?                void   ui          stub     -
 ToggleMenus|TM          -                   void   console     stub     -
 PlayBink                text,num            void   ui          stub     -
-ShowMap                 id                  void   map         stub     -
+ShowMap                 id                  void   map         live     -
 FillMap                 -                   void   map         stub     -
 
 # --- player -------------------------------------------------------------------------------
@@ -137,7 +137,7 @@ Choice                  any*                void   dialogue    live     -
 Goodbye                 -                   void   dialogue    live     -
 ForceGreeting           -                   void   dialogue    later    r
 ClearInfoActor          -                   void   dialogue    later    r
-Say                     text,text           void   audio       stub     r
+Say                     text,text           void   audio       live     r
 SayDone                 -                   int    audio       stub=1   r
 
 # --- inventory, equipment -----------------------------------------------------------------
@@ -218,10 +218,10 @@ ModFactionReaction      id,id,num           void   faction     stub     -
 GetPCCrimeLevel         -                   int    crime       live     -
 SetPCCrimeLevel         num                 void   crime       live     -
 ModPCCrimeLevel         num                 void   crime       live     -
-PayFine                 -                   void   crime       later    -
-PayFineThief            -                   void   crime       later    -
-GoToJail                -                   void   crime       later    -
-GetPCInJail             -                   int    crime       stub     -
+PayFine                 -                   void   crime       live     -
+PayFineThief            -                   void   crime       live     -
+GoToJail                -                   void   crime       live     -
+GetPCInJail             -                   int    crime       live     -
 
 # --- AI, combat -----------------------------------------------------------------------------
 AIActivate              id,num?             void   ai          later    r
@@ -259,7 +259,7 @@ PlayLoopSound3D         id                  void   audio       stub     r
 PlayLoopSound3DVP       id,num,num          void   audio       stub     r
 StopSound               id                  void   audio       stub     r
 GetSoundPlaying         id                  int    audio       stub     r
-StreamMusic             text                void   audio       stub     -
+StreamMusic             text                void   audio       live     -
 
 # --- weather, sky ---------------------------------------------------------------------------
 ChangeWeather           id,num              void   weather     later    -

@@ -60,6 +60,7 @@ pub mod loading;
 pub mod main_menu;
 pub mod options;
 pub mod pause_menu;
+pub mod replies;
 pub mod saveload;
 pub mod service_list;
 pub mod trade;
@@ -71,6 +72,8 @@ pub mod demo;
 mod tests;
 #[cfg(test)]
 mod tests_services;
+#[cfg(test)]
+mod tests_replies;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -96,6 +99,7 @@ pub use options::{
     OptionKind, OptionRow, OptionsChange, OptionsEvent, OptionsFocus, OptionsModel, OptionsPage,
     OptionsPart, OptionsParts, OptionsScreen,
 };
+pub use replies::{ReplyPanelParts, ReplyPanelView};
 pub use pause_menu::{
     PauseChoice, PauseEntry, PauseMenuEvent, PauseMenuFocus, PauseMenuModel, PauseMenuParts,
     PauseMenuScreen,
@@ -203,6 +207,7 @@ impl Plugin for SfScreensPlugin {
                 (
                     dialogue::spawn_dialogue,
                     hud::spawn_hud,
+                    replies::spawn_reply_panel,
                     keybinds::spawn_keybinds,
                     inventory::spawn_inventory,
                     container::spawn_container,
@@ -238,6 +243,8 @@ impl Plugin for SfScreensPlugin {
                     dialogue::sync_dialogue,
                     dialogue::scroll_dialogue,
                     hud::sync_hud,
+                    replies::tick_reply_panel,
+                    replies::sync_reply_panel,
                     keybinds::sync_keybinds,
                     inventory::sync_inventory,
                     container::sync_container,

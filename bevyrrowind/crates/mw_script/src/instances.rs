@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use crate::aifn::AiCall;
 use crate::ast::{Call, Ident, Script, Target, VarRef, VarType};
 use crate::functions::{Function, FunctionTable};
-use crate::interp::{Host, Interpreter, Locals, MessageArg, RunError, ScriptOp, store};
+use crate::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg, RunError, ScriptOp, store};
 use crate::locals::LocalKey;
 use crate::resolve::Env;
 use crate::statfn::StatCall;
@@ -555,11 +555,23 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
     fn play_sound(&mut self, sound: &Ident) {
         self.inner.play_sound(sound);
     }
+    fn say(&mut self, target: &Target, file: &str, text: &str) -> bool {
+        self.inner.say(target, file, text)
+    }
+    fn stream_music(&mut self, file: &str) -> bool {
+        self.inner.stream_music(file)
+    }
     fn stat(&mut self, target: &Target, call: &StatCall) -> Option<f64> {
         self.inner.stat(target, call)
     }
     fn ai(&mut self, target: &Target, call: &AiCall) -> Option<f64> {
         self.inner.ai(target, call)
+    }
+    fn crime(&mut self, f: CrimeFn) -> Option<f64> {
+        self.inner.crime(f)
+    }
+    fn show_map(&mut self, prefix: &str) -> bool {
+        self.inner.show_map(prefix)
     }
     fn script(&mut self, target: &Target, op: ScriptOp, script: &Ident) -> Option<f64> {
         let id = script.key.clone();

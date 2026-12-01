@@ -41,6 +41,8 @@
 pub mod book;
 mod dialogue;
 mod labels;
+mod option_rows;
+mod replies;
 mod rows;
 mod screen;
 mod search;
@@ -53,9 +55,13 @@ mod tests_dialogue;
 #[cfg(test)]
 mod tests_journal;
 #[cfg(test)]
+mod tests_replies;
+#[cfg(test)]
 mod tests_service_list;
 #[cfg(test)]
 mod tests_trade;
+#[cfg(test)]
+mod tests_option_rows;
 
 pub use book::{
     Block, BlockKey, BlockStyle, FixedWidthMeasure, LinePaginator, Page, PageMetrics, PageSlice,
@@ -66,6 +72,11 @@ pub use dialogue::{
     Entry, EntryId, EntryKind, LinkState, TextRun, TopicLink, TopicRow, ViewLine,
 };
 pub use labels::JournalLabels;
+pub use option_rows::{
+    CheckShown, LIKELY_FROM, OddsBand, OddsEdges, OptionLabels, OptionRowView, UNLIKELY_BELOW, interjection_line, stat_number,
+    option_row,
+};
+pub use replies::{CONFIRM_S, REPLY_ACTIONS, ReplyPanel, ReplyPanelState, ReplyRow};
 pub use rows::{
     Alphabet, LetterTab, QuestRow, TopicIndexRow, letter_tabs, quest_rows, topic_rows,
 };

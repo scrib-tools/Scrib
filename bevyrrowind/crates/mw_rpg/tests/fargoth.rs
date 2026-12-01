@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use mw_install::MorrowindInstall;
 use mw_rpg::{
-    ActorFacts, GlobalNumber, MwDialogue, MwDialogueRules, MwResults, MwView, MwWorld, NpcStates,
+    ActorFacts, GlobalNumber, MwDialogue, MwRuleDialogue, MwResults, MwView, MwWorld, NpcStates,
     ResultCall, ResultEffect, ResultRunner, ResultState, ScriptVar, Target, VarType, rank_name,
     response_id,
 };
@@ -268,7 +268,12 @@ impl Host<'_> {
             ResultEffect::SetGlobal { name, value } => {
                 self.s.globals.insert(name, value);
             }
-            e @ (ResultEffect::MessageBox { .. } | ResultEffect::PlaySound(_)) => {
+            e @ (ResultEffect::MessageBox { .. }
+            | ResultEffect::PlaySound(_)
+            | ResultEffect::Say { .. }
+            | ResultEffect::StreamMusic { .. }
+            | ResultEffect::Crime(_)
+            | ResultEffect::ShowMap { .. }) => {
                 self.events.push(e);
             }
             ResultEffect::Journal { .. } => unreachable!("handled by the caller"),
@@ -293,7 +298,7 @@ fn after(
     let mut effects = Vec::new();
     let mut shown = None;
     {
-        let rules = MwDialogueRules::new(dlg, &*host);
+        let rules = MwRuleDialogue::new(dlg, &*host);
         let state = ResultState {
             world: &host.s.world,
             player: &host.s.pc,
@@ -333,7 +338,7 @@ fn after(
     for effect in effects {
         if let ResultEffect::Journal { quest, index } = &effect {
             let cmd = {
-                let rules = MwDialogueRules::new(dlg, &*host);
+                let rules = MwRuleDialogue::new(dlg, &*host);
                 dlg.journal_command(&host.s.world, quest, *index, GameTime::default(), |t| {
                     rules.expand(&ctx, t)
                 })
@@ -380,7 +385,7 @@ fn run_flow<'a>(flow: &Flow, dlg: &MwDialogue, mut host: Host<'a>) -> Host<'a> {
 
     // The greeting, which links and teaches the topic.
     let (mut session, out) = {
-        let rules = MwDialogueRules::new(dlg, &host);
+        let rules = MwRuleDialogue::new(dlg, &host);
         let opened = DialogueSession::open(&dlg.db, &rules, ctx);
         eprintln!(
             "neutral filter functions in the greeting search: {:?}",
@@ -399,14 +404,14 @@ fn run_flow<'a>(flow: &Flow, dlg: &MwDialogue, mut host: Host<'a>) -> Host<'a> {
 
     let ask = |results: &mut MwResults, host: &mut Host<'_>, session: &mut DialogueSession| {
         let out = session
-            .ask(&dlg.db, &MwDialogueRules::new(dlg, &*host), &topic)
+            .ask(&dlg.db, &MwRuleDialogue::new(dlg, &*host), &topic)
             .unwrap();
         after(dlg, results, host, session, &out)
     };
     let choose =
         |results: &mut MwResults, host: &mut Host<'_>, session: &mut DialogueSession, value| {
             let out = session
-                .choose(&dlg.db, &MwDialogueRules::new(dlg, &*host), value)
+                .choose(&dlg.db, &MwRuleDialogue::new(dlg, &*host), value)
                 .unwrap();
             after(dlg, results, host, session, &out)
         };

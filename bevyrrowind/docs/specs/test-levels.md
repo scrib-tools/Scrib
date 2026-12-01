@@ -321,3 +321,22 @@ N lands/ends the `water_lab` source on the player's sheet, the overlay line read
 `shore` camera) and a `light_tikitorch00` on the dock (27, 1.91, 2.5) for the translucents check (`water-translucents.md`
 WT-5); `the_lab_translucents_resolve_on_the_install` (real install) proves they resolve, carry emitters and sit under
 / above the water. WT-5b adds the camera `bubbles` (11, -2, 0.5) under the water looking east, for scene `level-water-fog`.
+
+## Talk lab (built, DQ-39d, 2026-12-01)
+
+`levels/talk-lab.ron`, scene `level-talk-lab` (camera `talk`, noon, clear; check DJ-15). Three NPCs from the real
+records standing still 20 m apart facing the player's lane: `imperial guard` (the `guard` reply set), `arrille` and
+`elone` (the `common` set). 20 m is past `dialogue.replies.leave_m` (15 m), so walking on to the next NPC is walking
+away from the last one's offer. No lab keys: the reply keys are the game's (1-4, D-pad) and the reply panel confirms each
+pick; one overlay line says what to do (`mw_exterior_bevy/src/level/talk_lab.rs`). Reachability:
+`mw_rpg_bevy` `every_talk_lab_npc_greets_with_quick_replies` reads the cast from the level file. Checks and gated
+options (DJ-11, DQ-42b): Arrille offers the showcase set (`data/dialogue/checks.ron`) under his greeting and "latest
+rumors"; lab keys `=` (Speechcraft and Mercantile +5) and `-` (forget the checks: the dialogue memory is cleared), each
+confirmed by a green line under the overlay for 3 s (`LabCommand`, `mw_rpg_bevy::dialogue::checks`); reachability
+`the_talk_lab_trader_offers_checks_and_gated_options`. Overheard exchange (DJ-16, DQ-45c): `fargoth` and
+`hrisskar flat-foot` stand 3 m apart on a white pad behind the trader (z = -10, 16 m off the lane, out of earshot);
+lab key `0` (`LabCommand::Chat`) starts their next chat from `data/dialogue/chat.ron` (weather, then a rumour that
+teaches "Dwemer"), confirmed by the green line; reachability `the_lab_pair_chats_and_only_a_near_player_reads_it` +
+`the_talk_lab_stands_the_pair_side_by_side`. Voice barks (DJ-7, DQ-25b): lab keys `7` / `8` (`LabCommand::Thief` /
+`Attack`, `mw_rpg_bevy::dialogue::lab_voices`) cue the nearest NPC's Thief / Attack voice, confirmed by the green line;
+reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. Later dialogue checks add their NPCs and keys here.

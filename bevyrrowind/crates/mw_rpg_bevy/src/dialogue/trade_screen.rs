@@ -301,7 +301,7 @@ mod tests {
             .world_mut()
             .spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view)))
             .id();
-        app.insert_resource(ActiveTalk { talk, screen });
+        app.insert_resource(ActiveTalk { talk, screen, cause: sf_rpg::talk::TalkCause::Activate });
         app.world_mut()
             .resource_mut::<ScreenStackRes>()
             .0

@@ -112,7 +112,7 @@ over the W1 AST (the Luau translation W1/W2 is superseded by the interpreter, DQ
 | `ModDisposition n` / `SetDisposition` | `mw_rpg` NPC state: disposition modifier per `ActorKey` (world state, serde) |
 | `ModPCFacRep`, `PCRaiseRank`, `ModReputation`, … | not interpreted yet: neutral value, reported once (M7 factions) |
 | `set <local> to v` / `set <global> to v` | speaker's script locals / globals (host, through `MwWorld`) |
-| `MessageBox "fmt" v… "button"…` / `PlaySound s` | UI / audio events |
+| `MessageBox "fmt" v… "button"…` / `PlaySound s`, `Say f t`, `StreamMusic f` | UI / audio events (`mw_rpg_bevy::dialogue::script_audio`, DQ-14) |
 
 Selection rule for `Journal` text: the INFO under the journal topic whose index equals `n`; if
 none, the stage is set with no entry (vanilla behaviour, verify). Duplicate `Journal` calls at the
@@ -254,6 +254,24 @@ speaker, and `VoiceDirector` stays the one-line gate behind `sf_rpg::barks`.
 Classic keeps OpenMW's triggers and gates (`barks.*` Classic values: no dedupe, cap or gaps; no pre-empt). Modern adds
 dedupe, caps and rule packs as data; compiled Voice rules are the same in both.
 
+**As built (DQ-25b, 2026-12-01).** `voice::select` = `MwRules::voice` with choice 0 (real install: equal to the
+`accepts` scan for every NPC x Voice topic; `VoiceLine.result` added). Host `mw_rpg_bevy::dialogue::barks` (`FixedUpdate`,
+between `GreetSystems::Decide`/`Apply`): Hello asks + `BarkCue` messages -> `BarkQueue` over `MwFacts` on the RPG view,
+`barks.*` tunables bound (`BarkSettings`), `DialogueTick`/`DialogueMemory` resources; per line subtitle toast, result
+script as the speaker (`Rpg::apply`), `BarkLine` out; silent INFO or no `BarkPresenter` -> finished at once; greeting
+said = voiced + presented. `mw_audio_bevy::voices` = cue source (idle, `SayVoice`) + presenter (keys by placement).
+Left: Classic `barks.*` preset values, the memory's save wiring, emitters for flee/attack (AI30) and thief/intruder
+(crime LW9a) write `BarkCue`; the hit bark waits for DQ-12.
+
+**As built (DJ-7 check, 2026-12-01).** Talk lab keys `7`/`8` (`mw_rpg_bevy::dialogue::lab_voices`) cue `bark.thief`
+(Reaction) / `bark.attack` (Combat) for the record NPC nearest the player, the same `BarkCue` crime's witnesses and AI30
+will send; proof `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys` (real install). Owner check DJ-7.
+
+## Crime hooks (DQ-15)
+
+Guards' `PayFine` / `PayFineThief` / two-call `GoToJail`, `GetPCInJail`, `ShowMap`, the arrest globals and the
+arrest hand-off (`TalkRequest`): [dialogue-crime-hooks.md](dialogue-crime-hooks.md).
+
 ## Presentation (DQ-26)
 
 Framework: `superfargoth/docs/specs/dialogue-presentation.md`. **Presets:** Classic = `Classic` presenter (today's
@@ -320,3 +338,17 @@ journal (world state) and shows the last lines greyed within `dialogue.resume.wi
 
 Slice notes (slice 2 `MwDialogue`/`MwDialogueRules`, W3 interpreter, persuasion in the host 2026-11-08) live in
 [archive/rpg-adapter-as-built.md](archive/rpg-adapter-as-built.md).
+
+**DQ-24a (2026-12-01).** `mw_rpg::rules` (`rules.rs`): `MwRules::compile` runs in `MwDialogue::from_topics` (so
+`from_records` too; `MwDialogue::rules`, an `Arc`), criteria as the table above (`mw.*` keys: `MwKey`, readable text,
+a raw `mw.raw.<n>` fallback for ids the dotted form cannot carry: 0 on the install). `MwFacts` over `MwView`; picks
+`topic` (Info Refusal), `greeting`, `voice`, `service_refusal`. Real install: 28,045 rules, 114,565 criteria, built in
+~0.17 s; equivalence exact over 902,268 queries (142 speakers x 3 states x every topic), 0.70 µs/query vs 2.51 for
+`accepts` (debug test build).
+
+**DQ-24b (2026-12-01).** `sf_rpg::DialogueRules` gained `select` / `select_greeting` (default: the first-accepted
+scan; `DialogueDb::select*` delegate), so the session, `available_topics` and `choose` need no change. `mw_rpg::
+MwRuleDialogue` (`rule_dialogue.rs`) answers them, `fallback` (Info Refusal), `speaker_answers` and `service_refusal`
+with rule queries (`MwRules::topic_pick` / `info_refusal`); text and `accepts` stay on `MwDialogueRules`, the oracle.
+The game (`mw_rpg_bevy` dialogue, services), fargoth and the DQ-3 trace use it. Install: 2.69 M session-path checks
+exact; DQ-3 output identical (15 / 355), 1.8 -> 1.4 s. `options()` comes with DQ-41a. Voice stays on `accepts` until DQ-25b.

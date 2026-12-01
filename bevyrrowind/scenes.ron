@@ -1261,6 +1261,17 @@
             flags: ["--weather", "clear"],
             checks: ["WA-22", "WA-23"],
         ),
+        // ---- talk lab (levels/talk-lab.ron, DQ-39d) ----
+        (
+            name: "level-talk-lab",
+            level: "talk-lab",
+            camera: "talk",
+            hour: 12.0,
+            description: "Talk lab (DQ-39d): an Imperial guard, a trader (Arrille) and a scout (Elone) from the real records, 20 m apart, facing the lane, noon, clear (F11 player at the camera; walk up to one to be greeted; 1-4 or the D-pad picks a quick reply; wait or walk on to ignore; cameras talk, overview)",
+            look_for: "each greeting shows 2-3 replies under its subtitle with a shrinking bar while you keep walking; a pick stays highlighted a moment, then the NPC answers; the guard's 'I'd like a word.' opens the dialogue window; waiting or walking 15 m away lets the panel fade",
+            flags: ["--weather", "clear"],
+            checks: ["DJ-15"],
+        ),
         (
             name: "level-water-fog",
             level: "water-lab",

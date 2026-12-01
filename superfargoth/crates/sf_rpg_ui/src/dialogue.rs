@@ -15,7 +15,7 @@
 //! a session step).
 
 use std::collections::vec_deque;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 use sf_rpg::service::{ServiceOffer, ServiceRequest};
@@ -24,6 +24,8 @@ use sf_rpg::{
     RpgEvent, SessionState, TopicKind, Topics,
 };
 use sf_ui::{ListFilter, ListModel, SortSpec, UiValue, ViewModel};
+
+use crate::option_rows::OptionRowView;
 
 /// Scrollback length kept by [`DialogueView::new`] (oldest entries drop first).
 pub const DEFAULT_MAX_ENTRIES: usize = 256;
@@ -41,6 +43,10 @@ pub enum DialogueRequest {
         action: ActionId,
         option: Option<ActionId>,
     },
+    /// A rule option under the last line (DQ-42): the host routes it to
+    /// `DialogueSession::pick_option` with its rule database, so [`DialogueRequest::apply`]
+    /// does nothing here.
+    PickOption(i32),
 }
 
 impl DialogueRequest {
@@ -59,7 +65,7 @@ impl DialogueRequest {
                 session.goodbye();
                 Ok(Vec::new())
             }
-            Self::Action { .. } => Ok(Vec::new()),
+            Self::Action { .. } | Self::PickOption(_) => Ok(Vec::new()),
         }
     }
 
@@ -306,6 +312,11 @@ pub enum EntryKind {
     JournalUpdated {
         quests: Vec<RecordId>,
     },
+    /// A skill interjection (DQ-42): the player's own thought, shown in the skill's name.
+    Interjection {
+        skill: String,
+        text: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -353,6 +364,8 @@ pub enum DialogueFocus {
     },
     /// An index into [`DialogueView::choices`].
     Choice(usize),
+    /// An index into [`DialogueView::options`] (DQ-42).
+    Option(usize),
     Goodbye,
     /// An action button ([`DialogueView::actions`]), above the topics in the list region.
     Action(ActionId),
@@ -394,6 +407,10 @@ pub struct DialogueView {
     /// Asked in this conversation (marks rows known before the host's `HearLine` lands).
     asked: BTreeSet<RecordId>,
     choices: Vec<Choice>,
+    /// Rule options under the last line, from the host (DQ-42); hidden ones are not here.
+    options: Vec<OptionRowView>,
+    /// Skill ids -> display names for interjections (the id's text when missing).
+    skill_names: BTreeMap<RecordId, String>,
     /// Host-supplied buttons above the topic list.
     actions: Vec<DialogueAction>,
     /// The action whose submenu is open (modal: only its options are live).
@@ -428,6 +445,8 @@ impl DialogueView {
             heard: BTreeSet::new(),
             asked: BTreeSet::new(),
             choices: Vec::new(),
+            options: Vec::new(),
+            skill_names: BTreeMap::new(),
             actions: Vec::new(),
             submenu: None,
             focus: None,
@@ -507,6 +526,26 @@ impl DialogueView {
         &self.choices
     }
 
+    /// The rule options under the last line (shown while talking; locked ones greyed).
+    pub fn options(&self) -> &[OptionRowView] {
+        &self.options
+    }
+
+    /// The host's option rows after each step (`option_rows::option_row` over
+    /// `DialogueSession::options`); empty when the line carries none.
+    pub fn set_options(&mut self, options: Vec<OptionRowView>) {
+        if options != self.options {
+            self.options = options;
+            self.version += 1;
+            self.settle_focus();
+        }
+    }
+
+    /// Display names of the skills interjections speak in.
+    pub fn set_skill_names(&mut self, names: BTreeMap<RecordId, String>) {
+        self.skill_names = names;
+    }
+
     /// The action buttons, in display order (above the topic list).
     pub fn actions(&self) -> &[DialogueAction] {
         &self.actions
@@ -561,6 +600,12 @@ impl DialogueView {
     /// Appends the shown lines of a session step. Other outputs are the host's business.
     pub fn apply_outputs(&mut self, db: &DialogueDb, outputs: &[DialogueOutput]) {
         for out in outputs {
+            if let DialogueOutput::Interjection { skill, text, .. } = out {
+                let skill = self.skill_names.get(skill).cloned().unwrap_or_else(|| skill.as_str().to_owned());
+                let id = self.push(EntryKind::Interjection { skill, text: text.clone() });
+                self.scroll_to = Some(id);
+                continue;
+            }
             let DialogueOutput::Line {
                 topic,
                 response,
@@ -745,6 +790,12 @@ impl DialogueView {
                 DialogueRequest::Ask(self.link_at(*entry, *run)?.topic.clone())
             }
             DialogueFocus::Choice(index) => DialogueRequest::Choose(self.choices[*index].value),
+            DialogueFocus::Option(index) => {
+                let row = &self.options[*index];
+                let (value, label) = (row.value, row.label.clone());
+                self.push(EntryKind::Chosen { label });
+                DialogueRequest::PickOption(value)
+            }
             DialogueFocus::Goodbye => DialogueRequest::Goodbye,
         };
         self.move_focus(Some(target), false);
@@ -760,7 +811,7 @@ impl DialogueView {
                     label: label.unwrap_or_default(),
                 });
             }
-            DialogueRequest::Goodbye | DialogueRequest::Action { .. } => {}
+            DialogueRequest::Goodbye | DialogueRequest::Action { .. } | DialogueRequest::PickOption(_) => {}
         }
         Some(request)
     }
@@ -899,10 +950,14 @@ impl DialogueView {
         items
     }
 
-    /// Live action buttons, then topic rows in display order, then goodbye.
+    /// Pickable rule options, live action buttons, then topic rows in display order, then
+    /// goodbye.
     fn list_items(&mut self) -> Vec<DialogueFocus> {
-        let mut items: Vec<DialogueFocus> =
-            self.live_actions().into_iter().map(DialogueFocus::Action).collect();
+        let mut items: Vec<DialogueFocus> = (0..self.options.len())
+            .filter(|i| self.options[*i].enabled)
+            .map(DialogueFocus::Option)
+            .collect();
+        items.extend(self.live_actions().into_iter().map(DialogueFocus::Action));
         items.extend(self.topics.view().iter().cloned().map(DialogueFocus::Topic));
         items.push(DialogueFocus::Goodbye);
         items
@@ -975,6 +1030,9 @@ impl DialogueView {
                 .is_some_and(|l| l.state != LinkState::Unavailable),
             (DialogueMode::Talking | DialogueMode::GoodbyeOnly, DialogueFocus::Goodbye) => true,
             (DialogueMode::Choosing, DialogueFocus::Choice(index)) => *index < self.choices.len(),
+            (DialogueMode::Talking, DialogueFocus::Option(index)) => {
+                self.options.get(*index).is_some_and(|o| o.enabled)
+            }
             _ => false,
         }
     }

@@ -1,0 +1,202 @@
+//! Dialogue option rows (dialogue-checks.md "Goal", DQ-42): the text of each option under an NPC's
+//! line, from its [`OptionState`] and check. Bevy-free; the dialogue window only reads it.
+//!
+//! - Open: the option's text.
+//! - Locked by a requirement: greyed, with what it needs and what the player has (Cyberpunk 2077's
+//!   dulled option with "4/6"): `[Persuasion 35/40] Convince him`.
+//! - Locked by a failed check: greyed, `[Failed]`, until its retry rule reopens it.
+//! - A rolled check: its odds as a band and a percent (BG3 shows the difficulty and bonus, Disco
+//!   Elysium a difficulty name and the percent): `[Persuasion: Likely 62%] Convince him`. A score
+//!   check (no die) shows have/need like a requirement (Fallout: New Vegas).
+//! - A `critical` check ("one chance", Disco Elysium's red checks) adds its mark.
+//!
+//! The band comes from the odds, not the difficulty, so it reads the same whatever scale an
+//! adapter's stats use. Words are [`OptionLabels`] (localisable data); the band edges are tunables.
+
+use sf_rpg::options::{OptionRow, OptionState};
+use sf_rpg::rules::Req;
+use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+
+pub const UNLIKELY_BELOW: Def<u32> = def!(count "ui.dialogue.odds_unlikely_below" = 350)
+    .range(1, 999)
+    .unit(Unit::Count)
+    .help("Check odds (permille) below which the option reads 'Unlikely'")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+pub const LIKELY_FROM: Def<u32> = def!(count "ui.dialogue.odds_likely_from" = 650)
+    .range(1, 999)
+    .unit(Unit::Count)
+    .help("Check odds (permille) from which the option reads 'Likely'")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// A check's chance in words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OddsBand {
+    /// 0 %.
+    Impossible,
+    Unlikely,
+    Even,
+    Likely,
+    /// 100 %.
+    Certain,
+}
+
+/// The band edges in permille ([`UNLIKELY_BELOW`], [`LIKELY_FROM`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OddsEdges {
+    pub unlikely_below: u32,
+    pub likely_from: u32,
+}
+
+impl Default for OddsEdges {
+    fn default() -> Self {
+        Self { unlikely_below: UNLIKELY_BELOW.default_value(), likely_from: LIKELY_FROM.default_value() }
+    }
+}
+
+impl OddsEdges {
+    pub fn band(&self, permille: u32) -> OddsBand {
+        match permille {
+            0 => OddsBand::Impossible,
+            p if p >= 1000 => OddsBand::Certain,
+            p if p < self.unlikely_below => OddsBand::Unlikely,
+            p if p >= self.likely_from => OddsBand::Likely,
+            _ => OddsBand::Even,
+        }
+    }
+}
+
+/// The window's words (English defaults; a host localises them).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptionLabels {
+    pub impossible: String,
+    pub unlikely: String,
+    pub even: String,
+    pub likely: String,
+    pub certain: String,
+    pub failed: String,
+    pub one_chance: String,
+}
+
+impl Default for OptionLabels {
+    fn default() -> Self {
+        Self {
+            impossible: "Impossible".into(),
+            unlikely: "Unlikely".into(),
+            even: "Even".into(),
+            likely: "Likely".into(),
+            certain: "Certain".into(),
+            failed: "Failed".into(),
+            one_chance: "One chance".into(),
+        }
+    }
+}
+
+impl OptionLabels {
+    pub fn band(&self, band: OddsBand) -> &str {
+        match band {
+            OddsBand::Impossible => &self.impossible,
+            OddsBand::Unlikely => &self.unlikely,
+            OddsBand::Even => &self.even,
+            OddsBand::Likely => &self.likely,
+            OddsBand::Certain => &self.certain,
+        }
+    }
+}
+
+/// A check as the window shows it (the host reads the check record and calls `checks::odds`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CheckShown {
+    /// The tested stat's display name.
+    pub stat: String,
+    /// `checks::odds` now, permille.
+    pub odds: u32,
+    /// A score check (no die): shown as have/need.
+    pub score: bool,
+    pub have: f64,
+    pub dc: i32,
+    pub critical: bool,
+}
+
+/// One option row as shown. Hidden options have none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptionRowView {
+    /// What the host's `pick_option` expects.
+    pub value: i32,
+    /// The option's own text.
+    pub label: String,
+    /// The bracketed parts before it (requirements, odds, failed, one chance), in order.
+    pub tags: Vec<String>,
+    /// Pickable now (open); a locked row is shown greyed.
+    pub enabled: bool,
+    pub band: Option<OddsBand>,
+}
+
+impl OptionRowView {
+    /// `[tag] [tag] label`.
+    pub fn text(&self) -> String {
+        self.tags.iter().map(|t| format!("[{t}] ")).chain(std::iter::once(self.label.clone())).collect()
+    }
+}
+
+/// A stat number: whole numbers without decimals, else one decimal.
+pub fn stat_number(v: f64) -> String {
+    if v.fract() == 0.0 { format!("{v:.0}") } else { format!("{v:.1}") }
+}
+
+/// `name have/need` for a numeric requirement, else its name alone.
+fn req_tag(req: &Req, name: &str) -> String {
+    match (req.have(), req.need()) {
+        (Some(have), Some(need)) => format!("{name} {}/{}", stat_number(have), stat_number(need)),
+        (None, Some(need)) => format!("{name} -/{}", stat_number(need)),
+        _ => name.to_owned(),
+    }
+}
+
+/// The row of `row` (`None` when hidden). `label` is the option's rendered text, `check` the
+/// check it rolls (if any), `req_name` a requirement's display name.
+pub fn option_row(
+    row: &OptionRow,
+    label: &str,
+    check: Option<&CheckShown>,
+    req_name: &dyn Fn(&Req) -> String,
+    labels: &OptionLabels,
+    edges: OddsEdges,
+) -> Option<OptionRowView> {
+    let mut tags = Vec::new();
+    let (enabled, failed) = match &row.state {
+        OptionState::Hidden => return None,
+        OptionState::Open => (true, false),
+        OptionState::Locked { reqs, failed } => {
+            tags.extend(reqs.iter().map(|r| req_tag(r, &req_name(r))));
+            (false, *failed)
+        }
+    };
+    let mut band = None;
+    if failed {
+        tags.push(labels.failed.clone());
+    } else if let Some(c) = check {
+        if c.score {
+            tags.push(format!("{} {}/{}", c.stat, stat_number(c.have), c.dc));
+        } else {
+            let b = edges.band(c.odds);
+            band = Some(b);
+            tags.push(format!("{}: {} {}%", c.stat, labels.band(b), (c.odds + 5) / 10));
+        }
+    }
+    if check.is_some_and(|c| c.critical) {
+        tags.push(labels.one_chance.clone());
+    }
+    Some(OptionRowView { value: row.value, label: label.to_owned(), tags, enabled, band })
+}
+
+/// A skill interjection as one line, `SKILL - text`: the skill speaks, not the NPC.
+pub fn interjection_line(skill: &str, text: &str) -> String {
+    format!("{} - {text}", skill.to_uppercase())
+}

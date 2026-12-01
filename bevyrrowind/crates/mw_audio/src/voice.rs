@@ -25,7 +25,7 @@
 
 use std::collections::HashMap;
 
-use mw_rpg::{ActorFacts, GlobalNumber, MwDialogue, MwDialogueRules, MwView};
+use mw_rpg::{ActorFacts, GlobalNumber, MwDialogue, MwDialogueRules, MwFacts, MwView};
 use sf_audio::{Attenuation, Bus, CueBank, DuckRule, DuckTrigger, Rng, SoundBank, SoundFile, SoundGroup};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
@@ -78,6 +78,8 @@ pub struct VoiceLine {
     pub cue: RecordId,
     /// The INFO text with macros expanded (subtitles).
     pub subtitle: String,
+    /// The INFO's result script, run as the speaker when the line is said (`OpenMW` `say`).
+    pub result: String,
 }
 
 /// The cue (and bank id) of an INFO sound field: `voice/<path>`, lower case, forward slashes.
@@ -85,14 +87,21 @@ pub fn voice_cue(sound_path: &str) -> RecordId {
     RecordId::new(&format!("voice/{}", sound_path.trim_start_matches(['\\', '/']).replace('\\', "/").to_ascii_lowercase()))
 }
 
-/// The first INFO under `topic` that `ctx`'s speaker passes, if it has a sound. An INFO that
+/// The first INFO under `topic` that `ctx`'s speaker passes, if it has a sound: a `Best` query on
+/// the compiled rules ([`mw_rpg::MwRules::voice`], DQ-25b) with choice 0 pending, as `OpenMW`'s
+/// `DialogueManager::say` builds its `Filter(actor, 0, ..)` (`dialoguemanagerimp.cpp` :625-664 at
+/// 4e718b50): an INFO testing `Choice = 0` passes, any other `Choice` test fails. An INFO that
 /// passes without a sound is still the pick (the speaker stays silent), as in the original.
+/// `ctx.choice` is ignored. The game's host runs the same query through `sf_rpg::barks`.
 pub fn select(dialogue: &MwDialogue, view: &dyn MwView, ctx: &ConversationCtx, topic: VoiceTopic) -> Option<VoiceLine> {
-    let rules = MwDialogueRules::new(dialogue, view);
-    let topic = topic.topic();
-    let response = dialogue.db.select(&rules, ctx, &topic)?;
-    line(dialogue, &rules, ctx, topic, response)
+    let ctx = ConversationCtx { choice: Some(SAY_CHOICE), ..ctx.clone() };
+    let facts = MwFacts::new(&dialogue.rules, view);
+    let (topic, response) = dialogue.rules.voice(&ctx, topic.name(), &facts)?;
+    line(dialogue, &MwDialogueRules::new(dialogue, view), &ctx, topic, response)
 }
+
+/// The choice a voice search has pending (`OpenMW` `say`: `Filter(actor, 0, talkedToPlayer)`).
+pub const SAY_CHOICE: i32 = 0;
 
 /// The greeting a conversation opens with, if its INFO is voiced.
 pub fn select_greeting(dialogue: &MwDialogue, view: &dyn MwView, ctx: &ConversationCtx) -> Option<VoiceLine> {
@@ -112,14 +121,19 @@ fn line(
     if info.sound_path.trim().is_empty() {
         return None;
     }
-    Some(VoiceLine { cue: voice_cue(&info.sound_path), subtitle: rules.expand(ctx, &info.text), topic, response })
+    Some(VoiceLine {
+        cue: voice_cue(&info.sound_path),
+        subtitle: rules.expand(ctx, &info.text),
+        result: info.script_text.clone(),
+        topic,
+        response,
+    })
 }
 
-/// Named scaffold `BarkView`: the world as barks see it until the game's `MwView` exists
-/// (ROADMAP 2.4, dialogue wiring): speaker and player facts, the `GLOB` start values, no
-/// script locals (`NotLocal` passes, `Local` fails), every quest at stage 0, no items or
-/// deaths, the speaker's base disposition, unimplemented functions neutral (0). Removal path:
-/// the host passes its own `MwView` to [`select`] instead.
+/// A new game's world as one speaker sees it, for tools and the real-install tests (the game's
+/// barks read the RPG host's own `MwView` since DQ-25b): speaker and player facts, the `GLOB`
+/// start values, no script locals (`NotLocal` passes, `Local` fails), every quest at stage 0, no
+/// items or deaths, the speaker's base disposition, unimplemented functions neutral (0).
 pub struct BarkView<'a> {
     pub records: &'a RecordDb,
     pub speaker: ActorFacts,

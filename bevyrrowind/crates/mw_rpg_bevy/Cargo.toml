@@ -14,6 +14,8 @@ bevy_ecs = { workspace = true, features = ["std"] }
 bevy_enhanced_input.workspace = true
 bevy_input = { workspace = true, features = ["keyboard"] }
 bevy_log.workspace = true
+# The bark host's fixed rate (`dialogue::barks`, DQ-25b); already in the graph through `bevy_app`.
+bevy_time = { workspace = true, features = ["std"] }
 # Walk-away distance (`dialogue/walk_away.rs`).
 bevy_transform.workspace = true
 bevy_ui.workspace = true
@@ -24,6 +26,9 @@ mw_controls_bevy.workspace = true
 # Morrowind's MGEF table for the effects glue (`effects`).
 mw_effects.workspace = true
 mw_game_core.workspace = true
+# The guards' crime hooks (`dialogue/crime_hooks.rs`, DQ-15b): `MwCrimeScript`, the arrest dialogue globals and their
+# GMSTs (Bevy-free core).
+mw_crime.workspace = true
 # The verb rule of the talk and take defaults (`runs_default`, IN32c2; Bevy-free).
 mw_interaction.workspace = true
 mw_records.workspace = true
@@ -39,12 +44,19 @@ mw_walkers_bevy.workspace = true
 # Overlay `stats` blobs (`stats`).
 postcard.workspace = true
 serde.workspace = true
+# `ExchangeHost::players_near` returns a `SmallVec` (`dialogue::exchanges`, DQ-45c); already in the graph.
+smallvec.workspace = true
 # The dialogue partner's tier pin (`dialogue::pin`, MA20b); already in the graph through
 # `mw_walkers_bevy`.
 sf_ai.workspace = true
 sf_ai_bevy.workspace = true
+# Script `PlaySound` to audio (`dialogue::script_audio`, DQ-14); already in the graph through `mw_doors_bevy`.
+sf_audio_bevy.workspace = true
 # The content's calendar the `MWScript` date globals follow (`services::sync_clock`).
 sf_calendar = { workspace = true, features = ["bevy"] }
+# The exchanges' hearing ray on the physics probe (`dialogue::exchanges`, DQ-45c: `GroundProbe`,
+# `ProbeQuery`); Bevy-free, already in the graph through `sf_physics_bevy`.
+sf_controller.workspace = true
 # `Readiness`: whether the player's weapon is drawn for a bash (`bash`, IN37c3); already in the graph.
 sf_character.workspace = true
 sf_character_bevy = { workspace = true, features = ["world"] }
@@ -57,7 +69,9 @@ sf_effects_bevy.workspace = true
 sf_interaction_bevy.workspace = true
 sf_physics_bevy.workspace = true
 sf_records.workspace = true
-sf_rpg.workspace = true
+# `bevy`: `BarkCue`/`BarkLine`/`BarkCut` messages and the queue, memory and tick resources
+# (`dialogue::barks`, DQ-25b).
+sf_rpg = { workspace = true, features = ["bevy"] }
 sf_rpg_ui.workspace = true
 sf_tunables_bevy.workspace = true
 sf_script_bevy.workspace = true
@@ -76,8 +90,6 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
-# The effects glue's headless test (fixed tick).
-bevy_time = { workspace = true, features = ["std"] }
 # The moved tests: the RPG state round trip and the installed game's records.
 mw_install.workspace = true
 mw_vfs.workspace = true

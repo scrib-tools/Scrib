@@ -9,7 +9,7 @@ use sf_rpg::{
 };
 
 use crate::{
-    GlobalNumber, MwResults, MwWorld, ResultCall, ResultEffect, ResultError, ResultReport,
+    CrimeCall, GlobalNumber, MwResults, MwWorld, ResultCall, ResultEffect, ResultError, ResultReport,
     ResultRunner, ResultState, ScriptVar, Target, VarType,
 };
 
@@ -23,9 +23,14 @@ struct TestWorld {
     globals: HashMap<RecordId, GlobalNumber>,
     vars: HashMap<(Target, RecordId), ScriptVar>,
     items: HashMap<(Target, RecordId), u64>,
+    /// `GetPCInJail`'s world answer.
+    jailed: bool,
 }
 
 impl MwWorld for TestWorld {
+    fn pc_in_jail(&self, _: &ConversationCtx) -> bool {
+        self.jailed
+    }
     fn global(&self, name: &RecordId) -> Option<GlobalNumber> {
         self.globals.get(name).copied()
     }
@@ -283,6 +288,29 @@ fn ui_session_and_sound_effects() {
     );
 }
 
+/// DQ-14: `Say` names its speaker and the normalized voice path under `sound/` (`OpenMW`
+/// `correctSoundPath`), the text kept as the subtitle; `StreamMusic` the track under `music/`.
+#[test]
+fn say_and_stream_music_effects() {
+    let mut f = Fixture::new();
+    let effects = f.run(
+        "Say \"Vo\\Misc\\Yagrum_1.MP3\" \"Welcome, %PCName.\"\nplayer->Say \"\\vo\\.\\x.wav\" \"\"\n\
+         StreamMusic \"Special\\MW_Triumph.mp3\"",
+    );
+    assert_eq!(
+        effects,
+        [
+            ResultEffect::Say {
+                target: Target::Speaker,
+                path: "sound/vo/misc/yagrum_1.mp3".into(),
+                subtitle: "Welcome, %PCName.".into()
+            },
+            ResultEffect::Say { target: Target::Player, path: "sound/vo/x.wav".into(), subtitle: String::new() },
+            ResultEffect::StreamMusic { path: "music/special/mw_triumph.mp3".into() },
+        ]
+    );
+}
+
 #[test]
 fn unhandled_functions_are_reported_once() {
     let mut f = Fixture::new();
@@ -355,4 +383,34 @@ fn message_box_formats_as_openmw() {
             },
         ]
     );
+}
+
+/// DQ-15a: the crime calls and `ShowMap` become effects in call order; `GetPCInJail` reads the
+/// world, and 1 after a `GoToJail` earlier in the same result; an empty prefix is reported once
+/// and dropped.
+#[test]
+fn crime_calls_show_map_and_jail_reads() {
+    let mut f = Fixture::new();
+    let state = |v: f32| ResultEffect::SetLocal { target: Target::Speaker, name: id("state"), value: v };
+    assert_eq!(
+        f.run("set state to GetPCInJail
+PayFine
+PayFineThief
+GoToJail
+set state to GetPCInJail
+ShowMap \"Vivec\""),
+        [
+            state(0.0),
+            ResultEffect::Crime(CrimeCall::PayFine),
+            ResultEffect::Crime(CrimeCall::PayFineThief),
+            ResultEffect::Crime(CrimeCall::GoToJail),
+            state(1.0),
+            ResultEffect::ShowMap { prefix: "Vivec".into() },
+        ]
+    );
+    f.env.jailed = true;
+    assert_eq!(f.run_as("in_jail", "set state to GetPCInJail").unwrap(), [state(1.0)]);
+    assert_eq!(f.run_as("empty", "ShowMap \"\"
+PayFine").unwrap(), [ResultEffect::Crime(CrimeCall::PayFine)]);
+    assert_eq!(f.results.drain_reports(), [ResultReport::EmptyShowMap]);
 }

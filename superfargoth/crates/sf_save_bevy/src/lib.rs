@@ -36,6 +36,8 @@ mod tests_ai;
 #[cfg(test)]
 mod tests_budget;
 #[cfg(test)]
+mod tests_dialogue;
+#[cfg(test)]
 mod tests_effects;
 #[cfg(test)]
 mod tests_formats;

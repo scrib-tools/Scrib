@@ -40,6 +40,7 @@
 //! 0..=100.
 
 use serde::{Deserialize, Serialize};
+use sf_rpg::checks::{CheckMode, CheckRules, CheckSpec, odds};
 use sf_rpg::{ActorKey, PlayerId};
 use sf_stats::{SheetRead, StatOp};
 
@@ -396,6 +397,40 @@ pub fn persuasion_roll(speaker: ActorKey, player: PlayerId, tick: u64, attempt: 
     let words = [speaker.0 as u64, (speaker.0 >> 64) as u64, u64::from(player.index()), tick, u64::from(attempt)];
     let h = words.iter().fold(SALT, |h, w| splitmix64(h ^ w));
     u8::try_from(h % 100).unwrap_or(0)
+}
+
+/// Faces of the persuasion roll (`Misc::Rng::roll0to99`).
+// tunables: const (the die of Morrowind's roll, a format of its rules)
+const PERSUASION_FACES: u32 = 100;
+
+/// Persuasion as a framework check (dialogue-checks.md "Morrowind", DQ-43a): built per attempt
+/// from that attempt's [`PersuasionInput`], so `sf_rpg::checks::odds` counts the same
+/// [`persuasion_change`] that resolves it over every roll 0..=99 (`iPerMinChance` included).
+/// It ignores the `CheckSpec` and the stat: both sides are in `input`. The margin is the
+/// temporary disposition change the roll would give.
+#[derive(Clone, Copy, Debug)]
+pub struct MwPersuasionRules<'a> {
+    pub input: PersuasionInput,
+    pub gmst: &'a MwGmst,
+}
+
+impl CheckRules for MwPersuasionRules<'_> {
+    fn faces(&self, _: CheckSpec) -> u32 {
+        PERSUASION_FACES
+    }
+
+    fn pass(&self, _: CheckSpec, _: f64, roll: u32) -> (bool, i32) {
+        let roll = u8::try_from(roll).unwrap_or(u8::MAX);
+        let out = persuasion_change(&PersuasionInput { roll, ..self.input }, self.gmst);
+        (out.success, out.temp_change)
+    }
+}
+
+/// The odds of `input`'s attempt in permille (its `roll` is ignored): the share of rolls
+/// 0..=99 [`persuasion_change`] calls a success, through `sf_rpg::checks::odds`.
+pub fn persuasion_odds(input: &PersuasionInput, g: &MwGmst) -> u32 {
+    let spec = CheckSpec { dc: 0, mode: CheckMode::Roll };
+    odds(&MwPersuasionRules { input: *input, gmst: g }, spec, 0.0)
 }
 
 /// The player's Speechcraft use after an attempt (`skillUsageSucceeded(player, Speechcraft,

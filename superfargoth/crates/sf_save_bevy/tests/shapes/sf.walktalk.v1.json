@@ -1,0 +1,97 @@
+{
+  "ActorKey": {
+    "NEWTYPESTRUCT": "U128"
+  },
+  "FollowUp": {
+    "STRUCT": [
+      {
+        "concept": "STR"
+      },
+      {
+        "delay_ticks": "U32"
+      },
+      {
+        "who": {
+          "TYPENAME": "FollowWho"
+        }
+      }
+    ]
+  },
+  "FollowWho": {
+    "ENUM": {
+      "0": {
+        "Speaker": "UNIT"
+      },
+      "1": {
+        "Listener": "UNIT"
+      }
+    }
+  },
+  "PlayerKey": {
+    "NEWTYPESTRUCT": "U128"
+  },
+  "ShownLine": {
+    "STRUCT": [
+      {
+        "topic": "STR"
+      },
+      {
+        "response": "STR"
+      },
+      {
+        "text": "STR"
+      }
+    ]
+  },
+  "WalkSave": {
+    "STRUCT": [
+      {
+        "speaker": {
+          "TYPENAME": "ActorKey"
+        }
+      },
+      {
+        "player": {
+          "TYPENAME": "PlayerKey"
+        }
+      },
+      {
+        "pause_m": "F32"
+      },
+      {
+        "resume_m": "F32"
+      },
+      {
+        "history": {
+          "SEQ": {
+            "TYPENAME": "ShownLine"
+          }
+        }
+      },
+      {
+        "next": {
+          "OPTION": {
+            "TYPENAME": "FollowUp"
+          }
+        }
+      },
+      {
+        "played": "U16"
+      },
+      {
+        "paused_age": "U64"
+      }
+    ]
+  },
+  "WalkTalksSave": {
+    "STRUCT": [
+      {
+        "talks": {
+          "SEQ": {
+            "TYPENAME": "WalkSave"
+          }
+        }
+      }
+    ]
+  }
+}

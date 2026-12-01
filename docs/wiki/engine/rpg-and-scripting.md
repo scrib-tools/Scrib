@@ -10,8 +10,94 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   (`quest.rs:34`), `Journal` (`:129`), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
   No rules or formats: hooks `DialogueRules`, `EquipRules`, `LinkRules`, `ServiceRules`. All saved data is plain serde
   keyed by stable ids.
-- **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list; screens never read `sf_rpg`. Widgets
-  live in `sf_ui_screens` (see ui-and-menus).
+- **Dialogue rules and barks** (`sf_rpg::rules`, `sf_rpg::barks`; spec dialogue-rules.md): a rule DB queried by
+  concept (`RuleDb::select`), `DialogueMemory` (once, cooldown, recency, `memory.*`; save `sf/dialogue` v1) and the
+  `BarkQueue` (cues in, TTL, urgency order, dedupe, gates, cap + pre-empt, query budget, `BarkLine` out; `run` in
+  `barks/mod.rs`). Morrowind INFOs compile onto it at load (`mw_rpg::rules`, `MwDialogue::rules`; equal to `accepts`
+  on the install). Since DQ-24b the game's dialogue session, topic list, link learning and refusals pick through it (`mw_rpg::MwRuleDialogue`, the `DialogueRules::select` hooks).
+  Voice barks (DQ-25b): the RPG host runs the queue on the fixed tick (`mw_rpg_bevy::dialogue::barks`; `BarkCue`
+  messages in, every cue with `event.choice = 0` as OpenMW's `say`; the walkers' Hello asks as a `bark.greet` cue
+  answered that tick), facts from its own view, then per line the subtitle toast, the INFO result script as the
+  speaker and `BarkLine`/`BarkCut` out; `mw_audio_bevy::voices` (dev) turns idle chatter and `SayVoice` into cues and
+  plays lines (`BarkPresenter`; it reports ends with `BarkQueue::finished`). No AI flee/combat or crime witness
+  emitter exists yet (AI30, LW9a): they write `BarkCue`.
+  Exchanges (DQ-45a, `sf_rpg::exchange`, spec dialogue-exchanges.md): a `ChatCue { a, b, concept }` starts a two-NPC
+  chain of `chat.*` queries through `then` (`Listener` swaps roles), paced on the host from `LineTiming`; each line holds
+  its speaker in the `BarkQueue` (`hold`; an urgent bark cuts it, `BarkTick.cut_held`, then `ExchangeRunner::cancel`).
+  Each line lists who hears it (`ExchangeLine.heard`: players within `exchanges.hear_m` of its speaker, x `occluded_mul`
+  without line of sight; `event.overheard` in the query); a heard line a criterion reads (`RuleDb::heard_read`) or that
+  teaches is remembered as `memory.player.heard.<rule>` (`DialogueMemory::record_heard`) and its `DialogueEffect::Learn`
+  goes out once per player (`ExchangeTick.learned`; the game maps `Learn` to AddTopic). The game runs it in
+  `mw_rpg_bevy/src/dialogue/exchanges.rs` (`FixedUpdate` after the barks; hearing ray on the physics probe at
+  `mw.exchanges.ear_height_m`; lines as "Name: line" toasts for a hearing player); content `data/dialogue/chat.ron`;
+  nothing sends `ChatCue` yet but the talk lab's `0` key (AI42/AI42b will).
+  Walking talks (DQ-46a, `sf_rpg::walk`): a session in `SessionMode::Walking` plays its own `walk.*` rule chain
+  (`DialogueSession::open_walking`, then `walk_tick(now, dist_m, env, mem)` each host tick; lines paced by the shared
+  `LinePacing`); past `pause_m` it pauses (line cut, replayed on resume within `resume_m`; a timed choice's deadline moves
+  by the pause), `pause`/`resume` hold it for the host, past `dialogue.walk.end_m` or the pause timeout `walk_tick` reports
+  `WalkChange::End(Left)` and the host calls `interrupt` (`ResumeRecord.next` keeps the unplayed step). Claims via
+  `Conversations::claim_walking` never block saving; open talks save as `sf/walktalk` and load paused. Nothing in the game
+  opens one yet (DQ-46b host, after AI38).
+  Recall (DQ-49b, `sf_rpg::recall`, spec dialogue-recall.md): memory reaches rules through the `RecallSource` seam
+  (`KnownView`: fact, kind, hops, conf, age, value, teller, place); `speaker.knows.<kind>[.<detail>]` is routed by
+  `RuleDb::read` to `Facts::knows` with the query's `event.fact` (default `Missing`; hosts answer with `knows_fact`).
+  `once_per: fact` marks `<rule>@<fact hex>` (each deed once); rules on `talk.recall.*`/`bark.recall.*` must declare
+  `voice` (`saw` adds `hops == 0`, `heard` `>= 1`); `expand`/`check_text` handle `{place}{when}{teller}{value}`. No
+  `RecallSource` exists yet (DQ-49a after AI13). Flow (DQ-50): `recall::pick` tries the speaker's facts best first
+  (at most `dialogue.recall.max_candidates`, first winner fires and starts the meeting cap `dialogue.recall.gap_s`);
+  `recall::greeting` lets recall replace only a plain greeting (`RuleDb::yields_to_recall`: quest, crime and functional
+  greetings stay); `DialogueSession::open_recall` expands the text; `BarkQueue::run_with_recall` tries
+  `bark.recall.<kind>` on a `bark.greet` cue inside the bark budget (`BarkLine.recall`). The game does not call them yet.
+  Interrupts (DQ-31a, `sf_rpg::interrupt::interrupt`): ends the session, releases the claim, keeps a `ResumeRecord`
+  (last `dialogue.resume.history_lines` lines for `dialogue.resume.window_s`; the greeting then gets `event.resumed`)
+  and returns `Interrupted` plus a `talk.interrupted` cue (`event.reason`; none for `Left` or a self-started fight,
+  whose last line finishes as a bark). `Conversations::blocks_save` is the save gate. No game trigger calls it yet
+  (DQ-31c); the walk-away close (BG-49) still settles as Back. Timed choices (DQ-31b): `offer_choices_timed` with a
+  `Deadline`; the host's `DialogueSession::expire(now)` picks the default on `at_tick` (no content uses it yet).
+  Quick replies (DQ-39a, `sf_rpg::replies`, spec quick-replies.md): `BarkLine.replies` carries the rule's set (else
+  the host's attach query `replies.<concept>`); `ReplyOffers::offer` opens one timed offer per player (`Ranked` on
+  `reply.<set>`), `pick` fires memory and returns the outcome cue (`event.reply`, push with `BarkQueue::push_later`)
+  or `open_talk`, `tick` ends ignored/cancelled offers; every end is a `ReplyResolved`. Morrowind host (DQ-39c):
+  `mw_rpg_bevy::dialogue::replies` on the fixed tick after the bark queue, pack data `data/dialogue/replies.ron`
+  (guard and common sets on greetings, compiled with the INFOs), keys `1`-`4` / D-pad in context `quick_replies`.
+  Follow-up cues (`BarkCue.follow_up`: `then`, reply answers) skip the speaker's gaps and wait for a busy speaker.
+  Gated options (DQ-41a, `sf_rpg::options`, spec dialogue-checks.md): a shown line's set comes from the adapter's
+  `DialogueRules::option_set` (`options::line_set`: the rule's `Response.options`, else attach `options.<concept>`);
+  `DialogueSession::options(env)` lists `option.<set>` `Ranked` with `OptionState` (`requires` unmet -> `Locked` with
+  `Req` have/need, or `Hidden` under `lock: Hide`); non-modal beside the topics, dropped by an ask or script choices;
+  `pick_option` refuses locked and answers through the rule's `then` (`event.choice`), returning rules to fire.
+  Criteria compare two facts with `Test::CmpFact` (`"<key> > @<key>"`).
+  Checks (DQ-41b, `sf_rpg::checks`): an option's `check` names a `CheckDb` record (stat key, dc, `Roll`/`Score`,
+  retry); the adapter's `CheckRules` resolves it (`D20Rules` default), `odds` counts the faces the same `pass` accepts,
+  the roll is seeded without the tick (player key, speaker key, check id, attempt), and `resolve` records the try in
+  the player's dialogue memory per speaker (`check.<id>.<speaker>.*`, fixed point). `checks::lock` makes a passed
+  check's option leave the list and a failed one `Locked { failed }` until its retry rule reopens it.
+  Outcomes (DQ-41c): picking a check option returns `OptionPicked.check`; the host runs `checks::resolve`, then
+  `DialogueSession::answer_check` answers through `check.<id>.pass/.fail` (`event.margin`). An answering rule's
+  `effects` (`DialogueEffect`: disposition, stat, fact, gold) follow its line as `DialogueOutput::Effect` for the host
+  to apply. After an NPC line the host calls `options::passives` for the player's skill interjections
+  (`passive.<concept>`, at most `dialogue.passive.max`), shown as `DialogueOutput::Interjection`.
+  Window (DQ-42): the host turns `options()` into `sf_rpg_ui::option_row`s (`[Persuasion 35/40]`, `[Failed]`,
+  `[Persuasion: Likely 70%]`, `[One chance]`) and hands them to `DialogueView::set_options`; the window numbers them
+  after any choices (keys 1-9), greys locked ones, and a pick sends `DialogueRequest::PickOption(value)` for the host's
+  `pick_option`. Interjections land in the scrollback as `SKILL - text`.
+  Morrowind host (DQ-42b, `mw_rpg::checks`, `mw_rpg_bevy/src/dialogue/checks.rs`): pack rules, checks and line text
+  (`data/dialogue/replies.ron` + `checks.ron`, one `DialoguePack`) compile beside the INFOs; `player.stat.<id>` reads the
+  `Pc<Attribute>`/`Pc<Skill>` filter function (unknown ids refused at load); pack `Roll` checks are percentile
+  (`MwSkillCheckRules`: 50 % at `dc`, `mw.check.percent_per_point`). `host_dialogue` routes `PickOption` to
+  `Rpg::pick_option` and calls `Rpg::options_tick` each frame (passives of new lines, option rows from the shared
+  `DialogueMemory`); answer and reply effects apply as result-script ops. Showcase: Arrille's greeting and "latest
+  rumors" (talk lab, check DJ-11). Persuasion (DQ-43a): the Persuasion submenu prefixes each attempt with its exact
+  odds, `[62%] Admire` (`mw_rpg::persuasion_odds`: the passing rolls of the same `persuasion_change` that resolves it,
+  via `MwPersuasionRules: CheckRules`); `Rpg::show_persuasion_odds` is the Classic switch (on until a rules preset).
+  Look (DQ-43b): `player.look.attire` (0-100) = mean over body zones of the outermost worn item's look value
+  (`sf_rpg::look`, adapter `LookRules`); Morrowind's `MwLookRules` maps armour/clothing records to head, torso, legs,
+  feet, hands (robe over armour over clothing; log of gold value, `mw.look.attire_full_gold`); `View::look` reads the
+  loadout, the `player` record's outfit while nothing is worn. `player.look.bloody/groomed` read `Missing`.
+- **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list, quick-reply panel (`ReplyPanel`:
+  rows, bar, press = `ReplyCommand`, confirm/fade/close; DQ-39b); screens never read `sf_rpg`. Widgets
+  live in `sf_ui_screens` (see ui-and-menus); the reply panel (DQ-39d) is `sf_ui_screens::replies` under the HUD
+  root, fed `ReplyPanelView` by `mw_rpg_bevy::dialogue::reply_panel`. Test level `talk-lab` (scene `level-talk-lab`).
 - **Stats** (`sf_stats`): `StatTable` (content defines stats), `Sheet`, `StatOp` run by pure `apply`/`tick`
   (`ops.rs:158`, `:187`); layered source-tracked modifiers, never mutate-and-undo. Content rules: `DerivedModel`,
   `SkillUseModel`, `LevelingModel`. `sf_stats_bevy` schedules it (`Stats` component, owner by `StatOwner`, no
@@ -34,6 +120,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   SCPT once at new game, starts `main` then SSCR in record order, ticks every `FixedUpdate` through `mw_rpg::ScriptHost`
   (`script_host.rs`), applies ops with `Rpg::apply`. Saved as `mw/scripts` (`mw_saves_bevy`). `scriptid.var` reads and
   writes go through a copy in `Rpg` (`ScriptLocals`): a script id wins over an actor id (OpenMW `getMemberType`).
+- **Script sounds** (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` and `StreamMusic` leave `Rpg` as
+  `ScriptSay` (speaker, `sound/` path, subtitle, also a toast) and `ScriptMusic` (`music/` path) messages
+  (`dialogue/script_audio.rs`); nothing plays those two yet (BG-121).
 - **Luau** (`sf_script`, `sf_script_bevy`): one sandboxed state per mod, memory/CPU limits, fault isolation,
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.
@@ -46,7 +135,14 @@ No `--off` part. Unknown MWScript functions are reported once per session by `Mw
 
 ## Known limits
 Object (local) MWScripts do not run yet (DQ-5); globals do, with ~63 % of call sites bound (DQ-2): unbound calls are
-reported once. Step limit is the tunable's default, not the store's. Luau beyond L3 is `[p]` (ROADMAP). Crime, crafting and services have adapter
+reported once. Step limit is the tunable's default, not the store's. The guards' `PayFine`/`PayFineThief`/`GoToJail`
+and `ShowMap` leave the RPG host as messages (`dialogue/crime_hooks.rs`, DQ-15b: `MwCrimeScriptCall`, `JailDue` once
+the player closes the window after `GoToJail`, `ShowMapRequest`; `JailStatus` in), but nothing consumes them yet (crime's
+LW14 host, no world map). The arrest globals (`PCHasCrimeGold`...) are written before each greeting and after each step.
+Other systems open a conversation with `sf_rpg::talk::TalkRequest` (DQ-15c, `dialogue/talk_requests.rs`: crime's arrest
+uses `TalkCause::Arrest`; the guard's ordinary greeting selection is the arrest screen) and hear its end, or an at-once
+refusal, as `TalkClosed`; nothing sends one yet (crime's LW14). The speaker of an arrest talk reads the `Alarmed`
+filter as 1 (the guards' pursuit lines, full fine); elsewhere `Alarmed` is still unhandled (neutral 0). Luau beyond L3 is `[p]` (ROADMAP). Crime, crafting and services have adapter
 specs; check each ROADMAP line for status before relying on them.
 
 ## Crime host (`sf_crime_bevy`)

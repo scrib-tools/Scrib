@@ -249,7 +249,7 @@ impl Host {
                         }
                     }
                 }
-                DialogueOutput::NoResponse { .. } => {}
+                DialogueOutput::NoResponse { .. } | DialogueOutput::Effect(_) | DialogueOutput::Interjection { .. } => {}
             }
         }
         self.refresh();

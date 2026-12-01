@@ -14,6 +14,8 @@ sf_rpg.workspace = true
 sf_ui.workspace = true
 # `InventoryView` (the trade screen's two panes; services.md "Screens").
 sf_ui_inventory.workspace = true
+# `ui.replies.confirm_s` (quick-replies.md "Tunables").
+sf_tunables.workspace = true
 
 [dev-dependencies]
 postcard.workspace = true

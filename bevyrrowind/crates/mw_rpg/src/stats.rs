@@ -138,53 +138,63 @@ fn flag(b: bool) -> f32 {
     if b { 1.0 } else { 0.0 }
 }
 
+/// The `Pc<Attribute>` functions in ESM attribute order (`mw_stats::ATTRIBUTES`).
+const PC_ATTRIBUTES: [FilterFunction; 8] = [
+    FilterFunction::PcStrength,
+    FilterFunction::PcIntelligence,
+    FilterFunction::PcWillpower,
+    FilterFunction::PcAgility,
+    FilterFunction::PcSpeed,
+    FilterFunction::PcEndurance,
+    FilterFunction::PcPersonality,
+    FilterFunction::PcLuck,
+];
+
+/// The `Pc<Skill>` functions (codes 11-37) in ESM skill order (`mw_stats::SKILLS`).
+const PC_SKILLS: [FilterFunction; 27] = [
+    FilterFunction::PcBlock,
+    FilterFunction::PcArmorer,
+    FilterFunction::PcMediumArmor,
+    FilterFunction::PcHeavyArmor,
+    FilterFunction::PcBluntWeapon,
+    FilterFunction::PcLongBlade,
+    FilterFunction::PcAxe,
+    FilterFunction::PcSpear,
+    FilterFunction::PcAthletics,
+    FilterFunction::PcEnchant,
+    FilterFunction::PcDestruction,
+    FilterFunction::PcAlteration,
+    FilterFunction::PcIllusion,
+    FilterFunction::PcConjuration,
+    FilterFunction::PcMysticism,
+    FilterFunction::PcRestoration,
+    FilterFunction::PcAlchemy,
+    FilterFunction::PcUnarmored,
+    FilterFunction::PcSecurity,
+    FilterFunction::PcSneak,
+    FilterFunction::PcAcrobatics,
+    FilterFunction::PcLightArmor,
+    FilterFunction::PcShortBlade,
+    FilterFunction::PcMarksman,
+    FilterFunction::PcMercantile,
+    FilterFunction::PcSpeechcraft,
+    FilterFunction::PcHandToHand,
+];
+
 /// The ESM attribute index a `Pc<Attribute>` function reads.
 fn attribute(function: FilterFunction) -> Option<usize> {
-    use FilterFunction as F;
-    Some(match function {
-        F::PcStrength => 0,
-        F::PcIntelligence => 1,
-        F::PcWillpower => 2,
-        F::PcAgility => 3,
-        F::PcSpeed => 4,
-        F::PcEndurance => 5,
-        F::PcPersonality => 6,
-        F::PcLuck => 7,
-        _ => return None,
-    })
+    PC_ATTRIBUTES.iter().position(|f| *f == function)
 }
 
-/// The ESM skill index a `Pc<Skill>` function reads (codes 11-37 in ESM skill order).
+/// The ESM skill index a `Pc<Skill>` function reads.
 fn skill(function: FilterFunction) -> Option<usize> {
-    use FilterFunction as F;
-    const SKILLS: [FilterFunction; 27] = [
-        F::PcBlock,
-        F::PcArmorer,
-        F::PcMediumArmor,
-        F::PcHeavyArmor,
-        F::PcBluntWeapon,
-        F::PcLongBlade,
-        F::PcAxe,
-        F::PcSpear,
-        F::PcAthletics,
-        F::PcEnchant,
-        F::PcDestruction,
-        F::PcAlteration,
-        F::PcIllusion,
-        F::PcConjuration,
-        F::PcMysticism,
-        F::PcRestoration,
-        F::PcAlchemy,
-        F::PcUnarmored,
-        F::PcSecurity,
-        F::PcSneak,
-        F::PcAcrobatics,
-        F::PcLightArmor,
-        F::PcShortBlade,
-        F::PcMarksman,
-        F::PcMercantile,
-        F::PcSpeechcraft,
-        F::PcHandToHand,
-    ];
-    SKILLS.iter().position(|f| *f == function)
+    PC_SKILLS.iter().position(|f| *f == function)
+}
+
+/// The `Pc<Attribute>` / `Pc<Skill>` function of a stat id (`mw_stats::ATTRIBUTES`,
+/// `mw_stats::SKILLS`: `speechcraft`, `personality`), what `player.stat.<id>` reads
+/// (dialogue-checks.md "Morrowind", DQ-42b). `None`: no such attribute or skill.
+pub fn stat_function(id: &str) -> Option<FilterFunction> {
+    let pos = |names: &[&str]| names.iter().position(|n| n.eq_ignore_ascii_case(id));
+    pos(&mw_stats::ATTRIBUTES).map(|i| PC_ATTRIBUTES[i]).or_else(|| pos(&mw_stats::SKILLS).map(|i| PC_SKILLS[i]))
 }

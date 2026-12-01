@@ -54,6 +54,26 @@ pub(crate) struct Ai(pub sf_ai::AiSave);
 /// The host's merchant purses (`mw_rpg_bevy::Rpg::services` in a game), as its `sf/services` value.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub(crate) struct Services(pub sf_rpg::service::WorldServices);
+/// The host's dialogue memory and its tick (the game's rpg host in a game), as `sf/dialogue`.
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub(crate) struct Dialogue {
+    pub mem: sf_rpg::rules::DialogueMemory,
+    pub tick: sf_rpg::rules::DialogueTick,
+}
+
+impl Default for Dialogue {
+    fn default() -> Self {
+        Self { mem: sf_rpg::rules::DialogueMemory::new(DIALOGUE_PARAMS), tick: sf_rpg::rules::DialogueTick(0) }
+    }
+}
+
+pub(crate) const DIALOGUE_PARAMS: sf_rpg::rules::MemoryParams =
+    sf_rpg::rules::MemoryParams { recency_window_ticks: 54_000, max_entries: 8_192, per_speaker: 16 };
+
+/// The host's open walking talks (the game's rpg host in a game), as `sf/walktalk`.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub(crate) struct WalkTalks(pub sf_rpg::walk::WalkTalksSave);
+
 /// The world's effect state (`sf_effects_bevy::EffectIds` in a game), as its `sf/effects` value.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub(crate) struct FxWorld(pub sections::EffectsWorldSave);
@@ -137,6 +157,20 @@ pub(crate) fn wire(app: &mut App) {
                 w.insert_resource(Services(v));
             },
         ))
+        .add_save_section(sections::dialogue(
+            |w: &World| w.get_resource::<Dialogue>().filter(|d| !d.mem.is_empty()).map(|d| d.mem.to_save(d.tick)),
+            |w: &mut World, v| {
+                // The loading session keeps its own tick; ages rebase onto it.
+                let tick = w.get_resource::<Dialogue>().map_or(sf_rpg::rules::DialogueTick(0), |d| d.tick);
+                w.insert_resource(Dialogue { mem: sf_rpg::rules::DialogueMemory::restore(&v, tick, DIALOGUE_PARAMS), tick });
+            },
+        ))
+        .add_save_section(sections::walktalk(
+            |w: &World| w.get_resource::<WalkTalks>().filter(|t| !t.0.is_empty()).map(|t| t.0.clone()),
+            |w: &mut World, v| {
+                w.insert_resource(WalkTalks(v));
+            },
+        ))
         .add_save_section(sections::effects(
             |w: &World| w.get_resource::<FxWorld>().filter(|f| f.0 != sections::EffectsWorldSave::default()).map(|f| f.0),
             |w: &mut World, v| {
@@ -168,6 +202,8 @@ pub(crate) fn app(root: &Path, background: bool) -> App {
         .init_resource::<Globals>()
         .init_resource::<Ai>()
         .init_resource::<Services>()
+        .init_resource::<Dialogue>()
+        .init_resource::<WalkTalks>()
         .init_resource::<FxWorld>();
     app.world_mut().resource_mut::<Autosave>().interval = None;
     app
