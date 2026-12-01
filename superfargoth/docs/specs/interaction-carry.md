@@ -55,8 +55,8 @@ use the third-person `HeldProp` above (mass gate: the NPC's `HolderLimits`).
   with that advert is near (Sims-style). Placement drops the object dynamic onto the floor, it sleeps, the index updates.
 
 **Persistence** (decision 9, IN15; detail and classes in [world-reactions.md](world-reactions.md) "Reset and
-persistence"): a dynamic body is **saved at rest** (a body still moving at save time saves its last sleeping pose; one
-that never slept since it spawned is placed on the floor below it), so no save holds an item mid-air; on stream-out
+persistence"): a dynamic body is **saved at rest** (a body still moving at save time is saved on the floor below it,
+awake with zero velocity, and settles on load; no save carries a velocity, IN15c2), so no save replays a flight; on stream-out
 the **holder link wins** (a held prop travels with its holder across cells; an orphaned prop in flight is placed at
 its holder's last position); charred props take the **`burnt`** persistence class.
 

@@ -81,8 +81,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `reconcile` before `apply` in the fetch task (`stream.rs` `start_fetch`), so a save load (`reload_resident`) or a
   return undoes expired changes out of view. `mw_interaction_bevy/src/reset.rs` keeps it on `GameClock` and binds the
   tunables; stamps: break removal `Broken`, spilled stacks `Ephemeral` (`mw_rpg_bevy` `breakable.rs`), damage stage
-  `Broken`, door and light state `State`. Unstamped changes (takes, moves, carry) never reset. Then `trim` (IN15c1)
-  resets the cell's excess over `world.reset.cell_cap` (256) resettable deltas, junk first, then the oldest.
+  `Broken`, door and light state `State`, physics moves `Broken` (or the class already there) born at the first move
+  the 4 Hz coverage scan saw (`sf_physics_bevy/src/stream.rs` `write_moved`, IN15c2). Unstamped changes (takes, carry)
+  never reset. Then `trim` (IN15c1) resets the cell's excess over `world.reset.cell_cap` (256) resettable deltas, junk
+  first, then the oldest. Saves are at rest (`persist_moved_items`): a moving item is saved on what is below it
+  (`PhysicsWorld::rest_below`), every awake `physics` blob loses its velocities; a stream-out keeps them.
 - **Claims.** `Claims` (`sf_interaction/src/claims.rs:225`): priority with preemption of Reserved claims only,
   queue tickets, leases, exclusion groups, one body hold per user plus hand claims, typed `Refusal`
   (`claims.rs:114`), invalidation reasons. Requests are applied as one sorted batch per tick

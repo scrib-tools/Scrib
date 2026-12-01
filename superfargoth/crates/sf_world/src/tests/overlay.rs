@@ -37,6 +37,10 @@ fn overlay_removes_moves_and_spawns() {
     assert_eq!(cell_ids(&o, "other", page, next), vec![far.id]);
     assert_eq!(o.state(a.id, "inventory"), Some(&[1, 2, 3][..]));
     assert_eq!(o.states(a.id).count(), 1);
+    o.set_state(c.id, "physics", vec![4]);
+    assert_eq!(o.states_of("inventory").collect::<Vec<_>>(), vec![(a.id, &[1, 2, 3][..])]);
+    assert_eq!(o.states_of("physics").collect::<Vec<_>>(), vec![(c.id, &[4][..])]);
+    assert_eq!(o.states_of("door").count(), 0);
     assert!(o.is_removed(b.id) && o.is_spawned(spawned));
 
     // Round trip through save bytes.

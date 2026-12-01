@@ -168,6 +168,12 @@ impl PlacementOverlay {
         self.state.get(&id)?.get(owner).map(Vec::as_slice)
     }
 
+    /// Every placement holding a state blob of `owner`, with it (a saver that rewrites its own
+    /// blobs, `IN15c2`).
+    pub fn states_of<'a>(&'a self, owner: &'a str) -> impl Iterator<Item = (PlacementId, &'a [u8])> + 'a {
+        self.state.iter().filter_map(move |(id, blobs)| blobs.get(owner).map(|b| (*id, b.as_slice())))
+    }
+
     /// Every state blob of a placement, by owner.
     pub fn states(&self, id: PlacementId) -> impl Iterator<Item = (&str, &[u8])> {
         self.state.get(&id).into_iter().flatten().map(|(k, v)| (k.as_str(), v.as_slice()))

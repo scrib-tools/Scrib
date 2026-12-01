@@ -39,8 +39,8 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_physics::{BodyDesc, BodyId, BodyKind, BodyShape, HeightShape, Layer, MeshShape, ShapeRef, SurfaceId};
 use sf_terrain_bevy::TerrainHeightsMap;
 use sf_terrain_bevy::sf_terrain::{TerrainHeights, WorldRect};
-use sf_world::{IndexedPlacement, Level, Location, Partition, Placement, PlacementId, PlacementOverlay, Scheduler, WorldspaceId};
-use sf_world_bevy::{ActivateCx, ActiveWorldspace, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx, Streaming, WorldOverlay};
+use sf_world::{IndexedPlacement, Level, Location, Partition, Placement, PlacementId, PlacementOverlay, ResetClass, Scheduler, WorldspaceId};
+use sf_world_bevy::{ActivateCx, ActiveWorldspace, LoadedModel, OverlayReset, PlacementSpawner, PlacementSpawners, SpawnCx, Streaming, WorldOverlay};
 
 use crate::{Physics, PhysicsSettings, PhysicsStats};
 
@@ -223,6 +223,10 @@ pub struct PhysicsStreaming {
     items: HashMap<Key, WorldTransform>,
     /// Their placements (coverage freezes write the overlay).
     item_placements: HashMap<Key, Placement>,
+    /// Game ms (`OverlayReset::now_ms`) at which an item was first seen moved since it went in
+    /// (the coverage scan, 4 Hz): its reset stamp's birth (`IN15c2`), so a save or an unload
+    /// later never restarts the window.
+    moved_ms: HashMap<Key, u64>,
     /// Seconds since the last coverage check.
     coverage_s: f32,
     terrain: Terrain,
@@ -451,40 +455,93 @@ impl PlacementSpawner for PhysicsHook {
 /// "Deactivation"): `move_to` its current pose and a `physics` state blob.
 fn persist_item(world: &mut World, key: &Key, placement: &Placement) {
     let Some(moved) = moved_item(world, key) else { return };
+    let born = stamp_ms(world, key);
     let Some(overlay) = world.get_resource::<WorldOverlay>() else { return };
     let mut overlay = overlay.0.write().expect("overlay lock");
-    write_moved(&mut overlay, placement, key, moved);
+    write_moved(&mut overlay, placement, key, moved, born);
 }
 
-/// The pose and `physics` blob of an item that moved since it went in.
-fn moved_item(world: &World, key: &Key) -> Option<(WorldTransform, Vec<u8>)> {
+/// An item that moved since it went in: its pose and motion now.
+struct Moved {
+    pose: WorldTransform,
+    motion: ItemMotion,
+}
+
+/// The pose and motion of an item that moved since it went in.
+fn moved_item(world: &World, key: &Key) -> Option<Moved> {
     let s = world.get_resource::<PhysicsStreaming>()?;
     let (Some(&inserted), Some(&id)) = (s.items.get(key), s.placed.get(key)) else { return None };
     let w = world.get_resource::<Physics>().and_then(|p| p.worlds.get(&key.0))?;
     let pose = w.pose(id)?;
-    let moved = inserted.pos.delta(pose.pos).length() > 1e-3 || inserted.rotation.angle_between(pose.rotation) > 1e-3;
-    if !moved {
+    if !has_moved(inserted, pose) {
         return None;
     }
     let asleep = w.is_sleeping(id).unwrap_or(true);
     let (linear, angular) = w.velocity(id).unwrap_or_default();
-    Some((pose, ItemMotion { asleep, linear, angular }.encode()))
+    Some(Moved { pose, motion: ItemMotion { asleep, linear, angular } })
 }
 
-fn write_moved(overlay: &mut PlacementOverlay, placement: &Placement, key: &Key, (pose, blob): (WorldTransform, Vec<u8>)) {
-    overlay.move_to(placement, &Location { worldspace: key.0.clone(), pos: pose.pos }, pose.rotation);
-    overlay.set_state(placement.id, STATE_OWNER, blob);
+/// Moved = more than 1 mm or 1 mrad from the pose it went in at (physics.md "Streaming").
+fn has_moved(inserted: WorldTransform, pose: WorldTransform) -> bool {
+    inserted.pos.delta(pose.pos).length() > 1e-3 || inserted.rotation.angle_between(pose.rotation) > 1e-3
 }
+
+/// The birth of a moved item's reset stamp: when it was first seen moved, else now; `None`
+/// without an [`OverlayReset`] (nothing stamps).
+fn stamp_ms(world: &World, key: &Key) -> Option<u64> {
+    let reset = world.get_resource::<OverlayReset>()?;
+    let first = world.get_resource::<PhysicsStreaming>().and_then(|s| s.moved_ms.get(key).copied());
+    Some(first.unwrap_or(reset.now_ms))
+}
+
+/// Writes a moved item to `overlay`: `move_to` its pose, its `physics` blob, and (with a clock)
+/// its reset stamp born at `born_ms` (world-reactions.md "Reset and persistence", `IN15c2`): a
+/// moved object is `Broken` class; one already stamped keeps its class (a spilled item stays
+/// `Ephemeral`) with the window restarted at this move.
+fn write_moved(overlay: &mut PlacementOverlay, placement: &Placement, key: &Key, moved: Moved, born_ms: Option<u64>) {
+    overlay.move_to(placement, &Location { worldspace: key.0.clone(), pos: moved.pose.pos }, moved.pose.rotation);
+    overlay.set_state(placement.id, STATE_OWNER, moved.motion.encode());
+    if let Some(born) = born_ms {
+        let class = overlay.delta(placement.id).map_or(ResetClass::Broken, |d| d.class);
+        overlay.mark(placement.id, class, born);
+    }
+}
+
+/// Layers a moving item lands on when a save puts it at rest ([`persist_moved_items`]).
+const SAVE_REST_LAYERS: Layer = Layer::WORLD.union(Layer::PROP);
 
 /// Saving (save.md "One path for unload and save"): writes every resident item that moved
 /// into `overlay` (a copy of the live one, for the snapshot), as its deactivation would,
-/// without removing anything.
+/// without removing anything, then puts the save **at rest** (world-reactions.md "Saved at
+/// rest", `IN15c2`): no save carries a velocity. A resident item still moving is saved on what
+/// is below it (`PhysicsWorld::rest_below`, down to the kill height; nothing below keeps its
+/// pose), and every awake `physics` blob in the copy (resident or one that left a cell
+/// mid-flight) becomes [`ItemMotion::DROPPED`]: it settles where the save put it. A stream-out
+/// keeps its velocities (the live world resumes the flight); a load never replays one.
 pub fn persist_moved_items(world: &World, overlay: &mut PlacementOverlay) {
     let Some(s) = world.get_resource::<PhysicsStreaming>() else { return };
+    let physics = world.get_resource::<Physics>();
     for (key, placement) in &s.item_placements {
-        if let Some(moved) = moved_item(world, key) {
-            write_moved(overlay, placement, key, moved);
+        let Some(mut moved) = moved_item(world, key) else { continue };
+        if !moved.motion.asleep {
+            let w = physics.and_then(|p| p.worlds.get(&key.0));
+            let below = w.zip(s.placed.get(key)).and_then(|(w, &id)| {
+                #[allow(clippy::cast_possible_truncation, reason = "a fall depth in meters")]
+                let depth = (moved.pose.pos.to_f64().y - w.kill_height()?).max(0.0) as f32;
+                w.rest_below(id, depth, SAVE_REST_LAYERS)
+            });
+            moved.pose = below.unwrap_or(moved.pose);
+            moved.motion = ItemMotion::DROPPED;
         }
+        write_moved(overlay, placement, key, moved, stamp_ms(world, key));
+    }
+    let moving: Vec<PlacementId> = overlay
+        .states_of(STATE_OWNER)
+        .filter(|(_, blob)| ItemMotion::decode(blob).is_some_and(|m| !m.asleep && m != ItemMotion::DROPPED))
+        .map(|(id, _)| id)
+        .collect();
+    for id in moving {
+        overlay.set_state(id, STATE_OWNER, ItemMotion::DROPPED.encode());
     }
 }
 
@@ -509,6 +566,7 @@ pub(crate) fn coverage(world: &mut World) {
         }
         s.coverage_s = 0.0;
     }
+    note_moves(world);
     let (Some(s), Some(physics), Some(streaming)) =
         (world.get_resource::<PhysicsStreaming>(), world.get_resource::<Physics>(), world.get_resource::<Streaming>())
     else {
@@ -532,11 +590,37 @@ pub(crate) fn coverage(world: &mut World) {
     }
 }
 
+/// Notes the game ms at which each awake item is first seen moved since it went in
+/// ([`PhysicsStreaming`] `moved_ms`, its reset stamp's birth, `IN15c2`); nothing without an
+/// [`OverlayReset`]. Runs with the coverage check (4 Hz): a moving item stays awake far longer.
+fn note_moves(world: &mut World) {
+    let Some(now) = world.get_resource::<OverlayReset>().map(|r| r.now_ms) else { return };
+    let (Some(s), Some(physics)) = (world.get_resource::<PhysicsStreaming>(), world.get_resource::<Physics>()) else { return };
+    let first: Vec<Key> = s
+        .items
+        .iter()
+        .filter(|&(key, _)| !s.moved_ms.contains_key(key))
+        .filter(|&(key, &inserted)| {
+            let (Some(&id), Some(w)) = (s.placed.get(key), physics.worlds.get(&key.0)) else { return false };
+            w.is_sleeping(id) == Some(false) && w.pose(id).is_some_and(|pose| has_moved(inserted, pose))
+        })
+        .map(|(key, _)| key.clone())
+        .collect();
+    if first.is_empty() {
+        return;
+    }
+    let mut s = world.resource_mut::<PhysicsStreaming>();
+    for key in first {
+        s.moved_ms.insert(key, now);
+    }
+}
+
 fn remove_placed(world: &mut World, key: &Key) {
     let Some(mut s) = world.get_resource_mut::<PhysicsStreaming>() else { return };
     s.pending.remove(key);
     s.items.remove(key);
     s.item_placements.remove(key);
+    s.moved_ms.remove(key);
     let Some(id) = s.placed.remove(key) else { return };
     if let Some(mut physics) = world.get_resource_mut::<Physics>()
         && let Some(w) = physics.worlds.get_mut(&key.0)

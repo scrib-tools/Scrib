@@ -58,6 +58,40 @@ impl PhysicsWorld {
         })
     }
 
+    /// Where body `id` comes to rest dropped straight down from where it is now, keeping its
+    /// rotation (world-reactions.md "Saved at rest", `IN15c2`): each enabled, solid collider of
+    /// the body is shape-cast down at most `max` meters against the bodies whose layer is in
+    /// `layers` (the body itself and sensors excluded), and the pose is lowered by the shortest
+    /// cast. A body already touching what is below stays where it is. `None` for an unknown
+    /// body or nothing below within `max`. Reads the broad-phase BVH, as [`Self::probe`].
+    pub fn rest_below(&self, id: BodyId, max: f32, layers: Layer) -> Option<WorldTransform> {
+        let handle = self.live(id)?.handle;
+        let rb = self.engine.bodies.get(handle)?;
+        let filter = QueryFilter {
+            flags: QueryFilterFlags::EXCLUDE_SENSORS,
+            groups: Some(layers.query_groups()),
+            exclude_rigid_body: Some(handle),
+            ..QueryFilter::default()
+        };
+        let options = ShapeCastOptions {
+            max_time_of_impact: max.max(0.0),
+            target_distance: 0.0,
+            stop_at_penetration: true,
+            compute_impact_geometry_on_penetration: false,
+        };
+        let drop = rb
+            .colliders()
+            .iter()
+            .filter_map(|&h| self.engine.colliders.get(h))
+            .filter(|co| co.is_enabled() && !co.is_sensor())
+            .filter_map(|co| self.engine.cast_shape(co.position(), Vec3::NEG_Y, co.shape(), options, filter))
+            .map(|(_, hit)| hit.time_of_impact)
+            .min_by(f32::total_cmp)?;
+        let mut pose = self.pose(id)?;
+        pose.pos = pose.pos.offset(Vec3::NEG_Y * drop);
+        Some(pose)
+    }
+
     /// Whether bodies `a` and `b` overlap now: any two of their enabled colliders intersect at
     /// their current poses (strict: touching is apart). Excluded pairs count (a released item
     /// still inside its holder's capsule). `false` for an unknown body.

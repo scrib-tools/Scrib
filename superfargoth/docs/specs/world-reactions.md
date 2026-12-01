@@ -186,9 +186,16 @@ owned, wild, dungeon, pinned), so "it depends" is data. Defaults, from shipped g
 
 - Reconcile on cell load: `elapsed = now - last_seen`; per delta: expired → drop; owner tidy due → apply "put back";
   else keep. Cost proportional to deltas (< 1 ms for hundreds).
-- **Saved at rest** ([interaction-carry.md](interaction-carry.md) "Persistence"): a moved body's delta stores its last
-  sleeping pose; one that never slept since it spawned is placed on the floor below it. No delta holds an item
-  mid-air, and reconcile never spawns one falling.
+- **Saved at rest** ([interaction-carry.md](interaction-carry.md) "Persistence"; revised IN15c2): a save carries no
+  velocity. A body still moving at save time is saved on what is below it (its colliders cast straight down, rotation
+  kept) and loads awake with zero velocity, so it settles in a few frames; an item that left its cell mid-flight keeps
+  its pose and loses its velocities. A stream-out keeps them (physics.md "Streaming": the live world resumes a flight
+  across a cell edge, IN38b3b); a load never replays one. Sources: Garry's Mod `PhysicsObjectSave` stores pose,
+  frozen, gravity and sleep flags, no velocity (wiki.facepunch.com/gmod/Structures/PhysicsObjectSave); OpenMW's
+  `ObjectState` saves a reference's position, no physics state (components/esm/objectstate.hpp); Skyrim save/load
+  "objects fly" reports (forums.nexusmods.com topic 12633801, 9406748) are the failure a replayed velocity risks. The
+  floor below the current pose replaces "last sleeping pose": a crate thrown across a room and saved in flight loads
+  where it was going, not back on its shelf.
 - **Holder link wins on stream-out.** A held prop is not a cell delta: it travels with its holder across cells and
   saves as the holder's link; once placed it becomes a delta of the cell it rests in. A prop in flight when its cell
   unloads is placed at its holder's last position (floor below), then classed as above.
@@ -221,6 +228,13 @@ The game (`mw_interaction_bevy/src/reset.rs`) keeps it on `GameClock` and binds 
 among the cell's deltas that may reset (a window that is not "never"), ephemeral first, then the oldest, then by id.
 Pinned, never-resetting and unstamped changes are neither counted nor evicted. Evicting at load keeps the rule "never in
 the player's view"; a cell the player fills past the cap keeps it until its next load.
+
+**As built (IN15c2, 2026-12-01).** Moves are stamped where physics writes them (`sf_physics_bevy` `stream.rs`
+`write_moved`, on unload, coverage freeze and save): `Broken` class, or the class already stamped (a spill stays
+`Ephemeral`), born at the game ms the 4 Hz coverage scan first saw the item moved (`PhysicsStreaming::moved_ms`), so an
+unload or a save never restarts the window. Saves go through `persist_moved_items`: moving items land with
+`PhysicsWorld::rest_below` (down to the kill height, `WORLD | PROP`), every awake `physics` blob becomes
+`ItemMotion::DROPPED`. No inventory drop writes the overlay yet (only the spill spawns there). Next: holder link (IN15c3).
 
 **As built (IN14a, 2026-11-27).** `sf_interaction/src/world_change.rs`: the 19 kinds above as `CHANGE_*` `TagId` rows
 (`SHIPPED_KINDS`, `change.<kind>`); `WorldChange { tick, kind, object, at, culprit: Option<UserKey>, owner:

@@ -14,8 +14,8 @@ use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_physics::cook::{FitSettings, fit_render};
 use sf_physics::{BodyDesc, BodyId, BodyKind, Layer, ShapeRef};
-use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
-use sf_world_bevy::{ActivateCx, ActiveWorldspace, PlacementSpawner, SpawnCx, WorldOverlay};
+use sf_world::{Delta, IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, ResetClass, WorldspaceId};
+use sf_world_bevy::{ActivateCx, ActiveWorldspace, OverlayReset, PlacementSpawner, SpawnCx, WorldOverlay};
 
 use crate::{ItemBody, ItemContent, ItemMotion, Physics, PhysicsBodySource, PhysicsHook, PhysicsPlugin, PhysicsShapeSource, PhysicsStreaming, STATE_OWNER};
 
@@ -190,4 +190,87 @@ fn item_leaving_mid_flight_comes_back_with_its_velocity() {
     let w = app.world().resource::<Physics>().world(&ws).unwrap();
     assert_eq!(w.kind(b), Some(BodyKind::Dynamic { asleep: false }));
     assert_eq!(w.velocity(b), Some((linear, angular)), "comes back with the velocity it left with");
+}
+
+/// Updates `n` frames (the coverage scan, which notes first moves, runs every 15 at 60 Hz).
+fn run(app: &mut App, n: usize) {
+    for _ in 0..n {
+        app.update();
+    }
+}
+
+/// `IN15c2`: with a game clock, a moved item's reset stamp is born when it was first seen
+/// moved, not when it left (a later unload never restarts the window); a stamped item keeps its
+/// class (a spill stays ephemeral) with the window restarted at its new move.
+#[test]
+fn a_moved_item_is_stamped_from_its_first_move() {
+    let ws = WorldspaceId::new("test");
+    let mut app = app(&ws, false);
+    app.insert_resource(OverlayReset { now_ms: 1_000, ..OverlayReset::default() });
+    let hook = hook();
+    let cell = app.world_mut().spawn_empty().id();
+    let cx = ActivateCx { worldspace: &ws, cell: IVec3::ZERO, cell_entity: cell, discard: false };
+    let b = activate(&mut app, &ws, &hook, cell);
+    app.world_mut().resource_mut::<Physics>().world_mut(&ws).unwrap().apply_impulse(b, Vec3::new(1.0, 0.5, 0.0), None);
+    run(&mut app, 20);
+    app.world_mut().resource_mut::<OverlayReset>().now_ms = 5_000;
+    run(&mut app, 20);
+    hook.deactivate(app.world_mut(), &cx, &item());
+    let delta = app.world().resource::<WorldOverlay>().0.read().unwrap().delta(ID);
+    assert_eq!(delta, Some(Delta { class: ResetClass::Broken, born_ms: 1_000 }), "moved = broken, born at its first move");
+
+    // A spilled item (stamped ephemeral) moved again keeps its class; the window restarts.
+    app.world().resource::<WorldOverlay>().0.write().unwrap().mark(ID, ResetClass::Ephemeral, 0);
+    app.world_mut().resource_mut::<OverlayReset>().now_ms = 9_000;
+    let b = activate(&mut app, &ws, &hook, cell);
+    app.world_mut().resource_mut::<Physics>().world_mut(&ws).unwrap().apply_impulse(b, Vec3::new(-1.0, 0.5, 0.0), None);
+    run(&mut app, 20);
+    hook.deactivate(app.world_mut(), &cx, &item());
+    let delta = app.world().resource::<WorldOverlay>().0.read().unwrap().delta(ID);
+    assert_eq!(delta, Some(Delta { class: ResetClass::Ephemeral, born_ms: 9_000 }));
+
+    // An item that never moved is not stamped.
+    app.world().resource::<WorldOverlay>().0.write().unwrap().reset(ID);
+    activate(&mut app, &ws, &hook, cell);
+    run(&mut app, 20);
+    hook.deactivate(app.world_mut(), &cx, &item());
+    assert_eq!(app.world().resource::<WorldOverlay>().0.read().unwrap().delta(ID), None);
+}
+
+/// `IN15c2` (world-reactions.md "Saved at rest"): a save carries no velocity. A resident item
+/// moving at save time is saved on the ground below it, awake with zero velocity (it settles on
+/// load); an awake blob of an item that left its cell mid-flight loses its velocities; an asleep
+/// blob is untouched, and the live overlay is not written.
+#[test]
+fn a_save_puts_moving_items_at_rest() {
+    let ws = WorldspaceId::new("test");
+    let mut app = app(&ws, false);
+    let hook = hook();
+    let cell = app.world_mut().spawn_empty().id();
+    let b = activate(&mut app, &ws, &hook, cell);
+    app.world_mut().resource_mut::<Physics>().world_mut(&ws).unwrap().apply_impulse(b, Vec3::new(2.0, 1.0, 0.0), None);
+    run(&mut app, 3);
+    let flying = app.world().resource::<Physics>().world(&ws).unwrap().pose(b).unwrap();
+    assert!(base().delta(flying.pos).y > 0.5, "mid-air at the save");
+
+    let (left, rested) = (PlacementId(77), PlacementId(78));
+    let mut copy = app.world().resource::<WorldOverlay>().0.read().unwrap().clone();
+    let thrown = ItemMotion { asleep: false, linear: Vec3::new(4.0, 2.0, 0.0), angular: Vec3::Y };
+    let asleep = ItemMotion { asleep: true, ..thrown };
+    copy.set_state(left, STATE_OWNER, thrown.encode());
+    copy.set_state(rested, STATE_OWNER, asleep.encode());
+    crate::stream::persist_moved_items(app.world(), &mut copy);
+
+    let (_, saved) = copy.placed(ID).expect("the moving item is saved");
+    let landed = base().delta(saved.transform.pos);
+    assert!((landed.y - 0.1).abs() < 0.03, "on the ground (cube half 0.1 m): {landed}");
+    let above = base().delta(flying.pos);
+    assert!((landed.x - above.x).abs() < 1e-4 && (landed.z - above.z).abs() < 1e-4, "straight down: {landed} under {above}");
+    assert!(saved.transform.rotation.angle_between(flying.rotation) < 1e-5, "rotation kept");
+    let blob = |id| ItemMotion::decode(copy.state(id, STATE_OWNER).unwrap()).unwrap();
+    assert_eq!(blob(ID), ItemMotion::DROPPED, "settles on load");
+    assert_eq!(blob(left), ItemMotion::DROPPED, "a mid-flight stream-out blob loses its velocities in the save");
+    assert_eq!(blob(rested), asleep, "an asleep blob is untouched");
+    let live = app.world().resource::<WorldOverlay>().0.read().unwrap();
+    assert!(live.placed(ID).is_none() && live.state(ID, STATE_OWNER).is_none(), "the live overlay is not written");
 }
