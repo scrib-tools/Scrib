@@ -5662,6 +5662,7 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "glam 0.33.12",
+ "mw_assets",
  "mw_bake",
  "mw_game_core",
  "mw_install",

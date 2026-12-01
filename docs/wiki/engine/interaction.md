@@ -148,7 +148,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `LightChanged`; `LightRest` (`:149`) restores a saved state with no event. Game (`mw_interaction_bevy/src/light.rs`,
   IN19c): `LightHook` spawns a fire light's visuals under a `LightAnchor` (lit from the overlay byte, else lit),
   indexes `mw_interaction::light_interactable` in R0 (slot disabled when `mw.rules.interaction.snuff` is off),
-  `follow_changes` sets the anchor and saves the byte, `apply_anchors` hides the point light and swaps glow
+  `follow_changes` sets the anchor and saves the byte, `apply_anchors` hides the point light and the flame particles
+  (`mw_assets` emitters, `MeshMaterial3d<ParticleMaterial>`; hidden they pause, IN19d) and swaps glow
   materials to a shared dark copy. Prompts "Snuff" / "Relight" verb-only; a carryable keeps "Take".
 - **Object states (IN17a, core only).** `ObjectStates` (`sf_interaction/src/states.rs`): `TagId` states with a TTL
   per placement (`Ttl::Secs` in ticks, refresh keeps the later expiry, `UntilRemoved`), `expire(now)` in (tick,

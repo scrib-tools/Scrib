@@ -39,6 +39,8 @@ bevy_shape.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
 # `Transform` of a swing door's pivot.
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+# `ParticleInstance`: a snuffed light's flame particles hide (IN19d).
+mw_assets.workspace = true
 # `decode_interact_defs`, the `mw.interact.defs` product (IN32b2).
 mw_bake.workspace = true
 # `PlayerBody`, `HOST_KEY`.

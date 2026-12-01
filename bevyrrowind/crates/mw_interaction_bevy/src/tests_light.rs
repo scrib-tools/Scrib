@@ -17,6 +17,7 @@ use bevy_material::AlphaMode;
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
 use bevy_transform::components::Transform;
 use glam::{DVec3, Quat, Vec3};
+use mw_assets::ParticleMaterial;
 use mw_interaction::{LIGHT_SLOT, LightFacts, light_interactable};
 use sf_interaction::{LIGHT_STATE_OWNER, LightState, VERB_RELIGHT, VERB_SNUFF};
 use sf_interaction_bevy::{GameplayLights, IndexChange, LightRest, Lights, UseApproved};
@@ -292,4 +293,53 @@ fn dark_flames_are_transparent_and_plain_surfaces_are_not_glow() {
     assert!(!crate::light::glows(&crate::light::dark_material(&emissive())));
     assert_eq!(crate::light::dark_material(&emissive()).base_color, emissive().base_color);
     assert!(!crate::light::glows(&StandardMaterial::default()));
+}
+
+/// Spawns a point light and an empty model node under `parent` (the flame's emitter comes later,
+/// as `mw_assets` starts particles once the model's animation has loaded).
+struct LateFlame;
+
+impl PlacementSpawner for LateFlame {
+    fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, _: &IndexedPlacement) -> u32 {
+        world.spawn((PointLight::default(), Visibility::Inherited, ChildOf(cx.parent)));
+        world.spawn((Transform::IDENTITY, Visibility::Inherited, ChildOf(cx.parent)));
+        2
+    }
+    fn prepare(&self, _: &AssetServer, _: &IndexedPlacement, _: Option<&LoadedModel>) -> Option<UntypedHandle> {
+        None
+    }
+}
+
+/// The flame emitter's visibility.
+fn flame(app: &mut App) -> Visibility {
+    let mut q = app.world_mut().query_filtered::<&Visibility, With<MeshMaterial3d<ParticleMaterial>>>();
+    *q.single(app.world()).expect("one flame emitter")
+}
+
+/// BG-102 (IN19d): a snuffed candle's flame particles hide (and so stop simulating), a relit one
+/// shows them, and an emitter that starts under a restored snuffed light starts hidden.
+#[test]
+fn the_hook_hides_the_flame_particles_while_unlit() {
+    let mut app = light_app();
+    let hook = LightHook(Arc::new(LateFlame));
+    let p = candle();
+    save(&app, false);
+    spawn(&mut app, &hook, &p);
+    app.update();
+    let anchor = app.world().resource::<LightAnchors>().get(CANDLE).expect("an anchor");
+    let node = {
+        let mut q = app.world_mut().query_filtered::<(Entity, &ChildOf), (Without<PointLight>, Without<LightAnchor>)>();
+        q.iter(app.world()).find(|(_, c)| c.parent() == anchor).map(|(e, _)| e).expect("the model node")
+    };
+    let emitter = (MeshMaterial3d(bevy_asset::Handle::<ParticleMaterial>::default()), Visibility::Inherited, ChildOf(node));
+    app.world_mut().spawn(emitter);
+    app.update();
+    assert_eq!(flame(&mut app), Visibility::Hidden, "restored snuffed: the late flame starts hidden");
+
+    residency(&mut app, &hook, &p, true);
+    tick(&mut app, 1);
+    approve(&mut app, VERB_RELIGHT);
+    assert_eq!(flame(&mut app), Visibility::Inherited, "relit: the flame shows");
+    approve(&mut app, VERB_SNUFF);
+    assert_eq!(flame(&mut app), Visibility::Hidden, "snuffed: the flame hides");
 }
