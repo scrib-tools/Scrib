@@ -247,7 +247,7 @@ mod tests {
         let tunables = app.world().resource::<sf_tunables_bevy::Tunables>();
         let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
         kit.check_bindings(|t| tunables.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
-        assert_eq!(kit.rows().count(), 14);
+        assert_eq!(kit.rows().count(), 16);
         let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
         assert_eq!(keys, [5, 6, 7, 8, 9], "Alt+1..4 would also pick a dialogue reply");
     }

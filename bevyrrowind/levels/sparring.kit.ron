@@ -25,6 +25,10 @@ Kit(
       Toggle( id: "boss", label: "Partner is a boss", action: "boss" ),
       Toggle( id: "poise_meter", label: "Poise meter", action: "poise_meter" ),
     ]),
+    ( name: "Stagger", rows: [
+      Slider( id: "stagger_large", label: "Large hit stagger", tunable: "mw.tint.large.intensity", min: 0, max: 1, step: 0.1 ),
+      Slider( id: "stagger_medium", label: "Medium hit stagger", tunable: "mw.tint.medium.intensity", min: 0, max: 1, step: 0.1 ),
+    ]),
   ],
   checks: [
     ( id: "CB-1r", look_for: "LMB light x3, R heavy x2; ask in third, then first person (Tab)", questions: [
@@ -54,6 +58,12 @@ Kit(
       "Mash Shift with a direction in glass, then bonemold, then ebony: is the roll shorter and slower to recover at each step, each still worth using?",
       "Daedric ('over roll'): Shift does nothing; is that a fair price for the heaviest set?",
       "In ebony, do the partner's light blows land without staggering you, where bare they stagger you at once?",
+    ]),
+    ( id: "CB-21", look_for: "Armour tab: Poise pools off; light x3 (the chop is Medium), heavy x2 (the second is Large); Stagger tab sliders, 0 = clip alone", questions: [
+      "On the chop and the heavies, does the upper body give along the blow, then come back to the clip with no pop?",
+      "Do the feet stay planted, the stagger's steps and timing unchanged?",
+      "Is it better than with the slider at 0?",
+      "Is the give too floppy (arms hanging) or too stiff?",
     ]),
     ( id: "CB-18", look_for: "Bars tab; MMB locks (third person)", questions: [
       "Hitting the partner, does the bar over its head show how much each hit took (a pale chunk that lingers, then drains)?",
