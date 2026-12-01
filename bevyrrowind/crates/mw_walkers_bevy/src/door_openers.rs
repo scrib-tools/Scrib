@@ -20,8 +20,13 @@ use bevy_ecs::prelude::*;
 use sf_character_bevy::Character;
 use sf_nav::DoorState;
 use sf_records::RecordDb;
+use sf_tunables_bevy::sf_tunables::AnyDef;
 use sf_world::LinkId;
 use tes3::esp::Npc;
+
+/// The game's schedule rules (`mw_ai::schedules`, registered by `mw_exterior_bevy::ai_schedules` and its
+/// `shop_locks`): schedules on/off and `MA8f`'s night locks, in the game's tunables catalog.
+pub const SCHEDULE_TUNABLES: &[&dyn AnyDef] = &[&mw_ai::schedules::SCHEDULES, &mw_ai::schedules::SHOPS_LOCK_AT_NIGHT];
 
 /// Who opens one locked door, as its reference says (lowercase; `None` = nobody that way).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -32,6 +37,8 @@ pub struct LockOpeners {
     pub faction: Option<(String, i32)>,
     /// The reference's `key` (an item id).
     pub key: Option<String>,
+    /// `MA8f`: NPC ids that also pass it (a shop's keepers, at its night lock; `mw_ai::night_locks`).
+    pub keepers: Vec<String>,
 }
 
 impl LockOpeners {
@@ -39,13 +46,20 @@ impl LockOpeners {
     #[must_use]
     pub fn new(owner: Option<&str>, faction: Option<&str>, rank: Option<i32>, key: Option<&str>) -> Self {
         let low = |s: Option<&str>| s.map(str::trim).filter(|s| !s.is_empty()).map(str::to_ascii_lowercase);
-        Self { owner: low(owner), faction: low(faction).map(|f| (f, rank.unwrap_or(0))), key: low(key) }
+        Self { owner: low(owner), faction: low(faction).map(|f| (f, rank.unwrap_or(0))), key: low(key), keepers: Vec::new() }
+    }
+
+    /// `MA8f`: a lock only `keepers` pass (NPC ids, lowercased here).
+    #[must_use]
+    pub fn keepers(keepers: &[String]) -> Self {
+        Self { keepers: keepers.iter().map(|k| k.trim().to_ascii_lowercase()).collect(), ..Self::default() }
     }
 
     /// Whether `opener` passes this lock (module docs).
     #[must_use]
     pub fn opens(&self, opener: &Opener) -> bool {
         self.owner.as_ref().is_some_and(|o| *o == opener.id)
+            || self.keepers.contains(&opener.id)
             || self.faction.as_ref().zip(opener.faction.as_ref()).is_some_and(|((f, need), (has, rank))| f == has && rank >= need)
             || self.key.as_ref().is_some_and(|k| opener.items.contains(k))
     }

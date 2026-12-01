@@ -411,9 +411,19 @@ yet and no schedule record ships: MA8 is that.
   as `GetDistance`'s argument, ASCII case-insensitive over every `SCPT` text) and **own-cell dialogue** (an `INFO` whose
   speaker is the NPC and whose cell filter is set). Scripts and quests outrank schedules anyway. The report prints per
   pattern: resolved, vetoed by reason, no bed (vanilla).
-- **Merchants never refuse service** (decisions (f)): a merchant found at home trades as vanilla. **No door locks**
-  from schedules (the shop is "closed" because its keeper is gone); locking shop doors at closing is owner Q2
-  (`.ralph/QUESTIONS.md`), a separate row if wanted.
+- **Merchants never refuse service** (decisions (f)): a merchant found at home trades as vanilla.
+- **Night locks** (owner 2026-12-01, ai-schedules Q2: Modern only, Classic as authored; Skyrim stores lock after hours
+  [UESP-SkyStores], Living Cities locks shops at night [UESP-LC]): a rule's `night_lock: Some(level)` (builtin: the shop
+  rule, 30 = vanilla's Balmora house doors, Guess; taverns none) makes the interior its NPC is placed in a shop whose
+  street doors lock while none of its keepers is in a post window. Locked: `Door` references outside the shop leading
+  into it with no lock of their own (no level, no key), no trap, no script; never its door out. An interior where
+  someone serves without such hours (a publican, a vetoed merchant) never locks. Keepers pass their own door (as
+  owners, MA8g1). Switch `mw.rules.ai.shops_lock_at_night` (on); schedules off = nothing locks. Derived from the clock.
+  **As built (MA8f):** `mw_ai::schedules` (`ScheduleRule::night_lock`, `ScheduleIndex::keepers` / `always_open`),
+  `mw_ai::night_locks` (`ShopDoors::build`, `locked_at`), `mw_exterior_bevy::shop_locks` (each new game minute:
+  `NavDoorStates` = load states + `Locked` entrances, `DoorOpeners` + `LockOpeners::keepers`; `ShopNightLocks::locked`
+  holds door, level, keepers for the player's gate). The player's door gate is crime's lock host, not in the game
+  yet: until then only NPC routes see the locks.
 - **Seam**: `mw.rules.ai.schedules` (bool tunable, default true = Modern, Classic preset false) installs
   `MorrowindSchedules` or `NoSchedules` into `AiSchedules` at load; a change at runtime is a rules change (AI11d
   reconciles every stack).
@@ -591,6 +601,7 @@ filters through a new function family; named enemies remembering and returning a
 | MA8d | game wiring: `mw.rules.ai.schedules` tunable, `AiSchedules::new` of `MorrowindSchedules` or `NoSchedules` at load (`mw_exterior_bevy`) | headless over the real db: a resolved Balmora shopkeeper's stack at 07:59 / 08:00 / 20:00 (bed pair, post pair, bed pair: the patterns tile 24 h); false = record stacks unchanged; **done 2026-11-29** | MA8c |
 | MA8e | AI-4 reachability: real install, each pattern's first Balmora NPC routes post -> bed (`WorldGraph::route`, unrefused doors) and its bed has a `bed.lie` slot | exact counts printed; feeds the AI-4 check entry; **done 2026-11-29** (9/9, commoners need MA8g) | MA8d |
 | MA8g1 | owners pass their own locked doors (tiers 1-2): a refused link opens for an actor when every refused end is a locked load door it owns (reference `owner`), whose owning faction it is in at rank, or whose key it carries; trapped and scripted stay shut; `DoorOpeners` beside `refused_doors`, read per actor by the directive drive (`GoTo` route + `Traverse` door state) [CK-Doors] | **done 2026-11-29**; a commoner's `GoTo` to her bed crosses her door; another NPC's into the same house is refused; MA8e uses `DoorOpeners` | MA8e |
+| MA8f | night locks (owner Q2, Modern): shops whose keepers keep hours lock their street doors while no keeper is at its post; level from the rule's data; keepers pass; Classic as authored | **done 2026-12-01**; fixture: locked 20:00 / 22:00 / 07:59, open 08:00, level 30, keeper passes, stranger refused, switch and schedules off open; real install (staggered hours): 115 entrances locked at 20:30 (10 in Balmora), each keeper passes, all open at 08:30 | MA8g1 |
 | MA8g2 | the same at tier 0: `LogicalEnv::point_on` / `position_at` / promotion take the actor key, so `WorldGraphEnv` routes and re-places with the actor's `DoorOpeners` view | a tier-0 owner routes through its locked door and is placed past it; a stranger holds | MA8g1 |
 | **MA9** doors | escort/follow/pursue through doors, follower fallback | headless: follower through the Census door, guard pursues out | AI12 |
 | **MA10** combat sheets | NPC and creature combat through C6 | scripted fight, no NaN | AI15 |

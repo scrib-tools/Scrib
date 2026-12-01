@@ -22,6 +22,7 @@ mod origin_rebase;
 mod item_lamp_mobility;
 pub mod quality_presets;
 pub mod restream;
+pub mod shop_locks;
 pub mod rock_materials;
 pub mod main_menu;
 pub mod pause_menu;

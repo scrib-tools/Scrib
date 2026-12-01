@@ -18,7 +18,7 @@ fn npc(id: &str, faction: &str, rank: i8, items: &[&str]) -> Npc {
 #[test]
 fn lock_openers_read_the_reference_fields_lowercase_and_blank_as_unset() {
     let l = LockOpeners::new(Some("Dralosa Athren"), Some("Hlaalu"), Some(3), Some(" "));
-    assert_eq!(l, LockOpeners { owner: Some("dralosa athren".into()), faction: Some(("hlaalu".into(), 3)), key: None });
+    assert_eq!(l, LockOpeners { owner: Some("dralosa athren".into()), faction: Some(("hlaalu".into(), 3)), key: None, keepers: vec![] });
     assert_eq!(LockOpeners::new(None, Some("Hlaalu"), None, Some("Key_X")).faction, Some(("hlaalu".into(), 0)));
     assert_eq!(LockOpeners::new(Some(""), None, None, None), LockOpeners::default());
 }

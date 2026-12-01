@@ -791,6 +791,10 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     app.add_systems(Update, sea_wind.after(WeatherSystems::Apply));
     // MA21: the worldspace graph over the door links (pathgrid approach points, load-time locks).
     crate::nav_links::add(&mut app, options.actors.as_deref(), &options.world.links);
+    // MA8f: scheduled shops lock their street doors at night (`mw.rules.ai.shops_lock_at_night`, `shop_locks`).
+    if let Some(db) = options.actors.as_deref() {
+        crate::shop_locks::add(&mut app, db, &options.world.links);
+    }
     mw_doors_bevy::add(&mut app, options.world, options.use_door);
     if let (Some(lab), Some(db)) = (&ai_lab, options.actors.as_deref()) {
         crate::level::ai_lab::wire(app.world_mut(), db, &vfs, lab);

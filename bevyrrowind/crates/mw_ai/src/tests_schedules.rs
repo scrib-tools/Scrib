@@ -7,8 +7,8 @@ use sf_calendar::{Calendar, CalendarView};
 use sf_records::{RecordDb, RecordId, SourceId};
 use sf_world::Location;
 use tes3::esp::{
-    AiPackage, AiWanderPackage, Cell, CellData, CellFlags, DialogueInfo, Npc, NpcFlags, Reference, Script, ServiceFlags,
-    Static,
+    AiPackage, AiWanderPackage, Cell, CellData, CellFlags, DialogueInfo, Door, Npc, NpcFlags, Reference, Script, ServiceFlags,
+    Static, TravelDestination,
 };
 
 use crate::ambient::NoShelter;
@@ -64,9 +64,9 @@ impl Fixture {
         f.define("mw.shop", pattern(8, 20, 16.0));
         f.define("mw.tavern", pattern(10, 2, 16.0));
         f.define("mw.commoner", pattern(7, 21, 32.0));
-        f.define("mw.tavern", ScheduleRule { schedule: RecordId::new("mw.tavern"), who: Who::Class("Publican".into()), order: 10 });
-        f.define("mw.shop", ScheduleRule { schedule: RecordId::new("mw.shop"), who: Who::Serves, order: 20 });
-        f.define("mw.commoner", ScheduleRule { schedule: RecordId::new("mw.commoner"), who: Who::Wanderer, order: 30 });
+        f.define("mw.tavern", ScheduleRule { schedule: RecordId::new("mw.tavern"), who: Who::Class("Publican".into()), order: 10, night_lock: None });
+        f.define("mw.shop", ScheduleRule { schedule: RecordId::new("mw.shop"), who: Who::Serves, order: 20, night_lock: Some(30) });
+        f.define("mw.commoner", ScheduleRule { schedule: RecordId::new("mw.commoner"), who: Who::Wanderer, order: 30, night_lock: None });
         f.define("furn_de_bed_01", Static { id: "furn_de_bed_01".into(), mesh: "f\\furn_de_bed_01.nif".into(), ..Static::default() });
         f.define("furn_de_table_01", Static { id: "furn_de_table_01".into(), mesh: "f\\furn_de_table_01.nif".into(), ..Static::default() });
         f
@@ -272,7 +272,7 @@ fn scripts_address_npcs_by_position_functions_and_get_distance() {
 #[test]
 fn a_rule_without_its_schedule_is_left_out_and_towns_come_from_cell_names() {
     let mut f = Fixture::new();
-    f.define("mw.ghost", ScheduleRule { schedule: RecordId::new("mw.missing"), who: Who::Serves, order: 0 });
+    f.define("mw.ghost", ScheduleRule { schedule: RecordId::new("mw.missing"), who: Who::Serves, order: 0, night_lock: None });
     let cal = CalendarView::new(&Calendar::default()).unwrap();
     let index = ScheduleIndex::build(&f.db, &cal);
     assert_eq!(index.bad_rules.len(), 1);
@@ -332,8 +332,8 @@ fn an_npc_or_cell_rule_gives_one_business_its_hours_and_the_stagger_moves_each_n
     let mut f = Fixture::new();
     f.define("mw.shop.late", pattern(10, 22, 16.0));
     f.define("mw.shop.early", pattern(6, 18, 16.0));
-    f.define("late", ScheduleRule { schedule: RecordId::new("mw.shop.late"), who: Who::Npc("Arrille".into()), order: 5 });
-    f.define("early", ScheduleRule { schedule: RecordId::new("mw.shop.early"), who: Who::Cell("balmora, early shop".into()), order: 6 });
+    f.define("late", ScheduleRule { schedule: RecordId::new("mw.shop.late"), who: Who::Npc("Arrille".into()), order: 5, night_lock: None });
+    f.define("early", ScheduleRule { schedule: RecordId::new("mw.shop.early"), who: Who::Cell("balmora, early shop".into()), order: 6, night_lock: None });
     let barter = ServiceFlags::BARTERS_WEAPONS;
     f.npcs(vec![npc("arrille", "Trader", barter, 0), npc("baker", "Trader", barter, 0), npc("smith", "Trader", barter, 0)]);
     let p = |x: f32| [x, 0.0, 0.0];
@@ -362,4 +362,81 @@ fn an_npc_or_cell_rule_gives_one_business_its_hours_and_the_stagger_moves_each_n
     }
     let shifts: Vec<i32> = [1, 3, 5].iter().map(|r| sf_ai::stagger_minutes(key(*r), 20)).collect();
     assert_eq!(shifts, [-5, -13, 17], "exact offsets of the three shopkeepers");
+}
+
+/// A door reference leading into `to` (`""`: the exterior).
+fn door(refr_index: u32, to: &str) -> Reference {
+    let destination = Some(TravelDestination { translation: [0.0; 3], rotation: [0.0; 3], cell: to.into() });
+    Reference { destination, ..reference(refr_index, "door_shop", None, [0.0; 3]) }
+}
+
+/// `MA8f`: the doors into a shop whose keepers keep hours lock while none of them is at its post, at the level of
+/// their rules; locked, trapped and scripted doors, the shop's way out and a tavern stay as authored.
+#[test]
+fn shop_entrances_lock_while_no_keeper_is_at_its_post() {
+    use crate::night_locks::{NightLock, ShopDoors};
+    let mut f = Fixture::new();
+    f.define("mw.shop.late", pattern(10, 22, 16.0));
+    let late = ScheduleRule { schedule: RecordId::new("mw.shop.late"), who: Who::Npc("Late".into()), order: 5, night_lock: Some(40) };
+    f.define("late", late);
+    f.define("door_shop", Door { id: "door_shop".into(), ..Door::default() });
+    f.define("door_scripted", Door { id: "door_scripted".into(), script: "doorscript".into(), ..Door::default() });
+    let barter = ServiceFlags::BARTERS_WEAPONS;
+    f.npcs(vec![
+        npc("trader", "Trader", barter, 0),
+        npc("smith", "Trader", barter, 0),
+        npc("late", "Trader", barter, 0),
+        npc("publican", "Publican", barter, 0),
+    ]);
+    let bed = |i, owner| reference(i, "furn_de_bed_01", Some(owner), [0.0; 3]);
+    // Interiors keyed by name, as the content's cells are (a door's destination names one).
+    let mut cell = |name: &str, interior: bool, refs: Vec<Reference>| {
+        let flags = if interior { CellFlags::IS_INTERIOR } else { CellFlags::empty() };
+        let references = refs.into_iter().map(|r| ((f.src.0, r.refr_index), r)).collect();
+        let c = Cell { name: name.into(), data: CellData { flags, grid: (0, 0) }, references, ..Cell::default() };
+        f.define(name, c);
+    };
+    cell("Balmora, Trader", true, vec![reference(1, "trader", None, [0.0; 3]), bed(2, "trader"), door(3, "")]);
+    cell("Balmora, Smithy", true, vec![
+        reference(10, "smith", None, [0.0; 3]),
+        reference(11, "late", None, [0.0; 3]),
+        bed(12, "smith"),
+        bed(13, "late"),
+    ]);
+    cell("Balmora, Inn", true, vec![reference(20, "publican", None, [0.0; 3]), bed(21, "publican")]);
+    cell("Balmora", false, vec![
+        door(30, "Balmora, Trader"),
+        door(31, "Balmora, Smithy"),
+        door(32, "Balmora, Inn"),
+        Reference { lock_level: Some(20), ..door(33, "Balmora, Trader") },
+        Reference { trap: Some("trap_fire".into()), ..door(34, "Balmora, Trader") },
+        Reference { id: "door_scripted".into(), ..door(35, "Balmora, Trader") },
+        Reference { key: Some("key_trader".into()), ..door(36, "Balmora, Trader") },
+    ]);
+
+    let cal = CalendarView::new(&Calendar::default()).unwrap();
+    let index = ScheduleIndex::build(&f.db, &cal);
+    assert_eq!(index.keepers.len(), 3, "{:?}", index.keepers);
+    assert_eq!(index.keepers[&key(1)].open, [0], "the post window");
+    let inn = mw_world::ids::interior("Balmora, Inn");
+    assert_eq!(index.always_open.iter().collect::<Vec<_>>(), [&inn], "the publican serves without a night lock");
+    let doors = ShopDoors::build(&f.db);
+    let id = |r| mw_world::ids::placement_id(FILE, r);
+    let trader_doors = &doors.0[&mw_world::ids::interior("Balmora, Trader")];
+    assert_eq!(trader_doors, &[id(30)], "only the free entrance: not its own way out, a locked, trapped, scripted or keyed door");
+
+    let rules = MorrowindSchedules::new(index.clone());
+    let locked = |h: u32, m: u32| {
+        let t = sf_ids::GameInstant(cal.day_ms() * 3 + u64::from(h * 60 + m) * 60_000);
+        doors.locked_at(&index, &rules, &cal, t)
+    };
+    let trader = NightLock { level: 30, keepers: vec!["trader".into()] };
+    let smithy = NightLock { level: 40, keepers: vec!["late".into(), "smith".into()] };
+    let both = BTreeMap::from([(id(30), trader.clone()), (id(31), smithy)]);
+    assert_eq!(locked(8, 0), BTreeMap::new(), "08:00: open");
+    assert_eq!(locked(19, 59), BTreeMap::new(), "19:59: open");
+    assert_eq!(locked(20, 0), BTreeMap::from([(id(30), trader)]), "20:00: the trader is off to bed; the late keeper still serves");
+    assert_eq!(locked(22, 0), both, "22:00: both shops shut");
+    assert_eq!(locked(7, 59), both, "07:59: still shut");
+    assert_eq!(locked(9, 0), BTreeMap::new(), "the smith opens at 08:00, before the late keeper");
 }

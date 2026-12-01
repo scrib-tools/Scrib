@@ -23,6 +23,7 @@ pub mod lab;
 pub mod lamp_rounds;
 pub mod methods;
 pub mod nav;
+pub mod night_locks;
 pub mod packages;
 pub mod pathgrid;
 pub mod policy;

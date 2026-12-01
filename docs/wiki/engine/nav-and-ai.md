@@ -84,6 +84,10 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   Dev builds reload them live (AIX-3): `schedules.ron` is read from the checkout (AIX-2), and on `RecordsChanged`
   `reload_schedules` rebuilds the index (the AI lab's cast re-fed by its `IndexExtender`) and replaces `AiSchedules`, so
   each NPC re-picks its window and walks there; a reload with record errors keeps the old schedules.
+  Shops lock at night (MA8f, Modern, `mw.rules.ai.shops_lock_at_night`; `mw_exterior_bevy/src/shop_locks.rs`): while
+  none of a shop's keepers is in a post window, its free street doors read `Locked` in `NavDoorStates` and its keepers
+  pass them (`LockOpeners::keepers`); level from the rule's `night_lock`; taverns never. The player's door gate (crime
+  lane) is not in the game yet, so only NPC routes see it.
 - **Free time: storms** (AI27, `superfargoth/docs/specs/ai-freetime.md`): `mw_exterior_bevy/src/ai_ambient.rs` inserts
   `AiAmbient` (shelterers and public interiors from `mw_ai::AmbientIndex`) and each fixed tick reads storm / rain as the
   storm and rain presets' blend shares (hysteresis 0.5/0.3, 0.6/0.4) and night 19-6. When the storm or rain key comes on,
