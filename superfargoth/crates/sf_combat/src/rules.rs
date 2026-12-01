@@ -18,6 +18,7 @@ use sf_action::{ActionClass, CharacterId, RuleKey, TICK_HZ, TagId, Tick};
 use smallvec::SmallVec;
 
 use crate::fighter::Fighter;
+use crate::packet::{BuildupPacket, DamagePacket, DamageSplit, add_capped, packet_sum};
 use crate::react::{Side, Tier};
 use crate::sheet::HitMask;
 
@@ -69,6 +70,8 @@ pub struct DefenderState {
     pub down: bool,
     pub unaware: bool,
     pub in_reaction: bool,
+    /// Poise-broken (C3a): riposte-eligible.
+    pub poise_broken: bool,
 }
 
 /// A sweep met a defender, after the i-frame and guard tests.
@@ -81,6 +84,13 @@ pub struct Contact {
     pub strength: f32,
     pub kind: TagId,
     pub mv: f32,
+    /// The hit row's split of `mv` across damage types (C12; the sheet's default type when the
+    /// row names none).
+    pub damage: DamageSplit,
+    /// The hit row's poise damage (C3a; `mv x combat.poise.per_mv` when the row authors none).
+    pub poise: f32,
+    /// The defender's `armor` window scale at contact (C3a hyper-armour; 1 outside one).
+    pub armor: f32,
     pub flags: HitMask,
     /// The hit row's stamina damage when guarded, before the rules scale it.
     pub guard_damage: f32,
@@ -102,7 +112,16 @@ pub struct Outcome {
     pub guarded: bool,
     /// A guarded hit broke the guard: the forced guard-break reaction.
     pub guard_break: bool,
+    /// Damage dealt per type, after the rules' armour and resistances (C12): for the hit event,
+    /// sound and VFX. `defender.health` is minus its sum.
+    pub damage: DamagePacket,
+    /// Status buildup per status (C12), for the effects system (`(target, status, amount,
+    /// credit)`); content rules fill it, [`StandardRules`] never does.
+    pub buildup: BuildupPacket,
     pub tier_hint: Option<Tier>,
+    /// The hit feel weight class (C29; the adapter reads it off the attacker's weapon). `None`:
+    /// the attacker sheet's `defaults.feel`.
+    pub feel: Option<TagId>,
     /// Content tags (other pools, effects).
     pub events: SmallVec<[TagId; 2]>,
 }
@@ -115,7 +134,10 @@ impl Outcome {
             attacker: PoolDelta::ZERO,
             guarded: false,
             guard_break: false,
+            damage: DamagePacket::new(),
+            buildup: BuildupPacket::new(),
             tier_hint: None,
+            feel: None,
             events: SmallVec::new(),
         }
     }
@@ -127,6 +149,8 @@ pub enum RegenState {
     Open,
     /// Guard raised (C2).
     Guarding,
+    /// Poise, past the fighter's `PoiseSpec::regen_delay` since its last poise damage (C3a).
+    Poise,
 }
 
 pub trait CombatRules: Send + Sync {
@@ -144,7 +168,10 @@ pub trait CombatRules: Send + Sync {
     fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta;
 }
 
-/// The modern rules: no hit roll, damage `attack x mv x strength x (1 - absorb)`, starts need
+/// The modern rules: no hit roll, damage `attack x mv x strength x (1 - absorb)` split by the
+/// row's ratios with one flat absorb for every type (C12; content rules own per-type resistances)
+/// and no status buildup, unguarded poise damage `poise x armor` (C3a; guarded hits cost stamina,
+/// not poise), starts need
 /// stamina > 0 (the last action may overdraw), costs = base, regen 45/s (x0.5 guarding). Guarded
 /// (C2b): damage also x `(1 - guard_absorb)`, stamina damage `guard_damage x guard_stamina /
 /// guard_stability`, and the guard breaks when that empties the pool (at 0 exactly too).
@@ -186,20 +213,23 @@ impl CombatRules for StandardRules {
     }
 
     fn resolve_contact(&self, c: &Contact, attacker: &Fighter, defender: &Fighter) -> Outcome {
-        let mut damage = attacker.offense.attack * c.mv * c.strength * (1.0 - defender.defense.absorb.clamp(0.0, 1.0));
-        if !c.defender_state.guarded {
-            return Outcome { landed: true, defender: PoolDelta { health: -damage.max(0.0), ..PoolDelta::ZERO }, ..Outcome::miss() };
+        let mut total = attacker.offense.attack * c.mv * c.strength * (1.0 - defender.defense.absorb.clamp(0.0, 1.0));
+        let guarded = c.defender_state.guarded;
+        if guarded {
+            total *= 1.0 - defender.defense.guard_absorb.clamp(0.0, 1.0);
         }
-        damage *= 1.0 - defender.defense.guard_absorb.clamp(0.0, 1.0);
+        let mut damage = DamagePacket::new();
+        for &(ty, ratio) in c.damage.parts() {
+            add_capped(&mut damage, ty, total * ratio);
+        }
+        let health = -packet_sum(&damage);
+        if !guarded {
+            let poise = -(c.poise * c.armor).max(0.0);
+            return Outcome { landed: true, defender: PoolDelta { health, stamina: 0.0, poise }, damage, ..Outcome::miss() };
+        }
         let stamina = self.guard_stamina_damage(c.guard_damage, defender);
         let guard_break = defender.vitals.stamina.cur - stamina <= 0.0;
-        Outcome {
-            landed: true,
-            defender: PoolDelta { health: -damage.max(0.0), stamina: -stamina, poise: 0.0 },
-            guarded: true,
-            guard_break,
-            ..Outcome::miss()
-        }
+        Outcome { landed: true, defender: PoolDelta { health, stamina: -stamina, poise: 0.0 }, guarded: true, guard_break, damage, ..Outcome::miss() }
     }
 
     fn can_start(&self, who: &Fighter, class: ActionClass) -> bool {
@@ -210,13 +240,18 @@ impl CombatRules for StandardRules {
         PoolDelta::stamina(-base)
     }
 
-    fn regen(&self, _who: &Fighter, state: RegenState) -> PoolDelta {
+    fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta {
         #[allow(clippy::cast_precision_loss)]
-        let per_tick = self.regen_per_s / TICK_HZ as f32;
-        PoolDelta::stamina(match state {
-            RegenState::Open => per_tick,
-            RegenState::Guarding => per_tick * self.guard_regen,
-        })
+        let hz = TICK_HZ as f32;
+        let per_tick = self.regen_per_s / hz;
+        match state {
+            RegenState::Open => PoolDelta::stamina(per_tick),
+            RegenState::Guarding => PoolDelta::stamina(per_tick * self.guard_regen),
+            RegenState::Poise => {
+                let max = who.vitals.poise.map_or(0.0, |p| p.max);
+                PoolDelta { poise: who.poise.regen_per_s.max(0.0) * max / hz, ..PoolDelta::ZERO }
+            }
+        }
     }
 }
 

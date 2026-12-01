@@ -129,6 +129,42 @@ impl TraumaShake {
     }
 }
 
+/// A first-person view kick (combat hit feel, C29; camera.md "Hit reactions"): a pitch-up offset
+/// that starts at `deg` and returns as `(1 - u)^2` over `secs`. Deterministic, presentation only,
+/// composed after the look and never fed into the look the commands carry; scaled by the shake
+/// comfort setting. A new kick replaces a weaker remaining one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ViewKick {
+    deg: f32,
+    secs: f32,
+    t: f32,
+}
+
+impl ViewKick {
+    pub fn add(&mut self, deg: f32, secs: f32) {
+        if deg.max(0.0) >= self.offset_deg() {
+            *self = Self { deg: deg.max(0.0), secs: secs.max(0.0), t: 0.0 };
+        }
+    }
+
+    /// The pitch-up offset now, degrees (before the comfort scale).
+    pub fn offset_deg(&self) -> f32 {
+        if self.secs <= 0.0 || self.t >= self.secs {
+            return 0.0;
+        }
+        let r = 1.0 - self.t / self.secs;
+        self.deg * r * r
+    }
+
+    /// Returns this frame's kick rotation (compose after the look rotation: pitch about local X,
+    /// positive tilts the view up), then advances by `dt`.
+    pub fn update(&mut self, settings: &ComfortSettings, dt: f32) -> Quat {
+        let deg = self.offset_deg() * settings.shake_scale();
+        self.t += dt.max(0.0);
+        if deg <= 0.0 { Quat::IDENTITY } else { Quat::from_rotation_x(deg.to_radians()) }
+    }
+}
+
 fn hash(seed: u32, i: i32) -> f32 {
     // Integer hash (lowbias32, Chris Wellons) mapped to -1..1.
     #[allow(clippy::cast_sign_loss)]

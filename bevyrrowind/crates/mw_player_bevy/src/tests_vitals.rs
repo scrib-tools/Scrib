@@ -28,7 +28,7 @@ fn log(mut events: MessageReader<StatMessage>, mut out: ResMut<Log>) {
 /// The armed player with the stats plugin, its character's sheet and the game's action rules
 /// (the sheet's moves, so a roll starts). Returns the body and the character entity.
 fn armed_with_stats() -> (App, Entity, Entity) {
-    let sheet_def = sf_combat::load(mw_combat::SWORD_1H, &|_| Some(0.5)).expect("sheet compiles");
+    let sheet_def = sf_combat::load(mw_combat::SWORD_1H, &tests_combat::slot_len).expect("sheet compiles");
     let (mut app, player) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
         add_stats(app);
         combat::add(app, Some(sheet_def.clone()), &PlayerClips::default());
@@ -75,6 +75,8 @@ fn the_player_body_links_its_characters_sheet_and_combat_sees_its_pools() {
 fn press_dodge(mut chars: Query<&mut ActionCharacter, With<PlayerBody>>, mut done: Local<bool>) {
     for mut c in &mut chars {
         if !*done {
+            // With a direction: a neutral dodge backsteps (C2c2).
+            c.command.stick = Vec2::Y;
             c.command.buttons.pressed.insert(ActionClass::Dodge);
             c.command.buttons.held.insert(ActionClass::Dodge);
             *done = true;
@@ -195,4 +197,162 @@ fn a_sparring_hit_lowers_the_players_sheet_health_by_the_rules_amount() {
     assert_eq!(pool_of(&app, character, HEALTH).0, after);
     assert_eq!(combat_changes(&app, PLAYER, HEALTH), [(PLAYER_POOLS[0], after)]);
     assert_eq!(app.world().get::<Combatant>(player).unwrap().fighter.vitals.health.cur, after, "combat reads it back");
+}
+
+/// C3a-mw: a combatant with an outfit and a sheet gets its Morrowind poise pool and behaviour, and the
+/// movesets take the Morrowind poise numbers. The test table has no Strength/Endurance: a heavy cuirass
+/// gives base 40 + 0.3 x 60 = 58, full; bare, the maximum drops to 40 and the current value with it.
+#[test]
+fn an_outfitted_combatant_gets_its_morrowind_poise_pool() {
+    use mw_combat::feel::HEAVY_ARMOR;
+    use mw_combat::poise::{ArmourPart, PoiseParams};
+    use sf_combat::Pool;
+    let (mut app, player, _) = armed_with_stats();
+    let fighter = |app: &App| app.world().get::<Combatant>(player).unwrap().fighter.clone();
+    assert_eq!(fighter(&app).vitals.poise, None, "no outfit, no pool");
+    let params = PoiseParams::default();
+    assert_eq!(app.world().resource::<sf_combat_bevy::CombatData>().movesets.poise, params.tuning());
+    app.world_mut().entity_mut(player).insert(poise::PoiseOutfit(vec![(ArmourPart::Cuirass, HEAVY_ARMOR)]));
+    frames(&mut app, 3);
+    let f = fighter(&app);
+    let pool = f.vitals.poise.expect("a pool");
+    assert!((pool.max - 58.0).abs() < 1e-4 && pool.cur == pool.max, "{pool:?}");
+    assert_eq!(f.poise, params.spec());
+    app.world_mut().entity_mut(player).insert(poise::PoiseOutfit(Vec::new()));
+    frames(&mut app, 3);
+    assert_eq!(fighter(&app).vitals.poise, Some(Pool { cur: 40.0, max: 40.0 }));
+}
+
+/// C27: a dressed combatant's worn weight becomes its `EquipLoad` at the refresh and the gate's `ActionLoad`.
+/// The test table has no carry capacity (no Strength): bare is 0 (Light), anything worn is past every tier.
+#[test]
+fn a_dressed_combatant_gets_its_equip_load() {
+    use sf_action::LoadClass;
+    use sf_action_bevy::ActionLoad;
+    use sf_combat_bevy::EquipLoad;
+    let (mut app, player, _) = armed_with_stats();
+    app.world_mut().entity_mut(player).insert((poise::WornWeight(0.0), EquipLoad(0.5)));
+    frames(&mut app, 3);
+    assert_eq!(app.world().get::<EquipLoad>(player), Some(&EquipLoad(0.0)), "bare: 0");
+    assert_eq!(app.world().get::<ActionLoad>(player), Some(&ActionLoad(LoadClass::Light)));
+    app.world_mut().entity_mut(player).insert(poise::WornWeight(10.0));
+    frames(&mut app, 3);
+    assert_eq!(app.world().get::<EquipLoad>(player), Some(&EquipLoad(mw_combat::load::OVERBURDENED)), "no capacity");
+    assert_eq!(app.world().get::<ActionLoad>(player), Some(&ActionLoad(LoadClass::Over)));
+}
+
+/// The pool keeps its current value under a new maximum, full the first time.
+#[test]
+fn poise_pool_keeps_current_up_to_the_new_max() {
+    use crate::vitals::poise_pool;
+    use sf_combat::Pool;
+    assert_eq!(poise_pool(None, 58.0), Pool { cur: 58.0, max: 58.0 });
+    assert_eq!(poise_pool(Some(Pool { cur: 30.0, max: 58.0 }), 70.0), Pool { cur: 30.0, max: 70.0 });
+    assert_eq!(poise_pool(Some(Pool { cur: 50.0, max: 58.0 }), 40.0), Pool { cur: 40.0, max: 40.0 });
+}
+
+/// CB-10's switches (`poise::PoiseOverride`): a sparring dummy dressed full heavy gets base 40 + 60 = 100 (the
+/// test table has no Strength/Endurance), bare 40, each change full; pools off leaves it none; its own outfit
+/// (no records here) none either. The body stands in for a sparring dummy (`dummy::Sparring`).
+#[test]
+fn the_poise_override_dresses_sparring_dummies_and_switches_pools_off() {
+    use crate::poise::{DummyOutfit, PoiseOverride};
+    use sf_combat::Pool;
+    let (mut app, body, _) = armed_with_stats();
+    poise::add(&mut app, None);
+    app.world_mut().entity_mut(body).insert(dummy::Sparring::default());
+    app.world_mut().spawn((sf_character_bevy::Character::record("NPC_", RecordId::new("fargoth")), ChildOf(body)));
+    let pool = |app: &App| app.world().get::<Combatant>(body).unwrap().fighter.vitals.poise;
+    let set = |app: &mut App, over: PoiseOverride| {
+        *app.world_mut().resource_mut::<PoiseOverride>() = over;
+        frames(app, 3);
+    };
+    frames(&mut app, 3);
+    assert_eq!(pool(&app), None, "own outfit without records: no pool");
+    set(&mut app, PoiseOverride { on: true, dummy: DummyOutfit::Heavy, ..PoiseOverride::default() });
+    assert_eq!(pool(&app), Some(Pool { cur: 100.0, max: 100.0 }));
+    app.world_mut().get_mut::<Combatant>(body).unwrap().fighter.vitals.poise = Some(Pool { cur: 20.0, max: 100.0 });
+    set(&mut app, PoiseOverride { on: true, dummy: DummyOutfit::Bare, ..PoiseOverride::default() });
+    assert_eq!(pool(&app), Some(Pool { cur: 40.0, max: 40.0 }), "a change refills");
+    set(&mut app, PoiseOverride { on: false, dummy: DummyOutfit::Bare, ..PoiseOverride::default() });
+    assert_eq!(pool(&app), None, "pools off");
+    set(&mut app, PoiseOverride { on: true, dummy: DummyOutfit::Heavy, ..PoiseOverride::default() });
+    assert_eq!(pool(&app), Some(Pool { cur: 100.0, max: 100.0 }), "back on, full");
+    assert_eq!(DummyOutfit::Own.next().next().next(), DummyOutfit::Own);
+}
+
+/// CB-19's switch (`poise::PoiseOverride::player`, C27c): the player dressed in a set wears its records' pieces and
+/// summed weight (an id without its record adds nothing), so its equip load follows (the test table has no carry
+/// capacity: anything worn is Over, bare Light); bare and its own outfit weigh 0; each change refills its pool;
+/// the sparring dummies' override leaves the player alone. Real sets and weights: `mw_exterior_bevy`
+/// `real_install_the_sparring_gate_is_reachable`.
+#[test]
+fn the_player_armour_override_dresses_the_player_and_sets_its_load() {
+    use crate::poise::{DummyOutfit, PlayerArmour, PoiseOutfit, PoiseOverride, WornWeight};
+    use sf_action::LoadClass;
+    use sf_action_bevy::ActionLoad;
+    use tes3::esp::{Armor, ArmorData, ArmorType};
+    let (mut app, player, _) = armed_with_stats();
+    let mut db = RecordDb::new();
+    db.register::<Armor>("ARMO").unwrap();
+    let src = db.add_source("test", &[]);
+    for (id, armor_type, weight) in [("glass_helm", ArmorType::Helmet, 3.0), ("glass_cuirass", ArmorType::Cuirass, 18.0)] {
+        let a = Armor { id: id.into(), data: ArmorData { armor_type, weight, ..Default::default() }, ..Default::default() };
+        db.define(src, RecordId::new(id), a).unwrap();
+    }
+    let rules = mw_actors::equip::EquipRules::from_db(&db);
+    let glass = poise::set_outfit_and_weight(&db, &rules, PlayerArmour::Glass.ids().unwrap());
+    assert_eq!(glass.0.len(), 2, "only the two records found");
+    assert!((glass.1 - 21.0).abs() < 1e-6, "{}", glass.1);
+    poise::add(&mut app, Some(Arc::new(db)));
+    app.world_mut().spawn((sf_character_bevy::Character::record("NPC_", RecordId::new("player")), ChildOf(player)));
+    let set = |app: &mut App, player: PlayerArmour, dummy: DummyOutfit| {
+        app.world_mut().resource_mut::<PoiseOverride>().player = player;
+        app.world_mut().resource_mut::<PoiseOverride>().dummy = dummy;
+        frames(app, 3);
+    };
+    let worn = |app: &App| (app.world().get::<WornWeight>(player).copied(), app.world().get::<ActionLoad>(player).copied());
+    let pool = |app: &App| app.world().get::<Combatant>(player).unwrap().fighter.vitals.poise;
+    frames(&mut app, 3);
+    assert_eq!(worn(&app), (Some(WornWeight(0.0)), Some(ActionLoad(LoadClass::Light))), "own outfit, no record: bare");
+    set(&mut app, PlayerArmour::Glass, DummyOutfit::Own);
+    assert_eq!(worn(&app), (Some(WornWeight(21.0)), Some(ActionLoad(LoadClass::Over))));
+    assert_eq!(app.world().get::<PoiseOutfit>(player), Some(&PoiseOutfit(glass.0.clone())));
+    let full = pool(&app).expect("a pool");
+    assert!((full.cur - full.max).abs() < 1e-6);
+    app.world_mut().get_mut::<Combatant>(player).unwrap().fighter.vitals.poise = Some(sf_combat::Pool { cur: 1.0, max: full.max });
+    set(&mut app, PlayerArmour::Glass, DummyOutfit::Heavy);
+    // Not refilled (its regeneration may have added a little).
+    assert!(pool(&app).is_some_and(|p| p.cur < 0.5 * full.max), "the dummies' switch leaves the player as it is: {:?}", pool(&app));
+    set(&mut app, PlayerArmour::Bare, DummyOutfit::Heavy);
+    assert_eq!(worn(&app), (Some(WornWeight(0.0)), Some(ActionLoad(LoadClass::Light))));
+    assert_eq!(pool(&app).map(|p| p.cur == p.max), Some(true), "a change refills");
+    let mut cycle = PlayerArmour::Own;
+    let labels: Vec<_> = (0..6)
+        .map(|_| {
+            cycle = cycle.next();
+            cycle.label()
+        })
+        .collect();
+    assert_eq!(labels, ["bare", "glass", "bonemold", "ebony", "daedric", "own"]);
+}
+
+/// C13b: a combatant with a sheet gets its defence in the rules' table: a weightless helm rating 10 (the test
+/// table has no armour skills, so bare slots rate 0) gives 0.1 x 10 = 1; the GMST's silver multiplier is
+/// copied. Its fighter id keys the entry.
+#[test]
+fn a_combatant_with_a_sheet_gets_its_defence_in_the_rules_table() {
+    use crate::defense::{DefenseRecords, WornArmour, WornPiece};
+    use mw_combat::poise::ArmourPart;
+    let (mut app, player, _) = armed_with_stats();
+    let rules = mw_actors::equip::EquipRules::from_db(&RecordDb::new());
+    defense::systems(&mut app, DefenseRecords::new(Arc::new(RecordDb::new()), rules, 1.5));
+    app.world_mut().entity_mut(player).insert(WornArmour(vec![WornPiece { part: ArmourPart::Helmet, rating: 10.0, class: None }]));
+    frames(&mut app, 3);
+    let id = app.world().get::<Combatant>(player).unwrap().fighter.id;
+    let modern = &app.world().resource::<combat::ModernRules>().0;
+    let defend = modern.stats.get(&id).and_then(|s| s.defend.clone()).expect("a defence entry");
+    assert!((defend.armor_rating - 1.0).abs() < 1e-5, "{defend:?}");
+    assert!(defend.resist.is_empty() && defend.resist_normal == 0.0);
+    assert!((modern.params.silver_mult - 1.5).abs() < 1e-6);
 }

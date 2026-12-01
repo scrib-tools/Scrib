@@ -44,11 +44,12 @@ fn asset() -> Arc<AnimAsset> {
         params: [(name: "moving", kind: Bool(false)), (name: "on_ground", kind: Bool(true)), (name: "jumping", kind: Bool(false)), (name: "swimming", kind: Bool(false))],
         clips: {"walk": (source: "walk"), "traverse.mantle.waist": (source: "climb"),
                 "attack.sword_1h.light1": (source: "a1"), "attack.sword_1h.light1_rec": (source: "a1r"),
-                "seat.chair.b48.enter.front": (source: "se"), "seat.chair.b48.exit.front": (source: "sx")},
-        nodes: {"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "full", input: "walk", group: None, mask: None)},
-        layers: [(node: "full_slot")],
+                "seat.chair.b48.enter.front": (source: "se"), "seat.chair.b48.exit.front": (source: "sx"), "use.drink": (source: "dr")},
+        nodes: {"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "full", input: "walk", group: None, mask: None),
+                "upper_slot": Slot(slot: "upper", input: "full_slot", group: None, mask: None)},
+        layers: [(node: "upper_slot")],
         slot_clips: ["traverse.mantle.waist", "attack.sword_1h.light1", "attack.sword_1h.light1_rec",
-                     "seat.chair.b48.enter.front", "seat.chair.b48.exit.front"],
+                     "seat.chair.b48.enter.front", "seat.chair.b48.exit.front", "use.drink"],
     )"#;
     let graph = compile_str("avatar", ron, &skeleton, &mut Clips(clip.clone())).unwrap();
     let clips = graph.clips.iter().map(|_| Arc::new(clip.clone())).collect();
@@ -109,17 +110,48 @@ fn mantle_progress_plays_the_slot_then_hands_back() {
         character.output.tick = Tick(tick);
         character.output.warp = Some(WarpOutput { root: RootPose::IDENTITY, progress, settle: false });
         let ticks = Some(((progress - 1.0 / 60.0).max(0.0), progress));
-        avatar::traversal(&mut feed, &mut animator, &character, None, &AvatarSlots::default(), ticks, 1.0);
+        avatar::traversal(&mut feed, &mut animator, &character, None, &AvatarSlots::default(), ticks, 1.0, sf_action::Layer::Full);
         animator.update(1.0 / 60.0, AnimTier::A0);
         let time = animator.instance.montage(slot).expect("the mantle plays").time;
         assert!((time - progress).abs() < 1e-3, "playhead {time} follows progress {progress}");
     }
     assert!(feed.traversal().is_some());
     character.output.warp = None;
-    avatar::traversal(&mut feed, &mut animator, &character, None, &AvatarSlots::default(), None, 1.0);
+    avatar::traversal(&mut feed, &mut animator, &character, None, &AvatarSlots::default(), None, 1.0, sf_action::Layer::Full);
     animator.update(1.0 / 60.0, AnimTier::A0);
     assert!(feed.traversal().is_none());
     assert!(animator.instance.montage(slot).is_none(), "back to locomotion");
+}
+
+/// C32: an upper-body move (a drink: a Sim move with a slot and no warp or clip progress) plays in the
+/// `upper` montage slot on its slot playhead, the full-body slot stays free; a full-body move after it
+/// stops the upper slot and plays in the full one.
+#[test]
+fn an_upper_body_move_plays_in_the_upper_slot_on_its_playhead() {
+    let mut animator = Animator::new(asset());
+    let (full, upper) = (animator.asset.graph.slot("full").unwrap(), animator.asset.graph.slot("upper").unwrap());
+    let mut feed = PlayerFeed::default();
+    let mut character = ActionCharacter::new(PLAYER_CHARACTER, ActionState::new(RuleKey::of("drink")), CharacterParams::default());
+    character.output.slot = Some(SlotKey::of("use.drink"));
+    for tick in 0..12u32 {
+        #[allow(clippy::cast_precision_loss, reason = "small")]
+        let playhead = tick as f32 / 60.0;
+        character.output.tick = Tick(tick);
+        character.output.playhead = playhead;
+        avatar::traversal(&mut feed, &mut animator, &character, None, &AvatarSlots::default(), Some((0.0, 0.0)), 1.0, sf_action::Layer::Upper);
+        animator.update(1.0 / 60.0, AnimTier::A0);
+        let time = animator.instance.montage(upper).expect("the drink plays in the upper slot").time;
+        assert!((time - playhead).abs() < 1e-3, "playhead {time} follows the slot's {playhead}");
+        assert!(animator.instance.montage(full).is_none(), "the full-body slot stays on locomotion");
+    }
+    // A mantle next: the upper slot stops, the full one plays it.
+    character.state.started = Tick(20);
+    character.output.slot = Some(SlotKey::of("traverse.mantle.waist"));
+    character.output.warp = Some(WarpOutput { root: RootPose::IDENTITY, progress: 0.0, settle: false });
+    avatar::traversal(&mut feed, &mut animator, &character, None, &AvatarSlots::default(), Some((0.0, 0.0)), 1.0, sf_action::Layer::Full);
+    animator.update(1.0 / 60.0, AnimTier::A0);
+    assert!(animator.instance.montage(full).is_some(), "the mantle plays in the full slot");
+    assert!(animator.instance.montage(upper).is_none(), "the drink stopped");
 }
 
 /// `AN26c2`: a seat rule's slot plays the clip the character's aliases bind it to; a rebound alias
@@ -142,7 +174,7 @@ fn an_aliased_seat_slot_plays_its_bound_clip() {
         let progress = tick as f32 / 60.0;
         character.output.tick = Tick(tick);
         character.output.warp = Some(WarpOutput { root: RootPose::IDENTITY, progress, settle: false });
-        avatar::traversal(feed, animator, &character, aliases, &slots, Some((progress, progress)), 1.0);
+        avatar::traversal(feed, animator, &character, aliases, &slots, Some((progress, progress)), 1.0, sf_action::Layer::Full);
         animator.update(1.0 / 60.0, AnimTier::A0);
         progress
     };
@@ -368,14 +400,14 @@ fn a_clip_chain_plays_each_slot_from_its_own_start() {
         character.output.slot = Some(SlotKey::of(key));
         character.output.chain = chain;
         character.output.clip = Some(ClipOutput { delta: Vec3::ZERO, yaw: 0.0, progress });
-        avatar::traversal(&mut feed, &mut animator, &character, None, &slots, Some((progress, progress)), 1.0);
+        avatar::traversal(&mut feed, &mut animator, &character, None, &slots, Some((progress, progress)), 1.0, sf_action::Layer::Full);
         animator.update(1.0 / 60.0, AnimTier::A0);
         let time = animator.instance.montage(slot).expect("the attack plays").time;
         assert!((time - local).abs() < 1e-3, "{key}: playhead {time} vs {local}");
         assert_eq!(feed.traversal(), Some(SlotKey::of(key)));
     }
     character.output.clip = None;
-    avatar::traversal(&mut feed, &mut animator, &character, None, &slots, None, 1.0);
+    avatar::traversal(&mut feed, &mut animator, &character, None, &slots, None, 1.0, sf_action::Layer::Full);
     animator.update(1.0 / 60.0, AnimTier::A0);
     assert!(feed.traversal().is_none());
 }

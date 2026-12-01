@@ -1,0 +1,19 @@
+// Held 2H weapon guard: both hands raise the blade before the body, a still pose held 1.5 s (C2b2).
+// AN37 key-pose move (mw_graphs::poses). Angles: Guess, tuned at owner check ANIM-13. Joint offsets: (joint, (x, y, z))
+// degrees in the joint's local frame, after the base pose.
+(
+  name: "guard_2h",
+  rate: 30.0,
+  keys: [
+    (at: 0.0, pose: (from: Clip(clip: "Idle2c", at: 0.0), joints: [
+      ("Bip01 R UpperArm", (0.0, -30.0, 0.0)), ("Bip01 R Forearm", (0.0, -40.0, 0.0)),
+      ("Bip01 L UpperArm", (0.0, -30.0, 0.0)), ("Bip01 L Forearm", (0.0, -40.0, 0.0)),
+      ("Bip01 Spine1", (0.0, 5.0, 0.0)),
+    ])),
+    (at: 1.5, ease: Step, pose: (from: Clip(clip: "Idle2c", at: 0.0), joints: [
+      ("Bip01 R UpperArm", (0.0, -30.0, 0.0)), ("Bip01 R Forearm", (0.0, -40.0, 0.0)),
+      ("Bip01 L UpperArm", (0.0, -30.0, 0.0)), ("Bip01 L Forearm", (0.0, -40.0, 0.0)),
+      ("Bip01 Spine1", (0.0, 5.0, 0.0)),
+    ])),
+  ],
+)

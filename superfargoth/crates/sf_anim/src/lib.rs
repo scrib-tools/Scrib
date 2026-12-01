@@ -36,6 +36,7 @@ mod math;
 pub mod mirror;
 mod pelvis_fit;
 mod pose;
+mod pose_seq;
 mod retarget;
 pub mod rig;
 mod skeleton;
@@ -74,6 +75,7 @@ pub use pose::{
     BlendLayer, JointWeights, LocalPose, ModelPose, SoaTrs, apply_additive, blend, blend_in_place, blend_layers, local_to_model, make_additive,
     update_subtree,
 };
+pub use pose_seq::{Ease, KeyPose, PoseBase, PoseKey, PoseSeq, PoseSeqError, RootKey, SeqEvent};
 pub use retarget::{PostReport, RetargetChain, RetargetError, RetargetPair, RetargetRig, Retargeter, retarget_clip};
 pub use rig::{
     Chain, FootSpec, Girdle, LegKind, Limb, LimbDesc, LimbHint, LimbKind, Measures, NeckHead, PoleHint, ProfileParts, RIG_PROFILE_FORMAT, RigError,
@@ -158,6 +160,8 @@ mod loop_cut_tests;
 mod mirror_tests;
 #[cfg(test)]
 mod pelvis_fit_tests;
+#[cfg(test)]
+mod pose_seq_tests;
 #[cfg(test)]
 mod rig_tests;
 #[cfg(test)]

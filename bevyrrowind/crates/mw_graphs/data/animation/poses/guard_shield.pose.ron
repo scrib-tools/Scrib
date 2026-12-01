@@ -1,0 +1,10 @@
+// Held shield guard: Morrowind's Shield clip at its Block Hit key (0.333 s), held still for 1.5 s (C2b2; combat-clips.md "Block").
+// AN37 key-pose move (mw_graphs::poses).
+(
+  name: "guard_shield",
+  rate: 30.0,
+  keys: [
+    (at: 0.0, pose: (from: Clip(clip: "Shield", at: 0.333))),
+    (at: 1.5, ease: Step, pose: (from: Clip(clip: "Shield", at: 0.333))),
+  ],
+)

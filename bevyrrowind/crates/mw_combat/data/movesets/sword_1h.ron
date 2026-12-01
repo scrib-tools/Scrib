@@ -1,15 +1,16 @@
 // The one-handed sword sheet (combat.md "C1b" first sheet values; combat-adapter.md "C1b: game
-// items"). Times are move seconds (after `rate`), authored against each slot's first candidate
-// clip (UAL2 Sword_Light_A/B/C/D + their _Rec, UAL1 Roll_RM / Dodge_*_RM). Tune at CB-1
-// (docs/visual-checks/combat.md). Weapon segment: in the "Weapon Bone" socket's space, m.
-// Light chain = UAL2's four-hit light combo. Hit windows sit on the right hand's speed peak
-// (A 0.20, B 0.25, C 0.45, D 0.30 s, +-0.07); light1/light2 Cancel(Light) at the strike clip's end,
-// where its pose is the next strike's first frame. Light `root_scale`: each swing steps ~0.4 m
-// (Elden Ring 0.3-0.5). Retargeted UAL2 root travel, m: A 0.37 + A_Rec 0, B 0.43 + B_Rec 0,
-// C 1.69 + C_Rec 0, D 2.03 (mw_combat test `light_attacks_step_less_than_a_stride`).
-// Heavy chain = UAL2's four-hit heavy combo (Sword_Heavy_A-D + _Rec). Heavy `root_scale`: each
-// swing steps ~0.6 m. Root travel, m: A 1.65 + A_Rec 0.41, B 0.89 + B_Rec 0.14, C 2.03 + C_Rec 0,
-// D 1.68 (test `heavy_attacks_step_further_than_light_ones`).
+// items"). C4 (combat decision 7): each attack names its Morrowind swing, the strike slot
+// `attack.sword_1h.<chop|slash|thrust>` then one follow-through slot (`.small` for lights, `.medium`
+// for heavies; combat-clips.md "Morrowind attack clips"). Their windows and per-phase rates are
+// authored here as `mw_combat::windows::cook_sheet` cooks them from the male `WeaponOneHand` keys
+// (AN32a digest: slash 0.333 / 0.467 / 0.600 / 0.800, chop 0.133 / 0.400 / 0.667 / 0.800, thrust
+// 0.133 / 0.267 / 0.400 / 0.533 = Min Attack / Max Attack / Min Hit / Hit; test
+// `authored_windows_are_the_male_keys_cook`), so a clip set without keys keeps these; the game
+// re-cooks them at load from the baked clips' own keys (a mod's set). Times in clip seconds
+// (`phases`). The clips go out and back (root 0.02-0.14 m): `root_scale` 0, the step-in comes with
+// the motion warp (C4w). Light chain slash -> thrust -> chop (the finisher, Medium) -> slash;
+// heavy chain chop -> slash (Elden Ring's R2 pair), each heavier than every light.
+// Weapon segment: in the "Weapon Bone" socket's space, m.
 // First-person look limits (`look`, combat.md "C4b"): while an attack is committed (until its
 // Cancel(Move)) the view stays within 45 deg of the body's yaw, half the horizontal FOV at the
 // default 60 deg vertical on 16:9 (45.7 deg), so the swing in front of the body stays on screen;
@@ -23,110 +24,73 @@
 (
     id: "sword_1h",
     rig: "humanoid",
-    defaults: (turn: 360.0, hit_stop: (hold: 0.06, ease: 0.10), blend_in: 0.10),
+    defaults: (turn: 360.0, hit_stop: (ease: 0.10), blend_in: 0.10),
     weapon: (socket: "weapon", segment: ((0.0, 0.08, 0.0), (0.0, 0.95, 0.0)), radius: 0.08),
     moves: {
+        // Lights (R1): fast swings on the small follow-through. The finisher (chop) staggers harder.
         "light1": (
             category: Attack, classes: [Light], from: [Any], rank: 10,
-            slots: ["attack.sword_1h.light1", "attack.sword_1h.light1_rec"], root_scale: 1.0,
+            slots: ["attack.sword_1h.slash", "attack.sword_1h.slash.small"], root_scale: 0.0,
+            phases: [(0.0, 1.2), (0.333, 1.5), (0.467, 1.5), (0.8, 1.0)],
             windows: [
-                Accept([Light, Heavy, Dodge, Guard], 0.10, End),
-                Cancel([Dodge, Guard], 0.31, End), Cancel([Light, Heavy], 0.37, End), Cancel([Move], 0.57, End),
-                Turn(360.0, 0.0, 0.11), NoTurn(0.11, 0.28),
+                Accept([Light, Heavy, Dodge, Guard], 0.333, End),
+                Cancel([Dodge, Guard], 1.133, End), Cancel([Light, Heavy], 0.933, End), Cancel([Move], 1.133, End),
+                Turn(360.0, 0.0, 0.467), NoTurn(0.467, 0.8), Step(0.75, 1.1, 45.0, 0.333, 0.8),
             ],
-            hits: [(window: (0.14, 0.28), mv: 1.0, stamina: 12.0, guard_damage: 24.0, kind: "slash", tier: Small, stop: 0.05)],
+            hits: [(window: (0.6, 0.833), mv: 1.0, stamina: 12.0, guard_damage: 24.0, kind: "slash", tier: Small, stop: 0.05)],
             look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
             next: { Light: "light2" },
         ),
         "light2": (
             category: Attack, classes: [Light],
-            slots: ["attack.sword_1h.light2", "attack.sword_1h.light2_rec"], root_scale: 1.0,
+            slots: ["attack.sword_1h.thrust", "attack.sword_1h.thrust.small"], root_scale: 0.0,
+            phases: [(0.0, 1.2), (0.133, 1.5), (0.267, 1.5), (0.533, 1.0)],
             windows: [
-                Accept([Light, Heavy, Dodge, Guard], 0.10, End),
-                Cancel([Dodge, Guard], 0.36, End), Cancel([Light, Heavy], 0.43, End), Cancel([Move], 0.66, End),
-                Turn(360.0, 0.0, 0.15), NoTurn(0.15, 0.32),
+                Accept([Light, Heavy, Dodge, Guard], 0.133, End),
+                Cancel([Dodge, Guard], 0.866, End), Cancel([Light, Heavy], 0.666, End), Cancel([Move], 0.866, End),
+                Turn(360.0, 0.0, 0.267), NoTurn(0.267, 0.533), Step(0.75, 1.1, 45.0, 0.133, 0.533),
             ],
-            hits: [(window: (0.18, 0.32), mv: 1.0, stamina: 12.0, guard_damage: 24.0, kind: "slash", tier: Small, stop: 0.05)],
+            hits: [(window: (0.4, 0.566), mv: 1.0, stamina: 12.0, guard_damage: 24.0, kind: "thrust", tier: Small, stop: 0.05)],
             look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
             next: { Light: "light3" },
         ),
-        // A dash-in strike; its recovery starts from a lunge, so the chain cancels before the clip's end.
         "light3": (
             category: Attack, classes: [Light],
-            slots: ["attack.sword_1h.light3", "attack.sword_1h.light3_rec"], root_scale: 0.25,
+            slots: ["attack.sword_1h.chop", "attack.sword_1h.chop.small"], root_scale: 0.0,
+            phases: [(0.0, 1.2), (0.133, 1.5), (0.4, 1.5), (0.8, 1.0)],
             windows: [
-                Accept([Light, Heavy, Dodge, Guard], 0.10, End),
-                Cancel([Dodge, Guard], 0.56, End), Cancel([Light, Heavy], 0.70, End), Cancel([Move], 1.15, End),
-                Turn(360.0, 0.0, 0.15), NoTurn(0.15, 0.52),
+                Accept([Light, Heavy, Dodge, Guard], 0.133, End),
+                Cancel([Dodge, Guard], 1.133, End), Cancel([Light, Heavy], 0.933, End), Cancel([Move], 1.133, End),
+                Turn(360.0, 0.0, 0.4), NoTurn(0.4, 0.8), Step(0.75, 1.1, 45.0, 0.133, 0.8),
             ],
-            hits: [(window: (0.38, 0.52), mv: 1.0, stamina: 12.0, guard_damage: 24.0, kind: "slash", tier: Small, stop: 0.05)],
-            look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
-            next: { Light: "light4" },
-        ),
-        // The finisher: a lunge (hit at 0.30), a held follow-through (0.42-1.02), then it steps forward
-        // into stance inside the same take.
-        "light4": (
-            category: Attack, classes: [Light],
-            slots: ["attack.sword_1h.light4"], root_scale: 0.22,
-            windows: [
-                Accept([Light, Heavy, Dodge, Guard], 0.10, End),
-                Cancel([Dodge, Guard], 0.50, End), Cancel([Light, Heavy], 1.05, End), Cancel([Move], 1.25, End),
-                Turn(360.0, 0.0, 0.15), NoTurn(0.15, 0.38),
-            ],
-            hits: [(window: (0.23, 0.37), mv: 1.2, stamina: 14.0, guard_damage: 28.0, kind: "slash", tier: Medium, stop: 0.07)],
+            hits: [(window: (0.667, 0.833), mv: 1.2, stamina: 14.0, guard_damage: 28.0, kind: "chop", tier: Medium, stop: 0.07)],
             look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
             next: { Light: "light1" },
         ),
-        // Heavy chain (Elden Ring's R2): slower, a bigger hit (mv, tier, hit-stop) for more stamina.
-        // Heavy windows: right hand's speed peak (A 0.38, B 0.40, C 0.50, D 0.54 s) -0.06/+0.08, as
-        // the light ones. heavy1-3 Cancel(Light, Heavy) at the strike clip's end (the combo's next
-        // take starts there); a Light there starts light1, a Heavy the next heavy (and back).
+        // Heavies (R2): the medium follow-through, a bigger hit (mv, tier, hit-stop) for more stamina.
         "heavy1": (
             category: Attack, classes: [Heavy], from: [Any], rank: 10,
-            slots: ["attack.sword_1h.heavy1", "attack.sword_1h.heavy1_rec"], root_scale: 0.3,
+            slots: ["attack.sword_1h.chop", "attack.sword_1h.chop.medium"], root_scale: 0.0,
+            phases: [(0.0, 1.2), (0.133, 1.5), (0.4, 1.5), (0.8, 1.0)],
             windows: [
-                Accept([Light, Heavy, Dodge, Guard], 0.15, End),
-                Cancel([Dodge, Guard], 0.50, End), Cancel([Light, Heavy], 0.73, End), Cancel([Move], 1.10, End),
-                Turn(360.0, 0.0, 0.28), NoTurn(0.28, 0.46),
+                Accept([Light, Heavy, Dodge, Guard], 0.133, End),
+                Cancel([Dodge, Guard], 1.133, End), Cancel([Light, Heavy], 0.933, End), Cancel([Move], 1.133, End),
+                Turn(360.0, 0.0, 0.4), NoTurn(0.4, 0.8), Step(0.75, 1.1, 45.0, 0.133, 0.8),
             ],
-            hits: [(window: (0.32, 0.46), mv: 1.5, stamina: 20.0, guard_damage: 40.0, kind: "slash", tier: Medium, stop: 0.08)],
+            hits: [(window: (0.667, 0.833), mv: 1.5, stamina: 20.0, guard_damage: 40.0, kind: "chop", tier: Medium, stop: 0.08)],
             look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
             next: { Heavy: "heavy2" },
         ),
         "heavy2": (
             category: Attack, classes: [Heavy],
-            slots: ["attack.sword_1h.heavy2", "attack.sword_1h.heavy2_rec"], root_scale: 0.6,
+            slots: ["attack.sword_1h.slash", "attack.sword_1h.slash.medium"], root_scale: 0.0,
+            phases: [(0.0, 1.2), (0.333, 1.5), (0.467, 1.5), (0.8, 1.0)],
             windows: [
-                Accept([Light, Heavy, Dodge, Guard], 0.15, End),
-                Cancel([Dodge, Guard], 0.50, End), Cancel([Light, Heavy], 0.50, End), Cancel([Move], 0.80, End),
-                Turn(360.0, 0.0, 0.30), NoTurn(0.30, 0.48),
+                Accept([Light, Heavy, Dodge, Guard], 0.333, End),
+                Cancel([Dodge, Guard], 1.133, End), Cancel([Light, Heavy], 0.933, End), Cancel([Move], 1.133, End),
+                Turn(360.0, 0.0, 0.467), NoTurn(0.467, 0.8), Step(0.75, 1.1, 45.0, 0.333, 0.8),
             ],
-            hits: [(window: (0.34, 0.48), mv: 1.5, stamina: 20.0, guard_damage: 40.0, kind: "slash", tier: Medium, stop: 0.08)],
-            look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
-            next: { Heavy: "heavy3" },
-        ),
-        "heavy3": (
-            category: Attack, classes: [Heavy],
-            slots: ["attack.sword_1h.heavy3", "attack.sword_1h.heavy3_rec"], root_scale: 0.3,
-            windows: [
-                Accept([Light, Heavy, Dodge, Guard], 0.15, End),
-                Cancel([Dodge, Guard], 0.60, End), Cancel([Light, Heavy], 0.70, End), Cancel([Move], 1.00, End),
-                Turn(360.0, 0.0, 0.40), NoTurn(0.40, 0.57),
-            ],
-            hits: [(window: (0.43, 0.57), mv: 1.5, stamina: 20.0, guard_damage: 40.0, kind: "slash", tier: Medium, stop: 0.08)],
-            look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
-            next: { Heavy: "heavy4" },
-        ),
-        // The heavy finisher: the hit at 0.54, then it steps into stance inside the same take (2.33 s).
-        "heavy4": (
-            category: Attack, classes: [Heavy],
-            slots: ["attack.sword_1h.heavy4"], root_scale: 0.38,
-            windows: [
-                Accept([Light, Heavy, Dodge, Guard], 0.15, End),
-                Cancel([Dodge, Guard], 0.75, End), Cancel([Light, Heavy], 1.45, End), Cancel([Move], 1.70, End),
-                Turn(360.0, 0.0, 0.42), NoTurn(0.42, 0.62),
-            ],
-            hits: [(window: (0.48, 0.62), mv: 1.8, stamina: 24.0, guard_damage: 48.0, kind: "slash", tier: Large, stop: 0.10)],
+            hits: [(window: (0.6, 0.833), mv: 1.8, stamina: 24.0, guard_damage: 48.0, kind: "slash", tier: Large, stop: 0.10)],
             look: (yaw: 45.0, pitch: (-45.0, 20.0), ease: 0.10),
             next: { Heavy: "heavy1" },
         ),
@@ -150,8 +114,10 @@
             ],
             look: (yaw: 180.0, pitch: (-45.0, 20.0), ease: 0.10),
         ),
+        // Roll by load (C27, combat-adapter.md "Roll by load"): `roll` is the light roll; `roll_mid` and
+        // `roll_heavy` below are the medium and heavy ones; over the cap no dodge starts.
         "roll": (
-            category: Dodge, classes: [Dodge], from: [Any], rank: 10,
+            category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Light],
             slots: ["dodge.roll.fwd"], rate: 1.6, root_scale: 0.75, square_up: Stick,
             cost: 12.0, iframes: [(0.02, 0.40, All)],
             // Roll's root runs at a constant speed and stops at clip 0.867 s (mw_bake
@@ -164,20 +130,76 @@
             ],
             // Locked on (C1c), every side keeps this roll squared up to the stick: no `locked`
             // variants, since UAL1's Dodge_Left/Right are side hops, not rolls (owner, live
-            // 2026-10-27), and there is no back-roll or backstep clip yet.
+            // 2026-10-27). A dodge with no direction backsteps instead (below).
+        ),
+        // Medium load (C27): the same clip and i-frames, shorter travel (root 0.65), recovery 0.06 s later
+        // (the travel still ends at 0.54 s: pure extra recovery). Guess; judged at CB-19.
+        "roll_mid": (
+            category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Medium],
+            slots: ["dodge.roll.mid"], rate: 1.6, root_scale: 0.65, square_up: Stick,
+            cost: 12.0, iframes: [(0.02, 0.40, All)],
+            windows: [
+                Accept([Dodge, Light, Heavy], 0.25, End),
+                Cancel([Light, Heavy], 0.62, End), Cancel([Dodge], 0.64, End), Cancel([Move], 0.66, End), NoTurn(0.0, End),
+            ],
+        ),
+        // Heavy load (C27): slower (rate 1.3: travel ends at 0.67 s, move 1.13 s), shortest (root 0.55),
+        // i-frames to 0.37 s (Dark Souls 3's 12 of 13 frames), recovery after the travel. Guess; CB-19.
+        "roll_heavy": (
+            category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Heavy],
+            slots: ["dodge.roll.heavy"], rate: 1.3, root_scale: 0.55, square_up: Stick,
+            cost: 12.0, iframes: [(0.02, 0.37, All)],
+            windows: [
+                Accept([Dodge, Light, Heavy], 0.25, End),
+                Cancel([Light, Heavy], 0.71, End), Cancel([Dodge], 0.73, End), Cancel([Move], 0.75, End), NoTurn(0.0, End),
+            ],
+        ),
+        // Backstep (C2c): a dodge tap with the stick in the deadzone (`still`), ranked above the
+        // roll (Elden Ring: a dodge without a direction backsteps). The AN37 key-pose hop back
+        // (`pose:backstep`, 0.5 s, 1.4 m of root, driven). Same cost as the roll; i-frames over the
+        // hop's airborne half (fewer than the roll's, as ER's backstep); it recovers sooner than the
+        // roll (cancels from the landing at 0.3-0.4 s). Locked on, it backs away from the target.
+        "backstep": (
+            category: Dodge, classes: [Dodge], from: [Any], rank: 20, still: true, load: [Light, Medium, Heavy],
+            slots: ["dodge.backstep"], root_scale: 1.0, square_up: Lock,
+            cost: 12.0, iframes: [(0.02, 0.25, All)],
+            windows: [
+                Accept([Dodge, Light, Heavy, Guard], 0.15, End),
+                Cancel([Light, Heavy, Guard], 0.30, End), Cancel([Dodge], 0.32, End), Cancel([Move], 0.40, End), NoTurn(0.0, End),
+            ],
+        ),
+        // Drink (C32, combat.md "Consumables mid-fight"): the use-item key drinks the quick item (the host
+        // withholds Item without one). The AN37 key-pose `pose:drink` (1.4 s) on the upper body: the stick
+        // walks at half the walk speed meanwhile (no run, no sprint). The potion is spent and applied at
+        // the sip (0.8 s); poise damage is halved throughout, so a held pool only flinches and the drink
+        // goes on; a poise break or a reaction ends it unspent. Committed until 1.1 s. All Guess (Elden
+        // Ring's flask timing is not sourced); tune at CB-17.
+        "use": (
+            category: Interact, classes: [Item], from: [Any], rank: 10,
+            slots: ["use.drink"], use_item: (sip: 0.8), move_scale: Some(0.5), layer: Upper,
+            armor: [(0.0, End, 0.5)],
+            windows: [Cancel([Move, Dodge, Guard], 1.1, End)],
         ),
     },
+    // Reactions (AN35): slots only here; each tier's rate and free point come from the
+    // `mw.combat.clips.react.*` tunables at load (mw_combat::react::cook_reactions).
     reactions: {
-        (Small, Front): "react.small.front",
-        (Small, Left): "react.small.left",
-        (Small, Right): "react.small.right",
-        (Small, Back): "react.small.back",
-        (Medium, Front): "react.medium.front",
-        (Large, Front): "react.large.front",
+        (Small, Front): (slot: "react.small.front"),
+        (Small, Left): (slot: "react.small.left"),
+        (Small, Right): (slot: "react.small.right"),
+        (Small, Back): (slot: "react.small.back"),
+        (Medium, Front): (slot: "react.medium.front"),
+        (Large, Front): (slot: "react.large.front"),
+        // Knockdown (C2c; combat-adapter.md "Ragdoll routing"): the physics layer takes the body (Delirium, the
+        // walkers' ragdoll); Morrowind's `Knockdown` is the pose until it does and the whole fall when none does,
+        // `Knockout@tail` the get-up on the hand-back. A death without an entry of its own goes down the same way.
+        // The get-up's roll-out and free point are `mw.combat.clips.knockdown.*` (cooked at load; these are the
+        // defaults).
+        (Knockdown, Front): (slot: "react.knockdown", get_up: (slot: "react.knockdown.get_up", roll_out: 0.5, free: 1.0)),
     },
     // Guard break (stamina gone on a guarded hit): UAL2 Idle_Shield_Break (guard knocked open, 1.07 s).
-    // No guard-hit recoil clip in the free packs (combat.md open question 2): a held guard flinches
-    // (Additive) and stays up.
-    guard_break: "guard.sword_1h.break",
+    // No guard-hit reaction: a sword has no shield, and Morrowind's `Shield@block` is a shield's recoil
+    // (combat-clips.md "Block"); a held guard flinches (Additive) and stays up.
+    guard_break: (slot: "guard.sword_1h.break"),
     costs: (jump: 10.0, sprint_per_s: 11.0),
 )

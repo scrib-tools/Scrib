@@ -1,0 +1,27 @@
+// Parried: the attacker's recoil, the sword arm flung back from the blocked swing, a step back (Hit5 until now; the
+// riposte window lives in the stagger, C2d). AN37 key-pose move (mw_graphs::poses). Times and angles: Guess, tuned at
+// owner check ANIM-13. Joint offsets: (joint, (x, y, z)) degrees in the joint's local frame, after the base pose.
+// Root: metres in model space at frame 0 (+Y up, +Z forward).
+(
+  name: "parried",
+  rate: 60.0,
+  keys: [
+    // The blocked swing: the slash strike's last frame (a time past the end reads the last frame).
+    (at: 0.0, pose: (from: Clip(clip: "WeaponOneHand@slash.strike", at: 10.0))),
+    (at: 0.18, ease: Out, pose: (from: Clip(clip: "Idle1h", at: 0.0), joints: [
+      ("Bip01 R UpperArm", (0.0, 50.0, 30.0)), ("Bip01 R Forearm", (0.0, -30.0, 0.0)),
+      ("Bip01 Spine1", (10.0, -15.0, 0.0)), ("Bip01 Head", (0.0, -10.0, 0.0)),
+    ])),
+    // Staggered open.
+    (at: 0.6, ease: Smooth, pose: (from: Clip(clip: "Idle1h", at: 0.0), joints: [
+      ("Bip01 R UpperArm", (0.0, 35.0, 20.0)), ("Bip01 R Forearm", (0.0, -25.0, 0.0)),
+      ("Bip01 Spine1", (5.0, -10.0, 0.0)),
+    ])),
+    (at: 0.9, ease: InOut, pose: (from: Clip(clip: "Idle1h", at: 0.0))),
+  ],
+  root: [
+    (at: 0.0, pos: (0.0, 0.0, 0.0)),
+    (at: 0.18, pos: (0.0, 0.0, -0.25)),
+    (at: 0.9, pos: (0.0, 0.0, -0.35)),
+  ],
+)

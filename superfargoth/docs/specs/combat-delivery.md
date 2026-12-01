@@ -86,7 +86,8 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
     reticle covers (camera-to-focus, as Lyra); a point closer than `aim.min_point_m` falls back to the camera direction;
   - **first person**: the same camera trace from the crosshair.
 - **Moving while drawing** (owner Q3): `MoveSpec.move_scale` multiplies locomotion while the upper-body move runs (bows and
-  small spells `draw.walk_scale`; big spells 0 = rooted); no sprint while `move_scale < 1`.
+  small spells `draw.walk_scale`; big spells 0 = rooted); below 1 the gait caps at walk (no run, no sprint), the rule
+  and its `sf_action` home in combat.md "Consumables mid-fight (C32)", which builds the field first.
 - **Ammo** is the adapter's: `can_start` refuses without ammo (combat.md rules seam), `Released { owner, move_key, tick }`
   tells the adapter to spend one; ammo damage and on-strike enchantments come from its rules at resolve and its `payload`.
 

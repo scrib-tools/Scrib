@@ -1,6 +1,6 @@
 # Combat clips: Morrowind's attack, reaction and block clips as sheet moves
 
-Status: spec (2026-11-26; nothing built). Split from [combat-adapter.md](combat-adapter.md) on 2026-11-26 (size); quoted
+Status: spec (2026-11-26); AN33 built 2026-12-01. Split from [combat-adapter.md](combat-adapter.md) on 2026-11-26 (size); quoted
 section names that are not in this file are sections of [combat-adapter.md](combat-adapter.md). Framework side:
 [combat.md](../../../superfargoth/docs/specs/combat.md) (sheets, windows), [action.md](../../../superfargoth/docs/specs/action.md)
 (motion owners). Rows: anim roadmap AN33, AN33b, AN34, AN35, AN37; combat roadmap C3b, C4, C6f. Inputs: AN32a (humanoids), AN32b
@@ -28,11 +28,11 @@ per move (`sf_action/src/step.rs:590-591`); no `Charge` kind (`windows.rs:32-48`
 **Keys to a move (AN33).** Phases: anticipation `Start`..`Min Attack` (0.07-0.33 s), charge `Min Attack`..`Max Attack`
 (0.13-0.33), strike `Max Attack`..`Hit` (0.20-0.40), recovery = ONE `<Size> Follow Start`..`Stop` (0.20-0.53). The follow
 windows sit one after another; OpenMW jumps from `Hit` to the chosen one (`character.cpp` 1794-1808 @ `4e718b5`), and the
-root at `Hit` equals the root at every follow start (U): root-safe. A move = two slots, `<G>@<s>.strike` (`Start`..`Hit`)
+root at `Hit` is within 1.8 cm of every follow start, except `HandToHand` thrust (13 cm; AN33 measured, ledger animation). A move = two slots, `<G>@<s>.strike` (`Start`..`Hit`)
 then `<G>@<s>.large|.medium|.small` (new reference forms cut from the keys in `mw_graphs::source`), on the existing
 attack + `_rec` chain (`mw_player_bevy/src/avatar.rs:330-372`): no splice, no runtime jump. Light → `.small`, Heavy released
 early → `.medium`, Charged → `.large` (C3b picks at release; OpenMW by strength < 0.33 / < 0.66, `character.cpp` 1797).
-Cooked moves play `root_scale` 0 (the clips go out and back, 0.02-0.52 m, U); the step-in is C4's `Warp`, `Min
+Cooked moves play `root_scale` 0 (the clips go out and back, 0.02-0.52 m, U); the step-in is a `Step` window (combat.md "Attack step-in", C4w), `Min
 Attack`..`Hit` (owner Q2 2026-11-25). The cook writes times only; `mv`, `tier`, `poise`... stay sheet rows.
 
 | Window | From | To |
@@ -42,6 +42,7 @@ Attack`..`Hit` (owner Q2 2026-11-25). The cook writes times only; `mv`, `tier`, 
 | `Accept(Light, Heavy, Dodge, Guard)` | `Min Attack` | End |
 | `Cancel(Light, Heavy)` / `(Dodge, Guard)` / `(Move)` | `Hit` + `.cancel.chain_s` / `.dodge_s` / `.move_s` (played, capped at the follow stop) | End |
 | `Turn` (sheet default), then `NoTurn` | 0, then `Max Attack` | `Max Attack`, then the follow start |
+| `Step(.step.max_m, .step.stop_m, .step.cone_deg)` (C4w) | `Min Attack` | `Hit` |
 
 **Per-phase rate and accents (AN34).** Rate = clip s per played s, per phase, × the sheet `rate`. A monotone
 piecewise-linear `TimeWarp` (move time ↔ clip time) replaces the scalar in `Owner::Clip` (`sf_action/src/rule.rs:86-91`)
@@ -59,7 +60,7 @@ mask (`sf_anim_graph/src/asset.rs:385-392`).
 
 **Reactions (AN35).** `Hit1-5` have no inner keys, direction or strength (U). Tier = clip + rate + free point (played s
 where `Cancel(Move, Dodge, Guard, Light, Heavy)` opens; idle, it plays out); lengths from Veloren's stuns 0.4 / 0.7 / 1.5 /
-3.0 s ("Poise (modern)"). Reaction entries become `(slot, rate, free_s)` (`sf_combat`; a bare slot today, `sheet.rs:225`).
+3.0 s ("Poise (modern)"). Reaction entries are `(slot, rate, free_s)` (`sf_combat::ReactionDef`, AN35).
 
 | Tier | Clip | Rate | Free | Over it |
 |---|---|---|---|---|
@@ -88,6 +89,18 @@ until beaten. Not needed: side dodge (roll + backstep, ER; UAL side hops rejecte
 (ER swings carry through a guard), a directional hit (`HitReact` over Hit1-5), a charged clip (`.rate.charge_heavy` + Large
 follow + accents), a running attack (the section from `Max Attack` + a run-in `Warp`, C3c), a get-up (`Knockout@tail`, AN-6).
 
+**As built (AN37 data + bake, 2026-12-01).** Nine `PoseSeq` RON moves in `mw_graphs/data/animation/poses/` (builtin VFS layer
+`animation/poses/<name>.pose.ron`, a mod replaces one): `backstep` (0.5 s, 1.4 m back), `parry_1h`, `riposte_1h` (0.8 m lunge),
+`kick`, `guard_1h`, `guard_2h` (from `Idle2c`), `guard_shield` (`Shield` at 0.333), `parried`, `jump_attack_1h` (1.6 m, 0.45 m
+up); bases are Morrowind clips (`Idle1h`, `WeaponOneHand@<swing>.strike` first and last frame). Graph clip `pose:<name>` →
+`mw.anim.pose` step on the actor's skeleton (`mw_bake::anim::PoseClipStep`; `mw_graphs::AnimSet` in memory); slots
+`dodge.backstep`, `parry.sword_1h`, `riposte.sword_1h`, `kick.front`, `guard.{sword_1h,sword_2h,shield}.hold`, `react.parried`,
+`attack.sword_1h.jump` (sources.ron). Bip01 axes measured (`pose_joint_axes`): +Z forward, limbs flex about local Y (thigh +Y
+forward, calf and forearm -Y bend, upper arm -Y raise, spine +Y lean forward). Times and angles Guess until ANIM-13 (AN37b).
+**As built (AN37b, 2026-12-01).** `level-sparring` key **J** plays the next move on the player once, in place, in the
+full-body montage slot (`mw_player_bevy::move_preview`, the traversal slot's blends); the line shows `J move: <name>`.
+Guards hold 1.5 s. Root travel waits for the rows that drive it (C2c, C2d, C3c, C9). Owner check ANIM-13.
+
 **Classic seam** (C5, never early): hold plays `Start`..`Max Attack`, strength = the share of `Min Attack`..`Max Attack`
 played; release plays `Max Attack`..`Hit` skipping `(1 - strength) × (Min Hit - Max Attack) / (Hit - Max Attack)`, then the
 follow by strength, all at the record `speed`; hit recoil picks Hit1-5 at random (OpenMW `apps/openmw/mwmechanics/
@@ -110,6 +123,46 @@ character.cpp` 380-479, 1230-1243, 1293-1322, 1763-1808 @ `4e718b5`). **Net-read
 at the joins < 1 cm, synthetic keys for a missing `Min Hit` or size. AN34: `TimeWarp` round trip within one `ClockTime`
 unit, one segment = today's path, the hit times above exact; accents no NaN, weight 0 = the clip. AN35: exact (tier, side)
 rows. Sets: aligned keys on the male keys, identity except beast HandToHand and first-person 2H chop.
+
+**As built (AN33, 2026-12-01).** `mw_combat::windows` (`AttackKeys::parse` / `cook_attack`, `CreatureKeys::parse` /
+`cook_creature_attack`, `apply` into a `MoveDef`) reads a section's raw key lines and writes the table above in move clip
+time (rate 1, `Charge` waits for C3b); six `mw.combat.*` tunables. `mw_graphs::attack_part` cuts `<G>@<s>.strike` and
+`.small|.medium|.large` (unsized `Follow` for all three when a section has no sizes). Test `mw_bake` `attack_windows_real_install`:
+12 male sections + the dremora equal `mw_anim`'s parse and the AN32a timings, slots span the keys, joins printed (0-1.8 cm,
+`HandToHand` thrust 13 cm); cliffracer keyed, draugr synthetic hit. No sheet uses it until C4.
+
+**As built (AN34 warp, 2026-12-01).** `CookedAttack.phases` = antic from 0, charge from `Min Attack`, strike from `Max
+Attack`, recovery from `Hit` at `.rate.*` (an empty phase dropped); `apply` writes them as `MoveDef.phases`, the sheet
+converts the cooked clip-time windows through `sf_action::TimeWarp`. Tests (`mw_combat` windows): hit at 0.589 / 0.378 /
+0.567 / 0.333 s; a cooked `light1` compiles slot ends, hit row and `slot_at` through the warp. Accents: AN34b below.
+
+**As built (AN34b accents, 2026-12-01).** `<G>@<s>.antic` / `.over` (`mw_graphs::attack_part`, the bake's `GroupInfo.attack_parts`,
+`mw.anim.groups` v3) cook one frame additive over `AdditiveBase::Time` (now sampled outside the range too). The humanoid and
+first-person graphs carry 24 `Additive` nodes above both slots, `upper` mask, weight `accent.<group>.<section>.antic|over`
+(`mw_graphs::build::accent_param`, default 0); `mw_combat::accent::accent_weights` (smoothstep ramps, 3 `Presentation` tunables)
+is driven by `mw_player_bevy` from the playing clip's `attack.charge` end and `attack.hit` keys (library clips have none).
+
+**As built (C4 clip pass, 2026-12-01).** The sword sheet plays Morrowind's swings only: slots `attack.sword_1h.<chop|slash|
+thrust>` (strike) and `.small` / `.medium` (follows), game-clip slots in `sources.ron` (no library candidate: the slot's
+`Clip` fallback is its clip, `mw_graphs::sources`). Lights slash → thrust → chop (Medium finisher) on `.small`, heavies
+chop → slash on `.medium`, hit `kind` = the swing, `root_scale` 0. Authored windows = the cook of the male keys (test
+`authored_windows_are_the_male_keys_cook`); `mw_player_bevy::combat::load_sheet` re-cooks them from the baked clips' keys
+(`strike_keys`, `windows::cook_sheet`; test `the_sheet_cooks_its_swings_from_the_clips_keys`). Step-in: C4w. `ik.feet` (B5) absent.
+
+**Feel gate (C-G), as built 2026-12-01.** `mw_player_bevy::combat::CombatTuning` (clip source `Retimed` | `Raw` = every
+phase rate 1, hit feel switch, the cook's `windows` + `accent` params); `retune_sheet` re-cooks the sheet from the kept clips
+(`SheetClips`) when source or params change and swaps the player's `ActionRules`, `CombatData` moveset and `PlayerCombat`.
+`mw_exterior_bevy` `level/sparring_lab.rs` (level `sparring`): K / N / Tab, one line ending in the last key's result, and the
+`mw.combat.clips.*` + `.accent.*` tunables registered live. Tests: `the_combat_tuning_re_cooks_the_sheet_in_play`, the lab's
+key test and `real_install_the_sparring_gate_is_reachable`. Owner check CB-1r.
+
+**As built (AN35, 2026-12-01).** Sheet entries are `sf_combat::ReactionDef { slot, rate, free }` (`reactions`, `guard_hit`,
+`guard_break`): the forced move plays at `TimeWarp::uniform(rate)`, a `Cancel(REACTION_FREE)` window from `free` to the end
+(none past the end: a warning), regeneration from `free`. `mw_combat::react::cook_reactions` (from `windows::cook_sheet`,
+`WindowParams.react`, live in the gate; `Raw` = rate 1) fills Small / Medium / Large by tier and `guard_hit` at `.block.rate`.
+`react.*` slots are `Hit1-5` only (no UAL candidate); `guard.sword_1h.idle` has no `Shield@block` fallback. Test
+`mw_combat` `react::sword_rows_per_tier_and_side` (45/24, 60/42, 96 ticks at 1.2 s clips). Not built: `Shield@block` from
+`Block Hit` with the left-arm mask (no shield sheet yet; the sword has no guard-hit reaction): row AN35b.
 
 ## Creature attack clips (AN32b; AN33 cooks, C6f uses)
 
@@ -137,6 +190,11 @@ follows. `.` = `mw.combat.clips.`; tactics and the lunge rule: combat-adapter.md
   (`chooseRandomGroup("attack")`); attack 1 / 2 / 3 use the record's chop / slash / thrust damage pair. Modern picks by
   `Tactics` rows.
 - **Root travel**: open, combat-adapter.md "Open questions" 4.
+- *As built C17b (2026-12-01):* `mw_combat::creature::route` picks the sheet from the rig's groups and the record, no
+  rig names: weapon flag + a held weapon whose group the rig has + (biped or no `Attack1-3`) → `Weapon(group)`; else
+  consecutive `Attack1..N` → `Rig { attacks }`; else `HandToHand` → `Fist`; else `Target`. Test `creature::tests`
+  (synthetic rigs: beast, gap, weapon biped armed / empty / unswingable, goblin biped vs not, werewolf, raven). Not yet:
+  the caller (C6f spawns creature fighters) and the group → sheet table (C3d `weapon_classes.ron`).
 
 ## Reuse check
 

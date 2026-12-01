@@ -5,6 +5,7 @@ use sf_action::{CharacterId, MovesetKey, RuleKey, TargetId, Tick};
 use smallvec::SmallVec;
 
 use crate::hitstop::HitStop;
+use crate::poise::PoiseSpec;
 use crate::react::Tier;
 use crate::rules::{PoolDelta, SwingPlan};
 use crate::shape::{HurtShape, WeaponShape};
@@ -73,8 +74,11 @@ pub struct Fighter {
     pub offense: Offense,
     pub defense: Defense,
     pub hostile: bool,
-    /// The least an unguarded hit staggers (player `Small`: every hit staggers).
+    /// The least an unguarded hit staggers without a poise pool, and the base a poise break
+    /// steps up from (player `Small`).
     pub min_tier: Tier,
+    /// Poise behaviour (C3a; the pool is `vitals.poise`).
+    pub poise: PoiseSpec,
 }
 
 impl Fighter {
@@ -109,9 +113,23 @@ pub struct FightState {
     /// Stamina ran out: sprint is refused until it refills to [`FightState::SPRINT_RESUME`] of
     /// its maximum (hysteresis, so an empty pool doesn't flicker sprint on and off each tick).
     pub winded: bool,
+    /// The tick of the last poise damage (poise regeneration waits `PoiseSpec::regen_delay`; C3a).
+    #[serde(default)]
+    pub poise_hit: Option<Tick>,
+    /// Poise-broken (riposte-eligible) before this tick (C3a).
+    #[serde(default)]
+    pub poise_broken_until: Option<Tick>,
+    /// An item-use move before its sip (C32).
+    #[serde(default)]
+    pub using: Option<crate::UseRun>,
 }
 
 impl FightState {
+    /// Poise-broken at `now` (C3a: riposte-eligible).
+    pub fn poise_broken(&self, now: Tick) -> bool {
+        self.poise_broken_until.is_some_and(|t| now.0 < t.0)
+    }
+
     /// Share of the stamina maximum at which a winded fighter may sprint again.
     pub const SPRINT_RESUME: f32 = 0.15;
 

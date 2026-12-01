@@ -11,13 +11,77 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
 
 
 
-### CB-1 re-check (CB-1r): sword attacks on Morrowind clips, both views, step-in (anim C4, combat C-G)
-- `owner_launch.sh scene level-arena` (synthetic greybox; F11 player, F to draw). Not built yet: launch only after anim C4 is committed.
-- Questions (yes/no): (1) Does each attack (light chain, heavy, running) play a Morrowind swing that fits it, and feel the same in
-  both views (live view key)? (Re-scoped 2026-11-30: no movement-key directions, roadmap decision 7; scene `level-sparring`, row C-G.) (2) Does the step-in close the gap to the
-  dummy without sliding feet or overshooting it? (3) Does the dummy react as the blade arrives (no early or late hit)? (4) Is LMB x3 still
-  a fluent chain on the Morrowind clips (no stall between swings)?
-- Proof log: `training dummy: hit N <tier> from the <side>` in last.log. Status: planned (after anim C4).
+### CB-1 re-check (CB-1r): the swing feel gate: Morrowind swings, step-in, hit feel, both views (anim C4, combat C4w, C29, C-G)
+- `owner_launch.sh scene level-sparring --sound` (10:00, clear; camera `behind`; F to draw). Keys on the one line: **Tab** view,
+  **K** clips (Morrowind retimed / raw), **N** hit feel on/off; LMB light x3, R heavy x2. Each key's result shows at the line's end.
+  Tunables `mw.combat.clips.*` (rates, cancels, step-in) live in the console `set` / dev panel. Ask every question in third, then first person.
+- (1) Does each swing (light chain, heavy) read as a real attack, and is the retimed set (K) better than raw? (2) Started a step too far,
+  does the swing step in and connect, never shoving through the dummy or sliding? (3) Does the dummy react as the blade arrives, and does a
+  hit feel like a hit (N off for contrast; the armour or flesh sound)? (4) Is LMB x3 a fluent chain with no stall between swings?
+- Reachable: `mw_exterior_bevy` `real_install_the_sparring_gate_is_reachable` (level, dummies, sword, hit sounds, the dummy's
+  armour materials) + `mw_bake` `the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys`. Status: awaiting owner (2026-12-01).
+
+### CB-10: Heavy armour shrugs off light hits; poise breaks into a stagger (C3a, C3a-mw)
+- Same launch and sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`, F to draw). Extra keys on the line: **L** the
+  sparring dummy's armour (own: none on Fargoth / bare / full heavy), **U** poise on/off for everyone; the line shows the dummy's
+  poise (current/max: bare 40 + a tenth of Strength + Endurance, full heavy 60 more) and confirms each press. Ask every question in third, then first person (Tab).
+- (1) L to full heavy: do light swings land (sound, hit feel) without staggering the dummy, until a run of hits breaks it into a
+  clear stagger? (2) L to bare: does it flinch on almost every hit? (3) U off: does every hit stagger as before poise, and is "on" the
+  better fight? (4) After a break, does the dummy recover and shrug again a moment later (not stagger-locked)?
+- Reachable: `mw_exterior_bevy` `the_poise_keys_switch_the_override_and_the_line_confirms_each` (keys, line) + `mw_player_bevy`
+  `the_poise_override_dresses_sparring_dummies_and_switches_pools_off` (bare 40 / heavy 100 before attributes, refill, off = no pool)
+  + `real_install_the_sparring_gate_is_reachable` (the real dummy's outfit gives a pool). Status: awaiting owner (2026-12-01).
+
+### CB-3c: Knockdown and get-up; backstep (C2c)
+- Bake first (`bevyrrowind bake`: new knockdown and backstep slots). Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera
+  `behind`, F to draw); stand in the partner's reach. **I** arms the knockdown blow (line: "I knockdown blow: armed", back to "off"
+  once it lands); **Shift** tapped with no direction backsteps, with a direction rolls. Ask every question in third, then first person (Tab).
+- (1) I, then take the partner's next blow unguarded: does the player fall (Morrowind's knockdown clip), stay down a moment and get up
+  on its own, with no pop or slide? (2) While down and getting up, do the partner's blows pass without hitting, and can a
+  Shift press roll out of the get-up? (3) Does a neutral Shift tap step back out of a swing, quick and short, facing the partner?
+- Reachable: `mw_exterior_bevy` `the_knockdown_key_arms_the_blow_and_the_line_confirms_each` + `mw_player_bevy`
+  `the_armed_knockdown_blow_lands_once_then_disarms`, `a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back`,
+  `a_neutral_dodge_tap_backsteps_and_a_directed_one_rolls` + `mw_bake` `the_sword_knockdown_and_backstep_play_baked_clips`. No physics
+  layer takes the player's body yet (combat-adapter.md "As built C2c2": the layers need a walker's mover), so the fall is the clip alone. Status: awaiting owner (2026-12-01).
+
+### CB-17a: Townspeople to strike: flinch, knockdown, death (C17a)
+- Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`). Two townspeople stand 4 m east of the start; F to draw
+  near them makes them fighters (they never strike back: no AI yet). **I** arms the knockdown blow, now also for them (line:
+  "I knockdown blow: armed", back to "off" once it lands). Ask every question in third, then first person (Tab): one townsperson each.
+- (1) A light hit: does the townsperson flinch toward the side it was hit from, then stand again? (2) I, then hit: does it fall
+  (Morrowind's knockdown clip), stay down a moment and get up on its own, with no pop or slide? (3) Keep hitting: does it die (fall
+  into the death, then go limp) and stay a corpse where it fell? (4) Sheathe and walk ~10 m away: after ~5 s, does the living one
+  go back to standing on its own, with no pop?
+- Reachable: `mw_exterior_bevy` `real_install_the_townspeople_to_strike_are_reachable` (both records are `NPC_` level actors within
+  the 6 m promote radius of the start, dressed) + `mw_player_bevy` `tests_npc` (promoted, struck, reaction next tick, dies via the
+  walkers' Kill; the armed knockdown blow on a fighter; demoted after 5 s). The death is the knockdown fall, then the walkers' death
+  pose and limp ragdoll (not Delirium's fall: it takes only walkers). Status: awaiting owner (2026-12-01).
+
+### CB-19: Roll by armour weight (C27)
+- Bake first (`bevyrrowind bake`: new `dodge.roll.mid` / `.heavy` slots). Same sitting as CB-1r (`level-sparring`, 10:00, clear,
+  camera `behind`, F to draw). **M** cycles the player's armour through real full sets: own / bare / glass / bonemold / ebony /
+  daedric; the line shows the set, its worn weight and the roll class ("light / medium / heavy / over roll") and confirms each press.
+  Numbers only: the body keeps its look. Ask every question in third, then first person (Tab).
+- (1) Mash Shift with a direction in glass, then bonemold, then ebony: is the roll shorter and slower to recover at each step, each
+  still worth using? (2) Daedric ("over roll"): Shift does nothing (no roll, no backstep); is that a fair price for the heaviest
+  set? (3) In ebony, do the partner's light blows land without staggering you, where bare they stagger you at once?
+- Reachable: `mw_exterior_bevy` `the_player_armour_key_cycles_the_sets_and_the_line_confirms_each` (key, line) +
+  `real_install_the_player_armour_sets_are_reachable` (every id an armour record; 45 / 81.4 / 206 / 309; light / medium / heavy / over
+  at Strength 50) + `mw_player_bevy` `the_player_armour_override_dresses_the_player_and_sets_its_load` (pieces, weight, load class,
+  refill). The class depends on the player's Strength; the line shows the live one. Status: awaiting owner (2026-12-01).
+
+### CB-18: Enemy health bars: target bar with damage trail, boss bar, poise meter (C30)
+- Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`, F to draw). Extra keys on the line: **V** marks the
+  sparring partner as a boss (its bar moves to the bottom with a name), **Z** turns the poise (stance) meter under the bars on and
+  off; the line confirms each press. MMB locks (third person; first person has no lock: hit or swing at it). Ask every question in
+  third, then first person (Tab).
+- (1) Hitting the partner, does the bar over its head show how much each hit took (a pale chunk that lingers, then drains)? (2) Stop
+  hitting (unlocked): does the bar go away a few seconds later, fading, in both views? (3) V on: does the boss bar at the bottom read
+  at a glance, with no second bar over its head? (4) Z on: can you tell a poise break is close from the meter?
+- Reachable: `mw_player_bevy` `the_sparring_partner_can_be_locked_hit_and_marked_a_boss` (the game's combat setup: the lock key
+  locks the partner and the bars show it, a player hit shows it, the boss mark gives the named boss bar and no target bar) +
+  `mw_exterior_bevy` `the_boss_and_poise_meter_keys_flip_and_the_line_confirms_each` + `sf_combat_bevy` `tests_bar_nodes` (nodes
+  follow the view-model, over the enemy through the player camera). Status: awaiting owner (2026-12-01).
 
 ### CB-6: Spammable roll: press during a move rolls at once, mashing chains (roll-chain, 2026-11-25)
 - Bake first (`bevyrrowind bake`: roll rate changed). `cargo dev scene level-sparring` (cameras `behind`, `side`), F11, F to draw.

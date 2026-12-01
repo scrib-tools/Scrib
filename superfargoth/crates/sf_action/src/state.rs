@@ -47,6 +47,13 @@ pub struct ModeState {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputBuffer {
     pub latched: ClassSet,
+    /// The early buffer (C28b2, combat-difficulty.md `early_buffer`): the tick each class was last
+    /// pressed while its `accept` was shut, indexed by `ActionClass as usize`; a press up to
+    /// [`CharacterParams::accept_early_ticks`] old latches when `accept` opens. Kept only while
+    /// that is above 0; starting any move clears it. Not serialized: a few ticks of input, so a
+    /// load drops it and the save format is unchanged.
+    #[serde(skip)]
+    pub early: [Option<Tick>; 16],
 }
 
 /// Tick timers (R1 adopt 3), stored as ticks so the windows are exact.
@@ -98,6 +105,12 @@ pub struct ActionState {
     /// A reaction the combat layer (or physics) forces: the next step starts it before anything
     /// else, whatever the windows say, then clears it.
     pub forced: Option<Forced>,
+    /// The blow that comes with [`Self::forced`] (C2c): when the forced move is an
+    /// [`crate::Owner::Physics`] one, its start tick hands it to the shell in
+    /// [`crate::ActionOutput::takeover`]; the step clears it either way. Not serialized: it lives
+    /// from the combat step to the next action step.
+    #[serde(skip)]
+    pub push: Option<Push>,
     /// The lock-on target (stable id); the shell senses its position ([`crate::Sense::lock_target`]).
     pub lock: Option<TargetId>,
     /// The interaction slot this character is entering, seated in or leaving (`IN2a`): set when a
@@ -142,6 +155,21 @@ pub struct Forced {
     pub side: u8,
 }
 
+/// The blow behind a physics takeover ([`ActionState::push`], [`crate::ActionOutput::takeover`]).
+/// The default is no blow (a takeover with nothing pushing, at the feet).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Push {
+    /// Where it landed, relative to the feet (world axes), m.
+    pub point: glam::Vec3,
+    /// Its direction, unit (world axes; zero: none).
+    pub direction: glam::Vec3,
+    /// How hard, in the sender's unit (combat: the hit's motion value): the shell's physics layer
+    /// turns it into an impulse.
+    pub strength: f32,
+    /// A death: the physics layer keeps the body (never hands it back).
+    pub terminal: bool,
+}
+
 /// A Warp move's plan, fixed at start. Positions are relative to the feet on the start tick (the
 /// shell keeps that world anchor), axes are world axes.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -164,6 +192,7 @@ impl ActionState {
             body: BodyMemory { grounded: true, ..BodyMemory::default() },
             warp: None,
             forced: None,
+            push: None,
             lock: None,
             seat: None,
             seat_sensed: None,
@@ -249,6 +278,10 @@ pub struct CharacterParams {
     pub coyote_ticks: u8,
     /// A Jump pressed in the air up to this many ticks before the landing tick fires on it.
     pub jump_buffer_ticks: u8,
+    /// A press up to this many ticks before its `accept` window opens latches when it opens
+    /// (C28b2, the early-buffer assist: `sf_combat::difficulty::buffer_early_ticks`). 0 = the
+    /// two-stage model as is: a press before `accept` is dropped.
+    pub accept_early_ticks: u8,
     /// Stick length below which there is no move input.
     pub deadzone: f32,
     /// Stick length from which the gait is Run (below: Walk, scaled).
@@ -280,6 +313,8 @@ impl Default for CharacterParams {
             jump_height: 1.0,
             coyote_ticks: 6,
             jump_buffer_ticks: 6,
+            // tunables: const (off: the value is bound from combat.assist.buffer_early_s by the C28c settings bridge)
+            accept_early_ticks: 0,
             deadzone: 0.15,
             run_threshold: 0.6,
             height: 1.8,

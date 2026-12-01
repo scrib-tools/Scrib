@@ -89,9 +89,54 @@ impl ActorKey {
     }
 }
 
+/// 32-bit FNV-1a, the hash behind the content-id keys here (the same function as `sf_action`'s
+/// hashed keys, so an id hashes alike in both).
+const fn fnv1a32(bytes: &[u8]) -> u32 {
+    let mut h: u32 = 0x811c_9dc5;
+    let mut i = 0;
+    while i < bytes.len() {
+        h ^= bytes[i] as u32;
+        h = h.wrapping_mul(0x0100_0193);
+        i += 1;
+    }
+    h
+}
+
+/// A damage type (`"physical"`, `"fire"`) as a small stable key (combat.md "Damage packet"): a
+/// content id, never an enum, so every game names its own. Hit packets carry it; the content's
+/// rules own the resistances.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct DamageType(pub u32);
+
+impl DamageType {
+    pub const fn of(id: &str) -> Self {
+        Self(fnv1a32(id.as_bytes()))
+    }
+}
+
+/// A status a hit builds up (`"bleed"`, `"poison"`) as a small stable key: combat reports the
+/// amount, the effects system owns the meters, procs and ticks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct StatusId(pub u32);
+
+impl StatusId {
+    pub const fn of(id: &str) -> Self {
+        Self(fnv1a32(id.as_bytes()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn content_ids_are_fnv1a32() {
+        // The published FNV-1a 32-bit vectors.
+        assert_eq!(DamageType::of("").0, 0x811c_9dc5);
+        assert_eq!(DamageType::of("a").0, 0xe40c_292c);
+        assert_eq!(StatusId::of("foobar").0, 0xbf9c_f968);
+        assert_ne!(DamageType::of("fire"), DamageType::of("frost"));
+    }
 
     #[test]
     fn player_ids_are_validated_and_round_trip() {

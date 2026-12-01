@@ -18,6 +18,7 @@
 //! Spec: `docs/specs/actors-adapter.md` "Graph assets as built".
 
 pub mod build;
+pub mod poses;
 pub mod script;
 pub mod sim;
 pub mod sources;
@@ -27,7 +28,7 @@ use std::fmt::Write as _;
 
 pub use build::{Stance, Template, asset, to_ron};
 use sf_anim_graph::CompiledGraph;
-pub use source::{AnimSet, HUMANOID_SETS, HumanoidSet, creature_animations};
+pub use source::{ATTACK_SUBPARTS, AnimSet, ClipPart, HUMANOID_SETS, HumanoidSet, attack_part, creature_animations};
 
 /// The shipped graph assets: `(VFS path, RON text)`.
 pub const BUILTIN: [(&str, &str); 3] = [
@@ -39,12 +40,14 @@ pub const BUILTIN: [(&str, &str); 3] = [
 /// Label of the [`builtin_source`] layer.
 pub const BUILTIN_LABEL: &str = "builtin:mw_graphs";
 
-/// The shipped graph assets as a VFS layer. Mount it first (lowest
-/// priority, under the archives and `Data Files`): the graphs then
-/// resolve at the `mw_actors::ActorConfig` paths like any content, and a
-/// mod file at the same path replaces them (everything is a mod).
+/// The shipped graph assets and key-pose moves ([`poses::POSES`]) as a VFS
+/// layer. Mount it first (lowest priority, under the archives and `Data
+/// Files`): the graphs then resolve at the `mw_actors::ActorConfig` paths
+/// like any content, and a mod file at the same path replaces them
+/// (everything is a mod).
 pub fn builtin_source() -> sf_vfs::MemSource {
-    BUILTIN.iter().fold(sf_vfs::MemSource::new(BUILTIN_LABEL), |source, (path, text)| source.with(path, *text))
+    let graphs = BUILTIN.iter().fold(sf_vfs::MemSource::new(BUILTIN_LABEL), |source, (path, text)| source.with(path, *text));
+    poses::POSES.iter().fold(graphs, |source, (name, text)| source.with(&poses::pose_path(name), *text))
 }
 
 /// The shipped RON of a template.

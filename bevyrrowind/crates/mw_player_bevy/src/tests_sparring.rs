@@ -18,26 +18,30 @@ use crate::dummy::{DummyKind, Sparring, SparringRules, TrainingDummy};
 use crate::tests::Statics;
 use crate::tests_combat::{armed_with, look_right};
 
-/// The harness's slot length (every sheet slot, `armed_with`), s.
+/// The harness's slot length of the reactions (`armed_with`), s.
 const SLOT_LEN: f32 = 0.5;
+/// light1's strike clip (`attack.sword_1h.slash`, `Start`..`Hit`) and its hit stroke, clip s (male keys:
+/// `Min Hit` 0.600, `Hit` 0.800).
+const SLASH: (&str, f32, f32, f32) = ("attack.sword_1h.slash", 0.8, 0.6, 0.8);
 
 fn ramp(t: f32, a: f32, b: f32, from: f32, to: f32) -> f32 {
     from + (to - from) * ((t - a) / (b - a)).clamp(0.0, 1.0)
 }
 
-/// A straight slash across the attacker's front over light1's hit window (0.14-0.28 s): the
+/// A straight slash across the attacker's front over light1's strike (`Min Hit`..`Hit`, [`SLASH`]): the
 /// weapon socket at chest height 0.3 m ahead, sweeping x -1 -> 1, the blade pointing forward
 /// (socket +Y turned onto +Z), so it crosses a defender standing 0.7-1.5 m ahead.
 pub(crate) fn slash_tracks(app: &mut App) {
-    let track = SocketTrack::from_fn(SLOT_LEN, 60.0, |t| Trs {
-        translation: Vec3::new(ramp(t, 0.14, 0.28, -1.0, 1.0), 1.2, 0.3),
+    let (slot, len, from, to) = SLASH;
+    let track = SocketTrack::from_fn(len, 60.0, |t| Trs {
+        translation: Vec3::new(ramp(t, from, to, -1.0, 1.0), 1.2, 0.3),
         rotation: Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
         ..Trs::IDENTITY
     });
     app.world_mut()
         .resource_mut::<CombatData>()
         .sockets
-        .insert(SlotKey::of("attack.sword_1h.light1"), track);
+        .insert(SlotKey::of(slot), track);
 }
 
 /// Per fixed tick, after the combat step: move starts, landed hits and deaths.
@@ -237,6 +241,12 @@ fn strikes_in_reach(view: ViewChoice) {
         .collect();
     assert_eq!(hits.len(), 3, "one landing per swing: {hits:?}");
     let react = s.reaction(Tier::Small, Side::Front);
+    // light1's hit window in move time (its Morrowind keys through the per-phase rates).
+    let window = {
+        let sheet = s.app.world().resource::<PlayerCombat>().sheet.clone().unwrap();
+        let row = sheet.moves.moves[&sheet.rule_key("light1")].hits[0];
+        (row.start.secs(), row.end.secs())
+    };
     for (&(t, h), &strike) in hits.iter().zip(&want) {
         assert_eq!(
             (h.attacker, h.defender, h.tier, h.side),
@@ -244,8 +254,8 @@ fn strikes_in_reach(view: ViewChoice) {
         );
         let into = t - start - strike;
         assert!(
-            (ticks(0.14)..=ticks(0.28) + 1).contains(&into),
-            "landed {into} ticks into light1 (window 0.14-0.28 s)"
+            (ticks(window.0)..=ticks(window.1) + 1).contains(&into),
+            "landed {into} ticks into light1 (window {window:?} s)"
         );
         // The reaction starts on the next tick and ends (another move starts) within its clip
         // plus the hit-stop.
@@ -599,9 +609,9 @@ fn a_held_guard_takes_the_sparring_dummys_strikes_first_person() {
 fn the_guard_breaks_when_a_strike_empties_the_stamina() {
     let mut s = Spar::new(1.2, 0.0, ViewChoice::ThirdPerson, false);
     s.app
-        .insert_resource(combat::ModernRules(sf_combat::StandardRules {
-            regen_per_s: 0.0,
-            ..sf_combat::StandardRules::default()
+        .insert_resource(combat::ModernRules(mw_combat::modern::ModernRules {
+            standard: sf_combat::StandardRules { regen_per_s: 0.0, ..sf_combat::StandardRules::default() },
+            ..mw_combat::modern::ModernRules::default()
         }));
     s.app
         .world_mut()
@@ -709,4 +719,183 @@ fn first_person_the_guard_follows_the_view_at_its_turn_rate() {
         "squared on the view: body {body}, view {view}"
     );
     assert_eq!(s.mov(), s.key("guard"));
+}
+
+// Knockdown and backstep (C2c2): the sword sheet's knockdown under physics through `crate::takeover`, and the
+// neutral dodge tap's backstep.
+
+impl Spar {
+    /// The player's next unguarded hit knocks it down (no poise pool, the least tier Knockdown).
+    fn knock_down_next(&mut self) {
+        let mut c = self.app.world_mut().get_mut::<Combatant>(self.player).unwrap();
+        c.fighter.vitals.poise = None;
+        c.fighter.min_tier = Tier::Knockdown;
+    }
+
+    /// Runs until the first landed hit (at most `max` frames): its tick.
+    fn until_hit(&mut self, max: u32) -> u32 {
+        for _ in 0..max {
+            self.app.update();
+            if let Some(&(t, _)) = self.log().hits.first() {
+                return t;
+            }
+        }
+        panic!("no hit landed in {max} frames");
+    }
+
+    /// The sword sheet's knockdown: its down move and its get-up.
+    fn knockdown(&self) -> (RuleKey, RuleKey) {
+        let down = self.reaction(Tier::Knockdown, Side::Front);
+        assert_eq!(down, self.key("react.knockdown.front"));
+        (down, self.key("react.knockdown.front.get_up"))
+    }
+
+    /// The player's move starts after tick `t`: (tick, move).
+    fn player_starts_after(&self, t: u32) -> Vec<(u32, RuleKey)> {
+        self.log().starts.iter().filter(|&&(tt, e, _)| e == self.player && tt > t).map(|&(tt, _, m)| (tt, m)).collect()
+    }
+
+    fn mov_of(&self, e: Entity) -> RuleKey {
+        self.app.world().get::<ActionCharacter>(e).unwrap().state.mov
+    }
+}
+
+/// C2c2, no physics layer (the player is an action character: nothing takes it): the knockdown blow lands as
+/// Knockdown, the down move starts on the next tick and plays its clip once (the harness's `SLOT_LEN`), then the
+/// hand-back is sensed on the next step and the get-up starts; no hit lands while down or before the roll-out.
+#[test]
+fn a_knockdown_without_a_physics_layer_plays_the_fall_then_gets_up() {
+    let mut s = Spar::new(1.2, 0.0, ViewChoice::ThirdPerson, false);
+    s.frames(30);
+    s.knock_down_next();
+    let t = s.until_hit(ticks(6.0));
+    let hit = s.log().hits[0].1;
+    assert_eq!((hit.attacker, hit.defender, hit.tier), (s.dummy, s.player, Tier::Knockdown));
+    s.frames(ticks(2.0) as usize);
+    let (down, up) = s.knockdown();
+    let starts = s.player_starts_after(t);
+    assert_eq!(starts[0], (t + 1, down), "down on the next tick: {starts:?}");
+    assert_eq!(starts[1], (t + 1 + ticks(SLOT_LEN) + 1, up), "the get-up after the down clip: {starts:?}");
+    assert!(s.app.world().get::<takeover::Downed>(s.player).is_none(), "handed back");
+    // The get-up is invulnerable to its roll-out (0.5 s, the whole harness clip).
+    let safe = starts[1].0 + ticks(SLOT_LEN);
+    let during: Vec<_> = s.log().hits.iter().filter(|&&(ht, _)| ht > t && ht < safe).collect();
+    assert!(during.is_empty(), "hit while down or getting up: {during:?}");
+    s.on_the_floor();
+}
+
+/// C2c2, a physics layer takes it (a stand-in hook that takes every request): the down move holds while the layer
+/// has the body, whatever the time, the layer was asked for a `Knockdown` with the blow (light1's mv 1.0 x
+/// `mw.combat.knockdown.impulse_per_mv` 20 = 20 N·s, away from the attacker), and the layer's hand-back starts the
+/// get-up on the next step.
+#[test]
+fn a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back() {
+    use mw_walkers_bevy::physics::{HandedBack, PhysicsTakeover, RagdollTakeover, TakeoverKind};
+    use std::sync::Mutex;
+    type Asks = Arc<Mutex<Vec<(Entity, TakeoverKind, Vec3, bool)>>>;
+    let mut s = Spar::new(1.2, 0.0, ViewChoice::ThirdPerson, false);
+    let asked: Asks = Arc::default();
+    let log = asked.clone();
+    s.app.insert_resource(RagdollTakeover(Arc::new(move |t: &PhysicsTakeover, _: &mut Commands| {
+        log.lock().unwrap().push((t.root, t.kind, t.impulse, t.mover));
+        true
+    })));
+    s.frames(30);
+    s.knock_down_next();
+    s.until_hit(ticks(6.0));
+    s.frames(ticks(3.0) as usize);
+    let (down, up) = s.knockdown();
+    assert_eq!(s.mov_of(s.player), down, "held down while the layer has it");
+    let asks = asked.lock().unwrap().clone();
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    let (root, kind, impulse, mover) = asks[0];
+    assert_eq!((root, kind, mover), (s.player, TakeoverKind::Knockdown, false));
+    assert!((impulse.length() - 20.0).abs() < 1e-3 && impulse.z < 0.0, "pushed away from the dummy at +Z: {impulse:?}");
+    let downed = *s.app.world().get::<takeover::Downed>(s.player).unwrap();
+    assert_eq!((downed.taken, downed.terminal), (Some(s.player), false));
+    // A hand-back for someone else changes nothing; the player's own gets it up.
+    s.app.world_mut().write_message(HandedBack { root: s.dummy });
+    s.frames(3);
+    assert_eq!(s.mov_of(s.player), down);
+    let before = s.log().starts.len();
+    s.app.world_mut().write_message(HandedBack { root: s.player });
+    s.frames(3);
+    let after: Vec<_> = s.log().starts[before..].iter().filter(|&&(_, e, _)| e == s.player).map(|&(_, _, m)| m).collect();
+    assert_eq!(after, [up], "the get-up on the hand-back");
+}
+
+/// C2c2: a killing blow on a fighter that refills (the sparring bout) goes down the knockdown's way (a death has no
+/// entry of its own; terminal) and gets up once its clip has played, alive again.
+#[test]
+fn a_killing_blow_on_a_refilled_fighter_goes_down_then_gets_up() {
+    let mut s = Spar::new(1.2, 0.0, ViewChoice::ThirdPerson, false);
+    s.frames(30);
+    s.app.world_mut().get_mut::<Combatant>(s.player).unwrap().fighter.vitals.health.cur = 5.0;
+    let t = s.until_hit(ticks(6.0));
+    s.frames(ticks(2.0) as usize);
+    assert_eq!(s.log().died, [s.player]);
+    let (down, up) = s.knockdown();
+    let starts = s.player_starts_after(t);
+    assert_eq!(&starts[..2], [(t + 1, down), (t + 1 + ticks(SLOT_LEN) + 1, up)], "{starts:?}");
+}
+
+/// CB-3c's knockdown blow: armed, the sparring dummy's next blow knocks the player down even through a poise pool
+/// that would hold it (set aside while armed); landing disarms it, the player's least tier comes back and the next
+/// blow is an ordinary hit again.
+#[test]
+fn the_armed_knockdown_blow_lands_once_then_disarms() {
+    use crate::dummy::{KnockdownBlow, KnockdownPrimed};
+    let mut s = Spar::new(1.2, 0.0, ViewChoice::ThirdPerson, false);
+    s.frames(30);
+    let before = s.app.world().get::<Combatant>(s.player).unwrap().fighter.min_tier;
+    assert!(before < Tier::Knockdown, "{before:?}");
+    s.app.world_mut().get_mut::<Combatant>(s.player).unwrap().fighter.vitals.poise = Some(sf_combat::Pool::full(1000.0));
+    s.app.world_mut().resource_mut::<KnockdownBlow>().armed = true;
+    let t = s.until_hit(ticks(6.0));
+    let hit = s.log().hits[0].1;
+    assert_eq!((hit.attacker, hit.defender, hit.tier), (s.dummy, s.player, Tier::Knockdown));
+    s.frames(2);
+    assert_eq!(*s.app.world().resource::<KnockdownBlow>(), KnockdownBlow { armed: false, landed: 1 });
+    assert!(s.app.world().get::<KnockdownPrimed>(s.player).is_none(), "unprimed");
+    assert_eq!(s.app.world().get::<Combatant>(s.player).unwrap().fighter.min_tier, before, "the least tier back");
+    let (down, _) = s.knockdown();
+    assert_eq!(s.player_starts_after(t)[0], (t + 1, down));
+    // The next blow (after the get-up) is the sword's own tier.
+    for _ in 0..ticks(12.0) {
+        s.app.update();
+        if s.log().hits.len() > 1 {
+            break;
+        }
+    }
+    let next = s.log().hits.get(1).expect("a second blow").1;
+    assert!(next.tier < Tier::Knockdown, "{:?}", next.tier);
+    assert_eq!(s.app.world().resource::<KnockdownBlow>().landed, 1);
+}
+
+/// C2c2: Shift (the shared Dodge / Sprint key) tapped with no direction backsteps; tapped with W held it rolls.
+fn dodge_tap(forward: bool) -> RuleKey {
+    let mut s = Spar::new(10.0, 180.0, ViewChoice::ThirdPerson, false);
+    s.frames(30);
+    if forward {
+        tests::hold_key(&mut s.app, KeyCode::KeyW, true);
+        s.frames(5);
+    }
+    let t = s.app.world().resource::<ActionTick>().0.0;
+    tests::hold_key(&mut s.app, KeyCode::ShiftLeft, true);
+    s.frames(3);
+    tests::hold_key(&mut s.app, KeyCode::ShiftLeft, false);
+    s.frames(5);
+    let starts = s.player_starts_after(t);
+    let dodges: Vec<_> = starts.iter().filter(|&&(_, m)| m == s.key("backstep") || m == s.key("roll")).collect();
+    assert_eq!(dodges.len(), 1, "one dodge per tap: {starts:?}");
+    dodges[0].1
+}
+
+#[test]
+fn a_neutral_dodge_tap_backsteps_and_a_directed_one_rolls() {
+    let probe = Spar::new(10.0, 180.0, ViewChoice::ThirdPerson, false);
+    let (backstep, roll) = (probe.key("backstep"), probe.key("roll"));
+    drop(probe);
+    assert_eq!(dodge_tap(false), backstep, "no direction: the backstep");
+    assert_eq!(dodge_tap(true), roll, "with a direction: the roll");
 }

@@ -1,0 +1,566 @@
+//! The NPC move picker (combat-npc.md "Move picker (C6b)"): Elden Ring-style selection with
+//! Veloren's gate fields. For one fighter engaged on one target, [`pick`] filters a [`Tactics`]
+//! table by legality (startable, off cooldown, gates, reach band and arc, token), weights what is
+//! left (`weight × Π bias × repeat_mult^(times in memory) × punish`) and makes a seeded choice
+//! ([`crate::roll`] with [`SALT_PICK`]), so every peer picks the same.
+//!
+//! - **Reach** per move ([`MoveReach`]): the timing comes from the compiled move ([`MoveReach::timing`]);
+//!   the geometry (`travel_m`, `sweep_m`, `arc_deg`) from the bake's root motion and socket track.
+//!   Legal when `reach_min ≤ d ≤ sweep + travel + target radius` (a row's `band` overrides both) and
+//!   `|bearing| ≤ arc / 2`.
+//! - **Punish**: against a target in `Recovery { ticks_left }`, rows that hit within `ticks_left`
+//!   (startup; the root travel is inside it) × `punish_mult`, slower ones × `punish_slow_mult`.
+//! - **Chains**: while a move runs, only its row's `chain` continuations are candidates, and only
+//!   inside its `Accept` window; `on_hit` ones only after the move landed. Openers are the rows not
+//!   `chain_only`.
+//! - **Outcome**: an attack when a legal row is in reach with its token held (or needing none);
+//!   else `Wait` on the ring with a token request for the best row that lacks one; else `Close` to
+//!   the band of the best row out of reach; else `Wait`. Moves never read a swing direction
+//!   (decision 7): the move names its clip.
+//! - Reactions (C6c) are [`crate::npc_react`] (the table's `react` odds, `NpcState.reacted_to`); boss
+//!   phases (C6f) come later and their table field is ignored until then.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use sf_action::{CharacterId, ClockTime, TICK_HZ, TagId, Tick};
+use sf_tunables::{Def, Net, Unit, def};
+
+use crate::npc_react::{ReactOdds, Reaction};
+use crate::react::Tier;
+use crate::sheet::MoveSpec;
+use crate::tokens::{TokenBook, TokenKind, TokenRequest, TokenTuning};
+
+pub const MEMORY_LEN: Def<u32> = def!(count "combat.npc.pick.memory_len" = 3)
+    .range(0, 4)
+    .unit(Unit::Count)
+    .help("Recent picks the repeat penalty counts (capacity 4)")
+    .net(Net::Gameplay);
+pub const REPEAT_MULT: Def<f32> = def!(float "combat.npc.pick.repeat_mult" = 0.5)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Weight multiplier per time a move is in the recent picks (anti-repetition)")
+    .net(Net::Gameplay);
+pub const PUNISH_MULT: Def<f32> = def!(float "combat.npc.pick.punish_mult" = 3.0)
+    .range(1.0, 5.0)
+    .unit(Unit::Ratio)
+    .help("Weight multiplier of a move that hits before the target's recovery ends")
+    .net(Net::Gameplay);
+pub const PUNISH_SLOW_MULT: Def<f32> = def!(float "combat.npc.pick.punish_slow_mult" = 0.25)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Weight multiplier of a move too slow to hit inside the target's recovery")
+    .net(Net::Gameplay);
+pub const HABIT_DECAY_S: Def<f32> = def!(float "combat.npc.pick.habit_decay_s" = 10.0)
+    .range(2.0, 30.0)
+    .unit(Unit::Seconds)
+    .help("Time over which one noted answer of the target (dodge, guard, parry) fades")
+    .net(Net::Gameplay);
+pub const HABIT_MIN: Def<f32> = def!(float "combat.npc.pick.habit_min" = 1.0)
+    .range(0.5, 5.0)
+    .unit(Unit::Count)
+    .help("Decayed answers from which a TargetHabit gate counts the target as having the habit")
+    .net(Net::Gameplay);
+pub const RING_MARGIN_M: Def<f32> = def!(float "combat.npc.ring_margin_m" = 1.5)
+    .range(0.5, 4.0)
+    .unit(Unit::Meters)
+    .help("A waiting fighter circles this far outside its own best reach")
+    .net(Net::Gameplay);
+
+/// The picker tunables of `f32` type.
+pub const TUNABLES: [&Def<f32>; 6] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M];
+
+/// The pick stream's salt (each random stream of a fighter has its own: pick, react, aim).
+pub const SALT_PICK: u64 = 0x7069_636b_0000_0001;
+
+/// The picker numbers (tunables above).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PickTuning {
+    pub memory_len: u8,
+    pub repeat_mult: f32,
+    pub punish_mult: f32,
+    pub punish_slow_mult: f32,
+    pub habit_decay_s: f32,
+    pub habit_min: f32,
+    pub ring_margin_m: f32,
+}
+
+impl Default for PickTuning {
+    fn default() -> Self {
+        Self::from_values(Def::default_value, Def::default_value)
+    }
+}
+
+impl PickTuning {
+    /// From tunable values (`read` for the `f32` ones, `count` for the counts).
+    #[must_use]
+    pub fn from_values(read: impl Fn(&Def<f32>) -> f32, count: impl Fn(&Def<u32>) -> u32) -> Self {
+        Self {
+            memory_len: u8::try_from(count(&MEMORY_LEN)).unwrap_or(u8::MAX).min(MEMORY_CAP_U8),
+            repeat_mult: read(&REPEAT_MULT),
+            punish_mult: read(&PUNISH_MULT),
+            punish_slow_mult: read(&PUNISH_SLOW_MULT),
+            habit_decay_s: read(&HABIT_DECAY_S),
+            habit_min: read(&HABIT_MIN),
+            ring_margin_m: read(&RING_MARGIN_M),
+        }
+    }
+}
+
+/// A move's reach and timing (combat-npc.md "Move picker": baked per move).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MoveReach {
+    /// Start to the first hit window.
+    pub startup_ticks: u32,
+    /// First hit window start to the last one's end.
+    pub active_ticks: u32,
+    /// Last hit window end to the move's end.
+    pub recovery_ticks: u32,
+    /// Root-motion travel to the last hit window (lunges included), m.
+    pub travel_m: f32,
+    /// Farthest horizontal weapon point inside the hit windows, m.
+    pub sweep_m: f32,
+    /// Swept yaw span plus the turn the move allows during its startup, degrees.
+    pub arc_deg: f32,
+}
+
+impl MoveReach {
+    /// `(startup, active, recovery)` ticks of a compiled move (whole ticks, rounded down; a move
+    /// without hits is all recovery).
+    #[must_use]
+    pub fn timing(spec: &MoveSpec) -> (u32, u32, u32) {
+        let t = |c: ClockTime| c.0 / ClockTime::TICK.0;
+        let first = spec.hits.iter().map(|h| h.start).min();
+        let last = spec.hits.iter().map(|h| h.end).max();
+        match (first, last) {
+            (Some(a), Some(b)) => (t(a), t(b).saturating_sub(t(a)), t(spec.length).saturating_sub(t(b))),
+            _ => (0, 0, t(spec.length)),
+        }
+    }
+
+    /// A compiled move's timing with the bake's geometry.
+    #[must_use]
+    pub fn of(spec: &MoveSpec, travel_m: f32, sweep_m: f32, arc_deg: f32) -> Self {
+        let (startup_ticks, active_ticks, recovery_ticks) = Self::timing(spec);
+        Self { startup_ticks, active_ticks, recovery_ticks, travel_m, sweep_m, arc_deg }
+    }
+
+    /// Farthest centre distance it hits at, against a target of `radius_m`.
+    #[must_use]
+    pub fn reach_max(&self, radius_m: f32) -> f32 {
+        self.sweep_m + self.travel_m + radius_m
+    }
+}
+
+/// What the target is doing, as the picker sees it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum TargetPhase {
+    #[default]
+    Idle,
+    Startup {
+        ticks_to_hit: u32,
+    },
+    Active,
+    Recovery {
+        ticks_left: u32,
+    },
+    Guarding,
+    Dodging,
+    Reacting(Tier),
+    Down,
+    Casting,
+}
+
+/// [`TargetPhase`] without its data (for gates).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PhaseKind {
+    Idle,
+    Startup,
+    Active,
+    Recovery,
+    Guarding,
+    Dodging,
+    Reacting,
+    Down,
+    Casting,
+}
+
+impl TargetPhase {
+    /// Its kind.
+    #[must_use]
+    pub fn kind(&self) -> PhaseKind {
+        match self {
+            Self::Idle => PhaseKind::Idle,
+            Self::Startup { .. } => PhaseKind::Startup,
+            Self::Active => PhaseKind::Active,
+            Self::Recovery { .. } => PhaseKind::Recovery,
+            Self::Guarding => PhaseKind::Guarding,
+            Self::Dodging => PhaseKind::Dodging,
+            Self::Reacting(_) => PhaseKind::Reacting,
+            Self::Down => PhaseKind::Down,
+            Self::Casting => PhaseKind::Casting,
+        }
+    }
+}
+
+/// The target as the fighter sees it (C6c delays it; view-independent: nothing of the target's
+/// camera).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TargetView {
+    /// Centre distance, m.
+    pub dist_m: f32,
+    /// The target's direction from the fighter's facing, degrees (signed).
+    pub bearing_deg: f32,
+    /// Height over the fighter, m.
+    pub height_m: f32,
+    pub speed_mps: f32,
+    pub phase: TargetPhase,
+    pub poise_broken: bool,
+    /// The fighter is behind the target.
+    pub behind: bool,
+    pub guard_up: bool,
+}
+
+/// A target's answer to this fighter's attacks (the anti-spam habit).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Answer {
+    Dodge,
+    Guard,
+    Parry,
+}
+
+/// A table condition.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Gate {
+    TargetPhase(PhaseKind),
+    TargetGuarding,
+    TargetBehind,
+    TargetPoiseBroken,
+    TargetHabit(Answer),
+    /// Own health fraction under this.
+    SelfHealthBelow(f32),
+    Not(Box<Gate>),
+}
+
+/// One row of a tactics table.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TacticRow {
+    /// The sheet move.
+    #[serde(rename = "move")]
+    pub mov: String,
+    /// The token it needs (`None`: guard, dodge, step).
+    pub token: Option<TokenKind>,
+    pub weight: f32,
+    pub cooldown_s: f32,
+    /// Distance band `(min, max)`, m, overriding `0..reach_max`.
+    pub band: Option<(f32, f32)>,
+    /// All must pass.
+    pub gates: Vec<Gate>,
+    /// Weight multipliers while their gate passes.
+    pub bias: Vec<(Gate, f32)>,
+    /// Continuations `(move, weight, on_hit)`: `on_hit` only after this move landed.
+    pub chain: Vec<(String, f32, bool)>,
+    /// Only as a continuation, never an opener.
+    pub chain_only: bool,
+}
+
+impl Default for TacticRow {
+    fn default() -> Self {
+        // tunables: const (a content row's unset fields: neutral weight, no cooldown; the table data sets them)
+        Self { mov: String::new(), token: None, weight: 1.0, cooldown_s: 0.0, band: None, gates: Vec::new(), bias: Vec::new(), chain: Vec::new(), chain_only: false }
+    }
+}
+
+/// A fighter kind's tactics (content RON, record kind `Tactics`; one per species or sheet).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tactics {
+    pub sheet: String,
+    /// 0..1; unset: `combat.npc.skill.default` ([`crate::npc_react::effective_skill`]).
+    pub skill: Option<f32>,
+    /// Reaction odds (C6c).
+    pub react: ReactOdds,
+    pub rows: Vec<TacticRow>,
+}
+
+impl Tactics {
+    /// Parses a table (`Option` fields take a bare value; unknown fields, such as C6f's `phases`,
+    /// are ignored for now).
+    ///
+    /// # Errors
+    /// The RON error.
+    pub fn from_ron(text: &str) -> Result<Self, ron::error::SpannedError> {
+        ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME).from_str(text)
+    }
+
+    fn row(&self, mov: &str) -> Option<&TacticRow> {
+        self.rows.iter().find(|r| r.mov == mov)
+    }
+}
+
+/// The memory capacity (recent picks).
+// tunables: const (capacity of the Copy memory array; the window is combat.npc.pick.memory_len)
+pub const MEMORY_CAP: usize = 4;
+/// [`MEMORY_CAP`] as the memory length type.
+const MEMORY_CAP_U8: u8 = 4;
+
+/// What the picker remembers of its own picks and the target's answers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PickMemory {
+    /// Most recent first.
+    pub last: [TagId; MEMORY_CAP],
+    pub len: u8,
+    /// Decayed answer counts: dodge, guard, parry.
+    pub habit: [f32; 3],
+    /// The tick `habit` was last decayed to.
+    pub habit_at: Tick,
+}
+
+impl PickMemory {
+    /// Remembers a pick (the oldest falls out past the capacity).
+    pub fn push(&mut self, mov: TagId) {
+        self.last.copy_within(0..MEMORY_CAP - 1, 1);
+        self.last[0] = mov;
+        self.len = self.len.saturating_add(1).min(MEMORY_CAP_U8);
+    }
+
+    /// Times `mov` is among the `window` most recent picks.
+    #[must_use]
+    pub fn times(&self, mov: TagId, window: u8) -> u32 {
+        let n = usize::from(self.len.min(window));
+        u32::try_from(self.last[..n].iter().filter(|m| **m == mov).count()).unwrap_or(u32::MAX)
+    }
+
+    /// Fades the answers to `tick` (each loses 1 per `decay_s`, floored at 0).
+    pub fn decay(&mut self, tick: Tick, decay_s: f32) {
+        let dt = tick.0.saturating_sub(self.habit_at.0);
+        if dt == 0 {
+            return;
+        }
+        #[allow(clippy::cast_precision_loss)] // ticks of one fight, far under 2^24
+        let fade = if decay_s > 0.0 { dt as f32 / (decay_s * TICK_HZ as f32) } else { f32::INFINITY };
+        for h in &mut self.habit {
+            *h = (*h - fade).max(0.0);
+        }
+        self.habit_at = tick;
+    }
+
+    /// The target answered one of this fighter's attacks (decayed to `tick` first).
+    pub fn note(&mut self, answer: Answer, tick: Tick, decay_s: f32) {
+        self.decay(tick, decay_s);
+        self.habit[answer as usize] += 1.0;
+    }
+
+    /// The decayed count of `answer` as of the last decay.
+    #[must_use]
+    pub fn habit(&self, answer: Answer) -> f32 {
+        self.habit[answer as usize]
+    }
+}
+
+/// A fighter's picker state (host, serde, beside its `FightState`; not saved).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct NpcState {
+    pub memory: PickMemory,
+    /// Move → the first tick it may be picked again.
+    pub cooldowns: BTreeMap<TagId, Tick>,
+    /// Since when it has waited for a token (its placement's wait term).
+    pub waiting_since: Option<Tick>,
+    /// Attacker → the start tick of the last swing it rolled a reaction for (one roll per swing).
+    pub reacted_to: BTreeMap<CharacterId, Tick>,
+    /// The aim error of the swing being pressed, degrees ([`crate::npc_react::aim_error`]).
+    pub aim_err_deg: f32,
+}
+
+/// The move running on the fighter.
+#[derive(Clone, Copy, Debug)]
+pub struct Running<'a> {
+    pub mov: &'a str,
+    /// Its `Accept` window is open (a continuation may start).
+    pub accept_open: bool,
+    /// It landed a hit.
+    pub landed: bool,
+}
+
+/// Everything [`pick`] reads.
+#[derive(Clone, Copy)]
+pub struct PickInput<'a> {
+    pub who: CharacterId,
+    pub target: CharacterId,
+    pub tick: Tick,
+    /// The world's net seed.
+    pub seed: u64,
+    pub view: TargetView,
+    /// The target's hurt radius, m.
+    pub target_radius_m: f32,
+    /// Own health fraction.
+    pub health_frac: f32,
+    pub running: Option<Running<'a>>,
+    /// The sheet and rules would start this move now (opener from locomotion, or the running
+    /// move's chain inside its window; `rules.can_start`).
+    pub can_start: &'a dyn Fn(&str) -> bool,
+    /// A move's reach (`None`: never picked).
+    pub reach: &'a dyn Fn(&str) -> Option<MoveReach>,
+    pub book: &'a TokenBook,
+}
+
+/// What the fighter does this tick.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum NpcIntent {
+    /// Press this move (it holds the token it needs).
+    Attack { mov: String },
+    /// Answer an incoming swing ([`crate::npc_react::react`]).
+    React(Reaction),
+    /// Close in to this centre distance (inside the best row's band).
+    Close { to_m: f32 },
+    /// Circle on this ring (no token yet, or nothing legal).
+    Wait { ring_m: f32 },
+    /// Finish the running move.
+    Hold,
+}
+
+/// The legal rows of one tick, weighted (for the choice and the debug trace).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Candidates {
+    /// In reach, token held or none needed.
+    pub ready: Vec<(String, f32)>,
+    /// In reach, waiting on a token.
+    pub wanting: Vec<(String, TokenKind, f32, f32)>,
+    /// Out of reach: move, band `(min, max)`, weight.
+    pub far: Vec<(String, (f32, f32), f32)>,
+}
+
+fn passes(gate: &Gate, input: &PickInput<'_>, memory: &PickMemory, tuning: &PickTuning) -> bool {
+    let v = &input.view;
+    match gate {
+        Gate::TargetPhase(kind) => v.phase.kind() == *kind,
+        Gate::TargetGuarding => v.guard_up || v.phase.kind() == PhaseKind::Guarding,
+        Gate::TargetBehind => v.behind,
+        Gate::TargetPoiseBroken => v.poise_broken,
+        Gate::TargetHabit(a) => memory.habit(*a) >= tuning.habit_min,
+        Gate::SelfHealthBelow(f) => input.health_frac < *f,
+        Gate::Not(g) => !passes(g, input, memory, tuning),
+    }
+}
+
+/// A legal row's weight: `weight × Π bias × repeat_mult^(times in memory) × punish`.
+#[must_use]
+pub fn row_weight(base: f32, row: &TacticRow, reach: &MoveReach, input: &PickInput<'_>, memory: &PickMemory, tuning: &PickTuning) -> f32 {
+    let mut w = base;
+    for (gate, mult) in &row.bias {
+        if passes(gate, input, memory, tuning) {
+            w *= mult;
+        }
+    }
+    let times = memory.times(TagId::of(&row.mov), tuning.memory_len);
+    w *= tuning.repeat_mult.powi(i32::try_from(times).unwrap_or(i32::MAX));
+    if let TargetPhase::Recovery { ticks_left } = input.view.phase {
+        w *= if reach.startup_ticks <= ticks_left { tuning.punish_mult } else { tuning.punish_slow_mult };
+    }
+    if w.is_finite() { w.max(0.0) } else { 0.0 }
+}
+
+/// The candidate rows of this tick (module docs): openers, or the running move's continuations.
+#[must_use]
+pub fn candidates(input: &PickInput<'_>, tactics: &Tactics, state: &NpcState, tuning: &PickTuning) -> Candidates {
+    let mut out = Candidates::default();
+    let pool: Vec<(&TacticRow, f32)> = match input.running {
+        Some(run) => tactics
+            .row(run.mov)
+            .map(|r| r.chain.iter().filter(|(_, _, on_hit)| !on_hit || run.landed).filter_map(|(m, w, _)| tactics.row(m).map(|row| (row, *w))).collect())
+            .unwrap_or_default(),
+        None => tactics.rows.iter().filter(|r| !r.chain_only).map(|r| (r, r.weight)).collect(),
+    };
+    let v = &input.view;
+    for (row, base) in pool {
+        let Some(reach) = (input.reach)(&row.mov) else { continue };
+        let cooling = state.cooldowns.get(&TagId::of(&row.mov)).is_some_and(|t| t.0 > input.tick.0);
+        if cooling || !(input.can_start)(&row.mov) || !row.gates.iter().all(|g| passes(g, input, &state.memory, tuning)) {
+            continue;
+        }
+        let w = row_weight(base, row, &reach, input, &state.memory, tuning);
+        if w <= 0.0 {
+            continue;
+        }
+        let reach_max = reach.reach_max(input.target_radius_m);
+        let band = row.band.unwrap_or((0.0, reach_max));
+        let in_band = band.0 <= v.dist_m && v.dist_m <= band.1;
+        let in_arc = v.bearing_deg.abs() <= reach.arc_deg / 2.0;
+        if !(in_band && in_arc) {
+            out.far.push((row.mov.clone(), band, w));
+        } else if row.token.is_none_or(|k| input.book.holds(input.who, input.target, k)) {
+            out.ready.push((row.mov.clone(), w));
+        } else if let Some(kind) = row.token {
+            out.wanting.push((row.mov.clone(), kind, w, band.1));
+        }
+    }
+    out
+}
+
+/// The heaviest entry (the first on a tie).
+fn heaviest<T>(items: &[T], weight: impl Fn(&T) -> f32) -> Option<&T> {
+    items.iter().fold(None, |best: Option<&T>, x| match best {
+        Some(b) if weight(b) >= weight(x) => Some(b),
+        _ => Some(x),
+    })
+}
+
+/// Own best reach over the table's rows (for the waiting ring).
+fn own_reach(input: &PickInput<'_>, tactics: &Tactics) -> f32 {
+    tactics.rows.iter().filter_map(|r| (input.reach)(&r.mov)).map(|r| r.reach_max(input.target_radius_m)).fold(0.0, f32::max)
+}
+
+/// Picks this tick's intent (module docs) and the token to ask for. A chosen attack enters the
+/// memory and starts its row's cooldown.
+pub fn pick(input: &PickInput<'_>, tactics: &Tactics, state: &mut NpcState, tuning: &PickTuning, tokens: &TokenTuning) -> (NpcIntent, Option<TokenRequest>) {
+    state.memory.decay(input.tick, tuning.habit_decay_s);
+    if input.running.is_some_and(|r| !r.accept_open) {
+        return (NpcIntent::Hold, None);
+    }
+    let c = candidates(input, tactics, state, tuning);
+    let total: f64 = c.ready.iter().map(|(_, w)| f64::from(*w)).sum();
+    if total > 0.0 {
+        let r = crate::roll(input.seed ^ SALT_PICK, input.who, input.tick);
+        let mut at = f64::from(r) / f64::from(u32::MAX) * total;
+        let mut chosen = &c.ready[c.ready.len() - 1].0;
+        for (m, w) in &c.ready {
+            if at < f64::from(*w) {
+                chosen = m;
+                break;
+            }
+            at -= f64::from(*w);
+        }
+        let row = tactics.row(chosen);
+        let key = TagId::of(chosen);
+        state.memory.push(key);
+        if let Some(row) = row.filter(|r| r.cooldown_s > 0.0) {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)] // a tunable's seconds, clamped
+            let ticks = (row.cooldown_s * TICK_HZ as f32).round().max(0.0) as u32;
+            state.cooldowns.insert(key, Tick(input.tick.0.saturating_add(ticks)));
+        }
+        state.cooldowns.retain(|_, t| t.0 > input.tick.0);
+        state.waiting_since = None;
+        return (NpcIntent::Attack { mov: chosen.clone() }, None);
+    }
+    if input.running.is_some() {
+        return (NpcIntent::Hold, None);
+    }
+    let ring_m = own_reach(input, tactics) + tuning.ring_margin_m;
+    if let Some((_, kind, _, reach_max)) = heaviest(&c.wanting, |w| w.2) {
+        let since = *state.waiting_since.get_or_insert(input.tick);
+        #[allow(clippy::cast_precision_loss)] // ticks of one fight
+        let waited_s = input.tick.0.saturating_sub(since.0) as f32 / TICK_HZ as f32;
+        let placement = tokens.placement(input.view.dist_m, *reach_max, waited_s, false);
+        let request = TokenRequest { who: input.who, target: input.target, kind: *kind, placement };
+        return (NpcIntent::Wait { ring_m }, Some(request));
+    }
+    if let Some((_, band, _)) = heaviest(&c.far, |f| f.2) {
+        return (NpcIntent::Close { to_m: f32::midpoint(band.0, band.1) }, None);
+    }
+    (NpcIntent::Wait { ring_m }, None)
+}
+
+#[cfg(test)]
+#[path = "npc_tests.rs"]
+mod tests;

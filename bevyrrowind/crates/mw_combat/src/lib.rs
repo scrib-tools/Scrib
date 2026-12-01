@@ -4,8 +4,23 @@
 //! in `mw_player_bevy` (player, training and sparring dummies; [`SPARRING`] is the sparring
 //! dummy's strike schedule).
 //!
-//! C1b: one sheet, [`SWORD_1H`]; the weapon-record mapping and Morrowind text-key windows come
-//! with C3 (combat-adapter.md "Weapon records to moveset sheets").
+//! C1b: one sheet, [`SWORD_1H`]; the weapon-record mapping comes with C3 (combat-adapter.md "Weapon
+//! classes as data"). Its attacks play Morrowind's swings (C4), and [`windows`] cooks their windows from
+//! the clips' text keys (AN33, combat-clips.md "Morrowind attack clips"; [`windows::cook_sheet`] at load).
+
+pub mod accent;
+pub mod creature;
+pub mod feel;
+pub mod load;
+pub mod modern;
+pub mod noise;
+pub mod npc;
+pub mod poise;
+pub mod react;
+pub mod windows;
+
+/// The tunables crate, for readers of [`windows::TUNABLES`] and [`accent::TUNABLES`] (their `Def` type).
+pub use sf_tunables;
 
 use sf_action::CharacterId;
 use sf_combat::{CompiledSheet, Defense, Fighter, HurtShape, Offense, Pool, SheetDef, SheetError, SparSchedule, Tier, Vitals};
@@ -56,16 +71,27 @@ pub fn stamina_from_fatigue(fatigue: f32) -> f32 {
     fatigue.max(0.0) * STAMINA_PER_FATIGUE
 }
 
+/// A sheet's RON parsed as `sf_combat::load` reads it (optional fields bare), before compiling: the host cooks
+/// its Morrowind swings first ([`windows::cook_sheet`]).
+///
+/// # Errors
+/// The sheet's RON doesn't parse.
+pub fn parse_sheet(sheet: &str) -> Result<SheetDef, SheetError> {
+    let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+    ron.from_str(sheet).map_err(|e| SheetError { sheet: "?".into(), mov: None, message: e.to_string() })
+}
+
 /// Every slot `sheet` names (moves and reactions), sorted and deduplicated: the host looks up a
 /// clip for each.
 ///
 /// # Errors
 /// The sheet's RON doesn't parse.
 pub fn sheet_slots(sheet: &str) -> Result<Vec<String>, SheetError> {
-    let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-    let def: SheetDef = ron.from_str(sheet).map_err(|e| SheetError { sheet: "?".into(), mov: None, message: e.to_string() })?;
+    let def = parse_sheet(sheet)?;
     let guard = def.guard_hit.into_iter().chain(def.guard_break);
-    let mut out: Vec<String> = def.moves.values().flat_map(|m| m.slots.iter().cloned()).chain(def.reactions.into_values()).chain(guard).collect();
+    // A knockdown's get-up (C2c) is a slot of its own.
+    let reactions = def.reactions.into_values().chain(guard).flat_map(|r| std::iter::once(r.slot).chain(r.get_up.map(|g| g.slot)));
+    let mut out: Vec<String> = def.moves.values().flat_map(|m| m.slots.iter().cloned()).chain(reactions).collect();
     out.sort();
     out.dedup();
     Ok(out)
@@ -87,6 +113,7 @@ pub fn fighter(id: CharacterId, sheet: &CompiledSheet, health: f32, fatigue: f32
         defense: Defense { absorb: 0.0, guard_absorb: GUARD_ABSORB, guard_stability: GUARD_STABILITY },
         hostile,
         min_tier: Tier::Small,
+        poise: poise::PoiseParams::default().spec(),
     }
 }
 
@@ -97,29 +124,30 @@ mod tests {
     #[path = "../tests_roll.rs"]
     mod roll;
 
-    /// First-candidate clip lengths (combat.md "C1b" table), clip seconds.
-    const CLIP_LENGTHS: [(&str, f32); 18] = [
-        ("attack.sword_1h.light1", 0.37),
-        ("attack.sword_1h.light1_rec", 0.50),
-        ("attack.sword_1h.light2", 0.43),
-        ("attack.sword_1h.light2_rec", 0.57),
-        ("attack.sword_1h.light3", 0.87),
-        ("attack.sword_1h.light3_rec", 0.70),
-        ("attack.sword_1h.light4", 1.67),
-        ("attack.sword_1h.heavy1", 0.73),
-        ("attack.sword_1h.heavy1_rec", 1.00),
-        ("attack.sword_1h.heavy2", 0.50),
-        ("attack.sword_1h.heavy2_rec", 0.77),
-        ("attack.sword_1h.heavy3", 0.70),
-        ("attack.sword_1h.heavy3_rec", 0.57),
-        ("attack.sword_1h.heavy4", 2.33),
+    /// Slot clip lengths, clip seconds: the Morrowind swings (male `WeaponOneHand`, `AN32a` digest: strike
+    /// `Start`..`Hit`, follow-throughs), the roll and the guard's library clips.
+    const CLIP_LENGTHS: [(&str, f32); 16] = [
+        ("attack.sword_1h.chop", 0.80),
+        ("attack.sword_1h.chop.small", 0.333),
+        ("attack.sword_1h.chop.medium", 0.333),
+        ("attack.sword_1h.slash", 0.80),
+        ("attack.sword_1h.slash.small", 0.333),
+        ("attack.sword_1h.slash.medium", 0.333),
+        ("attack.sword_1h.thrust", 0.533),
+        ("attack.sword_1h.thrust.small", 0.333),
         ("dodge.roll.fwd", 1.47),
+        ("dodge.roll.mid", 1.47),
+        ("dodge.roll.heavy", 1.47),
+        // AN37 `pose:backstep` (mw_graphs `backstep.pose.ron`, keys to 0.5 s).
+        ("dodge.backstep", 0.5),
         ("guard.sword_1h.raise", 0.21),
         ("guard.sword_1h.idle", 0.30),
         ("guard.sword_1h.break", 1.07),
+        // C32 `pose:drink` (mw_graphs `drink.pose.ron`, keys to 1.4 s).
+        ("use.drink", 1.4),
     ];
 
-    fn first_candidates(slot: &str) -> Option<f32> {
+    pub(crate) fn first_candidates(slot: &str) -> Option<f32> {
         if slot.starts_with("react.") {
             return Some(0.6);
         }
@@ -129,9 +157,11 @@ mod tests {
     #[test]
     fn the_sword_sheet_compiles_with_every_move_and_reaction() {
         let sheet = sf_combat::load(SWORD_1H, &first_candidates).expect("sword_1h compiles");
-        for mov in ["light1", "light2", "light3", "light4", "heavy1", "heavy2", "heavy3", "heavy4", "roll", "guard"] {
+        for mov in ["light1", "light2", "light3", "heavy1", "heavy2", "roll", "roll_mid", "roll_heavy", "guard"] {
             assert!(sheet.moves.moves.contains_key(&sheet.rule_key(mov)), "move {mov}");
         }
+        // A roll for every load class below the cap (C27): no load lint.
+        assert!(!sheet.warnings.iter().any(|w| w.contains("no roll at load")), "{:?}", sheet.warnings);
         // Every attack limits the first-person look while committed (C4b), the guard its pitch
         // (C2b: free yaw); the roll looks free.
         for r in &sheet.rules {
@@ -145,59 +175,15 @@ mod tests {
         assert_eq!(sheet.reactions.guard_break, Some(sheet.rule_key("guard.break")));
         assert_eq!(sheet.reactions.guard_hit, None, "no guard-hit clip: the guard holds");
         let slots = sheet_slots(SWORD_1H).unwrap();
+        // C2c2: + the backstep, the knockdown and its get-up; C32: + the drink; C27: + the medium and heavy rolls.
         assert_eq!(slots.len(), 24, "{slots:?}");
+        assert!(["dodge.backstep", "react.knockdown", "react.knockdown.get_up", "use.drink"].iter().all(|s| slots.iter().any(|x| x == s)), "{slots:?}");
+        // C32: the drink walks at half speed on the upper body, sips at 0.8 s, and no warning names it.
+        let drink = sheet.rules.iter().find(|r| r.id == "sword_1h.use").expect("the use move");
+        assert_eq!((drink.owner, drink.steer, drink.move_scale, drink.layer), (sf_action::Owner::Sim, true, 0.5, sf_action::Layer::Upper));
+        assert_eq!(sheet.moves.moves[&sheet.rule_key("use")].sip, Some(sf_action::ClockTime::from_secs(0.8)));
+        assert!(!sheet.warnings.iter().any(|w| w.contains("'use'")), "{:?}", sheet.warnings);
         assert!(slots.iter().all(|s| first_candidates(s).is_some()), "{slots:?}");
-    }
-
-    /// Horizontal root travel of each attack slot's first candidate, m: the retargeted UAL2 clips
-    /// in the bake, largest over the humanoid skeletons (measured 2026-10-27). The light
-    /// recoveries and `Sword_Heavy_C_Rec` stand on their back foot: no root travel.
-    const ROOT_TRAVEL: [(&str, f32); 14] = [
-        ("attack.sword_1h.light1", 0.37),
-        ("attack.sword_1h.light2", 0.43),
-        ("attack.sword_1h.light3", 1.69),
-        ("attack.sword_1h.light4", 2.03),
-        ("attack.sword_1h.light1_rec", 0.0),
-        ("attack.sword_1h.light2_rec", 0.0),
-        ("attack.sword_1h.light3_rec", 0.0),
-        ("attack.sword_1h.heavy1", 1.65),
-        ("attack.sword_1h.heavy1_rec", 0.41),
-        ("attack.sword_1h.heavy2", 0.89),
-        ("attack.sword_1h.heavy2_rec", 0.14),
-        ("attack.sword_1h.heavy3", 2.03),
-        ("attack.sword_1h.heavy3_rec", 0.0),
-        ("attack.sword_1h.heavy4", 1.68),
-    ];
-
-    fn root_travel(slot: &str) -> f32 {
-        ROOT_TRAVEL.iter().find(|(n, _)| *n == slot).unwrap_or_else(|| panic!("no travel for {slot}")).1
-    }
-
-    /// CB-1: a light attack played out (swing + recovery) steps a short way, not a stride.
-    #[test]
-    fn light_attacks_step_less_than_a_stride() {
-        let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let def: SheetDef = ron.from_str(SWORD_1H).unwrap();
-        for name in ["light1", "light2", "light3", "light4"] {
-            let m = &def.moves[name];
-            let travel = m.slots.iter().map(|s| root_travel(s)).sum::<f32>() * m.root_scale;
-            eprintln!("{name}: root_scale {} -> {travel:.2} m", m.root_scale);
-            assert!((0.2..=0.6).contains(&travel), "{name} steps {travel:.2} m");
-        }
-    }
-
-    /// A heavy attack played out steps further than a light one, still short of a lunge (sanity
-    /// range; the per-move numbers are printed).
-    #[test]
-    fn heavy_attacks_step_further_than_light_ones() {
-        let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let def: SheetDef = ron.from_str(SWORD_1H).unwrap();
-        for name in ["heavy1", "heavy2", "heavy3", "heavy4"] {
-            let m = &def.moves[name];
-            let travel = m.slots.iter().map(|s| root_travel(s)).sum::<f32>() * m.root_scale;
-            eprintln!("{name}: root_scale {} -> {travel:.2} m", m.root_scale);
-            assert!((0.4..=0.9).contains(&travel), "{name} steps {travel:.2} m");
-        }
     }
 
     /// Heavies chain among themselves; a light or a heavy cancels into the other class (light1 /
@@ -210,8 +196,8 @@ mod tests {
         let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
         let def: SheetDef = ron.from_str(SWORD_1H).unwrap();
         let hit = |n: &str| def.moves[n].hits[0].clone();
-        let lights = ["light1", "light2", "light3", "light4"].map(hit);
-        for (name, next) in [("heavy1", "heavy2"), ("heavy2", "heavy3"), ("heavy3", "heavy4"), ("heavy4", "heavy1")] {
+        let lights = ["light1", "light2", "light3"].map(hit);
+        for (name, next) in [("heavy1", "heavy2"), ("heavy2", "heavy1")] {
             assert_eq!(def.moves[name].next.get(&ActionClass::Heavy).map(String::as_str), Some(next));
             let h = hit(name);
             assert!(lights.iter().all(|l| h.mv > l.mv && h.stamina > l.stamina && h.tier >= l.tier && h.stop >= l.stop), "{name}");
@@ -232,8 +218,8 @@ mod tests {
     }
 
     /// Reaction pick by tier x side on the sword sheet (combat.md "Reactions"): Small has all four
-    /// sides; Medium and Large only Front (a missing side falls back to Front); Knockdown and Death
-    /// have none (a missing tier falls back to the next lower: Large); Additive is no move.
+    /// sides; Medium, Large and Knockdown only Front (a missing side falls back to Front); Death has
+    /// none (a missing tier falls back to the next lower: the knockdown, C2c2); Additive is no move.
     #[test]
     fn reactions_by_tier_and_side_fall_back_to_front_then_the_next_lower_tier() {
         use sf_combat::Side;
@@ -246,8 +232,8 @@ mod tests {
                 (Tier::Small, Some(key(&small))),
                 (Tier::Medium, Some(key("react.medium.front"))),
                 (Tier::Large, Some(key("react.large.front"))),
-                (Tier::Knockdown, Some(key("react.large.front"))),
-                (Tier::Death, Some(key("react.large.front"))),
+                (Tier::Knockdown, Some(key("react.knockdown.front"))),
+                (Tier::Death, Some(key("react.knockdown.front"))),
             ];
             for (tier, mov) in want {
                 assert_eq!(sheet.reactions.lookup(tier, side), mov, "{tier:?} x {side:?}");
@@ -285,6 +271,9 @@ mod tests {
                 strength: 1.0,
                 kind: row.kind,
                 mv: row.mv,
+                damage: row.damage,
+                poise: row.poise.unwrap_or(0.0),
+                armor: 1.0,
                 flags: row.flags,
                 guard_damage: row.guard_damage,
                 point: Default::default(),

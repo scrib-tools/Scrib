@@ -42,7 +42,7 @@ use sf_action::{Mode, ViewDir};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, PlayerAction, PlayerControls, PlayerInput};
 use sf_camera::{
     ArmCollision, CollisionParams, ComfortSettings, FirstPersonLook, LockParams, Look, LookLimits, OrbitParams, OrbitRig,
-    RecentreParams, RigMode, ShakeParams, Shoulder, TraumaShake, ViewChoice, locked_look, recentre_behind,
+    RecentreParams, RigMode, ShakeParams, Shoulder, TraumaShake, ViewChoice, ViewKick, locked_look, recentre_behind,
 };
 use sf_controller::{GroundHit, GroundProbe, ProbeQuery};
 use sf_coords::WorldPos;
@@ -210,6 +210,8 @@ pub struct PlayerCamera {
     arm: ArmCollision,
     first_person: FirstPersonLook,
     shake: TraumaShake,
+    /// First-person view kick (C29 hit feel); applied in first person only.
+    kick: ViewKick,
     pose: Option<CameraPose>,
 }
 
@@ -232,6 +234,7 @@ impl PlayerCamera {
             arm: ArmCollision::new(),
             first_person: FirstPersonLook::new(),
             shake: TraumaShake::new(0x5f3c_a2b1),
+            kick: ViewKick::default(),
             pose: None,
         }
     }
@@ -300,6 +303,23 @@ impl PlayerCamera {
     /// Adds shake trauma to this camera only.
     pub fn add_trauma(&mut self, trauma: f32) {
         self.shake.add(trauma);
+    }
+
+    /// Starts a first-person view kick on this camera (pitch up `deg`, back over `secs`; C29 hit
+    /// feel). Shown only while the view is first person; presentation, never in the look.
+    pub fn add_kick(&mut self, deg: f32, secs: f32) {
+        self.kick.add(deg, secs);
+    }
+
+    /// The shake trauma left (0..1).
+    pub fn trauma(&self) -> f32 {
+        self.shake.trauma()
+    }
+
+    /// The view kick's pitch-up offset now, degrees (before the comfort scale; shown in first
+    /// person only).
+    pub fn kick_deg(&self) -> f32 {
+        self.kick.offset_deg()
     }
 
     /// The last pose written (`None` before the first frame).
@@ -520,7 +540,9 @@ fn update_rig<G: GroundProbe + Resource>(
         if trauma > 0.0 {
             cam.shake.add(trauma);
         }
-        let rotation = look.rotation() * cam.shake.update(&p.shake, &cam.settings, dt);
+        let kick = cam.kick.update(&cam.settings, dt);
+        let kick = if cam.settings.view == ViewChoice::FirstPerson { kick } else { Quat::IDENTITY };
+        let rotation = look.rotation() * cam.shake.update(&p.shake, &cam.settings, dt) * kick;
 
         match cell {
             Some(mut cell) => {

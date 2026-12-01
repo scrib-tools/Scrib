@@ -28,6 +28,18 @@ impl Tier {
         let i = Self::ALL.iter().position(|&t| t == self)?;
         i.checked_sub(1).map(|j| Self::ALL[j])
     }
+
+    /// One tier up, at most `Knockdown` (a hit never escalates into `Death`; poise breaks, C3a).
+    #[must_use]
+    pub fn raise(self) -> Self {
+        match self {
+            Self::Additive => Self::Small,
+            Self::Small => Self::Medium,
+            Self::Medium => Self::Large,
+            Self::Large | Self::Knockdown => Self::Knockdown,
+            Self::Death => Self::Death,
+        }
+    }
 }
 
 /// Where a hit came from, in the defender's frame.

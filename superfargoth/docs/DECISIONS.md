@@ -2161,3 +2161,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-11-30 (owner, SH-48..51 PASS): lamp shadows v2 (`shadow.lamp.v2`) and the texel arm (`shadow.lamp.bias.texel`:
   texel bias, 5 cm near plane, the lamp's own model out of its shadow) are the defaults in every preset; v1 is
   deleted next (L4), the old meter bias + 25 cm near plane stay as the texel switch's off arm.
+- 2026-12-01 (loop-combat, C29-S): hit feel is one table keyed by (weapon weight class, tier, material); its hit-stop
+  length is gameplay (class from the rules' Outcome, never the defender's material) and the shake, 1P kick, sound, VFX
+  and rumble are presentation behind one switch that must leave the fight identical (`combat-hit-feel.md`).

@@ -47,6 +47,8 @@ mw_world.workspace = true
 # `rock_materials.rs` (RG-P4): the rock texture table.
 serde.workspace = true
 # `ai_ambient.rs` (AI27d3): the free time's keys and rules (`AmbientInput`, `AiAmbient`).
+# `level/sparring_drinks` (C32): the host player's id for the inventory's use request.
+sf_action.workspace = true
 sf_ai.workspace = true
 sf_ai_bevy.workspace = true
 sf_anim_bevy.workspace = true
@@ -127,7 +129,6 @@ mw_install.workspace = true
 mw_records.workspace = true
 mw_vfs.workspace = true
 # `sit_repro_tests.rs` (IN2c2): the player's Sit replayed headless with the game's real rules, clips and seat defs.
-sf_action.workspace = true
 sf_action_bevy.workspace = true
 sf_anim.workspace = true
 sf_interaction_bevy.workspace = true

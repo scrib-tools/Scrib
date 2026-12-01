@@ -15,8 +15,8 @@ use crate::grip::{LEFT, LedgeGrip, RIGHT, hold_target};
 use sf_anim::{RootChain, RootPath, RootPose, WarpPlan};
 
 use crate::ids::{CharacterId, ClockTime, MovesetKey, RuleKey, SlotKey, TagId, TargetId, Tick, TICK_HZ};
-use crate::rule::{Category, CompiledRule, ExitOn, Launch, StickSide, Mode, ObstacleClass, Owner, Phase, PrevKey, ProbeNeed, RuleSet, SquareUp, WarpTarget};
-use crate::state::{ActionClock, ActionState, CharacterParams, RATE_ONE, SeatState, WarpState};
+use crate::rule::{Category, CompiledRule, ExitOn, Launch, LoadClass, StickSide, Mode, ObstacleClass, Owner, Phase, PrevKey, ProbeNeed, RuleSet, SquareUp, WarpTarget};
+use crate::state::{ActionClock, ActionState, CharacterParams, InputBuffer, RATE_ONE, SeatState, WarpState};
 use crate::windows::{Gates, SlotSource, WindowKind, buffering, gates, locate, open_windows};
 
 /// Extra choose rounds when a move ends or exits on its first tick (bounded settle).
@@ -67,6 +67,12 @@ pub struct Sense {
     /// The body swims ([`Phase::Swimming`]): the shell fills it from the mover's swim mode, never
     /// while a traversal warp owns the body.
     pub swim: Option<SwimSense>,
+    /// The physics layer handed the body back this tick (C2c): an [`Owner::Physics`] move takes
+    /// its [`crate::ExitOn::HandBack`] exit (the get-up). True on that tick only.
+    pub handed_back: bool,
+    /// The body's load class ([`crate::Entry::load`]): the shell classifies the game's equip-load
+    /// ratio (combat-load.md, C27). Default `Light`.
+    pub load: LoadClass,
 }
 
 /// A swimming body, as the shell senses it.
@@ -185,6 +191,11 @@ pub enum Refused {
     ApproachTimeout,
     /// An [`Owner::Approach`] move's target is further than its `max_m` at the start.
     ApproachTooFar,
+    /// The stick is past the deadzone ([`crate::Entry::still`]: a backstep).
+    Still,
+    /// The body's load class is not one the rule lists ([`crate::Entry::load`]: a roll variant, or
+    /// no roll at all over the cap).
+    Load,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,6 +240,10 @@ pub struct ActionOutput {
     pub warp: Option<WarpOutput>,
     /// Clip owner: this tick's root motion and yaw.
     pub clip: Option<ClipOutput>,
+    /// Physics owner (C2c): a move started this tick asks the shell's physics layer to take the
+    /// body, with this blow ([`crate::ActionState::push`]; default: none). The move holds until
+    /// the shell senses the hand-back ([`Sense::handed_back`]).
+    pub takeover: Option<crate::Push>,
     /// The action-clock interval this tick plays, `(t0, t1]` (equal under a full hit-stop). Chain
     /// time of the current move; windows, root motion and sweeps use it.
     pub clock: (ClockTime, ClockTime),
@@ -256,7 +271,7 @@ pub struct ClipOutput {
     pub delta: Vec3,
     /// The gameplay yaw at the end of the tick, radians.
     pub yaw: f32,
-    /// Clip seconds into the slot chain at the end of the tick (move time x `rate`;
+    /// Clip seconds into the slot chain at the end of the tick (move time through the warp;
     /// `GraphInstance::set_slot_progress`).
     pub progress: f32,
 }
@@ -269,6 +284,7 @@ impl ActionOutput {
         self.prompt = None;
         self.warp = None;
         self.clip = None;
+        self.takeover = None;
         self.events.clear();
         self.refusals.clear();
     }
@@ -293,6 +309,7 @@ struct Facts {
     moveset: Option<MovesetKey>,
     /// The stick's side of the lock target (locked and the stick active).
     lock_side: Option<StickSide>,
+    load: LoadClass,
 }
 
 impl Facts {
@@ -333,6 +350,12 @@ impl Facts {
         }
         if e.need_forward && !self.forward_ok(e) {
             return Err(Refused::Forward);
+        }
+        if e.still && self.stick.is_some() {
+            return Err(Refused::Still);
+        }
+        if !e.load.is_empty() && !e.load.contains(&self.load) {
+            return Err(Refused::Load);
         }
         if e.lock.is_some() && e.lock != self.lock_side {
             return Err(Refused::Lock);
@@ -415,14 +438,27 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     };
 
     // 3. Buffer: latch inside accept; an airborne Jump goes to the jump buffer instead.
+    // Physics (C2c): down, nothing latches; the get-up's windows take presses again.
+    let held = seated || cur.is_some_and(|i| rules.at(i).rule.owner == Owner::Physics);
     let g = gates_of(cur, state);
-    let g = if seated { Gates { accept: ClassSet::EMPTY, ..g } } else { g };
-    let pressed = if seated { ClassSet::EMPTY } else { cmd.buttons.pressed.intersection(ClassSet::LATCHABLE) };
+    let g = if held { Gates { accept: ClassSet::EMPTY, ..g } } else { g };
+    let pressed = if held { ClassSet::EMPTY } else { cmd.buttons.pressed.intersection(ClassSet::LATCHABLE) };
     for c in pressed.iter() {
         if c == ActionClass::Jump && !sense.grounded && !coyote && !swimming {
             state.timers.jump_pressed = Some(tick);
         } else if g.accept.contains(c) {
             state.buffer.latched.insert(c);
+        } else if p.accept_early_ticks > 0 {
+            state.buffer.early[c as usize] = Some(tick);
+        }
+    }
+    // Early buffer (C28b2): a press at most `accept_early_ticks` before its accept opened latches
+    // now; an older one is forgotten. Before the hold pass, so an early Guard still needs holding.
+    if p.accept_early_ticks > 0 {
+        for c in g.accept.intersection(ClassSet::LATCHABLE).iter() {
+            if state.buffer.early[c as usize].take().is_some_and(|t| tick.since(t) <= u32::from(p.accept_early_ticks)) {
+                state.buffer.latched.insert(c);
+            }
         }
     }
     // A held hold class (Guard) latches each tick like a fresh press while it is accepted and not
@@ -449,6 +485,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
         body_height: p.height,
         moveset: state.mode.moveset,
         lock_side: lock_dir(sense).filter(|_| stick_active).and_then(|d| StickSide::of(d, stick)),
+        load: sense.load,
     };
 
     // 4-8. Candidates, pick, start; settle while the new move ends or exits at once. A forced
@@ -463,6 +500,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
         started[MAX_SETTLE + 1] = i;
         cur = Some(i);
     }
+    state.push = None;
     for round in 0..=MAX_SETTLE {
         let g = gates_of(cur, state);
         let (exit, open) = match cur {
@@ -475,6 +513,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
                     ExitOn::Airborne => !sense.grounded && !fresh,
                     ExitOn::Stand => stand && !fresh,
                     ExitOn::Arrived => approach.is_some_and(|a| a.arrived(i)) && !fresh,
+                    ExitOn::HandBack => sense.handed_back && !fresh,
                 });
                 // An automatic move lasts while its entry holds; a hold move while its class is held.
                 let released = r.holds() && !fresh && cmd.buttons.held.intersection(r.classes).is_empty();
@@ -555,9 +594,16 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     // 9. Move (Sim owner): the mover's intent, slowed with the clock under hit-stop. Locked on,
     // the body faces the target, standing still too.
     // Swimming, the swim keys steer with no stick too (swimming.md SW-5).
+    // A move with `move_scale` below 1 walks at most, slowed (C32: drinking, aiming).
     let lock = lock_facing(sense, facts.mode);
+    let scale = cur.map_or(1.0, |i| rules.at(i).rule.move_scale);
     out.intent = match (sense.swim, stick_active, cur.is_none_or(|i| steers(rules.at(i)))) {
-        (Some(swim), _, true) => swim_intent(p, facts.mode, stick_active.then_some(stick), cmd, swim.below_top, sense.yaw, lock),
+        (Some(swim), _, true) => {
+            let mut it = swim_intent(p, facts.mode, stick_active.then_some(stick), cmd, swim.below_top, sense.yaw, lock);
+            it.desired_velocity *= scale;
+            it
+        }
+        (None, true, true) if scale < 1.0 => slowed(p, facts.mode, stick, sense.yaw, lock, scale),
         (None, true, true) => intent(p, facts.mode, stick, sense.yaw, lock),
         (None, false, true) => rest(facts.mode, lock),
         (_, _, false) => rest(facts.mode, None),
@@ -590,7 +636,7 @@ fn steers(r: &CompiledRule) -> bool {
 /// "C2b"). A hold move's looping last slot wraps its progress ([`looped_progress`]).
 fn write_clip(ctx: &StepCtx<'_>, cur: Option<usize>, cmd: &Command, sense: &Sense, fresh: bool, out: &mut ActionOutput) {
     let Some(r) = cur.map(|i| ctx.rules.at(i)) else { return };
-    let Owner::Clip { root_scale, square_up, rate } = r.rule.owner else { return };
+    let Owner::Clip { root_scale, square_up, warp } = r.rule.owner else { return };
     let (t0, t1) = out.clock;
     let attack = r.rule.category == Category::Attack;
     let view = (cmd.face_view && faces_view(r.rule.category)).then(|| Vec2::new(cmd.view.yaw.sin(), cmd.view.yaw.cos()));
@@ -616,7 +662,8 @@ fn write_clip(ctx: &StepCtx<'_>, cur: Option<usize>, cmd: &Command, sense: &Sens
         }
     }
     let soft = sense.soft_target.filter(|_| attack).map(|v| Vec2::new(v.x, v.z)).filter(|v| v.length_squared() > 1e-6);
-    let aim = lock_dir(sense).or(soft).or(free);
+    let target = lock_dir(sense).or(soft);
+    let aim = target.or(free);
     if let (Some(rate), Some(aim), false) = (turn, aim, no_turn) {
         #[allow(clippy::cast_precision_loss)]
         let max = f32::from(rate).to_radians() * (t1.0 - t0.0) as f32 / (1000.0 * TICK_HZ as f32);
@@ -624,18 +671,46 @@ fn write_clip(ctx: &StepCtx<'_>, cur: Option<usize>, cmd: &Command, sense: &Sens
         let diff = (want - yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         yaw += diff.clamp(-max, max);
     }
-    // Root tracks and slot progress run in clip time: move time x `rate`.
-    let (c0, c1) = (t0.secs() * rate, t1.secs() * rate);
+    // Root tracks and slot progress run in clip time: move time through the move's warp.
+    let (c0, c1) = (warp.clip_at(t0.secs()), warp.clip_at(t1.secs()));
     let (local, dyaw) = clip_root(r, ctx.slots, |path| {
         let (a, b) = (path.root_at(c0), path.root_at(c1));
         (glam::Quat::from_rotation_y(-a.yaw) * (b.position - a.position), b.yaw - a.yaw)
     })
     .unwrap_or((Vec3::ZERO, 0.0));
     yaw += dyaw;
-    let delta = glam::Quat::from_rotation_y(yaw) * Vec3::new(local.x, 0.0, local.z) * root_scale;
+    let delta = glam::Quat::from_rotation_y(yaw) * Vec3::new(local.x, 0.0, local.z) * root_scale + step_in(r, ctx.slots, target, yaw, t0, t1);
     let duration = clip_root(r, ctx.slots, |p| p.duration()).unwrap_or(f32::INFINITY);
     let progress = looped_progress(r, ctx.slots, c1).unwrap_or(c1.min(duration));
     out.clip = Some(ClipOutput { delta, yaw, progress });
+}
+
+/// The attack step-in over this tick's clock interval `[t0, t1)` (combat.md "Attack step-in (C4w)"):
+/// with a `Step` window open at `t0` and the `target` (planar, from the feet) inside its cone of the
+/// facing `yaw`, the root moves along the facing by what is left of the gap to `stop` spread over
+/// what is left of the window, capped at `max` over the whole window. Along the facing, not toward
+/// the target: inside `NoTurn` the line is committed and a target that rolls aside is not chased.
+/// Stateless: a held clock (hit-stop) steps nothing.
+fn step_in(r: &CompiledRule, slots: &dyn SlotSource, target: Option<Vec2>, yaw: f32, t0: ClockTime, t1: ClockTime) -> Vec3 {
+    let at = locate(r, slots, t0);
+    let (Some(info), false, Some(target)) = (at.info, at.ended, target) else { return Vec3::ZERO };
+    let Some((w, max_cm, stop_cm, cone_deg)) = info.windows.iter().find_map(|w| match w.kind {
+        WindowKind::Step { max_cm, stop_cm, cone_deg } if w.start <= at.local && at.local < w.end => Some((w, max_cm, stop_cm, cone_deg)),
+        _ => None,
+    }) else {
+        return Vec3::ZERO;
+    };
+    let facing = Vec2::new(yaw.sin(), yaw.cos());
+    let ahead = target.dot(facing);
+    let need = ahead - f32::from(stop_cm) / 100.0;
+    if need <= 0.0 || ahead < target.length() * f32::from(cone_deg).to_radians().cos() {
+        return Vec3::ZERO;
+    }
+    let local1 = at.local.0.saturating_add(t1.0.saturating_sub(t0.0)).min(w.end.0);
+    #[allow(clippy::cast_precision_loss)]
+    let (dt, left, len) = ((local1 - at.local.0) as f32, (w.end.0 - at.local.0) as f32, (w.end.0 - w.start.0) as f32);
+    let step = (need * dt / left).min(f32::from(max_cm) / 100.0 * dt / len);
+    Vec3::new(facing.x, 0.0, facing.y) * step
 }
 
 /// Categories whose Clip moves face the view in first person ([`Command::face_view`]): attacks
@@ -977,7 +1052,7 @@ fn start(
     state.started = tick;
     // A new move restarts the clock but keeps its rate: a running hit-stop spans the change.
     state.clock = ActionClock { rate: state.clock.rate, ..ActionClock::default() };
-    state.buffer.latched = ClassSet::EMPTY;
+    state.buffer = InputBuffer::default();
     state.warp = warp;
     if r.classes.contains(ActionClass::Jump) {
         state.timers.jump_pressed = None;
@@ -999,6 +1074,9 @@ fn start(
     }
     if let Some(f) = focus {
         out.events.push(event(Some(f.target), EventKind::Activate(f.tag)));
+    }
+    if r.rule.owner == Owner::Physics {
+        out.takeover = Some(state.push.take().unwrap_or_default());
     }
     if let Some(l) = r.rule.launch {
         let v = match l {
@@ -1061,6 +1139,19 @@ fn lock_facing(sense: &Sense, mode: Mode) -> Option<f32> {
 /// to it at the mover's own turn rates and the stick strafes, the side and back speeds
 /// measured against that facing.
 fn intent(p: &CharacterParams, mode: Mode, stick: Vec2, yaw: f32, lock: Option<f32>) -> LocomotionIntent {
+    gait_intent(p, mode, stick, yaw, lock, false)
+}
+
+/// [`intent`] during a move with `move_scale` below 1 (`MoveRule::move_scale`, C32): no run or
+/// sprint (a free-run walks at the normal profile), sneak stays sneak, the velocity x `scale`.
+fn slowed(p: &CharacterParams, mode: Mode, stick: Vec2, yaw: f32, lock: Option<f32>, scale: f32) -> LocomotionIntent {
+    let mode = if mode == Mode::FreeRun { Mode::Normal } else { mode };
+    let mut it = gait_intent(p, mode, stick, yaw, lock, true);
+    it.desired_velocity *= scale;
+    it
+}
+
+fn gait_intent(p: &CharacterParams, mode: Mode, stick: Vec2, yaw: f32, lock: Option<f32>, walk_cap: bool) -> LocomotionIntent {
     let yaw = match lock {
         Some(l) => l,
         None if stick.length_squared() > 1e-12 => stick.x.atan2(stick.y),
@@ -1070,7 +1161,7 @@ fn intent(p: &CharacterParams, mode: Mode, stick: Vec2, yaw: f32, lock: Option<f
     let gait = match mode {
         Mode::Sneak => Gait::Sneak,
         Mode::FreeRun => Gait::Sprint,
-        Mode::Normal if len >= p.run_threshold => Gait::Run,
+        Mode::Normal if len >= p.run_threshold && !walk_cap => Gait::Run,
         Mode::Normal => Gait::Walk,
     };
     let dir = Vec3::new(stick.x, 0.0, stick.y);

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::{ActionClass, ClassSet};
 use crate::ids::{MovesetKey, RuleKey, SlotKey, TagId};
+use crate::time_warp::TimeWarp;
 use crate::windows::SlotSource;
 
 /// What a move is (presentation and tooling; the chooser orders by [`Category`]).
@@ -59,7 +60,7 @@ impl Category {
 }
 
 /// Who moves the gameplay body (action.md "Motion owners"). A1 built `Sim`, B2a `Warp`, E1 `Clip`,
-/// `IN2a` `Seated`; `Docked` and `Physics` arrive with B3 and the ragdoll work.
+/// `IN2a` `Seated`, C2c `Physics`; `Docked` arrives with B3.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Owner {
     #[default]
@@ -82,12 +83,13 @@ pub enum Owner {
     /// (action.md "Motion owners": Clip): translation is the root delta over the tick x
     /// `root_scale`, rotated by the gameplay yaw; yaw turns at the open `Turn` window's rate toward
     /// the lock target, else the stick, never inside `NoTurn`. Gravity stays on (the shell's mover).
-    /// `rate`: clip seconds per move second (slot lengths are move time; root tracks clip time).
+    /// `warp`: move time -> clip time (slot lengths and windows are move time; root tracks clip
+    /// time), one rate or one per phase ([`TimeWarp`], AN34); authored `warp: [(0.0, 1.6)]`.
     Clip {
         root_scale: f32,
         square_up: SquareUp,
-        #[serde(default = "one")]
-        rate: f32,
+        #[serde(default)]
+        warp: TimeWarp,
     },
     /// Held in an interaction slot (interaction.md "Using a slot" 3, Docked-like): the root is pinned
     /// where the enter warp ([`WarpTarget::Slot`]) landed and the mover is off (no gravity, stick or
@@ -103,10 +105,13 @@ pub enum Owner {
     /// `max_m` refuses it at the start ([`crate::Refused::ApproachTooFar`]); it holds its slot in
     /// [`crate::ApproachState`]. Its slot is the locomotion loop.
     Approach { arrive_m: f32, arrive_rad: f32, timeout_s: f32, max_m: f32 },
-}
-
-fn one() -> f32 {
-    1.0
+    /// Held by the shell's physics layer (a knockdown or a death; combat.md "Reactions, ragdoll and
+    /// Delirium", C2c): its first tick asks for the takeover ([`crate::ActionOutput::takeover`],
+    /// with the blow in [`crate::ActionState::push`]). While it holds there is no intent, root
+    /// motion or steering, presses don't latch, and its slot (the pose before the takeover, also
+    /// the fallback) loops; it leaves only through its [`ExitOn::HandBack`] exit, when the shell
+    /// senses the hand-back ([`crate::Sense::handed_back`]). A terminal takeover never hands back.
+    Physics,
 }
 
 /// A Clip move's facing on its first tick.
@@ -196,6 +201,18 @@ pub enum Mode {
     FreeRun,
 }
 
+/// How loaded the body is (combat-load.md, C27): the game's equip-load ratio, classified by the
+/// shell. A move that lists classes ([`Entry::load`]: the roll variants) starts only in one of them;
+/// a move that lists none starts in any, `Over` included.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LoadClass {
+    #[default]
+    Light,
+    Medium,
+    Heavy,
+    Over,
+}
+
 /// Body-state predicates. `Landed` is the touchdown tick (also `Grounded`); `Coyote` is the
 /// grace window after walking off an edge. `Swimming` is true while the shell senses the body in
 /// water ([`crate::Sense::swim`]); `Coyote`, `AirRising` and `AirFalling` are false then.
@@ -218,6 +235,10 @@ pub struct Entry {
     /// Needs the stick within 60° of the facing; with an obstacle probe, within 65° of the sensed
     /// face's inward normal instead (the traversal input cone: the body may face anywhere).
     pub need_forward: bool,
+    /// Needs the stick inside the deadzone: a dodge with no direction is a backstep (C2c).
+    pub still: bool,
+    /// Starts only in one of these load classes ([`crate::Sense::load`]; empty = any).
+    pub load: Vec<LoadClass>,
     pub modes: Vec<Mode>,
     /// Any of these.
     pub states: Vec<Phase>,
@@ -289,6 +310,9 @@ pub enum ExitOn {
     Stand,
     /// An [`Owner::Approach`] move reached its target pose. Not on its first tick.
     Arrived,
+    /// An [`Owner::Physics`] move's exit: the physics layer handed the body back this tick
+    /// ([`crate::Sense::handed_back`]). Not on its first tick.
+    HandBack,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -372,10 +396,30 @@ pub struct MoveRule {
     /// First-person look limits while the move is committed ([`LookRule`]); `None`: free look.
     #[serde(default)]
     pub look: Option<LookRule>,
+    /// Sim owner, steering: below 1 the gait caps at walk (sneak stays sneak) and the velocity is
+    /// scaled by it (combat.md "Consumables mid-fight (C32)": drinking, aiming, small casts).
+    #[serde(default = "one")]
+    pub move_scale: f32,
+    /// Where the host plays the move's clips ([`Layer`]).
+    #[serde(default)]
+    pub layer: Layer,
 }
 
 fn yes() -> bool {
     true
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+/// Where the host plays a move's clips: the whole body, or the upper body over locomotion (a
+/// masked slot; combat.md "Consumables mid-fight (C32)"). The action layer itself never reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Layer {
+    #[default]
+    Full,
+    Upper,
 }
 
 /// Where a rule came from, for reports and the mod category limit.
@@ -516,6 +560,9 @@ impl RuleSetBuilder {
             if r.entry.classes.iter().any(|c| !ClassSet::LATCHABLE.contains(*c)) {
                 errors.push(err(origin, r, "Move, Sprint and Sneak are state classes, not requests".into()));
             }
+            if !(r.move_scale.is_finite() && (0.0..=1.0).contains(&r.move_scale)) {
+                errors.push(err(origin, r, "move_scale must be in [0, 1]".into()));
+            }
             if r.entry.focus.is_some() && !r.entry.classes.contains(&ActionClass::Interact) {
                 errors.push(err(origin, r, "focus needs the Interact class".into()));
             }
@@ -538,13 +585,20 @@ impl RuleSetBuilder {
             if r.owner != Owner::Seated && r.exits.iter().any(|e| e.on == ExitOn::Stand) {
                 errors.push(err(origin, r, "exit on Stand needs a Seated owner".into()));
             }
+            let hand_back = r.exits.iter().any(|e| e.on == ExitOn::HandBack);
+            if r.owner == Owner::Physics && (r.slots.is_empty() || r.launch.is_some() || !hand_back) {
+                errors.push(err(origin, r, "a Physics owner needs a slot (its pose until the takeover), no launch and an exit on HandBack".into()));
+            }
+            if r.owner != Owner::Physics && hand_back {
+                errors.push(err(origin, r, "exit on HandBack needs a Physics owner".into()));
+            }
             if let Some(m) = crate::approach::validate(r) {
                 errors.push(err(origin, r, m.into()));
             }
-            if let Owner::Clip { root_scale, rate, .. } = r.owner
-                && !(root_scale.is_finite() && root_scale >= 0.0 && rate.is_finite() && rate > 0.0)
+            if let Owner::Clip { root_scale, warp, .. } = r.owner
+                && !(root_scale.is_finite() && root_scale >= 0.0 && warp.is_valid())
             {
-                errors.push(err(origin, r, "clip root_scale must be finite and >= 0, rate finite and > 0".into()));
+                errors.push(err(origin, r, "clip root_scale must be finite and >= 0, warp rates finite and > 0".into()));
             }
             if r.kind == MoveKind::Forced && !r.entry.classes.is_empty() {
                 errors.push(err(origin, r, "a Forced-kind move starts only when forced: no request classes".into()));

@@ -51,7 +51,7 @@ use bevy_time::Fixed;
 use bevy_transform::prelude::*;
 use std::collections::HashMap;
 
-use sf_action::{RuleKey, SlotAliases, SlotKey, Tick};
+use sf_action::{Layer, RuleKey, SlotAliases, SlotKey, Tick};
 use sf_action_bevy::{ActionAliases, ActionBody, ActionCharacter};
 use sf_anim::{RootDelta, RootMotionMode};
 use sf_anim_bevy::{AnimLod, AnimTier, Animator};
@@ -65,13 +65,17 @@ use sf_controller_bevy::{ControllerSettings, FeedGait, FeedValues, FootProbes, M
 use mw_game_core::player::{LocoAb, PlayerAvatar, PlayerBody};
 
 use crate::dummy::{DummyAvatar, TrainingDummy};
+use crate::npc_fighters::NpcFighter;
+use mw_combat::accent::{AccentKeys, AccentParams, accent_weights};
 use mw_graphs::build::params as gp;
 
 /// The montage slot traversal clips play in.
 const TRAVERSAL_SLOT: &str = mw_graphs::build::slots::FULL;
+/// The montage slot a `layer: Upper` move plays in (masked to the upper body, over locomotion).
+const UPPER_SLOT: &str = mw_graphs::build::slots::UPPER;
 /// Inertialization into a traversal clip and back to locomotion, seconds.
-const TRAVERSAL_BLEND_IN: f32 = 0.12;
-const TRAVERSAL_BLEND_OUT: f32 = 0.25;
+pub(crate) const TRAVERSAL_BLEND_IN: f32 = 0.12;
+pub(crate) const TRAVERSAL_BLEND_OUT: f32 = 0.25;
 /// Inertialization into a combat clip (sheet `defaults.blend_in`, combat.md "C1b"), seconds.
 const CLIP_BLEND_IN: f32 = 0.10;
 /// A drawn root that moved further than this in a frame was teleported (door, load): the feed
@@ -125,6 +129,35 @@ pub struct PlayerFeed {
     air: AirDebounce,
     /// The last `sneaking` written to the graph (its edges are logged).
     sneaking: bool,
+    /// The attack accents being driven (`AN34b`), if the move playing has them.
+    accent: Option<AccentRun>,
+}
+
+/// A move's attack accents being driven (`AN34b`, `mw_combat::accent`): the graph params and the
+/// keys of its first slot clip, for the move that started at `since`.
+#[derive(Clone, Debug)]
+struct AccentRun {
+    rule: RuleKey,
+    since: Tick,
+    /// `antic`, `over` params (`mw_graphs::build::accent_param`).
+    params: [String; 2],
+    keys: AccentKeys,
+}
+
+/// The accent params and keys of a Morrowind melee section clip (`AN34b`): its `attack.charge`
+/// window's end (`Max Attack`) and its `attack.hit` key, clip seconds from the section's `Start`,
+/// and the group named by the clip (`WeaponOneHand` as baked, `WeaponOneHand@slash.strike` as
+/// `mw_graphs` cooks it). `None` for any other clip (a library swing has no such keys).
+pub fn accent_of(clip: &sf_anim::Clip) -> Option<([String; 2], AccentKeys)> {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_HIT};
+    let charge = clip.events.iter().find(|e| e.name == ATTACK_CHARGE)?;
+    let hit = clip.events.iter().find(|e| e.name == ATTACK_HIT && e.payload == charge.payload)?;
+    let group = clip.name.split_once('@').map_or(clip.name.as_str(), |(g, _)| g);
+    let section = charge.payload.as_str();
+    mw_graphs::build::accent_sections().find(|(g, s)| g.eq_ignore_ascii_case(group) && s.eq_ignore_ascii_case(section))?;
+    let [antic, over] = mw_graphs::build::ACCENTS;
+    let params = [mw_graphs::build::accent_param(group, section, antic), mw_graphs::build::accent_param(group, section, over)];
+    Some((params, AccentKeys { max_attack: charge.end?, hit: hit.time }))
 }
 
 /// The graph's `sneaking` param from the mover's intent: the sneak gait, standing still too
@@ -158,6 +191,10 @@ struct Traversal {
 pub struct AvatarSlots {
     names: HashMap<SlotKey, String>,
     durations: HashMap<SlotKey, f32>,
+    /// The slot clips with attack accents ([`accent_of`]).
+    accents: HashMap<SlotKey, ([String; 2], AccentKeys)>,
+    /// The accent weights' live params (`CombatTuning::accent`, copied by `combat::retune_sheet`).
+    pub accent_params: AccentParams,
 }
 
 impl Default for AvatarSlots {
@@ -171,7 +208,21 @@ impl AvatarSlots {
         Self {
             names: names.into_iter().map(|n| (SlotKey::of(&n), n)).collect(),
             durations: durations.into_iter().map(|(n, d)| (SlotKey::of(&n), d)).collect(),
+            accents: HashMap::new(),
+            accent_params: AccentParams::default(),
         }
+    }
+
+    /// Adds the slot clips' attack accents (`AN34b`): `(slot, clip)` pairs, kept where [`accent_of`] finds keys.
+    #[must_use]
+    pub fn with_accents<'a>(mut self, clips: impl IntoIterator<Item = (&'a str, &'a sf_anim::Clip)>) -> Self {
+        self.accents = clips.into_iter().filter_map(|(n, c)| Some((SlotKey::of(n), accent_of(c)?))).collect();
+        self
+    }
+
+    /// How many slot clips carry attack accents.
+    pub fn accent_count(&self) -> usize {
+        self.accents.len()
     }
 
     fn name(&self, key: SlotKey) -> Option<&str> {
@@ -213,12 +264,14 @@ pub(crate) fn avatar_bundle() -> impl Bundle {
 /// outfit swap), and pins the player's animation tier to every-frame updates.
 #[allow(clippy::type_complexity)]
 pub(crate) fn link(
-    avatars: Query<(&ChildOf, &CharacterBody), (Or<(With<PlayerAvatar>, With<DummyAvatar>)>, Changed<CharacterBody>)>,
+    avatars: Query<(Entity, Option<&ChildOf>, &CharacterBody), (Or<(With<PlayerAvatar>, With<DummyAvatar>, With<NpcFighter>)>, Changed<CharacterBody>)>,
     mut feeds: Query<&mut PlayerFeed>,
     mut lods: Query<&mut AnimLod>,
 ) {
-    for (parent, body) in &avatars {
-        if let Ok(mut feed) = feeds.get_mut(parent.parent()) {
+    for (dressed, parent, body) in &avatars {
+        // The feed's body: the dressed character's own (a promoted NPC), else its parent (an avatar).
+        let owner = if feeds.contains(dressed) { Some(dressed) } else { parent.map(ChildOf::parent) };
+        if let Some(mut feed) = owner.and_then(|o| feeds.get_mut(o).ok()) {
             feed.animator = Some(body.body);
         }
         if let Ok(mut lod) = lods.get_mut(body.body) {
@@ -239,13 +292,16 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
     mut probes: Local<FootProbes>,
     mut players: Query<
         (&ActionBody, &ActionCharacter, Option<&ActionAliases>, &Transform, &mut PlayerFeed),
-        Or<(With<PlayerBody>, With<TrainingDummy>)>,
+        Or<(With<PlayerBody>, With<TrainingDummy>, With<NpcFighter>)>,
     >,
     slots: Option<Res<AvatarSlots>>,
     builtin: Local<AvatarSlots>,
     mut animators: Query<(&mut Animator, Option<&Transform>)>,
+    rules: Option<Res<sf_action_bevy::ActionRules>>,
 ) {
     let slots = slots.as_deref().unwrap_or(&builtin);
+    // Where each move plays (C32: an upper-body drink).
+    let layer = |c: &ActionCharacter| rules.as_deref().and_then(|r| r.rules.get(c.state.mov)).map_or(Layer::Full, |r| r.rule.layer);
     let fallback = ControllerSettings::default();
     let settings = settings.as_deref().unwrap_or(&fallback);
     let ab = loco_ab.as_deref().copied().unwrap_or_default();
@@ -328,7 +384,7 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
         } else {
             probes.queue(entity, a, drawn, scale, settings);
         }
-        traversal(feed, a, character, aliases.map(|x| &x.0), slots, body.warp_progress(), alpha);
+        traversal(feed, a, character, aliases.map(|x| &x.0), slots, body.warp_progress(), alpha, layer(character));
     }
     if let Some(ground) = ground.as_deref()
         && !probes.is_empty()
@@ -348,6 +404,9 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
 /// move's progress runs over its whole slot chain (attack, then recovery): each slot plays from
 /// the chain progress minus the clips before it (`slots`' durations). The rule's slot plays the
 /// clip its `aliases` bind it to (a seat's `interact.sit.*`); a changed alias restarts the play.
+/// A `layer: Upper` move (C32: a drink the stick walks through) plays in the masked `upper` slot over
+/// locomotion, on its slot's playhead (a Sim move has no warp or clip progress).
+#[allow(clippy::too_many_arguments)] // the drawn body's inputs
 pub(crate) fn traversal(
     feed: &mut PlayerFeed,
     a: &mut Animator,
@@ -356,13 +415,18 @@ pub(crate) fn traversal(
     slots: &AvatarSlots,
     ticks: Option<(f32, f32)>,
     alpha: f32,
+    layer: Layer,
 ) {
     let out = &character.output;
+    let upper = layer == Layer::Upper;
     let (moving, blend_in) = match (out.warp, out.clip) {
         (Some(w), _) => (Some(w.progress), TRAVERSAL_BLEND_IN),
         (None, Some(c)) => (Some(c.progress), CLIP_BLEND_IN),
+        (None, None) if upper && out.slot.is_some() => (Some(out.playhead), CLIP_BLEND_IN),
         (None, None) => (None, CLIP_BLEND_IN),
     };
+    let ticks = if upper { None } else { ticks };
+    let montage = if upper { UPPER_SLOT } else { TRAVERSAL_SLOT };
     // A looping slot (a held guard, combat.md "C2b") wraps its progress: across the wrap the
     // playhead jumps to the current tick's instead of scrubbing back through the loop.
     let progress = |fallback: f32, offset: f32| {
@@ -371,6 +435,7 @@ pub(crate) fn traversal(
         (p - offset).max(0.0)
     };
     let moving = moving.zip(out.slot).map(|(p, key)| (p, key, aliases.map_or(key, |al| al.resolve(key))));
+    let chain_secs = moving.map(|(p, ..)| progress(p, 0.0));
     match (moving, feed.traversal.as_mut()) {
         (Some((p, key, clip)), Some(t)) if t.key == key && t.clip == clip && t.rule == out.rule && t.since == character.state.started => {
             a.instance.set_slot_progress(t.slot, progress(p, t.offset));
@@ -383,12 +448,13 @@ pub(crate) fn traversal(
                 _ => 0.0,
             };
             let previous = current.map(|t| t.slot);
-            feed.traversal = start(a, slots, clip, blend_in).map(|slot| {
+            feed.traversal = start(a, slots, clip, blend_in, montage).map(|slot| {
                 a.instance.set_slot_progress(slot, progress(p, offset));
                 Traversal { key, clip, slot, rule: out.rule, since: character.state.started, chain: out.chain, offset }
             });
-            if feed.traversal.is_none()
-                && let Some(slot) = previous
+            // The previous move's slot stops unless the new clip took it over (it inertializes from it).
+            if let Some(slot) = previous
+                && feed.traversal.map(|t| t.slot) != Some(slot)
             {
                 stop(a, slot);
             }
@@ -400,17 +466,39 @@ pub(crate) fn traversal(
         }
         (None, None) => {}
     }
+    accents(feed, a, slots, chain_secs);
 }
 
-/// Plays the graph's clip for action slot `key` (one of [`AvatarSlots`]) in the full-body
-/// montage slot, driven by progress. A new clip in the same montage slot inertializes from the
-/// one playing.
-fn start(a: &mut Animator, slots: &AvatarSlots, key: SlotKey, blend_in: f32) -> Option<SlotId> {
+/// Drives the attack accents (`AN34b`) of the move playing: on its first clip's keys, by the chain's
+/// clip seconds; zeroes the last move's params when it ends or another starts.
+fn accents(feed: &mut PlayerFeed, a: &mut Animator, slots: &AvatarSlots, chain_secs: Option<f32>) {
+    let playing = feed.traversal.zip(chain_secs);
+    let same = |r: &AccentRun| playing.is_some_and(|(t, _)| t.rule == r.rule && t.since == r.since);
+    if feed.accent.as_ref().is_some_and(|r| !same(r)) {
+        for p in &feed.accent.take().expect("checked").params {
+            a.set_float(p, 0.0);
+        }
+    }
+    let Some((t, secs)) = playing else { return };
+    if feed.accent.is_none() && t.chain == 0 {
+        feed.accent = slots.accents.get(&t.clip).map(|(params, keys)| AccentRun { rule: t.rule, since: t.since, params: params.clone(), keys: *keys });
+    }
+    if let Some(r) = &feed.accent {
+        let (antic, over) = accent_weights(r.keys, secs, slots.accent_params);
+        a.set_float(&r.params[0], antic);
+        a.set_float(&r.params[1], over);
+    }
+}
+
+/// Plays the graph's clip for action slot `key` (one of [`AvatarSlots`]) in montage slot `montage`
+/// (the full body, or the upper body), driven by progress. A new clip in the same montage slot
+/// inertializes from the one playing.
+fn start(a: &mut Animator, slots: &AvatarSlots, key: SlotKey, blend_in: f32, montage: &str) -> Option<SlotId> {
     let name = slots.name(key)?;
     let asset = a.asset.clone();
     let graph = &asset.graph;
-    let (Some(slot), Some(clip)) = (graph.slot(TRAVERSAL_SLOT), graph.slot_clip(name)) else {
-        bevy_log::warn_once!("player avatar: the graph has no {TRAVERSAL_SLOT} slot or no clip for {name}");
+    let (Some(slot), Some(clip)) = (graph.slot(montage), graph.slot_clip(name)) else {
+        bevy_log::warn_once!("player avatar: the graph has no {montage} slot or no clip for {name}");
         return None;
     };
     let req = SlotRequest {

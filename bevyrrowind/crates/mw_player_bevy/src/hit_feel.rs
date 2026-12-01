@@ -1,0 +1,194 @@
+//! Morrowind's hit feel (C29m; combat-adapter.md "Hit feel (C29)"): what a struck body is made of
+//! and what a landed hit sounds like. Presentation only: nothing here feeds the fight.
+//!
+//! - **Materials** ([`dress_materials`], `Update`): a combatant whose avatar is an `NPC_` record
+//!   gets a `sf_combat_bevy::HitMaterial` with one material per armour slot ([`ARMOUR_SLOTS`]) of
+//!   the outfit the record wears (`mw_actors::equip::auto_equip`, levelled lists by record, as the
+//!   footsteps read it): the piece's weight class (`mw_combat::feel::LIGHT_ARMOR` ...) or `flesh`
+//!   for an empty slot. The framework picks one per hit, `OpenMW`'s random armour slot (`local.lua`
+//!   20-47 @ `388d36c`). No guard material yet: the guard is the weapon's (a shield block, C2d,
+//!   would set it).
+//! - **Sounds** ([`play_hit_sounds`], `FixedUpdate` after `CombatSystems::Apply`): each
+//!   `HitFeelCue` plays `mw_combat::feel::hit_sounds` (the armour's hit sound, then `Health Damage`
+//!   unless guarded) on the struck body.
+//! - Not yet: the attacker's weight class from its weapon record (`Outcome.feel`) waits for a
+//!   gameplay equipment source for the player and the dummies (the sheet's `defaults.feel` holds:
+//!   `medium` for the 1H sword); the cue's VFX tag has no player.
+
+use std::sync::Arc;
+
+use bevy_app::{App, FixedUpdate, Update};
+use bevy_ecs::prelude::*;
+use mw_actors::equip::{EquipRules, EquipSlot, Item, WeightClass, auto_equip, npc_skills};
+use mw_actors::held::{LevelledSeed, inventory_items};
+use mw_actors::NPC_KIND;
+use mw_combat::feel::{HEAVY_ARMOR, LIGHT_ARMOR, MEDIUM_ARMOR, hit_sounds};
+use sf_action::TagId;
+use sf_audio_bevy::{PlaySound, SoundAt};
+use sf_character_bevy::Character;
+use sf_combat::GuardResult;
+use sf_combat::feel::FLESH;
+use sf_combat_bevy::{CombatSystems, Combatant, HitFeelCue, HitMaterial};
+use sf_records::{RecordDb, RecordId};
+
+/// The armour slots a hit may meet (the shield answers a block instead).
+pub const ARMOUR_SLOTS: [EquipSlot; 8] = [
+    EquipSlot::Helmet,
+    EquipSlot::Cuirass,
+    EquipSlot::LeftPauldron,
+    EquipSlot::RightPauldron,
+    EquipSlot::Greaves,
+    EquipSlot::Boots,
+    EquipSlot::LeftGauntlet,
+    EquipSlot::RightGauntlet,
+];
+
+/// One material per [`ARMOUR_SLOTS`] entry of a worn outfit: the armour piece's weight class, or
+/// `flesh` (empty, or clothing).
+pub fn armour_materials(rules: &EquipRules, worn: &[(EquipSlot, Item<'_>)]) -> Vec<TagId> {
+    ARMOUR_SLOTS
+        .iter()
+        .map(|slot| match worn.iter().find(|(s, _)| s == slot) {
+            Some((_, Item::Armor(a))) => match rules.weight_class(a) {
+                WeightClass::Light => LIGHT_ARMOR,
+                WeightClass::Medium => MEDIUM_ARMOR,
+                WeightClass::Heavy => HEAVY_ARMOR,
+            },
+            _ => FLESH,
+        })
+        .collect()
+}
+
+/// The records the materials read.
+#[derive(Resource)]
+struct HitFeelRecords {
+    db: Arc<RecordDb>,
+    rules: EquipRules,
+}
+
+impl HitFeelRecords {
+    fn npc_materials(&self, id: &RecordId) -> Vec<TagId> {
+        npc_materials(&self.db, &self.rules, id)
+    }
+}
+
+/// The hit materials of an `NPC_` record's worn outfit, one per armour slot ([`armour_materials`]); empty
+/// without the record (a body without one is flesh all over).
+pub fn npc_materials(db: &RecordDb, rules: &EquipRules, id: &RecordId) -> Vec<TagId> {
+    with_npc_worn(db, rules, id, |worn| armour_materials(rules, worn)).unwrap_or_default()
+}
+
+/// `f` over the outfit an `NPC_` record wears (`auto_equip` of its inventory, levelled lists by record,
+/// as the footsteps read it); `None` without the record. Shared with the poise pool ([`crate::poise`]).
+pub fn with_npc_worn<T>(db: &RecordDb, rules: &EquipRules, id: &RecordId, f: impl FnOnce(&[(EquipSlot, Item<'_>)]) -> T) -> Option<T> {
+    let npc = db.get::<tes3::esp::Npc>(id)?;
+    let beast = db.get::<tes3::esp::Race>(&RecordId::new(&npc.race)).is_some_and(|r| r.data.flags.contains(tes3::esp::RaceFlags::BEAST_RACE));
+    let inventory = npc.inventory.iter().map(|(count, item)| (*count, item.as_str()));
+    let items = inventory_items(db, id, inventory, LevelledSeed::BY_RECORD);
+    let worn = auto_equip(db, rules, items.iter().map(RecordId::as_str), &npc_skills(db, npc), beast);
+    Some(f(&worn))
+}
+
+pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
+    app.add_message::<PlaySound>().add_systems(FixedUpdate, play_hit_sounds.after(CombatSystems::Apply));
+    if let Some(db) = db {
+        app.insert_resource(HitFeelRecords { rules: EquipRules::from_db(&db), db }).add_systems(Update, dress_materials);
+    }
+}
+
+/// A combatant without materials takes its avatar's (`flesh` all over without an `NPC_` record).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn dress_materials(
+    mut commands: Commands,
+    records: Res<HitFeelRecords>,
+    dressed: crate::npc_fighters::Dressed,
+    bodies: Query<Entity, (With<Combatant>, Without<HitMaterial>)>,
+) {
+    for body in &bodies {
+        let Some((_, character)) = dressed.of(body) else { continue };
+        let materials = match character {
+            Character::Record { kind, id, .. } if &**kind == NPC_KIND => records.npc_materials(id),
+            _ => Vec::new(),
+        };
+        commands.entity(body).insert(HitMaterial { body: materials, guard: None });
+    }
+}
+
+/// Each hit cue's sounds, on the struck body.
+fn play_hit_sounds(mut cues: MessageReader<HitFeelCue>, mut sounds: MessageWriter<PlaySound>) {
+    for cue in cues.read() {
+        for s in hit_sounds(cue.material, cue.guard != GuardResult::Unguarded) {
+            sounds.write(PlaySound { cue: RecordId::new(s), at: SoundAt::Entity(cue.defender) });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy_app::App;
+    use tes3::esp::{Armor, ArmorData, ArmorType, Clothing};
+
+    use super::*;
+
+    fn rules() -> EquipRules {
+        EquipRules {
+            unarmored_base1: 0.1,
+            unarmored_base2: 0.065,
+            base_armor_skill: 30.0,
+            light_max_mod: 0.6,
+            med_max_mod: 0.9,
+            weights: [5.0, 30.0, 10.0, 15.0, 20.0, 5.0, 15.0],
+        }
+    }
+
+    fn armor(armor_type: ArmorType, weight: f32) -> Armor {
+        Armor { data: ArmorData { armor_type, weight, ..Default::default() }, ..Default::default() }
+    }
+
+    /// One material per armour slot in `ARMOUR_SLOTS` order: each piece by its weight class
+    /// (cuirass base 30: light <= 18, medium <= 27), empty and clothed slots flesh.
+    #[test]
+    fn armour_materials_by_slot_and_weight_class() {
+        let (light, medium, heavy) = (armor(ArmorType::Cuirass, 18.0), armor(ArmorType::Helmet, 4.0), armor(ArmorType::Boots, 25.0));
+        let shirt = Clothing::default();
+        let worn = [
+            (EquipSlot::Boots, Item::Armor(&heavy)),
+            (EquipSlot::Cuirass, Item::Armor(&light)),
+            (EquipSlot::Helmet, Item::Armor(&medium)),
+            (EquipSlot::LeftGauntlet, Item::Clothing(&shirt)),
+        ];
+        let f = FLESH;
+        assert_eq!(armour_materials(&rules(), &worn), [MEDIUM_ARMOR, LIGHT_ARMOR, f, f, f, HEAVY_ARMOR, f, f]);
+        assert_eq!(armour_materials(&rules(), &[]), [f; 8]);
+    }
+
+    /// A cue plays its sounds on the struck body, in order.
+    #[test]
+    fn hit_cues_play_their_sounds_on_the_defender() {
+        #[derive(Resource, Default)]
+        struct Played(Vec<PlaySound>);
+        let mut app = App::new();
+        app.add_message::<HitFeelCue>()
+            .init_resource::<Played>()
+            .add_systems(Update, (play_hit_sounds, |mut m: MessageReader<PlaySound>, mut p: ResMut<Played>| p.0.extend(m.read().cloned())).chain());
+        app.add_message::<PlaySound>();
+        let (a, d) = (app.world_mut().spawn_empty().id(), app.world_mut().spawn_empty().id());
+        let cue = |material, guard| HitFeelCue {
+            attacker: a,
+            defender: d,
+            point: sf_coords::WorldPos::ORIGIN,
+            tier: sf_combat::Tier::Small,
+            guard,
+            class: sf_combat::feel::MEDIUM,
+            material,
+            feel: sf_combat::HitFeel::default(),
+        };
+        app.world_mut().write_message(cue(HEAVY_ARMOR, GuardResult::Unguarded));
+        app.world_mut().write_message(cue(FLESH, GuardResult::Held));
+        app.world_mut().write_message(cue(FLESH, GuardResult::Unguarded));
+        app.update();
+        let played: Vec<_> = app.world().resource::<Played>().0.iter().map(|p| (p.cue.as_str().to_owned(), p.at)).collect();
+        let at = SoundAt::Entity(d);
+        assert_eq!(played, [("heavy armor hit".to_owned(), at), ("health damage".to_owned(), at), ("health damage".to_owned(), at)]);
+    }
+}

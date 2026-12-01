@@ -341,6 +341,46 @@ fn press_before_accept_is_lost() {
     }
 }
 
+/// C28b2 (combat-difficulty.md "Tests"): a Dodge pressed 6 ticks before the light attack's
+/// accept opens (0.2 s = s+12) with `accept_early_ticks` `early`; returns whether it fired at the
+/// cancel tick (s+24) and the buffer's bytes on the tick after the press.
+fn early_press(early: u8, before: u32) -> (bool, Vec<u8>) {
+    let mut sim = combat();
+    sim.params.accept_early_ticks = early;
+    let s = attack(&mut sim);
+    while sim.tick.0 + 1 < s + 12 - before {
+        sim.idle();
+    }
+    sim.press(ActionClass::Dodge);
+    assert!(sim.state.buffer.latched.is_empty(), "accept is still shut");
+    let pending = sim.state.buffer.early[ActionClass::Dodge as usize].is_some();
+    assert_eq!(pending, early > 0, "kept only while the early buffer is on");
+    // The early memory is never saved: the state serializes as without it.
+    let bytes = postcard::to_allocvec(&sim.state).unwrap();
+    let mut cleared = sim.state.clone();
+    cleared.buffer.early = [None; 16];
+    assert_eq!(postcard::to_allocvec(&cleared).unwrap(), bytes);
+    while sim.tick.0 + 1 < s + 24 {
+        assert_eq!(sim.idle().rule, RuleKey::of("light"));
+    }
+    let fired = started(sim.idle(), "dodge");
+    assert!(sim.state.buffer.early.iter().all(Option::is_none), "nothing early is left");
+    (fired, bytes)
+}
+
+#[test]
+fn early_buffer_latches_a_press_just_before_accept_only_when_on() {
+    let (off, _) = early_press(0, 6);
+    assert!(!off, "0 early ticks: dropped, as today");
+    let (on, bytes) = early_press(9, 6);
+    assert!(on, "9 early ticks: latched when accept opens, fired on the cancel tick");
+    let (late, _) = early_press(9, 10);
+    assert!(!late, "10 ticks early is past the 9-tick buffer");
+    // ... and loads with none.
+    let loaded: ActionState = postcard::from_bytes(&bytes).unwrap();
+    assert!(loaded.buffer.early.iter().all(Option::is_none));
+}
+
 #[test]
 fn guard_fires_from_the_buffer_only_if_still_held() {
     for keep_holding in [false, true] {
@@ -1042,4 +1082,21 @@ fn on_land_the_swim_keys_and_the_pitch_do_nothing() {
     let v = sim.run(cmd).intent.desired_velocity;
     assert!(v.y.abs() < 1e-6, "{v}");
     assert!(planar(v) > 0.5, "{v}");
+}
+
+// ---- Physics owner (C2c) ------------------------------------------------------------------
+
+#[test]
+fn a_physics_owner_needs_a_hand_back_exit_and_only_it_takes_one() {
+    let load = |r: &str| RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("C".into()), r).build();
+    let up = r#"(id: "up", kind: Forced, category: Forced, slots: ["up"])"#;
+    let good = format!(r#"[(id: "down", kind: Forced, category: Forced, slots: ["down"], owner: Physics, exits: [(on: HandBack, to: Rule("up"))]), {up}]"#);
+    assert!(load(&good).is_ok(), "{:?}", load(&good).err());
+    let no_exit = format!(r#"[(id: "down", kind: Forced, category: Forced, slots: ["down"], owner: Physics), {up}]"#);
+    let errors = load(&no_exit).unwrap_err();
+    assert!(errors.iter().any(|e| e.message.starts_with("a Physics owner needs")), "{errors:?}");
+    let no_slot = format!(r#"[(id: "down", kind: Forced, category: Forced, owner: Physics, exits: [(on: HandBack, to: Rule("up"))]), {up}]"#);
+    assert!(load(&no_slot).unwrap_err().iter().any(|e| e.message.starts_with("a Physics owner needs")));
+    let clip = format!(r#"[(id: "down", kind: Forced, category: Forced, slots: ["down"], exits: [(on: HandBack, to: Rule("up"))]), {up}]"#);
+    assert!(load(&clip).unwrap_err().iter().any(|e| e.message == "exit on HandBack needs a Physics owner"));
 }

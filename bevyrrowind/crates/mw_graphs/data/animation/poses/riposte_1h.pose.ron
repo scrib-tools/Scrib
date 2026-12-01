@@ -1,0 +1,27 @@
+// 1H riposte: Morrowind's thrust (wound up, then its hit pose) with a lunge into a parried or downed foe (C2d).
+// AN37 key-pose move (mw_graphs::poses). Times and distances: Guess, tuned at owner check ANIM-13. Root: metres in
+// model space at frame 0 (+Y up, +Z forward).
+(
+  name: "riposte_1h",
+  rate: 60.0,
+  keys: [
+    (at: 0.0, pose: (from: Clip(clip: "Idle1h", at: 0.0))),
+    // Wound up: the thrust strike's first frame (Max Attack).
+    (at: 0.25, ease: InOut, pose: (from: Clip(clip: "WeaponOneHand@thrust.strike", at: 0.0))),
+    // The stab: the strike's last frame (its Hit key; a time past the end reads the last frame).
+    (at: 0.4, ease: Out, pose: (from: Clip(clip: "WeaponOneHand@thrust.strike", at: 10.0), joints: [
+      ("Bip01 Spine1", (0.0, 10.0, 0.0)),
+    ])),
+    (at: 0.6, ease: Step, pose: (from: Clip(clip: "WeaponOneHand@thrust.strike", at: 10.0), joints: [
+      ("Bip01 Spine1", (0.0, 10.0, 0.0)),
+    ])),
+    (at: 0.9, ease: InOut, pose: (from: Clip(clip: "Idle1h", at: 0.0))),
+  ],
+  root: [
+    (at: 0.0, pos: (0.0, 0.0, 0.0)),
+    (at: 0.25, pos: (0.0, 0.0, -0.1)),
+    (at: 0.4, pos: (0.0, 0.0, 0.7)),
+    (at: 0.9, pos: (0.0, 0.0, 0.8)),
+  ],
+  events: [(at: 0.4, name: "hit")],
+)

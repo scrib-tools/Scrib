@@ -1,0 +1,25 @@
+// 1H parry: a sharp outward flick of the blade out of the guard and back (C2d; the parry window is the guarding
+// item's data, decision 3, not this clip's). AN37 key-pose move (mw_graphs::poses). Times and angles: Guess, tuned at
+// owner check ANIM-13. Joint offsets: (joint, (x, y, z)) degrees in the joint's local frame, after the base pose.
+(
+  name: "parry_1h",
+  rate: 60.0,
+  keys: [
+    (at: 0.0, pose: (from: Clip(clip: "Idle1h", at: 0.0), joints: [
+      ("Bip01 R UpperArm", (0.0, -40.0, 0.0)), ("Bip01 R Forearm", (0.0, -60.0, 0.0)),
+    ])),
+    // The flick: arm swept out, chest turned into it.
+    (at: 0.1, ease: Out, pose: (from: Clip(clip: "Idle1h", at: 0.0), joints: [
+      ("Bip01 R UpperArm", (0.0, -50.0, 45.0)), ("Bip01 R Forearm", (0.0, -45.0, 0.0)),
+      ("Bip01 Spine1", (-15.0, 5.0, 0.0)),
+    ])),
+    (at: 0.25, ease: Overshoot, pose: (from: Clip(clip: "Idle1h", at: 0.0), joints: [
+      ("Bip01 R UpperArm", (0.0, -45.0, 30.0)), ("Bip01 R Forearm", (0.0, -50.0, 0.0)),
+      ("Bip01 Spine1", (-8.0, 3.0, 0.0)),
+    ])),
+    (at: 0.5, ease: InOut, pose: (from: Clip(clip: "Idle1h", at: 0.0), joints: [
+      ("Bip01 R UpperArm", (0.0, -40.0, 0.0)), ("Bip01 R Forearm", (0.0, -60.0, 0.0)),
+    ])),
+  ],
+  events: [(at: 0.1, name: "flick")],
+)

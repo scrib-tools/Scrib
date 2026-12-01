@@ -3,13 +3,20 @@
 //!
 //! - **Link.** A [`Combatant`] gets a [`CombatSheet`] once its sheet exists ([`link_sheets`]): the
 //!   player body's is the [`PlayerCharacter`]'s (`mw_rpg_bevy::stats`, [`HOST_KEY`]), any other
-//!   combatant's is on a child (the training dummy's dressed `NPC_` character). The linked sheet's
+//!   combatant's is on its dressed character (`crate::npc_fighters::Dressed`: the training dummy's avatar child, a
+//!   promoted NPC's own root). The linked sheet's
 //!   `Inputs::combatant` is set (combat owns its stamina regen: `DerivedModel::regen` skips it), and
 //!   cleared when no combatant links it any more (the body despawned with the free camera).
 //! - **Refresh** ([`refresh_vitals`], `CombatSystems::Stats`, after `StatSystems::Apply`): health
 //!   1:1 (a current below the pool's `depleted_below` is 0, dead to combat as to the sheet),
 //!   stamina = fatigue x [`mw_combat::STAMINA_PER_FATIGUE`] (a negative fatigue shows as 0). What
 //!   was written is kept.
+//! - **Poise** (C3a-mw, `crate::poise`): a combatant with a `PoiseOutfit` gets its Morrowind pool from the
+//!   outfit and the sheet's Strength/Endurance (modified values), [`poise_pool`] keeping its current value;
+//!   the pool stays combat's own (nothing goes back to the sheet). `PoiseOverride::on` false (test scenes)
+//!   leaves every combatant without a pool.
+//! - **Equip load** (C27, `mw_combat::load`): a combatant dressed with a `WornWeight` gets its `EquipLoad` ratio
+//!   from it, the sheet's carry capacity and carried weight (`Role::CarryCapacity`, `Role::Encumbrance`).
 //! - **Differences back** ([`return_differences`], `StatSystems::Combat`, after the combat step):
 //!   each pool's change since the refresh, exactly what combat applied with its clamping, goes to
 //!   the sheet as `PoolAdjust` (fatigue / `STAMINA_PER_FATIGUE`), cause `Combat`, synchronously.
@@ -25,7 +32,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use sf_combat::{Pool, Vitals};
-use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied};
+use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied, EquipLoad};
 use sf_stats_bevy::sf_stats::{Cause, CauseKind, Role, SheetRead, StatEvent, StatIdx, StatKind, StatOp, StatOwner, StatTable};
 use sf_stats_bevy::{PendingStatEvents, StatIndex, StatMessage, StatRules, StatSystems, StatTableRes, StatTick, Stats};
 
@@ -61,7 +68,7 @@ pub(crate) fn add(app: &mut App) {
 }
 
 /// The pools combat sees: (health, fatigue) by role.
-fn roles(table: &StatTable) -> Option<(StatIdx, StatIdx)> {
+pub(crate) fn roles(table: &StatTable) -> Option<(StatIdx, StatIdx)> {
     Some((table.role(Role::Health)?, table.role(Role::Stamina)?))
 }
 
@@ -84,19 +91,26 @@ pub fn vitals_of(s: &SheetRead<'_>, (health, fatigue): (StatIdx, StatIdx), poise
     Vitals { health: Pool { cur, max }, stamina: Pool { cur: stamina, max: stamina_max }, poise }
 }
 
+/// A poise pool with a new maximum: full the first time, else the current value up to it (C3a-mw).
+#[must_use]
+pub fn poise_pool(old: Option<Pool>, max: f32) -> Pool {
+    old.map_or(Pool::full(max), |p| Pool { cur: p.cur.min(max), max })
+}
+
 /// Links each new combatant to its sheet (module docs, "Link").
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn link_sheets(
     mut commands: Commands,
-    new: Query<(Entity, Has<PlayerBody>, Option<&Children>), (With<Combatant>, Without<CombatSheet>)>,
+    new: Query<(Entity, Has<PlayerBody>), (With<Combatant>, Without<CombatSheet>)>,
     players: Query<(&PlayerCharacter, &Stats)>,
     sheets: Query<&Stats>,
+    dressed: crate::npc_fighters::Dressed,
 ) {
-    for (e, player, children) in &new {
+    for (e, player) in &new {
         let owner = if player {
             players.iter().find(|(p, _)| p.key == HOST_KEY).map(|(_, s)| s.owner)
         } else {
-            children.and_then(|c| c.iter().find_map(|child| sheets.get(child).ok().map(|s| s.owner)))
+            dressed.of(e).and_then(|(d, _)| sheets.get(d).ok()).map(|s| s.owner)
         };
         if let Some(owner) = owner {
             commands.entity(e).try_insert(CombatSheet { owner, written: None });
@@ -104,19 +118,34 @@ fn link_sheets(
     }
 }
 
+/// What [`refresh_vitals`] writes per combatant: its fighter and sheet link, the poise outfit, and the
+/// worn weight with the equip load it sets (C27).
+type RefreshQuery = (
+    &'static mut Combatant,
+    &'static mut CombatSheet,
+    Option<&'static crate::poise::PoiseOutfit>,
+    Option<(&'static crate::poise::WornWeight, &'static mut EquipLoad)>,
+);
+
 /// Sheet → combat vitals (module docs, "Refresh"); keeps `Inputs::combatant` current.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn refresh_vitals(
     table: Option<Res<StatTableRes>>,
     index: Option<Res<StatIndex>>,
-    mut fighters: Query<(&mut Combatant, &mut CombatSheet)>,
+    tuning: Option<Res<crate::combat::CombatTuning>>,
+    over: Option<Res<crate::poise::PoiseOverride>>,
+    mut fighters: Query<RefreshQuery>,
     mut sheets: Query<&mut Stats>,
     mut linked: Local<Vec<StatOwner>>,
 ) {
+    let load_params = tuning.as_ref().map_or_else(mw_combat::load::LoadParams::default, |t| t.load);
+    let params = tuning.map_or_else(mw_combat::poise::PoiseParams::default, |t| t.poise);
+    let pools_on = over.is_none_or(|o| o.on);
+    let attrs = (table.as_ref().and_then(|t| t.0.find("strength")), table.as_ref().and_then(|t| t.0.find("endurance")));
     let (Some(table), Some(index)) = (table, index) else { return };
     let Some(pools) = roles(&table.0) else { return };
     linked.clear();
-    for (mut combatant, mut link) in &mut fighters {
+    for (mut combatant, mut link, outfit, load) in &mut fighters {
         let Some(mut stats) = index.get(link.owner).and_then(|e| sheets.get_mut(e).ok()) else {
             link.written = None;
             continue;
@@ -125,7 +154,22 @@ fn refresh_vitals(
         if !stats.inputs.combatant {
             stats.inputs.combatant = true;
         }
-        let vitals = vitals_of(&stats.view(&table.0), pools, combatant.fighter.vitals.poise);
+        let view = stats.view(&table.0);
+        let mut poise = combatant.fighter.vitals.poise;
+        if !pools_on {
+            poise = None;
+        } else if let Some(outfit) = outfit {
+            let attr = |i: Option<StatIdx>| i.map_or(0.0, |i| view.modified(i));
+            poise = Some(poise_pool(poise, params.pool_max(&outfit.0, attr(attrs.0), attr(attrs.1))));
+            combatant.fighter.poise = params.spec();
+        }
+        // Equip load (C27): worn weight over the sheet's carry capacity; overburdened is past every tier.
+        if let Some((worn, mut equip)) = load {
+            let role = |r: Role| view.role(r).map_or(0.0, |i| view.modified(i));
+            let ratio = load_params.ratio(worn.0, role(Role::CarryCapacity), role(Role::Encumbrance));
+            equip.set_if_neq(EquipLoad(ratio));
+        }
+        let vitals = vitals_of(&view, pools, poise);
         combatant.fighter.vitals = vitals;
         link.written = Some(vitals);
     }
@@ -225,7 +269,7 @@ fn deaths(
         if cause.kind == CauseKind::Combat && combatant.fighter.vitals.health.cur <= 0.0 {
             continue;
         }
-        out.write(CombatantDied { who });
+        out.write(CombatantDied { who, killer: None });
     }
 }
 

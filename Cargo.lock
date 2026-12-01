@@ -5095,6 +5095,7 @@ dependencies = [
  "mw_actors",
  "mw_ai",
  "mw_anim",
+ "mw_combat",
  "mw_graphs",
  "mw_install",
  "mw_interaction",
@@ -5114,6 +5115,7 @@ dependencies = [
  "sf_anim_graph",
  "sf_bake",
  "sf_character",
+ "sf_combat",
  "sf_controller",
  "sf_coords",
  "sf_lod",
@@ -5178,6 +5180,7 @@ dependencies = [
  "ron",
  "sf_action",
  "sf_combat",
+ "sf_tunables",
 ]
 
 [[package]]
@@ -5745,6 +5748,7 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "bevy_window",
+ "mw_actors",
  "mw_ai",
  "mw_anim",
  "mw_combat",
@@ -5757,9 +5761,12 @@ dependencies = [
  "mw_world",
  "sf_action",
  "sf_action_bevy",
+ "sf_ai",
+ "sf_ai_bevy",
  "sf_anim",
  "sf_anim_bevy",
  "sf_anim_graph",
+ "sf_audio_bevy",
  "sf_bake",
  "sf_camera",
  "sf_camera_bevy",
@@ -8312,6 +8319,8 @@ dependencies = [
  "sf_anim",
  "sf_camera",
  "sf_coords",
+ "sf_ids",
+ "sf_tunables",
  "smallvec",
  "thiserror 2.0.21",
 ]
@@ -8326,6 +8335,8 @@ dependencies = [
  "bevy_ecs",
  "bevy_enhanced_input",
  "bevy_gizmos",
+ "bevy_input",
+ "bevy_log",
  "bevy_math",
  "bevy_time",
  "bevy_transform",
@@ -8338,6 +8349,10 @@ dependencies = [
  "sf_combat",
  "sf_controller",
  "sf_coords",
+ "sf_records",
+ "sf_ui",
+ "sf_ui_bevy",
+ "toml",
  "workspace-hack",
 ]
 

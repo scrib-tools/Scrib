@@ -94,6 +94,49 @@ refresh (equip, attribute change) for the rules wrapper. Keys `mw.combat.poise.*
 - **Cast armour**: the cast windup's `Armor(.cast_armor_small)` (scale, 0-1, 1: none) for small spells and
   `Armor(.cast_armor_big)` (0-1, 0.5) for big ones ("Spells"); a break inside it cancels the cast (combat-delivery.md).
 - **Classic**: no pool (`poise: None`); knockdowns stay `applyStagger` (C5).
+- As built 2026-12-01 (C3a-mw): `mw_combat::poise` (`PoiseParams`: pool formula, `ArmourPart` shares) and
+  `mw_player_bevy::poise` (`PoiseOutfit` from the avatar's `NPC_` worn outfit; pool + `spec()` in the vitals refresh
+  from the sheet's modified Strength/Endurance; `follow_tuning` copies `tuning()` into the movesets). The framework
+  never reads `combat.poise.*` from the store, so the framework values are content keys `mw.combat.poise.per_mv`,
+  `.regen_delay_s`, `.regen_per_s`, `.broken_s`, `.knockdown_overflow` (live in `level-sparring`), not `Mod`-layer
+  records. Not yet: weapon weight / direction / blunt / charge multipliers on hit poise (C13 rules wrapper), creatures,
+  cast armour, the player's own equipment (a player avatar that is no `NPC_` record is bare).
+- As built 2026-12-01 (CB-10 scene): `mw_player_bevy::poise::PoiseOverride` (test scenes only): `on` false gives no
+  combatant a pool; `dummy` dresses the sparring dummies own / bare / full heavy (`ArmourPart::full_set`), each change
+  refilling them. `level-sparring` keys L (armour) and U (poise), the line shows the dummy's pool.
+
+## Roll by load (C27)
+
+Framework: [combat-load.md](../../../superfargoth/docs/specs/combat-load.md) (spec + review 2026-12-01). Bevyrrowind
+supplies each fighter's `EquipLoad` ratio at the same refresh that sets its poise pool (`mw_player_bevy::poise`): the
+same `hit_feel::with_npc_worn` lookup, summing `Armor.data.weight` of the worn pieces (`outfit_pieces` keeps only the
+weight class, so the build adds the weight sum beside it). The worn list holds armour and clothing only (`Item` enum),
+so no weapon (below).
+- **Ratio** = worn armour and shield weight / (Strength × `fEncumbranceStrMult` × `mw.combat.load.equip_share`).
+  Capacity is Morrowind's own (`mw_stats::derived::capacity`, OpenMW `getCapacity`); the share (0.2-2, 0.85, `Guess`)
+  makes it an equip-load capacity. Full vanilla sets (helm, cuirass, 2 pauldrons, greaves, boots, 2 gauntlets; shield
+  apart), weights from UESP "Morrowind:Base Armor" (raw wikitext read in full 2026-12-01): glass 45 (light), bonemold
+  81.4 (medium), steel 103, ebony 206, daedric 309 (heavy). At Strength 50 (equip capacity 212.5): glass 0.21 Light,
+  bonemold 0.38 and steel 0.48 Medium, ebony 0.97 Heavy, daedric 1.45 Over (rolls from Strength 73, Heavy). That is the
+  intended trade (Souls: the heaviest set needs the stat); the build's measurement test prints every full set at
+  Strength 30 / 50 / 80 and CB-19 asks the owner whether the Daedric line feels right.
+- **Overburden**: carrying more than capacity is Over whatever the worn ratio: Morrowind's own rule (OpenMW
+  `apps/openmw/mwclass/npc.cpp` 890-892 and 920-921 @ `388d36c`: move speed and jump 0 when normalized encumbrance > 1).
+  Joins once the inventory carries weight (`mw_rpg_bevy` inventory leftover "weight and encumbrance").
+- Weapon weight joins when the held weapon has a gameplay source (C29w's blocker). Creatures: no load (Light).
+- *As built C27b (2026-12-01)*: `mw_combat::load` (`LoadParams::ratio`, `EQUIP_SHARE`, `OVERBURDENED` = `f32::MAX` so
+  the tiers read it Over); `mw_player_bevy::poise::WornWeight` set with the outfit (`npc_outfit_and_weight`; 0 for the
+  dummies' synthetic override sets) plus `EquipLoad`; the vitals refresh writes the ratio from `Role::CarryCapacity` /
+  `Role::Encumbrance`; `CombatTuning.{load, load_tiers}` live, copied into `CombatLoadTiers`; sword `roll_mid` / `roll_heavy`
+  on their own slots `dodge.roll.mid` / `dodge.roll.heavy` (sources.ron: UAL1 `Roll`, as `dodge.roll.fwd`; re-bake).
+- **CB-19 sets** (C27c): the player cycles bare / glass / bonemold / ebony / daedric by real record ids (weights from the
+  db), not the dummy L key's synthetic `full_set` (weight classes only, no weights).
+- **Sword sheet** (`sword_1h.ron`): `roll` `[Light]` as today; `roll_mid` `[Medium]` same clip (own slot `dodge.roll.mid`: windows live on the slot, BG-121) and i-frames, `root_scale`
+  0.65, `Cancel` windows +0.06 s; `roll_heavy` `[Heavy]` rate 1.3, `root_scale` 0.55, i-frames 0.02-0.37 s (DS3's 12 of
+  13 frames), cancels +0.15 s; `backstep` `[Light, Medium, Heavy]`. Values `Guess`, sheet data (live-tunable like the
+  other sheet moves), judged at CB-19. Checked against the roll clip (root travel stops at clip 0.867 s, sheet comment):
+  at rate 1.6 travel ends at move 0.54 s, so `roll_mid`'s cancels (0.62 / 0.64 / 0.66 s) are pure extra recovery; at
+  1.3 it ends at 0.67 s, `roll_heavy`'s cancels (0.71 / 0.73 / 0.75 s) follow it. Accept stays 0.25 s on all three.
 
 ## Damage types, armour and resistances (C13)
 
@@ -123,6 +166,39 @@ refresh (equip, attribute change) for the rules wrapper. Keys `mw.combat.poise.*
   the attacker (on the target for projectiles); never a bolt (OpenMW `spellcasting.cpp` 299-310 with
   `launchProjectile` false, `applyOnStrikeEnchantment` `combat.cpp` 49-69). Elemental shields (`applyElementalShields`,
   `combat.cpp` 352) hit melee attackers the same way. Poisons later, on this path; `Outcome.buildup` stays empty.
+- As built 2026-12-01 (C13a): `mw_combat::modern::ModernRules` (`StandardRules` + a `CharacterId` stats table of
+  `AttackStats` / `DefendStats`), the physical packet, armour absorb, typed and normal-weapon resistances, silver x
+  werewolf and hit poise x weight / direction / blunt as above; type ids are the sheets' (`physical`, `fire`, ...: a
+  sheet's default is `physical`), not `mw.`-prefixed. No stats = exactly `StandardRules`. Not wired yet: the record
+  mapping (C13b), on-strike (C13c), the charge multiplier (C3b) and stamina by weight wait.
+- As built 2026-12-01 (C13b): `mw_player_bevy::defense`: `WornArmour` from the avatar's `NPC_` outfit; each tick a
+  combatant with a sheet gets `DefendStats` (AR from the pieces' effective ratings + unarmored bare slots, resist −
+  weakness from the sheet's effect magnitudes, normal weapons) and the GMST silver multiplier; `weapon_stats` maps a WEAP
+  record. `ModernRules` is now the game's rules resource. Attack stats wait for a gameplay equipment source (as C29w):
+  attackers keep `offense.attack`; the Shield effect (no sheet stat), held shields and werewolves add nothing yet.
+
+## Hit feel (C29)
+
+Framework: [combat-hit-feel.md](../../../superfargoth/docs/specs/combat-hit-feel.md) (table keyed by weight class, tier and
+material). Morrowind fills the two keys it owns, `mw.combat.feel.*`:
+
+- **Weight class** (`Outcome.feel`, from the attacker's equipped weapon record): `HandToHand` and creatures without a weapon
+  `unarmed`; else by record weight, `light` below `.light_max_wt`, `heavy` from `.heavy_min_wt`, `medium` between (weight
+  units, 0-100, Guess 10 / 25: daggers and short blades light, two-handers heavy; checked against the record table at build).
+- **Material** (`HitMaterial`, presentation): OpenMW's rule (`files/data-mw/scripts/omw/combat/local.lua` 20-47 @ `388d36c`):
+  one armour slot of the defender picked at random; a light, medium or heavy armour piece there gives `light_armor`,
+  `medium_armor`, `heavy_armor` (its armour skill), another armour item `armor`, an empty slot `flesh`. The pick hashes
+  (hit tick, attacker, defender, hit row), so peers agree. A blocked hit: the shield's armour class (`combat.cpp` blocker
+  sound, same commit). Creatures: `flesh` (blood types U).
+- **Sound** (adapter, `PlaySound` at the hit point): `light_armor` -> `Light Armor Hit`, `medium_armor` -> `Medium Armor
+  Hit`, `heavy_armor` -> `Heavy Armor Hit`, `armor` -> `Hand To Hand Hit`, `flesh` -> none; then `Health Damage` when the hit
+  took health (OpenMW `local.lua` 100-110). VFX tag `blood` when it took health (OpenMW spawns blood at the hit point).
+
+**As built (C29m, 2026-12-01).** Material and sound only: `mw_player_bevy::hit_feel` gives each combatant whose avatar is an
+`NPC_` record a `HitMaterial` with one material per armour slot (8 slots, `EquipRules::weight_class`, `flesh` when empty),
+picked per hit by the framework hash; `HitFeelCue` -> `mw_combat::feel::hit_sounds` -> `PlaySound` on the struck body (no
+`Health Damage` on a guarded hit). Not built: the weapon class (no gameplay equipment source yet for the player or the
+dummies; the 1H sheet's default `medium` holds, row C29w parked), the shield material (no shield block before C2d), blood VFX.
 
 ## Ranged weapons (C8b data)
 
@@ -269,8 +345,164 @@ frame). Death: the same hook (kind `Death`): Delirium's terminal mode for humans
 limp ragdoll (`DEATH_HANDOFF`). Hand-back ends the forced move in `sf_action`. Cosmetic `HitReact` springs
 stay on every landing (Additive tier).
 
+*As built C2c2 (2026-12-01):* the sword sheet's `(Knockdown, Front)` is `react.knockdown` (Morrowind `Knockdown`) with
+get-up `react.knockdown.get_up` (`Knockout@tail`, roll-out / free `mw.combat.clips.knockdown.{roll_out_s,free_s}`); a death
+falls back to it (terminal). `mw_player_bevy/src/takeover.rs` turns `ActionOutput::takeover` into the walkers' hook (kind
+`Knockdown`/`Death`, impulse = direction x mv x `mw.combat.knockdown.impulse_per_mv`, the root's or its avatar's body) and
+sets `sf_action_bevy::PhysicsHandBack` on `mw_walkers_bevy::physics::HandedBack` (the powered ragdoll's get-up, Delirium's
+forwarded by the host). Nothing takes it (action characters today: the layers need a walker's mover): hand-back once the
+down clip played, a terminal one only if alive again (a refill). Gap: a taken action character isn't held or re-placed.
+The sheet's `backstep` (`still`, `pose:backstep`) answers a neutral dodge tap. Tests: `mw_player_bevy` `tests_sparring`
+(4: no layer, layer holds until its hand-back, killing blow on a refilled fighter, neutral tap vs directed); real
+install `mw_bake` `the_sword_knockdown_and_backstep_play_baked_clips` (Knockdown 2.667 s, `Knockout@tail` 1.6 s).
+
+*As built C2c3 (2026-12-01, owner check CB-3c):* `mw_player_bevy::dummy::KnockdownBlow` (armed by `I` in `level-sparring`)
+makes the player's next unguarded hit a knockdown: while armed every player body's least tier is `Knockdown` and its
+poise pool is set aside (after `CombatSystems::Stats`, so the vitals refresh can't put it back); the first knockdown
+that lands disarms it and restores the least tier. Test: `the_armed_knockdown_blow_lands_once_then_disarms`.
+
 As built 2026-11-05 (hits and deaths of walkers: the `RagdollTakeover` hook, Delirium `HitRules`, measured pushes, corpses;
 PH-15, PH-16): [archive/combat-adapter-history.md](archive/combat-adapter-history.md#ragdoll-routing-as-built-2026-11-05).
+
+## NPC fighters (C17a)
+
+Design 2026-12-01, reviewed against the code the same day (C17a-R; build rows C17a1-C17a3). A world NPC is a walker: an
+`sf_controller_bevy::Mover` driven by the wander scaffold, with no `ActionBody`, so `sf_combat_bevy::step` (it queries
+`Combatant` + `ActionCharacter` + `ActionBody`) never sees it. C17a makes humanoid NPCs fighters without any AI: they take
+hits, react and die. MA15 (a hit turns the NPC's sight check due) and DQ-12 (`OnDeath`, `OnPCHitMe`) read the NPC's own
+entity, so it must keep it.
+
+- **Promotion in place, not a migration.** A walker near a drawn weapon becomes an action character on the **same
+  entity** (the dressed root: `Character`, `CharacterBody`, its `Stats`, `AiActor` and sight observer stay): its `Mover`
+  (same `Locomotion`, `MoverParams`, `frame_origin` as an `ActionBody`) is replaced by an `ActionBody` in **one command**
+  with `walkers::ActionDriven` (`walkers::attach` rebuilds a walker for any dressed record without `Mover` or
+  `ActionDriven`), plus `ActionCharacter`, `Combatant` and the marker `NpcFighter`. Every walker system that queries
+  `Mover` (wander, ORCA, doors, greetings, head-track, poses, processing range) then skips it; `sf_action_bevy`'s step,
+  move and `interpolate` and the walkers' `action_capsules` take any `ActionBody` (its `CharacterCapsule` carries over).
+  Demotion removes the action components and `ActionDriven`; `attach` then rebuilds the walker where it stands (a fresh
+  `Mover`, `Dormant` until `processing_range`, a fresh `Walker`: the wander plan restarts rather than resumes).
+  Industry: UE5 Mass swaps an agent's representation (instanced mesh, low- or high-resolution actor) by LOD distance
+  ([Mass overview](https://dev.epicgames.com/documentation/unreal-engine/overview-of-mass-gameplay-in-unreal-engine);
+  City Sample's high-res actors are a character class plus a Mass agent component: forum report, U); OpenMW stacks a
+  combat package in front of the AI sequence and suspends the running one until `stopCombat`
+  ([`aisequence.hpp`, 0.49.0](https://sources.debian.org/src/openmw/0.49.0-1/components/esm3/aisequence.hpp), U: via
+  search summary). Migrating every walker to an action character (one class for player and NPCs, as UE's `ACharacter`)
+  is the end state but rewrites the walkers' drive, avoidance and door passes: not C17a.
+- **When.** Without AI the trigger is distance to a drawn weapon: a living, non-`Dormant` `NPC_`-kind walker is promoted
+  while a body whose `combat::Stance` is `Drawn` or drawing stands within `mw.combat.npc.promote_radius_m` (m, Guess 6:
+  sword reach + step-in + a roll, so the fighter exists before a swing can reach it); it is demoted after
+  `mw.combat.npc.demote_s` (s, Guess 5) with none within the radius + `mw.combat.npc.demote_margin_m` (m, Guess 2,
+  hysteresis), alive, not `Downed`, in its idle move. Promotion order is by `AiActor` key (deterministic). Creatures: C17b.
+- **Fighter.** `mw_combat::fighter` with health and fatigue from its own sheet, **not hostile** (`Fighter::hostile` only
+  makes sprinting and jumping cost stamina within `sf_combat::step::HOSTILE_RANGE`; any living unit can be struck
+  whatever its flag; the AI sets it when the NPC fights back), capsule from its `MoverParams`. Moveset: the humanoid sheet
+  the player's combat loaded (without AI only its reactions are used; per weapon and rig: C17b, C13d). `CharacterId`: a
+  session counter from `NPC_FIGHTER_IDS` = `1 << 32` (above any level's dummies), never reused. Not saved as a fighter (a
+  save during a fight loads walkers; gap). The modern rules' stats table entry is refreshed like a dummy's
+  (`defense::refresh_defense`) and left stale after demotion (harmless: keyed by an unused id).
+- **One lookup for "the combatant's dressed character".** Five places assume it is a child (the dummy's avatar):
+  `vitals::link_sheets` (`Stats`), `defense::dress_armour`, `poise::dress_poise`, `hit_feel` (each `Query<(&ChildOf,
+  &Character)>` keyed on the parent) and `avatar::link`. C17a2 adds one helper: the entity's own dressed character when it
+  has one, else its avatar child's, and uses it in all five.
+- **Look.** The avatar feed and the slot player (`avatar::feed`, `grip`: filters `Or<(With<PlayerBody>,
+  With<TrainingDummy>)>`) gain `NpcFighter`; promotion inserts `PlayerFeed { animator: Some(own body) }` directly (no
+  child link). The walkers' own feed skips it (no `Mover`). Reactions are the same forced Clip moves as the dummies'.
+- **Physics.** Delirium declines a body without a walker mover (`mw_delirium_bevy` `knockdown_reaction` /
+  `death_reaction`: `mover && HUMAN_SKELETONS`), so a promoted fighter's combat knockdown is the C2c fallback
+  (Morrowind's `Knockdown` clip, then the get-up), never taken by a layer: C2c2's "taken action character" gap stays
+  closed by construction. Capsule impacts (balls, thrown props) on a promoted root (its `CharacterBody` is on the root,
+  so the walkers' `knockdown` would match it) only kick the graph's `HitReact`: no hook, no powered-ragdoll knockdown
+  (combat owns its falls). Delirium on promoted fighters is a later row (its crate).
+- **Death.** The takeover's `Death` asks the hook (declined as above), then sends `mw_walkers_bevy::physics::Kill {
+  root, point, impulse }`, which the walkers answer with `kill` (the graph's `dead` clip, then the limp ragdoll after
+  `DEATH_HANDOFF`; `kill` reads no `Mover`). The root gets `Dead`; the tick after its `CombatantDied` it loses
+  `ActionBody`, `ActionCharacter` and `Combatant` but **keeps `ActionDriven`** (else `attach`, which doesn't filter
+  `Dead`, would rebuild a walker on the corpse). Visible difference from a walker's death: the limp ragdoll, not
+  Delirium's fall (human NPCs, until Delirium takes action bodies).
+- **Build rows.** C17a1 (`mw_walkers_bevy`): the `Kill` message answered by `kill`; `knockdown` gives a root with an
+  `ActionBody` the `HitReact` kick only. Test: headless walkers (a `Kill` on a mover-less dressed root plays `dead` and
+  inserts the limp `Ragdoll`; an impact over `KNOCKDOWN_IMPULSE` on an action root asks no hook and knocks nothing down).
+  C17a2 (`mw_player_bevy` `npc_fighters.rs` + the five lookups): promotion, demotion, fighter from the record, feed,
+  death to `Kill`, corpse cleanup. Test: headless, a walker near a drawn player is promoted (same entity, sheet health),
+  struck, reacts, dies (`Dead`, `CombatantDied` naming its entity, `ActionDriven` kept, no new `Mover`); one left alone
+  for `demote_s` out of range is a walker again. C17a3: owner check in a test level (an NPC to strike, both views),
+  reachability over the real record.
+
+*As built C17a1 (2026-12-01):* `mw_walkers_bevy::physics::Kill { root, point, impulse }` (registered by the physics
+plugin) is answered by the public system `kills` through `kill` (a dead or missing root is skipped); `knockdown` gives a
+root with an `ActionBody` the `HitReact` kick only (strength capped at 1, no hook, no powered ragdoll). Tests:
+`physics_tests` `an_impact_on_an_action_root_never_knocks_it_down`, `a_kill_request_on_an_action_root_dies_limp`.
+
+*As built C17a2 (2026-12-01):* `mw_player_bevy::npc_fighters` (tunables `mw_combat::npc`, live through `CombatTuning::npc`):
+`promote` / `demote` before `ActionSystems::Command`; the death is marked (`Dying`, after `VitalsSystems::Deaths`) and
+buried the next tick after `takeover::take_over` (the `Kill` carries the death move's push, else none at the chest).
+A walker with no stat sheet or none at 0 health is never promoted. `npc_fighters::Dressed` is the one lookup (sheet
+link, armour, poise outfit, hit materials, `avatar::link`); promotion forces the body's animation tier to A0, demotion
+frees it. Tests: `tests_npc` (promoted, struck, reacts next tick, dies to a corpse; demoted after `demote_s`).
+
+*As built C17a3 (2026-12-01, owner check CB-17a):* `levels/sparring.ron` has two townspeople (Morrowind.esm commoners,
+standing level actors) 4 m east of the start, inside the promote radius; the knockdown blow (I, `dummy::KnockdownBlow`)
+now primes NPC fighters as well as the player. Tests: `tests_npc` `the_armed_knockdown_blow_knocks_an_npc_fighter_down_and_it_gets_up`,
+`mw_exterior_bevy` `real_install_the_townspeople_to_strike_are_reachable`.
+
+## Consumables (C32)
+
+combat.md "Consumables mid-fight". The sword sheet (and every humanoid sheet) gets a `use` move: `classes: [Item]`,
+slot `use.drink` = an AN37 key-pose `PoseSeq` (`mw_graphs::poses`: left hand to the mouth, head tilt, lower), `rate` 1,
+`use_item: (sip: 0.8)`, `move_scale: Some(0.5)`, `armor: [(0.0, End, 0.5)]`, `Cancel([Move, Dodge, Guard], 1.1, End)`, length
+1.4 s (all Guess, authored data; ER's flask timing is not sourced). The quick item is the inventory host's: it keeps
+`mw_player_bevy::combat::QuickItem { ready }` on the player body while its quick stack has a piece (`withheld` holds
+`Item` back otherwise) and answers `combat::PlayerItemUse` (the framework's `ItemUse` / `ItemUseCancelled` of a player
+body) with the inventory's `UseItemRequest { player, stack }` (`mw_rpg_bevy::item_use`: host checks, one piece off,
+`map_potion` → `inflict` on the drinker, `ItemUsed` with the `Drink` sound). The host can't live in `mw_player_bevy`:
+`mw_rpg_bevy` depends on it. `spend` alone and `apply` alone (the `spend_on_start` arm) need the host to take and apply
+separately: not in `item_use` yet (its owner's row). Who binds the quick item in play: Morrowind's quick keys (UI, not
+built). Until then `level-sparring` runs the named scaffold `SparringDrinks` (`mw_exterior_bevy::level::sparring_drinks`:
+5 × `p_restore_health_s` in the pack, `QuickItem` while one is left, the drink answered; removal path in its docs).
+
+Host details (review C32-R, 2026-12-01, against the code):
+- **Key**: no control presses `Item` yet (`mw_controls_bevy::Control` has none). C32b adds `UseItem`: default X on
+  keyboard (Cyberpunk 2077's "Use Consumable"; Elden Ring's R is our heavy attack), d-pad down on a gamepad (Guess: the
+  face buttons and bumpers are taken), hold-free tap.
+- **Upper slot**: the avatar plays action moves in the full-body slot (`avatar.rs` `start`, `TRAVERSAL_SLOT`); a
+  `layer: Upper` move goes to the graph's `upper` slot on its slot playhead (a Sim move has no warp or clip progress).
+  The player's body plays the humanoid graph in both views (first person hides the head), so the slot is in
+  `mw_humanoid` only. Draw and sheathe are not action moves but stance clips in that same slot (`combat.rs`
+  `play_stance`), so the two never overlap: `Item` is withheld while the stance changes, and a ready-weapon press is
+  ignored during an upper-body move (as during a draw).
+- **`withheld` is shared**: `combat.rs` `set_stance` sets the attack bits and keeps the `Item` bit, which
+  `withhold_item` owns (fixed tick, before the gate). Drinking works sheathed too (`Item` is not in `ATTACKS`).
+- **Pose**: `data/animation/poses/drink.pose.ron` + a `POSES` entry, slot `use.drink` (`sources.ron`, the humanoid
+  graph), the left hand to the mouth (the right holds a drawn weapon); re-bake before a live check. On the real
+  skeleton the hand is 0.20 m from the head at the sip (`mw_bake` `every_pose_move_bakes_and_spans_its_keys`). No potion
+  in the hand (no item attachment yet): the check says so.
+- *As built C32b (2026-12-01)*: all of the above except the key: `Control` is the stopped interaction lane's crate
+  (`mw_controls_bevy`), so `UseItem` (X / d-pad down), its overlay entry and owner check CB-17 are row C32c. Tests:
+  `mw_player_bevy` `a_ready_quick_item_drinks_and_sends_one_item_use`, `an_upper_body_move_plays_in_the_upper_slot_on_its_playhead`;
+  `mw_combat` sheet test; `mw_exterior_bevy` `real_install_the_sparring_potion_is_a_restore_health_drink`.
+
+## Weapon skills (C24)
+
+Framework: [combat-skills.md](../../../superfargoth/docs/specs/combat-skills.md) (spec 2026-12-01; build gated on CB-1r).
+Morrowind has no weapon skills: they are a modern-rules addition, Classic refuses the class. The player's fighter gets
+`focus: Some(Pool { max: 100 })` (Guess), NPCs `None`. Each weapon sheet carries one `Skill` move; the sword's
+(`sword_1h.ron`) is a lunging thrust from Morrowind's own one-hand thrust clip, retimed with AN34 `phases`, forward root
+motion, `Thrust`, `mv` 2.4, poise ×2, `focus` 30 (AN37 key poses if the clip reads wrong). Other classes get theirs with
+their sheet (C11). Binding `Control::WeaponSkill` (`key:KeyG`, `pad:LeftTrigger2`) in `mw_controls_bevy`; a fourth HUD
+bar "Focus" in `mw_player_bevy::hud` reads `Combatant` (not a stat role). Owner check CB-20 in `level-sparring`.
+
+## Events and combat noise (C15)
+
+Other systems read the framework's events (combat.md "Non-lethal and mercy" Events): `HitLanded` (with `credit` and the
+damage/buildup packets) then `CombatantDied { who, killer }`, on the hit's tick, naming the roots' entities (a promoted
+NPC's own root). A stat drain's death (`vitals::deaths`) has no killer. Combat noise is the game's: each `HitLanded` is
+one perception `NoiseEvent` at the hit point (`mw_player_bevy::combat_noise`), the footsteps' vocabulary: reach
+`mw.combat.noise.hit_m` (20 m) or `.clash_m` (30 m, a guarded hit: weapon on weapon or shield), both Guess (above a
+sprinting step, 18 m); source = the credit (player body → the host player, a fighter with `AiActor` → that actor, a
+level dummy → none), revealed when known; kinds `noise.hit` / `noise.clash` from id 0x200 until `NoiseKind` records
+exist; heard on the next perception tick (the interaction noises' order). Swings that miss make no noise yet.
+*As built C15 (2026-12-01):* tests `mw_player_bevy` `combat_noise::tests`, `sf_combat` / `sf_combat_bevy`
+`a_killing_hit_*`. `Downed`, `Spared`, `Finished` come with the state that makes them (C20, C21).
 
 ## Character shapes (Morrowind)
 

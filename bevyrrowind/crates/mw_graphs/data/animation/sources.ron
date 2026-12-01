@@ -327,131 +327,50 @@
       in_place: true,
       fallback: Drop,
     ),
-    // Combat C1b (combat-adapter.md "C1b: game items"; names = mw_combat::sheet_slots(SWORD_1H)).
-    // Clip moves on the action clock (`Progress`); the sheet's windows are authored against
-    // each slot's first candidate. Light chain: UAL2's four-hit light sword combo (Sword_Light_A-D,
-    // the takes of Sword_Light_Combo), then UAL1's single swing (its root-motion take steps 1.5 m;
-    // only without UAL2), then Morrowind's one-hand slash.
-    "attack.sword_1h.light1": (
+    // Combat C4 (combat-clips.md "Morrowind attack clips"; names = mw_combat::sheet_slots(SWORD_1H)): the sword's
+    // swings are Morrowind's own (decisions 6, 9; UAL swings out), one slot per swing type and part: the strike
+    // `WeaponOneHand@<s>.strike` (`Start`..`Hit`) and its follow-throughs `.small` (light) / `.medium` (heavy; the sheet's two heavies are chop and slash), cut from
+    // the text keys by mw_graphs::attack_part. No library candidate: the slot plays the game clip (`sources.rs`).
+    // Clip moves on the action clock (`Progress`); mw_player_bevy re-cooks the sheet windows from these clips' keys.
+    "attack.sword_1h.chop": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Light_A"),
-        (source: "quaternius_ual1", clip: "Sword_Attack"),
-      ],
       root: Progress,
-      fallback: Clip("WeaponOneHand@slash"),
+      fallback: Clip("WeaponOneHand@chop.strike"),
     ),
-    "attack.sword_1h.light2": (
+    "attack.sword_1h.chop.small": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Light_B"),
-        (source: "quaternius_ual1", clip: "Sword_Attack"),
-      ],
       root: Progress,
-      fallback: Clip("WeaponOneHand@slash"),
+      fallback: Clip("WeaponOneHand@chop.small"),
     ),
-    "attack.sword_1h.light3": (
+    "attack.sword_1h.chop.medium": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Light_C"),
-        (source: "quaternius_ual1", clip: "Sword_Attack"),
-      ],
       root: Progress,
-      fallback: Clip("WeaponOneHand@slash"),
+      fallback: Clip("WeaponOneHand@chop.medium"),
     ),
-    // The finisher: its take ends in its own recovery (no `_rec` slot).
-    "attack.sword_1h.light4": (
+    "attack.sword_1h.slash": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Light_D"),
-        (source: "quaternius_ual1", clip: "Sword_Attack"),
-      ],
       root: Progress,
-      fallback: Clip("WeaponOneHand@slash"),
+      fallback: Clip("WeaponOneHand@slash.strike"),
     ),
-    // Recoveries when the chain stops (no Morrowind equivalent).
-    "attack.sword_1h.light1_rec": (
+    "attack.sword_1h.slash.small": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Light_A_Rec"),
-      ],
       root: Progress,
-      fallback: Drop,
+      fallback: Clip("WeaponOneHand@slash.small"),
     ),
-    "attack.sword_1h.light2_rec": (
+    "attack.sword_1h.slash.medium": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Light_B_Rec"),
-      ],
       root: Progress,
-      fallback: Drop,
+      fallback: Clip("WeaponOneHand@slash.medium"),
     ),
-    "attack.sword_1h.light3_rec": (
+    "attack.sword_1h.thrust": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "SwordLight_C_Rec"),
-      ],
       root: Progress,
-      fallback: Drop,
+      fallback: Clip("WeaponOneHand@thrust.strike"),
     ),
-    // Heavy chain: UAL2's four-hit heavy sword combo (Sword_Heavy_A-D, the takes of
-    // Sword_Heavy_Combo), then Morrowind's one-hand chop.
-    "attack.sword_1h.heavy1": (
+    "attack.sword_1h.thrust.small": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Heavy_A"),
-      ],
       root: Progress,
-      fallback: Clip("WeaponOneHand@chop"),
-    ),
-    "attack.sword_1h.heavy2": (
-      graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Heavy_B"),
-      ],
-      root: Progress,
-      fallback: Clip("WeaponOneHand@chop"),
-    ),
-    "attack.sword_1h.heavy3": (
-      graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Heavy_C"),
-      ],
-      root: Progress,
-      fallback: Clip("WeaponOneHand@chop"),
-    ),
-    // The finisher: its take ends in its own recovery (no `_rec` slot).
-    "attack.sword_1h.heavy4": (
-      graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Heavy_D"),
-      ],
-      root: Progress,
-      fallback: Clip("WeaponOneHand@chop"),
-    ),
-    "attack.sword_1h.heavy1_rec": (
-      graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Heavy_A_Rec"),
-      ],
-      root: Progress,
-      fallback: Drop,
-    ),
-    "attack.sword_1h.heavy2_rec": (
-      graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Heavy_B_Rec"),
-      ],
-      root: Progress,
-      fallback: Drop,
-    ),
-    "attack.sword_1h.heavy3_rec": (
-      graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Sword_Heavy_C_Rec"),
-      ],
-      root: Progress,
-      fallback: Drop,
+      fallback: Clip("WeaponOneHand@thrust.small"),
     ),
     // Rolls: Morrowind has none, so no fallback (a roll without a clip refuses the move).
     "dodge.roll.fwd": (
@@ -462,10 +381,28 @@
       root: Progress,
       fallback: Drop,
     ),
+    // Roll by load (C27): the medium and heavy rolls play the same clip from their own slots (a sheet's
+    // windows live on the slot, so two moves can't share one).
+    "dodge.roll.mid": (
+      graph: "humanoid",
+      candidates: [
+        (source: "quaternius_ual1", clip: "Roll"),
+      ],
+      root: Progress,
+      fallback: Drop,
+    ),
+    "dodge.roll.heavy": (
+      graph: "humanoid",
+      candidates: [
+        (source: "quaternius_ual1", clip: "Roll"),
+      ],
+      root: Progress,
+      fallback: Drop,
+    ),
     // Guard (combat.md "C2b", the sword sheet's `guard` move): UAL2 Sword_Block (1.23 s) raises the
     // sword into a crouched guard by 0.21 s, holds it to 0.51 s (hands within 3 cm), then lowers it.
     // The raise plays once, the hold loops while Guard is down (no lowering: the move ends on
-    // release and blends out). Morrowind's shield block behind the hold, none behind the raise.
+    // release and blends out). No Morrowind fallback behind either (UAL2 is bundled).
     "guard.sword_1h.raise": (
       graph: "humanoid",
       candidates: [
@@ -481,7 +418,9 @@
       ],
       looping: Whole,
       root: Progress,
-      fallback: Clip("Shield@block"),
+      // No Morrowind fallback: `Shield@block` is the guard-hit reaction, not a held pose (AN35; the held
+      // shield and weapon guard poses are AN37's key poses).
+      fallback: Drop,
     ),
     // The guard break: UAL2 Idle_Shield_Break (1.07 s: the guard knocked open, arms flung, then
     // back), else the knockback, else Morrowind's Hit5.
@@ -494,56 +433,115 @@
       root: Progress,
       fallback: Clip("Hit5"),
     ),
-    // Hit reactions (forced Clip moves by tier and side), Morrowind's Hit1-5 behind.
+    // Hit reactions (forced Clip moves by tier and side; AN35, combat-clips.md "Reactions"): Morrowind's own
+    // Hit1-5 (decisions 6, 9; the UAL hits are out), no library candidate: the slot plays the game clip. Small by
+    // side Hit1 front, Hit2 left, Hit3 right, Hit4 back; Medium and Large share Hit5 (the sheet sets each tier's
+    // rate and free point, mw_combat::react). All in place.
     "react.small.front": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual1", clip: "Hit_Chest"),
-      ],
       root: Progress,
       fallback: Clip("Hit1"),
     ),
     "react.small.left": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual1", clip: "Hit_Shoulder_L"),
-      ],
       root: Progress,
       fallback: Clip("Hit2"),
     ),
     "react.small.right": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual1", clip: "Hit_Shoulder_R"),
-      ],
       root: Progress,
       fallback: Clip("Hit3"),
     ),
     "react.small.back": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual1", clip: "Hit_Stomach"),
-      ],
       root: Progress,
       fallback: Clip("Hit4"),
     ),
-    // Medium and Large share the knockback (spec: root x0.25 / x0.6 once the manifest
-    // carries a root scale; full travel until then).
     "react.medium.front": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Hit_Knockback"),
-      ],
       root: Progress,
       fallback: Clip("Hit5"),
     ),
     "react.large.front": (
       graph: "humanoid",
-      candidates: [
-        (source: "quaternius_ual2", clip: "Hit_Knockback"),
-      ],
       root: Progress,
       fallback: Clip("Hit5"),
+    ),
+    // Knockdown (C2c, combat-adapter.md "Ragdoll routing"): Morrowind's own fall, the pose until a physics layer
+    // takes the body and the whole fall when none does; then `Knockout@tail` (Knockout's get-up) on the hand-back.
+    // Both drive, as the graph's own knockdown states (the original accumulates Bip01 travel in them).
+    "react.knockdown": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("Knockdown"),
+    ),
+    "react.knockdown.get_up": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("Knockout@tail"),
+    ),
+    // Key-pose moves (AN37, mw_graphs::poses; combat-clips.md "Missing moves"): no Morrowind clip and no library
+    // candidate (decision 6: no Quaternius/Kimodo/mocap combat clips), so each slot plays its `pose:` move, cooked
+    // from Morrowind's own key poses on the actor's skeleton.
+    // Backstep (ER backstep: a short hop back, no roll).
+    "dodge.backstep": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("pose:backstep"),
+    ),
+    // Parry flick out of the 1H guard (C2d plays it; the window is the guarding item's data, decision 3).
+    "parry.sword_1h": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("pose:parry_1h"),
+    ),
+    // Riposte: the 1H thrust with a lunge, into a parried or downed foe.
+    "riposte.sword_1h": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("pose:riposte_1h"),
+    ),
+    // Front kick (C9).
+    "kick.front": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("pose:kick"),
+    ),
+    // Held 1H weapon guard, a still pose (C2b2).
+    "guard.sword_1h.hold": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("pose:guard_1h"),
+    ),
+    // Held 2H weapon guard, a still pose (C2b2).
+    "guard.sword_2h.hold": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("pose:guard_2h"),
+    ),
+    // Held shield guard: Shield at its Block Hit key (C2b2).
+    "guard.shield.hold": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("pose:guard_shield"),
+    ),
+    // The attacker's recoil when parried (until now Hit5).
+    "react.parried": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("pose:parried"),
+    ),
+    // Jumping 1H chop (C3c).
+    "attack.sword_1h.jump": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("pose:jump_attack_1h"),
+    ),
+    // Drinking a potion mid-fight (C32): played in the upper-body slot over locomotion.
+    "use.drink": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("pose:drink"),
     ),
   },
 )

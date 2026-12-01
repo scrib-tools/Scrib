@@ -11,7 +11,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   pattern (`sf_action_bevy/src/lib.rs:1-30`). Order per frame: `PreUpdate` input (`bevy_enhanced_input`), `Gather`
   (device edges into `InputSampler`), `FixedUpdate` `Sample` then `Command` (AI, scripts, net write theirs) then
   `Step` then `Move`, then `Interpolate` (blend by `overstep_fraction`, plus the render-correction spring), then cameras.
-- **Chooser**: `sf_action/src/step.rs` (`step`: pure, one per character per tick; Sekiro-style two-stage buffer,
+- **Chooser**: `sf_action/src/step.rs` (`step`: pure, one per character per tick; Sekiro-style two-stage buffer (opt-in early buffer: `CharacterParams.accept_early_ticks` latches a press made that many ticks before `accept` opens, the early-buffer assist, C28b2),
   jump buffer and coyote time in ticks, forced landings by impact band; a move whose open `Accept` latches a press it also `Cancel`s into restarts itself, so mashed rolls chain; `ActionOutput::buffering` says what the move latches). Tap/hold buttons (`command.rs` `TapHold`, threshold tunable `move.input.tap_hold_s` 0.30 s) fire the tap on release from neutral but on press while the current move buffers it (dodge during a roll or an attack recovery). Rules: `rule.rs` (`MoveRule` RON compiled
   to a priority-ordered `RuleSet`; `Owner` at `:64`: `Sim`, `Warp`, `Clip`), `BASE_RULES`, `TRAVERSAL_RULES`
   (mantle waist/high, vault), holds (guard), look limits, grip (`grip.rs`) and brace (`brace.rs`). State is plain
@@ -19,6 +19,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   The resting intent (stick at rest, or a move that does not steer) has zero velocity and keeps the stance's gait:
   `Gait::Sneak` in `Mode::Sneak` (crouch is held by its button, not by speed: the graph's `sneaking` and `sneak_idle`
   follow it), `Walk` in every other mode (`step.rs` `rest`, ROADMAP 2.1f).
+  A steering move with `MoveRule.move_scale` below 1 (C32: drinking; later aiming, casting) walks at most (sprint or a
+  run stick walk, sneak stays sneak), velocity × the scale (`step.rs` `slowed`); `MoveRule.layer: Upper` asks the host
+  to play its clips in the masked upper slot (the action layer never reads it).
 - **Moving bases** (IN11a): on ground with a body, `Locomotion::ride_base` (`mover.rs:406`, first in `begin`) moves
   the feet with the base (rotation about its instantaneous centre from `GroundHit` point velocity and yaw rate) and
   turns yaw with it; `moved` excludes it, so an idle rider plays standing. Leaving keeps the base's horizontal
@@ -49,7 +52,47 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `sf_camera_bevy/src/lib.rs:118-131`, used at `:502-518`). It is not yet the head joint and ignores actor height.
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); lock-on in `lock.rs`, soft aim `sf_combat/src/aim.rs:61`; Morrowind sheets
-  `bevyrrowind/crates/mw_combat/data/movesets/sword_1h.ron`, player glue `mw_player_bevy/src/combat.rs`.
+  `bevyrrowind/crates/mw_combat/data/movesets/sword_1h.ron`, player glue `mw_player_bevy/src/combat.rs`. Morrowind
+  attack text keys cook into sheet windows in `mw_combat/src/windows.rs` (AN33; strike + one follow slot, cut by the
+  `mw_graphs` reference forms `<G>@<s>.strike` / `.small|.medium|.large`, `source.rs` `attack_part`); the sword's
+  attacks play only these (C4: game-clip slots in `sources.ron`), re-cooked at load from the baked clips' keys
+  (`mw_player_bevy/src/combat.rs` `load_sheet`, `windows::cook_sheet`). **Step-in** (C4w): a `Step` Clip window (cooked `Min Attack`..`Hit`) closes the root along the facing toward the lock / soft-aim target, to `stop` short, at most `max` (`sf_action/src/step.rs` `step_in`). **Live retune** (C-G): `combat::CombatTuning` (clip source retimed / raw, hit feel, cook params) re-cooks the sheet in play (`retune_sheet`); the `level-sparring` lab (`mw_exterior_bevy/src/level/sparring_lab.rs`) drives it with K / N and the live `mw.combat.clips.*` tunables. **Hit feel** (C29, `sf_combat/src/feel.rs`): a landed hit's hit-stop comes from the row's `stop`, else
+  the hit feel table by the attacker's weight class (`Outcome.feel`, else the sheet's `defaults.feel`) and tier, x0.8
+  guarded; `sf_combat_bevy/src/feel.rs` turns `HitLanded` into a `HitFeelCue`, the player camera's trauma, a
+  first-person attacker's view kick (`sf_camera::ViewKick`) and gamepad rumble (presentation only).
+  **Damage packet** (C12, `sf_combat/src/packet.rs`): a hit row's `damage` ratios split its motion value across up to
+  3 content `DamageType`s (else the sheet's `defaults.damage`); the rules answer `Outcome.damage` per type and
+  `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup).
+  Morrowind's rules (C13, `mw_combat/src/modern.rs`, resource `mw_player_bevy::combat::ModernRules`): armour rating
+  absorbs physical damage (`0.8 x AR / (AR + 60)`), resist - weakness scales each type, hit poise scales by weapon weight and
+  swing type; defence comes from records each tick (`mw_player_bevy/src/defense.rs`), attackers keep `offense.attack` until
+  fighters have equipped weapons.
+  **Poise** (C3a, `sf_combat/src/poise.rs`): with a pool (`Vitals.poise`), an unguarded hit flinches (`Additive`)
+  until the pool empties, then breaks one tier up (or the fighter's `break_tier`; `Knockdown` on a big overflow), refills
+  it and sets `poise_broken`; move `armor` windows scale poise damage; regen after a delay. No pool: the row's tier.
+  **Enemy bars** (C30a, `sf_combat_bevy/src/bars.rs`, combat-hud.md): `EnemyBarsPlugin` rebuilds `EnemyBars` each
+  frame (PostUpdate, presentation only): target = the player's lock, else its swing's soft-aim target, else its last hit's
+  defender (held `combat.hud.target.hold_s`, faded), with a damage trail; boss = the nearest engaged `BossBar` fighter;
+  optional poise meter. Settings `sf.combat_hud_enemy_bars` / `sf.combat_hud_poise`. Nodes (`bar_nodes.rs`): the target bar
+  over the enemy through the player camera (both views), the boss bar bottom centre; look from `EnemyBarStyle`.
+  **Difficulty** (C28, `sf_combat/src/difficulty.rs`, combat-difficulty.md): the combat step scales landed health damage by `damage_scale` (to / by a player only); the options screen's Gameplay rows (`sf_combat_bevy/src/settings.rs`) set `CombatData.difficulty`, the player's `CombatAssists` and its early-buffer ticks the frame they change.
+  **Knockdown** (C2c1, framework only): a reaction entry with `get_up` compiles to an `Owner::Physics` down move
+  (`sf_combat/src/sheet.rs`): its start tick puts `ActionOutput::takeover` (the blow from `ActionState::push`, set by
+  `sf_combat` with the forced move), it holds invulnerable and latches nothing until `Sense::handed_back` takes its
+  `ExitOn::HandBack` exit into the get-up (i-frames to `roll_out`, Dodge from there); the shell sets it through
+  `sf_action_bevy::PhysicsHandBack`. In the game (C2c2, `mw_player_bevy/src/takeover.rs`) the sword's knockdown (and a
+  death, which falls back to it) asks the walkers' takeover hook; it gets up on `mw_walkers_bevy::physics::HandedBack`, or,
+  when nothing takes it (the player and the dummies: no walker mover), once Morrowind's `Knockdown` clip has played (a
+  death only if refilled). Reaction free points accept and cancel their classes. **Backstep**: a sheet move with
+  `still: true` (`Entry::still`) starts only with the stick in the deadzone, ranked above the roll: the sword's
+  `backstep` (`pose:backstep`) on a neutral Shift tap. **Roll by load** (C27, `combat-load.md`): a sheet move's
+  `load: [..]` (`Entry::load`) starts only in those `LoadClass`es (else `Refused::Load`); the combat gate classifies the
+  content's `EquipLoad` ratio by `CombatLoadTiers` (`combat.load.*` 0.30 / 0.70 / 1.0) into `ActionLoad` -> `Sense::load`
+  each tick (absent = Light). Sheets with no `load` roll as before. **NPC fighters** (C17a, `mw_player_bevy/src/npc_fighters.rs`): a
+  world `NPC_` walker within `mw.combat.npc.promote_radius_m` of a drawn weapon becomes an action character on its own
+  entity (`Mover` -> `ActionBody` + `walkers::ActionDriven`, its sheet's health, not hostile); its death sends
+  `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll); left alone `demote_s` it sheds the action components and
+  the walkers rebuild it.
 
 - **The approach before a sit** (IN2c4): an offered seat whose enter warp would refuse (correction over half the
   clip's travel) starts `interact.sit.approach` (`sf_action/src/approach.rs`, `Owner::Approach`): the action layer

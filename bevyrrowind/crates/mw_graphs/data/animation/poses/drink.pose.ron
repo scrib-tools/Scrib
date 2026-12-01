@@ -1,0 +1,25 @@
+// Drink: the left hand brings the potion to the mouth, the head tips back for the sip, the arm lowers (C32; Morrowind
+// has no drink clip). Played in the upper-body slot over locomotion, so only the arms, spine and head count. The left
+// hand because the right holds a drawn weapon. The sip (`use_item: (sip: 0.8)` in the sword sheet) is at the head's
+// tilt. AN37 key-pose move (mw_graphs::poses). Times and angles: Guess, tuned at owner check CB-17. Joint offsets:
+// (joint, (x, y, z)) degrees in the joint's local frame, after the base pose.
+(
+  name: "drink",
+  rate: 30.0,
+  keys: [
+    (at: 0.0, pose: (from: Clip(clip: "Idle1h", at: 0.0))),
+    // The hand comes up to the mouth.
+    (at: 0.5, ease: Out, pose: (from: Clip(clip: "Idle1h", at: 0.0), joints: [
+      ("Bip01 L UpperArm", (0.0, -70.0, -20.0)), ("Bip01 L Forearm", (0.0, -120.0, 0.0)),
+    ])),
+    // The sip: the head and the hand tip back together.
+    (at: 0.8, ease: Smooth, pose: (from: Clip(clip: "Idle1h", at: 0.0), joints: [
+      ("Bip01 L UpperArm", (0.0, -85.0, -20.0)), ("Bip01 L Forearm", (0.0, -125.0, 0.0)),
+      ("Bip01 Head", (0.0, 25.0, 0.0)), ("Bip01 Spine1", (0.0, 5.0, 0.0)),
+    ])),
+    (at: 1.0, ease: Smooth, pose: (from: Clip(clip: "Idle1h", at: 0.0), joints: [
+      ("Bip01 L UpperArm", (0.0, -70.0, -20.0)), ("Bip01 L Forearm", (0.0, -120.0, 0.0)),
+    ])),
+    (at: 1.4, ease: InOut, pose: (from: Clip(clip: "Idle1h", at: 0.0))),
+  ],
+)

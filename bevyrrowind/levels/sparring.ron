@@ -2,11 +2,14 @@
 // y up, x east, z south; spawn yaw in degrees, 0 faces -z. The player drops under the first camera
 // (`behind`) 3 m in front of `sparring`, a sparring dummy (mw_player_bevy `dummy.rs`) that strikes
 // on `mw_combat/data/sparring.ron`'s schedule (light1 every 2.5 s) while the player is within 2 m;
-// `dummy` is a standing training dummy to hit back at off to the side.
+// `dummy` is a standing training dummy to hit back at off to the side. Two townspeople (Morrowind.esm
+// commoners, level actors: walkers standing on their spawn) wait 4 m to the east: near the player's drawn
+// weapon they become fighters (combat C17a, `mw_player_bevy::npc_fighters`; owner check CB-17a) that take
+// hits, flinch, fall to the knockdown blow (I) and die; they never strike back (no AI yet).
 // Open with `bevyrrowind scene level-sparring`.
 (
     name: "sparring",
-    description: "40 m floor; a sparring dummy 3 m ahead of the start that strikes when the player comes within 2 m, a standing dummy 6 m off",
+    description: "40 m floor; a sparring dummy 3 m ahead of the start that strikes when the player comes within 2 m, a standing dummy 6 m off, two townspeople 4 m east to strike",
     weather: Some("clear"),
     // The player's sword (Morrowind.esm `iron longsword`), shown while drawn (F); the sparring dummy
     // holds it too, always drawn.
@@ -19,10 +22,17 @@
         (name: "start", at: (0.0, 0.0, 4.0)),
         (name: "sparring", at: (0.0, 0.0, 1.0), yaw: 180.0),
         (name: "dummy", at: (-6.0, 0.0, 2.0), yaw: 90.0),
+        // Facing west, toward the start.
+        (name: "townsperson-1", at: (4.0, 0.0, 5.0), yaw: -90.0),
+        (name: "townsperson-2", at: (4.0, 0.0, 8.0), yaw: -90.0),
     ],
     objects: [
         (name: "floor", shape: Ground(size: (40.0, 40.0))),
         // A 2 m scale post beside the sparring dummy.
         (name: "post-2m", shape: Cylinder(radius: 0.1, height: 2.0), at: (1.5, 0.0, 1.0), material: White),
+    ],
+    actors: [
+        (id: "vodunius nuccius", spawn: "townsperson-1"),
+        (id: "elone", spawn: "townsperson-2"),
     ],
 )

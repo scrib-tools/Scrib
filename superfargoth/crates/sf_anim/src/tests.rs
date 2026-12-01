@@ -576,6 +576,40 @@ fn additive_clip_cancels_at_its_base() {
     assert!(angle_between(delta.get(spine).rotation, Quat::from_rotation_x(0.2)) < 1e-4);
 }
 
+/// A one-frame key-pose accent (combat-clips.md "Per-phase rate and accents"): the pose at 0.75 s
+/// over the pose at 0.25 s, a base outside the clip's zero-length range.
+#[test]
+fn one_frame_additive_over_a_base_outside_its_range() {
+    let s = biped();
+    let (spine, hips) = (idx(&s, "spine"), idx(&s, "hips"));
+    let src = SourceClip {
+        name: "swing".into(),
+        duration: 1.0,
+        tracks: vec![rot("spine", |t| Quat::from_rotation_x(0.4 * t)), trans("hips", |t| Vec3::new(0.0, 1.0 - 0.1 * t, 0.0))],
+        ..SourceClip::default()
+    };
+    let rules = ClipRules { range: Some((0.75, 0.75)), looping: Looping::Once, additive: Some(AdditiveBase::Time(0.25)), ..no_root_motion() };
+    let clip = cook(&s, &src, &rules);
+    assert!(clip.meta.additive && clip.frame_count == 1 && clip.duration == 0.0);
+    let mut delta = LocalPose::new(s.len());
+    clip.sample(0.0, &mut delta, None);
+    assert!(angle_between(delta.get(spine).rotation, Quat::from_rotation_x(0.2)) < 1e-4);
+    assert!((delta.get(hips).translation.y + 0.05).abs() < 1e-4);
+    for jn in 0..s.len() {
+        let t = delta.get(jn);
+        assert!(t.translation.is_finite() && t.rotation.is_finite() && t.scale.is_finite(), "NaN at {jn}");
+    }
+    // Weight 0 leaves the pose under it; weight 1 adds the whole delta.
+    let mut pose = LocalPose::rest(&s);
+    let under = pose.clone();
+    apply_additive(&mut pose, &delta, 0.0, None);
+    for jn in 0..s.len() {
+        assert_trs_close(pose.get(jn), under.get(jn), 1e-6, "weight 0");
+    }
+    apply_additive(&mut pose, &delta, 1.0, None);
+    assert!(angle_between(pose.get(spine).rotation, Quat::from_rotation_x(0.2)) < 1e-4);
+}
+
 #[test]
 fn range_shifts_events_curves_and_loop() {
     let s = biped();

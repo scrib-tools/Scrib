@@ -4,7 +4,8 @@
 //! A combatant is an action-driven character (`ActionCharacter` + `ActionBody`) with a
 //! [`Combatant`] (its `sf_combat::Fighter` and `FightState`). Per fixed tick:
 //! 1. [`CombatSystems::Gate`] (before `ActionSystems::Step`): `sf_combat::gate` plus the host's
-//!    [`Combatant::withheld`] classes into the character's `ActionGate` (`Sense::refused`).
+//!    [`Combatant::withheld`] classes into the character's `ActionGate` (`Sense::refused`), and its
+//!    [`EquipLoad`] classified into `ActionLoad` (`Sense::load`, C27).
 //! 2. `sf_action::step` and the mover run (`sf_action_bevy`; Clip moves move the body by their
 //!    root track).
 //! 3. [`CombatSystems::Stats`]: the content refreshes its rules' stat tables (empty here).
@@ -12,7 +13,10 @@
 //!    order, outcomes, reactions, hit-stop), on the bodies' poses before and after the mover, in
 //!    one frame anchored at the first combatant (`WorldPos` deltas, never `Entity`).
 //! 5. [`CombatSystems::Apply`]: presentation messages ([`HitLanded`], [`StaminaFlash`],
-//!    [`CombatantDied`]).
+//!    [`CombatantDied`]). The events other systems read (C15): [`HitLanded`] with its credit and
+//!    packets, then [`CombatantDied`] with its killer, in the core's contact order (a killing
+//!    hit's `HitLanded` right before its death); the content turns them into crime, quest and
+//!    perception input (combat noise).
 //!
 //! The spec's `Vitals`, `Sweep` and `Resolve` sets are one set here ([`CombatSystems::Step`]): the
 //! core runs them in one call so contact order stays deterministic across them.
@@ -23,7 +27,8 @@
 //!
 //! Lock-on ([`lock`], C1c): [`SfLockOnPlugin`] keeps each [`LockOwner`]'s `ActionState::lock`
 //! before the step and mirrors it to the camera's `LockOn`; [`LockMarkerPlugin`] ([`marker`])
-//! draws the screen-space dot on the locked target.
+//! draws the screen-space dot on the locked target. Enemy bars ([`bars`], C30): [`EnemyBarsPlugin`]
+//! picks the enemy whose health bar the HUD shows (lock, swing aim, last hit) and the boss bar.
 
 use std::collections::HashMap;
 use std::marker::PhantomData;
@@ -31,20 +36,36 @@ use std::marker::PhantomData;
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
 use sf_action::{ClassSet, Refused, SlotKey, TagId};
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionGate, ActionSystems, ActionTick};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionGate, ActionLoad, ActionSystems, ActionTick, PlayerControls};
 use sf_anim::{Clip, Skeleton};
-use sf_combat::{Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, FightState, Fighter, GuardResult, Movesets, Side, SocketTracks, Tier, Unit};
+use sf_combat::{
+    Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, DamageType, Dealt, FightState, Fighter, GuardResult, Movesets, Side, SocketTracks, StatusId,
+    Tier, Unit,
+};
 use sf_coords::WorldPos;
 
+pub mod bar_nodes;
+pub mod bars;
+pub mod feel;
 pub mod lock;
 pub mod marker;
+pub mod settings;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_bar_nodes;
+#[cfg(test)]
+mod tests_bars;
 #[cfg(test)]
 mod tests_lock;
 #[cfg(test)]
 mod tests_marker;
+#[cfg(test)]
+mod tests_settings;
 
+pub use bar_nodes::{BarKind, EnemyBarNode, EnemyBarStyle};
+pub use bars::{BossBar, BossBarView, CombatHudSettings, EnemyBars, EnemyBarsPlugin, EnemyBarsTuning, TargetBar};
+pub use feel::{HitFeelCue, HitFeelSettings, HitMaterial};
 pub use lock::{LockConfig, LockOnAction, LockOwner, SfLockOnPlugin, spawn_lock_action};
 pub use marker::{LockMarker, LockMarkerPlugin, LockMarkerShown, LockMarkerStyle, LockMarkerTemplate};
 
@@ -78,14 +99,20 @@ impl<R> Default for SfCombatPlugin<R> {
 impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
     fn build(&self, app: &mut App) {
         app.init_resource::<CombatData>()
+            .init_resource::<CombatLoadTiers>()
             .add_message::<HitLanded>()
             .add_message::<StaminaFlash>()
             .add_message::<CombatantDied>()
+            .add_message::<ItemUse>()
+            .add_message::<ItemUseCancelled>()
+            .init_resource::<HitFeelSettings>()
+            .add_message::<HitFeelCue>()
+            .add_message::<bevy_input::gamepad::GamepadRumbleRequest>()
             .configure_sets(FixedUpdate, CombatSystems::Gate.after(ActionSystems::Command).before(ActionSystems::Step))
             .configure_sets(FixedUpdate, (CombatSystems::Stats, CombatSystems::Step, CombatSystems::Apply).chain().after(ActionSystems::Move))
             .add_systems(FixedUpdate, gate::<R>.in_set(CombatSystems::Gate))
             .add_systems(FixedUpdate, step::<R>.in_set(CombatSystems::Step))
-            .add_systems(FixedUpdate, flash.in_set(CombatSystems::Apply));
+            .add_systems(FixedUpdate, (flash, feel::hit_feel).in_set(CombatSystems::Apply));
         // Only where Bevy's gizmo plugin runs (`GizmoConfigStore`): a headless app or test built
         // with `debug` (`--all-features`) has none, and `Gizmos` would fail validation.
         #[cfg(feature = "debug")]
@@ -99,14 +126,16 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
 pub struct CombatData {
     pub movesets: Movesets,
     pub sockets: SocketTracks,
+    /// The active difficulty row (C28; set by the settings bridge, C28c). `None`: no damage scaling.
+    pub difficulty: Option<sf_combat::difficulty::DifficultyRow>,
     /// The last step's events (tests, overlays); cleared each tick.
     pub events: Vec<CombatEvent>,
 }
 
 /// A fighting character: its fighter (vitals, shapes, numbers) and combat state beside its
-/// `ActionState`. Requires an `ActionGate` (the gate writes it).
+/// `ActionState`. Requires an `ActionGate` and an `ActionLoad` (the gate writes both).
 #[derive(Component, Clone, Debug)]
-#[require(ActionGate)]
+#[require(ActionGate, ActionLoad)]
 pub struct Combatant {
     pub fighter: Fighter,
     pub fight: FightState,
@@ -137,6 +166,14 @@ pub struct HitLanded {
     pub side: Side,
     /// Whether it met a guard (C2b): held (`Additive` tier) or broken.
     pub guard: GuardResult,
+    /// The attacker's hit feel weight class (C29).
+    pub feel: TagId,
+    /// Who gets the blame (crime, quests, perception; C15): the attacker for a weapon hit.
+    pub credit: Option<Entity>,
+    /// Damage dealt per type, after the rules' armour and resistances (C12).
+    pub damage: Dealt<DamageType>,
+    /// Status buildup per status (C12), for the effects system.
+    pub buildup: Dealt<StatusId>,
 }
 
 /// A press was refused by the gate (the HUD flashes the stamina bar).
@@ -145,9 +182,27 @@ pub struct StaminaFlash {
     pub who: Entity,
 }
 
-/// A combatant's health reached 0.
+/// A combatant's health reached 0. A hit's death comes right after that hit's [`HitLanded`]
+/// (C15).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CombatantDied {
+    pub who: Entity,
+    /// The killing hit's credit; `None`: no one (a stat drain, a fall without a pusher).
+    pub killer: Option<Entity>,
+}
+
+/// An item-use move reached its sip, or started under `combat.use.spend_on_start` (C32): the host
+/// takes one piece of the item it offered `who` (`spend`) and applies it to `who` (`apply`).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemUse {
+    pub who: Entity,
+    pub spend: bool,
+    pub apply: bool,
+}
+
+/// An item-use move ended before its sip (a forced reaction, death): nothing applies (C32; HUD, AI).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemUseCancelled {
     pub who: Entity,
 }
 
@@ -163,55 +218,86 @@ pub fn socket_tracks<'a>(skeleton: &Skeleton, bone: usize, clips: impl IntoItera
     out
 }
 
+/// A fighter's equip-load ratio (combat-load.md, C27): worn weight over what it carries
+/// comfortably, written by the content at its stat refresh (equip or attribute change). The gate
+/// classifies it each tick into the character's `ActionLoad` by [`CombatLoadTiers`]; absent = 0
+/// (Light). Gameplay state: the host computes it, presentation never writes it.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct EquipLoad(pub f32);
+
+/// The load tiers the gate classifies [`EquipLoad`] by (`combat.load.*`; the content copies live
+/// tunable values in).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct CombatLoadTiers(pub sf_combat::LoadTiers);
+
 #[allow(clippy::needless_pass_by_value)]
-fn gate<R: CombatRules + Resource>(rules: Res<R>, mut fighters: Query<(&Combatant, &mut ActionGate)>) {
-    for (c, mut g) in &mut fighters {
+fn gate<R: CombatRules + Resource>(
+    rules: Res<R>,
+    tiers: Res<CombatLoadTiers>,
+    mut fighters: Query<(&Combatant, Option<&EquipLoad>, &mut ActionGate, &mut ActionLoad)>,
+) {
+    for (c, equip, mut g, mut l) in &mut fighters {
         let refused = sf_combat::gate(&*rules, &c.fighter, &c.fight).union(c.withheld);
         g.set_if_neq(ActionGate(refused));
+        l.set_if_neq(ActionLoad(tiers.0.classify(equip.map_or(0.0, |e| e.0))));
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn step<R: CombatRules + Resource>(
     tick: Res<ActionTick>,
     mut data: ResMut<CombatData>,
     rules: Res<R>,
-    mut fighters: Query<(Entity, &mut Combatant, &mut ActionCharacter, &ActionBody)>,
+    mut fighters: Query<(Entity, &mut Combatant, &mut ActionCharacter, &ActionBody, Has<PlayerControls>)>,
     mut hits: MessageWriter<HitLanded>,
     mut deaths: MessageWriter<CombatantDied>,
+    mut uses: MessageWriter<ItemUse>,
+    mut cancels: MessageWriter<ItemUseCancelled>,
 ) {
     let data = &mut *data;
     let mut rows: Vec<_> = fighters.iter_mut().collect();
     // Deterministic order (co-op, replays): by character id, not by archetype iteration.
-    rows.sort_by_key(|(_, _, c, _)| c.id);
-    let Some(anchor) = rows.first().map(|(_, _, _, b)| b.loco.position) else { return };
+    rows.sort_by_key(|(_, _, c, _, _)| c.id);
+    let Some(anchor) = rows.first().map(|(_, _, _, b, _)| b.loco.position) else { return };
     let entities: Vec<Entity> = rows.iter().map(|(e, ..)| *e).collect();
     let mut units: Vec<Unit<'_>> = rows
         .iter_mut()
-        .map(|(_, combatant, character, body)| {
+        .map(|(_, combatant, character, body, player)| {
             let (pos, yaw) = (body.loco.position, body.loco.motion.yaw);
             let (prev_pos, prev_yaw) = combatant.last.unwrap_or((pos, yaw));
             let body = Body { pos: anchor.delta_f32(pos), yaw, prev_pos: anchor.delta_f32(prev_pos), prev_yaw };
             combatant.last = Some((pos, yaw));
             let (combatant, character) = (&mut **combatant, &mut **character);
-            Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body }
+            Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, player: *player }
         })
         .collect();
-    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets };
+    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref() };
     let mut out = CombatOutput::default();
     sf_combat::step(&ctx, &mut units, &*rules, &mut out);
     let ids: HashMap<_, _> = units.iter().zip(&entities).map(|(u, &e)| (u.fighter.id, e)).collect();
     drop(units);
     for e in &out.events {
         match *e {
-            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard } => {
+            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup } => {
                 if let (Some(&attacker), Some(&defender)) = (ids.get(&attacker), ids.get(&defender)) {
-                    hits.write(HitLanded { attacker, defender, hit, point: anchor.offset(point), kind, tier, side, guard });
+                    let credit = credit.and_then(|c| ids.get(&c).copied());
+                    let point = anchor.offset(point);
+                    hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup });
                 }
             }
-            CombatEvent::Died { who } => {
+            CombatEvent::Died { who, killer } => {
                 if let Some(&who) = ids.get(&who) {
-                    deaths.write(CombatantDied { who });
+                    deaths.write(CombatantDied { who, killer: killer.and_then(|k| ids.get(&k).copied()) });
+                }
+            }
+            CombatEvent::ItemUse { who, spend, apply } => {
+                if let Some(&who) = ids.get(&who) {
+                    uses.write(ItemUse { who, spend, apply });
+                }
+            }
+            CombatEvent::ItemUseCancelled { who } => {
+                if let Some(&who) = ids.get(&who) {
+                    cancels.write(ItemUseCancelled { who });
                 }
             }
             CombatEvent::Evaded { .. } | CombatEvent::Missed { .. } => {}

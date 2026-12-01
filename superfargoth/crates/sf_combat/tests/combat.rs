@@ -15,17 +15,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use glam::{Vec2, Vec3};
 use sf_action::{
-    ActionClass, ActionEvent, ActionOutput, ActionState, BASE_RULES, CharacterId, CharacterParams, Command, EventKind, InputSampler, Origin,
-    RATE_ONE, Refused, RootPath, RuleKey, RuleSet, RuleSetBuilder, Sense, SlotInfo, SlotKey, SlotTable, StepCtx, SwimSense, TapHold, TargetId,
+    ActionClass, ActionEvent, ActionOutput, ActionState, BASE_RULES, CharacterId, CharacterParams, Command, EventKind, InputSampler, LoadClass, Origin,
+    RATE_ONE, Refused, RootPath, RuleKey, RuleSet, RuleSetBuilder, Sense, SlotInfo, SlotKey, SlotTable, StepCtx, SwimSense, TagId, TapHold, TargetId,
     Tick,
 };
 use sf_anim::{RootPose, SocketTrack, Trs};
 use sf_camera::{Candidate, SoftAimParams};
 use sf_coords::WorldPos;
 use sf_combat::{
-    At, Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, CompiledSheet, Contact, Defense, FightState, Fighter, HitStop, HurtShape,
+    At, Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, CompiledSheet, Contact, DamageSplit, DamageType, DefenderState, Defense, HitMask, FightState, Fighter, HitStop, HurtShape,
     GuardResult, Movesets, Offense, Outcome, Pool, PoolDelta, RegenState, Side, SocketSource, SocketTracks, SoftAimInput, SparSchedule, StandardRules, Swing, SwingPlan, Tier, Unit, Vitals, gate,
-    load, soft_aim_axis, update_soft_aim,
+    load, packet_sum, soft_aim_axis, update_soft_aim,
 };
 
 const SHEET: &str = include_str!("data/test_sword.ron");
@@ -47,6 +47,10 @@ const CLIPS: &[(&str, f32)] = &[
     ("guard.test.raise", 0.2),
     ("guard.test.idle", 0.5),
     ("react.test.guard.break", 0.8),
+    ("react.test.down", 1.0),
+    ("react.test.get_up", 1.2),
+    ("dodge.test.backstep", 0.6),
+    ("use.test.drink", 1.4),
 ];
 
 /// Roll root track: straight ahead over the clip.
@@ -139,6 +143,12 @@ struct Actor {
     swim: Option<SwimSense>,
     /// (tick, event) of every action event.
     events: Vec<ActionEvent>,
+    /// The physics layer hands the body back on the next tick (`Sense::handed_back`; C2c).
+    hand_back: bool,
+    /// The body's load class (`Sense::load`; C27).
+    load: LoadClass,
+    /// A player character (C28 damage scales).
+    player: bool,
 }
 
 struct World {
@@ -150,6 +160,8 @@ struct World {
     combat: Box<dyn CombatRules>,
     actors: Vec<Actor>,
     tick: Tick,
+    /// The active difficulty row (C28).
+    difficulty: Option<sf_combat::difficulty::DifficultyRow>,
     /// Every combat event with its tick.
     log: Vec<(Tick, CombatEvent)>,
 }
@@ -160,11 +172,15 @@ fn loco() -> RuleKey {
 
 impl World {
     fn new(combat: Box<dyn CombatRules>) -> Self {
-        let sheet = sheet();
+        Self::with_sheet(combat, &sheet())
+    }
+
+    fn with_sheet(combat: Box<dyn CombatRules>, sheet: &CompiledSheet) -> Self {
+        let sheet = sheet.clone();
         let rules = rule_set(&sheet);
         let mut movesets = Movesets::default();
         movesets.insert(sheet.clone());
-        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), log: Vec::new() }
+        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), difficulty: None, log: Vec::new() }
     }
 
     fn standard() -> Self {
@@ -186,6 +202,7 @@ impl World {
             defense: Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 0.0 },
             hostile: true,
             min_tier: Tier::Small,
+            poise: sf_combat::PoiseSpec::default(),
         };
         self.actors.push(Actor {
             fighter,
@@ -198,6 +215,9 @@ impl World {
             soft_aim: false,
             swim: None,
             events: Vec::new(),
+            hand_back: false,
+            load: LoadClass::Light,
+            player: false,
         });
         i
     }
@@ -250,6 +270,8 @@ impl World {
                 lock_target: locks[i],
                 soft_target: soft_target.flatten(),
                 swim: a.swim,
+                handed_back: std::mem::take(&mut a.hand_back),
+                load: a.load,
                 ..Sense::default()
             };
             let ctx = StepCtx { rules: &self.rules, slots: &a.slots, params: &self.params, source: a.fighter.id };
@@ -263,11 +285,11 @@ impl World {
                 a.body.yaw = c.yaw;
             }
         }
-        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets };
+        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets, difficulty: self.difficulty.as_ref() };
         let mut units: Vec<Unit<'_>> = self
             .actors
             .iter_mut()
-            .map(|a| Unit { fighter: &mut a.fighter, fight: &mut a.fight, action: &mut a.state, output: &a.out, body: a.body })
+            .map(|a| Unit { fighter: &mut a.fighter, fight: &mut a.fight, action: &mut a.state, output: &a.out, body: a.body, player: a.player })
             .collect();
         let mut out = CombatOutput::default();
         sf_combat::step(&ctx, &mut units, &*self.combat, &mut out);
@@ -347,13 +369,13 @@ fn sheet_compiles_rules_slots_and_table() {
     assert_eq!(l1.length.secs(), 1.0);
     assert_eq!(l1.regen_from.secs(), 0.80);
     assert_eq!(l1.hits.len(), 1);
-    assert_eq!(l1.hits[0].stop, 0.05);
+    assert_eq!(l1.hits[0].stop, Some(0.05));
     let roll = &s.moves.moves[&s.rule_key("roll")];
     // 1 s clip at rate 1.25.
     assert_eq!(roll.length.secs(), 0.8);
     assert_eq!(roll.cost, 12.0);
-    // The thrust row takes the sheet default stop.
-    assert_eq!(s.moves.moves[&s.rule_key("thrust")].hits[0].stop, 0.06);
+    // The thrust row authors no stop: the hit feel table decides (C29).
+    assert_eq!(s.moves.moves[&s.rule_key("thrust")].hits[0].stop, None);
     // Windows split per slot: light1's hit window lives in its first slot only.
     let slot = |n: &str| &s.slots.iter().find(|(k, _)| k == n).unwrap().1;
     let hit = |i: &SlotInfo| i.windows.iter().filter(|w| matches!(w.kind, sf_action::WindowKind::Hit(0))).count();
@@ -374,6 +396,33 @@ fn sheet_load_errors_name_the_move() {
     assert!(load(&bad, &clip_len).is_err());
 }
 
+/// C4w: a `Step` window (m, m, deg) reaches its slot in whole cm and degrees; bad numbers, two steps on one
+/// move and a step spanning two slots are load errors naming the move.
+#[test]
+fn a_step_window_compiles_into_its_slot_and_bad_ones_are_refused() {
+    let at = r"NoTurn(0.15, 0.32),";
+    let with = |step: &str| SHEET.replacen(at, &format!("{at} {step}"), 1);
+    let s = load(&with("Step(0.75, 1.1, 45.0, 0.10, 0.32),"), &clip_len).expect("sheet with a step compiles");
+    let slot = |n: &str| &s.slots.iter().find(|(k, _)| k == n).unwrap().1;
+    let steps = |i: &SlotInfo| i.windows.iter().filter_map(|w| matches!(w.kind, sf_action::WindowKind::Step { .. }).then_some((w.kind, w.start.secs(), w.end.secs()))).collect::<Vec<_>>();
+    let got = steps(slot("attack.test.light1"));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, sf_action::WindowKind::Step { max_cm: 75, stop_cm: 110, cone_deg: 45 });
+    assert!((got[0].1 - 0.10).abs() < 1e-3 && (got[0].2 - 0.32).abs() < 1e-3, "{got:?}");
+    assert!(steps(slot("attack.test.light1_rec")).is_empty());
+    for bad in [
+        "Step(-0.1, 1.1, 45.0, 0.10, 0.32),",
+        "Step(0.75, 1.1, 200.0, 0.10, 0.32),",
+        "Step(0.75, 1.1, 45.0, 0.10, 0.2), Step(0.75, 1.1, 45.0, 0.2, 0.32),",
+        "Step(0.75, 1.1, 45.0, 0.10, 0.7),",
+    ] {
+        let errs = load(&with(bad), &clip_len).unwrap_err();
+        assert_eq!(errs.len(), 1, "{bad}: {errs:?}");
+        assert_eq!(errs[0].mov.as_deref(), Some("light1"));
+        assert!(errs[0].message.starts_with("step:"), "{bad}: {}", errs[0]);
+    }
+}
+
 /// A sheet move's `look` (bare, as authored) becomes its generated rule's `MoveRule.look`;
 /// moves without one and reactions get none; bad numbers name the move.
 #[test]
@@ -390,6 +439,45 @@ fn a_moves_look_limits_reach_its_rule() {
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert_eq!(errs[0].mov.as_deref(), Some("light1"));
     assert!(errs[0].message.starts_with("look:"), "{}", errs[0]);
+}
+
+/// AN35: a reaction entry's rate sets its length, its free point opens the reaction's cancels to the end and starts
+/// regeneration; a free point past the end plays out (a warning), bad numbers are errors.
+#[test]
+fn a_reaction_entry_plays_at_its_rate_and_frees_at_its_point() {
+    use sf_action::{ClassSet, ClockTime, WindowKind};
+    let with = SHEET.replace(
+        r#"(Small, Front): (slot: "react.test.small.front")"#,
+        r#"(Small, Front): (slot: "react.test.small.front", rate: 2.0, free: 0.1)"#,
+    );
+    let s = load(&with, &clip_len).expect("compiles");
+    let key = s.reactions.lookup(Tier::Small, Side::Back).expect("small falls back to front");
+    let spec = &s.moves.moves[&key];
+    // 0.4 s at rate 2 = 0.2 s = 12 ticks; free at 0.1 s = 6 ticks.
+    assert_eq!(spec.length, ClockTime::from_ticks(12));
+    assert_eq!(spec.regen_from, ClockTime::from_ticks(6));
+    assert!(spec.warp.is_uniform() && (spec.warp.first_rate() - 2.0).abs() < 1e-6);
+    let info = &s.slots.iter().find(|(n, _)| n == "react.test.small.front").unwrap().1;
+    assert_eq!(info.length, Some(ClockTime::from_ticks(12)));
+    let w = info.windows.as_slice();
+    let free = ClassSet::of(&sf_combat::REACTION_FREE);
+    let got: Vec<_> = w.iter().map(|w| (w.kind, w.start, w.end)).collect();
+    let (f, end) = (ClockTime::from_ticks(6), ClockTime::from_ticks(12));
+    // Accepted and cancelling from the free point: a press there fires (C2c fix).
+    assert_eq!(got, vec![(WindowKind::Accept(free), f, end), (WindowKind::Cancel(free), f, end)]);
+    // The medium entry stays at rate 1 with no window: it plays out.
+    let medium = &s.slots.iter().find(|(n, _)| n == "react.test.medium.front").unwrap().1;
+    assert!(medium.windows.is_empty() && medium.length == Some(ClockTime::from_secs(0.6)));
+
+    let past = SHEET.replace(r#"(Small, Front): (slot: "react.test.small.front")"#, r#"(Small, Front): (slot: "react.test.small.front", free: 0.4)"#);
+    let s = load(&past, &clip_len).expect("compiles");
+    assert_eq!(s.warnings, vec!["moveset 'test_sword': reaction 'react.small.front' frees at or past its end; it plays out".to_owned()]);
+    assert!(s.slots.iter().find(|(n, _)| n == "react.test.small.front").unwrap().1.windows.is_empty());
+
+    let bad = SHEET.replace(r#"(Small, Front): (slot: "react.test.small.front")"#, r#"(Small, Front): (slot: "react.test.small.front", rate: 0.0)"#);
+    let errs = load(&bad, &clip_len).unwrap_err();
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert!(errs[0].message.starts_with("reaction:"), "{}", errs[0]);
 }
 
 #[test]
@@ -558,6 +646,28 @@ fn refusals_name_the_moveset_and_prev() {
     assert!(r.iter().any(|r| r.rule == w.key("light1") && r.reason == Refused::Moveset), "{r:?}");
 }
 
+#[test]
+fn difficulty_scales_damage_between_players_and_npcs_only() {
+    // C28b: the story row's 0.5 to / 1.5 by the player, after the rules; a light1 deals 10.
+    let story = sf_combat::difficulty::DifficultyTable::builtin().row("story").clone();
+    for (row, attacker_player, defender_player, health) in [
+        (None, false, true, 90.0),
+        (Some(story.clone()), false, true, 95.0),
+        (Some(story.clone()), true, false, 85.0),
+        (Some(story.clone()), true, true, 90.0),
+        (Some(story), false, false, 90.0),
+    ] {
+        let mut w = World::duel(1.0);
+        w.difficulty = row;
+        w.actors[0].player = attacker_player;
+        w.actors[1].player = defender_player;
+        w.press(ActionClass::Light);
+        w.until_loco(0, 200);
+        assert_eq!(w.landings().len(), 1);
+        assert_eq!(w.actors[1].fighter.vitals.health.cur, health, "attacker player {attacker_player}, defender player {defender_player}");
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Sweeps, contact order, forced moves
 
@@ -573,7 +683,7 @@ fn one_landing_per_hit_and_defender_then_a_forced_reaction() {
     assert_eq!(w.actors[1].fighter.vitals.health.cur, 90.0);
     let ev = w.log.iter().find(|(tt, e)| *tt == t && matches!(e, CombatEvent::HitLanded { .. })).unwrap().1;
     let CombatEvent::HitLanded { tier, side, kind, .. } = ev else { unreachable!() };
-    assert_eq!((tier, side, kind), (Tier::Small, Side::Front, sf_action::TagId::of("slash")));
+    assert_eq!((tier, side, kind), (Tier::Small, Side::Front, TagId::of("slash")));
     // The forced reaction starts on the next tick, whatever the dummy was doing.
     let react = w.sheet.reactions.lookup(Tier::Small, Side::Front).unwrap();
     let start = w.actors[1].events.iter().find(|e| e.kind == EventKind::MoveStart(react)).expect("reaction started");
@@ -676,6 +786,27 @@ fn a_dead_defender_is_skipped_and_refuses_everything() {
     assert_eq!(w.log.len(), 2);
     assert_eq!(w.actors[1].fighter.vitals.health.cur, 0.0);
     assert_eq!(gate(&StandardRules::default(), &w.actors[1].fighter, &w.actors[1].fight), sf_action::ClassSet::LATCHABLE);
+}
+
+#[test]
+fn a_killing_hit_reports_its_credit_and_packet_then_the_death_naming_the_killer() {
+    // C15: the events other systems read, in order, on the same tick.
+    let mut w = World::duel(1.0);
+    let (a, d) = (w.actors[0].fighter.id, w.actors[1].fighter.id);
+    w.actors[1].fighter.vitals.health.cur = 5.0;
+    for _ in 0..120 {
+        w.press(ActionClass::Light);
+    }
+    assert_eq!(w.log.len(), 2, "{:?}", w.log);
+    let ((t0, hit), (t1, died)) = (w.log[0], w.log[1]);
+    assert_eq!(t0, t1, "the death comes on its hit's tick");
+    let CombatEvent::HitLanded { attacker, defender, credit, damage, buildup, .. } = hit else { panic!("first: {hit:?}") };
+    assert_eq!((attacker, defender, credit), (a, d, Some(a)));
+    assert_eq!(damage.parts().len(), 1);
+    assert_eq!(damage.parts()[0].0, DamageType::of("physical"));
+    assert!(damage.total() >= 5.0, "dealt {}", damage.total());
+    assert!(buildup.parts().is_empty(), "StandardRules deals no buildup");
+    assert_eq!(died, CombatEvent::Died { who: d, killer: Some(a) });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1208,6 +1339,60 @@ fn measure_roll() {
     );
 }
 
+/// Standard rules that name the attacker's hit feel weight class (C29).
+struct Classed(Option<TagId>);
+
+impl CombatRules for Classed {
+    fn begin_swing(&self, s: &Swing<'_>) -> SwingPlan {
+        StandardRules::default().begin_swing(s)
+    }
+    fn resolve_contact(&self, c: &Contact, a: &Fighter, d: &Fighter) -> Outcome {
+        Outcome { feel: self.0, ..StandardRules::default().resolve_contact(c, a, d) }
+    }
+    fn can_start(&self, w: &Fighter, c: ActionClass) -> bool {
+        StandardRules::default().can_start(w, c)
+    }
+    fn cost(&self, w: &Fighter, b: f32, s: f32) -> PoolDelta {
+        StandardRules::default().cost(w, b, s)
+    }
+    fn regen(&self, w: &Fighter, s: RegenState) -> PoolDelta {
+        StandardRules::default().regen(w, s)
+    }
+}
+
+/// C29: a hit row with no authored `stop` (the thrust, tier Medium) takes its hold from the hit
+/// feel table by the rules' weight class, else the sheet's `defaults.feel` (medium): both sides
+/// hold the same ticks, and `HitLanded` carries the class.
+#[test]
+fn unauthored_stop_comes_from_the_hit_feel_table_by_weight_class() {
+    use sf_combat::feel::{HEAVY, MEDIUM};
+    let land = |class: Option<TagId>| {
+        let mut w = World::new(Box::new(Classed(class)));
+        w.spawn(Vec3::ZERO, 0.0);
+        w.spawn(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+        w.settle();
+        w.press(ActionClass::Heavy);
+        for _ in 0..60 {
+            let out = w.idle();
+            let hit = out.events.iter().find_map(|e| match *e {
+                CombatEvent::HitLanded { tier, feel, .. } => Some((tier, feel)),
+                _ => None,
+            });
+            if let Some((tier, feel)) = hit {
+                assert_eq!(tier, Tier::Medium);
+                let (a, d) = (w.actors[0].fight.hit_stop.unwrap(), w.actors[1].fight.hit_stop.unwrap());
+                assert_eq!(a, d);
+                return (feel, a.hold);
+            }
+        }
+        panic!("the thrust lands at 1 m");
+    };
+    // Sheet default class medium: 0.06 s = 4 ticks (today's owner-confirmed hold).
+    assert_eq!(land(None), (MEDIUM, 4));
+    // Heavy: 0.06 x 1.3 = 0.078 s = 5 ticks.
+    assert_eq!(land(Some(HEAVY)), (HEAVY, 5));
+}
+
 #[test]
 #[ignore = "measurement: hit-stop total"]
 fn measure_hit_stop() {
@@ -1623,4 +1808,710 @@ fn guard_load_errors_name_the_move() {
     assert_eq!(g.raise, sf_action::ClockTime::from_ticks(4));
     let idle = &s.slots.iter().find(|(k, _)| k == "guard.test.idle").unwrap().1;
     assert_eq!(idle.length, None, "the held pose loops");
+}
+
+// --- Damage packet (C12) -------------------------------------------------------------------------
+
+/// A hit row's `damage` splits its motion value (ratios scale to 1, more than three types keep the
+/// largest, both with a load warning); a row without one is all the sheet's `defaults.damage`
+/// ("physical" when unset); a negative ratio is refused.
+#[test]
+fn a_hit_row_splits_its_motion_value_or_takes_the_default_type() {
+    let row = r#"mv: 1.0, stamina: 12.0, kind: "slash", tier: Small, stop: 0.05)],
+            next: { Light: "light2" },"#;
+    let with = |damage: &str| SHEET.replacen(row, &row.replacen("stop: 0.05)", &format!("stop: 0.05, damage: {damage})"), 1), 1);
+    let (phys, fire, frost, shock) = (DamageType::of("physical"), DamageType::of("fire"), DamageType::of("frost"), DamageType::of("shock"));
+    let split = |s: &CompiledSheet, mov: &str| s.moves.moves[&s.rule_key(mov)].hits[0].damage;
+
+    let s = sheet();
+    assert_eq!(split(&s, "light1").parts(), &[(phys, 1.0)]);
+    let s = load(&SHEET.replace("blend_in: 0.10)", r#"blend_in: 0.10, damage: "fire")"#), &clip_len).unwrap();
+    assert_eq!(split(&s, "light1").parts(), &[(fire, 1.0)]);
+
+    let s = load(&with(r#"[("physical", 0.75), ("fire", 0.25)]"#), &clip_len).unwrap();
+    assert_eq!(split(&s, "light1").parts(), &[(phys, 0.75), (fire, 0.25)]);
+    assert_eq!(split(&s, "light2").parts(), &[(phys, 1.0)], "only the edited row splits");
+    assert!(!s.warnings.iter().any(|w| w.contains("damage")), "{:?}", s.warnings);
+
+    let s = load(&with(r#"[("physical", 3.0), ("fire", 1.0)]"#), &clip_len).unwrap();
+    assert_eq!(split(&s, "light1").parts(), &[(phys, 0.75), (fire, 0.25)]);
+    assert!(s.warnings.iter().any(|w| w.contains("light1") && w.contains("don't sum to 1")), "{:?}", s.warnings);
+
+    let s = load(&with(r#"[("physical", 0.5), ("fire", 0.25), ("frost", 0.125), ("shock", 0.125)]"#), &clip_len).unwrap();
+    assert_eq!(split(&s, "light1").parts(), &[(phys, 0.5 / 0.875), (fire, 0.25 / 0.875), (frost, 0.125 / 0.875)]);
+    assert!(!split(&s, "light1").parts().iter().any(|p| p.0 == shock));
+    assert!(s.warnings.iter().any(|w| w.contains("more than 3 damage types")), "{:?}", s.warnings);
+
+    let e = load(&with(r#"[("physical", -1.0)]"#), &clip_len).unwrap_err();
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert_eq!(e[0].mov.as_deref(), Some("light1"));
+    assert!(e[0].message.starts_with("hit 0: damage ratio"), "{}", e[0]);
+}
+
+fn packet_fighter(id: u64, defense: Defense, stamina: f32) -> Fighter {
+    let s = sheet();
+    Fighter {
+        id: CharacterId(id),
+        moveset: s.key,
+        vitals: Vitals { health: Pool::full(100.0), stamina: Pool::full(stamina), poise: None },
+        weapon: s.weapon,
+        hurt: HurtShape::from_capsule(0.4, 1.8),
+        offense: Offense { attack: 20.0 },
+        defense,
+        hostile: true,
+        min_tier: Tier::Small,
+        poise: sf_combat::PoiseSpec::default(),
+    }
+}
+
+fn packet_contact(damage: DamageSplit, guarded: bool) -> Contact {
+    Contact {
+        attacker: CharacterId(1),
+        defender: CharacterId(2),
+        move_key: RuleKey::of("test.light1"),
+        hit: 0,
+        strength: 0.5,
+        kind: TagId::of("slash"),
+        mv: 1.5,
+        damage,
+        poise: 0.0,
+        armor: 1.0,
+        flags: HitMask(0),
+        guard_damage: 20.0,
+        point: Vec3::ZERO,
+        direction: Vec3::Z,
+        side: Side::Front,
+        defender_state: DefenderState { guarded, ..DefenderState::default() },
+    }
+}
+
+/// `StandardRules` (flat default): `attack x mv x strength x (1 - absorb)` (20 x 1.5 x 0.5 x 0.5 =
+/// 7.5) split by the row's ratios with one absorb for every type, `defender.health` is minus the
+/// packet's sum, a guard scales every type by `(1 - guard_absorb)`, and no buildup.
+#[test]
+fn standard_rules_split_damage_by_the_row_with_one_flat_absorb() {
+    let rules = StandardRules::default();
+    let (phys, fire) = (DamageType::of("physical"), DamageType::of("fire"));
+    let attacker = packet_fighter(1, Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 1.0 }, 100.0);
+    let defender = packet_fighter(2, Defense { absorb: 0.5, guard_absorb: 0.75, guard_stability: 1.0 }, 100.0);
+    let (split, _) = DamageSplit::from_ratios(&[(phys, 0.75), (fire, 0.25)]).unwrap();
+
+    let o = rules.resolve_contact(&packet_contact(split, false), &attacker, &defender);
+    assert!(o.landed && !o.guarded);
+    assert_eq!(o.damage.as_slice(), &[(phys, 5.625), (fire, 1.875)]);
+    assert_eq!(o.defender, PoolDelta { health: -7.5, stamina: 0.0, poise: 0.0 });
+    assert!(o.buildup.is_empty());
+
+    // Guarded: 7.5 x (1 - 0.75) = 1.875, split alike; stamina 20 x 0.55 / 1 = 11.
+    let o = rules.resolve_contact(&packet_contact(split, true), &attacker, &defender);
+    assert!(o.guarded && !o.guard_break);
+    assert_eq!(o.damage.as_slice(), &[(phys, 1.40625), (fire, 0.46875)]);
+    assert_eq!(o.defender, PoolDelta { health: -1.875, stamina: -11.0, poise: 0.0 });
+    assert!(o.buildup.is_empty());
+
+    // One type: the whole hit, the same number as before the packet.
+    let o = rules.resolve_contact(&packet_contact(DamageSplit::single(phys), false), &attacker, &defender);
+    assert_eq!(o.damage.as_slice(), &[(phys, 7.5)]);
+    assert_eq!(o.defender.health, -7.5);
+    // Full absorb: an empty packet, no health change.
+    let wall = packet_fighter(3, Defense { absorb: 1.0, guard_absorb: 0.0, guard_stability: 1.0 }, 100.0);
+    let o = rules.resolve_contact(&packet_contact(split, false), &attacker, &wall);
+    assert!(o.landed && o.damage.is_empty());
+    assert_eq!(o.defender.health, 0.0);
+}
+
+/// Through the pipeline: the hit row's split reaches the rules' `Contact` and the defender loses
+/// the packet's sum.
+#[test]
+fn the_rows_split_reaches_the_contact_through_the_pipeline() {
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let rules = Recording(StandardRules::default(), seen.clone());
+    let mut w = World::new(Box::new(rules));
+    w.spawn(Vec3::ZERO, 0.0);
+    w.spawn(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+    w.settle();
+    for t in 0..60 {
+        w.run(&[if t == 0 { press(ActionClass::Light) } else { Command::default() }]);
+    }
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(seen[0].0.parts(), &[(DamageType::of("physical"), 1.0)]);
+    assert_eq!(seen[0].1, 10.0, "attack 10 x mv 1 x strength 1");
+    assert_eq!(w.actors[1].fighter.vitals.health.cur, 90.0);
+}
+
+/// Wraps rules and records each contact's split and the outcome's damage sum.
+struct Recording(StandardRules, Arc<std::sync::Mutex<Vec<(DamageSplit, f32)>>>);
+
+impl CombatRules for Recording {
+    fn begin_swing(&self, swing: &Swing<'_>) -> SwingPlan {
+        self.0.begin_swing(swing)
+    }
+    fn resolve_contact(&self, c: &Contact, a: &Fighter, d: &Fighter) -> Outcome {
+        let o = self.0.resolve_contact(c, a, d);
+        self.1.lock().unwrap().push((c.damage, packet_sum(&o.damage)));
+        o
+    }
+    fn can_start(&self, who: &Fighter, class: ActionClass) -> bool {
+        self.0.can_start(who, class)
+    }
+    fn cost(&self, who: &Fighter, base: f32, strength: f32) -> PoolDelta {
+        self.0.cost(who, base, strength)
+    }
+    fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta {
+        self.0.regen(who, state)
+    }
+}
+
+// --- Poise (C3a) ---------------------------------------------------------------------------------
+
+/// Actor 0 swings light1 (mv 1, tier Small: poise 1 x `combat.poise.per_mv` 10) and runs until it
+/// is back in Loco; returns the landed hits' tiers.
+fn swing_light(w: &mut World) -> Vec<Tier> {
+    let from = w.log.len();
+    w.press(ActionClass::Light);
+    for _ in 0..200 {
+        w.idle();
+        if w.actors[0].state.mov == loco() {
+            break;
+        }
+    }
+    w.log[from..].iter().filter_map(|&(_, e)| if let CombatEvent::HitLanded { tier, .. } = e { Some(tier) } else { None }).collect()
+}
+
+/// A defender with a 15-poise pool: the first light (10 poise) only flinches (`Additive`, pool 5);
+/// the second empties it: `Small` one up = `Medium`, the pool refills to 15 and the defender is
+/// poise-broken for `combat.poise.broken_s` (1 s = 60 ticks).
+#[test]
+fn a_poise_pool_flinches_then_breaks_one_tier_up_and_refills() {
+    let mut w = World::duel(1.0);
+    w.actors[1].fighter.vitals.poise = Some(Pool::full(15.0));
+    assert_eq!(swing_light(&mut w), [Tier::Additive]);
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 5.0);
+    assert!(!w.actors[1].fight.poise_broken(w.tick));
+    let from = w.log.len();
+    assert_eq!(swing_light(&mut w), [Tier::Medium]);
+    let hit = w.log[from..].iter().find(|(_, e)| matches!(e, CombatEvent::HitLanded { .. })).unwrap().0;
+    assert_eq!(w.actors[1].fight.poise_broken_until, Some(Tick(hit.0 + 60)));
+    assert_eq!(w.actors[1].fight.poise_hit, Some(hit));
+    // Refilled at the break (no regen yet: the delay runs from the hit).
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 15.0);
+    // Without a pool every light staggers at its row tier, as before.
+    let mut w = World::duel(1.0);
+    assert_eq!(swing_light(&mut w), [Tier::Small]);
+    assert_eq!(swing_light(&mut w), [Tier::Small]);
+}
+
+/// A boss's `break_tier` replaces the step up; a breaking hit that overflows the pool by more than
+/// `combat.poise.knockdown_overflow` (0.5) x max knocks down.
+#[test]
+fn break_tier_and_overflow_escalate_through_the_pipeline() {
+    let mut w = World::duel(1.0);
+    w.actors[1].fighter.vitals.poise = Some(Pool { cur: 5.0, max: 15.0 });
+    w.actors[1].fighter.poise.break_tier = Some(Tier::Large);
+    w.actors[1].fight.poise_hit = Some(w.tick);
+    assert_eq!(swing_light(&mut w), [Tier::Large]);
+    // 10 poise on 2 left: 8 over > 7.5.
+    let mut w = World::duel(1.0);
+    w.actors[1].fighter.vitals.poise = Some(Pool { cur: 2.0, max: 15.0 });
+    w.actors[1].fight.poise_hit = Some(w.tick);
+    assert_eq!(swing_light(&mut w), [Tier::Knockdown]);
+}
+
+/// Poise regenerates only `regen_delay` (2 s = 120 ticks) after the last poise damage, at
+/// `regen_per_s` (0.25 x max 15 = 3.75/s = 0.0625 per tick), up to the maximum.
+#[test]
+fn poise_regenerates_after_its_delay() {
+    let mut w = World::duel(10.0);
+    w.actors[1].fighter.vitals.poise = Some(Pool { cur: 5.0, max: 15.0 });
+    w.actors[1].fight.poise_hit = Some(w.tick);
+    for _ in 0..119 {
+        w.idle();
+    }
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 5.0);
+    w.idle();
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 5.0625);
+    w.idle();
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 5.125);
+    for _ in 0..400 {
+        w.idle();
+    }
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 15.0);
+}
+
+/// `StandardRules`: unguarded poise damage = the contact's poise x the defender's armor scale;
+/// guarded hits cost stamina, not poise.
+#[test]
+fn standard_rules_poise_damage_scales_by_armor_and_skips_guarded_hits() {
+    let rules = StandardRules::default();
+    let a = packet_fighter(1, Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 1.0 }, 100.0);
+    let d = packet_fighter(2, Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 1.0 }, 100.0);
+    let mut c = packet_contact(DamageSplit::single(DamageType::of("physical")), false);
+    c.poise = 12.0;
+    assert_eq!(rules.resolve_contact(&c, &a, &d).defender.poise, -12.0);
+    c.armor = 0.25;
+    assert_eq!(rules.resolve_contact(&c, &a, &d).defender.poise, -3.0);
+    c.armor = 0.0;
+    assert_eq!(rules.resolve_contact(&c, &a, &d).defender.poise, 0.0);
+    c.armor = 1.0;
+    c.defender_state.guarded = true;
+    assert_eq!(rules.resolve_contact(&c, &a, &d).defender.poise, 0.0);
+}
+
+/// A row's `poise` overrides `mv x per_mv`; a move's `armor` windows compile to move time (the
+/// lowest open scale wins, 1 outside); bad ones are refused.
+#[test]
+fn poise_rows_and_armor_windows_compile() {
+    let s = sheet();
+    assert_eq!(s.moves.moves[&s.rule_key("light1")].hits[0].poise, None);
+    let row = r#"mv: 1.0, stamina: 12.0, kind: "slash", tier: Small, stop: 0.05)],
+            next: { Light: "light2" },"#;
+    let edit = |with: &str| SHEET.replacen(row, &row.replacen("stop: 0.05)", &format!("stop: 0.05{with})"), 1), 1);
+    let s = load(&edit(", poise: 25.0"), &clip_len).unwrap();
+    assert_eq!(s.moves.moves[&s.rule_key("light1")].hits[0].poise, Some(25.0));
+    assert!(load(&edit(", poise: -1.0"), &clip_len).is_err());
+
+    let hits = "hits: [(window: (0.18, 0.32), mv: 1.0";
+    let armored = |w: &str| SHEET.replacen(hits, &format!("armor: [{w}], {hits}"), 1);
+    let s = load(&armored("(0.10, 0.30, 0.5), (0.20, End, 0.25)"), &clip_len).expect("armor windows compile");
+    let l1 = &s.moves.moves[&s.rule_key("light1")];
+    let t = sf_action::ClockTime::from_ticks;
+    assert_eq!(l1.armor_at(t(3)), 1.0);
+    assert_eq!(l1.armor_at(t(7)), 0.5);
+    assert_eq!(l1.armor_at(t(15)), 0.25);
+    assert_eq!(l1.armor_at(t(29)), 0.25);
+    assert_eq!(l1.armor_at(l1.length), 1.0);
+    let e = load(&armored("(0.10, 0.30, -0.5)"), &clip_len).unwrap_err();
+    assert!(e.iter().any(|e| e.mov.as_deref() == Some("light1") && e.message.starts_with("armor:")), "{e:?}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Knockdown and backstep (C2c)
+
+/// The test sheet with a knockdown: the thrust knocks down, `(Knockdown, Front)` goes down under
+/// physics and gets up (roll-out 0.5 s, free 0.8 s of a 1.2 s clip), and a neutral-stick backstep.
+fn knockdown_text() -> String {
+    let text = SHEET
+        .replace(r#"kind: "pierce", tier: Medium"#, r#"kind: "pierce", tier: Knockdown"#)
+        .replace(
+            r#"(Medium, Front): (slot: "react.test.medium.front") }"#,
+            r#"(Medium, Front): (slot: "react.test.medium.front"), (Knockdown, Front): (slot: "react.test.down", get_up: (slot: "react.test.get_up", roll_out: 0.5, free: 0.8)) }"#,
+        )
+        .replace(
+            r#"        "roll": ("#,
+            r#"        "backstep": (
+            category: Dodge, classes: [Dodge], from: [Any], rank: 20, still: true,
+            slots: ["dodge.test.backstep"], cost: 12.0, iframes: [(0.0, 0.2, All)],
+            windows: [Cancel([Move], 0.5, End)],
+        ),
+        "roll": ("#,
+        );
+    assert!(text.contains("tier: Knockdown") && text.contains("react.test.down") && text.contains("\"backstep\""), "the test sheet changed");
+    text
+}
+
+fn knockdown_sheet() -> CompiledSheet {
+    load(&knockdown_text(), &clip_len).expect("knockdown sheet loads")
+}
+
+#[test]
+fn a_knockdown_compiles_to_a_physics_down_and_a_get_up_with_exact_windows() {
+    use sf_action::{ClassSet, ClockTime, ExitOn, ExitTo, Owner, WindowKind};
+    let s = knockdown_sheet();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    let down = s.rule_key("react.knockdown.front");
+    let up = s.rule_key("react.knockdown.front.get_up");
+    assert_eq!(s.reactions.lookup(Tier::Knockdown, Side::Back), Some(down), "a missing side falls back to front");
+    assert_eq!(s.reactions.lookup(Tier::Death, Side::Left), Some(down), "a death goes down under physics too");
+    // Down: physics-owned, out only on the hand-back into the get-up; its slot loops; invulnerable.
+    let rule = s.rules.iter().find(|r| RuleKey::of(&r.id) == down).unwrap();
+    assert_eq!(rule.owner, Owner::Physics);
+    assert_eq!(rule.exits.len(), 1);
+    assert_eq!(rule.exits[0].on, ExitOn::HandBack);
+    assert!(matches!(&rule.exits[0].to, ExitTo::Rule(id) if RuleKey::of(id) == up));
+    let info = |slot: &str| &s.slots.iter().find(|(n, _)| n == slot).unwrap().1;
+    assert_eq!(info("react.test.down").length, None);
+    assert!(info("react.test.down").windows.is_empty());
+    assert_eq!(s.moves.moves[&down].iframes, vec![(ClockTime::ZERO, ClockTime(u32::MAX), HitMask::ALL)]);
+    // Get-up: 1.2 s = 72 ticks; i-frames to the roll-out (30), dodge from it, the free classes from 48.
+    let spec = &s.moves.moves[&up];
+    let (roll, free, end) = (ClockTime::from_ticks(30), ClockTime::from_ticks(48), ClockTime::from_ticks(72));
+    assert_eq!((spec.length, spec.regen_from), (end, free));
+    assert_eq!(spec.iframes, vec![(ClockTime::ZERO, roll, HitMask::ALL)]);
+    let (dodge, all) = (ClassSet::of(&[ActionClass::Dodge]), ClassSet::of(&sf_combat::REACTION_FREE));
+    let got: Vec<_> = info("react.test.get_up").windows.iter().map(|w| (w.kind, w.start, w.end)).collect();
+    assert_eq!(
+        got,
+        vec![
+            (WindowKind::Accept(dodge), roll, end),
+            (WindowKind::Cancel(dodge), roll, end),
+            (WindowKind::Accept(all), free, end),
+            (WindowKind::Cancel(all), free, end),
+            (WindowKind::IFrames(HitMask::ALL), ClockTime::ZERO, roll),
+        ]
+    );
+
+    let bad = knockdown_text().replace("roll_out: 0.5", "roll_out: -1.0");
+    let errs = load(&bad, &clip_len).unwrap_err();
+    assert!(errs.iter().any(|e| e.message.starts_with("get_up:")), "{errs:?}");
+    let missing = load(&knockdown_text().replace("react.test.get_up", "react.test.nothing"), &clip_len).expect("compiles");
+    assert_eq!(missing.warnings, vec!["moveset 'test_sword': get-up slot 'react.test.nothing' has no clip; knockdown 'react.knockdown.front' dropped".to_owned()]);
+    assert_eq!(missing.reactions.lookup(Tier::Knockdown, Side::Front), missing.reactions.lookup(Tier::Medium, Side::Front));
+}
+
+#[test]
+fn a_knockdown_holds_under_physics_invulnerable_until_the_hand_back_then_rolls_out() {
+    let mut w = World::with_sheet(Box::new(StandardRules::default()), &knockdown_sheet());
+    w.spawn(Vec3::ZERO, 0.0);
+    let d = w.spawn(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+    w.settle();
+    let (down, up) = (w.key("react.knockdown.front"), w.key("react.knockdown.front.get_up"));
+    w.press(ActionClass::Heavy);
+    let landed = (0..60).find_map(|_| {
+        w.idle().events.iter().find_map(|e| match *e {
+            CombatEvent::HitLanded { tier, .. } => Some(tier),
+            _ => None,
+        })
+    });
+    assert_eq!(landed, Some(Tier::Knockdown));
+    // The blow rides with the forced move: along the attack (+Z), the thrust's motion value.
+    let push = w.actors[d].state.push.expect("pushed");
+    assert_eq!((push.direction, push.strength, push.terminal), (Vec3::Z, 1.5, false));
+    w.idle();
+    assert!(w.started(d, down));
+    assert_eq!(w.actors[d].out.takeover, Some(push), "the start tick asks for the takeover");
+    assert!(w.actors[d].state.push.is_none());
+    // Down: held past its clip's length, nothing latches, a second thrust is evaded.
+    let defender = w.actors[d].fighter.id;
+    let thrust = w.key("thrust");
+    let mut second = false;
+    for i in 0..150u32 {
+        let attack = if i == 90 { press(ActionClass::Heavy) } else { Command::default() };
+        let mash = match i % 10 {
+            0 => press(ActionClass::Light),
+            5 => press(ActionClass::Dodge),
+            _ => Command::default(),
+        };
+        w.run(&[attack, mash]);
+        second |= w.started(0, thrust);
+        let a = &w.actors[d];
+        assert_eq!(a.state.mov, down, "tick {i}: held until the hand-back");
+        assert!(a.out.takeover.is_none() && a.state.buffer.latched.is_empty(), "tick {i}");
+    }
+    assert!(second, "the second thrust ran");
+    assert_eq!(w.landings().len(), 1, "invulnerable while down");
+    assert!(w.log.iter().any(|(_, e)| matches!(*e, CombatEvent::Evaded { defender: who, .. } if who == defender)));
+    // The hand-back plays the get-up; a dodge mashed from its first tick rolls out at 0.5 s exactly.
+    w.actors[d].hand_back = true;
+    w.idle();
+    assert!(w.started(d, up));
+    let t0 = w.tick;
+    loop {
+        w.run(&[Command::default(), press(ActionClass::Dodge)]);
+        if w.actors[d].state.mov != up {
+            break;
+        }
+        assert!(w.tick.0 - t0.0 < 72, "no roll-out");
+    }
+    assert!(w.started(d, w.key("backstep")), "a neutral dodge out of the get-up is the backstep");
+    assert_eq!(w.tick.0 - t0.0, 30);
+}
+
+#[test]
+fn a_neutral_dodge_backsteps_and_a_directed_one_rolls() {
+    let mut w = World::with_sheet(Box::new(StandardRules::default()), &knockdown_sheet());
+    w.spawn(Vec3::ZERO, 0.0);
+    w.settle();
+    w.press(ActionClass::Dodge);
+    assert!(w.started(0, w.key("backstep")));
+    w.until_loco(0, 120);
+    let mut cmd = press(ActionClass::Dodge);
+    cmd.stick = Vec2::Y;
+    w.run(&[cmd]);
+    assert!(w.started(0, w.key("roll")));
+    let backstep = w.key("backstep");
+    assert!(w.actors[0].out.refusals.iter().any(|r| r.rule == backstep && r.reason == Refused::Still));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Consumables mid-fight (C32)
+
+/// An item-use move: sip at 0.8 s of 1.4 s, walking at half the walk speed on the upper body,
+/// half poise damage throughout, no cancel before 1.1 s.
+const USE_MOVE: &str = r#"moves: {
+        "use": (
+            category: Interact, classes: [Item], from: [Any], rank: 10,
+            slots: ["use.test.drink"], use_item: (sip: 0.8), move_scale: Some(0.5), layer: Upper,
+            armor: [(0.0, End, 0.5)],
+            windows: [Cancel([Move, Dodge, Guard], 1.1, End)],
+        ),"#;
+
+fn use_sheet_with(moves: &str) -> Result<CompiledSheet, Vec<sf_combat::SheetError>> {
+    let text = SHEET.replacen("moves: {", moves, 1);
+    assert_ne!(text, SHEET, "the test sheet has a moves map");
+    load(&text, &clip_len)
+}
+
+fn use_world() -> World {
+    let sheet = use_sheet_with(USE_MOVE).expect("use sheet loads");
+    let mut w = World::with_sheet(Box::new(StandardRules::default()), &sheet);
+    w.spawn(Vec3::ZERO, 0.0);
+    w.spawn(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+    w.settle();
+    w
+}
+
+/// `(tick, event)` of actor `i`'s item-use events.
+fn uses(w: &World, i: usize) -> Vec<(Tick, CombatEvent)> {
+    let who = w.actors[i].fighter.id;
+    w.log
+        .iter()
+        .filter(|(_, e)| matches!(*e, CombatEvent::ItemUse { who: x, .. } | CombatEvent::ItemUseCancelled { who: x } if x == who))
+        .copied()
+        .collect()
+}
+
+/// Actor 1 (the drinker) presses Item; actor 0 presses `attack` on the same tick (if any). Runs until
+/// the drinker is back in Loco; returns the drinker's start tick.
+fn drink(w: &mut World, attack: Option<ActionClass>) -> Tick {
+    let a0 = attack.map(press).unwrap_or_default();
+    w.run(&[a0, press(ActionClass::Item)]);
+    assert!(w.started(1, w.key("use")), "the drink starts on its press");
+    let start = w.tick;
+    w.until_loco(1, 400);
+    start
+}
+
+#[test]
+fn an_item_use_move_compiles_to_a_walking_upper_body_move_and_others_stay_clip() {
+    let s = use_sheet_with(USE_MOVE).unwrap();
+    let rule = |m: &str| s.rules.iter().find(|r| r.id == format!("test_sword.{m}")).unwrap().clone();
+    let drink = rule("use");
+    assert_eq!((drink.owner, drink.steer, drink.move_scale, drink.layer), (sf_action::Owner::Sim, true, 0.5, sf_action::Layer::Upper));
+    let light = rule("light1");
+    assert!(matches!(light.owner, sf_action::Owner::Clip { .. }));
+    assert_eq!((light.steer, light.move_scale, light.layer), (false, 1.0, sf_action::Layer::Full));
+    let spec = &s.moves.moves[&s.rule_key("use")];
+    assert_eq!(spec.sip, Some(sf_action::ClockTime::from_secs(0.8)));
+    assert_eq!(s.moves.moves[&s.rule_key("light1")].sip, None);
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+}
+
+#[test]
+fn item_use_load_checks() {
+    // A cancel before the sip warns (the use could end unspent).
+    let early = USE_MOVE.replace("Cancel([Move, Dodge, Guard], 1.1, End)", "Cancel([Dodge], 0.5, End)");
+    let s = use_sheet_with(&early).unwrap();
+    assert!(s.warnings.iter().any(|w| w.contains("before the sip")), "{:?}", s.warnings);
+    // A clip shorter than the sip (a mod's) keeps the move: a warning, the sip on the last tick.
+    let late = use_sheet_with(&USE_MOVE.replace("sip: 0.8", "sip: 1.4")).unwrap();
+    assert!(late.warnings.iter().any(|w| w.contains("past the move's end")), "{:?}", late.warnings);
+    let spec = &late.moves.moves[&late.rule_key("use")];
+    assert!(spec.sip.unwrap() < spec.length, "{:?} vs {:?}", spec.sip, spec.length);
+    // Only an Item move uses an item; the sip is a time >= 0; the scale in [0, 1].
+    for (from, to) in [("classes: [Item]", "classes: [Interact]"), ("sip: 0.8", "sip: -1.0"), ("Some(0.5)", "Some(1.5)")] {
+        let err = use_sheet_with(&USE_MOVE.replace(from, to)).unwrap_err();
+        assert!(err.iter().any(|e| e.message.contains("use_item") || e.message.contains("move_scale")), "{to}: {err:?}");
+    }
+}
+
+#[test]
+fn a_drink_sips_once_on_its_tick_walking_at_the_cap() {
+    let mut w = use_world();
+    // Full stick forward the whole time: the drink walks (it never runs) and keeps playing.
+    let stick = Command { stick: Vec2::Y, ..Command::default() };
+    let mut first = press(ActionClass::Item);
+    first.stick = Vec2::Y;
+    w.run(&[Command::default(), first]);
+    assert!(w.started(1, w.key("use")));
+    let start = w.tick;
+    for _ in 0..30 {
+        w.run(&[Command::default(), stick]);
+        assert_eq!(w.actors[1].state.mov, w.key("use"));
+        assert_eq!(format!("{:?}", w.actors[1].out.intent.gait), "Walk");
+        assert!(w.actors[1].out.intent.desired_velocity.length() > 0.0, "the stick steers the drink");
+    }
+    w.until_loco(1, 400);
+    // 0.8 s = 48 ticks; the start tick plays the first.
+    assert_eq!(uses(&w, 1), vec![(Tick(start.0 + 47), CombatEvent::ItemUse { who: w.actors[1].fighter.id, spend: true, apply: true })]);
+}
+
+#[test]
+fn a_hit_on_a_fighter_without_a_pool_cancels_the_drink_unspent() {
+    let mut w = use_world();
+    drink(&mut w, Some(ActionClass::Light));
+    assert_eq!(w.landings().len(), 1, "{:?}", w.log);
+    let who = w.actors[1].fighter.id;
+    let ev = uses(&w, 1);
+    assert_eq!(ev.len(), 1, "{ev:?}");
+    assert_eq!(ev[0].1, CombatEvent::ItemUseCancelled { who });
+    // Cancelled on the tick the reaction replaced the drink (the tick after the landing).
+    assert_eq!(ev[0].0, w.landings()[0].0.next());
+}
+
+#[test]
+fn a_held_poise_pool_flinches_and_the_drink_sips_after_the_hold() {
+    let mut w = use_world();
+    w.actors[1].fighter.vitals.poise = Some(Pool::full(100.0));
+    let start = drink(&mut w, Some(ActionClass::Light));
+    assert_eq!(w.landings().len(), 1, "{:?}", w.log);
+    let ev = uses(&w, 1);
+    assert_eq!(ev.len(), 1, "{ev:?}");
+    assert_eq!(ev[0].1, CombatEvent::ItemUse { who: w.actors[1].fighter.id, spend: true, apply: true });
+    // The flinch's hit-stop holds the drinker's clock: the sip comes later than unhit.
+    assert!(ev[0].0.0 > start.0 + 47, "{ev:?}");
+    // The armour halved the poise damage (light1 mv 1.0 x 10 per mv).
+    assert_eq!(w.actors[1].fighter.vitals.poise.unwrap().cur, 95.0);
+}
+
+#[test]
+fn spend_on_start_spends_on_the_press_and_applies_at_the_sip() {
+    let mut w = use_world();
+    w.movesets.use_item.spend_on_start = true;
+    let who = w.actors[1].fighter.id;
+    let start = drink(&mut w, None);
+    assert_eq!(
+        uses(&w, 1),
+        vec![
+            (start, CombatEvent::ItemUse { who, spend: true, apply: false }),
+            (Tick(start.0 + 47), CombatEvent::ItemUse { who, spend: false, apply: true }),
+        ]
+    );
+    // Interrupted: spent on the press, then cancelled, never applied.
+    let mut w = use_world();
+    w.movesets.use_item.spend_on_start = true;
+    let start = drink(&mut w, Some(ActionClass::Light));
+    let ev: Vec<_> = uses(&w, 1).into_iter().map(|(_, e)| e).collect();
+    assert_eq!(ev, vec![CombatEvent::ItemUse { who, spend: true, apply: false }, CombatEvent::ItemUseCancelled { who }]);
+    assert_eq!(uses(&w, 1)[0].0, start);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Roll by load (C27, combat-load.md)
+
+/// The knockdown sheet (roll + backstep) with a roll per load class: `roll` light, `roll_mid`
+/// medium (shorter), `roll_heavy` heavy (slower, shortest); the backstep in all but Over.
+fn load_text() -> String {
+    let text = knockdown_text()
+        .replace("rank: 20, still: true,", "rank: 20, still: true, load: [Light, Medium, Heavy],")
+        .replace(
+            "category: Dodge, classes: [Dodge], from: [Any], rank: 10,\n            slots: [\"dodge.test.roll\"],",
+            "category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Light],\n            slots: [\"dodge.test.roll\"],",
+        )
+        .replacen(
+            "        \"roll\": (",
+            r#"        "roll_mid": (
+            category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Medium],
+            slots: ["dodge.test.roll"], rate: 1.25, root_scale: 0.65, square_up: Stick,
+            cost: 12.0, iframes: [(0.02, 0.40, All)],
+            windows: [Cancel([Light, Heavy], 0.66, End), Cancel([Dodge], 0.71, End), Cancel([Move], 0.76, End), NoTurn(0.0, End)],
+        ),
+        "roll_heavy": (
+            category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Heavy],
+            slots: ["dodge.test.roll"], rate: 1.0, root_scale: 0.55, square_up: Stick,
+            cost: 12.0, iframes: [(0.02, 0.37, All)],
+            windows: [Cancel([Light, Heavy], 0.75, End), Cancel([Dodge], 0.80, End), Cancel([Move], 0.85, End), NoTurn(0.0, End)],
+        ),
+        "roll": ("#,
+            1,
+        );
+    assert!(text.contains("load: [Light],") && text.contains("load: [Light, Medium, Heavy]") && text.contains("\"roll_heavy\""), "the test sheet changed");
+    text
+}
+
+/// A fresh world with the load sheet, actor 0 at `load`, settled.
+fn load_world(text: &str, load: LoadClass) -> World {
+    let sheet = sf_combat::load(text, &clip_len).expect("load sheet loads");
+    let mut w = World::with_sheet(Box::new(StandardRules::default()), &sheet);
+    w.spawn(Vec3::ZERO, 0.0);
+    w.actors[0].load = load;
+    w.settle();
+    w
+}
+
+fn directed_dodge() -> Command {
+    let mut cmd = press(ActionClass::Dodge);
+    cmd.stick = Vec2::Y;
+    cmd
+}
+
+#[test]
+fn a_load_sheet_compiles_its_classes_without_warnings() {
+    let s = load(&load_text(), &clip_len).expect("loads");
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    let entry = |m: &str| &s.rules.iter().find(|r| RuleKey::of(&r.id) == s.rule_key(m)).unwrap().entry;
+    assert_eq!(entry("roll").load, vec![LoadClass::Light]);
+    assert_eq!(entry("roll_mid").load, vec![LoadClass::Medium]);
+    assert_eq!(entry("roll_heavy").load, vec![LoadClass::Heavy]);
+    assert_eq!(entry("backstep").load, vec![LoadClass::Light, LoadClass::Medium, LoadClass::Heavy]);
+    assert!(entry("light1").load.is_empty(), "attacks name no load");
+}
+
+#[test]
+fn a_directed_dodge_rolls_the_variant_of_its_load_class() {
+    let text = load_text();
+    for (load, mov) in [(LoadClass::Light, "roll"), (LoadClass::Medium, "roll_mid"), (LoadClass::Heavy, "roll_heavy")] {
+        let mut w = load_world(&text, load);
+        w.run(&[directed_dodge()]);
+        assert!(w.started(0, w.key(mov)), "{load:?} rolls {mov}, got {:?}", w.actors[0].state.mov);
+        // Variants tried before the pick were refused on the load class (the chooser stops at the first that passes).
+        assert!(w.actors[0].out.refusals.iter().all(|r| r.reason != Refused::Load || [w.key("roll"), w.key("roll_mid"), w.key("roll_heavy")].contains(&r.rule)));
+    }
+}
+
+#[test]
+fn over_the_cap_no_dodge_starts() {
+    let text = load_text();
+    let mut w = load_world(&text, LoadClass::Over);
+    w.run(&[directed_dodge()]);
+    assert!(!w.actors[0].out.started && w.actors[0].state.mov == loco(), "{:?}", w.actors[0].state.mov);
+    let roll = w.key("roll");
+    assert!(w.actors[0].out.refusals.iter().any(|r| r.rule == roll && r.reason == Refused::Load));
+    // A still press: the backstep is refused on load too, nothing starts.
+    let mut w = load_world(&text, LoadClass::Over);
+    w.press(ActionClass::Dodge);
+    let backstep = w.key("backstep");
+    assert!(!w.actors[0].out.started && w.actors[0].state.mov == loco());
+    assert!(w.actors[0].out.refusals.iter().any(|r| r.rule == backstep && r.reason == Refused::Load));
+    // Nothing fires from the buffer either.
+    for _ in 0..30 {
+        w.idle();
+        assert_eq!(w.actors[0].state.mov, loco());
+    }
+}
+
+#[test]
+fn a_still_dodge_backsteps_at_every_load_below_the_cap() {
+    let text = load_text();
+    for load in [LoadClass::Light, LoadClass::Medium, LoadClass::Heavy] {
+        let mut w = load_world(&text, load);
+        w.press(ActionClass::Dodge);
+        assert!(w.started(0, w.key("backstep")), "{load:?}");
+    }
+}
+
+#[test]
+fn a_sheet_without_load_rolls_in_every_class() {
+    let text = knockdown_text();
+    for load in [LoadClass::Light, LoadClass::Medium, LoadClass::Heavy, LoadClass::Over] {
+        let mut w = load_world(&text, load);
+        w.run(&[directed_dodge()]);
+        assert!(w.started(0, w.key("roll")), "{load:?}");
+    }
+    assert!(knockdown_sheet().warnings.is_empty());
+}
+
+#[test]
+fn a_load_sheet_missing_a_class_roll_warns() {
+    // Only the light roll: no roll at Medium or Heavy (the backstep is still, it doesn't count).
+    let text = knockdown_text()
+        .replace("rank: 20, still: true,", "rank: 20, still: true, load: [Light, Medium, Heavy],")
+        .replace(
+            "category: Dodge, classes: [Dodge], from: [Any], rank: 10,\n            slots: [\"dodge.test.roll\"],",
+            "category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Light],\n            slots: [\"dodge.test.roll\"],",
+        );
+    let s = load(&text, &clip_len).expect("loads");
+    let load_warnings: Vec<_> = s.warnings.iter().filter(|w| w.contains("no roll at load")).collect();
+    assert_eq!(load_warnings.len(), 2, "{:?}", s.warnings);
+    assert!(load_warnings[0].ends_with("Medium") && load_warnings[1].ends_with("Heavy"), "{load_warnings:?}");
 }

@@ -84,9 +84,9 @@ ER-style selection [M] with Veloren's gate fields (C-R1 §4): filter by legality
 - **Choice**: `sf_combat::roll(seed ^ SALT_PICK, fighter, tick)` over the summed weights (salts per stream: pick,
   react, aim; seed from the world's net seed). No legal row: `Close { to_m }` (the band of the best-weighted row out of
   reach) or `Wait`. Chains: a row's `chain` lists continuations, `on_hit` ones only after the previous move landed (ER).
-- **Output** `NpcIntent { Attack { move, class, dir, hold_ticks }, React(Reaction), Close { to_m }, Wait { ring_m }, Hold }`;
-  `npc::command` presses `class` with `stick` = the swing direction (decision 7), `hold_ticks` for charges, `view` at the
-  aim point and `face_view` set (no lock-on needed).
+- **Output** `NpcIntent { Attack { move }, React(Reaction), Close { to_m }, Wait { ring_m }, Hold }`;
+  `npc::command` (C6e) presses the move's class from the sheet (no swing direction: the move names its clip, decision 7 of
+  2026-11-30), `view` at the aim point and `face_view` set (no lock-on needed); charge holds come with C6e.
 
 Table shape (content RON, record kind `Tactics`, one per species or sheet; patchable like `Moveset`):
 
@@ -126,7 +126,7 @@ The NPC reads the player's `FightState`, which is the telegraph itself, so readi
 ## Telegraph lint (C6d)
 
 - At load, for every move a `Tactics` row names: `startup_s` = ticks from start to the first `Hit` window (authored
-  `Accept` holds count: that is how delayed swings are made, decision 10). Floor `telegraph.light_s` (Light, Offhand),
+  holds count: a slow windup phase, AN34 `phases`, runs move time on; that is how delayed swings are made, decision 10). Floor `telegraph.light_s` (Light, Offhand),
   `telegraph.heavy_s` (Heavy, `Charged` token, `Unblockable` or `Grab` rows).
 - Below the floor: `SheetWarning::TelegraphBelowFloor { tactics, move, startup_s, floor_s }` in the load log; the sheet still
   loads (warns, never refuses). Player-only moves are not linted.
@@ -249,3 +249,37 @@ Rows and verification: combat roadmap Stage 4 (and C8e in Stage 5).
 2. Where AI15's engage executor calls C6: `sf_ai_bevy → sf_combat` (Bevy-free leaf, cheap) is the expected edge; AI15 decides.
 3. The `ranged` pool's sharing between bows and spells, and its band and LOS rules: C0c.
 4. Morrowind skill → `skill` mapping and creature sheets from `Attack1-3`: C0d (combat-adapter.md).
+
+## As built (C6a, 2026-12-01)
+
+- `sf_combat::tokens`: `TokenBook { pools, cooldowns }`, `TokenPool`, `Holder` (+ `placement` at grant: what a thief must
+  beat), `TokenKind`, `TokenTuning` (`combat.npc.tokens.*`, `placement()` formula), `step(book, &TokenTuning, requests,
+  releases, tick)` (the tuning is a parameter beside the spec signature): expiries, releases, then sorted requests; robbed
+  and expired holds cool down too. `TokenRelease { Hold, Fighter, Target }`; `commit` on an attack start, `at_recovery` gives
+  the Recovery / ChainCap release. Bevy glue (`CombatSystems::Tokens`) lands with its first caller (C6e). Tests: `tokens_tests.rs`.
+
+## As built (C6b, 2026-12-01)
+
+- `sf_combat::npc`: `MoveReach` (`timing()` from the compiled move; travel / sweep / arc given by the caller until the bake
+  measures them, C6e), `Tactics` / `TacticRow` / `Gate` (RON; `token: Some(Melee)`; `phases` ignored until C6f),
+  `TargetView`, `NpcState { memory, cooldowns, waiting_since }`, `candidates()` + `pick(input, tactics, state, &PickTuning,
+  &TokenTuning) -> (NpcIntent, Option<TokenRequest>)`. A `band` overrides min and max; `Close` goes to its middle; the punish
+  rule compares startup only (travel is inside it); habits fade linearly (1 per `habit_decay_s`, deterministic) and gate at
+  `combat.npc.pick.habit_min` 1.0 (Guess, new). Tests: `npc_tests.rs` (seed 42 golden).
+
+## As built (C6c, 2026-12-01)
+
+- `sf_combat::npc_react`: `TargetTrace` (`Seen { tick, view, swing: Option<Swing> }`, 32 ticks), `delay_ticks` (rounded to the
+  tick, floor-clamped), `react(&ReactInput, &ReactOdds, &mut NpcState, &ReactTuning) -> Option<Reaction { Guard, Dodge(DodgeSide),
+  Parry { press_at } }>` (roll keyed on the swing's start; shares scaled to sum ≤ 1; `ParryTiming { open_ticks, window_ticks }` from
+  the guarding item), `counter(&CounterInput, ..) -> Option<TokenRequest>`, `aim_error`, `effective_skill`. `Tactics.skill` is
+  `Option` (`combat.npc.skill.default`; `from_ron` takes bare values for `Option` fields), `Tactics.react`; `NpcState.reacted_to`,
+  `aim_err_deg`; `NpcIntent::React`. `Swing.unblockable` / `no_parry` are given by the caller until the row flags exist (C6e).
+  Tests: `npc_react_tests.rs`.
+
+## As built (C6d, 2026-12-01)
+
+- `sf_combat::lint`: `telegraph(id, &Tactics, &CompiledSheet, &TelegraphFloors) -> Vec<SheetWarning>` (the table's record id is
+  a parameter beside the spec signature), `SheetWarning { TelegraphBelowFloor { tactics, mov, startup_s, floor_s }, MoveMissing }`
+  (`Display` for the load log), tunables `combat.npc.telegraph.light_s` / `heavy_s`. Heavy floor: a `Heavy` move or a `Charged`
+  row; the `Unblockable` / `Grab` row flags don't exist yet (C6e). Moves without hits are skipped. Tests: `lint_tests.rs`.

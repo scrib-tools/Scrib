@@ -39,6 +39,7 @@ mod ids;
 mod rule;
 mod state;
 mod step;
+mod time_warp;
 mod windows;
 
 #[cfg(test)]
@@ -53,6 +54,10 @@ mod tests_seat;
 mod tests_approach;
 #[cfg(test)]
 mod tests_warp;
+#[cfg(test)]
+mod tests_step;
+#[cfg(test)]
+mod tests_move_scale;
 
 pub use alias::{Aliased, SlotAliases};
 pub use approach::ApproachState;
@@ -67,15 +72,16 @@ pub use command::{
 pub use grip::{GRIP_INSET, GRIP_LATERAL, GRIP_MAX_GAP, GRIP_RAMP, GRIP_RISE, HandHold, LEFT, LedgeGrip, RIGHT, hold_target, hold_weight};
 pub use ids::{CharacterId, ClockTime, MovesetKey, PlayerId, RuleKey, SlotKey, TICK_HZ, TagId, TargetId, Tick, fnv1a32};
 pub use rule::{
-    Category, CompiledRule, Entry, Exit, ExitOn, ExitTo, Launch, LoadError, LookRule, Mode, MoveKind, MoveRule, ObstacleClass, Origin, Owner, Phase,
+    Category, CompiledRule, Entry, Exit, ExitOn, ExitTo, Launch, Layer, LoadClass, LoadError, LookRule, Mode, MoveKind, MoveRule, ObstacleClass, Origin, Owner, Phase,
     Prev, PrevKey, ProbeNeed, RuleSet, RuleSetBuilder, SquareUp, StickSide, WarpTarget, WindowPolicy,
 };
 pub use state::{
-    ActionClock, ActionState, BodyMemory, CharacterParams, Forced, GaitTable, InputBuffer, ModeProfile, ModeState, RATE_ONE, SWIM_PITCH_BELOW_M, SWIM_VERTICAL_RATIO, SeatState, Timers, WarpState,
+    ActionClock, ActionState, BodyMemory, CharacterParams, Forced, GaitTable, InputBuffer, ModeProfile, ModeState, Push, RATE_ONE, SWIM_PITCH_BELOW_M, SWIM_VERTICAL_RATIO, SeatState, Timers, WarpState,
 };
 pub use step::{ActionEvent, ActionOutput, ClipOutput, EventKind, Focus, MAX_SETTLE, Obstacle, Prompt, Refusal, Refused, SeatSense, Sense, StepCtx, SwimSense, WarpOutput, step};
 /// The root-path trait a [`SlotSource`] hands Warp moves (hosts implement or box it).
 pub use sf_anim::RootPath;
+pub use time_warp::{MAX_PHASES, TimeWarp};
 pub use windows::{Gates, HitMask, Located, SlotInfo, SlotSource, SlotTable, Window, WindowKind, buffering, gates, locate, open_windows};
 
 /// The framework's base move rules (A1: locomotion, air, landing bands, activation), loaded as

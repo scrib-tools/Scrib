@@ -31,7 +31,7 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `bevyrrowind/crates/mw_graphs/data/animation/graphs/mw_humanoid.animgraph.ron`, ~209 KB): base `locomotion` state
   machine (idle, walk, run, turn left/right, sneak, jump, swim, reactions) picked by parameter conditions
   (`:386-391`); nested stance machines (`hh`, `1h`, `2c`, `2w`); lock-on `strafe_walk`/`strafe_run` 8-way blends only
-  if the manifest has `loco.*` slots (it has none, `:14-24`); `upper` and `full` slots; torch arm layer.
+  if the manifest has `loco.*` slots (it has none, `:14-24`); `upper` and `full` slots; torch arm layer; above both slots, 24 attack accent `Additive` nodes (`upper` mask, one-frame `<G>@<s>.antic|.over` key poses, params `accent.<group>.<section>.*`, default 0; AN34b, driven by `mw_player_bevy` from the playing Morrowind section clip).
   Op stack order: `SpeedMatch` (0.5-2.2, `rate_share` 0.5, `gate speed_match`) `:941`, `StrideWarp` (max 1.2, `gate
   stride_warp`) `:968`, `FootPlacement` (unplant 20 deg, `gate on_ground`) `:977`, `Lean` (grade up 0.3, max 0.15 rad, rise with speed 0.2-1.2 m/s (none standing); trunk chest .45, upperChest .4, neck
   .15, then `counter` head .9 and upper arms .85 turned back toward their pre-lean pose, `GRAPH_FORMAT` 12 then, 16 today (`compiled.rs:626`); `gate lean`) `:995`, `HandIk` x2 `:1001`,
@@ -59,6 +59,12 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `anim.retarget` (library clips onto the humanoid rig) and `animgraph.compile`. The manifest
   `bevyrrowind/crates/mw_graphs/data/animation/sources.ron` maps slots to `source:clip` chains; only the CC0
   Quaternius UAL1/UAL2 packs ship (LFS). The game reads the last bake: re-run it after changing slots.
+- **Key-pose moves** (AN37, 2026-12-01): a graph clip `pose:<name>` is a `sf_anim::PoseSeq` RON at
+  `animation/poses/<name>.pose.ron` (shipped in `mw_graphs::builtin_source`, `mw_graphs/src/poses.rs`), cooked on each
+  actor skeleton by the `mw.anim.pose` step from Morrowind base clips (`Idle1h`, `WeaponOneHand@thrust.strike`...).
+  Nine combat moves (backstep, parry, riposte, kick, held 1H/2H/shield guards, parried recoil, jumping attack) fill
+  humanoid slots (`dodge.backstep`, `guard.*.hold`, ...). Bip01 joints: +Z forward, limbs flex about local Y.
+  `level-sparring` J previews them on the player (`mw_player_bevy/src/move_preview.rs`, full-body slot, in place).
 - **Distance curve** (B1, 2026-11-26): `ClipRules::distance: Some((curve: Start|Stop|Pivot))` makes the cook append a
   `distance` curve (`sf_anim/src/distance.rs`): path length of the root's XZ travel, from frame 0 (Start), minus the distance
   left to rest (Stop), signed from the slowest interior frame (Pivot); steps under `anim.cook.distance.rest_speed_mps` (0.05)

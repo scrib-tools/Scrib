@@ -20,6 +20,8 @@ bevy_color = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_enhanced_input.workspace = true
 bevy_gizmos = { workspace = true, optional = true }
+# Hit feel rumble (`feel`, C29: `GamepadRumbleRequest`); same features as `sf_camera_bevy`'s, so no new Bevy.
+bevy_input = { workspace = true, features = ["std", "bevy_reflect", "keyboard", "mouse", "gamepad"] }
 bevy_math = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 bevy_ui.workspace = true
@@ -33,10 +35,18 @@ sf_camera_bevy.workspace = true
 sf_combat.workspace = true
 sf_controller.workspace = true
 sf_coords.workspace = true
+# The difficulty and assist settings (`settings`, C28c): `ui.setting` records and the settings store.
+# Not behind a feature as sf_audio_bevy's bridge is: this crate already pulls bevy_ui and input.
+bevy_log.workspace = true
+sf_records.workspace = true
+sf_ui.workspace = true
+sf_ui_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy_time = { workspace = true, features = ["std"] }
+# The settings test reads a profile table (`SettingsStore::load_profile`).
+toml.workspace = true
 
 [lints]
 workspace = true

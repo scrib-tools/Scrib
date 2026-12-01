@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 pub use sf_controller::wrap_angle;
 
 pub use collision::{ArmCollision, ArmResult, CollisionParams};
-pub use comfort::{ComfortSettings, ShakeParams, TraumaShake, ViewChoice};
+pub use comfort::{ComfortSettings, ShakeParams, TraumaShake, ViewChoice, ViewKick};
 pub use first_person::{FirstPersonLook, LookLimits};
 pub use lockon::{BreakReason, Candidate, LockParams, LockTimers, SoftAimParams, acquire, locked_look, soft_aim, switch_target};
 pub use orbit::{ModeDistances, OrbitParams, OrbitPose, OrbitRig, RecentreParams, RigMode, Shoulder, recentre_behind};

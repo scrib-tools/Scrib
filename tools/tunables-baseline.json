@@ -1,9 +1,9 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 3185,
-    "T": 1211,
-    "C": 1476,
+    "rows": 3196,
+    "T": 1210,
+    "C": 1488,
     "?": 498
   },
   "crates": {
@@ -133,7 +133,7 @@
     "mw_combat": {
       "T": 0,
       "?": 4,
-      "C": 0,
+      "C": 1,
       "tunables": []
     },
     "mw_controls_bevy": {
@@ -242,7 +242,7 @@
     "mw_exterior_bevy": {
       "T": 7,
       "?": 1,
-      "C": 36,
+      "C": 44,
       "tunables": [
         "src/exterior.rs SUN_DEPTH_BIAS",
         "src/exterior.rs SUN_NORMAL_BIAS",
@@ -503,7 +503,7 @@
     "sf_action": {
       "T": 20,
       "?": 22,
-      "C": 5,
+      "C": 6,
       "tunables": [
         "src/brace.rs BRACE_FIRM_SPEED",
         "src/brace.rs BRACE_HALFLIFE",
@@ -559,7 +559,7 @@
     "sf_anim": {
       "T": 53,
       "?": 8,
-      "C": 6,
+      "C": 7,
       "tunables": [
         "src/annotate.rs CONTACT_RELEASE",
         "src/annotate.rs CONTACT_SPEED",
@@ -867,7 +867,7 @@
       ]
     },
     "sf_combat": {
-      "T": 10,
+      "T": 9,
       "?": 3,
       "C": 0,
       "tunables": [
@@ -879,7 +879,6 @@
         "src/shape.rs RADIUS_SCALE",
         "src/shape.rs SWEEP_STEPS",
         "src/sheet.rs Defaults.blend_in",
-        "src/sheet.rs HitStopDef.hold",
         "src/step.rs HOSTILE_RANGE"
       ]
     },
@@ -1740,7 +1739,7 @@
     "sf_texture_bevy": {
       "T": 1,
       "?": 2,
-      "C": 5,
+      "C": 6,
       "tunables": [
         "src/lib.rs SETTLE"
       ]

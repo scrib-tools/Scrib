@@ -658,3 +658,95 @@ fn jump_holds_in_the_air_and_lands_on_touchdown() {
     assert!(fall.iter().all(|h| h.is_finite()));
     eprintln!("fall: feet over pelvis, cm: stand {:.0}, air [{}]", before * 100.0, fmt(&fall));
 }
+
+/// `AN34b` (combat-clips.md "Per-phase rate and accents"): every melee section's two accents cook on the
+/// male and first-person skeletons as one-frame additive poses, finite; `Start` + `antic` at weight 1 is
+/// the `Max Attack` pose and `Max Attack` + `over` the `Hit` pose. In the humanoid graph over a slash in
+/// the full-body slot, an accent weight bends the upper body only, and weight 0 is the swing as cooked.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn attack_accents_are_key_poses_over_the_upper_body() {
+    use mw_graphs::build::{ACCENTS, accent_param, accent_sections};
+    use sf_anim::{LocalPose, apply_additive};
+    let Some((_, vfs)) = install() else { return };
+    for hs in [&HUMANOID_SETS[0], &HUMANOID_SETS[3]] {
+        let mut set = humanoid(&vfs, hs);
+        let rm = set.skeleton.root_motion_joint();
+        let n = set.skeleton.len();
+        let mut checked = 0;
+        for (g, sec) in accent_sections() {
+            let Some(group) = set.group(g) else { continue };
+            let Some(s) = group.section(sec) else { continue };
+            let key = |name: &str| group.events.iter().find(|e| e.name == name && e.payload == sec && e.time >= s.start - 1e-4 && e.time <= s.stop + 1e-4);
+            let max_attack = key("attack.charge").and_then(|e| e.end).unwrap_or_else(|| panic!("{}: {g} {sec} has no Max Attack", hs.name));
+            let hit = key("attack.hit").map_or_else(|| panic!("{}: {g} {sec} has no Hit", hs.name), |e| e.time);
+            let start = s.start;
+            let whole = set.cooked(&format!("{g}@{sec}")).unwrap();
+            let pose_at = |t: f32| {
+                let mut p = LocalPose::new(n);
+                whole.sample(t - start, &mut p, None);
+                p
+            };
+            for (accent, from, to) in [("antic", start, max_attack), ("over", max_attack, hit)] {
+                let tag = format!("{} {g}@{sec}.{accent}", hs.name);
+                let clip = set.cooked(&format!("{g}@{sec}.{accent}")).unwrap_or_else(|e| panic!("{tag}: {e}"));
+                assert!(clip.meta.additive && clip.frame_count == 1, "{tag}: additive {} frames {}", clip.meta.additive, clip.frame_count);
+                let mut delta = LocalPose::new(n);
+                clip.sample(0.0, &mut delta, None);
+                let mut pose = pose_at(from);
+                let under = pose.clone();
+                apply_additive(&mut pose, &delta, 0.0, None);
+                let want = pose_at(to);
+                let mut worst = 0.0f32;
+                for j in 0..n {
+                    let (d, u) = (delta.get(j), under.get(j));
+                    assert!(d.rotation.is_finite() && d.translation.is_finite() && d.scale.is_finite(), "{tag}: NaN at {j}");
+                    assert_eq!(pose.get(j).rotation, u.rotation, "{tag}: weight 0 moved joint {j}");
+                    if Some(j) == rm {
+                        continue; // the section clip's root motion is extracted, the accent's is not
+                    }
+                    let mut full = under.clone();
+                    apply_additive(&mut full, &delta, 1.0, None);
+                    worst = worst.max(full.get(j).rotation.angle_between(want.get(j).rotation));
+                }
+                assert!(worst < 0.02, "{tag}: {from} + accent misses {to} by {worst} rad");
+                checked += 1;
+            }
+        }
+        assert!(checked >= 24, "{}: {checked} accents checked", hs.name);
+    }
+
+    // In the graph: a slash in the full-body slot, accents 0 vs `antic` 1 at Max Attack.
+    let mut set = humanoid(&vfs, &HUMANOID_SETS[0]);
+    let (g, sec) = ("WeaponOneHand", "slash");
+    let group = set.group(g).unwrap();
+    let s = group.section(sec).unwrap();
+    let max_attack = group.events.iter().find(|e| e.name == "attack.charge" && e.payload == sec && e.time >= s.start).and_then(|e| e.end).unwrap();
+    let to_max = max_attack - s.start;
+    let mut sims: Vec<Sim> = (0..2).map(|_| sim(&mut set, Template::Humanoid)).collect();
+    for (i, s) in sims.iter_mut().enumerate() {
+        for (g, sec) in accent_sections() {
+            for a in ACCENTS {
+                assert!(s.graph.param(&accent_param(g, sec, a)).is_some(), "no param {}", accent_param(g, sec, a));
+            }
+        }
+        s.run(0.5, DT);
+        let req = s.request(&format!("{g}@{sec}")).expect("slash is a slot clip");
+        s.play_slot(slots::FULL, req).unwrap();
+        if i == 1 {
+            s.set(&accent_param(g, sec, "antic"), 1.0);
+        }
+        s.run(to_max, DT);
+    }
+    let skeleton = &sims[0].skeleton;
+    let (thigh, arm) = (skeleton.find("Bip01 L Thigh").unwrap(), skeleton.find("Bip01 R UpperArm").unwrap());
+    let (a, b) = (&sims[0].out.pose, &sims[1].out.pose);
+    for j in 0..skeleton.len() {
+        assert!(b.get(j).rotation.is_finite() && b.get(j).translation.is_finite(), "NaN at joint {j}");
+    }
+    let leg = a.get(thigh).rotation.angle_between(b.get(thigh).rotation);
+    let bend = a.get(arm).rotation.angle_between(b.get(arm).rotation);
+    eprintln!("accent antic 1 at Max Attack: right upper arm {bend:.4} rad, left thigh {leg:.6} rad");
+    assert!(leg < 1e-4, "the accent moved the legs by {leg} rad");
+    assert!(bend > 1e-3, "the accent did not bend the arm ({bend} rad)");
+}

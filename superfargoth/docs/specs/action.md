@@ -51,7 +51,7 @@ you want", R8 §1.2):
 | `Warp` | the baked root track, warped onto a target, playhead from planned progress | `Progress` root mode | vault, mantle, ledge catch, climb up, ladder ends, sit, door, lever |
 | `Docked` | the mover, along an edge or ladder | `Progress` or cycle by edge distance | hang, shimmy, ladder climb |
 | `Clip` | the baked root track at the action clock, with turn-rate and lunge windows, played through the move's `TimeWarp` (one rate, or per phase: combat.md "Moveset sheet") | `Progress` (seconds) | attacks, dodges, reactions, paired moves |
-| `Physics` | `sf_ragdoll` | `PoseInput` | knockdown, death, ragdoll victim |
+| `Physics` | the shell's physics layer (`sf_ragdoll`, a content layer such as Delirium): asked on the start tick (`ActionOutput::takeover`, the blow from `ActionState::push`), held until `Sense::handed_back` fires its `ExitOn::HandBack` exit (built C2c 2026-12-01) | `PoseInput` | knockdown, death, ragdoll victim |
 
 Gameplay never reads the evaluated pose. It reads **baked** data sampled on the action clock: root
 tracks, windows, contact times, end poses, weapon socket tracks (R6 adopt 1). That is what makes
@@ -171,7 +171,8 @@ moveset sheet. The action layer reads them on the action clock.
 | `cancel(class)` | a latched `class` request may start its move here (execute) |
 | `tail` | traversal: the last contact ended; `cancel(Move, Jump, Dodge, Down)` open |
 | `turn(rate)` / `no_turn` | gameplay yaw tracks stick or target at `rate`; none inside `no_turn` |
-| `lunge(min, max, standoff)` | root translation scaled toward the target, clamped (R6 §5) |
+| `lunge(min, max, standoff)` | root translation scaled toward the target, clamped (R6 §5); designed, not built |
+| `step(max, stop, cone)` | additive clamped step along the facing toward the target (combat.md "Attack step-in", C4w) |
 | `warp(target, profile)` | Warp owner: where the correction is applied |
 | `contact(hand/foot, side)` | inferred contacts: IK latching, validation, `tail` start |
 | `launch(velocity, air_control)` / `gravity_off` | air and traversal phases |

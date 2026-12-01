@@ -46,11 +46,18 @@
 
 pub mod avatar;
 pub mod combat;
+pub mod combat_noise;
+pub mod defense;
 pub mod dummy;
 pub mod feel;
 pub mod grip;
+pub mod hit_feel;
 pub mod hud;
+pub mod move_preview;
+pub mod npc_fighters;
+pub mod poise;
 pub mod swim_keys;
+pub mod takeover;
 pub mod vitals;
 
 use std::collections::{HashMap, VecDeque};
@@ -165,6 +172,7 @@ pub fn is_seat_clip(name: &str) -> bool {
 /// A baked slot clip: its length and root track (action.md B2a; a cooked clip is a `RootPath`).
 /// A traversal slot without one refuses its move (`Refused::NoRootPath`: the mantle falls back to
 /// a plain jump); a combat slot without one is dropped by the sheet.
+#[derive(Clone)]
 pub struct SlotClip {
     pub slot: String,
     pub clip: Arc<Clip>,
@@ -172,7 +180,7 @@ pub struct SlotClip {
 
 /// The clips of [`player_slots`] and the seat clips ([`is_seat_clip`]) the host could load, and
 /// the skeleton they were cooked for (the weapon socket tracks are sampled on it).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct PlayerClips {
     pub slots: Vec<SlotClip>,
     pub skeleton: Option<Arc<Skeleton>>,
@@ -184,9 +192,15 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         app.add_plugins(EnhancedInputPlugin);
     }
     let reach_m = activate_reach_m(db.as_deref());
+    hit_feel::add(app, db.clone());
+    combat_noise::add(app);
+    poise::add(app, db.clone());
+    defense::add(app, db.clone());
     let sheet = combat::load_sheet(&clips);
     let seat_names = clips.slots.iter().map(|c| &c.slot).filter(|s| is_seat_clip(s)).cloned();
-    let avatar_slots = avatar::AvatarSlots::new(player_slots().into_iter().chain(seat_names), clips.slots.iter().map(|c| (c.slot.clone(), c.clip.duration)));
+    let avatar_slots = avatar::AvatarSlots::new(player_slots().into_iter().chain(seat_names), clips.slots.iter().map(|c| (c.slot.clone(), c.clip.duration)))
+        .with_accents(clips.slots.iter().map(|c| (c.slot.as_str(), &*c.clip)));
+    bevy_log::info!("player: {} attack slot clips carry accents (Morrowind sections)", avatar_slots.accent_count());
     let seat_sets = sf_interaction_bevy::SeatClipSets::from_names(clips.slots.iter().map(|c| c.slot.as_str()), SEAT_FALLBACK_FAMILY);
     mw_controls_bevy::add(app);
     app.add_plugins((SfActionPlugin::<Physics>::default(), ActionInputPlugin, SfCameraPlugin::<Physics>::default()))
@@ -1097,6 +1111,8 @@ mod tests_avatar;
 mod tests_feel;
 #[cfg(test)]
 mod tests_combat;
+#[cfg(test)]
+mod tests_npc;
 #[cfg(test)]
 mod tests_sparring;
 #[cfg(test)]

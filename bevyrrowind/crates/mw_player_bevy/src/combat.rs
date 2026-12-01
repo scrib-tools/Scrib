@@ -41,8 +41,9 @@
 //!   (damage x 0.35, stamina taken, a flinch instead of a reaction), a guarded hit that empties
 //!   stamina breaks it (`guard.break`), regen runs at half rate. First person the body follows the
 //!   view at the guard's turn rate (free yaw, attack pitch limits). HUD cue: not yet.
-//! - **Rules.** [`ModernRules`]: `sf_combat::StandardRules` as a resource (the classic rules
-//!   would replace it, combat-adapter.md "Rules").
+//! - **Rules.** [`ModernRules`]: `mw_combat::modern::ModernRules` as a resource (C13: Morrowind damage,
+//!   armour and resistances, filled by `crate::defense`; the classic rules would replace it,
+//!   combat-adapter.md "Rules").
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -59,11 +60,13 @@ use sf_anim_graph::{MontageClip, SlotId, SlotRequest};
 use sf_character::{Readiness, ReadyChange, ReadyClip};
 use sf_character_bevy::{CharacterReadiness, CharacterSystems};
 use sf_combat::{
-    CombatRules, CompiledSheet, Contact, Fighter, Outcome, PoolDelta, RegenState, SocketTracks, StandardRules, Swing, SwingPlan,
+    CombatRules, CompiledSheet, Contact, Fighter, Outcome, PoolDelta, RegenState, SocketTracks, Swing, SwingPlan,
 };
 use sf_combat_bevy::{
     CombatData, CombatSystems, Combatant, LockMarkerPlugin, LockMarkerTemplate, LockOwner, SfCombatPlugin, SfLockOnPlugin,
 };
+/// The enemy bar options (C30), for the test levels' keys.
+pub use sf_combat_bevy::CombatHudSettings;
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
 use sf_physics_bevy::Physics;
@@ -79,9 +82,10 @@ pub const UNSHEETED_VITALS: [f32; 2] = [100.0, 100.0];
 /// block only with a weapon or shield ready).
 const ATTACKS: ClassSet = ClassSet::of(&[ActionClass::Light, ActionClass::Heavy, ActionClass::Guard]);
 
-/// The modern combat rules as a resource (`sf_combat::StandardRules`).
-#[derive(Resource, Clone, Copy, Debug, Default)]
-pub struct ModernRules(pub StandardRules);
+/// The modern combat rules as a resource (`mw_combat::modern::ModernRules`: `StandardRules` with
+/// Morrowind's numbers and a per-character stats table, filled by `crate::defense`).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct ModernRules(pub mw_combat::modern::ModernRules);
 
 impl CombatRules for ModernRules {
     fn begin_swing(&self, swing: &Swing) -> SwingPlan {
@@ -106,6 +110,184 @@ impl CombatRules for ModernRules {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct PlayerCombat {
     pub sheet: Option<CompiledSheet>,
+}
+
+/// Which timing the Morrowind swings play (the feel gate's clip-source key, combat.md row C-G): AN34's
+/// per-phase retime, or the clips at their own speed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClipSource {
+    /// AN34 phase rates (`mw.combat.clips.rate.*`).
+    #[default]
+    Retimed,
+    /// Every phase at rate 1: Morrowind's own timing.
+    Raw,
+}
+
+impl ClipSource {
+    /// The other source (the key cycles them; a key-pose source joins with AN37).
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Retimed => Self::Raw,
+            Self::Raw => Self::Retimed,
+        }
+    }
+
+    /// Its overlay name.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Retimed => "Morrowind retimed",
+            Self::Raw => "Morrowind raw",
+        }
+    }
+}
+
+/// The swing feel's live settings (combat.md row C-G): the clip source, the hit feel switch and the
+/// cook's tunables (`mw_combat::windows::TUNABLES`, `mw_combat::accent::TUNABLES`; [`live_tunables`]). A
+/// change re-cooks the sheet ([`retune_sheet`]) and copies the hit feel into `HitFeelSettings`; the
+/// accents read it each tick. Default: the declared defaults, retimed, hit feel as `HitFeelSettings`.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct CombatTuning {
+    pub source: ClipSource,
+    pub hit_feel: bool,
+    pub windows: mw_combat::windows::WindowParams,
+    pub accent: mw_combat::accent::AccentParams,
+    /// Morrowind poise (C3a-mw): pool formula and the framework's poise numbers.
+    pub poise: mw_combat::poise::PoiseParams,
+    /// A knockdown blow's push per motion value, N·s ([`mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV`]; C2c).
+    pub knockdown_impulse_per_mv: f32,
+    /// When world NPCs become fighters and walkers again (C17a, `mw_combat::npc`).
+    pub npc: mw_combat::npc::NpcParams,
+    /// Equip load (C27): the Morrowind ratio's share and the framework's roll tiers.
+    pub load: mw_combat::load::LoadParams,
+    pub load_tiers: sf_combat::LoadTiers,
+    /// How far a landed hit is heard (C15, `mw_combat::noise`).
+    pub noise: mw_combat::noise::NoiseParams,
+}
+
+impl Default for CombatTuning {
+    fn default() -> Self {
+        Self {
+            source: ClipSource::default(),
+            hit_feel: sf_combat_bevy::HitFeelSettings::default().enabled,
+            windows: mw_combat::windows::WindowParams::default(),
+            accent: mw_combat::accent::AccentParams::default(),
+            poise: mw_combat::poise::PoiseParams::default(),
+            knockdown_impulse_per_mv: mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(),
+            npc: mw_combat::npc::NpcParams::default(),
+            noise: mw_combat::noise::NoiseParams::default(),
+            load: mw_combat::load::LoadParams::default(),
+            load_tiers: sf_combat::LoadTiers::default(),
+        }
+    }
+}
+
+impl CombatTuning {
+    /// The window params the cook uses: [`Self::windows`], every phase and reaction rate 1 for [`ClipSource::Raw`].
+    pub fn cook_params(&self) -> mw_combat::windows::WindowParams {
+        let mut p = self.windows;
+        if self.source == ClipSource::Raw {
+            p.rates = [1.0; 4];
+            p.react = p.react.raw();
+        }
+        p
+    }
+
+    /// [`Self::windows`] and [`Self::accent`] from `read` (the tunables store's live values).
+    pub fn read_tunables(&mut self, read: impl Fn(&mw_combat::sf_tunables::Def<f32>) -> f32) {
+        self.windows = mw_combat::windows::WindowParams::from_values(&read);
+        self.accent = mw_combat::accent::AccentParams::from_values(&read);
+        self.poise = mw_combat::poise::PoiseParams::from_values(&read);
+        self.knockdown_impulse_per_mv = read(&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV);
+        self.npc = mw_combat::npc::NpcParams::from_values(&read);
+        self.noise = mw_combat::noise::NoiseParams::from_values(&read);
+        self.load = mw_combat::load::LoadParams::from_values(&read);
+        self.load_tiers = sf_combat::LoadTiers::from_values(&read);
+    }
+}
+
+/// The tunables [`CombatTuning`] reads: the cook's windows, rates and step-in, the reactions, the accents, poise, then
+/// the knockdown push, then the NPC fighters' promotion, then the combat noise, then the equip load (the game's share, the framework's tiers).
+pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::Def<f32>> {
+    mw_combat::windows::TUNABLES
+        .into_iter()
+        .chain(mw_combat::react::TUNABLES)
+        .chain(mw_combat::accent::TUNABLES)
+        .chain(mw_combat::poise::TUNABLES)
+        .chain([&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV])
+        .chain(mw_combat::npc::TUNABLES)
+        .chain(mw_combat::noise::TUNABLES)
+        .chain(mw_combat::load::TUNABLES)
+        .chain(sf_combat::load::TUNABLES)
+}
+
+/// Whether the player's camera is in first person (the feel gate's overlay; [`face_view`] keeps it).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayerView {
+    pub first_person: bool,
+}
+
+/// The baked clips the sheet was cooked from, kept to re-cook it ([`retune_sheet`]).
+#[derive(Resource, Clone, Default)]
+pub struct SheetClips(pub PlayerClips);
+
+/// Re-cooks the sheet when [`CombatTuning`]'s source or cook params change (not on its first frame: the
+/// startup sheet is the default cook): the new sheet replaces the player's rules (`ActionRules`, the
+/// dummies' too), its moveset in `CombatData` and [`PlayerCombat`]. A run without baked clips, or a cook
+/// that doesn't compile, keeps the sheet it has. ([`follow_tuning`] copies the rest.)
+#[allow(clippy::needless_pass_by_value)]
+pub fn retune_sheet(
+    tuning: Res<CombatTuning>,
+    clips: Res<SheetClips>,
+    mut cooked: Local<Option<(ClipSource, mw_combat::windows::WindowParams)>>,
+    mut rules: ResMut<sf_action_bevy::ActionRules>,
+    mut data: ResMut<CombatData>,
+    mut player: ResMut<PlayerCombat>,
+) {
+    let key = (tuning.source, tuning.windows);
+    let first = cooked.is_none();
+    if cooked.replace(key) == Some(key) || first || clips.0.slots.is_empty() {
+        return;
+    }
+    let Some(sheet) = load_sheet_with(&clips.0, &tuning.cook_params()) else {
+        warn!("combat: the re-cooked sheet doesn't compile; the sheet in play stays");
+        return;
+    };
+    info!("combat: sheet {} re-cooked ({})", sheet.id, tuning.source.label());
+    *rules = crate::rules(&clips.0.slots, Some(&sheet));
+    data.movesets.insert(sheet.clone());
+    player.sheet = Some(sheet);
+}
+
+/// Copies [`CombatTuning`]'s hit feel switch into `HitFeelSettings`, its accent params into the avatar
+/// slots (the accents read them each tick) and its poise numbers into the movesets (`crate::poise`).
+#[allow(clippy::needless_pass_by_value)]
+pub fn follow_tuning(
+    tuning: Res<CombatTuning>,
+    mut feel: ResMut<sf_combat_bevy::HitFeelSettings>,
+    avatar_slots: Option<ResMut<crate::avatar::AvatarSlots>>,
+    data: Option<ResMut<CombatData>>,
+    load_tiers: Option<ResMut<sf_combat_bevy::CombatLoadTiers>>,
+) {
+    if let Some(mut tiers) = load_tiers
+        && tiers.0 != tuning.load_tiers
+    {
+        tiers.0 = tuning.load_tiers;
+    }
+    if let Some(mut data) = data
+        && data.movesets.poise != tuning.poise.tuning()
+    {
+        data.movesets.poise = tuning.poise.tuning();
+    }
+    if feel.enabled != tuning.hit_feel {
+        feel.enabled = tuning.hit_feel;
+        info!("combat: hit feel {}", if tuning.hit_feel { "on" } else { "off" });
+    }
+    if let Some(mut slots) = avatar_slots
+        && slots.accent_params != tuning.accent
+    {
+        slots.accent_params = tuning.accent;
+    }
 }
 
 /// Whether the weapon is drawn (the player body; module docs).
@@ -185,10 +367,42 @@ pub struct StancePlay(Option<(SlotId, Readiness)>);
 #[action_output(bool)]
 pub struct ReadyWeaponAction;
 
-/// Compiles the sword sheet against `clips`' lengths (warnings and errors logged).
+/// The attack keys of strike slot `slot` off its baked clip (C4): `Min Attack`..`Max Attack` from its
+/// `attack.charge` window, `Min Hit`, `Hit` (else the clip's end: the strike is cut `Start`..`Hit`), and its
+/// follow slots' lengths ([`mw_combat::windows::follow_slot`]). `None` for a clip without the keys (a library swing).
+pub fn strike_keys(clips: &PlayerClips, slot: &str) -> Option<mw_combat::windows::AttackKeys> {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_HIT, ATTACK_MIN_HIT};
+    use mw_combat::windows::{AttackKeys, FollowSize, follow_slot};
+    let clip = |s: &str| clips.slots.iter().find(|c| c.slot == s).map(|c| &c.clip);
+    let strike = clip(slot)?;
+    let charge = strike.events.iter().find(|e| e.name == ATTACK_CHARGE)?;
+    let at = |name: &str| strike.events.iter().find(|e| e.name == name && e.payload == charge.payload).map(|e| e.time);
+    let hit = at(ATTACK_HIT).unwrap_or(strike.duration);
+    let lens = FollowSize::ALL.map(|size| clip(&follow_slot(slot, size)).map(|c| c.duration));
+    AttackKeys::from_strike(charge.time, charge.end?, at(ATTACK_MIN_HIT), hit, lens)
+        .inspect_err(|e| warn!("combat: {slot}'s keys don't cook ({e}); its authored windows stand"))
+        .ok()
+}
+
+/// Compiles the sword sheet against `clips`' lengths, its Morrowind swings cooked from their clips' keys
+/// ([`strike_keys`], `mw_combat::windows::cook_sheet`; warnings and errors logged).
 pub fn load_sheet(clips: &PlayerClips) -> Option<CompiledSheet> {
+    load_sheet_with(clips, &mw_combat::windows::WindowParams::default())
+}
+
+/// [`load_sheet`] with the cook's params `p` (the live tunables, [`CombatTuning::cook_params`]).
+pub fn load_sheet_with(clips: &PlayerClips, p: &mw_combat::windows::WindowParams) -> Option<CompiledSheet> {
     let len = |slot: &str| clips.slots.iter().find(|c| c.slot == slot).map(|c| c.clip.duration);
-    match sf_combat::load(mw_combat::SWORD_1H, &len) {
+    let mut def = match mw_combat::parse_sheet(mw_combat::SWORD_1H) {
+        Ok(def) => def,
+        Err(e) => {
+            warn!("combat sheet {}: {}; the player has no combat", e.sheet, e.message);
+            return None;
+        }
+    };
+    let cooked = mw_combat::windows::cook_sheet(&mut def, &|slot| strike_keys(clips, slot), p);
+    info!("combat: sheet {} cooks {cooked:?} from the clips' text keys", def.id);
+    match sf_combat::compile(&def, &len) {
         Ok(sheet) => {
             for w in &sheet.warnings {
                 warn!("combat sheet {}: {w}", sheet.id);
@@ -227,6 +441,14 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
     if !app.is_plugin_added::<LockMarkerPlugin>() {
         app.add_plugins(LockMarkerPlugin);
     }
+    // Enemy target and boss bars (C30; their options rows come with the settings plugin below).
+    if !app.is_plugin_added::<sf_combat_bevy::EnemyBarsPlugin>() {
+        app.add_plugins(sf_combat_bevy::EnemyBarsPlugin);
+    }
+    // Difficulty and assists from the options screen (C28c).
+    if !app.is_plugin_added::<sf_combat_bevy::settings::CombatSettingsPlugin>() {
+        app.add_plugins(sf_combat_bevy::settings::CombatSettingsPlugin);
+    }
     app.init_resource::<ModernRules>();
     if let Some(sheet) = &sheet {
         let tracks = sockets(clips, sheet);
@@ -236,11 +458,18 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
         info!("combat: sheet {} with {} slots, {} moves", sheet.id, sheet.slots.len(), sheet.moves.moves.len());
     }
     crate::vitals::add(app);
+    crate::takeover::add(app);
+    crate::npc_fighters::add(app);
     app.insert_resource(PlayerCombat { sheet })
         .insert_resource(StanceClips::from_clips(clips))
+        .insert_resource(SheetClips(clips.clone()))
+        .init_resource::<CombatTuning>()
+        .init_resource::<PlayerView>()
+        .add_message::<PlayerItemUse>()
+        .add_systems(Update, ((retune_sheet, follow_tuning).before(CharacterSystems), player_item_use))
         .add_systems(Update, ((arm, ready_weapon, show_stance).chain().after(crate::apply_mode).before(CharacterSystems), tag_crosshair))
         .add_systems(RunFixedMainLoop, face_view.in_set(sf_action_bevy::ActionSystems::Gather))
-        .add_systems(FixedUpdate, advance_stance.before(CombatSystems::Gate))
+        .add_systems(FixedUpdate, (advance_stance, withhold_item).chain().before(CombatSystems::Gate))
         .add_systems(PostUpdate, play_stance.after(crate::avatar::feed::<Physics>).in_set(sf_anim_bevy::AnimSystems::Probe));
     #[cfg(feature = "debug")]
     app.add_systems(Update, toggle_gizmos);
@@ -250,10 +479,12 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
 /// is in first person (`Command::face_view`: attacks square up to the view and soft-aim around
 /// it, no hard lock-on; camera.md "First person"). The view choice reaches gameplay only as this
 /// input bit, as the look does through `Command::view`.
-fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut PlayerInput>) {
+fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut PlayerInput>, mut view: ResMut<PlayerView>) {
     for cam in &cameras {
         if let Ok(mut input) = players.get_mut(cam.follow) {
-            input.sampler.set_face_view(cam.view() == ViewChoice::FirstPerson);
+            let first_person = cam.view() == ViewChoice::FirstPerson;
+            input.sampler.set_face_view(first_person);
+            view.set_if_neq(PlayerView { first_person });
         }
     }
 }
@@ -301,6 +532,7 @@ fn arm(
         let fighter = mw_combat::fighter(PLAYER_CHARACTER, sheet, health, fatigue, (p.radius, p.height), true);
         let mut combatant = Combatant::new(fighter);
         combatant.withheld = ATTACKS;
+        combatant.withheld.insert(ActionClass::Item);
         commands.entity(entity).insert((combatant, Stance::Sheathed, StancePlay::default(), LockOwner::default()));
     }
 }
@@ -312,10 +544,69 @@ pub(crate) fn spawn_lock(commands: &mut Commands, keymap: &sf_ui::Keymap, body: 
     mw_controls_bevy::bind(commands, keymap, mw_controls_bevy::Control::LockOn, lock, |_, _| {});
 }
 
-/// Withholds the attacks unless drawn (so while drawing and sheathing too).
+/// Withholds the attacks unless drawn (so while drawing and sheathing too); the item bit is
+/// [`withhold_item`]'s.
 fn set_stance(stance: &mut Stance, combatant: &mut Combatant, to: Stance) {
     *stance = to;
+    let item = combatant.withheld.contains(ActionClass::Item);
     combatant.withheld = if to == Stance::Drawn { ClassSet::EMPTY } else { ATTACKS };
+    if item {
+        combatant.withheld.insert(ActionClass::Item);
+    }
+}
+
+/// The item the use-item press consumes is ready (C32; combat-adapter.md "Consumables (C32)"): the
+/// inventory host keeps it while its quick stack has a piece left and answers the drink's
+/// `sf_combat_bevy::ItemUse`. Without it (or not ready) the press does nothing.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct QuickItem {
+    pub ready: bool,
+}
+
+/// Fixed tick, before the combat gate: `Item` is withheld without a ready [`QuickItem`] and while a
+/// draw or sheathe plays (both use the upper-body slot).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn withhold_item(mut bodies: Query<(&Stance, Option<&QuickItem>, &mut Combatant), With<PlayerBody>>) {
+    for (stance, quick, mut combatant) in &mut bodies {
+        let refuse = !quick.is_some_and(|q| q.ready) || matches!(stance, Stance::Changing(_));
+        if refuse != combatant.withheld.contains(ActionClass::Item) {
+            if refuse {
+                combatant.withheld.insert(ActionClass::Item);
+            } else {
+                combatant.withheld.remove(ActionClass::Item);
+            }
+        }
+    }
+}
+
+/// The player's drink reached its sip, or ended before it (C32): what the inventory host answers. `Used`:
+/// take one piece of the quick item (`spend`) and apply it to the player (`apply`; one event with both by
+/// default, `combat.use.spend_on_start` splits them). `Cancelled`: nothing applies.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerItemUse {
+    Used { spend: bool, apply: bool },
+    Cancelled,
+}
+
+/// The framework's item-use messages of a player body, as [`PlayerItemUse`].
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn player_item_use(
+    mut uses: MessageReader<sf_combat_bevy::ItemUse>,
+    mut cancels: MessageReader<sf_combat_bevy::ItemUseCancelled>,
+    players: Query<(), With<PlayerBody>>,
+    mut out: MessageWriter<PlayerItemUse>,
+) {
+    for u in uses.read().filter(|u| players.contains(u.who)) {
+        out.write(PlayerItemUse::Used { spend: u.spend, apply: u.apply });
+    }
+    for _ in cancels.read().filter(|c| players.contains(c.who)) {
+        out.write(PlayerItemUse::Cancelled);
+    }
+}
+
+/// Whether the body plays an upper-body move (C32: a drink): a draw or sheathe waits for it.
+fn upper_move(rules: Option<&sf_action_bevy::ActionRules>, character: &ActionCharacter) -> bool {
+    rules.and_then(|r| r.rules.get(character.state.mov)).is_some_and(|r| r.rule.layer == sf_action::Layer::Upper)
 }
 
 /// Starts a draw or sheathe of `clip` towards `to`; a clip of no length ends it at once.
@@ -324,17 +615,22 @@ fn start_change(stance: &mut Stance, combatant: &mut Combatant, to: Readiness, c
     set_stance(stance, combatant, if change.done() { Stance::rest(to) } else { Stance::Changing(change) });
 }
 
-/// F draws a sheathed weapon and sheathes a drawn one (ignored while either plays).
+/// F draws a sheathed weapon and sheathes a drawn one (ignored while either plays, and during an
+/// upper-body move such as a drink: both play in the upper-body slot).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn ready_weapon(
     presses: Query<&ActionEvents, With<Action<ReadyWeaponAction>>>,
     clips: Res<StanceClips>,
-    mut bodies: Query<(&mut Stance, &mut Combatant), With<PlayerBody>>,
+    rules: Option<Res<sf_action_bevy::ActionRules>>,
+    mut bodies: Query<(&mut Stance, &mut Combatant, &ActionCharacter), With<PlayerBody>>,
 ) {
     if !presses.iter().any(|e| e.contains(ActionEvents::START)) {
         return;
     }
-    for (mut stance, mut combatant) in &mut bodies {
+    for (mut stance, mut combatant, character) in &mut bodies {
+        if upper_move(rules.as_deref(), character) {
+            continue;
+        }
         match *stance {
             Stance::Sheathed => start_change(&mut stance, &mut combatant, Readiness::Drawn, clips.draw),
             Stance::Drawn => start_change(&mut stance, &mut combatant, Readiness::Sheathed, clips.sheathe),
