@@ -322,7 +322,7 @@ impl Takeover {
         }
         let floor = build.parts.iter().zip(parts).map(|(p, f)| lowest(p, f)).fold(floor, f32::min);
         let mut world = Collision::default();
-        world.add_floor(parts[0].translation.x, parts[0].translation.y, floor, 50.0, 0);
+        world.add_floor(parts[0].translation.x, parts[0].translation.y, floor, crate::sim::FLOOR_HALF_M, 0);
         let mut doll = Ragdoll::new(&build, parts, Vec3::ZERO);
         let mut sinking = 0.0;
         if let Some((prev, dt)) = previous.filter(|(p, dt)| p.len() == parts.len() && *dt > 1e-4) {

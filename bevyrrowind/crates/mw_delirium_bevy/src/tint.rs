@@ -5,7 +5,7 @@
 //!   player's own body before `AN42`) get `TintCapable` on their animated body; dummies and NPC fighters are in.
 //!   Action characters (an `ActionBody` places them: dummies, fighters) never break into a fall (combat owns their
 //!   falls); walkers do (a promotion to the full takeover).
-//! - **Pool**: `anim.tint.cap` agents per skeleton, built on `AsyncComputeTaskPool` (5 ms each, never on the frame
+//! - **Pool**: `anim.tint.cap` agents per skeleton, built on `AsyncComputeTaskPool` (the 8 m floor keeps it cheap; never on the frame
 //!   a tint starts) when the skeleton is first seen and whenever the pool is short; a finished agent is dropped on a
 //!   worker (0.3 ms) and the pool refills. An empty pool fails the tint (`TintFeedback::Failed`, logged).
 //! - **Step** (`FixedUpdate`, every `anim.tint.step_divisor` ticks): each tinted agent follows the root's

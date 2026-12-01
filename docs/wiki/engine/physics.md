@@ -70,7 +70,8 @@ the authored size in the root's sim frame (unscaled model pose, root motion incl
 `ComputeTaskPool` (one inline); a fall (`Knocked`/`Stumbled`/`Fell`, walkers only: action characters never break) is
 promoted to a takeover. Takeovers write `TakeoverStarted` and `PhysicsBodies.takeovers` counts them for the cap. Combat's
 Medium and Large hits on fighters ask it for a `Stagger` (AN41a, `mw_player_bevy/src/hit_tint.rs`; reachability over the
-real provider: `mw_delirium_bevy/tests/tint_hit.rs`).
+real provider: `mw_delirium_bevy/tests/tint_hit.rs`). Every takeover and tint agent steps on its own flat floor of 1 m
+squares, 8 m each way (`mw_delirium/src/sim.rs` `FLOOR_HALF_M`; 50 m cost 5.7 ms per start, now 0.2; AN40c).
 
 ## Bevy features used
 

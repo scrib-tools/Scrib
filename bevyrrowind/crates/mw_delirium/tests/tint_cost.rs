@@ -607,3 +607,57 @@ fn tint_agent_cost() {
         println!("tint agent strength {strength}: step {:.3} ms median {:.3} p99; upper body error to the zero pose {mean_err:.1} deg mean", s[s.len() / 2], s[s.len() * 99 / 100]);
     }
 }
+
+/// `AN40c`: where a takeover start's 5 ms goes (decides what a pool must hold): the character's build, its per-actor
+/// scaling (`Build::scaled`), the ragdoll, Delirium's joint table (`nmrs::joints`, build-only) and `Agent::new` (which
+/// builds the joint table again, then the pose-dependent effectors), the floor world, and the whole `Takeover::start`.
+/// First run (release, 2026-12-01): the 50 m floor was 5.7 ms of 5.9; everything else under 0.1 ms.
+#[test]
+#[ignore = "measurement: takeover start cost split (build, scaled, ragdoll, joint table, agent, start)"]
+fn takeover_start_split() {
+    use mw_delirium::takeover::{Rules, Takeover};
+    let Some(l) = layouts() else { return };
+    let parts = &l.zero.frames;
+    let mut cols: [Vec<f64>; 10] = Default::default();
+    for _ in 0..START_REPS {
+        let t = Instant::now();
+        mw_delirium::sim::install(&l.body.character);
+        cols[6].push(t.elapsed().as_secs_f64() * 1e6);
+        let t = Instant::now();
+        let mut world = Collision::default();
+        world.add_floor(0.0, 0.0, 0.0, mw_delirium::sim::FLOOR_HALF_M, 0);
+        cols[7].push(t.elapsed().as_secs_f64() * 1e6);
+        let t = Instant::now();
+        drop(floor_world());
+        cols[9].push(t.elapsed().as_secs_f64() * 1e6);
+        let t = Instant::now();
+        let (build, bind) = l.body.character.build().expect("build");
+        cols[0].push(t.elapsed().as_secs_f64() * 1e6);
+        let t = Instant::now();
+        let scaled = build.scaled(&bind, &[1.05; 21], 1.1).0;
+        cols[1].push(t.elapsed().as_secs_f64() * 1e6);
+        let t = Instant::now();
+        let doll = Ragdoll::new(&scaled, parts, Vec3::ZERO);
+        cols[2].push(t.elapsed().as_secs_f64() * 1e6);
+        let t = Instant::now();
+        let joints = delirium::nmrs::ASSET[scaled.nm].get().and_then(|a| delirium::nmrs::joints(&scaled, a));
+        cols[3].push(t.elapsed().as_secs_f64() * 1e6);
+        assert!(joints.is_some(), "the joint table");
+        let t = Instant::now();
+        let agent = Agent::new(&scaled, doll, Quat::IDENTITY, 0.3);
+        cols[4].push(t.elapsed().as_secs_f64() * 1e6);
+        let mut sim = Sim { build: scaled, world, agent };
+        let t = Instant::now();
+        sim.send("bodyBalance", &[("start", Value::Bool(true))]);
+        cols[8].push(t.elapsed().as_secs_f64() * 1e6);
+        drop(sim);
+        let t = Instant::now();
+        let take = Takeover::start(&l.body, parts, None, Some((1.05, 1.1)), 0.0, 0.3, Rules::default());
+        cols[5].push(t.elapsed().as_secs_f64() * 1e6);
+        drop(take);
+    }
+    for (name, c) in ["character.build", "Build::scaled", "Ragdoll::new", "nmrs::joints", "Agent::new", "Takeover::start", "sim::install", "floor (FLOOR_HALF_M)", "bodyBalance start", "floor 50 m (was)"].iter().zip(&cols) {
+        let (m, x) = median_max_us(c);
+        println!("takeover start split: {name} {m:.0} us median {x:.0} max ({START_REPS} reps)");
+    }
+}

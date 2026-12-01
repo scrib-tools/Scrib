@@ -6,7 +6,7 @@
 //! lacked (`AN38a`'s collapse).
 //!
 //! - [`TintAgent::new`]: one agent standing in the bind pose at the sim origin, facing +Y (sim = authoring axes),
-//!   in its own floor world: the 5 ms build the provider does off the frame (its pool).
+//!   in its own floor world ([`crate::sim::FLOOR_HALF_M`]): the build the provider does off the frame (its pool).
 //! - [`TintAgent::start`]: the pooled agent moves to the clip's parts (one set of bodies, with the clip's velocity) and
 //!   the partial ragdoll starts. [`TintAgent::follow`] feeds the clip each tick, [`TintAgent::set_strength`] the
 //!   envelope, [`TintAgent::hit`] a blow, [`TintAgent::step`] one step and the health check.
@@ -75,7 +75,7 @@ const SINK_M: f32 = 0.1;
 const RUNAWAY_MPS: f32 = 30.0;
 
 impl TintAgent {
-    /// Builds the agent (off the frame: ~5 ms).
+    /// Builds the agent (off the frame; was 5.7 ms on a 50 m floor, the floor being all of it).
     ///
     /// # Panics
     /// The character carries no build.
@@ -84,7 +84,7 @@ impl TintAgent {
         let doll = Ragdoll::new(&spawned.build, &spawned.frames, Vec3::ZERO);
         let agent = Agent::new(&spawned.build, doll, Quat::IDENTITY, seed);
         let mut world = Collision::default();
-        world.add_floor(0.0, 0.0, 0.0, 50.0, 0);
+        world.add_floor(0.0, 0.0, 0.0, crate::sim::FLOOR_HALF_M, 0);
         TintAgent { build: spawned.build, world, agent, partial: Partial::new(Mode::Legs), floor: 0.0, strength: 1.0 }
     }
 

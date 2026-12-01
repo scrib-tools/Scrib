@@ -450,3 +450,15 @@ for it. Differences from "Design", and why:
   Large `HitLanded` -> the trigger -> Admit -> `provide` (one pooled agent taken, `Ready`, never `Failed`) -> `show`
   (weight 0.80 peak, upper body 8.7 deg off the clip at most) -> ends `Time` after 42 ticks, `PhysicsPose` gone; intensity
   0: no request. Owner check CB-21 (scene `level-sparring`).
+
+**AN40c (2026-12-01): the takeover start hitch was the floor, not the agent; no takeover pool.** Researched in code: a
+split of `Takeover::start` (`mw_delirium/tests/tint_cost.rs` `takeover_start_split`, release, one run): character build
+6 us, `Build::scaled` 10, ragdoll 5, joint table 16, `Agent::new` 61, behaviour start 16, but the 50 m floor world (1 m
+squares, 20 000 triangles, one per body) 5.7 ms of the 5.9. So a pool per scale bucket (the handoff's plan) would have
+pooled the wrong thing, and running takeovers in unscaled model units would have changed fall timing and mass for no
+gain. Fix: `mw_delirium::sim::FLOOR_HALF_M` = 8 m for takeovers and tint agents (a capacity: the farthest a body went
+at 150 N s, staggered or knocked down, is 2.9 m, `takeover_real_install.rs` `the_floor_holds_the_farthest_push`):
+`Takeover::start` 0.27 ms median (0.44 max), the floor 0.2 ms; a tint agent's build falls with it (the pool stays: a
+start re-poses one in 4 us). Contacts are the same 1 m grid where the body is, so behaviour is unchanged inside 8 m
+(every takeover test green). Left from the row: takeovers stepped in the tints' fan-out (`step` still steps them in
+turn on the main thread).
