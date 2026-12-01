@@ -123,7 +123,7 @@ pub fn wire(world: &mut World, db: &RecordDb, vfs: &sf_vfs::Vfs, lab: &LabParts)
         .collect();
     if let Some(mut build) = world.get_resource::<AmbientBuild>().cloned() {
         build.shelterers.extend(shelterers.iter().copied());
-        build.rounds.extend(rounds.rounds.into_iter().map(|r| (r.lamplighter, r.lamps)));
+        build.placed_rounds.extend(rounds.rounds.into_iter().map(|r| (r.lamplighter, r.lamps)));
         world.insert_resource(build.ambient());
         world.insert_resource(build);
     }

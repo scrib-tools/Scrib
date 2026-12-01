@@ -111,7 +111,7 @@ fn the_ai_lab_wires_its_schedules_round_shelterers_doors_and_outdoors() {
     let lab = LabParts { level: Arc::new(level), worldspace: ws.clone(), actors: setups.into() };
 
     let mut app = App::new();
-    crate::ai_ambient::add(&mut app, &db);
+    crate::ai_ambient::add(&mut app, &db, None);
     crate::ai_schedules::add(&mut app, &db);
     app.insert_resource(DoorLinks(mw_doors_bevy::WorldLinks::build(&db).links)).init_resource::<NpcRefusedDoors>();
     let report = wire(app.world_mut(), &db, &Vfs::builder().build(), &lab);
@@ -124,7 +124,7 @@ fn the_ai_lab_wires_its_schedules_round_shelterers_doors_and_outdoors() {
         assert_eq!(index.schedules.get(&key(id)).map(|s| s.id.as_str()), Some(pattern), "{id}");
     }
     let build = world.resource::<AmbientBuild>();
-    let round = build.rounds.iter().find(|(lighter, _)| *lighter == key("eldafire")).expect("the lab round");
+    let round = build.placed_rounds.iter().find(|(lighter, _)| *lighter == key("eldafire")).expect("the lab round");
     assert_eq!(round.1.len(), 6);
     for id in ["dralcea arethi", "dralosa athren"] {
         assert!(build.shelterers.contains(&key(id)), "{id} shelters");

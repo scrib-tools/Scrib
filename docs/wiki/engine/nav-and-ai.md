@@ -94,8 +94,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   out when unlit; at dusk the lamplighter's `Ambient` `Use(lamp)`s are walked to the navmesh point at each lamp's foot and
   relit with an explicit `VERB_RELIGHT` (a lamp someone lit first refuses it, never toggles), each use then finishes; tier
   0 finishes them inside its step (`LogicalEnv::use_arrived`), so a wait lights the same lamps. The rounds are data
-  (`bevyrrowind/data/ai/lamp_rounds.ron`, `mw_ai::lamp_rounds`, AI27f): Seyda Neen only, `eldafire` and the 8 hanging
-  lanterns; Balmora's street lamps are glow lights the interaction shell never registers (BG-85). A lantern hung higher
+  (`bevyrrowind/data/ai/lamp_rounds.ron`, `mw_ai::lamp_rounds`, AI27f; read through the VFS at `ai/lamp_rounds.ron`, so
+  a mod replaces it, and reloaded live in dev builds on `DataChanged` / `RecordsChanged`, AIX-3b, the lab's round kept;
+  the new set lights at the next dusk edge): Seyda Neen only, `eldafire` and the 8 hanging lanterns; Balmora's street lamps are glow lights the interaction shell never registers (BG-85). A lantern hung higher
   than the 4 m on-navmesh box is walked to the ground under it, down to `ai.ambient.lamp_hang_max_m` (8 m, AI27e2).
 - **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `mw_walkers_bevy/src/slot_use.rs`): a serving `UseNear`
   claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph

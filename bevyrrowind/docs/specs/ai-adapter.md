@@ -388,8 +388,10 @@ yet and no schedule record ships: MA8 is that.
   As built AIX-3 (dev builds): a record hot reload (`mw_boot_bevy::RecordsChanged`, now with the reload's `errors`)
   rebuilds the index from `LiveRecords` (`ai_schedules::reload_schedules`, `ScheduleSwitch::rebuild`; extenders re-feed
   NPCs placed outside the cells, the AI lab's cast) and replaces `AiSchedules` (a rules change: windows re-picked, no
-  teleport); a reload with record errors keeps the old index. Lamp rounds (`data/ai/lamp_rounds.ron`) are a data file,
-  not records: not reloaded yet (AIX-3b).
+  teleport); a reload with record errors keeps the old index. Lamp rounds (`ai/lamp_rounds.ron`, a data file the builtin
+  mod serves, `mw_mods::BUILTIN_DATA`) reload on the new `mw_boot_bevy::DataChanged` (non-record files changed, with the
+  new VFS) and on `RecordsChanged` (AIX-3b, `ai_ambient::reload_lamp_rounds`): town rounds re-resolved over the live
+  records, placed rounds kept (`AmbientBuild::placed_rounds`), a file that does not parse keeps the last good one.
 - **Anchors** (`mw_ai::schedules`, resolved once at load): `post` = the NPC's placement (cell, position); a `Stay` at
   `post` takes the record `AI_W` distance as its radius (capped by the window's), so by day an NPC wanders as in vanilla;
   `bed` = a bed reference (`mw_interaction::classify` gives `Kind::Bed`) whose owner is the NPC, in the NPC's own cell

@@ -60,7 +60,7 @@ fn wired(db: &RecordDb) -> (App, LabParts) {
     let ws = crate::level::worldspace(&level.name);
     let lab = LabParts { level: Arc::new(level), worldspace: ws, actors: setups.into() };
     let mut app = App::new();
-    crate::ai_ambient::add(&mut app, db);
+    crate::ai_ambient::add(&mut app, db, None);
     crate::ai_schedules::add(&mut app, db);
     let links = mw_doors_bevy::WorldLinks::build(db).links;
     crate::nav_links::add(&mut app, Some(db), &links);

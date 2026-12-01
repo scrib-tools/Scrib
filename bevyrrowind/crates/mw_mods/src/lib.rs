@@ -103,11 +103,12 @@ fn base_records_source() -> Arc<dyn VfsSource> {
 /// The builtin mod's data files (`bevyrrowind/data/`), read by their systems through the VFS
 /// at these paths, so a mod's file at the same path replaces one (everything is a mod). Each
 /// reader keeps its own embedded copy only for runs without a VFS. Paths match the readers'
-/// constants (`mw_rpg::checks::{REPLIES_PATH, CHECKS_PATH, CHAT_PATH}`).
-pub const BUILTIN_DATA: [(&str, &str); 3] = [
+/// constants (`mw_rpg::checks::{REPLIES_PATH, CHECKS_PATH, CHAT_PATH}`, `mw_ai::lamp_rounds::PATH`).
+pub const BUILTIN_DATA: [(&str, &str); 4] = [
     ("dialogue/replies.ron", include_str!("../../../data/dialogue/replies.ron")),
     ("dialogue/checks.ron", include_str!("../../../data/dialogue/checks.ron")),
     ("dialogue/chat.ron", include_str!("../../../data/dialogue/chat.ron")),
+    ("ai/lamp_rounds.ron", include_str!("../../../data/ai/lamp_rounds.ron")),
 ];
 
 /// The builtin mod's layer of [`BUILTIN_DATA`].

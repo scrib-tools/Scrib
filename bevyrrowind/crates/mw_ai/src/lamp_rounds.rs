@@ -24,6 +24,9 @@ use tes3::esp::{Cell, Light, Npc};
 
 use crate::ambient::{NoShelter, shelter_veto};
 
+/// The file's VFS path (the builtin mod serves it, `mw_mods::BUILTIN_DATA`; a mod's file at this path replaces it).
+pub const PATH: &str = "ai/lamp_rounds.ron";
+
 /// The shipped `bevyrrowind/data/ai/lamp_rounds.ron`.
 pub const BUILTIN: &str = include_str!("../../../data/ai/lamp_rounds.ron");
 

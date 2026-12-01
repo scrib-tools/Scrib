@@ -169,3 +169,55 @@ fn the_reader_keeps_evaluating_the_last_site_indoors() {
     let k = keys(&app);
     assert!(!k.storm && k.night, "23:00 clear and night: {k:?}");
 }
+
+/// AIX-3b: a town with a lamplighter and two street lamps; the rounds file read through the VFS lists one lamp,
+/// a reload of the file (`DataChanged`) lists both and the rebuilt `AiAmbient` has the lamplighter light both, a
+/// placed round (the AI lab's) kept; a reload whose file does not parse keeps the last good rounds.
+#[test]
+fn a_lamp_rounds_reload_rebuilds_the_town_round_and_a_bad_file_keeps_the_old() {
+    use mw_boot_bevy::hot_reload::DataChanged;
+    use sf_vfs::{MemSource, Vfs};
+    use tes3::esp::{AiPackage, AiWanderPackage, Cell, CellData, CellFlags, Light, Npc, Reference};
+
+    const FILE: &str = "Town.esm";
+    let mut db = RecordDb::new();
+    mw_records::register_kinds(&mut db).unwrap();
+    let src = db.add_source(FILE, &[]);
+    for lamp in ["t_lamp_a", "t_lamp_b"] {
+        db.define(src, RecordId::new(lamp), Light { id: lamp.into(), ..Light::default() }).unwrap();
+    }
+    let wander = AiPackage::Wander(AiWanderPackage { distance: 512, ..AiWanderPackage::default() });
+    db.define(src, RecordId::new("t_lighter"), Npc { id: "t_lighter".into(), ai_packages: vec![wander], ..Npc::default() }).unwrap();
+    let refs = [(1, "t_lamp_a"), (2, "t_lamp_b"), (3, "t_lighter")]
+        .map(|(i, id)| ((src.0, i), Reference { refr_index: i, id: id.into(), ..Reference::default() }));
+    let cell = Cell { name: "Town".into(), data: CellData { flags: CellFlags::empty(), grid: (0, 0) }, references: refs.into_iter().collect(), ..Cell::default() };
+    db.define(src, RecordId::new("cell:Town"), cell).unwrap();
+    let db = Arc::new(db);
+    let placement = |i: u32| mw_world::ids::placement_id(FILE, i);
+    let lighter = sf_ai::ActorKey(placement(3).0);
+
+    let vfs = |text: &str| Arc::new(Vfs::builder().mount(MemSource::new("t").with(mw_ai::lamp_rounds::PATH, text.to_owned())).build());
+    let rounds = |lamps: &str| format!(r#"(towns: [(town: "Town", lamplighter: "t_lighter", lamps: [{lamps}])])"#);
+    let mut app = App::new();
+    super::add(&mut app, &db, Some(&vfs(&rounds(r#""t_lamp_a""#))));
+    app.insert_resource(super::AmbientDb(db.clone()));
+    let round = |app: &App, who: sf_ai::ActorKey| app.world().resource::<AiAmbient>().rules().lamp_round(who).to_vec();
+    assert_eq!(round(&app, lighter), vec![placement(1)], "the file from the VFS");
+
+    let lab = (sf_ai::ActorKey(99), vec![sf_world::PlacementId(5)]);
+    let mut build = app.world().resource::<super::AmbientBuild>().clone();
+    build.placed_rounds.push(lab.clone());
+    app.insert_resource(build.ambient()).insert_resource(build);
+
+    let changed = |app: &mut App, text: &str| {
+        let files = vec![mw_ai::lamp_rounds::PATH.to_owned()];
+        app.world_mut().write_message(DataChanged { files, vfs: vfs(text) });
+        app.update();
+    };
+    changed(&mut app, &rounds(r#""t_lamp_a", "t_lamp_b""#));
+    assert_eq!(round(&app, lighter), vec![placement(1), placement(2)], "the edited file, live");
+    assert_eq!(round(&app, lab.0), lab.1, "the placed round is kept");
+
+    changed(&mut app, "(towns: [(town: \"Town\"");
+    assert_eq!(round(&app, lighter), vec![placement(1), placement(2)], "a file that does not parse keeps the last rounds");
+}

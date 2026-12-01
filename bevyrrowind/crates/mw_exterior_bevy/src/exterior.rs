@@ -255,7 +255,9 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     // `render.skin.skip_unchanged`; their old env switches are aliases): `quality_presets::add_gates`.
     if let (Some(db), false) = (options.actors.clone(), perf.off.has(Part::Actors) || perf.off.has(Part::Walkers)) {
         // AI27d3: NPC free time's keys from the weather and the clock (`ai_ambient`).
-        crate::ai_ambient::add(&mut app, &db);
+        crate::ai_ambient::add(&mut app, &db, Some(&vfs));
+        // AIX-3b: the lamp rounds re-resolve against it on a reload until records reload (`LiveRecords` then).
+        app.insert_resource(crate::ai_ambient::AmbientDb(db.clone()));
         // MA8d: vanilla NPCs keep hours (`mw.rules.ai.schedules`, `ai_schedules`).
         crate::ai_schedules::add(&mut app, &db);
         mw_walkers_bevy::walkers::add(&mut app, db, options.store.clone(), (*manifest).clone(), !perf.off.has(Part::Physics));
