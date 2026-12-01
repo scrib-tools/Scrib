@@ -191,7 +191,7 @@ Ends with: Balmora runs dawn to night and through a 3 h wait; lamps lit at dusk;
 | MA7a | [x] `fastForward` rules: `MorrowindFastForward` + `allowed_positions` (2026-11-26). Gap: `WanderPlanner`'s allowed set differs from OpenMW's (no connectivity test, no closest removal, no single-node extension) | `mw_ai` | AI10 | exact placement |
 | MA7b | [x] The game fast-forwards on a time skip: after `GameClock::skip` every simulated actor that is not unconscious or paralysed is demoted, `fast_forward` with `MorrowindFastForward`, placed while the screen is dark (promotion ignores views for that tick); occupancy from the store + bodies | `sf_ai_bevy`, `mw_walkers_bevy`, `mw_rpg_bevy` | AI10c2, MA7a | headless: skip 8 h, wanderers stand on allowed positions. **Done 2026-11-27** (`AiTimeSkips`, `fast_forward_logical`, `promote_dark`) |
 | MA8 | Schedule pack (3 patterns, guards on post), anchors, `ai.schedules` | `mw_ai`, data | AI11, AI27 | validator report; owner **AI-4** (Balmora day, wait, storm) |
-| AIM | Cap sweeps Floor/High, AI + mover + animation ms | measurement | AI9, MA8 | one run; provisional rows filled |
+| AIM | Cap sweeps Floor/High, AI + mover + animation ms | measurement | AI9, MA8 | one run; provisional rows filled; **done 2026-11-29** (headless tier-2 sweep: High 128 measured at 0.75-0.80 ms, three runs; animation, tier 1, Floor hardware not measured) |
 
 ### Stage 3: NPCs notice and react
 

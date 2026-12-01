@@ -540,7 +540,7 @@ The NPC side (AI14 = IN8: `UseNear`, `pick_slot`, the use steps, the walker's po
 |---|---|---|---|
 | Floor | Steam Deck (4c Zen 2) | **48 / 160** (research §8) | ≤ 0.55 ms |
 | Medium | 6-core desktop, Steam Machine class | 80 / 260 (provisional) | ≤ 0.75 ms (provisional) |
-| High | Ryzen 7 7435HS laptop (reference) | 128 / 400 (provisional) | ≤ 1.0 ms (provisional) |
+| High | Ryzen 7 7435HS laptop (reference) | 128 (measured, AIM) / 400 (provisional) | ≤ 1.0 ms |
 | Ultra | 12+ cores | 192 / 600 (provisional) | ≤ 1.3 ms (provisional) |
 | Dedicated | headless server, no render thread | 256 / 1000 at 8 cores, then measured per core (provisional) | ≤ 2.0 ms (provisional) |
 
@@ -548,6 +548,13 @@ Floor split per tick (research §8): steering 0.20, perception 0.15, decisions 0
 0.30 ms on a worker; animation has its own `AnimBudget`. Lane decision 13 keeps these numbers. **AIM** sets the
 provisional rows: tier-2 counts 32-256 in Balmora and a Vivec canton, 1 and 4 players, AI + mover/probes + animation
 ms together (128 × A0 ≈ 3.2 ms); the cap is the largest count that fits the tier's character budget.
+- **As built (AIM, 2026-11-29):** `mw_walkers_bevy` `walkers::search_tests::tier2_cap_sweep` (`#[ignore]`, run
+  `--release`): N tier-2 wanderers (wander drive, corridor, ORCA, mover + foot probes, sight observers of one player)
+  in a 40 m navmesh room, whole-app µs per tick minus the player-only app. Three runs on the High reference laptop (third 2026-12-01 on main 9c901698)
+  agree: 128 = 0.75-0.80 ms, 160 = 1.00-1.05 ms (160 fits only at the edge, no room for animation), so **High stays 128** (now measured). Floor stays 48 (0.32 ms here; no
+  Deck to measure on). Not in it: animation (its own `AnimBudget`), tier 1, Vivec, 4 players (tier-1 caps stay
+  provisional). Per NPC ~6 µs up to 160; 192 read 1.20 and 1.87 ms (noisy); at 256 in a 30 m square ~9-10 µs (denser
+  neighbours, not profiled).
 
 ## Scheduling (time slicing)
 

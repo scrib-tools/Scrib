@@ -565,3 +565,53 @@ fn reaction_crowd_tick_cost() {
         (searching - empty) / 60.0,
     );
 }
+
+/// `AIM`: the tier-2 counts the sweep times ([`tier2_cap_sweep`]); the spec's 32-256.
+const SWEEP_COUNTS: [u16; 8] = [32, 48, 64, 96, 128, 160, 192, 256];
+
+/// Mean µs per tick of `n` tier-2 wanderers ([`spawn_wanderer`]: wander drive, corridor, ORCA
+/// avoider, mover with foot probes) that are sight observers ([`crate::sight::observer`]) of one
+/// player standing in the room's middle, minus the same app with only the player. Homes on a grid
+/// over the room's inner 30 m, so the crowd is as dense as Balmora's busiest street at 256.
+fn wanderer_crowd_us(n: u16) -> (f64, f64) {
+    let mut app = app(false);
+    let height = MoverParams::default().height;
+    app.world_mut().spawn((
+        sf_ai_bevy::Perceivable { target: TARGET, chest_m: crate::sight::CHEST_RATIO * height, head_m: crate::sight::HEAD_RATIO * height },
+        sf_ai_bevy::PerceivablePose { feet: home(), velocity: Vec3::ZERO },
+    ));
+    for _ in 0..30 {
+        app.update();
+    }
+    let empty = us_per_tick(&mut app);
+    let side = (1..=n).find(|s| s * s >= n).unwrap_or(1);
+    let step = 30.0 / f32::from(side.max(2) - 1);
+    for i in 0..n {
+        let (x, z) = (f32::from(i % side) * step - 15.0, f32::from(i / side) * step - 15.0);
+        let e = spawn_wanderer(&mut app, &nav_ws(), home().offset(Vec3::new(x, 0.0, z)), 1000 + u128::from(i), u64::from(i) + 7);
+        app.world_mut().entity_mut(e).insert((AiActor(ActorKey(1000 + u128::from(i))), crate::sight::observer(height)));
+    }
+    // Two seconds in: corridors planned, the first walks under way, the sight stagger settled.
+    for _ in 0..(2 * HZ) {
+        app.update();
+    }
+    (empty, us_per_tick(&mut app) - empty)
+}
+
+#[test]
+#[ignore = "measurement: AIM tier-2 cap sweep, AI + mover µs per tick for 32-256 wanderers seeing one player (run --release)"]
+fn tier2_cap_sweep() {
+    // AIM (`ai.md` "Tiers and budget"): the largest count whose AI + mover cost fits the tier's
+    // main-thread budget per tick (Floor 0.55 ms, High 1.0 ms) is its tier-2 cap. Whole-app update
+    // minus the player-only app; animation is not in this harness (its own `AnimBudget`).
+    let mut rows = Vec::new();
+    for n in SWEEP_COUNTS {
+        let (empty, us) = wanderer_crowd_us(n);
+        println!("AIM sweep: {n:>3} tier-2 wanderers: {:.3} ms/tick ({:.2} us/NPC; player-only app {empty:.0} us)", us / 1000.0, us / f64::from(n));
+        rows.push((n, us));
+    }
+    for (tier, budget_us) in [("Floor", 550.0), ("High", 1000.0)] {
+        let fits = rows.iter().filter(|(_, us)| *us <= budget_us).map(|(n, _)| *n).max();
+        println!("AIM cap: {tier} budget {:.2} ms: largest swept count that fits = {fits:?}", budget_us / 1000.0);
+    }
+}
