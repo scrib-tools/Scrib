@@ -2176,3 +2176,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-01 Build: cold generic code (serde codecs over many types) lives in its own crate built at dev opt-level 0, its
   hot user at 2 so it never links the cold crate's unoptimized monomorphizations (first: `mw_records_codec`; serde-only
   generic part via `RecordDb::add_serde_codec`). Find the next with `cargo llvm-lines` (build-perf.md, ledger build.md).
+- 2026-12-01 (interaction, owner): fire is parked for later ("we will have fire but just, later. so many things to do
+  before that"): no fire rows (IN39e, IN39f, IN40, IN41b, IN-39, IN-40) until the owner unparks them; the built core (IN17,
+  IN39 basics) stays as is. Carry keys: interact picks up, attack throws, interact or secondary puts down (owner choice).
