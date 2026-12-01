@@ -75,11 +75,14 @@ pub const RUNTIME_FUNCTIONS_PATH: &str = "scripts/mw/functions.luau";
 /// The builtin mod's native record files (`.ron`, applied by `NativeRecords` in load order, so any
 /// later mod patches them): the graphics presets (`sf.tunable_preset`: `sf.graphics_preset` and its
 /// `sg.*` groups, tunables slice T5b), Bevyrrowind's values over framework defaults (`sf.tunable`)
-/// the Tamrielic calendar (`sf.calendar` `main`, clock.md "Calendar (C3)") and the vanilla NPCs' day
-/// patterns (`sf.ai.schedule` + `mw.ai.schedule_rule`, ai-adapter.md "Schedules for vanilla NPCs").
-pub const BASE_RECORDS: [(&str, &str); 4] = [
+/// the Tamrielic calendar (`sf.calendar` `main`, clock.md "Calendar (C3)"), the vanilla NPCs' day
+/// patterns (`sf.ai.schedule` + `mw.ai.schedule_rule`, ai-adapter.md "Schedules for vanilla NPCs")
+/// and the interaction verbs no activation row names (`sf.interact.verb`, interaction-adapter.md
+/// "Defs from data (IN48)").
+pub const BASE_RECORDS: [(&str, &str); 5] = [
     ("records/calendar.ron", include_str!("../data/records/calendar.ron")),
     ("records/graphics_presets.ron", include_str!("../data/records/graphics_presets.ron")),
+    ("records/interaction.ron", include_str!("../data/records/interaction.ron")),
     ("records/schedules.ron", include_str!("../data/records/schedules.ron")),
     ("records/tunables.ron", include_str!("../data/records/tunables.ron")),
 ];
@@ -118,6 +121,7 @@ pub fn base_record_db() -> RecordDb {
     register_tunable_kinds(&mut db).expect("tunables kinds register once");
     sf_calendar::register_kinds(&mut db).expect("calendar kind registers once");
     mw_ai::schedules::register_schedule_kinds(&mut db).expect("schedule kinds register once");
+    sf_interaction::data::register_kinds(&mut db).expect("interaction kinds register once");
     let source = db.add_source(BUILTIN, &[]);
     for (path, text) in BASE_RECORDS {
         let outcome = sf_records::apply_record_file(&mut db, source, text, sf_records::RecordFormat::Ron)
@@ -491,6 +495,8 @@ impl ContentAdapter for MwAdapter {
         sf_ai::register_perception_kinds(db).expect("perception kinds register once");
         // NPC day patterns (`sf.ai.schedule`) and who gets them (`mw.ai.schedule_rule`; any mod may add them).
         mw_ai::schedules::register_schedule_kinds(db).expect("schedule kinds register once");
+        // Interactions as data (`sf.interact.def` / `.bind` / `.verb`; any mod may add them, IN48).
+        sf_interaction::data::register_kinds(db).expect("interaction kinds register once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {

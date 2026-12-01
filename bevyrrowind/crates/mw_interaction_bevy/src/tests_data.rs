@@ -240,3 +240,50 @@ fn a_removed_seat_ends_the_hold_on_the_next_one_and_a_field_change_keeps_it() {
     );
     assert!(!holder(&app, 0) && !holder(&app, 1), "the sitter is up");
 }
+
+// IN48d: the pack's vocabulary and data labels on the prompt.
+
+const LABELS: &str = r#"[
+    define(kind: "sf.interact.verb", id: "read_sign", value: (label: "Read the sign", priority: 1)),
+    define(kind: "sf.interact.def", id: "furn_de_signpost_01", value: (verbs: { "read_sign": () })),
+    define(kind: "sf.interact.verb", id: "sit", value: (label: "Take a seat")),
+]"#;
+
+/// The focused target's prompt verb after aiming at `id` (resident, its record loaded).
+fn prompted(app: &mut App, id: PlacementId, record: &str) -> Option<String> {
+    let placed = sf_script_bevy::Placed { record: record.into(), worldspace: "test".into(), position: [0.0; 3], radius: 0.5 };
+    app.world_mut().resource_mut::<sf_script_bevy::ScriptPlacements>().loaded.insert(sf_script_bevy::sf_script::Handle(id.0), placed);
+    crate::tests::aim(app, id);
+    tick(app, 1);
+    app.update();
+    app.world().resource::<mw_player_bevy::Focus>().target.as_ref().and_then(|t| t.verb.as_deref().map(str::to_owned))
+}
+
+#[test]
+fn a_mod_verb_and_a_relabelled_row_verb_show_their_labels_on_the_prompt() {
+    let mut app = app(); // the pack's own vocabulary
+    assert!(rebuild(&mut app, LABELS));
+    assert!(app.world().resource::<sf_interaction_bevy::InteractionData>().issues().is_empty());
+    let sign = placement(SIGN, "furn_de_signpost_01", DVec3::ZERO, Quat::IDENTITY);
+    residency(&mut app, &sign, true);
+    tick(&mut app, 1);
+    assert_eq!(prompted(&mut app, SIGN, "furn_de_signpost_01").as_deref(), Some("Read the sign"), "a mod verb's label");
+    let chair = placement(crate::tests::CHAIR, "furn_chair_01", DVec3::X * 3.0, Quat::IDENTITY);
+    residency(&mut app, &chair, true);
+    tick(&mut app, 1);
+    assert_eq!(prompted(&mut app, crate::tests::CHAIR, "furn_chair_01").as_deref(), Some("Take a seat"), "a relabelled row verb");
+}
+
+#[test]
+fn row_words_stay_borrowed_and_only_data_labels_allocate() {
+    use std::borrow::Cow;
+
+    use crate::input::verb_label;
+    let mut vocab = mw_interaction::data::vocabulary();
+    let sit = TagId::of("sit");
+    assert!(matches!(verb_label(Some(&vocab), sit), Some(Cow::Borrowed("Sit"))));
+    assert!(matches!(verb_label(None, sit), Some(Cow::Borrowed("Sit"))), "no data: the row's prompt");
+    vocab.add_verb("sit", VerbData { label: "Take a seat".into(), priority: 0, runs: None });
+    assert!(matches!(verb_label(Some(&vocab), sit), Some(Cow::Owned(l)) if l == "Take a seat"));
+    assert_eq!(verb_label(Some(&vocab), TagId::of("nothing")), None, "no label, no row");
+}

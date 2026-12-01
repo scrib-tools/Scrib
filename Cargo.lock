@@ -5704,6 +5704,7 @@ dependencies = [
  "semver",
  "sf_ai",
  "sf_calendar",
+ "sf_interaction",
  "sf_mods",
  "sf_records",
  "sf_tunables",

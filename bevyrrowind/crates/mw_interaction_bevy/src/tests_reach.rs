@@ -93,7 +93,7 @@ fn aimed(db: &Arc<RecordDb>, facts: &LightFactsTable, id: PlacementId, base: &st
     app.world_mut().resource_mut::<ScriptPlacements>().loaded.insert(Handle(id.0), placed);
     tick(&mut app, 1);
     let (name, verb) = activatable(db, base).expect("a carryable light is activatable");
-    let target = FocusTarget { handle: Handle(id.0), record: base.into(), name, verb, distance: 1.0, extras: PromptExtras::default() };
+    let target = FocusTarget { handle: Handle(id.0), record: base.into(), name, verb: verb.map(Into::into), distance: 1.0, extras: PromptExtras::default() };
     app.insert_resource(Ray(target)).add_systems(Update, ray.in_set(FocusRay));
     frame(&mut app, key(IDLE, IDLE), 1);
     app
@@ -120,11 +120,16 @@ fn shown(app: &App) -> FocusTarget {
     panic!("no prompt; focus verbs {verbs:?}, slots {:?}", s.map(FocusState::slots))
 }
 
+/// An expected [`keys`] value.
+fn strings((e, q, commit): (Option<&str>, Option<&str>, bool)) -> (Option<String>, Option<String>, bool) {
+    (e.map(Into::into), q.map(Into::into), commit)
+}
+
 /// The prompt's (E verb, Q verb, Q held to commit).
 #[track_caller]
-fn keys(app: &App) -> (Option<&'static str>, Option<&'static str>, bool) {
+fn keys(app: &App) -> (Option<String>, Option<String>, bool) {
     let t = shown(app);
-    (t.verb, t.extras.secondary, t.extras.commit)
+    (t.verb.map(Into::into), t.extras.secondary.map(Into::into), t.extras.commit)
 }
 
 #[test]
@@ -143,7 +148,7 @@ fn the_tradehouse_lights_offer_take_and_snuff_then_relight_and_list_both() {
         let is_owned = app.world().resource::<ChangeOwners>().get(id).owner.is_some();
         // E and Q: an unowned light taps Take and Snuff; an owned one taps Snuff, holds Take on Q.
         let want = if is_owned { (Some("Snuff"), Some("Take"), true) } else { (Some("Take"), Some("Snuff"), false) };
-        assert_eq!(keys(&app), want, "{base}");
+        assert_eq!(keys(&app), strings(want), "{base}");
         assert!(shown(&app).extras.state.contains(&"lit"), "{base} starts lit");
 
         // Held E: the list, both rows in order, highlight none; Back closes it with nothing run.
@@ -151,7 +156,7 @@ fn the_tradehouse_lights_offer_take_and_snuff_then_relight_and_list_both() {
         frame(&mut app, key(PRESS, IDLE), 1);
         frame(&mut app, key(HELD, IDLE), hold);
         let t = shown(&app);
-        assert_eq!((t.extras.rows.as_slice(), t.extras.highlight), (&["Take", "Snuff"][..], None), "{base}");
+        assert_eq!((t.extras.rows.as_slice(), t.extras.highlight), (&["Take".into(), "Snuff".into()][..], None), "{base}");
         frame(&mut app, InteractButtons { use_btn: HELD, back: true, ..InteractButtons::default() }, 1);
         assert!(shown(&app).extras.rows.is_empty(), "{base}: Back closed the list");
         frame(&mut app, key(RELEASE, IDLE), 1);
@@ -166,6 +171,6 @@ fn the_tradehouse_lights_offer_take_and_snuff_then_relight_and_list_both() {
         let snuffed = app.world().resource::<Lights>().get(id).is_some_and(|l| !l.state.lit);
         assert!(snuffed && seen.len() == 1, "{base}: one snuff, out: {seen:?}");
         let want = if is_owned { (Some("Relight"), Some("Take"), true) } else { (Some("Take"), Some("Relight"), false) };
-        assert_eq!(keys(&app), want, "{base} after snuff");
+        assert_eq!(keys(&app), strings(want), "{base} after snuff");
     }
 }

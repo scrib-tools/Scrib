@@ -205,7 +205,7 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
     #[cfg(feature = "dev")]
     app.add_systems(Update, breakable::dev_break);
     app.insert_resource(defs)
-        .init_resource::<PackVocabulary>()
+        .insert_resource(PackVocabulary(mw_interaction::data::vocabulary()))
         .add_systems(Update, data::reinsert_changed.run_if(on_message::<InteractionDataChanged>))
         .insert_resource(SitSwitch(sit))
         .insert_resource(SnuffSwitch(snuff))

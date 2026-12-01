@@ -123,7 +123,7 @@ const RING_STEPS: f32 = 20.0;
 fn use_prompt(t: &FocusTarget, localizer: Option<&UiLocalizer>) -> UsePrompt {
     use mw_controls_bevy::Control;
     let e = &t.extras;
-    let mut prompt = match t.verb {
+    let mut prompt = match t.verb.as_deref() {
         Some(verb) => UsePrompt {
             verb: verb_word(localizer, verb),
             target: (!t.name.is_empty()).then(|| t.name.clone()),
@@ -133,7 +133,7 @@ fn use_prompt(t: &FocusTarget, localizer: Option<&UiLocalizer>) -> UsePrompt {
         },
         None => UsePrompt { verb: t.name.clone(), ready: true, ..UsePrompt::default() },
     };
-    prompt.secondary = e.secondary.map(|verb| SecondaryPrompt { verb: verb_word(localizer, verb), action: Control::UseSecondary.id(), commit: e.commit });
+    prompt.secondary = e.secondary.as_deref().map(|verb| SecondaryPrompt { verb: verb_word(localizer, verb), action: Control::UseSecondary.id(), commit: e.commit });
     prompt.commit_progress = e.commit_progress.map(|p| (p.clamp(0.0, 1.0) * RING_STEPS).round() / RING_STEPS);
     prompt.rows = e.rows.iter().map(|r| verb_word(localizer, r)).collect();
     prompt.highlight = e.highlight;
@@ -334,7 +334,7 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
             handle: sf_script::Handle(7),
             record: "door".into(),
             name: "Census and Excise Office".into(),
-            verb: Some("Open"),
+            verb: Some("Open".into()),
             distance: 1.0,
             extras: crate::PromptExtras::default(),
         });
@@ -386,8 +386,8 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
             extras,
         };
         let shown = |app: &App, e: Entity| app.world().get::<Node>(e).is_some_and(|n| n.display != Display::None);
-        let lit_candle = crate::PromptExtras { secondary: Some("Snuff"), state: vec!["lit"], ..Default::default() };
-        app.world_mut().resource_mut::<Focus>().target = Some(candle(lit_candle.clone(), Some("Take")));
+        let lit_candle = crate::PromptExtras { secondary: Some("Snuff".into()), state: vec!["lit"], ..Default::default() };
+        app.world_mut().resource_mut::<Focus>().target = Some(candle(lit_candle.clone(), Some("Take".into())));
         frames(&mut app, 2);
         let prompt = app.world().resource::<HudView>().prompt.clone().expect("prompt");
         assert_eq!((prompt.verb.as_str(), prompt.target.as_deref()), ("Take", Some("Candle")));
@@ -402,7 +402,7 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         assert!(shown(&app, row) && shown(&app, glyph2) && !shown(&app, ring) && !shown(&app, list), "no ring, no list");
 
         // Owned: no primary (the name alone), Take held on Q, the ring half full.
-        let owned = crate::PromptExtras { secondary: Some("Take"), commit: true, commit_progress: Some(0.5), state: vec!["owned"], ..Default::default() };
+        let owned = crate::PromptExtras { secondary: Some("Take".into()), commit: true, commit_progress: Some(0.5), state: vec!["owned"], ..Default::default() };
         app.world_mut().resource_mut::<Focus>().target = Some(candle(owned, None));
         frames(&mut app, 2);
         assert_eq!((text(&app, words), text(&app, words2)), ("Candle".to_owned(), "Take".to_owned()));
@@ -411,8 +411,8 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         assert_eq!(app.world().get::<Node>(fill).map(|n| n.width), Some(Val::Percent(50.0)));
 
         // The hold list open: its rows in order, highlight none.
-        let listed = crate::PromptExtras { rows: vec!["Take", "Snuff"], ..lit_candle };
-        app.world_mut().resource_mut::<Focus>().target = Some(candle(listed, Some("Take")));
+        let listed = crate::PromptExtras { rows: vec!["Take".into(), "Snuff".into()], ..lit_candle };
+        app.world_mut().resource_mut::<Focus>().target = Some(candle(listed, Some("Take".into())));
         frames(&mut app, 2);
         assert!(shown(&app, list));
         let rows: Vec<String> = app.world().get::<Children>(list).expect("rows").iter().map(|c| text(&app, c)).collect();

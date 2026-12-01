@@ -9,18 +9,21 @@
 //! def-less target's class verb (from its `activatable` prompt's row), and writes the shell's
 //! gesture command; the list's open state goes back to the controls ([`InteractListOpen`]).
 
+use std::borrow::Cow;
+
 use bevy_ecs::prelude::*;
 use bevy_log::{debug, info, warn};
 use mw_game_core::player::{ButtonEdges, HOST_KEY, InteractButtons, InteractListOpen, PlayerBody, PlayerMode};
 use mw_interaction::activation::{Availability, DefaultAction, ROWS, RecordClass, verb};
 use mw_player_bevy::{Focus, FocusHit, FocusTarget, PromptExtras, UsePresses};
+use sf_interaction::data::Vocabulary;
 use sf_interaction::{
     Button, Commit, CommitMode, CommitRules, GestureInput, GestureModes, InteractParams, LIT, ListMode, TagId, UserKey,
     VerbTarget, list_too_long,
 };
 use sf_interaction_bevy::{
-    ActivateCommand, ChangeOwners, FocusCandidates, FocusState, InteractInput, InteractionClaims, InteractionDefs,
-    InteractionSettings, InteractionStateTags, InteractionUser, PlayerFocus,
+    ActivateCommand, ChangeOwners, FocusCandidates, FocusState, InteractInput, InteractionClaims, InteractionData,
+    InteractionDefs, InteractionSettings, InteractionStateTags, InteractionUser, PlayerFocus,
 };
 use sf_records::RecordId;
 use sf_script_bevy::{PLAYER, ScriptPlacements};
@@ -172,33 +175,36 @@ pub(crate) fn player_user(
 /// The primary verb is the focus's primary slot (`IN47d`: an owned candle's tap is Snuff, its
 /// Take held on the secondary); a target whose every verb needs a commit keeps its name alone.
 /// Then [`PromptExtras`]: the secondary's word, its ring, the open list's rows, state tags
-/// ([`prompt_extras`]).
+/// ([`prompt_extras`]). Every word is [`verb_label`]'s: a data label (`sf.interact.verb`, `IN48d`)
+/// when the vocabulary defines another than the row's, else the row's prompt.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn prompt(
     mut focus: ResMut<Focus>,
     (defs, tags, owners): (Res<InteractionDefs>, Res<InteractionStateTags>, Option<Res<ChangeOwners>>),
     players: Res<PlayerFocus>,
     placements: Res<ScriptPlacements>,
+    data: Option<Res<InteractionData>>,
 ) {
     let Some(hit) = focus.hit else { return };
+    let vocab = data.as_deref().map(InteractionData::vocabulary);
     let target = PlacementId(hit.handle.0);
     let state = players.get(PLAYER_USER).filter(|s| s.target() == Some(target));
     if defs.get(target).is_some() {
-        primary_prompt(&mut focus, hit, state, &placements);
+        primary_prompt(&mut focus, hit, state, &placements, vocab);
     }
     let Some(s) = state else { return };
     let Some(t) = focus.target.as_ref().filter(|t| t.handle == hit.handle) else { return };
     let lit = tags.tags(target).contains(&LIT);
     let owned = owners.is_some_and(|o| o.get(target).owner.is_some());
-    let mut extras = prompt_extras(s, lit, owned);
-    let mut verb = t.verb;
+    let mut extras = prompt_extras(s, lit, owned, vocab);
+    let mut verb = t.verb.clone();
     // A def-less target's one class verb, held to commit (an owned item's Take): on the secondary
     // (already there when the ray did not rewrite the target this frame).
     if s.verbs().is_empty() && s.slots().primary.is_none() && s.slots().secondary.is_some() {
-        extras.secondary = verb.take().or(t.extras.secondary);
+        extras.secondary = verb.take().or_else(|| t.extras.secondary.clone());
     }
     // Written only on a change: the HUD resyncs only then.
-    if (verb, &extras) != (t.verb, &t.extras)
+    if (&verb, &extras) != (&t.verb, &t.extras)
         && let Some(t) = focus.target.as_mut()
     {
         t.verb = verb;
@@ -213,14 +219,31 @@ pub fn verb_prompt(verb: TagId) -> Option<&'static str> {
     furniture_prompt(verb).or_else(|| light_prompt(verb)).or_else(|| class_prompts(verb).next())
 }
 
+/// The word of `verb` on the prompt (interaction-data.md, adapter "Defs from data"): `vocab`'s label
+/// when it is not the row's prompt (a mod's relabel or a data verb: owned), else the row's prompt
+/// ([`verb_prompt`]: borrowed), else `None`.
+#[must_use]
+pub fn verb_label(vocab: Option<&Vocabulary>, verb: TagId) -> Option<Cow<'static, str>> {
+    let row = verb_prompt(verb);
+    match vocab.and_then(|v| v.label(verb)).filter(|l| !l.is_empty()) {
+        Some(label) if row != Some(label) => Some(Cow::Owned(label.to_owned())),
+        _ => row.map(Cow::Borrowed),
+    }
+}
+
 /// The prompt beyond the primary verb from the player's focus `s` (interaction-actions.md "The
 /// model"): the secondary slot's word and ring, the list's rows (every offered verb in order,
-/// while open; a verb without a row shows `?`), the highlight, and the `lit` / `owned` tags.
+/// while open; a verb with no label shows `?`), the highlight, and the `lit` / `owned` tags. Words
+/// are [`verb_label`]'s over `vocab`.
 #[must_use]
-pub fn prompt_extras(s: &FocusState, lit: bool, owned: bool) -> PromptExtras {
+pub fn prompt_extras(s: &FocusState, lit: bool, owned: bool, vocab: Option<&Vocabulary>) -> PromptExtras {
     let slots = s.slots();
-    let word = |i: Option<usize>| i.and_then(|i| s.verbs().get(i)).and_then(|c| verb_prompt(c.verb));
-    let rows = if s.list_open() { s.verbs().iter().map(|c| verb_prompt(c.verb).unwrap_or("?")).collect() } else { Vec::new() };
+    let word = |i: Option<usize>| i.and_then(|i| s.verbs().get(i)).and_then(|c| verb_label(vocab, c.verb));
+    let rows = if s.list_open() {
+        s.verbs().iter().map(|c| verb_label(vocab, c.verb).unwrap_or(Cow::Borrowed("?"))).collect()
+    } else {
+        Vec::new()
+    };
     let state = [("lit", lit), ("owned", owned)].into_iter().filter(|(_, on)| *on).map(|(t, _)| t).collect();
     PromptExtras {
         secondary: word(slots.secondary),
@@ -233,7 +256,13 @@ pub fn prompt_extras(s: &FocusState, lit: bool, owned: bool) -> PromptExtras {
 }
 
 /// [`prompt`]'s primary verb for a target with a def (its docs).
-fn primary_prompt(focus: &mut ResMut<Focus>, hit: FocusHit, focused: Option<&FocusState>, placements: &ScriptPlacements) {
+fn primary_prompt(
+    focus: &mut ResMut<Focus>,
+    hit: FocusHit,
+    focused: Option<&FocusState>,
+    placements: &ScriptPlacements,
+    vocab: Option<&Vocabulary>,
+) {
     let best = focused.and_then(|s| s.slots().primary.and_then(|i| s.verbs().get(i)));
     if best.is_none() && focused.is_some_and(|s| s.slots().secondary.is_some()) {
         if focus.target.as_ref().is_some_and(|t| t.verb.is_some())
@@ -244,19 +273,25 @@ fn primary_prompt(focus: &mut ResMut<Focus>, hit: FocusHit, focused: Option<&Foc
         return;
     }
     let light = best.is_some_and(|c| light_prompt(c.verb).is_some());
-    if let Some(c) = best.filter(|c| !light && matches!(c.target, VerbTarget::Slotless { .. }) && class_verb(c.verb)) {
-        let stale = focus.target.as_ref().is_some_and(|t| t.handle == hit.handle && !t.verb.is_some_and(|v| class_prompts(c.verb).any(|p| p == v)));
+    // A class verb on a target `activatable` named keeps that prompt; one nothing named (a static a
+    // data layer gave a class verb) prompts the verb alone, as below.
+    let named = focus.target.as_ref().is_some_and(|t| t.handle == hit.handle);
+    if let Some(c) = best.filter(|c| named && !light && matches!(c.target, VerbTarget::Slotless { .. }) && class_verb(c.verb)) {
+        let stale = focus
+            .target
+            .as_ref()
+            .is_some_and(|t| t.handle == hit.handle && !t.verb.as_deref().is_some_and(|v| class_prompts(c.verb).any(|p| p == v)));
         if stale
             && let Some(first) = class_prompts(c.verb).next()
             && let Some(t) = focus.target.as_mut()
         {
-            t.verb = Some(first);
+            t.verb = Some(Cow::Borrowed(first));
         }
         return;
     }
     let verb = best.map(|c| c.verb);
     let record = focus.target.as_ref().map(|t| t.record.clone()).or_else(|| placements.loaded.get(&hit.handle).map(|p| p.record.clone()));
-    focus.target = verb.and_then(|v| furniture_prompt(v).or_else(|| light_prompt(v))).zip(record).map(|(prompt, record)| FocusTarget {
+    focus.target = verb.and_then(|v| verb_label(vocab, v)).zip(record).map(|(prompt, record)| FocusTarget {
         handle: hit.handle,
         record,
         name: String::new(),
@@ -291,7 +326,7 @@ pub(crate) fn candidates(
         .filter(|h| defs.get(PlacementId(h.handle.0)).is_none())
         .and_then(|h| focus.target.as_ref().filter(|t| t.handle == h.handle))
         // An owned item's Take sits on the secondary ([`prompt`] moved it there last frame).
-        .and_then(|t| t.verb.or(t.extras.secondary))
+        .and_then(|t| t.verb.as_deref().or(t.extras.secondary.as_deref()))
         .and_then(prompt_verb);
     let input = latch.0;
     keys.write(InteractInput { player: PLAYER_USER, input, class_verb });

@@ -111,8 +111,8 @@ on top of the code defaults.
   re-insert ends holds only on slots the new def drops or disables).
 - **Vocabulary**: built from `ROWS` (every `Offered` row's verb and prompt) + the `sf.interact.verb` records; tags from
   the code's tag consts (state `lit`, `locked`, `burning`, `wet`, `charred`; user `npc`; materials `material::*` and `breakable::kind`), families and
-  clip families from `defs.rs` (`seat`, `bed`, `counter`; `seat.chair` .. `counter.bar`). The prompt (`input.rs`
-  `verb_prompt`) shows a data label when one is defined, else the row's prompt, else `?`.
+  clip families from `defs.rs` (`seat`, `bed`, `counter`; `seat.chair` .. `counter.bar`): `mw_interaction::data`. The
+  prompt (`input.rs` `verb_label`) shows a data label when one is defined, else the row's prompt, else `?`.
 - **Classic**: data layers apply under every preset; a switch that turns a kind or verb off (`sit`, `bash`) still
   wins, because the hooks apply the switch to the resolved def as they do to the code one. Sit off: a data-resolved
   def keeps its other uses with its `Pose` slots listed `disabled` (a signpost's Read stays); a code def keeps today's

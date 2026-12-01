@@ -424,7 +424,7 @@ fn activate(
     }
     if let Some(f) = &focus.target {
         // A verb-only prompt (furniture) has no name: the verb stands in.
-        let name = if f.name.is_empty() { f.verb.unwrap_or_default() } else { f.name.as_str() };
+        let name = if f.name.is_empty() { f.verb.as_deref().unwrap_or_default() } else { f.name.as_str() };
         info!("activate: {name} ({}, {:.1} m, handle {:032x})", f.record, f.distance, f.handle.0);
         presses.0.push_back(f.handle);
         return;

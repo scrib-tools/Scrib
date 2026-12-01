@@ -76,7 +76,7 @@ fn aim(app: &mut App, target: PlacementId, prompt: Option<(&str, &'static str)>)
         handle: Handle(target.0),
         record: record.into(),
         name: "Thing".into(),
-        verb: Some(verb),
+        verb: Some(verb.into()),
         distance: 1.0,
         extras: PromptExtras::default(),
     });
@@ -149,7 +149,7 @@ fn the_candle_prompts_take_and_snuff_and_lists_both() {
     frame(&mut app, InteractButtons::default(), 1);
     app.update();
     let t = shown(&app);
-    assert_eq!((t.verb, t.extras.secondary, t.extras.commit), (Some("Take"), Some("Snuff"), false));
+    assert_eq!((t.verb.as_deref(), t.extras.secondary.as_deref(), t.extras.commit), (Some("Take"), Some("Snuff"), false));
     assert_eq!((t.extras.state.as_slice(), t.extras.rows.is_empty(), t.extras.commit_progress), (&["lit"][..], true, None));
 
     let hold = usize::try_from(params(&app).focus_hold_ticks()).expect("ticks fit");
@@ -157,7 +157,7 @@ fn the_candle_prompts_take_and_snuff_and_lists_both() {
     frame(&mut app, use_key(HELD), hold);
     app.update();
     let t = shown(&app);
-    assert_eq!((t.extras.rows.as_slice(), t.extras.highlight), (&["Take", "Snuff"][..], None), "rows in order, highlight none");
+    assert_eq!((t.extras.rows.as_slice(), t.extras.highlight), (&["Take".into(), "Snuff".into()][..], None), "rows in order, highlight none");
     frame(&mut app, InteractButtons { use_btn: HELD, scroll: 1, ..InteractButtons::default() }, 1);
     app.update();
     assert_eq!(shown(&app).extras.highlight, Some(0));
@@ -174,7 +174,7 @@ fn an_owned_candle_prompts_snuff_and_a_held_take() {
     frame(&mut app, InteractButtons::default(), 1);
     app.update();
     let t = shown(&app);
-    assert_eq!((t.verb, t.extras.secondary, t.extras.commit), (Some("Snuff"), Some("Take"), true));
+    assert_eq!((t.verb.as_deref(), t.extras.secondary.as_deref(), t.extras.commit), (Some("Snuff"), Some("Take"), true));
     assert_eq!(t.extras.state, ["lit", "owned"]);
     let commit = usize::try_from(params(&app).focus_commit_hold_ticks()).expect("ticks fit");
     frame(&mut app, secondary_key(PRESS), 1);
@@ -188,7 +188,7 @@ fn an_owned_candle_prompts_snuff_and_a_held_take() {
     frame(&mut app, InteractButtons::default(), 1);
     app.update();
     let t = shown(&app);
-    assert_eq!((t.verb, t.extras.secondary, t.extras.commit, t.name.as_str()), (None, Some("Take"), true, "Thing"));
+    assert_eq!((t.verb.as_deref(), t.extras.secondary.as_deref(), t.extras.commit, t.name.as_str()), (None, Some("Take"), true, "Thing"));
 }
 
 #[test]

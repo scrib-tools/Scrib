@@ -36,6 +36,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `InteractionDataChanged` each hook re-resolves (`data.rs:179`), sends nothing for an unchanged def, a plain
   `Insert` when the old slot keys are a prefix of the new, else `Remove { SlotDisabled }` + `Insert` + the saved
   rest (`data.rs:139`). The host rebuilds at load and on `LiveRecords` change (`mw_exterior_bevy/src/exterior.rs`).
+  The vocabulary is the pack's (`mw_interaction/src/data.rs`: offered rows' verbs and prompts, code tags, materials,
+  families) plus `sf.interact.verb` records (builtin `mw_mods/data/records/interaction.ron`: `search`, `pickpocket`,
+  `browse`, `pass`); prompt words come from `input.rs` `verb_label` (a data label, else the row's prompt).
 - **Errand spots.** `pick_spot` (`sf_interaction/src/spot.rs`, IN46b) answers "where does this carried prop go"
   for both AI tiers: the nearest slot in radius passing the errand's filter (`spot_candidates`: distance, then
   `SlotRef`), skipping moving or hand-held props, other users' claims and slots a resting prop covers

@@ -211,5 +211,14 @@ allocation), so a layer added by a dev reload reaches loaded cells. Snuff off al
 def. The reload call is a host system in `mw_exterior_bevy` on `LiveRecords` change, not in `hot_reload.rs`
 (`mw_boot_bevy` does not depend on the interaction crates).
 
+**As built (IN48d, 2026-12-01).** `mw_interaction::data::vocabulary` (4 tests): the offered rows' verbs (first row's
+prompt as label, the defs' priorities), tags `lit locked burning wet charred door.open npc`, the eight materials,
+families and clip families; the builtin `mw_mods/data/records/interaction.ron` adds `search`, `pickpocket`,
+`browse`, `pass`; `mw_mods` registers the kinds (adapter and `base_record_db`). Prompt words go through
+`mw_interaction_bevy::input::verb_label` (data label when it differs from the row's, owned; else the row's,
+borrowed); `FocusTarget::verb` and `PromptExtras::{secondary, rows}` are `Cow<'static, str>`, `Activatable` stays
+`&'static str` (rows only). A def'd target nothing named (a static given a class verb by data) now prompts the verb
+alone instead of nothing.
+
 **Out of IN48:** new slot kinds or verb effects (code); jobs (IN42 adds its `sf.interact.job` kind through the same
 `register_kinds` and `Vocabulary`); a mod manager UI for issues (the mod report lists them).

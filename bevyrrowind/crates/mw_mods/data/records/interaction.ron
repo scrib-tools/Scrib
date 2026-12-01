@@ -1,0 +1,11 @@
+// Bevyrrowind's interaction verbs (builtin mod `mw`; interaction-adapter.md "Defs from data (IN48)"): the
+// `sf.interact.verb` records for the verbs no offered activation row names. The offered rows' verbs and
+// prompts are the pack's code vocabulary (`mw_interaction::data::vocabulary`); a mod relabels any verb, or
+// adds its own, with a record of the same kind. No def layers: every vanilla def is generated in code.
+// Priorities follow the code defs (`mw_interaction::defs`): class verbs 1, pose verbs 0.
+[
+  define(kind: "sf.interact.verb", id: "search", value: (label: "Search", priority: 1)),
+  define(kind: "sf.interact.verb", id: "pickpocket", value: (label: "Pickpocket", priority: 1)),
+  define(kind: "sf.interact.verb", id: "browse", value: (label: "Browse", priority: 0)),
+  define(kind: "sf.interact.verb", id: "pass", value: (label: "Pass", priority: 0)),
+]

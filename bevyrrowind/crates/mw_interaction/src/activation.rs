@@ -35,6 +35,11 @@ pub mod verb {
     pub const BROWSE: &str = "browse";
     /// An NPC walking through a swing door's doorway slot (`crate::defs::door_def`).
     pub const PASS: &str = "pass";
+
+    /// Every verb above (the vocabulary's test: each has a label, `crate::data`).
+    pub const ALL: [&str; 17] = [
+        TALK, OPEN, CLOSE, USE, READ, TAKE, SEARCH, PICKPOCKET, SNUFF, RELIGHT, SIT, LIE, LEAN, SLEEP, BASH, BROWSE, PASS,
+    ];
 }
 
 /// A Morrowind record class as activation sees it; furniture is the census kind of a
