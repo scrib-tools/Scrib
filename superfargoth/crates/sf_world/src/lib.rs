@@ -36,7 +36,7 @@ pub use index::{
     PLACEMENT_BYTES, PageSummary, WorldIndex, build_directory, build_index, build_pages, bucket_by_page,
     placement_bounds,
 };
-pub use overlay::PlacementOverlay;
+pub use overlay::{Delta, PlacementOverlay, ResetClass};
 pub use placement::{Placement, PlacementClass, PlacementFlags, PlacementId};
 pub use reader::{IndexReader, LevelContent, MemoryIndex, PageCache};
 pub use records::{DoorLink, LINK_ID_POS_STEP, LINK_ID_ROT_STEP, LinkEnd, LinkId, Partition, RayTracedWorldspaces, RecordRef, RingOverrides, Worldspace};

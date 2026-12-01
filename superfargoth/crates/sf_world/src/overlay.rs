@@ -2,17 +2,86 @@
 //! per-system state) and objects spawned at runtime. A cell load applies it
 //! after reading the index, so streaming never reverts gameplay. Saves
 //! serialize it.
+//!
+//! **Reset deltas** (`IN15a`; `docs/specs/world-reactions.md` "Reset and persistence"): a change
+//! the world may undo by itself is stamped with a [`ResetClass`] and the game instant it was made
+//! ([`PlacementOverlay::mark`], [`Delta`]); an unstamped change never resets (the old behaviour,
+//! and the "pinned" class). [`PlacementOverlay::reconcile`] runs lazily on a cell load, before
+//! [`PlacementOverlay::apply`]: each stamped delta of the cell whose window (the host's rules,
+//! `ttl`) has passed is dropped whole ([`PlacementOverlay::reset`]: a removal undone, a moved
+//! placement back to its authored one, a spawned one forgotten, its state blobs cleared), so
+//! the cell loads as authored. Nothing is simulated for the absent time. Times are the host's
+//! game milliseconds (`sf_ids::GameInstant`'s), kept as a plain `u64` here.
+//! Format: v2 adds the deltas; a v1 overlay (older saves) loads with none.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{IVec3, Quat};
 use serde::{Deserialize, Serialize};
 
-use crate::codec::{CodecError, Header, OVERLAY_MAGIC, PlacementRepr, Strings};
+use crate::codec::{CodecError, Header, OVERLAY_MAGIC, OVERLAY_VERSION, PlacementRepr, Strings};
 use crate::index::IndexedPlacement;
 use crate::{Location, Partition, Placement, PlacementId, WorldspaceId};
 
 const SPAWN_NAMESPACE: &str = "sf.spawned";
+
+/// How the world undoes a change by itself (world-reactions.md "Reset and persistence", the
+/// table's classes; cosmetic debris is never saved, so it has none). The host's rules give each
+/// class (and place kind) its window; [`ResetClass::Pinned`] never resets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum ResetClass {
+    /// Never: player-stored, quest items, named bodies, player homes.
+    Pinned = 0,
+    /// Junk dropped or spilled in the world.
+    Ephemeral = 1,
+    /// A body that is not named.
+    Body = 2,
+    /// A spawn record's respawn.
+    Respawn = 3,
+    /// A broken or moved object.
+    Broken = 4,
+    /// A charred object or a burnt vegetation swap.
+    Burnt = 5,
+    /// A door, lever or light left in another state than authored.
+    State = 6,
+    /// An owner's stock.
+    Stock = 7,
+}
+
+impl ResetClass {
+    /// Every class, in id order.
+    pub const ALL: [Self; 8] =
+        [Self::Pinned, Self::Ephemeral, Self::Body, Self::Respawn, Self::Broken, Self::Burnt, Self::State, Self::Stock];
+
+    /// The class of a saved id; an unknown id (a newer build's) is pinned: kept, never reset.
+    #[must_use]
+    pub fn from_id(id: u8) -> Self {
+        Self::ALL.get(usize::from(id)).copied().unwrap_or(Self::Pinned)
+    }
+
+    #[must_use]
+    pub fn id(self) -> u8 {
+        self as u8
+    }
+}
+
+/// A placement's reset stamp: its class and the game instant of its latest change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Delta {
+    pub class: ResetClass,
+    /// Game milliseconds since the world's epoch at the change.
+    pub born_ms: u64,
+}
+
+impl Delta {
+    /// Whether the delta's window `ttl_ms` has passed at `now_ms` (a change stamped after `now`,
+    /// a clock set back, has not).
+    #[must_use]
+    pub fn expired(self, now_ms: u64, ttl_ms: u64) -> bool {
+        now_ms >= self.born_ms && now_ms - self.born_ms >= ttl_ms
+    }
+}
 
 /// Changes to the world since it was baked. Ordered maps throughout, so
 /// iteration and serialization are deterministic.
@@ -27,6 +96,8 @@ pub struct PlacementOverlay {
     state: BTreeMap<PlacementId, BTreeMap<String, Vec<u8>>>,
     spawned: BTreeSet<PlacementId>,
     next_spawn: u64,
+    /// Reset stamps (module docs); a placement without one never resets.
+    deltas: BTreeMap<PlacementId, Delta>,
 }
 
 impl PlacementOverlay {
@@ -40,6 +111,7 @@ impl PlacementOverlay {
         self.unplace(id);
         if self.spawned.remove(&id) {
             self.state.remove(&id);
+            self.deltas.remove(&id);
         } else {
             self.removed.insert(id);
         }
@@ -101,6 +173,64 @@ impl PlacementOverlay {
         self.state.get(&id).into_iter().flatten().map(|(k, v)| (k.as_str(), v.as_slice()))
     }
 
+    /// Stamps `id`'s change with `class` at `born_ms` (module docs). A later change restamps it:
+    /// the window restarts. [`ResetClass::Pinned`] clears the stamp (never resets).
+    pub fn mark(&mut self, id: PlacementId, class: ResetClass, born_ms: u64) {
+        if class == ResetClass::Pinned {
+            self.deltas.remove(&id);
+        } else {
+            self.deltas.insert(id, Delta { class, born_ms });
+        }
+    }
+
+    /// `id`'s reset stamp, if any.
+    pub fn delta(&self, id: PlacementId) -> Option<Delta> {
+        self.deltas.get(&id).copied()
+    }
+
+    /// Every reset stamp, by placement.
+    pub fn deltas(&self) -> impl Iterator<Item = (PlacementId, Delta)> + '_ {
+        self.deltas.iter().map(|(id, d)| (*id, *d))
+    }
+
+    /// Drops `id`'s whole delta: a removal undone, a moved placement back to its authored one, a
+    /// spawned one forgotten, its state blobs and stamp cleared.
+    pub fn reset(&mut self, id: PlacementId) {
+        self.unplace(id);
+        self.removed.remove(&id);
+        self.spawned.remove(&id);
+        self.state.remove(&id);
+        self.deltas.remove(&id);
+    }
+
+    /// Lazy reconcile of one streaming cell before [`Self::apply`] (module docs): every stamped
+    /// delta of the cell (its `indexed` placements not living elsewhere, and the moved or
+    /// spawned ones living in it) whose window has passed at `now_ms` is [`Self::reset`].
+    /// `ttl(id, delta)` is the host's window in game milliseconds, `None` for never. Returns
+    /// the reset ids, sorted.
+    pub fn reconcile(
+        &mut self,
+        worldspace: &WorldspaceId,
+        partition: Partition,
+        cell: IVec3,
+        indexed: &[IndexedPlacement],
+        now_ms: u64,
+        ttl: impl Fn(PlacementId, Delta) -> Option<u64>,
+    ) -> Vec<PlacementId> {
+        if self.deltas.is_empty() {
+            return Vec::new();
+        }
+        let home = indexed.iter().map(|p| p.placement.id).filter(|id| !self.placed.contains_key(id));
+        let mut ids: Vec<PlacementId> = home.chain(self.placed_in(worldspace, partition, cell)).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids.retain(|id| self.deltas.get(id).is_some_and(|d| ttl(*id, *d).is_some_and(|t| d.expired(now_ms, t))));
+        for id in &ids {
+            self.reset(*id);
+        }
+        ids
+    }
+
     /// The effective content of one streaming cell: the index's placements
     /// minus removed and moved ones, then moved and spawned placements that
     /// now live in the cell (sorted by id). Overlay additions get radius 0,
@@ -117,12 +247,20 @@ impl PlacementOverlay {
             .filter(|p| !self.removed.contains(&p.placement.id) && !self.placed.contains_key(&p.placement.id))
             .cloned()
             .collect();
-        let mut added: Vec<&Placement> = Vec::new();
+        let mut added: Vec<&Placement> = self.placed_in(worldspace, partition, cell).map(|id| &self.placed[&id].1).collect();
+        added.sort_by_key(|p| p.id);
+        out.extend(added.into_iter().map(|p| IndexedPlacement { placement: p.clone(), radius: 0.0 }));
+        out
+    }
+
+    /// The moved and spawned placements living in one streaming cell, in bucket order.
+    fn placed_in(&self, worldspace: &WorldspaceId, partition: Partition, cell: IVec3) -> impl Iterator<Item = PlacementId> + '_ {
+        let mut out: Vec<PlacementId> = Vec::new();
         let mut take = |bucket: &BTreeSet<PlacementId>| {
             for id in bucket {
                 let (_, p) = &self.placed[id];
                 if partition.cell_of(p.transform.pos) == cell {
-                    added.push(p);
+                    out.push(*id);
                 }
             }
         };
@@ -154,9 +292,7 @@ impl PlacementOverlay {
                 }
             }
         }
-        added.sort_by_key(|p| p.id);
-        out.extend(added.into_iter().map(|p| IndexedPlacement { placement: p.clone(), radius: 0.0 }));
-        out
+        out.into_iter()
     }
 
     fn unplace(&mut self, id: PlacementId) {
@@ -180,7 +316,7 @@ impl PlacementOverlay {
             .map(|(ws, p)| (strings.intern(ws.as_str()), PlacementRepr::encode(p, &mut strings)))
             .collect();
         let repr = OverlayRepr {
-            header: Header::new(OVERLAY_MAGIC),
+            header: Header::with_version(OVERLAY_MAGIC, OVERLAY_VERSION),
             removed: self.removed.iter().map(|id| id.0).collect(),
             spawned: self.spawned.iter().map(|id| id.0).collect(),
             next_spawn: self.next_spawn,
@@ -191,13 +327,18 @@ impl PlacementOverlay {
                 .collect(),
             placed,
             strings: strings.list,
+            deltas: self.deltas.iter().map(|(id, d)| (id.0, d.class.id(), d.born_ms)).collect(),
         };
         postcard::to_stdvec(&repr).expect("overlays always serialize")
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CodecError> {
-        Header::expect(bytes, OVERLAY_MAGIC, "placement overlay")?;
-        let repr: OverlayRepr = postcard::from_bytes(bytes)?;
+        let version = Header::read(bytes, OVERLAY_MAGIC, "placement overlay", &[1, OVERLAY_VERSION])?;
+        let repr: OverlayRepr = if version == 1 {
+            postcard::from_bytes::<OverlayReprV1>(bytes)?.into()
+        } else {
+            postcard::from_bytes(bytes)?
+        };
         let mut out = Self {
             removed: repr.removed.into_iter().map(PlacementId).collect(),
             spawned: repr.spawned.into_iter().map(PlacementId).collect(),
@@ -206,6 +347,11 @@ impl PlacementOverlay {
                 .state
                 .into_iter()
                 .map(|(id, owners)| (PlacementId(id), owners.into_iter().collect()))
+                .collect(),
+            deltas: repr
+                .deltas
+                .iter()
+                .map(|&(id, class, born_ms)| (PlacementId(id), Delta { class: ResetClass::from_id(class), born_ms }))
                 .collect(),
             ..Self::default()
         };
@@ -229,6 +375,35 @@ struct OverlayRepr {
     state: Vec<(u128, OwnerStates)>,
     strings: Vec<String>,
     placed: Vec<(u32, PlacementRepr)>,
+    /// v2: (placement, class id, born game ms).
+    deltas: Vec<(u128, u8, u64)>,
+}
+
+/// The v1 form (before the reset deltas), frozen: older saves load with no deltas.
+#[derive(Deserialize)]
+struct OverlayReprV1 {
+    header: Header,
+    removed: Vec<u128>,
+    spawned: Vec<u128>,
+    next_spawn: u64,
+    state: Vec<(u128, OwnerStates)>,
+    strings: Vec<String>,
+    placed: Vec<(u32, PlacementRepr)>,
+}
+
+impl From<OverlayReprV1> for OverlayRepr {
+    fn from(v: OverlayReprV1) -> Self {
+        Self {
+            header: v.header,
+            removed: v.removed,
+            spawned: v.spawned,
+            next_spawn: v.next_spawn,
+            state: v.state,
+            strings: v.strings,
+            placed: v.placed,
+            deltas: Vec::new(),
+        }
+    }
 }
 
 /// A placement's state blobs by owner.

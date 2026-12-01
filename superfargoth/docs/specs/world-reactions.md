@@ -199,6 +199,15 @@ owned, wild, dungeon, pinned), so "it depends" is data. Defaults, from shipped g
   oldest); facts aggregated; concerns not saved.
 - Co-op: host game time; any player present in a cell blocks its reset.
 
+**As built (IN15a, 2026-12-01).** `sf_world/src/overlay.rs`: `ResetClass` (the table's classes: pinned, ephemeral, body,
+respawn, broken, burnt, state, stock; cosmetic is never saved) and `Delta { class, born_ms }` per placement (game ms, the
+host's `GameInstant`); `mark` stamps a change (a later one restarts the window, pinned clears it), unstamped = never resets.
+`reconcile(ws, partition, cell, indexed, now_ms, ttl)` before `apply`: each stamped delta of the cell (home placements not
+living elsewhere + moved/spawned ones in it) with `now - born >= ttl` is `reset` whole (removal undone, moved -> authored,
+spawned forgotten, state blobs and stamp cleared). Overlay format v2 (`deltas`), v1 bytes load with none; `sf/overlay`
+section v2 with an identity step (shape unchanged), golden `overlay-v2.sfsave`. Next: host clock + `ResetRules` + the
+stamps at the change sites (IN15b), per-cell cap and at-rest snap (IN15c).
+
 **As built (IN14a, 2026-11-27).** `sf_interaction/src/world_change.rs`: the 19 kinds above as `CHANGE_*` `TagId` rows
 (`SHIPPED_KINDS`, `change.<kind>`); `WorldChange { tick, kind, object, at, culprit: Option<UserKey>, owner:
 Option<ChangeOwner>, home, cause, detail }`. The core never names crime: `culprit` is the core's `UserKey` (host maps it to

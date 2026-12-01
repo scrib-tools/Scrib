@@ -51,7 +51,10 @@ pub const WEATHER_VERSION: u32 = 2;
 pub const RECORDS: &str = "records";
 pub const RECORDS_VERSION: u32 = 1;
 pub const OVERLAY: &str = "overlay";
-pub const OVERLAY_VERSION: u32 = 1;
+/// v2: the embedded overlay bytes are `sf_world`'s overlay format v2 (reset deltas, `IN15a`); the
+/// stored shape is unchanged and `sf_world` still decodes v1 bytes, so the v1 → v2 step is the
+/// identity (re-saving writes v2 bytes).
+pub const OVERLAY_VERSION: u32 = 2;
 pub const RPG: &str = "rpg";
 pub const RPG_VERSION: u32 = 1;
 /// `sf/ai`: every actor's AI state (ai.md "Saves"); shape and version owned by `sf_ai::save`.
@@ -258,6 +261,7 @@ pub fn overlay(
         move |w: &mut World, v: OverlaySave| set(w, v.overlay),
     )
     .check(|w: &World, v: &OverlaySave| v.check(&w.get_resource::<BlobVersions>().cloned().unwrap_or_default()))
+    .typed_step(1, |v1: OverlaySave| v1)
     .order(order::OVERLAY)
 }
 
