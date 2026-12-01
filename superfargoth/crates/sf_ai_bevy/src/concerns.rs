@@ -17,7 +17,8 @@
 //! - **Tunables** (`ai.concern.*`, [`CONCERN_TUNABLES`]): the per-cell cap, the cell size and how many
 //!   witnesses a concern remembers, bound to the board; `ai.notice.*` (`AI20b`) bound to [`AiNoticeConfig`].
 //!
-//! Not here: discovery by NPCs who were not witnesses and what they do about it ([`crate::discovery`], `AI21`,
+//! Not here: an actor's lasting states (a drawn weapon, sneaking; [`crate::actor_concerns`], `AI28b`, the same
+//! table and step), discovery by NPCs who were not witnesses and what they do about it ([`crate::discovery`], `AI21`,
 //! added by [`AiConcernPlugin`]), saves (concerns are rebuilt, never saved). The board is host-only.
 
 use std::collections::BTreeMap;
@@ -86,8 +87,22 @@ pub const NOTICE_INVESTIGATE_MIN: Def<u32> = def!(count "ai.notice.investigate_m
     .help("Game minutes an NPC spends investigating a concern before its routine resumes (AI20b)");
 
 /// The concern tunables (`ai.concern.*`, `ai.notice.*`), bound by [`AiConcernPlugin`].
-pub const CONCERN_TUNABLES: &[&dyn AnyDef] =
-    &[&CAP_PER_CELL, &CELL_SHIFT, &KNOWN_CAP, &NOTICE_REPEAT_S, &NOTICE_INVESTIGATE_MIN];
+pub const CONCERN_TUNABLES: &[&dyn AnyDef] = &[
+    &CAP_PER_CELL,
+    &CELL_SHIFT,
+    &KNOWN_CAP,
+    &NOTICE_REPEAT_S,
+    &NOTICE_INVESTIGATE_MIN,
+    &crate::loiter::LOITER_R_M,
+    &crate::loiter::LOITER_S,
+    &crate::personal_space::PERSONAL_R_M,
+    &crate::personal_space::CROWD_S,
+    &crate::personal_space::TAIL_R_M,
+    &crate::personal_space::TAIL_S,
+    &crate::personal_space::TAIL_TRAVEL_M,
+    &crate::personal_space::PRESS_S,
+    &crate::glance::GLANCE_S,
+];
 
 /// How NPCs notice concerns (`AI20b`, [`sf_ai::notice`]): the rate limit and the investigation length, from the
 /// tunables store.
@@ -208,8 +223,21 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
             .init_resource::<AiConcernRules>()
             .init_resource::<AiNoticeConfig>()
             .init_resource::<AiConcernInbox>()
+            .init_resource::<crate::AiActorConcerns>()
+            .init_resource::<crate::AiLoiterConfig>()
+            .init_resource::<crate::AiPersonalSpaceConfig>()
             .configure_sets(FixedUpdate, AiConcernSystems.after(AiPerceptionSystems::Sight))
-            .add_systems(FixedUpdate, raise_concerns::<G>.in_set(AiConcernSystems));
+            .add_systems(
+                FixedUpdate,
+                (
+                    raise_concerns::<G>,
+                    crate::loiter::track_loiter,
+                    crate::personal_space::track_personal_space,
+                    crate::actor_concerns::raise_actor_concerns::<G>,
+                )
+                    .chain()
+                    .in_set(AiConcernSystems),
+            );
         let _ = app
             .add_tunable(&CAP_PER_CELL)
             .bind_resource(|b: &mut AiConcernBoard, v| b.update_config(|c| c.cap_per_cell = u16::try_from(v).unwrap_or(u16::MAX)));
@@ -221,8 +249,26 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
             .bind_resource(|b: &mut AiConcernBoard, v| b.update_config(|c| c.known_cap = u16::try_from(v).unwrap_or(u16::MAX)));
         let _ = app.add_tunable(&NOTICE_REPEAT_S).bind_resource(|n: &mut AiNoticeConfig, v| n.0.repeat_s = v);
         let _ = app.add_tunable(&NOTICE_INVESTIGATE_MIN).bind_resource(|n: &mut AiNoticeConfig, v| n.0.investigate_min = v);
+        let _ = app.add_tunable(&crate::loiter::LOITER_R_M).bind_resource(|c: &mut crate::AiLoiterConfig, v| c.radius_m = v);
+        let _ = app.add_tunable(&crate::loiter::LOITER_S).bind_resource(|c: &mut crate::AiLoiterConfig, v| c.after_s = v);
+        bind_personal_space(app);
         crate::discovery::add(app);
+        crate::barks::add(app);
+        crate::glance::add(app);
+        crate::combat::add(app);
     }
+}
+
+/// The personal-space tunables (`AI50`) into [`crate::AiPersonalSpaceConfig`].
+fn bind_personal_space(app: &mut App) {
+    use crate::AiPersonalSpaceConfig as C;
+    use crate::personal_space::{CROWD_S, PERSONAL_R_M, PRESS_S, TAIL_R_M, TAIL_S, TAIL_TRAVEL_M};
+    let _ = app.add_tunable(&PERSONAL_R_M).bind_resource(|c: &mut C, v| c.personal_r_m = v);
+    let _ = app.add_tunable(&CROWD_S).bind_resource(|c: &mut C, v| c.crowd_s = v);
+    let _ = app.add_tunable(&TAIL_R_M).bind_resource(|c: &mut C, v| c.tail_r_m = v);
+    let _ = app.add_tunable(&TAIL_S).bind_resource(|c: &mut C, v| c.tail_s = v);
+    let _ = app.add_tunable(&TAIL_TRAVEL_M).bind_resource(|c: &mut C, v| c.tail_travel_m = v);
+    let _ = app.add_tunable(&PRESS_S).bind_resource(|c: &mut C, v| c.press_s = v);
 }
 
 /// The culprit as perception names it (the same keys).

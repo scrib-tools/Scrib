@@ -8,7 +8,8 @@
 //! - the lamp round: `LampRounds::insert_placed` with the named lamps' placement ids, town = the level's name;
 //! - a door with `to`: `mw_doors_bevy::placed_door_link` (one way) into the door links, arriving at `at`, or
 //!   without it at the cell's own entrance (the arrival of the first link already in the list that leads in);
-//! - a `locked` door: its placement id into the NPCs' refused doors (`NpcRefusedDoors`).
+//! - a `locked` door: its placement id into the NPCs' refused doors (`NpcRefusedDoors`);
+//! - an owner: the placed object's id and the owning actor's key (the wiring puts them in `ChangeOwners`).
 //!
 //! Every name that resolves to nothing, and every insertion an index refuses, is one report line; the rest
 //! still lands. Wiring it into the app (resources, when) is the lab module's (`AIL-2b`).
@@ -61,6 +62,8 @@ pub struct LabIndexes<'a> {
     pub links: &'a mut Vec<DoorLink>,
     /// `NpcRefusedDoors`' set.
     pub refused: &'a mut HashSet<PlacementId>,
+    /// Owned placed objects and their owners (for `ChangeOwners`).
+    pub owned: &'a mut Vec<(PlacementId, ActorKey)>,
 }
 
 /// Feeds `data` into `out` (module docs); returns the report lines.
@@ -99,6 +102,12 @@ pub fn feed(data: &AiLabData, cx: &LabCx, out: &mut LabIndexes) -> Vec<String> {
                 Some(link) => out.links.push(link),
                 None => report.push(format!("door {}: no door leads into {:?}; give `at`", d.placed, to.cell)),
             }
+        }
+    }
+    for o in &data.owners {
+        match (placed(cx, &o.placed), actor(cx, &o.actor)) {
+            (Ok((id, _)), Ok((setup, _))) => out.owned.push((id, key(setup))),
+            (Err(line), _) | (_, Err(line)) => report.push(format!("owner: {line}")),
         }
     }
     report

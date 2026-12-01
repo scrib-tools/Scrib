@@ -19,6 +19,7 @@
 //! `crossing`: a body that walks into another loaded cell becomes that cell's (`AI10c3b2`);
 //! `bodiless`: a bodiless tier-0 actor's overlay entry follows its logical position (`AI10c3c2a`).
 
+pub mod actor_states;
 pub mod ambient;
 pub mod bodiless;
 pub mod concerns;
@@ -41,6 +42,7 @@ pub mod noise_emitters;
 pub mod physics;
 pub mod poses;
 pub mod reaction;
+pub mod reactions;
 pub mod relations;
 pub mod schedule_edges;
 pub mod script_ai;

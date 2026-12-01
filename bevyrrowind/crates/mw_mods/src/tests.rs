@@ -379,14 +379,40 @@ fn dev_builds_read_the_builtin_files_from_disk() {
 }
 
 /// The builtin mod ships the framework's concern rows (`AI19c`): they load with the record kinds and the
-/// AI's table reads every one of them (the same rows as `sf_ai`'s defaults).
+/// AI's table reads every one of them (the same kinds and feeds as `sf_ai`'s defaults; `MWR1c` changes only what
+/// crowding and tailing say, below).
 #[test]
 fn the_builtin_records_carry_the_concern_rows() {
     let db = base_record_db();
     let (feeds, errors) = sf_ai::ConcernFeeds::from_db(&db);
     assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(feeds, sf_ai::ConcernFeeds::defaults());
+    let framework = sf_ai::ConcernFeeds::defaults();
+    assert_eq!(feeds.kind_count(), framework.kind_count());
+    assert!(feeds.feeds().eq(framework.feeds()));
     assert!(feeds.feed("change.snuffed").is_some());
+}
+
+/// `MWR1c`: Morrowind's NPCs answer crowding and tailing with their Hello line (`bark.greet`), in the base records
+/// and through the default profile's mod load; the pressed stages and a drawn weapon keep the framework's concepts,
+/// trespass and loitering keep `bark.intruder`.
+#[test]
+fn the_builtin_records_give_crowding_and_tailing_morrowinds_hello() {
+    let check = |db: &RecordDb, label: &str| {
+        let (feeds, errors) = sf_ai::ConcernFeeds::from_db(db);
+        assert!(errors.is_empty(), "{label}: {errors:?}");
+        let say = |kind: &str| feeds.say(feeds.kind(kind).unwrap()).map(|r| r.as_str().to_owned());
+        assert_eq!(say("crowding").as_deref(), Some("bark.greet"), "{label}");
+        assert_eq!(say("tailing").as_deref(), Some("bark.greet"), "{label}");
+        assert_eq!(say("trespass").as_deref(), Some("bark.intruder"), "{label}");
+        assert_eq!(say("loitering").as_deref(), Some("bark.intruder"), "{label}");
+        for kind in ["crowding_pressed", "tailing_pressed", "weapon_drawn"] {
+            assert_eq!(say(kind), None, "{label}: {kind}");
+        }
+    };
+    check(&base_record_db(), "base records");
+    let dir = tempfile::tempdir().unwrap();
+    let mods = Mods::open(MwAdapter::new(install(dir.path()), builtin()), UserDirs::new(dir.path().join("user")), DEFAULT_PROFILE).unwrap();
+    check(&mods.load(&api()).records, "default profile");
 }
 
 /// The builtin mod ships the framework's drives (`AI21b`): the notice arbiter's `directive` and `notice` drives
@@ -396,7 +422,53 @@ fn the_builtin_records_carry_the_notice_drives() {
     let db = base_record_db();
     let mut inputs = sf_ai::Inputs::new();
     let _ = sf_ai::NoticeInputs::register(&mut inputs);
+    let _ = sf_ai::CombatInputs::register(&mut inputs);
     let drives = sf_ai::Drives::build(&db, &inputs).unwrap();
     assert!(drives.drive_id(sf_ai::NOTICE_DRIVE).is_some());
     assert!(drives.directive().is_some());
+    // AI15b: the combat and flee drives ride along.
+    assert!(drives.drive_id(sf_ai::COMBAT_DRIVE).is_some() && drives.drive_id(sf_ai::FLEE_DRIVE).is_some());
+}
+
+/// `MWR1a`: Morrowind's reaction rows land over the framework's, in the base records and through the whole mod
+/// pipeline (the builtin mod applies `records/reactions.ron` after `sf_ai`'s concerns): a faction's members answer as
+/// the framework's kin do, every row the file does not name is the framework's.
+#[test]
+fn the_builtin_records_carry_morrowinds_reaction_rows() {
+    use sf_ai::ConcernRelation::{Faction, Guard, Kin, Owner, Stranger};
+    use sf_ai::Rung::{Bark, Confront, Glance, Ignore, Investigate, Report, Tidy};
+    let want = [
+        ("trespass", Faction, true, Confront),
+        ("trespass", Faction, false, Investigate),
+        ("darkened", Faction, true, Tidy),
+        ("darkened", Faction, false, Tidy),
+        ("harm", Faction, true, Report),
+        ("harm", Faction, false, Investigate),
+        ("nuisance", Faction, true, Glance),
+        ("nuisance", Faction, false, Glance),
+        ("loitering", Faction, true, Glance),
+        ("loitering", Faction, false, Ignore),
+        // The framework's rows, untouched.
+        ("trespass", Owner, true, Confront),
+        ("trespass", Guard, false, Investigate),
+        ("trespass", Stranger, true, Glance),
+        ("harm", Kin, true, Confront),
+        ("nuisance", Owner, true, Bark),
+        ("weapon_drawn", Faction, true, Glance),
+    ];
+    let check = |db: &RecordDb, label: &str| {
+        let (feeds, errors) = sf_ai::ConcernFeeds::from_db(db);
+        assert!(errors.is_empty(), "{label}: {errors:?}");
+        let (rules, errors) = sf_ai::ConcernRules::from_db(db, &feeds);
+        assert!(errors.is_empty(), "{label}: {errors:?}");
+        assert_eq!(rules.len(), sf_ai::ConcernRules::defaults().len() + 3, "{label}: three new rows, three overrides");
+        for (kind, relation, known, rung) in want {
+            assert_eq!(rules.rung(feeds.kind(kind).unwrap(), relation, known), rung, "{label}: {kind} {relation:?} known {known}");
+        }
+        assert_ne!(rules, sf_ai::ConcernRules::defaults());
+    };
+    check(&base_record_db(), "base records");
+    let dir = tempfile::tempdir().unwrap();
+    let mods = Mods::open(MwAdapter::new(install(dir.path()), builtin()), UserDirs::new(dir.path().join("user")), DEFAULT_PROFILE).unwrap();
+    check(&mods.load(&api()).records, "default profile");
 }

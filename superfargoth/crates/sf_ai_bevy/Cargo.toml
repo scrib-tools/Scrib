@@ -42,6 +42,8 @@ sf_interaction.workspace = true
 sf_nav.workspace = true
 sf_nav_bevy.workspace = true
 sf_records.workspace = true
+# The AI sends `BarkCue`s (AI30); the `bevy` feature makes them messages (dialogue-rules.md "Host wiring").
+sf_rpg = { workspace = true, features = ["bevy"] }
 sf_tunables.workspace = true
 sf_tunables_bevy.workspace = true
 sf_world.workspace = true

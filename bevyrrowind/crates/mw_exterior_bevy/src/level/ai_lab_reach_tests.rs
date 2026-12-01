@@ -55,7 +55,7 @@ const BED_M: f64 = 3.0;
 
 /// The lab as the game wires it: the level's cast resolved on `db`, schedules, free time, the world's door
 /// links and the worldspace graph over them (`nav_links::add`), then `wire` (its report empty).
-fn wired(db: &RecordDb) -> (App, LabParts) {
+pub(super) fn wired(db: &RecordDb) -> (App, LabParts) {
     let (_, level) = crate::level::find(LEVEL).expect("the ai lab level");
     let setups = actors::resolve(&level, db);
     let ws = crate::level::worldspace(&level.name);
@@ -71,7 +71,7 @@ fn wired(db: &RecordDb) -> (App, LabParts) {
     (app, lab)
 }
 
-fn key_of(lab: &LabParts, id: &str) -> ActorKey {
+pub(super) fn key_of(lab: &LabParts, id: &str) -> ActorKey {
     ActorKey(lab.actors.iter().find(|a| a.def.id == id).unwrap_or_else(|| panic!("{id} in the cast")).placement.0)
 }
 

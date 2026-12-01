@@ -272,6 +272,25 @@ records, and an investigation is walked then held until its limit; ai-as-built.m
 *As built AI28a (2026-12-01):* the world-change kinds (`darkened`, `fire` merged per room, `trespass` on opened or
 unlocked owned doors, `nuisance` on bashes and seen landings) were already shipped rows of `sf_ai/data/concerns.ron`
 (AI19c); AI28a tests each trigger exactly. The game emits no `Unlocked` or `Landed` yet (interaction's side).
+*As built AI28b (2026-12-01):* actor states are level-reported tags (`sf_ai_bevy::AiActorStates`, data feed rows
+`actor.weapon_drawn` 0.5 / `actor.sneaking` 0.4): one concern about the actor that follows it (`ConcernBoard::follow`)
+and ends with the state; the game reports the player's drawn weapon and sneak. Loitering is AI28c.
+*As built AI28c (2026-12-01):* loitering (`sf_ai_bevy::loiter`): the host lists an actor's owned places in reach
+(`AiOwnedNear`), the framework runs one clock per owner (`ai.concern.loiter_r_m` 3 m, `ai.concern.loiter_s` 30 s,
+Guess) and raises `actor.loitering` (0.25) carrying the place's owner; the owner who sees it barks, kin, employer and
+guards glance. The game lists resident doors and indexed furniture with a `ChangeOwners` owner near the player.
+*As built AI50 (2026-12-01):* personal space and tailing (`sf_ai_bevy::personal_space`; GTA 6 via IGN: too close
+draws "can I help you?", following draws "oh, hey", then aggression or leaving): two clocks per marked actor against the
+nearest NPC (`ai.concern.personal_r_m` 1.2 m / `crowd_s` 3 s; `tail_r_m` 5 m / `tail_s` 12 s once it walked `tail_travel_m`
+8 m; `press_s` 8 s to the pressed stage; Guess) raise `crowding` / `tailing` (0.3, Bark) then `*_pressed` (0.5, Confront),
+owned by that NPC so only it answers; temperament bends it (fight Confront at once, freeze Glance, flee Flee when pressed).
+*As built AI20g (2026-12-01):* the Glance act (and the Flee stand-in) is a look-at: `sf_ai_bevy::glance` keeps the
+concern's place per body for `ai.notice.glance_s` (3 s, Guess, perception clock); the game's head tracking aims there
+ahead of the player; a concern about the player stores none (and ends an earlier glance), so the player keeps the head.
+*As built MWR1a (2026-12-01):* Morrowind's `ConcernRules` rows for the built kinds (faction = household, since its
+property is faction-owned and it records no kin or employer) and the Classic switch (`mw.rules.ai.reactions` off = no
+concern tables): bevyrrowind ai-adapter.md "Reactions". Suspicion, consequence, reset and loot rows and the vandalism
+offence stay MWR1b (crime LW9a).
 
 IN14, IN15 and LW10 need no AI and can follow IN1. The AI slices wait for 3.10 being wired into the game. Visual
 checks (owner): prefix `WR-` in `bevyrrowind/docs/visual-checks/interaction.md` (smash a crate in a shop, move a shop

@@ -24,7 +24,10 @@ fn the_shipped_defaults_load_without_errors() {
     assert_eq!(feeds, ConcernFeeds::defaults());
     // Kinds in name order.
     let names: Vec<&str> = (0..feeds.kind_count()).map(|i| feeds.name(ConcernKindId(u16::try_from(i).unwrap())).unwrap()).collect();
-    assert_eq!(names, ["darkened", "fire", "harm", "nuisance", "trespass"]);
+    assert_eq!(
+        names,
+        ["attacked", "crowding", "crowding_pressed", "darkened", "fire", "harm", "loitering", "nuisance", "sneaking", "tailing", "tailing_pressed", "trespass", "weapon_drawn"]
+    );
     let dark = feeds.kind("darkened").unwrap();
     assert_eq!(
         feeds.feed("change.snuffed").copied(),
@@ -59,4 +62,26 @@ fn a_mod_patches_a_row_adds_a_kind_and_bad_rows_are_refused_alone() {
     assert_eq!(feeds.feed("change.dropped").unwrap().raise.unwrap().kind, mess);
     assert!(feeds.feed("change.spilled").is_none() && feeds.feed("change.burnt").is_none());
     assert!(feeds.feed("change.destroyed").is_some(), "the other rows load");
+}
+
+/// `AI30`: a concern kind's bark concept is data: the shipped trespass and loitering say `bark.intruder`, the rest
+/// leave it to the host; a mod gives a kind its own.
+#[test]
+fn a_concern_kind_carries_the_bark_concept_a_mod_may_change() {
+    let feeds = ConcernFeeds::defaults();
+    let say = |f: &ConcernFeeds, kind: &str| f.say(f.kind(kind).unwrap()).map(|c| c.as_str().to_owned());
+    assert_eq!(say(&feeds, "trespass").as_deref(), Some("bark.intruder"));
+    assert_eq!(say(&feeds, "loitering").as_deref(), Some("bark.intruder"));
+    for kind in ["crowding", "darkened", "fire", "harm", "nuisance", "weapon_drawn"] {
+        assert_eq!(say(&feeds, kind), None, "{kind}");
+    }
+    let mut db = db_with_defaults();
+    let m = db.add_source("a mod", &[]);
+    let text = r#"[ patch(kind: "sf.ai.concern_kind", id: "fire", set: { "say": "bark.alarm" }) ]"#;
+    let out = apply_record_file(&mut db, m, text, RecordFormat::Ron).unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let (feeds, errors) = ConcernFeeds::from_db(&db);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(say(&feeds, "fire").as_deref(), Some("bark.alarm"));
+    assert!(feeds.merges_by_room(feeds.kind("fire").unwrap()), "the patch keeps the other field");
 }

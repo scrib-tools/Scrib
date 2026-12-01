@@ -293,6 +293,12 @@ a `StatCommand` on the speaker); the unsaved `ai_settings` overlay and `Actor.ai
   confirmed in `defaultgmsts.cpp`: 7.0, 0.3, 20, 100, 3000. Vanilla never flees below Flee 100 (best case 56.7): this
   is the Classic rule; the modern response (flee by temperament and danger) is AI49. Intimidation already lives in
   `mw_rpg::persuasion`.
+- **Temperament** (AI49, Modern; `superfargoth/docs/specs/ai.md` "Temperament"): every class of the shipped content
+  has an `sf.ai.temperament_of` row `class:<class>` (`mw_mods/data/records/temperaments.ron`): fight for guards,
+  Ordinators, Armigers and combat classes (and their service variants), test for rogues, thieves, agents, acrobats,
+  smugglers, monks, hunters and Dreamers, flee for savants, bards, pilgrims, healers, priests, alchemists, enchanters,
+  wise women, freeze for paupers and slaves, confront for the rest (merchants, nobles, casters, townsfolk). An
+  `npc:<record id>` row overrides one NPC. `mw.rules.ai.temperament` off (Classic) picks none.
 - **Awareness** (`DetectionModel`): `awarenessCheck` (`mechanicsmanagerimp.cpp` 1603) with its sneak, attribute,
   fatigue, chameleon/invisibility and facing terms; light enters only through `VisibilityFactors` (AI8d, crime LW0b), never inside MA5.
   **As built (MA5, 2026-12-01):** `mw_ai::awareness` (OpenMW `ca5e2576`, `mechanicsmanagerimp.cpp` 1603-1674 and
@@ -331,6 +337,24 @@ a `StatCommand` on the speaker); the unsaved `ai_settings` overlay and `Actor.ai
   - Tunables (`mw.perception.*`, net `Gameplay`): `obs_ref` 30 (≈ a commoner: Sneak 15, Agility 40, Luck 40), `attr_ref`
     50, `sight_slope` 0.5, `hearing_slope` 0.3, `willpower_slope` 0.5, `int_slope` 0.4, `mul_min` / `mul_max` 0.5 / 2,
     `refill_step` 0.1 (fraction of the term), `injured_below` 0.5, `drunk_s` 300.
+
+## Reactions (MWR1a)
+
+- **Rows**: Morrowind's answers to the framework's concern kinds are base-mod overrides of `sf.ai.concern_rule`
+  (`mw_mods/data/records/reactions.ron`, applied after `sf_ai`'s concerns.ron). Morrowind records no households or
+  employers (the hook answers owner, guard, faction, stranger) and a faction owns property as often as a person
+  (`CNAM`); a faction-owned ref is owned only against actors outside the faction or below its rank (OpenMW
+  mechanicsmanagerimp.cpp `isAllowedToUse`, 80-105 @ b6bd7832), so members are its household: the faction relation
+  takes the framework's kin rows (trespass Confront/Investigate, darkened Tidy, harm unknown Investigate, nuisance and
+  loitering Glance); harm a member saw stays Report. Everything else is the framework's.
+- **Classic**: `mw.rules.ai.reactions` (bool, on; `mw_walkers_bevy::reactions`) off loads empty concern tables: no
+  change or actor state raises a concern, nothing on the board is answered. Vanilla NPCs answer crimes only (crime's
+  rules); a high-Alarm witness's "intruder" line on trespass (OpenMW `reportCrime`) is crime's and AI30's.
+- *As built MWR1a (2026-12-01):* boot (`walkers::add`) and the live reload (`mw_exterior_bevy::ai_concerns`) both
+  load through `reactions::load`, which keeps the db so flipping the switch rebuilds from the latest records.
+- *As built MWR1c (2026-12-01):* the same file overrides `sf.ai.concern_kind` `crowding` and `tailing` to say
+  `bark.greet` (Morrowind's Hello lines are the "what do you want?" at someone close; the generic `bark.notice` has no
+  vanilla line, so these barks were silent). Pressed stages confront silently; `weapon_drawn` keeps the generic concept.
 
 ## Crime, witnesses, guards (`mw_crime`; this section is the AI side only, the law is crime-adapter's)
 

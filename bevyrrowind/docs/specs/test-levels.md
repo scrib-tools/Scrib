@@ -430,6 +430,11 @@ its own site and says so), `the_ai_lab_load_door_links_to_the_eight_plates` (a `
 `the_ai_lab_seats_offer_slots_every_cast_body_can_play` (the AI14c probe on the lab's furniture). The kit's keys are
 checked by TK-6's test over every `levels/*.kit.ron` (the planned `the_ai_lab_keys_are_bound_by_nothing_else` is that).
 
+**Reactions yard (AI-19, 2026-12-01):** a guard (`hlaalu guard`, class Guard: `fight`) and a scholar (`ienas
+sarandas`, Savant: `flee`) west of the start, camera `reactions`; the lab data's `owners` gives the shopkeeper its bed
+(`ChangeOwners`, so loitering by it is on its property); `player_held` is the iron longsword (F). No lab key: the check
+uses the game's own (F, E). Reachability: `level::ai_lab::react_tests`.
+
 Review (AIL-REV, 2026-12-01): time keys must also `AiTimeSkips::record` (skip alone fast-forwards nothing); the storm
 key forces Ashstorm (Thunderstorm is the rain key); beds are a stay until AN30c bakes lie clips (the spec said
 "sleep"); no return link from the tavern (one way) and `locked` binds NPCs only; `Z`'s radius is the existing

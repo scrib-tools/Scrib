@@ -110,7 +110,8 @@ fn each_feed_lands_in_its_index_and_unknown_names_are_report_lines() {
     let world_link = DoorLink { a: street, b: LinkEnd { worldspace: tavern.clone(), frame: inside, arrival: inside, door: None, extent: Vec2::ZERO }, two_way: true };
 
     let (mut schedules, mut rounds, mut links, mut refused) = (ScheduleIndex::default(), LampRounds::default(), vec![world_link], HashSet::new());
-    let mut out = LabIndexes { schedules: &mut schedules, rounds: &mut rounds, links: &mut links, refused: &mut refused };
+    let mut owned = Vec::new();
+    let mut out = LabIndexes { schedules: &mut schedules, rounds: &mut rounds, links: &mut links, refused: &mut refused, owned: &mut owned };
     let data = AiLabData::parse(DATA).expect("data");
     let report = feed(&data, &cx, &mut out);
 

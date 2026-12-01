@@ -74,6 +74,8 @@ sf_gi_bevy.workspace = true
 # Groundcover in the exterior view (GC-2b3, `groundcover.rs`).
 sf_groundcover.workspace = true
 sf_groundcover_bevy.workspace = true
+# The AI lab's owned objects into `ChangeOwners` (AI-19, `level/ai_lab.rs`).
+sf_interaction_bevy.workspace = true
 sf_level.workspace = true
 sf_lod.workspace = true
 sf_lod_bevy.workspace = true
@@ -135,8 +137,9 @@ mw_vfs.workspace = true
 # `sit_repro_tests.rs` (IN2c2): the player's Sit replayed headless with the game's real rules, clips and seat defs.
 sf_action_bevy.workspace = true
 sf_anim.workspace = true
-sf_interaction_bevy.workspace = true
 sf_script_bevy.workspace = true
+# `level/ai_lab_react_tests.rs` (AI-19): the lanterns' snuff rule.
+mw_interaction.workspace = true
 # `swing_contact_tests.rs` (BG-123/BG-124): the sparring swings replayed headless on the baked Morrowind clips.
 mw_combat.workspace = true
 sf_combat.workspace = true

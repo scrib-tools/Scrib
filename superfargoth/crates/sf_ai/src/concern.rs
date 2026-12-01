@@ -331,6 +331,27 @@ impl ConcernBoard {
         self.cells.entry(new).or_default().push(e);
     }
 
+    /// The concern of `kind` about `object`, if the board holds one.
+    #[must_use]
+    pub fn find(&self, kind: ConcernKindId, object: ConcernObject) -> Option<ConcernId> {
+        self.iter().find(|e| e.kind == kind && e.object == Some(object)).map(|e| e.id)
+    }
+
+    /// A lasting state still holds (`AI28b`: an actor's drawn weapon): the concern of `kind` about `object`
+    /// moves to `at` and is refreshed (last tick `now`), its count, severity and witnesses unchanged. Returns
+    /// its id, `None` when the board holds none.
+    pub fn follow(&mut self, kind: ConcernKindId, object: ConcernObject, at: WorldPos, now: PerceptClock) -> Option<ConcernId> {
+        let id = self.find(kind, object)?;
+        let e = self.get_mut(id)?;
+        e.last = now.tick;
+        let (space, old_at) = (e.space.clone(), e.at);
+        if old_at != at {
+            let (old, new) = (self.key(&space, old_at), self.key(&space, at));
+            self.move_to(id, old, new, at);
+        }
+        Some(id)
+    }
+
     /// The state behind a concern of `kind` about `object` ended: `count - 1`, removed at 0.
     /// Returns the concern's id and whether it was removed.
     pub fn resolve(&mut self, kind: ConcernKindId, object: ConcernObject) -> Option<(ConcernId, bool)> {

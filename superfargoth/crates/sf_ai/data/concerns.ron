@@ -3,7 +3,9 @@
 // (Bevyrrowind: a `BASE_RECORDS` file of the builtin mod).
 //
 // `sf.ai.concern_kind`: what an NPC may be concerned about; `merge_by_room` merges a room's concerns of the kind
-// into one (a blaze is one `fire`).
+// into one (a blaze is one `fire`); `say` the bark concept an NPC whose rung is Bark says about it (AI30,
+// dialogue-rules.md "Barks" standard concepts: trespass and loitering are `bark.intruder`); none: the generic
+// `bark.notice` with the kind as `event.reason`, so a rule pack answers any kind by that fact.
 //
 // `sf.ai.concern_feed`: id = a `WorldChange` kind (`change.*`, sf_interaction's vocabulary); `raise` the concern
 // it feeds with its `severity` (0..1) and `ttl_s` (seconds unrefreshed before it is forgotten), or `resolve` the
@@ -15,6 +17,26 @@
 // an hour, an open door or a dark lamp 0.3-0.4 and minutes, fire 0.9, a death 1.0. `change.switched` and
 // `change.locked` feed nothing (the linked targets emit their own kinds).
 //
+// `actor.*` feeds (AI28b, `sf_ai_bevy::actor_concerns`): an actor's lasting state (a drawn weapon, a sneaking stance)
+// raises one concern about the actor that follows it while the state holds and ends with it; the ttl only matters if
+// the host stops reporting. Severities are Guess: a drawn weapon 0.5 and sneaking 0.4, both above the notice drive's
+// directive floor (~0.38), so a guard leaves its routine to confront or investigate; townsfolk only look (RDR2: holding
+// a gun is enough for the townsfolk to change demeanour and keep away, mein-mmo.de "In Red Dead Redemption 2, NPCs
+// respond directly to your actions").
+//
+// `actor.loitering` (AI28c, `sf_ai_bevy::loiter`): an actor staying near a place someone else owns past
+// `ai.concern.loiter_s`; the concern carries the place's owner, so the owner's relation picks the rung. Severity 0.25
+// (Guess) stays under the directive floor: nobody leaves their routine over it; the owner who sees you barks (asks what
+// you want), kin, employer and guards glance, strangers ignore it.
+//
+// `actor.crowding` / `actor.tailing` (AI50, `sf_ai_bevy::personal_space`; GTA 6 via IGN: standing too close draws "can
+// I help you?", following someone too closely draws "oh, hey", then aggression or leaving): an actor staying within
+// `ai.concern.personal_r_m` of an NPC past `ai.concern.crowd_s`, or within `ai.concern.tail_r_m` of an NPC who walked
+// `ai.concern.tail_travel_m` past `ai.concern.tail_s`; the concern carries that NPC as its owner, so only it answers.
+// Pressing on `ai.concern.press_s` longer turns it into `*_pressed`. Ladder (Guess): first it barks (0.3, under the
+// directive floor: it turns and speaks, keeps its routine), pressed it confronts (0.5, above the floor); its
+// temperament bends both (`fight` walks up at once, `freeze` only watches, `flee` leaves when pressed).
+//
 // `sf.ai.concern_rule` (AI20a, world-reactions.md "Pipeline" 5): id = `<concern kind>.<relation>.<known|unknown|any>`,
 // value the ladder rung an observer of that relation takes (Ignore, Glance, Bark, Investigate, Confront, Report,
 // Tidy, Flee). Relations: owner (the observer owns it), kin, employer, faction, stranger, guard (the host decides).
@@ -23,11 +45,19 @@
 // and investigates the rest, the employer's staff report a known culprit, strangers at most glance or bark, fire
 // sends everyone but a guard away, and a darkened lamp is relit by whoever keeps it.
 [
-  define(kind: "sf.ai.concern_kind", id: "trespass", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "trespass", value: (merge_by_room: false, say: "bark.intruder")),
   define(kind: "sf.ai.concern_kind", id: "darkened", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "harm", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "nuisance", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "fire", value: (merge_by_room: true)),
+  define(kind: "sf.ai.concern_kind", id: "weapon_drawn", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "sneaking", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "loitering", value: (merge_by_room: false, say: "bark.intruder")),
+  define(kind: "sf.ai.concern_kind", id: "crowding", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "crowding_pressed", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "tailing", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "tailing_pressed", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "attacked", value: (merge_by_room: false)),
 
   define(kind: "sf.ai.concern_feed", id: "change.opened", value: (raise: "trespass", severity: 0.4, ttl_s: 300.0, owned_only: true)),
   define(kind: "sf.ai.concern_feed", id: "change.closed", value: (resolve: "trespass")),
@@ -46,6 +76,13 @@
   define(kind: "sf.ai.concern_feed", id: "change.spilled", value: (raise: "harm", severity: 0.3, ttl_s: 1800.0)),
   define(kind: "sf.ai.concern_feed", id: "change.taken", value: (raise: "harm", severity: 0.5, ttl_s: 1800.0, owned_only: true)),
   define(kind: "sf.ai.concern_feed", id: "change.killed", value: (raise: "harm", severity: 1.0, ttl_s: 3600.0)),
+  define(kind: "sf.ai.concern_feed", id: "actor.weapon_drawn", value: (raise: "weapon_drawn", severity: 0.5, ttl_s: 10.0)),
+  define(kind: "sf.ai.concern_feed", id: "actor.sneaking", value: (raise: "sneaking", severity: 0.4, ttl_s: 10.0)),
+  define(kind: "sf.ai.concern_feed", id: "actor.loitering", value: (raise: "loitering", severity: 0.25, ttl_s: 10.0)),
+  define(kind: "sf.ai.concern_feed", id: "actor.crowding", value: (raise: "crowding", severity: 0.3, ttl_s: 10.0)),
+  define(kind: "sf.ai.concern_feed", id: "actor.crowding_pressed", value: (raise: "crowding_pressed", severity: 0.5, ttl_s: 10.0)),
+  define(kind: "sf.ai.concern_feed", id: "actor.tailing", value: (raise: "tailing", severity: 0.3, ttl_s: 10.0)),
+  define(kind: "sf.ai.concern_feed", id: "actor.tailing_pressed", value: (raise: "tailing_pressed", severity: 0.5, ttl_s: 10.0)),
 
   define(kind: "sf.ai.concern_rule", id: "trespass.owner.known", value: (rung: Confront)),
   define(kind: "sf.ai.concern_rule", id: "trespass.owner.unknown", value: (rung: Investigate)),
@@ -91,4 +128,40 @@
   define(kind: "sf.ai.concern_rule", id: "fire.faction.any", value: (rung: Flee)),
   define(kind: "sf.ai.concern_rule", id: "fire.stranger.any", value: (rung: Flee)),
   define(kind: "sf.ai.concern_rule", id: "fire.guard.any", value: (rung: Investigate)),
+
+  define(kind: "sf.ai.concern_rule", id: "weapon_drawn.kin.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "weapon_drawn.employer.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "weapon_drawn.faction.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "weapon_drawn.stranger.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "weapon_drawn.guard.any", value: (rung: Confront)),
+
+  define(kind: "sf.ai.concern_rule", id: "sneaking.stranger.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "sneaking.guard.any", value: (rung: Investigate)),
+
+  define(kind: "sf.ai.concern_rule", id: "loitering.owner.known", value: (rung: Bark)),
+  define(kind: "sf.ai.concern_rule", id: "loitering.kin.known", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "loitering.employer.known", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "loitering.guard.known", value: (rung: Glance)),
+
+  define(kind: "sf.ai.concern_rule", id: "crowding.owner.any", value: (rung: Bark)),
+  define(kind: "sf.ai.concern_rule", id: "crowding_pressed.owner.any", value: (rung: Confront)),
+  define(kind: "sf.ai.concern_rule", id: "tailing.owner.any", value: (rung: Bark)),
+  define(kind: "sf.ai.concern_rule", id: "tailing_pressed.owner.any", value: (rung: Confront)),
+
+  // `attacked` (AI15a, ai-combat.md "Hostility"): the victim of a hit owns it and answers it (`sf_ai::combat`):
+  // Confront = fight back, Flee or Report = get away, anything else = cower. Guess: stand up by default; the
+  // temperaments below bend it (`flee` runs, `freeze` cowers).
+  define(kind: "sf.ai.concern_rule", id: "attacked.owner.any", value: (rung: Confront)),
+
+  // `sf.ai.temperament` (AI49, `sf_ai::temperament`, ai.md "Temperament"): how one NPC bends the rung above; a rung a
+  // temperament does not list is kept. Who has which is the game's `sf.ai.temperament_of` rows. Remaps are Guess,
+  // from the owner's 2026-11-25 answer (guards and fighters always stand up, merchants rarely, scholars never):
+  // `confront` keeps the table, `fight` walks up instead of calling out (the combat drive AI15 turns its Confront into
+  // a fight), `test` calls out instead of only looking, `freeze` stays where it is and watches, `flee` gets away
+  // instead of confronting.
+  define(kind: "sf.ai.temperament", id: "confront", value: ()),
+  define(kind: "sf.ai.temperament", id: "fight", value: (remap: [(from: Bark, to: Confront)])),
+  define(kind: "sf.ai.temperament", id: "test", value: (remap: [(from: Glance, to: Bark)])),
+  define(kind: "sf.ai.temperament", id: "freeze", value: (remap: [(from: Bark, to: Glance), (from: Investigate, to: Glance), (from: Confront, to: Glance)])),
+  define(kind: "sf.ai.temperament", id: "flee", value: (remap: [(from: Confront, to: Flee)])),
 ]

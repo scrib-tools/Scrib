@@ -222,7 +222,7 @@ off; a snuffed lamp is relit; the clerk barks.
 | MWR1 | Morrowind reaction rows, vandalism offence, Classic | `mw_ai` | AI19-AI23 | exact rows; owner **AI-5** (shop theft, relight) |
 | AI49 | `Temperament` per individual (flee, freeze, confront, fight, test) as data + role defaults, feeding AI20 response choice and AI37 (owner 2026-11-25, gta6.md GX2) | `sf_ai`, `mw_ai` | AI20, AI0g | exact picks per temperament and role; Classic = Fight/Flee |
 | AI50 | Personal-space and tailing concerns: crowd or follow an NPC and it turns and speaks, then leaves or escalates by temperament (gta6.md GX3) | `sf_ai` | AI20, AI49 | exact ladder per temperament |
-| AIM2 | Concern-check ms per tier | measurement | AI21 | measurement test |
+| AIM2 | Concern-check ms per tier | measurement | AI21 | measurement test; **done 2026-12-01** (tier 2 x128 0.064 ms/tick, tier 1 x400 0.022 ms; tier 0 4.4 us per edge, a 512-edge burst 2.3 ms: BG-140) |
 
 ### Stage 4: carrying and errands
 
@@ -252,10 +252,10 @@ Ends with: three Balmora guards, two attacking, one circling; a wounded bandit f
 
 | ID | Deliverable | Crates | Depends | Verify |
 |---|---|---|---|---|
-| AI15 | Combat drive, target choice, HTN engage/reposition/search over C6 | `sf_ai` | C6, AI8f | duel, tokens respected |
-| AI36 | Ring slots (nav-checked), roles, alert sharing | `sf_ai` | AI15, AI8e | non-holders circle on reachable slots |
-| AI37 | Morale: flee, yield, surrender | `sf_ai` | AI15 | exact thresholds |
-| MA10 | Morrowind sheets via C6, Fight/Flee mapping | `mw_ai` | AI15, MA4 | no NaN; owner **AI-8** |
+| AI15 | Combat drive, target choice, HTN engage/reposition/search over C6 (spec [ai-combat.md](../../superfargoth/docs/specs/ai-combat.md) 2026-12-01: rows AI15a-c) | `sf_ai` | C6e, AI8f | duel, tokens respected |
+| AI36 | Ring slots (nav-checked), roles, alert sharing (ai-combat.md: AI36a-b) | `sf_ai` | AI15, AI8e | non-holders circle on reachable slots |
+| AI37 | Morale: flee, yield, surrender (ai-combat.md: AI37a-b) | `sf_ai` | AI15 | exact thresholds |
+| MA10 | Morrowind sheets via C6, Fight/Flee mapping (ai-combat.md: MA10a; sheets = combat C6e/C6f) | `mw_ai` | AI15, MA4 | no NaN; owner **AI-8** |
 
 ### Stage 7: followers and companions
 

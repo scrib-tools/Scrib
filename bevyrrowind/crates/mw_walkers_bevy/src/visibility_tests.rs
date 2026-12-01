@@ -203,3 +203,135 @@ fn measure_awareness_standing_and_sneaking_in_half_light() {
         println!("{frames:>3} ticks: standing {standing:.3}, sneaking {sneaking:.3} (light {light:?})");
     }
 }
+
+/// The concern kinds on the board, sorted.
+fn concern_kinds(app: &App) -> Vec<String> {
+    let feeds = app.world().resource::<sf_ai_bevy::AiConcernFeeds>();
+    let board = app.world().resource::<sf_ai_bevy::AiConcernBoard>();
+    let mut v: Vec<String> = board.board.iter().map(|c| feeds.table.name(c.kind).unwrap().to_owned()).collect();
+    v.sort();
+    v
+}
+
+/// `AI28b` through the game's wiring ([`crate::actor_states`]): the player's avatar showing its weapon (a child
+/// of the body, as the combat stance sets it) and the body's sneak mode become one concern each about the
+/// player, known by the guard who sees it, and both end when the weapon is sheathed and the player stands up.
+#[test]
+fn the_players_drawn_weapon_and_sneak_become_concerns_and_end_with_them() {
+    use sf_ai::ConcernObject;
+    use sf_character::Readiness;
+    use sf_character_bevy::CharacterReadiness;
+    let mut app = app(false);
+    let _ = guard(&mut app);
+    let p = player(&mut app, Mode::Normal);
+    let avatar = app.world_mut().spawn((CharacterReadiness(Readiness::Sheathed), ChildOf(p))).id();
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(concern_kinds(&app).is_empty(), "a sheathed, upright player is no concern");
+    app.world_mut().entity_mut(avatar).insert(CharacterReadiness(Readiness::Drawn));
+    app.update();
+    assert_eq!(concern_kinds(&app), ["weapon_drawn"]);
+    let board = app.world().resource::<sf_ai_bevy::AiConcernBoard>();
+    let drawn = board.board.iter().next().unwrap();
+    assert_eq!(drawn.object, Some(ConcernObject::Actor(PLAYER)));
+    assert!(drawn.knows_culprit(ActorKey(7)), "the guard facing the player saw it");
+    set_mode(&mut app, p, Mode::Sneak);
+    app.update();
+    assert_eq!(concern_kinds(&app), ["sneaking", "weapon_drawn"]);
+    app.world_mut().entity_mut(avatar).insert(CharacterReadiness(Readiness::Sheathed));
+    set_mode(&mut app, p, Mode::Normal);
+    app.update();
+    assert!(concern_kinds(&app).is_empty());
+}
+
+#[test]
+fn states_list_each_shown_state_exactly() {
+    use sf_ai_bevy::{ACTOR_SNEAKING, ACTOR_WEAPON_DRAWN, AiActorStates};
+    use sf_character::Readiness;
+    use crate::actor_states::states;
+    assert_eq!(states(Mode::Normal, Readiness::Sheathed), AiActorStates(vec![]));
+    assert_eq!(states(Mode::Normal, Readiness::Drawn), AiActorStates(vec![ACTOR_WEAPON_DRAWN]));
+    assert_eq!(states(Mode::Sneak, Readiness::Sheathed), AiActorStates(vec![ACTOR_SNEAKING]));
+    assert_eq!(states(Mode::Sneak, Readiness::Drawn), AiActorStates(vec![ACTOR_WEAPON_DRAWN, ACTOR_SNEAKING]));
+    assert_eq!(states(Mode::FreeRun, Readiness::Drawn), AiActorStates(vec![ACTOR_WEAPON_DRAWN]));
+}
+
+/// `AI28c` through the game's wiring ([`crate::actor_states::player_owned_near`]): a bed slot the guard owns
+/// (`ChangeOwners`, as the CELL refs fill it) 1 m from the player puts it in the player's owned places; after
+/// `ai.concern.loiter_s` (set to 0.5 s here) the board holds one `loitering` concern carrying the guard as owner, and it
+/// ends when the place is no longer owned. A place out of reach lists nothing.
+#[test]
+#[allow(clippy::default_trait_access)] // the slot's SmallVecs: this crate does not depend on smallvec
+fn standing_by_a_guards_bed_becomes_loitering_with_the_guard_as_owner() {
+    use sf_ai_bevy::{AiLoiterConfig, AiOwnedNear};
+    use sf_interaction_bevy::sf_interaction::{ChangeOwner, Frame, IndexedSlot, KindTag, SlotRef, TagFilter, TagId};
+    use sf_interaction_bevy::{ChangeOwners, ChangeOwnership, InteractionIndex};
+    use sf_world::PlacementId;
+    let mut app = app(false);
+    let _ = guard(&mut app);
+    let p = player(&mut app, Mode::Normal);
+    let bed = PlacementId(42);
+    let far = PlacementId(43);
+    let slot = |z: f32| IndexedSlot {
+        local: Frame::default(),
+        world: Frame { translation: Vec3::new(0.0, 0.0, z), ..Frame::default() },
+        kind: KindTag::Pose { family: TagId::of("lie") },
+        band: 0.5,
+        owner: Entity::PLACEHOLDER,
+        tags: Default::default(),
+        users: TagFilter::default(),
+        adverts: Default::default(),
+    };
+    let mut index = InteractionIndex::default();
+    index.0.insert(SlotRef { placement: bed, slot: 0 }, slot(DIST_M + 1.0));
+    index.0.insert(SlotRef { placement: far, slot: 0 }, slot(DIST_M + 8.0));
+    app.insert_resource(index);
+    let mut owners = ChangeOwners::default();
+    for placement in [bed, far] {
+        owners.insert(placement, ChangeOwnership { owner: Some(ChangeOwner::Actor(ActorKey(7))), home: None });
+    }
+    app.insert_resource(owners);
+    app.update();
+    app.world_mut().insert_resource(AiLoiterConfig { radius_m: 3.0, after_s: 0.5 });
+    app.update();
+    let near = app.world().get::<AiOwnedNear>(p).expect("the wiring lists the player's owned places");
+    assert_eq!(near.0.iter().map(|o| o.owner).collect::<Vec<_>>(), [Some(ActorKey(7))], "the bed only, not the far one");
+    assert!(concern_kinds(&app).is_empty(), "not loitering yet");
+    for _ in 0..40 {
+        app.update();
+    }
+    assert_eq!(concern_kinds(&app), ["loitering"]);
+    let board = app.world().resource::<sf_ai_bevy::AiConcernBoard>();
+    let c = board.board.iter().next().unwrap();
+    assert_eq!((c.owner, c.owner_group), (Some(ActorKey(7)), None));
+    assert!(c.knows_culprit(ActorKey(7)), "the guard facing the player saw it");
+    app.world_mut().resource_mut::<ChangeOwners>().remove(bed);
+    app.update();
+    assert!(concern_kinds(&app).is_empty());
+}
+
+/// `AI50` through the game's wiring ([`crate::actor_states::player_states`] marks the player body): the guard 1 m in
+/// front of the player, after `ai.concern.crowd_s` (0.5 s here), faces one `crowding` concern that carries the guard
+/// as owner, so its own temperament picks the rung; it ends when the guard steps away.
+#[test]
+fn standing_in_a_guards_face_becomes_crowding_with_the_guard_as_owner() {
+    use sf_ai_bevy::{AiPersonalSpace, AiPersonalSpaceConfig};
+    let mut app = app(false);
+    let g = guard(&mut app);
+    let p = player(&mut app, Mode::Normal);
+    app.world_mut().get_mut::<Mover>(g).unwrap().loco.position = WorldPos::ORIGIN.offset(Vec3::new(0.0, 0.0, DIST_M - 1.0));
+    app.world_mut().insert_resource(AiPersonalSpaceConfig { crowd_s: 0.5, ..AiPersonalSpaceConfig::default() });
+    app.update();
+    assert!(app.world().get::<AiPersonalSpace>(p).is_some(), "the wiring marks the player body");
+    assert!(concern_kinds(&app).is_empty(), "not crowding yet");
+    for _ in 0..40 {
+        app.update();
+    }
+    assert_eq!(concern_kinds(&app), ["crowding"]);
+    let board = app.world().resource::<sf_ai_bevy::AiConcernBoard>();
+    assert_eq!(board.board.iter().next().unwrap().owner, Some(ActorKey(7)));
+    app.world_mut().get_mut::<Mover>(g).unwrap().loco.position = WorldPos::ORIGIN;
+    app.update();
+    assert!(concern_kinds(&app).is_empty());
+}

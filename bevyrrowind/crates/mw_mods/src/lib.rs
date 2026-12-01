@@ -84,15 +84,18 @@ pub const RUNTIME_FUNCTIONS_PATH: &str = "scripts/mw/functions.luau";
 /// the interaction verbs no activation row names (`sf.interact.verb`, interaction-adapter.md
 /// "Defs from data (IN48)"), the framework's concern rows as shipped (`sf.ai.concern_kind` /
 /// `sf.ai.concern_feed`, `sf_ai`, `AI19c`) and the framework's drives the notice arbiter runs
-/// (`sf.ai.drive` / `sf.ai.consideration`, `AI21b`).
-pub const BASE_RECORDS: [(&str, &str); 7] = [
+/// (`sf.ai.drive` / `sf.ai.consideration`, `AI21b`), then Morrowind's answers over those concern rows
+/// (`MWR1a`, last so they override the framework's).
+pub const BASE_RECORDS: [(&str, &str); 9] = [
     ("records/calendar.ron", include_str!("../data/records/calendar.ron")),
     ("records/graphics_presets.ron", include_str!("../data/records/graphics_presets.ron")),
     ("records/interaction.ron", include_str!("../data/records/interaction.ron")),
     ("records/schedules.ron", include_str!("../data/records/schedules.ron")),
+    ("records/temperaments.ron", include_str!("../data/records/temperaments.ron")),
     ("records/tunables.ron", include_str!("../data/records/tunables.ron")),
     (sf_ai::DEFAULT_CONCERNS_PATH, sf_ai::DEFAULT_CONCERNS),
     (sf_ai::DEFAULT_DRIVES_PATH, sf_ai::DEFAULT_DRIVES),
+    ("records/reactions.ron", include_str!("../data/records/reactions.ron")),
 ];
 
 /// Registers the tunables record kinds (`sf.tunable`, `sf.tunable_preset`).

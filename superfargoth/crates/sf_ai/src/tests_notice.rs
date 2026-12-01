@@ -90,6 +90,7 @@ impl Arbiter {
     fn shipped() -> Self {
         let mut inputs = Inputs::new();
         let ids = NoticeInputs::register(&mut inputs);
+        let _ = CombatInputs::register(&mut inputs);
         let mut db = RecordDb::new();
         register_drive_kinds(&mut db).unwrap();
         let source = db.add_source("sf_ai", &[]);

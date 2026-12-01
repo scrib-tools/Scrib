@@ -27,6 +27,12 @@
 //!   stimulus until the band drops (or the goal re-targets). The search wins: React is only chosen
 //!   when no search runs, and a Searching band idles the reaction. Same pre-emption as the search
 //!   (the anchor is taken on entry); a goal that goes idle starts the Return.
+//! - **Combat** (`AI15b`, `sf_ai_bevy::combat`): the actor carries an [`AiCombat`] (its combat drive won). Engage:
+//!   walk to the target's last known position until within the fight's ring radius, re-planning when the target
+//!   moved `ai.combat.chase_replan_m`, then stand facing it; an approach with no path stands facing it for
+//!   `ai.combat.reposition_wait_s` and tries again. Search: the search above runs it (Searching band); once it
+//!   gives up, and for Hold: stand facing the last known position. When the drive drops (no [`AiCombat`]) the
+//!   Return walks it back. A fighter (combat C17a promotion) is not a walker: the fighter glue moves it (`AI15c`).
 //! - **Return**: the search gave up (ttl), the band left Searching, or a React goal went idle: walk back to the anchor
 //!   (`MoveTo`, through the same corridor) and turn to its yaw (`Face`); a fresh Searching episode
 //!   (or a new React goal) on the way pre-empts the return. When it finishes (or its walk fails) the routine gets the
@@ -52,7 +58,8 @@ use sf_ai::{
     ExecConfig, ExecContext, ExecGait, ExecOutput, FaceTarget, LinkCross, LinkInput, MoveOperatorIds, NavCommand, OperatorExec,
     OperatorKind, OperatorStatus, ReactConfig, ReactGoal, ReactInput, ReactState,
 };
-use sf_ai_bevy::{AiActor, AiAwareness, AiEffectivePerception, AiExecSettings, AiPerceptionSettings};
+use sf_ai::{CombatConfig, CombatMethod};
+use sf_ai_bevy::{AiActor, AiAwareness, AiCombat, AiCombatConfig, AiEffectivePerception, AiExecSettings, AiPerceptionSettings};
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Avoider, ControllerSystems, Dormant, MoveIntent, Mover, MoverMode};
 use sf_coords::WorldPos;
@@ -91,6 +98,8 @@ pub enum Phase {
     Search,
     /// A Curious / Suspicious reaction runs (`sf_ai::react`).
     React,
+    /// A fight (`AI15b`): approach, stand facing, or wait after a failed approach.
+    Combat,
     /// Walking back to the anchor, then turning to its yaw.
     Return,
 }
@@ -108,6 +117,10 @@ pub struct ReactionStats {
     pub return_failed: u32,
     /// Curious / Suspicious goals started (one per [`ReactState`] revision run).
     pub reacts: u32,
+    /// Fights entered (`AI15b`).
+    pub fights: u32,
+    /// Approaches that found no path and waited (`AI15b` reposition).
+    pub repositions: u32,
 }
 
 /// An actor's perception-reaction state (`AI8i`, module docs).
@@ -127,6 +140,10 @@ pub struct Reaction {
     react_rev: Option<u32>,
     /// A stand's intent, restored after the corridor's idle reset.
     held: Option<LocomotionIntent>,
+    /// The approach goal the corridor is walking to (`AI15b`), re-planned past `ai.combat.chase_replan_m`.
+    chase: Option<WorldPos>,
+    /// Seconds left standing after an approach found no path (`AI15b` reposition).
+    reposition_s: f32,
     /// `AI8j`: [`react`] lent this actor an [`Avoider`] for the reaction's walks (it had none: a
     /// stationary NPC, a scripted level actor); taken back when the routine gets the actor back.
     lent_avoider: bool,
@@ -194,6 +211,51 @@ impl Reaction {
         self.held = None;
         self.runner = OpRunner::default();
         self.react_rev = None;
+        self.chase = None;
+        self.reposition_s = 0.0;
+    }
+
+    /// One fight tick (module docs): an approach move, or a stand facing the target.
+    fn step_combat(&mut self, fight: &AiCombat, cfg: &CombatConfig, nav: &NavCorridor, ctx: &ExecContext, speed: f32, dt: f32) -> ExecOutput {
+        self.preempt(ctx.location.pos, ctx.yaw);
+        if self.phase != Phase::Combat {
+            self.phase = Phase::Combat;
+            self.stats.fights += 1;
+            self.runner = OpRunner::default();
+            self.react_rev = None;
+            self.held = None;
+            self.chase = None;
+            self.reposition_s = 0.0;
+        }
+        let pos = ctx.location.pos;
+        let face = sf_ai::yaw_toward(pos, fight.goal).or(Some(ctx.yaw));
+        let stand = ExecOutput { nav: NavCommand::Stop, facing: face, ..ExecOutput::default() };
+        if self.reposition_s > 0.0 {
+            self.reposition_s = (self.reposition_s - dt).max(0.0);
+            return stand;
+        }
+        let far = pos.delta_f32(fight.goal).with_y(0.0).length() > fight.ring_m;
+        if fight.method != CombatMethod::Engage || !far {
+            self.chase = None;
+            return stand;
+        }
+        if self.chase.is_some() && nav.failed.is_some() {
+            // No path to it: wait facing it, then try again (ai-combat.md "reposition").
+            self.chase = None;
+            self.reposition_s = cfg.reposition_wait_s;
+            self.stats.repositions += 1;
+            return stand;
+        }
+        let replan = self.chase.is_none_or(|c| c.delta_f32(fight.goal).length() > cfg.chase_replan_m);
+        if replan {
+            self.chase = Some(fight.goal);
+        }
+        let goal = self.chase.unwrap_or(fight.goal);
+        ExecOutput {
+            nav: NavCommand::MoveTo { goal: Location::new(ctx.location.worldspace.clone(), goal), gait: ExecGait::Walk, speed },
+            facing: face,
+            ..ExecOutput::default()
+        }
     }
 
     /// Runs a non-idle React `goal` (pre-empting the routine or a return), restarting its operators
@@ -332,6 +394,7 @@ fn react(
     time: Res<Time>,
     exec_settings: Option<Res<AiExecSettings>>,
     perception: Option<Res<AiPerceptionSettings>>,
+    combat_cfg: Option<Res<AiCombatConfig>>,
     meshes: Option<Res<NavMeshes>>,
     mut queries: Option<ResMut<NavQueries>>,
     search_world: SearchWorld,
@@ -340,18 +403,19 @@ fn react(
         (
             (Entity, &Mover, &ActorSpace, Option<&AiActor>),
             (&mut MoveIntent, &mut NavCorridor, &mut Reaction, &mut Searcher),
-            (Option<&mut AiAwareness>, Option<&AiEffectivePerception>, Option<&mut Walker>, Option<&mut Avoider>),
+            (Option<&mut AiAwareness>, Option<&AiEffectivePerception>, Option<&mut Walker>, Option<&mut Avoider>, Option<&AiCombat>),
         ),
         Without<Dormant>,
     >,
 ) {
     let exec_cfg = exec_settings.map_or_else(ExecConfig::default, |s| s.config);
     let react_cfg = perception.map_or_else(ReactConfig::default, |s| s.react);
+    let combat_cfg = combat_cfg.map_or_else(CombatConfig::default, |c| c.0);
     let dt = time.delta_secs().min(0.1);
     for (
         (entity, mover, space, actor),
         (mut intent, mut nav, mut reaction, mut searcher),
-        (mut awareness, eff, mut walker, avoider),
+        (mut awareness, eff, mut walker, avoider, fight),
     ) in &mut actors
     {
         let key = actor.map_or(ActorKey(u128::from(entity.to_bits())), |a| a.0);
@@ -373,7 +437,7 @@ fn react(
         };
         let reacts = react_goal != ReactGoal::None;
         // Fast path: nothing to react to and nothing running (no navmesh query).
-        let on_navmesh = (wants || reacts || reaction.owns())
+        let on_navmesh = (wants || reacts || fight.is_some() || reaction.owns())
             && matches!(mover.loco.mode, MoverMode::Ground)
             && meshes.as_ref().is_some_and(|m| m.0.nearest(&loc, nav.class, DEFAULT_EXTENT, &nav.filter).is_some());
         let mut out = None;
@@ -400,11 +464,20 @@ fn react(
                 };
                 out = searcher.step(&ctx, &exec_cfg, search_world.vocab(), &space.0, speed, now, &mut reachable);
             }
-            if out.is_none() && reaction.phase == Phase::Search {
+            if out.is_none() && reaction.phase == Phase::Search && fight.is_none() {
                 // The search gave up (ttl) or the band left Searching: back to the anchor.
                 reaction.start_return(&loc, speed, &exec_cfg);
             }
-            if reaction.phase != Phase::Search {
+            // AI15b: a fight beats React; a running search runs it (Search method).
+            if out.is_none()
+                && let Some(fight) = fight
+            {
+                out = Some(reaction.step_combat(fight, &combat_cfg, &nav, &ctx, speed, dt));
+            } else if fight.is_none() && reaction.phase == Phase::Combat {
+                // The drive dropped (forgotten, or the band fell below Searching): back to the anchor.
+                reaction.start_return(&loc, speed, &exec_cfg);
+            }
+            if !matches!(reaction.phase, Phase::Search | Phase::Combat) {
                 if reacts {
                     out = reaction.step_react(react_goal, &ctx, &exec_cfg, search_world.vocab().0.operators, speed);
                     if out.is_none() && reaction.held.is_none() {

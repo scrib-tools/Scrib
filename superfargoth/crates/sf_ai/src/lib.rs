@@ -51,12 +51,15 @@
 //! - `AI27a` (free time): [`ambient`], the [`AmbientKeys`] (storm and rain with hysteresis, night
 //!   edges as times) and the [`AmbientRules`] seam; [`DirectiveSource::Ambient`] ranked by
 //!   [`DirectiveSource::modern_rank`] (above schedules).
+//! - `AI15a` (combat core): [`combat`], the [`Hostilities`] an actor holds (who it fights and why,
+//!   saved), the answer to being hit ([`answer_attack`]) and target choice ([`choose_target`]).
 //!
 //! The console command `ai.trace` and BRP live in `sf_ai_bevy` (AI3): actor references and the
 //! console context are the shell's.
 
 pub mod alloc;
 pub mod ambient;
+pub mod combat;
 pub mod concern;
 pub mod concern_feed;
 pub mod concern_rules;
@@ -80,12 +83,18 @@ pub mod search;
 pub mod sight;
 pub mod slot_use;
 pub mod state;
+pub mod temperament;
 pub mod trace;
 pub mod witness;
 
 pub use alloc::{
     AllocConfig, AllocInput, AllocStats, Allocation, Allocator, CpuTier, Pin, Tier, TierCaps, TierChange,
     decide_due, first_decide_after,
+};
+pub use combat::{
+    COMBAT_DRIVE, CombatInputs, CombatMethod, FLEE_DRIVE, combat_method, engageable,
+    AttackAnswer, CombatConfig, CombatTarget, Hostile, HostileReason, Hostilities, TargetCandidate, answer_attack,
+    choose_target, target_score,
 };
 pub use ambient::{AmbientChange, AmbientConfig, AmbientInput, AmbientKeys, AmbientRules, NightEdges, NoAmbientRules};
 pub use concern::{Concern, ConcernBoard, ConcernConfig, ConcernId, ConcernIn, ConcernObject, RaiseOutcome};
@@ -94,6 +103,7 @@ pub use concern_feed::{
     FeedRaise, apply_default_concerns, register_concern_kinds,
 };
 pub use concern_rules::{CONCERN_RULE_KIND, ConcernRelation, ConcernRuleDef, ConcernRules, OwnerOrStranger, RelationOf, Rung};
+pub use temperament::{RungSwap, TEMPERAMENT_KIND, TEMPERAMENT_OF_KIND, TemperamentDef, TemperamentId, TemperamentOfDef, Temperaments};
 pub use discover::{DiscoverConfig, concern_ray, concern_seen, room_pass, schedule_edge, sight_checks};
 pub use free_time::{
     AmbientEnv, FreeTime, FreeTimeConfig, FreeTimePick, LampEnv, Shelter, ShelterEnv, ShelterKind, end_round, end_shelter,
@@ -178,11 +188,15 @@ mod tests_alloc;
 #[cfg(test)]
 mod tests_ambient;
 #[cfg(test)]
+mod tests_combat;
+#[cfg(test)]
 mod tests_concern;
 #[cfg(test)]
 mod tests_concern_feed;
 #[cfg(test)]
 mod tests_concern_rules;
+#[cfg(test)]
+mod tests_temperament;
 #[cfg(test)]
 mod tests_directive;
 #[cfg(test)]

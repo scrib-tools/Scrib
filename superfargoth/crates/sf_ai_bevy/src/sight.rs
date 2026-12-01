@@ -390,6 +390,7 @@ fn queue_sight(
     cache: Res<AiSightCache>,
     mut scratch: ResMut<SightScratch>,
     rules: Res<AiDetectionRules>,
+    hostilities: Option<Res<crate::AiHostilities>>,
     targets: Query<(
         Entity,
         &Perceivable,
@@ -451,6 +452,8 @@ fn queue_sight(
             Some(Tier::Full) | None => full_period,
         };
         let Some(elapsed) = timer.0.poll(actor.0, tick, period) else { continue };
+        // `AI15a2`: the targets this observer is hostile to concern it.
+        let hostile = hostilities.as_ref().and_then(|h| h.get(actor.0));
         let dt = elapsed as f32 * clock.tick_s;
         let eff = eff.map_or(&*global, |e| &e.0);
         let feet = mover.loco.position;
@@ -486,7 +489,7 @@ fn queue_sight(
                         alertness: meter.0.alertness(&eff.cfg, t.target, now),
                     };
                     let Some(gain) = sight_gain(&eff.sight, &s.sight, &s.budget, &check, dt) else { continue };
-                    let concerned = concerned(watchful, t.concerning);
+                    let concerned = concerned(watchful, t.concerning, hostile.is_some_and(|h| h.get(t.target).is_some()));
                     if let Some(outcome) = cache.0.get(actor.0, t.target, eye, t.chest, now, &s.budget) {
                         if outcome.visible() {
                             hits.push(SightHit {

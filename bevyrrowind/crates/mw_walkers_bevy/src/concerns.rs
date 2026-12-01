@@ -43,6 +43,7 @@ pub fn add<G: GroundProbe + Resource>(app: &mut App) {
     );
     app.add_systems(FixedUpdate, discover.in_set(AiDiscoverySystems).run_if(resource_exists::<GameClock>));
     crate::relations::add(app);
+    crate::reactions::add(app);
 }
 
 /// `FixedUpdate`, [`AiDiscoverySystems`]: one tick of concern discovery and noticing (module docs).

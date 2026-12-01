@@ -64,6 +64,17 @@ pub struct LabDoor {
     pub locked: bool,
 }
 
+/// A placed object a level NPC owns (a test level has no CELL ref owners): the reactions' owner relation and
+/// loitering (`AI28c`) read it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabOwner {
+    /// The placed object's name.
+    pub placed: String,
+    /// The owning level actor's NPC record id.
+    pub actor: String,
+}
+
 /// The whole file.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,6 +91,8 @@ pub struct AiLabData {
     pub lamp_round: Option<LabRound>,
     #[serde(default)]
     pub doors: Vec<LabDoor>,
+    #[serde(default)]
+    pub owners: Vec<LabOwner>,
 }
 
 /// The lab data does not parse.
@@ -118,6 +131,8 @@ mod tests {
         assert_eq!((round.lamplighter.as_str(), round.lamps.len()), ("eldafire", 6));
         let doors: Vec<_> = data.doors.iter().map(|d| (d.placed.as_str(), d.to.as_ref().map(|t| t.cell.as_str()), d.locked)).collect();
         assert_eq!(doors, [("locked door", None, true), ("load door", Some("Balmora, Eight Plates"), false)]);
+        let owners: Vec<_> = data.owners.iter().map(|o| (o.placed.as_str(), o.actor.as_str())).collect();
+        assert_eq!(owners, [("bed house 1", "clagius clanler")]);
 
         let typo = "(edge_lead_min: 2, schedules: [(actor: \"a\", patern: \"mw.shop\")])";
         assert!(AiLabData::parse(typo).unwrap_err().to_string().contains("patern"));
