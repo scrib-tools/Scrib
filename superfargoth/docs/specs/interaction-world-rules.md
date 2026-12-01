@@ -433,6 +433,12 @@ batch, fire step idle and blaze, release) and `sf_interaction_bevy/src/tests_deb
 tick with physics, dev profile). Over budget: claims past ~300 actors (BG-140), fire idle and blaze (BG-141), debris
 bodies under a break stream (BG-142); numbers in the perf ledger.
 
+**As built (IN44a, 2026-12-01, BG-140).** The claim table's per-object lookups (group conflicts, a freed slot's group
+queues, an owner's end) read the object's key range (`SlotRef::object`, `BTreeMap::range`) instead of the whole table.
+Worst case (every holder renews every tick), release: 250 / 1000 / 4000 actors 27 / 145 / 685 µs (was 32 / 215 / 2022),
+now n log n (the deterministic batch sort); the 0.05 ms budget holds to ~400 actors at that worst case. Test:
+`tests_claims.rs` `object_range_edges`.
+
 ## Save and net
 
 TTL states save their remaining time (IN39d codec), `Lit` and `Charred` as tags, burn cells as a sparse list (the `interaction`

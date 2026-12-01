@@ -193,6 +193,19 @@ fn group_conflicts() {
     assert_eq!(c.claim(slot(2, 2), &grouped(MIDDLE), actor(4), &[], 10, T0), Ok(()), "groups are per object");
 }
 
+/// `IN44a`: per-object lookups read the object's key range; its edges (slot 255, the next
+/// placement's slot 0) belong to the right object for groups and for an owner's end.
+#[test]
+fn object_range_edges() {
+    let mut c = claims();
+    let (last, next) = (slot(1, u8::MAX), slot(2, 0));
+    c.claim(last, &grouped(MIDDLE), actor(1), &[], 10, T0).unwrap();
+    assert_eq!(c.claim(next, &grouped(MIDDLE), actor(2), &[], 10, T0), Ok(()), "the next object's slot 0 is free");
+    assert_eq!(c.claim(slot(1, 0), &grouped(MIDDLE), actor(3), &[], 10, T0), Err(Refusal::GroupTaken), "slot 255 is in range");
+    c.invalidate(Subject::Owner(PlacementId(1)), InvalidReason::OwnerDestroyed, Tick(1));
+    assert_eq!((c.claim_on(last).is_none(), c.claim_on(next).map(|k| k.user)), (true, Some(actor(2))));
+}
+
 #[test]
 fn group_preempt_only_when_all_reserved_and_lower() {
     let (l, r, m) = (slot(1, 0), slot(1, 1), slot(1, 2));
