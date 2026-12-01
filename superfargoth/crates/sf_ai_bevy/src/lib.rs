@@ -62,6 +62,9 @@ pub mod exec;
 #[cfg(feature = "debug")]
 mod gizmos;
 pub mod hearing;
+pub mod labels;
+#[cfg(feature = "debug")]
+pub mod labels_draw;
 pub mod light;
 pub mod logical;
 pub mod perception;
@@ -92,6 +95,7 @@ pub use detection::{AiDetectionRules, AiVisibilityFactors};
 pub use hearing::{
     AiWeatherMask, HearingConfig, NoiseEvent, NoisePath, NoisePaths, NoisePropagation, NoiseWorld, PortalPaths, StraightLine,
 };
+pub use labels::{AiLabelNames, AiLabelSettings, AiLabelVar, DefaultLabelNames, LabelNames, label_lines};
 pub use light::{AiLightExposure, AiLightInputs};
 pub use logical::{
     AiBodilessStats, AiLogical, AiLogicalBody, AiLogicalPlugin, AiLogicalStats, AiLogicalSystems, AiPromoteQueue, AiPromoteSettings, AiSchedules,
@@ -125,6 +129,8 @@ mod exec_traverse_tests;
 mod hearing_tests;
 #[cfg(test)]
 mod hearing_door_tests;
+#[cfg(test)]
+mod labels_tests;
 #[cfg(test)]
 mod light_tests;
 #[cfg(test)]
@@ -176,8 +182,11 @@ impl Plugin for AiPlugin {
             app.add_plugins(AiLogicalPlugin { timings: self.timings });
         }
         console::register(app);
+        labels::add(app);
         #[cfg(feature = "debug")]
         gizmos::add(app);
+        #[cfg(feature = "debug")]
+        labels_draw::add(app);
     }
 }
 

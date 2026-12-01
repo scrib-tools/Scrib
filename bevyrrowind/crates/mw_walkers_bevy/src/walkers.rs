@@ -1298,6 +1298,8 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     crate::send_to::add(app);
     // AI14h: the owner's `ai.use <tag> [radius]` verb.
     crate::use_verb::add(app);
+    // AIL-1: Morrowind's names in the AI debug labels.
+    crate::labels::add(app);
     // The drive reads `AiExecSettings` without `AiExecPlugin` (it steps its own runners): bind
     // the `ai.exec.*` tunables here unless the plugin already does.
     if !app.is_plugin_added::<AiExecPlugin>() {

@@ -210,7 +210,11 @@ Resources and console commands only; gizmos behind feature `debug`. No Bevy navm
 `nav.stats` (tiles per class, polys, MiB, queue/tick stats, and a `ring` part: pending, empty, unbaked, failed, loaded, dropped, last ms),
 `nav.draw tiles|paths|off` (outlines along the detail mesh, `TileGeometry::for_each_edge`), tunables `ai.nav.ring.*`,
 `ai.nav.query.*`, `ai.nav.corridor.*`, `ai.exec.*` (live). Log: `nav ring: N tiles resident in <worldspace> (...)` once
-per worldspace. `ai.select`, `ai.trace`, `ai.tiers`, `ai.stats` and `ai.gizmos` work in game on `AiActor` entities. Walkers' physics follows
+per worldspace. `ai.select`, `ai.trace`, `ai.tiers`, `ai.stats` and `ai.gizmos` work in game on `AiActor` entities.
+`ai.labels` (off; dev builds draw it) puts two lines over every NPC near the camera: what it does -> where, and why
+(directive source, origin, `until HH:MM` / `for N min`), tier colour, path line (`sf_ai_bevy/src/labels.rs` text and
+selection, `labels_draw.rs` drawing + `pick_in_view`; Morrowind names `mw_walkers_bevy/src/labels.rs`: nearest seat,
+bed or door, interior name, exterior grid; tunables `ai.labels.*`, `mw.ai.labels.place_near_m`). Walkers' physics follows
 `--off physics` (`exterior.rs:241`). No nav or AI `--off` part yet.
 
 ## Known limits

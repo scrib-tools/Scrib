@@ -198,7 +198,7 @@ Ends with: Balmora runs dawn to night and through a 3 h wait; lamps lit at dusk;
 | ID | Deliverable | Crates | Needs | Test / check |
 |---|---|---|---|---|
 | AIL-S | [x] Spec: labels over every NPC (doing what -> where / why, tier colour, path), pick without the console; the lab level, cast, keys (2026-12-01) | docs | AIL-R | review AIL-REV |
-| AIL-1 | Labels + `pick_actor` + `ai.labels.*` tunables; Morrowind `LabelNames` | `sf_ai_bevy`, `mw_walkers_bevy` | AIL-S | exact label text per source and kind; nothing drawn headless |
+| AIL-1 | [x] Labels + `pick_actor` + `ai.labels.*` tunables; Morrowind `LabelNames` (2026-12-01) | `sf_ai_bevy`, `mw_walkers_bevy` | AIL-S | exact label text per source and kind; nothing drawn headless |
 | AIL-2a | Level format + feeds: `Actor.ai`, `Placed.name`, lab data (schedules, lamp round, doors) into the game's indexes | `sf_level`, `mw_exterior_bevy`, `mw_ai`, `mw_doors_bevy`, data | AIL-S | headless: a lab actor keeps its walker; each feed lands in its index |
 | AIL-2b | `levels/ai-lab.ron` + `scenes.ron` `level-ai` + the lab keys and one key line | `mw_exterior_bevy`, levels | AIL-1, AIL-2a | reachability: every station reached in a fast-forwarded day; keys bound by nothing else |
 | AIL-3 | Owner check AI-21 in `level-ai` (labels, sit, bed window as a stay until AN30c, doors, shelter, lamps) | docs | AIL-2b | owner |

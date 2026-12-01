@@ -126,3 +126,15 @@ omits it; ambient directives carry no origin, so shelter / lamp round come from 
 the stroke font leaves unsupported glyphs blank (not `?`), so `label_lines` substitutes; `--set ai.labels=true` works
 because console variables are tunables, and they need catalog entries. Game-side lab fixes: `test-levels.md` "AI lab"
 review note.
+
+## As built (AIL-1, 2026-12-01)
+
+`sf_ai_bevy/src/labels.rs` (every build): `label_lines(stack, names, world, activity)`, `actor_label`, `labelled`,
+`pick_actor`, `destination`, `world_height`; `LabelNames` takes `&World` (a game reads its indices) and has an
+`activity(world, entity)` hook that replaces a `UseNear` line once the body holds a slot; `Record` directives omit
+their origin (it is the actor's own record); `Limit::For` prints the minutes left; a suspended stack reads `busy` /
+`<top source> waits`; actor and placement hex are the low 32 bits. `labels_draw.rs` (feature `debug`): an exclusive
+`collect` fills `AiLabelFrame`, `draw` turns it into gizmos; `pick_in_view(world, point)` for the lab's key. Console
+variables need no catalog entry (the catalog check skips location-less tunables, `perf/tunables.rs:239`); the
+`ai.labels.*` list, `sf_ai_bevy::slots` (was missing) and `mw_walkers_bevy::labels` are in `CATALOG`. Morrowind hook:
+exterior places print the grid square (`exterior x,y`): region names live in `mw_rpg_bevy`'s record tables.
