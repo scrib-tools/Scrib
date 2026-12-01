@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (interaction loop, IN19d): snuffing a candle or lantern now also puts out its flame particles (they kept burning, BG-102); relight brings them back, and a candle saved snuffed loads without a flame.
 - 2026-12-01 (interaction loop, IN44): measured what interactions cost per game tick: claims, fire spread and breaking debris. Small loads fit the budget; large towns, a fire's idle check and a stream of breaks do not, so three fixes are now in the bug list (BG-140, BG-141, BG-142).
 - 2026-12-01 (interaction loop, IN-CARRY-KEYS): carrying has proper keys: looking at a loose item shows `E Take  Q Carry` (Carry first on something owned, since moving it is not stealing); while you hold it, left click (or the attack button) throws it, E or right click puts it down, and you no longer swing your weapon or open things through the object in your hands.
 - 2026-12-01 (interaction loop, IN48): mods can now describe what objects let you do as data files: add a new action with its own prompt word to any object (say, "Read" on the signposts), remove one (a candle you can't pick up), rename the game's actions, and a dev build picks up a saved file without a restart; a typo is a warning naming the mod, the rest of the file still works. An example mod file ships with the game data. Nothing changes in vanilla play.
