@@ -167,7 +167,7 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Q1: does it walk to a free seat (not one someone already sits on) and sit down on it? (expected yes)
 - Q2: once seated, does it stay sitting, facing out of the seat, without sliding or jittering? (expected yes)
 - Q3: told the same on a second NPC, does it pick another free seat rather than the first one's? (expected yes)
-- Status: **NOT TESTED 2026-12-01** (owner, exe main 7406906a, scene level-ai): every Alt+9 fell while the player's sword was drawn and combat held the nearby NPCs (BG-157), so the kit answered `no body in a loaded cell`. Retest with the sword sheathed.
+- Status: **FAIL 2026-12-01** (owner retry, sword sheathed, exe main 7406906a, scene level-ai): Q1 fargoth walks to a seat but stays standing in front of it, no sit pose; Q3 the second NPC goes to the same seat, bodies overlap (BG-165). First run: every Alt+9 fell while the sword was drawn and combat held the NPCs (BG-157). The lab has no navmesh resident (614 tiles unbaked, BG-166).
 
 ### AI-19: NPCs notice and answer you, each by its temperament, in the AI lab (AI28-AI50, AI20g, MWR1c, 2026-12-01)
 - Kind: game test scene, dev build. `owner_launch.sh scene level-ai --sound` (as AI-21; sound on: the lines are the
@@ -179,7 +179,7 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Q2: sword drawn ~8 m from the guard, does it walk toward you? (expected yes; it stops ~6 m off, where combat takes it)
 - Q3: after ~30 s by the shopkeeper's bed, does the shopkeeper call out at you? (expected yes)
 - Q4: snuffing a lamp near the lamplighter, does it turn its head to the lamp for a few seconds? (expected yes)
-- Status: **FAIL 2026-12-01** (owner, exe main 7406906a, scene level-ai): Q1 unsure (log: her Hello played 13:15:45; the only flee line, 13:16:59, is a male voice, not hers; the owner also opened dialogue with her at 13:16:44); Q2 no, the guard does not move even when hit (BG-160, combat holds it); Q3 no call-out at the bed (BG-161, maybe combat-held too); Q4 not testable (panel, BG-128). Retest Q1, Q3, Q4 with the sword sheathed.
+- Status: **FAIL 2026-12-01** (owner, exe main 7406906a, scene level-ai): Q1 unsure (log: her Hello played 13:15:45; the only flee line, 13:16:59, is a male voice, not hers; the owner also opened dialogue with her at 13:16:44); Q2 no, the guard does not move even when hit (BG-160, combat holds it); Q3 no call-out at the bed (BG-161, maybe combat-held too); Q4 not testable (panel, BG-128). Retry (sword sheathed): Q1 not testable (the scholar was the one sent to sit), Q3 still no call-out (BG-161).
 
 ### AI-21: the AI lab: labels tell the truth, NPCs keep their hours, shelter from a storm (AIL-3, 2026-12-01)
 - Kind: game test scene, dev build. `owner_launch.sh scene level-ai` (lab level `ai-lab`, camera `overview`, noon,
