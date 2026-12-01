@@ -34,6 +34,7 @@ use sf_app_bevy::bevy_state::prelude::OnEnter;
 use sf_world_bevy::{Streaming, WorldIndexSource, WorldspaceRegistry, to_grid};
 
 pub mod actors;
+pub mod ai_lab;
 pub mod ai_lab_data;
 pub mod cloud_lab;
 pub mod nav;
@@ -68,6 +69,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("water-lab", include_str!("../../../levels/water-lab.ron")),
     ("texture-stream-lab", include_str!("../../../levels/texture-stream-lab.ron")),
     ("talk-lab", include_str!("../../../levels/talk-lab.ron")),
+    ("ai-lab", include_str!("../../../levels/ai-lab.ron")),
 ];
 
 /// When `view level:` started: the load time is measured from here.

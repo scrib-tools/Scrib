@@ -134,6 +134,28 @@ pub fn read_ambient(
     let _ = ambient.read(AmbientInput { storm, rain, hour }, &cfg, clock.now);
 }
 
+/// What [`AiAmbient`]'s rules are made of, kept so a test level can add its own shelterers and lamp round
+/// and rebuild them (the AI lab, `level::ai_lab`, AIL-2b1).
+#[derive(Resource, Clone, Debug)]
+pub struct AmbientBuild {
+    pub shelterers: std::collections::BTreeSet<sf_ai::ActorKey>,
+    /// Lamplighter and its lamps, one per round.
+    pub rounds: Vec<(sf_ai::ActorKey, Vec<sf_world::PlacementId>)>,
+    pub cal: CalendarView,
+}
+
+impl AmbientBuild {
+    /// The free-time rules: the held torches' night, the shelterers, every round.
+    #[must_use]
+    pub fn ambient(&self) -> AiAmbient {
+        let rules = self.rounds.iter().cloned().fold(
+            MorrowindAmbientRules::new(night_edges(DayCycle::default()), self.shelterers.clone()),
+            |rules, (lighter, lamps)| rules.with_round(lighter, lamps),
+        );
+        AiAmbient::new(rules, self.cal.clone())
+    }
+}
+
 /// The AI's calendar: the content's main calendar, else the default one (the sky's fallback too).
 ///
 /// # Errors
@@ -171,11 +193,13 @@ pub fn add(app: &mut App, db: &RecordDb) {
     for (town, why) in &rounds.skipped {
         warn!("ai ambient: {town} has no lamp round ({why:?})");
     }
-    let rules = rounds.rounds.into_iter().fold(
-        MorrowindAmbientRules::new(night_edges(DayCycle::default()), index.shelterers),
-        |rules, round| rules.with_round(round.lamplighter, round.lamps),
-    );
-    app.insert_resource(AiAmbient::new(rules, cal))
+    let build = AmbientBuild {
+        shelterers: index.shelterers,
+        rounds: rounds.rounds.into_iter().map(|r| (r.lamplighter, r.lamps)).collect(),
+        cal,
+    };
+    app.insert_resource(build.ambient())
+        .insert_resource(build)
         .insert_resource(AmbientShelters::new(index.public))
         .init_resource::<AmbientReader>()
         .add_systems(

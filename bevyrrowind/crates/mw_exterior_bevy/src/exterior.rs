@@ -429,6 +429,8 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     .insert_resource(options.calibration);
     // WL-1: a wet level's pool, read before `level::add` takes the setup (handed to `water::add`).
     let wet_level = options.level.as_ref().and_then(crate::level::water_worldspace);
+    // AIL-2b1: the AI lab's share of the AI indexes, wired once they all exist (after the doors, below).
+    let ai_lab = options.level.as_ref().and_then(crate::level::ai_lab::LabParts::of);
     if let Some(level) = options.level {
         crate::level::add(&mut app, level, &options.store);
     }
@@ -788,6 +790,9 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     // MA21: the worldspace graph over the door links (pathgrid approach points, load-time locks).
     crate::nav_links::add(&mut app, options.actors.as_deref(), &options.world.links);
     mw_doors_bevy::add(&mut app, options.world, options.use_door);
+    if let (Some(lab), Some(db)) = (&ai_lab, options.actors.as_deref()) {
+        crate::level::ai_lab::wire(app.world_mut(), db, &vfs, lab);
+    }
     mw_devtools_bevy::pipeline_watch::add(&mut app);
     mw_scripts_bevy::add(&mut app, vfs.clone(), options.activate);
     mw_rpg_bevy::inventory::add(&mut app, options.actors.clone());

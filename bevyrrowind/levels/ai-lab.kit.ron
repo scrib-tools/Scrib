@@ -1,0 +1,26 @@
+// The AI lab's controls (scene `level-ai`; test-scene-kit.md, test-levels.md "AI lab" "Controls"). Open the panel
+// with Ctrl+Backspace (pad L3+R3); Alt+5..9 press the quick buttons with the panel closed (Alt+1..4 would also pick a
+// dialogue reply). Hours only go forward: relaunch the scene to start over. The buttons' actions are AIL-2b2.
+Kit(
+  title: "AI lab",
+  sections: [
+    ( name: "NPC", rows: [
+      Button( id: "select", label: "Select nearest", action: "select", key: "Alt+5" ),
+      Button( id: "prev", label: "Previous", action: "prev" ),
+      Button( id: "next", label: "Next", action: "next" ),
+      Button( id: "door", label: "Through the load door", action: "door", key: "Alt+8" ),
+      Button( id: "sit", label: "Sit on a free seat", action: "sit", key: "Alt+9" ),
+    ]),
+    ( name: "Time", rows: [
+      Button( id: "dawn", label: "Dawn 06:00", action: "dawn" ),
+      Button( id: "noon", label: "Noon 12:00", action: "noon" ),
+      Button( id: "dusk", label: "Dusk 19:00", action: "dusk" ),
+      Button( id: "night", label: "Night 23:00", action: "night" ),
+      Button( id: "edge", label: "Next schedule edge", action: "edge", key: "Alt+6" ),
+    ]),
+    ( name: "Weather", rows: [
+      Button( id: "storm", label: "Storm on/off", action: "storm", key: "Alt+7" ),
+    ]),
+  ],
+  checks: [],
+)

@@ -148,12 +148,20 @@ impl Default for ShelterSettings {
 pub struct AmbientShelters {
     pub exterior: WorldspaceId,
     pub public: BTreeSet<WorldspaceId>,
+    /// Other worldspaces that count as outdoors (a test level's, the AI lab `AIL-2b1`); empty in the game.
+    pub also_outdoors: BTreeSet<WorldspaceId>,
 }
 
 impl AmbientShelters {
     /// Morrowind's exterior and `public` (`mw_ai::AmbientIndex::public`).
     pub fn new(public: BTreeSet<WorldspaceId>) -> Self {
-        Self { exterior: mw_world::ids::exterior(), public }
+        Self { exterior: mw_world::ids::exterior(), public, also_outdoors: BTreeSet::new() }
+    }
+
+    /// Whether `ws` is outdoors: the exterior or one of [`Self::also_outdoors`].
+    #[must_use]
+    pub fn is_outdoors(&self, ws: &WorldspaceId) -> bool {
+        *ws == self.exterior || self.also_outdoors.contains(ws)
     }
 }
 
@@ -426,7 +434,7 @@ impl<'a> GameShelter<'a> {
 
 impl ShelterEnv for GameShelter<'_> {
     fn outdoors(&self, _actor: ActorKey, at: &Location) -> bool {
-        self.shelters.is_some_and(|s| at.worldspace == s.exterior)
+        self.shelters.is_some_and(|s| s.is_outdoors(&at.worldspace))
     }
 
     /// Out of ray budget this tick: `true` (no pick now; the actor is retried next tick).

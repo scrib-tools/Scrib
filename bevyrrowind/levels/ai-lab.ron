@@ -1,0 +1,93 @@
+// Synthetic test level (docs/specs/test-levels.md, "AI lab"; AIL-2b1): six stations, one per built AI behaviour,
+// 25 m apart on a 100 x 80 m floor, and five NPCs from real Morrowind records that the game's own AI drives
+// (`ai: true`: schedules, free time, seats, doors; nothing scripted). Which NPC keeps which hours, sleeps in which
+// bed, lights which lamps, and where the doors lead is the lab data (`data/ai/labs/ai-lab.ron`), by the placed
+// names below. Controls: the scene kit (`ai-lab.kit.ron`, Ctrl+Backspace). Meters, y up, x east, z south; yaw in
+// degrees, 0 faces -z; `at` = footprint center at the bottom. Open with `bevyrrowind scene level-ai`.
+(
+    name: "ai-lab",
+    description: "AI lab: seats + bed, swing and locked doors, a load door to the Eight Plates, a storm shed, a lamp row, a two-house street; a shopkeeper, two commoners, a lamplighter and a wanderer from the real records",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "overview", eye: (0.0, 45.0, 60.0), target: (0.0, 0.0, 0.0)),
+        (name: "seats", eye: (-25.0, 6.0, -8.0), target: (-25.0, 0.5, -20.0)),
+        (name: "doors", eye: (0.0, 5.0, -8.0), target: (0.0, 1.0, -20.0)),
+        (name: "load door", eye: (25.0, 5.0, -8.0), target: (25.0, 1.0, -20.0)),
+        (name: "shelter", eye: (-25.0, 7.0, 34.0), target: (-25.0, 0.5, 20.0)),
+        (name: "lamps", eye: (0.0, 6.0, 32.0), target: (0.0, 1.5, 20.0)),
+        (name: "street", eye: (25.0, 8.0, 34.0), target: (25.0, 0.5, 20.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 0.0)),
+        // The shopkeeper's post: behind the street's counter, facing the lane.
+        (name: "counter", at: (25.0, 0.0, 15.0), yaw: 180.0),
+        (name: "commoner-a", at: (-20.0, 0.0, 24.0), yaw: 90.0),
+        (name: "commoner-b", at: (-30.0, 0.0, 24.0), yaw: 270.0),
+        (name: "lamplighter", at: (-9.0, 0.0, 22.0), yaw: 90.0),
+        (name: "wanderer", at: (0.0, 0.0, 4.0)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (100.0, 80.0))),
+        // seats: an open-sided roofed room (AI14b-d, the bed window of MA8).
+        (name: "seats-roof", shape: Box(size: (9.0, 0.2, 7.0)), at: (-25.0, 2.8, -20.0), material: White),
+        (name: "seats-post-1", shape: Cylinder(radius: 0.12, height: 2.8), at: (-29.3, 0.0, -23.3), material: White),
+        (name: "seats-post-2", shape: Cylinder(radius: 0.12, height: 2.8), at: (-20.7, 0.0, -23.3), material: White),
+        (name: "seats-post-3", shape: Cylinder(radius: 0.12, height: 2.8), at: (-29.3, 0.0, -16.7), material: White),
+        (name: "seats-post-4", shape: Cylinder(radius: 0.12, height: 2.8), at: (-20.7, 0.0, -16.7), material: White),
+        // doors: a wall with two door gaps (AI14f swing door, AI12c/AI14f2 refused door).
+        (name: "doors-wall-w", shape: Box(size: (5.0, 3.0, 0.3)), at: (-5.5, 0.0, -20.0), material: Blue),
+        (name: "doors-wall-mid", shape: Box(size: (3.6, 3.0, 0.3)), at: (0.0, 0.0, -20.0), material: Blue),
+        (name: "doors-wall-e", shape: Box(size: (5.0, 3.0, 0.3)), at: (5.5, 0.0, -20.0), material: Blue),
+        // load door: a facade the placed door stands against (AI12, AI-18).
+        (name: "load-facade", shape: Box(size: (6.0, 4.0, 0.5)), at: (25.0, 0.0, -20.6), material: Yellow),
+        // shelter: a roofed shed beside the open yard (AI27d).
+        (name: "shed-roof", shape: Box(size: (6.0, 0.2, 5.0)), at: (-25.0, 2.6, 20.0), material: Green),
+        (name: "shed-post-1", shape: Cylinder(radius: 0.12, height: 2.6), at: (-27.8, 0.0, 17.7), material: Green),
+        (name: "shed-post-2", shape: Cylinder(radius: 0.12, height: 2.6), at: (-22.2, 0.0, 17.7), material: Green),
+        (name: "shed-post-3", shape: Cylinder(radius: 0.12, height: 2.6), at: (-27.8, 0.0, 22.3), material: Green),
+        (name: "shed-post-4", shape: Cylinder(radius: 0.12, height: 2.6), at: (-22.2, 0.0, 22.3), material: Green),
+        // lamps: six posts, a lantern on each (AI27e round; AI27g dark by day).
+        (name: "lamp-post-1", shape: Cylinder(radius: 0.08, height: 2.2), at: (-7.5, 0.0, 20.0), material: White),
+        (name: "lamp-post-2", shape: Cylinder(radius: 0.08, height: 2.2), at: (-4.5, 0.0, 20.0), material: White),
+        (name: "lamp-post-3", shape: Cylinder(radius: 0.08, height: 2.2), at: (-1.5, 0.0, 20.0), material: White),
+        (name: "lamp-post-4", shape: Cylinder(radius: 0.08, height: 2.2), at: (1.5, 0.0, 20.0), material: White),
+        (name: "lamp-post-5", shape: Cylinder(radius: 0.08, height: 2.2), at: (4.5, 0.0, 20.0), material: White),
+        (name: "lamp-post-6", shape: Cylinder(radius: 0.08, height: 2.2), at: (7.5, 0.0, 20.0), material: White),
+        // street: two open huts with a bed each and the shop counter between (AI11, MA8).
+        (name: "house-1-roof", shape: Box(size: (5.0, 0.2, 5.0)), at: (18.0, 2.6, 22.0), material: Yellow),
+        (name: "house-1-back", shape: Box(size: (5.0, 2.6, 0.3)), at: (18.0, 0.0, 24.4), material: Yellow),
+        (name: "house-2-roof", shape: Box(size: (5.0, 0.2, 5.0)), at: (32.0, 2.6, 22.0), material: Yellow),
+        (name: "house-2-back", shape: Box(size: (5.0, 2.6, 0.3)), at: (32.0, 0.0, 24.4), material: Yellow),
+    ],
+    actors: [
+        // The Balmora outfitter on `mw.shop` (post at the counter, bed in house 1).
+        (id: "clagius clanler", spawn: "counter", ai: true),
+        // Two Balmora commoners on `mw.commoner` (beds in house 2 and the seats room); they shelter in a storm.
+        (id: "dralcea arethi", spawn: "commoner-a", ai: true),
+        (id: "dralosa athren", spawn: "commoner-b", ai: true),
+        // Seyda Neen's lamplighter: the dusk round over the six lanterns.
+        (id: "eldafire", spawn: "lamplighter", ai: true),
+        // The control: no schedule, its record's own wander only.
+        (id: "fargoth", spawn: "wanderer", ai: true),
+    ],
+    placed: [
+        (id: "furn_de_p_chair_01", at: (-27.0, 0.0, -21.5), yaw: 180.0),
+        (id: "furn_de_p_chair_01", at: (-25.0, 0.0, -21.5), yaw: 180.0),
+        (id: "furn_de_r_bench_01", at: (-26.0, 0.0, -18.0)),
+        (id: "furn_de_r_table_03", at: (-26.0, 0.0, -20.0)),
+        (name: "bed seats", id: "active_de_r_bed_01", at: (-21.8, 0.0, -21.0), yaw: 90.0),
+        (name: "swing door", id: "in_hlaalu_door", at: (-2.4, 0.0, -20.0)),
+        (name: "locked door", id: "in_hlaalu_door", at: (2.4, 0.0, -20.0)),
+        (name: "load door", id: "ex_common_door_01", at: (25.0, 0.0, -20.3), yaw: 180.0),
+        (name: "lamp 1", id: "light_com_lantern_02", at: (-7.5, 2.2, 20.0)),
+        (name: "lamp 2", id: "light_com_lantern_02", at: (-4.5, 2.2, 20.0)),
+        (name: "lamp 3", id: "light_com_lantern_02", at: (-1.5, 2.2, 20.0)),
+        (name: "lamp 4", id: "light_com_lantern_02", at: (1.5, 2.2, 20.0)),
+        (name: "lamp 5", id: "light_com_lantern_02", at: (4.5, 2.2, 20.0)),
+        (name: "lamp 6", id: "light_com_lantern_02", at: (7.5, 2.2, 20.0)),
+        (id: "furn_de_r_table_03", at: (25.0, 0.0, 16.5)),
+        (name: "bed house 1", id: "active_de_r_bed_01", at: (18.0, 0.0, 23.0), yaw: 90.0),
+        (name: "bed house 2", id: "active_de_r_bed_01", at: (32.0, 0.0, 23.0), yaw: 90.0),
+    ],
+)

@@ -450,3 +450,10 @@ the first world link into it. Cast (from the real Balmora schedule report, vetoe
 `the_ai_lab_cast_passes_the_vetoes`): `clagius clanler` on `mw.shop`, `dralcea arethi` and `dralosa athren` on
 `mw.commoner`, `eldafire` lights the round. Placed names the level must carry (AIL-2b): `bed house 1`, `bed house 2`,
 `bed seats`, `lamp 1`-`lamp 6`, `locked door`, `load door`.
+
+As built (AIL-2b1, 2026-12-01): `levels/ai-lab.ron` (six stations as tabled, real furniture records checked on the
+install: `active_de_r_bed_01` beds, `in_hlaalu_door` swing + locked, `ex_common_door_01` load door, `furn_de_r_table_03`
+counter and table; wanderer = `fargoth`), `levels/ai-lab.kit.ron` (rows only), scene `level-ai` (`--set ai.labels=true`).
+`level::ai_lab::wire` runs at the end of the app build (after `mw_doors_bevy::add`): feed into `ScheduleSwitch`'s index,
+`DoorLinks`, `NpcRefusedDoors`; free time via the new `ai_ambient::AmbientBuild` (lab round + `shelter_veto` shelterers,
+`AiAmbient` rebuilt); `AmbientShelters::also_outdoors` (empty in the game) holds the lab worldspace.
