@@ -167,3 +167,22 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Status: **owner FAIL 2026-11-29 (exe merge 70d5d447): unreachable**: clicking an NPC with the console open selects nothing (BG-107), so `ai.use seat` had no target; the player could not sit on the benches or stools either (BG-106); E and Q both read "Sit" (BG-103). Was: awaiting owner. Reachable: `mw_exterior_bevy` `real_install_eight_plates_has_slots_npc_bodies_can_play` (AI14c:
   the tavern's chairs, benches and stools are pose slots every NPC body can loop); `mw_walkers_bevy` `use_verb_tests`
   (the verb pushes the script `UseNear` and the NPC sits) and `slot_use_tests` (two NPCs take two seats).
+
+### AI-21: the AI lab: labels tell the truth, NPCs keep their hours, light the lamps, shelter from a storm (AIL-3, 2026-12-01)
+- Kind: game test scene, dev build. `owner_launch.sh scene level-ai` (lab level `ai-lab`, camera `overview`, noon,
+  clear, labels on). Ctrl+Backspace opens the lab panel (NPC / Time / Weather and the Checks tab); every press shows
+  its confirmation. Hours only go forward: relaunch to start over. Lying in bed waits for the lie clips (AN30c): a
+  bed window is a stay beside the bed.
+- Do: read the labels over the five NPCs at noon. Select the shopkeeper (clagius clanler: aim at it, Alt+5), press
+  Next schedule edge (Alt+6) and watch it leave the counter for its bed at 20:00. Press Storm on (Alt+7), wait until
+  the sky has turned to ashstorm, watch the two commoners, then Storm off. Press Dusk 19:00 and watch the lamp row.
+- Q1: does every NPC's label say what it does, where to and why, and match what you see it do? (expected yes)
+- Q2: at its schedule edge, does the shopkeeper walk from the counter to the bed in its house and stay there? (expected yes)
+- Q3: in the storm, do the two commoners go under the shed roof, and come back out once it clears? (expected yes)
+- Q4: after dusk, does the lamplighter walk the lamp row and light all six lamps one by one? (expected yes)
+- Status: awaiting owner. Reachable: `mw_exterior_bevy` `level::ai_lab::reach_tests` (real install):
+  `every_ai_lab_station_is_reached_in_a_day` (a tier-0 day: shopkeeper at the counter by day and at its bed after
+  20:00, commoners at their beds after 21:00, 6/6 lamps relit by 23:00), `the_ai_lab_storm_key_turns_the_storm_on`
+  (the button's Ashstorm reaches the lab's weather site); `the_ai_lab_wires_its_schedules_round_shelterers_doors_and_outdoors`
+  (both commoners are shelterers, the lab counts as outdoors); `the_ai_lab_kit_runs_each_action_and_confirms_it`;
+  labels: `sf_ai_bevy` `labels_tests`. **Not proven headless: Q3's shelter under the shed** (tier 0 casts no roof rays).

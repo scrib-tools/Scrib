@@ -22,5 +22,12 @@ Kit(
       Button( id: "storm", label: "Storm on/off", action: "storm", key: "Alt+7" ),
     ]),
   ],
-  checks: [],
+  checks: [
+    ( id: "AI-21", look_for: "labels at noon; shopkeeper selected + Next schedule edge; Storm on until ashstorm, then off; Dusk 19:00 at the lamp row", questions: [
+      "Does every NPC's label say what it does, where to and why, and match what you see it do?",
+      "At its schedule edge, does the shopkeeper walk from the counter to the bed in its house and stay there?",
+      "In the storm, do the two commoners go under the shed roof, and come back out once it clears?",
+      "After dusk, does the lamplighter walk the lamp row and light all six lamps one by one?",
+    ]),
+  ],
 )
