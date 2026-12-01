@@ -115,6 +115,18 @@ fn off_values() -> [(Part, &'static str, Value); 9] {
     ]
 }
 
+/// Writes the profile's `sf.tunable` values at the `Mod` layer again in `PreStartup`, after every plugin
+/// registered its tunables (the combat ones register with the player, BG-126), and warns about the
+/// ones refused (unknown names, bad values). Bindings pick the values up on the first frame.
+pub fn reapply_mod_records(app: &mut App, db: Option<std::sync::Arc<RecordDb>>) {
+    let Some(db) = db else { return };
+    app.add_systems(PreStartup, move |mut tunables: ResMut<Tunables>| {
+        for refused in mw_environment_bevy::shadow_tunables::apply_mod_records(&mut tunables, &db) {
+            warn!("{refused}");
+        }
+    });
+}
+
 fn set(tunables: &mut Tunables, name: &str, value: Value, layer: SetBy, note: String) {
     let id = tunables.id(name).unwrap_or_else(|| panic!("tunable {name} is not registered"));
     tunables.set_noted(id, value, layer, Some(note)).unwrap_or_else(|e| panic!("tunable {name}: {e}"));
@@ -124,12 +136,13 @@ fn set(tunables: &mut Tunables, name: &str, value: Value, layer: SetBy, note: St
 /// `Mod` layer), writes `quality`'s level at the `Preset` layer, the `--off` parts and
 /// `--texture-cap <px>` (`texture_cap`, 0: none) at `CommandLine`. After `RenderSettings::insert`
 /// and [`register`] (they register the tunables). Returns the book for `Presets`; problems in the
-/// records (a mod's bad value, a missing level) are warnings.
+/// records (a missing level) are warnings. The `Mod` values written here are the ones registered so
+/// far (what the build reads now); [`reapply_mod_records`] writes them all again once every plugin
+/// registered its own, and reports the refused ones.
 pub fn apply(tunables: &mut Tunables, db: Option<&RecordDb>, quality: Quality, off: &Off, texture_cap: Option<u32>) -> PresetBook {
     if let Some(db) = db {
-        for refused in mw_environment_bevy::shadow_tunables::apply_mod_records(tunables, db) {
-            warn!("{refused}");
-        }
+        // Names of plugins built later are refused here; the late pass reports what stays refused.
+        let _ = mw_environment_bevy::shadow_tunables::apply_mod_records(tunables, db);
     }
     let (book, issues) = PresetBook::build(tunables, &merged(preset_db(db)));
     for issue in issues {

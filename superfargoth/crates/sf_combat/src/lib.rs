@@ -46,6 +46,21 @@ pub use load::LoadTiers;
 pub use lock::{LockEvent, LockInput, lock_key, update_lock};
 pub use packet::{BUILDUPS, BuildupPacket, DAMAGE_TYPES, DEALT_CAP, DamagePacket, DamageSplit, DamageType, Dealt, SplitFixes, StatusId, add_capped, packet_sum};
 pub use poise::{PoiseResult, PoiseSpec, PoiseTuning, escalate};
+
+/// Every tunable this crate declares (tunables spec "Compile time"): the game catalog lists it and
+/// the combat host registers it (BG-126).
+pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
+    &difficulty::WINDUP_RATE, &difficulty::PARRY_SCALE, &difficulty::PERFECT_DODGE_SCALE, &difficulty::BUFFER_EARLY_S,
+    &feel::STOP_SMALL, &feel::STOP_MEDIUM, &feel::STOP_LARGE, &feel::WEIGHT_LIGHT, &feel::WEIGHT_HEAVY, &feel::WEIGHT_UNARMED, &feel::GUARDED_SCALE, &feel::STOP_MAX, &feel::TRAUMA_SMALL, &feel::TRAUMA_MEDIUM, &feel::TRAUMA_LARGE, &feel::DEFENDER_SCALE, &feel::KICK_DEG, &feel::KICK_S, &feel::RUMBLE_STRONG, &feel::RUMBLE_WEAK, &feel::ENABLED, &feel::RUMBLE_S,
+    &hud::TARGET_HOLD_S, &hud::TARGET_FADE_S, &hud::TARGET_ABOVE_M, &hud::TRAIL_DELAY_S, &hud::TRAIL_RATE,
+    &item_use::SPEND_ON_START,
+    &lint::LIGHT_S, &lint::HEAVY_S,
+    &load::MEDIUM, &load::HEAVY, &load::OVER,
+    &npc::MEMORY_LEN, &npc::REPEAT_MULT, &npc::PUNISH_MULT, &npc::PUNISH_SLOW_MULT, &npc::HABIT_DECAY_S, &npc::HABIT_MIN, &npc::RING_MARGIN_M,
+    &npc_react::DELAY_FLOOR_S, &npc_react::DELAY_MAX_S, &npc_react::PARRY_JITTER_MAX_S, &npc_react::PARRY_JITTER_MIN_S, &npc_react::SKILL_DEFAULT, &npc_react::AIM_BASE_DEG, &npc_react::AIM_PER_MPS_DEG, &npc_react::AIM_MAX_DEG,
+    &poise::PER_MV, &poise::REGEN_DELAY, &poise::REGEN_PER_S, &poise::BROKEN_S, &poise::KNOCKDOWN_OVERFLOW,
+    &tokens::MELEE, &tokens::RANGED, &tokens::CHARGED, &tokens::MAX_CHAIN, &tokens::GRANT_TIMEOUT_S, &tokens::HOLD_MAX_S, &tokens::COOLDOWN_S, &tokens::STEAL_MARGIN, &tokens::W_DIST, &tokens::W_WAIT, &tokens::W_COUNTER, &tokens::WAIT_CAP_S,
+];
 pub use react::{ReactionTable, Side, Tier};
 pub use rules::{CombatRules, Contact, DefenderState, Outcome, PoolDelta, RegenState, StandardRules, Swing, SwingPlan, roll};
 pub use shape::{HurtShape, SWEEP_STEPS, WeaponShape, closest_on_segment, closest_points, segment_distance};

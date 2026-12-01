@@ -25,12 +25,61 @@ use tes3::esp::{GameSetting, GameSettingValue};
 
 use crate::stats::stat_function;
 
-/// The shipped `bevyrrowind/data/dialogue/checks.ron`.
+/// The shipped `bevyrrowind/data/dialogue/checks.ron` (the bottom layer: the game reads
+/// [`CHECKS_PATH`] through the VFS, [`PackTexts::read`]).
 pub const BUILTIN: &str = include_str!("../../../data/dialogue/checks.ron");
 
 /// The shipped `bevyrrowind/data/dialogue/chat.ron`: the showcase exchanges between two NPCs
-/// (dialogue-exchanges.md, DQ-45c).
+/// (dialogue-exchanges.md, DQ-45c). Bottom layer of [`CHAT_PATH`].
 pub const BUILTIN_CHAT: &str = include_str!("../../../data/dialogue/chat.ron");
+
+/// VFS paths of the pack's dialogue files, served by the builtin mod `mw` (`mw_mods`
+/// `BUILTIN_DATA`, from `bevyrrowind/data/`); a mod file at the same path replaces one.
+pub const REPLIES_PATH: &str = "dialogue/replies.ron";
+pub const CHECKS_PATH: &str = "dialogue/checks.ron";
+pub const CHAT_PATH: &str = "dialogue/chat.ron";
+
+/// The text of the pack's dialogue files: the quick replies, the showcase checks and exchanges.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackTexts {
+    pub replies: String,
+    pub checks: String,
+    pub chat: String,
+}
+
+impl PackTexts {
+    /// The embedded copies (no VFS: tests, viewers).
+    pub fn builtin() -> Self {
+        Self { replies: crate::replies::BUILTIN.to_owned(), checks: BUILTIN.to_owned(), chat: BUILTIN_CHAT.to_owned() }
+    }
+
+    /// Each file by its VFS path through `read` (the mounted profile, so a mod's file wins), the
+    /// embedded copy where `read` has none. Returns the paths that fell back.
+    pub fn read(read: &dyn Fn(&str) -> Option<String>) -> (Self, Vec<&'static str>) {
+        let mut missing = Vec::new();
+        let mut file = |path: &'static str, builtin: &str| {
+            read(path).unwrap_or_else(|| {
+                missing.push(path);
+                builtin.to_owned()
+            })
+        };
+        let texts = Self {
+            replies: file(REPLIES_PATH, crate::replies::BUILTIN),
+            checks: file(CHECKS_PATH, BUILTIN),
+            chat: file(CHAT_PATH, BUILTIN_CHAT),
+        };
+        (texts, missing)
+    }
+
+    /// The three files as one pack, replies first.
+    pub fn pack(&self) -> Result<(crate::replies::PackReplies, DialoguePack), String> {
+        let replies = crate::replies::PackReplies::parse(&self.replies).map_err(|e| format!("{REPLIES_PATH}: {e}"))?;
+        let mut pack = replies.to_pack();
+        pack.extend(DialoguePack::parse(&self.checks).map_err(|e| format!("{CHECKS_PATH}: {e}"))?);
+        pack.extend(DialoguePack::parse(&self.chat).map_err(|e| format!("{CHAT_PATH}: {e}"))?);
+        Ok((replies, pack))
+    }
+}
 
 /// The fact key prefix of the player's attributes and skills.
 pub const STAT_PREFIX: &str = "player.stat.";
@@ -97,12 +146,29 @@ pub fn stat_id(key: &str) -> Option<&str> {
 /// `player.stat.<id>` keys naming no attribute or skill, as (rule or check id, key text), in pack
 /// order: the load refuses them (dialogue-checks.md "Morrowind").
 pub fn unknown_stats(pack: &DialoguePack) -> Vec<(RecordId, String)> {
+    stat_refs(pack).into_iter().filter(|(_, tok)| stat_id(tok).is_some_and(|s| stat_function(s).is_none())).collect()
+}
+
+/// The attributes and skills `pack` tests (its gates, criteria and checks), lowercase ids in pack
+/// order, each once: what the talk lab's raise key lifts.
+pub fn tested_stats(pack: &DialoguePack) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (_, tok) in stat_refs(pack) {
+        if let Some(stat) = stat_id(&tok).filter(|s| stat_function(s).is_some())
+            && !out.iter().any(|s| s == stat)
+        {
+            out.push(stat.to_owned());
+        }
+    }
+    out
+}
+
+/// Every `player.stat.<id>` token of `pack`, as (rule or check id, token), in pack order.
+fn stat_refs(pack: &DialoguePack) -> Vec<(RecordId, String)> {
     let mut out = Vec::new();
     let mut scan = |id: &RecordId, text: &str| {
         for tok in text.split_whitespace().map(|t| t.trim_start_matches('@')) {
-            if let Some(stat) = stat_id(tok)
-                && stat_function(stat).is_none()
-            {
+            if stat_id(tok).is_some() {
                 out.push((id.clone(), tok.to_owned()));
             }
         }

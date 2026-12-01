@@ -34,6 +34,7 @@ use crate::rules::{
 };
 
 /// The value a [`Deadline`] picks when the player lets an offer run out.
+// tunables: const (sentinel: no option was picked)
 pub const REPLY_IGNORE: i32 = -1;
 /// The reserved outcome concept that opens the dialogue window with the speaker instead of a cue.
 pub const TALK_OPEN: &str = "talk.open";

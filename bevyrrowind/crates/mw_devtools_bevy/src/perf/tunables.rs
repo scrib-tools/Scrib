@@ -83,6 +83,11 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_walkers_bevy::noise_emitters", mw_walkers_bevy::noise_emitters::TUNABLES),
     ("mw_walkers_bevy::walkers", mw_walkers_bevy::walkers::TUNABLES),
     ("sf_texture::stream", sf_texture::stream::TUNABLES),
+    ("sf_rpg", mw_rpg_bevy::dialogue::RPG_TUNABLES),
+    ("sf_rpg_ui", mw_rpg_bevy::dialogue::RPG_UI_TUNABLES),
+    ("mw_rpg_bevy::dialogue", mw_rpg_bevy::dialogue::TUNABLES),
+    ("sf_combat", sf_combat::ALL_TUNABLES),
+    ("mw_combat", mw_combat::ALL_TUNABLES),
 ];
 
 /// Every [`CATALOG`] def registered in a fresh store (defaults only): the source of

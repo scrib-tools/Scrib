@@ -139,7 +139,7 @@ struct LabChat(usize);
 /// Registers the host (called by `dialogue::add`, after `barks::add`).
 pub(crate) fn add(app: &mut App) {
     bind_settings(app);
-    let hz = app.world().get_resource::<Time<Fixed>>().map_or(64.0, fixed_hz);
+    let hz = app.world().get_resource::<Time<Fixed>>().map_or(super::DEFAULT_TICK_HZ, fixed_hz);
     let settings = *app.world().resource::<ExchangeSettings>();
     app.insert_resource(ExchangeRunner::new(settings.params(hz)))
         .init_resource::<LabChat>()
@@ -266,7 +266,7 @@ impl Rpg {
         let ctx = ConversationCtx { player, speaker: line.speaker, speaker_base: actor.facts.id.clone(), choice: None };
         let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
         let text = MwRuleDialogue::new(&self.content.dialogue, &v).expand(&ctx, text);
-        Some(format!("{}: {text}", actor.facts.name))
+        Some(sf_rpg_ui::fill(&self.words.subtitle, &[("name", &actor.facts.name), ("text", &text)]))
     }
 
     /// Applies a first hearing's `Learn` for `player` (Morrowind: `AddTopic`), said by `speaker`.

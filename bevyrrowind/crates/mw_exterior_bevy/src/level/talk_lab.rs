@@ -16,7 +16,8 @@
 //!   start, not built yet), confirmed under the overlay.
 
 use bevy::prelude::*;
-use mw_rpg_bevy::dialogue::checks::{LAB_RAISE, LAB_SKILLS, LabCommand};
+use mw_rpg_bevy::dialogue::Rpg;
+use mw_rpg_bevy::dialogue::checks::{LAB_RAISE, LabCommand};
 
 /// The level's name: the lab's overlay runs in it.
 pub const LEVEL: &str = "talk-lab";
@@ -71,10 +72,12 @@ fn spawn_overlay(mut commands: Commands) {
     ));
 }
 
-/// What a key's confirmation says.
-pub fn confirmation(cmd: LabCommand) -> String {
+/// What a key's confirmation says; `skills`: what the raise key lifts (`Rpg::lab_skills`).
+pub fn confirmation(cmd: LabCommand, skills: &[String]) -> String {
     match cmd {
-        LabCommand::RaiseSkills => format!("{} +{LAB_RAISE}", LAB_SKILLS.map(capitalised).join(", ")),
+        LabCommand::RaiseSkills => {
+            format!("{} +{LAB_RAISE}", skills.iter().map(|s| capitalised(s)).collect::<Vec<_>>().join(", "))
+        }
         LabCommand::ResetChecks => "Checks forgotten: failed options can be tried again".to_owned(),
         LabCommand::Chat => "Fargoth and Hrisskar start talking".to_owned(),
         LabCommand::Thief => "Theft seen by the nearest NPC".to_owned(),
@@ -88,12 +91,17 @@ fn capitalised(s: &str) -> String {
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn press_keys(input: Res<ButtonInput<KeyCode>>, mut out: MessageWriter<LabCommand>, mut confirm: Query<(&mut Text, &mut TalkLabConfirm)>) {
+fn press_keys(
+    input: Res<ButtonInput<KeyCode>>,
+    rpg: Option<Res<Rpg>>,
+    mut out: MessageWriter<LabCommand>,
+    mut confirm: Query<(&mut Text, &mut TalkLabConfirm)>,
+) {
     for (key, cmd) in KEYS {
         if input.just_pressed(key) {
             out.write(cmd);
             for (mut text, mut left) in &mut confirm {
-                text.0 = confirmation(cmd);
+                text.0 = confirmation(cmd, rpg.as_deref().map_or(&[][..], Rpg::lab_skills));
                 left.0 = CONFIRM_S;
             }
         }
