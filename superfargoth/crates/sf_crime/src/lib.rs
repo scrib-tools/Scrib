@@ -57,7 +57,7 @@ mod tests_stolen;
 pub use law::{
     ArrestIn, ArrestKind, ArrestOptionDef, ArrestRefusal, ArrestSession, CrimeEffect, JailClock, JailIn, JailRules,
     Jurisdiction, LadderStep, LawCtx, LawRules, LawStance, OfferedOption, Sentence, Settle, StandardJail, StandardLaw,
-    Warning, decay, ladder_stance,
+    DEFAULT_BOUNTY_STAT, DEFAULT_GUARD_CLASS, StandardLadder, Warning, decay, ladder_stance,
 };
 pub use lock::{
     ActorView, Attempt, AttemptKind, Chance, Gate, LockConfig, LockOutcome, LockRules, LockState, LockTier, ObjectLaw,

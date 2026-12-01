@@ -185,6 +185,14 @@ while wanted in its current jurisdiction (`crime.concern.wanted_from`) or for `c
 offence (`CrimeConcerns`, `ConcernChanged`, `JurisdictionEntered`). `mw_crime_bevy::concern::mirror_concern::<M>` puts the
 AI's marker on `PlayerBody` (wired with `AiConcerning` once the AI branch is merged); log `crime: concern ... on/off`.
 
+Arrest (`sf_crime_bevy/src/arrest.rs`, LW14a): `CrimeHostSystems::Arrest` after the reports. `LawQuery::stance(player,
+guard, jurisdiction, wanted_known)` is AI29's read: the ladder over the guard's own jurisdiction's bounty (a record in
+`CrimeJurisdictions`, else the default from `crime.law.*`), kill on sight only with a murder on that ledger, then the guard's
+warning (`crime.law.warn_window_s`, then `Arrest`). `ArrestRequest::{Warn, Confront, Surrender, Choose, Dismiss}` drive one
+session per player; `ArrestEvent` reports each step, and a settled option's effects (gold, bounty 0, confiscation, pardon,
+holster, heat, the guard's fight, the sentence) go out as `LawEffect`. Not in the game yet: Bevyrrowind sends no request and
+applies only `SetBounty`/`Pardon` (LW14b).
+
 ## Specs
 `superfargoth/docs/specs/rpg.md`, `stats.md`, `scripting.md`, `rule-hooks.md`, `services.md`, `crime.md`;
 `bevyrrowind/docs/specs/rpg-adapter.md`, `stats-adapter.md`, `scripting-adapter.md`, `services-adapter.md`.

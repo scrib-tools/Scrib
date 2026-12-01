@@ -349,6 +349,14 @@ Flee }` in the jurisdiction's order, Pay needs the gold; `choose(option, &mut Se
 a `Jailed` fact. The host binds `crime.jail.bounty_per_day` and `crime.law.warn_window_s`. `CrimeEffect::RaiseSkill { skill,
 source }` (A3, 2026-11-29) asks the stats rules for one skill level: the Classic jail sends `Penalty` once a day.
 
+**As built (LW14a, 2026-12-01):** `sf_crime_bevy/src/arrest.rs`, set `CrimeHostSystems::Arrest` after `Reports`.
+`CrimeJurisdictions` (records, option defs, `LawRules`, jail clock, murder kind; an unlisted id is
+`Jurisdiction::standard` from `crime.law.{warn,arrest,pursue}_from` / `kill_on_sight`); `LawQuery::stance` (AI29's
+seam: own-jurisdiction bounty, murder on that ledger, then the guard's `Warning`). `ArrestRequest { Warn, Confront,
+Surrender, Choose, Dismiss }` (one session per player, keyed by player rather than a session id) -> `ArrestEvent`; settling
+writes its `CrimeEffect`s as `LawEffect`s. Heat config and `crime.jail.bounty_per_day` bound here; decay and
+`murder_floor`, `jail.scene_s` come with their rows. The game side (Morrowind records, gold, effects, dialogue) is LW14b.
+
 **Crime tunables** (tunables.md; `crime.law.*` set the default jurisdiction only; heat cooling is AI29's):
 
 | Tunable | Unit | Range | Default | Source |

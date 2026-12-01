@@ -2,7 +2,8 @@
 //! wiring to AI). Slice `LW4b2`: the stealth tunables; slice `LW6`: the crime host ([`host`]:
 //! lock and trap state, the activation gate, lock requests, takes and the stolen ledgers); slice
 //! `LW7`: its `sf/crime` save ([`save`]); slice `LW9a`: reports, delivery and bounty ([`reports`]);
-//! slice `LW-AI1`: who concerns every observer ([`concern`]).
+//! slice `LW-AI1`: who concerns every observer ([`concern`]); slice `LW14a`: warnings and arrests
+//! ([`arrest`]).
 //!
 //! - [`TUNABLES`]: the `crime.stealth.*` tunables, one per [`StandardDetectionConfig`] field, live
 //!   (net `Gameplay`, scope `Dev`, source `Guess`). Their defaults are the struct's
@@ -26,12 +27,15 @@ use sf_crime::{DetectionRules, StandardDetection, StandardDetectionConfig};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_tunables_bevy::{TunableSystems, TunablesAppExt};
 
+pub mod arrest;
 pub mod concern;
 pub mod host;
 pub mod reports;
 pub mod save;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_arrest;
 #[cfg(test)]
 mod tests_concern;
 #[cfg(test)]
@@ -41,6 +45,10 @@ mod tests_reports;
 #[cfg(test)]
 mod tests_save;
 
+pub use arrest::{
+    ARREST_TUNABLES, ArrestEvent, ArrestRequest, CrimeArrestSettings, CrimeArrests, CrimeJurisdictions, LawQuery,
+    advance_arrests,
+};
 pub use concern::{
     CONCERN_TUNABLES, Concern, ConcernChanged, CrimeConcernSettings, CrimeConcerns, JurisdictionEntered, update_concerns,
 };

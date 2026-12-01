@@ -227,6 +227,8 @@ pub struct CrimeView {
     /// Each player's current jurisdiction (the game's `JurisdictionRules::at` of its place, or its
     /// arrest's): "wanted" reads its bounty (`LW-AI1`), a change is `JurisdictionEntered`.
     pub current: BTreeMap<PlayerId, JurisdictionId>,
+    /// Each player's gold (absent = 0): an arrest offers `Pay` only when it covers the fine (`LW14`).
+    pub gold: BTreeMap<PlayerId, i32>,
 }
 
 impl CrimeView {
@@ -483,6 +485,23 @@ pub struct OffenceAttempted(pub OffenceAttempt);
 
 // --- Plugin ---------------------------------------------------------------------------------------
 
+/// Binds `crate::arrest::ARREST_TUNABLES` into `CrimeArrestSettings`.
+fn bind_arrest(app: &mut App) {
+    use crate::arrest::{
+        ARREST_FROM, CrimeArrestSettings as S, HEAT_ON_FLEE, HEAT_ON_RESIST, HEAT_ON_SEEN_WANTED, JAIL_BOUNTY_PER_DAY,
+        KILL_ON_SIGHT, PURSUE_FROM, WARN_FROM, WARN_WINDOW_S, bounty_of,
+    };
+    let _ = app.add_tunable(&WARN_WINDOW_S).bind_resource(|s: &mut S, v| s.warn_window_s = v);
+    let _ = app.add_tunable(&HEAT_ON_FLEE).bind_resource(|s: &mut S, v| s.heat.on_flee = v);
+    let _ = app.add_tunable(&HEAT_ON_RESIST).bind_resource(|s: &mut S, v| s.heat.on_resist = v);
+    let _ = app.add_tunable(&HEAT_ON_SEEN_WANTED).bind_resource(|s: &mut S, v| s.heat.on_seen_wanted = v);
+    let _ = app.add_tunable(&WARN_FROM).bind_resource(|s: &mut S, v| s.ladder.warn_from = bounty_of(v));
+    let _ = app.add_tunable(&ARREST_FROM).bind_resource(|s: &mut S, v| s.ladder.arrest_from = bounty_of(v));
+    let _ = app.add_tunable(&PURSUE_FROM).bind_resource(|s: &mut S, v| s.ladder.pursue_from = bounty_of(v));
+    let _ = app.add_tunable(&KILL_ON_SIGHT).bind_resource(|s: &mut S, v| s.ladder.kill_on_sight = bounty_of(v));
+    let _ = app.add_tunable(&JAIL_BOUNTY_PER_DAY).bind_resource(|s: &mut S, v| s.jail_bounty_per_day = bounty_of(v));
+}
+
 /// The host's fixed-tick sets (module docs).
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CrimeHostSystems {
@@ -493,6 +512,8 @@ pub enum CrimeHostSystems {
     Assess,
     /// Reports filed, advanced and delivered; law commands (`crate::reports`).
     Reports,
+    /// Warnings and arrest sessions (`crate::arrest`).
+    Arrest,
     /// Who concerns every observer: wanted here, caught offending (`crate::concern`).
     Concern,
     /// `locked` / `trapped` into `InteractionStateTags`.
@@ -537,12 +558,18 @@ impl Plugin for CrimeHostPlugin {
             .init_resource::<crate::concern::CrimeConcerns>()
             .add_message::<crate::concern::ConcernChanged>()
             .add_message::<crate::concern::JurisdictionEntered>()
+            .init_resource::<crate::arrest::CrimeArrestSettings>()
+            .init_resource::<crate::arrest::CrimeJurisdictions>()
+            .init_resource::<crate::arrest::CrimeArrests>()
+            .add_message::<crate::arrest::ArrestRequest>()
+            .add_message::<crate::arrest::ArrestEvent>()
             .configure_sets(
                 FixedUpdate,
                 (
                     CrimeHostSystems::Apply.after(BashSystems::Land),
                     CrimeHostSystems::Assess,
                     CrimeHostSystems::Reports,
+                    CrimeHostSystems::Arrest,
                     CrimeHostSystems::Concern,
                     CrimeHostSystems::Tags,
                 )
@@ -551,6 +578,7 @@ impl Plugin for CrimeHostPlugin {
             .add_systems(Update, lock_gate.in_set(ActivationSystems::Gates))
             .add_systems(FixedUpdate, (crate::save::adopt_held_law, apply_locks, apply_takes).chain().in_set(CrimeHostSystems::Apply))
             .add_systems(FixedUpdate, (file_assessed, advance_reports).chain().in_set(CrimeHostSystems::Reports))
+            .add_systems(FixedUpdate, crate::arrest::advance_arrests.in_set(CrimeHostSystems::Arrest))
             .add_systems(FixedUpdate, crate::concern::update_concerns.in_set(CrimeHostSystems::Concern))
             .add_systems(FixedUpdate, mirror_lock_tags.in_set(CrimeHostSystems::Tags));
         let _ = app
@@ -559,6 +587,7 @@ impl Plugin for CrimeHostPlugin {
         let _ = app
             .add_tunable(&crate::concern::OFFENDING_S)
             .bind_resource(|s: &mut crate::concern::CrimeConcernSettings, v| s.offending_s = v);
+        bind_arrest(app);
         let _ = app.add_tunable(&REPORT_TIMEOUT_S).bind_resource(|s: &mut CrimeReportSettings, v| s.timeout_s = v);
         let _ = app.add_tunable(&IDENTIFY_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.identify_at = v);
         let _ = app.add_tunable(&DESCRIBE_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.describe_at = v);

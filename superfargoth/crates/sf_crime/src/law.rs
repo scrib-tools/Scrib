@@ -68,6 +68,49 @@ pub struct Jurisdiction {
     pub guard_class: RecordId,
 }
 
+/// The default jurisdiction's ladder (the host's `crime.law.*` tunables): `Warn`, `Arrest`,
+/// `Pursue` from these bounties, `Attack` from `kill_on_sight` with a murder on record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandardLadder {
+    pub warn_from: i32,
+    pub arrest_from: i32,
+    pub pursue_from: i32,
+    pub kill_on_sight: i32,
+}
+
+/// The default jurisdiction's bounty stat (stats.md: `bounty` for the default).
+pub const DEFAULT_BOUNTY_STAT: &str = "bounty"; // tunables: const (stat key name)
+/// The default jurisdiction's guard class record.
+pub const DEFAULT_GUARD_CLASS: &str = "crime.guard"; // tunables: const (record id)
+
+impl Jurisdiction {
+    /// The jurisdiction a game without jurisdiction records gets (module docs): the ladder, kill on
+    /// sight only with a murder on record (Modern, owner), no decay, jail and release at the origin
+    /// until the game names a place.
+    #[must_use]
+    pub fn standard(id: JurisdictionId, ladder: &StandardLadder, options: Vec<RecordId>) -> Self {
+        let step = |from, stance| LadderStep { from, stance };
+        let origin = PlaceView { worldspace: None, pos: sf_coords::WorldPos::ORIGIN };
+        Self {
+            id,
+            bounty_stat: StatKey::new(DEFAULT_BOUNTY_STAT),
+            ladder: vec![
+                step(ladder.warn_from, LawStance::Warn),
+                step(ladder.arrest_from, LawStance::Arrest),
+                step(ladder.pursue_from, LawStance::Pursue),
+            ],
+            kill_on_sight: Some(ladder.kill_on_sight),
+            kill_needs_murder: true,
+            decay_per_day: 0,
+            murder_floor: 0,
+            options,
+            jail_place: origin.clone(),
+            release_place: origin,
+            guard_class: RecordId::new(DEFAULT_GUARD_CLASS),
+        }
+    }
+}
+
 /// What [`LawRules::stance`] reads: one guard's view of one player.
 #[derive(Clone, Copy, Debug)]
 pub struct LawCtx<'a> {
@@ -205,6 +248,11 @@ pub enum ArrestRefusal {
     UnknownOption,
     /// Not enough gold to pay.
     NotAvailable,
+    /// The host: this player already has an open session.
+    Busy,
+    /// The host: the guard's stance doesn't allow the request (a `Warn` still in its window
+    /// confronts nobody; only a `Warn` stance warns).
+    Stance(LawStance),
 }
 
 /// What opens a session: a guard at `Arrest`/`Pursue`/an expired `Warn` reaching the player, or
