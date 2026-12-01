@@ -96,14 +96,14 @@ pub fn wire(world: &mut World, db: &RecordDb, vfs: &sf_vfs::Vfs, lab: &LabParts)
         state.load_cell = data.doors.iter().find_map(|d| d.to.as_ref()).map(|t| t.cell.clone());
     }
     let safety = QuestSafety::build(db);
-    let mut schedules = std::mem::take(&mut world.resource_mut::<ScheduleSwitch>().rules.index);
+    let mut schedules = world.resource_mut::<ScheduleSwitch>().take_index();
     let mut rounds = LampRounds::default();
     let mut links = world.remove_resource::<DoorLinks>().unwrap_or_default();
     let mut refused = world.remove_resource::<NpcRefusedDoors>().unwrap_or_default();
     let cx = LabCx { level: &lab.level, worldspace: &lab.worldspace, actors: &lab.actors, db, cal: &cal, safety: &safety };
     let mut out = LabIndexes { schedules: &mut schedules, rounds: &mut rounds, links: &mut links.0, refused: &mut refused.0 };
     let report = feed(&data, &cx, &mut out);
-    world.resource_mut::<ScheduleSwitch>().rules.index = schedules;
+    world.resource_mut::<ScheduleSwitch>().set_index(schedules);
     world.insert_resource(links);
     world.insert_resource(refused);
 

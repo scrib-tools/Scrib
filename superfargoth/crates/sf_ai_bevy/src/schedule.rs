@@ -35,8 +35,34 @@ use sf_ai::{ActorKey, DirectiveDone, DirectiveSource, GameTime, NoSchedules, Sch
 use sf_controller_bevy::ControllerSystems;
 use sf_ids::GameInstant;
 
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
+
 use crate::AiDirectives;
 use crate::logical::{AiLogical, AiLogicalSystems, AiSchedules};
+
+/// `ai.schedule.offset_max_s` (AIX-1, ai-schedules.md "Stagger"): each scheduled actor's windows move by its own
+/// seeded offset within this many game seconds either way ([`sf_ai::stagger_minutes`], applied by the game when it
+/// builds its rules), so the shops of a town don't all open and close on the same tick.
+pub const OFFSET_MAX_S: Def<f32> = def!(float "ai.schedule.offset_max_s" = 1200.0)
+    .range(0.0, 3600.0)
+    .unit(Unit::Seconds)
+    .help("Game seconds either way by which each NPC's schedule hours move, seeded per NPC (20 game min = 40 s at 30x); 0 = everyone on the pattern's minute")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The schedule tunables (the game registers them where it builds its rules).
+pub const SCHEDULE_TUNABLES: &[&dyn AnyDef] = &[&OFFSET_MAX_S];
+
+/// [`OFFSET_MAX_S`] as whole minutes (rounded; negative and NaN read as 0).
+#[must_use]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "finite, >= 0, an hour at most")]
+pub fn offset_max_min(seconds: f32) -> u32 {
+    // tunables: const (maths: seconds per minute)
+    const S_PER_MIN: f32 = 60.0;
+    if seconds.is_finite() && seconds > 0.0 { (seconds / S_PER_MIN).round() as u32 } else { 0 }
+}
 
 /// The fixed-tick set of the game's edge system, after [`AiLogicalSystems::Promote`] and before
 /// `ControllerSystems::Drive` (the game orders its directive drive after it).

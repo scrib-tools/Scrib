@@ -424,6 +424,57 @@ impl ResolvedSchedule {
         }
         best
     }
+
+    /// AIX-1 (ai-schedules.md "Stagger"): every window moved by `shift_min` minutes, wrapping round the
+    /// calendar day; a window pushed into the next or the previous day takes the next or previous weekday. A
+    /// whole-day window (`00:00`-end of day) has no edge to move and stays. The windows keep their order and
+    /// lengths, so a schedule that passed [`resolve`] still has no overlap.
+    #[must_use]
+    #[expect(clippy::cast_possible_truncation, clippy::cast_possible_wrap, reason = "minutes of a day")]
+    pub fn shifted(&self, shift_min: i32, cal: &CalendarView) -> Self {
+        let day = (cal.day_ms() / MS_PER_MINUTE) as i64;
+        let weeks = cal.calendar().weekdays.len() as i64;
+        let shift = i64::from(shift_min);
+        let windows = self
+            .windows
+            .iter()
+            .map(|w| {
+                let (from, to) = (i64::from(w.from.0), i64::from(w.to.0));
+                if shift == 0 || day <= 0 || (from == 0 && to >= day) {
+                    return w.clone();
+                }
+                let moved = from + shift;
+                let days_moved = moved.div_euclid(day);
+                let days = w.days.as_ref().map(|list| {
+                    let mut out: Vec<u32> =
+                        list.iter().map(|&d| if weeks > 0 { (i64::from(d) + days_moved).rem_euclid(weeks) as u32 } else { d }).collect();
+                    out.sort_unstable();
+                    out
+                });
+                ResolvedWindow {
+                    days,
+                    from: DayMinute(moved.rem_euclid(day) as u32),
+                    // `to` stays in 1..=day: an end landing on midnight is the day's end, not its start.
+                    to: DayMinute(((to + shift - 1).rem_euclid(day) + 1) as u32),
+                    place: w.place.clone(),
+                    act: w.act.clone(),
+                }
+            })
+            .collect();
+        Self { id: self.id.clone(), windows }
+    }
+}
+
+/// AIX-1: `actor`'s schedule offset in whole minutes, in `-max_min..=max_min`, seeded by its key alone
+/// ([`crate::actor_hash`]), so it is the same on every load and in every save; `0` when `max_min` is 0.
+#[must_use]
+#[expect(clippy::cast_possible_truncation, clippy::cast_possible_wrap, reason = "the remainder is below 2 * max_min + 1")]
+pub fn stagger_minutes(actor: ActorKey, max_min: u32) -> i32 {
+    if max_min == 0 {
+        return 0;
+    }
+    let span = 2 * u64::from(max_min) + 1;
+    (crate::sight::actor_hash(actor) % span) as i32 - max_min as i32
 }
 
 // --- AI11b: the seam and reconcile -----------------------------------------------------------

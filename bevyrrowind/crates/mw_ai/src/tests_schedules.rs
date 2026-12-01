@@ -176,7 +176,7 @@ fn rules_pick_in_order_and_anchor_on_the_post_and_an_owned_bed() {
 
     let cal = CalendarView::new(&Calendar::default()).unwrap();
     let rules = MorrowindSchedules::new(ScheduleIndex::build(&f.db, &cal));
-    let index = &rules.index;
+    let index = rules.index();
     assert!(index.bad_rules.is_empty(), "{:?}", index.bad_rules);
     let wander_m = mw_world::convert::meters(f32::from(WANDER_UNITS));
     let ext = |x| at("Balmora", false, p(x));
@@ -323,4 +323,43 @@ fn a_level_npc_is_inserted_on_its_named_schedule() {
     assert_eq!(index.schedules.keys().copied().collect::<Vec<_>>(), [ActorKey(7)]);
     let report = &index.report[&shop];
     assert_eq!((report.resolved, report.no_bed, report.vetoed.values().sum::<usize>()), (1, 1, 1));
+}
+
+/// AIX-1: one business keeps its own hours (a rule by NPC, a rule by cell, both before the shop rule), and the
+/// staggered rules move each NPC's windows by its own seeded offset.
+#[test]
+fn an_npc_or_cell_rule_gives_one_business_its_hours_and_the_stagger_moves_each_npc() {
+    let mut f = Fixture::new();
+    f.define("mw.shop.late", pattern(10, 22, 16.0));
+    f.define("mw.shop.early", pattern(6, 18, 16.0));
+    f.define("late", ScheduleRule { schedule: RecordId::new("mw.shop.late"), who: Who::Npc("Arrille".into()), order: 5 });
+    f.define("early", ScheduleRule { schedule: RecordId::new("mw.shop.early"), who: Who::Cell("balmora, early shop".into()), order: 6 });
+    let barter = ServiceFlags::BARTERS_WEAPONS;
+    f.npcs(vec![npc("arrille", "Trader", barter, 0), npc("baker", "Trader", barter, 0), npc("smith", "Trader", barter, 0)]);
+    let p = |x: f32| [x, 0.0, 0.0];
+    f.cell("Balmora, Arrille", true, vec![reference(1, "arrille", None, p(1.0)), reference(2, "furn_de_bed_01", Some("arrille"), p(2.0))]);
+    f.cell("Balmora, Early Shop", true, vec![reference(3, "baker", None, p(3.0)), reference(4, "furn_de_bed_01", Some("baker"), p(4.0))]);
+    f.cell("Balmora, Smithy", true, vec![reference(5, "smith", None, p(5.0)), reference(6, "furn_de_bed_01", Some("smith"), p(6.0))]);
+
+    let cal = CalendarView::new(&Calendar::default()).unwrap();
+    let index = ScheduleIndex::build(&f.db, &cal);
+    let plain = MorrowindSchedules::new(index.clone());
+    let hours = |rules: &MorrowindSchedules, refr: u32| {
+        let s = rules.schedule_of(key(refr)).expect("scheduled");
+        (s.id.to_string(), s.windows[0].from, s.windows[0].to)
+    };
+    assert_eq!(hours(&plain, 1), ("mw.shop.late".into(), DayMinute::hm(10, 0), DayMinute::hm(22, 0)), "the NPC rule wins");
+    assert_eq!(hours(&plain, 3), ("mw.shop.early".into(), DayMinute::hm(6, 0), DayMinute::hm(18, 0)), "the cell rule wins");
+    assert_eq!(hours(&plain, 5), ("mw.shop".into(), DayMinute::hm(8, 0), DayMinute::hm(20, 0)), "the rest keep the shop's");
+
+    let staggered = MorrowindSchedules::staggered(index, 20, &cal);
+    assert_eq!(staggered.index().schedules, plain.index().schedules, "the index keeps the patterns' minutes");
+    for (refr, from, to) in [(1, 10, 22), (3, 6, 18), (5, 8, 20)] {
+        let shift = sf_ai::stagger_minutes(key(refr), 20);
+        let moved = |h: u32| DayMinute(u32::try_from(i64::from(h * 60) + i64::from(shift)).unwrap());
+        let (_, f, t) = hours(&staggered, refr);
+        assert_eq!((f, t), (moved(from), moved(to)), "placement {refr} by {shift} min");
+    }
+    let shifts: Vec<i32> = [1, 3, 5].iter().map(|r| sf_ai::stagger_minutes(key(*r), 20)).collect();
+    assert_eq!(shifts, [-5, -13, 17], "exact offsets of the three shopkeepers");
 }

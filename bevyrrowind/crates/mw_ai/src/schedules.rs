@@ -58,6 +58,11 @@ pub enum Who {
     Class(String),
     /// Placed in an exterior cell with a wander package that has a distance.
     Wanderer,
+    /// One NPC by record id (AIX-1: one business keeps its own hours; ASCII case-insensitive).
+    Npc(String),
+    /// Every NPC placed in the cell of this name (AIX-1: a shop's own hours; ASCII case-insensitive; an exterior
+    /// name covers all of its grid cells).
+    Cell(String),
 }
 
 /// A rule giving a schedule to the NPCs it picks (`mw.ai.schedule_rule`).
@@ -106,6 +111,8 @@ impl Who {
             Self::Serves => !npc.ai_data.services.is_empty(),
             Self::Class(class) => same(&npc.class, class),
             Self::Wanderer => !cell.is_interior() && Wander::of_npc(npc).is_some_and(|w| w.distance > 0.0),
+            Self::Npc(id) => same(&npc.id, id),
+            Self::Cell(name) => same(cell.name.trim(), name.trim()),
         }
     }
 }
@@ -471,21 +478,55 @@ fn owned_beds(db: &RecordDb) -> HashMap<String, Vec<Bed>> {
     beds
 }
 
-/// Morrowind's Modern [`ScheduleRules`]: the [`ScheduleIndex`]'s answers.
+/// Morrowind's Modern [`ScheduleRules`]: the [`ScheduleIndex`]'s answers, each NPC's hours moved by its own
+/// seeded offset (AIX-1, [`sf_ai::stagger_minutes`]; the patterns' minutes stay in the index).
 #[derive(Clone, Debug, Default)]
 pub struct MorrowindSchedules {
-    pub index: ScheduleIndex,
+    index: ScheduleIndex,
+    stagger_max_min: u32,
+    /// The index's schedules shifted; empty without a stagger.
+    staggered: BTreeMap<ActorKey, ResolvedSchedule>,
 }
 
 impl MorrowindSchedules {
+    /// The index as resolved, every NPC on its pattern's minute.
     #[must_use]
     pub fn new(index: ScheduleIndex) -> Self {
-        Self { index }
+        Self { index, stagger_max_min: 0, staggered: BTreeMap::new() }
+    }
+
+    /// The index with each NPC's windows moved by its offset within `max_min` minutes either way.
+    #[must_use]
+    pub fn staggered(index: ScheduleIndex, max_min: u32, cal: &CalendarView) -> Self {
+        let staggered = if max_min == 0 {
+            BTreeMap::new()
+        } else {
+            index.schedules.iter().map(|(k, s)| (*k, s.shifted(sf_ai::stagger_minutes(*k, max_min), cal))).collect()
+        };
+        Self { index, stagger_max_min: max_min, staggered }
+    }
+
+    /// The resolved index (the patterns' own minutes).
+    #[must_use]
+    pub fn index(&self) -> &ScheduleIndex {
+        &self.index
+    }
+
+    /// The index back, to extend it and stagger again (the AI lab's actors).
+    #[must_use]
+    pub fn into_index(self) -> ScheduleIndex {
+        self.index
+    }
+
+    /// The largest offset, minutes either way (0: none).
+    #[must_use]
+    pub fn stagger_max_min(&self) -> u32 {
+        self.stagger_max_min
     }
 }
 
 impl ScheduleRules for MorrowindSchedules {
     fn schedule_of(&self, actor: ActorKey) -> Option<&ResolvedSchedule> {
-        self.index.schedules.get(&actor)
+        if self.stagger_max_min == 0 { self.index.schedules.get(&actor) } else { self.staggered.get(&actor) }
     }
 }

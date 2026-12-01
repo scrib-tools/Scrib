@@ -205,18 +205,18 @@ fn every_ai_lab_station_is_reached_in_a_day() {
 
     let shop = "clagius clanler";
     let (post, stay) = window(shop, false);
-    for (h, m) in [(13, 0), (19, 59), (9, 0), (11, 59)] {
+    for (h, m) in [(13, 0), (19, 30), (9, 0), (11, 59)] {
         let d = metres(&at(h, m, shop), &post);
         assert!(d <= f64::from(stay), "{shop} {h:02}:{m:02}: {d:.1} m from the counter (stay {stay} m)");
     }
-    for (h, m) in [(21, 0), (23, 0), (3, 0), (7, 59)] {
+    for (h, m) in [(21, 0), (23, 0), (3, 0), (7, 30)] {
         let d = metres(&at(h, m, shop), &window(shop, true).0);
         assert!(d <= BED_M, "{shop} {h:02}:{m:02}: {d:.1} m from its bed; bed distance by hour {:?}", report(shop));
     }
     for id in ["dralcea arethi", "dralosa athren"] {
         let d = metres(&at(13, 0, id), &window(id, false).0);
         assert!(d <= f64::from(window(id, false).1), "{id} 13:00: {d:.1} m from its post");
-        for (h, m) in [(22, 0), (2, 0), (6, 59)] {
+        for (h, m) in [(22, 0), (2, 0), (6, 30)] {
             let d = metres(&at(h, m, id), &window(id, true).0);
             assert!(d <= BED_M, "{id} {h:02}:{m:02}: {d:.1} m from its bed; bed distance by hour {:?}", report(id));
         }

@@ -77,7 +77,10 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   packages and keeps them), a fresh stack on seed. In play the rules are Morrowind's day patterns (MA8,
   `mw_exterior_bevy/src/ai_schedules.rs`: `mw_ai::schedules::ScheduleIndex` built at load, report in the log): shops
   08-20, commoners 07-21, then home to an owned bed; publicans, guards and quest NPCs stay vanilla.
-  `mw.rules.ai.schedules` (on; Classic off) inserts or removes `AiSchedules` live.
+  `mw.rules.ai.schedules` (on; Classic off) inserts or removes `AiSchedules` live. Each NPC's hours move by its own
+  seeded offset within `ai.schedule.offset_max_s` (20 game min either way; `sf_ai::stagger_minutes`,
+  `MorrowindSchedules::staggered`, rebuilt live), so a town's shops don't all switch on one minute; a rule by NPC or
+  cell (`Who::Npc`, `Who::Cell`) gives one business its own pattern (AIX-1).
 - **Free time: storms** (AI27, `superfargoth/docs/specs/ai-freetime.md`): `mw_exterior_bevy/src/ai_ambient.rs` inserts
   `AiAmbient` (shelterers and public interiors from `mw_ai::AmbientIndex`) and each fixed tick reads storm / rain as the
   storm and rain presets' blend shares (hysteresis 0.5/0.3, 0.6/0.4) and night 19-6. When the storm or rain key comes on,

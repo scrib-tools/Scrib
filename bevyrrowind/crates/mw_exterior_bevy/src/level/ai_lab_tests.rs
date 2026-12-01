@@ -119,7 +119,7 @@ fn the_ai_lab_wires_its_schedules_round_shelterers_doors_and_outdoors() {
 
     let key = |id: &str| ActorKey(lab.actors.iter().find(|a| a.def.id == id).expect(id).placement.0);
     let world = app.world();
-    let index = &world.resource::<ScheduleSwitch>().rules.index;
+    let index = world.resource::<ScheduleSwitch>().rules.index();
     for (id, pattern) in [("clagius clanler", "mw.shop"), ("dralcea arethi", "mw.commoner"), ("dralosa athren", "mw.commoner")] {
         assert_eq!(index.schedules.get(&key(id)).map(|s| s.id.as_str()), Some(pattern), "{id}");
     }

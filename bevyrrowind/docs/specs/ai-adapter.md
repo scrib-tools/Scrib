@@ -382,7 +382,8 @@ yet and no schedule record ships: MA8 is that.
 - **Records (moddable).** The three patterns are `sf.ai.schedule` records in the builtin mod
   (`mw_mods/data/records/schedules.ron`, kind registered in `register_kinds`); who gets which is a Morrowind record kind
   `mw.ai.schedule_rule { schedule, who, order }` (`who`: `Serves` = barter or any service flag but travel, `Class(name)`,
-  `Wanderer` = exterior placement with an `AI_W` distance). The first rule by `order` whose `who` matches and whose
+  `Wanderer` = exterior placement with an `AI_W` distance; AIX-1: `Npc(id)` one NPC, `Cell(name)` every NPC placed in
+  that cell, so a mod gives one business its own pattern with a lower `order`). The first rule by `order` whose `who` matches and whose
   anchors all resolve gives the schedule; none = vanilla.
 - **Anchors** (`mw_ai::schedules`, resolved once at load): `post` = the NPC's placement (cell, position); a `Stay` at
   `post` takes the record `AI_W` distance as its radius (capped by the window's), so by day an NPC wanders as in vanilla;

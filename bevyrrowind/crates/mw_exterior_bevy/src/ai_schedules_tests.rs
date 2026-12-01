@@ -73,7 +73,7 @@ fn balmora_scheduled(db: &RecordDb, rules: &MorrowindSchedules) -> Vec<Scheduled
         .filter_map(|(c, &(source, refr_index), r)| {
             db.get::<Npc>(&RecordId::new(&r.id))?;
             let key = ActorKey(mw_world::ids::placement_id(&db.source(SourceId(source)).name, refr_index).0);
-            let sched = rules.index.schedules.get(&key)?;
+            let sched = rules.index().schedules.get(&key)?;
             let post = Location::new(mw_world::ids::worldspace_of(c), mw_world::convert::world_pos(r.translation));
             Some(Scheduled { pattern: sched.id.to_string(), key, npc: RecordId::new(&r.id), post })
         })
@@ -102,7 +102,7 @@ fn real_install_a_balmora_shopkeeper_keeps_hours_unless_the_switch_is_off() {
     // The first resolved Balmora shopkeeper: (key, record id, placement).
     let Scheduled { key, npc, post: home, .. } =
         balmora_scheduled(db, &rules).into_iter().find(|s| s.pattern == "mw.shop").expect("a scheduled Balmora shopkeeper");
-    let sched = rules.index.schedules[&key].clone();
+    let sched = rules.index().schedules[&key].clone();
     let bed = sched.windows.iter().find(|w| matches!(w.act, sf_ai::WindowAct::Use { .. })).expect("a bed window").place.clone();
     eprintln!("{npc} ({key:?}): post {:?}, bed {:?}", home.pos, bed);
 
@@ -220,7 +220,7 @@ fn real_install_balmora_scheduled_npcs_reach_a_bed_they_can_lie_in() {
     let mut counts: BTreeMap<String, [usize; 4]> = BTreeMap::new();
     let scheduled = balmora_scheduled(db, &rules);
     for s in &scheduled {
-        let sched = &rules.index.schedules[&s.key];
+        let sched = &rules.index().schedules[&s.key];
         let bed = &sched.windows.iter().find(|w| matches!(w.act, sf_ai::WindowAct::Use { .. })).expect("a bed window").place;
         let never = |_: LinkId| false;
         let today = graph.route(&s.post, bed, &|id| states.state(id), &RouteRules { speed_mps: 1.5, traverse: TraverseTimes::default(), unlock: &never });
@@ -264,4 +264,40 @@ fn real_install_balmora_scheduled_npcs_reach_a_bed_they_can_lie_in() {
         assert!(counts.contains_key(pattern), "no Balmora NPC runs {pattern}");
     }
     assert!(!counts.contains_key("mw.tavern"), "no vanilla publican is scheduled (MA8c)");
+}
+
+/// AIX-1 over the real install: the game's schedules (`add`) come staggered by `ai.schedule.offset_max_s`, so
+/// Balmora's shops no longer all close on the same minute; an override through the store rebuilds the rules
+/// (`sync_stagger`) and replaces `AiSchedules`; at 0 every shop is back on the pattern's 20:00. Skips without an
+/// install.
+#[test]
+fn real_install_balmora_shops_close_on_staggered_minutes_and_the_tunable_rebuilds_them() {
+    use sf_ai::ScheduleRules;
+
+    let Some((_, mut db)) = real_db() else { return };
+    let db = db_with_schedules(&mut db);
+    let mut app = App::new();
+    add(&mut app, db);
+    // Each Balmora shopkeeper's closing minute under the rules in force.
+    let closing = |app: &App| -> std::collections::BTreeSet<u32> {
+        let rules = &app.world().resource::<ScheduleSwitch>().rules;
+        balmora_scheduled(db, rules)
+            .iter()
+            .filter(|s| s.pattern == "mw.shop")
+            .map(|s| rules.schedule_of(s.key).expect("scheduled").windows[0].to.0)
+            .collect()
+    };
+    assert_eq!(app.world().resource::<ScheduleSwitch>().rules.stagger_max_min(), 20, "20 game minutes by default");
+    let staggered = closing(&app);
+    assert!(staggered.len() > 1, "Balmora's shops close on {staggered:?}");
+    assert!(staggered.iter().all(|m| (19 * 60 + 40..=20 * 60 + 20).contains(m)), "{staggered:?}");
+
+    assert!(sync(&mut app), "schedules on");
+    let id = app.world().resource::<ScheduleStagger>().0;
+    app.world_mut().resource_mut::<Tunables>().set(id.into(), Value::Float(0.0)).unwrap();
+    app.world_mut().run_system_once(sync_stagger).unwrap();
+    assert_eq!(closing(&app), [20 * 60].into_iter().collect(), "no stagger: all at 20:00");
+    let shop = balmora_scheduled(db, &app.world().resource::<ScheduleSwitch>().rules).into_iter().find(|s| s.pattern == "mw.shop").expect("a shop");
+    let live = app.world().resource::<AiSchedules>().rules().schedule_of(shop.key).expect("scheduled").windows[0].to;
+    assert_eq!(live, sf_ai::DayMinute::hm(20, 0), "AiSchedules replaced: the running rules are the new ones");
 }

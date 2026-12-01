@@ -131,6 +131,7 @@ pub use save::{AI_SECTION, AI_VERSION, ActorSave, AiParts, AiSave, AiSaveError, 
 pub use schedule::{
     DayMinute, NoSchedules, PlaceRef, Reconciled, ResolvedSchedule, ResolvedWindow, SCHEDULE_KIND, ScheduleDef,
     ScheduleError, ScheduleRules, ScheduledEnv, WindowAct, WindowDef, WindowSpan, reconcile, register_schedule_kinds,
+    stagger_minutes,
 };
 pub use search::{
     OP_SEARCH, SearchGoal, SearchParamError, SearchPatternConfig, SearchState, register_search_operator, search_seed,
