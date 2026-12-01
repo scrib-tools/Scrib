@@ -155,8 +155,8 @@ pub fn whiff_line(attacker: &str, mov: &str, hit: u8, defender: &str, reason: sf
     let why = match reason {
         WhiffReason::OutOfReach { dist, reach } => format!("out of reach ({dist:.2} m away, the blade reaches {reach:.2} m)"),
         WhiffReason::OutsideWindow { gap } => format!("window closed (the blade met the body only outside the hit window; {:.0} mm off inside it)", gap * 1000.0),
-        WhiffReason::Gap { gap, shape: None } => format!("{:.0} mm beside the body capsule", gap * 1000.0),
-        WhiffReason::Gap { gap, shape: Some(s) } => format!("{:.0} mm beside limb shape {s}", gap * 1000.0),
+        WhiffReason::Gap { gap, shape: None } => format!("{:.0} mm beside the body", gap * 1000.0),
+        WhiffReason::Gap { gap, shape: Some(s) } => format!("{:.0} mm beside limb {s}", gap * 1000.0),
     };
     format!("combat whiff: {attacker} {mov} hit {hit} missed {defender}: {why}")
 }
@@ -319,7 +319,7 @@ fn step<R: CombatRules + Resource>(
     let name = |e: Entity| names.get(e).map_or_else(|_| format!("{e}"), |n| n.as_str().to_owned());
     for e in &out.events {
         match *e {
-            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup } => {
+            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, .. } => {
                 if let (Some(&attacker), Some(&defender)) = (ids.get(&attacker), ids.get(&defender)) {
                     let credit = credit.and_then(|c| ids.get(&c).copied());
                     let point = anchor.offset(point);
@@ -366,8 +366,8 @@ fn flash(fighters: Query<(Entity, &ActionCharacter), With<Combatant>>, mut out: 
 
 /// Combat gizmos: the weapon segment of a playing combat move (red while a hit window is open,
 /// yellow otherwise), each attacker's last swing as the sweep tested it (orange: every sub-step's
-/// blade, [`CombatData::trails`]) and every combatant's hurt capsule and head (green; cyan in
-/// i-frames). Toggle `enabled` (the content binds it to its dev overlay). Drawn only with the `debug` feature
+/// blade, [`CombatData::trails`]) and every combatant's hurt volume (green; cyan in i-frames): its
+/// limbs posed as the sweep poses them, with their bounding capsule faint, else its capsule and head. Toggle `enabled` (the content binds it to its dev overlay). Drawn only with the `debug` feature
 /// and when the app has Bevy's gizmo plugin (`GizmoConfigStore`; headless apps have none); the
 /// switch itself always exists, so a test level can offer it in any build.
 #[derive(Resource, Clone, Debug, Default)]
@@ -421,14 +421,33 @@ fn draw_gizmos(
         let iframes = spec.is_some_and(|s| s.iframes_at(t) != sf_combat::HitMask::NONE);
         let hurt = c.fighter.hurt;
         let color = if iframes { Color::srgb(0.2, 0.9, 1.0) } else { Color::srgb(0.2, 1.0, 0.3) };
-        let (bottom, top) = (gt.transform_point(hurt.bottom), gt.transform_point(hurt.top));
-        for p in [bottom, top] {
-            gizmos.sphere(bevy_math::Isometry3d::from_translation(p), hurt.radius, color);
+        // Per-limb hurt shapes, posed as the sweep poses them (the slot's baked track at the move's clock).
+        let mut pose = sf_combat::HurtPose::new();
+        if let Some(set) = sf_combat::hurt_pose(&data.movesets, &data.sockets, c.fighter.moveset, character.state.mov, t, &mut pose) {
+            let mut limbs = sf_combat::PosedLimbs::new();
+            set.pose(&pose, bevy_math::Vec3::ZERO, 0.0, &mut limbs);
+            for (a, b, r) in limbs {
+                let (a, b) = (gt.transform_point(a), gt.transform_point(b));
+                gizmos.sphere(bevy_math::Isometry3d::from_translation(a), r, color);
+                gizmos.sphere(bevy_math::Isometry3d::from_translation(b), r, color);
+                gizmos.line(a, b, color);
+            }
+            // The broad phase's bounding capsule, faint.
+            let (lo, hi, r) = set.bound;
+            let faint = Color::srgba(0.2, 1.0, 0.3, 0.25);
+            let (bottom, top) = (gt.transform_point(bevy_math::Vec3::Y * lo), gt.transform_point(bevy_math::Vec3::Y * hi));
+            gizmos.sphere(bevy_math::Isometry3d::from_translation(bottom), r, faint);
+            gizmos.sphere(bevy_math::Isometry3d::from_translation(top), r, faint);
+        } else {
+            let (bottom, top) = (gt.transform_point(hurt.bottom), gt.transform_point(hurt.top));
+            for p in [bottom, top] {
+                gizmos.sphere(bevy_math::Isometry3d::from_translation(p), hurt.radius, color);
+            }
+            let side = gt.right() * hurt.radius;
+            gizmos.line(bottom + side, top + side, color);
+            gizmos.line(bottom - side, top - side, color);
+            gizmos.sphere(bevy_math::Isometry3d::from_translation(gt.transform_point(hurt.head)), hurt.head_radius, color);
         }
-        let side = gt.right() * hurt.radius;
-        gizmos.line(bottom + side, top + side, color);
-        gizmos.line(bottom - side, top - side, color);
-        gizmos.sphere(bevy_math::Isometry3d::from_translation(gt.transform_point(hurt.head)), hurt.head_radius, color);
         let Some(spec) = spec else { continue };
         let Some((slot, clip_t)) = spec.slot_at(t) else { continue };
         let Some(track) = data.sockets.socket(slot) else { continue };

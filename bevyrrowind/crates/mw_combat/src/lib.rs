@@ -290,6 +290,7 @@ mod tests {
                 flags: row.flags,
                 guard_damage: row.guard_damage,
                 point: Default::default(),
+                region: None,
                 direction: Default::default(),
                 side: sf_combat::Side::Front,
                 defender_state: DefenderState { guarded: true, ..DefenderState::default() },

@@ -430,6 +430,7 @@ mod tests {
             flags: HitMask(0),
             guard_damage: 20.0,
             point: Vec3::ZERO,
+            region: None,
             direction: Vec3::Z,
             side: Side::Front,
             defender_state: DefenderState { guarded, ..DefenderState::default() },

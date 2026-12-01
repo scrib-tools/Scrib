@@ -185,6 +185,12 @@ pub struct SlotClip {
 pub struct PlayerClips {
     pub slots: Vec<SlotClip>,
     pub skeleton: Option<Arc<Skeleton>>,
+    /// The skeleton's cooked ragdoll (`ragdoll.cook`): the source of the per-limb hurt shapes
+    /// (character-shapes.md S1). `None`: the fighters' hurt volume is their capsule.
+    pub ragdoll: Option<Arc<sf_physics_bevy::sf_ragdoll::RagdollDef>>,
+    /// The stance clip whose first frame poses the hurt shapes while no combat slot plays
+    /// (Morrowind: the drawn one-hand idle, `Idle1h`). `None`: the skeleton's rest pose.
+    pub rest: Option<Arc<Clip>>,
 }
 
 /// `clips`: the player's baked slot clips ([`PlayerClips`]).

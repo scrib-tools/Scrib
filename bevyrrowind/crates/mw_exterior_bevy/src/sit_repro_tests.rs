@@ -200,7 +200,7 @@ fn player_clips(store: &sf_bake::Store, manifest: &sf_bake::Manifest) -> PlayerC
         })
         .collect();
     let skeleton = library.skeleton(skeleton_name).ok().map(Arc::new);
-    PlayerClips { slots, skeleton }
+    PlayerClips { slots, skeleton, ..PlayerClips::default() }
 }
 
 /// The slot clip named by `key`.

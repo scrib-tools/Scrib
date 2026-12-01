@@ -53,7 +53,13 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`
-  `sweep_steps`, cap 64); lock-on in `lock.rs`, soft aim `sf_combat/src/aim.rs:61`; Morrowind sheets
+  `sweep_steps`, cap 64). Hurt volumes are per limb where the rig has a cooked ragdoll (character-shapes S1/S2/S5,
+  2026-12-01): `sf_combat::HurtSet` (the ragdoll's capsules, `ShapeSet::from_ragdoll`) posed from the playing slot's
+  baked joint tracks at the defender's clock (`sf_anim::JointTracks`, built at load; Loco: the drawn one-hand idle's
+  first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. The blade is
+  refitted per held item (`WeaponShape::fit`, BG-136). A row that lands on no one logs one `combat whiff:` line
+  (`CombatEvent::Whiff`); O (or the sparring kit's hit-shapes row) draws limbs, blade and the last swept blade
+  (`sf_combat_bevy` gizmos, feature `debug`). Lock-on in `lock.rs`, soft aim `sf_combat/src/aim.rs:61`; Morrowind sheets
   `bevyrrowind/crates/mw_combat/data/movesets/sword_1h.ron`, player glue `mw_player_bevy/src/combat.rs`. Morrowind
   attack text keys cook into sheet windows in `mw_combat/src/windows.rs` (AN33; strike + one follow slot, cut by the
   `mw_graphs` reference forms `<G>@<s>.strike` / `.small|.medium|.large`, `source.rs` `attack_part`); the sword's

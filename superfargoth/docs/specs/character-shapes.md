@@ -1,6 +1,6 @@
 # Character shapes: one per-bone shape set per rig (hurt volumes, physics proxies, held and dead bodies)
 
-Status (2026-11-05): S3 built (held proxies) and S0 (bench scene, counters; "As built"); the rest is design. Owner asked for it after PH-15 ("balls go straight through them" while a
+Status (2026-12-01): S3 built (held proxies), S0 (bench scene, counters), S1/S2/S5 hurt volumes (2026-12-01; "As built"); the rest is design. Owner asked for it after PH-15 ("balls go straight through them" while a
 Delirium hit plays) and combat C4 (per-bone hurt capsules). Game side: `../../../bevyrrowind/docs/specs/combat-adapter.md`
 "Character shapes (Morrowind)". Builds on [physics.md](physics.md) ("Controller", "Ragdolls and the animation blend",
 `sf_ragdoll`), [combat.md](combat.md) ("Hit and hurt volumes", "Reactions, ragdoll and Delirium"), [net.md](net.md)
@@ -257,6 +257,26 @@ S3 first: it fixes the owner's PH-15 complaint and proves the bridge; S0 lands w
 4. Radius and caps: set from S0's measurements.
 
 ## As built
+
+**S1 + S2 + S5 hurt volumes (2026-12-01, hit detection pass; BG-124).** S1: `ShapeSet::from_ragdoll(def, skeleton)`
+(the cooked bodies as is, hurt scale 1) and `ShapeSet::capsules()` (plain data, so `sf_combat` stays free of
+`sf_ragdoll` and rapier). Combat keeps its own `sf_combat::HurtSet` (`from_capsules`: joints the limbs ride, limb
+segments in their joint's frame, regions, the rest pose, the broad bound `(bottom, top, radius)` of an upright capsule
+grown over the rest pose and every hurt track, `SocketTracks::set_limbs`). S2: `sf_anim::JointTracks` (the socket track
+generalised: frame-major, `sample_joint_tracks` at 60 Hz at load) per sheet slot (`SocketTracks::insert_hurt`);
+`sf_combat::hurt_pose(movesets, sockets, moveset, move, clock)` gives the root-space joints from the playing slot's track,
+else the rest pose (Morrowind: the drawn one-hand idle's first frame, `PlayerClips.rest`); `HurtSet::pose` places them.
+S5: the sweep tests the bound first (inflated by the blade radius), then every posed limb at the defender's own clock a
+share through the tick (`hurt_test`); the contact carries the limb's region (`Contact.region`, `HitLanded.region`); a
+rig without a ragdoll keeps the capsule (`warn!` at load). Gameplay never reads the shown pose (DS2 lesson: hit shapes
+tied to the frame lag the model).
+
+Not built: skin fit (radii are the ragdoll cook's), override files, `JointShapes`, a held/dead body's hurt (they are not
+combatants), loco poses (a walking defender is posed in the idle: the gait's swing is not represented), creature rigs
+(only the humanoid sheet loads). Measured (`measure_limb_sweep_cost`, test profile, 20 fighters, 10 swinging): combat
+step median 389 µs with limbs vs 214 µs with the capsule (p99 839 vs 390): ~17 µs per swinging tick, over the "< 5 µs
+per swing" model; the fix is a per-defender pose cache per row (one track lookup, lerped joints) instead of three map
+lookups and a pose sample per sub-step.
 
 **S3 held proxies (2026-11-05, PH-15).** Framework: `Layer::BODY_PROXY` (`collides_with` = `MOVING`; sensors don't see
 it; on `hit_layers` by default). `sf_ragdoll::ShapeSet` / `BoneShape` as in "Data model" (no `JointShapes` yet) with

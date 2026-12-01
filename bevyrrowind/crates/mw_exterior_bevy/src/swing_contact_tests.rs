@@ -109,11 +109,10 @@ fn load() -> Option<Real> {
     Some(Real { clips, sheet, skeleton, idle })
 }
 
-/// The weapon socket tracks of the sheet's slots (`mw_player_bevy::combat` `sockets`, private there).
+/// The weapon socket tracks of the sheet's slots and the rig's hurt limbs with their tracks, as the game builds them
+/// (`mw_player_bevy::combat::sockets`).
 fn sockets(real: &Real) -> sf_combat::SocketTracks {
-    let bone = mw_combat::WEAPON_BONES.iter().find_map(|b| real.skeleton.find(b)).expect("a weapon joint");
-    let slots = real.clips.slots.iter().filter(|c| real.sheet.slots.iter().any(|(s, _)| *s == c.slot));
-    sf_combat_bevy::socket_tracks(&real.skeleton, bone, slots.map(|c| (SlotKey::of(&c.slot), &*c.clip)))
+    mw_player_bevy::combat::sockets(&real.clips, &real.sheet)
 }
 
 /// Limb segments of the idle pose in root space (feet at the origin, facing +Z): each spine, neck, head, arm and leg
@@ -226,6 +225,22 @@ fn hurt_gap(hurt: &HurtShape, pos: Vec3, yaw: f32, p: Vec3, q: Vec3, r: f32) -> 
     body.min(head)
 }
 
+/// The geometric truth of the defender's hurt volume against the blade: its limbs posed from its playing slot's track
+/// at its own clock a share `f` through the tick (the rig's rest pose in Loco), else its capsule (surface gap, m).
+#[allow(clippy::too_many_arguments)]
+fn truth_gap(data: &CombatData, k: &Combatant, c: &ActionCharacter, f: f32, (pos, yaw): (Vec3, f32), p: Vec3, q: Vec3, r: f32) -> f32 {
+    let (t0, t1) = c.output.clock;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let t = ClockTime(t0.0 + (t1.0.saturating_sub(t0.0) as f32 * f).round() as u32);
+    let mut pose = sf_combat::HurtPose::new();
+    let Some(set) = sf_combat::hurt_pose(&data.movesets, &data.sockets, k.fighter.moveset, c.state.mov, t, &mut pose) else {
+        return hurt_gap(&k.fighter.hurt, pos, yaw, p, q, r);
+    };
+    let mut limbs = sf_combat::PosedLimbs::new();
+    set.pose(&pose, pos, yaw, &mut limbs);
+    sf_combat::HurtSet::nearest(&limbs, p, q, r).map_or(f32::INFINITY, |(g, ..)| g)
+}
+
 /// Sub-samples per tick of the dense truth.
 const DENSE: u32 = 24;
 
@@ -258,7 +273,7 @@ fn record(
         let (ppos, pyaw) = log.last.get(&e).copied().unwrap_or((pos, yaw));
         let (opos, oyaw) = poses[&script.other];
         let (oppos, opyaw) = log.last.get(&script.other).copied().unwrap_or((opos, oyaw));
-        let other = fighters.get(script.other).map(|(_, ok, ..)| ok.fighter.hurt).expect("other fighter");
+        let (_, other_k, other_c, ..) = fighters.get(script.other).expect("other fighter");
         let w = k.fighter.weapon;
         let lerp_yaw = |a: f32, b: f32, f: f32| a + ((b - a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI) * f;
         let (mut gap_any, mut gap_window, mut limb) = (f32::INFINITY, f32::INFINITY, (f32::INFINITY, String::new()));
@@ -272,7 +287,7 @@ fn record(
             let rot = Quat::from_rotation_y(ayaw);
             let (p, q) = (apos + rot * track.point(clip_t, w.a), apos + rot * track.point(clip_t, w.b));
             let (dpos, dyaw) = (oppos.lerp(opos, f), lerp_yaw(opyaw, oyaw, f));
-            let g = hurt_gap(&other, dpos, dyaw, p, q, w.radius);
+            let g = truth_gap(&data, other_k, other_c, f, (dpos, dyaw), p, q, w.radius);
             gap_any = gap_any.min(g);
             if spec.hits.iter().any(|h| h.start <= t && t <= h.end) {
                 gap_window = gap_window.min(g);
@@ -811,4 +826,64 @@ fn held_swords_fit_their_own_blades() {
     assert!((tip("iron longsword") - sheet.tip()).abs() < 0.01, "{tips:?}");
     assert!(tip("iron shortsword") < tip("iron longsword") - 0.1, "{tips:?}");
     assert!(tip("iron claymore") > tip("iron longsword") + 0.1, "{tips:?}");
+}
+
+#[derive(Resource, Default)]
+struct StepClock {
+    start: Option<std::time::Instant>,
+    us: Vec<f64>,
+}
+
+fn step_clock_start(mut c: ResMut<StepClock>) {
+    c.start = Some(std::time::Instant::now());
+}
+
+fn step_clock_end(mut c: ResMut<StepClock>) {
+    if let Some(s) = c.start.take() {
+        c.us.push(s.elapsed().as_secs_f64() * 1e6);
+    }
+}
+
+/// character-shapes.md "Budget and measurement" (S5): the combat step's cost with 20 fighters (10 pairs 5 m apart,
+/// each attacker mashing light at its partner 1.2 m away), per-limb hurt shapes vs the capsule, on the real rig and
+/// clips. Prints the median and worst step µs per tick (High's budget for all shape work: 0.3 ms).
+#[test]
+#[ignore = "measurement: combat step cost with per-limb hurt shapes, 20 fighters (prints)"]
+fn measure_limb_sweep_cost() {
+    let Some(real) = load() else { return };
+    for limbs in [true, false] {
+        let mut app = app(&real);
+        if !limbs {
+            let bone = mw_combat::WEAPON_BONES.iter().find_map(|b| real.skeleton.find(b)).expect("a weapon joint");
+            let slots = real.clips.slots.iter().filter(|c| real.sheet.slots.iter().any(|(s, _)| *s == c.slot));
+            app.world_mut().resource_mut::<CombatData>().sockets = sf_combat_bevy::socket_tracks(&real.skeleton, bone, slots.map(|c| (SlotKey::of(&c.slot), &*c.clip)));
+        }
+        app.init_resource::<StepClock>()
+            .add_systems(FixedUpdate, step_clock_start.in_set(CombatSystems::Stats))
+            .add_systems(FixedUpdate, step_clock_end.in_set(CombatSystems::Apply));
+        let from = app.world().resource::<ActionTick>().0.0 + 30;
+        for i in 0..10u64 {
+            #[allow(clippy::cast_precision_loss)]
+            let x = i as f32 * 5.0;
+            let a = spawn(&mut app, &real, 1 + 2 * i, Vec3::new(x, 0.0, 0.0), 0.0, false);
+            let d = spawn(&mut app, &real, 2 + 2 * i, Vec3::new(x, 0.0, 1.2), std::f32::consts::PI, false);
+            app.world_mut().entity_mut(a).insert(Script { presses: Some(Presses { class: ActionClass::Light, from, until: from + 600, every: 6 }), face_view: false, other: d });
+            app.world_mut().entity_mut(d).insert(Script { presses: None, face_view: false, other: a });
+        }
+        for _ in 0..660 {
+            app.update();
+        }
+        let mut us = app.world().resource::<StepClock>().us.clone();
+        us.drain(..us.len().min(30));
+        us.sort_by(f64::total_cmp);
+        let landed = app.world().resource::<Log>().samples.values().flatten().filter(|s| s.contact).count();
+        println!(
+            "S5 cost {}: combat step median {:.1} µs, p99 {:.1} µs, worst {:.1} µs over {} ticks (20 fighters, 10 swinging; {landed} contact ticks)",
+            if limbs { "limbs" } else { "capsule" },
+            us[us.len() / 2],
+            us[us.len() * 99 / 100],
+            us[us.len() - 1],
+            us.len()
+        );
+    }
 }

@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
-use sf_action::{ActionOutput, ActionState, CharacterId, ClassSet, ClockTime, Forced, Mode, Push, RATE_ONE, SlotKey, TICK_HZ, TagId, Tick};
-use sf_anim::SocketTrack;
+use sf_action::{ActionOutput, ActionState, CharacterId, ClassSet, ClockTime, Forced, Mode, MovesetKey, Push, RATE_ONE, RuleKey, SlotKey, TICK_HZ, TagId, Tick};
+use sf_anim::{JointTracks, SocketTrack};
 use smallvec::SmallVec;
 
 use crate::difficulty::{DifficultyRow, damage_scale};
@@ -18,7 +18,7 @@ use crate::packet::{DamageType, Dealt, StatusId};
 use crate::poise::{PoiseResult, escalate};
 use crate::react::{Side, Tier};
 use crate::rules::{CombatRules, Contact, DefenderState, RegenState, Swing};
-use crate::shape::{HurtShape, SWEEP_STEPS, WeaponShape, refine_min, sweep_steps};
+use crate::shape::{HurtPose, HurtSet, HurtShape, PosedLimbs, SWEEP_STEPS, WeaponShape, refine_min, sweep_steps};
 use crate::sheet::{HitRow, MoveSpec, Movesets};
 
 /// Baked socket tracks by slot (`sf_anim::sample_socket_track` at load).
@@ -28,6 +28,18 @@ pub trait SocketSource {
     /// The socket's furthest horizontal distance from the root over the slot's clip, m: the sweep's
     /// reach prefilter. `None` (the default) tests every defender.
     fn reach(&self, _slot: SlotKey) -> Option<f32> {
+        None
+    }
+
+    /// The slot's baked hurt joint tracks, one per [`HurtSet::joints`] of the moveset's rig
+    /// (character-shapes.md "Posing"). `None` (the default): the rig's rest pose.
+    fn hurt(&self, _slot: SlotKey) -> Option<&JointTracks> {
+        None
+    }
+
+    /// The per-limb hurt shapes of a moveset's rig (character-shapes.md S1). `None` (the default):
+    /// the fighter's capsule ([`HurtShape`]).
+    fn limbs(&self, _moveset: MovesetKey) -> Option<&HurtSet> {
         None
     }
 }
@@ -42,9 +54,24 @@ impl<S: std::hash::BuildHasher> SocketSource for HashMap<SlotKey, SocketTrack, S
 #[derive(Clone, Debug, Default)]
 pub struct SocketTracks {
     tracks: HashMap<SlotKey, (SocketTrack, f32)>,
+    hurt: HashMap<SlotKey, JointTracks>,
+    limbs: HashMap<MovesetKey, HurtSet>,
 }
 
 impl SocketTracks {
+    /// A slot's hurt joint tracks (insert them before [`Self::set_limbs`], which bounds them).
+    pub fn insert_hurt(&mut self, slot: SlotKey, tracks: JointTracks) {
+        self.hurt.insert(slot, tracks);
+    }
+
+    /// A moveset rig's limbs; their bound grows to hold every hurt track of the same joint count.
+    pub fn set_limbs(&mut self, moveset: MovesetKey, mut set: HurtSet) {
+        for t in self.hurt.values() {
+            set.grow_bound(t);
+        }
+        self.limbs.insert(moveset, set);
+    }
+
     pub fn insert(&mut self, slot: SlotKey, track: SocketTrack) {
         let reach = track.frames.iter().map(|f| Vec3::new(f.translation.x, 0.0, f.translation.z).length()).fold(0.0, f32::max);
         self.tracks.insert(slot, (track, reach));
@@ -67,6 +94,29 @@ impl SocketSource for SocketTracks {
     fn reach(&self, slot: SlotKey) -> Option<f32> {
         self.tracks.get(&slot).map(|&(_, r)| r)
     }
+
+    fn hurt(&self, slot: SlotKey) -> Option<&JointTracks> {
+        self.hurt.get(&slot)
+    }
+
+    fn limbs(&self, moveset: MovesetKey) -> Option<&HurtSet> {
+        self.limbs.get(&moveset)
+    }
+}
+
+/// A fighter's hurt joints in root space at its move's clock `t` (character-shapes.md "Posing"):
+/// the playing slot's baked track, else the rig's rest pose. `None`: its moveset's rig has no
+/// limbs. Gameplay (the sweep) and the debug drawing both pose through it.
+pub fn hurt_pose<'s>(movesets: &Movesets, sockets: &'s dyn SocketSource, moveset: MovesetKey, mov: RuleKey, t: ClockTime, out: &mut HurtPose) -> Option<&'s HurtSet> {
+    let set = sockets.limbs(moveset)?;
+    out.clear();
+    out.extend_from_slice(&set.rest);
+    if let Some((slot, clip_t)) = movesets.spec(moveset, mov).and_then(|s| s.slot_at(t))
+        && let Some(track) = sockets.hurt(slot).filter(|k| k.joints == set.joints.len())
+    {
+        track.sample_into(clip_t, out);
+    }
+    Some(set)
 }
 
 /// How far a move's blade can reach from the attacker's root this tick (horizontal, m): the
@@ -80,10 +130,12 @@ fn reach_bound(sockets: &dyn SocketSource, spec: &MoveSpec, w: WeaponShape, body
     Some(socket + w.a.length().max(w.b.length()) + w.radius + body.pos.distance(body.prev_pos))
 }
 
-/// A hurt shape's horizontal extent around its root, plus the root's travel this tick (m).
-fn hurt_bound(hurt: &HurtShape, body: &Body) -> f32 {
+/// A hurt volume's horizontal extent around its root (the limbs' bound when the rig has them),
+/// plus the root's travel this tick (m).
+fn hurt_bound(hurt: &HurtShape, limbs: Option<&HurtSet>, body: &Body) -> f32 {
     let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).length();
-    (flat(hurt.bottom).max(flat(hurt.top)) + hurt.radius).max(flat(hurt.head) + hurt.head_radius) + body.pos.distance(body.prev_pos)
+    let extent = limbs.map_or_else(|| (flat(hurt.bottom).max(flat(hurt.top)) + hurt.radius).max(flat(hurt.head) + hurt.head_radius), |s| s.bound.2);
+    extent + body.pos.distance(body.prev_pos)
 }
 
 /// Shared, read-only inputs.
@@ -165,6 +217,8 @@ pub enum CombatEvent {
         credit: Option<CharacterId>,
         damage: Dealt<DamageType>,
         buildup: Dealt<StatusId>,
+        /// The hurt region the blade met (`Contact::region`).
+        region: Option<u8>,
     },
     /// A sweep touched a defender inside its i-frames: no landing, the pair stays unspent.
     Evaded { attacker: CharacterId, defender: CharacterId, hit: u8 },
@@ -181,7 +235,7 @@ pub enum CombatEvent {
     /// A swing ended with a hit row whose window opened and landed on no one, while a living
     /// fighter was near (diagnostics: the shell logs it; no gameplay reads it). `defender`: the
     /// one the blade came nearest.
-    Whiff { attacker: CharacterId, defender: CharacterId, move_key: sf_action::RuleKey, hit: u8, reason: WhiffReason },
+    Whiff { attacker: CharacterId, defender: CharacterId, move_key: RuleKey, hit: u8, reason: WhiffReason },
 }
 
 /// Why a hit row landed on no one ([`CombatEvent::Whiff`]).
@@ -237,6 +291,8 @@ struct Pending {
     hit: u8,
     row: HitRow,
     point: Vec3,
+    /// The defender's limb the blade met (`None`: its capsule).
+    limb: Option<u16>,
 }
 
 /// Pipeline items 4-8 for every unit. Deterministic: units in slice order, contacts in
@@ -368,17 +424,33 @@ fn hostile_near(units: &[Unit<'_>], i: usize) -> bool {
 const WHIFF_NEAR: f32 = 1.5;
 
 /// The defender's hurt volume against the blade `p`-`q` (radius `r`) a share `f` of the way
-/// through the tick: the surface gap (m, <= 0 touches) and the shape it is nearest (`None`: the
-/// capsule or head).
-fn hurt_gap(d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32) -> (f32, Option<u16>) {
+/// through the tick (two phases with limbs, character-shapes.md "Design requirements" 1: the
+/// bounding capsule, then each limb posed from its slot's baked track at the defender's own clock):
+/// the surface gap (m, <= 0 touches), the limb it is nearest (`None`: the capsule, head or bound)
+/// and, touching, the contact point.
+fn hurt_test(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32) -> (f32, Option<u16>, Option<Vec3>) {
     let (pos, yaw) = d.body.lerp(f);
-    (d.fighter.hurt.gap(pos, yaw, p, q, r), None)
+    let Some(set) = ctx.sockets.limbs(d.fighter.moveset) else {
+        let g = d.fighter.hurt.gap(pos, yaw, p, q, r);
+        return (g, None, if g <= 0.0 { d.fighter.hurt.touch(pos, yaw, p, q, r) } else { None });
+    };
+    let broad = set.bound_gap(pos, p, q, r);
+    if broad > 0.0 {
+        return (broad, None, None);
+    }
+    let (t0, t1) = d.output.clock;
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let t = ClockTime(t0.0 + (t1.0.saturating_sub(t0.0) as f32 * f).round() as u32);
+    let mut pose = HurtPose::new();
+    hurt_pose(ctx.movesets, ctx.sockets, d.fighter.moveset, d.action.mov, t, &mut pose);
+    let mut limbs = PosedLimbs::new();
+    set.pose(&pose, pos, yaw, &mut limbs);
+    HurtSet::nearest(&limbs, p, q, r).map_or((broad, None, None), |(g, i, point)| (g, Some(i), (g <= 0.0).then_some(point)))
 }
 
-/// Where the blade first touches the defender's hurt volume, if it does.
-fn hurt_touch(d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32) -> Option<Vec3> {
-    let (pos, yaw) = d.body.lerp(f);
-    d.fighter.hurt.touch(pos, yaw, p, q, r)
+fn hurt_gap(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32) -> (f32, Option<u16>) {
+    let (g, limb, _) = hurt_test(ctx, d, f, p, q, r);
+    (g, limb)
 }
 
 /// Item 5: each open hit row in `(t0, t1]`, the blade at [`SWEEP_STEPS`] sub-steps or more
@@ -409,7 +481,7 @@ fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>], trails: &mut Vec<Trail>) -> (V
                     return None;
                 }
                 let dist = Vec3::new(d.body.pos.x - a.body.pos.x, 0.0, d.body.pos.z - a.body.pos.z).length();
-                let bound = reach.map_or(f32::INFINITY, |r| r + hurt_bound(&d.fighter.hurt, &d.body));
+                let bound = reach.map_or(f32::INFINITY, |r| r + hurt_bound(&d.fighter.hurt, ctx.sockets.limbs(d.fighter.moveset), &d.body));
                 (dist <= bound + WHIFF_NEAR).then_some((dist, bound))
             })
             .collect();
@@ -462,7 +534,7 @@ impl Attack<'_, '_, '_> {
         let rot = Quat::from_rotation_y(a.body.yaw);
         let (p, q) = (a.body.pos + rot * track.point(clip_t, self.w.a), a.body.pos + rot * track.point(clip_t, self.w.b));
         for (di, d) in self.units.iter().enumerate().filter(|&(di, _)| self.in_reach[di]) {
-            let (g, shape) = hurt_gap(d, 1.0, p, q, self.w.radius);
+            let (g, shape) = hurt_gap(self.ctx, d, 1.0, p, q, self.w.radius);
             out.probes.push(self.probe(Probe::OUTSIDE, di, g, shape));
         }
     }
@@ -528,14 +600,13 @@ impl Attack<'_, '_, '_> {
                 if !open(di, d) || found.contains(&di) {
                     continue;
                 }
-                if let Some(point) = hurt_touch(d, f, p, q, w.radius) {
-                    found.push(di);
-                    out.pending.push(Pending { attacker: self.ai, defender: di, hit, row: *row, point });
-                } else {
-                    let (g, shape) = hurt_gap(d, f, p, q, w.radius);
-                    if g < closest[di].0 {
-                        closest[di] = (g, k, shape);
+                match hurt_test(self.ctx, d, f, p, q, w.radius) {
+                    (_, limb, Some(point)) => {
+                        found.push(di);
+                        out.pending.push(Pending { attacker: self.ai, defender: di, hit, row: *row, point, limb });
                     }
+                    (g, shape, None) if g < closest[di].0 => closest[di] = (g, k, shape),
+                    _ => {}
                 }
             }
         }
@@ -552,17 +623,19 @@ impl Attack<'_, '_, '_> {
             if !g.is_finite() || !open(di, d) {
                 continue;
             }
-            let gap_at = |s: f32| blade(s).map_or(f32::INFINITY, |(p, q, f)| hurt_gap(d, f, p, q, w.radius).0);
+            let gap_at = |s: f32| blade(s).map_or(f32::INFINITY, |(p, q, f)| hurt_gap(self.ctx, d, f, p, q, w.radius).0);
             #[allow(clippy::cast_precision_loss)]
             let s = refine_min(gap_at, ((k as f32) - 1.0).max(0.0) * spacing, ((k as f32 + 1.0) * spacing).min(1.0));
             let Some((p, q, f)) = blade(s) else { continue };
-            if let Some(point) = hurt_touch(d, f, p, q, w.radius) {
-                out.pending.push(Pending { attacker: self.ai, defender: di, hit, row: *row, point });
-                out.probes.push(self.probe(hit, di, 0.0, None));
-            } else {
-                let (rg, rshape) = hurt_gap(d, f, p, q, w.radius);
-                let (g, shape) = if rg < g { (rg, rshape) } else { (g, shape) };
-                out.probes.push(self.probe(hit, di, g, shape));
+            match hurt_test(self.ctx, d, f, p, q, w.radius) {
+                (_, limb, Some(point)) => {
+                    out.pending.push(Pending { attacker: self.ai, defender: di, hit, row: *row, point, limb });
+                    out.probes.push(self.probe(hit, di, 0.0, None));
+                }
+                (rg, rshape, None) => {
+                    let (g, shape) = if rg < g { (rg, rshape) } else { (g, shape) };
+                    out.probes.push(self.probe(hit, di, g, shape));
+                }
             }
         }
     }
@@ -610,6 +683,11 @@ fn end_swing(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, out: &mut CombatOutput) {
         };
         out.events.push(CombatEvent::Whiff { attacker: u.fighter.id, defender: best.defender, move_key: sw.mov, hit, reason });
     }
+}
+
+/// The hurt region of a defender's limb (`None`: no limb, its capsule).
+fn region_of(ctx: &CombatCtx<'_>, moveset: MovesetKey, limb: Option<u16>) -> Option<u8> {
+    ctx.sockets.limbs(moveset)?.limbs.get(usize::from(limb?)).map(|l| l.region)
 }
 
 /// The difficulty's damage scale (C28) on a contact's health damage and its packet: after the
@@ -670,6 +748,7 @@ fn resolve<R: CombatRules + ?Sized>(
         flags: p.row.flags,
         guard_damage: p.row.guard_damage,
         point: p.point,
+        region: region_of(ctx, d.fighter.moveset, p.limb),
         direction: toward,
         side,
         defender_state: DefenderState { guarded, in_reaction, poise_broken, ..DefenderState::default() },
@@ -737,7 +816,7 @@ fn resolve<R: CombatRules + ?Sized>(
     }
     let credit = Some(aid);
     let (damage, buildup) = (Dealt::from_packet(&outcome.damage), Dealt::from_packet(&outcome.buildup));
-    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup });
+    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region });
     if killed {
         out.events.push(CombatEvent::Died { who: did, killer: credit });
     }

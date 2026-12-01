@@ -351,12 +351,14 @@ fn spine_segments_allow_only_a_little_bend_and_twist() {
 #[test]
 fn shape_set_bound_covers_the_rest_pose() {
     let (s, d) = human();
-    let shapes: Vec<_> = d
-        .bodies
-        .iter()
-        .map(|b| crate::BoneShape { joint: b.joint, capsule: b.shape, local: b.local, region: b.region, hurt_scale: 1.0 })
-        .collect();
-    let set = crate::ShapeSet::new(&s, shapes);
+    // S1: the cooked ragdoll is the set, body for shape, regions kept; `capsules` hands them out as plain data.
+    let set = crate::ShapeSet::from_ragdoll(&d, &s);
+    let caps: Vec<_> = set.capsules().collect();
+    assert_eq!(caps.len(), d.bodies.len());
+    for (c, b) in caps.iter().zip(&d.bodies) {
+        assert_eq!(*c, (b.joint, b.local, b.shape.radius, b.shape.half, b.region));
+    }
+    assert!(d.bodies.iter().any(|b| b.region != 0), "regions carried");
     assert_eq!(set.len(), d.bodies.len());
     assert_eq!(set.skeleton, s.id());
     assert_eq!(set.joint(1), Some(d.bodies[1].joint));

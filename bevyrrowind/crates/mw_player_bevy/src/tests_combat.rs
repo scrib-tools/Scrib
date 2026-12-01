@@ -352,6 +352,7 @@ fn the_draw_and_sheathe_clips_move_the_weapon_at_their_keys_and_gate_the_attacks
             stance_clip(mw_combat::SWORD_1H_SHEATHE, length, mw_anim::events::UNEQUIP_DETACH, sheathe_key),
         ],
         skeleton: None,
+        ..PlayerClips::default()
     };
     let sheet = sf_combat::load(mw_combat::SWORD_1H, &slot_len).expect("sheet compiles");
     let (mut app, player) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
@@ -853,6 +854,7 @@ fn keyed_clips() -> PlayerClips {
             slot("attack.sword_1h.chop.small", clip("WeaponOneHand@chop.small", 0.333, None)),
         ],
         skeleton: None,
+        ..PlayerClips::default()
     }
 }
 

@@ -71,12 +71,109 @@ pub fn sample_socket_track(skeleton: &Skeleton, clip: &Clip, bone: usize, hz: f3
     })
 }
 
+/// Several joints' root-space transforms over a clip at uniform times (combat.md "Hit and hurt
+/// volumes": the hurt shapes' joints, [`SocketTrack`] generalised), frame-major: `joints`
+/// transforms per frame. Built at load (or bake); gameplay samples it, never the evaluated pose.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JointTracks {
+    /// Seconds; the last frame lands on it.
+    pub duration: f32,
+    /// Joints per frame.
+    pub joints: usize,
+    /// `frames.len() / joints` frames (at least one).
+    pub frames: Vec<Trs>,
+}
+
+impl JointTracks {
+    /// One pose held for any time: `pose` per joint.
+    pub fn still(pose: Vec<Trs>) -> Self {
+        Self { duration: 0.0, joints: pose.len(), frames: pose }
+    }
+
+    /// Frames in the track.
+    pub fn frame_count(&self) -> usize {
+        self.frames.len().checked_div(self.joints).unwrap_or(0)
+    }
+
+    /// Frame `i`'s transforms (one per joint).
+    pub fn frame(&self, i: usize) -> &[Trs] {
+        &self.frames[i * self.joints..(i + 1) * self.joints]
+    }
+
+    /// The joints' transforms at `t` (clamped), interpolated between frames, into `out`
+    /// (`joints` long).
+    pub fn sample_into(&self, t: f32, out: &mut [Trs]) {
+        let n = self.frame_count();
+        if n == 0 {
+            return;
+        }
+        let last = n - 1;
+        if last == 0 || self.duration <= 0.0 {
+            out.copy_from_slice(self.frame(0));
+            return;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let x = (t / self.duration).clamp(0.0, 1.0) * last as f32;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let i = (x as usize).min(last - 1);
+        #[allow(clippy::cast_precision_loss)]
+        let a = x - i as f32;
+        for ((o, p), q) in out.iter_mut().zip(self.frame(i)).zip(self.frame(i + 1)) {
+            *o = Trs { translation: p.translation.lerp(q.translation, a), rotation: nlerp(p.rotation, q.rotation, a), scale: p.scale.lerp(q.scale, a) };
+        }
+    }
+}
+
+/// Samples `joints`' model-space transforms (root space, as [`sample_socket_track`]) over `clip`
+/// at `hz`. Runs at load (or bake); one pose evaluation per frame.
+///
+/// # Panics
+/// If a joint is not one of `skeleton`'s, or the clip is for another skeleton.
+pub fn sample_joint_tracks(skeleton: &Skeleton, clip: &Clip, joints: &[usize], hz: f32) -> JointTracks {
+    assert!(joints.iter().all(|&j| j < skeleton.len()), "joint out of range");
+    let mut local = LocalPose::new(skeleton.len());
+    let mut model = ModelPose::new(skeleton.len());
+    let track = SocketTrack::from_fn(clip.duration, hz, |_| Trs::IDENTITY);
+    let n = track.frames.len();
+    let mut frames = Vec::with_capacity(n * joints.len());
+    for i in 0..n {
+        #[allow(clippy::cast_precision_loss)]
+        let t = if n > 1 { track.duration * i as f32 / (n - 1) as f32 } else { 0.0 };
+        clip.sample(t, &mut local, None);
+        local_to_model(skeleton, &local, &mut model, &Affine3A::IDENTITY);
+        frames.extend(joints.iter().map(|&j| Trs { translation: model.translation(j), rotation: model.rotation(j), scale: Vec3::ONE }));
+    }
+    JointTracks { duration: track.duration, joints: joints.len(), frames }
+}
+
 #[cfg(test)]
 mod tests {
     use glam::Quat;
 
     use super::*;
     use crate::{ClipRules, CookSettings, cook_clip, fixtures};
+
+    /// The joint tracks agree with each joint's socket track, frame for frame and between frames.
+    #[test]
+    fn joint_tracks_are_socket_tracks_side_by_side() {
+        let s = fixtures::biped();
+        let src = fixtures::gait(&s, "walk", 1.0, 1.2, 0.4, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
+        let clip = cook_clip(&s, &src, &ClipRules::default(), &CookSettings::default()).expect("cooks");
+        let joints = [s.find("foot_r").unwrap(), s.find("thigh_l").unwrap()];
+        let tracks = sample_joint_tracks(&s, &clip, &joints, 60.0);
+        assert_eq!((tracks.joints, tracks.frame_count()), (2, 61));
+        let mut out = [Trs::IDENTITY; 2];
+        for t in [0.0, 0.25, 0.5101, 1.0] {
+            tracks.sample_into(t, &mut out);
+            for (k, &j) in joints.iter().enumerate() {
+                let one = sample_socket_track(&s, &clip, j, 60.0).sample(t);
+                assert!(out[k].translation.distance(one.translation) < 1e-5 && out[k].rotation.dot(one.rotation).abs() > 1.0 - 1e-5, "t {t} joint {j}");
+            }
+        }
+        let still = JointTracks::still(vec![Trs::IDENTITY; 2]);
+        still.sample_into(3.0, &mut out);
+        assert_eq!(out, [Trs::IDENTITY; 2]);
+    }
 
     #[test]
     fn socket_track_matches_the_pose_and_leaves_travel_to_root_motion() {

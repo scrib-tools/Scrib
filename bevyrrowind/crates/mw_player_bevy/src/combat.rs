@@ -446,15 +446,47 @@ pub fn load_sheet_with(clips: &PlayerClips, p: &mw_combat::windows::WindowParams
 }
 
 /// The weapon socket tracks of `sheet`'s slot clips on the clips' skeleton (empty without one or
-/// without a weapon joint: no hits land).
-fn sockets(clips: &PlayerClips, sheet: &CompiledSheet) -> SocketTracks {
+/// without a weapon joint: no hits land), and the rig's per-limb hurt shapes with each slot's
+/// hurt joint tracks ([`hurt_limbs`]; without a ragdoll the fighters keep their capsule).
+pub fn sockets(clips: &PlayerClips, sheet: &CompiledSheet) -> SocketTracks {
     let Some(skeleton) = clips.skeleton.as_deref() else { return SocketTracks::default() };
     let Some(bone) = mw_combat::WEAPON_BONES.iter().find_map(|b| skeleton.find(b)) else {
         warn!("combat: the humanoid skeleton has no weapon joint ({:?}); no hits land", mw_combat::WEAPON_BONES);
         return SocketTracks::default();
     };
-    let slots = clips.slots.iter().filter(|c| sheet.slots.iter().any(|(s, _)| *s == c.slot));
-    sf_combat_bevy::socket_tracks(skeleton, bone, slots.map(|c| (sf_action::SlotKey::of(&c.slot), &*c.clip)))
+    let slots = || clips.slots.iter().filter(|c| sheet.slots.iter().any(|(s, _)| *s == c.slot));
+    let mut out = sf_combat_bevy::socket_tracks(skeleton, bone, slots().map(|c| (sf_action::SlotKey::of(&c.slot), &*c.clip)));
+    let Some(set) = hurt_limbs(clips) else {
+        warn!("combat: the humanoid skeleton has no cooked ragdoll; hurt volumes are the capsule");
+        return out;
+    };
+    let joints: Vec<usize> = set.joints.iter().map(|&j| usize::from(j)).collect();
+    #[allow(clippy::cast_precision_loss)]
+    let hz = sf_action::TICK_HZ as f32;
+    for c in slots() {
+        out.insert_hurt(sf_action::SlotKey::of(&c.slot), sf_anim::sample_joint_tracks(skeleton, &c.clip, &joints, hz));
+    }
+    info!("combat: {} hurt limbs on {} joints, {} regions; bound radius {:.2} m", set.limbs.len(), set.joints.len(), set.regions.len(), set.bound.2);
+    out.set_limbs(sheet.key, set);
+    out
+}
+
+/// The rig's per-limb hurt shapes (character-shapes.md S1): the cooked ragdoll's shape set, posed
+/// at rest by the stance clip's first frame (else the skeleton's rest pose). `None`: no skeleton
+/// or no ragdoll.
+#[must_use]
+pub fn hurt_limbs(clips: &PlayerClips) -> Option<sf_combat::HurtSet> {
+    let (skeleton, ragdoll) = (clips.skeleton.as_deref()?, clips.ragdoll.as_deref()?);
+    let shapes = sf_physics_bevy::sf_ragdoll::ShapeSet::from_ragdoll(ragdoll, skeleton);
+    let all: Vec<usize> = (0..skeleton.len()).collect();
+    let rest: Vec<sf_anim::Trs> = match clips.rest.as_deref() {
+        Some(clip) => sf_anim::sample_joint_tracks(skeleton, clip, &all, 1.0).frame(0).to_vec(),
+        None => skeleton.rest_model().iter().map(|m| {
+            let (scale, rotation, translation) = m.to_scale_rotation_translation();
+            sf_anim::Trs { translation, rotation, scale }
+        }).collect(),
+    };
+    Some(sf_combat::HurtSet::from_capsules(shapes.capsules(), ragdoll.regions.clone(), &rest))
 }
 
 /// The combat plugin, data and the player's glue systems. Called from [`crate::add`].

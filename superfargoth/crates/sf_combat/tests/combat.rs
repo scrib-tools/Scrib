@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use sf_action::{
     ActionClass, ActionEvent, ActionOutput, ActionState, BASE_RULES, CharacterId, CharacterParams, Command, EventKind, InputSampler, LoadClass, Origin,
     RATE_ONE, Refused, RootPath, RuleKey, RuleSet, RuleSetBuilder, Sense, SlotInfo, SlotKey, SlotTable, StepCtx, SwimSense, TagId, TapHold, TargetId,
@@ -772,6 +772,79 @@ fn whiffs_say_who_was_missed_and_why() {
     w.sockets = Box::new(tracks());
     swing(&mut w);
     assert!(w.whiffs.is_empty(), "nobody near: {:?}", w.whiffs);
+}
+
+/// A test rig's limbs (character-shapes.md S5): a torso (skeleton joint 0, radius 0.15, 0.6-1.4 m) and one arm
+/// (joint 1 at the shoulder, 0.2 m to the right, 1.2 m up) reaching `forward` (0.5 m ahead of the shoulder) or hanging
+/// down; the socket tracks of [`sockets`] beside them.
+fn limbed_sockets(forward: bool) -> SocketTracks {
+    let mut t = SocketTracks::default();
+    for (slot, track) in sockets() {
+        t.insert(slot, track);
+    }
+    let rest = [Trs { translation: Vec3::new(0.0, 1.0, 0.0), ..Trs::IDENTITY }, Trs { translation: Vec3::new(0.2, 1.2, 0.0), ..Trs::IDENTITY }];
+    // Capsules lie along their frame's Y: the arm turned to +Z (forward) or left along -Y (down), centred 0.3 m out.
+    let arm = if forward { (Vec3::new(0.0, 0.0, 0.3), Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)) } else { (Vec3::new(0.0, -0.3, 0.0), Quat::IDENTITY) };
+    let shapes = [(0, (Vec3::ZERO, Quat::IDENTITY), 0.15, 0.4, 0), (1, arm, 0.06, 0.25, 1)];
+    let set = sf_combat::HurtSet::from_capsules(shapes, vec!["core".into(), "arm_r".into()], &rest);
+    t.set_limbs(sheet().key, set);
+    t
+}
+
+/// S5 two-phase sweep: with the rig's limbs the blade hits what it passes through and nothing else. The test light1
+/// reaches 1.35 m ahead (blade z 0.3-1.3, radius 0.05). At 1.9 m only the arm held forward reaches it (the old capsule,
+/// 0.32 m, and the torso stay out): it lands with the arm's region. At 1.6 m the old capsule would be hit (surface
+/// 1.28 m) but the torso (1.45 m) and the hanging arm are not: a whiff naming the nearest limb.
+#[test]
+fn limbs_take_the_hit_the_capsule_would_misjudge() {
+    let swing = |w: &mut World| {
+        w.press(ActionClass::Light);
+        w.until_loco(0, 200);
+    };
+    let mut w = World::duel(1.9);
+    w.sockets = Box::new(limbed_sockets(true));
+    swing(&mut w);
+    let regions: Vec<Option<u8>> = w.log.iter().filter_map(|&(_, e)| if let CombatEvent::HitLanded { region, .. } = e { Some(region) } else { None }).collect();
+    assert_eq!(regions, [Some(1)], "{:?}", w.log);
+
+    let mut w = World::duel(1.9);
+    swing(&mut w);
+    assert!(w.landings().is_empty(), "the capsule alone is out of reach at 1.9 m");
+
+    let mut w = World::duel(1.6);
+    swing(&mut w);
+    assert_eq!(w.landings().len(), 1, "the capsule at 1.6 m is hit");
+    let mut w = World::duel(1.6);
+    w.sockets = Box::new(limbed_sockets(false));
+    swing(&mut w);
+    assert!(w.landings().is_empty(), "{:?}", w.log);
+    // The blade's tip stops 0.1 mm short of the limbs' bounding capsule (reach 0.26 m: the hanging arm), so the
+    // broad phase alone rejects it.
+    let [(_, CombatEvent::Whiff { reason: WhiffReason::Gap { gap, shape: None }, .. })] = w.whiffs[..] else { panic!("{:?}", w.whiffs) };
+    assert!(gap > 0.0 && gap < 0.01, "{gap}");
+}
+
+/// S2: a fighter's hurt joints come from its playing slot's baked track at the move's clock, else the rig's rest
+/// pose; a rig without limbs has none.
+#[test]
+fn hurt_poses_follow_the_slots_tracks() {
+    let w = World::duel(2.0);
+    let mut t = limbed_sockets(true);
+    let raised = Trs { translation: Vec3::new(0.2, 1.6, 0.0), ..Trs::IDENTITY };
+    let torso = Trs { translation: Vec3::new(0.0, 1.0, 0.0), ..Trs::IDENTITY };
+    // light1's strike slot: the shoulder rises from 1.2 to 1.6 m over its 0.5 s.
+    t.insert_hurt(SlotKey::of("attack.test.light1"), sf_anim::JointTracks { duration: 0.5, joints: 2, frames: vec![torso, Trs { translation: Vec3::new(0.2, 1.2, 0.0), ..Trs::IDENTITY }, torso, raised] });
+    let mut pose = sf_combat::HurtPose::new();
+    let set = sf_combat::hurt_pose(&w.movesets, &t, w.sheet.key, loco(), sf_action::ClockTime(0), &mut pose).expect("limbs");
+    assert_eq!(pose[1].translation, Vec3::new(0.2, 1.2, 0.0), "loco: the rest pose");
+    let spec = &w.sheet.moves.moves[&w.key("light1")];
+    let (slot, clip_t) = spec.slot_at(spec.slots[0].start).unwrap();
+    assert_eq!(slot, SlotKey::of("attack.test.light1"));
+    let end = sf_action::ClockTime(spec.slots[0].start.0 + spec.slots[0].len.0 - 1);
+    sf_combat::hurt_pose(&w.movesets, &t, w.sheet.key, w.key("light1"), end, &mut pose);
+    assert!((pose[1].translation.y - 1.6).abs() < 1e-4, "end of the strike: raised ({clip_t}) {:?}", pose[1]);
+    assert_eq!(set.joints, [0, 1]);
+    assert!(sf_combat::hurt_pose(&w.movesets, &*w.sockets, w.sheet.key, loco(), sf_action::ClockTime(0), &mut pose).is_none(), "no limbs: the capsule");
 }
 
 /// Counts `resolve_contact` calls; otherwise standard.
@@ -1932,6 +2005,7 @@ fn packet_contact(damage: DamageSplit, guarded: bool) -> Contact {
         flags: HitMask(0),
         guard_damage: 20.0,
         point: Vec3::ZERO,
+        region: None,
         direction: Vec3::Z,
         side: Side::Front,
         defender_state: DefenderState { guarded, ..DefenderState::default() },

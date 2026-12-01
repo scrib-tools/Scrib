@@ -2016,7 +2016,14 @@ pub(crate) fn player_clips(store: &Store, manifest: &Manifest) -> mw_player_bevy
         .collect();
     info!("player clips: {} of {} slot clips baked", slots.len(), wanted.len());
     let skeleton = library.skeleton(skeleton_name).inspect_err(|e| warn!("player clips: skeleton {skeleton_name}: {e}")).ok().map(Arc::new);
-    mw_player_bevy::PlayerClips { slots, skeleton }
+    // The hurt shapes (character-shapes.md S1): the skeleton's cooked ragdoll, posed at rest by the drawn one-hand idle.
+    let ragdoll = manifest
+        .get(sf_physics_bevy::sf_ragdoll::RAGDOLL_COOK, skeleton_name)
+        .and_then(|d| store.get(&d).ok())
+        .and_then(|b| sf_physics_bevy::sf_ragdoll::RagdollDef::from_bytes(&b).inspect_err(|e| warn!("player clips: ragdoll {skeleton_name}: {e}")).ok())
+        .map(Arc::new);
+    let rest = library.group_clip(skeleton_name, "idle1h").inspect_err(|e| warn!("player clips: no Idle1h for the hurt shapes' rest pose: {e}")).ok().map(Arc::new);
+    mw_player_bevy::PlayerClips { slots, skeleton, ragdoll, rest }
 }
 
 /// The worldspaces with a baked far field (the exterior): prefetched

@@ -96,6 +96,10 @@ pub struct Contact {
     pub guard_damage: f32,
     /// Contact point, in the frame the shell placed the bodies in.
     pub point: Vec3,
+    /// The defender's hurt region the blade met (index into its rig's `HurtSet::regions`: head,
+    /// limbs; rules may scale damage or pick the reaction by it). `None`: its capsule.
+    #[serde(default)]
+    pub region: Option<u8>,
     /// Planar unit direction attacker to defender.
     pub direction: Vec3,
     pub side: Side,

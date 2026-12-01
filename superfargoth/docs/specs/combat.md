@@ -126,8 +126,15 @@ regen open, last poise damage tick, `poise_broken_until`, last guard raise, `rip
 
 - **Weapon**: a segment and radius in socket space (sheet default or content), composed with the playing slot's **baked
   socket track** (`sf_anim::SocketTrack`, root space, 60 Hz, built at load). Gameplay never reads the evaluated pose (action.md).
-- **Hurt**: one capsule from the character's mover capsule, radius x0.8, plus a head sphere (r 0.12 m at 0.93 x height); per-bone
-  capsules from the ragdoll cook later (C4). Hit and hurt sizes are tuned as a pair (R6 §6, ER `88714a9`).
+- **Weapon per item** (BG-136, built 2026-12-01): the content refits the sheet's segment to the held item's mesh
+  (`WeaponShape::fit`: near end, axis and radius kept, far end a radius short of the farthest vertex along the axis).
+- **Hurt**: per limb where the rig has a cooked ragdoll (character-shapes.md S1/S2/S5, built 2026-12-01: `HurtSet` posed
+  from the playing slot's baked joint tracks, broad phase an upright bounding capsule, region in the contact); else one
+  capsule from the character's mover capsule, radius x0.8, plus a head sphere (r 0.12 m at 0.93 x height). Hit and hurt
+  sizes are tuned as a pair (R6 §6, ER `88714a9`).
+- **Whiffs** (built 2026-12-01): a hit row that opened and landed on no one while a fighter was within 1.5 m of the blade
+  or its reach is `CombatEvent::Whiff` (nearest fighter, reason: out of reach / outside the window / gap and limb);
+  the shell logs one line. `CombatCtx.trace` records the sub-step blades for the gizmos.
 
 ## The per-tick pipeline (fixed tick, 60 Hz)
 

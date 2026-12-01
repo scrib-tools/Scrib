@@ -68,6 +68,22 @@ impl ShapeSet {
         self.shapes.is_empty()
     }
 
+    /// S1: the set of a cooked ragdoll (character-shapes.md "Data model": one source, so the limp
+    /// ragdoll, the hurt volumes and the proxies agree on where the body is): its bodies' capsules,
+    /// frames and regions, hurt scale 1.
+    #[must_use]
+    pub fn from_ragdoll(def: &crate::RagdollDef, skeleton: &Skeleton) -> Self {
+        let shapes = def.bodies.iter().map(|b| BoneShape { joint: b.joint, capsule: b.shape, local: b.local, region: b.region, hurt_scale: 1.0 }).collect();
+        Self::new(skeleton, shapes)
+    }
+
+    /// Each shape as plain capsule data for a consumer that does not link this crate (combat's
+    /// `HurtSet::from_capsules`): joint, frame in the joint, hurt radius (radius x hurt scale),
+    /// half length along the frame's Y, region.
+    pub fn capsules(&self) -> impl Iterator<Item = (u16, (Vec3, Quat), f32, f32, u8)> + '_ {
+        self.shapes.iter().map(|s| (s.joint, s.local, s.capsule.radius * s.hurt_scale, s.capsule.half, s.region))
+    }
+
     /// The joint shape `shape` follows.
     #[must_use]
     pub fn joint(&self, shape: u16) -> Option<u16> {

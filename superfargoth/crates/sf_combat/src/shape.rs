@@ -137,6 +137,139 @@ impl HurtShape {
     }
 }
 
+/// A rig's hurt joints in root space, one per [`HurtSet::joints`] (`crate::hurt_pose`).
+pub type HurtPose = smallvec::SmallVec<[sf_anim::Trs; 24]>;
+
+/// Posed limbs: world segment ends and radius ([`HurtSet::pose`]).
+pub type PosedLimbs = smallvec::SmallVec<[(Vec3, Vec3, f32); 24]>;
+
+/// One limb's hurt capsule (character-shapes.md "Data model"): the segment `a`-`b` in its joint's
+/// frame (root-space joint transforms come from [`HurtSet::joints`]' tracks), swept by `radius`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HurtLimb {
+    /// Index into [`HurtSet::joints`].
+    pub joint: u16,
+    pub a: Vec3,
+    pub b: Vec3,
+    pub radius: f32,
+    /// Index into [`HurtSet::regions`].
+    pub region: u8,
+}
+
+/// A rig's per-limb hurt shapes (character-shapes.md S1, S5): capsules on skeleton joints, posed
+/// from the playing slot's baked joint tracks (S2), behind an upright bounding capsule that holds
+/// every limb in every pose the tracks reach (the sweep's broad phase).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HurtSet {
+    /// The skeleton joints the limbs ride, in the tracks' order.
+    pub joints: Vec<u16>,
+    pub limbs: Vec<HurtLimb>,
+    /// Region names (`"core"`, `"head"`, limbs ...), by [`HurtLimb::region`].
+    pub regions: Vec<String>,
+    /// The joints' root-space pose while no slot with a track plays (locomotion): the content's
+    /// stance pose.
+    pub rest: Vec<sf_anim::Trs>,
+    /// The broad phase: an upright capsule around the root (bottom and top of its axis, radius).
+    pub bound: (f32, f32, f32),
+}
+
+impl HurtSet {
+    /// Capsules from a shape set's data: per shape its skeleton joint, frame in that joint
+    /// (translation, rotation), radius, half length along the frame's Y and region; `rest` the
+    /// root-space pose of every skeleton joint (indexed by skeleton joint). The bound holds the
+    /// rest pose; [`Self::grow_bound`] widens it for each track.
+    #[must_use]
+    pub fn from_capsules(shapes: impl IntoIterator<Item = (u16, (Vec3, Quat), f32, f32, u8)>, regions: Vec<String>, rest: &[sf_anim::Trs]) -> Self {
+        let mut joints: Vec<u16> = Vec::new();
+        let mut limbs = Vec::new();
+        for (joint, (at, rot), radius, half, region) in shapes {
+            if usize::from(joint) >= rest.len() {
+                continue;
+            }
+            let slot = joints.iter().position(|&j| j == joint).unwrap_or_else(|| {
+                joints.push(joint);
+                joints.len() - 1
+            });
+            let axis = rot * Vec3::Y * half;
+            limbs.push(HurtLimb { joint: u16::try_from(slot).unwrap_or(u16::MAX), a: at - axis, b: at + axis, radius, region });
+        }
+        let rest = joints.iter().map(|&j| rest[usize::from(j)]).collect();
+        let mut set = Self { joints, limbs, regions, rest, bound: (0.0, 0.0, 0.0) };
+        set.bound = set.extent(&set.rest, None);
+        set
+    }
+
+    /// Widens the bound to hold every frame of `tracks` (one per [`Self::joints`]).
+    pub fn grow_bound(&mut self, tracks: &sf_anim::JointTracks) {
+        if tracks.joints != self.joints.len() {
+            return;
+        }
+        for i in 0..tracks.frame_count() {
+            self.bound = self.extent(tracks.frame(i), Some(self.bound));
+        }
+    }
+
+    fn extent(&self, pose: &[sf_anim::Trs], from: Option<(f32, f32, f32)>) -> (f32, f32, f32) {
+        let (mut lo, mut hi, mut r) = from.map_or((f32::INFINITY, f32::NEG_INFINITY, 0.0), |(lo, hi, r)| (lo - r, hi + r, r));
+        for l in &self.limbs {
+            if let Some((p, q)) = Self::posed_ends(l, pose) {
+                for e in [p, q] {
+                    lo = lo.min(e.y - l.radius);
+                    hi = hi.max(e.y + l.radius);
+                    r = r.max(Vec3::new(e.x, 0.0, e.z).length() + l.radius);
+                }
+            }
+        }
+        if !lo.is_finite() {
+            return (0.0, 0.0, 0.0);
+        }
+        // The axis runs between the end spheres' centres (a sphere when the body is shorter than
+        // its width).
+        let (a, b) = (lo + r, (hi - r).max(lo + r));
+        (a, b, r)
+    }
+
+    fn posed_ends(l: &HurtLimb, pose: &[sf_anim::Trs]) -> Option<(Vec3, Vec3)> {
+        let t = pose.get(usize::from(l.joint))?;
+        let at = |v: Vec3| t.translation + t.rotation * (t.scale * v);
+        Some((at(l.a), at(l.b)))
+    }
+
+    /// Every limb's segment in world space for the root-space `pose` placed at `pos` facing
+    /// `yaw`, with its radius (character-shapes.md "Posing", `pose_shapes`).
+    pub fn pose(&self, pose: &[sf_anim::Trs], pos: Vec3, yaw: f32, out: &mut PosedLimbs) {
+        out.clear();
+        let rot = Quat::from_rotation_y(yaw);
+        for l in &self.limbs {
+            let (p, q) = Self::posed_ends(l, pose).unwrap_or((Vec3::ZERO, Vec3::ZERO));
+            out.push((pos + rot * p, pos + rot * q, l.radius));
+        }
+    }
+
+    /// The bound's surface gap to the blade `p`-`q` (radius `r`) with the root at `pos`, m.
+    #[must_use]
+    pub fn bound_gap(&self, pos: Vec3, p: Vec3, q: Vec3, r: f32) -> f32 {
+        let (a, b, radius) = self.bound;
+        segment_distance(p, q, pos + Vec3::Y * a, pos + Vec3::Y * b) - r - radius
+    }
+
+    /// The nearest posed limb (`limbs` from [`Self::pose`]) to the blade: its surface gap (m,
+    /// <= 0 touches), its index and the contact point on its surface.
+    #[must_use]
+    pub fn nearest(limbs: &[(Vec3, Vec3, f32)], p: Vec3, q: Vec3, r: f32) -> Option<(f32, u16, Vec3)> {
+        let mut best: Option<(f32, u16, Vec3)> = None;
+        for (i, &(a, b, radius)) in limbs.iter().enumerate() {
+            let (on_blade, on_limb) = closest_points(p, q, a, b);
+            let gap = on_blade.distance(on_limb) - r - radius;
+            if best.is_none_or(|(g, ..)| gap < g) {
+                let point = on_limb + (on_blade - on_limb).normalize_or_zero() * radius;
+                best = Some((gap, u16::try_from(i).unwrap_or(u16::MAX), point));
+            }
+        }
+        best
+    }
+}
+
 /// The point of segment `a`-`b` closest to `p`.
 pub fn closest_on_segment(a: Vec3, b: Vec3, p: Vec3) -> Vec3 {
     let d = b - a;
@@ -208,6 +341,40 @@ mod tests {
         assert_eq!(sheet.fit([Vec3::new(0.0, 0.0, -0.2)]), None);
         assert_eq!(sheet.fit([]), None);
         assert_eq!(WeaponShape { b: sheet.a, ..sheet }.fit(short), None);
+    }
+
+    /// S1/S5: capsules on joints, posed under a joint transform, the bound holding the rest pose and every frame of
+    /// a track, the nearest limb with its gap and contact point. Exact numbers.
+    #[test]
+    fn hurt_limbs_pose_and_bound() {
+        use sf_anim::{JointTracks, Trs};
+        let at = |x: f32, y: f32, z: f32| Trs { translation: Vec3::new(x, y, z), ..Trs::IDENTITY };
+        // Skeleton joints 0 (pelvis at 1 m) and 2 (a hand 0.6 m out on +X); joint 1 carries no shape.
+        let rest = [at(0.0, 1.0, 0.0), at(0.0, 1.4, 0.0), at(0.6, 1.3, 0.0)];
+        let shapes = [(0, (Vec3::ZERO, Quat::IDENTITY), 0.15, 0.3, 0), (2, (Vec3::ZERO, Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)), 0.05, 0.1, 1)];
+        let mut set = HurtSet::from_capsules(shapes, vec!["core".into(), "arm_r".into()], &rest);
+        assert_eq!(set.joints, [0, 2]);
+        // The hand's capsule lies along X (Y turned 90 deg about Z): x 0.5..0.7, radius 0.05.
+        let mut limbs = PosedLimbs::new();
+        set.pose(&set.rest.clone(), Vec3::new(10.0, 0.0, 0.0), 0.0, &mut limbs);
+        assert!((limbs[1].0 - Vec3::new(10.7, 1.3, 0.0)).length() < 1e-6 && (limbs[1].1 - Vec3::new(10.5, 1.3, 0.0)).length() < 1e-6);
+        // Bound: reach 0.7 + 0.05; heights 0.55 (the pelvis capsule's bottom) to 1.45 are narrower than it is wide,
+        // so a sphere at 0.55 + 0.75.
+        let (a, b, r) = set.bound;
+        assert!((r - 0.75).abs() < 1e-6 && (a - 1.3).abs() < 1e-6 && (b - 1.3).abs() < 1e-6, "{:?}", set.bound);
+        // A track reaching the hand 1.0 m out widens the bound.
+        set.grow_bound(&JointTracks { duration: 0.1, joints: 2, frames: vec![rest[0], rest[2], rest[0], at(1.0, 1.3, 0.0)] });
+        assert!((set.bound.2 - 1.15).abs() < 1e-6);
+        // A vertical blade 0.3 m beyond the hand's tip (rest pose), radius 0.05: the hand is nearest, 0.2 m off.
+        set.pose(&set.rest.clone(), Vec3::ZERO, 0.0, &mut limbs);
+        let (p, q) = (Vec3::new(1.0, 1.0, 0.0), Vec3::new(1.0, 1.6, 0.0));
+        let (gap, i, point) = HurtSet::nearest(&limbs, p, q, 0.05).unwrap();
+        assert_eq!(i, 1);
+        assert!((gap - 0.2).abs() < 1e-6 && (point - Vec3::new(0.75, 1.3, 0.0)).length() < 1e-6, "{gap} {point}");
+        // Through the arm: touches; the bound's gap is never above a limb's.
+        let (gap, i, _) = HurtSet::nearest(&limbs, Vec3::new(0.6, 1.0, 0.0), Vec3::new(0.6, 1.6, 0.0), 0.05).unwrap();
+        assert!(gap < 0.0 && i == 1);
+        assert!(set.bound_gap(Vec3::ZERO, p, q, 0.05) <= 0.2);
     }
 
     #[test]

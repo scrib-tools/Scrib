@@ -551,7 +551,7 @@ fn a_whiff_reads_as_one_line() {
     use sf_combat::WhiffReason;
     assert_eq!(
         whiff_line("player", "sword_1h.light1", 0, "partner", WhiffReason::Gap { gap: 0.034, shape: None }),
-        "combat whiff: player sword_1h.light1 hit 0 missed partner: 34 mm beside the body capsule"
+        "combat whiff: player sword_1h.light1 hit 0 missed partner: 34 mm beside the body"
     );
     assert_eq!(
         whiff_line("player", "sword_1h.heavy1", 0, "partner", WhiffReason::OutOfReach { dist: 2.31, reach: 1.85 }),
