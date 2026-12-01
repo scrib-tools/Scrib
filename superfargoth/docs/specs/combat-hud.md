@@ -7,15 +7,16 @@ in `docs/research/gameplay-2026-11-30/combat-review.md`. Build rows C30a-b below
 
 The player reads the fight without numbers: the health of the enemy they are fighting, the boss's health on a wide bar,
 and, as an option, how close an enemy is to a stance break (poise). Everything here is **presentation**: it reads
-`Combatant` state after the combat step and never feeds gameplay (combat.md "Co-op": presentation never feeds
+`Combatant` state after the combat step and never feeds gameplay (CONTRIBUTING "Net-ready": presentation never feeds
 gameplay). Damage numbers stay out (parked by the owner, combat-review.md row "Enemy health").
 
 ## Canonical technique
 
 - **Target bar**: one small bar for the enemy in focus, drawn over that enemy in screen space. Focus = the lock-on
-  target; with no lock, the last enemy the player hit, shown for a while, then faded out (OpenMW's enemy bar: the
-  victim of the player's last hit, `npc.cpp:606` melee and `combat.cpp:240` projectile, shown `fNPCHealthBarTime`
-  seconds and faded over `fNPCHealthBarFade`, `hud.cpp:568-599`, OpenMW `d8a961c6`).
+  target; with no lock, the last enemy the player struck at, shown for a while, then faded out (OpenMW's enemy bar:
+  the victim of the player's last attack in reach, set before the hit roll so a miss counts too, `npc.cpp:604-606`
+  melee and `combat.cpp:240` projectile, shown `fNPCHealthBarTime` seconds and faded over `fNPCHealthBarFade`,
+  `hud.cpp:568-599`, OpenMW `d8a961c6`).
 - **Damage trail**: a second, lighter fill behind the health fill that holds where health was, then catches up, so a
   hit's size reads at a glance (the Souls bars: "the red bar goes down first with a snappy movement, and then the yellow
   bar lingers before catching up", Unreal forum thread, U).
@@ -42,8 +43,8 @@ gameplay). Damage numbers stay out (parked by the owner, combat-review.md row "E
 
 | Game | Enemy bar | Boss bar | Stance | Source |
 |---|---|---|---|---|
-| Elden Ring | "Enemy HP" is a HUD element; lock-on marker on the target | wide bar | none shown | eldenring.wiki.gg/wiki/HUD (Bandai Namco starter guide); lock-on bar "above the enemy's head" realsport101 (U) |
-| Sekiro | health + posture bar above the enemy | boss bars same, top | posture bar, expands toward break | Activision support, game mechanics |
+| Elden Ring | "Enemy HP" is a HUD element; lock-on marker on the target | not on the HUD page | not on the HUD page | eldenring.wiki.gg/wiki/HUD (Bandai Namco starter guide); lock-on bar "above the enemy's head" realsport101 (U) |
+| Sekiro | posture bar "above the enemy" (health placement: U) | U | posture bar, colour expands toward break | Activision support, game mechanics |
 | Cyberpunk 2077 | bar appears and disappears with the player's actions | separate large bar | none | gamepressure UI guide (U); Steam guide (U) |
 | OpenMW / Morrowind | one HUD bar: the last enemy hit, timed fade | none | none | `hud.cpp` `d8a961c6` |
 | Accessibility | HUD elements can be hidden one by one; contrast on any background | | | EA Veilguard accessibility page; Xbox XAG 102 |
@@ -57,14 +58,23 @@ every time below is `Guess`, calibrated in play.
 
 `EnemyBars` (resource, rebuilt every frame in `PostUpdate`, read by the nodes only):
 - `target: Option<TargetBar { entity, health, trail, poise: Option<f32>, alpha }>`: fractions 0..1.
-- `boss: Option<BossBar { entity, name: String, health, trail, poise: Option<f32> }>`.
+- `boss: Option<BossBarView { entity, name: String, health, trail, poise: Option<f32> }>`.
 
 Rules, per local player (the first `PlayerControls` fighter; co-op later gives each viewport its own):
-1. **Focus**: the player's `LockOn` target if it is a `Combatant`; else the defender of the player's last landed
-   `CombatEvent::HitLanded` in `CombatData.events` (any outcome with health damage), kept `combat.hud.target.hold_s` (s, 0-10, Guess 3.0) after that hit,
-   then faded linearly over `combat.hud.target.fade_s` (s, 0-3, Guess 0.5): `alpha` = 1, then down to 0, then none.
-   A new hit restarts the hold. A locked target has `alpha` 1 while locked.
-2. **Dead**: a focus whose health is 0 shows empty for the rest of its hold, then goes (a lock drops on death already).
+1. **Focus**, first match wins:
+   a. the player's `LockOn` target if it is a `Combatant` (third person only: first person has no hard lock,
+      `sf_camera::lockon::BreakReason::View`, soft aim instead);
+   b. the soft-aim target of the player's running swing (`FightState.swing` → `SwingState.aim`, a `TargetId` mapped to
+      its entity through `ActionCharacter.id`), so first person gets the bar on the enemy it swings at, hit or miss (the
+      OpenMW "attack in reach" rule, both views);
+   c. the defender of the player's last `sf_combat_bevy::HitLanded` message (entities; read in `PostUpdate` with a
+      `MessageReader`, never `CombatData.events`, which keeps only the last tick's events and loses a frame's earlier
+      ticks).
+   b and c are held `combat.hud.target.hold_s` (s, 0-10, Guess 3.0) after the swing ends or the hit lands, then faded
+   linearly over `combat.hud.target.fade_s` (s, 0-3, Guess 0.5): `alpha` = 1, then down to 0, then none. A new swing
+   or hit restarts the hold. A locked target has `alpha` 1 while locked.
+2. **Dead**: a focus whose health is 0 shows empty for the rest of its hold, then goes (a lock already breaks on death:
+   `BreakReason::Lost`, the lock's candidates skip dead fighters, `sf_combat_bevy/src/lock.rs:150`).
 3. **Trail**: on a drop, `trail` stays at the old fraction for `combat.hud.trail.delay_s` (s, 0-2, Guess 0.6) after the
    latest drop, then falls at `combat.hud.trail.rate` (fraction/s, 0.1-5, Guess 0.6) to health; a rise (healing) moves
    `trail` with health at once. Kept per entity while it is the focus or the boss.
@@ -72,7 +82,7 @@ Rules, per local player (the first `PlayerControls` fighter; co-op later gives e
    from its trigger and reset) and `engaged` and alive. The nearest engaged one to the player wins. The boss never also
    shows as the target bar (one readout per enemy).
 5. **Poise**: `Some(1 - cur / max)` when the setting is on and the fighter has a pool (`Vitals.poise`), else `None`; a
-   broken pool reads 1 until it refills (`FightState::poise_broken(now)`).
+   broken pool reads 1 until it refills (`FightState::poise_broken(now)`, `now` = the `ActionTick` resource).
 6. **Enemy bars off** (setting): `target` and `boss` are always `None`.
 
 ### Settings (data, the C28c pattern)
@@ -86,7 +96,10 @@ option the review row asks for). Read into a `CombatHudSettings` resource by the
 - Target bar: one node tree (track, trail fill, health fill, optional poise strip) placed above the focus's
   `Lockable::aim_height` + `combat.hud.target.above_m` (m, 0-2, Guess 0.6) through the player camera, as the marker
   (`project_marker`); hidden behind the camera or off screen. Constant pixel size, the same in third and first person.
-- Boss bar: name text over a wide bar at the bottom centre (`UiTargetCamera` = the player camera).
+- Boss bar: name text (`BossBar.name`, already localized by the content, as `HudBar.label`) over a wide bar at the
+  bottom centre (`UiTargetCamera` = the player camera).
+- Order: the view-model system runs in `PostUpdate` before the node system, which runs where the marker does (after
+  transform propagation and the camera update, before the UI layout).
 - Look: `EnemyBarStyle` (colours, sizes in logical px: layout consts, not tunables), copying the HUD bar colours when
   the host tags a template node, as `LockMarkerTemplate`.
 
@@ -100,6 +113,9 @@ dt, &TrailTuning) -> f32` and `focus_alpha(since_hit, &TargetTuning) -> Option<f
 
 Exact (headless app, fixed `dt`):
 - Lock on a fighter at 60/100: `target.health` = 0.6, `alpha` = 1. Unlock: no target (no hit yet).
+- First person (no lock): a swing whose `SwingState.aim` is the fighter shows it at `alpha` 1 while the swing runs, a
+  miss included; held and faded as a hit after the swing ends. Lock + soft aim on another fighter: the lock wins.
+- Two `HitLanded` in one frame (two fixed ticks): the later defender is the focus (messages, not `CombatData.events`).
 - Player hit with no lock: target = the defender; `alpha` 1 until 3.0 s, 0.5 at 3.25 s, none after 3.5 s; a second hit at
   2 s restarts the hold.
 - Trail: 100 → 60 at t0: `trail` 1.0 until 0.6 s, then 1.0 - 0.6 x (t - 0.6) until it meets 0.6; heal 60 → 80: trail 0.8
@@ -113,11 +129,22 @@ Exact (headless app, fixed `dt`):
 
 ## Owner check (CB-18)
 
-`level-sparring`: a key marks the dummy as a boss (engaged on / off), a key toggles the poise meter, the view key, one key
-line, a confirmation of each press. Questions, in third and first person: does the bar over the dummy show how much each
-hit took (trail)? Does it go away a few seconds after you stop hitting an unlocked dummy? Does the boss bar read at a
-glance at the bottom? With the poise meter on, can you tell a break is close? Reachability: a headless test spawns the
-`level-sparring` arm and proves the dummy is a `Combatant` the player can lock and hit (the `EnemyBars` target is set).
+`level-sparring` (the dummy is a hostile, `Lockable` `Combatant` that refills at 0, `mw_player_bevy/src/dummy.rs:11-13`):
+a key marks the dummy as a boss (engaged on / off), a key toggles the poise meter, the view key, one key line, a
+confirmation of each press. The lab already binds K N L U M J I; the new keys avoid those and the game's bindings
+(BG-94). Questions, in third and first person: does the bar over the dummy show how much each hit took (trail)? Does it
+go away a few seconds after you stop hitting it (unlocked in third person; first person has no lock)? Does the boss bar
+read at a glance at the bottom? With the poise meter on, can you tell a break is close? Reachability: a headless test
+spawns the `level-sparring` arm and proves the dummy is a `Combatant` the player can lock and hit (the `EnemyBars`
+target is set).
+
+## Review (C30-R, 2026-12-01)
+
+Checked against the code and the sources: first person has no hard lock (`BreakReason::View`), so focus gained the
+soft-aim swing target (rule 1b) for view parity and the OpenMW "attack in reach, miss included" rule (`npc.cpp:604-606`
+sets the enemy before the hit roll); hits come from the `HitLanded` message (entities), not `CombatData.events` (last
+tick only); `poise_broken` takes the `ActionTick`; the presentation rule is CONTRIBUTING's, not combat.md's; unsourced
+Elden Ring / Sekiro boss-bar cells became "not on the page" / U; `BossBarView` named apart from the `BossBar` component.
 
 ## Build plan
 
