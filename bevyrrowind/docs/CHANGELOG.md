@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (npc-ai, AI15-R): the plan for NPCs that fight back is written: who they fight and why, standing around you in turn instead of piling up, friends answering a shout, and beaten foes who run, rally or yield (spec only, no change in game yet).
 - 2026-12-01 (npc-ai, AI-19 check): the AI lab gains a reactions yard with a guard and a scholar, a sword for the player and a shopkeeper who owns its bed, so the owner can test how NPCs answer being crowded, a drawn weapon, loitering and a snuffed lamp.
 - 2026-12-01 (npc-ai, MWR1c): an NPC you crowd or follow now actually says something: its usual "what do you want?" greeting line.
 - 2026-12-01 (npc-ai, AI20g): an NPC that notices something worth a look (a lamp going dark, a door left open) turns its head to it for a few seconds, then back to you.

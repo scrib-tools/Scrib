@@ -600,6 +600,8 @@ Moveset-driven (combat.md C6): keep a spacing band from baked reach, pick attack
 state, react to telegraphed attacks with guard/dodge by skill, **attack tokens** (a few attackers per target at once,
 others circle), flee through the *Flee* drive. Seam: `CombatRules` (modern operators; classic = the adapter's later
 port of OpenMW `aicombataction.cpp` action ratings in `mw_rules`).
+The combat drive, hostility, target choice, ring slots, alert sharing, morale and yield (AI15, AI36, AI37, MA10):
+[ai-combat.md](ai-combat.md) (AI15-R, 2026-12-01).
 
 ## Co-op and multiplayer (net-ready rules)
 
