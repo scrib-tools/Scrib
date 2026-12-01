@@ -8018,6 +8018,7 @@ dependencies = [
  "sf_coords",
  "sf_crime",
  "sf_ids",
+ "sf_interaction",
  "sf_nav",
  "sf_nav_bevy",
  "sf_nav_recast",

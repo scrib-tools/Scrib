@@ -1,0 +1,41 @@
+// The framework's neutral concern data (world-reactions.md "Data records", slice AI19c): every row a mod or the
+// game's base mod may patch or replace. Loaded by `sf_ai::concern_feed`; a host applies it below its mods
+// (Bevyrrowind: a `BASE_RECORDS` file of the builtin mod).
+//
+// `sf.ai.concern_kind`: what an NPC may be concerned about; `merge_by_room` merges a room's concerns of the kind
+// into one (a blaze is one `fire`).
+//
+// `sf.ai.concern_feed`: id = a `WorldChange` kind (`change.*`, sf_interaction's vocabulary); `raise` the concern
+// it feeds with its `severity` (0..1) and `ttl_s` (seconds unrefreshed before it is forgotten), or `resolve` the
+// concern of that kind on the same object (a relit lamp ends `darkened`). `owned_only`: only when the object has an
+// owner other than the culprit (an owner opening their own door is no concern). `witnessed_only`: only when a
+// witness saw the culprit (a thrown prop landing is a nuisance to who saw the throw).
+//
+// Severities and ttls are Guess (world-reactions.md "Feeds" column; tuned in play): harm to property 0.6 and half
+// an hour, an open door or a dark lamp 0.3-0.4 and minutes, fire 0.9, a death 1.0. `change.switched` and
+// `change.locked` feed nothing (the linked targets emit their own kinds).
+[
+  define(kind: "sf.ai.concern_kind", id: "trespass", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "darkened", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "harm", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "nuisance", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "fire", value: (merge_by_room: true)),
+
+  define(kind: "sf.ai.concern_feed", id: "change.opened", value: (raise: "trespass", severity: 0.4, ttl_s: 300.0, owned_only: true)),
+  define(kind: "sf.ai.concern_feed", id: "change.closed", value: (resolve: "trespass")),
+  define(kind: "sf.ai.concern_feed", id: "change.unlocked", value: (raise: "trespass", severity: 0.5, ttl_s: 600.0, owned_only: true)),
+  define(kind: "sf.ai.concern_feed", id: "change.bashed", value: (raise: "nuisance", severity: 0.3, ttl_s: 60.0)),
+  define(kind: "sf.ai.concern_feed", id: "change.lock_broken", value: (raise: "harm", severity: 0.6, ttl_s: 1800.0)),
+  define(kind: "sf.ai.concern_feed", id: "change.snuffed", value: (raise: "darkened", severity: 0.3, ttl_s: 600.0)),
+  define(kind: "sf.ai.concern_feed", id: "change.relit", value: (resolve: "darkened")),
+  define(kind: "sf.ai.concern_feed", id: "change.ignited", value: (raise: "fire", severity: 0.9, ttl_s: 300.0)),
+  define(kind: "sf.ai.concern_feed", id: "change.burnt", value: (raise: "harm", severity: 0.6, ttl_s: 1800.0)),
+  define(kind: "sf.ai.concern_feed", id: "change.landed", value: (raise: "nuisance", severity: 0.2, ttl_s: 60.0, witnessed_only: true)),
+  define(kind: "sf.ai.concern_feed", id: "change.destroyed", value: (raise: "harm", severity: 0.6, ttl_s: 1800.0)),
+  define(kind: "sf.ai.concern_feed", id: "change.displaced", value: (raise: "harm", severity: 0.3, ttl_s: 1800.0)),
+  define(kind: "sf.ai.concern_feed", id: "change.occupied", value: (raise: "trespass", severity: 0.3, ttl_s: 300.0, owned_only: true)),
+  define(kind: "sf.ai.concern_feed", id: "change.dropped", value: (raise: "harm", severity: 0.2, ttl_s: 600.0)),
+  define(kind: "sf.ai.concern_feed", id: "change.spilled", value: (raise: "harm", severity: 0.3, ttl_s: 1800.0)),
+  define(kind: "sf.ai.concern_feed", id: "change.taken", value: (raise: "harm", severity: 0.5, ttl_s: 1800.0, owned_only: true)),
+  define(kind: "sf.ai.concern_feed", id: "change.killed", value: (raise: "harm", severity: 1.0, ttl_s: 3600.0)),
+]

@@ -76,6 +76,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_environment_bevy::float", mw_environment_bevy::float::CORPSE_TUNABLES),
     ("sf_tunables::presets", sf_tunables::presets::TUNABLES),
     ("sf_ai_bevy::perception", sf_ai_bevy::perception::PERCEPTION_TUNABLES),
+    ("sf_ai_bevy::concerns", sf_ai_bevy::concerns::CONCERN_TUNABLES),
     ("sf_ai_bevy::exec", sf_ai_bevy::exec::TUNABLES),
     ("sf_ai_bevy::alloc", sf_ai_bevy::alloc::ALLOC_TUNABLES),
     ("sf_ai_bevy::labels", sf_ai_bevy::labels::TUNABLES),

@@ -37,6 +37,8 @@ sf_coords.workspace = true
 # `DetectionRules` + `StandardDetection`: the target's sight visibility (LW4b1, crime.md decision 6).
 sf_crime.workspace = true
 sf_ids.workspace = true
+# The world-change vocabulary the concern board is fed (`WorldChange`, `TagId`; AI19c): the Bevy-free core only.
+sf_interaction.workspace = true
 sf_nav.workspace = true
 sf_nav_bevy.workspace = true
 sf_records.workspace = true

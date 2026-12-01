@@ -1,0 +1,259 @@
+//! The host's concern board (`AI19c`; world-reactions.md "Pipeline" 2-3): the world's lasting changes
+//! (`sf_interaction`'s [`WorldChange`]s) become [`sf_ai::Concern`]s NPCs may notice, through the data
+//! table of [`sf_ai::concern_feed`] ([`AiConcernFeeds`]), on the fixed tick in [`AiConcernSystems`].
+//!
+//! - **In** ([`AiConcernInbox`]): the host pushes each tick's changes (the game forwards `WorldChanged`),
+//!   with their worldspace (`None` = the board's active one, [`AiConcernBoard::active`]).
+//! - **Feed** (per change, in inbox order): the change kind's row (none: no concern). `resolve` counts the
+//!   matching concern on the same object down (a relit lamp ends `darkened`); `raise` raises one, unless the
+//!   row is `owned_only` and the object has no owner or the culprit owns it (a group owner always counts:
+//!   the framework does not know who belongs), or `witnessed_only` and no witness saw.
+//! - **Attribution at event time:** a change with a culprit asks [`AiWitnesses`] (`AI19b`) once; the
+//!   witnesses that saw are the concern's `known_by` and the culprit is kept only if one did (to everyone
+//!   else it is unknown). A culprit-less change (a rule, a script) is unknown.
+//! - **Room:** the change's `home` placement, folded to 64 bits; it merges only kinds whose record says
+//!   `merge_by_room`.
+//! - **Expiry:** every tick after the raises.
+//! - **Tunables** (`ai.concern.*`, [`CONCERN_TUNABLES`]): the per-cell cap, the cell size and how many
+//!   witnesses a concern remembers, bound to the board.
+//!
+//! Not here: discovery by NPCs who were not witnesses (`AI21`), what they do about it (`AI20`), saves
+//! (concerns are rebuilt, never saved). The board is host-only.
+
+use std::collections::BTreeMap;
+use std::marker::PhantomData;
+
+use bevy_app::{App, FixedUpdate, Plugin};
+use bevy_ecs::prelude::*;
+use sf_ai::{
+    ActorKey, ConcernBoard, ConcernConfig, ConcernFeeds, ConcernIn, ConcernObject, Feed, PerceptTarget,
+};
+use sf_controller::GroundProbe;
+use sf_coords::WorldPos;
+use sf_interaction::{ChangeOwner, TagId, UserKey, WorldChange};
+use sf_records::RecordDb;
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_tunables_bevy::TunablesAppExt;
+use sf_world::{PlacementId, WorldspaceId};
+
+use crate::sight::{AiPerceptClock, AiPerceptionSystems};
+use crate::witness::AiWitnesses;
+
+/// The board's worldspace for changes that name none, until the host sets the active one.
+// tunables: const (an id, not a trade-off)
+pub const ACTIVE_SPACE: &str = "sf.active";
+
+pub const CAP_PER_CELL: Def<u32> = def!(count "ai.concern.cap_per_cell" = 16)
+    .range(1, 256)
+    .unit(Unit::Count)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("Concerns one board cell holds at most; a full cell drops its least severe (UE-style bounded stimulus sources, AI19)");
+pub const CELL_SHIFT: Def<i64> = def!(int "ai.concern.cell_shift" = -1)
+    .range(-4, 4)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("Concern board cell size as a partition shift: edge = world grid cell x 2^shift (-1 = 128 m)");
+pub const KNOWN_CAP: Def<u32> = def!(count "ai.concern.known_cap" = 32)
+    .range(0, 256)
+    .unit(Unit::Count)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("Witnesses a concern remembers as knowing the culprit at most (as ai.perception.witness_max)");
+
+/// The concern tunables (`ai.concern.*`), bound by [`AiConcernPlugin`].
+pub const CONCERN_TUNABLES: &[&dyn AnyDef] = &[&CAP_PER_CELL, &CELL_SHIFT, &KNOWN_CAP];
+
+/// The board (module docs).
+#[derive(Resource, Clone, Debug)]
+pub struct AiConcernBoard {
+    pub board: ConcernBoard,
+    /// The worldspace of changes that name none (the host sets it as the player moves).
+    pub active: WorldspaceId,
+}
+
+impl Default for AiConcernBoard {
+    fn default() -> Self {
+        Self {
+            board: ConcernBoard::new(ConcernConfig::default()),
+            // tunables: const (an id, not a trade-off)
+            active: WorldspaceId::new(ACTIVE_SPACE),
+        }
+    }
+}
+
+impl AiConcernBoard {
+    fn update_config(&mut self, f: impl FnOnce(&mut ConcernConfig)) {
+        let mut cfg = self.board.config();
+        f(&mut cfg);
+        self.board.set_config(cfg);
+    }
+}
+
+/// The loaded feed table and its rows by change tag (module docs).
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct AiConcernFeeds {
+    pub table: ConcernFeeds,
+    by_tag: BTreeMap<TagId, Feed>,
+}
+
+impl AiConcernFeeds {
+    #[must_use]
+    pub fn new(table: ConcernFeeds) -> Self {
+        let by_tag = table.feeds().map(|(name, f)| (TagId::of(name), *f)).collect();
+        Self { table, by_tag }
+    }
+
+    /// The row of a change kind.
+    #[must_use]
+    pub fn feed(&self, kind: TagId) -> Option<&Feed> {
+        self.by_tag.get(&kind)
+    }
+}
+
+impl Default for AiConcernFeeds {
+    /// The framework defaults ([`sf_ai::DEFAULT_CONCERNS`]).
+    fn default() -> Self {
+        Self::new(ConcernFeeds::defaults())
+    }
+}
+
+/// Reads `db`'s concern kinds and feeds into [`AiConcernFeeds`]; a refused row logs one error line
+/// (target `sf_ai`). Returns the number refused. The host applies [`sf_ai::DEFAULT_CONCERNS`] below its
+/// mods first (a db without them loads an empty table: no concerns).
+pub fn load_concern_feeds(world: &mut World, db: &RecordDb) -> usize {
+    let (table, errors) = ConcernFeeds::from_db(db);
+    for e in &errors {
+        log::error!(target: "sf_ai", "{e}");
+    }
+    world.insert_resource(AiConcernFeeds::new(table));
+    errors.len()
+}
+
+/// The changes the host reports this tick (module docs).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct AiConcernInbox(pub Vec<(WorldChange, Option<WorldspaceId>)>);
+
+impl AiConcernInbox {
+    pub fn push(&mut self, change: WorldChange, space: Option<WorldspaceId>) {
+        self.0.push((change, space));
+    }
+}
+
+/// The concern step on `FixedUpdate`, after [`AiPerceptionSystems::Sight`] (this tick's clock); hosts
+/// fill [`AiConcernInbox`] before it.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct AiConcernSystems;
+
+/// The concern board over ground probe `G` (the witnesses' rays). Needs [`crate::AiSightPlugin`]`<G>`.
+pub struct AiConcernPlugin<G> {
+    probe: PhantomData<fn() -> G>,
+}
+
+impl<G> Default for AiConcernPlugin<G> {
+    fn default() -> Self {
+        Self { probe: PhantomData }
+    }
+}
+
+impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<AiConcernBoard>()
+            .init_resource::<AiConcernFeeds>()
+            .init_resource::<AiConcernInbox>()
+            .configure_sets(FixedUpdate, AiConcernSystems.after(AiPerceptionSystems::Sight))
+            .add_systems(FixedUpdate, raise_concerns::<G>.in_set(AiConcernSystems));
+        let _ = app
+            .add_tunable(&CAP_PER_CELL)
+            .bind_resource(|b: &mut AiConcernBoard, v| b.update_config(|c| c.cap_per_cell = u16::try_from(v).unwrap_or(u16::MAX)));
+        let _ = app
+            .add_tunable(&CELL_SHIFT)
+            .bind_resource(|b: &mut AiConcernBoard, v| b.update_config(|c| c.cell_shift = i32::try_from(v).unwrap_or(-1)));
+        let _ = app
+            .add_tunable(&KNOWN_CAP)
+            .bind_resource(|b: &mut AiConcernBoard, v| b.update_config(|c| c.known_cap = u16::try_from(v).unwrap_or(u16::MAX)));
+    }
+}
+
+/// The culprit as perception names it (the same keys).
+fn target(user: UserKey) -> PerceptTarget {
+    match user {
+        UserKey::Player(p) => PerceptTarget::Player(p),
+        UserKey::Actor(a) => PerceptTarget::Actor(a),
+    }
+}
+
+/// The culprit's actor key (a player's character has one).
+fn actor_of(user: UserKey) -> ActorKey {
+    match user {
+        UserKey::Player(p) => ActorKey::player(p),
+        UserKey::Actor(a) => a,
+    }
+}
+
+/// A placement folded to a room key.
+#[allow(clippy::cast_possible_truncation)] // the fold keeps 64 bits on purpose
+fn room_key(home: PlacementId) -> u64 {
+    (home.0 as u64) ^ ((home.0 >> 64) as u64)
+}
+
+/// Whether the object has an owner other than the culprit (module docs).
+fn owned_by_other(change: &WorldChange) -> bool {
+    match change.owner {
+        None => false,
+        Some(ChangeOwner::Group(_)) => true,
+        Some(ChangeOwner::Actor(owner)) => change.culprit.map(actor_of) != Some(owner),
+    }
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn raise_concerns<G: GroundProbe + Resource>(
+    clock: Res<AiPerceptClock>,
+    feeds: Res<AiConcernFeeds>,
+    mut inbox: ResMut<AiConcernInbox>,
+    mut board: ResMut<AiConcernBoard>,
+    witnesses: AiWitnesses<G>,
+) {
+    let now = clock.clock();
+    let AiConcernBoard { board, active } = &mut *board;
+    for (change, space) in inbox.0.drain(..) {
+        let Some(feed) = feeds.feed(change.kind) else { continue };
+        let object = ConcernObject::Placement(change.object);
+        if let Some(kind) = feed.resolve {
+            let _ = board.resolve(kind, object);
+        }
+        let Some(raise) = feed.raise else { continue };
+        if feed.owned_only && !owned_by_other(&change) {
+            continue;
+        }
+        let at = WorldPos::from_f64(change.at.as_dvec3());
+        let culprit = change.culprit.map(target);
+        let known_by: Vec<ActorKey> = match culprit {
+            Some(c) => witnesses.witnesses(at, Some(c), None).into_iter().filter(|w| w.saw).map(|w| w.actor).collect(),
+            None => Vec::new(),
+        };
+        if feed.witnessed_only && known_by.is_empty() {
+            continue;
+        }
+        let input = ConcernIn {
+            kind: raise.kind,
+            object: Some(object),
+            room: change.home.map(room_key),
+            space: space.unwrap_or_else(|| active.clone()),
+            at,
+            culprit: culprit.filter(|_| !known_by.is_empty()),
+            known_by,
+            severity: raise.severity,
+            ttl_s: raise.ttl_s,
+            merge_by_room: feeds.table.merges_by_room(raise.kind),
+        };
+        let _ = board.raise(&input, now);
+    }
+    let _ = board.expire(now);
+}

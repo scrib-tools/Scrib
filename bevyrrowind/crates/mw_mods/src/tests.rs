@@ -377,3 +377,14 @@ fn dev_builds_read_the_builtin_files_from_disk() {
     let rescanned = layer.rescan().unwrap().expect("a folder layer rescans");
     assert_eq!(rescanned.read(&p("dialogue/chat.ron")).unwrap(), b"(edited: twice)");
 }
+
+/// The builtin mod ships the framework's concern rows (`AI19c`): they load with the record kinds and the
+/// AI's table reads every one of them (the same rows as `sf_ai`'s defaults).
+#[test]
+fn the_builtin_records_carry_the_concern_rows() {
+    let db = base_record_db();
+    let (feeds, errors) = sf_ai::ConcernFeeds::from_db(&db);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(feeds, sf_ai::ConcernFeeds::defaults());
+    assert!(feeds.feed("change.snuffed").is_some());
+}

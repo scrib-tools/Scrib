@@ -3,6 +3,16 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## AI19c: the concern board fed by world changes (2026-12-01)
+
+Records `sf.ai.concern_kind` (name, `merge_by_room`) and `sf.ai.concern_feed` (id = `change.*` kind: `raise` +
+severity + ttl, or `resolve`; gates `owned_only`, `witnessed_only`); framework rows `sf_ai/data/concerns.ron`
+(Guess), shipped by the game's builtin mod so mods patch them; `ConcernFeeds` gives kind ids in name order, bad rows
+refused alone. `sf_ai_bevy::AiConcernPlugin<G>`: `AiConcernInbox` of `WorldChange`s → resolve / raise per row, the
+AI19b witnesses who saw = `known_by` (culprit kept only if one did), room = `home` folded, expiry each tick; tunables
+`ai.concern.cap_per_cell` 16 / `cell_shift` -1 / `known_cap` 32. Game: `mw_walkers_bevy::concerns` forwards
+`WorldChanged`. Choices: a group owner always counts as "someone else's"; no live reload yet (records load at boot).
+
 ## AI19b: event-time witness query (2026-12-01)
 
 Core `sf_ai::witness_check`: candidates with feet within the radius, nearest first (`ActorKey` on ties), capped at

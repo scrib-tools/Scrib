@@ -58,6 +58,7 @@
 pub mod alloc;
 pub mod ambient;
 pub mod concern;
+pub mod concern_feed;
 pub mod directive;
 pub mod drive;
 pub mod exec;
@@ -85,6 +86,10 @@ pub use alloc::{
 };
 pub use ambient::{AmbientChange, AmbientConfig, AmbientInput, AmbientKeys, AmbientRules, NightEdges, NoAmbientRules};
 pub use concern::{Concern, ConcernBoard, ConcernConfig, ConcernId, ConcernIn, ConcernObject, RaiseOutcome};
+pub use concern_feed::{
+    CONCERN_FEED_KIND, CONCERN_KIND_KIND, ConcernFeedDef, ConcernFeeds, ConcernKindDef, DEFAULT_CONCERNS, DEFAULT_CONCERNS_PATH, Feed,
+    FeedRaise, apply_default_concerns, register_concern_kinds,
+};
 pub use free_time::{
     AmbientEnv, FreeTime, FreeTimeConfig, FreeTimePick, LampEnv, Shelter, ShelterEnv, ShelterKind, end_round, end_shelter,
     dawn_round_order, find_shelter, is_round, is_shelter, lamp_act, LampAct, leave_at, round_order,
@@ -165,6 +170,8 @@ mod tests_alloc;
 mod tests_ambient;
 #[cfg(test)]
 mod tests_concern;
+#[cfg(test)]
+mod tests_concern_feed;
 #[cfg(test)]
 mod tests_directive;
 #[cfg(test)]

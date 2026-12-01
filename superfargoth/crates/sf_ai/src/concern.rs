@@ -59,6 +59,9 @@ pub struct Concern {
     pub at: WorldPos,
     /// `None`: unknown (no witness named the culprit).
     pub culprit: Option<PerceptTarget>,
+    /// Who saw [`Self::culprit`] do it (event-time witnesses, `AI19b`), sorted, at most
+    /// [`ConcernConfig::known_cap`]; to anyone else the culprit is unknown.
+    pub known_by: Vec<ActorKey>,
     /// 0..1.
     pub severity: f32,
     /// Tick it was first raised.
@@ -83,6 +86,20 @@ impl Concern {
     fn remaining_s(&self, now: PerceptClock) -> f32 {
         self.ttl_s - now.tick.saturating_sub(self.last) as f32 * now.tick_s
     }
+
+    /// Whether `actor` knows who did it.
+    pub fn knows_culprit(&self, actor: ActorKey) -> bool {
+        self.culprit.is_some() && self.known_by.binary_search(&actor).is_ok()
+    }
+}
+
+/// `who` sorted, deduplicated, the first `cap` kept.
+fn capped(who: &[ActorKey], cap: usize) -> Vec<ActorKey> {
+    let mut v = who.to_vec();
+    v.sort_unstable();
+    v.dedup();
+    v.truncate(cap);
+    v
 }
 
 /// A change to raise (module docs).
@@ -94,6 +111,8 @@ pub struct ConcernIn {
     pub space: WorldspaceId,
     pub at: WorldPos,
     pub culprit: Option<PerceptTarget>,
+    /// Who saw the culprit (ignored without one).
+    pub known_by: Vec<ActorKey>,
     /// 0..1.
     pub severity: f32,
     pub ttl_s: f32,
@@ -121,6 +140,8 @@ pub struct ConcernConfig {
     pub cap_per_cell: u16,
     /// The cell's partition shift (edge `GRID_CELL · 2^shift`, -1 = 128 m).
     pub cell_shift: i32,
+    /// Witnesses a concern remembers as knowing the culprit at most (lowest `ActorKey`s kept).
+    pub known_cap: u16,
 }
 
 impl Default for ConcernConfig {
@@ -130,6 +151,8 @@ impl Default for ConcernConfig {
             cap_per_cell: 16,
             // tunables: const (bound from ai.concern.cell_shift in sf_ai_bevy, AI19c)
             cell_shift: -1,
+            // tunables: const (bound from ai.concern.known_cap in sf_ai_bevy, AI19c)
+            known_cap: 32,
         }
     }
 }
@@ -202,6 +225,7 @@ impl ConcernBoard {
                 && e.space == c.space
                 && (c.object.is_some() && e.object == c.object || c.merge_by_room && c.room.is_some() && e.room == c.room)
         };
+        let cap_known = usize::from(self.cfg.known_cap);
         let merged = self.cells.values_mut().flatten().find(|e| same(e)).map(|e| {
             let ttl_s = e.remaining_s(now).max(c.ttl_s);
             e.count = e.count.saturating_add(1);
@@ -209,7 +233,13 @@ impl ConcernBoard {
             e.last = now.tick;
             e.ttl_s = ttl_s;
             if c.culprit.is_some() {
+                if e.culprit == c.culprit {
+                    e.known_by.extend_from_slice(&c.known_by);
+                } else {
+                    e.known_by.clone_from(&c.known_by);
+                }
                 e.culprit = c.culprit;
+                e.known_by = capped(&e.known_by, cap_known);
             }
             (e.id, e.at)
         });
@@ -253,6 +283,7 @@ impl ConcernBoard {
             space: c.space.clone(),
             at: c.at,
             culprit: c.culprit,
+            known_by: if c.culprit.is_some() { capped(&c.known_by, cap_known) } else { Vec::new() },
             severity: c.severity,
             born: now.tick,
             last: now.tick,

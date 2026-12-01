@@ -1124,6 +1124,11 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     if refused > 0 {
         warn!("walkers: {refused} perception records refused (out of range)");
     }
+    // What world changes concern NPCs (AI19c): the record db's concern kinds and feeds.
+    let refused = sf_ai_bevy::load_concern_feeds(app.world_mut(), &db);
+    if refused > 0 {
+        warn!("walkers: {refused} concern feed records refused");
+    }
     add_drive(app, vocab);
     crate::greeting::insert_records(app, &db);
     let idle_mult = gmst_float(&db, "fIdleChanceMultiplier", mw_ai::wander::IDLE_CHANCE_MULTIPLIER);
@@ -1951,6 +1956,10 @@ mod greeting_tests;
 #[cfg(test)]
 #[path = "greeting_sight_tests.rs"]
 mod greeting_sight_tests;
+
+#[cfg(test)]
+#[path = "concerns_tests.rs"]
+mod concerns_tests;
 
 #[cfg(test)]
 #[path = "hurt_tests.rs"]

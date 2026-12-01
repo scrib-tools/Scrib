@@ -43,6 +43,7 @@ fn c(kind: ConcernKindId, object: Option<ConcernObject>, x: f32, severity: f32) 
         space: space(),
         at: at(x, 0.0),
         culprit: None,
+        known_by: Vec::new(),
         severity,
         ttl_s: 10.0,
         merge_by_room: false,
@@ -175,4 +176,28 @@ fn invalid_input_changes_nothing() {
     assert_eq!(b.raise(&c(DARK, lamp(1), 0.0, 1.5), now(0)), RaiseOutcome::Invalid);
     assert_eq!(b.raise(&ConcernIn { ttl_s: -1.0, ..c(DARK, lamp(1), 0.0, 0.5) }, now(0)), RaiseOutcome::Invalid);
     assert!(b.is_empty());
+}
+
+#[test]
+fn witnesses_who_know_the_culprit_merge_and_a_new_culprit_replaces_them() {
+    let mut b = ConcernBoard::new(ConcernConfig { known_cap: 3, ..ConcernConfig::default() });
+    let seen = |who: PerceptTarget, by: &[u128]| ConcernIn {
+        culprit: Some(who),
+        known_by: by.iter().map(|&k| ActorKey(k)).collect(),
+        ..c(DARK, lamp(7), 0.0, 0.3)
+    };
+    // No culprit: nobody knows, whatever the list says.
+    let id = new_id(b.raise(&ConcernIn { known_by: vec![ActorKey(1)], ..c(DARK, lamp(7), 0.0, 0.3) }, now(0)));
+    assert!(b.get(id).unwrap().known_by.is_empty());
+    b.raise(&seen(PLAYER, &[5, 2]), now(1));
+    b.raise(&seen(PLAYER, &[2, 9]), now(2));
+    let e = b.get(id).unwrap();
+    assert_eq!(e.known_by, vec![ActorKey(2), ActorKey(5), ActorKey(9)]);
+    assert!(e.knows_culprit(ActorKey(5)) && !e.knows_culprit(ActorKey(3)));
+    // Over the cap the lowest keys stay.
+    b.raise(&seen(PLAYER, &[1]), now(3));
+    assert_eq!(b.get(id).unwrap().known_by, vec![ActorKey(1), ActorKey(2), ActorKey(5)]);
+    // Another culprit seen: only its witnesses know (who knew the old one knew someone else).
+    b.raise(&seen(PerceptTarget::Actor(ActorKey(40)), &[8]), now(4));
+    assert_eq!(b.get(id).unwrap().known_by, vec![ActorKey(8)]);
 }

@@ -55,6 +55,7 @@ use sf_ai::{
 use sf_records::RecordDb;
 
 pub mod alloc;
+pub mod concerns;
 pub mod ambient;
 mod console;
 pub mod damage;
@@ -117,6 +118,9 @@ pub use sight::{
     AiPerceptClock, AiPerceptionSystems, AiRays, AiSightCache, AiSightPlugin, LosScratch, ProbeLos, VISIBILITY_UNMODELLED,
     seen_recently,
 };
+pub use concerns::{
+    AiConcernBoard, AiConcernFeeds, AiConcernInbox, AiConcernPlugin, AiConcernSystems, CONCERN_TUNABLES, load_concern_feeds,
+};
 pub use witness::{AiCannotReport, AiWitnesses, CrimeWitnesses, WitnessSight};
 
 #[cfg(test)]
@@ -125,6 +129,8 @@ mod alloc_tests;
 mod ambient_tests;
 #[cfg(test)]
 mod concern_tests;
+#[cfg(test)]
+mod concerns_tests;
 #[cfg(test)]
 mod witness_tests;
 #[cfg(test)]

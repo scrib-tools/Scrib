@@ -253,7 +253,10 @@ effects), `ResetRules` (class × place kind → ttl; classes include `burnt` and
 *As built AI19a (2026-12-01):* the board core is `sf_ai::concern` (ai-as-built.md "AI19a"); room merges are per kind
 (`merge_by_room`, from the kind table), the culprit is the latest known one; the host board and its feed are AI19c.
 *As built AI19b (2026-12-01):* step 2's query is `sf_ai_bevy::AiWitnesses` (ai-as-built.md "AI19b"), also crime's
-`WitnessQuery` (`CrimeWitnesses`); not yet called by any feed (AI19c, crime LW9a).
+`WitnessQuery` (`CrimeWitnesses`); crime LW9a will call it too.
+*As built AI19c (2026-12-01):* `WorldChangeKinds` is the record pair `sf.ai.concern_kind` / `sf.ai.concern_feed`
+(framework rows `sf_ai/data/concerns.ron`); the host board is `sf_ai_bevy::AiConcernPlugin`, culprit known only to
+the witnesses who saw (`Concern::known_by`); ai-as-built.md "AI19c".
 
 IN14, IN15 and LW10 need no AI and can follow IN1. The AI slices wait for 3.10 being wired into the game. Visual
 checks (owner): prefix `WR-` in `bevyrrowind/docs/visual-checks/interaction.md` (smash a crate in a shop, move a shop
