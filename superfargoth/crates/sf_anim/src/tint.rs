@@ -643,11 +643,11 @@ impl TintBook {
 pub const ENABLED: Def<bool> = def!(bool "anim.tint.enabled" = true)
     .help("Physics tints on (Classic preset: off, every request plays its fallback)")
     .source(sf_tunables::Source::Owner("2026-11-26 decision 10"));
-pub const CAP: Def<u32> = def!(count "anim.tint.cap" = 4)
+pub const CAP: Def<u32> = def!(count "anim.tint.cap" = 5)
     .range(0, 16)
     .unit(Unit::Count)
     .help("Tinted bodies plus live physics takeovers at once; also the provider's pre-built agent pool")
-    .source(sf_tunables::Source::Measured("physics 2026-11-26 AN38e"));
+    .source(sf_tunables::Source::Measured("physics 2026-12-01 AN40b count test"));
 pub const MAX_TIER: Def<u32> = def!(count "anim.tint.max_tier" = 1)
     .range(0, 1)
     .help("Highest animation LOD tier that gets a tint (0 = A0, 1 = A1)")

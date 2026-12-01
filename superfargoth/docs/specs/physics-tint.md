@@ -395,3 +395,32 @@ the physics stage, kept only while a physics input blends). Differences from "De
   releases (`Time`). Tests: `sf_anim` `tint_tests` (exact, 11), `sf_anim_bevy` `tint_tests` (fake provider, 6).
 - Hurt volumes do not follow the tinted pose: `sf_combat::HurtShape` is a capsule in the root frame built from the
   mover's (`sf_combat/src/shape.rs:58-66`), never a pose (checked by reading, no bug to log).
+
+**AN40b (2026-12-01): the provider is Delirium's partial ragdoll, not the pinned-pelvis follow ("Design", "Performance"
+still describe G; this replaces it as the contract).** Why: upstream's `partial.rs` (`Mode::Legs`) keyframes the legs and
+pelvis on the clip (root motion included) and holds the upper body toward it (`Hold ub=14`, `Follow ub=1`), which is the
+"pelvis hold" requirement met with exact feet, and its events give the promotion for free; it needs no balancer.
+`mw_delirium::tint::TintAgent` (core) and `mw_delirium_bevy::tint` (provider). Measured (release, one run, ledger
+physics): build 5.75 ms median / 6.8 max, so a pool; re-posing a pooled agent at a start 4 us median; one agent's step
+0.25 ms median / 0.43 p99 at strength 1 (G was 0.65), upper-body error to a static target 5.6 deg mean (G ~10).
+**Cap count test** (`tint_cap_count`, Bevy's `ComputeTaskPool`, 16 threads, headless, one run): median / p99 ms per tick
+N = 1 inline 0.35 / 0.64, one task 0.34 / 0.54; N = 2-8: 0.42 / 0.69, 0.45 / 0.73, 0.47 / 0.74, 0.54 / 0.79, 0.57 / 0.87,
+0.51 / 0.83, 0.63 / 0.96: every count inside 2.0 / 2.7, so **`anim.tint.cap` is 5** (the rule above; AN42 re-reads it in
+the game with takeovers mixed in; the headless print says 8 would fit too, not taken without the game's number).
+- **Strength** = the share of the upper body's muscle gain: stiffness `14·sqrt(strength)` (`setStiffness ub` and the
+  partial hold together; Delirium's effector strength is stiffness squared). At 0.3 held 10 s on a static target the arms
+  sag to 64 deg mean error (66 with the linear-stiffness mapping first tried); the envelope's dip lasts ~0.2 s, ANIM-14
+  judges it (`.dip` tunable).
+- **Sizes**: one authored-size agent fits every human actor: the sim takes the unscaled model pose at the root's world
+  frame (`SimFrame`, scale 1); the actor's scale stays on its entity. Pool: `cap` agents per human skeleton (male, female),
+  built on `AsyncComputeTaskPool` when the skeleton is first seen and when short; a finished agent is dropped on a worker
+  and replaced (re-using a used agent would carry its partial state). Empty pool: `Failed` (logged), not `Refused(Cap)`.
+- **Falls**: `breaks` on walkers only. A hard blow (Delirium's `HARD_HIT`, 50 N s in the open table) or the head 0.45 m off
+  the clip after 0.5 s lets the legs go: `TakeoverStarted` + a Delirium takeover request on the character (the takeover
+  builds its own agent until AN40c). Action characters (dummies, NPC fighters) never break: combat owns their falls.
+- **Player**: refused (`PlayerAvatar` gets no `TintCapable`; owner answer 2). Beasts and creatures: not human skeletons.
+- Tests: `mw_delirium/tests/tint_cost.rs` (holds 2 s at standing pelvis height, gives 0.56 m under a 30 N s blow at the
+  dip and is back within 0.05 m and at rest 2 s later, walks with 1.4 m/s root motion, breaks at 80 N s, four agents on
+  threads equal the serial run to 1e-4 m), `mw_delirium_bevy/tests/tint_pool.rs` (four agents as tasks on Bevy's
+  `ComputeTaskPool` stand again; ignored `tint_cap_count`: step ms at N = 1-8). Not yet covered by a headless test: the
+  ECS systems `provide` / `show` on a real character (AN41a's reachability test drives them).

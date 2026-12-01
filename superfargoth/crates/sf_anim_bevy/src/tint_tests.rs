@@ -76,6 +76,8 @@ fn tinted(app: &mut App) -> usize {
 fn six_requests_at_cap_four() {
     let asset = walk_asset();
     let mut app = app();
+    app.world_mut().write_message(SetTunable::new("anim.tint.cap", "4", SetBy::Console));
+    app.update();
     let roots: Vec<Entity> = (0..6).map(|_| capable(&mut app, &asset)).collect();
     for &r in &roots {
         stagger(&mut app, r);

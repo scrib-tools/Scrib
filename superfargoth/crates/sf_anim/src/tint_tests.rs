@@ -46,7 +46,7 @@ fn sample_key_times() {
 
 #[test]
 fn gate_order() {
-    let s = TintSettings::default();
+    let s = TintSettings { cap: 4, ..TintSettings::default() };
     let ok = GateInput::default();
     assert_eq!(gate(&ok, &s, false, 0), Ok(()));
     let off = TintSettings { enabled: false, ..s };
@@ -70,7 +70,7 @@ fn gate_order() {
 
 #[test]
 fn cap_admits_four_of_six() {
-    let s = TintSettings::default();
+    let s = TintSettings { cap: 4, ..TintSettings::default() };
     let mut book = TintBook::default();
     let results: Vec<_> = (0..6).map(|r| book.request(r, &req(TintKind::Stagger, 1.0), &stagger(), &GateInput::default(), &s)).collect();
     assert_eq!(results.iter().filter(|r| **r == Ok(Admitted::New)).count(), 4);
@@ -160,7 +160,7 @@ fn switch_priority_and_busy() {
 
 #[test]
 fn takeover_promotes_and_preempts_lowest() {
-    let s = TintSettings::default();
+    let s = TintSettings { cap: 4, ..TintSettings::default() };
     let mut book = TintBook::default();
     for (root, score) in [(1, 5.0), (2, 1.0), (3, 3.0), (4, 2.0)] {
         let g = GateInput { score, ..GateInput::default() };

@@ -55,6 +55,8 @@
 //! A death needs no placement (never handed back): a fighter's corpse, stripped of its action body by combat, is
 //! still taken.
 
+pub mod tint;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -132,6 +134,8 @@ impl Plugin for DeliriumPlugin {
             .add_systems(FixedUpdate, step)
             // After the controller step: a root move (hand-back) is never a frame behind.
             .add_systems(Update, (start, read_back.after(ControllerSystems::Step).before(ShapeSystems::Activate)).chain());
+        // The physics tint provider (AN40b): partial ragdolls over the animation, from a pre-built agent pool.
+        tint::add(app);
         if self.click {
             app.add_systems(Startup, spawn_click_dot).add_systems(Update, (click.before(start), show_click_dot));
         }
@@ -445,7 +449,7 @@ fn start(
     mut frames: ParamSet<(FrameQuery, Query<&mut Transform>)>,
     roots: Query<&WorldspaceRoot>,
     ground: Option<Res<Physics>>,
-    mut pushes: MessageReader<DeliriumPush>,
+    (mut pushes, mut claims): (MessageReader<DeliriumPush>, MessageWriter<sf_anim_bevy::tint::TakeoverStarted>),
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
@@ -606,6 +610,8 @@ fn start(
             hit.map_or(String::new(), |(p, i)| format!(", {i:.0} N s on {}", mw_delirium::body::NAMES[p]))
         );
         commands.entity(root).try_insert(Held);
+        // A takeover is never refused by the tint cap: it promotes a tint on this body, preempts one elsewhere.
+        claims.write(sf_anim_bevy::tint::TakeoverStarted { root: body });
         if let Some(a) = action {
             commands.entity(a).try_insert(PhysicsHeld);
         }

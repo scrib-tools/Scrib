@@ -272,7 +272,7 @@ impl RollProgress {
 }
 
 /// Linear and angular velocity between two frames of a part.
-fn velocity(a: &Transform, b: &Transform, dt: f32, max: (f32, f32)) -> (Vec3, Vec3) {
+pub(crate) fn velocity(a: &Transform, b: &Transform, dt: f32, max: (f32, f32)) -> (Vec3, Vec3) {
     let v = ((b.translation - a.translation) / dt).clamp_length_max(max.0);
     let (axis, angle) = (b.rotation * a.rotation.inverse()).normalize().to_axis_angle();
     let angle = if angle > std::f32::consts::PI { angle - std::f32::consts::TAU } else { angle };

@@ -50,6 +50,7 @@ const POSE_SAMPLES: [usize; 3] = [30, 60, 120];
 /// The same build laid out twice: `bind` (where every sim starts) and `zero` (the asset's zero pose, the pose target
 /// `tint_pose_error` feeds, so the target differs from the natural stand).
 struct Layouts {
+    body: mw_delirium::Body,
     bind: Spawned,
     zero: Spawned,
 }
@@ -65,7 +66,8 @@ fn layouts() -> Option<&'static Layouts> {
         let bytes = vfs.read(&VfsPath::new("meshes/base_anim.nif").unwrap()).unwrap();
         let skeleton = mw_anim::rig::skeleton(&mw_nif::load(&bytes).unwrap()).unwrap();
         let body = character_from_skeleton(&skeleton, &Options::default()).unwrap();
-        Some(Layouts { bind: spawn(&body, SpawnPose::Bind, None), zero: spawn(&body, SpawnPose::Zero, None) })
+        let (bind, zero) = (spawn(&body, SpawnPose::Bind, None), spawn(&body, SpawnPose::Zero, None));
+        Some(Layouts { body, bind, zero })
     })
     .as_ref()
 }
@@ -225,7 +227,7 @@ fn pose_error(frames: &[Transform], target: &[Transform], parts: &[usize]) -> (f
 #[test]
 #[ignore = "measurement: per drive state, how far the simulated body is from the pose it is told to follow"]
 fn tint_pose_error() {
-    let Some(Layouts { bind, zero }) = layouts() else { return };
+    let Some(Layouts { bind, zero, .. }) = layouts() else { return };
     let (ub, legs) = (mask_parts("ub"), mask_parts("lb"));
     let target = &zero.frames;
     let pelvis0 = f64::from(bind.frames[0].translation.z);
@@ -441,5 +443,167 @@ fn tint_group_cost() {
             "tint cost start {}: construct {cm:.0} us median {cx:.0} us max; first tick {fm:.0} us median {fx:.0} us max; drop {dm:.0} us median {dx:.0} us max ({START_REPS} reps)",
             state.name
         );
+    }
+}
+
+// --- AN40b: the partial-ragdoll tint agent (`mw_delirium::tint`), sanity (not ignored; skip without an install) ----
+
+use mw_delirium::tint::{TintAgent, TintStep};
+
+/// Head part (`body::NAMES`) and the chest a blow lands on.
+const HEAD: usize = 12;
+const CHEST: usize = 10;
+
+/// The bind frames moved `along` (sim, m).
+fn moved(frames: &[Transform], along: Vec3) -> Vec<Transform> {
+    frames.iter().map(|f| Transform { translation: f.translation + along, ..*f }).collect()
+}
+
+/// Runs `ticks` steps following `target(tick)`, with `blow` at its tick; returns the first event and the worst
+/// head offset from its target.
+fn run_tint(a: &mut TintAgent, ticks: usize, target: &dyn Fn(usize) -> Vec<Transform>, blow: Option<(usize, Vec3)>, strength: f32) -> (Option<TintStep>, f32) {
+    let mut worst = 0.0f32;
+    for t in 0..ticks {
+        let goal = target(t);
+        a.follow(&goal);
+        a.set_strength(strength);
+        if let Some((at, impulse)) = blow.filter(|b| b.0 == t) {
+            let point = a.frames()[CHEST].translation;
+            if let Some(e) = a.hit(CHEST, point, impulse) {
+                return (Some(e), worst);
+            }
+            let _ = at;
+        }
+        if let Some(e) = a.step(DT) {
+            return (Some(e), worst);
+        }
+        worst = worst.max(a.frames()[HEAD].translation.distance(goal[HEAD].translation));
+    }
+    (None, worst)
+}
+
+fn started(l: &Layouts, breaks: bool) -> TintAgent {
+    let mut a = TintAgent::new(&l.body, 0.3);
+    a.start(&l.bind.frames, None, breaks);
+    a
+}
+
+#[test]
+fn tint_agent_holds_the_clip_for_two_seconds() {
+    let Some(l) = layouts() else { return };
+    let mut a = started(l, true);
+    let (event, worst) = run_tint(&mut a, 120, &|_| l.bind.frames.clone(), None, 1.0);
+    assert_eq!(event, None);
+    let f = a.frames();
+    let (pelvis, head) = (f[0].translation.z, f[HEAD].translation.z);
+    let (pelvis0, head0) = (l.bind.frames[0].translation.z, l.bind.frames[HEAD].translation.z);
+    println!("tint hold: pelvis {pelvis:.3} / {pelvis0:.3} m, head {head:.3} / {head0:.3} m, worst head offset {worst:.3} m");
+    assert!((pelvis - pelvis0).abs() < 0.02 * pelvis0, "pelvis at standing height (AN38a's collapse): {pelvis} vs {pelvis0}");
+    assert!(head > 0.9 * head0, "the upper body stands: head {head} vs {head0}");
+    assert!(f.iter().all(|p| p.translation.is_finite() && p.translation.z > -0.1), "no NaN, nothing through the floor");
+}
+
+#[test]
+fn tint_agent_gives_and_comes_back_at_the_dip() {
+    let Some(l) = layouts() else { return };
+    let mut a = started(l, false);
+    let (event, worst) = run_tint(&mut a, 30, &|_| l.bind.frames.clone(), Some((5, Vec3::Y * 30.0)), 0.3);
+    assert_eq!(event, None, "breaks off: the legs stay on the clip");
+    let (event, _) = run_tint(&mut a, 120, &|_| l.bind.frames.clone(), None, 1.0);
+    assert_eq!(event, None);
+    let f = a.frames();
+    let off = f[HEAD].translation.distance(l.bind.frames[HEAD].translation);
+    let speed = (0..f.len()).map(|k| a.agent.doll.vel(k).0.length()).fold(0.0f32, f32::max);
+    println!("tint blow: 30 N s chest at strength 0.3, worst head offset {worst:.3} m; 2 s later {off:.3} m, fastest part {speed:.2} m/s");
+    assert!(worst > 0.01, "the blow moves the upper body ({worst} m)");
+    assert!(off < 0.15 && speed < 0.5, "back near the clip and at rest: {off} m, {speed} m/s");
+}
+
+#[test]
+fn tint_agent_walks_with_its_clip() {
+    let Some(l) = layouts() else { return };
+    let mut a = started(l, true);
+    let step = Vec3::Y * (1.4 * DT);
+    #[allow(clippy::cast_precision_loss)]
+    let (event, worst) = run_tint(&mut a, 120, &|t| moved(&l.bind.frames, step * (t as f32 + 1.0)), None, 1.0);
+    let pelvis = a.frames()[0].translation;
+    println!("tint walk: 1.4 m/s root motion, pelvis at {pelvis:?}, worst head offset {worst:.3} m");
+    assert_eq!(event, None);
+    assert!((pelvis.y - 1.4 * 2.0).abs() < 0.05, "the keyframed pelvis carries the root motion: {pelvis:?}");
+}
+
+#[test]
+fn tint_agent_breaks_on_a_hard_blow() {
+    let Some(l) = layouts() else { return };
+    let mut a = started(l, true);
+    let (event, _) = run_tint(&mut a, 30, &|_| l.bind.frames.clone(), Some((3, Vec3::Y * 80.0)), 1.0);
+    assert!(matches!(event, Some(TintStep::Fell(_))), "80 N s >= Delirium's hard hit: promotion ({event:?})");
+}
+
+#[test]
+fn four_tints_stepped_on_threads() {
+    let Some(l) = layouts() else { return };
+    // Each: a blow at the dip, then back at full strength; on threads, then the same serially.
+    let scenario = |a: &mut TintAgent, i: usize| {
+        #[allow(clippy::cast_precision_loss)]
+        let blow = Some((5 + i, Vec3::Y * (10.0 + 5.0 * i as f32)));
+        let (e1, _) = run_tint(a, 30, &|_| l.bind.frames.clone(), blow, 0.5);
+        let (e2, _) = run_tint(a, 120, &|_| l.bind.frames.clone(), None, 1.0);
+        (e1, e2)
+    };
+    let mut threaded: Vec<TintAgent> = (0..4).map(|_| started(l, false)).collect();
+    std::thread::scope(|s| {
+        for (i, a) in threaded.iter_mut().enumerate() {
+            s.spawn(move || assert_eq!(scenario(a, i), (None, None)));
+        }
+    });
+    let mut serial: Vec<TintAgent> = (0..4).map(|_| started(l, false)).collect();
+    for (i, a) in serial.iter_mut().enumerate() {
+        assert_eq!(scenario(a, i), (None, None));
+    }
+    for (a, b) in threaded.iter().zip(&serial) {
+        let (fa, fb) = (a.frames(), b.frames());
+        assert!(fa.iter().all(|p| p.translation.is_finite() && p.translation.z > -0.1));
+        assert!(fa[HEAD].translation.z > 0.9 * l.bind.frames[HEAD].translation.z, "stands again");
+        let apart = fa.iter().zip(&fb).map(|(p, q)| p.translation.distance(q.translation)).fold(0.0f32, f32::max);
+        assert!(apart < 1e-4, "threads give the serial result (no shared state between agents): {apart} m");
+    }
+}
+
+#[test]
+#[ignore = "measurement: tint agent build split, re-pose (start) cost, step cost and head tracking at strength 1 / 0.3"]
+fn tint_agent_cost() {
+    let Some(l) = layouts() else { return };
+    let (mut build, mut start) = (Vec::new(), Vec::new());
+    for _ in 0..START_REPS {
+        let t0 = Instant::now();
+        let mut a = TintAgent::new(&l.body, 0.3);
+        build.push(t0.elapsed().as_secs_f64() * 1e6);
+        let t1 = Instant::now();
+        a.start(&l.zero.frames, Some((&l.bind.frames, DT)), true);
+        start.push(t1.elapsed().as_secs_f64() * 1e6);
+    }
+    let (bm, bx) = median_max_us(&build);
+    let (sm, sx) = median_max_us(&start);
+    println!("tint agent: build {bm:.0} us median {bx:.0} max; start (re-pose a pooled agent) {sm:.0} us median {sx:.0} max ({START_REPS} reps)");
+    for strength in [1.0f32, 0.3] {
+        let mut a = started(l, false);
+        let mut ms = Vec::new();
+        let mut err = Vec::new();
+        let upper = mask_parts("ub");
+        for t in 0..(WARM_UP + TIMED) {
+            a.follow(&l.zero.frames);
+            a.set_strength(strength);
+            let t0 = Instant::now();
+            assert_eq!(a.step(DT), None);
+            if t >= WARM_UP {
+                ms.push(t0.elapsed().as_secs_f64() * 1e3);
+                err.push(pose_error(&a.frames(), &l.zero.frames, &upper).0);
+            }
+        }
+        let s = sorted(&ms);
+        #[allow(clippy::cast_precision_loss)]
+        let mean_err = err.iter().sum::<f64>() / err.len() as f64;
+        println!("tint agent strength {strength}: step {:.3} ms median {:.3} p99; upper body error to the zero pose {mean_err:.1} deg mean", s[s.len() / 2], s[s.len() * 99 / 100]);
     }
 }
