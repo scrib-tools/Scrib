@@ -18,7 +18,7 @@ use crate::packet::{DamageType, Dealt, StatusId};
 use crate::poise::{PoiseResult, escalate};
 use crate::react::{Side, Tier};
 use crate::rules::{CombatRules, Contact, DefenderState, RegenState, Swing};
-use crate::shape::{HurtShape, SWEEP_STEPS, WeaponShape};
+use crate::shape::{HurtShape, SWEEP_STEPS, WeaponShape, refine_min, sweep_steps};
 use crate::sheet::{HitRow, MoveSpec, Movesets};
 
 /// Baked socket tracks by slot (`sf_anim::sample_socket_track` at load).
@@ -323,9 +323,10 @@ fn hostile_near(units: &[Unit<'_>], i: usize) -> bool {
         .any(|(j, o)| j != i && o.fighter.hostile && !o.fighter.dead() && o.body.pos.distance_squared(at) <= HOSTILE_RANGE * HOSTILE_RANGE)
 }
 
-/// Item 5: each open hit row in `(t0, t1]`, the blade at [`SWEEP_STEPS`] sub-steps on the
-/// interpolated root poses, against every other living unit's hurt shape. The first touch of a
-/// `(row, defender)` pair not yet landed is a contact.
+/// Item 5: each open hit row in `(t0, t1]`, the blade at [`SWEEP_STEPS`] sub-steps or more
+/// ([`sweep_steps`] of its ends' path over the tick) on the interpolated root poses, against every
+/// other living unit's hurt shape, then refined around each defender's closest sub-step
+/// ([`crate::shape::refine_min`]). The first touch of a `(row, defender)` pair not yet landed is a contact.
 fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>]) -> Vec<Pending> {
     let mut pending = Vec::new();
     for (ai, a) in units.iter().enumerate() {
@@ -356,28 +357,77 @@ fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>]) -> Vec<Pending> {
                 continue;
             }
             let hit = u8::try_from(n).unwrap_or(u8::MAX);
-            let mut found: Vec<usize> = Vec::new();
-            for k in 0..SWEEP_STEPS {
-                #[allow(clippy::cast_precision_loss)]
-                let s = k as f32 / (SWEEP_STEPS - 1) as f32;
+            // The blade in world space at sub-step `s` (0..=1 over `lo..=hi`) and its tick fraction.
+            let blade = |s: f32| -> Option<(Vec3, Vec3, f32)> {
                 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 let t = ClockTime(lo + ((hi - lo) as f32 * s).round() as u32);
                 #[allow(clippy::cast_precision_loss)]
                 let f = (t.0 - t0.0) as f32 / (t1.0 - t0.0) as f32;
-                let Some((slot, clip_t)) = spec.slot_at(t) else { continue };
-                let Some(track) = ctx.sockets.socket(slot) else { continue };
+                let (slot, clip_t) = spec.slot_at(t)?;
+                let track = ctx.sockets.socket(slot)?;
                 let (pos, yaw) = a.body.lerp(f);
                 let rot = Quat::from_rotation_y(yaw);
-                let (p, q) = (pos + rot * track.point(clip_t, w.a), pos + rot * track.point(clip_t, w.b));
+                Some((pos + rot * track.point(clip_t, w.a), pos + rot * track.point(clip_t, w.b), f))
+            };
+            // Sub-steps: the blade ends' path over the floor's sub-steps sets how many (BG-124: a fast
+            // blade moved more than its radius between five and grazed past a body).
+            let mut path = (0.0f32, 0.0f32);
+            let mut last: Option<(Vec3, Vec3)> = None;
+            for k in 0..SWEEP_STEPS {
+                #[allow(clippy::cast_precision_loss)]
+                let Some((p, q, _)) = blade(k as f32 / (SWEEP_STEPS - 1) as f32) else { continue };
+                if let Some((lp, lq)) = last {
+                    path = (path.0 + p.distance(lp), path.1 + q.distance(lq));
+                }
+                last = Some((p, q));
+            }
+            let steps = sweep_steps(path.0.max(path.1), w.radius);
+            let open = |di: usize, d: &Unit<'_>| di != ai && in_reach[di] && !d.fighter.dead() && !sw.landed.iter().any(|&(h, id)| h == hit && id == d.fighter.id);
+            let mut found: Vec<usize> = Vec::new();
+            // Per defender, the sub-step where the blade came closest without touching: (gap m, k).
+            let mut closest: Vec<(f32, usize)> = vec![(f32::INFINITY, 0); units.len()];
+            #[allow(clippy::cast_precision_loss)]
+            let spacing = 1.0 / (steps - 1) as f32;
+            for k in 0..steps {
+                #[allow(clippy::cast_precision_loss)]
+                let Some((p, q, f)) = blade(k as f32 * spacing) else { continue };
                 for (di, d) in units.iter().enumerate() {
-                    if di == ai || !in_reach[di] || found.contains(&di) || d.fighter.dead() || sw.landed.iter().any(|&(h, id)| h == hit && id == d.fighter.id) {
+                    if !open(di, d) || found.contains(&di) {
                         continue;
                     }
                     let (dpos, dyaw) = d.body.lerp(f);
                     if let Some(point) = d.fighter.hurt.touch(dpos, dyaw, p, q, w.radius) {
                         found.push(di);
                         pending.push(Pending { attacker: ai, defender: di, hit, row: *row, point });
+                    } else {
+                        let g = d.fighter.hurt.gap(dpos, dyaw, p, q, w.radius);
+                        if g < closest[di].0 {
+                            closest[di] = (g, k);
+                        }
                     }
+                }
+            }
+            // A graze between two sub-steps (BG-124: the blade's tip at full extension dips a few mm
+            // into a body and back out between two samples): the gap's minimum around the closest
+            // sub-step, by ternary search over its two neighbouring intervals.
+            for (di, d) in units.iter().enumerate() {
+                let (g, k) = closest[di];
+                if !g.is_finite() || !open(di, d) || found.contains(&di) {
+                    continue;
+                }
+                let gap_at = |s: f32| {
+                    blade(s).map_or(f32::INFINITY, |(p, q, f)| {
+                        let (dpos, dyaw) = d.body.lerp(f);
+                        d.fighter.hurt.gap(dpos, dyaw, p, q, w.radius)
+                    })
+                };
+                #[allow(clippy::cast_precision_loss)]
+                let s = refine_min(gap_at, ((k as f32) - 1.0).max(0.0) * spacing, ((k as f32 + 1.0) * spacing).min(1.0));
+                let Some((p, q, f)) = blade(s) else { continue };
+                let (dpos, dyaw) = d.body.lerp(f);
+                if let Some(point) = d.fighter.hurt.touch(dpos, dyaw, p, q, w.radius) {
+                    found.push(di);
+                    pending.push(Pending { attacker: ai, defender: di, hit, row: *row, point });
                 }
             }
         }

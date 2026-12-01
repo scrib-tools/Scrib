@@ -143,8 +143,11 @@ In `FixedUpdate`, `CombatSystems::Gate` runs before `ActionSystems::Step`; the o
 4. **Vitals**: a combat move start calls `rules.begin_swing` and charges its start cost; a hit window opening charges its
    row's stamina; `rules.regen` while regen is open (in `Loco`, or past the move's first `Cancel(Move)`; `Guarding` throughout
    a guard move).
-5. **Sweep**: each open `Hit(n)` in `(t0, t1]`: the weapon segment at 5 sub-steps between the track samples at `t0` and `t1`,
-   on the two ticks' root poses, against hurt shapes within the move's reach (segment-capsule distance). A first touch of
+5. **Sweep**: each open `Hit(n)` in `(t0, t1]`: the weapon segment at 5 sub-steps or more between the track samples at `t0`
+   and `t1` (as many as keep each blade end within the blade's radius of the last sub-step, capacity 64: BG-124, a fast
+   blade grazed past a body between five; `sf_combat` `sweep_steps`), then, for a defender none of them touched, a ternary
+   search for the gap's minimum around its closest sub-step (`refine_min`, 12 steps: a tip dipping a few mm in and out
+   between two samples), on the two ticks' root poses, against hurt shapes within the move's reach (segment-capsule distance). A first touch of
    `(n, defender)` is a `Contact`. Positions are relative to the attacker (WorldPos deltas, never `Entity`).
 6. **Contact order** (SK, R6 §7), the same for every `source`: dead → skip; defender `IFrames` open for the row's flags → no
    landing, pair unspent; guard move running, attacker within its arc, row not `Unblockable`: parry window open and row not
@@ -438,9 +441,14 @@ clock), so no `ActionState` field and no save change; the mover's collide-and-sl
 
 - **Data.** Sheet `WindowDef::Step(max_m, stop_m, cone_deg, from, to)`, validated at load (finite, `max`, `stop` ≥ 0,
   `cone` ≤ 180; two `Step` windows that overlap on one slot are a load error). The game cooks it on attacks (`bevyrrowind/docs/specs/combat-clips.md`): `Min Attack`..`Hit`, values
-  from `mw.combat.clips.step.max_m` (m, 0-2, 0.75, Guess), `.step.stop_m` (m, 0.6-2.5, 1.1, Guess: two capsule radii
-  plus a blade's reach), `.step.cone_deg` (deg, 0-90, 45, Guess: wider than the 30° soft-aim cone so a locked target
-  still inside the `Turn` catch-up is stepped to).
+  from `mw.combat.clips.step.max_m` (m, 0-2, 0.4, Guess: also the speed cap, ≤ ~1.3 m/s on light1's 0.31 s window, about
+  a walk, since the swing's feet stay planted), `.step.stop_slash_m` / `.stop_thrust_m` / `.stop_chop_m` (m, 0.6-2.5,
+  1.4 / 1.7 / 1.1, Measured: where each swing kind lands with no step, less 0.1 m, BG-123), `.step.cone_deg` (deg,
+  0-90, 45, Guess: wider than the 30° soft-aim cone so a locked target still inside the `Turn` catch-up is stepped to).
+  BG-123 (owner 2026-12-01: the player slid forward during attacks): the first defaults (0.75 m, one 1.1 m stop) skated
+  0.67 m at up to 2.4 m/s from 1.8 m into a range the slash already reached. Morrowind swings yaw the root ~10-20° by the
+  hit, so the step along the turning facing closes 80-100 % of its gap. The feet still slide over what is stepped: foot
+  IK on swings is B5 (BG-137).
 - **Views.** One rule for both (decision 19). In first person the attack squares up to the view and the soft aim picks
   along the view (`sf_combat/src/aim.rs`), so the step goes where the player looks; the camera rides the body forward
   and is never turned.
@@ -453,7 +461,9 @@ As built 2026-12-01 (C4w): `WindowKind::Step { max_cm, stop_cm, cone_deg }`, `sf
 from `write_clip`, after the yaw); sheet `WindowDef::Step` (one per move, inside one slot, else a load error); Morrowind
 cook `mw_combat/src/windows.rs` `cook_attack` + the three `mw.combat.clips.step.*` tunables, authored in `sword_1h.ron`.
 Tests: `sf_action` `tests_step` (exact travel at 1.0 / 1.5 / 2.0 / 4.0 m, cone, no target, soft aim on attacks only,
-hit-stop, first person), `sf_combat` `a_step_window_compiles_into_its_slot_and_bad_ones_are_refused`.
+hit-stop, first person), `sf_combat` `a_step_window_compiles_into_its_slot_and_bad_ones_are_refused`; on the baked clips
+`mw_exterior_bevy` `the_step_in_closes_only_the_gap_beyond_the_blade` (BG-123: never past the stop or the cap, lands,
+no step inside the stop or without a target) and `bg123_landing_reach_without_step` (measurement).
 
 ## Reactions, ragdoll and Delirium
 

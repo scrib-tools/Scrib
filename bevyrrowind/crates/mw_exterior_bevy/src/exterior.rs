@@ -1956,7 +1956,7 @@ fn cloud_shadow_light(mut commands: Commands, suns: Query<Entity, (With<SunLight
 /// male humanoid graph (action.md B2a, combat.md C1b) and its skeleton (weapon socket tracks).
 /// Slots whose clip isn't baked (no clip-sources library) are left out, and their moves refuse
 /// (the mantle falls back to a plain jump; the sheet drops attacks and rolls).
-fn player_clips(store: &Store, manifest: &Manifest) -> mw_player_bevy::PlayerClips {
+pub(crate) fn player_clips(store: &Store, manifest: &Manifest) -> mw_player_bevy::PlayerClips {
     let library = mw_bake::anim::AnimLibrary::new(store.clone(), manifest.clone());
     let skeleton_name = mw_graphs::HUMANOID_SETS[0].skeleton;
     let graph = match library.graph(mw_graphs::Template::Humanoid.path(), skeleton_name) {
