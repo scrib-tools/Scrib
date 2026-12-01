@@ -8,7 +8,8 @@
 //!   leading by the margin for the dwell. An empty candidate list clears the focus; a player
 //!   with no message this tick keeps its state untouched (several messages: the last counts).
 //! - **Verbs**: the target's offered verbs for this player, best first (the same check
-//!   validation uses, so the prompt never offers what activation refuses). A target without a
+//!   validation uses, so the prompt never offers what activation refuses), one per verb
+//!   ([`sf_interaction::distinct_verbs`]: a bench's seats are one Sit, its first free seat). A target without a
 //!   def offers none: the pack prompts its own class verb (talk, open) until IN32 gives it a def.
 //! - **Hold**: while interact is held or the verb list is open, the target **and its verb list**
 //!   are frozen (no list reshuffling under the player's finger: another user taking the seat
@@ -35,7 +36,7 @@ use std::collections::BTreeMap;
 use bevy_ecs::prelude::*;
 use sf_interaction::{
     CommitRules, FocusStabilizer, Gesture, GestureInput, GestureMachine, PromptSlots, TagId, UserKey, VerbChoice, VerbTarget,
-    prompt_slots,
+    distinct_verbs, prompt_slots,
 };
 use sf_script_bevy::sf_script::Handle;
 use sf_world::PlacementId;
@@ -259,6 +260,7 @@ pub(crate) fn focus(
         if !frozen {
             f.verbs = target
                 .and_then(|t| offered_verbs(player, &m.tags, m.priority, t, &defs, &state, &claims, &index))
+                .map(|v| distinct_verbs(&v))
                 .unwrap_or_default();
             f.priority = m.priority;
             f.tags.clone_from(&m.tags);

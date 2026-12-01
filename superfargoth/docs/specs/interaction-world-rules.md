@@ -427,6 +427,23 @@ they size the grid). Material values, rule rows and `LightDef` are mod data, not
 - **IN44** measures rules, spread and burn grid (main and GPU ms) on High in a synthetic blaze scene; results in
   [perf.md](../../../docs/ledger/perf.md).
 
+**As built (IN44, 2026-12-01).** Headless `#[ignore = "measurement: ..."]` tests, CPU only (no game run; GPU and the
+burn grid wait for the fire presenter and IN40, both parked): `sf_interaction/src/tests_measure.rs` (claims tick +
+batch, fire step idle and blaze, release) and `sf_interaction_bevy/src/tests_debris.rs` `measure_debris` (whole fixed
+tick with physics, dev profile). Over budget: claims past ~300 actors (BG-140), fire idle and blaze (BG-141), debris
+bodies under a break stream (BG-142); numbers in the perf ledger.
+
+**As built (IN44a, 2026-12-01, BG-140).** The claim table's per-object lookups (group conflicts, a freed slot's group
+queues, an owner's end) read the object's key range (`SlotRef::object`, `BTreeMap::range`) instead of the whole table.
+Worst case (every holder renews every tick), release: 250 / 1000 / 4000 actors 27 / 145 / 685 µs (was 32 / 215 / 2022),
+now n log n (the deterministic batch sort); the 0.05 ms budget holds to ~400 actors at that worst case. Test:
+`tests_claims.rs` `object_range_edges`.
+
+**As built (IN44c, 2026-12-01, BG-141 idle).** `step_fire` returns at once when no heat is held, nothing is queued and
+no sent body burns (clears the per-target check stamps, which restart at `now - 1` exactly as an idle full tick leaves
+them). Release, idle: 484 / 2025 / 8100 flammables 0.1 / 0.0 / 0.0 µs (was 21 / 206 / 884). The blaze cost is unchanged
+(fire parked). Test: `tests_fire.rs` `the_idle_early_out_changes_nothing` (same events, heat, tags, burn starts).
+
 ## Save and net
 
 TTL states save their remaining time (IN39d codec), `Lit` and `Charred` as tags, burn cells as a sparse list (the `interaction`

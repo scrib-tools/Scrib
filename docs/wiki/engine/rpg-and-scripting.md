@@ -122,7 +122,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   writes go through a copy in `Rpg` (`ScriptLocals`): a script id wins over an actor id (OpenMW `getMemberType`).
 - **Script sounds** (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` and `StreamMusic` leave `Rpg` as
   `ScriptSay` (speaker, `sound/` path, subtitle, also a toast) and `ScriptMusic` (`music/` path) messages
-  (`dialogue/script_audio.rs`); nothing plays those two yet (BG-121).
+  (`dialogue/script_audio.rs`); nothing plays those two yet (BG-146).
 - **Luau** (`sf_script`, `sf_script_bevy`): one sandboxed state per mod, memory/CPU limits, fault isolation,
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.

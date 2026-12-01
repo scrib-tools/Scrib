@@ -20,7 +20,8 @@
 //!   `LightChanged` of a resident light sets its anchor's `lit` and writes its rest byte to the
 //!   overlay, so the state survives a cell reload and a save.
 //! - **Light hook** ([`apply_anchors`]): an anchor's state reaches its visuals: an unlit anchor's
-//!   point lights are `Visibility::Hidden` (Bevy's extraction skips them) and its glow surfaces
+//!   point lights and flame particles (the model's emitter instances, drawn with `mw_assets`'s
+//!   `ParticleMaterial`; hidden, they also stop simulating) are `Visibility::Hidden` (Bevy's extraction skips them) and its glow surfaces
 //!   (an emissive material, or an additive / premultiplied flame) wear a dark copy of their
 //!   material ([`dark_material`]: no emission; a flame fully transparent), shared per source
 //!   material; a lit anchor gets the originals back. Visuals that spawn later (the model's scene)
@@ -41,13 +42,14 @@ use bevy_material::AlphaMode;
 use bevy_math::Vec3;
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
 use bevy_transform::components::Transform;
+use mw_assets::ParticleMaterial;
 use mw_interaction::{LIGHT_SLOT, LightFacts, light_def, light_interactable};
 use sf_interaction::{Frame, InteractableDef, InvalidReason, LIGHT_STATE_OWNER, LightState, VERB_RELIGHT};
 use sf_interaction_bevy::{IndexChange, InteractionData, LightChanged, LightRest};
 use sf_records::{RecordDb, RecordId};
 use sf_tunables_bevy::{Id, Tunables};
-use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId};
-use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx, WorldOverlay};
+use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, ResetClass};
+use sf_world_bevy::{ActivateCx, LoadedModel, OverlayReset, PlacementSpawner, PlacementSpawners, SpawnCx, WorldOverlay};
 use smallvec::{SmallVec, smallvec};
 use tes3::esp::{Light, LightFlags};
 
@@ -379,6 +381,7 @@ pub(crate) fn follow_changes(
     map: Res<LightAnchors>,
     mut anchors: Query<&mut LightAnchor>,
     overlay: Option<Res<WorldOverlay>>,
+    reset: Option<Res<OverlayReset>>,
 ) {
     let flips: Vec<(PlacementId, bool)> =
         changed.read().filter(|c| resident.contains(c.0.placement)).map(|c| (c.0.placement, c.0.lit)).collect();
@@ -396,6 +399,9 @@ pub(crate) fn follow_changes(
     let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
     for (id, lit) in flips {
         overlay.set_state(id, LIGHT_STATE_OWNER, vec![LightState { lit }.rest_byte()]);
+        if let Some(reset) = &reset {
+            reset.stamp(&mut overlay, id, ResetClass::State);
+        }
     }
 }
 
@@ -456,7 +462,13 @@ fn anchor_of(entity: Entity, parents: &Query<&ChildOf>, anchors: &Query<&LightAn
 type Parts<'w, 's> = Query<
     'w,
     's,
-    (Option<&'static mut Visibility>, Option<&'static mut MeshMaterial3d<StandardMaterial>>, Option<&'static LitMaterial>, Has<PointLight>),
+    (
+        Option<&'static mut Visibility>,
+        Option<&'static mut MeshMaterial3d<StandardMaterial>>,
+        Option<&'static LitMaterial>,
+        Has<PointLight>,
+        Has<MeshMaterial3d<ParticleMaterial>>,
+    ),
 >;
 
 /// Shows `entity` as its light's `lit` state says; `true` when it is a light part.
@@ -468,8 +480,8 @@ fn apply(
     materials: Option<&mut Assets<StandardMaterial>>,
     dark: &mut DarkMaterials,
 ) {
-    let Ok((visibility, material, original, light)) = parts.get_mut(entity) else { return };
-    if light && let Some(mut v) = visibility {
+    let Ok((visibility, material, original, light, particles)) = parts.get_mut(entity) else { return };
+    if (light || particles) && let Some(mut v) = visibility {
         let want = if lit { Visibility::Inherited } else { Visibility::Hidden };
         if *v != want {
             *v = want;
@@ -502,7 +514,7 @@ pub(crate) fn apply_anchors(
     parents: Query<&ChildOf>,
     anchors: Query<&LightAnchor>,
     // The added parts' filter reads what the parts query writes: one at a time.
-    mut set: ParamSet<(Query<Entity, Or<(Added<PointLight>, Added<MeshMaterial3d<StandardMaterial>>)>>, Parts)>,
+    mut set: ParamSet<(Query<Entity, Or<(Added<PointLight>, Added<MeshMaterial3d<StandardMaterial>>, Added<MeshMaterial3d<ParticleMaterial>>)>>, Parts)>,
     mut materials: Option<ResMut<Assets<StandardMaterial>>>,
     mut dark: ResMut<DarkMaterials>,
 ) {

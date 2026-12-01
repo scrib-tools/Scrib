@@ -16,8 +16,10 @@
 //!   (the newest break is where the player looks); a tick's breaks past the cap keep their newest
 //!   pieces. A break is never refused: the cap only trims its pieces.
 //! - **Fade**: a piece starts fading when its body sleeps or `interact.debris.fade_s` after it
-//!   spawned, whichever first, then scales to zero over `interact.debris.shrink_s` and despawns with
-//!   its body. A piece whose body is gone (its world dropped) despawns at once.
+//!   spawned, whichever first (or when the cap trims it), leaves the simulation at once (its body
+//!   removed, `PhysicsBody` dropped: BG-142, so debris bodies never exceed the cap), then scales to
+//!   zero where it stopped over `interact.debris.shrink_s` and despawns. A piece whose body is gone
+//!   (its world dropped) despawns at once.
 //!
 //! Order: `FixedUpdate`, [`DebrisSystems::Fade`] then [`DebrisSystems::Spawn`], after
 //! `DestroySystems::Release` and `PhysicsSystems::Step` (sleep is read after the step; new bodies
@@ -145,6 +147,9 @@ fn world_pos(v: Vec3) -> WorldPos {
     WorldPos::from_f64(v.as_dvec3())
 }
 
+/// A piece as [`fade`] sees it: a fading one has no body (BG-142).
+type FadeQuery<'a> = (Entity, &'a mut DebrisPiece, Option<&'a mut DebrisFading>, Option<&'a PhysicsBody>, &'a mut Transform);
+
 /// Ages, fades, shrinks and despawns pieces (module docs).
 #[allow(clippy::needless_pass_by_value)]
 fn fade(
@@ -152,34 +157,45 @@ fn fade(
     settings: Res<InteractionSettings>,
     time: Res<Time<Fixed>>,
     mut physics: ResMut<Physics>,
-    mut pieces: Query<(Entity, &mut DebrisPiece, Option<&mut DebrisFading>, &PhysicsBody, &mut Transform)>,
+    mut pieces: Query<FadeQuery<'_>>,
 ) {
     let dt = time.timestep().as_secs_f32();
     let p = settings.0;
     for (e, mut piece, fading, body, mut t) in &mut pieces {
-        let sleeping = physics.world(&body.worldspace).and_then(|w| w.is_sleeping(body.id));
-        let Some(sleeping) = sleeping else {
-            commands.entity(e).despawn();
-            continue;
-        };
+        // A fading piece has left the simulation: it shrinks where it stopped.
         if let Some(mut f) = fading {
             f.left_s -= dt;
             if f.left_s <= 0.0 {
-                if let Some(w) = physics.world_mut(&body.worldspace) {
-                    w.remove(body.id);
-                }
                 commands.entity(e).despawn();
             } else {
                 t.scale = f.from * (f.left_s / f.total_s);
             }
             continue;
         }
+        let Some(body) = body else {
+            commands.entity(e).despawn();
+            continue;
+        };
+        let Some(sleeping) = physics.world(&body.worldspace).and_then(|w| w.is_sleeping(body.id)) else {
+            commands.entity(e).despawn();
+            continue;
+        };
         piece.age_s += dt;
         if sleeping || piece.age_s >= p.debris_fade_s {
-            let total_s = p.debris_shrink_s.max(f32::EPSILON);
-            commands.entity(e).insert(DebrisFading { left_s: total_s, total_s, from: t.scale });
+            start_fade(&mut commands, &mut physics, e, body, t.scale, p.debris_shrink_s);
         }
     }
+}
+
+/// `e` starts fading (BG-142, `IN44b`): its body leaves the simulation now (removed this tick, so
+/// later fixed ticks of the same frame do not step it; dropping [`PhysicsBody`] keeps the physics
+/// plugin's despawn bookkeeping from removing it again), and it shrinks from `from` over `shrink_s`.
+fn start_fade(commands: &mut Commands, physics: &mut Physics, e: Entity, body: &PhysicsBody, from: Vec3, shrink_s: f32) {
+    if let Some(w) = physics.world_mut(&body.worldspace) {
+        w.remove(body.id);
+    }
+    let total_s = shrink_s.max(f32::EPSILON);
+    commands.entity(e).remove::<PhysicsBody>().insert(DebrisFading { left_s: total_s, total_s, from });
 }
 
 /// One piece to spawn this tick.
@@ -201,7 +217,7 @@ fn spawn(
     mut physics: ResMut<Physics>,
     mut order: ResMut<DebrisOrder>,
     mut breaks: MessageReader<Destroyed>,
-    live: Query<(Entity, &DebrisPiece, &Transform), Without<DebrisFading>>,
+    live: Query<(Entity, &DebrisPiece, &PhysicsBody, &Transform), Without<DebrisFading>>,
 ) {
     let p = settings.0;
     let cap = usize::from(p.debris_awake_max);
@@ -266,12 +282,11 @@ fn spawn(
     if new.is_empty() {
         return;
     }
-    let mut old: Vec<(u64, Entity, Vec3)> = live.iter().map(|(e, d, t)| (d.order, e, t.scale)).collect();
+    let mut old: Vec<(u64, Entity, &PhysicsBody, Vec3)> = live.iter().map(|(e, d, b, t)| (d.order, e, b, t.scale)).collect();
     old.sort_unstable_by_key(|o| o.0);
     let excess = (old.len() + new.len()).saturating_sub(cap);
-    let total_s = p.debris_shrink_s.max(f32::EPSILON);
-    for (_, e, from) in old.into_iter().take(excess) {
-        commands.entity(e).insert(DebrisFading { left_s: total_s, total_s, from });
+    for (_, e, body, from) in old.into_iter().take(excess) {
+        start_fade(&mut commands, &mut physics, e, body, from, p.debris_shrink_s);
     }
     for mut n in new {
         let id = physics.insert(&ws, &n.desc);

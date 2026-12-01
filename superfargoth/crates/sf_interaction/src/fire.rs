@@ -286,14 +286,53 @@ pub fn wind_factor(from: Vec3, to: Vec3, env: &FireEnv, params: &InteractParams)
 
 /// One fire tick at `now` over `bodies` (module docs). Returns the tick's events: douses, then
 /// burn-outs (each in placement order), then ignitions (from the queue oldest first, then the new ones
-/// in placement order).
+/// in placement order). A tick with no heat held, nothing queued and no sent body burning returns at
+/// once (no events, no checks).
+pub fn step_fire(
+    fire: &mut Fire,
+    states: &mut ObjectStates,
+    bodies: &[FireBody],
+    env: &FireEnv,
+    now: Tick,
+    params: &InteractParams,
+) -> Vec<FireEvent> {
+    // Idle (BG-141): no heat held, nothing queued and no sent body burning. The full tick would only
+    // stamp every target checked at `now`, and a cleared `checked` restarts each target at `now - 1`
+    // just the same, so the result is exact.
+    if fire.heat.is_empty() && fire.queued.is_empty() && !sent_burning(states, bodies) {
+        fire.checked.clear();
+        fire.since.retain(|p, _| states.has(*p, BURNING));
+        fire.heats_from.retain(|p, _| states.has(*p, BURNING));
+        fire.credit.retain(|p, _| states.has(*p, BURNING));
+        fire.checks = 0;
+        return Vec::new();
+    }
+    step_fire_full(fire, states, bodies, env, now, params)
+}
+
+/// Whether any of `bodies` is `Burning`, walking whichever of the states and the bodies is smaller.
+fn sent_burning(states: &ObjectStates, bodies: &[FireBody]) -> bool {
+    if states.len() < bodies.len() {
+        let mut lit: Vec<PlacementId> = states.placements().filter(|&p| states.has(p, BURNING)).collect();
+        if lit.is_empty() {
+            return false;
+        }
+        lit.sort_unstable();
+        bodies.iter().any(|b| lit.binary_search(&b.placement).is_ok())
+    } else {
+        bodies.iter().any(|b| states.has(b.placement, BURNING))
+    }
+}
+
+/// [`step_fire`] without the idle early-out.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_precision_loss,
-    clippy::too_many_lines
+    clippy::too_many_lines,
+    clippy::trivially_copy_pass_by_ref, // the signature of `step_fire`, which the exactness test swaps it for
 )]
-pub fn step_fire(
+pub(crate) fn step_fire_full(
     fire: &mut Fire,
     states: &mut ObjectStates,
     bodies: &[FireBody],

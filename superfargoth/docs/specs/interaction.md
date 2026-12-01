@@ -323,6 +323,10 @@ breaks: see [(d) World rules](interaction-world-rules.md) (IN28).
 
 ### Tunables (tunables.md; framework values, a pack's base mod may override)
 
+**As built (IN-TUN, 2026-12-01, BG-135).** `sf_interaction_bevy::TUNABLES` (bound by `InteractionPlugin`) and the game's
+`mw_interaction::TUNABLES` (registered by `mw_interaction_bevy`) are in the game `CATALOG`, so the console, live tuner and
+`bevyrrowind tunables --md` list them; test `mw_devtools_bevy` `the_catalog_lists_every_interaction_tunable`.
+
 | Name | Unit | Default | Range | Source | Net |
 |---|---|---|---|---|---|
 | `interact.claim.priority_ambient` | count | 10 | 0-255 | Guess (order: Industry, UE Smart Objects) | Gameplay |

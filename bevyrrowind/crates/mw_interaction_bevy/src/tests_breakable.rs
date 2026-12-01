@@ -1,7 +1,8 @@
 //! `IN38b1` headless tests of the breakables wiring: the records table (scripted and script-named
 //! records refused, decorative statics counted apart), a breakable placement registered by the
 //! shell with the rules filled (and kept indexed with sitting off), its state through the overlay
-//! and back on reactivation, and the dev key breaking the focused placement.
+//! and back on reactivation, and the dev key breaking the focused placement. `IN15b`: the saved
+//! stage stamped at the game clock, its reset window from the tunables.
 
 #![allow(clippy::float_cmp)] // exact by construction: tunable defaults and their sums
 
@@ -20,8 +21,9 @@ use sf_interaction_bevy::{Destructibles, DestructionRules, IndexChange, PropDama
 use sf_records::{RecordDb, RecordId};
 use sf_script_bevy::sf_script::Handle;
 use sf_tunables_bevy::{SetBy, Tunables};
-use sf_world::{IndexedPlacement, PlacementClass, PlacementId};
-use sf_world_bevy::{ActivateCx, PlacementSpawner, WorldOverlay};
+use sf_ids::{GameClock, GameInstant};
+use sf_world::{Delta, IndexedPlacement, Partition, PlaceKind, PlacementClass, PlacementId, ResetClass};
+use sf_world_bevy::{ActivateCx, OverlayReset, PlacementSpawner, WorldOverlay};
 use tes3::esp::{Container, ContainerFlags, DialogueInfo, MiscItem, Script, Static};
 
 use crate::breakable::{BreakCounts, BreakablesTable, DEV_BREAK_KEY, dev_break};
@@ -215,6 +217,46 @@ fn damage_is_saved_to_the_overlay_and_restored_on_reactivation() {
     tick(&mut app, 1);
     assert!(app.world().resource::<Destructibles>().get(CRATE).is_some_and(|d| d.gone));
     assert_eq!(saved(&app, CRATE), Some(DestructState { health: 9.0, stage: 0 }.rest_bytes().to_vec()));
+}
+
+/// `IN15b`: a damaged breakable's saved stage is stamped `Broken` at the game clock's instant, and
+/// the reset windows follow the `world.reset.*` tunables: an override shortens the wild window, so
+/// the cell's next reconcile an hour later restores the crate intact (its state blob dropped).
+#[test]
+fn damage_is_stamped_at_the_game_clock_and_an_override_shortens_its_reset() {
+    const HOUR: u64 = 3_600_000;
+    let mut app = break_app();
+    app.insert_resource(GameClock::new(GameInstant(5 * HOUR), 30.0));
+    app.update();
+    residency(&mut app, &crate_placement(), true);
+    tick(&mut app, 1);
+    hit(&mut app, CRATE, 6.0);
+    tick(&mut app, 1);
+    let delta = app.world().resource::<WorldOverlay>().0.read().unwrap().delta(CRATE);
+    assert_eq!(delta, Some(Delta { class: ResetClass::Broken, born_ms: 5 * HOUR }));
+
+    // Default: ten days in the wild, an hour later nothing resets.
+    let reconcile = |app: &App, now_ms: u64| {
+        let reset = app.world().resource::<OverlayReset>().for_cell(&ws(), cell());
+        let mut overlay = app.world().resource::<WorldOverlay>().0.write().unwrap();
+        overlay.reconcile(&ws(), Partition::Single, cell(), &[crate_placement()], now_ms, |_, d| reset.window(d))
+    };
+    assert!(reconcile(&app, 6 * HOUR).is_empty());
+    assert_eq!(app.world().resource::<OverlayReset>().rules.window(ResetClass::Broken, PlaceKind::Wild), Some(240 * HOUR));
+
+    let id = app.world().resource::<Tunables>().id_of(&sf_world::reset::BROKEN_WILD_H).expect("registered");
+    app.world_mut().resource_mut::<Tunables>().write(id, 1.0, SetBy::Console).expect("a float");
+    app.update();
+    assert_eq!(app.world().resource::<OverlayReset>().rules.window(ResetClass::Broken, PlaceKind::Wild), Some(HOUR));
+    assert_eq!(reconcile(&app, 6 * HOUR), vec![CRATE]);
+    assert_eq!(saved(&app, CRATE), None, "back intact");
+
+    // `IN15c1`: the per-cell cap follows its tunable too.
+    assert_eq!(app.world().resource::<OverlayReset>().rules.cell_cap, 256);
+    let cap = app.world().resource::<Tunables>().id_of(&sf_world::reset::CELL_CAP).expect("registered");
+    app.world_mut().resource_mut::<Tunables>().write(cap, 16, SetBy::Console).expect("a count");
+    app.update();
+    assert_eq!(app.world().resource::<OverlayReset>().rules.cell_cap, 16);
 }
 
 #[test]

@@ -14,10 +14,13 @@ use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_physics::cook::{FitSettings, fit_render};
 use sf_physics::{BodyDesc, BodyId, BodyKind, Layer, ShapeRef};
-use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
-use sf_world_bevy::{ActivateCx, ActiveWorldspace, PlacementSpawner, SpawnCx, WorldOverlay};
+use sf_physics::HolderLimits;
+use sf_world::{Delta, IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, ResetClass, WorldspaceId};
+use bevy_transform::components::Transform;
+use sf_world_bevy::{ActivateCx, ActiveWorldspace, OverlayReset, PlacementSpawner, Rehomed, SpawnCx, WorldOverlay};
 
-use crate::{ItemBody, ItemContent, ItemMotion, Physics, PhysicsBodySource, PhysicsHook, PhysicsPlugin, PhysicsShapeSource, PhysicsStreaming, STATE_OWNER};
+use crate::stream::{ItemCrossing, item_crossings, rehome_found_items};
+use crate::{CarryInput, Holder, ItemBody, ItemContent, ItemMotion, ItemPivot, Physics, PhysicsBodySource, PhysicsHook, PhysicsPlugin, PhysicsShapeSource, PhysicsStreaming, STATE_OWNER};
 
 const ID: PlacementId = PlacementId(9);
 
@@ -190,4 +193,213 @@ fn item_leaving_mid_flight_comes_back_with_its_velocity() {
     let w = app.world().resource::<Physics>().world(&ws).unwrap();
     assert_eq!(w.kind(b), Some(BodyKind::Dynamic { asleep: false }));
     assert_eq!(w.velocity(b), Some((linear, angular)), "comes back with the velocity it left with");
+}
+
+/// Updates `n` frames (the coverage scan, which notes first moves, runs every 15 at 60 Hz).
+fn run(app: &mut App, n: usize) {
+    for _ in 0..n {
+        app.update();
+    }
+}
+
+/// `IN15c2`: with a game clock, a moved item's reset stamp is born when it was first seen
+/// moved, not when it left (a later unload never restarts the window); a stamped item keeps its
+/// class (a spill stays ephemeral) with the window restarted at its new move.
+#[test]
+fn a_moved_item_is_stamped_from_its_first_move() {
+    let ws = WorldspaceId::new("test");
+    let mut app = app(&ws, false);
+    app.insert_resource(OverlayReset { now_ms: 1_000, ..OverlayReset::default() });
+    let hook = hook();
+    let cell = app.world_mut().spawn_empty().id();
+    let cx = ActivateCx { worldspace: &ws, cell: IVec3::ZERO, cell_entity: cell, discard: false };
+    let b = activate(&mut app, &ws, &hook, cell);
+    app.world_mut().resource_mut::<Physics>().world_mut(&ws).unwrap().apply_impulse(b, Vec3::new(1.0, 0.5, 0.0), None);
+    run(&mut app, 20);
+    app.world_mut().resource_mut::<OverlayReset>().now_ms = 5_000;
+    run(&mut app, 20);
+    hook.deactivate(app.world_mut(), &cx, &item());
+    let delta = app.world().resource::<WorldOverlay>().0.read().unwrap().delta(ID);
+    assert_eq!(delta, Some(Delta { class: ResetClass::Broken, born_ms: 1_000 }), "moved = broken, born at its first move");
+
+    // A spilled item (stamped ephemeral) moved again keeps its class; the window restarts.
+    app.world().resource::<WorldOverlay>().0.write().unwrap().mark(ID, ResetClass::Ephemeral, 0);
+    app.world_mut().resource_mut::<OverlayReset>().now_ms = 9_000;
+    let b = activate(&mut app, &ws, &hook, cell);
+    app.world_mut().resource_mut::<Physics>().world_mut(&ws).unwrap().apply_impulse(b, Vec3::new(-1.0, 0.5, 0.0), None);
+    run(&mut app, 20);
+    hook.deactivate(app.world_mut(), &cx, &item());
+    let delta = app.world().resource::<WorldOverlay>().0.read().unwrap().delta(ID);
+    assert_eq!(delta, Some(Delta { class: ResetClass::Ephemeral, born_ms: 9_000 }));
+
+    // An item that never moved is not stamped.
+    app.world().resource::<WorldOverlay>().0.write().unwrap().reset(ID);
+    activate(&mut app, &ws, &hook, cell);
+    run(&mut app, 20);
+    hook.deactivate(app.world_mut(), &cx, &item());
+    assert_eq!(app.world().resource::<WorldOverlay>().0.read().unwrap().delta(ID), None);
+}
+
+/// `IN15c2` (world-reactions.md "Saved at rest"): a save carries no velocity. A resident item
+/// moving at save time is saved on the ground below it, awake with zero velocity (it settles on
+/// load); an awake blob of an item that left its cell mid-flight loses its velocities; an asleep
+/// blob is untouched, and the live overlay is not written.
+#[test]
+fn a_save_puts_moving_items_at_rest() {
+    let ws = WorldspaceId::new("test");
+    let mut app = app(&ws, false);
+    let hook = hook();
+    let cell = app.world_mut().spawn_empty().id();
+    let b = activate(&mut app, &ws, &hook, cell);
+    app.world_mut().resource_mut::<Physics>().world_mut(&ws).unwrap().apply_impulse(b, Vec3::new(2.0, 1.0, 0.0), None);
+    run(&mut app, 3);
+    let flying = app.world().resource::<Physics>().world(&ws).unwrap().pose(b).unwrap();
+    assert!(base().delta(flying.pos).y > 0.5, "mid-air at the save");
+
+    let (left, rested) = (PlacementId(77), PlacementId(78));
+    let mut copy = app.world().resource::<WorldOverlay>().0.read().unwrap().clone();
+    let thrown = ItemMotion { asleep: false, linear: Vec3::new(4.0, 2.0, 0.0), angular: Vec3::Y };
+    let asleep = ItemMotion { asleep: true, ..thrown };
+    copy.set_state(left, STATE_OWNER, thrown.encode());
+    copy.set_state(rested, STATE_OWNER, asleep.encode());
+    crate::stream::persist_moved_items(app.world(), &mut copy);
+
+    let (_, saved) = copy.placed(ID).expect("the moving item is saved");
+    let landed = base().delta(saved.transform.pos);
+    assert!((landed.y - 0.1).abs() < 0.03, "on the ground (cube half 0.1 m): {landed}");
+    let above = base().delta(flying.pos);
+    assert!((landed.x - above.x).abs() < 1e-4 && (landed.z - above.z).abs() < 1e-4, "straight down: {landed} under {above}");
+    assert!(saved.transform.rotation.angle_between(flying.rotation) < 1e-5, "rotation kept");
+    let blob = |id| ItemMotion::decode(copy.state(id, STATE_OWNER).unwrap()).unwrap();
+    assert_eq!(blob(ID), ItemMotion::DROPPED, "settles on load");
+    assert_eq!(blob(left), ItemMotion::DROPPED, "a mid-flight stream-out blob loses its velocities in the save");
+    assert_eq!(blob(rested), asleep, "an asleep blob is untouched");
+    let live = app.world().resource::<WorldOverlay>().0.read().unwrap();
+    assert!(live.placed(ID).is_none() && live.state(ID, STATE_OWNER).is_none(), "the live overlay is not written");
+}
+
+/// The cell origin and a stand-in near group for a re-home answer.
+fn answer(app: &mut App, to: IVec3, listed: bool) -> Rehomed {
+    let parent = app.world_mut().spawn_empty().id();
+    Rehomed { parent, origin: Partition::STREAMING.cell_origin(to), listed }
+}
+
+fn crossings(app: &App) -> Vec<ItemCrossing> {
+    item_crossings(app.world(), |_| Some(Partition::STREAMING))
+}
+
+/// `IN15c3` (world-reactions.md "Holder link wins on stream-out"; streaming.md "Re-homing a
+/// placement"): an item carried or thrown out of the cell that lists it is re-homed to the cell
+/// it is in: overlay at its pose, pivot under the new cell's near group with its drawn position
+/// kept, still simulated; the next crossing goes from the new cell. Into a `Near`-only cell it
+/// freezes there; a refusal changes nothing.
+#[test]
+fn an_item_carried_out_of_its_cell_is_rehomed_where_it_is() {
+    let ws = WorldspaceId::new("test");
+    let mut app = app(&ws, false);
+    let hook = hook();
+    let from = Partition::STREAMING.cell_of(item().placement.transform.pos);
+    let old_parent = app.world_mut().spawn_empty().id();
+    let origin = Partition::STREAMING.cell_origin(from);
+    let local = origin.delta_f32(item().placement.transform.pos);
+    let pivot = app.world_mut().spawn((Transform::from_translation(local), ChildOf(old_parent), ItemPivot { worldspace: ws.clone(), id: ID, origin })).id();
+    hook.activate(app.world_mut(), &ActivateCx { worldspace: &ws, cell: from, cell_entity: old_parent, discard: false }, &item());
+    let b = loop {
+        app.update();
+        if let Some(b) = app.world().resource::<PhysicsStreaming>().body(&ws, ID) {
+            break b;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    run(&mut app, 20);
+    assert!(crossings(&app).is_empty(), "an item that never moved crosses nothing");
+
+    // Carried 130 m along +x (past one 128 m cell): it stands in the next cell.
+    let carried = base().offset(Vec3::new(130.0, 1.0, 0.0));
+    let to = Partition::STREAMING.cell_of(carried);
+    assert_ne!(to, from);
+    {
+        let mut physics = app.world_mut().resource_mut::<Physics>();
+        let w = physics.world_mut(&ws).unwrap();
+        assert!(w.set_pose(b, WorldTransform { pos: carried, ..WorldTransform::IDENTITY }));
+        w.wake(b);
+    }
+    run(&mut app, 16);
+    let found = crossings(&app);
+    assert_eq!(found, vec![ItemCrossing { worldspace: ws.clone(), id: ID, from, to }]);
+
+    // Refused: nothing changes, asked again later.
+    let mut asked = 0;
+    rehome_found_items(app.world_mut(), found.clone(), |_, _, _, _| {
+        asked += 1;
+        None
+    });
+    assert_eq!(asked, 1);
+    assert!(app.world().resource::<WorldOverlay>().0.read().unwrap().placed(ID).is_none());
+    assert_eq!(app.world().get::<ChildOf>(pivot).unwrap().parent(), old_parent);
+    assert_eq!(crossings(&app), found);
+
+    // Accepted into an Active cell.
+    let r = answer(&mut app, to, true);
+    let drawn = origin.offset(app.world().get::<Transform>(pivot).unwrap().translation);
+    rehome_found_items(app.world_mut(), found, |w, id, f, t| {
+        assert_eq!((w, id, f, t), (&ws, ID, from, to));
+        Some(r)
+    });
+    let pos = app.world().resource::<Physics>().world(&ws).unwrap().pose(b).unwrap().pos;
+    let (where_, placed) = app.world().resource::<WorldOverlay>().0.read().unwrap().placed(ID).map(|(w, p)| (w.clone(), p.transform.pos)).unwrap();
+    assert_eq!(where_, ws);
+    assert!(placed.delta(pos).length() < 1e-6, "the overlay holds it where it is");
+    assert_eq!(Partition::STREAMING.cell_of(placed), to, "listed by the cell it is in");
+    assert_eq!(app.world().get::<ChildOf>(pivot).unwrap().parent(), r.parent);
+    assert_eq!(app.world().get::<ItemPivot>(pivot).unwrap().origin, r.origin);
+    let redrawn = r.origin.offset(app.world().get::<Transform>(pivot).unwrap().translation);
+    assert!(drawn.delta(redrawn).length() < 1e-3, "drawn where it was");
+    assert_eq!(app.world().resource::<PhysicsStreaming>().body(&ws, ID), Some(b), "still simulated");
+    assert!(crossings(&app).is_empty(), "now at home in {to}");
+
+    // On into a cell only at Near: it freezes there, its pose in the overlay.
+    let far = base().offset(Vec3::new(260.0, 1.0, 0.0));
+    let near = Partition::STREAMING.cell_of(far);
+    {
+        let mut physics = app.world_mut().resource_mut::<Physics>();
+        let w = physics.world_mut(&ws).unwrap();
+        assert!(w.set_pose(b, WorldTransform { pos: far, ..WorldTransform::IDENTITY }));
+        w.wake(b);
+    }
+    let found = crossings(&app);
+    assert_eq!(found, vec![ItemCrossing { worldspace: ws.clone(), id: ID, from: to, to: near }]);
+    let r = answer(&mut app, near, false);
+    rehome_found_items(app.world_mut(), found, |_, _, _, _| Some(r));
+    assert_eq!(app.world().resource::<PhysicsStreaming>().body(&ws, ID), None, "frozen outside Active");
+    let placed = app.world().resource::<WorldOverlay>().0.read().unwrap().placed(ID).map(|(_, p)| p.transform.pos).unwrap();
+    assert_eq!(Partition::STREAMING.cell_of(placed), near);
+}
+
+/// `IN15c3` with `IN15c2`: a prop held in a camera holder's hand at save time is saved on the
+/// ground under the hand (near its holder), at rest, never in the air.
+#[test]
+fn a_held_item_saves_on_the_ground_under_its_holder() {
+    let ws = WorldspaceId::new("test");
+    let mut app = app(&ws, false);
+    let cell = app.world_mut().spawn_empty().id();
+    let b = activate(&mut app, &ws, &hook(), cell);
+    // A camera 1 m behind the item (+z), at its height, looking along -z at it.
+    let (cell, t) = sf_world_bevy::to_grid(item().placement.transform.pos.offset(Vec3::new(0.0, 0.0, 1.0)));
+    let cam = app.world_mut().spawn((Holder::new(HolderLimits::default()), cell, t)).id();
+    run(&mut app, 3);
+    app.world_mut().write_message(CarryInput::Grab(cam));
+    run(&mut app, 30);
+    assert_eq!(app.world().get::<Holder>(cam).unwrap().carrier.held(), Some(b), "grabbed");
+    let hand = app.world().resource::<Physics>().world(&ws).unwrap().pose(b).unwrap();
+    assert!(base().delta(hand.pos).y > 0.5, "held up in the air: {:?}", base().delta(hand.pos));
+
+    let mut copy = app.world().resource::<WorldOverlay>().0.read().unwrap().clone();
+    crate::stream::persist_moved_items(app.world(), &mut copy);
+    let (_, saved) = copy.placed(ID).expect("the held item is saved");
+    let d = base().delta(saved.transform.pos);
+    let under = base().delta(hand.pos);
+    assert!(d.y < 0.2 && d.y > 0.0, "on the ground, not in the hand: {d:?}");
+    assert!((d.x - under.x).abs() < 1e-4 && (d.z - under.z).abs() < 1e-4, "straight under the hand");
+    assert_eq!(ItemMotion::decode(copy.state(ID, STATE_OWNER).unwrap()), Some(ItemMotion::DROPPED));
 }

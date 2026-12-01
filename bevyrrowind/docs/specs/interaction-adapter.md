@@ -189,6 +189,11 @@ additive/premultiplied materials swap to one shared dark copy, a flame fully tra
 Host: `light::insert_records` (`mw_exterior_bevy`). Not yet: loop sound off (`mw_audio_bevy`), the AI copy
 (`mw_walkers_bevy`, NPC AI lane), moves of a knocked carryable (no `IndexChange::Move`). Tests: 3 core + 7 shell.
 
+**As built (IN19d, 2026-12-01, BG-102).** The flame particles were never hidden: `mw_assets` draws them as emitter
+instances with `MeshMaterial3d<ParticleMaterial>`, which `apply_anchors` skipped (it knew point lights and
+`StandardMaterial` glows). Now those entities hide with the point lights (hidden, `simulate_particles` also pauses
+them), including an emitter that starts after the anchor (`Added`, a reload snuffed). Test `the_hook_hides_the_flame_particles_while_unlit`.
+
 **Noise** (IN18): the host emitter (`mw_walkers_bevy/src/noise_emitters.rs`) maps `InteractionNoise` one to one onto
 `NoiseEvent` (`maker` → `PerceptTarget`) and owns the `TagId` → `NoiseKindId` table, beside `KIND_NAMES` /
 `PlayerNoiseKinds`: `impact.<material>`, `drop`, `throw`, `break.<material>`, `door`, `bash`, `fire` (pick, trap and forced-lock

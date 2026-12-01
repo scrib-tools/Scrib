@@ -17,21 +17,46 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Owner 2026-11-26 (dev exe at 1c699df9, Arrille's Tradehouse with sound, proof `1 swing doors indexed`): (1) yes ("Door opens and closes"). (2) yes ("the sound of door worked (just tried)"; cues `door heavy open` / `door heavy close` in the log), so AU-5 passes with it. (3)-(5) not answered.
 - Status: partly confirmed 2026-11-26 (q1, q2); q3-q5 awaiting owner.
 
-### IN-19: Snuff and relight candles and lanterns (`owner_launch.sh view "Seyda Neen, Arrille's Tradehouse"`; IN19c)
+### IN-19: Snuff and relight candles and lanterns (`owner_launch.sh view "Seyda Neen, Arrille's Tradehouse"`; IN19c, re-registered after IN47)
 - Kind: game location, player mode, default flags, any hour (interior). Proof in `last.log`: `interact: N LIGH records, M snuffable fire lights` (M > 0) and `interact: K lights indexed in` (K > 0).
-- Do: face a candle or a wall lantern (fixed flames have no name), press E, then E again.
-- Ask (yes/no): (1) Does the prompt read "Snuff" on a burning candle and "Relight" once it is out? (2) After Snuff: does the light it cast on the walls and table go out, and its flame/glow disappear, with nothing else of the candle or lantern missing? (3) Relight: does it come back exactly as before? (4) Snuff one, walk out to Seyda Neen and back in: is it still out?
-- Known, not part of this check: the fire's loop sound keeps playing; NPCs don't see the darkness yet (AI light copy); carryable lanterns keep "Take" (snuff on the hold list, no hold list UI yet).
-- Status: **blocked, owner 2026-11-27 (exe main 5b29ccaa)**: could not test, E is "Take" on the candles and lanterns (carryable LIGH), so Snuff is never offered. Fix for later (owner 2026-11-27: not for the running loops).
+- Reachable (headless, real install): `mw_interaction_bevy` `tests_reach.rs` `the_tradehouse_lights_offer_take_and_snuff_then_relight_and_list_both` (the room's 6 carryable lights: the 4 candles are Arrille's and show `E Snuff  Q Take` with Q held to take; the 2 lanterns show `E Take  Q Snuff`; Relight on the same key after Snuff; held E lists Take and Snuff). Reload: `tests_light.rs` `snuff_and_relight_are_saved_and_a_saved_state_is_restored`.
+- Do: face a candle, tap E, then E again; face a lantern, tap Q, then Q again; snuff one, walk out to Seyda Neen and back in.
+- Ask (yes/no): (1) On a candle the prompt reads `E Snuff`, and on a lantern `E Take  Q Snuff`; after snuffing, the same key reads Relight? (2) After Snuff, does the light it cast on the walls and table go out, with nothing else of the candle or lantern missing? (3) Relight: does the light come back as before? (4) Snuffed, out to Seyda Neen and back in: is it still out?
+- Known, not part of this check: the flame and glow particles stayed after Snuff (BG-102, fixed by IN19d, asked in IN-47b); the fire's loop sound keeps playing; NPCs don't react to the darkness yet.
+- History: blocked by the owner 2026-11-27 (exe main 5b29ccaa: E was Take on every carryable light, Snuff unreachable, BG-41); fixed by the contextual actions IN47a-e, which the owner passed 2026-11-29.
+- Status: **awaiting owner** (re-registered 2026-12-01).
+
+### IN-47b: Re-check of the four prompt findings + owned book (`owner_launch.sh view "Seyda Neen, Arrille's Tradehouse"`, then `view "Balmora, Eight Plates"`; IN19d, IN47f-i)
+- Kind: game locations, player mode, default flags, any hour (interiors). Exe: `wt/interact` at or after `21ead46f`. Proof in `last.log`: `interact: N LIGH records, M snuffable fire lights` (M > 0); each action logs `interact: <gesture> on <id> (verb ...)`.
+- Reachable (headless): real install `mw_interaction_bevy` `tests_reach.rs` (the room's lights offer Take + Snuff, held E lists both; `an_owned_book_in_a_shop_holds_its_read_to_commit`: Arrille's `bk_LivesOfTheSaints` shows `E Carry  Q Read`, Q held to take); `mw_exterior_bevy` `npc_slots_reach_tests.rs` (the Eight Plates' seats are in the baked defs). The fixes themselves: `tests_light.rs` `the_hook_hides_the_flame_particles_while_unlit` (BG-102), `tests_data.rs` `a_two_seat_bench_shows_sit_once` (BG-103) and `the_hold_list_names_each_action_once` (BG-104), `tests_input.rs` `mouse_travel_over_the_open_list_picks_the_row_it_points_at` (BG-105). No real-content test for the counter's Lean (the defs test `tests_defs.rs` builds it from the counter model).
+- Do (Arrille's): snuff a candle and relight it; face the counter; hold E on a candle, move the mouse down a row, let go; face the owned book (record `bk_LivesOfTheSaints`), tap Q, then hold Q. Then (Eight Plates): face a bench.
+- Ask (yes/no): (1) Snuffed, are the flame and its glow gone, and back on Relight? (2) The counter shows Lean only on E (not on Q too), and an Eight Plates bench shows Sit only once? (3) The held-E list names each action on its own row (Take, Snuff), and moving the mouse or right stick picks the row it points at? (4) On the owned book, does a tap of Q do nothing, and holding Q fill the ring and then take it?
+- Status: **awaiting owner** (registered 2026-12-01).
 
 ### IN-38: Break a crate or a pot with the dev key (`owner_launch.sh view "Seyda Neen"`; IN38b1 + IN38b2, BG-42 fix)
 - Kind: game location (dev build), player mode, default flags, daytime, the crates and barrels on the docks (chargen's: a new game's census officer hides them, a dev start keeps them). Proof in `last.log`: `interact: breakables: N records (Barrel .., Crate .., ...)` with Crate and Barrel listed, then per press `interact: dev break: ... blunt on chargen_crate_01` (or another dock crate) and `break <id> stage 0: Live`.
 - Reachable (headless, real install): `mw_exterior_bevy` `breakables_reach_tests::seyda_neen_dock_crates_are_breakable`: all 4 dock crates and 4 barrels listed, each gets the destructible def the index hook attaches.
 - Do: face a dock crate or barrel (not a chest), press `Delete`; then another; then leave the area and come back.
 - Ask (yes/no): (1) Does the aimed crate or barrel vanish at once, model and collision (you can walk through where it stood), with nothing else around it vanishing? (2) After leaving and coming back, is it still gone?
-- Known, not part of this check: debris and spill have their own checks (IN-1d, IN38b3); chests, quest crates and decorative urns don't break; pots indoors not re-asked here.
+- Known, not part of this check: debris and spill have their own checks (IN-1d, IN-38b3); chests, quest crates and decorative urns don't break; pots indoors not re-asked here.
 - Status: **awaiting owner** (fix built 2026-11-29, BG-42). Was blocked, owner 2026-11-27 (exe main 5b29ccaa): no CONT in the table (`breakables: 64 records (Pottery 31, Glass 30)`).
 
+
+### IN-15: A broken crate stays broken, then comes back after 10 days (`owner_launch.sh view "Seyda Neen"`; IN15a-c3)
+- Kind: game location (dev build), player mode, default flags, daytime, a dock crate or barrel (as IN-38). Proof in `last.log`: `interact: dev break: ... on chargen_crate_01` (or another dock crate), and after each `day` line the console's new date.
+- Reachable (headless): dock crates break over the real install (`mw_exterior_bevy` `breakables_reach_tests::seyda_neen_dock_crates_are_breakable`); a break is stamped at the game clock with the 10-day wild window from the tunables (`mw_interaction_bevy` `tests_breakable.rs` `damage_is_stamped_at_the_game_clock_and_an_override_shortens_its_reset`; every cell counts as wild until towns get their own rule); a load a day later keeps it broken and the first load after 10 days brings it back (`sf_world_bevy` `tests.rs` `a_broken_crate_stays_broken_across_a_load_and_is_back_after_its_window`); the console's `day +n` moves that same clock.
+- Do: break a dock crate with `Delete`; save, load. Console `day +1`; save, load. Console `day +10`, look at the spot; save, load.
+- Ask (yes/no): (1) After the first load, is the crate still gone? (2) A day later, after a load, still gone? (3) Right after `day +10`, while you look at the spot, does nothing pop back in front of you? (4) After the last load, is the crate back whole, in its old place?
+- Known, not part of this check: towns are not yet tidied sooner than the wild (10 days everywhere); leaving and coming back resets only once the cells unloaded, a save and load is the sure reload.
+- Status: **awaiting owner** (registered 2026-12-01).
+
+### IN-38b3: A broken barrel or crate spills its contents (`owner_launch.sh view "Seyda Neen"`; IN38b3)
+- Kind: game location (dev build), player mode, default flags, daytime, the dock barrels (as IN-38: a dev start keeps chargen's containers). Proof in `last.log`: per press `interact: dev break: ... blunt on <container id>` then, for one that holds something, `spill <id>: N of M stacks` (N > 0; the drinks barrel `chargenbarrel_01_drinks` logs 4 of 4).
+- Reachable (headless, real install): `mw_exterior_bevy` `breakables_reach_tests::seyda_neen_dock_crates_spill_takeable_items`: seeded as opening it does and spilled by the game's code, 5 of the 8 dock containers spill, each stack a placeable item prompting Take; the drinks barrel `chargenbarrel_01_drinks` (cell -2,-10) spills 4 bottles, `chargen barrel fatigue` (-2,-9) a ring, a spoon and a soul gem, two crates 43 gold, one a steel shield; 3 are empty. The spill itself: `mw_rpg_bevy` `tests_breakable.rs` (IN38b3c).
+- Do: break the dock barrels and crates with `Delete` (5 of the 8 hold something; the drinks barrel stands in cell -2,-10); look at the spot of one that spilled; face one item, tap E; save, load.
+- Ask (yes/no): (1) Where a spilling barrel or crate stood, do its items (bottles, gold, a shield...) appear and settle on the dock, none stuck in the boards or flying off? (2) Does E on one take it into your inventory? (3) After the load, are the items you left still there?
+- Known, not part of this check: a hard hit can lose some pieces (overkill); spilled junk clears after a game day out of view (IN-15's rule); a new game's census officer hides these containers.
+- Status: **awaiting owner** (registered 2026-12-01).
 
 ### IN-1d: Debris of a broken crate, barrel or pot (`owner_launch.sh view "Seyda Neen"`; IN1c + IN1d1-d2)
 - Kind: game location (dev build), player mode, default flags, daytime, the crates and barrels by the docks, then a loose clay pot indoors (Arrille's Tradehouse). Proof in `last.log`: per first break of a base `interact: debris: mw_debris:<base> cut, N pieces (Bounds)` (`Radius` = no visuals were found: flat-coloured cubes, report it).

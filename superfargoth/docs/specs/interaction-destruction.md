@@ -191,7 +191,8 @@ sf_interaction_bevy --features physics`, all plain ones in group [1]). Every cli
 - **Cap**: at most `interact.debris.awake_max` pieces alive in the client's active space; spawning past it starts the
   fade of the oldest first (the newest break is where the player looks), never refuses a break.
 - **Fade**: a piece starts fading when `PhysicsWorld::is_sleeping` or `interact.debris.fade_s` after spawn, whichever
-  first, then scales to zero over `interact.debris.shrink_s` and despawns (its body goes with the component).
+  first, leaves the simulation (its body removed: the cap bounds bodies, BG-142), then scales to zero where it stopped
+  over `interact.debris.shrink_s` and despawns.
 
 **Reuse check.** Bevy 0.20: buffered `Message`s (send order, readable from `FixedUpdate`, several readers) carry
 every step, as `IndexChange` and `LightChanged` do; observers and `EntityEvent` need a target entity, and a static
@@ -751,3 +752,13 @@ default, fists vs armed costs, raw-force capped risk, NaN/inf/negative/zero, fix
 `ActionBody` is in reach; a press whose user left is dropped; land's destructible `PropDamage` has `dir` feet -> point (no
 body: zero); the change's `at` is the object origin. Params: `bash_windup_s/recover_s/reach_m` + `ticks_ceil` (a 1e-3 tick
 slack so `0.1 s` x 60 Hz is 6). Tests `tests_bash.rs` (6 headless exact).
+
+## As built (IN44b, 2026-12-01, BG-142)
+
+The cap counted pieces, not bodies: a fading piece kept its dynamic body for `shrink_s`, so a break stream held ~769
+bodies at a cap of 48. Now a piece leaves the simulation when it starts fading (sleep, `fade_s`, or the cap): its body is
+removed that tick and `PhysicsBody` dropped, and it shrinks where it stopped. The industry pattern is the same order
+(Chaos "remove on sleep": pieces that sleep shrink and are removed after a removal duration; UE API
+`UGeometryCollectionComponent`, forum "Chaos destruction disable after x seconds", read 2026-12-01 via search). `measure_debris`
+(dev profile), 6 breaks every tick: 195 µs mean / 49 bodies max (was 3469 µs / 769). Test `tests_debris.rs`
+`a_stream_of_breaks_keeps_the_bodies_within_the_cap`; the cap test now checks bodies = simulated pieces.

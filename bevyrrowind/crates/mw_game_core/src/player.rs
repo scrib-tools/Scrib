@@ -31,7 +31,7 @@ pub struct ButtonEdges {
 /// The contextual-action buttons this frame (superfargoth `interaction-actions.md` "Bindings",
 /// `IN47c`): written by `mw_controls_bevy` in `PreUpdate` once the input contexts have updated; the
 /// interaction host latches the edges into its fixed tick (`IN47c2`).
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct InteractButtons {
     /// `Control::Use` (E / pad West): tap = primary, hold = list.
     pub use_btn: ButtonEdges,
@@ -41,6 +41,10 @@ pub struct InteractButtons {
     pub scroll: i8,
     /// The list's Back pressed this frame; only while the list is open.
     pub back: bool,
+    /// The list's pointer: mouse travel this frame, px, down positive; only while the list is open (`IN47h`).
+    pub point_mouse_px: f32,
+    /// The list's pointer stick tilt now, -1 to 1, down positive (dead zone applied); only while the list is open.
+    pub point_stick: f32,
     /// The player's Hold/Toggle cell of Use is Toggle: a press opens the list, a press confirms.
     pub list_toggle: bool,
     /// The player's Hold/Toggle cell of Use Secondary is Toggle: one press commits (no ring).

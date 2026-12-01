@@ -22,6 +22,8 @@ use crate::{CellDirectory, Partition, Placement, PlacementClass, PlacementFlags,
 const PAGE_MAGIC: [u8; 4] = *b"SFWP";
 const DIR_MAGIC: [u8; 4] = *b"SFWD";
 pub(crate) const OVERLAY_MAGIC: [u8; 4] = *b"SFWO";
+/// The overlay's own format version: v2 adds the reset deltas (`IN15a`); v1 still loads.
+pub(crate) const OVERLAY_VERSION: u16 = 2;
 const VERSION: u16 = 1;
 
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +49,22 @@ pub(crate) struct Header {
 impl Header {
     pub(crate) fn new(magic: [u8; 4]) -> Self {
         Self { magic, version: VERSION }
+    }
+
+    /// A header of a blob with its own format version (the overlay's, [`OVERLAY_VERSION`]).
+    pub(crate) fn with_version(magic: [u8; 4], version: u16) -> Self {
+        Self { magic, version }
+    }
+
+    /// Checks the magic and returns the blob's version if it is one of `known` (a reader that
+    /// still decodes older forms).
+    pub(crate) fn read(bytes: &[u8], magic: [u8; 4], expected: &'static str, known: &[u16]) -> Result<u16, CodecError> {
+        let (header, _) = postcard::take_from_bytes::<Self>(bytes).map_err(|_| CodecError::BadMagic { expected })?;
+        if header.magic != magic {
+            return Err(CodecError::BadMagic { expected });
+        }
+        let newest = known.iter().copied().max().unwrap_or(VERSION);
+        if known.contains(&header.version) { Ok(header.version) } else { Err(CodecError::Version { found: header.version, expected: newest }) }
     }
 
     /// Checks the header at the start of `bytes` before the body is decoded,

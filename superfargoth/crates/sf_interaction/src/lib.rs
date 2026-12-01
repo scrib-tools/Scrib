@@ -82,7 +82,7 @@ pub use fire::{
     fire_region, heat_jitter, step_fire, wind_factor,
 };
 pub use entrance::{pick_entrance, pick_exit, to_local};
-pub use gesture::{Button, CommitMode, Gesture, GestureInput, GestureMachine, GestureModes, ListMode};
+pub use gesture::{Button, CommitMode, Gesture, GestureInput, GestureMachine, GestureModes, ListMode, POINT_PER_ROW};
 pub use impact::impact_damage;
 pub use index::{IndexedSlot, KindTag, PointIndex, SlotUser, compose};
 pub use light::{
@@ -91,7 +91,7 @@ pub use light::{
 };
 pub use noise::{Noise, NoiseCase, NoiseMerge, loudness_m};
 pub use params::InteractParams;
-pub use prompt::{Commit, CommitRules, PromptSlots, list_rows, list_too_long, prompt_slots};
+pub use prompt::{Commit, CommitRules, PromptSlots, distinct_verbs, list_rows, list_too_long, prompt_slots};
 pub use rest::VERB_SLEEP;
 pub use rules::{
     Cause, Flammable, InteractionRule, MaterialDef, RuleEvent, RuleOutput, RuleQueue, RuleResult, Rules, step_rules,
@@ -124,6 +124,8 @@ mod tests_gesture;
 mod tests_impact;
 #[cfg(test)]
 mod tests_light;
+#[cfg(test)]
+mod tests_measure;
 #[cfg(test)]
 mod tests_noise;
 #[cfg(test)]

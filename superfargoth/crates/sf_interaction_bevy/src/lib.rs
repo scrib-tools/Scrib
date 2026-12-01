@@ -286,6 +286,22 @@ pub const FOCUS_LIST_WARN_ROWS: Def<u32> = def!(count "interact.focus.list_warn_
     .net(Net::Presentation)
     .lifetime(Lifetime::Live)
     .help("A def that can list more uses than this is linted (no published cap: interaction-prompts research decision 5)");
+pub const FOCUS_POINT_PX_PER_ROW: Def<f32> = def!(float "interact.focus.point_px_per_row" = 40.0)
+    .range(5.0, 400.0)
+    .unit(Unit::Pixels)
+    .source(Source::Guess)
+    .scope(Scope::Player)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live)
+    .help("Mouse travel that moves the open verb list's cursor one row (Star Citizen's interaction-mode cursor; IN47h)");
+pub const FOCUS_POINT_STICK_ROWS_PER_S: Def<f32> = def!(float "interact.focus.point_stick_rows_per_s" = 4.0)
+    .range(0.5, 20.0)
+    .unit(Unit::None)
+    .source(Source::Guess)
+    .scope(Scope::Player)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live)
+    .help("Rows per second the open verb list's cursor moves at a stick's full tilt (IN47h)");
 pub const FOCUS_SWITCH_MARGIN: Def<f32> = pres(def!(float "interact.focus.switch_margin" = 0.2)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
@@ -472,6 +488,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &FOCUS_HOLD_S,
     &FOCUS_COMMIT_HOLD_S,
     &FOCUS_LIST_WARN_ROWS,
+    &FOCUS_POINT_PX_PER_ROW,
+    &FOCUS_POINT_STICK_ROWS_PER_S,
     &FOCUS_SWITCH_MARGIN,
     &FOCUS_SWITCH_S,
     &HAND_MAX,
@@ -837,6 +855,8 @@ fn bind_focus(app: &mut App) {
     bind!(app, FOCUS_HOLD_S, |p, v| p.focus_hold_s = v);
     bind!(app, FOCUS_COMMIT_HOLD_S, |p, v| p.focus_commit_hold_s = v);
     bind!(app, FOCUS_LIST_WARN_ROWS, |p, v| p.focus_list_warn_rows = to_u8(v));
+    bind!(app, FOCUS_POINT_PX_PER_ROW, |p, v| p.focus_point_px_per_row = v);
+    bind!(app, FOCUS_POINT_STICK_ROWS_PER_S, |p, v| p.focus_point_stick_rows_per_s = v);
     bind!(app, FOCUS_SWITCH_MARGIN, |p, v| p.focus_switch_margin = v);
     bind!(app, FOCUS_SWITCH_S, |p, v| p.focus_switch_s = v);
 }

@@ -35,6 +35,7 @@ mod origin;
 mod park;
 mod precache;
 mod precombine;
+mod reset;
 mod resident_warm;
 mod reveal;
 mod scene;
@@ -63,6 +64,7 @@ pub use precache::{
     tag_status,
 };
 pub use precombine::{CellPrecombine, PrecombineBucket, PrecombinePath, Precombines, bucket_ranges};
+pub use reset::{CellReset, OverlayReset, PlaceKindOf};
 pub use scene::{CellScene, SceneCellCx, SceneCells};
 pub use spawn::{
     ActivateCx, LoadedModel, MaterialMapper, ModelMaterials, ModelTemplate, PlacementSpawner, PlacementSpawners, SubtreeLayers,

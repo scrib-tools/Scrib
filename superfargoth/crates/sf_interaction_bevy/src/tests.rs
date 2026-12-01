@@ -257,6 +257,8 @@ fn def_defaults_are_the_struct_defaults() {
         (&BASH_WINDUP_S, d.bash_windup_s),
         (&BASH_RECOVER_S, d.bash_recover_s),
         (&BASH_REACH_M, d.bash_reach_m),
+        (&FOCUS_POINT_PX_PER_ROW, d.focus_point_px_per_row),
+        (&FOCUS_POINT_STICK_ROWS_PER_S, d.focus_point_stick_rows_per_s),
     ];
     let counts = [
         (&PRIORITY_AMBIENT, d.priority_ambient),

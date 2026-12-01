@@ -5,6 +5,8 @@
 //! disables) gets the destructible def the index hook
 //! attaches on R0 activation (`index.rs` `activated` -> `breakable::attach`): the def the shell's
 //! `Destructibles` registers and the dev key `Delete` breaks (`dev_break` on the focused placement).
+//! CHECK IN-38b3: what those containers spill when broken (seeded and spilled by the game's code),
+//! each kept stack a placeable item prompting Take.
 //! Ignored: needs a Morrowind install (skips with a line when it is missing).
 
 use std::collections::BTreeMap;
@@ -77,4 +79,56 @@ fn seyda_neen_dock_crates_are_breakable() {
         assert!(d.health > 0.0, "{}", base.as_str());
         assert!(def.material.is_some(), "{}", base.as_str());
     }
+}
+
+/// CHECK IN-38b3: what the dock crates and barrels spill when broken, through the game's own code:
+/// each placement's store seeded as opening it does (`container_store`, player level 1), thinned
+/// by `spill_stacks` at no overkill (a plain break), each kept stack a placeable record
+/// (`resolve_base`, as the spill spawns it) whose prompt is the player's Take (or Read).
+#[test]
+#[ignore = "needs a Morrowind install; proves IN-38b3 is reachable: a broken dock crate spills takeable items"]
+fn seyda_neen_dock_crates_spill_takeable_items() {
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &content.db;
+
+    let mut spilling = 0;
+    for grid in DOCK_CELLS {
+        let cell = db.get::<Cell>(&mw_records::keys::exterior(grid)).expect("Seyda Neen cell");
+        let mut refs: Vec<_> = cell.references.iter().collect();
+        refs.sort_unstable_by_key(|(key, _)| **key);
+        for (&(source, refr), r) in refs {
+            let base = RecordId::new(&r.id);
+            let Some(c) = db.get::<Container>(&base) else { continue };
+            let mesh = c.mesh.to_ascii_lowercase();
+            if !(mesh.contains("contain_crate") || mesh.contains("contain_barrel")) {
+                continue;
+            }
+            let id = mw_world::ids::placement_id(&db.source(sf_records::SourceId(source)).name, refr);
+            let mut state = mw_rpg_bevy::dialogue::RpgState::default();
+            let store = mw_rpg_bevy::inventory::container_store(&mut state, db, sf_ai::ActorKey(id.0), &base, 1);
+            let stacks = store.loadout.inventory().stacks().to_vec();
+            // The adapter's default spill values (`SpillParams`, not nameable from this crate).
+            #[allow(clippy::default_trait_access)]
+            let loose = mw_rpg_bevy::breakable::spill_stacks(db, &stacks, 1, 0.0, false, &Default::default());
+            let words: Vec<String> = loose
+                .iter()
+                .map(|(item, l)| {
+                    assert!(mw_world::source::resolve_base(db, item.as_str()).is_some(), "{}: no placeable record", item.as_str());
+                    let (_, verb) = mw_player_bevy::activatable(db, item.as_str()).unwrap_or_else(|| panic!("{} not activatable", item.as_str()));
+                    assert!(matches!(verb, Some("Take" | "Read")), "{}: prompt {verb:?}", item.as_str());
+                    format!("{} x{}", item.as_str(), l.count)
+                })
+                .collect();
+            eprintln!("{grid:?} {} ({}): {} stacks -> spills {words:?}", base.as_str(), c.mesh, stacks.len());
+            if !loose.is_empty() {
+                spilling += 1;
+            }
+        }
+    }
+    assert!(spilling > 0, "a dock crate or barrel spills something");
 }

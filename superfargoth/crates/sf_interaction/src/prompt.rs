@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use smallvec::SmallVec;
 
 use crate::def::{InteractableDef, SlotKind, TagId};
 use crate::params::InteractParams;
@@ -68,7 +69,8 @@ pub struct PromptSlots {
     /// The interact key's tap: the first verb that needs no commit. `None` when every offered verb
     /// needs one (an owned item with only Take).
     pub primary: Option<usize>,
-    /// The secondary key: the first verb that needs a commit, else the next verb after the primary.
+    /// The secondary key: the first verb that needs a commit, else the next verb after the primary
+    /// that is another verb (a bench's second seat offers the same Sit: no second key for it).
     pub secondary: Option<usize>,
     /// The secondary must be held to commit (the prompt shows the ring).
     pub secondary_commit: bool,
@@ -82,13 +84,29 @@ pub struct PromptSlots {
 pub fn prompt_slots(verbs: &[VerbChoice], commit_required: impl Fn(TagId) -> bool) -> PromptSlots {
     let commits: Vec<bool> = verbs.iter().map(|c| commit_required(c.verb)).collect();
     let primary = commits.iter().position(|c| !c);
-    let secondary = commits.iter().position(|c| *c).or_else(|| (0..verbs.len()).find(|&i| Some(i) != primary));
+    let first = primary.map(|i| verbs[i].verb);
+    let secondary = commits.iter().position(|c| *c).or_else(|| (0..verbs.len()).find(|&i| Some(verbs[i].verb) != first));
     PromptSlots {
         primary,
         secondary,
         secondary_commit: secondary.is_some_and(|i| commits[i]),
         list: verbs.len() >= 2,
     }
+}
+
+/// One choice per verb, the best ranked kept, in `verbs`' order (`IN47g`, BG-104): a bench offers
+/// Sit once per seat and a counter Lean once per standing place, but the prompt and its hold list
+/// name actions, not slots. The kept choice is the first offered, so a seat another user holds
+/// (dropped by `rank_verbs`) never hides a free one.
+#[must_use]
+pub fn distinct_verbs(verbs: &[VerbChoice]) -> SmallVec<[VerbChoice; 4]> {
+    let mut out: SmallVec<[VerbChoice; 4]> = SmallVec::new();
+    for c in verbs {
+        if !out.iter().any(|o| o.verb == c.verb) {
+            out.push(*c);
+        }
+    }
+    out
 }
 
 /// The most uses `def` can ever list at once: its use slots (not put-down surfaces) and slotless

@@ -222,7 +222,7 @@ off; a snuffed lamp is relit; the clerk barks.
 | MWR1 | Morrowind reaction rows, vandalism offence, Classic | `mw_ai` | AI19-AI23 | exact rows; owner **AI-5** (shop theft, relight) |
 | AI49 | `Temperament` per individual (flee, freeze, confront, fight, test) as data + role defaults, feeding AI20 response choice and AI37 (owner 2026-11-25, gta6.md GX2) | `sf_ai`, `mw_ai` | AI20, AI0g | exact picks per temperament and role; Classic = Fight/Flee |
 | AI50 | Personal-space and tailing concerns: crowd or follow an NPC and it turns and speaks, then leaves or escalates by temperament (gta6.md GX3) | `sf_ai` | AI20, AI49 | exact ladder per temperament |
-| AIM2 | Concern-check ms per tier | measurement | AI21 | measurement test; **done 2026-12-01** (tier 2 x128 0.064 ms/tick, tier 1 x400 0.022 ms; tier 0 4.4 us per edge, a 512-edge burst 2.3 ms: BG-140) |
+| AIM2 | Concern-check ms per tier | measurement | AI21 | measurement test; **done 2026-12-01** (tier 2 x128 0.064 ms/tick, tier 1 x400 0.022 ms; tier 0 4.4 us per edge, a 512-edge burst 2.3 ms: BG-143) |
 
 ### Stage 4: carrying and errands
 

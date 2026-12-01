@@ -38,6 +38,15 @@ pub struct SlotRef {
     pub slot: u8,
 }
 
+impl SlotRef {
+    /// Every slot of `placement`, as a key range of a table ordered by `SlotRef` (placement first):
+    /// a per-object lookup costs the object's entries, not the table's (`IN44a`, BG-140).
+    #[must_use]
+    pub fn object(placement: PlacementId) -> std::ops::RangeInclusive<SlotRef> {
+        SlotRef { placement, slot: 0 }..=SlotRef { placement, slot: u8::MAX }
+    }
+}
+
 /// What a claim needs to know of its slot, resolved from the def by the caller each request (the
 /// adapter may switch a slot off: `enabled`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -549,8 +558,9 @@ impl Claims {
             }
             Subject::Slot(slot) => self.end_slot(slot, kind, now),
             Subject::Owner(placement) => {
+                let object = SlotRef::object(placement);
                 let mut slots: Vec<SlotRef> =
-                    self.by_slot.keys().chain(self.queues.keys()).copied().filter(|s| s.placement == placement).collect();
+                    self.by_slot.range(object.clone()).map(|(s, _)| *s).chain(self.queues.range(object).map(|(s, _)| *s)).collect();
                 slots.sort_unstable();
                 slots.dedup();
                 for slot in slots {
@@ -630,8 +640,8 @@ impl Claims {
     /// Claims on the other slots of `slot`'s object whose group mask meets `g`, in slot order.
     fn group_claims(&self, slot: SlotRef, g: u8) -> Vec<(SlotRef, &Claim)> {
         self.by_slot
-            .iter()
-            .filter(|(s, c)| s.placement == slot.placement && **s != slot && c.group.is_some_and(|cg| cg & g != 0))
+            .range(SlotRef::object(slot.placement))
+            .filter(|(s, c)| **s != slot && c.group.is_some_and(|cg| cg & g != 0))
             .map(|(s, c)| (*s, c))
             .collect()
     }
@@ -747,8 +757,8 @@ impl Claims {
         if let Some(g) = group {
             let others: Vec<SlotRef> = self
                 .queues
-                .iter()
-                .filter(|(s, q)| s.placement == slot.placement && **s != slot && q.group.is_some_and(|qg| qg & g != 0))
+                .range(SlotRef::object(slot.placement))
+                .filter(|(s, q)| **s != slot && q.group.is_some_and(|qg| qg & g != 0))
                 .map(|(s, _)| *s)
                 .collect();
             for s in others {

@@ -36,7 +36,8 @@ the research left to build time say so and give their reason.
 ## The model
 
 1. **Two verbs on the prompt (R1, R5).** From the offered list (`rank_verbs` order): **primary** = the first verb
-   whose commit is not required (below), on `E` (tap); **secondary** = the next offered verb, on the Secondary key.
+   whose commit is not required (below), on `E` (tap); **secondary** = the next offered verb that is another verb than the primary
+   (a bench's two seats both offer Sit: one key, BG-103), on the Secondary key.
    A verb whose commit is required is never primary: it takes the secondary slot first, so `E` keeps one meaning (tap = primary, hold = list; Hitman, RDR2 clash, pattern
    3). No primary (the only verb needs a commit: an owned item) shows `E` nothing and the secondary alone.
    The secondary shows only when a second valid verb exists (R1). R2 reads "hold ring on the same verb slot as
@@ -70,7 +71,8 @@ the research left to build time say so and give their reason.
 the target has an owner in the shell's `ChangeOwners`, `sf_interaction_bevy/src/world_change.rs:53`). Ownership is
 per object today; crime's per-user permission (faction rank, the player's own items) later narrows it through its
 gate, never the prompt (crime.md decision 8). The adapter sets `IfOwned` on Take (the Census office items: vanilla
-counts the take as stealing, `mw_rpg_bevy/src/inventory.rs:57`).
+counts the take as stealing, `mw_rpg_bevy/src/inventory.rs:57`) and, since IN47i, on every verb whose class row takes
+the object (a book's Read until the reader exists, BG-97).
 
 ### Input as commands (net rule 2)
 
@@ -95,6 +97,7 @@ for the prompt. The host writes `FocusState::command` for the gesture's verb, as
 (`bevy_enhanced_input` 0.27 `context.rs:6`, `action.rs:203`; the router's own pattern, `router.rs:107-126`), so zoom,
 toggle-view and the menu key pause while it is open. |
 | Back (cancel) | `Escape` | East | only while the list is open (closes the list, not the menu) |
+| List pointer (IN47h) | mouse motion | right stick | only while the list is open: moves a cursor over the rows and highlights the row under it (Star Citizen's interaction mode reaches secondary options "with the cursor or mouse wheel", research section 1). The look inputs, so the camera holds still while the list is open; vertical axis only (a list, R5: no radial). One keymap row whose bindings split by kind so each has its own unit. |
 
 ### Tunables (add to interaction.md "Tunables")
 
@@ -103,6 +106,8 @@ toggle-view and the menu key pause while it is open. |
 | `interact.focus.hold_s` (range widened) | s | 0.35 | 0.1-2.0 | Guess (R6: Cyberpunk holds from 0.3 s; under XAG's 3 s barrier) | Presentation |
 | `interact.focus.commit_hold_s` | s | 1.0 | 0.1-2.0 | Guess (R2: Cyberpunk car exit 1 s; tomj 1-1.5 s) | Presentation |
 | `interact.focus.list_warn_rows` | count | 6 | 2-32 | Guess (R5: no published cap; a def lint warns above it) | Presentation |
+| `interact.focus.point_px_per_row` (IN47h) | px | 40 | 5-400 | Guess (a mouse travel per row; no published value found) | Presentation |
+| `interact.focus.point_stick_rows_per_s` (IN47h) | rows/s | 4 | 0.5-20 | Guess (cursor speed at full tilt) | Presentation |
 
 Both hold times `Scope::Player` (menu rows, R6), the warn count `Scope::Dev`. Declared beside `FOCUS_HOLD_S`
 (`sf_interaction_bevy/src/lib.rs:257`, range today 0.1-1.5) and bound into `InteractParams` (`lib.rs:751`).
@@ -194,3 +199,34 @@ Tradehouse" (real `LightFactsTable`, owners from `owner::insert_records`, the ra
 frame), through the game's light hook, focus and input. 4 candles are Arrille's (owned): `E Snuff`, `Q` held `Take`,
 then `E Relight`; the 2 lanterns are not: `E Take`, `Q Snuff`, then `Q Relight`. Every one starts `lit`, held `E` lists
 `Take`, `Snuff` (highlight none), `Back` closes it with nothing run. So the owner check's candles show the owned prompt.
+
+## As built (IN47f, 2026-12-01, BG-103)
+
+The secondary fallback was "the next verb after the primary", so a bench (one Sit per seat) or a counter (one Lean
+per standing place) showed the same word on `E` and `Q`. `prompt_slots` now takes the next offered verb that is
+another verb than the primary (rule 1); since IN47g the focus holds one choice per verb anyway. Tests: core
+`the_secondary_is_the_next_other_verb_never_the_primary_again`, shell `tests_data.rs` `a_two_seat_bench_shows_sit_once`.
+
+## As built (IN47g, 2026-12-01, BG-104)
+
+The hold list showed one row per offered choice, so a counter listed "Lean" once per standing place. The focus now keeps
+one choice per verb (`sf_interaction::distinct_verbs`, the first ranked: `rank_verbs` already drops a seat someone
+holds, so it is a free one), so the keys, the rows and the commands name actions. Which seat of a bench the player
+gets is the first free one in def order, not the nearest (a later aim-aware pick, unplanned). Tests: core
+`distinct_verbs_keep_the_first_choice_of_each_verb`, shell `tests_data.rs` `the_hold_list_names_each_action_once`.
+
+## As built (IN47h, 2026-12-01, BG-105)
+
+The open list had only the wheel, arrows and d-pad. Now a pointer moves a cursor over it: `GestureInput::point`
+(thousandths of a row, `POINT_PER_ROW`) moves `GestureMachine`'s cursor, row `i` spanning `[i, i+1)` and "none" the row
+above (clamped, no wrap; a key re-centres it on the highlighted row). Controls: `interact_list` `point` (mouse motion,
+right stick; bindings split into a px action and a dead-zoned stick action) into `InteractButtons::point_mouse_px` /
+`point_stick`; the host latch scales them by the two tunables (`InteractParams::focus_point`). Tests: 3 core
+(`tests_gesture.rs`), 1 shell (`tests_input.rs` mouse picks Snuff), 1 controls (mouse and stick reach the buttons).
+
+## As built (IN47i, 2026-12-01, BG-97)
+
+An owned book was taken with a tap: its verb is `read` (row default action Take until a reader exists) and the commit
+rule was set on `take` only. The adapter's `commit_rules` now sets `IfOwned` on every offered row whose default action
+is Take, so the rule follows the action: Read is held on an owned book and drops the hold once its row reads instead.
+Tests: `tests_input.rs` rules, `tests_reach.rs` `an_owned_book_in_a_shop_holds_its_read_to_commit` (real install).

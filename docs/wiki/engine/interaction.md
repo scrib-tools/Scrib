@@ -75,6 +75,20 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   blob (count, owned, condition) the take reads; live via `Streaming::spawn_when_ready`, unloaded via the overlay.
   An unmoved container whose cell left R0 before the release keeps its store (no transform known). No loot yet; debris
   bodies are framework-only (IN1c, below), the game fills no `DebrisSets` yet.
+- **Reset (IN15a/b).** Overlay changes carry a `ResetClass` + `born_ms` stamp (`sf_world/src/overlay.rs`); the world's
+  `OverlayReset` (`sf_world_bevy/src/reset.rs`: game ms, `ResetRules` from `world.reset.<class>.{settled,wild}_h`
+  (`sf_world/src/reset.rs`, 0 = never), `PlaceKindOf` hook, unset = wild) makes every cell's `Unloaded` -> first load
+  `reconcile` before `apply` in the fetch task (`stream.rs` `start_fetch`), so a save load (`reload_resident`) or a
+  return undoes expired changes out of view. `mw_interaction_bevy/src/reset.rs` keeps it on `GameClock` and binds the
+  tunables; stamps: break removal `Broken`, spilled stacks `Ephemeral` (`mw_rpg_bevy` `breakable.rs`), damage stage
+  `Broken`, door and light state `State`, physics moves `Broken` (or the class already there) born at the first move
+  the 4 Hz coverage scan saw (`sf_physics_bevy/src/stream.rs` `write_moved`, IN15c2). Unstamped changes (takes, carry)
+  never reset. Then `trim` (IN15c1) resets the cell's excess over `world.reset.cell_cap` (256) resettable deltas, junk
+  first, then the oldest. Saves are at rest (`persist_moved_items`): a moving item is saved on what is below it
+  (`PhysicsWorld::rest_below`), every awake `physics` blob loses its velocities; a stream-out keeps them. A moved
+  item whose body is in another loaded cell than the one listing it (carried, thrown, rolled) is re-homed there at
+  4 Hz (`stream.rs` `rehome_items` -> `Streaming::rehome`, IN15c3), so its old cell's unload never takes it from
+  the holder's hands; a save puts a held prop on the ground under the hand (the grip is not saved).
 - **Claims.** `Claims` (`sf_interaction/src/claims.rs:225`): priority with preemption of Reserved claims only,
   queue tickets, leases, exclusion groups, one body hold per user plus hand claims, typed `Refusal`
   (`claims.rs:114`), invalidation reasons. Requests are applied as one sorted batch per tick
@@ -87,14 +101,16 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`sf_interaction_bevy/src/activate.rs:216`, `rank_verbs` in `verbs.rs:32`, which skips `Surface` slots), the same check validation uses,
   so the prompt never offers a refused use. Contextual actions (IN47a-b, `interaction-actions.md`): `prompt_slots`
   (`sf_interaction/src/prompt.rs`) puts the primary on interact, the secondary (a commit verb first, per-verb
-  `CommitRules`, owned via `ChangeOwners`) on its own key; the host's `InteractInput` runs a `GestureMachine`
+  `CommitRules`, owned via `ChangeOwners`; else the next other verb, never the primary's again, IN47f) on its own key; the focus holds one choice per verb
+  (`distinct_verbs`, IN47g: a bench's seats are one Sit row, its first free seat); the host's `InteractInput` runs a `GestureMachine`
   (`gesture.rs`: tap on release, hold list, commit hold, toggle modes) into `FocusState::gesture_command`. Game keys
   (IN47c, `mw_controls_bevy`): Use `E`/West, Use Secondary `Q`/DPadRight (lock-on left `Q`), the list's own
-  `interact_list` context (wheel, arrows, DPadDown/Up, Escape/East) live only while `InteractListOpen`, published per
+  `interact_list` context (wheel, arrows, DPadDown/Up, Escape/East; mouse motion and the right stick move a cursor
+  over the rows, IN47h, `interact.focus.point_*`) live only while `InteractListOpen`, published per
   frame as `mw_game_core::player::InteractButtons`. The game's input (IN47c2, `mw_interaction_bevy/src/input.rs`)
   latches them before the fixed loop and sends one `InteractInput` per tick (paused: idle keys + Back); the gesture's
   command replaces the old E press latch (`--activate` still uses `UsePresses`); Take is held on owned targets
-  (`commit_rules`). The HUD prompt (IN47d) shows `E <primary> <name>  Q <secondary>` with a fill ring while the secondary commits,
+  (`commit_rules`: every verb whose class row takes, so a book's Read too, IN47i). The HUD prompt (IN47d) shows `E <primary> <name>  Q <secondary>` with a fill ring while the secondary commits,
   the open hold list's rows (highlight none at first) and `lit` / `owned` state classes; `input.rs` `prompt` fills
   `FocusTarget::extras` from `FocusState`, an owned target's primary is its first verb needing no commit (owned candle:
   E Snuff, Q hold Take; owned def-less item: E Carry, Q hold Take). The prompt text comes from the adapter's rows
@@ -134,7 +150,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `LightChanged`; `LightRest` (`:149`) restores a saved state with no event. Game (`mw_interaction_bevy/src/light.rs`,
   IN19c): `LightHook` spawns a fire light's visuals under a `LightAnchor` (lit from the overlay byte, else lit),
   indexes `mw_interaction::light_interactable` in R0 (slot disabled when `mw.rules.interaction.snuff` is off),
-  `follow_changes` sets the anchor and saves the byte, `apply_anchors` hides the point light and swaps glow
+  `follow_changes` sets the anchor and saves the byte, `apply_anchors` hides the point light and the flame particles
+  (`mw_assets` emitters, `MeshMaterial3d<ParticleMaterial>`; hidden they pause, IN19d) and swaps glow
   materials to a shared dark copy. Prompts "Snuff" / "Relight" verb-only; a carryable keeps "Take".
 - **Object states (IN17a, core only).** `ObjectStates` (`sf_interaction/src/states.rs`): `TagId` states with a TTL
   per placement (`Ttl::Secs` in ticks, refresh keeps the later expiry, `UntilRemoved`), `expire(now)` in (tick,
@@ -157,7 +174,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   falloff x `wind_factor` x seeded per-second jitter), cool without one, ignite at `ignite_heat`. Budgets (IN17c2):
   at most `interact.fire.burning_max` burning per `interact.fire.region_m` square (more ignitions queue, oldest first),
   at most `interact.fire.spread_checks_per_tick` heat checks per tick round-robin with elapsed time (slower, same
-  set); a `structure` material with `FireBody::in_settlement` never catches from spread. Shell (IN39b,
+  set); a `structure` material with `FireBody::in_settlement` never catches from spread; a tick with no heat, no queue and nothing sent burning returns at once (IN44c). Shell (IN39b,
   `sf_interaction_bevy/src/fire.rs`, `FireSystems` after `RuleSystems`): `FireCandidates` = indexed placements whose def
   material is flammable (shelter/zone answers cached until the next `Insert`/`Move`); host closures `FireWetness`,
   `FireShelter`, `FireZones` and `FireWeather { wind, indoors }` (unset = dry, open, wild); `Wet` refreshed at
@@ -257,7 +274,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 - No rest UI: `RestRequested` is only logged. Lying down (IN3b) and lean (IN3c) wait for baked bed and lean clips.
 - `interact.cook` is a stub (`sf_interaction/src/cook.rs:16`); defs are cooked by the game's bake step only.
 - Carry is the spring holder with the keys above (no `HeldProp`, carry class gates or clips: IN35); world rules are
-  spec only; breaking removes the object and spills a container's contents; debris is framework-only (`sf_interaction_bevy` `debris.rs`, `physics` feature: seeded pieces within `interact.debris.lod_m` of `PhysicsFocus`, placed on the object's live body pose when it has one (a carried, dropped or thrown object breaks where it is, BG-139), `awake_max` cap fading the oldest, fade on sleep or `fade_s`, shrink, despawn; IN1c); the game names one set per breakable base (`mw_debris:<base>`) and cuts it from the bounds' shell (`mw_interaction` `debris.rs` `shell_pieces`, IN1d1), and `mw_interaction_bevy` `debris.rs` fills `DebrisSets` once per base at its first break (the `LiveRoot` subtree's `Aabb`s in model space, else a cube of the index radius) and dresses each piece (box `Cuboid` mesh, the object's first opaque surface or the material's flat `debris_rgb`, `ChildOf` the worldspace root, its content layer; IN1d2; `mw_rpg_bevy` `apply_breaks` runs after `DebrisSystems::Spawn` so the visuals are still there); breakable `STAT` urns stay out of the near precombine (`--off scene` arm, `mw_bake` `far.rs` `precombine_exclude`, IN38c3), so they break there too after a re-bake.
+  spec only; breaking removes the object and spills a container's contents; debris is framework-only (`sf_interaction_bevy` `debris.rs`, `physics` feature: seeded pieces within `interact.debris.lod_m` of `PhysicsFocus`, placed on the object's live body pose when it has one (a carried, dropped or thrown object breaks where it is, BG-139), `awake_max` cap fading the oldest, fade on sleep or `fade_s`; a fading piece leaves the simulation (body removed, so debris bodies never pass the cap, BG-142 IN44b) and shrinks where it stopped, then despawns; IN1c); the game names one set per breakable base (`mw_debris:<base>`) and cuts it from the bounds' shell (`mw_interaction` `debris.rs` `shell_pieces`, IN1d1), and `mw_interaction_bevy` `debris.rs` fills `DebrisSets` once per base at its first break (the `LiveRoot` subtree's `Aabb`s in model space, else a cube of the index radius) and dresses each piece (box `Cuboid` mesh, the object's first opaque surface or the material's flat `debris_rgb`, `ChildOf` the worldspace root, its content layer; IN1d2; `mw_rpg_bevy` `apply_breaks` runs after `DebrisSystems::Spawn` so the visuals are still there); breakable `STAT` urns stay out of the near precombine (`--off scene` arm, `mw_bake` `far.rs` `precombine_exclude`, IN38c3), so they break there too after a re-bake.
 - Lights: off-by-default lights get no def; the loop sound and the AI's light copy don't follow `LightChanged` yet.
 - History of each slice: [ledger](../../ledger/interaction.md).
 

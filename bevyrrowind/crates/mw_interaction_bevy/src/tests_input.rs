@@ -246,6 +246,9 @@ fn take_is_held_on_owned_targets_and_long_lists_are_found() {
     let rules = commit_rules();
     assert!(rules.required(take(), true));
     assert!(!rules.required(take(), false));
+    // IN47i: a book's Read takes it until the reader exists (BG-97).
+    assert!(rules.required(TagId::of(verb::READ), true));
+    assert!(!rules.required(TagId::of(verb::READ), false));
     assert!(!rules.required(VERB_SNUFF, true));
     assert!(!rules.required(TagId::of(verb::OPEN), true));
 
@@ -260,4 +263,20 @@ fn take_is_held_on_owned_targets_and_long_lists_are_found() {
     }
     let defs = FurnitureDefs(BTreeMap::from([(light.id.clone(), Arc::new(light)), (long.id.clone(), Arc::new(long))]));
     assert_eq!(long_lists(&defs, &params), [&RecordId::new("long_list")]);
+}
+
+/// BG-105 (IN47h): with the list open, mouse travel picks the row it points at through the
+/// latch: a row and a half down from none is the second row (Snuff); release runs it.
+#[test]
+fn mouse_travel_over_the_open_list_picks_the_row_it_points_at() {
+    let mut app = candle_app();
+    let hold = usize::try_from(params(&app).focus_hold_ticks()).expect("ticks fit");
+    frame(&mut app, use_key(PRESS), 1);
+    frame(&mut app, use_key(HELD), hold);
+    let px = 1.5 * params(&app).focus_point_px_per_row;
+    frame(&mut app, InteractButtons { use_btn: HELD, point_mouse_px: px, ..InteractButtons::default() }, 1);
+    let highlight = app.world().resource::<PlayerFocus>().get(PLAYER_USER).and_then(sf_interaction_bevy::FocusState::highlight);
+    assert_eq!(highlight, Some(1), "rows: Take, Snuff");
+    frame(&mut app, use_key(RELEASE), 1);
+    assert_eq!(drain(&mut app), [(CANDLE, Some(VERB_SNUFF))]);
 }

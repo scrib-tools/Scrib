@@ -92,6 +92,8 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_crime_bevy::concern", sf_crime_bevy::CONCERN_TUNABLES),
     ("sf_crime_bevy::arrest", sf_crime_bevy::ARREST_TUNABLES),
     ("sf_crime_bevy::jail", sf_crime_bevy::JAIL_TUNABLES),
+    ("sf_interaction_bevy", sf_interaction_bevy::TUNABLES),
+    ("mw_interaction", mw_interaction::TUNABLES),
     ("mw_walkers_bevy::head_track", mw_walkers_bevy::head_track::TUNABLES),
     ("mw_walkers_bevy::labels", mw_walkers_bevy::labels::TUNABLES),
     ("mw_walkers_bevy::lamp_round", mw_walkers_bevy::lamp_round::TUNABLES),
@@ -393,6 +395,20 @@ mod tests {
             .flat_map(|(list, defs)| defs.iter().map(move |d| (*list, d.name())))
             .filter(|(_, name)| store.id(name).is_none())
             .map(|(list, name)| format!("{list}: {name}"))
+            .collect();
+        assert!(missing.is_empty(), "not in CATALOG: {missing:?}");
+    }
+
+    /// IN-TUN (BG-135): every def of the interaction lists (`interact.*`, `mw.interact.*`,
+    /// `mw.rules.interaction.*`) is catalogued.
+    #[test]
+    fn the_catalog_lists_every_interaction_tunable() {
+        let store = catalog_store().unwrap();
+        let missing: Vec<&str> = sf_interaction_bevy::TUNABLES
+            .iter()
+            .chain(mw_interaction::TUNABLES)
+            .map(|d| d.name())
+            .filter(|name| store.id(name).is_none())
             .collect();
         assert!(missing.is_empty(), "not in CATALOG: {missing:?}");
     }

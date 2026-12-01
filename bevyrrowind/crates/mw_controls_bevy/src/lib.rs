@@ -226,10 +226,14 @@ pub enum ListControl {
     Previous,
     /// Closes the list without a choice.
     Back,
+    /// The pointer: the mouse and the right stick move a cursor over the rows (`IN47h`; the look
+    /// inputs, so the camera holds still while the list is open).
+    Point,
 }
 
 impl ListControl {
-    pub const ALL: [ListControl; 4] = [ListControl::Scroll, ListControl::Next, ListControl::Previous, ListControl::Back];
+    pub const ALL: [ListControl; 5] =
+        [ListControl::Scroll, ListControl::Next, ListControl::Previous, ListControl::Back, ListControl::Point];
 
     /// The action's keymap name (profile key, label `keybind-interact_list-<name>`).
     pub fn name(self) -> &'static str {
@@ -238,6 +242,7 @@ impl ListControl {
             ListControl::Next => "next",
             ListControl::Previous => "previous",
             ListControl::Back => "back",
+            ListControl::Point => "point",
         }
     }
 
@@ -247,7 +252,8 @@ impl ListControl {
 
     /// The definition with its defaults (interaction-actions.md "Bindings", Ra: never `E` or `Q`):
     /// the wheel, as Star Citizen's secondary options (research `interaction-prompts-2026-11-29.md`
-    /// section 1), and the arrow keys; the d-pad on a pad; Escape / East back.
+    /// section 1), and the arrow keys; the d-pad on a pad; Escape / East back; the pointer on the
+    /// look inputs (Star Citizen's interaction-mode cursor, same section).
     pub fn def(self) -> ActionDef {
         let button = |defaults: &[&str]| ActionDef::button(LIST_CONTEXT, self.name(), defaults.iter().copied());
         match self {
@@ -255,6 +261,7 @@ impl ListControl {
             ListControl::Next => button(&["key:ArrowDown", "pad:DPadDown"]),
             ListControl::Previous => button(&["key:ArrowUp", "pad:DPadUp"]),
             ListControl::Back => button(&["key:Escape", "pad:East"]),
+            ListControl::Point => ActionDef::stick(LIST_CONTEXT, self.name(), ["mouse_motion", "stick:Right"]).slots(1, 1),
         }
     }
 }
@@ -358,12 +365,24 @@ pub struct ListPreviousAction;
 #[action_output(bool)]
 pub struct ListBackAction;
 
+/// The list pointer's mouse bindings: this frame's vertical travel, px, down positive.
+#[derive(InputAction)]
+#[action_output(f32)]
+pub struct ListPointMouseAction;
+
+/// The list pointer's stick bindings: the vertical tilt now (dead zone applied, down positive).
+#[derive(InputAction)]
+#[action_output(f32)]
+pub struct ListPointStickAction;
+
 /// What an interact action entity feeds in [`InteractButtons`] (one query reads them all).
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 enum InteractTag {
     Use,
     Secondary,
     List(ListControl),
+    /// [`ListControl::Point`]'s stick bindings (the `List(Point)` action holds its mouse ones).
+    PointStick,
 }
 
 /// Open / close the inventory (on the use context: live while a menu is open).
@@ -474,6 +493,8 @@ fn publish_interact(
             InteractTag::List(ListControl::Next) => rows += i32::from(started),
             InteractTag::List(ListControl::Previous) => rows -= i32::from(started),
             InteractTag::List(ListControl::Back) => next.back |= started,
+            InteractTag::List(ListControl::Point) => next.point_mouse_px += value.as_axis1d(),
+            InteractTag::PointStick => next.point_stick += value.as_axis1d(),
         }
     }
     next.scroll = i8::try_from(rows.clamp(-1, 1)).unwrap_or_default();
@@ -553,12 +574,17 @@ fn spawn_list(commands: &mut Commands, keymap: &Keymap) {
         .id();
     let settings = ActionSettings { require_reset: true, consume_input: true, ..Default::default() };
     for control in ListControl::ALL {
+        if control == ListControl::Point {
+            spawn_point(commands, keymap, context, settings);
+            continue;
+        }
         let mut entity = commands.spawn((ActionOf::<InteractListControls>::new(context), InteractTag::List(control), settings));
         match control {
             ListControl::Scroll => entity.insert(Action::<ListScrollAction>::new()),
             ListControl::Next => entity.insert(Action::<ListNextAction>::new()),
             ListControl::Previous => entity.insert(Action::<ListPreviousAction>::new()),
             ListControl::Back => entity.insert(Action::<ListBackAction>::new()),
+            ListControl::Point => unreachable!("spawned by spawn_point"),
         };
         let action = entity.id();
         // The wheel's vertical axis feeds the scroll (as the camera's zoom).
@@ -567,6 +593,37 @@ fn spawn_list(commands: &mut Commands, keymap: &Keymap) {
                 e.insert(SwizzleAxis::YXZ);
             }
         });
+    }
+}
+
+/// The list pointer: one keymap entry ([`ListControl::Point`]) whose bindings split by kind, so
+/// the host can scale each by its own tunable (`interact.focus.point_*`): mouse travel in px on
+/// the `List(Point)` action, sticks (dead zone) on [`InteractTag::PointStick`]'s. Both read the
+/// vertical axis as the wheel does (a 1D action takes x: a 2D input swizzles y there), down
+/// positive (the mouse's already is; a stick's up is negated).
+fn spawn_point(commands: &mut Commands, keymap: &Keymap, context: Entity, settings: ActionSettings) {
+    let mouse = commands
+        .spawn((
+            ActionOf::<InteractListControls>::new(context),
+            InteractTag::List(ListControl::Point),
+            settings,
+            Action::<ListPointMouseAction>::new(),
+        ))
+        .id();
+    let stick = commands
+        .spawn((ActionOf::<InteractListControls>::new(context), InteractTag::PointStick, settings, Action::<ListPointStickAction>::new()))
+        .id();
+    for binding in keymap_bindings(keymap, &ListControl::Point.id()) {
+        if matches!(binding, Binding::MouseMotion { .. }) {
+            commands.spawn((BindingOf(mouse), binding, SwizzleAxis::YXZ));
+        } else {
+            // A one-axis binding already reads into x; a whole stick swizzles its y there.
+            let vertical = sf_ui_bevy::is_vertical_axis(&binding);
+            let mut entity = commands.spawn((BindingOf(stick), binding, DeadZone::default(), Negate::all()));
+            if !vertical {
+                entity.insert(SwizzleAxis::YXZ);
+            }
+        }
     }
 }
 
@@ -746,6 +803,7 @@ mod tests {
             (ListControl::Next.id(), owned(&["key:ArrowDown"], &["pad:DPadDown"])),
             (ListControl::Previous.id(), owned(&["key:ArrowUp"], &["pad:DPadUp"])),
             (ListControl::Back.id(), owned(&["key:Escape"], &["pad:East"])),
+            (ListControl::Point.id(), owned(&["mouse_motion"], &["stick:Right"])),
         ];
         for (id, expected) in table {
             assert_eq!(defaults(id.clone()), expected, "{id:?}");
@@ -833,6 +891,30 @@ mod tests {
         app.world_mut().resource_mut::<InteractListOpen>().0 = false;
         app.update();
         assert_eq!(press(&mut app, KeyCode::ArrowDown).scroll, 0, "list key live after it closed");
+    }
+
+    /// BG-105 (IN47h): open, the list pointer reports the mouse's vertical travel (down positive,
+    /// px) and the right stick's tilt (up negative); closed, neither.
+    #[test]
+    fn the_list_pointer_reads_mouse_and_stick_while_open() {
+        use bevy_input::gamepad::{Gamepad, GamepadAxis};
+        use bevy_input::mouse::MouseMotion;
+        let mut app = interact_app();
+        let pad = app.world_mut().spawn(Gamepad::default()).id();
+        let moved = |app: &mut App, dy: f32| {
+            app.world_mut().write_message(MouseMotion { delta: [0.0, dy].into() });
+            app.update();
+            *app.world().resource::<InteractButtons>()
+        };
+        assert!(moved(&mut app, 30.0).point_mouse_px.abs() < f32::EPSILON, "pointer live while closed");
+        app.world_mut().resource_mut::<InteractListOpen>().0 = true;
+        app.update();
+        let b = moved(&mut app, 30.0);
+        assert!((b.point_mouse_px - 30.0).abs() < 1e-3, "{b:?}");
+        assert!((moved(&mut app, -12.0).point_mouse_px + 12.0).abs() < 1e-3);
+        app.world_mut().get_mut::<Gamepad>(pad).expect("pad").analog_mut().set(GamepadAxis::RightStickY, 1.0);
+        let b = moved(&mut app, 0.0);
+        assert!((b.point_stick + 1.0).abs() < 1e-3, "stick up = previous rows: {b:?}");
     }
 
     /// A Toggle cell on Use / Use Secondary reaches the gesture as a mode, not as a toggle

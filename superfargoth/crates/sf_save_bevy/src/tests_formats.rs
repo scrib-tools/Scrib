@@ -299,7 +299,11 @@ fn load_golden(golden: &Path, dir: &Path, migrated: &[(sf_save::SectionKey, u32,
 }
 
 /// The golden save at the current versions (the yard re-written when `sf/clock` went to v2).
-const CURRENT: &str = "clock-v2.sfsave";
+const CURRENT: &str = "overlay-v2.sfsave";
+
+fn overlay_step() -> (sf_save::SectionKey, u32, u32) {
+    (sections::key(sections::OVERLAY), 1, sections::OVERLAY_VERSION)
+}
 
 fn weather_step() -> (sf_save::SectionKey, u32, u32) {
     (sections::key(sections::WEATHER), 1, sections::WEATHER_VERSION)
@@ -321,7 +325,7 @@ fn the_weather_v2_golden_save_loads_through_the_character_step() {
     let old = data_dir("golden").join("weather-v2.sfsave");
     assert!(old.exists(), "the weather-v2 golden is released: never re-bless it");
     let current = golden_save(CURRENT, dir.path());
-    assert_eq!(load_golden(&old, dir.path(), &[character_step(2), clock_step()]), raw_sections(&current));
+    assert_eq!(load_golden(&old, dir.path(), &[character_step(2), clock_step(), overlay_step()]), raw_sections(&current));
 }
 
 /// The S2 golden (`sf/character` v1, `sf/weather` v1) loads through both v1 → v2 steps into the
@@ -332,7 +336,7 @@ fn the_s2_golden_save_still_loads_through_migration() {
     let s2 = data_dir("golden").join("s2.sfsave");
     assert!(s2.exists(), "the S2 golden is released: never re-bless it");
     let current = golden_save(CURRENT, dir.path());
-    let resaved = load_golden(&s2, dir.path(), &[character_step(1), clock_step(), weather_step()]);
+    let resaved = load_golden(&s2, dir.path(), &[character_step(1), clock_step(), overlay_step(), weather_step()]);
     assert_eq!(resaved, raw_sections(&current));
 }
 
@@ -344,7 +348,7 @@ fn the_character_v2_golden_save_loads_through_the_weather_step() {
     let old = data_dir("golden").join("character-v2.sfsave");
     assert!(old.exists(), "the character-v2 golden is released: never re-bless it");
     let current = golden_save(CURRENT, dir.path());
-    assert_eq!(load_golden(&old, dir.path(), &[character_step(2), clock_step(), weather_step()]), raw_sections(&current));
+    assert_eq!(load_golden(&old, dir.path(), &[character_step(2), clock_step(), overlay_step(), weather_step()]), raw_sections(&current));
 }
 
 /// The `sf/character` v3 golden (a save from before effects) loads through the v3 → v4 step (no
@@ -355,7 +359,7 @@ fn the_character_v3_golden_save_loads_through_the_effects_step() {
     let old = data_dir("golden").join("character-v3.sfsave");
     assert!(old.exists(), "the character-v3 golden is released: never re-bless it");
     let current = golden_save(CURRENT, dir.path());
-    assert_eq!(load_golden(&old, dir.path(), &[character_step(3), clock_step()]), raw_sections(&current));
+    assert_eq!(load_golden(&old, dir.path(), &[character_step(3), clock_step(), overlay_step()]), raw_sections(&current));
 }
 
 /// The `sf/character` v4 golden (`sf/clock` v1: a save from before the integer clock) loads
@@ -366,7 +370,7 @@ fn the_character_v4_golden_save_loads_through_the_clock_step() {
     let old = data_dir("golden").join("character-v4.sfsave");
     assert!(old.exists(), "the character-v4 golden is released: never re-bless it");
     let current = golden_save(CURRENT, dir.path());
-    assert_eq!(load_golden(&old, dir.path(), &[clock_step()]), raw_sections(&current));
+    assert_eq!(load_golden(&old, dir.path(), &[clock_step(), overlay_step()]), raw_sections(&current));
 }
 
 /// `sf/clock` v1 → v2 (clock.md "Save"): fractional days on 24-hour days become whole game
@@ -380,6 +384,17 @@ fn a_v1_clock_migrates_to_the_exact_instant() {
     assert_eq!(new.clock.time_scale.to_bits(), 12.5_f32.to_bits());
     assert!(!new.clock.paused);
     assert_eq!(new.sim_tick, 77);
+}
+
+/// The `sf/clock` v2 golden (`sf/overlay` v1: a save from before the reset deltas) loads through
+/// the overlay step and re-saves to exactly the current golden's sections.
+#[test]
+fn the_clock_v2_golden_save_loads_through_the_overlay_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = data_dir("golden").join("clock-v2.sfsave");
+    assert!(old.exists(), "the clock-v2 golden is released: never re-bless it");
+    let current = golden_save(CURRENT, dir.path());
+    assert_eq!(load_golden(&old, dir.path(), &[overlay_step()]), raw_sections(&current));
 }
 
 /// The current golden ([`CURRENT`]) loads without migration and re-saves byte for byte.

@@ -145,3 +145,31 @@ fn a_kinematic_mesh_pushes_like_a_box() {
     assert!(mesh.normal.dot(Vec3::X) > 0.999, "normal {}", mesh.normal);
     assert!((mesh.distance - boxed.distance).abs() < 1e-3, "mesh {} vs box {}", mesh.distance, boxed.distance);
 }
+
+/// `IN15c2`: a box held 3 m above a table-top slab lands on it (rotation kept), a box sitting on
+/// it stays, nothing below within `max` is `None`, and a layer outside the filter is cast through.
+#[test]
+fn rest_below_drops_a_body_onto_what_is_under_it() {
+    let base = WorldPos::ORIGIN.offset(Vec3::new(2.0, 1.0, -4.0));
+    let mut w = PhysicsWorld::new(WorldPos::ORIGIN, PhysicsParams::default());
+    ground(&mut w, base);
+    let tilt = Quat::from_rotation_y(0.7);
+    let high = WorldTransform { rotation: tilt, ..at(base.offset(Vec3::new(0.0, 3.2, 0.0))) };
+    let cube = |pose| BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(Vec3::splat(0.2)), Layer::PROP);
+    let falling = w.insert(&cube(high));
+    let resting = w.insert(&cube(at(base.offset(Vec3::new(3.0, 0.2, 0.0)))));
+    w.refresh_queries();
+
+    let landed = w.rest_below(falling, 10.0, Layer::WORLD).expect("the slab is below");
+    let drop = high.pos.delta(landed.pos);
+    assert!((drop.y + 3.0).abs() < 1e-3 && drop.x.abs() < 1e-6 && drop.z.abs() < 1e-6, "drop {drop}");
+    assert!(landed.rotation.angle_between(tilt) < 1e-6, "rotation kept");
+
+    let stays = w.rest_below(resting, 10.0, Layer::WORLD).expect("touching the slab");
+    assert!(base.offset(Vec3::new(3.0, 0.2, 0.0)).delta(stays.pos).length() < 1e-3, "a body at rest stays");
+
+    assert!(w.rest_below(falling, 2.0, Layer::WORLD).is_none(), "nothing within 2 m");
+    assert!(w.rest_below(falling, 10.0, Layer::CHARACTER).is_none(), "the slab is not a character");
+    assert!(w.remove(resting));
+    assert!(w.rest_below(resting, 10.0, Layer::WORLD).is_none(), "a removed body");
+}

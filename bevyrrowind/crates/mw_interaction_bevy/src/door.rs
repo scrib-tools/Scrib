@@ -38,8 +38,8 @@ use sf_interaction::{DOOR_STATE_OWNER, DoorDef, DoorState, InteractableDef, Inva
 use sf_interaction_bevy::{DoorChanged, DoorRest, Doors, IndexChange};
 use sf_physics_bevy::KinematicPlacements;
 use sf_physics_bevy::sf_physics::BodyId;
-use sf_world::{DoorLink, IndexedPlacement, Placement, PlacementClass, PlacementId, WorldspaceId};
-use sf_world_bevy::{ActivateCx, DoorLinks, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx, WorldOverlay};
+use sf_world::{DoorLink, IndexedPlacement, Placement, PlacementClass, PlacementId, ResetClass, WorldspaceId};
+use sf_world_bevy::{ActivateCx, DoorLinks, LoadedModel, OverlayReset, PlacementSpawner, PlacementSpawners, SpawnCx, WorldOverlay};
 use smallvec::SmallVec;
 
 use crate::data::{Change, Picked, change, keys_of};
@@ -354,6 +354,7 @@ pub(crate) fn save_rest(
     swing: Res<SwingDoors>,
     doors: Res<Doors>,
     overlay: Option<Res<WorldOverlay>>,
+    reset: Option<Res<OverlayReset>>,
 ) {
     let Some(overlay) = overlay else {
         changed.clear();
@@ -370,6 +371,9 @@ pub(crate) fn save_rest(
     let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
     for (id, bytes) in rests {
         overlay.set_state(id, DOOR_STATE_OWNER, bytes.to_vec());
+        if let Some(reset) = &reset {
+            reset.stamp(&mut overlay, id, ResetClass::State);
+        }
     }
 }
 
