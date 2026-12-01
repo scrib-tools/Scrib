@@ -62,8 +62,16 @@ dummies, combat's NPC fighters): combat's knockdowns and deaths ask the hook `pl
 `ActionBody` gets `sf_action_bevy::PhysicsHeld` (capsule frozen) and at the hand-back is teleported under the body
 (`placement`, `place_action`); combat plays the get-up (`Knockout@tail` only, no `knocked_out` flag). A fighter's death is
 left to Delirium (`npc_fighters::bury` marks `Dead`, no limp ragdoll); a killing blow on a fighter that refilled is a
-knockdown. Unused yet: Delirium's partial ragdoll (`vendor/delirium/src/partial.rs`: legs on the clip, upper body physical),
-the base for the physics tint (`superfargoth/docs/specs/physics-tint.md`).
+knockdown. **Physics tint provider** (AN40b, `mw_delirium_bevy/src/tint.rs`, core `mw_delirium/src/tint.rs`): Delirium's
+partial ragdoll (`vendor/delirium/src/partial.rs`, `Mode::Legs`: legs and pelvis keyframed on the clip, upper body held at
+14 x the envelope's gain share and pushed by blows) on human bodies except the player's (`TintCapable`); agents come from a
+pool of `anim.tint.cap` per skeleton built on `AsyncComputeTaskPool` (5.75 ms each; a start re-poses one in 4 us), run at
+the authored size in the root's sim frame (unscaled model pose, root motion included), stepped one task each on
+`ComputeTaskPool` (one inline); a fall (`Knocked`/`Stumbled`/`Fell`, walkers only: action characters never break) is
+promoted to a takeover. Takeovers write `TakeoverStarted` and `PhysicsBodies.takeovers` counts them for the cap. Combat's
+Medium and Large hits on fighters ask it for a `Stagger` (AN41a, `mw_player_bevy/src/hit_tint.rs`; reachability over the
+real provider: `mw_delirium_bevy/tests/tint_hit.rs`). Every takeover and tint agent steps on its own flat floor of 1 m
+squares, 8 m each way (`mw_delirium/src/sim.rs` `FLOOR_HALF_M`; 50 m cost 5.7 ms per start, now 0.2; AN40c).
 
 ## Bevy features used
 

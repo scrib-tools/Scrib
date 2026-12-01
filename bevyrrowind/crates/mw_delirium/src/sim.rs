@@ -71,7 +71,17 @@ pub fn spawn(body: &Body, pose: SpawnPose, scale: Option<(f32, f32)>) -> Spawned
     Spawned { build, frames, sim_from_authoring: Transform::from_translation(-shift) }
 }
 
-/// A flat floor.
+/// Half the side of the flat floor a takeover or a tint steps on, m (`AN40c`). Delirium's floor is a grid of 1 m
+/// squares in one collision world per body, and its build is the whole start cost: 50 m took 5.7 ms median (20 000
+/// triangles, `tint_cost.rs` `takeover_start_split`; the agent itself is ~0.1 ms). A body travels at most ~2.2 m along
+/// a push it recovers from (the balancer's catch steps at 120 N s, `HitRules`) and 2.9 m at most at 150 N s
+/// (`takeover_real_install.rs` `the_floor_holds_the_farthest_push`), so 8 m keeps a 2.7x margin: 0.2 ms to build,
+/// `Takeover::start` 0.27 ms median (release, one run).
+/// A capacity, not a look or feel knob (and the game catalog cannot list the GPL-3.0-only Delirium crates).
+// tunables: const (capacity of the body's scratch collision world: it must exceed the farthest travel, measured)
+pub const FLOOR_HALF_M: f32 = 8.0;
+
+/// A flat floor (50 m each way: the measurement fixtures' world; the game's bodies use [`FLOOR_HALF_M`]).
 pub fn floor_world() -> Collision {
     let mut world = Collision::default();
     world.add_floor(0.0, 0.0, 0.0, 50.0, 0);

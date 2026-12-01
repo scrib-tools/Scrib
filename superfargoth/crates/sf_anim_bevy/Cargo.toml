@@ -26,6 +26,8 @@ sf_anim.workspace = true
 sf_anim_graph.workspace = true
 # Counters (`anim/...`) when the app runs `SfDiagPlugin`.
 sf_diag_bevy.workspace = true
+# Physics tint tunables (`anim.tint.*`) bound by `TintPlugin`.
+sf_tunables_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]

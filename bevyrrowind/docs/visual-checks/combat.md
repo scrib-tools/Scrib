@@ -87,6 +87,24 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   once; a death sags, falls and goes still, no limp ragdoll on top). Reachable: `tests_npc`
   `a_fighter_death_taken_by_the_layer_leaves_no_limp_ragdoll`.
 
+### CB-21: Heavy hits make the body give physically (physics stagger, AN41a)
+- Scene `level-sparring` (10:00, clear, camera `behind`), F to draw, poise pools off (Armour tab, Alt+9) so every hit reacts at its
+  tier. Strike the sparring partner or a townsperson: light x3 (the third, the chop, is a Medium hit), heavy x2 (the second is
+  Large). Live switch: Stagger tab (kit rows, see below) "Large hit stagger" / "Medium hit stagger" sliders, 0 = the stagger clip
+  alone (today's look), the toast confirms each change. Third person, from 2-4 m.
+- (1) On the chop and the heavies, does the upper body give along the blow while the stagger plays, then come back to the clip with
+  no pop? (2) Do the feet stay planted and the stagger's steps and timing look unchanged? (3) Is it better than with the slider at 0?
+  (4) Is the give too floppy (arms hanging) or too stiff?
+- Reachable: `mw_delirium_bevy/tests/tint_hit.rs` (a fighter on the real skeleton: a Large hit -> one request -> a pooled
+  Delirium body -> shown on the upper body, 8.7 deg at most off the clip, ends after 0.7 s; intensity 0: nothing) + `mw_player_bevy`
+  `hit_tint` tests (Medium/Large ask, the store's value reaches the trigger); the sword sheet's chop is Medium, heavy2 Large
+  (`mw_combat/data/movesets/sword_1h.ron`); the partner (`fargoth`) and the townspeople (`vodunius nuccius`, `elone`) are `NPC_`
+  records (a beast race would play the fallback kick instead). Not run in the game yet.
+  Kit rows (to add to `levels/sparring.kit.ron` with the sparring lab merge, row count +2): `( name: "Stagger", rows: [
+  Slider( id: "stagger_large", label: "Large hit stagger", tunable: "mw.tint.large.intensity", min: 0, max: 1, step: 0.1 ),
+  Slider( id: "stagger_medium", label: "Medium hit stagger", tunable: "mw.tint.medium.intensity", min: 0, max: 1, step: 0.1 ) ])`.
+  Status: awaiting owner (2026-12-01).
+
 ### CB-19: Roll by armour weight (C27)
 - **Verdict 2026-12-01 evening (exe main 7406906a, level-sparring): FAIL.** Q1 the roll gets shorter and slower up to bonemold, but ebony allows no roll either (BG-169); Q2 owner: the heaviest sets should still roll, a Souls fat roll, from Strength against armour weight, never no roll (DECISIONS 2026-12-01); Q3 no difference: staggered by everything in ebony (BG-170).
 - Bake first (`bevyrrowind bake`: new `dodge.roll.mid` / `.heavy` slots). Same sitting as CB-1r (`level-sparring`, 10:00, clear,

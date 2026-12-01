@@ -44,6 +44,7 @@ mod socket;
 mod source;
 pub mod spring;
 pub mod steps;
+pub mod tint;
 mod warp;
 
 pub use annotate::{
@@ -166,3 +167,5 @@ mod pose_seq_tests;
 mod rig_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tint_tests;

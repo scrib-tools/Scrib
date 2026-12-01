@@ -99,6 +99,13 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   bulky arm and chest meshes). Applied in `mw_bake/src/anim.rs:96` `library_rig` and `:109` `humanoid_target_map`.
   Measure: `mw_bake/tests/it/generated_arms.rs` (`measure_generated_clavicle_offset` sets the source value).
 - **Generated clips** (Kimodo, MotionBricks) come in through the clip factory (`specs/motion-generation.md`).
+- **Physics tint** (`specs/physics-tint.md`, AN40a/b): a short physics-shaped give over the clip. `sf_anim::tint` (envelope,
+  gate, cap, `TintBook`, tunables `anim.tint.*`) and `sf_anim_bevy::tint::TintPlugin` (FixedUpdate Admit / Provider /
+  Advance). The root is the `Animator` entity; `TintTarget` = `GraphOutput::animated` (the pose before the physics stage,
+  `sf_anim_graph/src/instance.rs`); the provider's `PhysicsPose` blends per joint as the graph's last stage, root motion
+  keeps running under `ActiveTint` (`apply_root_and_events`). Provider: Delirium's partial ragdoll (wiki physics). A refused
+  request with a blow kicks the graph's `HitReact` springs (`tint::play_fallback`, Admit). Asked by combat's Medium and
+  Large hits on fighters (AN41a, `mw_player_bevy/src/hit_tint.rs`; `mw.tint.{medium,large}.*`, never the player).
 
 ## Bevy features used
 Skinning and transform propagation only; graph, IK and LOD are ours (Bevy's `AnimationGraph` has no

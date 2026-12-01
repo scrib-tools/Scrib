@@ -372,3 +372,93 @@ explains C's drift: `Sway` on balanced legs (provider data).
 3. (Answered, owner via meta-5, 2026-11-26: fallback only.) No second physics provider for creatures or beast races;
    they play the additive fallback. Quadruped reactions come later through a procedural animation system (WISHLIST 8,
    parked: no spec, no research until the owner says go).
+
+## As built
+
+**AN40a (2026-12-01).** `sf_anim::tint` (types, `sample`, `gate`, `TintBook`, 44 tunables `anim.tint.*` in `TUNABLES`,
+game catalog `sf_anim::tint`), `sf_anim_bevy::tint` (`TintPlugin`: messages, `TintSystems`, `TintConfig` bound from the
+store, `Tints` book resource; `TintTarget` copied after Evaluate), `sf_anim_graph` `GraphOutput::animated` (the pose before
+the physics stage, kept only while a physics input blends). Differences from "Design", and why:
+- **Root = the entity with the `Animator`** (the body; on a fighter or a dummy it is not the action root): `ActiveTint`,
+  `TintTarget`, the provider's `PhysicsPose` and the gate's `AnimLod` sit together; hosts map their character to it.
+- `TintImpulse.point` is **relative to that entity** (world axes): `sf_anim` carries no `WorldPos`.
+- **Held** = a `PhysicsPose` with weight > 0 on a root with no `ActiveTint` (a takeover or ragdoll shows it), so the
+  framework needs no controller type. Root motion keeps running while `ActiveTint` is present (`apply_root_and_events`).
+- Added: `Refusal::Busy` (another kind at an equal or higher priority is running; the state table left it open),
+  messages `TakeoverStarted { root }` (the game's physics layer reports claims: promotes / preempts) and
+  `TintEnded { root, why }`; `ActiveTint` carries `intensity`, `ready`, `impulse_seq` (each new blow applied once),
+  `legs_weight`, `impulse_gain`. `gate(g, s, cooling, active)` takes the book's two facts as arguments.
+- `sample(e, i, t, end)`: `end` = when the release began (`None`: the hold's end). A switch restarts the attack from
+  the current sample; an early end releases from it. Profiles come from the tunables (`TintConfig.set`), not a RON
+  asset; the fallback is `Additive { slot: "tint.fallback.<kind>" }` for every kind (an unmapped slot plays the kick).
+- Tier A3 or the preset off ends a tint at once (`OffScreen`); past `max_tier` or `max_distance_m + hysteresis` it
+  releases (`Time`). Tests: `sf_anim` `tint_tests` (exact, 11), `sf_anim_bevy` `tint_tests` (fake provider, 6).
+- Hurt volumes do not follow the tinted pose: `sf_combat::HurtShape` is a capsule in the root frame built from the
+  mover's (`sf_combat/src/shape.rs:58-66`), never a pose (checked by reading, no bug to log).
+
+**AN40b (2026-12-01): the provider is Delirium's partial ragdoll, not the pinned-pelvis follow ("Design", "Performance"
+still describe G; this replaces it as the contract).** Why: upstream's `partial.rs` (`Mode::Legs`) keyframes the legs and
+pelvis on the clip (root motion included) and holds the upper body toward it (`Hold ub=14`, `Follow ub=1`), which is the
+"pelvis hold" requirement met with exact feet, and its events give the promotion for free; it needs no balancer.
+`mw_delirium::tint::TintAgent` (core) and `mw_delirium_bevy::tint` (provider). Measured (release, one run, ledger
+physics): build 5.75 ms median / 6.8 max, so a pool; re-posing a pooled agent at a start 4 us median; one agent's step
+0.25 ms median / 0.43 p99 at strength 1 (G was 0.65), upper-body error to a static target 5.6 deg mean (G ~10).
+**Cap count test** (`tint_cap_count`, Bevy's `ComputeTaskPool`, 16 threads, headless, one run): median / p99 ms per tick
+N = 1 inline 0.35 / 0.64, one task 0.34 / 0.54; N = 2-8: 0.42 / 0.69, 0.45 / 0.73, 0.47 / 0.74, 0.54 / 0.79, 0.57 / 0.87,
+0.51 / 0.83, 0.63 / 0.96: every count inside 2.0 / 2.7, so **`anim.tint.cap` is 5** (the rule above; AN42 re-reads it in
+the game with takeovers mixed in; the headless print says 8 would fit too, not taken without the game's number).
+- **Strength** = the share of the upper body's muscle gain: stiffness `14·sqrt(strength)` (`setStiffness ub` and the
+  partial hold together; Delirium's effector strength is stiffness squared). At 0.3 held 10 s on a static target the arms
+  sag to 64 deg mean error (66 with the linear-stiffness mapping first tried); the envelope's dip lasts ~0.2 s, ANIM-14
+  judges it (`.dip` tunable).
+- **Sizes**: one authored-size agent fits every human actor: the sim takes the unscaled model pose at the root's world
+  frame (`SimFrame`, scale 1); the actor's scale stays on its entity. Pool: `cap` agents per human skeleton (male, female),
+  built on `AsyncComputeTaskPool` when the skeleton is first seen and when short; a finished agent is dropped on a worker
+  and replaced (re-using a used agent would carry its partial state). Empty pool: `Failed` (logged), not `Refused(Cap)`.
+- **Falls**: `breaks` on walkers only. A hard blow (Delirium's `HARD_HIT`, 50 N s in the open table) or the head 0.45 m off
+  the clip after 0.5 s lets the legs go: `TakeoverStarted` + a Delirium takeover request on the character (the takeover
+  builds its own agent until AN40c). Action characters (dummies, NPC fighters) never break: combat owns their falls.
+- **Player**: refused (`PlayerAvatar` gets no `TintCapable`; owner answer 2). Beasts and creatures: not human skeletons.
+- Tests: `mw_delirium/tests/tint_cost.rs` (holds 2 s at standing pelvis height, gives 0.56 m under a 30 N s blow at the
+  dip and is back within 0.05 m and at rest 2 s later, walks with 1.4 m/s root motion, breaks at 80 N s, four agents on
+  threads equal the serial run to 1e-4 m), `mw_delirium_bevy/tests/tint_pool.rs` (four agents as tasks on Bevy's
+  `ComputeTaskPool` stand again; ignored `tint_cap_count`: step ms at N = 1-8). Not yet covered by a headless test: the
+  ECS systems `provide` / `show` on a real character (AN41a's reachability test drives them).
+
+**AN41a (2026-12-01): combat's Medium and Large hits ask for a Stagger.** No research: the spec's "Hits" table covers it.
+`mw_player_bevy::hit_tint` (FixedUpdate, after `CombatSystems::Apply`, before `TintSystems::Admit`) turns each `HitLanded`
+of tier Medium or Large (a held guard is `Additive`, never asks) into one `TintRequested` on the defender's animated body
+(its own `CharacterBody`, a promoted NPC fighter, else its avatar child's: the dummies); values `mw_combat::tint`
+(`mw.tint.{medium,large}.intensity` 0.6 / 1.0, `mw.tint.{medium,large}.impulse_ns` 15 / 25 N s, Guess, read through
+`CombatTuning`; intensity 0 = no request, the clip alone, the A/B arm). The blow: level, from the attacker's `ActionBody`
+toward the defender's (no attacker body: from the hit point inward), at the hit point relative to the body; regions are
+the profile's (UPPER) for both tiers: `HitLanded` carries no struck joint yet, so Medium's "from the struck joint" waits
+for it. Differences from "Design", and why:
+- **The player gets no request** (owner answer 2: no tint on the player's own body before AN42), so no fallback kick
+  either: the player's reactions are unchanged. Beast races and creatures are asked; the provider has no body for them,
+  `Unsupported`, and they play the fallback (owner rule).
+- **The fallback kick is the framework's** (`sf_anim_bevy::tint::play_fallback`, in Admit after `admit`): a refused
+  request with a blow kicks the root's graph `HitReact` springs at the blow (model frame), strength = intensity (x the
+  gain of a `HitReact` fallback). `Additive` fallback slots are not mapped to layers yet (AN41c), so every refused blow is
+  the kick; any host's request gets it, no host code.
+- Walkers' physics-impact band (`band.min_ns`..`band.max_ns`) is not wired yet (optional in this row; today's push
+  takeover stays).
+- Tests: `mw_combat` `tint` (tiers, intensity 0), `mw_player_bevy` `hit_tint` (request shape, the store's override
+  reaches the trigger), `sf_anim_bevy` `a_refused_blow_kicks_the_hit_react_springs`, and the reachability test
+  `mw_delirium_bevy/tests/tint_hit.rs` over the real path except the hit's source and the clip: the real `base_anim.nif`
+  skeleton (rest-pose idle), a fighter (`ActionBody` + `CharacterBody`) marked capable, pool built off the frame, a written
+  Large `HitLanded` -> the trigger -> Admit -> `provide` (one pooled agent taken, `Ready`, never `Failed`) -> `show`
+  (weight 0.80 peak, upper body 8.7 deg off the clip at most) -> ends `Time` after 42 ticks, `PhysicsPose` gone; intensity
+  0: no request. Owner check CB-21 (scene `level-sparring`).
+
+**AN40c (2026-12-01): the takeover start hitch was the floor, not the agent; no takeover pool.** Researched in code: a
+split of `Takeover::start` (`mw_delirium/tests/tint_cost.rs` `takeover_start_split`, release, one run): character build
+6 us, `Build::scaled` 10, ragdoll 5, joint table 16, `Agent::new` 61, behaviour start 16, but the 50 m floor world (1 m
+squares, 20 000 triangles, one per body) 5.7 ms of the 5.9. So a pool per scale bucket (the handoff's plan) would have
+pooled the wrong thing, and running takeovers in unscaled model units would have changed fall timing and mass for no
+gain. Fix: `mw_delirium::sim::FLOOR_HALF_M` = 8 m for takeovers and tint agents (a capacity: the farthest a body went
+at 150 N s, staggered or knocked down, is 2.9 m, `takeover_real_install.rs` `the_floor_holds_the_farthest_push`):
+`Takeover::start` 0.27 ms median (0.44 max), the floor 0.2 ms; a tint agent's build falls with it (the pool stays: a
+start re-poses one in 4 us). Contacts are the same 1 m grid where the body is, so behaviour is unchanged inside 8 m
+(every takeover test green). Left from the row: takeovers stepped in the tints' fan-out (`step` still steps them in
+turn on the main thread).

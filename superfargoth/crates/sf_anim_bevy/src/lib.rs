@@ -33,6 +33,9 @@
 pub mod lod;
 #[cfg(test)]
 mod tests;
+pub mod tint;
+#[cfg(test)]
+mod tint_tests;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -740,6 +743,7 @@ type RootQuery = (
     Option<&'static mut AnimRootMotion>,
     Option<&'static mut Transform>,
     Option<&'static PhysicsPose>,
+    Has<tint::ActiveTint>,
 );
 
 fn apply_root_and_events(
@@ -751,14 +755,15 @@ fn apply_root_and_events(
 ) {
     let start = Instant::now();
     let mut events = 0;
-    for (entity, animator, root, transform, physics) in &mut chars {
+    for (entity, animator, root, transform, physics, tinted) in &mut chars {
         if !animator.updated {
             continue;
         }
         let out = &animator.output;
         // A physics pose owns the body (a ragdoll moves the frame itself):
         // the clip's root motion must not move the frame under it.
-        let physical = physics.is_some_and(|p| p.weight > 0.0);
+        // A tint never moves the root: the clip's root motion keeps running under it (physics-tint.md).
+        let physical = physics.is_some_and(|p| p.weight > 0.0) && !tinted;
         if let Some(mut root) = root {
             root.delta = if physical { RootDelta::default() } else { out.root };
             root.drive_weight = out.drive_weight;

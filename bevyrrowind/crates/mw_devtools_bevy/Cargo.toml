@@ -67,6 +67,8 @@ schemars = { version = "1.2", optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 sf_action_bevy.workspace = true
+# The physics tint's tunables list (catalog).
+sf_anim.workspace = true
 sf_combat.workspace = true
 sf_atmos_bevy.workspace = true
 # console.rs `day` and `bevyrrowind/status` `date`: the content's calendar (`CalendarView`).

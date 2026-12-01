@@ -8,6 +8,7 @@
 //! - [`sim`]: a headless harness (floor world, one agent, pushes), used by the tests.
 //! - [`takeover`]: an animated character taken over from its pose, and when to hand it back (slice 2a);
 //!   [`takeover::pick`] finds the part under a ray.
+//! - [`tint`]: the partial ragdoll a physics tint runs on (legs on the clip, upper body physical; `AN40b`).
 //! - [`proxies`]: the parts as the framework's shape set, for the body proxies balls and props hit while Delirium
 //!   holds a body (character-shapes S3).
 //!
@@ -24,6 +25,7 @@ pub mod pose;
 pub mod proxies;
 pub mod sim;
 pub mod takeover;
+pub mod tint;
 
 pub use body::{Body, Options, character_from_skeleton};
 pub use delirium;

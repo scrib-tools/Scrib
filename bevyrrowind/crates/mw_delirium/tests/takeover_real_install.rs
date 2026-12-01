@@ -733,6 +733,24 @@ fn hits_push_along_their_direction() {
     assert!(killed.hand_back.is_none() && killed.fell.is_some() && killed.settled, "killing hit: fell and settled, never handed back");
 }
 
+/// `AN40c`: the takeover's scratch floor (`sim::FLOOR_HALF_M`, 8 m each way, cut from 50 m: its build was the whole
+/// start cost) holds the farthest a body goes: pushes past the balancer's limit (150 N s, staggered and knocked down)
+/// keep the pelvis within half the floor and on it, and end in a hand-back. Sanity, not a tuned number.
+#[test]
+fn the_floor_holds_the_farthest_push() {
+    let Some(f) = fixture() else { return };
+    let half = mw_delirium::sim::FLOOR_HALF_M;
+    for outcome in [Outcome::React, Outcome::KnockDown] {
+        for dir in [Vec3::X, Vec3::Y] {
+            let r = hit_run(f, Rules::default(), 10, dir, 150.0, outcome, 25.0);
+            println!("150 N s {outcome:?} along {dir}: farthest {:.2} m, handed back {:?}", r.travel[2], r.hand_back);
+            assert!(r.sane, "{outcome:?}: NaN or a part through the floor");
+            assert!(r.travel[2] < half / 2.0, "{outcome:?} {dir}: {:.2} m, past half the {half} m floor", r.travel[2]);
+            assert!(r.hand_back.is_some_and(|h| h != HandBack::Exploded), "{outcome:?}: handed back ({:?})", r.hand_back);
+        }
+    }
+}
+
 /// A body Delirium holds takes a second hit as a further push (PH-15: a ball on a staggering NPC).
 #[test]
 fn a_held_body_takes_a_second_hit() {
