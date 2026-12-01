@@ -489,7 +489,7 @@ Morrowind has no weapon skills: they are a modern-rules addition, Classic refuse
 (`sword_1h.ron`) is a lunging thrust from Morrowind's own one-hand thrust clip, retimed with AN34 `phases`, forward root
 motion, `Thrust`, `mv` 2.4, poise ×2, `focus` 30 (AN37 key poses if the clip reads wrong). Other classes get theirs with
 their sheet (C11). Binding `Control::WeaponSkill` (`key:KeyG`, `pad:LeftTrigger2`) in `mw_controls_bevy`; a fourth HUD
-bar "Focus" in `mw_player_bevy::hud` reads `Combatant` (not a stat role). Owner check CB-19 in `level-sparring`.
+bar "Focus" in `mw_player_bevy::hud` reads `Combatant` (not a stat role). Owner check CB-20 in `level-sparring`.
 
 ## Events and combat noise (C15)
 

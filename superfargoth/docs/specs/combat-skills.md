@@ -154,11 +154,11 @@ skill_need)`, `Fighter.skill`, `Contact.skill`,
 - Game (C24c): the sword sheet's skill loads from the real record db and the `level-sparring` player has a focus pool
   and the `G` binding (reachability for the owner check); the HUD bar node follows `Vitals.focus` (sanity).
 
-## Owner check (CB-19)
+## Owner check (CB-20)
 
 `level-sparring` (the sparring partner, fixed hour and weather), keys: `G` skill, the lab's view key, one key line on
-screen, the bar and the refusal flash as the confirmations. (The roadmap row named CB-16, already taken by C21's
-finish-or-spare check.) Questions, asked in third AND first person:
+screen, the bar and the refusal flash as the confirmations. (The roadmap row named CB-16, already C21's
+finish-or-spare check; CB-19 is C27's roll by armour weight.) Questions, asked in third AND first person:
 1. Does the skill key play a move that reads as special, clearly unlike the light and heavy attacks?
 2. Does the focus bar fill as your hits land and empty when you use the skill?
 3. With too little focus, is the refused press visible and does nothing else start?
@@ -175,7 +175,7 @@ in step.rs), step.rs (`CombatEvent`, `gate`, start costs, `Movesets::spec` by th
 `mw_player_bevy::hud` (`BARS` from stat roles). Fixed: the focus spend no longer goes through `CombatRules::cost`
 (stamina-only); a socketed move needs `Movesets::spec_for` (the step looked it up in the weapon sheet only); rank
 overrides only inside a category, so `Skill` moves are `Attack`; `CombatEvent` lives in `sf_combat`; tunables are
-`def!` consts; the struct-literal sites and the `Command` wire length are named. Risk kept for CB-19 question 1: the
+`def!` consts; the struct-literal sites and the `Command` wire length are named. Risk kept for CB-20 question 1: the
 sword's lunge reuses the light thrust's clip (retimed, with root motion), so it may not read as special; the key-pose
 fallback (AN37) is the remedy. Sources unchanged (search text: U).
 
@@ -183,7 +183,7 @@ fallback (AN37) is the remedy. Sources unchanged (search text: U).
 
 - **C24a** `sf_action`: class, `Sense.skill`, `Entry.skill`, socket rank. Test above; `test -p sf_save_bevy`.
 - **C24b** `sf_combat`: pool, costs, gate, gain, tunables, socket sheets, load errors. Tests above.
-- **C24c** `sf_combat_bevy` bridge + event, Morrowind data (sword skill), binding, HUD bar, CB-19 with its reachability
+- **C24c** `sf_combat_bevy` bridge + event, Morrowind data (sword skill), binding, HUD bar, CB-20 with its reachability
   test.
 
 ## Open questions
