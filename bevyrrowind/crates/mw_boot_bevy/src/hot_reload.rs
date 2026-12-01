@@ -41,6 +41,9 @@ pub struct LiveRecords(pub Arc<sf_records::RecordDb>);
 pub struct RecordsChanged {
     /// The changed record files (VFS paths).
     pub files: Vec<String>,
+    /// The reload's record errors (a file that failed to parse applies nothing): consumers that
+    /// can keep what they built before do so when this isn't empty (AIX-3, the AI's schedules).
+    pub errors: Vec<String>,
 }
 
 /// Keeps the loaded profile (records moved out) for record hot reload (dev builds).
@@ -167,11 +170,11 @@ mod dev {
             names.join(", "),
             db.conflict_report().total_live()
         );
-        for e in errors {
+        for e in &errors {
             warn!("hot reload: record error {e}");
         }
         world.insert_resource(LiveRecords(db));
-        world.write_message(RecordsChanged { files: files.iter().map(|(_, p)| p.as_str().to_owned()).collect() });
+        world.write_message(RecordsChanged { files: files.iter().map(|(_, p)| p.as_str().to_owned()).collect(), errors });
     }
 
     /// Logs images the asset server reloaded (the visible half of a texture hot reload).

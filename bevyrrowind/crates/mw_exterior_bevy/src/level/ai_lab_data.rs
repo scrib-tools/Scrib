@@ -65,12 +65,7 @@ pub struct LabIndexes<'a> {
 
 /// Feeds `data` into `out` (module docs); returns the report lines.
 pub fn feed(data: &AiLabData, cx: &LabCx, out: &mut LabIndexes) -> Vec<String> {
-    let mut report = Vec::new();
-    for s in &data.schedules {
-        if let Err(line) = schedule(cx, out.schedules, &s.actor, &s.pattern, s.bed.as_deref()) {
-            report.push(format!("schedule {} on {}: {line}", s.actor, s.pattern));
-        }
-    }
+    let mut report = feed_schedules(data, cx, out.schedules);
     if let Some(round) = &data.lamp_round {
         match actor(cx, &round.lamplighter) {
             Ok((setup, npc)) => {
@@ -104,6 +99,17 @@ pub fn feed(data: &AiLabData, cx: &LabCx, out: &mut LabIndexes) -> Vec<String> {
                 Some(link) => out.links.push(link),
                 None => report.push(format!("door {}: no door leads into {:?}; give `at`", d.placed, to.cell)),
             }
+        }
+    }
+    report
+}
+
+/// The schedules part of [`feed`] alone: what a live reload re-runs over a rebuilt index (AIX-3).
+pub fn feed_schedules(data: &AiLabData, cx: &LabCx, schedules: &mut ScheduleIndex) -> Vec<String> {
+    let mut report = Vec::new();
+    for s in &data.schedules {
+        if let Err(line) = schedule(cx, schedules, &s.actor, &s.pattern, s.bed.as_deref()) {
+            report.push(format!("schedule {} on {}: {line}", s.actor, s.pattern));
         }
     }
     report

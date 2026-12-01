@@ -385,6 +385,11 @@ yet and no schedule record ships: MA8 is that.
   `Wanderer` = exterior placement with an `AI_W` distance; AIX-1: `Npc(id)` one NPC, `Cell(name)` every NPC placed in
   that cell, so a mod gives one business its own pattern with a lower `order`). The first rule by `order` whose `who` matches and whose
   anchors all resolve gives the schedule; none = vanilla.
+  As built AIX-3 (dev builds): a record hot reload (`mw_boot_bevy::RecordsChanged`, now with the reload's `errors`)
+  rebuilds the index from `LiveRecords` (`ai_schedules::reload_schedules`, `ScheduleSwitch::rebuild`; extenders re-feed
+  NPCs placed outside the cells, the AI lab's cast) and replaces `AiSchedules` (a rules change: windows re-picked, no
+  teleport); a reload with record errors keeps the old index. Lamp rounds (`data/ai/lamp_rounds.ron`) are a data file,
+  not records: not reloaded yet (AIX-3b).
 - **Anchors** (`mw_ai::schedules`, resolved once at load): `post` = the NPC's placement (cell, position); a `Stay` at
   `post` takes the record `AI_W` distance as its radius (capped by the window's), so by day an NPC wanders as in vanilla;
   `bed` = a bed reference (`mw_interaction::classify` gives `Kind::Bed`) whose owner is the NPC, in the NPC's own cell

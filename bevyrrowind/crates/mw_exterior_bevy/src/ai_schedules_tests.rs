@@ -31,7 +31,7 @@ impl mw_ai::packages::PackageResolver for NoTargets {
 fn switch_app(rules: MorrowindSchedules, cal: CalendarView) -> App {
     let mut app = App::new();
     let id = app.add_tunable(&SCHEDULES).id();
-    app.insert_resource(ScheduleSwitch { id, rules, cal });
+    app.insert_resource(ScheduleSwitch::new(id, rules, cal));
     app
 }
 
@@ -300,4 +300,60 @@ fn real_install_balmora_shops_close_on_staggered_minutes_and_the_tunable_rebuild
     let shop = balmora_scheduled(db, &app.world().resource::<ScheduleSwitch>().rules).into_iter().find(|s| s.pattern == "mw.shop").expect("a shop");
     let live = app.world().resource::<AiSchedules>().rules().schedule_of(shop.key).expect("scheduled").windows[0].to;
     assert_eq!(live, sf_ai::DayMinute::hm(20, 0), "AiSchedules replaced: the running rules are the new ones");
+}
+
+/// AIX-3 live reload: a placed shopkeeper (an extender, as the AI lab feeds its cast) on `mw.shop`; the record
+/// files reload with the shop's day moved to 08-22 and its post window ends at 22:00 (21:00 now falls in it), the
+/// live `AiSchedules` replaced and the extender's NPC kept; a reload that reported record errors (its db empty,
+/// as a file that failed to parse applies nothing) keeps the old schedules.
+#[test]
+fn a_record_reload_moves_a_pattern_s_hours_live_and_a_broken_one_keeps_the_old() {
+    let text = include_str!("../../mw_mods/data/records/schedules.ron");
+    let edited = text
+        .replace(r#"(from: "08:00", to: "20:00", place: Anchor("post")"#, r#"(from: "08:00", to: "22:00", place: Anchor("post")"#)
+        .replace(r#"(from: "20:00", to: "08:00", place: Anchor("bed")"#, r#"(from: "22:00", to: "08:00", place: Anchor("bed")"#);
+    assert_ne!(edited, text, "the fixture edit applies");
+    let db_of = |text: &str| {
+        let mut db = RecordDb::new();
+        register_schedule_kinds(&mut db).unwrap();
+        let source = db.add_source("mw", &[]);
+        let outcome = apply_record_file(&mut db, source, text, RecordFormat::Ron).unwrap();
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        db
+    };
+    let (before, after) = (db_of(text), db_of(&edited));
+    let cal = crate::ai_ambient::ai_calendar(&before).unwrap();
+    let shopkeeper = ActorKey(7);
+    let place = |x: f64| Location::new(sf_world::WorldspaceId::new("t.lab"), sf_coords::WorldPos::from_f64(bevy::math::DVec3::new(x, 0.0, 0.0)));
+    let feed = IndexExtender(Arc::new(move |db: &RecordDb, cal: &CalendarView, index: &mut ScheduleIndex| {
+        let safety = mw_ai::schedules::QuestSafety::build(db);
+        let npc = Npc { id: "t_shopkeeper".into(), ..Npc::default() };
+        index.insert_placed(db, cal, &safety, shopkeeper, &npc, &RecordId::new("mw.shop"), &place(0.0), Some(&place(10.0))).unwrap();
+        Vec::new()
+    }));
+    let mut app = App::new();
+    let id = app.add_tunable(&SCHEDULES).id();
+    app.add_message::<RecordsChanged>();
+    let mut switch = ScheduleSwitch::new(id, MorrowindSchedules::default(), cal.clone());
+    switch.extenders.push(feed);
+    assert!(switch.rebuild(&before).is_empty());
+    app.insert_resource(switch.wanted(true).unwrap()).insert_resource(switch);
+    let post_ends = |app: &App| app.world().resource::<AiSchedules>().rules().schedule_of(shopkeeper).map(|s| s.windows[0].to);
+    assert_eq!(post_ends(&app), Some(sf_ai::schedule::DayMinute::hm(20, 0)), "the shipped pattern");
+
+    let reload = |app: &mut App, db: RecordDb, errors: Vec<String>| {
+        app.insert_resource(LiveRecords(Arc::new(db)));
+        app.world_mut().write_message(RecordsChanged { files: vec!["records/schedules.ron".into()], errors });
+        app.world_mut().run_system_once(reload_schedules).unwrap();
+    };
+    reload(&mut app, after, Vec::new());
+    assert_eq!(post_ends(&app), Some(sf_ai::schedule::DayMinute::hm(22, 0)), "the edited pattern, live");
+    let s = app.world().resource::<AiSchedules>().rules().schedule_of(shopkeeper).cloned().unwrap();
+    let mut at = cal.start_instant();
+    at.0 = (at.0 / cal.day_ms() + 3) * cal.day_ms() + 21 * cal.day_ms() / 24;
+    let span = s.active_window(&cal, at).unwrap();
+    assert_eq!(span.end.0 % cal.day_ms(), 22 * cal.day_ms() / 24, "21:00 is in the post window, which ends at 22:00");
+
+    reload(&mut app, RecordDb::new(), vec!["mw: records/schedules.ron: parse failed".into()]);
+    assert_eq!(post_ends(&app), Some(sf_ai::schedule::DayMinute::hm(22, 0)), "a broken reload keeps the old schedules");
 }

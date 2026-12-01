@@ -45,10 +45,10 @@ use sf_world_bevy::DoorLinks;
 use tes3::esp::Npc;
 
 use super::actors::ActorSetup;
-use super::ai_lab_data::{LabCx, LabIndexes, feed, load};
+use super::ai_lab_data::{LabCx, LabIndexes, feed, feed_schedules, load};
 use super::LevelSetup;
 use crate::ai_ambient::AmbientBuild;
-use crate::ai_schedules::ScheduleSwitch;
+use crate::ai_schedules::{IndexExtender, ScheduleSwitch};
 
 /// The level's name.
 pub const LEVEL: &str = "ai-lab";
@@ -104,6 +104,13 @@ pub fn wire(world: &mut World, db: &RecordDb, vfs: &sf_vfs::Vfs, lab: &LabParts)
     let mut out = LabIndexes { schedules: &mut schedules, rounds: &mut rounds, links: &mut links.0, refused: &mut refused.0 };
     let report = feed(&data, &cx, &mut out);
     world.resource_mut::<ScheduleSwitch>().set_index(schedules);
+    // A live reload (AIX-3) rebuilds the index from the records: the lab's NPCs are fed again over it.
+    let (again, parts) = (data.clone(), lab.clone());
+    world.resource_mut::<ScheduleSwitch>().extenders.push(IndexExtender(Arc::new(move |db, cal, index| {
+        let safety = QuestSafety::build(db);
+        let cx = LabCx { level: &parts.level, worldspace: &parts.worldspace, actors: &parts.actors, db, cal, safety: &safety };
+        feed_schedules(&again, &cx, index)
+    })));
     world.insert_resource(links);
     world.insert_resource(refused);
 
