@@ -189,3 +189,61 @@ fn the_loader_reads_the_rules_beside_the_feeds_and_a_mod_row_wins() {
     assert_eq!(rules.rung(harm, ConcernRelation::Stranger, false), Rung::Flee);
     assert_eq!(rules.rung(harm, ConcernRelation::Owner, true), Rung::Confront);
 }
+
+/// One concern's kind name, severity and ttl.
+fn kind_of(app: &App, object: u128) -> Option<(String, f32, f32, u32)> {
+    let feeds = app.world().resource::<AiConcernFeeds>();
+    let b = app.world().resource::<AiConcernBoard>();
+    b.board
+        .iter()
+        .find(|c| c.object == Some(ConcernObject::Placement(PlacementId(object))))
+        .map(|c| (feeds.table.name(c.kind).unwrap().to_owned(), c.severity, c.ttl_s, c.count))
+}
+
+/// `AI28a`: the world-change kinds of the shipped table, one concern per trigger with its exact kind, severity and
+/// ttl (`sf_ai/data/concerns.ron`): a snuffed lamp is `darkened`, a fire `fire` (one per room), an opened or
+/// unlocked owned door `trespass` (a faction's door too; its owner opening it raises none), a bashed object
+/// `nuisance`.
+#[test]
+fn world_change_kinds_raise_their_concern_with_the_shipped_severity() {
+    use sf_interaction::{CHANGE_BASHED, CHANGE_IGNITED, CHANGE_UNLOCKED};
+    let mut app = scene();
+    let faction = Some(ChangeOwner::Group(TagId::of("a guild")));
+    let own = Some(ChangeOwner::Actor(OWNER));
+    let mut fire_a = change(CHANGE_IGNITED, 50, Some(ME), None);
+    fire_a.home = Some(PlacementId(900));
+    let mut fire_b = change(CHANGE_IGNITED, 51, None, None);
+    fire_b.home = Some(PlacementId(900));
+    let mut fire_elsewhere = change(CHANGE_IGNITED, 52, None, None);
+    fire_elsewhere.home = Some(PlacementId(901));
+    send(
+        &mut app,
+        &[
+            change(CHANGE_SNUFFED, 20, Some(ME), None),
+            fire_a,
+            fire_b,
+            fire_elsewhere,
+            change(CHANGE_OPENED, 60, Some(ME), own),
+            change(CHANGE_OPENED, 61, Some(ME), faction),
+            change(CHANGE_UNLOCKED, 62, Some(ME), own),
+            change(CHANGE_UNLOCKED, 63, Some(UserKey::Actor(OWNER)), own),
+            change(CHANGE_OPENED, 64, Some(UserKey::Actor(OWNER)), own),
+            change(CHANGE_BASHED, 70, Some(ME), None),
+        ],
+    );
+    let s = |k: &str, sev: f32, ttl: f32, n: u32| Some((k.to_owned(), sev, ttl, n));
+    assert_eq!(kind_of(&app, 20), s("darkened", 0.3, 600.0, 1));
+    assert_eq!(kind_of(&app, 50), s("fire", 0.9, 300.0, 2), "two fires in one room are one blaze");
+    assert_eq!(kind_of(&app, 51), None, "merged into the room's fire");
+    assert_eq!(kind_of(&app, 52), s("fire", 0.9, 300.0, 1), "another room's fire is its own");
+    assert_eq!(kind_of(&app, 60), s("trespass", 0.4, 300.0, 1));
+    assert_eq!(kind_of(&app, 61), s("trespass", 0.4, 300.0, 1), "a group owner always counts");
+    assert_eq!(kind_of(&app, 62), s("trespass", 0.5, 600.0, 1));
+    assert_eq!(kind_of(&app, 63), None, "the owner unlocking its own door");
+    assert_eq!(kind_of(&app, 64), None, "the owner opening its own door");
+    assert_eq!(kind_of(&app, 70), s("nuisance", 0.3, 60.0, 1));
+    assert_eq!(app.world().resource::<AiConcernBoard>().board.iter().count(), 7);
+    let b = app.world().resource::<AiConcernBoard>();
+    let guild_door = b.board.iter().find(|c| c.object == Some(ConcernObject::Placement(PlacementId(61)))).unwrap();
+    assert_eq!((guild_door.owner, guild_door.owner_group), (None, Some(group_key(TagId::of("a guild")))));
+}
