@@ -175,6 +175,65 @@ fn the_tradehouse_lights_offer_take_and_snuff_then_relight_and_list_both() {
     }
 }
 
+// IN47i (BG-97): an owned book's Read takes it, so it is held to commit like an owned Take.
+
+/// Shops searched in order for an owned book (the owner check's two rooms, then a bookseller).
+const BOOK_SHOPS: [&str; 3] = [ROOM, "Balmora, Eight Plates", "Balmora, Dorisa Darvel: Bookseller"];
+
+/// The first of [`BOOK_SHOPS`] holding an owned book, with those books as (placement, base id).
+fn owned_books(db: &RecordDb) -> Option<(&'static str, Vec<(PlacementId, String)>)> {
+    let owners = crate::owner::table(db).owners;
+    BOOK_SHOPS.iter().find_map(|room| {
+        let cell = db.get::<Cell>(&sf_records::RecordId::new(room))?;
+        let mut refs: Vec<_> = cell.references.iter().collect();
+        refs.sort_unstable_by_key(|(key, _)| **key);
+        let books: Vec<_> = refs
+            .into_iter()
+            .filter(|(_, r)| db.get::<tes3::esp::Book>(&sf_records::RecordId::new(&r.id)).is_some())
+            .map(|(&(source, refr), r)| (mw_world::ids::placement_id(&db.source(sf_records::SourceId(source)).name, refr), r.id.clone()))
+            .filter(|(id, _)| owners.contains_key(id))
+            .collect();
+        (!books.is_empty()).then_some((*room, books))
+    })
+}
+
+#[test]
+fn an_owned_book_in_a_shop_holds_its_read_to_commit() {
+    let Some(db) = install_db() else { return };
+    let (room, books) = owned_books(&db).expect("a shop holds an owned book");
+    eprintln!("{room}: {} owned books: {:?}", books.len(), books.iter().map(|b| b.1.as_str()).collect::<Vec<_>>());
+    let (id, base) = (books[0].0, books[0].1.as_str());
+
+    let mut app = crate::tests::app();
+    crate::owner::insert_records(&mut app, &db);
+    let placed = Placed { record: base.into(), worldspace: "test".into(), position: [0.0; 3], radius: 0.5 };
+    app.world_mut().resource_mut::<ScriptPlacements>().loaded.insert(Handle(id.0), placed);
+    let (name, verb) = activatable(&db, base).expect("a book is activatable");
+    assert_eq!(verb, Some("Read"), "{base}: the record's prompt");
+    let target = FocusTarget { handle: Handle(id.0), record: base.into(), name, verb: verb.map(Into::into), distance: 1.0, extras: PromptExtras::default() };
+    app.insert_resource(Ray(target)).add_systems(Update, ray.in_set(FocusRay));
+    frame(&mut app, key(IDLE, IDLE), 1);
+
+    // E carries (the verb id without loaded data); Q holds Read, ring shown.
+    assert_eq!(keys(&app), strings((Some("carry"), Some("Read"), true)), "{base}");
+    assert!(shown(&app).extras.state.contains(&"owned"), "{base}");
+
+    // A tap of Q and a half hold take nothing; the ring fills while Q is down; a full hold takes it once.
+    let commit = usize::try_from(app.world().resource::<sf_interaction_bevy::InteractionClaims>().0.params().focus_commit_hold_ticks())
+        .expect("ticks fit");
+    frame(&mut app, key(IDLE, TAP), 1);
+    frame(&mut app, key(IDLE, PRESS), 1);
+    frame(&mut app, key(IDLE, HELD), commit / 2);
+    let progress = shown(&app).extras.commit_progress;
+    assert!(progress.is_some_and(|p| p > 0.0 && p < 1.0), "{base}: the ring fills: {progress:?}");
+    frame(&mut app, key(IDLE, RELEASE), 1);
+    assert!(app.world().resource::<crate::tests::Seen>().commands.is_empty(), "{base}: a tap or early release took it");
+    frame(&mut app, key(IDLE, PRESS), 1);
+    frame(&mut app, key(IDLE, HELD), commit + 1);
+    let seen = &app.world().resource::<crate::tests::Seen>().commands;
+    assert_eq!(seen.iter().map(|c| c.target).collect::<Vec<_>>(), [id], "{base}: the held Q takes it once");
+}
+
 // IN48e: the pack's example mod (`mw_mods/data/examples/interact_example.ron`) over the real records.
 
 /// The example mod file shipped beside the builtin data (not in `BASE_RECORDS`).

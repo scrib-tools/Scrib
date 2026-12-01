@@ -75,13 +75,17 @@ fn prompt_verb(prompt: &str) -> Option<TagId> {
         .map(|r| TagId::of(r.verb))
 }
 
-/// The adapter's commit rules (interaction-actions.md "What needs a commit"): Take is held on an
-/// owned target (vanilla counts it as stealing, `mw_rpg_bevy/src/inventory.rs:57`); a tap runs
-/// every other verb.
+/// The adapter's commit rules (interaction-actions.md "What needs a commit"): every verb whose
+/// offered row takes the object (Take, and a book's Read until the reader exists: `IN47i`, BG-97)
+/// is held on an owned target (vanilla counts it as stealing, `mw_rpg_bevy/src/inventory.rs:57`);
+/// a tap runs every other verb. Keyed on the row's action, so a verb stops needing the hold once
+/// its row no longer takes.
 #[must_use]
 pub fn commit_rules() -> CommitRules {
     let mut rules = CommitRules::default();
-    rules.set(TagId::of(verb::TAKE), Commit::IfOwned);
+    for r in ROWS.iter().filter(|r| r.action == DefaultAction::Take && r.available == Availability::Offered) {
+        rules.set(TagId::of(r.verb), Commit::IfOwned);
+    }
     rules
 }
 

@@ -246,6 +246,9 @@ fn take_is_held_on_owned_targets_and_long_lists_are_found() {
     let rules = commit_rules();
     assert!(rules.required(take(), true));
     assert!(!rules.required(take(), false));
+    // IN47i: a book's Read takes it until the reader exists (BG-97).
+    assert!(rules.required(TagId::of(verb::READ), true));
+    assert!(!rules.required(TagId::of(verb::READ), false));
     assert!(!rules.required(VERB_SNUFF, true));
     assert!(!rules.required(TagId::of(verb::OPEN), true));
 

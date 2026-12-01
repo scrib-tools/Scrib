@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (interaction loop, IN47i): taking an owned book (its "Read") is now held to commit like every other owned item, instead of a tap stealing it (BG-97).
 - 2026-12-01 (interaction loop, IN47h): with the hold-E list open, moving the mouse or the right stick picks the row it points at (BG-105); the wheel, arrows and d-pad still work, and the camera holds still while the list is open.
 - 2026-12-01 (interaction loop, IN47g): the hold-E list names each action once ("Sit", "Lean") instead of one row per seat or counter place repeating the same word (BG-104).
 - 2026-12-01 (interaction loop, IN47f): a bench or a counter no longer shows the same word on both keys ("Sit" / "Lean" on E and Q, BG-103); the second key shows a different action or nothing.

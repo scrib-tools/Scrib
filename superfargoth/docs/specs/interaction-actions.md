@@ -71,7 +71,8 @@ the research left to build time say so and give their reason.
 the target has an owner in the shell's `ChangeOwners`, `sf_interaction_bevy/src/world_change.rs:53`). Ownership is
 per object today; crime's per-user permission (faction rank, the player's own items) later narrows it through its
 gate, never the prompt (crime.md decision 8). The adapter sets `IfOwned` on Take (the Census office items: vanilla
-counts the take as stealing, `mw_rpg_bevy/src/inventory.rs:57`).
+counts the take as stealing, `mw_rpg_bevy/src/inventory.rs:57`) and, since IN47i, on every verb whose class row takes
+the object (a book's Read until the reader exists, BG-97).
 
 ### Input as commands (net rule 2)
 
@@ -222,3 +223,10 @@ above (clamped, no wrap; a key re-centres it on the highlighted row). Controls: 
 right stick; bindings split into a px action and a dead-zoned stick action) into `InteractButtons::point_mouse_px` /
 `point_stick`; the host latch scales them by the two tunables (`InteractParams::focus_point`). Tests: 3 core
 (`tests_gesture.rs`), 1 shell (`tests_input.rs` mouse picks Snuff), 1 controls (mouse and stick reach the buttons).
+
+## As built (IN47i, 2026-12-01, BG-97)
+
+An owned book was taken with a tap: its verb is `read` (row default action Take until a reader exists) and the commit
+rule was set on `take` only. The adapter's `commit_rules` now sets `IfOwned` on every offered row whose default action
+is Take, so the rule follows the action: Read is held on an owned book and drops the hold once its row reads instead.
+Tests: `tests_input.rs` rules, `tests_reach.rs` `an_owned_book_in_a_shop_holds_its_read_to_commit` (real install).
