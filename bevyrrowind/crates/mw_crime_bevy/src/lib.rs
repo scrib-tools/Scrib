@@ -29,6 +29,8 @@
 //!   the ledger holds more of than the player's inventory gets a `HeldChanged`. Polling the ledger's
 //!   few items covers every path that removes pieces (sale, drop, use, script `RemoveItem`) without
 //!   a call site in each; a sold honest copy leaves the stolen one hot (held still covers it).
+//! - **Log** ([`log_offences`]): one `crime: offence ...` line per filed offence, the proof line of
+//!   owner check LW-7 (`visual-checks/crime.md`) until reports and bounty show on screen.
 //! - **Not yet**: NPC keys, actor conditions for inventories (pickpocket is Stage 4).
 
 use std::collections::BTreeSet;
@@ -49,7 +51,7 @@ use sf_coords::WorldPos;
 use sf_crime::{CONFISCATE_LABEL, Confiscated, Owner, PlaceView, StandardLockRules, StolenRefusal, VerbClass};
 use sf_crime_bevy::{
     CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView, HeldChanged, HostOffences,
-    ItemTaken, ObjectLaws, StolenConfiscated, StolenLedgers, TakenFrom,
+    ItemTaken, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom,
 };
 use sf_ids::PlayerId;
 use sf_interaction::VERB_OPEN;
@@ -176,7 +178,21 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
             FixedUpdate,
             (sync_view, forward_takes, confiscate_vetoed, reconcile_held).chain().before(CrimeHostSystems::Apply),
         )
-        .add_systems(FixedUpdate, publish_vet.after(CrimeHostSystems::Apply));
+        .add_systems(FixedUpdate, (publish_vet, log_offences).after(CrimeHostSystems::Apply));
+}
+
+/// One log line per filed offence (module docs).
+pub fn log_offences(mut filed: MessageReader<OffenceAttempted>) {
+    for OffenceAttempted(o) in filed.read() {
+        info!(
+            "crime: offence {} by {:?} against {:?} (item {:?}, value {})",
+            o.kind.as_str(),
+            o.offender,
+            o.victim,
+            o.item.as_ref().map(RecordId::as_str),
+            o.arg
+        );
+    }
 }
 
 /// Keeps `CrimeView` current (module docs).
