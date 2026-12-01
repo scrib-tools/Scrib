@@ -62,6 +62,8 @@ pub fn add<G: GroundProbe + Resource>(app: &mut App) {
     crate::noise_emitters::add(app);
     // The player's sneak stance and stealth stats as sight reads them (MA18).
     crate::visibility::add(app);
+    // Landed hits as damage the defender perceives (MA15b).
+    crate::hurt::add(app);
 }
 
 /// The observer of an actor whose standing height is `height_m` (feet to crown, meters).

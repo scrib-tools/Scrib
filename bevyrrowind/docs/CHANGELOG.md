@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (npc-ai, MA15b): an NPC you hit knows at once who struck it, even from behind: it is alerted toward you on the blow and looks for you on the next tick.
 - 2026-12-01 (npc-ai, MA15a): an NPC that receives a shouted alarm looks around at once (a sight check on the next tick) instead of up to a tenth of a second later on its usual turn.
 - 2026-12-01 (npc-ai, MA4g): townsfolk no longer treat a law-abiding player as a suspect: seeing or hearing you they keep their routine (a look and a greeting, no stepping toward you, no search); guards on watch and, later, anyone facing a wanted or trespassing player still go through the suspicion stages (perception lab guards unchanged).
 - 2026-12-01 (npc-ai, MA5): Morrowind's own sneak-detection roll (sneak skill, boots, distance, fatigue, Chameleon, Invisibility against the watcher's skill, facing and Blind) is ported, checked against OpenMW's formula and the game's own settings; the Classic rules will use it (Modern keeps its awareness meter).

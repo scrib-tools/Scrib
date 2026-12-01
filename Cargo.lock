@@ -6106,6 +6106,8 @@ dependencies = [
  "sf_camera_bevy",
  "sf_character",
  "sf_character_bevy",
+ "sf_combat",
+ "sf_combat_bevy",
  "sf_console_bevy",
  "sf_controller",
  "sf_controller_bevy",

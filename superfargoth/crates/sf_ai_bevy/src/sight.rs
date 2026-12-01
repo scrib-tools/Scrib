@@ -80,6 +80,9 @@ pub enum AiPerceptionSystems {
     /// Hearing ([`crate::hearing`]), after [`Self::Sight`] (it reads this tick's clock and
     /// resolved profiles), before `ControllerSystems::Drive`.
     Hearing,
+    /// Damage ([`crate::damage`], `MA15b`), after [`Self::Hearing`]; the host orders it after
+    /// whatever writes [`crate::AiDamaged`] (not tied to `ControllerSystems::Drive`).
+    Damage,
 }
 
 /// The perception clock: one tick per `FixedUpdate`, `tick_s` the fixed timestep.
@@ -294,6 +297,7 @@ impl<G: GroundProbe + Resource> Plugin for AiSightPlugin<G> {
                     .in_set(AiPerceptionSystems::Sight),
             );
         crate::hearing::add(app);
+        crate::damage::add(app);
         add_perception_tunables(app);
     }
 }

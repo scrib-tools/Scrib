@@ -28,6 +28,7 @@ pub mod door_openers;
 pub mod door_pass;
 pub mod greeting;
 pub mod head_track;
+pub mod hurt;
 pub mod in_view;
 pub mod labels;
 pub mod lamp_round;

@@ -3,6 +3,13 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## MA15b: damage as a stimulus, forced sight check (2026-12-01)
+
+`sf_ai_bevy::damage`: the host writes `AiDamaged { victim, by, at }`; `apply_damage` (set `AiPerceptionSystems::Damage`,
+after Hearing, free of `Drive` so the host orders it after its damage source) applies `Stimulus::Damage` with `by`
+mapped through `Perceivable` or `AiActor` at the source's feet (pose, else mover, else `at`), and forces the timer.
+Game bridge `mw_walkers_bevy::hurt`: `HitLanded` (credit) after `CombatSystems::Apply`, so the hit tick alerts.
+
 ## MA15a: a landed notify forces a sight check (2026-12-01)
 
 `apply_sight` updates each meter with `update_with`; a delivered notify that raised it forces the observer's

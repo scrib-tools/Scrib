@@ -57,6 +57,7 @@ use sf_records::RecordDb;
 pub mod alloc;
 pub mod ambient;
 mod console;
+pub mod damage;
 pub mod detection;
 pub mod exec;
 #[cfg(feature = "debug")]
@@ -91,6 +92,7 @@ pub use exec::{
 pub use gizmos::AiGizmoVar;
 #[cfg(feature = "debug")]
 pub use perception_gizmos::{AiPerceptionGizmoVar, RecentNoise, RecentNoises};
+pub use damage::AiDamaged;
 pub use detection::{AiDetectionRules, AiVisibilityFactors};
 pub use hearing::{
     AiWeatherMask, HearingConfig, NoiseEvent, NoisePath, NoisePaths, NoisePropagation, NoiseWorld, PortalPaths, StraightLine,
@@ -121,6 +123,8 @@ mod alloc_tests;
 mod ambient_tests;
 #[cfg(test)]
 mod concern_tests;
+#[cfg(test)]
+mod damage_tests;
 #[cfg(test)]
 mod detection_tests;
 #[cfg(test)]
