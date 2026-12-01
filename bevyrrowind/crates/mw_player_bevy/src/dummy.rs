@@ -26,6 +26,8 @@
 //!   tier is `Knockdown` and their poise pool is set aside while armed (a held pool would turn the blow into a
 //!   flinch). The first knockdown that lands disarms it and restores the least tiers; a guarded blow or a dodged one
 //!   leaves it armed.
+//! - **Boss mark** ([`DummyBoss`], owner check CB-18): marked (the sparring level's key), sparring dummies are an
+//!   engaged boss, so the enemy bars show the boss bar for them.
 //! - **Spawn.** The level host calls [`spawn_kind`] for its `dummy*` and `sparring*` spawn points
 //!   ([`DummyKind::of_spawn`]; `levels/arena.ron`, `levels/sparring.ron`).
 
@@ -40,7 +42,7 @@ use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Awa
 use sf_character::Readiness;
 use sf_character_bevy::CharacterReadiness;
 use sf_combat::{Pool, SparSchedule, Tier};
-use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied, HitLanded};
+use sf_combat_bevy::{BossBar, CombatSystems, Combatant, CombatantDied, HitLanded};
 use sf_controller::{GroundProbe, Locomotion};
 use sf_coords::WorldPos;
 use sf_physics_bevy::Physics;
@@ -117,6 +119,16 @@ pub struct KnockdownBlow {
     pub landed: u32,
 }
 
+/// The sparring level's boss mark (owner check CB-18): `marked`, every sparring dummy is an engaged boss
+/// (`sf_combat_bevy::BossBar` named [`BOSS_NAME`]), so it gets the boss bar instead of the target bar; unmarked, none.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DummyBoss {
+    pub marked: bool,
+}
+
+/// A marked sparring dummy's boss bar name (a test level label, as the level's key line).
+pub const BOSS_NAME: &str = "Sparring Partner";
+
 /// A body (the player's, an NPC fighter's) under an armed [`KnockdownBlow`]: its least tier before it.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KnockdownPrimed(pub Tier);
@@ -141,7 +153,8 @@ pub(crate) fn systems<P: GroundProbe + Resource>(app: &mut App) {
     app.init_resource::<ActiveWorldspace>()
         .init_resource::<SparringRules>()
         .init_resource::<KnockdownBlow>()
-        .add_systems(Update, (arm, release::<P>).chain().after(crate::apply_mode))
+        .init_resource::<DummyBoss>()
+        .add_systems(Update, ((arm, release::<P>).chain().after(crate::apply_mode), mark_boss))
         .add_systems(FixedUpdate, spar.in_set(ActionSystems::Command))
         .add_systems(FixedUpdate, dummy_sheet.after(VitalsSystems::Link).before(CombatSystems::Stats))
         // After the sheet death hook (a sheet death is a `CombatantDied` too) and the vitals
@@ -150,6 +163,22 @@ pub(crate) fn systems<P: GroundProbe + Resource>(app: &mut App) {
         // After the vitals refresh (it would put the pool back), before the contacts read it.
         .add_systems(FixedUpdate, prime_knockdown.after(CombatSystems::Stats).before(CombatSystems::Step))
         .add_systems(FixedUpdate, land_knockdown.in_set(CombatSystems::Apply));
+}
+
+/// [`DummyBoss`] onto the sparring dummies: an engaged `BossBar` while marked, none otherwise.
+fn mark_boss(boss: Res<DummyBoss>, mut commands: Commands, dummies: Query<(Entity, Option<&BossBar>), With<Sparring>>) {
+    for (e, bar) in &dummies {
+        match (boss.marked, bar) {
+            (true, Some(b)) if b.engaged => {}
+            (true, _) => {
+                commands.entity(e).insert(BossBar { name: BOSS_NAME.to_owned(), engaged: true });
+            }
+            (false, Some(_)) => {
+                commands.entity(e).remove::<BossBar>();
+            }
+            (false, None) => {}
+        }
+    }
 }
 
 /// The bodies a [`KnockdownBlow`] primes: the player's and the promoted NPC fighters'.

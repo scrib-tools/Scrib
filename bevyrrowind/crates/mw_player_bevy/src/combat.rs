@@ -65,6 +65,8 @@ use sf_combat::{
 use sf_combat_bevy::{
     CombatData, CombatSystems, Combatant, LockMarkerPlugin, LockMarkerTemplate, LockOwner, SfCombatPlugin, SfLockOnPlugin,
 };
+/// The enemy bar options (C30), for the test levels' keys.
+pub use sf_combat_bevy::CombatHudSettings;
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
 use sf_physics_bevy::Physics;
@@ -438,6 +440,10 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
     }
     if !app.is_plugin_added::<LockMarkerPlugin>() {
         app.add_plugins(LockMarkerPlugin);
+    }
+    // Enemy target and boss bars (C30; their options rows come with the settings plugin below).
+    if !app.is_plugin_added::<sf_combat_bevy::EnemyBarsPlugin>() {
+        app.add_plugins(sf_combat_bevy::EnemyBarsPlugin);
     }
     // Difficulty and assists from the options screen (C28c).
     if !app.is_plugin_added::<sf_combat_bevy::settings::CombatSettingsPlugin>() {

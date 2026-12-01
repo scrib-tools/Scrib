@@ -17,7 +17,7 @@ use crate::{CombatData, Combatant, HitLanded};
 
 const PLAYER: CharacterId = CharacterId(1);
 
-fn app() -> App {
+pub(crate) fn app() -> App {
     let mut app = App::new();
     app.add_message::<HitLanded>().init_resource::<ActionTick>().add_plugins(EnemyBarsPlugin);
     app
@@ -39,26 +39,26 @@ fn fighter(id: CharacterId, health: f32) -> Fighter {
 }
 
 /// A combatant `z` metres ahead of the origin with `health` of 100.
-fn spawn(app: &mut App, id: CharacterId, z: f32, health: f32) -> Entity {
+pub(crate) fn spawn(app: &mut App, id: CharacterId, z: f32, health: f32) -> Entity {
     let character = ActionCharacter::new(id, ActionState::new(RuleKey::of("idle")), CharacterParams::default());
     let body = ActionBody::new(Locomotion::new(WorldPos::ORIGIN.offset(Vec3::Z * z), 0.0), MoverParams::default(), WorldPos::ORIGIN);
     app.world_mut().spawn((character, body, Combatant::new(fighter(id, health)))).id()
 }
 
-fn player(app: &mut App) -> Entity {
+pub(crate) fn player(app: &mut App) -> Entity {
     let e = spawn(app, PLAYER, 0.0, 100.0);
     app.world_mut().entity_mut(e).insert(PlayerControls);
     e
 }
 
 /// One frame at gameplay tick `n`.
-fn frame(app: &mut App, n: u32) -> EnemyBars {
+pub(crate) fn frame(app: &mut App, n: u32) -> EnemyBars {
     app.world_mut().resource_mut::<ActionTick>().0 = Tick(n);
     app.update();
     app.world().resource::<EnemyBars>().clone()
 }
 
-fn hit(app: &mut App, attacker: Entity, defender: Entity) {
+pub(crate) fn hit(app: &mut App, attacker: Entity, defender: Entity) {
     app.world_mut().write_message(HitLanded {
         attacker,
         defender,

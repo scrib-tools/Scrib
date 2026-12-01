@@ -70,6 +70,19 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   at Strength 50) + `mw_player_bevy` `the_player_armour_override_dresses_the_player_and_sets_its_load` (pieces, weight, load class,
   refill). The class depends on the player's Strength; the line shows the live one. Status: awaiting owner (2026-12-01).
 
+### CB-18: Enemy health bars: target bar with damage trail, boss bar, poise meter (C30)
+- Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`, F to draw). Extra keys on the line: **V** marks the
+  sparring partner as a boss (its bar moves to the bottom with a name), **Z** turns the poise (stance) meter under the bars on and
+  off; the line confirms each press. MMB locks (third person; first person has no lock: hit or swing at it). Ask every question in
+  third, then first person (Tab).
+- (1) Hitting the partner, does the bar over its head show how much each hit took (a pale chunk that lingers, then drains)? (2) Stop
+  hitting (unlocked): does the bar go away a few seconds later, fading, in both views? (3) V on: does the boss bar at the bottom read
+  at a glance, with no second bar over its head? (4) Z on: can you tell a poise break is close from the meter?
+- Reachable: `mw_player_bevy` `the_sparring_partner_can_be_locked_hit_and_marked_a_boss` (the game's combat setup: the lock key
+  locks the partner and the bars show it, a player hit shows it, the boss mark gives the named boss bar and no target bar) +
+  `mw_exterior_bevy` `the_boss_and_poise_meter_keys_flip_and_the_line_confirms_each` + `sf_combat_bevy` `tests_bar_nodes` (nodes
+  follow the view-model, over the enemy through the player camera). Status: awaiting owner (2026-12-01).
+
 ### CB-6: Spammable roll: press during a move rolls at once, mashing chains (roll-chain, 2026-11-25)
 - Bake first (`bevyrrowind bake`: roll rate changed). `cargo dev scene level-sparring` (cameras `behind`, `side`), F11, F to draw.
 - Feel for: mash Shift: rolls chain every ~0.58 s with no dead time (was ~0.9-1.3 s, presses dropped); Shift pressed during an

@@ -220,6 +220,73 @@ fn the_lock_key_locks_the_training_dummy_and_a_second_press_releases_it() {
     assert!(app.world().get::<sf_camera_bevy::LockOn>(player).is_none());
 }
 
+/// CB-18 is reachable (C30b): in the game's combat setup the sparring partner is a fighter the lock key locks, so the
+/// enemy bars show it at full alpha; unlocked, a hit by the player shows it too; the level's boss mark gives it the
+/// boss bar (named) and takes it off the target bar; unmarked, the boss bar goes.
+#[test]
+fn the_sparring_partner_can_be_locked_hit_and_marked_a_boss() {
+    use sf_combat_bevy::{EnemyBars, HitLanded};
+    let (mut app, player) = armed();
+    dummy::systems::<Statics>(&mut app);
+    let root = app.world_mut().spawn_empty().id();
+    // 3 m ahead of the start (z 10, facing +Z): out of the partner's reach, so it never strikes.
+    let d = dummy::spawn_kind(&mut app.world_mut().commands(), 0, dummy::DummyKind::Sparring, (WorldPos::ORIGIN.offset(Vec3::new(0.0, 0.0, 13.0)), std::f32::consts::PI), root);
+    app.world_mut().flush();
+    for _ in 0..30 {
+        app.update();
+    }
+    assert!(app.world().get::<Combatant>(d).is_some(), "the partner is a fighter");
+    let mut q = app.world_mut().query_filtered::<Entity, With<Action<sf_combat_bevy::LockOnAction>>>();
+    let lock = q.single(app.world()).expect("one lock action");
+    let press = |app: &mut App| {
+        mock(app, lock, true);
+        for _ in 0..3 {
+            app.update();
+        }
+        app.world_mut().entity_mut(lock).insert(ActionMock::new(TriggerState::None, false, MockSpan::Manual));
+        for _ in 0..3 {
+            app.update();
+        }
+    };
+    let bars = |app: &App| app.world().resource::<EnemyBars>().clone();
+    assert_eq!(bars(&app), EnemyBars::default(), "nothing before a lock or a hit");
+    press(&mut app);
+    let target = bars(&app).target.expect("locked: the partner's bar");
+    assert_eq!((target.entity, target.alpha), (d, 1.0));
+    assert!(target.health > 0.0 && target.health <= 1.0);
+    press(&mut app);
+    assert_eq!(bars(&app).target, None, "released, no hit yet");
+
+    // A hit by the player (the message the combat step writes) shows it without a lock.
+    let hit = HitLanded {
+        attacker: player,
+        defender: d,
+        hit: 0,
+        point: WorldPos::ORIGIN,
+        kind: sf_action::TagId::of("slash"),
+        tier: sf_combat::Tier::Small,
+        side: sf_combat::Side::default(),
+        guard: sf_combat::GuardResult::default(),
+        feel: sf_action::TagId::of("medium"),
+        credit: Some(player),
+        damage: sf_combat::Dealt::default(),
+        buildup: sf_combat::Dealt::default(),
+    };
+    app.world_mut().write_message(hit);
+    app.update();
+    assert_eq!(bars(&app).target.map(|t| t.entity), Some(d));
+
+    // The level's boss mark: the boss bar, named, and no target bar for the same enemy.
+    app.world_mut().resource_mut::<dummy::DummyBoss>().marked = true;
+    app.update();
+    let b = bars(&app);
+    assert_eq!(b.boss.as_ref().map(|b| (b.entity, b.name.as_str())), Some((d, dummy::BOSS_NAME)));
+    assert_eq!(b.target, None);
+    app.world_mut().resource_mut::<dummy::DummyBoss>().marked = false;
+    app.update();
+    assert_eq!(bars(&app).boss, None);
+}
+
 /// C1c part 2a: locked on, a sideways stick circles the training dummy while the body keeps
 /// facing it (strafe locomotion; the strafe clips are C1c-2b).
 #[test]

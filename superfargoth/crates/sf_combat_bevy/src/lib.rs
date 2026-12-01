@@ -44,6 +44,7 @@ use sf_combat::{
 };
 use sf_coords::WorldPos;
 
+pub mod bar_nodes;
 pub mod bars;
 pub mod feel;
 pub mod lock;
@@ -51,6 +52,8 @@ pub mod marker;
 pub mod settings;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_bar_nodes;
 #[cfg(test)]
 mod tests_bars;
 #[cfg(test)]
@@ -60,6 +63,7 @@ mod tests_marker;
 #[cfg(test)]
 mod tests_settings;
 
+pub use bar_nodes::{BarKind, EnemyBarNode, EnemyBarStyle};
 pub use bars::{BossBar, BossBarView, CombatHudSettings, EnemyBars, EnemyBarsPlugin, EnemyBarsTuning, TargetBar};
 pub use feel::{HitFeelCue, HitFeelSettings, HitMaterial};
 pub use lock::{LockConfig, LockOnAction, LockOwner, SfLockOnPlugin, spawn_lock_action};

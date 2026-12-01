@@ -18,6 +18,9 @@
 //! - **I** arms the knockdown blow (owner check CB-3c, `mw_player_bevy::dummy::KnockdownBlow`): the sparring
 //!   partner's next blow that lands unguarded knocks the player down (Morrowind's knockdown, then the get-up;
 //!   no physics layer takes the player's body yet); the line says "armed" until it lands. Shift with no direction backsteps.
+//! - **V** marks the sparring partner as a boss (owner check CB-18, `mw_player_bevy::dummy::DummyBoss`): the enemy
+//!   bars show its boss bar at the bottom instead of the bar over its head; **Z** turns the poise (stance) meter under
+//!   the enemy bars on and off (`CombatHudSettings::poise`, the options row's value until the options change it).
 //! - **Townspeople** (owner check CB-17a): two level actors (`levels/sparring.ron`) 4 m east of the start become
 //!   fighters near the drawn sword (`mw_player_bevy::npc_fighters`): they flinch, fall to the armed knockdown blow
 //!   (I now primes them too) and die; they never strike back.
@@ -28,8 +31,8 @@
 //! key's confirmation (owner 2026-11-26: minimal overlay, a visible confirmation of every action).
 
 use bevy::prelude::*;
-use mw_player_bevy::combat::{CombatTuning, PlayerView, live_tunables};
-use mw_player_bevy::dummy::KnockdownBlow;
+use mw_player_bevy::combat::{CombatHudSettings, CombatTuning, PlayerView, live_tunables};
+use mw_player_bevy::dummy::{DummyBoss, KnockdownBlow};
 use mw_player_bevy::move_preview::{self, MovePreview, POSE_MOVES};
 use mw_player_bevy::poise::{DummyPoise, PlayerLoad, PoiseOverride};
 use sf_action::LoadClass;
@@ -56,6 +59,11 @@ pub const MOVES_KEY: KeyCode = KeyCode::KeyJ;
 
 /// Arms the knockdown blow (CB-3c).
 pub const KNOCKDOWN_KEY: KeyCode = KeyCode::KeyI;
+
+/// Marks the sparring partner as a boss (CB-18).
+pub const BOSS_KEY: KeyCode = KeyCode::KeyV;
+/// Turns the enemy bars' poise meter on and off (CB-18).
+pub const POISE_METER_KEY: KeyCode = KeyCode::KeyZ;
 
 /// The player's words for [`POSE_MOVES`], in the same order.
 pub const MOVE_LABELS: [&str; 9] =
@@ -84,6 +92,8 @@ pub fn add(app: &mut App) {
         .init_resource::<LastPress>()
         .init_resource::<MoveCursor>()
         .init_resource::<KnockdownBlow>()
+        .init_resource::<DummyBoss>()
+        .init_resource::<CombatHudSettings>()
         .add_systems(Startup, spawn_overlay)
         .add_systems(Update, (keys, read_tunables, overlay).chain().before(mw_player_bevy::combat::retune_sheet).before(mw_player_bevy::combat::follow_tuning));
 }
@@ -91,7 +101,7 @@ pub fn add(app: &mut App) {
 fn spawn_overlay(mut commands: Commands) {
     commands.spawn((
         SparringLabText,
-        Text::new(line(false, &CombatTuning::default(), PoiseOverride::default(), (None, None), None, false, "")),
+        Text::new(line(false, &CombatTuning::default(), PoiseOverride::default(), (None, None), None, (false, false, false), "")),
         TextFont::from_font_size(15.0),
         TextColor(Color::srgb(0.95, 0.95, 0.85)),
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
@@ -114,7 +124,7 @@ fn load_label((weight, class): (f32, LoadClass)) -> String {
 }
 
 /// The overlay's text: what is live (with the dummy's poise, current/max, and the player's worn weight and load
-/// class as `(dummy, player)`, the last key-pose move played and whether the knockdown blow is armed), the keys, the
+/// class as `(dummy, player)`, the last key-pose move played and `(knockdown blow armed, boss marked, poise meter on)`), the keys, the
 /// last press's confirmation.
 pub fn line(
     first_person: bool,
@@ -122,7 +132,7 @@ pub fn line(
     poise: PoiseOverride,
     (dummy, player): Fighters,
     moved: Option<&str>,
-    knock: bool,
+    (knock, boss, meter): (bool, bool, bool),
     last: &str,
 ) -> String {
     let view = if first_person { "first person" } else { "third person" };
@@ -130,7 +140,7 @@ pub fn line(
     let pool = dummy.map_or_else(|| "none".to_owned(), |(cur, max)| format!("{cur:.0}/{max:.0}"));
     let load = player.map_or_else(|| "none".to_owned(), load_label);
     let keys = format!(
-        "Tab view: {view} | K clips: {} | N hit feel: {} | L dummy armour: {} | U poise: {} (dummy {pool}) | M my armour: {} ({load}) | J move: {} | I knockdown blow: {} | F ready, LMB light, R heavy, RMB guard, Shift roll (no direction: backstep), MMB lock",
+        "Tab view: {view} | K clips: {} | N hit feel: {} | L dummy armour: {} | U poise: {} (dummy {pool}) | M my armour: {} ({load}) | J move: {} | I knockdown blow: {} | V boss bar: {} | Z poise meter: {} | F ready, LMB light, R heavy, RMB guard, Shift roll (no direction: backstep), MMB lock",
         t.source.label(),
         on_off(t.hit_feel),
         poise.dummy.label(),
@@ -138,10 +148,13 @@ pub fn line(
         poise.player.label(),
         moved.unwrap_or("none"),
         if knock { "armed" } else { "off" },
+        on_off(boss),
+        on_off(meter),
     );
     if last.is_empty() { keys } else { format!("{keys} | {last}") }
 }
 
+#[allow(clippy::too_many_arguments)] // system parameters
 fn keys(
     input: Option<Res<ButtonInput<KeyCode>>>,
     mut tuning: ResMut<CombatTuning>,
@@ -150,8 +163,17 @@ fn keys(
     mut cursor: ResMut<MoveCursor>,
     mut preview: ResMut<MovePreview>,
     mut knock: ResMut<KnockdownBlow>,
+    (mut boss, mut hud): (ResMut<DummyBoss>, ResMut<CombatHudSettings>),
 ) {
     let Some(input) = input else { return };
+    if input.just_pressed(BOSS_KEY) {
+        boss.marked = !boss.marked;
+        last.0 = format!("boss bar set: {}", if boss.marked { "ON" } else { "OFF" });
+    }
+    if input.just_pressed(POISE_METER_KEY) {
+        hud.poise = !hud.poise;
+        last.0 = format!("poise meter set: {}", if hud.poise { "ON" } else { "OFF" });
+    }
     if input.just_pressed(KNOCKDOWN_KEY) {
         knock.armed = !knock.armed;
         (if knock.armed { "knockdown blow armed" } else { "knockdown blow off" }).clone_into(&mut last.0);
@@ -203,10 +225,11 @@ fn overlay(
     last: Res<LastPress>,
     preview: Res<MovePreview>,
     knock: Res<KnockdownBlow>,
+    (boss, hud): (Res<DummyBoss>, Res<CombatHudSettings>),
     mut text: Query<&mut Text, With<SparringLabText>>,
 ) {
     let moved = preview.playing.as_deref().and_then(|p| POSE_MOVES.iter().position(|m| *m == p)).map(|i| MOVE_LABELS[i]);
-    let s = line(view.first_person, &tuning, *poise, (dummy.pool(), player.load()), moved, knock.armed, &last.0);
+    let s = line(view.first_person, &tuning, *poise, (dummy.pool(), player.load()), moved, (knock.armed, boss.marked, hud.poise), &last.0);
     for mut t in &mut text {
         if t.0 != s {
             t.0.clone_from(&s);
@@ -291,7 +314,7 @@ mod tests {
         press(&mut app, POISE_KEY);
         assert!(!app.world().resource::<PoiseOverride>().on);
         assert!(shown(&mut app).contains("U poise: OFF") && shown(&mut app).ends_with("poise set: OFF"));
-        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), (Some((37.4, 100.0)), None), None, false, "").contains("(dummy 37/100)"));
+        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), (Some((37.4, 100.0)), None), None, (false, false, false), "").contains("(dummy 37/100)"));
     }
 
     /// CB-19's key: M cycles the player's armour (own → bare → glass → bonemold → ebony → daedric → own); the line
@@ -318,7 +341,7 @@ mod tests {
             assert!(s.contains(&format!("| M my armour: {label} (")) && s.ends_with(&format!("my armour set: {label}")), "{s}");
         }
         assert_eq!(app.world().resource::<PoiseOverride>().dummy, mw_player_bevy::poise::DummyOutfit::Own, "the dummy's armour untouched");
-        let s = line(false, &CombatTuning::default(), PoiseOverride::default(), (None, Some((206.4, LoadClass::Heavy))), None, false, "");
+        let s = line(false, &CombatTuning::default(), PoiseOverride::default(), (None, Some((206.4, LoadClass::Heavy))), None, (false, false, false), "");
         assert!(s.contains("| M my armour: own (206 wt, heavy roll) |"), "{s}");
     }
 
@@ -377,7 +400,26 @@ mod tests {
         assert_eq!(app.world().resource::<MoveCursor>().0, 9);
         press(&mut app, MOVES_KEY);
         assert!(shown(&mut app).ends_with("move 1/9: backstep"), "{}", shown(&mut app));
-        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), (None, None), Some("kick"), false, "").contains("| J move: kick |"));
+        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), (None, None), Some("kick"), (false, false, false), "").contains("| J move: kick |"));
+    }
+
+    /// CB-18's keys: V marks the sparring partner as a boss and Z turns the poise meter on, each back off on a second
+    /// press; the line says which and confirms each press. What the mark does to the bars: `mw_player_bevy`
+    /// `the_sparring_partner_can_be_locked_hit_and_marked_a_boss` (the reachability test).
+    #[test]
+    fn the_boss_and_poise_meter_keys_flip_and_the_line_confirms_each() {
+        let mut app = lab();
+        assert!(shown(&mut app).contains("| V boss bar: OFF | Z poise meter: OFF |"), "{}", shown(&mut app));
+        press(&mut app, BOSS_KEY);
+        assert!(app.world().resource::<DummyBoss>().marked);
+        assert!(shown(&mut app).contains("V boss bar: ON") && shown(&mut app).ends_with("boss bar set: ON"), "{}", shown(&mut app));
+        press(&mut app, POISE_METER_KEY);
+        assert!(app.world().resource::<CombatHudSettings>().poise);
+        assert!(shown(&mut app).contains("Z poise meter: ON") && shown(&mut app).ends_with("poise meter set: ON"), "{}", shown(&mut app));
+        press(&mut app, BOSS_KEY);
+        press(&mut app, POISE_METER_KEY);
+        assert!(!app.world().resource::<DummyBoss>().marked && !app.world().resource::<CombatHudSettings>().poise);
+        assert!(shown(&mut app).ends_with("poise meter set: OFF"), "{}", shown(&mut app));
     }
 
     /// CB-3c's key: I arms the knockdown blow and disarms it, the line says which and confirms each press. What the

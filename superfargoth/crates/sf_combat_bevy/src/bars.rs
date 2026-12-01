@@ -91,7 +91,7 @@ pub struct EnemyBarsTuning {
     pub trail: TrailTuning,
 }
 
-/// The enemy bars view-model. Needs `SfCombatPlugin` (fighters, [`HitLanded`]); the settings
+/// The enemy bars: the view-model and its nodes ([`crate::bar_nodes`]). Needs `SfCombatPlugin` (fighters, [`HitLanded`]); the settings
 /// bridge (`CombatSettingsPlugin`) is optional (without it: [`CombatHudSettings::default`]).
 pub struct EnemyBarsPlugin;
 
@@ -101,6 +101,7 @@ impl Plugin for EnemyBarsPlugin {
             .init_resource::<CombatHudSettings>()
             .init_resource::<EnemyBarsTuning>()
             .add_systems(PostUpdate, update_enemy_bars);
+        crate::bar_nodes::add(app);
     }
 }
 

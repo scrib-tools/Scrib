@@ -15,6 +15,11 @@ pub const TARGET_FADE_S: Def<f32> = def!(float "combat.hud.target.fade_s" = 0.5)
     .unit(Unit::Seconds)
     .help("Linear fade-out of the target bar after its hold")
     .net(Net::Presentation);
+pub const TARGET_ABOVE_M: Def<f32> = def!(float "combat.hud.target.above_m" = 0.6)
+    .range(0.0, 2.0)
+    .unit(Unit::Meters)
+    .help("How far above the enemy's aim point (chest) the target bar sits")
+    .net(Net::Presentation);
 pub const TRAIL_DELAY_S: Def<f32> = def!(float "combat.hud.trail.delay_s" = 0.6)
     .range(0.0, 2.0)
     .unit(Unit::Seconds)
@@ -31,11 +36,13 @@ pub const TRAIL_RATE: Def<f32> = def!(float "combat.hud.trail.rate" = 0.6)
 pub struct TargetTuning {
     pub hold_s: f32,
     pub fade_s: f32,
+    /// Metres above the target's aim point.
+    pub above_m: f32,
 }
 
 impl Default for TargetTuning {
     fn default() -> Self {
-        Self { hold_s: TARGET_HOLD_S.default_value(), fade_s: TARGET_FADE_S.default_value() }
+        Self { hold_s: TARGET_HOLD_S.default_value(), fade_s: TARGET_FADE_S.default_value(), above_m: TARGET_ABOVE_M.default_value() }
     }
 }
 

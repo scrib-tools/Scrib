@@ -161,3 +161,13 @@ lowest id. The `combat.hud.target.*` / `combat.hud.trail.*` tunables and the pur
 `sf_combat::hud` (beside `combat.feel.*`; no new dependency), re-exported by `bars`. Settings rows in
 `settings::records` (group `hud`), `hud_from_settings` before the view-model. Not yet in the game: C30b adds the plugin
 with the nodes. Tests: `tests_bars.rs` (all "Tests" but nodes), `tests_settings.rs` (rows, same-frame change).
+
+## As built (C30b, 2026-12-01)
+
+`sf_combat_bevy/src/bar_nodes.rs` (added by `EnemyBarsPlugin`): one hidden root per bar (`EnemyBarNode`: track, trail and
+health fills, poise strip, boss name `Text`), drawn from `EnemyBars` in `PostUpdate` after the view-model, before the UI
+layout; the target bar is projected above the aim point + `combat.hud.target.above_m` through the first active
+`PlayerCamera` (`project_marker`), its colours carry the fade. `EnemyBarStyle` (logical px, colours) is set by the host;
+the HUD-template copy is not built (the HUD bars' fill colours are themed widgets with no node to copy). Game:
+`mw_player_bevy::combat` adds the plugin; `dummy::DummyBoss` marks sparring dummies as an engaged `BossBar`; lab keys
+V (boss) and Z (poise meter). Owner check CB-18.
