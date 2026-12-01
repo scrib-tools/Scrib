@@ -4,7 +4,8 @@
 //! [`TintTarget`], the provider's [`PhysicsPose`] and the gate's [`AnimLod`] all live there.
 //!
 //! - `FixedUpdate`, [`TintSystems`] chained: **Admit** (takeover claims, unloads, off-screen, then this tick's
-//!   [`TintRequested`]: gate, cap, preemption; a refusal writes [`TintFallbackPlay`] the same tick), **Provider**
+//!   [`TintRequested`]: gate, cap, preemption; a refusal writes [`TintFallbackPlay`] the same tick, and a refused
+//!   blow kicks the graph's `HitReact` springs, [`play_fallback`]), **Provider**
 //!   (the game's: readies bodies for an added [`ActiveTint`], steps them toward [`TintTarget`] at
 //!   `sample.strength`, writes [`TintFeedback`], [`PhysicsBodies`] and the root's [`PhysicsPose`]; drops them when
 //!   `ActiveTint` goes), **Advance** (feedback, envelopes, ends: [`TintEnded`]).
@@ -22,7 +23,7 @@ use std::collections::BTreeMap;
 use bevy_app::{App, FixedUpdate, Plugin, PostUpdate};
 use bevy_camera::Camera;
 use bevy_ecs::prelude::*;
-use bevy_math::Vec3;
+use bevy_math::{Quat, Vec3};
 use bevy_time::{Fixed, Time};
 use bevy_transform::components::GlobalTransform;
 use sf_anim::Trs;
@@ -32,7 +33,7 @@ use sf_anim::tint::{
 };
 use sf_tunables_bevy::TunablesAppExt;
 
-use crate::{AnimLod, AnimSystems, AnimTier, Animator, PhysicsPose};
+use crate::{AnimLod, AnimSystems, AnimTier, Animator, Hit, PhysicsPose};
 
 /// A host asks for a tint (a hit, an injury, a state).
 #[derive(Message, Clone, Copy, Debug)]
@@ -157,7 +158,7 @@ impl Plugin for TintPlugin {
             .init_resource::<TintConfig>()
             .init_resource::<Tints>()
             .configure_sets(FixedUpdate, (TintSystems::Admit, TintSystems::Provider, TintSystems::Advance).chain())
-            .add_systems(FixedUpdate, admit.in_set(TintSystems::Admit))
+            .add_systems(FixedUpdate, (admit, play_fallback).chain().in_set(TintSystems::Admit))
             .add_systems(FixedUpdate, advance.in_set(TintSystems::Advance))
             .add_systems(PostUpdate, copy_target.after(AnimSystems::Evaluate).before(AnimSystems::Apply));
         bind_tunables(app);
@@ -339,6 +340,32 @@ fn admit(
                 });
             }
         }
+    }
+}
+
+/// A refused tint's fallback (spec "Hits: bands and combat tiers": refused -> the `HitReact` kick): a request with a
+/// blow kicks the root's graph `HitReact` springs at the blow's point and direction (model frame), strength = the
+/// request's intensity (x the gain of a `HitReact` fallback). An `Additive` fallback's slot is not mapped to a layer
+/// yet (`AN41c`; an unmapped alias plays the kick), so every kind's blow is the kick for now; no blow, no kick.
+#[allow(clippy::needless_pass_by_value)]
+pub fn play_fallback(mut fallbacks: MessageReader<TintFallbackPlay>, mut roots: Query<(&mut Animator, Option<&GlobalTransform>)>) {
+    for f in fallbacks.read() {
+        let Some(blow) = f.impulse else { continue };
+        let gain = match &f.fallback {
+            TintFallback::HitReact { gain } => *gain,
+            TintFallback::Additive { .. } => 1.0,
+            TintFallback::None => continue,
+        };
+        if blow.impulse.length_squared() < 1e-12 {
+            continue;
+        }
+        let Ok((mut animator, at)) = roots.get_mut(f.root) else { continue };
+        let (scale, rotation) = at.map_or((1.0, Quat::IDENTITY), |t| {
+            let (s, r, _) = t.to_scale_rotation_translation();
+            (s.y.max(1e-6), r)
+        });
+        let inverse = rotation.inverse();
+        animator.instance.hit(Hit { point: inverse * blow.point / scale, direction: inverse * blow.impulse, strength: f.intensity * gain, joint: blow.joint });
     }
 }
 

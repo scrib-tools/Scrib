@@ -103,7 +103,9 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   gate, cap, `TintBook`, tunables `anim.tint.*`) and `sf_anim_bevy::tint::TintPlugin` (FixedUpdate Admit / Provider /
   Advance). The root is the `Animator` entity; `TintTarget` = `GraphOutput::animated` (the pose before the physics stage,
   `sf_anim_graph/src/instance.rs`); the provider's `PhysicsPose` blends per joint as the graph's last stage, root motion
-  keeps running under `ActiveTint` (`apply_root_and_events`). Provider: Delirium's partial ragdoll (wiki physics).
+  keeps running under `ActiveTint` (`apply_root_and_events`). Provider: Delirium's partial ragdoll (wiki physics). A refused
+  request with a blow kicks the graph's `HitReact` springs (`tint::play_fallback`, Admit). Asked by combat's Medium and
+  Large hits on fighters (AN41a, `mw_player_bevy/src/hit_tint.rs`; `mw.tint.{medium,large}.*`, never the player).
 
 ## Bevy features used
 Skinning and transform propagation only; graph, IK and LOD are ours (Bevy's `AnimationGraph` has no

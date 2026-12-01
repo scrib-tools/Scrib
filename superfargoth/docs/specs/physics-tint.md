@@ -424,3 +424,29 @@ the game with takeovers mixed in; the headless print says 8 would fit too, not t
   threads equal the serial run to 1e-4 m), `mw_delirium_bevy/tests/tint_pool.rs` (four agents as tasks on Bevy's
   `ComputeTaskPool` stand again; ignored `tint_cap_count`: step ms at N = 1-8). Not yet covered by a headless test: the
   ECS systems `provide` / `show` on a real character (AN41a's reachability test drives them).
+
+**AN41a (2026-12-01): combat's Medium and Large hits ask for a Stagger.** No research: the spec's "Hits" table covers it.
+`mw_player_bevy::hit_tint` (FixedUpdate, after `CombatSystems::Apply`, before `TintSystems::Admit`) turns each `HitLanded`
+of tier Medium or Large (a held guard is `Additive`, never asks) into one `TintRequested` on the defender's animated body
+(its own `CharacterBody`, a promoted NPC fighter, else its avatar child's: the dummies); values `mw_combat::tint`
+(`mw.tint.{medium,large}.intensity` 0.6 / 1.0, `mw.tint.{medium,large}.impulse_ns` 15 / 25 N s, Guess, read through
+`CombatTuning`; intensity 0 = no request, the clip alone, the A/B arm). The blow: level, from the attacker's `ActionBody`
+toward the defender's (no attacker body: from the hit point inward), at the hit point relative to the body; regions are
+the profile's (UPPER) for both tiers: `HitLanded` carries no struck joint yet, so Medium's "from the struck joint" waits
+for it. Differences from "Design", and why:
+- **The player gets no request** (owner answer 2: no tint on the player's own body before AN42), so no fallback kick
+  either: the player's reactions are unchanged. Beast races and creatures are asked; the provider has no body for them,
+  `Unsupported`, and they play the fallback (owner rule).
+- **The fallback kick is the framework's** (`sf_anim_bevy::tint::play_fallback`, in Admit after `admit`): a refused
+  request with a blow kicks the root's graph `HitReact` springs at the blow (model frame), strength = intensity (x the
+  gain of a `HitReact` fallback). `Additive` fallback slots are not mapped to layers yet (AN41c), so every refused blow is
+  the kick; any host's request gets it, no host code.
+- Walkers' physics-impact band (`band.min_ns`..`band.max_ns`) is not wired yet (optional in this row; today's push
+  takeover stays).
+- Tests: `mw_combat` `tint` (tiers, intensity 0), `mw_player_bevy` `hit_tint` (request shape, the store's override
+  reaches the trigger), `sf_anim_bevy` `a_refused_blow_kicks_the_hit_react_springs`, and the reachability test
+  `mw_delirium_bevy/tests/tint_hit.rs` over the real path except the hit's source and the clip: the real `base_anim.nif`
+  skeleton (rest-pose idle), a fighter (`ActionBody` + `CharacterBody`) marked capable, pool built off the frame, a written
+  Large `HitLanded` -> the trigger -> Admit -> `provide` (one pooled agent taken, `Ready`, never `Failed`) -> `show`
+  (weight 0.80 peak, upper body 8.7 deg off the clip at most) -> ends `Time` after 42 ticks, `PhysicsPose` gone; intensity
+  0: no request. Owner check CB-21 (scene `level-sparring`).

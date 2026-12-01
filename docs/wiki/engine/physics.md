@@ -68,7 +68,9 @@ partial ragdoll (`vendor/delirium/src/partial.rs`, `Mode::Legs`: legs and pelvis
 pool of `anim.tint.cap` per skeleton built on `AsyncComputeTaskPool` (5.75 ms each; a start re-poses one in 4 us), run at
 the authored size in the root's sim frame (unscaled model pose, root motion included), stepped one task each on
 `ComputeTaskPool` (one inline); a fall (`Knocked`/`Stumbled`/`Fell`, walkers only: action characters never break) is
-promoted to a takeover. Takeovers write `TakeoverStarted` and `PhysicsBodies.takeovers` counts them for the cap.
+promoted to a takeover. Takeovers write `TakeoverStarted` and `PhysicsBodies.takeovers` counts them for the cap. Combat's
+Medium and Large hits on fighters ask it for a `Stagger` (AN41a, `mw_player_bevy/src/hit_tint.rs`; reachability over the
+real provider: `mw_delirium_bevy/tests/tint_hit.rs`).
 
 ## Bevy features used
 

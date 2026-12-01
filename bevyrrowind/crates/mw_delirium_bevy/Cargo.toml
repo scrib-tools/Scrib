@@ -44,7 +44,16 @@ workspace-hack.workspace = true
 mw_anim.workspace = true
 mw_install.workspace = true
 mw_nif.workspace = true
+# The hit tint test (AN41a): combat's trigger (`mw_player_bevy::hit_tint`) on a landed hit, through this provider.
+mw_player_bevy.workspace = true
 mw_vfs.workspace = true
+sf_action.workspace = true
+sf_anim_graph.workspace = true
+sf_bake.workspace = true
+sf_character.workspace = true
+sf_combat.workspace = true
+sf_combat_bevy.workspace = true
+sf_tunables_bevy.workspace = true
 sf_vfs.workspace = true
 
 [lints]

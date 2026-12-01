@@ -183,3 +183,25 @@ fn target_is_the_animated_pose_and_root_motion_runs() {
     let z = app.world().get::<Transform>(root).unwrap().translation.z;
     assert!(z > 0.3, "root motion keeps moving a tinted root (weight > 0): {z}");
 }
+
+/// Spec "Hits: bands and combat tiers": a refused request with a blow kicks the graph's `HitReact` springs (the
+/// fallback); one without a blow plays nothing.
+#[test]
+fn a_refused_blow_kicks_the_hit_react_springs() {
+    use sf_anim::tint::TintImpulse;
+    let asset = crate::tests::walk_asset_with(r#"HitReact(joints: [(Joint("spine"), 1.0), (Joint("chest"), 1.0), (Joint("head"), 1.0)], depth: 3, falloff: 0.5, gain: 0.35, max_angle: 0.5235988, halflife: 0.12, max_lod: 2)"#);
+    let mut app = app();
+    let kicked = spawn_plain(&mut app, &asset, AnimTier::A0);
+    let still = spawn_plain(&mut app, &asset, AnimTier::A0);
+    app.update();
+    let blow = TintImpulse { point: Vec3::new(0.0, 1.3, 0.2), impulse: Vec3::new(0.0, 0.0, -25.0), joint: None };
+    let request = TintRequest { impulse: Some(blow), ..TintRequest::new(TintKind::Stagger, 1.0, TintPriority::Hit, 0) };
+    app.world_mut().write_message(TintRequested { root: kicked, request });
+    stagger(&mut app, still);
+    app.update();
+    app.update();
+    assert_eq!(app.world().resource::<Log>().fallbacks, vec![(kicked, Refusal::Unsupported), (still, Refusal::Unsupported)]);
+    let reaction = |e: Entity| app.world().get::<Animator>(e).unwrap().instance.hit_reaction();
+    assert!(reaction(kicked) > 0.01, "the refused blow kicked the springs: {}", reaction(kicked));
+    assert!(reaction(still) < 1e-6, "no blow, no kick: {}", reaction(still));
+}

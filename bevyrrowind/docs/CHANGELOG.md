@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (delirium-combat, AN41a): a heavy hit (the third light swing's chop, the heavies) now makes the dummy or the person you fight give physically in the upper body along the blow while its stagger plays, then come back; the player's own body is unchanged. Awaits the owner's look (CB-21, level-sparring).
 - 2026-12-01 (delirium-combat, AN40a/b): the engine can now give a character's upper body a short physical sway over whatever it is animating (the "physics tint"), on Delirium's partial ragdoll with its legs on the clip; nothing asks for it yet (the hit triggers come next), no visible change.
 - 2026-12-01 (delirium-combat, BG-168): knocked down or killed in a fight, the player and the people you fight now fall as physical bodies (Delirium), along the blow, instead of playing a canned fall; they get up from where they land.
 - 2026-12-01 (npc-ai, AI15b): NPCs who hold a grudge now act on it: they shout once, walk up to the person who hurt them and square up, search where they last saw them if they slip away, and go back to what they were doing once the fight is forgotten. A fight beats any errand. (Swinging at you is combat's side, next.)

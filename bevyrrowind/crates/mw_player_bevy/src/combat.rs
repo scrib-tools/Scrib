@@ -163,6 +163,8 @@ pub struct CombatTuning {
     pub load_tiers: sf_combat::LoadTiers,
     /// How far a landed hit is heard (C15, `mw_combat::noise`).
     pub noise: mw_combat::noise::NoiseParams,
+    /// Medium and Large reactions' physics stagger (`AN41a`, `mw_combat::tint`; `crate::hit_tint`).
+    pub tint: mw_combat::tint::HitTintParams,
 }
 
 impl Default for CombatTuning {
@@ -176,6 +178,7 @@ impl Default for CombatTuning {
             knockdown_impulse_per_mv: mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(),
             npc: mw_combat::npc::NpcParams::default(),
             noise: mw_combat::noise::NoiseParams::default(),
+            tint: mw_combat::tint::HitTintParams::default(),
             load: mw_combat::load::LoadParams::default(),
             load_tiers: sf_combat::LoadTiers::default(),
         }
@@ -201,13 +204,15 @@ impl CombatTuning {
         self.knockdown_impulse_per_mv = read(&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV);
         self.npc = mw_combat::npc::NpcParams::from_values(&read);
         self.noise = mw_combat::noise::NoiseParams::from_values(&read);
+        self.tint = mw_combat::tint::HitTintParams::from_values(&read);
         self.load = mw_combat::load::LoadParams::from_values(&read);
         self.load_tiers = sf_combat::LoadTiers::from_values(&read);
     }
 }
 
 /// The tunables [`CombatTuning`] reads: the cook's windows, rates and step-in, the reactions, the accents, poise, then
-/// the knockdown push, then the NPC fighters' promotion, then the combat noise, then the equip load (the game's share, the framework's tiers).
+/// the knockdown push, then the NPC fighters' promotion, then the combat noise, then the hit stagger tints, then the equip load (the game's
+/// share, the framework's tiers).
 pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::Def<f32>> {
     mw_combat::windows::TUNABLES
         .into_iter()
@@ -217,6 +222,7 @@ pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::
         .chain([&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV])
         .chain(mw_combat::npc::TUNABLES)
         .chain(mw_combat::noise::TUNABLES)
+        .chain(mw_combat::tint::TUNABLES)
         .chain(mw_combat::load::TUNABLES)
         .chain(sf_combat::load::TUNABLES)
 }
