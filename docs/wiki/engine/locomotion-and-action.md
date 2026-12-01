@@ -70,6 +70,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   **Poise** (C3a, `sf_combat/src/poise.rs`): with a pool (`Vitals.poise`), an unguarded hit flinches (`Additive`)
   until the pool empties, then breaks one tier up (or the fighter's `break_tier`; `Knockdown` on a big overflow), refills
   it and sets `poise_broken`; move `armor` windows scale poise damage; regen after a delay. No pool: the row's tier.
+  **Difficulty** (C28, `sf_combat/src/difficulty.rs`, combat-difficulty.md): the combat step scales landed health damage by `damage_scale` (to / by a player only); the options screen's Gameplay rows (`sf_combat_bevy/src/settings.rs`) set `CombatData.difficulty`, the player's `CombatAssists` and its early-buffer ticks the frame they change.
   **Knockdown** (C2c1, framework only): a reaction entry with `get_up` compiles to an `Owner::Physics` down move
   (`sf_combat/src/sheet.rs`): its start tick puts `ActionOutput::takeover` (the blow from `ActionState::push`, set by
   `sf_combat` with the forced move), it holds invulnerable and latches nothing until `Sense::handed_back` takes its

@@ -46,12 +46,15 @@ use sf_coords::WorldPos;
 pub mod feel;
 pub mod lock;
 pub mod marker;
+pub mod settings;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_lock;
 #[cfg(test)]
 mod tests_marker;
+#[cfg(test)]
+mod tests_settings;
 
 pub use feel::{HitFeelCue, HitFeelSettings, HitMaterial};
 pub use lock::{LockConfig, LockOnAction, LockOwner, SfLockOnPlugin, spawn_lock_action};

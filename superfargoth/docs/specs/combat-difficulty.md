@@ -167,3 +167,14 @@ assist is ours (Stellar Blade's 0.5 s press-to-skill note in the research is abo
   `accept` holds that class, a record at most that many ticks old latches, older ones are forgotten; before the hold pass,
   so an early Guard still needs holding. Starting a move clears it. Test: `sf_action` `tests.rs`
   `early_buffer_latches_a_press_just_before_accept_only_when_on` (6 early: dropped at 0, fired at 9; 10 early: dropped).
+
+## As built (C28c, 2026-12-01)
+
+- `sf_combat_bevy::settings`: `records(table)` = `ui.setting` TOML on page `gameplay` (`sf.combat_difficulty`, a choice over
+  the table's ids, default its default; `sf.combat_assist_{slow_windups,wide_parry,early_buffer}`, off; wide dodge waits for
+  C26), source `sf` so values sit in `[settings.sf]`. `CombatSettingsPlugin` (added by `mw_player_bevy::combat`) extends the
+  registry and `SettingsStore::add_settings` in `cleanup`; `difficulty_from_settings` (PostUpdate, on a store or table change
+  or a new player) sets `CombatData.difficulty`, each `PlayerControls` entity's `CombatAssists` and its
+  `CharacterParams.accept_early_ticks`. `CombatDifficulty { table, assist }` holds the table and the tunables' defaults (no
+  live tunables bridge yet). Labels `set-combat-*` have no Fluent strings yet (they read as the id): `docs/bugs.md`.
+  Tests: `tests_settings.rs` (rows, same-frame change, saved profile values on the first frame).

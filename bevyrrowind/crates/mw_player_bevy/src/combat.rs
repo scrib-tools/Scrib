@@ -439,6 +439,10 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
     if !app.is_plugin_added::<LockMarkerPlugin>() {
         app.add_plugins(LockMarkerPlugin);
     }
+    // Difficulty and assists from the options screen (C28c).
+    if !app.is_plugin_added::<sf_combat_bevy::settings::CombatSettingsPlugin>() {
+        app.add_plugins(sf_combat_bevy::settings::CombatSettingsPlugin);
+    }
     app.init_resource::<ModernRules>();
     if let Some(sheet) = &sheet {
         let tracks = sockets(clips, sheet);
