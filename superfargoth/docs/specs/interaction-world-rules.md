@@ -439,6 +439,11 @@ Worst case (every holder renews every tick), release: 250 / 1000 / 4000 actors 2
 now n log n (the deterministic batch sort); the 0.05 ms budget holds to ~400 actors at that worst case. Test:
 `tests_claims.rs` `object_range_edges`.
 
+**As built (IN44c, 2026-12-01, BG-141 idle).** `step_fire` returns at once when no heat is held, nothing is queued and
+no sent body burns (clears the per-target check stamps, which restart at `now - 1` exactly as an idle full tick leaves
+them). Release, idle: 484 / 2025 / 8100 flammables 0.1 / 0.0 / 0.0 µs (was 21 / 206 / 884). The blaze cost is unchanged
+(fire parked). Test: `tests_fire.rs` `the_idle_early_out_changes_nothing` (same events, heat, tags, burn starts).
+
 ## Save and net
 
 TTL states save their remaining time (IN39d codec), `Lit` and `Charred` as tags, burn cells as a sparse list (the `interaction`

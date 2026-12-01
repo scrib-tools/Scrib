@@ -475,3 +475,48 @@ fn rest_bytes_keep_the_heat_ignition_delay_and_the_queue() {
     }
     assert!(fire.queued().is_empty());
 }
+
+/// `IN44c` (BG-141): the idle early-out is exact. Idle ticks, a rule-lit fire that spreads and burns
+/// out, a second fire after a quiet gap, and a body lit while unsent that comes back later give the
+/// same events, heat bits, tags and burn starts with and without it.
+#[test]
+fn the_idle_early_out_changes_nothing() {
+    let mut bodies = grid(5);
+    bodies.extend(grid(3).into_iter().map(|mut b| {
+        b.placement = PlacementId(b.placement.0 + 100);
+        b.pos.x += 300.0;
+        b
+    }));
+    let far = body(200, 600.0, 0.0);
+    let env = FireEnv { wind: Vec2::new(3.0, 0.0) };
+    let p = params();
+    let burn = |early_out: bool| {
+        let mut states = ObjectStates::default();
+        let mut fire = Fire::new();
+        let mut events = Vec::new();
+        for t in 1..=11_000u64 {
+            match t {
+                10 => light(&mut states, [200]),
+                61 => light(&mut states, [12]),
+                6000 => light(&mut states, [104]),
+                _ => {}
+            }
+            let mut sent = bodies.clone();
+            if t >= 7000 {
+                sent.push(far);
+            }
+            let step = if early_out { step_fire } else { fire::step_fire_full };
+            events.extend(step(&mut fire, &mut states, &sent, &env, Tick(t), &p).into_iter().map(|e| (t, e)));
+        }
+        let ids: Vec<u128> = (0..25).chain(100..109).chain([200]).collect();
+        let heat: Vec<u32> = ids.iter().map(|&id| fire.heat(PlacementId(id)).to_bits()).collect();
+        let tags: Vec<_> = ids.iter().map(|&id| states.tags(PlacementId(id))).collect();
+        let since: Vec<_> = ids.iter().map(|&id| fire.burning_since(PlacementId(id))).collect();
+        (events, heat, tags, since)
+    };
+    let fast = burn(true);
+    assert!(fast.0.iter().filter(|(t, e)| *t < 6000 && e.output == FireOutput::Ignited).count() >= 4, "spreads");
+    assert!(fast.0.iter().any(|(t, e)| *t > 6000 && e.output == FireOutput::Ignited), "the second fire spreads");
+    assert!(fast.0.iter().any(|(_, e)| e.placement == PlacementId(200)), "the far body burns out once sent");
+    assert_eq!(fast, burn(false));
+}

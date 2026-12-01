@@ -174,7 +174,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   falloff x `wind_factor` x seeded per-second jitter), cool without one, ignite at `ignite_heat`. Budgets (IN17c2):
   at most `interact.fire.burning_max` burning per `interact.fire.region_m` square (more ignitions queue, oldest first),
   at most `interact.fire.spread_checks_per_tick` heat checks per tick round-robin with elapsed time (slower, same
-  set); a `structure` material with `FireBody::in_settlement` never catches from spread. Shell (IN39b,
+  set); a `structure` material with `FireBody::in_settlement` never catches from spread; a tick with no heat, no queue and nothing sent burning returns at once (IN44c). Shell (IN39b,
   `sf_interaction_bevy/src/fire.rs`, `FireSystems` after `RuleSystems`): `FireCandidates` = indexed placements whose def
   material is flammable (shelter/zone answers cached until the next `Insert`/`Move`); host closures `FireWetness`,
   `FireShelter`, `FireZones` and `FireWeather { wind, indoors }` (unset = dry, open, wild); `Wet` refreshed at
