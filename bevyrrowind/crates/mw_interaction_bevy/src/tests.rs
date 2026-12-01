@@ -147,7 +147,7 @@ pub(crate) fn placement(id: PlacementId, record: &str, pos: DVec3, rotation: Qua
 }
 
 /// `placement` enters R0 (`on`) or leaves it, through the hook.
-fn residency(app: &mut App, placement: &IndexedPlacement, on: bool) {
+pub(crate) fn residency(app: &mut App, placement: &IndexedPlacement, on: bool) {
     let hook = FurnitureHook(Arc::new(Nothing));
     let world = app.world_mut();
     let cell_entity = world.spawn_empty().id();
@@ -170,7 +170,7 @@ pub(crate) fn tick(app: &mut App, n: usize) {
     }
 }
 
-fn set_sit(app: &mut App, on: bool) {
+pub(crate) fn set_sit(app: &mut App, on: bool) {
     let id = app.world().resource::<SitSwitch>().0;
     app.world_mut().resource_mut::<Tunables>().write(id, on, SetBy::Console).expect("sit switch is a bool");
 }

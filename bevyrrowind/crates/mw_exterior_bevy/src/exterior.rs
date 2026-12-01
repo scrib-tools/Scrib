@@ -835,7 +835,10 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
         app.insert_resource(mw_scripts_bevy::LiveStatics(Arc::new(statics)));
         // IN14c2: every owned ref's change owner (NPC placement key, else faction), once at load.
         mw_interaction_bevy::owner::insert_records(&mut app, db);
+        // IN48c: interactions as data (`sf.interact.*` records) at load; a dev record reload rebuilds them.
+        mw_interaction_bevy::data::insert_records(&mut app, db);
     }
+    app.add_systems(Update, reload_interaction_data.run_if(resource_exists_and_changed::<mw_boot_bevy::hot_reload::LiveRecords>));
     // `--use-door` and the `BEVYRROWIND_AUTO` dev hook (physics.rs) wait for it.
     app.add_systems(Update, mark_settled.run_if(in_state(WorldAlive)));
     mw_devtools_bevy::live_ab::add(&mut app, !bench && options.screenshot.is_none());
@@ -1384,6 +1387,13 @@ fn follow_player(
             commands.entity(player).insert(ChildOf(root.parent()));
         }
     }
+}
+
+/// `IN48c`: a dev record reload (`mw_boot_bevy::hot_reload`) rebuilds the interaction data; the
+/// hooks re-index the residents whose def changed.
+fn reload_interaction_data(world: &mut World) {
+    let db = Arc::clone(&world.resource::<mw_boot_bevy::hot_reload::LiveRecords>().0);
+    mw_interaction_bevy::data::rebuild(world, &db);
 }
 
 /// `--use-door`: marks the start as streamed in.

@@ -27,6 +27,15 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   a placement with a def enters R0 and `Remove` when it leaves. The shell keeps `InteractionIndex`, a
   `PointIndex<Entity>` (`sf_interaction_bevy/src/lib.rs:218`; core `sf_interaction/src/index.rs:122`, grid
   buckets); `find_slots` (`index.rs:233`) returns slots in radius by `advert x falloff`, ties by `SlotRef`.
+- **Defs from data (IN48).** Mod record files (`sf.interact.def` / `.bind` / `.verb`) overlay the code defs:
+  `sf_interaction::data` compiles and overlays, the shell's `InteractionData` (`sf_interaction_bevy/src/data.rs`)
+  resolves per record (cached) or per placement (`resolve_fresh`). The game's furniture, door and light hooks pick
+  through it (`mw_interaction_bevy/src/data.rs:68`; furniture `index.rs:143`: the breakables table still wins on
+  material and destructible); sit off disables a data def's `Pose` slots, snuff off its `Light` slots and `relight`.
+  Every R0 placement of the furniture classes is resident, so a dev reload reaches loaded cells: on
+  `InteractionDataChanged` each hook re-resolves (`data.rs:179`), sends nothing for an unchanged def, a plain
+  `Insert` when the old slot keys are a prefix of the new, else `Remove { SlotDisabled }` + `Insert` + the saved
+  rest (`data.rs:139`). The host rebuilds at load and on `LiveRecords` change (`mw_exterior_bevy/src/exterior.rs`).
 - **Errand spots.** `pick_spot` (`sf_interaction/src/spot.rs`, IN46b) answers "where does this carried prop go"
   for both AI tiers: the nearest slot in radius passing the errand's filter (`spot_candidates`: distance, then
   `SlotRef`), skipping moving or hand-held props, other users' claims and slots a resting prop covers

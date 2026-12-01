@@ -117,8 +117,9 @@ on top of the code defaults.
   wins, because the hooks apply the switch to the resolved def as they do to the code one. Sit off: a data-resolved
   def keeps its other uses with its `Pose` slots listed `disabled` (a signpost's Read stays); a code def keeps today's
   `bare_of` (only material and destructible, `mw_interaction_bevy/src/breakable.rs:227`).
-- **Dev reload**: `mw_boot_bevy/src/hot_reload.rs` calls `InteractionData::rebuild` on the new `LiveRecords` when it
-  sends `RecordsChanged` (one call).
+- **Dev reload**: the host (`mw_exterior_bevy/src/exterior.rs` `reload_interaction_data`) calls
+  `mw_interaction_bevy::data::rebuild` when `LiveRecords` changes (a record hot reload; `mw_boot_bevy` does not depend
+  on the interaction crates), and `data::insert_records` once at load.
 - **IN48e example** (`mw_mods/data/examples/interact_example.ron`, not in `BASE_RECORDS`): the modder page's file with
   real ids, a `read_sign` verb on the signposts (`prefix: Some("furn_de_signpost")`: the four `STAT`s
   `furn_de_signpost_01` .. `_04` in Morrowind.esm, checked 2026-11-29; there is no `ex_signpost`; `active_signpost_01`,

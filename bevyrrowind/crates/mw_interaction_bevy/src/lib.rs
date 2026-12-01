@@ -75,12 +75,19 @@
 //!   into the shell's `DebrisSets`, and each spawned piece gets a box mesh, the object's surface (or
 //!   its material's flat colour), its worldspace root as parent and that worldspace's content layer.
 //!
+//! - **Defs from data** ([`data`], `IN48c`): the furniture, door and light hooks resolve their code
+//!   defs through the shell's `InteractionData` (`sf.interact.*` records over [`PackVocabulary`]),
+//!   with the sit and snuff switches still winning; the host rebuilds it at load
+//!   ([`data::insert_records`]) and on a dev record reload ([`data::rebuild`]), and each change
+//!   re-indexes the residents whose def changed.
+//!
 //! Log lines: `interact: N furniture defs loaded (S slots)` at startup and
 //! `interact: indexed M furniture placements in <worldspace> (x, y, z)` once per cell activation.
 //!
 //! [`FocusState::command`]: sf_interaction_bevy::FocusState::command
 
 pub mod breakable;
+pub mod data;
 pub mod debris;
 pub mod door;
 pub mod door_body;
@@ -93,6 +100,8 @@ pub mod owner;
 mod report;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_data;
 #[cfg(test)]
 mod tests_door;
 #[cfg(test)]
@@ -125,12 +134,15 @@ use mw_game_core::player::{FocusUpdate, InteractButtons, InteractListOpen};
 use mw_player_bevy::{Focus, UsePresses};
 use sf_bake::{Manifest, Store};
 use sf_interaction::InteractableDef;
-use sf_interaction_bevy::{DestroySystems, DoorSystems, InteractionCommits, InteractionPlugin, InteractionSystems, LightSystems};
+use sf_interaction_bevy::{
+    DestroySystems, DoorSystems, InteractionCommits, InteractionDataChanged, InteractionPlugin, InteractionSystems, LightSystems,
+};
 use sf_physics_bevy::PhysicsSystems;
 use sf_records::RecordId;
 use sf_tunables_bevy::{TunablesAppExt, tunable_changed};
 
 pub use breakable::{BreakSettings, BreakablesTable};
+pub use data::PackVocabulary;
 pub use debris::{DebrisLooks, DebrisSettings};
 pub use door::{DoorHook, DoorPivot, DoorPivots, SwingDoor, SwingDoors};
 pub use index::{Extent, ResidentFurniture, SitSwitch};
@@ -193,6 +205,8 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
     #[cfg(feature = "dev")]
     app.add_systems(Update, breakable::dev_break);
     app.insert_resource(defs)
+        .init_resource::<PackVocabulary>()
+        .add_systems(Update, data::reinsert_changed.run_if(on_message::<InteractionDataChanged>))
         .insert_resource(SitSwitch(sit))
         .insert_resource(SnuffSwitch(snuff))
         .init_resource::<LightFactsTable>()

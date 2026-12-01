@@ -126,6 +126,14 @@ impl InteractionData {
         self.cache.insert(key, out.clone());
         out.map_or(Resolved::None, Resolved::Data)
     }
+
+    /// [`Self::resolve`] without the cache, for hooks whose code default differs per placement
+    /// (a door's doorway, a light's flame: built from the placement's model and scale).
+    #[must_use]
+    pub fn resolve_fresh(&self, facts: &ObjectFacts, code: Option<&InteractableDef>) -> Resolved {
+        let Some(layer) = self.layer_for(facts).and_then(|id| self.layers.get(id)) else { return Resolved::Code };
+        overlay(code, layer, &facts.record, &self.vocab).map_or(Resolved::None, |r| Resolved::Data(Arc::new(r)))
+    }
 }
 
 /// Rebuilds the world's [`InteractionData`] (inserted if missing) and sends one

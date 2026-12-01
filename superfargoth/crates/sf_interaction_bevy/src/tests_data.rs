@@ -107,6 +107,9 @@ fn two_mods_resolve_the_merged_layer_and_a_typo_is_one_issue_with_its_mod() {
     assert_eq!(data.resolve(&facts("table_01"), None), Resolved::Code, "no layer: the code default");
     let again = data.resolve(&facts("chair_01"), Some(&code));
     assert!(matches!(&again, Resolved::Data(c) if std::sync::Arc::ptr_eq(c, &chair)), "cached");
+    let fresh = data.resolve_fresh(&facts("chair_01"), Some(&code));
+    assert!(matches!(&fresh, Resolved::Data(c) if **c == *chair && !std::sync::Arc::ptr_eq(c, &chair)), "uncached, same def");
+    assert_eq!(data.resolve_fresh(&facts("table_01"), None), Resolved::Code);
 }
 
 #[test]

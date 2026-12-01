@@ -12,7 +12,10 @@
 //!   slot at the model bounds' centre, scale applied; the origin without a cooked model), the slot
 //!   disabled when `mw.rules.interaction.snuff` is off (Classic: still a gameplay light, no verb),
 //!   and restores a saved state (`LightRest`); deactivation removes it. Flipping the switch live
-//!   re-inserts the resident lights (the shell keeps their state).
+//!   re-inserts the resident lights (the shell keeps their state). The def goes through the data
+//!   layers (`crate::data`, per placement: the flame comes from the model); with snuff off a data
+//!   def loses its `Light` slots and `relight` too, so the switch still wins. A data change
+//!   re-resolves the residents ([`reresolve`]).
 //! - **Follow and save** ([`follow_changes`], after the shell's light default): each
 //!   `LightChanged` of a resident light sets its anchor's `lit` and writes its rest byte to the
 //!   overlay, so the state survives a cell reload and a save.
@@ -39,15 +42,16 @@ use bevy_math::Vec3;
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
 use bevy_transform::components::Transform;
 use mw_interaction::{LIGHT_SLOT, LightFacts, light_def, light_interactable};
-use sf_interaction::{Frame, LIGHT_STATE_OWNER, LightState};
-use sf_interaction_bevy::{IndexChange, LightChanged, LightRest};
+use sf_interaction::{Frame, InteractableDef, InvalidReason, LIGHT_STATE_OWNER, LightState, VERB_RELIGHT};
+use sf_interaction_bevy::{IndexChange, InteractionData, LightChanged, LightRest};
 use sf_records::{RecordDb, RecordId};
 use sf_tunables_bevy::{Id, Tunables};
-use sf_world::{IndexedPlacement, PlacementClass, PlacementFlags, PlacementId};
+use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId};
 use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx, WorldOverlay};
 use smallvec::{SmallVec, smallvec};
 use tes3::esp::{Light, LightFlags};
 
+use crate::data::{Change, Picked, change, keys_of, light_slots, pick_with};
 use crate::index::frame_of;
 
 /// Every `LIGH` record's [`LightFacts`], by lowercase id.
@@ -119,20 +123,47 @@ impl LightAnchors {
 /// One resident (R0) def'd light.
 #[derive(Clone, Debug)]
 struct Resident {
-    base: RecordId,
+    /// The placement (its base and facts for a re-resolve).
+    placement: Placement,
     facts: LightFacts,
     flame: Vec3,
     object: Frame,
     owner: Entity,
     /// Indexed with the light verbs (the snuff switch was on).
     snuff: bool,
+    /// Its def under the data layers for `snuff` ([`Self::resolve`]).
+    picked: Picked,
 }
 
 impl Resident {
+    /// The code def for the snuff switch under the data layers; with snuff off a data def also
+    /// loses `relight` (module docs, "Index").
+    fn resolve(&mut self, data: Option<&mut InteractionData>) {
+        let code = light_interactable(&self.placement.base.id, &self.facts, self.flame, self.snuff).map(Arc::new);
+        let mut picked = pick_with(data, &self.placement, code, false);
+        if picked.data() && !self.snuff
+            && let Some(def) = picked.def.as_mut()
+        {
+            Arc::make_mut(def).verbs.retain(|v| v.verb != VERB_RELIGHT);
+        }
+        self.picked = picked;
+    }
+
+    /// The slots off while snuffing is off: the code def's [`LIGHT_SLOT`], a data def's `Light` slots.
+    fn disabled(&self) -> SmallVec<[u8; 4]> {
+        match (&self.picked.def, self.snuff, self.picked.data()) {
+            (None, _, _) | (Some(_), true, _) => SmallVec::new(),
+            (Some(def), false, true) => light_slots(def),
+            (Some(_), false, false) => smallvec![LIGHT_SLOT],
+        }
+    }
+
+    fn entry(&self, def: &Arc<InteractableDef>, placement: PlacementId) -> IndexChange {
+        IndexChange::Insert { placement, def: Arc::clone(def), object: self.object, owner: self.owner, disabled: self.disabled() }
+    }
+
     fn insert(&self, placement: PlacementId) -> Option<IndexChange> {
-        let def = light_interactable(&self.base, &self.facts, self.flame, self.snuff)?;
-        let disabled = if self.snuff { SmallVec::new() } else { smallvec![LIGHT_SLOT] };
-        Some(IndexChange::Insert { placement, def: Arc::new(def), object: self.object, owner: self.owner, disabled })
+        self.picked.def.as_ref().map(|def| self.entry(def, placement))
     }
 }
 
@@ -233,14 +264,23 @@ impl PlacementSpawner for LightHook {
         let p = &placement.placement;
         let anchor = world.get_resource::<LightAnchors>().and_then(|m| m.get(p.id));
         let flame = anchor.and_then(|e| world.get::<LightAnchor>(e)).map_or(Vec3::ZERO, |a| a.flame);
-        let resident =
-            Resident { base: p.base.id.clone(), facts, flame, object: frame_of(&p.transform), owner: cx.cell_entity, snuff: snuff_on(world) };
-        let Some(insert) = resident.insert(p.id) else { return };
+        let mut resident = Resident {
+            placement: p.clone(),
+            facts,
+            flame,
+            object: frame_of(&p.transform),
+            owner: cx.cell_entity,
+            snuff: snuff_on(world),
+            picked: Picked::default(),
+        };
+        resident.resolve(world.get_resource_mut::<InteractionData>().as_deref_mut());
+        let insert = resident.insert(p.id);
+        world.get_resource_or_init::<ResidentLights>().0.insert(p.id, resident);
+        let Some(insert) = insert else { return };
         world.write_message(insert);
         if let Some(lit) = saved_lit(world, p.id) {
             world.write_message(LightRest { placement: p.id, lit });
         }
-        world.get_resource_or_init::<ResidentLights>().0.insert(p.id, resident);
         let key = (cx.worldspace.as_str().to_owned(), cx.cell.to_array());
         *world.get_resource_or_init::<LightLog>().0.entry(key).or_default() += 1;
     }
@@ -260,20 +300,75 @@ pub(crate) fn sync_snuff(
     switch: Res<SnuffSwitch>,
     tunables: Res<Tunables>,
     mut resident: ResMut<ResidentLights>,
+    mut data: Option<ResMut<InteractionData>>,
     mut out: MessageWriter<IndexChange>,
 ) {
     let on = tunables.read(switch.0);
     let mut changed = 0_u32;
     for (placement, r) in resident.0.iter_mut().filter(|(_, r)| r.snuff != on) {
+        let was = r.picked.def.is_some();
         r.snuff = on;
-        if let Some(insert) = r.insert(*placement) {
-            out.write(insert);
-            changed += 1;
+        r.resolve(data.as_deref_mut());
+        match r.insert(*placement) {
+            Some(insert) => {
+                out.write(insert);
+            }
+            None if was => {
+                out.write(IndexChange::Remove { placement: *placement, reason: InvalidReason::SlotDisabled });
+            }
+            None => continue,
         }
+        changed += 1;
     }
     if changed > 0 {
         info!("interact: mw.rules.interaction.snuff {}: {changed} resident lights re-indexed", if on { "on" } else { "off" });
     }
+}
+
+/// The interaction data changed: each resident light re-resolves its def (module docs, "Index").
+/// Returns how many were re-indexed or removed.
+pub(crate) fn reresolve(world: &mut World) -> u32 {
+    let all = crate::data::any_layer(world);
+    let ids: Vec<PlacementId> = world
+        .get_resource::<ResidentLights>()
+        .map(|r| r.0.iter().filter(|(_, r)| all || r.picked.data()).map(|(id, _)| *id).collect())
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return 0;
+    }
+    let vocab = crate::data::vocabulary(world);
+    let mut n = 0;
+    for id in ids {
+        let Some(old) = world.resource::<ResidentLights>().0.get(&id).cloned() else { continue };
+        let mut new = old.clone();
+        new.resolve(world.get_resource_mut::<InteractionData>().as_deref_mut());
+        let (off_before, off_after) = (old.disabled(), new.disabled());
+        let (before, after) = (old.picked.def.as_ref(), new.picked.def.as_ref());
+        let step = change(before.map(|d| (d, off_before.as_slice())), after.map(|d| (d, off_after.as_slice())), || {
+            let old_keys = keys_of(before.map(AsRef::as_ref), old.picked.keys.as_ref(), &vocab);
+            (old_keys, keys_of(after.map(AsRef::as_ref), new.picked.keys.as_ref(), &vocab))
+        });
+        let remove = IndexChange::Remove { placement: id, reason: InvalidReason::SlotDisabled };
+        match (step, after) {
+            (Change::Keep, _) => {}
+            (Change::Remove, _) | (_, None) => {
+                world.write_message(remove);
+            }
+            (Change::Insert, Some(def)) => {
+                world.write_message(new.entry(def, id));
+            }
+            (Change::RemoveInsert, Some(def)) => {
+                world.write_message(remove);
+                world.write_message(new.entry(def, id));
+                if let Some(lit) = saved_lit(world, id) {
+                    world.write_message(LightRest { placement: id, lit });
+                }
+            }
+        }
+        n += u32::from(step != Change::Keep);
+        world.resource_mut::<ResidentLights>().0.insert(id, new);
+    }
+    n
 }
 
 /// Each `LightChanged` of a resident light into its anchor and its overlay byte (module docs).

@@ -11,23 +11,28 @@ use sf_coords::WorldTransform;
 use sf_interaction::{Frame, InteractableDef, InvalidReason};
 use sf_interaction_bevy::IndexChange;
 use sf_tunables_bevy::{Id, Tunables};
-use sf_world::{IndexedPlacement, PlacementClass, PlacementId};
+use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementId};
 use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx};
 use smallvec::SmallVec;
 
 use crate::FurnitureDefs;
+use crate::data::{Change, change, keys_of};
 
 /// `mw.rules.interaction.sit` (`mw_interaction::tunables::SIT`), read live.
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct SitSwitch(pub Id<bool>);
 
-/// One resident placement with a def.
+/// One resident placement of a hooked class (with a def or not: a data reload may give it one).
 #[derive(Clone, Debug)]
 struct Resident {
     /// Its furniture def (with its destructible when it breaks too).
     furniture: Option<Arc<InteractableDef>>,
-    /// A breakable's def without its furniture (indexed while sitting is off).
+    /// A breakable's def without its furniture (indexed while sitting is off; code defs only).
     bare: Option<Arc<InteractableDef>>,
+    /// The slot keys of a data-resolved `furniture` (`None`: the code def).
+    keys: Option<Arc<[String]>>,
+    /// The placement (its facts for a re-resolve).
+    placement: Placement,
     object: Frame,
     /// Its model's extent (the debris fallback, `crate::debris`).
     extent: Extent,
@@ -54,16 +59,37 @@ impl Extent {
     }
 }
 
+/// A resident's defs (from [`defs_of`]).
+struct Defs {
+    furniture: Option<Arc<InteractableDef>>,
+    bare: Option<Arc<InteractableDef>>,
+    keys: Option<Arc<[String]>>,
+}
+
 impl Resident {
-    /// The def indexed while the sit switch is `sit`: the furniture def with sitting on, else a
-    /// breakable's own (none: not indexed).
-    fn def(&self, sit: bool) -> Option<&Arc<InteractableDef>> {
-        if sit { self.furniture.as_ref().or(self.bare.as_ref()) } else { self.bare.as_ref() }
+    /// The def indexed while the sit switch is `sit`, with its disabled slots: a code def's
+    /// furniture with sitting on, else a breakable's own (none: not indexed); a data def keeps its
+    /// other uses with its `Pose` slots disabled (adapter "Defs from data", Classic).
+    fn def(&self, sit: bool) -> Option<(&Arc<InteractableDef>, SmallVec<[u8; 4]>)> {
+        if self.keys.is_some() {
+            let def = self.furniture.as_ref()?;
+            if sit {
+                return Some((def, SmallVec::new()));
+            }
+            let off = crate::data::pose_slots(def);
+            return crate::data::uses_without(def, &off).then_some((def, off));
+        }
+        let def = if sit { self.furniture.as_ref().or(self.bare.as_ref()) } else { self.bare.as_ref() };
+        def.map(|d| (d, SmallVec::new()))
+    }
+
+    fn with(&self, defs: Defs) -> Self {
+        Self { furniture: defs.furniture, bare: defs.bare, keys: defs.keys, ..self.clone() }
     }
 }
 
-/// Every R0 placement whose base has a def or breaks, indexed or not (the sit switch re-inserts
-/// them).
+/// Every R0 placement of the hooked classes, indexed or not (the sit switch and a data reload
+/// re-insert them).
 #[derive(Resource, Clone, Debug, Default)]
 pub struct ResidentFurniture(BTreeMap<PlacementId, Resident>);
 
@@ -103,8 +129,8 @@ pub(crate) fn frame_of(t: &WorldTransform) -> Frame {
     Frame { translation: t.pos.to_f64().as_vec3(), rotation: t.rotation }
 }
 
-fn insert(placement: PlacementId, r: &Resident, def: &Arc<InteractableDef>) -> IndexChange {
-    IndexChange::Insert { placement, def: Arc::clone(def), object: r.object, owner: r.owner, disabled: SmallVec::new() }
+fn insert(placement: PlacementId, r: &Resident, def: &Arc<InteractableDef>, disabled: SmallVec<[u8; 4]>) -> IndexChange {
+    IndexChange::Insert { placement, def: Arc::clone(def), object: r.object, owner: r.owner, disabled }
 }
 
 fn sit_on(world: &World) -> bool {
@@ -112,30 +138,42 @@ fn sit_on(world: &World) -> bool {
     read.unwrap_or(mw_interaction::tunables::SIT.default_value())
 }
 
-/// `placement` entered R0: registered when its base has a def or breaks
-/// ([`crate::breakable::attach`]), indexed when sitting is on or it breaks; a breakable's saved
-/// state follows its `Insert`.
-pub(crate) fn activated(world: &mut World, cx: &ActivateCx<'_>, placement: &IndexedPlacement) {
-    let p = &placement.placement;
-    let furniture = world.get_resource::<FurnitureDefs>().and_then(|d| d.get(&p.base.id)).cloned();
-    let breakable = crate::breakable::attach(world, &p.base.id, furniture.as_ref());
-    if furniture.is_none() && breakable.is_none() {
-        return;
-    }
-    // A breakable without furniture is its own def; one with furniture keeps a slotless copy
-    // for while sitting is off.
-    let bare = match (&furniture, &breakable) {
+/// `p`'s defs: its baked def under the data layers (`crate::data`), then its destructible when it
+/// breaks ([`crate::breakable::attach`]: the breakables table wins over a layer's).
+fn defs_of(world: &mut World, p: &Placement) -> Defs {
+    let code = world.get_resource::<FurnitureDefs>().and_then(|d| d.get(&p.base.id)).cloned();
+    let picked = crate::data::pick(world, p, code, true);
+    let breakable = crate::breakable::attach(world, &p.base.id, picked.def.as_ref());
+    // A code breakable without furniture is its own def; one with furniture keeps a slotless copy
+    // for while sitting is off. A data def disables its pose slots instead.
+    let bare = match (&picked.def, &breakable) {
+        _ if picked.data() => None,
         (None, Some(def)) => Some(Arc::clone(def)),
         (Some(_), Some(def)) => Some(Arc::new(crate::breakable::bare_of(def))),
         _ => None,
     };
-    let furniture = breakable.or(furniture);
+    Defs { furniture: breakable.or(picked.def), bare, keys: picked.keys }
+}
+
+/// `placement` entered R0: resident (for the sit switch and data reloads), indexed when its def
+/// offers something under the sit switch; a breakable's saved state follows its `Insert`.
+pub(crate) fn activated(world: &mut World, cx: &ActivateCx<'_>, placement: &IndexedPlacement) {
+    let p = &placement.placement;
+    let defs = defs_of(world, p);
     let sit = sit_on(world);
-    let extent = Extent::of(placement);
-    let resident = Resident { furniture, bare, object: frame_of(&p.transform), extent, owner: cx.cell_entity, sit };
-    if let Some(def) = resident.def(sit) {
+    let resident = Resident {
+        furniture: defs.furniture,
+        bare: defs.bare,
+        keys: defs.keys,
+        placement: p.clone(),
+        object: frame_of(&p.transform),
+        extent: Extent::of(placement),
+        owner: cx.cell_entity,
+        sit,
+    };
+    if let Some((def, disabled)) = resident.def(sit) {
         let breaks = def.destructible.is_some();
-        world.write_message(insert(p.id, &resident, def));
+        world.write_message(insert(p.id, &resident, def, disabled));
         if breaks {
             crate::breakable::restore(world, p.id);
         }
@@ -143,6 +181,60 @@ pub(crate) fn activated(world: &mut World, cx: &ActivateCx<'_>, placement: &Inde
         *world.get_resource_or_init::<IndexLog>().0.entry(key).or_default() += 1;
     }
     world.get_resource_or_init::<ResidentFurniture>().0.insert(p.id, resident);
+}
+
+/// An indexed def as `crate::data::change` takes it.
+fn entry<'a>(e: Option<&'a (&'a Arc<InteractableDef>, SmallVec<[u8; 4]>)>) -> crate::data::Entry<'a> {
+    e.map(|(d, s)| (*d, s.as_slice()))
+}
+
+/// The interaction data changed: each resident re-resolves its def and is re-indexed when it
+/// changed (`crate::data` "Reload"). Without any layer only data-resolved residents can change.
+/// Returns how many placements were re-indexed or removed.
+pub(crate) fn reresolve(world: &mut World) -> u32 {
+    let all = crate::data::any_layer(world);
+    let ids: Vec<PlacementId> = world
+        .get_resource::<ResidentFurniture>()
+        .map(|r| r.0.iter().filter(|(_, r)| all || r.keys.is_some()).map(|(id, _)| *id).collect())
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return 0;
+    }
+    let vocab = crate::data::vocabulary(world);
+    let mut n = 0;
+    for id in ids {
+        let Some(old) = world.resource::<ResidentFurniture>().0.get(&id).cloned() else { continue };
+        let new = old.with(defs_of(world, &old.placement));
+        let (before, after) = (old.def(old.sit), new.def(new.sit));
+        let keys = || {
+            let k = |r: &Resident, e: &Option<(&Arc<InteractableDef>, SmallVec<[u8; 4]>)>| {
+                keys_of(e.as_ref().map(|(d, _)| d.as_ref()), r.keys.as_ref(), &vocab)
+            };
+            (k(&old, &before), k(&new, &after))
+        };
+        let step = change(entry(before.as_ref()), entry(after.as_ref()), keys);
+        let remove = IndexChange::Remove { placement: id, reason: InvalidReason::SlotDisabled };
+        let inserted = after.map(|(def, disabled)| (def.destructible.is_some(), insert(id, &new, def, disabled)));
+        match (step, inserted) {
+            (Change::Keep, _) => {}
+            (Change::Remove, _) | (_, None) => {
+                world.write_message(remove);
+            }
+            (Change::Insert, Some((_, ins))) => {
+                world.write_message(ins);
+            }
+            (Change::RemoveInsert, Some((breaks, ins))) => {
+                world.write_message(remove);
+                world.write_message(ins);
+                if breaks {
+                    crate::breakable::restore(world, id);
+                }
+            }
+        }
+        n += u32::from(step != Change::Keep);
+        world.resource_mut::<ResidentFurniture>().0.insert(id, new);
+    }
+    n
 }
 
 /// `placement` left R0 (or its cell's state is discarded): out of the index.
@@ -200,12 +292,12 @@ pub(crate) fn sync_sit(
     let on = tunables.read(switch.0);
     let mut changed = 0_u32;
     for (placement, r) in resident.0.iter_mut().filter(|(_, r)| r.sit != on) {
-        let before = r.def(r.sit).cloned();
+        let before = r.def(r.sit).map(|(d, s)| (Arc::clone(d), s));
         r.sit = on;
         match (before, r.def(on)) {
-            (Some(b), Some(a)) if Arc::ptr_eq(&b, a) => continue,
-            (_, Some(a)) => {
-                out.write(insert(*placement, r, a));
+            (Some((b, bs)), Some((a, s))) if Arc::ptr_eq(&b, a) && bs == s => continue,
+            (_, Some((a, s))) => {
+                out.write(insert(*placement, r, a, s));
             }
             (Some(_), None) => {
                 out.write(IndexChange::Remove { placement: *placement, reason: InvalidReason::SlotDisabled });
