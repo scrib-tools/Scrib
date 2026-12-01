@@ -162,6 +162,37 @@ fn a_walker_near_a_drawn_sword_becomes_a_fighter_reacts_and_dies() {
     assert!(w.get::<ActionBody>(npc).is_none() && w.get::<Combatant>(npc).is_none() && w.get::<NpcFighter>(npc).is_none());
 }
 
+/// BG-168: a physics layer that takes the fighter's death (Delirium: the dying window, the fall, the frozen corpse) is
+/// asked once, `placed`, for a `Death`; the corpse is marked `Dead` and stripped as before, but no walkers' `Kill` follows
+/// (it would ask the layer a second time and lay the limp ragdoll over the layer's fall).
+#[test]
+fn a_fighter_death_taken_by_the_layer_leaves_no_limp_ragdoll() {
+    use mw_walkers_bevy::physics::{PhysicsTakeover, RagdollTakeover, TakeoverKind};
+    use std::sync::Mutex;
+    type Asks = Arc<Mutex<Vec<(Entity, TakeoverKind, bool)>>>;
+    let (mut app, player) = armed();
+    let asked: Asks = Arc::default();
+    let log = asked.clone();
+    app.insert_resource(RagdollTakeover(Arc::new(move |t: &PhysicsTakeover, _: &mut Commands| {
+        log.lock().unwrap().push((t.root, t.kind, t.placed));
+        true
+    })));
+    let npc = walker(&mut app, player, 1.2);
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    assert!(app.world().get::<NpcFighter>(npc).is_some(), "promoted");
+    let hits = strike(&mut app, npc, 3, 10);
+    assert_eq!(hits.len(), 3, "{hits:?}");
+    frames(&mut app, 5);
+    assert_eq!(app.world().resource::<Log>().died, [npc]);
+    let asks: Vec<_> = asked.lock().unwrap().iter().filter(|a| a.0 == npc).copied().collect();
+    assert_eq!(asks, [(npc, TakeoverKind::Death, true)], "asked once, placed, for the death: no Kill after it");
+    let w = app.world();
+    assert!(w.get::<Dead>(npc).is_some(), "marked dead");
+    assert!(w.get::<ActionDriven>(npc).is_some() && w.get::<Mover>(npc).is_none(), "a corpse, no walker rebuilt");
+    assert!(w.get::<ActionBody>(npc).is_none() && w.get::<Combatant>(npc).is_none() && w.get::<NpcFighter>(npc).is_none());
+}
+
 #[test]
 fn a_fighter_left_alone_past_demote_s_is_a_walker_again() {
     let (mut app, player) = armed();

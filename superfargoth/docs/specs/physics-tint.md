@@ -21,6 +21,12 @@ Status (2026-11-26): spec (AN39), nothing built. Rows AN38-AN42 in `docs/roadmap
   (pose follow alone collapses); a tint that falls is promoted to the takeover. Every kind runs on the pinned pelvis and holds the clip within ~10 degrees mean on the upper body (AN38c,
   "Performance").
 
+Update 2026-12-01 (owner: "I saw a featurette of a character walking with upper-body damage"): Delirium ships that already.
+Its partial ragdoll (`bevyrrowind/vendor/delirium/src/partial.rs`, `Partial::new(Mode::Legs | Mode::Upper)`: chosen parts
+keyframed from the clip with root motion, the rest held at a strength and pushed by hits; `Knocked` / `Stumbled` / `Fell` /
+`Recovered` events) runs on our open numbers and is in our vendored copy, unused. AN40b builds the provider on it rather than on
+our own pinned-pelvis follow; AN38's numbers stay the budget (`docs/research/delirium-upstream-2026-12-01.md`).
+
 ## Goal
 
 A guard takes a medium or large blow and gives around it (spine folds, arms swing loose), back on his clip half a second

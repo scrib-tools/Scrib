@@ -261,7 +261,7 @@ fn kill(v: Victim, point: sf_coords::WorldPos, impulse: Vec3, takeover: Option<&
     if !v.down
         && let Some(take) = takeover
     {
-        let request = PhysicsTakeover { root: v.root, skeleton: &v.body.skeleton, mover: v.mover, held: v.held, point, impulse, joint: None, kind: TakeoverKind::Death };
+        let request = PhysicsTakeover { root: v.root, skeleton: &v.body.skeleton, placed: v.mover, held: v.held, point, impulse, joint: None, kind: TakeoverKind::Death };
         if (take.0)(&request, commands) {
             commands.entity(v.root).try_insert(Dead);
             info!("death: {} ({}) taken over by the physics layer", v.root, v.body.skeleton);
@@ -357,8 +357,9 @@ pub struct PhysicsTakeover<'a> {
     pub root: Entity,
     /// Its skeleton subject (`CharacterBody::skeleton`).
     pub skeleton: &'a str,
-    /// The root carries a [`Mover`] (a walker; an action character doesn't).
-    pub mover: bool,
+    /// A layer can hold the character and place it again at its hand-back: the root carries a [`Mover`] (a walker),
+    /// or it or its parent an `sf_action_bevy::ActionBody` (an action character: the player, a dummy, a fighter).
+    pub placed: bool,
     /// Something already holds the root ([`Held`]: a layer's takeover, or dead).
     pub held: bool,
     /// Where the impact landed.
@@ -423,7 +424,7 @@ fn knockdown(
         {
             let impulse = hit.direction * hit.impulse;
             let joint = hit.shape.zip(proxies).and_then(|(s, p)| p.joint(s));
-            let request = PhysicsTakeover { root: hit.entity, skeleton: &body.skeleton, mover, held, point: hit.point, impulse, joint, kind: TakeoverKind::Hit };
+            let request = PhysicsTakeover { root: hit.entity, skeleton: &body.skeleton, placed: mover, held, point: hit.point, impulse, joint, kind: TakeoverKind::Hit };
             if (take.0)(&request, &mut commands) {
                 if !held {
                     seen.push(hit.entity);

@@ -156,6 +156,13 @@ pub struct NoClip {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct AwaitingGround;
 
+/// A physics layer holds this body (an active ragdoll's knockdown or death, combat-adapter.md "Ragdoll routing"): the
+/// capsule keeps its pose like [`AwaitingGround`] (no gravity, input motion, root motion or launch) and blocks no other
+/// actor, while the layer moves the drawn body. The layer removes it at its hand-back, after placing the body where it
+/// left it ([`ActionBody::teleport`]).
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct PhysicsHeld;
+
 /// The physics layer handed this character's body back ([`Sense::handed_back`], C2c): the content's
 /// physics shell sets it before [`ActionSystems::Step`] once the layer that took an
 /// [`sf_action::Owner::Physics`] move (`ActionOutput::takeover`) lets the body go; the step reads
@@ -506,15 +513,22 @@ fn clip_root(loco: &Locomotion, clip: &ClipOutput) -> RootMotion {
     RootMotion { delta: RootDelta { translation, yaw, tilt: Vec2::ZERO }, drive_weight: 1.0, traversal: false }
 }
 
+/// Bodies the mover steps: none awaits ground or is held by a physics layer.
+type Free = (Without<AwaitingGround>, Without<PhysicsHeld>);
+
+/// Bodies that keep their pose ([`AwaitingGround`], [`PhysicsHeld`]).
+type Holding = Or<(With<AwaitingGround>, With<PhysicsHeld>)>;
+
 #[allow(clippy::needless_pass_by_value)]
 fn move_bodies<G: GroundProbe + Resource>(
     time: Res<Time>,
     ground: Option<Res<G>>,
     mut mover: Local<KinematicMover>,
-    mut characters: Query<(&ActionCharacter, &mut ActionBody, Option<&NoClip>), Without<AwaitingGround>>,
-    mut waiting: Query<&mut ActionBody, With<AwaitingGround>>,
+    mut characters: Query<(&ActionCharacter, &mut ActionBody, Option<&NoClip>), Free>,
+    mut waiting: Query<&mut ActionBody, Holding>,
 ) {
-    // Held bodies keep their pose; `prev = curr` so the drawn body doesn't lerp either.
+    // Held bodies (awaiting ground, or a physics layer's) keep their pose; `prev = curr` so the drawn body doesn't lerp
+    // either.
     for mut body in &mut waiting {
         body.prev = body.curr;
         body.warp_progress = body.warp_progress.map(|(_, curr)| (curr, curr));

@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (delirium-combat, BG-168): knocked down or killed in a fight, the player and the people you fight now fall as physical bodies (Delirium), along the blow, instead of playing a canned fall; they get up from where they land.
 - 2026-12-01 (npc-ai, AI15b): NPCs who hold a grudge now act on it: they shout once, walk up to the person who hurt them and square up, search where they last saw them if they slip away, and go back to what they were doing once the fight is forgotten. A fight beats any errand. (Swinging at you is combat's side, next.)
 - 2026-12-01 (npc-ai, AI15a2): NPCs that are hit now hold the grudge in the game: a fighter turns hostile to its attacker (the harder the hit, the bigger the threat), a timid one asks to flee, a meek one cowers; a hostile NPC keeps its eyes on you and forgets you a minute after losing you; the grudge survives a save. Nothing attacks back yet (the combat drive comes next).
 - 2026-12-01 (npc-ai, AI15a): NPCs now remember who attacked them and why, pick which enemy to fight by who hurt them most, and keep that grudge across a save (logic only; nothing in the game acts on it yet).

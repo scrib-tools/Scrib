@@ -798,7 +798,7 @@ fn a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back() {
     let asked: Asks = Arc::default();
     let log = asked.clone();
     s.app.insert_resource(RagdollTakeover(Arc::new(move |t: &PhysicsTakeover, _: &mut Commands| {
-        log.lock().unwrap().push((t.root, t.kind, t.impulse, t.mover));
+        log.lock().unwrap().push((t.root, t.kind, t.impulse, t.placed));
         true
     })));
     s.frames(30);
@@ -809,8 +809,8 @@ fn a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back() {
     assert_eq!(s.mov_of(s.player), down, "held down while the layer has it");
     let asks = asked.lock().unwrap().clone();
     assert_eq!(asks.len(), 1, "{asks:?}");
-    let (root, kind, impulse, mover) = asks[0];
-    assert_eq!((root, kind, mover), (s.player, TakeoverKind::Knockdown, false));
+    let (root, kind, impulse, placed) = asks[0];
+    assert_eq!((root, kind, placed), (s.player, TakeoverKind::Knockdown, true), "placed: the layer holds the action body");
     assert!((impulse.length() - 20.0).abs() < 1e-3 && impulse.z < 0.0, "pushed away from the dummy at +Z: {impulse:?}");
     let downed = *s.app.world().get::<takeover::Downed>(s.player).unwrap();
     assert_eq!((downed.taken, downed.terminal), (Some(s.player), false));

@@ -59,7 +59,7 @@ struct Claimed {
 fn delirium_like() -> RagdollTakeover {
     RagdollTakeover(Arc::new(|t: &PhysicsTakeover, commands: &mut Commands| {
         let strong = t.kind != TakeoverKind::Hit || t.held || t.impulse.length() >= 10.0;
-        let claim = t.mover && t.skeleton == HUMAN && strong;
+        let claim = t.placed && t.skeleton == HUMAN && strong;
         if claim {
             commands.entity(t.root).insert(Claimed { impulse: t.impulse, kind: t.kind, held: t.held });
         }

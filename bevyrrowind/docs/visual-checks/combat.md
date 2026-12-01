@@ -63,6 +63,10 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   `the_armed_knockdown_blow_lands_once_then_disarms`, `a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back`,
   `a_neutral_dodge_tap_backsteps_and_a_directed_one_rolls` + `mw_bake` `the_sword_knockdown_and_backstep_play_baked_clips`. No physics
   layer takes the player's body yet (combat-adapter.md "As built C2c2": the layers need a walker's mover), so the fall is the clip alone. Status: awaiting owner (2026-12-01).
+- **Re-check after BG-168 (2026-12-01 night):** Delirium now takes the player's and the partner's knockdowns. Same steps; Q1 becomes: does
+  the body fall at once along the blow (physical, no ~2 s lag), lie a moment, then get up with no pop or slide where it landed? Log:
+  `delirium: took over ... knockdown` then `handed back (Fallen)`, never `no physics layer`. Reachable: `mw_delirium_bevy`
+  `hand_back_places_the_action_body`, sparring `a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back` (asked placed).
 
 ### CB-17a: Townspeople to strike: flinch, knockdown, death (C17a)
 - **Verdict 2026-12-01 evening (exe main 7406906a, level-sparring): FAIL on Q2.** Q1 yes (they flinch); Q2 they fall, but ~2 s after the hit (BG-167); Q3 yes (die and stay a corpse); Q4 no visible difference, unsure.
@@ -77,6 +81,9 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   the 6 m promote radius of the start, dressed) + `mw_player_bevy` `tests_npc` (promoted, struck, reaction next tick, dies via the
   walkers' Kill; the armed knockdown blow on a fighter; demoted after 5 s). The death is the knockdown fall, then the walkers' death
   pose and limp ragdoll (not Delirium's fall: it takes only walkers). Status: awaiting owner (2026-12-01).
+- **Re-check after BG-168 (2026-12-01 night):** Q2 and Q3 again: the fall and the death are now Delirium's (a fall along the blow at
+  once; a death sags, falls and goes still, no limp ragdoll on top). Reachable: `tests_npc`
+  `a_fighter_death_taken_by_the_layer_leaves_no_limp_ragdoll`.
 
 ### CB-19: Roll by armour weight (C27)
 - **Verdict 2026-12-01 evening (exe main 7406906a, level-sparring): FAIL.** Q1 the roll gets shorter and slower up to bonemold, but ebony allows no roll either (BG-169); Q2 owner: the heaviest sets should still roll, a Souls fat roll, from Strength against armour weight, never no roll (DECISIONS 2026-12-01); Q3 no difference: staggered by everything in ebony (BG-170).

@@ -412,7 +412,7 @@ entity, so it must keep it.
   (Morrowind's `Knockdown` clip, then the get-up), never taken by a layer: C2c2's "taken action character" gap stays
   closed by construction. Capsule impacts (balls, thrown props) on a promoted root (its `CharacterBody` is on the root,
   so the walkers' `knockdown` would match it) only kick the graph's `HitReact`: no hook, no powered-ragdoll knockdown
-  (combat owns its falls). Delirium on promoted fighters is a later row (its crate).
+  (combat owns its falls). Superseded for knockdowns and deaths by "As built BG-168" below: Delirium takes fighters.
 - **Death.** The takeover's `Death` asks the hook (declined as above), then sends `mw_walkers_bevy::physics::Kill {
   root, point, impulse }`, which the walkers answer with `kill` (the graph's `dead` clip, then the limp ragdoll after
   `DEATH_HANDOFF`; `kill` reads no `Mover`). The root gets `Dead`; the tick after its `CombatantDied` it loses
@@ -427,6 +427,21 @@ entity, so it must keep it.
   struck, reacts, dies (`Dead`, `CombatantDied` naming its entity, `ActionDriven` kept, no new `Mover`); one left alone
   for `demote_s` out of range is a walker again. C17a3: owner check in a test level (an NPC to strike, both views),
   reachability over the real record.
+
+*As built BG-168 (2026-12-01, owner: "why isn't Delirium plugged into this?"):* Delirium takes action characters.
+`PhysicsTakeover::mover` became `placed` (a walker's `Mover` or an `ActionBody` the layer can hold and place again);
+`takeover::take_over` asks `placed` for every dressed fighter, and a killing blow on a fighter alive again by then (the
+sparring bout, the dummies: refilled on the blow's tick) asks a `Knockdown`, not a `Death`. `mw_delirium_bevy` finds the
+`ActionBody` on the root (promoted fighter) or its parent (the player's avatar), inserts `sf_action_bevy::PhysicsHeld` (the
+mover skips it like `AwaitingGround`: no gravity, input, root motion or actor blocking) and at the hand-back puts it where the
+body lies (`placement`: the yaw-only root that keeps the body, the avatar's local kept; `ActionBody::teleport`). Combat's
+get-up move plays the get-up, so an action body is offered `Knockout@tail` only and the graph's `knocked_out` flag stays
+off. A death needs no placement: `npc_fighters::bury` marks a taken death `Dead` and strips the action components without the
+walkers' `Kill`; the corpse is Delirium's (dying window, fall, frozen). Capsule impacts on a fighter still only kick
+`HitReact` (C17a1). Tests: `sf_action_bevy` `a_body_a_physics_layer_holds_keeps_its_pose_and_lands_where_it_is_placed`,
+`mw_delirium_bevy` `hand_back_places_the_action_body` (player avatar and fighter root), `mw_player_bevy` sparring
+`a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back` (asked placed), `tests_npc`
+`a_fighter_death_taken_by_the_layer_leaves_no_limp_ragdoll`.
 
 *As built C17a1 (2026-12-01):* `mw_walkers_bevy::physics::Kill { root, point, impulse }` (registered by the physics
 plugin) is answered by the public system `kills` through `kill` (a dead or missing root is skipped); `knockdown` gives a

@@ -44,10 +44,16 @@
 //!   taken-over one it pushes that part.
 //!
 //! Human skeletons only ([`HUMAN_SKELETONS`]): Delirium's asset is one humanoid per process; beast races are refused
-//! and logged. Mover-driven characters only (walkers: the [`Mover`] on the `CharacterBody` entity, which holds still
-//! under `Held` and takes the body's move at the hand-back). An action character (the player, the training dummy:
-//! the `CharacterBody` on an avatar under an `sf_action_bevy` body) is refused: `Held` doesn't stop its body and the
-//! hand-back's move would land in the avatar's local transform, leaving the body beside its capsule for good.
+//! and logged. Placed characters only, held while taken and placed again at the hand-back:
+//! - a walker: the [`Mover`] on the `CharacterBody` entity holds still under `Held` and takes the body's move;
+//! - an action character (BG-168: the player and the dummies, the `CharacterBody` on an avatar child of the
+//!   `ActionBody`; combat's promoted NPC fighters, both on the root): its [`ActionBody`] gets [`PhysicsHeld`] (the
+//!   capsule holds its pose) and at the hand-back is teleported to where the body was left, the avatar's own local
+//!   transform kept ([`placement`]). Combat owns its get-up (the knockdown's `react.knockdown.get_up` move,
+//!   `Knockout@tail`), so its body is offered only that get-up and the graph's `knocked_out` flag stays off.
+//!
+//! A death needs no placement (never handed back): a fighter's corpse, stripped of its action body by combat, is
+//! still taken.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -72,6 +78,7 @@ use mw_delirium::proxies::{PartShapes, part_shapes, shape_frames};
 use mw_delirium::takeover::pick;
 use mw_delirium::{Body, HandBack, Options, Outcome, Rules, Takeover, authoring_from_model, bones_to_parts, character_from_skeleton, pose_to_bones};
 use mw_game_core::player::PlayerMode;
+use sf_action_bevy::{ActionBody, PhysicsHeld};
 use sf_anim::Trs;
 use sf_anim_bevy::{Animator, PhysicsPose};
 use sf_character_bevy::CharacterBody;
@@ -175,14 +182,14 @@ impl Default for HitRules {
 
 /// The takeover request for a physics hit (combat-adapter.md "Ragdoll routing"; the walkers' `RagdollTakeover` hook,
 /// kind `Hit`; the entry point combat's hits take too, with a weapon's mass times its speed): on a human skeleton
-/// ([`HUMAN_SKELETONS`]) on a mover-driven character, the impact (`impulse`: N s, world, its momentum along its
+/// ([`HUMAN_SKELETONS`]) on a placed character (a walker's mover or an action body), the impact (`impulse`: N s, world, its momentum along its
 /// direction) times [`HitRules::gain`] pushes the part nearest `point` with the balancer on, from
 /// [`HitRules::takeover`] up, a knockdown after the push from [`HitRules::certain_fall`] up. `held` (something holds
 /// the root already): every hit is a push, only when Delirium is the holder (`live_only`). `None`: the walkers' own
 /// reaction (kinematic hit-react, powered ragdoll).
 #[must_use]
-pub fn hit_reaction(rules: &HitRules, skeleton: &str, mover: bool, held: bool, point: WorldPos, impulse: Vec3, joint: Option<u16>) -> Option<DeliriumReaction> {
-    if !mover || !HUMAN_SKELETONS.contains(&skeleton) {
+pub fn hit_reaction(rules: &HitRules, skeleton: &str, placed: bool, held: bool, point: WorldPos, impulse: Vec3, joint: Option<u16>) -> Option<DeliriumReaction> {
+    if !placed || !HUMAN_SKELETONS.contains(&skeleton) {
         return None;
     }
     let impulse = impulse * rules.gain;
@@ -248,14 +255,14 @@ fn hit_part(table: &mw_delirium::PartTable, hit: &DeliriumHit, parts: &[Part], a
 }
 
 /// The takeover request for a game-decided knockdown (combat-adapter.md "Ragdoll routing"; the walkers' takeover
-/// hook, kind `Knockdown`): a human skeleton ([`HUMAN_SKELETONS`]) on a mover-driven character is taken over with
-/// the blow as its hit (`impulse`: N s, world; the part nearest `point`; pushed first, so it falls along it) and goes
-/// down (`knock_down`). `None`: beast races, creatures and action characters (no mover) keep the powered-ragdoll
-/// knockdown. The takeover then owns the character (`Held`, the get-up, the root's move) until [`DeliriumHandedBack`].
+/// hook, kind `Knockdown`): a human skeleton ([`HUMAN_SKELETONS`]) on a placed character (a walker's mover or an
+/// action body: combat's knockdowns, BG-168) is taken over with the blow as its hit (`impulse`: N s, world; the part
+/// nearest `point`; pushed first, so it falls along it) and goes down (`knock_down`). `None`: beast races and
+/// creatures keep the powered-ragdoll knockdown (walkers) or the down clip (combat). The takeover then owns the character (`Held`, the get-up, the root's move) until [`DeliriumHandedBack`].
 #[must_use]
-pub fn knockdown_reaction(skeleton: &str, mover: bool, point: WorldPos, impulse: Vec3) -> Option<DeliriumReaction> {
+pub fn knockdown_reaction(skeleton: &str, placed: bool, point: WorldPos, impulse: Vec3) -> Option<DeliriumReaction> {
     let hit = DeliriumHit { point, impulse, part: None, joint: None };
-    (mover && HUMAN_SKELETONS.contains(&skeleton)).then_some(DeliriumReaction { hit: Some(hit), knock_down: true, kill: false, live_only: false })
+    (placed && HUMAN_SKELETONS.contains(&skeleton)).then_some(DeliriumReaction { hit: Some(hit), knock_down: true, kill: false, live_only: false })
 }
 
 /// The takeover request for a death (combat-adapter.md "Ragdoll routing"; the walkers' takeover hook, kind `Death`):
@@ -263,9 +270,9 @@ pub fn knockdown_reaction(skeleton: &str, mover: bool, point: WorldPos, impulse:
 /// zero: pushed, then the dying window, `Takeover::kill_by_hit`; none: the collapse). A character Delirium already
 /// holds turns terminal. `None`: the death clip and the limp ragdoll.
 #[must_use]
-pub fn death_reaction(skeleton: &str, mover: bool, point: WorldPos, impulse: Vec3) -> Option<DeliriumReaction> {
+pub fn death_reaction(skeleton: &str, placed: bool, point: WorldPos, impulse: Vec3) -> Option<DeliriumReaction> {
     let hit = (impulse.length_squared() > 1e-6).then_some(DeliriumHit { point, impulse, part: None, joint: None });
-    (mover && HUMAN_SKELETONS.contains(&skeleton)).then_some(DeliriumReaction { hit, knock_down: false, kill: true, live_only: false })
+    (placed && HUMAN_SKELETONS.contains(&skeleton)).then_some(DeliriumReaction { hit, knock_down: false, kill: true, live_only: false })
 }
 
 /// A character went back to its animation (on the root).
@@ -364,6 +371,9 @@ struct Live {
     get_ups: Vec<(f32, usize)>,
     /// The parts as a shape set and each part's turn to its capsule (`mw_delirium::proxies`): the body proxies.
     shapes: (Arc<ShapeSet>, Vec<Quat>),
+    /// The action body that places this character ([`PhysicsHeld`] while taken; the root or its parent), `None`: a
+    /// walker's mover on the root, or a corpse.
+    action: Option<Entity>,
 }
 
 #[derive(Resource, Default)]
@@ -429,7 +439,8 @@ fn start(
     time: Res<Time>,
     mut takeovers: ResMut<Takeovers>,
     mut stats: ResMut<DeliriumStats>,
-    requests: Query<(Entity, &CharacterBody, &DeliriumReaction, Has<Mover>, Has<DeliriumCorpse>)>,
+    requests: Query<(Entity, &CharacterBody, &DeliriumReaction, Has<Mover>, Has<DeliriumCorpse>, Option<&ChildOf>)>,
+    actions: Query<(), With<ActionBody>>,
     animators: Query<(&Animator, Has<Ragdoll>)>,
     mut frames: ParamSet<(FrameQuery, Query<&mut Transform>)>,
     roots: Query<&WorldspaceRoot>,
@@ -452,15 +463,17 @@ fn start(
         p.secs += dt;
     }
     let mut ready = Vec::new();
-    for (root, cb, request, mover, corpse) in &requests {
+    for (root, cb, request, mover, corpse, parent) in &requests {
         if request.live_only && !live.contains_key(&root) {
             // A hit on a character something else holds (a frozen corpse, the limp ragdoll): not ours to push.
             commands.entity(root).try_remove::<DeliriumReaction>();
             continue;
         }
-        if !mover {
-            // An action character (module docs): its body would end beside its capsule.
-            info!("delirium: refused {root} ({}): no mover on it (an action character)", cb.skeleton);
+        // The action body that places it: on the root (a promoted fighter) or its parent (the player's avatar).
+        let action = [Some(root), parent.map(ChildOf::parent)].into_iter().flatten().find(|&e| actions.contains(e));
+        if !mover && action.is_none() && !request.kill {
+            // Nothing to hold it or place it again (module docs): its body would end beside its capsule.
+            info!("delirium: refused {root} ({}): no mover or action body places it", cb.skeleton);
             stats.refused += 1;
             commands.entity(root).try_remove::<DeliriumReaction>();
             refused_death(request, cb, &mut commands);
@@ -520,10 +533,10 @@ fn start(
                 pending.insert(root, Pending { pose, frame, scale, secs: 0.0, hit: request.hit, knock_down: request.knock_down, kill: request.kill });
             }
             // A death asked between the two frames (it replaced a knockdown's request) still counts.
-            Some(prev) => ready.push((root, cb.body, cb.skeleton.clone(), Pending { kill: prev.kill || request.kill, ..prev }, pose, frame, scale)),
+            Some(prev) => ready.push((root, cb.body, cb.skeleton.clone(), Pending { kill: prev.kill || request.kill, ..prev }, pose, frame, scale, action)),
         }
     }
-    for (root, body, subject, prev, pose, frame, scale) in ready {
+    for (root, body, subject, prev, pose, frame, scale, action) in ready {
         commands.entity(root).try_remove::<DeliriumReaction>();
         let Ok((animator, _)) = animators.get(body) else { continue };
         let skeleton = &animator.asset.skeleton;
@@ -557,7 +570,8 @@ fn start(
         let mut takeover = Takeover::start(&rig.body, &parts, Some((&before, prev.secs.max(1e-3))), Some((scale, weight)), ground_z, seed, Rules::default());
         // Down, it takes the get-up nearest the way it lies, rolling over to its first pose only past the tolerance
         // (DE-1: no turn left to the blend).
-        let get_ups = get_up_clips(animator);
+        // An action character gets up through combat's own get-up move (`Knockout@tail`): only that one.
+        let get_ups: Vec<_> = get_up_clips(animator).into_iter().filter(|&(value, _)| action.is_none() || value == 0.0).collect();
         let tilts: Vec<Vec3> = get_ups.iter().map(|&(_, c)| mw_delirium::clip_tilt(&rig.body.table, skeleton, &first_pose(animator, c).to_vec())).collect();
         takeover.set_get_ups(&tilts);
         // The hit's push, then the outcome (a knockdown or a death after the push: it falls along the hit).
@@ -592,6 +606,9 @@ fn start(
             hit.map_or(String::new(), |(p, i)| format!(", {i:.0} N s on {}", mw_delirium::body::NAMES[p]))
         );
         commands.entity(root).try_insert(Held);
+        if let Some(a) = action {
+            commands.entity(a).try_insert(PhysicsHeld);
+        }
         stats.started += 1;
         // The parts as body proxies (character-shapes S3): balls and props keep hitting the held body.
         let PartShapes { set, turns } = part_shapes(&rig.body.table, &takeover.build, skeleton);
@@ -617,6 +634,7 @@ fn start(
                 last_pose: None,
                 get_ups,
                 shapes,
+                action,
             },
         );
     }
@@ -750,6 +768,7 @@ fn read_back(
     mut animators: Query<(&mut Animator, Option<&mut PhysicsPose>)>,
     mut frames: ParamSet<(FrameQuery, Query<&mut Transform>)>,
     mut movers: Query<&mut Mover>,
+    mut bodies: Query<&mut ActionBody>,
     roots: Query<&WorldspaceRoot>,
     mut proxies: Query<&mut BodyProxies>,
     mut handed: MessageWriter<DeliriumHandedBack>,
@@ -785,11 +804,16 @@ fn read_back(
             l.hand_back = Some(HandBack::Exploded);
             l.last_pose.clone().unwrap_or_else(|| l.frozen.clone())
         };
-        if l.takeover.fell() && !l.flagged && !l.takeover.is_dead() {
+        if l.takeover.fell() && !l.flagged && !l.takeover.is_dead() && l.action.is_none() {
             l.flagged = true;
             animator.set_bool(KNOCKED_OUT, true);
             animator.set_float(GET_UP_PARAM, 0.0);
             info!("delirium: {root} fell ({:.1} s after the takeover)", l.takeover.time);
+        }
+        if l.takeover.fell() && !l.flagged && l.action.is_some() {
+            // Combat plays the get-up: the flag only marks the fall as logged.
+            l.flagged = true;
+            info!("delirium: {root} fell ({:.1} s after the takeover; combat gets it up)", l.takeover.time);
         }
         // Dead, never handed back: a blow-up keeps the last good pose; at rest (or blown up) the pose freezes.
         let dead = l.takeover.is_dead();
@@ -828,7 +852,9 @@ fn read_back(
             let picked = l.takeover.get_up();
             let (value, _) = picked.and_then(|i| l.get_ups.get(i).copied()).unwrap_or((0.0, 0));
             let name = get_up_name(value);
-            animator.set_float(GET_UP_PARAM, value);
+            if l.action.is_none() {
+                animator.set_float(GET_UP_PARAM, value);
+            }
             // The pick and its gaps: each candidate's tilt from the body's when picked, deg.
             let angles = l.takeover.get_up_angles();
             let won = picked.and_then(|i| angles.get(i)).copied().unwrap_or(0.0);
@@ -863,10 +889,10 @@ fn read_back(
             }
             animator.instance.inertialize_from(&pose, &previous, dt, HAND_BACK_BLEND);
         }
-        if l.flagged {
+        if l.flagged && l.action.is_none() {
             animator.set_bool(KNOCKED_OUT, false);
         }
-        done.push((root, l.body, l.body_local, how, l.takeover.time));
+        done.push((root, l.body, l.body_local, how, l.takeover.time, l.action));
     }
     // Corpses at rest leave the takeovers (no more steps or copy-back): the body keeps its last `PhysicsPose` and frame,
     // the root stays `Held` (and `DeliriumCorpse`).
@@ -880,11 +906,21 @@ fn read_back(
     // The root takes the body's move (heading included, its mover too), and the body its own local transform back.
     // The move carries the floor's height under the takeover's render height: the mover goes to its new render
     // position with `height_offset` zeroed, so the controller doesn't smooth the same height a second time.
-    for (root, body, l0, how, secs) in done {
+    for (root, body, l0, how, secs, action) in done {
         live.remove(&root);
         let mut transforms = frames.p1();
-        if let Ok([mut t, mut local]) = transforms.get_many_mut([root, body]) {
-            move_root(&mut t, &mut local, l0, movers.get_mut(root).ok().as_deref_mut());
+        match action {
+            Some(a) => {
+                if let Ok(mut placed) = bodies.get_mut(a) {
+                    place_action(&mut transforms, a, root, body, l0, &mut placed);
+                }
+                commands.entity(a).try_remove::<PhysicsHeld>();
+            }
+            None => {
+                if let Ok([mut t, mut local]) = transforms.get_many_mut([root, body]) {
+                    move_root(&mut t, &mut local, l0, movers.get_mut(root).ok().as_deref_mut());
+                }
+            }
         }
         commands.entity(body).try_remove::<PhysicsPose>();
         // The capsule comes back with the mover (no `Dormant`); the proxies go.
@@ -896,16 +932,46 @@ fn read_back(
     stats.live = live.len();
 }
 
+/// Where the placing entity goes (yaw-only rotation, translation, in its parent's frame) so that the body, back at its
+/// own local transform `l0`, stands where the takeover left it (`local`, its local transform now): `t` is the placing
+/// entity's transform (a walker's root, or an action body), `avatar` the dressed root's local transform under it when
+/// that is a child (the player's avatar; `None`: the body is `t`'s own child).
+fn placement(t: &Transform, avatar: Option<&Transform>, local: &Transform, l0: &Transform) -> (Quat, Vec3) {
+    let a = avatar.copied().unwrap_or(Transform::IDENTITY);
+    let rotation = Quat::from_rotation_y(Mover::yaw_of(t.rotation * a.rotation * local.rotation * l0.rotation.inverse() * a.rotation.inverse()));
+    // The body's origin in `t`'s own space.
+    let origin = |b: &Transform| a.translation + a.rotation * (a.scale * b.translation);
+    let translation = t.translation + t.rotation * (t.scale * origin(local)) - rotation * (t.scale * origin(l0));
+    (rotation, translation)
+}
+
+/// The hand-back of an action character: its action body `a` (the root `root` itself, or the avatar's parent) goes
+/// where [`placement`] puts it, drawn there at once and teleported there (`ActionBody::teleport`: no interpolated way
+/// back, velocity reset; the capsule settles on the ground on its next tick); the body takes its local `l0` back.
+fn place_action(transforms: &mut Query<&mut Transform>, a: Entity, root: Entity, body: Entity, l0: Transform, placed: &mut ActionBody) {
+    let avatar = (root != a).then(|| transforms.get(root).ok().copied()).flatten();
+    let (Ok(t), Ok(local)) = (transforms.get(a), transforms.get(body)) else { return };
+    let (rotation, translation) = placement(t, avatar.as_ref(), local, &l0);
+    if let Ok(mut t) = transforms.get_mut(a) {
+        t.rotation = rotation;
+        t.translation = translation;
+    }
+    if let Ok(mut local) = transforms.get_mut(body) {
+        *local = l0;
+    }
+    placed.teleport(placed.frame_origin.offset(translation), Mover::yaw_of(rotation));
+}
+
 /// The hand-back's root move: the root takes the body's move (heading included, its mover too), the body its own local
 /// transform `l0` back. The mover goes to its new render position with `height_offset` zeroed, and both its tick poses
 /// with it (`Mover::snap`): left stale, the first frame with no fixed tick drew the takeover spot, a one-frame jump back
 /// (owner 2026-11-19, DE-1; the drawn-root interpolation came 2026-11-17).
 fn move_root(t: &mut Transform, local: &mut Transform, l0: Transform, mover: Option<&mut Mover>) {
-    let yaw = Mover::yaw_of(t.rotation * local.rotation * l0.rotation.inverse());
-    let rotation = Quat::from_rotation_y(yaw);
-    let shift = t.rotation * (t.scale * local.translation) - rotation * (t.scale * l0.translation);
+    let (rotation, translation) = placement(t, None, local, &l0);
+    let yaw = Mover::yaw_of(rotation);
+    let shift = translation - t.translation;
     t.rotation = rotation;
-    t.translation += shift;
+    t.translation = translation;
     *local = l0;
     if let Some(m) = mover {
         m.loco.position = m.loco.render_position().offset(shift);
@@ -1063,7 +1129,7 @@ mod tests {
             let held = hit_reaction(&rules, skeleton, true, true, point, Vec3::X * 2.0, Some(7)).expect("a held body takes every hit");
             assert!(held.live_only && !held.knock_down, "a further push, only on Delirium's own takeover");
             assert_eq!(held.hit.and_then(|h| h.joint), Some(7), "the struck proxy's joint");
-            assert!(hit_reaction(&rules, skeleton, false, false, point, Vec3::X * 36.0, None).is_none(), "an action character (no mover)");
+            assert!(hit_reaction(&rules, skeleton, false, false, point, Vec3::X * 36.0, None).is_none(), "nothing places it (no mover, no action body)");
         }
         for other in ["meshes/base_animkna.nif", "meshes/r/guar.nif"] {
             assert!(hit_reaction(&rules, other, true, false, point, Vec3::X * 36.0, None).is_none(), "{other}: the walkers' own reaction");
@@ -1116,7 +1182,7 @@ mod tests {
             assert!(reaction.knock_down, "a knockdown goes down, whatever the push");
             let hit = reaction.hit.expect("the impact is the takeover's hit");
             assert_eq!((hit.point, hit.impulse, hit.part), (point, impulse, None));
-            assert!(knockdown_reaction(skeleton, false, point, impulse).is_none(), "an action character (no mover)");
+            assert!(knockdown_reaction(skeleton, false, point, impulse).is_none(), "nothing places it");
         }
         for other in ["meshes/base_animkna.nif", "meshes/r/guar.nif"] {
             assert!(knockdown_reaction(other, true, point, impulse).is_none(), "{other}: the powered ragdoll");
@@ -1134,7 +1200,7 @@ mod tests {
             assert_eq!(blow.hit.map(|h| (h.point, h.impulse)), Some((point, Vec3::X * 20.0)));
             let plain = death_reaction(skeleton, true, point, Vec3::ZERO).expect("a death with no blow too");
             assert!(plain.kill && plain.hit.is_none(), "no blow, no push");
-            assert!(death_reaction(skeleton, false, point, Vec3::ZERO).is_none(), "an action character (no mover)");
+            assert!(death_reaction(skeleton, false, point, Vec3::ZERO).is_none(), "nothing places it");
         }
         for other in ["meshes/base_animkna.nif", "meshes/r/guar.nif"] {
             assert!(death_reaction(other, true, point, Vec3::ZERO).is_none(), "{other}: the limp ragdoll");
@@ -1164,6 +1230,49 @@ mod tests {
         let (prev, curr) = mover.poses();
         for (name, pose) in [("prev", prev), ("curr", curr)] {
             assert!(pose.position.delta_f32(landed).length() < 1e-5, "{name} tick pose at the moved spot, not the takeover's");
+        }
+    }
+
+    /// BG-168: the hand-back of an action character places its action body (not the avatar under it) so the body
+    /// stays where Delirium left it, drawn there and teleported there (no tick pose left at the takeover spot): the
+    /// player (the dressed avatar a turned, offset child of the action body) and a promoted fighter (all on the root).
+    #[test]
+    fn hand_back_places_the_action_body() {
+        use bevy_math::Quat;
+        use bevy_transform::components::Transform;
+        use sf_action_bevy::ActionBody;
+        use sf_controller::{Locomotion, MoverParams};
+
+        #[derive(Resource)]
+        struct Ids(Entity, Entity, Entity, Transform);
+        let l0 = Transform::from_xyz(0.0, 0.02, 0.0).with_scale(Vec3::new(1.05, 0.95, 1.05));
+        // While held, the body was carried 1.2 m sideways and 0.4 m forward and turned 70 deg in its parent.
+        let moved = Transform::from_xyz(1.2, 0.02, 0.4).with_rotation(Quat::from_rotation_y(70f32.to_radians())).with_scale(Vec3::splat(0.95));
+        for avatar in [Some(Transform::from_xyz(0.0, -0.05, 0.1).with_rotation(Quat::from_rotation_y(0.3))), None] {
+            let mut app = App::new();
+            let start = WorldPos::ORIGIN.offset(Vec3::new(10.0, 0.0, 5.0));
+            let t0 = Transform::from_xyz(10.0, 0.0, 5.0).with_rotation(Quat::from_rotation_y(0.5));
+            let a = app.world_mut().spawn((t0, ActionBody::new(Locomotion::new(start, 0.5), MoverParams::default(), WorldPos::ORIGIN))).id();
+            let root = avatar.map_or(a, |t| app.world_mut().spawn(t).id());
+            let body = app.world_mut().spawn(moved).id();
+            let before = avatar.map_or(t0, |av| t0.mul_transform(av)).mul_transform(moved);
+            app.insert_resource(Ids(a, root, body, l0));
+            app.add_systems(Update, |ids: Res<Ids>, mut transforms: Query<&mut Transform>, mut bodies: Query<&mut ActionBody>| {
+                let mut placed = bodies.get_mut(ids.0).unwrap();
+                super::place_action(&mut transforms, ids.0, ids.1, ids.2, ids.3, &mut placed);
+            });
+            app.update();
+            let w = app.world();
+            let t = *w.get::<Transform>(a).unwrap();
+            assert_eq!(*w.get::<Transform>(body).unwrap(), l0, "the body gets its local transform back");
+            let after = avatar.map_or(t, |av| t.mul_transform(av)).mul_transform(l0);
+            assert!((after.translation - before.translation).length() < 1e-4, "{avatar:?}: the body stays where it was left: {} vs {}", after.translation, before.translation);
+            let yaw = |q: Quat| sf_controller_bevy::Mover::yaw_of(q);
+            assert!((yaw(after.rotation) - yaw(before.rotation)).abs() < 1e-4, "{avatar:?}: and keeps its heading");
+            let ab = w.get::<ActionBody>(a).unwrap();
+            assert!(WorldPos::ORIGIN.offset(t.translation).delta_f32(ab.loco.position).length() < 1e-4, "the capsule is there");
+            let (prev, curr) = ab.poses();
+            assert!(prev.position.delta_f32(curr.position).length() < 1e-6, "teleported: no interpolated way back");
         }
     }
 

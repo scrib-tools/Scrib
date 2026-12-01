@@ -5301,6 +5301,7 @@ dependencies = [
  "bevy_ui",
  "mw_delirium",
  "mw_game_core",
+ "sf_action_bevy",
  "sf_anim",
  "sf_anim_bevy",
  "sf_character_bevy",

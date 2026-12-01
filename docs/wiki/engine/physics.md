@@ -57,7 +57,13 @@ walkers route deaths and hits through the `RagdollTakeover` hook (`mw_walkers_be
 **Delirium** (`mw_delirium`, `mw_delirium_bevy`, GPL-3.0-only): builds a character from `Bip01` (`character_from_skeleton`),
 `Takeover` (`takeover.rs:176`) from the animated pose, hit pushes with the balancer on (>= 10 N s; forced fall >= 100 N s),
 deaths terminal and frozen, per-part proxies; hand-back to the animator as `PhysicsPose`. Step in `FixedUpdate`
-(`mw_delirium_bevy/src/lib.rs:119`).
+(`mw_delirium_bevy/src/lib.rs:119`). It takes walkers (their `Mover` held) and, since BG-168, action characters (the player,
+dummies, combat's NPC fighters): combat's knockdowns and deaths ask the hook `placed` (`mw_player_bevy/src/takeover.rs`), the
+`ActionBody` gets `sf_action_bevy::PhysicsHeld` (capsule frozen) and at the hand-back is teleported under the body
+(`placement`, `place_action`); combat plays the get-up (`Knockout@tail` only, no `knocked_out` flag). A fighter's death is
+left to Delirium (`npc_fighters::bury` marks `Dead`, no limp ragdoll); a killing blow on a fighter that refilled is a
+knockdown. Unused yet: Delirium's partial ragdoll (`vendor/delirium/src/partial.rs`: legs on the clip, upper body physical),
+the base for the physics tint (`superfargoth/docs/specs/physics-tint.md`).
 
 ## Bevy features used
 

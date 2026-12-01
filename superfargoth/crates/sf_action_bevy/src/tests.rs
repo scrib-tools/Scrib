@@ -272,6 +272,31 @@ fn a_body_awaiting_ground_holds_its_pose_then_falls_when_released() {
     assert!(h.is_finite() && h < 0.1 && h > -0.1, "released body lands on the plane: {h}");
 }
 
+#[test]
+fn a_body_a_physics_layer_holds_keeps_its_pose_and_lands_where_it_is_placed() {
+    let mut app = app(60);
+    let up = WorldPos::ORIGIN.offset(Vec3::Y * 2.0);
+    let body = spawn(&mut app);
+    app.world_mut().get_mut::<ActionBody>(body).unwrap().teleport(up, 0.0);
+    app.world_mut().entity_mut(body).insert(PhysicsHeld);
+    let feet = |app: &App| WorldPos::ORIGIN.delta_f32(app.world().get::<ActionBody>(body).unwrap().loco.position);
+    for _ in 0..30 {
+        app.update();
+        assert!((feet(&app) - Vec3::Y * 2.0).length() < 1e-4, "held body moved: {}", feet(&app));
+    }
+    // The layer's hand-back: placed where it left the body, then released.
+    let to = WorldPos::ORIGIN.offset(Vec3::new(1.5, 0.0, -0.5));
+    app.world_mut().get_mut::<ActionBody>(body).unwrap().teleport(to, 1.0);
+    app.world_mut().entity_mut(body).remove::<PhysicsHeld>();
+    for _ in 0..30 {
+        app.update();
+    }
+    let f = feet(&app);
+    assert!((f - Vec3::new(1.5, 0.0, -0.5)).length() < 0.05, "released body stays where it was placed: {f}");
+    let t = app.world().get::<Transform>(body).unwrap().translation;
+    assert!((t - f).length() < 0.05, "drawn where it stands: {t} vs {f}");
+}
+
 /// Every sampled tick's (Dodge pressed, Sprint held).
 #[derive(Resource, Default)]
 struct Shared(Vec<(bool, bool)>);

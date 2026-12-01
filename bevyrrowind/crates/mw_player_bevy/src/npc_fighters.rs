@@ -11,10 +11,11 @@
 //! - **Demotion** ([`demote`]): alive, not `Downed`, in its idle move, with no drawn weapon within the radius +
 //!   `mw.combat.npc.demote_margin_m` for `mw.combat.npc.demote_s`: the action components and `ActionDriven` go, and
 //!   `walkers::attach` rebuilds the walker where it stands (the wander restarts).
-//! - **Death** ([`bury`], the tick after its `CombatantDied`, after the takeover asked the physics hook): a
-//!   `walkers::physics::Kill` with the killing blow (the death move's push, else none), which the walkers answer
-//!   with the `dead` clip and the limp ragdoll (`Dead`); the corpse loses its action components but keeps
-//!   `ActionDriven` (`attach` doesn't filter `Dead`).
+//! - **Death** ([`bury`], the tick after its `CombatantDied`, after the takeover asked the physics hook): taken by the
+//!   layer (Delirium's dying window and fall, BG-168), the root is only marked `Dead`; else a `walkers::physics::Kill`
+//!   with the killing blow (the death move's push, else none), which the walkers answer with the `dead` clip and the
+//!   limp ragdoll (`Dead`). Either way the corpse loses its action components but keeps `ActionDriven` (`attach`
+//!   doesn't filter `Dead`).
 //! - **The dressed character** ([`Dressed`]): a combatant's own `Character` (a promoted NPC) or its avatar child's
 //!   (the player, the dummies), the one lookup of the sheet link, armour, poise outfit, hit materials and feed.
 //!
@@ -217,6 +218,9 @@ fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: Message
     }
 }
 
+/// What a dead fighter loses (it keeps `ActionDriven`, module docs).
+type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed);
+
 /// The tick after a fighter's death, once the takeover asked the physics hook: [`Kill`] it with the killing blow
 /// and leave a corpse (module docs, "Death").
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -224,12 +228,18 @@ fn bury(
     mut commands: Commands,
     tick: Res<ActionTick>,
     tuning: Option<Res<CombatTuning>>,
-    dying: Query<(Entity, &Dying, &ActionBody, &ActionCharacter)>,
+    dying: Query<(Entity, &Dying, &ActionBody, &ActionCharacter, Option<&Downed>)>,
     mut kills: MessageWriter<Kill>,
 ) {
     let per_mv = tuning.map_or_else(|| mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(), |t| t.knockdown_impulse_per_mv);
-    for (root, &Dying(at), body, character) in &dying {
+    for (root, &Dying(at), body, character, downed) in &dying {
         if tick.0.0 <= at {
+            continue;
+        }
+        if downed.is_some_and(|d| d.terminal && d.taken.is_some()) {
+            // The physics layer has the death (its fall, then the frozen corpse): no limp ragdoll on top.
+            commands.entity(root).insert(Dead).remove::<Corpse>();
+            info!("combat: {root} died, its body the physics layer's");
             continue;
         }
         let feet = body.loco.position;
@@ -238,7 +248,7 @@ fn bury(
             .takeover
             .map_or((feet.offset(Vec3::Y * CHEST_M), Vec3::ZERO), |push| (feet.offset(push.point), crate::takeover::impulse(&push, per_mv)));
         kills.write(Kill { root, point, impulse });
-        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed)>();
+        commands.entity(root).remove::<Corpse>();
         info!("combat: {root} died, a corpse ({:.0} N·s)", impulse.length());
     }
 }

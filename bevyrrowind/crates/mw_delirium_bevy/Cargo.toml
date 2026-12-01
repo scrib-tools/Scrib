@@ -23,6 +23,8 @@ bevy_ui.workspace = true
 mw_delirium.workspace = true
 # `PlayerMode` (types only): click-to-push only in the free camera.
 mw_game_core.workspace = true
+# Action characters (the player, dummies, combat's fighters): held and placed again like a walker's mover (BG-168).
+sf_action_bevy.workspace = true
 sf_anim.workspace = true
 sf_anim_bevy.workspace = true
 sf_character_bevy.workspace = true

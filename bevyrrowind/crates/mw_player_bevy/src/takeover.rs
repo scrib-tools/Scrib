@@ -2,20 +2,20 @@
 //! "Ragdoll routing"): the shell between the framework's `Owner::Physics` move and the game's physics layers.
 //!
 //! - **Takeover.** A move that starts with `ActionOutput::takeover` (the sword sheet's `(Knockdown, Front)`, or a death
-//!   that falls back to it) asks the walkers' [`RagdollTakeover`] hook (Delirium for human walkers): kind `Knockdown`,
-//!   or `Death` for a terminal blow, the impulse = the blow's direction x its motion value x
-//!   `mw.combat.knockdown.impulse_per_mv` (N·s), at the blow's point. The layer that takes it holds the character
-//!   (`Held`, its mover dormant) until its hand-back.
+//!   that falls back to it) asks the walkers' [`RagdollTakeover`] hook (Delirium for human characters, BG-168): kind
+//!   `Knockdown`, or `Death` for a terminal blow on a fighter still dead (one that refilled on the blow's tick, the
+//!   sparring bout and the dummies, goes down as a `Knockdown` and gets up), the impulse = the blow's direction x its
+//!   motion value x `mw.combat.knockdown.impulse_per_mv` (N·s), at the blow's point. The request is `placed`: the
+//!   layer holds the action body (`sf_action_bevy::PhysicsHeld`) and places it where it leaves the body at its
+//!   hand-back.
 //! - **Hand-back.** A taken knockdown gets up on the walkers' [`HandedBack`] for its root (the powered ragdoll's get-up,
 //!   or Delirium's `Fallen` / `Balanced` hand-back forwarded by the host): [`PhysicsHandBack`] is set and the next
 //!   action step takes the move's `HandBack` exit into the get-up. A taken death is never handed back.
-//! - **No layer.** Nothing takes it (an action character: Delirium and the powered ragdoll need a walker's mover; or no
-//!   hook): the down slot is the fallback, so the shell hands back once its clip has played once (Morrowind's
+//! - **No layer.** Nothing takes it (no hook, a beast race or creature, the app without Delirium): the down slot is the
+//!   fallback, so the shell hands back once its clip has played once (Morrowind's
 //!   `Knockdown` fall, 2.667 s), and for a terminal one only if the fighter is alive again by then (a refill: the
 //!   sparring bout, the dummies). A fighter that stays dead stays down.
-//!
-//! Known gap: a layer never takes an action character today; when one does (C17a's fighters), the body must be held
-//! while taken and moved to where the layer leaves the root at the hand-back.
+//! - **Taken death** (a promoted NPC fighter): `npc_fighters::bury` leaves the corpse to the layer (no walkers' `Kill`).
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -26,7 +26,7 @@ use sf_action::{ActionState, Push};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, PhysicsHandBack};
 use sf_character_bevy::CharacterBody;
 use sf_combat_bevy::{CombatData, Combatant};
-use sf_controller_bevy::{Held, Mover};
+use sf_controller_bevy::Held;
 
 use crate::combat::CombatTuning;
 
@@ -48,9 +48,9 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(FixedUpdate, take_over.after(ActionSystems::Step).before(ActionSystems::Move));
 }
 
-/// A dressed body the layer may take: on the character's root (a walker) or on its avatar child (the player, the
-/// dummies), with whether it has a mover and is held.
-type Bodies = (Entity, &'static CharacterBody, Option<&'static ChildOf>, Has<Mover>, Has<Held>);
+/// A dressed body the layer may take: on the character's root (a promoted NPC fighter) or on its avatar child (the
+/// player, the dummies), with whether it is held.
+type Bodies = (Entity, &'static CharacterBody, Option<&'static ChildOf>, Has<Held>);
 
 /// What [`take_over`] reads per character.
 type Downs = (
@@ -80,11 +80,14 @@ pub(crate) fn take_over(
         if let Some(push) = c.output.takeover {
             let point = body.loco.position.offset(push.point);
             let impulse = impulse(&push, per_mv);
-            let kind = if push.terminal { TakeoverKind::Death } else { TakeoverKind::Knockdown };
+            // A killing blow on a fighter alive again by now (refilled on the blow's tick) goes down and gets up.
+            let dead = combatant.is_none_or(|c| c.fighter.dead());
+            let kind = if push.terminal && dead { TakeoverKind::Death } else { TakeoverKind::Knockdown };
             // The root's own dressed body, else its avatar's; none: no skeleton, the layer decides (Delirium declines).
             let own = bodies.get(root).ok().or_else(|| bodies.iter().find(|b| b.2.is_some_and(|p| p.parent() == root)));
-            let (layer_root, skeleton, mover, held) = own.map_or((root, "", false, false), |(e, b, _, m, h)| (e, b.skeleton.as_str(), m, h));
-            let request = PhysicsTakeover { root: layer_root, skeleton, mover, held, point, impulse, joint: None, kind };
+            // Always placed: the character's own `ActionBody` (this root) is what the layer holds and places again.
+            let (layer_root, skeleton, held) = own.map_or((root, "", false), |(e, b, _, h)| (e, b.skeleton.as_str(), h));
+            let request = PhysicsTakeover { root: layer_root, skeleton, placed: true, held, point, impulse, joint: None, kind };
             let taken = hook.as_deref().is_some_and(|hook| (hook.0)(&request, &mut commands)).then_some(layer_root);
             let until = now.saturating_add(down_ticks(data.as_deref(), &c.state));
             commands.entity(root).try_insert(Downed { taken, terminal: push.terminal, until });
