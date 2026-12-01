@@ -2171,3 +2171,4 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   on screen, a panel on a non-colliding chord (sliders, toggles, buttons bound to tunables or scene actions, declared per
   scene as data), a Checks tab with Yes/No/Skip and a note box saved to a file agents read, and the Features panel as one
   of its tabs. Built on `bevy_ui_widgets` (no egui). The world keeps running while the panel is open.
+- 2026-12-01 (owner): research is per big feature (a lane or new capability: grass, clouds, combat AI, schedules), one pass written into its spec and checked against code; rows under it, tools, test levels and fixes get no research or review pass; agents and loops never plan research rows (CONTRIBUTING "How we decide" 0, loop template).
