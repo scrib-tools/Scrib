@@ -32,7 +32,7 @@ fn the_shipped_rows_answer_exactly() {
     let (feeds, rules, errors) = load(&db_with_defaults());
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(rules, ConcernRules::defaults());
-    assert_eq!(rules.len(), 40);
+    assert_eq!(rules.len(), 47);
     let k = |n: &str| feeds.kind(n).unwrap();
     // (kind, relation, culprit known) -> rung, one per distinct answer of the table.
     let cases = [
@@ -48,6 +48,13 @@ fn the_shipped_rows_answer_exactly() {
         ("nuisance", Owner, false, Rung::Glance),
         ("fire", Stranger, false, Rung::Flee),
         ("fire", Guard, true, Rung::Investigate),
+        ("weapon_drawn", Stranger, true, Rung::Glance),
+        ("weapon_drawn", ConcernRelation::Faction, false, Rung::Glance),
+        ("weapon_drawn", Guard, true, Rung::Confront),
+        ("weapon_drawn", Owner, true, Rung::Ignore),
+        ("sneaking", Stranger, false, Rung::Glance),
+        ("sneaking", Guard, true, Rung::Investigate),
+        ("sneaking", Kin, true, Rung::Ignore),
     ];
     for (kind, rel, known, want) in cases {
         assert_eq!(rules.rung(k(kind), rel, known), want, "{kind}.{}.{known}", rel.name());

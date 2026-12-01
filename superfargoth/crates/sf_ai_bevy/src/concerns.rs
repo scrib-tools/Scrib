@@ -17,7 +17,8 @@
 //! - **Tunables** (`ai.concern.*`, [`CONCERN_TUNABLES`]): the per-cell cap, the cell size and how many
 //!   witnesses a concern remembers, bound to the board; `ai.notice.*` (`AI20b`) bound to [`AiNoticeConfig`].
 //!
-//! Not here: discovery by NPCs who were not witnesses and what they do about it ([`crate::discovery`], `AI21`,
+//! Not here: an actor's lasting states (a drawn weapon, sneaking; [`crate::actor_concerns`], `AI28b`, the same
+//! table and step), discovery by NPCs who were not witnesses and what they do about it ([`crate::discovery`], `AI21`,
 //! added by [`AiConcernPlugin`]), saves (concerns are rebuilt, never saved). The board is host-only.
 
 use std::collections::BTreeMap;
@@ -208,8 +209,12 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
             .init_resource::<AiConcernRules>()
             .init_resource::<AiNoticeConfig>()
             .init_resource::<AiConcernInbox>()
+            .init_resource::<crate::AiActorConcerns>()
             .configure_sets(FixedUpdate, AiConcernSystems.after(AiPerceptionSystems::Sight))
-            .add_systems(FixedUpdate, raise_concerns::<G>.in_set(AiConcernSystems));
+            .add_systems(
+                FixedUpdate,
+                (raise_concerns::<G>, crate::actor_concerns::raise_actor_concerns::<G>).chain().in_set(AiConcernSystems),
+            );
         let _ = app
             .add_tunable(&CAP_PER_CELL)
             .bind_resource(|b: &mut AiConcernBoard, v| b.update_config(|c| c.cap_per_cell = u16::try_from(v).unwrap_or(u16::MAX)));

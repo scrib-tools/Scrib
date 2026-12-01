@@ -15,6 +15,13 @@
 // an hour, an open door or a dark lamp 0.3-0.4 and minutes, fire 0.9, a death 1.0. `change.switched` and
 // `change.locked` feed nothing (the linked targets emit their own kinds).
 //
+// `actor.*` feeds (AI28b, `sf_ai_bevy::actor_concerns`): an actor's lasting state (a drawn weapon, a sneaking stance)
+// raises one concern about the actor that follows it while the state holds and ends with it; the ttl only matters if
+// the host stops reporting. Severities are Guess: a drawn weapon 0.5 and sneaking 0.4, both above the notice drive's
+// directive floor (~0.38), so a guard leaves its routine to confront or investigate; townsfolk only look (RDR2: holding
+// a gun is enough for the townsfolk to change demeanour and keep away, mein-mmo.de "In Red Dead Redemption 2, NPCs
+// respond directly to your actions").
+//
 // `sf.ai.concern_rule` (AI20a, world-reactions.md "Pipeline" 5): id = `<concern kind>.<relation>.<known|unknown|any>`,
 // value the ladder rung an observer of that relation takes (Ignore, Glance, Bark, Investigate, Confront, Report,
 // Tidy, Flee). Relations: owner (the observer owns it), kin, employer, faction, stranger, guard (the host decides).
@@ -28,6 +35,8 @@
   define(kind: "sf.ai.concern_kind", id: "harm", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "nuisance", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "fire", value: (merge_by_room: true)),
+  define(kind: "sf.ai.concern_kind", id: "weapon_drawn", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "sneaking", value: (merge_by_room: false)),
 
   define(kind: "sf.ai.concern_feed", id: "change.opened", value: (raise: "trespass", severity: 0.4, ttl_s: 300.0, owned_only: true)),
   define(kind: "sf.ai.concern_feed", id: "change.closed", value: (resolve: "trespass")),
@@ -46,6 +55,8 @@
   define(kind: "sf.ai.concern_feed", id: "change.spilled", value: (raise: "harm", severity: 0.3, ttl_s: 1800.0)),
   define(kind: "sf.ai.concern_feed", id: "change.taken", value: (raise: "harm", severity: 0.5, ttl_s: 1800.0, owned_only: true)),
   define(kind: "sf.ai.concern_feed", id: "change.killed", value: (raise: "harm", severity: 1.0, ttl_s: 3600.0)),
+  define(kind: "sf.ai.concern_feed", id: "actor.weapon_drawn", value: (raise: "weapon_drawn", severity: 0.5, ttl_s: 10.0)),
+  define(kind: "sf.ai.concern_feed", id: "actor.sneaking", value: (raise: "sneaking", severity: 0.4, ttl_s: 10.0)),
 
   define(kind: "sf.ai.concern_rule", id: "trespass.owner.known", value: (rung: Confront)),
   define(kind: "sf.ai.concern_rule", id: "trespass.owner.unknown", value: (rung: Investigate)),
@@ -91,4 +102,13 @@
   define(kind: "sf.ai.concern_rule", id: "fire.faction.any", value: (rung: Flee)),
   define(kind: "sf.ai.concern_rule", id: "fire.stranger.any", value: (rung: Flee)),
   define(kind: "sf.ai.concern_rule", id: "fire.guard.any", value: (rung: Investigate)),
+
+  define(kind: "sf.ai.concern_rule", id: "weapon_drawn.kin.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "weapon_drawn.employer.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "weapon_drawn.faction.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "weapon_drawn.stranger.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "weapon_drawn.guard.any", value: (rung: Confront)),
+
+  define(kind: "sf.ai.concern_rule", id: "sneaking.stranger.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "sneaking.guard.any", value: (rung: Investigate)),
 ]

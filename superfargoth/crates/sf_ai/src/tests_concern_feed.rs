@@ -24,7 +24,7 @@ fn the_shipped_defaults_load_without_errors() {
     assert_eq!(feeds, ConcernFeeds::defaults());
     // Kinds in name order.
     let names: Vec<&str> = (0..feeds.kind_count()).map(|i| feeds.name(ConcernKindId(u16::try_from(i).unwrap())).unwrap()).collect();
-    assert_eq!(names, ["darkened", "fire", "harm", "nuisance", "trespass"]);
+    assert_eq!(names, ["darkened", "fire", "harm", "nuisance", "sneaking", "trespass", "weapon_drawn"]);
     let dark = feeds.kind("darkened").unwrap();
     assert_eq!(
         feeds.feed("change.snuffed").copied(),

@@ -203,3 +203,56 @@ fn measure_awareness_standing_and_sneaking_in_half_light() {
         println!("{frames:>3} ticks: standing {standing:.3}, sneaking {sneaking:.3} (light {light:?})");
     }
 }
+
+/// The concern kinds on the board, sorted.
+fn concern_kinds(app: &App) -> Vec<String> {
+    let feeds = app.world().resource::<sf_ai_bevy::AiConcernFeeds>();
+    let board = app.world().resource::<sf_ai_bevy::AiConcernBoard>();
+    let mut v: Vec<String> = board.board.iter().map(|c| feeds.table.name(c.kind).unwrap().to_owned()).collect();
+    v.sort();
+    v
+}
+
+/// `AI28b` through the game's wiring ([`crate::actor_states`]): the player's avatar showing its weapon (a child
+/// of the body, as the combat stance sets it) and the body's sneak mode become one concern each about the
+/// player, known by the guard who sees it, and both end when the weapon is sheathed and the player stands up.
+#[test]
+fn the_players_drawn_weapon_and_sneak_become_concerns_and_end_with_them() {
+    use sf_ai::ConcernObject;
+    use sf_character::Readiness;
+    use sf_character_bevy::CharacterReadiness;
+    let mut app = app(false);
+    let _ = guard(&mut app);
+    let p = player(&mut app, Mode::Normal);
+    let avatar = app.world_mut().spawn((CharacterReadiness(Readiness::Sheathed), ChildOf(p))).id();
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(concern_kinds(&app).is_empty(), "a sheathed, upright player is no concern");
+    app.world_mut().entity_mut(avatar).insert(CharacterReadiness(Readiness::Drawn));
+    app.update();
+    assert_eq!(concern_kinds(&app), ["weapon_drawn"]);
+    let board = app.world().resource::<sf_ai_bevy::AiConcernBoard>();
+    let drawn = board.board.iter().next().unwrap();
+    assert_eq!(drawn.object, Some(ConcernObject::Actor(PLAYER)));
+    assert!(drawn.knows_culprit(ActorKey(7)), "the guard facing the player saw it");
+    set_mode(&mut app, p, Mode::Sneak);
+    app.update();
+    assert_eq!(concern_kinds(&app), ["sneaking", "weapon_drawn"]);
+    app.world_mut().entity_mut(avatar).insert(CharacterReadiness(Readiness::Sheathed));
+    set_mode(&mut app, p, Mode::Normal);
+    app.update();
+    assert!(concern_kinds(&app).is_empty());
+}
+
+#[test]
+fn states_list_each_shown_state_exactly() {
+    use sf_ai_bevy::{ACTOR_SNEAKING, ACTOR_WEAPON_DRAWN, AiActorStates};
+    use sf_character::Readiness;
+    use crate::actor_states::states;
+    assert_eq!(states(Mode::Normal, Readiness::Sheathed), AiActorStates(vec![]));
+    assert_eq!(states(Mode::Normal, Readiness::Drawn), AiActorStates(vec![ACTOR_WEAPON_DRAWN]));
+    assert_eq!(states(Mode::Sneak, Readiness::Sheathed), AiActorStates(vec![ACTOR_SNEAKING]));
+    assert_eq!(states(Mode::Sneak, Readiness::Drawn), AiActorStates(vec![ACTOR_WEAPON_DRAWN, ACTOR_SNEAKING]));
+    assert_eq!(states(Mode::FreeRun, Readiness::Drawn), AiActorStates(vec![ACTOR_WEAPON_DRAWN]));
+}

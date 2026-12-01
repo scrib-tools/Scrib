@@ -272,6 +272,9 @@ records, and an investigation is walked then held until its limit; ai-as-built.m
 *As built AI28a (2026-12-01):* the world-change kinds (`darkened`, `fire` merged per room, `trespass` on opened or
 unlocked owned doors, `nuisance` on bashes and seen landings) were already shipped rows of `sf_ai/data/concerns.ron`
 (AI19c); AI28a tests each trigger exactly. The game emits no `Unlocked` or `Landed` yet (interaction's side).
+*As built AI28b (2026-12-01):* actor states are level-reported tags (`sf_ai_bevy::AiActorStates`, data feed rows
+`actor.weapon_drawn` 0.5 / `actor.sneaking` 0.4): one concern about the actor that follows it (`ConcernBoard::follow`)
+and ends with the state; the game reports the player's drawn weapon and sneak. Loitering is AI28c.
 
 IN14, IN15 and LW10 need no AI and can follow IN1. The AI slices wait for 3.10 being wired into the game. Visual
 checks (owner): prefix `WR-` in `bevyrrowind/docs/visual-checks/interaction.md` (smash a crate in a shop, move a shop

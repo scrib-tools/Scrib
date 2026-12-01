@@ -55,6 +55,7 @@ use sf_ai::{
 use sf_records::RecordDb;
 
 pub mod alloc;
+pub mod actor_concerns;
 pub mod concerns;
 pub mod ambient;
 mod console;
@@ -119,6 +120,7 @@ pub use sight::{
     AiPerceptClock, AiPerceptionSystems, AiRays, AiSightCache, AiSightPlugin, LosScratch, ProbeLos, VISIBILITY_UNMODELLED,
     seen_recently,
 };
+pub use actor_concerns::{ACTOR_SNEAKING, ACTOR_WEAPON_DRAWN, AiActorConcerns, AiActorStates};
 pub use concerns::{
     AiConcernBoard, AiConcernFeeds, AiConcernInbox, AiConcernPlugin, AiConcernRules, AiConcernSystems, AiNoticeConfig, CONCERN_TUNABLES, group_key, load_concern_feeds,
 };
@@ -134,6 +136,8 @@ mod alloc_tests;
 mod ambient_tests;
 #[cfg(test)]
 mod concern_tests;
+#[cfg(test)]
+mod actor_concerns_tests;
 #[cfg(test)]
 mod concerns_tests;
 #[cfg(test)]

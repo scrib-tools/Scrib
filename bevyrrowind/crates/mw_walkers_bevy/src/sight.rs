@@ -62,6 +62,8 @@ pub fn add<G: GroundProbe + Resource>(app: &mut App) {
     crate::noise_emitters::add(app);
     // The player's sneak stance and stealth stats as sight reads them (MA18).
     crate::visibility::add(app);
+    // The player's drawn weapon and sneak as concerns NPCs notice (AI28b).
+    crate::actor_states::add(app);
     // Landed hits as damage the defender perceives (MA15b).
     crate::hurt::add(app);
     // The world's changes as concerns, their witnesses asked at event time (AI19c).
