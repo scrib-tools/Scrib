@@ -15,8 +15,9 @@
 //! T clock speed (x1, x4, x20, x40), Shift+F12 copy camera (`--camera` string), Shift+C clouds on/off (also console
 //! `flip clouds`; F10 is the keybinds screen, `controls.rs`),
 //! C next weather (forced everywhere with its transition), F12 screenshot,
-//! B smooth ↔ vanilla character bodies (handled in `actors.rs`). A scene with an `ab` (a look
-//! comparison) also gets Tab and its arm line ([`crate::scene_ab`]) and starts with this help hidden.
+//! B smooth ↔ vanilla character bodies (handled in `actors.rs`). Every scene run starts with this help
+//! hidden and one overlay line ([`scene_line`]; BG-125); a scene with an `ab` (a look comparison) also
+//! gets Tab and its arm line ([`crate::scene_ab`]).
 //! Agents reach the same switches over BRP ([`crate::remote`], `remote` feature), the
 //! dev console (backquote) as `on`/`off`/`flip <name>` ([`crate::console`]).
 
@@ -65,11 +66,11 @@ impl Plugin for LiveAbPlugin {
         if !app.is_plugin_added::<FrameTimeDiagnosticsPlugin>() {
             app.add_plugins(FrameTimeDiagnosticsPlugin::default());
         }
-        app.init_resource::<LiveAb>();
-        // A look comparison (the scene's `ab`): its key and arm line, and the key help starts
-        // hidden (F1 shows it), so the screen holds two short lines.
+        // A scene run starts quiet (BG-125, test-scene-kit.md TK-1): the key sheet waits behind F1 and
+        // the overlay is the scene's one line ([`scene_line`]).
+        app.insert_resource(LiveAb::for_run(mw_game_core::scenes::active().is_some()));
+        // A look comparison (the scene's `ab`): its key and arm line.
         if let Some(ab) = mw_game_core::scenes::active().and_then(|s| s.ab.clone()) {
-            app.world_mut().resource_mut::<LiveAb>().help = false;
             app.add_plugins(crate::scene_ab::SceneAbPlugin(ab));
         }
         app.add_systems(Startup, (spawn_overlay, pause_scene_clock))
@@ -97,6 +98,11 @@ impl Default for LiveAb {
 }
 
 impl LiveAb {
+    /// The start state: a scene run hides the key sheet (F1 shows it); a `view` run shows it.
+    pub fn for_run(scene: bool) -> Self {
+        Self { help: !scene, ..Self::default() }
+    }
+
     /// Logs an action and shows it in the overlay for a few seconds.
     pub fn note(&mut self, text: String, now: f32) {
         println!("[A/B] {text}");
@@ -774,6 +780,15 @@ fn overlay(
         fps.0 = now;
     }
     let scene = mw_game_core::scenes::active();
+    let note = state.note.as_ref().filter(|(_, at)| now - at < 4.0).map(|(n, _)| n.as_str());
+    if let Some(scene) = scene.filter(|_| !state.help) {
+        let out = scene_line(&scene.name, note);
+        if *last != out {
+            text.0.clone_from(&out);
+            *last = out;
+        }
+        return;
+    }
     let title = scene.map_or_else(|| "view".to_owned(), |s| format!("scene {}", s.name));
     let mut out = format!("{title}  |  {}  |  F1 {}", fps.1, if state.help { "hide" } else { "help" });
     if let (Some(t), Some(c)) = (s.time.as_ref(), s.config.as_ref()) {
@@ -830,14 +845,22 @@ fn overlay(
             let _ = write!(out, "\nlook for: {look}");
         }
     }
-    if let Some((note, at)) = &state.note
-        && real.elapsed_secs() - at < 4.0
-    {
+    if let Some(note) = note {
         let _ = write!(out, "\n> {note}");
     }
     if *last != out {
         text.0.clone_from(&out);
         *last = out;
+    }
+}
+
+/// A scene run's overlay with the key sheet hidden: one line, the scene and the last switch's
+/// confirmation; no fps, clock or global switch state (the F3 panel and F1 have them; owner
+/// 2026-12-01, BG-125).
+pub fn scene_line(scene: &str, note: Option<&str>) -> String {
+    match note {
+        Some(n) => format!("scene {scene}  |  F1 keys  |  {n}"),
+        None => format!("scene {scene}  |  F1 keys"),
     }
 }
 
@@ -872,6 +895,21 @@ fn request_upscaling(world: &mut World, upscaling: Upscaling) {
 mod tests {
     use super::*;
     use sf_tunables_bevy::{SetBy, TunablesAppExt};
+
+    /// TK-1 (BG-125): a scene run starts with the key sheet hidden and its overlay is one line with
+    /// no global switch state; a `view` run keeps the sheet.
+    #[test]
+    fn scene_overlay_is_one_line_without_global_info() {
+        assert!(!LiveAb::for_run(true).help && LiveAb::for_run(false).help);
+        for note in [None, Some("sun shadows OFF")] {
+            let line = scene_line("level-sparring", note);
+            assert!(!line.contains('\n'), "{line}");
+            for word in ["snow", "ash", "terrain", "cloud", "fps", " h ("] {
+                assert!(!line.to_lowercase().contains(word), "{word} in {line}");
+            }
+        }
+        assert_eq!(scene_line("level-sparring", Some("x")), "scene level-sparring  |  F1 keys  |  x");
+    }
 
     /// T5d: Shift+F4 no longer switches the graphics preset (it moved to the options menu's
     /// Graphics page; owner 2026-11-16): the driver keeps its default, no overlay note.
