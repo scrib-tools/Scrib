@@ -35,33 +35,45 @@ nothing of where or why (research §1).
 ## 1. What a label says (framework text, `sf_ai_bevy::labels`)
 
 `label_lines(stack, tier, names) -> [String; 2]`, plain strings so tests check them exactly; `names` is the game's
-hook (§3). From the actor's top **served** entry of its `DirectiveStack` (`sf_ai::directive`; none: line 1 `idle`,
-line 2 `no directive`):
+hook (§3). From the directive the stack **serves** (`DirectiveStack::serving()`, `sf_ai/src/directive.rs:535`: what
+fills `TraceEntry::directive`; none: line 1 `idle`, line 2 `no directive`):
 
-- **Line 1, doing what -> where:** the kind's verb and its place: `GoTo { to }` -> `go to <place>`; `StayNear { home,
-  radius }` -> `stay near <place>`; `UseNear { place, want }` -> `use <want tags> at <place>`, and once a slot is
-  claimed `<op> <slot tag>` (e.g. `sitting seat`) from the running operator (`overlay_lines`' operator); `Use(id)`
-  -> `use <names.object(id)>`; any other kind its snake name. `<place>` = `names.place(location)`.
-- **Line 2, why:** `<source>: <names.origin(origin)>` plus ` until HH:MM` for a `Limit::Until` (game time of day,
-  the calendar's day length) or ` for N min` for `Limit::For`. Sources print as their serde snake name (`record`,
-  `schedule`, `ambient`, `memory`, `script`, `quest`): new sources print without a change here (`snake_name`).
-  E.g. `schedule: shop until 20:00`, `ambient: shelter`, `record`.
+- **Line 1, doing what -> where:** an exhaustive `match` on `DirectiveKind` (`directive.rs:52-70`; append-only, so a
+  new kind fails to compile until it has a line): `GoTo(to)` -> `go to <place>`; `StayNear { home, .. }` -> `stay
+  near <place>`; `UseNear { place, want, .. }` -> `use <want tags> at <place>`, and once a slot is claimed `<op>
+  <slot tag>` (e.g. `sitting seat`) from the running operator (`overlay_lines`' operator); `Use(id)` -> `use
+  <names.object(id)>` (`PlacementId`); `Follow(a)` / `Fight(a)` -> `follow` / `fight <actor hex>`; `Escort { who, to
+  }` -> `escort <actor hex> to <place>`; `Custom(id)` -> `custom <id>`. `<place>` = `names.place(location)`.
+- **Line 2, why:** `<source>` as its serde snake name (`record`, `schedule`, `ambient`, `memory`, `script`, `quest`;
+  `snake_name`, so a new unit variant prints without a change here), then:
+  - `: <names.origin(origin)>` when the origin is set and is not the actor's own record (Morrowind record packages
+    carry the NPC's id as origin, `mw_ai/src/packages.rs:183-185`; a schedule its pattern id, `sf_ai/src/
+    schedule.rs:490`);
+  - for `ambient`, the framework's own words: `: shelter` (`sf_ai::free_time::is_shelter`, `free_time.rs:171`) or
+    `: lamp round` (`is_round`, `:178`); ambient directives carry no origin;
+  - ` until HH:MM` for a `Limit::Until` (time of day on the AI calendar's day length) or ` for N min` for
+    `Limit::For`.
+  E.g. `schedule: shop until 20:00`, `ambient: shelter`, `record for 120 min`, `record`.
 - **Colour (the whole label):** by tier: Full (tier 2), Reduced (tier 1), Logical (tier 0, drawn only when its body
   is spawned). Palette = `perception_gizmos.rs`' existing dev colours (world gizmos read no `ui.theme`: the theme is
   CSS for the UI tree, `sf_ui/src/records.rs` `ThemeDef`). Selected NPC: white, plus today's full overlay above.
-- **ASCII:** the stroke font draws ASCII only; non-ASCII characters print as `?` (names from other games' data).
+- **ASCII:** the stroke font draws ASCII 32-126 only and leaves a blank advance for anything else (`StrokeFont::
+  advance`, "used for unsupported glyphs"); `label_lines` writes `?` instead, so a dropped character shows.
 
 ## 2. Drawing (`sf_ai_bevy::labels`, feature `debug`)
 
 - Console variable `ai.labels` (bool, off by default; the lab's scene turns it on with `--set ai.labels=true`).
+  Console variables are tunables (`sf_console_bevy/src/lib.rs:4`), so `--set` reaches it; it and `ai.labels.*` go in
+  the game `CATALOG` (else `FailOnRefusals` warns "declared but not in ... CATALOG").
   Drawn only with Bevy's gizmo plugin (headless tests have none), after transform propagation, like `gizmos.rs`.
 - **Who:** every `AiActor` with a spawned body (`GlobalTransform`) within `ai.labels.range_m` of the active camera,
   nearest first, at most `ai.labels.max`; the selected NPC always (it may be farther).
 - **Where:** above the head (the body's height, as `gizmos.rs` `TEXT_LIFT`), facing the camera, scaled each frame
   so the text is `ai.labels.text_px` pixels high at the 1080p reference (perspective: world height = px x distance x
   2 tan(fov/2) / viewport height; scaled with the viewport like the UI's `text_px`).
-- **Path line:** from the feet to the destination of line 1: the walker's corridor waypoints when it has one
-  (tier 2), else a straight line; none for `idle`.
+- **Path line:** from the feet to the destination of line 1: the corners of the body's `NavCorridor.corridor`
+  (`sf_nav_bevy/src/corridor.rs:125`, `Option<PathCorridor>`) when it has one, else a straight line; none for
+  `idle`, `Follow` and `Fight` (no place).
 
 ### Tunables (`ai.labels.*`, scope `Dev`, all `Guess`; registered by `AiPlugin`, game catalog entry)
 
@@ -82,7 +94,7 @@ u64) -> String; }`. Default (no game hook): `place` = worldspace id + rounded me
 `object` = the id in hex. The framework never names a game's places or records (litmus test). Morrowind's hook
 (`mw_walkers_bevy`): `place` = the cell name, the interior's name, or the nearest slot or door within
 `mw.ai.labels.place_near_m` (game tunable, 3 m, `Guess`; `chair`, `door to <cell>`), else the cell name; `origin` = the schedule pattern's short name (`mw.shop` -> `shop`),
-an AI package's kind (`AI_W` -> `wander`), a script's id; `object` = the placement's record id.
+a script's or quest's id; `object` = the placement's record id.
 
 ## 4. Selecting without the console
 
@@ -104,3 +116,13 @@ actor whose head projects nearest the point within `ai.labels.pick_px` (tunable,
 - **AIL-1:** §1-§4 in `sf_ai_bevy` (`labels.rs`, console var, tunables + game catalog, `pick_actor`) and the
   Morrowind `LabelNames` in `mw_walkers_bevy`; tests above.
 - The lab level and its keys: `test-levels.md` "AI lab" (AIL-2a, AIL-2b).
+
+## Review (AIL-REV, 2026-12-01, against code at `f0c31e66`)
+
+Fixed in this file: kinds are `GoTo(Location)` and `Use(PlacementId)` (not struct variants), and `Follow`, `Escort`,
+`Fight`, `Custom` had no line (now an exhaustive match); "top served entry" is `DirectiveStack::serving()`; Morrowind
+record packages' origin is the NPC's own id, not the package kind (the hook claimed `AI_W -> wander`): the why line
+omits it; ambient directives carry no origin, so shelter / lamp round come from `free_time::is_shelter` / `is_round`;
+the stroke font leaves unsupported glyphs blank (not `?`), so `label_lines` substitutes; `--set ai.labels=true` works
+because console variables are tunables, and they need catalog entries. Game-side lab fixes: `test-levels.md` "AI lab"
+review note.

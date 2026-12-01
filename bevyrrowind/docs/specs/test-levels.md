@@ -362,14 +362,17 @@ rounds on a town's exterior cells (`mw_ai::lamp_rounds`): a level has neither. A
   `schedules: [(actor, pattern, bed: <placed name>)]` (the pattern = a real `sf.ai.schedule` id such as `mw.shop`;
   post = the actor's spawn; the MA8c vetoes still apply and report), `lamp_round: (lamplighter: <actor>, lamps:
   [<placed names>])`, `doors: [(placed: <name>, to: (cell, at, yaw), locked: bool)]`. The lab module turns them into
-  `ScheduleIndex` entries, a `LampRounds` round, `DoorLinks` entries (+ the reverse link from the cell side, so the
-  NPC can come back) and `NpcRefusedDoors` / lock states. Feeding these needs one insertion API per index in
-  `mw_ai` / `mw_doors_bevy` (no level-specific code there).
+  `ScheduleIndex` entries, a `LampRounds` round, `DoorLinks` entries and `NpcRefusedDoors` (+ `NavDoorStates` via
+  `nav_links::door_states`, which already rebuilds when `DoorLinks` changes: `sf_nav_bevy/src/world_graph.rs:165-187`).
+  Feeding these needs one insertion API per index in `mw_ai` / `mw_doors_bevy` (no level-specific code there).
+  One way only: no link back from the tavern (its own door leads to Balmora, so a player who follows the NPC in and
+  walks out lands in Balmora: relaunch the scene). `locked` refuses the door to NPCs only: level placements carry no
+  lock data, so the player can still open it.
 
 **Stations** (a 100 x 80 m greybox floor, 25 m apart, each with a camera of its name):
 | station | what | behaviour (row) |
 |---|---|---|
-| `seats` | an open-sided roofed room: 2 `furn_de_p_chair_01`, 1 `furn_de_r_bench_01`, a table, a bed (a real bed record with a `bed.lie` slot, AIL-2a picks it from the AI14c/MA8e lists) | sit and sleep (AI14b-e), schedule bed window (MA8) |
+| `seats` | an open-sided roofed room: 2 `furn_de_p_chair_01`, 1 `furn_de_r_bench_01`, a table, a bed (a real bed record with a `bed.lie` slot, AIL-2a picks it from the AI14c/MA8e lists) | sit (AI14b-d), schedule bed window (MA8); lying down waits for the animation lane's lie clips (AN30c, not baked): until then `bed.lie` is never offered (`ai-slots.md` "Only playable slots") and the bed window is a stay within its 3 m radius |
 | `doors` | a wall with a swing door (a real `DOOR` record, no destination) and a second one `locked: true` | door pass (AI14f), refused door (AI12c/AI14f2) |
 | `load door` | a facade with a placed door linked to `Balmora, Eight Plates` | a traveller fades through out of view (AI12, AI-18) |
 | `shelter` | a roofed shed (collide) beside an open yard | storm shelter (AI27d) |
@@ -386,21 +389,34 @@ Space Shift Ctrl, the journal J, map M, UI X C, dev keys H Y P T K O V G B U Del
 the reply keys while a reply panel is open). One line on screen (the scene's own, no global dev overlay):
 `N select  ,/. prev/next  5 dawn  6 noon  7 dusk  8 night  9 next edge  0 storm  L door  Z sit`
 - `N` selects the NPC whose head is nearest the screen centre (`pick_actor`); `,` / `.` cycle the cast.
-- `5`-`8` skip forward to the next 06:00 / 12:00 / 19:00 / 23:00 (`GameClock::skip`, the game's wait path: NPCs are
-  placed by the tier-0 fast-forward, MA7b); `9` skips to `edge_lead_min` game minutes (lab data, 2) before the selected NPC's next schedule edge
+- `5`-`8` skip forward to the next 06:00 / 12:00 / 19:00 / 23:00 as the game's services do (`mw_rpg_bevy/src/
+  dialogue/services.rs:1155-1168`): `GameClock::skip` **and** `AiTimeSkips::record(from, now)`, without which no
+  fast-forward runs (`sf_ai_bevy/src/logical.rs:516-527`); the NPCs are then placed by the tier-0 fast-forward (MA7b).
+  The MWScript calendar is not moved (the lab runs no scripts); `9` skips to `edge_lead_min` game minutes (lab data, 2) before the selected NPC's next schedule edge
   (else any cast member's), so the walk can be watched starting. Hours only go forward (the stack ignores a past
   clock, ai-schedules.md AI11-REV), so there is no reset key: relaunch the scene.
-- `0` toggles a forced thunderstorm (`mw_environment_bevy::weather::force_live`, the C key's path) and back to clear.
+- `0` toggles a forced **Ashstorm** and back to clear, on every climate (`mw_environment_bevy::weather::force_live`,
+  the C key's path, `mw_devtools_bevy/src/live_ab.rs:533-551`). Not a thunderstorm: the AI's storm key counts only
+  Ashstorm, Blight and Blizzard, Rain and Thunderstorm feed the rain key (`mw_exterior_bevy/src/ai_ambient.rs:13-16`).
 - `L` sends the selected NPC through the load door (`mw_walkers_bevy::send_to::send_to`, the `ai.sendto` verb, AI-18).
-- `Z` tells the selected NPC to sit on a free seat (`use_verb::use_near` with `seat`, the `ai.use` verb, AI-20).
+- `Z` tells the selected NPC to sit on a free seat (`use_verb::use_near` with `seat` within `mw.ai.use_radius_m`,
+  the `ai.use` verb and its tunable, `use_verb.rs:43`, AI-20).
 - Every press writes one confirmation under the key line until the next press, e.g. `selected: eldafire`, `skipped
   to 19:00 (7 h 0 min)`, `storm on`, `eldafire -> Balmora, Eight Plates: 1 door`, `no NPC selected` (no timer: no
   timing value to declare, and the last action stays visible).
 
 **Reachability (AIL-2b, headless over the real install, read from the level file):**
 `every_ai_lab_station_is_reached_in_a_day` (fast-forward a day from 12:00: the shopkeeper at the counter by 08:00
-and in bed after 20:00, each commoner in bed after 21:00, the lamplighter's round relights all 6 lamps after dusk, a
-storm forced at noon puts the commoners under the shed roof), `the_ai_lab_load_door_links_to_the_eight_plates` (a
-`send_to` route of one door), `the_ai_lab_seats_offer_slots_every_cast_body_can_play` (the AI14c probe on the lab's
-furniture), `the_ai_lab_keys_are_bound_by_nothing_else` (the key list against the game's input map and the global dev
-keys).
+and within its bed window's 3 m after 20:00, each commoner within its bed's 3 m after 21:00, the lamplighter's round
+relights all 6 lamps after dusk, an Ashstorm forced at noon puts the commoners under the shed roof),
+`the_ai_lab_storm_key_turns_the_storm_on` (the `0` key's force makes `ai_ambient`'s storm share reach
+`ai.ambient.storm_on` in the level worldspace: a level's weather site is not proven yet; if it reads 0 the lab feeds
+its own site and says so), `the_ai_lab_load_door_links_to_the_eight_plates` (a `send_to` route of one door),
+`the_ai_lab_seats_offer_slots_every_cast_body_can_play` (the AI14c probe on the lab's furniture),
+`the_ai_lab_keys_are_bound_by_nothing_else` (the key list against the game's input map, the dialogue screen's digits
+1-9 only while it is open, and the global dev keys).
+
+Review (AIL-REV, 2026-12-01): time keys must also `AiTimeSkips::record` (skip alone fast-forwards nothing); the storm
+key forces Ashstorm (Thunderstorm is the rain key); beds are a stay until AN30c bakes lie clips (the spec said
+"sleep"); no return link from the tavern (one way) and `locked` binds NPCs only; `Z`'s radius is the existing
+`mw.ai.use_radius_m`; the storm in a level worldspace gets its own reachability test.
