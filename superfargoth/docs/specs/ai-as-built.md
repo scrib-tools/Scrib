@@ -3,6 +3,15 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## AI30: barks from notices (2026-12-01)
+
+`sf_ai_bevy::barks` (`AiBarkSystems`, after discovery) turns each `AiNoticed` into at most one `sf_rpg::barks::BarkCue`:
+a Bark act says the kind's `sf.ai.concern_kind` `say` (new optional field; shipped trespass and loitering
+`bark.intruder`), else `bark.notice`, at `Reaction`; a Flee rung says `bark.flee` at `Alarm`; both carry the kind as
+`event.reason`; glances, heavy rungs and tier-0 actors say nothing; tick = `DialogueTick` when the rpg host runs.
+Greetings stay the walkers' Hello ask (MA4c2/DQ-25b); combat start (`ATTACK`) and combat flight go through `barks::cue`
+from AI15/AI37. Morrowind has no Voice topic for `bark.notice`: those cues find no line until a pack adds rules.
+
 ## AI21c: the game's relation hook (2026-12-01)
 
 `sf_ai::Concern::owner_group` (opaque host key, first owner kept on merge) carries a `ChangeOwner::Group` as

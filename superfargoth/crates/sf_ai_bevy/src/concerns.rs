@@ -252,6 +252,7 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
         let _ = app.add_tunable(&crate::loiter::LOITER_S).bind_resource(|c: &mut crate::AiLoiterConfig, v| c.after_s = v);
         bind_personal_space(app);
         crate::discovery::add(app);
+        crate::barks::add(app);
     }
 }
 

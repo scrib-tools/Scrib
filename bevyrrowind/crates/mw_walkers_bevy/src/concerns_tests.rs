@@ -219,6 +219,21 @@ fn a_guard_investigates_a_trespass_on_a_faction_door_it_does_not_own() {
     assert!(matches!(kind, DirectiveKind::Investigate(_)), "{kind:?}");
     assert_eq!(top(&app, MATE), None, "a faction-mate barks, it does not investigate");
     assert_eq!(top(&app, STRANGER), None, "a stranger glances");
+    // AI30: the faction-mate's Bark rung is a `bark.intruder` cue for the rpg host; the guard and the stranger say
+    // nothing (an investigation and a glance are silent). Each decides on its own staggered tick.
+    let said = |app: &App| {
+        let cues = app.world().resource::<bevy_ecs::message::Messages<sf_ai_bevy::barks::BarkCue>>();
+        cues.get_cursor().read(cues).map(|c| (c.speaker, c.concept.as_str().to_owned(), c.urgency)).collect::<Vec<_>>()
+    };
+    for _ in 0..120 {
+        if !said(&app).is_empty() {
+            break;
+        }
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+    app.world_mut().run_schedule(FixedUpdate);
+    let said = said(&app);
+    assert_eq!(said, [(MATE, "bark.intruder".to_owned(), sf_ai_bevy::barks::BarkUrgency::Reaction)]);
     let board = app.world().resource::<AiConcernBoard>();
     let concern = board.board.iter().find(|c| c.object == Some(ConcernObject::Placement(PlacementId(22)))).expect("the trespass").clone();
     assert_eq!(concern.owner, None);

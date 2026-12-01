@@ -3,7 +3,9 @@
 // (Bevyrrowind: a `BASE_RECORDS` file of the builtin mod).
 //
 // `sf.ai.concern_kind`: what an NPC may be concerned about; `merge_by_room` merges a room's concerns of the kind
-// into one (a blaze is one `fire`).
+// into one (a blaze is one `fire`); `say` the bark concept an NPC whose rung is Bark says about it (AI30,
+// dialogue-rules.md "Barks" standard concepts: trespass and loitering are `bark.intruder`); none: the generic
+// `bark.notice` with the kind as `event.reason`, so a rule pack answers any kind by that fact.
 //
 // `sf.ai.concern_feed`: id = a `WorldChange` kind (`change.*`, sf_interaction's vocabulary); `raise` the concern
 // it feeds with its `severity` (0..1) and `ttl_s` (seconds unrefreshed before it is forgotten), or `resolve` the
@@ -43,14 +45,14 @@
 // and investigates the rest, the employer's staff report a known culprit, strangers at most glance or bark, fire
 // sends everyone but a guard away, and a darkened lamp is relit by whoever keeps it.
 [
-  define(kind: "sf.ai.concern_kind", id: "trespass", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "trespass", value: (merge_by_room: false, say: "bark.intruder")),
   define(kind: "sf.ai.concern_kind", id: "darkened", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "harm", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "nuisance", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "fire", value: (merge_by_room: true)),
   define(kind: "sf.ai.concern_kind", id: "weapon_drawn", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "sneaking", value: (merge_by_room: false)),
-  define(kind: "sf.ai.concern_kind", id: "loitering", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "loitering", value: (merge_by_room: false, say: "bark.intruder")),
   define(kind: "sf.ai.concern_kind", id: "crowding", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "crowding_pressed", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "tailing", value: (merge_by_room: false)),

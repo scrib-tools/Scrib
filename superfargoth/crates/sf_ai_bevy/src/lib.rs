@@ -55,6 +55,7 @@ use sf_ai::{
 use sf_records::RecordDb;
 
 pub mod alloc;
+pub mod barks;
 pub mod actor_concerns;
 pub mod concerns;
 pub mod ambient;
@@ -137,6 +138,8 @@ pub use discovery::{
 };
 pub use witness::{AiCannotReport, AiWitnesses, CrimeWitnesses, WitnessSight};
 
+#[cfg(test)]
+mod barks_tests;
 #[cfg(test)]
 mod alloc_tests;
 #[cfg(test)]

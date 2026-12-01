@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (npc-ai, AI30): NPCs speak up about what they notice: one who sees you trespass or loiter near its property calls out (Morrowind's intruder lines), one who decides to flee cries out; the line itself is picked and rate-limited by the dialogue's bark system.
 - 2026-12-01 (npc-ai, AI28, AI49, AI50): NPCs react to you, each in its own way: a drawn weapon, sneaking, hanging around someone's door or bed, standing in someone's face or following them are noticed; a guard walks up, a scholar backs off, a shopkeeper asks what you want, and pressing on makes it escalate.
 - 2026-12-01 (npc-ai, AI20-AI21): NPCs now notice those changes and act on them: one who sees its door opened walks over to look, a guard investigates a break-in at a shop it does not own, faction members and strangers only look (spoken remarks come with the barks slice) (what each does is a data table a mod can change).
 - 2026-12-01 (npc-ai, AI19): NPCs now keep track of what changed around them: a door into someone's house left open, a lamp put out, a crate smashed, a fire each become a remembered concern for a while, and only the NPCs who actually saw you do it know it was you (what they do about it comes with the next slices).

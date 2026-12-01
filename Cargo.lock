@@ -8023,6 +8023,7 @@ dependencies = [
  "sf_nav_bevy",
  "sf_nav_recast",
  "sf_records",
+ "sf_rpg",
  "sf_tunables",
  "sf_tunables_bevy",
  "sf_world",

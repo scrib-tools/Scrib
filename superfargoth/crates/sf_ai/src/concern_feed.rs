@@ -2,7 +2,8 @@
 //! vocabulary" "Feeds"): two record kinds, mod-patchable, and the table the concern host reads them into.
 //!
 //! - [`CONCERN_KIND_KIND`] (`sf.ai.concern_kind`): a concern kind by name (`trespass`, `darkened`, `fire`, ...)
-//!   and whether a room's concerns of it merge into one ([`ConcernKindDef::merge_by_room`]).
+//!   and whether a room's concerns of it merge into one ([`ConcernKindDef::merge_by_room`]), and the bark concept
+//!   an NPC says about it ([`ConcernKindDef::say`], `AI30`).
 //! - [`CONCERN_FEED_KIND`] (`sf.ai.concern_feed`): keyed by a world-change kind's name (`change.snuffed`): the
 //!   concern it raises with its severity and ttl, or the concern kind it resolves on the same object, and two
 //!   gates (`owned_only`, `witnessed_only`; [`ConcernFeedDef`]).
@@ -19,7 +20,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use sf_records::{FileError, FileOutcome, RecordDb, RecordError, RecordFormat, SourceId, apply_record_file};
+use sf_records::{FileError, FileOutcome, RecordDb, RecordError, RecordFormat, RecordId, SourceId, apply_record_file};
 
 use crate::ids::ConcernKindId;
 
@@ -33,12 +34,24 @@ pub const DEFAULT_CONCERNS: &str = include_str!("../data/concerns.ron");
 pub const DEFAULT_CONCERNS_PATH: &str = "records/sf_ai_concerns.ron";
 
 /// An `sf.ai.concern_kind` record.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConcernKindDef {
     /// A room's concerns of this kind merge into one (a blaze is one fire).
     #[serde(default)]
     pub merge_by_room: bool,
+    /// The bark concept an NPC whose rung is `Bark` says about it (`AI30`; dialogue-rules.md "Barks", as an
+    /// offence's `say`); none: the host's generic notice concept, with the kind as the cue's reason.
+    #[serde(default)]
+    pub say: Option<String>,
+}
+
+/// One loaded concern kind.
+#[derive(Clone, Debug, PartialEq)]
+struct KindRow {
+    name: String,
+    merge_by_room: bool,
+    say: Option<RecordId>,
 }
 
 /// An `sf.ai.concern_feed` record (id = the world-change kind's name).
@@ -107,8 +120,8 @@ pub struct Feed {
 /// The loaded concern kinds and feeds (module docs).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ConcernFeeds {
-    /// By [`ConcernKindId`] index: name and room merge.
-    kinds: Vec<(String, bool)>,
+    /// By [`ConcernKindId`] index.
+    kinds: Vec<KindRow>,
     feeds: BTreeMap<String, Feed>,
 }
 
@@ -123,9 +136,9 @@ impl ConcernFeeds {
                 errors.push(format!("{CONCERN_KIND_KIND} {}: more kinds than ids; ignored", id.as_str()));
                 continue;
             }
-            kinds.push((id.as_str().to_owned(), def.merge_by_room));
+            kinds.push(KindRow { name: id.as_str().to_owned(), merge_by_room: def.merge_by_room, say: def.say.as_deref().map(RecordId::new) });
         }
-        kinds.sort_by(|a, b| a.0.cmp(&b.0));
+        kinds.sort_by(|a, b| a.name.cmp(&b.name));
         let mut table = Self { kinds, feeds: BTreeMap::new() };
         for (id, def) in db.iter::<ConcernFeedDef>() {
             match table.resolve_feed(def) {
@@ -174,20 +187,26 @@ impl ConcernFeeds {
     #[must_use]
     pub fn kind(&self, name: &str) -> Option<ConcernKindId> {
         let name = name.to_ascii_lowercase();
-        let i = self.kinds.binary_search_by(|(n, _)| n.as_str().cmp(&name)).ok()?;
+        let i = self.kinds.binary_search_by(|k| k.name.as_str().cmp(&name)).ok()?;
         u16::try_from(i).ok().map(ConcernKindId)
     }
 
     /// A concern kind's name.
     #[must_use]
     pub fn name(&self, id: ConcernKindId) -> Option<&str> {
-        self.kinds.get(usize::from(id.0)).map(|(n, _)| n.as_str())
+        self.kinds.get(usize::from(id.0)).map(|k| k.name.as_str())
     }
 
     /// Whether a room's concerns of `id` merge.
     #[must_use]
     pub fn merges_by_room(&self, id: ConcernKindId) -> bool {
-        self.kinds.get(usize::from(id.0)).is_some_and(|&(_, m)| m)
+        self.kinds.get(usize::from(id.0)).is_some_and(|k| k.merge_by_room)
+    }
+
+    /// The bark concept said about `id` ([`ConcernKindDef::say`]); `None`: the host's generic one.
+    #[must_use]
+    pub fn say(&self, id: ConcernKindId) -> Option<&RecordId> {
+        self.kinds.get(usize::from(id.0)).and_then(|k| k.say.as_ref())
     }
 
     /// The row of a world-change kind (by name).
