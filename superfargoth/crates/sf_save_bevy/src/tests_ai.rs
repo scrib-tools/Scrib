@@ -394,3 +394,41 @@ fn a_v4_sf_ai_loads_unchanged_through_the_step_and_v5_keeps_an_investigation() {
     assert_eq!(back, got);
     assert!(back[0].iter().any(|d| d.spec == look), "{:?}", back[0]);
 }
+
+/// `AI15a`: a v5 `sf/ai` (before hostilities) loads every stack as it was with no one hostile; the re-save writes
+/// v6, and hostilities set after the load (a hit player, an ally's call) survive a save and load exactly.
+#[test]
+fn a_v5_sf_ai_loads_unchanged_through_the_step_and_v6_keeps_hostilities() {
+    use sf_ai::save::legacy::v5;
+    use sf_ai::{CombatConfig, HostileReason, Hostilities, PerceptClock, PerceptTarget};
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let base = save(&mut a, SaveRequest::quick());
+    let key = sections::key(sections::AI);
+    let live = stacks();
+    let old = v5::AiSave {
+        actors: live.iter().map(|s| (s.actor(), v5::ActorSave { directives: Some(s.to_saved()), logical: None })).collect(),
+    };
+    let path = with_extra(&base.path, &[(key.clone(), 5, SectionFlags::NONE, sf_save::encode(&old))]);
+    let (mut b, _) = new_game(dir.path());
+    let report = load(&mut b, LoadRequest::path(&path)).unwrap();
+    assert_eq!(report.migrated, [(key.clone(), 5, sections::AI_VERSION)]);
+    let got = b.world().resource::<Ai>().0.clone();
+    assert_eq!(got.combat().count(), 0);
+    let mut original = live;
+    original.sort_by_key(DirectiveStack::actor);
+    assert_eq!(got.clone().into_stacks().unwrap(), original);
+
+    let cfg = CombatConfig::default();
+    let mut h = Hostilities::default();
+    h.hit(PerceptTarget::Player(sf_ids::PlayerKey(1)), 0.4, PerceptClock::new(30, 0.1), &cfg);
+    h.add(PerceptTarget::Actor(TRADER), HostileReason::AllyCalled { by: SPAWNED }, PerceptClock::new(31, 0.1), &cfg);
+    b.world_mut().resource_mut::<Ai>().0 = got.with_combat([(GUARD, h.clone())]);
+    let again = save(&mut b, SaveRequest::quick());
+    let (mut c, _) = new_game(dir.path());
+    let report = load(&mut c, LoadRequest::path(&again.path)).unwrap();
+    assert!(report.migrated.is_empty(), "{:?}", report.migrated);
+    let back = c.world().resource::<Ai>().0.clone();
+    assert_eq!(back.combat().collect::<Vec<_>>(), [(GUARD, &h)]);
+    assert_eq!(back.into_stacks().unwrap(), original);
+}

@@ -240,3 +240,11 @@ Temperament `bravery`, `can_yield`, `accepts_yield` and the `attacked` concern r
 | AI37b | Yield: cornered rule, `Yielded`, `bark.yield`, accept rules | `sf_ai`, `sf_ai_bevy` | AI37a |
 | MA10a | Classic: Fight rating → `Rating`, Flee rating → Fleeing; Modern: bravery from creature Flee | `mw_ai`, `mw_walkers_bevy` | AI15a, AI37a |
 | CHECK AI-8 | Lab arena fight | ai-lab | AI15c, AI36a, combat C6e |
+
+## As built
+
+- **AI15a (2026-12-01).** `sf_ai::combat` (`hostility.rs`, `target.rs`, `CombatConfig` bound later by AI15a2):
+  `Hostilities` sorted by target, a later reason never replaces the first, eviction by threat then oldest sighting then
+  highest target; `answer_attack` reads the new `attacked` kind's `attacked.owner.any` = Confront row through the
+  victim's temperament (Confront fights back, Flee/Report flees, else cowers). AI save v6 adds `ActorSave.combat`
+  (`AiSave::with_combat` / `combat()`; v5 frozen in `legacy::v5`, step registered in `sf_save_bevy`).

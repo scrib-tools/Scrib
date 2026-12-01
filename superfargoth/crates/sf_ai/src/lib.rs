@@ -51,12 +51,15 @@
 //! - `AI27a` (free time): [`ambient`], the [`AmbientKeys`] (storm and rain with hysteresis, night
 //!   edges as times) and the [`AmbientRules`] seam; [`DirectiveSource::Ambient`] ranked by
 //!   [`DirectiveSource::modern_rank`] (above schedules).
+//! - `AI15a` (combat core): [`combat`], the [`Hostilities`] an actor holds (who it fights and why,
+//!   saved), the answer to being hit ([`answer_attack`]) and target choice ([`choose_target`]).
 //!
 //! The console command `ai.trace` and BRP live in `sf_ai_bevy` (AI3): actor references and the
 //! console context are the shell's.
 
 pub mod alloc;
 pub mod ambient;
+pub mod combat;
 pub mod concern;
 pub mod concern_feed;
 pub mod concern_rules;
@@ -87,6 +90,10 @@ pub mod witness;
 pub use alloc::{
     AllocConfig, AllocInput, AllocStats, Allocation, Allocator, CpuTier, Pin, Tier, TierCaps, TierChange,
     decide_due, first_decide_after,
+};
+pub use combat::{
+    AttackAnswer, CombatConfig, CombatTarget, Hostile, HostileReason, Hostilities, TargetCandidate, answer_attack,
+    choose_target, target_score,
 };
 pub use ambient::{AmbientChange, AmbientConfig, AmbientInput, AmbientKeys, AmbientRules, NightEdges, NoAmbientRules};
 pub use concern::{Concern, ConcernBoard, ConcernConfig, ConcernId, ConcernIn, ConcernObject, RaiseOutcome};
@@ -179,6 +186,8 @@ mod tests;
 mod tests_alloc;
 #[cfg(test)]
 mod tests_ambient;
+#[cfg(test)]
+mod tests_combat;
 #[cfg(test)]
 mod tests_concern;
 #[cfg(test)]

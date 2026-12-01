@@ -26,7 +26,7 @@ fn the_shipped_defaults_load_without_errors() {
     let names: Vec<&str> = (0..feeds.kind_count()).map(|i| feeds.name(ConcernKindId(u16::try_from(i).unwrap())).unwrap()).collect();
     assert_eq!(
         names,
-        ["crowding", "crowding_pressed", "darkened", "fire", "harm", "loitering", "nuisance", "sneaking", "tailing", "tailing_pressed", "trespass", "weapon_drawn"]
+        ["attacked", "crowding", "crowding_pressed", "darkened", "fire", "harm", "loitering", "nuisance", "sneaking", "tailing", "tailing_pressed", "trespass", "weapon_drawn"]
     );
     let dark = feeds.kind("darkened").unwrap();
     assert_eq!(

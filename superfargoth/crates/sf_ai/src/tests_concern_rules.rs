@@ -32,7 +32,7 @@ fn the_shipped_rows_answer_exactly() {
     let (feeds, rules, errors) = load(&db_with_defaults());
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(rules, ConcernRules::defaults());
-    assert_eq!(rules.len(), 55);
+    assert_eq!(rules.len(), 56);
     let k = |n: &str| feeds.kind(n).unwrap();
     // (kind, relation, culprit known) -> rung, one per distinct answer of the table.
     let cases = [

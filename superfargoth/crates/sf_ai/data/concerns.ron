@@ -57,6 +57,7 @@
   define(kind: "sf.ai.concern_kind", id: "crowding_pressed", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "tailing", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "tailing_pressed", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "attacked", value: (merge_by_room: false)),
 
   define(kind: "sf.ai.concern_feed", id: "change.opened", value: (raise: "trespass", severity: 0.4, ttl_s: 300.0, owned_only: true)),
   define(kind: "sf.ai.concern_feed", id: "change.closed", value: (resolve: "trespass")),
@@ -146,6 +147,11 @@
   define(kind: "sf.ai.concern_rule", id: "crowding_pressed.owner.any", value: (rung: Confront)),
   define(kind: "sf.ai.concern_rule", id: "tailing.owner.any", value: (rung: Bark)),
   define(kind: "sf.ai.concern_rule", id: "tailing_pressed.owner.any", value: (rung: Confront)),
+
+  // `attacked` (AI15a, ai-combat.md "Hostility"): the victim of a hit owns it and answers it (`sf_ai::combat`):
+  // Confront = fight back, Flee or Report = get away, anything else = cower. Guess: stand up by default; the
+  // temperaments below bend it (`flee` runs, `freeze` cowers).
+  define(kind: "sf.ai.concern_rule", id: "attacked.owner.any", value: (rung: Confront)),
 
   // `sf.ai.temperament` (AI49, `sf_ai::temperament`, ai.md "Temperament"): how one NPC bends the rung above; a rung a
   // temperament does not list is kept. Who has which is the game's `sf.ai.temperament_of` rows. Remaps are Guess,

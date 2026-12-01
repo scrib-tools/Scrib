@@ -40,6 +40,7 @@ use sf_ids::ActorKey;
 
 use sf_ids::GameInstant;
 
+use crate::combat::Hostilities;
 use crate::directive::{DirectiveStack, SavedStack, StackError};
 use crate::logical::LogicalState;
 
@@ -57,7 +58,9 @@ pub const AI_SECTION: &str = "sf/ai";
 /// v5 (`AI20b`): [`DirectiveSource`](crate::DirectiveSource) gains `Reaction` and
 /// [`DirectiveKind`](crate::DirectiveKind) gains `Investigate` (both appended, same reasoning); v4's
 /// source, kind and the types holding them are frozen in [`legacy::v4`].
-pub const AI_VERSION: u32 = 5;
+/// v6 (`AI15a`): [`ActorSave`] carries the actor's [`Hostilities`] (who it fights and why); v5's
+/// `AiSave` and `ActorSave` are frozen in [`legacy::v5`] (a v5 save loads with no hostilities).
+pub const AI_VERSION: u32 = 6;
 
 /// The stored form of `sf/ai`: every actor the host holds AI state for, by stable key.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -75,6 +78,8 @@ pub struct ActorSave {
     pub directives: Option<SavedStack>,
     /// Its tier-0 state (`None`: not at tier 0; its body is streamed in, or it has none yet).
     pub logical: Option<SavedLogical>,
+    /// Who it is hostile to (v6, `AI15a`; `None`: no one).
+    pub combat: Option<Hostilities>,
 }
 
 /// A tier-0 state as the host's store holds it.
@@ -116,12 +121,28 @@ impl AiSave {
     ) -> Self {
         let mut actors: BTreeMap<ActorKey, ActorSave> = stacks
             .into_iter()
-            .map(|s| (s.actor(), ActorSave { directives: Some(s.to_saved()), logical: None }))
+            .map(|s| (s.actor(), ActorSave { directives: Some(s.to_saved()), logical: None, combat: None }))
             .collect();
         for (actor, state) in states {
-            actors.entry(actor).or_insert(ActorSave { directives: None, logical: None }).logical = Some(state);
+            actors.entry(actor).or_insert(ActorSave { directives: None, logical: None, combat: None }).logical = Some(state);
         }
         Self { actors }
+    }
+
+    /// Adds each actor's hostilities (`AI15a`); an empty list is not stored.
+    #[must_use]
+    pub fn with_combat(mut self, combat: impl IntoIterator<Item = (ActorKey, Hostilities)>) -> Self {
+        for (actor, h) in combat {
+            if !h.is_empty() {
+                self.actors.entry(actor).or_insert(ActorSave { directives: None, logical: None, combat: None }).combat = Some(h);
+            }
+        }
+        self
+    }
+
+    /// Every actor's saved hostilities, in key order.
+    pub fn combat(&self) -> impl Iterator<Item = (ActorKey, &Hostilities)> {
+        self.actors.iter().filter_map(|(k, a)| a.combat.as_ref().map(|h| (*k, h)))
     }
 
     /// Refuses a section whose stacks break their invariants, naming the first such actor. Run
@@ -542,13 +563,45 @@ pub mod legacy {
 
         impl AiSave {
             /// v4 -> v5: every stack and tier-0 state kept (each source and kind maps to its own).
+            pub fn migrate(self) -> super::v5::AiSave {
+                let actors = self
+                    .actors
+                    .into_iter()
+                    .map(|(k, a)| (k, super::v5::ActorSave { directives: a.directives.map(Into::into), logical: a.logical }))
+                    .collect();
+                super::v5::AiSave { actors }
+            }
+        }
+    }
+
+    /// `sf.ai.v5` (`AI20b` until `AI15a`): no hostilities; its stacks and tier-0 states are today's.
+    pub mod v5 {
+        use std::collections::BTreeMap;
+
+        use serde::{Deserialize, Serialize};
+        use sf_ids::ActorKey;
+
+        use crate::directive::SavedStack;
+        use crate::save::SavedLogical;
+
+        #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+        pub struct AiSave {
+            pub actors: BTreeMap<ActorKey, ActorSave>,
+        }
+
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        pub struct ActorSave {
+            pub directives: Option<SavedStack>,
+            pub logical: Option<SavedLogical>,
+        }
+
+        impl AiSave {
+            /// v5 -> v6: every stack and tier-0 state kept, no one hostile.
             pub fn migrate(self) -> crate::save::AiSave {
                 let actors = self
                     .actors
                     .into_iter()
-                    .map(|(k, a)| {
-                        (k, crate::save::ActorSave { directives: a.directives.map(Into::into), logical: a.logical })
-                    })
+                    .map(|(k, a)| (k, crate::save::ActorSave { directives: a.directives, logical: a.logical, combat: None }))
                     .collect();
                 crate::save::AiSave { actors }
             }
