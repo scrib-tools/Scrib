@@ -102,3 +102,31 @@ fn saved_values_apply_on_the_first_frame() {
     assert_eq!(app.world().resource::<CombatData>().difficulty.as_ref().map(|r| r.id.as_str()), Some("hard"));
     assert!(app.world().get::<CombatAssists>(p).unwrap().0.slow_windups);
 }
+
+#[test]
+fn the_enemy_bar_rows_default_on_and_off_and_a_change_reaches_the_bars_the_same_frame() {
+    use crate::bars::{CombatHudSettings, EnemyBars, EnemyBarsPlugin};
+    use crate::settings::{ENEMY_BARS_KEY, POISE_KEY};
+    let page = registry(&DifficultyTable::builtin());
+    for (key, default) in [(ENEMY_BARS_KEY, true), (POISE_KEY, false)] {
+        let def = &page.setting(key).expect(key).def;
+        assert_eq!(def.kind, sf_ui::records::SettingKind::Bool { default }, "{key}");
+        assert_eq!((def.page.as_deref(), def.group.as_deref()), (Some(PAGE), Some("hud")), "{key}");
+    }
+    let mut app = App::new();
+    let (framework, _) = UiRegistry::build(&RecordDb::new());
+    app.insert_resource(UiSettingsStore(SettingsStore::new(&framework)))
+        .insert_resource(UiRegistryRes(framework))
+        .add_message::<crate::HitLanded>()
+        .init_resource::<sf_action_bevy::ActionTick>()
+        .add_plugins((CombatSettingsPlugin, EnemyBarsPlugin));
+    app.finish();
+    app.cleanup();
+    app.update();
+    assert_eq!(*app.world().resource::<CombatHudSettings>(), CombatHudSettings { enemy_bars: true, poise: false });
+    set(&mut app, ENEMY_BARS_KEY, SettingValue::Bool(false));
+    set(&mut app, POISE_KEY, SettingValue::Bool(true));
+    app.update();
+    assert_eq!(*app.world().resource::<CombatHudSettings>(), CombatHudSettings { enemy_bars: false, poise: true });
+    assert_eq!(*app.world().resource::<EnemyBars>(), EnemyBars::default());
+}

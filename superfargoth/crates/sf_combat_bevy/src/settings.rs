@@ -4,7 +4,9 @@
 //! "gameplay" page (`sf_ui_screens::options` builds the rows): [`DIFFICULTY_KEY`] (a choice over
 //! the [`CombatDifficulty`] table's ids, default the table's default) and the assist toggles
 //! ([`SLOW_WINDUPS_KEY`], [`WIDE_PARRY_KEY`], [`EARLY_BUFFER_KEY`]; off by default). The wide
-//! perfect-dodge toggle joins them when perfect dodge exists (C26). Owner `sf`: values are kept
+//! perfect-dodge toggle joins them when perfect dodge exists (C26). The enemy bar toggles
+//! ([`ENEMY_BARS_KEY`], on; [`POISE_KEY`], off; group `hud`, C30) feed [`CombatHudSettings`]
+//! through [`hud_from_settings`]. Owner `sf`: values are kept
 //! in the profile's `[settings.sf]`, never in a save.
 //!
 //! [`CombatSettingsPlugin`] adds the rows to the registry and the settings store once every
@@ -24,6 +26,7 @@ use sf_ui::{SettingValue, SettingsStore, UiRegistry};
 use sf_ui_bevy::{UiRegistryRes, UiSettingsStore};
 
 use crate::CombatData;
+use crate::bars::CombatHudSettings;
 
 /// The options page the rows sit on (`set-page-gameplay`).
 pub const PAGE: &str = "gameplay";
@@ -35,6 +38,10 @@ pub const SLOW_WINDUPS_KEY: &str = "sf.combat_assist_slow_windups";
 pub const WIDE_PARRY_KEY: &str = "sf.combat_assist_wide_parry";
 /// Assist: a press just before a move accepts input is kept.
 pub const EARLY_BUFFER_KEY: &str = "sf.combat_assist_early_buffer";
+/// HUD: the enemy target and boss bars (C30, combat-hud.md; default on).
+pub const ENEMY_BARS_KEY: &str = "sf.combat_hud_enemy_bars";
+/// HUD: the poise (stance) meter under the enemy bars (C30; default off).
+pub const POISE_KEY: &str = "sf.combat_hud_poise";
 
 /// The difficulty table and assist strengths the settings pick from. Defaults: the shipped table
 /// and the `combat.assist.*` tunables' defaults.
@@ -71,6 +78,13 @@ pub fn records(table: &DifficultyTable) -> String {
         let _ = write!(
             out,
             "\n[[define]]\nkind = \"ui.setting\"\nid = \"{key}\"\nvalue = {{ label = \"{label}\", description = \"{label}-desc\", page = \"{PAGE}\", group = \"assists\", kind = {{ Bool = {{ default = false }} }} }}\n"
+        );
+    }
+    let hud = CombatHudSettings::default();
+    for (key, label, default) in [(ENEMY_BARS_KEY, "set-combat-hud-enemy-bars", hud.enemy_bars), (POISE_KEY, "set-combat-hud-poise", hud.poise)] {
+        let _ = write!(
+            out,
+            "\n[[define]]\nkind = \"ui.setting\"\nid = \"{key}\"\nvalue = {{ label = \"{label}\", description = \"{label}-desc\", page = \"{PAGE}\", group = \"hud\", kind = {{ Bool = {{ default = {default} }} }} }}\n"
         );
     }
     out
@@ -112,7 +126,10 @@ pub struct CombatSettingsPlugin;
 
 impl Plugin for CombatSettingsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CombatDifficulty>().init_resource::<CombatData>().add_systems(PostUpdate, difficulty_from_settings);
+        app.init_resource::<CombatDifficulty>()
+            .init_resource::<CombatData>()
+            .init_resource::<CombatHudSettings>()
+            .add_systems(PostUpdate, (difficulty_from_settings, hud_from_settings.before(crate::bars::update_enemy_bars)));
     }
 
     fn cleanup(&self, app: &mut App) {
@@ -160,5 +177,21 @@ pub fn difficulty_from_settings(
                 commands.entity(entity).insert(CombatAssists(assists));
             }
         }
+    }
+}
+
+/// The enemy bar toggles `store` holds (a missing toggle: its default).
+pub fn hud_from_store(store: &SettingsStore) -> CombatHudSettings {
+    let d = CombatHudSettings::default();
+    CombatHudSettings { enemy_bars: store.get_bool(ENEMY_BARS_KEY).unwrap_or(d.enemy_bars), poise: store.get_bool(POISE_KEY).unwrap_or(d.poise) }
+}
+
+/// Copies the enemy bar toggles into [`CombatHudSettings`] when the store changed (before the
+/// view-model, so a toggle shows the same frame).
+#[allow(clippy::needless_pass_by_value)]
+pub fn hud_from_settings(store: Option<Res<UiSettingsStore>>, mut hud: ResMut<CombatHudSettings>) {
+    let Some(store) = store else { return };
+    if store.is_changed() {
+        hud.set_if_neq(hud_from_store(&store.0));
     }
 }

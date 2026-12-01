@@ -159,8 +159,8 @@ impl CombatRules for Rules {
     }
 }
 
-const ATTACKER: CharacterId = CharacterId(1);
-const DUMMY: CharacterId = CharacterId(2);
+pub(crate) const ATTACKER: CharacterId = CharacterId(1);
+pub(crate) const DUMMY: CharacterId = CharacterId(2);
 
 /// Hits seen through the [`HitLanded`] message.
 #[derive(Resource, Default)]
@@ -189,7 +189,7 @@ fn log(mut hits: MessageReader<HitLanded>, mut out: ResMut<Log>) {
 #[derive(Resource)]
 struct Sheet(CompiledSheet);
 
-fn app() -> App {
+pub(crate) fn app() -> App {
     let sheet = sf_combat::load(SHEET, &clip_len).expect("sheet loads");
     let mut rules = RuleSetBuilder::new();
     rules.add_ron(&Origin::Framework, BASE_RULES);
@@ -217,7 +217,7 @@ fn app() -> App {
     app
 }
 
-fn spawn(app: &mut App, id: CharacterId, at: Vec3, yaw: f32) -> Entity {
+pub(crate) fn spawn(app: &mut App, id: CharacterId, at: Vec3, yaw: f32) -> Entity {
     let key = app.world().resource::<Sheet>().0.key;
     let weapon = app.world().resource::<Sheet>().0.weapon;
     let mut state = ActionState::new(RuleKey::of("loco"));

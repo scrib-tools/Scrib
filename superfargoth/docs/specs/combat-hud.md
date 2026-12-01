@@ -152,3 +152,12 @@ Elden Ring / Sekiro boss-bar cells became "not on the page" / U; `BossBarView` n
   bridge. Tests: all above but the nodes.
 - **C30b** nodes + `level-sparring` keys + CB-18 registered (reachability test). Test: node visibility follows
   `EnemyBars` (hidden with none, shown with alpha), sanity only for the look.
+
+## As built (C30a, 2026-12-01)
+
+`sf_combat_bevy/src/bars.rs`: `EnemyBarsPlugin`, `update_enemy_bars` (PostUpdate) with rules 1-6 as designed; the clock
+is `ActionTick` (a pause doesn't fade a bar; exact per tick); the local player is the `PlayerControls` combatant with the
+lowest id. The `combat.hud.target.*` / `combat.hud.trail.*` tunables and the pure `focus_alpha` / `trail_step` live in
+`sf_combat::hud` (beside `combat.feel.*`; no new dependency), re-exported by `bars`. Settings rows in
+`settings::records` (group `hud`), `hud_from_settings` before the view-model. Not yet in the game: C30b adds the plugin
+with the nodes. Tests: `tests_bars.rs` (all "Tests" but nodes), `tests_settings.rs` (rows, same-frame change).

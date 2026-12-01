@@ -27,7 +27,8 @@
 //!
 //! Lock-on ([`lock`], C1c): [`SfLockOnPlugin`] keeps each [`LockOwner`]'s `ActionState::lock`
 //! before the step and mirrors it to the camera's `LockOn`; [`LockMarkerPlugin`] ([`marker`])
-//! draws the screen-space dot on the locked target.
+//! draws the screen-space dot on the locked target. Enemy bars ([`bars`], C30): [`EnemyBarsPlugin`]
+//! picks the enemy whose health bar the HUD shows (lock, swing aim, last hit) and the boss bar.
 
 use std::collections::HashMap;
 use std::marker::PhantomData;
@@ -43,6 +44,7 @@ use sf_combat::{
 };
 use sf_coords::WorldPos;
 
+pub mod bars;
 pub mod feel;
 pub mod lock;
 pub mod marker;
@@ -50,12 +52,15 @@ pub mod settings;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_bars;
+#[cfg(test)]
 mod tests_lock;
 #[cfg(test)]
 mod tests_marker;
 #[cfg(test)]
 mod tests_settings;
 
+pub use bars::{BossBar, BossBarView, CombatHudSettings, EnemyBars, EnemyBarsPlugin, EnemyBarsTuning, TargetBar};
 pub use feel::{HitFeelCue, HitFeelSettings, HitMaterial};
 pub use lock::{LockConfig, LockOnAction, LockOwner, SfLockOnPlugin, spawn_lock_action};
 pub use marker::{LockMarker, LockMarkerPlugin, LockMarkerShown, LockMarkerStyle, LockMarkerTemplate};
