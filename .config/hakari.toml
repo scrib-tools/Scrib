@@ -70,6 +70,7 @@ workspace-members = [
     "sf_rpg_ui",
     "sf_save",
     "sf_scene",
+    "sf_scenekit",
     "sf_script",
     "sf_sky",
     "sf_stats",

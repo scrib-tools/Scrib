@@ -1,0 +1,40 @@
+[package]
+name = "sf_scenekit_bevy"
+description = "Bevy plugin for sf_scenekit: the test scene panel (bevy_ui_widgets rows bound to tunables or actions, tabs, Checks), its open chord and player-controls seam, the scene line, the toast and the sf.scenekit/press BRP method (test-scene-kit.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# BRP method `sf.scenekit/press` (registered into Bevy Remote's `RemoteMethods` in `Plugin::finish`).
+remote = ["dep:bevy_remote"]
+
+# Minimal Bevy (ARCHITECTURE §8b rule 6).
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_color = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+# The open chord, quick keys and the pad (L3+R3, d-pad).
+bevy_input = { workspace = true, features = ["std", "gamepad", "keyboard"] }
+# Pad focus over the rows (TK-12).
+bevy_input_focus = { workspace = true, features = ["std", "gamepad", "keyboard"] }
+bevy_log.workspace = true
+bevy_remote = { workspace = true, optional = true }
+bevy_text.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+bevy_ui.workspace = true
+# Slider and Button (headless widgets; the cloud lab panel's precedent, no egui).
+bevy_ui_widgets.workspace = true
+bevy_window = { workspace = true, features = ["std"] }
+# The BRP params.
+serde_json.workspace = true
+sf_scenekit.workspace = true
+sf_tunables_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+# MinimalPlugins for headless tests.
+bevy = { workspace = true }
+
+[lints]
+workspace = true

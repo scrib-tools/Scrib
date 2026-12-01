@@ -1,78 +1,52 @@
 //! The talk lab (`view level:talk-lab`, scene `level-talk-lab`; `docs/specs/test-levels.md` "Talk lab"):
-//! five NPCs from real records.
+//! five NPCs from real records. Its controls are the scene kit's (`levels/talk-lab.kit.ron`, test-scene-kit.md
+//! TK-9): Ctrl+Backspace opens the panel, Alt+5..9 press its buttons with the panel closed, and the kit's toast
+//! confirms each press. This module registers the buttons' actions.
 //!
-//! - Quick replies (DJ-15, DQ-39d): the reply keys are the game's (`quick_replies/reply_1..4`), and the reply
-//!   panel itself confirms each press (the picked row stays highlighted).
+//! - Quick replies (DJ-15, DQ-39d): the reply keys are the game's (`quick_replies/reply_1..4`, keys 1-4), and
+//!   the reply panel itself confirms each press (the picked row stays highlighted). The kit's quick keys skip
+//!   Alt+1..4 so a lab press never picks a reply.
 //! - Checks and gated options (DJ-11, DQ-42b): Arrille, the trader, offers the showcase set under his greeting
-//!   and "latest rumors" (`data/dialogue/checks.ron`). Two lab keys: `=` raises the tested skills
-//!   (Speechcraft, Mercantile) by 5, `-` forgets every check try so a failed option reopens; each press shows a
-//!   confirmation line under the overlay for a few seconds.
-//! - Overheard exchange (DJ-16, DQ-45c): Fargoth and Hrisskar stand side by side; `0` makes them start their
-//!   next chat (`data/dialogue/chat.ron`, two chains in turn), confirmed under the overlay; their lines show as
-//!   toasts only while the player is in earshot.
-//! - Voice barks (DJ-7, DQ-25b): NPCs greet with their Hello voice; `7` makes the NPC nearest the
-//!   player react to a theft (`bark.thief`), `8` start a fight (`bark.attack`), through the real bark
-//!   queue (`mw_rpg_bevy::dialogue::lab_voices`: stand-ins for crime's witnesses and the AI's combat
-//!   start, not built yet), confirmed under the overlay.
+//!   and "latest rumors" (`data/dialogue/checks.ron`). Two buttons: "Skills +5" raises the tested skills
+//!   (Speechcraft, Mercantile), "Forget checks" forgets every check try so a failed option reopens.
+//! - Overheard exchange (DJ-16, DQ-45c): Fargoth and Hrisskar stand side by side; "The pair chats" makes them
+//!   start their next chat (`data/dialogue/chat.ron`, two chains in turn); their lines show as toasts only
+//!   while the player is in earshot.
+//! - Voice barks (DJ-7, DQ-25b): NPCs greet with their Hello voice; "Theft seen" makes the NPC nearest the
+//!   player react to a theft (`bark.thief`), "Fight starts" start a fight (`bark.attack`), through the real
+//!   bark queue (`mw_rpg_bevy::dialogue::lab_voices`: stand-ins for crime's witnesses and the AI's combat
+//!   start, not built yet).
 
 use bevy::prelude::*;
 use mw_rpg_bevy::dialogue::Rpg;
 use mw_rpg_bevy::dialogue::checks::{LAB_RAISE, LabCommand};
+use sf_scenekit_bevy::KitAppExt;
 
-/// The level's name: the lab's overlay runs in it.
+/// The level's name: the lab's actions run in it.
 pub const LEVEL: &str = "talk-lab";
 
-/// The overlay line.
-pub const LINE: &str =
-    "F11 walk  ·  go up to someone: they greet you  ·  1-4 / D-pad reply  ·  talk to the trader for options  ·  = skills +5  ·  - forget checks  ·  0 the pair chats  ·  7 theft seen  ·  8 fight starts";
-
-/// How long a key's confirmation stays on screen.
-// tunables: const (fixture of a test scene's overlay, not a game value)
-const CONFIRM_S: f32 = 3.0;
-
-/// The overlay line's marker.
-#[derive(Component)]
-pub struct TalkLabText;
-
-/// The confirmation line's marker and its time left.
-#[derive(Component, Default)]
-pub struct TalkLabConfirm(f32);
-
-/// The lab keys: `=` raises the tested skills, `-` forgets the checks, `0` starts the pair's chat,
-/// `7` / `8` the nearest NPC's Thief / Attack voice.
-pub const KEYS: [(KeyCode, LabCommand); 5] = [
-    (KeyCode::Equal, LabCommand::RaiseSkills),
-    (KeyCode::Minus, LabCommand::ResetChecks),
-    (KeyCode::Digit0, LabCommand::Chat),
-    (KeyCode::Digit7, LabCommand::Thief),
-    (KeyCode::Digit8, LabCommand::Attack),
+/// The kit's action ids and the lab command each sends.
+pub const ACTIONS: [(&str, LabCommand); 5] = [
+    ("raise_skills", LabCommand::RaiseSkills),
+    ("reset_checks", LabCommand::ResetChecks),
+    ("chat", LabCommand::Chat),
+    ("thief", LabCommand::Thief),
+    ("attack", LabCommand::Attack),
 ];
 
-/// Adds the lab's overlay and keys to a level run.
+/// Adds the lab's actions to a level run.
 pub fn add(app: &mut App) {
     // Registered by the dialogue host too (a no-op then); here so a run without records still starts.
-    app.add_message::<LabCommand>().add_systems(Startup, spawn_overlay).add_systems(Update, (press_keys, fade_confirm).chain());
+    app.add_message::<LabCommand>();
+    for (id, cmd) in ACTIONS {
+        app.kit_action(id, move |world, _| {
+            world.write_message(cmd);
+            confirmation(cmd, world.get_resource::<Rpg>().map_or(&[][..], Rpg::lab_skills))
+        });
+    }
 }
 
-fn spawn_overlay(mut commands: Commands) {
-    commands.spawn((
-        TalkLabText,
-        Text::new(LINE),
-        TextFont::from_font_size(15.0),
-        TextColor(Color::srgb(0.95, 0.95, 0.85)),
-        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
-        Node { position_type: PositionType::Absolute, top: Val::Px(6.0), left: Val::Px(6.0), padding: UiRect::all(Val::Px(6.0)), ..Node::default() },
-    ));
-    commands.spawn((
-        TalkLabConfirm::default(),
-        Text::new(""),
-        TextFont::from_font_size(15.0),
-        TextColor(Color::srgb(0.6, 1.0, 0.6)),
-        Node { position_type: PositionType::Absolute, top: Val::Px(38.0), left: Val::Px(12.0), ..Node::default() },
-    ));
-}
-
-/// What a key's confirmation says; `skills`: what the raise key lifts (`Rpg::lab_skills`).
+/// What a press's confirmation says; `skills`: what the raise lifts (`Rpg::lab_skills`).
 pub fn confirmation(cmd: LabCommand, skills: &[String]) -> String {
     match cmd {
         LabCommand::RaiseSkills => {
@@ -90,32 +64,41 @@ fn capitalised(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
-#[allow(clippy::needless_pass_by_value)]
-fn press_keys(
-    input: Res<ButtonInput<KeyCode>>,
-    rpg: Option<Res<Rpg>>,
-    mut out: MessageWriter<LabCommand>,
-    mut confirm: Query<(&mut Text, &mut TalkLabConfirm)>,
-) {
-    for (key, cmd) in KEYS {
-        if input.just_pressed(key) {
-            out.write(cmd);
-            for (mut text, mut left) in &mut confirm {
-                text.0 = confirmation(cmd, rpg.as_deref().map_or(&[][..], Rpg::lab_skills));
-                left.0 = CONFIRM_S;
-            }
-        }
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_scenekit_bevy::{ActiveKit, ScenekitPlugin, press};
 
-#[allow(clippy::needless_pass_by_value)]
-fn fade_confirm(time: Res<Time>, mut confirm: Query<(&mut Text, &mut TalkLabConfirm)>) {
-    for (mut text, mut left) in &mut confirm {
-        if left.0 > 0.0 {
-            left.0 -= time.delta_secs();
-            if left.0 <= 0.0 {
-                text.0.clear();
-            }
+    /// TK-9: the talk lab's kit loads, every button is a registered action, each press sends its lab command
+    /// and answers its confirmation; the quick keys are Alt+5..9 (Alt+1..4 would also pick a reply); the panel
+    /// opens in a headless run; the old bare keys (=, -, 0, 7, 8) no longer send anything.
+    #[test]
+    fn the_talk_lab_kit_sends_each_lab_command_and_confirms_it() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>();
+        let kit = crate::level::kit::find(LEVEL).expect("parses").expect("the talk lab has a kit");
+        app.insert_resource(ActiveKit { scene: "level-talk-lab".into(), kit });
+        app.add_plugins(ScenekitPlugin);
+        add(&mut app);
+        app.update();
+        let kit = app.world().resource::<ActiveKit>().kit.clone();
+        let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
+        kit.check_bindings(|_| false, |a| actions.has(a)).expect("every row is an action");
+        let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
+        assert_eq!(keys, [5, 6, 7, 8, 9]);
+        let sent = |app: &mut App| app.world_mut().resource_mut::<Messages<LabCommand>>().drain().collect::<Vec<_>>();
+        for key in [KeyCode::Equal, KeyCode::Minus, KeyCode::Digit0, KeyCode::Digit7, KeyCode::Digit8] {
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
+            app.update();
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
         }
+        assert!(sent(&mut app).is_empty(), "the bare lab keys are gone");
+        for (id, cmd) in ACTIONS {
+            assert_eq!(press(app.world_mut(), id, None), Ok(confirmation(cmd, &[])));
+            assert_eq!(sent(&mut app), [cmd]);
+        }
+        sf_scenekit_bevy::set_open(app.world_mut(), true);
+        app.update();
+        assert_eq!(app.world_mut().query::<&sf_scenekit_bevy::KitRowNode>().iter(app.world()).count(), 5, "the panel opens on the lab's five buttons");
     }
 }

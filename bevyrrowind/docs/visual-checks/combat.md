@@ -12,8 +12,12 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
 
 
 ### CB-1 re-check (CB-1r): the swing feel gate: Morrowind swings, step-in, hit feel, both views (anim C4, combat C4w, C29, C-G)
-- `owner_launch.sh scene level-sparring --sound` (10:00, clear; camera `behind`; F to draw). Keys on the one line: **Tab** view,
-  **K** clips (Morrowind retimed / raw), **N** hit feel on/off; LMB light x3, R heavy x2. Each key's result shows at the line's end.
+- `owner_launch.sh scene level-sparring --sound` (10:00, clear; camera `behind`; F to draw). **Scene kit (TK-8):** the top line is
+  the scene's only text; **Ctrl+Backspace** (pad L3+R3) opens the panel, Esc closes it: tabs Fight (next move, knockdown blow, hit
+  feel, sword clips, view readout), Armour (dummy armour, poise pools, dummy poise, my armour, my load), Bars (boss, poise meter) and
+  Checks (this sitting's questions, Yes / No / Skip + a note, saved to `scene-verdicts.toml`). Quick keys with the panel closed:
+  Alt+5 next move, Alt+6 knockdown blow, Alt+7 dummy armour, Alt+8 my armour, Alt+9 poise pools; each change shows a toast.
+  **Tab** view; LMB light x3, R heavy x2. The old letter keys (K N L U M J I V Z) are gone.
   Tunables `mw.combat.clips.*` (rates, cancels, step-in) live in the console `set` / dev panel. Ask every question in third, then first person.
 - (1) Does each swing (light chain, heavy) read as a real attack, and is the retimed set (K) better than raw? (2) Started a step too far,
   does the swing step in and connect, never shoving through the dummy or sliding? (3) Does the dummy react as the blade arrives, and does a
@@ -24,11 +28,11 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   through the player without a hit (BG-124); Q1 not answered. Gate rows stay parked. Scene overlay judged unusable (BG-125).
 
 ### CB-10: Heavy armour shrugs off light hits; poise breaks into a stagger (C3a, C3a-mw)
-- Same launch and sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`, F to draw). Extra keys on the line: **L** the
-  sparring dummy's armour (own: none on Fargoth / bare / full heavy), **U** poise on/off for everyone; the line shows the dummy's
+- Same launch and sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`, F to draw). Panel rows (Armour tab; TK-8): **Dummy armour**, the
+  sparring dummy's armour (own: none on Fargoth / bare / full heavy), **Poise pools** on/off for everyone; the Dummy poise readout shows its
   poise (current/max: bare 40 + a tenth of Strength + Endurance, full heavy 60 more) and confirms each press. Ask every question in third, then first person (Tab).
-- (1) L to full heavy: do light swings land (sound, hit feel) without staggering the dummy, until a run of hits breaks it into a
-  clear stagger? (2) L to bare: does it flinch on almost every hit? (3) U off: does every hit stagger as before poise, and is "on" the
+- (1) Dummy armour full heavy: do light swings land (sound, hit feel) without staggering the dummy, until a run of hits breaks it into a
+  clear stagger? (2) Dummy armour bare: does it flinch on almost every hit? (3) Poise pools off: does every hit stagger as before poise, and is "on" the
   better fight? (4) After a break, does the dummy recover and shrug again a moment later (not stagger-locked)?
 - Reachable: `mw_exterior_bevy` `the_poise_keys_switch_the_override_and_the_line_confirms_each` (keys, line) + `mw_player_bevy`
   `the_poise_override_dresses_sparring_dummies_and_switches_pools_off` (bare 40 / heavy 100 before attributes, refill, off = no pool)
@@ -36,7 +40,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
 
 ### CB-3c: Knockdown and get-up; backstep (C2c)
 - Bake first (`bevyrrowind bake`: new knockdown and backstep slots). Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera
-  `behind`, F to draw); stand in the partner's reach. **I** arms the knockdown blow (line: "I knockdown blow: armed", back to "off"
+  `behind`, F to draw); stand in the partner's reach. **Knockdown blow armed** (Fight tab, Alt+6) arms it (the switch reads ON, back to OFF
   once it lands); **Shift** tapped with no direction backsteps, with a direction rolls. Ask every question in third, then first person (Tab).
 - (1) I, then take the partner's next blow unguarded: does the player fall (Morrowind's knockdown clip), stay down a moment and get up
   on its own, with no pop or slide? (2) While down and getting up, do the partner's blows pass without hitting, and can a
@@ -48,9 +52,9 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
 
 ### CB-17a: Townspeople to strike: flinch, knockdown, death (C17a)
 - Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`). Two townspeople stand 4 m east of the start; F to draw
-  near them makes them fighters (they never strike back: no AI yet). **I** arms the knockdown blow, now also for them (line:
-  "I knockdown blow: armed", back to "off" once it lands). Ask every question in third, then first person (Tab): one townsperson each.
-- (1) A light hit: does the townsperson flinch toward the side it was hit from, then stand again? (2) I, then hit: does it fall
+  near them makes them fighters (they never strike back: no AI yet). **Knockdown blow armed** (Alt+6) arms it, now also for them (switch
+  reads ON, back to OFF once it lands). Ask every question in third, then first person (Tab): one townsperson each.
+- (1) A light hit: does the townsperson flinch toward the side it was hit from, then stand again? (2) Knockdown blow armed, then hit: does it fall
   (Morrowind's knockdown clip), stay down a moment and get up on its own, with no pop or slide? (3) Keep hitting: does it die (fall
   into the death, then go limp) and stay a corpse where it fell? (4) Sheathe and walk ~10 m away: after ~5 s, does the living one
   go back to standing on its own, with no pop?
@@ -61,8 +65,8 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
 
 ### CB-19: Roll by armour weight (C27)
 - Bake first (`bevyrrowind bake`: new `dodge.roll.mid` / `.heavy` slots). Same sitting as CB-1r (`level-sparring`, 10:00, clear,
-  camera `behind`, F to draw). **M** cycles the player's armour through real full sets: own / bare / glass / bonemold / ebony /
-  daedric; the line shows the set, its worn weight and the roll class ("light / medium / heavy / over roll") and confirms each press.
+  camera `behind`, F to draw). **My armour** cycles the player's armour through real full sets: own / bare / glass / bonemold / ebony /
+  daedric (Armour tab "My armour", Alt+8); the My load readout shows its worn weight and the roll class ("light / medium / heavy / over roll") and confirms each press.
   Numbers only: the body keeps its look. Ask every question in third, then first person (Tab).
 - (1) Mash Shift with a direction in glass, then bonemold, then ebony: is the roll shorter and slower to recover at each step, each
   still worth using? (2) Daedric ("over roll"): Shift does nothing (no roll, no backstep); is that a fair price for the heaviest
@@ -73,13 +77,13 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   refill). The class depends on the player's Strength; the line shows the live one. Status: awaiting owner (2026-12-01).
 
 ### CB-18: Enemy health bars: target bar with damage trail, boss bar, poise meter (C30)
-- Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`, F to draw). Extra keys on the line: **V** marks the
-  sparring partner as a boss (its bar moves to the bottom with a name), **Z** turns the poise (stance) meter under the bars on and
+- Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`, F to draw). Panel rows (Bars tab): **Partner is a boss** marks the
+  sparring partner as a boss (its bar moves to the bottom with a name), **Poise meter** turns the poise (stance) meter under the bars on and
   off; the line confirms each press. MMB locks (third person; first person has no lock: hit or swing at it). Ask every question in
   third, then first person (Tab).
 - (1) Hitting the partner, does the bar over its head show how much each hit took (a pale chunk that lingers, then drains)? (2) Stop
-  hitting (unlocked): does the bar go away a few seconds later, fading, in both views? (3) V on: does the boss bar at the bottom read
-  at a glance, with no second bar over its head? (4) Z on: can you tell a poise break is close from the meter?
+  hitting (unlocked): does the bar go away a few seconds later, fading, in both views? (3) Partner is a boss: does the boss bar at the bottom read
+  at a glance, with no second bar over its head? (4) Poise meter on: can you tell a poise break is close from the meter?
 - Reachable: `mw_player_bevy` `the_sparring_partner_can_be_locked_hit_and_marked_a_boss` (the game's combat setup: the lock key
   locks the partner and the bars show it, a player hit shows it, the boss mark gives the named boss bar and no target bar) +
   `mw_exterior_bevy` `the_boss_and_poise_meter_keys_flip_and_the_line_confirms_each` + `sf_combat_bevy` `tests_bar_nodes` (nodes

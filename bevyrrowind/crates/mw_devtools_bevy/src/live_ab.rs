@@ -15,8 +15,9 @@
 //! T clock speed (x1, x4, x20, x40), Shift+F12 copy camera (`--camera` string), Shift+C clouds on/off (also console
 //! `flip clouds`; F10 is the keybinds screen, `controls.rs`),
 //! C next weather (forced everywhere with its transition), F12 screenshot,
-//! B smooth ↔ vanilla character bodies (handled in `actors.rs`). A scene with an `ab` (a look
-//! comparison) also gets Tab and its arm line ([`crate::scene_ab`]) and starts with this help hidden.
+//! B smooth ↔ vanilla character bodies (handled in `actors.rs`). Every scene run starts with this help
+//! hidden and one overlay line ([`scene_line`]; BG-125); a scene with an `ab` (a look comparison) also
+//! gets Tab and its arm line ([`crate::scene_ab`]).
 //! Agents reach the same switches over BRP ([`crate::remote`], `remote` feature), the
 //! dev console (backquote) as `on`/`off`/`flip <name>` ([`crate::console`]).
 
@@ -47,6 +48,16 @@ use sf_world_bevy::big_space::prelude::CellCoord;
 /// Adds the keys and overlay (and BRP, with the `remote` feature) when the run is interactive.
 pub fn add(app: &mut App, interactive: bool) {
     if interactive {
+        // The test scene kit (scene panel, its line and toast; test-scene-kit.md): an open panel pauses the
+        // player's controls through `PlayerMode::paused`.
+        app.add_plugins(sf_scenekit_bevy::ScenekitPlugin).insert_resource(sf_scenekit_bevy::ControlsPause {
+            get: |w| w.get_resource::<mw_game_core::player::PlayerMode>().map(|m| m.paused),
+            set: |w, p| {
+                if let Some(mut m) = w.get_resource_mut::<mw_game_core::player::PlayerMode>() {
+                    m.paused = p;
+                }
+            },
+        });
         app.add_plugins((LiveAbPlugin, crate::perf_panel::PerfPanelPlugin, crate::features_panel::FeaturesPanelPlugin, crate::switch_probe::SwitchProbePlugin, crate::console::ConsoleWiring, crate::live_switches::LiveSwitchesPlugin));
         #[cfg(feature = "remote")]
         crate::remote::add(app);
@@ -65,11 +76,11 @@ impl Plugin for LiveAbPlugin {
         if !app.is_plugin_added::<FrameTimeDiagnosticsPlugin>() {
             app.add_plugins(FrameTimeDiagnosticsPlugin::default());
         }
-        app.init_resource::<LiveAb>();
-        // A look comparison (the scene's `ab`): its key and arm line, and the key help starts
-        // hidden (F1 shows it), so the screen holds two short lines.
+        // A scene run starts quiet (BG-125, test-scene-kit.md TK-1): the key sheet waits behind F1 and
+        // the overlay is the scene's one line ([`scene_line`]).
+        app.insert_resource(LiveAb::for_run(mw_game_core::scenes::active().is_some()));
+        // A look comparison (the scene's `ab`): its key and arm line.
         if let Some(ab) = mw_game_core::scenes::active().and_then(|s| s.ab.clone()) {
-            app.world_mut().resource_mut::<LiveAb>().help = false;
             app.add_plugins(crate::scene_ab::SceneAbPlugin(ab));
         }
         app.add_systems(Startup, (spawn_overlay, pause_scene_clock))
@@ -97,6 +108,11 @@ impl Default for LiveAb {
 }
 
 impl LiveAb {
+    /// The start state: a scene run hides the key sheet (F1 shows it); a `view` run shows it.
+    pub fn for_run(scene: bool) -> Self {
+        Self { help: !scene, ..Self::default() }
+    }
+
     /// Logs an action and shows it in the overlay for a few seconds.
     pub fn note(&mut self, text: String, now: f32) {
         println!("[A/B] {text}");
@@ -749,7 +765,7 @@ fn sun_shadows_off(state: Res<LiveAb>, mut lights: Query<&mut DirectionalLight>)
     }
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)]
 fn overlay(
     real: Res<Time<Real>>,
     state: Res<LiveAb>,
@@ -757,12 +773,29 @@ fn overlay(
     active: Option<Res<ActiveUpscaling>>,
     off: Option<Res<mw_game_core::perf::Off>>,
     colliders: Option<Res<sf_physics_bevy::PhysicsDebug>>,
-    mut text: Query<&mut Text, With<OverlayText>>,
+    mut text: Query<(&mut Text, &mut Node), With<OverlayText>>,
     mut last: Local<String>,
     (diagnostics, mut fps): (Option<Res<DiagnosticsStore>>, Local<(f32, String)>),
     tunables: Option<Res<sf_tunables_bevy::Tunables>>,
+    (kit, mut toast, mut forwarded): (Option<Res<sf_scenekit_bevy::ActiveKit>>, Option<ResMut<sf_scenekit_bevy::KitToast>>, Local<Option<f32>>),
 ) {
-    let Ok(mut text) = text.single_mut() else { return };
+    let Ok((mut text, mut node)) = text.single_mut() else { return };
+    // A scene with a kit: the kit's line is the scene line (test-scene-kit.md); this overlay shows only
+    // the F1 sheet, and a switch's confirmation goes to the kit's toast.
+    let quiet = kit.is_some() && mw_game_core::scenes::active().is_some() && !state.help;
+    let display = if quiet { Display::None } else { Display::Flex };
+    if node.display != display {
+        node.display = display;
+    }
+    if quiet {
+        if let (Some((note, at)), Some(toast)) = (&state.note, toast.as_mut())
+            && *forwarded != Some(*at)
+        {
+            *forwarded = Some(*at);
+            toast.show(note.clone(), *at);
+        }
+        return;
+    }
     // Smoothed fps and frame ms, refreshed twice a second so the digits stay readable.
     let now = real.elapsed_secs();
     if now - fps.0 >= 0.5 || fps.1.is_empty() {
@@ -774,6 +807,15 @@ fn overlay(
         fps.0 = now;
     }
     let scene = mw_game_core::scenes::active();
+    let recent = state.note.as_ref().filter(|(_, at)| now - at < 4.0).map(|(n, _)| n.as_str());
+    if let Some(scene) = scene.filter(|_| !state.help) {
+        let out = scene_line(&scene.name, recent);
+        if *last != out {
+            text.0.clone_from(&out);
+            *last = out;
+        }
+        return;
+    }
     let title = scene.map_or_else(|| "view".to_owned(), |s| format!("scene {}", s.name));
     let mut out = format!("{title}  |  {}  |  F1 {}", fps.1, if state.help { "hide" } else { "help" });
     if let (Some(t), Some(c)) = (s.time.as_ref(), s.config.as_ref()) {
@@ -830,14 +872,22 @@ fn overlay(
             let _ = write!(out, "\nlook for: {look}");
         }
     }
-    if let Some((note, at)) = &state.note
-        && real.elapsed_secs() - at < 4.0
-    {
+    if let Some(note) = recent {
         let _ = write!(out, "\n> {note}");
     }
     if *last != out {
         text.0.clone_from(&out);
         *last = out;
+    }
+}
+
+/// A scene run's overlay with the key sheet hidden: one line, the scene and the last switch's
+/// confirmation; no fps, clock or global switch state (the F3 panel and F1 have them; owner
+/// 2026-12-01, BG-125).
+pub fn scene_line(scene: &str, note: Option<&str>) -> String {
+    match note {
+        Some(n) => format!("scene {scene}  |  F1 keys  |  {n}"),
+        None => format!("scene {scene}  |  F1 keys"),
     }
 }
 
@@ -872,6 +922,21 @@ fn request_upscaling(world: &mut World, upscaling: Upscaling) {
 mod tests {
     use super::*;
     use sf_tunables_bevy::{SetBy, TunablesAppExt};
+
+    /// TK-1 (BG-125): a scene run starts with the key sheet hidden and its overlay is one line with
+    /// no global switch state; a `view` run keeps the sheet.
+    #[test]
+    fn scene_overlay_is_one_line_without_global_info() {
+        assert!(!LiveAb::for_run(true).help && LiveAb::for_run(false).help);
+        for note in [None, Some("sun shadows OFF")] {
+            let line = scene_line("level-sparring", note);
+            assert!(!line.contains('\n'), "{line}");
+            for word in ["snow", "ash", "terrain", "cloud", "fps", " h ("] {
+                assert!(!line.to_lowercase().contains(word), "{word} in {line}");
+            }
+        }
+        assert_eq!(scene_line("level-sparring", Some("x")), "scene level-sparring  |  F1 keys  |  x");
+    }
 
     /// T5d: Shift+F4 no longer switches the graphics preset (it moved to the options menu's
     /// Graphics page; owner 2026-11-16): the driver keeps its default, no overlay note.
