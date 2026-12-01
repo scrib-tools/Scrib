@@ -35,6 +35,7 @@ fn board(xs: &[f64], room: Option<u64>) -> (ConcernBoard, ConcernFeeds) {
             object: Some(ConcernObject::Placement(PlacementId(i as u128 + 1))),
             room,
             owner: Some(OWNER),
+            owner_group: None,
             space: space(),
             at: at(x),
             culprit: None,

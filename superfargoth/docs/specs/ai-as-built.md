@@ -3,6 +3,15 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## AI21c: the game's relation hook (2026-12-01)
+
+`sf_ai::Concern::owner_group` (opaque host key, first owner kept on merge) carries a `ChangeOwner::Group` as
+`sf_ai_bevy::group_key` (the tag's value); `AiRelations` holds a `RelationHook` the host finds again by type
+(`hook_mut`). The game's `mw_ai::relations::MwRelations` (`ActorKey -> ActorTie {guard, faction}`, filled from the NPC
+record of each spawned AI actor by `mw_walkers_bevy::relations`) answers owner, else guard (class Guard, the class
+crime's guards share), else faction (group owner, owning NPC's or the actor's faction), else stranger. Guard outranks
+faction: a guard's duty is to the peace, not to its faction's doors. Kin and employer have no Morrowind record yet.
+
 ## AI21b: the game runs discovery (2026-12-01)
 
 `mw_walkers_bevy::concerns::discover` (`AiDiscoverySystems`, game clock, `Renewing` policy, `follow_renewed` after);
@@ -10,7 +19,7 @@ the builtin mod ships `sf_ai::DEFAULT_DRIVES` (`mw_mods::BASE_RECORDS`, drive ki
 kinds) and `walkers::add` calls `load_drives` (a db with no drive rows keeps the framework's); `mw_exterior_bevy::
 ai_concerns` reloads concern rows and drives on `RecordsChanged` without errors. The directive drive walks an
 `Investigate` like a same-worldspace `GoTo` but stands at the place instead of finishing (`OnArrival::Stand`); its
-`Limit` ends it. The game's relation hook (guards, factions) is AI21c; until then owner-or-stranger.
+`Limit` ends it. The game's relation hook (guards, factions) is AI21c.
 
 ## AI21: discovery by tier (2026-12-01)
 

@@ -13,7 +13,8 @@
 //!   `sf_ai_bevy::AiDiscovery::step` at the game clock under Morrowind's stack rules ([`Renewing`], as the
 //!   schedule edges): NPCs find the board's concerns at their tier and a winning `Notice` pushes a `Reaction`
 //!   investigation the directive drive walks ([`crate::directive_drive`]). Record repeats renewed by the push
-//!   move their extras ([`follow_renewed`]).
+//!   move their extras ([`follow_renewed`]). Who is owner, guard or faction-mate to a concern: the game hook
+//!   ([`crate::relations`], `AI21c`).
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::message::Messages;
@@ -41,6 +42,7 @@ pub fn add<G: GroundProbe + Resource>(app: &mut App) {
             .run_if(resource_exists::<Messages<WorldChanged>>),
     );
     app.add_systems(FixedUpdate, discover.in_set(AiDiscoverySystems).run_if(resource_exists::<GameClock>));
+    crate::relations::add(app);
 }
 
 /// `FixedUpdate`, [`AiDiscoverySystems`]: one tick of concern discovery and noticing (module docs).

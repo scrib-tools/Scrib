@@ -123,6 +123,7 @@ fn rung_for_reads_the_host_relation_and_the_witness_list() {
         object: None,
         room: None,
         owner: None,
+        owner_group: None,
         space: WorldspaceId::new("w"),
         at: WorldPos::from_f64(DVec3::ZERO),
         culprit: Some(PerceptTarget::Player(PlayerKey(1))),

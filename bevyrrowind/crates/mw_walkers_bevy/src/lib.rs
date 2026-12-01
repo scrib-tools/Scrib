@@ -41,6 +41,7 @@ pub mod noise_emitters;
 pub mod physics;
 pub mod poses;
 pub mod reaction;
+pub mod relations;
 pub mod schedule_edges;
 pub mod script_ai;
 pub mod search;

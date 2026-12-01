@@ -247,6 +247,13 @@ fn room_key(home: PlacementId) -> u64 {
     (home.0 as u64) ^ ((home.0 >> 64) as u64)
 }
 
+/// The concern's group-owner key of a [`ChangeOwner::Group`] tag (`AI21c`; `sf_ai::Concern::owner_group`):
+/// the tag's value, so a host relation hook keys its groups with the same `TagId`.
+#[must_use]
+pub fn group_key(tag: TagId) -> u64 {
+    u64::from(tag.0)
+}
+
 /// Whether the object has an owner other than the culprit (module docs).
 fn owned_by_other(change: &WorldChange) -> bool {
     match change.owner {
@@ -291,6 +298,10 @@ fn raise_concerns<G: GroundProbe + Resource>(
             room: change.home.map(room_key),
             owner: match change.owner {
                 Some(ChangeOwner::Actor(a)) => Some(a),
+                _ => None,
+            },
+            owner_group: match change.owner {
+                Some(ChangeOwner::Group(tag)) => Some(group_key(tag)),
                 _ => None,
             },
             space: space.unwrap_or_else(|| active.clone()),

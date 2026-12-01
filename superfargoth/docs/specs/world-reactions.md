@@ -267,6 +267,8 @@ check and `ai.discover.max_checks` per decision, tier 1 room radius, tier 0 at t
 cone for concerns; "relation" defaults to owner-or-stranger through the new `Concern::owner`; ai-as-built.md "AI21".
 *As built AI21b (2026-12-01):* the game calls it each fixed tick, the drives ride in the builtin mod and reload with the
 records, and an investigation is walked then held until its limit; ai-as-built.md "AI21b".
+*As built AI21c (2026-12-01):* the game's hook answers owner > guard > faction > stranger from the NPC records
+(`Concern::owner_group` carries a group owner); kin and employer are not read yet; ai-as-built.md "AI21c".
 
 IN14, IN15 and LW10 need no AI and can follow IN1. The AI slices wait for 3.10 being wired into the game. Visual
 checks (owner): prefix `WR-` in `bevyrrowind/docs/visual-checks/interaction.md` (smash a crate in a shop, move a shop

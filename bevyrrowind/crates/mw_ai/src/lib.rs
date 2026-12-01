@@ -28,6 +28,7 @@ pub mod night_locks;
 pub mod packages;
 pub mod pathgrid;
 pub mod policy;
+pub mod relations;
 pub mod schedules;
 pub mod settings;
 pub mod wander;
@@ -60,6 +61,8 @@ mod tests_fast_forward;
 mod tests_packages;
 #[cfg(test)]
 mod tests_policy;
+#[cfg(test)]
+mod tests_relations;
 #[cfg(test)]
 mod tests_schedules;
 #[cfg(test)]

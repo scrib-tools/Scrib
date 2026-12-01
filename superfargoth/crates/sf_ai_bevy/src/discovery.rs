@@ -26,6 +26,7 @@
 //! (`AI22`), actor-state concerns (`AI28b`). Nothing is saved: the memory and pending sightings are
 //! per-tick state, the investigation is on the saved stack.
 
+use std::any::Any;
 use std::collections::BTreeMap;
 
 use bevy_app::{App, FixedUpdate};
@@ -106,9 +107,14 @@ pub const DISCOVER_TUNABLES: &[&dyn AnyDef] = &[&SIGHT_RADIUS_M, &ROOM_RADIUS_M,
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct AiDiscoverConfig(pub DiscoverConfig);
 
+/// A relation hook the host can find again by type ([`AiRelations::hook_mut`]).
+pub trait RelationHook: RelationOf + Any + Send + Sync {}
+
+impl<T: RelationOf + Any + Send + Sync> RelationHook for T {}
+
 /// The host's relation hook (module docs): [`OwnerOrStranger`] until the game inserts its own.
 #[derive(Resource)]
-pub struct AiRelations(pub Box<dyn RelationOf + Send + Sync>);
+pub struct AiRelations(pub Box<dyn RelationHook>);
 
 impl Default for AiRelations {
     fn default() -> Self {
@@ -116,8 +122,22 @@ impl Default for AiRelations {
     }
 }
 
+impl AiRelations {
+    /// The installed hook as `T` (`AI21c`: the game updates its snapshot in place), `None` when another
+    /// hook is installed.
+    pub fn hook_mut<T: RelationHook>(&mut self) -> Option<&mut T> {
+        (&mut *self.0 as &mut dyn Any).downcast_mut::<T>()
+    }
+
+    /// The installed hook as `T`, `None` when another hook is installed.
+    #[must_use]
+    pub fn hook<T: RelationHook>(&self) -> Option<&T> {
+        (&*self.0 as &dyn Any).downcast_ref::<T>()
+    }
+}
+
 /// `&dyn RelationOf` as a sized hook.
-struct Relations<'a>(&'a (dyn RelationOf + Send + Sync));
+struct Relations<'a>(&'a dyn RelationHook);
 
 impl RelationOf for Relations<'_> {
     fn relation(&self, observer: ActorKey, concern: &Concern) -> ConcernRelation {

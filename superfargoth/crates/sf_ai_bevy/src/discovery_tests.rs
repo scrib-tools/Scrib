@@ -73,6 +73,7 @@ fn raise(app: &mut App, object: u128, at: Vec3) {
         object: Some(ConcernObject::Placement(PlacementId(object))),
         room: None,
         owner: Some(OWNER),
+        owner_group: None,
         space: board.active.clone(),
         at: wpos(at),
         culprit: None,

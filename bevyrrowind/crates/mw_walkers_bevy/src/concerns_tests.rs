@@ -148,3 +148,83 @@ fn an_owner_investigates_its_opened_door_unless_a_mod_row_says_ignore() {
         }
     }
 }
+
+/// `AI21c`: the game's relation hook over NPC records. A Hlaalu-owned shop door is opened in front of a guard
+/// (class Guard, no faction), a Hlaalu member and a stranger: the guard investigates a trespass on a door it
+/// does not own, the others don't (faction-mate: Bark, stranger: Glance), and the board's concern carries the
+/// faction as the key the hook reads.
+#[test]
+fn a_guard_investigates_a_trespass_on_a_faction_door_it_does_not_own() {
+    use std::sync::Arc;
+
+    use mw_ai::relations::MwRelations;
+    use sf_ai::{ConcernRelation, DirectiveKind, DirectiveSource, DirectiveStack, GameTime, RelationOf};
+    use sf_ai_bevy::{AiDirectives, AiRelations};
+    use sf_character_bevy::Character;
+    use sf_ids::{GameClock, GameInstant};
+    use sf_interaction_bevy::sf_interaction::{CHANGE_OPENED, ChangeOwner, TagId};
+    use sf_records::RecordId;
+    use tes3::esp::Npc;
+
+    const GUARD: ActorKey = ActorKey(2);
+    const MATE: ActorKey = ActorKey(3);
+    const STRANGER: ActorKey = ActorKey(4);
+    let mut app = app();
+    app.insert_resource(GameClock::new(GameInstant::ZERO, 1.0));
+    let mut db = game_db();
+    sf_ai::register_drive_kinds(&mut db).unwrap();
+    let drives = db.add_source("sf_ai drives", &[]);
+    assert!(sf_ai::apply_default_drives(&mut db, drives).unwrap().errors.is_empty());
+    db.register::<Npc>(mw_actors::NPC_KIND).expect("npc kind");
+    let esm = db.add_source("npcs.esm", &[]);
+    for (id, class, faction) in [("t_guard", "Guard", ""), ("t_mate", "Pawnbroker", "Hlaalu"), ("t_stranger", "Commoner", "")] {
+        let npc = Npc { id: id.into(), name: id.into(), class: class.into(), faction: faction.into(), ..Npc::default() };
+        db.define(esm, RecordId::new(id), npc).expect("npc");
+    }
+    assert_eq!(sf_ai_bevy::load_concern_feeds(app.world_mut(), &db), 0);
+    assert!(sf_ai_bevy::load_drives(app.world_mut(), &db));
+    app.insert_resource(crate::walkers::WalkerContent { db: Arc::new(db), min_walk: 0.0, max_walk: 0.0, idle_mult: 0.0 });
+    let params = MoverParams::default();
+    for (key, id, x) in [(GUARD, "t_guard", 0.0), (MATE, "t_mate", 1.0), (STRANGER, "t_stranger", -1.0)] {
+        let at = WorldPos::from_f64(bevy_math::DVec3::new(x, 0.0, 0.0));
+        app.world_mut().spawn((
+            Mover::new(at, 0.0, params, at),
+            AiActor(key),
+            crate::sight::observer(params.height),
+            Character::record(mw_actors::NPC_KIND, RecordId::new(id)),
+        ));
+        let _ = app.world_mut().resource_mut::<AiDirectives>().insert(DirectiveStack::new(key, GameTime::from_instant(GameInstant::ZERO)));
+    }
+    let door = WorldChange {
+        tick: Tick(0),
+        kind: CHANGE_OPENED,
+        object: PlacementId(22),
+        at: Vec3::new(0.0, 1.0, 4.0),
+        culprit: Some(UserKey::Player(HOST_KEY)),
+        owner: Some(ChangeOwner::Group(TagId::of("hlaalu"))),
+        home: None,
+        cause: None,
+        detail: ChangeDetail::None,
+    };
+    app.world_mut().write_message(WorldChanged(door));
+    let top = |app: &App, key: ActorKey| app.world().resource::<AiDirectives>().get(key).and_then(|s| s.top()).map(|d| (d.spec.source, d.spec.kind.clone()));
+    for _ in 0..120 {
+        app.world_mut().run_schedule(FixedUpdate);
+        if top(&app, GUARD).is_some() {
+            break;
+        }
+    }
+    let (source, kind) = top(&app, GUARD).expect("the guard investigates");
+    assert_eq!(source, DirectiveSource::Reaction);
+    assert!(matches!(kind, DirectiveKind::Investigate(_)), "{kind:?}");
+    assert_eq!(top(&app, MATE), None, "a faction-mate barks, it does not investigate");
+    assert_eq!(top(&app, STRANGER), None, "a stranger glances");
+    let board = app.world().resource::<AiConcernBoard>();
+    let concern = board.board.iter().find(|c| c.object == Some(ConcernObject::Placement(PlacementId(22)))).expect("the trespass").clone();
+    assert_eq!(concern.owner, None);
+    let relations = app.world().resource::<AiRelations>().hook::<MwRelations>().expect("the game's hook is installed");
+    assert_eq!(relations.len(), 3);
+    assert_eq!(relations.relation(GUARD, &concern), ConcernRelation::Guard);
+    assert_eq!(relations.relation(MATE, &concern), ConcernRelation::Faction);
+    assert_eq!(relations.relation(STRANGER, &concern), ConcernRelation::Stranger);
+}

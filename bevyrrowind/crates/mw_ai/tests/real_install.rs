@@ -439,3 +439,64 @@ fn awareness_settings_from_the_real_install_match_the_fallbacks() {
     println!("awareness settings: {read:?}");
     assert_eq!(read, AwarenessGmst::default());
 }
+
+/// `AI21c`: the relation hook over the real NPC records. A guard (class Guard), a Hlaalu member who is no guard,
+/// and an NPC of no faction meet a Hlaalu-owned object and an object the Hlaalu member owns: guard, faction-mate,
+/// stranger; the owner is the owner. The records are found by their fields (printed), not hardcoded ids.
+#[test]
+fn relations_over_the_real_npc_records() {
+    use glam::DVec3;
+    use mw_ai::relations::{ActorTie, MwRelations, faction_key};
+    use sf_ai::{ActorKey, Concern, ConcernId, ConcernKindId, ConcernRelation, RelationOf};
+    use sf_coords::WorldPos;
+    use sf_world::WorldspaceId;
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &content.db;
+    let find = |pred: &dyn Fn(&Npc) -> bool| db.iter::<Npc>().map(|(_, n)| n).find(|n| pred(n)).map(|n| (n.id.clone(), ActorTie::of(&n.class, &n.faction)));
+    let is_guard = |n: &Npc| n.class.eq_ignore_ascii_case("guard");
+    let (guard_id, guard) = find(&|n| is_guard(n)).expect("a guard record");
+    let (mate_id, mate) = find(&|n| !is_guard(n) && n.faction.eq_ignore_ascii_case("hlaalu")).expect("a Hlaalu record");
+    let (lone_id, lone) = find(&|n| !is_guard(n) && n.faction.trim().is_empty()).expect("a record of no faction");
+    eprintln!("guard {guard_id}, Hlaalu {mate_id}, no faction {lone_id}");
+    let guards = db.iter::<Npc>().filter(|(_, n)| is_guard(n)).count();
+    eprintln!("{guards} guard records");
+    assert!(guard.guard && !mate.guard && !lone.guard);
+    assert_eq!(mate.faction, faction_key("Hlaalu"));
+    assert_eq!(lone.faction, None);
+    let (g, m, l) = (ActorKey(1), ActorKey(2), ActorKey(3));
+    let mut r = MwRelations::default();
+    r.set(g, guard);
+    r.set(m, mate);
+    r.set(l, lone);
+    let concern = |owner: Option<ActorKey>, owner_group: Option<u64>| Concern {
+        id: ConcernId(0),
+        kind: ConcernKindId(0),
+        object: None,
+        room: None,
+        owner,
+        owner_group,
+        space: WorldspaceId::new("w"),
+        at: WorldPos::from_f64(DVec3::ZERO),
+        culprit: None,
+        known_by: Vec::new(),
+        severity: 0.5,
+        born: 0,
+        last: 0,
+        ttl_s: 60.0,
+        count: 1,
+        claimed_by: None,
+    };
+    let hlaalu_door = concern(None, faction_key("hlaalu"));
+    assert_eq!(r.relation(g, &hlaalu_door), ConcernRelation::Guard);
+    assert_eq!(r.relation(m, &hlaalu_door), ConcernRelation::Faction);
+    assert_eq!(r.relation(l, &hlaalu_door), ConcernRelation::Stranger);
+    let mates_chest = concern(Some(m), None);
+    assert_eq!(r.relation(m, &mates_chest), ConcernRelation::Owner);
+    assert_eq!(r.relation(g, &mates_chest), ConcernRelation::Guard);
+    assert_eq!(r.relation(l, &mates_chest), ConcernRelation::Stranger);
+}

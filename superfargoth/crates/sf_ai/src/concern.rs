@@ -13,7 +13,7 @@
 //!   same room when its kind merges by room ([`ConcernIn::merge_by_room`], a blaze into one `Fire`), joins
 //!   the existing one: `count + 1`, severity the max, position and last tick the new ones, ttl the
 //!   longer remaining, a known culprit replaces an unknown one (the latest known wins), the first
-//!   owner stays. Otherwise it is
+//!   owner (actor and group) stays. Otherwise it is
 //!   new; a full cell evicts its lowest severity (oldest last tick, then lowest id, on ties) unless the
 //!   newcomer is lower still, which is refused.
 //! - **Resolve** ([`ConcernBoard::resolve`]): the state that raised it ended (a lamp relit, a door shut):
@@ -56,9 +56,11 @@ pub struct Concern {
     pub object: Option<ConcernObject>,
     /// The host's room or region key (merges for kinds that merge by room).
     pub room: Option<u64>,
-    /// The actor who owns the object (`AI21`: the default relation hook reads it); a group owner is the
-    /// host's to answer through its own [`crate::RelationOf`].
+    /// The actor who owns the object (`AI21`: the default relation hook reads it).
     pub owner: Option<ActorKey>,
+    /// The group that owns the object (`AI21c`: a faction, a guild, a household), an opaque host key
+    /// only the host's [`crate::RelationOf`] reads.
+    pub owner_group: Option<u64>,
     pub space: WorldspaceId,
     pub at: WorldPos,
     /// `None`: unknown (no witness named the culprit).
@@ -114,6 +116,8 @@ pub struct ConcernIn {
     pub room: Option<u64>,
     /// The object's owning actor, if one owns it.
     pub owner: Option<ActorKey>,
+    /// The object's owning group (opaque host key), if one owns it.
+    pub owner_group: Option<u64>,
     pub space: WorldspaceId,
     pub at: WorldPos,
     pub culprit: Option<PerceptTarget>,
@@ -241,6 +245,9 @@ impl ConcernBoard {
             if e.owner.is_none() {
                 e.owner = c.owner;
             }
+            if e.owner_group.is_none() {
+                e.owner_group = c.owner_group;
+            }
             if c.culprit.is_some() {
                 if e.culprit == c.culprit {
                     e.known_by.extend_from_slice(&c.known_by);
@@ -290,6 +297,7 @@ impl ConcernBoard {
             object: c.object,
             room: c.room,
             owner: c.owner,
+            owner_group: c.owner_group,
             space: c.space.clone(),
             at: c.at,
             culprit: c.culprit,

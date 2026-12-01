@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (npc-ai, AI20-AI21): NPCs now notice those changes and act on them: one who sees its door opened walks over to look, a guard investigates a break-in at a shop it does not own, faction members and strangers only look (spoken remarks come with the barks slice) (what each does is a data table a mod can change).
 - 2026-12-01 (npc-ai, AI19): NPCs now keep track of what changed around them: a door into someone's house left open, a lamp put out, a crate smashed, a fire each become a remembered concern for a while, and only the NPCs who actually saw you do it know it was you (what they do about it comes with the next slices).
 - 2026-12-01 (npc-ai, MA15b): an NPC you hit knows at once who struck it, even from behind: it is alerted toward you on the blow and looks for you on the next tick.
 - 2026-12-01 (npc-ai, MA15a): an NPC that receives a shouted alarm looks around at once (a sight check on the next tick) instead of up to a tenth of a second later on its usual turn.

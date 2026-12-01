@@ -41,6 +41,7 @@ fn c(kind: ConcernKindId, object: Option<ConcernObject>, x: f32, severity: f32) 
         object,
         room: None,
         owner: None,
+        owner_group: None,
         space: space(),
         at: at(x, 0.0),
         culprit: None,
