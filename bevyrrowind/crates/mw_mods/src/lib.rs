@@ -49,6 +49,10 @@ use sf_records::{RecordDb, SourceId};
 use sf_vfs::{DirSource, MemSource, VfsPath, VfsSource};
 use tes3::esp::{FileType, Plugin};
 
+mod disk;
+pub use disk::BuiltinFolders;
+use disk::ListedDir;
+
 /// The adapter's name (`ModManifest::adapter` of its synthesized mods).
 pub const ADAPTER: &str = "morrowind";
 /// The builtin mod's id; its scripts live under `scripts/mw/`.
@@ -261,6 +265,8 @@ pub struct MwAdapter {
     mount_warnings: Mutex<Vec<String>>,
     /// `[texture]` settings of synthesized mods, by id ([`Self::with_textures`]).
     textures: BTreeMap<ModId, TextureSection>,
+    /// Dev builds: the embedded tables' source folders ([`Self::with_builtin_from_disk`]).
+    from_disk: Option<BuiltinFolders>,
 }
 
 impl MwAdapter {
@@ -274,7 +280,40 @@ impl MwAdapter {
             content: Mutex::default(),
             mount_warnings: Mutex::default(),
             textures: BTreeMap::new(),
+            from_disk: None,
         }
+    }
+
+    /// Dev builds (AIX-2): the builtin mod also mounts the files of [`BASE_RECORDS`] and
+    /// [`BUILTIN_DATA`] from `folders` ([`BuiltinFolders::source`]), each over its embedded copy,
+    /// so edits show without a rebuild (the hot-reload watcher covers the folders). A missing
+    /// folder or file falls back to the embedded copy; release builds never call this.
+    #[must_use]
+    pub fn with_builtin_from_disk(mut self, folders: BuiltinFolders) -> Self {
+        self.from_disk = Some(folders);
+        self
+    }
+
+    /// An embedded table's layer, then (dev builds) the same files from its source folder over it.
+    fn embedded_with_disk(&self, embedded: Arc<dyn VfsSource>, table: &[(&str, &str)], folder: Option<&Path>) -> Vec<Arc<dyn VfsSource>> {
+        let mut layers = vec![embedded];
+        if let Some(folder) = folder {
+            match ListedDir::scan(&format!("builtin:mw disk {}", folder.display()), folder, table) {
+                Ok(dir) => layers.push(Arc::new(dir)),
+                Err(e) => self.warn_mount(format!("{}: {e} (the embedded copies serve)", folder.display())),
+            }
+        }
+        layers
+    }
+
+    /// The builtin mod's data files layers ([`BUILTIN_DATA`]).
+    fn data_layers(&self) -> Vec<Arc<dyn VfsSource>> {
+        self.embedded_with_disk(builtin_data_source(), &BUILTIN_DATA, self.from_disk.as_ref().map(|f| f.data.as_path()))
+    }
+
+    /// The builtin mod's record layers ([`BASE_RECORDS`]).
+    fn records_layers(&self) -> Vec<Arc<dyn VfsSource>> {
+        self.embedded_with_disk(base_records_source(), &BASE_RECORDS, self.from_disk.as_ref().map(|f| f.records.as_path()))
     }
 
     /// The `[texture]` settings its synthesized mods get, by mod id (from the user's
@@ -457,7 +496,7 @@ impl ContentAdapter for MwAdapter {
 
     fn mount(&self, manifest: &ModManifest) -> Result<Vec<Arc<dyn VfsSource>>, String> {
         match manifest.id.as_str() {
-            BUILTIN => Ok(self.builtin.iter().cloned().chain([builtin_data_source(), base_records_source()]).collect()),
+            BUILTIN => Ok(self.builtin.iter().cloned().chain(self.data_layers()).chain(self.records_layers()).collect()),
             // The generated record file: a marker the pipeline hands back to `apply_records`.
             WEATHER => Ok(vec![Arc::new(
                 MemSource::new("weather").with(WEATHER_RECORDS, "").with(mw_weather::EXTRA_PRESET_RECORDS, EXTRA_PRESETS_RON),
@@ -543,7 +582,7 @@ impl ContentAdapter for MwAdapter {
         let mut out = format!("{ADAPTER} {VERSION}\n").into_bytes();
         if manifest.id.as_str() == BUILTIN {
             // Generated layers: their bytes (small: graphs, the Luau runtime, the base records).
-            for layer in self.builtin.iter().cloned().chain(std::iter::once(base_records_source())) {
+            for layer in self.builtin.iter().cloned().chain(self.records_layers()) {
                 let mut paths = Vec::new();
                 layer.visit_files(&mut |p| paths.push(p));
                 paths.sort_unstable();
