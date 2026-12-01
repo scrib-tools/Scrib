@@ -34,7 +34,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use glam::Vec3;
 use sf_ai::{
-    ActorKey, AllocConfig, ArbiterState, Concern, ConcernId, ConcernRelation, DirectiveDone, DirectiveId, DiscoverConfig, DriveId,
+    ActorKey, AllocConfig, ArbiterState, CombatInputs, Concern, ConcernId, ConcernRelation, DirectiveDone, DirectiveId, DiscoverConfig, DriveId,
     DriveLoadReport, Drives, GameTime, Inputs, NoticeInputs, NoticeMemory, Noticed, OwnerOrStranger, RelationOf,
     StackPolicy, Tier, arbitrate, concern_ray, concern_seen, notice, push_investigation, room_pass, schedule_edge, sight_checks,
 };
@@ -155,7 +155,10 @@ pub struct AiDrives {
     /// `None`: no drive records (the shipped file broken), so nothing is investigated.
     pub drives: Option<Drives>,
     pub inputs: NoticeInputs,
+    /// The combat and flee drives' inputs (`AI15b`).
+    pub combat_inputs: CombatInputs,
     notice: Option<DriveId>,
+    combat: Option<DriveId>,
 }
 
 impl AiDrives {
@@ -166,15 +169,23 @@ impl AiDrives {
     pub fn build(db: &RecordDb) -> Result<Self, DriveLoadReport> {
         let mut vocab = Inputs::new();
         let inputs = NoticeInputs::register(&mut vocab);
+        let combat_inputs = CombatInputs::register(&mut vocab);
         let drives = Drives::build(db, &vocab)?;
         let notice = drives.drive_id(sf_ai::NOTICE_DRIVE);
-        Ok(Self { drives: Some(drives), inputs, notice })
+        let combat = drives.drive_id(sf_ai::COMBAT_DRIVE);
+        Ok(Self { drives: Some(drives), inputs, combat_inputs, notice, combat })
     }
 
     /// The `notice` drive's id (`None`: the records have none, so nothing is investigated).
     #[must_use]
     pub fn notice(&self) -> Option<DriveId> {
         self.notice
+    }
+
+    /// The `combat` drive's id (`None`: the records have none, so nobody fights).
+    #[must_use]
+    pub fn combat(&self) -> Option<DriveId> {
+        self.combat
     }
 }
 
@@ -188,7 +199,11 @@ impl Default for AiDrives {
             .and_then(|()| sf_ai::apply_default_drives(&mut db, source).ok())
             .and_then(|_| Self::build(&db).ok());
         // The shipped file is parsed by sf_ai's tests: an empty set only if it were broken.
-        built.unwrap_or_else(|| Self { drives: None, inputs: NoticeInputs::register(&mut Inputs::new()), notice: None })
+        built.unwrap_or_else(|| {
+            let mut vocab = Inputs::new();
+            let inputs = NoticeInputs::register(&mut vocab);
+            Self { drives: None, inputs, combat_inputs: CombatInputs::register(&mut vocab), notice: None, combat: None }
+        })
     }
 }
 

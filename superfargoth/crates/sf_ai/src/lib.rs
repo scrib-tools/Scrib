@@ -92,6 +92,7 @@ pub use alloc::{
     decide_due, first_decide_after,
 };
 pub use combat::{
+    COMBAT_DRIVE, CombatInputs, CombatMethod, FLEE_DRIVE, combat_method, engageable,
     AttackAnswer, CombatConfig, CombatTarget, Hostile, HostileReason, Hostilities, TargetCandidate, answer_attack,
     choose_target, target_score,
 };

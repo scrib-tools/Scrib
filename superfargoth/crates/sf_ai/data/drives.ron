@@ -8,6 +8,11 @@
 //   scaled by its severity. Compensated product of two considerations: it beats the directive's floor of 1 only when
 //   the product passes 0.5, i.e. severity above (3 - sqrt 5) / 2 ~ 0.38 for a heavy rung (a faint notice never beats content).
 //   Glance and Bark rungs score 0 here: they are overlays and pre-empt nothing.
+// - `combat` (row 1, weight 5; AI15b, ai-combat.md "Combat and Flee drives"): the actor has a hostile it can engage
+//   (awareness Searching or Alerted). `combat.target` is the chosen target's score; its consideration saturates at
+//   0.05 because hostility (state) decides whether to fight, the score only which target. Times `combat.willing`
+//   (1 until morale, AI37a). Beats a directive (1) and a notice (2) whenever it scores.
+// - `flee` (row 1, weight 5; AI37a): `morale.flee` (0 until morale lands).
 // Momentum and commit are 0: a won Notice pushes a `Reaction` directive and the stack serves it from the next
 // decision on, so the drive needs no stickiness of its own.
 [
@@ -19,8 +24,19 @@
   define(kind: "sf.ai.consideration", id: "notice.heavy", value: (input: "notice.rung", range: (2.0, 3.0),
     curve: Polynomial(slope: 1.0, exponent: 1.0, x_shift: 0.0, y_shift: 0.0))),
 
+  define(kind: "sf.ai.consideration", id: "combat.target", value: (input: "combat.target", range: (0.0, 0.05),
+    curve: Polynomial(slope: 1.0, exponent: 1.0, x_shift: 0.0, y_shift: 0.0))),
+  define(kind: "sf.ai.consideration", id: "combat.willing", value: (input: "combat.willing", range: (0.0, 1.0),
+    curve: Polynomial(slope: 1.0, exponent: 1.0, x_shift: 0.0, y_shift: 0.0))),
+  define(kind: "sf.ai.consideration", id: "morale.flee", value: (input: "morale.flee", range: (0.0, 1.0),
+    curve: Polynomial(slope: 1.0, exponent: 1.0, x_shift: 0.0, y_shift: 0.0))),
+
   define(kind: "sf.ai.drive", id: "directive", value: (considerations: ["directive.has"], weight: 1.0, momentum: 0.0,
     commit_ticks: 0, floor: Some(1.0), directive: true)),
   define(kind: "sf.ai.drive", id: "notice", value: (considerations: ["notice.severity", "notice.heavy"], weight: 2.0,
     momentum: 0.0, commit_ticks: 0)),
+  define(kind: "sf.ai.drive", id: "combat", value: (considerations: ["combat.target", "combat.willing"], weight: 5.0,
+    momentum: 0.0, commit_ticks: 0)),
+  define(kind: "sf.ai.drive", id: "flee", value: (considerations: ["morale.flee"], weight: 5.0, momentum: 0.0,
+    commit_ticks: 0)),
 ]

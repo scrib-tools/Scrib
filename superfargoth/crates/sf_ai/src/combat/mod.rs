@@ -1,10 +1,16 @@
 //! Combat AI core (`AI15`; ai-combat.md): who an actor will fight and why ([`hostility`]), and which of them it
 //! fights now ([`target`]). Bevy-free and combat-free: what to press is the combat crate's (C6); the shell
-//! (`sf_ai_bevy`) feeds hits, sightings and distances and binds [`CombatConfig`] from the `ai.combat.*` tunables.
+//! (`sf_ai_bevy`) feeds hits, sightings and distances and binds [`CombatConfig`] from the `ai.combat.*` tunables;
+//! [`drive`] has the combat and flee drives' inputs and the combat root's method (`AI15b`).
 
+pub mod drive;
 pub mod hostility;
 pub mod target;
 
+pub use drive::{
+    COMBAT_DRIVE, COMBAT_TARGET_INPUT, COMBAT_WILLING_INPUT, CombatInputs, CombatMethod, FLEE_DRIVE, MORALE_FLEE_INPUT, combat_method,
+    engageable,
+};
 pub use hostility::{AttackAnswer, Hostile, HostileReason, Hostilities, answer_attack};
 pub use target::{CombatTarget, TargetCandidate, choose_target, target_score};
 
@@ -29,6 +35,14 @@ pub struct CombatConfig {
     pub keep_bonus: f32,
     /// A new target must beat the current one's score by this.
     pub switch_margin: f32,
+    /// Target re-score period (s); a lost or dropped target re-scores at once.
+    pub retarget_s: f32,
+    /// Beyond the ring by more than this (m): approach; inside: stand (a fighter: combat's picker).
+    pub engage_m: f32,
+    /// Wait (s) facing the target after an approach found no path, before trying again.
+    pub reposition_wait_s: f32,
+    /// The approach goal moves this far (m) before the path is planned again.
+    pub chase_replan_m: f32,
 }
 
 impl Default for CombatConfig {
@@ -52,6 +66,14 @@ impl Default for CombatConfig {
             keep_bonus: 0.25,
             // tunables: const (default of ai.combat.switch_margin, bound in sf_ai_bevy::combat)
             switch_margin: 0.15,
+            // tunables: const (default of ai.combat.retarget_s, bound in sf_ai_bevy::combat)
+            retarget_s: 1.0,
+            // tunables: const (default of ai.combat.engage_m, bound in sf_ai_bevy::combat)
+            engage_m: 1.0,
+            // tunables: const (default of ai.combat.reposition_wait_s, bound in sf_ai_bevy::combat)
+            reposition_wait_s: 3.0,
+            // tunables: const (default of ai.combat.chase_replan_m, bound in sf_ai_bevy::combat)
+            chase_replan_m: 1.0,
         }
     }
 }

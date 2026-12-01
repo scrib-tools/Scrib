@@ -186,6 +186,7 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 | ai.combat.commit_s | 2.0 | 0-10 s | minimum time in the combat drive |
 | ai.combat.engage_m | 1.0 | 0-5 m | beyond the ring: approach, inside: C6 |
 | ai.combat.reposition_wait_s | 3.0 | 0.5-20 s | wait at a partial path end |
+| ai.combat.chase_replan_m | 1.0 | 0.25-10 m | the target moves this far: the approach replans (AI15b) |
 | ai.combat.shout_m | 25 | 0-100 m | engage shout reach (Notify) |
 | ai.ring.slots | 8 | 4-16 count | slots per circle (KoA: 8) |
 | ai.ring.outer_step_m | 1.5 | 0.5-5 m | outer circle offset |
@@ -254,3 +255,12 @@ Temperament `bravery`, `can_yield`, `accepts_yield` and the `attacked` concern r
   meter's `last_seen` (sight, revealing noise, hit). `concerned()` takes hostility (sight + footsteps). A load rebases
   every entry to the current perception tick (`Hostilities::rebase`: the clock is per session). Nine `ai.combat.*`
   declared, bound by `AiConcernPlugin`, in the game `CATALOG`; the drive/ring ones wait for the rows that read them.
+- **AI15b (2026-12-01).** Drives `combat` (`combat.target` saturating at 0.05: hostility decides *whether*, the
+  score *which*; x `combat.willing`) and `flee` (`morale.flee`) at weight 5 in `drives.ron`; `sf_ai::combat::drive`
+  (`CombatInputs`, `combat_method`: Alerted engage, Searching search, else hold). `sf_ai_bevy::decide_combat` scores
+  targets every `retarget_s`, runs the one arbiter (directive and notice inputs too), writes `AiCombat` + `AiPin(Combat)`
+  and one `bark.attack` per fight. The root runs as the walkers' `Phase::Combat` in `mw_walkers_bevy::reaction` (their
+  executor), not as HTN method records: approach at walk gait to `reach + engage_m`, replan past `chase_replan_m`, no
+  path = stand `reposition_wait_s` (a partial path's end waits for nav's partial result), search = the AI8f search,
+  drive drop = Return. Reachability in the target score is `true` until AI36a's nav probe; commit_s not declared
+  (the drive's input is state, so it does not flip-flop; the record's `commit_ticks` stays data).

@@ -169,3 +169,41 @@ fn hostilities_are_stored_per_actor_and_a_v5_section_migrates_with_none() {
     assert_eq!(migrated.combat().count(), 0);
     assert!(migrated.actors[&ActorKey(2)].directives.is_none());
 }
+
+/// `AI15b` on the shipped drives: any engageable target (even the weakest score: far and unreachable) beats a
+/// directive and the heaviest notice; no target leaves the directive serving.
+#[test]
+fn the_shipped_combat_drive_beats_a_directive_and_a_notice_whenever_it_has_a_target() {
+    use sf_records::RecordDb;
+    use crate::combat::{COMBAT_DRIVE, CombatInputs, FLEE_DRIVE};
+    use crate::drive::{ArbiterState, Drives, Inputs, arbitrate, register_drive_kinds};
+    use crate::notice::{NoticeInputs, apply_default_drives};
+    let mut vocab = Inputs::new();
+    let notice = NoticeInputs::register(&mut vocab);
+    let combat = CombatInputs::register(&mut vocab);
+    let mut db = RecordDb::new();
+    register_drive_kinds(&mut db).unwrap();
+    let source = db.add_source("sf_ai", &[]);
+    let out = apply_default_drives(&mut db, source).unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let drives = Drives::build(&db, &vocab).unwrap();
+    let (fight, flee) = (drives.drive_id(COMBAT_DRIVE).unwrap(), drives.drive_id(FLEE_DRIVE).unwrap());
+    let weakest = target_score(&TargetCandidate { target: player(), dist_m: 1000.0, reachable: false, threat: 0.0 }, false, &CombatConfig::default());
+    assert!(weakest > 0.0);
+    let mut values = Vec::new();
+    notice.fill(&mut values, true, None);
+    let i = |id: crate::ids::InputId| usize::from(id.0);
+    // The heaviest notice too: severity 1 at the Confront rung.
+    values[i(notice.severity)] = 1.0;
+    values[i(notice.rung)] = 6.0;
+    for (score, want) in [(weakest, Some(fight)), (1.0, Some(fight)), (0.0, None)] {
+        combat.fill(&mut values, score, 1.0, 0.0);
+        let a = arbitrate(&drives, &values, &ArbiterState::default(), 0, None);
+        match want {
+            Some(d) => assert_eq!(a.drive, Some(d), "score {score}"),
+            None => assert_ne!(a.drive, Some(fight), "no target: no fight"),
+        }
+    }
+    combat.fill(&mut values, 0.0, 1.0, 1.0);
+    assert_eq!(arbitrate(&drives, &values, &ArbiterState::default(), 0, None).drive, Some(flee), "morale's flee (AI37) wins the same way");
+}

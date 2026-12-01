@@ -422,9 +422,12 @@ fn the_builtin_records_carry_the_notice_drives() {
     let db = base_record_db();
     let mut inputs = sf_ai::Inputs::new();
     let _ = sf_ai::NoticeInputs::register(&mut inputs);
+    let _ = sf_ai::CombatInputs::register(&mut inputs);
     let drives = sf_ai::Drives::build(&db, &inputs).unwrap();
     assert!(drives.drive_id(sf_ai::NOTICE_DRIVE).is_some());
     assert!(drives.directive().is_some());
+    // AI15b: the combat and flee drives ride along.
+    assert!(drives.drive_id(sf_ai::COMBAT_DRIVE).is_some() && drives.drive_id(sf_ai::FLEE_DRIVE).is_some());
 }
 
 /// `MWR1a`: Morrowind's reaction rows land over the framework's, in the base records and through the whole mod

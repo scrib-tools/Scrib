@@ -20,8 +20,8 @@ use crate::reaction::{Phase, Reaction};
 use crate::search::Searcher;
 
 /// Fixed ticks per second (the harness's 60 Hz).
-const HZ: usize = 60;
-const TARGET: PerceptTarget = PerceptTarget::Player(PlayerKey(1));
+pub(super) const HZ: usize = 60;
+pub(super) const TARGET: PerceptTarget = PerceptTarget::Player(PlayerKey(1));
 /// The last known position: 6 m east of the wanderer's home.
 const LKP_OFFSET: Vec3 = Vec3::new(6.0, 0.0, 0.0);
 /// A short search for the tests, s.
@@ -36,7 +36,7 @@ fn secs(ticks: usize) -> f32 {
 
 /// The drive harness with perception; `hold_band` turns awareness decay off (the band stays
 /// until the test changes it).
-fn app(hold_band: bool) -> App {
+pub(super) fn app(hold_band: bool) -> App {
     let mut app = app_with(|app| {
         app.add_plugins(AiSightPlugin::<Floor>::default());
     });
@@ -63,7 +63,7 @@ fn spawn_stationary(app: &mut App, yaw: f32) -> bevy_ecs::entity::Entity {
 }
 
 /// [`spawn_stationary`] on post at `post`, actor key `key`.
-fn spawn_stationary_at(app: &mut App, post: WorldPos, yaw: f32, key: u128) -> bevy_ecs::entity::Entity {
+pub(super) fn spawn_stationary_at(app: &mut App, post: WorldPos, yaw: f32, key: u128) -> bevy_ecs::entity::Entity {
     let ws = nav_ws();
     let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
     app.world_mut()
@@ -133,12 +133,12 @@ fn run_search_and_return(app: &mut App, e: bevy_ecs::entity::Entity) -> Episode 
     }
 }
 
-fn lkp() -> WorldPos {
+pub(super) fn lkp() -> WorldPos {
     home().offset(LKP_OFFSET)
 }
 
 /// Raises `e`'s awareness of [`TARGET`] to `band`'s floor at [`lkp`] (a sighting: confidence 1).
-fn raise(app: &mut App, e: bevy_ecs::entity::Entity, band: AwarenessBand) {
+pub(super) fn raise(app: &mut App, e: bevy_ecs::entity::Entity, band: AwarenessBand) {
     let now = app.world().resource::<AiPerceptClock>().clock();
     let cfg = app.world().resource::<AiPerceptionSettings>().awareness;
     let seen = LastSeen { pos: lkp(), tick: now.tick, velocity: Vec3::ZERO, confidence: 1.0 };
@@ -148,11 +148,11 @@ fn raise(app: &mut App, e: bevy_ecs::entity::Entity, band: AwarenessBand) {
 }
 
 /// Clears `e`'s awareness (every band drops to Unaware at once).
-fn clear(app: &mut App, e: bevy_ecs::entity::Entity) {
+pub(super) fn clear(app: &mut App, e: bevy_ecs::entity::Entity) {
     *app.world_mut().get_mut::<AiAwareness>(e).unwrap() = AiAwareness::default();
 }
 
-fn planar(a: WorldPos, b: WorldPos) -> f32 {
+pub(super) fn planar(a: WorldPos, b: WorldPos) -> f32 {
     a.delta_f32(b).with_y(0.0).length()
 }
 

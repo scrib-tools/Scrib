@@ -14,22 +14,39 @@
 //! - **Store**: by actor key, as [`crate::AiDirectives`], so a hostile NPC that streams out and back is still
 //!   hostile; [`crate::ai_save`] / [`crate::ai_load`] carry it (`sf/ai` v6). A load rebases the clock readings
 //!   ([`sf_ai::Hostilities::rebase`]: the perception clock is per session).
+//! - **The fight** (`AI15b`, [`decide_combat`]): each actor with a hostile it can engage (band Searching or Alerted)
+//!   scores it ([`sf_ai::choose_target`], every `ai.combat.retarget_s` or at once when the target is gone), fills the
+//!   combat drive's inputs and runs the drive arbiter over [`crate::AiDrives`] (the directive and notice drives
+//!   score too). While `combat` wins the actor carries [`AiCombat`] (target, method, its last known position, the
+//!   ring radius) and [`AiPin`]`(Pin::Combat)`; the host's movement acts it out (walkers: `mw_walkers_bevy::reaction`;
+//!   fighters: `AI15c`). The first engage of a fight cues [`crate::barks::ATTACK`] at `Combat` urgency. When the
+//!   drive drops (target forgotten, band fallen below Searching) both are removed and the host gives the actor back to
+//!   its routine.
 //! - **Tunables** (`ai.combat.*`, [`COMBAT_TUNABLES`]): bound to [`AiCombatConfig`] by [`crate::AiConcernPlugin`].
-//!   The drive and ring values (`retarget_s`, `commit_s`, `engage_m`, ...) are declared by the rows that read them.
+//!   The ring and alert values (`ai.ring.*`, `shout_m`) are declared by the rows that read them (`AI36`).
 
 use std::collections::BTreeMap;
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
-use sf_ai::{ActorKey, AttackAnswer, CombatConfig, Hostilities, PerceptClock, PerceptTarget, answer_attack};
+use sf_ai::{
+    ActorKey, ArbiterState, AttackAnswer, CombatConfig, CombatMethod, CombatTarget, Hostilities, PerceptClock, PerceptTarget, Pin,
+    TargetCandidate, answer_attack, arbitrate, choose_target, combat_method, engageable, target_score,
+};
+use sf_controller_bevy::{Dormant, Mover};
+use sf_coords::WorldPos;
+use sf_rpg::rules::DialogueTick;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
+use crate::alloc::AiPin;
+use crate::barks::{ATTACK, BarkCue, BarkUrgency, cue};
 use crate::damage::source_target;
+use crate::discovery::AiDrives;
 use crate::discovery::AiRelations;
 use crate::perception::{AiAwareness, Perceivable};
 use crate::sight::{AiPerceptClock, AiPerceptionSystems};
-use crate::{AiActor, AiConcernFeeds, AiConcernRules, AiDamaged};
+use crate::{AiActor, AiConcernFeeds, AiConcernRules, AiDamaged, AiDirectives};
 
 /// The concern kind a hit raises for its victim (shipped in `sf_ai/data/concerns.ron`).
 // tunables: const (a record id, not a trade-off)
@@ -108,9 +125,55 @@ pub const SWITCH_MARGIN: Def<f32> = def!(float "ai.combat.switch_margin" = 0.15)
     .lifetime(Lifetime::Live)
     .help("A new target's score must beat the current target's by this to take its place");
 
-/// The hostility and target-choice tunables (`ai.combat.*`), bound by [`crate::AiConcernPlugin`].
-pub const COMBAT_TUNABLES: &[&dyn AnyDef] =
-    &[&MAX_HOSTILE, &FORGET_S, &THREAT_HALF_S, &THREAT_W, &TARGET_MAX_M, &DIST_FLOOR, &UNREACHABLE_MUL, &KEEP_BONUS, &SWITCH_MARGIN];
+pub const RETARGET_S: Def<f32> = def!(float "ai.combat.retarget_s" = 1.0)
+    .range(0.1, 10.0)
+    .unit(Unit::Seconds)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("Seconds between target re-scores in a fight (a lost or dropped target re-scores at once)");
+pub const ENGAGE_M: Def<f32> = def!(float "ai.combat.engage_m" = 1.0)
+    .range(0.0, 5.0)
+    .unit(Unit::Meters)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("Ring radius past the NPC's weapon reach: farther it approaches, inside it stands and fights");
+pub const REPOSITION_WAIT_S: Def<f32> = def!(float "ai.combat.reposition_wait_s" = 3.0)
+    .range(0.5, 20.0)
+    .unit(Unit::Seconds)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("Seconds an NPC waits facing a target it found no path to before trying again");
+pub const CHASE_REPLAN_M: Def<f32> = def!(float "ai.combat.chase_replan_m" = 1.0)
+    .range(0.25, 10.0)
+    .unit(Unit::Meters)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("How far the target moves before an approaching NPC plans its path again");
+
+/// The hostility, target-choice and approach tunables (`ai.combat.*`), bound by [`crate::AiConcernPlugin`].
+pub const COMBAT_TUNABLES: &[&dyn AnyDef] = &[
+    &MAX_HOSTILE,
+    &FORGET_S,
+    &THREAT_HALF_S,
+    &THREAT_W,
+    &TARGET_MAX_M,
+    &DIST_FLOOR,
+    &UNREACHABLE_MUL,
+    &KEEP_BONUS,
+    &SWITCH_MARGIN,
+    &RETARGET_S,
+    &ENGAGE_M,
+    &REPOSITION_WAIT_S,
+    &CHASE_REPLAN_M,
+];
 
 /// The combat core's values ([`CombatConfig`]), from the tunables store.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -173,6 +236,31 @@ pub struct AiFleeRequest {
     pub from: Option<PerceptTarget>,
 }
 
+/// An actor's fight while the combat drive wins (module docs); the host's movement reads it.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct AiCombat {
+    pub target: CombatTarget,
+    pub method: CombatMethod,
+    /// The target's last known position (its feet).
+    pub goal: WorldPos,
+    /// Stand within this of `goal` (m): the actor's reach plus `ai.combat.engage_m`.
+    pub ring_m: f32,
+    /// The fight's attack bark was cued.
+    pub barked: bool,
+}
+
+/// How far the actor's weapon reaches (m), written by the host (a walker without one: 0).
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct AiCombatReach(pub f32);
+
+/// The drive arbiter's memory and the next re-score for one actor in a fight (per-tick state, not saved: a load
+/// re-scores at once).
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct AiCombatDrive {
+    pub arbiter: ArbiterState,
+    pub next_retarget_tick: u64,
+}
+
 /// The hostility step on `FixedUpdate`, after [`AiPerceptionSystems::Damage`] (this tick's hits are perceived).
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AiCombatSystems;
@@ -184,7 +272,7 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<AiHostilities>()
         .add_message::<AiFleeRequest>()
         .configure_sets(FixedUpdate, AiCombatSystems.after(AiPerceptionSystems::Damage))
-        .add_systems(FixedUpdate, (answer_hits, tick_hostilities).chain().in_set(AiCombatSystems));
+        .add_systems(FixedUpdate, (answer_hits, tick_hostilities, decide_combat).chain().in_set(AiCombatSystems));
     let _ = app.add_tunable(&MAX_HOSTILE).bind_resource(|c: &mut C, v| c.0.max_hostile = v);
     let _ = app.add_tunable(&FORGET_S).bind_resource(|c: &mut C, v| c.0.forget_s = v);
     let _ = app.add_tunable(&THREAT_HALF_S).bind_resource(|c: &mut C, v| c.0.threat_half_s = v);
@@ -194,6 +282,10 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&UNREACHABLE_MUL).bind_resource(|c: &mut C, v| c.0.unreachable_mul = v);
     let _ = app.add_tunable(&KEEP_BONUS).bind_resource(|c: &mut C, v| c.0.keep_bonus = v);
     let _ = app.add_tunable(&SWITCH_MARGIN).bind_resource(|c: &mut C, v| c.0.switch_margin = v);
+    let _ = app.add_tunable(&RETARGET_S).bind_resource(|c: &mut C, v| c.0.retarget_s = v);
+    let _ = app.add_tunable(&ENGAGE_M).bind_resource(|c: &mut C, v| c.0.engage_m = v);
+    let _ = app.add_tunable(&REPOSITION_WAIT_S).bind_resource(|c: &mut C, v| c.0.reposition_wait_s = v);
+    let _ = app.add_tunable(&CHASE_REPLAN_M).bind_resource(|c: &mut C, v| c.0.chase_replan_m = v);
 }
 
 /// This tick's hits, answered by each victim's temperament (module docs).
@@ -254,4 +346,119 @@ pub fn tick_hostilities(
         let _ = h.tick(now, &cfg.0);
     }
     book.0.retain(|_, h| !h.is_empty());
+}
+
+/// Target, drive and method for every actor with an engageable hostile (module docs).
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
+pub fn decide_combat(
+    cfg: Res<AiCombatConfig>,
+    clock: Res<AiPerceptClock>,
+    drives: Res<AiDrives>,
+    book: Res<AiHostilities>,
+    directives: Option<Res<AiDirectives>>,
+    tick: Option<Res<DialogueTick>>,
+    mut actors: Query<
+        (
+            Entity,
+            &AiActor,
+            &AiAwareness,
+            &Mover,
+            Option<&AiCombatReach>,
+            Option<&mut AiCombat>,
+            Option<&mut AiCombatDrive>,
+            Option<&AiPin>,
+        ),
+        Without<Dormant>,
+    >,
+    mut cues: MessageWriter<BarkCue>,
+    mut commands: Commands,
+    mut values: Local<Vec<f32>>,
+) {
+    let cfg = &cfg.0;
+    let now = clock.clock();
+    let retarget_ticks = ticks(cfg.retarget_s, now.tick_s);
+    for (entity, actor, meter, mover, reach, mut fight, mut drive, pin) in &mut actors {
+        let key = actor.0;
+        let hostile = book.get(key);
+        if hostile.is_none() && fight.is_none() {
+            continue;
+        }
+        let feet = mover.loco.position;
+        let candidates: Vec<TargetCandidate> = hostile
+            .into_iter()
+            .flat_map(Hostilities::iter)
+            .filter_map(|h| {
+                let a = meter.0.get(h.target).filter(|a| engageable(a.band))?;
+                // tunables: const (reachability: every target counts as reachable until a nav query feeds it, AI36a)
+                let reachable = true;
+                Some(TargetCandidate { target: h.target, dist_m: feet.delta_f32(a.last_seen.pos).length(), reachable, threat: h.threat })
+            })
+            .collect();
+        let current = fight.as_ref().map(|f| f.target).filter(|t| candidates.iter().any(|c| c.target == t.target));
+        let state = drive.as_deref().copied().unwrap_or_default();
+        let target = if current.is_none() || now.tick >= state.next_retarget_tick {
+            choose_target(&candidates, current, now.tick, cfg)
+        } else {
+            current
+        };
+        let score = target
+            .and_then(|t| candidates.iter().find(|c| c.target == t.target).map(|c| target_score(c, current.is_some_and(|k| k.target == t.target), cfg)))
+            .unwrap_or(0.0);
+        let won = drives.drives.as_ref().zip(drives.combat()).is_some_and(|(set, combat)| {
+            let has_directive = directives.as_ref().and_then(|d| d.get(key)).is_some_and(|s| s.top().is_some());
+            drives.inputs.fill(&mut values, has_directive, None);
+            // tunables: const (willing 1 and no flee until morale, AI37a)
+            drives.combat_inputs.fill(&mut values, score, 1.0, 0.0);
+            let a = arbitrate(set, &values, &state.arbiter, now.tick, None);
+            let next = AiCombatDrive {
+                arbiter: a.state,
+                next_retarget_tick: if target == current && now.tick < state.next_retarget_tick { state.next_retarget_tick } else { now.tick + retarget_ticks },
+            };
+            match drive.as_deref_mut() {
+                Some(d) => *d = next,
+                None => {
+                    commands.entity(entity).insert(next);
+                }
+            }
+            a.drive == Some(combat)
+        });
+        let Some(target) = target.filter(|_| won) else {
+            if fight.is_some() {
+                commands.entity(entity).remove::<(AiCombat, AiCombatDrive)>();
+                if pin.is_some_and(|p| p.0 == Pin::Combat) {
+                    commands.entity(entity).remove::<AiPin>();
+                }
+            }
+            continue;
+        };
+        let a = meter.0.get(target.target).expect("a chosen target is a candidate, so the meter holds it");
+        let method = combat_method(a.band);
+        let ring_m = reach.map_or(0.0, |r| r.0.max(0.0)) + cfg.engage_m.max(0.0);
+        // One attack bark per fight, whichever target it moves to.
+        let barked = fight.as_ref().is_some_and(|f| f.barked);
+        let mut next = AiCombat { target, method, goal: a.last_seen.pos, ring_m, barked };
+        if method == CombatMethod::Engage && !next.barked {
+            cues.write(cue(key, ATTACK, BarkUrgency::Combat, None, tick.as_deref().copied().unwrap_or_default()));
+            next.barked = true;
+        }
+        match fight.as_deref_mut() {
+            Some(f) => {
+                if *f != next {
+                    *f = next;
+                }
+            }
+            None => {
+                commands.entity(entity).insert(next);
+            }
+        }
+        if pin.is_none() {
+            commands.entity(entity).insert(AiPin(Pin::Combat));
+        }
+    }
+}
+
+/// `s` seconds in perception ticks (at least 1).
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few seconds at a fixed rate
+fn ticks(s: f32, tick_s: f32) -> u64 {
+    if tick_s > 0.0 && s.is_finite() { ((s / tick_s).ceil() as u64).max(1) } else { 1 }
 }

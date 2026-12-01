@@ -1927,6 +1927,10 @@ mod sight_tests;
 mod search_tests;
 
 #[cfg(test)]
+#[path = "combat_walk_tests.rs"]
+mod combat_walk_tests;
+
+#[cfg(test)]
 #[path = "directive_drive_tests.rs"]
 mod directive_drive_tests;
 

@@ -188,3 +188,33 @@ fn hostilities_round_trip_through_the_save_and_rebase_to_the_loading_clock() {
     assert_eq!((h.reason, h.since_tick, h.last_seen_tick), (HostileReason::Attacked, 3, 3));
     assert!(h.threat > 0.0 && h.threat <= 0.4);
 }
+
+/// `AI15b`: the fighter facing the player it was hit by engages it, pinned, with one attack bark for the fight; the
+/// fight ends with the hostility.
+#[test]
+fn a_hit_fighter_engages_pinned_with_one_attack_bark_and_stops_when_the_hostility_ends() {
+    use sf_ai::{CombatMethod, Pin};
+    use crate::AiCombat;
+    use crate::alloc::AiPin;
+    use crate::barks::{ATTACK, BarkCue};
+    let mut app = combat_app(&[(1, "fight")]);
+    let guard = npc(&mut app, 1, Vec3::ZERO);
+    let player = target(&mut app, Vec3::new(0.0, 0.0, 4.0));
+    step(&mut app);
+    hit(&mut app, guard, player, 0.2);
+    for _ in 0..30 {
+        step(&mut app);
+    }
+    let fight = *app.world().get::<AiCombat>(guard).expect("the combat drive won");
+    assert_eq!((fight.target.target, fight.method, fight.barked), (PLAYER, CombatMethod::Engage, true));
+    assert_eq!(fight.goal, wpos(Vec3::new(0.0, 0.0, 4.0)), "the player's feet");
+    assert_eq!(fight.ring_m, app.world().resource::<AiCombatConfig>().0.engage_m, "no reach: the ring is engage_m");
+    assert_eq!(app.world().get::<AiPin>(guard).map(|p| p.0), Some(Pin::Combat));
+    let attacks = app.world().resource::<Messages<BarkCue>>().iter_current_update_messages().filter(|c| c.concept.as_str() == ATTACK).count();
+    assert_eq!(attacks, 1, "one attack bark per fight");
+
+    let _ = app.world_mut().resource_mut::<AiHostilities>().remove(ActorKey(1));
+    step(&mut app);
+    step(&mut app);
+    assert!(app.world().get::<AiCombat>(guard).is_none() && app.world().get::<AiPin>(guard).is_none());
+}
