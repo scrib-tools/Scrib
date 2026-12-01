@@ -203,7 +203,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-108 | open | The dev console does not pause the game while open (owner 2026-11-29: it should, like OpenMW's). | AI-20 session | -
 
 - BG-66 | open | Performance took a massive hit (owner 2026-11-27, "to be confirmed"). Confirm with one `perf suite` run against the last ledger numbers, then an optimization pass (ROADMAP 1.22, 1.25). Evidence 2026-11-30 (texstream_ab base arm, streaming off, quiet, 80bd545a+): `balmora_walk` 13.77 ms median, main busy 11.9 ms (PostUpdate 6.5), render busy 9.9, GPU 94 %; `run` 15.30 ms; last ledger `balmora_walk_night` 9.9 ms (2026-11-22). | `docs/ledger/perf.md`, `benchmarks/runs/texstream_ab` | owner-bugs #1
-- BG-135 | open | 181 declared tunables are missing from the game CATALOG (`mw_devtools_bevy/src/perf/tunables.rs`), so the live tuner and `bevyrrowind tunables --md` miss them (CONTRIBUTING "Declared is not enough"): mw.interact 44, mw.rules 33, ai.nav 15, interact.fire 13, interact.noise 10, ai.shelter 8, interact.claim 8, the rest small. | WARN lines in last.log bw-owner-2026-12-01-114740 (main 46667b57) | BG-126
+- BG-135 | partly fixed (IN-TUN 2026-12-01, wt/interact: every interact.*, mw.interact.* and mw.rules.interaction.* def catalogued; mw.rules.ai, ai.* and the rest left) | 181 declared tunables are missing from the game CATALOG (`mw_devtools_bevy/src/perf/tunables.rs`), so the live tuner and `bevyrrowind tunables --md` miss them (CONTRIBUTING "Declared is not enough"): mw.interact 44, mw.rules 33, ai.nav 15, interact.fire 13, interact.noise 10, ai.shelter 8, interact.claim 8, the rest small. | WARN lines in last.log bw-owner-2026-12-01-114740 (main 46667b57) | BG-126
 
 ## Bake
 

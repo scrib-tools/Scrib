@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (interaction loop, IN-TUN): every interaction setting (breaking, bashing, claims, doors, noise, fire, carry, the prompt) now shows in the dev console, live tuner and tunables list (BG-135, interaction part).
 - 2026-12-01 (interaction loop, IN44c): the fire check now costs nothing while nothing burns (it scanned every wooden object each tick, ~0.9 ms in a dense area, BG-141); fires behave exactly as before.
 - 2026-12-01 (interaction loop, IN47i): taking an owned book (its "Read") is now held to commit like every other owned item, instead of a tap stealing it (BG-97).
 - 2026-12-01 (interaction loop, IN47h): with the hold-E list open, moving the mouse or the right stick picks the row it points at (BG-105); the wheel, arrows and d-pad still work, and the camera holds still while the list is open.

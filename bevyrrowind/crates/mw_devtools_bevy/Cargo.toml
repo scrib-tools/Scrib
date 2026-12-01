@@ -52,6 +52,9 @@ mw_assets.workspace = true
 # perf/tunables.rs CATALOG: the combat crates' tunables lists (BG-126).
 mw_combat.workspace = true
 mw_doors_bevy.workspace = true
+# perf/tunables.rs CATALOG: the interaction tunables lists (BG-135).
+mw_interaction.workspace = true
+sf_interaction_bevy.workspace = true
 # console.rs `coc`: exterior cell lookup (CELL, REGN, LAND, GMST).
 mw_records.workspace = true
 mw_environment_bevy.workspace = true
