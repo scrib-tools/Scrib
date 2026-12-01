@@ -35,6 +35,14 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Status: **awaiting owner** (fix built 2026-11-29, BG-42). Was blocked, owner 2026-11-27 (exe main 5b29ccaa): no CONT in the table (`breakables: 64 records (Pottery 31, Glass 30)`).
 
 
+### IN-15: A broken crate stays broken, then comes back after 10 days (`owner_launch.sh view "Seyda Neen"`; IN15a-c3)
+- Kind: game location (dev build), player mode, default flags, daytime, a dock crate or barrel (as IN-38). Proof in `last.log`: `interact: dev break: ... on chargen_crate_01` (or another dock crate), and after each `day` line the console's new date.
+- Reachable (headless): dock crates break over the real install (`mw_exterior_bevy` `breakables_reach_tests::seyda_neen_dock_crates_are_breakable`); a break is stamped at the game clock with the 10-day wild window from the tunables (`mw_interaction_bevy` `tests_breakable.rs` `damage_is_stamped_at_the_game_clock_and_an_override_shortens_its_reset`; every cell counts as wild until towns get their own rule); a load a day later keeps it broken and the first load after 10 days brings it back (`sf_world_bevy` `tests.rs` `a_broken_crate_stays_broken_across_a_load_and_is_back_after_its_window`); the console's `day +n` moves that same clock.
+- Do: break a dock crate with `Delete`; save, load. Console `day +1`; save, load. Console `day +10`, look at the spot; save, load.
+- Ask (yes/no): (1) After the first load, is the crate still gone? (2) A day later, after a load, still gone? (3) Right after `day +10`, while you look at the spot, does nothing pop back in front of you? (4) After the last load, is the crate back whole, in its old place?
+- Known, not part of this check: towns are not yet tidied sooner than the wild (10 days everywhere); leaving and coming back resets only once the cells unloaded, a save and load is the sure reload.
+- Status: **awaiting owner** (registered 2026-12-01).
+
 ### IN-1d: Debris of a broken crate, barrel or pot (`owner_launch.sh view "Seyda Neen"`; IN1c + IN1d1-d2)
 - Kind: game location (dev build), player mode, default flags, daytime, the crates and barrels by the docks, then a loose clay pot indoors (Arrille's Tradehouse). Proof in `last.log`: per first break of a base `interact: debris: mw_debris:<base> cut, N pieces (Bounds)` (`Radius` = no visuals were found: flat-coloured cubes, report it).
 - Do: face a crate, press `Delete`; then a barrel; then the pot. Stand 2-3 m away.
