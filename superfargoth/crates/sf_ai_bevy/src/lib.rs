@@ -64,6 +64,7 @@ pub mod damage;
 pub mod detection;
 pub mod discovery;
 pub mod exec;
+pub mod glance;
 #[cfg(feature = "debug")]
 mod gizmos;
 pub mod hearing;
@@ -136,6 +137,7 @@ pub use discovery::{
     AiDiscoverConfig, AiDiscovery, AiDiscoverySystems, AiDrives, AiNoticed, AiNoticers, AiRelations, AiRoom, RelationHook, DISCOVER_TUNABLES,
     DiscoverStats, load_drives,
 };
+pub use glance::{AiGlanceConfig, AiGlanceSystems, AiGlances, Glance};
 pub use witness::{AiCannotReport, AiWitnesses, CrimeWitnesses, WitnessSight};
 
 #[cfg(test)]
@@ -158,6 +160,8 @@ mod concerns_tests;
 mod discovery_tests;
 #[cfg(test)]
 mod witness_tests;
+#[cfg(test)]
+mod glance_tests;
 #[cfg(test)]
 mod damage_tests;
 #[cfg(test)]

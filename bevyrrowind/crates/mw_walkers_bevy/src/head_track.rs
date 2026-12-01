@@ -24,7 +24,10 @@
 //! feed). Trackers: every awake AI actor's mover (`AiActor` + `Mover`, not `Dormant`: `OpenMW`'s
 //! `aiActive && inProcessingRange`) with an animator. The one candidate target is the host player
 //! (no actor-to-actor tracking yet: other targets come with the AI lane), so `OpenMW`'s
-//! nearest-wins fold over candidates (`sqrHeadTrackDistance`) is moot. "Seen" (LOS + awareness) is
+//! nearest-wins fold over candidates (`sqrHeadTrackDistance`) is moot. **Glance (`AI20g`):** an NPC
+//! that glanced at a concern (`sf_ai_bevy::AiGlances`, a dark lamp, an open door) looks at its place
+//! while the glance lasts, ahead of the player ([`look_at`]); a concern about the player stores no
+//! glance, so the player keeps the head. "Seen" (LOS + awareness) is
 //! the NPC's sight contact with the player within the last two sight periods
 //! (`sf_ai_bevy::seen_recently`: our sight check casts the LOS ray and applies the crime stealth
 //! rules, i.e. sneak, light and facing). "In combat or pursuit" is the Alerted band toward the
@@ -56,7 +59,7 @@ use mw_ai::wander::gmst_float;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use sf_action_bevy::ActionBody;
 use sf_ai::{AwarenessBand, PerceptTarget};
-use sf_ai_bevy::{AiActor, AiAwareness, AiPerceptClock, AiPerceptionSettings, Perceivable, seen_recently};
+use sf_ai_bevy::{AiActor, AiAwareness, AiGlances, AiPerceptClock, AiPerceptionSettings, Perceivable, seen_recently};
 use sf_anim_bevy::{AnimSystems, Animator};
 use sf_controller::CharacterFrame;
 use sf_controller_bevy::{ControllerSystems, Dormant, Mover};
@@ -217,6 +220,12 @@ pub fn head_target(npc: &Tracker, target: &HeadCandidate, head: WorldPos, scale:
 
 // --- Bevy -------------------------------------------------------------------------------------
 
+/// What an awake, standing NPC looks at: its glance's place while it lasts, else the tracked
+/// player's head (module docs).
+pub fn look_at(glance: Option<WorldPos>, player_head: Option<WorldPos>) -> Option<WorldPos> {
+    glance.or(player_head)
+}
+
 /// The live settings: the rules from the records plus the tunables.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct HeadTrackSettings {
@@ -307,6 +316,7 @@ fn track_heads(
     perception: Option<Res<AiPerceptionSettings>>,
     lights: Option<Res<LightRecords>>,
     table: Option<Res<StatTableRes>>,
+    glances: Option<Res<AiGlances>>,
     mut state: Local<HeadTrackState>,
     players: Query<(&ActionBody, &Transform, &Perceivable, Has<Dead>), With<PlayerBody>>,
     sheets: Query<(&PlayerCharacter, &Stats)>,
@@ -364,13 +374,14 @@ fn track_heads(
             );
         }
     }
-    for (entity, mover, _, _, _, dormant) in &npcs {
+    for (entity, mover, _, _, knocked_down, dormant) in &npcs {
         let Some(mut animator) = mover.animator.and_then(|a| animators.get_mut(a).ok()) else { continue };
-        let want = match &player {
-            Some(p) if settings.on && !dormant && state.tracking.contains(&entity) => {
-                Some(to_character_space(&mover.drawn_frame(), mover.body_scale, p.head))
-            }
-            _ => None,
+        let want = if settings.on && !dormant && !knocked_down {
+            let glance = glances.as_deref().and_then(|g| g.at(entity));
+            let player_head = player.as_ref().filter(|_| state.tracking.contains(&entity)).map(|p| p.head);
+            look_at(glance, player_head).map(|at| to_character_space(&mover.drawn_frame(), mover.body_scale, at))
+        } else {
+            None
         };
         if animator.drive.look_target != want {
             animator.drive.look_target = want;

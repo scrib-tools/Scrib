@@ -190,3 +190,18 @@ fn settings_default_to_the_tunables() {
     assert!((s.refresh_s - 0.3).abs() < 1e-6);
     assert!((s.rules.chameleon_hides - 75.0).abs() < 1e-6);
 }
+
+#[test]
+fn a_glance_wins_over_the_player_then_hands_back() {
+    // `AI20g`: while an NPC glances at a lamp it looks at the lamp, then at the tracked player again.
+    let n = npc(0.0, 0.0, 0.0);
+    let p = player(0.0, 2.0);
+    let lamp = WorldPos::from_f64(bevy_math::DVec3::new(1.0, 2.5, 3.0));
+    let player_head = target(&n, &p).map(|_| head(&p));
+    let glancing = look_at(Some(lamp), player_head).map(|at| to_character_space(&n.frame, Vec3::ONE, at));
+    assert_eq!(glancing, Some(Vec3::new(1.0, 2.5, 3.0)));
+    assert_eq!(look_at(None, player_head), Some(head(&p)));
+    assert_eq!(look_at(None, None), None);
+    // A glance needs no tracked player: an NPC facing away still looks at the lamp.
+    assert_eq!(look_at(Some(lamp), None), Some(lamp));
+}

@@ -101,6 +101,7 @@ pub const CONCERN_TUNABLES: &[&dyn AnyDef] = &[
     &crate::personal_space::TAIL_S,
     &crate::personal_space::TAIL_TRAVEL_M,
     &crate::personal_space::PRESS_S,
+    &crate::glance::GLANCE_S,
 ];
 
 /// How NPCs notice concerns (`AI20b`, [`sf_ai::notice`]): the rate limit and the investigation length, from the
@@ -253,6 +254,7 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
         bind_personal_space(app);
         crate::discovery::add(app);
         crate::barks::add(app);
+        crate::glance::add(app);
     }
 }
 
