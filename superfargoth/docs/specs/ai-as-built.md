@@ -3,6 +3,15 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## AI20a: concern rules as data (2026-12-01)
+
+`sf_ai::concern_rules`: record `sf.ai.concern_rule`, key in the id `<kind>.<relation>.<known|unknown|any>` (one row
+per key, a mod overrides by id; the kind may hold dots, split from the right), value `(rung: Confront)`. `Rung` is the
+ladder, `Ord` cheapest first; `ConcernRelation` owner (the spec's "self") / kin / employer / faction / stranger / guard,
+answered by the host's `RelationOf` hook. Lookup: exact knowledge row, else `any`, else `Ignore`; `rung_for` takes the
+culprit as known only for the observer's own `known_by`. 40 Guess rows in `concerns.ron`; `sf_ai_bevy::AiConcernRules`
+loads beside the feeds (`load_concern_feeds`). Nothing reads it yet (AI20b Notice drive).
+
 ## AI19c: the concern board fed by world changes (2026-12-01)
 
 Records `sf.ai.concern_kind` (name, `merge_by_room`) and `sf.ai.concern_feed` (id = `change.*` kind: `raise` +

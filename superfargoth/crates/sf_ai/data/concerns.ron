@@ -14,6 +14,14 @@
 // Severities and ttls are Guess (world-reactions.md "Feeds" column; tuned in play): harm to property 0.6 and half
 // an hour, an open door or a dark lamp 0.3-0.4 and minutes, fire 0.9, a death 1.0. `change.switched` and
 // `change.locked` feed nothing (the linked targets emit their own kinds).
+//
+// `sf.ai.concern_rule` (AI20a, world-reactions.md "Pipeline" 5): id = `<concern kind>.<relation>.<known|unknown|any>`,
+// value the ladder rung an observer of that relation takes (Ignore, Glance, Bark, Investigate, Confront, Report,
+// Tidy, Flee). Relations: owner (the observer owns it), kin, employer, faction, stranger, guard (the host decides).
+// `known`: the observer saw the culprit; `any` answers both; a missing row is `Ignore`. Guess values, tuned in play:
+// owners and their household confront a known culprit and investigate an unknown one, a guard confronts what it saw
+// and investigates the rest, the employer's staff report a known culprit, strangers at most glance or bark, fire
+// sends everyone but a guard away, and a darkened lamp is relit by whoever keeps it.
 [
   define(kind: "sf.ai.concern_kind", id: "trespass", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "darkened", value: (merge_by_room: false)),
@@ -38,4 +46,49 @@
   define(kind: "sf.ai.concern_feed", id: "change.spilled", value: (raise: "harm", severity: 0.3, ttl_s: 1800.0)),
   define(kind: "sf.ai.concern_feed", id: "change.taken", value: (raise: "harm", severity: 0.5, ttl_s: 1800.0, owned_only: true)),
   define(kind: "sf.ai.concern_feed", id: "change.killed", value: (raise: "harm", severity: 1.0, ttl_s: 3600.0)),
+
+  define(kind: "sf.ai.concern_rule", id: "trespass.owner.known", value: (rung: Confront)),
+  define(kind: "sf.ai.concern_rule", id: "trespass.owner.unknown", value: (rung: Investigate)),
+  define(kind: "sf.ai.concern_rule", id: "trespass.kin.known", value: (rung: Confront)),
+  define(kind: "sf.ai.concern_rule", id: "trespass.kin.unknown", value: (rung: Investigate)),
+  define(kind: "sf.ai.concern_rule", id: "trespass.employer.known", value: (rung: Confront)),
+  define(kind: "sf.ai.concern_rule", id: "trespass.employer.unknown", value: (rung: Investigate)),
+  define(kind: "sf.ai.concern_rule", id: "trespass.faction.known", value: (rung: Bark)),
+  define(kind: "sf.ai.concern_rule", id: "trespass.faction.unknown", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "trespass.stranger.known", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "trespass.guard.known", value: (rung: Confront)),
+  define(kind: "sf.ai.concern_rule", id: "trespass.guard.unknown", value: (rung: Investigate)),
+
+  define(kind: "sf.ai.concern_rule", id: "darkened.owner.any", value: (rung: Tidy)),
+  define(kind: "sf.ai.concern_rule", id: "darkened.kin.any", value: (rung: Tidy)),
+  define(kind: "sf.ai.concern_rule", id: "darkened.employer.any", value: (rung: Tidy)),
+  define(kind: "sf.ai.concern_rule", id: "darkened.stranger.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "darkened.guard.any", value: (rung: Glance)),
+
+  define(kind: "sf.ai.concern_rule", id: "harm.owner.known", value: (rung: Confront)),
+  define(kind: "sf.ai.concern_rule", id: "harm.owner.unknown", value: (rung: Investigate)),
+  define(kind: "sf.ai.concern_rule", id: "harm.kin.known", value: (rung: Confront)),
+  define(kind: "sf.ai.concern_rule", id: "harm.kin.unknown", value: (rung: Investigate)),
+  define(kind: "sf.ai.concern_rule", id: "harm.employer.known", value: (rung: Report)),
+  define(kind: "sf.ai.concern_rule", id: "harm.employer.unknown", value: (rung: Investigate)),
+  define(kind: "sf.ai.concern_rule", id: "harm.faction.known", value: (rung: Report)),
+  define(kind: "sf.ai.concern_rule", id: "harm.faction.unknown", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "harm.stranger.known", value: (rung: Bark)),
+  define(kind: "sf.ai.concern_rule", id: "harm.stranger.unknown", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "harm.guard.known", value: (rung: Confront)),
+  define(kind: "sf.ai.concern_rule", id: "harm.guard.unknown", value: (rung: Investigate)),
+
+  define(kind: "sf.ai.concern_rule", id: "nuisance.owner.known", value: (rung: Bark)),
+  define(kind: "sf.ai.concern_rule", id: "nuisance.owner.unknown", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "nuisance.kin.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "nuisance.employer.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "nuisance.stranger.known", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "nuisance.guard.known", value: (rung: Bark)),
+
+  define(kind: "sf.ai.concern_rule", id: "fire.owner.any", value: (rung: Flee)),
+  define(kind: "sf.ai.concern_rule", id: "fire.kin.any", value: (rung: Flee)),
+  define(kind: "sf.ai.concern_rule", id: "fire.employer.any", value: (rung: Flee)),
+  define(kind: "sf.ai.concern_rule", id: "fire.faction.any", value: (rung: Flee)),
+  define(kind: "sf.ai.concern_rule", id: "fire.stranger.any", value: (rung: Flee)),
+  define(kind: "sf.ai.concern_rule", id: "fire.guard.any", value: (rung: Investigate)),
 ]

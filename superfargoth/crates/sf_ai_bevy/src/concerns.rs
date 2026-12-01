@@ -26,7 +26,7 @@ use std::marker::PhantomData;
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
 use sf_ai::{
-    ActorKey, ConcernBoard, ConcernConfig, ConcernFeeds, ConcernIn, ConcernObject, Feed, PerceptTarget,
+    ActorKey, ConcernBoard, ConcernConfig, ConcernFeeds, ConcernIn, ConcernObject, ConcernRules, Feed, PerceptTarget,
 };
 use sf_controller::GroundProbe;
 use sf_coords::WorldPos;
@@ -124,15 +124,30 @@ impl Default for AiConcernFeeds {
     }
 }
 
-/// Reads `db`'s concern kinds and feeds into [`AiConcernFeeds`]; a refused row logs one error line
-/// (target `sf_ai`). Returns the number refused. The host applies [`sf_ai::DEFAULT_CONCERNS`] below its
-/// mods first (a db without them loads an empty table: no concerns).
+/// The loaded concern rules (`AI20a`, [`sf_ai::concern_rules`]): the rung an observer takes per concern kind,
+/// relation and culprit knowledge.
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct AiConcernRules(pub ConcernRules);
+
+impl Default for AiConcernRules {
+    /// The framework defaults ([`sf_ai::DEFAULT_CONCERNS`]).
+    fn default() -> Self {
+        Self(ConcernRules::defaults())
+    }
+}
+
+/// Reads `db`'s concern kinds, feeds and rules into [`AiConcernFeeds`] and [`AiConcernRules`]; a refused row
+/// logs one error line (target `sf_ai`). Returns the number refused. The host applies
+/// [`sf_ai::DEFAULT_CONCERNS`] below its mods first (a db without them loads empty tables: no concerns).
 pub fn load_concern_feeds(world: &mut World, db: &RecordDb) -> usize {
-    let (table, errors) = ConcernFeeds::from_db(db);
+    let (table, mut errors) = ConcernFeeds::from_db(db);
+    let (rules, rule_errors) = ConcernRules::from_db(db, &table);
+    errors.extend(rule_errors);
     for e in &errors {
         log::error!(target: "sf_ai", "{e}");
     }
     world.insert_resource(AiConcernFeeds::new(table));
+    world.insert_resource(AiConcernRules(rules));
     errors.len()
 }
 
@@ -166,6 +181,7 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
     fn build(&self, app: &mut App) {
         app.init_resource::<AiConcernBoard>()
             .init_resource::<AiConcernFeeds>()
+            .init_resource::<AiConcernRules>()
             .init_resource::<AiConcernInbox>()
             .configure_sets(FixedUpdate, AiConcernSystems.after(AiPerceptionSystems::Sight))
             .add_systems(FixedUpdate, raise_concerns::<G>.in_set(AiConcernSystems));

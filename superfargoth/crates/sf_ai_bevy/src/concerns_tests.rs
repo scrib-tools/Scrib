@@ -1,6 +1,7 @@
 //! Headless tests for [`crate::concerns`] (`AI19c`): world changes through the default feed table become
 //! one concern each with the mapped kind, owners opening their own doors raise nothing, repeated snuffs merge
-//! and relights resolve them, the witnesses who saw the culprit are listed, and the tunables bind.
+//! and relights resolve them, the witnesses who saw the culprit are listed, and the tunables bind; the loader
+//! also reads the `AI20a` rules.
 
 // Exact assertions on purpose (values from the data file come back bit for bit).
 #![allow(clippy::float_cmp)]
@@ -156,4 +157,27 @@ fn the_tunables_reach_the_board_through_the_store() {
     app.update();
     let cfg = app.world().resource::<AiConcernBoard>().board.config();
     assert_eq!((cfg.cap_per_cell, cfg.cell_shift, cfg.known_cap), (2, 0, 4));
+}
+
+#[test]
+fn the_loader_reads_the_rules_beside_the_feeds_and_a_mod_row_wins() {
+    use sf_ai::{ConcernRelation, Rung};
+    use sf_records::{RecordDb, RecordFormat, apply_record_file};
+    let mut app = scene();
+    assert_eq!(app.world().resource::<AiConcernRules>().0, sf_ai::ConcernRules::defaults(), "the plugin's defaults");
+    let mut db = RecordDb::new();
+    sf_ai::register_concern_kinds(&mut db).unwrap();
+    let base = db.add_source("sf_ai", &[]);
+    assert!(sf_ai::apply_default_concerns(&mut db, base).unwrap().errors.is_empty());
+    let m = db.add_source("a mod", &[]);
+    let text = r#"[
+        define(kind: "sf.ai.concern_rule", id: "harm.stranger.unknown", value: (rung: Flee)),
+        define(kind: "sf.ai.concern_rule", id: "nope.owner.any", value: (rung: Flee)),
+    ]"#;
+    assert!(apply_record_file(&mut db, m, text, RecordFormat::Ron).unwrap().errors.is_empty());
+    assert_eq!(load_concern_feeds(app.world_mut(), &db), 1, "the unknown kind's row is refused");
+    let harm = app.world().resource::<AiConcernFeeds>().table.kind("harm").unwrap();
+    let rules = &app.world().resource::<AiConcernRules>().0;
+    assert_eq!(rules.rung(harm, ConcernRelation::Stranger, false), Rung::Flee);
+    assert_eq!(rules.rung(harm, ConcernRelation::Owner, true), Rung::Confront);
 }

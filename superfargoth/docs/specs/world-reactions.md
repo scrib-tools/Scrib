@@ -257,6 +257,8 @@ effects), `ResetRules` (class × place kind → ttl; classes include `burnt` and
 *As built AI19c (2026-12-01):* `WorldChangeKinds` is the record pair `sf.ai.concern_kind` / `sf.ai.concern_feed`
 (framework rows `sf_ai/data/concerns.ron`); the host board is `sf_ai_bevy::AiConcernPlugin`, culprit known only to
 the witnesses who saw (`Concern::known_by`); ai-as-built.md "AI19c".
+*As built AI20a (2026-12-01):* `ConcernRules` is the record `sf.ai.concern_rule`, keyed by id
+`<kind>.<relation>.<known|unknown|any>`; relation "self" is `owner`; a missing row is Ignore; ai-as-built.md "AI20a".
 
 IN14, IN15 and LW10 need no AI and can follow IN1. The AI slices wait for 3.10 being wired into the game. Visual
 checks (owner): prefix `WR-` in `bevyrrowind/docs/visual-checks/interaction.md` (smash a crate in a shop, move a shop

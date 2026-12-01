@@ -65,13 +65,15 @@ pub struct ConcernFeedDef {
     pub witnessed_only: bool,
 }
 
-/// Registers [`CONCERN_KIND_KIND`] and [`CONCERN_FEED_KIND`]. Call once before loading mods.
+/// Registers [`CONCERN_KIND_KIND`], [`CONCERN_FEED_KIND`] and the rows that answer them
+/// ([`crate::CONCERN_RULE_KIND`], `AI20a`). Call once before loading mods.
 ///
 /// # Errors
 /// A kind already registered with another type.
 pub fn register_concern_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<ConcernKindDef>(CONCERN_KIND_KIND)?;
     db.register_serde::<ConcernFeedDef>(CONCERN_FEED_KIND)?;
+    db.register_serde::<crate::concern_rules::ConcernRuleDef>(crate::concern_rules::CONCERN_RULE_KIND)?;
     Ok(())
 }
 
