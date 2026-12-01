@@ -216,7 +216,9 @@ Several sessions may work **in the same working tree** at once.
    **Worktrees for long or risky slices** (manifests, cross-crate refactors, anything that stays broken for a while):
    `bash bevyrrowind/tools/worktree.sh new <name>` gives a checkout on branch `wt/<name>` with its own build folder
    (never share one target between checkouts: cargo would reuse the other's build of a crate). Its first build is a
-   full Bevy, so short slices stay in the main tree. An Agent-tool worktree (`isolation: "worktree"`) needs
+   full Bevy, so short slices stay in the main tree. **Reuse a warm worktree** (owner 2026-12-01: three cold worktree builds and
+   their queue waits cost an hour): a fix in a lane that already has a worktree goes there (merge main in first); a new
+   slice in a finished worktree takes a new branch there (`git checkout -b wt/<name> main`) and keeps its build folder. An Agent-tool worktree (`isolation: "worktree"`) needs
    `worktree.sh init <dir>` before it builds, or its target lands on D:. `worktree.sh rm <name>` when merged.
 3. **Shared files.** ROADMAP: edit only your task's lines. `DECISIONS.md`: append only. Root `Cargo.toml` /
    `Cargo.lock`: change only when your scope needs a new crate or dependency, and note it in your session file.
