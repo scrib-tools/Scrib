@@ -1,6 +1,6 @@
 # Combat: weapon skills and focus (C24)
 
-Status: spec (C24-S, 2026-12-01). Lane roadmap `docs/roadmaps/combat.md` decision 21 and row C24 (build gated on owner
+Status: spec (C24-S, reviewed C24-R, 2026-12-01). Lane roadmap `docs/roadmaps/combat.md` decision 21 and row C24 (build gated on owner
 check CB-1r, decision 6); review row "Weapon skills / arts" and question 1 in
 `docs/research/gameplay-2026-11-30/combat-review.md`. Replaces the combat.md non-goal "weapon skills (later data)".
 
@@ -70,12 +70,23 @@ Not covered (not searched this run): Cyberpunk 2077, RDR2, KCD2 (none has a per-
 - `Entry.skill: Option<String>` (compiled `Option<MovesetKey>`): the rule starts only while `Sense.skill` is this key.
   The loader gives a socket sheet's moves a rank above every weapon sheet rank (`SOCKET_RANK` offset, a layout constant),
   so while a socket is set its opener outranks the weapon's built-in `Skill` move, and without one only the built-in
-  matches (choice 4). No rule with `skill: None` checks the socket.
+  matches (choice 4). No rule with `skill: None` checks the socket. Rank only orders rules inside one category (the
+  priority list sorts by `(category, -rank, index)`, `rule.rs` `RuleSet` load), so every `Skill` move, built-in or
+  socketed, is category `Attack` (load error otherwise), and `SOCKET_RANK` sits above the chain ranks `chain_ranks`
+  gives (they climb above the sheet's openers).
+- `Command.hold_ticks` is `[u16; CLASSES]` and `Command` is serde (net): the new class lengthens it. Not saved; no net
+  format ships yet, so nothing to migrate.
 
 ### Focus pool and costs (`sf_combat`)
 
 - `Vitals.focus: Option<Pool>` (`#[serde(default)]`; `None` = this fighter has no skills). `PoolDelta.focus`;
-  `Vitals::apply` adds it like poise.
+  `Vitals::apply` adds it like poise. Both are built by struct literal in 8 (`Vitals {`) and ~24 (`PoolDelta {` without
+  `..ZERO`) places across `sf_combat`, `sf_combat_bevy` and the game crates: C24b adds the field to each (mechanical).
+  Neither is in a save section (`sf_save_bevy` stores no combat state), so no golden changes.
+- **Socket lookup**: the step finds a move's data by the fighter's weapon sheet, `Movesets::spec(fighter.moveset, mov)`
+  (`step.rs` start costs; 5 non-test call sites in `sf_combat` / `sf_combat_bevy`): a socketed move is in another
+  sheet and would get no costs, hits or windows. C24b adds `Movesets::spec_for(fighter, mov)` (the weapon sheet, else
+  the `Fighter.skill` socket sheet) and moves every caller to it.
 - Sheet: `MoveDef.focus: f32` (start cost, default 0) → `MoveSpec.focus`. A socket sheet is a `SheetDef` with
   `socket: true`: its moves compile with `skill: Some(<sheet id>)` and no `moveset` predicate (any weapon), and must all
   be class `Skill`. Load errors: `focus < 0`; a `Skill` move without a `focus` cost above 0 (a free skill is a light
@@ -87,14 +98,18 @@ Not covered (not searched this run): Cyberpunk 2077, RDR2, KCD2 (none has a per-
   `CompiledSheet.skills: SmallVec<(from, focus)>`), and `gate(rules, who, fight, skill_need)` refuses `Skill` when
   `!rules.can_start(who, Skill)`, `skill_need` is `None` or `focus.cur < need`. `StandardRules::can_start(Skill)` = the
   fighter has a focus pool; Classic: false.
-- Spend: at the move start tick, `cost(who, focus)` → `PoolDelta { focus: -focus }`, alongside the stamina cost; the
-  move also pays its `cost` stamina as any move (choice 2).
+- Spend: on the move start tick, beside the stamina start cost (`step.rs`, `if spec.cost > 0.0 { rules.cost(..) }`),
+  the step applies `PoolDelta { focus: -spec.focus }` directly: `CombatRules::cost` returns stamina only and stays so.
+  The move also pays its `cost` stamina as any move (choice 2). If the chooser starts a dearer skill than the gate's
+  cheapest (two startable skill moves of different costs), `Pool::add` clamps the overdraw at 0, as stamina's last
+  action does.
 - Gain (choice 1): `StandardRules::resolve_contact` sets `Outcome.attacker.focus = gain_per_mv × mv × strength`
   (× `gain_guarded` when guarded) for a landed contact of a move that is not `Skill` (a skill never refills itself;
   `Contact.skill` carries it from `MoveSpec.classes`). Parry (C2d) and perfect dodge (C26) add their own gains in their
   rows' specs. Passive: `regen` adds `regen_per_s / 60` per tick while regen is open (default 0).
 
-Tunables (`sf_combat::skills`, tunables.md, all `Guess`, both on `StandardRules` like `regen_per_s`):
+Tunables (`def!` consts in `sf_combat::skills`, as `difficulty.rs` declares `combat.assist.*`; tunables.md; all
+`Guess`; their values fill the `StandardRules` fields below):
 
 | Key | Unit | Range | Default | Source |
 |---|---|---|---|---|
@@ -108,7 +123,8 @@ Focus max is content (the fighter's `Vitals.focus.max`).
 ### Host and game (`sf_combat_bevy`, Morrowind adapter)
 
 - `sf_combat_bevy`: `Combatant.fighter.skill` → `Sense.skill` before the action step; the refusal flash already covers
-  a refused `Skill` press. `CombatEvent::SkillStarted { who, move_key }` for the HUD, audio and AI (presentation only).
+  a refused `Skill` press. `sf_combat::CombatEvent::SkillStarted { who, move_key }` (the Bevy-free enum in `step.rs`,
+  beside `ItemUse`), forwarded by `sf_combat_bevy` like `ItemUse`, for the HUD, audio and AI (presentation only).
 - Morrowind (`combat-adapter.md` "Weapon skills (C24)"): the player gets `focus: Some(Pool { max: 100 })` (Guess,
   content), NPCs `None`; each weapon sheet carries one `Skill` move (the sword's: a lunging thrust, Morrowind's own thrust
   clip retimed with AN34 `phases`, forward root motion, `Thrust`, `mv` 2.4, `poise` ×2, `focus` 30; key-pose fallback
@@ -121,7 +137,7 @@ Focus max is content (the fighter's `Vitals.focus.max`).
 `sf_action`: `ActionClass::Skill`, `Sense.skill`, `Entry.skill`. `sf_combat`: `Vitals.focus`, `PoolDelta.focus`,
 `MoveDef.focus` / `MoveSpec.focus`, `SheetDef.socket`, `CompiledSheet.skills`, `Movesets::skill_need`, `gate(..,
 skill_need)`, `Fighter.skill`, `Contact.skill`,
-`StandardRules { focus_gain_per_mv, focus_gain_guarded, focus_regen_per_s }`. `sf_combat_bevy`:
+`StandardRules { focus_gain_per_mv, focus_gain_guarded, focus_regen_per_s }`, `Movesets::spec_for`,
 `CombatEvent::SkillStarted`.
 
 ## Tests
@@ -133,7 +149,8 @@ skill_need)`, `Fighter.skill`, `Contact.skill`,
   holds `Skill` at `cur = 29.9` with a 30 skill, not at 30; no pool = refused; a chain follow-up's own cost decides
   while its opener runs; a landed light hit (mv 1, strength 1) adds exactly `gain_per_mv`, guarded half, a skill hit 0;
   regen 0 adds nothing, regen 6/s adds 0.1 per open tick; sheet-driven: a socket sheet in the test data replaces the
-  built-in with no code change; load errors (negative focus, free skill, non-skill socket move).
+  built-in with no code change, pays its stamina and focus and lands its hit (`spec_for`); load errors (negative
+  focus, free skill, non-skill socket move, a `Skill` move outside category `Attack`).
 - Game (C24c): the sword sheet's skill loads from the real record db and the `level-sparring` player has a focus pool
   and the `G` binding (reachability for the owner check); the HUD bar node follows `Vitals.focus` (sanity).
 
@@ -145,6 +162,22 @@ finish-or-spare check.) Questions, asked in third AND first person:
 1. Does the skill key play a move that reads as special, clearly unlike the light and heavy attacks?
 2. Does the focus bar fill as your hits land and empty when you use the skill?
 3. With too little focus, is the refused press visible and does nothing else start?
+
+## Review (C24-R, 2026-12-01)
+
+Checked against `sf_action` command.rs (`ActionClass`, `ClassSet`, `CLASSES`, `Command.hold_ticks`), step.rs (`Sense`
+is not serde; the `moveset` check at the chooser), rule.rs (`Entry`, the `(category, -rank, index)` order),
+state.rs (`InputBuffer.early` 16), `sf_save_bevy` sections/character.rs (`ActionState` saved, no combat section),
+`sf_combat` fighter.rs (`Vitals`, `Pool::add`), rules.rs (`CombatRules::cost` stamina-only, `Outcome.attacker` applied
+in step.rs), step.rs (`CombatEvent`, `gate`, start costs, `Movesets::spec` by the weapon sheet), sheet.rs
+(`MoveDef`, `chain_ranks`, `Movesets`), difficulty.rs (tunables pattern), `mw_controls_bevy` keymap (`G` and
+`pad:LeftTrigger2` free; `RightTrigger2` proves the pad name), the `level-sparring` and player keys (`G` unused),
+`mw_player_bevy::hud` (`BARS` from stat roles). Fixed: the focus spend no longer goes through `CombatRules::cost`
+(stamina-only); a socketed move needs `Movesets::spec_for` (the step looked it up in the weapon sheet only); rank
+overrides only inside a category, so `Skill` moves are `Attack`; `CombatEvent` lives in `sf_combat`; tunables are
+`def!` consts; the struct-literal sites and the `Command` wire length are named. Risk kept for CB-19 question 1: the
+sword's lunge reuses the light thrust's clip (retimed, with root motion), so it may not read as special; the key-pose
+fallback (AN37) is the remedy. Sources unchanged (search text: U).
 
 ## Build plan (all gated on CB-1r, decision 6)
 
