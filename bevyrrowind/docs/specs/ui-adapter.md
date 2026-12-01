@@ -271,7 +271,10 @@ Modern references that could be sourced (rule 3):
 unequip by Use and click, equipped frame themed (built 2026-11-29, UI-2; the avatar holds the equipped weapon, worn
 armour/clothing don't change the body's look yet); U-P3 drop to the world; U-P4 world pause in inventory-class menus (built 2026-11-29: inventory, container, journal);
 U-P5 pad: cursor hidden on pad (modern reference unsourced), button legend; U-P6 magic window; U-P7 stats window; U-P8 HUD weapon/spell/effect
-icons and enemy health. Then search/sort row, Dispose of Corpse, count shortcuts, classic hover colours.
+icons and enemy health; **U-P9 in-world talk UI readable and pad-complete** (owner 2026-12-01, DJ-15 passed on behaviour,
+"the UI is barely visible"): the quick-reply panel, subtitles, barks, exchange lines and check/odds rows get size,
+contrast, backing and placement from the theme (Modern), with gamepad glyphs and D-pad/face-button picks on every one
+(ui.md "Gamepad-complete everywhere"). Then search/sort row, Dispose of Corpse, count shortcuts, classic hover colours.
 
 ## Industry comparison
 
