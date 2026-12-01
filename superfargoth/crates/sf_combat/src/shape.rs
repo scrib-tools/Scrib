@@ -55,6 +55,32 @@ pub struct WeaponShape {
     pub radius: f32,
 }
 
+impl WeaponShape {
+    /// This blade refitted to a held item (BG-136): `points` are the item model's vertices in the
+    /// socket's frame (the content reads them from its mesh at load); the blade keeps its near end,
+    /// axis and radius and ends where the swept sphere's far side meets the farthest vertex along
+    /// the axis, so a short sword's hits stop at its tip and a greatsword's reach its own.
+    /// `None`: no vertex reaches past the near end by more than two radii (a fist, a dagger's
+    /// handle: keep the sheet's blade).
+    #[must_use]
+    pub fn fit(&self, points: impl IntoIterator<Item = Vec3>) -> Option<Self> {
+        let axis = (self.b - self.a).normalize_or_zero();
+        if axis == Vec3::ZERO {
+            return None;
+        }
+        let near = self.a.dot(axis);
+        let tip = points.into_iter().filter(|p| p.is_finite()).map(|p| p.dot(axis)).fold(f32::NEG_INFINITY, f32::max);
+        let len = tip - self.radius - near;
+        (len > self.radius).then(|| Self { b: self.a + axis * len, ..*self })
+    }
+
+    /// The blade's far end plus its radius along the blade: how far from the socket it reaches, m.
+    #[must_use]
+    pub fn tip(&self) -> f32 {
+        self.b.length() + self.radius
+    }
+}
+
 /// A character's hurt volume, in its root frame (feet at the origin, +Y up).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HurtShape {
@@ -163,6 +189,26 @@ pub fn segment_distance(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BG-136: the sheet's blade refitted to an item's vertices keeps its near end, axis and radius and ends a radius
+    /// short of the farthest vertex along the axis; a stub reaching no further is no fit.
+    #[test]
+    fn a_blade_fits_its_items_reach() {
+        let sheet = WeaponShape { a: Vec3::new(0.0, 0.0, -0.08), b: Vec3::new(0.0, 0.0, -0.77), radius: 0.08 };
+        // A short sword: tip 0.6 m down -Z, a guard 0.1 m wide, a pommel behind the hand.
+        let short = [Vec3::new(0.0, 0.0, -0.6), Vec3::new(0.1, 0.0, -0.05), Vec3::new(-0.1, 0.0, -0.05), Vec3::new(0.0, 0.0, 0.1)];
+        let fit = sheet.fit(short).expect("a blade");
+        assert_eq!((fit.a, fit.radius), (sheet.a, sheet.radius));
+        assert!((fit.b - Vec3::new(0.0, 0.0, -0.52)).length() < 1e-6, "{:?}", fit.b);
+        assert!((fit.tip() - 0.6).abs() < 1e-6);
+        // A claymore reaches further; a sideways vertex counts only by its projection.
+        let long = sheet.fit([Vec3::new(0.0, 0.05, -1.3), Vec3::new(0.5, 0.0, -0.1)]).unwrap();
+        assert!((long.b.z + 1.22).abs() < 1e-6);
+        // Fists, a handle: nothing past two radii beyond the near end.
+        assert_eq!(sheet.fit([Vec3::new(0.0, 0.0, -0.2)]), None);
+        assert_eq!(sheet.fit([]), None);
+        assert_eq!(WeaponShape { b: sheet.a, ..sheet }.fit(short), None);
+    }
 
     #[test]
     fn segment_distances() {

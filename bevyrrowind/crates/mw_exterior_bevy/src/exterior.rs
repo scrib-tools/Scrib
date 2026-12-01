@@ -836,6 +836,13 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     let scene_camera = mw_game_core::scenes::active().is_some_and(mw_game_core::scenes::SceneDef::fixed_camera);
     let clips = player_clips(&options.store, &manifest);
     mw_player_bevy::add(&mut app, options.actors.clone(), !bench && options.screenshot.is_none() && !scene_camera, player_start, clips);
+    // BG-136: each combatant's blade from the weapon model it holds (read once per model, at equip).
+    let blade_vfs = vfs.clone();
+    app.insert_resource(mw_player_bevy::combat::HeldPoints(Arc::new(move |item: &sf_character::HeldItem| {
+        let mount = item.drawn.as_ref()?.offset;
+        let bytes = blade_vfs.read(&item.model).ok()?;
+        Some(mw_actors::held::model_points_of(&bytes)?.into_iter().map(|p| mount.transform_point3(p)).collect())
+    })));
     // IN32c1: the interaction shell: baked furniture defs into the slot index, the player's focus
     // and Use press through the activation contract, its seat default.
     mw_interaction_bevy::add(&mut app, &options.store, &manifest);

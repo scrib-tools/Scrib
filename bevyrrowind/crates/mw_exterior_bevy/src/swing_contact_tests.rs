@@ -733,3 +733,55 @@ fn bg124_the_sword_mesh_against_the_sheet_segment() {
         mw_combat::parse_sheet(mw_combat::SWORD_1H).map(|d| d.weapon).ok()
     );
 }
+
+/// A one-handed sword record's held item (the game's `held_items` path: model and drawn mount offset) and its blade
+/// refitted from the sheet's (BG-136). `None` without the record or its model.
+fn sword_blade(vfs: &sf_vfs::Vfs, db: &sf_records::RecordDb, id: &str, sheet: sf_combat::WeaponShape) -> Option<(sf_character::HeldItem, sf_combat::WeaponShape)> {
+    let weapon = db.get::<tes3::esp::Weapon>(&sf_records::RecordId::new(id))?;
+    let path = sf_vfs::VfsPath::new(&format!("meshes\\{}", weapon.mesh)).ok()?;
+    let model = mw_nif::load(&vfs.read(&path).ok()?).ok()?;
+    let probed = mw_actors::PartModel::of(&model);
+    let offset = mw_actors::held::mount_offset(probed.root, probed.bone_offset);
+    let item = sf_character::HeldItem {
+        item: sf_records::RecordId::new(id),
+        model: path,
+        hand: sf_character::Hand::Main,
+        drawn: Some(sf_character::Mount { socket: "Weapon Bone".into(), offset }),
+        sheathed: None,
+        light: None,
+    };
+    let points = |h: &sf_character::HeldItem| -> Option<Vec<Vec3>> {
+        let mount = h.drawn.as_ref()?.offset;
+        Some(mw_actors::held::model_points(&model).into_iter().map(|p| mount.transform_point3(p)).collect())
+    };
+    let (blade, fitted) = mw_player_bevy::combat::held_blade(sheet, std::slice::from_ref(&item), points);
+    fitted.map(|_| (item, blade))
+}
+
+/// BG-136 on the real install (skips without one): each sword's blade is the sheet's segment refitted to its own mesh
+/// along `Weapon Bone` -Z. The iron longsword (what the sheet was measured on) keeps the sheet's reach within 1 cm; a
+/// short sword reaches less, a claymore more (measured: shortsword 0.55, saber 0.80, broadsword 0.78, longsword 0.85,
+/// claymore 1.27 m).
+#[test]
+fn held_swords_fit_their_own_blades() {
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
+    let db = mw_records::load(&vfs, &install.game_files()).unwrap().db;
+    let sheet = mw_combat::parse_sheet(mw_combat::SWORD_1H).expect("sword sheet").weapon;
+    let sheet = sf_combat::WeaponShape { a: Vec3::from(sheet.segment.0), b: Vec3::from(sheet.segment.1), radius: sheet.radius };
+    let mut tips = Vec::new();
+    for id in ["iron shortsword", "iron saber", "iron longsword", "iron broadsword", "iron claymore"] {
+        let (item, blade) = sword_blade(&vfs, &db, id, sheet).unwrap_or_else(|| panic!("{id}: no blade fit"));
+        println!("BG-136 {id} ({}): a {:?} b {:?} tip {:.3} m", item.model, blade.a, blade.b, blade.tip());
+        assert_eq!((blade.a, blade.radius), (sheet.a, sheet.radius), "{id}: near end and radius stay the sheet's");
+        assert!(blade.b.x.abs() < 1e-4 && blade.b.y.abs() < 1e-4 && blade.b.z < 0.0, "{id}: along -Z");
+        tips.push((id, blade.tip()));
+    }
+    let tip = |id: &str| tips.iter().find(|t| t.0 == id).unwrap().1;
+    assert!((tip("iron longsword") - sheet.tip()).abs() < 0.01, "{tips:?}");
+    assert!(tip("iron shortsword") < tip("iron longsword") - 0.1, "{tips:?}");
+    assert!(tip("iron claymore") > tip("iron longsword") + 0.1, "{tips:?}");
+}

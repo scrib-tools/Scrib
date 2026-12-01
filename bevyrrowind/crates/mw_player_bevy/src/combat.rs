@@ -60,7 +60,7 @@ use sf_anim_graph::{MontageClip, SlotId, SlotRequest};
 use sf_character::{Readiness, ReadyChange, ReadyClip};
 use sf_character_bevy::{CharacterReadiness, CharacterSystems};
 use sf_combat::{
-    CombatRules, CompiledSheet, Contact, Fighter, Outcome, PoolDelta, RegenState, SocketTracks, Swing, SwingPlan,
+    CombatRules, CompiledSheet, Contact, Fighter, Outcome, PoolDelta, RegenState, SocketTracks, Swing, SwingPlan, WeaponShape,
 };
 use sf_combat_bevy::{
     CombatData, CombatSystems, Combatant, LockMarkerPlugin, LockMarkerTemplate, LockOwner, SfCombatPlugin, SfLockOnPlugin,
@@ -495,7 +495,8 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
         .init_resource::<PlayerView>()
         .add_message::<PlayerItemUse>()
         .add_systems(Update, ((read_tunables.before(retune_sheet).before(follow_tuning), retune_sheet, follow_tuning).before(CharacterSystems), player_item_use))
-        .add_systems(Update, ((arm, ready_weapon, show_stance).chain().after(crate::apply_mode).before(CharacterSystems), tag_crosshair))
+        .init_resource::<BladeFits>()
+        .add_systems(Update, ((arm, ready_weapon, show_stance).chain().after(crate::apply_mode).before(CharacterSystems), tag_crosshair, fit_blades.after(CharacterSystems)))
         .add_systems(RunFixedMainLoop, face_view.in_set(sf_action_bevy::ActionSystems::Gather))
         .add_systems(FixedUpdate, (advance_stance, withhold_item).chain().before(CombatSystems::Gate))
         .add_systems(PostUpdate, play_stance.after(crate::avatar::feed::<Physics>).in_set(sf_anim_bevy::AnimSystems::Probe));
@@ -521,6 +522,64 @@ fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut PlayerInput>
 pub(crate) fn tag_crosshair(mut commands: Commands, huds: Query<&sf_ui_screens::hud::HudParts, Added<sf_ui_screens::hud::HudParts>>) {
     for parts in &huds {
         commands.entity(parts.crosshair()).insert(LockMarkerTemplate);
+    }
+}
+
+/// Reads a held item's model vertices in its mount's (socket's) frame, m (BG-136): the host
+/// inserts it with its VFS (`mw_actors::held::model_points_of` under the item's drawn mount
+/// offset). Absent: every combatant keeps its sheet's blade.
+#[derive(Resource, Clone)]
+pub struct HeldPoints(pub std::sync::Arc<ReadPoints>);
+
+/// [`HeldPoints`]' reader: an item's model vertices in its mount's frame.
+pub type ReadPoints = dyn Fn(&sf_character::HeldItem) -> Option<Vec<bevy_math::Vec3>> + Send + Sync;
+
+/// Fitted blades by item model (each model read once).
+#[derive(Resource, Default)]
+pub struct BladeFits(std::collections::HashMap<String, Option<WeaponShape>>);
+
+/// The blade a combatant swings for what it holds: its sheet's segment refitted to the main-hand
+/// item's reach (`sf_combat::WeaponShape::fit`), the sheet's own when it holds none or no fit.
+#[must_use]
+pub fn held_blade(sheet: WeaponShape, held: &[sf_character::HeldItem], points: impl Fn(&sf_character::HeldItem) -> Option<Vec<bevy_math::Vec3>>) -> (WeaponShape, Option<sf_records::RecordId>) {
+    let Some(item) = held.iter().find(|h| h.hand == sf_character::Hand::Main && h.drawn.is_some()) else { return (sheet, None) };
+    points(item).and_then(|p| sheet.fit(p)).map_or((sheet, None), |w| (w, Some(item.item.clone())))
+}
+
+/// BG-136: each combatant's blade follows the weapon its character shows (`HeldProps`, on the
+/// combatant or on its avatar child): the main-hand item's model refitted from the sheet's
+/// segment once per model ([`BladeFits`]); one log line per fit.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn fit_blades(
+    points: Option<Res<HeldPoints>>,
+    data: Res<CombatData>,
+    mut fits: ResMut<BladeFits>,
+    held: Query<(Entity, &sf_character_bevy::HeldProps, Option<&ChildOf>), Changed<sf_character_bevy::HeldProps>>,
+    mut combatants: Query<&mut Combatant>,
+) {
+    let Some(points) = points else { return };
+    for (entity, props, parent) in &held {
+        let owner = if combatants.contains(entity) { entity } else if let Some(p) = parent.filter(|p| combatants.contains(p.parent())) { p.parent() } else { continue };
+        let Ok(mut c) = combatants.get_mut(owner) else { continue };
+        let Some(sheet) = data.movesets.sheets.get(&c.fighter.moveset).map(|s| s.weapon) else { continue };
+        let items: Vec<sf_character::HeldItem> = props.props.iter().map(|p| p.item.clone()).collect();
+        let main = items.iter().find(|h| h.hand == sf_character::Hand::Main && h.drawn.is_some()).cloned();
+        let weapon = match main {
+            Some(item) => *fits.0.entry(format!("{}|{}", item.item, item.model)).or_insert_with(|| {
+                let (w, fitted) = held_blade(sheet, std::slice::from_ref(&item), &*points.0);
+                if let Some(id) = fitted {
+                    info!("combat: blade of {id} ({}): tip {:.2} m (sheet {:.2} m)", item.model, w.tip(), sheet.tip());
+                } else {
+                    info!("combat: {} has no blade past the hand; the sheet's ({:.2} m)", item.model, sheet.tip());
+                }
+                Some(w)
+            }),
+            None => None,
+        }
+        .unwrap_or(sheet);
+        if c.fighter.weapon != weapon {
+            c.fighter.weapon = weapon;
+        }
     }
 }
 

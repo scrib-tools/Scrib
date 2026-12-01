@@ -285,6 +285,28 @@ pub fn shield_mesh<'a>(db: &'a RecordDb, shield: &'a Armor, female: bool) -> &'a
     body.map_or(shield.mesh.as_str(), |b| b.mesh.as_str())
 }
 
+/// A held model's visible vertices in its node space (each mesh node's rest transform below the
+/// model root, m): with the item's mount offset ([`mount_offset`]) they are in the socket's frame,
+/// where combat fits the item's blade (`sf_combat::WeaponShape::fit`, BG-136).
+pub fn model_points(model: &mw_nif::Model) -> Vec<Vec3> {
+    let world = mw_nif::world_transforms(model);
+    let mut shown: Vec<bool> = Vec::with_capacity(model.nodes.len());
+    let mut out = Vec::new();
+    for (node, t) in model.nodes.iter().zip(&world) {
+        let visible = node.visible && node.parent.is_none_or(|p| shown[p]);
+        shown.push(visible);
+        if let (true, Some(mesh)) = (visible, node.mesh) {
+            out.extend(model.meshes[mesh].positions.iter().map(|p| Vec3::from_array(t.transform_point3(mw_nif::glam::Vec3::from_array(*p)).to_array())));
+        }
+    }
+    out
+}
+
+/// [`model_points`] of a NIF file's bytes (`None`: it does not parse).
+pub fn model_points_of(bytes: &[u8]) -> Option<Vec<Vec3>> {
+    mw_nif::load(bytes).ok().map(|m| model_points(&m))
+}
+
 /// A held model's offset under its bone: its root transform, under a
 /// `BoneOffset` node's position turned −90° about X when it has one.
 pub fn mount_offset(root: Affine3A, bone_offset: Option<Vec3>) -> Affine3A {
