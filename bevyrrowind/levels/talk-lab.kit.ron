@@ -1,0 +1,34 @@
+// The talk lab's controls (scene `level-talk-lab`; test-scene-kit.md). Open the panel with Ctrl+Backspace
+// (pad L3+R3); Alt+5..9 press the buttons with the panel closed (keys 1-4 are the game's quick replies).
+// F11 walks; go up to someone and they greet you; talk to the trader (Arrille) for the gated options.
+Kit(
+  title: "Talk lab",
+  sections: [
+    ( name: "Lab", rows: [
+      Button( id: "raise_skills", label: "Skills +5 (Speechcraft, Mercantile)", action: "raise_skills", key: "Alt+5" ),
+      Button( id: "reset_checks", label: "Forget checks", action: "reset_checks", key: "Alt+6" ),
+      Button( id: "chat", label: "The pair chats", action: "chat", key: "Alt+7" ),
+      Button( id: "thief", label: "Theft seen (nearest NPC)", action: "thief", key: "Alt+8" ),
+      Button( id: "attack", label: "Fight starts (nearest NPC)", action: "attack", key: "Alt+9" ),
+    ]),
+  ],
+  checks: [
+    ( id: "DJ-11", look_for: "Arrille's options; Skills +5 and Forget checks between tries", questions: [
+      "Is it clear what a locked option needs and what you have?",
+      "Do the odds next to the check feel honest after a few tries (Forget checks between)?",
+      "After a failure, does the option stay closed until you raise the skill, then reopen?",
+      "Is the Speechcraft interjection readable and clearly your own thought?",
+    ]),
+    ( id: "DJ-16", look_for: "Fargoth and Hrisskar on the white pad; The pair chats from the start, then from ~10 m", questions: [
+      "Do the two take turns, with natural gaps and no line over another?",
+      "Close by, do you read every line, and from the start position none?",
+      "Walking up mid-way, do you catch only the end?",
+      "After the second chat, is 'Dwemer' among your topics when you next talk to someone?",
+    ]),
+    ( id: "DJ-7", look_for: "sound on; at each NPC: Theft seen, again at once, again after ~6 s, then Fight starts", questions: [
+      "Does each NPC greet you in a voice that fits him or her, with the subtitle shown?",
+      "Do Theft seen and Fight starts get a fitting spoken line from the nearest NPC only?",
+      "Does a quick second Theft seen stay silent, with no line repeated back to back?",
+    ]),
+  ],
+)

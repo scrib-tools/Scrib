@@ -1,0 +1,64 @@
+// The sparring lab's controls (scene `level-sparring`; test-scene-kit.md). Open the panel with
+// Ctrl+Backspace (pad L3+R3). Rows run the lab's actions (`mw_exterior_bevy` `level/sparring_lab.rs`);
+// quick keys Alt+5..9 (Alt+1..4 would also pick a dialogue reply). Tab (the game's view key) still
+// switches third / first person. Combat tunables (`mw.combat.clips.*`) stay in the console `set`.
+Kit(
+  title: "Sparring lab",
+  sections: [
+    ( name: "Fight", rows: [
+      Button( id: "next_move", label: "Play the next key-pose move", action: "next_move", key: "Alt+5" ),
+      Readout( id: "move", label: "Last move", action: "move" ),
+      Toggle( id: "knockdown", label: "Knockdown blow armed", action: "knockdown", key: "Alt+6" ),
+      Toggle( id: "hit_feel", label: "Hit feel", action: "hit_feel" ),
+      Choice( id: "clips", label: "Sword clips", action: "clips", options: ["Morrowind retimed", "Morrowind raw"] ),
+      Readout( id: "view", label: "View (Tab)", action: "view" ),
+    ]),
+    ( name: "Armour", rows: [
+      Choice( id: "dummy_armour", label: "Dummy armour", action: "dummy_armour", options: ["own", "bare", "full heavy"], key: "Alt+7" ),
+      Toggle( id: "poise", label: "Poise pools", action: "poise", key: "Alt+9" ),
+      Readout( id: "dummy_pool", label: "Dummy poise", action: "dummy_pool" ),
+      Choice( id: "my_armour", label: "My armour", action: "my_armour", options: ["own", "bare", "glass", "bonemold", "ebony", "daedric"], key: "Alt+8" ),
+      Readout( id: "my_load", label: "My load", action: "my_load" ),
+    ]),
+    ( name: "Bars", rows: [
+      Toggle( id: "boss", label: "Partner is a boss", action: "boss" ),
+      Toggle( id: "poise_meter", label: "Poise meter", action: "poise_meter" ),
+    ]),
+  ],
+  checks: [
+    ( id: "CB-1r", look_for: "LMB light x3, R heavy x2; ask in third, then first person (Tab)", questions: [
+      "Does each swing (light chain, heavy) read as a real attack, and is the retimed set (Sword clips) better than raw?",
+      "Started a step too far, does the swing step in and connect, never shoving through the dummy or sliding?",
+      "Does the dummy react as the blade arrives, and does a hit feel like a hit (Hit feel off for contrast)?",
+      "Is LMB x3 a fluent chain with no stall between swings?",
+    ]),
+    ( id: "CB-10", look_for: "Armour tab: Dummy armour, Poise pools", questions: [
+      "Full heavy: do light swings land without staggering the dummy, until a run of hits breaks it into a clear stagger?",
+      "Bare: does it flinch on almost every hit?",
+      "Poise pools off: does every hit stagger as before poise, and is 'on' the better fight?",
+      "After a break, does the dummy recover and shrug again a moment later (not stagger-locked)?",
+    ]),
+    ( id: "CB-3c", look_for: "Knockdown blow armed, then take the partner's next blow unguarded; Shift with no direction backsteps", questions: [
+      "Does the player fall (Morrowind's knockdown clip), stay down a moment and get up on its own, with no pop or slide?",
+      "While down and getting up, do the partner's blows pass without hitting, and can a Shift press roll out of the get-up?",
+      "Does a neutral Shift tap step back out of a swing, quick and short, facing the partner?",
+    ]),
+    ( id: "CB-17a", look_for: "two townspeople 4 m east of the start; F to draw near them", questions: [
+      "A light hit: does the townsperson flinch toward the side it was hit from, then stand again?",
+      "Knockdown blow armed, then hit: does it fall, stay down a moment and get up on its own, with no pop or slide?",
+      "Keep hitting: does it die (fall into the death, then go limp) and stay a corpse where it fell?",
+      "Sheathe and walk ~10 m away: after ~5 s, does the living one go back to standing on its own, with no pop?",
+    ]),
+    ( id: "CB-19", look_for: "Armour tab: My armour through glass, bonemold, ebony, daedric", questions: [
+      "Mash Shift with a direction in glass, then bonemold, then ebony: is the roll shorter and slower to recover at each step, each still worth using?",
+      "Daedric ('over roll'): Shift does nothing; is that a fair price for the heaviest set?",
+      "In ebony, do the partner's light blows land without staggering you, where bare they stagger you at once?",
+    ]),
+    ( id: "CB-18", look_for: "Bars tab; MMB locks (third person)", questions: [
+      "Hitting the partner, does the bar over its head show how much each hit took (a pale chunk that lingers, then drains)?",
+      "Stop hitting (unlocked): does the bar go away a few seconds later, fading, in both views?",
+      "Partner is a boss: does the boss bar at the bottom read at a glance, with no second bar over its head?",
+      "Poise meter on: can you tell a poise break is close from the meter?",
+    ]),
+  ],
+)

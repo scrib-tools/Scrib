@@ -48,6 +48,16 @@ use sf_world_bevy::big_space::prelude::CellCoord;
 /// Adds the keys and overlay (and BRP, with the `remote` feature) when the run is interactive.
 pub fn add(app: &mut App, interactive: bool) {
     if interactive {
+        // The test scene kit (scene panel, its line and toast; test-scene-kit.md): an open panel pauses the
+        // player's controls through `PlayerMode::paused`.
+        app.add_plugins(sf_scenekit_bevy::ScenekitPlugin).insert_resource(sf_scenekit_bevy::ControlsPause {
+            get: |w| w.get_resource::<mw_game_core::player::PlayerMode>().map(|m| m.paused),
+            set: |w, p| {
+                if let Some(mut m) = w.get_resource_mut::<mw_game_core::player::PlayerMode>() {
+                    m.paused = p;
+                }
+            },
+        });
         app.add_plugins((LiveAbPlugin, crate::perf_panel::PerfPanelPlugin, crate::features_panel::FeaturesPanelPlugin, crate::switch_probe::SwitchProbePlugin, crate::console::ConsoleWiring, crate::live_switches::LiveSwitchesPlugin));
         #[cfg(feature = "remote")]
         crate::remote::add(app);
@@ -755,7 +765,7 @@ fn sun_shadows_off(state: Res<LiveAb>, mut lights: Query<&mut DirectionalLight>)
     }
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)]
 fn overlay(
     real: Res<Time<Real>>,
     state: Res<LiveAb>,
@@ -763,12 +773,29 @@ fn overlay(
     active: Option<Res<ActiveUpscaling>>,
     off: Option<Res<mw_game_core::perf::Off>>,
     colliders: Option<Res<sf_physics_bevy::PhysicsDebug>>,
-    mut text: Query<&mut Text, With<OverlayText>>,
+    mut text: Query<(&mut Text, &mut Node), With<OverlayText>>,
     mut last: Local<String>,
     (diagnostics, mut fps): (Option<Res<DiagnosticsStore>>, Local<(f32, String)>),
     tunables: Option<Res<sf_tunables_bevy::Tunables>>,
+    (kit, mut toast, mut forwarded): (Option<Res<sf_scenekit_bevy::ActiveKit>>, Option<ResMut<sf_scenekit_bevy::KitToast>>, Local<Option<f32>>),
 ) {
-    let Ok(mut text) = text.single_mut() else { return };
+    let Ok((mut text, mut node)) = text.single_mut() else { return };
+    // A scene with a kit: the kit's line is the scene line (test-scene-kit.md); this overlay shows only
+    // the F1 sheet, and a switch's confirmation goes to the kit's toast.
+    let quiet = kit.is_some() && mw_game_core::scenes::active().is_some() && !state.help;
+    let display = if quiet { Display::None } else { Display::Flex };
+    if node.display != display {
+        node.display = display;
+    }
+    if quiet {
+        if let (Some((note, at)), Some(toast)) = (&state.note, toast.as_mut())
+            && *forwarded != Some(*at)
+        {
+            *forwarded = Some(*at);
+            toast.show(note.clone(), *at);
+        }
+        return;
+    }
     // Smoothed fps and frame ms, refreshed twice a second so the digits stay readable.
     let now = real.elapsed_secs();
     if now - fps.0 >= 0.5 || fps.1.is_empty() {
@@ -780,9 +807,9 @@ fn overlay(
         fps.0 = now;
     }
     let scene = mw_game_core::scenes::active();
-    let note = state.note.as_ref().filter(|(_, at)| now - at < 4.0).map(|(n, _)| n.as_str());
+    let recent = state.note.as_ref().filter(|(_, at)| now - at < 4.0).map(|(n, _)| n.as_str());
     if let Some(scene) = scene.filter(|_| !state.help) {
-        let out = scene_line(&scene.name, note);
+        let out = scene_line(&scene.name, recent);
         if *last != out {
             text.0.clone_from(&out);
             *last = out;
@@ -845,7 +872,7 @@ fn overlay(
             let _ = write!(out, "\nlook for: {look}");
         }
     }
-    if let Some(note) = note {
+    if let Some(note) = recent {
         let _ = write!(out, "\n> {note}");
     }
     if *last != out {

@@ -37,6 +37,7 @@ pub mod actors;
 pub mod cloud_lab;
 pub mod nav;
 pub mod rock_lab;
+pub mod kit;
 pub mod shadow_lab;
 pub mod talk_lab;
 pub mod texture_lab;
@@ -205,6 +206,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     let mut placements = actors::placements(&setup.level, &setup.actors);
     placements.extend(setup.placed.iter().cloned());
     actors::add(app, Arc::clone(&setup.actors));
+    kit::add(app, &setup.level.name);
     if let Some(content) = setup.texture_lab.clone() {
         texture_lab::add(app, content);
     }
