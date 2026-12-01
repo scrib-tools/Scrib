@@ -7,9 +7,20 @@
 //!
 //! Input is latched by the host per frame into [`Button`] edges, so a press and release inside
 //! one tick is still a tap (net rule 2: input as commands).
+//!
+//! While the list is open a pointer (the mouse, a stick) moves a cursor over it (`IN47h`, BG-105;
+//! Star Citizen's interaction mode reaches secondary options "with the cursor or mouse wheel",
+//! research `interaction-prompts-2026-11-29.md` section 1): row `i` spans `[i, i + 1)` rows of
+//! cursor travel and "none" the row above row 0, the cursor clamped to that span; the row under it
+//! is highlighted. A list key or wheel notch moves the highlight and re-centres the cursor on it.
 
 use crate::params::InteractParams;
 use crate::prompt::PromptSlots;
+
+/// Pointer travel units per list row ([`GestureInput::point`]): fixed point, so the input stays
+/// exact and comparable.
+// tunables: const (a fixed-point format, not a feel value: the feel is interact.focus.point_*)
+pub const POINT_PER_ROW: i32 = 1000;
 
 /// One key since the last tick: held now, and its edges since then.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -66,6 +77,9 @@ pub struct GestureInput {
     pub secondary_btn: Button,
     /// List rows moved since the last tick (next positive, previous negative).
     pub scroll: i8,
+    /// Pointer travel over the open list since the last tick, in [`POINT_PER_ROW`]ths of a row
+    /// (down / next positive).
+    pub point: i32,
     /// Back pressed (or the player paused): closes the list, cancels a commit hold.
     pub back: bool,
     pub modes: GestureModes,
@@ -93,6 +107,9 @@ pub struct GestureMachine {
     highlight: Option<usize>,
     /// Ticks the secondary has been held toward a commit, `None` when no commit hold runs.
     commit_ticks: Option<u64>,
+    /// The pointer's place over the open list ([`POINT_PER_ROW`] per row, "none" below 0); `None`
+    /// until the pointer moves, then from the highlighted row's centre.
+    cursor: Option<i32>,
 }
 
 impl GestureMachine {
@@ -135,6 +152,7 @@ impl GestureMachine {
         };
         if self.open {
             self.scroll(input.scroll, rows);
+            self.point(input.point, rows);
             self.commit_ticks = None;
             return used;
         }
@@ -153,6 +171,7 @@ impl GestureMachine {
             if *t >= params.focus_hold_ticks() && slots.list && !self.open && b.down {
                 self.open = true;
                 self.highlight = None;
+                self.cursor = None;
             }
         }
         if !b.released {
@@ -163,6 +182,7 @@ impl GestureMachine {
             let choice = self.highlight;
             self.open = false;
             self.highlight = None;
+            self.cursor = None;
             return Some(choice.map_or(Gesture::Cancelled, Gesture::List));
         }
         (pressing && slots.primary.is_some()).then_some(Gesture::Primary)
@@ -176,11 +196,13 @@ impl GestureMachine {
             let choice = self.highlight;
             self.open = false;
             self.highlight = None;
+            self.cursor = None;
             return Some(choice.map_or(Gesture::Cancelled, Gesture::List));
         }
         if slots.list {
             self.open = true;
             self.highlight = slots.primary;
+            self.cursor = None;
             return None;
         }
         slots.primary.map(|_| Gesture::Primary)
@@ -195,6 +217,21 @@ impl GestureMachine {
         let at = self.highlight.map_or(0, |i| i64::try_from(i).unwrap_or(0) + 1);
         let next = (at + i64::from(by)).rem_euclid(n);
         self.highlight = usize::try_from(next - 1).ok();
+        self.cursor = None;
+    }
+
+    /// Moves the cursor `by` ([`POINT_PER_ROW`]ths of a row) and highlights the row under it
+    /// (module docs): clamped from "none" to the last row, no wrap.
+    fn point(&mut self, by: i32, rows: usize) {
+        if by == 0 || rows == 0 {
+            return;
+        }
+        let half = POINT_PER_ROW / 2;
+        let from = self.cursor.unwrap_or_else(|| self.highlight.map_or(-half, |i| row_start(i).saturating_add(half)));
+        let end = row_start(rows).saturating_sub(1);
+        let at = from.saturating_add(by).clamp(-POINT_PER_ROW, end);
+        self.cursor = Some(at);
+        self.highlight = usize::try_from(at.div_euclid(POINT_PER_ROW)).ok();
     }
 
     fn secondary(&mut self, b: Button, mode: CommitMode, slots: &PromptSlots, params: &InteractParams) -> Option<Gesture> {
@@ -218,4 +255,9 @@ impl GestureMachine {
         }
         None
     }
+}
+
+/// Where row `i` starts in cursor units.
+fn row_start(i: usize) -> i32 {
+    i32::try_from(i).unwrap_or(i32::MAX / POINT_PER_ROW).saturating_mul(POINT_PER_ROW)
 }

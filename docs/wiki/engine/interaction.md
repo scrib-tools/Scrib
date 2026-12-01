@@ -105,7 +105,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`distinct_verbs`, IN47g: a bench's seats are one Sit row, its first free seat); the host's `InteractInput` runs a `GestureMachine`
   (`gesture.rs`: tap on release, hold list, commit hold, toggle modes) into `FocusState::gesture_command`. Game keys
   (IN47c, `mw_controls_bevy`): Use `E`/West, Use Secondary `Q`/DPadRight (lock-on left `Q`), the list's own
-  `interact_list` context (wheel, arrows, DPadDown/Up, Escape/East) live only while `InteractListOpen`, published per
+  `interact_list` context (wheel, arrows, DPadDown/Up, Escape/East; mouse motion and the right stick move a cursor
+  over the rows, IN47h, `interact.focus.point_*`) live only while `InteractListOpen`, published per
   frame as `mw_game_core::player::InteractButtons`. The game's input (IN47c2, `mw_interaction_bevy/src/input.rs`)
   latches them before the fixed loop and sends one `InteractInput` per tick (paused: idle keys + Back); the gesture's
   command replaces the old E press latch (`--activate` still uses `UsePresses`); Take is held on owned targets

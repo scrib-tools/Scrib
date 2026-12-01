@@ -82,7 +82,7 @@ pub use fire::{
     fire_region, heat_jitter, step_fire, wind_factor,
 };
 pub use entrance::{pick_entrance, pick_exit, to_local};
-pub use gesture::{Button, CommitMode, Gesture, GestureInput, GestureMachine, GestureModes, ListMode};
+pub use gesture::{Button, CommitMode, Gesture, GestureInput, GestureMachine, GestureModes, ListMode, POINT_PER_ROW};
 pub use impact::impact_damage;
 pub use index::{IndexedSlot, KindTag, PointIndex, SlotUser, compose};
 pub use light::{

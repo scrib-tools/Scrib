@@ -145,3 +145,60 @@ fn reset_drops_a_running_hold() {
     assert!(!m.open());
     assert_eq!(m.step(&input(Button::RELEASE, Button::IDLE), &CANDLE, 2, &params()), None, "a release with no press");
 }
+
+/// One held tick of the open list with pointer travel `point` (thousandths of a row).
+fn point(m: &mut GestureMachine, point: i32, rows: usize) -> Option<Gesture> {
+    m.step(&GestureInput { use_btn: Button::HELD, point, ..GestureInput::default() }, &CANDLE, rows, &params())
+}
+
+/// BG-105 (IN47h): with the list open (on none), the pointer moves a cursor over the rows: half a
+/// row down reaches row 0, one more row row 1, far down stays on the last row (no wrap), far up
+/// back to none; release confirms the row under it.
+#[test]
+fn the_pointer_highlights_the_row_under_its_cursor() {
+    let mut m = GestureMachine::default();
+    let hold = params().focus_hold_ticks();
+    assert!(press_use(&mut m, &CANDLE, hold).is_empty());
+    assert!(m.open() && m.highlight().is_none());
+    assert_eq!(point(&mut m, 400, 3), None);
+    assert_eq!(m.highlight(), None, "still on none: the cursor starts at none's centre");
+    point(&mut m, 200, 3);
+    assert_eq!(m.highlight(), Some(0));
+    point(&mut m, POINT_PER_ROW, 3);
+    assert_eq!(m.highlight(), Some(1));
+    point(&mut m, 50 * POINT_PER_ROW, 3);
+    assert_eq!(m.highlight(), Some(2), "clamped to the last row");
+    point(&mut m, -POINT_PER_ROW, 3);
+    assert_eq!(m.highlight(), Some(1), "one row up from the bottom edge");
+    point(&mut m, -50 * POINT_PER_ROW, 3);
+    assert_eq!(m.highlight(), None, "far up: none");
+    point(&mut m, POINT_PER_ROW + 1, 3);
+    assert_eq!(m.highlight(), Some(0));
+    let release = GestureInput { use_btn: Button::RELEASE, ..GestureInput::default() };
+    assert_eq!(m.step(&release, &CANDLE, 3, &params()), Some(Gesture::List(0)));
+}
+
+/// A list key moves the highlight and the pointer then starts from that row's centre.
+#[test]
+fn a_list_key_recentres_the_pointer() {
+    let mut m = GestureMachine::default();
+    press_use(&mut m, &CANDLE, params().focus_hold_ticks());
+    point(&mut m, 2 * POINT_PER_ROW, 3);
+    assert_eq!(m.highlight(), Some(1));
+    m.step(&GestureInput { use_btn: Button::HELD, scroll: 1, ..GestureInput::default() }, &CANDLE, 3, &params());
+    assert_eq!(m.highlight(), Some(2));
+    point(&mut m, -(POINT_PER_ROW / 2) - 1, 3);
+    assert_eq!(m.highlight(), Some(1), "from row 2's centre, just over half a row up");
+}
+
+/// The host's units: mouse px over `focus_point_px_per_row`, a stick's tilt at
+/// `focus_point_stick_rows_per_s` for the frame's time.
+#[test]
+fn pointer_travel_converts_to_rows() {
+    let p = params();
+    assert_eq!(p.focus_point(p.focus_point_px_per_row, 0.0, 0.016), POINT_PER_ROW);
+    assert_eq!(p.focus_point(-p.focus_point_px_per_row / 2.0, 0.0, 0.0), -POINT_PER_ROW / 2);
+    assert_eq!(p.focus_point(0.0, 1.0, 1.0 / p.focus_point_stick_rows_per_s), POINT_PER_ROW);
+    assert_eq!(p.focus_point(0.0, 0.0, 0.016), 0);
+    assert_eq!(p.focus_point(f32::MAX, 0.0, 0.0), i32::MAX);
+}

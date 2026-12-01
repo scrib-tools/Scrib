@@ -96,6 +96,7 @@ for the prompt. The host writes `FocusState::command` for the gesture's verb, as
 (`bevy_enhanced_input` 0.27 `context.rs:6`, `action.rs:203`; the router's own pattern, `router.rs:107-126`), so zoom,
 toggle-view and the menu key pause while it is open. |
 | Back (cancel) | `Escape` | East | only while the list is open (closes the list, not the menu) |
+| List pointer (IN47h) | mouse motion | right stick | only while the list is open: moves a cursor over the rows and highlights the row under it (Star Citizen's interaction mode reaches secondary options "with the cursor or mouse wheel", research section 1). The look inputs, so the camera holds still while the list is open; vertical axis only (a list, R5: no radial). One keymap row whose bindings split by kind so each has its own unit. |
 
 ### Tunables (add to interaction.md "Tunables")
 
@@ -104,6 +105,8 @@ toggle-view and the menu key pause while it is open. |
 | `interact.focus.hold_s` (range widened) | s | 0.35 | 0.1-2.0 | Guess (R6: Cyberpunk holds from 0.3 s; under XAG's 3 s barrier) | Presentation |
 | `interact.focus.commit_hold_s` | s | 1.0 | 0.1-2.0 | Guess (R2: Cyberpunk car exit 1 s; tomj 1-1.5 s) | Presentation |
 | `interact.focus.list_warn_rows` | count | 6 | 2-32 | Guess (R5: no published cap; a def lint warns above it) | Presentation |
+| `interact.focus.point_px_per_row` (IN47h) | px | 40 | 5-400 | Guess (a mouse travel per row; no published value found) | Presentation |
+| `interact.focus.point_stick_rows_per_s` (IN47h) | rows/s | 4 | 0.5-20 | Guess (cursor speed at full tilt) | Presentation |
 
 Both hold times `Scope::Player` (menu rows, R6), the warn count `Scope::Dev`. Declared beside `FOCUS_HOLD_S`
 (`sf_interaction_bevy/src/lib.rs:257`, range today 0.1-1.5) and bound into `InteractParams` (`lib.rs:751`).
@@ -210,3 +213,12 @@ one choice per verb (`sf_interaction::distinct_verbs`, the first ranked: `rank_v
 holds, so it is a free one), so the keys, the rows and the commands name actions. Which seat of a bench the player
 gets is the first free one in def order, not the nearest (a later aim-aware pick, unplanned). Tests: core
 `distinct_verbs_keep_the_first_choice_of_each_verb`, shell `tests_data.rs` `the_hold_list_names_each_action_once`.
+
+## As built (IN47h, 2026-12-01, BG-105)
+
+The open list had only the wheel, arrows and d-pad. Now a pointer moves a cursor over it: `GestureInput::point`
+(thousandths of a row, `POINT_PER_ROW`) moves `GestureMachine`'s cursor, row `i` spanning `[i, i+1)` and "none" the row
+above (clamped, no wrap; a key re-centres it on the highlighted row). Controls: `interact_list` `point` (mouse motion,
+right stick; bindings split into a px action and a dead-zoned stick action) into `InteractButtons::point_mouse_px` /
+`point_stick`; the host latch scales them by the two tunables (`InteractParams::focus_point`). Tests: 3 core
+(`tests_gesture.rs`), 1 shell (`tests_input.rs` mouse picks Snuff), 1 controls (mouse and stick reach the buttons).

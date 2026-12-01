@@ -13,6 +13,7 @@ use std::borrow::Cow;
 
 use bevy_ecs::prelude::*;
 use bevy_log::{debug, info, warn};
+use bevy_time::Time;
 use mw_game_core::player::{ButtonEdges, HOST_KEY, InteractButtons, InteractListOpen, PlayerBody, PlayerMode};
 use mw_interaction::activation::{Availability, DefaultAction, ROWS, RecordClass, verb};
 use mw_player_bevy::{Focus, FocusHit, FocusTarget, PromptExtras, UsePresses};
@@ -111,9 +112,15 @@ fn merge(into: &mut Button, edges: ButtonEdges) {
 }
 
 /// This frame's [`InteractButtons`] into the latch (before the fixed loop, so this frame's ticks
-/// see them); while paused, no key and Back.
+/// see them); while paused, no key and Back. The list pointer's mouse travel and stick tilt (for
+/// this frame's time) add up as cursor travel (`InteractParams::focus_point`, `IN47h`).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn latch(buttons: Res<InteractButtons>, mode: Option<Res<PlayerMode>>, mut latch: ResMut<InteractLatch>) {
+pub(crate) fn latch(
+    buttons: Res<InteractButtons>,
+    mode: Option<Res<PlayerMode>>,
+    (claims, time): (Res<InteractionClaims>, Option<Res<Time>>),
+    mut latch: ResMut<InteractLatch>,
+) {
     let l = &mut latch.0;
     l.modes = GestureModes {
         list: if buttons.list_toggle { ListMode::Toggle } else { ListMode::Hold },
@@ -123,12 +130,16 @@ pub(crate) fn latch(buttons: Res<InteractButtons>, mode: Option<Res<PlayerMode>>
         l.use_btn = Button::IDLE;
         l.secondary_btn = Button::IDLE;
         l.scroll = 0;
+        l.point = 0;
         l.back = true;
         return;
     }
     merge(&mut l.use_btn, buttons.use_btn);
     merge(&mut l.secondary_btn, buttons.secondary);
     l.scroll = l.scroll.saturating_add(buttons.scroll);
+    let dt = time.map_or(0.0, |t| t.delta_secs());
+    let point = claims.0.params().focus_point(buttons.point_mouse_px, buttons.point_stick, dt);
+    l.point = l.point.saturating_add(point);
     l.back |= buttons.back;
 }
 
@@ -353,7 +364,7 @@ pub(crate) fn candidates(
         tags: SmallVec::new(),
     });
     let held = |b: Button| Button { down: b.down, ..Button::IDLE };
-    latch.0 = GestureInput { use_btn: held(input.use_btn), secondary_btn: held(input.secondary_btn), scroll: 0, back: false, ..input };
+    latch.0 = GestureInput { use_btn: held(input.use_btn), secondary_btn: held(input.secondary_btn), scroll: 0, point: 0, back: false, ..input };
 }
 
 /// This tick's gesture becomes one [`ActivateCommand`] ([`FocusState::gesture_command`]: the

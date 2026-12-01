@@ -32,6 +32,7 @@ keybind-interact_list-scroll = List Scroll
 keybind-interact_list-next = List Next
 keybind-interact_list-previous = List Previous
 keybind-interact_list-back = Close List
+keybind-interact_list-point = List Pointer
 
 ## Quick replies (mw_rpg_bevy dialogue/replies.rs; sf_rpg_ui REPLY_ACTIONS)
 keybind-quick_replies-reply_1 = Reply 1

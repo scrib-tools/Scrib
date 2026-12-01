@@ -32,6 +32,10 @@ pub struct InteractParams {
     pub focus_commit_hold_s: f32,
     /// A def that can list more uses than this is linted, count (range 2-32).
     pub focus_list_warn_rows: u8,
+    /// Mouse travel that moves the open list's cursor one row, px (range 5-400; a menu row).
+    pub focus_point_px_per_row: f32,
+    /// Rows per second the open list's cursor moves at a stick's full tilt (range 0.5-20; a menu row).
+    pub focus_point_stick_rows_per_s: f32,
     /// Score lead, as a fraction of the focused target's score, a challenger needs to take focus,
     /// ratio (range 0-1).
     pub focus_switch_margin: f32,
@@ -161,6 +165,10 @@ impl Default for InteractParams {
             focus_commit_hold_s: 1.0,
             // tunables: const (bound from interact.focus.list_warn_rows in sf_interaction_bevy (IN47a); Guess, no published cap)
             focus_list_warn_rows: 6,
+            // tunables: const (bound from interact.focus.point_px_per_row in sf_interaction_bevy (IN47h); Guess)
+            focus_point_px_per_row: 40.0,
+            // tunables: const (bound from interact.focus.point_stick_rows_per_s in sf_interaction_bevy (IN47h); Guess)
+            focus_point_stick_rows_per_s: 4.0,
             // tunables: const (bound from interact.focus.switch_margin in sf_interaction_bevy; Guess, hysteresis against prompt flicker, gta6.md 2)
             focus_switch_margin: 0.2,
             // tunables: const (bound from interact.focus.switch_s in sf_interaction_bevy; Guess)
@@ -285,6 +293,17 @@ impl InteractParams {
     #[must_use]
     pub fn focus_commit_hold_ticks(&self) -> u64 {
         self.ticks(self.focus_commit_hold_s)
+    }
+
+    /// One frame's pointer travel over the open list in [`crate::POINT_PER_ROW`]ths of a row (down
+    /// positive): `mouse_px` of mouse travel, plus a stick tilted `stick` (-1 to 1) for `dt_s`.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // 1000 is exact; the result is clamped to i32
+    pub fn focus_point(&self, mouse_px: f32, stick: f32, dt_s: f32) -> i32 {
+        let rows = mouse_px / self.focus_point_px_per_row.max(f32::EPSILON) + stick * self.focus_point_stick_rows_per_s * dt_s;
+        let unit = crate::POINT_PER_ROW as f32;
+        // Saturates instead of wrapping (a huge mouse jump): the cursor clamps to the list anyway.
+        (rows * unit).round().clamp(i32::MIN as f32, i32::MAX as f32) as i32
     }
 
     #[must_use]
