@@ -227,6 +227,11 @@ resisting raise heat, never the stance.
 **Fairness** (decision 3; KCD2 players call unseen bounties unfair): every bounty entry carries `BountyCause {
 crime: CrimeId, kind, reporter, place, item, recognition, tick }`, listed in the journal and stats screen (LW17).
 
+**As built (LW17, 2026-12-01):** `sf_rpg_ui/src/crime_record.rs`, `crime_record(&PlayerLaw, bounties, current, &dyn
+CrimeLabels)`: `BountyRow` (`crime.bounty`) per jurisdiction with a bounty or a held sum, current first; `CrimeRow`
+(`crime.cause`) per crime id, newest first, with offence, item, place, every knowing reporter, best recognition and status
+`charged | held | paid` (`open()` = the stats screen's filter). `Unknown`-only crimes charge nothing and are not listed.
+
 `CrimeLedger { next_id, paid_through, causes: Vec<BountyCause>, held }` per (player, jurisdiction): every offence batch gets
 an increasing `CrimeId`; witnesses remember the ids they saw (AI fact `crime.witnessed`); paying sets `paid_through =
 next_id - 1` and the host emits `Pardon { player, jurisdiction, through }`; witnesses with ids `<= through` calm down and
@@ -356,6 +361,23 @@ seam: own-jurisdiction bounty, murder on that ledger, then the guard's `Warning`
 Surrender, Choose, Dismiss }` (one session per player, keyed by player rather than a session id) -> `ArrestEvent`; settling
 writes its `CrimeEffect`s as `LawEffect`s. Heat config and `crime.jail.bounty_per_day` bound here; decay and
 `murder_floor`, `jail.scene_s` come with their rows. The game side (Morrowind records, gold, effects, dialogue) is LW14b.
+**As built (LW-COOP, 2026-12-01):** `sf_crime_bevy/src/tests_coop.rs` (the "Tests" Co-op list). The arrest host now also
+refuses `Busy` a request to a guard holding another player's open session (Co-op 5, the claim; it was keyed by player
+only); two guards hold two arrests side by side. Reports, ledgers, `SetBounty` and `Pardon` were per player already;
+crime ids are per (player, jurisdiction) ledger, so A's charged crime 1 never dedupes B's.
+
+**As built (LW5d, 2026-12-01):** `sf_crime_bevy/src/decay.rs`, `decay_bounties` in `CrimeHostSystems::Arrest` after the
+arrests: each game day passed since the last tick (`CrimeDecayClock`, not saved; the first day, an earlier day and a load only
+restart it) runs `decay` on every bounty of a player in the view, starting from this tick's `LawEffect(SetBounty)` when there is
+one. `crime.law.decay_per_day` / `murder_floor` live in `StandardLadder` (default jurisdiction; a game's Modern ones read it).
+
+**As built (LW15a, 2026-12-01):** `sf_crime_bevy/src/jail.rs`, `advance_jail` in `CrimeHostSystems::Jail` (after
+Concern, so a game's own settlement after the arrests lands the same tick). `CrimeSentences` holds every
+`SentenceStarted` of the `LawEffect` stream, one per player (`in_jail`); the game sends `JailRequest::Begin { player,
+place }` once its arrest screen closed and it moved the player (`place` becomes the release place: the game's own jail
+spot); the scene is `crime.jail.scene_s` counted in fixed ticks (a paused game pauses it, so "s (real)" is sim seconds at
+the real rate); then `Sentence::serve` with `CrimeJurisdictions::jail` (`None` = `StandardJail`) goes out as `LawEffect`s.
+The settle's `MoveTo(jail_place)` stays the framework's default move; a game with its own jail placement may ignore it.
 
 **Crime tunables** (tunables.md; `crime.law.*` set the default jurisdiction only; heat cooling is AI29's):
 
@@ -492,8 +514,8 @@ merchant), `HeldChanged` (reconcile), daily `cool` (`crime.stolen.cool_*`; Class
 - Elsewhere: bounty is a stat per jurisdiction (`sf.character`), witness crime ids are AI facts, heat is AI29's
   directive, evidence stores are containers. `CurrentJurisdiction` is not saved (re-resolved from the position on
   load); a `Report` saves its jurisdiction. Adapter-side migrations of old single-bounty saves: the adapter's spec.
-- Arrest sessions are not saved (the guard re-offers on sight). A `Sentence` resumes mid-scene with its `JailClock`
-  (LW15). Unknown object keys are dropped and reported (save.md). Shape golden for v1; no migration yet.
+- Arrest sessions are not saved (the guard re-offers on sight). A `Sentence` resumes with its `JailClock` (LW15a: held
+  again and marked resumed; its scene restarts on the game's next `Begin`, the days not yet passed). Unknown object keys are dropped and reported (save.md). Shape golden for v1; no migration yet.
 
 **As built (LW7, 2026-11-29):** shape `sf_crime::save` (`CrimeSave`, `PlayerLaw`, `ObjectLawSave::{diff, apply}`,
 `check`: overlay strictly ordered, one ledger per jurisdiction), section `sf_save_bevy::sections::crime` (order 340,

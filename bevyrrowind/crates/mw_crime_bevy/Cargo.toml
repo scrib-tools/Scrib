@@ -12,6 +12,8 @@ publish = false
 bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_log.workspace = true
+# `Vec3`, `Quat`: the jail travel's arrival (LW15b).
+bevy_math = { workspace = true, features = ["std"] }
 # The player's character key and body (`PlayerCharacter`, `PlayerBody`).
 mw_game_core.workspace = true
 # `RefLaw`, `MwOffence`, `merchant_view`, `is_gold`, `STOLEN_GOODS`: the adapter's data and rules.
@@ -46,6 +48,8 @@ workspace-hack.workspace = true
 [dev-dependencies]
 bevy_time = { workspace = true, features = ["std"] }
 sf_tunables_bevy.workspace = true
+# `DialogueRequest`: the owner check LW-8 test picks a guard's arrest choices.
+sf_rpg_ui.workspace = true
 # The Arrille's Tradehouse test over the real install (skipped without one).
 mw_install.workspace = true
 mw_records.workspace = true

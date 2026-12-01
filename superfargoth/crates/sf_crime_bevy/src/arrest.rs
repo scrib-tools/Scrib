@@ -15,7 +15,8 @@
 //!   any stance but kill on sight; `Choose` settles the open session's option once
 //!   ([`ArrestSession::choose`] on the jurisdiction's ledger, so `Pay` and `Jail` pardon there);
 //!   `Dismiss` drops it unsettled (the guard died, the player left: the guard re-offers on sight).
-//!   One session per player. Every outcome is an [`ArrestEvent`]; settling writes its
+//!   One session per player, and a session claims its guard: another player's request to that
+//!   guard is refused `Busy` until it settles or is dismissed. Every outcome is an [`ArrestEvent`]; settling writes its
 //!   [`CrimeEffect`]s as [`LawEffect`]s, the stream the game already applies (bounty, pardon), plus
 //!   gold, confiscation, holster, heat, the fight and the sentence for the rows that apply them.
 //! - **Heat** ([`CrimeArrestSettings::heat`], the `crime.heat.on_*` tunables): `Flee` and `Resist`
@@ -74,6 +75,12 @@ pub const PURSUE_FROM: Def<i64> = gp(def!(int "crime.law.pursue_from" = 1000)
 pub const KILL_ON_SIGHT: Def<i64> = gp(def!(int "crime.law.kill_on_sight" = 1000)
     .range(0, 10_000)
     .help("Default jurisdiction: bounty from which guards attack, with a murder on record (no arrest offered)"));
+pub const DECAY_PER_DAY: Def<i64> = gp(def!(int "crime.law.decay_per_day" = 10)
+    .range(0, 1000)
+    .help("Default jurisdiction: bounty forgotten per game day, 0 = none (RDR2: a bounty cools with time)"));
+pub const MURDER_FLOOR: Def<i64> = gp(def!(int "crime.law.murder_floor" = 1000)
+    .range(0, 10_000)
+    .help("Default jurisdiction: decay stops at this bounty while a murder is on record"));
 pub const JAIL_BOUNTY_PER_DAY: Def<i64> = gp(def!(int "crime.jail.bounty_per_day" = 100)
     .range(10, 1000)
     .help("Bounty served per day in jail (the framework law: max(1, bounty / this) days)"));
@@ -88,6 +95,8 @@ pub const ARREST_TUNABLES: &[&dyn AnyDef] = &[
     &ARREST_FROM,
     &PURSUE_FROM,
     &KILL_ON_SIGHT,
+    &DECAY_PER_DAY,
+    &MURDER_FLOOR,
     &JAIL_BOUNTY_PER_DAY,
 ];
 
@@ -101,7 +110,7 @@ pub(crate) const fn bounty_of(v: i64) -> i32 {
 pub struct CrimeArrestSettings {
     pub warn_window_s: f32,
     pub heat: HeatConfig,
-    /// The default jurisdiction's ladder (a game's Modern jurisdictions may read it too).
+    /// The default jurisdiction's ladder and decay (a game's Modern jurisdictions may read it too).
     pub ladder: StandardLadder,
     pub jail_bounty_per_day: i32,
 }
@@ -120,6 +129,8 @@ impl Default for CrimeArrestSettings {
                 arrest_from: bounty_of(ARREST_FROM.default_value()),
                 pursue_from: bounty_of(PURSUE_FROM.default_value()),
                 kill_on_sight: bounty_of(KILL_ON_SIGHT.default_value()),
+                decay_per_day: bounty_of(DECAY_PER_DAY.default_value()),
+                murder_floor: bounty_of(MURDER_FLOOR.default_value()),
             },
             jail_bounty_per_day: bounty_of(JAIL_BOUNTY_PER_DAY.default_value()),
         }
@@ -147,6 +158,8 @@ pub struct CrimeJurisdictions {
     pub clock: JailClock,
     /// The murder offence: on record, it allows kill on sight (Modern).
     pub murder: Option<RecordId>,
+    /// What serving a sentence costs (`crate::jail`); `None`: [`sf_crime::StandardJail`].
+    pub jail: Option<Arc<dyn sf_crime::JailRules>>,
 }
 
 impl Default for CrimeJurisdictions {
@@ -165,6 +178,7 @@ impl Default for CrimeJurisdictions {
             clock: JailClock::PassTime,
             // tunables: const (record id: the adapter names its murder offence)
             murder: Some(RecordId::new("crime.murder")),
+            jail: None,
         }
     }
 }
@@ -188,7 +202,7 @@ impl CrimeJurisdictions {
         self.law.clone().unwrap_or_else(|| Arc::new(StandardLaw { bounty_per_day: settings.jail_bounty_per_day }))
     }
 
-    fn murder_on_record(&self, ledger: Option<&CrimeLedger>) -> bool {
+    pub(crate) fn murder_on_record(&self, ledger: Option<&CrimeLedger>) -> bool {
         self.murder.as_ref().is_some_and(|m| ledger.is_some_and(|l| l.on_record(m)))
     }
 }
@@ -212,6 +226,16 @@ impl CrimeArrests {
     #[must_use]
     pub fn warning(&self, guard: ActorKey, player: PlayerId) -> Option<&Warning> {
         self.warnings.get(&(guard, player))
+    }
+
+    /// The open session, for a game whose content settles it (Morrowind's guard dialogue scripts).
+    pub fn session_mut(&mut self, player: PlayerId) -> Option<&mut ArrestSession> {
+        self.sessions.get_mut(&player)
+    }
+
+    /// Ends the player's session if it is no longer open (the content settled it); returns it.
+    pub fn end_settled(&mut self, player: PlayerId) -> Option<ArrestSession> {
+        if self.sessions.get(&player).is_some_and(|s| !s.open) { self.sessions.remove(&player) } else { None }
     }
 }
 
@@ -298,7 +322,8 @@ impl StanceIn<'_> {
         (player, guard, j): (PlayerId, ActorKey, &JurisdictionId),
         surrender: bool,
     ) -> Result<ArrestSession, ArrestRefusal> {
-        if arrests.sessions.contains_key(&player) {
+        // One session per player, and the session claims its guard (crime.md "Co-op" 5).
+        if arrests.sessions.contains_key(&player) || arrests.sessions.values().any(|s| s.guard == guard) {
             return Err(ArrestRefusal::Busy);
         }
         if !surrender {

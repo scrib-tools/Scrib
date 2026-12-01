@@ -22,8 +22,8 @@ use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use super::*;
 use crate::reports::{DESCRIBE_AT, IDENTIFY_AT, REPORT_TIMEOUT_S};
 
-const PASSER: ActorKey = ActorKey(12);
-const GUARD: ActorKey = ActorKey(4);
+pub(crate) const PASSER: ActorKey = ActorKey(12);
+pub(crate) const GUARD: ActorKey = ActorKey(4);
 const B_GUARD: ActorKey = ActorKey(5);
 /// Fixed rate of the test app: 2 Hz, so 30 s are 60 ticks.
 const HZ: f64 = 2.0;
@@ -32,12 +32,12 @@ fn rid(s: &str) -> RecordId {
     RecordId::new(s)
 }
 
-fn jur(s: &str) -> JurisdictionId {
+pub(crate) fn jur(s: &str) -> JurisdictionId {
     JurisdictionId(rid(s))
 }
 
 /// A: the origin; B: anywhere else.
-fn place_in(j: &str) -> PlaceView {
+pub(crate) fn place_in(j: &str) -> PlaceView {
     let pos = if j == "a" { WorldPos::ORIGIN } else { WorldPos::ORIGIN.offset(glam::Vec3::X * 500.0) };
     PlaceView { worldspace: None, pos }
 }
@@ -141,11 +141,11 @@ fn stub_assess(
 }
 
 #[derive(Resource, Default)]
-struct Got {
-    filed: Vec<Report>,
+pub(crate) struct Got {
+    pub(crate) filed: Vec<Report>,
     changed: Vec<ReportState>,
-    committed: Vec<OffenceCommitted>,
-    effects: Vec<CrimeEffect>,
+    pub(crate) committed: Vec<OffenceCommitted>,
+    pub(crate) effects: Vec<CrimeEffect>,
 }
 
 type Report = sf_crime::Report;
@@ -164,7 +164,7 @@ fn gather(
     got.effects.extend(effects.read().map(|e| e.0.clone()));
 }
 
-fn app(witnesses: Vec<(ActorKey, f32)>) -> App {
+pub(crate) fn app(witnesses: Vec<(ActorKey, f32)>) -> App {
     let mut app = App::new();
     app.insert_resource(Scripts::new(ScriptRuntime::default()))
         .add_plugins((TunablesPlugin, ScriptsPlugin, InteractionPlugin, CrimeHostPlugin))
@@ -181,19 +181,31 @@ fn app(witnesses: Vec<(ActorKey, f32)>) -> App {
     app
 }
 
-fn tick(app: &mut App) {
+pub(crate) fn tick(app: &mut App) {
     app.world_mut().run_schedule(FixedUpdate);
 }
 
-fn now(app: &App) -> u64 {
+pub(crate) fn now(app: &App) -> u64 {
     app.world().resource::<InteractionTick>().0.0
 }
 
 /// A 40-gold theft in `j`, filed by the host's own path, then one tick (assess, file).
 fn steal_in(app: &mut App, j: &str) {
+    steal_by(app, &[PlayerId::HOST], j);
+}
+
+/// The same theft by each of `offenders`, in one tick.
+pub(crate) fn steal_by(app: &mut App, offenders: &[PlayerId], j: &str) {
     let tick_now = now(app);
+    for &offender in offenders {
+        write_theft(app, offender, j, tick_now);
+    }
+    tick(app);
+}
+
+fn write_theft(app: &mut App, offender: PlayerId, j: &str, tick_now: u64) {
     app.world_mut().write_message(OffenceAttempted(OffenceAttempt {
-        offender: PlayerId::HOST,
+        offender,
         kind: rid("theft"),
         victim: None,
         subject: None,
@@ -204,19 +216,18 @@ fn steal_in(app: &mut App, j: &str) {
         place: place_in(j),
         tick: tick_now,
     }));
-    tick(app);
 }
 
-fn update(app: &mut App, report: sf_crime::ReportId, event: sf_crime::ReportEvent) {
+pub(crate) fn update(app: &mut App, report: sf_crime::ReportId, event: sf_crime::ReportEvent) {
     app.world_mut().write_message(ReportUpdate { report, event });
     tick(app);
 }
 
-fn got(app: &mut App) -> Got {
+pub(crate) fn got(app: &mut App) -> Got {
     std::mem::take(&mut *app.world_mut().resource_mut::<Got>())
 }
 
-fn set_bounty(effects: &[CrimeEffect]) -> Vec<(JurisdictionId, i32)> {
+pub(crate) fn set_bounty(effects: &[CrimeEffect]) -> Vec<(JurisdictionId, i32)> {
     effects
         .iter()
         .filter_map(|e| match e {

@@ -35,10 +35,14 @@
 //! - [`ServiceListView`]: priced rows (training, travel...) with disabled rows and their
 //!   reasons, confirmation for lasting effects, `BuyEntry` requests.
 //!
+//! Crime record ([`crime_record`], crime.md fairness, LW17): each jurisdiction's bounty and
+//! the crimes behind it ([`BountyRow`], [`CrimeRow`]) for the stats screen and the journal.
+//!
 //! No rendering, no Bevy, no clock: the Bevy screens (`sf_ui_screens`) bind these values to
 //! nodes, map their `UiAction`s to navigation and time notices themselves.
 
 pub mod book;
+mod crime_record;
 mod dialogue;
 mod labels;
 mod option_rows;
@@ -50,6 +54,8 @@ mod seen;
 mod service_list;
 mod trade;
 
+#[cfg(test)]
+mod tests_crime_record;
 #[cfg(test)]
 mod tests_dialogue;
 #[cfg(test)]
@@ -66,6 +72,9 @@ mod tests_option_rows;
 pub use book::{
     Block, BlockKey, BlockStyle, FixedWidthMeasure, LinePaginator, Page, PageMetrics, PageSlice,
     Paginator, TextMeasure,
+};
+pub use crime_record::{
+    BountyRow, CrimeLabels, CrimeRecord, CrimeRow, CrimeStatus, crime_record, recognition_key,
 };
 pub use dialogue::{
     ActionId, ActionOption, DEFAULT_MAX_ENTRIES, DialogueAction, DialogueFocus, DialogueMode, DialogueNav, DialogueRequest, DialogueView,

@@ -353,6 +353,11 @@ impl StolenLedgers {
         self.0.get(&player)
     }
 
+    /// A player's ledger for a game's own confiscation (an arrest's `Confiscate` into its evidence chest).
+    pub fn get_mut(&mut self, player: PlayerId) -> Option<&mut StolenLedger> {
+        self.0.get_mut(&player)
+    }
+
     /// The stolen-goods check of a sale (crime.md "Fences and stolen goods in services") for the
     /// game's trade host: `held(item)` is what the player holds before the deal. On `Confiscate`
     /// the trade host moves the goods and writes [`StolenConfiscated`].
@@ -488,8 +493,8 @@ pub struct OffenceAttempted(pub OffenceAttempt);
 /// Binds `crate::arrest::ARREST_TUNABLES` into `CrimeArrestSettings`.
 fn bind_arrest(app: &mut App) {
     use crate::arrest::{
-        ARREST_FROM, CrimeArrestSettings as S, HEAT_ON_FLEE, HEAT_ON_RESIST, HEAT_ON_SEEN_WANTED, JAIL_BOUNTY_PER_DAY,
-        KILL_ON_SIGHT, PURSUE_FROM, WARN_FROM, WARN_WINDOW_S, bounty_of,
+        ARREST_FROM, CrimeArrestSettings as S, DECAY_PER_DAY, HEAT_ON_FLEE, HEAT_ON_RESIST, HEAT_ON_SEEN_WANTED, JAIL_BOUNTY_PER_DAY,
+        KILL_ON_SIGHT, MURDER_FLOOR, PURSUE_FROM, WARN_FROM, WARN_WINDOW_S, bounty_of,
     };
     let _ = app.add_tunable(&WARN_WINDOW_S).bind_resource(|s: &mut S, v| s.warn_window_s = v);
     let _ = app.add_tunable(&HEAT_ON_FLEE).bind_resource(|s: &mut S, v| s.heat.on_flee = v);
@@ -499,6 +504,8 @@ fn bind_arrest(app: &mut App) {
     let _ = app.add_tunable(&ARREST_FROM).bind_resource(|s: &mut S, v| s.ladder.arrest_from = bounty_of(v));
     let _ = app.add_tunable(&PURSUE_FROM).bind_resource(|s: &mut S, v| s.ladder.pursue_from = bounty_of(v));
     let _ = app.add_tunable(&KILL_ON_SIGHT).bind_resource(|s: &mut S, v| s.ladder.kill_on_sight = bounty_of(v));
+    let _ = app.add_tunable(&DECAY_PER_DAY).bind_resource(|s: &mut S, v| s.ladder.decay_per_day = bounty_of(v));
+    let _ = app.add_tunable(&MURDER_FLOOR).bind_resource(|s: &mut S, v| s.ladder.murder_floor = bounty_of(v));
     let _ = app.add_tunable(&JAIL_BOUNTY_PER_DAY).bind_resource(|s: &mut S, v| s.jail_bounty_per_day = bounty_of(v));
 }
 
@@ -512,10 +519,12 @@ pub enum CrimeHostSystems {
     Assess,
     /// Reports filed, advanced and delivered; law commands (`crate::reports`).
     Reports,
-    /// Warnings and arrest sessions (`crate::arrest`).
+    /// Warnings and arrest sessions (`crate::arrest`), then the daily bounty decay (`crate::decay`).
     Arrest,
     /// Who concerns every observer: wanted here, caught offending (`crate::concern`).
     Concern,
+    /// Jail sentences held, scenes begun, sentences served (`crate::jail`).
+    Jail,
     /// `locked` / `trapped` into `InteractionStateTags`.
     Tags,
 }
@@ -563,6 +572,10 @@ impl Plugin for CrimeHostPlugin {
             .init_resource::<crate::arrest::CrimeArrests>()
             .add_message::<crate::arrest::ArrestRequest>()
             .add_message::<crate::arrest::ArrestEvent>()
+            .init_resource::<crate::decay::CrimeDecayClock>()
+            .init_resource::<crate::jail::CrimeJailSettings>()
+            .init_resource::<crate::jail::CrimeSentences>()
+            .add_message::<crate::jail::JailRequest>()
             .configure_sets(
                 FixedUpdate,
                 (
@@ -571,6 +584,7 @@ impl Plugin for CrimeHostPlugin {
                     CrimeHostSystems::Reports,
                     CrimeHostSystems::Arrest,
                     CrimeHostSystems::Concern,
+                    CrimeHostSystems::Jail,
                     CrimeHostSystems::Tags,
                 )
                     .chain(),
@@ -578,8 +592,12 @@ impl Plugin for CrimeHostPlugin {
             .add_systems(Update, lock_gate.in_set(ActivationSystems::Gates))
             .add_systems(FixedUpdate, (crate::save::adopt_held_law, apply_locks, apply_takes).chain().in_set(CrimeHostSystems::Apply))
             .add_systems(FixedUpdate, (file_assessed, advance_reports).chain().in_set(CrimeHostSystems::Reports))
-            .add_systems(FixedUpdate, crate::arrest::advance_arrests.in_set(CrimeHostSystems::Arrest))
+            .add_systems(
+                FixedUpdate,
+                (crate::arrest::advance_arrests, crate::decay::decay_bounties).chain().in_set(CrimeHostSystems::Arrest),
+            )
             .add_systems(FixedUpdate, crate::concern::update_concerns.in_set(CrimeHostSystems::Concern))
+            .add_systems(FixedUpdate, crate::jail::advance_jail.in_set(CrimeHostSystems::Jail))
             .add_systems(FixedUpdate, mirror_lock_tags.in_set(CrimeHostSystems::Tags));
         let _ = app
             .add_tunable(&crate::concern::WANTED_FROM)
@@ -588,6 +606,9 @@ impl Plugin for CrimeHostPlugin {
             .add_tunable(&crate::concern::OFFENDING_S)
             .bind_resource(|s: &mut crate::concern::CrimeConcernSettings, v| s.offending_s = v);
         bind_arrest(app);
+        let _ = app
+            .add_tunable(&crate::jail::SCENE_S)
+            .bind_resource(|s: &mut crate::jail::CrimeJailSettings, v| s.scene_s = v);
         let _ = app.add_tunable(&REPORT_TIMEOUT_S).bind_resource(|s: &mut CrimeReportSettings, v| s.timeout_s = v);
         let _ = app.add_tunable(&IDENTIFY_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.identify_at = v);
         let _ = app.add_tunable(&DESCRIBE_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.describe_at = v);

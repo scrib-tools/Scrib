@@ -230,6 +230,28 @@ an open arrest in that jurisdiction); `MwClassicJail` (`CrimeEffect::RaiseSkill 
 host's seed); `sleep_in_bed` / `after_bed_crime`. `MwPrisonMarker.prison` = the marker's destination (the evidence chest):
 the install's 8 markers all link a prison, every Vvardenfell one a Legion jail, so House bounties go to the closest.
 
+**As built (LW14b, 2026-12-01):** `mw_crime_bevy` `arrest.rs`. `sync_jurisdictions` fills the host's `CrimeJurisdictions`
+from every `MwJurisdictionDef` (`mw_jurisdiction`, Modern ladder and decay = `CrimeArrestSettings::ladder`, rebuilt on change;
+decay + floor since LW5d), `mw_arrest_options`, `mw_law`, murder `mw.crime.murder`. `settle_dialogue_calls`: a guard's
+`MwCrimeScriptCall` runs `run_crime_script` in the open session's jurisdiction (else a named guard row's, else the current
+one), closes it (`ArrestEvent::Settled`), effects as `LawEffect`. `apply_arrest_effects`: `TakeGold` (framework Pay only),
+`Confiscate` into the `stolen_goods` of the prison `jail_for` leads to (`MwCrimeContent::evidence`), chest locked at 50;
+`Holster`, heat, fight, jail logged for their rows. `CrimeView::gold` = `gold_001` carried.
+
+**As built (LW14c, 2026-12-01):** `mw_crime_bevy` `arrest.rs` `arrest_talks` (after `settle_dialogue_calls`): every
+`ArrestEvent::Opened` sends `TalkRequest { guard, player, Arrest }` (the guard's arrest greeting is the screen); a
+`TalkClosed { Arrest }` on that guard's still-open session is the refusal, `Choose(mw.crime.arrest.resist)` (heat, the guard
+fights), or, `opened: false`, `Dismiss`. A paying or jailing talk settled at its call, so its close adds nothing.
+
+**As built (LW15b, 2026-12-01):** `mw_crime_bevy` `jail.rs`. `begin_jail` (Update): `JailDue` (the guard's window
+closed) -> `jail_for(sentence jurisdiction, player place)` -> `sf_world_bevy::StartTravel` of the `DoorUser` camera to the
+marker (eye height, facing north: the marker's yaw is not kept) and `JailRequest::Begin` there (the marker is also the
+release, as OpenMW); a resumed sentence begins at once, no travel, `JailStatus { in_jail: true }`. Classic installs
+`MwClassicJail` (the 27 table skills, seed `splitmix64(game day)`) before each begin. `apply_jail_effects`: `AdvanceTime` =
+`StatOp::Rest { sleep: true }` (jail screen `rest(days x 24, true)`) + `Rpg::pass_time` (clock, calendar, AI skips, as a rest
+service), `RaiseSkill` = `StatOp::RaiseSkill { Penalty }`, `SentenceServed` -> `JailStatus { in_jail: false }`; `MoveTo` not
+applied. No on-screen jail text yet (OpenMW's progress bar): the scene is the fade and the wait.
+
 ## Jurisdictions (A3b)
 
 Owner Q3 (2026-11-26): a Hla Oad bounty does not follow the player into Telvanni towns; TR needs the same. Modern:

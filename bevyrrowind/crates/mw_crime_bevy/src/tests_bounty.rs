@@ -32,7 +32,7 @@ fn modern_rules_cancel_late_reports_and_charge_morrowinds_theft() {
     assert_eq!(bounty::law_rules(&mw_crime::MwCrimeGmst::from_db(&RecordDb::default()), true).on_timeout, TimeoutPolicy::Deliver);
 }
 
-fn app(db: Arc<RecordDb>) -> App {
+pub(crate) fn app(db: Arc<RecordDb>) -> App {
     let mut app = App::new();
     app.insert_resource(Scripts::new(ScriptRuntime::default()))
         .add_plugins((TimePlugin, TunablesPlugin, ScriptsPlugin, InteractionPlugin))
@@ -43,7 +43,7 @@ fn app(db: Arc<RecordDb>) -> App {
     app
 }
 
-fn ticks(app: &mut App, n: usize) {
+pub(crate) fn ticks(app: &mut App, n: usize) {
     for _ in 0..n {
         app.update();
         app.world_mut().run_schedule(FixedUpdate);
@@ -52,7 +52,7 @@ fn ticks(app: &mut App, n: usize) {
 
 /// The player's stat `key` (`bounty`: what `PcCrimeLevel` and `GetPCCrimeLevel` read, `MwIdx::bounty`).
 #[allow(clippy::cast_possible_truncation)] // bounty is whole
-fn stat(app: &mut App, key: &str) -> i32 {
+pub(crate) fn stat(app: &mut App, key: &str) -> i32 {
     let table = app.world().resource::<MwStats>().table.clone();
     let idx = table.table.idx(&StatKey::new(key)).unwrap_or_else(|| panic!("{key} is in the table"));
     if key == "bounty" {
@@ -63,7 +63,7 @@ fn stat(app: &mut App, key: &str) -> i32 {
 }
 
 /// Moves the player into an interior of `jurisdiction` (the first one the map resolved there).
-fn go_to(app: &mut App, jurisdiction: &str) {
+pub(crate) fn go_to(app: &mut App, jurisdiction: &str) {
     let map = app.world().resource::<MwJurisdictions>().0.clone();
     let name = map
         .cells
@@ -80,7 +80,7 @@ fn go_to(app: &mut App, jurisdiction: &str) {
 }
 
 /// A guard saw `arg` worth of theft in `jurisdiction`: one identified report, delivered on its first tick.
-fn guard_saw_theft(app: &mut App, jurisdiction: &str, arg: i32) {
+pub(crate) fn guard_saw_theft(app: &mut App, jurisdiction: &str, arg: i32) {
     const GUARD: ActorKey = ActorKey(4242);
     let attempt = OffenceAttempt {
         offender: PlayerId::HOST,
