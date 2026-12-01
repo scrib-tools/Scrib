@@ -63,6 +63,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   `the_armed_knockdown_blow_lands_once_then_disarms`, `a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back`,
   `a_neutral_dodge_tap_backsteps_and_a_directed_one_rolls` + `mw_bake` `the_sword_knockdown_and_backstep_play_baked_clips`. No physics
   layer takes the player's body yet (combat-adapter.md "As built C2c2": the layers need a walker's mover), so the fall is the clip alone. Status: awaiting owner (2026-12-01).
+- **Verdict 2026-12-01 night (exe main 1bb3fbec, level-sparring): PASS (Q1 re-check).** "I fall right away (like a slump), lie down a few moments and get back up"; log: every knockdown `taken by the physics layer`, Delirium down 1.8-3.3 s, gets up with `Knockout@tail`.
 - **Re-check after BG-168 (2026-12-01 night):** Delirium now takes the player's and the partner's knockdowns. Same steps; Q1 becomes: does
   the body fall at once along the blow (physical, no ~2 s lag), lie a moment, then get up with no pop or slide where it landed? Log:
   `delirium: took over ... knockdown` then `handed back (Fallen)`, never `no physics layer`. Reachable: `mw_delirium_bevy`
@@ -81,6 +82,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   the 6 m promote radius of the start, dressed) + `mw_player_bevy` `tests_npc` (promoted, struck, reaction next tick, dies via the
   walkers' Kill; the armed knockdown blow on a fighter; demoted after 5 s). The death is the knockdown fall, then the walkers' death
   pose and limp ragdoll (not Delirium's fall: it takes only walkers). Status: awaiting owner (2026-12-01).
+- **Verdict 2026-12-01 night (exe main 1bb3fbec): PASS (Q2, Q3 re-check).** "They fall down as well", "they die die"; log: knockdowns at 30 N·s taken, the death `died, its body the physics layer's`, `lies dead, pose frozen` 3.2 s later. Q4 not re-asked (unchanged).
 - **Re-check after BG-168 (2026-12-01 night):** Q2 and Q3 again: the fall and the death are now Delirium's (a fall along the blow at
   once; a death sags, falls and goes still, no limp ragdoll on top). Reachable: `tests_npc`
   `a_fighter_death_taken_by_the_layer_leaves_no_limp_ragdoll`.
