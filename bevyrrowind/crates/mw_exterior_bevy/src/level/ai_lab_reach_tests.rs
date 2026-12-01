@@ -319,3 +319,25 @@ fn the_ai_lab_seats_offer_slots_every_cast_body_can_play() {
         }
     }
 }
+
+#[test]
+fn the_ai_lab_sit_key_reaches_every_seat_from_every_post() {
+    let Some(db) = real_db() else { return };
+    let (app, lab) = wired(&db);
+    let radius = app.world().resource::<AiLab>().sit_radius_m.expect("the lab data's sit radius");
+    let room = mw_walkers_bevy::use_verb::USE_RADIUS_M.default_value();
+    let seats: Vec<bevy::math::DVec3> =
+        lab.level.placed.iter().filter(|p| p.id.contains("chair") || p.id.contains("bench")).map(|p| p.at.as_dvec3()).collect();
+    assert_eq!(seats.len(), 3, "two chairs and a bench");
+    let mut nearest_room = f64::INFINITY;
+    for a in lab.actors.iter().filter(|a| a.def.ai) {
+        let post = lab.level.spawn(&a.def.spawn).expect("spawn").at.as_dvec3();
+        for seat in &seats {
+            let d = post.distance(*seat);
+            assert!(d <= f64::from(radius), "{}: a seat {d:.1} m away, beyond the lab's {radius} m", a.def.id);
+            nearest_room = nearest_room.min(d);
+        }
+    }
+    // Why the lab carries its own radius: the game's room radius reaches no seat from any post.
+    assert!(nearest_room > f64::from(room), "a post {nearest_room:.1} m from a seat, within the room's {room} m");
+}

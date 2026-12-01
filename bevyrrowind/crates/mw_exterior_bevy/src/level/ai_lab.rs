@@ -21,7 +21,7 @@
 //!   skips to `edge_lead_min` (lab data) before the selected NPC's next schedule edge, else the cast's first;
 //! - `storm` forces an Ashstorm on every climate (`weather::force_live`, the C key's path) or back to Clear;
 //! - `door` sends the selected NPC through the load door (`send_to`), `sit` to a free seat (`use_near` within
-//!   `mw.ai.use_radius_m`).
+//!   the lab data's `sit_radius_m`, else `mw.ai.use_radius_m`).
 
 use std::sync::Arc;
 
@@ -92,6 +92,7 @@ pub fn wire(world: &mut World, db: &RecordDb, vfs: &sf_vfs::Vfs, lab: &LabParts)
     {
         let mut state = world.get_resource_or_init::<AiLab>();
         state.edge_lead_min = data.edge_lead_min;
+        state.sit_radius_m = data.sit_radius_m;
         state.load_cell = data.doors.iter().find_map(|d| d.to.as_ref()).map(|t| t.cell.clone());
     }
     let safety = QuestSafety::build(db);
@@ -141,6 +142,8 @@ pub struct AiLab {
     pub load_cell: Option<String>,
     /// Game minutes before a schedule edge that `edge` lands on.
     pub edge_lead_min: u32,
+    /// How far `sit` looks for a seat (lab data); none = `mw.ai.use_radius_m`.
+    pub sit_radius_m: Option<f32>,
     /// The lab's storm is forced on.
     pub storm: bool,
 }
@@ -361,13 +364,14 @@ fn through_load_door(world: &mut World) -> String {
     }
 }
 
-/// `sit`: the selected NPC sits on a free seat within `mw.ai.use_radius_m`.
+/// `sit`: the selected NPC sits on a free seat within the lab data's `sit_radius_m` (else `mw.ai.use_radius_m`).
 fn sit(world: &mut World) -> String {
     let Some(key) = selected(world) else {
         return "no NPC selected".to_owned();
     };
-    let name = world.resource::<AiLab>().name(key);
-    let radius = mw_walkers_bevy::use_verb::default_radius(world);
+    let lab = world.resource::<AiLab>();
+    let (name, lab_radius) = (lab.name(key), lab.sit_radius_m);
+    let radius = lab_radius.unwrap_or_else(|| mw_walkers_bevy::use_verb::default_radius(world));
     match mw_walkers_bevy::use_verb::use_near(world, key, SEAT_TAG, radius) {
         Ok((_, count, _)) => format!("{name} -> a seat ({} within {radius} m)", count.playable),
         Err(e) => format!("{name}: {e}"),

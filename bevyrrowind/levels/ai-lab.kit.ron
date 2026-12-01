@@ -29,5 +29,15 @@ Kit(
       "In the storm, do the two commoners go under the shed roof, and come back out once it clears?",
       "After dusk, does the lamplighter walk the lamp row and light all six lamps one by one?",
     ]),
+    ( id: "AI-18", look_for: "select Fargoth, Through the load door; watch it at the yellow facade, look away ~5 s, go in", questions: [
+      "While you watch, does it stand at the door rather than vanish in front of you?",
+      "Once you looked away and went in, is it inside The Eight Plates?",
+      "Is it there exactly once, and is there no copy of it left standing in the lab?",
+    ]),
+    ( id: "AI-20", look_for: "bake first; select Fargoth, Sit on a free seat; then Next to another NPC, sit again", questions: [
+      "Does it walk to a free seat (not one someone already sits on) and sit down on it?",
+      "Once seated, does it stay sitting, facing out of the seat, without sliding or jittering?",
+      "Told the same on a second NPC, does it pick another free seat rather than the first one's?",
+    ]),
   ],
 )

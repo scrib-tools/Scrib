@@ -70,6 +70,10 @@ pub struct LabDoor {
 pub struct AiLabData {
     /// How many game minutes before an NPC's next schedule edge the lab's "next edge" key lands.
     pub edge_lead_min: u32,
+    /// How far around the selected NPC the lab's "sit" key looks for a free seat, metres; none = the game's
+    /// `mw.ai.use_radius_m` (a room). The lab's posts stand tens of metres from its seats.
+    #[serde(default)]
+    pub sit_radius_m: Option<f32>,
     #[serde(default)]
     pub schedules: Vec<LabSchedule>,
     #[serde(default)]
@@ -103,6 +107,7 @@ mod tests {
     fn the_shipped_lab_data_parses_and_typos_are_errors() {
         let data = AiLabData::builtin().expect("builtin");
         assert_eq!(data.edge_lead_min, 2);
+        assert_eq!(data.sit_radius_m, Some(70.0));
         let scheduled: Vec<_> = data.schedules.iter().map(|s| (s.actor.as_str(), s.pattern.as_str())).collect();
         assert_eq!(
             scheduled,

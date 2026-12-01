@@ -405,8 +405,9 @@ every kit). Sections and buttons (action id, quick key):
   the C key's path, `mw_devtools_bevy/src/live_ab.rs:533-551`). Not a thunderstorm: the AI's storm key counts only
   Ashstorm, Blight and Blizzard, Rain and Thunderstorm feed the rain key (`mw_exterior_bevy/src/ai_ambient.rs:13-16`).
 - `door` sends the selected NPC through the load door (`mw_walkers_bevy::send_to::send_to`, the `ai.sendto` verb, AI-18).
-- `sit` tells the selected NPC to sit on a free seat (`use_verb::use_near` with `seat` within `mw.ai.use_radius_m`,
-  the `ai.use` verb and its tunable, `use_verb.rs:43`, AI-20).
+- `sit` tells the selected NPC to sit on a free seat (`use_verb::use_near` with `seat`, the `ai.use` verb, AI-20)
+  within the lab data's `sit_radius_m` (70 m, the whole lab; AIL-4), else `mw.ai.use_radius_m` (`use_verb.rs:43`):
+  the room radius (8 m) reaches no seat from any cast post.
 - Confirmations (the action's return, shown by the kit's toast), e.g. `selected: eldafire`, `skipped to 19:00 (7 h 0
   min)`, `storm on`, `eldafire -> Balmora, Eight Plates: 1 door`, `no NPC selected`.
 
@@ -469,3 +470,8 @@ one also needs a bake). The day runs the game's env chain at tier 0 every game m
 stations are in one worldspace: a straight walk). The storm test reads the real region raster's site under the lab's
 spawn: a level's weather site exists, so the lab feeds no site of its own. Not proven headless: shelter under the
 shed (tier 0 casts no roof rays, `TierZeroShelter`); AI-21 asks the owner.
+
+As built (AIL-4, 2026-12-01): AI-18 (load door) and AI-20 (sit) run in `level-ai` (kit checks + entries; Balmora stays
+the later in-context check). The review's "existing `mw.ai.use_radius_m`" for `sit` reached no seat from any post (8 m;
+the nearest post is ~34 m away): lab data `sit_radius_m` (`mw_ai::lab`, 70 m) replaces it in the lab; reachability
+`the_ai_lab_sit_key_reaches_every_seat_from_every_post`.
