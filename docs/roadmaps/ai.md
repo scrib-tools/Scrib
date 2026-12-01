@@ -330,3 +330,6 @@ optional `sf_crowd` (Q2), Nemesis content.
 
 Owner answers 2026-11-25: Q1 a Skyrim-style sneak eye (how noticed you are overall), no per-NPC markers. Q2 later (parked). Q3 yes, except NPCs whose
 schedule works at night (guards, night trades). Q4 yes, and people find cover where they can. Q5 much later (parked).
+Owner answers 2026-12-01 (ai-freetime.md Q1, ai-schedules.md Q2): street lamps dark by day, lit at dusk (the lamplighter
+puts them out at dawn), and scheduled shops lock at night; both Modern only, Classic as vanilla, as recommended. Built:
+AI27g (`mw.rules.ai.lamps_dark_by_day`, on).

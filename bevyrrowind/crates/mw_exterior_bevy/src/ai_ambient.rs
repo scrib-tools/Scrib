@@ -14,6 +14,9 @@
 //!   again (a parse error keeps the last good file) and records reloading (`RecordsChanged` without errors)
 //!   re-resolve it; the town rounds are rebuilt over the live records ([`reload_lamp_rounds`]), placed rounds (the
 //!   AI lab's) kept, and `AiAmbient` replaced (a rules change: the new set lights at the next dusk edge).
+//! - **Dark by day** (`AI27g`): `mw.rules.ai.lamps_dark_by_day` (`mw_walkers_bevy::lamp_round::LAMPS_DARK_BY_DAY`,
+//!   on: Modern) goes into the rules; switching it rebuilds `AiAmbient` ([`sync_dark_by_day`]), the next dawn
+//!   or dusk edge walks the round it asks for.
 //! - **Each fixed tick** ([`read_ambient`], before `AiAmbientSystems::Edges`): the storm and rain
 //!   strengths are blend shares of the adapter's own presets ([`shares`]): the `PRECIP`-channel
 //!   weight of Ashstorm, Blight and Blizzard (storm) and of Rain and Thunderstorm (rain) in
@@ -34,6 +37,8 @@ use std::sync::Arc;
 use mw_ai::{AmbientIndex, LampRoundsData, MorrowindAmbientRules};
 use mw_boot_bevy::hot_reload::{DataChanged, LiveRecords, RecordsChanged};
 use mw_walkers_bevy::ambient::AmbientShelters;
+use mw_walkers_bevy::lamp_round::LAMPS_DARK_BY_DAY;
+use sf_tunables_bevy::{Id, Tunables, TunablesAppExt, tunable_changed};
 use mw_weather::WeatherType;
 use sf_ai::{AmbientInput, NightEdges};
 use sf_ai_bevy::{AiAmbient, AiAmbientSettings, AiAmbientSystems};
@@ -152,6 +157,8 @@ pub struct AmbientBuild {
     /// Rounds placed outside the record db's cells (the AI lab's), kept by a reload.
     pub placed_rounds: Vec<(sf_ai::ActorKey, Vec<sf_world::PlacementId>)>,
     pub cal: CalendarView,
+    /// Street lamps dark by day (`mw.rules.ai.lamps_dark_by_day`, `AI27g`).
+    pub dark_by_day: bool,
 }
 
 impl AmbientBuild {
@@ -159,7 +166,7 @@ impl AmbientBuild {
     #[must_use]
     pub fn ambient(&self) -> AiAmbient {
         let rules = self.rounds.iter().chain(&self.placed_rounds).cloned().fold(
-            MorrowindAmbientRules::new(night_edges(DayCycle::default()), self.shelterers.clone()),
+            MorrowindAmbientRules::new(night_edges(DayCycle::default()), self.shelterers.clone()).with_dark_by_day(self.dark_by_day),
             |rules, (lighter, lamps)| rules.with_round(lighter, lamps),
         );
         AiAmbient::new(rules, self.cal.clone())
@@ -249,6 +256,21 @@ pub fn reload_lamp_rounds(
     commands.insert_resource(build.ambient());
 }
 
+/// The id of `mw.rules.ai.lamps_dark_by_day` in the store.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct DarkByDaySwitch(pub Id<bool>);
+
+/// The switch changed: the rules are rebuilt with it (module docs, "Dark by day").
+#[allow(clippy::needless_pass_by_value)]
+pub fn sync_dark_by_day(mut commands: Commands, switch: Res<DarkByDaySwitch>, tunables: Res<Tunables>, build: Option<ResMut<AmbientBuild>>) {
+    let Some(mut build) = build else { return };
+    let dark = tunables.read(switch.0);
+    if build.dark_by_day != dark {
+        build.dark_by_day = dark;
+        commands.insert_resource(build.ambient());
+    }
+}
+
 /// [`AiAmbient`] and the walkers' [`AmbientShelters`] from `db` (module docs), [`read_ambient`] and
 /// [`reload_lamp_rounds`]. `vfs`: where the lamp rounds file is read (`None`: the embedded copy).
 pub fn add(app: &mut App, db: &RecordDb, vfs: Option<&Vfs>) {
@@ -270,12 +292,15 @@ pub fn add(app: &mut App, db: &RecordDb, vfs: Option<&Vfs>) {
         warn!("ai ambient: {e}; no lamp rounds");
         LampRoundsData::default()
     });
-    let build = AmbientBuild { shelterers: index.shelterers, rounds: town_rounds(&data, db), placed_rounds: Vec::new(), cal };
+    let switch = app.add_tunable(&LAMPS_DARK_BY_DAY).id();
+    let dark_by_day = app.world().resource::<Tunables>().read(switch);
+    let build = AmbientBuild { shelterers: index.shelterers, rounds: town_rounds(&data, db), placed_rounds: Vec::new(), cal, dark_by_day };
     app.add_message::<DataChanged>().add_message::<RecordsChanged>();
     app.insert_resource(build.ambient())
         .insert_resource(build)
         .insert_resource(LampRoundsFile(data))
         .insert_resource(AmbientShelters::new(index.public))
+        .insert_resource(DarkByDaySwitch(switch))
         .init_resource::<AmbientReader>()
         .add_systems(
             FixedUpdate,
@@ -283,7 +308,7 @@ pub fn add(app: &mut App, db: &RecordDb, vfs: Option<&Vfs>) {
         )
         // Every frame: two empty message reads when nothing changed (a combined `on_message` condition would
         // short-circuit one reader, Bevy's `SystemCondition::or` docs).
-        .add_systems(Update, reload_lamp_rounds);
+        .add_systems(Update, (reload_lamp_rounds, sync_dark_by_day.run_if(tunable_changed(switch))));
 }
 
 #[cfg(test)]

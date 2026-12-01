@@ -23,11 +23,14 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "AI-21", look_for: "labels at noon; shopkeeper selected + Next schedule edge; Storm on until ashstorm, then off; Dusk 19:00 at the lamp row", questions: [
+    ( id: "AI-21", look_for: "labels at noon; shopkeeper selected + Next schedule edge; Storm on until ashstorm, then off", questions: [
       "Does every NPC's label say what it does, where to and why, and match what you see it do?",
       "At its schedule edge, does the shopkeeper walk from the counter to the bed in its house and stay there?",
       "In the storm, do the two commoners go under the shed roof, and come back out once it clears?",
+    ]),
+    ( id: "AI-22", look_for: "Lamps camera; Dusk 19:00 and watch the lamp row, then Dawn 06:00 and watch it again", questions: [
       "After dusk, does the lamplighter walk the lamp row and light all six lamps one by one?",
+      "After dawn, does the lamplighter walk the row again and put all six lamps out one by one?",
     ]),
     ( id: "AI-18", look_for: "select Fargoth, Through the load door; watch it at the yellow facade, look away ~5 s, go in", questions: [
       "While you watch, does it stand at the door rather than vanish in front of you?",

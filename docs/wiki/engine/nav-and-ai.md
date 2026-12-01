@@ -98,6 +98,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   a mod replaces it, and reloaded live in dev builds on `DataChanged` / `RecordsChanged`, AIX-3b, the lab's round kept;
   the new set lights at the next dusk edge): Seyda Neen only, `eldafire` and the 8 hanging lanterns; Balmora's street lamps are glow lights the interaction shell never registers (BG-85). A lantern hung higher
   than the 4 m on-navmesh box is walked to the ground under it, down to `ai.ambient.lamp_hang_max_m` (8 m, AI27e2).
+  **Dark by day** (AI27g, `mw.rules.ai.lamps_dark_by_day`, on in Modern): at dawn the lamplighter walks a round of its
+  lit lamps and snuffs them (`VERB_SNUFF`); the verb is read from the clock at each lamp (`sf_ai::lamp_act`), each night
+  edge ends the previous round. Off: lamps stay lit all day (vanilla).
 - **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `mw_walkers_bevy/src/slot_use.rs`): a serving `UseNear`
   claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph
   loops), walks to its entrance, is pinned on the slot frame with the loop on the `full` montage slot (wander paused,

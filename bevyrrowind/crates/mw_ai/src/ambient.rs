@@ -150,12 +150,21 @@ pub struct MorrowindAmbientRules {
     night: NightEdges,
     shelterers: BTreeSet<ActorKey>,
     rounds: BTreeMap<ActorKey, Vec<PlacementId>>,
+    dark_by_day: bool,
 }
 
 impl MorrowindAmbientRules {
     /// Rules over `shelterers` (usually [`AmbientIndex::shelterers`]) with no lamp rounds.
     pub fn new(night: NightEdges, shelterers: BTreeSet<ActorKey>) -> Self {
-        Self { night, shelterers, rounds: BTreeMap::new() }
+        Self { night, shelterers, rounds: BTreeMap::new(), dark_by_day: false }
+    }
+
+    /// Street lamps dark by day (`AI27g`, the game's `mw.rules.ai.lamps_dark_by_day`): the
+    /// lamplighters also walk a dawn round that puts their lit lamps out.
+    #[must_use]
+    pub fn with_dark_by_day(mut self, dark_by_day: bool) -> Self {
+        self.dark_by_day = dark_by_day;
+        self
     }
 
     /// `lamplighter` walks `lamps` at dusk.
@@ -177,5 +186,9 @@ impl AmbientRules for MorrowindAmbientRules {
 
     fn lamp_round(&self, actor: ActorKey) -> &[PlacementId] {
         self.rounds.get(&actor).map_or(&[], Vec::as_slice)
+    }
+
+    fn lamps_dark_by_day(&self) -> bool {
+        self.dark_by_day
     }
 }

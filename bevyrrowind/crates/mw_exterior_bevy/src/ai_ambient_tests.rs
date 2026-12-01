@@ -221,3 +221,30 @@ fn a_lamp_rounds_reload_rebuilds_the_town_round_and_a_bad_file_keeps_the_old() {
     changed(&mut app, "(towns: [(town: \"Town\"");
     assert_eq!(round(&app, lighter), vec![placement(1), placement(2)], "a file that does not parse keeps the last rounds");
 }
+
+/// `AI27g`: the free-time rules register `mw.rules.ai.lamps_dark_by_day`, on by default (Modern: street lamps dark by
+/// day); an override through the store rebuilds `AiAmbient` with it at the next update, a placed round (the AI lab's)
+/// kept, and back on again.
+#[test]
+fn the_dark_by_day_switch_is_on_by_default_and_an_override_rebuilds_the_rules() {
+    use sf_tunables_bevy::{Tunables, Value};
+    let mut db = RecordDb::new();
+    mw_records::register_kinds(&mut db).unwrap();
+    let mut app = App::new();
+    super::add(&mut app, &db, None);
+    let dark = |app: &App| app.world().resource::<AiAmbient>().rules().lamps_dark_by_day();
+    assert!(dark(&app), "on by default");
+    let lab = (sf_ai::ActorKey(99), vec![sf_world::PlacementId(5)]);
+    let mut build = app.world().resource::<super::AmbientBuild>().clone();
+    build.placed_rounds.push(lab.clone());
+    app.insert_resource(build.ambient()).insert_resource(build);
+
+    let id = app.world().resource::<super::DarkByDaySwitch>().0;
+    app.world_mut().resource_mut::<Tunables>().set(id.into(), Value::Bool(false)).unwrap();
+    app.update();
+    assert!(!dark(&app), "the override reaches the rules");
+    assert_eq!(app.world().resource::<AiAmbient>().rules().lamp_round(lab.0), &lab.1[..], "the placed round is kept");
+    app.world_mut().resource_mut::<Tunables>().set(id.into(), Value::Bool(true)).unwrap();
+    app.update();
+    assert!(dark(&app), "and back on");
+}

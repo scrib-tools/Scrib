@@ -4,7 +4,8 @@
 //! seats test also without a bake).
 //! - a day at tier 0 from 12:00: the game's env chain (`WorldGraphEnv`, the schedules', the free time's) steps
 //!   the cast every game minute; the shopkeeper keeps its counter by day and lies within 3 m of its bed after
-//!   20:00, the commoners after 21:00, the lamplighter relights all six lamps after dusk;
+//!   20:00, the commoners after 21:00, the lamplighter relights all six lamps after dusk and (`AI27g`) puts them
+//!   out after dawn;
 //! - the storm button: its forced Ashstorm reaches the lab's weather site (the real region raster) and turns
 //!   the free time's storm key on, the second press turns it off;
 //! - the load door: a `send_to` route from the lab's street into the Eight Plates takes that one door;
@@ -136,6 +137,8 @@ fn every_ai_lab_station_is_reached_in_a_day() {
     let placed = placed_at(&lab);
     let relit = RefCell::new(Vec::new());
     let lamps = Lamps { at: &placed, relit: &relit };
+    // AI27g: the act at a lamp this minute (the walkers read it from the clock, `sf_ai::lamp_act`).
+    let act = std::cell::Cell::new(sf_ai::LampAct::Light);
 
     // Every `ai` actor at its spawn, its record packages and its schedule seeded as the walkers seed them.
     let policy = Renewing::default();
@@ -164,8 +167,11 @@ fn every_ai_lab_station_is_reached_in_a_day() {
         if source != DirectiveSource::Ambient {
             return false;
         }
-        if placed.contains_key(&id) && !relit.borrow().contains(&id) {
-            relit.borrow_mut().push(id);
+        let mut on = relit.borrow_mut();
+        match act.get() {
+            sf_ai::LampAct::Light if placed.contains_key(&id) && !on.contains(&id) => on.push(id),
+            sf_ai::LampAct::PutOut => on.retain(|l| *l != id),
+            sf_ai::LampAct::Light => {}
         }
         true
     };
@@ -181,6 +187,7 @@ fn every_ai_lab_station_is_reached_in_a_day() {
         let now = START.plus(minute * MS_PER_MINUTE);
         let hour = crate::ai_ambient::hour_of(&cal, now);
         ambient.read(AmbientInput { storm: 0.0, rain: 0.0, hour }, &cfg.keys, now);
+        act.set(sf_ai::lamp_act(ambient.rules(), &cal, now));
         let base = WorldGraphEnv::new(Some(&graph), &none, TraverseTimes::default(), &speed, &lamp_at, &no_body).with_use_arrived(&arrived);
         let timed = schedules.env(&base);
         let shelter = TierZeroShelter(&Open);
@@ -223,7 +230,11 @@ fn every_ai_lab_station_is_reached_in_a_day() {
     }
     let five_pm = 5 * 60;
     assert_eq!(lit[&five_pm], 0, "no lamp relit before dusk");
-    assert_eq!(lit[&(11 * 60)], 6, "every lab lamp relit by 23:00 (relit by minute: {:?})", lit.iter().filter(|(m, _)| *m % 30 == 0).collect::<Vec<_>>());
+    let by_half_hour = || lit.iter().filter(|(m, _)| *m % 30 == 0).map(|(m, n)| (*m, *n)).collect::<Vec<_>>();
+    assert_eq!(lit[&(11 * 60)], 6, "every lab lamp relit by 23:00 (lit by minute: {:?})", by_half_hour());
+    // AI27g: lamps dark by day (the game's default): still lit just before dawn, all out by 08:00.
+    assert_eq!(lit[&(17 * 60 + 59)], 6, "lit until dawn (lit by minute: {:?})", by_half_hour());
+    assert_eq!(lit[&(20 * 60)], 0, "every lab lamp out by 08:00 (lit by minute: {:?})", by_half_hour());
 }
 
 #[test]

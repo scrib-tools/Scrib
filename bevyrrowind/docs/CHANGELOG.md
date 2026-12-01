@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-01 (npc-ai, AI27g): street lamps are dark by day: at dawn the town's lamplighter walks the street and puts the lamps out, at dusk lights them again (also over a wait). Classic keeps them lit all day (switch `mw.rules.ai.lamps_dark_by_day`). Owner check: AI lab, Dusk then Dawn button (AI-22).
 - 2026-12-01 (combat-feel, BG-123): sword attacks no longer slide you forward: the step-in only closes the distance your blade can't already reach (each kind of swing has its own reach) and moves at most a short step, about walking pace.
 - 2026-12-01 (combat-feel, BG-124): sword hits register where the blade really is: the hit test used a blade sticking out sideways from the hand, it now follows the drawn sword, checks fast swings finely enough that a grazing tip counts, and the sparring partner only swings when its blade can reach you.
 - 2026-12-01 (hardcode-fix, BG-126/BG-127): dialogue and combat settings can now be changed from the console, mods and presets everywhere (not only in the sparring scene); dialogue check words and line formats are translatable, the quick-reply keys have names in the keybinds screen, and the dialogue showcase files can be replaced by a mod. Nothing changes on screen.
