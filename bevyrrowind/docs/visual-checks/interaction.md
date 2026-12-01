@@ -48,7 +48,7 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Do: break a dock crate with `Delete`; save, load. Console `day +1`; save, load. Console `day +10`, look at the spot; save, load.
 - Ask (yes/no): (1) After the first load, is the crate still gone? (2) A day later, after a load, still gone? (3) Right after `day +10`, while you look at the spot, does nothing pop back in front of you? (4) After the last load, is the crate back whole, in its old place?
 - Known, not part of this check: towns are not yet tidied sooner than the wild (10 days everywhere); leaving and coming back resets only once the cells unloaded, a save and load is the sure reload.
-- Status: **PASS on (1), (2), (4) 2026-12-01** (owner, exe main 7406906a): gone after a load, gone a day later, back whole after `day +10` and a load; (3) answered "no", wording ambiguous, asked again.
+- Status: **PASS 2026-12-01** (owner, exe main 7406906a): gone after a load, gone a day later, back whole after `day +10` and a load; (3) nothing popped in while watching; it came back only after the load.
 
 ### IN-38b3: A broken barrel or crate spills its contents (`owner_launch.sh view "Seyda Neen"`; IN38b3)
 - Kind: game location (dev build), player mode, default flags, daytime, the dock barrels (as IN-38: a dev start keeps chargen's containers). Proof in `last.log`: per press `interact: dev break: ... blunt on <container id>` then, for one that holds something, `spill <id>: N of M stacks` (N > 0; the drinks barrel `chargenbarrel_01_drinks` logs 4 of 4).
