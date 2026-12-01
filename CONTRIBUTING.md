@@ -63,17 +63,23 @@ Read in this order, and only what your task needs:
    that writes the three checks (Bevy's native features in the source, examples and upstream issues/PRs of our
    version; the current crate ecosystem; the industry standard; rules 1-3) straight into its spec ("Reuse check",
    "Industry comparison") and ends by checking that spec against the code, in the same pass. That spec is then the
-   contract for every row under it. The rest gets no research and no separate review pass:
+   contract for every row under it.
 
-   | Work | Process |
-   |---|---|
-   | Row under a big feature | Build against the spec; the build agent checks the spec against the code first. |
-   | Dev tools, debug overlays, test levels, scene kit, scripts | Build; a few lines in the spec or wiki say what was built. |
-   | Bug fix | Diagnose, fix, test; the diagnosis is the only paperwork. |
+   **Below that, method is the agent's judgement (owner 2026-12-01: "each agent is as smart as the one before").**
+   Whether a row needs research and how deep, whether a spec section is worth writing, how to slice and order the
+   work: the agent decides, as a senior engineer would. Typical: a row under a specced feature builds against the spec
+   (checking it against the code first); tools, test levels and overlays just build; a fix is diagnose, fix, test.
+   Research a row only when its design is open and the spec doesn't answer it, in the same pass as the build when it
+   fits. Never split research, spec and review into separate passes for their own sake (each fresh context costs
+   ~$1.40 before any code). **The price of that freedom: one line in the commit or handoff saying what was decided
+   and why** ("no research: spec covers it", "researched X: the spec had no answer for Y"), so the owner can audit
+   decisions without making them. Briefs and loop prompts give a goal, a definition of done and the guardrails
+   below, not step lists.
 
-   Agents and loops never create research rows: a row that looks like it needs research is flagged in the handoff and
-   the owner decides. A new spec pass costs a fresh context (~$1.40) before any code: never split research, spec and
-   review into three.
+   **Guardrails stay hard** (their failures are costly or invisible to the agent): scope is the owner's (no new
+   systems or features without a go); research is sourced, never memory (rule 1); no visual verdicts by agents ("Tests
+   and visual checks"); a check is proven reachable first; tunables declared *and* wired, content as data ("Design
+   constraints"); every compile through `cargo_turn.sh`; commit only your paths; never revert others' work.
 1. **Research first, and challenge our docs.** Before designing or building a system, research how the
    industry does it today: papers, GDC/SIGGRAPH talks, engine docs, OpenMW and the modding community, and
    the current crate ecosystem (versions, Bevy compatibility, maintenance). Our specs and ARCHITECTURE.md
