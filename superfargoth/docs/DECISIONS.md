@@ -2192,3 +2192,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-01 (owner, Delirium audit): Delirium is used wherever a body reacts physically: combat knockdowns and deaths of
   the player and fighters (BG-168, built), Medium/Large hit staggers and injured/drunk/tired states on its own partial ragdoll
   (`partial.rs`, the walking-while-hit feature), the knockout rule, player death, falls, shoves, kicks, paralysis, corpse drag. Not ship decks.
+- 2026-12-02 (owner, CB-21 FAIL): weapon hits must be physical: a blow pushes the character through Delirium; a tier-gated
+  cosmetic stagger (Medium/Large only, small impulses) is not the integration asked for. Tonight's combat/Delirium/hit work
+  is to be reviewed as a whole before more is built on it (owner: "sloppy work tonight").

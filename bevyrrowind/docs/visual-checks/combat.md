@@ -88,6 +88,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   `a_fighter_death_taken_by_the_layer_leaves_no_limp_ragdoll`.
 
 ### CB-21: Heavy hits make the body give physically (physics stagger, AN41a)
+- **Verdict 2026-12-02 ~00:00 (exe wt/hit-detect 8615c82b, level-sparring): FAIL.** Owner: "the characters are not pushed from the hit of the weapon. The delirium has barely any effect when it should be physical." Log: 2 stagger requests all session (Large only), none Medium. BG-175; also BG-173 (hurt limbs bent, not the visible pose), BG-174 (reach, swing angle, combat camera). Not re-tested until BG-175 is reviewed.
 - Scene `level-sparring` (10:00, clear, camera `behind`), F to draw, poise pools off (Armour tab, Alt+9) so every hit reacts at its
   tier. Strike the sparring partner or a townsperson: light x3 (the third, the chop, is a Medium hit), heavy x2 (the second is
   Large). Live switch: Stagger tab (kit rows, see below) "Large hit stagger" / "Medium hit stagger" sliders, 0 = the stagger clip
