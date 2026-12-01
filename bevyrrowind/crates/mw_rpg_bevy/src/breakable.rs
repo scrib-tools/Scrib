@@ -31,6 +31,10 @@
 //!   collider, removes it from the overlay and despawns its `LiveRoot` when it was entity-drawn;
 //!   then `Streaming::hide_covered` stops the static scene drawing it (its instances inactive,
 //!   one way). It spills nothing (not a `CONT`).
+//! - **Reset** (`IN15b`; world-reactions.md "Reset and persistence"): with the world's
+//!   `OverlayReset`, an authored placement's removal is stamped `Broken` and each spilled stack
+//!   `Ephemeral`, so the next load of their cell after the window brings the object back (its store
+//!   seeded again when opened) and clears the junk.
 //!
 //! Not yet (own rows): loot, salvage and the stage effect; a model swap stage (no adapter def has
 //! one: `IN38a` gives one removing stage), debris (`IN1c`), urns kept out of the precombine (`IN38c3`).
@@ -53,8 +57,8 @@ use sf_physics_bevy::{ItemMotion, ItemPivot};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, ItemStack};
 use sf_vfs::VfsPath;
-use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
-use sf_world_bevy::{PlacementSpawners, SpawnWhenReady, Streaming, WorldOverlay};
+use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, ResetClass, WorldspaceId};
+use sf_world_bevy::{OverlayReset, PlacementSpawners, SpawnWhenReady, Streaming, WorldOverlay};
 use tes3::esp::Container;
 
 use crate::dialogue::{Rpg, WorldSheets};
@@ -134,6 +138,7 @@ fn take_out(world: &mut World, id: PlacementId) -> (Removal, Option<Spot>) {
         overlay.remove(id);
         (Removal::Unloaded, spot)
     };
+    stamp_removal(world, id);
     let visuals: Vec<Entity> = world
         .query::<(Entity, Option<&LiveRoot>, Option<&ItemPivot>)>()
         .iter(world)
@@ -144,6 +149,16 @@ fn take_out(world: &mut World, id: PlacementId) -> (Removal, Option<Spot>) {
         world.despawn(e);
     }
     (how, spot)
+}
+
+/// Stamps an authored placement's break removal `Broken` (`IN15b`: it is back after its reset
+/// window); a spawned one was forgotten whole, nothing to stamp.
+fn stamp_removal(world: &World, id: PlacementId) {
+    let (Some(reset), Some(overlay)) = (world.get_resource::<OverlayReset>(), world.get_resource::<WorldOverlay>()) else { return };
+    let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
+    if overlay.is_removed(id) {
+        reset.stamp(&mut overlay, id, ResetClass::Broken);
+    }
 }
 
 /// A live breakable static (`IN38c2`, module docs "Static"): the scene stops drawing it now (an
@@ -179,6 +194,7 @@ fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: O
     };
     let loose = spill_stacks(&db, &stacks, b.seed, b.overkill, owned, &params);
     let mut placed = Vec::with_capacity(loose.len());
+    let reset = world.get_resource::<OverlayReset>();
     if let Some(overlay) = world.get_resource::<WorldOverlay>() {
         let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
         for (index, (item, loose)) in (0u64..).zip(&loose) {
@@ -199,6 +215,9 @@ fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: O
             placement.id = overlay.spawn(spot.worldspace.clone(), placement.clone());
             overlay.set_state(placement.id, sf_physics_bevy::STATE_OWNER, ItemMotion::DROPPED.encode());
             overlay.set_state(placement.id, LOOSE_STATE_OWNER, loose.encode());
+            if let Some(reset) = reset {
+                reset.stamp(&mut overlay, placement.id, ResetClass::Ephemeral);
+            }
             placed.push(placement);
         }
     }

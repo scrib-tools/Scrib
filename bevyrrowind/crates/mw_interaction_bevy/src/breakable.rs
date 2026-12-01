@@ -37,8 +37,8 @@ use mw_interaction::{
 use sf_interaction::{DESTRUCT_STATE_OWNER, DestructState, InteractableDef};
 use sf_interaction_bevy::{DestructChanged, DestructRest, Destructibles, DestructionRules, PlayerFocus, PropDamage};
 use sf_records::{RecordDb, RecordId};
-use sf_world::PlacementId;
-use sf_world_bevy::WorldOverlay;
+use sf_world::{PlacementId, ResetClass};
+use sf_world_bevy::{OverlayReset, WorldOverlay};
 use smallvec::SmallVec;
 use tes3::esp::{Container, ContainerFlags, DialogueInfo, MiscItem, Script, Static};
 
@@ -276,13 +276,21 @@ pub(crate) fn sync_rules(settings: Res<BreakSettings>, mut rules: ResMut<Destruc
 
 /// Each `DestructChanged` of a standing placement into its overlay bytes (module docs, "Save").
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn save_rest(mut changed: MessageReader<DestructChanged>, registry: Res<Destructibles>, overlay: Option<Res<WorldOverlay>>) {
+pub(crate) fn save_rest(
+    mut changed: MessageReader<DestructChanged>,
+    registry: Res<Destructibles>,
+    overlay: Option<Res<WorldOverlay>>,
+    reset: Option<Res<OverlayReset>>,
+) {
     let standing: Vec<DestructChanged> =
         changed.read().filter(|c| registry.get(c.placement).is_some_and(|d| !d.gone)).copied().collect();
     let Some(overlay) = overlay.filter(|_| !standing.is_empty()) else { return };
     let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
     for c in standing {
         overlay.set_state(c.placement, DESTRUCT_STATE_OWNER, c.state.rest_bytes().to_vec());
+        if let Some(reset) = &reset {
+            reset.stamp(&mut overlay, c.placement, ResetClass::Broken);
+        }
     }
 }
 

@@ -46,8 +46,8 @@ use sf_interaction::{Frame, InteractableDef, InvalidReason, LIGHT_STATE_OWNER, L
 use sf_interaction_bevy::{IndexChange, InteractionData, LightChanged, LightRest};
 use sf_records::{RecordDb, RecordId};
 use sf_tunables_bevy::{Id, Tunables};
-use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId};
-use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx, WorldOverlay};
+use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, ResetClass};
+use sf_world_bevy::{ActivateCx, LoadedModel, OverlayReset, PlacementSpawner, PlacementSpawners, SpawnCx, WorldOverlay};
 use smallvec::{SmallVec, smallvec};
 use tes3::esp::{Light, LightFlags};
 
@@ -379,6 +379,7 @@ pub(crate) fn follow_changes(
     map: Res<LightAnchors>,
     mut anchors: Query<&mut LightAnchor>,
     overlay: Option<Res<WorldOverlay>>,
+    reset: Option<Res<OverlayReset>>,
 ) {
     let flips: Vec<(PlacementId, bool)> =
         changed.read().filter(|c| resident.contains(c.0.placement)).map(|c| (c.0.placement, c.0.lit)).collect();
@@ -396,6 +397,9 @@ pub(crate) fn follow_changes(
     let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
     for (id, lit) in flips {
         overlay.set_state(id, LIGHT_STATE_OWNER, vec![LightState { lit }.rest_byte()]);
+        if let Some(reset) = &reset {
+            reset.stamp(&mut overlay, id, ResetClass::State);
+        }
     }
 }
 

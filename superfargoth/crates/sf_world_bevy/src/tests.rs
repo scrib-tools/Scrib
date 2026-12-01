@@ -416,6 +416,69 @@ fn reload_resident_respawns_cells_from_the_loaded_overlay() {
     assert_eq!(tagged(&mut app, crate_), vec![home], "the moved crate is at its saved pose");
 }
 
+/// `IN15b` (world-reactions.md "Reset and persistence"): a crate broken (removed, stamped `Broken`)
+/// stays broken across a save and a load a day later, and the first load of its cell after the
+/// wild window (10 game days) brings it back exactly once, its delta gone. A pinned place never
+/// resets.
+#[test]
+fn a_broken_crate_stays_broken_across_a_load_and_is_back_after_its_window() {
+    const HOUR: u64 = 3_600_000;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = streaming_app(dir.path());
+    let mut spawners = PlacementSpawners::default();
+    spawners.set(PlacementClass::Dynamic, Arc::new(TagSpawner));
+    let t0 = 100 * HOUR;
+    app.insert_resource(spawners)
+        .insert_resource(WorldOverlay::default())
+        .insert_resource(OverlayReset { now_ms: t0, ..OverlayReset::default() })
+        .init_resource::<Discards>();
+    let root = WorldspaceRegistry::ensure_in(app.world_mut(), &ws()).root;
+    let (cell, transform) = to_grid(WorldPos::from_f64(DVec3::new(0.0, 2.0, 0.0)));
+    app.world_mut().spawn((cell, transform, StreamingAnchor::visual(), FloatingOrigin, ChildOf(root)));
+    app.world_mut().spawn((to_grid(WorldPos::ORIGIN).0, Transform::IDENTITY, StreamingAnchor::gameplay(), ChildOf(root)));
+    app.world_mut().resource_mut::<Streaming>().begin_burst();
+    settle(&mut app);
+    let crate_ = PlacementId::from_key("test", b"crate");
+    assert_eq!(tagged(&mut app, crate_).len(), 1);
+
+    // Break it as the game does (overlay removal + stamp, its entity gone), then save the overlay.
+    {
+        let reset = app.world().resource::<OverlayReset>().clone();
+        let mut o = app.world().resource::<WorldOverlay>().0.write().unwrap();
+        o.remove(crate_);
+        reset.stamp(&mut o, crate_, sf_world::ResetClass::Broken);
+    }
+    let broken: Vec<Entity> =
+        app.world_mut().query::<(Entity, &Tagged)>().iter(app.world()).filter(|(_, t)| t.0 == crate_).map(|(e, _)| e).collect();
+    for e in broken {
+        app.world_mut().entity_mut(e).despawn();
+    }
+    let saved = app.world().resource::<WorldOverlay>().0.read().unwrap().to_bytes();
+    let load = |app: &mut App, now_ms: u64| {
+        *app.world().resource::<WorldOverlay>().0.write().unwrap() = sf_world::PlacementOverlay::from_bytes(&saved).unwrap();
+        app.world_mut().resource_mut::<OverlayReset>().now_ms = now_ms;
+        app.world_mut().resource_mut::<Streaming>().reload_resident();
+        settle(app);
+    };
+
+    // Loaded a day later: still broken, still stamped.
+    load(&mut app, t0 + 24 * HOUR);
+    assert!(tagged(&mut app, crate_).is_empty(), "broken across the load");
+    assert!(app.world().resource::<WorldOverlay>().0.read().unwrap().delta(crate_).is_some());
+
+    // A pinned place keeps it past the window.
+    app.world_mut().resource_mut::<OverlayReset>().place = Some(Arc::new(|_: &WorldspaceId, _: IVec3| sf_world::PlaceKind::Pinned));
+    load(&mut app, t0 + 241 * HOUR);
+    assert!(tagged(&mut app, crate_).is_empty(), "a pinned place never resets");
+
+    // The wild: the first load after the window brings it back once, the delta dropped.
+    app.world_mut().resource_mut::<OverlayReset>().place = None;
+    load(&mut app, t0 + 240 * HOUR);
+    assert_eq!(tagged(&mut app, crate_).len(), 1, "back after its window, once");
+    let overlay = app.world().resource::<WorldOverlay>().0.read().unwrap();
+    assert!(!overlay.is_removed(crate_) && overlay.delta(crate_).is_none());
+}
+
 /// What the blackout's cut hook saw, per call.
 #[derive(Resource, Default)]
 struct CutLog(Vec<f32>);

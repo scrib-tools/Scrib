@@ -3,7 +3,7 @@
 //! break removes it from the overlay alone. `IN38b3c`: the spill (every stack whole at no
 //! overkill, thinned and worn by a vaporising one, the take reading the loose blob, an unloaded
 //! container spilling into the overlay alone). `IN38c2`: a live breakable static, scene-drawn
-//! or entity-drawn, broken out of the world.
+//! or entity-drawn, broken out of the world. `IN15b`: the smash's reset stamps.
 
 #![allow(clippy::default_trait_access, reason = "the crate has no math dependency to name IVec3 / Vec3")]
 
@@ -21,8 +21,8 @@ use sf_interaction_bevy::sf_interaction::{self, Tick};
 use sf_physics_bevy::ItemMotion;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{AttrValue, PlayerId};
-use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
-use sf_world_bevy::{ActivateCx, PlacementSpawner, PlacementSpawners, SpawnCx, Streaming, StreamingConfig, WorldOverlay};
+use sf_world::{Delta, IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, ResetClass, WorldspaceId};
+use sf_world_bevy::{ActivateCx, OverlayReset, PlacementSpawner, PlacementSpawners, SpawnCx, Streaming, StreamingConfig, WorldOverlay};
 use tes3::esp::{Container, FixedString, MiscItem, Weapon};
 
 use crate::breakable::{Removal, remove_broken};
@@ -319,4 +319,35 @@ fn an_unloaded_container_spills_into_the_overlay_only() {
     // The live crate was untouched: its store was never seeded.
     assert!(app.world().resource::<ActivePlacements>().0.contains_key(&CRATE));
     assert!(app.world().resource::<Rpg>().state.inventories.is_empty());
+}
+
+// -- IN15b: reset stamps ----------------------------------------------------------------------
+
+/// With the world's reset clock, a smashed live crate's removal is stamped `Broken` and each
+/// spilled stack `Ephemeral`, both at the clock's instant; the reconcile a day later clears the
+/// junk and keeps the crate broken (wild windows: junk 24 h, broken 10 days).
+#[test]
+fn a_smash_stamps_the_removal_broken_and_the_spill_ephemeral() {
+    const HOUR: u64 = 3_600_000;
+    let mut app = spill_app();
+    app.insert_resource(OverlayReset { now_ms: 7 * HOUR, ..OverlayReset::default() });
+    break_with(&mut app, CRATE, 0.0);
+    let junk: Vec<PlacementId> = spilled(&app).into_iter().map(|(_, _, p)| p.id).collect();
+    assert_eq!(junk.len(), 3);
+    {
+        let overlay = app.world().resource::<WorldOverlay>().0.read().unwrap();
+        assert_eq!(overlay.delta(CRATE), Some(Delta { class: ResetClass::Broken, born_ms: 7 * HOUR }));
+        for id in &junk {
+            assert_eq!(overlay.delta(*id), Some(Delta { class: ResetClass::Ephemeral, born_ms: 7 * HOUR }));
+        }
+    }
+    let reset = app.world().resource::<OverlayReset>().for_cell(&ws(), Default::default());
+    let mut overlay = app.world().resource::<WorldOverlay>().0.write().unwrap();
+    let mut undone = overlay.reconcile(&ws(), Partition::Single, Default::default(), &[placed(CRATE)], 31 * HOUR, |_, d| reset.window(d));
+    undone.sort_unstable();
+    let mut want = junk.clone();
+    want.sort_unstable();
+    assert_eq!(undone, want, "the junk is cleared, the crate stays broken");
+    assert!(overlay.is_removed(CRATE));
+    assert!(overlay.apply(&ws(), Partition::Single, Default::default(), &[placed(CRATE)]).is_empty());
 }

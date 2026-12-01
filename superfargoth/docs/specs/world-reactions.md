@@ -208,6 +208,14 @@ spawned forgotten, state blobs and stamp cleared). Overlay format v2 (`deltas`),
 section v2 with an identity step (shape unchanged), golden `overlay-v2.sfsave`. Next: host clock + `ResetRules` + the
 stamps at the change sites (IN15b), per-cell cap and at-rest snap (IN15c).
 
+**As built (IN15b, 2026-12-01).** `sf_world/src/reset.rs`: `PlaceKind` (settled incl. owned, wild incl. dungeons, pinned)
+and `ResetRules` (class x place -> ms) from 14 tunables `world.reset.<class>.{settled,wild}_h` (the table above; settled
+broken/burnt/state = 24 h until the owner's tidy, AI24, exists; stock 0 = never until the adapter's restock). The
+`sf_world_bevy` `OverlayReset` resource (game ms, rules, `PlaceKindOf` seam, unset = wild) reconciles each cell on its
+`Unloaded` -> first load, before `apply` (a save load reloads every cell this way); absent = nothing stamps or resets.
+The game (`mw_interaction_bevy/src/reset.rs`) keeps it on `GameClock` and binds the tunables; stamps: break removal
+`Broken` and spill `Ephemeral` (`mw_rpg_bevy` `breakable.rs`), damage stage `Broken`, door and light state `State`.
+
 **As built (IN14a, 2026-11-27).** `sf_interaction/src/world_change.rs`: the 19 kinds above as `CHANGE_*` `TagId` rows
 (`SHIPPED_KINDS`, `change.<kind>`); `WorldChange { tick, kind, object, at, culprit: Option<UserKey>, owner:
 Option<ChangeOwner>, home, cause, detail }`. The core never names crime: `culprit` is the core's `UserKey` (host maps it to

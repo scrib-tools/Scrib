@@ -75,6 +75,13 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   blob (count, owned, condition) the take reads; live via `Streaming::spawn_when_ready`, unloaded via the overlay.
   An unmoved container whose cell left R0 before the release keeps its store (no transform known). No loot yet; debris
   bodies are framework-only (IN1c, below), the game fills no `DebrisSets` yet.
+- **Reset (IN15a/b).** Overlay changes carry a `ResetClass` + `born_ms` stamp (`sf_world/src/overlay.rs`); the world's
+  `OverlayReset` (`sf_world_bevy/src/reset.rs`: game ms, `ResetRules` from `world.reset.<class>.{settled,wild}_h`
+  (`sf_world/src/reset.rs`, 0 = never), `PlaceKindOf` hook, unset = wild) makes every cell's `Unloaded` -> first load
+  `reconcile` before `apply` in the fetch task (`stream.rs` `start_fetch`), so a save load (`reload_resident`) or a
+  return undoes expired changes out of view. `mw_interaction_bevy/src/reset.rs` keeps it on `GameClock` and binds the
+  tunables; stamps: break removal `Broken`, spilled stacks `Ephemeral` (`mw_rpg_bevy` `breakable.rs`), damage stage
+  `Broken`, door and light state `State`. Unstamped changes (takes, moves, carry) never reset.
 - **Claims.** `Claims` (`sf_interaction/src/claims.rs:225`): priority with preemption of Reserved claims only,
   queue tickets, leases, exclusion groups, one body hold per user plus hand claims, typed `Refusal`
   (`claims.rs:114`), invalidation reasons. Requests are applied as one sorted batch per tick

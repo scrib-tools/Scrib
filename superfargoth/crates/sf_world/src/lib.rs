@@ -21,6 +21,7 @@ mod index;
 pub mod lod_screen;
 mod overlay;
 pub mod park;
+pub mod reset;
 mod placement;
 mod reader;
 mod records;
@@ -37,6 +38,7 @@ pub use index::{
     placement_bounds,
 };
 pub use overlay::{Delta, PlacementOverlay, ResetClass};
+pub use reset::{PlaceKind, ResetRules};
 pub use placement::{Placement, PlacementClass, PlacementFlags, PlacementId};
 pub use reader::{IndexReader, LevelContent, MemoryIndex, PageCache};
 pub use records::{DoorLink, LINK_ID_POS_STEP, LINK_ID_ROT_STEP, LinkEnd, LinkId, Partition, RayTracedWorldspaces, RecordRef, RingOverrides, Worldspace};

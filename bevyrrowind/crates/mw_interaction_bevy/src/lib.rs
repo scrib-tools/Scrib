@@ -83,6 +83,9 @@
 //!   with the sit and snuff switches still winning; the host rebuilds it at load
 //!   ([`data::insert_records`]) and on a dev record reload ([`data::rebuild`]), and each change
 //!   re-indexes the residents whose def changed.
+//! - **Reset** ([`reset`], `IN15b`): the world's `OverlayReset` follows the game clock and the
+//!   `world.reset.*` tunables; door, light and damage states saved to the overlay are stamped
+//!   (`State`, `Broken`), so a cell loading after their window brings them back as authored.
 //!
 //! Log lines: `interact: N furniture defs loaded (S slots)` at startup and
 //! `interact: indexed M furniture placements in <worldspace> (x, y, z)` once per cell activation.
@@ -103,6 +106,7 @@ pub mod material;
 pub mod noise;
 pub mod owner;
 mod report;
+pub mod reset;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -265,4 +269,5 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .add_systems(Update, (door_body::pose_new_bodies, door_body::follow_pivots).chain().after(PhysicsSystems::Stream));
     noise::add(app);
     debris::add(app);
+    reset::add(app);
 }

@@ -36,6 +36,20 @@ pub const TUNABLES: &[&dyn AnyDef] =
         &crate::lod_screen::LOD_LIVE_BUDGET,
         &crate::park::PARK_LEFT,
         &crate::park::PARK_SETTLE_S,
+        &crate::reset::EPHEMERAL_SETTLED_H,
+        &crate::reset::EPHEMERAL_WILD_H,
+        &crate::reset::BODY_SETTLED_H,
+        &crate::reset::BODY_WILD_H,
+        &crate::reset::RESPAWN_SETTLED_H,
+        &crate::reset::RESPAWN_WILD_H,
+        &crate::reset::BROKEN_SETTLED_H,
+        &crate::reset::BROKEN_WILD_H,
+        &crate::reset::BURNT_SETTLED_H,
+        &crate::reset::BURNT_WILD_H,
+        &crate::reset::STATE_SETTLED_H,
+        &crate::reset::STATE_WILD_H,
+        &crate::reset::STOCK_SETTLED_H,
+        &crate::reset::STOCK_WILD_H,
     ];
 
 /// The switch and quanta of one gate (each system declares its own tunables and fills this).

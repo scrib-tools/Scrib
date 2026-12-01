@@ -58,6 +58,8 @@ sf_ai_bevy.workspace = true
 sf_bake.workspace = true
 # `WorldTransform`: placement frames.
 sf_coords.workspace = true
+# `GameClock`: the overlay reset's clock (IN15b, module `reset`).
+sf_ids = { workspace = true, features = ["bevy"] }
 sf_interaction.workspace = true
 sf_interaction_bevy.workspace = true
 # `KinematicPlacements`: a swing door's body is kinematic.

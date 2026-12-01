@@ -42,6 +42,7 @@ use sf_world::{
 use crate::coords::{GRID_SWITCH, from_grid, to_grid};
 use crate::far::{FarProxies, ProxySpawnCx};
 use crate::precombine::{CellPrecombine, Precombines};
+use crate::reset::OverlayReset;
 use crate::scene::{SceneCellCx, SceneCells};
 use crate::spawn::{
     ActivateCx, LoadedModel, ModelMaterials, ModelTemplate, PlacementSpawners, SpawnCx, TemplateLod, model_aabb,
@@ -1352,14 +1353,27 @@ impl Streaming {
         let cache = self.cache.clone();
         let (ws, cell, from, to) = (request.worldspace.clone(), request.cell, request.from, request.to);
         let scene = self.rt.scene.is_installed() && request.kind == RequestKind::Load && request.to == Level::Near;
+        // A cell becoming resident undoes its expired changes first (IN15b, `reset` module docs):
+        // every later level step of this residency reads the reconciled overlay.
+        let reset = (request.kind == RequestKind::Load && request.from == Level::Unloaded)
+            .then(|| world.get_resource::<OverlayReset>().map(|r| r.for_cell(&request.worldspace, request.cell)))
+            .flatten();
         let task = IoTaskPool::get().spawn(async move {
             let page = load_page(&*reader, &cache, &ws, Partition::page_of(cell))?;
             let indexed = page.cell(cell).map(|c| c.placements.as_slice()).unwrap_or_default();
             // A scene table names placements by their index here (`CellScene::covered`).
             let ids = if scene { indexed.iter().map(|p| p.placement.id).collect() } else { Vec::new() };
-            let placements = match &overlay {
-                Some(o) => o.read().unwrap_or_else(PoisonError::into_inner).apply(&ws, partition, cell, indexed),
-                None => indexed.to_vec(),
+            let placements = match (&overlay, reset) {
+                (Some(o), Some(reset)) => {
+                    let mut o = o.write().unwrap_or_else(PoisonError::into_inner);
+                    let undone = o.reconcile(&ws, partition, cell, indexed, reset.now_ms, |_, d| reset.window(d));
+                    if !undone.is_empty() {
+                        log::info!("sf_world_bevy: {} expired changes reset in {ws} cell {cell}", undone.len());
+                    }
+                    o.apply(&ws, partition, cell, indexed)
+                }
+                (Some(o), None) => o.read().unwrap_or_else(PoisonError::into_inner).apply(&ws, partition, cell, indexed),
+                (None, _) => indexed.to_vec(),
             };
             Ok((Arc::new(content.step(&placements, from, to).cloned().collect()), ids))
         });
