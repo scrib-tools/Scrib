@@ -15,6 +15,9 @@
 //! - **Hold**: while the state holds, the concern follows the actor and is refreshed each tick
 //!   ([`sf_ai::ConcernBoard::follow`]: no rays, no merge count), so its ttl only matters if the host vanishes.
 //! - **End**: a state the actor no longer lists removes its concern (a sheathed weapon is no concern any more).
+//! - **Loitering** (`AI28c`, [`crate::loiter`]): an actor whose [`AiLoiter`] clock is due also shows
+//!   [`crate::ACTOR_LOITERING`]; that concern carries the clock's owner (actor or group), so the observers' relation
+//!   to the place's owner picks their rung.
 //!
 //! Not saved (as the board). Bevy glue over `sf_ai::concern`.
 
@@ -27,6 +30,7 @@ use sf_controller_bevy::Mover;
 use sf_interaction::TagId;
 
 use crate::concerns::{AiConcernBoard, AiConcernFeeds};
+use crate::loiter::{ACTOR_LOITERING, AiLoiter, AiLoiterConfig};
 use crate::perception::{Perceivable, PerceivablePose};
 use crate::sight::AiPerceptClock;
 use crate::witness::AiWitnesses;
@@ -44,6 +48,15 @@ pub struct AiActorStates(pub Vec<TagId>);
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct AiActorConcerns(pub BTreeSet<(PerceptTarget, ConcernKindId)>);
 
+/// An actor's identity, states, feet and loiter clock.
+type ActorData = (
+    &'static Perceivable,
+    &'static AiActorStates,
+    Option<&'static Mover>,
+    Option<&'static PerceivablePose>,
+    Option<&'static AiLoiter>,
+);
+
 /// `FixedUpdate`, in [`crate::AiConcernSystems`] after the world changes: raise, follow, end (module docs).
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn raise_actor_concerns<G: GroundProbe + Resource>(
@@ -52,15 +65,17 @@ pub(crate) fn raise_actor_concerns<G: GroundProbe + Resource>(
     mut board: ResMut<AiConcernBoard>,
     mut held: ResMut<AiActorConcerns>,
     witnesses: AiWitnesses<G>,
-    actors: Query<(&Perceivable, &AiActorStates, Option<&Mover>, Option<&PerceivablePose>)>,
+    loiter_cfg: Res<AiLoiterConfig>,
+    actors: Query<ActorData>,
 ) {
     let now = clock.clock();
     let AiConcernBoard { board, active } = &mut *board;
     let mut holding = BTreeSet::new();
-    for (p, states, mover, pose) in &actors {
+    for (p, states, mover, pose, loiter) in &actors {
         let Some(at) = mover.map(|m| m.loco.position).or(pose.map(|q| q.feet)) else { continue };
         let object = ConcernObject::Actor(p.target);
-        for &tag in &states.0 {
+        let loitering = loiter.and_then(|l| l.0).filter(|c| c.due(now, loiter_cfg.after_s));
+        for tag in states.0.iter().copied().chain(loitering.map(|_| ACTOR_LOITERING)) {
             let Some(raise) = feeds.feed(tag).and_then(|f| f.raise.map(|r| (r, f.witnessed_only))) else { continue };
             let (raise, witnessed_only) = raise;
             if board.follow(raise.kind, object, at, now).is_none() {
@@ -73,8 +88,8 @@ pub(crate) fn raise_actor_concerns<G: GroundProbe + Resource>(
                     kind: raise.kind,
                     object: Some(object),
                     room: None,
-                    owner: None,
-                    owner_group: None,
+                    owner: loitering.filter(|_| tag == ACTOR_LOITERING).and_then(|c| c.owner),
+                    owner_group: loitering.filter(|_| tag == ACTOR_LOITERING).and_then(|c| c.owner_group),
                     space: active.clone(),
                     at,
                     culprit: (!known_by.is_empty()).then_some(p.target),

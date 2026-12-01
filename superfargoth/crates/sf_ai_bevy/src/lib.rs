@@ -71,6 +71,7 @@ pub mod labels;
 pub mod labels_draw;
 pub mod light;
 pub mod logical;
+pub mod loiter;
 pub mod perception;
 #[cfg(feature = "debug")]
 mod perception_gizmos;
@@ -121,6 +122,7 @@ pub use sight::{
     seen_recently,
 };
 pub use actor_concerns::{ACTOR_SNEAKING, ACTOR_WEAPON_DRAWN, AiActorConcerns, AiActorStates};
+pub use loiter::{ACTOR_LOITERING, AiLoiter, AiLoiterConfig, AiOwnedNear, LoiterClock, OwnedPlace};
 pub use concerns::{
     AiConcernBoard, AiConcernFeeds, AiConcernInbox, AiConcernPlugin, AiConcernRules, AiConcernSystems, AiNoticeConfig, CONCERN_TUNABLES, group_key, load_concern_feeds,
 };
@@ -138,6 +140,8 @@ mod ambient_tests;
 mod concern_tests;
 #[cfg(test)]
 mod actor_concerns_tests;
+#[cfg(test)]
+mod loiter_tests;
 #[cfg(test)]
 mod concerns_tests;
 #[cfg(test)]

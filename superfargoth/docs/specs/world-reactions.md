@@ -275,6 +275,10 @@ unlocked owned doors, `nuisance` on bashes and seen landings) were already shipp
 *As built AI28b (2026-12-01):* actor states are level-reported tags (`sf_ai_bevy::AiActorStates`, data feed rows
 `actor.weapon_drawn` 0.5 / `actor.sneaking` 0.4): one concern about the actor that follows it (`ConcernBoard::follow`)
 and ends with the state; the game reports the player's drawn weapon and sneak. Loitering is AI28c.
+*As built AI28c (2026-12-01):* loitering (`sf_ai_bevy::loiter`): the host lists an actor's owned places in reach
+(`AiOwnedNear`), the framework runs one clock per owner (`ai.concern.loiter_r_m` 3 m, `ai.concern.loiter_s` 30 s,
+Guess) and raises `actor.loitering` (0.25) carrying the place's owner; the owner who sees it barks, kin, employer and
+guards glance. The game lists resident doors and indexed furniture with a `ChangeOwners` owner near the player.
 
 IN14, IN15 and LW10 need no AI and can follow IN1. The AI slices wait for 3.10 being wired into the game. Visual
 checks (owner): prefix `WR-` in `bevyrrowind/docs/visual-checks/interaction.md` (smash a crate in a shop, move a shop

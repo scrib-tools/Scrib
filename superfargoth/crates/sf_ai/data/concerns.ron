@@ -22,6 +22,11 @@
 // a gun is enough for the townsfolk to change demeanour and keep away, mein-mmo.de "In Red Dead Redemption 2, NPCs
 // respond directly to your actions").
 //
+// `actor.loitering` (AI28c, `sf_ai_bevy::loiter`): an actor staying near a place someone else owns past
+// `ai.concern.loiter_s`; the concern carries the place's owner, so the owner's relation picks the rung. Severity 0.25
+// (Guess) stays under the directive floor: nobody leaves their routine over it; the owner who sees you barks (asks what
+// you want), kin, employer and guards glance, strangers ignore it.
+//
 // `sf.ai.concern_rule` (AI20a, world-reactions.md "Pipeline" 5): id = `<concern kind>.<relation>.<known|unknown|any>`,
 // value the ladder rung an observer of that relation takes (Ignore, Glance, Bark, Investigate, Confront, Report,
 // Tidy, Flee). Relations: owner (the observer owns it), kin, employer, faction, stranger, guard (the host decides).
@@ -37,6 +42,7 @@
   define(kind: "sf.ai.concern_kind", id: "fire", value: (merge_by_room: true)),
   define(kind: "sf.ai.concern_kind", id: "weapon_drawn", value: (merge_by_room: false)),
   define(kind: "sf.ai.concern_kind", id: "sneaking", value: (merge_by_room: false)),
+  define(kind: "sf.ai.concern_kind", id: "loitering", value: (merge_by_room: false)),
 
   define(kind: "sf.ai.concern_feed", id: "change.opened", value: (raise: "trespass", severity: 0.4, ttl_s: 300.0, owned_only: true)),
   define(kind: "sf.ai.concern_feed", id: "change.closed", value: (resolve: "trespass")),
@@ -57,6 +63,7 @@
   define(kind: "sf.ai.concern_feed", id: "change.killed", value: (raise: "harm", severity: 1.0, ttl_s: 3600.0)),
   define(kind: "sf.ai.concern_feed", id: "actor.weapon_drawn", value: (raise: "weapon_drawn", severity: 0.5, ttl_s: 10.0)),
   define(kind: "sf.ai.concern_feed", id: "actor.sneaking", value: (raise: "sneaking", severity: 0.4, ttl_s: 10.0)),
+  define(kind: "sf.ai.concern_feed", id: "actor.loitering", value: (raise: "loitering", severity: 0.25, ttl_s: 10.0)),
 
   define(kind: "sf.ai.concern_rule", id: "trespass.owner.known", value: (rung: Confront)),
   define(kind: "sf.ai.concern_rule", id: "trespass.owner.unknown", value: (rung: Investigate)),
@@ -111,4 +118,9 @@
 
   define(kind: "sf.ai.concern_rule", id: "sneaking.stranger.any", value: (rung: Glance)),
   define(kind: "sf.ai.concern_rule", id: "sneaking.guard.any", value: (rung: Investigate)),
+
+  define(kind: "sf.ai.concern_rule", id: "loitering.owner.known", value: (rung: Bark)),
+  define(kind: "sf.ai.concern_rule", id: "loitering.kin.known", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "loitering.employer.known", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "loitering.guard.known", value: (rung: Glance)),
 ]
