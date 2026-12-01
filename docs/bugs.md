@@ -142,6 +142,10 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-107 | open | AI-20 is unreachable in the game: with the console open, clicking an NPC (or anything) selects nothing, no outline, no console line, so `ai.use seat` has no target; the check's reachability proof was headless only (owner 2026-11-29). | visual-checks/ai.md AI-20 | AI-20
 - BG-138 | open | A pot broken by dropping it bursts into flat-shaded boxes, not pieces of the pot (owner 2026-12-01, game). By design so far: debris is `Cuboid` boxes cut from the model's bounds (`mw_interaction::shell_pieces`, `mw_interaction_bevy/src/debris.rs:273`); wanted: fragments of the object's own mesh and texture; owner 2026-12-01: a new feature, not a loop row; plan: `superfargoth/docs/specs/interaction-fragments.md` (bake-time Voronoi fracture, rows IN49a-i incl. solidify + runtime worker fallback, owner 2026-12-01: in the plan, not for now). | IN1d2 | -
 - BG-139 | fix built on wt/interact (d65f6e6f, headless test), lands with its merge | A carried or thrown object breaks where it was placed, not where it hit: debris spawns on the registry placement pose (`object.translation`, `sf_interaction_bevy/src/debris.rs:230`), not the moved body's pose (owner 2026-12-01, a dropped pot). | - | -
+- BG-148 | open | Candelabras and some other fire lights offer no Snuff/Relight; only the carryable candles do (owner 2026-12-01, IN-19, Arrille's Tradehouse, exe 7406906a). | IN-19 | -
+- BG-149 | open | "Lean" is offered on the counter (E) but pressing it only walks the character toward it and nothing happens (owner 2026-12-01, IN-47b; lean clips are anim-blocked, IN3c, so the verb should not be offered yet or must do something). | IN-47b | -
+- BG-150 | open | The hold-E list fails as a menu: it only repeats the two E/Q actions, no highlight or cursor shows the selected row, the mouse has no cursor to point with, and the wheel and arrow keys don't move it; a carryable candle lists no Carry (owner 2026-12-01, IN-47b Q3). | IN-47b | -
+- BG-151 | open | Carry has no single standard: some objects that can be pushed or carried offer no Carry prompt, and a carryable candle's E is Snuff with no Carry (owner 2026-12-01: "we should maybe standardize how carry works"); needs one rule for which objects offer Carry and on which key (IN-CARRY-KEYS gave it only to def-less loose items). | IN-47b | -
 
 ## UI, screens, CSS theme
 
@@ -176,6 +180,8 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 ## Crime, law, stealth, locks and traps
 
 - BG-144 | open | A stolen-goods veto in barter shows no reason: Accept just closes the trade window and the merchant takes the item back (crime loop, 2026-12-01, LW-7). The veto labels `crime.stolen.confiscate` / `crime.stolen.refuse` (`sf_crime/src/stolen.rs:253`) have no Fluent text and the trade screen shows no veto message. | visual-checks/crime.md LW-7; `mw_rpg_bevy/src/dialogue/services.rs:792` | -
+- BG-152 | open | Arrille walks around while the player is talking to him (owner 2026-12-01, LW-7, Arrille's Tradehouse): an NPC in dialogue keeps following its schedule or wander. | LW-7 | -
+- BG-153 | open | A short dialogue offer popped up while walking; accepted from far away, the dialogue opened anyway and stayed stuck on screen (owner 2026-12-01, Arrille's Tradehouse, exe 7406906a): accepting should check the speaker is still in range, and the dialogue must close cleanly. | LW-7 | -
 
 ## Audio
 
