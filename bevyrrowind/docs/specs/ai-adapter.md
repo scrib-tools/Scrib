@@ -352,6 +352,9 @@ a `StatCommand` on the speaker); the unsaved `ai_settings` overlay and `Actor.ai
   rules); a high-Alarm witness's "intruder" line on trespass (OpenMW `reportCrime`) is crime's and AI30's.
 - *As built MWR1a (2026-12-01):* boot (`walkers::add`) and the live reload (`mw_exterior_bevy::ai_concerns`) both
   load through `reactions::load`, which keeps the db so flipping the switch rebuilds from the latest records.
+- *As built MWR1c (2026-12-01):* the same file overrides `sf.ai.concern_kind` `crowding` and `tailing` to say
+  `bark.greet` (Morrowind's Hello lines are the "what do you want?" at someone close; the generic `bark.notice` has no
+  vanilla line, so these barks were silent). Pressed stages confront silently; `weapon_drawn` keeps the generic concept.
 
 ## Crime, witnesses, guards (`mw_crime`; this section is the AI side only, the law is crime-adapter's)
 

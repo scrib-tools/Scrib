@@ -9,7 +9,15 @@
 // lines 80-105 @ b6bd7832), so a faction's members are its household. The faction relation therefore takes the rows
 // the framework gives kin (trespass, darkened, harm unknown, nuisance, loitering); harm a member saw stays a report
 // (the framework's faction row). Guard, owner and stranger rows are the framework's.
+//
+// What an NPC says when crowded or tailed (MWR1c, `sf.ai.concern_kind` `say` overrides): Morrowind's voice has no line
+// about a concern in general (`bark.notice` is silent), but its Hello lines are the NPC's "what do you want?" at a
+// stranger close by, the same answer GTA's NPCs give to someone standing too close or following them ("can I help
+// you?", world-reactions.md "As built AI50"). The pressed stages confront and say nothing here; a drawn weapon keeps
+// the generic concept (no vanilla line fits it).
 [
+  define(kind: "sf.ai.concern_kind", id: "crowding", value: (merge_by_room: false, say: "bark.greet")),
+  define(kind: "sf.ai.concern_kind", id: "tailing", value: (merge_by_room: false, say: "bark.greet")),
   define(kind: "sf.ai.concern_rule", id: "trespass.faction.known", value: (rung: Confront)),
   define(kind: "sf.ai.concern_rule", id: "trespass.faction.unknown", value: (rung: Investigate)),
   define(kind: "sf.ai.concern_rule", id: "darkened.faction.any", value: (rung: Tidy)),
