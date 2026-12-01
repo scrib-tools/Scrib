@@ -31,6 +31,9 @@
 //!   a call site in each; a sold honest copy leaves the stolen one hot (held still covers it).
 //! - **Log** ([`log_offences`]): one `crime: offence ...` line per filed offence, the proof line of
 //!   owner check LW-7 (`visual-checks/crime.md`) until reports and bounty show on screen.
+//! - **Bounty** ([`bounty`], `LW9b`): Morrowind's law rules for the host's reports, every cell's
+//!   jurisdiction, the player's bounty counters into `CrimeView::bounties` and the host's
+//!   `LawEffect(SetBounty)` back into them (Modern's `bounty` mirrors the current jurisdiction's).
 //! - **Not yet**: NPC keys, actor conditions for inventories (pickpocket is Stage 4).
 
 use std::collections::BTreeSet;
@@ -60,12 +63,16 @@ use sf_records::{RecordDb, RecordId, SourceId};
 use sf_rpg::service::{DealVeto, TradeLine};
 use sf_rpg::{ActorKey, Holder};
 use sf_script_bevy::PLAYER;
+use sf_stats_bevy::{StatCommand, StatSystems};
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 use tes3::esp::Cell;
 
+pub mod bounty;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_bounty;
 
 /// What the view reads of the content, found once at load.
 #[derive(Resource, Clone, Debug, Default)]
@@ -160,6 +167,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     let law = RefLaw::from_records(&db, &StandardLockRules(lock));
     info!("crime: {} object laws ({:?})", law.objects.len(), law.counts);
     let content = MwCrimeContent::new(&db, &law);
+    let jurisdictions = bounty::MwJurisdictions::from_records(&db, false);
+    let law_rules = bounty::law_rules(&mw_crime::MwCrimeGmst::from_db(&db), jurisdictions.0.classic);
     {
         let mut laws = app.world_mut().resource_mut::<ObjectLaws>();
         for (object, l) in law.objects {
@@ -167,6 +176,10 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         }
     }
     app.insert_resource(mw_rules())
+        .insert_resource(law_rules)
+        .insert_resource(jurisdictions)
+        .init_resource::<bounty::MwBountyState>()
+        .add_message::<StatCommand>()
         .insert_resource(content)
         .insert_resource(MwCrimeRecords(db))
         .init_resource::<LastExterior>()
@@ -178,7 +191,15 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
             FixedUpdate,
             (sync_view, forward_takes, confiscate_vetoed, reconcile_held).chain().before(CrimeHostSystems::Apply),
         )
-        .add_systems(FixedUpdate, (publish_vet, log_offences).after(CrimeHostSystems::Apply));
+        .add_systems(FixedUpdate, (publish_vet, log_offences).after(CrimeHostSystems::Apply))
+        .add_systems(
+            FixedUpdate,
+            bounty::sync_bounties
+                .after(StatSystems::Apply)
+                .after(CrimeHostSystems::Apply)
+                .before(CrimeHostSystems::Reports),
+        )
+        .add_systems(FixedUpdate, bounty::apply_law_effects.after(CrimeHostSystems::Reports));
 }
 
 /// One log line per filed offence (module docs).

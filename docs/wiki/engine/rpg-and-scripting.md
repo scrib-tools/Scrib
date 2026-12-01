@@ -172,8 +172,13 @@ started/arrived, reporter died/downed), `LawCommand::StopReport` and the `crime.
 Classic delivers), and on delivery charges once per crime in the report's jurisdiction from `CrimeView::bounties`:
 `LawEffect(SetBounty)` for the game's stat, `OffenceCommitted` the first time; `Description` reports hold their sum until
 `LawCommand::Identify`, `LawCommand::Pardon` pardons every id so far. Ledgers and open reports are saved in `sf/crime`. Not
-in the game yet: no witness query on this branch (the AI loop's `AiWitnesses`), so Bevyrrowind assesses nothing and its
-bounty stat is not yet fed from `LawEffect`.
+in the game yet: no witness query on this branch (the AI loop's `AiWitnesses`), so Bevyrrowind assesses nothing.
+
+Bounty in Bevyrrowind (`mw_crime_bevy/src/bounty.rs`, LW9b): Modern keeps one `bounty.<id>` counter per jurisdiction on the
+player's sheet (appended to the stat table); `bounty`, which dialogue and scripts read (`PcCrimeLevel`), mirrors the current
+jurisdiction's (the one at the player's place): a script's write lands in the current counter, a move shows the new place's.
+`sync_bounties` fills `CrimeView::bounties` before the reports; `apply_law_effects` writes `LawEffect(SetBounty)` back as
+`CounterSet` (log `crime: bounty <id> = <v>`). Classic: `bounty` only. Rules: `mw_offence_table`, Modern timeout cancels.
 
 ## Specs
 `superfargoth/docs/specs/rpg.md`, `stats.md`, `scripting.md`, `rule-hooks.md`, `services.md`, `crime.md`;

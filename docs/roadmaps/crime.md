@@ -137,7 +137,7 @@ resist, flee), pursues, searches, cools off, bounty kept; the journal names the 
 | A2 | Offence table, `commitCrime`, `reportCrime` at delivery to the crime's jurisdiction, `recordCrimeId` | `mw_crime` | LW2, LW0e | exact vs OpenMW; **done 2026-11-29** (6c38b613) |
 | A3 | Thresholds, `PayFine`/`PayFineThief`/`GoToJail` on the current jurisdiction, Classic skill loss, bed rule | `mw_crime` | LW5, A2, A3b | exact vs OpenMW; **done 2026-11-29** (578fb10a) |
 | A3b | Jurisdiction records + rows, `MwJurisdictionMap` (`at`/`of_law`), current-jurisdiction script/dialogue mapping, `MwCrimeScriptScope`, save/preset migration | `mw_crime` | LW5, A2 | exact; esm test prints the settlement table; **done 2026-11-29** (4941a66c) |
-| LW9 | `WitnessQuery` from AI8b, reports to AI22, bounty on delivery, `Pardon` | `scb`, `sf_ai_bevy` | LW2b, LW6, AI8b | stopped reporter files nothing |
+| LW9 | `WitnessQuery` from AI8b, reports to AI22, bounty on delivery, `Pardon` | `scb`, `sf_ai_bevy` | LW2b, LW6, AI8b | stopped reporter files nothing; crime side done 2026-12-01 (LW9a ff730337, LW9b bounty stats); game assess waits for the AI merge |
 | LW14 | Arrest: guard claim, dialogue options, flee/surrender into AI29 heat | `scb`, `ui` | LW5, LW9, DQ-15 | headless per option |
 | LW15 | Jail: local scene, confiscation, days passed (solo `PassTime`) or credited (co-op `Credit`), release; sentence + reports saved | `scb` | LW14, LW7 | resume; `PassTime` moves the clock, `Credit` never |
 | LW16 | Recognition: item `Disguise`, law/acquaintance tier, descriptions → AI23 | `scb`, `mw_crime` | LW9, AI23, Q2 | exact tiers |

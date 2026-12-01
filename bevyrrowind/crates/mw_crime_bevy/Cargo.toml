@@ -35,6 +35,8 @@ sf_interaction_bevy.workspace = true
 sf_records.workspace = true
 sf_rpg.workspace = true
 sf_script_bevy.workspace = true
+# `Stats`, `StatCommand`: the player's bounty counters (LW9b).
+sf_stats_bevy.workspace = true
 sf_world.workspace = true
 # `ActiveWorldspace`: where the player is.
 sf_world_bevy.workspace = true

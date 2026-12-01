@@ -5249,6 +5249,7 @@ dependencies = [
  "sf_records",
  "sf_rpg",
  "sf_script_bevy",
+ "sf_stats_bevy",
  "sf_tunables_bevy",
  "sf_vfs",
  "sf_world",

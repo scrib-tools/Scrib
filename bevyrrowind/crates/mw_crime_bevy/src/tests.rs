@@ -247,7 +247,7 @@ fn scheduled_lock_edges_lock_a_shop_door_at_the_script_default_and_open_it_at_mo
     assert_eq!(lock_of(&app, SHOP_DOOR), Some((20, true)));
 }
 
-fn install_db() -> Option<RecordDb> {
+pub(crate) fn install_db() -> Option<RecordDb> {
     let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
         eprintln!("no Morrowind install detected; skipping");
         return None;

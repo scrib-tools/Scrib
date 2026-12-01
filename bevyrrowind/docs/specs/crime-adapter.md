@@ -291,6 +291,27 @@ default). `jail_for` (closest marker in the caller's worldspace, else the first)
 not read, U), `to_modern`, `to_classic` (ids offset per jurisdiction, causes in tick order, held sums dropped). The esm test
 prints the table: 2887 cells (1383 by the default, 579 through doors), 8 prison markers.
 
+### Bounty stats (LW9b)
+
+- **Counters.** Modern: one `bounty.<id>` counter per jurisdiction row (`0..`, hidden; LW17 lists them), appended to the
+  stat table after `mw_stats::defs` (`MwTable::from_db_with`; saves find stats by key, so old saves load them as 0).
+  Classic: vanilla's `bounty` only.
+- **The single value.** `bounty` (`MwIdx::bounty`) is what every single-value reader reads (`GetPCCrimeLevel`, the
+  `PcCrimeLevel` filter, the arrest globals, `fDispCrimeMod`). In Modern it mirrors the current jurisdiction's counter
+  (`MwBountyMirror`, one step per fixed tick): a change made outside the mirror (a script's `Set/ModPCCrimeLevel`, the
+  console, an old save's one bounty) is written into the current counter, which is "writes touch the current one only"
+  and the old-save migration in one rule; otherwise `bounty` takes the current counter's value (a move into another
+  authority, a delivery). So dialogue and scripts need no jurisdiction argument; the arrest session's and the dialogue
+  law actor's jurisdiction take over `current` when LW14 / DQ-15 exist.
+- **Delivery.** The host's `LawEffect(SetBounty)` goes into the jurisdiction's counter (and `bounty` when current) as
+  `StatOp::CounterSet`; `CrimeView::bounties` is filled from the counters before the reports run.
+
+**As built (LW9b, 2026-12-01):** `mw_crime` `bounty.rs` (`bounty_stat_defs`, `bounty_stat_of`, `MwBountyMirror`),
+`mw_crime_bevy` `bounty.rs` (`law_rules`: `mw_offence_table`, Modern `Cancel` / Classic `Deliver`; `MwJurisdictions`;
+`sync_bounties` after the stat commands and before the reports; `apply_law_effects` after them; one `crime: bounty <id> =
+<v>` log line per charge). The assess system (`mw_assess` over the AI lane's `WitnessQuery`) waits for the AI merge.
+Test: `a_delivered_report_sets_the_bounty_dialogue_reads_per_jurisdiction` (real install).
+
 ## Sleeping in a bed (A3)
 
 `sleepInBed` (MM 927-952): werewolf and enemies nearby refuse; an owned bed is `commitCrime(SleepingInOwnedBed)`:
