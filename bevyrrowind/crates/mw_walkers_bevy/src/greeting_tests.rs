@@ -104,7 +104,7 @@ pub(super) fn hello_sheet(app: &App, key: u128, hello: f32) -> Stats {
 fn seen() -> AiAwareness {
     let cfg = AiPerceptionSettings::default().awareness;
     let mut meter = AiAwareness::default();
-    let sight = Stimulus::Sight { target: PLAYER, gain: 0.01, pos: home(), velocity: Vec3::ZERO };
+    let sight = Stimulus::Sight { target: PLAYER, gain: 0.01, pos: home(), velocity: Vec3::ZERO, concerned: true };
     meter.0.apply(&cfg, &sight, PerceptClock::new(TICK, 1.0 / 60.0));
     assert_eq!(meter.0.band(PLAYER), AwarenessBand::Unaware);
     meter

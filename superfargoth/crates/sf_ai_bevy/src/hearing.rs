@@ -58,7 +58,10 @@ use sf_world::{LinkId, Location, WorldspaceId};
 use crate::AiActor;
 use crate::alloc::AiTier;
 use crate::exec::AiExecutor;
-use crate::perception::{AiAwareness, AiEffectivePerception, AiObserver, AiPerceptionSettings, AiSightTimer};
+use crate::perception::{
+    AiAwareness, AiConcerning, AiEffectivePerception, AiObserver, AiPerceptionSettings, AiSightTimer, AiWatchful, Perceivable,
+    concerned,
+};
 use crate::sight::{AiPerceptClock, AiPerceptionSystems};
 
 /// A noise made in the world (ai.md "Noise"; UE `ReportNoiseEvent`): written by the game's emitters
@@ -223,9 +226,11 @@ fn hear_noise(
             Option<&AiEffectivePerception>,
             Option<&AiTier>,
             Option<&AiExecutor>,
+            Has<AiWatchful>,
         ),
         Without<Dormant>,
     >,
+    concerning: Query<&Perceivable, With<AiConcerning>>,
 ) {
     if noises.is_empty() {
         return;
@@ -244,7 +249,9 @@ fn hear_noise(
     // Both spaces unknown: one shared stand-in (the active worldspace).
     let active = WorldspaceId::new("");
     for ev in noises.read() {
-        for (actor, obs, mover, mut meter, mut timer, eff, tier, exec) in &mut listeners {
+        // `MA4g`: whether the source concerns every listener (few targets carry it).
+        let source_concerning = ev.source.is_some_and(|src| concerning.iter().any(|p| p.target == src));
+        for (actor, obs, mover, mut meter, mut timer, eff, tier, exec, watchful) in &mut listeners {
             // Tier 0 hears nothing (events only, ai.md "Tiers and budget").
             if ev.source == Some(PerceptTarget::Actor(actor.0)) || tier.is_some_and(|t| t.tier == Tier::Logical) {
                 continue;
@@ -283,6 +290,7 @@ fn hear_noise(
                 at: ev.at,
                 loudness_m: reach,
                 distance_m: path.path_m + door_m * path.closed_doors as f32,
+                concerned: concerned(watchful, source_concerning),
             };
             let heard = meter.0.apply(cfg, &Stimulus::Noise(noise), now);
             if let Some(notify) = ev.notify {

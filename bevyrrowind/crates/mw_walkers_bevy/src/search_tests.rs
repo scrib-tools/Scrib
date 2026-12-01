@@ -52,7 +52,7 @@ fn spawn(app: &mut App) -> bevy_ecs::entity::Entity {
     let e = spawn_wanderer(app, &nav_ws(), home(), 1, 11);
     app.world_mut()
         .entity_mut(e)
-        .insert((AiActor(ActorKey(1)), crate::sight::observer(MoverParams::default().height)));
+        .insert((AiActor(ActorKey(1)), crate::sight::observer(MoverParams::default().height), sf_ai_bevy::AiWatchful));
     e
 }
 
@@ -74,7 +74,7 @@ fn spawn_stationary_at(app: &mut App, post: WorldPos, yaw: f32, key: u128) -> be
             NavCorridor::new(ActorKey(key), mw_bake::nav::HUMANOID, ws, SPEED).with_filter(filter),
             Reaction::new(SPEED),
             AiActor(ActorKey(key)),
-            crate::sight::observer(MoverParams::default().height),
+            crate::sight::observer(MoverParams::default().height), sf_ai_bevy::AiWatchful,
         ))
         .id()
 }
@@ -589,7 +589,7 @@ fn wanderer_crowd_us(n: u16) -> (f64, f64) {
     for i in 0..n {
         let (x, z) = (f32::from(i % side) * step - 15.0, f32::from(i / side) * step - 15.0);
         let e = spawn_wanderer(&mut app, &nav_ws(), home().offset(Vec3::new(x, 0.0, z)), 1000 + u128::from(i), u64::from(i) + 7);
-        app.world_mut().entity_mut(e).insert((AiActor(ActorKey(1000 + u128::from(i))), crate::sight::observer(height)));
+        app.world_mut().entity_mut(e).insert((AiActor(ActorKey(1000 + u128::from(i))), crate::sight::observer(height), sf_ai_bevy::AiWatchful));
     }
     // Two seconds in: corridors planned, the first walks under way, the sight stagger settled.
     for _ in 0..(2 * HZ) {

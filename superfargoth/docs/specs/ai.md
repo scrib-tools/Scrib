@@ -334,6 +334,20 @@ rate. Bands and `LastSeen` feed world-state keys and drives.
   confidence, hops }`; listeners who hear it get it at `tick + (path_distance / notify_speed_mps + notify_react_s)`,
   confidence × `notify_confidence_mul`, `hops ≤ notify_max_hops`; it raises at most to Searching.
 - **As built (AI8c3, 2026-11-26):** [ai-as-built.md](ai-as-built.md#ai8c3-noise-over-portal-paths-2026-11-26)
+- **Who sight concerns (MA4g, 2026-12-01).** The bands are suspicion, not "I can see you": sight and a revealing
+  noise climb past Curious only when the observer has a *concern* about the target: the observer is on watch
+  (`AiWatchful`: a sentry, a guard of a restricted place, an actor hostile to all) or the target concerns everyone
+  (`AiConcerning`: wanted, trespassing, caught offending; written by crime / the game's rules); per-target hostility
+  joins the same rule with the combat drive (AI15). Without one, the level stops at `unconcerned_cap` (default 0,
+  Unaware): contact (`last_contact`) still refreshes (a level-0 entry is kept while its contact is under `decay_delay_s` old), so greetings and head looks work, but there is no turn, step,
+  search or Alerted. A non-revealing noise (a thrown cup) is a distraction for anyone; Touch, Damage and Notify are
+  unchanged. A level raised under a concern since gone decays while the target stays in view. Source: The Dark Mod
+  turns off visual stimuli between neutral AIs and keeps them between friends only for greetings
+  ([TDM issue 2752](https://bugs.thedarkmod.com/view.php?id=2752)); Hitman's security reacts to trespassing and
+  suspicious acts ([Hitman wiki, NPC](https://hitman.fandom.com/wiki/NPC)). Measured before: a villager ran Curious,
+  a 3 m step, a search and Alerted on a lawful player at 1.5 m within ~1 s (AI-13). Test levels mark sentries
+  `watchful: true` (`sf_level::Actor`; the perception lab's six guards). The HUD eye reads the same meter, so it
+  stays shut near peaceful NPCs; crime witnesses use the event-time check, not the meter.
 - **Asleep** (bed activity; night workers keep their schedule, owner 2026-11-25): no sight; only noise received at ≥
   `asleep_wake_m` wakes, as do Touch and Damage, then `groggy_s` of low alertness. Rain and storms scale sight range
   (`weather_sight_mul`) and mask noise (`weather_mask`); storms also send people to cover (AI27, [ai-freetime.md](ai-freetime.md)).
@@ -402,6 +416,7 @@ unless noted; `hearing_mul` and the other `PerceptionProfile` / `PerceptionState
 | band thresholds Curious / Suspicious / Searching; `band_hysteresis` | 0.1 / 0.35 / 0.65; 0.05 | 0-1, 0-0.3 |
 | `alert_hold_s` / `decay_delay_s`; decay Curious / Suspicious / Searching | 6 / 3; 0.10 / 0.05 / 0.02 | 0-60, 0-1 |
 | `noise_gain` / `noise_cap` / `noise_confidence` / `closed_door_m` | 0.5 / 0.65 / 0.5 / 8 | 0-1, 0-50 |
+| `unconcerned_cap` (MA4g; Industry: TDM issue 2752) | 0 | 0-1 |
 | storm `weather_mask` / `weather_sight_mul` | 0.6 / 0.6 | 0-1 |
 | `notify_speed_mps` / `notify_react_s` / `notify_confidence_mul` / `notify_max_hops` (hop rule reused by gossip, [ai-memory.md](ai-memory.md)) | 6 / 0.8 / 0.7 / 3 | 0.5-50, 0-5, 0-1, 0-8 |
 | `asleep_wake_m` / `groggy_s` | 12 / 4 | 0-100, 0-30 |

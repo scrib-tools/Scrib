@@ -107,6 +107,11 @@ pub struct Actor {
     /// any placed character; no `path` or `action` with it.
     #[serde(default)]
     pub ai: bool,
+    /// On watch: every target concerns it, so its awareness climbs the whole stealth ladder (a
+    /// sentry; without it a lawful player only gets a look and a greeting, ai.md "Who sight
+    /// concerns").
+    #[serde(default)]
+    pub watchful: bool,
 }
 
 /// A scripted walk: feet positions visited in order (the host steers its

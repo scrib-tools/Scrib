@@ -115,6 +115,7 @@ fn a_cellar_listener_hears_the_hall_through_the_open_door_by_path_metres() {
         at: footstep(1.0).at,
         loudness_m: 15.1,
         distance_m: 15.0,
+        concerned: true,
     });
     assert!((l - want.unwrap()).abs() < 1e-4, "{l} vs {want:?}");
 }

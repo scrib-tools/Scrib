@@ -98,7 +98,7 @@ fn sheet(app: &mut App) -> Entity {
 fn guard(app: &mut App) -> Entity {
     let params = MoverParams::default();
     app.world_mut()
-        .spawn((Mover::new(WorldPos::ORIGIN, 0.0, params, WorldPos::ORIGIN), AiActor(ActorKey(7)), crate::sight::observer(params.height)))
+        .spawn((Mover::new(WorldPos::ORIGIN, 0.0, params, WorldPos::ORIGIN), AiActor(ActorKey(7)), crate::sight::observer(params.height), sf_ai_bevy::AiWatchful))
         .id()
 }
 

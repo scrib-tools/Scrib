@@ -104,7 +104,7 @@ pub use logical::{
     step_logical,
 };
 pub use perception::{
-    AiAwareness, AiEffectivePerception, AiObserver, AiPerceptionProfile, AiPerceptionSettings, AiPerceptionStateDefs,
+    AiAwareness, AiConcerning, AiEffectivePerception, AiWatchful, concerned, AiObserver, AiPerceptionProfile, AiPerceptionSettings, AiPerceptionStateDefs,
     AiPerceptionStates, AiSightTimer, PERCEPTION_PROFILE_KIND, PERCEPTION_STATE_KIND, PERCEPTION_TUNABLES, Perceivable,
     PerceivablePose, add_perception_tunables, load_perception_states, register_perception_kinds,
 };
@@ -119,6 +119,8 @@ pub use sight::{
 mod alloc_tests;
 #[cfg(test)]
 mod ambient_tests;
+#[cfg(test)]
+mod concern_tests;
 #[cfg(test)]
 mod detection_tests;
 #[cfg(test)]

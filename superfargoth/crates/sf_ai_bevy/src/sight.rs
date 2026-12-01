@@ -53,7 +53,7 @@ use crate::alloc::AiTier;
 use crate::detection::{AiDetectionRules, AiVisibilityFactors, check_visibility};
 use crate::light::{AiLightExposure, LightScratch, sample_light};
 use crate::perception::{
-    AiAwareness, AiEffectivePerception, AiObserver, AiPerceptionProfile, AiPerceptionSettings,
+    AiAwareness, AiConcerning, AiEffectivePerception, AiWatchful, concerned, AiObserver, AiPerceptionProfile, AiPerceptionSettings,
     AiPerceptionStateDefs, AiPerceptionStates, AiSightTimer, Perceivable, PerceivablePose, add_perception_tunables,
 };
 
@@ -155,6 +155,8 @@ struct TargetSnap {
     light: Option<f32>,
     /// Its look without light and speed ([`AiVisibilityFactors::factors`]).
     factors: VisibilityFactors,
+    /// It carries [`AiConcerning`] (`MA4g`).
+    concerning: bool,
 }
 
 /// A queued sight check waiting for its ray: the gain it integrates (summed if a later check
@@ -167,6 +169,8 @@ struct PendingSight {
     chest: WorldPos,
     feet: WorldPos,
     velocity: Vec3,
+    /// The observer has a concern about the target (`MA4g`).
+    concerned: bool,
 }
 
 /// A sight check that found its target in sight this tick.
@@ -178,6 +182,7 @@ struct SightHit {
     gain: f32,
     pos: WorldPos,
     velocity: Vec3,
+    concerned: bool,
 }
 
 /// Reused buffers (no per-tick allocation once warm).
@@ -387,6 +392,7 @@ fn queue_sight(
         Option<&PerceivablePose>,
         Option<&AiLightExposure>,
         Option<&AiVisibilityFactors>,
+        Has<AiConcerning>,
     )>,
     mut observers: Query<
         (
@@ -398,6 +404,7 @@ fn queue_sight(
             &mut AiSightTimer,
             Option<&AiEffectivePerception>,
             Option<&AiTier>,
+            Has<AiWatchful>,
         ),
         Without<Dormant>,
     >,
@@ -414,7 +421,7 @@ fn queue_sight(
     // Grid prefilter: every target bucketed by XZ cell, sorted (cell, target) for a stable order.
     snaps.clear();
     let rules = &*rules.0;
-    for (entity, p, mover, pose, light, look) in &targets {
+    for (entity, p, mover, pose, light, look, concerning) in &targets {
         let from_mover = mover.map(|m| (m.loco.position, m.loco.motion.velocity));
         let Some((feet, velocity)) = from_mover.or(pose.map(|q| (q.feet, q.velocity))) else { continue };
         snaps.push(TargetSnap {
@@ -427,11 +434,12 @@ fn queue_sight(
             velocity,
             light: light.map(|l| l.0),
             factors: look.copied().unwrap_or_default().factors(),
+            concerning,
         });
     }
     snaps.sort_unstable_by_key(|t| (t.cell, t.target));
 
-    for (entity, actor, obs, mover, meter, mut timer, eff, tier) in &mut observers {
+    for (entity, actor, obs, mover, meter, mut timer, eff, tier, watchful) in &mut observers {
         let period = match tier.map(|t| t.tier) {
             Some(Tier::Logical) => continue,
             Some(Tier::Reduced) => reduced_period,
@@ -473,9 +481,18 @@ fn queue_sight(
                         alertness: meter.0.alertness(&eff.cfg, t.target, now),
                     };
                     let Some(gain) = sight_gain(&eff.sight, &s.sight, &s.budget, &check, dt) else { continue };
+                    let concerned = concerned(watchful, t.concerning);
                     if let Some(outcome) = cache.0.get(actor.0, t.target, eye, t.chest, now, &s.budget) {
                         if outcome.visible() {
-                            hits.push(SightHit { observer: actor.0, entity, target: t.target, gain, pos: t.feet, velocity: t.velocity });
+                            hits.push(SightHit {
+                                observer: actor.0,
+                                entity,
+                                target: t.target,
+                                gain,
+                                pos: t.feet,
+                                velocity: t.velocity,
+                                concerned,
+                            });
                         }
                         continue;
                     }
@@ -487,7 +504,7 @@ fn queue_sight(
                     // A check merged into a queued request adds its gain (the time it integrates).
                     let key = (actor.0, t.target);
                     let gain = pending.get(&key).map_or(0.0, |p| p.gain) + gain;
-                    pending.insert(key, PendingSight { observer: entity, gain, eye, chest: t.chest, feet: t.feet, velocity: t.velocity });
+                    pending.insert(key, PendingSight { observer: entity, gain, eye, chest: t.chest, feet: t.feet, velocity: t.velocity, concerned });
                 }
             }
         }
@@ -518,7 +535,15 @@ fn cast_rays<G: GroundProbe + Resource>(
             let _ = cache.0.insert(r.owner, target, p.eye, p.chest, clock.tick, r.outcome);
         }
         if r.outcome.visible() {
-            hits.push(SightHit { observer: r.owner, entity: p.observer, target, gain: p.gain, pos: p.feet, velocity: p.velocity });
+            hits.push(SightHit {
+                observer: r.owner,
+                entity: p.observer,
+                target,
+                gain: p.gain,
+                pos: p.feet,
+                velocity: p.velocity,
+                concerned: p.concerned,
+            });
         }
     }
 }
@@ -535,7 +560,7 @@ fn apply_sight(
     for h in hits.drain(..) {
         let Ok((mut meter, eff)) = observers.get_mut(h.entity) else { continue };
         let cfg = eff.map_or(&global.cfg, |e| &e.0.cfg);
-        let stimulus = Stimulus::Sight { target: h.target, gain: h.gain, pos: h.pos, velocity: h.velocity };
+        let stimulus = Stimulus::Sight { target: h.target, gain: h.gain, pos: h.pos, velocity: h.velocity, concerned: h.concerned };
         let _ = meter.0.apply(cfg, &stimulus, now);
     }
     for (mut meter, eff) in &mut observers {

@@ -251,6 +251,10 @@ pub struct ActorScript {
 /// AI drives it like any placed NPC (the AI lab, AIL-2a).
 fn script(mut commands: Commands, actors: Res<LevelActors>, fresh: Query<(Entity, &LevelActor, &Mover), Added<Mover>>) {
     for (entity, actor, mover) in &fresh {
+        // A sentry on watch (`MA4g`): its sight of any target climbs the stealth ladder.
+        if actors.0.get(actor.index).is_some_and(|s| s.def.watchful) {
+            commands.entity(entity).try_insert(sf_ai_bevy::AiWatchful);
+        }
         let Some(setup) = actors.0.get(actor.index).filter(|s| !s.def.ai) else { continue };
         let follower = setup.def.path.as_ref().map(|p| {
             let n = p.points.len();
@@ -472,7 +476,7 @@ mod tests {
     }
 
     fn setup(id: &str, ai: bool, i: usize) -> ActorSetup {
-        let def = sf_level::Actor { id: id.into(), spawn: "s".into(), outfit: None, path: None, action: None, ai };
+        let def = sf_level::Actor { id: id.into(), spawn: "s".into(), outfit: None, path: None, action: None, ai, watchful: false };
         ActorSetup { def, kind: "NPC_", placement: PlacementId(i as u128 + 1) }
     }
 
@@ -491,5 +495,30 @@ mod tests {
         let world = app.world();
         assert!(world.get::<Avoider>(ai).is_some() && world.get::<ActorScript>(ai).is_none(), "the ai actor lost its AI");
         assert!(world.get::<Avoider>(plain).is_none() && world.get::<ActorScript>(plain).is_some(), "the plain actor kept its AI");
+    }
+
+    /// `MA4g`: a `watchful` level actor (a sentry) comes on watch with its mover, a plain one does not;
+    /// every perception lab guard is watchful and no AI lab NPC is (they are villagers).
+    #[test]
+    fn watchful_level_actors_come_on_watch() {
+        let mut app = App::new();
+        let mut sentry = setup("guard", false, 0);
+        sentry.def.watchful = true;
+        add(&mut app, Arc::from(vec![sentry, setup("villager", true, 1)]));
+        let spawn = |app: &mut App, index: usize| {
+            let mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
+            app.world_mut().spawn((LevelActor { index }, mover)).id()
+        };
+        let (guard, villager) = (spawn(&mut app, 0), spawn(&mut app, 1));
+        app.update();
+        assert!(app.world().get::<sf_ai_bevy::AiWatchful>(guard).is_some());
+        assert!(app.world().get::<sf_ai_bevy::AiWatchful>(villager).is_none());
+
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../levels");
+        let read = |name: &str| Level::parse(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap();
+        let guards = read("perception-lab.ron").actors;
+        assert_eq!(guards.len(), 6);
+        assert!(guards.iter().all(|a| a.watchful), "every perception lab guard is on watch");
+        assert!(read("ai-lab.ron").actors.iter().all(|a| !a.watchful), "the AI lab's NPCs are villagers");
     }
 }

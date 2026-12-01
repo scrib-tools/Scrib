@@ -104,7 +104,7 @@ fn entry_lines_show_band_level_lkp_and_hold() {
     let cfg = AwarenessConfig::default();
     let mut meter = AwarenessMeter::new();
     let seen = PerceptClock::new(10, 0.5);
-    meter.apply(&cfg, &Stimulus::Sight { target: PLAYER, gain: 0.3, pos: wpos(Vec3::new(0.0, 0.0, 12.0)), velocity: Vec3::ZERO }, seen);
+    meter.apply(&cfg, &Stimulus::Sight { target: PLAYER, gain: 0.3, pos: wpos(Vec3::new(0.0, 0.0, 12.0)), velocity: Vec3::ZERO, concerned: true }, seen);
     let e = *meter.get(PLAYER).unwrap();
     let pct = (e.level * 100.0).round();
     let feet = wpos(Vec3::new(0.0, 0.0, 2.0));

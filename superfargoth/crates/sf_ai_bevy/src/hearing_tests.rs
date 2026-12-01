@@ -64,7 +64,7 @@ fn heard_just_inside_reach_not_just_outside() {
     // Exactly the core's gain for the attenuated reach and the straight-line distance.
     let cfg = app.world().resource::<AiPerceptionSettings>().awareness;
     let d = at.delta_f32(ears(&app, near)).length();
-    let noise = HeardNoise { source: Some(PLAYER), reveals_source: true, at, loudness_m: 20.0, distance_m: d };
+    let noise = HeardNoise { source: Some(PLAYER), reveals_source: true, at, loudness_m: 20.0, distance_m: d, concerned: true };
     assert_eq!(level(&app, near), cfg.noise_gain(&noise));
     assert_eq!(level(&app, far), None);
 }

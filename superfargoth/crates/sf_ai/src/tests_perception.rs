@@ -52,11 +52,11 @@ fn actor(n: u128) -> PerceptTarget {
 }
 
 fn sight(target: PerceptTarget, gain: f32) -> Stimulus {
-    Stimulus::Sight { target, gain, pos: pos(1.0), velocity: Vec3::X }
+    Stimulus::Sight { target, gain, pos: pos(1.0), velocity: Vec3::X, concerned: true }
 }
 
 fn noise(source: Option<PerceptTarget>, reveals: bool, loudness_m: f32, distance_m: f32) -> Stimulus {
-    Stimulus::Noise(HeardNoise { source, reveals_source: reveals, at: pos(2.0), loudness_m, distance_m })
+    Stimulus::Noise(HeardNoise { source, reveals_source: reveals, at: pos(2.0), loudness_m, distance_m, concerned: true })
 }
 
 fn level(m: &AwarenessMeter, t: PerceptTarget) -> Option<(f32, AwarenessBand)> {
@@ -152,7 +152,7 @@ fn alerted_holds_while_in_contact_then_drops_to_the_searching_floor() {
 #[test]
 fn noise_gain_falls_off_with_distance_and_never_alerts() {
     let c = cfg();
-    let heard = |d| HeardNoise { source: Some(PLAYER), reveals_source: true, at: pos(2.0), loudness_m: 16.0, distance_m: d };
+    let heard = |d| HeardNoise { source: Some(PLAYER), reveals_source: true, at: pos(2.0), loudness_m: 16.0, distance_m: d, concerned: true };
     assert_eq!(c.noise_gain(&heard(0.0)), Some(0.5));
     assert_eq!(c.noise_gain(&heard(4.0)), Some(0.375));
     assert_eq!(c.noise_gain(&heard(16.0)), Some(0.0), "heard iff d <= reach");
@@ -290,8 +290,8 @@ fn nan_infinite_and_negative_inputs_are_rejected() {
         sight(PLAYER, f32::NAN),
         sight(PLAYER, -0.1),
         sight(PLAYER, f32::INFINITY),
-        Stimulus::Sight { target: PLAYER, gain: 0.1, pos: bad_pos, velocity: Vec3::ZERO },
-        Stimulus::Sight { target: PLAYER, gain: 0.1, pos: pos(0.0), velocity: Vec3::splat(f32::NAN) },
+        Stimulus::Sight { target: PLAYER, gain: 0.1, pos: bad_pos, velocity: Vec3::ZERO, concerned: true },
+        Stimulus::Sight { target: PLAYER, gain: 0.1, pos: pos(0.0), velocity: Vec3::splat(f32::NAN), concerned: true },
         noise(Some(PLAYER), true, f32::NAN, 1.0),
         noise(Some(PLAYER), true, -4.0, 1.0),
         noise(Some(PLAYER), true, 16.0, f32::NAN),
@@ -444,4 +444,78 @@ fn a_search_hold_leaves_the_alerted_latch_unchanged_and_is_not_serialised() {
     let back: AwarenessMeter = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
     assert!(!back.get(PLAYER).unwrap().search_held());
     assert_eq!(level(&back, PLAYER), level(&m, PLAYER));
+}
+
+fn unconcerned(s: Stimulus) -> Stimulus {
+    match s {
+        Stimulus::Sight { target, gain, pos, velocity, .. } => Stimulus::Sight { target, gain, pos, velocity, concerned: false },
+        Stimulus::Noise(n) => Stimulus::Noise(HeardNoise { concerned: false, ..n }),
+        other => other,
+    }
+}
+
+/// `MA4g`: a target the observer has no concern about (a peaceful villager, a lawful player)
+/// stays Unaware however long it is seen, with contact refreshed (greetings and head looks read
+/// it); the same sight with a concern climbs to Alerted.
+#[test]
+fn unconcerned_sight_refreshes_contact_but_never_leaves_unaware() {
+    let c = cfg();
+    assert_eq!(c.unconcerned_cap, 0.0, "default: sight alone never raises an unconcerned target");
+    let (mut calm, mut watch) = (AwarenessMeter::new(), AwarenessMeter::new());
+    for t in 0..40 {
+        assert_eq!(calm.apply(&c, &unconcerned(sight(PLAYER, 0.25)), at(t)), StimulusOutcome::Raised(Unaware));
+        watch.apply(&c, &sight(PLAYER, 0.25), at(t));
+        calm.update(&c, at(t));
+        watch.update(&c, at(t));
+    }
+    assert_eq!(level(&calm, PLAYER), Some((0.0, Unaware)));
+    assert_eq!(calm.get(PLAYER).and_then(|e| e.last_contact), Some(39));
+    assert_eq!(level(&watch, PLAYER), Some((1.0, Alerted)));
+    // Out of view: forgotten once its contact is `decay_delay_s` (0.5 s = 4 ticks) old.
+    calm.update(&c, at(42));
+    assert!(calm.get(PLAYER).is_some());
+    calm.update(&c, at(43));
+    assert_eq!(calm.get(PLAYER), None);
+
+    // A cap set above Curious lets unconcerned sight reach that far, never past it.
+    let half = AwarenessConfig { unconcerned_cap: 0.25, ..cfg() };
+    let mut m = AwarenessMeter::new();
+    for t in 0..10 {
+        m.apply(&half, &unconcerned(sight(PLAYER, 0.125)), at(t));
+    }
+    assert_eq!(level(&m, PLAYER), Some((0.25, Curious)));
+}
+
+/// `MA4g`: an unconcerned source's footsteps are capped the same way; a noise that reveals no
+/// source (a thrown cup) still fills the distraction slot.
+#[test]
+fn unconcerned_revealing_noise_is_capped_and_distractions_are_unchanged() {
+    let c = cfg();
+    let mut m = AwarenessMeter::new();
+    for t in 0..10 {
+        m.apply(&c, &unconcerned(noise(Some(PLAYER), true, 16.0, 0.0)), at(t));
+    }
+    assert_eq!(level(&m, PLAYER), Some((0.0, Unaware)));
+    assert_eq!(m.apply(&c, &unconcerned(noise(None, false, 16.0, 2.0)), at(10)), StimulusOutcome::Distraction);
+    let mut heard = AwarenessMeter::new();
+    heard.apply(&c, &noise(Some(PLAYER), true, 16.0, 0.0), at(0));
+    assert_eq!(level(&heard, PLAYER), Some((0.5, Suspicious)));
+}
+
+/// `MA4g`: a level raised while the observer had a concern (a bounty since paid) decays while the
+/// target stays in plain view: unconcerned sight at the cap adds nothing and does not hold it.
+#[test]
+fn a_level_from_a_gone_concern_decays_while_the_target_stays_in_view() {
+    let c = cfg();
+    let mut m = AwarenessMeter::new();
+    m.apply(&c, &sight(PLAYER, 0.5), at(0));
+    assert_eq!(level(&m, PLAYER), Some((0.5, Suspicious)));
+    for t in 1..=40 {
+        m.apply(&c, &unconcerned(sight(PLAYER, 0.25)), at(t));
+        m.update(&c, at(t));
+    }
+    // Delay 4 ticks, then 1/128 per tick in Suspicious down to 0.3125 and 1/64 in Curious.
+    let (lvl, band) = level(&m, PLAYER).unwrap();
+    assert!(lvl < 0.5 && band != Suspicious, "level {lvl} band {band:?}");
+    assert_eq!(m.get(PLAYER).and_then(|e| e.last_contact), Some(40));
 }

@@ -60,7 +60,7 @@ fn guard(app: &mut App) -> Entity {
         .spawn((
             Mover::new(WorldPos::ORIGIN, 0.0, params, WorldPos::ORIGIN),
             AiActor(ActorKey(7)),
-            crate::sight::observer(params.height),
+            crate::sight::observer(params.height), sf_ai_bevy::AiWatchful,
         ))
         .id()
 }

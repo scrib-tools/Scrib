@@ -130,9 +130,12 @@ fn angle_diff(a: f32, b: f32) -> f32 {
 /// then Alerted + Routine for the rest of the 10 s, greeting `None`, zero Hello asks: the greeting
 /// read Alerted as "in combat" and reset every tick.
 ///
-/// After the fix, at 70 degrees: tick 12 Curious, 30 the reaction turns (`React`), 36 Suspicious,
-/// 54 Searching (`Search`), 60 Alerted (`Return`: back to its post and yaw), 117 `Routine`, 135
-/// Hello asked (two full greeting updates later): 123 ticks, about 2 s, from first sight.
+/// After the `AI-13` fix, at 70 degrees: tick 12 Curious, 30 the reaction turns (`React`), 36
+/// Suspicious, 54 Searching (`Search`), 60 Alerted (`Return`), 117 `Routine`, 135 Hello asked.
+///
+/// `MA4g` (ai.md "Who sight concerns"): a villager has no concern about a lawful player, so it
+/// keeps its routine: the band never leaves Unaware, no turn, step or search, and the greeting
+/// (which reads contact, not the band) asks Hello once.
 #[test]
 fn an_npc_that_sees_the_player_in_plain_view_greets_once_facing_it() {
     let mut app = app();
@@ -143,10 +146,21 @@ fn an_npc_that_sees_the_player_in_plain_view_greets_once_facing_it() {
     let samples = run(&mut app, e, 10 * HZ);
 
     let asked = samples.iter().position(|s| s.asks >= 1).expect("no Hello asked in 10 s");
-    let first_sight = samples.iter().position(|s| s.band != AwarenessBand::Unaware).expect("never saw the player");
-    eprintln!("first sight at tick {first_sight}, Hello asked at tick {asked}");
+    eprintln!("Hello asked at tick {asked}");
     assert_eq!(samples.last().unwrap().asks, 1, "greeted again while the player stayed");
-    assert!(samples[asked..].iter().all(|s| s.band == AwarenessBand::Alerted && s.phase == Phase::Routine), "{:?}", &samples[asked..]);
+    assert!(samples.iter().all(|s| s.band == AwarenessBand::Unaware && s.phase == Phase::Routine), "{samples:?}");
+}
+
+/// `MA4g`: the same NPC on watch (a sentry: [`sf_ai_bevy::AiWatchful`]) still climbs the stealth
+/// ladder against the same player, as the perception lab's guards do.
+#[test]
+fn a_watchful_npc_still_climbs_the_ladder_against_the_same_player() {
+    let mut app = app();
+    let e = npc(&mut app, 0.0);
+    app.world_mut().entity_mut(e).insert(sf_ai_bevy::AiWatchful);
+    player(&mut app, Vec3::new(0.0, 0.0, NEAR_M));
+    let samples = run(&mut app, e, 2 * HZ);
+    assert_eq!(samples.last().unwrap().band, AwarenessBand::Alerted);
 }
 
 /// The greeting's hold and turn, checked tick by tick from the ask (as `run`, with the hold).

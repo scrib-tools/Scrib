@@ -102,9 +102,10 @@ pub(crate) fn mover(at: Vec3, yaw: f32) -> Mover {
     Mover::new(wpos(at), yaw, MoverParams::default(), WorldPos::ORIGIN)
 }
 
-/// An observer at `at` facing +Z (yaw 0).
+/// An observer at `at` facing +Z (yaw 0), on watch ([`AiWatchful`]: every target concerns it, so
+/// its meter climbs the whole ladder, `MA4g`).
 pub(crate) fn observer(app: &mut App, key: u128, at: Vec3) -> Entity {
-    app.world_mut().spawn((AiActor(ActorKey(key)), AiObserver { eye_m: EYE }, mover(at, 0.0))).id()
+    app.world_mut().spawn((AiActor(ActorKey(key)), AiObserver { eye_m: EYE }, mover(at, 0.0), AiWatchful)).id()
 }
 
 pub(crate) fn target(app: &mut App, at: Vec3) -> Entity {
@@ -340,7 +341,7 @@ fn measure_sight_ms_per_tick() {
         let a = f32::from(i) / 48.0 * std::f32::consts::TAU;
         let at = Vec3::new(a.cos() * 15.0, 0.0, a.sin() * 15.0);
         let yaw = (-at.x).atan2(-at.z); // facing the centre
-        app.world_mut().spawn((AiActor(ActorKey(1000 + u128::from(i))), AiObserver { eye_m: EYE }, mover(at, yaw)));
+        app.world_mut().spawn((AiActor(ActorKey(1000 + u128::from(i))), AiObserver { eye_m: EYE }, mover(at, yaw), AiWatchful));
     }
     for _ in 0..60 {
         step(&mut app);
