@@ -216,6 +216,12 @@ broken/burnt/state = 24 h until the owner's tidy, AI24, exists; stock 0 = never 
 The game (`mw_interaction_bevy/src/reset.rs`) keeps it on `GameClock` and binds the tunables; stamps: break removal
 `Broken` and spill `Ephemeral` (`mw_rpg_bevy` `breakable.rs`), damage stage `Broken`, door and light state `State`.
 
+**As built (IN15c1, 2026-12-01).** The per-cell cap is lazy, like the windows: `PlacementOverlay::trim` runs right after
+`reconcile` on a cell becoming resident and resets the excess over `world.reset.cell_cap` (256; `ResetRules::cell_cap`)
+among the cell's deltas that may reset (a window that is not "never"), ephemeral first, then the oldest, then by id.
+Pinned, never-resetting and unstamped changes are neither counted nor evicted. Evicting at load keeps the rule "never in
+the player's view"; a cell the player fills past the cap keeps it until its next load.
+
 **As built (IN14a, 2026-11-27).** `sf_interaction/src/world_change.rs`: the 19 kinds above as `CHANGE_*` `TagId` rows
 (`SHIPPED_KINDS`, `change.<kind>`); `WorldChange { tick, kind, object, at, culprit: Option<UserKey>, owner:
 Option<ChangeOwner>, home, cause, detail }`. The core never names crime: `culprit` is the core's `UserKey` (host maps it to

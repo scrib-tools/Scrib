@@ -217,17 +217,55 @@ impl PlacementOverlay {
         now_ms: u64,
         ttl: impl Fn(PlacementId, Delta) -> Option<u64>,
     ) -> Vec<PlacementId> {
-        if self.deltas.is_empty() {
-            return Vec::new();
-        }
-        let home = indexed.iter().map(|p| p.placement.id).filter(|id| !self.placed.contains_key(id));
-        let mut ids: Vec<PlacementId> = home.chain(self.placed_in(worldspace, partition, cell)).collect();
-        ids.sort_unstable();
-        ids.dedup();
+        let mut ids = self.stamped_in(worldspace, partition, cell, indexed);
         ids.retain(|id| self.deltas.get(id).is_some_and(|d| ttl(*id, *d).is_some_and(|t| d.expired(now_ms, t))));
         for id in &ids {
             self.reset(*id);
         }
+        ids
+    }
+
+    /// The per-cell cap (world-reactions.md "Reset and persistence", `IN15c1`), after [`Self::reconcile`] on
+    /// the same cell load: while the cell holds more than `cap` deltas that may reset
+    /// (`resets(id, delta)`: the host's window is not "never"), the excess is [`Self::reset`],
+    /// ephemeral ones first, then the oldest (then by id). Pinned and unstamped changes are never
+    /// evicted and not counted. Returns the reset ids, sorted.
+    pub fn trim(
+        &mut self,
+        worldspace: &WorldspaceId,
+        partition: Partition,
+        cell: IVec3,
+        indexed: &[IndexedPlacement],
+        cap: usize,
+        resets: impl Fn(PlacementId, Delta) -> bool,
+    ) -> Vec<PlacementId> {
+        let mut ids: Vec<(bool, u64, PlacementId)> = self
+            .stamped_in(worldspace, partition, cell, indexed)
+            .into_iter()
+            .filter_map(|id| self.deltas.get(&id).filter(|d| resets(id, **d)).map(|d| (d.class != ResetClass::Ephemeral, d.born_ms, id)))
+            .collect();
+        if ids.len() <= cap {
+            return Vec::new();
+        }
+        ids.sort_unstable();
+        let mut out: Vec<PlacementId> = ids[..ids.len() - cap].iter().map(|(.., id)| *id).collect();
+        for id in &out {
+            self.reset(*id);
+        }
+        out.sort_unstable();
+        out
+    }
+
+    /// The stamped placements of one cell: its `indexed` ones not living elsewhere and the moved
+    /// or spawned ones living in it, sorted.
+    fn stamped_in(&self, worldspace: &WorldspaceId, partition: Partition, cell: IVec3, indexed: &[IndexedPlacement]) -> Vec<PlacementId> {
+        if self.deltas.is_empty() {
+            return Vec::new();
+        }
+        let home = indexed.iter().map(|p| p.placement.id).filter(|id| !self.placed.contains_key(id));
+        let mut ids: Vec<PlacementId> = home.chain(self.placed_in(worldspace, partition, cell)).filter(|id| self.deltas.contains_key(id)).collect();
+        ids.sort_unstable();
+        ids.dedup();
         ids
     }
 

@@ -250,6 +250,13 @@ fn damage_is_stamped_at_the_game_clock_and_an_override_shortens_its_reset() {
     assert_eq!(app.world().resource::<OverlayReset>().rules.window(ResetClass::Broken, PlaceKind::Wild), Some(HOUR));
     assert_eq!(reconcile(&app, 6 * HOUR), vec![CRATE]);
     assert_eq!(saved(&app, CRATE), None, "back intact");
+
+    // `IN15c1`: the per-cell cap follows its tunable too.
+    assert_eq!(app.world().resource::<OverlayReset>().rules.cell_cap, 256);
+    let cap = app.world().resource::<Tunables>().id_of(&sf_world::reset::CELL_CAP).expect("registered");
+    app.world_mut().resource_mut::<Tunables>().write(cap, 16, SetBy::Console).expect("a count");
+    app.update();
+    assert_eq!(app.world().resource::<OverlayReset>().rules.cell_cap, 16);
 }
 
 #[test]

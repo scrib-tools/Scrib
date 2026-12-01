@@ -1367,8 +1367,9 @@ impl Streaming {
                 (Some(o), Some(reset)) => {
                     let mut o = o.write().unwrap_or_else(PoisonError::into_inner);
                     let undone = o.reconcile(&ws, partition, cell, indexed, reset.now_ms, |_, d| reset.window(d));
-                    if !undone.is_empty() {
-                        log::info!("sf_world_bevy: {} expired changes reset in {ws} cell {cell}", undone.len());
+                    let trimmed = o.trim(&ws, partition, cell, indexed, reset.rules.cell_cap, |_, d| reset.window(d).is_some());
+                    if !undone.is_empty() || !trimmed.is_empty() {
+                        log::info!("sf_world_bevy: {} expired and {} over-cap changes reset in {ws} cell {cell}", undone.len(), trimmed.len());
                     }
                     o.apply(&ws, partition, cell, indexed)
                 }

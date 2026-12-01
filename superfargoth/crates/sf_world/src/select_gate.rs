@@ -36,6 +36,7 @@ pub const TUNABLES: &[&dyn AnyDef] =
         &crate::lod_screen::LOD_LIVE_BUDGET,
         &crate::park::PARK_LEFT,
         &crate::park::PARK_SETTLE_S,
+        &crate::reset::CELL_CAP,
         &crate::reset::EPHEMERAL_SETTLED_H,
         &crate::reset::EPHEMERAL_WILD_H,
         &crate::reset::BODY_SETTLED_H,

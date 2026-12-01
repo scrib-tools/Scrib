@@ -8,7 +8,7 @@
 //! tidies at the next schedule edge" needs the tidy behaviour (AI24); until then a settled change
 //! resets after one day, the longest a schedule edge is away.
 
-use sf_tunables::{AnyDef, Def, Source, def};
+use sf_tunables::{AnyDef, Def, Source, Unit, def};
 
 use crate::ResetClass;
 
@@ -30,17 +30,20 @@ pub enum PlaceKind {
     Pinned,
 }
 
-/// The reset window of each class in each place kind, game milliseconds (`None` = never).
+/// The reset window of each class in each place kind, game milliseconds (`None` = never), and
+/// the per-cell cap of deltas that may reset (`IN15c1`, `PlacementOverlay::trim`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResetRules {
     settled: [Option<u64>; 8],
     wild: [Option<u64>; 8],
+    /// Resettable deltas one cell keeps; the excess resets on the cell's next load.
+    pub cell_cap: usize,
 }
 
 impl Default for ResetRules {
     /// The tunables' defaults.
     fn default() -> Self {
-        let mut rules = Self { settled: [None; 8], wild: [None; 8] };
+        let mut rules = Self { settled: [None; 8], wild: [None; 8], cell_cap: usize::try_from(CELL_CAP.default_value()).unwrap_or(usize::MAX) };
         for (class, settled, wild) in WINDOWS {
             rules.set_hours(*class, PlaceKind::Settled, settled.default_value());
             rules.set_hours(*class, PlaceKind::Wild, wild.default_value());
@@ -50,10 +53,10 @@ impl Default for ResetRules {
 }
 
 impl ResetRules {
-    /// Never resets anything.
+    /// Never resets anything (no window; the cap counts only deltas with one).
     #[must_use]
     pub const fn never() -> Self {
-        Self { settled: [None; 8], wild: [None; 8] }
+        Self { settled: [None; 8], wild: [None; 8], cell_cap: usize::MAX }
     }
 
     /// The window of `class` in `place`, game milliseconds; `None` for never (a pinned class or place,
@@ -84,6 +87,12 @@ impl ResetRules {
         row[usize::from(class.id())] = ms;
     }
 }
+
+pub const CELL_CAP: Def<u32> = def!(count "world.reset.cell_cap" = 256)
+    .range(16, 4096)
+    .unit(Unit::Count)
+    .help("Changes that may reset one cell keeps in the save; the excess (junk first, then the oldest) resets on the cell's next load")
+    .source(Source::Reference("world-reactions.md \"Reset and persistence\": per-cell cap 256 deltas"));
 
 const fn hours(d: Def<f32>) -> Def<f32> {
     d.range(0.0, 8760.0)
@@ -145,6 +154,7 @@ pub const WINDOWS: &[(ResetClass, &Def<f32>, &Def<f32>)] = &[
 
 /// The reset tunables, for `sf_world`'s list.
 pub const RESET_TUNABLES: &[&dyn AnyDef] = &[
+    &CELL_CAP,
     &EPHEMERAL_SETTLED_H,
     &EPHEMERAL_WILD_H,
     &BODY_SETTLED_H,
@@ -198,6 +208,7 @@ mod tests {
         let classes: Vec<ResetClass> = WINDOWS.iter().map(|w| w.0).collect();
         let expected: Vec<ResetClass> = ResetClass::ALL.into_iter().filter(|c| *c != ResetClass::Pinned).collect();
         assert_eq!(classes, expected);
-        assert_eq!(RESET_TUNABLES.len(), 2 * WINDOWS.len());
+        assert_eq!(RESET_TUNABLES.len(), 2 * WINDOWS.len() + 1);
+        assert_eq!(ResetRules::default().cell_cap, 256);
     }
 }

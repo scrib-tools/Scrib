@@ -170,6 +170,55 @@ fn reconcile_resets_the_cell_s_expired_deltas_whole_and_nothing_else() {
     assert_eq!(o.deltas().count(), 0);
 }
 
+/// `IN15c1`: over the per-cell cap, a cell load resets the excess of its resettable deltas, junk
+/// first, then the oldest; never-resetting ("never" window), pinned, unstamped and other-cell
+/// changes are neither counted nor evicted.
+#[test]
+fn trim_resets_the_cell_s_excess_junk_first_then_the_oldest() {
+    let params = IndexParams::default();
+    let at = |x: f64| DVec3::new(x, 1.0, 10.0);
+    let crate_ = placement("crate", at(10.0), Some("small.mesh"), PlacementClass::Dynamic);
+    let chair = placement("chair", at(20.0), Some("small.mesh"), PlacementClass::Dynamic);
+    let door = placement("door", at(30.0), Some("small.mesh"), PlacementClass::Door);
+    let stock = placement("stock", at(35.0), Some("small.mesh"), PlacementClass::Dynamic);
+    let taken = placement("taken", at(40.0), Some("small.mesh"), PlacementClass::Dynamic);
+    let far = placement("far", at(150.0), Some("small.mesh"), PlacementClass::Dynamic);
+    let all = vec![crate_.clone(), chair.clone(), door.clone(), stock.clone(), taken.clone(), far.clone()];
+    let (pages, _) = build_pages(&params, all, &models);
+    let page = &pages[0];
+    let home = params.partition.cell_of(crate_.transform.pos);
+    let indexed = page.cell(home).map_or(&[][..], |c| &c.placements[..]);
+
+    let mut o = PlacementOverlay::new();
+    o.remove(crate_.id);
+    o.mark(crate_.id, ResetClass::Broken, 0);
+    o.move_to(&chair, &Location::new(ws("world"), WorldPos::from_f64(at(22.0))), Quat::IDENTITY);
+    o.mark(chair.id, ResetClass::Broken, 20);
+    o.set_state(door.id, "door", vec![1]);
+    o.mark(door.id, ResetClass::State, 10);
+    let junk = o.spawn(ws("world"), placement("junk", at(14.0), None, PlacementClass::Dynamic));
+    o.mark(junk, ResetClass::Ephemeral, 50);
+    o.remove(stock.id);
+    o.mark(stock.id, ResetClass::Stock, 0);
+    o.remove(taken.id);
+    o.remove(far.id);
+    o.mark(far.id, ResetClass::Broken, 0);
+    // Stock never resets here, so it is neither counted nor evicted.
+    let resets = |_: PlacementId, d: Delta| d.class != ResetClass::Stock;
+
+    // Four resettable deltas: a cap of four or more trims nothing.
+    assert!(o.trim(&ws("world"), page.partition, home, indexed, 4, resets).is_empty());
+    // Cap two: the junk (newest, but junk), then the oldest, the crate (0), go; door (10) and chair (20) stay.
+    let mut want = vec![junk, crate_.id];
+    want.sort_unstable();
+    assert_eq!(o.trim(&ws("world"), page.partition, home, indexed, 2, resets), want);
+    assert!(!o.is_spawned(junk) && !o.is_removed(crate_.id) && o.delta(crate_.id).is_none());
+    assert!(o.placed(chair.id).is_some() && o.state(door.id, "door").is_some());
+    assert!(o.is_removed(stock.id) && o.is_removed(taken.id) && o.is_removed(far.id), "never, unstamped, other cell");
+    // Again at the same cap: nothing more.
+    assert!(o.trim(&ws("world"), page.partition, home, indexed, 2, resets).is_empty());
+}
+
 /// `IN15a`: an overlay saved before the deltas (format v1) still loads, with none.
 #[test]
 fn a_v1_overlay_loads_with_no_deltas() {
