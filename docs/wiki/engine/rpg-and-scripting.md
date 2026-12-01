@@ -205,6 +205,9 @@ Jail (`sf_crime_bevy/src/jail.rs`, LW15a): `CrimeSentences` holds each started s
 `JailRequest::Begin { player, place }`; after `crime.jail.scene_s` (12 s, fixed ticks) the sentence is served: the days pass
 (`AdvanceTime`, solo) or are credited (`CreditDays`, co-op), `CrimeJurisdictions::jail` rules apply (default a `Jailed` fact),
 `MoveTo` the release place, `SentenceServed`. An unserved sentence is saved and waits for a new `Begin` after a load.
+In Bevyrrowind (`mw_crime_bevy/src/jail.rs`, LW15b) the guard's `GoToJail` closes its window (`JailDue`), the door fade takes the
+player to the jurisdiction's closest `prisonmarker` (jail and release), the days pass as a sleep (`StatOp::Rest` +
+`Rpg::pass_time`; Classic loses one random skill level a day) and `GetPCInJail` clears; a loaded sentence begins again at once.
 
 ## Specs
 `superfargoth/docs/specs/rpg.md`, `stats.md`, `scripting.md`, `rule-hooks.md`, `services.md`, `crime.md`;

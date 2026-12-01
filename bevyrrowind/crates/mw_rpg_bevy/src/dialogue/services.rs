@@ -859,7 +859,8 @@ impl Rpg {
     /// and a calendar, the `MWScript` calendar globals follow the clock ([`sync_clock`], one
     /// source); without (headless, interiors before the exterior plugin), they advance here, the
     /// ones the game declares (`GameHour`, `DaysPassed`, `Day`, `Month`, `Year`;
-    /// [`Rpg::game_time`] reads the first two). Single player: time passes.
+    /// [`Rpg::game_time`] reads the first two). Single player: time passes. Also crime's jail
+    /// (`mw_crime_bevy`, `LW15b`: the days pass as a rest does).
     /// TODO(co-op, services.md "Co-op"): a party rest request, the time skipped when the vote
     /// fails or is pending.
     #[allow(
@@ -867,7 +868,7 @@ impl Rpg {
         clippy::cast_possible_truncation,
         reason = "calendar globals are small whole numbers stored as f32"
     )]
-    fn pass_time(&mut self, hours: f32) {
+    pub fn pass_time(&mut self, hours: f32) {
         if self.clock_calendar {
             self.sky_hours += hours;
             info!("services: {hours} h passed (the clock skips; the calendar globals follow)");

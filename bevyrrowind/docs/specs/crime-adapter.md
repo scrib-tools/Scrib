@@ -238,6 +238,15 @@ one), closes it (`ArrestEvent::Settled`), effects as `LawEffect`. `apply_arrest_
 `Confiscate` into the `stolen_goods` of the prison `jail_for` leads to (`MwCrimeContent::evidence`), chest locked at 50;
 `Holster`, heat, fight, jail logged for their rows. `CrimeView::gold` = `gold_001` carried.
 
+**As built (LW15b, 2026-12-01):** `mw_crime_bevy` `jail.rs`. `begin_jail` (Update): `JailDue` (the guard's window
+closed) -> `jail_for(sentence jurisdiction, player place)` -> `sf_world_bevy::StartTravel` of the `DoorUser` camera to the
+marker (eye height, facing north: the marker's yaw is not kept) and `JailRequest::Begin` there (the marker is also the
+release, as OpenMW); a resumed sentence begins at once, no travel, `JailStatus { in_jail: true }`. Classic installs
+`MwClassicJail` (the 27 table skills, seed `splitmix64(game day)`) before each begin. `apply_jail_effects`: `AdvanceTime` =
+`StatOp::Rest { sleep: true }` (jail screen `rest(days x 24, true)`) + `Rpg::pass_time` (clock, calendar, AI skips, as a rest
+service), `RaiseSkill` = `StatOp::RaiseSkill { Penalty }`, `SentenceServed` -> `JailStatus { in_jail: false }`; `MoveTo` not
+applied. No on-screen jail text yet (OpenMW's progress bar): the scene is the fade and the wait.
+
 ## Jurisdictions (A3b)
 
 Owner Q3 (2026-11-26): a Hla Oad bounty does not follow the player into Telvanni towns; TR needs the same. Modern:

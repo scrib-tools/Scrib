@@ -5,7 +5,7 @@
 //! - **Records** ([`sync_jurisdictions`], at start and whenever the `crime.*` arrest tunables change): one
 //!   `Jurisdiction` per [`MwJurisdictions`] def through `mw_crime::mw_jurisdiction` (Modern: the ladder from
 //!   `CrimeArrestSettings::ladder`; Classic: `iCrimeThreshold` and its multiplier), its jail the closest
-//!   prison marker it owns (`MwJurisdictionMap::jail_for`; LW15 re-resolves it from the player's place);
+//!   prison marker it owns (`MwJurisdictionMap::jail_for`; `crate::jail` re-resolves it from the player's place);
 //!   options `mw_arrest_options`, law `mw_law` (fine = bounty, `iDaysinPrisonMod` days), murder
 //!   `mw.crime.murder`.
 //! - **The screen** ([`settle_dialogue_calls`]): a guard's result script calls `PayFine`, `PayFineThief` or
@@ -18,8 +18,8 @@
 //!   `Confiscate` moves the stolen pieces the player holds into the `stolen_goods` chest of the prison the
 //!   jurisdiction's closest marker leads to and locks it at 50 (`mw_crime::confiscate_to_chest`, `OpenMW`
 //!   `World::confiscateStolenItems`, `worldimp.cpp` 3515-3537 at `ca5e2576`). `Holster` is the player's
-//!   combat stance (not this lane): logged. `Heat`, `GuardFights` (AI29), `MoveTo`, `SentenceStarted`
-//!   (LW15) are logged until their rows apply them. One `crime: arrest ...` line each.
+//!   combat stance (not this lane): logged. `Heat`, `GuardFights` (AI29) are logged until their rows apply
+//!   them; the jail's effects are `crate::jail`'s (`LW15b`). One `crime: arrest ...` line each.
 
 use std::sync::Arc;
 
@@ -189,8 +189,18 @@ pub fn apply_arrest_effects(mut effects: MessageReader<LawEffect>, mut w: Arrest
         match e {
             CrimeEffect::TakeGold { player, amount } => take_gold(&mut w, *player, *amount),
             CrimeEffect::Confiscate { player, jurisdiction } => confiscate(&mut w, *player, jurisdiction),
-            CrimeEffect::SetBounty { .. } | CrimeEffect::Pardon(_) => {}
-            // Holster (the combat stance), heat and the fight (AI29), the jail (LW15): their rows apply them.
+            // Bounty and pardon: `crate::bounty`. The jail: `crate::jail` (the marker is the jail and the
+            // release, so `MoveTo` is not applied).
+            CrimeEffect::SetBounty { .. }
+            | CrimeEffect::Pardon(_)
+            | CrimeEffect::SentenceStarted(_)
+            | CrimeEffect::MoveTo { .. }
+            | CrimeEffect::AdvanceTime { .. }
+            | CrimeEffect::CreditDays { .. }
+            | CrimeEffect::Jailed { .. }
+            | CrimeEffect::RaiseSkill { .. }
+            | CrimeEffect::SentenceServed { .. } => {}
+            // Holster (the combat stance), heat and the fight (AI29): their rows apply them.
             other => info!("crime: arrest effect {other:?}"),
         }
     }

@@ -5230,6 +5230,7 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_log",
+ "bevy_math",
  "bevy_time",
  "mw_crime",
  "mw_game_core",

@@ -40,6 +40,9 @@
 //! - **Arrest** ([`arrest`], `LW14b`): Morrowind's jurisdiction records, options and law in the host's
 //!   `CrimeJurisdictions`; the guards' `PayFine` / `PayFineThief` / `GoToJail` settle the open arrest; gold
 //!   taken, stolen goods into the prison's evidence chest; the player's gold into `CrimeView::gold`.
+//! - **Jail** ([`jail`], `LW15b`): `GoToJail`'s second step travels the player to the closest prison marker and
+//!   begins the host's sentence there; served, the days pass as a rest (Classic loses a skill a day) and
+//!   `GetPCInJail` clears; a saved sentence begins again on load.
 //! - **Not yet**: NPC keys, actor conditions for inventories (pickpocket is Stage 4).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -77,6 +80,7 @@ use tes3::esp::Cell;
 pub mod arrest;
 pub mod bounty;
 pub mod concern;
+pub mod jail;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -85,6 +89,8 @@ mod tests_arrest;
 mod tests_bounty;
 #[cfg(test)]
 mod tests_concern;
+#[cfg(test)]
+mod tests_jail;
 
 /// What the view reads of the content, found once at load.
 #[derive(Resource, Clone, Debug, Default)]
@@ -199,6 +205,9 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .insert_resource(jurisdictions)
         .insert_resource(arrest::MwLaw { gmst })
         .add_message::<mw_rpg_bevy::dialogue::crime_hooks::MwCrimeScriptCall>()
+        .add_message::<mw_rpg_bevy::dialogue::crime_hooks::JailDue>()
+        .add_message::<mw_rpg_bevy::dialogue::crime_hooks::JailStatus>()
+        .add_message::<sf_world_bevy::StartTravel>()
         .init_resource::<bounty::MwBountyState>()
         .add_message::<StatCommand>()
         .insert_resource(content)
@@ -228,7 +237,9 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
                 .after(CrimeHostSystems::Arrest)
                 .before(CrimeHostSystems::Concern),
         )
-        .add_systems(FixedUpdate, concern::log_concerns.after(CrimeHostSystems::Concern));
+        .add_systems(FixedUpdate, concern::log_concerns.after(CrimeHostSystems::Concern))
+        .add_systems(Update, jail::begin_jail)
+        .add_systems(FixedUpdate, jail::apply_jail_effects.after(CrimeHostSystems::Jail));
 }
 
 /// One log line per filed offence (module docs).
