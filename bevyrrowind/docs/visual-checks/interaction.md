@@ -39,7 +39,7 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Do: face a dock crate or barrel (not a chest), press `Delete`; then another; then leave the area and come back.
 - Ask (yes/no): (1) Does the aimed crate or barrel vanish at once, model and collision (you can walk through where it stood), with nothing else around it vanishing? (2) After leaving and coming back, is it still gone?
 - Known, not part of this check: debris and spill have their own checks (IN-1d, IN-38b3); chests, quest crates and decorative urns don't break; pots indoors not re-asked here.
-- Status: **awaiting owner** (fix built 2026-11-29, BG-42). Was blocked, owner 2026-11-27 (exe main 5b29ccaa): no CONT in the table (`breakables: 64 records (Pottery 31, Glass 30)`).
+- Status: **PASS 2026-12-01** (owner, exe main 7406906a): (1) vanishes at once, its contents spawn, nothing else vanishes; (2) still broken after leaving and coming back. Seen: pieces shrink as they fade (BG-155), baskets don't break (BG-156), the player walks through NPCs (BG-28).
 
 
 ### IN-15: A broken crate stays broken, then comes back after 10 days (`owner_launch.sh view "Seyda Neen"`; IN15a-c3)
@@ -48,7 +48,7 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Do: break a dock crate with `Delete`; save, load. Console `day +1`; save, load. Console `day +10`, look at the spot; save, load.
 - Ask (yes/no): (1) After the first load, is the crate still gone? (2) A day later, after a load, still gone? (3) Right after `day +10`, while you look at the spot, does nothing pop back in front of you? (4) After the last load, is the crate back whole, in its old place?
 - Known, not part of this check: towns are not yet tidied sooner than the wild (10 days everywhere); leaving and coming back resets only once the cells unloaded, a save and load is the sure reload.
-- Status: **awaiting owner** (registered 2026-12-01).
+- Status: **PASS on (1), (2), (4) 2026-12-01** (owner, exe main 7406906a): gone after a load, gone a day later, back whole after `day +10` and a load; (3) answered "no", wording ambiguous, asked again.
 
 ### IN-38b3: A broken barrel or crate spills its contents (`owner_launch.sh view "Seyda Neen"`; IN38b3)
 - Kind: game location (dev build), player mode, default flags, daytime, the dock barrels (as IN-38: a dev start keeps chargen's containers). Proof in `last.log`: per press `interact: dev break: ... blunt on <container id>` then, for one that holds something, `spill <id>: N of M stacks` (N > 0; the drinks barrel `chargenbarrel_01_drinks` logs 4 of 4).
@@ -56,7 +56,7 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Do: break the dock barrels and crates with `Delete` (5 of the 8 hold something; the drinks barrel stands in cell -2,-10); look at the spot of one that spilled; face one item, tap E; save, load.
 - Ask (yes/no): (1) Where a spilling barrel or crate stood, do its items (bottles, gold, a shield...) appear and settle on the dock, none stuck in the boards or flying off? (2) Does E on one take it into your inventory? (3) After the load, are the items you left still there?
 - Known, not part of this check: a hard hit can lose some pieces (overkill); spilled junk clears after a game day out of view (IN-15's rule); a new game's census officer hides these containers.
-- Status: **awaiting owner** (registered 2026-12-01).
+- Status: **PASS 2026-12-01** (owner, exe main 7406906a): (1) items settle on the dock; (2) E takes one; (3) still there after a load.
 
 ### IN-1d: Debris of a broken crate, barrel or pot (`owner_launch.sh view "Seyda Neen"`; IN1c + IN1d1-d2)
 - Kind: game location (dev build), player mode, default flags, daytime, the crates and barrels by the docks, then a loose clay pot indoors (Arrille's Tradehouse). Proof in `last.log`: per first break of a base `interact: debris: mw_debris:<base> cut, N pieces (Bounds)` (`Radius` = no visuals were found: flat-coloured cubes, report it).
