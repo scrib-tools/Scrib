@@ -223,6 +223,26 @@ pub struct ContainerOpened {
     pub owned: bool,
 }
 
+/// Where a take came from ([`ItemsTaken`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TakenSource {
+    /// A loose item picked up from the world.
+    Placement(PlacementId),
+    /// A holder's store: a container's (`Holder::Actor(ActorKey(placement.0))`) or an actor's.
+    Holder(Holder),
+}
+
+/// Host, after a take: the player now holds `count` more of `item` (the id it went in as: a
+/// gold pile as [`GOLD`]) from `from`. The crime host (`mw_crime_bevy`) reads it for ownership and
+/// theft (crime LW-WIRE).
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct ItemsTaken {
+    pub player: PlayerId,
+    pub from: TakenSource,
+    pub item: RecordId,
+    pub count: u32,
+}
+
 /// After `dialogue::add` (the `Rpg` host) and `scripts::add` (activations).
 pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     let Some(db) = db else { return };
@@ -230,6 +250,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .insert_resource(RefOwners::from_records(&db))
         .insert_resource(ItemRecords(db))
         .add_message::<TakeRequest>()
+        .add_message::<ItemsTaken>()
         .add_message::<ContainerOpened>()
         .add_message::<UseApproved>()
         // After the activation pipeline's default step (after the script slot), the same frame.
@@ -296,6 +317,7 @@ pub fn apply_takes(world: &mut World, reader: &mut SystemState<MessageReader<'st
                 let mut rpg = world.resource_mut::<Rpg>();
                 let item = give(&mut rpg.state, request.player, &request.record, count, attrs);
                 info!("take: {count} {item} from {} (now {})", request.record, rpg.state.pc.loadout.count(&item));
+                world.write_message(ItemsTaken { player: request.player, from: TakenSource::Placement(request.target), item, count });
             }
             TakeKind::Container => {
                 let removed = world.get_resource::<WorldOverlay>().is_some_and(|o| o.0.read().unwrap_or_else(PoisonError::into_inner).is_removed(request.target));
@@ -653,6 +675,7 @@ mod tests {
         let mut app = App::new();
         crate::dialogue::add_ui_router(&mut app);
         app.add_message::<TakeRequest>()
+            .add_message::<ItemsTaken>()
             .add_message::<ContainerOpened>()
             .add_message::<ContainerEvent>()
             .insert_resource(Rpg::new(db.clone()).unwrap())

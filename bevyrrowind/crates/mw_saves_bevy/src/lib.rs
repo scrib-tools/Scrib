@@ -327,6 +327,8 @@ pub fn register(app: &mut App) {
     ))
     // Every actor's directive stack (scripted AITravel, followers...), by stable actor key.
     .add_save_section(sections::ai(sf_ai_bevy::ai_save, sf_ai_bevy::ai_load))
+    // Locks, traps and ownership play changed, each player's stolen goods (crime LW7, LW-WIRE).
+    .add_save_section(sections::crime(sf_crime_bevy::crime_save, sf_crime_bevy::crime_load))
     // What `GetAIPackageDone` / `GetCurrentAIPackage` read (load replaces the runs wholesale).
     .add_save_section(SaveSection::value(
         SectionKey::new(OWNER, AI_RUNS).expect("valid key"),

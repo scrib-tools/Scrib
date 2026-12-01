@@ -1,0 +1,54 @@
+[package]
+name = "mw_crime_bevy"
+description = "Morrowind's crime host wiring (crime LW-WIRE): sf_crime_bevy's host with Morrowind's rules, object laws from the CELL refs, the game's view, takes into theft and the barter stolen-goods veto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# A thin Bevy shell (build-perf.md rule 1): the rules are `mw_crime` (Bevy-free) and `sf_crime_bevy`.
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
+# The player's character key and body (`PlayerCharacter`, `PlayerBody`).
+mw_game_core.workspace = true
+# `RefLaw`, `MwOffence`, `merchant_view`, `is_gold`, `STOLEN_GOODS`: the adapter's data and rules.
+mw_crime.workspace = true
+# `StolenVet`, `trade_item`: the barter seam and item values.
+mw_rpg.workspace = true
+# `ItemsTaken`, `Rpg`, `DialogueSheets`: the take paths, globals, game day and the vetter's slot.
+mw_rpg_bevy.workspace = true
+# The exterior worldspace id (cooling measures outdoors).
+mw_world.workspace = true
+# `ActionBody`: the player's position.
+sf_action_bevy.workspace = true
+sf_coords.workspace = true
+sf_crime.workspace = true
+# The host this crate configures and feeds.
+sf_crime_bevy.workspace = true
+sf_ids.workspace = true
+# `VERB_OPEN`.
+sf_interaction.workspace = true
+sf_interaction_bevy.workspace = true
+sf_records.workspace = true
+sf_rpg.workspace = true
+sf_script_bevy.workspace = true
+sf_world.workspace = true
+# `ActiveWorldspace`: where the player is.
+sf_world_bevy.workspace = true
+tes3 = { workspace = true, features = ["esp"] }
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy_time = { workspace = true, features = ["std"] }
+sf_tunables_bevy.workspace = true
+# The Arrille's Tradehouse test over the real install (skipped without one).
+mw_install.workspace = true
+mw_records.workspace = true
+mw_vfs.workspace = true
+sf_vfs.workspace = true
+
+[lints]
+workspace = true

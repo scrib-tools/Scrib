@@ -45,7 +45,7 @@ use mw_stats::{MwGmst, SKILLS};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::service::{
     DealTotals, DealVeto, EntryId, EntryRefusal, HaggleOutcome, Holdings, LabelRef, PurseRule, QuoteLine, ServiceCtx,
-    ServiceEffect, ServiceEntry, ServiceKind, ServiceOffer, ServiceRules, ServiceShape, TradeSession,
+    ServiceEffect, ServiceEntry, ServiceKind, ServiceOffer, ServiceRules, ServiceShape, TradeLine, TradeSession,
 };
 use sf_rpg::{ActorKey, AttrValue, Attrs, ConversationCtx, Holder, ItemStack, PlayerId};
 use smallvec::SmallVec;
@@ -419,6 +419,27 @@ pub trait MwTradeHost: Holdings {
         let _ = (player, provider);
         None
     }
+    /// The provider's primary faction (its NPC record's), for the stolen-goods veto. `None`: none.
+    fn provider_faction(&self, provider: ActorKey) -> Option<RecordId> {
+        let _ = provider;
+        None
+    }
+}
+
+/// The stolen-goods check of a deal (superfargoth crime.md "Fences and stolen goods in services"),
+/// supplied by the crime host (`mw_crime_bevy`): the deal's lines, the merchant and its primary
+/// faction, and what the player holds of an item before the deal.
+pub trait StolenVet: Send + Sync {
+    /// # Errors
+    /// The veto that stops the deal (the crime host's reason label).
+    fn vet(
+        &self,
+        player: PlayerId,
+        merchant: ActorKey,
+        merchant_faction: Option<&RecordId>,
+        lines: &[TradeLine],
+        held: &dyn Fn(&RecordId) -> u32,
+    ) -> Result<(), DealVeto>;
 }
 
 /// Trade switches (services-adapter.md "Options").
@@ -443,11 +464,13 @@ pub struct MwServiceRules<'a, H: ?Sized> {
     pub host: &'a H,
     pub options: BarterOptions,
     pub training: TrainingOptions,
+    /// The crime host's stolen-goods veto (`None`: no crime host, every deal passes).
+    pub stolen: Option<&'a dyn StolenVet>,
 }
 
 impl<'a, H: MwTradeHost + ?Sized> MwServiceRules<'a, H> {
     pub fn new(records: &'a RecordDb, gmst: &'a MwGmst, bound: &'a BoundItems, host: &'a H) -> Self {
-        Self { records, gmst, bound, host, options: BarterOptions::default(), training: TrainingOptions::default() }
+        Self { records, gmst, bound, host, options: BarterOptions::default(), training: TrainingOptions::default(), stolen: None }
     }
 
     fn facts(&self, ctx: &ServiceCtx) -> Option<ProviderFacts> {
@@ -593,9 +616,14 @@ impl<H: MwTradeHost + ?Sized> ServiceRules for MwServiceRules<'_, H> {
         HaggleOutcome { accepted: out.accepted, effects }
     }
 
-    /// The stolen-goods veto is A7 (needs the crime port's stolen-items map).
-    fn vet_deal(&self, _ctx: &ServiceCtx, _session: &TradeSession) -> Result<(), DealVeto> {
-        Ok(())
+    /// The crime host's stolen-goods veto ([`StolenVet`], crime LW-WIRE), over the player's holdings
+    /// before the deal.
+    fn vet_deal(&self, _ctx: &ServiceCtx, session: &TradeSession) -> Result<(), DealVeto> {
+        let Some(vet) = self.stolen else { return Ok(()) };
+        let faction = self.host.provider_faction(session.provider);
+        let pc = self.host.loadout(Holder::Player(session.player));
+        let held = |item: &RecordId| pc.map_or(0, |l| u32::try_from(l.count(item)).unwrap_or(u32::MAX));
+        vet.vet(session.player, session.provider, faction.as_ref(), &session.lines, &held)
     }
 
     /// Training's rows ([`training_entries`]) when the provider trains; travel, spells and

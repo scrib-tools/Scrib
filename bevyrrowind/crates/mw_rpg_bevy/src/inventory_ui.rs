@@ -42,7 +42,7 @@ use tes3::esp::{
 
 use mw_controls_bevy::{InventoryAction, inventory_pressed};
 use crate::dialogue::{DialogueSheets, Rpg};
-use crate::inventory::{ContainerOpened, ItemRecords, is_organic, move_stack, player_level, take_all};
+use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource, is_organic, move_stack, player_level, take_all};
 
 /// The screen's id.
 pub const SCREEN: &str = "inventory";
@@ -372,6 +372,7 @@ pub fn host_containers(
     mut rpg: ResMut<Rpg>,
     mut screens: ResMut<ScreenStackRes>,
     sheets: DialogueSheets,
+    mut taken: MessageWriter<ItemsTaken>,
 ) {
     for event in events.read() {
         let Ok(open) = windows.get(event.screen) else { continue };
@@ -385,6 +386,9 @@ pub fn host_containers(
                     info!("container {}: organic, refuses items", open.record);
                 } else if let Some((item, n)) = move_stack(&mut rpg.state, from, to, stack, count) {
                     info!("container {}: moved {n} {item} to {to:?}", open.record);
+                    if to == pc {
+                        taken.write(ItemsTaken { player: PlayerId::HOST, from: TakenSource::Holder(store), item, count: n });
+                    }
                 }
             }
             ContainerIntent::TakeAll { from, to } => {
@@ -392,8 +396,11 @@ pub fn host_containers(
                     warn!("container {}: take all from {from:?} to {to:?} refused", open.record);
                     continue;
                 }
-                let taken = take_all(&mut rpg.state, &records.0, PlayerId::HOST, open.key, &open.record, player_level(&sheets));
-                info!("container {}: took all {taken:?}", open.record);
+                let all = take_all(&mut rpg.state, &records.0, PlayerId::HOST, open.key, &open.record, player_level(&sheets));
+                info!("container {}: took all {all:?}", open.record);
+                for (item, count) in all {
+                    taken.write(ItemsTaken { player: PlayerId::HOST, from: TakenSource::Holder(store), item, count });
+                }
                 screens.0.close(CONTAINER_SCREEN);
             }
         }

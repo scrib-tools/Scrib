@@ -312,6 +312,9 @@ pub struct Rpg {
     /// The stats the showcase checks file tests (`checks::tested_stats`): what the talk lab's
     /// raise key lifts (DJ-11).
     pub(crate) lab_skills: Vec<String>,
+    /// The crime host's stolen-goods veto for the trade path (`mw_crime_bevy` keeps it current;
+    /// `None`: no crime host, every deal passes).
+    pub stolen_vet: Option<Arc<dyn mw_rpg::StolenVet>>,
 }
 
 impl Rpg {
@@ -684,6 +687,7 @@ impl Rpg {
             show_persuasion_odds: persuasion::SHOW_ODDS.default_value(),
             words: words::DialogueWords::default(),
             lab_skills,
+            stolen_vet: None,
         })
     }
 

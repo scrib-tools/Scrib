@@ -452,6 +452,12 @@ One deliverable per slice; rows, order and checks: [crime roadmap](../../../docs
   jurisdiction script mapping, migration: Stage 3, with A3.
 - **A4** pickpocket roll and window: Stage 4. **A8** options UI: Stage 5.
 - A6 dropped (decision 14, MA5); no A7 (host, saves, prompt are framework LW slices).
+- **As built (LW-WIRE, 2026-12-01):** new thin crate `mw_crime_bevy` (`add`, after `mw_rpg_bevy::inventory::add`): the
+  `RefLaw` table into `ObjectLaws` once at load (sparse, ~45k vanilla entries; per-cell filling not needed: save entries
+  wait for their base), `mw_rules` (offence ids `mw.crime.*`, `open` and the primary use = `VerbClass::Open`, `MW_FENCES`,
+  Modern stolen defaults), `sync_view`, `ItemsTaken` -> `ItemTaken` (value from `mw_rpg::trade_item`, gold = currency), and
+  `MwStolenVet` published into `Rpg::stolen_vet` (`mw_rpg::StolenVet`, asked by `MwServiceRules::vet_deal`; the merchant's
+  faction from `MwTradeHost::provider_faction`). Proof: `arrille_tradehouse_owned_take_is_theft_and_arrille_refuses_it`.
 
 ## Open questions
 

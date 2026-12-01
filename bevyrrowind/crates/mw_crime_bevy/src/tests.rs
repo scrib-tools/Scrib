@@ -1,0 +1,161 @@
+//! LW-WIRE headless tests: a synthetic world (runs everywhere) and the Arrille's Tradehouse proof over
+//! the real install (skipped without one): taking an owned item through the game's take message
+//! files a theft against its owner, and the barter veto refuses selling it back to that owner.
+
+use bevy_app::{App, FixedUpdate};
+use bevy_time::{Fixed, Time};
+use sf_crime::{ObjectLaw, OffenceAttempt, Ownership, CONFISCATE_LABEL, REFUSE_LABEL};
+use sf_crime_bevy::OffenceAttempted;
+use sf_ids::PlayerKey;
+use sf_interaction_bevy::InteractionPlugin;
+use sf_rpg::service::Side;
+use sf_rpg::{Attrs, Holder, StackId};
+use sf_script_bevy::sf_script::ScriptRuntime;
+use sf_script_bevy::{Scripts, ScriptsPlugin};
+use sf_tunables_bevy::TunablesPlugin;
+
+use super::*;
+
+#[derive(Resource, Default)]
+struct Filed(Vec<OffenceAttempt>);
+
+fn gather(mut filed: ResMut<Filed>, mut offences: MessageReader<OffenceAttempted>) {
+    filed.0.extend(offences.read().map(|o| o.0.clone()));
+}
+
+fn app(db: Arc<RecordDb>) -> App {
+    let mut app = App::new();
+    app.insert_resource(Scripts::new(ScriptRuntime::default()))
+        .add_plugins((TunablesPlugin, ScriptsPlugin, InteractionPlugin))
+        .insert_resource(Time::<Fixed>::from_hz(60.0))
+        .init_resource::<Filed>()
+        .add_systems(FixedUpdate, gather.after(CrimeHostSystems::Apply));
+    add(&mut app, Some(db));
+    app.world_mut().spawn(PlayerCharacter { key: PlayerKey(1) });
+    app.update();
+    app.world_mut().run_schedule(FixedUpdate);
+    app
+}
+
+fn take(app: &mut App, from: TakenSource, item: &str, count: u32) {
+    app.world_mut().write_message(ItemsTaken { player: PlayerId::HOST, from, item: RecordId::new(item), count });
+    app.update();
+    app.world_mut().run_schedule(FixedUpdate);
+    // The vetter is published after the host's tick.
+    app.world_mut().run_schedule(FixedUpdate);
+}
+
+fn sell(item: &str, count: u32) -> TradeLine {
+    TradeLine {
+        side: Side::Sell,
+        source: Holder::Player(PlayerId::HOST),
+        stack: StackId(1),
+        item: RecordId::new(item),
+        attrs: Attrs::new(),
+        count,
+        price: 1,
+    }
+}
+
+fn vet(app: &App, merchant: ActorKey, item: &str, held: u32) -> Result<(), DealVeto> {
+    let now = app.world().resource::<StolenVetNow>().0.clone();
+    now.vet(PlayerId::HOST, merchant, None, &[sell(item, 1)], &|_| held)
+}
+
+fn label(r: Result<(), DealVeto>) -> Option<String> {
+    r.err().map(|v| v.reason.0.as_str().to_owned())
+}
+
+
+#[test]
+fn a_synthetic_owned_take_files_theft_and_the_owner_confiscates() {
+    const OWNER: ActorKey = ActorKey(77);
+    const SHELF: PlacementId = PlacementId(5);
+    let mut app = app(Arc::new(RecordDb::default()));
+    assert_eq!(app.world().resource::<CrimeView>().players.len(), 1, "the player is in the view");
+    app.world_mut().resource_mut::<ObjectLaws>().insert_base(
+        SHELF,
+        ObjectLaw { ownership: Ownership { owner: Owner::Actor(OWNER), lifted_by: None }, ..ObjectLaw::default() },
+    );
+    // An unowned take files nothing.
+    take(&mut app, TakenSource::Placement(PlacementId(6)), "apple", 1);
+    assert!(app.world().resource::<Filed>().0.is_empty());
+    take(&mut app, TakenSource::Placement(SHELF), "apple", 2);
+    let filed = &app.world().resource::<Filed>().0;
+    assert_eq!(filed.len(), 1, "{filed:?}");
+    assert_eq!(filed[0].kind, RecordId::new(MwOffence::Theft.id()));
+    assert_eq!(filed[0].victim, Some(OWNER));
+    assert_eq!(filed[0].subject, Some(SHELF));
+    assert_eq!(label(vet(&app, OWNER, "apple", 2)), Some(CONFISCATE_LABEL.to_owned()), "the owner takes it back");
+    assert_eq!(label(vet(&app, ActorKey(99), "apple", 2)), Some(REFUSE_LABEL.to_owned()), "another merchant: hot");
+    assert_eq!(vet(&app, ActorKey(99), "bread", 1), Ok(()), "honest goods pass");
+}
+
+#[test]
+fn gold_is_currency_never_a_lot() {
+    const SHELF: PlacementId = PlacementId(5);
+    let mut app = app(Arc::new(RecordDb::default()));
+    app.world_mut().resource_mut::<ObjectLaws>().insert_base(
+        SHELF,
+        ObjectLaw { ownership: Ownership { owner: Owner::Actor(ActorKey(7)), lifted_by: None }, ..ObjectLaw::default() },
+    );
+    take(&mut app, TakenSource::Placement(SHELF), "gold_001", 25);
+    let filed = &app.world().resource::<Filed>().0;
+    assert_eq!(filed.len(), 1);
+    assert_eq!(filed[0].arg, 25, "gold's theft value is its count");
+    assert!(app.world().resource::<StolenLedgers>().get(PlayerId::HOST).is_none_or(|l| l.stolen_count(&RecordId::new("gold_001")) == 0));
+}
+
+fn install_db() -> Option<RecordDb> {
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return None;
+    };
+    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
+    Some(mw_records::load(&vfs, &install.game_files()).unwrap().db)
+}
+
+const TRADEHOUSE: &str = "seyda neen, arrille's tradehouse";
+
+/// Reachability for owner check LW-7: Arrille's Tradehouse has items Arrille owns that the player
+/// can pick up; taking one files a theft against Arrille and Arrille refuses to buy it back.
+#[test]
+fn arrille_tradehouse_owned_take_is_theft_and_arrille_refuses_it() {
+    let Some(db) = install_db() else { return };
+    let placement = |source: u32, refr: u32| mw_world::ids::placement_id(&db.source(SourceId(source)).name, refr);
+    let mut arrille = None;
+    let mut in_house: Vec<(PlacementId, RecordId)> = Vec::new();
+    for (_, cell) in db.iter::<Cell>() {
+        let here = clean(&cell.name) == TRADEHOUSE;
+        for (&(source, refr), r) in &cell.references {
+            if clean(&r.id) == "arrille" && arrille.is_none() {
+                arrille = Some(ActorKey(placement(source, refr).0));
+            }
+            if here {
+                in_house.push((placement(source, refr), RecordId::new(&clean(&r.id))));
+            }
+        }
+    }
+    let arrille = arrille.expect("Arrille is placed");
+    assert!(!in_house.is_empty(), "the Tradehouse cell is in the install");
+    let db = Arc::new(db);
+    let mut app = app(db.clone());
+    let laws = app.world().resource::<ObjectLaws>();
+    let owned: Vec<(PlacementId, RecordId)> = in_house
+        .iter()
+        .filter(|(p, _)| laws.get(*p).is_some_and(|l| l.ownership.owner == Owner::Actor(arrille)))
+        .filter(|(_, base)| mw_rpg_bevy::inventory::take_kind(&db, base) == Some(mw_rpg_bevy::inventory::TakeKind::Item))
+        .cloned()
+        .collect();
+    eprintln!("Arrille's Tradehouse: {} refs, {} loose items Arrille owns", in_house.len(), owned.len());
+    let (shelf, item) = owned.first().cloned().expect("Arrille owns a loose item in his Tradehouse");
+    take(&mut app, TakenSource::Placement(shelf), item.as_str(), 1);
+    let filed = &app.world().resource::<Filed>().0;
+    assert_eq!(filed.len(), 1, "{filed:?}");
+    assert_eq!(filed[0].kind, RecordId::new(MwOffence::Theft.id()));
+    assert_eq!(filed[0].victim, Some(arrille));
+    assert_eq!(filed[0].item.as_ref(), Some(&item));
+    let ledger = app.world().resource::<StolenLedgers>().get(PlayerId::HOST).expect("a ledger").clone();
+    assert_eq!(ledger.stolen_count(&item), 1);
+    assert_eq!(label(vet(&app, arrille, item.as_str(), 1)), Some(CONFISCATE_LABEL.to_owned()), "Arrille takes it back");
+}

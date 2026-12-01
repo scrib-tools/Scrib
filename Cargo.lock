@@ -5224,6 +5224,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "mw_crime_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_time",
+ "mw_crime",
+ "mw_game_core",
+ "mw_install",
+ "mw_records",
+ "mw_rpg",
+ "mw_rpg_bevy",
+ "mw_vfs",
+ "mw_world",
+ "sf_action_bevy",
+ "sf_coords",
+ "sf_crime",
+ "sf_crime_bevy",
+ "sf_ids",
+ "sf_interaction",
+ "sf_interaction_bevy",
+ "sf_records",
+ "sf_rpg",
+ "sf_script_bevy",
+ "sf_tunables_bevy",
+ "sf_vfs",
+ "sf_world",
+ "sf_world_bevy",
+ "tes3",
+ "workspace-hack",
+]
+
+[[package]]
 name = "mw_delirium"
 version = "0.1.0"
 dependencies = [
@@ -5487,6 +5521,7 @@ dependencies = [
  "mw_boot_bevy",
  "mw_combat",
  "mw_controls_bevy",
+ "mw_crime_bevy",
  "mw_delirium_bevy",
  "mw_devtools_bevy",
  "mw_doors_bevy",
@@ -5945,6 +5980,7 @@ dependencies = [
  "sf_camera_bevy",
  "sf_character_bevy",
  "sf_coords",
+ "sf_crime_bevy",
  "sf_effects_bevy",
  "sf_physics_bevy",
  "sf_records",

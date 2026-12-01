@@ -153,8 +153,13 @@ and fires once. On the fixed tick it applies the gate's changes, `Bashed` blows 
 Lock spells), script `CrimeCommand::{Lock, Unlock}`, and the game's `ItemTaken` / `HeldChanged` / `StolenConfiscated`,
 and files trespass, vandalism and theft as `OffenceAttempted` (nothing judges them yet: LW9a). It mirrors `locked` and
 `trapped` into `InteractionStateTags`. Saves: `sf/crime` (`crime_save`/`crime_load`, LW7) holds each player's law and
-the sparse overlay of changed locks, traps and ownership. Not wired into the game yet: Bevyrrowind must add the plugin, fill `ObjectLaws`
-from `mw_crime::RefLaw`, keep `CrimeView` current and write `ItemTaken` from its take paths.
+the sparse overlay of changed locks, traps and ownership. In the game (LW-WIRE, `mw_crime_bevy::add`, called from
+`mw_exterior_bevy` after the inventory): every CELL ref's owner, lock and trap (`mw_crime::RefLaw`) fills `ObjectLaws` at
+load; `sync_view` keeps `CrimeView` current (the host player from `PlayerCharacter` + its `ActionBody`, held keys, ranks in
+owning factions, nonzero lifting globals, `stolen_goods` chests, the day from `Rpg::game_time`); `mw_rpg_bevy`'s take paths
+(`apply_takes`, the container window's moves and Take all) write `inventory::ItemsTaken`, forwarded as `ItemTaken`; and
+the barter trade path asks `Rpg::stolen_vet` (`mw_rpg::StolenVet`, a ledger snapshot published on change) at Accept.
+`mw_saves_bevy` registers `sf/crime`. Not yet: moving confiscated goods back, `HeldChanged` after sales and drops.
 
 ## Specs
 `superfargoth/docs/specs/rpg.md`, `stats.md`, `scripting.md`, `rule-hooks.md`, `services.md`, `crime.md`;

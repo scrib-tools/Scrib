@@ -182,6 +182,11 @@ impl MwTradeHost for View<'_> {
             trainer: self.sheets.actor(provider)?,
         })
     }
+
+    /// The speaker's NPC record faction (`OpenMW` `isItemStolenFrom`'s primary faction).
+    fn provider_faction(&self, provider: ActorKey) -> Option<RecordId> {
+        self.c.actors.get(&provider)?.facts.faction.clone()
+    }
 }
 
 /// An NPC's store seeded from its record's inventory list: levelled lists skipped (no levelled
@@ -683,12 +688,14 @@ impl Rpg {
                 g: &self.script_locals,
                 sheets,
             };
-            let rules = MwServiceRules::new(
+            let mut rules = MwServiceRules::new(
                 &self.content.records,
                 &self.content.gmst,
                 &self.content.bound,
                 &v,
             );
+            // Crime LW-WIRE: the stolen-goods veto at Accept.
+            rules.stolen = self.stolen_vet.as_deref();
             let env = TradeEnv {
                 ctx,
                 rules: &rules,
