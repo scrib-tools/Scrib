@@ -12,6 +12,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
 
 
 ### CB-1 re-check (CB-1r): the swing feel gate: Morrowind swings, step-in, hit feel, both views (anim C4, combat C4w, C29, C-G)
+- **Verdict 2026-12-01 evening (exe main 7406906a, level-sparring): FAIL on Q2.** Q1 yes (they read as attacks, but Morrowind's swings look poor: replace later); Q2 the step-in is a slide (BG-137, BG-123 not fixed); Q3 yes; Q4 yes. Hits still miss up close (BG-124 reopened).
 - `owner_launch.sh scene level-sparring --sound` (10:00, clear; camera `behind`; F to draw). **Scene kit (TK-8):** the top line is
   the scene's only text; **Ctrl+Backspace** (pad L3+R3) opens the panel, Esc closes it: tabs Fight (next move, knockdown blow, hit
   feel, sword clips, view readout), Armour (dummy armour, poise pools, dummy poise, my armour, my load), Bars (boss, poise meter) and
@@ -39,6 +40,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   short rather than lunge?
 
 ### CB-10: Heavy armour shrugs off light hits; poise breaks into a stagger (C3a, C3a-mw)
+- **Verdict 2026-12-01 evening (exe main 7406906a, level-sparring): PASS** (1-4 yes: heavy shrugs then breaks, bare flinches, off = every hit staggers and on is better, recovers).
 - Same launch and sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`, F to draw). Panel rows (Armour tab; TK-8): **Dummy armour**, the
   sparring dummy's armour (own: none on Fargoth / bare / full heavy), **Poise pools** on/off for everyone; the Dummy poise readout shows its
   poise (current/max: bare 40 + a tenth of Strength + Endurance, full heavy 60 more) and confirms each press. Ask every question in third, then first person (Tab).
@@ -50,6 +52,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   + `real_install_the_sparring_gate_is_reachable` (the real dummy's outfit gives a pool). Status: awaiting owner (2026-12-01).
 
 ### CB-3c: Knockdown and get-up; backstep (C2c)
+- **Verdict 2026-12-01 evening (exe main 7406906a, level-sparring): FAIL on Q1.** Q1 a ~2 s lag between the blow and lying on the ground, for the player and NPCs (BG-167; log: `no physics layer: the down clip plays`, back up 2.7 s after the blow); Q2 yes (blows pass, roll out of the get-up); Q3 works, but the backstep clip looks awful (animation pass later).
 - Bake first (`bevyrrowind bake`: new knockdown and backstep slots). Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera
   `behind`, F to draw); stand in the partner's reach. **Knockdown blow armed** (Fight tab, Alt+6) arms it (the switch reads ON, back to OFF
   once it lands); **Shift** tapped with no direction backsteps, with a direction rolls. Ask every question in third, then first person (Tab).
@@ -62,6 +65,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   layer takes the player's body yet (combat-adapter.md "As built C2c2": the layers need a walker's mover), so the fall is the clip alone. Status: awaiting owner (2026-12-01).
 
 ### CB-17a: Townspeople to strike: flinch, knockdown, death (C17a)
+- **Verdict 2026-12-01 evening (exe main 7406906a, level-sparring): FAIL on Q2.** Q1 yes (they flinch); Q2 they fall, but ~2 s after the hit (BG-167); Q3 yes (die and stay a corpse); Q4 no visible difference, unsure.
 - Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`). Two townspeople stand 4 m east of the start; F to draw
   near them makes them fighters (they never strike back: no AI yet). **Knockdown blow armed** (Alt+6) arms it, now also for them (switch
   reads ON, back to OFF once it lands). Ask every question in third, then first person (Tab): one townsperson each.
@@ -75,6 +79,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   pose and limp ragdoll (not Delirium's fall: it takes only walkers). Status: awaiting owner (2026-12-01).
 
 ### CB-19: Roll by armour weight (C27)
+- **Verdict 2026-12-01 evening (exe main 7406906a, level-sparring): FAIL.** Q1 the roll gets shorter and slower up to bonemold, but ebony allows no roll either (BG-169); Q2 owner: the heaviest sets should still roll, a Souls fat roll, from Strength against armour weight, never no roll (DECISIONS 2026-12-01); Q3 no difference: staggered by everything in ebony (BG-170).
 - Bake first (`bevyrrowind bake`: new `dodge.roll.mid` / `.heavy` slots). Same sitting as CB-1r (`level-sparring`, 10:00, clear,
   camera `behind`, F to draw). **My armour** cycles the player's armour through real full sets: own / bare / glass / bonemold / ebony /
   daedric (Armour tab "My armour", Alt+8); the My load readout shows its worn weight and the roll class ("light / medium / heavy / over roll") and confirms each press.
@@ -88,6 +93,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   refill). The class depends on the player's Strength; the line shows the live one. Status: awaiting owner (2026-12-01).
 
 ### CB-18: Enemy health bars: target bar with damage trail, boss bar, poise meter (C30)
+- **Verdict 2026-12-01 evening (exe main 7406906a, level-sparring): PASS on Q1-Q2** (damage chunk lingers then drains; bar fades); Q3-Q4 not tested (panel not clickable, BG-128).
 - Same sitting as CB-1r (`level-sparring`, 10:00, clear, camera `behind`, F to draw). Panel rows (Bars tab): **Partner is a boss** marks the
   sparring partner as a boss (its bar moves to the bottom with a name), **Poise meter** turns the poise (stance) meter under the bars on and
   off; the line confirms each press. MMB locks (third person; first person has no lock: hit or swing at it). Ask every question in

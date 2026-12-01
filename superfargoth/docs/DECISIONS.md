@@ -2187,3 +2187,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   exception as navmesh tiles (never at the break, boxes until ready).
 - 2026-12-01 (AI, owner): NPCs go through doors in view; they never wait at a door until the player looks away
   (AI-18 sitting: "I don't think NPCs need to wait for the moment we don't watch to enter").
+- 2026-12-01 (combat, owner): no armour load forbids the roll; the heaviest load gets a Souls fat roll (short, slow), the class
+  from Strength against worn armour weight, never "no roll" (CB-19 sitting).
