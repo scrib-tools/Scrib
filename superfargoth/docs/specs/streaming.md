@@ -768,7 +768,8 @@ changes owner: `Streaming::rehome(ws, id, from, to)` moves its entry from A's Ac
 the local transform in the same system, so B's unload deactivates and despawns it. Refused
 (nothing changed, retried next frame) while either cell has a stage in flight, while B has no
 revealed near group, or for a scene-covered static. Generic: actors (`AI10c3b2`) and physics items
-(`sf_physics_bevy` `ItemPivot`, later) use the same call.
+(`sf_physics_bevy` `ItemPivot`, `IN15c3`: the coverage scan re-homes a moved item whose body left its cell) use the
+same call.
 
 **Reuse check.** Bevy: a `ChildOf` swap is the native reparent; it has no notion of a streaming
 owner. Crates: `big_space` moves entities between grid cells (coordinates), not between streaming

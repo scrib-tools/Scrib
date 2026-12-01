@@ -250,6 +250,9 @@ the robe census: [archive](archive/physics-history.md#cloth-lattice).
   (> 1 mm or 1 mrad) as `move_to` + `physics` blob v1 (`ItemMotion`); an awake blob reinserts awake with its velocities, never held
   (IN38b3b), the rest asleep. A save is written at rest instead (IN15c2, world-reactions.md "Saved at rest"): a moving
   item lands on what is below it (`PhysicsWorld::rest_below`) and every awake blob loses its velocities.
+- **Crossing cells** (IN15c3): at the coverage check's 4 Hz, a moved item whose body is in another loaded cell than the
+  one listing it (carried, thrown, rolled) is re-homed there (`Streaming::rehome`, streaming.md "Re-homing a
+  placement"): overlay written, pivot reparented, its new cell's unload deactivates it.
 - **Rolling resistance** (rapier has none): awake `DEBRIS`/`PROP` in contact lose 20 rad/s² of angular
   speed; items get `ITEM_DAMPING` (0.1 linear, 1.5 angular).
 

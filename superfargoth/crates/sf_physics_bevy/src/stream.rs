@@ -30,7 +30,7 @@ use std::time::Instant;
 use bevy_asset::{AssetServer, UntypedHandle};
 use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
-use bevy_math::{DVec3, IVec2, Vec2, Vec3};
+use bevy_math::{DVec3, IVec2, IVec3, Vec2, Vec3};
 use bevy_tasks::{AsyncComputeTaskPool, Task, block_on};
 use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
@@ -40,7 +40,7 @@ use sf_physics::{BodyDesc, BodyId, BodyKind, BodyShape, HeightShape, Layer, Mesh
 use sf_terrain_bevy::TerrainHeightsMap;
 use sf_terrain_bevy::sf_terrain::{TerrainHeights, WorldRect};
 use sf_world::{IndexedPlacement, Level, Location, Partition, Placement, PlacementId, PlacementOverlay, ResetClass, Scheduler, WorldspaceId};
-use sf_world_bevy::{ActivateCx, ActiveWorldspace, LoadedModel, OverlayReset, PlacementSpawner, PlacementSpawners, SpawnCx, Streaming, WorldOverlay};
+use sf_world_bevy::{ActivateCx, ActiveWorldspace, LoadedModel, OverlayReset, PlacementSpawner, PlacementSpawners, Rehomed, SpawnCx, Streaming, WorldOverlay};
 
 use crate::{Physics, PhysicsSettings, PhysicsStats};
 
@@ -223,10 +223,14 @@ pub struct PhysicsStreaming {
     items: HashMap<Key, WorldTransform>,
     /// Their placements (coverage freezes write the overlay).
     item_placements: HashMap<Key, Placement>,
-    /// Game ms (`OverlayReset::now_ms`) at which an item was first seen moved since it went in
-    /// (the coverage scan, 4 Hz): its reset stamp's birth (`IN15c2`), so a save or an unload
-    /// later never restarts the window.
-    moved_ms: HashMap<Key, u64>,
+    /// Items first seen moved since they went in (the coverage scan, 4 Hz), with the game ms
+    /// (`OverlayReset::now_ms`, `None` without one) of that sight: their reset stamp's birth
+    /// (`IN15c2`), so a save or an unload later never restarts the window; and the items the
+    /// crossing scan looks at (`IN15c3`).
+    moved_ms: HashMap<Key, Option<u64>>,
+    /// The streaming cell whose Active list holds each item (its activation's, then its
+    /// re-homes'): the cell it leaves by ([`rehome_items`]).
+    item_cells: HashMap<Key, IVec3>,
     /// Seconds since the last coverage check.
     coverage_s: f32,
     terrain: Terrain,
@@ -436,6 +440,9 @@ impl PlacementSpawner for PhysicsHook {
             model.as_str().to_owned()
         };
         if let Some(mut s) = world.get_resource_mut::<PhysicsStreaming>() {
+            if item {
+                s.item_cells.insert(key.clone(), cx.cell);
+            }
             s.pending.insert(key.clone(), Pending { shape, placement: p, radius: placement.radius, item, motion });
             s.order.push_back(key);
         }
@@ -490,7 +497,7 @@ fn has_moved(inserted: WorldTransform, pose: WorldTransform) -> bool {
 /// without an [`OverlayReset`] (nothing stamps).
 fn stamp_ms(world: &World, key: &Key) -> Option<u64> {
     let reset = world.get_resource::<OverlayReset>()?;
-    let first = world.get_resource::<PhysicsStreaming>().and_then(|s| s.moved_ms.get(key).copied());
+    let first = world.get_resource::<PhysicsStreaming>().and_then(|s| s.moved_ms.get(key).copied().flatten());
     Some(first.unwrap_or(reset.now_ms))
 }
 
@@ -567,6 +574,7 @@ pub(crate) fn coverage(world: &mut World) {
         s.coverage_s = 0.0;
     }
     note_moves(world);
+    rehome_items(world);
     let (Some(s), Some(physics), Some(streaming)) =
         (world.get_resource::<PhysicsStreaming>(), world.get_resource::<Physics>(), world.get_resource::<Streaming>())
     else {
@@ -590,11 +598,11 @@ pub(crate) fn coverage(world: &mut World) {
     }
 }
 
-/// Notes the game ms at which each awake item is first seen moved since it went in
-/// ([`PhysicsStreaming`] `moved_ms`, its reset stamp's birth, `IN15c2`); nothing without an
-/// [`OverlayReset`]. Runs with the coverage check (4 Hz): a moving item stays awake far longer.
+/// Notes each awake item first seen moved since it went in, with the game ms of that sight
+/// ([`PhysicsStreaming`] `moved_ms`: its reset stamp's birth, `IN15c2`, `None` without an
+/// [`OverlayReset`]). Runs with the coverage check (4 Hz): a moving item stays awake far longer.
 fn note_moves(world: &mut World) {
-    let Some(now) = world.get_resource::<OverlayReset>().map(|r| r.now_ms) else { return };
+    let now = world.get_resource::<OverlayReset>().map(|r| r.now_ms);
     let (Some(s), Some(physics)) = (world.get_resource::<PhysicsStreaming>(), world.get_resource::<Physics>()) else { return };
     let first: Vec<Key> = s
         .items
@@ -615,12 +623,91 @@ fn note_moves(world: &mut World) {
     }
 }
 
+/// An item whose body stands in another streaming cell than the one listing it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ItemCrossing {
+    pub worldspace: WorldspaceId,
+    pub id: PlacementId,
+    pub from: IVec3,
+    pub to: IVec3,
+}
+
+/// Every moved item whose body (where it rests, rolls or is carried) is in another cell of its
+/// worldspace than the one listing it (`partition_of`: each worldspace's streaming partition).
+pub(crate) fn item_crossings(world: &World, partition_of: impl Fn(&WorldspaceId) -> Option<Partition>) -> Vec<ItemCrossing> {
+    let (Some(s), Some(physics)) = (world.get_resource::<PhysicsStreaming>(), world.get_resource::<Physics>()) else { return Vec::new() };
+    let mut found = Vec::new();
+    for key in s.moved_ms.keys() {
+        let (Some(&from), Some(&id), Some(w)) = (s.item_cells.get(key), s.placed.get(key), physics.worlds.get(&key.0)) else { continue };
+        let (Some(partition), Some(pose)) = (partition_of(&key.0), w.pose(id)) else { continue };
+        let to = partition.cell_of(pose.pos);
+        if to != from {
+            found.push(ItemCrossing { worldspace: key.0.clone(), id: key.1, from, to });
+        }
+    }
+    found
+}
+
+/// Re-homes each of `found` that `rehome` accepts (`Streaming::rehome`, streaming.md "Re-homing a
+/// placement"; world-reactions.md "Holder link wins on stream-out", `IN15c3`): the item's pose,
+/// motion and stamp go to the overlay (the cell it is in lists it at its next fetch, its old
+/// cell's reload spawns no twin), its [`ItemPivot`] moves under the new cell's near group with
+/// its drawn position kept, and the new cell's unload deactivates it, so a crate carried, thrown
+/// or rolled out of its cell is never removed with that cell. Into a cell that is only `Near`
+/// (`Rehomed::listed` false) the body freezes where it is, as a coverage freeze: nothing
+/// simulates outside `Active`. A refusal changes nothing: the next scan asks again.
+pub(crate) fn rehome_found_items(
+    world: &mut World,
+    found: Vec<ItemCrossing>,
+    mut rehome: impl FnMut(&WorldspaceId, PlacementId, IVec3, IVec3) -> Option<Rehomed>,
+) {
+    let mut pivots = world.query::<(Entity, &ItemPivot)>();
+    for c in found {
+        let key = (c.worldspace.clone(), c.id);
+        let Some(placement) = world.get_resource::<PhysicsStreaming>().and_then(|s| s.item_placements.get(&key).cloned()) else { continue };
+        let Some(r) = rehome(&c.worldspace, c.id, c.from, c.to) else { continue };
+        persist_item(world, &key, &placement);
+        if let Some(mut s) = world.get_resource_mut::<PhysicsStreaming>() {
+            s.item_cells.insert(key.clone(), c.to);
+        }
+        let pivot = pivots.iter(world).find(|(_, p)| p.worldspace == c.worldspace && p.id == c.id).map(|(e, _)| e);
+        if let Some(mut e) = pivot.and_then(|e| world.get_entity_mut(e).ok())
+            && let Some(old) = e.get::<ItemPivot>().map(|p| p.origin)
+        {
+            if let Some(mut t) = e.get_mut::<Transform>() {
+                t.translation = r.local(old.offset(t.translation));
+            }
+            if let Some(mut p) = e.get_mut::<ItemPivot>() {
+                p.origin = r.origin;
+            }
+            e.insert(ChildOf(r.parent));
+        }
+        if !r.listed {
+            remove_placed(world, &key);
+        }
+    }
+}
+
+/// Re-homes every moved item that crossed into another loaded cell ([`rehome_found_items`]).
+fn rehome_items(world: &mut World) {
+    let Some(streaming) = world.get_resource::<Streaming>() else { return };
+    let scheduler = streaming.scheduler();
+    let found = item_crossings(world, |ws| scheduler.directory(ws).map(|d| d.partition));
+    if found.is_empty() {
+        return;
+    }
+    world.resource_scope(|world, mut streaming: Mut<Streaming>| {
+        rehome_found_items(world, found, |ws, id, from, to| streaming.rehome(ws, id, from, to));
+    });
+}
+
 fn remove_placed(world: &mut World, key: &Key) {
     let Some(mut s) = world.get_resource_mut::<PhysicsStreaming>() else { return };
     s.pending.remove(key);
     s.items.remove(key);
     s.item_placements.remove(key);
     s.moved_ms.remove(key);
+    s.item_cells.remove(key);
     let Some(id) = s.placed.remove(key) else { return };
     if let Some(mut physics) = world.get_resource_mut::<Physics>()
         && let Some(w) = physics.worlds.get_mut(&key.0)

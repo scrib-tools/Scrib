@@ -196,9 +196,12 @@ owned, wild, dungeon, pinned), so "it depends" is data. Defaults, from shipped g
   "objects fly" reports (forums.nexusmods.com topic 12633801, 9406748) are the failure a replayed velocity risks. The
   floor below the current pose replaces "last sleeping pose": a crate thrown across a room and saved in flight loads
   where it was going, not back on its shelf.
-- **Holder link wins on stream-out.** A held prop is not a cell delta: it travels with its holder across cells and
-  saves as the holder's link; once placed it becomes a delta of the cell it rests in. A prop in flight when its cell
-  unloads is placed at its holder's last position (floor below), then classed as above.
+- **Holder link wins on stream-out** (as built IN15c3). A prop belongs to the cell it is in, not the one it came
+  from: a carried, thrown or rolled item that crosses into another loaded cell is re-homed there
+  ([streaming.md](streaming.md) "Re-homing a placement", the Bethesda `moveObject` rule), so its old cell's unload never
+  takes it out of its holder's hands; once placed it is a delta of the cell it rests in, classed as above. A save puts a
+  held prop on the ground under the hand ("Saved at rest"): the grip itself is not saved (the carry is an action in
+  progress, like a swing), so after a load the prop lies at its holder's feet.
 - **Burnt ground is not a delta.** Burn cells save in the `interaction` blob and regrow in closed form over
   `interact.burn.regrow_h` (owner: fast); [interaction-world-rules.md](interaction-world-rules.md) "Ground burn grid".
   Only charred objects and vegetation swaps take the `burnt` class.
@@ -235,6 +238,12 @@ the player's view"; a cell the player fills past the cap keeps it until its next
 unload or a save never restarts the window. Saves go through `persist_moved_items`: moving items land with
 `PhysicsWorld::rest_below` (down to the kill height, `WORLD | PROP`), every awake `physics` blob becomes
 `ItemMotion::DROPPED`. No inventory drop writes the overlay yet (only the spill spawns there). Next: holder link (IN15c3).
+
+**As built (IN15c3, 2026-12-01).** `sf_physics_bevy` `stream.rs`: `PhysicsStreaming::item_cells` keeps the cell whose
+Active list holds each item; the 4 Hz coverage scan (`rehome_items`) compares it with the cell each moved item's body is
+in and asks `Streaming::rehome`; on success the overlay gets the item's pose, motion and stamp, its `ItemPivot` moves under
+the new cell's near group (drawn position kept), and into a `Near`-only cell the body freezes there. A refusal retries on
+the next scan. The held case needs nothing more: the hand's body is the item's.
 
 **As built (IN14a, 2026-11-27).** `sf_interaction/src/world_change.rs`: the 19 kinds above as `CHANGE_*` `TagId` rows
 (`SHIPPED_KINDS`, `change.<kind>`); `WorldChange { tick, kind, object, at, culprit: Option<UserKey>, owner:

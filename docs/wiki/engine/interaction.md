@@ -85,7 +85,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   the 4 Hz coverage scan saw (`sf_physics_bevy/src/stream.rs` `write_moved`, IN15c2). Unstamped changes (takes, carry)
   never reset. Then `trim` (IN15c1) resets the cell's excess over `world.reset.cell_cap` (256) resettable deltas, junk
   first, then the oldest. Saves are at rest (`persist_moved_items`): a moving item is saved on what is below it
-  (`PhysicsWorld::rest_below`), every awake `physics` blob loses its velocities; a stream-out keeps them.
+  (`PhysicsWorld::rest_below`), every awake `physics` blob loses its velocities; a stream-out keeps them. A moved
+  item whose body is in another loaded cell than the one listing it (carried, thrown, rolled) is re-homed there at
+  4 Hz (`stream.rs` `rehome_items` -> `Streaming::rehome`, IN15c3), so its old cell's unload never takes it from
+  the holder's hands; a save puts a held prop on the ground under the hand (the grip is not saved).
 - **Claims.** `Claims` (`sf_interaction/src/claims.rs:225`): priority with preemption of Reserved claims only,
   queue tickets, leases, exclusion groups, one body hold per user plus hand claims, typed `Refusal`
   (`claims.rs:114`), invalidation reasons. Requests are applied as one sorted batch per tick
