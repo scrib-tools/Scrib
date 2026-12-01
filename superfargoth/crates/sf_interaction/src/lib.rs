@@ -125,6 +125,8 @@ mod tests_impact;
 #[cfg(test)]
 mod tests_light;
 #[cfg(test)]
+mod tests_measure;
+#[cfg(test)]
 mod tests_noise;
 #[cfg(test)]
 mod tests_prompt;

@@ -61,6 +61,12 @@ fn fixed(app: &mut App, runs: usize) {
 
 /// A pot at `x` that breaks into one shard set at zero health.
 fn insert_pot(app: &mut App, placement: PlacementId, x: f32) {
+    app.world_mut().write_message(pot(placement, x));
+    fixed(app, 1);
+}
+
+/// The index insert of a pot at `x`.
+fn pot(placement: PlacementId, x: f32) -> IndexChange {
     let stage = Stage {
         at: 0.0,
         model: None,
@@ -85,14 +91,7 @@ fn insert_pot(app: &mut App, placement: PlacementId, x: f32) {
         adverts: Vec::new(),
     });
     let object = Frame { translation: Vec3::new(x, 0.0, 0.0), ..Frame::default() };
-    app.world_mut().write_message(IndexChange::Insert {
-        placement,
-        def,
-        object,
-        owner: Entity::PLACEHOLDER,
-        disabled: SmallVec::new(),
-    });
-    fixed(app, 1);
+    IndexChange::Insert { placement, def, object, owner: Entity::PLACEHOLDER, disabled: SmallVec::new() }
 }
 
 fn smash(app: &mut App, placement: PlacementId, x: f32) {
@@ -223,4 +222,56 @@ fn every_piece_rests_above_the_floor_and_is_gone_after_fade_and_shrink() {
         ticks += 1;
     }
     assert_eq!(bodies(&app), 1, "bodies despawned with the pieces");
+}
+
+/// `IN44` measurement: µs per fixed tick (destruction shell, debris spawn and fade, and the physics
+/// step of the one active world) with 4000 pots resident, at three break rates. Run with
+/// `cargo test -p sf_interaction_bevy --features physics measure_debris -- --ignored --nocapture`.
+#[test]
+#[ignore = "measurement: µs per fixed tick of breaks + debris + physics step: idle, a break every 0.5 s, breaks_per_tick every tick"]
+#[allow(clippy::cast_precision_loss)]
+fn measure_debris() {
+    const POTS: u32 = 4000;
+    const WARM: u32 = 60;
+    const TICKS: u32 = 600;
+    for (label, every, per) in [("idle", 0u32, 0u32), ("break every 30 ticks", 30, 1), ("saturated", 1, 6)] {
+        let mut app = app(Some(WorldPos::ORIGIN));
+        let at = |i: u32| (i % 30) as f32 - 15.0;
+        for i in 0..POTS {
+            app.world_mut().write_message(pot(PlacementId(u128::from(i)), at(i)));
+        }
+        fixed(&mut app, 1);
+        let (mut next, mut sum_us, mut max_us, mut body_sum, mut body_max) = (0u32, 0.0f32, 0.0f32, 0usize, 0usize);
+        for t in 0..WARM + TICKS {
+            if every > 0 && t.is_multiple_of(every) {
+                for _ in 0..per {
+                    app.world_mut().write_message(PropDamage {
+                        placement: PlacementId(u128::from(next)),
+                        amount: 10.0,
+                        kind: TagId::of("blunt"),
+                        point: Vec3::new(at(next), 0.4, 0.2),
+                        dir: Vec3::NEG_Z,
+                        culprit: None,
+                    });
+                    next += 1;
+                }
+            }
+            let started = std::time::Instant::now();
+            app.world_mut().run_schedule(FixedUpdate);
+            let us = started.elapsed().as_secs_f32() * 1e6;
+            if t >= WARM {
+                sum_us += us;
+                max_us = max_us.max(us);
+                let n = bodies(&app);
+                body_sum += n;
+                body_max = body_max.max(n);
+            }
+        }
+        println!(
+            "debris {label}: {:.1} us mean, {max_us:.1} us max per tick; bodies {:.1} mean, {body_max} max \
+             (floor included); {next} breaks",
+            sum_us / TICKS as f32,
+            body_sum as f32 / TICKS as f32,
+        );
+    }
 }

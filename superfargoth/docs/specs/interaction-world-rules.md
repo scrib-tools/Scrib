@@ -427,6 +427,12 @@ they size the grid). Material values, rule rows and `LightDef` are mod data, not
 - **IN44** measures rules, spread and burn grid (main and GPU ms) on High in a synthetic blaze scene; results in
   [perf.md](../../../docs/ledger/perf.md).
 
+**As built (IN44, 2026-12-01).** Headless `#[ignore = "measurement: ..."]` tests, CPU only (no game run; GPU and the
+burn grid wait for the fire presenter and IN40, both parked): `sf_interaction/src/tests_measure.rs` (claims tick +
+batch, fire step idle and blaze, release) and `sf_interaction_bevy/src/tests_debris.rs` `measure_debris` (whole fixed
+tick with physics, dev profile). Over budget: claims past ~300 actors (BG-140), fire idle and blaze (BG-141), debris
+bodies under a break stream (BG-142); numbers in the perf ledger.
+
 ## Save and net
 
 TTL states save their remaining time (IN39d codec), `Lit` and `Charred` as tags, burn cells as a sparse list (the `interaction`
