@@ -109,9 +109,22 @@ fn localized(localizer: Option<&UiLocalizer>, key: &str, fallback: &str) -> Stri
     }
 }
 
-/// A verb's localized prompt word (`hud-use-<verb>`, else the verb as written).
+/// A verb's localized prompt word (`hud-use-<verb>`, spaces as dashes, else the verb as written).
 fn verb_word(localizer: Option<&UiLocalizer>, verb: &str) -> String {
-    localized(localizer, &format!("hud-use-{}", verb.to_lowercase()), verb)
+    localized(localizer, &format!("hud-use-{}", verb.to_lowercase().replace(' ', "-")), verb)
+}
+
+/// The prompt while the player carries something (IN-CARRY-KEYS; interaction-carry.md "Keys"):
+/// `<attack> Throw  <interact> Put down` (the guard puts down too, unprompted).
+fn carry_prompt(localizer: Option<&UiLocalizer>) -> UsePrompt {
+    use mw_controls_bevy::Control;
+    UsePrompt {
+        verb: verb_word(localizer, "Throw"),
+        ready: true,
+        action: Some(Control::Attack.id()),
+        secondary: Some(SecondaryPrompt { verb: verb_word(localizer, "Put down"), action: Control::Use.id(), commit: false }),
+        ..UsePrompt::default()
+    }
 }
 
 /// Commit-ring steps on screen: the HUD resyncs only when the shown fill changes.
@@ -164,7 +177,7 @@ fn drive_hud(
         .collect();
     // Whole degrees: the label shows no more, and the HUD resyncs only when it changes.
     let heading = cams.iter().next().and_then(|(t, _)| heading_degrees(*t.forward())).map(|d| d.round().rem_euclid(360.0));
-    let prompt = focus.target.as_ref().map(|t| use_prompt(t, localizer));
+    let prompt = if focus.carrying { Some(carry_prompt(localizer)) } else { focus.target.as_ref().map(|t| use_prompt(t, localizer)) };
     // While the lock marker is on screen it is the cursor: one reticle, not two.
     let locked = lock_shown.is_some_and(|s| s.0);
     // Third person shows no centre dot (souls-likes: no reticle in free movement; the off-centre

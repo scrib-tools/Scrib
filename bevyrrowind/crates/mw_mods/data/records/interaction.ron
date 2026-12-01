@@ -8,4 +8,6 @@
   define(kind: "sf.interact.verb", id: "pickpocket", value: (label: "Pickpocket", priority: 1)),
   define(kind: "sf.interact.verb", id: "browse", value: (label: "Browse", priority: 0)),
   define(kind: "sf.interact.verb", id: "pass", value: (label: "Pass", priority: 0)),
+  // A loose item's second verb (Q; E while its Take is held to commit): into the hands, not the pack.
+  define(kind: "sf.interact.verb", id: "carry", value: (label: "Carry", priority: 1)),
 ]

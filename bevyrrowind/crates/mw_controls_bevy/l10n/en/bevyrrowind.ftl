@@ -253,6 +253,9 @@ hud-use-open = Open
 hud-use-use = Use
 hud-use-read = Read
 hud-use-take = Take
+hud-use-carry = Carry
+hud-use-throw = Throw
+hud-use-put-down = Put down
 
 ## Main menu (mw_exterior_bevy main_menu.rs): entries `main-menu-<id>`, in Morrowind's order
 ## (OpenMW mwgui/mainmenu.cpp).

@@ -40,7 +40,7 @@ fn the_base_records_add_verbs_and_relabel_none() {
             assert_eq!(v.verb(name), Some(c), "{name}: the base data keeps the row's label and priority");
         }
     }
-    for name in [verb::SEARCH, verb::PICKPOCKET, verb::BROWSE, verb::PASS] {
+    for name in [verb::SEARCH, verb::PICKPOCKET, verb::BROWSE, verb::PASS, verb::CARRY] {
         assert!(code.verb(name).is_none() && v.verb(name).is_some(), "{name}: from the base data only");
     }
 }

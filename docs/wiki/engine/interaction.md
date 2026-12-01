@@ -97,8 +97,15 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`commit_rules`). The HUD prompt (IN47d) shows `E <primary> <name>  Q <secondary>` with a fill ring while the secondary commits,
   the open hold list's rows (highlight none at first) and `lit` / `owned` state classes; `input.rs` `prompt` fills
   `FocusTarget::extras` from `FocusState`, an owned target's primary is its first verb needing no commit (owned candle:
-  E Snuff, Q hold Take; owned def-less item: its name, Q hold Take). The prompt text comes from the adapter's rows
+  E Snuff, Q hold Take; owned def-less item: E Carry, Q hold Take). The prompt text comes from the adapter's rows
   (`mw_interaction/src/activation.rs:218` `ROWS`; `input.rs:75`).
+- **Carry keys** (IN-CARRY-KEYS, `mw_interaction_bevy/src/carry.rs`): a loose item (def-less, class verb take or read)
+  gets Carry as its second class verb (`InteractInput::class_second`, shell `focus.rs` `class_slots`): `E Take  Q Carry`.
+  Its command is not an activation: `input.rs` `commands` turns it into `CarryInput::Grab(body)`. While the body's
+  `Holder` holds something, `hide_focus` clears the focus (`Focus::carrying`; HUD `<attack> Throw  <interact> Put down`),
+  `put_down` turns an interact press into `CarryInput::Drop`, and `mw_walkers_bevy` `carry_commands` turns the tick
+  command's attack press into a throw and its guard press into a drop, stripping attack, heavy and guard (no swing).
+  The free camera keeps the dev keys (hold left mouse, `V`).
 - **Activation pipeline** (module docs `sf_interaction_bevy/src/activate.rs:1`): `ActivateCommand` (the game's
   Use press, `input.rs:132`) is validated in `InteractionSystems::Activate` (`activate.rs:269`) and becomes a
   script `Activated`; scripts may answer "handled"; `ActivationSystems::Collect / Gates / Default` (`Update`,
@@ -249,7 +256,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 
 - No rest UI: `RestRequested` is only logged. Lying down (IN3b) and lean (IN3c) wait for baked bed and lean clips.
 - `interact.cook` is a stub (`sf_interaction/src/cook.rs:16`); defs are cooked by the game's bake step only.
-- Carry and world rules are spec only; breaking removes the object and spills a container's contents; debris is framework-only (`sf_interaction_bevy` `debris.rs`, `physics` feature: seeded pieces within `interact.debris.lod_m` of `PhysicsFocus`, placed on the object's live body pose when it has one (a carried, dropped or thrown object breaks where it is, BG-139), `awake_max` cap fading the oldest, fade on sleep or `fade_s`, shrink, despawn; IN1c); the game names one set per breakable base (`mw_debris:<base>`) and cuts it from the bounds' shell (`mw_interaction` `debris.rs` `shell_pieces`, IN1d1), and `mw_interaction_bevy` `debris.rs` fills `DebrisSets` once per base at its first break (the `LiveRoot` subtree's `Aabb`s in model space, else a cube of the index radius) and dresses each piece (box `Cuboid` mesh, the object's first opaque surface or the material's flat `debris_rgb`, `ChildOf` the worldspace root, its content layer; IN1d2; `mw_rpg_bevy` `apply_breaks` runs after `DebrisSystems::Spawn` so the visuals are still there); breakable `STAT` urns stay out of the near precombine (`--off scene` arm, `mw_bake` `far.rs` `precombine_exclude`, IN38c3), so they break there too after a re-bake.
+- Carry is the spring holder with the keys above (no `HeldProp`, carry class gates or clips: IN35); world rules are
+  spec only; breaking removes the object and spills a container's contents; debris is framework-only (`sf_interaction_bevy` `debris.rs`, `physics` feature: seeded pieces within `interact.debris.lod_m` of `PhysicsFocus`, placed on the object's live body pose when it has one (a carried, dropped or thrown object breaks where it is, BG-139), `awake_max` cap fading the oldest, fade on sleep or `fade_s`, shrink, despawn; IN1c); the game names one set per breakable base (`mw_debris:<base>`) and cuts it from the bounds' shell (`mw_interaction` `debris.rs` `shell_pieces`, IN1d1), and `mw_interaction_bevy` `debris.rs` fills `DebrisSets` once per base at its first break (the `LiveRoot` subtree's `Aabb`s in model space, else a cube of the index radius) and dresses each piece (box `Cuboid` mesh, the object's first opaque surface or the material's flat `debris_rgb`, `ChildOf` the worldspace root, its content layer; IN1d2; `mw_rpg_bevy` `apply_breaks` runs after `DebrisSystems::Spawn` so the visuals are still there); breakable `STAT` urns stay out of the near precombine (`--off scene` arm, `mw_bake` `far.rs` `precombine_exclude`, IN38c3), so they break there too after a re-bake.
 - Lights: off-by-default lights get no def; the loop sound and the AI's light copy don't follow `LightChanged` yet.
 - History of each slice: [ledger](../../ledger/interaction.md).
 

@@ -41,6 +41,9 @@
 //!   (`mw_player_bevy::UsePresses`, written by `mw_scripts_bevy`) still take the best verb
 //!   ([`FocusState::command`]). Baked defs listing more than `interact.focus.list_warn_rows` verbs
 //!   log once at startup.
+//! - **Carry** ([`carry`], IN-CARRY-KEYS): a loose item's second verb is Carry (Q; E on an owned
+//!   one), a grab into the body's hands, not an activation; while carrying, no focus, interact puts
+//!   down, attack throws and guard puts down (`mw_walkers_bevy` `carry_commands`).
 //! - **Lights** ([`light`], `IN19c`): a hook on the Light class spawns a fire light's visuals under
 //!   a [`LightAnchor`] carrying its lit state (saved byte, else lit) and, in R0, indexes it with
 //!   `mw_interaction::light_interactable` (slot disabled when `mw.rules.interaction.snuff` is off)
@@ -88,6 +91,7 @@
 
 pub mod bash;
 pub mod breakable;
+pub mod carry;
 pub mod data;
 pub mod debris;
 pub mod door;
@@ -109,6 +113,8 @@ mod tests_door;
 mod tests_bash;
 #[cfg(test)]
 mod tests_breakable;
+#[cfg(test)]
+mod tests_carry;
 #[cfg(test)]
 mod tests_debris;
 #[cfg(test)]
@@ -241,7 +247,10 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .add_observer(door::forget_pivot)
         .add_systems(PostStartup, (index::hook_spawners, door::hook_spawners))
         .add_systems(Update, (index::sync_sit.run_if(tunable_changed(sit)), index::log_indexed, door::log_indexed, input::player_user))
+        .add_message::<sf_physics_bevy::CarryInput>()
+        .add_systems(Update, carry::hide_focus.in_set(FocusUpdate).after(mw_player_bevy::FocusRay).before(input::prompt))
         .add_systems(Update, input::prompt.in_set(FocusUpdate).after(mw_player_bevy::FocusRay))
+        .add_systems(FixedUpdate, carry::put_down.before(input::candidates))
         .add_systems(FixedUpdate, input::candidates.after(InteractionSystems::Apply).before(InteractionSystems::Focus))
         .add_systems(FixedUpdate, input::commands.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
         .add_systems(Update, door::save_rest.after(DoorSystems::Default))

@@ -198,10 +198,8 @@ pub(crate) fn prompt(
     let owned = owners.is_some_and(|o| o.get(target).owner.is_some());
     let mut extras = prompt_extras(s, lit, owned, vocab);
     let mut verb = t.verb.clone();
-    // A def-less target's one class verb, held to commit (an owned item's Take): on the secondary
-    // (already there when the ray did not rewrite the target this frame).
-    if s.verbs().is_empty() && s.slots().primary.is_none() && s.slots().secondary.is_some() {
-        extras.secondary = verb.take().or_else(|| t.extras.secondary.clone());
+    if s.verbs().is_empty() {
+        def_less_words(s, vocab, t, &mut verb, &mut extras);
     }
     // Written only on a change: the HUD resyncs only then.
     if (&verb, &extras) != (&t.verb, &t.extras)
@@ -209,6 +207,22 @@ pub(crate) fn prompt(
     {
         t.verb = verb;
         t.extras = extras;
+    }
+}
+
+/// A def-less target's words on their keys: its class verb (the `activatable` prompt's, or last
+/// frame's secondary when the ray did not rewrite the target) on the primary, or on the secondary
+/// when held to commit (an owned item's Take); its second class verb (Carry, [`FocusState::class_second`])
+/// on the key the first leaves (IN-CARRY-KEYS).
+fn def_less_words(s: &FocusState, vocab: Option<&Vocabulary>, t: &FocusTarget, verb: &mut Option<Cow<'static, str>>, extras: &mut PromptExtras) {
+    // Without a label (no data loaded) the verb id itself: the HUD localizes it (`hud-use-carry`).
+    let second = s.class_second().map(|c| verb_label(vocab, c).unwrap_or(Cow::Borrowed(verb::CARRY)));
+    let class = [&t.verb, &t.extras.secondary].into_iter().flatten().find(|w| Some(*w) != second.as_ref()).cloned();
+    match (s.slots().primary, s.slots().secondary) {
+        (Some(1), Some(_)) => (*verb, extras.secondary) = (second, class),
+        (Some(_), _) => (*verb, extras.secondary) = (class, second),
+        (None, Some(_)) => (*verb, extras.secondary) = (None, class),
+        (None, None) => {}
     }
 }
 
@@ -325,11 +339,12 @@ pub(crate) fn candidates(
     let class_verb = hit
         .filter(|h| defs.get(PlacementId(h.handle.0)).is_none())
         .and_then(|h| focus.target.as_ref().filter(|t| t.handle == h.handle))
-        // An owned item's Take sits on the secondary ([`prompt`] moved it there last frame).
-        .and_then(|t| t.verb.as_deref().or(t.extras.secondary.as_deref()))
-        .and_then(prompt_verb);
+        // An owned item's Take sits on the secondary ([`prompt`] moved it there last frame, Carry
+        // on the primary: no row has its word).
+        .and_then(|t| [t.verb.as_deref(), t.extras.secondary.as_deref()].into_iter().flatten().find_map(prompt_verb));
     let input = latch.0;
-    keys.write(InteractInput { player: PLAYER_USER, input, class_verb });
+    let class_second = crate::carry::class_second(class_verb);
+    keys.write(InteractInput { player: PLAYER_USER, input, class_verb, class_second });
     out.write(FocusCandidates {
         player: PLAYER_USER,
         candidates,
@@ -342,16 +357,26 @@ pub(crate) fn candidates(
 }
 
 /// This tick's gesture becomes one [`ActivateCommand`] ([`FocusState::gesture_command`]: the
-/// primary's, the secondary's or the listed row's verb). Each automatic press (`--activate`)
+/// primary's, the secondary's or the listed row's verb), or a grab for Carry
+/// ([`crate::carry::grab`]). Each automatic press (`--activate`)
 /// becomes one on the focused target (best verb and slot; a def-less target's primary use),
 /// consumed whatever the outcome; a press whose target is no longer the focus is dropped.
-pub(crate) fn commands(mut presses: ResMut<UsePresses>, players: Res<PlayerFocus>, mut out: MessageWriter<ActivateCommand>) {
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn commands(
+    mut presses: ResMut<UsePresses>,
+    players: Res<PlayerFocus>,
+    mode: Option<Res<PlayerMode>>,
+    mut out: MessageWriter<ActivateCommand>,
+    mut carry: MessageWriter<sf_physics_bevy::CarryInput>,
+) {
     let state = players.get(PLAYER_USER);
     if let Some(s) = state
         && let Some(cmd) = s.gesture_command(PLAYER_USER, PLAYER)
     {
         info!("interact: {:?} on {:032x} (verb {:?})", s.gesture(), cmd.target.0, cmd.verb);
-        out.write(cmd);
+        if !crate::carry::grab(cmd.verb, mode.as_deref(), &mut carry) {
+            out.write(cmd);
+        }
     }
     if presses.0.is_empty() {
         return;

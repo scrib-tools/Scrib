@@ -190,7 +190,7 @@ fn while_held_the_target_and_its_verbs_are_frozen_then_update_on_release() {
 /// One tick of P1's candidates with its interact keys.
 fn keys(app: &mut App, on: &[(PlacementId, f32)], use_btn: Button, secondary_btn: Button, modes: GestureModes) {
     let input = GestureInput { use_btn, secondary_btn, modes, ..GestureInput::default() };
-    app.world_mut().write_message(InteractInput { player: P1, input, class_verb: None });
+    app.world_mut().write_message(InteractInput { player: P1, input, class_verb: None, class_second: None });
     tick(app, vec![candidates(P1, on, use_btn.down)]);
 }
 
@@ -231,7 +231,7 @@ fn gestures_give_the_primary_secondary_and_listed_commands() {
         keys(&mut app, &[(BED, 1.0)], Button::HELD, Button::IDLE, m);
     }
     let input = GestureInput { use_btn: Button::HELD, scroll: 2, ..GestureInput::default() };
-    app.world_mut().write_message(InteractInput { player: P1, input, class_verb: None });
+    app.world_mut().write_message(InteractInput { player: P1, input, class_verb: None, class_second: None });
     tick(&mut app, vec![candidates(P1, &[(BED, 1.0)], true)]);
     assert_eq!(state(&app, P1).highlight(), Some(1));
     keys(&mut app, &[(BED, 1.0)], Button::RELEASE, Button::IDLE, m);
@@ -286,6 +286,34 @@ fn a_def_less_target_runs_its_primary_use_on_a_tap() {
     keys(&mut app, &[(DOOR, 1.0)], Button::TAP, Button::IDLE, GestureModes::default());
     let cmd = state(&app, P1).gesture_command(P1, PLAYER).unwrap();
     assert_eq!((cmd.target, cmd.verb), (DOOR, None));
+}
+
+/// One tick of P1's keys on def-less `DOOR` with class verbs `take` and `carry` (IN-CARRY-KEYS).
+fn class_keys(app: &mut App, use_btn: Button, secondary_btn: Button) -> FocusState {
+    let input = GestureInput { use_btn, secondary_btn, ..GestureInput::default() };
+    let (take, carry) = (TagId::of("take"), TagId::of("carry"));
+    app.world_mut().write_message(InteractInput { player: P1, input, class_verb: Some(take), class_second: Some(carry) });
+    tick(app, vec![candidates(P1, &[(DOOR, 1.0)], use_btn.down)]);
+    state(app, P1)
+}
+
+#[test]
+fn a_def_less_second_class_verb_takes_the_key_its_first_leaves() {
+    let carry = Some(TagId::of("carry"));
+    let mut app = app();
+    let s = class_keys(&mut app, Button::IDLE, Button::PRESS);
+    assert_eq!(s.slots(), PromptSlots { primary: Some(0), secondary: Some(1), secondary_commit: false, list: false });
+    assert_eq!(s.class_second(), carry);
+    assert_eq!(s.gesture_command(P1, PLAYER).map(|c| (c.target, c.verb)), Some((DOOR, carry)), "Q carries");
+    let s = class_keys(&mut app, Button::TAP, Button::IDLE);
+    assert_eq!(s.gesture_command(P1, PLAYER).map(|c| c.verb), Some(None), "E takes: the primary use");
+    // Owned: Take is held on Q, Carry moves to E (moving is not taking).
+    app.world_mut().resource_mut::<InteractionCommits>().0.set(TagId::of("take"), sf_interaction::Commit::IfOwned);
+    let owner = Some(ChangeOwner::Actor(ActorKey(9)));
+    app.world_mut().resource_mut::<ChangeOwners>().insert(DOOR, ChangeOwnership { owner, home: None });
+    let s = class_keys(&mut app, Button::TAP, Button::IDLE);
+    assert_eq!(s.slots(), PromptSlots { primary: Some(1), secondary: Some(0), secondary_commit: true, list: false });
+    assert_eq!(s.gesture_command(P1, PLAYER).map(|c| c.verb), Some(carry), "E carries an owned item");
 }
 
 #[test]

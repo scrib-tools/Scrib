@@ -826,6 +826,9 @@ pub struct Focus {
     /// The ray's first hit within reach, activatable or not (a nameless static such as a chair):
     /// the player's focus candidate for the interaction shell (`mw_interaction_bevy`).
     pub hit: Option<FocusHit>,
+    /// The player holds something in its hands (`mw_interaction_bevy::carry`, IN-CARRY-KEYS): no
+    /// target nor hit, and the HUD prompts the carried keys (attack throws, interact puts down).
+    pub carrying: bool,
 }
 
 /// The focus ray's raw first hit: the placement (its script handle) and its distance.

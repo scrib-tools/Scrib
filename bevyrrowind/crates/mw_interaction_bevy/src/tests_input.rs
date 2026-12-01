@@ -188,7 +188,8 @@ fn an_owned_candle_prompts_snuff_and_a_held_take() {
     frame(&mut app, InteractButtons::default(), 1);
     app.update();
     let t = shown(&app);
-    assert_eq!((t.verb.as_deref(), t.extras.secondary.as_deref(), t.extras.commit, t.name.as_str()), (None, Some("Take"), true, "Thing"));
+    // Its Carry (IN-CARRY-KEYS) takes E: the verb id without loaded data, the HUD localizes it.
+    assert_eq!((t.verb.as_deref(), t.extras.secondary.as_deref(), t.extras.commit, t.name.as_str()), (Some("carry"), Some("Take"), true, "Thing"));
 }
 
 #[test]
