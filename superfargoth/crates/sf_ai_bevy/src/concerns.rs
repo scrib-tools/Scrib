@@ -17,8 +17,8 @@
 //! - **Tunables** (`ai.concern.*`, [`CONCERN_TUNABLES`]): the per-cell cap, the cell size and how many
 //!   witnesses a concern remembers, bound to the board; `ai.notice.*` (`AI20b`) bound to [`AiNoticeConfig`].
 //!
-//! Not here: discovery by NPCs who were not witnesses (`AI21`), what they do about it (`AI20`), saves
-//! (concerns are rebuilt, never saved). The board is host-only.
+//! Not here: discovery by NPCs who were not witnesses and what they do about it ([`crate::discovery`], `AI21`,
+//! added by [`AiConcernPlugin`]), saves (concerns are rebuilt, never saved). The board is host-only.
 
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
@@ -221,6 +221,7 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
             .bind_resource(|b: &mut AiConcernBoard, v| b.update_config(|c| c.known_cap = u16::try_from(v).unwrap_or(u16::MAX)));
         let _ = app.add_tunable(&NOTICE_REPEAT_S).bind_resource(|n: &mut AiNoticeConfig, v| n.0.repeat_s = v);
         let _ = app.add_tunable(&NOTICE_INVESTIGATE_MIN).bind_resource(|n: &mut AiNoticeConfig, v| n.0.investigate_min = v);
+        crate::discovery::add(app);
     }
 }
 
@@ -288,6 +289,10 @@ fn raise_concerns<G: GroundProbe + Resource>(
             kind: raise.kind,
             object: Some(object),
             room: change.home.map(room_key),
+            owner: match change.owner {
+                Some(ChangeOwner::Actor(a)) => Some(a),
+                _ => None,
+            },
             space: space.unwrap_or_else(|| active.clone()),
             at,
             culprit: culprit.filter(|_| !known_by.is_empty()),

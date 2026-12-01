@@ -145,6 +145,10 @@ pub struct AiLogical {
     due: BTreeSet<(GameInstant, ActorKey)>,
     /// [`step_logical`]'s due keys of one call (reused).
     scratch: Vec<ActorKey>,
+    /// The actors the last [`step_logical`] or [`fast_forward_logical`] stepped (an arrival, a limit, a
+    /// window edge: their schedule edges), in step order; cleared by the next step, taken by concern
+    /// discovery (`AI21`).
+    edges: Vec<ActorKey>,
 }
 
 impl AiLogical {
@@ -160,6 +164,11 @@ impl AiLogical {
             self.due.insert((d, key));
         }
         old.and_then(|s| s.state)
+    }
+
+    /// Takes the actors the last step stepped (their schedule edges; `AI21` discovery reads them once).
+    pub fn take_edges(&mut self) -> Vec<ActorKey> {
+        std::mem::take(&mut self.edges)
     }
 
     /// A granted demotion ([`sf_ai::demote`]): the body at `body` becomes tier 0 at `now`. Does
@@ -340,9 +349,10 @@ pub fn step_logical(
     ctx: &LogicalCtx<'_>,
     events: &mut Vec<DirectiveDone>,
 ) -> LogicalStepStats {
-    let AiLogical { states, due, scratch } = store;
+    let AiLogical { states, due, scratch, edges } = store;
     let mut out = LogicalStepStats { states: states.len(), ..LogicalStepStats::default() };
     scratch.clear();
+    edges.clear();
     while let Some(&(at, key)) = due.first() {
         if at > now {
             break;
@@ -367,6 +377,7 @@ pub fn step_logical(
         };
         out.stepped += 1;
         out.events += n;
+        edges.push(key);
         let next = state.until;
         if let Some(slot) = states.get_mut(&key) {
             slot.state = Some(state);
@@ -394,9 +405,10 @@ pub fn fast_forward_logical(
     rules: &dyn FastForwardRules,
     events: &mut Vec<DirectiveDone>,
 ) -> LogicalStepStats {
-    let AiLogical { states, due, scratch } = store;
+    let AiLogical { states, due, scratch, edges } = store;
     let mut out = LogicalStepStats { states: states.len(), ..LogicalStepStats::default() };
     scratch.clear();
+    edges.clear();
     scratch.extend(states.keys().copied());
     scratch.sort_unstable_by_key(|k| (follows(states, directives, ctx, *k), *k));
     for &key in scratch.iter() {
@@ -411,6 +423,7 @@ pub fn fast_forward_logical(
         };
         out.stepped += 1;
         out.events += n;
+        edges.push(key);
         if let Some(slot) = states.get_mut(&key) {
             slot.due = state.until;
             slot.state = Some(state);

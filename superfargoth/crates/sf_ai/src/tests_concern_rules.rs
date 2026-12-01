@@ -122,6 +122,7 @@ fn rung_for_reads_the_host_relation_and_the_witness_list() {
         kind: feeds.kind("trespass").unwrap(),
         object: None,
         room: None,
+        owner: None,
         space: WorldspaceId::new("w"),
         at: WorldPos::from_f64(DVec3::ZERO),
         culprit: Some(PerceptTarget::Player(PlayerKey(1))),

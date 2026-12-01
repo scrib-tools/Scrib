@@ -12,7 +12,8 @@
 //! - **Merge** ([`ConcernBoard::raise`]): a new concern of the same kind about the same object, or in the
 //!   same room when its kind merges by room ([`ConcernIn::merge_by_room`], a blaze into one `Fire`), joins
 //!   the existing one: `count + 1`, severity the max, position and last tick the new ones, ttl the
-//!   longer remaining, a known culprit replaces an unknown one (the latest known wins). Otherwise it is
+//!   longer remaining, a known culprit replaces an unknown one (the latest known wins), the first
+//!   owner stays. Otherwise it is
 //!   new; a full cell evicts its lowest severity (oldest last tick, then lowest id, on ties) unless the
 //!   newcomer is lower still, which is refused.
 //! - **Resolve** ([`ConcernBoard::resolve`]): the state that raised it ended (a lamp relit, a door shut):
@@ -55,6 +56,9 @@ pub struct Concern {
     pub object: Option<ConcernObject>,
     /// The host's room or region key (merges for kinds that merge by room).
     pub room: Option<u64>,
+    /// The actor who owns the object (`AI21`: the default relation hook reads it); a group owner is the
+    /// host's to answer through its own [`crate::RelationOf`].
+    pub owner: Option<ActorKey>,
     pub space: WorldspaceId,
     pub at: WorldPos,
     /// `None`: unknown (no witness named the culprit).
@@ -108,6 +112,8 @@ pub struct ConcernIn {
     pub kind: ConcernKindId,
     pub object: Option<ConcernObject>,
     pub room: Option<u64>,
+    /// The object's owning actor, if one owns it.
+    pub owner: Option<ActorKey>,
     pub space: WorldspaceId,
     pub at: WorldPos,
     pub culprit: Option<PerceptTarget>,
@@ -232,6 +238,9 @@ impl ConcernBoard {
             e.severity = e.severity.max(c.severity);
             e.last = now.tick;
             e.ttl_s = ttl_s;
+            if e.owner.is_none() {
+                e.owner = c.owner;
+            }
             if c.culprit.is_some() {
                 if e.culprit == c.culprit {
                     e.known_by.extend_from_slice(&c.known_by);
@@ -280,6 +289,7 @@ impl ConcernBoard {
             kind: c.kind,
             object: c.object,
             room: c.room,
+            owner: c.owner,
             space: c.space.clone(),
             at: c.at,
             culprit: c.culprit,

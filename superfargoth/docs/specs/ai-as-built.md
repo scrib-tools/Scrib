@@ -3,6 +3,23 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## AI21: discovery by tier (2026-12-01)
+
+Core `sf_ai::discover`: tier 2 `sight_checks` (board `near` within `ai.discover.sight_radius_m` 15 m, nearest first,
+at most `max_checks` 4) + `concern_ray` (`RayKind::Concern`, eye to the concern +`ray_low_m` 0.3, fallback
++`ray_high_m` 1.2 only if blocked: ≤ 2 rays per check) + `concern_seen`; tier 1 `room_pass` (`room_radius_m` 8 m, and
+the same room when both are known); tier 0 `schedule_edge` (`place_radius_m` 12 m of where it stands). No view cone
+(a concern is lasting). `Concern::owner` (actor owner from `ChangeOwner::Actor`) and the default hook
+`OwnerOrStranger`. Host `sf_ai_bevy::discovery`: `AiDiscovery::step(now, policy, events)` (a SystemParam the game's
+system calls in `AiDiscoverySystems`, after `AiConcernSystems`): ray hits wait in `AiNoticers` for the owner's next
+decision (tier 2 decides on `AiTier::decides_at`, untiered on `sf_ai::due` over the full period), tier 0 reads
+`AiLogical::take_edges` (actors the last tier-0 step or fast-forward stepped, standing at no route); `notice` with
+`AiRelations`, a heavy rung runs `arbitrate` over `AiDrives` (framework `DEFAULT_DRIVES` until the host's
+`load_drives`) for actors with a stack, the `notice` drive's win → `push_investigation` (tier 0: `wake`); every
+notice is an `AiNoticed` message (overlay consumers: look-at, AI30 bark). Tunables `ai.discover.*` in the catalog.
+Choices: rate limit per actor in a key map so it survives tier changes; the game caller, the shipped drives and the
+game's relations are AI21b.
+
 ## AI20b: the Notice drive (2026-12-01)
 
 `sf_ai::notice`: `notice()` picks, of the concerns an actor discovered, the heaviest rung (`rung_for`), then

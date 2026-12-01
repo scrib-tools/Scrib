@@ -61,6 +61,7 @@ pub mod concern;
 pub mod concern_feed;
 pub mod concern_rules;
 pub mod directive;
+pub mod discover;
 pub mod drive;
 pub mod exec;
 pub mod free_time;
@@ -92,7 +93,8 @@ pub use concern_feed::{
     CONCERN_FEED_KIND, CONCERN_KIND_KIND, ConcernFeedDef, ConcernFeeds, ConcernKindDef, DEFAULT_CONCERNS, DEFAULT_CONCERNS_PATH, Feed,
     FeedRaise, apply_default_concerns, register_concern_kinds,
 };
-pub use concern_rules::{CONCERN_RULE_KIND, ConcernRelation, ConcernRuleDef, ConcernRules, RelationOf, Rung};
+pub use concern_rules::{CONCERN_RULE_KIND, ConcernRelation, ConcernRuleDef, ConcernRules, OwnerOrStranger, RelationOf, Rung};
+pub use discover::{DiscoverConfig, concern_ray, concern_seen, room_pass, schedule_edge, sight_checks};
 pub use free_time::{
     AmbientEnv, FreeTime, FreeTimeConfig, FreeTimePick, LampEnv, Shelter, ShelterEnv, ShelterKind, end_round, end_shelter,
     dawn_round_order, find_shelter, is_round, is_shelter, lamp_act, LampAct, leave_at, round_order,
@@ -183,6 +185,8 @@ mod tests_concern_feed;
 mod tests_concern_rules;
 #[cfg(test)]
 mod tests_directive;
+#[cfg(test)]
+mod tests_discover;
 #[cfg(test)]
 mod tests_drive;
 #[cfg(test)]

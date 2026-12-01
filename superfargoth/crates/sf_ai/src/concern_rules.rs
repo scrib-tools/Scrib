@@ -116,6 +116,17 @@ pub trait RelationOf {
     fn relation(&self, observer: ActorKey, concern: &Concern) -> ConcernRelation;
 }
 
+/// The framework's default hook (`AI21`): the observer owns what [`Concern::owner`] names, and is a
+/// stranger to everything else. A game with households, employers, factions or guards replaces it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OwnerOrStranger;
+
+impl RelationOf for OwnerOrStranger {
+    fn relation(&self, observer: ActorKey, concern: &Concern) -> ConcernRelation {
+        if concern.owner == Some(observer) { ConcernRelation::Owner } else { ConcernRelation::Stranger }
+    }
+}
+
 /// An `sf.ai.concern_rule` record (the key is its id, module docs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

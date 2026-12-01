@@ -58,6 +58,7 @@ impl World {
             kind: self.feeds.kind(kind).unwrap(),
             object: Some(ConcernObject::Placement(PlacementId(object))),
             room: None,
+            owner: None,
             space: space(),
             at: WorldPos::from_f64(DVec3::new(x, 0.0, 0.0)),
             culprit: Some(PLAYER),

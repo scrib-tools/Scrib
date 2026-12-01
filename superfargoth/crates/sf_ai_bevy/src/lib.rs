@@ -60,6 +60,7 @@ pub mod ambient;
 mod console;
 pub mod damage;
 pub mod detection;
+pub mod discovery;
 pub mod exec;
 #[cfg(feature = "debug")]
 mod gizmos;
@@ -121,6 +122,10 @@ pub use sight::{
 pub use concerns::{
     AiConcernBoard, AiConcernFeeds, AiConcernInbox, AiConcernPlugin, AiConcernRules, AiConcernSystems, AiNoticeConfig, CONCERN_TUNABLES, load_concern_feeds,
 };
+pub use discovery::{
+    AiDiscoverConfig, AiDiscovery, AiDiscoverySystems, AiDrives, AiNoticed, AiNoticers, AiRelations, AiRoom, DISCOVER_TUNABLES,
+    DiscoverStats, load_drives,
+};
 pub use witness::{AiCannotReport, AiWitnesses, CrimeWitnesses, WitnessSight};
 
 #[cfg(test)]
@@ -131,6 +136,8 @@ mod ambient_tests;
 mod concern_tests;
 #[cfg(test)]
 mod concerns_tests;
+#[cfg(test)]
+mod discovery_tests;
 #[cfg(test)]
 mod witness_tests;
 #[cfg(test)]
