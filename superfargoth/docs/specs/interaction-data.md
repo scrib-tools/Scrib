@@ -226,5 +226,10 @@ alone instead of nothing.
 file + the example: zero issues; the four signpost `STAT`s resolve with `read_sign`; the candle's real light def
 loses `take` only. The adapter section lists the base data's records.
 
+**As built (IN48f, 2026-12-01).** `mw_interaction_bevy` `tests_reach.rs` (skips without an install): in Arrille's
+Tradehouse the first `STAT` that is no census furniture and that the hook leaves unindexed (`in_c_stair_plain_tall_01`)
+gets `read_sign` "Read" from a record file written to a temp mod dir; `data::rebuild` over a db re-read from disk
+indexes it and the focus prompt shows "Read"; the file deleted + rebuild removes it. Same app, no restart.
+
 **Out of IN48:** new slot kinds or verb effects (code); jobs (IN42 adds its `sf.interact.job` kind through the same
 `register_kinds` and `Vocabulary`); a mod manager UI for issues (the mod report lists them).

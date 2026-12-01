@@ -39,6 +39,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   The vocabulary is the pack's (`mw_interaction/src/data.rs`: offered rows' verbs and prompts, code tags, materials,
   families) plus `sf.interact.verb` records (builtin `mw_mods/data/records/interaction.ron`: `search`, `pickpocket`,
   `browse`, `pass`); prompt words come from `input.rs` `verb_label` (a data label, else the row's prompt).
+  Example mod: `mw_mods/data/examples/interact_example.ron` (not loaded). Over the real install (`tests_reach.rs`,
+  IN48e/f): the example validates with zero issues, and a temp mod file gives a Tradehouse static "Read" through a
+  dev rebuild, deleted -> gone.
 - **Errand spots.** `pick_spot` (`sf_interaction/src/spot.rs`, IN46b) answers "where does this carried prop go"
   for both AI tiers: the nearest slot in radius passing the errand's filter (`spot_candidates`: distance, then
   `SlotRef`), skipping moving or hand-held props, other users' claims and slots a resting prop covers
