@@ -547,43 +547,70 @@ fn scenarios(real: &Real, blade: &str) {
 /// BG-124's guard, on the real baked clips and the cooked sheet (skips without an install or its bake): every swing
 /// whose blade sinks at least 1 mm into the defender's hurt shape inside a hit window lands, and every contact has the
 /// blade within 1 cm of the hurt shape inside the window (the dense truth, 24 samples a tick): the player's light
-/// chain and heavies into a standing partner in both views, from in reach and from the step-in's range, and the
-/// partner's light1 into the player within its schedule's reach and at the edge of its blade's (1.5 m: a 6 mm graze).
+/// chain and heavies into a standing partner in both views, from body contact (0.7 m: the two mover capsules almost
+/// touch), in reach and from the step-in's range, and the partner's light1 into the player from body contact, within
+/// its schedule's reach and at the edge of its blade's; with every one-handed sword the sheet carries (the blade
+/// refitted to each mesh, BG-136: short sword, saber, longsword, broadsword).
 #[test]
 fn every_in_window_overlap_lands_both_ways() {
-    let Some(real) = load() else { return };
+    let Some(mut real) = load() else { return };
     let reach = mw_combat::sparring(mw_combat::SPARRING).expect("sparring.ron").reach;
-    let mut cases: Vec<(String, Vec<Swing>)> = Vec::new();
-    for (class, label) in [(ActionClass::Light, "light"), (ActionClass::Heavy, "heavy")] {
-        for dist in [1.2, 1.8] {
-            for fp in [false, true] {
-                let tag = format!("player {label} d={dist} {}", if fp { "1st" } else { "3rd" });
-                cases.push((tag, run(&real, class, dist, fp, true, 1.5)));
-            }
-        }
-    }
-    for dist in [1.0, 1.5, reach] {
-        cases.push((format!("partner light d={dist}"), run(&real, ActionClass::Light, dist, true, false, 0.2)));
-    }
+    let Some(blades) = one_handed_blades(&real) else { return };
     let mut bad = Vec::new();
-    let mut total = (0, 0);
-    for (tag, swings) in &cases {
-        total.0 += swings.len();
-        total.1 += swings.iter().filter(|s| s.contact.is_some()).count();
-        for s in swings {
-            if s.gap_window <= -0.001 && s.contact.is_none() {
-                bad.push(format!("{tag} {} +{}: blade {:.3} m into the body in the window, no contact", s.mov, s.start, -s.gap_window));
-            }
-            if s.contact.is_some() && s.gap_window > 0.01 {
-                bad.push(format!("{tag} {} +{}: contact with the blade {:.3} m off the body", s.mov, s.start, s.gap_window));
+    for (sword, blade) in blades {
+        real.sheet.weapon = blade;
+        let mut cases: Vec<(String, Vec<Swing>)> = Vec::new();
+        for (class, label) in [(ActionClass::Light, "light"), (ActionClass::Heavy, "heavy")] {
+            for dist in [0.7, 1.2, 1.8] {
+                for fp in [false, true] {
+                    let tag = format!("{sword} player {label} d={dist} {}", if fp { "1st" } else { "3rd" });
+                    cases.push((tag, run(&real, class, dist, fp, true, 1.5)));
+                }
             }
         }
+        for dist in [0.7, 1.0, 1.5, reach] {
+            cases.push((format!("{sword} partner light d={dist}"), run(&real, ActionClass::Light, dist, true, false, 0.2)));
+        }
+        let mut total = (0, 0);
+        for (tag, swings) in &cases {
+            total.0 += swings.len();
+            total.1 += swings.iter().filter(|s| s.contact.is_some()).count();
+            for s in swings {
+                if s.gap_window <= -0.001 && s.contact.is_none() {
+                    bad.push(format!("{tag} {} +{}: blade {:.3} m into the body in the window, no contact", s.mov, s.start, -s.gap_window));
+                }
+                if s.contact.is_some() && s.gap_window > 0.01 {
+                    bad.push(format!("{tag} {} +{}: contact with the blade {:.3} m off the body", s.mov, s.start, s.gap_window));
+                }
+                if s.contact.is_none() {
+                    println!(
+                        "BG-124 guard miss: {tag} {} +{}: gap in window {:+.3} m, anywhere {:+.3} m, nearest limb {:.3} m ({}), dist {:.2}->{:.2} m",
+                        s.mov, s.start, s.gap_window, s.gap_any, s.limb.0, s.limb.1, s.dist.0, s.dist.1
+                    );
+                }
+            }
+        }
+        println!("BG-124 guard {sword} (tip {:.2} m): {} of {} swings land", blade.tip(), total.1, total.0);
+        // The partner (it holds the level's longsword) swings only within its reach, so its swing there must land.
+        let partner_far = &cases.last().expect("the partner case").1;
+        if sword == "iron longsword" && (partner_far.is_empty() || !partner_far.iter().all(|s| s.contact.is_some())) {
+            bad.push(format!("{sword}: the partner's light1 at its schedule's reach ({reach} m) misses"));
+        }
     }
-    println!("BG-124 guard: {} of {} swings land", total.1, total.0);
     assert!(bad.is_empty(), "{bad:#?}");
-    // The partner swings only within its reach, so its swing there must land.
-    let partner_far = &cases.last().expect("the partner case").1;
-    assert!(!partner_far.is_empty() && partner_far.iter().all(|s| s.contact.is_some()), "the partner's light1 at its schedule's reach ({reach} m) lands");
+}
+
+/// The one-handed swords the sword sheet carries, each with its blade refitted to its mesh (BG-136); `None` (skip)
+/// without the install's records.
+fn one_handed_blades(real: &Real) -> Option<Vec<(&'static str, sf_combat::WeaponShape)>> {
+    let (install, _) = mw_install::MorrowindInstall::detect(None).ok()?;
+    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).ok()?.vfs;
+    let db = mw_records::load(&vfs, &install.game_files()).ok()?.db;
+    let out: Vec<_> = ["iron shortsword", "iron saber", "iron longsword", "iron broadsword"]
+        .into_iter()
+        .filter_map(|id| sword_blade(&vfs, &db, id, real.sheet.weapon).map(|(_, b)| (id, b)))
+        .collect();
+    (out.len() == 4).then_some(out)
 }
 
 /// BG-123's guard, on the real baked clips and the cooked sheet (skips without an install or its bake): the attack
