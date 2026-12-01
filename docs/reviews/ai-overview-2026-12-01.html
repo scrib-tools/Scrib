@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Scrib NPC AI: how it works, what it does, what's next (2026-12-01)</title>
+<title>Scrib NPC AI: overview and plan</title>
 <style>
   :root { --bg:#fbfaf7; --fg:#1d1d1b; --muted:#6b6862; --line:#e2dfd8; --card:#ffffff; --accent:#2f5d8a; --ok:#2e7d4f; --run:#b7791f; --later:#8a8680; }
   @media (prefers-color-scheme: dark) { :root { --bg:#17181a; --fg:#e8e6e1; --muted:#9c9890; --line:#2c2d30; --card:#1f2023; --accent:#7fb0e0; --ok:#6cc08f; --run:#e3b05a; --later:#8f8b84; } }
@@ -30,9 +30,10 @@
 </head>
 <body>
 <main>
-<h1>NPC AI: how it works, what it does, what's next</h1>
+<h1>Scrib NPC AI: overview and plan</h1>
 
-<p>Each NPC <b>senses</b> the world, keeps a short <b>list of things it has been asked to do</b> (by its schedule, a script, a quest, the weather, a reaction), <b>picks</b> the one that matters most, <b>plans</b> it as a few concrete steps, and <b>executes</b> those steps by walking a navmesh and using objects. NPCs far from you or out of view keep living in a cheap "on paper" mode and get a body back only where you can't see it appear. The framework part (<code>sf_ai</code>) knows no game; Morrowind's rules (packages, greetings, schedules, Fight/Flee) live in the adapter (<code>mw_ai</code>), with a Classic option that keeps vanilla behaviour.</p>
+<p>Each NPC <b>senses</b> the world, keeps a short <b>list of things it has been asked to do</b> (by its schedule, a script, a quest, the weather, a reaction), <b>picks</b> the one that matters most, <b>plans</b> it as a few concrete steps, and <b>executes</b> those steps by walking a navmesh and using objects. NPCs far from you or out of view keep living in a cheap "on paper" mode and get a body back only where you can't see it appear.
+
 
 <h2>The layers, top to bottom</h2>
 <div class="layers">
@@ -50,58 +51,44 @@
   <div class="arrow">↓</div>
   <div class="layer"><b>Level of detail (tiers)</b><span>Near you: full AI, decides every 0.15 s. Further: reduced, once a second. Out of range or unseen: "tier 0", simulated on paper event to event (arrives at 18:04, sleeps until 07:00). When it comes back near you, its body appears where it should be, only where you can't see it pop. Waiting or sleeping fast-forwards everyone the same way.</span></div>
 </div>
-<p class="note">Also: smart objects (chairs, beds, doors, lamps) are claimed through the interaction system so two NPCs never take one seat; every decision is recorded in a trace you can inspect; all AI state is saved.</p>
+<p >Smart objects (chairs, beds, doors, lamps) are claimed through the interaction system so two NPCs never take one seat.</p>
 
-<h2>What already works</h2>
+<h2>Features</h2>
 <table>
-<tr><th>Feature</th><th></th></tr>
-<tr><td>NPCs see and hear you (sight, light, noise through doors), get suspicious, search, then calm down</td><td><span class="tag done">done</span></td></tr>
-<tr><td>Wandering and idling on the navmesh (replaces Morrowind's pathgrid walks)</td><td><span class="tag done">done</span></td></tr>
-<tr><td>Schedules: shopkeepers and commoners keep hours and sleep in their own bed (7 Balmora shopkeepers + commoners so far)</td><td><span class="tag done">done</span></td></tr>
-<tr><td>Storms and rain: people go indoors or under cover, come back out one by one</td><td><span class="tag done">done</span></td></tr>
-<tr><td>Dusk lamp round in Seyda Neen (a lamplighter relights lamps)</td><td><span class="tag done">done</span></td></tr>
-<tr><td>Sitting on chairs, sleeping in beds (wakes on noise or a hit), opening swing doors, passing doors they own</td><td><span class="tag done">done</span></td></tr>
-<tr><td>Going through load doors (street ↔ house) only when you don't see it; NPCs continue their day off screen</td><td><span class="tag done">done</span></td></tr>
-<tr><td>Morrowind greetings (the vanilla Hello machine) and Morrowind packages and script orders</td><td><span class="tag done">done</span></td></tr>
-<tr><td>AI cost limits per CPU tier, saves, decision traces</td><td><span class="tag done">done</span></td></tr>
-<tr><td>Labels over NPCs for testing ("doing what → where / why")</td><td><span class="tag done">done today</span></td></tr>
-</table>
-<p class="note">Most of this was checked by headless tests; several owner looks are still open (AI-13 to AI-20), now being moved into a dedicated AI test lab.</p>
-
-<h2>What this AI loop run adds (running now)</h2>
-<table>
-<tr><th>Feature</th><th></th></tr>
-<tr><td>AI test lab: one small level with a station per behaviour, labels on, keys (soon the test-scene panel) to trigger each one</td><td><span class="tag run">in progress</span></td></tr>
-<tr><td>Shop hours differ per business and per person; data edits without rebuilding; AI data reloads live in dev builds</td><td><span class="tag run">queued</span></td></tr>
-<tr><td>Street lamps dark by day, lit at dusk; shops lock at night (getting in = trespass)</td><td><span class="tag run">queued</span></td></tr>
-<tr><td>NPCs react to you by temperament: drawn weapon, snuffed lamp, following them too closely; they bark a line; a hit NPC always sees who hit it</td><td><span class="tag run">queued</span></td></tr>
-<tr><td>Enemies that fight: engage, take turns (attack tokens), circle, reposition, search; flee or yield when beaten</td><td><span class="tag run">queued</span></td></tr>
-<tr><td>Memory and gossip: NPCs remember what you did, rumours spread NPC to NPC, reputation per town and faction; dialogue can bring it up</td><td><span class="tag run">queued</span></td></tr>
+<tr><th>Feature</th><th>Status</th></tr>
+<tr><td>NPCs see and hear the player (sight, light, noise through doors), get suspicious, search, then calm down</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Wandering and idling on the navmesh</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Daily schedules: shopkeepers and townsfolk keep hours and sleep in their own beds</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Weather: people take shelter from storms and rain, then come back out one by one</td><td><span class="tag done">done</span></td></tr>
+<tr><td>A lamplighter relights street lamps at dusk</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Using the world: sitting, sleeping (woken by noise or a hit), opening doors they're allowed through</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Moving between streets and interiors out of the player's sight; life goes on off screen</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Morrowind's own AI packages, script orders and greetings</td><td><span class="tag done">done</span></td></tr>
+<tr><td>CPU budget per hardware tier, saves, decision traces for debugging</td><td><span class="tag done">done</span></td></tr>
+<tr><td>Varied business hours; street lamps dark by day; shops locked at night</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>Reactions by temperament: to a drawn weapon, a snuffed lamp, being followed; spoken barks</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>Combat tactics: enemies take turns, circle, reposition, search; flee or yield when beaten</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>Memory and gossip: NPCs remember what the player did, rumours spread, reputation per town and faction</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>Witnesses report crimes to guards; guards warn, pursue and give up</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>Carrying and errands: picking things up, tidying what the player knocked over</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>Climbing and vaulting after the player; flying and swimming creatures that path in 3D</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>Companions: stay out of the way, take commands, sneak with the player</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>Caravaners and shipmasters at their stops; travellers on the roads</td><td><span class="tag later">planned</span></td></tr>
 </table>
 
-<h2>Roadmap (lane stages)</h2>
+<h2>Roadmap</h2>
 <table>
-<tr><th>Stage</th><th>Rows done / total</th><th>Status</th></tr>
-<tr><td>0 Specs</td><td>6 / 6</td><td><span class="tag done">done</span></td></tr>
-<tr><td>1 See and hear</td><td>43 / 54</td><td><span class="tag run">leftovers this run</span></td></tr>
-<tr><td>2 A day in town</td><td>25 / 31</td><td><span class="tag run">lamps, shops this run</span></td></tr>
-<tr><td>3 Notice and react</td><td>0 / 12</td><td><span class="tag run">this run (minus witness reports)</span></td></tr>
-<tr><td>4 Carrying and errands (pick up, carry, tidy up)</td><td>0 / 4</td><td><span class="tag later">later, needs carry system</span></td></tr>
-<tr><td>5 Climb, vault, fliers and swimmers in 3D</td><td>0 / 4</td><td><span class="tag later">later, needs 3D navigation + climb clips</span></td></tr>
-<tr><td>6 Combat tactics</td><td>0 / 4</td><td><span class="tag run">this run</span></td></tr>
-<tr><td>7 Followers and companions (command wheel, sneak with you)</td><td>0 / 6</td><td><span class="tag later">later, needs UI</span></td></tr>
-<tr><td>8 Memory, gossip, reputation</td><td>0 / 5</td><td><span class="tag run">this run</span></td></tr>
-<tr><td>9 Caravaners, shipmasters, road travellers</td><td>0 / 2</td><td><span class="tag later">later, with travel</span></td></tr>
+<tr><th>Stage</th><th>Status</th></tr>
+<tr><td>1. See and hear</td><td><span class="tag done">mostly done</span></td></tr>
+<tr><td>2. A day in town</td><td><span class="tag done">mostly done</span></td></tr>
+<tr><td>3. Notice and react</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>4. Combat tactics</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>5. Memory, gossip, reputation</td><td><span class="tag run">in development</span></td></tr>
+<tr><td>6. Carrying and errands</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>7. Climbing, fliers and swimmers</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>8. Followers and companions</td><td><span class="tag later">planned</span></td></tr>
+<tr><td>9. Caravaners and road travellers</td><td><span class="tag later">planned</span></td></tr>
 </table>
-<p>If the run finishes its plan, about 100 of 128 roadmap rows are done: the town AI is essentially complete (routines, reactions, fights, gossip). What remains needs other systems first.</p>
-<ul>
-  <li><b>Blocked on crime:</b> a witness walking to a guard (you can stop them), guards warning, pursuing and cooling off.</li>
-  <li><b>Later lanes:</b> carrying and errands, 3D movers and climbing, companions, travellers.</li>
-  <li><b>Classic rules:</b> Morrowind's own AI formulas as the Classic preset, kept for after the modern side.</li>
-</ul>
-
-<h2>How you'll check it</h2>
-<p>One AI lab scene with NPC labels on and a control panel (Ctrl+Backspace) to trigger each behaviour: send an NPC through a door, call a seat, skip to dusk, start a storm, draw a weapon, start a fight. A Checks tab lists the yes/no questions and saves your answers. Real towns (Balmora, Seyda Neen) come after, as the in-context check.</p>
 </main>
 </body>
 </html>
