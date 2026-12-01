@@ -106,21 +106,32 @@ fn smash(app: &mut App, placement: PlacementId, x: f32) {
     fixed(app, 1);
 }
 
-/// Live pieces by spawn rank: (set, piece, order, fading, linear velocity, position).
-fn pieces(app: &mut App) -> Vec<(RecordId, u16, u64, bool, Vec3, WorldPos)> {
-    let mut q = app.world_mut().query::<(&DebrisPiece, &PhysicsBody, Option<&DebrisFading>)>();
+/// A piece: (set, piece, order, fading, its body's linear velocity and position: `None` while
+/// fading, BG-142).
+type Piece = (RecordId, u16, u64, bool, Option<(Vec3, WorldPos)>);
+
+/// Live pieces by spawn rank. A fading piece has no body, a simulated one is never fading.
+fn pieces(app: &mut App) -> Vec<Piece> {
+    let mut q = app.world_mut().query::<(&DebrisPiece, Option<&PhysicsBody>, Option<&DebrisFading>)>();
     let physics = app.world().resource::<Physics>();
     let mut out: Vec<_> = q
         .iter(app.world())
         .map(|(d, b, f)| {
-            let w = physics.world(&b.worldspace).expect("world");
-            let v = w.velocity(b.id).expect("body").0;
-            let pos = w.pose(b.id).expect("body").pos;
-            (d.set.clone(), d.piece, d.order, f.is_some(), v, pos)
+            let motion = b.map(|b| {
+                let w = physics.world(&b.worldspace).expect("world");
+                (w.velocity(b.id).expect("body").0, w.pose(b.id).expect("body").pos)
+            });
+            assert_eq!(f.is_some(), motion.is_none(), "fading = out of the simulation");
+            (d.set.clone(), d.piece, d.order, f.is_some(), motion)
         })
         .collect();
     out.sort_by_key(|p| p.2);
     out
+}
+
+/// A simulated piece's (velocity, position).
+fn motion(p: &Piece) -> (Vec3, WorldPos) {
+    p.4.expect("a simulated piece")
 }
 
 fn bodies(app: &App) -> usize {
@@ -137,14 +148,13 @@ fn the_same_break_spawns_the_same_pieces_and_launch_on_two_clients() {
     };
     let (a, b) = (run(), run());
     assert_eq!(a.len(), PIECES);
-    let launch = |p: &[(RecordId, u16, u64, bool, Vec3, WorldPos)]| {
-        p.iter().map(|x| (x.0.clone(), x.1, x.4.to_array().map(f32::to_bits))).collect::<Vec<_>>()
-    };
+    let launch = |p: &[Piece]| p.iter().map(|x| (x.0.clone(), x.1, motion(x).0.to_array().map(f32::to_bits))).collect::<Vec<_>>();
     assert_eq!(launch(&a), launch(&b), "same seed, same pieces and velocities");
-    for (_, _, _, _, v, _) in &a {
+    for x in &a {
+        let v = motion(x).0;
         assert!(v.is_finite() && v.length() > 0.1, "launched: {v}");
     }
-    assert!(a.windows(2).all(|w| w[0].4 != w[1].4), "each piece has its own jitter");
+    assert!(a.windows(2).all(|w| motion(&w[0]).0 != motion(&w[1]).0), "each piece has its own jitter");
 }
 
 #[test]
@@ -164,7 +174,30 @@ fn the_cap_holds_and_the_oldest_fade_first() {
         fixed(&mut app, 1);
         let live = pieces(&mut app).iter().filter(|x| !x.3).count();
         assert!(live <= 6, "cap holds: {live}");
+        assert_eq!(bodies(&app), 1 + live, "only simulated pieces have bodies (and the floor)");
     }
+}
+
+/// BG-142 (`IN44b`): a break every tick never holds more debris bodies than the cap; the fading
+/// pieces shrink outside the simulation.
+#[test]
+fn a_stream_of_breaks_keeps_the_bodies_within_the_cap() {
+    let mut app = app(Some(WorldPos::ORIGIN));
+    let cap = 6;
+    app.world_mut().resource_mut::<InteractionSettings>().0.debris_awake_max = cap;
+    #[allow(clippy::cast_precision_loss)]
+    let at = |i: u32| (i % 10) as f32 * 0.8 - 4.0;
+    for i in 0..30 {
+        insert_pot(&mut app, PlacementId(u128::from(100 + i)), at(i));
+    }
+    let mut fading_seen = 0;
+    for i in 0..30 {
+        smash(&mut app, PlacementId(u128::from(100 + i)), at(i));
+        let debris = bodies(&app) - 1;
+        assert!(debris <= usize::from(cap), "tick {i}: {debris} debris bodies, cap {cap}");
+        fading_seen = fading_seen.max(pieces(&mut app).iter().filter(|x| x.3).count());
+    }
+    assert!(fading_seen > 0, "the stream made pieces fade");
 }
 
 /// BG-139: a pot placed at x = 0, carried 3 m and dropped (its body now rests at x = 3) breaks
@@ -184,8 +217,8 @@ fn a_carried_and_dropped_object_breaks_where_its_body_is() {
     smash(&mut app, PlacementId(5), 3.0);
     let got = pieces(&mut app);
     assert_eq!(got.len(), PIECES);
-    for (_, _, _, _, _, pos) in &got {
-        let at = WorldPos::ORIGIN.delta_f32(*pos);
+    for p in &got {
+        let at = WorldPos::ORIGIN.delta_f32(motion(p).1);
         // Spawn pose = body pose * local (x in -0.18..=0.18, y + 0.3); new bodies move next step.
         assert!((at.x - 3.0).abs() < 0.25 && (at.y - 0.5).abs() < 0.05, "piece at the drop point: {at}");
     }
@@ -213,7 +246,8 @@ fn every_piece_rests_above_the_floor_and_is_gone_after_fade_and_shrink() {
     let mut ticks = 0;
     while !pieces(&mut app).is_empty() {
         assert!(ticks < limit, "still alive after {ticks} ticks");
-        for (_, _, _, _, v, pos) in pieces(&mut app) {
+        // Fading pieces have left the simulation (BG-142): they shrink where they stopped.
+        for (v, pos) in pieces(&mut app).iter().filter_map(|p| p.4) {
             let y = pos.to_f64().y;
             assert!(v.is_finite() && y.is_finite(), "no NaN");
             assert!(y > -0.06, "through the floor: {y}");
