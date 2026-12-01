@@ -1,7 +1,7 @@
 //! Bevy shell for [`sf_crime`] (`docs/specs/crime.md` "Crates and layers": host systems and the
 //! wiring to AI). Slice `LW4b2`: the stealth tunables; slice `LW6`: the crime host ([`host`]:
 //! lock and trap state, the activation gate, lock requests, takes and the stolen ledgers); slice
-//! `LW7`: its `sf/crime` save ([`save`]).
+//! `LW7`: its `sf/crime` save ([`save`]); slice `LW9a`: reports, delivery and bounty ([`reports`]).
 //!
 //! - [`TUNABLES`]: the `crime.stealth.*` tunables, one per [`StandardDetectionConfig`] field, live
 //!   (net `Gameplay`, scope `Dev`, source `Guess`). Their defaults are the struct's
@@ -26,11 +26,14 @@ use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_tunables_bevy::{TunableSystems, TunablesAppExt};
 
 pub mod host;
+pub mod reports;
 pub mod save;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_host;
+#[cfg(test)]
+mod tests_reports;
 #[cfg(test)]
 mod tests_save;
 
@@ -39,6 +42,10 @@ pub use host::{
     HOST_TUNABLES, HeldChanged, HostOffences, ItemTaken, LockAction, LockAttempted, LockChanged, LockRequest, ObjectLaws,
     OffenceAttempted, StolenChanged, StolenConfiscated, StolenLedgers, TakenFrom, TrapSprung, lock_gate,
     mirror_lock_tags,
+};
+pub use reports::{
+    CrimeLaw, CrimeLawRules, CrimeReportSettings, LawCommand, LawEffect, OffenceAssessed, OffenceCommitted,
+    REPORT_TUNABLES, ReportFiled, ReportStateChanged, ReportUpdate, advance_reports, file_assessed,
 };
 pub use save::{HeldLaw, adopt_held_law, crime_load, crime_save};
 

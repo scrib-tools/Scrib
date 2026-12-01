@@ -77,8 +77,8 @@ pub use ownership::{
     UseCtx, UseRules, UseVerdict,
 };
 pub use report::{
-    CancelCause, ClassicRecognition, HeatCause, HeatConfig, HeatRaise, Report, ReportChanged, ReportEvent, ReportId,
-    ReportPolicy, ReportState, StandardRecognition, StopBy, StopIn, TimeoutPolicy, file_reports, seen_wanted,
+    CancelCause, ClassicRecognition, Delivery, HeatCause, HeatConfig, HeatRaise, Report, ReportChanged, ReportEvent, ReportId,
+    ReportPolicy, ReportState, StandardRecognition, StopBy, StopIn, TimeoutPolicy, deliver, file_reports, seen_wanted,
     stop_report,
 };
 pub use save::{CRIME_VERSION, CrimeSave, CrimeSaveError, ObjectLawSave, PlayerLaw};

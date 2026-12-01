@@ -41,7 +41,7 @@ use sf_crime::{
     MerchantView, NoFences, ObjectLaw, ObjectLawSave, OffenceAttempt, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict,
     PlaceView, REASON_LOCKED, REASON_TRAP_SPRUNG, StandardLockRules, StandardOwnership, StandardUse, StolenLedger,
     StolenRefusal, TAG_LOCKED, TAG_TRAPPED, Taken, UseCtx, UseRules, UseVerdict, VerbClass, VetoPolicy, force,
-    gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, script_lock, script_unlock, settle_gate,
+    JurisdictionId, gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, script_lock, script_unlock, settle_gate,
     stolen_veto,
 };
 use sf_ids::{ActorKey, PlayerId, PlayerKey};
@@ -56,6 +56,11 @@ use sf_script_bevy::sf_script::Handle;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::PlacementId;
+
+use crate::reports::{
+    CrimeLaw, CrimeLawRules, CrimeReportSettings, DESCRIBE_AT, IDENTIFY_AT, LawCommand, LawEffect, OffenceAssessed,
+    OffenceCommitted, REPORT_TIMEOUT_S, ReportFiled, ReportStateChanged, ReportUpdate, advance_reports, file_assessed,
+};
 
 // --- Tunables ---------------------------------------------------------------------------------
 
@@ -216,6 +221,9 @@ pub struct CrimeView {
     pub never_take: BTreeSet<PlacementId>,
     /// `GameTime::day`: lot days and cooling.
     pub day: u32,
+    /// Each player's bounty per jurisdiction, from the game's bounty stats (absent = 0): report
+    /// delivery adds to it (`LW9a`).
+    pub bounties: BTreeMap<(PlayerId, JurisdictionId), i32>,
 }
 
 impl CrimeView {
@@ -477,6 +485,11 @@ pub struct OffenceAttempted(pub OffenceAttempt);
 pub enum CrimeHostSystems {
     /// Lock work, then takes and the ledgers.
     Apply,
+    /// The game's assessment of this tick's `OffenceAttempted` (its witness query and rules) into
+    /// `OffenceAssessed` (`crate::reports`).
+    Assess,
+    /// Reports filed, advanced and delivered; law commands (`crate::reports`).
+    Reports,
     /// `locked` / `trapped` into `InteractionStateTags`.
     Tags,
 }
@@ -505,10 +518,33 @@ impl Plugin for CrimeHostPlugin {
             .add_message::<LockAttempted>()
             .add_message::<StolenChanged>()
             .add_message::<OffenceAttempted>()
-            .configure_sets(FixedUpdate, (CrimeHostSystems::Apply.after(BashSystems::Land), CrimeHostSystems::Tags).chain())
+            .init_resource::<CrimeReportSettings>()
+            .init_resource::<CrimeLawRules>()
+            .init_resource::<CrimeLaw>()
+            .add_message::<OffenceAssessed>()
+            .add_message::<ReportUpdate>()
+            .add_message::<LawCommand>()
+            .add_message::<ReportFiled>()
+            .add_message::<ReportStateChanged>()
+            .add_message::<OffenceCommitted>()
+            .add_message::<LawEffect>()
+            .configure_sets(
+                FixedUpdate,
+                (
+                    CrimeHostSystems::Apply.after(BashSystems::Land),
+                    CrimeHostSystems::Assess,
+                    CrimeHostSystems::Reports,
+                    CrimeHostSystems::Tags,
+                )
+                    .chain(),
+            )
             .add_systems(Update, lock_gate.in_set(ActivationSystems::Gates))
             .add_systems(FixedUpdate, (crate::save::adopt_held_law, apply_locks, apply_takes).chain().in_set(CrimeHostSystems::Apply))
+            .add_systems(FixedUpdate, (file_assessed, advance_reports).chain().in_set(CrimeHostSystems::Reports))
             .add_systems(FixedUpdate, mirror_lock_tags.in_set(CrimeHostSystems::Tags));
+        let _ = app.add_tunable(&REPORT_TIMEOUT_S).bind_resource(|s: &mut CrimeReportSettings, v| s.timeout_s = v);
+        let _ = app.add_tunable(&IDENTIFY_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.identify_at = v);
+        let _ = app.add_tunable(&DESCRIBE_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.describe_at = v);
         let _ = app.add_tunable(&TIER_APPRENTICE).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[0] = i32_of(v));
         let _ = app.add_tunable(&TIER_ADEPT).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[1] = i32_of(v));
         let _ = app.add_tunable(&TIER_EXPERT).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[2] = i32_of(v));

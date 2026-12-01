@@ -165,6 +165,16 @@ the barter trade path asks `Rpg::stolen_vet` (`mw_rpg::StolenVet`, a ledger snap
 against the merchant). Modern only, `reconcile_held` writes `HeldChanged` each tick for any ledger item the inventory holds
 fewer of (sale, drop, use, script removal alike; LW-WIRE2).
 
+Reports and bounty (`sf_crime_bevy/src/reports.rs`, LW9a): the game assesses each `OffenceAttempted` in
+`CrimeHostSystems::Assess` (its `WitnessQuery` and rules) into `OffenceAssessed`; the host opens a `CrimeId` in the crime's
+jurisdiction, files one `Report` per reporter (`ReportFiled`, for AI22's walk), advances them on `ReportUpdate` (walk
+started/arrived, reporter died/downed), `LawCommand::StopReport` and the `crime.report.timeout_s` tick (Modern cancels,
+Classic delivers), and on delivery charges once per crime in the report's jurisdiction from `CrimeView::bounties`:
+`LawEffect(SetBounty)` for the game's stat, `OffenceCommitted` the first time; `Description` reports hold their sum until
+`LawCommand::Identify`, `LawCommand::Pardon` pardons every id so far. Ledgers and open reports are saved in `sf/crime`. Not
+in the game yet: no witness query on this branch (the AI loop's `AiWitnesses`), so Bevyrrowind assesses nothing and its
+bounty stat is not yet fed from `LawEffect`.
+
 ## Specs
 `superfargoth/docs/specs/rpg.md`, `stats.md`, `scripting.md`, `rule-hooks.md`, `services.md`, `crime.md`;
 `bevyrrowind/docs/specs/rpg-adapter.md`, `stats-adapter.md`, `scripting-adapter.md`, `services-adapter.md`.

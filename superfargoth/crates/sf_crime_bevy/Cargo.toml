@@ -10,6 +10,8 @@ license.workspace = true
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
+# `Time<Fixed>`: the report timeout in fixed ticks.
+bevy_time = { workspace = true, features = ["std"] }
 # `AiDetectionRules`: the resource sight asks for concealment (crime.md decision 6).
 sf_ai_bevy.workspace = true
 sf_coords.workspace = true
@@ -29,8 +31,8 @@ sf_world.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
-# `Time<Fixed>` for the headless host app.
-bevy_time = { workspace = true, features = ["std"] }
+# `AwarenessBand`: a stub witness's band (reports tests).
+sf_ai.workspace = true
 # `Vec3`: a test blow's landing point.
 glam.workspace = true
 

@@ -1,22 +1,24 @@
-//! The host side of `sf/crime` (`docs/specs/crime.md` "Saves"). Slice `LW7`. The game wires
-//! `sf_save_bevy::sections::crime(crime_save, crime_load)`.
+//! The host side of `sf/crime` (`docs/specs/crime.md` "Saves"). Slice `LW7`; `LW9a` adds the
+//! crime ledgers and open reports. The game wires `sf_save_bevy::sections::crime(crime_save,
+//! crime_load)`.
 //!
 //! - [`crime_save`]: the objects' overlay ([`ObjectLaws::overlay`]) and, per player key, the
-//!   stolen ledger of each player in [`CrimeView`] plus what [`HeldLaw`] keeps; `None` when all
-//!   of it is empty (no section).
+//!   stolen ledger, the crime ledgers and the open reports ([`CrimeLaw`]) of each player in
+//!   [`CrimeView`], plus what [`HeldLaw`] keeps; `None` when all of it is empty (no section).
 //! - [`crime_load`] (full replace): the overlay applies to each loaded base or waits for its cell;
-//!   each player present in [`CrimeView`] gets its ledger back; everything else waits in
-//!   [`HeldLaw`] (a player not joined yet, and the parts no host resource holds until `LW9a` and
-//!   `LW15`: crime ledgers, reports, sentence), saved again as it is. [`adopt_held_law`] hands a
-//!   held ledger to its player once it joins.
+//!   each player present in [`CrimeView`] gets its stolen ledger, crime ledgers and reports back;
+//!   everything else waits in [`HeldLaw`] (a player not joined yet, and the sentence no host
+//!   resource holds until `LW15`), saved again as it is. [`adopt_held_law`] hands a held player's
+//!   law to it once it joins.
 
 use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
 use sf_crime::{CrimeSave, PlayerLaw};
-use sf_ids::PlayerKey;
+use sf_ids::{PlayerId, PlayerKey};
 
 use crate::host::{CrimeView, ObjectLaws, StolenLedgers};
+use crate::reports::CrimeLaw;
 
 /// Saved player law no live host resource holds (module docs).
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -26,10 +28,25 @@ pub struct HeldLaw(pub BTreeMap<PlayerKey, PlayerLaw>);
 #[must_use]
 pub fn crime_save(world: &World) -> Option<CrimeSave> {
     let mut players = world.get_resource::<HeldLaw>().map(|h| h.0.clone()).unwrap_or_default();
-    if let (Some(ledgers), Some(view)) = (world.get_resource::<StolenLedgers>(), world.get_resource::<CrimeView>()) {
-        for (id, ledger) in &ledgers.0 {
-            let Some(p) = view.player(*id) else { continue };
-            players.entry(p.key).or_default().stolen = ledger.clone();
+    if let Some(view) = world.get_resource::<CrimeView>() {
+        let key = |id: PlayerId| view.player(id).map(|p| p.key);
+        if let Some(ledgers) = world.get_resource::<StolenLedgers>() {
+            for (id, ledger) in &ledgers.0 {
+                let Some(k) = key(*id) else { continue };
+                players.entry(k).or_default().stolen = ledger.clone();
+            }
+        }
+        if let Some(law) = world.get_resource::<CrimeLaw>() {
+            for p in &view.players {
+                let crime: Vec<_> = law.ledgers_of(p.id).map(|(j, l)| (j.clone(), l.clone())).collect();
+                let reports: Vec<_> = law.reports().filter(|r| r.offender == p.id).cloned().collect();
+                if crime.is_empty() && reports.is_empty() {
+                    continue;
+                }
+                let saved = players.entry(p.key).or_default();
+                saved.crime = crime;
+                saved.reports = reports;
+            }
         }
     }
     players.retain(|_, law| !law.is_empty());
@@ -40,38 +57,50 @@ pub fn crime_save(world: &World) -> Option<CrimeSave> {
 
 /// Applies a loaded `sf/crime` (full replace; module docs).
 pub fn crime_load(world: &mut World, save: CrimeSave) {
-    let keys: BTreeMap<PlayerKey, sf_ids::PlayerId> = world
+    let keys: BTreeMap<PlayerKey, PlayerId> = world
         .get_resource::<CrimeView>()
         .map(|v| v.players.iter().map(|p| (p.key, p.id)).collect())
         .unwrap_or_default();
     let mut ledgers = BTreeMap::new();
+    let mut law = CrimeLaw::default();
     let mut held = BTreeMap::new();
-    for (key, mut law) in save.players {
+    for (key, mut saved) in save.players {
         if let Some(id) = keys.get(&key) {
-            ledgers.insert(*id, std::mem::take(&mut law.stolen));
+            ledgers.insert(*id, std::mem::take(&mut saved.stolen));
+            law.restore(*id, std::mem::take(&mut saved.crime), std::mem::take(&mut saved.reports));
         }
-        if !law.is_empty() {
-            held.insert(key, law);
+        if !saved.is_empty() {
+            held.insert(key, saved);
         }
     }
     world.insert_resource(StolenLedgers(ledgers));
+    world.insert_resource(law);
     world.insert_resource(HeldLaw(held));
     world.get_resource_or_init::<ObjectLaws>().restore(save.objects);
 }
 
-/// Hands a held stolen ledger to its player once it is in [`CrimeView`] (a co-op player joining
-/// after the load).
-pub fn adopt_held_law(view: Res<CrimeView>, mut held: ResMut<HeldLaw>, mut ledgers: ResMut<StolenLedgers>) {
+/// Hands a held player's stolen ledger, crime ledgers and reports to it once it is in
+/// [`CrimeView`] (a co-op player joining after the load).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn adopt_held_law(
+    view: Res<CrimeView>,
+    mut held: ResMut<HeldLaw>,
+    mut ledgers: ResMut<StolenLedgers>,
+    mut law: ResMut<CrimeLaw>,
+) {
     if held.0.is_empty() {
         return;
     }
     for p in &view.players {
-        let Some(law) = held.0.get_mut(&p.key) else { continue };
-        if law.stolen.is_empty() || ledgers.0.contains_key(&p.id) {
-            continue;
+        let Some(saved) = held.0.get_mut(&p.key) else { continue };
+        if !saved.stolen.is_empty() && !ledgers.0.contains_key(&p.id) {
+            ledgers.0.insert(p.id, std::mem::take(&mut saved.stolen));
         }
-        ledgers.0.insert(p.id, std::mem::take(&mut law.stolen));
-        if law.is_empty() {
+        let has_law = law.ledgers_of(p.id).next().is_some() || law.reports().any(|r| r.offender == p.id);
+        if (!saved.crime.is_empty() || !saved.reports.is_empty()) && !has_law {
+            law.restore(p.id, std::mem::take(&mut saved.crime), std::mem::take(&mut saved.reports));
+        }
+        if saved.is_empty() {
             held.0.remove(&p.key);
         }
     }

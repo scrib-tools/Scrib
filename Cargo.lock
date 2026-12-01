@@ -8524,6 +8524,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_time",
  "glam 0.33.12",
+ "sf_ai",
  "sf_ai_bevy",
  "sf_coords",
  "sf_crime",

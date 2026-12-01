@@ -242,3 +242,91 @@ fn heat_raises_per_cause_and_only_for_the_guards_own_jurisdiction() {
     assert_eq!(seen_wanted(p, Some(&jur("b")), &jur("a"), &cfg, 9), None, "a B guard reads A's Wanted as reputation");
     assert_eq!(seen_wanted(p, None, &jur("a"), &cfg, 9), None, "not law");
 }
+
+// --- LW9a: delivery -------------------------------------------------------------------------------
+
+/// Theft: a quarter of the value, at least 1 (40 gold: 10).
+fn theft() -> crate::OffenceDef {
+    use crate::{Amount, BountyRule, ExpelRule, OffenceDef, RoleAmounts, WitnessRule};
+    OffenceDef {
+        id: id("theft"),
+        bounty: BountyRule::PerValue { mult: 0.25, min: 1 },
+        witness: WitnessRule::Seen,
+        provoke: RoleAmounts { witness: Amount::PerArg(1.0), victim: Amount::PerArg(1.0) },
+        disposition: RoleAmounts { witness: Amount::PerArg(-0.5), victim: Amount::PerArg(-1.0) },
+        expels: ExpelRule::NamedFaction,
+        say: None,
+    }
+}
+
+/// A delivered report of crime 3 by `reporter` with `recognition`.
+fn delivered(reporter: ActorKey, recognition: Recognition) -> Report {
+    let mut r = passer_report();
+    r.reporter = reporter;
+    r.recognition = recognition;
+    r.state = ReportState::Delivered;
+    r
+}
+
+fn ledger_at(next: u64) -> crate::CrimeLedger {
+    crate::CrimeLedger { next_id: CrimeId(next), ..crate::CrimeLedger::default() }
+}
+
+#[test]
+fn delivery_charges_once_per_crime_and_later_reports_add_a_cause() {
+    let mut ledger = ledger_at(4);
+    let d = crate::deliver(&delivered(GUARD, Recognition::Identified), &theft(), &mut ledger, 5, 200).unwrap();
+    assert_eq!((d.charged, d.bounty, d.held, d.first), (10, 15, 0, true));
+    assert_eq!((d.cause.crime, d.cause.reporter, d.cause.tick), (CrimeId(3), GUARD, 200));
+    assert_eq!(d.cause.item, Some(id("silver spoon")));
+    let again = crate::deliver(&delivered(PASSER, Recognition::Identified), &theft(), &mut ledger, 15, 210).unwrap();
+    assert_eq!((again.charged, again.bounty, again.first), (0, 15, false));
+    assert_eq!(ledger.causes.iter().map(|c| c.reporter).collect::<Vec<_>>(), vec![GUARD, PASSER]);
+}
+
+#[test]
+fn an_unknown_reporter_or_a_pardoned_crime_changes_nothing() {
+    let mut ledger = ledger_at(4);
+    assert_eq!(crate::deliver(&delivered(PASSER, Recognition::Unknown), &theft(), &mut ledger, 5, 200), None);
+    let _ = ledger.pardon(PlayerId::HOST, jur("a"), 150);
+    assert_eq!(crate::deliver(&delivered(GUARD, Recognition::Identified), &theft(), &mut ledger, 5, 200), None);
+    assert!(ledger.causes.is_empty() && ledger.held.is_empty());
+}
+
+#[test]
+fn a_description_holds_its_sum_until_identified_or_pardoned() {
+    let mut ledger = ledger_at(4);
+    let d = crate::deliver(&delivered(PASSER, Recognition::Description), &theft(), &mut ledger, 0, 200).unwrap();
+    assert_eq!((d.charged, d.bounty, d.held, d.first), (0, 0, 10, true));
+    assert_eq!(ledger.held, vec![(CrimeId(3), 10)]);
+    // A second description of the same crime holds nothing more.
+    let d = crate::deliver(&delivered(GUARD, Recognition::Description), &theft(), &mut ledger, 0, 201).unwrap();
+    assert_eq!((d.charged, d.held), (0, 0));
+    assert_eq!(ledger.identify(), 10);
+    assert!(ledger.held.is_empty());
+    assert_eq!(ledger.identify(), 0, "moved once");
+
+    let mut ledger = ledger_at(4);
+    let _ = crate::deliver(&delivered(PASSER, Recognition::Description), &theft(), &mut ledger, 0, 200);
+    let _ = ledger.pardon(PlayerId::HOST, jur("a"), 210);
+    assert!(ledger.held.is_empty(), "Pardon drops held sums");
+}
+
+#[test]
+fn an_identified_report_of_a_described_crime_charges_the_held_sum() {
+    let mut ledger = ledger_at(4);
+    let _ = crate::deliver(&delivered(PASSER, Recognition::Description), &theft(), &mut ledger, 0, 200);
+    let d = crate::deliver(&delivered(GUARD, Recognition::Identified), &theft(), &mut ledger, 0, 205).unwrap();
+    assert_eq!((d.charged, d.bounty, d.first), (10, 10, false));
+    assert!(ledger.held.is_empty());
+}
+
+#[test]
+fn delivery_never_takes_the_bounty_below_zero() {
+    let mut neg = theft();
+    neg.bounty = crate::BountyRule::FromArg;
+    let mut r = delivered(GUARD, Recognition::Identified);
+    r.arg = -50;
+    let d = crate::deliver(&r, &neg, &mut ledger_at(4), 20, 200).unwrap();
+    assert_eq!((d.charged, d.bounty), (-50, 0));
+}

@@ -299,6 +299,15 @@ settled reports never move, a guard witness delivers on the first tick after fil
 `StandardRecognition { identify_at, describe_at }`, `ClassicRecognition`; `HeatRaise { .., amount, tick }` from
 `HeatConfig` (`crime.heat.on_*`), `seen_wanted` only for the guard's own jurisdiction. Tunables bind in the host.
 
+**As built (LW9a, 2026-12-01):** pure `sf_crime::deliver(report, def, &mut CrimeLedger, bounty, now) -> Option<Delivery>`
+(rule above; `Unknown` and pardoned crimes change nothing; a cause is listed for every `Description`/`Identified`
+delivery) and `CrimeLedger::identify`. Host `sf_crime_bevy/src/reports.rs`: assessing is the game's system in
+`CrimeHostSystems::Assess` writing `OffenceAssessed` (Morrowind's reaction and report rules borrow its actors' stats per call,
+so they can't be host rule slots); the host files, advances (`ReportUpdate`, `LawCommand::StopReport` via
+`CrimeLawRules::stops`), delivers from `CrimeView::bounties` and emits `ReportFiled`, `ReportStateChanged`,
+`OffenceCommitted`, `LawEffect(CrimeEffect::{SetBounty, Pardon})`. `Identify`/`Pardon` are `LawCommand`s (not
+`CrimeCommand`, the lock scripts' stream). Tunables `crime.report.timeout_s`, `crime.recognition.*` (`CrimeReportSettings`).
+
 ### Reactions, arrest, jail
 
 - **Notice on sight** is a perception event in the AI lane (AI29), never a scan; crime supplies the stance.
