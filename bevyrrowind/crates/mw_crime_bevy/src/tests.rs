@@ -9,7 +9,7 @@ use sf_crime_bevy::OffenceAttempted;
 use sf_ids::PlayerKey;
 use sf_interaction_bevy::InteractionPlugin;
 use sf_rpg::service::Side;
-use sf_rpg::{Attrs, Holder, StackId};
+use sf_rpg::{Attrs, CharacterRpg, StackId};
 use sf_script_bevy::sf_script::ScriptRuntime;
 use sf_script_bevy::{Scripts, ScriptsPlugin};
 use sf_tunables_bevy::TunablesPlugin;
@@ -104,6 +104,102 @@ fn gold_is_currency_never_a_lot() {
     assert_eq!(filed.len(), 1);
     assert_eq!(filed[0].arg, 25, "gold's theft value is its count");
     assert!(app.world().resource::<StolenLedgers>().get(PlayerId::HOST).is_none_or(|l| l.stolen_count(&RecordId::new("gold_001")) == 0));
+}
+
+/// The LW-WIRE2 world: the synthetic app with an `Rpg`, `owner` owning `shelf`, the player holding
+/// `honest` pieces of `item` of its own and then taking `taken` from the shelf.
+fn trade_app(owner: ActorKey, shelf: PlacementId, item: &str, honest: u32, taken: u32) -> App {
+    let db = Arc::new(RecordDb::default());
+    let mut app = app(db.clone());
+    let mut rpg = Rpg::new(db).expect("an Rpg over no records");
+    rpg.state.inventories.insert(owner, CharacterRpg::default());
+    if honest > 0 {
+        rpg.state.pc.loadout.add(RecordId::new(item), honest, Attrs::new()).expect("honest pieces");
+    }
+    app.insert_resource(rpg);
+    app.world_mut().resource_mut::<ObjectLaws>().insert_base(
+        shelf,
+        ObjectLaw { ownership: Ownership { owner: Owner::Actor(owner), lifted_by: None }, ..ObjectLaw::default() },
+    );
+    // The take path moved the pieces in, then told the host.
+    app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(RecordId::new(item), taken, Attrs::new()).expect("taken");
+    take(&mut app, TakenSource::Placement(shelf), item, taken);
+    app
+}
+
+fn held(app: &App, holder: Holder, item: &str) -> u64 {
+    let rpg = app.world().resource::<Rpg>();
+    let loadout = match holder {
+        Holder::Player(_) => &rpg.state.pc.loadout,
+        Holder::Actor(a) => &rpg.state.inventories[&a].loadout,
+    };
+    loadout.count(&RecordId::new(item))
+}
+
+fn stolen(app: &App, item: &str) -> u32 {
+    app.world().resource::<StolenLedgers>().get(PlayerId::HOST).map_or(0, |l| l.stolen_count(&RecordId::new(item)))
+}
+
+/// The player sells or drops `count` pieces of `item` (out of the inventory, any path).
+fn lose(app: &mut App, item: &str, count: u32) {
+    let mut rpg = app.world_mut().resource_mut::<Rpg>();
+    rpg.state.pc.loadout.remove(&RecordId::new(item), count).expect("taken out");
+    app.world_mut().run_schedule(FixedUpdate);
+    app.world_mut().run_schedule(FixedUpdate);
+}
+
+#[test]
+fn a_confiscation_veto_moves_the_victims_goods_back_and_files_theft_against_it() {
+    const OWNER: ActorKey = ActorKey(77);
+    let mut app = trade_app(OWNER, PlacementId(5), "apple", 1, 2);
+    assert_eq!((held(&app, Holder::Player(PlayerId::HOST), "apple"), stolen(&app, "apple")), (3, 2));
+    // Selling two to the owner: one honest piece covers one of them, the other is the owner's.
+    app.world_mut().write_message(SaleVetoed {
+        player: PlayerId::HOST,
+        merchant: OWNER,
+        merchant_faction: None,
+        lines: vec![sell("apple", 2)],
+        reason: RecordId::new(CONFISCATE_LABEL),
+    });
+    app.world_mut().run_schedule(FixedUpdate);
+    app.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(held(&app, Holder::Player(PlayerId::HOST), "apple"), 2, "one piece left the player");
+    assert_eq!(held(&app, Holder::Actor(OWNER), "apple"), 1, "and went to its owner");
+    assert_eq!(stolen(&app, "apple"), 1, "the ledger gave that lot back");
+    let filed = &app.world().resource::<Filed>().0;
+    assert_eq!(filed.len(), 2, "the take, then the confiscation: {filed:?}");
+    assert_eq!(filed[1].kind, RecordId::new(MwOffence::Theft.id()));
+    assert_eq!((filed[1].victim, filed[1].victim_aware), (Some(OWNER), true));
+    // Another veto reason moves nothing.
+    app.world_mut().write_message(SaleVetoed {
+        player: PlayerId::HOST,
+        merchant: OWNER,
+        merchant_faction: None,
+        lines: vec![sell("apple", 1)],
+        reason: RecordId::new(REFUSE_LABEL),
+    });
+    app.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(held(&app, Holder::Player(PlayerId::HOST), "apple"), 2);
+}
+
+#[test]
+fn selling_an_honest_copy_first_keeps_the_stolen_one_hot() {
+    const OTHER: ActorKey = ActorKey(99);
+    let mut app = trade_app(ActorKey(77), PlacementId(5), "apple", 1, 1);
+    assert_eq!(vet(&app, OTHER, "apple", 2), Ok(()), "one of two may go: the honest one");
+    lose(&mut app, "apple", 1);
+    assert_eq!(stolen(&app, "apple"), 1, "held 1 still covers the stolen piece");
+    assert_eq!(label(vet(&app, OTHER, "apple", 1)), Some(REFUSE_LABEL.to_owned()), "the last one is hot");
+    lose(&mut app, "apple", 1);
+    assert_eq!(stolen(&app, "apple"), 0, "dropped or used: the ledger follows the inventory");
+}
+
+#[test]
+fn classic_keeps_the_ledger_after_a_sale() {
+    let mut app = trade_app(ActorKey(77), PlacementId(5), "apple", 0, 1);
+    app.insert_resource(MwStolenMode { reconcile: false });
+    lose(&mut app, "apple", 1);
+    assert_eq!(stolen(&app, "apple"), 1, "Classic: stolen forever, as OpenMW");
 }
 
 fn install_db() -> Option<RecordDb> {

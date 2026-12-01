@@ -285,6 +285,7 @@ mod tests {
         let mut app = App::new();
         add_ui_router(&mut app);
         app.add_message::<ServiceEventMessage>()
+            .add_message::<crate::dialogue::SaleVetoed>()
             .add_message::<ServiceScreenEvent>()
             .add_message::<DialogueRequestEvent>()
             .insert_resource(rpg)

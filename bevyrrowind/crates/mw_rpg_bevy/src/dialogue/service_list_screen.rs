@@ -399,6 +399,7 @@ mod tests {
         add_ui_router(&mut app);
         app.add_plugins(SfStatsPlugin)
             .add_message::<ServiceEventMessage>()
+            .add_message::<crate::dialogue::SaleVetoed>()
             .add_message::<ServiceScreenEvent>()
             .add_message::<DialogueRequestEvent>()
             .insert_resource(StatTableRes(Arc::new(t.table.clone())))

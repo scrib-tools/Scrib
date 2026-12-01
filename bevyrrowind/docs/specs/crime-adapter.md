@@ -458,6 +458,11 @@ One deliverable per slice; rows, order and checks: [crime roadmap](../../../docs
   Modern stolen defaults), `sync_view`, `ItemsTaken` -> `ItemTaken` (value from `mw_rpg::trade_item`, gold = currency), and
   `MwStolenVet` published into `Rpg::stolen_vet` (`mw_rpg::StolenVet`, asked by `MwServiceRules::vet_deal`; the merchant's
   faction from `MwTradeHost::provider_faction`). Proof: `arrille_tradehouse_owned_take_is_theft_and_arrille_refuses_it`.
+- **As built (LW-WIRE2, 2026-12-01):** the trade host writes `mw_rpg_bevy::dialogue::SaleVetoed` (player, merchant, its
+  faction, the deal's lines, the veto label) for every vetoed Accept; `confiscate_vetoed` re-runs the pure veto on the
+  current ledger and, on `crime.stolen.confiscate`, moves the victim's pieces to the merchant's store and writes
+  `StolenConfiscated` (lots back, theft against the merchant). `reconcile_held` (Modern, `MwStolenMode::reconcile`; Classic
+  off) polls the ledger's items each tick and writes `HeldChanged` where the inventory holds fewer: every removal path at once.
 
 ## Open questions
 

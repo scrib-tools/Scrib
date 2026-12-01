@@ -19,34 +19,43 @@
 //!   valued per piece from its record (`mw_rpg::trade_item`), Morrowind's gold as currency.
 //! - **Barter** ([`publish_vet`]): [`MwStolenVet`], a snapshot of the stolen ledgers and rules, goes
 //!   into `Rpg::stolen_vet` whenever a ledger changes; the trade path asks it at Accept.
-//! - **Not yet** (fix plan rows): moving confiscated goods back to the victim (`StolenConfiscated`)
-//!   and `HeldChanged` after sales and drops (Modern reconcile), NPC keys, actor conditions for
-//!   inventories (pickpocket is Stage 4).
+//! - **Confiscation** ([`confiscate_vetoed`], LW-WIRE2): a deal the trade host vetoed with the
+//!   confiscation label (`mw_rpg_bevy`'s [`SaleVetoed`]) is re-checked against the current ledger
+//!   (the veto is pure); the victim's pieces move from the player to the merchant's store and
+//!   `StolenConfiscated` goes to the host (lots given back, then a theft against the merchant, as
+//!   `OpenMW`'s `confiscateStolenItemToOwner`).
+//! - **Reconcile** ([`reconcile_held`], Modern only, [`MwStolenMode`]): every fixed tick, each item
+//!   the ledger holds more of than the player's inventory gets a `HeldChanged`. Polling the ledger's
+//!   few items covers every path that removes pieces (sale, drop, use, script `RemoveItem`) without
+//!   a call site in each; a sold honest copy leaves the stolen one hot (held still covers it).
+//! - **Not yet**: NPC keys, actor conditions for inventories (pickpocket is Stage 4).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_log::info;
+use bevy_log::{info, warn};
 use mw_crime::{MwOffence, RefLaw, STOLEN_GOODS, clean, is_gold, merchant_view};
+use mw_rpg_bevy::dialogue::SaleVetoed;
+use mw_rpg_bevy::inventory::move_stack;
 use mw_game_core::player::{PlayerBody, PlayerCharacter};
 use mw_rpg::StolenVet;
 use mw_rpg_bevy::dialogue::{DialogueSheets, Rpg};
 use mw_rpg_bevy::inventory::{ItemsTaken, TakenSource};
 use sf_action_bevy::ActionBody;
 use sf_coords::WorldPos;
-use sf_crime::{Owner, PlaceView, StandardLockRules, VerbClass};
+use sf_crime::{CONFISCATE_LABEL, Confiscated, Owner, PlaceView, StandardLockRules, StolenRefusal, VerbClass};
 use sf_crime_bevy::{
-    CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView, HostOffences, ItemTaken,
-    ObjectLaws, StolenLedgers, TakenFrom,
+    CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView, HeldChanged, HostOffences,
+    ItemTaken, ObjectLaws, StolenConfiscated, StolenLedgers, TakenFrom,
 };
 use sf_ids::PlayerId;
 use sf_interaction::VERB_OPEN;
 use sf_interaction_bevy::ActivationSystems;
 use sf_records::{RecordDb, RecordId, SourceId};
 use sf_rpg::service::{DealVeto, TradeLine};
-use sf_rpg::ActorKey;
+use sf_rpg::{ActorKey, Holder};
 use sf_script_bevy::PLAYER;
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
@@ -103,6 +112,21 @@ pub struct MwCrimeRecords(pub Arc<RecordDb>);
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct LastExterior(pub Option<WorldPos>);
 
+/// Morrowind's stolen-goods switch the host does not carry (crime-adapter.md "Stolen items (A1)").
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct MwStolenMode {
+    /// Clamp the ledger to what the player holds after every change (`mw_crime::MwStolenRules::reconcile`).
+    pub reconcile: bool,
+}
+
+impl Default for MwStolenMode {
+    /// Modern (`MwStolenRules::modern`); the Classic preset (options row A8) sets `false`.
+    fn default() -> Self {
+        // tunables: const (preset rule: Modern reconciles, mw_crime::MwStolenRules::modern; Classic is A8)
+        Self { reconcile: true }
+    }
+}
+
 /// Morrowind's host rules (module docs).
 #[must_use]
 pub fn mw_rules() -> CrimeHostRules {
@@ -142,9 +166,14 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .insert_resource(content)
         .insert_resource(MwCrimeRecords(db))
         .init_resource::<LastExterior>()
+        .init_resource::<MwStolenMode>()
         .add_message::<ItemsTaken>()
+        .add_message::<SaleVetoed>()
         .add_systems(Update, sync_view.before(ActivationSystems::Gates))
-        .add_systems(FixedUpdate, (sync_view, forward_takes).chain().before(CrimeHostSystems::Apply))
+        .add_systems(
+            FixedUpdate,
+            (sync_view, forward_takes, confiscate_vetoed, reconcile_held).chain().before(CrimeHostSystems::Apply),
+        )
         .add_systems(FixedUpdate, publish_vet.after(CrimeHostSystems::Apply));
 }
 
@@ -259,4 +288,96 @@ pub fn publish_vet(
         rpg.stolen_vet = Some(vet.clone());
     }
     commands.insert_resource(StolenVetNow(vet));
+}
+
+/// What the host player holds of `item` (other players' inventories are not in `Rpg` yet).
+fn held_by(rpg: &Rpg, player: PlayerId, item: &RecordId) -> u32 {
+    if player != PlayerId::HOST {
+        return 0;
+    }
+    u32::try_from(rpg.state.pc.loadout.count(item)).unwrap_or(u32::MAX)
+}
+
+/// Moves up to `count` pieces of `item` from the player to `merchant`'s store, stack by stack;
+/// returns how many moved (0 when the store does not exist).
+fn hand_back(rpg: &mut Rpg, player: PlayerId, merchant: ActorKey, item: &RecordId, count: u32) -> u32 {
+    let stacks: Vec<_> =
+        rpg.state.pc.loadout.inventory().stacks().iter().filter(|s| s.item == *item).map(|s| (s.id, s.count)).collect();
+    let mut left = count;
+    for (stack, n) in stacks {
+        if left == 0 {
+            break;
+        }
+        if let Some((_, moved)) = move_stack(&mut rpg.state, Holder::Player(player), Holder::Actor(merchant), stack, n.min(left)) {
+            left -= moved.min(left);
+        }
+    }
+    count - left
+}
+
+/// A confiscation veto moves the victim's goods back and tells the host (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn confiscate_vetoed(
+    mut vetoed: MessageReader<SaleVetoed>,
+    ledgers: Res<StolenLedgers>,
+    rules: Res<CrimeHostRules>,
+    records: Res<MwCrimeRecords>,
+    rpg: Option<ResMut<Rpg>>,
+    mut out: MessageWriter<StolenConfiscated>,
+) {
+    let Some(mut rpg) = rpg else {
+        vetoed.clear();
+        return;
+    };
+    for v in vetoed.read() {
+        if v.reason.as_str() != CONFISCATE_LABEL {
+            continue;
+        }
+        let merchant = merchant_view(v.merchant, v.merchant_faction.as_ref().map_or("", RecordId::as_str));
+        let verdict = ledgers.vet_sale(&rules, v.player, &v.lines, |item| held_by(&rpg, v.player, item), &merchant);
+        let Err(StolenRefusal::Confiscate(goods)) = verdict else { continue };
+        let mut moved = Vec::with_capacity(goods.len());
+        let mut value = 0_i32;
+        for g in goods {
+            let n = hand_back(&mut rpg, v.player, v.merchant, &g.item, g.count);
+            if n == 0 {
+                continue;
+            }
+            let each = mw_rpg::trade_item(&records.0, &g.item).map_or(0, |i| i.value);
+            value = value.saturating_add(each.saturating_mul(i32::try_from(n).unwrap_or(i32::MAX)));
+            moved.push(Confiscated { item: g.item, owner: g.owner, count: n });
+        }
+        if moved.is_empty() {
+            warn!("crime: confiscation by {:?} moved nothing (no store or no pieces)", v.merchant);
+            continue;
+        }
+        info!("crime: {:?} took back {moved:?}", v.merchant);
+        out.write(StolenConfiscated { player: v.player, merchant, goods: moved, value });
+    }
+}
+
+/// Modern reconcile: `HeldChanged` for each item the ledger holds more of than the player (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn reconcile_held(
+    mode: Res<MwStolenMode>,
+    ledgers: Res<StolenLedgers>,
+    rpg: Option<Res<Rpg>>,
+    mut out: MessageWriter<HeldChanged>,
+) {
+    if !mode.reconcile {
+        return;
+    }
+    let (Some(rpg), Some(ledger)) = (rpg, ledgers.get(PlayerId::HOST)) else { return };
+    let mut last: Option<&RecordId> = None;
+    // Entries are ordered by item, then owner: one check per item.
+    for (item, _, _) in ledger.iter() {
+        if last == Some(item) {
+            continue;
+        }
+        last = Some(item);
+        let held = held_by(&rpg, PlayerId::HOST, item);
+        if held < ledger.stolen_count(item) {
+            out.write(HeldChanged { player: PlayerId::HOST, item: item.clone(), held });
+        }
+    }
 }

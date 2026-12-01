@@ -53,9 +53,9 @@ use mw_rpg::{
 };
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::service::{
-    Currency, EntryId, Holdings, MerchantMoney, OpenError, Purchase, ServiceCtx, ServiceEffect,
+    Currency, DealVeto, EntryId, Holdings, MerchantMoney, OpenError, Purchase, ServiceCtx, ServiceEffect,
     ServiceEntry, ServiceEvent, ServiceEventKind, ServiceKind, ServiceOffer, ServiceRequest,
-    ServiceRules, ServiceShape, SessionId, Settlement, Side, TradeConfig, TradeEnv, TradeRefusal,
+    ServiceRules, ServiceShape, SessionId, Settlement, Side, TradeConfig, TradeEnv, TradeLine, TradeRefusal,
     TradeSession, haggle_roll, open, pane_prices, payment_command, purchase,
 };
 use sf_rpg::{
@@ -99,6 +99,32 @@ pub(super) fn label_fallback(service: MwService) -> &'static str {
 /// `trade_screen.rs`).
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct ServiceEventMessage(pub ServiceEvent);
+
+/// A deal the rules vetoed at Accept, with the lines it had (crime LW-WIRE2: on the stolen-goods
+/// confiscation veto the crime host, `mw_crime_bevy`, moves the victim's goods back to it). The
+/// player's inventory is unchanged by the veto itself.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct SaleVetoed {
+    pub player: PlayerId,
+    pub merchant: ActorKey,
+    /// The merchant's primary faction ([`MwTradeHost::provider_faction`]).
+    pub merchant_faction: Option<RecordId>,
+    pub lines: Vec<TradeLine>,
+    /// The veto's reason label (`DealVeto.reason`).
+    pub reason: RecordId,
+}
+
+impl SaleVetoed {
+    fn of<H: MwTradeHost + ?Sized>(session: &TradeSession, host: &H, veto: &DealVeto) -> Self {
+        Self {
+            player: session.player,
+            merchant: session.provider,
+            merchant_faction: host.provider_faction(session.provider),
+            lines: session.lines.clone(),
+            reason: veto.reason.0.clone(),
+        }
+    }
+}
 
 /// An open list service: who, with whom, which service, and the rows last listed
 /// (`EntriesListed` goes out again only when they change).
@@ -427,6 +453,11 @@ impl Rpg {
     /// Service events since the last call (`ServiceOpened`, `TradeQuoted`, ...).
     pub fn take_service_events(&mut self) -> Vec<ServiceEvent> {
         std::mem::take(&mut self.service_events)
+    }
+
+    /// Vetoed deals since the last call ([`SaleVetoed`]).
+    pub fn take_vetoed_sales(&mut self) -> Vec<SaleVetoed> {
+        std::mem::take(&mut self.vetoed_sales)
     }
 
     /// An open trade session.
@@ -759,10 +790,25 @@ impl Rpg {
                 self.apply_service_effects(talk, ctx, effects, sheets);
             }
             Err(TradeRefusal::Vetoed(veto)) => {
+                self.note_vetoed(id, &veto, sheets);
                 self.sessions.close(id);
                 self.apply_service_effects(talk, ctx, veto.effects, sheets);
             }
             Err(e) => debug!("services: {request:?} refused: {e}"),
+        }
+    }
+
+    /// Crime LW-WIRE2: a vetoed deal's lines for the crime host ([`SaleVetoed`]), before its
+    /// session closes.
+    fn note_vetoed(&mut self, id: SessionId, veto: &DealVeto, sheets: &dyn MwSheets) {
+        let v = View {
+            c: &self.content,
+            s: &self.state,
+            g: &self.script_locals,
+            sheets,
+        };
+        if let Some(session) = self.sessions.get(id) {
+            self.vetoed_sales.push(SaleVetoed::of(session, &v, veto));
         }
     }
 
@@ -1181,14 +1227,16 @@ pub(super) fn advance_sky(mut rpg: ResMut<Rpg>, clock: Option<ResMut<GameClock>>
 pub(super) fn send_service_events(
     mut rpg: ResMut<Rpg>,
     mut messages: MessageWriter<ServiceEventMessage>,
+    mut vetoed: MessageWriter<SaleVetoed>,
 ) {
-    if rpg.service_events.is_empty() {
+    if rpg.service_events.is_empty() && rpg.vetoed_sales.is_empty() {
         return;
     }
     for e in rpg.take_service_events() {
         debug!("services: {e:?}");
         messages.write(ServiceEventMessage(e));
     }
+    vetoed.write_batch(rpg.take_vetoed_sales());
 }
 
 #[cfg(test)]
@@ -1530,6 +1578,65 @@ pub(super) mod tests {
         assert_eq!(plain.attrs, Attrs::new());
         // Without barter terms there is no disposition effect.
         assert_eq!(rpg.state.npcs.modifier(MERCHANT), 0);
+    }
+
+    /// A crime host stand-in that vetoes every deal with the confiscation label.
+    struct VetoAll;
+
+    impl mw_rpg::StolenVet for VetoAll {
+        fn vet(
+            &self,
+            _: PlayerId,
+            _: ActorKey,
+            _: Option<&RecordId>,
+            _: &[TradeLine],
+            _: &dyn Fn(&RecordId) -> u32,
+        ) -> Result<(), DealVeto> {
+            Err(DealVeto {
+                reason: sf_rpg::service::LabelRef(id("crime.stolen.confiscate")),
+                effects: Vec::new(),
+            })
+        }
+    }
+
+    /// Crime LW-WIRE2: a vetoed Accept moves nothing and reports the deal's lines for the crime host.
+    #[test]
+    fn a_vetoed_sale_reports_its_lines_and_moves_nothing() {
+        let (mut rpg, mut talk, mut view) = host(None, MERCHANT, &NoSheets);
+        rpg.stolen_vet = Some(Arc::new(VetoAll));
+        let session = open_barter(&mut rpg, &mut talk, &mut view, &NoSheets);
+        let spoon = stack_of(&rpg, PLAYER, "misc_spoon");
+        let stage = ServiceRequest::Stage {
+            session,
+            side: Side::Sell,
+            source: PLAYER,
+            stack: spoon,
+            count: 1,
+        };
+        request(&mut rpg, &mut talk, &mut view, &stage, &NoSheets);
+        request(
+            &mut rpg,
+            &mut talk,
+            &mut view,
+            &ServiceRequest::Accept { session },
+            &NoSheets,
+        );
+        let vetoed = rpg.take_vetoed_sales();
+        assert_eq!(vetoed.len(), 1, "{vetoed:?}");
+        assert_eq!(
+            (vetoed[0].player, vetoed[0].merchant, vetoed[0].reason.as_str()),
+            (PlayerId::HOST, MERCHANT, "crime.stolen.confiscate")
+        );
+        assert_eq!(
+            vetoed[0]
+                .lines
+                .iter()
+                .map(|l| (l.side, l.item.as_str(), l.count))
+                .collect::<Vec<_>>(),
+            [(Side::Sell, "misc_spoon", 1)]
+        );
+        assert_eq!(count(&rpg, PLAYER, "misc_spoon"), 1, "the veto itself moves nothing");
+        assert!(rpg.trade_session(session).is_none(), "a vetoed deal closes the session");
     }
 
     #[test]
