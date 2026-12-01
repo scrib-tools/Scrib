@@ -304,3 +304,99 @@ fn spawned_npcs_get_their_class_temperament_and_classic_turns_it_off() {
     assert_eq!(names(&app), [None, None], "Classic: no temperament");
     assert_eq!(rung(&app), Rung::Confront, "the table's rung again");
 }
+
+/// `MWR1a` through the game's wiring ([`crate::reactions`]): with Morrowind's rows over the framework's
+/// (`mw_mods/data/records/reactions.ron`), a Mages Guild member who saw the player open a guild-owned door
+/// confronts (the framework alone says Bark); `mw.rules.ai.reactions` off through the store (Classic) empties the
+/// tables, so a snuffed lamp in front of the NPC raises nothing, and on again brings the Morrowind row back.
+#[test]
+fn morrowind_rows_answer_faction_property_and_classic_turns_reactions_off() {
+    use std::sync::Arc;
+
+    use mw_ai::relations::{MwRelations, faction_key};
+    use sf_ai::{Concern, ConcernId, ConcernRelation, RelationOf, Rung};
+    use sf_ai_bevy::{AiConcernRules, AiRelations};
+    use sf_character_bevy::Character;
+    use sf_records::{RecordFormat, RecordId, apply_record_file};
+    use tes3::esp::Npc;
+
+    const MAGE: ActorKey = ActorKey(2);
+    let mut app = app();
+    let mut db = game_db();
+    let base = db.add_source("mw reactions", &[]);
+    let rows = include_str!("../../mw_mods/data/records/reactions.ron");
+    assert!(apply_record_file(&mut db, base, rows, RecordFormat::Ron).unwrap().errors.is_empty());
+    db.register::<Npc>(mw_actors::NPC_KIND).expect("npc kind");
+    let esm = db.add_source("npcs.esm", &[]);
+    let npc = Npc { id: "t_mage".into(), name: "t_mage".into(), class: "Mage".into(), faction: "Mages Guild".into(), ..Npc::default() };
+    db.define(esm, RecordId::new("t_mage"), npc).expect("npc");
+    let db = Arc::new(db);
+    assert_eq!(crate::reactions::load(app.world_mut(), db.clone()), 0);
+    app.insert_resource(crate::walkers::WalkerContent { db, min_walk: 0.0, max_walk: 0.0, idle_mult: 0.0 });
+    let params = MoverParams::default();
+    app.world_mut().spawn((
+        Mover::new(WorldPos::ORIGIN, 0.0, params, WorldPos::ORIGIN),
+        AiActor(MAGE),
+        crate::sight::observer(params.height),
+        Character::record(mw_actors::NPC_KIND, RecordId::new("t_mage")),
+    ));
+    app.world_mut().run_schedule(FixedUpdate);
+
+    // The guild's door, opened by the player the mage saw.
+    let rung = |app: &App| {
+        let rules = &app.world().resource::<AiConcernRules>().0;
+        let feeds = app.world().resource::<AiConcernFeeds>();
+        let hook = app.world().resource::<AiRelations>().hook::<MwRelations>().expect("the game's hook");
+        let kind = feeds.table.kind("trespass")?;
+        let c = Concern {
+            id: ConcernId(0),
+            kind,
+            object: None,
+            room: None,
+            owner: None,
+            owner_group: faction_key("Mages Guild"),
+            space: sf_world::WorldspaceId::new("w"),
+            at: WorldPos::ORIGIN,
+            culprit: Some(PerceptTarget::Player(HOST_KEY)),
+            known_by: vec![MAGE],
+            severity: 0.4,
+            born: 0,
+            last: 0,
+            ttl_s: 300.0,
+            count: 1,
+            claimed_by: None,
+        };
+        assert_eq!(hook.relation(MAGE, &c), ConcernRelation::Faction);
+        Some(rules.rung_for(MAGE, &c, hook))
+    };
+    assert_eq!(rung(&app), Some(Rung::Confront), "Morrowind's faction row");
+    let snuff = |app: &mut App| {
+        let lamp = WorldChange {
+            tick: Tick(0),
+            kind: CHANGE_SNUFFED,
+            object: PlacementId(20),
+            at: Vec3::new(0.0, 1.0, 5.0),
+            culprit: Some(UserKey::Player(HOST_KEY)),
+            owner: None,
+            home: None,
+            cause: None,
+            detail: ChangeDetail::None,
+        };
+        app.world_mut().write_message(WorldChanged(lamp));
+        app.world_mut().run_schedule(FixedUpdate);
+        app.world().resource::<AiConcernBoard>().board.iter().count()
+    };
+
+    app.world_mut().write_message(SetTunable::new("mw.rules.ai.reactions", "false", SetBy::Console));
+    app.update();
+    app.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(rung(&app), None, "Classic: no concern kinds");
+    assert!(app.world().resource::<AiConcernRules>().0.is_empty());
+    assert_eq!(snuff(&mut app), 0, "Classic: a snuffed lamp is no concern");
+
+    app.world_mut().write_message(SetTunable::new("mw.rules.ai.reactions", "true", SetBy::Console));
+    app.update();
+    app.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(rung(&app), Some(Rung::Confront), "Modern again: the Morrowind row");
+    assert_eq!(snuff(&mut app), 1);
+}

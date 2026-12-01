@@ -91,6 +91,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_walkers_bevy::lamp_round", mw_walkers_bevy::lamp_round::TUNABLES),
     ("mw_walkers_bevy::light_inputs", mw_walkers_bevy::light_inputs::TUNABLES),
     ("mw_walkers_bevy::noise_emitters", mw_walkers_bevy::noise_emitters::TUNABLES),
+    ("mw_walkers_bevy::reactions", mw_walkers_bevy::reactions::TUNABLES),
     ("mw_walkers_bevy::relations", mw_walkers_bevy::relations::TUNABLES),
     ("mw_walkers_bevy::walkers", mw_walkers_bevy::walkers::TUNABLES),
     ("sf_texture::stream", sf_texture::stream::TUNABLES),

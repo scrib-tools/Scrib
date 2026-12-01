@@ -338,6 +338,21 @@ a `StatCommand` on the speaker); the unsaved `ai_settings` overlay and `Actor.ai
     50, `sight_slope` 0.5, `hearing_slope` 0.3, `willpower_slope` 0.5, `int_slope` 0.4, `mul_min` / `mul_max` 0.5 / 2,
     `refill_step` 0.1 (fraction of the term), `injured_below` 0.5, `drunk_s` 300.
 
+## Reactions (MWR1a)
+
+- **Rows**: Morrowind's answers to the framework's concern kinds are base-mod overrides of `sf.ai.concern_rule`
+  (`mw_mods/data/records/reactions.ron`, applied after `sf_ai`'s concerns.ron). Morrowind records no households or
+  employers (the hook answers owner, guard, faction, stranger) and a faction owns property as often as a person
+  (`CNAM`); a faction-owned ref is owned only against actors outside the faction or below its rank (OpenMW
+  mechanicsmanagerimp.cpp `isAllowedToUse`, 80-105 @ b6bd7832), so members are its household: the faction relation
+  takes the framework's kin rows (trespass Confront/Investigate, darkened Tidy, harm unknown Investigate, nuisance and
+  loitering Glance); harm a member saw stays Report. Everything else is the framework's.
+- **Classic**: `mw.rules.ai.reactions` (bool, on; `mw_walkers_bevy::reactions`) off loads empty concern tables: no
+  change or actor state raises a concern, nothing on the board is answered. Vanilla NPCs answer crimes only (crime's
+  rules); a high-Alarm witness's "intruder" line on trespass (OpenMW `reportCrime`) is crime's and AI30's.
+- *As built MWR1a (2026-12-01):* boot (`walkers::add`) and the live reload (`mw_exterior_bevy::ai_concerns`) both
+  load through `reactions::load`, which keeps the db so flipping the switch rebuilds from the latest records.
+
 ## Crime, witnesses, guards (`mw_crime`; this section is the AI side only, the law is crime-adapter's)
 
 - `commitCrime` → `reportCrime` (`mechanicsmanagerimp.cpp` 1137-1450): offence kinds (trespass, pickpocket, theft,

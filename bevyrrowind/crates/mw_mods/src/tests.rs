@@ -400,3 +400,46 @@ fn the_builtin_records_carry_the_notice_drives() {
     assert!(drives.drive_id(sf_ai::NOTICE_DRIVE).is_some());
     assert!(drives.directive().is_some());
 }
+
+/// `MWR1a`: Morrowind's reaction rows land over the framework's, in the base records and through the whole mod
+/// pipeline (the builtin mod applies `records/reactions.ron` after `sf_ai`'s concerns): a faction's members answer as
+/// the framework's kin do, every row the file does not name is the framework's.
+#[test]
+fn the_builtin_records_carry_morrowinds_reaction_rows() {
+    use sf_ai::ConcernRelation::{Faction, Guard, Kin, Owner, Stranger};
+    use sf_ai::Rung::{Bark, Confront, Glance, Ignore, Investigate, Report, Tidy};
+    let want = [
+        ("trespass", Faction, true, Confront),
+        ("trespass", Faction, false, Investigate),
+        ("darkened", Faction, true, Tidy),
+        ("darkened", Faction, false, Tidy),
+        ("harm", Faction, true, Report),
+        ("harm", Faction, false, Investigate),
+        ("nuisance", Faction, true, Glance),
+        ("nuisance", Faction, false, Glance),
+        ("loitering", Faction, true, Glance),
+        ("loitering", Faction, false, Ignore),
+        // The framework's rows, untouched.
+        ("trespass", Owner, true, Confront),
+        ("trespass", Guard, false, Investigate),
+        ("trespass", Stranger, true, Glance),
+        ("harm", Kin, true, Confront),
+        ("nuisance", Owner, true, Bark),
+        ("weapon_drawn", Faction, true, Glance),
+    ];
+    let check = |db: &RecordDb, label: &str| {
+        let (feeds, errors) = sf_ai::ConcernFeeds::from_db(db);
+        assert!(errors.is_empty(), "{label}: {errors:?}");
+        let (rules, errors) = sf_ai::ConcernRules::from_db(db, &feeds);
+        assert!(errors.is_empty(), "{label}: {errors:?}");
+        assert_eq!(rules.len(), sf_ai::ConcernRules::defaults().len() + 3, "{label}: three new rows, three overrides");
+        for (kind, relation, known, rung) in want {
+            assert_eq!(rules.rung(feeds.kind(kind).unwrap(), relation, known), rung, "{label}: {kind} {relation:?} known {known}");
+        }
+        assert_ne!(rules, sf_ai::ConcernRules::defaults());
+    };
+    check(&base_record_db(), "base records");
+    let dir = tempfile::tempdir().unwrap();
+    let mods = Mods::open(MwAdapter::new(install(dir.path()), builtin()), UserDirs::new(dir.path().join("user")), DEFAULT_PROFILE).unwrap();
+    check(&mods.load(&api()).records, "default profile");
+}

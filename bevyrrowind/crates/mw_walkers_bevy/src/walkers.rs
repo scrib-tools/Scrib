@@ -1124,8 +1124,8 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     if refused > 0 {
         warn!("walkers: {refused} perception records refused (out of range)");
     }
-    // What world changes concern NPCs (AI19c): the record db's concern kinds and feeds.
-    let refused = sf_ai_bevy::load_concern_feeds(app.world_mut(), &db);
+    // What world changes concern NPCs (AI19c): the record db's concern kinds and feeds (none under Classic, MWR1a).
+    let refused = crate::reactions::load(app.world_mut(), db.clone());
     if refused > 0 {
         warn!("walkers: {refused} concern feed records refused");
     }

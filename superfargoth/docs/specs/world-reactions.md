@@ -284,6 +284,10 @@ draws "can I help you?", following draws "oh, hey", then aggression or leaving):
 nearest NPC (`ai.concern.personal_r_m` 1.2 m / `crowd_s` 3 s; `tail_r_m` 5 m / `tail_s` 12 s once it walked `tail_travel_m`
 8 m; `press_s` 8 s to the pressed stage; Guess) raise `crowding` / `tailing` (0.3, Bark) then `*_pressed` (0.5, Confront),
 owned by that NPC so only it answers; temperament bends it (fight Confront at once, freeze Glance, flee Flee when pressed).
+*As built MWR1a (2026-12-01):* Morrowind's `ConcernRules` rows for the built kinds (faction = household, since its
+property is faction-owned and it records no kin or employer) and the Classic switch (`mw.rules.ai.reactions` off = no
+concern tables): bevyrrowind ai-adapter.md "Reactions". Suspicion, consequence, reset and loot rows and the vandalism
+offence stay MWR1b (crime LW9a).
 
 IN14, IN15 and LW10 need no AI and can follow IN1. The AI slices wait for 3.10 being wired into the game. Visual
 checks (owner): prefix `WR-` in `bevyrrowind/docs/visual-checks/interaction.md` (smash a crate in a shop, move a shop

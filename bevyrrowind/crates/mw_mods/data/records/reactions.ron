@@ -1,0 +1,19 @@
+// Morrowind's answers to the concern kinds the framework ships (MWR1a; world-reactions.md "Pipeline" 5,
+// ai-adapter.md "Reactions"): overrides of `sf.ai.concern_rule` rows of `sf_ai`'s concerns.ron (applied after it in
+// the builtin mod, so a later mod patches these in turn). Modern only: `mw.rules.ai.reactions` off (Classic) loads no
+// concern table at all, as vanilla NPCs never react to an opened door, a snuffed lamp or a drawn weapon.
+//
+// Why these rows: Morrowind records no households and no employers (`mw_ai::relations` answers owner, guard, faction,
+// stranger), and its property belongs to a faction as often as to a person (CELL refs' `CNAM`): a faction-owned ref is
+// "owned" only against actors outside the faction or below its rank (OpenMW mechanicsmanagerimp.cpp `isAllowedToUse`,
+// lines 80-105 @ b6bd7832), so a faction's members are its household. The faction relation therefore takes the rows
+// the framework gives kin (trespass, darkened, harm unknown, nuisance, loitering); harm a member saw stays a report
+// (the framework's faction row). Guard, owner and stranger rows are the framework's.
+[
+  define(kind: "sf.ai.concern_rule", id: "trespass.faction.known", value: (rung: Confront)),
+  define(kind: "sf.ai.concern_rule", id: "trespass.faction.unknown", value: (rung: Investigate)),
+  define(kind: "sf.ai.concern_rule", id: "darkened.faction.any", value: (rung: Tidy)),
+  define(kind: "sf.ai.concern_rule", id: "harm.faction.unknown", value: (rung: Investigate)),
+  define(kind: "sf.ai.concern_rule", id: "nuisance.faction.any", value: (rung: Glance)),
+  define(kind: "sf.ai.concern_rule", id: "loitering.faction.known", value: (rung: Glance)),
+]
