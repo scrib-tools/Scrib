@@ -3,6 +3,13 @@
 Moved here to keep [ai.md](ai.md) inside its size budget. Newest slice first; the module docs in
 `superfargoth/crates/sf_ai/src/` are the detailed reference.
 
+## MA15a: a landed notify forces a sight check (2026-12-01)
+
+`apply_sight` updates each meter with `update_with`; a delivered notify that raised it forces the observer's
+`AiSightTimer`, so its check runs next tick (ai.md "Tier 2 sight"), not on its stagger up to `sight_period_s` later.
+The shout's own sound already forced one at hearing time (`AI8c1`). Generic, so no `mw_ai` part was needed. Test
+`hearing_tests::a_landed_notify_forces_the_next_sight_check`.
+
 ## AI9d: `sim.cpu_tier = auto` (2026-11-26)
 
 `auto` (default) resolves on every read through `auto_cpu_tier(logical_threads, headless)`: <= 8 Floor, <= 12 Medium,

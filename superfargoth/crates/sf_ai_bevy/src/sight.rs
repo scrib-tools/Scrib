@@ -26,7 +26,8 @@
 //!    rays, against the app's ground probe `G` (statics, props, terrain: the occluders; characters
 //!    never block), through [`ProbeLos`].
 //! 6. `apply_sight`: every hit as a `Stimulus::Sight` in (`ActorKey`, target) order, then
-//!    `AwarenessMeter::update` on every observer.
+//!    `AwarenessMeter::update_with` on every observer; a delivered notify that raised the meter
+//!    forces its [`AiSightTimer`] (a check next tick, `MA15a`).
 //!
 //! Not modelled yet: the target's and observer's stat views and `StealthState` in the `DetectIn`
 //! (`sf_crime_bevy`; `MA18` fills [`AiVisibilityFactors`] from sneak mode), worldspace and interior spaces (every spawned mover is taken to share the active worldspace,
@@ -42,7 +43,7 @@ use glam::Vec3;
 use sf_ai::{
     ActorKey, AwarenessMeter, EffectivePerception, LineOfSight, LosRay, PerceptClock, PerceptTarget,
     PerceptionProfile, PerceptionStates, RayKind, RayQueue, RayRequest, RayResult, RaySubject, RayTickStats,
-    SightCache, SightCheck, SightTimer, Stimulus, Tier, VisibilityFactors, resolve, sight_gain,
+    SightCache, SightCheck, SightTimer, Stimulus, StimulusOutcome, Tier, VisibilityFactors, resolve, sight_gain,
 };
 use sf_controller::{GroundHit, GroundProbe, ProbeQuery, forward};
 use sf_controller_bevy::{ControllerSystems, Dormant, Mover};
@@ -552,19 +553,28 @@ fn cast_rays<G: GroundProbe + Resource>(
 fn apply_sight(
     clock: Res<AiPerceptClock>,
     mut scratch: ResMut<SightScratch>,
-    mut observers: Query<(&mut AiAwareness, Option<&AiEffectivePerception>), (With<AiObserver>, Without<Dormant>)>,
+    mut observers: Query<
+        (&mut AiAwareness, Option<&AiEffectivePerception>, Option<&mut AiSightTimer>),
+        (With<AiObserver>, Without<Dormant>),
+    >,
 ) {
     let now = clock.clock();
     let SightScratch { global, hits, .. } = &mut *scratch;
     hits.sort_unstable_by_key(|h| (h.observer, h.target));
     for h in hits.drain(..) {
-        let Ok((mut meter, eff)) = observers.get_mut(h.entity) else { continue };
+        let Ok((mut meter, eff, _)) = observers.get_mut(h.entity) else { continue };
         let cfg = eff.map_or(&global.cfg, |e| &e.0.cfg);
         let stimulus = Stimulus::Sight { target: h.target, gain: h.gain, pos: h.pos, velocity: h.velocity, concerned: h.concerned };
         let _ = meter.0.apply(cfg, &stimulus, now);
     }
-    for (mut meter, eff) in &mut observers {
+    for (mut meter, eff, timer) in &mut observers {
         let cfg = eff.map_or(&global.cfg, |e| &e.0.cfg);
-        meter.0.update(cfg, now);
+        // A delivered notify that raised the meter forces a sight check next tick (`MA15a`, ai.md
+        // "Tier 2 sight": damage, noise or notify force a check next tick).
+        let mut raised = false;
+        meter.0.update_with(cfg, now, |d| raised |= matches!(d.outcome, StimulusOutcome::Raised(_)));
+        if raised && let Some(mut t) = timer {
+            t.0.force();
+        }
     }
 }

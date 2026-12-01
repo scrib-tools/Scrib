@@ -199,6 +199,35 @@ fn a_shouts_notify_lands_on_the_cores_tick() {
     assert_eq!(l, (1.0 * cfg.notify_confidence_mul).min(cfg.searching));
 }
 
+fn forced(app: &App, e: Entity) -> bool {
+    app.world().get::<AiSightTimer>(e).unwrap().0.is_forced()
+}
+
+/// `MA15a`: the tick a shout's notify lands, the listener's sight check is forced (it runs on the
+/// next tick, then the flag is spent); not before, from the shout's own sound alone.
+#[test]
+fn a_landed_notify_forces_the_next_sight_check() {
+    let mut app = app(60.0);
+    let a = observer(&mut app, 1, Vec3::ZERO);
+    step(&mut app);
+    emit(&mut app, shout(24.0, 0.0));
+    step(&mut app);
+    let due = app.world().get::<AiAwareness>(a).unwrap().0.pending()[0].due;
+    let heard = app.world().resource::<AiPerceptClock>().tick;
+    assert!(due > heard + 2, "delivery must come well after the shout is heard");
+    while app.world().resource::<AiPerceptClock>().tick + 1 < due {
+        step(&mut app);
+    }
+    assert!(!forced(&app, a), "the shout's own sound forced one check, already spent");
+    assert!(level(&app, a).is_none());
+    step(&mut app);
+    assert_eq!(app.world().resource::<AiPerceptClock>().tick, due);
+    assert!(level(&app, a).is_some(), "the notify landed");
+    assert!(forced(&app, a), "a landed notify forces the next sight check");
+    step(&mut app);
+    assert!(!forced(&app, a), "the next tick's check spent the force");
+}
+
 #[test]
 fn shout_and_footstep_land_on_the_same_game_time_at_30_and_144_hz() {
     let (_, l30, _, _) = shout_delivery(30.0);
