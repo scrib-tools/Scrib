@@ -73,10 +73,13 @@ pub use dialogue::{
 };
 pub use labels::JournalLabels;
 pub use option_rows::{
-    CheckShown, LIKELY_FROM, OddsBand, OddsEdges, OptionLabels, OptionRowView, UNLIKELY_BELOW, interjection_line, stat_number,
+    CheckShown, LIKELY_FROM, OddsBand, OddsEdges, OptionLabels, OptionRowView, UNLIKELY_BELOW, fill, interjection_line, stat_number,
     option_row,
 };
 pub use replies::{CONFIRM_S, REPLY_ACTIONS, ReplyPanel, ReplyPanelState, ReplyRow};
+
+/// Every tunable this crate declares: the game catalog lists it, the dialogue host registers it.
+pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&UNLIKELY_BELOW, &LIKELY_FROM, &CONFIRM_S];
 pub use rows::{
     Alphabet, LetterTab, QuestRow, TopicIndexRow, letter_tabs, quest_rows, topic_rows,
 };

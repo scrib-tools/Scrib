@@ -16,10 +16,15 @@ use tes3::esp::{Armor, ArmorType, Clothing, ClothingType};
 
 /// Morrowind's body zones, bit `i` of [`LookItem::zones`].
 pub mod zone {
+    // tunables: const (format: a bit of LookItem::zones)
     pub const HEAD: u32 = 1;
+    // tunables: const (format: a bit of LookItem::zones)
     pub const TORSO: u32 = 1 << 1;
+    // tunables: const (format: a bit of LookItem::zones)
     pub const LEGS: u32 = 1 << 2;
+    // tunables: const (format: a bit of LookItem::zones)
     pub const FEET: u32 = 1 << 3;
+    // tunables: const (format: a bit of LookItem::zones)
     pub const HANDS: u32 = 1 << 4;
     /// The number of zones.
     // tunables: const (format: the count of the zones above)
@@ -28,8 +33,11 @@ pub mod zone {
 
 /// Layers: higher covers lower in a zone.
 pub mod layer {
+    // tunables: const (enum code: a layer's cover order)
     pub const CLOTHING: u8 = 1;
+    // tunables: const (enum code: a layer's cover order)
     pub const ARMOUR: u8 = 2;
+    // tunables: const (enum code: a layer's cover order)
     pub const ROBE: u8 = 3;
 }
 

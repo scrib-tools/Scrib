@@ -96,6 +96,21 @@ fn base_records_source() -> Arc<dyn VfsSource> {
     Arc::new(BASE_RECORDS.iter().fold(MemSource::new("builtin:mw records"), |s, (path, text)| s.with(path, *text)))
 }
 
+/// The builtin mod's data files (`bevyrrowind/data/`), read by their systems through the VFS
+/// at these paths, so a mod's file at the same path replaces one (everything is a mod). Each
+/// reader keeps its own embedded copy only for runs without a VFS. Paths match the readers'
+/// constants (`mw_rpg::checks::{REPLIES_PATH, CHECKS_PATH, CHAT_PATH}`).
+pub const BUILTIN_DATA: [(&str, &str); 3] = [
+    ("dialogue/replies.ron", include_str!("../../../data/dialogue/replies.ron")),
+    ("dialogue/checks.ron", include_str!("../../../data/dialogue/checks.ron")),
+    ("dialogue/chat.ron", include_str!("../../../data/dialogue/chat.ron")),
+];
+
+/// The builtin mod's layer of [`BUILTIN_DATA`].
+fn builtin_data_source() -> Arc<dyn VfsSource> {
+    Arc::new(BUILTIN_DATA.iter().fold(MemSource::new("builtin:mw data"), |s, (path, text)| s.with(path, *text)))
+}
+
 /// A record store holding only the builtin mod's [`BASE_RECORDS`] (source `mw`): the presets for
 /// apps loaded without a profile (viewers, tests), and the shipped levels' reference.
 pub fn base_record_db() -> RecordDb {
@@ -442,7 +457,7 @@ impl ContentAdapter for MwAdapter {
 
     fn mount(&self, manifest: &ModManifest) -> Result<Vec<Arc<dyn VfsSource>>, String> {
         match manifest.id.as_str() {
-            BUILTIN => Ok(self.builtin.iter().cloned().chain(std::iter::once(base_records_source())).collect()),
+            BUILTIN => Ok(self.builtin.iter().cloned().chain([builtin_data_source(), base_records_source()]).collect()),
             // The generated record file: a marker the pipeline hands back to `apply_records`.
             WEATHER => Ok(vec![Arc::new(
                 MemSource::new("weather").with(WEATHER_RECORDS, "").with(mw_weather::EXTRA_PRESET_RECORDS, EXTRA_PRESETS_RON),

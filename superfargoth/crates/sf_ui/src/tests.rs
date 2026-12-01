@@ -733,6 +733,9 @@ fn localizer_overrides_in_load_order_and_falls_back() {
     assert_eq!(l10n.format("only-en", None), "English only");
     assert_eq!(l10n.format("missing-key", None), "missing-key");
     assert!(l10n.has("quit.tooltip") && !l10n.has("quit.nope") && !l10n.has("missing-key"));
+    assert_eq!(l10n.template("hello", &["name"]).as_deref(), Some("Bonjour, {name} !"), "a variable becomes a hole");
+    assert_eq!(l10n.template("missing-key", &["name"]), None, "the caller keeps its fallback");
+    assert_eq!(l10n.text("only-en").as_deref(), Some("English only"));
 }
 
 #[test]

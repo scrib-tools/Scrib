@@ -96,10 +96,10 @@ refresh (equip, attribute change) for the rules wrapper. Keys `mw.combat.poise.*
 - **Classic**: no pool (`poise: None`); knockdowns stay `applyStagger` (C5).
 - As built 2026-12-01 (C3a-mw): `mw_combat::poise` (`PoiseParams`: pool formula, `ArmourPart` shares) and
   `mw_player_bevy::poise` (`PoiseOutfit` from the avatar's `NPC_` worn outfit; pool + `spec()` in the vitals refresh
-  from the sheet's modified Strength/Endurance; `follow_tuning` copies `tuning()` into the movesets). The framework
-  never reads `combat.poise.*` from the store, so the framework values are content keys `mw.combat.poise.per_mv`,
-  `.regen_delay_s`, `.regen_per_s`, `.broken_s`, `.knockdown_overflow` (live in `level-sparring`), not `Mod`-layer
-  records. Not yet: weapon weight / direction / blunt / charge multipliers on hit poise (C13 rules wrapper), creatures,
+  from the sheet's modified Strength/Endurance; `follow_tuning` copies `tuning()` into the movesets). BG-126: the
+  framework values are `combat.poise.*` themselves, set by the builtin mod's `sf.tunable` records
+  (`mw_mods/data/records/tunables.ron`: per_mv 20, regen_delay_s 1, regen_per_s 0.1, broken_s 1.5); the combat plugin
+  registers and reads them (`mw_player_bevy::combat::read_tunables`), no `mw.` copy. Not yet: weapon weight / direction / blunt / charge multipliers on hit poise (C13 rules wrapper), creatures,
   cast armour, the player's own equipment (a player avatar that is no `NPC_` record is bare).
 - As built 2026-12-01 (CB-10 scene): `mw_player_bevy::poise::PoiseOverride` (test scenes only): `on` false gives no
   combatant a pool; `dummy` dresses the sparring dummies own / bare / full heavy (`ArmourPart::full_set`), each change

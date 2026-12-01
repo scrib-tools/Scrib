@@ -16,6 +16,12 @@ use crate::barter::SERVICE_REFUSAL_TOPIC;
 use crate::db::{INFO_REFUSAL, MwDialogue};
 use crate::text::{GlobalNumber, Macro, MacroSource, expand};
 
+/// The choice a voice search has pending: `OpenMW`'s `DialogueManager::say` searches with
+/// `Filter(actor, 0, talkedToPlayer)` (`apps/openmw/mwdialogue/dialoguemanagerimp.cpp`
+/// :625-664 at 4e718b50). Voice lines (`mw_audio`) and barks (`mw_rpg_bevy`) both use it.
+// tunables: const (OpenMW Say: filter choice 0)
+pub const SAY_CHOICE: i32 = 0;
+
 /// What filters and macros need to know about an actor (speaker or player).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActorFacts {

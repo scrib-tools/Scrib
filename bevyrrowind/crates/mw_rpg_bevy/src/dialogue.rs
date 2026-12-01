@@ -28,7 +28,7 @@ use mw_rpg::{
     ActorFacts, BoundItems, DispositionExtras, DispositionInput, GlobalNumber, MwDialogue, MwRuleDialogue, MwResults, MwSheets, MwSlot,
     MwAi, MwView, MwWorld, NoSheets, NpcStates, PersuasionSession, ResultCall, ResultEffect, ResultRunner, ResultState, ScriptVar, Target, VarType, clothing_value, rank_name, record_outfit, MwLookRules,
 };
-use mw_rpg::DialoguePack;
+use mw_rpg::checks::PackTexts;
 use mw_rpg::replies::PackReplies;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRuns, ScriptAiPush};
 use mw_script::aifn::package_type;
@@ -84,6 +84,7 @@ pub mod service_list_screen;
 pub mod talk_requests;
 pub mod trade_screen;
 mod walk_away;
+pub mod words;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
 pub use local_scripts::{RegionCell, ScriptRegion};
 pub use script_audio::{ScriptMusic, ScriptSay};
@@ -304,8 +305,21 @@ pub struct Rpg {
     /// and write them (`scriptid.var`, DQ-4b2c), published by [`GlobalScripts`].
     script_locals: ScriptLocals,
     /// The Persuasion submenu shows each attempt's exact odds (Modern, DQ-43a; Classic shows
-    /// none). On until a rules preset exists, as DQ-39c's quick replies.
+    /// none): tunable `mw.persuasion.show_odds`, bound live by [`add`].
     pub show_persuasion_odds: bool,
+    /// The words the host writes for the player (Fluent, [`words`]).
+    pub words: words::DialogueWords,
+    /// The stats the showcase checks file tests (`checks::tested_stats`): what the talk lab's
+    /// raise key lifts (DJ-11).
+    pub(crate) lab_skills: Vec<String>,
+}
+
+impl Rpg {
+    /// The stats the showcase checks file tests, lowercase ids: what the talk lab's raise key
+    /// lifts (DJ-11).
+    pub fn lab_skills(&self) -> &[String] {
+        &self.lab_skills
+    }
 }
 
 impl Content {
@@ -582,12 +596,16 @@ impl Rpg {
     /// [`Self::new`] for a host ticking at `tick_hz`: the pack's quick-reply rules
     /// (`data/dialogue/replies.ron`, DQ-39c), showcase checks (`data/dialogue/checks.ron`,
     /// DQ-42b) and exchanges (`data/dialogue/chat.ron`, DQ-45c) compile beside the INFOs with
-    /// their seconds in ticks.
+    /// their seconds in ticks. The embedded copies; the game reads them through the VFS
+    /// ([`Self::new_with`]).
     pub fn new_at(records: Arc<RecordDb>, tick_hz: f32) -> Result<Self, String> {
-        let replies = PackReplies::builtin().map_err(|e| e.to_string())?;
-        let mut pack = replies.to_pack();
-        pack.extend(DialoguePack::builtin_checks().map_err(|e| e.to_string())?);
-        pack.extend(DialoguePack::builtin_chat().map_err(|e| e.to_string())?);
+        Self::new_with(records, tick_hz, &PackTexts::builtin())
+    }
+
+    /// [`Self::new_at`] over the pack files `texts` (the mounted profile's, so a mod's file wins).
+    pub fn new_with(records: Arc<RecordDb>, tick_hz: f32, texts: &PackTexts) -> Result<Self, String> {
+        let (replies, pack) = texts.pack()?;
+        let lab_skills = mw_rpg::DialoguePack::parse(&texts.checks).map(|p| mw_rpg::checks::tested_stats(&p)).unwrap_or_default();
         let dialogue = MwDialogue::from_records_with(&records, &pack, tick_hz).map_err(|e| e.to_string())?;
         let stat_names = mw_rpg::checks::stat_names(&records);
         let global_types = records
@@ -663,7 +681,9 @@ impl Rpg {
             script_locals: ScriptLocals::default(),
             clock: None,
             clock_calendar: false,
-            show_persuasion_odds: true,
+            show_persuasion_odds: persuasion::SHOW_ODDS.default_value(),
+            words: words::DialogueWords::default(),
+            lab_skills,
         })
     }
 
@@ -1182,13 +1202,46 @@ struct JournalSeenStore(JournalSeen);
 /// wiring plus item pickup (the ring is in the Census office in the real flow).
 struct DevGiveRing;
 
+/// The framework's dialogue tunables, for the game catalog (`mw_devtools_bevy` `CATALOG`).
+pub use sf_rpg::TUNABLES as RPG_TUNABLES;
+pub use sf_rpg_ui::TUNABLES as RPG_UI_TUNABLES;
+
+/// The game side's dialogue tunables (the framework's are `sf_rpg::TUNABLES` and
+/// `sf_rpg_ui::TUNABLES`); the game catalog lists all three.
+pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] =
+    &[&checks::PERCENT_PER_POINT, &exchanges::EAR_HEIGHT_M, &look::ATTIRE_FULL_GOLD, &persuasion::SHOW_ODDS];
+
+/// Registers every dialogue tunable (the systems' own bindings come with their `add`) and binds
+/// the ones [`Rpg`] reads.
+pub(crate) fn register_tunables(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    app.register_tunables(sf_rpg::TUNABLES).register_tunables(sf_rpg_ui::TUNABLES).register_tunables(TUNABLES);
+    let _ = app.add_tunable(&persuasion::SHOW_ODDS).bind_resource(|r: &mut Rpg, v| r.show_persuasion_odds = v);
+}
+
+/// The pack's dialogue files from `vfs` (a mod's file at the same path wins), the embedded
+/// copies without one. A VFS missing one (the builtin mod not mounted) is warned about.
+pub fn pack_texts(vfs: Option<&sf_vfs::Vfs>) -> PackTexts {
+    let Some(vfs) = vfs else { return PackTexts::builtin() };
+    let read = |path: &str| {
+        let p = sf_vfs::VfsPath::new(path).ok()?;
+        vfs.read(&p).ok().and_then(|bytes| String::from_utf8(bytes).ok())
+    };
+    let (texts, missing) = PackTexts::read(&read);
+    if !missing.is_empty() {
+        warn!("dialogue: {missing:?} not in the VFS; the embedded copies stand");
+    }
+    texts
+}
+
 /// The dialogue window, the journal and their hosting, after `DefaultPlugins`. `db`: the
 /// loaded records (`None`: no actors, no dialogue). `open_ui`: `--open-ui`, a screen opened at
-/// start for dev screenshots ([`OpenAtStart`]).
-pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
+/// start for dev screenshots ([`OpenAtStart`]). `vfs`: the mounted profile, which serves the
+/// pack's dialogue files ([`pack_texts`]).
+pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vfs: Option<&sf_vfs::Vfs>) {
     let Some(db) = db else { return };
     let hz = app.world().get_resource::<bevy_time::Time<bevy_time::Fixed>>().map_or(DEFAULT_TICK_HZ, barks::fixed_hz);
-    let mut rpg = match Rpg::new_at(db, hz) {
+    let mut rpg = match Rpg::new_with(db, hz, &pack_texts(vfs)) {
         Ok(r) => r,
         Err(e) => {
             warn!("dialogue off: {e}");
@@ -1210,6 +1263,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>) {
     crime_hooks::add(app);
     talk_requests::add(app);
     look::add(app);
+    words::add(app);
+    register_tunables(app);
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()

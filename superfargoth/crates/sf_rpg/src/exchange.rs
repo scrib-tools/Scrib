@@ -33,7 +33,7 @@ pub const GOSSIP_PREFIX: &str = "chat.gossip";
 pub const MAX_CONCURRENT: Def<u32> = def!(count "exchanges.max_concurrent" = 2)
     .range(0, 8)
     .unit(Unit::Count)
-    .help("Exchanges running at once (0 = none; Classic 0, Morrowind has no NPC-to-NPC talk)")
+    .help("Exchanges running at once (0 = off: no NPC-to-NPC talk)")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)

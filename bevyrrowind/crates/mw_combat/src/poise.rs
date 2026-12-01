@@ -6,14 +6,14 @@
 //!   `apps/openmw/mwclass/npc.cpp` 1069-1079 @ `4e718b5`, via the adapter); a piece's class is its weight
 //!   class (`mw_actors::equip::EquipRules::weight_class`, carried as the hit material tags of
 //!   [`crate::feel`]).
-//! - **Framework values**: the adapter sets `combat.poise.*` from Veloren's ladder (`combat-veloren.md` §4).
-//!   The framework reads its poise numbers from `sf_combat::PoiseTuning` and `PoiseSpec`, never from the
-//!   tunables store, so the content declares them here (`mw.combat.poise.per_mv` ...) and fills both
-//!   ([`PoiseParams::tuning`], [`PoiseParams::spec`]).
+//! - **Framework values**: the adapter sets `combat.poise.*` from Veloren's ladder (`combat-veloren.md` §4)
+//!   as the builtin mod's `sf.tunable` records (`mw_mods/data/records/tunables.ron`; BG-126: no `mw.` copy).
+//!   The host reads them from the store into [`PoiseParams`], which fills the framework's
+//!   `sf_combat::PoiseTuning` and `PoiseSpec` ([`PoiseParams::tuning`], [`PoiseParams::spec`]).
 
 use sf_action::TagId;
-use sf_combat::{PoiseSpec, PoiseTuning};
-use sf_tunables::{Def, Net, Source, Unit, def};
+use sf_combat::{PoiseSpec, PoiseTuning, poise};
+use sf_tunables::{Def, Net, def};
 
 use crate::feel::{HEAVY_ARMOR, LIGHT_ARMOR, MEDIUM_ARMOR};
 
@@ -42,40 +42,20 @@ pub const PER_ATTR: Def<f32> = def!(float "mw.combat.poise.per_attr" = 0.2)
     .help("Morrowind poise: pool per point of the Strength/Endurance average")
     .net(Net::Gameplay);
 
-pub const PER_MV: Def<f32> = def!(float "mw.combat.poise.per_mv" = 20.0)
-    .range(0.0, 100.0)
-    .help("Morrowind poise: poise damage per motion value (a 1H light ~20: a bare body breaks on the third)")
-    .source(Source::Reference("Veloren poise ladder on a 100 pool (combat-veloren.md §4, combat-adapter.md)"))
-    .net(Net::Gameplay);
-
-pub const REGEN_DELAY: Def<f32> = def!(float "mw.combat.poise.regen_delay_s" = 1.0)
-    .range(0.5, 5.0)
-    .unit(Unit::Seconds)
-    .help("Morrowind poise: regeneration starts this long after the last poise damage")
-    .source(Source::Reference("Veloren 1 s re-stun buffer (combat-veloren.md §4)"))
-    .net(Net::Gameplay);
-
-pub const REGEN_PER_S: Def<f32> = def!(float "mw.combat.poise.regen_per_s" = 0.1)
-    .range(0.05, 1.0)
-    .help("Morrowind poise: regeneration, share of the maximum per second")
-    .source(Source::Reference("Veloren 10/s cap on a 100 pool (combat-veloren.md §4)"))
-    .net(Net::Gameplay);
-
-pub const BROKEN_S: Def<f32> = def!(float "mw.combat.poise.broken_s" = 1.5)
-    .range(0.3, 3.0)
-    .unit(Unit::Seconds)
-    .help("Morrowind poise: a broken fighter stays riposte-eligible this long")
-    .source(Source::Reference("Veloren Dazed stun, its crit window (combat-veloren.md §4)"))
-    .net(Net::Gameplay);
-
-pub const KNOCKDOWN_OVERFLOW: Def<f32> = def!(float "mw.combat.poise.knockdown_overflow" = 0.5)
-    .range(0.0, 2.0)
-    .help("Morrowind poise: a break overflowing the pool by this share of its maximum knocks down")
-    .net(Net::Gameplay);
-
-/// The poise tunables, for live registration.
-pub const TUNABLES: [&Def<f32>; 10] =
-    [&BASE, &LIGHT, &MEDIUM, &HEAVY, &PER_ATTR, &PER_MV, &REGEN_DELAY, &REGEN_PER_S, &BROKEN_S, &KNOCKDOWN_OVERFLOW];
+/// The poise tunables [`PoiseParams`] reads, for live registration: the pool's, then the framework's
+/// numbers (`combat.poise.*`, whose Morrowind values are the builtin mod's records).
+pub const TUNABLES: [&Def<f32>; 10] = [
+    &BASE,
+    &LIGHT,
+    &MEDIUM,
+    &HEAVY,
+    &PER_ATTR,
+    &poise::PER_MV,
+    &poise::REGEN_DELAY,
+    &poise::REGEN_PER_S,
+    &poise::BROKEN_S,
+    &poise::KNOCKDOWN_OVERFLOW,
+];
 
 /// An armour piece's part, for its share of the pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -147,11 +127,11 @@ impl PoiseParams {
             base: read(&BASE),
             class: [read(&LIGHT), read(&MEDIUM), read(&HEAVY)],
             per_attr: read(&PER_ATTR),
-            per_mv: read(&PER_MV),
-            regen_delay: read(&REGEN_DELAY),
-            regen_per_s: read(&REGEN_PER_S),
-            broken_s: read(&BROKEN_S),
-            knockdown_overflow: read(&KNOCKDOWN_OVERFLOW),
+            per_mv: read(&poise::PER_MV),
+            regen_delay: read(&poise::REGEN_DELAY),
+            regen_per_s: read(&poise::REGEN_PER_S),
+            broken_s: read(&poise::BROKEN_S),
+            knockdown_overflow: read(&poise::KNOCKDOWN_OVERFLOW),
         }
     }
 
@@ -210,7 +190,15 @@ mod tests {
 
     #[test]
     fn framework_values_fill_tuning_and_spec() {
-        let p = PoiseParams::default();
+        // The builtin mod's values for `combat.poise.*` (the game's store; the defaults elsewhere).
+        let game = |d: &Def<f32>| match d.name() {
+            "combat.poise.per_mv" => 20.0,
+            "combat.poise.regen_delay_s" => 1.0,
+            "combat.poise.regen_per_s" => 0.1,
+            "combat.poise.broken_s" => 1.5,
+            _ => d.default_value(),
+        };
+        let p = PoiseParams::from_values(game);
         assert_eq!(p.tuning(), PoiseTuning { per_mv: 20.0, broken_s: 1.5, knockdown_overflow: 0.5 });
         assert_eq!(p.spec(), PoiseSpec { break_tier: None, regen_delay: 1.0, regen_per_s: 0.1 });
     }

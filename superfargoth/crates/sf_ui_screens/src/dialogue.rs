@@ -504,7 +504,7 @@ fn spawn_entry_content(
             commands.spawn((
                 label_in(
                     "sf-dialogue-interjection",
-                    interjection_line(skill, text),
+                    interjection_line(&labels.interjection, skill, text),
                     colors.link,
                     colors,
                 ),

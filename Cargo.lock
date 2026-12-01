@@ -5312,6 +5312,7 @@ dependencies = [
  "bevy_world_serialization",
  "clap",
  "mw_assets",
+ "mw_combat",
  "mw_doors_bevy",
  "mw_environment_bevy",
  "mw_game_core",
@@ -5330,6 +5331,7 @@ dependencies = [
  "sf_calendar",
  "sf_camera_bevy",
  "sf_character_bevy",
+ "sf_combat",
  "sf_console_bevy",
  "sf_controller",
  "sf_controller_bevy",
@@ -5344,6 +5346,7 @@ dependencies = [
  "sf_records",
  "sf_rockgen",
  "sf_rockgen_bevy",
+ "sf_scenekit_bevy",
  "sf_sky_bevy",
  "sf_surface_bevy",
  "sf_terrain_bevy",
@@ -5546,6 +5549,7 @@ dependencies = [
  "sf_rockgen_bevy",
  "sf_save_bevy",
  "sf_scene_bevy",
+ "sf_scenekit_bevy",
  "sf_script_bevy",
  "sf_sky_bevy",
  "sf_stats_bevy",
@@ -9178,6 +9182,39 @@ dependencies = [
  "sf_world_bevy",
  "tempfile",
  "thiserror 2.0.21",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_scenekit"
+version = "0.1.0"
+dependencies = [
+ "ron",
+ "serde",
+ "sf_tunables",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sf_scenekit_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_input",
+ "bevy_input_focus",
+ "bevy_log",
+ "bevy_remote",
+ "bevy_text",
+ "bevy_time",
+ "bevy_ui",
+ "bevy_ui_widgets",
+ "bevy_window",
+ "serde_json",
+ "sf_scenekit",
+ "sf_tunables_bevy",
  "workspace-hack",
 ]
 

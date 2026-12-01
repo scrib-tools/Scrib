@@ -33,6 +33,29 @@ keybind-interact_list-next = List Next
 keybind-interact_list-previous = List Previous
 keybind-interact_list-back = Close List
 
+## Quick replies (mw_rpg_bevy dialogue/replies.rs; sf_rpg_ui REPLY_ACTIONS)
+keybind-quick_replies-reply_1 = Reply 1
+keybind-quick_replies-reply_2 = Reply 2
+keybind-quick_replies-reply_3 = Reply 3
+keybind-quick_replies-reply_4 = Reply 4
+
+## Dialogue (mw_rpg_bevy dialogue/words.rs; sf_rpg_ui OptionLabels; the interjection line also
+## sf_ui_screens ScreenLabels). A check's odds band, its tags, and line templates.
+dialogue-odds-impossible = Impossible
+dialogue-odds-unlikely = Unlikely
+dialogue-odds-even = Even
+dialogue-odds-likely = Likely
+dialogue-odds-certain = Certain
+dialogue-check-failed = Failed
+dialogue-check-one-chance = One chance
+dialogue-req-have-need = { $name } { $have }/{ $need }
+dialogue-req-need = { $name } -/{ $need }
+dialogue-check-score = { $stat } { $have }/{ $dc }
+dialogue-check-odds = { $stat }: { $band } { $percent }%
+dialogue-interjection = { $skill } - { $text }
+dialogue-persuasion-odds = [{ $percent }%] { $label }
+dialogue-subtitle = { $name }: { $text }
+
 ## Menus (sf_ui_bevy UI actions)
 keybind-ui-nav_up = Menu Up
 keybind-ui-nav_down = Menu Down

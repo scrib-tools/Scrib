@@ -1,119 +1,65 @@
-//! The swing feel gate (scene `level-sparring`; combat.md row C-G, owner check CB-1r): the sparring level
-//! gains the gate's live keys and one overlay line.
+//! The swing feel gate (scene `level-sparring`; combat.md row C-G, owner check CB-1r): the sparring level's
+//! controls are its scene kit (`levels/sparring.kit.ron`, test-scene-kit.md TK-8): Ctrl+Backspace opens the
+//! panel, quick keys Alt+5..9 run the most used rows with it closed, and each change is confirmed by the kit's
+//! toast. This module registers the rows' actions; what each one switches is unchanged from the old key table:
 //!
-//! - **K** cycles the clip source the sword's Morrowind swings play (`mw_player_bevy::combat::ClipSource`:
+//! - **Sword clips** (`clips`): the source the sword's Morrowind swings play (`mw_player_bevy::combat::ClipSource`:
 //!   AN34's per-phase retime, or the clips at their own speed); the sheet re-cooks on the spot.
-//! - **N** switches the hit feel (hit-stop, shake, view kick, rumble: `sf_combat_bevy::HitFeelSettings`).
-//! - **Tab** (the game's view key) flips third / first person; the line says which is live.
-//! - **L** cycles the sparring dummy's armour for its poise pool (its own / bare / full heavy) and **U** turns
-//!   poise pools on and off for everyone (`mw_player_bevy::poise::PoiseOverride`; owner check CB-10); the
-//!   line shows the dummy's poise (current/max).
-//! - **M** cycles the player's armour through real vanilla full sets (own / bare / glass / bonemold / ebony /
-//!   daedric, `mw_player_bevy::poise::PlayerArmour`; owner check CB-19, roll by load C27): their records' weights
-//!   set the player's equip load, so its roll; the line shows the set, its worn weight and the load class. Numbers
-//!   only: the body keeps its look.
-//! - **J** plays the next key-pose combat move on the player (AN37, owner check ANIM-13: backstep, 1H guard, parry,
-//!   riposte, parried recoil, kick, jumping chop, 2H guard, shield guard; `mw_player_bevy::move_preview`), once, in
-//!   place; the line names it.
-//! - **I** arms the knockdown blow (owner check CB-3c, `mw_player_bevy::dummy::KnockdownBlow`): the sparring
-//!   partner's next blow that lands unguarded knocks the player down (Morrowind's knockdown, then the get-up;
-//!   no physics layer takes the player's body yet); the line says "armed" until it lands. Shift with no direction backsteps.
-//! - **V** marks the sparring partner as a boss (owner check CB-18, `mw_player_bevy::dummy::DummyBoss`): the enemy
-//!   bars show its boss bar at the bottom instead of the bar over its head; **Z** turns the poise (stance) meter under
-//!   the enemy bars on and off (`CombatHudSettings::poise`, the options row's value until the options change it).
+//! - **Hit feel** (`hit_feel`): hit-stop, shake, view kick, rumble (`sf_combat_bevy::HitFeelSettings`).
+//! - **Tab** (the game's view key) flips third / first person; the `view` readout says which is live.
+//! - **Dummy armour** (`dummy_armour`) cycles the sparring dummy's armour for its poise pool (its own / bare / full
+//!   heavy) and **Poise pools** (`poise`) turns pools on and off for everyone (`mw_player_bevy::poise::PoiseOverride`;
+//!   owner check CB-10); the `dummy_pool` readout shows the dummy's poise (current/max).
+//! - **My armour** (`my_armour`) puts real vanilla full sets on the player (own / bare / glass / bonemold / ebony /
+//!   daedric, `mw_player_bevy::poise::PlayerArmour`; owner check CB-19, roll by load C27): their records' weights set
+//!   the player's equip load, so its roll; the `my_load` readout shows the worn weight and the load class.
+//! - **Play the next key-pose move** (`next_move`) plays the next combat move on the player (AN37, owner check
+//!   ANIM-13: backstep, 1H guard, parry, riposte, parried recoil, kick, jumping chop, 2H guard, shield guard;
+//!   `mw_player_bevy::move_preview`), once, in place; the `move` readout names it.
+//! - **Knockdown blow armed** (`knockdown`, owner check CB-3c, `mw_player_bevy::dummy::KnockdownBlow`): the sparring
+//!   partner's next blow that lands unguarded knocks the player down (Morrowind's knockdown, then the get-up); it
+//!   reads "armed" until it lands. Shift with no direction backsteps.
+//! - **Partner is a boss** (`boss`, owner check CB-18, `mw_player_bevy::dummy::DummyBoss`): the enemy bars show its
+//!   boss bar at the bottom; **Poise meter** (`poise_meter`) turns the poise (stance) meter under the enemy bars on
+//!   and off (`CombatHudSettings::poise`).
 //! - **Townspeople** (owner check CB-17a): two level actors (`levels/sparring.ron`) 4 m east of the start become
 //!   fighters near the drawn sword (`mw_player_bevy::npc_fighters`): they flinch, fall to the armed knockdown blow
-//!   (I now primes them too) and die; they never strike back.
-//! - The cook's tunables (`mw.combat.clips.*`, `.accent.*`: windows, phase rates, step-in, accents) are
-//!   registered here, so the console `set` and the dev tunables panel retune the swings live.
-//!
-//! The one line states what is live (view, clips, hit feel), then the fight keys, and ends with the last
-//! key's confirmation (owner 2026-11-26: minimal overlay, a visible confirmation of every action).
+//!   (which primes them too) and die; they never strike back.
+//! - The cook's tunables (`mw.combat.clips.*`, `.accent.*`) stay live in the console `set` and the dev tunables panel.
 
 use bevy::prelude::*;
-use mw_player_bevy::combat::{CombatHudSettings, CombatTuning, PlayerView, live_tunables};
+use mw_player_bevy::combat::{ClipSource, CombatHudSettings, CombatTuning, PlayerView};
 use mw_player_bevy::dummy::{DummyBoss, KnockdownBlow};
 use mw_player_bevy::move_preview::{self, MovePreview, POSE_MOVES};
-use mw_player_bevy::poise::{DummyPoise, PlayerLoad, PoiseOverride};
+use mw_player_bevy::poise::{DummyOutfit, DummyPoise, PlayerArmour, PlayerLoad, PoiseOverride};
 use sf_action::LoadClass;
-use sf_tunables_bevy::sf_tunables::AnyDef;
-use sf_tunables_bevy::{Tunables, TunablesAppExt};
+use sf_scenekit_bevy::sf_scenekit::{KitValue, on_off};
+use sf_scenekit_bevy::KitAppExt;
 
-/// The level's name: the gate's keys and overlay run in it.
+/// The level's name: the gate's rows run in it.
 pub const LEVEL: &str = "sparring";
-
-/// Cycles the clip source.
-pub const SOURCE_KEY: KeyCode = KeyCode::KeyK;
-/// Switches the hit feel.
-pub const FEEL_KEY: KeyCode = KeyCode::KeyN;
-
-/// Cycles the sparring dummy's armour (CB-10).
-pub const ARMOUR_KEY: KeyCode = KeyCode::KeyL;
-/// Turns poise pools on and off (CB-10).
-pub const POISE_KEY: KeyCode = KeyCode::KeyU;
-/// Cycles the player's armour (CB-19).
-pub const PLAYER_ARMOUR_KEY: KeyCode = KeyCode::KeyM;
-
-/// Plays the next key-pose move (ANIM-13).
-pub const MOVES_KEY: KeyCode = KeyCode::KeyJ;
-
-/// Arms the knockdown blow (CB-3c).
-pub const KNOCKDOWN_KEY: KeyCode = KeyCode::KeyI;
-
-/// Marks the sparring partner as a boss (CB-18).
-pub const BOSS_KEY: KeyCode = KeyCode::KeyV;
-/// Turns the enemy bars' poise meter on and off (CB-18).
-pub const POISE_METER_KEY: KeyCode = KeyCode::KeyZ;
 
 /// The player's words for [`POSE_MOVES`], in the same order.
 pub const MOVE_LABELS: [&str; 9] =
     ["backstep", "1H guard", "parry", "riposte", "parried recoil", "kick", "jumping chop", "2H guard", "shield guard"];
 
-/// The next move [`MOVES_KEY`] plays (index into [`POSE_MOVES`]).
+/// The clip sources in the `clips` row's order.
+pub const CLIP_SOURCES: [ClipSource; 2] = [ClipSource::Retimed, ClipSource::Raw];
+
+/// The next move `next_move` plays (index into [`POSE_MOVES`]).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MoveCursor(pub usize);
 
-/// The overlay line.
-#[derive(Component)]
-pub struct SparringLabText;
-
-/// The last key's confirmation (empty before the first press).
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct LastPress(pub String);
-
-/// Adds the gate's keys, live tunables and overlay to a level run.
-pub fn add(app: &mut App) {
-    let defs: Vec<&dyn AnyDef> = live_tunables().map(|d| d as &dyn AnyDef).collect();
-    move_preview::add(app);
-    app.register_tunables(&defs)
-        .init_resource::<CombatTuning>()
-        .init_resource::<PlayerView>()
-        .init_resource::<PoiseOverride>()
-        .init_resource::<LastPress>()
-        .init_resource::<MoveCursor>()
-        .init_resource::<KnockdownBlow>()
-        .init_resource::<DummyBoss>()
-        .init_resource::<CombatHudSettings>()
-        .add_systems(Startup, spawn_overlay)
-        .add_systems(Update, (keys, read_tunables, overlay).chain().before(mw_player_bevy::combat::retune_sheet).before(mw_player_bevy::combat::follow_tuning));
+/// The fighters' live numbers for the readouts: the dummy's poise (current, max), the player's worn weight and
+/// load class (refreshed every frame from the system params the readouts cannot run).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fighters {
+    pub dummy: Option<(f32, f32)>,
+    pub player: Option<(f32, LoadClass)>,
 }
 
-fn spawn_overlay(mut commands: Commands) {
-    commands.spawn((
-        SparringLabText,
-        Text::new(line(false, &CombatTuning::default(), PoiseOverride::default(), (None, None), None, (false, false, false), "")),
-        TextFont::from_font_size(15.0),
-        TextColor(Color::srgb(0.95, 0.95, 0.85)),
-        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
-        Node { position_type: PositionType::Absolute, bottom: Val::Px(6.0), left: Val::Px(6.0), padding: UiRect::all(Val::Px(6.0)), ..Node::default() },
-    ));
-}
-
-/// What the line shows of the fighters: the dummy's poise (current, max) and the player's worn weight and load class.
-pub type Fighters = (Option<(f32, f32)>, Option<(f32, LoadClass)>);
-
-/// The player's equip load for the line: worn weight and class (CB-19).
-fn load_label((weight, class): (f32, LoadClass)) -> String {
+/// The player's equip load for its readout: worn weight and class (CB-19).
+pub fn load_label((weight, class): (f32, LoadClass)) -> String {
     let class = match class {
         LoadClass::Light => "light",
         LoadClass::Medium => "medium",
@@ -123,173 +69,193 @@ fn load_label((weight, class): (f32, LoadClass)) -> String {
     format!("{weight:.0} wt, {class} roll")
 }
 
-/// The overlay's text: what is live (with the dummy's poise, current/max, and the player's worn weight and load
-/// class as `(dummy, player)`, the last key-pose move played and `(knockdown blow armed, boss marked, poise meter on)`), the keys, the
-/// last press's confirmation.
-pub fn line(
-    first_person: bool,
-    t: &CombatTuning,
-    poise: PoiseOverride,
-    (dummy, player): Fighters,
-    moved: Option<&str>,
-    (knock, boss, meter): (bool, bool, bool),
-    last: &str,
-) -> String {
-    let view = if first_person { "first person" } else { "third person" };
-    let on_off = |b: bool| if b { "ON" } else { "OFF" };
-    let pool = dummy.map_or_else(|| "none".to_owned(), |(cur, max)| format!("{cur:.0}/{max:.0}"));
-    let load = player.map_or_else(|| "none".to_owned(), load_label);
-    let keys = format!(
-        "Tab view: {view} | K clips: {} | N hit feel: {} | L dummy armour: {} | U poise: {} (dummy {pool}) | M my armour: {} ({load}) | J move: {} | I knockdown blow: {} | V boss bar: {} | Z poise meter: {} | F ready, LMB light, R heavy, RMB guard, Shift roll (no direction: backstep), MMB lock",
-        t.source.label(),
-        on_off(t.hit_feel),
-        poise.dummy.label(),
-        on_off(poise.on),
-        poise.player.label(),
-        moved.unwrap_or("none"),
-        if knock { "armed" } else { "off" },
-        on_off(boss),
-        on_off(meter),
-    );
-    if last.is_empty() { keys } else { format!("{keys} | {last}") }
+/// The dummy's poise for its readout ("none" without a dummy).
+pub fn pool_label(pool: Option<(f32, f32)>) -> String {
+    pool.map_or_else(|| "none".to_owned(), |(cur, max)| format!("{cur:.0}/{max:.0}"))
 }
 
-#[allow(clippy::too_many_arguments)] // system parameters
-fn keys(
-    input: Option<Res<ButtonInput<KeyCode>>>,
-    mut tuning: ResMut<CombatTuning>,
-    mut poise: ResMut<PoiseOverride>,
-    mut last: ResMut<LastPress>,
-    mut cursor: ResMut<MoveCursor>,
-    mut preview: ResMut<MovePreview>,
-    mut knock: ResMut<KnockdownBlow>,
-    (mut boss, mut hud): (ResMut<DummyBoss>, ResMut<CombatHudSettings>),
-) {
-    let Some(input) = input else { return };
-    if input.just_pressed(BOSS_KEY) {
-        boss.marked = !boss.marked;
-        last.0 = format!("boss bar set: {}", if boss.marked { "ON" } else { "OFF" });
-    }
-    if input.just_pressed(POISE_METER_KEY) {
-        hud.poise = !hud.poise;
-        last.0 = format!("poise meter set: {}", if hud.poise { "ON" } else { "OFF" });
-    }
-    if input.just_pressed(KNOCKDOWN_KEY) {
-        knock.armed = !knock.armed;
-        (if knock.armed { "knockdown blow armed" } else { "knockdown blow off" }).clone_into(&mut last.0);
-    }
-    if input.just_pressed(MOVES_KEY) {
-        let i = cursor.0 % POSE_MOVES.len();
-        preview.request = Some(POSE_MOVES[i].to_owned());
-        cursor.0 = i + 1;
-        last.0 = format!("move {}/{}: {}", i + 1, POSE_MOVES.len(), MOVE_LABELS[i]);
-    }
-    if input.just_pressed(SOURCE_KEY) {
-        tuning.source = tuning.source.next();
-        last.0 = format!("clips set: {}", tuning.source.label());
-    }
-    if input.just_pressed(FEEL_KEY) {
-        tuning.hit_feel = !tuning.hit_feel;
-        last.0 = format!("hit feel set: {}", if tuning.hit_feel { "ON" } else { "OFF" });
-    }
-    if input.just_pressed(ARMOUR_KEY) {
-        poise.dummy = poise.dummy.next();
-        last.0 = format!("dummy armour set: {}", poise.dummy.label());
-    }
-    if input.just_pressed(PLAYER_ARMOUR_KEY) {
-        poise.player = poise.player.next();
-        last.0 = format!("my armour set: {}", poise.player.label());
-    }
-    if input.just_pressed(POISE_KEY) {
-        poise.on = !poise.on;
-        last.0 = format!("poise set: {}", if poise.on { "ON" } else { "OFF" });
+/// A switch's new state: the row's value, or the flip of `now`.
+fn flag(value: Option<KitValue>, now: bool) -> bool {
+    match value {
+        Some(KitValue::Bool(b)) => b,
+        _ => !now,
     }
 }
 
-/// Copies the cook's live tunables into [`CombatTuning`] when one changed.
-fn read_tunables(tunables: Res<Tunables>, mut tuning: ResMut<CombatTuning>) {
-    let mut next = *tuning;
-    next.read_tunables(|d| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id)));
-    if next != *tuning {
-        *tuning = next;
-    }
+/// A cycle's position of `v` (`first`, then `next` repeatedly), at most `n` steps.
+fn position<T: PartialEq + Copy>(v: T, first: T, next: fn(T) -> T, n: usize) -> usize {
+    std::iter::successors(Some(first), |x| Some(next(*x))).take(n).position(|x| x == v).unwrap_or(0)
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
-fn overlay(
-    view: Res<PlayerView>,
-    tuning: Res<CombatTuning>,
-    poise: Res<PoiseOverride>,
-    dummy: DummyPoise,
-    player: PlayerLoad,
-    last: Res<LastPress>,
-    preview: Res<MovePreview>,
-    knock: Res<KnockdownBlow>,
-    (boss, hud): (Res<DummyBoss>, Res<CombatHudSettings>),
-    mut text: Query<&mut Text, With<SparringLabText>>,
-) {
-    let moved = preview.playing.as_deref().and_then(|p| POSE_MOVES.iter().position(|m| *m == p)).map(|i| MOVE_LABELS[i]);
-    let s = line(view.first_person, &tuning, *poise, (dummy.pool(), player.load()), moved, (knock.armed, boss.marked, hud.poise), &last.0);
-    for mut t in &mut text {
-        if t.0 != s {
-            t.0.clone_from(&s);
-        }
+/// A choice's new option: the row's index, or the one after `now`.
+fn pick<T: PartialEq + Copy>(value: Option<KitValue>, now: T, first: T, next: fn(T) -> T, n: usize) -> T {
+    let i = match value {
+        Some(KitValue::Index(i)) => i % n,
+        _ => (position(now, first, next, n) + 1) % n,
+    };
+    std::iter::successors(Some(first), |x| Some(next(*x))).nth(i).unwrap_or(first)
+}
+
+/// Adds the gate's rows (the kit's actions) to a level run (the combat tunables are the combat plugin's:
+/// `mw_player_bevy::combat::register_tunables`, `read_tunables`).
+pub fn add(app: &mut App) {
+    move_preview::add(app);
+    app.init_resource::<CombatTuning>()
+        .init_resource::<PlayerView>()
+        .init_resource::<PoiseOverride>()
+        .init_resource::<MoveCursor>()
+        .init_resource::<KnockdownBlow>()
+        .init_resource::<DummyBoss>()
+        .init_resource::<CombatHudSettings>()
+        .init_resource::<Fighters>()
+        .add_systems(Update, fighters);
+    app.kit_action("next_move", |w, _| {
+        let i = w.resource::<MoveCursor>().0 % POSE_MOVES.len();
+        w.resource_mut::<MovePreview>().request = Some(POSE_MOVES[i].to_owned());
+        w.resource_mut::<MoveCursor>().0 = i + 1;
+        format!("move {}/{}: {}", i + 1, POSE_MOVES.len(), MOVE_LABELS[i])
+    })
+    .kit_value("move", |w| {
+        let playing = w.resource::<MovePreview>().playing.as_deref().and_then(|p| POSE_MOVES.iter().position(|m| *m == p));
+        Some(KitValue::Text(playing.map_or("none", |i| MOVE_LABELS[i]).to_owned()))
+    })
+    .kit_action("knockdown", |w, v| {
+        let mut k = w.resource_mut::<KnockdownBlow>();
+        k.armed = flag(v, k.armed);
+        (if k.armed { "knockdown blow armed" } else { "knockdown blow off" }).to_owned()
+    })
+    .kit_value("knockdown", |w| Some(KitValue::Bool(w.resource::<KnockdownBlow>().armed)))
+    .kit_action("hit_feel", |w, v| {
+        let mut t = w.resource_mut::<CombatTuning>();
+        t.hit_feel = flag(v, t.hit_feel);
+        format!("hit feel set: {}", on_off(t.hit_feel))
+    })
+    .kit_value("hit_feel", |w| Some(KitValue::Bool(w.resource::<CombatTuning>().hit_feel)))
+    .kit_action("clips", |w, v| {
+        let mut t = w.resource_mut::<CombatTuning>();
+        t.source = pick(v, t.source, ClipSource::Retimed, ClipSource::next, CLIP_SOURCES.len());
+        format!("clips set: {}", t.source.label())
+    })
+    .kit_value("clips", |w| Some(KitValue::Index(position(w.resource::<CombatTuning>().source, ClipSource::Retimed, ClipSource::next, CLIP_SOURCES.len()))))
+    .kit_value("view", |w| Some(KitValue::Text((if w.resource::<PlayerView>().first_person { "first person" } else { "third person" }).to_owned())))
+    .kit_action("dummy_armour", |w, v| {
+        let mut p = w.resource_mut::<PoiseOverride>();
+        p.dummy = pick(v, p.dummy, DummyOutfit::Own, DummyOutfit::next, 3);
+        format!("dummy armour set: {}", p.dummy.label())
+    })
+    .kit_value("dummy_armour", |w| Some(KitValue::Index(position(w.resource::<PoiseOverride>().dummy, DummyOutfit::Own, DummyOutfit::next, 3))))
+    .kit_action("poise", |w, v| {
+        let mut p = w.resource_mut::<PoiseOverride>();
+        p.on = flag(v, p.on);
+        format!("poise set: {}", on_off(p.on))
+    })
+    .kit_value("poise", |w| Some(KitValue::Bool(w.resource::<PoiseOverride>().on)))
+    .kit_value("dummy_pool", |w| Some(KitValue::Text(pool_label(w.resource::<Fighters>().dummy))))
+    .kit_action("my_armour", |w, v| {
+        let mut p = w.resource_mut::<PoiseOverride>();
+        p.player = pick(v, p.player, PlayerArmour::Own, PlayerArmour::next, 6);
+        format!("my armour set: {}", p.player.label())
+    })
+    .kit_value("my_armour", |w| Some(KitValue::Index(position(w.resource::<PoiseOverride>().player, PlayerArmour::Own, PlayerArmour::next, 6))))
+    .kit_value("my_load", |w| Some(KitValue::Text(w.resource::<Fighters>().player.map_or_else(|| "none".to_owned(), load_label))))
+    .kit_action("boss", |w, v| {
+        let mut b = w.resource_mut::<DummyBoss>();
+        b.marked = flag(v, b.marked);
+        format!("boss bar set: {}", on_off(b.marked))
+    })
+    .kit_value("boss", |w| Some(KitValue::Bool(w.resource::<DummyBoss>().marked)))
+    .kit_action("poise_meter", |w, v| {
+        let mut h = w.resource_mut::<CombatHudSettings>();
+        h.poise = flag(v, h.poise);
+        format!("poise meter set: {}", on_off(h.poise))
+    })
+    .kit_value("poise_meter", |w| Some(KitValue::Bool(w.resource::<CombatHudSettings>().poise)));
+}
+
+/// Copies the fighters' numbers for the readouts.
+fn fighters(dummy: DummyPoise, player: PlayerLoad, mut out: ResMut<Fighters>) {
+    let now = Fighters { dummy: dummy.pool(), player: player.load() };
+    if *out != now {
+        *out = now;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mw_player_bevy::combat::ClipSource;
+    use sf_scenekit_bevy::{ActiveKit, ScenekitPlugin, press};
 
     fn lab() -> App {
         let mut app = App::new();
-        app.init_resource::<ButtonInput<KeyCode>>();
+        app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>();
+        // The combat plugin's tunables, as the game has them beside the lab.
+        mw_player_bevy::combat::register_tunables(&mut app);
+        app.add_systems(Update, mw_player_bevy::combat::read_tunables);
+        let kit = crate::level::kit::find(LEVEL).expect("the sparring kit parses").expect("the sparring level has a kit");
+        app.insert_resource(ActiveKit { scene: "level-sparring".into(), kit });
+        app.add_plugins(ScenekitPlugin);
         add(&mut app);
         app.update();
         app
     }
 
-    fn press(app: &mut App, key: KeyCode) {
-        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
-        app.update();
-        let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        input.release(key);
-        input.clear();
-        app.update();
+    fn row(app: &mut App, id: &str) -> String {
+        press(app.world_mut(), id, None).unwrap_or_else(|e| panic!("{id}: {e}"))
     }
 
-    fn shown(app: &mut App) -> String {
-        let mut q = app.world_mut().query_filtered::<&Text, With<SparringLabText>>();
-        q.single(app.world()).expect("one line").0.clone()
+    fn shows(app: &App, id: &str) -> String {
+        let kit = &app.world().resource::<ActiveKit>().kit;
+        let r = kit.row(id).unwrap();
+        sf_scenekit_bevy::current(app.world(), r).map_or_else(|| "-".to_owned(), |v| r.show(&v))
     }
 
-    /// Each key flips what it names and the line confirms it at once; a tunable `set` reaches the tuning.
+    /// TK-8: the kit loads, every row's action is registered by the lab and every bound tunable exists.
     #[test]
-    fn the_keys_flip_the_clip_source_and_hit_feel_and_the_line_confirms_each() {
+    fn the_sparring_kit_loads_and_every_tunable_exists() {
+        let app = lab();
+        let kit = &app.world().resource::<ActiveKit>().kit;
+        let tunables = app.world().resource::<sf_tunables_bevy::Tunables>();
+        let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
+        kit.check_bindings(|t| tunables.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
+        assert_eq!(kit.rows().count(), 13);
+        let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
+        assert_eq!(keys, [5, 6, 7, 8, 9], "Alt+1..4 would also pick a dialogue reply");
+    }
+
+    /// TK-8: J (and every other old lab letter) is no longer read by the lab.
+    #[test]
+    fn the_old_letter_keys_do_nothing() {
         let mut app = lab();
-        let start = shown(&mut app);
-        assert!(start.starts_with("Tab view: third person | K clips: Morrowind retimed | N hit feel: ON"), "{start}");
+        for key in [KeyCode::KeyJ, KeyCode::KeyK, KeyCode::KeyN, KeyCode::KeyL, KeyCode::KeyU, KeyCode::KeyM, KeyCode::KeyI, KeyCode::KeyV, KeyCode::KeyZ] {
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
+            app.update();
+            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.release(key);
+            input.clear();
+        }
+        assert_eq!(app.world().resource::<MoveCursor>().0, 0);
+        assert_eq!(*app.world().resource::<PoiseOverride>(), PoiseOverride::default());
+        assert!(!app.world().resource::<KnockdownBlow>().armed && !app.world().resource::<DummyBoss>().marked);
         assert_eq!(app.world().resource::<CombatTuning>().source, ClipSource::Retimed);
+    }
 
-        press(&mut app, SOURCE_KEY);
+    /// The clip source and hit feel rows flip what they name and confirm each; a tunable `set` reaches the tuning.
+    #[test]
+    fn the_rows_flip_the_clip_source_and_hit_feel_and_confirm_each() {
+        let mut app = lab();
+        assert_eq!((shows(&app, "clips"), shows(&app, "hit_feel"), shows(&app, "view")), ("Morrowind retimed".into(), "ON".into(), "third person".into()));
+        assert_eq!(row(&mut app, "clips"), "clips set: Morrowind raw");
         assert_eq!(app.world().resource::<CombatTuning>().source, ClipSource::Raw);
-        assert!(shown(&mut app).contains("K clips: Morrowind raw") && shown(&mut app).ends_with("clips set: Morrowind raw"));
-        press(&mut app, SOURCE_KEY);
-        assert_eq!(app.world().resource::<CombatTuning>().source, ClipSource::Retimed);
-
-        press(&mut app, FEEL_KEY);
+        assert_eq!(press(app.world_mut(), "clips", Some(KitValue::Index(0))), Ok("clips set: Morrowind retimed".to_owned()));
+        assert_eq!(row(&mut app, "hit_feel"), "hit feel set: OFF");
         assert!(!app.world().resource::<CombatTuning>().hit_feel);
-        assert!(shown(&mut app).contains("N hit feel: OFF") && shown(&mut app).ends_with("hit feel set: OFF"));
-
         app.world_mut().resource_mut::<PlayerView>().first_person = true;
-        app.update();
-        assert!(shown(&mut app).starts_with("Tab view: first person"), "{}", shown(&mut app));
+        assert_eq!(shows(&app, "view"), "first person");
 
         // A live tunable reaches the cook's params (the step-in's max, m).
         {
-            let mut tunables = app.world_mut().resource_mut::<Tunables>();
-            let def = live_tunables().find(|d| d.name() == "mw.combat.clips.step.max_m").expect("the step-in max is live");
+            let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+            let def = mw_player_bevy::combat::live_tunables().find(|d| d.name() == "mw.combat.clips.step.max_m").expect("the step-in max is live");
             let id = tunables.id_of(def).unwrap();
             tunables.set(id.untyped(), sf_tunables_bevy::sf_tunables::Type::to_value(0.5_f32)).unwrap();
         }
@@ -297,36 +263,30 @@ mod tests {
         assert!((app.world().resource::<CombatTuning>().windows.step.0 - 0.5).abs() < 1e-6);
     }
 
-    /// CB-10's keys: L cycles the dummy's armour (own → bare → full heavy), U turns pools off and on; the line
-    /// shows both and the dummy's pool ("none" here: no dummy) and confirms each press. What the switches do
-    /// to the pool: `mw_player_bevy` `the_poise_override_dresses_sparring_dummies_and_switches_pools_off`.
+    /// CB-10's rows: the dummy's armour cycles (own → bare → full heavy), poise pools go off and on; the readout
+    /// shows the dummy's pool ("none" here: no dummy). What the switches do to the pool: `mw_player_bevy`
+    /// `the_poise_override_dresses_sparring_dummies_and_switches_pools_off`.
     #[test]
-    fn the_poise_keys_switch_the_override_and_the_line_confirms_each() {
-        use mw_player_bevy::poise::DummyOutfit;
+    fn the_poise_rows_switch_the_override_and_confirm_each() {
         let mut app = lab();
-        assert!(shown(&mut app).contains("L dummy armour: own | U poise: ON (dummy none)"), "{}", shown(&mut app));
-        press(&mut app, ARMOUR_KEY);
+        assert_eq!((shows(&app, "dummy_armour"), shows(&app, "poise"), shows(&app, "dummy_pool")), ("own".into(), "ON".into(), "none".into()));
+        assert_eq!(row(&mut app, "dummy_armour"), "dummy armour set: bare");
         assert_eq!(app.world().resource::<PoiseOverride>().dummy, DummyOutfit::Bare);
-        assert!(shown(&mut app).ends_with("dummy armour set: bare"), "{}", shown(&mut app));
-        press(&mut app, ARMOUR_KEY);
+        assert_eq!(row(&mut app, "dummy_armour"), "dummy armour set: full heavy");
         assert_eq!(app.world().resource::<PoiseOverride>().dummy, DummyOutfit::Heavy);
-        assert!(shown(&mut app).contains("L dummy armour: full heavy") && shown(&mut app).ends_with("dummy armour set: full heavy"));
-        press(&mut app, POISE_KEY);
+        assert_eq!(row(&mut app, "poise"), "poise set: OFF");
         assert!(!app.world().resource::<PoiseOverride>().on);
-        assert!(shown(&mut app).contains("U poise: OFF") && shown(&mut app).ends_with("poise set: OFF"));
-        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), (Some((37.4, 100.0)), None), None, (false, false, false), "").contains("(dummy 37/100)"));
+        assert_eq!(pool_label(Some((37.4, 100.0))), "37/100");
     }
 
-    /// CB-19's key: M cycles the player's armour (own → bare → glass → bonemold → ebony → daedric → own); the line
-    /// names the set with the player's worn weight and load class ("none" here: no player) and confirms each press.
-    /// What a set does to the player's load and pool: `mw_player_bevy`
+    /// CB-19's row: the player's armour cycles own → bare → glass → bonemold → ebony → daedric → own, each confirmed;
+    /// the load readout says "none" here (no player). What a set does to the player's load and pool: `mw_player_bevy`
     /// `the_player_armour_override_dresses_the_player_and_sets_its_load`; the real sets:
     /// `real_install_the_player_armour_sets_are_reachable`.
     #[test]
-    fn the_player_armour_key_cycles_the_sets_and_the_line_confirms_each() {
-        use mw_player_bevy::poise::PlayerArmour;
+    fn the_player_armour_row_cycles_the_sets_and_confirms_each() {
         let mut app = lab();
-        assert!(shown(&mut app).contains("| M my armour: own (none) |"), "{}", shown(&mut app));
+        assert_eq!((shows(&app, "my_armour"), shows(&app, "my_load")), ("own".into(), "none".into()));
         for (set, label) in [
             (PlayerArmour::Bare, "bare"),
             (PlayerArmour::Glass, "glass"),
@@ -335,14 +295,63 @@ mod tests {
             (PlayerArmour::Daedric, "daedric"),
             (PlayerArmour::Own, "own"),
         ] {
-            press(&mut app, PLAYER_ARMOUR_KEY);
+            assert_eq!(row(&mut app, "my_armour"), format!("my armour set: {label}"));
             assert_eq!(app.world().resource::<PoiseOverride>().player, set);
-            let s = shown(&mut app);
-            assert!(s.contains(&format!("| M my armour: {label} (")) && s.ends_with(&format!("my armour set: {label}")), "{s}");
+            assert_eq!(shows(&app, "my_armour"), label);
         }
-        assert_eq!(app.world().resource::<PoiseOverride>().dummy, mw_player_bevy::poise::DummyOutfit::Own, "the dummy's armour untouched");
-        let s = line(false, &CombatTuning::default(), PoiseOverride::default(), (None, Some((206.4, LoadClass::Heavy))), None, (false, false, false), "");
-        assert!(s.contains("| M my armour: own (206 wt, heavy roll) |"), "{s}");
+        assert_eq!(press(app.world_mut(), "my_armour", Some(KitValue::Index(4))), Ok("my armour set: ebony".to_owned()));
+        assert_eq!(app.world().resource::<PoiseOverride>().dummy, DummyOutfit::Own, "the dummy's armour untouched");
+        assert_eq!(load_label((206.4, LoadClass::Heavy)), "206 wt, heavy roll");
+    }
+
+    /// ANIM-13's row: each press asks the player's avatar for the next key-pose move (all nine, then round again) and
+    /// confirms it by name; with no avatar here nothing plays, so the readout says "none". That each move plays in the
+    /// full-body slot: `mw_player_bevy` `each_pose_move_plays_once_in_the_full_body_slot`.
+    #[test]
+    fn the_next_move_row_cycles_the_key_pose_moves_and_confirms_each() {
+        let mut app = lab();
+        assert_eq!(shows(&app, "move"), "none");
+        for (i, label) in MOVE_LABELS.iter().enumerate() {
+            assert_eq!(row(&mut app, "next_move"), format!("move {}/9: {label}", i + 1));
+            app.update();
+            // The request was taken (no avatar here: nothing starts).
+            assert_eq!(*app.world().resource::<MovePreview>(), MovePreview::default());
+        }
+        assert_eq!(app.world().resource::<MoveCursor>().0, 9);
+        assert_eq!(row(&mut app, "next_move"), "move 1/9: backstep");
+    }
+
+    /// CB-18's rows: the boss mark and the poise meter go on, then off again, each confirmed. What the mark does to the
+    /// bars: `mw_player_bevy` `the_sparring_partner_can_be_locked_hit_and_marked_a_boss`.
+    #[test]
+    fn the_boss_and_poise_meter_rows_flip_and_confirm_each() {
+        let mut app = lab();
+        assert_eq!((shows(&app, "boss"), shows(&app, "poise_meter")), ("OFF".into(), "OFF".into()));
+        assert_eq!(row(&mut app, "boss"), "boss bar set: ON");
+        assert!(app.world().resource::<DummyBoss>().marked);
+        assert_eq!(row(&mut app, "poise_meter"), "poise meter set: ON");
+        assert!(app.world().resource::<CombatHudSettings>().poise);
+        row(&mut app, "boss");
+        assert_eq!(row(&mut app, "poise_meter"), "poise meter set: OFF");
+        assert!(!app.world().resource::<DummyBoss>().marked && !app.world().resource::<CombatHudSettings>().poise);
+    }
+
+    /// CB-3c's row: the knockdown blow arms and disarms, each confirmed, also by its quick key Alt+6. What the armed blow
+    /// does: `mw_player_bevy` `the_armed_knockdown_blow_lands_once_then_disarms`,
+    /// `a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back`.
+    #[test]
+    fn the_knockdown_row_arms_the_blow_and_confirms_each() {
+        let mut app = lab();
+        assert_eq!(shows(&app, "knockdown"), "OFF");
+        assert_eq!(row(&mut app, "knockdown"), "knockdown blow armed");
+        assert!(app.world().resource::<KnockdownBlow>().armed);
+        assert_eq!(row(&mut app, "knockdown"), "knockdown blow off");
+        let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        input.press(KeyCode::AltLeft);
+        input.press(KeyCode::Digit6);
+        app.update();
+        assert!(app.world().resource::<KnockdownBlow>().armed, "Alt+6");
+        assert_eq!(app.world().resource::<sf_scenekit_bevy::KitToast>().text, "knockdown blow armed");
     }
 
     /// CB-19 is reachable: over the real install every set M puts on is whole (each id an armour record of the
@@ -376,68 +385,6 @@ mod tests {
             assert!((worn - weight).abs() < 1e-3, "{}: {worn}", set.label());
             assert_eq!(tuning.load_tiers.classify(ratio), class, "{} at Strength 50", set.label());
         }
-    }
-
-    /// ANIM-13's key: J asks the player's avatar for each key-pose move in turn (all nine, then round again) and the
-    /// line confirms each press by name; with no avatar here nothing plays, so the live part says "none". That each
-    /// move plays in the full-body slot: `mw_player_bevy` `each_pose_move_plays_once_in_the_full_body_slot`; that the
-    /// baked humanoid graph names every slot, from Morrowind's clips: `mw_bake` `every_pose_move_bakes_and_spans_its_keys`.
-    #[test]
-    fn the_moves_key_cycles_the_key_pose_moves_and_the_line_confirms_each() {
-        let mut app = lab();
-        assert!(shown(&mut app).contains("| J move: none |"), "{}", shown(&mut app));
-        for (i, label) in MOVE_LABELS.iter().enumerate() {
-            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(MOVES_KEY);
-            app.update();
-            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            input.release(MOVES_KEY);
-            input.clear();
-            app.update();
-            // The request was taken (no avatar here: nothing starts).
-            assert_eq!(*app.world().resource::<MovePreview>(), MovePreview::default());
-            assert!(shown(&mut app).ends_with(&format!("move {}/9: {label}", i + 1)), "{}", shown(&mut app));
-        }
-        assert_eq!(app.world().resource::<MoveCursor>().0, 9);
-        press(&mut app, MOVES_KEY);
-        assert!(shown(&mut app).ends_with("move 1/9: backstep"), "{}", shown(&mut app));
-        assert!(line(false, &CombatTuning::default(), PoiseOverride::default(), (None, None), Some("kick"), (false, false, false), "").contains("| J move: kick |"));
-    }
-
-    /// CB-18's keys: V marks the sparring partner as a boss and Z turns the poise meter on, each back off on a second
-    /// press; the line says which and confirms each press. What the mark does to the bars: `mw_player_bevy`
-    /// `the_sparring_partner_can_be_locked_hit_and_marked_a_boss` (the reachability test).
-    #[test]
-    fn the_boss_and_poise_meter_keys_flip_and_the_line_confirms_each() {
-        let mut app = lab();
-        assert!(shown(&mut app).contains("| V boss bar: OFF | Z poise meter: OFF |"), "{}", shown(&mut app));
-        press(&mut app, BOSS_KEY);
-        assert!(app.world().resource::<DummyBoss>().marked);
-        assert!(shown(&mut app).contains("V boss bar: ON") && shown(&mut app).ends_with("boss bar set: ON"), "{}", shown(&mut app));
-        press(&mut app, POISE_METER_KEY);
-        assert!(app.world().resource::<CombatHudSettings>().poise);
-        assert!(shown(&mut app).contains("Z poise meter: ON") && shown(&mut app).ends_with("poise meter set: ON"), "{}", shown(&mut app));
-        press(&mut app, BOSS_KEY);
-        press(&mut app, POISE_METER_KEY);
-        assert!(!app.world().resource::<DummyBoss>().marked && !app.world().resource::<CombatHudSettings>().poise);
-        assert!(shown(&mut app).ends_with("poise meter set: OFF"), "{}", shown(&mut app));
-    }
-
-    /// CB-3c's key: I arms the knockdown blow and disarms it, the line says which and confirms each press. What the
-    /// armed blow does to the player (knocked down once through a pool that would hold, then disarmed):
-    /// `mw_player_bevy` `the_armed_knockdown_blow_lands_once_then_disarms`; the fall and get-up under the takeover:
-    /// `a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back`; the backstep on a neutral Shift tap:
-    /// `a_neutral_dodge_tap_backsteps_and_a_directed_one_rolls`; the sheet's slots on Morrowind's baked clips:
-    /// `mw_bake` `the_sword_knockdown_and_backstep_play_baked_clips`.
-    #[test]
-    fn the_knockdown_key_arms_the_blow_and_the_line_confirms_each() {
-        let mut app = lab();
-        assert!(shown(&mut app).contains("| I knockdown blow: off |"), "{}", shown(&mut app));
-        press(&mut app, KNOCKDOWN_KEY);
-        assert!(app.world().resource::<KnockdownBlow>().armed);
-        assert!(shown(&mut app).contains("| I knockdown blow: armed |") && shown(&mut app).ends_with("knockdown blow armed"), "{}", shown(&mut app));
-        press(&mut app, KNOCKDOWN_KEY);
-        assert!(!app.world().resource::<KnockdownBlow>().armed);
-        assert!(shown(&mut app).contains("| I knockdown blow: off |") && shown(&mut app).ends_with("knockdown blow off"), "{}", shown(&mut app));
     }
 
     /// CB-1r is reachable (CONTRIBUTING "A check is proven reachable first"): the level the scene opens runs this

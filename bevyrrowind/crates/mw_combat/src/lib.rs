@@ -22,6 +22,19 @@ pub mod windows;
 /// The tunables crate, for readers of [`windows::TUNABLES`] and [`accent::TUNABLES`] (their `Def` type).
 pub use sf_tunables;
 
+/// Every tunable this crate declares: the game catalog lists it, the combat host registers it
+/// (BG-126). The framework's poise numbers are `sf_combat`'s, set by the builtin mod.
+pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
+    &accent::ACCENT_ANTIC, &accent::ACCENT_OVER, &accent::ACCENT_OVER_S,
+    &load::EQUIP_SHARE,
+    &modern::ABSORB_MAX, &modern::AR_HALF, &modern::DIR_MIN_FRAC, &modern::SKILL_DMG_BASE, &modern::SKILL_DMG_PER, &modern::REF_WEIGHT, &modern::WEIGHT_EXP, &modern::CHOP_POISE, &modern::SLASH_POISE, &modern::THRUST_POISE, &modern::BLUNT_MULT,
+    &noise::HIT_M, &noise::CLASH_M,
+    &npc::PROMOTE_RADIUS, &npc::DEMOTE_S, &npc::DEMOTE_MARGIN,
+    &poise::BASE, &poise::LIGHT, &poise::MEDIUM, &poise::HEAVY, &poise::PER_ATTR,
+    &react::SMALL_RATE, &react::MEDIUM_RATE, &react::LARGE_RATE, &react::SMALL_FREE, &react::MEDIUM_FREE, &react::BLOCK_RATE, &react::GET_UP_ROLL_OUT, &react::GET_UP_FREE, &react::KNOCKDOWN_IMPULSE_PER_MV,
+    &windows::HIT_TAIL, &windows::HIT_MIN, &windows::CANCEL_CHAIN, &windows::CANCEL_DODGE, &windows::CANCEL_MOVE, &windows::CREATURE_HIT_FRAC, &windows::RATE_ANTIC, &windows::RATE_CHARGE, &windows::RATE_STRIKE, &windows::RATE_RECOVER, &windows::STEP_MAX, &windows::STEP_STOP, &windows::STEP_CONE,
+];
+
 use sf_action::CharacterId;
 use sf_combat::{CompiledSheet, Defense, Fighter, HurtShape, Offense, Pool, SheetDef, SheetError, SparSchedule, Tier, Vitals};
 

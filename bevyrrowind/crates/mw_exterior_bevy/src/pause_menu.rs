@@ -142,6 +142,9 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<Scree
     set(&mut labels.confirm_main_menu, "pause-confirm-main-menu");
     set(&mut labels.restart, "options-restart");
     set(&mut labels.default, "options-default");
+    if let Some(t) = localizer.0.template("dialogue-interjection", &["skill", "text"]) {
+        labels.interjection = t;
+    }
 }
 
 /// Keeps the HUD screen open (a load clears only the Menu and Modal layers).

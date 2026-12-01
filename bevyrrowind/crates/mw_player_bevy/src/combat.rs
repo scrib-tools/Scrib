@@ -221,6 +221,33 @@ pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::
         .chain(sf_combat::load::TUNABLES)
 }
 
+/// The framework's and the game's combat tunables, for the game catalog (`mw_devtools_bevy` `CATALOG`).
+pub use mw_combat::ALL_TUNABLES as MW_COMBAT_TUNABLES;
+pub use sf_combat::ALL_TUNABLES as SF_COMBAT_TUNABLES;
+
+/// Registers every combat tunable (BG-126: by the combat plugin, not a test level), so the
+/// console, `--set`, presets and mods reach them.
+pub fn register_tunables(app: &mut App) {
+    use sf_console_bevy::sf_tunables_bevy::TunablesAppExt;
+    app.register_tunables(SF_COMBAT_TUNABLES).register_tunables(MW_COMBAT_TUNABLES);
+}
+
+/// Copies the live tunables ([`live_tunables`]) into [`CombatTuning`] when the store changed (and on
+/// the first frame, so the builtin mod's values replace the declared defaults).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn read_tunables(tunables: Option<Res<sf_console_bevy::sf_tunables_bevy::Tunables>>, mut tuning: ResMut<CombatTuning>, mut seen: Local<Option<u64>>) {
+    let Some(tunables) = tunables else { return };
+    if *seen == Some(tunables.revision()) {
+        return;
+    }
+    *seen = Some(tunables.revision());
+    let mut next = *tuning;
+    next.read_tunables(|d| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id)));
+    if next != *tuning {
+        *tuning = next;
+    }
+}
+
 /// Whether the player's camera is in first person (the feel gate's overlay; [`face_view`] keeps it).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlayerView {
@@ -450,6 +477,7 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
         app.add_plugins(sf_combat_bevy::settings::CombatSettingsPlugin);
     }
     app.init_resource::<ModernRules>();
+    register_tunables(app);
     if let Some(sheet) = &sheet {
         let tracks = sockets(clips, sheet);
         let mut data = app.world_mut().get_resource_or_init::<CombatData>();
@@ -466,7 +494,7 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
         .init_resource::<CombatTuning>()
         .init_resource::<PlayerView>()
         .add_message::<PlayerItemUse>()
-        .add_systems(Update, ((retune_sheet, follow_tuning).before(CharacterSystems), player_item_use))
+        .add_systems(Update, ((read_tunables.before(retune_sheet).before(follow_tuning), retune_sheet, follow_tuning).before(CharacterSystems), player_item_use))
         .add_systems(Update, ((arm, ready_weapon, show_stance).chain().after(crate::apply_mode).before(CharacterSystems), tag_crosshair))
         .add_systems(RunFixedMainLoop, face_view.in_set(sf_action_bevy::ActionSystems::Gather))
         .add_systems(FixedUpdate, (advance_stance, withhold_item).chain().before(CombatSystems::Gate))

@@ -31,7 +31,7 @@ pub const RECENCY_WINDOW_S: Def<f32> = def!(float "dialogue.recency_window_s" = 
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
-    .lifetime(Lifetime::Restart);
+    .lifetime(Lifetime::Live);
 
 pub const MAX_ENTRIES: Def<u32> = def!(count "dialogue.memory.max_entries" = 8192)
     .range(256, 65_536)
@@ -40,7 +40,7 @@ pub const MAX_ENTRIES: Def<u32> = def!(count "dialogue.memory.max_entries" = 819
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
-    .lifetime(Lifetime::Restart);
+    .lifetime(Lifetime::Live);
 
 pub const PER_SPEAKER: Def<u32> = def!(count "dialogue.memory.per_speaker" = 16)
     .range(1, 256)
@@ -49,7 +49,7 @@ pub const PER_SPEAKER: Def<u32> = def!(count "dialogue.memory.per_speaker" = 16)
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
-    .lifetime(Lifetime::Restart);
+    .lifetime(Lifetime::Live);
 
 /// A memory scope as saved: players by their persistent key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -154,6 +154,12 @@ impl DialogueMemory {
 
     pub fn params(&self) -> MemoryParams {
         self.params
+    }
+
+    /// New bounds and window (the tunables changed): the window applies to the next read, the
+    /// caps to the next insert.
+    pub fn set_params(&mut self, params: MemoryParams) {
+        self.params = params;
     }
 
     /// Binds a session slot to its player's persistent key (host, at join).

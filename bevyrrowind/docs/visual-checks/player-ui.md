@@ -325,16 +325,18 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Proof: `mw_rpg_bevy` `every_talk_lab_npc_greets_with_quick_replies` (real install: each cast record's Hello is said,
   opens `guard` / `common` with labelled panel rows) + `a_seyda_neen_guards_greeting_offers_the_guard_replies` (pick,
   answer, window); level actors get `AiActor` + `Mover`, so the walkers' greeting runs on them (`walkers.rs:596`).
-- Status: awaiting owner. Source: quick-replies.md (DQ-39).
+- Status: **PASS (owner 2026-12-01: Q1-Q4 yes, "it's a good system")**; the panel is barely visible: UI work, `ui-adapter.md` U-P9
+  (readability + gamepad). Source: quick-replies.md (DQ-39).
 
 ### DJ-11: Checks and gated options in dialogue (DQ-42b, 2026-12-01)
 - Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear); talk to Arrille, the trader on the
   yellow pad: under his greeting (and "latest rumors") three options: a Mercantile gate, a Speechcraft check with its odds,
-  "Never mind.". Keys on the overlay: `=` Speechcraft and Mercantile +5, `-` forget the checks (a green line confirms each).
-- Do: read the rows; pick the check (1-9 keys); ask "latest rumors" again; press `=` a few times and watch the rows; `-`
+  "Never mind.". Scene kit (TK-9): Ctrl+Backspace (pad L3+R3) opens the panel; its Lab tab has the buttons **Skills +5** (Alt+5)
+  and **Forget checks** (Alt+6); a toast confirms each; its Checks tab asks this entry's questions (Yes / No / Skip + a note).
+- Do: read the rows; pick the check (1-9 keys); ask "latest rumors" again; press Skills +5 a few times and watch the rows; Forget checks
   and retry. Past Speechcraft 25 his greeting is followed by your own Speechcraft thought (once per conversation partner).
 - Questions (yes/no): 1. Is it clear what a locked option needs and what you have? 2. Do the odds next to the check feel
-  honest after a few tries (`-` between)? 3. After a failure, does the option stay closed until you raise the skill, then
+  honest after a few tries (Forget checks between)? 3. After a failure, does the option stay closed until you raise the skill, then
   reopen? 4. Is the Speechcraft interjection readable and clearly your own thought?
 - Proof: `mw_rpg_bevy` `the_talk_lab_trader_offers_checks_and_gated_options` (real install: Arrille's rows with the real
   stats, a pick resolves and answers with its disposition effect, the failed check stays locked, the gate opens and the
@@ -343,10 +345,10 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 
 ### DJ-16: Two NPCs talk to each other, heard near, not far (DQ-45c, 2026-12-01)
 - Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear): Fargoth and Hrisskar stand 3 m apart
-  on the white pad behind the trader, 16 m off the lane. Key on the overlay: `0` makes them start their next chat (two
-  short chats in turn; a green line confirms). Their lines show as toasts, "Name: line", only while you are in earshot (15 m).
-- Do: press `0` from the start; walk to about 10 m in front of them (closer, they may greet you, which ends the chat); press
-  `0` again and listen through; then press `0` and walk up only when the first line is gone.
+  on the white pad behind the trader, 16 m off the lane. Panel button **The pair chats** (Alt+7) makes them start their next chat (two
+  short chats in turn; a toast confirms). Their lines show as toasts, "Name: line", only while you are in earshot (15 m).
+- Do: press The pair chats from the start; walk to about 10 m in front of them (closer, they may greet you, which ends the chat); press it
+  again and listen through; then press it and walk up only when the first line is gone.
 - Questions (yes/no): 1. Do the two take turns, with natural gaps and no line over another? 2. Close by, do you read every
   line, and from the start position none? 3. Walking up mid-way, do you catch only the end? 4. After the second chat, is
   "Dwemer" among your topics when you next talk to someone?
@@ -358,12 +360,12 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 
 ### DJ-7: NPCs speak their Morrowind voice lines (DQ-25b, 2026-12-01)
 - Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear, sound on: `owner_launch.sh --sound`):
-  the Imperial guard, Arrille and Elone from the real records, 20 m apart. Keys on the overlay: `7` the NPC nearest you saw a
-  theft, `8` it starts a fight (stand-ins for crime's witnesses and the AI's combat start, not built yet); a green line confirms.
-- Do: walk up to the guard and let him greet you; press `7`, then `7` again at once; wait ~6 s, press `7`; press `8`. Repeat
+  the Imperial guard, Arrille and Elone from the real records, 20 m apart. Panel buttons: **Theft seen** (Alt+8) the NPC nearest you saw a
+  theft, **Fight starts** (Alt+9) it starts a fight (stand-ins for crime's witnesses and the AI's combat start, not built yet); a toast confirms.
+- Do: walk up to the guard and let him greet you; press Alt+8, then Alt+8 again at once; wait ~6 s, Alt+8; then Alt+9. Repeat
   at the trader and the scout.
-- Questions (yes/no): 1. Does each NPC greet you in a voice that fits him or her, with the subtitle shown? 2. Do `7` and `8`
-  get a fitting spoken line from the nearest NPC only? 3. Does a quick second `7` stay silent, with no line repeated back to back?
+- Questions (yes/no): 1. Does each NPC greet you in a voice that fits him or her, with the subtitle shown? 2. Do Theft seen and Fight starts
+  get a fitting spoken line from the nearest NPC only? 3. Does a quick second Theft seen stay silent, with no line repeated back to back?
 - Proof: `mw_rpg_bevy` `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys` (real install: each of the 5 cast records
   says a voiced Hello, Thief and Attack INFO with its subtitle toast, the key reaches the nearest NPC only, a second Thief
   inside the 6 s concept gap says nothing), with `Random100` set as the game's `Main` script rolls it each frame (most

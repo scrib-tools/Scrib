@@ -214,3 +214,26 @@ fn an_unknown_speaker_or_a_far_player_gets_no_line() {
     tick(&mut app);
     assert!(lines(&mut app).is_empty(), "beyond barks.range_m");
 }
+
+/// BG-127: the dialogue memory's bounds and window come from the tunables store: a console set
+/// of `dialogue.memory.per_speaker` / `dialogue.recency_window_s` reaches the shared memory on
+/// the next tick (the defaults before).
+#[test]
+fn memory_params_follow_the_tunables() {
+    use sf_rpg::rules::{DialogueMemory, MemoryParams};
+    use sf_tunables_bevy::Tunables;
+    let (mut app, _, _) = app(false);
+    let params = |app: &App| app.world().resource::<DialogueMemory>().params();
+    assert_eq!(params(&app), MemoryParams::defaults(60.0));
+    {
+        let mut t = app.world_mut().resource_mut::<Tunables>();
+        let per = t.id("dialogue.memory.per_speaker").expect("registered by the host");
+        t.set_text(per, "3").expect("in range");
+        let window = t.id("dialogue.recency_window_s").expect("registered by the host");
+        t.set_text(window, "0").expect("in range");
+    }
+    tick(&mut app);
+    assert_eq!(params(&app).per_speaker, 3);
+    assert_eq!(params(&app).recency_window_ticks, 0, "0 s: recency off");
+    assert_eq!(params(&app).max_entries, sf_rpg::rules::MAX_ENTRIES.default_value());
+}

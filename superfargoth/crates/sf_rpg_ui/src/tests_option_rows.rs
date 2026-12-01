@@ -109,7 +109,29 @@ fn a_critical_check_is_marked() {
 
 #[test]
 fn an_interjection_names_the_skill() {
-    assert_eq!(interjection_line("Speechcraft", "He is lying."), "SPEECHCRAFT - He is lying.");
+    let template = OptionLabels::default().interjection;
+    assert_eq!(interjection_line(&template, "Speechcraft", "He is lying."), "SPEECHCRAFT - He is lying.");
+}
+
+#[test]
+fn localized_labels_come_from_fluent_and_keep_fallbacks() {
+    let fr: sf_ui::LanguageIdentifier = "fr".parse().unwrap();
+    let source = sf_ui::L10nSource {
+        mod_id: "m".into(),
+        locale: fr.clone(),
+        path: "l10n/fr/m.ftl".into(),
+        text: "dialogue-odds-likely = Probable\ndialogue-check-odds = { $band } ({ $percent } %) : { $stat }\n\
+               dialogue-interjection = [{ $skill }] { $text }\n"
+            .into(),
+    };
+    let (l10n, issues) = sf_ui::Localizer::build(&[fr], &[source], false);
+    assert!(issues.is_empty(), "{issues:?}");
+    let labels = OptionLabels::localized(&l10n);
+    assert_eq!(labels.failed, OptionLabels::default().failed, "a missing message keeps its fallback");
+    let r = option_row(&row(3, OptionState::Open), "x", Some(&roll(700, false)), &name, &labels, OddsEdges::default())
+        .expect("shown");
+    assert_eq!(r.tags, ["Probable (70 %) : Persuasion"]);
+    assert_eq!(interjection_line(&labels.interjection, "Speechcraft", "Non."), "[SPEECHCRAFT] Non.");
 }
 
 struct Rules;

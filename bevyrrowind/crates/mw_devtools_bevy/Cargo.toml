@@ -11,7 +11,7 @@ publish = false
 # `live_ab` notes when F4 asks for DLSS in an exe built without it; the app's `dlss` turns it on.
 dlss = []
 # `sf_tunables_bevy/remote`: the `sf.tunables/list|get|set|reset` methods.
-remote = ["dep:bevy_remote", "dep:bevy_brp_extras", "dep:schemars", "dep:serde", "dep:serde_json", "mw_environment_bevy/remote", "sf_tunables_bevy/remote"]
+remote = ["dep:bevy_remote", "dep:bevy_brp_extras", "dep:schemars", "dep:serde", "dep:serde_json", "mw_environment_bevy/remote", "sf_tunables_bevy/remote", "sf_scenekit_bevy/remote"]
 
 [dependencies]
 # Sub-crates, as the framework's plugin crates take them (superfargoth ARCHITECTURE §8b rule 6).
@@ -49,6 +49,8 @@ bevy_world_serialization.workspace = true
 bevy_brp_extras = { version = "0.23", default-features = false, features = ["diagnostics", "ui"], optional = true }
 clap.workspace = true
 mw_assets.workspace = true
+# perf/tunables.rs CATALOG: the combat crates' tunables lists (BG-126).
+mw_combat.workspace = true
 mw_doors_bevy.workspace = true
 # console.rs `coc`: exterior cell lookup (CELL, REGN, LAND, GMST).
 mw_records.workspace = true
@@ -62,6 +64,7 @@ schemars = { version = "1.2", optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 sf_action_bevy.workspace = true
+sf_combat.workspace = true
 sf_atmos_bevy.workspace = true
 # console.rs `day` and `bevyrrowind/status` `date`: the content's calendar (`CalendarView`).
 sf_calendar = { workspace = true, features = ["bevy"] }
@@ -70,6 +73,8 @@ sf_camera_bevy.workspace = true
 sf_character_bevy = { workspace = true, features = ["world"] }
 sf_console_bevy = { workspace = true, features = ["overlay"] }
 # The shared tunables store (console variables live in it); `remote` adds its BRP methods.
+# The test scene kit panel (scene runs) and its Features tab (test-scene-kit.md).
+sf_scenekit_bevy.workspace = true
 sf_tunables_bevy.workspace = true
 sf_controller.workspace = true
 # console.rs `off foot_placement`: the foot probes switch (`ControllerSettings::foot_probes`, key K).

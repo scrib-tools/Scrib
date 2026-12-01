@@ -50,6 +50,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_lod_bevy", sf_lod_bevy::TUNABLES),
     ("sf_rockgen::boulder", sf_rockgen::boulder::tunables::TUNABLES),
     ("sf_rockgen_bevy", sf_rockgen_bevy::tunables::TUNABLES),
+    ("sf_scenekit", sf_scenekit_bevy::sf_scenekit::TUNABLES),
     ("sf_terrain_bevy", sf_terrain_bevy::TUNABLES),
     ("sf_groundcover", sf_groundcover::tunables::TUNABLES),
     ("sf_groundcover_bevy", sf_groundcover_bevy::tunables::TUNABLES),
@@ -86,6 +87,11 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_walkers_bevy::noise_emitters", mw_walkers_bevy::noise_emitters::TUNABLES),
     ("mw_walkers_bevy::walkers", mw_walkers_bevy::walkers::TUNABLES),
     ("sf_texture::stream", sf_texture::stream::TUNABLES),
+    ("sf_rpg", mw_rpg_bevy::dialogue::RPG_TUNABLES),
+    ("sf_rpg_ui", mw_rpg_bevy::dialogue::RPG_UI_TUNABLES),
+    ("mw_rpg_bevy::dialogue", mw_rpg_bevy::dialogue::TUNABLES),
+    ("sf_combat", sf_combat::ALL_TUNABLES),
+    ("mw_combat", mw_combat::ALL_TUNABLES),
 ];
 
 /// Every [`CATALOG`] def registered in a fresh store (defaults only): the source of
