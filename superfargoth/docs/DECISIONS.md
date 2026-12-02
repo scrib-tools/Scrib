@@ -2201,3 +2201,8 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-02 (owner): UniMate's CC BY-NC weights may be used locally to make clips that ship; the weights themselves are
   never shipped, bundled or offered as a hosted service. motionbricks-anything models are trained locally to make clips,
   never shipped. Generation stays offline; no agent judges a take's look or types pose numbers (motion-quality.md).
+- 2026-12-03 (owner): Delirium is integrated as the whole project, not a bespoke layer: every body reaction goes through
+  Delirium's own pipelines (hit impulse + its hit/melee/balance behaviours, partial modes, contacts, shoves, falls, states),
+  on real world collision; the tier-gated tint layer (BG-175) is replaced. Tracking upstream (renumbered stand-in table) is in.
+- 2026-12-03 (owner): MQ22 automatic key poses pass ANIM-17 (as good as the hand-fitted chain on bed and chair): automatic
+  poses are the way for every family. No VLM advisory notes on renders. UniMate creature clips may ship (weights local only).

@@ -189,4 +189,4 @@ chair) on the automatic clips. One take per piece, chosen by a script (fewest fr
 (2) Does she sit on the green chair as well as the front one (upright, nothing through the backrest)? yes/no
 (3) Anything she does worse than the front one? (name it, or no)
 Reachable: `mw_exterior_bevy` `level::steps_reach_tests` (both chains resolve on Elone's body and land on their own
-furniture from the real bake). Status: awaiting owner.
+furniture from the real bake). Status: **PASS** (owner 2026-12-03: yes, yes, nothing worse).
