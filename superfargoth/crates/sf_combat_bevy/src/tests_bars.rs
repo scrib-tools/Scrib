@@ -72,6 +72,7 @@ pub(crate) fn hit(app: &mut App, attacker: Entity, defender: Entity) {
         credit: Some(attacker),
         damage: Dealt::default(),
         buildup: Dealt::default(),
+        push: 0.0,
     });
 }
 

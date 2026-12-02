@@ -66,6 +66,7 @@ mod tests {
             credit: Some(attacker),
             damage: Dealt::from_packet(damage),
             buildup: Dealt::default(),
+            push: 0.0,
         }
     }
 

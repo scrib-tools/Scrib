@@ -5,6 +5,12 @@ Status (2026-11-26): spec (AN39), nothing built. Rows AN38-AN42 in `docs/roadmap
 "Physics tint on Delirium (AN39)". Related: [animation.md](animation.md) "LOD and budget", [combat.md](combat.md)
 "Reactions, ragdoll and Delirium", [physics.md](physics.md) "Ragdolls and the animation blend".
 
+**2026-12-03 (owner, Delirium v2): partly superseded.** The framework seam below (types, Bevy layer and provider contract,
+states, gate and cap) stands. The combat use is replaced: every landed blow pushes through Delirium's own hit pipeline on its
+partial ragdoll, with the rules' push (data formula, not tiers), breaking into the takeover at Delirium's hard hit
+(`../../../bevyrrowind/docs/specs/delirium-reactions.md` D2-D3). The old "Hits: bands and combat tiers" table moved to
+`archive/physics-tint-history.md`.
+
 **Agent summary.**
 - A tint: for 0.3-3 s the game's active-ragdoll provider follows the clip at lowered strength and the shown pose blends
   toward its bodies per region; root, graph, ops and gameplay stay the animation's. Kinds `Stagger`, `Stumble`, `Sway`,
@@ -200,21 +206,9 @@ Until `Ready` the envelope clock waits (weight 0) and no fallback plays, so a St
 
 ### Hits: bands and combat tiers
 
-A physics impulse (N s) on a capable character: below `band.min_ns` the `HitReact` kick; up to `band.max_ns` a `Stagger`
-(refused: the kick); from `band.max_ns` the game's takeover hook (push, its knockdown threshold above). No overlap.
-A combat reaction asks by its tier (owner 2026-11-26: Large hits get the tint too, when a slot is free):
-
-| combat.md `Tier` | Tint | What always plays / fallback |
-|---|---|---|
-| Additive, Small | none | `HitReact` springs; the Small clip |
-| Medium | `Stagger`, regions from the struck joint (else UPPER), priority `Hit` | the Medium forced clip with its root motion; refused: + `HitReact` kick |
-| Large | `Stagger`, the profile's regions (UPPER), priority `Hit`, intensity set by the game (physics-adapter.md) | the Large forced clip, its root motion and windows; refused: + `HitReact` kick |
-| Knockdown, Death | none: takeover; a running tint is Promoted | the takeover |
-
-The reaction clip stays the gameplay move (windows, root motion, its own length) either way: the tint runs its envelope
-over the clip's start and never stretches or cuts it. A Medium or Large on a root with a running state or injury tint
-takes it over (state table, higher priority); nothing but a takeover ends a tint early. The cap bounds the cost
-whatever the tier.
+Superseded 2026-12-03: `../../../bevyrrowind/docs/specs/delirium-reactions.md` "D3 Every hit on Delirium's partial ragdoll" (every
+reaction tier with the rules' push asks for a `Stagger`; Delirium's `HARD_HIT` promotes). The physics-impulse bands for non-combat
+pushes still apply. Old table: `archive/physics-tint-history.md`.
 
 ### Pose flow per tick and frame
 

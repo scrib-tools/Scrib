@@ -128,6 +128,11 @@ pub struct Outcome {
     pub feel: Option<TagId>,
     /// Content tags (other pools, effects).
     pub events: SmallVec<[TagId; 2]>,
+    /// The push the blow gives the defender's body, N·s, for its physical reaction (an active ragdoll's impulse at
+    /// the hit point): the game's rules compute it from data (abilities, weapon), never from the blade's momentum.
+    /// 0: no push ([`StandardRules`] models none).
+    #[serde(default)]
+    pub push: f32,
 }
 
 impl Outcome {
@@ -143,6 +148,7 @@ impl Outcome {
             tier_hint: None,
             feel: None,
             events: SmallVec::new(),
+            push: 0.0,
         }
     }
 }

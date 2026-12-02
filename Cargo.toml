@@ -182,11 +182,13 @@ clap = { version = "4", features = ["derive"] }
 # Euphoria-style active ragdoll (GPL-3.0-only; owner 2026-10-26, ROADMAP 3.2b). Game crates only (`mw_delirium`):
 # GPL-3.0-only code stays out of the framework. No releases: pinned to a commit. 2026-11-19: the no-game fork
 # (ronokopl, upstream 0.7.0 `41db26f` + `kv::unlock_own`: its own stand-in engine numbers, no GTA IV data),
-# replacing PVCPC `f4ff84d` whose numbers came from the player's GTA IV program.
-delirium = { git = "https://github.com/ronokopl/delirium-physics-no-game", rev = "cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e", default-features = false }
-delirium-sdk = { git = "https://github.com/ronokopl/delirium-physics-no-game", rev = "cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e" }
+# replacing PVCPC `f4ff84d` whose numbers came from the player's GTA IV program. 2026-12-03 (owner, DECISIONS): our
+# fork's branch `no-game-0.9.3` = upstream 0.9.3 `23aea85` + the same stand-ins, renumbered exactly by kv.map record
+# (`tools/no-game/renumber_kv.py` there).
+delirium = { git = "https://github.com/lihogloglo/delirium-physics-no-game", rev = "976f7bf0519ec861795424f0d96d71f75d8a9401", default-features = false }
+delirium-sdk = { git = "https://github.com/lihogloglo/delirium-physics-no-game", rev = "976f7bf0519ec861795424f0d96d71f75d8a9401" }
 # `kv::unlock_own`: the fork's stand-in engine numbers (safe Rust; the SDK's `nm_unlock_own` is the C entry).
-delirium-data = { git = "https://github.com/ronokopl/delirium-physics-no-game", rev = "cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e" }
+delirium-data = { git = "https://github.com/lihogloglo/delirium-physics-no-game", rev = "976f7bf0519ec861795424f0d96d71f75d8a9401" }
 # Platform data directories: the bake cache lives in the local data dir.
 dirs = "7"
 encoding_rs = "0.8"
@@ -392,7 +394,7 @@ workspace-hack = { path = "superfargoth/crates/workspace-hack" }
 # delirium at the pinned commit with its `=0.20.0` Bevy pins widened to `0.20` (manifest only; sources untouched),
 # so the workspace takes Bevy 0.20.1 (bevyrrowind/vendor/README.md). Game-only, GPL-3.0-only. Drop when the fork's
 # manifest allows 0.20.1.
-[patch."https://github.com/ronokopl/delirium-physics-no-game"]
+[patch."https://github.com/lihogloglo/delirium-physics-no-game"]
 delirium = { path = "bevyrrowind/vendor/delirium" }
 
 [workspace.lints.rust]

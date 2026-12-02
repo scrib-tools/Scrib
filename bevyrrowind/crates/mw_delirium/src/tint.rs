@@ -28,7 +28,7 @@ use crate::Body;
 use crate::sim::{SpawnPose, spawn};
 use crate::takeover::{Rules, velocity};
 
-/// Delirium's partial hold on the upper body at strength 1 (`partial::STUMBLE_HOLD`, kv 126 = 14 in the open table).
+/// Delirium's partial hold on the upper body at strength 1 (`partial::STUMBLE_HOLD`, kv 127 = 14 in the open table, 0.9.3 numbering).
 pub fn full_hold() -> f32 {
     delirium::partial::STUMBLE_HOLD()
 }

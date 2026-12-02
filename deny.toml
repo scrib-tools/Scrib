@@ -105,6 +105,7 @@ allow-git = [
     # commit in the root Cargo.toml (unstable API). Covers its sub-crates (bsa, esp, nif, bytes_io...).
     "https://github.com/Greatness7/tes3",
     # Delirium active ragdoll (GPL-3.0-only), `mw_delirium` only; pinned to a commit in the root Cargo.toml (owner 2026-10-26;
-    # 2026-11-19 the no-game fork of PVCPC 0.7.0, its own stand-in engine numbers instead of GTA IV's).
-    "https://github.com/ronokopl/delirium-physics-no-game",
+    # 2026-11-19 the no-game fork of PVCPC 0.7.0, its own stand-in engine numbers instead of GTA IV's; 2026-12-03 our fork's
+    # branch `no-game-0.9.3`: upstream 0.9.3 with the same stand-ins renumbered).
+    "https://github.com/lihogloglo/delirium-physics-no-game",
 ]

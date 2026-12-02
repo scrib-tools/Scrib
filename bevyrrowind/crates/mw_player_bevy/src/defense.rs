@@ -12,6 +12,8 @@
 //! - **Weapons** ([`weapon_stats`]): a `WEAP` record's chop / slash / thrust ranges, weight, blunt type and
 //!   normal / silver flags (`OpenMW` `isNormalWeapon`, `combat.cpp` 180-207), condition full (no item
 //!   condition state yet).
+//! - **Body** (same system): Strength and Agility (modified) as the rules' `BodyStats`, for the hit push
+//!   (`mw_combat::push`: the attacker's Strength, the defender's footing).
 //! - **GMSTs**: `fWereWolfSilverWeaponDamageMult` sets the rules' silver multiplier.
 //! - Not yet: attack stats (no gameplay equipment source: the player's `CarriedRight` loadout is empty and
 //!   dummies have none, as for C29w), so attackers keep `offense.attack`; the Shield effect (no sheet stat)
@@ -92,6 +94,9 @@ struct DefenseStats {
     /// (type, resist, weakness).
     resists: [(DamageType, Option<StatIdx>, Option<StatIdx>); 5],
     normal: (Option<StatIdx>, Option<StatIdx>),
+    /// Strength and Agility, for the hit push (`mw_combat::push`).
+    strength: Option<StatIdx>,
+    agility: Option<StatIdx>,
 }
 
 impl DefenseStats {
@@ -103,6 +108,8 @@ impl DefenseStats {
             armour: [f("lightarmor"), f("mediumarmor"), f("heavyarmor")],
             resists: [pair(FIRE, "fire"), pair(FROST, "frost"), pair(SHOCK, "shock"), pair(POISON, "poison"), pair(MAGICKA, "magicka")],
             normal: (f("resistnormalweapons"), f("weaknesstonormalweapons")),
+            strength: f("strength"),
+            agility: f("agility"),
         }
     }
 }
@@ -201,6 +208,11 @@ fn refresh_defense(
         if rules.0.stats.get(&id).and_then(|e| e.defend.as_ref()) != Some(&defend) {
             rules.0.stats.entry(id).or_default().defend = Some(defend);
         }
+        let attr = |i: Option<StatIdx>| i.map(|i| view.modified(i));
+        let body = attr(s.strength).zip(attr(s.agility)).map(|(strength, agility)| mw_combat::push::BodyStats { strength, agility });
+        if rules.0.stats.get(&id).and_then(|e| e.body) != body {
+            rules.0.stats.entry(id).or_default().body = body;
+        }
     }
 }
 
@@ -227,6 +239,8 @@ mod tests {
             armour: [i(1), i(2), i(3)],
             resists: [(FIRE, i(4), i(5)), (FROST, None, None), (SHOCK, None, None), (POISON, None, None), (MAGICKA, None, None)],
             normal: (i(6), i(7)),
+            strength: None,
+            agility: None,
         }
     }
 

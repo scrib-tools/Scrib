@@ -1,11 +1,12 @@
-# Vendored copy of `crates/delirium` from github.com/ronokopl/delirium-physics-no-game, commit
-# cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e (GPL-3.0-only, LICENSE beside this file). Scrib change, manifest only:
+# Vendored copy of `crates/delirium` from github.com/lihogloglo/delirium-physics-no-game, branch `no-game-0.9.3`, commit
+# 976f7bf0519ec861795424f0d96d71f75d8a9401 (= upstream PVCPC/delirium-physics 0.9.3 `23aea85` for this crate; GPL-3.0-only,
+# LICENSE beside this file). Scrib change, manifest only:
 # the Bevy pins `=0.20.0` widened to `0.20` so the workspace can take Bevy 0.20.1 (UP-1, 2026-11-30), and the
 # workspace-inherited fields written out. Sources untouched. Drop when the fork's own manifest allows 0.20.1
 # (bevyrrowind/vendor/README.md).
 [package]
 name = "delirium"
-version = "0.7.0"
+version = "0.9.3"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
@@ -16,7 +17,7 @@ bevy = ["dep:bevy_ecs"]
 portal = []
 
 [dependencies]
-delirium-data = { git = "https://github.com/ronokopl/delirium-physics-no-game", rev = "cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e" }
+delirium-data = { git = "https://github.com/lihogloglo/delirium-physics-no-game", rev = "976f7bf0519ec861795424f0d96d71f75d8a9401" }
 bevy_math = { version = "0.20", default-features = false, features = ["std"] }
 bevy_transform = { version = "0.20", default-features = false, features = ["std"] }
 bevy_tasks = { version = "0.20", default-features = false, features = ["multi_threaded"] }

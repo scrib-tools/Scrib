@@ -203,6 +203,9 @@ pub struct HitLanded {
     pub damage: Dealt<DamageType>,
     /// Status buildup per status (C12), for the effects system.
     pub buildup: Dealt<StatusId>,
+    /// The rules' push on the defender's body, N·s (`sf_combat::Outcome::push`): the impulse its physical reaction
+    /// takes at `point`, along the blow. 0: none.
+    pub push: f32,
 }
 
 /// A press was refused by the gate (the HUD flashes the stamina bar).
@@ -319,11 +322,11 @@ fn step<R: CombatRules + Resource>(
     let name = |e: Entity| names.get(e).map_or_else(|_| format!("{e}"), |n| n.as_str().to_owned());
     for e in &out.events {
         match *e {
-            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, .. } => {
+            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, .. } => {
                 if let (Some(&attacker), Some(&defender)) = (ids.get(&attacker), ids.get(&defender)) {
                     let credit = credit.and_then(|c| ids.get(&c).copied());
                     let point = anchor.offset(point);
-                    hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup });
+                    hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push });
                 }
             }
             CombatEvent::Died { who, killer } => {

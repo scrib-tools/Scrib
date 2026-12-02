@@ -3,8 +3,14 @@
 //!
 //! - **Capable**: human skeletons ([`crate::HUMAN_SKELETONS`]) except the player (owner 2026-11-26: no tint on the
 //!   player's own body before `AN42`) get `TintCapable` on their animated body; dummies and NPC fighters are in.
-//!   Action characters (an `ActionBody` places them: dummies, fighters) never break into a fall (combat owns their
-//!   falls); walkers do (a promotion to the full takeover).
+//!   Every body breaks on Delirium's own rule (`partial::HARD_HIT`, a drift off the clip; owner 2026-12-03, BG-175:
+//!   the partial ragdoll until the hard hit, then the full takeover), action characters too (they were held on the
+//!   clip whatever the blow before).
+//! - **Hits** are Delirium's `applyImpulse` on the partial ragdoll (`TintAgent::hit`: the push at the struck part,
+//!   then `Partial::hit`), at Delirium's own upper-body hold: a `Stagger` never dips it (other kinds may).
+//! - **Promotion** (`Knocked`/`Stumbled`/`Fell`) carries the last blow into the takeover as a melee hit
+//!   (`DeliriumReaction::melee`): the takeover pushes it again from the shown pose (the partial agent's momentum does
+//!   not cross over) and answers with Delirium's melee response.
 //! - **Pool**: `anim.tint.cap` agents per skeleton, built on `AsyncComputeTaskPool` (the 8 m floor keeps it cheap; never on the frame
 //!   a tint starts) when the skeleton is first seen and whenever the pool is short; a finished agent is dropped on a
 //!   worker (0.3 ms) and the pool refills. An empty pool fails the tint (`TintFeedback::Failed`, logged).
@@ -33,8 +39,7 @@ use mw_delirium::delirium::prelude::Transform as Part;
 use mw_delirium::tint::{TintAgent, TintStep, part_region};
 use mw_delirium::{bones_to_parts, pose_to_bones};
 use mw_game_core::player::PlayerAvatar;
-use sf_action_bevy::ActionBody;
-use sf_anim::tint::TintRegions;
+use sf_anim::tint::{TintKind, TintRegions};
 use sf_anim_bevy::tint::{ActiveTint, PhysicsBodies, TakeoverStarted, TintCapable, TintConfig, TintFeedback, TintPlugin, TintSystems, TintTarget};
 use sf_anim_bevy::{AnimSystems, Animator, PhysicsPose};
 use sf_character_bevy::CharacterBody;
@@ -97,6 +102,8 @@ struct LiveTint {
     sim: SimFrame,
     frames: [Vec<Part>; 2],
     seq: u32,
+    /// The last blow taken (world point, world N s, part): a promotion carries it into the takeover.
+    blow: Option<DeliriumHit>,
 }
 
 /// Tints being stepped, per animated body.
@@ -119,20 +126,18 @@ impl LiveTints {
 fn mark_capable(
     mut takeovers: ResMut<Takeovers>,
     mut pool: ResMut<TintPool>,
-    chars: Query<(Entity, &CharacterBody, Has<PlayerAvatar>, Option<&ChildOf>)>,
-    actions: Query<(), With<ActionBody>>,
+    chars: Query<(Entity, &CharacterBody, Has<PlayerAvatar>)>,
     bodies: Query<&Animator, Without<TintCapable>>,
     mut commands: Commands,
 ) {
-    for (root, cb, player, parent) in &chars {
+    for (root, cb, player) in &chars {
         if player || !HUMAN_SKELETONS.contains(&cb.skeleton.as_str()) {
             continue;
         }
         let Ok(animator) = bodies.get(cb.body) else { continue };
         let Some(rig) = takeovers.rig(&cb.skeleton, &animator.asset.skeleton) else { continue };
-        let action = actions.contains(root) || parent.is_some_and(|p| actions.contains(p.parent()));
         pool.rigs.entry(cb.skeleton.clone()).or_default().rig.get_or_insert_with(|| rig.clone());
-        commands.entity(cb.body).try_insert((TintCapable, TintBody { rig, subject: cb.skeleton.clone(), root, breaks: !action }));
+        commands.entity(cb.body).try_insert((TintCapable, TintBody { rig, subject: cb.skeleton.clone(), root, breaks: true }));
     }
 }
 
@@ -208,7 +213,7 @@ fn provide(
         let parts = target_parts(&body.rig, animator, &target.0, &sim, &frame);
         agent.start(&parts, None, body.breaks);
         lives.taken += 1;
-        lives.live.insert(e, LiveTint { agent, body: body.clone(), sim, frames: [parts.clone(), parts], seq: 0 });
+        lives.live.insert(e, LiveTint { agent, body: body.clone(), sim, frames: [parts.clone(), parts], seq: 0, blow: None });
     }
     let divisor = u64::from(config.settings.step_divisor.max(1));
     if lives.tick % divisor != 0 {
@@ -223,14 +228,19 @@ fn provide(
         let Some((_, frame, _)) = world_frame(*e, &frames, &roots) else { continue };
         let parts = target_parts(&l.body.rig, animator, &target.0, &l.sim, &frame);
         l.agent.follow(&parts);
-        l.agent.set_strength(tint.sample.strength);
+        if tint.kind != TintKind::Stagger {
+            l.agent.set_strength(tint.sample.strength);
+        }
         let mut early = None;
         if tint.impulse_seq != l.seq {
             l.seq = tint.impulse_seq;
             if let Some(i) = tint.impulse {
                 let at = l.sim.sim_point(frame.pos.offset(i.point));
                 let part = nearest_part(&l.frames[1], at);
-                early = l.agent.hit(part, at, l.sim.sim_dir(i.impulse * tint.impulse_gain));
+                let impulse = i.impulse * tint.impulse_gain;
+                l.blow = Some(DeliriumHit { point: frame.pos.offset(i.point), impulse, part: Some(part), joint: None });
+                info!("delirium: tint on {e} took {:.0} N·s on {}", impulse.length(), mw_delirium::body::NAMES[part]);
+                early = l.agent.hit(part, at, l.sim.sim_dir(impulse));
             }
         }
         stepping.push((*e, l, early));
@@ -268,10 +278,10 @@ fn provide(
             Some(TintStep::Fell(event)) => {
                 info!("delirium: tint on {e} broke ({event:?}): promoted to the takeover");
                 claims.write(TakeoverStarted { root: e });
-                // The takeover starts from the shown pose; its push carries the body's own motion (no extra blow).
+                // The takeover starts from the shown pose with the blow that broke it, then Delirium's melee response.
                 let pelvis = l.sim.world_point(l.frames[1][0].translation);
-                let hit = DeliriumHit { point: pelvis, impulse: Vec3::ZERO, part: Some(0), joint: None };
-                request(&mut commands, l.body.root, DeliriumReaction { hit: Some(hit), ..DeliriumReaction::default() });
+                let hit = l.blow.unwrap_or(DeliriumHit { point: pelvis, impulse: Vec3::ZERO, part: Some(0), joint: None });
+                request(&mut commands, l.body.root, DeliriumReaction { hit: Some(hit), melee: true, ..DeliriumReaction::default() });
             }
         }
     }

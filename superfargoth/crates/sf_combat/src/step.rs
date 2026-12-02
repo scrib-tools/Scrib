@@ -219,6 +219,9 @@ pub enum CombatEvent {
         buildup: Dealt<StatusId>,
         /// The hurt region the blade met (`Contact::region`).
         region: Option<u8>,
+        /// The rules' push on the defender's body, N·s (`Outcome::push`).
+        #[serde(default)]
+        push: f32,
     },
     /// A sweep touched a defender inside its i-frames: no landing, the pair stays unspent.
     Evaded { attacker: CharacterId, defender: CharacterId, hit: u8 },
@@ -816,7 +819,7 @@ fn resolve<R: CombatRules + ?Sized>(
     }
     let credit = Some(aid);
     let (damage, buildup) = (Dealt::from_packet(&outcome.damage), Dealt::from_packet(&outcome.buildup));
-    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region });
+    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push });
     if killed {
         out.events.push(CombatEvent::Died { who: did, killer: credit });
     }

@@ -6,6 +6,10 @@
     value: "35,45",
     source: "guess: covers Balmora street blocks without nearby lamp shadow pop-in (visual-checks/shadows.md, audit 2026-11-01; framework default 15-25 m)",
   )),
+  define(kind: "sf.tunable", id: "anim.tint.stagger.impulse_gain", value: (
+    value: "1",
+    source: "decision: a combat blow's push is the rules' push (mw_combat::push), applied whole by Delirium's partial ragdoll (delirium-reactions.md D3, owner 2026-12-03; framework default 0.5)",
+  )),
   define(kind: "sf.tunable", id: "combat.poise.per_mv", value: (
     value: "20",
     source: "reference: Veloren poise ladder on a 100 pool, a 1H light ~20 so a bare body breaks on the third (combat-veloren.md §4, combat-adapter.md; was mw.combat.poise.per_mv, BG-126)",

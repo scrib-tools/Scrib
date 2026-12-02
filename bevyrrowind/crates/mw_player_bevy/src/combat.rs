@@ -223,6 +223,7 @@ pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::
         .chain(mw_combat::npc::TUNABLES)
         .chain(mw_combat::noise::TUNABLES)
         .chain(mw_combat::tint::TUNABLES)
+        .chain(mw_combat::push::TUNABLES)
         .chain(mw_combat::load::TUNABLES)
         .chain(sf_combat::load::TUNABLES)
 }
@@ -241,16 +242,30 @@ pub fn register_tunables(app: &mut App) {
 /// Copies the live tunables ([`live_tunables`]) into [`CombatTuning`] when the store changed (and on
 /// the first frame, so the builtin mod's values replace the declared defaults).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub fn read_tunables(tunables: Option<Res<sf_console_bevy::sf_tunables_bevy::Tunables>>, mut tuning: ResMut<CombatTuning>, mut seen: Local<Option<u64>>) {
+pub fn read_tunables(
+    tunables: Option<Res<sf_console_bevy::sf_tunables_bevy::Tunables>>,
+    mut tuning: ResMut<CombatTuning>,
+    rules: Option<ResMut<ModernRules>>,
+    mut seen: Local<Option<u64>>,
+) {
     let Some(tunables) = tunables else { return };
     if *seen == Some(tunables.revision()) {
         return;
     }
     *seen = Some(tunables.revision());
+    let read = |d: &mw_combat::sf_tunables::Def<f32>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
     let mut next = *tuning;
-    next.read_tunables(|d| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id)));
+    next.read_tunables(read);
     if next != *tuning {
         *tuning = next;
+    }
+    // The modern rules' own numbers (damage terms, poise, the hit push): rebuilt the same way, the silver
+    // multiplier kept (a GMST, `crate::defense`).
+    if let Some(mut rules) = rules {
+        let params = mw_combat::modern::ModernParams { silver_mult: rules.0.params.silver_mult, ..mw_combat::modern::ModernParams::from_values(read) };
+        if params != rules.0.params {
+            rules.0.params = params;
+        }
     }
 }
 

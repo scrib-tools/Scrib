@@ -114,3 +114,22 @@ measured: AN38e times N = 3-7 grouped, the p99 at 4 again and the fan-out at 2-5
 cap in the game, where Delirium's pool shares the cores with Bevy's. Rule: the cap is the largest N with every count
 up to N inside both limits. Over budget: lower `cap`, then `step_divisor` 2; never delete the feature. Takeovers are
 never refused, so the cap only stops tints adding to them.
+
+
+## Hits: bands and combat tiers (superseded 2026-12-03 by delirium-reactions.md D3)
+
+A physics impulse (N s) on a capable character: below `band.min_ns` the `HitReact` kick; up to `band.max_ns` a `Stagger`
+(refused: the kick); from `band.max_ns` the game's takeover hook (push, its knockdown threshold above). No overlap.
+A combat reaction asks by its tier (owner 2026-11-26: Large hits get the tint too, when a slot is free):
+
+| combat.md `Tier` | Tint | What always plays / fallback |
+|---|---|---|
+| Additive, Small | none | `HitReact` springs; the Small clip |
+| Medium | `Stagger`, regions from the struck joint (else UPPER), priority `Hit` | the Medium forced clip with its root motion; refused: + `HitReact` kick |
+| Large | `Stagger`, the profile's regions (UPPER), priority `Hit`, intensity set by the game (physics-adapter.md) | the Large forced clip, its root motion and windows; refused: + `HitReact` kick |
+| Knockdown, Death | none: takeover; a running tint is Promoted | the takeover |
+
+The reaction clip stays the gameplay move (windows, root motion, its own length) either way: the tint runs its envelope
+over the clip's start and never stretches or cuts it. A Medium or Large on a root with a running state or injury tint
+takes it over (state table, higher priority); nothing but a takeover ends a tint early. The cap bounds the cost
+whatever the tier.

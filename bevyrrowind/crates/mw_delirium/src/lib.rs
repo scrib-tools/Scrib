@@ -25,6 +25,7 @@ pub mod pose;
 pub mod proxies;
 pub mod sim;
 pub mod takeover;
+pub mod tasks;
 pub mod tint;
 
 pub use body::{Body, Options, character_from_skeleton};
