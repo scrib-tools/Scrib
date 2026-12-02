@@ -398,8 +398,8 @@ times land on `seconds`), eye projection (a point on the view axis lands at the 
 | Slice | Deliverable | Needs | Status |
 |---|---|---|---|
 | MQ12 | **Combat spike (later, owner 2026-12-02):** `sword1h.light1` from 4 key poses, arms A (MotionBricks chain), B (`PoseSeq`), C (Kimodo keyframes), retimed to the sheet; phase table; owner A/B in `level-sparring`, both views | MQ10b, AN33b (retime), combat timing from clip data (decision 7), AN36, AN44a | later |
-| MQ9 | recipe triage: two-round generation, `recipes.status.toml`, keep-rate table per recipe | AG1 | todo |
-| MQ1 | posture asserts per family in `motiongen grade` | AN25 table | todo |
+| MQ9 | recipe triage: two-round generation, `recipes.status.toml`, keep-rate table per recipe | AG1 | built 2026-12-02 (motiongen 0cb3b00; `suspect` = mostly posture-flagged, listed, never skipped) |
+| MQ1 | posture asserts per family in `motiongen grade` | AN25 table | built 2026-12-02 (advisory flags; `recipes/postures.toml`); agreement vs verdicts not measured |
 | MQ10a | `poses.toml`: source frame + root offset + IK targets + joint offsets + asserts, `pose:<id>` refs in link recipes; `motiongen poses` (asserts table, stills); `motiongen mine` | - | **core built 2026-12-02** (left: `fp` camera targets MQ15, `com_over_support`, weapon tip) |
 | MQ10b | `[[pose_piece]]` in the link worker: chained segments, through-keys, holds, key names in `.prov.json`; cook retime onto `seconds` (combat only; needs AN33b, not built) | MQ10a | **core built 2026-12-02** (left: through-keys, cook retime, game-side key names) |
 | MQ20 | **Spike first:** bed chain `sit.bed_edge` -> `lie.bed` -> `sit.bed_edge` (+ `stand.idle` ends) from key poses, MotionBricks chain vs the AN30a Kimodo takes; posture table (lowest joint vs the bed top, elbows); owner verdict in the capability scene | MQ10a, MQ10b | **generated 2026-12-02** (numbers in As built); owner look waits for MQ19 |
