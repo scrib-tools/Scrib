@@ -32,6 +32,16 @@ const BED_SINK_M: f32 = 0.04;
 /// BG-179: lying, the lowest body joint rests a limb's radius over the bed top (not floating, not sunk).
 // tunables: const (test fixture)
 const LOWEST_ON_TOP_M: (f32, f32) = (0.03, 0.07);
+/// BG-180: seated, the pelvis within this of the seat centre sideways, and along the facing (+ in
+/// front; the chair chain's slot frame sits it 3 cm behind the centre, toward the backrest it touches);
+/// no joint above the seat further than `BACKREST_SINK_M` behind the backrest's front face (a joint
+/// centre: the back's flesh may touch it).
+// tunables: const (test fixture)
+const SEAT_SIDE_M: f32 = 0.03;
+// tunables: const (test fixture)
+const SEAT_FRONT_M: (f32, f32) = (-0.06, 0.06);
+// tunables: const (test fixture)
+const BACKREST_SINK_M: f32 = 0.05;
 // tunables: const (test fixture)
 const PELVIS_ABOVE_TOP_M: (f32, f32) = (0.02, 0.20);
 
@@ -200,6 +210,19 @@ fn life_lab_steps_resolve_and_the_bed_chain_lands_on_the_bed() {
                     println!("chair enter end: pelvis ({:+.3}, {:+.3}) from the seat centre, {:+.3} m above the seat", off.x, off.z, hip.y - top);
                     assert!(off.x.abs() <= half.0 && off.z.abs() <= half.1, "the pelvis ends off the seat: {off:?}");
                     assert!((0.0..=PELVIS_ABOVE_TOP_M.1).contains(&(hip.y - top)), "pelvis {:.3} m over the seat", hip.y - top);
+                    // The life lab's chair faces south (+z): its backrest's front face is the back box's +z side.
+                    let (back, _, back_half) = furniture(&level, "chair-back");
+                    let face = back.z + back_half.1;
+                    let (deepest, depth) = end
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, v)| v.y > top)
+                        .map(|(j, v)| (j, face - v.z))
+                        .fold((pelvis, f32::NEG_INFINITY), |a, b| if b.1 > a.1 { b } else { a });
+                    println!("chair enter end: deepest joint {:+.3} m behind the backrest face ({})", depth, skeleton.name(deepest));
+                    assert!(off.x.abs() <= SEAT_SIDE_M, "the pelvis ends {:.3} m to the side of the seat centre", off.x);
+                    assert!((SEAT_FRONT_M.0..=SEAT_FRONT_M.1).contains(&off.z), "the pelvis ends {:.3} m in front of the seat centre (+) or behind it (-)", off.z);
+                    assert!(depth <= BACKREST_SINK_M, "{} ends {depth:.3} m behind the backrest face", skeleton.name(deepest));
                     chair_checked = true;
                 }
                 here = root_pose(anchor, scale, piece.root_at(piece.duration));

@@ -145,7 +145,7 @@ Status: awaiting owner (AN30a generated 2026-11-27; after ANIM-9, same tool).
 
 `owner_launch.sh scene level-life` (noon, clear, camera `overview`; `--camera bed`, `bed-foot`, `chair`, `ledge` for close
 views). Built: Elone runs a step list on greybox furniture and repeats it (~45 s): walk to the bed, lie down (generated
-bed pieces, MQ20), lie 4 s, get up, walk to the chair, sit (the AN26b chair clips), sit 4 s, stand, walk to the 1 m ledge,
+bed pieces, MQ20), lie 4 s, get up, walk to the chair, sit (the key-pose chair chain, BG-180), sit 4 s, stand, walk to the 1 m ledge,
 where the jump down has no clip yet: a red `missing: ledge.jump_down.1m` label shows above her, nothing else plays.
 (1) Does she lie down on the bed and get up again without her legs, back or arms passing through it? yes/no
 (2) Does she sit on the chair's seat (not in front of it, not sunk into it) and stand up clear? yes/no
@@ -155,7 +155,10 @@ Proof log (last.log): one `life steps: elone #0 join <from> -> <clip>: pose N de
 join, and `life steps: elone #0 step 9: no clip "ledge.jump_down.1m"` per round. Reachable:
 `mw_exterior_bevy` `level::steps_reach_tests` (real bake: every step resolves on her body, the jump down reports missing,
 the bed enter ends on the bed: pelvis 4 cm from its centre, 9 cm over the top, lowest body joint 4 cm over it (BG-179); the chair
-enter on the seat: pelvis 1/3 cm off centre, 5 cm over it). Headless join numbers: lie-down -> lie 0.8 deg, lie -> get up
+enter on the seat: pelvis 0.1 cm off centre sideways, 3.9 cm toward the backrest, 5 cm over it; deepest joint (upper
+spine) 0.2 cm in front of the backrest face). Headless join numbers: lie-down -> lie 0.8 deg, lie -> get up
 0.0 deg, sit joins under 1 deg. Re-run `bevyrrowind bake` first.
 Owner 2026-12-02: (1) yes, flows correctly, but she floats a bit above the bed (BG-179); (2) NO: the sit leans backwards
 too much and the body clips the chair's backrest (BG-180); (3) yes; (4) yes. Status: partial.
+Re-check 2026-12-02 (wt/bed-fit): Q1 (does she lie ON the bed now, not floating: BG-179) and Q2 (does she sit upright
+against the backrest without passing through it: BG-180, all `seat.chair.b48` clips game-wide). Status: awaiting owner.
