@@ -129,6 +129,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 ## Animation
 
 - BG-39 | open | Clip browser mirror preview (X): the mirrored pose is twisted, limbs wrong (owner 2026-11-26 evening). AN46d mirror maths or the retarget of a mirrored take. | visual-checks/anim.md ANIM-6c | ANIM-6c
+- BG-177 | diagnosed | MotionBricks link takes made before 2026-12-02 may hold a stale or freed input (the link worker uploaded inputs on the default stream, read them on the engine stream, freed them early): 23 of 138 takes report `deterministic: false` (sit1 seat links and hub loops, provisional AN26b picks among them); two rejected ones end 67 deg off. Worker fixed (scrib-motiongen `link_worker.py` `generate`); regenerate sit1 links with `--force` and re-pick. | `motion-quality.md` As built; ledger animation 2026-12-02 | AN26b
 - BG-40 | open | The player sits on a bench but fails on the stool and on a chair pushed in at a table (owner 2026-11-26 evening). | visual-checks/anim.md ANIM-11 | ANIM-11
 
 ## Interaction, smart objects
