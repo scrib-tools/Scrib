@@ -474,7 +474,10 @@ impl Step for AnimRetargetStep {
         //    UE5 "Edit Retarget Pose"; in the keyed rigs' retarget poses).
         // 7: target-rig rules `ClipRules::pelvis_fit` and `mirror` (`Retargeter::clip_post`,
         //    `retarget_product`; keyed when set) and the leg IK fix of AN26b1.
-        7
+        // 8: the pelvis fit lifts the body from its top joint (`pelvis_fit::body_joint`) and lets
+        //    feet off the floor ride the lift (BG-179); no leg pin for clips cooked without contacts.
+        // 9: the fit measures the pelvis height on that top joint too (the hips, not a biped's `Spine`).
+        9
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         let (target, anim, source) = Self::parse(subject)?;

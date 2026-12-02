@@ -378,7 +378,11 @@ Animation's per-height sets), leaving runtime IK only the last few cm. No genera
   0.05, the `sit.chair` offset), `hub` = the piece's seated end (enter Last, exit and loops First). Lift = target minus
   the hub frame's pelvis; per-frame weight from the pelvis height itself (standing frames 0, hub frame 1, loops 1
   throughout), so no timing tunable; legs re-solved by two-bone IK onto their pre-lift ankles (out of reach: they
-  dangle). Every piece at one hub gets the same lift from the same hub frame, so junctions stay exact.
+  dangle). A foot off the floor rides the lift instead (BG-179, a lying body's feet on the mattress): hold 1 at or below
+  `anim.cook.pelvis_fit.foot_low_m` (0.12 m), 0 at or above `foot_high_m` (0.25 m), linear between (Guess); floor
+  feet are held bit for bit as before. The lift moves the body from its top joint and measures the pelvis there
+  (`body_joint`: the hips; on the Morrowind biped the legs hang under `Bip01 Spine`, which the fit used to move
+  alone, BG-179). Every piece at one hub gets the same lift from the same hub frame, so junctions stay exact.
 - **Mirrored sides at the cook** (candidate `mirror`, the rig's mirror pairs; the graph's `Mirror` node math moved to
   `sf_anim`): `.right` slots are cooked clips, so the shell picks clips by name only (UE mirror data tables, baked).
 - **Slot names** (contract with interaction-4, 2026-11-26): `<family>[.<style>].b<band cm>.{enter.<side>, loop,

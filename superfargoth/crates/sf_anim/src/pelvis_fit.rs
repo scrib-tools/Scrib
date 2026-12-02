@@ -2,10 +2,12 @@
 //! clip to a seat height at cook time.
 //!
 //! A generated or captured sit keeps its pelvis at the height of the seat it
-//! was made on. This rule lifts (or lowers) the pelvis so the seated hub sits
-//! at `target_m`, then re-solves each leg with two-bone IK so the feet keep
-//! their pre-fit model positions and rotations: the offline counterpart of a
-//! retargeter's pelvis offset with leg IK goals (UE5 IK Retargeter "Pelvis"
+//! was made on. This rule lifts (or lowers) the body from its top joint
+//! (`body_joint`, the hips) so the seated hub's pelvis sits at `target_m`,
+//! then re-solves each leg with two-bone IK so the feet keep their pre-fit
+//! model positions and rotations (feet on the floor; a foot resting higher,
+//! on the furniture, moves with the lift: **Feet** below): the offline
+//! counterpart of a retargeter's pelvis offset with leg IK goals (UE5 IK Retargeter "Pelvis"
 //! offset + leg goals). Runtime foot IK then only absorbs the last few cm.
 //!
 //! **Weights.** `h(f)` is the pelvis height above the floor (model-space y)
@@ -14,6 +16,13 @@
 //! Otherwise frame `f` gets `w(f)·L`, `w = clamp((h_stand - h) / (h_stand -
 //! h_hub), 0, 1)` with `h_stand = max h`: standing frames are untouched
 //! (bit for bit), the hub gets exactly `L`, frames below the hub get `L`.
+//!
+//! **Feet.** Each foot's goal is its pre-fit position raised by `(1 - k)·dy`
+//! (`dy` the pose's lift), `k = clamp((foot_high_m - y) / (foot_high_m -
+//! foot_low_m), 0, 1)` with `y` the foot's pre-fit height above the floor:
+//! a foot at or below `foot_low_m` stays put (planted on the floor, bit for
+//! bit as before), one at or above `foot_high_m` rides the lift (a lying
+//! body's feet on a mattress), linear between.
 //!
 //! **Where it runs.** In `anim.cook` on the frames as sampled from the source,
 //! before root-motion extraction (the lift moves the pelvis only, never the
@@ -55,6 +64,14 @@ pub struct PelvisFit {
     /// Default [`STILL_M`].
     #[serde(default = "default_still_m")]
     pub still_m: f32,
+    /// A foot at or below this height above the floor, meters, keeps its
+    /// pre-fit position (module docs, **Feet**). Default [`FOOT_LOW_M`].
+    #[serde(default = "default_foot_low_m")]
+    pub foot_low_m: f32,
+    /// A foot at or above this height moves with the lift. Default
+    /// [`FOOT_HIGH_M`].
+    #[serde(default = "default_foot_high_m")]
+    pub foot_high_m: f32,
 }
 
 /// The default [`PelvisFit::still_m`]: a seated idle's breathing and weight
@@ -71,11 +88,48 @@ fn default_still_m() -> f32 {
     STILL_M.default_value()
 }
 
+/// The default [`PelvisFit::foot_low_m`]: a planted foot's joint (the ankle)
+/// stands ~0.08-0.10 m over the floor, a toe-off lifts it a few cm more.
+pub const FOOT_LOW_M: Def<f32> = def!(float "anim.cook.pelvis_fit.foot_low_m" = 0.12)
+    .range(0.0, 1.0)
+    .help("Foot joint height above the floor, m, at or below which a pelvis fit holds the foot where it was (planted on the floor)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Bake);
+
+/// The default [`PelvisFit::foot_high_m`]: a foot resting on furniture (a
+/// bed, a bench) is well clear of the floor.
+pub const FOOT_HIGH_M: Def<f32> = def!(float "anim.cook.pelvis_fit.foot_high_m" = 0.25)
+    .range(0.0, 2.0)
+    .help("Foot joint height above the floor, m, at or above which a pelvis fit moves the foot with the lift (resting on furniture, not the floor)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Bake);
+
+fn default_foot_low_m() -> f32 {
+    FOOT_LOW_M.default_value()
+}
+
+fn default_foot_high_m() -> f32 {
+    FOOT_HIGH_M.default_value()
+}
+
 impl PelvisFit {
     /// A fit to `target_m` with the default [`Self::still_m`].
     pub fn new(target_m: f32, hub: HubEnd) -> Self {
-        Self { target_m, hub, still_m: default_still_m() }
+        Self { target_m, hub, still_m: default_still_m(), foot_low_m: default_foot_low_m(), foot_high_m: default_foot_high_m() }
     }
+}
+
+/// The share of the lift a foot at height `y` above the floor does NOT get:
+/// 1 held in place, 0 riding the lift (module docs, **Feet**).
+pub(crate) fn foot_hold(low: f32, high: f32, y: f32) -> f32 {
+    if high - low <= f32::EPSILON {
+        return if y <= low { 1.0 } else { 0.0 };
+    }
+    ((high - y) / (high - low)).clamp(0.0, 1.0)
 }
 
 /// What a pelvis fit did.
@@ -146,6 +200,9 @@ impl FitRig {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FitPlan {
     lift: f32,
+    /// The foot band (module docs, **Feet**).
+    foot_low: f32,
+    foot_high: f32,
     stand: f32,
     hub: f32,
     /// Seated throughout: every pose gets the whole lift.
@@ -168,7 +225,7 @@ impl FitPlan {
         let stand = heights.iter().copied().fold(hub, f32::max);
         // A rise of (nearly) zero is still too: the weight has no span then.
         let still = stand - hub < fit.still_m.max(f32::EPSILON);
-        Ok(Self { lift: fit.target_m - hub, stand, hub, still })
+        Ok(Self { lift: fit.target_m - hub, foot_low: fit.foot_low_m, foot_high: fit.foot_high_m, stand, hub, still })
     }
 
     pub(crate) fn lift(&self) -> f32 {
@@ -182,15 +239,33 @@ impl FitPlan {
 }
 
 /// Pelvis height of a local pose (model space, `offset` added: a root
-/// track's vertical channel).
+/// track's vertical channel): the body's top joint ([`body_joint`], the hips
+/// joint; on a 3ds Max biped `Bip01 Pelvis`, not the legs' `Spine` girdle).
 pub(crate) fn pelvis_height(skeleton: &Skeleton, rig: &FitRig, local: &[Trs], offset: f32) -> f32 {
     // The pelvis's model translation, through its ancestors only.
-    let mut chain = vec![rig.pelvis];
+    let mut chain = vec![body_joint(skeleton, rig.pelvis)];
     while let Some(k) = chain.last().and_then(|&j| skeleton.parent(j)) {
         chain.push(k);
     }
     let m = chain.iter().rev().fold(Affine3A::IDENTITY, |m, &k| m * local[k].to_affine());
     m.translation.y + offset
+}
+
+/// The body's top joint above `girdle`: its highest ancestor under the
+/// root-motion joint (or under the skeleton's top joint). Lifting it moves
+/// the hips, the spine and the legs together; lifting the girdle alone would
+/// leave the hips behind when the legs hang under a spine joint (BG-179: the
+/// 3ds Max biped's `Bip01 Pelvis` -> `Spine` -> `Thigh`).
+pub(crate) fn body_joint(skeleton: &Skeleton, girdle: usize) -> usize {
+    let rm = skeleton.root_motion_joint();
+    let mut j = girdle;
+    while let Some(q) = skeleton.parent(j) {
+        if Some(q) == rm || skeleton.parent(q).is_none() {
+            break;
+        }
+        j = q;
+    }
+    j
 }
 
 /// Fits one local pose: lifts the pelvis by `plan`'s share for its height
@@ -211,16 +286,22 @@ pub(crate) fn fit_pose(skeleton: &Skeleton, rig: &FitRig, plan: &FitPlan, local:
         .iter()
         .map(|l| {
             let end = *l.joints.last().expect("legs have joints");
-            (mp.translation(end), mp.rotation(end))
+            let at = mp.translation(end);
+            let hold = foot_hold(plan.foot_low, plan.foot_high, at.y + offset);
+            // Held feet keep their exact position (no float drift through the sum).
+            let goal = if hold >= 1.0 { at } else { at + Vec3::Y * (dy * (1.0 - hold)) };
+            (goal, mp.rotation(end))
         })
         .collect();
-    // Lift the pelvis in model space: its parent (and the root-motion
-    // joint) stay where they are.
+    // Lift the whole body in model space (from its top joint: a girdle
+    // under the hips, as a 3ds Max biped's legs under `Spine`, moves with
+    // them): its parent (and the root-motion joint) stay where they are.
     let p = rig.pelvis;
-    let parent = skeleton.parent(p).map_or(root, |q| mp.mats[q]);
-    let lifted = mp.translation(p) + Vec3::Y * dy;
-    lp.set_translation(p, parent.inverse().transform_point3(lifted));
-    update_subtree(skeleton, &lp, &mut mp, &root, p);
+    let body = body_joint(skeleton, p);
+    let parent = skeleton.parent(body).map_or(root, |q| mp.mats[q]);
+    let lifted = mp.translation(body) + Vec3::Y * dy;
+    lp.set_translation(body, parent.inverse().transform_point3(lifted));
+    update_subtree(skeleton, &lp, &mut mp, &root, body);
     let mut err = 0.0f32;
     for (leg, &(position, rotation)) in rig.legs.iter().zip(&goals) {
         let span = leg.solver.span(leg.joints.len()).max(2).min(leg.joints.len());
@@ -230,7 +311,7 @@ pub(crate) fn fit_pose(skeleton: &Skeleton, rig: &FitRig, plan: &FitPlan, local:
         let goal = LimbGoal { position, rotation: Some(rotation), pole, weight: 1.0 };
         err = err.max(solve_limb(skeleton, &mut lp, &mut mp, &root, &leg.joints, leg.solver, &goal));
     }
-    local[p] = lp.get(p);
+    local[body] = lp.get(body);
     for leg in &rig.legs {
         for &j in &leg.joints {
             local[j] = lp.get(j);

@@ -21,6 +21,11 @@ fn smooth(t: f32) -> f32 {
 /// the legs solved each sample so the feet stay planted at [`FOOT`] with
 /// their rest (identity) rotation, knees forward. Keyed every 25 ms.
 fn seated_source(h: impl Fn(f32) -> f32 + Copy + 'static) -> SourceClip {
+    source_with_feet(h, FOOT)
+}
+
+/// [`seated_source`] with the feet kept at `foot` (x from [`LEGS`]).
+fn source_with_feet(h: impl Fn(f32) -> f32 + Copy + 'static, foot: Vec3) -> SourceClip {
     let pose = move |t: f32| -> Vec<Trs> {
         let s = biped();
         let mut lp = LocalPose::rest(&s);
@@ -30,7 +35,7 @@ fn seated_source(h: impl Fn(f32) -> f32 + Copy + 'static) -> SourceClip {
         for (side, x) in LEGS {
             let j: Vec<usize> = ["thigh", "shin", "foot"].iter().map(|n| s.find(&format!("{n}_{side}")).unwrap()).collect();
             let hip = mp.translation(j[0]);
-            let goal = LimbGoal { position: FOOT + Vec3::X * x, rotation: Some(Quat::IDENTITY), pole: hip + Vec3::new(0.0, -0.45, 1.0), weight: 1.0 };
+            let goal = LimbGoal { position: foot + Vec3::X * x, rotation: Some(Quat::IDENTITY), pole: hip + Vec3::new(0.0, -0.45, 1.0), weight: 1.0 };
             solve_limb(&s, &mut lp, &mut mp, &Affine3A::IDENTITY, &j, LimbSolver::TwoBone, &goal);
         }
         lp.to_vec()
@@ -168,6 +173,51 @@ fn a_seated_loop_is_lifted_whole() {
         assert!((lift - 0.1).abs() <= tolerance, "lift {lift} at {t}");
     }
     assert_feet_kept(&fitted, &plain);
+}
+
+/// BG-179: feet on the floor (below `foot_low_m`) are held exactly as before the foot band: the
+/// default band cooks the same bytes as a band that holds every foot (the old rule).
+#[test]
+fn feet_on_the_floor_are_held_bit_for_bit() {
+    let hold_all = PelvisFit { foot_low_m: 10.0, foot_high_m: 10.0, ..PelvisFit::new(0.6, HubEnd::Last) };
+    let (default, _) = cook(&sit_down(), Some(PelvisFit::new(0.6, HubEnd::Last)));
+    let (old, _) = cook(&sit_down(), Some(hold_all.clone()));
+    assert_eq!(default.to_bytes(), old.to_bytes());
+    let (plain, _) = cook(&sit_down(), None);
+    let (_, a, _) = fitted_frames(&plain, &PelvisFit::new(0.6, HubEnd::Last));
+    let (_, b, _) = fitted_frames(&plain, &hold_all);
+    assert_eq!(a.frames, b.frames);
+}
+
+/// BG-179: a lying body's feet rest on the mattress (above `foot_high_m`): they ride the lift
+/// with the pelvis instead of holding the legs where they were.
+#[test]
+fn feet_resting_high_move_with_the_pelvis() {
+    let lying = source_with_feet(|_| 0.6, Vec3::new(0.0, 0.55, 0.45));
+    let (plain, _) = cook(&lying, None);
+    let (fitted, report) = cook(&lying, Some(PelvisFit::new(0.66, HubEnd::First)));
+    let s = stats(&report);
+    assert!((s.lift_m - 0.06).abs() < 1e-4, "{s:?}");
+    assert_eq!(s.frames_lifted, fitted.frame_count);
+    let tolerance = 1e-3 + fitted.meta.max_error + plain.meta.max_error;
+    for t in frame_times(&fitted) {
+        let (a, b) = (model_at(&fitted, t), model_at(&plain, t));
+        for (side, _) in LEGS {
+            let foot = joint(&format!("foot_{side}"));
+            let d = a.translation(foot) - b.translation(foot);
+            assert!((d - Vec3::Y * 0.06).length() <= tolerance, "foot_{side} moved {d} at {t}");
+        }
+    }
+}
+
+/// BG-179: the lift moves the body from its top joint, so a girdle under the hips (a 3ds Max
+/// biped's legs under `Spine`) takes the hips along.
+#[test]
+fn the_lift_moves_the_body_from_its_top_joint() {
+    let s = biped();
+    assert_eq!(pelvis_fit::body_joint(&s, joint("hips")), joint("hips"));
+    assert_eq!(pelvis_fit::body_joint(&s, joint("spine")), joint("hips"));
+    assert_eq!(pelvis_fit::body_joint(&s, joint("foot_l")), joint("hips"));
 }
 
 #[test]

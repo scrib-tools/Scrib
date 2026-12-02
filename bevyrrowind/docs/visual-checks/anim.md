@@ -154,8 +154,8 @@ where the jump down has no clip yet: a red `missing: ledge.jump_down.1m` label s
 Proof log (last.log): one `life steps: elone #0 join <from> -> <clip>: pose N deg max (<joint>), root N cm, yaw N deg` per
 join, and `life steps: elone #0 step 9: no clip "ledge.jump_down.1m"` per round. Reachable:
 `mw_exterior_bevy` `level::steps_reach_tests` (real bake: every step resolves on her body, the jump down reports missing,
-the bed enter ends on the bed: pelvis 4 cm from its centre, 16 cm over the top, lowest body joint 11 cm over it; the chair
-enter on the seat: pelvis 1/3 cm off centre, 10 cm over it). Headless join numbers: lie-down -> lie 0.8 deg, lie -> get up
+the bed enter ends on the bed: pelvis 4 cm from its centre, 9 cm over the top, lowest body joint 4 cm over it (BG-179); the chair
+enter on the seat: pelvis 1/3 cm off centre, 5 cm over it). Headless join numbers: lie-down -> lie 0.8 deg, lie -> get up
 0.0 deg, sit joins under 1 deg. Re-run `bevyrrowind bake` first.
 Owner 2026-12-02: (1) yes, flows correctly, but she floats a bit above the bed (BG-179); (2) NO: the sit leans backwards
 too much and the body clips the chair's backrest (BG-180); (3) yes; (4) yes. Status: partial.

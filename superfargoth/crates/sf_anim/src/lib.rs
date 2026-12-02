@@ -71,7 +71,7 @@ pub use import::{Axis, SourceSpace, SpaceConverter, detect_root_motion_joint};
 pub use loop_cut::{LoopCut, LoopCutError, LoopCutRules};
 pub use math::{Trs, angle_between, nlerp, twist_angle};
 pub use mirror::{MirrorError, MirrorRules, MirrorTable, mirror_frame_clip};
-pub use pelvis_fit::{FitLeg, FitRig, HubEnd, PelvisFit, PelvisFitError, PelvisFitStats, STILL_M, fit_frame_clip};
+pub use pelvis_fit::{FOOT_HIGH_M, FOOT_LOW_M, FitLeg, FitRig, HubEnd, PelvisFit, PelvisFitError, PelvisFitStats, STILL_M, fit_frame_clip};
 pub use pose::{
     BlendLayer, JointWeights, LocalPose, ModelPose, SoaTrs, apply_additive, blend, blend_in_place, blend_layers, local_to_model, make_additive,
     update_subtree,

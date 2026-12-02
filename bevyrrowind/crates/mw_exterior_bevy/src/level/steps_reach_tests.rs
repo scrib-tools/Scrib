@@ -29,6 +29,9 @@ const MISSING: &str = "ledge.jump_down.1m";
 const BED_CENTRE_M: f32 = 0.06;
 // tunables: const (test fixture)
 const BED_SINK_M: f32 = 0.04;
+/// BG-179: lying, the lowest body joint rests a limb's radius over the bed top (not floating, not sunk).
+// tunables: const (test fixture)
+const LOWEST_ON_TOP_M: (f32, f32) = (0.03, 0.07);
 // tunables: const (test fixture)
 const PELVIS_ABOVE_TOP_M: (f32, f32) = (0.02, 0.20);
 
@@ -188,6 +191,7 @@ fn life_lab_steps_resolve_and_the_bed_chain_lands_on_the_bed() {
                     assert!(off.length() <= BED_CENTRE_M, "the pelvis ends {off:?} from the bed centre");
                     assert!((PELVIS_ABOVE_TOP_M.0..=PELVIS_ABOVE_TOP_M.1).contains(&(hip.y - top)), "pelvis {:.3} m over the top", hip.y - top);
                     assert!(lowest >= top - BED_SINK_M, "a joint ends {:.3} m under the bed top", top - lowest);
+                    assert!((LOWEST_ON_TOP_M.0..=LOWEST_ON_TOP_M.1).contains(&(lowest - top)), "the body floats {:.3} m over the bed", lowest - top);
                     bed_checked = true;
                 }
                 if name == CHAIR_ENTER {

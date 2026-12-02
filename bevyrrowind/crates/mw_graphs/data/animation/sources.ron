@@ -247,9 +247,12 @@
     // `level/steps_reach_tests.rs`). The loop is the still `bed.lie.b52` key pose (the generated loop failed).
     // The loop cooks without foot contacts: a still pose reads its resting feet as planted, and the retarget's
     // leg pin then bent the left knee 30 deg away from the enter's end and the exit's start (MQ19 join log).
-    "bed.lie.b52.enter.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/bed.lie.enter.left.k4/bed.lie.enter.left.k4.02.bvh"), clip: "bed.lie.enter.left.k4.02")], fallback: Drop),
-    "bed.lie.b52.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/_poses/bed.lie.b52.bvh"), clip: "bed.lie.b52")], looping: Whole, contacts: false, fallback: Drop),
-    "bed.lie.b52.exit.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/bed.lie.exit.left.k4/bed.lie.exit.left.k4.00.bvh"), clip: "bed.lie.exit.left.k4.00")], fallback: Drop),
+    // `pelvis_fit` lays the lying hub's pelvis at top + 0.09 m (0.61: the supine hip-joint depth, Guess): the
+    // retarget to a Morrowind body lifted it ~5.6 cm off the mattress (BG-179). The feet rest on the mattress,
+    // above the fit's foot band, so they ride the lift with the body (`sf_anim` `pelvis_fit.rs` "Feet").
+    "bed.lie.b52.enter.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/bed.lie.enter.left.k4/bed.lie.enter.left.k4.02.bvh"), clip: "bed.lie.enter.left.k4.02")], pelvis_fit: Some((target_m: 0.61, hub: Last)), fallback: Drop),
+    "bed.lie.b52.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/_poses/bed.lie.b52.bvh"), clip: "bed.lie.b52")], looping: Whole, contacts: false, pelvis_fit: Some((target_m: 0.61, hub: First)), fallback: Drop),
+    "bed.lie.b52.exit.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/bed.lie.exit.left.k4/bed.lie.exit.left.k4.00.bvh"), clip: "bed.lie.exit.left.k4.00")], pelvis_fit: Some((target_m: 0.61, hub: First)), fallback: Drop),
     // Waist-high mantle (action.md B2a): one clip, warped onto the ledge by
     // the action clock (`Progress`), so its root track keeps the climb's rise
     // and forward travel. First UAL2's root-motion take, then LAFAN1's
