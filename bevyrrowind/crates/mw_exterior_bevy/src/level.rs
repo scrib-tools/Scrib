@@ -48,6 +48,8 @@ pub mod sparring_lab;
 pub mod steps;
 #[cfg(test)]
 mod steps_reach_tests;
+#[cfg(test)]
+mod creature_lab_reach_tests;
 pub mod texture_stream_lab;
 pub mod water_lab;
 

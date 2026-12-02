@@ -53,10 +53,15 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
 - **Foot IK** (`FootPlacement`, `procedural.rs`): needs ground samples; without them its weight is 0, so no lock, no
   pelvis drop and no grade. NPCs: `sf_controller_bevy::FootProbes` via `feed_animators`; player:
   `bevyrrowind/crates/mw_player_bevy/src/avatar.rs:213-289` (drawn root frame, dropped under Warp/Clip moves and with
-  `ControllerSettings::foot_probes` off, key K).
+  `ControllerSettings::foot_probes` off, key K). Creatures (MQ25, 2026-12-03): the creature graph runs it too
+  (`mw_graphs/src/build.rs` creature branch: legs from the creature's rig profile, `Rig("hips")` = the first girdle
+  with support legs, mapped in `mw_bake/src/anim.rs` `add_skeleton`, `body: Fit`); a body with no support legs
+  compiles the op to nothing (`sf_anim_graph/src/compile.rs` `ops`). A `Held` body keeps its samples only with
+  `HeldGrounded` (test-level `feet: true`).
 - **Clip sources and bake**: `bevyrrowind bake` (`bevyrrowind/crates/mw_bake/src/anim.rs:5,155,169`) runs
   `skeleton.cook`, `rig.profile`, `anim.cook` (Morrowind `.kf` groups, `Group@head/@tail` sections) and
-  `anim.retarget` (library clips onto the humanoid rig) and `animgraph.compile`. The manifest
+  `anim.retarget` (library clips onto the humanoid rig; a `rig: Native` source's files are written on one game
+  skeleton, named per file, and cook straight onto it by joint name, MQ25 creature clips) and `animgraph.compile`. The manifest
   `bevyrrowind/crates/mw_graphs/data/animation/sources.ron` maps slots to `source:clip` chains; only the CC0
   Quaternius UAL1/UAL2 packs ship (LFS). The game reads the last bake.
 - **Content as data** (MQ21, 2026-12-02): the manifest is the VFS file `animation/sources.ron` (in

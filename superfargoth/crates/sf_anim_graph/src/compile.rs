@@ -1032,6 +1032,17 @@ impl Compiler<'_> {
         let specs = self.scopes[0].asset.procedural.clone();
         let weights = |c: &Self, v: &[(JointRef, f32)]| v.iter().map(|(j, w)| Ok((c.joint(j)?, *w))).collect::<R<Vec<_>>>();
         for spec in &specs {
+            // Feet to place on every support leg of a body with none (a fish, a flyer), or whose legs hang from
+            // girdles that are not on one chain (sibling thighs read as two girdles): nothing a girdle fit can
+            // move, so the op compiles to nothing, and one creature graph serves every body plan. Named legs
+            // still fail loudly.
+            if let OpSpec::FootPlacement { legs, pelvis, .. } = spec
+                && legs.is_empty()
+                && (!self.out.legs.iter().any(|l| l.support)
+                    || self.joint(pelvis).and_then(|p| self.leg_list(&[]).and_then(|l| self.girdles(p, &l))).is_err())
+            {
+                continue;
+            }
             let (op, max_lod) = match spec {
                 OpSpec::SpeedMatch { min, max, rate_share, gate, max_lod } => {
                     let gate = gate.as_deref().map(|n| self.param_of_type(n, &[ParamType::Bool, ParamType::Float])).transpose()?;

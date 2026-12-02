@@ -305,6 +305,12 @@ pub struct Dormant;
 #[require(Dormant)]
 pub struct Held;
 
+/// A [`Held`] body whose feet still take ground samples: its owner moves it on the floor and
+/// wants foot placement (a test level's clip player), and feeds the animator's `moved` itself
+/// (the mover draws nothing while held). Motion inputs stay zero, as for any held body.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeldGrounded;
+
 /// A non-reactive avoidance participant the host updates every frame (the
 /// player, a camera): the others avoid it, it never yields.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -856,13 +862,13 @@ fn feed_animators<G: GroundProbe + Resource>(
     mut stats: ResMut<ControllerStats>,
     counters: Option<Res<DiagCounters>>,
     mut probes: Local<FootProbes>,
-    mut movers: Query<(&mut Mover, Has<Dormant>)>,
+    mut movers: Query<(&mut Mover, Has<Dormant>, Has<HeldGrounded>)>,
     mut animators: Query<&mut Animator>,
 ) {
     let t0 = Instant::now();
     probes.clear();
     let names = &settings.params;
-    for (mut m, dormant) in &mut movers {
+    for (mut m, dormant, grounded) in &mut movers {
         let Some(entity) = m.animator else { continue };
         let Ok(mut animator) = animators.get_mut(entity) else {
             continue;
@@ -911,7 +917,7 @@ fn feed_animators<G: GroundProbe + Resource>(
         if let Some(n) = &names.speed {
             a.set_float(n, v.speed);
         }
-        if dormant || !settings.foot_probes {
+        if (dormant && !grounded) || !settings.foot_probes {
             FootProbes::drop_samples(a);
         } else if ground.is_some() {
             probes.queue(entity, a, drawn, m.body_scale, &settings);

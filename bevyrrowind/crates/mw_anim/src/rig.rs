@@ -337,6 +337,13 @@ pub fn creature_profile(skeleton: &Skeleton, model_path: &str) -> Result<RigProf
     detect_profile(skeleton, &creature_hints(model_path))
 }
 
+/// The rig bone a creature graph names `hips` (MQ25: `FootPlacement`'s root girdle): the root-most girdle of
+/// `profile` that carries support legs. `None` without support legs (the op then compiles to nothing).
+pub fn creature_hips<'a>(skeleton: &'a Skeleton, profile: &RigProfile) -> Option<&'a str> {
+    let girdle = profile.girdles.iter().find(|g| g.limbs.iter().any(|&l| profile.limbs.get(usize::from(l)).is_some_and(|l| l.support)))?;
+    Some(skeleton.name(usize::from(girdle.joint)))
+}
+
 /// CREA `FLAG` bits that pick the mover.
 pub mod crea_flags {
     pub const BIPED: u32 = 0x01;

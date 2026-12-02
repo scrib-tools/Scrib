@@ -440,7 +440,7 @@ times land on `seconds`), eye projection (a point on the view axis lands at the 
 | MQ22 | Automatic key poses: Kimodo frame + contact corrections computed from the furniture's data (surface, backrest, footprint, contact targets); no hand-written numbers per pose (the MQ20 and BG-180 poses had them); chairs and beds rebuilt, owner side by side in `level-life` | MQ10a | **done 2026-12-03** (owner PASS ANIM-17) |
 | MQ23 | Scaling test: wall lean, counter lean, door push end to end on MQ22; cost per action (agent min, GPU s, owner min, keep rate) | MQ22 | todo |
 | MQ24 | Mass production loop over the AN25 families, then style batches AN18-AN24 | MQ23, MQ13, MQ6, MG9, BG-183 | todo |
-| MQ25 | Creature families on creature and beast rigs with the tool MQ17/MQ18 picks | MQ17 or MQ18, owner Q6 | later |
+| MQ25 | Creature families on creature and beast rigs with the tool MQ17/MQ18 picks | MQ17 or MQ18, owner Q6 | first family built 2026-12-03 (UniMate; guar, nix-hound, mudcrab; "As built"), ANIM-18 awaiting owner |
 | MQ3 | MotionCritic trial: advisory score per take, agreement with owner verdicts (owner 2026-12-02 night: un-parked) | AG1 | todo (agent) |
 | MQ4, MQ5, MQ7, MQ8 | see "Parked" | re-open conditions | parked |
 
@@ -497,6 +497,26 @@ ICCV 2019, arXiv 1908.06963, penetration + contact terms in scene-constrained po
   (`level-life`, green set). The root prior is per axis (`root = [x, y, z]`): across, the pelvis keeps its spot (a
   single weight let a lying body drift 3 cm); height follows the contacts. Hand flesh 4.5 cm covers ~1 cm the retarget
   onto the game body loses; a second target body gets its own body file.
+
+**2026-12-03, MQ25 creature lab** (scrib-motiongen `creature`, README; no research pass: MQ17 measured UniMate on our rigs).
+
+- Clips: UniMate in-betweening (frames 0,1,-2,-1 kept) between each creature's own Morrowind poses (loops: whole cycles
+  squeezed to the 60-frame window; attack: its own start and end, filled at the model's tempo), on a reference GLB whose
+  rest is the NIF node rest (the skin bind pose is scattered on the nix-hound). Labels reviewed by hand (quadruped front
+  legs, crab sides mirrored by the rule labeller). Transfer onto the game skeleton by joint name, exact against UniMate's
+  own FK (0.0 cm); UniMate's re-encoded references sit ~12 cm (mean, guar walk) from Morrowind's (joint translations are
+  dropped by its features). Walks land on Morrowind's travel; UniMate's own share is a gate (>= 50 %).
+- Scrib: source `unimate_creatures` (`rig: Native`, one skeleton per file) cooks GLBs on the creature's skeleton by
+  joint name (`anim.cook`, no retarget); `creature.<action>.unimate` slots list one candidate per creature, each
+  resolving only on its own body. The creature graph runs `FootPlacement` (legs from the rig profile, `hips` = the
+  first girdle with support legs, `body: Fit`); it compiles to nothing on bodies without support legs or with sibling
+  girdles (BG-186). Test levels: `feet: true` keeps ground samples on held bodies (`HeldGrounded`).
+- Numbers (pick vs Morrowind's own; jitter BH/s^2, skate = share of low foot frames sliding): guar idle 0.48 / 0.15, skate
+  0.03 / 0; walk own travel 60 %, jitter 4.4 / 10.4, skate 1.0 / 0.2 (no take passes); attack 27 / 22, skate 1.0 / 0.36.
+  Nix-hound idle 0.81 / 1.44; walk own travel 153 %, jitter 5.7 / 9.9, skate 0.20 / 0.10 (passes); attack 37 / 23, skate
+  0.67 / 0.04. Mudcrab idle 0.49 / 0.05, skate 0.32 / 0; walk own travel 11 % (barely steps), jitter 3.2 / 6.8; attack
+  4.7 / 23, skate 0 / 0.33 (passes). Run takes made, not in the lab (own travel guar 40 %, nix-hound 70 %, mudcrab 18 %).
+  The cliff racer is out (BG-185). Generation: 63 takes in ~70 min on the shared laptop GPU.
 
 ## Sources (read 2026-12-02)
 

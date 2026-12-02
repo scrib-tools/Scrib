@@ -41,6 +41,7 @@ use std::time::{Duration, Instant};
 
 use mw_actors::{CREATURE_KIND, MwActors, NPC_KIND};
 use mw_anim::{Animation, KfAnimImporter, NifAnimImporter};
+use mw_graphs::sources::Candidate;
 use mw_graphs::{HUMANOID_SETS, HumanoidSet};
 use serde::{Deserialize, Serialize};
 use sf_anim::steps::{
@@ -556,6 +557,9 @@ struct LibraryRef {
     /// the clip); `Some(false)`: present but unusable (no such clip, or
     /// its skeleton didn't map), so the reference doesn't resolve.
     usable: Option<bool>,
+    /// A native source's file (`SourceRig::Native`, MQ25): the one actor skeleton it cooks on
+    /// by joint name (`anim.cook`, no retarget).
+    native: Option<String>,
 }
 
 /// Base of [`GraphRules::version`] (3: `pose:` references, AN37).
@@ -620,6 +624,14 @@ impl MwAnimRules {
             }
         } else {
             data.hints = mw_anim::rig::creature_hints(&set.skeleton);
+            // The creature graph's `FootPlacement` moves the root girdle as `hips` (MQ25,
+            // `mw_anim::rig::creature_hips`; the `rig.profile` step detects the same profile from these
+            // hints). None: no support legs, and the op compiles to nothing.
+            if let Ok(profile) = sf_anim::detect_profile(skeleton, &data.hints)
+                && let Some(hips) = mw_anim::rig::creature_hips(skeleton, &profile)
+            {
+                data.rig.joints.push(("hips".to_owned(), hips.to_owned()));
+            }
         }
         self.skeletons.insert(set.skeleton.clone(), data);
     }
@@ -631,7 +643,8 @@ impl MwAnimRules {
             let source = &sources.manifest.sources[&r.source];
             let provenance = Provenance { source: r.source.clone(), license: source.license.tag().to_owned(), redistributable: source.redistributable() };
             let spec = ClipSpec { source: r.clip.clone(), rules: r.rules.clone() };
-            self.library.insert(r.reference.clone(), LibraryRef { file, spec, retarget_root: r.retarget_root.clone(), provenance, usable: None });
+            let native = r.native_skeleton.clone();
+            self.library.insert(r.reference.clone(), LibraryRef { file, spec, retarget_root: r.retarget_root.clone(), provenance, usable: None, native });
         }
     }
 
@@ -642,8 +655,10 @@ impl MwAnimRules {
         // The file's source (its references all name one: the virtual path is per source).
         let source = self.library.values().find(|r| r.file == file).map(|r| r.provenance.source.clone()).unwrap_or_default();
         let offsets = self.manifest().sources.get(&source).map(|s| s.pose_offsets.clone()).unwrap_or_default();
-        let rig = skeleton.and_then(|s| library_rig_with(s, &offsets).map(|(map, retarget)| (s, map, retarget)));
-        let mapped = rig.is_some();
+        // A native file plays on its own game skeleton by joint name: no humanoid map to find.
+        let native = self.library.values().any(|r| r.file == file && r.native.is_some());
+        let rig = if native { None } else { skeleton.and_then(|s| library_rig_with(s, &offsets).map(|(map, retarget)| (s, map, retarget))) };
+        let mapped = native || rig.is_some();
         if let Some((s, map, retarget)) = rig {
             let hints = RigHints { profile: map.profile(s).ok(), ..RigHints::default() };
             self.skeletons.insert(file.to_owned(), SkeletonData { hints, retarget: Some(retarget), ..SkeletonData::default() });
@@ -663,8 +678,12 @@ impl MwAnimRules {
 
     /// The `anim.retarget` product of a usable (or not yet checked) library
     /// reference on a humanoid target skeleton.
+    /// A native reference is the `anim.cook` of its file on its own skeleton, and nothing on another.
     fn library_product(&self, skeleton: &str, reference: &str) -> Option<ProductKey> {
         let r = self.library.get(reference).filter(|r| r.usable != Some(false))?;
+        if let Some(native) = &r.native {
+            return native.eq_ignore_ascii_case(skeleton).then(|| ProductKey::new(ANIM_COOK, anim_subject(skeleton, &r.file, reference)));
+        }
         self.skeletons.get(skeleton)?.retarget.as_ref()?;
         Some(ProductKey::new(ANIM_RETARGET, retarget_subject(skeleton, &anim_subject(&r.file, &r.file, reference))))
     }
@@ -724,9 +743,9 @@ impl AnimRules for MwAnimRules {
     fn retarget_root(&self, file: &str, clip: &str, _skeleton: &str) -> Option<RootMotionRules> {
         self.library.get(clip).filter(|r| r.file == file).and_then(|r| r.retarget_root.clone())
     }
-    /// Library references always retarget onto the actor's skeleton.
+    /// Library references retarget onto the actor's skeleton, except native ones (cooked on it).
     fn retargeted(&self, file: &str, clip: &str, _skeleton: &str) -> bool {
-        self.library.get(clip).is_some_and(|r| r.file == file)
+        self.library.get(clip).is_some_and(|r| r.file == file && r.native.is_none())
     }
 }
 
@@ -800,7 +819,7 @@ pub struct AnimBakeReport {
     pub phase1: Duration,
     pub phase2: Duration,
     pub failures: Vec<(ProductKey, String)>,
-    /// Library clips retargeted (`anim.retarget` products requested).
+    /// Library clips requested (`anim.retarget` products, and `anim.cook` of native sources).
     pub library_clips: usize,
     /// Per manifest slot: where it came from or why it fell back
     /// (`traverse.mantle.waist: quaternius_ual1:ClimbLedge`).
@@ -816,18 +835,25 @@ fn library_keys(rules: &MwAnimRules, sets: &ActorSets, sources: &AnimSources, re
     for (name, slot) in &sources.manifest.slots {
         let graph = mw_graphs::Template::ALL.into_iter().find(|t| t.sources_name() == slot.graph).map(mw_graphs::Template::path);
         let mut why = Vec::new();
-        let mut from = None;
+        let mut from: Vec<String> = Vec::new();
+        // Per set, its first candidate that resolves there (a native candidate only on its own skeleton).
+        for set in sets.sets.values().filter(|s| graph.is_some_and(|g| s.graphs.contains(g))) {
+            let pick = slot.candidates.iter().map(Candidate::reference).find_map(|reference| {
+                rules.library.get(&reference).filter(|r| r.usable == Some(true))?;
+                rules.library_product(&set.skeleton, &reference).map(|key| (reference, key))
+            });
+            if let Some((reference, key)) = pick {
+                keys.push(key);
+                if !from.contains(&reference) {
+                    from.push(reference);
+                }
+            }
+        }
         for c in &slot.candidates {
             let reference = c.reference();
             let Some(r) = rules.library.get(&reference) else { continue };
             match r.usable {
-                Some(true) => {
-                    for set in sets.sets.values().filter(|s| graph.is_some_and(|g| s.graphs.contains(g))) {
-                        keys.extend(rules.library_product(&set.skeleton, &reference));
-                    }
-                    from = Some(reference);
-                    break;
-                }
+                Some(true) => {}
                 Some(false) => {
                     let reason = refused.iter().find(|(x, _)| *x == reference).map_or("unusable", |(_, w)| w.as_str());
                     why.push(format!("{reference}: {reason}"));
@@ -835,9 +861,10 @@ fn library_keys(rules: &MwAnimRules, sets: &ActorSets, sources: &AnimSources, re
                 None => why.push(format!("{reference}: {} not in the library folder", r.file)),
             }
         }
-        lines.push(match from {
-            Some(r) => format!("{name}: {r}"),
-            None => format!("{name}: fallback {:?} ({})", slot.fallback, why.join("; ")),
+        lines.push(if from.is_empty() {
+            format!("{name}: fallback {:?} ({})", slot.fallback, why.join("; "))
+        } else {
+            format!("{name}: {}", from.join(", "))
         });
     }
     lines
@@ -980,9 +1007,10 @@ pub fn bake_animation(baker: &mut Baker, sets: &ActorSets, sources: &AnimSources
         report.group_clips += groups.len();
         keys.extend(groups.into_iter().map(|(file, group)| ProductKey::new(ANIM_COOK, anim_subject(&set.skeleton, file, group))));
     }
+    let before = keys.len();
     report.slots = library_keys(&rules, sets, sources, &refused, &mut keys);
+    report.library_clips = keys.len() - before;
     pose_keys(&rules, sets, &mut keys);
-    report.library_clips = keys.iter().filter(|k| k.step == ANIM_RETARGET).count();
     let graphs: Vec<ProductKey> =
         sets.graph_pairs().filter(|(_, s)| rules.skeletons.contains_key(*s)).map(|(g, s)| ProductKey::new(ANIMGRAPH_COMPILE, graph_subject(g, s))).collect();
     report.graphs = graphs.len();

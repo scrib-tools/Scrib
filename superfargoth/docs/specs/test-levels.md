@@ -103,6 +103,9 @@ and one object).
   host lacks is never replaced: the host shows a marker naming it and logs it, stands `hold` s, goes on.
   `Step::play_done` is the end rule (a once clip at its end, a held one after `hold`, both a `lead` early so
   the next piece starts before anything else plays).
+- `feet: true` on the actor (MQ25, 2026-12-03): foot placement stays on while a `Play` holds the body: the host
+  keeps its ground samples (`sf_controller_bevy::HeldGrounded`) and feeds each frame's root move as the
+  animator's `moved`, so planted feet lock in the world. Off by default (a clip lying on furniture).
 - Host: `mw_exterior_bevy/src/level/steps.rs` (Bevyrrowind spec "Life lab").
 
 ## Headless runner (course tests)

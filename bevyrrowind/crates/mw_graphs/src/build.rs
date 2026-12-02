@@ -1201,6 +1201,18 @@ impl Builder {
                 });
             }
         }
+        if matches!(self.t, Template::Creature) {
+            // Creature feet (MQ25; animation.md "Procedural pass and IK"): legs from the creature's rig
+            // profile (`mw_anim::rig::creature_hints` + detection), the root girdle through the adapter's
+            // `hips` (the profile's first girdle, `mw_bake::anim`); the body fits between its girdles
+            // and rolls half way (`Fit`, `roll` 0.5: the quadruped of `sf_anim_graph` creature_tests,
+            // planted feet and body pitch on slopes and stairs). A body with no support legs (fish,
+            // flyers) compiles the op to nothing. Off in the air, as the humanoid's (`on_ground`).
+            self.a.profile_limbs = sf_anim_graph::asset::ProfileLimbs::Support;
+            self.a.procedural.push(
+                ron::from_str("FootPlacement(pelvis: Rig(\"hips\"), body: Fit, roll: 0.5, gate: Some(\"on_ground\"))").expect("FootPlacement defaults"),
+            );
+        }
         // Secondary motion (M4 P9), after the feet: hits kick springs on the
         // spine, neck and arms (the rig profile's; physics.rs sends impacts
         // below the knockdown threshold), and tails (guars, beast races) swing.

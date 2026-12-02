@@ -1272,6 +1272,17 @@
             flags: ["--weather", "clear"],
             checks: ["ANIM-15"],
         ),
+        // ---- creature lab (levels/creature-lab.ron, MQ25) ----
+        (
+            name: "level-creature",
+            level: "creature-lab",
+            camera: "guar",
+            hour: 12.0,
+            description: "Creature lab (MQ25): a guar, a nix-hound and a mudcrab, each twice side by side: west (blue post) on Morrowind's clips, east (green post) on UniMate clips made for its own skeleton; both loop idle 4 s, walk 5 s toward you, attack, idle 2 s; foot placement on (cameras guar, nixhound, mudcrab, overview; F11 player)",
+            look_for: "the green twin of each creature idles, walks and attacks as a believable animal of its kind (no jitter, no limbs through the body); its feet stay planted while they bear weight (no sliding) on both twins; no twin shows a red 'missing' label",
+            flags: ["--weather", "clear"],
+            checks: ["ANIM-18"],
+        ),
         // ---- talk lab (levels/talk-lab.ron, DQ-39d) ----
         (
             name: "level-talk-lab",

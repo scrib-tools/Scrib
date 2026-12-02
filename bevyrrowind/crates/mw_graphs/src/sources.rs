@@ -42,6 +42,9 @@ pub enum License {
     /// Output of an NVIDIA Open Model License model (Kimodo, `MotionBricks`):
     /// local only until the owner's licence check (motion-generation.md).
     GeneratedNvidiaOpenModel,
+    /// Output of `UniMate` (CC BY-NC 4.0 weights run locally, never shipped): the clips may ship
+    /// (owner, DECISIONS 2026-12-02/03; motion-quality.md MQ25).
+    GeneratedUniMate,
 }
 
 impl License {
@@ -55,13 +58,14 @@ impl License {
             Self::MixamoTerms => "LicenseRef-Mixamo",
             Self::CmuTerms => "LicenseRef-CMU-Mocap",
             Self::GeneratedNvidiaOpenModel => "LicenseRef-generated-nvidia-open-model",
+            Self::GeneratedUniMate => "LicenseRef-generated-unimate",
         }
     }
 
     /// Whether cooked derivatives may be shared (conservative: the NC
     /// classes and vendor terms say no until the owner decides otherwise).
     pub fn redistributable(self) -> bool {
-        matches!(self, Self::CC0 | Self::CC_BY_4_0)
+        matches!(self, Self::CC0 | Self::CC_BY_4_0 | Self::GeneratedUniMate)
     }
 }
 
@@ -80,6 +84,23 @@ pub struct SourceFile {
     pub name: String,
     /// SHA-256 (hex) of the file the manifest was written against.
     pub sha256: String,
+    /// A [`SourceRig::Native`] file: the model whose skeleton the file is written on
+    /// (`meshes/r/guar.nif`); its clips play on that skeleton only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skeleton: Option<String>,
+}
+
+/// How a source's clips reach an actor's skeleton.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SourceRig {
+    /// Any humanoid skeleton: auto-mapped and retargeted onto the actor's (`anim.retarget`).
+    #[default]
+    Humanoid,
+    /// Written on one game skeleton's own joints (names, hierarchy, rest; each file names it,
+    /// [`SourceFile::skeleton`]): cooked straight onto that skeleton by joint name, as its own
+    /// keyframe files are (`anim.cook`), no retarget; root motion from the skeleton's
+    /// root-motion joint. Creature clips generated offline (MQ25).
+    Native,
 }
 
 /// One clip library.
@@ -122,6 +143,13 @@ pub struct Source {
     /// Empty: the auto-aligned pose.
     #[serde(default)]
     pub pose_offsets: Vec<PoseOffset>,
+    /// Humanoid (retargeted, the default) or native (one skeleton per file).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub rig: SourceRig,
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 fn one() -> f32 {
@@ -273,6 +301,8 @@ pub struct SourceRef {
     /// applied on the target after retargeting (`rules` then cooks the
     /// source with its motion left in the pose).
     pub retarget_root: Option<RootMotionRules>,
+    /// A [`SourceRig::Native`] source's file: the one skeleton it cooks on (no retarget).
+    pub native_skeleton: Option<String>,
 }
 
 /// The manifest.
@@ -331,8 +361,21 @@ impl SourcesManifest {
                     None => source.files.first().ok_or_else(|| format!("source {}: no files", c.source))?,
                 };
                 let rules = slot.rules(c);
-                let retarget_root = source.root_from_pelvis.then(|| rules.root_motion.clone());
-                let r = SourceRef { reference: c.reference(), source: c.source.clone(), file: file.name.clone(), clip: c.clip.clone(), rules, retarget_root };
+                let native = source.rig == SourceRig::Native;
+                if native && file.skeleton.is_none() {
+                    return Err(format!("slot {name}: native source {} file {:?} names no skeleton", c.source, file.name));
+                }
+                let retarget_root = (source.root_from_pelvis && !native).then(|| rules.root_motion.clone());
+                let native_skeleton = if native { file.skeleton.clone() } else { None };
+                let r = SourceRef {
+                    reference: c.reference(),
+                    source: c.source.clone(),
+                    file: file.name.clone(),
+                    clip: c.clip.clone(),
+                    rules,
+                    retarget_root,
+                    native_skeleton,
+                };
                 match out.iter().find(|x| x.reference == r.reference) {
                     Some(x) if *x != r => return Err(format!("slot {name}: {} is used with other cook rules elsewhere", r.reference)),
                     Some(_) => {}
@@ -393,6 +436,7 @@ mod tests {
     use sf_anim::HubEnd;
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn shipped_manifest_parses_with_the_mantle_slot() {
         let m = SourcesManifest::builtin();
         let ual1 = &m.sources["quaternius_ual1"];
@@ -431,9 +475,10 @@ mod tests {
         assert_eq!(rules.root_motion.mode, RootMotionMode::Progress);
         assert!(rules.root_motion.vertical && rules.root_motion.extract);
         let (clips, slots) = m.graph_clips("humanoid");
-        // Seat slots: 6 family-bands x (front + left + mirrored right) x (enter, exit) + 2 loops.
+        // Seat slots: 6 family-bands x (front + left + mirrored right) x (enter, exit) + 2 loops; the MQ22
+        // automatic chair chain (enter, exit, loop).
         let seats = slots.iter().filter(|s| s.starts_with("seat.")).count();
-        assert_eq!(seats, 6 * 8, "seat slots");
+        assert_eq!(seats, 6 * 8 + 3, "seat slots");
         let slots: Vec<&String> = slots.iter().filter(|s| !s.starts_with("seat.")).collect();
         assert_eq!(
             slots,
@@ -447,6 +492,9 @@ mod tests {
                 "attack.sword_1h.slash.small",
                 "attack.sword_1h.thrust",
                 "attack.sword_1h.thrust.small",
+                "bed.lie.b52.auto.enter.left",
+                "bed.lie.b52.auto.exit.left",
+                "bed.lie.b52.auto.loop",
                 "bed.lie.b52.enter.left",
                 "bed.lie.b52.exit.left",
                 "bed.lie.b52.loop",

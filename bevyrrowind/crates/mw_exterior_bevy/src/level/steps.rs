@@ -17,6 +17,11 @@
 //!   frame of anything else plays between them. One log line per join ([`join_line`]): the largest
 //!   joint rotation between the outgoing pose and the incoming clip's first frame, and the root jump
 //!   when `at` places the actor (`life steps: <actor> join <from> -> <clip>: ...`).
+//! - **Feet** (`feet: true` on the actor, MQ25 creature lab): the held body keeps its ground
+//!   samples (`HeldGrounded`) and each frame's root move goes into the animator's `moved`
+//!   ([`root_moved`]), so foot placement locks planted feet in the world while the clip's root
+//!   carries the body (one frame behind the placement: a frame's change of speed, sub-millimetre
+//!   at a steady walk).
 //! - **Missing clip.** A name the graph has no clip for: a log warning, a red label above the actor
 //!   naming it (until the list comes back to that step and finds it), then `hold` seconds standing
 //!   and the next step. Never another clip in its place.
@@ -27,13 +32,13 @@ use std::sync::Arc;
 
 use bevy::gizmos::config::GizmoConfigStore;
 use bevy::prelude::*;
-use sf_anim::{Clip, LocalPose, RootMotionMode};
+use sf_anim::{Clip, LocalPose, RootDelta, RootMotionMode};
 use sf_anim_bevy::{AnimSystems, Animator};
 use sf_anim_graph::slot::LOOP_FOREVER;
 use sf_anim_graph::{MontageClip, MontageId, SlotId, SlotRequest};
 use sf_character_bevy::Characters;
 use sf_controller::{Gait, LocomotionIntent, MotionState, PathFollower, PathMode, PathNode};
-use sf_controller_bevy::{ControllerSystems, Held, MoveIntent, Mover};
+use sf_controller_bevy::{ControllerSystems, Held, HeldGrounded, MoveIntent, Mover};
 use sf_coords::WorldPos;
 use sf_level::{Level, Step, next_step};
 
@@ -93,6 +98,15 @@ pub fn join_line(actor: &str, from: &str, clip: &str, pose: Option<(f32, &str)>,
     )
 }
 
+/// How the root moved from `from` to `to`, in `from`'s character frame and the unscaled body's
+/// units (the animator's `moved`: what keeps foot locks planted in the world).
+#[must_use]
+pub fn root_moved(from: Anchor, to: Anchor, scale: Vec3) -> RootDelta {
+    let world = from.pos.delta_f32(to.pos);
+    let local = Quat::from_rotation_y(-from.yaw) * world / scale;
+    RootDelta { translation: local, yaw: wrap(to.yaw - from.yaw), tilt: Vec2::ZERO }
+}
+
 fn wrap(a: f32) -> f32 {
     (a + PI).rem_euclid(2.0 * PI) - PI
 }
@@ -116,6 +130,8 @@ struct Playing {
     hold: Option<f32>,
     elapsed: f32,
     prev_t: f32,
+    /// Where the root was placed last frame (the `moved` of a body with its feet on).
+    placed: Anchor,
 }
 
 enum Phase {
@@ -140,12 +156,21 @@ pub struct StepScript {
     missing: Vec<String>,
     /// Whether this script holds the body (`Held`, asked through commands).
     held: bool,
+    /// Foot placement stays on while held (the actor's `feet`).
+    feet: bool,
 }
 
 impl StepScript {
     #[must_use]
     pub fn new(steps: Arc<[Step]>, actor: String) -> Self {
-        Self { steps, actor, index: 0, phase: Phase::Start, last: "spawn".to_owned(), missing: Vec::new(), held: false }
+        Self { steps, actor, index: 0, phase: Phase::Start, last: "spawn".to_owned(), missing: Vec::new(), held: false, feet: false }
+    }
+
+    /// Keeps foot placement on while a `Play` step holds the body (the level actor's `feet`).
+    #[must_use]
+    pub fn with_feet(mut self, feet: bool) -> Self {
+        self.feet = feet;
+        self
     }
 
     /// The clips shown missing.
@@ -264,7 +289,7 @@ fn place(mover: &mut Mover, transform: &mut Transform, at: Anchor) {
 /// Gives the body back to its mover (and the processing range, which wakes it).
 fn release(commands: &mut Commands, entity: Entity, script: &mut StepScript) {
     if script.held {
-        commands.entity(entity).try_remove::<(Held, sf_controller_bevy::Dormant)>();
+        commands.entity(entity).try_remove::<(Held, HeldGrounded, sf_controller_bevy::Dormant)>();
         script.held = false;
     }
 }
@@ -297,6 +322,11 @@ fn play(
                 p.prev_t = t;
                 let root = root_pose(p.anchor, mover.body_scale, p.clip.root_at(t));
                 place(&mut mover, &mut transform, root);
+                if script.feet {
+                    let moved = root_moved(p.placed, root, mover.body_scale);
+                    animator.drive.moved = animator.drive.moved.then(moved);
+                }
+                p.placed = root;
                 let ended = status.is_none() || Step::play_done(p.hold, p.clip.duration, if p.hold.is_some() { p.elapsed } else { t }, dt);
                 if !ended {
                     break 'step;
@@ -349,10 +379,17 @@ fn play(
                 Ok(montage) => {
                     if !script.held {
                         commands.entity(entity).try_insert(Held);
+                        if script.feet {
+                            commands.entity(entity).try_insert(HeldGrounded);
+                        }
                         script.held = true;
                     }
+                    if script.feet {
+                        let moved = root_moved(here, anchor, mover.body_scale);
+                        a.drive.moved = a.drive.moved.then(moved);
+                    }
                     place(&mut mover, &mut transform, anchor);
-                    script.phase = Phase::Play(Playing { montage, slot, clip: found, anchor, hold, elapsed: 0.0, prev_t: 0.0 });
+                    script.phase = Phase::Play(Playing { montage, slot, clip: found, anchor, hold, elapsed: 0.0, prev_t: 0.0, placed: anchor });
                 }
                 Err(e) => {
                     warn!("life steps: {} step {}: {clip} did not start ({e})", script.actor, script.index);
@@ -401,6 +438,17 @@ mod tests {
         let forward = |a: Anchor| Quat::from_rotation_y(a.yaw) * Vec3::Z;
         assert!((forward(Anchor::of_spawn(&north, half)) - Vec3::NEG_Z).length() < 1e-5, "yaw 0 faces -z");
         assert!((forward(Anchor::of_spawn(&south, half)) - Vec3::Z).length() < 1e-5, "yaw 180 faces +z");
+    }
+
+    /// A root move 1 m east by a body facing east (yaw +90 deg) is 1 m forward in its own frame;
+    /// the body's scale divides it (the animator works unscaled).
+    #[test]
+    fn root_moves_are_in_the_previous_frame_and_unscaled() {
+        let from = Anchor { pos: WorldPos::from_f64(bevy::math::DVec3::new(2.0, 0.0, 3.0)), yaw: PI / 2.0 };
+        let to = Anchor { pos: from.pos.offset(Vec3::X), yaw: PI / 2.0 + 0.1 };
+        let d = root_moved(from, to, Vec3::splat(2.0));
+        assert!((d.translation - Vec3::new(0.0, 0.0, 0.5)).length() < 1e-5, "{:?}", d.translation);
+        assert!((d.yaw - 0.1).abs() < 1e-5);
     }
 
     #[test]

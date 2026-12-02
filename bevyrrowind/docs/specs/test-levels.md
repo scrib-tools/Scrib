@@ -118,6 +118,17 @@ and pipeline setup dominate; logged as `level <name> ready <s> after start`).
 Leftovers: compound props (a table with legs),
 a start flag for player mode in level scenes (F11 only; BRP `send_keys` F11).
 
+## Creature lab (built, MQ25, 2026-12-03)
+
+`levels/creature-lab.ron`, scene `level-creature` (noon, clear; cameras guar, nixhound, mudcrab, overview), visual
+check ANIM-18. Guar, nix-hound and mudcrab (biped walker, quadruped, crab; the cliff racer waits on BG-185), each twice
+side by side (west, blue
+post: Morrowind's groups through the `creature.<action>.game` slots; east, green post: the UniMate clips generated
+on that creature's own skeleton, `creature.<action>.unimate`, a native source in `animation/sources.ron`). Both
+twins run the same step list (idle 4 s at the spawn, walk 5 s south, attack, idle 2 s) with `feet: true`.
+Reachable: `level::creature_lab_reach_tests` (records, the creature graph per skeleton, every clip resolves on its
+own body, foot placement on the bodies with support legs). Spec of the clips: `motion-quality.md` "MQ25".
+
 ## Life lab (built, MQ19, 2026-12-02)
 
 `levels/life-lab.ron`, scene `level-life` (noon, clear; cameras overview, bed, bed-foot, chair, ledge), visual check

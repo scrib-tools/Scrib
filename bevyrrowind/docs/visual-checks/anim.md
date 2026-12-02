@@ -190,3 +190,19 @@ chair) on the automatic clips. One take per piece, chosen by a script (fewest fr
 (3) Anything she does worse than the front one? (name it, or no)
 Reachable: `mw_exterior_bevy` `level::steps_reach_tests` (both chains resolve on Elone's body and land on their own
 furniture from the real bake). Status: **PASS** (owner 2026-12-03: yes, yes, nothing worse).
+
+## ANIM-18: creatures on UniMate clips beside their own (MQ25)
+
+Dev build, `owner_launch.sh scene level-creature` (noon, clear; cameras `guar`, `nixhound`, `mudcrab`, `overview`). Built:
+idle, walk and attack made by UniMate (an any-skeleton motion model) on each creature's own skeleton, between that
+creature's own Morrowind poses. Each creature stands twice: west (blue post) on Morrowind's clips, east (green post) on
+the UniMate clips, same loop at once (idle 4 s, walk 5 s toward you, attack, idle 2 s), foot placement on for both. One
+take per action, picked by a script (gates, then the least jitter). The script's numbers say the generated walks slide
+their feet more than Morrowind's (foot placement should hide some of it); the cliff racer is left out (BG-185).
+(1) Does each green creature idle, walk and attack as a believable animal of its kind (no jitter, no limb through the
+body)? yes/no, per creature if they differ
+(2) While walking, do the green creatures' feet stay planted about as well as the blue ones'? yes/no
+(3) Is any green clip better than Morrowind's own (which creature, which action)? name it, or no
+Reachable: `mw_exterior_bevy` `level::creature_lab_reach_tests` (each twin's clips resolve on its own body from the real
+bake, the UniMate ones cooked on the creature's skeleton, never retargeted; foot placement on all three). Status:
+awaiting owner.

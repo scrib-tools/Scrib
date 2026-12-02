@@ -1,0 +1,83 @@
+// Creature lab (MQ25, motion-quality.md "MQ25", visual-checks anim.md ANIM-18): each creature twice side by
+// side on one flat floor, the same body and the same loop at once: on the west (blue post behind it) its
+// Morrowind clips, on the east (green post) the UniMate clips generated for its own skeleton (scrib-motiongen
+// `creatures`). The loop: idle, walk toward the cameras (south), attack, idle; then both start again on
+// their spawn. Foot placement stays on while the clips play (`feet`). Clip names are slots of the creature
+// graph (`animation/sources.ron`, `creature.<action>.game` / `.unimate`); a clip the bake lacks shows a red
+// "missing" label over the creature. Body plans: a biped walker with small arms (guar), a quadruped (nix-hound), a
+// multi-legged crab (mudcrab). The cliff racer (flyer) is left out: its Morrowind walk moves the root 71 m per cycle
+// in our dump, so its transfer frame is unverified (bugs.md BG-185).
+// Meters, y up, x east, z south. Yaw 0 faces north (-z), 180 south (+z).
+//   guar        x -15 / -10   (hind-leg walker)
+//   nix-hound   x  -4 /  -1   (digitigrade quadruped)
+//   mudcrab     x   5 /   7   (low multiped)
+(
+    name: "creature-lab",
+    description: "MQ25: three creatures, each on its Morrowind clips (west, blue) and on UniMate clips (east, green), idle / walk / attack in a loop, foot placement on",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "overview", eye: (-4.0, 8.0, 18.0), target: (-4.0, 0.5, -1.0)),
+        (name: "guar", eye: (-12.5, 2.6, 13.0), target: (-12.5, 0.8, -1.0)),
+        (name: "nixhound", eye: (-2.5, 2.0, 10.0), target: (-2.5, 0.5, -1.0)),
+        (name: "mudcrab", eye: (6.0, 1.6, 7.0), target: (6.0, 0.2, -2.0)),
+    ],
+    spawns: [
+        // The player (F11), out of the way.
+        (name: "start", at: (2.0, 0.0, 16.0)),
+        (name: "guar-game", at: (-15.0, 0.0, -6.0), yaw: 180.0),
+        (name: "guar-unimate", at: (-10.0, 0.0, -6.0), yaw: 180.0),
+        (name: "nixhound-game", at: (-4.0, 0.0, -6.0), yaw: 180.0),
+        (name: "nixhound-unimate", at: (-1.0, 0.0, -6.0), yaw: 180.0),
+        (name: "mudcrab-game", at: (5.0, 0.0, -6.0), yaw: 180.0),
+        (name: "mudcrab-unimate", at: (7.0, 0.0, -6.0), yaw: 180.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (56.0, 40.0))),
+        // Which twin is which: a post 3 m behind each start (blue: Morrowind's clips, green: UniMate's).
+        (name: "guar-game-post", shape: Box(size: (0.2, 1.5, 0.2)), at: (-15.0, 0.0, -9.0), material: Blue),
+        (name: "guar-unimate-post", shape: Box(size: (0.2, 1.5, 0.2)), at: (-10.0, 0.0, -9.0), material: Green),
+        (name: "nixhound-game-post", shape: Box(size: (0.2, 1.5, 0.2)), at: (-4.0, 0.0, -9.0), material: Blue),
+        (name: "nixhound-unimate-post", shape: Box(size: (0.2, 1.5, 0.2)), at: (-1.0, 0.0, -9.0), material: Green),
+        (name: "mudcrab-game-post", shape: Box(size: (0.2, 1.5, 0.2)), at: (5.0, 0.0, -9.0), material: Blue),
+        (name: "mudcrab-unimate-post", shape: Box(size: (0.2, 1.5, 0.2)), at: (7.0, 0.0, -9.0), material: Green),
+    ],
+    actors: [
+        (id: "guar", spawn: "guar-game", feet: true, steps: [
+            Play(clip: "creature.idle.game", at: "guar-game", hold: 4.0),
+            Play(clip: "creature.walk.game", hold: 5.0),
+            Play(clip: "creature.attack.game"),
+            Play(clip: "creature.idle.game", hold: 2.0),
+        ]),
+        (id: "guar", spawn: "guar-unimate", feet: true, steps: [
+            Play(clip: "creature.idle.unimate", at: "guar-unimate", hold: 4.0),
+            Play(clip: "creature.walk.unimate", hold: 5.0),
+            Play(clip: "creature.attack.unimate"),
+            Play(clip: "creature.idle.unimate", hold: 2.0),
+        ]),
+        (id: "nix-hound", spawn: "nixhound-game", feet: true, steps: [
+            Play(clip: "creature.idle.game", at: "nixhound-game", hold: 4.0),
+            Play(clip: "creature.walk.game", hold: 5.0),
+            Play(clip: "creature.attack.game"),
+            Play(clip: "creature.idle.game", hold: 2.0),
+        ]),
+        (id: "nix-hound", spawn: "nixhound-unimate", feet: true, steps: [
+            Play(clip: "creature.idle.unimate", at: "nixhound-unimate", hold: 4.0),
+            Play(clip: "creature.walk.unimate", hold: 5.0),
+            Play(clip: "creature.attack.unimate"),
+            Play(clip: "creature.idle.unimate", hold: 2.0),
+        ]),
+        (id: "mudcrab", spawn: "mudcrab-game", feet: true, steps: [
+            Play(clip: "creature.idle.game", at: "mudcrab-game", hold: 4.0),
+            Play(clip: "creature.walk.game", hold: 5.0),
+            Play(clip: "creature.attack.game"),
+            Play(clip: "creature.idle.game", hold: 2.0),
+        ]),
+        (id: "mudcrab", spawn: "mudcrab-unimate", feet: true, steps: [
+            Play(clip: "creature.idle.unimate", at: "mudcrab-unimate", hold: 4.0),
+            Play(clip: "creature.walk.unimate", hold: 5.0),
+            Play(clip: "creature.attack.unimate"),
+            Play(clip: "creature.idle.unimate", hold: 2.0),
+        ]),
+    ],
+)

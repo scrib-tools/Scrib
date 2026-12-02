@@ -253,9 +253,13 @@ impl CompileSource for AnimSet {
         Err(format!("no subgraph {path:?}: Morrowind templates are single files"))
     }
 
+    /// A humanoid bone through the humanoid map; a creature's `hips` from its profile, as the bake maps it.
     fn rig_joint(&self, rig: &str) -> Option<String> {
-        let bone = HumanoidBone::from_name(rig)?;
-        self.rig.as_ref()?.joint(bone).map(str::to_owned)
+        let Some(map) = &self.rig else {
+            let profile = self.profile.as_ref().filter(|_| rig == "hips")?;
+            return mw_anim::rig::creature_hips(&self.skeleton, profile).map(str::to_owned);
+        };
+        map.joint(HumanoidBone::from_name(rig)?).map(str::to_owned)
     }
 
     fn profile(&mut self) -> Result<Option<RigProfile>, String> {

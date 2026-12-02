@@ -118,6 +118,11 @@ pub struct Actor {
     /// `path`, `action` or `ai` with it.
     #[serde(default)]
     pub steps: Option<Vec<Step>>,
+    /// Foot placement stays on while a `Play` step holds the body (the host probes the ground
+    /// under the feet and carries the foot locks with the clip's root): flat-floor labs whose
+    /// clips walk (the creature lab). Off (default) where a clip lies on furniture.
+    #[serde(default)]
+    pub feet: bool,
 }
 
 /// One step of an actor's step list (the capability scene: a daily-life chain joined on shared

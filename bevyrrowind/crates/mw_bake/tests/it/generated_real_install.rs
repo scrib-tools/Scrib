@@ -171,7 +171,7 @@ fn in_process_clip_equals_the_baked_product() {
     let file = "samples/stand_still.bvh";
     let local = AnimSources::local();
     let mut manifest = local.manifest.clone();
-    manifest.sources.get_mut(SOURCE).unwrap().files = vec![SourceFile { name: file.to_owned(), sha256: String::new() }];
+    manifest.sources.get_mut(SOURCE).unwrap().files = vec![SourceFile { name: file.to_owned(), sha256: String::new(), skeleton: None }];
     manifest.slots = BTreeMap::from([("test.generated".to_owned(), slot(file))]);
     let reference = manifest.slots["test.generated"].candidates[0].reference();
     let sources = Arc::new(AnimSources::new(manifest, local.dir.clone()));

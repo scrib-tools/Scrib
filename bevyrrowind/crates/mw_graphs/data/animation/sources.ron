@@ -162,6 +162,29 @@
         (limb: UpperArm, raise_deg: 10.5),
       ],
     ),
+    // UniMate creature clips (MQ25, motion-quality.md "MQ25"; scrib-motiongen `creature`): in-betweens of each
+    // creature's own Morrowind poses, written as GLB on that creature's game skeleton (same joint names, hierarchy and
+    // rest), so they cook on it by joint name with no retarget (`rig: Native`, one skeleton per file). UniMate's
+    // weights are CC BY-NC 4.0 and stay local; its clips may ship (owner, DECISIONS 2026-12-02/03). Library folder
+    // `unimate_creatures/<creature>/<creature>.<action>.glb` (`picks.ron.txt` of the run writes these lines).
+    "unimate_creatures": (
+      title: "UniMate creature clips (generated on the game's creature skeletons)",
+      license: GeneratedUniMate,
+      page: "https://github.com/Friedrich-M/UniMate",
+      attribution: Some("Generated with UniMate (Mou et al. 2026; code MIT, weights CC BY-NC 4.0, used locally)"),
+      files: [
+        (name: "guar/guar.idle.glb", sha256: "4188aaaa768eaae9ceef6b093473b60a9ce8303d3b7fd5b50ac885895f07dba5", skeleton: Some("meshes/r/guar.nif")),
+        (name: "guar/guar.walk.glb", sha256: "710d76061416c40303af2df33ee9878d62c77c0c8fc0ef140ccb036909fa27c5", skeleton: Some("meshes/r/guar.nif")),
+        (name: "guar/guar.attack.glb", sha256: "5790759242080668a51ca0994a592c7b94eb1db233b893a380b4af25c3b47b37", skeleton: Some("meshes/r/guar.nif")),
+        (name: "nixhound/nixhound.idle.glb", sha256: "3f8a433562f05ab82243675fda9d348785f751abe4d9ebf82daa4762187d9d33", skeleton: Some("meshes/r/nixhound.nif")),
+        (name: "nixhound/nixhound.walk.glb", sha256: "7df7de2d9e7b60add9c79013155e98591d3a9d9ec557c848ae9277c3964705a1", skeleton: Some("meshes/r/nixhound.nif")),
+        (name: "nixhound/nixhound.attack.glb", sha256: "c6c8c6650c6f2f753c3e46111d036e1e43092a05e5b5113d2f78ef003eb51cbd", skeleton: Some("meshes/r/nixhound.nif")),
+        (name: "mudcrab/mudcrab.idle.glb", sha256: "cd4ec6a80bb4ce95a63c5d0edbf83cd4d9b7b38d0778660f4a051c98b6131f2c", skeleton: Some("meshes/r/cavemudcrab.nif")),
+        (name: "mudcrab/mudcrab.walk.glb", sha256: "fc98edd1dac3d71c45a654dc059c07e97b5f7edaedfbb03ecf092703940850d3", skeleton: Some("meshes/r/cavemudcrab.nif")),
+        (name: "mudcrab/mudcrab.attack.glb", sha256: "598dc99954886e198562709fd8dfeebaeea8e82c48a0e2020567fd665c5d9d38", skeleton: Some("meshes/r/cavemudcrab.nif")),
+      ],
+      rig: Native,
+    ),
   },
   slots: {
     // The modern gait set (animation-sources.md "Gait set", ROADMAP 3.4c A3): free
@@ -583,5 +606,14 @@
       root: Progress,
       fallback: Clip("pose:drink"),
     ),
+    // Creature lab (MQ25, levels/creature-lab.ron): every creature's own Morrowind groups by one name
+    // each, the twin of the `creature.<action>.unimate` slots, so both bodies play the same step list.
+    "creature.idle.game": (graph: "creature", fallback: Clip("Idle")),
+    "creature.walk.game": (graph: "creature", fallback: Clip("WalkForward")),
+    "creature.attack.game": (graph: "creature", fallback: Clip("Attack1")),
+    // Their UniMate twins: one candidate per creature, each resolving only on its own skeleton (native source).
+    "creature.idle.unimate": (graph: "creature", candidates: [(source: "unimate_creatures", file: Some("guar/guar.idle.glb"), clip: "guar.idle"), (source: "unimate_creatures", file: Some("nixhound/nixhound.idle.glb"), clip: "nixhound.idle"), (source: "unimate_creatures", file: Some("mudcrab/mudcrab.idle.glb"), clip: "mudcrab.idle")], fallback: Drop),
+    "creature.walk.unimate": (graph: "creature", candidates: [(source: "unimate_creatures", file: Some("guar/guar.walk.glb"), clip: "guar.walk"), (source: "unimate_creatures", file: Some("nixhound/nixhound.walk.glb"), clip: "nixhound.walk"), (source: "unimate_creatures", file: Some("mudcrab/mudcrab.walk.glb"), clip: "mudcrab.walk")], fallback: Drop),
+    "creature.attack.unimate": (graph: "creature", candidates: [(source: "unimate_creatures", file: Some("guar/guar.attack.glb"), clip: "guar.attack"), (source: "unimate_creatures", file: Some("nixhound/nixhound.attack.glb"), clip: "nixhound.attack"), (source: "unimate_creatures", file: Some("mudcrab/mudcrab.attack.glb"), clip: "mudcrab.attack")], fallback: Drop),
   },
 )

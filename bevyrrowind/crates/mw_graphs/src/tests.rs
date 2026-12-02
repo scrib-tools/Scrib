@@ -289,8 +289,8 @@ fn classic_keeps_the_morrowind_graph() {
 /// `Knockout@tail`). C32: the drink slot (`use.drink` = `pose:drink`). C27: the medium and heavy roll slots
 /// (`dodge.roll.mid`, `dodge.roll.heavy` = the same UAL1 `Roll` as `dodge.roll.fwd`). MQ19: the bed slots
 /// (`bed.lie.b52.enter.left`, `.loop`, `.exit.left` = the MQ20 generated bed chain). BG-180: the `seat.chair.b48.*`
-/// slots play the key-pose chair chain (`chairchain/`).
-const CLASSIC_DIGEST: u64 = 0xad6c_cd18_d103_3cd9;
+/// slots play the key-pose chair chain (`chairchain/`). MQ22: the `*.auto.*` bed and chair slots (automatic key poses).
+const CLASSIC_DIGEST: u64 = 0xab3d_4df8_1270_a9e1;
 
 /// AN37: every shipped key-pose move parses, starts at 0 with time-sorted keys, and is the clip of exactly the
 /// humanoid slots that name it; every `pose:` reference the manifest makes has a shipped move and its VFS file.
