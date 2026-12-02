@@ -242,3 +242,60 @@ fn ai_actors_and_named_placed_records_are_checked() {
         "{problems:#?}"
     );
 }
+
+/// MQ19: a step list parses with its defaults (walk speed, once clips, no anchor), is checked (spawns,
+/// times, exclusive with path/action/ai), and repeats: `next_step` wraps, `play_done` ends a once clip at
+/// its end and a held one after its hold, both `lead` early.
+#[test]
+fn step_lists_parse_are_checked_and_repeat() {
+    use crate::{Step, next_step};
+    let with = |actors: &str| {
+        format!(
+            "(name: \"life\", cameras: [(name: \"c\", eye: (0.0, 2.0, 5.0), target: (0.0, 0.0, 0.0))], objects: [(shape: Ground(size: (10.0, 10.0)))], \
+             spawns: [(name: \"bed-stand\", at: (1.0, 0.0, 0.0), yaw: 180.0), (name: \"s\", at: (0.0, 0.0, 0.0))], actors: [{actors}])"
+        )
+    };
+    let steps = "steps: [Walk(to: \"bed-stand\", wait: 1.0), Play(clip: \"bed.enter\", at: \"bed-stand\"), \
+                 Play(clip: \"bed.loop\", hold: 4.0), Wait(seconds: 2.0), Walk(to: \"s\", run: true, speed: 3.0)]";
+    let level = Level::parse(&with(&format!("(id: \"npc\", spawn: \"s\", {steps})"))).expect("a step list parses");
+    let list = level.actors[0].steps.as_ref().expect("steps");
+    assert_eq!(
+        list.as_slice(),
+        [
+            Step::Walk { to: "bed-stand".into(), speed: 1.4, run: false, wait: 1.0 },
+            Step::Play { clip: "bed.enter".into(), at: Some("bed-stand".into()), hold: None },
+            Step::Play { clip: "bed.loop".into(), at: None, hold: Some(4.0) },
+            Step::Wait { seconds: 2.0 },
+            Step::Walk { to: "s".into(), speed: 3.0, run: true, wait: 0.0 },
+        ]
+    );
+    assert_eq!(list.iter().map(Step::label).collect::<Vec<_>>(), ["walk to bed-stand", "bed.enter", "bed.loop", "wait 2 s", "walk to s"]);
+    assert_eq!(list.iter().map(Step::spawn).collect::<Vec<_>>(), [Some("bed-stand"), Some("bed-stand"), None, None, Some("s")]);
+    // The list repeats: the last step's next is the first.
+    let order: Vec<usize> = std::iter::successors(Some(0), |&i| Some(next_step(i, list.len()))).take(7).collect();
+    assert_eq!(order, [0, 1, 2, 3, 4, 0, 1]);
+    assert_eq!(next_step(0, 0), 0);
+    // A once clip ends at its end, a held one after its hold (a lead starts the next piece early).
+    assert!(!Step::play_done(None, 3.0, 2.9, 0.0) && Step::play_done(None, 3.0, 3.0, 0.0));
+    assert!(Step::play_done(None, 3.0, 2.99, 1.0 / 60.0), "the lead starts the next piece one tick early");
+    assert!(!Step::play_done(Some(4.0), 1.0, 3.5, 0.0) && Step::play_done(Some(4.0), 1.0, 4.0, 0.0), "a hold outlasts its clip");
+
+    let bad = "(id: \"a\", spawn: \"s\", ai: true, steps: []), \
+               (id: \"b\", spawn: \"s\", steps: [Walk(to: \"nowhere\", speed: 0.0), Play(clip: \" \", at: \"gone\", hold: -1.0), Wait(seconds: 0.0)])";
+    let Err(LevelError::Invalid { problems, .. }) = Level::parse(&with(bad)) else { panic!("bad step lists accepted") };
+    assert_eq!(
+        problems,
+        [
+            "actor #0 \"a\": a step list takes no path, action or ai",
+            "actor #0 \"a\": empty step list",
+            "actor #1 \"b\" step 0: no spawn \"nowhere\"",
+            "actor #1 \"b\" step 0: walk speed must be > 0 and wait >= 0",
+            "actor #1 \"b\" step 1: no spawn \"gone\"",
+            "actor #1 \"b\" step 1: empty clip",
+            "actor #1 \"b\" step 1: hold must be > 0",
+            "actor #1 \"b\" step 2: wait must be > 0",
+        ],
+        "{problems:#?}"
+    );
+    assert!(Level::parse(&with("(id: \"c\", spawn: \"s\", steps: [Jump(to: \"s\")])")).is_err(), "an unknown step is an error");
+}

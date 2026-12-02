@@ -256,6 +256,13 @@ fn script(mut commands: Commands, actors: Res<LevelActors>, fresh: Query<(Entity
             commands.entity(entity).try_insert(sf_ai_bevy::AiWatchful);
         }
         let Some(setup) = actors.0.get(actor.index).filter(|s| !s.def.ai) else { continue };
+        // A step list (MQ19, `steps.rs`) is the actor's whole script.
+        if let Some(steps) = &setup.def.steps {
+            let name = format!("{} #{}", setup.def.id, actor.index);
+            let script = super::steps::StepScript::new(Arc::from(steps.as_slice()), name);
+            commands.entity(entity).try_remove::<(mw_walkers_bevy::walkers::Walker, Avoider)>().try_insert(script);
+            continue;
+        }
         let follower = setup.def.path.as_ref().map(|p| {
             let n = p.points.len();
             let nodes = p
@@ -476,7 +483,7 @@ mod tests {
     }
 
     fn setup(id: &str, ai: bool, i: usize) -> ActorSetup {
-        let def = sf_level::Actor { id: id.into(), spawn: "s".into(), outfit: None, path: None, action: None, ai, watchful: false };
+        let def = sf_level::Actor { id: id.into(), spawn: "s".into(), outfit: None, path: None, action: None, ai, watchful: false, steps: None };
         ActorSetup { def, kind: "NPC_", placement: PlacementId(i as u128 + 1) }
     }
 

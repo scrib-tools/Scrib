@@ -99,6 +99,10 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   bulky arm and chest meshes). Applied in `mw_bake/src/anim.rs:96` `library_rig` and `:109` `humanoid_target_map`.
   Measure: `mw_bake/tests/it/generated_arms.rs` (`measure_generated_clavicle_offset` sets the source value).
 - **Generated clips** (Kimodo, MotionBricks) come in through the clip factory (`specs/motion-generation.md`).
+- **Step lists** (MQ19): a level actor may run `steps` (walk, play a slot clip at a spawn, wait; the list repeats;
+  `sf_level::Step`). `mw_exterior_bevy/src/level/steps.rs` plays each clip in the full-body montage slot with the root
+  held by the script (`Held`), logs one `life steps: ... join` line per join (largest joint rotation, root and yaw jump)
+  and shows a red `missing: <clip>` label for a slot with no baked clip (no stand-in). Scene `level-life`.
 - **Physics tint** (`specs/physics-tint.md`, AN40a/b): a short physics-shaped give over the clip. `sf_anim::tint` (envelope,
   gate, cap, `TintBook`, tunables `anim.tint.*`) and `sf_anim_bevy::tint::TintPlugin` (FixedUpdate Admit / Provider /
   Advance). The root is the `Animator` entity; `TintTarget` = `GraphOutput::animated` (the pose before the physics stage,

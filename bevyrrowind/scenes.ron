@@ -1261,6 +1261,17 @@
             flags: ["--weather", "clear"],
             checks: ["WA-22", "WA-23"],
         ),
+        // ---- life lab (levels/life-lab.ron, MQ19 capability scene) ----
+        (
+            name: "level-life",
+            level: "life-lab",
+            camera: "overview",
+            hour: 12.0,
+            description: "Life lab (MQ19): Elone walks to a bed, lies down, lies 4 s, gets up, walks to a chair, sits 4 s, stands, walks to a 1 m ledge whose jump down has no clip yet (a red 'missing' label), and repeats (cameras overview, bed, bed-foot, chair, ledge; F11 player)",
+            look_for: "she lies on the bed and gets up without her legs or back passing through it; she sits on the chair seat, not in front of or inside it; each piece follows the last without a pop; the jump down shows the red 'missing: ledge.jump_down.1m' label, never another move",
+            flags: ["--weather", "clear"],
+            checks: ["ANIM-15"],
+        ),
         // ---- talk lab (levels/talk-lab.ron, DQ-39d) ----
         (
             name: "level-talk-lab",

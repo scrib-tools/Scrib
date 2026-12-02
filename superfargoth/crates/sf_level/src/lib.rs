@@ -11,7 +11,9 @@
 //! Part 2 (TS1b): `actors` (a host record id at a spawn, an optional outfit,
 //! a scripted path and a periodic action; ids are opaque strings here) and
 //! props (`dynamic: Some(mass)` boxes the host simulates; `interact` is a
-//! named hook for interaction points, unused until P11).
+//! named hook for interaction points, unused until P11). An actor may instead run a
+//! step list ([`Step`]: walk to a spawn, play a host clip at a spawn or from where it
+//! stands, wait), repeated: the capability scene's daily-life chains (MQ19).
 //!
 //! Frame: meters, y up, x east, z south (Bevy's). Every primitive's `at` is
 //! the center of its footprint at its bottom; ramps and stairs rise toward
@@ -112,6 +114,79 @@ pub struct Actor {
     /// concerns").
     #[serde(default)]
     pub watchful: bool,
+    /// A step list (see [`Step`]): run in order, back to back, then again from the first. No
+    /// `path`, `action` or `ai` with it.
+    #[serde(default)]
+    pub steps: Option<Vec<Step>>,
+}
+
+/// One step of an actor's step list (the capability scene: a daily-life chain joined on shared
+/// poses). Clip names are the host's (its animation slot names); spawns are this level's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Step {
+    /// Walk to a spawn, then stand `wait` seconds turning to its facing.
+    Walk {
+        to: String,
+        /// Cruise speed, m/s.
+        #[serde(default = "walk_speed")]
+        speed: f32,
+        /// Run gait instead of walk.
+        #[serde(default)]
+        run: bool,
+        #[serde(default)]
+        wait: f32,
+    },
+    /// Play clip `clip` on the whole body, its root motion moving the actor. `at`: the spawn its
+    /// root starts on (the actor is placed there first); none: from where the actor stands (the
+    /// previous clip's end). `hold`: loop it for that many seconds; none: once. A clip the host
+    /// lacks shows a marker naming it and logs a warning, never another clip; the actor then
+    /// stands `hold` seconds (none: none) and goes on.
+    Play {
+        clip: String,
+        #[serde(default)]
+        at: Option<String>,
+        #[serde(default)]
+        hold: Option<f32>,
+    },
+    /// Stand `seconds`.
+    Wait { seconds: f32 },
+}
+
+impl Step {
+    /// The spawn the step goes to or starts on, if any.
+    #[must_use]
+    pub fn spawn(&self) -> Option<&str> {
+        match self {
+            Self::Walk { to, .. } => Some(to),
+            Self::Play { at, .. } => at.as_deref(),
+            Self::Wait { .. } => None,
+        }
+    }
+
+    /// A short label for logs: `walk to <spawn>`, the clip's name, `wait <s> s`.
+    #[must_use]
+    pub fn label(&self) -> String {
+        match self {
+            Self::Walk { to, .. } => format!("walk to {to}"),
+            Self::Play { clip, .. } => clip.clone(),
+            Self::Wait { seconds } => format!("wait {seconds} s"),
+        }
+    }
+
+    /// Whether a `Play` step is done after `elapsed` seconds of a clip `duration` seconds long:
+    /// a held step after `hold`, a once step at the clip's end, less `lead` (a host starts the
+    /// next piece that much early, so two pieces join without a frame of anything else between).
+    #[must_use]
+    pub fn play_done(hold: Option<f32>, duration: f32, elapsed: f32, lead: f32) -> bool {
+        elapsed + lead >= hold.unwrap_or(duration)
+    }
+}
+
+/// The index of the step after `i` in a list of `n` (the list repeats).
+#[must_use]
+pub fn next_step(i: usize, n: usize) -> usize {
+    if n == 0 { 0 } else { (i + 1) % n }
 }
 
 /// A scripted walk: feet positions visited in order (the host steers its
@@ -469,6 +544,47 @@ impl Level {
             }
             if a.ai && (a.path.is_some() || a.action.is_some()) {
                 out.push(format!("{label}: an ai actor takes no path or action"));
+            }
+            if let Some(steps) = &a.steps {
+                if a.ai || a.path.is_some() || a.action.is_some() {
+                    out.push(format!("{label}: a step list takes no path, action or ai"));
+                }
+                if steps.is_empty() {
+                    out.push(format!("{label}: empty step list"));
+                }
+                for (j, s) in steps.iter().enumerate() {
+                    self.step_problems(&format!("{label} step {j}"), s, out);
+                }
+            }
+        }
+    }
+
+    /// One step's problems ([`Self::actor_problems`]).
+    fn step_problems(&self, label: &str, step: &Step, out: &mut Vec<String>) {
+        if let Some(spawn) = step.spawn()
+            && self.spawn(spawn).is_none()
+        {
+            out.push(format!("{label}: no spawn {spawn:?}"));
+        }
+        let seconds = |v: f32| v.is_finite() && v > 0.0;
+        match step {
+            Step::Walk { speed, wait, .. } => {
+                if !(seconds(*speed) && wait.is_finite() && *wait >= 0.0) {
+                    out.push(format!("{label}: walk speed must be > 0 and wait >= 0"));
+                }
+            }
+            Step::Play { clip, hold, .. } => {
+                if clip.trim().is_empty() {
+                    out.push(format!("{label}: empty clip"));
+                }
+                if hold.is_some_and(|h| !seconds(h)) {
+                    out.push(format!("{label}: hold must be > 0"));
+                }
+            }
+            Step::Wait { seconds: s } => {
+                if !seconds(*s) {
+                    out.push(format!("{label}: wait must be > 0"));
+                }
             }
         }
     }

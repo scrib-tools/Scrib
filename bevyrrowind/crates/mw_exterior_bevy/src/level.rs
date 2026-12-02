@@ -45,6 +45,9 @@ pub mod talk_lab;
 pub mod texture_lab;
 pub mod sparring_drinks;
 pub mod sparring_lab;
+pub mod steps;
+#[cfg(test)]
+mod steps_reach_tests;
 pub mod texture_stream_lab;
 pub mod water_lab;
 
@@ -70,6 +73,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("texture-stream-lab", include_str!("../../../levels/texture-stream-lab.ron")),
     ("talk-lab", include_str!("../../../levels/talk-lab.ron")),
     ("ai-lab", include_str!("../../../levels/ai-lab.ron")),
+    ("life-lab", include_str!("../../../levels/life-lab.ron")),
 ];
 
 /// When `view level:` started: the load time is measured from here.
@@ -209,6 +213,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     let mut placements = actors::placements(&setup.level, &setup.actors);
     placements.extend(setup.placed.iter().cloned());
     actors::add(app, Arc::clone(&setup.actors));
+    steps::add(app, &setup.level);
     kit::add(app, &setup.level.name);
     if let Some(content) = setup.texture_lab.clone() {
         texture_lab::add(app, content);

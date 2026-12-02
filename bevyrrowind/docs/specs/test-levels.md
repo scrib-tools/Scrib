@@ -118,6 +118,26 @@ and pipeline setup dominate; logged as `level <name> ready <s> after start`).
 Leftovers: compound props (a table with legs),
 a start flag for player mode in level scenes (F11 only; BRP `send_keys` F11).
 
+## Life lab (built, MQ19, 2026-12-02)
+
+`levels/life-lab.ron`, scene `level-life` (noon, clear; cameras overview, bed, bed-foot, chair, ledge), visual check
+ANIM-15. One NPC (Elone) runs a step list (framework spec "Step lists"): walk to the bed, `bed.lie.b52.enter.left`,
+`bed.lie.b52.loop` 4 s, `bed.lie.b52.exit.left`, walk to the chair, `seat.chair.b48.enter.front` / `.loop` 4 s /
+`.exit.front`, walk to the 1 m ledge, `ledge.jump_down.1m` (no clip: red label), repeat.
+
+- **Host** (`level/steps.rs`): walks are a one-node `PathFollower` on the fixed tick (after the reactions and the
+  corridor, as `actors::drive`); a `Play` is the humanoid graph's slot clip of that name in the full-body montage slot
+  (`Ignore` root, loops for `hold`), the actor `Held` meanwhile (no walker or ground probe: the bed's collider would
+  lift it) with its root `Transform` written each frame after `Evaluate` from `anchor * root_at(t)` scaled by the
+  race scale. The next piece starts a frame before the current one ends. One `life steps: ... join` line per join
+  (largest joint rotation between the outgoing pose and the incoming first frame, root and yaw jump when `at`
+  places the actor); a missing clip: a warning and a red gizmo label above the actor until its step finds the clip.
+- **Placement.** The bake re-bases a generated take on its first frame's hips (`root_from_pelvis`: position and
+  heading), so a piece starts where the actor stands and the level puts the furniture where the enter piece takes
+  the body. `level/steps_reach_tests.rs` proves it on the real bake for the actor's body (race scale): the bed enter
+  ends with the pelvis over the bed's centre just above the top and no joint far under it, the chair enter on the
+  seat; it also checks every clip resolves but the jump down. Moving a `*-stand` spawn moves its furniture with it.
+
 ## Perception lab (built, AI47, 2026-11-25)
 
 `levels/perception-lab.ron`, scenes `level-perception` + `-light`, `-cover`, `-hearing`, `-search`, `-impacts` (hour 23,

@@ -123,6 +123,10 @@
         (name: "sit1/seat.stool.exit.left.seat64/seat.stool.exit.left.seat64.02.bvh", sha256: "81ea06e56c6649eceffe71ce59b8f45c12dae66d83d8ba6fdbb28c4777c2fc5f"),
         (name: "sit1/seat.stool.loop.fidget.seat64/seat.stool.loop.fidget.seat64.01.bvh", sha256: "10b2a6771dce49c53070b6093d4809d8e63bdf9638c51e0ab4e8abe00d8d6e31"),
         (name: "sit1/seat.stool.loop.rest.seat64/seat.stool.loop.rest.seat64.00.bvh", sha256: "7edde7fb67c5cc10a4bcdc9d002ce4355fe24946f1669a5b88282c3e4175c6e3"),
+        // bedchain picks (MQ20, MotionBricks pose pieces; MQ19 capability scene, provisional until the owner's look).
+        (name: "bedchain/bed.lie.enter.left.k4/bed.lie.enter.left.k4.02.bvh", sha256: "78d655b27e5333e469e196ffe2ba722e864cbd1f1ea8409c8d646f36f177d8f0"),
+        (name: "bedchain/bed.lie.exit.left.k4/bed.lie.exit.left.k4.00.bvh", sha256: "a9f22f01d645a7da60dfc878474e3ffc479bbfdd1c0b04ae2ceb0f39032d3916"),
+        (name: "bedchain/_poses/bed.lie.b52.bvh", sha256: "21499804cca3543cb375cc27e4703b6d958b1a259c815da4cffc238d82f6d401"),
       ],
       // Kimodo's BVH: centimeters, +Y up, facing +Z, written with
       // `--bvh_standard_tpose` (the zero pose is a T-pose: auto-align's
@@ -236,6 +240,14 @@
     "seat.stool.b64.exit.right": (graph: "humanoid", candidates: [(source: "generated", file: Some("sit1/seat.stool.exit.left.seat64/seat.stool.exit.left.seat64.02.bvh"), clip: "seat.stool.exit.left.seat64.02", mirror: Some(()))], pelvis_fit: Some((target_m: 0.69, hub: First)), fallback: Drop),
     "seat.stool.b64.loop.fidget": (graph: "humanoid", candidates: [(source: "generated", file: Some("sit1/seat.stool.loop.fidget.seat64/seat.stool.loop.fidget.seat64.01.bvh"), clip: "seat.stool.loop.fidget.seat64.01")], looping: Whole, pelvis_fit: Some((target_m: 0.69, hub: First)), fallback: Drop),
     "seat.stool.b64.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("sit1/seat.stool.loop.rest.seat64/seat.stool.loop.rest.seat64.00.bvh"), clip: "seat.stool.loop.rest.seat64.00")], looping: Whole, pelvis_fit: Some((target_m: 0.69, hub: First)), fallback: Drop),
+    // Bed slots (MQ20 bed chain, motion-quality.md; the seat naming contract: `bed.lie.b<top cm>.{enter.<side>, loop,
+    // exit.<side>}`). Authored in the bed's slot frame (bed 0.9 x 2.0 m, top 0.52 m, entered from its left side); the
+    // cook re-bases each take on its first frame's hips (`root_from_pelvis`), so a piece plays from where the
+    // previous one ended and the level places the bed from the enter's start (life-lab.ron, proven by
+    // `level/steps_reach_tests.rs`). The loop is the still `bed.lie.b52` key pose (the generated loop failed).
+    "bed.lie.b52.enter.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/bed.lie.enter.left.k4/bed.lie.enter.left.k4.02.bvh"), clip: "bed.lie.enter.left.k4.02")], fallback: Drop),
+    "bed.lie.b52.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/_poses/bed.lie.b52.bvh"), clip: "bed.lie.b52")], looping: Whole, fallback: Drop),
+    "bed.lie.b52.exit.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/bed.lie.exit.left.k4/bed.lie.exit.left.k4.00.bvh"), clip: "bed.lie.exit.left.k4.00")], fallback: Drop),
     // Waist-high mantle (action.md B2a): one clip, warped onto the ledge by
     // the action clock (`Progress`), so its root track keeps the climb's rise
     // and forward travel. First UAL2's root-motion take, then LAFAN1's

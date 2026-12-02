@@ -140,3 +140,20 @@ folder), G on a group. Questions:
 (3) in either group: do the arms and legs rest in a natural place (no hand through the body, no twisted foot)? yes/no
 Proof log: `browse grades: 16 clips graded, 0 gated` in last.log. A keep in the sleep group confirms the `lie.bed` hub.
 Status: awaiting owner (AN30a generated 2026-11-27; after ANIM-9, same tool).
+
+## ANIM-15: life lab, a daily-life chain (MQ19, bed chain MQ20)
+
+`owner_launch.sh scene level-life` (noon, clear, camera `overview`; `--camera bed`, `bed-foot`, `chair`, `ledge` for close
+views). Built: Elone runs a step list on greybox furniture and repeats it (~45 s): walk to the bed, lie down (generated
+bed pieces, MQ20), lie 4 s, get up, walk to the chair, sit (the AN26b chair clips), sit 4 s, stand, walk to the 1 m ledge,
+where the jump down has no clip yet: a red `missing: ledge.jump_down.1m` label shows above her, nothing else plays.
+(1) Does she lie down on the bed and get up again without her legs, back or arms passing through it? yes/no
+(2) Does she sit on the chair's seat (not in front of it, not sunk into it) and stand up clear? yes/no
+(3) Does each move follow the one before without a pop or a snap (stand -> lie -> lie still -> stand, stand -> sit -> stand)? yes/no
+(4) At the ledge, does the red "missing" label show and does she just stand there (no other move in its place)? yes/no
+Proof log (last.log): one `life steps: elone #0 join <from> -> <clip>: pose N deg max (<joint>), root N cm, yaw N deg` per
+join, and `life steps: elone #0 step 9: no clip "ledge.jump_down.1m"` per round. Reachable:
+`mw_exterior_bevy` `level::steps_reach_tests` (real bake: every step resolves on her body, the jump down reports missing,
+the bed enter ends on the bed: pelvis 4 cm from its centre, 16 cm over the top, lowest body joint 11 cm over it; the chair
+enter on the seat: pelvis 1/3 cm off centre, 10 cm over it). Headless join numbers: lie-down -> lie 30 deg (left calf),
+sit joins under 1 deg. Re-run `bevyrrowind bake` first. Status: awaiting owner (2026-12-02).

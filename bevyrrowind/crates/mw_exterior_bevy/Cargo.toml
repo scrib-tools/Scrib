@@ -53,6 +53,8 @@ serde.workspace = true
 sf_action.workspace = true
 sf_ai.workspace = true
 sf_ai_bevy.workspace = true
+# `level/steps.rs` (MQ19): the step list's clips (root track, first-frame pose for the join log).
+sf_anim.workspace = true
 sf_anim_bevy.workspace = true
 sf_anim_graph.workspace = true
 sf_app_bevy.workspace = true
@@ -136,7 +138,6 @@ mw_records.workspace = true
 mw_vfs.workspace = true
 # `sit_repro_tests.rs` (IN2c2): the player's Sit replayed headless with the game's real rules, clips and seat defs.
 sf_action_bevy.workspace = true
-sf_anim.workspace = true
 sf_script_bevy.workspace = true
 # `level/ai_lab_react_tests.rs` (AI-19): the lanterns' snuff rule.
 mw_interaction.workspace = true

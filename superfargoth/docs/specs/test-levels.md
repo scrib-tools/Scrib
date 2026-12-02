@@ -83,6 +83,28 @@ and one object).
 - `Level::bounds()` gives the objects' horizontal extent (hosts cover it with
   streaming content, so movers anywhere on the level are in range).
 
+### Step lists (MQ19 capability scene, 2026-12-02)
+
+```ron
+    actors: [
+        (id: "<host record id>", spawn: "a", steps: [
+            Walk(to: "<spawn>", speed: 1.4, run: false, wait: 1.5),   // walk there, stand `wait` s facing its way
+            Play(clip: "<host clip>", at: "<spawn>"),                 // once, its root starting on the spawn
+            Play(clip: "<host clip>", hold: 4.0),                     // looped 4 s, from where the last piece ended
+            Wait(seconds: 2.0),
+        ]),
+    ],
+```
+
+- An actor's whole script when given (no `path`, `action` or `ai` with it); the list repeats (`next_step`).
+  Checked: spawns exist, speeds and times > 0, clip names not empty.
+- `Play`: the host plays its clip on the whole body and moves the actor along the clip's root track from `at`
+  (else from where it stands: the previous piece's end), so pieces authored on shared poses chain. A clip the
+  host lacks is never replaced: the host shows a marker naming it and logs it, stands `hold` s, goes on.
+  `Step::play_done` is the end rule (a once clip at its end, a held one after `hold`, both a `lead` early so
+  the next piece starts before anything else plays).
+- Host: `mw_exterior_bevy/src/level/steps.rs` (Bevyrrowind spec "Life lab").
+
 ## Headless runner (course tests)
 
 `crates/sf_level/tests/course.rs`, Bevy-free, the faith-runner model
