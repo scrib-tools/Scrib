@@ -2206,3 +2206,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   on real world collision; the tier-gated tint layer (BG-175) is replaced. Tracking upstream (renumbered stand-in table) is in.
 - 2026-12-03 (owner): MQ22 automatic key poses pass ANIM-17 (as good as the hand-fitted chain on bed and chair): automatic
   poses are the way for every family. No VLM advisory notes on renders. UniMate creature clips may ship (weights local only).
+- 2026-12-03 (owner): a weapon hit's push is data computed from the attacker's abilities (strength, weapon skill) and the
+  weapon's data, resisted by the defender's stats; never physical momentum or Rapier contact impulses. Swing speed stays
+  animation and never sets the push ("full physics combat tends to be buggy").
