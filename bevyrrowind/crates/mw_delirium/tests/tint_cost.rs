@@ -283,7 +283,7 @@ fn tick_group(sims: &mut [Sim], targets: &[Vec<Transform>], state: &State, world
     let none_cap: &[Capsule] = &[];
     let mut agents: Vec<GroupEntry> =
         sims.iter_mut().enumerate().map(|(i, Sim { agent, build, .. })| (agent, i, &*build, none_ob, none_cap)).collect();
-    Agent::step_group(&mut agents, world, DT, group, &mut |_, _, _| {});
+    Agent::step_group(&mut agents, world, DT, group, &mut |_, _, _| {}, &mut []);
 }
 
 /// One result line: `kind` is `group` or `fanout`; `all` holds every tick's ms from tick 0, `fallen` the count at

@@ -16,8 +16,10 @@ pub const DT: f32 = 1.0 / 60.0;
 /// Opens Delirium's engine numbers from the no-game fork's own stand-in table (`kv-own.txt`, ronokopl/delirium-physics-no-game
 /// `cb8ccec`; no GTA IV data) and puts the character's asset in Delirium's global slot (first call per process wins).
 pub fn install(character: &Character) {
-    // `None`: the built-in table; numbers already opened are kept. The 157 slots it leaves unset (returned) are read
-    // only by `delirium-data`'s game-file parsers (vehicles, maps, pad), never by the engine (checked 2026-11-19).
+    // `None`: the built-in table; numbers already opened are kept. The slots it leaves unset (returned) are read
+    // only by `delirium-data`'s game-file parsers (vehicles, maps, pad; checked 2026-11-19) or, new in 0.9.3, only
+    // under `Rules::Rdr2` (580, 582, 583, 586; checked 2026-12-03, our fork's `docs/no-game.md`), never by the
+    // engine under the default rules.
     let _game_file_only = delirium_data::kv::unlock_own(None);
     let (j, p, m, s) = character.asset();
     delirium::nmrs::set(delirium::nmrs::HOMER, j, p, m, s);
@@ -245,4 +247,19 @@ pub fn push_case(spawned: &Spawned, set_zero: bool, deg: f32, impulse: f32, secs
         Outcome::Stayed
     };
     PushResult { outcome, rest: if fell { None } else { rest }, min_ratio, steps }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The stand-in table is keyed by 0.9.3's slot numbers (renumbered from 0.7.0, our fork's `no-game-0.9.3`): the
+    /// partial ragdoll's anchors read the values the table derived for them (`HARD_HIT` 50 N s, the upper-body hold 14,
+    /// the stumble time 0.8 s), not a neighbour's.
+    #[test]
+    fn the_stand_in_table_matches_the_engine_slots() {
+        let _ = delirium_data::kv::unlock_own(None);
+        assert!(delirium_data::kv::own());
+        assert!((delirium::partial::HARD_HIT() - 50.0).abs() < 1e-6, "HARD_HIT {}", delirium::partial::HARD_HIT());
+        assert!((delirium::partial::STUMBLE_HOLD() - 14.0).abs() < 1e-6, "STUMBLE_HOLD {}", delirium::partial::STUMBLE_HOLD());
+        assert!((delirium::partial::STUMBLE_DIE() - 0.8).abs() < 1e-6, "STUMBLE_DIE {}", delirium::partial::STUMBLE_DIE());
+    }
 }

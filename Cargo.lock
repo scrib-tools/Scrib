@@ -3058,7 +3058,7 @@ dependencies = [
 
 [[package]]
 name = "delirium"
-version = "0.7.0"
+version = "0.9.3"
 dependencies = [
  "bevy_math",
  "bevy_tasks",
@@ -3069,8 +3069,8 @@ dependencies = [
 
 [[package]]
 name = "delirium-data"
-version = "0.7.0"
-source = "git+https://github.com/ronokopl/delirium-physics-no-game?rev=cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e#cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e"
+version = "0.9.3"
+source = "git+https://github.com/lihogloglo/delirium-physics-no-game?rev=976f7bf0519ec861795424f0d96d71f75d8a9401#976f7bf0519ec861795424f0d96d71f75d8a9401"
 dependencies = [
  "aes",
  "blake3",
@@ -3079,8 +3079,8 @@ dependencies = [
 
 [[package]]
 name = "delirium-sdk"
-version = "0.7.0"
-source = "git+https://github.com/ronokopl/delirium-physics-no-game?rev=cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e#cb8ccecd03d8427f43b798a8bcbf6c2fb9c5fa0e"
+version = "0.9.3"
+source = "git+https://github.com/lihogloglo/delirium-physics-no-game?rev=976f7bf0519ec861795424f0d96d71f75d8a9401#976f7bf0519ec861795424f0d96d71f75d8a9401"
 dependencies = [
  "delirium",
  "delirium-data",
