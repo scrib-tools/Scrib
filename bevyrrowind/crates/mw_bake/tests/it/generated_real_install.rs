@@ -79,6 +79,7 @@ fn slot(file: &str) -> Slot {
         in_place: false,
         loop_cut: None,
         pelvis_fit: None,
+        contacts: true,
         fallback: ClipFallback::Drop,
     }
 }

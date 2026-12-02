@@ -103,6 +103,9 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `sf_level::Step`). `mw_exterior_bevy/src/level/steps.rs` plays each clip in the full-body montage slot with the root
   held by the script (`Held`), logs one `life steps: ... join` line per join (largest joint rotation, root and yaw jump)
   and shows a red `missing: <clip>` label for a slot with no baked clip (no stand-in). Scene `level-life`.
+- **Slot `contacts: false`** (`sources.ron`): the piece cooks without foot contacts and the retarget pins no leg
+  (`Retargeter::clip_post`, `frames_pinned`). For pieces whose feet rest on furniture: a still pose otherwise reads
+  every still foot as planted and the pin bends its legs away from its neighbours (the bed loop, 30 deg at the knee).
 - **Physics tint** (`specs/physics-tint.md`, AN40a/b): a short physics-shaped give over the clip. `sf_anim::tint` (envelope,
   gate, cap, `TintBook`, tunables `anim.tint.*`) and `sf_anim_bevy::tint::TintPlugin` (FixedUpdate Admit / Provider /
   Advance). The root is the `Animator` entity; `TintTarget` = `GraphOutput::animated` (the pose before the physics stage,

@@ -1260,6 +1260,46 @@ fn retarget_ik_pins_feet_on_other_proportions() {
     assert!(ks.z * kt.z > 0.0);
 }
 
+/// MQ19: a clip with no contact curve pins its feet every frame, unless its contacts are off
+/// (`frames_pinned(_, false)`, from `ClipRules::contacts.enabled` in `clip_post`): then the legs keep FK.
+#[test]
+fn retarget_pins_no_foot_when_the_clip_has_no_contacts() {
+    let s = biped();
+    let rig_s = biped_rig("", true, false);
+    let mut joints = reframed(&s, &rig_s, "T_", 1.0, |_| Quat::IDENTITY);
+    for (name, y) in [("T_shin_l", -0.5), ("T_foot_l", -0.4)] {
+        joints.iter_mut().find(|j| j.name == name).unwrap().rest.translation = Vec3::new(0.0, y, 0.0);
+    }
+    let t = Skeleton::new(&joints).unwrap().0;
+    let mut pose = s.rest().to_vec();
+    pose[idx(&s, "thigh_l")].rotation = Quat::from_rotation_x(-0.8);
+    pose[idx(&s, "shin_l")].rotation = Quat::from_rotation_x(1.2);
+    let still = FrameClip {
+        name: "still".into(),
+        rate: 1.0,
+        duration: 1.0,
+        frame_count: 2,
+        frames: [pose.clone(), pose].concat(),
+        root_motion: None,
+        curves: Vec::new(),
+        events: Vec::new(),
+        markers: Vec::new(),
+        loop_range: None,
+        meta: ClipMeta::default(),
+    };
+    let foot = idx(&t, "T_foot_l");
+    let fk = {
+        let r = Retargeter::new(&s, &rig_s, &t, &biped_rig("T_", false, false)).unwrap();
+        r.frames(&still).unwrap().frames[t.len()..].to_vec()
+    };
+    let r = Retargeter::new(&s, &rig_s, &t, &biped_rig("T_", false, true)).unwrap();
+    let pinned = r.frames(&still).unwrap().frames[t.len()..].to_vec();
+    let free = r.frames_pinned(&still, false).unwrap().frames[t.len()..].to_vec();
+    let at = |p: &[Trs]| Vec3::from(model_trs(&t, p)[foot].translation);
+    assert!(at(&pinned).distance(at(&fk)) > 0.02, "no curve: the foot is pinned");
+    assert!(at(&free).distance(at(&fk)) < 1e-5, "contacts off: the leg keeps FK");
+}
+
 #[test]
 fn subjects_parse() {
     let s = steps::anim_subject("chars/a.glb", "anims/x.glb", "odd|name");

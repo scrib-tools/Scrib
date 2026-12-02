@@ -245,8 +245,10 @@
     // cook re-bases each take on its first frame's hips (`root_from_pelvis`), so a piece plays from where the
     // previous one ended and the level places the bed from the enter's start (life-lab.ron, proven by
     // `level/steps_reach_tests.rs`). The loop is the still `bed.lie.b52` key pose (the generated loop failed).
+    // The loop cooks without foot contacts: a still pose reads its resting feet as planted, and the retarget's
+    // leg pin then bent the left knee 30 deg away from the enter's end and the exit's start (MQ19 join log).
     "bed.lie.b52.enter.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/bed.lie.enter.left.k4/bed.lie.enter.left.k4.02.bvh"), clip: "bed.lie.enter.left.k4.02")], fallback: Drop),
-    "bed.lie.b52.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/_poses/bed.lie.b52.bvh"), clip: "bed.lie.b52")], looping: Whole, fallback: Drop),
+    "bed.lie.b52.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/_poses/bed.lie.b52.bvh"), clip: "bed.lie.b52")], looping: Whole, contacts: false, fallback: Drop),
     "bed.lie.b52.exit.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/bed.lie.exit.left.k4/bed.lie.exit.left.k4.00.bvh"), clip: "bed.lie.exit.left.k4.00")], fallback: Drop),
     // Waist-high mantle (action.md B2a): one clip, warped onto the ledge by
     // the action clock (`Progress`), so its root track keeps the climb's rise

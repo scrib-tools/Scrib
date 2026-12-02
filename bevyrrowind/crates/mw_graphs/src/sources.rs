@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
-use sf_anim::{ClipRules, LoopCutRules, Looping, MirrorRules, PelvisFit, RootMotionMode, RootMotionRules};
+use sf_anim::{ClipRules, ContactRules, LoopCutRules, Looping, MirrorRules, PelvisFit, RootMotionMode, RootMotionRules};
 use sf_anim_graph::asset::{ClipFallback, ClipRef};
 use sf_character::PoseOffset;
 
@@ -209,9 +209,20 @@ pub struct Slot {
     /// their contacts. Slot level: one hub per piece.
     #[serde(default)]
     pub pelvis_fit: Option<PelvisFit>,
+    /// Foot contacts (default on): detected on the source and pinned by the
+    /// retarget's leg IK. Off for a piece whose feet rest on furniture, not
+    /// on the ground (a body lying on a bed): a still pose reads every still
+    /// foot as planted (`sf_anim` `annotate.rs` known limit), and the pin
+    /// would bend its legs away from the pieces it joins.
+    #[serde(default = "yes")]
+    pub contacts: bool,
     /// After the last candidate: another graph clip (a Morrowind group) or drop.
     #[serde(default = "drop")]
     pub fallback: ClipFallback,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn drive() -> RootMotionMode {
@@ -238,6 +249,7 @@ impl Slot {
             loop_cut: self.loop_cut.clone(),
             pelvis_fit: self.pelvis_fit.clone(),
             mirror: candidate.mirror,
+            contacts: ContactRules { enabled: self.contacts, ..ContactRules::default() },
             ..ClipRules::default()
         }
     }

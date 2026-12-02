@@ -430,6 +430,14 @@ impl Retargeter {
     /// Retargets uniformly sampled frames: poses, root motion (scaled),
     /// curves and markers (contact names follow the joints), events, meta.
     pub fn frames(&self, clip: &FrameClip) -> Result<FrameClip, RetargetError> {
+        self.frames_pinned(clip, true)
+    }
+
+    /// [`Self::frames`]; `pin` off skips the IK fix-up (module docs, step 3):
+    /// a clip cooked with its contacts off declares feet that rest on nothing
+    /// to pin (a body lying on furniture), so the legs keep their FK pose.
+    /// With `pin` on, a clip with no contact curve pins every frame.
+    pub(crate) fn frames_pinned(&self, clip: &FrameClip, pin: bool) -> Result<FrameClip, RetargetError> {
         let (n_s, n_t) = (self.source.len(), self.target.len());
         if clip.frames.len() != clip.frame_count * n_s {
             return Err(RetargetError::BadFrames);
@@ -451,9 +459,9 @@ impl Retargeter {
             })
             .collect();
         let mut frames = vec![Trs::IDENTITY; clip.frame_count * n_t];
-        let mut weights = vec![1.0; self.ik.len()];
+        let mut weights = vec![if pin { 1.0 } else { 0.0 }; self.ik.len()];
         for f in 0..clip.frame_count {
-            for (w, c) in weights.iter_mut().zip(&contact) {
+            for (w, c) in weights.iter_mut().zip(&contact).filter(|_| pin) {
                 *w = c.as_ref().map_or(1.0, |c| c[f]);
             }
             self.pose(&clip.frames[f * n_s..(f + 1) * n_s], &weights, &mut frames[f * n_t..(f + 1) * n_t]);
@@ -507,13 +515,17 @@ impl Retargeter {
     /// in the pose, in the take's space. With `rules.extract` off (or no
     /// axis kept) the clip is only re-based.
     pub fn frames_with_root(&self, clip: &FrameClip, rules: &RootMotionRules) -> Result<FrameClip, RetargetError> {
+        self.frames_with_root_pinned(clip, rules, true)
+    }
+
+    fn frames_with_root_pinned(&self, clip: &FrameClip, rules: &RootMotionRules, pin: bool) -> Result<FrameClip, RetargetError> {
         let Some((_, ht, _, pt)) = self.hips else {
             return Err(RetargetError::NoHips);
         };
         if clip.root_motion.is_some() {
             return Err(RetargetError::SourceRootMotion);
         }
-        let mut out = self.frames(clip)?;
+        let mut out = self.frames_pinned(clip, pin)?;
         let (n_t, n) = (self.target.len(), out.frame_count);
         out.meta.root_motion_mode = rules.mode;
         if n == 0 {
@@ -577,7 +589,8 @@ impl Retargeter {
     /// track is made: the lift moves the pelvis, never the track;
     /// `pelvis_fit.rs`), then [`crate::ClipRules::mirror`] (poses, root track,
     /// side names; `mirror.rs`), then the cook. Only `rules.pelvis_fit` and
-    /// `rules.mirror` are read; callers cook the source without them. A rule
+    /// `rules.mirror` are read (and `rules.contacts.enabled`: off, the legs
+    /// get no IK fix-up, [`Self::frames`]); callers cook the source without them. A rule
     /// that can't apply (no profile, an additive clip for the mirror) is
     /// reported and the clip cooked without it; an additive clip is never
     /// fitted (no report).
@@ -593,9 +606,10 @@ impl Retargeter {
             return Err(RetargetError::SkeletonMismatch);
         }
         let source = FrameClip::from_clip(clip);
+        let pin = rules.contacts.enabled;
         let mut frames = match root {
-            Some(rules) => self.frames_with_root(&source, rules)?,
-            None => self.frames(&source)?,
+            Some(root) => self.frames_with_root_pinned(&source, root, pin)?,
+            None => self.frames_pinned(&source, pin)?,
         };
         let pelvis_fit = rules.pelvis_fit.as_ref().filter(|_| !frames.meta.additive).map(|fit| {
             profile.ok_or(PelvisFitError::NoLegs).and_then(|p| crate::fit_frame_clip(&self.target, p, &mut frames, fit))
