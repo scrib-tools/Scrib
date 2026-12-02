@@ -33,6 +33,26 @@ Tags: [V] checked today in the code, a repo doc or the linked page; [I] inferenc
 > Read "Goal", "Pose-first generation", then your slice (table at the end). Owner decisions: "Open questions".
 <!-- /agent-summary -->
 
+## Pipeline at a glance (who does what, when; owner session 2026-12-02 night)
+
+All generation is **offline, before the game runs**: no model runs in the game, at cell load or at runtime
+(runtime generation is Open question 5, measurement only, MQ16).
+
+| Step | Who / what | When | Today | Target |
+|---|---|---|---|---|
+| 1. Recipe: action, hubs, furniture data, prompt | data file (`recipes/*.toml`), written by an agent or the owner | once per action | same | same |
+| 2. Raw motion and pose sources | Kimodo (text to motion) on the dev GPU | offline | same | + UniMate if MQ17 passes |
+| 3. Key poses | `motiongen poses`: a Kimodo frame + IK | offline | **IK targets and joint fixes typed by an agent per pose** (bed hands, chair pelvis tilt) | **MQ22: computed from the furniture data** (surface, backrest, footprint become solver constraints; today they are only checks) |
+| 4. Motion between poses | MotionBricks (`motiongen link`), ~0.5 s of GPU per take | offline | same | same |
+| 5. Numeric checks | scripts: penetration, slide, hub error, posture (AG1, MQ1, MQ11) | offline | built, advisory | per-family profiles |
+| 6. Model-based checks | MotionCritic (MQ3), physics tracker (MQ2), VLM (MQ4) | offline | **none built** (MQ3 parked, MQ2 later, MQ4 Open question 4) | owner decides |
+| 7. Look review | the owner: stills sheet, clip browser, live scene | per batch | clip browser; the agent picked the bed/chair takes by step 5 numbers | MQ13 stills, MQ6 live-scene review + trust by recipe; **no agent judges** |
+| 8. Kept take -> clip list | `sources.ron` row | on keep | **typed by an agent** | MG9: the keep writes the row |
+| 9. Bake | `bevyrrowind bake`: retarget to the game skeleton, cook to the game format | one-time step before play (dev: hot re-bake on save, MQ21) | same | own small binary (BG-183) |
+| 10. Play | animation graph plays baked clips, joins pieces on hub poses; runtime IK only for feet, pelvis fit, hand contacts | in game | same | same |
+
+An agent's place in the target pipeline is steps 1 and tool fixes, like a technical animator; never steps 3, 7 or 8.
+
 ## Goal
 
 Every action in the world is animated, in many variants (activity, profession, body style), chains without pops, and
@@ -342,7 +362,7 @@ recipe.
 
 ## Parked (with re-open conditions)
 
-- **MQ3 learned critics** (PP-Motion, MotionCritic): trained on 2022-23 SMPL generator output, no licence file in
+- **MQ3 learned critics** (un-parked for MotionCritic by the owner 2026-12-02 night; PP-Motion stays parked) (PP-Motion, MotionCritic): trained on 2022-23 SMPL generator output, no licence file in
   either repo, and our problem is recipes, not ranking. Re-open if within-recipe ranking becomes the cost after
   triage and trust sampling are in.
 - **MQ4 semantic check** (text-motion model or VLM on a skeleton render): blocked on Open question 4.
@@ -390,6 +410,9 @@ times land on `seconds`), eye projection (a point on the view axis lands at the 
    ProtoMotions SOMA checkpoint's terms; **UniMate's CC BY-NC 4.0 checkpoints** (may their outputs ship in a GPL
    project, and do the Mixamo / Truebones data terms reach outputs); motionbricks-anything's unlicensed `creatures/`
    additions and models trained on Morrowind creature clips (local-only at best).
+   **Answered for UniMate (owner 2026-12-02 night):** the weights (CC BY-NC 4.0) run only on our machines to make
+   clips; the clips may ship; the weights are never shipped, bundled or hosted as a service. motionbricks-anything:
+   models are trained locally to make clips and never shipped (training on Morrowind's clips: owner question open).
 7. **Motion matching** stays parked for "no shippable dataset" (anim roadmap decision 11). If generated clips may
    ship, a kept pose-first library is such a dataset: revisit then.
 
@@ -412,14 +435,17 @@ times land on `seconds`), eye projection (a point on the view axis lands at the 
 | MQ6 | exception review in a debug scene (ambient), trust-by-recipe sampling | interaction slots, `clip-preview` | todo |
 | MQ2 | ProtoMotions tracking spike, flat ground, 2 days max | IsaacLab env | later |
 | MQ16 | measurement: MotionBricks links at runtime (ms, VRAM, fallback path), report only | owner Q5 | later |
-| MQ17 | UniMate evaluation (1 day): install, `rig_preprocess` on the Morrowind humanoid rig and one creature rig; text takes and keyframe in-betweens on the MQ12 poses (arm D); note: quality against Kimodo, VRAM, failures | MQ12, owner Q6 for any use beyond evaluation | later |
-| MQ18 | motionbricks-anything evaluation (1 day): read `creatures/`, run the spider model outside Godot, list what training needs (data, hours, GPU), say whether its loop can train on our own clips | MG8 env | later |
-| MQ3, MQ4, MQ5, MQ7, MQ8 | see "Parked" | re-open conditions | parked |
+| MQ17 | UniMate evaluation (1 day): install, `rig_preprocess` on the Morrowind humanoid rig and one creature rig; text takes and keyframe in-betweens on the bed and chair key poses (arm D; was the MQ12 poses, which wait on combat); note: quality against Kimodo, VRAM, failures | MQ10a, owner Q6 for any use beyond evaluation | todo (beside MQ22) |
+| MQ18 | motionbricks-anything evaluation (1 day): read `creatures/`, run the spider model outside Godot, list what training needs (data, hours, GPU), say whether its loop can train on our own clips | MG8 env | todo (beside MQ22) |
+| MQ22 | Automatic key poses: Kimodo frame + contact corrections computed from the furniture's data (surface, backrest, footprint, contact targets); no hand-written numbers per pose (the MQ20 and BG-180 poses had them); chair sit regenerated, owner toggle vs the current one | MQ10a | todo |
+| MQ23 | Scaling test: wall lean, counter lean, door push end to end on MQ22; cost per action (agent min, GPU s, owner min, keep rate) | MQ22 | todo |
+| MQ24 | Mass production loop over the AN25 families, then style batches AN18-AN24 | MQ23, MQ13, MQ6, MG9, BG-183 | todo |
+| MQ25 | Creature families on creature and beast rigs with the tool MQ17/MQ18 picks | MQ17 or MQ18, owner Q6 | later |
+| MQ3 | MotionCritic trial: advisory score per take, agreement with owner verdicts (owner 2026-12-02 night: un-parked) | AG1 | todo (agent) |
+| MQ4, MQ5, MQ7, MQ8 | see "Parked" | re-open conditions | parked |
 
-Order (revised 2026-12-02): MQ10a and MQ10b core, then the MQ20 spike, then MQ19 (the scene that judges it). If it
-passes: `motiongen mine`, MQ13, MQ11; combat (MQ12, then MQ14, MQ15) when the owner moves it up. MQ9 and MQ1 do not depend on the
-spike and can run beside it. On landing: anim roadmap rows for these IDs, a dated `DECISIONS.md` bullet for
-decisions 2 and 3, and the "rejected" wording in motion-generation.md's non-goals changed to "open (MQ Q5)".
+Order (revised 2026-12-02 night; roadmap: `docs/roadmaps/anim.md` Stage 7): MQ22, MQ23; MQ13, MQ11, MQ6 before any
+large batch; then MQ24. MQ17, MQ18 beside them. Combat (MQ12, then MQ14, MQ15) when the owner moves it up.
 
 ## As built
 

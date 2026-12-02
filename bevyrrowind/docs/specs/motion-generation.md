@@ -20,7 +20,7 @@ Morrowind's own furniture heights and race sizes, hold Morrowind props, and play
 judges every clip visually on a real NPC, so review must be fast and in context.
 
 Non-goals here: the runtime activity system (interaction points, claims, schedules, `sf_interaction`, `sf_ai`:
-separate specs), runtime generation (rejected, research note), shipping weights.
+separate specs), runtime generation (open: motion-quality.md Q5, MQ16 measures), shipping weights.
 
 ## Decisions
 

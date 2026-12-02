@@ -17,6 +17,8 @@ fast spammable roll [5]. Rare strong states (stagger, stumble, collapse) react p
 
 ## 2. Where we are (2026-11-25)
 
+**2026-12-02:** generation moved to key poses + MotionBricks pieces (motion-quality.md); next work is Stage 7.
+
 - **Confirmed today (uncommitted):** slope lean fix (small, only moving, head and upper arms counter-rotated; PL-10;
   P-IK4's level head folded in); spammable roll (buffered, press-to-roll in moves, 0.58 s cadence, UAL `Roll` rate 1.6;
   CB-6 "roll is good").
@@ -182,6 +184,31 @@ Each family: recipe against slot contact points and MG4 height bands, generation
 | AN41b | State triggers: injury, alcohol, fatigue -> Stumble, Sway, Sag; scene `anim-tint` | `mw_walkers_bevy` | AN41a | exact; owner ANIM-14 |
 | AN41c | Sway/Sag fallback key-pose clips (data) | `mw_combat` data | AN41b, AN36 | bake loads; ANIM-14 |
 | AN42 | Measurement: tint ms at cap 4 (and at 5 if AN40b's count test moved the cap there), each kind and mixed with 1 and 2 takeovers, in the game (the fan-out's workers are Bevy's `ComputeTaskPool` there, shared with the frame's other tasks and beside the render thread: the wake cost and the flat ~0.8 ms of AN38e must be re-read; a fallen takeover body costs 1.1-1.2 ms alone, so check that a tick with one is the slowest task plus the wake, not the sum) | tests | AN41b | `#[ignore = "measurement"]` |
+
+### Stage 7: motion quality and mass generation (`bevyrrowind/docs/specs/motion-quality.md`)
+
+Added 2026-12-02 (owner: the spec's review system and creature evaluations were never put on a roadmap). The spec's
+"Judges", "Review" and "Candidate generators" sections are the design; this table is the order. Built so far: MQ9,
+MQ1, MQ10a/b core, MQ20 bed chain, MQ19 `level-life`, MQ21 content as data (ANIM-15 pass; ANIM-16 awaiting owner).
+As built, the bed and chair key poses start from Kimodo frames with contact corrections an agent wrote by hand:
+MQ22 replaces that, so no action needs hand-written pose numbers.
+
+| ID | Deliverable | Crate | Depends | Verify |
+|---|---|---|---|---|
+| MQ22 | Automatic key poses: a pose = a Kimodo frame (hub, take frame or `motiongen mine` result) + contact corrections computed from the furniture's own data (surface height, backrest, footprint, hand and foot targets) by the IK already in `poses.py`; no hand-written numbers per pose. The chair sit regenerated this way | scrib-motiongen | MQ10a | asserts printed; owner: one `level-life` scene, live toggle current vs automatic chair sit |
+| MQ23 | Scaling test: wall lean, counter lean, door push end to end on MQ22 (recipe, poses, pieces, slots, `level-life` props); cost report per action: agent minutes, GPU s, owner minutes, keep rate | scrib-motiongen, data, levels | MQ22 | report; owner check in `level-life` |
+| MQ13 | Review, stills first: `clip-preview --poses`, contact sheet of key poses on the real NPC with the prop, third person and eye view, reject/keep/tag/undo; pieces generated only from kept poses (target < 5 s per pose) | `mw_viewers_bevy` | MQ10a | exact list state; owner |
+| MQ11 | Gate profiles per family in `motiongen grade` (lying: no skate gate; seated: pelvis over the seat) | scrib-motiongen | MQ1 | exact on fixtures |
+| MQ6 | Review at scale: exception review in a live debug scene for ambient families (owner clicks what looks wrong, unclicked after N plays = maybe-pass) + trust by recipe (gates alone + 10 % spot check once a recipe's keep rate holds) | `mw_viewers_bevy`, scrib-motiongen | MQ13, MG9 | exact state; owner |
+| MQ24 | Mass production: an unattended loop over the AN25 family table (seats, lean, counter, doors, lever, ladder, workstations, AN31 reactions; carry and props after MG7b), then the style batches AN18-AN24 on the same pipeline | generation, data | MQ23, MQ13, MQ6, MG9, BG-183 | keep-rate table per family; owner batches |
+| MQ3 | MotionCritic trial (owner 2026-12-02 night: un-parked): adapter SOMA-77 -> SMPL, `motiongen critic` writes an advisory score into `grades.json`; within-group AUC vs the owner's loco1/loco2 verdicts, rejects caught, overlap with AG1 (bar: AUC >= 0.65 with signal left after AG1); weights local only | scrib-motiongen | AG1 | AUC table; ledger |
+| MQ17 | UniMate evaluation (1 day): the any-rig model (bipeds, quadrupeds, birds, insects, snakes, objects) on the Morrowind humanoid and one creature rig; text takes + in-betweens of the bed and chair key poses; quality vs Kimodo, VRAM, failures; evaluation only until owner Q6 (CC BY-NC checkpoints) | scrib-motiongen | MQ10a | note; ledger |
+| MQ18 | motionbricks-anything evaluation (1 day): its `creatures/` training loop, the spider model outside Godot, what training a creature needs (data, hours, GPU), whether it can train on our own clips | scrib-motiongen | MG8 | note; ledger |
+| MQ25 | Creature families: generated motion on creature and beast rigs with the tool MQ17/MQ18 picks | generation, data | MQ17 or MQ18, owner Q6 | owner |
+
+Order: MQ22, MQ23 (they set the per-action cost); MQ13, MQ11, MQ6 before any large batch; then MQ24. MQ3, MQ17 and MQ18
+run beside them (agents, 2026-12-02). Later: MQ12 combat spike, MQ14/MQ15 first person, MQ2, MQ16;
+parked MQ4-5, MQ7-8 (spec "Parked").
 
 **Later / parked:** motion matching; quadruped legs IN26 (TV-R2 parked); first-person body (3.4b); player limp (Q3).
 

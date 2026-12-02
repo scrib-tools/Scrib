@@ -2195,3 +2195,9 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-02 (owner, CB-21 FAIL): weapon hits must be physical: a blow pushes the character through Delirium; a tier-gated
   cosmetic stagger (Medium/Large only, small impulses) is not the integration asked for. Tonight's combat/Delirium/hit work
   is to be reviewed as a whole before more is built on it (owner: "sloppy work tonight").
+- 2026-12-02 (owner, motion quality): no mocap packs; generated motion covers combat and first person too, Morrowind
+  clips are a stopgap fallback to be removed. Plan: `bevyrrowind/docs/specs/motion-quality.md`, order in
+  `docs/roadmaps/anim.md` Stage 7: key poses are Kimodo frames with contact fixes computed from furniture data (MQ22), never hand-written per pose.
+- 2026-12-02 (owner): UniMate's CC BY-NC weights may be used locally to make clips that ship; the weights themselves are
+  never shipped, bundled or offered as a hosted service. motionbricks-anything models are trained locally to make clips,
+  never shipped. Generation stays offline; no agent judges a take's look or types pose numbers (motion-quality.md).
