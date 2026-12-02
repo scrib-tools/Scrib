@@ -161,4 +161,6 @@ spine) 0.2 cm in front of the backrest face). Headless join numbers: lie-down ->
 Owner 2026-12-02: (1) yes, flows correctly, but she floats a bit above the bed (BG-179); (2) NO: the sit leans backwards
 too much and the body clips the chair's backrest (BG-180); (3) yes; (4) yes. Status: partial.
 Re-check 2026-12-02 (wt/bed-fit): Q1 (does she lie ON the bed now, not floating: BG-179) and Q2 (does she sit upright
-against the backrest without passing through it: BG-180, all `seat.chair.b48` clips game-wide). Status: awaiting owner.
+against the backrest without passing through it: BG-180, all `seat.chair.b48` clips game-wide).
+Owner 2026-12-02 evening: "all good" (Q1 lies on the bed, Q2 sits upright on the chair). Nitpick: near the chair she often
+steps on it (foot IK) before turning 180 deg and sitting (BG-182). Status: pass.
