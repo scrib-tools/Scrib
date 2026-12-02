@@ -38,10 +38,11 @@ the part, then `partial_hit(|impulse|)`), the SDK's melee answer (`nm_agent_task
 | Behaviour-driven reactions | Rockstar: Euphoria "to enhance the physics-based reactions of both humans and animals" (Phil Hooker, RDR2; https://wccftech.com/rockstar-euphoria-evolved-rdr2/amp/); Euphoria runs "fast simulations of the game character's actual motor control, muscles and biomechanics" (GTA IV, https://www.gamedeveloper.com/pc/product-i-grand-theft-auto-iv-i-using-naturalmotion-s-euphoria); characters "use sensors to get information about the environment" (https://www.psu.com/news/psu-interviews-naturalmotion/) | Delirium's balancer, flinch and balance tasks answer every blow; world collision (slice D3) gives it the environment |
 | Partial ragdoll on a hit | UE5: "physics blend weight controls how much influence the Physics Asset will have"; its "Hit-Based Reaction" workflow raises the struck bone's simulation to 1 and blends back (https://dev.epicgames.com/documentation/en-us/unreal-engine/physics-driven-animation-in-unreal-engine); EA GDC 2018 "driven ragdolls that are able to follow animation and react believably to interactions" (https://gdcvault.com/play/1025210/Physics-Driven-Ragdolls-and-Animation, abstract) | `Partial::Legs`: the clip owns legs and root motion, the upper body is held toward the clip and gives along the push |
 | Push strength is authored data | GTA IV `weaponinfo.xml` per-weapon `<physics force=…>` (pistol 50, sniper 100; https://gta.wiki/w/WeaponInfo.xml/GTAIV); GTA V `weapons.meta` `ForceHitPed`: "the amount of 'push' that will be applied to NPCs" (https://github-wiki-see.page/m/5mods/tutorials/wiki/Basic-Editing-of-Weapons.meta); Delirium's own table `WEAPONS_DEFAULT` 25-90 N s (SDK, our fork) | `mw_combat::push`: a data formula, weights as tunables |
-| Ragdoll on the real world | Euphoria's environment sensing (above); everything else unsourced in this run (logged as a gap) | slice D3 |
+| Ragdoll on the real world | Euphoria's environment sensing (above); everything else unsourced in this run (logged as a gap) | D4: each body's own collision world holds the static triangles around it (a 6 m patch, taken again as it moves) |
 
-Gap kept open (`superfargoth/docs/specs/industry-audit.md` line to add with D3): no fetched source yet for the standard static-geometry
-query radius around a ragdoll; Delirium's own docs recommend triangles within ~15 m (`docs/modding.md` line 439 upstream).
+Gap kept open (`superfargoth/docs/specs/industry-audit.md`): no fetched source yet for the standard static-geometry query radius
+around a ragdoll; Delirium's own docs recommend triangles within ~15 m (`docs/modding.md` line 439 upstream), for one world shared by a
+street of walkers. D4 sized ours from our own travel and cost measurements instead (below).
 
 ## Design
 
@@ -90,13 +91,30 @@ rebuilt from the store (`mw_player_bevy::combat::read_tunables`; they were decla
 - Log lines (for checks, no picture): `delirium: tint on <e> took <N> N·s on <part>`, `delirium: tint on <e> broke (<event>):
   promoted`, `hit push: <N> N·s asked on <e>`.
 
-### D4 Real world collision (next)
+### D4 Real world collision (built 2026-12-04)
 
-`Collision::add_chunk` with the static triangles near the body instead of `add_floor(8 m)`: a framework query "static collider
-triangles within R of p" in `sf_physics_bevy` (no Delirium types), converted and fed by `mw_delirium_bevy` for takeovers and tints,
-`remove_chunk`/`add_chunk` as the body moves past half R. R from the measured travel (2.9 m at 150 N s, ledger), not Delirium's 15 m.
-0.9.3's contact `edge_law` and the 0.8.0 contact fix apply. Cost basis: a 20 000-triangle floor built in 5.7 ms (ledger AN40c):
-chunk builds go off the frame (the tint pool already builds off the frame).
+- Framework: `sf_physics::PhysicsWorld::static_triangles(centre, half, layers, out)` (`superfargoth/crates/sf_physics/src/near.rs`):
+  the fixed bodies in `layers` whose bounds meet the box, as triangles relative to the centre, world axes, wound outward. Meshes and
+  heightfields give only their triangles in the box (their BVH / grid), boxes, hulls and compounds every face; moving bodies (dynamic,
+  kinematic: doors, items) never (they are D6's contacts). No ragdoll or Delirium types.
+- Game core: `mw_delirium::ground` (`Patch`, `Ground`, `build`): the patch is one chunk of the body's own collision world in place of
+  the flat floor (`remove_chunk` of Delirium's fixed key, `add_chunk`). `Takeover::adopt_ground` / `TintAgent::adopt_ground` take a
+  world built off the frame; `Takeover::start_on` / `set_ground` load in place (tests). On the real ground a takeover's floor is the
+  ground under the pelvis, followed every step (its fall detection, the frame's height, the hand-back's placement); a tint's floor is
+  the patch's bottom (a part under it left the known world: the agent's check fails it).
+- Host: `mw_delirium_bevy::ground`: at the start of a takeover or tint, the active physics world's `Layer::WORLD` triangles around
+  the pelvis (query on the frame), turned into sim space, a collision world built on `AsyncComputeTaskPool` and adopted when ready
+  (a frame or two: the flat floor at the ground until then); asked again once the pelvis is half a patch from the last centre. No
+  physics world or an empty patch: the flat floor stays. `DeliriumStats.ground_{patches,adopted,triangles,query_us}`; log line
+  `delirium: <e> on the real ground: N triangles, floor ±z m`.
+- Size: patch 3 m each way, 3 m up and down (`ground::PATCH_HALF_M`, `PATCH_DEPTH_M`: capacities, `// tunables: const`, the same
+  footing as the old `FLOOR_HALF_M`), recentred at half: a limb's reach (1 m) plus the recentre's latency on every side. Cost grows
+  with the triangles twice: the load and every step (Delirium's contact grid has 8 m cells that each part scans; its neighbour cache
+  is rebuilt per chunk change). Measured (ledger 2026-12-04): query 28 µs for ~700 triangles; load 32 µs for 512, 0.64 ms for 2 000
+  (off the frame); takeover step 0.67 ms flat, 0.75 on 512 triangles, 1.05-1.26 on 2 000. Later, if dense patches show in the counters:
+  hand Delirium precomputed `Face`s (`add_chunk_faces`: no neighbour search) and clip big statics to the box.
+- 0.9.3's contact `edge_law` and the 0.8.0 contact fix apply as they are. Contacts are soft: under a 150 N s blow into a wall a part
+  sinks up to 7.7 cm for a few steps, a landing 6 cm into the floor (Delirium's own margin, the same on its flat floor).
 
 ### Later rows (plan for a loop; ROADMAP 3.2 stage "Delirium v2")
 
@@ -126,7 +144,7 @@ Removed: `mw.tint.{medium,large}.{intensity,impulse_ns}` (the tier tints).
 ## Performance
 
 Budget: a tint costs a balancing body's step, 0.44-0.53 ms per body per tick at 0.7.0 (ledger AN38); the cap (`anim.tint.cap`,
-AN42) bounds how many at once. Re-measured on 0.9.3: ledger `docs/ledger/physics.md` 2026-12-03. Every hit now asks, so the cap
+AN42) bounds how many at once. The real world (D4) adds to each step with the patch's triangles (D4 "Size"). Re-measured on 0.9.3: ledger `docs/ledger/physics.md` 2026-12-03. Every hit now asks, so the cap
 matters more: refused requests play the framework fallback kick.
 
 ## Tests
@@ -134,11 +152,17 @@ matters more: refused requests play the framework fallback kick.
 - `mw_delirium` `sim::tests::the_stand_in_table_matches_the_engine_slots`, `tasks::tests` (stand-in melee set read).
 - `mw_combat` `push::tests` (formula, abilities, override), `modern::tests::the_push_follows_abilities_and_weapon`, `tint::tests`.
 - `mw_player_bevy` `hit_tint::tests` (every tier with a push asks; scale wired).
-- `mw_delirium_bevy/tests/tint_hit.rs`: real skeleton, provider and pool from a written hit (reachability).
+- `mw_delirium_bevy/tests/tint_hit.rs`: real skeleton, provider and pool from a written hit (reachability); D4: a knockdown 0.3 m
+  from a 0.5 m step's edge (fixed boxes in the physics world) adopts its patch, lands and is placed on the lower ground; a stagger on
+  the real world adopts its patch and never fails.
+- D4: `sf_physics` `near_tests` (meshes, heightfields, rotated boxes, moving bodies excluded; cost), `mw_delirium` `ground::tests`
+  and `takeover_real_install` `a_body_knocked_off_a_step_lands_on_the_lower_ground`, `a_body_pushed_into_a_wall_stops_at_it`,
+  `ground_patch_cost` (measurement); `mw_exterior_bevy` `sparring_lab` `the_townspeople_stand_by_a_ledge_and_a_wall_the_ground_query_sees`.
 
 ## Verification (owner)
 
-Test scene `level-sparring` (kit tab "Push": hit push scale, push per blow): CB-22 in `bevyrrowind/docs/visual-checks/combat.md`.
+Test scene `level-sparring` (kit tab "Push": hit push scale, push per blow): CB-22 in `bevyrrowind/docs/visual-checks/combat.md`;
+D4: CB-23 (the townspeople, one on a 0.4 m ledge, one before a wall).
 
 ## Corrections to the research base
 

@@ -538,4 +538,43 @@ mod tests {
             eprintln!("{}: level {level_of:?}, outfit {outfit:?}", a.def.id);
         }
     }
+
+    /// CB-23 is reachable (Delirium v2 D4): townsperson-1 stands on the ledge's top 0.5 m from its east edge and
+    /// townsperson-2 0.75 m in front of the wall, both east of the start (a blow from the west pushes them over the edge,
+    /// into the wall); the level's collision, inserted as the game does (fixed meshes, `Layer::STATIC`), is what the
+    /// takeover's ground query (`PhysicsWorld::static_triangles`, the patch half size) finds around each of them: the
+    /// ledge's top and its east face beside the first, the wall's west face beside the second.
+    #[test]
+    fn the_townspeople_stand_by_a_ledge_and_a_wall_the_ground_query_sees() {
+        use sf_controller::{CollisionMesh, SurfaceId};
+        use sf_coords::{WorldPos, WorldTransform};
+        use sf_physics::{BodyDesc, Layer, MeshShape, PhysicsParams, PhysicsWorld, ShapeRef};
+        let (_, level) = crate::level::find(LEVEL).expect("the sparring level loads");
+        let object = |name: &str| level.objects.iter().find(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{name}"));
+        let (ledge, wall) = (object("ledge"), object("wall"));
+        assert!(ledge.collide && wall.collide, "both collide");
+        let start = level.spawn("start").expect("a start").at;
+        let (on_ledge, by_wall) = (level.spawn("townsperson-1").unwrap().at, level.spawn("townsperson-2").unwrap().at);
+        assert!(on_ledge.x > start.x && by_wall.x > start.x, "east of the start: struck from the west");
+        let mut world = PhysicsWorld::new(WorldPos::ORIGIN, PhysicsParams::default());
+        for o in level.objects.iter().filter(|o| o.collide) {
+            let data = o.mesh();
+            let mesh = CollisionMesh { positions: data.positions.clone(), triangles: data.triangles(), surfaces: vec![SurfaceId::DEFAULT; data.indices.len() / 3] };
+            let pose = WorldTransform { pos: WorldPos::from_f64(o.at.as_dvec3()), rotation: o.rotation(), scale: Vec3::ONE };
+            world.insert(&BodyDesc::fixed(pose, ShapeRef::Mesh(MeshShape::new(&mesh).expect("a mesh")), Layer::STATIC));
+        }
+        world.refresh_queries();
+        // The takeover's patch: 3 m each way, 3 m up and down (`mw_delirium::ground`, sim Z = world Y).
+        let half = Vec3::splat(3.0);
+        let normal = |t: &[Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).normalize();
+        let mut tris = Vec::new();
+        world.static_triangles(WorldPos::from_f64(on_ledge.as_dvec3()), half, Layer::WORLD, &mut tris);
+        let top = tris.iter().filter(|t| normal(t).y > 0.99 && t.iter().all(|v| v.y.abs() < 1e-3)).count();
+        let edge = tris.iter().filter(|t| normal(t).x > 0.99 && t.iter().all(|v| (v.x - 0.5).abs() < 1e-3)).count();
+        assert!(top >= 2 && edge >= 2, "the ledge's top under townsperson-1 and its east face 0.5 m behind ({top}, {edge})");
+        tris.clear();
+        world.static_triangles(WorldPos::from_f64(by_wall.as_dvec3()), half, Layer::WORLD, &mut tris);
+        let face = tris.iter().filter(|t| normal(t).x < -0.99 && t.iter().all(|v| (v.x - 0.75).abs() < 1e-3)).count();
+        assert!(face >= 2, "the wall's west face 0.75 m behind townsperson-2 ({face})");
+    }
 }

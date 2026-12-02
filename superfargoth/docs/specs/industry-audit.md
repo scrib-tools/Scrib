@@ -471,6 +471,12 @@ the 3-slice fix plan: `bevyrrowind/docs/research/cloud-weather-edges-2026-11-06.
 |---|---|---|---|
 | F1 | No uphill bias on fire spread: heat from a source is the same up and down a slope (only wind biases it); Far Cry 2's fire, per an unattributed write-up (original not found, U), spreads faster uphill. Fix: a `cos` term on the source -> target height difference in `wind_factor`'s product, a new `interact.fire.slope_bias` tunable | interaction-world-rules.md "Rules and fire shell (IN39)" | P2 |
 
+## Ragdolls on the real world (Delirium v2 D4, 2026-12-04)
+
+| # | Gap | Spec | Priority |
+|---|---|---|---|
+| R1 | No fetched source for how shipped active-ragdoll games size the static geometry a ragdoll collides with (Euphoria runs inside the game's own physics world; Delirium keeps its own per-world triangles, its docs suggest ~15 m for a shared street world). Ours: a 6 m patch per body, recentred at half, sized from our measured travel and step cost; revisit with a source | `bevyrrowind/docs/specs/delirium-reactions.md` D4 | P3 |
+
 ## Underwater caustics (U5-R, 2026-11-28)
 
 | # | Gap | Spec | Priority |

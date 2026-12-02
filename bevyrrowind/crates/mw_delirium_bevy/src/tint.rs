@@ -23,6 +23,8 @@
 //! - **Show** (`PostUpdate`, before Evaluate): the parts (interpolated by the fixed overstep) become the root's
 //!   `PhysicsPose`: weight = the envelope's, per joint by region (pelvis 0, legs `legs_weight`, upper body 1 inside the
 //!   tint's regions).
+//! - **World** (D4, `crate::ground`): each tint asks for the static triangles around the body at its start and again
+//!   once root motion carries it half a patch on; the pool's flat floor at the feet until the patch is adopted.
 //! - `PhysicsBodies.takeovers` = live, stepping takeovers, every tick.
 
 use std::collections::HashMap;
@@ -43,10 +45,11 @@ use sf_anim::tint::{TintKind, TintRegions};
 use sf_anim_bevy::tint::{ActiveTint, PhysicsBodies, TakeoverStarted, TintCapable, TintConfig, TintFeedback, TintPlugin, TintSystems, TintTarget};
 use sf_anim_bevy::{AnimSystems, Animator, PhysicsPose};
 use sf_character_bevy::CharacterBody;
-use sf_physics_bevy::{FrameQuery, world_frame};
+use sf_physics_bevy::{FrameQuery, Physics, world_frame};
 use sf_world_bevy::WorldspaceRoot;
 
-use crate::{DeliriumHit, DeliriumReaction, HUMAN_SKELETONS, Rig, SimFrame, Takeovers, lerp_parts, nearest_part, request};
+use crate::ground::GroundFeed;
+use crate::{DeliriumHit, DeliriumReaction, DeliriumStats, HUMAN_SKELETONS, Rig, SimFrame, Takeovers, lerp_parts, nearest_part, request};
 
 /// Adds the provider (and the framework's `TintPlugin` when missing).
 pub(crate) fn add(app: &mut App) {
@@ -104,6 +107,8 @@ struct LiveTint {
     seq: u32,
     /// The last blow taken (world point, world N s, part): a promotion carries it into the takeover.
     blow: Option<DeliriumHit>,
+    /// The real world around it (D4).
+    ground: GroundFeed,
 }
 
 /// Tints being stepped, per animated body.
@@ -180,6 +185,7 @@ fn provide(
     fixed: Res<Time<Fixed>>,
     config: Res<TintConfig>,
     (mut pool, mut lives, takeovers): (ResMut<TintPool>, ResMut<LiveTints>, Res<Takeovers>),
+    (physics, mut stats): (Option<Res<Physics>>, ResMut<DeliriumStats>),
     mut bodies: ResMut<PhysicsBodies>,
     tints: Query<(Entity, &ActiveTint, &TintTarget, &Animator, &TintBody)>,
     (frames, roots): (FrameQuery, Query<&WorldspaceRoot>),
@@ -213,7 +219,10 @@ fn provide(
         let parts = target_parts(&body.rig, animator, &target.0, &sim, &frame);
         agent.start(&parts, None, body.breaks);
         lives.taken += 1;
-        lives.live.insert(e, LiveTint { agent, body: body.clone(), sim, frames: [parts.clone(), parts], seq: 0, blow: None });
+        // The real world around it, built off the frame (D4): the pool's flat floor at the feet until then.
+        let mut ground = GroundFeed::default();
+        ground.ask(physics.as_deref(), &sim, parts[0].translation, None, &mut stats);
+        lives.live.insert(e, LiveTint { agent, body: body.clone(), sim, frames: [parts.clone(), parts], seq: 0, blow: None, ground });
     }
     let divisor = u64::from(config.settings.step_divisor.max(1));
     if lives.tick % divisor != 0 {
@@ -226,7 +235,12 @@ fn provide(
     for (e, l) in &mut lives.live {
         let Ok((_, tint, target, animator, _)) = tints.get(*e) else { continue };
         let Some((_, frame, _)) = world_frame(*e, &frames, &roots) else { continue };
+        if let Some((world, ground)) = l.ground.poll() {
+            l.agent.adopt_ground(world, ground);
+            stats.ground_adopted += 1;
+        }
         let parts = target_parts(&l.body.rig, animator, &target.0, &l.sim, &frame);
+        l.ground.ask(physics.as_deref(), &l.sim, parts[0].translation, l.agent.ground_wanted(), &mut stats);
         l.agent.follow(&parts);
         if tint.kind != TintKind::Stagger {
             l.agent.set_strength(tint.sample.strength);

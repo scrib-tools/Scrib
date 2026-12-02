@@ -7,6 +7,7 @@
 //!
 //! - [`TintAgent::new`]: one agent standing in the bind pose at the sim origin, facing +Y (sim = authoring axes),
 //!   in its own floor world ([`crate::sim::FLOOR_HALF_M`]): the build the provider does off the frame (its pool).
+//!   [`TintAgent::set_ground`] swaps that floor for the real world's triangles around the body (D4).
 //! - [`TintAgent::start`]: the pooled agent moves to the clip's parts (one set of bodies, with the clip's velocity) and
 //!   the partial ragdoll starts. [`TintAgent::follow`] feeds the clip each tick, [`TintAgent::set_strength`] the
 //!   envelope, [`TintAgent::hit`] a blow, [`TintAgent::step`] one step and the health check.
@@ -25,6 +26,7 @@ use delirium::ragdoll::{Build, Ragdoll};
 use sf_anim::tint::TintRegions;
 
 use crate::Body;
+use crate::ground::{Ground, Patch};
 use crate::sim::{SpawnPose, spawn};
 use crate::takeover::{Rules, velocity};
 
@@ -61,8 +63,10 @@ pub struct TintAgent {
     pub world: Collision,
     pub agent: Agent,
     pub partial: Partial,
-    /// The floor, sim z.
+    /// The floor, sim z (the flat floor's; on the real ground, the bottom of its patch).
     pub floor: f32,
+    /// The real world around the body (D4), once the host gave one ([`TintAgent::set_ground`]).
+    pub ground: Ground,
     strength: f32,
 }
 
@@ -85,7 +89,7 @@ impl TintAgent {
         let agent = Agent::new(&spawned.build, doll, Quat::IDENTITY, seed);
         let mut world = Collision::default();
         world.add_floor(0.0, 0.0, 0.0, crate::sim::FLOOR_HALF_M, 0);
-        TintAgent { build: spawned.build, world, agent, partial: Partial::new(Mode::Legs), floor: 0.0, strength: 1.0 }
+        TintAgent { build: spawned.build, world, agent, partial: Partial::new(Mode::Legs), floor: 0.0, ground: Ground::default(), strength: 1.0 }
     }
 
     /// Starts the tint at `parts` (sim space, one frame per part), moving from `previous` (`dt` earlier) when known;
@@ -102,6 +106,32 @@ impl TintAgent {
         self.partial.breaks = breaks;
         self.partial.start(&mut self.agent);
         self.strength = 1.0;
+    }
+
+    /// The real world around the body (sim space) in place of the pool's flat floor (D4); a part under the patch's
+    /// bottom then fails the tint (it left the known world). Whether it loaded (an empty patch keeps the floor).
+    pub fn set_ground(&mut self, patch: &Patch) -> bool {
+        let loaded = self.ground.load(&mut self.world, patch);
+        if let Some(bottom) = self.ground.bottom().filter(|_| loaded) {
+            self.floor = bottom;
+        }
+        loaded
+    }
+
+    /// Adopts a collision world built off the frame from a patch ([`crate::ground::build`]) in place of its own (the
+    /// pool's flat floor, or the last patch).
+    pub fn adopt_ground(&mut self, world: Collision, ground: Ground) {
+        self.world = world;
+        self.ground = ground;
+        if let Some(bottom) = self.ground.bottom() {
+            self.floor = bottom;
+        }
+    }
+
+    /// Where the host should take a new patch (sim space): the pelvis once it moved half a patch (root motion carries a
+    /// tinted body along); `None` inside it or on the flat floor.
+    pub fn ground_wanted(&self) -> Option<Vec3> {
+        self.ground.wants(self.agent.doll.frames().next()?.translation)
     }
 
     /// The clip's parts this tick (sim space): the legs' keyframes and the upper body's target.

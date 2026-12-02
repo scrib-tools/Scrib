@@ -5,11 +5,13 @@
 // `dummy` is a standing training dummy to hit back at off to the side. Two townspeople (Morrowind.esm
 // commoners, level actors: walkers standing on their spawn) wait 4 m to the east: near the player's drawn
 // weapon they become fighters (combat C17a, `mw_player_bevy::npc_fighters`; owner check CB-17a) that take
-// hits, flinch, fall to the knockdown blow (I) and die; they never strike back (no AI yet).
+// hits, flinch, fall to the knockdown blow (I) and die; they never strike back (no AI yet). The first stands on a
+// 0.4 m ledge 0.5 m from its east edge, the second 0.75 m in front of a wall (Delirium v2 D4, owner check CB-23):
+// struck from the west, a hard blow throws the one off the ledge onto the floor below and the other into the wall.
 // Open with `bevyrrowind scene level-sparring`.
 (
     name: "sparring",
-    description: "40 m floor; a sparring dummy 3 m ahead of the start that strikes when the player comes within 2 m, a standing dummy 6 m off, two townspeople 4 m east to strike",
+    description: "40 m floor; a sparring dummy 3 m ahead of the start that strikes when the player comes within 2 m, a standing dummy 6 m off, two townspeople 4 m east to strike (one on a 0.4 m ledge, one before a wall)",
     weather: Some("clear"),
     // The player's sword (Morrowind.esm `iron longsword`), shown while drawn (F); the sparring dummy
     // holds it too, always drawn.
@@ -23,13 +25,18 @@
         (name: "sparring", at: (0.0, 0.0, 1.0), yaw: 180.0),
         (name: "dummy", at: (-6.0, 0.0, 2.0), yaw: 90.0),
         // Facing west, toward the start.
-        (name: "townsperson-1", at: (4.0, 0.0, 5.0), yaw: -90.0),
+        // On the ledge, 0.5 m from its east edge (x 4.5).
+        (name: "townsperson-1", at: (4.0, 0.4, 5.0), yaw: -90.0),
         (name: "townsperson-2", at: (4.0, 0.0, 8.0), yaw: -90.0),
     ],
     objects: [
         (name: "floor", shape: Ground(size: (40.0, 40.0))),
         // A 2 m scale post beside the sparring dummy.
         (name: "post-2m", shape: Cylinder(radius: 0.1, height: 2.0), at: (1.5, 0.0, 1.0), material: White),
+        // D4 (CB-23): a 0.4 m ledge (x 1.5-4.5, z 4-6; walk up from the west) under townsperson-1, and a wall
+        // (west face at x 4.75) 0.75 m behind townsperson-2.
+        (name: "ledge", shape: Box(size: (3.0, 0.4, 2.0)), at: (3.0, 0.0, 5.0), material: Blue),
+        (name: "wall", shape: Box(size: (0.3, 2.5, 3.0)), at: (4.9, 0.0, 8.0), material: Grey),
     ],
     actors: [
         (id: "vodunius nuccius", spawn: "townsperson-1"),

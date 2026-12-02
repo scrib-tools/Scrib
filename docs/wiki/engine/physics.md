@@ -73,8 +73,11 @@ Delirium's flinch task, `MELEE` set, 70 %, else its balance task; stand-in task 
 Takeovers write `TakeoverStarted` and `PhysicsBodies.takeovers` counts them for the cap. Every landed, unguarded combat blow
 on a fighter asks for a `Stagger` with the rules' push (`HitLanded::push`, formula `mw_combat/src/push.rs`: base x mv x weapon x
 Strength/skill / footing from Agility and stamina; `mw.tint.hit.scale` 0 = off), `mw_player_bevy/src/hit_tint.rs`
-(spec `bevyrrowind/docs/specs/delirium-reactions.md`; reachability: `mw_delirium_bevy/tests/tint_hit.rs`). Every takeover and tint agent steps on its own flat floor of 1 m
-squares, 8 m each way (`mw_delirium/src/sim.rs` `FLOOR_HALF_M`; 50 m cost 5.7 ms per start, now 0.2; AN40c).
+(spec `bevyrrowind/docs/specs/delirium-reactions.md`; reachability: `mw_delirium_bevy/tests/tint_hit.rs`). Every takeover and tint agent starts on its own flat floor of 1 m
+squares, 8 m each way (`mw_delirium/src/sim.rs` `FLOOR_HALF_M`; 50 m cost 5.7 ms per start, now 0.2; AN40c), then (D4,
+`mw_delirium_bevy/src/ground.rs`, core `mw_delirium/src/ground.rs`) adopts a collision world built off the frame from the static
+triangles around its pelvis (`PhysicsWorld::static_triangles`, `sf_physics/src/near.rs`: fixed `Layer::WORLD` bodies in a box, 3 m
+each way and up/down), asked again once the pelvis is half a patch away; on it a takeover's floor is the ground under the pelvis.
 
 ## Bevy features used
 

@@ -237,3 +237,89 @@ fn a_hard_hit_breaks_into_the_takeover() {
     assert_eq!(log.requests, 1, "one request");
     assert!(held.is_some(), "the takeover took the fighter (PhysicsHeld on its action body)");
 }
+
+/// D4 (spec `delirium-reactions.md`): the real world under the takeover. The fighter stands 0.3 m from the edge of a
+/// 0.5 m step (fixed boxes in the active physics world, as a level's or a cell's statics); a knockdown blow along -Z
+/// takes it over on its flat floor, the host asks the physics world for the static triangles around it, builds its
+/// collision world off the frame and the takeover adopts it; the body goes over the edge, lies on the lower ground
+/// (not through it, not hovering at the upper level's height) and is handed back there: the action body is placed on
+/// the lower ground.
+#[test]
+fn a_knocked_down_fighter_lands_on_the_lower_step_of_the_real_world() {
+    use mw_delirium_bevy::{DeliriumHandedBack, DeliriumHit, DeliriumReaction, DeliriumStats};
+
+    let Some(asset) = asset() else { return };
+    let mut s = scene(&asset);
+    step_world(&mut s);
+    s.app.init_resource::<Handed>().add_systems(Last, |mut m: MessageReader<DeliriumHandedBack>, mut h: ResMut<Handed>| h.0.extend(m.read().map(|m| m.how)));
+    // A knockdown with the push: the takeover's own path (combat's knockdown blow asks it so).
+    let hit = DeliriumHit { point: s.at.offset(Vec3::new(0.0, 1.3, 0.0)), impulse: Vec3::NEG_Z * 80.0, part: None, joint: None };
+    s.app.world_mut().entity_mut(s.root).insert(DeliriumReaction { hit: Some(hit), knock_down: true, ..DeliriumReaction::default() });
+    let mut frames = 0;
+    while s.app.world().resource::<Handed>().0.is_empty() {
+        s.app.update();
+        frames += 1;
+        assert!(frames < 1800, "never handed back (30 s)");
+    }
+    let w = s.app.world();
+    let stats = *w.resource::<DeliriumStats>();
+    let feet = w.get::<ActionBody>(s.root).unwrap().loco.position;
+    let y = WorldPos::ORIGIN.delta_f32(feet).y;
+    eprintln!(
+        "handed back {:?} after {frames} frames; {} patches, last {} triangles ({:.0} us query); action body placed at y {y:+.2}, z {:+.2}",
+        w.resource::<Handed>().0,
+        stats.ground_patches,
+        stats.ground_triangles,
+        stats.ground_query_us,
+        WorldPos::ORIGIN.delta_f32(feet).z
+    );
+    assert!(stats.ground_patches >= 1 && stats.ground_triangles >= 12, "the real world was asked for: {stats:?}");
+    assert_eq!(stats.ground_adopted, stats.ground_patches, "and adopted: {stats:?}");
+    assert_eq!(w.resource::<Handed>().0, vec![mw_delirium::HandBack::Fallen], "down, then the get-up");
+    assert!((y + 0.5).abs() < 0.1, "placed on the lower ground (y {y:+.2})");
+}
+
+#[derive(Resource, Default)]
+struct Handed(Vec<mw_delirium::HandBack>);
+
+/// The step of the D4 tests as fixed boxes in the active physics world: the upper level (top at y 0) for z > 4.7, the
+/// lower one (top at -0.5) for z < 4.7; the fighter at z 5 faces the attacker at z 6, a blow pushes it along -Z.
+fn step_world(s: &mut Scene) {
+    use sf_physics_bevy::Physics;
+    use sf_physics_bevy::sf_physics::{BodyDesc, Layer, ShapeRef};
+    let ws = WorldspaceId::new("test");
+    let mut physics = Physics::default();
+    let block = |centre: Vec3, half: Vec3| BodyDesc::fixed(sf_coords::WorldTransform::from_pos(WorldPos::ORIGIN.offset(centre)), ShapeRef::Box(half), Layer::STATIC);
+    physics.insert(&ws, &block(Vec3::new(10.0, -0.5, 9.7), Vec3::new(5.0, 0.5, 5.0)));
+    physics.insert(&ws, &block(Vec3::new(10.0, -1.0, -0.3), Vec3::new(5.0, 0.5, 5.0)));
+    physics.worlds.set_active(Some(ws));
+    physics.worlds.active_world_mut().unwrap().refresh_queries();
+    s.app.insert_resource(physics);
+}
+
+/// D4 on the partial ragdoll: a stagger on the real world asks for its patch, adopts it and runs to its end without
+/// failing the agent's check (a part under the patch's bottom would).
+#[test]
+fn a_stagger_on_the_real_world_takes_its_patch() {
+    let Some(asset) = asset() else { return };
+    let mut s = scene(&asset);
+    step_world(&mut s);
+    let mut frames = 0;
+    while s.app.world().resource::<TintPool>().ready(SKELETON) == 0 {
+        s.app.update();
+        frames += 1;
+        assert!(frames < 2000, "the pool never filled");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    large_hit(&mut s, 35.0);
+    for _ in 0..120 {
+        s.app.update();
+    }
+    let w = s.app.world();
+    let stats = w.resource::<mw_delirium_bevy::DeliriumStats>();
+    let log = w.resource::<Log>();
+    assert_eq!((log.requests, log.ready, log.failed), (1, 1, 0), "one stagger, stepped, never failed");
+    assert!(stats.ground_patches >= 1 && stats.ground_triangles >= 12, "the stagger asked for its patch: {stats:?}");
+    assert_eq!(stats.ground_adopted, stats.ground_patches, "and stood on it: {stats:?}");
+    assert!(w.get::<ActiveTint>(s.body).is_none(), "ended");
+}

@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use glam::{Affine3A, Vec2};
 
+use mw_delirium::delirium::collision::Collision;
 use mw_delirium::delirium::prelude::*;
 use mw_delirium::sim::DT;
 use mw_delirium::takeover::pick;
@@ -893,4 +894,152 @@ fn takeover_knee_sink() {
             }
         }
     }
+}
+
+/// The 12 outward-wound faces of the box `lo..hi` (sim space, Z up): a static block as the framework hands it over.
+fn cuboid(lo: Vec3, hi: Vec3) -> Vec<[Vec3; 3]> {
+    let corner = |i: usize| Vec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z });
+    let centre = (lo + hi) / 2.0;
+    let mut out = Vec::new();
+    for axis in 0..3 {
+        for side in 0..2 {
+            let face: Vec<usize> = (0..8).filter(|i| (i >> axis) & 1 == side).collect();
+            // Z-order to a cycle.
+            let quad = [corner(face[0]), corner(face[1]), corner(face[3]), corner(face[2])];
+            for t in [[quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]] {
+                let n = (t[1] - t[0]).cross(t[2] - t[0]);
+                out.push(if n.dot((t[0] + t[1] + t[2]) / 3.0 - centre) > 0.0 { t } else { [t[0], t[2], t[1]] });
+            }
+        }
+    }
+    out
+}
+
+/// A pushed takeover on a real-world patch (D4): `(lowest part centre z ever, pelvis at the end, hand-back, floor at the
+/// end, farthest part surface along +X ever)`.
+fn ground_run(f: &Fixture, patch: &mw_delirium::ground::Patch, impulse: Vec3, outcome: Outcome, secs: f32) -> (f32, Vec3, Option<HandBack>, f32, f32) {
+    let (parts, prev) = rest_parts(f, Vec3::ZERO);
+    let mut t = Takeover::start_on(&f.body, &parts, Some((&prev, DT)), None, 0.0, Some(patch), 0.3, Rules::default());
+    assert!(t.ground.real() && t.floor.abs() < 0.02, "on the patch's top, floor {}", t.floor);
+    let at = t.frames()[10].translation;
+    t.hit(10, at, impulse, outcome);
+    let (mut lowest, mut farthest, mut out, mut sink, mut deep) = (f32::MAX, f32::MIN, None, f32::MIN, 0);
+    for _ in 0..(secs / DT) as u32 {
+        out = t.step(DT);
+        for (k, p) in t.frames().iter().enumerate() {
+            assert!(p.translation.is_finite(), "part {k} not finite");
+            lowest = lowest.min(p.translation.z);
+            // The part's surface farthest along +X (capsule along its frame's Y, or box).
+            let (def, m) = (&t.build.parts[k], Mat3::from_quat(p.rotation));
+            let reach = match def.boxed {
+                Some(e) => m.x_axis.x.abs() * e.x + m.y_axis.x.abs() * e.y + m.z_axis.x.abs() * e.z,
+                None => (m.y_axis.x * def.half).abs() + def.radius,
+            };
+            farthest = farthest.max(p.translation.x + reach);
+            let down = match def.boxed {
+                Some(e) => m.x_axis.z.abs() * e.x + m.y_axis.z.abs() * e.y + m.z_axis.z.abs() * e.z,
+                None => (m.y_axis.z * def.half).abs() + def.radius,
+            };
+            sink = sink.max(t.floor - (p.translation.z - down));
+            deep += usize::from(p.translation.x + reach > 0.63);
+        }
+        if out.is_some() {
+            break;
+        }
+    }
+    println!("  deepest surface under the floor {sink:+.3} m; part-steps past x 0.63: {deep}");
+    (lowest, t.frames()[0].translation, out, t.floor, farthest)
+}
+
+/// D4 (spec `delirium-reactions.md`): a body knocked off a 0.5 m step lands on the lower ground and lies on it, not
+/// through it; its floor follows the ground under the pelvis down the step, and it gets up there.
+#[test]
+fn a_body_knocked_off_a_step_lands_on_the_lower_ground() {
+    let Some(f) = fixture() else { return };
+    // The upper level (the body stands at the origin, 0.3 m from the edge at x = 0.3), the lower one 0.5 m down.
+    let mut triangles = cuboid(Vec3::new(-4.0, -4.0, -1.0), Vec3::new(0.3, 4.0, 0.0));
+    triangles.extend(cuboid(Vec3::new(0.3, -4.0, -1.5), Vec3::new(4.0, 4.0, -0.5)));
+    let patch = mw_delirium::ground::Patch { centre: Vec3::ZERO, triangles };
+    let (lowest, pelvis, out, floor, _) = ground_run(f, &patch, Vec3::X * 80.0, Outcome::KnockDown, 25.0);
+    println!("off the step: lowest part {lowest:+.2} m, pelvis {pelvis}, floor {floor:+.2}, {out:?}");
+    assert!(pelvis.x > 0.3, "the body went over the edge (pelvis x {:+.2})", pelvis.x);
+    assert!((floor + 0.5).abs() < 0.05, "the floor followed it down the step ({floor:+.2})");
+    assert!(lowest > -0.5 - 0.15, "no part through the lower ground (lowest centre {lowest:+.2} m)");
+    assert_eq!(out, Some(HandBack::Fallen), "down, then the get-up");
+}
+
+/// D4: a body pushed hard into a wall 0.6 m behind it stops at the wall: no part passes into it, and it is handed back.
+#[test]
+fn a_body_pushed_into_a_wall_stops_at_it() {
+    let Some(f) = fixture() else { return };
+    let mut triangles = cuboid(Vec3::new(-4.0, -4.0, -1.0), Vec3::new(4.0, 4.0, 0.0));
+    triangles.extend(cuboid(Vec3::new(0.6, -4.0, 0.0), Vec3::new(0.9, 4.0, 2.5)));
+    let patch = mw_delirium::ground::Patch { centre: Vec3::ZERO, triangles };
+    for outcome in [Outcome::React, Outcome::KnockDown] {
+        let (lowest, pelvis, out, _, farthest) = ground_run(f, &patch, Vec3::X * 150.0, outcome, 25.0);
+        println!("into the wall ({outcome:?}): deepest part surface x {farthest:+.3} (wall at +0.6), pelvis {pelvis}, lowest {lowest:+.2}, {out:?}");
+        // Sanity (no tuned limit): a contact may sink a few centimetres under a 150 N s blow, never through.
+        assert!(farthest < 0.6 + 0.1, "{outcome:?}: a part went into the wall (surface x {farthest:+.3})");
+        assert!(lowest > -0.15, "{outcome:?}: a part through the floor ({lowest:+.2})");
+        assert!(out.is_some_and(|h| h != HandBack::Exploded), "{outcome:?}: handed back ({out:?})");
+    }
+}
+
+/// D4 cost: loading a patch into the body's world (replacing the flat floor) and a step on it, for patches the size
+/// of real ones (0.5 m terrain over the 8 m patch: 512 triangles; plus 1500 small static triangles, a dense town
+/// patch), against the flat floor.
+#[test]
+#[ignore = "measurement: patch load us by triangle count; takeover start and step ms, real patch vs flat floor"]
+fn ground_patch_cost() {
+    let Some(f) = fixture() else { return };
+    let (parts, prev) = rest_parts(f, Vec3::ZERO);
+    let terrain = |n: usize, cell: f32| -> Vec<[Vec3; 3]> {
+        let h = n as f32 * cell / 2.0;
+        let p = |i: usize, j: usize| Vec3::new(i as f32 * cell - h, j as f32 * cell - h, 0.02 * ((i * 7 + j * 3) % 5) as f32);
+        (0..n).flat_map(|i| (0..n).flat_map(move |j| [[p(i, j), p(i + 1, j), p(i + 1, j + 1)], [p(i, j), p(i + 1, j + 1), p(i, j + 1)]])).collect()
+    };
+    let clutter: Vec<[Vec3; 3]> = (0..125).flat_map(|k| {
+        let at = Vec3::new((k % 11) as f32 * 0.7 - 3.5, (k / 11) as f32 * 0.7 - 3.5, 0.0);
+        cuboid(at + Vec3::new(0.0, 0.0, 0.0), at + Vec3::new(0.2, 0.2, 0.3 + (k % 3) as f32 * 0.4))
+    }).collect();
+    for (name, triangles) in [("terrain 512", terrain(16, 0.5)), ("terrain 2048", terrain(32, 0.25)), ("terrain 512 + clutter 1500", [terrain(16, 0.5), clutter.clone()].concat())] {
+        let patch = mw_delirium::ground::Patch { centre: Vec3::ZERO, triangles };
+        let mut loads = Vec::new();
+        for _ in 0..40 {
+            let mut world = Collision::default();
+            let mut g = mw_delirium::ground::Ground::default();
+            let t0 = Instant::now();
+            g.load(&mut world, &patch);
+            loads.push(t0.elapsed().as_secs_f64() * 1e6);
+        }
+        loads.sort_by(f64::total_cmp);
+        let mut starts = Vec::new();
+        let mut t = None;
+        for _ in 0..10 {
+            let t0 = Instant::now();
+            t = Some(Takeover::start_on(&f.body, &parts, Some((&prev, DT)), None, 0.0, Some(&patch), 0.3, Rules { max_secs: 1e9, ..Rules::default() }));
+            starts.push(t0.elapsed().as_secs_f64() * 1e3);
+        }
+        starts.sort_by(f64::total_cmp);
+        let mut t = t.unwrap();
+        let t0 = Instant::now();
+        for _ in 0..300 {
+            t.step(DT);
+        }
+        let step = t0.elapsed().as_secs_f64() * 1e3 / 300.0;
+        println!("{name}: {} triangles, load {:.0} us median ({:.0} max), start {:.2} ms median, step {step:.3} ms", patch.triangles.len(), loads[20], loads[39], starts[5]);
+    }
+    let mut starts = Vec::new();
+    for _ in 0..10 {
+        let t0 = Instant::now();
+        drop(Takeover::start(&f.body, &parts, Some((&prev, DT)), None, 0.0, 0.3, Rules::default()));
+        starts.push(t0.elapsed().as_secs_f64() * 1e3);
+    }
+    starts.sort_by(f64::total_cmp);
+    let mut t = Takeover::start(&f.body, &parts, Some((&prev, DT)), None, 0.0, 0.3, Rules { max_secs: 1e9, ..Rules::default() });
+    let t0 = Instant::now();
+    for _ in 0..300 {
+        t.step(DT);
+    }
+    println!("flat floor: start {:.2} ms median, step {:.3} ms", starts[5], t0.elapsed().as_secs_f64() * 1e3 / 300.0);
 }

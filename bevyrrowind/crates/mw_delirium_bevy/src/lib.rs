@@ -35,9 +35,11 @@
 //!   DE-1); lying, the body is relaxed (`bodyRelax`). Then the frame moves under that pose's pelvis (yaw and
 //!   translation only, `get_up_root` without its roll) and the get-up plays out of the lying pose. The root takes the body's move (the walkers'
 //!   knockdown glue) and wakes; [`DeliriumHandedBack`] tells the host.
-//! - **World**: one flat floor at the ground under the pelvis (one ray down through the walkers' [`Physics`] ground
-//!   probe; no physics or no hit: the mover's render height), lowered to the lowest part when the pose starts below it
-//!   (on a slope, the downhill foot). Next: copy the Rapier statics around the actor.
+//! - **World** (D4, `ground`): first a flat floor at the ground under the pelvis (one ray down through the walkers'
+//!   [`Physics`] ground probe; no physics or no hit: the mover's render height), lowered to the lowest part when the
+//!   pose starts below it (on a slope, the downhill foot); then, built off the frame and adopted a frame or two later,
+//!   the active physics world's static triangles (statics and terrain) around the pelvis, asked again once it is half a
+//!   patch away. On the real ground the floor (the frame's height, the hand-back's) is the ground under the pelvis.
 //! - **Click-to-push** ([`DeliriumPlugin::click`], dev builds): in the free camera only (F11; `PlayerMode` off: in the
 //!   player's views the left click is the attack), left click on a human NPC picks the Delirium part under the screen
 //!   centre (capsules; the cursor is grabbed there, a dot marks it) and takes it over with an impulse there along the view ray (Ctrl 20, plain 45, Shift 80 N s); on a
@@ -55,6 +57,7 @@
 //! A death needs no placement (never handed back): a fighter's corpse, stripped of its action body by combat, is
 //! still taken.
 
+mod ground;
 pub mod tint;
 
 use std::collections::HashMap;
@@ -302,6 +305,12 @@ pub struct DeliriumStats {
     /// Last fixed tick's Delirium time over every live character, and the peak, µs.
     pub step_us: f32,
     pub peak_step_us: f32,
+    /// Real-world patches asked for (D4: takeovers and tints) and adopted, the last one's triangles and its physics
+    /// query, µs.
+    pub ground_patches: usize,
+    pub ground_adopted: usize,
+    pub ground_triangles: usize,
+    pub ground_query_us: f32,
 }
 
 /// A skeleton's Delirium character and its authored build (for picks before a takeover).
@@ -384,6 +393,8 @@ struct Live {
     /// The action body that places this character ([`PhysicsHeld`] while taken; the root or its parent), `None`: a
     /// walker's mover on the root, or a corpse.
     action: Option<Entity>,
+    /// The real world around it (D4).
+    ground: ground::GroundFeed,
 }
 
 #[derive(Resource, Default)]
@@ -578,6 +589,9 @@ fn start(
             .and_then(|g| g.probe_one(ProbeQuery::down(sim.world_point(parts[0].translation), GROUND_RAY)))
             .map_or(0.0, |hit| sim.sim_point(hit.point).z);
         let mut takeover = Takeover::start(&rig.body, &parts, Some((&before, prev.secs.max(1e-3))), Some((scale, weight)), ground_z, seed, Rules::default());
+        // The real world around it, built off the frame (D4): the flat floor at the ground until it is adopted.
+        let mut feed = ground::GroundFeed::default();
+        feed.ask(ground.as_deref(), &sim, parts[0].translation, None, &mut stats);
         // Down, it takes the get-up nearest the way it lies, rolling over to its first pose only past the tolerance
         // (DE-1: no turn left to the blend).
         // An action character gets up through combat's own get-up move (`Knockout@tail`): only that one.
@@ -652,6 +666,7 @@ fn start(
                 get_ups,
                 shapes,
                 action,
+                ground: feed,
             },
         );
     }
@@ -660,13 +675,22 @@ fn start(
 
 /// One Delirium step per fixed tick.
 #[allow(clippy::needless_pass_by_value)]
-fn step(fixed: Res<Time<Fixed>>, mut takeovers: ResMut<Takeovers>, mut stats: ResMut<DeliriumStats>) {
+fn step(fixed: Res<Time<Fixed>>, mut takeovers: ResMut<Takeovers>, mut stats: ResMut<DeliriumStats>, physics: Option<Res<Physics>>) {
     let dt = fixed.delta_secs();
     let t0 = Instant::now();
     for (root, l) in &mut takeovers.live {
         if l.hand_back.is_some() || l.takeover.settled() {
             continue;
         }
+        // The real world (D4): adopt a patch built off the frame; ask again once the pelvis left half of it.
+        if let Some((world, ground)) = l.ground.poll() {
+            let n = ground.triangles;
+            l.takeover.adopt_ground(world, ground);
+            stats.ground_adopted += 1;
+            info!("delirium: {root} on the real ground: {n} triangles, floor {:+.2} m", l.takeover.floor);
+        }
+        let pelvis = l.frames[1][0].translation;
+        l.ground.ask(physics.as_deref(), &l.sim, pelvis, l.takeover.ground_wanted(), &mut stats);
         for (part, at, impulse) in l.pushes.drain(..) {
             l.takeover.push(part, at, impulse);
         }

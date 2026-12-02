@@ -23,6 +23,7 @@ pub mod cook;
 mod debug;
 mod joint;
 mod layer;
+mod near;
 mod pontoons;
 mod push;
 mod probe;
@@ -38,6 +39,7 @@ pub use carry::{CarryEnd, CarryParams, Carrier, GrabMode, GrabResult, HolderLimi
 pub use character::{CharacterShape, PushParams, Pushed, impact_impulse};
 pub use joint::{Drive, JointDesc, JointId, JointKind, JointSolver};
 pub use layer::Layer;
+pub use near::NearCount;
 pub use pontoons::{Pontoon, PontoonParams};
 pub use probe::PhysicsProbe;
 pub use cook::{BodyShape, BodySource, FitSettings, PartShape, ShapePart};
@@ -67,6 +69,8 @@ mod ground_velocity_tests;
 mod probe_contacts_tests;
 #[cfg(test)]
 mod overlap_tests;
+#[cfg(test)]
+mod near_tests;
 #[cfg(test)]
 mod pontoons_tests;
 #[cfg(test)]

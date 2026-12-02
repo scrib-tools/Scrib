@@ -9,6 +9,7 @@
 //! - [`takeover`]: an animated character taken over from its pose, and when to hand it back (slice 2a);
 //!   [`takeover::pick`] finds the part under a ray.
 //! - [`tint`]: the partial ragdoll a physics tint runs on (legs on the clip, upper body physical; `AN40b`).
+//! - [`ground`]: the real world's static triangles around a body, its collision world in place of the flat floor (D4).
 //! - [`proxies`]: the parts as the framework's shape set, for the body proxies balls and props hit while Delirium
 //!   holds a body (character-shapes S3).
 //!
@@ -21,6 +22,7 @@
 //! Licence: GPL-3.0-only (links delirium-physics; `body` ports skyrim-delirium code, see its module docs).
 
 pub mod body;
+pub mod ground;
 pub mod pose;
 pub mod proxies;
 pub mod sim;

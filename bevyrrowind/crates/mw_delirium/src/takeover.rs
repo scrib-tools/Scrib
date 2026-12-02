@@ -37,6 +37,7 @@ use delirium::prelude::*;
 use delirium::ragdoll::{Build, PartDef, Ragdoll};
 
 use crate::Body;
+use crate::ground::{Ground, PATCH_DEPTH_M, Patch};
 use crate::sim::install;
 
 /// Hand-back rules.
@@ -183,8 +184,11 @@ pub struct Takeover {
     pub world: Collision,
     pub agent: Agent,
     pub rules: Rules,
-    /// Floor height, sim z.
+    /// Floor height, sim z: the flat floor's, or on the real ground ([`Self::ground`]) the ground under the pelvis,
+    /// followed every step.
     pub floor: f32,
+    /// The real world around the body (D4), when the host gave one ([`Takeover::start_on`], [`Takeover::set_ground`]).
+    pub ground: Ground,
     /// Pelvis height over the floor at the takeover.
     pub stand: f32,
     /// Seconds since the takeover.
@@ -287,6 +291,14 @@ pub(crate) fn velocity(a: &Transform, b: &Transform, dt: f32, max: (f32, f32)) -
     if v.is_finite() && w.is_finite() { (v, w) } else { (Vec3::ZERO, Vec3::ZERO) }
 }
 
+/// The ground under `pelvis` (sim) in `world`, sim z: a ray down from a little over the pelvis (a pelvis sunk a few
+/// centimetres into the ground still finds it), through the patch's depth.
+fn ground_under(world: &Collision, pelvis: Vec3) -> Option<f32> {
+    // tunables: const (geometry of the probe: over a pelvis capsule's sink, under a table top)
+    const OVER_M: f32 = 0.25;
+    world.ground(pelvis + Vec3::Z * OVER_M, OVER_M + 2.0 * PATCH_DEPTH_M)
+}
+
 /// Lowest point of a part (capsule along its frame's Y, or box) over z = 0.
 fn lowest(p: &PartDef, f: &Transform) -> f32 {
     let m = Mat3::from_quat(f.rotation);
@@ -321,15 +333,31 @@ impl Takeover {
     /// # Panics
     /// The character carries no build, `parts` is not one frame per part, or Delirium refuses the behaviour message.
     pub fn start(body: &Body, parts: &[Transform], previous: Option<(&[Transform], f32)>, scale: Option<(f32, f32)>, floor: f32, seed: f32, rules: Rules) -> Takeover {
+        Self::start_on(body, parts, previous, scale, floor, None, seed, rules)
+    }
+
+    /// [`Self::start`] on the real world (D4): `patch` (sim space) instead of the flat floor when it holds triangles;
+    /// the floor is then the ground under the pelvis (`floor` when the patch has none there), never lowered.
+    ///
+    /// # Panics
+    /// As [`Self::start`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_on(body: &Body, parts: &[Transform], previous: Option<(&[Transform], f32)>, scale: Option<(f32, f32)>, floor: f32, patch: Option<&Patch>, seed: f32, rules: Rules) -> Takeover {
         install(&body.character);
         let (mut build, bind) = body.character.build().expect("the character carries its build");
         assert_eq!(parts.len(), build.parts.len(), "one frame per part");
         if let Some((height, weight)) = scale {
             build = build.scaled(&bind, &[height; 21], weight).0;
         }
-        let floor = build.parts.iter().zip(parts).map(|(p, f)| lowest(p, f)).fold(floor, f32::min);
         let mut world = Collision::default();
-        world.add_floor(parts[0].translation.x, parts[0].translation.y, floor, crate::sim::FLOOR_HALF_M, 0);
+        let mut ground = Ground::default();
+        let floor = if patch.is_some_and(|p| ground.load(&mut world, p)) {
+            ground_under(&world, parts[0].translation).unwrap_or(floor)
+        } else {
+            let floor = build.parts.iter().zip(parts).map(|(p, f)| lowest(p, f)).fold(floor, f32::min);
+            world.add_floor(parts[0].translation.x, parts[0].translation.y, floor, crate::sim::FLOOR_HALF_M, 0);
+            floor
+        };
         let mut doll = Ragdoll::new(&build, parts, Vec3::ZERO);
         let mut sinking = 0.0;
         if let Some((prev, dt)) = previous.filter(|(p, dt)| p.len() == parts.len() && *dt > 1e-4) {
@@ -352,6 +380,7 @@ impl Takeover {
             agent,
             rules,
             floor,
+            ground,
             stand: (parts[0].translation.z - floor).max(0.1),
             time: 0.0,
             down: None,
@@ -376,6 +405,34 @@ impl Takeover {
         t.last_com = t.com().0;
         t.send(behaviour, &[("start", Value::Bool(true))]);
         t
+    }
+
+    /// A new real-world patch (sim space) in place of the flat floor or the last patch (D4): the host's answer to
+    /// [`Self::ground_wanted`], or the first patch of a takeover started without one. Whether it loaded (an empty patch
+    /// keeps what there was).
+    pub fn set_ground(&mut self, patch: &Patch) -> bool {
+        let loaded = self.ground.load(&mut self.world, patch);
+        if loaded && let Some(z) = ground_under(&self.world, self.agent.doll.frames().next().map_or(patch.centre, |f| f.translation)) {
+            self.floor = z;
+        }
+        loaded
+    }
+
+    /// Adopts a collision world built off the frame from a patch ([`crate::ground::build`]) in place of its own (the
+    /// flat floor, or the last patch), and the floor under the pelvis on it.
+    pub fn adopt_ground(&mut self, world: Collision, ground: Ground) {
+        self.world = world;
+        self.ground = ground;
+        let pelvis = self.agent.doll.frames().next().map(|f| f.translation);
+        if let Some(z) = pelvis.and_then(|p| ground_under(&self.world, p)) {
+            self.floor = z;
+        }
+    }
+
+    /// Where the host should take a new patch (sim space): the pelvis, once it moved half a patch from the loaded
+    /// one; `None` while it is inside, or on the flat floor.
+    pub fn ground_wanted(&self) -> Option<Vec3> {
+        self.ground.wants(self.agent.doll.frames().next()?.translation)
     }
 
     /// Sends a behaviour message.
@@ -653,6 +710,11 @@ impl Takeover {
         self.agent.step(&self.build, &self.world, dt, &[], &[]);
         self.time += dt;
         let frames = self.frames();
+        if self.ground.real()
+            && let Some(z) = ground_under(&self.world, frames[0].translation)
+        {
+            self.floor = z;
+        }
         let runaway = (0..self.build.parts.len()).any(|k| self.agent.doll.vel(k).0.length() > 30.0);
         if runaway || !frames.iter().all(|f| f.translation.is_finite() && f.rotation.is_finite()) {
             return Some(HandBack::Exploded);

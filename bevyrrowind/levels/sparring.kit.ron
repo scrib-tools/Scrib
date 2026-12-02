@@ -65,6 +65,11 @@ Kit(
       "Is it better than with Hit push at 0?",
       "Is the push too weak or too strong (Push per blow slider)?",
     ]),
+    ( id: "CB-23", look_for: "Armour tab: Poise pools off; the townspeople: one on the blue ledge, one before the wall; heavies (R) and the knockdown blow (I) from the west", questions: [
+      "Knocked off the ledge, does the townsperson fall to the floor below and lie on it (not hovering, not sinking)?",
+      "Struck into the wall, does the body stop against it, with no arm or head through it?",
+      "Do both get up where they landed, standing on the floor?",
+    ]),
     ( id: "CB-18", look_for: "Bars tab; MMB locks (third person)", questions: [
       "Hitting the partner, does the bar over its head show how much each hit took (a pale chunk that lingers, then drains)?",
       "Stop hitting (unlocked): does the bar go away a few seconds later, fading, in both views?",
