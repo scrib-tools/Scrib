@@ -221,6 +221,20 @@ impl Animator {
         }
     }
 
+    /// Plays `asset` from now on (a re-baked graph swapped in during play): a fresh instance, so
+    /// states, slots and montages restart; the parameters both graphs name and the playback rate
+    /// carry over.
+    pub fn rebind(&mut self, asset: Arc<AnimAsset>) {
+        let mut next = Self::new(asset);
+        next.time_scale = self.time_scale;
+        for def in &self.asset.graph.params {
+            if let (Some(old), Some(new)) = (self.asset.graph.param(&def.name), next.asset.graph.param(&def.name)) {
+                next.instance.params.set_vec2(new, bevy_math::Vec2::from_array(self.instance.params.get(old)));
+            }
+        }
+        *self = next;
+    }
+
     /// Gives this character its own start phase and rate jitter (idle and crowd
     /// variety; see [`sf_anim_graph::Variety`]).
     pub fn set_variety(&mut self, variety: Variety) {

@@ -58,7 +58,26 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `skeleton.cook`, `rig.profile`, `anim.cook` (Morrowind `.kf` groups, `Group@head/@tail` sections) and
   `anim.retarget` (library clips onto the humanoid rig) and `animgraph.compile`. The manifest
   `bevyrrowind/crates/mw_graphs/data/animation/sources.ron` maps slots to `source:clip` chains; only the CC0
-  Quaternius UAL1/UAL2 packs ship (LFS). The game reads the last bake: re-run it after changing slots.
+  Quaternius UAL1/UAL2 packs ship (LFS). The game reads the last bake.
+- **Content as data** (MQ21, 2026-12-02): the manifest is the VFS file `animation/sources.ron` (in
+  `mw_graphs::builtin_source`, the embedded copy is the bottom layer); a mod or loose file at that path replaces it
+  whole, as for graphs and poses (no merge). The bake reads it through the VFS (`AnimSources::local_from_vfs`,
+  `mw_bake/src/sources.rs`), and `MwAnimRules` answers `GraphRules::data_clips` (`sf_anim_graph/src/steps.rs`): each
+  template's manifest slot chains are merged into its graph before `animgraph.compile` (same-named clips replaced, slot
+  names added; a key param). So a slot in the manifest alone plays by name (`graph.slot_clip`: step lists, seat aliases)
+  with no graph-RON edit, and a changed slot recompiles only its graphs. A bake that would drop the library clips the
+  last bake used because the library folder is missing fails before writing (BG-178; an empty folder = no libraries).
+- **Dev hot re-bake** (`--features dev`): the checkout's `mw_graphs/data` is mounted over the embedded layer and
+  watched (`mw_boot_bevy/src/mods.rs`), the library folder too (`hot_reload.rs`, `animsrc/<path>` changes). A change to
+  the manifest or a file it names re-bakes animation on a worker thread (`mw_bake/src/anim_hot.rs`: warm store, only
+  changed products run, profile manifest saved), then swaps each changed graph into the character cache and rebinds
+  its `Animator`s (`mw_exterior_bevy/src/anim_hot.rs`; the instance restarts, a step list goes on with its next piece),
+  and shows `reloaded N clips`. Not swapped: the player's own slot table (read at start).
+- **Adding a clip, no Rust build**: put the take in the library folder (`<library>/generated/<batch>/...`); in
+  `mw_graphs/data/animation/sources.ron` list it under the source's `files` and add or change the slot
+  (`"<slot>": (graph: "humanoid", candidates: [(source: "generated", file: Some("<path>"), clip: "<stem>")], ...)`);
+  save. A running dev build re-bakes and swaps it in; otherwise run `bevyrrowind bake` (a non-dev exe reads the file
+  only from a mod or `Data Files` at `animation/sources.ron`). Play it by its slot name.
 - **Key-pose moves** (AN37, 2026-12-01): a graph clip `pose:<name>` is a `sf_anim::PoseSeq` RON at
   `animation/poses/<name>.pose.ron` (shipped in `mw_graphs::builtin_source`, `mw_graphs/src/poses.rs`), cooked on each
   actor skeleton by the `mw.anim.pose` step from Morrowind base clips (`Idle1h`, `WeaponOneHand@thrust.strike`...).

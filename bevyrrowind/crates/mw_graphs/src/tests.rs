@@ -325,3 +325,44 @@ fn shipped_pose_moves_parse_and_are_used() {
     }
     assert_eq!(used.len(), POSES.len(), "one slot per move");
 }
+
+/// MQ21: the clip slot manifest comes through the VFS. The shipped one is the builtin layer's; a mod
+/// file at `animation/sources.ron` replaces it, so a slot plays another clip and a slot the graph file
+/// never names joins the humanoid graph's data clips, with no rebuild. A broken file is an error.
+#[test]
+fn the_sources_manifest_comes_through_the_vfs_and_a_mod_replaces_it() {
+    use crate::sources::{SOURCES_PATH, SourcesManifest};
+    use sf_vfs::{MemSource, Vfs};
+    let base = Vfs::builder().mount(crate::builtin_source()).build();
+    assert_eq!(&SourcesManifest::from_vfs(&base).unwrap(), SourcesManifest::builtin());
+    assert_eq!(&SourcesManifest::from_vfs(&Vfs::builder().build()).unwrap(), SourcesManifest::builtin(), "no file: the shipped one");
+
+    let slot = "traverse.mantle.waist";
+    let mut modded = SourcesManifest::builtin().clone();
+    let s = modded.slots.get_mut(slot).unwrap();
+    s.candidates.truncate(1);
+    s.candidates[0].clip = "ClimbUp_2m".into();
+    let mut fresh = s.clone();
+    fresh.candidates[0].clip = "SafetyVault".into();
+    modded.slots.insert("test.manifest_only".into(), fresh);
+    let vfs = Vfs::builder().mount(crate::builtin_source()).mount(MemSource::new("mod").with(SOURCES_PATH, modded.to_ron())).build();
+    let read = SourcesManifest::from_vfs(&vfs).unwrap();
+    assert_eq!(read, modded);
+
+    let data = read.data_clips("humanoid");
+    let clip = |name: &str| data.clips.iter().find(|(n, _)| n == name).map(|(_, c)| c.source.clone());
+    assert_eq!(clip(slot).as_deref(), Some("quaternius_ual2:ClimbUp_2m"), "the mod's clip");
+    assert_eq!(clip(&format!("{slot}.alt1")), None, "the mod's slot has one candidate");
+    assert_eq!(clip("test.manifest_only").as_deref(), Some("quaternius_ual2:SafetyVault"));
+    assert!(data.slot_clips.contains(&"test.manifest_only".to_owned()));
+    assert!(!crate::builtin(Template::Humanoid).contains("test.manifest_only"), "the graph file never names it");
+    assert!(!data.slot_clips.iter().any(|s| s.starts_with("loco.")), "gait loops are not slot clips");
+    // The shipped manifest's data clips are exactly the slot chains the builder wrote into the graph file.
+    let shipped = parse_graph(crate::builtin(Template::Humanoid)).unwrap();
+    for (name, c) in SourcesManifest::builtin().data_clips("humanoid").clips {
+        assert_eq!(shipped.clips.get(&name), Some(&c), "{name}");
+    }
+
+    let broken = Vfs::builder().mount(crate::builtin_source()).mount(MemSource::new("mod").with(SOURCES_PATH, "(slots: {")).build();
+    assert!(SourcesManifest::from_vfs(&broken).is_err());
+}

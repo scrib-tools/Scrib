@@ -10,6 +10,11 @@
 //! (with a [`RecordsChanged`] message; placed objects keep their data until their cell
 //! reloads), and bake inputs are reported (dev re-bake during play: not wired yet, ROADMAP
 //! A4 handoff). Release builds use a fixed snapshot and none of this exists.
+//!
+//! A second watcher covers the animation library folder (`mw_bake::sources`, outside the VFS):
+//! a changed clip file arrives as [`DataChanged`] with the path `animsrc/<path in the folder>`,
+//! and the animation hot re-bake (MQ21, `mw_exterior_bevy::anim_hot`) takes it with the manifest's
+//! own changes (`animation/sources.ron`, a VFS file).
 
 use std::sync::Arc;
 
@@ -17,6 +22,10 @@ use bevy_app::App;
 use bevy_asset::io::AssetSourceBuilder;
 use bevy_ecs::prelude::*;
 use sf_vfs::Vfs;
+
+/// Whether this build hot-reloads (the `dev` feature): [`DataChanged`] and [`RecordsChanged`] are
+/// only ever sent when it does.
+pub const ENABLED: bool = cfg!(feature = "dev");
 
 /// The default asset source over `vfs`: watched and swappable with the `dev` feature.
 pub fn asset_source(app: &mut App, vfs: Arc<Vfs>) -> AssetSourceBuilder {
@@ -64,7 +73,7 @@ pub fn keep_profile(mods: mw_mods::Mods, loaded: sf_mods::LoadedProfile) {
 
 #[cfg(feature = "dev")]
 mod dev {
-    use std::sync::mpsc::{Receiver, channel};
+    use std::sync::mpsc::{Receiver, Sender, channel};
     use std::sync::{Mutex, OnceLock, PoisonError};
 
     use bevy_app::Update;
@@ -90,12 +99,42 @@ mod dev {
     struct HotReload {
         updates: Mutex<Receiver<VfsUpdate>>,
         _watcher: Mutex<VfsWatcher>,
+        /// The animation library folder's changes (`animsrc/<path>`), and its watcher.
+        library: Mutex<Receiver<Vec<String>>>,
+        _library_watcher: Option<Mutex<VfsWatcher>>,
+        shared: SharedVfs,
+    }
+
+    /// A watcher on the animation library folder (module docs); `None` without the folder.
+    fn watch_library(tx: Sender<Vec<String>>) -> Option<VfsWatcher> {
+        let dir = mw_bake::sources::AnimSources::local().dir;
+        if !dir.is_dir() {
+            return None;
+        }
+        let layer = match sf_vfs::DirSource::scan("animation library", &dir) {
+            Ok(layer) => layer,
+            Err(e) => {
+                eprintln!("warning: animation library hot reload off: {}: {e}", dir.display());
+                return None;
+            }
+        };
+        let shared = SharedVfs::new(Arc::new(Vfs::builder().mount(layer).build()));
+        let watcher = VfsWatcher::start(shared, DEFAULT_DEBOUNCE, move |event| match event {
+            WatchEvent::Updated(update) => {
+                let files = update.changes.iter().map(|c| format!("{}{}", mw_bake::sources::VIRTUAL_ROOT, c.path)).collect();
+                let _ = tx.send(files);
+            }
+            WatchEvent::Failed(e) => warn!("hot reload (animation library): {e}"),
+        });
+        watcher.inspect_err(|e| eprintln!("warning: animation library hot reload off: {e}")).ok()
     }
 
     pub fn install(app: &mut App, vfs: Arc<Vfs>) -> AssetSourceBuilder {
         let shared = SharedVfs::new(vfs);
         let events = AssetEvents::default();
         let (tx, rx) = channel();
+        let (library_tx, library_rx) = channel();
+        let library_watcher = watch_library(library_tx);
         let to_bevy = events.clone();
         let watcher = VfsWatcher::start(shared.clone(), DEFAULT_DEBOUNCE, move |event| match event {
             WatchEvent::Updated(update) => {
@@ -108,7 +147,13 @@ mod dev {
             Ok(watcher) => {
                 // Before the log plugin exists (the source is registered ahead of DefaultPlugins).
                 println!("hot reload: watching {} directories", watcher.roots().len());
-                app.insert_resource(HotReload { updates: Mutex::new(rx), _watcher: Mutex::new(watcher) })
+                app.insert_resource(HotReload {
+                    updates: Mutex::new(rx),
+                    _watcher: Mutex::new(watcher),
+                    library: Mutex::new(library_rx),
+                    _library_watcher: library_watcher.map(Mutex::new),
+                    shared: shared.clone(),
+                })
                     .add_message::<RecordsChanged>()
                     .add_message::<DataChanged>()
                     .add_systems(Update, (apply, log_reloaded_images));
@@ -120,10 +165,15 @@ mod dev {
 
     /// Routes each published snapshot's changes (see the module docs).
     fn apply(world: &mut World) {
-        let updates: Vec<VfsUpdate> = {
+        let (updates, library, vfs): (Vec<VfsUpdate>, Vec<String>, Arc<Vfs>) = {
             let hot = world.resource::<HotReload>();
-            hot.updates.lock().unwrap_or_else(PoisonError::into_inner).try_iter().collect()
+            let library = hot.library.lock().unwrap_or_else(PoisonError::into_inner).try_iter().flatten().collect();
+            (hot.updates.lock().unwrap_or_else(PoisonError::into_inner).try_iter().collect(), library, hot.shared.load())
         };
+        if !library.is_empty() {
+            info!("hot reload: animation library: {}", library.join(", "));
+            world.write_message(DataChanged { files: library, vfs });
+        }
         for update in updates {
             let list: Vec<String> = update.changes.iter().map(|c| format!("{} ({:?})", c.path, c.kind)).collect();
             info!("hot reload: {} winning changes, rebuilt in {:.1?}: {}", list.len(), update.rebuild, list.join(", "));

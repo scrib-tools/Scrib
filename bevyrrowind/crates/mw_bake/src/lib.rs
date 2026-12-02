@@ -6,7 +6,8 @@
 //! - [`anim`]: actor animation (`skeleton.cook`, `anim.cook`,
 //!   `animgraph.compile` with Morrowind rules) and [`anim::AnimLibrary`],
 //!   the Bevy-free loading API; [`sources`]: the user's animation libraries
-//!   (manifest + local folder), retargeted onto the actors by [`anim`].
+//!   (manifest + local folder), retargeted onto the actors by [`anim`];
+//!   [`anim_hot`]: the dev re-bake of animation during play (MQ21).
 //! - [`collision`]: the `collision.cook` rules (static collision for
 //!   `StaticProbe`), registered by [`model_baker`].
 //! - [`delight`]: albedo de-lighting (`texture.roles`, `texture.delight` and
@@ -20,6 +21,7 @@
 //! Bevy-free; the viewer reads the products through `sf_model_bevy`.
 
 pub mod anim;
+pub mod anim_hot;
 pub mod body;
 pub mod catalog;
 pub mod census;

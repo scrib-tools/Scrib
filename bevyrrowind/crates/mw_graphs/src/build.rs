@@ -72,6 +72,11 @@ impl Template {
         }
     }
 
+    /// The template whose asset is at VFS path `path` ([`Self::path`]).
+    pub fn from_path(path: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.path() == path)
+    }
+
     /// The template's name in the animation-sources manifest (`Slot::graph`).
     pub fn sources_name(self) -> &'static str {
         match self {

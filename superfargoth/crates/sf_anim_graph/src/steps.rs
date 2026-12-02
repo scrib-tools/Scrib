@@ -13,6 +13,10 @@
 //!
 //! Adapter data (rig bone names, mirror pairs) is not a file, so it enters
 //! the bake key as a parameter: the postcard bytes of [`GraphRules::rig`].
+//! So do the adapter's data clips ([`GraphRules::data_clips`]): clips and
+//! slot clips the adapter declares in its own content (a clip-slot manifest),
+//! merged into the graph before it compiles, so a new slot needs no edit of
+//! the graph file and changing one recompiles only the graphs it names.
 
 use std::sync::Arc;
 
@@ -21,7 +25,7 @@ use sf_anim::Clip;
 use sf_anim::steps::{ANIM_COOK, RIG_PROFILE, SKELETON_COOK, anim_subject};
 use sf_bake::{BakeError, Baker, PlanCx, ProductKey, RunCx, Step};
 
-use crate::asset::{GraphAsset, parse_graph};
+use crate::asset::{ClipRef, GraphAsset, parse_graph};
 use crate::compile::{CompileSource, compile};
 use crate::compiled::{GRAPH_FORMAT, Provenance};
 
@@ -43,6 +47,30 @@ pub fn parse_graph_subject(subject: &str) -> Option<(&str, &str)> {
 pub struct GraphRig {
     pub joints: Vec<(String, String)>,
     pub mirror: Vec<(String, String)>,
+}
+
+/// Clips an adapter adds to a graph from its own data ([`GraphRules::data_clips`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct DataClips {
+    /// Local clip name → reference; replaces a clip of the same name in the graph file.
+    pub clips: Vec<(String, ClipRef)>,
+    /// Names gameplay may play in slots (appended to the graph's `slot_clips` when absent).
+    pub slot_clips: Vec<String>,
+}
+
+impl DataClips {
+    /// Merges into `asset`: the data's clips replace the file's of the same name (the data is the
+    /// newer truth for its own names), its slot clips join the file's.
+    pub fn apply(&self, asset: &mut GraphAsset) {
+        for (name, clip) in &self.clips {
+            asset.clips.insert(name.clone(), clip.clone());
+        }
+        for name in &self.slot_clips {
+            if !asset.slot_clips.contains(name) {
+                asset.slot_clips.push(name.clone());
+            }
+        }
+    }
 }
 
 /// The default clip-reference form: `<file>#<clip>` → the `anim.cook`
@@ -74,6 +102,12 @@ pub trait GraphRules: Send + Sync {
     }
     fn rig(&self, _skeleton: &str) -> GraphRig {
         GraphRig::default()
+    }
+    /// Clips and slot clips the adapter declares for `graph` in its own content (a clip-slot
+    /// manifest), merged into the graph file before it compiles ([`DataClips::apply`]). Part of
+    /// the bake key. Default: none.
+    fn data_clips(&self, _graph: &str) -> DataClips {
+        DataClips::default()
     }
     /// Bump when [`Self::clip_product`], [`Self::clip_files`] or
     /// [`Self::provenance`] change their answers (part of the key).
@@ -169,13 +203,15 @@ impl Step for AnimGraphCompileStep {
         cx.file(graph).product(SKELETON_COOK, skeleton);
         cx.param("rig", postcard::to_stdvec(&self.0.rig(skeleton)).expect("in-memory serialization"));
         cx.param("rules", self.0.version().to_le_bytes().to_vec());
+        cx.param("data_clips", postcard::to_stdvec(&self.0.data_clips(graph)).expect("in-memory serialization"));
         cx.param("format", GRAPH_FORMAT.to_le_bytes().to_vec());
         Ok(())
     }
     fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
         let key = ProductKey::new(ANIMGRAPH_COMPILE, subject);
         let (graph, skeleton_path) = Self::parse(subject)?;
-        let asset = read_text(cx, graph).map_err(|e| BakeError::step(&key, e))?;
+        let mut asset = read_text(cx, graph).map_err(|e| BakeError::step(&key, e))?;
+        self.0.data_clips(graph).apply(&mut asset);
         let skel_bytes = cx.product(SKELETON_COOK, skeleton_path)?;
         let skeleton = sf_anim::Skeleton::from_bytes(&skel_bytes).map_err(|e| BakeError::step(&key, format!("skeleton {skeleton_path:?}: {e}")))?;
         let mut source = StepSource { cx, rules: self.0.as_ref(), graph, skeleton: skeleton_path, rig: self.0.rig(skeleton_path) };

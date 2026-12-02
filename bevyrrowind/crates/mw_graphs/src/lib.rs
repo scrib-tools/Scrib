@@ -40,14 +40,26 @@ pub const BUILTIN: [(&str, &str); 3] = [
 /// Label of the [`builtin_source`] layer.
 pub const BUILTIN_LABEL: &str = "builtin:mw_graphs";
 
-/// The shipped graph assets and key-pose moves ([`poses::POSES`]) as a VFS
-/// layer. Mount it first (lowest priority, under the archives and `Data
-/// Files`): the graphs then resolve at the `mw_actors::ActorConfig` paths
-/// like any content, and a mod file at the same path replaces them
-/// (everything is a mod).
+/// The shipped graph assets, key-pose moves ([`poses::POSES`]) and the clip
+/// slot manifest ([`sources::SOURCES_PATH`]) as a VFS layer. Mount it first
+/// (lowest priority, under the archives and `Data Files`): the graphs then
+/// resolve at the `mw_actors::ActorConfig` paths like any content, and a mod
+/// file at the same path replaces them (everything is a mod).
 pub fn builtin_source() -> sf_vfs::MemSource {
-    let graphs = BUILTIN.iter().fold(sf_vfs::MemSource::new(BUILTIN_LABEL), |source, (path, text)| source.with(path, *text));
-    poses::POSES.iter().fold(graphs, |source, (name, text)| source.with(&poses::pose_path(name), *text))
+    builtin_files().into_iter().fold(sf_vfs::MemSource::new(BUILTIN_LABEL), |source, (path, text)| source.with(&path, text))
+}
+
+/// Every file of [`builtin_source`]: `(VFS path, text)`, the path relative to [`data_dir`].
+pub fn builtin_files() -> Vec<(String, &'static str)> {
+    let graphs = BUILTIN.iter().map(|(path, text)| ((*path).to_owned(), *text));
+    let poses = poses::POSES.iter().map(|(name, text)| (poses::pose_path(name), *text));
+    graphs.chain(poses).chain([(sources::SOURCES_PATH.to_owned(), sources::SOURCES)]).collect()
+}
+
+/// The folder the [`builtin_files`] were compiled from (this checkout's `mw_graphs/data`): dev
+/// builds mount it over the embedded layer so an edit shows without a rebuild (MQ21).
+pub fn data_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/data"))
 }
 
 /// The shipped RON of a template.

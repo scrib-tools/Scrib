@@ -53,8 +53,12 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>) -> Result {
     let (layer_normals, layer_arms) = layers.companion_counts();
     let layer_count = layers.len();
     let extra: Vec<_> = world::source_tile_fingerprints(&terrain).into_iter().chain(layers.fingerprints()).collect();
-    // The user's animation libraries (animation-sources.md): optional, BYO.
-    let anim_sources = Arc::new(mw_bake::sources::AnimSources::local());
+    // The user's animation libraries (animation-sources.md): optional, BYO. The slot manifest comes
+    // through the VFS (MQ21: a mod or loose `animation/sources.ron` replaces the shipped one). A
+    // missing library folder the last bake used fails here, before anything is written (BG-178).
+    let anim_sources = mw_bake::sources::AnimSources::local_from_vfs(&vfs)?;
+    anim_sources.check_folder(&store.load_manifest(&profile)?)?;
+    let anim_sources = Arc::new(anim_sources);
     let inputs = Arc::new(
         VfsInputs::new(vfs.clone(), install, root.join("filehash.memo"))
             .with_anim_sources(anim_sources.clone())

@@ -112,11 +112,21 @@ fn builtin_layers(install: &MorrowindInstall) -> Vec<Arc<dyn VfsSource>> {
     let runtime = MemSource::new("builtin:mw_script")
         .with(mw_mods::RUNTIME_PATH, mw_script::emit::RUNTIME)
         .with(mw_mods::RUNTIME_FUNCTIONS_PATH, mw_script::emit::runtime_functions(table));
-    vec![
-        Arc::new(mw_graphs::builtin_source()),
-        Arc::new(runtime),
-        Arc::new(crate::ui_theme::source(install.ini.as_ref())),
-    ]
+    let mut layers: Vec<Arc<dyn VfsSource>> = vec![Arc::new(mw_graphs::builtin_source())];
+    // Dev builds read the graphs, poses and the clip slot manifest from this checkout over the
+    // embedded copies (MQ21), watched like the builtin mod's data: an edit re-bakes animation in play.
+    #[cfg(feature = "dev")]
+    {
+        let files = mw_graphs::builtin_files();
+        let dir = mw_graphs::data_dir();
+        match mw_mods::listed_dir(&format!("builtin:mw_graphs disk {}", dir.display()), &dir, files.iter().map(|(path, _)| path.as_str())) {
+            Ok(layer) => layers.push(layer),
+            Err(e) => eprintln!("warning: {}: {e} (the embedded animation data serves)", dir.display()),
+        }
+    }
+    layers.push(Arc::new(runtime));
+    layers.push(Arc::new(crate::ui_theme::source(install.ini.as_ref())));
+    layers
 }
 
 /// Scans mods and the install and selects the profile. `records: false`
