@@ -1,0 +1,152 @@
+// Life actions (MQ23 first ambient batch; motion-quality.md, docs/specs/test-levels.md "Life actions", visual-checks
+// anim.md ANIM-19): NPCs in rows and small stations, each looping one everyday "the world is alive" action made by our
+// pipeline (Kimodo takes on the stand.idle hub; furniture pieces from automatic key poses, MQ22), with short pauses.
+// Meters, y up, x east, z south; `at` = footprint center at the bottom. Yaw 0 faces north (-z), 180 south, 90 west.
+// Rows (cameras morning, waiting, greet) face the camera, 7 m in front of them; the fire group is west, the furniture
+// group east. The furniture pieces start on their `*-stand` spawn (the bake re-bases a generated take on its first
+// frame's hips), so each box sits where the piece's furniture is in motiongen's furniture.toml, measured from that
+// spawn (`level/life_actions_reach_tests.rs` proves the landings on the real bake; move a stand and its box together).
+(
+    name: "life-actions",
+    description: "MQ23: 28 NPCs, each looping one everyday action (stretch, yawn, wave, talk, warm hands at a fire, lean on a wall or a bar, sit on a bench, the bed edge or the ground...) with pauses",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "morning", eye: (0.0, 1.9, 6.5), target: (0.0, 1.0, 0.0)),
+        (name: "waiting", eye: (0.0, 1.9, -1.5), target: (0.0, 1.0, -8.0)),
+        (name: "greet", eye: (0.0, 1.9, -9.5), target: (0.0, 1.0, -16.0)),
+        (name: "fire", eye: (-14.0, 2.0, -3.0), target: (-14.0, 0.8, -8.5)),
+        (name: "furniture", eye: (14.5, 2.2, -1.5), target: (14.5, 0.8, -8.2)),
+        (name: "wall-bar", eye: (11.5, 1.7, -4.2), target: (11.5, 1.0, -8.0)),
+        (name: "bench-bed", eye: (17.5, 1.6, -4.2), target: (17.5, 0.6, -8.2)),
+        (name: "overview", eye: (0.0, 14.0, 14.0), target: (0.0, 0.0, -8.0)),
+    ],
+    spawns: [
+        // The player (F11), out of the way.
+        (name: "start", at: (0.0, 0.0, 12.0)),
+        // morning row: left to right as the camera sees it (west to east), everyone facing the camera (south).
+        (name: "morning-1", at: (-5.1, 0.0, 0.0), yaw: 180.0),
+        (name: "morning-2", at: (-3.4, 0.0, 0.0), yaw: 180.0),
+        (name: "morning-3", at: (-1.7, 0.0, 0.0), yaw: 180.0),
+        (name: "morning-4", at: (0.0, 0.0, 0.0), yaw: 180.0),
+        (name: "morning-5", at: (1.7, 0.0, 0.0), yaw: 180.0),
+        (name: "morning-6", at: (3.4, 0.0, 0.0), yaw: 180.0),
+        (name: "morning-7", at: (5.1, 0.0, 0.0), yaw: 180.0),
+        // waiting row: left to right as the camera sees it (west to east), everyone facing the camera (south).
+        (name: "waiting-1", at: (-5.1, 0.0, -8.0), yaw: 180.0),
+        (name: "waiting-2", at: (-3.4, 0.0, -8.0), yaw: 180.0),
+        (name: "waiting-3", at: (-1.7, 0.0, -8.0), yaw: 180.0),
+        (name: "waiting-4", at: (0.0, 0.0, -8.0), yaw: 180.0),
+        (name: "waiting-5", at: (1.7, 0.0, -8.0), yaw: 180.0),
+        (name: "waiting-6", at: (3.4, 0.0, -8.0), yaw: 180.0),
+        (name: "waiting-7", at: (5.1, 0.0, -8.0), yaw: 180.0),
+        // greet row: left to right as the camera sees it (west to east), everyone facing the camera (south).
+        (name: "greet-1", at: (-5.1, 0.0, -16.0), yaw: 180.0),
+        (name: "greet-2", at: (-3.4, 0.0, -16.0), yaw: 180.0),
+        (name: "greet-3", at: (-1.7, 0.0, -16.0), yaw: 180.0),
+        (name: "greet-4", at: (0.0, 0.0, -16.0), yaw: 180.0),
+        (name: "greet-5", at: (1.7, 0.0, -16.0), yaw: 180.0),
+        // greet row, east end: a pair talking, facing each other (A faces east, B west).
+        (name: "talk-a", at: (3.9, 0.0, -16.0), yaw: 270.0),
+        (name: "talk-b", at: (5.3, 0.0, -16.0), yaw: 90.0),
+        // Fire group (west): two warm their hands on each side of the pit fire, one sits on the ground facing it.
+        (name: "fire-warm-w", at: (-15.3, 0.0, -8.0), yaw: 270.0),
+        (name: "fire-warm-e", at: (-12.7, 0.0, -8.0), yaw: 90.0),
+        (name: "fire-sit", at: (-14.0, 0.0, -9.5), yaw: 180.0),
+        // Furniture group (east), every user facing south (the camera). Each box below is placed from its stand:
+        // wall face 0.57 m behind it; counter front face 0.55 m ahead; bench centre 0.45 m behind; bed centre 0.75 m behind.
+        (name: "wall-stand", at: (10.0, 0.0, -8.0), yaw: 180.0),
+        (name: "counter-stand", at: (13.0, 0.0, -8.0), yaw: 180.0),
+        (name: "bench-stand", at: (16.0, 0.0, -8.0), yaw: 180.0),
+        (name: "bed-stand", at: (19.0, 0.0, -8.0), yaw: 180.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (48.0, 40.0))),
+        (name: "wall", shape: Box(size: (3.0, 2.6, 0.3)), at: (10.0, 0.0, -8.72), material: White),
+        // The counter top stands at 1.15 m, not motiongen's 0.94: the pose is fitted on the SOMA body and the game body,
+        // its pelvis 8 cm higher and its reach shorter, puts its hands 0.25 m higher (BG-190: fit on the game body).
+        (name: "counter", shape: Box(size: (2.0, 1.15, 0.6)), at: (13.0, 0.0, -7.15), material: Orange),
+        (name: "bench", shape: Box(size: (1.4, 0.48, 0.36)), at: (16.0, 0.0, -8.45), material: Green),
+        (name: "bed", shape: Box(size: (2.0, 0.52, 0.9)), at: (19.0, 0.0, -8.75), material: Blue),
+    ],
+    placed: [
+        (id: "light_pitfire00", at: (-14.0, 0.0, -8.0)),
+    ],
+    actors: [
+        // morning 1: stretch
+        (id: "elone", spawn: "morning-1", steps: [Play(clip: "life.stretch", at: "morning-1"), Wait(seconds: 2.0)]),
+        // morning 2: yawn
+        (id: "fargoth", spawn: "morning-2", steps: [Play(clip: "life.yawn", at: "morning-2"), Wait(seconds: 2.6)]),
+        // morning 3: rub_neck
+        (id: "arrille", spawn: "morning-3", steps: [Play(clip: "life.rub_neck", at: "morning-3"), Wait(seconds: 3.2)]),
+        // morning 4: wipe_brow
+        (id: "hrisskar flat-foot", spawn: "morning-4", steps: [Play(clip: "life.wipe_brow", at: "morning-4"), Wait(seconds: 2.3)]),
+        // morning 5: scratch_head
+        (id: "vodunius nuccius", spawn: "morning-5", steps: [Play(clip: "life.scratch_head", at: "morning-5"), Wait(seconds: 2.9)]),
+        // morning 6: look_sky
+        (id: "processus vitellius", spawn: "morning-6", steps: [Play(clip: "life.look_sky", at: "morning-6"), Wait(seconds: 3.5)]),
+        // morning 7: look_around
+        (id: "foryn gilnith", spawn: "morning-7", steps: [Play(clip: "life.look_around", at: "morning-7"), Wait(seconds: 2.1)]),
+        // waiting 1: cross_arms
+        (id: "nelos onmar", spawn: "waiting-1", steps: [Play(clip: "life.cross_arms", at: "waiting-1"), Wait(seconds: 2.0)]),
+        // waiting 2: hands_hips
+        (id: "adraria vandacia", spawn: "waiting-2", steps: [Play(clip: "life.hands_hips", at: "waiting-2"), Wait(seconds: 2.6)]),
+        // waiting 3: shiver
+        (id: "teleri helvi", spawn: "waiting-3", steps: [Play(clip: "life.shiver", at: "waiting-3"), Wait(seconds: 3.2)]),
+        // waiting 4: nod_off
+        (id: "llaros uvayn", spawn: "waiting-4", steps: [Play(clip: "life.nod_off", at: "waiting-4"), Wait(seconds: 2.3)]),
+        // waiting 5: drunk_sway
+        (id: "draren thiralas", spawn: "waiting-5", steps: [Play(clip: "life.drunk_sway", at: "waiting-5"), Wait(seconds: 2.9)]),
+        // waiting 6: bow
+        (id: "darvame hleran", spawn: "waiting-6", steps: [Play(clip: "life.bow", at: "waiting-6"), Wait(seconds: 3.5)]),
+        // waiting 7: point
+        (id: "eldafire", spawn: "waiting-7", steps: [Play(clip: "life.point", at: "waiting-7"), Wait(seconds: 2.1)]),
+        // greet 1: wave
+        (id: "elone", spawn: "greet-1", steps: [Play(clip: "life.wave", at: "greet-1"), Wait(seconds: 2.0)]),
+        // greet 2: beckon
+        (id: "arrille", spawn: "greet-2", steps: [Play(clip: "life.beckon", at: "greet-2"), Wait(seconds: 2.6)]),
+        // greet 3: startle
+        (id: "fargoth", spawn: "greet-3", steps: [Play(clip: "life.startle", at: "greet-3"), Wait(seconds: 3.2)]),
+        // greet 4: flinch
+        (id: "adraria vandacia", spawn: "greet-4", steps: [Play(clip: "life.flinch", at: "greet-4"), Wait(seconds: 2.3)]),
+        // greet 5: kneel_inspect
+        (id: "hrisskar flat-foot", spawn: "greet-5", steps: [Play(clip: "life.kneel_inspect", at: "greet-5"), Wait(seconds: 2.9)]),
+        // greet: the talking pair (explain / listen), out of step so they take turns.
+        (id: "nelos onmar", spawn: "talk-a", steps: [Play(clip: "life.talk.explain", at: "talk-a"), Wait(seconds: 0.8)]),
+        (id: "teleri helvi", spawn: "talk-b", steps: [Wait(seconds: 1.5), Play(clip: "life.talk.listen", at: "talk-b"), Wait(seconds: 0.5)]),
+        // fire: warm hands (two), sit on the ground (the sit1 floor pieces).
+        (id: "processus vitellius", spawn: "fire-warm-w", steps: [Play(clip: "life.warm_hands", at: "fire-warm-w"), Wait(seconds: 1.2)]),
+        (id: "darvame hleran", spawn: "fire-warm-e", steps: [Wait(seconds: 2.0), Play(clip: "life.warm_hands", at: "fire-warm-e"), Wait(seconds: 0.6)]),
+        (id: "vodunius nuccius", spawn: "fire-sit", steps: [
+            Play(clip: "seat.floor.b14.enter.front", at: "fire-sit"),
+            Play(clip: "seat.floor.b14.loop", hold: 8.0),
+            Play(clip: "seat.floor.b14.exit.front"),
+            Wait(seconds: 2.0),
+        ]),
+        // furniture: enter, loop, exit, pause.
+        (id: "nelos onmar", spawn: "wall-stand", steps: [
+            Play(clip: "lean.wall.auto.enter", at: "wall-stand"),
+            Play(clip: "lean.wall.auto.loop", hold: 6.0),
+            Play(clip: "lean.wall.auto.exit"),
+            Wait(seconds: 2.0),
+        ]),
+        (id: "foryn gilnith", spawn: "counter-stand", steps: [
+            Play(clip: "lean.counter.auto.enter", at: "counter-stand"),
+            Play(clip: "lean.counter.auto.loop", hold: 6.0),
+            Play(clip: "lean.counter.auto.exit"),
+            Wait(seconds: 2.0),
+        ]),
+        (id: "elone", spawn: "bench-stand", steps: [
+            Play(clip: "seat.bench.b48.auto.enter.front", at: "bench-stand"),
+            Play(clip: "seat.bench.b48.auto.loop", hold: 6.0),
+            Play(clip: "seat.bench.b48.auto.exit.front"),
+            Wait(seconds: 2.0),
+        ]),
+        (id: "draren thiralas", spawn: "bed-stand", steps: [
+            Play(clip: "bed.sit_edge.b52.auto.enter.left", at: "bed-stand"),
+            Play(clip: "bed.sit_edge.b52.auto.loop", hold: 6.0),
+            Play(clip: "bed.sit_edge.b52.auto.exit.left"),
+            Wait(seconds: 2.0),
+        ]),
+    ],
+)

@@ -206,3 +206,22 @@ body)? yes/no, per creature if they differ
 Reachable: `mw_exterior_bevy` `level::creature_lab_reach_tests` (each twin's clips resolve on its own body from the real
 bake, the UniMate ones cooked on the creature's skeleton, never retargeted; foot placement on all three). Status:
 awaiting owner.
+
+## ANIM-19: everyday actions, first ambient batch (MQ23)
+
+Dev build, `owner_launch.sh scene level-life-actions` (noon, clear; camera `morning`, then `waiting`, `greet`, `fire`,
+`furniture`, close-ups `wall-bar` and `bench-bed`). Built: 28 NPCs, each looping one everyday action with short pauses,
+all made by the pipeline tonight with no agent picking by eye (Kimodo takes that start and end on the standing pose,
+8 takes per action, the take with the least foot skate kept; furniture pieces from automatic key poses, as ANIM-17).
+Rate each numbered action reject / maybe / keep (left to right as the camera sees it):
+- `morning`: 1 stretch, 2 yawn, 3 rub neck, 4 wipe brow, 5 scratch head, 6 look up at the sky, 7 look around.
+- `waiting`: 8 cross arms, 9 hands on hips, 10 shiver, 11 nod off standing, 12 drunk sway, 13 bow, 14 point.
+- `greet`: 15 wave, 16 beckon, 17 startle at a noise, 18 flinch, 19 kneel and inspect the ground, 20-21 a pair talking
+  (explains / listens and answers).
+- `fire`: 22-23 warm hands (both sides of the fire), 24 sit on the ground by it (older sit1 floor pieces).
+- `furniture`: 25 lean back on a wall, 26 lean on a bar, 27 sit on a bench, 28 sit on a bed edge.
+(1) Your reject / maybe / keep per number. (2) Does any action pop when it starts or ends (back to standing)? (name it,
+or no) (3) Do the furniture users lean and sit on their boxes, not in or beside them? yes/no
+Runner-up takes per action (to swap a reject): `animation packs/generated/life1/picks.json`.
+Reachable: `mw_exterior_bevy` `level::life_actions_reach_tests` (every step resolves on each NPC's own body from the real
+bake, free actions end on their spot, furniture pieces land on their boxes). Status: awaiting owner.

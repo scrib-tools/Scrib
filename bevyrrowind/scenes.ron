@@ -1294,6 +1294,17 @@
             flags: ["--weather", "clear"],
             checks: ["DJ-15"],
         ),
+        // ---- life actions (levels/life-actions.ron, MQ23 first ambient batch) ----
+        (
+            name: "level-life-actions",
+            level: "life-actions",
+            camera: "morning",
+            hour: 12.0,
+            description: "Life actions (MQ23): 28 NPCs each loop one everyday action with short pauses: rows morning (stretch, yawn, rub neck, wipe brow, scratch head, look at the sky, look around), waiting (cross arms, hands on hips, shiver, nod off, drunk sway, bow, point), greet (wave, beckon, startle, flinch, kneel and inspect the ground, a talking pair); a fire (two warm their hands, one sits on the ground); furniture (lean on a wall, lean on a bar, sit on a bench, sit on a bed edge). Cameras morning, waiting, greet, fire, furniture, wall-bar, bench-bed, overview; F11 player",
+            look_for: "each NPC's action reads as what it is meant to be and as a believable person (no limbs through the body, no floating, no pop when it starts or ends); the furniture users lean and sit on their boxes, not in them or beside them; no red 'missing' label anywhere",
+            flags: ["--weather", "clear"],
+            checks: ["ANIM-19"],
+        ),
         // ---- AI lab (levels/ai-lab.ron, AIL-2b1; controls levels/ai-lab.kit.ron) ----
         (
             name: "level-ai",

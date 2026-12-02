@@ -476,9 +476,9 @@ mod tests {
         assert!(rules.root_motion.vertical && rules.root_motion.extract);
         let (clips, slots) = m.graph_clips("humanoid");
         // Seat slots: 6 family-bands x (front + left + mirrored right) x (enter, exit) + 2 loops; the MQ22
-        // automatic chair chain (enter, exit, loop).
+        // automatic chair chain (enter, exit, loop); the MQ23 automatic bench chain (enter, exit, loop).
         let seats = slots.iter().filter(|s| s.starts_with("seat.")).count();
-        assert_eq!(seats, 6 * 8 + 3, "seat slots");
+        assert_eq!(seats, 6 * 8 + 3 + 3, "seat slots");
         let slots: Vec<&String> = slots.iter().filter(|s| !s.starts_with("seat.")).collect();
         assert_eq!(
             slots,
@@ -498,6 +498,9 @@ mod tests {
                 "bed.lie.b52.enter.left",
                 "bed.lie.b52.exit.left",
                 "bed.lie.b52.loop",
+                "bed.sit_edge.b52.auto.enter.left",
+                "bed.sit_edge.b52.auto.exit.left",
+                "bed.sit_edge.b52.auto.loop",
                 "dodge.backstep",
                 "dodge.roll.fwd",
                 "dodge.roll.heavy",
@@ -512,6 +515,34 @@ mod tests {
                 "guard.sword_1h.raise",
                 "guard.sword_2h.hold",
                 "kick.front",
+                "lean.counter.auto.enter",
+                "lean.counter.auto.exit",
+                "lean.counter.auto.loop",
+                "lean.wall.auto.enter",
+                "lean.wall.auto.exit",
+                "lean.wall.auto.loop",
+                "life.beckon",
+                "life.bow",
+                "life.cross_arms",
+                "life.drunk_sway",
+                "life.flinch",
+                "life.hands_hips",
+                "life.kneel_inspect",
+                "life.look_around",
+                "life.look_sky",
+                "life.nod_off",
+                "life.point",
+                "life.rub_neck",
+                "life.scratch_head",
+                "life.shiver",
+                "life.startle",
+                "life.stretch",
+                "life.talk.explain",
+                "life.talk.listen",
+                "life.warm_hands",
+                "life.wave",
+                "life.wipe_brow",
+                "life.yawn",
                 "loco.jog.cycle",
                 "loco.sprint.cycle",
                 "loco.walk.cycle",

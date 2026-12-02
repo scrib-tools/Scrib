@@ -81,7 +81,7 @@ fn level() -> Level {
     Level::parse(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-fn model_of(skeleton: &Skeleton, local: &LocalPose) -> Vec<Affine3A> {
+pub(super) fn model_of(skeleton: &Skeleton, local: &LocalPose) -> Vec<Affine3A> {
     let mut out: Vec<Affine3A> = Vec::with_capacity(skeleton.len());
     for (j, t) in local.to_vec().iter().enumerate() {
         let m = t.to_affine();
@@ -91,7 +91,7 @@ fn model_of(skeleton: &Skeleton, local: &LocalPose) -> Vec<Affine3A> {
 }
 
 /// Whether joint `j` is `ancestor` or sits under it.
-fn under(skeleton: &Skeleton, j: usize, ancestor: usize) -> bool {
+pub(super) fn under(skeleton: &Skeleton, j: usize, ancestor: usize) -> bool {
     let mut at = Some(j);
     while let Some(k) = at {
         if k == ancestor {
@@ -103,7 +103,7 @@ fn under(skeleton: &Skeleton, j: usize, ancestor: usize) -> bool {
 }
 
 /// World joint positions of `clip` at `t` started on `anchor` (`steps.rs` placement), body scale `scale`.
-fn world_joints(
+pub(super) fn world_joints(
     skeleton: &Skeleton,
     clip: &Clip,
     anchor: Anchor,
@@ -122,7 +122,7 @@ fn world_joints(
 }
 
 /// An object's footprint centre, top and half extents (x, z) after its yaw (axis-aligned boxes here).
-fn furniture(level: &Level, name: &str) -> (Vec3, f32, (f32, f32)) {
+pub(super) fn furniture(level: &Level, name: &str) -> (Vec3, f32, (f32, f32)) {
     let o = level
         .objects
         .iter()

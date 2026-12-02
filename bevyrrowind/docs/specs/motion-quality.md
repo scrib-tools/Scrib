@@ -438,7 +438,7 @@ times land on `seconds`), eye projection (a point on the view axis lands at the 
 | MQ17 | UniMate evaluation (1 day): install, `rig_preprocess` on the Morrowind humanoid rig and one creature rig; text takes and keyframe in-betweens on the bed and chair key poses (arm D; was the MQ12 poses, which wait on combat); note: quality against Kimodo, VRAM, failures | MQ10a, owner Q6 for any use beyond evaluation | todo (beside MQ22) |
 | MQ18 | motionbricks-anything evaluation (1 day): read `creatures/`, run the spider model outside Godot, list what training needs (data, hours, GPU), say whether its loop can train on our own clips | MG8 env | todo (beside MQ22) |
 | MQ22 | Automatic key poses: Kimodo frame + contact corrections computed from the furniture's data (surface, backrest, footprint, contact targets); no hand-written numbers per pose (the MQ20 and BG-180 poses had them); chairs and beds rebuilt, owner side by side in `level-life` | MQ10a | **done 2026-12-03** (owner PASS ANIM-17) |
-| MQ23 | Scaling test: wall lean, counter lean, door push end to end on MQ22; cost per action (agent min, GPU s, owner min, keep rate) | MQ22 | todo |
+| MQ23 | Scaling test: wall lean, counter lean, door push end to end on MQ22; cost per action (agent min, GPU s, owner min, keep rate) | MQ22 | **built 2026-12-03** as a first ambient batch (As built); ANIM-19 awaiting owner; door push left |
 | MQ24 | Mass production loop over the AN25 families, then style batches AN18-AN24 | MQ23, MQ13, MQ6, MG9, BG-183 | todo |
 | MQ25 | Creature families on creature and beast rigs with the tool MQ17/MQ18 picks | MQ17 or MQ18, owner Q6 | first family built 2026-12-03 (UniMate; guar, nix-hound, mudcrab; "As built"), ANIM-18 awaiting owner |
 | MQ3 | MotionCritic trial: advisory score per take, agreement with owner verdicts (owner 2026-12-02 night: un-parked) | AG1 | todo (agent) |
@@ -497,6 +497,22 @@ ICCV 2019, arXiv 1908.06963, penetration + contact terms in scene-constrained po
   (`level-life`, green set). The root prior is per axis (`root = [x, y, z]`): across, the pelvis keeps its spot (a
   single weight let a lying body drift 3 cm); height follows the contacts. Hand flesh 4.5 cm covers ~1 cm the retarget
   onto the game body loses; a second target body gets its own body file.
+
+**2026-12-03, MQ23 first ambient batch** (owner request 2026-12-03 night; no research pass: the spec and MQ22 cover it).
+
+- Free-standing actions: `recipes/life-batch1.toml`, 22 Kimodo prompts (stretch, yawn, look around / at the sky, wipe brow,
+  scratch head, rub neck, cross arms, hands on hips, shiver, warm hands, talk explain / listen, wave, beckon, point, bow,
+  startle, flinch, kneel and inspect, nod off, drunk sway), each `act` phase from and to `hub:stand.idle` (root
+  `fixed_xz` except startle, kneel, drunk), two MQ9 rounds = 8 takes each. AG1 gated none of 176; no posture rule covers
+  standing families yet (gap: a standing-family profile, MQ11). Kept take per action by rule (ungated, fewest flags,
+  least skate, jerk p99), runner-ups in `life1/picks.json`. Hub error at both ends: local rotation max 16-26 deg, hands
+  and feet 1-5 cm (kneel 5-8 cm), the Kimodo soft-constraint range.
+- Furniture: `furniture.toml` gains `wall` and `counter` (Guess sizes) and the bench's spots; poses `*.auto` for wall
+  lean (source the stand hub; feet ahead + trunk 4-12 deg as soft asserts: `trunk_pitch_deg` is unsigned, the feet give
+  the direction), counter lean (a mined tier1 frame, hands on the top), bench sit, bed-edge sit; pieces in
+  `life-furniture-links.toml` (enter, breathing loop, exit; 36 takes in 39 s, none over 2 cm in a box).
+- Game: `life.*` and `*.auto.*` slots in `sources.ron`, level `life-actions` (test-levels.md "Life actions"), reach test
+  `level/life_actions_reach_tests.rs`. Cost and numbers: ledger animation 2026-12-03.
 
 **2026-12-03, MQ25 creature lab** (scrib-motiongen `creature`, README; no research pass: MQ17 measured UniMate on our rigs).
 

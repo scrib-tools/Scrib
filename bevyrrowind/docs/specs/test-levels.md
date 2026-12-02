@@ -149,6 +149,18 @@ ANIM-15. One NPC (Elone) runs a step list (framework spec "Step lists"): walk to
   ends with the pelvis over the bed's centre just above the top and no joint far under it, the chair enter on the
   seat; it also checks every clip resolves but the jump down. Moving a `*-stand` spawn moves its furniture with it.
 
+## Life actions (built, MQ23, 2026-12-03)
+
+`levels/life-actions.ron`, scene `level-life-actions` (noon, clear; cameras morning, waiting, greet, fire, furniture,
+wall-bar, bench-bed, overview), visual check ANIM-19. 28 stock-body NPCs on the life lab's step lists, each looping one
+action with a short `Wait`: three rows of 5-7 facing their camera (22 free-standing `life.*` clips that start and end on
+the stand.idle hub, replayed `at` their spawn), a pit fire (`light_pitfire00`) with two warming their hands and one
+sitting on the ground (`seat.floor.b14.*`), and four greybox stations (wall, counter, bench, bed) whose boxes are placed
+from their `*-stand` spawn by motiongen's `furniture.toml` frames (`lean.wall.auto.*`, `lean.counter.auto.*`,
+`seat.bench.b48.auto.*`, `bed.sit_edge.b52.auto.*`). No new level fields. Reachable:
+`level/life_actions_reach_tests.rs` (every step resolves on each body, free clips end within 0.25 m of their start,
+furniture pieces land on their boxes through the loop).
+
 ## Perception lab (built, AI47, 2026-11-25)
 
 `levels/perception-lab.ron`, scenes `level-perception` + `-light`, `-cover`, `-hearing`, `-search`, `-impacts` (hour 23,
