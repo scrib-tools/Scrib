@@ -4,7 +4,9 @@
 //! `root_pose`, the body's race scale), land on the furniture: after the bed enter the pelvis is over
 //! the bed's centre a little above its top and no joint is far below the top; after the chair enter the
 //! pelvis is over the seat. Prints the joins (largest joint rotation between a piece's last frame and the
-//! next one's first) and the landing numbers. Skips without an install or a bake (run `bevyrrowind bake`).
+//! next one's first) and the landing numbers. Every chain of the level is checked on its own furniture: the
+//! hand-fitted one (actor 0) and the MQ22 automatic key-pose one (actor 1, `*.auto.*` slots, green set).
+//! Skips without an install or a bake (run `bevyrrowind bake`).
 
 use std::sync::Arc;
 
@@ -19,10 +21,38 @@ use tes3::esp::{Npc, NpcFlags, Race, RaceFlags};
 use super::steps::{Anchor, largest_rotation, root_pose};
 
 const LEVEL: &str = "life-lab";
-/// The pieces the landing checks follow, and the clip the bake must lack.
-const BED_ENTER: &str = "bed.lie.b52.enter.left";
-const CHAIR_ENTER: &str = "seat.chair.b48.enter.front";
-const MISSING: &str = "ledge.jump_down.1m";
+/// One actor's chain: the pieces the landing checks follow, its furniture objects, and the clips the bake
+/// must lack (shown as markers).
+struct Chain {
+    actor: usize,
+    bed_enter: &'static str,
+    chair_enter: &'static str,
+    bed: &'static str,
+    seat: &'static str,
+    back: &'static str,
+    missing: &'static [&'static str],
+}
+
+const CHAINS: [Chain; 2] = [
+    Chain {
+        actor: 0,
+        bed_enter: "bed.lie.b52.enter.left",
+        chair_enter: "seat.chair.b48.enter.front",
+        bed: "bed",
+        seat: "chair-seat",
+        back: "chair-back",
+        missing: &["ledge.jump_down.1m"],
+    },
+    Chain {
+        actor: 1,
+        bed_enter: "bed.lie.b52.auto.enter.left",
+        chair_enter: "seat.chair.b48.auto.enter.front",
+        bed: "bed-auto",
+        seat: "chair-seat-auto",
+        back: "chair-back-auto",
+        missing: &[],
+    },
+];
 /// Landing tolerances, metres: the pelvis over the furniture's centre (bed), inside the seat (chair);
 /// how far a joint centre may sink under the bed's top (a limb's radius rests on it).
 // tunables: const (test fixture: the check's tolerances)
@@ -46,7 +76,8 @@ const BACKREST_SINK_M: f32 = 0.05;
 const PELVIS_ABOVE_TOP_M: (f32, f32) = (0.02, 0.20);
 
 fn level() -> Level {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../levels/{LEVEL}.ron"));
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../levels/{LEVEL}.ron"));
     Level::parse(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -72,21 +103,38 @@ fn under(skeleton: &Skeleton, j: usize, ancestor: usize) -> bool {
 }
 
 /// World joint positions of `clip` at `t` started on `anchor` (`steps.rs` placement), body scale `scale`.
-fn world_joints(skeleton: &Skeleton, clip: &Clip, anchor: Anchor, scale: Vec3, t: f32) -> Vec<Vec3> {
+fn world_joints(
+    skeleton: &Skeleton,
+    clip: &Clip,
+    anchor: Anchor,
+    scale: Vec3,
+    t: f32,
+) -> Vec<Vec3> {
     let mut pose = LocalPose::rest(skeleton);
     clip.sample(t, &mut pose, None);
     let root = root_pose(anchor, scale, clip.root_at(t));
     let turn = Quat::from_rotation_y(root.yaw);
     let origin = WorldPos::ORIGIN.delta_f32(root.pos);
-    model_of(skeleton, &pose).iter().map(|m| origin + turn * (Vec3::from(m.translation) * scale)).collect()
+    model_of(skeleton, &pose)
+        .iter()
+        .map(|m| origin + turn * (Vec3::from(m.translation) * scale))
+        .collect()
 }
 
 /// An object's footprint centre, top and half extents (x, z) after its yaw (axis-aligned boxes here).
 fn furniture(level: &Level, name: &str) -> (Vec3, f32, (f32, f32)) {
-    let o = level.objects.iter().find(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{LEVEL}: no object {name:?}"));
+    let o = level
+        .objects
+        .iter()
+        .find(|o| o.name.as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("{LEVEL}: no object {name:?}"));
     let (w, l) = o.shape.footprint();
     let quarter = (o.yaw.rem_euclid(180.0) - 90.0).abs() < 1.0;
-    let half = if quarter { (l * 0.5, w * 0.5) } else { (w * 0.5, l * 0.5) };
+    let half = if quarter {
+        (l * 0.5, w * 0.5)
+    } else {
+        (w * 0.5, l * 0.5)
+    };
     (o.at, o.at.y + o.shape.height(), half)
 }
 
@@ -94,13 +142,13 @@ fn furniture(level: &Level, name: &str) -> (Vec3, f32, (f32, f32)) {
 #[allow(clippy::too_many_lines)]
 fn life_lab_steps_resolve_and_the_bed_chain_lands_on_the_bed() {
     let level = level();
-    let actor = &level.actors[0];
-    let steps = actor.steps.as_ref().expect("the life lab's actor runs a step list");
     let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
         eprintln!("no Morrowind install detected; skipping");
         return;
     };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
+    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder())
+        .unwrap()
+        .vfs;
     let content = mw_records::load(&vfs, &install.game_files()).unwrap();
     let Some(root) = mw_bake::default_cache_root() else {
         eprintln!("no bake cache root; skipping");
@@ -115,20 +163,58 @@ fn life_lab_steps_resolve_and_the_bed_chain_lands_on_the_bed() {
         return;
     };
 
+    for chain in &CHAINS {
+        check_chain(&level, chain, &content, &store, &manifest);
+    }
+}
+
+/// One chain: its steps resolve on its actor's body, its pieces join and land on its furniture.
+#[allow(clippy::too_many_lines)]
+fn check_chain(
+    level: &Level,
+    chain: &Chain,
+    content: &mw_records::LoadedContent,
+    store: &sf_bake::Store,
+    manifest: &sf_bake::Manifest,
+) {
+    let actor = &level.actors[chain.actor];
+    let steps = actor
+        .steps
+        .as_ref()
+        .expect("the life lab's actor runs a step list");
+    println!(
+        "--- actor #{} ({}), chain {} / {}",
+        chain.actor, actor.id, chain.bed_enter, chain.chair_enter
+    );
     // The actor's body: its skeleton (sex, beast race) and race scale, as `mw_actors` dresses it.
-    let npc = content.db.get::<Npc>(&RecordId::new(&actor.id)).unwrap_or_else(|| panic!("{}: no NPC record", actor.id));
-    assert!(npc.mesh.is_empty(), "{}: a custom skeleton; pick a stock body", actor.id);
-    let race = content.db.get::<Race>(&RecordId::new(&npc.race)).expect("race");
+    let npc = content
+        .db
+        .get::<Npc>(&RecordId::new(&actor.id))
+        .unwrap_or_else(|| panic!("{}: no NPC record", actor.id));
+    assert!(
+        npc.mesh.is_empty(),
+        "{}: a custom skeleton; pick a stock body",
+        actor.id
+    );
+    let race = content
+        .db
+        .get::<Race>(&RecordId::new(&npc.race))
+        .expect("race");
     let female = npc.npc_flags.contains(NpcFlags::FEMALE);
     let beast = race.data.flags.contains(RaceFlags::BEAST_RACE);
     let set = &mw_graphs::HUMANOID_SETS[if beast { 2 } else { usize::from(female) }];
     let sex = usize::from(female);
     let (width, height) = (race.data.weight[sex], race.data.height[sex]);
     let scale = Vec3::new(width, height, width);
-    println!("{}: {} body, race {} scale {scale:?}", actor.id, set.name, npc.race);
+    println!(
+        "{}: {} body, race {} scale {scale:?}",
+        actor.id, set.name, npc.race
+    );
 
     let library = AnimLibrary::new(store.clone(), manifest.clone());
-    let graph = library.graph(mw_graphs::Template::Humanoid.path(), set.skeleton).expect("the humanoid graph is baked");
+    let graph = library
+        .graph(mw_graphs::Template::Humanoid.path(), set.skeleton)
+        .expect("the humanoid graph is baked");
     let skeleton = library.skeleton(set.skeleton).expect("skeleton");
     let pelvis = skeleton.find("Bip01 Pelvis").expect("pelvis");
 
@@ -136,7 +222,11 @@ fn life_lab_steps_resolve_and_the_bed_chain_lands_on_the_bed() {
     let mut missing = Vec::new();
     let clip = |name: &str| -> Option<Arc<Clip>> {
         let index = graph.slot_clip(name)?;
-        Some(Arc::new(library.clip(&graph.clips[usize::from(index)].product).unwrap_or_else(|e| panic!("{name}: {e}"))))
+        Some(Arc::new(
+            library
+                .clip(&graph.clips[usize::from(index)].product)
+                .unwrap_or_else(|e| panic!("{name}: {e}")),
+        ))
     };
     for s in steps {
         if let Step::Play { clip: name, .. } = s
@@ -146,7 +236,10 @@ fn life_lab_steps_resolve_and_the_bed_chain_lands_on_the_bed() {
         }
     }
     println!("missing: {missing:?}");
-    assert_eq!(missing, [MISSING], "exactly the jump down is missing (a marker, no stand-in)");
+    assert_eq!(
+        missing, chain.missing,
+        "exactly the clips the chain lacks are missing (a marker, no stand-in)"
+    );
 
     // Walk the list as `steps.rs` does: a walk ends on its spawn facing its way; a piece starts on
     // its `at` spawn, else where the last one ended.
@@ -175,19 +268,29 @@ fn life_lab_steps_resolve_and_the_bed_chain_lands_on_the_bed() {
                     prev.sample(prev.duration, &mut out_pose, None);
                     piece.sample(0.0, &mut in_pose, None);
                     let (deg, joint) = largest_rotation(&out_pose, &in_pose).unwrap();
-                    println!("join {from} -> {name}: pose {deg:.1} deg max ({})", skeleton.name(joint));
+                    println!(
+                        "join {from} -> {name}: pose {deg:.1} deg max ({})",
+                        skeleton.name(joint)
+                    );
                 }
                 let end = world_joints(&skeleton, &piece, anchor, scale, piece.duration);
                 let hip = end[pelvis];
-                if name == BED_ENTER {
-                    let (centre, top, half) = furniture(&level, "bed");
+                if name == chain.bed_enter {
+                    let (centre, top, half) = furniture(level, chain.bed);
                     // The body: the pelvis and every joint under it (the root and accumulation joints stay on the floor).
                     let (low_joint, lowest) = end
                         .iter()
                         .enumerate()
-                        .filter(|&(j, v)| under(&skeleton, j, pelvis) && (v.x - centre.x).abs() <= half.0 && (v.z - centre.z).abs() <= half.1)
+                        .filter(|&(j, v)| {
+                            under(&skeleton, j, pelvis)
+                                && (v.x - centre.x).abs() <= half.0
+                                && (v.z - centre.z).abs() <= half.1
+                        })
                         .map(|(j, v)| (j, v.y))
-                        .fold((pelvis, f32::INFINITY), |a, b| if b.1 < a.1 { b } else { a });
+                        .fold(
+                            (pelvis, f32::INFINITY),
+                            |a, b| if b.1 < a.1 { b } else { a },
+                        );
                     let off = Vec3::new(hip.x - centre.x, 0.0, hip.z - centre.z);
                     println!(
                         "bed enter end: pelvis {:.3} m from the bed centre ({:+.3}, {:+.3}), {:+.3} m above the top; lowest body joint over the bed {:+.3} m ({})",
@@ -198,31 +301,77 @@ fn life_lab_steps_resolve_and_the_bed_chain_lands_on_the_bed() {
                         lowest - top,
                         skeleton.name(low_joint)
                     );
-                    assert!(off.length() <= BED_CENTRE_M, "the pelvis ends {off:?} from the bed centre");
-                    assert!((PELVIS_ABOVE_TOP_M.0..=PELVIS_ABOVE_TOP_M.1).contains(&(hip.y - top)), "pelvis {:.3} m over the top", hip.y - top);
-                    assert!(lowest >= top - BED_SINK_M, "a joint ends {:.3} m under the bed top", top - lowest);
-                    assert!((LOWEST_ON_TOP_M.0..=LOWEST_ON_TOP_M.1).contains(&(lowest - top)), "the body floats {:.3} m over the bed", lowest - top);
+                    assert!(
+                        off.length() <= BED_CENTRE_M,
+                        "the pelvis ends {off:?} from the bed centre"
+                    );
+                    assert!(
+                        (PELVIS_ABOVE_TOP_M.0..=PELVIS_ABOVE_TOP_M.1).contains(&(hip.y - top)),
+                        "pelvis {:.3} m over the top",
+                        hip.y - top
+                    );
+                    assert!(
+                        lowest >= top - BED_SINK_M,
+                        "a joint ends {:.3} m under the bed top",
+                        top - lowest
+                    );
+                    assert!(
+                        (LOWEST_ON_TOP_M.0..=LOWEST_ON_TOP_M.1).contains(&(lowest - top)),
+                        "the body floats {:.3} m over the bed",
+                        lowest - top
+                    );
                     bed_checked = true;
                 }
-                if name == CHAIR_ENTER {
-                    let (centre, top, half) = furniture(&level, "chair-seat");
+                if name == chain.chair_enter {
+                    let (centre, top, half) = furniture(level, chain.seat);
                     let off = Vec3::new(hip.x - centre.x, 0.0, hip.z - centre.z);
-                    println!("chair enter end: pelvis ({:+.3}, {:+.3}) from the seat centre, {:+.3} m above the seat", off.x, off.z, hip.y - top);
-                    assert!(off.x.abs() <= half.0 && off.z.abs() <= half.1, "the pelvis ends off the seat: {off:?}");
-                    assert!((0.0..=PELVIS_ABOVE_TOP_M.1).contains(&(hip.y - top)), "pelvis {:.3} m over the seat", hip.y - top);
+                    println!(
+                        "chair enter end: pelvis ({:+.3}, {:+.3}) from the seat centre, {:+.3} m above the seat",
+                        off.x,
+                        off.z,
+                        hip.y - top
+                    );
+                    assert!(
+                        off.x.abs() <= half.0 && off.z.abs() <= half.1,
+                        "the pelvis ends off the seat: {off:?}"
+                    );
+                    assert!(
+                        (0.0..=PELVIS_ABOVE_TOP_M.1).contains(&(hip.y - top)),
+                        "pelvis {:.3} m over the seat",
+                        hip.y - top
+                    );
                     // The life lab's chair faces south (+z): its backrest's front face is the back box's +z side.
-                    let (back, _, back_half) = furniture(&level, "chair-back");
+                    let (back, _, back_half) = furniture(level, chain.back);
                     let face = back.z + back_half.1;
                     let (deepest, depth) = end
                         .iter()
                         .enumerate()
                         .filter(|(_, v)| v.y > top)
                         .map(|(j, v)| (j, face - v.z))
-                        .fold((pelvis, f32::NEG_INFINITY), |a, b| if b.1 > a.1 { b } else { a });
-                    println!("chair enter end: deepest joint {:+.3} m behind the backrest face ({})", depth, skeleton.name(deepest));
-                    assert!(off.x.abs() <= SEAT_SIDE_M, "the pelvis ends {:.3} m to the side of the seat centre", off.x);
-                    assert!((SEAT_FRONT_M.0..=SEAT_FRONT_M.1).contains(&off.z), "the pelvis ends {:.3} m in front of the seat centre (+) or behind it (-)", off.z);
-                    assert!(depth <= BACKREST_SINK_M, "{} ends {depth:.3} m behind the backrest face", skeleton.name(deepest));
+                        .fold(
+                            (pelvis, f32::NEG_INFINITY),
+                            |a, b| if b.1 > a.1 { b } else { a },
+                        );
+                    println!(
+                        "chair enter end: deepest joint {:+.3} m behind the backrest face ({})",
+                        depth,
+                        skeleton.name(deepest)
+                    );
+                    assert!(
+                        off.x.abs() <= SEAT_SIDE_M,
+                        "the pelvis ends {:.3} m to the side of the seat centre",
+                        off.x
+                    );
+                    assert!(
+                        (SEAT_FRONT_M.0..=SEAT_FRONT_M.1).contains(&off.z),
+                        "the pelvis ends {:.3} m in front of the seat centre (+) or behind it (-)",
+                        off.z
+                    );
+                    assert!(
+                        depth <= BACKREST_SINK_M,
+                        "{} ends {depth:.3} m behind the backrest face",
+                        skeleton.name(deepest)
+                    );
                     chair_checked = true;
                 }
                 here = root_pose(anchor, scale, piece.root_at(piece.duration));
@@ -230,5 +379,10 @@ fn life_lab_steps_resolve_and_the_bed_chain_lands_on_the_bed() {
             }
         }
     }
-    assert!(bed_checked && chair_checked, "the step list plays {BED_ENTER} and {CHAIR_ENTER}");
+    assert!(
+        bed_checked && chair_checked,
+        "the step list plays {} and {}",
+        chain.bed_enter,
+        chain.chair_enter
+    );
 }

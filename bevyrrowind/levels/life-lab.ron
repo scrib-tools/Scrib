@@ -4,6 +4,8 @@
 //   bed     (-3, -2.75)  0.9 x 2.0 m, top 0.52 m, long side east-west (head east): entered from its south side
 //   chair   (2.9, -2.3)  seat 0.48 m (the `seat.chair.b48` band), back to the north
 //   ledge   (0, 4.25)    1.0 m high, 2 m wide: the jump down (no clip yet: a red "missing" label)
+// MQ22 comparison (2026-12-02): the same bed and chair again 4 m north (green), where a second Elone runs the same
+// chain on the automatic key-pose clips (`*.auto.*` slots); the hand-fitted chain stays in front (blue, orange).
 // The pieces' roots start on the `*-stand` spawns: the bake re-bases a generated take on its first frame's
 // hips, so the furniture sits where each enter piece puts the body (`level/steps_reach_tests.rs` proves the
 // bed and the chair from the real bake; move a stand and the furniture together).
@@ -17,6 +19,9 @@
         (name: "bed", eye: (-3.0, 1.5, 0.8), target: (-3.0, 0.5, -2.6)),
         (name: "bed-foot", eye: (-6.2, 1.6, -2.0), target: (-3.0, 0.5, -2.7)),
         (name: "chair", eye: (4.6, 1.5, 0.4), target: (3.0, 0.6, -2.2)),
+        // Both chains side by side, from the west (front = hand-fitted, back = automatic).
+        (name: "beds", eye: (-7.0, 1.8, -1.0), target: (-3.0, 0.5, -4.75)),
+        (name: "chairs", eye: (6.8, 1.6, -0.5), target: (2.9, 0.6, -4.3)),
         (name: "ledge", eye: (2.6, 1.8, 1.0), target: (0.0, 0.8, 3.5)),
     ],
     spawns: [
@@ -30,6 +35,11 @@
         (name: "chair-stand", at: (2.9, 0.0, -1.85), yaw: 180.0),
         // In front of the ledge, facing it (south).
         (name: "ledge", at: (0.0, 0.0, 3.2), yaw: 180.0),
+        // The automatic chain: the stands above moved 4 m north; its pause stands where the ledge stand would be.
+        (name: "npc-auto", at: (0.0, 0.0, -4.0)),
+        (name: "bed-stand-auto", at: (-3.0, 0.0, -6.0), yaw: 180.0),
+        (name: "chair-stand-auto", at: (2.9, 0.0, -5.85), yaw: 180.0),
+        (name: "pause-auto", at: (0.0, 0.0, -0.8), yaw: 180.0),
     ],
     objects: [
         (name: "floor", shape: Ground(size: (24.0, 24.0))),
@@ -37,6 +47,9 @@
         (name: "chair-seat", shape: Box(size: (0.5, 0.48, 0.5)), at: (2.9, 0.0, -2.3), material: Orange),
         (name: "chair-back", shape: Box(size: (0.5, 0.5, 0.08)), at: (2.9, 0.48, -2.51), material: Orange),
         (name: "ledge-1.0", shape: Box(size: (2.0, 1.0, 1.5)), at: (0.0, 0.0, 4.25), material: Yellow),
+        (name: "bed-auto", shape: Box(size: (2.0, 0.52, 0.9)), at: (-3.0, 0.0, -6.75), material: Green),
+        (name: "chair-seat-auto", shape: Box(size: (0.5, 0.48, 0.5)), at: (2.9, 0.0, -6.3), material: Green),
+        (name: "chair-back-auto", shape: Box(size: (0.5, 0.5, 0.08)), at: (2.9, 0.48, -6.51), material: Green),
     ],
     actors: [
         (id: "elone", spawn: "npc", steps: [
@@ -50,6 +63,17 @@
             Play(clip: "seat.chair.b48.exit.front"),
             Walk(to: "ledge", wait: 1.0),
             Play(clip: "ledge.jump_down.1m", hold: 3.0),
+        ]),
+        (id: "elone", spawn: "npc-auto", steps: [
+            Walk(to: "bed-stand-auto", wait: 1.5),
+            Play(clip: "bed.lie.b52.auto.enter.left", at: "bed-stand-auto"),
+            Play(clip: "bed.lie.b52.auto.loop", hold: 4.0),
+            Play(clip: "bed.lie.b52.auto.exit.left"),
+            Walk(to: "chair-stand-auto", wait: 1.5),
+            Play(clip: "seat.chair.b48.auto.enter.front", at: "chair-stand-auto"),
+            Play(clip: "seat.chair.b48.auto.loop", hold: 4.0),
+            Play(clip: "seat.chair.b48.auto.exit.front"),
+            Walk(to: "pause-auto", wait: 4.0),
         ]),
     ],
 )

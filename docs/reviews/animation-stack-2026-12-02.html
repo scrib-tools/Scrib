@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How Scrib animates a character (2026-12-02)</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --ink: #1f2328; --muted: #5d6470; --line: #c9c4b8;
+    --built: #2f7d4f; --built-bg: #e5f2ea; --part: #9a6b00; --part-bg: #fbf0d6;
+    --plan: #6b6f78; --plan-bg: #eceef1; --phys: #8a3b2e; --phys-bg: #f6e3de;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #16181c; --ink: #e6e6e6; --muted: #9aa1ab; --line: #3a3f47;
+      --built: #6cc58f; --built-bg: #1d2e24; --part: #e0b252; --part-bg: #33291a;
+      --plan: #a3a8b1; --plan-bg: #24272d; --phys: #e08a78; --phys-bg: #35221e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 18px; margin: 36px 0 10px; }
+  p.lead { color: var(--muted); margin: 0 0 18px; max-width: 820px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; margin: 8px 0 4px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 14px; height: 14px; border-radius: 3px; border: 2px solid; display: inline-block; }
+  .stage { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 16px; position: relative; }
+  .stage > .tag { position: absolute; top: -11px; left: 14px; background: var(--bg); padding: 0 8px;
+    font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; }
+  .box { flex: 1 1 150px; border: 2px solid; border-radius: 8px; padding: 8px 10px; font-size: 13.5px; }
+  .box b { display: block; font-size: 14px; margin-bottom: 2px; }
+  .box small { color: var(--muted); display: block; margin-top: 3px; }
+  .built { border-color: var(--built); background: var(--built-bg); }
+  .part  { border-color: var(--part);  background: var(--part-bg); }
+  .plan  { border-color: var(--plan);  background: var(--plan-bg); border-style: dashed; }
+  .phys  { border-color: var(--phys);  background: var(--phys-bg); }
+  .arrow { text-align: center; color: var(--muted); font-size: 13px; margin: 6px 0; }
+  .arrow::before { content: "\2193"; display: block; font-size: 22px; line-height: 1; }
+  .cols { display: grid; grid-template-columns: 1.35fr 1fr; gap: 22px; align-items: start; }
+  @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
+  .cake { display: flex; flex-direction: column-reverse; gap: 6px; }
+  .cake .box { flex: none; }
+  .cake .n { float: right; font-size: 12px; color: var(--muted); }
+  .note { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+<h1>How Scrib animates a character</h1>
+<p class="lead">From making a clip to the bones on screen, with Delirium's physics. State on 2 December 2026.
+Every model runs before the game; in play the game only plays baked clips, adjusts them with procedural layers,
+and hands the body to physics when it is hit or falls.</p>
+<div class="legend">
+  <span><i class="sw built"></i>built and running</span>
+  <span><i class="sw part"></i>partly built</span>
+  <span><i class="sw plan"></i>planned</span>
+  <span><i class="sw phys"></i>physics (Delirium)</span>
+</div>
+
+<h2>1. Making clips (offline, on the dev machine)</h2>
+<div class="stage"><span class="tag">before the game, once per action</span>
+  <div class="row">
+    <div class="box built"><b>Recipe</b>the action as data: start and end poses, furniture size, prompt</div>
+    <div class="box built"><b>Kimodo</b>text to motion: walks, runs, idles, sitting loops; source of poses</div>
+    <div class="box built"><b>Key poses</b>a Kimodo frame fitted to the furniture automatically: nothing inside it, the right parts resting on it<small>new 2 Dec; awaiting your side-by-side look</small></div>
+    <div class="box built"><b>MotionBricks</b>fills the motion between key poses; pieces join exactly on shared poses</div>
+  </div>
+  <div class="arrow">takes (animation files)</div>
+  <div class="row">
+    <div class="box built"><b>Numeric checks</b>foot slide, jerk, sinking into furniture, posture, joins</div>
+    <div class="box plan"><b>MotionCritic</b>a learned "looks right" score, advisory; trial running</div>
+    <div class="box part"><b>Owner review</b>clip browser today; next: stills sheet, review in a live scene, spot checks per recipe</div>
+    <div class="box plan"><b>Keep writes the clip list</b>today typed by hand</div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <div class="box built"><b>Other sources</b>Morrowind's own clips (from your install), free CC0 packs, key-pose moves written as data</div>
+    <div class="box plan"><b>Creatures</b>UniMate (any rig) and a creature MotionBricks fork; evaluations running</div>
+  </div>
+</div>
+<div class="arrow">clip list (a data file, moddable)</div>
+
+<h2>2. Bake (one-time step before play)</h2>
+<div class="stage"><span class="tag">minutes, cached; a dev build re-bakes on save</span>
+  <div class="row">
+    <div class="box built"><b>Cook</b>loop cutting, foot contacts, distance curves, key-pose moves</div>
+    <div class="box built"><b>Retarget</b>every library clip onto the Morrowind humanoid skeleton</div>
+    <div class="box built"><b>Compile graphs</b>humanoid, first person, creatures; slots from the clip list</div>
+  </div>
+</div>
+<div class="arrow">baked clips + graphs</div>
+
+<h2>3. In the game</h2>
+<div class="cols">
+  <div>
+    <div class="stage"><span class="tag">every frame, per character: the pose stack (read bottom to top)</span>
+      <div class="cake">
+        <div class="box built"><span class="n">1</span><b>Base locomotion</b>idle; walk / jog / sprint generated loops blended by speed; Morrowind sets for weapon stances, sneak, swim, lock-on strafe</div>
+        <div class="box part"><span class="n">2</span><b>Style</b>old, heavy, drunk, wounded gait sets swap in per character<small>system built, clips not generated yet</small></div>
+        <div class="box plan"><span class="n">3</span><b>Starts, stops, turns</b>clips that land the foot where the body stops</div>
+        <div class="box part"><span class="n">4</span><b>Action slots</b>upper body (drink, weapon) and full body (sit, lie down, combat moves, life actions)<small>bed and chair built; the rest of the families to generate</small></div>
+        <div class="box built"><span class="n">5</span><b>Attack accents</b>tiny additive anticipation and overshoot on swings</div>
+        <div class="box built"><span class="n">6</span><b>Procedural layers</b>speed match, stride warp, foot placement on slopes, lean, head look-at, hand IK, hit springs, spring bones</div>
+        <div class="box plan"><span class="n">7</span><b>Posture and limp layers</b>hunch, slump, sway, limp on any clip</div>
+        <div class="box phys"><span class="n">8</span><b>Physics blend</b>Delirium's pose blended in per joint: a short stagger (partial ragdoll) or a full takeover</div>
+      </div>
+      <div class="arrow">bones written, skinned on the GPU</div>
+      <p class="note">Level of detail: near characters run every layer each frame; far ones fewer joints, every other
+      frame; off-screen ones only keep their clocks and footsteps.</p>
+    </div>
+  </div>
+  <div>
+    <div class="stage"><span class="tag">60 times a second: who moves the body</span>
+      <div class="row" style="flex-direction:column">
+        <div class="box built"><b>Commands</b>player input, NPC AI, scripts: one command per tick</div>
+        <div class="box built"><b>Action chooser</b>picks the move from data rules (roll, attack, mantle, sit)</div>
+        <div class="box built"><b>Mover</b>a capsule that walks, steps, slides, avoids others; the pose follows it</div>
+        <div class="box built"><b>Root owner</b>per move: the mover, the clip's own root motion, a warp to a target, or physics</div>
+      </div>
+    </div>
+    <div class="arrow"></div>
+    <div class="stage"><span class="tag">Delirium (physics)</span>
+      <div class="row" style="flex-direction:column">
+        <div class="box phys"><b>Takeover</b>knockdowns and deaths: the whole body goes physical, then gets up on a clip</div>
+        <div class="box phys"><b>Tint</b>a partial ragdoll over the clip for medium and large hits<small>you judged it not physical enough (weapon hits must push the body)</small></div>
+        <div class="box plan"><b>State tints</b>drunk stumble, injured sway, tired sag</div>
+        <div class="box part"><b>Ground</b>each Delirium body stands on its own flat floor, not the real terrain</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>What is not in the stack</h2>
+<table>
+  <tr><th>Thing</th><th>Where it stands</th></tr>
+  <tr><td>Generating motion during play</td><td>Open question; only a measurement is planned.</td></tr>
+  <tr><td>Motion matching</td><td>Parked until a large kept library of generated clips exists.</td></tr>
+  <tr><td>First person</td><td>The same body and clips seen from the eye; arm-only override clips planned where one pose can't serve both views.</td></tr>
+  <tr><td>Classic preset</td><td>Builds the old Morrowind-only graph; nothing selects it yet.</td></tr>
+  <tr><td>Creatures</td><td>Morrowind's own clips only, a simple ragdoll on death; generated creature motion is under evaluation.</td></tr>
+</table>
+</main>
+</body>
+</html>

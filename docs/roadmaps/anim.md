@@ -195,7 +195,7 @@ MQ22 replaces that, so no action needs hand-written pose numbers.
 
 | ID | Deliverable | Crate | Depends | Verify |
 |---|---|---|---|---|
-| MQ22 | Automatic key poses: a pose = a Kimodo frame (hub, take frame or `motiongen mine` result) + contact corrections computed from the furniture's own data (surface height, backrest, footprint, hand and foot targets) by the IK already in `poses.py`; no hand-written numbers per pose. The chair sit regenerated this way | scrib-motiongen | MQ10a | asserts printed; owner: one `level-life` scene, live toggle current vs automatic chair sit |
+| MQ22 | Automatic key poses: a pose = a Kimodo frame (hub, take frame or `motiongen mine` result) + contact corrections computed from the furniture's own data (surface height, backrest, footprint, hand and foot targets) by the IK already in `poses.py`; no hand-written numbers per pose. The chair sit regenerated this way | scrib-motiongen | MQ10a | **built 2026-12-02** (fit.py, furniture + spots + contacts; bed and chair chains rebuilt; owner ANIM-17) |
 | MQ23 | Scaling test: wall lean, counter lean, door push end to end on MQ22 (recipe, poses, pieces, slots, `level-life` props); cost report per action: agent minutes, GPU s, owner minutes, keep rate | scrib-motiongen, data, levels | MQ22 | report; owner check in `level-life` |
 | MQ13 | Review, stills first: `clip-preview --poses`, contact sheet of key poses on the real NPC with the prop, third person and eye view, reject/keep/tag/undo; pieces generated only from kept poses (target < 5 s per pose) | `mw_viewers_bevy` | MQ10a | exact list state; owner |
 | MQ11 | Gate profiles per family in `motiongen grade` (lying: no skate gate; seated: pelvis over the seat) | scrib-motiongen | MQ1 | exact on fixtures |

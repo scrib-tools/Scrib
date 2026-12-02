@@ -42,7 +42,7 @@ All generation is **offline, before the game runs**: no model runs in the game, 
 |---|---|---|---|---|
 | 1. Recipe: action, hubs, furniture data, prompt | data file (`recipes/*.toml`), written by an agent or the owner | once per action | same | same |
 | 2. Raw motion and pose sources | Kimodo (text to motion) on the dev GPU | offline | same | + UniMate if MQ17 passes |
-| 3. Key poses | `motiongen poses`: a Kimodo frame + IK | offline | **IK targets and joint fixes typed by an agent per pose** (bed hands, chair pelvis tilt) | **MQ22: computed from the furniture data** (surface, backrest, footprint become solver constraints; today they are only checks) |
+| 3. Key poses | `motiongen poses`: a Kimodo frame + fit | offline | MQ22 built: `furniture`, `at` (spot), `contacts` and family rules; the fit keeps the body out of the furniture and on its contacts. The MQ20/BG-180 hand-typed poses stay as the A arm | same; furniture data from the game's own slot frames later |
 | 4. Motion between poses | MotionBricks (`motiongen link`), ~0.5 s of GPU per take | offline | same | same |
 | 5. Numeric checks | scripts: penetration, slide, hub error, posture (AG1, MQ1, MQ11) | offline | built, advisory | per-family profiles |
 | 6. Model-based checks | MotionCritic (MQ3), physics tracker (MQ2), VLM (MQ4) | offline | **none built** (MQ3 parked, MQ2 later, MQ4 Open question 4) | owner decides |
@@ -437,7 +437,7 @@ times land on `seconds`), eye projection (a point on the view axis lands at the 
 | MQ16 | measurement: MotionBricks links at runtime (ms, VRAM, fallback path), report only | owner Q5 | later |
 | MQ17 | UniMate evaluation (1 day): install, `rig_preprocess` on the Morrowind humanoid rig and one creature rig; text takes and keyframe in-betweens on the bed and chair key poses (arm D; was the MQ12 poses, which wait on combat); note: quality against Kimodo, VRAM, failures | MQ10a, owner Q6 for any use beyond evaluation | todo (beside MQ22) |
 | MQ18 | motionbricks-anything evaluation (1 day): read `creatures/`, run the spider model outside Godot, list what training needs (data, hours, GPU), say whether its loop can train on our own clips | MG8 env | todo (beside MQ22) |
-| MQ22 | Automatic key poses: Kimodo frame + contact corrections computed from the furniture's data (surface, backrest, footprint, contact targets); no hand-written numbers per pose (the MQ20 and BG-180 poses had them); chair sit regenerated, owner toggle vs the current one | MQ10a | todo |
+| MQ22 | Automatic key poses: Kimodo frame + contact corrections computed from the furniture's data (surface, backrest, footprint, contact targets); no hand-written numbers per pose (the MQ20 and BG-180 poses had them); chairs and beds rebuilt, owner side by side in `level-life` | MQ10a | **built 2026-12-02** (ANIM-17) |
 | MQ23 | Scaling test: wall lean, counter lean, door push end to end on MQ22; cost per action (agent min, GPU s, owner min, keep rate) | MQ22 | todo |
 | MQ24 | Mass production loop over the AN25 families, then style batches AN18-AN24 | MQ23, MQ13, MQ6, MG9, BG-183 | todo |
 | MQ25 | Creature families on creature and beast rigs with the tool MQ17/MQ18 picks | MQ17 or MQ18, owner Q6 | later |
@@ -476,6 +476,27 @@ large batch; then MQ24. MQ17, MQ18 beside them. Combat (MQ12, then MQ14, MQ15) w
   1.1-2.6 cm (exit), 0-6 frames over 2 cm. 18 takes in about 10 s of GPU. The look is the owner's, in MQ19.
 - Pose `bed.lie.b52` shows AN30a's flaw in numbers: the `lie.bed` hub has its arms 0.66 m out and an elbow 5.6 cm under
   the surface; the pose pushes the hands to the sides with every joint centre 2.5 cm or more above the top.
+
+**2026-12-02, MQ22 automatic key poses** (scrib-motiongen; researched the canonical technique: PROX, Hassan et al.,
+ICCV 2019, arXiv 1908.06963, penetration + contact terms in scene-constrained pose fitting).
+
+- `fit.py`: the body as capsules between SOMA-77 joints (`recipes/body.toml`; an end may be offset in its joint's frame:
+  the sacrum point), furniture as named boxes with parameters and spots (`recipes/furniture.toml`: chair, stool, bench,
+  bed). A pose with `furniture`, `at` and `contacts` starts at the spot, settles its first contact group on its surface,
+  then Levenberg-Marquardt (finite-difference Jacobian) over the root offset and rotation offsets of 13 joints minimises
+  penetration (every capsule sample out of every box and the floor), contact gaps, the pose's asserts outside their
+  ranges (soft), and the distance from the source frame. A fit that moves nothing keeps the hub identity (joins stay exact).
+- Radii are calibrated once on SOMA, not per pose: seated, Kimodo's own takes and the approved chair pose hold the hip and
+  knee joints at seat level (thighs 0.01 m); lying, the approved bed pose holds the spine 0.09-0.10 m over the mattress;
+  standing, the hub's toes are 0.02 m up. Seated pelvises land ~3 cm above the hand poses (lower-back capsule); the
+  bake's `pelvis_fit` sets them anyway.
+- Pose pieces may name `furniture` instead of repeating `solids`. `auto-chain-links.toml`: the chair and bed chains with
+  the same keys, tokens and variants as the hand-fitted ones; 25 takes in 31 s; chair takes <= 1.2 cm into the
+  furniture, bed takes vary (the in-between, not the keys: worst 8.9 cm, 30 frames). The game's `*.auto.*` slots take
+  the variant with the fewest frames over 2 cm, then the shallowest (a rule, no agent pick). Owner check ANIM-17
+  (`level-life`, green set). The root prior is per axis (`root = [x, y, z]`): across, the pelvis keeps its spot (a
+  single weight let a lying body drift 3 cm); height follows the contacts. Hand flesh 4.5 cm covers ~1 cm the retarget
+  onto the game body loses; a second target body gets its own body file.
 
 ## Sources (read 2026-12-02)
 

@@ -135,6 +135,14 @@
         (name: "chairchain/seat.chair.exit.left.b48/seat.chair.exit.left.b48.01.bvh", sha256: "a549ff87f1c497df92a269bea15d56519314f35be718de7b17c627eb0b463958"),
         (name: "chairchain/seat.chair.loop.b48/seat.chair.loop.b48.00.bvh", sha256: "b17f3a7ef72cfc0b8f2b8c044df77e4adc89a8eff51f188fcb1fef01812f5774"),
         (name: "chairchain/seat.chair.loop.b48/seat.chair.loop.b48.01.bvh", sha256: "8e214a0105b5ccee7d75add4d647f41e55ad590496840f8b921ba98653b84929"),
+        // autochain picks (MQ22 automatic key poses, motiongen auto-chain-links.toml; take per piece = fewest frames
+        // over 2 cm inside the furniture, then shallowest): side by side with the hand-fitted chains in level-life.
+        (name: "autochain/bed.lie.enter.left.k4.auto/bed.lie.enter.left.k4.auto.01.bvh", sha256: "090b431ffb07f4e8c5f2b9087c1d215e8f6df53f1c05c6f46faefbdc01d08bfd"),
+        (name: "autochain/bed.lie.exit.left.k4.auto/bed.lie.exit.left.k4.auto.03.bvh", sha256: "026851127b02cbceec6ebd382eb0344a6b204c94ef7adf3359c69bfd11978c1d"),
+        (name: "autochain/_poses/bed.lie.auto.bvh", sha256: "9d613c1d35386d63a185f56cdbc4a5fe36f42762106939cfaf67d1f040d8e632"),
+        (name: "autochain/seat.chair.enter.front.b48.auto/seat.chair.enter.front.b48.auto.01.bvh", sha256: "2e0a117b49145dd5b40e152c1727ac3864c27c64ec592a4a7d801dde8072ddb3"),
+        (name: "autochain/seat.chair.exit.front.b48.auto/seat.chair.exit.front.b48.auto.00.bvh", sha256: "d46221338e20f906852b71fd318dacbe558839799aa238d90f43615bc35f7685"),
+        (name: "autochain/seat.chair.loop.b48.auto/seat.chair.loop.b48.auto.00.bvh", sha256: "10e209c38c563e050e867d1e38babbcb22db037b453f57599edc16f8856b4fd2"),
       ],
       // Kimodo's BVH: centimeters, +Y up, facing +Z, written with
       // `--bvh_standard_tpose` (the zero pose is a T-pose: auto-align's
@@ -261,6 +269,13 @@
     "bed.lie.b52.enter.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/bed.lie.enter.left.k4/bed.lie.enter.left.k4.02.bvh"), clip: "bed.lie.enter.left.k4.02")], pelvis_fit: Some((target_m: 0.61, hub: Last)), fallback: Drop),
     "bed.lie.b52.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/_poses/bed.lie.b52.bvh"), clip: "bed.lie.b52")], looping: Whole, contacts: false, pelvis_fit: Some((target_m: 0.61, hub: First)), fallback: Drop),
     "bed.lie.b52.exit.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("bedchain/bed.lie.exit.left.k4/bed.lie.exit.left.k4.00.bvh"), clip: "bed.lie.exit.left.k4.00")], pelvis_fit: Some((target_m: 0.61, hub: First)), fallback: Drop),
+    // MQ22 automatic chain (same slot rules as the hand-fitted chain above), the second actor of level-life.
+    "bed.lie.b52.auto.enter.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("autochain/bed.lie.enter.left.k4.auto/bed.lie.enter.left.k4.auto.01.bvh"), clip: "bed.lie.enter.left.k4.auto.01")], pelvis_fit: Some((target_m: 0.61, hub: Last)), fallback: Drop),
+    "bed.lie.b52.auto.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("autochain/_poses/bed.lie.auto.bvh"), clip: "bed.lie.auto")], looping: Whole, contacts: false, pelvis_fit: Some((target_m: 0.61, hub: First)), fallback: Drop),
+    "bed.lie.b52.auto.exit.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("autochain/bed.lie.exit.left.k4.auto/bed.lie.exit.left.k4.auto.03.bvh"), clip: "bed.lie.exit.left.k4.auto.03")], pelvis_fit: Some((target_m: 0.61, hub: First)), fallback: Drop),
+    "seat.chair.b48.auto.enter.front": (graph: "humanoid", candidates: [(source: "generated", file: Some("autochain/seat.chair.enter.front.b48.auto/seat.chair.enter.front.b48.auto.01.bvh"), clip: "seat.chair.enter.front.b48.auto.01")], pelvis_fit: Some((target_m: 0.53, hub: Last)), fallback: Drop),
+    "seat.chair.b48.auto.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("autochain/seat.chair.loop.b48.auto/seat.chair.loop.b48.auto.00.bvh"), clip: "seat.chair.loop.b48.auto.00")], looping: Whole, pelvis_fit: Some((target_m: 0.53, hub: First)), fallback: Drop),
+    "seat.chair.b48.auto.exit.front": (graph: "humanoid", candidates: [(source: "generated", file: Some("autochain/seat.chair.exit.front.b48.auto/seat.chair.exit.front.b48.auto.00.bvh"), clip: "seat.chair.exit.front.b48.auto.00")], pelvis_fit: Some((target_m: 0.53, hub: First)), fallback: Drop),
     // Waist-high mantle (action.md B2a): one clip, warped onto the ledge by
     // the action clock (`Progress`), so its root track keeps the climb's rise
     // and forward travel. First UAL2's root-motion take, then LAFAN1's

@@ -177,3 +177,16 @@ play? yes/no
 Proof log: `anim hot: re-baked in ...: N clips retargeted (M cached), ...` in last.log. Reachable: `mw_bake`
 `content_data_real_install` (a VFS manifest swaps a slot's clip, a manifest-only slot plays by name, a re-bake of one
 changed slot runs 1 retarget per skeleton). Status: awaiting owner.
+
+## ANIM-17: automatic key poses beside the hand-fitted ones (MQ22)
+
+Dev build, `owner_launch.sh scene level-life --camera beds` (noon, clear; then `chairs`). Built: the bed and chair chains
+again from key poses no one typed numbers for (a Kimodo frame fitted to the furniture's data by `motiongen` fit.py:
+nothing inside the furniture, the right body parts resting on it, seated upright, lying flat). Two Elones run the same
+chain: the front one (blue bed, orange chair) on the hand-fitted clips you passed in ANIM-15, the back one (green bed and
+chair) on the automatic clips. One take per piece, chosen by a script (fewest frames inside the furniture), not by an agent.
+(1) Does the back Elone lie down, lie and get up on the green bed as well as the front one? yes/no
+(2) Does she sit on the green chair as well as the front one (upright, nothing through the backrest)? yes/no
+(3) Anything she does worse than the front one? (name it, or no)
+Reachable: `mw_exterior_bevy` `level::steps_reach_tests` (both chains resolve on Elone's body and land on their own
+furniture from the real bake). Status: awaiting owner.
