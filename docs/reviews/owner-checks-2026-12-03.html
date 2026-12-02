@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Morning checks, 3 December 2026</title>
+<style>
+  :root { --bg:#f6f4ef; --ink:#1f2328; --muted:#5d6470; --line:#c9c4b8; --accent:#2f6f9a; --card:#fffdf8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181c; --ink:#e6e6e6; --muted:#9aa1ab; --line:#3a3f47; --accent:#7fb6dc; --card:#1d2025; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 32px 22px 64px; }
+  h1 { font-size: 25px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 30px 0 8px; }
+  p.lead { color: var(--muted); margin: 0 0 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin: 14px 0; }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card h3 span { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 6px; }
+  code { background: rgba(127,127,127,.14); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .run { display:block; margin: 6px 0 10px; padding: 7px 10px; border-left: 3px solid var(--accent); background: rgba(127,127,127,.08); font: 13px/1.4 ui-monospace,Consolas,monospace; }
+  ol { margin: 6px 0 4px 0; padding-left: 22px; }
+  ol li { margin: 3px 0; }
+  .what { color: var(--muted); font-size: 14px; margin: 4px 0 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin-top: 6px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  ul.small { font-size: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<h1>Morning checks</h1>
+<p class="lead">Four scenes, about 25 minutes in all. The game is built and baked on main, so each scene opens without a compile.
+Open them in any order; the actions level is the longest.</p>
+
+<div class="card">
+<h3>1. Everyday actions <span>ANIM-19, about 10 min</span></h3>
+<code class="run">bash bevyrrowind/tools/owner_launch.sh scene level-life-actions</code>
+<p class="what">28 people, each looping one everyday action with short pauses. Every move was generated overnight and picked by a
+script, not by an agent's eye. Cameras: <code>morning</code>, <code>waiting</code>, <code>greet</code>, <code>fire</code>,
+<code>furniture</code>, close-ups <code>wall-bar</code> and <code>bench-bed</code>. Numbers run left to right as the camera sees them.</p>
+<table>
+  <tr><th>Camera</th><th>Actions</th></tr>
+  <tr><td>morning</td><td>1 stretch, 2 yawn, 3 rub neck, 4 wipe brow, 5 scratch head, 6 look up at the sky, 7 look around</td></tr>
+  <tr><td>waiting</td><td>8 cross arms, 9 hands on hips, 10 shiver, 11 nod off standing, 12 drunk sway, 13 bow, 14 point</td></tr>
+  <tr><td>greet</td><td>15 wave, 16 beckon, 17 startle at a noise, 18 flinch, 19 kneel and inspect the ground, 20–21 two people talking</td></tr>
+  <tr><td>fire</td><td>22–23 warm hands at the fire, 24 sit on the ground by it</td></tr>
+  <tr><td>furniture</td><td>25 lean back on a wall, 26 lean on a bar, 27 sit on a bench, 28 sit on a bed edge</td></tr>
+</table>
+<ol>
+  <li>Reject, maybe or keep, for each number. A reject gets the next-best take swapped in, or a new prompt.</li>
+  <li>Does any action pop when it starts or when it goes back to standing? Name it, or no.</li>
+  <li>Do the people at the wall, bar, bench and bed lean and sit on them, not inside or beside them? yes/no</li>
+</ol>
+</div>
+
+<div class="card">
+<h3>2. Creatures <span>ANIM-18, about 5 min</span></h3>
+<code class="run">bash bevyrrowind/tools/owner_launch.sh scene level-creature</code>
+<p class="what">A guar, a nix-hound and a mudcrab, each twice: on the blue post side with Morrowind's own clips, on the green post side
+with clips made by UniMate. Same loop at once: idle, walk toward you, attack. Foot placement is on for both. Cameras
+<code>guar</code>, <code>nixhound</code>, <code>mudcrab</code>, <code>overview</code>. The numbers say the green walks slide their feet
+more than the blue ones, and the green mudcrab barely steps.</p>
+<ol>
+  <li>Does each green creature idle, walk and attack like a believable animal of its kind (no jitter, no limb through the body)? yes/no, per creature if they differ</li>
+  <li>While walking, do the green feet stay planted about as well as the blue ones? yes/no</li>
+  <li>Is any green clip better than Morrowind's own? Name it, or no.</li>
+</ol>
+</div>
+
+<div class="card">
+<h3>3. Every blow pushes the body <span>CB-22, about 5 min</span></h3>
+<code class="run">bash bevyrrowind/tools/owner_launch.sh scene level-sparring</code>
+<p class="what">Delirium rebuilt as the body-reaction system. Every landed blow pushes the struck body through Delirium. How hard is
+worked out from the attacker's Strength against the defender's footing; it is not physics momentum. Past Delirium's hard-hit threshold
+the whole body goes physical, then returns to fighting. Press F to draw, then on the Armour tab turn Poise pools off (Alt+9). Hit the
+partner 3 light and 2 heavy from 2–4 m. Live switch in the kit's <b>Push</b> tab: "Hit push" 0 = the old look, 1 = Delirium.</p>
+<ol>
+  <li>Does every light blow shove the upper body along the blow, then bring it back to its stance with no pop? yes/no</li>
+  <li>Do the heavies throw the whole body into physics (stagger steps, catching its balance or falling), then return cleanly? yes/no</li>
+  <li>Is it better than Hit push 0? yes/no</li>
+  <li>Too weak, too strong, or right?</li>
+</ol>
+</div>
+
+<div class="card">
+<h3>4. Bodies land on the real world <span>CB-23, same scene, about 3 min</span></h3>
+<p class="what">In the same sparring scene, walk east to the two townspeople: one stands on a low blue ledge (walk up from the west), the
+other in front of a grey wall. Strike each from the west with heavies (R) and the knockdown blow (I).</p>
+<ol>
+  <li>Knocked off the ledge, does the townsperson fall to the floor below and lie on it (not hovering, not sinking)? yes/no</li>
+  <li>Struck into the wall, does the body stop against it (no arm or head through it)? yes/no</li>
+  <li>Do both get up where they landed, standing on the floor? yes/no</li>
+</ol>
+</div>
+
+<h2>Known limits (logged, nothing to judge)</h2>
+<ul class="small">
+  <li>The bar counter in the actions level is 1.15 m instead of 0.94 m. The lean pose is fitted on a slightly different body than the
+  game's, which puts the hands higher. Logged as a bug.</li>
+  <li>People in the furniture scenes are all the same size for now: a large Nord backed 2–3 cm into the wall. Logged as a bug.</li>
+  <li>Actions that need a held object (sweep, hammer, drink, carry, dice, play music) are not in the level yet, so nobody mimes an invisible broom.</li>
+  <li>The cliff racer is left out of the creature scene: its Morrowind walk moves 71 m per step, which the pipeline can't use yet.</li>
+  <li>Weapon and skill don't affect the push yet: they count as neutral until combat gets the attacker's stats. Strength and the defender's footing already count.</li>
+</ul>
+
+<h2>What comes next</h2>
+<ul class="small">
+  <li>Actions: swap your rejects, then the next batch (doors, held objects once objects can be held, more furniture).</li>
+  <li>Creatures: more creatures and beast races, and a cliff racer fix.</li>
+  <li>Delirium: reactions by hit type (arrows, spells, guarded blows) and the states (drunk, injured, tired), after your verdicts on 3 and 4.</li>
+</ul>
+</main>
+</body>
+</html>

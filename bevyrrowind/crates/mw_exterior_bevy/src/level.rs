@@ -78,6 +78,8 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("talk-lab", include_str!("../../../levels/talk-lab.ron")),
     ("ai-lab", include_str!("../../../levels/ai-lab.ron")),
     ("life-lab", include_str!("../../../levels/life-lab.ron")),
+    ("life-actions", include_str!("../../../levels/life-actions.ron")),
+    ("creature-lab", include_str!("../../../levels/creature-lab.ron")),
 ];
 
 /// When `view level:` started: the load time is measured from here.
