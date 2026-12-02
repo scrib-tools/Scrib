@@ -1,19 +1,22 @@
-//! Combat hits as physics stagger tints (`superfargoth/docs/specs/physics-tint.md` "Hits: bands and combat tiers",
-//! `AN41a`; values `mw_combat::tint`): a landed Medium or Large hit on a fighter (a dummy, the sparring partner, a
-//! promoted NPC fighter) asks for a `Stagger` on its animated body, so its upper body gives around the blow while
-//! the reaction clip, its root motion and its windows play on; the body is back on the clip ~0.5 s later.
+//! Every landed blow pushes the defender's body (`bevyrrowind/docs/specs/delirium-reactions.md` "Every hit";
+//! BG-175, replaces the Medium/Large tier tints of `AN41a`): a landed hit on a fighter (a dummy, the sparring partner,
+//! a promoted NPC fighter) asks for a `Stagger` on its animated body carrying the rules' push (`HitLanded::push`, the
+//! data formula `mw_combat::push`: the attacker's Strength and skill, the weapon, the defender's footing; never the
+//! blade's momentum) at the hit point. Delirium's partial ragdoll takes it as its own `applyImpulse` (the legs on the
+//! clip, the upper body gives and comes back); a push past Delirium's hard hit (`partial::HARD_HIT`, 50 N s) breaks it
+//! into the full takeover (`mw_delirium_bevy::tint`).
 //!
 //! - **Who.** The hit's defender's dressed body: its own `CharacterBody` (a promoted NPC fighter) or its avatar
 //!   child's (the dummies), the tint's root being that body's animated entity (`CharacterBody::body`). Never the
-//!   player (owner 2026-11-26: no tint on the player's own body before `AN42`): no request, the clip alone as today.
-//!   Beast races and creatures are asked like anyone; the provider has no body for them, so the framework refuses
-//!   (`Unsupported`) and plays the fallback (owner rule: they play the fallback).
-//! - **What.** Intensity `mw.tint.{medium,large}.intensity` (0: no request, the clip alone: the A/B arm), the blow
-//!   `mw.tint.{medium,large}.impulse_ns` at the hit point, from the attacker toward the defender (level; from the hit
-//!   point inward when the attacker has no body), priority `Hit`, the profile's regions (UPPER: the hit carries no
-//!   struck joint yet). A held guard is no reaction (its tier is `Additive`), so it never asks.
-//! - **Refused** (cap, distance, tier, preset, no provider): the framework kicks the graph's `HitReact` springs with
-//!   the same blow (`sf_anim_bevy::tint::play_fallback`), on top of the reaction clip.
+//!   player (owner 2026-11-26: no physics on the player's own body while it has control, before `AN42`). Beast races
+//!   and creatures are asked like anyone; the provider has no body for them, so the framework refuses
+//!   (`Unsupported`) and plays the fallback.
+//! - **What.** Every reaction tier (Additive, Small, Medium, Large) with a push: `push × mw.tint.hit.scale` N s at the
+//!   hit point, from the attacker toward the defender (level; from the hit point inward when the attacker has no
+//!   body), intensity 1 (Delirium's own hold), priority `Hit`. A held guard never asks (the guard took it).
+//!   Knockdowns and deaths are the full takeover's (`crate::takeover`). Scale 0: no request (the A/B arm).
+//! - **Refused** (cap, distance, preset, no provider): the framework kicks the graph's `HitReact` springs with the
+//!   same blow (`sf_anim_bevy::tint::play_fallback`), on top of the reaction clip.
 //! - **Order.** `FixedUpdate`, after `CombatSystems::Apply` (the hits) and before `TintSystems::Admit` (same tick).
 //!   Runs only when both message types exist (the app has the tint seam: Delirium, feature `delirium`).
 
@@ -51,14 +54,14 @@ fn level_dir(v: Vec3) -> Option<Vec3> {
     Vec3::new(v.x, 0.0, v.z).try_normalize()
 }
 
-/// The stagger request for a hit on a body at `body` (world), from an attacker at `attacker` (none: from the hit
-/// point inward); `None` for a tier that asks for no tint or at intensity 0.
+/// The push request for a hit on a body at `body` (world), from an attacker at `attacker` (none: from the hit point
+/// inward); `None` for a held guard, a knockdown or death, no push, or scale 0.
 #[must_use]
 pub fn stagger_request(hit: &HitLanded, tuning: &mw_combat::tint::HitTintParams, body: WorldPos, attacker: Option<WorldPos>, defender: WorldPos, tick: u64) -> Option<TintRequest> {
     if hit.guard == GuardResult::Held {
         return None;
     }
-    let (intensity, ns) = tuning.stagger(hit.tier)?;
+    let ns = tuning.push(hit.tier, hit.push)?;
     let point = body.delta_f32(hit.point);
     let dir = attacker.and_then(|a| level_dir(a.delta_f32(defender))).or_else(|| level_dir(hit.point.delta_f32(defender)));
     let impulse = dir.filter(|_| ns > 0.0).map(|d| TintImpulse { point, impulse: d * ns, joint: None });
@@ -67,11 +70,11 @@ pub fn stagger_request(hit: &HitLanded, tuning: &mw_combat::tint::HitTintParams,
         impulse,
         direction: dir.unwrap_or(Vec3::ZERO),
         seed,
-        ..TintRequest::new(TintKind::Stagger, intensity, TintPriority::Hit, tick)
+        ..TintRequest::new(TintKind::Stagger, 1.0, TintPriority::Hit, tick)
     })
 }
 
-/// This tick's Medium and Large hits on fighters' bodies -> one `TintRequested` each (module docs).
+/// This tick's landed blows on fighters' bodies -> one `TintRequested` each (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn request_staggers(
     (tuning, tick): (Option<Res<CombatTuning>>, Option<Res<ActionTick>>),
@@ -96,11 +99,11 @@ fn request_staggers(
         let attacker = places.get(hit.attacker).ok().map(|p| p.loco.position);
         let Some(request) = stagger_request(hit, &params, body, attacker, defender, tick) else { continue };
         info!(
-            "hit tint: stagger asked on {} ({:?} hit, intensity {:.2}, {:.0} N·s)",
+            "hit push: {:.0} N·s asked on {} ({:?} hit, rules' push {:.0} N·s)",
+            request.impulse.map_or(0.0, |i| i.impulse.length()),
             cb.body,
             hit.tier,
-            request.intensity,
-            request.impulse.map_or(0.0, |i| i.impulse.length())
+            hit.push
         );
         out.write(TintRequested { root: cb.body, request });
     }
@@ -114,7 +117,7 @@ mod tests {
 
     use super::*;
 
-    fn hit(world: &mut World, tier: Tier, guard: GuardResult, point: WorldPos) -> HitLanded {
+    fn hit(world: &mut World, tier: Tier, guard: GuardResult, point: WorldPos, push: f32) -> HitLanded {
         let attacker = world.spawn_empty().id();
         let defender = world.spawn_empty().id();
         HitLanded {
@@ -130,45 +133,51 @@ mod tests {
             credit: Some(attacker),
             damage: Dealt::default(),
             buildup: Dealt::default(),
+            push,
         }
     }
 
-    /// Spec "Hits: bands and combat tiers": Medium and Large ask for a `Stagger` with the tier's intensity and blow,
-    /// pushed from the attacker toward the defender at the hit point (relative to the body); other tiers, a held
-    /// guard and intensity 0 ask for nothing.
+    /// Spec "Every hit": every reaction tier with a push asks for a `Stagger` carrying the rules' push, from the
+    /// attacker toward the defender at the hit point (relative to the body), at Delirium's own hold (intensity 1);
+    /// knockdowns, deaths, a held guard and no push ask for nothing.
     #[test]
-    fn medium_and_large_hits_ask_for_a_stagger_along_the_blow() {
+    fn every_landed_blow_asks_for_its_push_along_the_blow() {
         let mut w = World::new();
         let p = mw_combat::tint::HitTintParams::default();
         let defender = WorldPos::ORIGIN.offset(Vec3::new(10.0, 0.0, 5.0));
         let attacker = Some(defender.offset(Vec3::new(-1.0, 0.0, 0.0)));
         let point = defender.offset(Vec3::new(-0.2, 1.3, 0.0));
-        let large = stagger_request(&hit(&mut w, Tier::Large, GuardResult::Unguarded, point), &p, defender, attacker, defender, 7).expect("large");
-        assert_eq!((large.kind, large.priority, large.intensity, large.tick), (TintKind::Stagger, TintPriority::Hit, 1.0, 7));
-        assert!(large.regions.is_empty(), "the profile's regions (UPPER)");
-        let blow = large.impulse.expect("a blow");
-        assert!((blow.impulse - Vec3::new(25.0, 0.0, 0.0)).length() < 1e-4, "attacker -> defender, 25 N s: {}", blow.impulse);
-        assert!((blow.point - Vec3::new(-0.2, 1.3, 0.0)).length() < 1e-4, "relative to the body: {}", blow.point);
-        assert!((large.direction - Vec3::X).length() < 1e-4);
-        let medium = stagger_request(&hit(&mut w, Tier::Medium, GuardResult::Broken, point), &p, defender, None, defender, 7).expect("medium");
-        assert!((medium.intensity - 0.6).abs() < 1e-6);
-        assert!((medium.impulse.unwrap().impulse - Vec3::new(15.0, 0.0, 0.0)).length() < 1e-4, "no attacker body: from the hit point inward");
-        for tier in [Tier::Additive, Tier::Small, Tier::Knockdown, Tier::Death] {
-            assert!(stagger_request(&hit(&mut w, tier, GuardResult::Unguarded, point), &p, defender, attacker, defender, 7).is_none(), "{tier:?}");
+        for tier in [Tier::Additive, Tier::Small, Tier::Medium, Tier::Large] {
+            let r = stagger_request(&hit(&mut w, tier, GuardResult::Unguarded, point, 42.0), &p, defender, attacker, defender, 7).expect("a push");
+            assert_eq!((r.kind, r.priority, r.intensity, r.tick), (TintKind::Stagger, TintPriority::Hit, 1.0, 7), "{tier:?}");
+            let blow = r.impulse.expect("a blow");
+            assert!((blow.impulse - Vec3::new(42.0, 0.0, 0.0)).length() < 1e-4, "attacker -> defender, the rules' push: {}", blow.impulse);
+            assert!((blow.point - Vec3::new(-0.2, 1.3, 0.0)).length() < 1e-4, "relative to the body: {}", blow.point);
+            assert!((r.direction - Vec3::X).length() < 1e-4);
         }
-        assert!(stagger_request(&hit(&mut w, Tier::Large, GuardResult::Held, point), &p, defender, attacker, defender, 7).is_none(), "held guard");
+        let broken = stagger_request(&hit(&mut w, Tier::Medium, GuardResult::Broken, point, 30.0), &p, defender, None, defender, 7).expect("guard broken");
+        assert!((broken.impulse.unwrap().impulse - Vec3::new(30.0, 0.0, 0.0)).length() < 1e-4, "no attacker body: from the hit point inward");
+        for tier in [Tier::Knockdown, Tier::Death] {
+            assert!(stagger_request(&hit(&mut w, tier, GuardResult::Unguarded, point, 42.0), &p, defender, attacker, defender, 7).is_none(), "{tier:?}");
+        }
+        assert!(stagger_request(&hit(&mut w, Tier::Large, GuardResult::Held, point, 42.0), &p, defender, attacker, defender, 7).is_none(), "held guard");
+        assert!(stagger_request(&hit(&mut w, Tier::Large, GuardResult::Unguarded, point, 0.0), &p, defender, attacker, defender, 7).is_none(), "no push");
     }
 
     /// Wired, not only declared: the tunables store's value reaches the trigger (`CombatTuning::read_tunables`, the
-    /// combat plugin's reader); intensity 0 is the A/B arm (no request).
+    /// combat plugin's reader); scale 0 is the A/B arm (no request), 0.5 halves the push.
     #[test]
-    fn the_intensity_tunable_switches_the_stagger_off() {
+    fn the_scale_tunable_switches_the_push_off() {
         let mut w = World::new();
+        // Beside the body (a level direction: from the hit point inward when there is no attacker).
+        let point = WorldPos::ORIGIN.offset(Vec3::new(-0.3, 1.2, 0.0));
         let mut tuning = CombatTuning::default();
-        tuning.read_tunables(|d| if d.name() == mw_combat::tint::LARGE_INTENSITY.name() { 0.0 } else { d.default_value() });
-        let point = WorldPos::ORIGIN.offset(Vec3::Y);
-        assert!(stagger_request(&hit(&mut w, Tier::Large, GuardResult::Unguarded, point), &tuning.tint, WorldPos::ORIGIN, None, WorldPos::ORIGIN, 0).is_none());
-        assert!(stagger_request(&hit(&mut w, Tier::Medium, GuardResult::Unguarded, point), &tuning.tint, WorldPos::ORIGIN, None, WorldPos::ORIGIN, 0).is_some());
-        assert!(crate::combat::live_tunables().any(|d| d.name() == "mw.tint.large.impulse_ns"), "read from the store");
+        tuning.read_tunables(|d| if d.name() == mw_combat::tint::SCALE.name() { 0.0 } else { d.default_value() });
+        assert!(stagger_request(&hit(&mut w, Tier::Large, GuardResult::Unguarded, point, 40.0), &tuning.tint, WorldPos::ORIGIN, None, WorldPos::ORIGIN, 0).is_none());
+        tuning.read_tunables(|d| if d.name() == mw_combat::tint::SCALE.name() { 0.5 } else { d.default_value() });
+        let r = stagger_request(&hit(&mut w, Tier::Small, GuardResult::Unguarded, point, 40.0), &tuning.tint, WorldPos::ORIGIN, None, WorldPos::ORIGIN, 0).expect("half");
+        assert!((r.impulse.unwrap().impulse.length() - 20.0).abs() < 1e-4);
+        assert!(crate::combat::live_tunables().any(|d| d.name() == "mw.tint.hit.scale"), "read from the store");
+        assert!(crate::combat::live_tunables().any(|d| d.name() == "mw.combat.push.base_ns"), "the push formula too");
     }
 }

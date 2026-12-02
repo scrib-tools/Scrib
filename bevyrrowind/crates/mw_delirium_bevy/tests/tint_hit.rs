@@ -1,9 +1,10 @@
-//! `AN41a`'s reachability over the real path (`physics-tint.md` "Hits: bands and combat tiers"): a landed Large hit on
-//! a fighter's body becomes one `Stagger` through combat's trigger (`mw_player_bevy::hit_tint`), the framework's seam
+//! Reachability over the real path (`bevyrrowind/docs/specs/delirium-reactions.md` D3): a landed blow with the rules'
+//! push on a fighter's body becomes one `Stagger` through combat's trigger (`mw_player_bevy::hit_tint`), the framework's seam
 //! (`sf_anim_bevy::tint`) and this crate's provider on the real `base_anim.nif` skeleton: the body is marked capable,
 //! the pool builds off the frame, the tint takes a pooled agent (none built at the start), the partial ragdoll steps
 //! (`Ready`), its parts are shown as the body's physics pose (the upper body gives along the blow, legs and pelvis on
-//! the clip), the envelope ends and the body is the clip again. At intensity 0 nothing is asked (the A/B arm).
+//! the clip), the envelope ends and the body is the clip again. At scale 0 nothing is asked (the A/B arm). A push past
+//! Delirium's hard hit (`partial::HARD_HIT`, 50 N s) breaks the partial ragdoll into the full takeover of the fighter.
 //!
 //! What is not real: the hit is written by the test (combat's sweeps land real ones: `mw_player_bevy`
 //! `tests_sparring`), and the animation is the skeleton's rest pose (no install clips). Skips without an install.
@@ -34,7 +35,7 @@ use sf_combat::{Dealt, GuardResult, Side, Tier};
 use sf_combat_bevy::HitLanded;
 use sf_controller::{Locomotion, MoverParams};
 use sf_coords::WorldPos;
-use sf_tunables_bevy::TunablesPlugin;
+use sf_tunables_bevy::{SetBy, Tunables, TunablesPlugin};
 use sf_vfs::{Vfs, VfsPath};
 use sf_world::WorldspaceId;
 use sf_world_bevy::{WorldspaceRoot, to_grid};
@@ -119,10 +120,14 @@ fn scene(asset: &Arc<AnimAsset>) -> Scene {
     world.entity_mut(root).insert(CharacterBody { body, skeleton: SKELETON.into(), key, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() });
     let from = at.offset(Vec3::new(0.0, 0.0, 1.0));
     let attacker = world.spawn(ActionBody::new(Locomotion::new(from, 0.5), MoverParams::default(), WorldPos::ORIGIN)).id();
+    // The game's base mod applies a blow's push whole (`mw_mods` `records/tunables.ron`: `anim.tint.stagger.impulse_gain`
+    // 1 over the framework's 0.5; delirium-reactions.md D3).
+    let gain = app.world().resource::<Tunables>().id_of(&sf_anim::tint::KIND_DEFS[0].impulse_gain).expect("registered");
+    app.world_mut().resource_mut::<Tunables>().write(gain, 1.0, SetBy::Mod).expect("the base mod's value");
     Scene { app, root, body, attacker, at }
 }
 
-fn large_hit(s: &mut Scene) {
+fn large_hit(s: &mut Scene, push: f32) {
     let hit = HitLanded {
         attacker: s.attacker,
         defender: s.root,
@@ -137,6 +142,7 @@ fn large_hit(s: &mut Scene) {
         credit: Some(s.attacker),
         damage: Dealt::default(),
         buildup: Dealt::default(),
+        push,
     };
     s.app.world_mut().write_message(hit);
 }
@@ -164,7 +170,7 @@ fn a_large_hit_staggers_a_fighter_through_the_real_provider() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert!(s.app.world().get::<TintCapable>(s.body).is_some(), "a human fighter's body is tint-capable");
-    large_hit(&mut s);
+    large_hit(&mut s, 35.0);
     let (mut peak_weight, mut peak_give, mut tinted, mut back) = (0.0f32, 0.0f32, 0, 0.0f32);
     for _ in 0..120 {
         s.app.update();
@@ -192,15 +198,42 @@ fn a_large_hit_staggers_a_fighter_through_the_real_provider() {
     assert!(w.get::<ActiveTint>(s.body).is_none() && w.get::<PhysicsPose>(s.body).is_none(), "ended: the body is the clip again");
     assert_eq!(log.ended.iter().map(|e| (e.root, e.why)).collect::<Vec<_>>(), vec![(s.body, sf_anim::tint::TintEnd::Time)]);
 
-    // Intensity 0 (the A/B arm): the same hit asks for nothing.
-    s.app.world_mut().resource_mut::<CombatTuning>().tint.large_intensity = 0.0;
+    // Scale 0 (the A/B arm): the same hit asks for nothing.
+    s.app.world_mut().resource_mut::<CombatTuning>().tint.scale = 0.0;
     for _ in 0..90 {
         s.app.update(); // past the root's cooldown
     }
-    large_hit(&mut s);
+    large_hit(&mut s, 35.0);
     for _ in 0..10 {
         s.app.update();
     }
-    assert_eq!(s.app.world().resource::<Log>().requests, 1, "intensity 0: no request");
+    assert_eq!(s.app.world().resource::<Log>().requests, 1, "scale 0: no request");
     assert!(s.app.world().get::<ActiveTint>(s.body).is_none());
+}
+
+/// A blow past Delirium's hard hit (70 N s >= `HARD_HIT` 50) breaks the fighter's partial ragdoll at once and the full
+/// takeover takes the fighter (its action body held by physics), carrying the blow.
+#[test]
+fn a_hard_hit_breaks_into_the_takeover() {
+    let Some(asset) = asset() else { return };
+    let mut s = scene(&asset);
+    let mut frames = 0;
+    while s.app.world().resource::<TintPool>().ready(SKELETON) == 0 {
+        s.app.update();
+        frames += 1;
+        assert!(frames < 2000, "the pool never filled");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    large_hit(&mut s, 70.0);
+    let mut held = None;
+    for i in 0..60 {
+        s.app.update();
+        if s.app.world().get::<sf_action_bevy::PhysicsHeld>(s.root).is_some() {
+            held = Some(i);
+            break;
+        }
+    }
+    let log = s.app.world().resource::<Log>();
+    assert_eq!(log.requests, 1, "one request");
+    assert!(held.is_some(), "the takeover took the fighter (PhysicsHeld on its action body)");
 }

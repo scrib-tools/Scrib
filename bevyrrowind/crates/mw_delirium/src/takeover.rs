@@ -113,6 +113,10 @@ pub struct Rules {
     /// stood 9 cm low, x0.95 5 cm. The top: 0.995 (0.4 cm, 5 deg knee under a straight-legged idle); 0.999 is straighter
     /// (0.2 cm, 1 deg) but locked knees recover slower from big pushes (80 N s: 2.8 s max vs 2.4, 2.05 at 0.99).
     pub stance: Option<(f32, f32)>,
+    /// A melee hit's response ([`Takeover::melee`]): the share of hits answered by Delirium's flinch task (`MELEE`
+    /// set), the rest by its balance task. 0.7 is Delirium's own split (`delirium-sdk` `nm_agent_task_melee_hit`, our
+    /// fork's `no-game-0.9.3`: `rand > 0.7` balance, else flinch).
+    pub flinch_share: f32,
 }
 
 impl Default for Rules {
@@ -144,6 +148,7 @@ impl Default for Rules {
             knock_down_after: 0.3,
             dying: (0.6, 4.0),
             stance: Some((0.9, 0.995)),
+            flinch_share: 0.7,
         }
     }
 }
@@ -213,6 +218,8 @@ pub struct Takeover {
     settled: bool,
     /// Seconds left before the balancer gives up (`catchFall`): a knockdown's or a dying window.
     give_up: Option<f32>,
+    /// Delirium's task randomness (the flinch / balance pick, the flinch's own picks), seeded per takeover.
+    rand: delirium_data::rng::Rand,
 }
 
 /// The torso parts the roll-over turns (Buttocks, Spine0-3); the limbs follow through the joints.
@@ -364,6 +371,7 @@ impl Takeover {
             dead: None,
             settled: false,
             give_up: None,
+            rand: delirium_data::rng::Rand::new(seed.to_bits()),
         };
         t.last_com = t.com().0;
         t.send(behaviour, &[("start", Value::Bool(true))]);
@@ -402,6 +410,26 @@ impl Takeover {
             Outcome::KnockDown => self.knock_down(),
             Outcome::Kill => self.kill_by_hit(),
         }
+    }
+
+    /// Delirium's melee hit response after a push (its SDK's `nm_agent_task_melee_hit`, the way Delirium answers a
+    /// blow): [`Rules::flinch_share`] of hits run its flinch task with the `MELEE` set (guard the struck side, lean
+    /// away, steps), the rest its balance task (`WEAK` when `weak`: Delirium's `balance_set` for a low-agility or
+    /// wounded body, else `*`). `from`: where the blow came from (sim space; the attacker's head when known), the head
+    /// looks there. Uses the stand-in task settings ([`crate::tasks::params`]). A no-op once falling, down or dead.
+    pub fn melee(&mut self, from: Vec3, weak: bool) {
+        if self.behaviour == "catchFall" || self.down.is_some() || self.dead.is_some() || self.give_up.is_some() {
+            return;
+        }
+        let tp = crate::tasks::params();
+        if self.rand.float_in_range(0.0, 1.0) > self.rules.flinch_share {
+            delirium::nm::task_balance(&mut self.agent, &self.build, &self.world, tp, if weak { "WEAK" } else { "*" }, Some(from), false);
+        } else {
+            delirium::nm::task_flinch(&mut self.agent, &self.build, &self.world, tp, &mut self.rand, "MELEE", from);
+        }
+        self.still = 0.0;
+        self.calm = 0.0;
+        self.blending = false;
     }
 
     /// A knockdown (the game decided the character goes down, whatever the push): the balancer runs on for

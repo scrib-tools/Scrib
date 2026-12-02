@@ -217,6 +217,8 @@ impl DefendStats {
 pub struct CombatStats {
     pub attack: Option<AttackStats>,
     pub defend: Option<DefendStats>,
+    /// The attributes the hit push reads ([`crate::push`]), attacker and defender side.
+    pub body: Option<crate::push::BodyStats>,
 }
 
 /// Morrowind's Strength damage term: `base + Strength × mult × 0.1` (`OpenMW` `adjustWeaponDamage`,
@@ -265,6 +267,8 @@ pub struct ModernParams {
     /// Hit poise per swing type: chop, slash, thrust.
     pub dir_poise: [f32; 3],
     pub blunt_mult: f32,
+    /// The hit push ([`crate::push`]).
+    pub push: crate::push::PushParams,
     /// `fWereWolfSilverWeaponDamageMult` (a record value: 1 until the mapping sets it).
     pub silver_mult: f32,
 }
@@ -288,6 +292,7 @@ impl ModernParams {
             weight_exp: read(&WEIGHT_EXP),
             dir_poise: [read(&CHOP_POISE), read(&SLASH_POISE), read(&THRUST_POISE)],
             blunt_mult: read(&BLUNT_MULT),
+            push: crate::push::PushParams::from_values(&read),
             silver_mult: 1.0,
         }
     }
@@ -374,17 +379,26 @@ impl CombatRules for ModernRules {
             add_capped(&mut damage, ty, (total * ratio * self.type_mult(ty, attack, defend)).max(0.0));
         }
         let health = -packet_sum(&damage);
+        let mult = match (attack, swing) {
+            (Some(a), Some(t)) => self.params.poise_mult(&a.weapon, t),
+            _ => 1.0,
+        };
+        let stamina_share = if defender.vitals.stamina.max > 0.0 { defender.vitals.stamina.cur / defender.vitals.stamina.max } else { 1.0 };
+        let push = self.params.push.push(&crate::push::Blow {
+            mv: c.mv * c.strength,
+            weapon: mult,
+            skill_term: attack.map_or(1.0, |a| a.skill_term),
+            attacker: self.stats.get(&c.attacker).and_then(|s| s.body),
+            defender: self.stats.get(&c.defender).and_then(|s| s.body),
+            stamina: stamina_share,
+        });
         if !guarded {
-            let mult = match (attack, swing) {
-                (Some(a), Some(t)) => self.params.poise_mult(&a.weapon, t),
-                _ => 1.0,
-            };
             let poise = -(c.poise * c.armor * mult).max(0.0);
-            return Outcome { landed: true, defender: PoolDelta { health, stamina: 0.0, poise }, damage, ..Outcome::miss() };
+            return Outcome { landed: true, defender: PoolDelta { health, stamina: 0.0, poise }, damage, push, ..Outcome::miss() };
         }
         let stamina = self.standard.guard_stamina_damage(c.guard_damage, defender);
         let guard_break = defender.vitals.stamina.cur - stamina <= 0.0;
-        Outcome { landed: true, defender: PoolDelta { health, stamina: -stamina, poise: 0.0 }, guarded: true, guard_break, damage, ..Outcome::miss() }
+        Outcome { landed: true, defender: PoolDelta { health, stamina: -stamina, poise: 0.0 }, guarded: true, guard_break, damage, push, ..Outcome::miss() }
     }
 
     fn can_start(&self, who: &Fighter, class: ActionClass) -> bool {
@@ -446,9 +460,9 @@ mod tests {
     /// fire 25.
     fn rules(weapon: WeaponStats, werewolf: bool) -> ModernRules {
         let mut r = ModernRules::default();
-        r.stats.insert(A, CombatStats { attack: Some(AttackStats { weapon, str_term: 1.2, skill_term: 1.0 }), defend: None });
+        r.stats.insert(A, CombatStats { attack: Some(AttackStats { weapon, str_term: 1.2, skill_term: 1.0 }), defend: None, body: None });
         let defend = DefendStats { armor_rating: 60.0, resist: vec![(FIRE, 25.0)], resist_normal: 50.0, werewolf };
-        r.stats.insert(D, CombatStats { attack: None, defend: Some(defend) });
+        r.stats.insert(D, CombatStats { attack: None, defend: Some(defend), body: None });
         r
     }
 
@@ -551,8 +565,33 @@ mod tests {
         for guarded in [false, true] {
             for kind in ["slash", "bash"] {
                 let c = contact(kind, split, guarded);
-                assert_eq!(modern.resolve_contact(&c, &a, &d), StandardRules::default().resolve_contact(&c, &a, &d), "{kind} {guarded}");
+                let mut m = modern.resolve_contact(&c, &a, &d);
+                assert!(m.push > 0.0, "{kind} {guarded}: every landed blow pushes");
+                m.push = 0.0;
+                assert_eq!(m, StandardRules::default().resolve_contact(&c, &a, &d), "{kind} {guarded}");
             }
         }
+    }
+
+    /// The push (`crate::push`): base × mv × strength for average bodies; the attacker's Strength and weapon weight
+    /// raise it, the defender's Agility lowers it; a tunable override reaches the rules through `from_values`.
+    #[test]
+    fn the_push_follows_abilities_and_weapon() {
+        let (a, d) = fighters();
+        let (split, _) = DamageSplit::from_ratios(&[(PHYSICAL, 1.0)]).unwrap();
+        let c = contact("slash", split, false);
+        let avg = crate::push::BodyStats { strength: 50.0, agility: 50.0 };
+        let mut r = ModernRules::default();
+        let base = r.resolve_contact(&c, &a, &d).push;
+        assert!((base - r.params.push.base_ns * c.mv * c.strength).abs() < 1e-3, "{base}");
+        r.stats.insert(A, CombatStats { body: Some(crate::push::BodyStats { strength: 100.0, ..avg }), ..CombatStats::default() });
+        r.stats.insert(D, CombatStats { body: Some(avg), ..CombatStats::default() });
+        let strong = r.resolve_contact(&c, &a, &d).push;
+        assert!((strong - 2.0 * base).abs() < 1e-2, "{strong} vs {base}");
+        r.stats.insert(D, CombatStats { body: Some(crate::push::BodyStats { agility: 100.0, ..avg }), ..CombatStats::default() });
+        assert!(r.resolve_contact(&c, &a, &d).push < strong);
+        let heavy = ModernParams::from_values(|x| if x.name() == crate::push::BASE_NS.name() { 70.0 } else { x.default_value() });
+        let r2 = ModernRules { params: heavy, ..ModernRules::default() };
+        assert!((r2.resolve_contact(&c, &a, &d).push - 2.0 * base).abs() < 1e-2);
     }
 }

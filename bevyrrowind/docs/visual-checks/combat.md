@@ -104,7 +104,22 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   Kit rows (to add to `levels/sparring.kit.ron` with the sparring lab merge, row count +2): `( name: "Stagger", rows: [
   Slider( id: "stagger_large", label: "Large hit stagger", tunable: "mw.tint.large.intensity", min: 0, max: 1, step: 0.1 ),
   Slider( id: "stagger_medium", label: "Medium hit stagger", tunable: "mw.tint.medium.intensity", min: 0, max: 1, step: 0.1 ) ])`.
-  Status: awaiting owner (2026-12-01).
+  Status: FAIL; superseded by CB-22 (Delirium v2, 2026-12-03).
+
+### CB-22: Every blow pushes the body through Delirium (Delirium v2, BG-175)
+- Scene `level-sparring` (10:00, clear, camera `behind`), F to draw, Armour tab: Poise pools off (Alt+9). Strike the sparring partner:
+  light x3, heavy x2, from 2-4 m, third person. Live switch: kit tab "Push", slider "Hit push" (0 = the reaction clip alone, the look
+  before; 1 = Delirium), "Push per blow" (N s at average strength); the toast confirms each change.
+- Built: every landed, unguarded blow carries the rules' push (Strength, weapon, the defender's Agility and stamina; lights ~35 N s,
+  heavies 52-63 at average stats) onto Delirium's partial ragdoll at the struck part; at Delirium's hard hit (50 N s) the whole body
+  goes to Delirium with its melee answer (flinch or balance steps), then back to the clip. Spec `docs/specs/delirium-reactions.md`.
+- (1) Does every light blow shove the upper body along the blow, then bring it back to its stance with no pop? (2) Do the heavies
+  throw the whole body into physics (stagger steps, catching its balance or falling), then back to fighting cleanly? (3) Better than
+  Hit push 0? (4) Too weak or too strong?
+- Reachable: `mw_delirium_bevy/tests/tint_hit.rs` (real skeleton: a 35 N s blow -> one request -> pooled Delirium body, upper body
+  gives, ends; 70 N s -> the takeover holds the fighter; scale 0: nothing), `mw_player_bevy` `hit_tint` tests (every tier asks, the
+  store's scale reaches it), `mw_combat` push tests. Log lines: `hit push: N N·s asked`, `delirium: tint on .. took N N·s on <part>`,
+  `delirium: tint on .. broke (..): promoted`. Status: awaiting owner (2026-12-03).
 
 ### CB-19: Roll by armour weight (C27)
 - **Verdict 2026-12-01 evening (exe main 7406906a, level-sparring): FAIL.** Q1 the roll gets shorter and slower up to bonemold, but ebony allows no roll either (BG-169); Q2 owner: the heaviest sets should still roll, a Souls fat roll, from Strength against armour weight, never no roll (DECISIONS 2026-12-01); Q3 no difference: staggered by everything in ebony (BG-170).

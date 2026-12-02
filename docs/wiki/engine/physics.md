@@ -64,13 +64,16 @@ dummies, combat's NPC fighters): combat's knockdowns and deaths ask the hook `pl
 left to Delirium (`npc_fighters::bury` marks `Dead`, no limp ragdoll); a killing blow on a fighter that refilled is a
 knockdown. **Physics tint provider** (AN40b, `mw_delirium_bevy/src/tint.rs`, core `mw_delirium/src/tint.rs`): Delirium's
 partial ragdoll (`vendor/delirium/src/partial.rs`, `Mode::Legs`: legs and pelvis keyframed on the clip, upper body held at
-14 x the envelope's gain share and pushed by blows) on human bodies except the player's (`TintCapable`); agents come from a
+Delirium's 14 (`STUMBLE_HOLD`; only non-`Stagger` kinds dip it) and pushed by blows) on human bodies except the player's (`TintCapable`); agents come from a
 pool of `anim.tint.cap` per skeleton built on `AsyncComputeTaskPool` (5.75 ms each; a start re-poses one in 4 us), run at
 the authored size in the root's sim frame (unscaled model pose, root motion included), stepped one task each on
-`ComputeTaskPool` (one inline); a fall (`Knocked`/`Stumbled`/`Fell`, walkers only: action characters never break) is
-promoted to a takeover. Takeovers write `TakeoverStarted` and `PhysicsBodies.takeovers` counts them for the cap. Combat's
-Medium and Large hits on fighters ask it for a `Stagger` (AN41a, `mw_player_bevy/src/hit_tint.rs`; reachability over the
-real provider: `mw_delirium_bevy/tests/tint_hit.rs`). Every takeover and tint agent steps on its own flat floor of 1 m
+`ComputeTaskPool` (one inline); a break (`Partial::hit` at `HARD_HIT` 50 N s, or the head drifting off the clip; every body,
+action characters too since 2026-12-03) is promoted to a takeover carrying the last blow as a melee hit (`Takeover::melee`:
+Delirium's flinch task, `MELEE` set, 70 %, else its balance task; stand-in task settings `mw_delirium/data/taskparams-own.txt`).
+Takeovers write `TakeoverStarted` and `PhysicsBodies.takeovers` counts them for the cap. Every landed, unguarded combat blow
+on a fighter asks for a `Stagger` with the rules' push (`HitLanded::push`, formula `mw_combat/src/push.rs`: base x mv x weapon x
+Strength/skill / footing from Agility and stamina; `mw.tint.hit.scale` 0 = off), `mw_player_bevy/src/hit_tint.rs`
+(spec `bevyrrowind/docs/specs/delirium-reactions.md`; reachability: `mw_delirium_bevy/tests/tint_hit.rs`). Every takeover and tint agent steps on its own flat floor of 1 m
 squares, 8 m each way (`mw_delirium/src/sim.rs` `FLOOR_HALF_M`; 50 m cost 5.7 ms per start, now 0.2; AN40c).
 
 ## Bevy features used
@@ -85,8 +88,9 @@ engine; no avian. See [Locomotion](locomotion-and-action.md) for the mover that 
 
 ## Known limits
 
-Delirium's ~700 engine numbers come from the no-game fork's stand-in table (`delirium_data::kv::unlock_own`, opened in
-`mw_delirium/src/sim.rs:17`): estimates from Delirium's own source, not GTA IV's, so behaviour differs from upstream. One Delirium
+Delirium is upstream 0.9.3 (`23aea85`) through our fork's `no-game-0.9.3` branch; its ~700 engine numbers come from the
+no-game stand-in table, renumbered to 0.9.3's slots by `kv.map` record (`delirium_data::kv::unlock_own`, opened in
+`mw_delirium/src/sim.rs:21`): estimates from Delirium's own source, not GTA IV's, so behaviour differs from upstream. One Delirium
 character asset per process (`nmrs::set`); many agents built from it run at once. PH-12 floor hole and PH-13 drop-on-load are open (see [ledger](../../ledger/physics.md)).
 Static meshes are `ORIENTED` (`sf_physics/src/shape.rs:20`): bodies fall through back-faced (reversed-winding) triangles,
 while every probe hits both sides; a static whose shape fails to load is dropped without a log (`stream.rs`

@@ -438,6 +438,7 @@ fn hit_feel_cues_route_to_the_player_camera_and_gamepad() {
         credit: Some(attacker),
         damage: Dealt::default(),
         buildup: Dealt::default(),
+        push: 0.0,
     };
     let send = |app: &mut App, h: HitLanded| {
         app.world_mut().write_message(h);

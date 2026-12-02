@@ -120,6 +120,7 @@ mod tests {
             credit: Some(attacker),
             damage: Dealt::default(),
             buildup: Dealt::default(),
+            push: 0.0,
         }
     }
 

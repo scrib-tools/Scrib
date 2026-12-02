@@ -16,6 +16,7 @@ pub mod modern;
 pub mod noise;
 pub mod npc;
 pub mod poise;
+pub mod push;
 pub mod react;
 pub mod tint;
 pub mod windows;
@@ -33,7 +34,8 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &npc::PROMOTE_RADIUS, &npc::DEMOTE_S, &npc::DEMOTE_MARGIN,
     &poise::BASE, &poise::LIGHT, &poise::MEDIUM, &poise::HEAVY, &poise::PER_ATTR,
     &react::SMALL_RATE, &react::MEDIUM_RATE, &react::LARGE_RATE, &react::SMALL_FREE, &react::MEDIUM_FREE, &react::BLOCK_RATE, &react::GET_UP_ROLL_OUT, &react::GET_UP_FREE, &react::KNOCKDOWN_IMPULSE_PER_MV,
-    &tint::MEDIUM_INTENSITY, &tint::LARGE_INTENSITY, &tint::MEDIUM_IMPULSE, &tint::LARGE_IMPULSE,
+    &push::BASE_NS, &push::MAX_NS, &push::REF_ATTR, &push::STR_EXP, &push::SKILL_EXP, &push::AGI_EXP, &push::TIRED,
+    &tint::SCALE,
     &windows::HIT_TAIL, &windows::HIT_MIN, &windows::CANCEL_CHAIN, &windows::CANCEL_DODGE, &windows::CANCEL_MOVE, &windows::CREATURE_HIT_FRAC, &windows::RATE_ANTIC, &windows::RATE_CHARGE, &windows::RATE_STRIKE, &windows::RATE_RECOVER, &windows::STEP_MAX, &windows::STEP_STOP_SLASH, &windows::STEP_STOP_THRUST, &windows::STEP_STOP_CHOP, &windows::STEP_CONE,
 ];
 

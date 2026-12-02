@@ -149,13 +149,17 @@ impl Plugin for DeliriumPlugin {
 /// `kill`: a death (terminal; with a hit `Takeover::kill_by_hit`, its dying window; without, `Takeover::kill`), at
 /// the takeover or on a live one: it falls, goes limp, is never handed back, and once at rest its pose freezes; the
 /// root stays `Held` and gets [`DeliriumCorpse`]. `live_only`: only for a character Delirium already holds (a hit on
-/// a `Held` root: whoever holds it, a further push only when it is Delirium), dropped otherwise.
+/// a `Held` root: whoever holds it, a further push only when it is Delirium), dropped otherwise. `melee`: the hit is
+/// a weapon blow (a partial ragdoll broken by a hard hit, `tint`): after its push a new takeover answers with
+/// Delirium's melee response (`Takeover::melee`: flinch or balance task, the head toward where the blow came from).
+#[allow(clippy::struct_excessive_bools)] // independent request flags, any mix is valid
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct DeliriumReaction {
     pub hit: Option<DeliriumHit>,
     pub knock_down: bool,
     pub kill: bool,
     pub live_only: bool,
+    pub melee: bool,
 }
 
 /// Which physics hits Delirium takes and how hard (combat-adapter.md "Ragdoll routing"; measured by
@@ -203,6 +207,7 @@ pub fn hit_reaction(rules: &HitRules, skeleton: &str, placed: bool, held: bool, 
         knock_down: n >= rules.certain_fall,
         kill: false,
         live_only: held,
+        melee: false,
     })
 }
 
@@ -266,7 +271,7 @@ fn hit_part(table: &mw_delirium::PartTable, hit: &DeliriumHit, parts: &[Part], a
 #[must_use]
 pub fn knockdown_reaction(skeleton: &str, placed: bool, point: WorldPos, impulse: Vec3) -> Option<DeliriumReaction> {
     let hit = DeliriumHit { point, impulse, part: None, joint: None };
-    (placed && HUMAN_SKELETONS.contains(&skeleton)).then_some(DeliriumReaction { hit: Some(hit), knock_down: true, kill: false, live_only: false })
+    (placed && HUMAN_SKELETONS.contains(&skeleton)).then_some(DeliriumReaction { hit: Some(hit), knock_down: true, kill: false, live_only: false, melee: false })
 }
 
 /// The takeover request for a death (combat-adapter.md "Ragdoll routing"; the walkers' takeover hook, kind `Death`):
@@ -276,7 +281,7 @@ pub fn knockdown_reaction(skeleton: &str, placed: bool, point: WorldPos, impulse
 #[must_use]
 pub fn death_reaction(skeleton: &str, placed: bool, point: WorldPos, impulse: Vec3) -> Option<DeliriumReaction> {
     let hit = (impulse.length_squared() > 1e-6).then_some(DeliriumHit { point, impulse, part: None, joint: None });
-    (placed && HUMAN_SKELETONS.contains(&skeleton)).then_some(DeliriumReaction { hit, knock_down: false, kill: true, live_only: false })
+    (placed && HUMAN_SKELETONS.contains(&skeleton)).then_some(DeliriumReaction { hit, knock_down: false, kill: true, live_only: false, melee: false })
 }
 
 /// A character went back to its animation (on the root).
@@ -346,6 +351,7 @@ struct Pending {
     hit: Option<DeliriumHit>,
     knock_down: bool,
     kill: bool,
+    melee: bool,
 }
 
 struct Live {
@@ -534,7 +540,7 @@ fn start(
         let pose: Vec<Trs> = (0..skeleton.len()).map(|j| animator.output.pose.get(j)).collect();
         match pending.remove(&root) {
             None => {
-                pending.insert(root, Pending { pose, frame, scale, secs: 0.0, hit: request.hit, knock_down: request.knock_down, kill: request.kill });
+                pending.insert(root, Pending { pose, frame, scale, secs: 0.0, hit: request.hit, knock_down: request.knock_down, kill: request.kill, melee: request.melee });
             }
             // A death asked between the two frames (it replaced a knockdown's request) still counts.
             Some(prev) => ready.push((root, cb.body, cb.skeleton.clone(), Pending { kill: prev.kill || request.kill, ..prev }, pose, frame, scale, action)),
@@ -587,7 +593,12 @@ fn start(
         let hit = prev.hit.map(|h| {
             let at = sim.sim_point(h.point);
             let part = hit_part(&rig.body.table, &h, &parts, at);
-            takeover.hit(part, at, sim.sim_dir(h.impulse), outcome);
+            let impulse = sim.sim_dir(h.impulse);
+            takeover.hit(part, at, impulse, outcome);
+            if prev.melee && outcome == Outcome::React {
+                // Delirium's melee response; the blow came from 2 m back along it (its SDK's head-look heuristic).
+                takeover.melee(at - impulse.normalize_or_zero() * 2.0, false);
+            }
             (part, h.impulse.length())
         });
         if hit.is_none() {

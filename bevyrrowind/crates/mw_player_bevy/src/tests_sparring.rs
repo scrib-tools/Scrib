@@ -253,6 +253,8 @@ fn strikes_in_reach(view: ViewChoice) {
             (h.attacker, h.defender, h.tier, h.side),
             (s.dummy, s.player, Tier::Small, Side::Front)
         );
+        // Delirium v2 (delirium-reactions.md D2): every landed blow carries the modern rules' push.
+        assert!(h.push > 1.0, "the rules' push on a landed light: {}", h.push);
         let into = t - start - strike;
         assert!(
             (ticks(window.0)..=ticks(window.1) + 1).contains(&into),
