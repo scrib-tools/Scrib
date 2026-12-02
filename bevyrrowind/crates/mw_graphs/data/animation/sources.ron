@@ -129,10 +129,10 @@
         (name: "bedchain/_poses/bed.lie.b52.bvh", sha256: "21499804cca3543cb375cc27e4703b6d958b1a259c815da4cffc238d82f6d401"),
         // chairchain picks (BG-180, MQ10b key-pose chain on one hub `chair.sit.b48`, motiongen fd4f37c): upright
         // (trunk 6 deg), backrest touched 0.0 cm in every piece; slot frame = seat centre, sitter facing +Z.
-        (name: "chairchain/seat.chair.enter.front.b48/seat.chair.enter.front.b48.02.bvh", sha256: "260d0ccd8f88c5043b9e3a84f9dafdd21a2294bb6ae8e7fb39b04af81cd468f2"),
-        (name: "chairchain/seat.chair.enter.left.b48/seat.chair.enter.left.b48.01.bvh", sha256: "fe1020ee763d4aa1017437200c46521cabd143fe011ae442f09d8d3112c85c78"),
-        (name: "chairchain/seat.chair.exit.front.b48/seat.chair.exit.front.b48.02.bvh", sha256: "42ab6a6330a47330d51d244a155c3a2d12298096e88a1100dcbc8b449fcdb1db"),
-        (name: "chairchain/seat.chair.exit.left.b48/seat.chair.exit.left.b48.01.bvh", sha256: "1d212ce46fa1983c39c9d3267768fdb3eb468e23e87feb009009636f548414e2"),
+        (name: "chairchain/seat.chair.enter.front.b48/seat.chair.enter.front.b48.02.bvh", sha256: "6c92ce1887a9153b160432a96ac01719277fc3f33c23352627d58e2a0367a09c"),
+        (name: "chairchain/seat.chair.enter.left.b48/seat.chair.enter.left.b48.01.bvh", sha256: "d6cc38c654cd3db92f6fcc7883fa6c4af834f584e5a417dac1797523e8e1f387"),
+        (name: "chairchain/seat.chair.exit.front.b48/seat.chair.exit.front.b48.02.bvh", sha256: "e6e43d997dcaf08c434bcff280e5397ddce907dfe2d038d22a3716d7f2cdccbf"),
+        (name: "chairchain/seat.chair.exit.left.b48/seat.chair.exit.left.b48.01.bvh", sha256: "a549ff87f1c497df92a269bea15d56519314f35be718de7b17c627eb0b463958"),
         (name: "chairchain/seat.chair.loop.b48/seat.chair.loop.b48.00.bvh", sha256: "b17f3a7ef72cfc0b8f2b8c044df77e4adc89a8eff51f188fcb1fef01812f5774"),
         (name: "chairchain/seat.chair.loop.b48/seat.chair.loop.b48.01.bvh", sha256: "8e214a0105b5ccee7d75add4d647f41e55ad590496840f8b921ba98653b84929"),
       ],

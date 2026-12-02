@@ -27,7 +27,7 @@
         (name: "bed-stand", at: (-3.0, 0.0, -2.0), yaw: 180.0),
         // Where the chair enter piece starts: back to the chair (facing south), 0.35 m before the seat centre
         // (the chair chain's front stand, BG-180).
-        (name: "chair-stand", at: (2.9, 0.0, -1.95), yaw: 180.0),
+        (name: "chair-stand", at: (2.9, 0.0, -1.85), yaw: 180.0),
         // In front of the ledge, facing it (south).
         (name: "ledge", at: (0.0, 0.0, 3.2), yaw: 180.0),
     ],
