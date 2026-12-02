@@ -50,7 +50,7 @@ use sf_vfs::{DirSource, MemSource, VfsPath, VfsSource};
 use tes3::esp::{FileType, Plugin};
 
 mod disk;
-pub use disk::BuiltinFolders;
+pub use disk::{BuiltinFolders, listed_dir};
 use disk::ListedDir;
 
 /// The adapter's name (`ModManifest::adapter` of its synthesized mods).

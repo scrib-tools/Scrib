@@ -164,3 +164,16 @@ Re-check 2026-12-02 (wt/bed-fit): Q1 (does she lie ON the bed now, not floating:
 against the backrest without passing through it: BG-180, all `seat.chair.b48` clips game-wide).
 Owner 2026-12-02 evening: "all good" (Q1 lies on the bed, Q2 sits upright on the chair). Nitpick: near the chair she often
 steps on it (foot IK) before turning 180 deg and sitting (BG-182). Status: pass.
+
+## ANIM-16: animation hot reload in the life lab (MQ21)
+
+Dev build, `owner_launch.sh scene level-life` (noon, clear, `--camera chair`). Built: saving the clip list re-bakes in
+play and swaps the new clips into the open scene. While Elone runs her list, the session edits the checkout's
+`bevyrrowind/crates/mw_graphs/data/animation/sources.ron` and saves: (a) slot `seat.chair.b48.loop` -> the fidget take
+(`seat.chair.loop.b48.01`, file `...b48.01.bvh`); (b) a new slot `"ledge.jump_down.1m"` copying `traverse.vault`.
+(1) After each save, does a "reloaded N clips" line show within a few seconds, the scene still open, no freeze? yes/no
+(2) At her next chair sit does she play the other take, and at the ledge does the red "missing" label go and a move
+play? yes/no
+Proof log: `anim hot: re-baked in ...: N clips retargeted (M cached), ...` in last.log. Reachable: `mw_bake`
+`content_data_real_install` (a VFS manifest swaps a slot's clip, a manifest-only slot plays by name, a re-bake of one
+changed slot runs 1 retarget per skeleton). Status: awaiting owner.

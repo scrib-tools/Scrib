@@ -699,6 +699,7 @@ impl ViewFlags {
     }
 
     /// Options for the streamed view starting at `start`.
+    #[allow(clippy::too_many_lines)] // one field per option
     fn exterior_options(
         self,
         install: &MorrowindInstall,
@@ -765,6 +766,7 @@ impl ViewFlags {
             screenshot: self.screenshot.clone(),
             screenshot_anyway: self.screenshot_anyway,
             settle: self.settle,
+            anim_hot: anim_hot_setup(&store, install),
             store,
             manifest,
             lod_tint: self.lod_tint,
@@ -824,6 +826,12 @@ impl ViewFlags {
             )
             .with_cascade_hold(!off.has(Part::CascadeHold)))
     }
+}
+
+/// MQ21: dev builds re-bake animation in play into this store and profile.
+fn anim_hot_setup(store: &sf_bake::Store, install: &MorrowindInstall) -> Option<mw_bake::anim_hot::HotBakeSetup> {
+    mw_boot_bevy::hot_reload::ENABLED
+        .then(|| mw_bake::anim_hot::HotBakeSetup { store: store.clone(), profile: mw_bake::profile_name(install), install: install.clone() })
 }
 
 /// Where the streamed view starts.

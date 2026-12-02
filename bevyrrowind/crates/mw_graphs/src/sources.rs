@@ -296,6 +296,24 @@ impl SourcesManifest {
         Ok(manifest)
     }
 
+    /// The manifest the content serves at [`SOURCES_PATH`] (MQ21): the shipped one is the bottom
+    /// layer ([`crate::builtin_source`]), and a mod or loose file at that path replaces it, like a
+    /// graph or a pose. A VFS without the file gives the shipped manifest; a file that does not
+    /// parse is an error (never a silent fallback).
+    pub fn from_vfs(vfs: &sf_vfs::Vfs) -> Result<Self, String> {
+        let path = sf_vfs::VfsPath::new(SOURCES_PATH).map_err(|e| format!("{SOURCES_PATH}: {e}"))?;
+        match vfs.read(&path) {
+            Ok(bytes) => Self::parse(std::str::from_utf8(&bytes).map_err(|e| format!("{SOURCES_PATH}: {e}"))?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::builtin().clone()),
+            Err(e) => Err(format!("{SOURCES_PATH}: {e}")),
+        }
+    }
+
+    /// The manifest as RON text (what a mod writes at [`SOURCES_PATH`]).
+    pub fn to_ron(&self) -> String {
+        ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default()).expect("the manifest serializes")
+    }
+
     /// The shipped manifest.
     pub fn builtin() -> &'static Self {
         static BUILTIN: OnceLock<SourcesManifest> = OnceLock::new();
@@ -332,6 +350,16 @@ impl SourcesManifest {
     pub fn gait_slot(&self, graph: &str, style: Option<&str>, gait: &str, part: &str) -> Option<String> {
         let has = |name: &String| self.slots.get(name).is_some_and(|s| s.graph == graph && !s.candidates.is_empty());
         style.map(|s| format!("loco.{s}.{gait}.{part}")).into_iter().chain([format!("loco.{gait}.{part}")]).find(has)
+    }
+
+    /// Graph `graph`'s slot chains as data clips for the graph compile (MQ21,
+    /// `sf_anim_graph::steps::GraphRules::data_clips`): every slot of the manifest plays by name
+    /// with no edit of the graph file, and the manifest, not the file, says which clip it is.
+    /// Locomotion loops (`loco.*`) are not slot clips (they play in the movement states), as
+    /// the builder has it.
+    pub fn data_clips(&self, graph: &str) -> sf_anim_graph::steps::DataClips {
+        let (clips, slots) = self.graph_clips(graph);
+        sf_anim_graph::steps::DataClips { clips, slot_clips: slots.into_iter().filter(|s| !s.starts_with("loco.")).collect() }
     }
 
     /// The optional clips a graph template gets: `(clip name, clip ref)`

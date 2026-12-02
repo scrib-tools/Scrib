@@ -43,7 +43,11 @@ pub(crate) struct ListedDir {
 impl ListedDir {
     /// Indexes `root`; serves the paths of `table` found there.
     pub(crate) fn scan(label: &str, root: &Path, table: &[(&str, &str)]) -> io::Result<Self> {
-        let listed = table.iter().map(|(path, _)| VfsPath::new(path).expect("embedded table paths are valid")).collect();
+        Self::scan_paths(label, root, table.iter().map(|(path, _)| *path))
+    }
+
+    fn scan_paths<'a>(label: &str, root: &Path, paths: impl IntoIterator<Item = &'a str>) -> io::Result<Self> {
+        let listed = paths.into_iter().map(|path| VfsPath::new(path).expect("embedded table paths are valid")).collect();
         Ok(Self { inner: DirSource::scan(label, root)?, listed })
     }
 
@@ -91,4 +95,11 @@ impl VfsSource for ListedDir {
         let inner = DirSource::scan(self.inner.label(), self.inner.root())?;
         Ok(Some(Arc::new(Self { inner, listed: self.listed.clone() })))
     }
+}
+
+/// Dev builds: another embedded table's source folder as a layer serving only `paths` (module docs),
+/// watched like any loose folder; mount it right above the table's embedded layer. The host's own
+/// embedded layers use it (`mw_graphs::builtin_files`: graphs, poses, the clip slot manifest, MQ21).
+pub fn listed_dir<'a>(label: &str, root: &Path, paths: impl IntoIterator<Item = &'a str>) -> io::Result<Arc<dyn VfsSource>> {
+    Ok(Arc::new(ListedDir::scan_paths(label, root, paths)?))
 }

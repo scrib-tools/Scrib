@@ -2,7 +2,7 @@
 //! diagnostics, provenance, and invalidation when a source appears.
 
 use super::*;
-use crate::steps::{ANIMGRAPH_COMPILE, AnimGraphCompileStep, GraphRules, graph_subject};
+use crate::steps::{ANIMGRAPH_COMPILE, AnimGraphCompileStep, DataClips, GraphRules, graph_subject};
 
 /// The test clip table, where only some bring-your-own sources exist, and
 /// some of those may not be shared.
@@ -269,4 +269,68 @@ fn adding_an_optional_source_recompiles_the_graph() {
     let removed = session();
     assert_eq!(removed.bake(std::slice::from_ref(&key)).failures().count(), 0);
     assert!(load(&removed).resolution("walk_byo").unwrap().fell_back());
+}
+
+/// Data clips (`GraphRules::data_clips`): a clip slot the adapter declares in its own content.
+struct DataRules(Arc<RwLock<Vec<(String, String)>>>);
+
+impl GraphRules for DataRules {
+    fn data_clips(&self, _graph: &str) -> DataClips {
+        let slots = self.0.read().unwrap();
+        DataClips {
+            clips: slots.iter().map(|(n, r)| (n.clone(), asset::ClipRef { source: r.clone(), optional: true, fallback: Some(asset::ClipFallback::Drop) })).collect(),
+            slot_clips: slots.iter().map(|(n, _)| n.clone()).collect(),
+        }
+    }
+}
+
+#[test]
+fn data_clips_add_slots_without_a_graph_edit_and_recompile_on_change() {
+    let s = biped();
+    let skel = "chars/hero.glb";
+    let products: Arc<RwLock<HashMap<String, Vec<u8>>>> = Arc::default();
+    let anims: Arc<RwLock<HashMap<String, Vec<u8>>>> = Arc::default();
+    products.write().unwrap().insert(skel.into(), s.to_bytes());
+    for (file, clip) in [("anims/loco.glb", "walk"), ("anims/sit.glb", "sit_a"), ("anims/sit.glb", "sit_b")] {
+        anims.write().unwrap().insert(sf_anim::steps::anim_subject(skel, file, clip), cycle(&s, clip, 1.0, 1.2, 0.5, 0.5).to_bytes());
+    }
+    let files = Arc::new(Files::default());
+    files.0.write().unwrap().insert("anims/sit.glb".into(), b"glb".to_vec());
+    // The graph file names no `sit` clip: the slot comes from the data alone.
+    let graph = r#"(clips: {"walk": "anims/loco.glb#walk"}, nodes: {"w": Clip(clip: "walk")}, layers: [(node: "w")], slot_clips: ["walk"])"#;
+    files.0.write().unwrap().insert("graphs/hero.animgraph.ron".into(), graph.as_bytes().to_vec());
+    let data = Arc::new(RwLock::new(vec![("sit".to_owned(), "anims/sit.glb#sit_a".to_owned())]));
+    let dir = tempfile::tempdir().unwrap();
+    let session = || {
+        let mut baker = Baker::new(Store::open(dir.path()).unwrap(), files.clone());
+        baker.register(Stub(sf_anim::steps::SKELETON_COOK, products.clone())).register(Stub(sf_anim::steps::ANIM_COOK, anims.clone()));
+        AnimGraphCompileStep::register(Arc::new(DataRules(data.clone())), &mut baker);
+        baker
+    };
+    let key = ProductKey::new(ANIMGRAPH_COMPILE, graph_subject("graphs/hero.animgraph.ron", skel));
+    let load = |baker: &Baker| CompiledGraph::from_bytes(&baker.store().get(&baker.product(&key).unwrap()).unwrap()).unwrap();
+    let reference = |g: &CompiledGraph, slot: &str| g.slot_clip(slot).map(|c| g.clips[usize::from(c)].reference.clone());
+
+    let first = session();
+    assert_eq!(first.bake(std::slice::from_ref(&key)).failures().count(), 0);
+    let g = load(&first);
+    assert_eq!(reference(&g, "sit").as_deref(), Some("anims/sit.glb#sit_a"), "a data-only slot plays by name");
+    assert_eq!(reference(&g, "walk").as_deref(), Some("anims/loco.glb#walk"), "the file's own slot clips stay");
+
+    let warm = session();
+    assert_eq!(warm.bake(std::slice::from_ref(&key)).failures().count(), 0);
+    assert_eq!(warm.step_stats()[ANIMGRAPH_COMPILE].built, 0, "same data: nothing recompiles");
+
+    // The data swaps the slot's clip: the graph recompiles onto it, the file untouched.
+    data.write().unwrap()[0].1 = "anims/sit.glb#sit_b".to_owned();
+    let swapped = session();
+    assert_eq!(swapped.bake(std::slice::from_ref(&key)).failures().count(), 0);
+    assert_eq!(swapped.step_stats()[ANIMGRAPH_COMPILE].built, 1);
+    assert_eq!(reference(&load(&swapped), "sit").as_deref(), Some("anims/sit.glb#sit_b"));
+
+    // Data clips replace a file clip of the same name.
+    data.write().unwrap().push(("walk".to_owned(), "anims/sit.glb#sit_a".to_owned()));
+    let replaced = session();
+    assert_eq!(replaced.bake(std::slice::from_ref(&key)).failures().count(), 0);
+    assert_eq!(reference(&load(&replaced), "walk").as_deref(), Some("anims/sit.glb#sit_a"));
 }

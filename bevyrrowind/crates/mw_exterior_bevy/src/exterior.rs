@@ -140,6 +140,8 @@ pub struct ExteriorOptions {
     /// Loaded records: actor placements spawn as dressed characters
     /// (`sf_character_bevy`; `--off actors` drops them).
     pub actors: Option<Arc<sf_records::RecordDb>>,
+    /// Dev builds: where the animation hot re-bake reads and writes (MQ21, `anim_hot.rs`); `None` off.
+    pub anim_hot: Option<mw_bake::anim_hot::HotBakeSetup>,
     /// `--bodies`: vanilla segmented bodies (default) or smooth (opt-in).
     pub bodies: sf_character_bevy::SmoothBodies,
     /// `--cloth`: robes and skirts authored (default) or simulated (opt-in).
@@ -243,6 +245,10 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     let perf = options.perf;
     let bench = perf.bench.is_some();
     mw_actors_bevy::actors::add_world(&mut app, options.actors.clone(), perf.off.has(Part::Actors), &vfs, &options.store, &manifest, options.cloth);
+    // MQ21: a changed clip slot manifest or library clip re-bakes animation in play (dev builds).
+    if let (Some(db), Some(setup), false) = (options.actors.clone(), options.anim_hot.clone(), perf.off.has(Part::Actors)) {
+        crate::anim_hot::add(&mut app, setup, db);
+    }
     // ROADMAP 2.6 (audio.md): sounds, music, listener, doors, emitters, footsteps.
     mw_audio_bevy::add(&mut app, options.actors.clone(), &vfs);
     if options.mute {

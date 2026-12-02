@@ -11,6 +11,7 @@ mod attack_clips_survey;
 mod attack_windows_real_install;
 mod census_real_install;
 mod collision_real_install;
+mod content_data_real_install;
 mod creature_parts_real_install;
 mod creature_rigs_real_install;
 mod creature_root_motion_real_install;

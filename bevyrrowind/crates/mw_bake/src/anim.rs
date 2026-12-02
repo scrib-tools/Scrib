@@ -49,7 +49,7 @@ use sf_anim::steps::{
 };
 use sf_anim::{Clip, ClipRules, CookSettings, Looping, RetargetRig, RigHints, RigProfile, RootMotionRules, Skeleton, SkeletonRules};
 use sf_anim_graph::{CompiledGraph, Provenance};
-use sf_anim_graph::steps::{ANIMGRAPH_COMPILE, AnimGraphCompileStep, GraphRig, GraphRules, graph_subject};
+use sf_anim_graph::steps::{ANIMGRAPH_COMPILE, AnimGraphCompileStep, DataClips, GraphRig, GraphRules, graph_subject};
 use sf_bake::{BakeError, Baker, Digest, Manifest, PlanCx, ProductKey, RunCx, Step, Store};
 use sf_character::{CharacterRecipe, CharacterSource, CharacterState, HumanoidBone, RetargetOptions, RigMap};
 use sf_records::{RecordDb, RecordId};
@@ -69,8 +69,13 @@ pub const SOURCE_CLIPS: &str = "mw.anim.source_clips";
 /// [`crate::sources`]). BVH files take their source's `unit_scale`, `up` and `rest_frame`
 /// from the shipped manifest (Z up: facing -Y, the Blender / 3ds Max layout).
 pub fn anim_importers() -> AnimImporters {
+    anim_importers_for(mw_graphs::sources::SourcesManifest::builtin())
+}
+
+/// [`anim_importers`] with the BVH settings of `manifest` (the one the content serves, MQ21).
+pub fn anim_importers_for(manifest: &mw_graphs::sources::SourcesManifest) -> AnimImporters {
     let mut bvh = sf_anim::BvhAnimImporter::default();
-    for (name, source) in &mw_graphs::sources::SourcesManifest::builtin().sources {
+    for (name, source) in &manifest.sources {
         let (up, forward) = match source.up {
             mw_graphs::sources::Axis::Y => (sf_anim::Axis::PosY, sf_anim::Axis::PosZ),
             mw_graphs::sources::Axis::Z => (sf_anim::Axis::PosZ, sf_anim::Axis::NegY),
@@ -94,11 +99,15 @@ pub fn anim_importers() -> AnimImporters {
 /// (`pose_offsets` in the shipped manifest; none for an unknown source), no
 /// leg IK. `None` when it has no humanoid map.
 pub fn library_rig(skeleton: &Skeleton, source: &str) -> Option<(RigMap, RetargetRig)> {
+    let offsets = mw_graphs::sources::SourcesManifest::builtin().sources.get(source).map(|s| s.pose_offsets.as_slice()).unwrap_or_default();
+    library_rig_with(skeleton, offsets)
+}
+
+/// [`library_rig`] with explicit retarget-pose offsets (a source of the manifest the content serves).
+pub fn library_rig_with(skeleton: &Skeleton, offsets: &[sf_character::PoseOffset]) -> Option<(RigMap, RetargetRig)> {
     let (mut map, _) = sf_character::auto_map(skeleton);
     map.auto_align(skeleton);
-    if let Some(s) = mw_graphs::sources::SourcesManifest::builtin().sources.get(source) {
-        map.offset_retarget_pose(skeleton, &s.pose_offsets);
-    }
+    map.offset_retarget_pose(skeleton, offsets);
     let retarget = map.retarget_rig(skeleton, RetargetOptions { ik_legs: false }).ok()?;
     Some((map, retarget))
 }
@@ -107,8 +116,12 @@ pub fn library_rig(skeleton: &Skeleton, source: &str) -> Option<(RigMap, Retarge
 /// clips: `mw_anim::rig::humanoid`'s map (auto-aligned) with the manifest's
 /// `target_pose_offsets` applied.
 fn humanoid_target_map(skeleton: &Skeleton) -> Result<RigMap, String> {
+    humanoid_target_map_with(skeleton, &mw_graphs::sources::SourcesManifest::builtin().target_pose_offsets)
+}
+
+fn humanoid_target_map_with(skeleton: &Skeleton, offsets: &[sf_character::PoseOffset]) -> Result<RigMap, String> {
     let mut map = mw_anim::rig::humanoid(skeleton).map_err(|e| e.to_string())?.map;
-    map.offset_retarget_pose(skeleton, &mw_graphs::sources::SourcesManifest::builtin().target_pose_offsets);
+    map.offset_retarget_pose(skeleton, offsets);
     Ok(map)
 }
 
@@ -557,9 +570,22 @@ pub struct MwAnimRules {
     skeletons: HashMap<String, SkeletonData>,
     /// Library clip references ([`crate::sources`]) by reference.
     library: BTreeMap<String, LibraryRef>,
+    /// The clip slot manifest the content serves (MQ21); `None`: the shipped one.
+    sources: Option<Arc<mw_graphs::sources::SourcesManifest>>,
 }
 
 impl MwAnimRules {
+    /// Rules over `manifest` (the one the content serves, [`AnimSources::manifest`]): its retarget-pose
+    /// offsets, and its slots as the graphs' data clips (a slot plays by name with no graph edit).
+    #[must_use]
+    pub fn with_sources(manifest: Arc<mw_graphs::sources::SourcesManifest>) -> Self {
+        Self { sources: Some(manifest), ..Self::default() }
+    }
+
+    fn manifest(&self) -> &mw_graphs::sources::SourcesManifest {
+        self.sources.as_deref().unwrap_or_else(|| mw_graphs::sources::SourcesManifest::builtin())
+    }
+
     /// The skeleton rules: names guessed into tags, root motion on the
     /// joint the NIF importer reports (`Bip01` when present): exactly
     /// `mw_anim::rig::skeleton`.
@@ -588,7 +614,9 @@ impl MwAnimRules {
                     HumanoidBone::ALL.iter().filter_map(|b| rig.map.joint(*b).map(|j| (b.name().to_owned(), j.to_owned()))).collect();
                 // Target of library clips: legs keep the source's contacts by
                 // IK; the manifest's target retarget-pose offsets.
-                data.retarget = humanoid_target_map(skeleton).ok().and_then(|m| m.retarget_rig(skeleton, RetargetOptions::default()).ok());
+                data.retarget = humanoid_target_map_with(skeleton, &self.manifest().target_pose_offsets)
+                    .ok()
+                    .and_then(|m| m.retarget_rig(skeleton, RetargetOptions::default()).ok());
             }
         } else {
             data.hints = mw_anim::rig::creature_hints(&set.skeleton);
@@ -613,7 +641,8 @@ impl MwAnimRules {
     pub fn add_library_file(&mut self, file: &str, skeleton: Option<&Skeleton>, clips: &[String]) -> Vec<(String, String)> {
         // The file's source (its references all name one: the virtual path is per source).
         let source = self.library.values().find(|r| r.file == file).map(|r| r.provenance.source.clone()).unwrap_or_default();
-        let rig = skeleton.and_then(|s| library_rig(s, &source).map(|(map, retarget)| (s, map, retarget)));
+        let offsets = self.manifest().sources.get(&source).map(|s| s.pose_offsets.clone()).unwrap_or_default();
+        let rig = skeleton.and_then(|s| library_rig_with(s, &offsets).map(|(map, retarget)| (s, map, retarget)));
         let mapped = rig.is_some();
         if let Some((s, map, retarget)) = rig {
             let hints = RigHints { profile: map.profile(s).ok(), ..RigHints::default() };
@@ -735,6 +764,11 @@ impl GraphRules for MwAnimRules {
     }
     fn rig(&self, skeleton: &str) -> GraphRig {
         self.skeletons.get(skeleton).map(|s| s.rig.clone()).unwrap_or_default()
+    }
+    /// MQ21: the manifest's slot chains for the template at `graph` (none for another graph), so
+    /// a slot declared only in the manifest plays by name and the manifest picks every slot's clip.
+    fn data_clips(&self, graph: &str) -> DataClips {
+        mw_graphs::Template::from_path(graph).map(|t| self.manifest().data_clips(t.sources_name())).unwrap_or_default()
     }
     /// 2: library references. A present library file that can't serve a
     /// reference changes the answer without changing any recorded input
@@ -895,7 +929,8 @@ pub fn bake_animation(baker: &mut Baker, sets: &ActorSets, sources: &AnimSources
 
     // Phase 1: the skeleton rules don't depend on phase-1 products, so the
     // skeleton keys equal phase 2's.
-    let phase1 = AnimBake::new(anim_importers(), Arc::new(MwAnimRules::default()), CookSettings::default());
+    let manifest = Arc::new(sources.manifest.clone());
+    let phase1 = AnimBake::new(anim_importers_for(&manifest), Arc::new(MwAnimRules::with_sources(manifest.clone())), CookSettings::default());
     phase1.register(baker);
     baker.register(AnimGroupsStep);
     baker.register(SourceClipsStep);
@@ -908,7 +943,7 @@ pub fn bake_animation(baker: &mut Baker, sets: &ActorSets, sources: &AnimSources
     phase1.clear_imports();
     report.failures.extend(first.failures().map(|(k, e)| (k.clone(), e.to_string())));
 
-    let mut rules = MwAnimRules::default();
+    let mut rules = MwAnimRules::with_sources(manifest.clone());
     for file in &files {
         let key = ProductKey::new(ANIM_GROUPS, *file);
         if let Ok(groups) = product_bytes(baker, &key).and_then(|b| AnimGroupsStep::decode(&b).map_err(|e| e.to_string())) {
@@ -935,7 +970,7 @@ pub fn bake_animation(baker: &mut Baker, sets: &ActorSets, sources: &AnimSources
 
     // Phase 2.
     let rules = Arc::new(rules);
-    let bake = AnimBake::new(anim_importers(), rules.clone(), CookSettings::default());
+    let bake = AnimBake::new(anim_importers_for(&manifest), rules.clone(), CookSettings::default());
     bake.register(baker);
     AnimGraphCompileStep::register(rules.clone(), baker);
     baker.register(PoseClipStep(rules.clone()));

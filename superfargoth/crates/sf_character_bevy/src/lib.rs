@@ -481,6 +481,13 @@ impl Characters {
     pub fn content(&self) -> &Arc<dyn CharacterContent> {
         &self.shared.content
     }
+
+    /// Replaces the animation of `(skeleton, graph)` (a dev re-bake during play): bodies built from
+    /// now on take `asset`. Returns the one it replaces, if one was loaded, so the caller can rebind
+    /// the [`sf_anim_bevy::Animator`]s that play it ([`sf_anim_bevy::Animator::rebind`]).
+    pub fn replace_animation(&self, skeleton: &str, graph: &str, asset: Arc<AnimAsset>) -> Option<Arc<AnimAsset>> {
+        lock(&self.shared.animations).insert((skeleton.to_owned(), graph.to_owned()), Ok(asset)).and_then(Result::ok)
+    }
 }
 
 /// Adds the build and swap systems (and `SfAnimPlugin` when missing).

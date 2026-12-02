@@ -14,6 +14,7 @@
 //! ([`bundled_dir`]: the CC0 Quaternius packs, tracked with Git LFS), so
 //! those resolve with no library at all and a library copy wins.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -65,6 +66,46 @@ impl AnimSources {
             None => (default_dir(), DirOrigin::Default),
         };
         Self { manifest: SourcesManifest::builtin().clone(), dir, origin, bundled: Some(bundled_dir()) }
+    }
+
+    /// [`Self::local`] with the manifest the content serves at `animation/sources.ron` (MQ21,
+    /// [`SourcesManifest::from_vfs`]): the shipped one unless a mod or loose file replaces it.
+    pub fn local_from_vfs(vfs: &sf_vfs::Vfs) -> Result<Self, String> {
+        Ok(Self { manifest: SourcesManifest::from_vfs(vfs)?, ..Self::local() })
+    }
+
+    /// BG-178: refuses a bake that would silently drop the library clips the last bake used
+    /// because the library folder is not there (a worktree checkout without its `animation packs`
+    /// junction, a wrong [`LIBRARY_ENV`]). `previous`: the profile's last manifest. With no folder and
+    /// no library clip in `previous` (a first bake without libraries) it passes: every slot falls
+    /// back, as the spec says. An empty folder at [`Self::dir`] is the way to bake without them on
+    /// purpose. Bundled files (served without the folder) never count.
+    pub fn check_folder(&self, previous: &sf_bake::Manifest) -> Result<(), String> {
+        if self.dir.is_dir() {
+            return Ok(());
+        }
+        let lost: BTreeSet<&str> = previous
+            .products
+            .keys()
+            .filter(|k| k.step == sf_anim::steps::ANIM_RETARGET)
+            .filter_map(|k| sf_anim::steps::parse_retarget_subject(&k.subject))
+            .filter_map(|(_, anim)| sf_anim::steps::parse_anim_subject(anim).map(|(file, ..)| file))
+            .filter(|file| file.starts_with(VIRTUAL_ROOT) && self.real_path(file).is_none())
+            .collect();
+        if lost.is_empty() {
+            return Ok(());
+        }
+        let example = lost.iter().next().copied().unwrap_or_default();
+        Err(format!(
+            "animation library folder {} not found ({}), but the last bake used {} library files from it (e.g. {example}):              this bake would drop their clips. Point {LIBRARY_ENV} at the folder (or add the `animation packs` junction to              this checkout), or create an empty folder there to bake without libraries",
+            self.dir.display(),
+            match self.origin {
+                DirOrigin::Env => "from the environment",
+                DirOrigin::Default => "the default",
+                DirOrigin::Explicit => "explicit",
+            },
+            lost.len()
+        ))
     }
 
     /// A manifest over an explicit folder (tests, tools), no bundled folder.
@@ -182,6 +223,37 @@ impl fmt::Display for SourcesCheck {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BG-178: a missing library folder fails the bake when the last bake used files from it, and
+    /// only then (a first bake, bundled files, or an empty folder pass).
+    #[test]
+    fn a_missing_library_folder_refuses_to_drop_the_last_bakes_clips() {
+        use sf_anim::steps::{ANIM_RETARGET, anim_subject, retarget_subject};
+        use sf_bake::{Digest, Manifest, ProductKey};
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("animation packs");
+        let mut sources = AnimSources::new(SourcesManifest::builtin().clone(), &dir);
+        sources.bundled = Some(root.path().join("bundled"));
+        let product = |source: &str, file: &str, reference: &str| {
+            let file = AnimSources::virtual_path(source, file);
+            ProductKey::new(ANIM_RETARGET, retarget_subject("meshes/base_anim.nif", &anim_subject(&file, &file, reference)))
+        };
+        let mut previous = Manifest::default();
+        assert!(sources.check_folder(&previous).is_ok(), "a first bake without libraries");
+        let generated = "loco1/loco.walk.cycle.1/act/loco.walk.cycle.1.act.ground0.05.bvh";
+        previous.products.insert(product("generated", generated, "generated:x"), Digest::of(b"x"));
+        let e = sources.check_folder(&previous).unwrap_err();
+        assert!(e.contains("not found") && e.contains(LIBRARY_ENV), "{e}");
+        // A bundled file serves without the folder.
+        std::fs::create_dir_all(root.path().join("bundled")).unwrap();
+        let mut only_bundled = Manifest::default();
+        only_bundled.products.insert(product("quaternius_ual1", "UAL1_RM.glb", "quaternius_ual1:Idle_Loop"), Digest::of(b"y"));
+        std::fs::write(root.path().join("bundled").join("UAL1_RM.glb"), b"x").unwrap();
+        assert!(sources.check_folder(&only_bundled).is_ok());
+        // An empty folder: libraries off on purpose.
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(sources.check_folder(&previous).is_ok());
+    }
 
     #[test]
     fn virtual_paths_map_into_the_folder() {
