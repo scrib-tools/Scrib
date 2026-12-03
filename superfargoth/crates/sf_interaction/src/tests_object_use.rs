@@ -191,12 +191,14 @@ fn bounds_expressions_follow_the_model_size() {
 
     // The grammar: anchors, offsets along the up axis or a named axis, other up axes.
     let e = BoundsExpr::parse("max_x-0.03x+0.1").unwrap();
-    assert_eq!(e.anchor, Anchor::Face { axis: 0, max: true });
+    assert_eq!(e.anchors, [Some(Anchor::Face { axis: 0, max: true }), None, None]);
+    let edge = BoundsExpr::parse("top&min_z+0.03z").unwrap();
+    assert!((edge.resolve(&b, Vec3::Y) - Vec3::new(0.0, 1.0, -0.22)).length() < 1e-6, "the top edge on the -z side");
     assert!((e.resolve(&b, Vec3::Y) - Vec3::new(0.17, 0.6, 0.0)).length() < 1e-6);
     assert!((BoundsExpr::parse("top").unwrap().resolve(&b, Vec3::Z) - Vec3::new(0.0, 0.5, 0.25)).length() < 1e-6);
     assert!((BoundsExpr::parse("top").unwrap().resolve(&b, Vec3::NEG_Y) - Vec3::new(0.0, 0.0, 0.0)).length() < 1e-6);
     assert_eq!(BoundsExpr::parse("center"), BoundsExpr::parse("centre"));
-    for bad in ["middle", "top+", "max_w", "top+abc", "side_x"] {
+    for bad in ["middle", "top+", "max_w", "top+abc", "side_x", "top&max_x&min_z&centre"] {
         assert_eq!(BoundsExpr::parse(bad), None, "{bad}");
     }
     assert_eq!(parse_axis("-z"), Some(Vec3::NEG_Z));

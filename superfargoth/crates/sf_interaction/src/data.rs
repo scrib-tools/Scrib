@@ -136,6 +136,9 @@ pub struct DefData {
     pub carry: Option<CarryData>,
     /// `Some` replaces the code default's; absent keeps it.
     pub destructible: Option<DestructibleDef>,
+    /// The object's `sf.interact.prop_class` (object use, OU3): what its uses and grips are. Not part of the
+    /// def: a layer with only this keeps the code default.
+    pub prop_class: Option<String>,
 }
 
 /// What a binding matches: exactly one key.
@@ -282,6 +285,8 @@ pub struct Layer {
     pub adverts: Vec<(TagId, Option<f32>)>,
     pub carry: Option<CarryDef>,
     pub destructible: Option<DestructibleDef>,
+    /// The object's prop class record (object use; resolved by the shell, not overlaid on the def).
+    pub prop_class: Option<RecordId>,
 }
 
 /// A validated slotless verb entry.
@@ -470,6 +475,7 @@ pub fn compile(record: &RecordId, data: &DefData, vocab: &Vocabulary) -> (Layer,
         adverts,
         carry,
         destructible: data.destructible.clone(),
+        prop_class: data.prop_class.as_deref().map(RecordId::new),
     };
     (layer, c.issues)
 }

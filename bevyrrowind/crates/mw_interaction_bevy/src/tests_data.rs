@@ -345,3 +345,24 @@ fn the_hold_list_names_each_action_once() {
     let rows: Vec<String> = focus.target.as_ref().expect("a prompt").extras.rows.iter().map(ToString::to_string).collect();
     assert_eq!(rows, ["Sit", "Lean"]);
 }
+
+/// OU1: the game's rebuild (load and dev reload) also rebuilds the object-use table from the same records, so a
+/// record file edited during play changes a use's grip with the defs.
+#[test]
+fn the_rebuild_also_builds_the_object_use_table() {
+    let mut app = data_app();
+    let text = r#"[
+        define(kind: "sf.interact.prop_class", id: "cup", value: (keypoints: { "body": "centre" })),
+        define(kind: "sf.interact.use", id: "cup.carry", value: (grips: { "main": (at: "body", curl: 0.7) }, clips: "use.carry.cup")),
+    ]"#;
+    rebuild(&mut app, text);
+    let data = app.world().resource::<sf_interaction_bevy::ObjectUseData>();
+    let carry = data.get(&RecordId::new("cup.carry")).expect("built");
+    assert!((carry.grip(sf_interaction::object_use::GripHand::Main).unwrap().curl - 0.7).abs() < f32::EPSILON);
+    let generation = data.generation();
+    rebuild(&mut app, &text.replace("curl: 0.7", "curl: 0.4"));
+    let data = app.world().resource::<sf_interaction_bevy::ObjectUseData>();
+    assert_eq!(data.generation(), generation + 1);
+    let carry = data.get(&RecordId::new("cup.carry")).expect("built");
+    assert!((carry.grip(sf_interaction::object_use::GripHand::Main).unwrap().curl - 0.4).abs() < f32::EPSILON);
+}

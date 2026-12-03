@@ -253,6 +253,18 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   below 1), `weapon_wear` -> `wear_points` off the weapon's `mw.health` (unequipped at 0), fragile store pieces break by
   `kept_count` with the blow's seed (`fragile_losses`). Defs (IN37c2, `mw_interaction_bevy/src/bash.rs`): `bash` in the code default (before data layers) of every non-organic door and container in R0: swing `door_def`, travel doors' `bash_def` (`DoorHook` non-swing branch, `TravelDoors`), census and breakable containers' defs, else `bash_def`; switch `mw.rules.interaction.bash` read at index time; sitting off keeps a container's `open` + `bash`. Offered only while `locked` (crime LW6 sets it; not built).
 
+- **Object use (OU0-OU3, 2026-12-03)**: an object is held *for a use*; grips, finger poses, keypoints, `keep` rules and
+  bindings are records (`sf_interaction/src/object_use.rs`: kinds `sf.interact.prop_class`, `sf.interact.use`
+  (`<class>.<use>`), `sf.anim.hand_pose`, `sf.anim.hand_frame`; keypoints as bounds expressions such as
+  `"top&min_z+0.03z"`). `ObjectUseData` (`sf_interaction_bevy/src/object_use.rs`) is rebuilt with the interaction
+  data by `mw_interaction_bevy::data::rebuild` (load + dev reload); a def layer's `prop_class` names an object's class
+  (`InteractionData::prop_class`). Runtime (`ObjectUseSystems::Step`, Update): `StartUse` -> `ActiveUse`; the use
+  clip's marks (`attach`, `contact.<hand>`, `release`, windows) arrive as `UseClock` (host-fed); the prop rides the
+  carrying hand (`UseProp`), turned by `keep` rules within `interact.use.keep_max_wrist_deg`, or follows a track
+  (`slide`); other hands and finger poses come out as `UseHands`; `InterruptUse` applies `on_interrupt`; every gap
+  (no clip, no mark, no bone) is a `UseWarning`. The pack's table: `mw_mods/data/records/object_use.ron`. Nothing
+  feeds the hosts yet: the player and NPC hosts are IN35/IN9, the clips AN27/AN29.
+
 ## Bevy features used
 
 `Message`s for every hand-off, `SystemSet` chains on `FixedUpdate` (claims, focus, activation, doors, seats) and

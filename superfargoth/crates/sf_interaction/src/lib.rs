@@ -58,6 +58,7 @@ pub mod prompt;
 pub mod rest;
 pub mod rules;
 pub mod spot;
+pub mod use_run;
 pub mod states;
 pub mod verbs;
 pub mod world_change;

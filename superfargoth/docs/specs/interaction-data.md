@@ -26,7 +26,8 @@ Parent spec: [interaction.md](interaction.md) "Definitions"; research: `superfar
 
 ## Data model
 
-**Three record kinds**, registered by `sf_interaction::data::register_kinds(&mut RecordDb)` (Bevy-free, as
+**Three record kinds** (plus the four object-use kinds, [interaction-object-use.md](interaction-object-use.md), and a
+`DefData.prop_class` field naming an object's prop class, OU3), registered by `sf_interaction::data::register_kinds(&mut RecordDb)` (Bevy-free, as
 `sf_calendar::register_kinds` and `sf_ai::register_perception_kinds` are; the adapter calls it from its
 `ContentAdapter::register_kinds`, so the kind registry knows them before record files apply):
 

@@ -132,6 +132,12 @@ pub struct InteractParams {
     pub bash_recover_s: f32,
     /// A pending blow lands only when the user's feet are within this of the target point, m (range 0.5-4).
     pub bash_reach_m: f32,
+    /// A use's grip IK and finger pose blend in over this after `attach` / contact, s (range 0-1, OU2).
+    pub use_grip_blend_s: f32,
+    /// Most a `keep` rule turns the holding hand, deg (range 0-120, OU2).
+    pub use_keep_max_wrist_deg: f32,
+    /// A dropped prop leaves with the hand's velocity times this, ratio (range 0-2, OU2).
+    pub use_drop_velocity_mul: f32,
     /// Fixed simulation rate leases count in, ticks per second.
     pub tick_hz: f32,
 }
@@ -261,6 +267,12 @@ impl Default for InteractParams {
             bash_recover_s: 1.0,
             // tunables: const (bound from interact.bash.reach_m in sf_interaction_bevy (IN37b); Guess)
             bash_reach_m: 2.0,
+            // tunables: const (bound from interact.use.grip_blend_s in sf_interaction_bevy (OU2); Guess)
+            use_grip_blend_s: 0.15,
+            // tunables: const (bound from interact.use.keep_max_wrist_deg in sf_interaction_bevy (OU2); Guess)
+            use_keep_max_wrist_deg: 60.0,
+            // tunables: const (bound from interact.use.drop_velocity_mul in sf_interaction_bevy (OU2); Guess)
+            use_drop_velocity_mul: 1.0,
             // tunables: const (bound from the app's fixed timestep in sf_interaction_bevy; net.md 60 Hz tick)
             tick_hz: 60.0,
         }

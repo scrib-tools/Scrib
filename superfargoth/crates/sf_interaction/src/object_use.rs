@@ -254,11 +254,13 @@ pub enum Anchor {
     Face { axis: usize, max: bool },
 }
 
-/// `anchor (±metres[axis])*`: an anchor of the bounds plus offsets, each along `x`, `y`, `z` or (no letter) the
-/// class's up axis. Anchors: `centre`/`center`, `top`, `bottom`, `min_x`..`max_z`.
+/// `anchor(&anchor)* (±metres[axis])*`: anchors of the bounds (each sets its own axis, the rest stay at the
+/// centre) plus offsets, each along `x`, `y`, `z` or (no letter) the class's up axis. Anchors: `centre`/`center`,
+/// `top`, `bottom`, `min_x`..`max_z`; `"top&min_z+0.03z"` is the top edge on the -z side, 3 cm in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoundsExpr {
-    pub anchor: Anchor,
+    /// Up to three anchors (later ones win on a shared axis).
+    pub anchors: [Option<Anchor>; 3],
     /// Explicit-axis offsets, metres.
     pub offset: Vec3,
     /// Offsets along the up axis, metres.
@@ -271,21 +273,25 @@ impl BoundsExpr {
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
         let split = text.find(['+', '-']).unwrap_or(text.len());
-        let anchor = match text[..split].trim() {
-            "centre" | "center" => Anchor::Centre,
-            "top" => Anchor::Top,
-            "bottom" => Anchor::Bottom,
-            name => {
-                let (side, axis) = name.split_once('_')?;
-                let max = match side {
-                    "min" => false,
-                    "max" => true,
-                    _ => return None,
-                };
-                Anchor::Face { axis: axis_index(axis)?, max }
-            }
-        };
-        let mut expr = Self { anchor, offset: Vec3::ZERO, up_offset: 0.0 };
+        let mut anchors = [None; 3];
+        for (i, name) in text[..split].split('&').enumerate() {
+            let anchor = match name.trim() {
+                "centre" | "center" => Anchor::Centre,
+                "top" => Anchor::Top,
+                "bottom" => Anchor::Bottom,
+                name => {
+                    let (side, axis) = name.split_once('_')?;
+                    let max = match side {
+                        "min" => false,
+                        "max" => true,
+                        _ => return None,
+                    };
+                    Anchor::Face { axis: axis_index(axis)?, max }
+                }
+            };
+            *anchors.get_mut(i)? = Some(anchor);
+        }
+        let mut expr = Self { anchors, offset: Vec3::ZERO, up_offset: 0.0 };
         let mut rest = &text[split..];
         while !rest.is_empty() {
             let sign = if rest.starts_with('-') { -1.0 } else { 1.0 };
@@ -315,11 +321,13 @@ impl BoundsExpr {
         let mut p = bounds.centre();
         let up_axis = up.abs().max_position();
         let up_positive = up[up_axis] > 0.0;
-        match self.anchor {
-            Anchor::Centre => {}
-            Anchor::Top => p[up_axis] = if up_positive { bounds.max[up_axis] } else { bounds.min[up_axis] },
-            Anchor::Bottom => p[up_axis] = if up_positive { bounds.min[up_axis] } else { bounds.max[up_axis] },
-            Anchor::Face { axis, max } => p[axis] = if max { bounds.max[axis] } else { bounds.min[axis] },
+        for anchor in self.anchors.iter().flatten() {
+            match *anchor {
+                Anchor::Centre => {}
+                Anchor::Top => p[up_axis] = if up_positive { bounds.max[up_axis] } else { bounds.min[up_axis] },
+                Anchor::Bottom => p[up_axis] = if up_positive { bounds.min[up_axis] } else { bounds.max[up_axis] },
+                Anchor::Face { axis, max } => p[axis] = if max { bounds.max[axis] } else { bounds.min[axis] },
+            }
         }
         p + self.offset + up * self.up_offset
     }
