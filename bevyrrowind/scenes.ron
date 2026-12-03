@@ -1315,6 +1315,16 @@
             flags: ["--weather", "clear"],
             checks: ["IN-OU-grip"],
         ),
+        // ---- Object-use lab (levels/object-use.ron, OU5; controls levels/object-use.kit.ron) ----
+        (
+            name: "level-object-use",
+            level: "object-use",
+            hour: 12.0,
+            description: "Object-use lab (OU5): an NPC at a table picks up a cup, carries it, drinks, puts it down, pulls the chair out, sits, stands, pushes the chair in, and starts again; camera on the table and the chair; noon, clear",
+            look_for: "the cup stays in the NPC's hand from pick-up to put-down; the hands reach the chair's back and the chair moves with them; sit and stand without a pop; nothing stuck, the round starts again",
+            flags: ["--weather", "clear"],
+            checks: ["IN-OU"],
+        ),
         // ---- AI lab (levels/ai-lab.ron, AIL-2b1; controls levels/ai-lab.kit.ron) ----
         (
             name: "level-ai",

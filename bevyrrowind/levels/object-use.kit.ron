@@ -1,0 +1,20 @@
+// The object-use lab's controls (scene `level-object-use`; test-scene-kit.md, test-levels.md "Object-use lab"). Open
+// the panel with Ctrl+Backspace (pad L3+R3); Alt+5 and Alt+6 press the quick buttons with the panel closed (free in
+// the game's bindings). The toast names each step the NPC starts. Actions: level/object_use_lab.rs.
+Kit(
+  title: "Object-use lab",
+  sections: [
+    ( name: "Round", rows: [
+      Button( id: "restart", label: "Start the NPC's round again", action: "restart", key: "Alt+5" ),
+      Button( id: "reload", label: "Object-use data loaded", action: "reload", key: "Alt+6" ),
+    ]),
+  ],
+  checks: [
+    ( id: "IN-OU", look_for: "watch one or two rounds from the start camera: the cup's pick-up, carry, drink and put-down, then the chair's pull-out, the sit, the stand and the push-in; edit a palm offset in object_use.ron and save", questions: [
+      "From pick-up to put-down, is the cup in the NPC's hand (not floating beside it, not sinking into it)?",
+      "Do the NPC's hands reach the chair's back, and does the chair move with them out and back in?",
+      "Does the NPC sit down and stand up without a pop or a jump?",
+      "Does anything get stuck (the NPC stops, the cup or the chair stays in the air, the round does not start again)?",
+    ]),
+  ],
+)

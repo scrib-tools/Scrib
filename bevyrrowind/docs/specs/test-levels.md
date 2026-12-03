@@ -161,6 +161,21 @@ from their `*-stand` spawn by motiongen's `furniture.toml` frames (`lean.wall.au
 `level/life_actions_reach_tests.rs` (every step resolves on each body, free clips end within 0.25 m of their start,
 furniture pieces land on their boxes through the loop).
 
+## Object-use lab (built, OU5, 2026-12-03)
+
+`levels/object-use.ron`, scene `level-object-use` (noon, clear, player at `start` east of the table; camera `table`),
+visual check IN-OU. A 1.2 x 0.8 m greybox table (top 0.80 m, the use clips' height), `misc_com_redware_cup` on it
+where the right hand reaches from `cup_spot` (0.35 m from the south edge), `furn_com_r_chair_01` (yaw 180: the seat
+faces the table) at its south side with room for the pull-out, Fargoth (`ai: true`) at `cup_approach`. The driver
+(`level/object_use_lab.rs`) runs a round on the game's code: `GoTo` the approach then the spot (arriving facing the
+table), `HoldProp` + `UseHeld(cup.pick_up)`, carry, `cup.drink`, carry, `cup.put_down`, `use_near` seat (the chair's
+pull-out lead-in), sit, stand (the `UseNear` cancelled: exit and push-in), again; a stuck step restarts after
+`mw.lab.object_use.step_timeout_s`; timings `mw.lab.object_use.{carry_s,settle_s,sit_s}`. Each round puts the cup back
+if it is off its spot (BG-215). Kit `object-use.kit.ron`: `restart` (Alt+5), `reload` (Alt+6); the toast names each
+step and every object_use.ron reload. Reachable: `level/object_use_lab_tests.rs` (uses, clips and marks on the last
+bake, seat facing, the walks on the level navmesh, the round's order, a tunable override); the uses on a drawn body
+are `mw_walkers_bevy`'s baked-clip tests.
+
 ## Grip lab (built, OU5a, 2026-12-03)
 
 `levels/grip-lab.ron`, scene `level-grip-lab` (noon, clear, player at `start` facing the table; camera `table`),

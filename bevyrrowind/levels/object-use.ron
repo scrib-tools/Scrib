@@ -1,0 +1,42 @@
+// Synthetic test level (docs/specs/test-levels.md, "Object-use lab"; OU5, owner check IN-OU): one NPC at a table runs
+// one held cup through its uses (pick up, carry, drink, put down: `mw_mods/data/records/object_use.ron`, the use clips
+// AN27/AN29), then pulls the chair out, sits, stands and pushes it back in, and starts again. The driver is
+// `level/object_use_lab.rs`; the kit (`object-use.kit.ron`) restarts the round and confirms each object_use.ron reload.
+// Meters, y up, x east, z south; yaw in degrees; `at` = footprint centre at the bottom (a `placed` model: its origin).
+// Open with `bevyrrowind scene level-object-use`.
+(
+    name: "object-use",
+    description: "Object-use lab: an NPC picks up a cup from a table, carries it, drinks, puts it down, then pulls the chair out, sits, stands and pushes it back in, in a loop",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        // South-east of the table, framing the cup's spot and the chair.
+        (name: "table", eye: (2.4, 1.6, 2.8), target: (0.1, 0.8, 0.8)),
+    ],
+    spawns: [
+        // The player stands aside, east of the table, clear of the NPC's walks.
+        (name: "start", at: (3.0, 0.0, 0.5)),
+        // The NPC's walk in: it arrives on the cup's spot heading north, so it faces the table (the use clips are
+        // authored in place, facing the table).
+        (name: "cup_approach", at: (-0.25, 0.0, 2.0)),
+        // Where the NPC stands for the cup's uses: 0.35 m from the table's south edge (its 0.3 m capsule).
+        (name: "cup_spot", at: (-0.25, 0.0, 0.75)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (16.0, 16.0))),
+        // The table: 1.2 x 0.8 m, top 0.80 m (the height the use clips assume, AN27).
+        (name: "table", shape: Box(size: (1.2, 0.8, 0.8)), at: (0.0, 0.0, 0.0), material: Orange),
+    ],
+    actors: [
+        // The game's own walker and held-prop code; the lab's driver gives it the round.
+        (id: "fargoth", spawn: "cup_approach", ai: true),
+    ],
+    placed: [
+        // On the table where the NPC's right hand reaches it from the cup's spot (0.18 m right, 0.42 m ahead).
+        (name: "cup", id: "misc_com_redware_cup", at: (-0.07, 0.8, 0.33)),
+        // The chair at the table's south side, its seat facing the table; room behind it for the pull-out (0.4 m)
+        // and the stand spot 0.85 m behind the seat (yaw 180: the model's seat faces +Z). Its model's origin is at its
+        // middle (BG-212).
+        (name: "chair", id: "furn_com_r_chair_01", at: (0.45, 0.642, 0.7), yaw: 180.0),
+    ],
+)

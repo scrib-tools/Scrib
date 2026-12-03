@@ -286,6 +286,17 @@ IN35 (player) and IN9 (NPC) build on OU2 instead of MG7b; MG7b's runtime grip ta
   greybox table, chair and stool beside it, Fargoth to fetch the bucket (`StartErrand` `Give(player)`, Alt+5); every
   `ObjectUseChanged` shows `object_use.ron reloaded: N uses, K issues` on the kit's toast. No clips: the owner tunes
   the guessed grips here live (check IN-OU-grip). Reachable: `grip_lab_tests.rs` over the real install.
+- **OU5 (2026-12-03)** held-use sequence (`mw_walkers_bevy` `npc_hold.rs`, `held_host.rs`): `UseHeld { holder,
+  use_id }` sets a `PendingHeldUse` and stops the running held use; `held_host::ends` turns a walker's `Stopped` use
+  while it still holds into "start the next" (`HeldPresent.use_started` false), and the link starts the pending use
+  (its class must be the held prop's) instead of the carry. Decided: no `then` chain for held uses (a `then` fires only
+  on `release`, which would let go): a one-shot clip with no `release` ends at its clip's end (`Stopped`, warned only
+  when the clip has no marks at all, BG-213) and the carry takes over; `release` lets go at rest and marks
+  `Releasing` (the link starts nothing until the carrier let go). `place` keeps the last `HeldAttach` between two uses.
+  Data: `cup.pick_up`, `cup.put_down` (grips as the carry, `layer: full`: the reach bends at the hips; Guess). Scene
+  `level-object-use` (`levels/object-use.ron` + kit, `mw_exterior_bevy/src/level/object_use_lab.rs`; bevyrrowind
+  test-levels.md "Object-use lab"). Measured on the baked clips: the hand never gets below 1.04 m nor more than 0.3 m
+  ahead of the root, so the pick-up jumps ~0.18 m and the put-down drops the cup off a 0.80 m table (BG-215).
 
 ## Sources (read 2026-12-03)
 

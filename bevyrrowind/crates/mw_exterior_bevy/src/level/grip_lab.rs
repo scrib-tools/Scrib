@@ -78,9 +78,10 @@ fn now(time: &Time<Real>) -> f32 {
     time.elapsed_secs()
 }
 
-/// Every object-use rebuild (a save of `object_use.ron` in a dev build) shows on the kit's toast.
+/// Every object-use rebuild (a save of `object_use.ron` in a dev build) shows on the kit's toast (also the object-use
+/// lab's).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn reloaded(mut changed: MessageReader<ObjectUseChanged>, data: Option<Res<ObjectUseData>>, toast: Option<ResMut<KitToast>>, time: Res<Time<Real>>) {
+pub(crate) fn reloaded(mut changed: MessageReader<ObjectUseChanged>, data: Option<Res<ObjectUseData>>, toast: Option<ResMut<KitToast>>, time: Res<Time<Real>>) {
     if changed.read().count() == 0 {
         return;
     }
