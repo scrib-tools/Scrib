@@ -129,7 +129,11 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   clavicles that low) and `target_pose_offsets` for the Morrowind humanoid (upper arm +4° abduction, every source:
   bulky arm and chest meshes). Applied in `mw_bake/src/anim.rs:96` `library_rig` and `:109` `humanoid_target_map`.
   Measure: `mw_bake/tests/it/generated_arms.rs` (`measure_generated_clavicle_offset` sets the source value).
-- **Generated clips** (Kimodo, MotionBricks) come in through the clip factory (`specs/motion-generation.md`).
+- **Generated clips** (Kimodo, MotionBricks) come in through the clip factory (`specs/motion-generation.md`). Furniture
+  hold loops (wall, counter, bench, bed edge) are Kimodo takes pinned at both ends on the key pose their MotionBricks
+  enter ends on (scrib-motiongen `life-furniture-holds.toml`, `pose:<id>` ends, `snap.py` makes the ends exact; BG-201).
+- **Held `Play` steps end on whole passes** (`sf_level::Step::play_done`): `hold` rounds up to whole loops, so the next
+  piece starts on the loop's pose.
 - **Step lists** (MQ19): a level actor may run `steps` (walk, play a slot clip at a spawn, wait; the list repeats;
   `sf_level::Step`). `mw_exterior_bevy/src/level/steps.rs` plays each clip in the full-body montage slot with the root
   held by the script (`Held`), logs one `life steps: ... join` line per join (largest joint rotation, root and yaw jump)

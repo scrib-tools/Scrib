@@ -26,6 +26,7 @@ mod interact_real_install;
 mod lamp_emitters_real_install;
 mod lafan1_retarget_real_install;
 mod leg_snap;
+mod loco_transitions;
 mod loop_cut;
 mod mantle_grip_real_install;
 mod particles_real_install;

@@ -236,3 +236,12 @@ feet. Measured (life_joins, real bake): foot drift while planted 11-50 cm -> 0.0
 (2) Does any of them still jitter on the furniture? (name it, or no) (3) Any standing action (1-23) whose feet move
 while they should stand? (name it, or no). Reachable: `level::life_actions_reach_tests` (all four stations land; only
 24's exit is expected missing). **Owner 2026-12-03 re-check: PARTIAL.** (1) yes, feet stay put on 25-28. (2) the furniture users still move too much, jittery (people move a little, not this much): BG-201. (3) no, standing actions all good. Note: the bar lean doesn't step forward, he just stands in place: the scene starts each user on its mark, so the walk to the entry point (the step) is never shown; walk-in needs the stop clips (queued B4).
+**Re-check 2 (BG-201, 2026-12-03, branch wt/loco-starts), awaiting owner.** Same scene, close-ups `wall-bar` and
+`bench-bed`. Built: the four hold loops (25 wall lean, 26 bar lean, 27 bench, 28 bed edge) were remade with Kimodo as
+calm 8 s holds (breathing, small weight shifts), pinned exactly on the pose the sit-down or lean ends on, so the hold
+starts and ends on that very pose; each hold now plays one whole pass before the stand-up. Measured: jerk p99 152-279
+-> 58-125 (the bar lean, keyed every 2 s to keep its forearms on the counter, is the busiest at 125); joins 0.8-4.1 deg.
+Still as before: they start on their mark (no walk-in yet). Questions: (1) Do 25-28 now hold still the way a person
+leaning or sitting does (a little movement, no jitter)? yes/no, or name the one that still jitters. (2) Any pop when
+the hold starts or when they stand up? (name it, or no) (3) Do the bar user's forearms stay on the counter (not in it)?
+yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on their boxes from the real bake).

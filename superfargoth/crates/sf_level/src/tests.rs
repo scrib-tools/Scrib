@@ -279,6 +279,7 @@ fn step_lists_parse_are_checked_and_repeat() {
     assert!(!Step::play_done(None, 3.0, 2.9, 0.0) && Step::play_done(None, 3.0, 3.0, 0.0));
     assert!(Step::play_done(None, 3.0, 2.99, 1.0 / 60.0), "the lead starts the next piece one tick early");
     assert!(!Step::play_done(Some(4.0), 1.0, 3.5, 0.0) && Step::play_done(Some(4.0), 1.0, 4.0, 0.0), "a hold outlasts its clip");
+    assert!(!Step::play_done(Some(6.0), 4.0, 7.9, 0.0) && Step::play_done(Some(6.0), 4.0, 8.0, 0.0), "a hold ends on a whole pass");
 
     let bad = "(id: \"a\", spawn: \"s\", ai: true, steps: []), \
                (id: \"b\", spawn: \"s\", steps: [Walk(to: \"nowhere\", speed: 0.0), Play(clip: \" \", at: \"gone\", hold: -1.0), Wait(seconds: 0.0)])";

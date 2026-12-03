@@ -293,7 +293,8 @@ fn classic_keeps_the_morrowind_graph() {
 /// BG-192: the `idle.fidget.<n>` slots (montage slots on both presets; Classic's idle stays Morrowind's) and the
 /// life actions cooked in place.
 /// BG-193: the furniture stations and the chair front pieces play the regenerated `feetchain/` takes.
-const CLASSIC_DIGEST: u64 = 0x6fc8_287d_391c_b989;
+/// BG-201: the four furniture hold loops (wall, counter, bench, bed edge) play the Kimodo `holds1/` takes.
+const CLASSIC_DIGEST: u64 = 0x374f_3c5e_cba7_8d64;
 
 /// AN37: every shipped key-pose move parses, starts at 0 with time-sorted keys, and is the clip of exactly the
 /// humanoid slots that name it; every `pose:` reference the manifest makes has a shipped move and its VFS file.

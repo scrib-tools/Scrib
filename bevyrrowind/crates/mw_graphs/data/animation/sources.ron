@@ -169,22 +169,26 @@
         (name: "life1/life.wave/act/life.wave.act.ground0.05.bvh", sha256: "56211c8666729f7df4b24a39eed2c4d90cf9f81a07d3b50fed3f357137b4823e"),
         (name: "life1/life.wipe_brow/act/life.wipe_brow.act.ground0.03.bvh", sha256: "fecfbcb1a486865edfc5ae6d44a90daa866d17bb4f2cc4edb4fd0a45d461293b"),
         (name: "life1/life.yawn/act/life.yawn.act.ground0.00.bvh", sha256: "fbb1942bb2eeb10069121fb1aca92682dd04aaaef62104ae60ec8089d8630907"),
+        // BG-201 hold loops (motiongen life-furniture-holds.toml: Kimodo, both ends pinned on the furniture key pose the
+        // feetchain enter ends on and exit starts on, ends snapped exact): of the 8 takes per loop that pass the cook's
+        // foot lock (all 32 did), the lowest jerk p99 (`motiongen stats`). The counter lean is keyed again every 2 s
+        // (`pose_keys`): Kimodo has no counter and its forearms sank 14-27 cm into it.
+        (name: "holds1/lean.counter.hold/act/lean.counter.hold.act.ground0.03.bvh", sha256: "93a895d2b915634f81a6d9e3eb19a977dd719ccca0dab8abce867c828ef3ade8"),
+        (name: "holds1/lean.wall.hold/act/lean.wall.hold.act.ground0.00.bvh", sha256: "3525622613a7946566756dfa735ecd5b6feb6869a73d759b22e18035a2973ec9"),
+        (name: "holds1/seat.bed_edge.hold/act/seat.bed_edge.hold.act.ground0.06.bvh", sha256: "f63cf50e7e31c290d36da028feb7d9095200bbc1f31adeda50aced541f10f838"),
+        (name: "holds1/seat.bench.hold/act/seat.bench.hold.act.ground0.06.bvh", sha256: "8ae1619877d33fa0d6be118e9083bb415470081a2930ce25093694e91658ec40"),
         // BG-193 feetchain picks (motiongen life-furniture-feet.toml, the `*.feet` poses: the furniture pose keeps the stand
         // hub's stance and the standing key stands on it): of each piece's variants that pass the cook's foot lock, the
         // fewest frames > 2 cm in the furniture, then the shallowest, then the smallest lock correction.
         (name: "feetchain/lean.counter.enter.feet/lean.counter.enter.feet.01.bvh", sha256: "5f7993c76fd270b5d93f4dc4122342b6c568ec92d9eec8c680676640661f3061"),
         (name: "feetchain/lean.counter.exit.feet/lean.counter.exit.feet.00.bvh", sha256: "22227d27bc3d070b043d0d4dfb84b0707609569dcf29803ffdeec35ac66fa67a"),
-        (name: "feetchain/lean.counter.loop.feet/lean.counter.loop.feet.00.bvh", sha256: "393b4739a0bf3cbe348342e4dc300922d5e66157787ac83557c162b7fc7286e9"),
         (name: "feetchain/lean.wall.enter.feet/lean.wall.enter.feet.02.bvh", sha256: "12fe186168c4ef0640febbdfd82077430fd1c6d584f2ecbe684df6dc3702d16c"),
         (name: "feetchain/lean.wall.exit.feet/lean.wall.exit.feet.01.bvh", sha256: "4a83c03016372a35096afa778ccdc80177a8778489ec86be539b4b292eca1192"),
-        (name: "feetchain/lean.wall.loop.feet/lean.wall.loop.feet.00.bvh", sha256: "caa91f7d69a2c8ba6523730ca3e3bca1f81fbe0770b3346b5fd2f6a322c98396"),
         (name: "feetchain/seat.bed_edge.left.b52.enter.feet/seat.bed_edge.left.b52.enter.feet.01.bvh", sha256: "6bbe9c27ceb36b7246551d5f660a4f2c7a6728f0b916e0956e4af817c441e625"),
         (name: "feetchain/seat.bed_edge.left.b52.exit.feet/seat.bed_edge.left.b52.exit.feet.00.bvh", sha256: "d02daa21bc6d0965bb9e2dc26053bccf7ba992e2d206b284ffb75015a9c59a1d"),
-        (name: "feetchain/seat.bed_edge.left.b52.loop.feet/seat.bed_edge.left.b52.loop.feet.00.bvh", sha256: "f3c847adde1a1e7e8e734c402e4123dad24c6d943af4713b2c67a0ab1c5784d3"),
         (name: "feetchain/seat.bench.front.b48.enter.feet/seat.bench.front.b48.enter.feet.02.bvh", sha256: "6fb5dce3ebd507e563ac0e7c916a381150ba9f222e5873e33f916a2613352dfc"),
         (name: "feetchain/seat.bench.front.b48.exit.feet/seat.bench.front.b48.exit.feet.00.bvh", sha256: "56c93d31cb3a001abf0af4f86a5393d62a0aaa737e55ad1caf5f95fc3b6fa31a"),
         (name: "feetchain/seat.chair.enter.front.b48.feet/seat.chair.enter.front.b48.feet.01.bvh", sha256: "94d06ded1757f61a25a5ed678584b532dd394c098c3820585f81094a3bcab821"),
-        (name: "feetchain/seat.bench.front.b48.loop.feet/seat.bench.front.b48.loop.feet.00.bvh", sha256: "24cb61401439ad89d41a0acc1051aec7f42f3c8816960469d186e612373a9ad8"),
         (name: "feetchain/seat.chair.exit.front.b48.feet/seat.chair.exit.front.b48.feet.00.bvh", sha256: "2fdd6711bb8dbece52c244bfa757806f53613f21e82478cd0349ed0c8341504f"),
       ],
       // Kimodo's BVH: centimeters, +Y up, facing +Z, written with
@@ -380,13 +384,13 @@
     // spot, user facing +Z (wall behind, counter in front, bench and bed seats as the chair chain).
     "bed.sit_edge.b52.auto.enter.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("feetchain/seat.bed_edge.left.b52.enter.feet/seat.bed_edge.left.b52.enter.feet.01.bvh"), clip: "seat.bed_edge.left.b52.enter.feet.01")], pelvis_fit: Some((target_m: 0.57, hub: Last)), fallback: Drop),
     "bed.sit_edge.b52.auto.exit.left": (graph: "humanoid", candidates: [(source: "generated", file: Some("feetchain/seat.bed_edge.left.b52.exit.feet/seat.bed_edge.left.b52.exit.feet.00.bvh"), clip: "seat.bed_edge.left.b52.exit.feet.00")], pelvis_fit: Some((target_m: 0.57, hub: First)), fallback: Drop),
-    "bed.sit_edge.b52.auto.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("feetchain/seat.bed_edge.left.b52.loop.feet/seat.bed_edge.left.b52.loop.feet.00.bvh"), clip: "seat.bed_edge.left.b52.loop.feet.00")], looping: Whole, pelvis_fit: Some((target_m: 0.57, hub: First)), fallback: Drop),
+    "bed.sit_edge.b52.auto.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("holds1/seat.bed_edge.hold/act/seat.bed_edge.hold.act.ground0.06.bvh"), clip: "seat.bed_edge.hold.act.ground0.06")], looping: Whole, pelvis_fit: Some((target_m: 0.57, hub: First)), fallback: Drop),
     "lean.counter.auto.enter": (graph: "humanoid", candidates: [(source: "generated", file: Some("feetchain/lean.counter.enter.feet/lean.counter.enter.feet.01.bvh"), clip: "lean.counter.enter.feet.01")], fallback: Drop),
     "lean.counter.auto.exit": (graph: "humanoid", candidates: [(source: "generated", file: Some("feetchain/lean.counter.exit.feet/lean.counter.exit.feet.00.bvh"), clip: "lean.counter.exit.feet.00")], fallback: Drop),
-    "lean.counter.auto.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("feetchain/lean.counter.loop.feet/lean.counter.loop.feet.00.bvh"), clip: "lean.counter.loop.feet.00")], looping: Whole, fallback: Drop),
+    "lean.counter.auto.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("holds1/lean.counter.hold/act/lean.counter.hold.act.ground0.03.bvh"), clip: "lean.counter.hold.act.ground0.03")], looping: Whole, fallback: Drop),
     "lean.wall.auto.enter": (graph: "humanoid", candidates: [(source: "generated", file: Some("feetchain/lean.wall.enter.feet/lean.wall.enter.feet.02.bvh"), clip: "lean.wall.enter.feet.02")], fallback: Drop),
     "lean.wall.auto.exit": (graph: "humanoid", candidates: [(source: "generated", file: Some("feetchain/lean.wall.exit.feet/lean.wall.exit.feet.01.bvh"), clip: "lean.wall.exit.feet.01")], fallback: Drop),
-    "lean.wall.auto.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("feetchain/lean.wall.loop.feet/lean.wall.loop.feet.00.bvh"), clip: "lean.wall.loop.feet.00")], looping: Whole, fallback: Drop),
+    "lean.wall.auto.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("holds1/lean.wall.hold/act/lean.wall.hold.act.ground0.00.bvh"), clip: "lean.wall.hold.act.ground0.00")], looping: Whole, fallback: Drop),
     "life.beckon": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.beckon/act/life.beckon.act.ground0.04.bvh"), clip: "life.beckon.act.ground0.04")], in_place: true, fallback: Drop),
     "life.bow": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.bow/act/life.bow.act.ground0.06.bvh"), clip: "life.bow.act.ground0.06")], in_place: true, fallback: Drop),
     "life.cross_arms": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.cross_arms/act/life.cross_arms.act.ground0.03.bvh"), clip: "life.cross_arms.act.ground0.03")], in_place: true, fallback: Drop),
@@ -411,7 +415,7 @@
     "life.yawn": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.yawn/act/life.yawn.act.ground0.00.bvh"), clip: "life.yawn.act.ground0.00")], in_place: true, fallback: Drop),
     "seat.bench.b48.auto.enter.front": (graph: "humanoid", candidates: [(source: "generated", file: Some("feetchain/seat.bench.front.b48.enter.feet/seat.bench.front.b48.enter.feet.02.bvh"), clip: "seat.bench.front.b48.enter.feet.02")], pelvis_fit: Some((target_m: 0.53, hub: Last)), fallback: Drop),
     "seat.bench.b48.auto.exit.front": (graph: "humanoid", candidates: [(source: "generated", file: Some("feetchain/seat.bench.front.b48.exit.feet/seat.bench.front.b48.exit.feet.00.bvh"), clip: "seat.bench.front.b48.exit.feet.00")], pelvis_fit: Some((target_m: 0.53, hub: First)), fallback: Drop),
-    "seat.bench.b48.auto.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("feetchain/seat.bench.front.b48.loop.feet/seat.bench.front.b48.loop.feet.00.bvh"), clip: "seat.bench.front.b48.loop.feet.00")], looping: Whole, pelvis_fit: Some((target_m: 0.53, hub: First)), fallback: Drop),
+    "seat.bench.b48.auto.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("holds1/seat.bench.hold/act/seat.bench.hold.act.ground0.06.bvh"), clip: "seat.bench.hold.act.ground0.06")], looping: Whole, pelvis_fit: Some((target_m: 0.53, hub: First)), fallback: Drop),
     // Waist-high mantle (action.md B2a): one clip, warped onto the ledge by
     // the action clock (`Progress`), so its root track keeps the climb's rise
     // and forward travel. First UAL2's root-motion take, then LAFAN1's
