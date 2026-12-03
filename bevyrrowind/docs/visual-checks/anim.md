@@ -205,7 +205,7 @@ body)? yes/no, per creature if they differ
 (3) Is any green clip better than Morrowind's own (which creature, which action)? name it, or no
 Reachable: `mw_exterior_bevy` `level::creature_lab_reach_tests` (each twin's clips resolve on its own body from the real
 bake, the UniMate ones cooked on the creature's skeleton, never retargeted; foot placement on all three). Status:
-awaiting owner.
+FAIL (owner 2026-12-03): the green (UniMate) creatures are very bad: they slide, feet not planted, sudden jumps (BG-194).
 
 ## ANIM-19: everyday actions, first ambient batch (MQ23)
 
@@ -224,4 +224,6 @@ Rate each numbered action reject / maybe / keep (left to right as the camera see
 or no) (3) Do the furniture users lean and sit on their boxes, not in or beside them? yes/no
 Runner-up takes per action (to swap a reject): `animation packs/generated/life1/picks.json`.
 Reachable: `mw_exterior_bevy` `level::life_actions_reach_tests` (every step resolves on each NPC's own body from the real
-bake, free actions end on their spot, furniture pieces land on their boxes). Status: awaiting owner.
+bake, free actions end on their spot, furniture pieces land on their boxes). Status: FAIL (owner 2026-12-03): the actions themselves are mostly fine, but every
+entry/exit from standing idle slides the feet sideways to a new stance and drifts the body (BG-192); furniture users jitter and the
+bar user slides to the counter instead of stepping (BG-193). Per-number ratings not given; re-check after the fix.

@@ -19,10 +19,22 @@
 # Muted by default (owner 2026-11-12): the game gets `--mute` (master bus silent for that run, saved volumes
 # untouched) unless the check is about audio or the whole game; pass `--sound` (anywhere; the script consumes it)
 # to keep sound, e.g. `owner_launch.sh --sound scene <name>`.
+# The owner's sitting (owner 2026-12-03, "you're absolutely blind to whatever is happening here"):
+#   1. `owner_launch.sh --brief scene <name> [CHECK-ID ...]` prints the brief from the scene's own files
+#      (`tools/owner_brief.mjs`: scenes.ron, the kit, the visual-check entries, the game's key bindings) and launches
+#      nothing. Paste it to the owner first: what was built, what to do, the questions.
+#   2. `owner_launch.sh scene <name>` launches. It returns as soon as the window is up, whatever the caller does with
+#      its output (the game never inherits the caller's pipes), and records the run in `$TEMP/bw-owner-latest`.
+#   3. `node bevyrrowind/tools/owner_watch.mjs --follow` in the background: the run's timeline (kit actions, game
+#      events, warnings), ending when the owner closes the window; `owner_watch.mjs` alone = the timeline so far.
 set -u
 # `--sound` is ours, not the game's: drop it and skip the default `--mute`.
-sound=0; release=0; profiling=0; kept=()
-for a in "$@"; do case "$a" in --sound) sound=1 ;; --release) release=1 ;; --profiling) profiling=1 ;; *) kept+=("$a") ;; esac; done
+sound=0; release=0; profiling=0; brief=0; kept=()
+for a in "$@"; do case "$a" in --sound) sound=1 ;; --release) release=1 ;; --profiling) profiling=1 ;; --brief) brief=1 ;; *) kept+=("$a") ;; esac; done
+if [ "$brief" = 1 ]; then
+    [ "${kept[0]:-}" = scene ] || { echo "owner_launch: --brief takes: scene <name> [CHECK-ID ...]"; exit 2; }
+    exec node "$(dirname "$0")/owner_brief.mjs" "${kept[@]:1}"
+fi
 # Only `scene` and `view` take `--mute` (clip-preview has no audio and rejects it).
 case "${kept[0]:-}" in scene|view) [ "$sound" = 1 ] || kept+=("--mute") ;; esac
 set -- "${kept[@]}"
@@ -138,8 +150,15 @@ fi
 # The command the owner can rerun, then the launch itself, detached so this script returns.
 args=""; for a in "$@"; do args="$args \"$a\""; done
 printf '@echo off\r\ncd /d "%s"\r\n"%%~dp0bevyrrowind.exe"%s > "%%~dp0last.log" 2>&1\r\n' "$(cygpath -w "$ROOT")" "$args" > "$dir/run.cmd"
-cmd //c start "" "$(cygpath -w "$dir/run.cmd")"
+# No handle of ours reaches the game: a caller that pipes this script (`| tail`) would otherwise wait until the owner
+# closes the window (2026-12-03: two launch calls looked stuck, were cancelled, and both scenes opened).
+cmd //c start "" "$(cygpath -w "$dir/run.cmd")" </dev/null >/dev/null 2>&1
+printf '%s\n%s\n' "$(cygpath -w "$dir")" "$*" > "$TEMP/bw-owner-latest"
 # Keep the lock until the window's process is visible to the next caller's game_open (at most ~60 s).
 for _ in $(seq 1 30); do game_open && break; sleep 2; done
 drop_lock
 echo "owner_launch: started $* from $(cygpath -w "$dir") (log $(cygpath -w "$log"))"
+echo "owner_launch: watch it: node bevyrrowind/tools/owner_watch.mjs --follow (in the background; ends when the window closes)"
+if [ "${1:-}" = scene ] && ! node "$(dirname "$0")/owner_brief.mjs" "$2" --all > /dev/null 2>&1; then
+    echo "owner_launch: WARNING: scene $2 names a game key as a test key (node bevyrrowind/tools/owner_brief.mjs $2 --all)"
+fi

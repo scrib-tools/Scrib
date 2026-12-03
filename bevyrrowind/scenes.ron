@@ -1035,7 +1035,7 @@
             name: "level-sparring",
             level: "sparring",
             hour: 10.0,
-            description: "Greybox sparring and the swing feel gate: the player 3 m from a sparring dummy that strikes (light1 every 2.5 s) once the player is within 2 m, a standing dummy 6 m off, two townspeople 4 m east to strike (cameras: behind, side; F ready, LMB light, R heavy, RMB guard, Shift tap roll, Tab view, K clips retimed/raw, N hit feel, I knockdown blow)",
+            description: "Greybox sparring and the swing feel gate: the player 3 m from a sparring dummy that strikes (light1 every 2.5 s) once the player is within 2 m, a standing dummy 6 m off, two townspeople 4 m east to strike (cameras: behind, side; F ready, LMB light, R heavy, RMB guard, Shift tap roll, Tab view, Ctrl+Backspace kit panel: clips, hit feel, Alt+6 knockdown blow)",
             look_for: "step in: the dummy swings on a steady beat and each hit plays the player's reaction for the side it came from (front, left, right, back), health drops 10 per hit; out of reach it never swings; in first person the view stays free during a reaction and the arms follow it; the townspeople flinch when struck, fall to an armed knockdown blow and get up, and die after a few hits",
             checks: ["CB-1r", "CB-3a", "CB-17a"],
         ),

@@ -65,7 +65,7 @@ Kit(
       "Is it better than with Hit push at 0?",
       "Is the push too weak or too strong (Push per blow slider)?",
     ]),
-    ( id: "CB-23", look_for: "Armour tab: Poise pools off; the townspeople: one on the blue ledge, one before the wall; heavies (R) and the knockdown blow (I) from the west", questions: [
+    ( id: "CB-23", look_for: "Armour tab: Poise pools off; the townspeople: one on the blue ledge, one before the wall; heavies (R), and the knockdown blow armed in the kit (Alt+6) then a hit, from the west", questions: [
       "Knocked off the ledge, does the townsperson fall to the floor below and lie on it (not hovering, not sinking)?",
       "Struck into the wall, does the body stop against it, with no arm or head through it?",
       "Do both get up where they landed, standing on the floor?",

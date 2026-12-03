@@ -269,6 +269,12 @@ Several sessions may work **in the same working tree** at once.
   else on screen, fixed conditions, the feature's keys. A real game location (`view` scene) is not a test scene: it
   is the later in-context check, after the feature passed its test scene. `--screenshot` runs exist for the owner's
   own checks and baselines, not for agents to assess the look.
+- **A sitting goes brief, launch, watch (owner 2026-12-03: "you're absolutely blind to whatever is happening here").**
+  `owner_launch.sh --brief scene <name>` prints the brief from the scene's own files (keys from its kit, questions, what
+  each named key does in the game); the owner reads it in the chat *before* the launch, every time, "next scene" too.
+  After the launch, `node bevyrrowind/tools/owner_watch.mjs --follow` runs in the background: a short timeline of the
+  owner's kit actions and the game's events, ending when the window closes; read it before logging a verdict.
+  `node bevyrrowind/tools/owner_brief.mjs --lint` lists scenes whose text sends the owner to a game key.
 - **Owner-check scenes launch themselves (owner 2026-11-11).** When a scene needs the owner's eyes, the
   session talking to the owner launches it, without being asked:
   `bash bevyrrowind/tools/owner_launch.sh scene <name>` (or `view "<cell>" ...`). The script waits until no
@@ -282,6 +288,9 @@ Several sessions may work **in the same working tree** at once.
   weather, hour and camera start, with one short line on screen saying which arm is live. Never the same scene
   launched twice ("too many variables that change (weather etc)"); a check whose second arm is only
   `--set x=false` is not ready for the owner.
+- **Test keys never shadow game keys (owner, repeated; 2026-12-03).** A test scene's keys are free in the game's bindings
+  (the kit's Alt+digit rows, or a key the controls don't use), and every brief, check entry and owner list quotes the key
+  from the scene's kit file, never from memory (CB-23 told the owner "I", the inventory, for a toggle on Alt+6).
 - **No wall of text on screen (owner 2026-11-26).** Test scenes and review tools show a minimal overlay, one line
   of keys, and a visible confirmation of every action the owner takes (the clip browser was rejected: "I have no
   idea if my changes were validated or not").

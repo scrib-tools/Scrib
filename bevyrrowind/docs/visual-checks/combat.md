@@ -119,12 +119,12 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
 - Reachable: `mw_delirium_bevy/tests/tint_hit.rs` (real skeleton: a 35 N s blow -> one request -> pooled Delirium body, upper body
   gives, ends; 70 N s -> the takeover holds the fighter; scale 0: nothing), `mw_player_bevy` `hit_tint` tests (every tier asks, the
   store's scale reaches it), `mw_combat` push tests. Log lines: `hit push: N N·s asked`, `delirium: tint on .. took N N·s on <part>`,
-  `delirium: tint on .. broke (..): promoted`. Status: awaiting owner (2026-12-03).
+  `delirium: tint on .. broke (..): promoted`. Status: FAIL (owner 2026-12-03): no light blow ever shows a reaction and Hit push makes no difference on lights (BG-195); heavies take the whole body but the reaction is not in line with the swing, needs tuning (BG-196). (2026-12-03).
 
 ### CB-23: Bodies fall and land on the real world (Delirium v2 D4)
 - Scene `level-sparring` (10:00, clear, camera `behind`), F to draw, Armour tab: Poise pools off (Alt+9). Walk east to the two
   townspeople: the first stands on a 0.4 m blue ledge (walk up from the west), the second before a grey wall. Strike each from the
-  west: heavies (R), and the armed knockdown blow (I) once each.
+  west: heavies (R), and once each the knockdown blow (arm it in the kit: Alt+6, "Knockdown blow armed", then hit).
 - Built: a body Delirium takes now collides with the world's own collision around it (ledges, walls, steps, terrain) instead of an
   invisible flat floor at its feet. Spec `docs/specs/delirium-reactions.md` D4.
 - (1) Knocked off the ledge, does the townsperson fall to the floor below and lie on it (not hovering at the ledge's height, not
@@ -134,7 +134,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   collision as the game inserts it; the takeover's query finds the ledge top, its edge 0.5 m behind townsperson-1, the wall 0.75 m behind
   townsperson-2), `mw_delirium_bevy/tests/tint_hit.rs` (real skeleton: knockdown off a 0.5 m step, patch adopted, placed on the lower
   ground; a stagger adopts its patch), `mw_delirium` `takeover_real_install` (step, wall). Log line: `delirium: <e> on the real
-  ground: N triangles, floor ±z m`. Status: awaiting owner (2026-12-04).
+  ground: N triangles, floor ±z m`. Status: PASS (owner 2026-12-03): bodies don't pass through walls or floors. Reactions to heavies need tuning (BG-196). Knockdown key in the old text was wrong (I = inventory; it is Alt+6). (2026-12-04).
 
 ### CB-19: Roll by armour weight (C27)
 - **Verdict 2026-12-01 evening (exe main 7406906a, level-sparring): FAIL.** Q1 the roll gets shorter and slower up to bonemold, but ebony allows no roll either (BG-169); Q2 owner: the heaviest sets should still roll, a Souls fat roll, from Strength against armour weight, never no roll (DECISIONS 2026-12-01); Q3 no difference: staggered by everything in ebony (BG-170).
