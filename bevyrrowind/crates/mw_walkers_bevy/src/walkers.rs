@@ -427,13 +427,18 @@ pub fn add_held(app: &mut App) {
     app.add_message::<crate::npc_hold::HoldProp>()
         .add_message::<crate::npc_hold::LetGo>()
         .add_message::<crate::npc_hold::GiveProp>()
+        .add_message::<crate::npc_hold::UseHeld>()
         .add_message::<sf_physics_bevy::CarryInput>()
-        .add_systems(Update, (crate::npc_hold::hold, crate::npc_hold::give).chain().before(PhysicsSystems::Carry))
+        .add_systems(
+            Update,
+            (crate::npc_hold::use_held, crate::npc_hold::hold, crate::npc_hold::give).chain().before(PhysicsSystems::Carry),
+        )
         .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry))
         .add_systems(
             Update,
             crate::npc_hold::link
                 .after(PhysicsSystems::Carry)
+                .after(crate::held_host::ends)
                 .before(ObjectUseSystems::Step)
                 .run_if(resource_exists::<ObjectUseData>),
         )

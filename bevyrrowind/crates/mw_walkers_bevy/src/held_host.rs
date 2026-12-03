@@ -24,10 +24,13 @@
 //! **Systems** ([`HeldHostPlugin`], one for every host: NPC walkers, the player's body). A host writes its
 //! body's [`HeldDrawn`] (animator, drawn frame, scale) each frame in [`HeldHostSystems::Drawn`]; the link (the
 //! game's interaction crate) inserts the use's inputs with a [`HeldHost`]. Then:
+//! - [`ends`] (`Update`, after the carry step, before the link): a use's end lets go (marking [`Releasing`]) or,
+//!   stopped on a walker that still holds, hands the prop back to the link for its next use (OU5).
 //! - [`sample`] (`Update`, before the runtime's step): the bones of the last drawn pose into `HolderBones`, the
 //!   use clip's marks and playhead into `UseClock`. The playhead is the host's clock from the use's start
 //!   (looping the clip's loop section), so the clip and the marks never disagree. A one-shot clip (no loop
-//!   section) with no `release` mark is stopped at its end, warned once (BG-213: a bake without the marks left
+//!   section) with no `release` mark is stopped at its end (a drink, a pick-up: OU5), warned when it has no marks at
+//!   all (BG-213: a bake without the marks left
 //!   the pull-out running forever, the body stuck reaching for the chair).
 //! - [`drive_clip`] (`PostUpdate`, Probe): the use clip on the graph's upper-body montage slot (or the full
 //!   body, per the use's `layer`), driven by that playhead.
@@ -63,7 +66,7 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::object_use::{LEFT, RIGHT};
 use sf_interaction_bevy::sf_interaction::Frame;
 use sf_interaction_bevy::sf_interaction::object_use::{HandFrame, ObjectUseTable};
-use sf_interaction_bevy::sf_interaction::use_run::{MARK_RELEASE, UseTimeline};
+use sf_interaction_bevy::sf_interaction::use_run::{MARK_ATTACH, MARK_RELEASE, UseTimeline};
 use sf_interaction_bevy::{HandPoseMiss, HolderBones, PropPlacement, UseHands, UseProp, hand_pose_rotations, use_timeline};
 
 /// The skeleton family of the pack's humanoid bodies (`sf.anim.hand_frame` record id in the base mod's
@@ -345,7 +348,11 @@ pub fn sample(
             && host.now >= c.timeline.duration
             && !host.stopped_at_end
         {
-            warn!("object use {}: its clip has no `release` mark; stopped at the clip's end (re-bake?)", active.use_id.as_str());
+            // A one-shot use that keeps the prop (a drink, a pick-up) ends here by design; a clip with no marks at
+            // all is a stale bake (BG-213).
+            if c.timeline.time_of(MARK_ATTACH).is_none() {
+                warn!("object use {}: its clip has no marks; stopped at the clip's end (re-bake?)", active.use_id.as_str());
+            }
             host.stopped_at_end = true;
             stops.write(StopUse { holder });
         }
@@ -403,6 +410,7 @@ type PlaceBody<'a> = (
     Option<&'a UseHands>,
     &'a mut HeldAttach,
     &'a mut HeldHost,
+    (Has<HeldProp>, Has<Releasing>),
 );
 
 /// The prop onto the hand and the fingers onto the grip (module docs).
@@ -421,7 +429,7 @@ pub fn place(
     let table = data.table();
     let blend_s = settings.0.carry_present_blend_s;
     let dt = time.delta_secs();
-    for (drawn, user, space, active, hands, mut attach, mut host) in &mut bodies {
+    for (drawn, user, space, active, hands, mut attach, mut host, (holding, releasing)) in &mut bodies {
         let Ok(a) = animators.get(drawn.animator) else { continue };
         let family = table.frames.get(&user.skeleton);
         let target = active
@@ -448,6 +456,9 @@ pub fn place(
                 }
                 attach.set_if_neq(HeldAttach(Some(shown)));
             }
+            // Between two held uses (OU5: the link starts the next one a frame later) the prop stays where the last
+            // one left it: never a frame on the spring.
+            None if holding && !releasing => {}
             None if host.attached => {
                 host.attached = false;
                 host.blend = None;
@@ -513,6 +524,11 @@ pub struct HeldPresent {
     pub use_started: bool,
 }
 
+/// The holder's use let go of the prop (released or dropped): the carrier lets go on the next carry step, and
+/// the link starts no use on it meanwhile (removed with the link).
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Releasing;
+
 /// The facts of an item for the data layers (as the game's facts for a placement).
 #[must_use]
 pub fn item_facts(base: &ItemBase) -> ObjectFacts {
@@ -567,24 +583,32 @@ pub fn start_use(
     true
 }
 
+type EndBody<'a> = (&'a Holder, Has<crate::walkers::Walker>, Has<Releasing>);
+
 /// A use that ended on its own lets go of the carried prop: dropped with the use's velocity (the hand's ×
 /// `interact.use.drop_velocity_mul`), released at rest; `stow` is not built for carried props (dropped). A
-/// stopped use (a camera switch, a let-go) leaves the carrier alone. Every holder's warnings are logged here.
+/// stopped use leaves the carrier alone; on a walker that still holds, the link starts its next held use (OU5:
+/// `npc_hold::UseHeld`, or the carry again after a one-shot use). Every holder's warnings are logged here.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn ends(
     mut commands: Commands,
     mut ended: MessageReader<UseEnded>,
     mut warnings: MessageReader<UseWarning>,
-    bodies: Query<&Holder, With<HeldProp>>,
+    bodies: Query<EndBody, With<HeldProp>>,
     mut carry: MessageWriter<CarryInput>,
 ) {
     for w in warnings.read() {
         warn!("object use {} on {:?}: {:?}", w.use_id.as_str(), w.holder, w.problem);
     }
     for end in ended.read() {
-        let Ok(holder) = bodies.get(end.holder) else { continue };
+        let Ok((holder, walker, releasing)) = bodies.get(end.holder) else { continue };
         let velocity = match end.outcome {
-            UseOutcome::Stopped => continue,
+            UseOutcome::Stopped => {
+                if walker && !releasing && holder.carrier.held().is_some() {
+                    commands.entity(end.holder).insert(HeldPresent { use_started: false });
+                }
+                continue;
+            }
             UseOutcome::Dropped { velocity } => velocity,
             UseOutcome::Released => Vec3::ZERO,
             UseOutcome::Stowed => {
@@ -595,6 +619,6 @@ pub fn ends(
         if holder.carrier.held().is_some() {
             carry.write(CarryInput::Release { holder: end.holder, velocity });
         }
-        commands.entity(end.holder).insert((HeldPresent { use_started: false }, HeldAttach(None)));
+        commands.entity(end.holder).insert((HeldPresent { use_started: false }, HeldAttach(None), Releasing));
     }
 }

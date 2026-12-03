@@ -183,3 +183,97 @@ fn every_hand_pose_resolves_on_the_stock_skeleton() {
     }
     assert!(misses.is_empty(), "hand poses not laid on the stock skeleton: {misses:?}");
 }
+
+/// A fixed greybox table in `ws`: a box of half extents `half` centred at `centre` from the origin.
+pub(crate) fn spawn_table(app: &mut App, ws: &WorldspaceId, centre: Vec3, half: Vec3) {
+    let pose = WorldTransform { pos: WorldPos::ORIGIN.offset(centre), ..WorldTransform::IDENTITY };
+    let desc = BodyDesc::new(BodyKind::Fixed, pose, ShapeRef::Box(half), Layer::STATIC);
+    app.world_mut().resource_mut::<Physics>().insert(ws, &desc);
+}
+
+/// The id of `walker`'s running use, if any.
+pub(crate) fn running(app: &App, walker: Entity) -> Option<String> {
+    app.world().get::<ActiveUse>(walker).map(|a| a.use_id.as_str().to_owned())
+}
+
+/// OU5: one held cup through a sequence of uses on the game's schedule and the last bake's clips: pick up (the cup
+/// rests on the table until the clip's `attach`), carry, drink, carry, put down (its `release` lets go at rest).
+/// Exact: every use runs in turn on the walker, the cup sits on the hand grip whenever it is in the hand, the
+/// put-down lets go and nothing keeps running. Where the clips bring the hand (and so where the cup lands) is the
+/// clips' feel: printed, with sanity only (the cup comes to rest on a surface). The walker stands where its
+/// capsule (0.3 m) leaves it, 0.35 m from the table's edge.
+#[test]
+fn an_npc_picks_up_carries_drinks_and_puts_down_a_cup_on_the_baked_clips() {
+    use crate::npc_hold::UseHeld;
+    use sf_records::RecordId;
+    let Some(asset) = baked_humanoid() else { return };
+    let ws = WorldspaceId::new("held_seq");
+    let mut app = real_app(&ws);
+    spawn_table(&mut app, &ws, Vec3::new(0.0, -0.05, 0.0), Vec3::new(3.0, 0.05, 3.0));
+    // The clips assume a table top at 0.80 m (AN27).
+    let (table_c, table_h) = (Vec3::new(0.0, 0.4, 0.7), Vec3::new(0.5, 0.4, 0.35));
+    spawn_table(&mut app, &ws, table_c, table_h);
+    let walker = spawn_drawn_walker(&mut app, &ws, WorldPos::ORIGIN, &asset);
+    let cup_half = Vec3::new(0.04, 0.05, 0.04);
+    let cup = spawn_item(&mut app, &ws, 82, "misc_com_redware_cup_01", WorldPos::ORIGIN.offset(Vec3::new(-0.18, 0.8 + cup_half.y + 0.005, 0.42)), cup_half);
+    for _ in 0..3 {
+        app.update();
+    }
+    let cup_at = |app: &App| {
+        let id = app.world().get::<ItemPivot>(cup).expect("pivot").id;
+        let body = app.world().resource::<PhysicsStreaming>().body(&ws, id).expect("body");
+        let pose = app.world().resource::<Physics>().world(&ws).and_then(|w| w.pose(body)).expect("pose");
+        WorldPos::ORIGIN.delta(pose.pos).as_vec3()
+    };
+    let rest = cup_at(&app);
+    app.world_mut().write_message(HoldProp { holder: walker, prop: cup });
+    app.world_mut().write_message(UseHeld { holder: walker, use_id: RecordId::new("cup.pick_up") });
+    // Runs up to `frames` until `until`; every frame with the cup in the hand, how far its drawn pose is off the grip.
+    let mut seen: Vec<String> = Vec::new();
+    let mut worst = 0.0_f32;
+    let mut attached_at = None;
+    let mut run = |app: &mut App, frames: usize, until: &dyn Fn(&App) -> bool| -> bool {
+        for _ in 0..frames {
+            app.update();
+            if let Some(u) = running(app, walker)
+                && seen.last() != Some(&u)
+            {
+                seen.push(u);
+            }
+            if let Some((want, _)) = hand_and_prop(app, &ws, walker, cup)
+                && let Some(attach) = app.world().get::<HeldAttach>(walker).and_then(|a| a.0)
+            {
+                attached_at.get_or_insert_with(|| WorldPos::ORIGIN.delta(want.pos).as_vec3());
+                worst = worst.max(want.pos.delta(attach.pos).as_vec3().length());
+            }
+            if until(app) {
+                return true;
+            }
+        }
+        false
+    };
+    let is = |id: &'static str| move |a: &App| running(a, walker).as_deref() == Some(id);
+    assert!(run(&mut app, 60, &is("cup.pick_up")), "the pick-up never started");
+    run(&mut app, 30, &|_| false);
+    assert!((cup_at(&app) - rest).length() < 0.01, "the cup rests on the table before the clip's attach: {}", cup_at(&app));
+    assert!(run(&mut app, 360, &is("cup.carry")), "the carry never followed the pick-up");
+    app.world_mut().write_message(UseHeld { holder: walker, use_id: RecordId::new("cup.drink") });
+    assert!(run(&mut app, 60, &is("cup.drink")), "the drink never started");
+    assert!(run(&mut app, 480, &is("cup.carry")), "the carry never followed the drink");
+    assert!(app.world().get::<Holder>(walker).is_some_and(|h| h.carrier.held().is_some()), "still held after the drink");
+    app.world_mut().write_message(UseHeld { holder: walker, use_id: RecordId::new("cup.put_down") });
+    let let_go = |a: &App| a.world().get::<Holder>(walker).is_some_and(|h| h.carrier.held().is_none());
+    assert!(run(&mut app, 360, &let_go), "the put-down never let go");
+    let released = cup_at(&app);
+    run(&mut app, 180, &|_| false);
+    let put = cup_at(&app);
+    println!("uses {seen:?}; cup off the hand grip at most {worst:.4} m");
+    println!("measurement: cup rested at {rest}, in the hand from {attached_at:?}, released at {released}, came to rest at {put} (table top 0.80, edge z 0.35)");
+    assert_eq!(seen, ["cup.pick_up", "cup.carry", "cup.drink", "cup.carry", "cup.put_down"]);
+    assert!(worst < 0.01, "the cup sat on the hand grip whenever in the hand: {worst} m");
+    assert!(running(&app, walker).is_none(), "no use left running");
+    let on_table = (put.y - cup_half.y - 0.8).abs() < 0.03 && (put - table_c).x.abs() < table_h.x && (put - table_c).z.abs() < table_h.z;
+    let on_floor = (put.y - cup_half.y).abs() < 0.03;
+    assert!(on_table || on_floor, "the cup came to rest on a surface: {put}");
+    println!("measurement: put down on the {}", if on_table { "table" } else { "floor" });
+}

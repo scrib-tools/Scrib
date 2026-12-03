@@ -29,6 +29,12 @@
 //!   it (`LoosenFurniture`: a dynamic body, the class's `mass_kg`) and grabs it once it is loose; a refused loosen
 //!   refuses the hold. The link takes the piece's class from the furniture registry. Put down, it rests once
 //!   asleep (fixed again, slots follow, overlay).
+//! - **A sequence of uses** (OU5). [`UseHeld`] `{ holder, use_id }` runs another use of the held prop's class
+//!   (`cup.pick_up`, `cup.drink`, `cup.put_down`): it waits as a [`PendingHeldUse`], the running use is stopped and
+//!   the link starts the pending one in its place (`held_host::ends`: a held use `Stopped` while the walker still
+//!   holds hands the prop back to the link). Asked before the grab, it is the first use (a pick-up: the prop rests
+//!   until the clip's `attach`). A one-shot use ends at its clip's end and the carry use takes over again; a use
+//!   whose clip `release`s (the put-down) lets go at rest where the hand put it. A use of another class is refused.
 //! - Carry gates on walker locomotion (`speed_mul` on the errand's walk) are the errand's (`crate::errand`).
 
 use bevy_ecs::prelude::*;
@@ -38,13 +44,14 @@ use sf_interaction_bevy::{
     StartUse, StopUse,
 };
 use sf_coords::WorldTransform;
+use sf_records::RecordId;
 use sf_physics_bevy::sf_physics::{BodyId, GrabMode};
 use sf_ai_bevy::AiErrandSettings;
 use sf_controller_bevy::Mover;
 use sf_physics_bevy::sf_physics::HolderLimits;
 use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming};
 
-use crate::held_host::{HeldPresent, carry_use, class_prop, held_prop, start_use};
+use crate::held_host::{HeldPresent, Releasing, carry_use, class_prop, held_prop, start_use};
 use crate::walkers::Walker;
 
 /// Gap left under a placed prop, m.
@@ -72,6 +79,17 @@ pub struct GiveProp {
     pub giver: Entity,
     pub receiver: Entity,
 }
+
+/// Run `use_id` on what `holder` holds, in place of its running held use (module docs, "A sequence of uses").
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct UseHeld {
+    pub holder: Entity,
+    pub use_id: RecordId,
+}
+
+/// The held use the link starts next instead of the class's carry use (module docs, "A sequence of uses").
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct PendingHeldUse(pub RecordId);
 
 /// A hand-over waiting a frame for the receiver's new carrier (module docs, "Give").
 #[derive(Component, Clone, Copy, Debug)]
@@ -134,6 +152,26 @@ impl HoldFurniture<'_, '_> {
             // A use moves it (the pull-out).
             PieceState::Promoted { .. } | PieceState::Moving { .. } => PieceHold::Refused,
         })
+    }
+}
+
+/// [`UseHeld`] in: the use waits as a [`PendingHeldUse`]; a running held use is stopped so the link starts it.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn use_held(
+    mut commands: Commands,
+    mut asks: MessageReader<UseHeld>,
+    walkers: Query<(Has<HeldProp>, Has<ActiveUse>), With<Walker>>,
+    mut stops: MessageWriter<StopUse>,
+) {
+    for ask in asks.read() {
+        let Ok((holding, in_use)) = walkers.get(ask.holder) else {
+            warn!("npc use: {:?} is not a walker", ask.holder);
+            continue;
+        };
+        commands.entity(ask.holder).insert(PendingHeldUse(ask.use_id.clone()));
+        if holding && in_use {
+            stops.write(StopUse { holder: ask.holder });
+        }
     }
 }
 
@@ -285,7 +323,14 @@ pub(crate) fn place_released(
     }
 }
 
-type LinkBody<'a> = (Entity, &'a Holder, Option<&'a HeldProp>, Option<&'a HeldPresent>, Has<ActiveUse>, Has<ObjectUser>);
+type LinkBody<'a> = (
+    Entity,
+    &'a Holder,
+    Option<&'a HeldProp>,
+    Option<&'a HeldPresent>,
+    (Has<ActiveUse>, Has<ObjectUser>, Has<Releasing>),
+    Option<&'a PendingHeldUse>,
+);
 
 /// Grab → link and use; let-go → the link goes (module docs, "Link").
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
@@ -304,16 +349,16 @@ pub(crate) fn link(
 ) {
     let Some(physics) = physics else { return };
     let table = uses.table();
-    for (e, holder, held, present, in_use, is_user) in &bodies {
+    for (e, holder, held, present, (in_use, is_user, releasing), pending) in &bodies {
         match (holder.carrier.held(), held) {
             (None, _) if held.is_none() && present.is_none() => {}
             (None, _) => {
                 if present.is_some_and(|p| p.use_started) || in_use {
                     stops.write(StopUse { holder: e });
                 }
-                commands.entity(e).remove::<(HeldProp, HeldPresent)>().insert(HeldAttach(None));
+                commands.entity(e).remove::<(HeldProp, HeldPresent, Releasing, PendingHeldUse)>().insert(HeldAttach(None));
             }
-            (Some(_), _) if present.is_some_and(|p| p.use_started) => {}
+            (Some(_), _) if present.is_some_and(|p| p.use_started) || releasing => {}
             (Some(body), _) => {
                 let ws = physics.worlds.active();
                 let item = ws.zip(streaming.as_deref()).and_then(|(ws, s)| {
@@ -328,7 +373,17 @@ pub(crate) fn link(
                     Some((prop, _, base)) => Some(held_prop(prop, base, defs.as_deref(), table)),
                     None => piece().map(|(prop, class)| class_prop(prop, Some(class), table)),
                 };
-                let use_id = held.as_ref().and_then(|h| carry_use(table, h));
+                let asked = pending.map(|p| &p.0).filter(|id| {
+                    let ours = held.as_ref().is_some_and(|h| table.get(id).is_some_and(|u| h.class.as_ref() == Some(&u.class)));
+                    if !ours {
+                        warn!("npc use: {e:?} was asked for {} on a prop of another class ({:?}); carried instead", id.as_str(), held.as_ref().and_then(|h| h.class.as_ref()));
+                    }
+                    ours
+                });
+                let use_id = asked.cloned().or_else(|| held.as_ref().and_then(|h| carry_use(table, h)));
+                if pending.is_some() {
+                    commands.entity(e).remove::<PendingHeldUse>();
+                }
                 let carried = holder.carrier.mode() == Some(GrabMode::Carry);
                 let (Some(held), Some(use_id), true) = (held, use_id, carried) else {
                     warn!("npc hold: {e:?} let go of {body:?}: no item with a carry use, or too heavy to carry (NPCs hold for a use)");

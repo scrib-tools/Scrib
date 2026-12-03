@@ -92,6 +92,24 @@
     keep: [(axis: "up", toward: "world_up", within: 15.0, during: "carry"), (keypoint: "opening", toward: "bone:mouth", within: 20.0, during: "tilt")],
     clips: "use.drink.cup",
   )),
+  // OU5: a walker's sequence on one held cup (`npc_hold::UseHeld`): the pick-up rests the cup on the table until its
+  // clip's `attach`, then ends at the clip's end (the carry takes over); the put-down's `release` lets go at rest
+  // where the hand set it (the clips assume a table top at 0.80 m; full body: the reach bends at the hips). Grips as
+  // the carry (Guess).
+  define(kind: "sf.interact.use", id: "cup.pick_up", value: (
+    grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.045), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
+    keep: [(axis: "up", toward: "world_up", within: 15.0)],
+    carry_class: "one_hand",
+    layer: full,
+    clips: "use.pick_up.cup",
+  )),
+  define(kind: "sf.interact.use", id: "cup.put_down", value: (
+    grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.045), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
+    keep: [(axis: "up", toward: "world_up", within: 15.0)],
+    carry_class: "one_hand",
+    layer: full,
+    clips: "use.put_down.cup",
+  )),
   define(kind: "sf.interact.use", id: "bottle.carry", value: (
     grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.04), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
     keep: [(axis: "up", toward: "world_up", within: 20.0)],

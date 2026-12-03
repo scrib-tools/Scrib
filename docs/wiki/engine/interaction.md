@@ -141,6 +141,13 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (walker or player body); refused unless the receiver's hands are free, it can carry it, and their feet are within
   `ai.errand.reach_m`; each link follows its carrier. A walker with no carrier gets one first (one frame later). The
   player's own keys never act on walker carriers (BG-207: `carry_keys` used to drop every NPC's held prop).
+  **Held-use sequence (OU5)**: `UseHeld { holder, use_id }` runs another use of the held prop's class: it waits as a
+  `PendingHeldUse`, the running use gets `StopUse`, and `held_host::ends` hands a walker's `Stopped` use (still
+  holding) back to the link, which starts the pending use instead of the carry. Asked before the grab, it is the first
+  use (`cup.pick_up`: the prop rests until the clip's `attach`). A one-shot clip with no `release` ends at its end
+  (`Stopped`: the carry takes over); a `release` (`cup.put_down`) lets go at rest and marks `Releasing`, so the link
+  starts nothing until the carrier lets go. Between two uses `place` keeps the last `HeldAttach` (never a frame on
+  the spring). Proof: `held_real_tests::an_npc_picks_up_carries_drinks_and_puts_down_a_cup_on_the_baked_clips`.
 - **Activation pipeline** (module docs `sf_interaction_bevy/src/activate.rs:1`): `ActivateCommand` (the game's
   Use press, `input.rs:132`) is validated in `InteractionSystems::Activate` (`activate.rs:269`) and becomes a
   script `Activated`; scripts may answer "handled"; `ActivationSystems::Collect / Gates / Default` (`Update`,
