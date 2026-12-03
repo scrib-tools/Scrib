@@ -2212,3 +2212,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-03 (owner): objects are held for a use, not just carried: each use (cup carry/drink, chair drag/pull-out
   then sit) has its own grip, finger pose and orientation rule (opening up). The grip table is pack data, one text file
   of records, hot-reloaded in the running game and read by the clip generator; no grip value in code (interaction-object-use.md).
+- 2026-12-03 (owner): generated animation clips (Kimodo, MotionBricks, UniMate outputs) may be published with the
+  project; the model weights never are (run only on our machines). Clears motion-quality.md Open question 6; shipping the
+  kept clips and lifting `private_only` on the `generated` source is a later slice.

@@ -429,6 +429,9 @@ times land on `seconds`), eye projection (a point on the view axis lands at the 
    ProtoMotions SOMA checkpoint's terms; **UniMate's CC BY-NC 4.0 checkpoints** (may their outputs ship in a GPL
    project, and do the Mixamo / Truebones data terms reach outputs); motionbricks-anything's unlicensed `creatures/`
    additions and models trained on Morrowind creature clips (local-only at best).
+   **Answered for every generator (owner 2026-12-03):** the clips the models produce may be published (repo, releases,
+   community); the weights are never published, bundled or hosted. Shipping the kept clips (and clearing `private_only`
+   on the `generated` source) is its own slice; motion matching (decision 11, Open question 7) can reopen.
    **Answered for UniMate (owner 2026-12-02 night):** the weights (CC BY-NC 4.0) run only on our machines to make
    clips; the clips may ship; the weights are never shipped, bundled or hosted as a service. motionbricks-anything:
    models are trained locally to make clips and never shipped (training on Morrowind's clips: owner question open).
