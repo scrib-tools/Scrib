@@ -1,0 +1,249 @@
+//! OU0: object-use record kinds, bounds expressions, validation (interaction-object-use.md).
+
+use glam::Vec3;
+use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
+
+use crate::data::{Problem, Vocabulary, register_kinds};
+use crate::object_use::{
+    Anchor, Bounds, BoundsExpr, GripHand, Hands, KeepSubject, ObjectUseTable, OnInterrupt, PropMotion, Then, Toward,
+    UseData, parse_axis,
+};
+
+const RON: &str = r#"[
+    define(kind: "sf.anim.hand_pose", id: "wrap_cyl", value: (skeletons: { "humanoid": (joints: { "finger1": (0.0, 0.0, 60.0) }) })),
+    define(kind: "sf.anim.hand_pose", id: "hook_handle", value: (skeletons: { "humanoid": (clip: "pose.hook") })),
+    define(kind: "sf.anim.hand_frame", id: "humanoid", value: (left_bone: "hand_l", right_bone: "hand_r",
+        right: (t: (0.0, 0.08, 0.0)), points: { "mouth": (bone: "head", t: (0.0, 0.0, 0.1)) })),
+    define(kind: "sf.interact.prop_class", id: "cup", value: (keypoints: { "opening": "top", "base": "bottom", "body": "centre" })),
+    define(kind: "sf.interact.prop_class", id: "chair", value: (keypoints: { "back_top": "top-0.02", "seat": [0.0, 0.45, 0.0] })),
+    define(kind: "sf.interact.use", id: "cup.drink", value: (
+        hands: either,
+        grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.04), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 1.0) },
+        keep: [(keypoint: "opening", toward: "bone:mouth", during: "tilt")],
+        clips: "use.drink.cup",
+    )),
+    define(kind: "sf.interact.use", id: "cup.carry", value: (
+        grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.04)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
+        keep: [(axis: "up", toward: "world_up", within: 15.0)],
+        clips: "use.carry.cup",
+        then: "cup.drink",
+    )),
+    define(kind: "sf.interact.use", id: "chair.pull_out", value: (
+        hands: both,
+        grips: {
+            "left": (at: "back_top", palm: (t: (-0.18, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
+            "right": (at: "back_top", palm: (t: (0.18, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+        },
+        prop_motion: slide(axis: "-z", distance: 0.4),
+        then: "slot:sit",
+        on_interrupt: keep,
+        clips: "use.pull_out.chair",
+    )),
+]"#;
+
+const TOML: &str = r#"
+[[define]]
+kind = "sf.anim.hand_pose"
+id = "wrap_cyl"
+value = { skeletons = { humanoid = { joints = { finger1 = [0, 0, 60] } } } }
+
+[[define]]
+kind = "sf.anim.hand_pose"
+id = "hook_handle"
+value = { skeletons = { humanoid = { clip = "pose.hook" } } }
+
+[[define]]
+kind = "sf.anim.hand_frame"
+id = "humanoid"
+value = { left_bone = "hand_l", right_bone = "hand_r", right = { t = [0, 0.08, 0] }, points = { mouth = { bone = "head", t = [0, 0, 0.1] } } }
+
+[[define]]
+kind = "sf.interact.prop_class"
+id = "cup"
+value = { keypoints = { opening = "top", base = "bottom", body = "centre" } }
+
+[[define]]
+kind = "sf.interact.prop_class"
+id = "chair"
+value = { keypoints = { back_top = "top-0.02", seat = [0.0, 0.45, 0.0] } }
+
+[[define]]
+kind = "sf.interact.use"
+id = "cup.drink"
+[define.value]
+hands = "either"
+grips.main = { at = "body", palm = { t = [0.0, 0.0, -0.04], r = [0, 90, 0] }, pose = "wrap_cyl", curl = 1.0 }
+keep = [{ keypoint = "opening", toward = "bone:mouth", during = "tilt" }]
+clips = "use.drink.cup"
+
+[[define]]
+kind = "sf.interact.use"
+id = "cup.carry"
+[define.value]
+grips.main = { at = "body", palm = { t = [0.0, 0.0, -0.04] }, pose = "wrap_cyl", curl = 0.9, pivot = "body", twist = 180 }
+keep = [{ axis = "up", toward = "world_up", within = 15 }]
+clips = "use.carry.cup"
+then = "cup.drink"
+
+[[define]]
+kind = "sf.interact.use"
+id = "chair.pull_out"
+[define.value]
+hands = "both"
+grips.left = { at = "back_top", palm = { t = [-0.18, 0.0, 0.0], r = [0, 0, -90] }, pose = "hook_handle", curl = 0.8 }
+grips.right = { at = "back_top", palm = { t = [0.18, 0.0, 0.0], r = [0, 0, 90] }, pose = "hook_handle", curl = 0.8 }
+prop_motion = { slide = { axis = "-z", distance = 0.4 } }
+then = "slot:sit"
+on_interrupt = "keep"
+clips = "use.pull_out.chair"
+"#;
+
+fn db_with(files: &[(&str, &str, RecordFormat)]) -> RecordDb {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("kinds");
+    let mut deps = Vec::new();
+    for (name, text, format) in files {
+        let src = db.add_source(*name, &deps);
+        let outcome = apply_record_file(&mut db, src, text, *format).expect("parses");
+        assert!(outcome.errors.is_empty(), "{name}: {:?}", outcome.errors);
+        deps = vec![src];
+    }
+    db
+}
+
+fn table(db: &RecordDb) -> ObjectUseTable {
+    let (table, issues) = ObjectUseTable::from_db(db, &Vocabulary::default());
+    assert!(issues.is_empty(), "{issues:?}");
+    table
+}
+
+#[test]
+fn ron_and_toml_files_build_the_same_table() {
+    let a = table(&db_with(&[("base", RON, RecordFormat::Ron)]));
+    let b = table(&db_with(&[("base", TOML, RecordFormat::Toml)]));
+    assert_eq!(a, b);
+    assert_eq!((a.classes.len(), a.uses.len(), a.poses.len(), a.frames.len()), (2, 3, 2, 1));
+
+    let drink = a.get(&RecordId::new("cup.drink")).expect("drink");
+    assert_eq!((drink.class.as_str(), drink.name(), drink.hands), ("cup", "drink", Hands::Either));
+    let main = drink.grip(GripHand::Main).expect("main grip");
+    assert_eq!(main.pose.as_deref(), Some("wrap_cyl"));
+    assert!((main.palm.rotation.angle_between(glam::Quat::from_rotation_y(90f32.to_radians()))).abs() < 1e-3);
+    assert_eq!(drink.keep[0].subject, KeepSubject::Keypoint("opening".into()));
+    assert_eq!(drink.keep[0].toward, Toward::Body("mouth".into()));
+    assert_eq!(drink.keep[0].during.as_deref(), Some("tilt"));
+
+    let carry = a.get(&RecordId::new("cup.carry")).expect("carry");
+    assert_eq!(carry.keep[0].subject, KeepSubject::Axis(Vec3::Y));
+    assert!((carry.keep[0].within - 15f32.to_radians()).abs() < 1e-6);
+    assert_eq!(carry.then, Some(Then::Use(RecordId::new("cup.drink"))));
+    assert!((carry.grip(GripHand::Main).unwrap().twist - std::f32::consts::PI).abs() < 1e-5);
+
+    let pull = a.get(&RecordId::new("chair.pull_out")).expect("pull out");
+    assert!(pull.grip(GripHand::Left).is_some() && pull.grip(GripHand::Right).is_some());
+    assert_eq!(pull.prop_motion, PropMotion::Slide { axis: Vec3::NEG_Z, distance: 0.4 });
+    assert_eq!(pull.then, Some(Then::Slot("sit".into())));
+    assert_eq!(pull.on_interrupt, OnInterrupt::Keep);
+    assert_eq!(a.uses_of(&RecordId::new("cup")).count(), 2);
+    assert!(a.pose("hook_handle", "humanoid").unwrap().clip.is_some());
+    assert_eq!(a.frames["humanoid"].points["mouth"].0, "head");
+}
+
+#[test]
+fn use_data_round_trips_through_ron() {
+    let db = db_with(&[("base", RON, RecordFormat::Ron)]);
+    let data = db.get::<UseData>(&RecordId::new("chair.pull_out")).expect("defined").clone();
+    let text = ron::to_string(&data).expect("serialises");
+    let back: UseData = ron::from_str(&text).expect("parses back");
+    assert_eq!(back, data);
+}
+
+#[test]
+fn a_mod_layer_patches_one_grip_field_and_keeps_the_rest() {
+    let patch = r#"[
+        patch(kind: "sf.interact.use", id: "cup.drink", set: { "grips.main.palm.t": (0.0, 0.01, -0.05), "grips.main.curl": 0.5 }),
+    ]"#;
+    let base = table(&db_with(&[("base", RON, RecordFormat::Ron)]));
+    let patched = table(&db_with(&[("base", RON, RecordFormat::Ron), ("my_mod", patch, RecordFormat::Ron)]));
+    let id = RecordId::new("cup.drink");
+    let (a, b) = (base.get(&id).unwrap().grip(GripHand::Main).unwrap(), patched.get(&id).unwrap().grip(GripHand::Main).unwrap());
+    assert_eq!(b.palm.translation, Vec3::new(0.0, 0.01, -0.05));
+    assert!((b.curl - 0.5).abs() < f32::EPSILON);
+    assert_eq!((&b.at, &b.pose, b.palm.rotation), (&a.at, &a.pose, a.palm.rotation));
+    // Every other record is untouched.
+    assert_eq!(base.get(&RecordId::new("cup.carry")), patched.get(&RecordId::new("cup.carry")));
+}
+
+#[test]
+fn bounds_expressions_follow_the_model_size() {
+    let t = table(&db_with(&[("base", RON, RecordFormat::Ron)]));
+    let cup = t.class(&RecordId::new("cup")).unwrap();
+    let small = Bounds { min: Vec3::new(-0.04, 0.0, -0.04), max: Vec3::new(0.04, 0.1, 0.04) };
+    let tall = Bounds { min: Vec3::new(-0.05, 0.0, -0.05), max: Vec3::new(0.05, 0.2, 0.05) };
+    assert_eq!(cup.keypoint("opening", &small), Some(Vec3::new(0.0, 0.1, 0.0)));
+    assert_eq!(cup.keypoint("opening", &tall), Some(Vec3::new(0.0, 0.2, 0.0)));
+    assert_eq!(cup.keypoint("body", &tall), Some(Vec3::new(0.0, 0.1, 0.0)));
+    assert_eq!(cup.keypoint("base", &tall), Some(Vec3::ZERO));
+    let chair = t.class(&RecordId::new("chair")).unwrap();
+    let b = Bounds { min: Vec3::new(-0.2, 0.0, -0.25), max: Vec3::new(0.2, 1.0, 0.25) };
+    assert!((chair.keypoint("back_top", &b).unwrap() - Vec3::new(0.0, 0.98, 0.0)).length() < 1e-6);
+    assert_eq!(chair.keypoint("seat", &b), Some(Vec3::new(0.0, 0.45, 0.0)), "a fixed point ignores the bounds");
+
+    // The grammar: anchors, offsets along the up axis or a named axis, other up axes.
+    let e = BoundsExpr::parse("max_x-0.03x+0.1").unwrap();
+    assert_eq!(e.anchor, Anchor::Face { axis: 0, max: true });
+    assert!((e.resolve(&b, Vec3::Y) - Vec3::new(0.17, 0.6, 0.0)).length() < 1e-6);
+    assert!((BoundsExpr::parse("top").unwrap().resolve(&b, Vec3::Z) - Vec3::new(0.0, 0.5, 0.25)).length() < 1e-6);
+    assert!((BoundsExpr::parse("top").unwrap().resolve(&b, Vec3::NEG_Y) - Vec3::new(0.0, 0.0, 0.0)).length() < 1e-6);
+    assert_eq!(BoundsExpr::parse("center"), BoundsExpr::parse("centre"));
+    for bad in ["middle", "top+", "max_w", "top+abc", "side_x"] {
+        assert_eq!(BoundsExpr::parse(bad), None, "{bad}");
+    }
+    assert_eq!(parse_axis("-z"), Some(Vec3::NEG_Z));
+    assert_eq!(parse_axis("y"), Some(Vec3::Y));
+    assert_eq!(parse_axis("w"), None);
+}
+
+#[test]
+fn bad_rows_are_skipped_with_one_issue_each_and_the_rest_applies() {
+    let bad = r#"[
+        define(kind: "sf.interact.prop_class", id: "bucket", value: (keypoints: { "rim": "rim_top" }, up: "sideways")),
+        define(kind: "sf.interact.use", id: "cup.spill", value: (grips: { "main": (at: "lip") }, clips: "use.spill.cup")),
+        define(kind: "sf.interact.use", id: "cup.toast", value: (hands: both, grips: { "main": (at: "body") }, clips: "use.toast.cup")),
+        define(kind: "sf.interact.use", id: "vase.carry", value: (grips: { "main": (at: "centre") }, clips: "use.carry.vase")),
+        define(kind: "sf.interact.use", id: "cup.sip", value: (
+            grips: { "main": (at: "body", pose: "claw", curl: 1.5) },
+            keep: [(axis: "up", keypoint: "opening", toward: "world_up"), (axis: "up", toward: "the_moon")],
+            then: "cup.gulp",
+            clips: "use.sip.cup",
+        )),
+    ]"#;
+    let db = db_with(&[("base", RON, RecordFormat::Ron), ("bad_mod", bad, RecordFormat::Ron)]);
+    let (t, issues) = ObjectUseTable::from_db(&db, &Vocabulary::default());
+    // In record order (kinds: poses, frames, classes, then uses).
+    let kinds: Vec<(&str, &str, Problem)> = issues.iter().map(|i| (i.record.as_str(), i.field.as_str(), i.kind.clone())).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            ("bucket", "up", Problem::BadValue),
+            ("cup.spill", "grips.main.at", Problem::UnknownKeypoint),
+            ("cup.toast", "grips", Problem::BadValue),
+            ("vase.carry", "", Problem::UnknownClass),
+            ("cup.sip", "grips.main.pose", Problem::UnknownPose),
+            ("cup.sip", "grips.main.curl", Problem::BadValue),
+            ("cup.sip", "keep.0", Problem::BadValue),
+            ("cup.sip", "keep.1.toward", Problem::BadValue),
+            ("cup.sip", "then", Problem::UnknownUse),
+        ]
+    );
+    assert!(issues.iter().all(|i| i.source.as_deref() == Some("bad_mod")), "{issues:?}");
+    // The skipped rows are absent; a row with bad optional parts keeps the rest (no pose, curl clamped).
+    assert!(t.class(&RecordId::new("bucket")).is_none());
+    for gone in ["cup.spill", "cup.toast", "vase.carry"] {
+        assert!(t.get(&RecordId::new(gone)).is_none(), "{gone}");
+    }
+    let sip = t.get(&RecordId::new("cup.sip")).expect("kept");
+    let g = sip.grip(GripHand::Main).unwrap();
+    assert_eq!((g.pose.as_deref(), g.curl, sip.keep.len(), sip.then.as_ref()), (None, 1.0, 0, None));
+    assert_eq!(t.uses.len(), 4);
+}

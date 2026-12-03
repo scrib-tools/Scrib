@@ -52,6 +52,7 @@ pub mod index;
 pub mod light;
 pub mod noise;
 pub mod npc;
+pub mod object_use;
 pub mod params;
 pub mod prompt;
 pub mod rest;
@@ -128,6 +129,8 @@ mod tests_light;
 mod tests_measure;
 #[cfg(test)]
 mod tests_noise;
+#[cfg(test)]
+mod tests_object_use;
 #[cfg(test)]
 mod tests_prompt;
 #[cfg(test)]

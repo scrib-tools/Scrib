@@ -128,7 +128,7 @@ Stages 2 and 3 run in parallel after Stage 1; Stage 6 can start any time (IN20 n
 
 | ID | Deliverable | Crate | Depends | Verify |
 |---|---|---|---|---|
-| OU0 | Object use core: `sf.interact.prop_class`, `sf.interact.use`, `sf.anim.hand_pose` record kinds, keypoints as bounds expressions, validation ([interaction-object-use](../../superfargoth/docs/specs/interaction-object-use.md), owner 2026-12-03: grips per use, one hot-reloaded data file, no hardcoded grips) | `sf_interaction` | IN48 | headless exact; a mod layer patches one grip |
+| OU0 | Object use core: `sf.interact.prop_class`, `sf.interact.use`, `sf.anim.hand_pose` record kinds, keypoints as bounds expressions, validation ([interaction-object-use](../../superfargoth/docs/specs/interaction-object-use.md), owner 2026-12-03: grips per use, one hot-reloaded data file, no hardcoded grips) | `sf_interaction` | IN48 | headless exact; a mod layer patches one grip; **done 2026-12-03** (`object_use.rs`, 4 kinds incl. `sf.anim.hand_frame`) |
 | OU1 | `ObjectUseData` rebuilt on dev record reload; running uses re-read grips next tick | `sf_interaction_bevy` | OU0 | headless: an override changes a running grip |
 | OU2 | Runtime: attach at the clip's `attach` event, second-hand `HandIk`, hand pose blend, `keep` rules (cup upright, opening to mouth), prop tracks (chair slide), `on_interrupt` drop | `sf_interaction_bevy` | OU1 | headless: cup within limits through a walk; slide reached; interrupt drops |
 | OU3 | Pack data: hand frames, hand pose library, classes + uses (cup, bottle, chair, stool, broom, book, hammer, bucket), bindings | `mw_interaction`, base mod data | OU0 | every bound record resolves a class |

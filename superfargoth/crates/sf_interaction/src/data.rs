@@ -25,14 +25,16 @@ pub const BIND_KIND: &str = "sf.interact.bind";
 /// Record kind of a verb of the vocabulary ([`VerbData`]).
 pub const VERB_KIND: &str = "sf.interact.verb";
 
-/// Registers the three kinds (the adapter calls this from its `ContentAdapter::register_kinds`).
+/// Registers the three kinds and the object-use kinds ([`crate::object_use::register_kinds`]); the adapter
+/// calls this from its `ContentAdapter::register_kinds`.
 ///
 /// # Errors
 /// A kind name already registered with another type.
 pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<DefData>(DEF_KIND)?;
     db.register_serde::<BindData>(BIND_KIND)?;
-    db.register_serde::<VerbData>(VERB_KIND)
+    db.register_serde::<VerbData>(VERB_KIND)?;
+    crate::object_use::register_kinds(db)
 }
 
 /// A tag filter by name.
@@ -242,6 +244,16 @@ pub enum Problem {
     MissingDef,
     /// A binding's `match` has no key, or more than one.
     MatchKeys,
+    /// Object use: a grip, pivot, keep rule or hinge names a keypoint its class lacks.
+    UnknownKeypoint,
+    /// Object use: a grip names a hand pose nobody defined.
+    UnknownPose,
+    /// Object use: a use's id names a prop class nobody defined.
+    UnknownClass,
+    /// Object use: `then` names a use nobody defined.
+    UnknownUse,
+    /// A value out of range or malformed (an axis, a bounds expression, grips that don't match `hands`).
+    BadValue,
 }
 
 /// One skipped entry: logged once as a warning, collected for the mod report.
