@@ -17,9 +17,10 @@
 //!   loose, else `Missing`.
 //! - **Deliver**: [`ErrandGoal::Place`] until the prop is loose again (placed: `Delivered`), or
 //!   [`ErrandGoal::Give`] until another holder has it (`Delivered`).
-//! - **Give waits** at most `give_wait_s` (`ai.errand.give_wait_s`, game s) from the first step it could not hand
-//!   over (the recipient away, gone or busy holding something): past it the errand is refused and the prop is placed
-//!   where the giver stands ([`Errand::placing_here`]), then ends [`ErrandResult::Refused`].
+//! - **Give waits** at most `give_wait_s` (`ai.errand.give_wait_s`, game s) from the first step it goes for the
+//!   recipient (walking to it, waiting while it is gone or busy holding something, a hand-over that does not take):
+//!   past it the errand is refused and the prop is placed where the giver stands ([`Errand::placing_here`]), then
+//!   ends [`ErrandResult::Refused`].
 //! - **Paused** (a reaction drives the actor: rows 1-4): [`ErrandGoal::None`]; the host lets the carry use's own
 //!   `on_interrupt` decide whether a fight drops the prop (ai.md "Held prop under pre-emption"). On resume the
 //!   stage checks again (dropped: Fetch).
@@ -59,7 +60,7 @@ pub enum Recipient {
     Away,
     /// Within reach, its hands free: the hand-over can happen.
     Ready,
-    /// Within reach but holding something (one holder at a time): the giver waits.
+    /// Within reach but holding something (one holder at a time) or unable to carry the prop: the giver waits.
     Busy,
 }
 
@@ -131,7 +132,7 @@ pub enum ErrandGoal<A> {
 pub struct Errand<A> {
     to: ErrandTo<A>,
     stage: ErrandStage,
-    /// When a `Give` first could not hand over (game s).
+    /// When a `Give` first went for its recipient (game s).
     waiting_since: Option<f64>,
     /// The prop is being placed where the carrier stands, ending with this result (a refused `Give`, a
     /// place spot with no path to it).
@@ -235,11 +236,11 @@ impl<A: Copy> Errand<A> {
             return ErrandGoal::Place;
         }
         let ErrandTo::Give(to) = self.to else { return ErrandGoal::Place };
-        if input.recipient == Recipient::Ready {
+        let since = *self.waiting_since.get_or_insert(input.now_s);
+        if input.now_s - since <= give_wait_s && input.recipient == Recipient::Ready {
             self.stage = ErrandStage::Deliver;
             return ErrandGoal::Give(to);
         }
-        let since = *self.waiting_since.get_or_insert(input.now_s);
         let waits = matches!(input.recipient, Recipient::Busy | Recipient::Gone) || input.walk_failed;
         if input.now_s - since > give_wait_s {
             // Refused: place it where the giver stands (ai.md "Recipient away past give_wait_s").

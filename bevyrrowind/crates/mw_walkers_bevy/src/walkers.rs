@@ -428,7 +428,7 @@ pub fn add_held(app: &mut App) {
         .add_message::<crate::npc_hold::LetGo>()
         .add_message::<crate::npc_hold::GiveProp>()
         .add_message::<sf_physics_bevy::CarryInput>()
-        .add_systems(Update, crate::npc_hold::hold.before(PhysicsSystems::Carry))
+        .add_systems(Update, (crate::npc_hold::hold, crate::npc_hold::give).chain().before(PhysicsSystems::Carry))
         .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry))
         .add_systems(
             Update,

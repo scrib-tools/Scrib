@@ -135,7 +135,12 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 - **NPC held props (IN9a)**: `mw_walkers_bevy/src/npc_hold.rs` `HoldProp { holder, prop }` gives a walker a
   `Holder` and grabs the item's body (`CarryInput::GrabBody`); the same link starts its carry use at once (NPCs are
   always third person, never the spring) and the shared host (`held_host.rs` `HeldHostPlugin`; each host writes
-  `HeldDrawn`) draws it in the hand. `LetGo` puts it down. No carry use or too heavy: let go at once.
+  `HeldDrawn`) draws it in the hand. `LetGo` puts it down (`at`: upright on a spot, AI31's errands). No carry use or
+  too heavy: let go at once (`HoldRefused`). **Give (IN45)**: `GiveProp { giver, receiver }` = the giver's
+  `CarryInput::Release` and the receiver's `GrabBody` of the same body in one frame (never loose), any two holders
+  (walker or player body); refused unless the receiver's hands are free, it can carry it, and their feet are within
+  `ai.errand.reach_m`; each link follows its carrier. A walker with no carrier gets one first (one frame later). The
+  player's own keys never act on walker carriers (BG-207: `carry_keys` used to drop every NPC's held prop).
 - **Activation pipeline** (module docs `sf_interaction_bevy/src/activate.rs:1`): `ActivateCommand` (the game's
   Use press, `input.rs:132`) is validated in `InteractionSystems::Activate` (`activate.rs:269`) and becomes a
   script `Activated`; scripts may answer "handled"; `ActivationSystems::Collect / Gates / Default` (`Update`,

@@ -39,7 +39,7 @@ use sf_sky_bevy::GameClock;
 use sf_world::{Location, PlacementId};
 
 use crate::directive_drive::DirectiveDrive;
-use crate::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo};
+use crate::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry, walker_limits};
 use crate::reaction::{Phase, Reaction};
 use crate::slot_use::npc_tags;
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
@@ -217,8 +217,8 @@ impl ErrandWorld<'_, '_> {
         }
     }
 
-    /// Where the recipient stands, and whether its hands are free.
-    fn recipient(&self, holder_space: &ActorSpace, who: Entity, feet: Vec3, reach_m: f32) -> (Recipient, Option<Vec3>) {
+    /// Where the recipient stands, and whether it can take the prop (hands free, a carry for its limits).
+    fn recipient(&self, holder_space: &ActorSpace, who: Entity, feet: Vec3, reach_m: f32, body: Option<BodyId>) -> (Recipient, Option<Vec3>) {
         let Ok((mover, space)) = self.bodies.get(who) else { return (Recipient::Gone, None) };
         if space.is_some_and(|s| s.0 != holder_space.0) {
             return (Recipient::Gone, None);
@@ -227,7 +227,10 @@ impl ErrandWorld<'_, '_> {
         if (at - feet).with_y(0.0).length() > reach_m {
             return (Recipient::Away, Some(at));
         }
-        let busy = self.holders.get(who).is_ok_and(|(_, h)| h.carrier.held().is_some());
+        let holder = self.holders.get(who).ok().map(|(_, h)| h);
+        let limits = holder.map_or_else(walker_limits, |h| h.carrier.limits);
+        let mass = body.zip(self.physics.as_deref().and_then(|ph| ph.worlds.active_world())).and_then(|(b, w)| w.mode_mass(b));
+        let busy = holder.is_some_and(|h| h.carrier.held().is_some()) || mass.is_none_or(|m| !can_carry(&limits, m));
         (if busy { Recipient::Busy } else { Recipient::Ready }, Some(at))
     }
 }
@@ -312,7 +315,7 @@ pub(crate) fn drive_errands(
         }
         let key = actor.map_or(UserKey::Actor(sf_ids::ActorKey(0)), |a| UserKey::Actor(a.0));
         let (recipient, recipient_at) = match e.run.to() {
-            ErrandTo::Give(r) => world.recipient(space, r, feet, s.reach_m),
+            ErrandTo::Give(r) => world.recipient(space, r, feet, s.reach_m, prop.map(|(b, _)| b)),
             ErrandTo::Place => (Recipient::Gone, None),
         };
         let input = ErrandInput {
@@ -385,6 +388,10 @@ pub(crate) fn drive_errands(
                     _ => {}
                 }
             }
+        }
+        if matches!(goal, ErrandGoal::Wait | ErrandGoal::WalkToRecipient(_)) {
+            // A hand-over that did not take is asked again once the recipient is ready again.
+            e.released = false;
         }
         drive.errand_owns = owns;
         if let sf_ai::errand::ErrandStage::Done(result) = e.run.stage() {

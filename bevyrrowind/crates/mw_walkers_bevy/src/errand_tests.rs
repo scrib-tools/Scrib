@@ -2,7 +2,9 @@
 //! with physics, the interaction shell and the base pack's object-use data: a walker fetches a bucket from the
 //! floor, carries it slower (its two-hand class's `speed_mul`), puts it down on a floor spot near the anchor and the
 //! errand ends `Delivered`; a rock (no carry use) ends `Blocked`; a gone prop `Missing`; `ai.errand.reach_m`
-//! changes where the walker stops to pick up.
+//! changes where the walker stops to pick up. IN45 hand-overs over the one link: walker to walker, walker to a
+//! player body and back, never loose in between; a busy recipient makes the giver wait `ai.errand.give_wait_s`, then
+//! put the prop down (`Refused`).
 
 use std::time::Duration;
 
@@ -23,15 +25,25 @@ use sf_physics_bevy::{Holder, ItemBase, ItemPivot, Physics, PhysicsPlugin, Physi
 use sf_records::{RecordDb, RecordFormat, apply_record_file};
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_world::{PlacementId, RecordRef};
+use sf_ids::GameInstant;
+use sf_interaction_bevy::ActiveUse;
+use sf_physics_bevy::CarryInput;
+use sf_sky_bevy::GameClock;
 use sf_world_bevy::ActiveWorldspace;
 use sf_world_bevy::big_space::prelude::CellCoord;
 
 use super::directive_drive_tests::{HZ, spawn};
 use super::drive_tests::{SPEED, app_with, home, nav_ws};
 use crate::errand::{ErrandDone, ErrandTarget, StartErrand, WalkerErrand};
+use crate::npc_hold::{GiveProp, HoldProp};
 
 const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
 const KEY: u128 = 0x31;
+
+thread_local! {
+    /// A tunable override [`setup`] sends with the first updates (name, value).
+    static TUNE: std::cell::Cell<Option<(&'static str, &'static str)>> = const { std::cell::Cell::new(None) };
+}
 
 /// The hand frame's bones at a fixed pose (the host samples them from the drawn skeleton in the game).
 fn bones(mut q: Query<&mut HolderBones>) {
@@ -59,6 +71,7 @@ fn setup(record: &str, offset: Vec3, reach_m: Option<&str>) -> (App, Entity, Ent
         app.add_plugins((PhysicsPlugin::default(), InteractionPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
             .insert_resource(ActiveWorldspace(Some(nav_ws())))
+            .insert_resource(GameClock::new(GameInstant(0), 1.0))
             .init_resource::<Ended>()
             .add_systems(Update, gather);
         crate::walkers::add_held(app);
@@ -70,8 +83,8 @@ fn setup(record: &str, offset: Vec3, reach_m: Option<&str>) -> (App, Entity, Ent
     apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
     rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
     rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
-    if let Some(r) = reach_m {
-        app.world_mut().write_message(SetTunable::new("ai.errand.reach_m", r, SetBy::Console));
+    if let Some((name, value)) = reach_m.map(|r| ("ai.errand.reach_m", r)).or(TUNE.with(std::cell::Cell::take)) {
+        app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
     }
     // The floor under the room, and the item resting on it.
     let floor = BodyDesc::new(
@@ -120,6 +133,7 @@ fn run(app: &mut App, walker: Entity, item: Entity, secs: usize) -> (Option<Erra
     let (mut picked_at, mut speeds) = (None, Vec::new());
     for _ in 0..secs * HZ {
         let before = item_at(app, item);
+        app.world_mut().resource_mut::<GameClock>().advance(Duration::from_secs_f64(1.0 / 60.0));
         app.update();
         if holds(app, walker) {
             if picked_at.is_none() {
@@ -180,4 +194,121 @@ fn the_reach_override_changes_where_the_walker_picks_up() {
     };
     let (near, far) = (picked(None), picked(Some("2.5")));
     assert!(near <= 1.0 && far > 1.5, "default reach {near} m, override 2.5 m: {far} m");
+}
+
+/// A player-like body (a holder that is no walker: the player's carrier in the game) standing `offset` from home.
+fn spawn_body(app: &mut App, offset: Vec3) -> Entity {
+    let at = home().offset(offset);
+    app.world_mut()
+        .spawn((
+            Mover::new(at, 0.0, sf_controller_bevy::MoverParams::default(), WorldPos::ORIGIN),
+            Holder::new(crate::npc_hold::walker_limits()),
+            CellCoord::default(),
+            Transform::from_translation(at.to_f64().as_vec3() + Vec3::Y * 1.6),
+        ))
+        .id()
+}
+
+fn holder_of(app: &mut App, item: Entity) -> Option<Entity> {
+    let pivot = app.world().get::<ItemPivot>(item)?.id;
+    let body = app.world().resource::<PhysicsStreaming>().body(&nav_ws(), pivot)?;
+    let mut q = app.world_mut().query::<(Entity, &Holder)>();
+    q.iter(app.world()).find(|(_, h)| h.carrier.held() == Some(body)).map(|(e, _)| e)
+}
+
+fn step(app: &mut App, n: usize) {
+    for _ in 0..n {
+        app.world_mut().resource_mut::<GameClock>().advance(Duration::from_secs_f64(1.0 / 60.0));
+        app.update();
+    }
+}
+
+#[test]
+fn a_walker_hands_a_bucket_to_another_walker_in_one_frame() {
+    let (mut app, giver, bucket) = setup("misc_com_bucket_01", Vec3::new(0.3, 0.0, 0.0), None);
+    let (receiver, _) = spawn(&mut app, KEY + 1, vec![]);
+    app.world_mut().entity_mut(receiver).insert((CellCoord::default(), Transform::default()));
+    app.world_mut().write_message(HoldProp { holder: giver, prop: bucket });
+    step(&mut app, 4);
+    assert_eq!(holder_of(&mut app, bucket), Some(giver));
+    app.world_mut().write_message(GiveProp { giver, receiver });
+    // The receiver had no carrier: it gets one, the hand-over waits a frame; the giver holds meanwhile.
+    let mut holders = Vec::new();
+    for _ in 0..6 {
+        step(&mut app, 1);
+        holders.push(holder_of(&mut app, bucket));
+    }
+    assert!(holders.iter().all(Option::is_some), "never loose: {holders:?}");
+    assert_eq!(holders.last().copied().flatten(), Some(receiver));
+    assert_eq!(app.world().get::<HeldProp>(receiver).map(|h| h.prop), Some(bucket), "the receiver's link");
+    assert_eq!(app.world().get::<ActiveUse>(receiver).map(|a| a.use_id.as_str().to_owned()).as_deref(), Some("bucket.carry"));
+    assert!(app.world().get::<HeldProp>(giver).is_none() && app.world().get::<ActiveUse>(giver).is_none(), "the giver's link went");
+}
+
+#[test]
+fn a_give_errand_hands_a_bucket_to_a_player_body_and_the_player_gives_it_back() {
+    let (mut app, walker, bucket) = setup("misc_com_bucket_01", Vec3::new(3.0, 0.0, 0.0), None);
+    let player = spawn_body(&mut app, Vec3::new(-3.0, 0.0, 0.0));
+    step(&mut app, 2);
+    app.world_mut().write_message(StartErrand { holder: walker, prop: bucket, to: ErrandTarget::Give(player) });
+    let mut loose_after_pick = 0;
+    let mut picked = false;
+    let mut result = None;
+    for _ in 0..40 * HZ {
+        step(&mut app, 1);
+        let h = holder_of(&mut app, bucket);
+        picked |= h == Some(walker);
+        loose_after_pick += usize::from(picked && h.is_none());
+        if let Some(d) = app.world().resource::<Ended>().0.first() {
+            result = Some(d.result);
+            break;
+        }
+    }
+    assert_eq!(result, Some(ErrandResult::Delivered));
+    assert_eq!((holder_of(&mut app, bucket), loose_after_pick), (Some(player), 0), "handed over, never loose");
+    // Back: the player body gives it to the walker, whose link starts the carry use.
+    app.world_mut().write_message(GiveProp { giver: player, receiver: walker });
+    step(&mut app, 4);
+    assert_eq!(holder_of(&mut app, bucket), Some(walker));
+    assert_eq!(app.world().get::<HeldProp>(walker).map(|h| h.prop), Some(bucket));
+}
+
+/// A give errand to a player body that holds a cup: (game seconds until it ended, result, who holds the bucket).
+fn give_to_busy(wait: Option<&'static str>) -> (Option<f64>, Option<ErrandResult>, Option<Entity>, bool) {
+    TUNE.with(|t| t.set(wait.map(|w| ("ai.errand.give_wait_s", w))));
+    let (mut app, walker, bucket) = setup("misc_com_bucket_01", Vec3::new(1.0, 0.0, 0.0), None);
+    let player = spawn_body(&mut app, Vec3::new(-1.5, 0.0, 0.0));
+    let cup_body = {
+        let ws = nav_ws();
+        let at = WorldTransform { pos: home().offset(Vec3::new(-1.5, 0.1, 0.3)), ..WorldTransform::IDENTITY };
+        let mut desc = BodyDesc::new(BodyKind::Dynamic { asleep: true }, at, ShapeRef::Box(Vec3::splat(0.05)), Layer::DEBRIS);
+        desc.mass = Some(0.3);
+        app.world_mut().resource_mut::<Physics>().insert(&ws, &desc)
+    };
+    step(&mut app, 2);
+    app.world_mut().write_message(CarryInput::GrabBody { holder: player, body: cup_body });
+    step(&mut app, 2);
+    assert!(app.world().get::<Holder>(player).is_some_and(|h| h.carrier.held() == Some(cup_body)), "the player holds a cup");
+    app.world_mut().write_message(StartErrand { holder: walker, prop: bucket, to: ErrandTarget::Give(player) });
+    let start = app.world().resource::<GameClock>().now.0;
+    for _ in 0..90 * HZ {
+        step(&mut app, 1);
+        if let Some(d) = app.world().resource::<Ended>().0.first().copied() {
+            #[allow(clippy::cast_precision_loss)]
+            let secs = (app.world().resource::<GameClock>().now.0 - start) as f64 / 1000.0;
+            let loose_near = item_at(&app, bucket).is_some_and(|p| p.delta_f32(feet(&app, walker)).with_y(0.0).length() < 1.5);
+            return (Some(secs), Some(d.result), holder_of(&mut app, bucket), loose_near);
+        }
+    }
+    (None, None, holder_of(&mut app, bucket), false)
+}
+
+#[test]
+fn a_busy_recipient_makes_the_giver_wait_then_put_it_down() {
+    let (secs, result, holder, near) = give_to_busy(Some("5"));
+    assert_eq!((result, holder, near), (Some(ErrandResult::Refused), None, true), "refused, put down at the giver's feet");
+    assert!(secs.is_some_and(|s| (5.0..20.0).contains(&s)), "refused after the 5 s override: {secs:?}");
+    // The default waits its minute.
+    let (secs, ..) = give_to_busy(None);
+    assert!(secs.is_some_and(|s| s > 60.0), "the default waits a minute: {secs:?}");
 }

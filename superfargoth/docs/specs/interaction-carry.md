@@ -125,6 +125,20 @@ last (IN9).
   "promotion, slots follow"); `Relocate` is an HTN fragment over AI31's `Pick`/`Place`. Carry gates on a walker's
   walk (`speed_mul`) are AI31's errand speed.
 
+### As built (IN45 Give, 2026-12-03)
+
+- **One link, handed over.** `mw_walkers_bevy::npc_hold::GiveProp { giver, receiver }`: the giver's
+  `CarryInput::Release` (at rest) then the receiver's `CarryInput::GrabBody` of the same body, the same frame
+  (`apply_inputs` reads them in order), so the prop is never loose and never held twice. Any two holders: walkers and
+  the player body (its `Holder`); the receiver's link (IN35 player, IN9a walker) starts its own carry use, the giver's
+  stops. Refused with a warning, nothing moving, unless the giver holds something, the receiver holds nothing (one
+  holder at a time), the receiver's `HolderLimits` carry it (not a drag), and the feet are within `ai.errand.reach_m`.
+  A walker with no carrier gets one and the hand-over waits one frame for its first views (`PendingGive`).
+- **Waiting is the errand's** (AI31 `ErrandGoal::Give`): a recipient away, busy or unable to carry it is waited for
+  up to `ai.errand.give_wait_s` from the first step the giver goes for it, then the prop is put down at the giver's
+  feet (`Refused`). Not built: a player-side "Give" input on a focused NPC (the mechanism takes any holder pair; the
+  carry state shows no focus today).
+
 ### Keys (IN-CARRY-KEYS, owner 2026-12-01)
 
 Pick up with interact, throw with attack, put down with interact or guard; all through the controls' actions, never
