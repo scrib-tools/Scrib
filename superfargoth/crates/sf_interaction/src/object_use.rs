@@ -85,6 +85,9 @@ pub struct PropClassData {
     pub keypoints: BTreeMap<String, PointData>,
     /// The class's up axis (`"+y"` when absent).
     pub up: Option<String>,
+    /// How heavy one is, kg, when physics moves it (`IN6b`, the first field of OU6's movables as data): a
+    /// furniture piece made dynamic takes it; absent, its collision volume × the physics density.
+    pub mass_kg: Option<f32>,
 }
 
 /// Which hands a use takes.
@@ -417,6 +420,8 @@ pub struct PropClass {
     pub keypoints: BTreeMap<String, Keypoint>,
     /// Unit up axis of the class frame.
     pub up: Vec3,
+    /// Mass when physics moves one, kg (`None`: the physics density path).
+    pub mass_kg: Option<f32>,
 }
 
 impl PropClass {
@@ -755,7 +760,14 @@ impl<'a> Check<'a> {
             };
             keypoints.insert(name.clone(), k);
         }
-        Some(PropClass { id: id.clone(), keypoints, up })
+        let mass_kg = data.mass_kg.filter(|m| {
+            let ok = m.is_finite() && *m > 0.0;
+            if !ok {
+                self.issue(Problem::BadValue, "mass_kg", format!("not a positive mass {m} (ignored: the density path)"));
+            }
+            ok
+        });
+        Some(PropClass { id: id.clone(), keypoints, up, mass_kg })
     }
 
     /// A point name: a keypoint of the class, else a bounds expression.

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use glam::{IVec3, Quat, Vec3};
 use rapier3d::dynamics::{LockedAxes, RigidBody, RigidBodyActivation, RigidBodyBuilder, RigidBodyHandle, RigidBodySet, RigidBodyType, SoftBodySet, SoftBodyTearEvent};
-use rapier3d::geometry::{ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, ContactPair};
+use rapier3d::geometry::{ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, ContactPair, SharedShape};
 use rapier3d::math::Pose;
 use rapier3d::parry::mass_properties::MassProperties;
 use rapier3d::pipeline::{ActiveEvents, ActiveHooks, EventHandler, PairFilterContext, PhysicsHooks, PhysicsWorld as Engine};
@@ -300,9 +300,7 @@ impl PhysicsWorld {
             .sensor(desc.layer == Layer::SENSOR)
             .user_data(u128::from(index));
         if matches!(desc.kind, BodyKind::Dynamic { .. } | BodyKind::Held) {
-            let mass = desc.mass.unwrap_or_else(|| shape.mass_properties(p.density).mass());
-            // Ragdoll bodies keep their cooked mass (a guar's torso is far over the item range).
-            let mass = if desc.layer.contains(Layer::RAGDOLL) { mass.max(0.01) } else { mass.clamp(p.mass_range.0, p.mass_range.1) };
+            let mass = simulated_mass(p, &shape, desc.mass, desc.layer);
             if desc.min_inertia > 0.0 {
                 let mut mp = shape.mass_properties(1.0);
                 mp.set_mass(mass, true);
@@ -1154,6 +1152,50 @@ impl PhysicsWorld {
         true
     }
 
+    /// A static body physics moves for a while (`IN6b`: furniture carried, then put down): `true` makes a `Fixed`
+    /// body dynamic and awake, `false` fixes a dynamic one where it stands. Going dynamic, a mesh collider becomes
+    /// its convex hull (dynamic bodies are convex: mesh-against-mesh has no contacts) with `mass` kg, or the
+    /// hull's volume × [`PhysicsParams::density`], clamped as at insert ([`simulated_mass`]); going fixed, the
+    /// mesh comes back. False (nothing changed) when the body is neither. The body keeps its layer and pose.
+    pub fn set_fixed_dynamic(&mut self, id: BodyId, on: bool, mass: Option<f32>) -> bool {
+        let Some(l) = self.live(id) else { return false };
+        let (kind, ty) = match (l.kind, on) {
+            (BodyKind::Fixed, true) => (BodyKind::Dynamic { asleep: false }, RigidBodyType::Dynamic),
+            (BodyKind::Dynamic { .. }, false) => (BodyKind::Fixed, RigidBodyType::Fixed),
+            _ => return false,
+        };
+        let (layer, handle) = (l.layer, l.handle);
+        let mesh = l.mesh.as_ref().map(|m| m.shared(l.scale));
+        let colliders = self.colliders_of(id);
+        for c in colliders {
+            let Some(col) = self.engine.colliders.get_mut(c) else { continue };
+            if on {
+                if let Some(hull) = col.shape().as_trimesh().and_then(|t| SharedShape::convex_hull(t.vertices())) {
+                    col.set_shape(hull);
+                }
+                let m = simulated_mass(&self.params, col.shared_shape(), mass, layer);
+                col.set_mass(m);
+            } else if let Some(mesh) = &mesh {
+                col.set_shape(mesh.clone());
+            }
+        }
+        if let Some(rb) = self.engine.bodies.get_mut(handle) {
+            rb.set_body_type(ty, true);
+            if on {
+                rb.enable_ccd(true);
+                rb.recompute_mass_properties_from_colliders(&self.engine.colliders);
+            }
+        }
+        if let Some(l) = self.live_mut(id) {
+            l.kind = kind;
+        }
+        if on {
+            self.wake(id);
+        }
+        self.queries_dirty = true;
+        true
+    }
+
     /// Moves a body to another layer (contacts and queries).
     pub fn set_layer(&mut self, id: BodyId, layer: Layer) -> bool {
         let colliders = self.colliders_of(id);
@@ -1214,4 +1256,12 @@ impl PhysicsWorld {
             }
         }
     }
+}
+
+/// The simulated mass of a dynamic body (kg): `given`, else the shape's volume × [`PhysicsParams::density`]; clamped
+/// to [`PhysicsParams::mass_range`], except ragdoll bodies, which keep their cooked mass (a guar's torso is far over
+/// the item range).
+pub(crate) fn simulated_mass(p: &PhysicsParams, shape: &SharedShape, given: Option<f32>, layer: Layer) -> f32 {
+    let mass = given.unwrap_or_else(|| shape.mass_properties(p.density).mass());
+    if layer.contains(Layer::RAGDOLL) { mass.max(0.01) } else { mass.clamp(p.mass_range.0, p.mass_range.1) }
 }

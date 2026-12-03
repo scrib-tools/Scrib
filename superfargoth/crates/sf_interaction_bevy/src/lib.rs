@@ -198,8 +198,8 @@ pub use fire::{
 };
 #[cfg(feature = "physics")]
 pub use furniture::{
-    Furniture, FurniturePivot, FurnitureProp, FurnitureRefusal, FurnitureRefused, FurnitureRested, FurnitureSystems, MoveFurniture, Piece,
-    PieceState, PromoteFurniture,
+    Furniture, FurniturePivot, FurnitureProp, FurnitureRefusal, FurnitureRefused, FurnitureRested, FurnitureSystems, LoosenFurniture,
+    MoveFurniture, Piece, PieceState, PromoteFurniture,
 };
 pub use focus::{FocusCandidates, FocusState, InteractInput, InteractionCommits, PlayerFocus};
 #[cfg(feature = "physics")]

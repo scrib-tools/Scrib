@@ -162,7 +162,7 @@ impl LeadIns<'_, '_> {
             return false;
         }
         let rested = self.furniture.as_deref().and_then(|f| f.get(lead.placement)).is_none_or(|p| match p.state {
-            PieceState::Promoted { .. } | PieceState::Moving { .. } => false,
+            PieceState::Promoted { .. } | PieceState::Moving { .. } | PieceState::Loose { .. } => false,
             PieceState::Resident | PieceState::Rested { .. } => frames.current(lead.placement).is_none_or(|f| *f == frame_of(&p.placement.transform)),
         });
         if rested {

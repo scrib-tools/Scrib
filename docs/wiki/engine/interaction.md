@@ -294,6 +294,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`FurnitureSystems::Drive`, before the step); the first tick with no move rests it (`FurnitureSystems::Rest`): body
   fixed, `IndexChange::Move` (slots follow), overlay `move_to` (persists; the next load spawns it there as an entity),
   `FurnitureRested` (the game's resident entry takes the pose). The pivot is drawn at the body while promoted.
+  IN6b: `LoosenFurniture` -> the body goes dynamic (hull, class `mass_kg` or density path, `Layer::PROP`), state
+  `Loose`; a loose piece not held (`HELD` layer) or carried (kinematic) that sleeps rests as above (`rest_loose`).
+  An NPC's `HoldProp` on a `FurniturePivot` loosens then grabs it (`mw_walkers_bevy/src/npc_hold.rs`), the class's
+  carry use on its hands; `LetGo { at }` puts it down there.
 
 ## Bevy features used
 

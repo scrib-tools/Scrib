@@ -177,7 +177,8 @@ Strength-to-limits curves are literals (`mw_physics/src/lib.rs:47-55`), and a th
 moves all of it into the same record files, hot-reloaded:
 - `sf.interact.prop_class` gains `mass_kg` (or `density` by `material`, from a `sf.physics.material` table) and
   `move`: `carry | drag | slide | fixed` (a chair or a table slides on the floor, a wardrobe is `fixed`), overriding the
-  mass-threshold default.
+  mass-threshold default. **`mass_kg` built with IN6b (2026-12-03)**: a loose furniture piece's mass (interaction-carry.md
+  "As built (IN6b)"); items keep their item records' mass; `density`/`material` and `move` are still OU6's.
 - `sf.interact.drag_class` records beside `carry_class`: `speed_mul`, `hands`, `push_pull` (pull back vs push
   ahead), `clips` (`use.drag.<class>`), floor friction feel. A use names its drag class as it names its carry class.
 - The holder-limits curves (carry force, carry mass, drag mass, throw impulse per Strength) become one adapter record

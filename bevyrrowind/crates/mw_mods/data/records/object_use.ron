@@ -75,8 +75,11 @@
   // --- Classes: only geometry, as expressions over each model's bounds.
   define(kind: "sf.interact.prop_class", id: "cup", value: (keypoints: { "opening": "top", "base": "bottom", "body": "centre" })),
   define(kind: "sf.interact.prop_class", id: "bottle", value: (keypoints: { "opening": "top", "neck": "top-0.05", "body": "centre-0.02", "base": "bottom" })),
-  define(kind: "sf.interact.prop_class", id: "chair", value: (keypoints: { "seat": "centre", "back_top": "top&min_z+0.03z-0.03", "base": "bottom" })),
-  define(kind: "sf.interact.prop_class", id: "stool", value: (keypoints: { "seat": "top", "rim_left": "top&min_x-0.02", "rim_right": "top&max_x-0.02", "base": "bottom" })),
+  // `mass_kg` (IN6b, OU6's first field): what a loose piece weighs when physics moves it (carried, put down); absent,
+  // its collision volume x the physics density (a solid block: a chair would weigh its clamp, 60 kg). Guess: a wooden
+  // chair 7 kg, a stool 4 kg (both carried, not dragged, at the default Strength: carry mass 15 kg).
+  define(kind: "sf.interact.prop_class", id: "chair", value: (keypoints: { "seat": "centre", "back_top": "top&min_z+0.03z-0.03", "base": "bottom" }, mass_kg: 7.0)),
+  define(kind: "sf.interact.prop_class", id: "stool", value: (keypoints: { "seat": "top", "rim_left": "top&min_x-0.02", "rim_right": "top&max_x-0.02", "base": "bottom" }, mass_kg: 4.0)),
   // A broom lies along its +Y when stood up: head at the bottom, the handle's top at the top.
   define(kind: "sf.interact.prop_class", id: "broom", value: (keypoints: { "handle_top": "top-0.15", "handle_mid": "top-0.55", "head": "bottom+0.1" })),
   define(kind: "sf.interact.prop_class", id: "book", value: (keypoints: { "spine": "min_x", "body": "centre", "top_edge": "top" })),

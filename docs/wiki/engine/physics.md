@@ -34,7 +34,10 @@ solver and `PhysicsEvent::Hit` own them). Overlap (IN33b1a): `body_overlaps_at(i
 collider; a mesh tests its triangles, not its volume): the swing door's "is the next pose free" test; a Kinematic +
 Mesh body pushes capsules through `contacts` like a box. `KinematicPlacements` (`sf_physics_bevy/src/stream.rs`,
 IN33b1b): a streamed static listed there before its body drains in is inserted Kinematic (door leaves, lifts); read at
-drain time only, the owner removes its entry. Proxies: `proxies.rs`. Carry: `carry.rs`.
+drain time only, the owner removes its entry. Body kind switches for furniture (`world.rs`): `set_fixed_kinematic`
+(IN6a, a use slides it) and `set_fixed_dynamic` (IN6b: Fixed -> Dynamic on the mesh's convex hull with a given mass or
+the insert path's `simulated_mass`, and back with the mesh restored; the owner moves it to `Layer::PROP`, a static
+layer meets no static). Proxies: `proxies.rs`. Carry: `carry.rs`.
 
 **Collision from NIF** (`mw_bake/src/collision.rs:1-30`, `collision.cook`): OpenMW `bulletnifloader.cpp` rules (commit
 4e718b50): skinned models none; `NC` markers; non-empty `RootCollisionNode` subtree; models `mesh.cook` skips and

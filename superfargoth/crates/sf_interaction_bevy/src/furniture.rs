@@ -30,6 +30,13 @@
 //!   (the pull-out before the seat its user claimed), so the rest re-anchors the claims instead of ending them
 //!   (`InteractionFrames::reanchor`). [`lead_in`] finds a class's use that leads into a slot verb.
 //!
+//! - **Loose** (`IN6b`, [`LoosenFurniture`], interaction-carry.md "As built (`IN6b`)"): a listed piece at rest
+//!   becomes a dynamic body physics moves (`PhysicsWorld::set_fixed_dynamic`: its convex hull, mass from its
+//!   class's `mass_kg` or the density path; on the props' layer), so a carrier can grab it (`GrabBody`: an NPC's
+//!   `Relocate`, `IN9c`). A loose piece that is not held and fell asleep **rests** as above (fixed where it lies, its
+//!   mesh and layer back, slots follow, overlay, [`FurnitureRested`]). The player's carry and drag input is the rest
+//!   of IN6.
+//!
 //! Without physics resources every system does nothing.
 
 use std::collections::BTreeMap;
@@ -43,12 +50,12 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction::object_use::{Bounds, ObjectUse, ObjectUseTable, Then};
 use sf_interaction::{Frame, TagId};
 use sf_records::RecordId;
-use sf_physics_bevy::sf_physics::BodyId;
+use sf_physics_bevy::sf_physics::{BodyId, BodyKind, Layer};
 use sf_physics_bevy::{Physics, PhysicsStreaming, PhysicsSystems};
 use sf_world::{Location, Placement, PlacementId, WorldspaceId};
 use sf_world_bevy::{PromoteToEntity, WorldOverlay};
 
-use crate::{IndexChange, InteractionFrames, UseProp};
+use crate::{IndexChange, InteractionFrames, ObjectUseData, UseProp};
 
 /// Where furniture moves, in `FixedUpdate`.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -73,6 +80,12 @@ pub struct MoveFurniture {
     pub pose: WorldTransform,
     /// The move is its own holder's (module docs, "Moved by a use"): the rest re-anchors the claims.
     pub keep_claims: bool,
+}
+
+/// Make a listed piece at rest a dynamic body physics moves (module docs, "Loose").
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoosenFurniture {
+    pub placement: PlacementId,
 }
 
 /// A moved piece came to rest at `pose`: its slots and the overlay follow (once per rest).
@@ -113,6 +126,8 @@ pub enum PieceState {
     Moving { body: BodyId, this_tick: bool, keep_claims: bool },
     /// Moved, then fixed where it stopped (its visuals are an entity).
     Rested { body: BodyId },
+    /// Dynamic, moved by physics (carried, then put down) until it rests; `layer`: its static layer, for the rest.
+    Loose { body: BodyId, layer: Layer },
 }
 
 impl PieceState {
@@ -121,7 +136,7 @@ impl PieceState {
     pub const fn body(self) -> Option<BodyId> {
         match self {
             Self::Resident => None,
-            Self::Promoted { body } | Self::Moving { body, .. } | Self::Rested { body } => Some(body),
+            Self::Promoted { body } | Self::Moving { body, .. } | Self::Rested { body } | Self::Loose { body, .. } => Some(body),
         }
     }
 }
@@ -235,13 +250,18 @@ pub fn frame_of(pose: &WorldTransform) -> Frame {
 /// removes the body, so call it before the inner spawner's `deactivate`.
 pub fn leave(world: &mut World, placement: PlacementId, discard: bool) {
     let Some(piece) = world.get_resource_mut::<Furniture>().and_then(|mut f| f.0.remove(&placement)) else { return };
-    let (PieceState::Promoted { body } | PieceState::Moving { body, .. }) = piece.state else { return };
+    let (PieceState::Promoted { body } | PieceState::Moving { body, .. } | PieceState::Loose { body, .. }) = piece.state else { return };
     let pose = world.get_resource_mut::<Physics>().and_then(|mut p| {
         let w = p.world_mut(&piece.worldspace)?;
-        w.set_fixed_kinematic(body, false);
+        if let PieceState::Loose { layer, .. } = piece.state {
+            w.set_fixed_dynamic(body, false, None);
+            w.set_layer(body, layer);
+        } else {
+            w.set_fixed_kinematic(body, false);
+        }
         w.pose(body)
     });
-    if discard || !matches!(piece.state, PieceState::Moving { .. }) {
+    if discard || !matches!(piece.state, PieceState::Moving { .. } | PieceState::Loose { .. }) {
         return;
     }
     if let (Some(pose), Some(overlay)) = (pose, world.get_resource::<WorldOverlay>()) {
@@ -258,6 +278,7 @@ pub(crate) fn build(app: &mut App) {
     app.init_resource::<Furniture>()
         .add_message::<PromoteFurniture>()
         .add_message::<MoveFurniture>()
+        .add_message::<LoosenFurniture>()
         .add_message::<FurnitureRested>()
         .add_message::<FurnitureRefused>()
         .add_message::<PromoteToEntity>()
@@ -267,7 +288,7 @@ pub(crate) fn build(app: &mut App) {
         )
         .add_systems(
             FixedUpdate,
-            ((bridge, drive).chain().in_set(FurnitureSystems::Drive), rest.in_set(FurnitureSystems::Rest)),
+            ((bridge, drive, loosen).chain().in_set(FurnitureSystems::Drive), (rest, rest_loose).in_set(FurnitureSystems::Rest)),
         )
         .add_systems(Update, follow.after(PhysicsSystems::Stream));
 }
@@ -343,6 +364,87 @@ fn drive(
             let kept = matches!(piece.state, PieceState::Moving { keep_claims: true, .. });
             piece.state = PieceState::Moving { body, this_tick: true, keep_claims: kept || keep_claims };
         }
+    }
+}
+
+/// Listed pieces at rest made dynamic (module docs, "Loose").
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn loosen(
+    mut furniture: ResMut<Furniture>,
+    mut asks: MessageReader<LoosenFurniture>,
+    data: Option<Res<ObjectUseData>>,
+    streaming: Option<Res<PhysicsStreaming>>,
+    physics: Option<ResMut<Physics>>,
+    mut promote_out: MessageWriter<PromoteToEntity>,
+    mut refused: MessageWriter<FurnitureRefused>,
+) {
+    let (Some(streaming), Some(mut physics)) = (streaming, physics) else {
+        asks.clear();
+        return;
+    };
+    for &LoosenFurniture { placement } in asks.read() {
+        let Some(piece) = furniture.0.get_mut(&placement) else {
+            refused.write(FurnitureRefused { placement, why: FurnitureRefusal::NotListed });
+            continue;
+        };
+        let body = match piece.state {
+            PieceState::Loose { .. } => continue, // already
+            PieceState::Rested { body } => Some(body),
+            PieceState::Resident => streaming.body(&piece.worldspace, placement),
+            PieceState::Promoted { .. } | PieceState::Moving { .. } => {
+                refused.write(FurnitureRefused { placement, why: FurnitureRefusal::NotStatic });
+                continue;
+            }
+        };
+        let Some(body) = body else {
+            refused.write(FurnitureRefused { placement, why: FurnitureRefusal::NoBody });
+            continue;
+        };
+        let mass = data.as_deref().and_then(|d| d.table().class(&piece.class)).and_then(|c| c.mass_kg);
+        let Some(world) = physics.world_mut(&piece.worldspace) else { continue };
+        let layer = world.layer(body).unwrap_or(Layer::STATIC);
+        if !world.set_fixed_dynamic(body, true, mass) {
+            refused.write(FurnitureRefused { placement, why: FurnitureRefusal::NotStatic });
+            continue;
+        }
+        // The props' layer: a static layer meets no static.
+        world.set_layer(body, Layer::PROP);
+        if piece.state == PieceState::Resident {
+            promote_out.write(PromoteToEntity { worldspace: piece.worldspace.clone(), cell: piece.cell, placement });
+        }
+        piece.state = PieceState::Loose { body, layer };
+    }
+}
+
+/// Loose pieces nobody holds that fell asleep rest (module docs, "Loose").
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn rest_loose(
+    mut furniture: ResMut<Furniture>,
+    physics: Option<ResMut<Physics>>,
+    overlay: Option<Res<WorldOverlay>>,
+    mut index: MessageWriter<IndexChange>,
+    mut rested: MessageWriter<FurnitureRested>,
+) {
+    let Some(mut physics) = physics else { return };
+    for (&placement, piece) in &mut furniture.0 {
+        let PieceState::Loose { body, layer } = piece.state else { continue };
+        let Some(world) = physics.world_mut(&piece.worldspace) else { continue };
+        // Held (the carrier's layer) or carried on a hand (kinematic): not at rest.
+        let free = matches!(world.kind(body), Some(BodyKind::Dynamic { .. })) && !world.layer(body).is_some_and(|l| l.contains(Layer::HELD));
+        if !free || world.is_sleeping(body) != Some(true) {
+            continue;
+        }
+        let Some(pose) = world.pose(body) else { continue };
+        world.set_fixed_dynamic(body, false, None);
+        world.set_layer(body, layer);
+        piece.state = PieceState::Rested { body };
+        if let Some(overlay) = overlay.as_deref() {
+            write_overlay(overlay, piece, &pose);
+        }
+        piece.placement.transform.pos = pose.pos;
+        piece.placement.transform.rotation = pose.rotation;
+        index.write(IndexChange::Move { placement, object: frame_of(&pose) });
+        rested.write(FurnitureRested { placement, pose });
     }
 }
 
