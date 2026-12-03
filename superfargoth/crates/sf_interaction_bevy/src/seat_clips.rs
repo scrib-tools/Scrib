@@ -9,10 +9,11 @@
 //!   are ignored (`loop.fidget` too, for now).
 //! - **Resolve.** A use takes its family's set with the nearest band (tie: the lower band), else the
 //!   fallback family's nearest (host data), else nothing. A side lookup takes the asked side, else
-//!   `front`, else nothing.
+//!   `front`, else nothing. A seat rules' user (the binder below) takes the nearest **whole** chain instead
+//!   ([`SeatClipSets::resolve_chain`]: enter, loop and exit of one band), since a host's sets can be partial.
 //! - **Bind** (`FixedUpdate`, [`SeatClipSystems`], after `SeatSystems::Offer`, which inserts
 //!   [`SeatClips`] through commands: the ordering puts a sync point between them, so the offer's
-//!   tick already binds; before `ActionSystems::Step`). With clips and a set: enter -> the set's
+//!   tick already binds; before `ActionSystems::Step`). With clips and a set (`resolve_chain`): enter -> the set's
 //!   enter of `clips.enter`, loop -> its loop, exit -> its exit of `clips.exit`; a clip the set
 //!   lacks unbinds that slot (the move is then refused as without aliases). Without clips or a set:
 //!   the three slots are unbound (only those: other binders own other slots). **Latch:** an alias
@@ -92,6 +93,13 @@ impl SeatSet {
     pub fn exit(&self, side: Side) -> Option<SlotKey> {
         self.exit[side_index(side)].or(self.exit[side_index(Side::Front)])
     }
+
+    /// Whether the set is a whole chain for any side: a front enter, the loop and a front exit (the front clips
+    /// answer every side's lookup).
+    #[must_use]
+    pub fn whole(&self) -> bool {
+        self.seated.is_some() && self.enter[side_index(Side::Front)].is_some() && self.exit[side_index(Side::Front)].is_some()
+    }
 }
 
 /// What a name says under the naming contract.
@@ -164,10 +172,28 @@ impl SeatClipSets {
     }
 }
 
+impl SeatClipSets {
+    /// The set a user of the seat rules plays (`interact.sit.enter` -> `.loop` -> `.exit`: without an enter clip
+    /// the action layer refuses the sit): `family`'s nearest **whole** set ([`SeatSet::whole`]), else the fallback
+    /// family's nearest whole one, else [`Self::resolve`]'s (no whole chain anywhere: what there is). A host's clip
+    /// set can be partial: a bake drops a clip its cook refuses, and a band left with only its loop used to win by
+    /// distance and unbind the enter (BG-220: the player could sit on no chair but the 0.48 m one).
+    #[must_use]
+    pub fn resolve_chain(&self, family: &str, band_cm: u16) -> Option<&SeatSet> {
+        let whole = |family: &str| self.families.get(family).and_then(|bands| nearest_of(bands, band_cm, SeatSet::whole));
+        whole(family).or_else(|| whole(&self.fallback)).or_else(|| self.resolve(family, band_cm))
+    }
+}
+
 /// The set nearest `band_cm`; ascending bands and a strict `<`: the lower band wins a tie.
 fn nearest(bands: &BTreeMap<u16, SeatSet>, band_cm: u16) -> Option<&SeatSet> {
+    nearest_of(bands, band_cm, |_| true)
+}
+
+/// [`nearest`] among the sets `keep` accepts.
+fn nearest_of(bands: &BTreeMap<u16, SeatSet>, band_cm: u16, keep: impl Fn(&SeatSet) -> bool) -> Option<&SeatSet> {
     let mut best: Option<(u16, &SeatSet)> = None;
-    for (&band, set) in bands {
+    for (&band, set) in bands.iter().filter(|(_, set)| keep(set)) {
         let d = band.abs_diff(band_cm);
         if best.is_none_or(|(b, _)| d < b) {
             best = Some((d, set));
@@ -199,7 +225,7 @@ pub fn bind_seat_clips(
 ) {
     let (enter, seated, exit) = (SlotKey::of(SIT_ENTER), SlotKey::of(SIT_LOOP), SlotKey::of(SIT_EXIT));
     for (character, mut aliases, clips) in &mut users {
-        let set = clips.and_then(|c| sets.as_deref()?.resolve(&c.family.0, c.band_cm).map(|s| (c, s)));
+        let set = clips.and_then(|c| sets.as_deref()?.resolve_chain(&c.family.0, c.band_cm).map(|s| (c, s)));
         let (want_enter, want_loop, want_exit) =
             set.map_or((None, None, None), |(c, s)| (s.enter(c.enter), s.seated(), s.exit(c.exit)));
         let playing = character.output.slot;
@@ -273,6 +299,30 @@ mod tests {
         let sets = SeatClipSets::from_names(names(), "seat.missing");
         assert!(sets.resolve("seat.throne", 48).is_none());
         assert!(SeatClipSets::from_names(Vec::<String>::new(), "seat.chair").resolve("seat.chair", 48).is_none());
+    }
+
+    /// BG-220: a bake whose cook refused clips leaves partial sets (a band with only its loop). The seat rules'
+    /// user takes the nearest whole chain, its family's first, then the fallback family's; `resolve` (a pose user,
+    /// which needs the loop alone) still answers by distance.
+    #[test]
+    fn a_seat_rules_user_takes_the_nearest_whole_chain() {
+        let partial = ["seat.chair.b48.enter.front", "seat.chair.b48.loop", "seat.chair.b48.exit.front", "seat.chair.b54.loop", "seat.stool.b64.loop"];
+        let sets = SeatClipSets::from_names(partial, "seat.chair");
+        let (b48, b54, stool) = (SlotKey::of("seat.chair.b48.loop"), SlotKey::of("seat.chair.b54.loop"), SlotKey::of("seat.stool.b64.loop"));
+        // A 0.54 m chair: its own band has no enter.
+        assert_eq!(sets.resolve("seat.chair", 54).and_then(SeatSet::seated), Some(b54));
+        assert_eq!(sets.resolve("seat.chair", 54).and_then(|s| s.enter(Side::Front)), None, "the nearest band alone can't be entered");
+        let chain = sets.resolve_chain("seat.chair", 54).expect("a chain");
+        assert!(chain.whole());
+        assert_eq!((chain.enter(Side::Left), chain.seated()), (Some(SlotKey::of("seat.chair.b48.enter.front")), Some(b48)));
+        // A stool whose family has only a loop: the fallback family's whole chain.
+        assert_eq!(sets.resolve_chain("seat.stool", 64).and_then(SeatSet::seated), Some(b48));
+        // No whole chain anywhere: what there is.
+        let loops = SeatClipSets::from_names(["seat.stool.b64.loop"], "seat.chair");
+        assert_eq!(loops.resolve_chain("seat.stool", 64).and_then(SeatSet::seated), Some(stool));
+        // A whole set at the seat's own band still wins over a nearer-to-nothing fallback.
+        let full = SeatClipSets::from_names(names(), "seat.chair");
+        assert_eq!(full.resolve_chain("seat.chair", 54).and_then(SeatSet::seated), full.resolve("seat.chair", 54).and_then(SeatSet::seated));
     }
 
     #[test]

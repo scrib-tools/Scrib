@@ -121,7 +121,9 @@ pub struct ObjectUser {
 }
 
 /// The holder's animated bones this frame, world frames, written by the host before [`ObjectUseSystems::Step`]:
-/// at least the hand bones and the bones of the body points of its `sf.anim.hand_frame` record.
+/// at least the hand bones and the bones of the body points of its `sf.anim.hand_frame` record. A host writes them
+/// only while a use runs on the holder, together with its [`UseClock`]: a run's first step waits for them
+/// ([`ActiveUse::awaits_host`]), so bones written before the run exists would start it without its clock.
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct HolderBones(pub HashMap<String, Frame>);
 
@@ -250,6 +252,16 @@ pub struct ActiveUse {
     /// Seconds the use has waited for the holder's first bone sample (`interact.use.bones_wait_s`); `None` once
     /// the run started on sampled bones.
     bones_wait: Option<f32>,
+}
+
+impl ActiveUse {
+    /// Whether the run still waits for its host's first sample (its bones in this run's use space, and its clock):
+    /// true from the start until the first step on sampled bones. A host binds its clock to the run while this
+    /// holds, whatever it hosted before (BG-219).
+    #[must_use]
+    pub fn awaits_host(&self) -> bool {
+        self.bones_wait.is_some()
+    }
 }
 
 /// The use's hands this frame (the host's grip feed writes them into the graph's hand IK slots and finger pose

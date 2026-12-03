@@ -11,7 +11,10 @@
 //! the chair leads in through `chair.pull_out`), sit [`SIT_S`], stand (the `UseNear` cancelled: the exit and
 //! `chair.push_in`), and once the chair is free again, start over. A step that does not finish within [`STEP_TIMEOUT_S`]
 //! starts the round over (the cup let go, the lab's directives cancelled), saying where it stuck. Each round starts
-//! with the cup back where the level placed it if it is not there (BG-215: the put-down can drop it off the table).
+//! with the cup back where the level placed it if it is not there (BG-215: the put-down can drop it off the table),
+//! and placed again as a new placement if it is gone from the world ([`recover_cup`], BG-218: taken by the player,
+//! or broken: the first lab cup was redware, pottery, and the drop's impact broke it, `interaction-destruction.md`
+//! "Impacts"; the lab's cup is now a pewter tankard, no breakable class: owner 2026-12-04).
 //!
 //! Controls: the scene kit (`levels/object-use.kit.ron`, Ctrl+Backspace; quick keys Alt+5 and Alt+6, free in the
 //! game's bindings). The toast names every step the NPC starts, and:
@@ -37,14 +40,15 @@ use sf_scenekit_bevy::{KitAppExt, KitToast};
 use sf_sky_bevy::GameClock;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Scope, Source, Unit, def};
-use sf_world::Location;
+use sf_world::{IndexedPlacement, Location, Placement, PlacementId, WorldspaceId};
+use sf_world_bevy::{PlacementSpawners, SpawnWhenReady, Streaming, WorldOverlay};
 
 use crate::level::actors::LevelActor;
 
 /// The level's name: the lab runs in it.
 pub const LEVEL: &str = "object-use";
-/// The record of the level's cup.
-pub const CUP: &str = "misc_com_redware_cup";
+/// The record of the level's cup: a metal one (the base mod binds tankards to the `cup` class), so no drop breaks it.
+pub const CUP: &str = "misc_com_tankard_01";
 /// The level's spawns the NPC walks through to the cup: the approach, then the spot it uses the cup from.
 pub const APPROACH: &str = "cup_approach";
 pub const SPOT: &str = "cup_spot";
@@ -234,15 +238,25 @@ pub struct ObjectUseLab {
     seat: Option<DirectiveId>,
     /// The cup's body pose as the level placed it (taken the first frame the driver sees it).
     cup_rest: Option<WorldTransform>,
+    /// The level's cup placement and its worldspace: what [`recover_cup`] places again.
+    cup_placed: Option<(WorldspaceId, Placement)>,
+    /// The cup placed again and not yet seen in the world.
+    cup_coming: Option<PlacementId>,
 }
 
-/// Adds the lab's round, actions and toasts to a run of `level`.
-pub fn add(app: &mut App, level: &Level) {
+/// The level's cup among its resolved `placed` records (`actors::resolve_placed`), for [`add`].
+#[must_use]
+pub fn cup_of(worldspace: &WorldspaceId, placed: &[Placement]) -> Option<(WorldspaceId, Placement)> {
+    placed.iter().find(|p| p.base.id.as_str().eq_ignore_ascii_case(CUP)).map(|p| (worldspace.clone(), p.clone()))
+}
+
+/// Adds the lab's round, actions and toasts to a run of `level`; `cup`: the level's cup placement ([`cup_of`]).
+pub fn add(app: &mut App, level: &Level, cup: Option<(WorldspaceId, Placement)>) {
     for d in [&CARRY_S, &SETTLE_S, &SIT_S, &STEP_TIMEOUT_S] {
         let _ = app.add_tunable(d);
     }
     let spawns = level.spawns.iter().map(|s| (s.name.clone(), s.at)).collect();
-    app.insert_resource(ObjectUseLab { spawns, ..ObjectUseLab::default() })
+    app.insert_resource(ObjectUseLab { spawns, cup_placed: cup, ..ObjectUseLab::default() })
         .add_message::<HoldProp>()
         .add_message::<UseHeld>()
         .add_message::<LetGo>()
@@ -330,6 +344,9 @@ fn apply(world: &mut World, ask: Ask) -> Option<String> {
     match ask {
         Ask::GoTo(spawn) => {
             if spawn == APPROACH {
+                if recover_cup(world) {
+                    info!("object-use lab: the cup was gone from the world (taken, broken or lost): placed again on the table");
+                }
                 reset_cup(world);
             }
             let at = world.resource::<ObjectUseLab>().spawns.iter().find(|(n, _)| n == spawn).map(|(_, at)| *at);
@@ -386,6 +403,49 @@ fn cup_body(world: &mut World) -> Option<BodyId> {
     let physics = world.get_resource::<Physics>()?;
     let ws = physics.worlds.active()?.clone();
     world.get_resource::<PhysicsStreaming>()?.body(&ws, id)
+}
+
+/// Whether the lab's cup is in the world (an item of its record).
+fn cup_present(world: &mut World) -> bool {
+    world.query::<&ItemBase>().iter(world).any(|b| b.base.id.as_str().eq_ignore_ascii_case(CUP))
+}
+
+/// A round starts with a cup in the world: one that was seen and is gone (the player took it, something broke it,
+/// its cell dropped it) is placed again where the level has it, as a new placement of the world overlay queued
+/// into its loaded cell (as a spilled item: `mw_rpg_bevy::breakable`). True when it placed one. A cup placed and
+/// not yet streamed in is waited for; one the cell refused is forgotten and placed again next round.
+fn recover_cup(world: &mut World) -> bool {
+    if cup_present(world) {
+        world.resource_mut::<ObjectUseLab>().cup_coming = None;
+        return false;
+    }
+    let lab = world.resource::<ObjectUseLab>();
+    let (Some((ws, placement)), true) = (lab.cup_placed.clone(), lab.cup_rest.is_some()) else { return false };
+    let coming = lab.cup_coming;
+    let Some(overlay) = world.get_resource::<WorldOverlay>().map(|o| o.0.clone()) else { return false };
+    let id = {
+        let mut overlay = overlay.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if coming.is_some_and(|id| overlay.placed(id).is_some() && !overlay.is_removed(id)) {
+            return false;
+        }
+        overlay.spawn(ws.clone(), placement.clone())
+    };
+    let placement = Placement { id, ..placement };
+    let mut queued = None;
+    if world.contains_resource::<Streaming>() && world.contains_resource::<PlacementSpawners>() {
+        world.resource_scope(|world, mut streaming: Mut<Streaming>| {
+            let cell = streaming.partition(&ws).cell_of(placement.transform.pos);
+            let spawners = world.resource::<PlacementSpawners>();
+            queued = Some(streaming.spawn_when_ready(world, spawners, &ws, cell, IndexedPlacement { placement, radius: 0.0 }));
+        });
+    }
+    if queued == Some(SpawnWhenReady::Refused) {
+        warn!("object-use lab: the cup's cell refused the new cup {:032x}; placed again next round", id.0);
+        overlay.write().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
+        return false;
+    }
+    world.resource_mut::<ObjectUseLab>().cup_coming = Some(id);
+    true
 }
 
 /// A new round starts with the cup back where the level placed it, at rest, unless it is there already (the

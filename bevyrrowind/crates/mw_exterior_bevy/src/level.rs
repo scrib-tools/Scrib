@@ -244,7 +244,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         grip_lab::add(app);
     }
     if setup.level.name == object_use_lab::LEVEL {
-        object_use_lab::add(app, &setup.level);
+        object_use_lab::add(app, &setup.level, object_use_lab::cup_of(&setup.worldspace, &setup.placed));
     }
     if let Some(lab) = ai_lab::LabParts::of(&setup) {
         ai_lab::add(app, lab.cast());

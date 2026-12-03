@@ -30,8 +30,8 @@ use sf_ids::{ActorKey, GameInstant};
 use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
 use sf_interaction_bevy::sf_interaction::{SlotRef, UserKey};
 use sf_interaction_bevy::{
-    ActiveUse, Furniture, FurnitureRested, InteractionClaims, InteractionIndex, ObjectUseData, SeatLead, USE_ALIGN_MPS, rebuild_interaction_data,
-    rebuild_object_use_data,
+    ActiveUse, Furniture, FurnitureRested, InteractionClaims, InteractionIndex, ObjectUseData, SeatLead, USE_ALIGN_MPS, UseProblem, UseWarning,
+    rebuild_interaction_data, rebuild_object_use_data,
 };
 use sf_tunables_bevy::Tunables;
 use sf_tunables_bevy::sf_tunables::Value;
@@ -105,6 +105,20 @@ fn gather(mut rested: MessageReader<FurnitureRested>, mut seen: ResMut<Rested>) 
     seen.0.extend(rested.read().copied());
 }
 
+/// Every object-use warning of the run (BG-219: a use whose clip the host did not bind warns `NoClip`).
+#[derive(Resource, Default)]
+struct Warned(Vec<UseWarning>);
+
+fn gather_warnings(mut warnings: MessageReader<UseWarning>, mut seen: ResMut<Warned>) {
+    seen.0.extend(warnings.read().cloned());
+}
+
+/// The uses that ran without their clip's clock.
+fn no_clip(app: &App) -> Vec<String> {
+    let warned = &app.world().resource::<Warned>().0;
+    warned.iter().filter(|w| matches!(w.problem, UseProblem::NoClip(_))).map(|w| w.use_id.as_str().to_owned()).collect()
+}
+
 fn chair_pose() -> WorldTransform {
     WorldTransform { pos: home().offset(CHAIR_A), ..WorldTransform::IDENTITY }
 }
@@ -119,7 +133,8 @@ fn setup() -> (App, BodyId) {
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
             .insert_resource(ActiveWorldspace(Some(nav_ws())))
             .init_resource::<Rested>()
-            .add_systems(Update, gather);
+            .init_resource::<Warned>()
+            .add_systems(Update, (gather, gather_warnings));
         crate::walkers::add_held(app);
     });
     let mut db = RecordDb::new();
@@ -244,6 +259,7 @@ fn an_npc_pulls_the_chair_out_sits_and_pushes_it_back() {
     let back = released_with_chair_back.expect("the claim was never released");
     assert!(back < 1e-3, "released before the chair was back ({back} m off)");
     assert_eq!(app.world().resource::<Rested>().0.len(), 2, "pulled, pushed");
+    assert_eq!(no_clip(&app), Vec::<String>::new(), "BG-219: both uses ran on their clip's clock");
 }
 
 #[test]
@@ -298,6 +314,35 @@ fn a_seat_lead_runs_the_pull_out_on_the_host_body_and_is_done_once_the_chair_res
     assert_eq!(app.world().resource::<Rested>().0.len(), 1, "one rest");
     assert!((seat_frame(&app) - start.pos.to_f64().as_vec3() - Vec3::new(0.0, 0.0, -0.4)).length() < 1e-3, "the slot followed");
     assert!(app.world().get::<crate::lead_in::SeatLeadRun>(e).is_none(), "the host's run is over");
+}
+
+/// BG-219 (the player's second Sit, an NPC's pull-out after its cup), on the baked humanoid (its hand bones are
+/// sampled: the synthetic biped has none, so its runs always waited out `interact.use.bones_wait_s` and hid this):
+/// a body that hosted a use before runs its next lead-ins on their clip's clock too, the same use again included.
+/// The asks come from `FixedUpdate`, as the game's.
+#[test]
+fn on_the_baked_clips_a_body_that_hosted_before_runs_its_next_leads_on_their_clip_clock() {
+    let Some(asset) = super::held_real_tests::baked_humanoid() else { return };
+    let (mut app, body) = setup();
+    app.add_plugins(sf_anim_bevy::SfAnimPlugin).add_systems(bevy_app::FixedUpdate, crate::lead_in::seat_leads::<Mover>);
+    let e = spawn_wanderer(&mut app, &nav_ws(), home().offset(Vec3::new(1.0, 0.0, 1.0)), 1, 8);
+    let anim = app.world_mut().spawn((Animator::new(asset), sf_anim_bevy::AnimLod::forced(sf_anim_bevy::AnimTier::A0))).id();
+    app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(anim);
+    let start = chair_at(&app, body);
+    let seat = app.world().resource::<InteractionIndex>().0.get(SLOT_A).unwrap().world.rotation;
+    for (n, use_id) in ["chair.pull_out", "chair.push_in", "chair.pull_out"].into_iter().enumerate() {
+        let lead = SeatLead { slot: SLOT_A, use_id: RecordId::new(use_id), seat, leave: use_id == "chair.push_in", done: None };
+        app.world_mut().entity_mut(e).insert(lead);
+        let mut ticks = 0;
+        while lead_done(&app, e).is_none() && ticks < 10 * HZ {
+            app.update();
+            ticks += 1;
+        }
+        assert_eq!(lead_done(&app, e), Some(true), "lead {n} ({use_id}) ran, then done");
+        assert_eq!(no_clip(&app), Vec::<String>::new(), "lead {n} ({use_id}) ran without its clip's clock");
+    }
+    let moved = start.pos.delta_f32(chair_at(&app, body).pos);
+    assert!((moved - Vec3::new(0.0, 0.0, -0.4)).length() < 0.01, "out, in, out again: {moved}");
 }
 
 /// `IN9b2`: the host aligns the seat user onto the stand spot (feet and facing) before the use starts; a slower
@@ -392,6 +437,7 @@ fn on_the_baked_clips_an_npc_pulls_out_sits_stands_and_pushes_in() {
     println!("push-in over in {tick} ticks, chair {back:.3} m from where it stood");
     assert!(back < 0.02, "pushed back where it stood: {back} m off");
     assert!(app.world().get::<ActiveUse>(npc).is_none(), "no use left running");
+    assert_eq!(no_clip(&app), Vec::<String>::new(), "BG-219: both uses ran on their clip's clock");
 }
 
 /// BG-213: a pull-out clip with no `release` mark (a stale bake) is stopped at its clip's end by the host: the lead is

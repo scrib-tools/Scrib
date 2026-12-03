@@ -54,7 +54,7 @@ fn the_object_use_lab_kit_answers_each_press() {
     let kit = crate::level::kit::find(LEVEL).expect("parses").expect("the lab has a kit");
     app.insert_resource(ActiveKit { scene: "level-object-use".into(), kit });
     app.add_plugins(ScenekitPlugin);
-    add(&mut app, &level());
+    add(&mut app, &level(), None);
     app.update();
     let kit = app.world().resource::<ActiveKit>().kit.clone();
     let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
@@ -136,7 +136,7 @@ fn the_round_runs_every_step_in_order_and_starts_over() {
 fn an_override_of_the_carry_time_changes_when_the_npc_drinks() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, TunablesPlugin));
-    add(&mut app, &level());
+    add(&mut app, &level(), None);
     let seen = Seen { running: Some(CARRY.into()), holds: true, ..Seen::default() };
     let t = CARRY_S.default_value() + 0.5;
     assert!(next(Step::Carry, t, &seen, &Pace::read(app.world())).is_some(), "drinks after the default carry");
@@ -184,6 +184,8 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
     assert!(cup.id.eq_ignore_ascii_case(CUP));
     assert!(db.get::<tes3::esp::MiscItem>(&RecordId::new(&cup.id)).is_some(), "the cup is a loose item record");
     assert_eq!(class_of(&cup.id, "misc"), Some(RecordId::new("cup")));
+    // BG-218: no breakable class, so a drop (the put-down lets go above the floor, BG-215) never breaks it.
+    assert_eq!(mw_interaction::breakable::class_of(mw_interaction::breakable::Source::Misc, &cup.id, ""), None, "the lab's cup can't break");
     let table = level.objects.iter().find(|o| o.name.as_deref() == Some("table")).expect("the table");
     let sf_level::Shape::Box { size } = table.shape else { panic!("the table is a box") };
     assert!((table.at.y + size.y - 0.8).abs() < 1e-4, "table top at 0.80 m");
@@ -219,6 +221,19 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
     let ahead = seat.translation + front * 0.5 - table.at;
     println!("chair seat at {}, front {front}", seat.translation);
     assert!(ahead.x.abs() < size.x / 2.0 && ahead.z.abs() < size.z / 2.0, "the seat faces the table: front {front}");
+    // BG-220: the player's Sit on it binds a whole chain (enter, loop, exit) of the player's baked seat clips, as
+    // `mw_player_bevy::add` resolves them (the binder's sets over `exterior::player_clips`, fallback family `seat.chair`).
+    let clips = crate::exterior::player_clips(&store, &manifest);
+    let sets = sf_interaction_bevy::SeatClipSets::from_names(clips.slots.iter().map(|c| c.slot.as_str()), "seat.chair");
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a seat height in whole cm")]
+    let band = (slot.band * 100.0).round() as u16;
+    let name = |key: Option<sf_action::SlotKey>| key.and_then(|k| clips.slots.iter().find(|c| sf_action::SlotKey::of(&c.slot) == k)).map(|c| c.slot.clone());
+    let bound = sets.resolve_chain(&slot.clips.0, band).unwrap_or_else(|| panic!("no whole seat chain for family {:?} at {band} cm", slot.clips.0));
+    let side = sf_interaction_bevy::sf_interaction::Side::Front;
+    let clip_names = [name(bound.enter(side)), name(bound.seated()), name(bound.exit(side))];
+    let nearest = sets.resolve(&slot.clips.0, band).map(|s| [name(s.enter(side)), name(s.seated()), name(s.exit(side))]);
+    println!("chair seat clips: family {:?}, band {band} cm -> {clip_names:?} (the nearest band alone, bound before BG-220: {nearest:?})", slot.clips.0);
+    assert!(clip_names.iter().all(Option::is_some), "the player's Sit on the lab chair plays an enter, a loop and an exit: {clip_names:?}");
     let (stand, _) = approach.in_frame(&seat);
     println!("pull-out stand spot {stand}");
     assert!((stand.with_y(0.0) - (chair.at.with_y(0.0) + Vec3::new(0.0, 0.0, 0.85))).length() < 0.05, "the stand spot the navmesh test walks to");
@@ -296,6 +311,47 @@ fn cup_on_table() -> Option<(Physics, WorldspaceId, BodyId, WorldTransform, f32)
     let body = physics.insert(&ws, &BodyDesc::item(cup.transform, ShapeRef::Body(shape), Layer::DEBRIS, Some(0.3)));
     physics.world_mut(&ws).expect("the lab's world").refresh_queries();
     Some((physics, ws, body, cup.transform, table.at.y + size.y))
+}
+
+/// BG-218: a cup gone from the world (the player took it, something broke it) is placed again at a round's start,
+/// once: a new placement of the world overlay with the level's record and pose. A cup still in the world, one never
+/// seen yet (the level still loading) and one placed and still streaming in are left alone.
+#[test]
+fn a_cup_gone_from_the_world_is_placed_again_once() {
+    use sf_physics_bevy::ItemBase;
+    use sf_world::{Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef};
+    let ws = crate::level::worldspace(LEVEL);
+    let at = WorldTransform { pos: WorldPos::from_f64(glam::DVec3::new(-0.07, 0.87, 0.33)), ..WorldTransform::IDENTITY };
+    let cup = Placement { id: PlacementId(7), base: RecordRef::new("MISC", CUP), model: None, transform: at, class: PlacementClass::Dynamic, flags: PlacementFlags::empty() };
+    let mut world = World::new();
+    world.insert_resource(WorldOverlay::default());
+    world.insert_resource(ObjectUseLab { cup_placed: cup_of(&ws, std::slice::from_ref(&cup)), ..ObjectUseLab::default() });
+    // The cup the lab placed and waits for: its overlay placement.
+    let coming = |world: &World| {
+        let id = world.resource::<ObjectUseLab>().cup_coming?;
+        let overlay = world.resource::<WorldOverlay>().0.read().unwrap();
+        let (w, p) = overlay.placed(id).filter(|_| overlay.is_spawned(id) && !overlay.is_removed(id))?;
+        Some((id, w.clone(), p.base.id.as_str().to_owned(), p.transform))
+    };
+    assert!(!recover_cup(&mut world), "never seen: the level is still loading");
+    world.resource_mut::<ObjectUseLab>().cup_rest = Some(at);
+    let live = world.spawn(ItemBase { base: cup.base.clone(), model: None }).id();
+    assert!(!recover_cup(&mut world), "the cup is in the world");
+    // Broken or taken: its item is gone.
+    world.despawn(live);
+    assert!(recover_cup(&mut world), "gone: placed again");
+    let (first, w, base, pose) = coming(&world).expect("a new overlay placement");
+    assert_eq!((w, base.as_str(), pose), (ws.clone(), CUP, at), "the level's cup, where the level has it");
+    assert_ne!(first, cup.id, "a new placement (the level's own id stays removed)");
+    assert!(!recover_cup(&mut world), "placed and still streaming in: not twice");
+    assert_eq!(coming(&world).map(|c| c.0), Some(first));
+    // It streamed in, then is lost again: one more.
+    let live = world.spawn(ItemBase { base: cup.base.clone(), model: None }).id();
+    assert!(!recover_cup(&mut world));
+    assert_eq!(world.resource::<ObjectUseLab>().cup_coming, None, "seen in the world: no longer awaited");
+    world.despawn(live);
+    assert!(recover_cup(&mut world), "lost again: placed again");
+    assert_ne!(coming(&world).map(|c| c.0), Some(first));
 }
 
 /// BG-217 (owner 2026-12-03, IN-OU: "the cup sits a bit embedded in the table top"): a `placed` entry puts the

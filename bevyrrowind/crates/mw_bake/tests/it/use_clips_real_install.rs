@@ -25,6 +25,34 @@ const SLOTS: [(&str, &[&str]); 12] = [
     ("use.push_in.chair", &["attach", "contact.left", "contact.right", "release"]),
 ];
 
+/// BG-220 reachability: the seat clips the player's Sit on the lab's chair binds (`mw_player_bevy` loads every
+/// `seat.*` slot clip of the first humanoid set's graph; with none its `interact.sit.*` aliases stay unbound and the
+/// action layer refuses the enter with `NoRootPath`). Prints every seat slot the graph carries.
+#[test]
+fn the_players_graph_carries_the_chair_seat_clips() {
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let Some(store) = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok()) else {
+        eprintln!("no bake cache; skipping");
+        return;
+    };
+    let Ok(manifest) = store.load_manifest(&mw_bake::profile_name(&install)) else {
+        eprintln!("no bake manifest for this install (run `bevyrrowind bake`); skipping");
+        return;
+    };
+    let library = AnimLibrary::new(store, manifest);
+    let set = &HUMANOID_SETS[0];
+    let graph = library.graph(Template::Humanoid.path(), set.skeleton).expect("the humanoid graph is baked");
+    let seats: Vec<&str> = graph.slot_clips.iter().map(|(name, _)| name.as_str()).filter(|n| n.starts_with("seat.")).collect();
+    println!("{} ({}): {} slot clips, {} seat clips: {seats:?}", set.name, set.skeleton, graph.slot_clips.len(), seats.len());
+    for slot in ["seat.chair.b48.enter.front", "seat.chair.b48.loop", "seat.chair.b48.exit.front"] {
+        let index = graph.slot_clip(slot).unwrap_or_else(|| panic!("{}: {slot}: no clip (not wired, or the cook refused it)", set.name));
+        library.clip(&graph.clips[usize::from(index)].product).unwrap_or_else(|e| panic!("{slot}: {e}"));
+    }
+}
+
 #[test]
 fn object_use_slots_are_baked_with_their_marks() {
     let Ok((install, _)) = MorrowindInstall::detect(None) else {

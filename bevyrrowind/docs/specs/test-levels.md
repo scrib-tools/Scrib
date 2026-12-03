@@ -164,7 +164,7 @@ furniture pieces land on their boxes through the loop).
 ## Object-use lab (built, OU5, 2026-12-03)
 
 `levels/object-use.ron`, scene `level-object-use` (noon, clear, player at `start` east of the table; camera `table`),
-visual check IN-OU. A 1.2 x 0.8 m greybox table (top 0.80 m, the use clips' height), `misc_com_redware_cup` on it
+visual check IN-OU. A 1.2 x 0.8 m greybox table (top 0.80 m, the use clips' height), `misc_com_tankard_01` (metal: no drop breaks it, BG-218) on it
 where the right hand reaches from `cup_spot` (0.35 m from the south edge), `furn_com_r_chair_01` (yaw 180: the seat
 faces the table) at its south side with room for the pull-out, Fargoth (`ai: true`) at `cup_approach`. The driver
 (`level/object_use_lab.rs`) runs a round on the game's code: `GoTo` the approach then the spot (arriving facing the

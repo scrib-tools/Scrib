@@ -26,8 +26,9 @@
 //! game's interaction crate) inserts the use's inputs with a [`HeldHost`]. Then:
 //! - [`ends`] (`Update`, after the carry step, before the link): a use's end lets go (marking [`Releasing`]) or,
 //!   stopped on a walker that still holds, hands the prop back to the link for its next use (OU5).
-//! - [`sample`] (`Update`, before the runtime's step): the bones of the last drawn pose into `HolderBones`, the
-//!   use clip's marks and playhead into `UseClock`. The playhead is the host's clock from the use's start
+//! - [`sample`] (`Update`, before the runtime's step), only while a use runs on the body: the bones of the last
+//!   drawn pose into `HolderBones`, the use clip's marks and playhead into `UseClock`, both bound to the run on
+//!   its first sample (`ActiveUse::awaits_host`; BG-219). The playhead is the host's clock from the use's start
 //!   (looping the clip's loop section), so the clip and the marks never disagree. A one-shot clip (no loop
 //!   section) with no `release` mark is stopped at its end (a drink, a pick-up: OU5), warned when it has no marks at
 //!   all (BG-213: a bake without the marks left
@@ -321,9 +322,9 @@ pub fn sample(
     let table = data.table();
     for (holder, (drawn, user, mut space, mut bones, mut clock, mut host, active)) in &mut bodies {
         let Ok(a) = animators.get(drawn.animator) else { continue };
-        if let Some(hands) = table.frames.get(&user.skeleton) {
-            sample_bones(a, hands, drawn.frame, drawn.scale, &mut space, &mut bones);
-        }
+        // No run: nothing is sampled. A run's first step waits for its bones, and they come with its clock below
+        // (BG-219: a body that had hosted before got bones the frame a lead-in asked for its use, from
+        // `FixedUpdate`, before the run existed; the run then stepped at once on a clock with no clip).
         let Some(active) = active else {
             if host.use_id.take().is_some() {
                 host.clip = None;
@@ -332,7 +333,12 @@ pub fn sample(
             }
             continue;
         };
-        if host.use_id.as_ref() == Some(&active.use_id) {
+        if let Some(hands) = table.frames.get(&user.skeleton) {
+            sample_bones(a, hands, drawn.frame, drawn.scale, &mut space, &mut bones);
+        }
+        // A run that still waits for its host is a new one, whatever the host ran last (the same use again, its
+        // clock reset by the start): the clip and the playhead are bound to it.
+        if host.use_id.as_ref() == Some(&active.use_id) && !active.awaits_host() {
             host.now += time.delta_secs();
         } else {
             let u = table.get(&active.use_id);

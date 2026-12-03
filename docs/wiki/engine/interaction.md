@@ -137,7 +137,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `walker_view`, rewritten each fixed tick; a walker has no `CellCoord` of its own, so without it every grab came
   back `Nothing`, BG-216) and grabs the item's body (`CarryInput::GrabBody`; a grab the carrier refuses warns and
   leaves a `HoldRefused`); the same link starts its carry use at once (NPCs are
-  always third person, never the spring) and the shared host (`held_host.rs` `HeldHostPlugin`; each host writes
+  always third person, never the spring) and the shared host (`held_host.rs` `HeldHostPlugin`; it samples bones and binds the clip's clock only while a use runs, on the run's first sample, `ActiveUse::awaits_host`, BG-219; each host writes
   `HeldDrawn`) draws it in the hand. `LetGo` puts it down (`at`: upright on a spot, AI31's errands). No carry use or
   too heavy: let go at once (`HoldRefused`). **Give (IN45)**: `GiveProp { giver, receiver }` = the giver's
   `CarryInput::Release` and the receiver's `GrabBody` of the same body in one frame (never loose), any two holders
