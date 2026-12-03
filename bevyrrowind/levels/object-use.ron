@@ -32,8 +32,9 @@
         (id: "fargoth", spawn: "cup_approach", ai: true),
     ],
     placed: [
-        // On the table where the NPC's right hand reaches it from the cup's spot (0.18 m right, 0.42 m ahead).
-        (name: "cup", id: "misc_com_redware_cup", at: (-0.07, 0.8, 0.33)),
+        // On the table where the NPC's right hand reaches it from the cup's spot (0.18 m right, 0.42 m ahead). Its
+        // model's origin is 0.0725 m above its bottom: raised so it stands on the table top (BG-217).
+        (name: "cup", id: "misc_com_redware_cup", at: (-0.07, 0.873, 0.33)),
         // The chair at the table's south side, its seat facing the table; room behind it for the pull-out (0.4 m)
         // and the stand spot 0.85 m behind the seat (yaw 180: the model's seat faces +Z). Its model's origin is at its
         // middle (BG-212).

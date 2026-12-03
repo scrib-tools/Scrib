@@ -42,7 +42,6 @@ use sf_sky_bevy::GameClock;
 use sf_tunables_bevy::TunablesPlugin;
 use sf_world::{Location, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef};
 use sf_world_bevy::ActiveWorldspace;
-use sf_world_bevy::big_space::prelude::CellCoord;
 
 use super::drive_tests::{home, nav_ws, spawn_wanderer};
 use super::slot_use_tests::{HZ, LOOP, chair, chairs_app, run_until_seated, using};
@@ -166,7 +165,7 @@ fn spawn_user_with(app: &mut App, animator: impl Bundle) -> Entity {
     let until = Limit::Until(GameTime::from(GameInstant::from_minutes(UNTIL_MIN)));
     stack.push(DirectiveSpec::new(use_near, DirectiveSource::Schedule).limit(until), now, &MorrowindPolicy, &mut events);
     app.world_mut().resource_mut::<AiDirectives>().insert(stack);
-    app.world_mut().entity_mut(e).insert((AiActor(ActorKey(1)), DirectiveDrive::default(), AiAwareness::default(), CellCoord::default()));
+    app.world_mut().entity_mut(e).insert((AiActor(ActorKey(1)), DirectiveDrive::default(), AiAwareness::default()));
     e
 }
 

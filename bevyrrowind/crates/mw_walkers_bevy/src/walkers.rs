@@ -433,6 +433,8 @@ pub fn add_held(app: &mut App) {
             Update,
             (crate::npc_hold::use_held, crate::npc_hold::hold, crate::npc_hold::give).chain().before(PhysicsSystems::Carry),
         )
+        // A walker carrier's eye, after the movers (the next step's hands record it: `sf_physics_bevy::carry`).
+        .add_systems(FixedUpdate, crate::npc_hold::walker_tick_view.after(ControllerSystems::Step))
         .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry))
         .add_systems(
             Update,

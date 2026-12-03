@@ -22,7 +22,6 @@ use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use sf_tunables_bevy::TunablesPlugin;
 use sf_world::{PlacementId, RecordRef, WorldspaceId};
 use sf_world_bevy::ActiveWorldspace;
-use sf_world_bevy::big_space::prelude::CellCoord;
 
 use crate::npc_hold::{HoldProp, LetGo};
 use crate::walkers::test_harness::spawn_wanderer;
@@ -54,7 +53,8 @@ fn setup() -> (App, Entity, Entity, Entity) {
     rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
     rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
     let walker = spawn_wanderer(&mut app, &ws, WorldPos::ORIGIN, 9, 1);
-    app.world_mut().entity_mut(walker).insert((CellCoord::default(), Transform::default()));
+    // A walker as the game spawns it: a child of its cell, no `CellCoord` of its own (BG-216).
+    app.world_mut().entity_mut(walker).insert(Transform::default());
     let item = |app: &mut App, id: u128, record: &str, x: f32| {
         let at = WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::new(x, 0.8, 0.5)), ..WorldTransform::IDENTITY };
         let mut desc = BodyDesc::new(BodyKind::Dynamic { asleep: true }, at, ShapeRef::Box(Vec3::new(0.04, 0.05, 0.04)), Layer::DEBRIS);

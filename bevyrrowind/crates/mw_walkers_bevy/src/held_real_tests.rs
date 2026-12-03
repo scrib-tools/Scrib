@@ -68,12 +68,16 @@ pub(crate) fn real_app(ws: &WorldspaceId) -> App {
     app
 }
 
-/// A walker at `at` drawn by an animator of `asset` (the game's walker: its mover names the animator).
+/// A walker at `at` drawn by an animator of `asset`, in the game's hierarchy (`walkers::attach`, the placement
+/// spawners): its mover names the animator, and it is a child of its streaming cell with a `Transform` only. The
+/// cell carries the `CellCoord`, the walker none (BG-216: with one of its own, as these tests gave it, its carrier
+/// took the camera's view source, which never sees a walker in the game).
 pub(crate) fn spawn_drawn_walker(app: &mut App, ws: &WorldspaceId, at: WorldPos, asset: &Arc<AnimAsset>) -> Entity {
     let walker = spawn_wanderer(app, ws, at, 9, 1);
     let animator = app.world_mut().spawn((Transform::default(), Animator::new(asset.clone()), AnimLod::forced(AnimTier::A0))).id();
+    let cell = app.world_mut().spawn((CellCoord::default(), Transform::default())).id();
     let mut e = app.world_mut().entity_mut(walker);
-    e.insert((CellCoord::default(), Transform::default()));
+    e.insert((Transform::default(), ChildOf(cell)));
     e.get_mut::<Mover>().expect("a mover").animator = Some(animator);
     walker
 }

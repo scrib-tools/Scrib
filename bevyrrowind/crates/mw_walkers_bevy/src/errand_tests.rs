@@ -108,7 +108,8 @@ fn setup(record: &str, offset: Vec3, reach_m: Option<&str>) -> (App, Entity, Ent
         ))
         .id();
     let (walker, _) = spawn(&mut app, KEY, vec![]);
-    app.world_mut().entity_mut(walker).insert((CellCoord::default(), Transform::default()));
+    // A walker as the game spawns it: a child of its cell, no `CellCoord` of its own (BG-216).
+    app.world_mut().entity_mut(walker).insert(Transform::default());
     app.update();
     (app, walker, item)
 }
@@ -227,7 +228,7 @@ fn step(app: &mut App, n: usize) {
 fn a_walker_hands_a_bucket_to_another_walker_in_one_frame() {
     let (mut app, giver, bucket) = setup("misc_com_bucket_01", Vec3::new(0.3, 0.0, 0.0), None);
     let (receiver, _) = spawn(&mut app, KEY + 1, vec![]);
-    app.world_mut().entity_mut(receiver).insert((CellCoord::default(), Transform::default()));
+    app.world_mut().entity_mut(receiver).insert(Transform::default());
     app.world_mut().write_message(HoldProp { holder: giver, prop: bucket });
     step(&mut app, 4);
     assert_eq!(holder_of(&mut app, bucket), Some(giver));

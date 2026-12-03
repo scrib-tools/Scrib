@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-04 (object-use-9, BG-216/217): NPCs can pick things up in the game (their carrier had no view, every grab came back empty); the object-use lab's cup stands on the table top; IN-OU awaiting owner re-check.
 - 2026-12-03 (object-use-8, OU5): new object-use lab test scene: an NPC picks up a cup from a table, carries it, drinks, puts it down, pulls the chair out, sits, stands and pushes it back in, in a loop; NPCs can now run several uses on one held prop in turn.
 - 2026-12-03 (object-use-7, BG-212/213): grip lab chair and stool stand on the floor; a chair pull-out ends even when its clip lacks marks, and NPCs pull out, sit, stand and push in on the real clips.
 - 2026-12-03 (object-use-7): the player carries in front of the character on the spring in both views (owner decision); NPC held props reach the hand (a use waits for the first bone sample, BG-209/210); hand poses on the stock finger joints (BG-211).

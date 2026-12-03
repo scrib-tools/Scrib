@@ -5,6 +5,11 @@
 //! - **Ask.** [`HoldProp`] `{ holder, prop }` (a plan's `Pick`, AI31; a script): the walker gets a physics
 //!   `Holder` on first use (limits from the pack's default Strength until NPC attributes reach physics), then
 //!   its carrier grabs the item's body directly (`CarryInput::GrabBody`, no pick ray): one link, as the player's.
+//!   A carrier grabs only once it has a view (`sf_physics_bevy::carry`, "Tick"): the walker's eye from its mover
+//!   ([`walker_view`]), in a `TickView` given with the `Holder` and written every fixed tick ([`walker_tick_view`]).
+//!   A walker is a child of its cell with no `CellCoord` of its own, so the camera's view source never sees it
+//!   (BG-216: every NPC grab in the game came back `Nothing`, with no word). A grab the carrier refuses is a
+//!   [`HoldRefused`] with a warning, never silence.
 //! - **Link.** The carried item gets a `HeldProp` (class from the data layers' bindings, gates from its
 //!   `<class>.carry` use) and its carry use starts at once: an NPC is always drawn in third person, so the prop
 //!   rides its hand (kinematic on the hand pose, `held_host::place`), never the spring. An NPC holds only *for a
@@ -49,7 +54,7 @@ use sf_physics_bevy::sf_physics::{BodyId, GrabMode};
 use sf_ai_bevy::AiErrandSettings;
 use sf_controller_bevy::Mover;
 use sf_physics_bevy::sf_physics::HolderLimits;
-use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming};
+use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming, TickView};
 
 use crate::held_host::{HeldPresent, Releasing, carry_use, class_prop, held_prop, start_use};
 use crate::walkers::Walker;
@@ -110,12 +115,37 @@ pub(crate) struct PendingPlace {
     at: WorldTransform,
 }
 
-/// A hold waiting for the walker's carrier (its first views are recorded the frame it is inserted), or for a
-/// furniture piece to come loose (`loosening`: asked).
+/// A hold waiting for the walker's carrier (its first view is recorded the frame it is inserted), for a
+/// furniture piece to come loose (`loosening`: asked), or for the carrier's answer to the grab (`grabbing`).
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct PendingHold {
     prop: Entity,
     loosening: bool,
+    grabbing: bool,
+}
+
+/// A walker's eye, as its carrier sees (`sf_physics_bevy::carry`: looking along -Z): its mover's tick position at
+/// the sight's eye height, along its facing (module docs, "Ask").
+#[must_use]
+pub fn walker_view(mover: &Mover) -> WorldTransform {
+    let pose = mover.poses().1;
+    WorldTransform {
+        pos: pose.position.offset(bevy_math::Vec3::Y * (crate::sight::EYE_RATIO * mover.params.height)),
+        rotation: pose.rotation * bevy_math::Quat::from_rotation_y(std::f32::consts::PI),
+        scale: bevy_math::Vec3::ONE,
+    }
+}
+
+/// A new walker carrier with its first view (module docs, "Ask").
+fn walker_holder(mover: Option<&Mover>) -> (Holder, TickView) {
+    (Holder::new(walker_limits()), TickView(mover.map(walker_view)))
+}
+
+/// Every fixed tick, after the movers: each walker carrier's eye, for the next step's hands (module docs, "Ask").
+pub(crate) fn walker_tick_view(mut walkers: Query<(&Mover, &mut TickView), With<Walker>>) {
+    for (mover, mut view) in &mut walkers {
+        view.0 = Some(walker_view(mover));
+    }
 }
 
 /// What a hold needs of furniture (module docs, "Furniture").
@@ -175,13 +205,16 @@ pub(crate) fn use_held(
     }
 }
 
+/// A walker as an ask reads it: its carrier, a hold already waiting, its mover (the carrier's first view).
+type AskedWalker<'a> = (Option<&'a Holder>, Has<PendingHold>, Option<&'a Mover>);
+
 /// Asks in: a carrier for the walker, then the grab of the item's body (module docs, "Ask").
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn hold(
     mut commands: Commands,
     mut asks: MessageReader<HoldProp>,
     mut lets: MessageReader<LetGo>,
-    walkers: Query<(Option<&Holder>, Has<PendingHold>), With<Walker>>,
+    walkers: Query<AskedWalker, With<Walker>>,
     mut pending: Query<(Entity, &mut PendingHold, &Holder)>,
     pivots: Query<&ItemPivot>,
     mut furniture: HoldFurniture,
@@ -195,11 +228,16 @@ pub(crate) fn hold(
             commands.entity(e).remove::<PendingHold>();
             continue;
         }
+        if p.grabbing {
+            // The carrier answered the grab (`PhysicsSystems::Carry`, last frame) and holds nothing.
+            warn!("npc hold: {e:?}'s carrier did not grab {:?} (no view, no body, or too heavy: see the `carry:` line)", p.prop);
+            commands.entity(e).remove::<PendingHold>().insert(HoldRefused { prop: p.prop });
+            continue;
+        }
         let piece = furniture.step(&mut p, &refused);
         if matches!(piece, Some(PieceHold::Wait)) {
             continue;
         }
-        commands.entity(e).remove::<PendingHold>();
         let ws = physics.as_deref().and_then(|ph| ph.worlds.active());
         let body = match piece {
             Some(PieceHold::Grab(body)) => Some(body),
@@ -208,13 +246,14 @@ pub(crate) fn hold(
         };
         if let Some(body) = body {
             carry.write(CarryInput::GrabBody { holder: e, body });
+            p.grabbing = true;
         } else {
             warn!("npc hold: {:?} is no item with a body in the active world, nor a piece that comes loose", p.prop);
-            commands.entity(e).insert(HoldRefused { prop: p.prop });
+            commands.entity(e).remove::<PendingHold>().insert(HoldRefused { prop: p.prop });
         }
     }
     for ask in asks.read() {
-        let Ok((holder, waiting)) = walkers.get(ask.holder) else {
+        let Ok((holder, waiting, mover)) = walkers.get(ask.holder) else {
             warn!("npc hold: {:?} is not a walker", ask.holder);
             continue;
         };
@@ -225,12 +264,12 @@ pub(crate) fn hold(
         let mut c = commands.entity(ask.holder);
         c.remove::<HoldRefused>();
         if holder.is_none() {
-            c.insert(Holder::new(walker_limits()));
+            c.insert(walker_holder(mover));
         }
-        c.insert(PendingHold { prop: ask.prop, loosening: false });
+        c.insert(PendingHold { prop: ask.prop, loosening: false, grabbing: false });
     }
     for l in lets.read() {
-        let held = walkers.get(l.holder).ok().and_then(|(h, _)| h).and_then(|h| h.carrier.held());
+        let held = walkers.get(l.holder).ok().and_then(|(h, ..)| h).and_then(|h| h.carrier.held());
         if let (Some(at), Some(body)) = (l.at, held) {
             carry.write(CarryInput::Release { holder: l.holder, velocity: bevy_math::Vec3::ZERO });
             commands.entity(l.holder).insert(PendingPlace { body, at });
@@ -292,7 +331,7 @@ pub(crate) fn give(
                 carry.write(CarryInput::GrabBody { holder: ask.receiver, body });
             }
             Err(_) if walkers.contains(ask.receiver) => {
-                commands.entity(ask.receiver).insert(Holder::new(walker_limits()));
+                commands.entity(ask.receiver).insert(walker_holder(feet.get(ask.receiver).ok()));
                 commands.entity(ask.giver).insert(PendingGive { receiver: ask.receiver });
             }
             Err(_) => warn!("give: {:?} can't hold anything", ask.receiver),

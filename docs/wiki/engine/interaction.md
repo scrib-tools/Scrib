@@ -133,7 +133,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   carry use: the spring. A camera switch `StopUse`s / restarts the use; the grab and `HeldProp` stay. A use ending
   on its own releases the prop (`CarryInput::Release`).
 - **NPC held props (IN9a)**: `mw_walkers_bevy/src/npc_hold.rs` `HoldProp { holder, prop }` gives a walker a
-  `Holder` and grabs the item's body (`CarryInput::GrabBody`); the same link starts its carry use at once (NPCs are
+  `Holder` with a `TickView` (the carrier's view: the mover's tick position at eye height, along its facing,
+  `walker_view`, rewritten each fixed tick; a walker has no `CellCoord` of its own, so without it every grab came
+  back `Nothing`, BG-216) and grabs the item's body (`CarryInput::GrabBody`; a grab the carrier refuses warns and
+  leaves a `HoldRefused`); the same link starts its carry use at once (NPCs are
   always third person, never the spring) and the shared host (`held_host.rs` `HeldHostPlugin`; each host writes
   `HeldDrawn`) draws it in the hand. `LetGo` puts it down (`at`: upright on a spot, AI31's errands). No carry use or
   too heavy: let go at once (`HoldRefused`). **Give (IN45)**: `GiveProp { giver, receiver }` = the giver's

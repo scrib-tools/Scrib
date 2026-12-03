@@ -25,6 +25,7 @@ use sf_records::{RecordDb, RecordFormat, apply_record_file};
 use sf_scenekit_bevy::{ActiveKit, ScenekitPlugin, press};
 use sf_tunables_bevy::TunablesPlugin;
 use sf_tunables_bevy::sf_tunables::Value;
+use sf_world::WorldspaceId;
 
 use super::*;
 
@@ -186,7 +187,8 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
     let table = level.objects.iter().find(|o| o.name.as_deref() == Some("table")).expect("the table");
     let sf_level::Shape::Box { size } = table.shape else { panic!("the table is a box") };
     assert!((table.at.y + size.y - 0.8).abs() < 1e-4, "table top at 0.80 m");
-    assert!((cup.at.y - 0.8).abs() < 1e-4 && (cup.at.x - table.at.x).abs() < size.x / 2.0 && (cup.at.z - table.at.z).abs() < size.z / 2.0, "the cup on the table");
+    // Its height on the top: `the_lab_cup_stands_on_the_table_top` (the body's bottom, BG-217).
+    assert!((cup.at.x - table.at.x).abs() < size.x / 2.0 && (cup.at.z - table.at.z).abs() < size.z / 2.0, "the cup over the table");
 
     // Each use the round runs plays a clip of the humanoid graph with the marks it needs.
     let library = mw_bake::anim::AnimLibrary::new(store.clone(), manifest.clone());
@@ -271,5 +273,62 @@ fn the_lab_chair_stands_on_the_floor() {
         let (lo, _) = mw_nif::visible_bounds(&model).expect("visible geometry");
         let bottom = def.at.y + lo[1];
         assert!(bottom.abs() < 0.02, "the chair stands on the floor: bottom {bottom} m");
+    }
+}
+
+/// The cup's body as the game builds it (its baked body shape at the level's placement) beside the table's box, in
+/// a world of their own: (world, cup body, cup pose, table top height). `None` without an install or a bake.
+fn cup_on_table() -> Option<(Physics, WorldspaceId, BodyId, WorldTransform, f32)> {
+    use sf_physics::{BodyDesc, BodyShape, Layer, ShapeRef};
+    let level = level();
+    let (db, store, manifest) = real()?;
+    let ws = crate::level::worldspace(&level.name);
+    let placed = crate::level::actors::resolve_placed(&level, &db);
+    let cup = placed.iter().zip(&level.placed).find(|(_, d)| d.name.as_deref() == Some("cup")).map(|(p, _)| p).expect("the cup resolves");
+    let model = cup.model.as_ref().expect("a mesh");
+    let digest = manifest.get(sf_physics::steps::BODY_COOK, model.as_str()).expect("the cup's body shape is baked (re-bake?)");
+    let shape = std::sync::Arc::new(BodyShape::from_bytes(&store.get(&digest).expect("reads")).expect("a body shape"));
+    let table = level.objects.iter().find(|o| o.name.as_deref() == Some("table")).expect("the table");
+    let sf_level::Shape::Box { size } = table.shape else { panic!("the table is a box") };
+    let mut physics = Physics::default();
+    let centre = WorldPos::from_f64((table.at + Vec3::Y * 0.5 * size.y).as_dvec3());
+    physics.insert(&ws, &BodyDesc::fixed(WorldTransform { pos: centre, ..WorldTransform::IDENTITY }, ShapeRef::Box(size * 0.5), Layer::STATIC));
+    let body = physics.insert(&ws, &BodyDesc::item(cup.transform, ShapeRef::Body(shape), Layer::DEBRIS, Some(0.3)));
+    physics.world_mut(&ws).expect("the lab's world").refresh_queries();
+    Some((physics, ws, body, cup.transform, table.at.y + size.y))
+}
+
+/// BG-217 (owner 2026-12-03, IN-OU: "the cup sits a bit embedded in the table top"): a `placed` entry puts the
+/// model's origin at `at`, and the cup's origin is not its bottom. Over the real install and the last bake, the cup's
+/// body stands on the table's top (its lowest point within 1 cm of it), not in the table.
+#[test]
+fn the_lab_cup_stands_on_the_table_top() {
+    let Some((physics, ws, body, pose, top)) = cup_on_table() else { return };
+    let (lo, hi) = physics.world(&ws).expect("the lab's world").local_bounds(body).expect("the cup's bounds");
+    let bottom = pose.pos.to_f64().as_vec3().y + lo.y;
+    println!("cup: body bounds {lo} .. {hi} about its origin, bottom at {bottom} m, table top {top} m");
+    assert!((bottom - top).abs() < 0.01, "the cup stands on the table top: its bottom at {bottom} m, the top at {top} m (origin {} m above its bottom)", -lo.y);
+}
+
+/// The player can aim at the cup (owner 2026-12-03, IN-OU: no prompt on it): the focus ray (`mw_player_bevy`
+/// `focus_ray`: the first hit on the statics', props' and debris' layers; a body with no placement, the table,
+/// blocks) from a standing eye on each side the NPC and the chair leave open hits the cup's body first.
+#[test]
+fn the_focus_ray_reaches_the_lab_cup_from_every_open_side() {
+    use sf_controller::ProbeQuery;
+    use sf_physics::Layer;
+    let Some((physics, ws, body, pose, _)) = cup_on_table() else { return };
+    let w = physics.world(&ws).expect("the lab's world");
+    let (lo, hi) = w.local_bounds(body).expect("the cup's bounds");
+    let aim = pose.pos.offset(Vec3::Y * 0.5 * (lo.y + hi.y));
+    let at = pose.pos.to_f64().as_vec3();
+    for (side, offset) in [("north", Vec3::new(0.0, 0.0, -1.3)), ("east", Vec3::new(1.5, 0.0, 0.0)), ("west", Vec3::new(-1.5, 0.0, 0.0))] {
+        for eye_y in [1.2, 1.7] {
+            let eye = WorldPos::from_f64((at + offset).with_y(eye_y).as_dvec3());
+            let to = eye.delta_f32(aim);
+            let hit = w.probe(Layer::STATIC.union(Layer::PROP).union(Layer::DEBRIS)).cast(&ProbeQuery::ray(eye, to.normalize(), to.length() + 1.0));
+            println!("{side}, eye {eye_y} m: first hit {:?}", hit.as_ref().map(|(b, h)| (*b == body, h.distance)));
+            assert_eq!(hit.map(|(b, _)| b), Some(body), "from the {side} (eye {eye_y} m) the focus ray hits the cup first");
+        }
     }
 }
