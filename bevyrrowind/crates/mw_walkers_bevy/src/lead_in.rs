@@ -17,6 +17,12 @@
 //!   moved with it); the stand-in is despawned. A refused start (busy, not a user) ends the lead the same way.
 //! - **Leave.** After the exit, `on_leave` runs the same way from where the walker stands; the exit is reported
 //!   (and the claim released) once the piece rested.
+//!
+//! **Seat users** (the player; `IN9b` player side): the framework's pose-slot default
+//! (`sf_interaction_bevy::seat`) does not offer a seat whose object leads in: it puts a [`SeatLead`] on the user
+//! and waits for its `done`, and after the exit puts the undo in one and waits again before the release. A host
+//! runs those with [`seat_leads`] over its body's [`LeadBody`] (which animator draws it): the same start, poll and
+//! no-clip rule as the walker's.
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -26,8 +32,8 @@ use sf_anim_bevy::Animator;
 use sf_interaction_bevy::furniture::{bounds_in, frame_of, lead_in};
 use sf_interaction_bevy::sf_interaction::{SlotRef, TagId};
 use sf_interaction_bevy::{
-    ActiveUse, Furniture, FurnitureProp, HolderBones, InteractionFrames, ObjectUseData, ObjectUser, PieceState, StartUse, StopUse,
-    UseClock, UseProblem, UseWarning,
+    ActiveUse, Furniture, FurnitureProp, HolderBones, InteractionFrames, ObjectUseData, ObjectUser, PieceState, SeatLead, StartUse,
+    StopUse, UseClock, UseProblem, UseWarning,
 };
 use sf_interaction_bevy::sf_interaction::Frame;
 use sf_physics_bevy::{HeldAttach, Physics, PhysicsStreaming};
@@ -38,7 +44,7 @@ use crate::held_host::{HUMANOID_FAMILY, HeldHost, UseSpace, use_clip};
 
 /// A lead-in (or its undo) under way on a walker's slot use.
 #[derive(Clone, Debug)]
-pub(crate) struct Lead {
+pub struct Lead {
     placement: PlacementId,
     use_id: RecordId,
     /// The use that undoes it after the exit (`on_leave`), for a lead-in.
@@ -51,13 +57,21 @@ pub(crate) struct Lead {
 
 impl Lead {
     /// Whether the runtime ran it.
-    pub(crate) fn ran(&self) -> bool {
+    #[must_use]
+    pub fn ran(&self) -> bool {
         self.ran
     }
 
     /// The piece it moves.
-    pub(crate) fn placement(&self) -> PlacementId {
+    #[must_use]
+    pub fn placement(&self) -> PlacementId {
         self.placement
+    }
+
+    /// The use it runs.
+    #[must_use]
+    pub fn use_id(&self) -> &RecordId {
+        &self.use_id
     }
 }
 
@@ -71,9 +85,9 @@ enum Stage {
     Settling,
 }
 
-/// What the walker host reads and writes for lead-ins.
+/// What a host reads and writes for lead-ins.
 #[derive(SystemParam)]
-pub(crate) struct LeadIns<'w, 's> {
+pub struct LeadIns<'w, 's> {
     data: Option<Res<'w, ObjectUseData>>,
     furniture: Option<Res<'w, Furniture>>,
     physics: Option<Res<'w, Physics>>,
@@ -87,7 +101,7 @@ pub(crate) struct LeadIns<'w, 's> {
 
 impl LeadIns<'_, '_> {
     /// Walkers whose use start this tick's warnings refused.
-    pub(crate) fn refused(&mut self) -> Vec<Entity> {
+    pub fn refused(&mut self) -> Vec<Entity> {
         self.warnings
             .read()
             .filter(|w| matches!(w.problem, UseProblem::Busy | UseProblem::NotAUser | UseProblem::UnknownUse | UseProblem::UnknownClass | UseProblem::NoHandFrame(_)))
@@ -96,7 +110,7 @@ impl LeadIns<'_, '_> {
     }
 
     /// The use leading into `slot` (of verb `verb`, facing `seat`), started on `walker`; `None`: enter at once.
-    pub(crate) fn begin(&mut self, commands: &mut Commands, walker: Entity, animator: Option<&Animator>, slot: SlotRef, verb: TagId, seat: Quat) -> Option<Lead> {
+    pub fn begin(&mut self, commands: &mut Commands, walker: Entity, animator: Option<&Animator>, slot: SlotRef, verb: TagId, seat: Quat) -> Option<Lead> {
         let (data, furniture) = (self.data.as_deref()?, self.furniture.as_deref()?);
         let piece = furniture.get(slot.placement)?;
         let u = lead_in(data.table(), &piece.class, verb)?;
@@ -108,7 +122,7 @@ impl LeadIns<'_, '_> {
     }
 
     /// Runs `use_id` on the piece `placement` from `walker` (prop frame turned to `seat`); `None` when it can't.
-    pub(crate) fn start(&mut self, commands: &mut Commands, walker: Entity, animator: Option<&Animator>, placement: PlacementId, use_id: RecordId, seat: Quat) -> Option<Lead> {
+    pub fn start(&mut self, commands: &mut Commands, walker: Entity, animator: Option<&Animator>, placement: PlacementId, use_id: RecordId, seat: Quat) -> Option<Lead> {
         let data = self.data.as_deref()?;
         let piece = self.furniture.as_deref()?.get(placement)?;
         let family = &data.table().get(&use_id)?.clips.0;
@@ -133,7 +147,7 @@ impl LeadIns<'_, '_> {
     }
 
     /// Advances `lead`; true once it is over (the stand-in despawned).
-    pub(crate) fn poll(&mut self, commands: &mut Commands, walker: Entity, lead: &mut Lead, refused: &[Entity], frames: &InteractionFrames) -> bool {
+    pub fn poll(&mut self, commands: &mut Commands, walker: Entity, lead: &mut Lead, refused: &[Entity], frames: &InteractionFrames) -> bool {
         let running = self.active.get(walker).is_ok_and(|a| a.use_id == lead.use_id && a.prop == lead.prop);
         match lead.stage {
             Stage::Asked if running => {
@@ -158,10 +172,65 @@ impl LeadIns<'_, '_> {
     }
 
     /// Stops `lead`'s use at once (the slot use was pre-empted): the piece rests where it is.
-    pub(crate) fn stop(&mut self, commands: &mut Commands, walker: Entity, lead: &Lead) {
+    pub fn stop(&mut self, commands: &mut Commands, walker: Entity, lead: &Lead) {
         if self.active.get(walker).is_ok_and(|a| a.prop == lead.prop) {
             self.stops.write(StopUse { holder: walker });
         }
         commands.entity(lead.prop).despawn();
+    }
+}
+
+/// A body that runs seat lead-ins ([`SeatLead`]) through the held host: the animator that draws it (module docs,
+/// "Seat users").
+pub trait LeadBody: Component {
+    fn animator(&self) -> Option<Entity>;
+}
+
+impl LeadBody for sf_controller_bevy::Mover {
+    fn animator(&self) -> Option<Entity> {
+        self.animator
+    }
+}
+
+/// The lead a body runs for its [`SeatLead`] ([`seat_leads`]' state).
+#[derive(Component, Clone, Debug)]
+pub struct SeatLeadRun(pub Lead);
+
+/// `FixedUpdate`, after `SeatSystems::Events`: each body's [`SeatLead`] started through [`LeadIns`], polled until
+/// the use ended and the piece rested, then `done` (`Some(ran)`); a lead that cannot start (no clip of the use's
+/// family: warned, the piece stays; no listed piece or body) is done at once, not ran. A lead removed or replaced
+/// while its use runs is stopped where it is.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn seat_leads<B: LeadBody>(
+    mut commands: Commands,
+    mut leads: LeadIns,
+    frames: Res<InteractionFrames>,
+    mut bodies: Query<(Entity, &B, Option<&mut SeatLead>, Option<&mut SeatLeadRun>)>,
+    animators: Query<&Animator>,
+) {
+    let refused = leads.refused();
+    for (e, body, want, run) in &mut bodies {
+        match (want, run) {
+            (Some(mut want), None) if want.done.is_none() => {
+                let animator = body.animator().and_then(|a| animators.get(a).ok());
+                match leads.start(&mut commands, e, animator, want.slot.placement, want.use_id.clone(), want.seat) {
+                    Some(lead) => {
+                        commands.entity(e).insert(SeatLeadRun(lead));
+                    }
+                    None => want.done = Some(false),
+                }
+            }
+            (Some(mut want), Some(mut run)) if want.done.is_none() && run.0.use_id == want.use_id && run.0.placement == want.slot.placement => {
+                if leads.poll(&mut commands, e, &mut run.0, &refused, &frames) {
+                    want.done = Some(run.0.ran());
+                    commands.entity(e).remove::<SeatLeadRun>();
+                }
+            }
+            (_, Some(run)) => {
+                leads.stop(&mut commands, e, &run.0);
+                commands.entity(e).remove::<SeatLeadRun>();
+            }
+            (_, None) => {}
+        }
     }
 }

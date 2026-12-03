@@ -32,7 +32,7 @@ pub mod door_pass;
 pub mod errand;
 pub mod greeting;
 pub mod held_host;
-mod lead_in;
+pub mod lead_in;
 pub mod npc_hold;
 pub mod head_track;
 pub mod hurt;

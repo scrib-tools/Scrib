@@ -28,7 +28,7 @@ use sf_ids::{ActorKey, GameInstant};
 use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
 use sf_interaction_bevy::sf_interaction::{SlotRef, UserKey};
 use sf_interaction_bevy::{
-    Furniture, FurnitureRested, InteractionClaims, InteractionIndex, rebuild_interaction_data, rebuild_object_use_data,
+    Furniture, FurnitureRested, InteractionClaims, InteractionIndex, SeatLead, rebuild_interaction_data, rebuild_object_use_data,
 };
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyId, BodyKind, Layer, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsPlugin, PhysicsStreaming};
@@ -213,4 +213,74 @@ fn without_the_pull_clip_the_npc_sits_on_the_unmoved_chair() {
     assert_eq!(chair_at(&app, body).pos, start.pos);
     assert!(app.world().resource::<Rested>().0.is_empty());
     assert!((feet(&app, npc) - seat_frame(&app)).with_y(0.0).length() < 0.25);
+}
+
+// --- Seat users (`IN9b` player side): the framework's `SeatLead` run by a host body -------------------------------
+
+const SLOT_A: SlotRef = SlotRef { placement: PlacementId(1), slot: 0 };
+
+/// The harness with [`crate::lead_in::seat_leads`] over walker bodies (the player's host is the same system over its
+/// avatar feed), and a body that plays `uses` with chair A's pull-out asked of it.
+fn seat_lead_setup(uses: &[&str]) -> (App, BodyId, Entity) {
+    let (mut app, body) = setup();
+    app.add_systems(bevy_app::FixedUpdate, crate::lead_in::seat_leads::<Mover>);
+    let e = spawn_wanderer(&mut app, &nav_ws(), home().offset(Vec3::new(1.0, 0.0, 1.0)), 1, 8);
+    let anim = app.world_mut().spawn(Animator::new(asset(uses))).id();
+    app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(anim);
+    let seat = app.world().resource::<InteractionIndex>().0.get(SLOT_A).unwrap().world.rotation;
+    let lead = SeatLead { slot: SLOT_A, use_id: RecordId::new("chair.pull_out"), seat, leave: false, done: None };
+    app.world_mut().entity_mut(e).insert(lead);
+    (app, body, e)
+}
+
+fn lead_done(app: &App, e: Entity) -> Option<bool> {
+    app.world().get::<SeatLead>(e).and_then(|l| l.done)
+}
+
+#[test]
+fn a_seat_lead_runs_the_pull_out_on_the_host_body_and_is_done_once_the_chair_rested() {
+    let (mut app, body, e) = seat_lead_setup(&[PULL, PUSH]);
+    let start = chair_at(&app, body);
+    let mut ticks = 0;
+    while lead_done(&app, e).is_none() && ticks < 5 * HZ {
+        app.update();
+        ticks += 1;
+    }
+    assert_eq!(lead_done(&app, e), Some(true), "ran, then done");
+    let moved = start.pos.delta_f32(chair_at(&app, body).pos);
+    assert!((moved - Vec3::new(0.0, 0.0, -0.4)).length() < 1e-3, "pulled 0.4 m along the seat's -Z: {moved}");
+    assert_eq!(app.world().resource::<Rested>().0.len(), 1, "one rest");
+    assert!((seat_frame(&app) - start.pos.to_f64().as_vec3() - Vec3::new(0.0, 0.0, -0.4)).length() < 1e-3, "the slot followed");
+    assert!(app.world().get::<crate::lead_in::SeatLeadRun>(e).is_none(), "the host's run is over");
+}
+
+#[test]
+fn a_seat_lead_without_the_clip_is_done_at_once_and_the_chair_stays() {
+    let (mut app, body, e) = seat_lead_setup(&[]);
+    let start = chair_at(&app, body);
+    for _ in 0..HZ {
+        app.update();
+    }
+    assert_eq!(lead_done(&app, e), Some(false), "never ran (warned, never a silent jump)");
+    assert_eq!(chair_at(&app, body).pos, start.pos);
+    assert!(app.world().resource::<Rested>().0.is_empty());
+}
+
+#[test]
+fn a_seat_lead_removed_mid_use_stops_the_pull_where_it_is() {
+    let (mut app, body, e) = seat_lead_setup(&[PULL, PUSH]);
+    let start = chair_at(&app, body);
+    let mut ticks = 0;
+    while start.pos.delta_f32(chair_at(&app, body).pos).length() < 0.05 && ticks < 5 * HZ {
+        app.update();
+        ticks += 1;
+    }
+    app.world_mut().entity_mut(e).remove::<SeatLead>();
+    for _ in 0..HZ {
+        app.update();
+    }
+    let off = start.pos.delta_f32(chair_at(&app, body).pos).length();
+    assert!(off > 0.05 && off < 0.4 - 1e-3, "stopped part way: {off} m");
+    assert_eq!(app.world().resource::<Rested>().0.len(), 1, "rested where it stopped");
+    assert!(app.world().get::<crate::lead_in::SeatLeadRun>(e).is_none());
 }

@@ -184,8 +184,18 @@ last (IN9).
   exit it runs `on_leave` from where it stands and reports the exit (releasing the claim) once the chair rested. A
   lead-in cut short (pre-empted) is stopped where it is. **No clip on the body's graph: the walker warns and sits on
   the unmoved chair** (an untimed slide would jump and never release).
-- **Not built:** the player's sit (the action layer's `SeatAim` path in `seat.rs` would wait on the same lead-in
-  through the player's held host: next slice); a navmesh check of the pulled chair's space; carving.
+- **Player side** (2026-12-03): the framework's pose-slot default (`sf_interaction_bevy/src/seat.rs`, module docs
+  "Lead-in"; `physics` feature) looks the lead-in up once on the grant (`lead_of`: listed piece, class use whose
+  `then` is the slot's verb) and, instead of the aim, puts a `SeatLead { slot, use_id, seat, leave, done }` on the
+  user (phase `LeadIn`, report `LeadIn`); the seat is offered (entry side picked on the moved chair) once the host
+  wrote `done`. A lead-in that ran leaves its `on_leave` for the exit: `SeatExited` puts the undo in a new
+  `SeatLead` (phase `LeadOut`, report `LeadOut`) and the `Release` and `Exited` wait for its `done`. A use dropped
+  while a lead runs removes it. The host is the walkers' (`mw_walkers_bevy::lead_in::seat_leads::<B: LeadBody>`, the
+  same `LeadIns` start/poll/stop): the player registers it over its avatar feed (`mw_player_bevy/src/held.rs`), so
+  the same no-clip rule holds (warns naming the family, sits on the unmoved chair; `done: Some(false)`, no undo).
+  The player's input is not locked while the pull-out plays (the body can walk off; the seat is then offered from
+  where it stands).
+- **Not built:** a navmesh check of the pulled chair's space; carving.
 
 ### Keys (IN-CARRY-KEYS, owner 2026-12-01)
 

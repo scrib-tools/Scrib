@@ -214,7 +214,7 @@ pub use rules::{
     RuleCause, RuleEffect, RuleSystems,
 };
 pub use seat::{
-    EndPoseFree, EndPoseTest, InteractionUser, SeatClips, SeatLoss, SeatPhase, SeatReport, SeatStep, SeatSystems, SeatUse, SeatUses,
+    EndPoseFree, EndPoseTest, InteractionUser, SeatClips, SeatLead, SeatLoss, SeatPhase, SeatReport, SeatStep, SeatSystems, SeatUse, SeatUses,
     seat_target,
 };
 pub use states::{
