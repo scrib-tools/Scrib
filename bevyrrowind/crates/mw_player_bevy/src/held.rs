@@ -1,9 +1,9 @@
-//! The player's third-person held prop (IN35; superfargoth `interaction-carry.md` "One link, two presentations",
-//! `interaction-object-use.md` "Runtime"): the player body as a host of the object-use runtime. The link itself
-//! (grab → `HeldProp`, which use runs, camera switches, ends) is `mw_interaction_bevy::held`; the host systems
-//! (bones and clock in, clip, prop on the hand, fingers) are `mw_walkers_bevy::held_host`, shared with NPCs. This
-//! module writes the player body's [`HeldDrawn`]: its avatar's animator, the drawn feet and yaw, the animator's
-//! scale. Hand IK targets go through [`crate::grip`].
+//! The player body as a host of the object-use runtime (superfargoth `interaction-object-use.md` "Runtime"): the
+//! host systems (bones and clock in, clip, prop placement, fingers) are `mw_walkers_bevy::held_host`, shared with
+//! NPCs; this module writes the player body's [`HeldDrawn`] (its avatar's animator, the drawn feet and yaw, the
+//! animator's scale) whenever a use runs on it. The player's carry is the physics spring in both views and runs
+//! no use (owner 2026-12-03; the link is `mw_interaction_bevy::held`): the uses the body hosts are its seat
+//! lead-ins below. Hand IK targets go through [`crate::grip`].
 //!
 //! **Seat lead-ins** (`IN9b` player side, superfargoth `interaction-carry.md` "As built (IN9b)"): the player's sit
 //! waits on the chair's pull-out and its exit on the push back (`sf_interaction_bevy::SeatLead`); the body runs
@@ -18,12 +18,12 @@ use sf_controller::CharacterFrame;
 use sf_controller_bevy::Mover;
 
 use mw_game_core::player::PlayerBody;
-use mw_walkers_bevy::held_host::{HeldDrawn, HeldHostSystems};
+use mw_walkers_bevy::held_host::{HeldDrawn, HeldHost, HeldHostSystems};
 use mw_walkers_bevy::lead_in::{LeadBody, seat_leads};
 
 use crate::avatar::PlayerFeed;
 
-pub use mw_walkers_bevy::held_host::{HUMANOID_FAMILY, HeldHost, HeldPresent, UseSpace, carry_use, ends, held_prop, start_use};
+pub use mw_walkers_bevy::held_host::{HeldPresent, held_prop};
 
 /// Registers the player's drawn-body writer and the shared host systems.
 pub(crate) fn add(app: &mut bevy_app::App) {
@@ -42,7 +42,7 @@ impl LeadBody for PlayerFeed {
     }
 }
 
-/// The player body's drawn frame and scale, on a body the link gave a [`HeldHost`].
+/// The player body's drawn frame and scale, on a body a use runs on (a seat lead-in gave it a [`HeldHost`]).
 #[allow(clippy::type_complexity)]
 fn drawn(
     mut commands: Commands,

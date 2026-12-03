@@ -205,6 +205,7 @@ Framework defaults; per-use data overrides where it has a field.
 | `interact.use.grip_blend_s` | s | 0.15 | 0.0-1.0 | Guess |
 | `interact.use.keep_max_wrist_deg` | deg | 60 | 0-120 | Guess |
 | `interact.use.drop_velocity_mul` | ratio | 1.0 | 0-2 | Guess |
+| `interact.use.bones_wait_s` | s | 0.5 | 0-2 | Guess (a started use waits for the host's first bone sample, OU5 / BG-209) |
 
 ## Cost, net, save
 

@@ -1,6 +1,8 @@
 //! The host side of object use on an animated body (superfargoth `interaction-object-use.md` "Runtime",
-//! `interaction-carry.md` "One link, two presentations"; IN35 player, IN9 NPC): what the shell's runtime
-//! (`sf_interaction_bevy::object_use`) needs from a drawn character and what it gives back.
+//! `interaction-carry.md` "One link, two presentations"; `IN9` NPC holds, `IN9b` seat lead-ins): what the shell's
+//! runtime (`sf_interaction_bevy::object_use`) needs from a drawn character and what it gives back. NPCs hold
+//! props in their hands through it; the player's carry is the physics spring in both views (owner 2026-12-03),
+//! so the player's body hosts only its seat lead-ins (pull out, push in).
 //!
 //! - **Use space.** The runtime's frames ([`HolderBones`], `StartUse::prop_world`, `UseProp::world`, the IK
 //!   targets of `UseHands`) are `f32` frames relative to the holder's [`UseSpace::origin`], a world point fixed
@@ -19,7 +21,7 @@
 //!   body's skeleton through the `sf.anim.hand_pose` records into `PoseOverride` joints (the post-pose finger
 //!   step, `sf_anim_bevy::pose_override`).
 //!
-//! **Systems** ([`HeldHostPlugin`], one for every host: the player's body, NPC walkers). A host writes its
+//! **Systems** ([`HeldHostPlugin`], one for every host: NPC walkers, the player's body). A host writes its
 //! body's [`HeldDrawn`] (animator, drawn frame, scale) each frame in [`HeldHostSystems::Drawn`]; the link (the
 //! game's interaction crate) inserts the use's inputs with a [`HeldHost`]. Then:
 //! - [`sample`] (`Update`, before the runtime's step): the bones of the last drawn pose into `HolderBones`, the
@@ -535,6 +537,8 @@ pub fn start_use(
     let space = UseSpace::new(pose.pos);
     let prop_world = Frame { translation: Vec3::ZERO, rotation: pose.rotation };
     let mut c = commands.entity(holder);
+    // Bones sampled in an earlier use space go: the run waits for the host's first sample in this one
+    // (`interact.use.bones_wait_s`, BG-209: a run stepped on none ended at once with `NoBone`).
     c.insert((space, HolderBones::default(), UseClock::default(), HeldPresent { use_started: true }));
     c.insert_if_new((HeldHost::default(), HeldAttach(None)));
     if !is_user {

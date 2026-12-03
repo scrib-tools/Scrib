@@ -513,7 +513,11 @@ pub const USE_ALIGN_TURN_DPS: Def<f32> = gp(def!(float "interact.use.align_turn_
 pub const CARRY_PRESENT_BLEND_S: Def<f32> = gp(def!(float "interact.carry.present_blend_s" = 0.2)
     .range(0.0, 1.0)
     .unit(Unit::Seconds)
-    .help("A carried prop moves from the first-person spring into the third-person hand over this (IN35)"));
+    .help("A held prop moves from where it was into an NPC's hand over this (IN35; the player's carry is the spring)"));
+pub const USE_BONES_WAIT_S: Def<f32> = gp(def!(float "interact.use.bones_wait_s" = 0.5)
+    .range(0.0, 2.0)
+    .unit(Unit::Seconds)
+    .help("A started use waits this long for its holder's first bone sample before it ends with NoBone (OU5)"));
 
 /// The `interact.*` tunables [`InteractParams`] has, bound by [`InteractionPlugin`].
 pub const TUNABLES: &[&dyn AnyDef] = &[
@@ -584,6 +588,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &USE_ALIGN_MPS,
     &USE_ALIGN_TURN_DPS,
     &CARRY_PRESENT_BLEND_S,
+    &USE_BONES_WAIT_S,
 ];
 
 // --- Resources ----------------------------------------------------------------------------------
@@ -912,6 +917,7 @@ fn bind_rules(app: &mut App) {
     bind!(app, USE_ALIGN_MPS, |p, v| p.use_align_mps = v);
     bind!(app, USE_ALIGN_TURN_DPS, |p, v| p.use_align_turn_dps = v);
     bind!(app, CARRY_PRESENT_BLEND_S, |p, v| p.carry_present_blend_s = v);
+    bind!(app, USE_BONES_WAIT_S, |p, v| p.use_bones_wait_s = v);
 }
 
 /// The `interact.focus.*` tunables (stable focus, hold list, commit hold, list lint).

@@ -108,6 +108,16 @@ last (IN9).
 - **Not built:** drag in third person keeps the spring (the drag clip and hand IK are IN6's furniture); `stow` drops;
   no use clips exist yet (each use warns `NoClip` once and attaches at once).
 
+- **Owner decision 2026-12-03 (grip lab, IN-OU-grip): the player carries on the spring in both views.** The
+  player's link (`mw_interaction_bevy/src/held.rs`) keeps the `HeldProp` and its gates and starts no use: the prop
+  floats in front of the character in first and third person and is thrown from there. The third-person in-hand
+  presentation above is the NPCs' (IN9a) and the player's seat lead-ins'; the player's camera-switch start/stop is
+  deleted. Why the attach never took over in game (BG-209, shared with NPCs): the runtime stepped a new use before
+  the host's first bone sample (the host writes `HeldDrawn` only once the use's `HeldHost` exists, and the start
+  clears the bones of the old use space), so the first step ended it with `NoBone` and the carrier dropped the prop
+  (BG-210). Fix: a started use waits for the first sample (`interact.use.bones_wait_s`) and faces its grips from it;
+  headless proof on the game's schedule over the last bake (`mw_walkers_bevy` `held_real_tests`).
+
 ### As built (IN9a NPC held props, 2026-12-03)
 
 - **The same link.** A walker asked `mw_walkers_bevy::npc_hold::HoldProp { holder, prop }` gets a physics `Holder`

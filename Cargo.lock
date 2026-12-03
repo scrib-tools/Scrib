@@ -6167,6 +6167,7 @@ dependencies = [
  "mw_bake",
  "mw_game_core",
  "mw_graphs",
+ "mw_install",
  "mw_physics",
  "mw_world",
  "sf_action",

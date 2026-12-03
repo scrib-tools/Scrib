@@ -142,9 +142,12 @@ pub struct InteractParams {
     pub use_align_mps: f32,
     /// ... and turns to its facing at this rate, deg/s (range 30-720, `IN9b2`).
     pub use_align_turn_dps: f32,
-    /// A carried prop moves between the spring (first person) and the hand (third person) over this, s
-    /// (range 0-1, IN35).
+    /// A held prop moves from where it was into the holder's hand over this, s (range 0-1, IN35; the player's
+    /// carry is the spring in both views since 2026-12-03, so NPC holds only).
     pub carry_present_blend_s: f32,
+    /// A started use waits this long for its holder's first bone sample before it ends with `NoBone`, s
+    /// (range 0-2, OU5: the host samples the drawn skeleton from the frame after the start).
+    pub use_bones_wait_s: f32,
     /// Fixed simulation rate leases count in, ticks per second.
     pub tick_hz: f32,
 }
@@ -286,6 +289,8 @@ impl Default for InteractParams {
             use_align_turn_dps: 270.0,
             // tunables: const (bound from interact.carry.present_blend_s in sf_interaction_bevy (IN35); Guess)
             carry_present_blend_s: 0.2,
+            // tunables: const (bound from interact.use.bones_wait_s in sf_interaction_bevy (OU5); Guess, a few frames)
+            use_bones_wait_s: 0.5,
             // tunables: const (bound from the app's fixed timestep in sf_interaction_bevy; net.md 60 Hz tick)
             tick_hz: 60.0,
         }

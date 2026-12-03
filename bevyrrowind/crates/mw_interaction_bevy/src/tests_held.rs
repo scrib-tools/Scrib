@@ -1,25 +1,22 @@
 //! IN35 headless tests (`held.rs` module docs): a real grab of a redware cup links it to the player body with
-//! its class and the class's carry gates; in third person its carry use runs (the runtime holds it in the
-//! hand), a switch to first person stops the use and keeps the link (the spring holds it), back to third person
-//! the use runs again; a stagger drops it through the use's `on_interrupt` and the link goes.
+//! its class and the class's carry gates; the player carries on the physics spring in both views (owner
+//! 2026-12-03): no use runs and the carrier never attaches, a view switch changes nothing; putting it down ends
+//! the link.
 
 use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_math::{Quat, Vec3};
+use bevy_math::Vec3;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use bevy_transform::components::Transform;
 use mw_game_core::player::PlayerBody;
 use mw_player_bevy::combat::PlayerView;
 use sf_coords::{WorldPos, WorldTransform};
-use sf_interaction::Frame;
 use sf_interaction::data::register_kinds;
-use sf_interaction_bevy::{
-    ActiveUse, HeldProp, HolderBones, InteractionPlugin, InterruptCause, InterruptUse, ObjectUseSystems, PropPlacement, UseProp,
-};
+use sf_interaction_bevy::{ActiveUse, HeldProp, InteractionPlugin, ObjectUseSystems};
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyKind, HolderLimits, Layer, ShapeRef};
-use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, Physics, PhysicsPlugin, PhysicsStreaming, PhysicsSystems};
+use sf_physics_bevy::{CarryInput, Holder, ItemBase, ItemPivot, Physics, PhysicsPlugin, PhysicsStreaming, PhysicsSystems};
 use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use sf_tunables_bevy::TunablesPlugin;
 use sf_world::{PlacementId, RecordRef, WorldspaceId};
@@ -31,16 +28,6 @@ use crate::data::PackVocabulary;
 const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
 const CUP: PlacementId = PlacementId(71);
 
-/// The hand frame's bones at a fixed pose in front of the body (the runtime needs them every frame; the
-/// player host samples them from the drawn skeleton in the game).
-fn bones(mut q: Query<&mut HolderBones>) {
-    for mut b in &mut q {
-        for name in ["Bip01 R Hand", "Bip01 L Hand", "Bip01 Head", "Bip01 Spine2"] {
-            b.0.insert(name.into(), Frame { translation: Vec3::new(0.3, -0.5, -0.6), rotation: Quat::IDENTITY });
-        }
-    }
-}
-
 /// The app with a player body holding the cup: (app, body, the cup's pivot).
 fn holding() -> (App, Entity, Entity) {
     let ws = WorldspaceId::new("held");
@@ -50,9 +37,7 @@ fn holding() -> (App, Entity, Entity) {
         .insert_resource(ActiveWorldspace(Some(ws.clone())))
         .insert_resource(PackVocabulary(mw_interaction::data::vocabulary()))
         .init_resource::<PlayerView>()
-        .add_systems(Update, crate::held::link.after(PhysicsSystems::Carry).before(ObjectUseSystems::Step))
-        .add_systems(Update, mw_player_bevy::held::ends.after(crate::held::link))
-        .add_systems(Update, bones.before(ObjectUseSystems::Step).after(crate::held::link));
+        .add_systems(Update, crate::held::link.after(PhysicsSystems::Carry).before(ObjectUseSystems::Step));
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
@@ -87,54 +72,32 @@ fn holds(app: &App, body: Entity) -> bool {
 }
 
 #[test]
-fn a_carried_cup_rides_its_carry_use_in_third_person_and_the_spring_in_first() {
+fn a_carried_cup_is_linked_and_rides_the_spring_in_both_views() {
     let (mut app, body, cup) = holding();
     assert!(holds(&app, body));
     let held = app.world().get::<HeldProp>(body).expect("linked").clone();
     assert_eq!((held.prop, held.class.as_ref().map(RecordId::as_str)), (cup, Some("cup")));
     // The cup's carry class (`one_hand` in the base mod): full pace, sprint yes, roll no.
     assert_eq!((held.gates.speed_mul, held.gates.can_sprint, held.gates.can_roll), (1.0, true, false));
-    // Third person: the carry use runs, the cup is in the right hand (no clip yet: attached at once).
-    let active = app.world().get::<ActiveUse>(body).expect("the carry use runs");
-    assert_eq!(active.use_id.as_str(), "cup.carry");
-    assert!(matches!(app.world().get::<UseProp>(cup).map(|p| p.placement), Some(PropPlacement::InHand { .. })));
-
-    // First person: the use stops, the link and the grab stay; the spring holds it.
-    app.world_mut().resource_mut::<PlayerView>().first_person = true;
-    for _ in 0..3 {
-        app.update();
+    for first_person in [false, true, false] {
+        app.world_mut().resource_mut::<PlayerView>().first_person = first_person;
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(app.world().get::<ActiveUse>(body).is_none(), "no use on the player (first person {first_person})");
+        assert!(!app.world().get::<Holder>(body).unwrap().carrier.attached(), "on the spring (first person {first_person})");
+        assert!(holds(&app, body) && app.world().get::<HeldProp>(body).is_some(), "the link stays");
     }
-    assert!(app.world().get::<ActiveUse>(body).is_none(), "no use in first person");
-    assert!(holds(&app, body) && app.world().get::<HeldProp>(body).is_some(), "the link survives the switch");
-    assert_eq!(app.world().get::<HeldAttach>(body).copied(), Some(HeldAttach(None)));
-    let holder = app.world().get::<Holder>(body).unwrap();
-    assert!(!holder.carrier.attached(), "on the spring");
-
-    // Back to third person: the use runs again.
-    app.world_mut().resource_mut::<PlayerView>().first_person = false;
-    for _ in 0..3 {
-        app.update();
-    }
-    assert!(app.world().get::<ActiveUse>(body).is_some(), "the use again in third person");
-    assert!(holds(&app, body));
-
-    // A stagger: the carry use's `on_interrupt` (drop) lets go through the carrier; the link goes.
-    app.world_mut().write_message(InterruptUse { holder: body, cause: InterruptCause::Stagger });
-    for _ in 0..3 {
-        app.update();
-    }
-    assert!(!holds(&app, body), "dropped");
-    assert!(app.world().get::<HeldProp>(body).is_none() && app.world().get::<ActiveUse>(body).is_none());
 }
 
 #[test]
-fn putting_down_ends_the_use_and_the_link() {
+fn putting_down_ends_the_link() {
     let (mut app, body, _) = holding();
-    assert!(app.world().get::<ActiveUse>(body).is_some());
+    assert!(app.world().get::<HeldProp>(body).is_some());
     app.world_mut().write_message(CarryInput::Drop(body));
     for _ in 0..3 {
         app.update();
     }
     assert!(!holds(&app, body));
-    assert!(app.world().get::<HeldProp>(body).is_none() && app.world().get::<ActiveUse>(body).is_none());
+    assert!(app.world().get::<HeldProp>(body).is_none());
 }

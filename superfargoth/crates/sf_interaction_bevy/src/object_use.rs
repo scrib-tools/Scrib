@@ -247,6 +247,9 @@ pub struct ActiveUse {
     pub hand_velocity: Vec3,
     last_hand: Option<Vec3>,
     warned_keep: bool,
+    /// Seconds the use has waited for the holder's first bone sample (`interact.use.bones_wait_s`); `None` once
+    /// the run started on sampled bones.
+    bones_wait: Option<f32>,
 }
 
 /// The use's hands this frame (the host's grip feed writes them into the graph's hand IK slots and finger pose
@@ -436,6 +439,7 @@ fn start_uses(
                 hand_velocity: Vec3::ZERO,
                 last_hand: None,
                 warned_keep: false,
+                bones_wait: Some(0.0),
             },
             UseHands::default(),
         ));
@@ -531,6 +535,21 @@ fn step_uses(
             continue;
         };
         active.on_interrupt = u.on_interrupt;
+        // The host samples the drawn skeleton (and sets the clock) from the frame after the start: the run waits
+        // for that first sample, then faces its grips from the sampled bones (a start before it had none).
+        if let Some(waited) = active.bones_wait {
+            if bones.0.is_empty() {
+                let waited = waited + dt;
+                if waited <= p.use_bones_wait_s {
+                    active.bones_wait = Some(waited);
+                    continue;
+                }
+            } else {
+                let (sum, n) = bones.0.values().fold((Vec3::ZERO, 0.0), |(sum, n), f| (sum + f.translation, n + 1.0));
+                active.holder_dir = active.start.rotation.inverse() * (sum / n - active.start.translation);
+            }
+            active.bones_wait = None;
+        }
         // The clock: the clip's marks, or none (untimed: attach at once).
         let untimed = UseTimeline::default();
         let (timeline, now) = match clock.and_then(|c| c.timeline.as_deref().map(|t| (t, c.now))) {

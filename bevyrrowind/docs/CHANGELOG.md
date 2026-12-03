@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-03 (object-use-7): the player carries in front of the character on the spring in both views (owner decision); NPC held props reach the hand (a use waits for the first bone sample, BG-209/210); hand poses on the stock finger joints (BG-211).
 - 2026-12-03 (object-use agent 6, OU5a): new grip lab test scene: a cup, bottle, book, hammer, bucket and broom on a table to pick up and carry in third person, a chair and stool beside it, and an NPC who fetches the bucket and hands it over on a key; editing the object-use data while it runs shows a 'reloaded' line and moves the held prop.
 - 2026-12-03 (object-use agent 6, IN9b2): a chair is now pulled out from behind its backrest: the NPC (or the player, moved onto the spot) stands behind the chair, pulls it toward itself, walks round to the front and sits; after standing up it goes back behind the chair to push it in. The stand spot and grips are data.
 - 2026-12-03 (object-use clips, OU4 + AN27/AN29 for OU5): characters now have generated animations for holding a cup, bottle, book, hammer, bucket, broom or stool, picking a cup up from a table, putting it down and drinking from it, and pulling a chair out from behind its backrest and pushing it back; each holds its hands where the game's grip data puts them and carries the moments the object is taken, slides and is let go.

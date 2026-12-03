@@ -84,6 +84,8 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# BG-209/OU5: the held-prop tests on the last bake's humanoid graph find the install's bake profile.
+mw_install.workspace = true
 # The knockdown routing test: an animator on the fixture biped (a compiled one-clip graph).
 sf_anim.workspace = true
 sf_anim_graph = { workspace = true, features = ["bake"] }

@@ -1970,6 +1970,10 @@ pub(crate) mod test_harness {
 mod npc_hold_tests;
 
 #[cfg(test)]
+#[path = "held_real_tests.rs"]
+pub(crate) mod held_real_tests;
+
+#[cfg(test)]
 #[path = "errand_tests.rs"]
 mod errand_tests;
 

@@ -30,39 +30,33 @@
     points: { "mouth": (bone: "Bip01 Head", t: (0.0, 0.0, 0.0)), "chest": (bone: "Bip01 Spine2", t: (0.0, 0.0, 0.0)) },
   )),
 
-  // --- Finger poses (right hand; curl = about the finger bone's local +Y, toward the palm).
+  // --- Finger poses (right hand; curl = about the finger bone's local +Y, toward the palm). Only the joints the
+  // stock skeleton has (base_anim.nif: thumb Finger0/01, index Finger1/11, the other three as one Finger2/21; BG-211):
+  // a pose naming a joint the skeleton lacks is not laid at all.
   define(kind: "sf.anim.hand_pose", id: "flat_palm", value: (skeletons: { "humanoid": (joints: {
-    "Bip01 R Finger1": (0.0, 0.0, 0.0), "Bip01 R Finger2": (0.0, 0.0, 0.0), "Bip01 R Finger3": (0.0, 0.0, 0.0), "Bip01 R Finger4": (0.0, 0.0, 0.0),
+    "Bip01 R Finger1": (0.0, 0.0, 0.0), "Bip01 R Finger2": (0.0, 0.0, 0.0),
   }) })),
   define(kind: "sf.anim.hand_pose", id: "wrap_cyl", value: (skeletons: { "humanoid": (joints: {
     "Bip01 R Finger0": (0.0, 25.0, 0.0), "Bip01 R Finger01": (0.0, 30.0, 0.0),
-    "Bip01 R Finger1": (0.0, 55.0, 0.0), "Bip01 R Finger11": (0.0, 60.0, 0.0), "Bip01 R Finger12": (0.0, 40.0, 0.0),
-    "Bip01 R Finger2": (0.0, 55.0, 0.0), "Bip01 R Finger21": (0.0, 60.0, 0.0), "Bip01 R Finger22": (0.0, 40.0, 0.0),
-    "Bip01 R Finger3": (0.0, 60.0, 0.0), "Bip01 R Finger31": (0.0, 60.0, 0.0), "Bip01 R Finger32": (0.0, 40.0, 0.0),
-    "Bip01 R Finger4": (0.0, 65.0, 0.0), "Bip01 R Finger41": (0.0, 60.0, 0.0), "Bip01 R Finger42": (0.0, 40.0, 0.0),
+    "Bip01 R Finger1": (0.0, 55.0, 0.0), "Bip01 R Finger11": (0.0, 60.0, 0.0),
+    "Bip01 R Finger2": (0.0, 55.0, 0.0), "Bip01 R Finger21": (0.0, 60.0, 0.0),
   }) })),
   define(kind: "sf.anim.hand_pose", id: "pole_two_hand", value: (skeletons: { "humanoid": (joints: {
     "Bip01 R Finger0": (0.0, 35.0, 0.0), "Bip01 R Finger01": (0.0, 40.0, 0.0),
-    "Bip01 R Finger1": (0.0, 75.0, 0.0), "Bip01 R Finger11": (0.0, 75.0, 0.0), "Bip01 R Finger12": (0.0, 50.0, 0.0),
-    "Bip01 R Finger2": (0.0, 75.0, 0.0), "Bip01 R Finger21": (0.0, 75.0, 0.0), "Bip01 R Finger22": (0.0, 50.0, 0.0),
-    "Bip01 R Finger3": (0.0, 75.0, 0.0), "Bip01 R Finger31": (0.0, 75.0, 0.0), "Bip01 R Finger32": (0.0, 50.0, 0.0),
-    "Bip01 R Finger4": (0.0, 75.0, 0.0), "Bip01 R Finger41": (0.0, 75.0, 0.0), "Bip01 R Finger42": (0.0, 50.0, 0.0),
+    "Bip01 R Finger1": (0.0, 75.0, 0.0), "Bip01 R Finger11": (0.0, 75.0, 0.0),
+    "Bip01 R Finger2": (0.0, 75.0, 0.0), "Bip01 R Finger21": (0.0, 75.0, 0.0),
   }) })),
   define(kind: "sf.anim.hand_pose", id: "hook_handle", value: (skeletons: { "humanoid": (joints: {
-    "Bip01 R Finger1": (0.0, 20.0, 0.0), "Bip01 R Finger11": (0.0, 80.0, 0.0), "Bip01 R Finger12": (0.0, 60.0, 0.0),
-    "Bip01 R Finger2": (0.0, 20.0, 0.0), "Bip01 R Finger21": (0.0, 80.0, 0.0), "Bip01 R Finger22": (0.0, 60.0, 0.0),
-    "Bip01 R Finger3": (0.0, 20.0, 0.0), "Bip01 R Finger31": (0.0, 80.0, 0.0), "Bip01 R Finger32": (0.0, 60.0, 0.0),
-    "Bip01 R Finger4": (0.0, 20.0, 0.0), "Bip01 R Finger41": (0.0, 80.0, 0.0), "Bip01 R Finger42": (0.0, 60.0, 0.0),
+    "Bip01 R Finger1": (0.0, 20.0, 0.0), "Bip01 R Finger11": (0.0, 80.0, 0.0),
+    "Bip01 R Finger2": (0.0, 20.0, 0.0), "Bip01 R Finger21": (0.0, 80.0, 0.0),
   }) })),
   define(kind: "sf.anim.hand_pose", id: "pinch", value: (skeletons: { "humanoid": (joints: {
     "Bip01 R Finger0": (0.0, 35.0, 0.0), "Bip01 R Finger01": (0.0, 20.0, 0.0),
-    "Bip01 R Finger1": (0.0, 35.0, 0.0), "Bip01 R Finger11": (0.0, 30.0, 0.0), "Bip01 R Finger12": (0.0, 15.0, 0.0),
+    "Bip01 R Finger1": (0.0, 35.0, 0.0), "Bip01 R Finger11": (0.0, 30.0, 0.0),
     "Bip01 R Finger2": (0.0, 45.0, 0.0), "Bip01 R Finger21": (0.0, 50.0, 0.0),
-    "Bip01 R Finger3": (0.0, 55.0, 0.0), "Bip01 R Finger31": (0.0, 60.0, 0.0),
-    "Bip01 R Finger4": (0.0, 60.0, 0.0), "Bip01 R Finger41": (0.0, 60.0, 0.0),
   }) })),
   define(kind: "sf.anim.hand_pose", id: "flat_support", value: (skeletons: { "humanoid": (joints: {
-    "Bip01 R Finger1": (0.0, 10.0, 0.0), "Bip01 R Finger2": (0.0, 10.0, 0.0), "Bip01 R Finger3": (0.0, 12.0, 0.0), "Bip01 R Finger4": (0.0, 15.0, 0.0),
+    "Bip01 R Finger1": (0.0, 10.0, 0.0), "Bip01 R Finger2": (0.0, 10.0, 0.0),
   }) })),
 
   // --- Carry classes (IN35): what holding for a carry use does to the holder's moves, in both views. Values Guess
