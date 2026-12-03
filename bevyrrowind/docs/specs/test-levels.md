@@ -161,6 +161,19 @@ from their `*-stand` spawn by motiongen's `furniture.toml` frames (`lean.wall.au
 `level/life_actions_reach_tests.rs` (every step resolves on each body, free clips end within 0.25 m of their start,
 furniture pieces land on their boxes through the loop).
 
+## Grip lab (built, OU5a, 2026-12-03)
+
+`levels/grip-lab.ron`, scene `level-grip-lab` (noon, clear, player at `start` facing the table; camera `table`),
+visual check IN-OU-grip. A 2.8 x 0.7 m greybox table (top 0.75 m) with one loose item per object-use class
+(`misc_com_redware_cup`, `misc_com_bottle_01`, `bk_briefhistoryempire1`, `hammer_repair`, `misc_com_bucket_01`,
+`misc_com_broom_01`), `furn_com_r_chair_01` and `furn_de_p_stool_01` beside it with room behind for the pull-out,
+and Fargoth (`ai: true`) to the east. No clips: the player carries each prop (Carry, IN35) on its guessed grip and
+the owner edits `object_use.ron` live. Kit `grip-lab.kit.ron` (`level/grip_lab.rs`): `fetch` (Alt+5) sends the NPC
+for the bucket (`StartErrand` `Give(player)`; the errand's end on the toast), `reload` (Alt+6) says what the table
+holds; every `ObjectUseChanged` shows `object_use.ron reloaded: N uses, K issues`. Props are loose item pivots, not
+furniture statics (no BG-208). Reachable: `level/grip_lab_tests.rs` (Carry offered and a carry use per table prop
+over the real install, the chair's pull-out with its stand spot, the errand's paths on the level navmesh).
+
 ## Perception lab (built, AI47, 2026-11-25)
 
 `levels/perception-lab.ron`, scenes `level-perception` + `-light`, `-cover`, `-hearing`, `-search`, `-impacts` (hour 23,

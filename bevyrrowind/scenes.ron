@@ -1305,6 +1305,16 @@
             flags: ["--weather", "clear"],
             checks: ["ANIM-19"],
         ),
+        // ---- Grip lab (levels/grip-lab.ron, OU5a; controls levels/grip-lab.kit.ron) ----
+        (
+            name: "level-grip-lab",
+            level: "grip-lab",
+            hour: 12.0,
+            description: "Grip lab (OU5a): one prop of each object-use class on a table (cup, bottle, book, repair hammer, bucket, broom), a chair and a stool beside it, an NPC to fetch the bucket; player in third person at the table; noon, clear",
+            look_for: "each prop carried in third person sits in the hand on its grip (no float, no sinking); the NPC brings the bucket into your hands; saving object_use.ron shows a reloaded line and moves the held prop",
+            flags: ["--weather", "clear"],
+            checks: ["IN-OU-grip"],
+        ),
         // ---- AI lab (levels/ai-lab.ron, AIL-2b1; controls levels/ai-lab.kit.ron) ----
         (
             name: "level-ai",

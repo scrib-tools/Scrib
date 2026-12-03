@@ -280,6 +280,11 @@ IN35 (player) and IN9 (NPC) build on OU2 instead of MG7b; MG7b's runtime grip ta
   reached through IN48's `sf.interact.bind` (prefix or class tag); `InteractionData::prop_class(facts)`.
   **Seat frame**: the host passes a seat's measured facing as the prop frame (front +Z), so `back_top =
   "top&min_z+0.03z-0.03"` and `pull_out` slides along -Z; bounds expressions gained `&` (several anchors) for it.
+- **OU5a (2026-12-03)** grip lab, scene `level-grip-lab` (`bevyrrowind/levels/grip-lab.ron` + `.kit.ron`,
+  `mw_exterior_bevy/src/level/grip_lab.rs`; bevyrrowind test-levels.md "Grip lab"): one loose item per table class on a
+  greybox table, chair and stool beside it, Fargoth to fetch the bucket (`StartErrand` `Give(player)`, Alt+5); every
+  `ObjectUseChanged` shows `object_use.ron reloaded: N uses, K issues` on the kit's toast. No clips: the owner tunes
+  the guessed grips here live (check IN-OU-grip). Reachable: `grip_lab_tests.rs` over the real install.
 
 ## Sources (read 2026-12-03)
 

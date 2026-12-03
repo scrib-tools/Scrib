@@ -1,0 +1,19 @@
+// The grip lab's controls (scene `level-grip-lab`; test-scene-kit.md, test-levels.md "Grip lab"). Open the panel
+// with Ctrl+Backspace (pad L3+R3); Alt+5 and Alt+6 press the quick buttons with the panel closed (Alt+1..4 would
+// also pick a dialogue reply). Grab a prop with the game's Carry (Q on a loose item). Actions: level/grip_lab.rs.
+Kit(
+  title: "Grip lab",
+  sections: [
+    ( name: "Props", rows: [
+      Button( id: "fetch", label: "NPC fetches the bucket for me", action: "fetch", key: "Alt+5" ),
+      Button( id: "reload", label: "Object-use data loaded", action: "reload", key: "Alt+6" ),
+    ]),
+  ],
+  checks: [
+    ( id: "IN-OU-grip", look_for: "third person; Carry (Q) each prop on the table in turn; Alt+5 and take the bucket; edit a palm offset in object_use.ron and save", questions: [
+      "Held in third person, does each prop (cup, bottle, book, hammer, bucket, broom) sit in the hand rather than float beside it or sink into it?",
+      "Does the NPC walk to the table, pick up the bucket and hand it to you, so that it ends in your hands?",
+      "After you save object_use.ron, does a 'reloaded' line appear, and does the held prop move to the new grip?",
+    ]),
+  ],
+)

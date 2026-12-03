@@ -1,0 +1,42 @@
+// Synthetic test level (docs/specs/test-levels.md, "Grip lab"; OU5a, owner check IN-OU-grip): one prop of each
+// object-use class (`mw_mods/data/records/object_use.ron`) on a greybox table, the chair and the stool beside it, and
+// one NPC from the real records that fetches the bucket and hands it to the player (kit button, `grip-lab.kit.ron`).
+// No clips: the holding code and the guessed grips only; the owner edits object_use.ron while the lab runs and the
+// kit's toast confirms each reload. Meters, y up, x east, z south; yaw in degrees, 0 faces -z; `at` = footprint
+// center at the bottom. The player starts at `start` facing the table (third person). Open with
+// `bevyrrowind scene level-grip-lab`.
+(
+    name: "grip-lab",
+    description: "Grip lab: a cup, a bottle, a book, a repair hammer, a bucket and a broom on a table, a chair and a stool beside it, and Fargoth to fetch the bucket for the player",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "table", eye: (0.0, 1.8, 3.0), target: (0.0, 0.8, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 2.5)),
+        // The fetcher waits east of the table, facing it.
+        (name: "fetcher", at: (5.0, 0.0, -1.5), yaw: 270.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (24.0, 24.0))),
+        // The table: 2.8 x 0.7 m, top 0.75 m; the props stand 0.15 m from its south (player's) edge.
+        (name: "table", shape: Box(size: (2.8, 0.75, 0.7)), at: (0.0, 0.0, 0.0), material: Orange),
+    ],
+    actors: [
+        // The fetcher: the game's own AI (an errand from the kit's button), Seyda Neen's wanderer.
+        (id: "fargoth", spawn: "fetcher", ai: true),
+    ],
+    placed: [
+        // One of each table class (object_use.ron bindings): cup, bottle, book, hammer, bucket, broom.
+        (name: "cup", id: "misc_com_redware_cup", at: (-1.15, 0.75, 0.15)),
+        (name: "bottle", id: "misc_com_bottle_01", at: (-0.75, 0.75, 0.15)),
+        (name: "book", id: "bk_briefhistoryempire1", at: (-0.35, 0.75, 0.15)),
+        (name: "hammer", id: "hammer_repair", at: (0.05, 0.75, 0.15)),
+        (name: "bucket", id: "misc_com_bucket_01", at: (0.5, 0.75, 0.15)),
+        (name: "broom", id: "misc_com_broom_01", at: (1.05, 0.75, 0.15)),
+        // Furniture beside the table, room behind each for the chair's pull-out (0.85 m behind the seat).
+        (name: "chair", id: "furn_com_r_chair_01", at: (-1.4, 0.0, 1.8)),
+        (name: "stool", id: "furn_de_p_stool_01", at: (1.4, 0.0, 1.8)),
+    ],
+)

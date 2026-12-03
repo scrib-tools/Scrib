@@ -13,6 +13,7 @@ use sf_scenekit_bevy::{ActiveKit, VerdictFile};
 const BUILT_IN: &[(&str, &str)] = &[
     ("sparring", include_str!("../../../../levels/sparring.kit.ron")),
     ("talk-lab", include_str!("../../../../levels/talk-lab.kit.ron")),
+    ("grip-lab", include_str!("../../../../levels/grip-lab.kit.ron")),
     ("ai-lab", include_str!("../../../../levels/ai-lab.kit.ron")),
 ];
 

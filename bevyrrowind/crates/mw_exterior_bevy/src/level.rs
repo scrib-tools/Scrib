@@ -42,6 +42,7 @@ pub mod rock_lab;
 pub mod kit;
 pub mod shadow_lab;
 pub mod talk_lab;
+pub mod grip_lab;
 pub mod texture_lab;
 pub mod sparring_drinks;
 pub mod sparring_lab;
@@ -82,6 +83,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("life-lab", include_str!("../../../levels/life-lab.ron")),
     ("life-actions", include_str!("../../../levels/life-actions.ron")),
     ("creature-lab", include_str!("../../../levels/creature-lab.ron")),
+    ("grip-lab", include_str!("../../../levels/grip-lab.ron")),
 ];
 
 /// When `view level:` started: the load time is measured from here.
@@ -235,6 +237,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     if setup.level.name == talk_lab::LEVEL {
         talk_lab::add(app);
+    }
+    if setup.level.name == grip_lab::LEVEL {
+        grip_lab::add(app);
     }
     if let Some(lab) = ai_lab::LabParts::of(&setup) {
         ai_lab::add(app, lab.cast());
