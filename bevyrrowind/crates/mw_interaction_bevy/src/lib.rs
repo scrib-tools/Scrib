@@ -264,8 +264,7 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .add_systems(FixedUpdate, carry::put_down.before(input::candidates))
         .add_systems(
             Update,
-            (held::link, held::ends)
-                .chain()
+            held::link
                 .after(PhysicsSystems::Carry)
                 .before(sf_interaction_bevy::ObjectUseSystems::Step),
         )

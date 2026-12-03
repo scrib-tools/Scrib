@@ -18,13 +18,42 @@
 //! - **Fingers** ([`finger_overrides`]): each hand's pose name and weight from `UseHands`, resolved on the
 //!   body's skeleton through the `sf.anim.hand_pose` records into `PoseOverride` joints (the post-pose finger
 //!   step, `sf_anim_bevy::pose_override`).
+//!
+//! **Systems** ([`HeldHostPlugin`], one for every host: the player's body, NPC walkers). A host writes its
+//! body's [`HeldDrawn`] (animator, drawn frame, scale) each frame in [`HeldHostSystems::Drawn`]; the link (the
+//! game's interaction crate) inserts the use's inputs with a [`HeldHost`]. Then:
+//! - [`sample`] (`Update`, before the runtime's step): the bones of the last drawn pose into `HolderBones`, the
+//!   use clip's marks and playhead into `UseClock`. The playhead is the host's clock from the use's start
+//!   (looping the clip's loop section), so the clip and the marks never disagree.
+//! - [`drive_clip`] (`PostUpdate`, Probe): the use clip on the graph's upper-body montage slot (or the full
+//!   body, per the use's `layer`), driven by that playhead.
+//! - [`place`] (`PostUpdate`, after Evaluate and the hosts' `Drawn`): the prop on this frame's hand bone (or its
+//!   resting or tracked pose) into `HeldAttach`, which the physics carry rides kinematically, blended over
+//!   `interact.carry.present_blend_s` from where the prop was drawn when it went onto the hand; the grips' finger
+//!   poses into the animator's `PoseOverride`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
 use bevy_math::{Quat, Vec3};
-use sf_anim_bevy::{Animator, JointOverride};
+use bevy_time::prelude::*;
+use bevy_transform::prelude::*;
+use sf_anim_bevy::{AnimSystems, Animator, JointOverride, PoseOverride};
+use sf_anim_graph::slot::SlotId;
+use sf_anim_graph::{MontageClip, RootMotionMode, SlotRequest};
+use sf_interaction_bevy::sf_interaction::object_use::UseLayer;
+use sf_interaction_bevy::sf_interaction::TagId;
+use sf_interaction_bevy::sf_interaction::data::ObjectFacts;
+use sf_interaction_bevy::sf_interaction::object_use::Bounds;
+use sf_interaction_bevy::{
+    ActiveUse, CARRY_USE, HeldProp, InteractionData, InteractionSettings, ObjectUseData, ObjectUseSystems, ObjectUser, StartUse, UseClock,
+    UseEnded, UseOutcome, UseWarning,
+};
+use sf_physics_bevy::sf_physics::{BodyId, PhysicsWorld};
+use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, PhysicsSystems};
+use sf_records::RecordId;
 use sf_controller::CharacterFrame;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::object_use::{LEFT, RIGHT};
@@ -180,4 +209,363 @@ pub fn finger_overrides(
 pub fn blend_pose(a: &WorldTransform, b: &WorldTransform, t: f32) -> WorldTransform {
     let t = t.clamp(0.0, 1.0);
     WorldTransform { pos: a.pos.offset(a.pos.delta(b.pos).as_vec3() * t), rotation: a.rotation.slerp(b.rotation, t).normalize(), scale: Vec3::ONE }
+}
+
+/// Registers the host systems once (module docs, "Systems"); the interaction shell's resources gate them.
+pub struct HeldHostPlugin;
+
+impl bevy_app::Plugin for HeldHostPlugin {
+    fn build(&self, app: &mut bevy_app::App) {
+        use bevy_app::{PostUpdate, Update};
+        app.configure_sets(PostUpdate, HeldHostSystems::Drawn.after(AnimSystems::Evaluate).before(AnimSystems::Apply))
+            .add_systems(Update, sample.before(ObjectUseSystems::Step).run_if(shell))
+            .add_systems(Update, ends.after(PhysicsSystems::Carry).before(ObjectUseSystems::Step).run_if(shell))
+            .add_systems(PostUpdate, drive_clip.in_set(AnimSystems::Probe).run_if(shell))
+            .add_systems(
+                PostUpdate,
+                place.after(HeldHostSystems::Drawn).before(AnimSystems::Apply).before(PhysicsSystems::HeldPoses).run_if(shell),
+            );
+    }
+}
+
+/// Adds [`HeldHostPlugin`] unless a host added it already.
+pub fn add(app: &mut bevy_app::App) {
+    if !app.is_plugin_added::<HeldHostPlugin>() {
+        app.add_plugins(HeldHostPlugin);
+    }
+}
+
+/// Where hosts write [`HeldDrawn`] (`PostUpdate`, after Evaluate).
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HeldHostSystems {
+    Drawn,
+}
+
+/// Run condition: the interaction shell's object-use resources exist.
+fn shell(data: Option<Res<ObjectUseData>>, settings: Option<Res<InteractionSettings>>) -> bool {
+    data.is_some() && settings.is_some()
+}
+
+/// The holder's drawn body this frame (written by its host in [`HeldHostSystems::Drawn`]).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct HeldDrawn {
+    pub animator: Entity,
+    pub frame: CharacterFrame,
+    pub scale: Vec3,
+}
+
+/// The per-body state of the host (inserted by the link with the use's other inputs).
+#[derive(Component, Default)]
+pub struct HeldHost {
+    /// The use the clock runs for.
+    use_id: Option<RecordId>,
+    clip: Option<UseClip>,
+    layer: UseLayer,
+    /// Seconds since the use started.
+    now: f32,
+    /// The montage slot the clip plays in.
+    playing: Option<SlotId>,
+    /// The prop rides the hand pose ([`HeldAttach`] is `Some`).
+    attached: bool,
+    /// Present blend: where the prop was drawn when it went onto the hand, and seconds since.
+    blend: Option<(WorldTransform, f32)>,
+    fingers: FingerCache,
+    overrides: Vec<JointOverride>,
+    /// The animator's skeleton and the table generation the finger cache was resolved on (a rebind or a
+    /// record reload resolves again).
+    resolved_on: (usize, u64),
+}
+
+impl HeldHost {
+    /// Whether the use clip is playing (tests).
+    #[must_use]
+    pub fn playing(&self) -> bool {
+        self.playing.is_some()
+    }
+
+    /// Whether the prop rides the hand pose.
+    #[must_use]
+    pub fn attached(&self) -> bool {
+        self.attached
+    }
+}
+
+type SampleBody<'a> = (
+    &'a HeldDrawn,
+    &'a ObjectUser,
+    &'a mut UseSpace,
+    &'a mut HolderBones,
+    &'a mut UseClock,
+    &'a mut HeldHost,
+    Option<&'a ActiveUse>,
+);
+
+/// Bones and clock in (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn sample(time: Res<Time>, data: Res<ObjectUseData>, mut bodies: Query<SampleBody>, animators: Query<&Animator>) {
+    let table = data.table();
+    for (drawn, user, mut space, mut bones, mut clock, mut host, active) in &mut bodies {
+        let Ok(a) = animators.get(drawn.animator) else { continue };
+        if let Some(hands) = table.frames.get(&user.skeleton) {
+            sample_bones(a, hands, drawn.frame, drawn.scale, &mut space, &mut bones);
+        }
+        let Some(active) = active else {
+            if host.use_id.take().is_some() {
+                host.clip = None;
+                host.now = 0.0;
+                *clock = UseClock::default();
+            }
+            continue;
+        };
+        if host.use_id.as_ref() == Some(&active.use_id) {
+            host.now += time.delta_secs();
+        } else {
+            let u = table.get(&active.use_id);
+            host.use_id = Some(active.use_id.clone());
+            host.clip = u.and_then(|u| use_clip(a, &u.clips.0));
+            host.layer = u.map_or(UseLayer::Upper, |u| u.layer);
+            host.now = 0.0;
+            clock.timeline = host.clip.as_ref().map(|c| c.timeline.clone());
+        }
+        clock.now = host.clip.as_ref().map_or(host.now, |c| c.time(host.now));
+    }
+}
+
+/// The use clip on the body's montage slot, driven by the host's playhead (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn drive_clip(settings: Res<InteractionSettings>, mut bodies: Query<(&HeldDrawn, &mut HeldHost, Has<ActiveUse>)>, mut animators: Query<&mut Animator>) {
+    let blend = settings.0.use_grip_blend_s;
+    for (drawn, mut host, active) in &mut bodies {
+        let Ok(mut a) = animators.get_mut(drawn.animator) else { continue };
+        let asset = a.asset.clone();
+        let wanted = host.clip.as_ref().filter(|_| active).map(|c| (c.clip, c.time(host.now)));
+        match (wanted, host.playing) {
+            (Some((clip, at)), None) => {
+                let name = match host.layer {
+                    UseLayer::Upper => mw_graphs::build::slots::UPPER,
+                    UseLayer::Full => mw_graphs::build::slots::FULL,
+                };
+                let Some(slot) = asset.graph.slot(name) else {
+                    warn_once!("held prop: the graph has no {name} montage slot");
+                    continue;
+                };
+                let req = SlotRequest {
+                    root_motion: RootMotionMode::Progress,
+                    blend_in: blend,
+                    blend_out: blend,
+                    priority: 1,
+                    ..SlotRequest::new(MontageClip::Bound(clip))
+                };
+                match a.instance.play_slot(&asset.binding(), slot, req) {
+                    Ok(_) => {
+                        a.instance.set_slot_progress(slot, at);
+                        host.playing = Some(slot);
+                    }
+                    Err(e) => warn!("held prop: the use clip did not start ({e})"),
+                }
+            }
+            (Some((_, at)), Some(slot)) => a.instance.set_slot_progress(slot, at),
+            (None, Some(slot)) => {
+                a.instance.stop_slot(&asset.binding(), slot, blend);
+                host.playing = None;
+            }
+            (None, None) => {}
+        }
+    }
+}
+
+type PlaceBody<'a> = (
+    &'a HeldDrawn,
+    &'a ObjectUser,
+    &'a UseSpace,
+    Option<&'a ActiveUse>,
+    Option<&'a UseHands>,
+    &'a mut HeldAttach,
+    &'a mut HeldHost,
+);
+
+/// The prop onto the hand and the fingers onto the grip (module docs).
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+pub fn place(
+    mut commands: Commands,
+    time: Res<Time>,
+    data: Res<ObjectUseData>,
+    settings: Res<InteractionSettings>,
+    mut bodies: Query<PlaceBody>,
+    props: Query<&UseProp>,
+    pivots: Query<(&ItemPivot, &Transform)>,
+    animators: Query<&Animator>,
+    mut overrides: Query<&mut PoseOverride>,
+) {
+    let table = data.table();
+    let blend_s = settings.0.carry_present_blend_s;
+    let dt = time.delta_secs();
+    for (drawn, user, space, active, hands, mut attach, mut host) in &mut bodies {
+        let Ok(a) = animators.get(drawn.animator) else { continue };
+        let family = table.frames.get(&user.skeleton);
+        let target = active
+            .zip(family)
+            .and_then(|(active, hands)| props.get(active.prop).ok().map(|p| (active.prop, prop_pose(p, a, hands, &drawn.frame, drawn.scale, space))));
+        match target {
+            Some((prop, pose)) => {
+                if !host.attached {
+                    host.attached = true;
+                    let drawn_prop = pivots
+                        .get(prop)
+                        .ok()
+                        .map(|(p, pt)| WorldTransform { pos: p.origin.offset(pt.translation), rotation: pt.rotation, scale: Vec3::ONE });
+                    host.blend = drawn_prop.map(|from| (from, 0.0));
+                }
+                let mut shown = pose;
+                if let Some((from, t)) = host.blend.as_mut() {
+                    *t += dt;
+                    let s = if blend_s <= 0.0 { 1.0 } else { *t / blend_s };
+                    shown = blend_pose(from, &pose, s);
+                    if s >= 1.0 {
+                        host.blend = None;
+                    }
+                }
+                attach.set_if_neq(HeldAttach(Some(shown)));
+            }
+            None if host.attached => {
+                host.attached = false;
+                host.blend = None;
+                attach.set_if_neq(HeldAttach(None));
+            }
+            None => {}
+        }
+        // Fingers: each grip's pose at its weight, after the graph's pose.
+        let resolved_on = (Arc::as_ptr(&a.asset.skeleton).addr(), data.generation());
+        if host.resolved_on != resolved_on {
+            host.resolved_on = resolved_on;
+            host.fingers.clear();
+        }
+        let host = &mut *host;
+        match (active, hands) {
+            (Some(_), Some(hands)) => {
+                for (pose, miss) in finger_overrides(table, &user.skeleton, hands, a, &mut host.fingers, &mut host.overrides) {
+                    warn!("held prop: hand pose {pose:?} not laid on the fingers ({miss:?})");
+                }
+            }
+            _ => host.overrides.clear(),
+        }
+        match overrides.get_mut(drawn.animator) {
+            Ok(mut o) => {
+                if o.joints != host.overrides {
+                    o.joints.clone_from(&host.overrides);
+                }
+            }
+            Err(_) if !host.overrides.is_empty() => {
+                commands.entity(drawn.animator).insert(PoseOverride { joints: host.overrides.clone() });
+            }
+            Err(_) => {}
+        }
+    }
+}
+
+/// The walkers' host: an NPC's drawn body (its mover's drawn root and body scale) for [`HeldDrawn`], on every
+/// walker the link gave a [`HeldHost`] (IN9).
+#[allow(clippy::type_complexity)]
+pub(crate) fn walker_drawn(
+    mut commands: Commands,
+    mut bodies: Query<(Entity, &sf_controller_bevy::Mover, Option<&mut HeldDrawn>), (With<crate::walkers::Walker>, With<HeldHost>)>,
+) {
+    for (e, mover, drawn) in &mut bodies {
+        let Some(animator) = mover.animator else { continue };
+        let now = HeldDrawn { animator, frame: mover.drawn_frame(), scale: mover.body_scale };
+        match drawn {
+            Some(mut d) => {
+                d.set_if_neq(now);
+            }
+            None => {
+                commands.entity(e).insert(now);
+            }
+        }
+    }
+}
+
+/// A holder link's presentation state (present from the grab to the let-go; a carried body that is no item
+/// placement has it without a [`HeldProp`]: spring only).
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeldPresent {
+    /// A carry use was asked for (its `ActiveUse` appears after the runtime's next step).
+    pub use_started: bool,
+}
+
+/// The facts of an item for the data layers (as the game's facts for a placement).
+#[must_use]
+pub fn item_facts(base: &ItemBase) -> ObjectFacts {
+    ObjectFacts { record: base.base.id.clone(), model: base.model.clone(), class: TagId::of(&base.base.kind.to_ascii_lowercase()) }
+}
+
+/// The link of a holder to the item `prop`: its class (the data layers' binding) and its carry use's gates.
+#[must_use]
+pub fn held_prop(prop: Entity, base: Option<&ItemBase>, defs: Option<&InteractionData>, table: &ObjectUseTable) -> HeldProp {
+    let class = base.zip(defs).and_then(|(b, d)| d.prop_class(&item_facts(b)).cloned());
+    let gates = class.as_ref().and_then(|c| table.use_of(c, CARRY_USE)).map(|u| u.gates).unwrap_or_default();
+    HeldProp { prop, class, gates }
+}
+
+/// The carry use of the held prop's class, if the table has one.
+#[must_use]
+pub fn carry_use(table: &ObjectUseTable, held: &HeldProp) -> Option<RecordId> {
+    held.class.as_ref().and_then(|c| table.use_of(c, CARRY_USE)).map(|u| u.id.clone())
+}
+
+/// Starts `use_id` on `holder` for the carried `body` (in `world`): the use's inputs, anchored at the body's
+/// pose, and the request. False when the body has no pose or bounds (nothing sent).
+#[allow(clippy::too_many_arguments, clippy::default_trait_access)] // the tags' SmallVec is not a dependency here
+pub fn start_use(
+    commands: &mut Commands,
+    starts: &mut MessageWriter<StartUse>,
+    holder: Entity,
+    held: &HeldProp,
+    use_id: RecordId,
+    world: &PhysicsWorld,
+    body: BodyId,
+    is_user: bool,
+) -> bool {
+    let (Some(pose), Some((min, max))) = (world.pose(body), world.local_bounds(body)) else { return false };
+    let space = UseSpace::new(pose.pos);
+    let prop_world = Frame { translation: Vec3::ZERO, rotation: pose.rotation };
+    let mut c = commands.entity(holder);
+    c.insert((space, HolderBones::default(), UseClock::default(), HeldPresent { use_started: true }));
+    c.insert_if_new((HeldHost::default(), HeldAttach(None)));
+    if !is_user {
+        c.insert(ObjectUser { skeleton: HUMANOID_FAMILY.into(), right_handed: true, tags: Default::default() });
+    }
+    starts.write(StartUse { holder, prop: held.prop, use_id, prop_world, bounds: Bounds { min, max } });
+    true
+}
+
+/// A use that ended on its own lets go of the carried prop: dropped with the use's velocity (the hand's ×
+/// `interact.use.drop_velocity_mul`), released at rest; `stow` is not built for carried props (dropped). A
+/// stopped use (a camera switch, a let-go) leaves the carrier alone. Every holder's warnings are logged here.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn ends(
+    mut commands: Commands,
+    mut ended: MessageReader<UseEnded>,
+    mut warnings: MessageReader<UseWarning>,
+    bodies: Query<&Holder, With<HeldProp>>,
+    mut carry: MessageWriter<CarryInput>,
+) {
+    for w in warnings.read() {
+        warn!("object use {} on {:?}: {:?}", w.use_id.as_str(), w.holder, w.problem);
+    }
+    for end in ended.read() {
+        let Ok(holder) = bodies.get(end.holder) else { continue };
+        let velocity = match end.outcome {
+            UseOutcome::Stopped => continue,
+            UseOutcome::Dropped { velocity } => velocity,
+            UseOutcome::Released => Vec3::ZERO,
+            UseOutcome::Stowed => {
+                info!("held prop: stow is not built for carried props; dropped");
+                Vec3::ZERO
+            }
+        };
+        if holder.carrier.held().is_some() {
+            carry.write(CarryInput::Release { holder: end.holder, velocity });
+        }
+        commands.entity(end.holder).insert((HeldPresent { use_started: false }, HeldAttach(None)));
+    }
 }

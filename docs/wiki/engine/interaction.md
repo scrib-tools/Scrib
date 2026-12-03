@@ -126,12 +126,16 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `sf_interaction_bevy::HeldProp { prop, class, gates }`, the class from the data layers' bindings on the pivot's
   `ItemBase`). The class's `<class>.carry` use names a `sf.interact.carry_class` (speed, sprint, roll; base mod
   `one_hand`/`pole`/`two_hand`) that `carry_commands` applies in both views. Third person + a carried prop with a carry
-  use: the use runs; `mw_player_bevy/src/held.rs` feeds bones and the clip clock, plays the use clip on the upper (or
-  full) montage slot, and after Evaluate puts the prop on the hand bone (`HeldAttach` → `Carrier::set_attached`: the
+  use: the use runs; the shared host (`mw_walkers_bevy/src/held_host.rs`; the player body's `HeldDrawn` from
+  `mw_player_bevy/src/held.rs`) feeds bones and the clip clock, plays the use clip on the upper (or full) montage slot, and after Evaluate puts the prop on the hand bone (`HeldAttach` → `Carrier::set_attached`: the
   body is kinematic on that pose, no spring), blended over `interact.carry.present_blend_s`; finger poses go through
   `sf_anim_bevy::PoseOverride`; `grip.rs` takes the use's hand IK (ledge > use > brace). First person, a drag or no
   carry use: the spring. A camera switch `StopUse`s / restarts the use; the grab and `HeldProp` stay. A use ending
   on its own releases the prop (`CarryInput::Release`).
+- **NPC held props (IN9a)**: `mw_walkers_bevy/src/npc_hold.rs` `HoldProp { holder, prop }` gives a walker a
+  `Holder` and grabs the item's body (`CarryInput::GrabBody`); the same link starts its carry use at once (NPCs are
+  always third person, never the spring) and the shared host (`held_host.rs` `HeldHostPlugin`; each host writes
+  `HeldDrawn`) draws it in the hand. `LetGo` puts it down. No carry use or too heavy: let go at once.
 - **Activation pipeline** (module docs `sf_interaction_bevy/src/activate.rs:1`): `ActivateCommand` (the game's
   Use press, `input.rs:132`) is validated in `InteractionSystems::Activate` (`activate.rs:269`) and becomes a
   script `Activated`; scripts may answer "handled"; `ActivationSystems::Collect / Gates / Default` (`Update`,

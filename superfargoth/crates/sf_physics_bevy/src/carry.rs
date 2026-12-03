@@ -89,6 +89,9 @@ pub enum CarryInput {
     /// Let go with this velocity (m/s, world): a use's end decided it (dropped by a stagger with the
     /// hand's velocity, put down by its clip at rest; IN35). Feedback: `Dropped`.
     Release { holder: Entity, velocity: bevy_math::Vec3 },
+    /// Grab this body of the holder's active world at its centre, without a pick: an AI holder picking up
+    /// what its plan chose (IN9). Feedback as `Grab`.
+    GrabBody { holder: Entity, body: BodyId },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -179,12 +182,19 @@ fn apply_inputs(
         | CarryInput::Drop(e)
         | CarryInput::Throw(e)
         | CarryInput::Rotate { holder: e, .. }
-        | CarryInput::Release { holder: e, .. }) = *input;
+        | CarryInput::Release { holder: e, .. }
+        | CarryInput::GrabBody { holder: e, .. }) = *input;
         let Ok(mut h) = holders.get_mut(e) else { continue };
-        let ws = if matches!(input, CarryInput::Grab(_)) { active.clone() } else { h.worldspace.clone() };
+        let ws = if matches!(input, CarryInput::Grab(_) | CarryInput::GrabBody { .. }) { active.clone() } else { h.worldspace.clone() };
         let Some(w) = ws.as_ref().and_then(|ws| physics.worlds.get_mut(ws)) else { continue };
         let outcome = match *input {
-            CarryInput::Grab(_) => match h.carrier.grab(w) {
+            CarryInput::Grab(_) | CarryInput::GrabBody { .. } => match match *input {
+                CarryInput::GrabBody { body, .. } => match w.pose(body) {
+                    Some(pose) => h.carrier.grab_body(w, body, pose.pos),
+                    None => GrabResult::Nothing,
+                },
+                _ => h.carrier.grab(w),
+            } {
                 GrabResult::Grabbed { mode, mass, .. } => {
                     h.worldspace = ws;
                     Some(CarryOutcome::Grabbed { mode, mass })

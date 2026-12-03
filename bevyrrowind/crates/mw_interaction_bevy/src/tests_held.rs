@@ -50,7 +50,8 @@ fn holding() -> (App, Entity, Entity) {
         .insert_resource(ActiveWorldspace(Some(ws.clone())))
         .insert_resource(PackVocabulary(mw_interaction::data::vocabulary()))
         .init_resource::<PlayerView>()
-        .add_systems(Update, (crate::held::link, crate::held::ends).chain().after(PhysicsSystems::Carry).before(ObjectUseSystems::Step))
+        .add_systems(Update, crate::held::link.after(PhysicsSystems::Carry).before(ObjectUseSystems::Step))
+        .add_systems(Update, mw_player_bevy::held::ends.after(crate::held::link))
         .add_systems(Update, bones.before(ObjectUseSystems::Step).after(crate::held::link));
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");

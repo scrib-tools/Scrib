@@ -30,6 +30,7 @@ pub mod door_openers;
 pub mod door_pass;
 pub mod greeting;
 pub mod held_host;
+pub mod npc_hold;
 pub mod head_track;
 pub mod hurt;
 pub mod in_view;
