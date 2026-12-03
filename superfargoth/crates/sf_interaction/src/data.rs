@@ -25,14 +25,16 @@ pub const BIND_KIND: &str = "sf.interact.bind";
 /// Record kind of a verb of the vocabulary ([`VerbData`]).
 pub const VERB_KIND: &str = "sf.interact.verb";
 
-/// Registers the three kinds (the adapter calls this from its `ContentAdapter::register_kinds`).
+/// Registers the three kinds and the object-use kinds ([`crate::object_use::register_kinds`]); the adapter
+/// calls this from its `ContentAdapter::register_kinds`.
 ///
 /// # Errors
 /// A kind name already registered with another type.
 pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<DefData>(DEF_KIND)?;
     db.register_serde::<BindData>(BIND_KIND)?;
-    db.register_serde::<VerbData>(VERB_KIND)
+    db.register_serde::<VerbData>(VERB_KIND)?;
+    crate::object_use::register_kinds(db)
 }
 
 /// A tag filter by name.
@@ -134,6 +136,9 @@ pub struct DefData {
     pub carry: Option<CarryData>,
     /// `Some` replaces the code default's; absent keeps it.
     pub destructible: Option<DestructibleDef>,
+    /// The object's `sf.interact.prop_class` (object use, OU3): what its uses and grips are. Not part of the
+    /// def: a layer with only this keeps the code default.
+    pub prop_class: Option<String>,
 }
 
 /// What a binding matches: exactly one key.
@@ -242,6 +247,16 @@ pub enum Problem {
     MissingDef,
     /// A binding's `match` has no key, or more than one.
     MatchKeys,
+    /// Object use: a grip, pivot, keep rule or hinge names a keypoint its class lacks.
+    UnknownKeypoint,
+    /// Object use: a grip names a hand pose nobody defined.
+    UnknownPose,
+    /// Object use: a use's id names a prop class nobody defined.
+    UnknownClass,
+    /// Object use: `then` names a use nobody defined.
+    UnknownUse,
+    /// A value out of range or malformed (an axis, a bounds expression, grips that don't match `hands`).
+    BadValue,
 }
 
 /// One skipped entry: logged once as a warning, collected for the mod report.
@@ -270,6 +285,8 @@ pub struct Layer {
     pub adverts: Vec<(TagId, Option<f32>)>,
     pub carry: Option<CarryDef>,
     pub destructible: Option<DestructibleDef>,
+    /// The object's prop class record (object use; resolved by the shell, not overlaid on the def).
+    pub prop_class: Option<RecordId>,
 }
 
 /// A validated slotless verb entry.
@@ -458,6 +475,7 @@ pub fn compile(record: &RecordId, data: &DefData, vocab: &Vocabulary) -> (Layer,
         adverts,
         carry,
         destructible: data.destructible.clone(),
+        prop_class: data.prop_class.as_deref().map(RecordId::new),
     };
     (layer, c.issues)
 }

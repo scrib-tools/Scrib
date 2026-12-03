@@ -1,0 +1,115 @@
+//! OU3: the base mod's object-use file (`mw_mods/data/records/object_use.ron`): it validates with no issue, every
+//! binding's layer names a class with uses, every grip's pose exists for the humanoid skeleton; over a real install
+//! (skips without one) every binding matches records and every matched record resolves its class. Counts printed.
+
+use std::collections::BTreeMap;
+
+use sf_interaction::TagId;
+use sf_interaction::data::{BindData, ObjectFacts, register_kinds};
+use sf_interaction_bevy::{InteractionData, ObjectUseData};
+use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
+
+use crate::data::PackVocabulary;
+
+const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
+const SKELETON: &str = "humanoid";
+
+fn apply(db: &mut RecordDb) {
+    register_kinds(db).expect("interaction kinds");
+    let src = db.add_source("mw", &[]);
+    let outcome = apply_record_file(db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron parses");
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+}
+
+fn rebuilt(db: &RecordDb) -> bevy_app::App {
+    let mut app = crate::tests::app();
+    app.insert_resource(PackVocabulary(mw_interaction::data::vocabulary()));
+    crate::data::rebuild(app.world_mut(), db);
+    app
+}
+
+#[test]
+fn the_base_mod_object_uses_validate_and_every_binding_names_a_class_with_uses() {
+    let mut db = RecordDb::new();
+    apply(&mut db);
+    let app = rebuilt(&db);
+    let uses = app.world().resource::<ObjectUseData>();
+    assert!(uses.issues().is_empty(), "{:?}", uses.issues());
+    let defs = app.world().resource::<InteractionData>();
+    assert!(defs.issues().is_empty(), "{:?}", defs.issues());
+    let t = uses.table();
+    println!("object use: {} classes, {} uses, {} hand poses, {} hand frames", t.classes.len(), t.uses.len(), t.poses.len(), t.frames.len());
+    for class in ["cup", "bottle", "chair", "stool", "broom", "book", "hammer", "bucket"] {
+        let id = RecordId::new(class);
+        assert!(t.class(&id).is_some(), "{class}: no class");
+        let names: Vec<&str> = t.uses_of(&id).map(sf_interaction::object_use::ObjectUse::name).collect();
+        println!("  {class}: {names:?}");
+        assert!(!names.is_empty(), "{class}: no use");
+    }
+    // Every grip's pose exists for the humanoid skeleton; every keep target's body point exists.
+    let frame = &t.frames[SKELETON];
+    for u in t.uses.values() {
+        for g in &u.grips {
+            let pose = g.pose.as_deref().expect("every shipped grip names a pose");
+            assert!(t.pose(pose, SKELETON).is_some(), "{}: pose {pose} has no {SKELETON} version", u.id);
+        }
+        for k in &u.keep {
+            if let sf_interaction::object_use::Toward::Body(point) = &k.toward {
+                assert!(frame.points.contains_key(point), "{}: body point {point}", u.id);
+            }
+        }
+    }
+    // Every layer that names a class names a defined one, and every binding reaches such a layer.
+    let classes: Vec<(String, String)> = defs.prop_classes().map(|(l, c)| (l.as_str().to_owned(), c.as_str().to_owned())).collect();
+    assert_eq!(classes.len(), 8, "{classes:?}");
+    for (layer, class) in &classes {
+        assert!(t.class(&RecordId::new(class)).is_some(), "{layer}: class {class}");
+    }
+    for (id, bind) in db.iter::<BindData>() {
+        assert!(classes.iter().any(|(l, _)| l == bind.def.as_str()), "{id}: binds {} which names no class", bind.def);
+    }
+}
+
+#[test]
+fn over_a_real_install_every_binding_matches_records_and_each_resolves_its_class() {
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("the install mounts").vfs;
+    let mut db = mw_records::load(&vfs, &install.game_files()).expect("the records load").db;
+    apply(&mut db);
+    let app = rebuilt(&db);
+    let defs = app.world().resource::<InteractionData>();
+    let uses = app.world().resource::<ObjectUseData>();
+    let mut ids: Vec<(String, &str)> = Vec::new();
+    ids.extend(db.iter::<tes3::esp::MiscItem>().map(|(id, _)| (id.as_str().to_owned(), "misc")));
+    ids.extend(db.iter::<tes3::esp::Static>().map(|(id, _)| (id.as_str().to_owned(), "stat")));
+    ids.extend(db.iter::<tes3::esp::Book>().map(|(id, _)| (id.as_str().to_owned(), "book")));
+    ids.extend(db.iter::<tes3::esp::RepairItem>().map(|(id, _)| (id.as_str().to_owned(), "repa")));
+    let mut per_class: BTreeMap<String, usize> = BTreeMap::new();
+    for (id, class) in &ids {
+        let facts = ObjectFacts { record: RecordId::new(id), model: None, class: TagId::of(class) };
+        if let Some(c) = defs.prop_class(&facts) {
+            assert!(uses.table().class(c).is_some(), "{id}: class {c} not defined");
+            *per_class.entry(c.as_str().to_owned()).or_default() += 1;
+        }
+    }
+    println!("records per prop class: {per_class:?}");
+    for (id, bind) in db.iter::<BindData>() {
+        let hits = match (&bind.matcher.prefix, &bind.matcher.class) {
+            (Some(prefix), _) => ids.iter().filter(|(i, _)| i.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase())).count(),
+            (None, Some(class)) => ids.iter().filter(|(_, c)| c == class).count(),
+            _ => 0,
+        };
+        println!("  {id}: {hits} records");
+        if hits == 0
+            && let Some(stem) = bind.matcher.prefix.as_deref().and_then(|p| p.rsplit('_').next())
+        {
+            let near: Vec<&str> = ids.iter().map(|(i, _)| i.as_str()).filter(|i| i.to_ascii_lowercase().contains(stem)).take(12).collect();
+            println!("    records with {stem:?}: {near:?}");
+        }
+        assert!(hits > 0, "{id}: matches no record of the install");
+    }
+    assert_eq!(per_class.len(), 8, "every class has records: {per_class:?}");
+}

@@ -24,7 +24,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use sf_interaction::data::{ObjectFacts, Vocabulary, slot_keys};
 use sf_interaction::{InteractableDef, SlotKind, TagId};
-use sf_interaction_bevy::{InteractionData, Resolved, rebuild_interaction_data};
+use sf_interaction_bevy::{InteractionData, ObjectUseData, Resolved, rebuild_interaction_data, rebuild_object_use_data};
 use sf_records::RecordDb;
 use sf_world::Placement;
 use smallvec::SmallVec;
@@ -156,18 +156,39 @@ pub(crate) fn vocabulary(world: &World) -> Vocabulary {
 
 /// Rebuilds the interaction data from `db` over the [`PackVocabulary`] and logs the skipped entries
 /// when it changed. Returns whether it changed (then `InteractionDataChanged` is sent).
+///
+/// The object-use table (`sf.interact.use` and its kinds, OU1) is rebuilt from the same db each time, over the
+/// same vocabulary, and logs its own skipped rows when it changed (`ObjectUseChanged`).
 pub fn rebuild(world: &mut World, db: &RecordDb) -> bool {
     let base = world.get_resource::<PackVocabulary>().map(|v| v.0.clone()).unwrap_or_default();
-    if !rebuild_interaction_data(world, db, &base) {
-        return false;
+    let changed = rebuild_interaction_data(world, db, &base);
+    if changed {
+        let data = world.resource::<InteractionData>();
+        log_issues(data.issues());
+        info!("interact: {} interaction def layers, {} issues", data.layer_count(), data.issues().len());
     }
-    let data = world.resource::<InteractionData>();
-    for issue in data.issues() {
+    let vocab = vocabulary(world);
+    if rebuild_object_use_data(world, db, &vocab) {
+        let data = world.resource::<ObjectUseData>();
+        log_issues(data.issues());
+        let t = data.table();
+        info!(
+            "interact: object use: {} prop classes, {} uses, {} hand poses, {} hand frames, {} issues",
+            t.classes.len(),
+            t.uses.len(),
+            t.poses.len(),
+            t.frames.len(),
+            data.issues().len()
+        );
+    }
+    changed
+}
+
+fn log_issues(issues: &[sf_interaction::data::DataIssue]) {
+    for issue in issues {
         let source = issue.source.as_deref().unwrap_or("?");
         warn!("interact: {source}: {} {} `{}`: {} (entry skipped)", issue.record_kind, issue.record, issue.field, issue.message);
     }
-    info!("interact: {} interaction def layers, {} issues", data.layer_count(), data.issues().len());
-    true
 }
 
 /// The host's load step: the interaction data from the loaded records.

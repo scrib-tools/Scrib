@@ -52,11 +52,13 @@ pub mod index;
 pub mod light;
 pub mod noise;
 pub mod npc;
+pub mod object_use;
 pub mod params;
 pub mod prompt;
 pub mod rest;
 pub mod rules;
 pub mod spot;
+pub mod use_run;
 pub mod states;
 pub mod verbs;
 pub mod world_change;
@@ -128,6 +130,8 @@ mod tests_light;
 mod tests_measure;
 #[cfg(test)]
 mod tests_noise;
+#[cfg(test)]
+mod tests_object_use;
 #[cfg(test)]
 mod tests_prompt;
 #[cfg(test)]

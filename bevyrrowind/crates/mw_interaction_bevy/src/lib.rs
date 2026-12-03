@@ -136,6 +136,8 @@ mod tests_noise;
 #[cfg(test)]
 mod tests_owner;
 #[cfg(test)]
+mod tests_object_use;
+#[cfg(test)]
 mod tests_reach;
 
 use std::collections::BTreeMap;

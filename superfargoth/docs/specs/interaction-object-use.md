@@ -1,6 +1,6 @@
 # Interaction: using objects (grips, uses, hand poses as hot-reloaded data)
 
-Status: design 2026-12-03 (research pass, docs only). Part of [interaction.md](interaction.md); extends
+Status: design 2026-12-03; OU0-OU3 built 2026-12-03 ("As built"). Part of [interaction.md](interaction.md); extends
 [interaction-carry.md](interaction-carry.md) (`HeldProp`, `CarryDef.grips`) and rides on
 [interaction-data.md](interaction-data.md) (record kinds, mod layers, dev reload). Replaces the motion-generation
 plan for a prop table in the generator repo (MG7b, `motiongen/props.toml`, never written). Lane roadmap:
@@ -35,7 +35,7 @@ plan for a prop table in the generator repo (MG7b, `motiongen/props.toml`, never
 |---|---|---|
 | Bevy 0.20 | `file_watcher` hot-reloads one typed asset per handle (`examples/asset/hot_asset_reloading.rs`); no notion of mods patching one record, no grip, prop or hand-IK system (Bevy's `AnimationGraph` has no IK; wiki [animation](../../../docs/wiki/engine/animation.md) "Bevy features used") | reload: ours already covers it (next row); grips: build |
 | Our pipeline | `sf_records` record files (RON, TOML) with define/patch/delete and mod layers; dev reload already wired: `sf_vfs` watcher (`mw_boot_bevy/src/hot_reload.rs`) → `LiveRecords` replaced → `sf.interact.*` rebuilt ([interaction-data.md](interaction-data.md) "Reload, saves, net") | **reuse**: three new record kinds on the same path, no new loader or watcher |
-| Our IK | `sf_anim` ops `HandIk`, `FullBodyIk`, `LimbIk`, `two_bone_ik` (`sf_anim/src/ik.rs:138`); host grip feed `mw_player_bevy/src/grip.rs` (ledge, wall brace; IN3d adds seats) | **reuse**; held props become a fourth grip source |
+| Our IK | graph ops `HandIk` (target slot + weight param; compiles to a `LimbIk`), `FullBodyIk` (`sf_anim_graph/src/asset.rs`), solver `two_bone_ik` (`sf_anim/src/ik.rs:138`); host grip feed `mw_player_bevy/src/grip.rs` (ledge, wall brace) writes the `hand_l`/`hand_r` targets and `hand_ik_l`/`hand_ik_r` weights (`mw_graphs` `build.rs`) of the player, dummy and NPC fighters only (corrected 2026-12-03 OU0: the ops are `sf_anim_graph`'s, not `sf_anim`'s) | **reuse**; held props become a fourth grip source |
 | Our attach | rigid props on a socket joint (`held.rs`, wiki [characters](../../../docs/wiki/engine/characters.md) "Held items"; MG7a one-prop hand attach in preview) | **reuse**, offset now read from the use's grip |
 | Our defs | `CarryDef { grips: SmallVec<[Grip; 2]>, .. }`, `Grip { local: Frame }` (`sf_interaction/src/def.rs:260-275`): a frame, no use, hand side, finger pose or orientation rule | **extend**: `CarryDef.grips` becomes the `carry` use of this spec |
 | Crates | `bevy_mod_inverse_kinematics` 0.13 lists Bevy 0.20 in its README (MIT/Apache; positional + pole targets, no multi-effector or fingers); `bevy_fabrik` (Bevy 0.15), `bevy_ik` (Bevy 0.9, WIP) stale | not needed: our IK already runs in the graph |
@@ -59,14 +59,16 @@ found (searched; titles only), so they are not claimed here.
 
 ## Model
 
-Three record kinds, registered by `sf_interaction::data::register_kinds` beside `sf.interact.def`. Names, never
-hashes; every number a field. Units: m, degrees in files (radians in memory).
+Four record kinds (`sf.interact.prop_class`, `sf.interact.use`, `sf.anim.hand_pose`, `sf.anim.hand_frame`), registered
+by `sf_interaction::data::register_kinds` beside `sf.interact.def` (so every adapter that registers IN48's kinds has
+them). Names, never hashes; every number a field. Units: m, degrees in files (radians in memory).
 
 **`sf.interact.prop_class`**: a kind of object, independent of any game's model ids.
 - `keypoints`: named points (and optional axes) in the class frame. A value is a point, or an **expression over the
   model's cooked bounds** (`"top"`, `"bottom+0.02"`, `"centre"`, `"max_x"`), as `furniture.toml` already does for
   furniture sizes (MQ22), so one `cup` class fits every cup model of a pack without per-model numbers. Common names:
-  `opening`, `base`, `handle`, `head`, `tip`, `seat`, `back_top`, `spine` (book). `up` is an axis (default +Z).
+  `opening`, `base`, `handle`, `head`, `tip`, `seat`, `back_top`, `spine` (book). `up` is an axis (default +Y, the
+  framework's up; corrected 2026-12-03 OU0, was +Z).
 - `mass_class`, `material` come from the def as today; the class only names geometry.
 
 **`sf.interact.use`**: one use of one class, record id `<class>.<use>` (`cup.drink`, `chair.pull_out`).
@@ -99,31 +101,34 @@ bone → palm frame offset per side (one record per skeleton, `sf.anim.hand_fram
 **Bindings**: which models or base records are which class goes through IN48's bindings (base id, model path, tag),
 so a pack or mod maps its tankards, cups and goblets to `cup` without touching grips.
 
-Example file (pack base mod, `data/interact/object-use.toml`; illustrative, OU0 fixes the field names):
+Example (a record file of the pack's base mod; RON, or TOML through `sf_records`' `[[define]]` form, same fields;
+OU0 fixed the names):
 
-```toml
-[prop_class.cup]
-keypoints = { opening = "top", base = "bottom", body = "centre" }
-
-[use."cup.carry"]
-hands = "either"
-grips.main = { at = "body", palm = { t = [0.0, 0.0, -0.04], r = [0, 90, 0] }, pose = "wrap_cyl", curl = 0.9, pivot = "body", twist = 180 }
-keep = [{ axis = "up", toward = "world_up", within = 15 }]
-clips = "use.carry.cup"
-
-[use."cup.drink"]
-hands = "either"
-grips.main = { at = "body", palm = { t = [0.0, 0.0, -0.04], r = [0, 90, 0] }, pose = "wrap_cyl", curl = 1.0 }
-keep = [{ keypoint = "opening", toward = "bone:mouth", during = "tilt" }]
-clips = "use.drink.cup"
-
-[use."chair.pull_out"]
-hands = "both"
-grips.left  = { at = "back_top", palm = { t = [-0.18, 0.0, 0.0], r = [0, 0, -90] }, pose = "hook_handle", curl = 0.8 }
-grips.right = { at = "back_top", palm = { t = [0.18, 0.0, 0.0],  r = [0, 0, 90] },  pose = "hook_handle", curl = 0.8 }
-prop_motion = { slide = { axis = "-z", distance = 0.4 } }
-then = "slot:sit"
-clips = "use.pull_out.chair"
+```ron
+[
+  define(kind: "sf.interact.prop_class", id: "cup", value: (keypoints: { "opening": "top", "base": "bottom", "body": "centre" })),
+  define(kind: "sf.interact.use", id: "cup.carry", value: (
+    hands: either,
+    grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.04), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
+    keep: [(axis: "up", toward: "world_up", within: 15.0)],
+    clips: "use.carry.cup",
+  )),
+  define(kind: "sf.interact.use", id: "cup.drink", value: (
+    grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.04), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 1.0) },
+    keep: [(keypoint: "opening", toward: "bone:mouth", during: "tilt")],
+    clips: "use.drink.cup",
+  )),
+  define(kind: "sf.interact.use", id: "chair.pull_out", value: (
+    hands: both,
+    grips: {
+      "left":  (at: "back_top", palm: (t: (-0.18, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
+      "right": (at: "back_top", palm: (t: (0.18, 0.0, 0.0),  r: (0.0, 0.0, 90.0)),  pose: "hook_handle", curl: 0.8),
+    },
+    prop_motion: slide(axis: "-z", distance: 0.4),
+    then: "slot:sit",
+    clips: "use.pull_out.chair",
+  )),
+]
 ```
 
 ## Runtime
@@ -164,7 +169,6 @@ Framework defaults; per-use data overrides where it has a field.
 |---|---|---|---|---|
 | `interact.use.grip_blend_s` | s | 0.15 | 0.0-1.0 | Guess |
 | `interact.use.keep_max_wrist_deg` | deg | 60 | 0-120 | Guess |
-| `interact.use.keep_max_forearm_deg` | deg | 30 | 0-90 | Guess |
 | `interact.use.drop_velocity_mul` | ratio | 1.0 | 0-2 | Guess |
 
 ## Cost, net, save
@@ -189,6 +193,56 @@ pull-out) is the animation lane's (AN27, AN29), against these records.
 | OU5 | Test scene `level-object-use`: table, cup, chair, broom; one NPC runs carry → drink → put down, pull out → sit; dev reload live | levels, `mw_exterior_bevy` | OU2, OU3, AN27 clips | reachability test over the scene's records; owner IN-OU |
 
 IN35 (player) and IN9 (NPC) build on OU2 instead of MG7b; MG7b's runtime grip table is this spec.
+
+### As built
+
+- **OU0 (2026-12-03)** `sf_interaction/src/object_use.rs` (tests `tests_object_use.rs`). File form `PropClassData`,
+  `UseData`, `HandPoseData`, `HandFrameData`; compiled `ObjectUseTable::from_db(db, vocab)` → classes, uses, poses,
+  frames + `DataIssue`s (new `Problem`s `UnknownKeypoint`, `UnknownPose`, `UnknownClass`, `UnknownUse`, `BadValue`).
+  Field decisions: `grips` keys are `main` for one hand (`right`, `left`, `either`) and `left` + `right` for `both`
+  (anything else skips the use); rotations `[x, y, z]` Euler degrees applied X, Y, Z; a grip's `at` / `pivot` is a
+  keypoint name, else a bounds expression, else a point; `keep` names exactly one of `axis` (`up`, `down`, `±x`..) /
+  `keypoint` (its direction from the class centre), `toward` = `world_up`, `world_down` or `bone:<point>`;
+  `prop_motion` = `follow_hand`, `slide(axis, distance)`, `hinge(axis, at, angle)`, `none`; `then` = a use id or
+  `slot:<verb>`. **Bounds expressions:** `anchor (±metres[x|y|z])*`, anchors `centre`/`center`, `top`, `bottom`
+  (faces along `up`), `min_x`..`max_z`; an offset without an axis letter runs along `up` (`"bottom+0.02"`).
+  **Hand poses** are authored for the right hand, joint rotations relative to the bind pose (or a one-frame clip);
+  the left mirrors through the family's `sf.anim.hand_frame` `mirror` map. **`sf.anim.hand_frame`** (id = skeleton
+  family): `left_bone`, `right_bone`, palm frames `left`/`right`, `mirror`, and named body `points` (`mouth` = a bone
+  + offset) that `bone:<point>` targets name, so no skeleton bone name lives in a use. Skipping: a use whose class,
+  grips or grip point is bad is skipped; an unknown pose drops to no pose, curl outside 0-1 is clamped, a bad `keep`
+  rule or `then` is dropped, each with one issue.
+- **OU1 (2026-12-03)** `sf_interaction_bevy/src/object_use.rs`: `ObjectUseData` (the table in an `Arc`, issues,
+  generation), `rebuild_object_use_data` → one `ObjectUseChanged` when the table changed. The game's
+  `mw_interaction_bevy::data::rebuild` (load and dev record reload, `exterior.rs` `reload_interaction_data`) rebuilds
+  it from the same db over the interaction vocabulary and logs its skipped rows; so does the base mod's file once it
+  is mounted from disk (`MwAdapter::with_builtin_from_disk`, dev builds).
+- **OU2 (2026-12-03)** core maths `sf_interaction/src/use_run.rs` (`UseRun::advance` marks → edges, `prop_in_hand`,
+  `hand_on_grip`, `faced_grip` pivot/twist, `keep_correction`, `track_offset`/`track_progress`); shell runtime in
+  `object_use.rs`, `Update` set `ObjectUseSystems::Step` (per frame, not per tick: a prop must follow the drawn
+  hand). **Inputs** the host writes: `ObjectUser` (skeleton family, handedness, tags for `users`), `HolderBones`
+  (world frames of the hand bones and body-point bones), `UseClock` (the playing use clip's marks, as
+  `UseTimeline`, and playhead). **Messages in** `StartUse`, `InterruptUse`; **out** `UseEnded` (`Released`,
+  `Dropped { velocity }`, `Stowed`), `UseNext` (`then`), `UseWarning` (`UseProblem`: unknown use/class, no hand
+  frame, missing bone, not a user, busy, **no clip**, **no `attach` mark**, `keep` unmet; once per run, the game
+  logs them). **Outputs** `UseProp { world, placement: Rest | InHand { side, offset } | Track }` on the prop and
+  `UseHands { ik, pose }` (hand bone world targets + weights, finger pose + `curl × blend`) on the holder. Marks
+  replace events: the shell derives `attach` / `release` edges from the clip's marks and the playhead (deterministic,
+  testable with synthetic timelines); windows gate `keep.during`. `keep` rules turn the carrying hand about its
+  wrist up to `interact.use.keep_max_wrist_deg` (in rule order, sharing the budget) and the turned hand becomes
+  that hand's IK target. **Not built:** the forearm share (`keep_max_forearm_deg` not declared: HandIk solves a
+  position and a hand rotation, there is no forearm twist to drive); finger poses are an output only (the graph has
+  no finger-pose layer yet: the host applies `UseHands.pose`, IN35/IN9); `hinge` tracks are computed but untested.
+- **OU3 (2026-12-03)** pack data `bevyrrowind/crates/mw_mods/data/records/object_use.ron` (in `BASE_RECORDS`, so dev
+  builds mount it from disk and hot-reload it): `sf.anim.hand_frame` `humanoid` (Bip01 hands; palm rotation from the
+  rig's measured axes, fingers along the hand's local +X and the palm facing local -Z on every humanoid skeleton,
+  `mw_graphs` tests/it/real_install.rs; palm offsets Guess), 6 hand poses (`flat_palm`, `wrap_cyl`, `pole_two_hand`,
+  `hook_handle`, `pinch`, `flat_support`; curls Guess), 8 classes (cup, bottle, chair, stool, broom, book, hammer,
+  bucket; tankards bind to `cup`), 14 uses, 15 bindings. **Bindings**: a def layer field `prop_class`
+  (`DefData.prop_class`, `Layer.prop_class`; not overlaid on the def, so a layer with only it keeps the code default)
+  reached through IN48's `sf.interact.bind` (prefix or class tag); `InteractionData::prop_class(facts)`.
+  **Seat frame**: the host passes a seat's measured facing as the prop frame (front +Z), so `back_top =
+  "top&min_z+0.03z-0.03"` and `pull_out` slides along -Z; bounds expressions gained `&` (several anchors) for it.
 
 ## Sources (read 2026-12-03)
 

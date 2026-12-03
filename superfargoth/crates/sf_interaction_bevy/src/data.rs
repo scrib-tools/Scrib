@@ -114,6 +114,17 @@ impl InteractionData {
         }
     }
 
+    /// The object's prop class (object use): the `prop_class` of the layer that applies to `facts`.
+    #[must_use]
+    pub fn prop_class(&self, facts: &ObjectFacts) -> Option<&RecordId> {
+        self.layer_for(facts).and_then(|id| self.layers.get(id)).and_then(|l| l.prop_class.as_ref())
+    }
+
+    /// Every layer that names a prop class: (layer id, class).
+    pub fn prop_classes(&self) -> impl Iterator<Item = (&RecordId, &RecordId)> {
+        self.layers.iter().filter_map(|(id, l)| l.prop_class.as_ref().map(|c| (id, c)))
+    }
+
     /// The def for `facts` over the hook's `code` default (cached until the next rebuild).
     pub fn resolve(&mut self, facts: &ObjectFacts, code: Option<&InteractableDef>) -> Resolved {
         let Some(layer_id) = self.layer_for(facts).cloned() else { return Resolved::Code };

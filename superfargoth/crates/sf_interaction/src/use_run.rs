@@ -1,0 +1,229 @@
+//! Running an object use (interaction-object-use.md "Runtime", OU2), Bevy-free: the clip timeline's marks
+//! read as edges ([`UseRun::advance`]), and the maths that turn a use's grips into the prop's pose in the hand,
+//! the other hand's IK target, `keep` corrections and prop tracks. The shell (`sf_interaction_bevy::object_use`)
+//! feeds the holder's animated bones and the playing clip's playhead each tick.
+//!
+//! Frames compose as rigid transforms: `a * b` is `b` expressed in `a`'s parent ([`compose`]).
+//!
+//! **Timing lives in the clip, place in the data** (UE Motion Warping split): the use clip carries only marks,
+//! `attach` (the prop joins the grip hand), `contact.<left|right>` (that hand reaches its grip), `release` (the prop
+//! leaves the hands) and named windows (`tilt`, `sweep`) the `keep` rules' `during` name. A clip without
+//! `attach` attaches at its start; without `release` the use holds until ended; the shell logs both once.
+
+use glam::{Quat, Vec3};
+
+use crate::def::Frame;
+use crate::object_use::{Bounds, KeepRule, KeepSubject, PropClass, PropMotion, UseGrip};
+
+/// The clip mark names a use clip carries.
+pub const MARK_ATTACH: &str = "attach";
+/// Prefix of a hand's contact mark (`contact.left`, `contact.right`).
+pub const MARK_CONTACT: &str = "contact.";
+pub const MARK_RELEASE: &str = "release";
+
+/// One mark of the use clip: a point (`end == None`) or a window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClipMark {
+    pub name: String,
+    /// Seconds into the clip.
+    pub time: f32,
+    pub end: Option<f32>,
+}
+
+/// The playing use clip's marks (from its cooked events) and length.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UseTimeline {
+    pub duration: f32,
+    pub marks: Vec<ClipMark>,
+}
+
+impl UseTimeline {
+    /// The first point mark named `name`.
+    #[must_use]
+    pub fn time_of(&self, name: &str) -> Option<f32> {
+        self.marks.iter().find(|m| m.name == name).map(|m| m.time)
+    }
+
+    /// The earliest contact mark (`contact.*`).
+    #[must_use]
+    pub fn first_contact(&self) -> Option<f32> {
+        self.marks.iter().filter(|m| m.name.starts_with(MARK_CONTACT)).map(|m| m.time).reduce(f32::min)
+    }
+
+    /// Whether window `name` holds `t`.
+    #[must_use]
+    pub fn in_window(&self, name: &str, t: f32) -> bool {
+        self.marks.iter().any(|m| m.name == name && m.end.is_some_and(|end| (m.time..=end).contains(&t)))
+    }
+}
+
+/// Where a running use is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UsePhase {
+    /// Before `attach`: the clip reaches, the prop rests.
+    #[default]
+    Reaching,
+    /// Between `attach` and `release`.
+    Held,
+    /// After `release` (the use ends this tick).
+    Released,
+}
+
+/// What one advance crossed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UseEdges {
+    pub attached: bool,
+    pub released: bool,
+}
+
+/// A running use's clock state.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UseRun {
+    pub phase: UsePhase,
+    /// The playhead at the last advance (`None` before the first).
+    pub last: Option<f32>,
+    /// Seconds held (grip blend clock).
+    pub held_s: f32,
+}
+
+impl UseRun {
+    /// Moves to playhead `now` (`dt` seconds later): crossing `attach` holds, crossing `release` lets go.
+    pub fn advance(&mut self, timeline: &UseTimeline, now: f32, dt: f32) -> UseEdges {
+        let crossed = |t: f32, last: Option<f32>| match last {
+            None => now >= t,
+            // Forward over `t`, or a loop wrap back past it.
+            Some(prev) => (prev < t || now < prev) && now >= t,
+        };
+        let mut edges = UseEdges::default();
+        if self.phase == UsePhase::Reaching && crossed(timeline.time_of(MARK_ATTACH).unwrap_or(0.0), self.last) {
+            self.phase = UsePhase::Held;
+            edges.attached = true;
+        } else if self.phase == UsePhase::Held {
+            self.held_s += dt;
+        }
+        if self.phase == UsePhase::Held
+            && let Some(release) = timeline.time_of(MARK_RELEASE)
+            && crossed(release, self.last)
+        {
+            self.phase = UsePhase::Released;
+            edges.released = true;
+        }
+        self.last = Some(now);
+        edges
+    }
+
+    /// The grip blend weight, 0-1, after `blend_s` seconds held.
+    #[must_use]
+    pub fn blend(&self, blend_s: f32) -> f32 {
+        match self.phase {
+            UsePhase::Reaching => 0.0,
+            UsePhase::Held | UsePhase::Released if blend_s <= 0.0 => 1.0,
+            UsePhase::Held | UsePhase::Released => (self.held_s / blend_s).clamp(0.0, 1.0),
+        }
+    }
+}
+
+/// `a * b`: `b` (in `a`'s frame) in `a`'s parent.
+#[must_use]
+pub fn compose(a: &Frame, b: &Frame) -> Frame {
+    Frame { translation: a.translation + a.rotation * b.translation, rotation: (a.rotation * b.rotation).normalize() }
+}
+
+/// The inverse transform.
+#[must_use]
+pub fn inverse(a: &Frame) -> Frame {
+    let rotation = a.rotation.inverse();
+    Frame { translation: rotation * -a.translation, rotation }
+}
+
+/// The prop in the hand bone's frame: `bone_to_palm * palm_in_object⁻¹` (the attach offset).
+#[must_use]
+pub fn prop_in_hand(bone_to_palm: &Frame, palm_in_object: &Frame) -> Frame {
+    compose(bone_to_palm, &inverse(palm_in_object))
+}
+
+/// The hand bone's world frame that puts its palm on a grip of a prop at `prop_world`:
+/// `prop_world * palm_in_object * bone_to_palm⁻¹`.
+#[must_use]
+pub fn hand_on_grip(prop_world: &Frame, palm_in_object: &Frame, bone_to_palm: &Frame) -> Frame {
+    compose(&compose(prop_world, palm_in_object), &inverse(bone_to_palm))
+}
+
+/// A grip's palm in the object frame, swung about its pivot (about the class up axis) toward `holder_dir`
+/// (object frame) by at most the grip's `twist` (Final IK `InteractionTarget` pivot rule).
+#[must_use]
+pub fn faced_grip(grip: &UseGrip, class: &PropClass, bounds: &Bounds, holder_dir: Vec3) -> Frame {
+    let palm = grip.palm_in_object(class, bounds);
+    if grip.twist <= 0.0 {
+        return palm;
+    }
+    let pivot = grip.pivot.as_ref().map_or_else(|| class.point(&grip.at, bounds), |p| class.point(p, bounds));
+    let up = class.up;
+    let flat = |v: Vec3| (v - up * v.dot(up)).normalize_or_zero();
+    let (from, to) = (flat(palm.translation - pivot), flat(holder_dir));
+    if from == Vec3::ZERO || to == Vec3::ZERO {
+        return palm;
+    }
+    let angle = from.cross(to).dot(up).atan2(from.dot(to)).clamp(-grip.twist, grip.twist);
+    let turn = Quat::from_axis_angle(up, angle);
+    Frame { translation: pivot + turn * (palm.translation - pivot), rotation: (turn * palm.rotation).normalize() }
+}
+
+/// What a `keep` rule's subject direction is in the object frame.
+#[must_use]
+pub fn keep_subject(rule: &KeepRule, class: &PropClass, bounds: &Bounds) -> Vec3 {
+    match &rule.subject {
+        KeepSubject::Axis(axis) => *axis,
+        KeepSubject::Keypoint(name) => {
+            class.keypoint(name, bounds).map_or(class.up, |p| (p - bounds.centre()).normalize_or(class.up))
+        }
+    }
+}
+
+/// The world rotation that brings `subject` (a unit direction of a prop at `rotation`) within `within` radians of
+/// `target`, turning at most `max` radians. Returns the correction (pre-multiplied: `correction * rotation`) and
+/// whether the rule is met.
+#[must_use]
+pub fn keep_correction(rotation: Quat, subject: Vec3, target: Vec3, within: f32, max: f32) -> (Quat, bool) {
+    let (current, target) = ((rotation * subject).normalize_or_zero(), target.normalize_or_zero());
+    if current == Vec3::ZERO || target == Vec3::ZERO {
+        return (Quat::IDENTITY, true);
+    }
+    let angle = current.angle_between(target);
+    if angle <= within {
+        return (Quat::IDENTITY, true);
+    }
+    let needed = angle - within;
+    let turn = needed.min(max.max(0.0));
+    let axis = current.cross(target);
+    let axis = if axis.length_squared() > 1e-12 { axis.normalize() } else { current.any_orthonormal_vector() };
+    (Quat::from_axis_angle(axis, turn), needed <= max + 1e-5)
+}
+
+/// A prop track's offset from its start frame after `progress` (0-1) of the track, in the object frame:
+/// `(translation, rotation about the hinge point)`. `follow_hand` and `none` stay.
+#[must_use]
+pub fn track_offset(motion: &PropMotion, class: &PropClass, bounds: &Bounds, progress: f32) -> Frame {
+    let p = progress.clamp(0.0, 1.0);
+    match motion {
+        PropMotion::Slide { axis, distance } => Frame { translation: *axis * (distance * p), rotation: Quat::IDENTITY },
+        PropMotion::Hinge { axis, at, angle } => {
+            let hinge = class.keypoint(at, bounds).unwrap_or_else(|| bounds.centre());
+            let r = Quat::from_axis_angle(*axis, angle * p);
+            Frame { translation: hinge - r * hinge, rotation: r }
+        }
+        PropMotion::FollowHand | PropMotion::None => Frame::default(),
+    }
+}
+
+/// A track's progress at playhead `now`: from the first contact (else `attach`, else 0) to `release` (else the
+/// clip's end).
+#[must_use]
+pub fn track_progress(timeline: &UseTimeline, now: f32) -> f32 {
+    let start = timeline.first_contact().or_else(|| timeline.time_of(MARK_ATTACH)).unwrap_or(0.0);
+    let end = timeline.time_of(MARK_RELEASE).unwrap_or(timeline.duration);
+    if end <= start {
+        return if now >= end { 1.0 } else { 0.0 };
+    }
+    ((now - start) / (end - start)).clamp(0.0, 1.0)
+}

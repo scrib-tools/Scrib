@@ -126,6 +126,7 @@ pub mod focus;
 pub mod impact;
 pub mod light;
 pub mod noise;
+pub mod object_use;
 pub mod rest;
 pub mod rules;
 pub mod seat;
@@ -157,6 +158,8 @@ mod tests_light;
 #[cfg(test)]
 mod tests_noise;
 #[cfg(test)]
+mod tests_object_use;
+#[cfg(test)]
 mod tests_rest;
 #[cfg(test)]
 mod tests_rules;
@@ -173,6 +176,10 @@ pub use activate::{
 };
 pub use bash::{BashBlows, BashPending, BashSystems, Bashed, BlowOf, InteractionBashRules, NOISE_BASH, PendingBlow};
 pub use data::{InteractionData, InteractionDataChanged, Resolved, rebuild_interaction_data};
+pub use object_use::{
+    ActiveUse, HolderBones, InterruptCause, InterruptUse, ObjectUseChanged, ObjectUseData, ObjectUseSystems, ObjectUser, PropPlacement,
+    StartUse, UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem, UseProp, UseWarning, rebuild_object_use_data,
+};
 #[cfg(feature = "physics")]
 pub use debris::{DebrisFading, DebrisPiece, DebrisPieceDef, DebrisSets, DebrisSystems};
 pub use destroy::{
@@ -473,6 +480,18 @@ pub const BASH_REACH_M: Def<f32> = gp(def!(float "interact.bash.reach_m" = 2.0)
     .range(0.5, 4.0)
     .unit(Unit::Meters)
     .help("A pending blow lands only with the user's feet within this of the target point (IN37b)"));
+pub const USE_GRIP_BLEND_S: Def<f32> = gp(def!(float "interact.use.grip_blend_s" = 0.15)
+    .range(0.0, 1.0)
+    .unit(Unit::Seconds)
+    .help("A use's grip IK and finger pose blend in over this after the clip's attach or contact (OU2)"));
+pub const USE_KEEP_MAX_WRIST_DEG: Def<f32> = gp(def!(float "interact.use.keep_max_wrist_deg" = 60.0)
+    .range(0.0, 120.0)
+    .unit(Unit::Degrees)
+    .help("Most a keep rule (cup upright, opening to the mouth) turns the holding hand (OU2)"));
+pub const USE_DROP_VELOCITY_MUL: Def<f32> = gp(def!(float "interact.use.drop_velocity_mul" = 1.0)
+    .range(0.0, 2.0)
+    .unit(Unit::Ratio)
+    .help("An interrupted use drops its prop with the hand's velocity times this (OU2)"));
 
 /// The `interact.*` tunables [`InteractParams`] has, bound by [`InteractionPlugin`].
 pub const TUNABLES: &[&dyn AnyDef] = &[
@@ -537,6 +556,9 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &BASH_WINDUP_S,
     &BASH_RECOVER_S,
     &BASH_REACH_M,
+    &USE_GRIP_BLEND_S,
+    &USE_KEEP_MAX_WRIST_DEG,
+    &USE_DROP_VELOCITY_MUL,
 ];
 
 // --- Resources ----------------------------------------------------------------------------------
@@ -709,6 +731,9 @@ impl Plugin for InteractionPlugin {
         app.init_resource::<InteractionSettings>()
             .init_resource::<InteractionData>()
             .add_message::<InteractionDataChanged>()
+            .init_resource::<ObjectUseData>()
+            .add_message::<ObjectUseChanged>()
+            .add_plugins(object_use::plugin)
             .init_resource::<InteractionClaims>()
             .init_resource::<InteractionIndex>()
             .init_resource::<InteractionFrames>()
@@ -848,6 +873,9 @@ fn bind_rules(app: &mut App) {
     bind!(app, BASH_WINDUP_S, |p, v| p.bash_windup_s = v);
     bind!(app, BASH_RECOVER_S, |p, v| p.bash_recover_s = v);
     bind!(app, BASH_REACH_M, |p, v| p.bash_reach_m = v);
+    bind!(app, USE_GRIP_BLEND_S, |p, v| p.use_grip_blend_s = v);
+    bind!(app, USE_KEEP_MAX_WRIST_DEG, |p, v| p.use_keep_max_wrist_deg = v);
+    bind!(app, USE_DROP_VELOCITY_MUL, |p, v| p.use_drop_velocity_mul = v);
 }
 
 /// The `interact.focus.*` tunables (stable focus, hold list, commit hold, list lint).

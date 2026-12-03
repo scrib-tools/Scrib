@@ -1,0 +1,315 @@
+//! OU1: the object-use table in the shell: a mod's override file changes a grip on the next rebuild, a changed
+//! rebuild sends one `ObjectUseChanged`, an unchanged one none, a removed use is gone.
+
+use bevy_app::App;
+use bevy_ecs::prelude::*;
+use glam::Vec3;
+use sf_interaction::data::{Vocabulary, register_kinds};
+use sf_interaction::object_use::GripHand;
+use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
+
+use crate::{ObjectUseChanged, ObjectUseData, rebuild_object_use_data};
+
+const BASE: &str = r#"[
+    define(kind: "sf.anim.hand_pose", id: "wrap_cyl", value: (skeletons: { "humanoid": (clip: "pose.wrap") })),
+    define(kind: "sf.interact.prop_class", id: "cup", value: (keypoints: { "opening": "top", "body": "centre" })),
+    define(kind: "sf.interact.use", id: "cup.drink", value: (
+        grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.04)), pose: "wrap_cyl") },
+        keep: [(keypoint: "opening", toward: "bone:mouth", during: "tilt")],
+        clips: "use.drink.cup",
+    )),
+    define(kind: "sf.interact.use", id: "cup.carry", value: (grips: { "main": (at: "body") }, clips: "use.carry.cup")),
+]"#;
+
+fn db(files: &[&str]) -> RecordDb {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("kinds");
+    let mut deps = Vec::new();
+    for (i, text) in files.iter().enumerate() {
+        let src = db.add_source(format!("mod{i}"), &deps);
+        let outcome = apply_record_file(&mut db, src, text, RecordFormat::Ron).expect("parses");
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        deps = vec![src];
+    }
+    db
+}
+
+fn changes(app: &mut App) -> Vec<u64> {
+    app.world_mut().resource_mut::<Messages<ObjectUseChanged>>().drain().map(|m| m.generation).collect()
+}
+
+#[test]
+fn an_override_file_changes_the_grip_and_sends_one_change() {
+    let mut app = App::new();
+    app.add_message::<ObjectUseChanged>();
+    let vocab = Vocabulary::default();
+    assert!(rebuild_object_use_data(app.world_mut(), &db(&[BASE]), &vocab));
+    assert_eq!(changes(&mut app), vec![1]);
+    let drink = RecordId::new("cup.drink");
+    let palm = |app: &App| app.world().resource::<ObjectUseData>().get(&drink).and_then(|u| u.grip(GripHand::Main)).map(|g| g.palm.translation);
+    assert_eq!(palm(&app), Some(Vec3::new(0.0, 0.0, -0.04)));
+
+    // Same records: no change, no message.
+    assert!(!rebuild_object_use_data(app.world_mut(), &db(&[BASE]), &vocab));
+    assert!(changes(&mut app).is_empty());
+
+    // A mod's override moves the palm and removes the carry use.
+    let over = r#"[
+        patch(kind: "sf.interact.use", id: "cup.drink", set: { "grips.main.palm.t": (0.01, 0.0, -0.06) }),
+        delete(kind: "sf.interact.use", id: "cup.carry"),
+    ]"#;
+    assert!(rebuild_object_use_data(app.world_mut(), &db(&[BASE, over]), &vocab));
+    assert_eq!(changes(&mut app), vec![2]);
+    assert_eq!(palm(&app), Some(Vec3::new(0.01, 0.0, -0.06)));
+    let data = app.world().resource::<ObjectUseData>();
+    assert!(data.get(&RecordId::new("cup.carry")).is_none());
+    assert!(data.issues().is_empty(), "{:?}", data.issues());
+
+    // A bad override is one issue with its mod; the good rows stay.
+    let bad = r#"[ patch(kind: "sf.interact.use", id: "cup.drink", set: { "grips.main.pose": "claw" }) ]"#;
+    rebuild_object_use_data(app.world_mut(), &db(&[BASE, bad]), &vocab);
+    let data = app.world().resource::<ObjectUseData>();
+    assert_eq!(data.issues().len(), 1);
+    assert_eq!(data.issues()[0].source.as_deref(), Some("mod1"));
+    assert!(data.get(&drink).is_some_and(|u| u.grip(GripHand::Main).unwrap().pose.is_none()));
+}
+
+// --- OU2 runtime ----------------------------------------------------------------------------------------
+
+#[allow(clippy::cast_precision_loss)] // frame counts as seconds
+mod runtime {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use bevy_app::App;
+    use bevy_ecs::prelude::*;
+    use bevy_time::Time;
+    use glam::{EulerRot, Quat, Vec3};
+    use sf_interaction::Frame;
+    use sf_interaction::data::Vocabulary;
+    use sf_interaction::object_use::{Bounds, Then};
+    use sf_interaction::use_run::{ClipMark, UseTimeline};
+    use sf_records::RecordId;
+
+    use super::db;
+    use crate::object_use::{LEFT, RIGHT};
+    use crate::{
+        ActiveUse, HolderBones, InteractionSettings, InterruptCause, InterruptUse, ObjectUser, PropPlacement, StartUse,
+        UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem, UseProp, UseWarning, rebuild_object_use_data,
+    };
+
+    pub(super) const USES: &str = r#"[
+        define(kind: "sf.anim.hand_pose", id: "wrap_cyl", value: (skeletons: { "humanoid": (clip: "pose.wrap") })),
+        define(kind: "sf.anim.hand_pose", id: "hook_handle", value: (skeletons: { "humanoid": (clip: "pose.hook") })),
+        define(kind: "sf.anim.hand_frame", id: "humanoid", value: (left_bone: "hand_l", right_bone: "hand_r",
+            left: (t: (0.0, 0.08, 0.0)), right: (t: (0.0, 0.08, 0.0)), points: { "mouth": (bone: "head", t: (0.0, 0.0, 0.1)) })),
+        define(kind: "sf.interact.prop_class", id: "cup", value: (keypoints: { "opening": "top", "body": "centre" })),
+        define(kind: "sf.interact.prop_class", id: "chair", value: (keypoints: { "back_top": "top-0.02" })),
+        define(kind: "sf.interact.use", id: "cup.carry", value: (
+            grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.04), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 0.9) },
+            keep: [(axis: "up", toward: "world_up", within: 15.0)],
+            clips: "use.carry.cup",
+        )),
+        define(kind: "sf.interact.use", id: "cup.loose", value: (
+            grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.04), r: (0.0, 90.0, 0.0))) },
+            clips: "use.carry.cup",
+        )),
+        define(kind: "sf.interact.use", id: "chair.pull_out", value: (
+            hands: both,
+            grips: {
+                "left": (at: "back_top", palm: (t: (-0.18, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
+                "right": (at: "back_top", palm: (t: (0.18, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+            },
+            prop_motion: slide(axis: "-z", distance: 0.4),
+            then: "slot:sit",
+            clips: "use.pull_out.chair",
+        )),
+    ]"#;
+
+    const DT: f32 = 1.0 / 60.0;
+    const CUP: Bounds = Bounds { min: Vec3::new(-0.04, 0.0, -0.04), max: Vec3::new(0.04, 0.1, 0.04) };
+    const CHAIR: Bounds = Bounds { min: Vec3::new(-0.22, 0.0, -0.22), max: Vec3::new(0.22, 1.0, 0.22) };
+
+    fn timeline(marks: &[(&str, f32, Option<f32>)], duration: f32) -> Arc<UseTimeline> {
+        let marks = marks.iter().map(|(n, t, e)| ClipMark { name: (*n).into(), time: *t, end: *e }).collect();
+        Arc::new(UseTimeline { duration, marks })
+    }
+
+    fn app(records: &[&str]) -> App {
+        let mut app = App::new();
+        app.init_resource::<InteractionSettings>().init_resource::<Time>().add_message::<crate::ObjectUseChanged>();
+        crate::object_use::plugin(&mut app);
+        assert!(rebuild_object_use_data(app.world_mut(), &db(records), &Vocabulary::default()));
+        app
+    }
+
+    fn holder(app: &mut App, hand: Frame, clock: Option<Arc<UseTimeline>>) -> Entity {
+        let bones = [("hand_r".to_owned(), hand), ("hand_l".to_owned(), hand), ("head".to_owned(), at(0.0, 1.6, 0.0))].into();
+        let user = ObjectUser { skeleton: "humanoid".into(), right_handed: true, tags: smallvec::SmallVec::default() };
+        app.world_mut().spawn((user, HolderBones(bones), UseClock { timeline: clock, now: 0.0 })).id()
+    }
+
+    fn at(x: f32, y: f32, z: f32) -> Frame {
+        Frame { translation: Vec3::new(x, y, z), rotation: Quat::IDENTITY }
+    }
+
+    fn start(app: &mut App, holder: Entity, id: &str, prop_world: Frame, bounds: Bounds) -> Entity {
+        let prop = app.world_mut().spawn_empty().id();
+        app.world_mut().write_message(StartUse { holder, prop, use_id: RecordId::new(id), prop_world, bounds });
+        prop
+    }
+
+    /// One frame at playhead `now` with the hand at `hand`.
+    fn frame(app: &mut App, holder: Entity, now: f32, hand: Option<Frame>) {
+        let world = app.world_mut();
+        world.resource_mut::<Time>().advance_by(Duration::from_secs_f32(DT));
+        let mut e = world.entity_mut(holder);
+        e.get_mut::<UseClock>().unwrap().now = now;
+        if let Some(hand) = hand {
+            let mut bones = e.get_mut::<HolderBones>().unwrap();
+            bones.0.insert("hand_r".into(), hand);
+            bones.0.insert("hand_l".into(), hand);
+        }
+        app.update();
+    }
+
+    fn drain<M: Message>(app: &mut App) -> Vec<M> {
+        app.world_mut().resource_mut::<Messages<M>>().drain().collect()
+    }
+
+    fn up_error_deg(f: &Frame) -> f32 {
+        (f.rotation * Vec3::Y).angle_between(Vec3::Y).to_degrees()
+    }
+
+    /// The walk's hand: swinging forward and rolling, up to 40 degrees off upright.
+    fn walk_hand(i: usize) -> Frame {
+        let phase = i as f32 * DT * std::f32::consts::TAU;
+        let rotation = Quat::from_euler(EulerRot::XYZ, 40f32.to_radians() * phase.sin(), 0.0, 35f32.to_radians() * phase.cos());
+        Frame { translation: Vec3::new(0.25, 0.9 + 0.03 * phase.sin(), 0.1 * phase.cos()), rotation }
+    }
+
+    #[test]
+    fn a_carried_cup_stays_upright_through_a_walk_cycle_and_rests_until_attach() {
+        let clip = timeline(&[("attach", 0.1, None)], 1.0);
+        for (id, keep) in [("cup.carry", true), ("cup.loose", false)] {
+            let mut app = app(&[USES]);
+            let h = holder(&mut app, walk_hand(0), Some(clip.clone()));
+            let rest = at(0.4, 0.8, 0.3);
+            let prop = start(&mut app, h, id, rest, CUP);
+            frame(&mut app, h, 0.0, Some(walk_hand(0)));
+            let p = *app.world().get::<UseProp>(prop).unwrap();
+            assert_eq!((p.world, p.placement), (rest, PropPlacement::Rest), "rests before attach");
+            let mut worst: f32 = 0.0;
+            for i in 1..=120 {
+                frame(&mut app, h, (i as f32 * DT) % 1.0 + 0.1, Some(walk_hand(i)));
+                let p = *app.world().get::<UseProp>(prop).expect("held");
+                assert!(p.world.translation.is_finite() && p.world.rotation.is_finite(), "no NaN");
+                assert!(matches!(p.placement, PropPlacement::InHand { side: RIGHT, .. }));
+                worst = worst.max(up_error_deg(&p.world));
+            }
+            println!("{id}: worst tilt {worst:.1} deg");
+            if keep {
+                assert!(worst <= 15.01, "the keep rule holds the cup within 15 degrees: {worst}");
+                let hands = app.world().get::<UseHands>(h).unwrap();
+                assert!(hands.ik[RIGHT].is_some(), "the carrying hand is turned by IK");
+                assert_eq!(hands.pose[RIGHT].as_ref().map(|(n, w)| (n.as_str(), (*w - 0.9).abs() < 1e-4)), Some(("wrap_cyl", true)));
+            } else {
+                assert!(worst > 30.0, "without the rule the walk tilts the cup: {worst}");
+            }
+            assert!(drain::<UseWarning>(&mut app).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_pulled_chair_slides_its_distance_with_both_hands_on_it_then_asks_for_the_seat() {
+        let clip = timeline(&[("attach", 0.0, None), ("contact.left", 0.2, None), ("contact.right", 0.2, None), ("release", 1.0, None)], 1.2);
+        let mut app = app(&[USES]);
+        let h = holder(&mut app, at(0.0, 1.0, 0.6), Some(clip));
+        let yaw = Quat::from_rotation_y(90f32.to_radians());
+        let start_world = Frame { translation: Vec3::new(2.0, 0.0, 1.0), rotation: yaw };
+        let prop = start(&mut app, h, "chair.pull_out", start_world, CHAIR);
+        let mut t = 0.0;
+        while t < 0.99 {
+            frame(&mut app, h, t, None);
+            let hands = app.world().get::<UseHands>(h).unwrap();
+            assert!(hands.ik[LEFT].is_some() && hands.ik[RIGHT].is_some(), "both hands on the backrest at {t}");
+            t += DT;
+        }
+        let p = *app.world().get::<UseProp>(prop).unwrap();
+        assert_eq!(p.placement, PropPlacement::Track);
+        frame(&mut app, h, 1.0, None);
+        let ended = drain::<UseEnded>(&mut app);
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0].outcome, UseOutcome::Released);
+        let moved = ended[0].prop_world.translation - start_world.translation;
+        assert!((moved - yaw * Vec3::new(0.0, 0.0, -0.4)).length() < 1e-4, "slid 0.4 m along its -z: {moved}");
+        let next = drain::<UseNext>(&mut app);
+        assert_eq!(next.iter().map(|n| n.then.clone()).collect::<Vec<_>>(), vec![Then::Slot("sit".into())]);
+        assert!(app.world().get::<ActiveUse>(h).is_none() && app.world().get::<UseProp>(prop).is_none());
+    }
+
+    #[test]
+    fn an_interrupt_drops_the_prop_with_the_hand_velocity_times_the_tunable() {
+        let mut app = app(&[USES]);
+        app.world_mut().resource_mut::<InteractionSettings>().0.use_drop_velocity_mul = 0.5;
+        let h = holder(&mut app, at(0.0, 1.0, 0.0), Some(timeline(&[("attach", 0.0, None)], 2.0)));
+        let prop = start(&mut app, h, "cup.loose", at(0.0, 1.0, 0.3), CUP);
+        for i in 0..10 {
+            frame(&mut app, h, i as f32 * DT, Some(at(i as f32 * DT * 2.0, 1.0, 0.0)));
+        }
+        app.world_mut().write_message(InterruptUse { holder: h, cause: InterruptCause::Stagger });
+        frame(&mut app, h, 0.2, None);
+        let ended = drain::<UseEnded>(&mut app);
+        let [e] = ended.as_slice() else { panic!("one end: {ended:?}") };
+        let UseOutcome::Dropped { velocity } = e.outcome else { panic!("{:?}", e.outcome) };
+        assert!((velocity - Vec3::new(1.0, 0.0, 0.0)).length() < 1e-3, "2 m/s hand x 0.5: {velocity}");
+        assert_eq!(e.prop, prop);
+        assert!(app.world().get::<ActiveUse>(h).is_none());
+    }
+
+    #[test]
+    fn an_edited_grip_moves_the_running_prop_on_the_next_frame_and_a_removed_use_ends_it() {
+        let mut app = app(&[USES]);
+        let hand = at(0.0, 1.0, 0.0);
+        let h = holder(&mut app, hand, Some(timeline(&[("attach", 0.0, None)], 2.0)));
+        let prop = start(&mut app, h, "cup.loose", at(0.0, 1.0, 0.3), CUP);
+        frame(&mut app, h, 0.0, None);
+        frame(&mut app, h, DT, None);
+        let before = app.world().get::<UseProp>(prop).unwrap().world;
+        let edit = r#"[ patch(kind: "sf.interact.use", id: "cup.loose", set: { "grips.main.palm.t": (0.0, 0.0, -0.10) }) ]"#;
+        assert!(rebuild_object_use_data(app.world_mut(), &db(&[USES, edit]), &Vocabulary::default()));
+        frame(&mut app, h, 2.0 * DT, None);
+        let after = app.world().get::<UseProp>(prop).unwrap().world;
+        // The palm is 6 cm further out along the object's -z: the prop sits 6 cm further from the palm.
+        let shift = after.translation - before.translation;
+        assert!((shift.length() - 0.06).abs() < 1e-4, "moved by the edit: {shift}");
+        assert!(app.world().get::<ActiveUse>(h).is_some(), "the use kept running");
+
+        let gone = r#"[ delete(kind: "sf.interact.use", id: "cup.loose") ]"#;
+        rebuild_object_use_data(app.world_mut(), &db(&[USES, gone]), &Vocabulary::default());
+        frame(&mut app, h, 3.0 * DT, None);
+        let ended = drain::<UseEnded>(&mut app);
+        assert!(matches!(ended.as_slice(), [e] if matches!(e.outcome, UseOutcome::Dropped { .. })), "{ended:?}");
+        let warned: Vec<UseProblem> = drain::<UseWarning>(&mut app).into_iter().map(|w| w.problem).collect();
+        assert_eq!(warned, vec![UseProblem::UnknownUse]);
+    }
+
+    #[test]
+    fn a_missing_clip_is_warned_once_and_the_prop_attaches_at_once() {
+        let mut app = app(&[USES]);
+        let h = holder(&mut app, at(0.0, 1.0, 0.0), None);
+        let prop = start(&mut app, h, "cup.carry", at(0.0, 1.0, 0.3), CUP);
+        let mut warned: Vec<UseProblem> = Vec::new();
+        for i in 0..3 {
+            frame(&mut app, h, i as f32 * DT, None);
+            warned.extend(drain::<UseWarning>(&mut app).into_iter().map(|w| w.problem));
+        }
+        assert_eq!(warned, vec![UseProblem::NoClip("use.carry.cup".into())]);
+        assert!(matches!(app.world().get::<UseProp>(prop).unwrap().placement, PropPlacement::InHand { .. }));
+        // One thing held: a second use is refused.
+        start(&mut app, h, "cup.loose", at(0.0, 1.0, 0.3), CUP);
+        frame(&mut app, h, 0.1, None);
+        let warned: Vec<UseProblem> = drain::<UseWarning>(&mut app).into_iter().map(|w| w.problem).collect();
+        assert_eq!(warned, vec![UseProblem::Busy]);
+    }
+}
