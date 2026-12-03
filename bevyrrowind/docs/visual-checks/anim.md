@@ -244,4 +244,4 @@ starts and ends on that very pose; each hold now plays one whole pass before the
 Still as before: they start on their mark (no walk-in yet). Questions: (1) Do 25-28 now hold still the way a person
 leaning or sitting does (a little movement, no jitter)? yes/no, or name the one that still jitters. (2) Any pop when
 the hold starts or when they stand up? (name it, or no) (3) Do the bar user's forearms stay on the counter (not in it)?
-yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on their boxes from the real bake).
+yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on their boxes from the real bake). **Owner 2026-12-03 re-check 2: PASS.** (1) yes, they hold still. (2) no pop. (3) not answered. Still no walk-in (needs the walk stop clips, BG-200).

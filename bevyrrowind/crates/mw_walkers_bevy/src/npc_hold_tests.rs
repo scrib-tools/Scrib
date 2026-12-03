@@ -16,7 +16,7 @@ use sf_interaction_bevy::{
     ActiveUse, HeldProp, HolderBones, InteractionPlugin, ObjectUseSystems, PropPlacement, UseProp, rebuild_interaction_data,
     rebuild_object_use_data,
 };
-use sf_physics_bevy::sf_physics::{BodyDesc, BodyKind, Layer, ShapeRef};
+use sf_physics_bevy::sf_physics::{BodyDesc, BodyId, BodyKind, Layer, ShapeRef};
 use sf_physics_bevy::{Holder, ItemBase, ItemPivot, Physics, PhysicsPlugin, PhysicsStreaming};
 use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use sf_tunables_bevy::TunablesPlugin;
@@ -113,4 +113,110 @@ fn a_walker_lets_go_of_an_item_with_no_use_at_once() {
     run(&mut app, 5);
     assert!(!holds(&app, walker), "no class, no carry use: let go");
     assert!(app.world().get::<HeldProp>(walker).is_none() && app.world().get::<ActiveUse>(walker).is_none());
+}
+
+/// Gathers the furniture rests.
+#[derive(Resource, Default)]
+struct Rests(Vec<sf_interaction_bevy::FurnitureRested>);
+
+fn rests(mut seen: ResMut<Rests>, mut rested: MessageReader<sf_interaction_bevy::FurnitureRested>) {
+    seen.0.extend(rested.read().copied());
+}
+
+/// A floor and a listed movable chair (class `chair`, a fixed body on the static layer) 0.6 m east of the walker:
+/// (its pivot, its body).
+fn chair(app: &mut App) -> (Entity, BodyId) {
+    let ws = WorldspaceId::new("npc_hold");
+    let floor = WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::new(0.0, -0.5, 0.0)), ..WorldTransform::IDENTITY };
+    let mut physics = app.world_mut().resource_mut::<Physics>();
+    physics.insert(&ws, &BodyDesc::fixed(floor, ShapeRef::Box(Vec3::new(20.0, 0.5, 20.0)), Layer::STATIC));
+    let at = WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::new(0.6, 0.45, 0.5)), ..WorldTransform::IDENTITY };
+    let body = physics.insert(&ws, &BodyDesc::fixed(at, ShapeRef::Box(Vec3::new(0.22, 0.45, 0.22)), Layer::STATIC));
+    app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws, PlacementId(90), body);
+    let placement = sf_world::Placement {
+        id: PlacementId(90),
+        base: RecordRef::new("STAT", "furn_com_r_chair_01"),
+        model: None,
+        transform: at,
+        class: sf_world::PlacementClass::Static,
+        flags: sf_world::PlacementFlags::empty(),
+    };
+    app.world_mut().resource_mut::<sf_interaction_bevy::Furniture>().list(&ws, bevy_math::IVec3::ZERO, placement, RecordId::new("chair"));
+    let pivot = app
+        .world_mut()
+        .spawn((sf_interaction_bevy::FurniturePivot { worldspace: ws, id: PlacementId(90), origin: WorldPos::ORIGIN }, Transform::default()))
+        .id();
+    app.init_resource::<Rests>().add_systems(Update, rests);
+    (pivot, body)
+}
+
+fn chair_world(app: &App, body: BodyId) -> (Option<BodyKind>, Option<f32>, Option<WorldTransform>) {
+    let w = app.world().resource::<Physics>().world(&WorldspaceId::new("npc_hold")).unwrap();
+    (w.kind(body), w.mass(body), w.pose(body))
+}
+
+/// `IN6b`: a walker asked to hold a movable chair loosens it (a dynamic body, the class's 7 kg), grabs it, links it
+/// as a chair and carries it in its hands (`chair.carry`); put down on a spot, it settles, sleeps and rests there
+/// (fixed again, one `FurnitureRested`).
+#[test]
+fn a_walker_carries_a_movable_chair_and_puts_it_down_where_it_rests() {
+    let (mut app, walker, ..) = setup();
+    let (pivot, body) = chair(&mut app);
+    app.world_mut().write_message(HoldProp { holder: walker, prop: pivot });
+    run(&mut app, 6);
+    assert!(holds(&app, walker), "the walker's carrier grabbed the chair");
+    let held = app.world().get::<HeldProp>(walker).expect("linked");
+    assert_eq!((held.prop, held.class.as_ref().map(RecordId::as_str)), (pivot, Some("chair")));
+    assert_eq!(app.world().get::<ActiveUse>(walker).map(|a| a.use_id.as_str().to_owned()).as_deref(), Some("chair.carry"));
+    assert!(matches!(app.world().get::<UseProp>(pivot).map(|p| p.placement), Some(PropPlacement::InHand { .. })), "in the hands");
+    let (kind, ..) = chair_world(&app, body);
+    assert!(matches!(kind, Some(BodyKind::Dynamic { .. } | BodyKind::Kinematic)), "loose: {kind:?}");
+
+    let spot = WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::new(2.0, 0.0, 0.5)), rotation: Quat::from_rotation_y(1.0), ..WorldTransform::IDENTITY };
+    app.world_mut().write_message(LetGo { holder: walker, at: Some(spot) });
+    let mut frames = 0;
+    while app.world().resource::<Rests>().0.is_empty() && frames < 600 {
+        app.update();
+        frames += 1;
+    }
+    assert!(!holds(&app, walker), "put down");
+    let rested = app.world().resource::<Rests>().0.clone();
+    assert_eq!(rested.len(), 1, "rested once asleep ({frames} frames)");
+    let at = rested[0].pose.pos.to_f64().as_vec3();
+    assert!((at - Vec3::new(2.0, 0.45, 0.5)).length() < 0.05, "on the spot, standing on the floor: {at}");
+    let (kind, ..) = chair_world(&app, body);
+    assert_eq!(kind, Some(BodyKind::Fixed));
+    let state = app.world().resource::<sf_interaction_bevy::Furniture>().get(PlacementId(90)).unwrap().state;
+    assert!(matches!(state, sf_interaction_bevy::PieceState::Rested { .. }), "{state:?}");
+}
+
+/// The chair's mass is its class's `mass_kg` (data), and a mod layer that makes it heavier than the walker carries
+/// turns the hold down (a drag: NPCs hold for a use).
+#[test]
+fn the_chairs_mass_is_its_class_data_and_too_heavy_a_chair_is_refused() {
+    let (mut app, walker, ..) = setup();
+    let (pivot, body) = chair(&mut app);
+    app.world_mut().write_message(sf_interaction_bevy::LoosenFurniture { placement: PlacementId(90) });
+    run(&mut app, 2);
+    let (_, mass, _) = chair_world(&app, body);
+    assert!((mass.unwrap() - 7.0).abs() < 1e-3, "the base mod's chair class: {mass:?}");
+
+    let (mut app, walker2, ..) = setup();
+    let _ = walker;
+    let heavy = r#"[ patch(kind: "sf.interact.prop_class", id: "chair", set: { "mass_kg": 30.0 }) ]"#;
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("kinds");
+    let base = db.add_source("mw", &[]);
+    apply_record_file(&mut db, base, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    let over = db.add_source("heavy", &[base]);
+    apply_record_file(&mut db, over, heavy, RecordFormat::Ron).expect("override");
+    rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
+    let (pivot2, body2) = chair(&mut app);
+    let _ = pivot;
+    app.world_mut().write_message(HoldProp { holder: walker2, prop: pivot2 });
+    run(&mut app, 8);
+    assert!(!holds(&app, walker2), "30 kg is a drag for the walker: let go");
+    assert_eq!(app.world().get::<crate::npc_hold::HoldRefused>(walker2).map(|r| r.prop), Some(pivot2));
+    let (_, mass, _) = chair_world(&app, body2);
+    assert!((mass.unwrap() - 30.0).abs() < 1e-3, "the override's mass: {mass:?}");
 }

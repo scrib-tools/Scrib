@@ -313,3 +313,22 @@ fn on_leave_names_an_existing_use() {
     assert_eq!(t.get(&RecordId::new("chair.pull_out")).unwrap().on_leave, Some(RecordId::new("chair.push_in")));
     assert_eq!(t.get(&RecordId::new("chair.tip")).unwrap().on_leave, None);
 }
+
+#[test]
+fn a_class_mass_is_data_a_mod_patches_it_and_a_bad_one_is_ignored_with_one_issue() {
+    let extra = r#"[
+        define(kind: "sf.interact.prop_class", id: "stool", value: (keypoints: { "seat": "top" }, mass_kg: 4.0)),
+        define(kind: "sf.interact.prop_class", id: "crate", value: (keypoints: { "top": "top" }, mass_kg: -2.0)),
+    ]"#;
+    let over = r#"[ patch(kind: "sf.interact.prop_class", id: "stool", set: { "mass_kg": 6.5 }) ]"#;
+    let db = db_with(&[("base", RON, RecordFormat::Ron), ("mod", extra, RecordFormat::Ron)]);
+    let (t, issues) = ObjectUseTable::from_db(&db, &Vocabulary::default());
+    let kinds: Vec<(&str, &str, Problem)> = issues.iter().map(|i| (i.record.as_str(), i.field.as_str(), i.kind.clone())).collect();
+    assert_eq!(kinds, vec![("crate", "mass_kg", Problem::BadValue)]);
+    assert_eq!(t.class(&RecordId::new("stool")).unwrap().mass_kg, Some(4.0));
+    assert_eq!(t.class(&RecordId::new("crate")).unwrap().mass_kg, None, "kept, on the density path");
+    assert_eq!(t.class(&RecordId::new("cup")).unwrap().mass_kg, None, "absent: the density path");
+    let db = db_with(&[("base", RON, RecordFormat::Ron), ("mod", extra, RecordFormat::Ron), ("over", over, RecordFormat::Ron)]);
+    let (t, _) = ObjectUseTable::from_db(&db, &Vocabulary::default());
+    assert_eq!(t.class(&RecordId::new("stool")).unwrap().mass_kg, Some(6.5), "a mod layer patches the mass");
+}

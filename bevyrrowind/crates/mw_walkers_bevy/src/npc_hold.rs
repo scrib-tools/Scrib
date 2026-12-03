@@ -24,11 +24,19 @@
 //!   for its first views ([`PendingGive`]); the giver keeps the prop meanwhile. Each side's link follows its carrier
 //!   (the giver's use stops, the receiver's carry use starts). How long a giver waits is the errand's
 //!   (`ai.errand.give_wait_s`, `crate::errand`).
+//! - **Furniture** (`IN6b`, superfargoth `interaction-carry.md` "As built (IN6b)"): the prop may be a movable
+//!   piece's `FurniturePivot` (a chair, a stool: a listed piece whose class has a carry use). The hold first loosens
+//!   it (`LoosenFurniture`: a dynamic body, the class's `mass_kg`) and grabs it once it is loose; a refused loosen
+//!   refuses the hold. The link takes the piece's class from the furniture registry. Put down, it rests once
+//!   asleep (fixed again, slots follow, overlay).
 //! - Carry gates on walker locomotion (`speed_mul` on the errand's walk) are the errand's (`crate::errand`).
 
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use sf_interaction_bevy::{ActiveUse, HeldProp, InteractionData, ObjectUseData, ObjectUser, StartUse, StopUse};
+use sf_interaction_bevy::{
+    ActiveUse, Furniture, FurniturePivot, FurnitureRefused, HeldProp, InteractionData, LoosenFurniture, ObjectUseData, ObjectUser, PieceState,
+    StartUse, StopUse,
+};
 use sf_coords::WorldTransform;
 use sf_physics_bevy::sf_physics::{BodyId, GrabMode};
 use sf_ai_bevy::AiErrandSettings;
@@ -36,7 +44,7 @@ use sf_controller_bevy::Mover;
 use sf_physics_bevy::sf_physics::HolderLimits;
 use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming};
 
-use crate::held_host::{HeldPresent, carry_use, held_prop, start_use};
+use crate::held_host::{HeldPresent, carry_use, class_prop, held_prop, start_use};
 use crate::walkers::Walker;
 
 /// Gap left under a placed prop, m.
@@ -84,10 +92,49 @@ pub(crate) struct PendingPlace {
     at: WorldTransform,
 }
 
-/// A hold waiting for the walker's carrier (its first views are recorded the frame it is inserted).
+/// A hold waiting for the walker's carrier (its first views are recorded the frame it is inserted), or for a
+/// furniture piece to come loose (`loosening`: asked).
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct PendingHold {
     prop: Entity,
+    loosening: bool,
+}
+
+/// What a hold needs of furniture (module docs, "Furniture").
+#[derive(bevy_ecs::system::SystemParam)]
+pub(crate) struct HoldFurniture<'w, 's> {
+    registry: Option<Res<'w, Furniture>>,
+    pivots: Query<'w, 's, &'static FurniturePivot>,
+    loosen: MessageWriter<'w, LoosenFurniture>,
+    refused: MessageReader<'w, 's, FurnitureRefused>,
+}
+
+/// Where a pending hold on a furniture piece is.
+enum PieceHold {
+    Grab(BodyId),
+    Wait,
+    Refused,
+}
+
+impl HoldFurniture<'_, '_> {
+    /// The pending hold `p` on a piece (`None`: the prop is no furniture pivot); asks the loosen once.
+    fn step(&mut self, p: &mut PendingHold, refused: &[sf_world::PlacementId]) -> Option<PieceHold> {
+        let pivot = self.pivots.get(p.prop).ok()?;
+        let Some(piece) = self.registry.as_deref().and_then(|f| f.get(pivot.id)) else { return Some(PieceHold::Refused) };
+        Some(match piece.state {
+            PieceState::Loose { body, .. } => PieceHold::Grab(body),
+            _ if refused.contains(&pivot.id) => PieceHold::Refused,
+            PieceState::Resident | PieceState::Rested { .. } => {
+                if !p.loosening {
+                    p.loosening = true;
+                    self.loosen.write(LoosenFurniture { placement: pivot.id });
+                }
+                PieceHold::Wait
+            }
+            // A use moves it (the pull-out).
+            PieceState::Promoted { .. } | PieceState::Moving { .. } => PieceHold::Refused,
+        })
+    }
 }
 
 /// Asks in: a carrier for the walker, then the grab of the item's body (module docs, "Ask").
@@ -96,24 +143,35 @@ pub(crate) fn hold(
     mut commands: Commands,
     mut asks: MessageReader<HoldProp>,
     mut lets: MessageReader<LetGo>,
-    walkers: Query<(Option<&Holder>, Option<&PendingHold>), With<Walker>>,
-    pending: Query<(Entity, &PendingHold, &Holder)>,
+    walkers: Query<(Option<&Holder>, Has<PendingHold>), With<Walker>>,
+    mut pending: Query<(Entity, &mut PendingHold, &Holder)>,
     pivots: Query<&ItemPivot>,
+    mut furniture: HoldFurniture,
     physics: Option<Res<Physics>>,
     streaming: Option<Res<PhysicsStreaming>>,
     mut carry: MessageWriter<CarryInput>,
 ) {
-    for (e, p, holder) in &pending {
-        commands.entity(e).remove::<PendingHold>();
+    let refused: Vec<sf_world::PlacementId> = furniture.refused.read().map(|r| r.placement).collect();
+    for (e, mut p, holder) in &mut pending {
         if holder.carrier.held().is_some() {
+            commands.entity(e).remove::<PendingHold>();
             continue;
         }
+        let piece = furniture.step(&mut p, &refused);
+        if matches!(piece, Some(PieceHold::Wait)) {
+            continue;
+        }
+        commands.entity(e).remove::<PendingHold>();
         let ws = physics.as_deref().and_then(|ph| ph.worlds.active());
-        let body = pivots.get(p.prop).ok().zip(ws).zip(streaming.as_deref()).and_then(|((pivot, ws), s)| s.body(ws, pivot.id));
+        let body = match piece {
+            Some(PieceHold::Grab(body)) => Some(body),
+            Some(_) => None,
+            None => pivots.get(p.prop).ok().zip(ws).zip(streaming.as_deref()).and_then(|((pivot, ws), s)| s.body(ws, pivot.id)),
+        };
         if let Some(body) = body {
             carry.write(CarryInput::GrabBody { holder: e, body });
         } else {
-            warn!("npc hold: {:?} is no item with a body in the active world", p.prop);
+            warn!("npc hold: {:?} is no item with a body in the active world, nor a piece that comes loose", p.prop);
             commands.entity(e).insert(HoldRefused { prop: p.prop });
         }
     }
@@ -122,7 +180,7 @@ pub(crate) fn hold(
             warn!("npc hold: {:?} is not a walker", ask.holder);
             continue;
         };
-        if holder.is_some_and(|h| h.carrier.held().is_some()) || waiting.is_some() {
+        if holder.is_some_and(|h| h.carrier.held().is_some()) || waiting {
             warn!("npc hold: {:?} already holds something (one at a time)", ask.holder);
             continue;
         }
@@ -131,7 +189,7 @@ pub(crate) fn hold(
         if holder.is_none() {
             c.insert(Holder::new(walker_limits()));
         }
-        c.insert(PendingHold { prop: ask.prop });
+        c.insert(PendingHold { prop: ask.prop, loosening: false });
     }
     for l in lets.read() {
         let held = walkers.get(l.holder).ok().and_then(|(h, _)| h).and_then(|h| h.carrier.held());
@@ -239,6 +297,7 @@ pub(crate) fn link(
     streaming: Option<Res<PhysicsStreaming>>,
     bodies: Query<LinkBody, With<Walker>>,
     items: Query<(Entity, &ItemPivot, Option<&ItemBase>)>,
+    pieces: (Query<(Entity, &FurniturePivot)>, Option<Res<Furniture>>),
     mut starts: MessageWriter<StartUse>,
     mut stops: MessageWriter<StopUse>,
     mut carry: MessageWriter<CarryInput>,
@@ -260,14 +319,22 @@ pub(crate) fn link(
                 let item = ws.zip(streaming.as_deref()).and_then(|(ws, s)| {
                     items.iter().find(|(_, p, _)| &p.worldspace == ws && s.body(ws, p.id) == Some(body))
                 });
-                let held = item.map(|(prop, _, base)| held_prop(prop, base, defs.as_deref(), table));
+                let piece = || {
+                    let (ws, s) = ws.zip(streaming.as_deref())?;
+                    let (prop, pivot) = pieces.0.iter().find(|(_, p)| &p.worldspace == ws && s.body(ws, p.id) == Some(body))?;
+                    Some((prop, pieces.1.as_deref()?.get(pivot.id)?.class.clone()))
+                };
+                let held = match item {
+                    Some((prop, _, base)) => Some(held_prop(prop, base, defs.as_deref(), table)),
+                    None => piece().map(|(prop, class)| class_prop(prop, Some(class), table)),
+                };
                 let use_id = held.as_ref().and_then(|h| carry_use(table, h));
                 let carried = holder.carrier.mode() == Some(GrabMode::Carry);
                 let (Some(held), Some(use_id), true) = (held, use_id, carried) else {
                     warn!("npc hold: {e:?} let go of {body:?}: no item with a carry use, or too heavy to carry (NPCs hold for a use)");
                     carry.write(CarryInput::Drop(e));
                     commands.entity(e).insert(HeldPresent::default());
-                    if let Some((prop, ..)) = item {
+                    if let Some(prop) = item.map(|(prop, ..)| prop).or_else(|| piece().map(|(prop, _)| prop)) {
                         commands.entity(e).insert(HoldRefused { prop });
                     }
                     continue;

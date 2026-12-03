@@ -320,3 +320,81 @@ fn a_lead_in_use_is_found_by_its_slot_verb_and_bounds_turn_with_the_seat() {
     let b = furniture::bounds_in(Vec3::new(-0.2, 0.0, -0.3), Vec3::new(0.2, 0.9, 0.3), Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
     assert!((b.min - Vec3::new(-0.3, 0.0, -0.2)).length() < 1e-5 && (b.max - Vec3::new(0.3, 0.9, 0.2)).length() < 1e-5, "{b:?}");
 }
+
+/// The object-use table with the chair class weighing `mass` kg.
+fn chair_mass(app: &mut App, mass: f32) {
+    use sf_interaction::data::{Vocabulary, register_kinds};
+    use sf_records::{RecordDb, RecordFormat, apply_record_file};
+    let ron = format!(r#"[ define(kind: "sf.interact.prop_class", id: "chair", value: (keypoints: {{ "seat": "top" }}, mass_kg: {mass:?})) ]"#);
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let src = db.add_source("t", &[]);
+    apply_record_file(&mut db, src, &ron, RecordFormat::Ron).unwrap();
+    assert!(rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default()));
+}
+
+fn world(app: &App) -> &sf_physics_bevy::sf_physics::PhysicsWorld {
+    app.world().resource::<Physics>().world(&ws()).unwrap()
+}
+
+/// `IN6b`: a loosened chair is a dynamic body on the props' layer with its class's mass (the carrier can grab it);
+/// dropped, it falls, sleeps and rests: fixed, static layer back, slots and overlay follow, one `FurnitureRested`.
+#[test]
+fn a_loosened_chair_is_dynamic_with_its_class_mass_and_rests_once_asleep() {
+    let (mut app, body, _) = app(BodyKind::Fixed, true);
+    chair_mass(&mut app, 7.0);
+    app.world_mut().write_message(LoosenFurniture { placement: CHAIR });
+    fixed(&mut app, 1);
+    assert!(matches!(kind(&app, body), Some(BodyKind::Dynamic { .. })));
+    assert!((world(&app).mass(body).unwrap() - 7.0).abs() < 1e-3, "the class's mass_kg");
+    assert_eq!(world(&app).layer(body), Some(Layer::PROP));
+    assert_eq!(seen(&app).promoted, vec![PromoteToEntity { worldspace: ws(), cell: CELL, placement: CHAIR }]);
+    assert!(matches!(app.world().resource::<Furniture>().get(CHAIR).unwrap().state, PieceState::Loose { .. }));
+    // Loosened again: nothing changes.
+    app.world_mut().write_message(LoosenFurniture { placement: CHAIR });
+    fixed(&mut app, 1);
+    assert!(seen(&app).refused.is_empty());
+
+    // Dropped from 0.2 m above the floor, a metre east.
+    let drop = WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::new(2.0, 0.65, 2.0)), ..start() };
+    app.world_mut().resource_mut::<Physics>().world_mut(&ws()).unwrap().set_pose(body, drop);
+    let mut ticks = 0;
+    while seen(&app).rested.is_empty() && ticks < 600 {
+        fixed(&mut app, 1);
+        ticks += 1;
+    }
+    assert_eq!(seen(&app).rested.len(), 1, "rested once asleep (after {ticks} ticks)");
+    let to = seen(&app).rested[0].pose;
+    assert!((to.pos.to_f64().y - 0.45).abs() < 0.02, "on the floor: {:?}", to.pos);
+    assert_eq!(kind(&app, body), Some(BodyKind::Fixed));
+    assert_eq!(world(&app).layer(body), Some(Layer::STATIC));
+    assert!(matches!(app.world().resource::<Furniture>().get(CHAIR).unwrap().state, PieceState::Rested { .. }));
+    let placed = app.world().resource::<WorldOverlay>().0.read().unwrap().placed(CHAIR).map(|(_, p)| p.transform.pos);
+    assert!(placed.expect("written").delta_f32(to.pos).length() < 1e-4);
+    fixed(&mut app, 1); // the index applies the move on the next tick
+    let seat = app.world().resource::<InteractionIndex>().0.get(SlotRef { placement: CHAIR, slot: 0 }).unwrap().world;
+    assert!((seat.translation.x - 2.0).abs() < 0.2, "the slot followed: {:?}", seat.translation);
+
+    // A rested piece loosens again (no second entity promotion).
+    app.world_mut().write_message(LoosenFurniture { placement: CHAIR });
+    fixed(&mut app, 1);
+    assert!(matches!(kind(&app, body), Some(BodyKind::Dynamic { .. })));
+    assert_eq!(seen(&app).promoted.len(), 1);
+}
+
+#[test]
+fn loosening_an_unlisted_or_kinematic_piece_is_refused() {
+    let (mut unlisted, body, _) = app(BodyKind::Fixed, false);
+    unlisted.world_mut().write_message(LoosenFurniture { placement: CHAIR });
+    fixed(&mut unlisted, 1);
+    assert_eq!(seen(&unlisted).refused, vec![FurnitureRefused { placement: CHAIR, why: FurnitureRefusal::NotListed }]);
+    assert_eq!(kind(&unlisted, body), Some(BodyKind::Fixed));
+
+    let (mut moved, body, _) = app(BodyKind::Fixed, true);
+    moved.world_mut().write_message(PromoteFurniture { placement: CHAIR });
+    fixed(&mut moved, 1);
+    moved.world_mut().write_message(LoosenFurniture { placement: CHAIR });
+    fixed(&mut moved, 1);
+    assert_eq!(seen(&moved).refused, vec![FurnitureRefused { placement: CHAIR, why: FurnitureRefusal::NotStatic }]);
+    assert_eq!(kind(&moved, body), Some(BodyKind::Kinematic), "a use moves it");
+}
