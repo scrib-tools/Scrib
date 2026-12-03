@@ -8,7 +8,7 @@
 //! the clip), runs, frames locked, the largest correction, IK residual, end gap, and the verdict. Run with
 //! `cargo test -p mw_bake --test it foot_lock_survey:: -- --ignored --nocapture`; skips without a Morrowind install
 //! or the generated takes. With `FOOT_LOCK_SURVEY_DIR=<folder under generated/>` it surveys every `.bvh` there instead
-//! (a fresh batch before its slot rows exist: the pick step; a name with `.loop.` cooks as a whole loop).
+//! (a fresh batch before its slot rows exist: the pick step; a name with `.loop.` or `.hold.` cooks as a whole loop).
 #![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::too_many_lines)]
 
 use glam::{Affine3A, Quat, Vec2, Vec3};
@@ -87,7 +87,7 @@ fn batch_slots(generated: &std::path::Path, dir: &str) -> std::collections::BTre
         .into_iter()
         .map(|file| {
             let clip = file.rsplit('/').next().unwrap().trim_end_matches(".bvh").to_owned();
-            let looping = if clip.contains(".loop.") { sf_anim::Looping::Whole } else { sf_anim::Looping::default() };
+            let looping = if clip.contains(".loop.") || clip.contains(".hold.") { sf_anim::Looping::Whole } else { sf_anim::Looping::default() };
             let slot = Slot {
                 graph: "humanoid".to_owned(),
                 candidates: vec![Candidate { source: "generated".to_owned(), clip: clip.clone(), file: Some(file), range: None, mirror: None }],

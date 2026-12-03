@@ -144,7 +144,7 @@ pub enum Step {
     },
     /// Play clip `clip` on the whole body, its root motion moving the actor. `at`: the spawn its
     /// root starts on (the actor is placed there first); none: from where the actor stands (the
-    /// previous clip's end). `hold`: loop it for that many seconds; none: once. A clip the host
+    /// previous clip's end). `hold`: loop it for that many seconds, rounded up to whole passes; none: once. A clip the host
     /// lacks shows a marker naming it and logs a warning, never another clip; the actor then
     /// stands `hold` seconds (none: none) and goes on.
     Play {
@@ -180,11 +180,18 @@ impl Step {
     }
 
     /// Whether a `Play` step is done after `elapsed` seconds of a clip `duration` seconds long:
-    /// a held step after `hold`, a once step at the clip's end, less `lead` (a host starts the
-    /// next piece that much early, so two pieces join without a frame of anything else between).
+    /// a held step after `hold` rounded up to whole passes of the loop (a loop starts and ends
+    /// on its pose, so the next piece joins on that pose; BG-201), a once step at the clip's end,
+    /// less `lead` (a host starts the next piece that much early, so two pieces join without a
+    /// frame of anything else between).
     #[must_use]
     pub fn play_done(hold: Option<f32>, duration: f32, elapsed: f32, lead: f32) -> bool {
-        elapsed + lead >= hold.unwrap_or(duration)
+        let end = match hold {
+            Some(h) if duration > 0.0 => (h / duration).ceil().max(1.0) * duration,
+            Some(h) => h,
+            None => duration,
+        };
+        elapsed + lead >= end
     }
 }
 
