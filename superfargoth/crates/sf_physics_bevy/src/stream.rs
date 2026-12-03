@@ -39,7 +39,7 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_physics::{BodyDesc, BodyId, BodyKind, BodyShape, HeightShape, Layer, MeshShape, ShapeRef, SurfaceId};
 use sf_terrain_bevy::TerrainHeightsMap;
 use sf_terrain_bevy::sf_terrain::{TerrainHeights, WorldRect};
-use sf_world::{IndexedPlacement, Level, Location, Partition, Placement, PlacementId, PlacementOverlay, ResetClass, Scheduler, WorldspaceId};
+use sf_world::{IndexedPlacement, Level, Location, Partition, Placement, PlacementId, PlacementOverlay, RecordRef, ResetClass, Scheduler, WorldspaceId};
 use sf_world_bevy::{ActivateCx, ActiveWorldspace, LoadedModel, OverlayReset, PlacementSpawner, PlacementSpawners, Rehomed, SpawnCx, Streaming, WorldOverlay};
 
 use crate::{Physics, PhysicsSettings, PhysicsStats};
@@ -106,6 +106,15 @@ pub struct ItemPivot {
     pub worldspace: WorldspaceId,
     pub id: PlacementId,
     pub origin: WorldPos,
+}
+
+/// An item pivot's base record and model (on the [`ItemPivot`] entity): what the game's hooks match a carried
+/// item's def and prop class against (IN35, interaction-object-use.md "Bindings").
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct ItemBase {
+    pub base: RecordRef,
+    /// The VFS model path.
+    pub model: Option<String>,
 }
 
 /// Overlay state owner of item bodies (`PlacementOverlay::set_state`).
@@ -395,6 +404,7 @@ impl PlacementSpawner for PhysicsHook {
                 Visibility::Inherited,
                 ChildOf(cx.parent),
                 ItemPivot { worldspace: cx.worldspace.clone(), id: p.id, origin },
+                ItemBase { base: p.base.clone(), model: p.model.as_ref().map(|m| m.as_str().to_owned()) },
             ))
             .id();
         let inner = SpawnCx { parent: pivot, local: Transform::from_scale(cx.local.scale), ..*cx };

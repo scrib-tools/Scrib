@@ -33,8 +33,10 @@ pub const USE_KIND: &str = "sf.interact.use";
 pub const HAND_POSE_KIND: &str = "sf.anim.hand_pose";
 /// Record kind of a skeleton family's hand frames and body points ([`HandFrameData`]), record id = the family.
 pub const HAND_FRAME_KIND: &str = "sf.anim.hand_frame";
+/// Record kind of how carrying gates the holder ([`CarryClassData`]): speed, sprint, roll (IN35).
+pub const CARRY_CLASS_KIND: &str = "sf.interact.carry_class";
 
-/// Registers the four kinds (called by [`crate::data::register_kinds`]).
+/// Registers the five kinds (called by [`crate::data::register_kinds`]).
 ///
 /// # Errors
 /// A kind name already registered with another type.
@@ -42,7 +44,8 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<PropClassData>(PROP_CLASS_KIND)?;
     db.register_serde::<UseData>(USE_KIND)?;
     db.register_serde::<HandPoseData>(HAND_POSE_KIND)?;
-    db.register_serde::<HandFrameData>(HAND_FRAME_KIND)
+    db.register_serde::<HandFrameData>(HAND_FRAME_KIND)?;
+    db.register_serde::<CarryClassData>(CARRY_CLASS_KIND)
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -166,6 +169,40 @@ pub enum OnInterrupt {
     Keep,
 }
 
+/// `sf.interact.carry_class`: what holding a prop for a use does to the holder's moves (interaction-carry.md
+/// "Mass and class gates"; IN35). A use names one (`carry_class`); several uses share it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CarryClassData {
+    /// The holder's move speed multiplier while it holds, ratio 0.2-1.0.
+    pub speed_mul: f32,
+    /// Sprinting (free-run) is allowed.
+    pub can_sprint: bool,
+    /// Rolls and dodges are allowed.
+    pub can_roll: bool,
+}
+
+impl Default for CarryClassData {
+    fn default() -> Self {
+        // tunables: const (identity: no gate; the values are the records' `sf.interact.carry_class` rows)
+        Self { speed_mul: 1.0, can_sprint: true, can_roll: true }
+    }
+}
+
+/// The validated gates of a carry class (no gate: [`CarryGates::default`]).
+pub type CarryGates = CarryClassData;
+
+/// The body part a use's clip plays on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UseLayer {
+    /// Masked to the upper body, over locomotion (carry, drink).
+    #[default]
+    Upper,
+    /// The whole body (a chair pulled out: the feet step).
+    Full,
+}
+
 /// `sf.interact.use`: one use of one class, record id `<class>.<use>`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -182,6 +219,10 @@ pub struct UseData {
     pub on_interrupt: OnInterrupt,
     /// Who may (body type, size class); empty: anyone.
     pub users: FilterData,
+    /// A `sf.interact.carry_class` record: how holding for this use gates the holder (`None`: no gate).
+    pub carry_class: Option<String>,
+    /// Where the use clip plays.
+    pub layer: UseLayer,
 }
 
 /// One skeleton family's version of a hand pose: a one-frame clip, or joint rotations.
@@ -501,6 +542,9 @@ pub struct ObjectUse {
     pub then: Option<Then>,
     pub on_interrupt: OnInterrupt,
     pub users: TagFilter,
+    /// The carry class's gates (none named: no gate).
+    pub gates: CarryGates,
+    pub layer: UseLayer,
 }
 
 impl ObjectUse {
@@ -544,6 +588,8 @@ pub struct ObjectUseTable {
     pub poses: BTreeMap<String, BTreeMap<String, PoseSource>>,
     /// Skeleton family → frames.
     pub frames: BTreeMap<String, HandFrame>,
+    /// Carry class id → its gates.
+    pub carry_classes: BTreeMap<RecordId, CarryGates>,
 }
 
 impl ObjectUseTable {
@@ -610,6 +656,16 @@ impl ObjectUseTable {
                 );
             }
             c.flush::<HandFrameData>(db, &mut issues);
+        }
+        for (id, data) in db.iter::<CarryClassData>() {
+            let mut c = Check::new(CARRY_CLASS_KIND, id);
+            let mut g = *data;
+            if !(0.2..=1.0).contains(&g.speed_mul) {
+                c.issue(Problem::BadValue, "speed_mul", format!("speed_mul {} outside 0.2-1.0 (clamped)", g.speed_mul));
+                g.speed_mul = if g.speed_mul.is_finite() { g.speed_mul.clamp(0.2, 1.0) } else { 1.0 };
+            }
+            table.carry_classes.insert(id.clone(), g);
+            c.flush::<CarryClassData>(db, &mut issues);
         }
         for (id, data) in db.iter::<PropClassData>() {
             let mut c = Check::new(PROP_CLASS_KIND, id);
@@ -826,6 +882,13 @@ impl<'a> Check<'a> {
         if data.clips.is_empty() {
             self.issue(Problem::BadValue, "clips", "no clip family".into());
         }
+        let gates = match data.carry_class.as_deref() {
+            None => CarryGates::default(),
+            Some(name) => table.carry_classes.get(&RecordId::new(name)).copied().unwrap_or_else(|| {
+                self.issue(Problem::UnknownClass, "carry_class", format!("unknown carry class {name:?} (define it as an {CARRY_CLASS_KIND} record; no gate)"));
+                CarryGates::default()
+            }),
+        };
         Some(ObjectUse {
             id: id.clone(),
             class: class_id,
@@ -837,6 +900,8 @@ impl<'a> Check<'a> {
             then,
             on_interrupt: data.on_interrupt,
             users,
+            gates,
+            layer: data.layer,
         })
     }
 

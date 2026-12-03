@@ -13,6 +13,9 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `AnimateWhilePaused` character exists (`:298`).
 - **write_bones** loops characters (posed, or with a `PhysicsPose`) through their `SkeletonBinding` and writes a
   `Transform` only when it changed (`:671-690`); frozen characters' bones are never visited.
+- **Post-pose overrides** (IN35, 2026-12-03; `sf_anim_bevy/src/pose_override.rs`): a `PoseOverride` on the animator
+  entity slerps listed joints' local rotations over the evaluated pose by weight (Apply, before `write_bones`). The
+  held-prop host fills it with the grips' finger poses (`sf.anim.hand_pose` records; no graph layer, any skeleton).
 - **LOD tiers** (`sf_anim_bevy/src/lod.rs:12-56`): A0 every frame, full graph and ops; A1 every frame, LOD1 joint
   mask; A2 every `A2_INTERVAL` (2) frames, LOD2 mask; A3 clocks, events and root motion only (pose frozen,
   `posed = lod < 3`, `sf_anim_graph/src/instance.rs:929`). Thresholds in reference pixels at 1440 px:

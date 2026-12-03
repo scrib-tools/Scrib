@@ -99,6 +99,7 @@ pub mod data;
 pub mod debris;
 pub mod door;
 pub mod door_body;
+pub mod held;
 pub mod index;
 pub mod input;
 pub mod light;
@@ -123,6 +124,8 @@ mod tests_carry;
 mod tests_debris;
 #[cfg(test)]
 mod tests_door_body;
+#[cfg(test)]
+mod tests_held;
 #[cfg(test)]
 mod tests_hearing_reach;
 #[cfg(test)]
@@ -259,6 +262,12 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .add_systems(Update, carry::hide_focus.in_set(FocusUpdate).after(mw_player_bevy::FocusRay).before(input::prompt))
         .add_systems(Update, input::prompt.in_set(FocusUpdate).after(mw_player_bevy::FocusRay))
         .add_systems(FixedUpdate, carry::put_down.before(input::candidates))
+        .add_systems(
+            Update,
+            held::link
+                .after(PhysicsSystems::Carry)
+                .before(sf_interaction_bevy::ObjectUseSystems::Step),
+        )
         .add_systems(FixedUpdate, input::candidates.after(InteractionSystems::Apply).before(InteractionSystems::Focus))
         .add_systems(FixedUpdate, input::commands.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
         .add_systems(Update, door::save_rest.after(DoorSystems::Default))

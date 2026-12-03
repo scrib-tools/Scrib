@@ -23,9 +23,11 @@ use bevy_ecs::prelude::*;
 use bevy_time::Time;
 use glam::{Quat, Vec3};
 use sf_interaction::data::{DataIssue, Vocabulary};
-use sf_interaction::object_use::{Bounds, GripHand, Hands, ObjectUse, ObjectUseTable, OnInterrupt, PropMotion, Then, Toward, UseGrip};
+use sf_interaction::object_use::{
+    Bounds, CarryGates, GripHand, Hands, ObjectUse, ObjectUseTable, OnInterrupt, PropMotion, Then, Toward, UseGrip,
+};
 use sf_interaction::use_run::{
-    MARK_ATTACH, UsePhase, UseRun, UseTimeline, compose, faced_grip, hand_on_grip, keep_correction, keep_subject, prop_in_hand,
+    ClipMark, MARK_ATTACH, UsePhase, UseRun, UseTimeline, compose, faced_grip, hand_on_grip, keep_correction, keep_subject, prop_in_hand,
     track_offset, track_progress,
 };
 use sf_interaction::{Frame, TagId};
@@ -151,6 +153,14 @@ pub enum InterruptCause {
     Preempted,
 }
 
+/// End `holder`'s use with the prop still held: the host presents it another way (a camera switch to first
+/// person hands it to the spring) or lets go itself (a drop, a throw, a hand-over). Ends with
+/// [`UseOutcome::Stopped`]; no `on_interrupt`, no `then`.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StopUse {
+    pub holder: Entity,
+}
+
 /// Interrupt `holder`'s use: its `on_interrupt` rule applies.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InterruptUse {
@@ -167,6 +177,8 @@ pub enum UseOutcome {
     Dropped { velocity: Vec3 },
     /// Put away by the holder.
     Stowed,
+    /// Ended by the host ([`StopUse`]): the prop is where the host keeps it.
+    Stopped,
 }
 
 /// A use ended (the host releases, drops or stows the prop).
@@ -264,6 +276,70 @@ pub struct UseProp {
     pub placement: PropPlacement,
 }
 
+/// The holder link (interaction-carry.md "One link, two presentations", IN35): the one thing `prop` this holder
+/// holds, whatever presents it (the first-person spring, a third-person use on the hand, an NPC's hand). The
+/// host inserts it on a grab and removes it when the prop leaves the hands; saves, net, AI and hand-overs read
+/// it. `gates` are the class's (`sf.interact.carry_class` through the class's carry use): the host feeds them to
+/// the holder's moves.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct HeldProp {
+    pub prop: Entity,
+    /// The prop's class (`None`: no `sf.interact.prop_class` binds it; held on the spring only).
+    pub class: Option<RecordId>,
+    pub gates: CarryGates,
+}
+
+/// The carry use of `class` (`<class>.carry`), the use a held prop rides the hand with.
+pub const CARRY_USE: &str = "carry";
+
+/// The marks of a use clip from its cooked events (`sf_anim::Clip::events`: points and windows) and its length.
+#[must_use]
+pub fn use_timeline(duration: f32, events: &[sf_anim::Event]) -> UseTimeline {
+    UseTimeline { duration, marks: events.iter().map(|e| ClipMark { name: e.name.clone(), time: e.time, end: e.end }).collect() }
+}
+
+/// Why a hand pose could not be laid on a skeleton.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HandPoseMiss {
+    /// No `sf.anim.hand_pose` of that name for the family.
+    UnknownPose,
+    /// The pose is a clip (`clip:`): the post-pose finger step takes joint rotations only (not built).
+    ClipSource(String),
+    /// A joint the pose (or its mirror) names is not on the skeleton.
+    NoJoint(String),
+}
+
+/// The local rotation targets of hand pose `pose` on `side`'s hand ([`LEFT`] / [`RIGHT`]) of a `family`
+/// skeleton: per joint, `rest local × pose delta` (hand poses are joint rotations relative to the bind pose,
+/// authored for the right hand; the left takes the same deltas on the joints the family's `mirror` map names).
+/// The host blends them in by the grip's weight after the graph's pose (`sf_anim_bevy::PoseOverride`).
+///
+/// # Errors
+/// The pose is unknown for the family, a clip, or names a joint the skeleton lacks.
+pub fn hand_pose_rotations(
+    table: &ObjectUseTable,
+    family: &str,
+    pose: &str,
+    side: usize,
+    skeleton: &sf_anim::Skeleton,
+) -> Result<Vec<(u16, Quat)>, HandPoseMiss> {
+    let src = table.pose(pose, family).ok_or(HandPoseMiss::UnknownPose)?;
+    if src.joints.is_empty()
+        && let Some(clip) = &src.clip
+    {
+        return Err(HandPoseMiss::ClipSource(clip.clone()));
+    }
+    let mirror = table.frames.get(family).map(|f| &f.mirror);
+    let mut out = Vec::with_capacity(src.joints.len());
+    for (name, delta) in &src.joints {
+        let joint = if side == LEFT { mirror.and_then(|m| m.get(name)).unwrap_or(name) } else { name };
+        let j = skeleton.find(joint).ok_or_else(|| HandPoseMiss::NoJoint(joint.clone()))?;
+        let rest = skeleton.rest().get(j).map_or(Quat::IDENTITY, |t| t.rotation);
+        out.push((u16::try_from(j).unwrap_or(u16::MAX), (rest * *delta).normalize()));
+    }
+    Ok(out)
+}
+
 /// Where object uses run, in `Update` (per frame, so a prop follows the drawn hand): the host writes
 /// [`HolderBones`] and [`UseClock`] before [`Self::Step`] and reads [`UseHands`] / [`UseProp`] after.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -275,6 +351,7 @@ pub enum ObjectUseSystems {
 /// Registers the runtime (called by the interaction plugin).
 pub(crate) fn plugin(app: &mut App) {
     app.add_message::<StartUse>()
+        .add_message::<StopUse>()
         .add_message::<InterruptUse>()
         .add_message::<UseEnded>()
         .add_message::<UseNext>()
@@ -284,6 +361,7 @@ pub(crate) fn plugin(app: &mut App) {
             (
                 start_uses.run_if(on_message::<StartUse>),
                 interrupt_uses.run_if(on_message::<InterruptUse>),
+                stop_uses.run_if(on_message::<StopUse>),
                 step_uses.run_if(any_with_component::<ActiveUse>),
             )
                 .chain()
@@ -397,6 +475,20 @@ fn interrupt_uses(
         if let Some(outcome) = interrupted(active.on_interrupt, active, &settings) {
             end(&mut commands, &mut ended, i.holder, active, outcome, world);
         }
+    }
+}
+
+fn stop_uses(
+    mut commands: Commands,
+    mut stops: MessageReader<StopUse>,
+    holders: Query<&ActiveUse>,
+    props: Query<&UseProp>,
+    mut ended: MessageWriter<UseEnded>,
+) {
+    for s in stops.read() {
+        let Ok(active) = holders.get(s.holder) else { continue };
+        let world = props.get(active.prop).map_or(active.start, |p| p.world);
+        end(&mut commands, &mut ended, s.holder, active, UseOutcome::Stopped, world);
     }
 }
 

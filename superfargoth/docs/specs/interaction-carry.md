@@ -74,6 +74,55 @@ medium (hand IK quality, carry clips); relocation is ahead of the industry (no v
 last (IN9).
 
 
+### As built (IN35, 2026-12-03)
+
+- **Link.** `sf_interaction_bevy::HeldProp { prop, class, gates }` on the holder, beside the physics carrier's grab
+  (the one link: saves, net, AI and hand-overs read it; the name is the spec's, distinct from
+  `sf_character_bevy::HeldProp`, the equipped-item props). The game's `mw_interaction_bevy/src/held.rs` `link` puts it
+  on the player body when the carrier grabs: the item is the pivot whose body it holds (`PhysicsStreaming::body`), its
+  class comes from the data layers' bindings on the pivot's new `sf_physics_bevy::ItemBase` (base record + model).
+- **Class gates** are data: `sf.interact.carry_class` records (`speed_mul` 0.2-1.0, `can_sprint`, `can_roll`; a bad
+  `speed_mul` is clamped with one issue) named by a use's `carry_class`; the `<class>.carry` use's gates are the link's.
+  Replaces the illustrative `CarryClass` struct's role (its clips and hands are the use's now). Applied in both views by
+  `mw_walkers_bevy` `carry_commands`: sprint (held free-run) and dodge drop out of the tick command (the moves never
+  start, as attack and guard), every mode profile's speed is scaled (`GatedProfiles` restores it on let-go).
+- **Two presentations.** Third person and a carried prop whose class has a `carry` use: `StartUse <class>.carry`; the
+  host (`mw_walkers_bevy/src/held_host.rs`, shared with NPCs since IN9a; the player body's drawn frame from
+  `mw_player_bevy/src/held.rs`) feeds the runtime the
+  drawn skeleton's hand and body-point bones and the use clip's marks and playhead, plays the clip on the graph's
+  upper (or full, the use's `layer`) montage slot, and after the graph evaluates puts the prop on this frame's hand bone
+  (`HeldAttach`): `sf_physics::Carrier::set_attached` makes the carried body kinematic on that pose (no spring, no
+  break check; drop and throw take the pose's velocity), and it is drawn there. First person, a drag or no carry use:
+  the spring. A camera switch sends `StopUse` (new: ends a run as `UseOutcome::Stopped`, no rules) or starts the use
+  again; the grab and the `HeldProp` stay. The prop moves between the two over `interact.carry.present_blend_s`
+  (declared and bound here; the spring side is the joint's own settle). Use frames are `f32` relative to a per-use
+  world origin (`UseSpace`); hand IK targets go back to character space with the frame their bones were sampled in, so
+  the body's move between frames never drags the hand. A use ending on its own releases through the carrier
+  (`CarryInput::Release { velocity }`: dropped with the hand's velocity × `interact.use.drop_velocity_mul`).
+- **Fingers.** A post-pose step in the framework: `sf_anim_bevy::PoseOverride` (joint local rotations slerped over the
+  graph's pose by weight, after Evaluate, before the bones are written); the host resolves each grip's
+  `sf.anim.hand_pose` on the body's skeleton (`sf_interaction_bevy::hand_pose_rotations`: rest × delta, the left hand
+  through the family's `mirror` map; a clip pose source is reported, not built). No graph layer and no `mw_graphs`
+  change: any host and any skeleton use it the same way.
+- **Not built:** drag in third person keeps the spring (the drag clip and hand IK are IN6's furniture); `stow` drops;
+  no use clips exist yet (each use warns `NoClip` once and attaches at once).
+
+### As built (IN9a NPC held props, 2026-12-03)
+
+- **The same link.** A walker asked `mw_walkers_bevy::npc_hold::HoldProp { holder, prop }` gets a physics `Holder`
+  on first use (limits from the pack's default Strength: NPC attributes do not reach physics yet) and its carrier
+  grabs the item's body directly (new `sf_physics_bevy::CarryInput::GrabBody { holder, body }`, no pick ray). The
+  link is the player's (`HeldProp`, class and gates from the data); the carry use starts at once and the shared host
+  (`mw_walkers_bevy/src/held_host.rs` `HeldHostPlugin`: sample, clip, place, fingers; each host writes its body's
+  `HeldDrawn`) puts the prop on the walker's hand, kinematic, never the spring. `LetGo { holder }` puts it down where
+  it stands; a use's own end releases it (`held_host::ends`, shared).
+- **Held for a use.** An item whose class has no carry use, or too heavy to carry (a drag), is let go at once with a
+  warning: dragging furniture is IN6's.
+- **Not built (IN9b/IN9c):** the chair pull-out through `chair.pull_out` and its `then` → the sit slot needs the
+  chair to move (promotion of a furniture placement to a kinematic body, and its slots following it: IN6's
+  "promotion, slots follow"); `Relocate` is an HTN fragment over AI31's `Pick`/`Place`. Carry gates on a walker's
+  walk (`speed_mul`) are AI31's errand speed.
+
 ### Keys (IN-CARRY-KEYS, owner 2026-12-01)
 
 Pick up with interact, throw with attack, put down with interact or guard; all through the controls' actions, never

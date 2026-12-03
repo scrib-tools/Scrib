@@ -274,3 +274,55 @@ fn held_item_ignores_its_holder() {
     c.drop(&mut w);
     assert_eq!(w.layer(body), Some(Layer::DEBRIS));
 }
+
+/// IN35: attached (third person), the carried body is kinematic on the host's pose, exactly, nothing breaks
+/// however far the pose is from the view's hand; detached, it is dynamic on the spring again and settles in the
+/// view's hand; dropped while attached it leaves with the pose's velocity.
+#[test]
+fn attached_body_rides_the_hosts_pose_and_hands_back_to_the_spring() {
+    let (mut w, base) = world(PhysicsParams::default());
+    let cup = item(&mut w, base, Vec3::new(0.0, 0.0, -0.8), 0.04, 0.3);
+    let (mut c, level) = carry_still(&mut w, base, cup, HolderLimits::default());
+    let mut clock = Clock::new(60.0);
+    clock.virt = 1.5;
+    clock.fixed = (1.5 / DT).floor() * DT;
+    let mut ends = Vec::new();
+    // A pose 2 m to the side (past `break_distance`), moving at 1 m/s along +X.
+    let side = |t: f64| WorldTransform { pos: base.offset(Vec3::new(2.0 + t as f32, 1.0, 0.0)), rotation: Quat::from_rotation_z(0.3), scale: Vec3::ONE };
+    let start = clock.virt;
+    for _ in 0..60 {
+        c.set_attached(&mut w, Some(side(clock.virt - start)));
+        clock.frame(&mut w, &mut c, &|_| level, &mut ends);
+    }
+    assert!(ends.is_empty(), "{ends:?}");
+    assert!(c.attached());
+    assert_eq!(w.kind(cup), Some(BodyKind::Kinematic));
+    let pose = w.pose(cup).unwrap();
+    let want = side(clock.virt - start - 1.0 / 60.0);
+    assert!(pose.pos.delta(want.pos).as_vec3().length() < 0.02, "{:?}", pose.pos.delta(want.pos));
+    assert!(pose.rotation.angle_between(want.rotation) < 1e-3);
+    // Its drawn pose is the host's pose of the frame.
+    let (body, drawn) = c.render_pose(&level, 0.5).unwrap();
+    assert_eq!((body, drawn.pos), (cup, side(clock.virt - start - 1.0 / 60.0).pos));
+    // Back to the spring: dynamic, and in the view's hand within a second, still turned as it was.
+    c.set_attached(&mut w, None);
+    assert!(!c.attached());
+    assert!(matches!(w.kind(cup), Some(BodyKind::Dynamic { .. })));
+    for _ in 0..90 {
+        clock.frame(&mut w, &mut c, &|_| level, &mut ends);
+    }
+    assert!(ends.is_empty(), "{ends:?}");
+    let eye_to_cup = level.pos.delta(w.pose(cup).unwrap().pos).as_vec3();
+    assert!(eye_to_cup.z < -0.4 && eye_to_cup.x.abs() < 0.1, "{eye_to_cup}");
+    assert!(w.pose(cup).unwrap().rotation.angle_between(Quat::from_rotation_z(0.3)) < 0.1);
+    // Attached again, then dropped: it leaves dynamic at the pose's speed (1 m/s along +X).
+    let start = clock.virt;
+    for _ in 0..10 {
+        c.set_attached(&mut w, Some(side(clock.virt - start)));
+        clock.frame(&mut w, &mut c, &|_| level, &mut ends);
+    }
+    assert_eq!(c.drop(&mut w), Some(cup));
+    assert!(matches!(w.kind(cup), Some(BodyKind::Dynamic { .. })));
+    let (v, _) = w.velocity(cup).unwrap();
+    assert!((v.x - 1.0).abs() < 0.05 && v.y.abs() < 0.05, "{v}");
+}

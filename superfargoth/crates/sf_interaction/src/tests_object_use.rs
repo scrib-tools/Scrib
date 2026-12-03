@@ -249,3 +249,33 @@ fn bad_rows_are_skipped_with_one_issue_each_and_the_rest_applies() {
     assert_eq!((g.pose.as_deref(), g.curl, sip.keep.len(), sip.then.as_ref()), (None, 1.0, 0, None));
     assert_eq!(t.uses.len(), 4);
 }
+
+#[test]
+fn a_use_takes_its_carry_class_gates_and_its_layer() {
+    let extra = r#"[
+        define(kind: "sf.interact.carry_class", id: "two_hand", value: (speed_mul: 0.7, can_sprint: false, can_roll: false)),
+        define(kind: "sf.interact.carry_class", id: "silly", value: (speed_mul: 3.0)),
+        define(kind: "sf.interact.use", id: "chair.carry", value: (
+            hands: both,
+            grips: { "left": (at: "back_top"), "right": (at: "back_top") },
+            carry_class: "two_hand",
+            clips: "use.carry.chair",
+        )),
+        define(kind: "sf.interact.use", id: "chair.shove", value: (
+            hands: both, grips: { "left": (at: "seat"), "right": (at: "seat") }, carry_class: "nope", layer: full, clips: "use.shove.chair",
+        )),
+    ]"#;
+    let db = db_with(&[("base", RON, RecordFormat::Ron), ("mod", extra, RecordFormat::Ron)]);
+    let (t, issues) = ObjectUseTable::from_db(&db, &Vocabulary::default());
+    let kinds: Vec<(&str, &str, Problem)> = issues.iter().map(|i| (i.record.as_str(), i.field.as_str(), i.kind.clone())).collect();
+    assert_eq!(kinds, vec![("silly", "speed_mul", Problem::BadValue), ("chair.shove", "carry_class", Problem::UnknownClass)]);
+    let carry = t.get(&RecordId::new("chair.carry")).unwrap();
+    assert_eq!((carry.gates.speed_mul, carry.gates.can_sprint, carry.gates.can_roll), (0.7, false, false));
+    assert_eq!(carry.layer, crate::object_use::UseLayer::Upper);
+    // An unknown class gates nothing; a clamped one keeps the range.
+    let shove = t.get(&RecordId::new("chair.shove")).unwrap();
+    assert_eq!((shove.gates, shove.layer), (crate::object_use::CarryGates::default(), crate::object_use::UseLayer::Full));
+    assert!((t.carry_classes[&RecordId::new("silly")].speed_mul - 1.0).abs() < 1e-6);
+    // No class named: no gate.
+    assert_eq!(t.get(&RecordId::new("cup.drink")).unwrap().gates, crate::object_use::CarryGates::default());
+}

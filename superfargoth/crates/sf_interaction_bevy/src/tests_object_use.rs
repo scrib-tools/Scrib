@@ -312,4 +312,55 @@ mod runtime {
         let warned: Vec<UseProblem> = drain::<UseWarning>(&mut app).into_iter().map(|w| w.problem).collect();
         assert_eq!(warned, vec![UseProblem::Busy]);
     }
+
+    /// IN35: `StopUse` ends a run as `Stopped` (the host keeps the prop), with no `then` and no `on_interrupt`.
+    #[test]
+    fn a_stopped_use_ends_without_its_rules() {
+        let mut app = app(&[USES]);
+        let h = holder(&mut app, at(0.0, 1.0, 0.0), Some(timeline(&[("attach", 0.0, None)], 2.0)));
+        let prop = start(&mut app, h, "chair.pull_out", at(0.0, 0.0, 0.5), CHAIR);
+        frame(&mut app, h, 0.1, None);
+        app.world_mut().write_message(crate::StopUse { holder: h });
+        frame(&mut app, h, 0.2, None);
+        let ended = drain::<UseEnded>(&mut app);
+        assert!(matches!(ended.as_slice(), [e] if e.outcome == UseOutcome::Stopped && e.prop == prop), "{ended:?}");
+        assert!(drain::<UseNext>(&mut app).is_empty());
+        assert!(app.world().get::<ActiveUse>(h).is_none() && app.world().get::<UseProp>(prop).is_none());
+    }
+}
+
+/// IN35: a clip's events become the use timeline; a hand pose becomes local joint targets (rest × delta), the
+/// left hand on the mirrored joints; a clip pose and a missing joint are reported.
+#[test]
+fn clip_marks_and_hand_poses_resolve_on_a_skeleton() {
+    use glam::Quat;
+    use sf_anim::{Event, Skeleton, SourceJoint, Trs};
+
+    use crate::object_use::{LEFT, RIGHT};
+    use crate::{HandPoseMiss, hand_pose_rotations, use_timeline};
+
+    let events = vec![Event::point(0.2, "attach"), Event { time: 0.5, end: Some(0.9), name: "tilt".into(), payload: String::new() }];
+    let t = use_timeline(1.5, &events);
+    assert_eq!((t.duration, t.time_of("attach")), (1.5, Some(0.2)));
+    assert!(t.in_window("tilt", 0.7) && !t.in_window("tilt", 1.0));
+
+    let rest = Quat::from_rotation_z(0.3);
+    let joint = |name: &str, parent: Option<usize>| SourceJoint { name: name.into(), parent, rest: Trs { rotation: rest, ..Trs::IDENTITY } };
+    let (skeleton, _) = Skeleton::new(&[joint("hand_r", None), joint("f_r", Some(0)), joint("hand_l", None), joint("f_l", Some(2))]).unwrap();
+    let poses = r#"[
+        define(kind: "sf.anim.hand_pose", id: "curl", value: (skeletons: { "humanoid": (joints: { "f_r": (0.0, 90.0, 0.0) }) })),
+        define(kind: "sf.anim.hand_pose", id: "clip_pose", value: (skeletons: { "humanoid": (clip: "pose.x") })),
+        define(kind: "sf.anim.hand_pose", id: "odd", value: (skeletons: { "humanoid": (joints: { "f_x": (0.0, 1.0, 0.0) }) })),
+        define(kind: "sf.anim.hand_frame", id: "humanoid", value: (left_bone: "hand_l", right_bone: "hand_r", mirror: { "f_r": "f_l" })),
+    ]"#;
+    let (table, issues) = sf_interaction::object_use::ObjectUseTable::from_db(&db(&[poses]), &Vocabulary::default());
+    assert!(issues.is_empty(), "{issues:?}");
+    let want = (rest * Quat::from_rotation_y(90f32.to_radians())).normalize();
+    let right = hand_pose_rotations(&table, "humanoid", "curl", RIGHT, &skeleton).unwrap();
+    let left = hand_pose_rotations(&table, "humanoid", "curl", LEFT, &skeleton).unwrap();
+    assert!(matches!(right.as_slice(), [(1, q)] if q.angle_between(want) < 1e-5), "{right:?}");
+    assert!(matches!(left.as_slice(), [(3, q)] if q.angle_between(want) < 1e-5), "{left:?}");
+    assert_eq!(hand_pose_rotations(&table, "humanoid", "clip_pose", RIGHT, &skeleton), Err(HandPoseMiss::ClipSource("pose.x".into())));
+    assert_eq!(hand_pose_rotations(&table, "humanoid", "odd", RIGHT, &skeleton), Err(HandPoseMiss::NoJoint("f_x".into())));
+    assert_eq!(hand_pose_rotations(&table, "dragon", "curl", RIGHT, &skeleton), Err(HandPoseMiss::UnknownPose));
 }

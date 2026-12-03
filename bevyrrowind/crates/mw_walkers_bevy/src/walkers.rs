@@ -419,6 +419,25 @@ impl Walker {
 #[derive(Component, Clone, Debug)]
 pub struct ActorSpace(pub WorldspaceId);
 
+/// NPC held props (IN9, `npc_hold.rs`): the shared host, the asks, the link and the walkers' drawn bodies.
+pub fn add_held(app: &mut App) {
+    use sf_interaction_bevy::{ObjectUseData, ObjectUseSystems};
+    use sf_physics_bevy::PhysicsSystems;
+    crate::held_host::add(app);
+    app.add_message::<crate::npc_hold::HoldProp>()
+        .add_message::<crate::npc_hold::LetGo>()
+        .add_message::<sf_physics_bevy::CarryInput>()
+        .add_systems(Update, crate::npc_hold::hold.before(PhysicsSystems::Carry))
+        .add_systems(
+            Update,
+            crate::npc_hold::link
+                .after(PhysicsSystems::Carry)
+                .before(ObjectUseSystems::Step)
+                .run_if(resource_exists::<ObjectUseData>),
+        )
+        .add_systems(PostUpdate, crate::held_host::walker_drawn.in_set(crate::held_host::HeldHostSystems::Drawn));
+}
+
 /// Mover and walker setup for a dressed character's base record.
 struct Setup {
     params: MoverParams,
@@ -1093,8 +1112,10 @@ fn gizmos(
 }
 
 /// Adds the walkers: controller stage, ground, pathgrids, HTN wander driver.
+#[allow(clippy::too_many_lines)] // plugin wiring
 pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, physics: bool) {
     shared_pathgrids(app, &db);
+    add_held(app);
     let vocab = mw_ai::wander_library();
     let min_walk = gmst_float(&db, "fMinWalkSpeed", 100.0);
     let max_walk = gmst_float(&db, "fMaxWalkSpeed", 200.0);
@@ -1917,6 +1938,10 @@ pub(crate) mod test_harness {
         super::drive_tests::spawn_wanderer(app, ws, home, key, seed)
     }
 }
+
+#[cfg(test)]
+#[path = "npc_hold_tests.rs"]
+mod npc_hold_tests;
 
 #[cfg(test)]
 #[path = "sight_tests.rs"]

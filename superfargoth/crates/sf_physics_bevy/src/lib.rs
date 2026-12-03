@@ -67,14 +67,14 @@ pub use character::{CharacterCapsule, CharacterCrushed, CharacterFellOut, Charac
 pub use proxies::{BodyProxies, ProxyHolder, ProxyStats, ShapeCounters, ShapeSystems, ShapeWindow};
 #[cfg(feature = "debug")]
 pub use debug::PhysicsDebug;
-pub use carry::{CarryFeedback, CarryInput, CarryOutcome, HeldPoses, Holder, TickView};
+pub use carry::{CarryFeedback, CarryInput, CarryOutcome, HeldAttach, HeldPoses, Holder, TickView};
 pub use sf_physics;
 #[cfg(feature = "ragdoll")]
 pub use ragdoll::{LYING_REST_GET_UP, Ragdoll, RagdollConfig, RagdollFailed, RagdollGotUp,RagdollLoader, RagdollMode, RagdollSource, RagdollStats, Ragdolls, clip_root_body, FrameQuery, move_frame, world_frame};
 #[cfg(any(feature = "ragdoll", feature = "controller"))]
 pub use sf_ragdoll;
 pub use stream::{
-    BodyLoader, CollisionReady, ItemBody, ItemContent, ItemMotion, ItemPivot, KinematicPlacements, PhysicsBodySource, PhysicsHook, PhysicsShapeSource,
+    BodyLoader, CollisionReady, ItemBase, ItemBody, ItemContent, ItemMotion, ItemPivot, KinematicPlacements, PhysicsBodySource, PhysicsHook, PhysicsShapeSource,
     PhysicsStreaming, STATE_OWNER, STATE_VERSION, ShapeLoader, hook_items, hook_physics,
 };
 

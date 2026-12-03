@@ -1100,6 +1100,40 @@ impl PhysicsWorld {
         Some((com, radius))
     }
 
+    /// The body's colliders' axis-aligned bounds in the body's own frame (min, max), metres: what a host
+    /// measures a carried prop's grips against (IN35, `sf_interaction` object use bounds).
+    pub fn local_bounds(&self, id: BodyId) -> Option<(Vec3, Vec3)> {
+        let rb = self.engine.bodies.get(self.live(id)?.handle)?;
+        let inv = rb.position().inverse();
+        let mut out: Option<(Vec3, Vec3)> = None;
+        for &c in rb.colliders() {
+            let col = self.engine.colliders.get(c)?;
+            let aabb = col.shape().compute_aabb(&(inv * *col.position()));
+            let (lo, hi) = (aabb.mins, aabb.maxs);
+            out = Some(out.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+        }
+        out
+    }
+
+    /// A carried body ridden by its holder's hand (IN35, `Carrier::set_attached`): `true` makes a dynamic
+    /// body kinematic (moved by [`Self::set_kinematic_target`]), `false` makes it dynamic and awake again.
+    /// False when the body is neither.
+    pub(crate) fn set_carried_kinematic(&mut self, id: BodyId, on: bool) -> bool {
+        let Some(l) = self.live_mut(id) else { return false };
+        let (kind, ty) = match (l.kind, on) {
+            (BodyKind::Dynamic { .. }, true) => (BodyKind::Kinematic, RigidBodyType::KinematicPositionBased),
+            (BodyKind::Kinematic, false) => (BodyKind::Dynamic { asleep: false }, RigidBodyType::Dynamic),
+            _ => return false,
+        };
+        l.kind = kind;
+        let handle = l.handle;
+        if let Some(rb) = self.engine.bodies.get_mut(handle) {
+            rb.set_body_type(ty, true);
+        }
+        self.queries_dirty = true;
+        true
+    }
+
     /// Moves a body to another layer (contacts and queries).
     pub fn set_layer(&mut self, id: BodyId, layer: Layer) -> bool {
         let colliders = self.colliders_of(id);

@@ -174,6 +174,10 @@ struct Grab {
     /// Item relative to the hand target after the last two steps.
     rel: [Option<Rel>; 2],
     stretched: f32,
+    /// Attached (third person, IN35): the body is kinematic on the host's pose instead of on the spring;
+    /// the pose of this frame and of the last two steps (velocity for drops and throws).
+    attached: Option<WorldTransform>,
+    attached_steps: [Option<WorldTransform>; 2],
 }
 
 /// One holder's grab state (see the module docs).
@@ -364,6 +368,8 @@ impl Carrier {
             target_prev: None,
             rel: [None, None],
             stretched: 0.0,
+            attached: None,
+            attached_steps: [None, None],
         };
         if mode == GrabMode::Drag {
             g.anchor = pose.rotation.inverse() * pose.pos.delta(point).as_vec3();
@@ -420,10 +426,50 @@ impl Carrier {
         world.engine.impulse_joints.insert(h, i, b.build(), true)
     }
 
+    /// Third person (interaction-carry.md "One link, two presentations", IN35): `Some(pose)` rides the carried
+    /// body on `pose` (the prop on the holder's hand, from the host's object-use runtime) as a kinematic body,
+    /// set again every frame; `None` hands it back to the spring (first person), whose joint pulls it to the
+    /// view's hand from where it is, keeping its current turn. A dragged body stays on its drag joint.
+    pub fn set_attached(&mut self, world: &mut PhysicsWorld, pose: Option<WorldTransform>) {
+        let Some(g) = self.grab.as_mut().filter(|g| g.mode == GrabMode::Carry) else { return };
+        match (g.attached.is_some(), pose) {
+            (false, Some(_)) => {
+                world.engine.remove_impulse_joint(g.joint);
+                g.joint = ImpulseJointHandle::invalid();
+                world.set_carried_kinematic(g.body, true);
+                g.attached_steps = [None, None];
+            }
+            (true, None) => {
+                world.set_carried_kinematic(g.body, false);
+                world.wake(g.body);
+                // The item keeps its present turn in the view's hand (a cup stays upright).
+                if let (Some(hand), Some(item)) = (g.target, world.pose(g.body)) {
+                    g.rot = (hand.rotation.inverse() * item.rotation).normalize();
+                }
+                g.rel = [None, None];
+                g.stretched = 0.0;
+            }
+            _ => {}
+        }
+        g.attached = pose;
+        if pose.is_none() && g.joint == ImpulseJointHandle::invalid() {
+            let g = self.grab.as_ref().expect("checked above");
+            let joint = self.insert_joint(world, g);
+            if let Some(g) = self.grab.as_mut() {
+                g.joint = joint;
+            }
+        }
+    }
+
+    /// Whether the carried body rides the host's pose ([`Self::set_attached`]).
+    pub fn attached(&self) -> bool {
+        self.grab.as_ref().is_some_and(|g| g.attached.is_some())
+    }
+
     /// Turns the carried item in the hand frame (yaw about the view's up,
     /// pitch about its right axis), radians.
     pub fn rotate(&mut self, world: &mut PhysicsWorld, yaw: f32, pitch: f32) {
-        let Some(g) = self.grab.as_mut().filter(|g| g.mode == GrabMode::Carry) else { return };
+        let Some(g) = self.grab.as_mut().filter(|g| g.mode == GrabMode::Carry && g.attached.is_none()) else { return };
         g.rot = (Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch) * g.rot).normalize();
         if let Some(j) = world.engine.impulse_joints.get_mut(g.joint, true) {
             j.data.set_local_frame1(Pose::from_parts(Vec3::ZERO, g.rot));
@@ -441,12 +487,18 @@ impl Carrier {
         let view = self.view_at(time)?;
         let target = Self::hand_for(g, &view);
         world.set_kinematic_target(g.hand, target);
+        if let Some(pose) = g.attached {
+            world.set_kinematic_target(g.body, pose);
+        }
         // A held body never sleeps, nor its island (a dragged ragdoll whose
         // limb barely moves would otherwise sleep under the hand).
         let body = g.body;
         world.wake(body);
         let g = self.grab.as_mut()?;
         g.target_prev = g.target.replace(target);
+        if let Some(pose) = g.attached {
+            g.attached_steps = [g.attached_steps[1], Some(pose)];
+        }
         None
     }
 
@@ -458,6 +510,10 @@ impl Carrier {
         let break_distance = self.params.break_distance;
         let break_time = self.params.break_time;
         let g = self.grab.as_mut()?;
+        if g.attached.is_some() {
+            // On the hand: nothing lags, nothing breaks.
+            return None;
+        }
         let (Some(hand), Some(item)) = (g.target, world.pose(g.body)) else { return None };
         let inv = hand.rotation.inverse();
         let rel = Rel { pos: inv * hand.pos.delta(item.pos).as_vec3(), rot: (inv * item.rotation).normalize() };
@@ -481,6 +537,9 @@ impl Carrier {
     /// is right: its weight is on the floor, not in the hand).
     pub fn render_pose(&self, view_now: &WorldTransform, alpha: f32) -> Option<(BodyId, WorldTransform)> {
         let g = self.grab.as_ref().filter(|g| g.mode == GrabMode::Carry)?;
+        if let Some(pose) = g.attached {
+            return Some((g.body, pose));
+        }
         let (Some(a), Some(b)) = (g.rel[0], g.rel[1]) else { return None };
         let hand = Self::hand_for(g, view_now);
         let pos = a.pos.lerp(b.pos, alpha);
@@ -488,11 +547,24 @@ impl Carrier {
         Some((g.body, WorldTransform { pos: hand.pos.offset(hand.rotation * pos), rotation: hand.rotation * rot, scale: Vec3::ONE }))
     }
 
-    /// Lets go: the body keeps its velocity.
+    /// Lets go: the body keeps its velocity (attached: the hand's, from its last two steps).
     pub fn drop(&mut self, world: &mut PhysicsWorld) -> Option<BodyId> {
         let body = self.grab.as_ref()?.body;
+        let velocity = self.attached_velocity(world);
         self.end(world);
+        if let Some(v) = velocity {
+            world.set_velocity(body, v, Vec3::ZERO);
+        }
         Some(body)
+    }
+
+    /// An attached body's velocity over its last two steps, m/s.
+    fn attached_velocity(&self, world: &PhysicsWorld) -> Option<Vec3> {
+        let g = self.grab.as_ref().filter(|g| g.attached.is_some())?;
+        Some(match g.attached_steps {
+            [Some(a), Some(b)] => a.pos.delta(b.pos).as_vec3() / world.params().dt(),
+            _ => Vec3::ZERO,
+        })
     }
 
     /// Throws a carried item: the hand's velocity plus `throw_impulse / mass`
@@ -501,10 +573,10 @@ impl Carrier {
     pub fn throw(&mut self, world: &mut PhysicsWorld) -> Option<(BodyId, f32)> {
         let g = self.grab.as_ref()?;
         let (body, mode, mass) = (g.body, g.mode, g.mass);
-        let hand_velocity = match (g.target_prev, g.target) {
+        let hand_velocity = self.attached_velocity(world).unwrap_or_else(|| match (g.target_prev, g.target) {
             (Some(a), Some(b)) => a.pos.delta(b.pos).as_vec3() / world.params().dt(),
             _ => Vec3::ZERO,
-        };
+        });
         let view = self.views[1].map(|(_, v)| v);
         self.end(world);
         if mode == GrabMode::Drag {
@@ -525,6 +597,9 @@ impl Carrier {
         let Some(g) = self.grab.take() else { return };
         world.engine.remove_impulse_joint(g.joint);
         world.remove(g.hand);
+        if g.attached.is_some() {
+            world.set_carried_kinematic(g.body, false);
+        }
         if world.contains(g.body) {
             world.set_layer(g.body, g.layer);
             world.set_iterations(g.body, g.iterations);

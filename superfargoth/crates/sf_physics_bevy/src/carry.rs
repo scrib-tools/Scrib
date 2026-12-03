@@ -69,6 +69,13 @@ impl Holder {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct TickView(pub Option<WorldTransform>);
 
+/// Third person (IN35): the pose the holder's carried body rides this frame (the prop on its hand, from the
+/// host's object-use runtime), `None` for the spring (first person). The host writes it every frame before
+/// [`crate::PhysicsSystems::HeldPoses`]; the carried body is kinematic on it while it is `Some`
+/// ([`sf_physics::Carrier::set_attached`]) and is drawn there.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct HeldAttach(pub Option<WorldTransform>);
+
 /// What a holder should do.
 #[derive(Message, Clone, Copy, Debug)]
 pub enum CarryInput {
@@ -79,6 +86,12 @@ pub enum CarryInput {
     Throw(Entity),
     /// Turn the carried item (radians about the view's up and right axes).
     Rotate { holder: Entity, yaw: f32, pitch: f32 },
+    /// Let go with this velocity (m/s, world): a use's end decided it (dropped by a stagger with the
+    /// hand's velocity, put down by its clip at rest; IN35). Feedback: `Dropped`.
+    Release { holder: Entity, velocity: bevy_math::Vec3 },
+    /// Grab this body of the holder's active world at its centre, without a pick: an AI holder picking up
+    /// what its plan chose (IN9). Feedback as `Grab`.
+    GrabBody { holder: Entity, body: BodyId },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,12 +128,25 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(Update, apply_inputs.in_set(PhysicsSystems::Carry).after(PhysicsSystems::Stream).before(PhysicsSystems::WriteBack))
         .add_systems(
             PostUpdate,
-            (record_views, record_tick_views, held_poses, crate::write_held, crate::stream::follow_held).chain().in_set(PhysicsSystems::HeldPoses),
+            (apply_attach, record_views, record_tick_views, held_poses, crate::write_held, crate::stream::follow_held)
+                .chain()
+                .in_set(PhysicsSystems::HeldPoses),
         );
 }
 
 fn view_of(cell: &CellCoord, t: &Transform) -> WorldTransform {
     WorldTransform { pos: from_grid(cell, t), rotation: t.rotation, scale: bevy_math::Vec3::ONE }
+}
+
+/// The host's [`HeldAttach`] into the holder's carrier (in the grab's own world).
+fn apply_attach(mut holders: Query<(&mut Holder, &HeldAttach)>, mut physics: ResMut<Physics>) {
+    for (mut h, attach) in &mut holders {
+        if h.carrier.held().is_none() || (attach.0.is_none() && !h.carrier.attached()) {
+            continue;
+        }
+        let Some(w) = h.worldspace.clone().and_then(|ws| physics.worlds.get_mut(&ws)) else { continue };
+        h.carrier.set_attached(w, attach.0);
+    }
 }
 
 #[allow(clippy::needless_pass_by_value)]
@@ -152,12 +178,23 @@ fn apply_inputs(
 ) {
     let active = physics.worlds.active().cloned();
     for input in inputs.read() {
-        let (CarryInput::Grab(e) | CarryInput::Drop(e) | CarryInput::Throw(e) | CarryInput::Rotate { holder: e, .. }) = *input;
+        let (CarryInput::Grab(e)
+        | CarryInput::Drop(e)
+        | CarryInput::Throw(e)
+        | CarryInput::Rotate { holder: e, .. }
+        | CarryInput::Release { holder: e, .. }
+        | CarryInput::GrabBody { holder: e, .. }) = *input;
         let Ok(mut h) = holders.get_mut(e) else { continue };
-        let ws = if matches!(input, CarryInput::Grab(_)) { active.clone() } else { h.worldspace.clone() };
+        let ws = if matches!(input, CarryInput::Grab(_) | CarryInput::GrabBody { .. }) { active.clone() } else { h.worldspace.clone() };
         let Some(w) = ws.as_ref().and_then(|ws| physics.worlds.get_mut(ws)) else { continue };
         let outcome = match *input {
-            CarryInput::Grab(_) => match h.carrier.grab(w) {
+            CarryInput::Grab(_) | CarryInput::GrabBody { .. } => match match *input {
+                CarryInput::GrabBody { body, .. } => match w.pose(body) {
+                    Some(pose) => h.carrier.grab_body(w, body, pose.pos),
+                    None => GrabResult::Nothing,
+                },
+                _ => h.carrier.grab(w),
+            } {
                 GrabResult::Grabbed { mode, mass, .. } => {
                     h.worldspace = ws;
                     Some(CarryOutcome::Grabbed { mode, mass })
@@ -167,6 +204,11 @@ fn apply_inputs(
                 GrabResult::Busy => None,
             },
             CarryInput::Drop(_) => h.carrier.drop(w).map(|_| CarryOutcome::Dropped),
+            CarryInput::Release { velocity, .. } => h.carrier.drop(w).map(|body| {
+                let spin = w.velocity(body).map_or(bevy_math::Vec3::ZERO, |v| v.1);
+                w.set_velocity(body, velocity, spin);
+                CarryOutcome::Dropped
+            }),
             CarryInput::Throw(_) => h.carrier.throw(w).map(|(body, speed)| CarryOutcome::Thrown { body, speed }),
             CarryInput::Rotate { yaw, pitch, .. } => {
                 h.carrier.rotate(w, yaw, pitch);
