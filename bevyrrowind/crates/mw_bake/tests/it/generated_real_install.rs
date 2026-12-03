@@ -81,6 +81,7 @@ fn slot(file: &str) -> Slot {
         pelvis_fit: None,
         contacts: true,
         foot_lock: true,
+        events: Vec::new(),
         fallback: ClipFallback::Drop,
     }
 }

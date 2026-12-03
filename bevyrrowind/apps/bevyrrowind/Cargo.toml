@@ -69,6 +69,8 @@ mw_game_core.workspace = true
 mw_install.workspace = true
 # Only for its `dev` feature (the dev break key, IN38b1); the game view pulls it in.
 mw_interaction_bevy.workspace = true
+# `data export object-use` (OU4): the pack's base vocabulary and the object-use table.
+mw_interaction.workspace = true
 mw_nif.workspace = true
 mw_physics = { path = "../../crates/mw_physics" }
 # Only for its `debug` feature under `dev` (the combat gizmos); the game view pulls it in.
@@ -88,6 +90,7 @@ sf_character_bevy = { workspace = true, features = ["world"] }
 sf_diag_bevy = { workspace = true, features = ["assets", "render"] }
 # Synthetic test levels (`level.rs`, TS1).
 sf_level.workspace = true
+sf_interaction.workspace = true
 sf_mods.workspace = true
 sf_records.workspace = true
 # `view world:` library rocks (RG-P5a): `placed::read_libraries` of the baked `rockgen.library` products; `bake` and
@@ -106,6 +109,7 @@ tes3 = { workspace = true, features = ["esp"] }
 # Test-scene registry (`scenes.ron`, `src/scenes.rs`); both already in the graph through Bevy.
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
+toml.workspace = true
 
 [dev-dependencies]
 # WA-11/WA-12's reachability tests (`src/waterline_reach_tests.rs`): the waterline drive and the lens over the real

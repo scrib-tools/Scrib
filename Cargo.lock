@@ -2328,6 +2328,7 @@ dependencies = [
  "mw_exterior_bevy",
  "mw_game_core",
  "mw_install",
+ "mw_interaction",
  "mw_interaction_bevy",
  "mw_mods",
  "mw_nif",
@@ -2347,6 +2348,7 @@ dependencies = [
  "sf_character_bevy",
  "sf_coords",
  "sf_diag_bevy",
+ "sf_interaction",
  "sf_level",
  "sf_mods",
  "sf_records",
@@ -2359,6 +2361,7 @@ dependencies = [
  "sf_world",
  "sf_worldgen",
  "tes3",
+ "toml",
 ]
 
 [[package]]
