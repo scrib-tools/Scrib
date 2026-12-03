@@ -230,7 +230,7 @@ Ends with: a trader carries a crate from the dock to his shop at dawn; your knoc
 
 | ID | Deliverable | Crates | Depends | Verify |
 |---|---|---|---|---|
-| AI31 | `Pick`/`Place`/`Give` over `HeldProp` (one thing, slower) | `sf_ai` | IN9, AI14 | headless plan; prop in hands |
+| AI31 | `Pick`/`Place`/`Give` over `HeldProp` (one thing, slower) | `sf_ai` | IN9, AI14 | headless plan; prop in hands; **done 2026-12-03** (`sf_ai::errand` stages + walker host `mw_walkers_bevy::errand`; Give's hand-over is IN45) |
 | AI32 | `Errand` directive (fetch, carry, deliver) from schedules, quests, scripts | `sf_ai` | AI31, AI11 | tier-0 outcome = tier-2 |
 | AI24 | `Tidy` / replace over `Relocate` | `sf_ai` | IN9, AI21 | tier invariance |
 | MA11 | Restock and porter patterns as data | `mw_ai`, data | AI32 | owner **AI-6** (Balmora market dawn) |

@@ -426,8 +426,10 @@ pub fn add_held(app: &mut App) {
     crate::held_host::add(app);
     app.add_message::<crate::npc_hold::HoldProp>()
         .add_message::<crate::npc_hold::LetGo>()
+        .add_message::<crate::npc_hold::GiveProp>()
         .add_message::<sf_physics_bevy::CarryInput>()
-        .add_systems(Update, crate::npc_hold::hold.before(PhysicsSystems::Carry))
+        .add_systems(Update, (crate::npc_hold::hold, crate::npc_hold::give).chain().before(PhysicsSystems::Carry))
+        .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry))
         .add_systems(
             Update,
             crate::npc_hold::link
@@ -436,6 +438,28 @@ pub fn add_held(app: &mut App) {
                 .run_if(resource_exists::<ObjectUseData>),
         )
         .add_systems(PostUpdate, crate::held_host::walker_drawn.in_set(crate::held_host::HeldHostSystems::Drawn));
+}
+
+/// NPC errands over a held prop (`AI31`, `errand.rs`): the asks, the `ai.errand.*` tunables and the stages on the
+/// fixed tick, after the directives serve and before the wander (which they pause while they own the actor).
+pub fn add_errands(app: &mut App) {
+    sf_ai_bevy::add_errand_tunables(app);
+    // The asks the stages write (registered again by `add_held` and the interaction shell: idempotent).
+    app.add_message::<crate::errand::StartErrand>()
+        .add_message::<crate::errand::ErrandDone>()
+        .add_message::<crate::npc_hold::HoldProp>()
+        .add_message::<crate::npc_hold::LetGo>()
+        .add_message::<crate::npc_hold::GiveProp>()
+        .add_message::<sf_interaction_bevy::InterruptUse>()
+        .add_systems(
+        FixedUpdate,
+        (crate::errand::start_errands, crate::errand::drive_errands)
+            .chain()
+            .in_set(ControllerSystems::Drive)
+            .after(crate::directive_drive::drive_directives)
+            .before(drive)
+            .before(NavSystems::Corridor),
+    );
 }
 
 /// Mover and walker setup for a dressed character's base record.
@@ -1340,6 +1364,8 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     // AI14d: the `ai.slots.*` tunables; a removed slot use releases its claim.
     sf_ai_bevy::add_slot_tunables(app);
     app.add_observer(crate::slot_use::release_on_remove);
+    // AI31: errands over a held prop (fetch, carry, place or give).
+    add_errands(app);
     app.add_message::<crate::door_pass::WalkerDoorRefused>();
     app.add_observer(crate::door_pass::release_on_remove);
 }
@@ -1942,6 +1968,10 @@ pub(crate) mod test_harness {
 #[cfg(test)]
 #[path = "npc_hold_tests.rs"]
 mod npc_hold_tests;
+
+#[cfg(test)]
+#[path = "errand_tests.rs"]
+mod errand_tests;
 
 #[cfg(test)]
 #[path = "sight_tests.rs"]

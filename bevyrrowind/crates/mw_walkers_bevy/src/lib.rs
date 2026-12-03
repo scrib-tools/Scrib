@@ -18,6 +18,7 @@
 //! `poses`: an actor's moved body keeps its pose across its cell's unload, through the placement overlay (`AI10c3a`);
 //! `crossing`: a body that walks into another loaded cell becomes that cell's (`AI10c3b2`);
 //! `bodiless`: a bodiless tier-0 actor's overlay entry follows its logical position (`AI10c3c2a`).
+//! `npc_hold` + `held_host`: NPC held props over the one link (`IN9a`); `errand`: fetch, carry, place or give one (`AI31`).
 
 pub mod actor_states;
 pub mod ambient;
@@ -28,6 +29,7 @@ pub mod directive_drive;
 pub mod directives;
 pub mod door_openers;
 pub mod door_pass;
+pub mod errand;
 pub mod greeting;
 pub mod held_host;
 pub mod npc_hold;

@@ -114,14 +114,30 @@ last (IN9).
   grabs the item's body directly (new `sf_physics_bevy::CarryInput::GrabBody { holder, body }`, no pick ray). The
   link is the player's (`HeldProp`, class and gates from the data); the carry use starts at once and the shared host
   (`mw_walkers_bevy/src/held_host.rs` `HeldHostPlugin`: sample, clip, place, fingers; each host writes its body's
-  `HeldDrawn`) puts the prop on the walker's hand, kinematic, never the spring. `LetGo { holder }` puts it down where
-  it stands; a use's own end releases it (`held_host::ends`, shared).
+  `HeldDrawn`) puts the prop on the walker's hand, kinematic, never the spring. `LetGo { holder, at: None }` puts it
+  down where it stands; `at: Some(pose)` (AI31's `Place`) releases it at rest and sets it upright on the pose, its
+  bottom (body bounds) on the spot (`npc_hold::place_released`); a use's own end releases it (`held_host::ends`,
+  shared). A hold let go at once leaves `HoldRefused { prop }` on the walker (AI31: the errand ends `Blocked`).
 - **Held for a use.** An item whose class has no carry use, or too heavy to carry (a drag), is let go at once with a
   warning: dragging furniture is IN6's.
 - **Not built (IN9b/IN9c):** the chair pull-out through `chair.pull_out` and its `then` → the sit slot needs the
   chair to move (promotion of a furniture placement to a kinematic body, and its slots following it: IN6's
   "promotion, slots follow"); `Relocate` is an HTN fragment over AI31's `Pick`/`Place`. Carry gates on a walker's
   walk (`speed_mul`) are AI31's errand speed.
+
+### As built (IN45 Give, 2026-12-03)
+
+- **One link, handed over.** `mw_walkers_bevy::npc_hold::GiveProp { giver, receiver }`: the giver's
+  `CarryInput::Release` (at rest) then the receiver's `CarryInput::GrabBody` of the same body, the same frame
+  (`apply_inputs` reads them in order), so the prop is never loose and never held twice. Any two holders: walkers and
+  the player body (its `Holder`); the receiver's link (IN35 player, IN9a walker) starts its own carry use, the giver's
+  stops. Refused with a warning, nothing moving, unless the giver holds something, the receiver holds nothing (one
+  holder at a time), the receiver's `HolderLimits` carry it (not a drag), and the feet are within `ai.errand.reach_m`.
+  A walker with no carrier gets one and the hand-over waits one frame for its first views (`PendingGive`).
+- **Waiting is the errand's** (AI31 `ErrandGoal::Give`): a recipient away, busy or unable to carry it is waited for
+  up to `ai.errand.give_wait_s` from the first step the giver goes for it, then the prop is put down at the giver's
+  feet (`Refused`). Not built: a player-side "Give" input on a focused NPC (the mechanism takes any holder pair; the
+  carry state shows no focus today).
 
 ### Keys (IN-CARRY-KEYS, owner 2026-12-01)
 

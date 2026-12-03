@@ -10,18 +10,38 @@
 //!   rides its hand (kinematic on the hand pose, `held_host::place`), never the spring. An NPC holds only *for a
 //!   use*: an item whose class has no carry use, or too heavy to carry (a drag), is let go at once with a
 //!   warning (dragging furniture is IN6's).
-//! - **Ends.** [`LetGo`] `{ holder }` (a plan's `Place`, AI31) puts it down where it is; a use ending on its own
-//!   (a stagger's `on_interrupt`) releases it (`held_host::ends`); the link goes with the grab.
-//! - Carry gates on walker locomotion (`speed_mul` on the errand's walk) are AI31's (ai.md "Errands").
+//! - **Refused.** A hold the link lets go of at once (no carry use, a drag, no body) leaves a [`HoldRefused`] on the
+//!   walker for whoever asked (an errand ends `Blocked`, AI31); the next ask clears it.
+//! - **Ends.** [`LetGo`] `{ holder, at }` (a plan's `Place`, AI31) puts it down: where it is (`at: None`), or set
+//!   upright on `at` (the errand's spot, its bottom on the spot: [`place_released`]) and left to settle; a use
+//!   ending on its own (a stagger's `on_interrupt`) releases it (`held_host::ends`); the link goes with the grab.
+//! - **Give** (IN45, interaction-carry.md "Give"). [`GiveProp`] `{ giver, receiver }` hands what the giver holds to
+//!   the receiver over the same link: the giver's `CarryInput::Release` (at rest) and the receiver's `GrabBody` of the
+//!   same body in the same frame, in that order (`apply_inputs` reads them in order), so the prop is never loose.
+//!   Any two holders: a walker or the player body. Refused (a warning, nothing moves) unless the giver holds something,
+//!   the receiver holds nothing (one holder at a time), it can carry the prop (its `HolderLimits`: carry, not drag),
+//!   and their feet are within `ai.errand.reach_m`. A walker with no carrier gets one and the hand-over waits a frame
+//!   for its first views ([`PendingGive`]); the giver keeps the prop meanwhile. Each side's link follows its carrier
+//!   (the giver's use stops, the receiver's carry use starts). How long a giver waits is the errand's
+//!   (`ai.errand.give_wait_s`, `crate::errand`).
+//! - Carry gates on walker locomotion (`speed_mul` on the errand's walk) are the errand's (`crate::errand`).
 
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use sf_interaction_bevy::{ActiveUse, HeldProp, InteractionData, ObjectUseData, ObjectUser, StartUse, StopUse};
-use sf_physics_bevy::sf_physics::GrabMode;
+use sf_coords::WorldTransform;
+use sf_physics_bevy::sf_physics::{BodyId, GrabMode};
+use sf_ai_bevy::AiErrandSettings;
+use sf_controller_bevy::Mover;
+use sf_physics_bevy::sf_physics::HolderLimits;
 use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming};
 
 use crate::held_host::{HeldPresent, carry_use, held_prop, start_use};
 use crate::walkers::Walker;
+
+/// Gap left under a placed prop, m.
+// tunables: const (contact skin: the placed body starts clear of the surface, not inside it)
+const PLACE_SKIN_M: f32 = 0.005;
 
 /// A walker picks up `prop` (an item pivot entity) for its carry use (module docs).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,10 +50,38 @@ pub struct HoldProp {
     pub prop: Entity,
 }
 
-/// A walker puts down what it holds, where it is (module docs).
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+/// A walker puts down what it holds: where it is, or on `at` (module docs, "Ends").
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct LetGo {
     pub holder: Entity,
+    /// Where the prop's bottom goes (its rotation: the prop's upright facing); `None`: where it is.
+    pub at: Option<WorldTransform>,
+}
+
+/// Hand what `giver` holds to `receiver` (IN45; a plan's `Give`, AI31): one holder at a time.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GiveProp {
+    pub giver: Entity,
+    pub receiver: Entity,
+}
+
+/// A hand-over waiting a frame for the receiver's new carrier (module docs, "Give").
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct PendingGive {
+    receiver: Entity,
+}
+
+/// The link let go of an asked hold at once (module docs, "Refused"): the prop it was asked for.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HoldRefused {
+    pub prop: Entity,
+}
+
+/// A let-go with a place pose, waiting for the release (the carrier drops in `PhysicsSystems::Carry`).
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct PendingPlace {
+    body: BodyId,
+    at: WorldTransform,
 }
 
 /// A hold waiting for the walker's carrier (its first views are recorded the frame it is inserted).
@@ -66,6 +114,7 @@ pub(crate) fn hold(
             carry.write(CarryInput::GrabBody { holder: e, body });
         } else {
             warn!("npc hold: {:?} is no item with a body in the active world", p.prop);
+            commands.entity(e).insert(HoldRefused { prop: p.prop });
         }
     }
     for ask in asks.read() {
@@ -78,13 +127,103 @@ pub(crate) fn hold(
             continue;
         }
         let mut c = commands.entity(ask.holder);
+        c.remove::<HoldRefused>();
         if holder.is_none() {
-            c.insert(Holder::new(mw_physics::holder_limits(mw_physics::DEFAULT_STRENGTH)));
+            c.insert(Holder::new(walker_limits()));
         }
         c.insert(PendingHold { prop: ask.prop });
     }
     for l in lets.read() {
-        carry.write(CarryInput::Drop(l.holder));
+        let held = walkers.get(l.holder).ok().and_then(|(h, _)| h).and_then(|h| h.carrier.held());
+        if let (Some(at), Some(body)) = (l.at, held) {
+            carry.write(CarryInput::Release { holder: l.holder, velocity: bevy_math::Vec3::ZERO });
+            commands.entity(l.holder).insert(PendingPlace { body, at });
+        } else {
+            carry.write(CarryInput::Drop(l.holder));
+        }
+    }
+}
+
+/// Whether a holder with `limits` carries a body of `mass` kg in its hands (not a drag): who may take a hand-over.
+#[must_use]
+pub fn can_carry(limits: &HolderLimits, mass: f32) -> bool {
+    limits.mode_for(mass) == Some(GrabMode::Carry)
+}
+
+/// The limits of a walker's carrier (the pack's default Strength until NPC attributes reach physics).
+#[must_use]
+pub fn walker_limits() -> HolderLimits {
+    mw_physics::holder_limits(mw_physics::DEFAULT_STRENGTH)
+}
+
+/// The hand-over: release and grab in one frame (module docs, "Give").
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+pub(crate) fn give(
+    mut commands: Commands,
+    mut asks: MessageReader<GiveProp>,
+    pending: Query<(Entity, &PendingGive)>,
+    holders: Query<&Holder>,
+    walkers: Query<(), With<Walker>>,
+    feet: Query<&Mover>,
+    (physics, settings): (Option<Res<Physics>>, Option<Res<AiErrandSettings>>),
+    mut carry: MessageWriter<CarryInput>,
+) {
+    let reach = settings.map_or_else(|| AiErrandSettings::default().reach_m, |s| s.reach_m);
+    let mut todo: Vec<GiveProp> = Vec::new();
+    for (giver, p) in &pending {
+        commands.entity(giver).remove::<PendingGive>();
+        todo.push(GiveProp { giver, receiver: p.receiver });
+    }
+    todo.extend(asks.read().copied());
+    for ask in todo {
+        let Some(body) = holders.get(ask.giver).ok().and_then(|h| h.carrier.held()) else {
+            warn!("give: {:?} holds nothing to give", ask.giver);
+            continue;
+        };
+        let apart = feet.get(ask.giver).ok().zip(feet.get(ask.receiver).ok()).map(|(a, b)| a.loco.position.delta_f32(b.loco.position).with_y(0.0).length());
+        if apart.is_none_or(|d| d > reach) {
+            warn!("give: {:?} and {:?} are not within reach ({apart:?} m)", ask.giver, ask.receiver);
+            continue;
+        }
+        let mass = physics.as_deref().and_then(|ph| ph.worlds.active_world()).and_then(|w| w.mode_mass(body));
+        match holders.get(ask.receiver) {
+            Ok(h) if h.carrier.held().is_some() => warn!("give: {:?} already holds something (one at a time)", ask.receiver),
+            Ok(h) if mass.is_none_or(|m| !can_carry(&h.carrier.limits, m)) => {
+                warn!("give: {:?} can't carry {body:?} ({mass:?} kg)", ask.receiver);
+            }
+            Ok(_) => {
+                carry.write(CarryInput::Release { holder: ask.giver, velocity: bevy_math::Vec3::ZERO });
+                carry.write(CarryInput::GrabBody { holder: ask.receiver, body });
+            }
+            Err(_) if walkers.contains(ask.receiver) => {
+                commands.entity(ask.receiver).insert(Holder::new(walker_limits()));
+                commands.entity(ask.giver).insert(PendingGive { receiver: ask.receiver });
+            }
+            Err(_) => warn!("give: {:?} can't hold anything", ask.receiver),
+        }
+    }
+}
+
+/// After the release (`PhysicsSystems::Carry`): the let-go's prop set upright on its spot, its bottom on it
+/// (the body's own bounds), at rest, then left to the solver (module docs, "Ends").
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn place_released(
+    mut commands: Commands,
+    mut physics: Option<ResMut<Physics>>,
+    placing: Query<(Entity, &PendingPlace, &Holder)>,
+) {
+    for (e, p, holder) in &placing {
+        if holder.carrier.held() == Some(p.body) {
+            continue;
+        }
+        commands.entity(e).remove::<PendingPlace>();
+        let Some(w) = physics.as_deref_mut().and_then(|ph| ph.worlds.active_world_mut()) else { continue };
+        let Some((min, _)) = w.local_bounds(p.body) else { continue };
+        let up = p.at.rotation * min;
+        let pose = WorldTransform { pos: p.at.pos.offset(bevy_math::Vec3::new(0.0, PLACE_SKIN_M - up.y, 0.0)), ..p.at };
+        w.set_pose(p.body, pose);
+        w.set_velocity(p.body, bevy_math::Vec3::ZERO, bevy_math::Vec3::ZERO);
+        w.wake(p.body);
     }
 }
 
@@ -128,6 +267,9 @@ pub(crate) fn link(
                     warn!("npc hold: {e:?} let go of {body:?}: no item with a carry use, or too heavy to carry (NPCs hold for a use)");
                     carry.write(CarryInput::Drop(e));
                     commands.entity(e).insert(HeldPresent::default());
+                    if let Some((prop, ..)) = item {
+                        commands.entity(e).insert(HoldRefused { prop });
+                    }
                     continue;
                 };
                 let Some(w) = ws.and_then(|ws| physics.worlds.get(ws)) else { continue };

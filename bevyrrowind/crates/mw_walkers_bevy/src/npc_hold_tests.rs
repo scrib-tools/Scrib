@@ -100,7 +100,7 @@ fn a_walker_holds_a_cup_for_its_carry_use_and_lets_go() {
     run(&mut app, 2);
     assert!(holds(&app, walker));
 
-    app.world_mut().write_message(LetGo { holder: walker });
+    app.world_mut().write_message(LetGo { holder: walker, at: None });
     run(&mut app, 3);
     assert!(!holds(&app, walker), "put down");
     assert!(app.world().get::<HeldProp>(walker).is_none() && app.world().get::<ActiveUse>(walker).is_none(), "the link went");

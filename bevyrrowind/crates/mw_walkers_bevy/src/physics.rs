@@ -637,7 +637,8 @@ fn carry_keys(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     mode: Option<Res<mw_game_core::player::PlayerMode>>,
-    holders: Query<(Entity, &Holder, Has<TickView>)>,
+    // Walkers hold through their own asks (`npc_hold`, IN9): never the player's keys (BG-207).
+    holders: Query<(Entity, &Holder, Has<TickView>), Without<crate::walkers::Walker>>,
     mut input: MessageWriter<CarryInput>,
 ) {
     const TURN: f32 = 0.26;
