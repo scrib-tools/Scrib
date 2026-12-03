@@ -235,4 +235,4 @@ feet. Measured (life_joins, real bake): foot drift while planted 11-50 cm -> 0.0
 (1) Close-up `wall-bar`, `bench-bed`: do 25-28 lean or sit down and stand up with their feet staying put? yes/no
 (2) Does any of them still jitter on the furniture? (name it, or no) (3) Any standing action (1-23) whose feet move
 while they should stand? (name it, or no). Reachable: `level::life_actions_reach_tests` (all four stations land; only
-24's exit is expected missing).
+24's exit is expected missing). **Owner 2026-12-03 re-check: PARTIAL.** (1) yes, feet stay put on 25-28. (2) the furniture users still move too much, jittery (people move a little, not this much): BG-201. (3) no, standing actions all good. Note: the bar lean doesn't step forward, he just stands in place: the scene starts each user on its mark, so the walk to the entry point (the step) is never shown; walk-in needs the stop clips (queued B4).
