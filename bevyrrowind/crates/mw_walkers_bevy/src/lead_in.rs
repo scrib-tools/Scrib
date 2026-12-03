@@ -15,19 +15,32 @@
 //!   and enters without it (the chair stays): an untimed slide would jump and never release.
 //! - **Wait.** The pose starts once the use ended and the piece rested where the index has it (the slot frame
 //!   moved with it); the stand-in is despawned. A refused start (busy, not a user) ends the lead the same way.
-//! - **Leave.** After the exit, `on_leave` runs the same way from where the walker stands; the exit is reported
-//!   (and the claim released) once the piece rested.
+//! - **Leave.** After the exit, `on_leave` runs the same way; the exit is reported (and the claim released) once the
+//!   piece rested.
+//! - **Stand spot** (`IN9b2`): a use with an `approach` (stand point + yaw in the seat frame, data: the chair's is
+//!   0.85 m behind the seat, facing +Z, so the pull is toward the body) is started from there. The walker walks
+//!   there on its corridor instead of to an entrance, runs the use, then walks to the moved chair's entrance and
+//!   sits; after the exit it walks back to the spot (of the moved seat) for the undo. A spot off the navmesh, or
+//!   no path: the use runs from where the walker stands. The clips are authored in place (no root motion).
 //!
 //! **Seat users** (the player; `IN9b` player side): the framework's pose-slot default
 //! (`sf_interaction_bevy::seat`) does not offer a seat whose object leads in: it puts a [`SeatLead`] on the user
 //! and waits for its `done`, and after the exit puts the undo in one and waits again before the release. A host
 //! runs those with [`seat_leads`] over its body's [`LeadBody`] (which animator draws it): the same start, poll and
-//! no-clip rule as the walker's.
+//! no-clip rule as the walker's. A use with a stand spot first aligns the body onto it (feet and facing, at
+//! `interact.use.align_mps` and `interact.use.align_turn_dps`, a straight move: UE's motion-warp alignment to an
+//! interaction's start pose); the seat is then offered from there (the action layer walks to the moved entrance).
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::warn;
+use std::f32::consts::{PI, TAU};
+
 use bevy_math::{Quat, Vec3};
+use bevy_time::prelude::*;
+use sf_action_bevy::ActionBody;
+use sf_controller::Locomotion;
+use sf_coords::WorldPos;
 use sf_anim_bevy::Animator;
 use sf_interaction_bevy::furniture::{bounds_in, frame_of, lead_in};
 use sf_interaction_bevy::sf_interaction::{SlotRef, TagId};
@@ -36,6 +49,8 @@ use sf_interaction_bevy::{
     StopUse, UseClock, UseProblem, UseWarning,
 };
 use sf_interaction_bevy::sf_interaction::Frame;
+use sf_interaction_bevy::sf_interaction::object_use::Approach;
+use sf_interaction_bevy::{InteractionIndex, InteractionSettings};
 use sf_physics_bevy::{HeldAttach, Physics, PhysicsStreaming};
 use sf_records::RecordId;
 use sf_world::PlacementId;
@@ -85,6 +100,15 @@ enum Stage {
     Settling,
 }
 
+/// The use leading into a slot, before it starts ([`LeadIns::plan`]).
+#[derive(Clone, Debug)]
+pub struct LeadPlan {
+    pub use_id: RecordId,
+    pub on_leave: Option<RecordId>,
+    /// Where the user stands to start it, in the seat frame.
+    pub approach: Option<Approach>,
+}
+
 /// What a host reads and writes for lead-ins.
 #[derive(SystemParam)]
 pub struct LeadIns<'w, 's> {
@@ -109,27 +133,36 @@ impl LeadIns<'_, '_> {
             .collect()
     }
 
-    /// The use leading into `slot` (of verb `verb`, facing `seat`), started on `walker`; `None`: enter at once.
-    pub fn begin(&mut self, commands: &mut Commands, walker: Entity, animator: Option<&Animator>, slot: SlotRef, verb: TagId, seat: Quat) -> Option<Lead> {
+    /// The use leading into `slot` (of verb `verb`) for a body drawn by `animator`; `None`: enter at once (no
+    /// listed piece, no such use, or no clip of its family: warned, the piece stays).
+    pub fn plan(&self, animator: Option<&Animator>, slot: SlotRef, verb: TagId) -> Option<LeadPlan> {
         let (data, furniture) = (self.data.as_deref()?, self.furniture.as_deref()?);
         let piece = furniture.get(slot.placement)?;
         let u = lead_in(data.table(), &piece.class, verb)?;
-        let (use_id, on_leave) = (u.id.clone(), u.on_leave.clone());
-        self.start(commands, walker, animator, slot.placement, use_id, seat).map(|mut lead| {
-            lead.on_leave = on_leave;
-            lead
-        })
+        self.playable(animator, &u.id)?;
+        Some(LeadPlan { use_id: u.id.clone(), on_leave: u.on_leave.clone(), approach: u.approach })
     }
 
-    /// Runs `use_id` on the piece `placement` from `walker` (prop frame turned to `seat`); `None` when it can't.
-    pub fn start(&mut self, commands: &mut Commands, walker: Entity, animator: Option<&Animator>, placement: PlacementId, use_id: RecordId, seat: Quat) -> Option<Lead> {
-        let data = self.data.as_deref()?;
-        let piece = self.furniture.as_deref()?.get(placement)?;
-        let family = &data.table().get(&use_id)?.clips.0;
+    /// `use_id`'s stand spot ([`LeadPlan::approach`]).
+    #[must_use]
+    pub fn approach(&self, use_id: &RecordId) -> Option<Approach> {
+        self.data.as_deref()?.table().get(use_id)?.approach
+    }
+
+    /// Whether the body plays `use_id`'s clip family (warns when not).
+    fn playable(&self, animator: Option<&Animator>, use_id: &RecordId) -> Option<()> {
+        let family = &self.data.as_deref()?.table().get(use_id)?.clips.0;
         if animator.and_then(|a| use_clip(a, family)).is_none() {
             warn!("object use {}: the body has no {family} clip; entering without it (the piece stays)", use_id.as_str());
             return None;
         }
+        Some(())
+    }
+
+    /// Runs `use_id` on the piece `placement` from `walker` (prop frame turned to `seat`); `None` when it can't.
+    pub fn start(&mut self, commands: &mut Commands, walker: Entity, animator: Option<&Animator>, placement: PlacementId, use_id: RecordId, seat: Quat) -> Option<Lead> {
+        self.playable(animator, &use_id)?;
+        let piece = self.furniture.as_deref()?.get(placement)?;
         let body = self.streaming.as_deref()?.body(&piece.worldspace, placement)?;
         let world = self.physics.as_deref()?.world(&piece.worldspace)?;
         let (Some(pose), Some((min, max))) = (world.pose(body), world.local_bounds(body)) else { return None };
@@ -181,15 +214,52 @@ impl LeadIns<'_, '_> {
 }
 
 /// A body that runs seat lead-ins ([`SeatLead`]) through the held host: the animator that draws it (module docs,
-/// "Seat users").
-pub trait LeadBody: Component {
+/// "Seat users"), and its locomotion when it is this component (a walker's mover; otherwise the entity's
+/// `ActionBody` is aligned).
+pub trait LeadBody: Component<Mutability = bevy_ecs::component::Mutable> {
     fn animator(&self) -> Option<Entity>;
+    fn loco_mut(&mut self) -> Option<&mut Locomotion> {
+        None
+    }
 }
 
 impl LeadBody for sf_controller_bevy::Mover {
     fn animator(&self) -> Option<Entity> {
         self.animator
     }
+
+    fn loco_mut(&mut self) -> Option<&mut Locomotion> {
+        Some(&mut self.loco)
+    }
+}
+
+/// A body being aligned onto its lead's stand spot before the use starts ([`seat_leads`]).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct SeatLeadAlign {
+    pub to: Vec3,
+    pub yaw: f32,
+}
+
+/// An angle wrapped to [-pi, pi).
+fn wrap(a: f32) -> f32 {
+    (a + PI).rem_euclid(TAU) - PI
+}
+
+/// One tick of the move onto `to` facing `yaw` at `mps` and `turn` (rad/s); true once there (exactly).
+fn align(loco: &mut Locomotion, to: Vec3, yaw: f32, mps: f32, turn: f32, dt: f32) -> bool {
+    let feet = loco.position.to_f64().as_vec3();
+    let off = (to - feet).with_y(0.0);
+    let dyaw = wrap(yaw - loco.motion.yaw);
+    let left = (off.length() / mps.max(1e-3)).max(dyaw.abs() / turn.max(1e-3));
+    let k = if left <= dt { 1.0 } else { dt / left };
+    let there = k >= 1.0;
+    let next = if there { to.with_y(feet.y) } else { feet + off * k };
+    loco.position = WorldPos::from_f64(next.as_dvec3());
+    loco.motion.yaw = if there { yaw } else { wrap(loco.motion.yaw + dyaw * k) };
+    loco.motion.facing_goal = loco.motion.yaw;
+    loco.motion.velocity = Vec3::ZERO;
+    loco.motion.angular_velocity = 0.0;
+    there
 }
 
 /// The lead a body runs for its [`SeatLead`] ([`seat_leads`]' state).
@@ -198,21 +268,50 @@ pub struct SeatLeadRun(pub Lead);
 
 /// `FixedUpdate`, after `SeatSystems::Events`: each body's [`SeatLead`] started through [`LeadIns`], polled until
 /// the use ended and the piece rested, then `done` (`Some(ran)`); a lead that cannot start (no clip of the use's
-/// family: warned, the piece stays; no listed piece or body) is done at once, not ran. A lead removed or replaced
-/// while its use runs is stopped where it is.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+/// family: warned, the piece stays; no listed piece or body) is done at once, not ran. A use with a stand spot is
+/// started once the body was aligned onto it ([`SeatLeadAlign`], module docs "Seat users"). A lead removed or
+/// replaced while its use runs is stopped where it is.
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 pub fn seat_leads<B: LeadBody>(
     mut commands: Commands,
     mut leads: LeadIns,
-    frames: Res<InteractionFrames>,
-    mut bodies: Query<(Entity, &B, Option<&mut SeatLead>, Option<&mut SeatLeadRun>)>,
+    (frames, index, settings, time): (Res<InteractionFrames>, Res<InteractionIndex>, Res<InteractionSettings>, Res<Time>),
+    mut bodies: Query<(Entity, &mut B, Option<&mut ActionBody>, Option<&mut SeatLead>, Option<&mut SeatLeadRun>, Option<&SeatLeadAlign>)>,
     animators: Query<&Animator>,
 ) {
     let refused = leads.refused();
-    for (e, body, want, run) in &mut bodies {
+    let p = &settings.0;
+    let (mps, turn, dt) = (p.use_align_mps, p.use_align_turn_dps.to_radians(), time.delta_secs());
+    for (e, mut body, action, want, run, aligning) in &mut bodies {
         match (want, run) {
             (Some(mut want), None) if want.done.is_none() => {
                 let animator = body.animator().and_then(|a| animators.get(a).ok());
+                // No clip of the use's family: done at once (warned), never aligned for nothing.
+                if aligning.is_none() && leads.playable(animator, &want.use_id).is_none() {
+                    want.done = Some(false);
+                    continue;
+                }
+                // `IN9b2`: onto the use's stand spot first (in the seat's current frame).
+                let spot = aligning.map(|a| (a.to, a.yaw)).or_else(|| {
+                    let slot_world = index.0.get(want.slot)?.world;
+                    leads.approach(&want.use_id).map(|a| a.in_frame(&slot_world))
+                });
+                if let Some((to, yaw)) = spot {
+                    let there = match (body.loco_mut(), action) {
+                        (Some(loco), _) => align(loco, to, yaw, mps, turn, dt),
+                        (None, Some(mut a)) => align(&mut a.loco, to, yaw, mps, turn, dt),
+                        (None, None) => true,
+                    };
+                    if !there {
+                        if aligning.is_none() {
+                            commands.entity(e).insert(SeatLeadAlign { to, yaw });
+                        }
+                        continue;
+                    }
+                    if aligning.is_some() {
+                        commands.entity(e).remove::<SeatLeadAlign>();
+                    }
+                }
                 match leads.start(&mut commands, e, animator, want.slot.placement, want.use_id.clone(), want.seat) {
                     Some(lead) => {
                         commands.entity(e).insert(SeatLeadRun(lead));
@@ -230,7 +329,11 @@ pub fn seat_leads<B: LeadBody>(
                 leads.stop(&mut commands, e, &run.0);
                 commands.entity(e).remove::<SeatLeadRun>();
             }
-            (_, None) => {}
+            (_, None) => {
+                if aligning.is_some() {
+                    commands.entity(e).remove::<SeatLeadAlign>();
+                }
+            }
         }
     }
 }

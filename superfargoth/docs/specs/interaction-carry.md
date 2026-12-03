@@ -222,6 +222,26 @@ last (IN9).
   where it stands).
 - **Not built:** a navmesh check of the pulled chair's space; carving.
 
+### As built (IN9b2 pull-out from behind the backrest, 2026-12-03)
+
+- **Stand spot as data.** `sf.interact.use` `approach: (at: (x, y, z), yaw: deg)` in the seat frame (front +Z),
+  validated finite (else one `BadValue` issue, ignored); `Approach::in_frame` places it in a seat's world frame. Pack:
+  `chair.pull_out` and `chair.push_in` at `(0, 0, -0.85)`, yaw 0, grips swapped for a user behind the backrest
+  (`left` at `back_top` +0.18 x, `right` -0.18 x, palm rotations with them), all Guess (clip session 2026-12-03).
+  Clips are authored in place: walkers take no clip root motion.
+- **Walkers** (`mw_walkers_bevy/src/slot_use.rs`, `lead_in.rs` `LeadIns::plan`): the lead-in is planned when the
+  entrance is picked (no clip of its family: no plan, warned, the walker goes straight to the entrance); with a
+  spot on the navmesh the approach corridor goes to the spot, the use runs there facing the spot's yaw, then the
+  walker walks to the entrance picked again on the moved chair's frame and sits. After the exit it walks to the same
+  spot of the moved seat and runs the push-in; the exit is reported once the chair rested. Spot off the navmesh or no
+  path: the use runs where the walker stands.
+- **Seat users** (`seat_leads`): the body is aligned onto the spot first (`SeatLeadAlign`; a straight kinematic move
+  of the `ActionBody` / mover at `interact.use.align_mps`, turning at `interact.use.align_turn_dps`, both Guess, wired
+  and catalogued with `sf_interaction_bevy::TUNABLES`): UE's motion-warp alignment to an interaction's start pose.
+  The seat is then offered from the spot, so the action layer's sit approach walks to the moved entrance.
+- **Not built:** the alignment is straight, not pathed (a user in front of the chair glides around it, through its
+  collider); the player's input is not locked while aligning.
+
 ### Keys (IN-CARRY-KEYS, owner 2026-12-01)
 
 Pick up with interact, throw with attack, put down with interact or guard; all through the controls' actions, never

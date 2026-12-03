@@ -86,6 +86,8 @@ them). Names, never hashes; every number a field. Units: m, degrees in files (ra
 - `then`: an optional next use or slot (`chair.pull_out` → the chair's `sit` slot), so a chain is data.
 - `on_leave`: an optional use run when the user leaves the `then` slot (`chair.pull_out` → `chair.push_in`, the
   push back; IN9b).
+- `approach`: an optional stand spot `(at: (x, y, z), yaw: deg)` in the seat frame the user starts the use from
+  (`chair.pull_out` / `chair.push_in`: 0.85 m behind the seat, facing +Z; IN9b2, interaction-carry.md "As built (IN9b2)").
 - `on_interrupt`: `drop | stow | keep` (default `drop`: a stagger, knockdown or Delirium takeover lets go of the
   prop as a physics body with the hand's velocity; `keep` for things strapped on). Covers what ai.md "Held prop
   under pre-emption" says for AI pre-emption, now for any interruption.

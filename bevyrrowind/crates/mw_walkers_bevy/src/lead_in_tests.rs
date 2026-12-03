@@ -4,7 +4,9 @@
 //! body's graph carries the seat loop and synthetic `use.pull_out.chair` / `use.push_in.chair` clips with marks.
 //! Exact: the NPC pulls chair A 0.4 m back along the seat's -Z before it sits (one rest, its own claim kept), sits on
 //! the moved slot frame, and after the window ends pushes it back to where it stood before releasing its claim;
-//! a body without the pull clip sits on the unmoved chair (warned, never a silent jump).
+//! a body without the pull clip sits on the unmoved chair (warned, never a silent jump). `IN9b2`: both uses start
+//! from the pack's stand spot behind the backrest (0.85 m behind the seat frame, read from the data), the NPC walks
+//! from there to the moved chair's entrance, and a seat user is aligned onto the spot before its use starts.
 #![allow(clippy::default_trait_access, reason = "empty verb and disabled lists: this crate has no smallvec dependency")]
 
 use std::sync::Arc;
@@ -28,8 +30,11 @@ use sf_ids::{ActorKey, GameInstant};
 use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
 use sf_interaction_bevy::sf_interaction::{SlotRef, UserKey};
 use sf_interaction_bevy::{
-    Furniture, FurnitureRested, InteractionClaims, InteractionIndex, SeatLead, rebuild_interaction_data, rebuild_object_use_data,
+    ActiveUse, Furniture, FurnitureRested, InteractionClaims, InteractionIndex, ObjectUseData, SeatLead, USE_ALIGN_MPS, rebuild_interaction_data,
+    rebuild_object_use_data,
 };
+use sf_tunables_bevy::Tunables;
+use sf_tunables_bevy::sf_tunables::Value;
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyId, BodyKind, Layer, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsPlugin, PhysicsStreaming};
 use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
@@ -167,6 +172,26 @@ fn feet(app: &App, e: Entity) -> Vec3 {
     app.world().get::<Mover>(e).unwrap().loco.position.to_f64().as_vec3()
 }
 
+/// Where `use_id`'s stand spot is in slot A's current frame (the data's `approach`).
+fn spot(app: &App, use_id: &str) -> (Vec3, f32) {
+    let a = app.world().resource::<ObjectUseData>().table().get(&RecordId::new(use_id)).and_then(|u| u.approach).expect("an approach in the data");
+    assert_eq!(a.at, Vec3::new(0.0, 0.0, -0.85), "the pack's stand spot");
+    let world = app.world().resource::<InteractionIndex>().0.get(SlotRef { placement: PlacementId(1), slot: 0 }).unwrap().world;
+    a.in_frame(&world)
+}
+
+/// The feet on the tick `use_id` starts on `e` (ticks while waiting run `app`), or `None`.
+fn feet_at_start(app: &mut App, e: Entity, use_id: &str, ticks: usize, mut each: impl FnMut(&App)) -> Option<Vec3> {
+    for _ in 0..ticks {
+        app.update();
+        each(app);
+        if app.world().get::<ActiveUse>(e).is_some_and(|a| a.use_id.as_str() == use_id) {
+            return Some(feet(app, e));
+        }
+    }
+    None
+}
+
 fn holds_claim(app: &App) -> bool {
     app.world().resource::<InteractionClaims>().0.hold(UserKey::Actor(ActorKey(1))).is_some()
 }
@@ -176,6 +201,10 @@ fn an_npc_pulls_the_chair_out_sits_and_pushes_it_back() {
     let (mut app, body) = setup();
     let npc = spawn_user(&mut app, &[PULL, PUSH]);
     let start = chair_at(&app, body);
+    // `IN9b2`: the pull starts from the stand spot behind the backrest (walked to, within the arrive distance).
+    let (behind, _) = spot(&app, "chair.pull_out");
+    let at = feet_at_start(&mut app, npc, "chair.pull_out", 30 * HZ, |_| {}).expect("the pull never started");
+    assert!((at - behind).with_y(0.0).length() < 0.2, "pulled from behind the backrest: {at} vs {behind}");
     run_until_seated(&mut app, &[npc], 30).expect("never sat");
     assert_eq!(using(&app, npc), Some(SlotRef { placement: PlacementId(1), slot: 0 }), "chair A");
     let pulled = chair_at(&app, body);
@@ -192,6 +221,10 @@ fn an_npc_pulls_the_chair_out_sits_and_pushes_it_back() {
 
     // 09:01: up, the chair pushed back where it stood, then the claim released.
     app.world_mut().resource_mut::<GameClock>().now = GameInstant::from_minutes(UNTIL_MIN + 1);
+    // The push starts from the same spot of the moved seat (walked back to from the exit).
+    let (behind, _) = spot(&app, "chair.push_in");
+    let at = feet_at_start(&mut app, npc, "chair.push_in", 10 * HZ, |_| {}).expect("the push never started");
+    assert!((at - behind).with_y(0.0).length() < 0.2, "pushed from behind the backrest: {at} vs {behind}");
     let mut released_with_chair_back = None;
     for _ in 0..5 * HZ {
         app.update();
@@ -252,6 +285,29 @@ fn a_seat_lead_runs_the_pull_out_on_the_host_body_and_is_done_once_the_chair_res
     assert_eq!(app.world().resource::<Rested>().0.len(), 1, "one rest");
     assert!((seat_frame(&app) - start.pos.to_f64().as_vec3() - Vec3::new(0.0, 0.0, -0.4)).length() < 1e-3, "the slot followed");
     assert!(app.world().get::<crate::lead_in::SeatLeadRun>(e).is_none(), "the host's run is over");
+}
+
+/// `IN9b2`: the host aligns the seat user onto the stand spot (feet and facing) before the use starts; a slower
+/// `interact.use.align_mps` (the tunables store) takes longer to get there.
+#[test]
+fn a_seat_lead_aligns_the_body_onto_the_stand_spot_first_at_the_tunable_speed() {
+    let ticks_to_start = |mps: Option<f64>| {
+        let (mut app, _, e) = seat_lead_setup(&[PULL, PUSH]);
+        if let Some(v) = mps {
+            let mut t = app.world_mut().resource_mut::<Tunables>();
+            let id = t.0.id_of(&USE_ALIGN_MPS).expect("registered").untyped();
+            t.0.set(id, Value::Float(v)).expect("in range");
+        }
+        let (to, yaw) = spot(&app, "chair.pull_out");
+        let mut ticks = 0;
+        let at = feet_at_start(&mut app, e, "chair.pull_out", 10 * HZ, |_| ticks += 1).expect("the pull never started");
+        assert!((at - to).with_y(0.0).length() < 1e-3, "on the spot: {at} vs {to}");
+        let facing = app.world().get::<Mover>(e).unwrap().loco.motion.yaw;
+        assert!((facing - yaw).abs() < 1e-3, "facing the spot's way: {facing} vs {yaw}");
+        ticks
+    };
+    let (fast, slow) = (ticks_to_start(None), ticks_to_start(Some(0.3)));
+    assert!(slow > fast + HZ, "a slower align takes longer: {slow} vs {fast} ticks");
 }
 
 #[test]

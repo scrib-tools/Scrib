@@ -119,12 +119,15 @@
     carry_class: "two_hand",
     clips: "use.carry.chair",
   )),
+  // IN9b2 (clip session 2026-12-03, all Guess): the user stands behind the backrest (approach, seat frame, facing
+  // +Z), so its left hand is on the chair's +X side; the clips are authored in place (walkers take no root motion).
   define(kind: "sf.interact.use", id: "chair.pull_out", value: (
     hands: both,
     grips: {
-      "left": (at: "back_top", palm: (t: (-0.18, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
-      "right": (at: "back_top", palm: (t: (0.18, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+      "left": (at: "back_top", palm: (t: (0.18, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+      "right": (at: "back_top", palm: (t: (-0.18, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
     },
+    approach: (at: (0.0, 0.0, -0.85), yaw: 0.0),
     prop_motion: slide(axis: "-z", distance: 0.4),
     then: "slot:sit",
     on_leave: "chair.push_in",
@@ -132,13 +135,14 @@
     layer: full,
     clips: "use.pull_out.chair",
   )),
-  // The pull-out's push back after the sitter stood up (IN9b): the same backrest grips, the same distance.
+  // The pull-out's push back after the sitter stood up (IN9b): the same spot, backrest grips and distance.
   define(kind: "sf.interact.use", id: "chair.push_in", value: (
     hands: both,
     grips: {
-      "left": (at: "back_top", palm: (t: (-0.18, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
-      "right": (at: "back_top", palm: (t: (0.18, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+      "left": (at: "back_top", palm: (t: (0.18, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+      "right": (at: "back_top", palm: (t: (-0.18, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
     },
+    approach: (at: (0.0, 0.0, -0.85), yaw: 0.0),
     prop_motion: slide(axis: "z", distance: 0.4),
     on_interrupt: keep,
     layer: full,

@@ -502,6 +502,14 @@ pub const USE_DROP_VELOCITY_MUL: Def<f32> = gp(def!(float "interact.use.drop_vel
     .range(0.0, 2.0)
     .unit(Unit::Ratio)
     .help("An interrupted use drops its prop with the hand's velocity times this (OU2)"));
+pub const USE_ALIGN_MPS: Def<f32> = gp(def!(float "interact.use.align_mps" = 1.2)
+    .range(0.3, 4.0)
+    .unit(Unit::None)
+    .help("m/s: a seat user moves onto its lead-in use's stand spot (behind the chair) at this speed (IN9b2)"));
+pub const USE_ALIGN_TURN_DPS: Def<f32> = gp(def!(float "interact.use.align_turn_dps" = 270.0)
+    .range(30.0, 720.0)
+    .unit(Unit::None)
+    .help("deg/s: a seat user turns to its lead-in use's stand facing at this rate (IN9b2)"));
 pub const CARRY_PRESENT_BLEND_S: Def<f32> = gp(def!(float "interact.carry.present_blend_s" = 0.2)
     .range(0.0, 1.0)
     .unit(Unit::Seconds)
@@ -573,6 +581,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &USE_GRIP_BLEND_S,
     &USE_KEEP_MAX_WRIST_DEG,
     &USE_DROP_VELOCITY_MUL,
+    &USE_ALIGN_MPS,
+    &USE_ALIGN_TURN_DPS,
     &CARRY_PRESENT_BLEND_S,
 ];
 
@@ -899,6 +909,8 @@ fn bind_rules(app: &mut App) {
     bind!(app, USE_GRIP_BLEND_S, |p, v| p.use_grip_blend_s = v);
     bind!(app, USE_KEEP_MAX_WRIST_DEG, |p, v| p.use_keep_max_wrist_deg = v);
     bind!(app, USE_DROP_VELOCITY_MUL, |p, v| p.use_drop_velocity_mul = v);
+    bind!(app, USE_ALIGN_MPS, |p, v| p.use_align_mps = v);
+    bind!(app, USE_ALIGN_TURN_DPS, |p, v| p.use_align_turn_dps = v);
     bind!(app, CARRY_PRESENT_BLEND_S, |p, v| p.carry_present_blend_s = v);
 }
 

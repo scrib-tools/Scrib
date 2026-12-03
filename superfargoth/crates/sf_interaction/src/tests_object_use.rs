@@ -314,6 +314,38 @@ fn on_leave_names_an_existing_use() {
     assert_eq!(t.get(&RecordId::new("chair.tip")).unwrap().on_leave, None);
 }
 
+/// `IN9b2`: a use's `approach` is a stand spot in the seat frame (yaw in degrees in the file); placed in a seat's
+/// world frame it turns with the seat; a non-finite one is ignored with one issue.
+#[test]
+fn an_approach_spot_is_data_in_the_seat_frame() {
+    let extra = r#"[
+        define(kind: "sf.interact.use", id: "chair.pull_out", value: (
+            hands: both,
+            grips: { "left": (at: "back_top"), "right": (at: "back_top") },
+            approach: (at: (0.0, 0.0, -0.85), yaw: 90.0),
+            clips: "use.pull_out.chair",
+        )),
+        define(kind: "sf.interact.use", id: "chair.tip", value: (
+            hands: both,
+            grips: { "left": (at: "back_top"), "right": (at: "back_top") },
+            approach: (at: (0.0, 0.0, inf), yaw: 0.0),
+            clips: "use.tip.chair",
+        )),
+    ]"#;
+    let db = db_with(&[("base", RON, RecordFormat::Ron), ("mod", extra, RecordFormat::Ron)]);
+    let (t, issues) = ObjectUseTable::from_db(&db, &Vocabulary::default());
+    let kinds: Vec<(&str, &str, Problem)> = issues.iter().map(|i| (i.record.as_str(), i.field.as_str(), i.kind.clone())).collect();
+    assert_eq!(kinds, vec![("chair.tip", "approach", Problem::BadValue)]);
+    assert_eq!(t.get(&RecordId::new("chair.tip")).unwrap().approach, None);
+    let a = t.get(&RecordId::new("chair.pull_out")).unwrap().approach.expect("approach");
+    assert_eq!(a.at, Vec3::new(0.0, 0.0, -0.85));
+    // A seat at (10, 0, 5) facing +X (yaw 90): the spot is 0.85 m behind it, facing +X turned 90 more (-Z).
+    let seat = crate::def::Frame { translation: Vec3::new(10.0, 0.0, 5.0), rotation: glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) };
+    let (feet, yaw) = a.in_frame(&seat);
+    assert!((feet - Vec3::new(9.15, 0.0, 5.0)).length() < 1e-5, "{feet}");
+    assert!((yaw.abs() - std::f32::consts::PI).abs() < 1e-5, "{yaw}");
+}
+
 #[test]
 fn a_class_mass_is_data_a_mod_patches_it_and_a_bad_one_is_ignored_with_one_issue() {
     let extra = r#"[

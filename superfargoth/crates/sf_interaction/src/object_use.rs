@@ -206,6 +206,33 @@ pub enum UseLayer {
     Full,
 }
 
+/// Where the user stands for a use, in the seat frame (front +Z), `IN9b2`: the chair pulled out from behind its
+/// backrest (`at: (0, 0, -0.85)`, `yaw: 0` facing +Z).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ApproachData {
+    /// The feet, m.
+    pub at: [f32; 3],
+    /// The facing about up, degrees (0 faces the frame's +Z).
+    pub yaw: f32,
+}
+
+/// A validated approach spot (yaw in radians).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Approach {
+    pub at: Vec3,
+    pub yaw: f32,
+}
+
+impl Approach {
+    /// The feet and the world yaw (yaw 0 faces +Z) of this spot in `frame` (the seat's world frame).
+    #[must_use]
+    pub fn in_frame(&self, frame: &Frame) -> (Vec3, f32) {
+        let f = frame.rotation * Quat::from_rotation_y(self.yaw) * Vec3::Z;
+        (frame.translation + frame.rotation * self.at, f.x.atan2(f.z))
+    }
+}
+
 /// `sf.interact.use`: one use of one class, record id `<class>.<use>`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -229,6 +256,8 @@ pub struct UseData {
     pub carry_class: Option<String>,
     /// Where the use clip plays.
     pub layer: UseLayer,
+    /// Where the user stands to start it, in the seat frame (`IN9b2`; none: where it stands).
+    pub approach: Option<ApproachData>,
 }
 
 /// One skeleton family's version of a hand pose: a one-frame clip, or joint rotations.
@@ -555,6 +584,8 @@ pub struct ObjectUse {
     /// The carry class's gates (none named: no gate).
     pub gates: CarryGates,
     pub layer: UseLayer,
+    /// Where the user stands to start it ([`UseData::approach`]).
+    pub approach: Option<Approach>,
 }
 
 impl ObjectUse {
@@ -826,6 +857,15 @@ impl<'a> Check<'a> {
         Some(UseGrip { hand, at, palm: g.palm.frame(), pose, curl, pivot, twist: g.twist.to_radians() })
     }
 
+    /// A stand spot (`approach`): finite, else one issue.
+    fn approach(&mut self, a: ApproachData) -> Option<Approach> {
+        if a.at.iter().chain([&a.yaw]).all(|v| v.is_finite()) {
+            return Some(Approach { at: Vec3::from(a.at), yaw: a.yaw.to_radians() });
+        }
+        self.issue(Problem::BadValue, "approach", format!("not a finite spot {a:?} (ignored: where the user stands)"));
+        None
+    }
+
     /// A use id a field names (`on_leave`): known, else one issue.
     fn use_ref(&mut self, field: &str, name: &str, ids: &[RecordId]) -> Option<RecordId> {
         let id = RecordId::new(name);
@@ -898,6 +938,7 @@ impl<'a> Check<'a> {
             }
         });
         let on_leave = data.on_leave.as_deref().and_then(|t| self.use_ref("on_leave", t, ids));
+        let approach = data.approach.and_then(|a| self.approach(a));
         let users = {
             let f = &data.users;
             if let Some(bad) = f.all.iter().chain(&f.any).chain(&f.none).find(|t| !vocab.tags.contains(*t)) {
@@ -931,6 +972,7 @@ impl<'a> Check<'a> {
             users,
             gates,
             layer: data.layer,
+            approach,
         })
     }
 

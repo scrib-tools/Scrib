@@ -71,7 +71,7 @@ use sf_records::RecordId;
 use sf_world::{Location, PlacementId};
 
 use crate::directive_drive::DirectiveDrive;
-use crate::lead_in::{Lead, LeadIns};
+use crate::lead_in::{Lead, LeadIns, LeadPlan};
 use crate::reaction::Reaction;
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 
@@ -88,6 +88,7 @@ const POSE_SLOT: &str = mw_graphs::build::slots::FULL;
 
 /// A walker's slot use under its serving `UseNear` (module docs). Not saved.
 #[derive(Component, Debug)]
+#[allow(clippy::struct_excessive_bools, reason = "independent flags of one use's steps (sleep, lead-in, undo, re-approach)")]
 pub struct WalkerSlotUse {
     directive: DirectiveId,
     key: UserKey,
@@ -108,6 +109,13 @@ pub struct WalkerSlotUse {
     lead_checked: bool,
     undo: Option<(PlacementId, RecordId)>,
     undoing: bool,
+    /// `IN9b2`: the lead-in found on the approach (started on arrival), the stand spot it runs from (feet, yaw),
+    /// the corridor goal of a walk outside the claim's approach (to the spot, or back to the moved entrance), and
+    /// whether the walker still has to walk to the moved entrance after its lead-in.
+    plan: Option<LeadPlan>,
+    stand: Option<(Vec3, f32)>,
+    walk: Option<Vec3>,
+    reapproach: bool,
 }
 
 impl WalkerSlotUse {
@@ -126,6 +134,10 @@ impl WalkerSlotUse {
             lead_checked: false,
             undo: None,
             undoing: false,
+            plan: None,
+            stand: None,
+            walk: None,
+            reapproach: false,
         }
     }
 
@@ -319,6 +331,34 @@ impl Shell<'_> {
         let (Some(meshes), Some(nav)) = (self.meshes, nav) else { return self.meshes.is_none() };
         meshes.0.nearest(&Location::new(ws.0.clone(), world_pos(p)), nav.class, DEFAULT_EXTENT, &nav.filter).is_some()
     }
+}
+
+/// Where a [`walk`] is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Walking {
+    On,
+    Arrived,
+    /// No path: the goal is cleared.
+    Failed,
+}
+
+/// Walks the corridor to `to` (`IN9b2`: a use's stand spot, the moved entrance), setting the goal once (`goal`).
+fn walk(nav: &mut NavCorridor, queries: Option<&mut NavQueries>, space: &ActorSpace, goal: &mut Option<Vec3>, to: Vec3, feet: Vec3, arrive_m: f32) -> Walking {
+    if *goal != Some(to) {
+        *goal = Some(to);
+        nav.set_goal(Location::new(space.0.clone(), world_pos(to)));
+        return Walking::On;
+    }
+    let state = if nav.failed.is_some() {
+        Walking::Failed
+    } else if nav.is_arrived() || (to - feet).with_y(0.0).length() <= arrive_m {
+        Walking::Arrived
+    } else {
+        return Walking::On;
+    };
+    clear_corridor_goal(nav, queries);
+    *goal = None;
+    state
 }
 
 /// Pins the feet at `at` facing `yaw`, still (a move outside the tick step: snapped).
@@ -520,10 +560,16 @@ pub(crate) fn drive_slot_uses(
                         u.event = BodyEvent::NoEntrance;
                         continue;
                     };
-                    nav.set_goal(Location::new(space.0.clone(), world_pos(point_in(object, e.approach))));
+                    // `IN9b2`: a lead-in with a stand spot (on the navmesh) is walked to instead of the entrance.
+                    u.plan = leads.plan(anim.as_deref(), slot, def.verb.verb);
+                    u.lead_checked = false;
+                    let seat = shell.index.0.get(slot).map(|r| r.world);
+                    u.stand = u.plan.as_ref().and_then(|p| p.approach).zip(seat).map(|(a, s)| a.in_frame(&s)).filter(|(p, _)| shell.on_navmesh(Some(nav), space, *p));
+                    let to = u.stand.map_or_else(|| point_in(object, e.approach), |(p, _)| p);
+                    nav.set_goal(Location::new(space.0.clone(), world_pos(to)));
                     u.renewed_at = Some(mover.loco.position);
                 }
-                let target = point_in(object, u.entry.expect("set above").approach);
+                let target = u.stand.map_or_else(|| point_in(object, u.entry.expect("set above").approach), |(p, _)| p);
                 if nav.failed.is_some() {
                     clear_corridor_goal(nav, queries.as_deref_mut());
                     u.entry = None;
@@ -538,10 +584,12 @@ pub(crate) fn drive_slot_uses(
             }
             SlotGoal::Enter(slot) => {
                 drive.slot_owns = true;
-                if let Some(n) = nav.as_deref_mut() {
+                if u.walk.is_none()
+                    && let Some(n) = nav.as_deref_mut()
+                {
                     clear_corridor_goal(n, queries.as_deref_mut());
                 }
-                let (Some(def), Some(entry), Some(world)) = (shell.def_slot(slot), u.entry, shell.index.0.get(slot).map(|e| e.world)) else {
+                let (Some(def), Some(_), Some(world)) = (shell.def_slot(slot), u.entry, shell.index.0.get(slot).map(|e| e.world)) else {
                     // The slot left the index under us: the claim goes with it.
                     continue;
                 };
@@ -549,12 +597,24 @@ pub(crate) fn drive_slot_uses(
                     // `IN9b`: a use leads in first (the chair pulled out), the pose waits for it.
                     if !u.lead_checked {
                         u.lead_checked = true;
-                        u.lead = leads.begin(&mut commands, entity, anim.as_deref(), slot, def.verb.verb, world.rotation);
+                        let plan = u.plan.take().or_else(|| leads.plan(anim.as_deref(), slot, def.verb.verb));
+                        u.lead = plan.and_then(|p| {
+                            let mut lead = leads.start(&mut commands, entity, anim.as_deref(), slot.placement, p.use_id, world.rotation)?;
+                            lead.on_leave = p.on_leave;
+                            Some(lead)
+                        });
+                        // Walked to the stand spot: back to the (moved) entrance after the lead, whatever it did.
+                        u.reapproach = u.stand.take().is_some();
                     }
                     if let Some(lead) = u.lead.as_mut() {
                         if !leads.poll(&mut commands, entity, lead, &refused, shell.frames) {
-                            let toward = shell.object(slot).map_or(Vec3::Z, |o| o.translation - feet);
-                            pin(&mut mover, &mut intent, feet, toward.x.atan2(toward.z));
+                            let yaw = if u.reapproach {
+                                leads.approach(lead.use_id()).map_or(mover.loco.motion.yaw, |a| a.in_frame(&world).1)
+                            } else {
+                                let toward = shell.object(slot).map_or(Vec3::Z, |o| o.translation - feet);
+                                toward.x.atan2(toward.z)
+                            };
+                            pin(&mut mover, &mut intent, feet, yaw);
                             continue;
                         }
                         if lead.ran() {
@@ -563,6 +623,27 @@ pub(crate) fn drive_slot_uses(
                         // Over once the piece rested where the index has it: `world` is the moved slot frame.
                         u.lead = None;
                     }
+                    // `IN9b2`: from the stand spot, to the moved chair's entrance (picked again on its frame).
+                    if u.reapproach {
+                        let (Some(object), Some(n)) = (shell.object(slot).copied(), nav.as_deref_mut()) else {
+                            u.reapproach = false;
+                            continue;
+                        };
+                        if u.walk.is_none() {
+                            let valid = |e: &Entrance| shell.on_navmesh(Some(n), space, point_in(&object, e.approach));
+                            let Some(e) = pick_entrance(def, to_local(&object, feet), valid) else {
+                                u.reapproach = false;
+                                continue;
+                            };
+                            u.entry = Some(e);
+                        }
+                        let to = point_in(&object, u.entry.expect("set above").approach);
+                        match walk(n, queries.as_deref_mut(), space, &mut u.walk, to, feet, arrive_m) {
+                            Walking::On => continue,
+                            Walking::Arrived | Walking::Failed => u.reapproach = false,
+                        }
+                    }
+                    let Some(entry) = u.entry else { continue };
                     let clips = seats.as_ref().and_then(|s| s.pose(def, entry.side)).unwrap_or_default();
                     let len = clips.enter.map_or(slots.pose_blend_s, |(_, len)| len.max(slots.pose_blend_s));
                     if let Some(a) = anim.as_deref_mut() {
@@ -610,17 +691,42 @@ pub(crate) fn drive_slot_uses(
                 // Getting up wakes a sleeper (a no-op after its first exit tick).
                 u.wake(awareness.as_deref_mut(), tick);
                 let Some(pose) = u.pose.as_mut() else {
+                    // `IN9b`: the lead-in's undo (the chair pushed back) before the exit is reported; `IN9b2`: from
+                    // its stand spot in the moved seat's frame, walked to first (off the navmesh, no path: from here).
+                    if let Some((placement, undo)) = u.undo.clone() {
+                        let seat = shell.index.0.get(slot).map(|e| e.world);
+                        let spot = seat.zip(leads.approach(&undo)).map(|(w, a)| a.in_frame(&w)).filter(|(p, _)| shell.on_navmesh(nav.as_deref(), space, *p));
+                        if let (Some((to, _)), Some(n)) = (spot, nav.as_deref_mut())
+                            && walk(n, queries.as_deref_mut(), space, &mut u.walk, to, feet, arrive_m) == Walking::On
+                        {
+                            continue;
+                        }
+                        u.undo = None;
+                        let rotation = seat.map_or(Quat::IDENTITY, |w| w.rotation);
+                        u.lead = leads.start(&mut commands, entity, anim.as_deref(), placement, undo, rotation);
+                        u.undoing = u.lead.is_some();
+                        u.stand = spot;
+                        if u.undoing {
+                            continue;
+                        }
+                    }
                     // `IN9b`: a lead-in cut short stops where it is; an undo runs out before the exit is reported.
                     if let Some(lead) = u.lead.as_mut() {
                         if !u.undoing {
                             leads.stop(&mut commands, entity, lead);
                         } else if !leads.poll(&mut commands, entity, lead, &refused, shell.frames) {
-                            let yaw = mover.loco.motion.yaw;
+                            let yaw = u.stand.map_or(mover.loco.motion.yaw, |(_, yaw)| yaw);
                             pin(&mut mover, &mut intent, feet, yaw);
                             continue;
                         }
                         u.lead = None;
                         u.undoing = false;
+                    }
+                    u.stand = None;
+                    u.reapproach = false;
+                    u.plan = None;
+                    if let (Some(n), true) = (nav.as_deref_mut(), u.walk.take().is_some()) {
+                        clear_corridor_goal(n, queries.as_deref_mut());
                     }
                     u.lead_checked = false;
                     u.event = BodyEvent::Exited;
@@ -652,18 +758,12 @@ pub(crate) fn drive_slot_uses(
                     if let Some(a) = anim.as_deref_mut() {
                         stop(a, slots.pose_blend_s);
                     }
-                    let seat = pose.frame.rotation;
                     u.pose = None;
                     u.entry = None;
                     u.lead_checked = false;
-                    // `IN9b`: the lead-in's undo (the chair pushed back) before the exit is reported.
-                    if let Some((placement, undo)) = u.undo.take() {
-                        let seat = shell.index.0.get(slot).map_or(seat, |e| e.world.rotation);
-                        u.lead = leads.start(&mut commands, entity, anim.as_deref(), placement, undo, seat);
-                        u.undoing = u.lead.is_some();
-                        if u.undoing {
-                            continue;
-                        }
+                    // `IN9b`: the lead-in's undo (the chair pushed back) runs before the exit is reported (above).
+                    if u.undo.is_some() {
+                        continue;
                     }
                     u.event = BodyEvent::Exited;
                     if let Some(w) = walker.as_deref_mut() {
