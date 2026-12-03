@@ -143,6 +143,9 @@
         (name: "autochain/seat.chair.enter.front.b48.auto/seat.chair.enter.front.b48.auto.01.bvh", sha256: "2e0a117b49145dd5b40e152c1727ac3864c27c64ec592a4a7d801dde8072ddb3"),
         (name: "autochain/seat.chair.exit.front.b48.auto/seat.chair.exit.front.b48.auto.00.bvh", sha256: "d46221338e20f906852b71fd318dacbe558839799aa238d90f43615bc35f7685"),
         (name: "autochain/seat.chair.loop.b48.auto/seat.chair.loop.b48.auto.00.bvh", sha256: "10e209c38c563e050e867d1e38babbcb22db037b453f57599edc16f8856b4fd2"),
+        // idle1 pick (BG-192, owner 2026-12-03: every NPC idles on the stand.idle hub every standing action starts and
+        // ends on; motiongen stand-idle.toml). Rule, no eye: least skate, then hub error at both ends (8 takes).
+        (name: "idle1/stand.idle.loop/act/stand.idle.loop.act.ground0.02.bvh", sha256: "9c63b8d0d59d9c61e13071f3e9e31194ad1b38858e86c7ca3dd58e83bcfc839e"),
         // life1 + lifechain picks (MQ23 first ambient batch, levels/life-actions.ron; motiongen life-batch1.toml and
         // life-furniture-links.toml). Rule, no eye: Kimodo takes ungated, then fewest posture flags, then least skate,
         // then jerk p99 (8 takes each); link pieces fewest frames over 2 cm in the furniture, then the shallowest.
@@ -261,6 +264,29 @@
       loop_cut: Some(()),
       fallback: Drop,
     ),
+    // The standing idle (BG-192): on the stand.idle hub at both ends, so every standing action (life.*, furniture
+    // enters and exits) joins it with no stance change. In place: the sway stays in the pose, the feet where the take
+    // has them. Replaces Morrowind's Idle and its fidgets in the modern preset (`mw_graphs::build::gaits::IDLE`).
+    "loco.stand.cycle": (
+      graph: "humanoid",
+      candidates: [
+        (source: "generated", file: Some("idle1/stand.idle.loop/act/stand.idle.loop.act.ground0.02.bvh"), clip: "stand.idle.loop.act.ground0.02"),
+      ],
+      looping: Whole,
+      in_place: true,
+      fallback: Clip("Idle"),
+    ),
+    // The hub idle's fidgets (BG-192): Morrowind's fidget numbers (AI wander idle chances, greetings fire them) mapped to
+    // generated actions on the same hub, in place (the sway in the pose). Content: a mod remaps a number by its row.
+    // Without the library they fall back to Morrowind's Idle<n>, as the idle to Idle (the pre-hub graph).
+    "idle.fidget.2": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.look_around/act/life.look_around.act.ground0.02.bvh"), clip: "life.look_around.act.ground0.02")], in_place: true, fallback: Clip("Idle2")),
+    "idle.fidget.3": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.scratch_head/act/life.scratch_head.act.ground0.06.bvh"), clip: "life.scratch_head.act.ground0.06")], in_place: true, fallback: Clip("Idle3")),
+    "idle.fidget.4": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.rub_neck/act/life.rub_neck.act.ground0.00.bvh"), clip: "life.rub_neck.act.ground0.00")], in_place: true, fallback: Clip("Idle4")),
+    "idle.fidget.5": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.wipe_brow/act/life.wipe_brow.act.ground0.03.bvh"), clip: "life.wipe_brow.act.ground0.03")], in_place: true, fallback: Clip("Idle5")),
+    "idle.fidget.6": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.cross_arms/act/life.cross_arms.act.ground0.03.bvh"), clip: "life.cross_arms.act.ground0.03")], in_place: true, fallback: Clip("Idle6")),
+    "idle.fidget.7": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.hands_hips/act/life.hands_hips.act.ground0.00.bvh"), clip: "life.hands_hips.act.ground0.00")], in_place: true, fallback: Clip("Idle7")),
+    "idle.fidget.8": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.stretch/act/life.stretch.act.ground0.00.bvh"), clip: "life.stretch.act.ground0.00")], in_place: true, fallback: Clip("Idle8")),
+    "idle.fidget.9": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.yawn/act/life.yawn.act.ground0.00.bvh"), clip: "life.yawn.act.ground0.00")], in_place: true, fallback: Clip("Idle9")),
     // Seat slots (motion-generation.md "AN26b design"; interaction.md "Using a slot"):
     // `<family>[.<style>].b<band cm>.{enter.<side>, loop, loop.fidget, exit.<side>}`, sit1 picks
     // (lowest foot-slide p95 of the non-gated takes; provisional until the owner's ANIM-9). The
@@ -348,28 +374,28 @@
     "lean.wall.auto.enter": (graph: "humanoid", candidates: [(source: "generated", file: Some("lifechain/lean.wall.enter.auto/lean.wall.enter.auto.00.bvh"), clip: "lean.wall.enter.auto.00")], fallback: Drop),
     "lean.wall.auto.exit": (graph: "humanoid", candidates: [(source: "generated", file: Some("lifechain/lean.wall.exit.auto/lean.wall.exit.auto.00.bvh"), clip: "lean.wall.exit.auto.00")], fallback: Drop),
     "lean.wall.auto.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("lifechain/lean.wall.loop.auto/lean.wall.loop.auto.00.bvh"), clip: "lean.wall.loop.auto.00")], looping: Whole, fallback: Drop),
-    "life.beckon": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.beckon/act/life.beckon.act.ground0.04.bvh"), clip: "life.beckon.act.ground0.04")], fallback: Drop),
-    "life.bow": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.bow/act/life.bow.act.ground0.06.bvh"), clip: "life.bow.act.ground0.06")], fallback: Drop),
-    "life.cross_arms": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.cross_arms/act/life.cross_arms.act.ground0.03.bvh"), clip: "life.cross_arms.act.ground0.03")], fallback: Drop),
-    "life.drunk_sway": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.drunk_sway/act/life.drunk_sway.act.ground0.00.bvh"), clip: "life.drunk_sway.act.ground0.00")], fallback: Drop),
-    "life.flinch": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.flinch/act/life.flinch.act.ground0.03.bvh"), clip: "life.flinch.act.ground0.03")], fallback: Drop),
-    "life.hands_hips": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.hands_hips/act/life.hands_hips.act.ground0.00.bvh"), clip: "life.hands_hips.act.ground0.00")], fallback: Drop),
-    "life.kneel_inspect": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.kneel_inspect/act/life.kneel_inspect.act.ground0.05.bvh"), clip: "life.kneel_inspect.act.ground0.05")], fallback: Drop),
-    "life.look_around": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.look_around/act/life.look_around.act.ground0.02.bvh"), clip: "life.look_around.act.ground0.02")], fallback: Drop),
-    "life.look_sky": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.look_sky/act/life.look_sky.act.ground0.00.bvh"), clip: "life.look_sky.act.ground0.00")], fallback: Drop),
-    "life.nod_off": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.nod_off/act/life.nod_off.act.ground0.03.bvh"), clip: "life.nod_off.act.ground0.03")], fallback: Drop),
-    "life.point": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.point/act/life.point.act.ground0.06.bvh"), clip: "life.point.act.ground0.06")], fallback: Drop),
-    "life.rub_neck": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.rub_neck/act/life.rub_neck.act.ground0.00.bvh"), clip: "life.rub_neck.act.ground0.00")], fallback: Drop),
-    "life.scratch_head": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.scratch_head/act/life.scratch_head.act.ground0.06.bvh"), clip: "life.scratch_head.act.ground0.06")], fallback: Drop),
-    "life.shiver": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.shiver/act/life.shiver.act.ground0.00.bvh"), clip: "life.shiver.act.ground0.00")], fallback: Drop),
-    "life.startle": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.startle/act/life.startle.act.ground0.02.bvh"), clip: "life.startle.act.ground0.02")], fallback: Drop),
-    "life.stretch": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.stretch/act/life.stretch.act.ground0.00.bvh"), clip: "life.stretch.act.ground0.00")], fallback: Drop),
-    "life.talk.explain": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.talk.explain/act/life.talk.explain.act.ground0.04.bvh"), clip: "life.talk.explain.act.ground0.04")], fallback: Drop),
-    "life.talk.listen": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.talk.listen/act/life.talk.listen.act.ground0.00.bvh"), clip: "life.talk.listen.act.ground0.00")], fallback: Drop),
-    "life.warm_hands": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.warm_hands/act/life.warm_hands.act.ground0.06.bvh"), clip: "life.warm_hands.act.ground0.06")], fallback: Drop),
-    "life.wave": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.wave/act/life.wave.act.ground0.05.bvh"), clip: "life.wave.act.ground0.05")], fallback: Drop),
-    "life.wipe_brow": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.wipe_brow/act/life.wipe_brow.act.ground0.03.bvh"), clip: "life.wipe_brow.act.ground0.03")], fallback: Drop),
-    "life.yawn": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.yawn/act/life.yawn.act.ground0.00.bvh"), clip: "life.yawn.act.ground0.00")], fallback: Drop),
+    "life.beckon": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.beckon/act/life.beckon.act.ground0.04.bvh"), clip: "life.beckon.act.ground0.04")], in_place: true, fallback: Drop),
+    "life.bow": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.bow/act/life.bow.act.ground0.06.bvh"), clip: "life.bow.act.ground0.06")], in_place: true, fallback: Drop),
+    "life.cross_arms": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.cross_arms/act/life.cross_arms.act.ground0.03.bvh"), clip: "life.cross_arms.act.ground0.03")], in_place: true, fallback: Drop),
+    "life.drunk_sway": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.drunk_sway/act/life.drunk_sway.act.ground0.00.bvh"), clip: "life.drunk_sway.act.ground0.00")], in_place: true, fallback: Drop),
+    "life.flinch": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.flinch/act/life.flinch.act.ground0.03.bvh"), clip: "life.flinch.act.ground0.03")], in_place: true, fallback: Drop),
+    "life.hands_hips": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.hands_hips/act/life.hands_hips.act.ground0.00.bvh"), clip: "life.hands_hips.act.ground0.00")], in_place: true, fallback: Drop),
+    "life.kneel_inspect": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.kneel_inspect/act/life.kneel_inspect.act.ground0.05.bvh"), clip: "life.kneel_inspect.act.ground0.05")], in_place: true, fallback: Drop),
+    "life.look_around": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.look_around/act/life.look_around.act.ground0.02.bvh"), clip: "life.look_around.act.ground0.02")], in_place: true, fallback: Drop),
+    "life.look_sky": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.look_sky/act/life.look_sky.act.ground0.00.bvh"), clip: "life.look_sky.act.ground0.00")], in_place: true, fallback: Drop),
+    "life.nod_off": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.nod_off/act/life.nod_off.act.ground0.03.bvh"), clip: "life.nod_off.act.ground0.03")], in_place: true, fallback: Drop),
+    "life.point": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.point/act/life.point.act.ground0.06.bvh"), clip: "life.point.act.ground0.06")], in_place: true, fallback: Drop),
+    "life.rub_neck": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.rub_neck/act/life.rub_neck.act.ground0.00.bvh"), clip: "life.rub_neck.act.ground0.00")], in_place: true, fallback: Drop),
+    "life.scratch_head": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.scratch_head/act/life.scratch_head.act.ground0.06.bvh"), clip: "life.scratch_head.act.ground0.06")], in_place: true, fallback: Drop),
+    "life.shiver": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.shiver/act/life.shiver.act.ground0.00.bvh"), clip: "life.shiver.act.ground0.00")], in_place: true, fallback: Drop),
+    "life.startle": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.startle/act/life.startle.act.ground0.02.bvh"), clip: "life.startle.act.ground0.02")], in_place: true, fallback: Drop),
+    "life.stretch": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.stretch/act/life.stretch.act.ground0.00.bvh"), clip: "life.stretch.act.ground0.00")], in_place: true, fallback: Drop),
+    "life.talk.explain": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.talk.explain/act/life.talk.explain.act.ground0.04.bvh"), clip: "life.talk.explain.act.ground0.04")], in_place: true, fallback: Drop),
+    "life.talk.listen": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.talk.listen/act/life.talk.listen.act.ground0.00.bvh"), clip: "life.talk.listen.act.ground0.00")], in_place: true, fallback: Drop),
+    "life.warm_hands": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.warm_hands/act/life.warm_hands.act.ground0.06.bvh"), clip: "life.warm_hands.act.ground0.06")], in_place: true, fallback: Drop),
+    "life.wave": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.wave/act/life.wave.act.ground0.05.bvh"), clip: "life.wave.act.ground0.05")], in_place: true, fallback: Drop),
+    "life.wipe_brow": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.wipe_brow/act/life.wipe_brow.act.ground0.03.bvh"), clip: "life.wipe_brow.act.ground0.03")], in_place: true, fallback: Drop),
+    "life.yawn": (graph: "humanoid", candidates: [(source: "generated", file: Some("life1/life.yawn/act/life.yawn.act.ground0.00.bvh"), clip: "life.yawn.act.ground0.00")], in_place: true, fallback: Drop),
     "seat.bench.b48.auto.enter.front": (graph: "humanoid", candidates: [(source: "generated", file: Some("lifechain/seat.bench.front.b48.enter.auto/seat.bench.front.b48.enter.auto.00.bvh"), clip: "seat.bench.front.b48.enter.auto.00")], pelvis_fit: Some((target_m: 0.53, hub: Last)), fallback: Drop),
     "seat.bench.b48.auto.exit.front": (graph: "humanoid", candidates: [(source: "generated", file: Some("lifechain/seat.bench.front.b48.exit.auto/seat.bench.front.b48.exit.auto.00.bvh"), clip: "seat.bench.front.b48.exit.auto.00")], pelvis_fit: Some((target_m: 0.53, hub: First)), fallback: Drop),
     "seat.bench.b48.auto.loop": (graph: "humanoid", candidates: [(source: "generated", file: Some("lifechain/seat.bench.front.b48.loop.auto/seat.bench.front.b48.loop.auto.00.bvh"), clip: "seat.bench.front.b48.loop.auto.00")], looping: Whole, pelvis_fit: Some((target_m: 0.53, hub: First)), fallback: Drop),

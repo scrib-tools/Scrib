@@ -47,6 +47,13 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `Preset::Classic` (`asset_for`, `:1133`) builds the pre-A3 graph (digest pinned in `mw_graphs/src/tests.rs`); nothing
   selects it yet. Style seam: `SourcesManifest::gait_slot` (`sources.rs:316`) looks up `loco.<style>.<gait>.<part>`,
   then the base set. Tests: `mw_graphs/tests/it/gait_set.rs`; A1 tables `slope_walk player_gaits` (`A1_CLASSIC=1`: Morrowind).
+- **Hub idle** (BG-192, 2026-12-03; `mw_graphs/src/build.rs` `idle`, `gaits::IDLE`, `gaits::fidget_slot`): in the
+  modern preset the humanoid's unarmed idle plays `loco.stand.cycle` (a Kimodo loop on the `stand.idle` hub, cooked
+  `in_place`), and fidget n (`idle_variant` + `fidget`, fired by AI wander and greetings) plays slot `idle.fidget.<n>`,
+  a generated action on the same hub, so every standing action joins the idle with no stance change. Free-standing
+  `life.*` actions cook `in_place` too (their sway stays in the pose). Fallbacks without the library and Classic:
+  Morrowind's `Idle` / `Idle<n>`. Weapon stances keep their Morrowind idles. Test
+  `the_unarmed_idle_is_the_hub_loop_and_its_fidgets_are_hub_actions`; measure `level::life_joins_measure_tests`.
 - **Sync groups across states** (`instance.rs:1489-1503`, `join` `:1611`): a member entering alone (an inertialized
   switch stops the old state at once) joins the last update's leader by markers or phase (UE sync groups keep their
   position across updates); with no member for an update the group forgets.

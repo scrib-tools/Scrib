@@ -55,6 +55,19 @@ An agent's place in the target pipeline is steps 1 and tool fixes, like a techni
 
 ## Goal
 
+**Owner 2026-12-03 (after ANIM-19 failed on foot slide), three hard rules:**
+
+1. **Never any foot sliding.** An invariant the system enforces, not a score: every clip starts and ends on a named
+   hub pose and every character idles on those hubs (no blend between clips that don't share one); the bake cleans
+   contacts (foot locked by IK over each contact window, jitter smoothed) and rejects a clip that still slides; the
+   runtime keeps planted feet locked through blends as a safety net only. Covers locomotion starts, stops and turns too.
+2. **Furniture is used as in Rockstar's and CD Projekt's games.** The NPC walks to an entry point of the furniture
+   (position + facing), arrives on its mark, enters with a clip that starts on the standing hub and steps if it must,
+   loops, exits. No slide to the mark, no slide inside the enter.
+3. **Endless variety, free, local, no agent in the loop.** A recipe (data) goes through generate, clean-up, automatic
+   gates and pick to a written clip row with one command on the owner's machine; many variants per action, picked at
+   random in game; the owner reviews only where taste decides.
+
 Every action in the world is animated, in many variants (activity, profession, body style), chains without pops, and
 reads well from both cameras. Quality is the owner's taste; owner time cannot scale to thousands of takes.
 
@@ -92,6 +105,12 @@ judging rendering from pixels (owner rule 2026-11-01, see Open questions); runti
 - **Known gate blind spot.** AN30a: all 16 lying takes passed, elbows under the floor in 14.
 
 ## Decisions
+
+0. **The hub is the idle** (owner 2026-12-03, BG-192). Every character's unarmed standing idle is a generated loop on
+   the `stand.idle` hub (`loco.stand.cycle`), and its fidgets (Morrowind's numbering, fired by AI wander and greetings)
+   are generated actions on the same hub (`idle.fidget.<n>`, data). Open world: any NPC may run any action, so there is
+   no "NPC that plays generated actions". Morrowind's `Idle` and `Idle<n>` stay as the fallback without the library and
+   in the Classic preset. Measured: actions now start and end 0.1-4.5 cm per foot from the idle (11-19 cm before).
 
 1. **No packs** (owner 2026-11-25, anim roadmap decision 1; repeated 2026-12-02: "mocap pack is no"). The research
    note's MG-C1/MG-C2 (buy a sword pack) is dead.

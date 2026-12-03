@@ -290,7 +290,9 @@ fn classic_keeps_the_morrowind_graph() {
 /// (`dodge.roll.mid`, `dodge.roll.heavy` = the same UAL1 `Roll` as `dodge.roll.fwd`). MQ19: the bed slots
 /// (`bed.lie.b52.enter.left`, `.loop`, `.exit.left` = the MQ20 generated bed chain). BG-180: the `seat.chair.b48.*`
 /// slots play the key-pose chair chain (`chairchain/`). MQ22: the `*.auto.*` bed and chair slots (automatic key poses).
-const CLASSIC_DIGEST: u64 = 0x8e9c_cf14_0a23_34ab;
+/// BG-192: the `idle.fidget.<n>` slots (montage slots on both presets; Classic's idle stays Morrowind's) and the
+/// life actions cooked in place.
+const CLASSIC_DIGEST: u64 = 0xdc1a_aa8d_0474_4b0d;
 
 /// AN37: every shipped key-pose move parses, starts at 0 with time-sorted keys, and is the clip of exactly the
 /// humanoid slots that name it; every `pose:` reference the manifest makes has a shipped move and its VFS file.
@@ -365,4 +367,27 @@ fn the_sources_manifest_comes_through_the_vfs_and_a_mod_replaces_it() {
 
     let broken = Vfs::builder().mount(crate::builtin_source()).mount(MemSource::new("mod").with(SOURCES_PATH, "(slots: {")).build();
     assert!(SourcesManifest::from_vfs(&broken).is_err());
+}
+
+/// BG-192: the modern humanoid's unarmed idle is the stand.idle hub loop and fidget n its `idle.fidget.<n>` slot
+/// (generated actions on the same hub), so a standing action joins the idle with no stance change; weapon stances and
+/// Classic keep Morrowind's `Idle` and `Idle<n>`.
+#[test]
+fn the_unarmed_idle_is_the_hub_loop_and_its_fidgets_are_hub_actions() {
+    use sf_anim_graph::asset::NodeSpec;
+    let clip_of = |a: &sf_anim_graph::asset::GraphAsset, node: &str| match &a.nodes[node] {
+        NodeSpec::Clip { clip, .. } => clip.clone(),
+        other => panic!("{node}: {other:?}"),
+    };
+    let modern = build::asset(Template::Humanoid);
+    assert_eq!(clip_of(&modern, "idle.none.base"), "loco.stand.cycle");
+    for n in 2..=9u8 {
+        assert_eq!(clip_of(&modern, &format!("idle.none.idle{n}")), build::gaits::fidget_slot(n));
+        let chain = &modern.clips[&build::gaits::fidget_slot(n)];
+        assert!(chain.optional, "fidget {n} falls back without the library");
+    }
+    assert_eq!(clip_of(&modern, "idle.1h"), "Idle1h", "weapon stances keep their idle");
+    let classic = build::asset_for(Template::Humanoid, build::Preset::Classic);
+    assert_eq!(clip_of(&classic, "idle.none.base"), "Idle");
+    assert_eq!(clip_of(&classic, "idle.none.idle2"), "Idle2");
 }

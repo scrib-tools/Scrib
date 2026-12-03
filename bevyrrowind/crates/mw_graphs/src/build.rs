@@ -193,6 +193,18 @@ pub mod gaits {
     /// run and sprint speeds of `sf_action::GaitTable::default()` (the jog is the run gait),
     /// so at each gait speed exactly one lane plays and `SpeedMatch` takes the rest.
     pub const SET: [(&str, f32); 3] = [("walk", 1.6), ("jog", 4.5), ("sprint", 7.0)];
+    /// The standing idle's "gait" (`loco.stand.cycle`, BG-192): a loop on the stand.idle hub,
+    /// the pose every generated standing action starts and ends on, so an action joins the
+    /// idle with no stance change. Where the manifest has it, the unarmed idle plays it and
+    /// Morrowind's `Idle` and fidgets (`Idle2`-`Idle9`, another stance) drop.
+    pub const IDLE: &str = "stand";
+
+    /// The manifest slot playing fidget `n` (2-9, Morrowind's `Idle<n>` numbering, which AI
+    /// wander and greetings fire) on the hub idle: `idle.fidget.<n>`.
+    #[must_use]
+    pub fn fidget_slot(n: u8) -> String {
+        format!("idle.fidget.{n}")
+    }
     /// `SpeedMatch`'s rate range on the gait lanes (shipped practice 0.8-1.25, Lyra).
     pub const RATE_CLAMP: (f32, f32) = (0.8, 1.25);
     pub const SYNC_GROUP: &str = "gait";
@@ -506,6 +518,8 @@ struct Builder {
     a: GraphAsset,
     /// The gait set's lanes (empty: none, the Morrowind sets play).
     gait: Vec<Sample1D>,
+    /// The hub standing idle's clip ([`gaits::IDLE`]; `None`: Morrowind's idle and fidgets).
+    idle_hub: Option<String>,
 }
 
 impl Builder {
@@ -640,11 +654,19 @@ impl Builder {
         self.node(name, NodeSpec::StateMachine { initial: None, states: st, transitions: tr })
     }
 
-    /// Idle: the stance idle; unarmed, a fidget trigger plays `Idle<n>` once.
+    /// Idle: the stance idle; unarmed, a fidget trigger plays `Idle<n>` once. With the hub
+    /// standing idle ([`gaits::IDLE`]) the unarmed idle is that loop and fidget n the manifest's
+    /// [`gaits::fidget_slot`] (a generated action on the same hub), never Morrowind's `Idle<n>`.
     fn idle(&mut self) -> String {
         let fidgets = self.t == Template::Humanoid || self.t == Template::Creature;
+        let hub = self.idle_hub.clone();
         self.by_stance("idle", |b, s, name| {
-            let idle_clip = if s == Stance::None { b.clip("Idle", false, None) } else { b.clip(s.idle(), true, Some("Idle")) };
+            let hub = if s == Stance::None { hub.as_deref() } else { None };
+            let idle_clip = match hub {
+                Some(h) => h.to_owned(),
+                None if s == Stance::None => b.clip("Idle", false, None),
+                None => b.clip(s.idle(), true, Some("Idle")),
+            };
             if s != Stance::None || !fidgets {
                 return b.play(name, &idle_clip, Some(true));
             }
@@ -652,7 +674,15 @@ impl Builder {
             let mut st = vec![StateSpec { name: "base".into(), node: base, root_motion: None }];
             let mut tr = Vec::new();
             for n in 2..=9u8 {
-                let clip = b.clip(&format!("Idle{n}"), true, None);
+                // On the hub idle, fidget n is the manifest's `idle.fidget.<n>` (a generated action on
+                // the same hub; absent: no fidget n), never Morrowind's `Idle<n>` (another stance).
+                let clip = match hub {
+                    Some(_) => match gaits::fidget_slot(n) {
+                        f if b.a.clips.contains_key(&f) => f,
+                        _ => continue,
+                    },
+                    None => b.clip(&format!("Idle{n}"), true, None),
+                };
                 let node = b.play(&format!("{name}.idle{n}"), &clip, Some(false));
                 let state = format!("idle{n}");
                 st.push(StateSpec { name: state.clone(), node, root_motion: None });
@@ -852,6 +882,7 @@ impl Builder {
                 .iter()
                 .filter_map(|&(gait, at)| manifest.gait_slot(self.t.sources_name(), gaits::STYLE, gait, "cycle").map(|clip| Sample1D { clip, at, rate: 1.0 }))
                 .collect();
+            self.idle_hub = manifest.gait_slot(self.t.sources_name(), gaits::STYLE, gaits::IDLE, "cycle");
         }
         if !self.gait.is_empty() {
             self.param(params::SPEED, ParamKind::Float(0.0));
@@ -1232,7 +1263,7 @@ pub fn asset(t: Template) -> GraphAsset {
 
 /// Builds a template's graph asset for a locomotion preset.
 pub fn asset_for(t: Template, preset: Preset) -> GraphAsset {
-    Builder { t, preset, a: GraphAsset { clips: BTreeMap::new(), ..GraphAsset::default() }, gait: Vec::new() }.build()
+    Builder { t, preset, a: GraphAsset { clips: BTreeMap::new(), ..GraphAsset::default() }, gait: Vec::new(), idle_hub: None }.build()
 }
 
 /// The asset as RON, as shipped in `data/`. Written with `unwrap_variant_newtypes`, which
