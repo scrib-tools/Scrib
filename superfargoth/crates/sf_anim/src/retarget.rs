@@ -110,6 +110,9 @@ pub struct RetargetPair {
 pub struct PostReport {
     pub pelvis_fit: Option<Result<PelvisFitStats, PelvisFitError>>,
     pub mirror: Option<Result<(), MirrorError>>,
+    /// [`crate::ClipRules::foot_lock`]: what it did (its verdict:
+    /// [`crate::FootLockStats::rejection`]), or why it could not apply.
+    pub foot_lock: Option<Result<crate::FootLockStats, crate::FootLockError>>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -588,7 +591,8 @@ impl Retargeter {
     /// target's rig profile, [`crate::ClipRules::pelvis_fit`] (after the root
     /// track is made: the lift moves the pelvis, never the track;
     /// `pelvis_fit.rs`), then [`crate::ClipRules::mirror`] (poses, root track,
-    /// side names; `mirror.rs`), then the cook. Only `rules.pelvis_fit` and
+    /// side names; `mirror.rs`), then the cook. Only `rules.pelvis_fit`,
+    /// [`crate::ClipRules::foot_lock`] (after the fit; `foot_lock.rs`) and
     /// `rules.mirror` are read (and `rules.contacts.enabled`: off, the legs
     /// get no IK fix-up, [`Self::frames`]); callers cook the source without them. A rule
     /// that can't apply (no profile, an additive clip for the mirror) is
@@ -614,13 +618,16 @@ impl Retargeter {
         let pelvis_fit = rules.pelvis_fit.as_ref().filter(|_| !frames.meta.additive).map(|fit| {
             profile.ok_or(PelvisFitError::NoLegs).and_then(|p| crate::fit_frame_clip(&self.target, p, &mut frames, fit))
         });
+        let foot_lock = rules.foot_lock.as_ref().filter(|_| !frames.meta.additive).map(|lock| {
+            profile.ok_or(crate::FootLockError::NoLegs).and_then(|p| crate::lock_frame_clip(&self.target, p, &mut frames, lock))
+        });
         let mirror =
             rules.mirror.as_ref().map(|m| profile.ok_or(MirrorError::NoProfile).and_then(|p| mirror_frame_clip(&self.target, p, m, &mut frames)));
         let mut out = cook_frames(&self.target, &frames, settings)?;
         if root.is_some() && out.root_motion.is_some() {
             root_meta(&mut out);
         }
-        Ok((out, PostReport { pelvis_fit, mirror }))
+        Ok((out, PostReport { pelvis_fit, mirror, foot_lock }))
     }
 }
 

@@ -137,6 +137,16 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
 - **Slot `contacts: false`** (`sources.ron`): the piece cooks without foot contacts and the retarget pins no leg
   (`Retargeter::clip_post`, `frames_pinned`). For pieces whose feet rest on furniture: a still pose otherwise reads
   every still foot as planted and the pin bends its legs away from its neighbours (the bed loop, 30 deg at the knee).
+- **Cook foot lock** (BG-193, `sf_anim/src/foot_lock.rs`, rule `ClipRules::foot_lock`, tunables `anim.cook.foot_lock.*`):
+  in `anim.retarget` after the pelvis fit, before the mirror. Gaussian jitter smoothing (ends exact on one-shots), contact
+  runs per foot by height over its floor (Schmitt 3/5 cm, runs >= 0.1 s, loops wrap), each run locked in the ground
+  plane (first frame's spot, last's, else the mean; a one-shot foot that never lifts slides first->last spot), smoothstep
+  fade over 0.17 s, two-bone leg IK. Verdict `FootLockStats::rejection`: end gap > 2 cm, correction > 12 cm or IK miss
+  > 1 cm fails the product with `sf_anim::steps::REJECTED`; the graph compile treats a reference whose product fails
+  as missing (`sf_anim_graph` `StepSource::available` -> `sf_bake` `RunCx::product_builds`, a failure is a traced
+  input), so the slot plays its next candidate or fallback, and the bake prints `rejected:` lines (not failures). On
+  for the `generated` source (`Source::foot_lock`), off for `contacts: false` and `foot_lock: false` slots (loco
+  cycles). Survey: `mw_bake/tests/it/foot_lock_survey.rs`.
 - **Physics tint** (`specs/physics-tint.md`, AN40a/b): a short physics-shaped give over the clip. `sf_anim::tint` (envelope,
   gate, cap, `TintBook`, tunables `anim.tint.*`) and `sf_anim_bevy::tint::TintPlugin` (FixedUpdate Admit / Provider /
   Advance). The root is the `Animator` entity; `TintTarget` = `GraphOutput::animated` (the pose before the physics stage,

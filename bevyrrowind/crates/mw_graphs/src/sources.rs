@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
-use sf_anim::{ClipRules, ContactRules, LoopCutRules, Looping, MirrorRules, PelvisFit, RootMotionMode, RootMotionRules};
+use sf_anim::{ClipRules, ContactRules, FootLock, LoopCutRules, Looping, MirrorRules, PelvisFit, RootMotionMode, RootMotionRules};
 use sf_anim_graph::asset::{ClipFallback, ClipRef};
 use sf_character::PoseOffset;
 
@@ -146,6 +146,13 @@ pub struct Source {
     /// Humanoid (retargeted, the default) or native (one skeleton per file).
     #[serde(default, skip_serializing_if = "is_default")]
     pub rig: SourceRig,
+    /// Clean every candidate's feet on the target rig and reject a clip whose
+    /// feet would still slide (`sf_anim` `foot_lock.rs`; BG-193: generated
+    /// takes skate). Not for slots with `contacts: false` (feet resting on
+    /// furniture) nor native sources (no target rig). `Some(())`: the
+    /// tunables' values; a field overrides one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foot_lock: Option<FootLock>,
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
@@ -207,6 +214,8 @@ impl Candidate {
 }
 
 /// One clip slot (action.md "Move taxonomy" names).
+// A data row: each flag is authored on its own in `sources.ron` (no state machine hides in them).
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Slot {
     /// The graph template it joins (`humanoid`, `first_person`, `creature`).
@@ -244,6 +253,12 @@ pub struct Slot {
     /// would bend its legs away from the pieces it joins.
     #[serde(default = "yes")]
     pub contacts: bool,
+    /// Take its source's [`Source::foot_lock`] (default on). Off for travelling
+    /// locomotion loops: a generated walk's swing foot stays inside the plant
+    /// band, so a height-only contact test locks the swing too (BG-193 survey);
+    /// their runtime foot lock and stride warp hold the feet.
+    #[serde(default = "yes")]
+    pub foot_lock: bool,
     /// After the last candidate: another graph clip (a Morrowind group) or drop.
     #[serde(default = "drop")]
     pub fallback: ClipFallback,
@@ -350,6 +365,17 @@ impl SourcesManifest {
         BUILTIN.get_or_init(|| Self::parse(SOURCES).expect("the shipped sources manifest is valid"))
     }
 
+    /// The cook rules of a slot's candidate: [`Slot::rules`] and its
+    /// source's [`Source::foot_lock`] (off for `contacts: false` slots, slots
+    /// with `foot_lock: false` and native sources). An unknown source gives the slot's rules alone.
+    pub fn candidate_rules(&self, slot: &Slot, candidate: &Candidate) -> ClipRules {
+        let mut rules = slot.rules(candidate);
+        if let Some(source) = self.sources.get(&candidate.source).filter(|s| s.rig == SourceRig::Humanoid && slot.contacts && slot.foot_lock) {
+            rules.foot_lock.clone_from(&source.foot_lock);
+        }
+        rules
+    }
+
     /// Every candidate reference, deduplicated, in slot order.
     pub fn references(&self) -> Result<Vec<SourceRef>, String> {
         let mut out: Vec<SourceRef> = Vec::new();
@@ -360,7 +386,7 @@ impl SourcesManifest {
                     Some(f) => source.files.iter().find(|x| &x.name == f).ok_or_else(|| format!("slot {name}: {} has no file {f:?}", c.source))?,
                     None => source.files.first().ok_or_else(|| format!("source {}: no files", c.source))?,
                 };
-                let rules = slot.rules(c);
+                let rules = self.candidate_rules(slot, c);
                 let native = source.rig == SourceRig::Native;
                 if native && file.skeleton.is_none() {
                     return Err(format!("slot {name}: native source {} file {:?} names no skeleton", c.source, file.name));
@@ -633,6 +659,24 @@ mod tests {
         // The same mirrored candidate with another fit is another cook of one reference.
         let clash = text.replace("mirror: Some((axis: Z))", "mirror: Some(())");
         assert!(SourcesManifest::parse(&clash).unwrap_err().contains("other cook rules"));
+    }
+
+    #[test]
+    fn generated_candidates_get_the_foot_lock_but_not_lying_bodies_or_travelling_loops() {
+        let m = SourcesManifest::builtin();
+        let rules = |slot: &str| {
+            let s = &m.slots[slot];
+            m.candidate_rules(s, &s.candidates[0]).foot_lock
+        };
+        assert_eq!(rules("seat.chair.b48.loop"), Some(FootLock::default()));
+        assert_eq!(rules("life.wave"), Some(FootLock::default()));
+        assert_eq!(rules("bed.lie.b52.loop"), None, "contacts: false (feet rest on the bed)");
+        assert_eq!(rules("loco.walk.cycle"), None, "travelling loop: foot_lock: false");
+        assert_eq!(rules("getup.prone"), None, "not a generated source");
+        // The bake reads the same rules through the references.
+        let r = m.references().unwrap();
+        let wave = r.iter().find(|x| x.reference == m.slots["life.wave"].candidates[0].reference()).unwrap();
+        assert!(wave.rules.foot_lock.is_some());
     }
 
     #[test]

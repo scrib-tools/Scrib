@@ -421,4 +421,18 @@ fn print_animation(anim: &mw_bake::anim::AnimBakeReport) {
     for (key, error) in anim.failures.iter().take(10) {
         eprintln!("  failed: {key}: {error}");
     }
+    // Cook verdicts (BG-193 foot lock): the slot plays its next candidate or its fallback. One line per clip (the
+    // first skeleton's reason; the subject is `<target skeleton>|<anim.cook subject>`).
+    let mut by_clip: std::collections::BTreeMap<&str, (usize, &str)> = std::collections::BTreeMap::new();
+    for (key, error) in &anim.rejected {
+        let clip = key.subject.split_once('|').map_or(key.subject.as_str(), |(_, anim)| anim.rsplit('|').next().unwrap_or(anim));
+        by_clip.entry(clip).or_insert((0, error.as_str())).0 += 1;
+    }
+    if !by_clip.is_empty() {
+        println!("animation: {} library clips rejected by the cook (their slots fall back)", by_clip.len());
+    }
+    for (clip, (skeletons, error)) in by_clip {
+        let why = error.split_once(mw_bake::anim::REJECTED).map_or(error, |(_, w)| w.trim_start_matches(": "));
+        println!("  rejected: {clip} ({skeletons} skeletons): {why}");
+    }
 }

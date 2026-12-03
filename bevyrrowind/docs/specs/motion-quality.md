@@ -553,6 +553,42 @@ ICCV 2019, arXiv 1908.06963, penetration + contact terms in scene-constrained po
   4.7 / 23, skate 0 / 0.33 (passes). Run takes made, not in the lab (own travel guar 40 %, nix-hound 70 %, mudcrab 18 %).
   The cliff racer is out (BG-185). Generation: 63 takes in ~70 min on the shared laptop GPU.
 
+**2026-12-03, BG-193 slice 2: cook foot lock and rejection** (Goal 1; no new research pass: the sourced note
+`superfargoth/docs/research/animation/furniture-footlock-2026-12-03.md` is it).
+
+- `sf_anim/src/foot_lock.rs`, `ClipRules::foot_lock` (keyed only when set), run in `Retargeter::clip_post` after the
+  pelvis fit, before the mirror, on the target rig. Steps: Gaussian rotation smoothing (sigma 0.05 s, tapered to zero
+  at a one-shot's ends so hub poses stay exact, wrapped on loops); contacts per leg from the foot joint's clip-space
+  height over its floor (2nd percentile), Schmitt plant < 3 cm / release > 5 cm, runs >= 0.1 s, a loop's run through
+  the seam is one run (lap transform for travelling loops); lock in the ground plane only (heel and toe roll kept):
+  first frame's spot for a run holding it, last frame's for one holding the end, else the mean (GenMM); a one-shot
+  run holding both ends slides first -> last spot (both hub joins exact) and over 2 cm apart is a conflict; smoothstep
+  fade over 0.17 s outside each run (GenMM ~5 frames, Kovar blend); two-bone leg IK keeping the animated foot
+  rotation. Tunables `anim.cook.foot_lock.*` (all Guess; game catalog).
+- **Verdict and rejection.** End gap > 2 cm, correction > 12 cm or IK miss > 1 cm rejects: the `anim.retarget`
+  product fails with `sf_anim::steps::REJECTED`. The graph compile now counts an optional reference whose product
+  fails as missing (`sf_anim_graph` `available` -> `sf_bake` `RunCx::product_builds`: a failed product is a traced
+  input with fingerprint `Digest::FAILED`, so the graph recompiles when it starts or stops building), so the slot plays
+  its next candidate or its fallback; the bake lists them as `rejected:` lines, never as failures (a bake never fails
+  on a verdict). Before this, a target-rig rule that failed (pelvis fit, mirror) failed the whole graph compile.
+- **Where on.** `Source::foot_lock` (the `generated` source: `foot_lock: Some(())`); off for `contacts: false` slots
+  (bodies lying on furniture) and `foot_lock: false` slots: the three travelling loco cycles (a generated walk's swing
+  foot stays inside the plant band, so a height-only test locks the swing: rejected with an 8-11 cm IK miss; their
+  runtime foot lock and stride warp hold the feet; a speed test for travelling loops is open, BG-193).
+- **Survey** (`mw_bake/tests/it/foot_lock_survey.rs`, Morrowind male humanoid, 101 generated candidates): 47 pass,
+  54 rejected. Pass: every `life.*` and `idle.fidget.*` (skate while low 1-5 cm -> 0.0-0.1 cm, corrections <= 1 cm),
+  `loco.stand.cycle` (5.1/5.9 -> 0.2/0.2 cm), the seated and leaning loops (13-35 cm -> 0.0-0.1 cm, corrections
+  2-7 cm). Rejected: nearly every enter and exit (seat, bench, stool, floor, bed edge, lean wall, lean counter): a foot
+  that never lifts ends 3.6-55 cm from where it started (the counter enter 53 cm, the wall enter 26 cm), i.e. the
+  generated piece slides between its hubs; and four fidget loops (corrections 12.7-21 cm). Rejected slots fall back
+  (seat families: the binder takes `front`, else refuses the sit). Slice 3 regenerates pieces whose feet keep the
+  hub stance or take real steps.
+- **Industry comparison.** Bake-time contact clean-up = GenMM `constrain_from_contact` (contact runs fixed, ~5-frame
+  smoothstep) + Kovar et al. 2002 (IK to the locked foot, changes blended into neighbouring frames); thresholds are
+  ours, printed by the survey (no source publishes any). Differences: we lock in the ground plane only, keep hub ends
+  exact, and reject instead of projecting the root toward an unreachable foot (Kovar), since a clip a lock can't
+  clean should be regenerated, not hidden (Goal 1).
+
 ## Sources (read 2026-12-02)
 
 - MotionBricks: https://huggingface.co/nvidia/motionbricks , https://xbpeng.github.io/projects/MotionBricks/index.html ,

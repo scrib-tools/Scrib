@@ -1,0 +1,261 @@
+//! Foot lock tests (`foot_lock.rs`): the fixture biped's feet skating on the
+//! floor, held still by the lock, the clip's ends kept, the ramps smooth, and
+//! the verdict on clips a lock can't clean.
+#![allow(clippy::float_cmp, clippy::cast_precision_loss)]
+
+use glam::{Affine3A, Quat, Vec2, Vec3};
+
+use crate::fixtures::biped;
+use crate::ik::{LimbGoal, LimbSolver, solve_limb};
+use crate::*;
+
+const RATE: f32 = 30.0;
+/// Planted foot joint height (the floor is 0).
+const ANKLE: f32 = 0.06;
+const SIDES: [(&str, f32); 2] = [("l", 0.1), ("r", -0.1)];
+
+type Root = fn(f32) -> (Vec3, f32);
+
+fn still_root(_: f32) -> (Vec3, f32) {
+    (Vec3::ZERO, 0.0)
+}
+
+/// A walking-pace root that turns a little: the lock works in clip space.
+fn moving_root(t: f32) -> (Vec3, f32) {
+    (Vec3::new(0.02 * t, 0.0, 0.05 * t), 0.05 * t)
+}
+
+fn root_affine(r: (Vec3, f32)) -> Affine3A {
+    Affine3A::from_rotation_translation(Quat::from_rotation_y(r.1), r.0)
+}
+
+/// `seconds` of the fixture biped, hips 0.85 m over its root (knees bent: every foot below in reach), each foot
+/// solved onto `feet(side, t)` (clip space: through `root`), feet flat. With
+/// `looped`, the last frame repeats the first (`Looping::Whole`).
+fn clip(seconds: f32, looped: bool, root: Root, feet: impl Fn(usize, f32) -> Vec3) -> FrameClip {
+    let s = biped();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let n = (seconds * RATE).round() as usize + 1;
+    let mut frames = Vec::with_capacity(n * s.len());
+    let mut track = Vec::with_capacity(n);
+    for f in 0..n {
+        let t = if looped && f == n - 1 { 0.0 } else { f as f32 / RATE };
+        let r = root(t);
+        let mut lp = LocalPose::rest(&s);
+        lp.set_translation(s.find("hips").unwrap(), Vec3::new(0.0, 0.85, 0.0));
+        let mut mp = ModelPose::new(s.len());
+        local_to_model(&s, &lp, &mut mp, &Affine3A::IDENTITY);
+        for (i, (side, _)) in SIDES.iter().enumerate() {
+            let j: Vec<usize> = ["thigh", "shin", "foot"].iter().map(|n| s.find(&format!("{n}_{side}")).unwrap()).collect();
+            let hip = mp.translation(j[0]);
+            let position = root_affine(r).inverse().transform_point3(feet(i, t));
+            let goal = LimbGoal { position, rotation: Some(Quat::IDENTITY), pole: hip + Vec3::new(0.0, -0.45, 1.0), weight: 1.0 };
+            solve_limb(&s, &mut lp, &mut mp, &Affine3A::IDENTITY, &j, LimbSolver::TwoBone, &goal);
+        }
+        frames.extend(lp.to_vec());
+        let end = if looped && f == n - 1 { root(seconds) } else { r };
+        track.push([end.0.x, end.0.y, end.0.z, end.1]);
+    }
+    let duration = (n - 1) as f32 / RATE;
+    FrameClip {
+        name: "skate".into(),
+        rate: RATE,
+        duration,
+        frame_count: n,
+        frames,
+        root_motion: Some(RootMotionTrack { frames: track, attitude: Vec::new() }),
+        curves: Vec::new(),
+        events: Vec::new(),
+        markers: Vec::new(),
+        loop_range: looped.then_some((0.0, duration)),
+        meta: ClipMeta::default(),
+    }
+}
+
+/// Each foot's clip-space position per frame.
+fn feet_of(clip: &FrameClip) -> Vec<[Vec3; 2]> {
+    let s = biped();
+    let j = s.len();
+    let ids = SIDES.map(|(side, _)| s.find(&format!("foot_{side}")).unwrap());
+    (0..clip.frame_count)
+        .map(|f| {
+            let mut mp = ModelPose::new(j);
+            local_to_model(&s, &LocalPose::from_trs(&clip.frames[f * j..(f + 1) * j]), &mut mp, &Affine3A::IDENTITY);
+            let [x, y, z, yaw] = clip.root_motion.as_ref().unwrap().frames[f];
+            let r = root_affine((Vec3::new(x, y, z), yaw));
+            ids.map(|id| r.transform_point3(mp.translation(id)))
+        })
+        .collect()
+}
+
+fn lock(clip: &mut FrameClip, rule: &FootLock) -> FootLockStats {
+    let s = biped();
+    let profile = detect_profile(&s, &RigHints::default()).unwrap();
+    lock_frame_clip(&s, &profile, clip, rule).unwrap()
+}
+
+fn xz(v: Vec3) -> Vec2 {
+    Vec2::new(v.x, v.z)
+}
+
+/// A foot that skates 5 cm/s while planted: planted 0-0.5 s, swings to
+/// 0.9 s, planted to 2.1 s, swings to 2.5 s, planted to the end (3 s).
+fn skating_left(t: f32) -> Vec3 {
+    let skate = 0.05 * t;
+    let lift = |a: f32, b: f32| (std::f32::consts::PI * ((t - a) / (b - a)).clamp(0.0, 1.0)).sin() * 0.15;
+    let stride = 0.15 * ((t - 0.5) / 0.4).clamp(0.0, 1.0) + 0.15 * ((t - 2.1) / 0.4).clamp(0.0, 1.0);
+    let y = if (0.5..0.9).contains(&t) {
+        lift(0.5, 0.9)
+    } else if (2.1..2.5).contains(&t) {
+        lift(2.1, 2.5)
+    } else {
+        0.0
+    };
+    Vec3::new(0.1, ANKLE + y, skate + stride - 0.2)
+}
+
+fn steps(root: Root) -> FrameClip {
+    clip(3.0, false, root, |side, t| if side == 0 { skating_left(t) } else { Vec3::new(-0.1, ANKLE, 0.0) })
+}
+
+/// Frames of `0..n` whose time is in `[a, b]` with `margin` seconds off both ends.
+fn frames_in(a: f32, b: f32, margin: f32, n: usize) -> Vec<usize> {
+    (0..n).filter(|&f| (a + margin..=b - margin).contains(&(f as f32 / RATE))).collect()
+}
+
+fn spread(feet: &[[Vec3; 2]], side: usize, frames: &[usize]) -> f32 {
+    let first = xz(feet[frames[0]][side]);
+    frames.iter().map(|&f| (xz(feet[f][side]) - first).length()).fold(0.0, f32::max)
+}
+
+#[test]
+fn a_skating_planted_foot_is_held_still() {
+    for root in [still_root as Root, moving_root] {
+        let mut c = steps(root);
+        let before = feet_of(&c);
+        let stats = lock(&mut c, &FootLock::default());
+        let after = feet_of(&c);
+        let n = c.frame_count;
+        // Before: each stance skates; after: within 1 mm (a little inside the runs:
+        // the Schmitt trigger finds the plants, not the authored times).
+        for (a, b) in [(0.0, 0.5), (0.9, 2.1), (2.5, 3.0)] {
+            let frames = frames_in(a, b, 0.07, n);
+            assert!(spread(&before, 0, &frames) > 0.01, "the fixture skates in {a}-{b}");
+            let d = spread(&after, 0, &frames);
+            assert!(d < 1e-3, "left foot moved {d} m in its stance {a}-{b}");
+        }
+        assert_eq!(stats.legs, 2);
+        assert!(stats.runs >= 4, "{stats}");
+        assert_eq!(stats.rejection(&FootLock::default()), None, "{stats}");
+        assert!(stats.max_residual_m < 1e-3, "{stats}");
+    }
+}
+
+#[test]
+fn the_clip_ends_stay_exact() {
+    let mut c = steps(moving_root);
+    let before = feet_of(&c);
+    let frames = c.frames.clone();
+    lock(&mut c, &FootLock::default());
+    let after = feet_of(&c);
+    let (j, n) = (biped().len(), c.frame_count);
+    for f in [0, n - 1] {
+        for k in 0..2 {
+            assert!(after[f][k].distance(before[f][k]) < 1e-4, "foot {k} moved at frame {f}");
+        }
+        for i in 0..j {
+            let d = angle_between(c.frames[f * j + i].rotation, frames[f * j + i].rotation);
+            assert!(d < 1e-4, "joint {i} turned {d} rad at frame {f}");
+        }
+    }
+}
+
+#[test]
+fn the_correction_fades_without_a_jump() {
+    let mut c = steps(still_root);
+    let before = feet_of(&c);
+    let stats = lock(&mut c, &FootLock::default());
+    let after = feet_of(&c);
+    // The largest frame-to-frame step of the left foot: a correction applied in one frame (a pop)
+    // would add the whole correction to the take's own largest step; the ramp spreads it.
+    let step = |feet: &[[Vec3; 2]]| feet.windows(2).map(|w| (xz(w[1][0]) - xz(w[0][0])).length()).fold(0.0, f32::max);
+    let (a, b) = (step(&before), step(&after));
+    assert!(stats.max_correction_m > 0.02, "{stats}");
+    assert!(b < a + 0.5 * stats.max_correction_m, "a step of {b} m against the take's {a} m ({stats})");
+}
+
+#[test]
+fn a_foot_sliding_between_the_hubs_is_rejected() {
+    // The right foot never lifts and drifts 5 cm from the first frame to the last.
+    let mut c = clip(2.0, false, still_root, |side, t| if side == 0 { Vec3::new(0.1, ANKLE, 0.0) } else { Vec3::new(-0.1, ANKLE, 0.025 * t) });
+    let stats = lock(&mut c, &FootLock::default());
+    assert!((stats.max_end_gap_m - 0.05).abs() < 0.005, "{stats}");
+    let why = stats.rejection(&FootLock::default()).expect("rejected");
+    assert!(why.contains("between the hubs"), "{why}");
+    // Under the limit it slides from one hub's spot to the other's: both ends exact.
+    let mut c = clip(2.0, false, still_root, |side, t| if side == 0 { Vec3::new(0.1, ANKLE, 0.0) } else { Vec3::new(-0.1, ANKLE, 0.005 * t) });
+    let before = feet_of(&c);
+    let stats = lock(&mut c, &FootLock::default());
+    assert_eq!(stats.rejection(&FootLock::default()), None, "{stats}");
+    let after = feet_of(&c);
+    let n = c.frame_count;
+    assert!(after[0][1].distance(before[0][1]) < 1e-4 && after[n - 1][1].distance(before[n - 1][1]) < 1e-4);
+}
+
+#[test]
+fn a_slide_too_long_to_hide_is_rejected() {
+    // The middle stance skates 40 cm: its mean lock moves the foot 20 cm.
+    let mut c = clip(3.0, false, still_root, |side, t| {
+        let mut p = skating_left(t);
+        if side == 1 {
+            return Vec3::new(-0.1, ANKLE, 0.0);
+        }
+        // (the skate's own 5 cm/s plus 28 cm/s: 40 cm over the stance, ending back where it would have)
+        if (0.9..2.1).contains(&t) {
+            p.z += 0.28 * (t - 0.9) - 0.17;
+        }
+        p
+    });
+    let stats = lock(&mut c, &FootLock::default());
+    let why = stats.rejection(&FootLock::default()).expect("rejected");
+    assert!(why.contains("slides"), "{why}");
+    assert_eq!(stats.rejection(&FootLock::default().unlimited()), None);
+}
+
+#[test]
+fn a_loop_locks_through_its_seam() {
+    // Left foot planted from 1.4 s through the seam to 0.6 s (of 2 s), skating; lifted between.
+    let left = |t: f32| {
+        let u = if t >= 1.4 { t - 1.4 } else { t + 0.6 };
+        let y = if (0.6..1.4).contains(&t) { (std::f32::consts::PI * (t - 0.6) / 0.8).sin() * 0.15 } else { 0.0 };
+        let z = if (0.6..1.4).contains(&t) { 0.06 * (1.0 - (t - 0.6) / 0.8) } else { 0.05 * u };
+        Vec3::new(0.1, ANKLE + y, z)
+    };
+    let mut c = clip(2.0, true, still_root, move |side, t| if side == 0 { left(t) } else { Vec3::new(-0.1, ANKLE, 0.0) });
+    lock(&mut c, &FootLock::default());
+    let after = feet_of(&c);
+    let n = c.frame_count;
+    let mut run = frames_in(1.4, 2.0, 0.07, n);
+    run.extend(frames_in(0.0, 0.6, 0.07, n));
+    let d = spread(&after, 0, &run);
+    assert!(d < 1e-3, "left foot moved {d} m through the seam");
+    let j = biped().len();
+    for i in 0..j {
+        assert_eq!(c.frames[(n - 1) * j + i].rotation, c.frames[i].rotation, "joint {i}: the last frame repeats the first");
+    }
+}
+
+#[test]
+fn without_the_rule_the_clip_and_its_key_do_not_change() {
+    let rules = ClipRules::default();
+    assert_eq!(rules.foot_lock, None);
+    let with = ClipRules { foot_lock: Some(FootLock::default()), ..ClipRules::default() };
+    assert_ne!(rules.key_bytes(), with.key_bytes());
+    // No legs: the rule reports it and leaves the clip alone.
+    let s = biped();
+    let mut c = steps(still_root);
+    let frames = c.frames.clone();
+    let none = RigProfile { limbs: Vec::new(), ..detect_profile(&s, &RigHints::default()).unwrap() };
+    assert_eq!(lock_frame_clip(&s, &none, &mut c, &FootLock::default()), Err(FootLockError::NoLegs));
+    assert_eq!(c.frames, frames);
+}

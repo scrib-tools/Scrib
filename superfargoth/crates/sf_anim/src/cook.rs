@@ -271,6 +271,14 @@ pub struct ClipRules {
     /// clip cooks as before and the bake key doesn't change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirror: Option<MirrorRules>,
+    /// Clean the feet on the target rig: smooth jitter, lock each planted
+    /// foot over its contact run, and reject the clip when a foot would
+    /// still slide (`foot_lock.rs`). Applied after the pelvis fit, before the
+    /// mirror ([`crate::Retargeter::clip_post`]); [`cook_clip_report`]
+    /// ignores it. Absent: the clip cooks as before and the bake key doesn't
+    /// change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foot_lock: Option<crate::FootLock>,
 }
 
 impl ClipRules {
@@ -367,6 +375,9 @@ pub struct CookReport {
     /// was applied (the clip is then cooked unfitted). `None` without the
     /// rule.
     pub pelvis_fit: Option<Result<PelvisFitStats, PelvisFitError>>,
+    /// [`ClipRules::foot_lock`] on the target rig, for tools that cook and
+    /// retarget in one go (the cook itself never runs it: `None`).
+    pub foot_lock: Option<Result<crate::FootLockStats, crate::FootLockError>>,
 }
 
 /// A cooked clip and its [`ClipRules::pelvis_fit`] result.
@@ -384,16 +395,16 @@ pub fn cook_clip_report(
     settings: &CookSettings,
 ) -> Result<(Clip, CookReport), CookError> {
     let Some(cut) = &rules.loop_cut else {
-        return cook_plain(skeleton, profile, source, rules, settings).map(|(clip, pelvis_fit)| (clip, CookReport { loop_cut: None, pelvis_fit }));
+        return cook_plain(skeleton, profile, source, rules, settings).map(|(clip, pelvis_fit)| (clip, CookReport { loop_cut: None, pelvis_fit, foot_lock: None }));
     };
     let once = ClipRules { looping: Looping::Once, loop_cut: None, ..rules.clone() };
     let (plain, fit) = cook_plain(skeleton, profile, source, &once, settings)?;
     match crate::loop_cut::cut(skeleton, source, rules, &plain, cut) {
         Ok(c) => {
             let (clip, pelvis_fit) = cook_plain(skeleton, profile, &c.source, &c.rules, settings)?;
-            Ok((clip, CookReport { loop_cut: Some(Ok(c.stats)), pelvis_fit }))
+            Ok((clip, CookReport { loop_cut: Some(Ok(c.stats)), pelvis_fit, foot_lock: None }))
         }
-        Err(e) => Ok((plain, CookReport { loop_cut: Some(Err(e)), pelvis_fit: fit })),
+        Err(e) => Ok((plain, CookReport { loop_cut: Some(Err(e)), pelvis_fit: fit, foot_lock: None })),
     }
 }
 

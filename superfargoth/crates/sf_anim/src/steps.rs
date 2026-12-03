@@ -30,6 +30,11 @@ use crate::{
 pub const SKELETON_COOK: &str = "skeleton.cook";
 pub const ANIM_COOK: &str = "anim.cook";
 pub const ANIM_RETARGET: &str = "anim.retarget";
+
+/// Opens the error of an `anim.retarget` product the cook rejected on its
+/// verdict (a foot lock that can't hide the slide): not a bake failure, the
+/// slot plays its next candidate or its fallback. Hosts sort those apart by it.
+pub const REJECTED: &str = "rejected by the cook";
 pub const RIG_PROFILE: &str = "rig.profile";
 
 /// The registered animation importers, chosen by file extension.
@@ -140,11 +145,11 @@ pub trait AnimRules: Send + Sync {
 }
 
 /// `rules` without the target-rig rules ([`ClipRules::pelvis_fit`],
-/// [`ClipRules::mirror`]): the source cook of a retargeted clip
+/// [`ClipRules::mirror`], [`ClipRules::foot_lock`]): the source cook of a retargeted clip
 /// ([`AnimRules::retargeted`]), which [`retarget_product`] fits and mirrors
 /// on the target.
 pub fn source_rules(rules: &ClipRules) -> ClipRules {
-    ClipRules { pelvis_fit: None, mirror: None, ..rules.clone() }
+    ClipRules { pelvis_fit: None, mirror: None, foot_lock: None, ..rules.clone() }
 }
 
 /// The `anim.retarget` product of `clip` (an `anim.cook` product on the
@@ -155,7 +160,9 @@ pub fn source_rules(rules: &ClipRules) -> ClipRules {
 /// ([`transfer_contacts`], on the other side when mirrored:
 /// [`crate::mirror::mirror_side`]), then [`ClipRules::distance`] measured on
 /// the target's root track. A target-rig rule that can't apply fails the
-/// clip (the graph's fallback plays instead). The bake step and review tools
+/// clip, and so does a foot lock that rejects it
+/// ([`crate::FootLockStats::rejection`]): the graph compile then takes the
+/// slot's next candidate or its fallback (`sf_anim_graph` steps). The bake step and review tools
 /// that cook in process share it.
 pub fn retarget_product(
     retargeter: &Retargeter,
@@ -172,6 +179,15 @@ pub fn retarget_product(
     }
     if let Some(Err(e)) = &report.mirror {
         return Err(format!("mirror: {e}"));
+    }
+    match (&report.foot_lock, &rules.foot_lock) {
+        (Some(Err(e)), _) => return Err(format!("foot lock: {e}")),
+        (Some(Ok(stats)), Some(rule)) => {
+            if let Some(why) = stats.rejection(rule) {
+                return Err(format!("{REJECTED}: foot lock: {why} ({stats})"));
+            }
+        }
+        _ => {}
     }
     match rules.mirror.filter(|_| report.mirror.is_some()) {
         Some(m) => {
@@ -477,7 +493,8 @@ impl Step for AnimRetargetStep {
         // 8: the pelvis fit lifts the body from its top joint (`pelvis_fit::body_joint`) and lets
         //    feet off the floor ride the lift (BG-179); no leg pin for clips cooked without contacts.
         // 9: the fit measures the pelvis height on that top joint too (the hips, not a biped's `Spine`).
-        9
+        // 10: target-rig rule `ClipRules::foot_lock` (`foot_lock.rs`; keyed when set): a rejected clip fails.
+        10
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         let (target, anim, source) = Self::parse(subject)?;
@@ -500,6 +517,9 @@ impl Step for AnimRetargetStep {
         }
         if let Some(m) = &rules.mirror {
             cx.param("mirror", bytes_of(m));
+        }
+        if let Some(lock) = &rules.foot_lock {
+            cx.param("foot_lock", bytes_of(lock));
         }
         cx.param("settings", self.0.settings.key_bytes());
         cx.param("format", CLIP_FORMAT.to_le_bytes().to_vec());

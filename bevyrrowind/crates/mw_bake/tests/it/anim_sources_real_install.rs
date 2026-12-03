@@ -162,7 +162,8 @@ fn mantle_clip_retargets_onto_the_humanoid_skeletons() {
     assert!(report.slots.contains(&format!("{VAULT_SLOT}: {VAULT}")), "{:?}", report.slots);
     // Every slot left with a candidate (LAFAN1 dropped) retargets onto each target; a slot without one plays its
     // fallback. Counted from the manifest: a constant went stale each time slots were added (ROADMAP 1.21).
-    let slots = s.sources.manifest.slots.values().filter(|slot| !slot.candidates.is_empty()).count();
+    // Humanoid slots only: a creature slot's native candidates cook on their own skeleton, not these targets.
+    let slots = s.sources.manifest.slots.values().filter(|slot| slot.graph == "humanoid" && !slot.candidates.is_empty()).count();
     assert_eq!(report.library_clips, slots * TARGETS);
 
     for set in &HUMANOID_SETS[..TARGETS] {

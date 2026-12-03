@@ -80,13 +80,15 @@ fn slot(file: &str) -> Slot {
         loop_cut: None,
         pelvis_fit: None,
         contacts: true,
+        foot_lock: true,
         fallback: ClipFallback::Drop,
     }
 }
 
+/// The bake's rules for it: the slot's and the source's (its foot lock, BG-193).
 fn rules() -> ClipRules {
     let s = slot("samples/x.bvh");
-    s.rules(&s.candidates[0])
+    mw_graphs::sources::SourcesManifest::builtin().candidate_rules(&s, &s.candidates[0])
 }
 
 fn model_of(skeleton: &Skeleton, local: &[sf_anim::Trs]) -> Vec<Affine3A> {
@@ -144,9 +146,12 @@ fn generated_clips_retarget_onto_the_humanoid_skeletons() {
     if samples.is_empty() {
         return;
     }
+    // The foot lock's verdict off: these unpicked samples skate (the sweep is rejected); this checks the retarget.
+    let mut rules = rules();
+    rules.foot_lock = rules.foot_lock.map(|l| l.unlimited());
     for (skeleton, target) in targets(&vfs) {
         for (name, path) in &samples {
-            let clip = cook_library_clip(SOURCE, path, None, &rules(), &target).unwrap_or_else(|e| panic!("{name} on {skeleton}: {e}"));
+            let clip = cook_library_clip(SOURCE, path, None, &rules, &target).unwrap_or_else(|e| panic!("{name} on {skeleton}: {e}"));
             assert!(clip.duration > 0.0, "{name} on {skeleton}: empty clip");
             assert!(clip.root_motion.is_some(), "{name} on {skeleton}: no root motion");
             for t in times(&clip, 60) {

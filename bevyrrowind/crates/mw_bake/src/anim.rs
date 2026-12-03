@@ -168,7 +168,9 @@ pub fn cook_library_clip(source: &str, path: &Path, clip: Option<&str>, rules: &
 
 /// [`cook_library_clip`] with the cook's report (the loop cut of
 /// [`ClipRules::loop_cut`]: its window and seam errors, or why none was cut;
-/// the [`ClipRules::pelvis_fit`] lift and foot errors on the target rig).
+/// the [`ClipRules::pelvis_fit`] lift and foot errors and the
+/// [`ClipRules::foot_lock`] stats on the target rig; a clip the foot lock
+/// rejects is an error, as in the bake).
 pub fn cook_library_clip_report(
     source: &str,
     path: &Path,
@@ -212,6 +214,7 @@ pub fn cook_library_clip_report(
     let (mut out, post) =
         sf_anim::steps::retarget_product(&retargeter, &cooked, retarget_root.as_ref(), &target.skeleton, &target.profile, rules, &settings)?;
     report.pelvis_fit = post.pelvis_fit;
+    report.foot_lock = post.foot_lock;
     out.name.clone_from(&src.name);
     Ok((out, report))
 }
@@ -806,6 +809,9 @@ impl GraphRules for MwAnimRules {
 // ---------------------------------------------------------------------------
 // The bake.
 
+/// The marker of a cook verdict in a rejected clip's error ([`AnimBakeReport::rejected`]).
+pub use sf_anim::steps::REJECTED;
+
 /// What [`bake_animation`] did.
 #[derive(Clone, Debug, Default)]
 pub struct AnimBakeReport {
@@ -819,6 +825,9 @@ pub struct AnimBakeReport {
     pub phase1: Duration,
     pub phase2: Duration,
     pub failures: Vec<(ProductKey, String)>,
+    /// Library clips the cook rejected on its verdict (`sf_anim::steps::REJECTED`: a foot lock that
+    /// can't hide the slide), and why: not failures, their slots play the next candidate or the fallback.
+    pub rejected: Vec<(ProductKey, String)>,
     /// Library clips requested (`anim.retarget` products, and `anim.cook` of native sources).
     pub library_clips: usize,
     /// Per manifest slot: where it came from or why it fell back
@@ -1021,7 +1030,11 @@ pub fn bake_animation(baker: &mut Baker, sets: &ActorSets, sources: &AnimSources
     let compiled = baker.bake(&graphs);
     bake.clear_imports();
     for stage in [&clips, &compiled] {
-        report.failures.extend(stage.failures().map(|(k, e)| (k.clone(), e.to_string())));
+        for (k, e) in stage.failures() {
+            let e = e.to_string();
+            let rejected = k.step == ANIM_RETARGET && e.contains(REJECTED);
+            if rejected { &mut report.rejected } else { &mut report.failures }.push((k.clone(), e));
+        }
     }
     report.phase2 = start.elapsed().saturating_sub(report.phase1);
     report

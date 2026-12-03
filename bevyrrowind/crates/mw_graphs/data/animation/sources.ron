@@ -191,6 +191,10 @@
       unit_scale: 0.01,
       up: Y,
       root_from_pelvis: true,
+      // BG-193 (owner 2026-12-03, motion-quality.md Goal 1): generated takes skate, so the cook locks each planted
+      // foot over its contact run and rejects a take it can't clean (the slot then plays its next candidate or its
+      // fallback; the bake prints `rejected:` lines). `sf_anim` foot_lock.rs; values from the tunables.
+      foot_lock: Some(()),
       // Retarget pose (UE5 "Edit Retarget Pose"): Kimodo walks hold the clavicles
       // 10.5 deg below its level T-pose (mean over the 24 loco1 walk.cycle takes, both
       // sides, `generated_arms.rs` measure_generated_clavicle_offset; runs +1..+3), so the
@@ -244,6 +248,8 @@
       ],
       root: Match,
       loop_cut: Some(()),
+      // Travelling loop: no cook foot lock (BG-193 survey: the swing foot stays in the plant band, rejected).
+      foot_lock: false,
       fallback: Drop,
     ),
     "loco.jog.cycle": (
@@ -253,6 +259,8 @@
       ],
       root: Match,
       loop_cut: Some(()),
+      // Travelling loop: no cook foot lock (BG-193 survey: the swing foot stays in the plant band, rejected).
+      foot_lock: false,
       fallback: Drop,
     ),
     "loco.sprint.cycle": (
@@ -262,6 +270,8 @@
       ],
       root: Match,
       loop_cut: Some(()),
+      // Travelling loop: no cook foot lock (BG-193 survey: the swing foot stays in the plant band, rejected).
+      foot_lock: false,
       fallback: Drop,
     ),
     // The standing idle (BG-192): on the stand.idle hub at both ends, so every standing action (life.*, furniture

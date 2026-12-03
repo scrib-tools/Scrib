@@ -164,6 +164,27 @@ impl Step for Overridable {
     }
 }
 
+/// The first `concat` of the `|`-separated subjects that builds: a product
+/// that falls back past failing ones ([`RunCx::product_builds`]).
+struct FirstGood(Runs);
+impl Step for FirstGood {
+    fn id(&self) -> &'static str {
+        "first_good"
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        for candidate in subject.split('|') {
+            if cx.product_builds("concat", candidate)? {
+                return cx.product("concat", candidate);
+            }
+        }
+        Ok(Vec::new())
+    }
+}
+
 struct Fixture {
     dir: tempfile::TempDir,
     world: Arc<World>,
@@ -172,6 +193,7 @@ struct Fixture {
     include: Runs,
     record: Runs,
     lod: Runs,
+    first_good: Runs,
 }
 
 impl Fixture {
@@ -189,6 +211,7 @@ impl Fixture {
             include: Runs::default(),
             record: Runs::default(),
             lod: Runs::default(),
+            first_good: Runs::default(),
         }
     }
 
@@ -204,7 +227,8 @@ impl Fixture {
             .register(Include(self.include.clone()))
             .register(FromRecord { runs: self.record.clone(), version, quality })
             .register(Loop)
-            .register(Overridable(self.lod.clone()));
+            .register(Overridable(self.lod.clone()))
+            .register(FirstGood(self.first_good.clone()));
         b
     }
 }
@@ -307,6 +331,25 @@ fn authored_overrides_win() {
 
     f.world.remove("authored/rock");
     assert_eq!(get(&f.baker(), "lod", "rock"), b"derived");
+}
+
+#[test]
+fn a_failed_product_is_an_input_that_holds_until_it_builds() {
+    let f = Fixture::new();
+    assert_eq!(get(&f.baker(), "first_good", "nope|b"), b"beta ");
+    // Still failing: the trace holds (the failure is the same answer).
+    let b = f.baker();
+    assert_eq!(get(&b, "first_good", "nope|b"), b"beta ");
+    assert_eq!(runs(&f.first_good), 1, "a hit while the first candidate still fails");
+    assert_eq!(b.step_stats()["first_good"].hits, 1);
+    // It starts to build: the product that fell past it rebuilds.
+    f.world.set("nope", "now ");
+    assert_eq!(get(&f.baker(), "first_good", "nope|b"), b"now ");
+    assert_eq!(runs(&f.first_good), 2);
+    // And stops again.
+    f.world.remove("nope");
+    assert_eq!(get(&f.baker(), "first_good", "nope|b"), b"beta ");
+    assert_eq!(runs(&f.first_good), 3);
 }
 
 #[test]

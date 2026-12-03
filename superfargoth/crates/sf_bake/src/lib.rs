@@ -202,6 +202,27 @@ impl RunCx<'_> {
         Ok(digest)
     }
 
+    /// Whether another product builds (baking it first if needed), recorded
+    /// as a dependency either way: a product that fails to build is an answer
+    /// ([`BakeError::is_failure`]; fingerprint [`Digest::FAILED`]), so a
+    /// product that reads only those that build (a graph falling back past a
+    /// rejected clip) is rebuilt when one starts or stops building. I/O
+    /// errors and cycles are returned.
+    pub fn product_builds(&mut self, step: &str, subject: &str) -> Result<bool, BakeError> {
+        let input = Input::Product(ProductKey::new(step, subject));
+        match self.baker.fingerprint(&input, self.chain) {
+            Ok(digest) => {
+                self.note(input, digest);
+                Ok(true)
+            }
+            Err(e) if e.is_failure() => {
+                self.note(input, Digest::FAILED);
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// Another product's bytes, baking it first if needed.
     pub fn product(&mut self, step: &str, subject: &str) -> Result<Vec<u8>, BakeError> {
         let input = Input::Product(ProductKey::new(step, subject));
@@ -239,6 +260,17 @@ impl BakeError {
     /// Convenience for step implementations.
     pub fn step(key: &ProductKey, message: impl fmt::Display) -> Self {
         Self::Step { key: key.clone(), message: message.to_string() }
+    }
+
+    /// A product's own failure (its step, or a step it needs, refused the
+    /// inputs), as opposed to the bake failing around it (store I/O, a
+    /// dependency cycle): the same inputs fail the same way again.
+    pub fn is_failure(&self) -> bool {
+        match self {
+            Self::Io(_) | Self::Cycle(_) => false,
+            Self::Dependency { source, .. } => source.is_failure(),
+            Self::UnknownStep(_) | Self::MissingInput(_) | Self::Step { .. } | Self::Other(_) => true,
+        }
     }
 }
 
@@ -667,7 +699,11 @@ impl Baker {
         if trace.static_key != static_key || !self.store.contains(&trace.output) {
             return None;
         }
-        let unchanged = trace.dynamic.iter().all(|(input, fp)| self.fingerprint(input, chain).ok() == Some(*fp));
+        // A product input recorded as failing ([`RunCx::product_builds`]) is unchanged while it still fails.
+        let unchanged = trace.dynamic.iter().all(|(input, fp)| match self.fingerprint(input, chain) {
+            Ok(digest) => digest == *fp,
+            Err(e) => *fp == Digest::FAILED && e.is_failure(),
+        });
         unchanged.then_some(trace.output)
     }
 }

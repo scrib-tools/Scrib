@@ -157,18 +157,20 @@ impl CompileSource for StepSource<'_, '_> {
         let clip = Clip::from_bytes(&bytes).map_err(|e| e.to_string())?;
         Ok((key, clip))
     }
-    /// Present when the adapter maps the reference and every source file
-    /// exists. Each check is a dynamic input, missing files included.
+    /// Present when the adapter maps the reference, every source file
+    /// exists and its product builds (a clip the cook rejects, such as a foot
+    /// lock's verdict, is missing: the slot falls back). Each check is a
+    /// dynamic input, missing files and failed products included.
     fn available(&mut self, reference: &str) -> Result<bool, String> {
-        if self.rules.clip_product(self.graph, self.skeleton, reference).is_none() {
+        let Some(key) = self.rules.clip_product(self.graph, self.skeleton, reference) else {
             return Ok(false);
-        }
+        };
         for file in self.rules.clip_files(self.graph, self.skeleton, reference) {
             if !self.cx.file_exists(&file).map_err(|e| e.to_string())? {
                 return Ok(false);
             }
         }
-        Ok(true)
+        self.cx.product_builds(&key.step, &key.subject).map_err(|e| e.to_string())
     }
     fn provenance(&mut self, reference: &str, product: &ProductKey) -> Provenance {
         self.rules.provenance(self.graph, reference, product)
@@ -196,7 +198,8 @@ impl Step for AnimGraphCompileStep {
     }
     fn version(&self) -> u32 {
         // 4: HandIk takes the target's rotation (B2c palm on the wall).
-        4
+        // 5: an optional clip whose product fails to build is missing (its fallback plays).
+        5
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         let (graph, skeleton) = Self::parse(subject)?;

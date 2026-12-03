@@ -22,6 +22,9 @@ mod cook;
 mod distance;
 #[cfg(feature = "fbx")]
 mod fbx_import;
+pub mod foot_lock;
+#[cfg(test)]
+mod foot_lock_tests;
 pub mod foot_metrics;
 // Always compiled (no feature): a dev-dependency-only feature makes `test --workspace` build sf_anim and
 // everything above it differently from the game (build-perf.md "Feature unification"). Small, pure data.
@@ -68,6 +71,7 @@ pub use fbx_import::FbxAnimImporter;
 pub use gltf_import::{GltfAnimImporter, list_gltf_clips};
 pub use ik::LimbSolver;
 pub use import::{Axis, SourceSpace, SpaceConverter, detect_root_motion_joint};
+pub use foot_lock::{FootLock, FootLockError, FootLockStats, lock_frame_clip};
 pub use loop_cut::{LoopCut, LoopCutError, LoopCutRules};
 pub use math::{Trs, angle_between, nlerp, twist_angle};
 pub use mirror::{MirrorError, MirrorRules, MirrorTable, mirror_frame_clip};

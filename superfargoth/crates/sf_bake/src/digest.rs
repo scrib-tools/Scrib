@@ -12,6 +12,11 @@ impl Digest {
     /// inputs get a fixed fingerprint instead of an error.
     pub const MISSING: Self = Self([0; 32]);
 
+    /// Fingerprint of a product input whose step fails
+    /// ([`crate::RunCx::product_builds`]): a failure is an answer a product
+    /// may depend on (a graph falls back past a clip the bake rejected).
+    pub const FAILED: Self = Self([0xff; 32]);
+
     pub fn of(bytes: &[u8]) -> Self {
         Self(*blake3::hash(bytes).as_bytes())
     }
