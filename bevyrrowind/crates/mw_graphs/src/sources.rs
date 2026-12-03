@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
-use sf_anim::{ClipRules, ContactRules, FootLock, LoopCutRules, Looping, MirrorRules, PelvisFit, RootMotionMode, RootMotionRules};
+use sf_anim::{ClipRules, ContactRules, Event, FootLock, LoopCutRules, Looping, MirrorRules, PelvisFit, RootMotionMode, RootMotionRules};
 use sf_anim_graph::asset::{ClipFallback, ClipRef};
 use sf_character::PoseOffset;
 
@@ -259,6 +259,11 @@ pub struct Slot {
     /// their runtime foot lock and stride warp hold the feet.
     #[serde(default = "yes")]
     pub foot_lock: bool,
+    /// Marks added to every candidate's own events (`ClipRules::events`), in the source clip's seconds: a generated
+    /// take carries none, so a use clip's `attach`, `contact.<hand>`, `release` and windows (`tilt`, `sweep`) are
+    /// authored here (superfargoth interaction-object-use.md "Model": clips carry timing as events).
+    #[serde(default)]
+    pub events: Vec<Event>,
     /// After the last candidate: another graph clip (a Morrowind group) or drop.
     #[serde(default = "drop")]
     pub fallback: ClipFallback,
@@ -293,6 +298,7 @@ impl Slot {
             pelvis_fit: self.pelvis_fit.clone(),
             mirror: candidate.mirror,
             contacts: ContactRules { enabled: self.contacts, ..ContactRules::default() },
+            events: self.events.clone(),
             ..ClipRules::default()
         }
     }
@@ -596,7 +602,19 @@ mod tests {
                 "traverse.mantle.high",
                 "traverse.mantle.waist",
                 "traverse.vault",
-                "use.drink"
+                "use.carry.book",
+                "use.carry.bottle",
+                "use.carry.broom",
+                "use.carry.bucket",
+                "use.carry.cup",
+                "use.carry.hammer",
+                "use.carry.stool",
+                "use.drink",
+                "use.drink.cup",
+                "use.pick_up.cup",
+                "use.pull_out.chair",
+                "use.push_in.chair",
+                "use.put_down.cup"
             ]
         );
         // Combat slots fall back to Morrowind's groups (rolls drop).
@@ -630,6 +648,23 @@ mod tests {
         assert_eq!(slot.rules(&slot.candidates[0]).loop_cut, Some(LoopCutRules { max_strides: 3, ..LoopCutRules::default() }));
         let plain = &m.slots["plain"];
         assert_eq!(plain.rules(&plain.candidates[0]).loop_cut, None);
+    }
+
+    #[test]
+    fn a_slot_passes_its_events_to_every_candidate() {
+        let text = r#"(
+          sources: { "g": (license: CC0, page: "", files: [(name: "pull.bvh", sha256: ""), (name: "idle.bvh", sha256: "")]) },
+          slots: { "use.pull_out.chair": (graph: "humanoid", candidates: [(source: "g", file: Some("pull.bvh"), clip: "pull")], in_place: true,
+                     events: [(time: 0.8, end: None, name: "attach", payload: ""),
+                              (time: 0.9, end: Some(1.9), name: "tilt", payload: "")]),
+                   "plain": (graph: "humanoid", candidates: [(source: "g", file: Some("idle.bvh"), clip: "idle")]) },
+        )"#;
+        let m = SourcesManifest::parse(text).unwrap();
+        let slot = &m.slots["use.pull_out.chair"];
+        let events = slot.rules(&slot.candidates[0]).events;
+        assert_eq!(events, [Event::point(0.8, "attach"), Event::window(0.9, 1.9, "tilt")]);
+        let plain = &m.slots["plain"];
+        assert!(plain.rules(&plain.candidates[0]).events.is_empty());
     }
 
     #[test]

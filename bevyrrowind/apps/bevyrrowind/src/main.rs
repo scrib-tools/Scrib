@@ -4,6 +4,7 @@
 //! outside the Census and Excise Office) under the main menu ([`play`]). The subcommands are
 //! dev and inspection tools over the user's Morrowind install (`view`, `scene`, `info`, ...).
 
+mod data_export;
 mod level;
 mod mods;
 mod perf;
@@ -304,6 +305,11 @@ enum Command {
         /// Cache root (default: `<local data dir>/bevyrrowind/bake`).
         #[arg(long)]
         cache: Option<PathBuf>,
+    },
+    /// Resolved data tables for offline tools (`data export object-use <file>`, interaction-object-use.md OU4).
+    Data {
+        #[command(subcommand)]
+        command: data_export::DataCommand,
     },
     /// Mods and profiles: list, load order, report, enable/disable (`mods.md`).
     Mods {
@@ -1005,6 +1011,7 @@ fn run(cli: Cli) -> Result {
         Command::Bake { cache } => mw_boot_bevy::bake::run(&install, cache),
         Command::Weather { command } => mw_environment_bevy::weather::run(&install, command),
         Command::Mods { command } => mods::run(&install, command),
+        Command::Data { command } => data_export::run(&install, command),
         Command::Ls { dir } => {
             let vfs = mount(&install, false)?;
             ls(&vfs, dir.as_deref().unwrap_or(""));

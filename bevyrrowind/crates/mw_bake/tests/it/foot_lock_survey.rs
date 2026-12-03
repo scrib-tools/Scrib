@@ -99,6 +99,7 @@ fn batch_slots(generated: &std::path::Path, dir: &str) -> std::collections::BTre
                 pelvis_fit: None,
                 contacts: true,
                 foot_lock: true,
+                events: Vec::new(),
                 fallback: ClipFallback::Drop,
             };
             (clip, slot)
