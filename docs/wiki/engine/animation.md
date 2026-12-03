@@ -135,6 +135,10 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
 - **Generated clips** (Kimodo, MotionBricks) come in through the clip factory (`specs/motion-generation.md`). Furniture
   hold loops (wall, counter, bench, bed edge) are Kimodo takes pinned at both ends on the key pose their MotionBricks
   enter ends on (scrib-motiongen `life-furniture-holds.toml`, `pose:<id>` ends, `snap.py` makes the ends exact; BG-201).
+  Object-use clips (`use.carry.<class>` looping, `use.pick_up.cup`, `use.put_down.cup`, `use.drink.cup`,
+  `use.pull_out.chair`, `use.push_in.chair`; OU5) are Kimodo takes pinned on key poses whose wrists sit on the game's grips
+  (motiongen grip IK through `bevyrrowind data export object-use`), mid-take keys by `pose_keys` tables and `snap_keys`; their
+  marks (`attach`, `contact.<hand>`, `release`, `tilt`) are slot `events` in `sources.ron` (`ClipRules::events`).
 - **Held `Play` steps end on whole passes** (`sf_level::Step::play_done`): `hold` rounds up to whole loops, so the next
   piece starts on the loop's pose.
 - **Step lists** (MQ19): a level actor may run `steps` (walk, play a slot clip at a spawn, wait; the list repeats;

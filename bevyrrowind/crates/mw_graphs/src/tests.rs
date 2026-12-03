@@ -294,7 +294,9 @@ fn classic_keeps_the_morrowind_graph() {
 /// life actions cooked in place.
 /// BG-193: the furniture stations and the chair front pieces play the regenerated `feetchain/` takes.
 /// BG-201: the four furniture hold loops (wall, counter, bench, bed edge) play the Kimodo `holds1/` takes.
-const CLASSIC_DIGEST: u64 = 0x374f_3c5e_cba7_8d64;
+/// OU5: the object-use slots (`use.carry.<class>`, `use.pick_up.cup`, `use.put_down.cup`, `use.drink.cup`,
+/// `use.pull_out.chair`, `use.push_in.chair`) play the Kimodo `use2/` takes.
+const CLASSIC_DIGEST: u64 = 0x2562_0923_2742_dc8b;
 
 /// AN37: every shipped key-pose move parses, starts at 0 with time-sorted keys, and is the clip of exactly the
 /// humanoid slots that name it; every `pose:` reference the manifest makes has a shipped move and its VFS file.

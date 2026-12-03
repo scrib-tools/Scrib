@@ -602,7 +602,19 @@ mod tests {
                 "traverse.mantle.high",
                 "traverse.mantle.waist",
                 "traverse.vault",
-                "use.drink"
+                "use.carry.book",
+                "use.carry.bottle",
+                "use.carry.broom",
+                "use.carry.bucket",
+                "use.carry.cup",
+                "use.carry.hammer",
+                "use.carry.stool",
+                "use.drink",
+                "use.drink.cup",
+                "use.pick_up.cup",
+                "use.pull_out.chair",
+                "use.push_in.chair",
+                "use.put_down.cup"
             ]
         );
         // Combat slots fall back to Morrowind's groups (rolls drop).
