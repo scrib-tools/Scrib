@@ -1,0 +1,202 @@
+# Interaction: using objects (grips, uses, hand poses as hot-reloaded data)
+
+Status: design 2026-12-03 (research pass, docs only). Part of [interaction.md](interaction.md); extends
+[interaction-carry.md](interaction-carry.md) (`HeldProp`, `CarryDef.grips`) and rides on
+[interaction-data.md](interaction-data.md) (record kinds, mod layers, dev reload). Replaces the motion-generation
+plan for a prop table in the generator repo (MG7b, `motiongen/props.toml`, never written). Lane roadmap:
+[interaction](../../../docs/roadmaps/interaction.md) Stage 4, rows OU0-OU6.
+
+## Goal (owner 2026-12-03)
+
+> "The interaction pass with objects should indeed allow to have animations. Like, a NPC grab a cup, it's not to
+> carry it around but to drink from it. The cup shouldn't be held like a hammer but with the opening on top. Same for
+> chair: they can carry them, but to slide it backward and sit on it."
+>
+> "We shouldn't hardcode things. The 'animation pass' that will add info about where objects should be held etc
+> (the table) should be a simple file that can be hot reloaded, like animations etc."
+
+1. **An object is held for a use, not just carried.** One object has several uses, each with its own grip: a cup is
+   carried upright and drunk from (opening to the mouth); a chair is dragged, or pulled back by its backrest and then
+   sat on; a broom is carried or swept with; a book is carried or read. The grip (which hand, where on the object, how
+   the fingers close, which way the object faces) belongs to the use.
+2. **The table is data, one simple file, hot-reloaded.** Every grip, keypoint, hand pose and use is a record in a
+   text file of the content pack, patchable by any mod, re-read while the game runs (dev builds) and by the generator
+   on every run. Saving the file changes the hands in the running game within a second, as `anim_hot` does for clips
+   (MQ21). No grip, offset, angle or finger value lives in Rust or Python code; code holds the schema and the maths.
+3. **One table for the generator and the game.** The offline clip generator (scrib-motiongen) places the prop and
+   the hands from the same records the runtime attaches and IKs with, so a generated drink clip and the live drink
+   agree by construction.
+4. **Modern references only** (owner 2026-12-03: Skyrim "is a very old game and there are probably better ways"):
+   UE5, Unity Final IK, current research datasets. Old Bethesda systems are not a model.
+
+## Reuse check (CONTRIBUTING rule 0)
+
+| Step | Finding | Verdict |
+|---|---|---|
+| Bevy 0.20 | `file_watcher` hot-reloads one typed asset per handle (`examples/asset/hot_asset_reloading.rs`); no notion of mods patching one record, no grip, prop or hand-IK system (Bevy's `AnimationGraph` has no IK; wiki [animation](../../../docs/wiki/engine/animation.md) "Bevy features used") | reload: ours already covers it (next row); grips: build |
+| Our pipeline | `sf_records` record files (RON, TOML) with define/patch/delete and mod layers; dev reload already wired: `sf_vfs` watcher (`mw_boot_bevy/src/hot_reload.rs`) → `LiveRecords` replaced → `sf.interact.*` rebuilt ([interaction-data.md](interaction-data.md) "Reload, saves, net") | **reuse**: three new record kinds on the same path, no new loader or watcher |
+| Our IK | `sf_anim` ops `HandIk`, `FullBodyIk`, `LimbIk`, `two_bone_ik` (`sf_anim/src/ik.rs:138`); host grip feed `mw_player_bevy/src/grip.rs` (ledge, wall brace; IN3d adds seats) | **reuse**; held props become a fourth grip source |
+| Our attach | rigid props on a socket joint (`held.rs`, wiki [characters](../../../docs/wiki/engine/characters.md) "Held items"; MG7a one-prop hand attach in preview) | **reuse**, offset now read from the use's grip |
+| Our defs | `CarryDef { grips: SmallVec<[Grip; 2]>, .. }`, `Grip { local: Frame }` (`sf_interaction/src/def.rs:260-275`): a frame, no use, hand side, finger pose or orientation rule | **extend**: `CarryDef.grips` becomes the `carry` use of this spec |
+| Crates | `bevy_mod_inverse_kinematics` 0.13 lists Bevy 0.20 in its README (MIT/Apache; positional + pole targets, no multi-effector or fingers); `bevy_fabrik` (Bevy 0.15), `bevy_ik` (Bevy 0.9, WIP) stale | not needed: our IK already runs in the graph |
+| Data to copy | GRAB, GOAL: Max Planck non-commercial licence (github.com/otaheri/GRAB, /GOAL); OakInk/OakInk2, AffordPose dataset licences not stated | **copy no data**; mirror their *shape* (next sections) and author our own rows |
+| Generators | CHOIS, OMOMO, HOI-Diff: MIT code, SMPL-X bodies, no per-task grasp table, fingers not stated; HOIDiNi (arxiv 2506.15625): text + object mesh → body, fingers, object and per-frame contacts, code licence and weights unconfirmed | candidates for the MQ "candidate generators" list (motion-quality.md); not a dependency of this spec |
+
+## Industry comparison
+
+Sources read 2026-12-03; first-party talks on TLOU2, RDR2, Hitman, Horizon or Spider-Man prop grips were not
+found (searched; titles only), so they are not claimed here.
+
+| Topic | Industry | Ours | Verdict |
+|---|---|---|---|
+| Where contact data lives | Unity Final IK: `InteractionObject` + `InteractionTarget` children **on the prop**, one target per effector, a posed hand copied onto the character [FIK]; UE community weapon practice: a grip socket on the prop mesh + per-prop offset, converted to hand space as the IK effector [UEF1]; UE Smart Objects: slot transforms on a data-asset definition, no hand data [SO] | grips on the object class, per use, in records | **match** (Final IK model), data not components |
+| Where timing lives | UE Motion Warping: the montage names a warp target, the system supplies its transform at runtime [MW]; Final IK: weight curves and events (pick-up, pause) on the object [FIK] | clips carry timing as events (attach, contact, release, tilt window) and name the keypoint they align to; the object supplies the transform | **match** (UE split: clip = when, object = where) |
+| Several uses per object | Smart Objects: several slots, per-slot behaviour definition, tag filters [SO]; Contextual Animation: several Sets per scene asset, picked by criteria (driver vs passenger car entry) [CAS] | uses keyed by name on the class (`carry`, `drink`, `pull_out`), each with its own grip and clip family, picked by the verb | **match** |
+| Approach from any side | Final IK target `pivot`: the hand target twists/swings about it so one target serves any approach angle [FIK-T] | `pivot` + `twist` allowance per grip | **match** |
+| Finger pose | Final IK `HandPoser` copies a posed hand [FIK]; UE forum: one single-frame pose animation per grip class [UEF2] | named hand poses (`sf.anim.hand_pose`), one-frame poses per skeleton, weighted in by the grip | **match** |
+| Functional orientation (opening up) | kPAM: task goals as constraints on named semantic keypoints, category-level (mugs) (arxiv 1903.06684); AffordPose: palm translation + quaternion relative to the object per part affordance (github.com/GentlesJan/AffordPose); OakInk2: affordance → primitive task → hand mode (left/right/both) + text (arxiv 2403.19417) | named keypoints on the class (`opening`, `base`, `handle`, ...) + per-use `keep` rules (`opening` up within N deg) and grips in the object frame | **match** (kPAM keypoints, AffordPose grip frame, OakInk2 hand mode) |
+| Data reload | not sourced for UE/Unity editors | dev hot reload of the records in the running game | ours |
+
+## Model
+
+Three record kinds, registered by `sf_interaction::data::register_kinds` beside `sf.interact.def`. Names, never
+hashes; every number a field. Units: m, degrees in files (radians in memory).
+
+**`sf.interact.prop_class`**: a kind of object, independent of any game's model ids.
+- `keypoints`: named points (and optional axes) in the class frame. A value is a point, or an **expression over the
+  model's cooked bounds** (`"top"`, `"bottom+0.02"`, `"centre"`, `"max_x"`), as `furniture.toml` already does for
+  furniture sizes (MQ22), so one `cup` class fits every cup model of a pack without per-model numbers. Common names:
+  `opening`, `base`, `handle`, `head`, `tip`, `seat`, `back_top`, `spine` (book). `up` is an axis (default +Z).
+- `mass_class`, `material` come from the def as today; the class only names geometry.
+
+**`sf.interact.use`**: one use of one class, record id `<class>.<use>` (`cup.drink`, `chair.pull_out`).
+- `hands`: `right | left | either | both`; `dominant` for `either` (the holder's handedness, adapter).
+- `grips`: per hand a **grip**: `at` (a keypoint name or a point), `palm` frame relative to it (translation +
+  rotation in the hand frame convention below), `pose` (a hand pose name) + `curl` (0-1 weight toward it), `pivot`
+  and `twist` (degrees the grip may swing about the pivot to face the holder, Final IK style).
+- `keep`: orientation rules held by IK while the use runs, e.g. `{ axis = "up", toward = "world_up", within = 15 }`
+  (cup carried upright), or `{ keypoint = "opening", toward = "bone:mouth", during = "tilt" }` (drink).
+- `clips`: the clip family (`use.drink.cup`); clips carry events only: `attach`, `contact.<hand>`, `release`, and
+  named windows (`tilt`, `sweep`) the `keep` rules refer to. A clip never stores a grip offset.
+- `prop_motion`: `follow_hand` (default) or a prop track: `slide { axis, distance }` for `chair.pull_out` (the
+  carry spec's `pre_move: Slide` moves here, interaction-carry.md "Chair pull-out"), `hinge`, `none` (stays put, hands
+  only: wiping a table).
+- `then`: an optional next use or slot (`chair.pull_out` → the chair's `sit` slot), so a chain is data.
+- `on_interrupt`: `drop | stow | keep` (default `drop`: a stagger, knockdown or Delirium takeover lets go of the
+  prop as a physics body with the hand's velocity; `keep` for things strapped on). Covers what ai.md "Held prop
+  under pre-emption" says for AI pre-emption, now for any interruption.
+- `users`: the def's `TagFilter` (body type, size class), so a creature or child gets its own row.
+
+**`sf.anim.hand_pose`**: a named finger pose per skeleton family: a one-frame pose (a clip reference, or joint
+rotations in the skeleton's hand joints), `wrap_cyl`, `pinch`, `hook_handle`, `pole_two_hand`, `flat_palm`. The
+pack ships the library for its skeletons. Until generated fingers arrive (MQ17, UniMate), this is the only finger
+source; afterwards generated fingers win inside clips and the poses serve runtime-only holds.
+
+**Hand frame convention** (framework, fixed): origin at the palm centre, +Y toward the middle fingertip, +Z out of
+the palm, +X toward the thumb for the right hand (mirrored for the left). Each skeleton's adapter data gives the hand
+bone → palm frame offset per side (one record per skeleton, `sf.anim.hand_frame`), so a grip row is skeleton-free.
+
+**Bindings**: which models or base records are which class goes through IN48's bindings (base id, model path, tag),
+so a pack or mod maps its tankards, cups and goblets to `cup` without touching grips.
+
+Example file (pack base mod, `data/interact/object-use.toml`; illustrative, OU0 fixes the field names):
+
+```toml
+[prop_class.cup]
+keypoints = { opening = "top", base = "bottom", body = "centre" }
+
+[use."cup.carry"]
+hands = "either"
+grips.main = { at = "body", palm = { t = [0.0, 0.0, -0.04], r = [0, 90, 0] }, pose = "wrap_cyl", curl = 0.9, pivot = "body", twist = 180 }
+keep = [{ axis = "up", toward = "world_up", within = 15 }]
+clips = "use.carry.cup"
+
+[use."cup.drink"]
+hands = "either"
+grips.main = { at = "body", palm = { t = [0.0, 0.0, -0.04], r = [0, 90, 0] }, pose = "wrap_cyl", curl = 1.0 }
+keep = [{ keypoint = "opening", toward = "bone:mouth", during = "tilt" }]
+clips = "use.drink.cup"
+
+[use."chair.pull_out"]
+hands = "both"
+grips.left  = { at = "back_top", palm = { t = [-0.18, 0.0, 0.0], r = [0, 0, -90] }, pose = "hook_handle", curl = 0.8 }
+grips.right = { at = "back_top", palm = { t = [0.18, 0.0, 0.0],  r = [0, 0, 90] },  pose = "hook_handle", curl = 0.8 }
+prop_motion = { slide = { axis = "-z", distance = 0.4 } }
+then = "slot:sit"
+clips = "use.pull_out.chair"
+```
+
+## Runtime
+
+- **Start a use** (player verb or AI `UseObject`, IN9/AI31): resolve `<class>.<use>`; the clip's `attach` event
+  parents the prop to the grip hand's socket at `prop = hand_socket * palm_offset(skeleton) * grip.palm⁻¹` (one
+  kinematic transform per tick, the carry spec's cost); the second hand's grip becomes a `HandIk` target through the
+  grip feed; the hand pose blends in by `curl` over `interact.use.grip_blend_s`.
+- **`keep` rules** run as small IK corrections after the clip (wrist twist first, then forearm): an upright cup
+  stays upright through a walk cycle whose generated hand tilts it. A rule that cannot be met within its limit logs
+  once and holds the nearest pose (never a pop).
+- **Prop tracks** (`slide`): the prop moves kinematically along its axis between `contact` and `release`, synced
+  to the clip's phase; the hands follow the prop (IK), not the reverse.
+- **End**: `release` re-parents to the world (placed at rest, or a dynamic body if dropped); `then` starts the next
+  use or claims the slot.
+- **Dev hot reload**: on `LiveRecords` replaced, `ObjectUseData` is rebuilt (interaction-data.md path); every
+  running use re-reads its grip and `keep` rules on the next tick, so editing a palm offset moves the hand on screen
+  without restarting the use; a removed use ends its runs with `on_interrupt`. Release builds resolve once at load.
+- **Tier 0 / LOD**: off-screen and LOD tiers skip IK and `keep`; the prop rides the socket with the grip offset only
+  (crowd-lod.md C1 already reparents held props to the root).
+
+## Generator side (scrib-motiongen)
+
+- Scrib exports the **resolved** table (code defaults + every mod layer) with the game CLI's `data export object-use <file>`
+  (TOML, same schema); motiongen reads that file on every run (a path in its recipe or env, never a copy in
+  its repo). Mods' grip changes thus reach generation too.
+- A use recipe names `<class>.<use>`; MQ22's pose fit takes the grips as hand contact targets (as it takes furniture
+  contacts today) and the clip-preview tool attaches the prop and poses the fingers from the same records (MG7b's
+  preview part).
+- Furniture `spots` in `motiongen/recipes/furniture.toml` duplicate the game's slot defs (entrances, slot frames);
+  merging them into the same export is the motion-quality lane's call (logged as a follow-up, not part of OU).
+
+## Tunables
+
+Framework defaults; per-use data overrides where it has a field.
+
+| Key | Unit | Default | Range | Source |
+|---|---|---|---|---|
+| `interact.use.grip_blend_s` | s | 0.15 | 0.0-1.0 | Guess |
+| `interact.use.keep_max_wrist_deg` | deg | 60 | 0-120 | Guess |
+| `interact.use.keep_max_forearm_deg` | deg | 30 | 0-90 | Guess |
+| `interact.use.drop_velocity_mul` | ratio | 1.0 | 0-2 | Guess |
+
+## Cost, net, save
+
+- Cost: per active use one transform, at most two `HandIk` targets and one `keep` correction, all inside the
+  existing graph ops; no new pass. Reload: a rebuild on file change only.
+- Net: a use replicates as `(holder, prop, use id, phase)`; grips are data both sides have.
+- Save: as the carry spec (a held prop saves at rest under the hand; the use is not saved, the AI plan re-runs).
+
+## Build slices
+
+Docs first lines are this spec; code rows go through the interaction lane. Generation of use clips (drink, sweep,
+pull-out) is the animation lane's (AN27, AN29), against these records.
+
+| Slice | Deliverable | Crate | Depends on | Verify |
+|---|---|---|---|---|
+| OU0 | Core types + the three record kinds, keypoint expressions over bounds, validation (`DataIssue` per bad row: unknown keypoint, pose, hand) | `sf_interaction` | IN48 | headless exact: TOML round trip; a mod layer patches one grip field; bounds expressions on two box sizes |
+| OU1 | `ObjectUseData` resource, rebuild on `LiveRecords` change, `ObjectUseChanged` | `sf_interaction_bevy` | OU0 | headless: an override file changes a running use's grip on the next tick |
+| OU2 | Attach at `attach`, second-hand `HandIk` feed, hand pose blend, `keep` rules, prop tracks, `on_interrupt` | `sf_interaction_bevy`, `sf_anim` op inputs | OU1 | headless: cup stays within `within` through a walk cycle; slide distance reached; interrupt drops; sanity: no NaN |
+| OU3 | Pack data: hand frames + hand pose library for the humanoid skeleton, classes and uses for cup/tankard, bottle, chair, stool, broom, book, hammer, bucket; bindings to the pack's records | `mw_interaction`, base mod data | OU0 | exact: every bound record resolves a class; counts printed |
+| OU4 | Resolved export command + motiongen reads it (pose fit hand targets, preview attach) | game CLI, scrib-motiongen | OU0 | exact: export round trip; motiongen selftest reads a grip |
+| OU5 | Test scene `level-object-use`: table, cup, chair, broom; one NPC runs carry → drink → put down, pull out → sit; dev reload live | levels, `mw_exterior_bevy` | OU2, OU3, AN27 clips | reachability test over the scene's records; owner IN-OU |
+
+IN35 (player) and IN9 (NPC) build on OU2 instead of MG7b; MG7b's runtime grip table is this spec.
+
+## Sources (read 2026-12-03)
+
+- [SO] dev.epicgames.com/documentation/en-us/unreal-engine/smart-objects-in-unreal-engine---overview, ---quick-start
+- [MW] dev.epicgames.com/documentation/en-us/unreal-engine/motion-warping-in-unreal-engine
+- [CAS] dev.epicgames.com/documentation/unreal-engine/API/Plugins/ContextualAnimation/UContextualAnimSceneAsset (search summary)
+- [FIK] root-motion.com/finalikdox/html/page10.html; [FIK-T] .../class_root_motion_1_1_final_i_k_1_1_interaction_target.html
+- [UEF1] forums.unrealengine.com/t/weapon-hand-location-during-animations/210913; [UEF2] .../hand-ik-with-different-grips/1318018
+- kPAM arxiv.org/abs/1903.06684; OakInk2 arxiv.org/abs/2403.19417; AffordPose github.com/GentlesJan/AffordPose;
+  HOIDiNi arxiv.org/abs/2506.15625; CHOIS github.com/lijiaman/chois_release; GRAB/GOAL github.com/otaheri
+- Bevy: github.com/bevyengine/bevy examples/asset/hot_asset_reloading.rs; bevy_mod_inverse_kinematics README

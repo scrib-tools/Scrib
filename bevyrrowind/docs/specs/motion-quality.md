@@ -324,7 +324,7 @@ The rule stays: the eye shows the world body. What is missing is that nothing is
   interaction reaches stay runtime hand IK (interaction contact points), no clips.
 - Fingers and grip: MotionBricks and Kimodo do not predict fingers (MG8b slerps them pose to pose). UniMate (MQ17)
   generates on the given rig, so every finger joint the rig has comes with the motion: it is the generated-finger
-  route, evaluated in MQ17. Until then the grip table (MG7b) sets finger poses per prop class.
+  route, evaluated in MQ17. Until then the hand poses of the object-use records (`sf.anim.hand_pose`, interaction-object-use.md, OU0-OU3; was MG7b) set finger poses per grip.
 
 ## Judges (what may hide a take)
 

@@ -140,7 +140,7 @@ the `from` pose to the `to` pose; the body keeps model + correction. Ends 0/0, w
   `--batch <list>` mode renders many clips in one process (one load, one window).
 - MG6 **furniture**: place a real `STAT` mesh by record id at the band's reference position (the seat under the
   clip's seated pelvis, from the provenance constraints), with its collision drawn on F-key debug only.
-- MG7 **props**: a prop table (scrib-motiongen `motiongen/props.toml` → `mw` record ids: tankard `misc_com_tankard_01`,
+- MG7 **props** (superseded 2026-12-03 by [interaction-object-use](../../../superfargoth/docs/specs/interaction-object-use.md): grips per use as pack records, hot-reloaded, exported to motiongen; the text below is the old plan): a prop table (scrib-motiongen `motiongen/props.toml` → `mw` record ids: tankard `misc_com_tankard_01`,
   broom `misc_com_broom_01`, book, quill, pick, basket, cloth...) with a grip socket per class (bone, offset,
   rotation, two-handed second-hand point). Attach = a child entity on the hand bone; the second hand is a
   `FullBodyIk` effector (only in preview until the runtime activity system lands). Spawn/despawn at phase events.

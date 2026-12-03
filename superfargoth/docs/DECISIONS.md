@@ -2209,3 +2209,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-03 (owner): a weapon hit's push is data computed from the attacker's abilities (strength, weapon skill) and the
   weapon's data, resisted by the defender's stats; never physical momentum or Rapier contact impulses. Swing speed stays
   animation and never sets the push ("full physics combat tends to be buggy").
+- 2026-12-03 (owner): objects are held for a use, not just carried: each use (cup carry/drink, chair drag/pull-out
+  then sit) has its own grip, finger pose and orientation rule (opening up). The grip table is pack data, one text file
+  of records, hot-reloaded in the running game and read by the clip generator; no grip value in code (interaction-object-use.md).

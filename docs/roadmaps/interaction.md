@@ -99,7 +99,7 @@ Stages 2 and 3 run in parallel after Stage 1; Stage 6 can start any time (IN20 n
 
 | ID | Deliverable | Crate | Depends | Verify |
 |---|---|---|---|---|
-| IN35 | Player 3P `HeldProp`: attach, grip IK, carry class gates; 1P spring kept | `sf_interaction_bevy`, `sf_physics` | IN0, MG7b | exact gates; owner IN-35 |
+| IN35 | Player 3P `HeldProp`: attach, grip IK, carry class gates; 1P spring kept | `sf_interaction_bevy`, `sf_physics` | IN0, OU2 | exact gates; owner IN-35 |
 | IN6 | Player moves furniture: promotion, carry/drag, slots follow, persistence | `sf_interaction_bevy` | IN2, IN35 | overlay round trip; owner IN-6 |
 | IN1 | Crates/barrels break: prop targets, stages, spill, debris + LOD, `Destroyed`, blob | `sf_interaction(_bevy)` | IN0, combat C2c/C3 | stage math, round trip; owner IN-1. **IN1a + IN1b done 2026-11-27** (core maths, shell: registry, damage, paced `Destroyed`); **IN1c done 2026-11-27** (seeded debris bodies, cap, fade, LOD); **IN1d1 + IN1d2 done 2026-11-27** (game sets cut per base from the live bounds, pieces meshed with the object's surface; look awaiting owner IN-1d) |
 | IN38 | Adapter breakables (crates, barrels, urns, sacks, pottery), materials, `NoiseKind` | `mw_interaction` | IN1, IN29 | exact rows on game data. **IN38a done 2026-11-27** (pure table: classes, refusals, defs, damage rows, Classic off); **IN38b1 done 2026-11-27** (game wiring: records table, defs on the index, rules, overlay save/restore, dev key); **IN38b2 done 2026-11-27** (live removal of broken containers and pottery; spill split to IN38b3); **IN38b3-S spec done 2026-11-27** (spill: queued spawn, motion blob, game spill = b3a/b/c); **IN38b3a done 2026-11-27** (framework queued spawn `Streaming::spawn_when_ready`); **IN38b3b done 2026-11-27** (items come back awake from an awake `physics` blob, `ItemMotion`); **IN38b3c done 2026-11-27** (game spill: contents land as loose items, loss + wear from overkill, `mw.loose` take); **IN38c-S spec done 2026-11-27** (static urns: scene hide, game removal, precombine veto = c1/c2/c3); **IN38c1 done 2026-11-27** (framework `Streaming::hide_covered` + `CellScene::hidden`); **IN38c2 done 2026-11-27** (game: listed statics live via `LiveStatics`, break = `remove_live` + `hide_covered`); **IN38c3 done 2026-11-27** (breakable statics vetoed from the near precombine, far fingerprint v4); owner IN-38 |
@@ -128,8 +128,14 @@ Stages 2 and 3 run in parallel after Stage 1; Stage 6 can start any time (IN20 n
 
 | ID | Deliverable | Crate | Depends | Verify |
 |---|---|---|---|---|
+| OU0 | Object use core: `sf.interact.prop_class`, `sf.interact.use`, `sf.anim.hand_pose` record kinds, keypoints as bounds expressions, validation ([interaction-object-use](../../superfargoth/docs/specs/interaction-object-use.md), owner 2026-12-03: grips per use, one hot-reloaded data file, no hardcoded grips) | `sf_interaction` | IN48 | headless exact; a mod layer patches one grip |
+| OU1 | `ObjectUseData` rebuilt on dev record reload; running uses re-read grips next tick | `sf_interaction_bevy` | OU0 | headless: an override changes a running grip |
+| OU2 | Runtime: attach at the clip's `attach` event, second-hand `HandIk`, hand pose blend, `keep` rules (cup upright, opening to mouth), prop tracks (chair slide), `on_interrupt` drop | `sf_interaction_bevy` | OU1 | headless: cup within limits through a walk; slide reached; interrupt drops |
+| OU3 | Pack data: hand frames, hand pose library, classes + uses (cup, bottle, chair, stool, broom, book, hammer, bucket), bindings | `mw_interaction`, base mod data | OU0 | every bound record resolves a class |
+| OU4 | Resolved export for the generator; scrib-motiongen reads it for pose-fit hand targets and preview attach (replaces MG7b's `props.toml`) | game CLI, scrib-motiongen | OU0 | export round trip; motiongen selftest reads a grip |
+| OU5 | Test scene `level-object-use`: carry → drink → put down, pull out → sit, live reload | levels, `mw_exterior_bevy` | OU2, OU3, AN27 | reachability test; owner IN-OU |
 | IN8 | = **AI14** (AI lane builds): `UseSlot`, `find_slots`, adverts, priority | `sf_ai`, `sf_interaction` | IN0, IN2, IN3 | deterministic; owner IN-8 |
-| IN9 | NPC held props + `Relocate` (pull-out folded in) | `sf_interaction`, `sf_ai` | IN8, IN35, MG7b | headless plan; owner IN-9 |
+| IN9 | NPC held props + `Relocate` (pull-out folded in) | `sf_interaction`, `sf_ai` | IN8, IN35, OU2 | headless plan; owner IN-9 |
 | IN16 | Loose-item `take` slots, ownership on take, `LootRules` | `sf_interaction` | IN8, LW10 | ownership and ledger |
 | IN42 | Workstations: NPC loop, player menu (Q4), queue; jobs as mod data loaded through IN48 (no recompile) | `sf_interaction`, `mw_interaction` | IN8, IN48 | exact queue; a new job file loads without a rebuild; owner IN-42 |
 
