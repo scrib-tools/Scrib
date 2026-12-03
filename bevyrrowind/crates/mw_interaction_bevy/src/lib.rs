@@ -125,6 +125,8 @@ mod tests_debris;
 #[cfg(test)]
 mod tests_door_body;
 #[cfg(test)]
+mod tests_furniture;
+#[cfg(test)]
 mod tests_held;
 #[cfg(test)]
 mod tests_hearing_reach;
@@ -257,6 +259,7 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .add_systems(FixedUpdate, input::list_open.after(InteractionSystems::Focus))
         .add_observer(door::forget_pivot)
         .add_systems(PostStartup, (index::hook_spawners, door::hook_spawners))
+        .add_systems(FixedUpdate, index::follow_rested.after(sf_interaction_bevy::FurnitureSystems::Rest))
         .add_systems(Update, (index::sync_sit.run_if(tunable_changed(sit)), index::log_indexed, door::log_indexed, input::player_user))
         .add_message::<sf_physics_bevy::CarryInput>()
         .add_systems(Update, carry::hide_focus.in_set(FocusUpdate).after(mw_player_bevy::FocusRay).before(input::prompt))

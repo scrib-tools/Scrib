@@ -279,3 +279,37 @@ fn a_use_takes_its_carry_class_gates_and_its_layer() {
     // No class named: no gate.
     assert_eq!(t.get(&RecordId::new("cup.drink")).unwrap().gates, crate::object_use::CarryGates::default());
 }
+
+/// `IN9b`: `on_leave` names the use that undoes this one when its `then` slot is left; an unknown one is an issue
+/// and the use keeps the rest.
+#[test]
+fn on_leave_names_an_existing_use() {
+    let extra = r#"[
+        define(kind: "sf.interact.use", id: "chair.push_in", value: (
+            hands: both,
+            grips: { "left": (at: "back_top"), "right": (at: "back_top") },
+            prop_motion: slide(axis: "z", distance: 0.4),
+            clips: "use.push_in.chair",
+        )),
+        define(kind: "sf.interact.use", id: "chair.pull_out", value: (
+            hands: both,
+            grips: { "left": (at: "back_top"), "right": (at: "back_top") },
+            prop_motion: slide(axis: "-z", distance: 0.4),
+            then: "slot:sit",
+            on_leave: "chair.push_in",
+            clips: "use.pull_out.chair",
+        )),
+        define(kind: "sf.interact.use", id: "chair.tip", value: (
+            hands: both,
+            grips: { "left": (at: "back_top"), "right": (at: "back_top") },
+            on_leave: "chair.fly",
+            clips: "use.tip.chair",
+        )),
+    ]"#;
+    let db = db_with(&[("base", RON, RecordFormat::Ron), ("mod", extra, RecordFormat::Ron)]);
+    let (t, issues) = ObjectUseTable::from_db(&db, &Vocabulary::default());
+    let kinds: Vec<(&str, &str, Problem)> = issues.iter().map(|i| (i.record.as_str(), i.field.as_str(), i.kind.clone())).collect();
+    assert_eq!(kinds, vec![("chair.tip", "on_leave", Problem::UnknownUse)]);
+    assert_eq!(t.get(&RecordId::new("chair.pull_out")).unwrap().on_leave, Some(RecordId::new("chair.push_in")));
+    assert_eq!(t.get(&RecordId::new("chair.tip")).unwrap().on_leave, None);
+}

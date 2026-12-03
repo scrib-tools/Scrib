@@ -382,6 +382,28 @@ fn ids_are_generational() {
     assert_eq!(w.len(), 1);
 }
 
+/// `IN6a`: a fixed static turns kinematic, follows its targets, and is fixed again where it stopped;
+/// a dynamic body is refused.
+#[test]
+fn a_fixed_body_turns_kinematic_and_back() {
+    let base = WorldPos::new(IVec3::new(0, 1, 0), Vec3::ZERO);
+    let mut w = PhysicsWorld::new(base, PhysicsParams::default());
+    let chair = w.insert(&BodyDesc::fixed(at(base), ShapeRef::Box(Vec3::splat(0.25)), Layer::STATIC));
+    let ball = w.insert(&BodyDesc::new(BodyKind::Dynamic { asleep: false }, at(base.offset(Vec3::X * 3.0)), ShapeRef::Sphere(0.1), Layer::PROP));
+    assert!(!w.set_fixed_kinematic(chair, false), "already fixed");
+    assert!(!w.set_fixed_kinematic(ball, true), "dynamic bodies are not promoted");
+    assert!(w.set_fixed_kinematic(chair, true));
+    assert_eq!(w.kind(chair), Some(BodyKind::Kinematic));
+    let to = at(base.offset(Vec3::new(0.0, 0.0, -0.4)));
+    assert!(w.set_kinematic_target(chair, to));
+    w.step();
+    assert!(w.pose(chair).unwrap().pos.delta_f32(to.pos).length() < 1e-4);
+    assert!(w.set_fixed_kinematic(chair, false));
+    assert_eq!(w.kind(chair), Some(BodyKind::Fixed));
+    w.step();
+    assert!(w.pose(chair).unwrap().pos.delta_f32(to.pos).length() < 1e-4, "fixed where it stopped");
+}
+
 #[test]
 fn fallen_body_returns_to_rest() {
     let base = WorldPos::new(IVec3::new(0, 1, 0), Vec3::ZERO);

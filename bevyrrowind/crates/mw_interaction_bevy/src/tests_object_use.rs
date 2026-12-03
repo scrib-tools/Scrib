@@ -14,14 +14,14 @@ use crate::data::PackVocabulary;
 const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
 const SKELETON: &str = "humanoid";
 
-fn apply(db: &mut RecordDb) {
+pub(crate) fn apply(db: &mut RecordDb) {
     register_kinds(db).expect("interaction kinds");
     let src = db.add_source("mw", &[]);
     let outcome = apply_record_file(db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron parses");
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
 }
 
-fn rebuilt(db: &RecordDb) -> bevy_app::App {
+pub(crate) fn rebuilt(db: &RecordDb) -> bevy_app::App {
     let mut app = crate::tests::app();
     app.insert_resource(PackVocabulary(mw_interaction::data::vocabulary()));
     crate::data::rebuild(app.world_mut(), db);

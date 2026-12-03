@@ -67,9 +67,11 @@ use sf_nav::DEFAULT_EXTENT;
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries};
 use sf_script::Handle;
 use sf_sky_bevy::GameClock;
-use sf_world::Location;
+use sf_records::RecordId;
+use sf_world::{Location, PlacementId};
 
 use crate::directive_drive::DirectiveDrive;
+use crate::lead_in::{Lead, LeadIns};
 use crate::reaction::Reaction;
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 
@@ -100,6 +102,12 @@ pub struct WalkerSlotUse {
     pose: Option<Pose>,
     /// This use put its user to sleep (a bed): getting up or the use's removal wakes it.
     asleep: bool,
+    /// `IN9b` ([`crate::lead_in`]): the lead-in (or its undo) under way, whether this entry looked for one, the
+    /// undo to run after the exit, and whether the lead under way is that undo.
+    lead: Option<Lead>,
+    lead_checked: bool,
+    undo: Option<(PlacementId, RecordId)>,
+    undoing: bool,
 }
 
 impl WalkerSlotUse {
@@ -114,6 +122,10 @@ impl WalkerSlotUse {
             renewed_at: None,
             pose: None,
             asleep: false,
+            lead: None,
+            lead_checked: false,
+            undo: None,
+            undoing: false,
         }
     }
 
@@ -368,7 +380,9 @@ pub(crate) fn drive_slot_uses(
         (Has<AiLogicalBody>, Has<Dormant>, Option<&mut AiAwareness>),
     )>,
     mut animators: Query<&mut Animator>,
+    mut leads: LeadIns,
 ) {
+    let refused = leads.refused();
     let tick = percept.map_or(0, |c| c.tick);
     let now_s = clock.map_or(0.0, |c| {
         #[allow(clippy::cast_precision_loss, reason = "game milliseconds: exact below 2^53")]
@@ -386,6 +400,9 @@ pub(crate) fn drive_slot_uses(
         let key = UserKey::Actor(actor.0);
         if logical {
             // Tier 0 holds no claims: the use ends; removing it releases the claim.
+            if let Some(lead) = use_.as_ref().and_then(|u| u.lead.as_ref()) {
+                leads.stop(&mut commands, entity, lead);
+            }
             if use_.is_some() {
                 if let Some(mut a) = mover.animator.and_then(|a| animators.get_mut(a).ok()) {
                     stop(&mut a, 0.0);
@@ -529,6 +546,23 @@ pub(crate) fn drive_slot_uses(
                     continue;
                 };
                 if u.pose.as_ref().is_none_or(|p| p.slot != slot) {
+                    // `IN9b`: a use leads in first (the chair pulled out), the pose waits for it.
+                    if !u.lead_checked {
+                        u.lead_checked = true;
+                        u.lead = leads.begin(&mut commands, entity, anim.as_deref(), slot, def.verb.verb, world.rotation);
+                    }
+                    if let Some(lead) = u.lead.as_mut() {
+                        if !leads.poll(&mut commands, entity, lead, &refused, shell.frames) {
+                            let toward = shell.object(slot).map_or(Vec3::Z, |o| o.translation - feet);
+                            pin(&mut mover, &mut intent, feet, toward.x.atan2(toward.z));
+                            continue;
+                        }
+                        if lead.ran() {
+                            u.undo = lead.on_leave.clone().map(|id| (lead.placement(), id));
+                        }
+                        // Over once the piece rested where the index has it: `world` is the moved slot frame.
+                        u.lead = None;
+                    }
                     let clips = seats.as_ref().and_then(|s| s.pose(def, entry.side)).unwrap_or_default();
                     let len = clips.enter.map_or(slots.pose_blend_s, |(_, len)| len.max(slots.pose_blend_s));
                     if let Some(a) = anim.as_deref_mut() {
@@ -576,6 +610,19 @@ pub(crate) fn drive_slot_uses(
                 // Getting up wakes a sleeper (a no-op after its first exit tick).
                 u.wake(awareness.as_deref_mut(), tick);
                 let Some(pose) = u.pose.as_mut() else {
+                    // `IN9b`: a lead-in cut short stops where it is; an undo runs out before the exit is reported.
+                    if let Some(lead) = u.lead.as_mut() {
+                        if !u.undoing {
+                            leads.stop(&mut commands, entity, lead);
+                        } else if !leads.poll(&mut commands, entity, lead, &refused, shell.frames) {
+                            let yaw = mover.loco.motion.yaw;
+                            pin(&mut mover, &mut intent, feet, yaw);
+                            continue;
+                        }
+                        u.lead = None;
+                        u.undoing = false;
+                    }
+                    u.lead_checked = false;
                     u.event = BodyEvent::Exited;
                     continue;
                 };
@@ -605,8 +652,19 @@ pub(crate) fn drive_slot_uses(
                     if let Some(a) = anim.as_deref_mut() {
                         stop(a, slots.pose_blend_s);
                     }
+                    let seat = pose.frame.rotation;
                     u.pose = None;
                     u.entry = None;
+                    u.lead_checked = false;
+                    // `IN9b`: the lead-in's undo (the chair pushed back) before the exit is reported.
+                    if let Some((placement, undo)) = u.undo.take() {
+                        let seat = shell.index.0.get(slot).map_or(seat, |e| e.world.rotation);
+                        u.lead = leads.start(&mut commands, entity, anim.as_deref(), placement, undo, seat);
+                        u.undoing = u.lead.is_some();
+                        if u.undoing {
+                            continue;
+                        }
+                    }
                     u.event = BodyEvent::Exited;
                     if let Some(w) = walker.as_deref_mut() {
                         w.driver.face(FaceTarget::Yaw(mover.loco.motion.yaw), 0.0);

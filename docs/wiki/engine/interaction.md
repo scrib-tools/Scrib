@@ -284,6 +284,14 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (no clip, no mark, no bone) is a `UseWarning`. The pack's table: `mw_mods/data/records/object_use.ron`. The
   player host is IN35 ("Held prop" above); the NPC host is IN9; the clips AN27/AN29.
 
+- **Furniture promotion (IN6a, 2026-12-03)**: `sf_interaction_bevy/src/furniture.rs` (`physics` feature). The game lists
+  each movable R0 piece (a non-item whose record binds a prop class) in `Furniture` (`mw_interaction_bevy/src/index.rs`
+  `activated`) and spawns it under a `FurniturePivot` (`FurnitureHook::spawn`). `PromoteFurniture` -> body `Fixed` to
+  kinematic (`PhysicsWorld::set_fixed_kinematic`) + `PromoteToEntity` for its cell; `MoveFurniture` -> kinematic target
+  (`FurnitureSystems::Drive`, before the step); the first tick with no move rests it (`FurnitureSystems::Rest`): body
+  fixed, `IndexChange::Move` (slots follow), overlay `move_to` (persists; the next load spawns it there as an entity),
+  `FurnitureRested` (the game's resident entry takes the pose). The pivot is drawn at the body while promoted.
+
 ## Bevy features used
 
 `Message`s for every hand-off, `SystemSet` chains on `FixedUpdate` (claims, focus, activation, doors, seats) and

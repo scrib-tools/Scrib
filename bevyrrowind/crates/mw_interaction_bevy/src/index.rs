@@ -5,11 +5,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bevy_asset::{AssetServer, UntypedHandle};
+use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
 use bevy_log::info;
+use bevy_math::Vec3;
+use bevy_transform::components::Transform;
 use sf_coords::WorldTransform;
 use sf_interaction::{Frame, InteractableDef, InvalidReason};
-use sf_interaction_bevy::IndexChange;
+use sf_interaction_bevy::{Furniture, FurniturePivot, FurnitureRested, IndexChange, InteractionData};
+use sf_physics_bevy::PhysicsBodySource;
+use sf_records::RecordId;
 use sf_tunables_bevy::{Id, Tunables};
 use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementId};
 use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx};
@@ -188,6 +193,31 @@ pub(crate) fn activated(world: &mut World, cx: &ActivateCx<'_>, placement: &Inde
         *world.get_resource_or_init::<IndexLog>().0.entry(key).or_default() += 1;
     }
     world.get_resource_or_init::<ResidentFurniture>().0.insert(p.id, resident);
+    if let Some(class) = movable(world, p) {
+        world.get_resource_or_init::<Furniture>().list(cx.worldspace, cx.cell, p.clone(), class);
+    }
+}
+
+/// The prop class of movable furniture `p` (`IN6a`): not an item (items have their own body and pivot) and its
+/// record binds a prop class (the base mod's `object_use.ron` bindings), so a use can move it.
+fn movable(world: &World, p: &Placement) -> Option<RecordId> {
+    if world.get_resource::<PhysicsBodySource>().is_some_and(|b| b.items.is_item(p)) {
+        return None;
+    }
+    world.get_resource::<InteractionData>()?.prop_class(&crate::data::facts(p)).cloned()
+}
+
+/// A moved piece rested: its resident entry takes the pose, so a re-insert (the sit switch, a data
+/// reload) indexes it where it stands.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn follow_rested(mut rested: MessageReader<FurnitureRested>, mut resident: ResMut<ResidentFurniture>) {
+    for r in rested.read() {
+        if let Some(entry) = resident.0.get_mut(&r.placement) {
+            entry.object = frame_of(&r.pose);
+            entry.placement.transform.pos = r.pose.pos;
+            entry.placement.transform.rotation = r.pose.rotation;
+        }
+    }
 }
 
 /// An indexed def as `crate::data::change` takes it.
@@ -268,8 +298,25 @@ pub(crate) fn hook_spawners(spawners: Option<ResMut<PlacementSpawners>>) {
 pub struct FurnitureHook(pub Arc<dyn PlacementSpawner>);
 
 impl PlacementSpawner for FurnitureHook {
+    /// Movable furniture spawns under a [`FurniturePivot`] that carries the placement's translation
+    /// and rotation (scale stays on the visuals), so its visuals follow a promoted body.
     fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, placement: &IndexedPlacement) -> u32 {
-        self.0.spawn(world, cx, placement)
+        let p = &placement.placement;
+        if movable(world, p).is_none() {
+            return self.0.spawn(world, cx, placement);
+        }
+        let origin = p.transform.pos.offset(-cx.local.translation);
+        let pivot_local = Transform { translation: cx.local.translation, rotation: cx.local.rotation, scale: Vec3::ONE };
+        let pivot = world
+            .spawn((
+                pivot_local,
+                Visibility::Inherited,
+                ChildOf(cx.parent),
+                FurniturePivot { worldspace: cx.worldspace.clone(), id: p.id, origin },
+            ))
+            .id();
+        let inner = SpawnCx { parent: pivot, local: Transform::from_scale(cx.local.scale), ..*cx };
+        1 + self.0.spawn(world, &inner, placement)
     }
     fn needs_model(&self, placement: &IndexedPlacement) -> bool {
         self.0.needs_model(placement)
@@ -282,6 +329,8 @@ impl PlacementSpawner for FurnitureHook {
         activated(world, cx, placement);
     }
     fn deactivate(&self, world: &mut World, cx: &ActivateCx<'_>, placement: &IndexedPlacement) {
+        // Before the physics hook removes the body: a piece still moving rests where it stands.
+        sf_interaction_bevy::furniture::leave(world, placement.placement.id, cx.discard);
         self.0.deactivate(world, cx, placement);
         deactivated(world, placement);
     }

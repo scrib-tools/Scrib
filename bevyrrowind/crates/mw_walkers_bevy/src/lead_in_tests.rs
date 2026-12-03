@@ -1,0 +1,216 @@
+//! `IN9b` chair pull-out on the walker host ([`crate::lead_in`]), headless on the slot-use harness
+//! ([`super::slot_use_tests`]: the drive's flat navmesh room, the claim table, two chairs) with physics, the held host
+//! and the base pack's object-use data. Chair A is a listed movable piece (class `chair`, a `Fixed` body); the
+//! body's graph carries the seat loop and synthetic `use.pull_out.chair` / `use.push_in.chair` clips with marks.
+//! Exact: the NPC pulls chair A 0.4 m back along the seat's -Z before it sits (one rest, its own claim kept), sits on
+//! the moved slot frame, and after the window ends pushes it back to where it stood before releasing its claim;
+//! a body without the pull clip sits on the unmoved chair (warned, never a silent jump).
+#![allow(clippy::default_trait_access, reason = "empty verb and disabled lists: this crate has no smallvec dependency")]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use bevy_math::Vec3;
+use bevy_time::TimeUpdateStrategy;
+use mw_ai::MorrowindPolicy;
+use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, Limit, SlotWant};
+use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives};
+use sf_anim::fixtures::{biped, gait};
+use sf_anim::{ClipRules, CookSettings, Event, cook_clip};
+use sf_anim_bevy::{AnimAsset, Animator};
+use sf_anim_graph::{CompileSource, compile_str};
+use sf_bake::ProductKey;
+use sf_controller_bevy::Mover;
+use sf_coords::WorldTransform;
+use sf_ids::{ActorKey, GameInstant};
+use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
+use sf_interaction_bevy::sf_interaction::{SlotRef, UserKey};
+use sf_interaction_bevy::{
+    Furniture, FurnitureRested, InteractionClaims, InteractionIndex, rebuild_interaction_data, rebuild_object_use_data,
+};
+use sf_physics_bevy::sf_physics::{BodyDesc, BodyId, BodyKind, Layer, ShapeRef};
+use sf_physics_bevy::{Physics, PhysicsPlugin, PhysicsStreaming};
+use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
+use sf_sky_bevy::GameClock;
+use sf_tunables_bevy::TunablesPlugin;
+use sf_world::{Location, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef};
+use sf_world_bevy::ActiveWorldspace;
+use sf_world_bevy::big_space::prelude::CellCoord;
+
+use super::drive_tests::{home, nav_ws, spawn_wanderer};
+use super::slot_use_tests::{HZ, LOOP, chair, chairs_app, run_until_seated, using};
+use crate::directive_drive::DirectiveDrive;
+
+const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
+/// Chair A (placement 1) 2 m east of the place, as the slot-use harness puts it.
+const CHAIR_A: Vec3 = Vec3::new(2.0, 0.0, 0.0);
+const PULL: &str = "use.pull_out.chair";
+const PUSH: &str = "use.push_in.chair";
+const OPEN_MIN: u64 = 8 * 60;
+const UNTIL_MIN: u64 = 9 * 60;
+
+/// The walk for every reference; the use clips with their marks (contact at 0.2 s, release at 0.8 s).
+struct Clips(sf_anim::Clip);
+
+impl CompileSource for Clips {
+    fn clip(&mut self, reference: &str) -> Result<(ProductKey, sf_anim::Clip), String> {
+        let mut clip = self.0.clone();
+        if reference == PULL || reference == PUSH {
+            clip.events = vec![
+                Event::point(0.1, "attach"),
+                Event::point(0.2, "contact.left"),
+                Event::point(0.2, "contact.right"),
+                Event::point(0.8, "release"),
+            ];
+        }
+        Ok((ProductKey::new("anim.cook", reference), clip))
+    }
+    fn subgraph(&mut self, _: &str) -> Result<sf_anim_graph::asset::GraphAsset, String> {
+        Err("none".into())
+    }
+}
+
+/// A walk under the full-body montage slot; slot clips: the seat loop and `uses`.
+fn asset(uses: &[&str]) -> Arc<AnimAsset> {
+    let skeleton = biped();
+    let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
+    let walk = cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).unwrap();
+    let names: Vec<String> = std::iter::once(LOOP).chain(uses.iter().copied()).map(|n| format!("{n:?}")).collect();
+    let ron = format!(
+        r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: [{}])"#,
+        mw_graphs::build::slots::FULL,
+        names.join(", ")
+    );
+    let mut source = Clips(walk);
+    let graph = compile_str("npc", &ron, &skeleton, &mut source).unwrap();
+    let clips = graph.clips.iter().map(|c| Arc::new(source.clip(&c.reference).unwrap().1)).collect();
+    Arc::new(AnimAsset::new(Arc::new(skeleton), Arc::new(graph), clips).unwrap())
+}
+
+#[derive(Resource, Default)]
+struct Rested(Vec<FurnitureRested>);
+
+fn gather(mut rested: MessageReader<FurnitureRested>, mut seen: ResMut<Rested>) {
+    seen.0.extend(rested.read().copied());
+}
+
+fn chair_pose() -> WorldTransform {
+    WorldTransform { pos: home().offset(CHAIR_A), ..WorldTransform::IDENTITY }
+}
+
+/// The harness with physics and the pack's object uses; chair A listed as a movable `chair` with its body.
+fn setup() -> (App, BodyId) {
+    let mut app = chairs_app(&chair(), |app| {
+        if !app.is_plugin_added::<TunablesPlugin>() {
+            app.add_plugins(TunablesPlugin);
+        }
+        app.add_plugins(PhysicsPlugin::default())
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
+            .insert_resource(ActiveWorldspace(Some(nav_ws())))
+            .init_resource::<Rested>()
+            .add_systems(Update, gather);
+        crate::walkers::add_held(app);
+    });
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("kinds");
+    let src = db.add_source("mw", &[]);
+    apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
+    rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
+    let ws = nav_ws();
+    let desc = BodyDesc::new(BodyKind::Fixed, chair_pose(), ShapeRef::Box(Vec3::new(0.22, 0.45, 0.22)), Layer::STATIC);
+    let body = app.world_mut().resource_mut::<Physics>().insert(&ws, &desc);
+    app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws, PlacementId(1), body);
+    let placement = Placement {
+        id: PlacementId(1),
+        base: RecordRef::new("STAT", "furn_com_r_chair_01"),
+        model: None,
+        transform: chair_pose(),
+        class: PlacementClass::Static,
+        flags: PlacementFlags::empty(),
+    };
+    app.world_mut().resource_mut::<Furniture>().list(&ws, bevy_math::IVec3::ZERO, placement, RecordId::new("chair"));
+    (app, body)
+}
+
+/// A wanderer 1 m south of home whose body plays `uses`, its stack: the wander, then a schedule `UseNear` of the
+/// chairs until 09:00.
+fn spawn_user(app: &mut App, uses: &[&str]) -> Entity {
+    let e = spawn_wanderer(app, &nav_ws(), home().offset(Vec3::new(1.0, 0.0, 1.0)), 1, 8);
+    let body = app.world_mut().spawn(Animator::new(asset(uses))).id();
+    app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(body);
+    let now = GameTime::from(GameInstant::from_minutes(OPEN_MIN));
+    let mut stack = DirectiveStack::new(ActorKey(1), now);
+    let mut events = Vec::new();
+    let here = Location::new(nav_ws(), home());
+    let wander = DirectiveKind::StayNear { home: here.clone(), radius: 3.0 };
+    stack.push(DirectiveSpec::new(wander, DirectiveSource::Record).repeating(), now, &MorrowindPolicy, &mut events);
+    let use_near = DirectiveKind::UseNear { place: here, radius: 10.0, want: SlotWant { all: vec!["seat".to_owned()] } };
+    let until = Limit::Until(GameTime::from(GameInstant::from_minutes(UNTIL_MIN)));
+    stack.push(DirectiveSpec::new(use_near, DirectiveSource::Schedule).limit(until), now, &MorrowindPolicy, &mut events);
+    app.world_mut().resource_mut::<AiDirectives>().insert(stack);
+    app.world_mut().entity_mut(e).insert((AiActor(ActorKey(1)), DirectiveDrive::default(), AiAwareness::default(), CellCoord::default()));
+    e
+}
+
+fn chair_at(app: &App, body: BodyId) -> WorldTransform {
+    app.world().resource::<Physics>().world(&nav_ws()).and_then(|w| w.pose(body)).expect("chair body")
+}
+
+fn seat_frame(app: &App) -> Vec3 {
+    app.world().resource::<InteractionIndex>().0.get(SlotRef { placement: PlacementId(1), slot: 0 }).unwrap().world.translation
+}
+
+fn feet(app: &App, e: Entity) -> Vec3 {
+    app.world().get::<Mover>(e).unwrap().loco.position.to_f64().as_vec3()
+}
+
+fn holds_claim(app: &App) -> bool {
+    app.world().resource::<InteractionClaims>().0.hold(UserKey::Actor(ActorKey(1))).is_some()
+}
+
+#[test]
+fn an_npc_pulls_the_chair_out_sits_and_pushes_it_back() {
+    let (mut app, body) = setup();
+    let npc = spawn_user(&mut app, &[PULL, PUSH]);
+    let start = chair_at(&app, body);
+    run_until_seated(&mut app, &[npc], 30).expect("never sat");
+    assert_eq!(using(&app, npc), Some(SlotRef { placement: PlacementId(1), slot: 0 }), "chair A");
+    let pulled = chair_at(&app, body);
+    let moved = start.pos.delta_f32(pulled.pos);
+    assert!((moved - Vec3::new(0.0, 0.0, -0.4)).length() < 1e-3, "pulled 0.4 m along the seat's -Z: {moved}");
+    assert_eq!(app.world().resource::<Rested>().0.len(), 1, "one rest");
+    assert!(holds_claim(&app), "its own pull kept its claim");
+    let seat = seat_frame(&app);
+    assert!((seat - start.pos.to_f64().as_vec3() - Vec3::new(0.0, 0.0, -0.4)).length() < 1e-3, "the slot followed");
+    for _ in 0..HZ {
+        app.update();
+    }
+    assert!((feet(&app, npc) - seat).with_y(0.0).length() < 0.05, "seated on the moved frame");
+
+    // 09:01: up, the chair pushed back where it stood, then the claim released.
+    app.world_mut().resource_mut::<GameClock>().now = GameInstant::from_minutes(UNTIL_MIN + 1);
+    let mut released_with_chair_back = None;
+    for _ in 0..5 * HZ {
+        app.update();
+        if released_with_chair_back.is_none() && !holds_claim(&app) {
+            released_with_chair_back = Some(chair_at(&app, body).pos.delta_f32(start.pos).length());
+        }
+    }
+    let back = released_with_chair_back.expect("the claim was never released");
+    assert!(back < 1e-3, "released before the chair was back ({back} m off)");
+    assert_eq!(app.world().resource::<Rested>().0.len(), 2, "pulled, pushed");
+}
+
+#[test]
+fn without_the_pull_clip_the_npc_sits_on_the_unmoved_chair() {
+    let (mut app, body) = setup();
+    let npc = spawn_user(&mut app, &[]);
+    let start = chair_at(&app, body);
+    run_until_seated(&mut app, &[npc], 30).expect("never sat");
+    assert_eq!(chair_at(&app, body).pos, start.pos);
+    assert!(app.world().resource::<Rested>().0.is_empty());
+    assert!((feet(&app, npc) - seat_frame(&app)).with_y(0.0).length() < 0.25);
+}

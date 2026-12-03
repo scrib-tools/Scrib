@@ -1134,6 +1134,26 @@ impl PhysicsWorld {
         true
     }
 
+    /// A static body its owner moves for a while (`IN6a` furniture promotion): `true` makes a `Fixed`
+    /// body kinematic (moved by [`Self::set_kinematic_target`], pushing dynamic bodies), `false`
+    /// fixes a kinematic one where it stands. False when the body is neither. The body keeps its
+    /// layer, shape and pose.
+    pub fn set_fixed_kinematic(&mut self, id: BodyId, on: bool) -> bool {
+        let Some(l) = self.live_mut(id) else { return false };
+        let (kind, ty) = match (l.kind, on) {
+            (BodyKind::Fixed, true) => (BodyKind::Kinematic, RigidBodyType::KinematicPositionBased),
+            (BodyKind::Kinematic, false) => (BodyKind::Fixed, RigidBodyType::Fixed),
+            _ => return false,
+        };
+        l.kind = kind;
+        let handle = l.handle;
+        if let Some(rb) = self.engine.bodies.get_mut(handle) {
+            rb.set_body_type(ty, true);
+        }
+        self.queries_dirty = true;
+        true
+    }
+
     /// Moves a body to another layer (contacts and queries).
     pub fn set_layer(&mut self, id: BodyId, layer: Layer) -> bool {
         let colliders = self.colliders_of(id);

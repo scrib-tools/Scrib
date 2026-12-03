@@ -45,9 +45,10 @@ pub struct CarryClass { pub id: RecordId, pub clips: ClipFamily /* carry.one_han
 
 **NPC.** A simulated grab (joint + motors) for every NPC is costly and unpredictable; the industry attaches, so NPCs
 use the third-person `HeldProp` above (mass gate: the NPC's `HolderLimits`).
-- **Chair pull-out** (folded into IN9, owner 2026-11-11): a slot entrance may carry `pre_move: Slide { axis,
-  distance }`; the enter clip's first phase slides the chair kinematically along its axis (0.3-0.5 m, synced to the
-  clip's hand contact; the distance is def data), the exit pushes it back. The chair body is kinematic during the
+- **Chair pull-out** (folded into IN9, owner 2026-11-11): the chair's `pull_out` use (interaction-object-use.md)
+  slides it kinematically along its axis (0.3-0.5 m, synced to the use clip's hand contact; the distance is use
+  data) before its `then` slot is entered, and its `on_leave` use pushes it back after the exit (as built IN9b;
+  was a `pre_move: Slide` on the entrance). The chair body is kinematic during the
   slide, then rests; the new pose is saved only if it stays.
 - **Relocate** (the owner's "NPC moves the chair to sit"): an HTN fragment `Relocate(obj, spot)` = `MoveTo(obj)` →
   `Pick` → `MoveTo(spot)` → `Place` (navmesh-validated floor spot, capsule-free, facing from the def's `pairs_with`
@@ -138,6 +139,53 @@ last (IN9).
   up to `ai.errand.give_wait_s` from the first step the giver goes for it, then the prop is put down at the giver's
   feet (`Refused`). Not built: a player-side "Give" input on a focused NPC (the mechanism takes any holder pair; the
   carry state shows no focus today).
+
+### As built (IN6a furniture promotion, 2026-12-03)
+
+- **Only what the pull-out needs** (IN9b): a static furniture placement becomes a kinematic body its owner moves; no
+  player carry or drag of furniture (rest of IN6). Framework `sf_interaction_bevy::furniture` (`physics` feature):
+  the game lists its movable R0 pieces in `Furniture` (worldspace, streaming cell, placement) and unlists them with
+  `furniture::leave` before the physics hook removes the body. `PromoteFurniture { placement }` turns the `Fixed`
+  body kinematic (`PhysicsWorld::set_fixed_kinematic`, new) and writes `PromoteToEntity` for its cell (static-scene
+  §1: a scene-drawn piece becomes an entity; one already an entity drops the request); `MoveFurniture { placement,
+  pose }` is the body's kinematic target for the tick (`FurnitureSystems::Drive`, before the step); a moving piece
+  with no move in a tick **rests** (`FurnitureSystems::Rest`, after the step): body fixed where it stands, slots
+  follow (`IndexChange::Move`; the claims test their tolerances), the overlay records the pose (`move_to`: the next
+  cell load spawns it there as an entity, the scene skips overlay-touched placements, B5b) and one
+  `FurnitureRested`. A rested piece's next move makes it kinematic again (push back). Refusals as
+  `FurnitureRefused` (`NotListed`, `NoBody`, `NotStatic`, `NotPromoted`). Leaving R0 mid-move rests it there.
+- **Which pieces move is data:** a non-item whose record binds a prop class (the base mod's `object_use.ron`
+  bindings, `InteractionData::prop_class`). The game's `FurnitureHook` spawns such a piece under a
+  `FurniturePivot` (as items' `ItemPivot` and doors' `DoorPivot`) and the framework draws the pivot at the body
+  (overstep-interpolated, written on change) while the piece is promoted. A rest updates the game's resident entry,
+  so a re-insert (sit switch, data reload) indexes it where it stands.
+- **Not built:** sleep-based rest for dynamic furniture (the player's carry/drag); a piece the near precombine merged
+  cannot become an entity (its body moves, its visuals do not: BG-208); a data reload that binds or unbinds a prop
+  class reaches resident pieces at their next activation.
+
+### As built (IN9b chair pull-out, NPC side, 2026-12-03)
+
+- **The pull-out is a use, chained to the seat by data.** The slot's object is a listed movable piece (IN6a); its
+  class's use whose `then` is `slot:<the slot's verb>` leads in (`sf_interaction_bevy::furniture::lead_in`: the
+  pack's `chair.pull_out`), and that use's new `on_leave` field names the use that undoes it after the exit
+  (`chair.push_in`, slide `+z` 0.4 m; `sf.interact.use` `on_leave`, validated like `then`). This replaces the
+  2026-11-11 `pre_move: Slide` on the entrance: the slide is the use's prop track (OU2), so it follows the clip's
+  contact-to-release playhead.
+- **Framework bridge** (`furniture.rs`): a stand-in prop entity with `FurnitureProp { placement, start,
+  start_at, keep_claims }`; while the runtime gives it a `UseProp` the piece is promoted and moved each fixed tick
+  by the same rigid move as the use's prop frame (`FurnitureProp::pose`), so the body keeps its own rotation when
+  the use's frame is the seat's facing; when the use ends the moves stop and the piece rests. `keep_claims`: the
+  rest re-anchors the claims (`InteractionFrames::reanchor`) instead of ending them (`OwnerMoved`, 0.25 m default):
+  the user's own claim on the seat survives its own pull.
+- **Walker host** (`mw_walkers_bevy/src/lead_in.rs`, called from `slot_use.rs`): on arrival (claim occupied) the
+  walker runs the lead-in through the shared held host (use space at the chair's body, prop frame = the seat
+  slot's facing, bounds = the body's box seen from that frame, `bounds_in`), stands facing the chair, and starts the
+  sit pose once the use ended and the chair rested where the index has it (the slot frame moved with it). After the
+  exit it runs `on_leave` from where it stands and reports the exit (releasing the claim) once the chair rested. A
+  lead-in cut short (pre-empted) is stopped where it is. **No clip on the body's graph: the walker warns and sits on
+  the unmoved chair** (an untimed slide would jump and never release).
+- **Not built:** the player's sit (the action layer's `SeatAim` path in `seat.rs` would wait on the same lead-in
+  through the player's held host: next slice); a navmesh check of the pulled chair's space; carving.
 
 ### Keys (IN-CARRY-KEYS, owner 2026-12-01)
 
