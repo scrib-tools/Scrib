@@ -124,9 +124,22 @@
     },
     prop_motion: slide(axis: "-z", distance: 0.4),
     then: "slot:sit",
+    on_leave: "chair.push_in",
     on_interrupt: keep,
     layer: full,
     clips: "use.pull_out.chair",
+  )),
+  // The pull-out's push back after the sitter stood up (IN9b): the same backrest grips, the same distance.
+  define(kind: "sf.interact.use", id: "chair.push_in", value: (
+    hands: both,
+    grips: {
+      "left": (at: "back_top", palm: (t: (-0.18, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
+      "right": (at: "back_top", palm: (t: (0.18, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+    },
+    prop_motion: slide(axis: "z", distance: 0.4),
+    on_interrupt: keep,
+    layer: full,
+    clips: "use.push_in.chair",
   )),
   define(kind: "sf.interact.use", id: "stool.carry", value: (
     hands: both,

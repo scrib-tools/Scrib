@@ -216,6 +216,9 @@ pub struct UseData {
     pub prop_motion: PropMotionData,
     /// The next step: another use id, or `slot:<verb>` (the object's slot of that verb).
     pub then: Option<String>,
+    /// A use id run when the user leaves the `then` slot (the pull-out's push back, `IN9b`); none: the object
+    /// stays where this use left it.
+    pub on_leave: Option<String>,
     pub on_interrupt: OnInterrupt,
     /// Who may (body type, size class); empty: anyone.
     pub users: FilterData,
@@ -540,6 +543,8 @@ pub struct ObjectUse {
     pub clips: ClipFamily,
     pub prop_motion: PropMotion,
     pub then: Option<Then>,
+    /// The use run when the user leaves the `then` slot ([`UseData::on_leave`]).
+    pub on_leave: Option<RecordId>,
     pub on_interrupt: OnInterrupt,
     pub users: TagFilter,
     /// The carry class's gates (none named: no gate).
@@ -809,6 +814,16 @@ impl<'a> Check<'a> {
         Some(UseGrip { hand, at, palm: g.palm.frame(), pose, curl, pivot, twist: g.twist.to_radians() })
     }
 
+    /// A use id a field names (`on_leave`): known, else one issue.
+    fn use_ref(&mut self, field: &str, name: &str, ids: &[RecordId]) -> Option<RecordId> {
+        let id = RecordId::new(name);
+        if ids.contains(&id) {
+            return Some(id);
+        }
+        self.issue(Problem::UnknownUse, field, format!("unknown use {name:?}"));
+        None
+    }
+
     fn use_(&mut self, id: &RecordId, data: &UseData, table: &ObjectUseTable, ids: &[RecordId], vocab: &Vocabulary) -> Option<ObjectUse> {
         let Some((class_name, _)) = id.as_str().split_once('.') else {
             self.issue(Problem::BadValue, "", format!("a use id is <class>.<use>, not {:?}", id.as_str()));
@@ -870,6 +885,7 @@ impl<'a> Check<'a> {
                 None
             }
         });
+        let on_leave = data.on_leave.as_deref().and_then(|t| self.use_ref("on_leave", t, ids));
         let users = {
             let f = &data.users;
             if let Some(bad) = f.all.iter().chain(&f.any).chain(&f.none).find(|t| !vocab.tags.contains(*t)) {
@@ -898,6 +914,7 @@ impl<'a> Check<'a> {
             clips: ClipFamily(data.clips.clone()),
             prop_motion,
             then,
+            on_leave,
             on_interrupt: data.on_interrupt,
             users,
             gates,

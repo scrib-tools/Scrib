@@ -84,6 +84,8 @@ them). Names, never hashes; every number a field. Units: m, degrees in files (ra
   carry spec's `pre_move: Slide` moves here, interaction-carry.md "Chair pull-out"), `hinge`, `none` (stays put, hands
   only: wiping a table).
 - `then`: an optional next use or slot (`chair.pull_out` → the chair's `sit` slot), so a chain is data.
+- `on_leave`: an optional use run when the user leaves the `then` slot (`chair.pull_out` → `chair.push_in`, the
+  push back; IN9b).
 - `on_interrupt`: `drop | stow | keep` (default `drop`: a stagger, knockdown or Delirium takeover lets go of the
   prop as a physics body with the hand's velocity; `keep` for things strapped on). Covers what ai.md "Held prop
   under pre-emption" says for AI pre-emption, now for any interruption.

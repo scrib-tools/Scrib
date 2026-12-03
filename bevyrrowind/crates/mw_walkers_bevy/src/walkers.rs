@@ -1992,6 +1992,10 @@ mod directive_drive_tests;
 #[cfg(test)]
 #[path = "slot_use_tests.rs"]
 mod slot_use_tests;
+
+#[cfg(test)]
+#[path = "lead_in_tests.rs"]
+mod lead_in_tests;
 #[cfg(test)]
 #[path = "door_pass_tests.rs"]
 mod door_pass_tests;

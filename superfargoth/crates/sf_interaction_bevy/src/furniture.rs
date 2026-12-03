@@ -23,6 +23,13 @@
 //!   door pivots do), written only when it changed. The game's spawner hook spawns the pivot (the
 //!   framework has no placement root of its own).
 //!
+//! - **Moved by a use** (`IN9b`, [`FurnitureProp`]): an entity standing for the piece as an object use's prop (a
+//!   chair pulled out by its backrest). While its `UseProp` exists the piece is promoted and every fixed tick moves
+//!   to the use's prop pose (the rigid move from where the use started), so the slide follows the clip's
+//!   playhead; when the use ends the moves stop and the piece rests. `keep_claims`: the move is its own holder's
+//!   (the pull-out before the seat its user claimed), so the rest re-anchors the claims instead of ending them
+//!   (`InteractionFrames::reanchor`). [`lead_in`] finds a class's use that leads into a slot verb.
+//!
 //! Without physics resources every system does nothing.
 
 use std::collections::BTreeMap;
@@ -33,13 +40,15 @@ use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
 use glam::IVec3;
 use sf_coords::{WorldPos, WorldTransform};
-use sf_interaction::Frame;
+use sf_interaction::object_use::{Bounds, ObjectUse, ObjectUseTable, Then};
+use sf_interaction::{Frame, TagId};
+use sf_records::RecordId;
 use sf_physics_bevy::sf_physics::BodyId;
 use sf_physics_bevy::{Physics, PhysicsStreaming, PhysicsSystems};
 use sf_world::{Location, Placement, PlacementId, WorldspaceId};
 use sf_world_bevy::{PromoteToEntity, WorldOverlay};
 
-use crate::IndexChange;
+use crate::{IndexChange, InteractionFrames, UseProp};
 
 /// Where furniture moves, in `FixedUpdate`.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -62,6 +71,8 @@ pub struct PromoteFurniture {
 pub struct MoveFurniture {
     pub placement: PlacementId,
     pub pose: WorldTransform,
+    /// The move is its own holder's (module docs, "Moved by a use"): the rest re-anchors the claims.
+    pub keep_claims: bool,
 }
 
 /// A moved piece came to rest at `pose`: its slots and the overlay follow (once per rest).
@@ -97,8 +108,9 @@ pub enum PieceState {
     Resident,
     /// Kinematic, not moved yet.
     Promoted { body: BodyId },
-    /// Kinematic and moved; `this_tick`: a move arrived this tick.
-    Moving { body: BodyId, this_tick: bool },
+    /// Kinematic and moved; `this_tick`: a move arrived this tick; `keep_claims`: one of the run's moves keeps
+    /// the claims.
+    Moving { body: BodyId, this_tick: bool, keep_claims: bool },
     /// Moved, then fixed where it stopped (its visuals are an entity).
     Rested { body: BodyId },
 }
@@ -122,6 +134,8 @@ pub struct Piece {
     pub cell: IVec3,
     /// The placement, at its last rest pose.
     pub placement: Placement,
+    /// Its prop class (the game's binding): the uses that move it.
+    pub class: RecordId,
     pub state: PieceState,
 }
 
@@ -131,8 +145,8 @@ pub struct Furniture(BTreeMap<PlacementId, Piece>);
 
 impl Furniture {
     /// Lists a resident piece (activation); a piece listed again starts over as resident.
-    pub fn list(&mut self, worldspace: &WorldspaceId, cell: IVec3, placement: Placement) {
-        let piece = Piece { worldspace: worldspace.clone(), cell, placement, state: PieceState::Resident };
+    pub fn list(&mut self, worldspace: &WorldspaceId, cell: IVec3, placement: Placement, class: RecordId) {
+        let piece = Piece { worldspace: worldspace.clone(), cell, placement, class, state: PieceState::Resident };
         self.0.insert(piece.placement.id, piece);
     }
 
@@ -160,6 +174,54 @@ pub struct FurniturePivot {
     pub worldspace: WorldspaceId,
     pub id: PlacementId,
     pub origin: WorldPos,
+}
+
+/// The stand-in prop of a piece moved by an object use (module docs, "Moved by a use"): `start` is the
+/// `StartUse::prop_world` the host sent (in its use space) and `start_at` the world point that frame's origin is.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct FurnitureProp {
+    pub placement: PlacementId,
+    pub start: Frame,
+    pub start_at: WorldPos,
+    pub keep_claims: bool,
+}
+
+impl FurnitureProp {
+    /// The piece's world pose for the use's prop frame `now`, given where the piece was when the use started
+    /// (`base`, full precision): the same rigid move.
+    #[must_use]
+    pub fn pose(&self, base: &WorldTransform, now: &Frame) -> WorldTransform {
+        let turn = (now.rotation * self.start.rotation.inverse()).normalize();
+        let arm = self.start_at.delta_f32(base.pos);
+        let to = now.translation - self.start.translation + turn * arm;
+        WorldTransform { pos: self.start_at.offset(to), rotation: (turn * base.rotation).normalize(), scale: base.scale }
+    }
+}
+
+/// The use of `class` whose `then` is the object's slot of `verb` (the pull-out before the seat).
+#[must_use]
+pub fn lead_in<'a>(table: &'a ObjectUseTable, class: &'a RecordId, verb: TagId) -> Option<&'a ObjectUse> {
+    table.uses_of(class).find(|u| matches!(&u.then, Some(Then::Slot(v)) if TagId::of(v) == verb))
+}
+
+/// A body's local bounds (`min`, `max` in the body frame at `body`) as bounds in the frame turned `frame` (the
+/// seat's facing, interaction-object-use.md "Seat frame"): the box around the eight turned corners.
+#[must_use]
+pub fn bounds_in(min: glam::Vec3, max: glam::Vec3, body: glam::Quat, frame: glam::Quat) -> Bounds {
+    let turn = frame.inverse() * body;
+    let mut lo = glam::Vec3::splat(f32::INFINITY);
+    let mut hi = glam::Vec3::splat(f32::NEG_INFINITY);
+    for i in 0..8 {
+        let c = glam::Vec3::new(
+            if i & 1 == 0 { min.x } else { max.x },
+            if i & 2 == 0 { min.y } else { max.y },
+            if i & 4 == 0 { min.z } else { max.z },
+        );
+        let p = turn * c;
+        lo = lo.min(p);
+        hi = hi.max(p);
+    }
+    Bounds { min: lo, max: hi }
 }
 
 /// The index frame of a world pose: f32 metres, no scale (`InteractionFrames`' space).
@@ -203,8 +265,30 @@ pub(crate) fn build(app: &mut App) {
             FixedUpdate,
             (FurnitureSystems::Drive.before(PhysicsSystems::Step), FurnitureSystems::Rest.after(PhysicsSystems::Step)),
         )
-        .add_systems(FixedUpdate, (drive.in_set(FurnitureSystems::Drive), rest.in_set(FurnitureSystems::Rest)))
+        .add_systems(
+            FixedUpdate,
+            ((bridge, drive).chain().in_set(FurnitureSystems::Drive), rest.in_set(FurnitureSystems::Rest)),
+        )
         .add_systems(Update, follow.after(PhysicsSystems::Stream));
+}
+
+/// Pieces moved by a use: promoted, then moved to the use's prop pose each tick (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn bridge(
+    furniture: Res<Furniture>,
+    props: Query<(&FurnitureProp, &UseProp)>,
+    mut promote: MessageWriter<PromoteFurniture>,
+    mut moves: MessageWriter<MoveFurniture>,
+) {
+    for (prop, now) in &props {
+        let Some(piece) = furniture.0.get(&prop.placement) else { continue };
+        if piece.state.body().is_none() {
+            promote.write(PromoteFurniture { placement: prop.placement });
+            continue;
+        }
+        let pose = prop.pose(&piece.placement.transform, &now.world);
+        moves.write(MoveFurniture { placement: prop.placement, pose, keep_claims: prop.keep_claims });
+    }
 }
 
 /// Promotions, then moves, in arrival order (module docs).
@@ -242,7 +326,7 @@ fn drive(
         piece.state = PieceState::Promoted { body };
         promote_out.write(PromoteToEntity { worldspace: piece.worldspace.clone(), cell: piece.cell, placement });
     }
-    for &MoveFurniture { placement, pose } in move_in.read() {
+    for &MoveFurniture { placement, pose, keep_claims } in move_in.read() {
         let Some(piece) = furniture.0.get_mut(&placement) else {
             refused.write(FurnitureRefused { placement, why: FurnitureRefusal::NotListed });
             continue;
@@ -256,7 +340,8 @@ fn drive(
             world.set_fixed_kinematic(body, true);
         }
         if world.set_kinematic_target(body, pose) {
-            piece.state = PieceState::Moving { body, this_tick: true };
+            let kept = matches!(piece.state, PieceState::Moving { keep_claims: true, .. });
+            piece.state = PieceState::Moving { body, this_tick: true, keep_claims: kept || keep_claims };
         }
     }
 }
@@ -267,14 +352,15 @@ fn rest(
     mut furniture: ResMut<Furniture>,
     physics: Option<ResMut<Physics>>,
     overlay: Option<Res<WorldOverlay>>,
+    mut frames: ResMut<InteractionFrames>,
     mut index: MessageWriter<IndexChange>,
     mut rested: MessageWriter<FurnitureRested>,
 ) {
     let Some(mut physics) = physics else { return };
     for (&placement, piece) in &mut furniture.0 {
-        let PieceState::Moving { body, this_tick } = piece.state else { continue };
+        let PieceState::Moving { body, this_tick, keep_claims } = piece.state else { continue };
         if this_tick {
-            piece.state = PieceState::Moving { body, this_tick: false };
+            piece.state = PieceState::Moving { body, this_tick: false, keep_claims };
             continue;
         }
         let Some(world) = physics.world_mut(&piece.worldspace) else { continue };
@@ -286,6 +372,9 @@ fn rest(
         }
         piece.placement.transform.pos = pose.pos;
         piece.placement.transform.rotation = pose.rotation;
+        if keep_claims {
+            frames.reanchor(placement, frame_of(&pose));
+        }
         index.write(IndexChange::Move { placement, object: frame_of(&pose) });
         rested.write(FurnitureRested { placement, pose });
     }

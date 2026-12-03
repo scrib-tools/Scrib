@@ -135,7 +135,7 @@ Stages 2 and 3 run in parallel after Stage 1; Stage 6 can start any time (IN20 n
 | OU4 | Resolved export for the generator; scrib-motiongen reads it for pose-fit hand targets and preview attach (replaces MG7b's `props.toml`) | game CLI, scrib-motiongen | OU0 | export round trip; motiongen selftest reads a grip |
 | OU5 | Test scene `level-object-use`: carry → drink → put down, pull out → sit, live reload | levels, `mw_exterior_bevy` | OU2, OU3, AN27 | reachability test; owner IN-OU |
 | IN8 | = **AI14** (AI lane builds): `UseSlot`, `find_slots`, adverts, priority | `sf_ai`, `sf_interaction` | IN0, IN2, IN3 | deterministic; owner IN-8 |
-| IN9 | NPC held props + `Relocate` (pull-out folded in) | `sf_interaction`, `sf_ai` | IN8, IN35, OU2 | headless plan; owner IN-9; **IN9a done 2026-12-03** (NPC held props: `HoldProp`/`LetGo`, the one link, shared host); IN9b pull-out waits on IN6 promotion + slots follow; IN9c `Relocate` after AI31 |
+| IN9 | NPC held props + `Relocate` (pull-out folded in) | `sf_interaction`, `sf_ai` | IN8, IN35, OU2 | headless plan; owner IN-9; **IN9a done 2026-12-03** (NPC held props: `HoldProp`/`LetGo`, the one link, shared host); **IN9b NPC side done 2026-12-03** (pull-out as the chair's use chained to the seat, push back on leave; the player's sit still to wire); IN9c `Relocate` after AI31 |
 | IN16 | Loose-item `take` slots, ownership on take, `LootRules` | `sf_interaction` | IN8, LW10 | ownership and ledger |
 | IN42 | Workstations: NPC loop, player menu (Q4), queue; jobs as mod data loaded through IN48 (no recompile) | `sf_interaction`, `mw_interaction` | IN8, IN48 | exact queue; a new job file loads without a rebuild; owner IN-42 |
 

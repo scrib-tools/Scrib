@@ -198,8 +198,8 @@ pub use fire::{
 };
 #[cfg(feature = "physics")]
 pub use furniture::{
-    Furniture, FurniturePivot, FurnitureRefusal, FurnitureRefused, FurnitureRested, FurnitureSystems, MoveFurniture, Piece, PieceState,
-    PromoteFurniture,
+    Furniture, FurniturePivot, FurnitureProp, FurnitureRefusal, FurnitureRefused, FurnitureRested, FurnitureSystems, MoveFurniture, Piece,
+    PieceState, PromoteFurniture,
 };
 pub use focus::{FocusCandidates, FocusState, InteractInput, InteractionCommits, PlayerFocus};
 #[cfg(feature = "physics")]
@@ -609,6 +609,14 @@ impl InteractionFrames {
     #[must_use]
     pub fn anchor(&self, placement: PlacementId) -> Option<&Frame> {
         self.anchors.get(&placement)
+    }
+
+    /// The object was moved by its own holder's use (`IN9b`: a chair pulled out for the seat its user claimed): the
+    /// anchor of its current holds moves to `object`, so `OwnerMoved` measures from there. No hold: nothing.
+    pub fn reanchor(&mut self, placement: PlacementId, object: Frame) {
+        if let Some(anchor) = self.anchors.get_mut(&placement) {
+            *anchor = object;
+        }
     }
 
     /// The object went to `object`: the claims test their tolerances against the anchor, and an

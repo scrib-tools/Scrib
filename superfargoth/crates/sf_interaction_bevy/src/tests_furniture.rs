@@ -7,7 +7,7 @@
 use bevy_transform::components::Transform;
 use glam::{IVec3, Quat, Vec3};
 use sf_coords::{WorldPos, WorldTransform};
-use sf_interaction::{ClipFamily, IkTargets, Occupancy, SlotDef, SlotKind, TagFilter, TagId, VerbDef};
+use sf_interaction::{ClipFamily, IkTargets, Occupancy, SlotDef, SlotKind, SlotRef, TagFilter, TagId, VerbDef};
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyId, BodyKind, Layer, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsStreaming, PhysicsSystems};
 use sf_records::RecordId;
@@ -111,7 +111,7 @@ fn app(kind: BodyKind, list: bool) -> (App, BodyId, Entity) {
     physics.worlds.set_active(Some(ws()));
     app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws(), CHAIR, body);
     if list {
-        app.world_mut().resource_mut::<Furniture>().list(&ws(), CELL, placement());
+        app.world_mut().resource_mut::<Furniture>().list(&ws(), CELL, placement(), RecordId::new("chair"));
     }
     app.world_mut().write_message(IndexChange::Insert {
         placement: CHAIR,
@@ -155,7 +155,7 @@ fn pulled(d: f32) -> WorldTransform {
 fn slide(app: &mut App, distance: f32, ticks: u16) {
     for i in 1..=ticks {
         let pose = pulled(distance * f32::from(i) / f32::from(ticks));
-        app.world_mut().write_message(MoveFurniture { placement: CHAIR, pose });
+        app.world_mut().write_message(MoveFurniture { placement: CHAIR, pose, keep_claims: false });
         fixed(app, 1);
     }
 }
@@ -217,8 +217,8 @@ fn refusals_name_why() {
     assert_eq!(seen(&app).refused, vec![FurnitureRefused { placement: CHAIR, why: FurnitureRefusal::NotListed }]);
     assert!(seen(&app).promoted.is_empty());
 
-    app.world_mut().resource_mut::<Furniture>().list(&ws(), CELL, placement());
-    app.world_mut().write_message(MoveFurniture { placement: CHAIR, pose: pulled(0.2) });
+    app.world_mut().resource_mut::<Furniture>().list(&ws(), CELL, placement(), RecordId::new("chair"));
+    app.world_mut().write_message(MoveFurniture { placement: CHAIR, pose: pulled(0.2), keep_claims: false });
     fixed(&mut app, 3);
     assert_eq!(seen(&app).refused[1], FurnitureRefused { placement: CHAIR, why: FurnitureRefusal::NotPromoted });
     assert!(seen(&app).rested.is_empty());
@@ -245,4 +245,78 @@ fn leaving_mid_move_writes_where_it_stands() {
     assert!(app.world().resource::<Furniture>().get(CHAIR).is_none());
     let placed = app.world().resource::<WorldOverlay>().0.read().unwrap().placed(CHAIR).map(|(_, p)| p.transform.pos);
     assert!(placed.expect("written").delta_f32(pulled(0.3).pos).length() < 1e-3);
+}
+
+/// A claim on the chair's seat by actor 9.
+fn claim_seat(app: &mut App) {
+    let terms = sf_interaction::SlotTerms { group: None, queue: None, reach: 0.0, users: TagFilter::default(), enabled: true };
+    let op = Op::Claim { slot: SlotRef { placement: CHAIR, slot: 0 }, terms, tags: SmallVec::new() };
+    let user = sf_interaction::UserKey::Actor(sf_ids::ActorKey(9));
+    app.world_mut().write_message(ClaimRequest(Request { user, priority: 20, op }));
+    fixed(app, 1);
+}
+
+fn seat_claimed(app: &App) -> bool {
+    app.world().resource::<InteractionClaims>().0.claim_on(SlotRef { placement: CHAIR, slot: 0 }).is_some()
+}
+
+/// `IN9b`: a stand-in prop whose use slides it (here a `UseProp` stepped by hand, as the object-use runtime
+/// writes it) promotes the chair, moves it by the same rigid move each tick, and rests it once the use ends; its
+/// own holder's claim (`keep_claims`) survives the 0.4 m move, which ends a claim otherwise (`OwnerMoved`).
+#[test]
+fn a_use_prop_slides_the_chair_and_keeps_its_holders_claim() {
+    for keep in [true, false] {
+        let (mut app, body, _) = app(BodyKind::Fixed, true);
+        claim_seat(&mut app);
+        assert!(seat_claimed(&app));
+        // The use's frames: origin at the chair, turned to the seat facing (a quarter turn off the body here).
+        let seat = Quat::from_rotation_y(0.5 + std::f32::consts::FRAC_PI_2);
+        let start = Frame { translation: Vec3::ZERO, rotation: seat };
+        let prop = FurnitureProp { placement: CHAIR, start, start_at: start_pose().pos, keep_claims: keep };
+        let holder = app.world_mut().spawn_empty().id();
+        let e = app.world_mut().spawn((prop, UseProp { holder, world: start, placement: PropPlacement::Rest })).id();
+        for i in 0..=20u8 {
+            let back = seat * Vec3::new(0.0, 0.0, -0.4 * f32::from(i) / 20.0);
+            app.world_mut().get_mut::<UseProp>(e).unwrap().world = Frame { translation: back, rotation: seat };
+            fixed(&mut app, 1);
+        }
+        assert!(seen(&app).rested.is_empty(), "moving while the use runs");
+        app.world_mut().entity_mut(e).remove::<UseProp>();
+        fixed(&mut app, 3);
+        assert_eq!(seen(&app).rested.len(), 1);
+        let to = seen(&app).rested[0].pose;
+        let expect = start_pose().pos.offset(seat * Vec3::new(0.0, 0.0, -0.4));
+        assert!(to.pos.delta_f32(expect).length() < 1e-3, "slid along the seat's -z");
+        assert!(to.rotation.angle_between(start_pose().rotation) < 1e-4, "the body keeps its own rotation");
+        assert_eq!(kind(&app, body), Some(BodyKind::Fixed));
+        assert_eq!(seat_claimed(&app), keep, "keep_claims {keep}");
+    }
+}
+
+fn start_pose() -> WorldTransform {
+    start()
+}
+
+#[test]
+fn a_lead_in_use_is_found_by_its_slot_verb_and_bounds_turn_with_the_seat() {
+    use sf_interaction::data::{Vocabulary, register_kinds};
+    use sf_records::{RecordDb, RecordFormat, apply_record_file};
+    let ron = r#"[
+        define(kind: "sf.interact.prop_class", id: "chair", value: (keypoints: { "back_top": "top" })),
+        define(kind: "sf.interact.use", id: "chair.carry", value: (hands: both, grips: { "left": (at: "back_top"), "right": (at: "back_top") }, clips: "c")),
+        define(kind: "sf.interact.use", id: "chair.pull_out", value: (hands: both, grips: { "left": (at: "back_top"), "right": (at: "back_top") }, then: "slot:sit", clips: "p")),
+    ]"#;
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let src = db.add_source("t", &[]);
+    apply_record_file(&mut db, src, ron, RecordFormat::Ron).unwrap();
+    let (table, issues) = sf_interaction::object_use::ObjectUseTable::from_db(&db, &Vocabulary::default());
+    assert!(issues.is_empty(), "{issues:?}");
+    let chair = RecordId::new("chair");
+    assert_eq!(furniture::lead_in(&table, &chair, TagId::of("sit")).map(|u| u.id.as_str()), Some("chair.pull_out"));
+    assert!(furniture::lead_in(&table, &chair, TagId::of("lie")).is_none());
+
+    // A 0.4 x 0.9 x 0.6 box seen from a seat turned a quarter: x and z swap.
+    let b = furniture::bounds_in(Vec3::new(-0.2, 0.0, -0.3), Vec3::new(0.2, 0.9, 0.3), Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
+    assert!((b.min - Vec3::new(-0.3, 0.0, -0.2)).length() < 1e-5 && (b.max - Vec3::new(0.3, 0.9, 0.2)).length() < 1e-5, "{b:?}");
 }

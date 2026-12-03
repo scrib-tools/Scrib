@@ -102,6 +102,7 @@ fn a_bound_static_spawns_under_a_pivot_and_is_listed_in_r0() {
     let piece = furniture.get(BOUND).expect("the bound chair is listed");
     assert_eq!(piece.cell, cell());
     assert_eq!(piece.placement.id, BOUND);
+    assert_eq!(piece.class, RecordId::new("chair"));
     residency(&mut app, &bound, false);
     assert!(app.world().resource::<Furniture>().is_empty(), "unlisted when it leaves R0");
 }

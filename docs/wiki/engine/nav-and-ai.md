@@ -114,7 +114,10 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 - **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `mw_walkers_bevy/src/slot_use.rs`): a serving `UseNear`
   claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph
   loops), walks to its entrance, is pinned on the slot frame with the loop on the `full` montage slot (wander paused,
-  senses on), and gets up and releases at the directive's end, a pre-emption or tier 0. No content pushes a `UseNear`
+  senses on), and gets up and releases at the directive's end, a pre-emption or tier 0. A movable chair whose class
+  has a use leading into the slot's verb (`chair.pull_out`, IN9b, `lead_in.rs`) is pulled out first (the use's
+  slide moves the chair body, the slot follows, the walker's claim is kept) and pushed back (`on_leave`) after the
+  exit, before the claim is released; a body without the use clip warns and sits on the unmoved chair. No content pushes a `UseNear`
   yet (schedules MA8); the console's `ai.use <tag> [radius]` does (AI14h, `use_verb.rs`: a `Script` `UseNear` at the
   selected or clicked NPC's spot, radius default `mw.ai.use_radius_m`, refused when no slot of the tag in range is one
   its body plays); counters and beds wait for their clips (AN30). Lying in a bed

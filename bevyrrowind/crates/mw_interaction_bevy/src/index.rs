@@ -14,6 +14,7 @@ use sf_coords::WorldTransform;
 use sf_interaction::{Frame, InteractableDef, InvalidReason};
 use sf_interaction_bevy::{Furniture, FurniturePivot, FurnitureRested, IndexChange, InteractionData};
 use sf_physics_bevy::PhysicsBodySource;
+use sf_records::RecordId;
 use sf_tunables_bevy::{Id, Tunables};
 use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementId};
 use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx};
@@ -192,16 +193,18 @@ pub(crate) fn activated(world: &mut World, cx: &ActivateCx<'_>, placement: &Inde
         *world.get_resource_or_init::<IndexLog>().0.entry(key).or_default() += 1;
     }
     world.get_resource_or_init::<ResidentFurniture>().0.insert(p.id, resident);
-    if movable(world, p) {
-        world.get_resource_or_init::<Furniture>().list(cx.worldspace, cx.cell, p.clone());
+    if let Some(class) = movable(world, p) {
+        world.get_resource_or_init::<Furniture>().list(cx.worldspace, cx.cell, p.clone(), class);
     }
 }
 
-/// Whether `p` is movable furniture (`IN6a`): not an item (items have their own body and pivot) and
-/// its record binds a prop class (the base mod's `object_use.ron` bindings), so a use can move it.
-fn movable(world: &World, p: &Placement) -> bool {
-    let item = world.get_resource::<PhysicsBodySource>().is_some_and(|b| b.items.is_item(p));
-    !item && world.get_resource::<InteractionData>().is_some_and(|d| d.prop_class(&crate::data::facts(p)).is_some())
+/// The prop class of movable furniture `p` (`IN6a`): not an item (items have their own body and pivot) and its
+/// record binds a prop class (the base mod's `object_use.ron` bindings), so a use can move it.
+fn movable(world: &World, p: &Placement) -> Option<RecordId> {
+    if world.get_resource::<PhysicsBodySource>().is_some_and(|b| b.items.is_item(p)) {
+        return None;
+    }
+    world.get_resource::<InteractionData>()?.prop_class(&crate::data::facts(p)).cloned()
 }
 
 /// A moved piece rested: its resident entry takes the pose, so a re-insert (the sit switch, a data
@@ -299,7 +302,7 @@ impl PlacementSpawner for FurnitureHook {
     /// and rotation (scale stays on the visuals), so its visuals follow a promoted body.
     fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, placement: &IndexedPlacement) -> u32 {
         let p = &placement.placement;
-        if !movable(world, p) {
+        if movable(world, p).is_none() {
             return self.0.spawn(world, cx, placement);
         }
         let origin = p.transform.pos.offset(-cx.local.translation);
