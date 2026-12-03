@@ -149,3 +149,24 @@ fn the_grip_lab_npc_reaches_the_bucket_and_the_player() {
     let to_player = path(end, spawn("start"));
     assert_eq!(to_player.status, PathStatus::Complete, "bucket -> player");
 }
+
+/// BG-212: the lab's furniture stands on the floor (its model's lowest visible point at the ground, within 2 cm),
+/// not sunk into it: a `placed` entry puts the model's origin at `at`.
+#[test]
+fn the_grip_lab_furniture_stands_on_the_floor() {
+    let level = level();
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("the install mounts").vfs;
+    let content = mw_records::load(&vfs, &install.game_files()).expect("the records load");
+    for (p, def) in crate::level::actors::resolve_placed(&level, &content.db).iter().zip(&level.placed) {
+        let Some(name @ ("chair" | "stool")) = def.name.as_deref() else { continue };
+        let model = mw_nif::load(&vfs.read(p.model.as_ref().expect("a mesh")).expect("reads")).expect("parses");
+        let (lo, _) = mw_nif::visible_bounds(&model).expect("visible geometry");
+        let bottom = def.at.y + lo[1];
+        println!("{name}: origin {:.3} m, bottom {bottom:.3} m", def.at.y);
+        assert!(bottom.abs() < 0.02, "{name} stands on the floor: bottom {bottom} m");
+    }
+}

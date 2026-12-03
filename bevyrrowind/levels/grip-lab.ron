@@ -36,7 +36,8 @@
         (name: "bucket", id: "misc_com_bucket_01", at: (0.5, 0.75, 0.15)),
         (name: "broom", id: "misc_com_broom_01", at: (1.05, 0.75, 0.15)),
         // Furniture beside the table, room behind each for the chair's pull-out (0.85 m behind the seat).
-        (name: "chair", id: "furn_com_r_chair_01", at: (-1.4, 0.0, 1.8)),
-        (name: "stool", id: "furn_de_p_stool_01", at: (1.4, 0.0, 1.8)),
+        // Both models' origins are at their middles: raised so their legs stand on the floor (BG-212).
+        (name: "chair", id: "furn_com_r_chair_01", at: (-1.4, 0.642, 1.8)),
+        (name: "stool", id: "furn_de_p_stool_01", at: (1.4, 0.323, 1.8)),
     ],
 )

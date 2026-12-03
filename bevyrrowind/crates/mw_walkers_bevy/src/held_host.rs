@@ -26,7 +26,9 @@
 //! game's interaction crate) inserts the use's inputs with a [`HeldHost`]. Then:
 //! - [`sample`] (`Update`, before the runtime's step): the bones of the last drawn pose into `HolderBones`, the
 //!   use clip's marks and playhead into `UseClock`. The playhead is the host's clock from the use's start
-//!   (looping the clip's loop section), so the clip and the marks never disagree.
+//!   (looping the clip's loop section), so the clip and the marks never disagree. A one-shot clip (no loop
+//!   section) with no `release` mark is stopped at its end, warned once (BG-213: a bake without the marks left
+//!   the pull-out running forever, the body stuck reaching for the chair).
 //! - [`drive_clip`] (`PostUpdate`, Probe): the use clip on the graph's upper-body montage slot (or the full
 //!   body, per the use's `layer`), driven by that playhead.
 //! - [`place`] (`PostUpdate`, after Evaluate and the hosts' `Drawn`): the prop on this frame's hand bone (or its
@@ -50,8 +52,8 @@ use sf_interaction_bevy::sf_interaction::TagId;
 use sf_interaction_bevy::sf_interaction::data::ObjectFacts;
 use sf_interaction_bevy::sf_interaction::object_use::Bounds;
 use sf_interaction_bevy::{
-    ActiveUse, CARRY_USE, HeldProp, InteractionData, InteractionSettings, ObjectUseData, ObjectUseSystems, ObjectUser, StartUse, UseClock,
-    UseEnded, UseOutcome, UseWarning,
+    ActiveUse, CARRY_USE, HeldProp, InteractionData, InteractionSettings, ObjectUseData, ObjectUseSystems, ObjectUser, StartUse, StopUse,
+    UseClock, UseEnded, UseOutcome, UseWarning,
 };
 use sf_physics_bevy::sf_physics::{BodyId, PhysicsWorld};
 use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, PhysicsSystems};
@@ -61,7 +63,7 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::object_use::{LEFT, RIGHT};
 use sf_interaction_bevy::sf_interaction::Frame;
 use sf_interaction_bevy::sf_interaction::object_use::{HandFrame, ObjectUseTable};
-use sf_interaction_bevy::sf_interaction::use_run::UseTimeline;
+use sf_interaction_bevy::sf_interaction::use_run::{MARK_RELEASE, UseTimeline};
 use sf_interaction_bevy::{HandPoseMiss, HolderBones, PropPlacement, UseHands, UseProp, hand_pose_rotations, use_timeline};
 
 /// The skeleton family of the pack's humanoid bodies (`sf.anim.hand_frame` record id in the base mod's
@@ -265,6 +267,8 @@ pub struct HeldHost {
     layer: UseLayer,
     /// Seconds since the use started.
     now: f32,
+    /// A one-shot clip with no `release` mark was stopped at its end (once per use).
+    stopped_at_end: bool,
     /// The montage slot the clip plays in.
     playing: Option<SlotId>,
     /// The prop rides the hand pose ([`HeldAttach`] is `Some`).
@@ -304,9 +308,15 @@ type SampleBody<'a> = (
 
 /// Bones and clock in (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub fn sample(time: Res<Time>, data: Res<ObjectUseData>, mut bodies: Query<SampleBody>, animators: Query<&Animator>) {
+pub fn sample(
+    time: Res<Time>,
+    data: Res<ObjectUseData>,
+    mut bodies: Query<(Entity, SampleBody)>,
+    animators: Query<&Animator>,
+    mut stops: MessageWriter<StopUse>,
+) {
     let table = data.table();
-    for (drawn, user, mut space, mut bones, mut clock, mut host, active) in &mut bodies {
+    for (holder, (drawn, user, mut space, mut bones, mut clock, mut host, active)) in &mut bodies {
         let Ok(a) = animators.get(drawn.animator) else { continue };
         if let Some(hands) = table.frames.get(&user.skeleton) {
             sample_bones(a, hands, drawn.frame, drawn.scale, &mut space, &mut bones);
@@ -327,9 +337,18 @@ pub fn sample(time: Res<Time>, data: Res<ObjectUseData>, mut bodies: Query<Sampl
             host.clip = u.and_then(|u| use_clip(a, &u.clips.0));
             host.layer = u.map_or(UseLayer::Upper, |u| u.layer);
             host.now = 0.0;
+            host.stopped_at_end = false;
             clock.timeline = host.clip.as_ref().map(|c| c.timeline.clone());
         }
         clock.now = host.clip.as_ref().map_or(host.now, |c| c.time(host.now));
+        if let Some(c) = host.clip.as_ref().filter(|c| c.loop_range.is_none() && c.timeline.time_of(MARK_RELEASE).is_none())
+            && host.now >= c.timeline.duration
+            && !host.stopped_at_end
+        {
+            warn!("object use {}: its clip has no `release` mark; stopped at the clip's end (re-bake?)", active.use_id.as_str());
+            host.stopped_at_end = true;
+            stops.write(StopUse { holder });
+        }
     }
 }
 

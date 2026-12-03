@@ -57,12 +57,12 @@ const OPEN_MIN: u64 = 8 * 60;
 const UNTIL_MIN: u64 = 9 * 60;
 
 /// The walk for every reference; the use clips with their marks (contact at 0.2 s, release at 0.8 s).
-struct Clips(sf_anim::Clip);
+struct Clips(sf_anim::Clip, bool);
 
 impl CompileSource for Clips {
     fn clip(&mut self, reference: &str) -> Result<(ProductKey, sf_anim::Clip), String> {
         let mut clip = self.0.clone();
-        if reference == PULL || reference == PUSH {
+        if self.1 && (reference == PULL || reference == PUSH) {
             clip.events = vec![
                 Event::point(0.1, "attach"),
                 Event::point(0.2, "contact.left"),
@@ -79,6 +79,11 @@ impl CompileSource for Clips {
 
 /// A walk under the full-body montage slot; slot clips: the seat loop and `uses`.
 fn asset(uses: &[&str]) -> Arc<AnimAsset> {
+    asset_marked(uses, true)
+}
+
+/// [`asset`], its use clips with their marks or (`marked` false) with none, as a stale bake left them (BG-213).
+fn asset_marked(uses: &[&str], marked: bool) -> Arc<AnimAsset> {
     let skeleton = biped();
     let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
     let walk = cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).unwrap();
@@ -88,7 +93,7 @@ fn asset(uses: &[&str]) -> Arc<AnimAsset> {
         mw_graphs::build::slots::FULL,
         names.join(", ")
     );
-    let mut source = Clips(walk);
+    let mut source = Clips(walk, marked);
     let graph = compile_str("npc", &ron, &skeleton, &mut source).unwrap();
     let clips = graph.clips.iter().map(|c| Arc::new(source.clip(&c.reference).unwrap().1)).collect();
     Arc::new(AnimAsset::new(Arc::new(skeleton), Arc::new(graph), clips).unwrap())
@@ -143,8 +148,13 @@ fn setup() -> (App, BodyId) {
 /// A wanderer 1 m south of home whose body plays `uses`, its stack: the wander, then a schedule `UseNear` of the
 /// chairs until 09:00.
 fn spawn_user(app: &mut App, uses: &[&str]) -> Entity {
+    spawn_user_with(app, Animator::new(asset(uses)))
+}
+
+/// [`spawn_user`] drawn by `animator`.
+fn spawn_user_with(app: &mut App, animator: impl Bundle) -> Entity {
     let e = spawn_wanderer(app, &nav_ws(), home().offset(Vec3::new(1.0, 0.0, 1.0)), 1, 8);
-    let body = app.world_mut().spawn(Animator::new(asset(uses))).id();
+    let body = app.world_mut().spawn(animator).id();
     app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(body);
     let now = GameTime::from(GameInstant::from_minutes(OPEN_MIN));
     let mut stack = DirectiveStack::new(ActorKey(1), now);
@@ -255,10 +265,14 @@ const SLOT_A: SlotRef = SlotRef { placement: PlacementId(1), slot: 0 };
 /// The harness with [`crate::lead_in::seat_leads`] over walker bodies (the player's host is the same system over its
 /// avatar feed), and a body that plays `uses` with chair A's pull-out asked of it.
 fn seat_lead_setup(uses: &[&str]) -> (App, BodyId, Entity) {
+    seat_lead_setup_with(asset(uses))
+}
+
+fn seat_lead_setup_with(asset: Arc<AnimAsset>) -> (App, BodyId, Entity) {
     let (mut app, body) = setup();
     app.add_systems(bevy_app::FixedUpdate, crate::lead_in::seat_leads::<Mover>);
     let e = spawn_wanderer(&mut app, &nav_ws(), home().offset(Vec3::new(1.0, 0.0, 1.0)), 1, 8);
-    let anim = app.world_mut().spawn(Animator::new(asset(uses))).id();
+    let anim = app.world_mut().spawn(Animator::new(asset)).id();
     app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(anim);
     let seat = app.world().resource::<InteractionIndex>().0.get(SLOT_A).unwrap().world.rotation;
     let lead = SeatLead { slot: SLOT_A, use_id: RecordId::new("chair.pull_out"), seat, leave: false, done: None };
@@ -339,4 +353,58 @@ fn a_seat_lead_removed_mid_use_stops_the_pull_where_it_is() {
     assert!(off > 0.05 && off < 0.4 - 1e-3, "stopped part way: {off} m");
     assert_eq!(app.world().resource::<Rested>().0.len(), 1, "rested where it stopped");
     assert!(app.world().get::<crate::lead_in::SeatLeadRun>(e).is_none());
+}
+
+// --- BG-213: the chain on the last bake's clips (the game's graph and marks, posed by the animation plugin) --------
+
+/// The harness with the animation plugin; the walker drawn by the baked humanoid (`None`: no install or bake).
+fn real_setup() -> Option<(App, BodyId, Entity)> {
+    let asset = super::held_real_tests::baked_humanoid()?;
+    let (mut app, body) = setup();
+    app.add_plugins(sf_anim_bevy::SfAnimPlugin);
+    let npc = spawn_user_with(&mut app, (Animator::new(asset), sf_anim_bevy::AnimLod::forced(sf_anim_bevy::AnimTier::A0)));
+    Some((app, body, npc))
+}
+
+/// BG-213, NPC side on the real clips: walk to the stand spot, pull the chair out (the clip's own marks end the
+/// use), walk round to the moved entrance, sit; at the window's end stand, push it back, release the claim.
+#[test]
+fn on_the_baked_clips_an_npc_pulls_out_sits_stands_and_pushes_in() {
+    let Some((mut app, body, npc)) = real_setup() else { return };
+    let start = chair_at(&app, body);
+    feet_at_start(&mut app, npc, "chair.pull_out", 30 * HZ, |_| {}).expect("the pull never started");
+    let pulled_in = run_until_seated(&mut app, &[npc], 30).expect("never sat after the pull");
+    let moved = start.pos.delta_f32(chair_at(&app, body).pos);
+    println!("seated {pulled_in} ticks ({HZ} Hz) after the pull started; chair moved {moved}");
+    assert!(moved.length() > 0.1, "the clip pulled the chair out: {moved}");
+    assert_eq!(app.world().resource::<Rested>().0.len(), 1, "one rest");
+    app.world_mut().resource_mut::<GameClock>().now = GameInstant::from_minutes(UNTIL_MIN + 1);
+    feet_at_start(&mut app, npc, "chair.push_in", 10 * HZ, |_| {}).expect("the push never started");
+    let mut released = None;
+    for tick in 0..8 * HZ {
+        app.update();
+        if !holds_claim(&app) {
+            released = Some(tick);
+            break;
+        }
+    }
+    let tick = released.expect("the claim was never released: the push-in never ended");
+    let back = chair_at(&app, body).pos.delta_f32(start.pos).length();
+    println!("push-in over in {tick} ticks, chair {back:.3} m from where it stood");
+    assert!(back < 0.02, "pushed back where it stood: {back} m off");
+    assert!(app.world().get::<ActiveUse>(npc).is_none(), "no use left running");
+}
+
+/// BG-213: a pull-out clip with no `release` mark (a stale bake) is stopped at its clip's end by the host: the lead is
+/// done and nothing keeps running (it used to run forever, the body stuck reaching for the chair).
+#[test]
+fn a_seat_lead_whose_clip_has_no_release_mark_ends_at_the_clip_end() {
+    let (mut app, _, e) = seat_lead_setup_with(asset_marked(&[PULL, PUSH], false));
+    let mut ticks = 0;
+    while lead_done(&app, e).is_none() && ticks < 10 * HZ {
+        app.update();
+        ticks += 1;
+    }
+    assert!(lead_done(&app, e).is_some(), "the lead never ended");
+    assert!(app.world().get::<ActiveUse>(e).is_none(), "no use left running");
 }

@@ -252,6 +252,11 @@ last (IN9).
 - **Not built:** the alignment is straight, not pathed (a user in front of the chair glides around it, through its
   collider); the player's input is not locked while aligning.
 
+- **BG-213 (2026-12-03, agent 7).** The in-game stuck pull-out was a bake whose use clips had lost their marks
+  (BG-214): no `release`, so the use never ended. The held host now stops a one-shot clip (no loop section) with no
+  `release` at its end, warned once; the chain is proven on the baked clips (`lead_in_tests`). Player side: the
+  walk from the stand spot to the moved entrance is the action layer's approach rule (unproven headless).
+
 ### Keys (IN-CARRY-KEYS, owner 2026-12-01)
 
 Pick up with interact, throw with attack, put down with interact or guard; all through the controls' actions, never
