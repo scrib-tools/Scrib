@@ -163,6 +163,31 @@ last (IN9).
   cannot become an entity (its body moves, its visuals do not: BG-208); a data reload that binds or unbinds a prop
   class reaches resident pieces at their next activation.
 
+### As built (IN6b loose furniture, 2026-12-03)
+
+- **Only what IN9c needs:** a listed piece becomes a dynamic body a carrier grabs, and rests again on sleep; the
+  player's furniture carry and drag input stays open (rest of IN6). `LoosenFurniture { placement }` (framework
+  `furniture.rs`, `FurnitureSystems::Drive`): a `Resident` or `Rested` piece's `Fixed` body goes dynamic
+  (`PhysicsWorld::set_fixed_dynamic`, sf_physics, additive: a mesh collider becomes its **convex hull**, as every
+  shipped engine requires of dynamic bodies, mesh against mesh having no contacts; awake, CCD on) and moves to the
+  props' layer (a static layer meets no static); a resident one is promoted to an entity as in IN6a. State
+  `PieceState::Loose { body, layer }`. Refused `NotListed`, `NoBody`, `NotStatic` (a use moves it).
+- **Mass is data:** the class's new `mass_kg` (`sf.interact.prop_class`, validated positive; OU6's first field,
+  mod-patchable); absent, the insert path's own volume × `physics.density`, clamped to the mass range (now one
+  function, `world::simulated_mass`, shared by insert and the switch). Pack: chair 7 kg, stool 4 kg (Guess; carried,
+  not dragged, at the default Strength). No mass or density literal in code.
+- **Rest on sleep** (`FurnitureSystems::Rest`, `rest_loose`): a loose piece that is dynamic, not on the carrier's
+  `HELD` layer, and asleep is fixed where it lies (mesh and static layer back), `Rested`; then as IN6a: slots follow
+  (`IndexChange::Move`; the claims test their tolerances), overlay `move_to`, one `FurnitureRested`. `leave` fixes a
+  loose piece where it stands and writes the overlay.
+- **NPC hold** (`mw_walkers_bevy/src/npc_hold.rs`): `HoldProp`'s prop may be a piece's `FurniturePivot`; the
+  pending hold loosens it once and grabs it (`GrabBody`) when it is loose; a refused loosen refuses the hold. The
+  link takes the class from the furniture registry (`held_host::class_prop`); the class's `carry` use (pack:
+  `chair.carry`, `stool.carry`) puts it on the hands, kinematic. `LetGo { at }` puts it upright on the spot; it
+  settles, sleeps and rests there. Too heavy for the holder (a drag) is let go at once (`HoldRefused`), as for items.
+- **Not built:** player carry and drag of furniture (input, drag clip, hand IK); `move` rules and drag classes (OU6);
+  a loose piece the player's pick ray finds is carried on the spring with no use (no item link).
+
 ### As built (IN9b chair pull-out, NPC side, 2026-12-03)
 
 - **The pull-out is a use, chained to the seat by data.** The slot's object is a listed movable piece (IN6a); its
@@ -184,8 +209,18 @@ last (IN9).
   exit it runs `on_leave` from where it stands and reports the exit (releasing the claim) once the chair rested. A
   lead-in cut short (pre-empted) is stopped where it is. **No clip on the body's graph: the walker warns and sits on
   the unmoved chair** (an untimed slide would jump and never release).
-- **Not built:** the player's sit (the action layer's `SeatAim` path in `seat.rs` would wait on the same lead-in
-  through the player's held host: next slice); a navmesh check of the pulled chair's space; carving.
+- **Player side** (2026-12-03): the framework's pose-slot default (`sf_interaction_bevy/src/seat.rs`, module docs
+  "Lead-in"; `physics` feature) looks the lead-in up once on the grant (`lead_of`: listed piece, class use whose
+  `then` is the slot's verb) and, instead of the aim, puts a `SeatLead { slot, use_id, seat, leave, done }` on the
+  user (phase `LeadIn`, report `LeadIn`); the seat is offered (entry side picked on the moved chair) once the host
+  wrote `done`. A lead-in that ran leaves its `on_leave` for the exit: `SeatExited` puts the undo in a new
+  `SeatLead` (phase `LeadOut`, report `LeadOut`) and the `Release` and `Exited` wait for its `done`. A use dropped
+  while a lead runs removes it. The host is the walkers' (`mw_walkers_bevy::lead_in::seat_leads::<B: LeadBody>`, the
+  same `LeadIns` start/poll/stop): the player registers it over its avatar feed (`mw_player_bevy/src/held.rs`), so
+  the same no-clip rule holds (warns naming the family, sits on the unmoved chair; `done: Some(false)`, no undo).
+  The player's input is not locked while the pull-out plays (the body can walk off; the seat is then offered from
+  where it stands).
+- **Not built:** a navmesh check of the pulled chair's space; carving.
 
 ### Keys (IN-CARRY-KEYS, owner 2026-12-01)
 

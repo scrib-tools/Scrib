@@ -198,8 +198,8 @@ pub use fire::{
 };
 #[cfg(feature = "physics")]
 pub use furniture::{
-    Furniture, FurniturePivot, FurnitureProp, FurnitureRefusal, FurnitureRefused, FurnitureRested, FurnitureSystems, MoveFurniture, Piece,
-    PieceState, PromoteFurniture,
+    Furniture, FurniturePivot, FurnitureProp, FurnitureRefusal, FurnitureRefused, FurnitureRested, FurnitureSystems, LoosenFurniture,
+    MoveFurniture, Piece, PieceState, PromoteFurniture,
 };
 pub use focus::{FocusCandidates, FocusState, InteractInput, InteractionCommits, PlayerFocus};
 #[cfg(feature = "physics")]
@@ -214,7 +214,7 @@ pub use rules::{
     RuleCause, RuleEffect, RuleSystems,
 };
 pub use seat::{
-    EndPoseFree, EndPoseTest, InteractionUser, SeatClips, SeatLoss, SeatPhase, SeatReport, SeatStep, SeatSystems, SeatUse, SeatUses,
+    EndPoseFree, EndPoseTest, InteractionUser, SeatClips, SeatLead, SeatLoss, SeatPhase, SeatReport, SeatStep, SeatSystems, SeatUse, SeatUses,
     seat_target,
 };
 pub use states::{

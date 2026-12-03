@@ -939,3 +939,154 @@ fn the_stick_during_the_approach_gives_the_seat_back() {
     assert_eq!(clips(&app, p), None);
     assert!(!ever(&app, p, ENTER), "the enter never ran");
 }
+
+/// `IN9b` player side: a seat whose chair is a listed movable piece leads in through its class's use (the
+/// pull-out) before the offer and is undone (the push back) after the exit, before the release. The host is
+/// played by the test (it writes `done`): exact on the phases, the aim, the claim and the reports.
+#[cfg(feature = "physics")]
+mod lead {
+    use sf_interaction::data::{Vocabulary, register_kinds};
+    use sf_records::{RecordDb, RecordFormat, apply_record_file};
+    use sf_world::{Placement, PlacementClass, PlacementFlags, RecordRef, WorldspaceId};
+
+    use super::*;
+    use crate::furniture::Furniture;
+    use crate::{SeatLead, rebuild_object_use_data};
+
+    const USES: &str = r#"[
+        define(kind: "sf.interact.prop_class", id: "chair", value: (keypoints: { "back_top": "top-0.02" })),
+        define(kind: "sf.interact.use", id: "chair.pull_out", value: (
+            grips: { "main": (at: "back_top") },
+            prop_motion: slide(axis: "-z", distance: 0.4),
+            then: "slot:sit",
+            on_leave: "chair.push_in",
+            clips: "use.pull_out.chair",
+        )),
+        define(kind: "sf.interact.use", id: "chair.push_in", value: (
+            grips: { "main": (at: "back_top") },
+            prop_motion: slide(axis: "z", distance: 0.4),
+            clips: "use.push_in.chair",
+        )),
+    ]"#;
+
+    fn pull() -> RecordId {
+        RecordId::new("chair.pull_out")
+    }
+
+    fn push() -> RecordId {
+        RecordId::new("chair.push_in")
+    }
+
+    /// The seat harness with the chair listed as a movable `chair` piece and the uses loaded.
+    fn lead_app() -> App {
+        let mut app = app();
+        let mut db = RecordDb::new();
+        register_kinds(&mut db).expect("kinds");
+        let src = db.add_source("base", &[]);
+        let outcome = apply_record_file(&mut db, src, USES, RecordFormat::Ron).expect("parses");
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        assert!(rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default()));
+        let placement = Placement {
+            id: CHAIR,
+            base: RecordRef::new("stat", "chair_01"),
+            model: None,
+            transform: sf_coords::WorldTransform::IDENTITY,
+            class: PlacementClass::Static,
+            flags: PlacementFlags::empty(),
+        };
+        app.world_mut().resource_mut::<Furniture>().list(&WorldspaceId::new("test"), glam::IVec3::ZERO, placement, RecordId::new("chair"));
+        app
+    }
+
+    fn lead(app: &App, e: Entity) -> Option<SeatLead> {
+        app.world().get::<SeatLead>(e).cloned()
+    }
+
+    fn phase(app: &App) -> Option<SeatPhase> {
+        app.world().resource::<SeatUses>().get(player()).map(|u| u.phase)
+    }
+
+    fn finish(app: &mut App, e: Entity, ran: bool) {
+        app.world_mut().get_mut::<SeatLead>(e).expect("a lead").done = Some(ran);
+    }
+
+    /// A player who asked the chair: the claim granted, the pull-out handed to the host, nothing offered.
+    fn leading() -> (App, Entity) {
+        let mut app = lead_app();
+        let p = spawn(&mut app, 1, Vec3::ZERO, player(), PLAYER, 30);
+        frames(&mut app, 10);
+        app.world_mut().write_message(sit_command());
+        frames(&mut app, 2);
+        assert_eq!(claim(&app), Some((player(), Phase::Reserved)));
+        assert_eq!(phase(&app), Some(SeatPhase::LeadIn));
+        let l = lead(&app, p).expect("the pull-out goes to the host");
+        assert_eq!((l.slot, l.use_id, l.leave, l.done), (SLOT, pull(), false, None));
+        assert!((l.seat.dot(Quat::from_rotation_y(PI))).abs() > 0.9999, "the seat's facing: {:?}", l.seat);
+        // Nothing is offered while the host runs it.
+        frames(&mut app, 20);
+        assert_eq!(aim(&app, p), None);
+        assert_eq!(clips(&app, p), None);
+        assert_eq!(mov(&app, p), RuleKey::of("loco"));
+        assert_eq!(steps(&app, player(), p), vec![SeatStep::Asked, SeatStep::LeadIn(pull())]);
+        (app, p)
+    }
+
+    #[test]
+    fn the_pull_out_runs_before_the_seat_is_offered_and_the_push_back_before_the_release() {
+        let (mut app, p) = leading();
+        finish(&mut app, p, true);
+        assert!(until(&mut app, 120, |a| mov(a, p) == RuleKey::of(LOOP)), "sat: {:?}", mov(&app, p));
+        frames(&mut app, 2);
+        assert_eq!(lead(&app, p), None, "removed once done");
+        assert_eq!(claim(&app), Some((player(), Phase::Occupied)));
+        assert_eq!(steps(&app, player(), p), vec![SeatStep::Asked, SeatStep::LeadIn(pull()), offered(), SeatStep::Entered]);
+
+        // Stand up: the push back goes to the host, the slot stays held.
+        app.world_mut().resource_mut::<Presses>().0.push((p, ActionClass::Jump));
+        assert!(until(&mut app, 120, |a| lead(a, p).is_some()), "the push back is asked");
+        let l = lead(&app, p).unwrap();
+        assert_eq!((l.use_id, l.leave, l.done), (push(), true, None));
+        frames(&mut app, 20);
+        assert_eq!(phase(&app), Some(SeatPhase::LeadOut { release: true }));
+        assert_eq!(claim(&app).map(|c| c.0), Some(player()), "held until the push back is done");
+        assert_eq!(aim(&app, p), None);
+        assert_eq!(clips(&app, p), None);
+        assert_eq!(steps(&app, player(), p).last(), Some(&SeatStep::LeadOut(push())));
+
+        finish(&mut app, p, true);
+        frames(&mut app, 2);
+        assert_eq!(claim(&app), None);
+        assert_eq!(lead(&app, p), None);
+        assert_eq!(phase(&app), None);
+        assert_eq!(
+            steps(&app, player(), p),
+            vec![SeatStep::Asked, SeatStep::LeadIn(pull()), offered(), SeatStep::Entered, SeatStep::LeadOut(push()), SeatStep::Exited]
+        );
+    }
+
+    #[test]
+    fn a_pull_out_that_never_ran_sits_on_the_unmoved_chair_and_nothing_is_pushed_back() {
+        let (mut app, p) = leading();
+        finish(&mut app, p, false);
+        assert!(until(&mut app, 120, |a| mov(a, p) == RuleKey::of(LOOP)), "sat: {:?}", mov(&app, p));
+        app.world_mut().resource_mut::<Presses>().0.push((p, ActionClass::Jump));
+        assert!(until(&mut app, 120, |a| mov(a, p) == RuleKey::of("loco")), "stood: {:?}", mov(&app, p));
+        frames(&mut app, 2);
+        assert_eq!(claim(&app), None);
+        assert_eq!(lead(&app, p), None);
+        assert_eq!(
+            steps(&app, player(), p),
+            vec![SeatStep::Asked, SeatStep::LeadIn(pull()), offered(), SeatStep::Entered, SeatStep::Exited]
+        );
+    }
+
+    #[test]
+    fn a_claim_lost_during_the_pull_out_drops_the_use_and_its_lead() {
+        let (mut app, p) = leading();
+        app.world_mut().write_message(IndexChange::Remove { placement: CHAIR, reason: InvalidReason::OwnerDestroyed });
+        frames(&mut app, 2);
+        assert_eq!(phase(&app), None);
+        assert_eq!(lead(&app, p), None, "the host stops the use");
+        assert_eq!(steps(&app, player(), p).last(), Some(&SeatStep::Lost(SeatLoss::Claim)));
+    }
+}

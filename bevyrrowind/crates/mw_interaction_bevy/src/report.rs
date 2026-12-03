@@ -64,6 +64,8 @@ pub(crate) fn seat_line(r: &SeatReport) -> (bool, String) {
             let yaw = yaw_off.to_degrees();
             (false, format!("seat: {user} offered {seat}: entry {entry}, feet {feet_to_seat_m:.2} m from the seat, yaw off {yaw:.0} deg"))
         }
+        SeatStep::LeadIn(id) => (false, format!("seat: {user} runs {} on {seat} before sitting", id.as_str())),
+        SeatStep::LeadOut(id) => (false, format!("seat: {user} runs {} on {seat} after standing up", id.as_str())),
         SeatStep::Approaching => (false, format!("seat: {user} walks to {seat}")),
         SeatStep::Entered => (false, format!("seat: {user} entered {seat}")),
         SeatStep::Exited => (false, format!("seat: {user} exited {seat}")),

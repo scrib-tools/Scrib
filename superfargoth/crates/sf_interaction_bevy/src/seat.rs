@@ -38,6 +38,16 @@
 //!    later `SeatExited` writes nothing (the hold is gone already). A lost def, frame or index row
 //!    with the claim still held writes its `Release` at the loss, then goes the same way.
 //!
+//! **Lead-in** (`IN9b`, interaction-carry.md "Chair pull-out", "As built (`IN9b`)"): with the `physics`
+//! feature, a slot whose object is a listed movable piece (`furniture::Furniture`) whose class has a use leading
+//! into the slot's verb (`furniture::lead_in`: the chair's `pull_out`, `then: slot:sit`) is not offered on the
+//! grant: the use goes to the host as a [`SeatLead`] on the user (phase [`SeatPhase::LeadIn`], no aim, report
+//! [`SeatStep::LeadIn`]); the host runs it on the body (the game's held host) and writes `done` once it ended
+//! and the piece rested. Then the entry side is picked on the moved object and the seat offered as above. A
+//! lead-in that ran leaves its `on_leave` use (the push back) for the exit: `SeatExited` then puts that use in a
+//! new [`SeatLead`] (phase [`SeatPhase::LeadOut`], [`SeatStep::LeadOut`]) and the `Release` and `Exited` wait for
+//! its `done`. A use dropped while a lead runs removes the [`SeatLead`] (the host stops the use where it is).
+//!
 //! **Clips** ([`SeatClips`]): from the offer on, the user carries the slot's clip family, band (cm)
 //! and the enter and exit sides, for the animation side to pick its clip set (the anim contract:
 //! `<family>.b<band cm>.{enter.<side>, loop, exit.<side>}`); the exit side follows [`pick_exit`]
@@ -79,6 +89,7 @@ use sf_interaction::{
     ClipFamily, Entrance, Frame, InteractableDef, Op, Request, Side, SlotDef, SlotKind, SlotRef, SlotTerms, TagId, UserKey, VerbTarget, compose, pick_entrance,
     pick_exit, to_local,
 };
+use sf_records::RecordId;
 use sf_script_bevy::sf_script::Handle;
 use sf_world::PlacementId;
 use smallvec::SmallVec;
@@ -138,6 +149,13 @@ fn band_cm(band: f32) -> u16 {
     }
 }
 
+/// Removes `entity`'s [`SeatLead`] (the host stops a use it runs).
+fn clear_lead(commands: &mut Commands, entity: Entity) {
+    if let Ok(mut e) = commands.get_entity(entity) {
+        e.try_remove::<SeatLead>();
+    }
+}
+
 /// Removes `entity`'s [`SeatClips`] if it has them.
 fn clear_clips(commands: &mut Commands, entity: Entity, has: bool) {
     if has && let Ok(mut e) = commands.get_entity(entity) {
@@ -169,6 +187,44 @@ impl Default for EndPoseFree {
     }
 }
 
+/// A use the host runs on a seat user's body before the seat is offered (the lead-in) or after it was left
+/// (its undo), module docs "Lead-in". Framework-inserted, host-advanced (`done`), framework-removed.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct SeatLead {
+    pub slot: SlotRef,
+    /// The use to run on the slot's object (`slot.placement`).
+    pub use_id: RecordId,
+    /// The seat's world facing: the use's prop frame (interaction-object-use.md "Seat frame").
+    pub seat: Quat,
+    /// The undo after the exit (`on_leave`), not the lead-in.
+    pub leave: bool,
+    /// Host-written: `Some(ran)` once the use is over and the piece rested where the index has it; `ran` is
+    /// whether the runtime ran it (a lead-in that never ran has nothing to undo).
+    pub done: Option<bool>,
+}
+
+/// What the lead-in lookup reads: the object-use table and, with `physics`, the furniture registry.
+#[cfg(feature = "physics")]
+pub(crate) type LeadSource<'w> = (Option<Res<'w, crate::ObjectUseData>>, Option<Res<'w, crate::furniture::Furniture>>);
+/// What the lead-in lookup reads (no furniture without `physics`: never a lead-in).
+#[cfg(not(feature = "physics"))]
+pub(crate) type LeadSource<'w> = Option<Res<'w, crate::ObjectUseData>>;
+
+/// The use leading into `slot` (of verb `verb`) and its undo, if its object is a listed movable piece.
+#[cfg(feature = "physics")]
+fn lead_of(source: &LeadSource, slot: SlotRef, verb: TagId) -> Option<(RecordId, Option<RecordId>)> {
+    let (data, furniture) = source;
+    let piece = furniture.as_deref()?.get(slot.placement)?;
+    let u = crate::furniture::lead_in(data.as_deref()?.table(), &piece.class, verb)?;
+    Some((u.id.clone(), u.on_leave.clone()))
+}
+
+#[cfg(not(feature = "physics"))]
+#[allow(clippy::unnecessary_wraps, reason = "the physics build's signature")]
+fn lead_of(_: &LeadSource, _: SlotRef, _: TagId) -> Option<(RecordId, Option<RecordId>)> {
+    None
+}
+
 /// Where a seat use is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeatPhase {
@@ -176,16 +232,21 @@ pub enum SeatPhase {
     Asked,
     /// The claim is the user's; the entry side is picked at the next offer step.
     Granted,
+    /// The claim is the user's; the host runs the lead-in ([`SeatLead`]); offered once it is done.
+    LeadIn,
     /// The slot is in the user's [`SeatAim`]; the enter may be running.
     Offered,
     /// The body sat (`SeatEntered`); the claim is (or turns) Occupied.
     Seated,
     /// The claim was lost while seated: the aim is clear, the stand-up runs, `SeatExited` ends it.
     Leaving,
+    /// The body stood up; the host runs the lead-in's undo ([`SeatLead`]); then the claim is released (when
+    /// `release`: it was still held at the exit) and the use ends.
+    LeadOut { release: bool },
 }
 
 /// One user's seat use.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SeatUse {
     pub entity: Entity,
     pub slot: SlotRef,
@@ -194,6 +255,10 @@ pub struct SeatUse {
     pub entry: Option<Side>,
     /// The feet when the claim was granted (world): the exit when no entrance is free.
     pub from: Vec3,
+    /// Whether the lead-in was looked for (`IN9b`, once per use).
+    pub lead_checked: bool,
+    /// The lead-in's undo and the seat facing it runs in, once a lead-in ran (the exit runs it).
+    pub on_leave: Option<(RecordId, Quat)>,
 }
 
 /// Every user's current seat use, at most one each.
@@ -251,6 +316,11 @@ pub enum SeatStep {
         /// The slot's yaw minus the body's, radians in [-pi, pi].
         yaw_off: f32,
     },
+    /// The lead-in use goes to the host ([`SeatLead`]): the seat is offered once it is done.
+    LeadIn(RecordId),
+    /// The body stood up; the lead-in's undo goes to the host: the slot is released and the use ends
+    /// (`Exited`) once it is done.
+    LeadOut(RecordId),
     /// The action layer started the approach walk ([`crate::SIT_APPROACH`]): the body walks to the
     /// enter clip's start pose; the use stays offered.
     Approaching,
@@ -415,7 +485,7 @@ pub(crate) fn seat_requests(
             out.write(request(user, Op::Claim { slot, terms, tags: user.tags.clone() }));
             (SeatPhase::Asked, SeatStep::Asked)
         };
-        let u = SeatUse { entity, slot, phase, entry: None, from: Vec3::ZERO };
+        let u = SeatUse { entity, slot, phase, entry: None, from: Vec3::ZERO, lead_checked: false, on_leave: None };
         reports.write(report(user.user, &u, step));
         seats.0.insert(user.user, u);
     }
@@ -431,7 +501,8 @@ pub(crate) fn seat_offers(
     defs: Res<InteractionDefs>,
     free: Res<EndPoseFree>,
     users: Query<&InteractionUser>,
-    mut bodies: Query<(&ActionBody, &mut SeatAim, Option<&mut SeatClips>)>,
+    mut bodies: Query<(&ActionBody, &mut SeatAim, Option<&mut SeatClips>, Option<&SeatLead>)>,
+    leads: LeadSource,
     mut seats: ResMut<SeatUses>,
     mut out: MessageWriter<ClaimRequest>,
     mut reports: MessageWriter<SeatReport>,
@@ -454,14 +525,20 @@ pub(crate) fn seat_offers(
     let free = &*free.0;
     seats.0.retain(|key, u| {
         let user = users.get(u.entity).ok().filter(|i| i.user == *key);
-        let Some(((body, mut aim, mut clips), user)) = bodies.get_mut(u.entity).ok().zip(user) else {
+        let Some(((body, mut aim, mut clips, lead), user)) = bodies.get_mut(u.entity).ok().zip(user) else {
             // The character is gone (or no longer this user): let the slot go.
             out.write(ClaimRequest(Request { user: *key, priority: u8::MAX, op: Op::Release }));
             clear_clips(&mut commands, u.entity, true);
+            clear_lead(&mut commands, u.entity);
             reports.write(report(*key, u, SeatStep::UserGone));
             return false;
         };
         if u.phase == SeatPhase::Asked {
+            return true;
+        }
+        // The undo runs after the exit: the events step ends the use.
+        if matches!(u.phase, SeatPhase::LeadOut { .. }) {
+            aim.0 = None;
             return true;
         }
         let (def, object, slot_world) = match placed(*key, u.slot, &claims, &defs, &frames, &index) {
@@ -483,6 +560,7 @@ pub(crate) fn seat_offers(
                     }
                     _ => {
                         clear_clips(&mut commands, u.entity, clips.is_some());
+                        clear_lead(&mut commands, u.entity);
                         reports.write(report(*key, u, SeatStep::Lost(loss)));
                         false
                     }
@@ -494,6 +572,11 @@ pub(crate) fn seat_offers(
             return true;
         }
         let slot_def = &def.slots[usize::from(u.slot.slot)];
+        let (slot, verb) = (u.slot, slot_def.verb.verb);
+        if lead_step(*key, u, lead, || lead_of(&leads, slot, verb), slot_world.rotation, &mut commands, &mut reports) {
+            aim.0 = None;
+            return true;
+        }
         let feet = feet_of(body);
         let valid = |e: &Entrance| free(e, &entrance_frame(&object, &slot_world, e));
         if u.phase == SeatPhase::Granted {
@@ -514,18 +597,7 @@ pub(crate) fn seat_offers(
         }
         let exit_entrance = u.entry.and_then(|side| pick_exit(slot_def, side, valid));
         let exit_side = exit_entrance.map_or(Side::Front, |e| e.side);
-        match clips.as_deref_mut() {
-            Some(c) if c.exit != exit_side => c.exit = exit_side,
-            Some(_) => {}
-            None => {
-                commands.entity(u.entity).insert(SeatClips {
-                    family: slot_def.clips.clone(),
-                    band_cm: band_cm(slot_def.band),
-                    enter: u.entry.unwrap_or(Side::Front),
-                    exit: exit_side,
-                });
-            }
-        }
+        keep_clips(&mut commands, u.entity, clips.as_deref_mut(), slot_def, u.entry, exit_side);
         let exit = exit_entrance
             .map_or(u.from, |e| compose(&object, &Frame { translation: e.approach, rotation: Quat::IDENTITY }).translation);
         let feet = body.loco.position;
@@ -540,20 +612,76 @@ pub(crate) fn seat_offers(
     });
 }
 
+/// The user's [`SeatClips`] for the offered seat: inserted once, the exit side kept current.
+fn keep_clips(commands: &mut Commands, entity: Entity, clips: Option<&mut SeatClips>, slot: &SlotDef, entry: Option<Side>, exit: Side) {
+    match clips {
+        Some(c) if c.exit != exit => c.exit = exit,
+        Some(_) => {}
+        None => {
+            let enter = entry.unwrap_or(Side::Front);
+            commands.entity(entity).insert(SeatClips { family: slot.clips.clone(), band_cm: band_cm(slot.band), enter, exit });
+        }
+    }
+}
+
+/// The lead-in part of the offer step (module docs "Lead-in"): true while the seat is not offered. A lead-in done
+/// goes back to `Granted` (its undo kept only if it ran); a first grant looks the lead-in up once (`find`), hands
+/// it to the host and reports it.
+fn lead_step(
+    key: UserKey,
+    u: &mut SeatUse,
+    lead: Option<&SeatLead>,
+    find: impl FnOnce() -> Option<(RecordId, Option<RecordId>)>,
+    seat: Quat,
+    commands: &mut Commands,
+    reports: &mut MessageWriter<SeatReport>,
+) -> bool {
+    if u.phase == SeatPhase::LeadIn {
+        let Some(ran) = lead.and_then(|l| l.done) else { return true };
+        clear_lead(commands, u.entity);
+        if !ran {
+            u.on_leave = None;
+        }
+        u.phase = SeatPhase::Granted;
+    }
+    if u.phase != SeatPhase::Granted || u.lead_checked {
+        return false;
+    }
+    u.lead_checked = true;
+    let Some((use_id, on_leave)) = find() else { return false };
+    commands.entity(u.entity).insert(SeatLead { slot: u.slot, use_id: use_id.clone(), seat, leave: false, done: None });
+    u.on_leave = on_leave.map(|id| (id, seat));
+    u.phase = SeatPhase::LeadIn;
+    reports.write(report(key, u, SeatStep::LeadIn(use_id)));
+    true
+}
+
 /// Step 3: the body's seat events into occupy and release.
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn seat_events(
-    mut characters: Query<(&ActionCharacter, &InteractionUser, &mut SeatAim)>,
+    mut characters: Query<(&ActionCharacter, &InteractionUser, &mut SeatAim, Option<&SeatLead>)>,
     mut seats: ResMut<SeatUses>,
     mut out: MessageWriter<ClaimRequest>,
     mut reports: MessageWriter<SeatReport>,
     mut commands: Commands,
 ) {
     seats.0.retain(|key, seat| {
-        let Ok((c, user, mut aim)) = characters.get_mut(seat.entity) else { return true };
+        let Ok((c, user, mut aim, lead)) = characters.get_mut(seat.entity) else { return true };
         // Always queued (no presence check): ordered after a same-tick insert from the offer step.
         if user.user != *key {
             return true;
+        }
+        // The lead-in's undo is done (or its lead gone): the slot is released and the use ends.
+        if let SeatPhase::LeadOut { release } = seat.phase {
+            if lead.is_some_and(|l| l.done.is_none()) {
+                return true;
+            }
+            clear_lead(&mut commands, seat.entity);
+            if release {
+                out.write(request(user, Op::Release));
+            }
+            reports.write(report(*key, seat, SeatStep::Exited));
+            return false;
         }
         // The approach's `MoveStart` carries the focus target, not the seat: tested unfiltered,
         // written before the loop so a same-tick `Entered` / `EnterRefused` comes after it.
@@ -571,11 +699,20 @@ pub(crate) fn seat_events(
                 }
                 ActionEventKind::SeatExited(s) if s == seat.slot.slot => {
                     // Leaving: the hold ended already, nothing to release.
-                    if seat.phase != SeatPhase::Leaving {
-                        out.write(request(user, Op::Release));
-                    }
+                    let release = seat.phase != SeatPhase::Leaving;
                     aim.0 = None;
                     clear_clips(&mut commands, seat.entity, true);
+                    // A lead-in that ran is undone first; the release and the end wait for it.
+                    if let Some((undo, facing)) = seat.on_leave.take() {
+                        let lead = SeatLead { slot: seat.slot, use_id: undo.clone(), seat: facing, leave: true, done: None };
+                        commands.entity(seat.entity).insert(lead);
+                        seat.phase = SeatPhase::LeadOut { release };
+                        reports.write(report(*key, seat, SeatStep::LeadOut(undo)));
+                        return true;
+                    }
+                    if release {
+                        out.write(request(user, Op::Release));
+                    }
                     reports.write(report(*key, seat, SeatStep::Exited));
                     return false;
                 }

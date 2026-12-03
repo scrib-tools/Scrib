@@ -723,3 +723,55 @@ fn scaled_copies_go_with_their_last_body() {
     assert!(w.remove(ids[2]));
     assert_eq!(ms.scaled_count(), 0);
 }
+
+/// A closed box mesh, `h` half extents, surface 1.
+fn box_mesh(h: Vec3) -> CollisionMesh {
+    let mut b = CollisionBuilder::new(1e-4);
+    let c = |x: f32, y: f32, z: f32| [x * h.x, y * h.y, z * h.z];
+    let quad = |b: &mut CollisionBuilder, p: [[f32; 3]; 4]| b.add(&p, &[0, 1, 2, 0, 2, 3], Affine3A::IDENTITY, SurfaceId(1));
+    quad(&mut b, [c(-1.0, -1.0, -1.0), c(1.0, -1.0, -1.0), c(1.0, -1.0, 1.0), c(-1.0, -1.0, 1.0)]);
+    quad(&mut b, [c(-1.0, 1.0, -1.0), c(-1.0, 1.0, 1.0), c(1.0, 1.0, 1.0), c(1.0, 1.0, -1.0)]);
+    quad(&mut b, [c(-1.0, -1.0, -1.0), c(-1.0, 1.0, -1.0), c(1.0, 1.0, -1.0), c(1.0, -1.0, -1.0)]);
+    quad(&mut b, [c(-1.0, -1.0, 1.0), c(1.0, -1.0, 1.0), c(1.0, 1.0, 1.0), c(-1.0, 1.0, 1.0)]);
+    quad(&mut b, [c(-1.0, -1.0, -1.0), c(-1.0, -1.0, 1.0), c(-1.0, 1.0, 1.0), c(-1.0, 1.0, -1.0)]);
+    quad(&mut b, [c(1.0, -1.0, -1.0), c(1.0, 1.0, -1.0), c(1.0, 1.0, 1.0), c(1.0, -1.0, 1.0)]);
+    b.finish()
+}
+
+/// `IN6b`: a fixed mesh piece made dynamic gets its hull and the given mass (or the density path's, clamped), stands
+/// on a mesh floor (hull against mesh has contacts; on a moving layer) and sleeps; fixed again, it keeps the pose and its mesh comes back.
+#[test]
+fn a_fixed_mesh_body_goes_dynamic_on_its_hull_rests_on_a_mesh_floor_and_fixes_back() {
+    let mut w = PhysicsWorld::new(WorldPos::ORIGIN, PhysicsParams::default());
+    let floor = MeshShape::new(&room_mesh()).unwrap();
+    w.insert(&BodyDesc::fixed(WorldTransform::IDENTITY, ShapeRef::Mesh(floor), Layer::STATIC));
+    let half = Vec3::new(0.2, 0.45, 0.2);
+    let start = WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::new(1.0, 0.5, -1.0)), ..WorldTransform::IDENTITY };
+    let chair = w.insert(&BodyDesc::fixed(start, ShapeRef::Mesh(MeshShape::new(&box_mesh(half)).unwrap()), Layer::STATIC));
+    assert!(!w.set_fixed_dynamic(chair, false, None), "already fixed");
+    assert!(w.set_fixed_dynamic(chair, true, Some(7.0)));
+    // A static layer meets no static: the owner moves it to a moving one (furniture: the props').
+    w.set_layer(chair, Layer::PROP);
+    assert_eq!(w.kind(chair), Some(BodyKind::Dynamic { asleep: false }));
+    assert!((w.mass(chair).unwrap() - 7.0).abs() < 1e-3, "{:?}", w.mass(chair));
+    assert!(!w.set_fixed_dynamic(chair, true, None), "already dynamic");
+    let mut slept = None;
+    for i in 0..600 {
+        w.step();
+        if w.is_sleeping(chair) == Some(true) {
+            slept = Some(i);
+            break;
+        }
+    }
+    assert!(slept.is_some(), "never slept");
+    let pose = w.pose(chair).unwrap();
+    let bottom = pose.pos.to_f64().y - f64::from(half.y);
+    assert!(bottom.abs() < 0.02, "stands on the mesh floor: bottom at {bottom}");
+    assert!(w.set_fixed_dynamic(chair, false, None));
+    assert_eq!(w.kind(chair), Some(BodyKind::Fixed));
+    assert_eq!(w.pose(chair).unwrap().pos, pose.pos, "fixed where it stood");
+
+    // No mass given: the density path, clamped to the mass range (a 0.4 x 0.9 x 0.4 m solid is over its top).
+    assert!(w.set_fixed_dynamic(chair, true, None));
+    assert!((w.mass(chair).unwrap() - PhysicsParams::default().mass_range.1).abs() < 1e-3, "{:?}", w.mass(chair));
+}

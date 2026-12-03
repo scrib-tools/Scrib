@@ -502,6 +502,12 @@ pub fn item_facts(base: &ItemBase) -> ObjectFacts {
 #[must_use]
 pub fn held_prop(prop: Entity, base: Option<&ItemBase>, defs: Option<&InteractionData>, table: &ObjectUseTable) -> HeldProp {
     let class = base.zip(defs).and_then(|(b, d)| d.prop_class(&item_facts(b)).cloned());
+    class_prop(prop, class, table)
+}
+
+/// The link of a holder to `prop` of `class` (an item's binding, a furniture piece's listing): its carry use's gates.
+#[must_use]
+pub fn class_prop(prop: Entity, class: Option<RecordId>, table: &ObjectUseTable) -> HeldProp {
     let gates = class.as_ref().and_then(|c| table.use_of(c, CARRY_USE)).map(|u| u.gates).unwrap_or_default();
     HeldProp { prop, class, gates }
 }

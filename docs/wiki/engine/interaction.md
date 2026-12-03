@@ -151,7 +151,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `seat_offers` (`seat.rs:426`, `FixedUpdate`) turns the grant into the action body's seat aim (approach rule
   `interact.sit.approach`, then enter; `seat_clips.rs:33`); `seat_events` (`seat.rs:545`) occupies or releases
   from the body's seat events. Every step writes a `SeatReport` (`seat.rs:268`), logged by the game
-  (`mw_interaction_bevy/src/report.rs:90`).
+  (`mw_interaction_bevy/src/report.rs:90`). A chair that leads in (IN9b: a listed movable piece whose class has a
+  use with `then: slot:<verb>`) is not offered on the grant: a `SeatLead` goes to the host (`lead_step`), the seat
+  is offered once its `done`; after the exit its `on_leave` runs the same way before the release. The player's host
+  is `mw_walkers_bevy::lead_in::seat_leads::<PlayerFeed>` (`mw_player_bevy/src/held.rs`).
 - **Swing doors.** Core `DoorState` (`sf_interaction/src/door.rs:42`: toggle, smoothstep leaf, close-behind poll).
   Shell `Doors` (`sf_interaction_bevy/src/door.rs:82`): `door_default` (`door.rs:243`) toggles on
   `open` / `close`, `plan` and `commit` (`door.rs:279`, `door.rs:320`) step the leaf on the fixed tick and write
@@ -291,6 +294,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`FurnitureSystems::Drive`, before the step); the first tick with no move rests it (`FurnitureSystems::Rest`): body
   fixed, `IndexChange::Move` (slots follow), overlay `move_to` (persists; the next load spawns it there as an entity),
   `FurnitureRested` (the game's resident entry takes the pose). The pivot is drawn at the body while promoted.
+  IN6b: `LoosenFurniture` -> the body goes dynamic (hull, class `mass_kg` or density path, `Layer::PROP`), state
+  `Loose`; a loose piece not held (`HELD` layer) or carried (kinematic) that sleeps rests as above (`rest_loose`).
+  An NPC's `HoldProp` on a `FurniturePivot` loosens then grabs it (`mw_walkers_bevy/src/npc_hold.rs`), the class's
+  carry use on its hands; `LetGo { at }` puts it down there.
 
 ## Bevy features used
 

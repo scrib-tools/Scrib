@@ -339,7 +339,7 @@ fn stances(seat: &Seat) -> Vec<(&'static str, Vec3, f32)> {
 
 /// Whether `step` ends a use attempt (anything but the steps on the way).
 fn terminal(step: &SeatStep) -> bool {
-    !matches!(step, SeatStep::Asked | SeatStep::Held | SeatStep::Offered { .. } | SeatStep::Approaching)
+    !matches!(step, SeatStep::Asked | SeatStep::Held | SeatStep::LeadIn(_) | SeatStep::Offered { .. } | SeatStep::Approaching)
 }
 
 /// `interact.sit.enter`'s `refuse_ratio` from the framework's seat rules text.
