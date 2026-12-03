@@ -269,8 +269,19 @@ from schedules (porter, MA11), quests, scripts: `MoveTo(from)` → `Pick` → `M
 `pick_spot(anchor, filter, occupancy, ActorKey)`, and tier 0 steps the same stages as events (carry: an NV12 route), so
 placement and result (`Delivered | Missing | Refused`) equal tier 2's (exact test). Prop gone: `Missing`. No spot within
 `ai.errand.spot_radius_m`: nearest valid floor. Recipient away past `ai.errand.give_wait_s`: `Refused`, placed at `to`.
-**Held prop under pre-emption:** rows 1-2 drop a two-hand or drag prop at the feet (no spot search), a one-hand one
-only if the moveset needs that hand; rows 3-4 keep it. The stage returns to `Fetch` on it (owner kept). Never stowed.
+**Held prop under pre-emption:** row 1 (a fight) interrupts the carry use and the use's own `on_interrupt` decides
+(data, `sf.interact.use`: the shipped carry uses drop at the feet, no spot search; a strapped-on one keeps); rows 2-4
+keep it (AI31 corrected the earlier "two-hand or drag" rule: an NPC holds only for a use, and the use carries the
+policy). The stage returns to `Fetch` on a dropped prop (owner kept). Never stowed.
+
+- **As built (AI31, 2026-12-03):** pure stages `sf_ai::errand` (`Errand<A>`, `ErrandInput`, `ErrandGoal`,
+  `ErrandResult::{Delivered, Missing, Refused, Blocked}`; `Blocked` added: no path, or a prop that can't be held for a
+  use; no path to the spot places it at the feet). Tunables `sf_ai_bevy::errand` (`AiErrandSettings`; `ai.errand.reach_m`
+  m 0.3-3 (0.9), Guess, added: pick, place and hand-over reach). Walker host `mw_walkers_bevy::errand`: `StartErrand {
+  holder, prop, to: Place { at, placement, spot } | Give(Entity) }` -> `ErrandDone`; walks through the corridor to the
+  navmesh point nearest the target (`DirectiveDrive::owns` pauses the wander), carry speed = walk x `speed_mul`, spot
+  by `pick_spot` once the carry starts, `LetGo { at }` sets the prop upright on it (bottom from its body bounds).
+  Tier 0 runs no errand yet (demotion drops it; AI32 steps it as events).
 
 **Operate (AI45, lane decision 15)** `{ slot: OperatorSlotRef, mode: Post | Crew | Road(RouteRef) }` on an ordinary
 actor (travel.md "Operators and replacement"). `Post`: `UseSlot(post)` at the board point; `Crew` also rides each trip
@@ -289,6 +300,7 @@ timeout `Timeout`, pre-empted `Interrupted`, `LinkDisabled` before the move `Dis
 three) and repaths. Tier 1 lacks foot probes, so a link pins tier 2 until the answer; tier 0 meets none (NV12 edges).
 
 Tunables (`Gameplay`, `Dev`, Guess): `ai.errand.spot_radius_m` m 1-20 (5), `ai.errand.give_wait_s` game s 5-300 (60),
+`ai.errand.reach_m` m 0.3-3 (0.9),
 `ai.operate.post_radius_m` m 1-15 (4), `ai.operate.road_pop_m` m 150-2000 (500), `ai.link.align_deg` deg 5-45 (15).
 All host only, at tick boundaries.
 

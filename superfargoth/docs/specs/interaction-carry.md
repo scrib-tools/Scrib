@@ -114,8 +114,10 @@ last (IN9).
   grabs the item's body directly (new `sf_physics_bevy::CarryInput::GrabBody { holder, body }`, no pick ray). The
   link is the player's (`HeldProp`, class and gates from the data); the carry use starts at once and the shared host
   (`mw_walkers_bevy/src/held_host.rs` `HeldHostPlugin`: sample, clip, place, fingers; each host writes its body's
-  `HeldDrawn`) puts the prop on the walker's hand, kinematic, never the spring. `LetGo { holder }` puts it down where
-  it stands; a use's own end releases it (`held_host::ends`, shared).
+  `HeldDrawn`) puts the prop on the walker's hand, kinematic, never the spring. `LetGo { holder, at: None }` puts it
+  down where it stands; `at: Some(pose)` (AI31's `Place`) releases it at rest and sets it upright on the pose, its
+  bottom (body bounds) on the spot (`npc_hold::place_released`); a use's own end releases it (`held_host::ends`,
+  shared). A hold let go at once leaves `HoldRefused { prop }` on the walker (AI31: the errand ends `Blocked`).
 - **Held for a use.** An item whose class has no carry use, or too heavy to carry (a drag), is let go at once with a
   warning: dragging furniture is IN6's.
 - **Not built (IN9b/IN9c):** the chair pull-out through `chair.pull_out` and its `then` → the sit slot needs the

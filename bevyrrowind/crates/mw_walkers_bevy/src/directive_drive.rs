@@ -284,6 +284,7 @@ enum OnArrival {
 /// An actor's directive executor state (module docs). Inserted with the stack's extras when the
 /// stack is seeded (`crate::directives::seed_directives`).
 #[derive(Component, Debug, Default)]
+#[allow(clippy::struct_excessive_bools, reason = "one ownership flag per executor that may drive the actor")]
 pub struct DirectiveDrive {
     goto: Option<GoTo>,
     /// Each `StayNear`'s home, by directive id: where the actor stood when it first served.
@@ -296,14 +297,16 @@ pub struct DirectiveDrive {
     pub(crate) slot_owns: bool,
     /// A free-time `Use` walks to its lamp (`AI27e`, [`crate::lamp_round`]).
     pub(crate) lamp_owns: bool,
+    /// An errand walks, picks, carries or places (`AI31`, [`crate::errand`]).
+    pub(crate) errand_owns: bool,
     pub stats: DirectiveDriveStats,
 }
 
 impl DirectiveDrive {
     /// Whether a directive's executor drives the actor (the wander stays paused): a `GoTo`'s walk,
-    /// a `UseNear`'s slot use past its fallback routine, or a lamplighter's walk to a lamp.
+    /// a `UseNear`'s slot use past its fallback routine, a lamplighter's walk to a lamp, or an errand.
     pub fn owns(&self) -> bool {
-        self.goto.is_some() || self.slot_owns || self.lamp_owns
+        self.goto.is_some() || self.slot_owns || self.lamp_owns || self.errand_owns
     }
 
     /// Whether the actor has no directive left: its walker stands where it is (module docs).

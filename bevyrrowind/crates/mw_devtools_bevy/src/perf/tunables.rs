@@ -85,6 +85,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ai_bevy::alloc", sf_ai_bevy::alloc::ALLOC_TUNABLES),
     ("sf_ai_bevy::labels", sf_ai_bevy::labels::TUNABLES),
     ("sf_ai_bevy::slots", sf_ai_bevy::slots::TUNABLES),
+    ("sf_ai_bevy::errand", sf_ai_bevy::errand::TUNABLES),
     ("sf_ai_bevy::schedule", sf_ai_bevy::schedule::SCHEDULE_TUNABLES),
     ("sf_ai_bevy::ambient", sf_ai_bevy::AMBIENT_TUNABLES),
     ("sf_crime_bevy", sf_crime_bevy::TUNABLES),

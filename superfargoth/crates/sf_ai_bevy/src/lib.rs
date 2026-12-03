@@ -64,6 +64,7 @@ mod console;
 pub mod damage;
 pub mod detection;
 pub mod discovery;
+pub mod errand;
 pub mod exec;
 pub mod glance;
 #[cfg(feature = "debug")]
@@ -121,6 +122,7 @@ pub use perception::{
     PerceivablePose, add_perception_tunables, load_perception_states, register_perception_kinds,
 };
 pub use schedule::{AiScheduleEdges, AiScheduleSystems, AiScheduleTick, ScheduleEdgeStats, apply_schedule_edges};
+pub use errand::{AiErrandSettings, add_errand_tunables};
 pub use slots::{AiSlotSettings, ClaimTier, add_slot_tunables};
 pub use sight::{
     AiPerceptClock, AiPerceptionSystems, AiRays, AiSightCache, AiSightPlugin, LosScratch, ProbeLos, VISIBILITY_UNMODELLED,

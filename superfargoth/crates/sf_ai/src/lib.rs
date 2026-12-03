@@ -66,6 +66,7 @@ pub mod concern_rules;
 pub mod directive;
 pub mod discover;
 pub mod drive;
+pub mod errand;
 pub mod exec;
 pub mod free_time;
 pub mod htn;
@@ -203,6 +204,8 @@ mod tests_directive;
 mod tests_discover;
 #[cfg(test)]
 mod tests_drive;
+#[cfg(test)]
+mod tests_errand;
 #[cfg(test)]
 mod tests_free_time;
 #[cfg(test)]
