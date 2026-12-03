@@ -123,6 +123,8 @@ pub mod door;
 pub mod fire;
 pub mod focus;
 #[cfg(feature = "physics")]
+pub mod furniture;
+#[cfg(feature = "physics")]
 pub mod impact;
 pub mod light;
 pub mod noise;
@@ -151,6 +153,8 @@ mod tests_door;
 mod tests_fire;
 #[cfg(test)]
 mod tests_focus;
+#[cfg(all(test, feature = "physics"))]
+mod tests_furniture;
 #[cfg(all(test, feature = "physics"))]
 mod tests_impact;
 #[cfg(test)]
@@ -191,6 +195,11 @@ pub use door::{Door, DoorChanged, DoorMoved, DoorRest, DoorSweep, DoorSweeps, Do
 pub use fire::{
     BurningObject, BurningObjects, FireCandidate, FireCandidates, FireChanged, FireCulprit, FireCulprits, FireShelter,
     FireWeather, FireWetness, FireZones, InteractionFire, ProbeAt, SampleAt,
+};
+#[cfg(feature = "physics")]
+pub use furniture::{
+    Furniture, FurniturePivot, FurnitureRefusal, FurnitureRefused, FurnitureRested, FurnitureSystems, MoveFurniture, Piece, PieceState,
+    PromoteFurniture,
 };
 pub use focus::{FocusCandidates, FocusState, InteractInput, InteractionCommits, PlayerFocus};
 #[cfg(feature = "physics")]
@@ -915,6 +924,8 @@ fn bind_debris(app: &mut App) {
     bind!(app, DEBRIS_SPREAD, |p, v| p.debris_spread = v);
     #[cfg(feature = "physics")]
     debris::build(app);
+    #[cfg(feature = "physics")]
+    furniture::build(app);
 }
 
 /// The settings with `tick_hz` from the fixed timestep (the settings' own without one).

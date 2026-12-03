@@ -139,6 +139,29 @@ last (IN9).
   feet (`Refused`). Not built: a player-side "Give" input on a focused NPC (the mechanism takes any holder pair; the
   carry state shows no focus today).
 
+### As built (IN6a furniture promotion, 2026-12-03)
+
+- **Only what the pull-out needs** (IN9b): a static furniture placement becomes a kinematic body its owner moves; no
+  player carry or drag of furniture (rest of IN6). Framework `sf_interaction_bevy::furniture` (`physics` feature):
+  the game lists its movable R0 pieces in `Furniture` (worldspace, streaming cell, placement) and unlists them with
+  `furniture::leave` before the physics hook removes the body. `PromoteFurniture { placement }` turns the `Fixed`
+  body kinematic (`PhysicsWorld::set_fixed_kinematic`, new) and writes `PromoteToEntity` for its cell (static-scene
+  §1: a scene-drawn piece becomes an entity; one already an entity drops the request); `MoveFurniture { placement,
+  pose }` is the body's kinematic target for the tick (`FurnitureSystems::Drive`, before the step); a moving piece
+  with no move in a tick **rests** (`FurnitureSystems::Rest`, after the step): body fixed where it stands, slots
+  follow (`IndexChange::Move`; the claims test their tolerances), the overlay records the pose (`move_to`: the next
+  cell load spawns it there as an entity, the scene skips overlay-touched placements, B5b) and one
+  `FurnitureRested`. A rested piece's next move makes it kinematic again (push back). Refusals as
+  `FurnitureRefused` (`NotListed`, `NoBody`, `NotStatic`, `NotPromoted`). Leaving R0 mid-move rests it there.
+- **Which pieces move is data:** a non-item whose record binds a prop class (the base mod's `object_use.ron`
+  bindings, `InteractionData::prop_class`). The game's `FurnitureHook` spawns such a piece under a
+  `FurniturePivot` (as items' `ItemPivot` and doors' `DoorPivot`) and the framework draws the pivot at the body
+  (overstep-interpolated, written on change) while the piece is promoted. A rest updates the game's resident entry,
+  so a re-insert (sit switch, data reload) indexes it where it stands.
+- **Not built:** sleep-based rest for dynamic furniture (the player's carry/drag); a piece the near precombine merged
+  cannot become an entity (its body moves, its visuals do not: BG-208); a data reload that binds or unbinds a prop
+  class reaches resident pieces at their next activation.
+
 ### Keys (IN-CARRY-KEYS, owner 2026-12-01)
 
 Pick up with interact, throw with attack, put down with interact or guard; all through the controls' actions, never

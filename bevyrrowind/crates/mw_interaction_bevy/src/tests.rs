@@ -68,7 +68,7 @@ fn gather(mut seen: ResMut<Seen>, mut outcomes: MessageReader<ActivationOutcome>
     seen.approved.extend(approved.read().copied());
 }
 
-fn chair_def() -> Arc<InteractableDef> {
+pub(crate) fn chair_def() -> Arc<InteractableDef> {
     let seat = SlotDef {
         kind: SlotKind::Pose { family: TagId::of("seat") },
         local: Frame { translation: Vec3::new(0.0, 0.0, 0.3), rotation: Quat::IDENTITY },
