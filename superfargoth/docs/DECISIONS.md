@@ -2215,3 +2215,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-03 (owner): generated animation clips (Kimodo, MotionBricks, UniMate outputs) may be published with the
   project; the model weights never are (run only on our machines). Clears motion-quality.md Open question 6; shipping the
   kept clips and lifting `private_only` on the `generated` source is a later slice.
+- 2026-12-03 (owner, grip lab): the player carries objects floating in front of the character (physics hold), in
+  first and third person, and throws them; no in-hand carry for the player. NPCs hold objects in their hands (grips,
+  use clips). IN35's 3P attach stays for NPC-style uses only; player carry clips are not needed.
