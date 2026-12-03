@@ -54,7 +54,8 @@
         (name: "fire-warm-e", at: (-12.7, 0.0, -8.0), yaw: 90.0),
         (name: "fire-sit", at: (-14.0, 0.0, -9.5), yaw: 180.0),
         // Furniture group (east), every user facing south (the camera). Each box below is placed from its stand:
-        // wall face 0.57 m behind it; counter front face 0.55 m ahead; bench centre 0.45 m behind; bed centre 0.75 m behind.
+        // wall face 0.353 m behind it; counter front face 0.151 m ahead; bench centre 0.459 m behind; bed centre 0.708 m
+        // behind (BG-193: the stand is where the furniture pose's feet are, motiongen poses.toml `*.stand.feet`).
         (name: "wall-stand", at: (10.0, 0.0, -8.0), yaw: 180.0),
         (name: "counter-stand", at: (13.0, 0.0, -8.0), yaw: 180.0),
         (name: "bench-stand", at: (16.0, 0.0, -8.0), yaw: 180.0),
@@ -62,12 +63,12 @@
     ],
     objects: [
         (name: "floor", shape: Ground(size: (48.0, 40.0))),
-        (name: "wall", shape: Box(size: (3.0, 2.6, 0.3)), at: (10.0, 0.0, -8.72), material: White),
+        (name: "wall", shape: Box(size: (3.0, 2.6, 0.3)), at: (10.0, 0.0, -8.503), material: White),
         // The counter top stands at 1.15 m, not motiongen's 0.94: the pose is fitted on the SOMA body and the game body,
         // its pelvis 8 cm higher and its reach shorter, puts its hands 0.25 m higher (BG-190: fit on the game body).
-        (name: "counter", shape: Box(size: (2.0, 1.15, 0.6)), at: (13.0, 0.0, -7.15), material: Orange),
-        (name: "bench", shape: Box(size: (1.4, 0.48, 0.36)), at: (16.0, 0.0, -8.45), material: Green),
-        (name: "bed", shape: Box(size: (2.0, 0.52, 0.9)), at: (19.0, 0.0, -8.75), material: Blue),
+        (name: "counter", shape: Box(size: (2.0, 1.15, 0.6)), at: (13.0, 0.0, -7.549), material: Orange),
+        (name: "bench", shape: Box(size: (1.4, 0.48, 0.36)), at: (16.0, 0.0, -8.459), material: Green),
+        (name: "bed", shape: Box(size: (2.0, 0.52, 0.9)), at: (19.0, 0.0, -8.708), material: Blue),
     ],
     placed: [
         (id: "light_pitfire00", at: (-14.0, 0.0, -8.0)),

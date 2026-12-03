@@ -41,7 +41,9 @@ const CHAINS: [Chain; 2] = [
         bed: "bed",
         seat: "chair-seat",
         back: "chair-back",
-        missing: &["ledge.jump_down.1m"],
+        // BG-193: the cook rejects the bedchain lie exit (a foot slides 24-36 cm after it lands, regenerated or not;
+        // docs/bugs.md); it shows the missing marker.
+        missing: &["bed.lie.b52.exit.left", "ledge.jump_down.1m"],
     },
     Chain {
         actor: 1,
@@ -50,7 +52,9 @@ const CHAINS: [Chain; 2] = [
         bed: "bed-auto",
         seat: "chair-seat-auto",
         back: "chair-back-auto",
-        missing: &[],
+        // BG-193: the cook rejects the autochain pieces (feet slide 6-40 cm between the hubs) until they are
+        // regenerated on the feet rule (docs/bugs.md); they show the missing marker.
+        missing: &["bed.lie.b52.auto.enter.left", "bed.lie.b52.auto.exit.left", "seat.chair.b48.auto.enter.front", "seat.chair.b48.auto.exit.front"],
     },
 ];
 /// Landing tolerances, metres: the pelvis over the furniture's centre (bed), inside the seat (chair);
@@ -379,8 +383,10 @@ fn check_chain(
             }
         }
     }
+    // A rejected enter (in `chain.missing`) shows its marker instead of landing.
+    let expected = |name: &str| !chain.missing.contains(&name);
     assert!(
-        bed_checked && chair_checked,
+        bed_checked == expected(chain.bed_enter) && chair_checked == expected(chain.chair_enter),
         "the step list plays {} and {}",
         chain.bed_enter,
         chain.chair_enter

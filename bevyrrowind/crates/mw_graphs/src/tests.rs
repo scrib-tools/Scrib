@@ -292,7 +292,8 @@ fn classic_keeps_the_morrowind_graph() {
 /// slots play the key-pose chair chain (`chairchain/`). MQ22: the `*.auto.*` bed and chair slots (automatic key poses).
 /// BG-192: the `idle.fidget.<n>` slots (montage slots on both presets; Classic's idle stays Morrowind's) and the
 /// life actions cooked in place.
-const CLASSIC_DIGEST: u64 = 0xdc1a_aa8d_0474_4b0d;
+/// BG-193: the furniture stations and the chair front pieces play the regenerated `feetchain/` takes.
+const CLASSIC_DIGEST: u64 = 0x6fc8_287d_391c_b989;
 
 /// AN37: every shipped key-pose move parses, starts at 0 with time-sorted keys, and is the clip of exactly the
 /// humanoid slots that name it; every `pose:` reference the manifest makes has a shipped move and its VFS file.

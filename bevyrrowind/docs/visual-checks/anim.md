@@ -227,3 +227,12 @@ Reachable: `mw_exterior_bevy` `level::life_actions_reach_tests` (every step reso
 bake, free actions end on their spot, furniture pieces land on their boxes). Status: FAIL (owner 2026-12-03): the actions themselves are mostly fine, but every
 entry/exit from standing idle slides the feet sideways to a new stance and drifts the body (BG-192); furniture users jitter and the
 bar user slides to the counter instead of stepping (BG-193). Per-number ratings not given; re-check after the fix.
+**Re-check (BG-193, 2026-12-03, branch wt/foot-lock), awaiting owner.** Same scene and cameras. Built: the bake now
+locks planted feet and refuses a clip whose feet still slide (that slot then shows a red `missing` label); the wall,
+bar, bench and bed-edge users were regenerated so they stand where their feet will stay, then lean or sit over planted
+feet. Measured (life_joins, real bake): foot drift while planted 11-50 cm -> 0.0-1.4 cm on the furniture pieces, 1-2 cm
+-> 0.1 cm on the standing actions. Known: 24 (sit on the ground) has no stand-up yet (red label, refused). Questions:
+(1) Close-up `wall-bar`, `bench-bed`: do 25-28 lean or sit down and stand up with their feet staying put? yes/no
+(2) Does any of them still jitter on the furniture? (name it, or no) (3) Any standing action (1-23) whose feet move
+while they should stand? (name it, or no). Reachable: `level::life_actions_reach_tests` (all four stations land; only
+24's exit is expected missing).

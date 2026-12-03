@@ -489,12 +489,12 @@ mod tests {
         // cycles capsule-driven (`Match`), the seat pieces driving the warp's root path (`Drive`).
         let generated = |dir: &'static str| refs.iter().filter(move |r| r.source == "generated" && r.reference.contains(dir));
         assert!(generated("loco1/").all(|r| r.retarget_root.as_ref().is_some_and(|m| m.extract && m.mode == RootMotionMode::Match)));
-        for dir in ["sit1/", "chairchain/"] {
+        for dir in ["sit1/", "chairchain/", "feetchain/"] {
             assert!(generated(dir).all(|r| r.retarget_root.as_ref().is_some_and(|m| m.extract && m.mode == RootMotionMode::Drive)), "{dir}");
         }
         // The b48 chair moved to the key-pose chair chain (BG-180): 6 pieces + 2 mirrored right sides.
         assert_eq!(generated("sit1/").count(), 40, "30 sit1 picks + 10 mirrored right sides");
-        assert_eq!(generated("chairchain/").count(), 8, "6 chair-chain pieces + 2 mirrored right sides");
+        assert_eq!(generated("chairchain/").count(), 6, "4 chair-chain pieces + 2 mirrored right sides (the front pair moved to feetchain/, BG-193)");
         assert_eq!(m.slots["traverse.climb.up"].candidates[0].reference(), "quaternius_ual1:ClimbLedge");
         assert_eq!(m.slots["traverse.mantle.high"].candidates[0].reference(), "quaternius_ual2:ClimbUp_2m");
         let rules = slot.rules(&slot.candidates[0]);

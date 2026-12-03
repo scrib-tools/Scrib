@@ -589,6 +589,26 @@ ICCV 2019, arXiv 1908.06963, penetration + contact terms in scene-constrained po
   exact, and reject instead of projecting the root toward an unreachable foot (Kovar), since a clip a lock can't
   clean should be regenerated, not hidden (Goal 1).
 
+**2026-12-03, BG-193 slice 3: furniture pieces on planted feet** (Goal 2; no research pass: the same note answers it,
+Bethesda / UE entry points matched to their enter clips).
+
+- Rule (scrib-motiongen `poses.py`): `stance = "hub:stand.idle"` IKs the furniture pose's ankles into the hub's stance
+  about its own ankle mean (heights kept); when the hub standing on those feet would stand in the furniture, the
+  shared feet move along the heading to the nearest clear spot (1 cm steps, <= 30 cm: the counter's 6 cm).
+  `at = "feet:<pose>"` places the standing hub on that pose's feet, facing its way (still the hub). Poses `*.feet`
+  (wall, counter, bench, bed edge) and `*.stance` (the hand-fitted chair and bed edge); recipe
+  `life-furniture-feet.toml` (MotionBricks, 48 takes in 20 s). Picks: of the variants the cook passes, fewest frames
+  > 2 cm in the furniture, then the shallowest, then the smallest lock correction (`FOOT_LOCK_SURVEY_DIR=feetchain`).
+- Survey: 38 of 48 takes pass; the 4 bed-lie exits fail (24-36 cm: the feet land off the mattress mid-piece, then
+  slide to the stance; the three-segment in-between doesn't hold them), and short-token exits fail on end gaps.
+- Slots: the four MQ23 stations (12 slots) and `seat.chair.b48.{enter,exit}.front` now play `feetchain/` takes; the
+  stand spots move (wall face 0.353 m behind the stand, counter face 0.151 m ahead, bench centre 0.459 m, bed centre
+  0.708 m behind; `levels/life-actions.ron` boxes moved). The runtime needs nothing new: the approach (interaction.md
+  IN2c4) already walks to the enter clip's start pose, which is now the entry point.
+- life_joins after the bake: skate while planted 11-50 cm -> 0.0-1.4 cm on the station pieces; enter -> loop -> exit
+  joins under 1 cm. Still rejected (marker shown, docs/bugs.md): floor-sit exit, bed-lie exits, the autochain chair
+  and bed pieces, the sit1 seat families (chair, stool, old chair, floor, bench left), four fidget loops.
+
 ## Sources (read 2026-12-02)
 
 - MotionBricks: https://huggingface.co/nvidia/motionbricks , https://xbpeng.github.io/projects/MotionBricks/index.html ,

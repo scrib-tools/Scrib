@@ -7,7 +7,8 @@
 //! low per foot before and after (each foot's ground travel while its joint is within 3 cm of its lowest height in
 //! the clip), runs, frames locked, the largest correction, IK residual, end gap, and the verdict. Run with
 //! `cargo test -p mw_bake --test it foot_lock_survey:: -- --ignored --nocapture`; skips without a Morrowind install
-//! or the generated takes.
+//! or the generated takes. With `FOOT_LOCK_SURVEY_DIR=<folder under generated/>` it surveys every `.bvh` there instead
+//! (a fresh batch before its slot rows exist: the pick step; a name with `.loop.` cooks as a whole loop).
 #![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::too_many_lines)]
 
 use glam::{Affine3A, Quat, Vec2, Vec3};
@@ -15,7 +16,9 @@ use mw_anim::rig;
 use mw_bake::anim::{HumanoidTarget, cook_library_clip_report};
 use mw_bake::sources::AnimSources;
 use mw_graphs::HUMANOID_SETS;
-use mw_graphs::sources::SourcesManifest;
+use mw_graphs::sources::{Candidate, Slot, SourcesManifest};
+use sf_anim::RootMotionMode;
+use sf_anim_graph::asset::ClipFallback;
 use mw_install::MorrowindInstall;
 use sf_anim::{Clip, LocalPose, ModelPose, Skeleton, local_to_model};
 use sf_vfs::{Vfs, VfsPath};
@@ -66,6 +69,43 @@ fn skate(feet: &[[Vec3; 2]]) -> [f32; 2] {
     out
 }
 
+/// One slot per `.bvh` under `generated/<dir>` (sorted), shaped like the life-action furniture rows.
+fn batch_slots(generated: &std::path::Path, dir: &str) -> std::collections::BTreeMap<String, Slot> {
+    let mut files = Vec::new();
+    let mut stack = vec![generated.join(dir)];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "bvh") {
+                files.push(p.strip_prefix(generated).unwrap().to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    files
+        .into_iter()
+        .map(|file| {
+            let clip = file.rsplit('/').next().unwrap().trim_end_matches(".bvh").to_owned();
+            let looping = if clip.contains(".loop.") { sf_anim::Looping::Whole } else { sf_anim::Looping::default() };
+            let slot = Slot {
+                graph: "humanoid".to_owned(),
+                candidates: vec![Candidate { source: "generated".to_owned(), clip: clip.clone(), file: Some(file), range: None, mirror: None }],
+                looping,
+                root: RootMotionMode::Drive,
+                vertical: false,
+                in_place: false,
+                loop_cut: None,
+                pelvis_fit: None,
+                contacts: true,
+                foot_lock: true,
+                fallback: ClipFallback::Drop,
+            };
+            (clip, slot)
+        })
+        .collect()
+}
+
 #[test]
 #[ignore = "measurement: BG-193 foot lock over the generated slots (skate before/after, correction, verdict)"]
 fn measure_foot_lock() {
@@ -76,7 +116,10 @@ fn measure_foot_lock() {
     }
     let Some(target) = target() else { return };
     let ids = ["Bip01 L Foot", "Bip01 R Foot"].map(|n| target.skeleton.find(n).expect("foot"));
-    let manifest = SourcesManifest::builtin();
+    let mut manifest = SourcesManifest::builtin().clone();
+    if let Ok(dir) = std::env::var("FOOT_LOCK_SURVEY_DIR") {
+        manifest.slots = batch_slots(&generated, &dir);
+    }
     println!(
         "{:<34} | {:>5} | {:>13} | {:>13} | {:>4} | {:>6} | {:>7} | {:>6} | {:>6} | verdict",
         "slot", "sec", "skate L/R cm", "after L/R cm", "runs", "locked", "corr cm", "IK cm", "gap cm"

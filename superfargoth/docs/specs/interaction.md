@@ -587,6 +587,13 @@ Ours: `sf_action` already owns the body during a move and already chains rules b
 the slot. Bethesda furniture markers: the actor walks to the marker's entry point, input off, then the enter idle.
 RDR2 / KCD2 chairs: a short automatic walk and turn, cancelled by the stick. A larger warp tolerance instead would
 slide the body through a half turn while it sits: not what any of them ships.
+**Entry point = where the feet stay (BG-193, 2026-12-03).** The enter clip's start pose (the target above) is authored
+so the user's feet are already where the seated or leaning pose keeps them (motiongen `stance` + `at = "feet:<pose>"`,
+`bevyrrowind/docs/specs/motion-quality.md` As built BG-193): arriving on that mark, the enter moves the body over
+planted feet, and the cook refuses an enter whose planted foot still slides (`sf_anim` foot lock). Bethesda ships one
+enter animation per entry point and remaking the animation when a marker moves (community, Nexus forums); UE5's slot
+entrance annotations carry a transform per entrance (dev.epicgames.com, FSmartObjectSlotEntranceAnnotation): same
+shape, an entry point matched to its clip. Sources: `superfargoth/docs/research/animation/furniture-footlock-2026-12-03.md`.
 
 **Design.** A rule `interact.sit.approach` (kind Interaction, `owner: Approach(..)`, entry `offered`) ranked just
 under `interact.sit.enter`: the enter is tried first (already in place: no approach), else the approach starts.
