@@ -177,8 +177,9 @@ pub use activate::{
 pub use bash::{BashBlows, BashPending, BashSystems, Bashed, BlowOf, InteractionBashRules, NOISE_BASH, PendingBlow};
 pub use data::{InteractionData, InteractionDataChanged, Resolved, rebuild_interaction_data};
 pub use object_use::{
-    ActiveUse, HolderBones, InterruptCause, InterruptUse, ObjectUseChanged, ObjectUseData, ObjectUseSystems, ObjectUser, PropPlacement,
-    StartUse, UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem, UseProp, UseWarning, rebuild_object_use_data,
+    ActiveUse, CARRY_USE, HandPoseMiss, HeldProp, HolderBones, InterruptCause, InterruptUse, ObjectUseChanged, ObjectUseData,
+    ObjectUseSystems, ObjectUser, PropPlacement, StartUse, StopUse, UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem,
+    UseProp, UseWarning, hand_pose_rotations, rebuild_object_use_data, use_timeline,
 };
 #[cfg(feature = "physics")]
 pub use debris::{DebrisFading, DebrisPiece, DebrisPieceDef, DebrisSets, DebrisSystems};
@@ -492,6 +493,10 @@ pub const USE_DROP_VELOCITY_MUL: Def<f32> = gp(def!(float "interact.use.drop_vel
     .range(0.0, 2.0)
     .unit(Unit::Ratio)
     .help("An interrupted use drops its prop with the hand's velocity times this (OU2)"));
+pub const CARRY_PRESENT_BLEND_S: Def<f32> = gp(def!(float "interact.carry.present_blend_s" = 0.2)
+    .range(0.0, 1.0)
+    .unit(Unit::Seconds)
+    .help("A carried prop moves from the first-person spring into the third-person hand over this (IN35)"));
 
 /// The `interact.*` tunables [`InteractParams`] has, bound by [`InteractionPlugin`].
 pub const TUNABLES: &[&dyn AnyDef] = &[
@@ -559,6 +564,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &USE_GRIP_BLEND_S,
     &USE_KEEP_MAX_WRIST_DEG,
     &USE_DROP_VELOCITY_MUL,
+    &CARRY_PRESENT_BLEND_S,
 ];
 
 // --- Resources ----------------------------------------------------------------------------------
@@ -876,6 +882,7 @@ fn bind_rules(app: &mut App) {
     bind!(app, USE_GRIP_BLEND_S, |p, v| p.use_grip_blend_s = v);
     bind!(app, USE_KEEP_MAX_WRIST_DEG, |p, v| p.use_keep_max_wrist_deg = v);
     bind!(app, USE_DROP_VELOCITY_MUL, |p, v| p.use_drop_velocity_mul = v);
+    bind!(app, CARRY_PRESENT_BLEND_S, |p, v| p.carry_present_blend_s = v);
 }
 
 /// The `interact.focus.*` tunables (stable focus, hold list, commit hold, list lint).

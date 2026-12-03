@@ -88,6 +88,9 @@ them). Names, never hashes; every number a field. Units: m, degrees in files (ra
   prop as a physics body with the hand's velocity; `keep` for things strapped on). Covers what ai.md "Held prop
   under pre-emption" says for AI pre-emption, now for any interruption.
 - `users`: the def's `TagFilter` (body type, size class), so a creature or child gets its own row.
+- `carry_class`: a `sf.interact.carry_class` record (`speed_mul`, `can_sprint`, `can_roll`) that gates the holder
+  while it holds for this use (IN35, interaction-carry.md "As built (IN35)"); `layer`: `upper` (default, over
+  locomotion) or `full` (the pull-out's feet step), the montage slot its clip plays in.
 
 **`sf.anim.hand_pose`**: a named finger pose per skeleton family: a one-frame pose (a clip reference, or joint
 rotations in the skeleton's hand joints), `wrap_cyl`, `pinch`, `hook_handle`, `pole_two_hand`, `flat_palm`. The

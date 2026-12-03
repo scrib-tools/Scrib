@@ -31,6 +31,7 @@
 //! virtual delta, so nothing catches up or pops.
 
 pub mod lod;
+pub mod pose_override;
 #[cfg(test)]
 mod tests;
 pub mod tint;
@@ -56,6 +57,7 @@ use sf_anim_graph::{
 use sf_diag_bevy::DiagCounters;
 
 pub use lod::{AnimBudget, AnimLod, AnimLodSettings, AnimTier};
+pub use pose_override::{JointOverride, PoseOverride};
 /// A hit for the graph's `HitReact` op (`Animator::instance.hit`).
 pub use sf_anim_graph::{CLOTH_LEG_FOLLOW, ClothBinding, ClothRun, Hit};
 
@@ -104,7 +106,7 @@ impl Plugin for SfAnimPlugin {
             .add_systems(PostUpdate, evaluate.in_set(AnimSystems::Evaluate))
             .add_systems(
                 PostUpdate,
-                (write_bones, apply_root_and_events).in_set(AnimSystems::Apply),
+                (pose_override::apply_overrides.before(write_bones), write_bones, apply_root_and_events).in_set(AnimSystems::Apply),
             );
         // Drawn only when the app added Bevy's gizmo plugin (headless apps and
         // tests run without it).

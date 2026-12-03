@@ -260,6 +260,7 @@ fn def_defaults_are_the_struct_defaults() {
         (&USE_GRIP_BLEND_S, d.use_grip_blend_s),
         (&USE_KEEP_MAX_WRIST_DEG, d.use_keep_max_wrist_deg),
         (&USE_DROP_VELOCITY_MUL, d.use_drop_velocity_mul),
+        (&CARRY_PRESENT_BLEND_S, d.carry_present_blend_s),
         (&FOCUS_POINT_PX_PER_ROW, d.focus_point_px_per_row),
         (&FOCUS_POINT_STICK_ROWS_PER_S, d.focus_point_stick_rows_per_s),
     ];

@@ -6,7 +6,7 @@ Furniture, doors, beds and the census classes are smart objects: each carries a 
 its slots go in a point index while resident, users claim slots through one host table, and every use (player
 input, NPC, script) takes one activation path. Built today: seats (approach then sit), swing doors, focus and
 prompts, the rest hook, snuff / relight of fire lights (core, shell and the game's light hook), the destruction
-core's maths (no shell yet). Carry and world rules are spec only.
+core's maths (no shell yet), carry with object use in third person (IN35). World rules are spec only.
 
 ## How it works
 
@@ -122,6 +122,16 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `put_down` turns an interact press into `CarryInput::Drop`, and `mw_walkers_bevy` `carry_commands` turns the tick
   command's attack press into a throw and its guard press into a drop, stripping attack, heavy and guard (no swing).
   The free camera keeps the dev keys (hold left mouse, `V`).
+- **Held prop (IN35)**: a grab links the item to the body (`mw_interaction_bevy/src/held.rs` `link`:
+  `sf_interaction_bevy::HeldProp { prop, class, gates }`, the class from the data layers' bindings on the pivot's
+  `ItemBase`). The class's `<class>.carry` use names a `sf.interact.carry_class` (speed, sprint, roll; base mod
+  `one_hand`/`pole`/`two_hand`) that `carry_commands` applies in both views. Third person + a carried prop with a carry
+  use: the use runs; `mw_player_bevy/src/held.rs` feeds bones and the clip clock, plays the use clip on the upper (or
+  full) montage slot, and after Evaluate puts the prop on the hand bone (`HeldAttach` → `Carrier::set_attached`: the
+  body is kinematic on that pose, no spring), blended over `interact.carry.present_blend_s`; finger poses go through
+  `sf_anim_bevy::PoseOverride`; `grip.rs` takes the use's hand IK (ledge > use > brace). First person, a drag or no
+  carry use: the spring. A camera switch `StopUse`s / restarts the use; the grab and `HeldProp` stay. A use ending
+  on its own releases the prop (`CarryInput::Release`).
 - **Activation pipeline** (module docs `sf_interaction_bevy/src/activate.rs:1`): `ActivateCommand` (the game's
   Use press, `input.rs:132`) is validated in `InteractionSystems::Activate` (`activate.rs:269`) and becomes a
   script `Activated`; scripts may answer "handled"; `ActivationSystems::Collect / Gates / Default` (`Update`,
@@ -262,8 +272,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   clip's marks (`attach`, `contact.<hand>`, `release`, windows) arrive as `UseClock` (host-fed); the prop rides the
   carrying hand (`UseProp`), turned by `keep` rules within `interact.use.keep_max_wrist_deg`, or follows a track
   (`slide`); other hands and finger poses come out as `UseHands`; `InterruptUse` applies `on_interrupt`; every gap
-  (no clip, no mark, no bone) is a `UseWarning`. The pack's table: `mw_mods/data/records/object_use.ron`. Nothing
-  feeds the hosts yet: the player and NPC hosts are IN35/IN9, the clips AN27/AN29.
+  (no clip, no mark, no bone) is a `UseWarning`. The pack's table: `mw_mods/data/records/object_use.ron`. The
+  player host is IN35 ("Held prop" above); the NPC host is IN9; the clips AN27/AN29.
 
 ## Bevy features used
 

@@ -13,7 +13,12 @@
 //!   action move clip, no warp: [`brace_active`]). The hand also turns its palm flat on the face
 //!   (the target's rotation, from the rig's palm axes: [`mw_graphs::palm_axes`]).
 //!
-//! Per hand the ledge grip wins while its weight is above 0; otherwise the brace. Targets go into
+//! - **Held prop** (IN35, interaction-object-use.md "Runtime"): a running object use's hand targets
+//!   (`UseHands::ik`: the second hand on its grip, the carrying hand turned by `keep` rules), in the
+//!   use space of [`mw_walkers_bevy::held_host::UseSpace`], turned into character space with the frame the
+//!   bones were sampled in. A body running a use braces neither hand.
+//!
+//! Per hand the ledge grip wins while its weight is above 0; then the held prop; otherwise the brace. Targets go into
 //! the drawn body's character space (its feet and yaw, unscaled by the body's scale, as
 //! [`crate::avatar::feed`] converts). With neither, the weight is 0 and the target cleared: these
 //! slots belong to this feed.
@@ -33,7 +38,9 @@ use sf_anim_bevy::Animator;
 use sf_anim_graph::{IkTarget, Op};
 use sf_controller::CharacterFrame;
 use sf_controller_bevy::Mover;
+use sf_interaction_bevy::{ActiveUse, UseHands};
 use sf_physics_bevy::Physics;
+use mw_walkers_bevy::held_host::UseSpace;
 
 use mw_game_core::player::PlayerBody;
 
@@ -57,7 +64,7 @@ pub(crate) fn feed(
     time: Res<Time>,
     physics: Option<Res<Physics>>,
     players: Query<
-        (Entity, &ActionBody, &ActionCharacter, &Transform, &PlayerFeed, Option<&Stance>),
+        (Entity, &ActionBody, &ActionCharacter, &Transform, &PlayerFeed, Option<&Stance>, Option<(&UseHands, &UseSpace)>, Has<ActiveUse>),
         Or<(With<PlayerBody>, With<TrainingDummy>, With<crate::npc_fighters::NpcFighter>)>,
     >,
     mut animators: Query<(&mut Animator, Option<&Transform>)>,
@@ -67,7 +74,7 @@ pub(crate) fn feed(
 ) {
     let alpha = fixed.overstep_fraction().clamp(0.0, 1.0);
     braces.retain(|e, _| players.contains(*e));
-    for (entity, body, character, transform, feed, stance) in &players {
+    for (entity, body, character, transform, feed, stance, held, in_use) in &players {
         let Some((mut animator, body_transform)) = feed.animator.and_then(|e| animators.get_mut(e).ok()) else { continue };
         let a = &mut *animator;
         let grip = character.state.warp.and_then(|w| w.grip);
@@ -91,7 +98,7 @@ pub(crate) fn feed(
             let mut b = brace_body(a, body, scale);
             b.desired = drawn.dir_to_local(character.output.intent.desired_velocity * Vec3::new(1.0, 0.0, 1.0));
             b.velocity = drawn.dir_to_local(body.loco.motion.velocity * Vec3::new(1.0, 0.0, 1.0));
-            b.free = [true, matches!(stance, None | Some(Stance::Sheathed))];
+            b.free = [!in_use, !in_use && matches!(stance, None | Some(Stance::Sheathed))];
             b.active = brace_active(body, character);
             // The rig's palm axes, once per skeleton.
             b.palms = *palms.entry(std::sync::Arc::as_ptr(&a.asset.skeleton).addr()).or_insert_with(|| {
@@ -101,9 +108,14 @@ pub(crate) fn feed(
         });
         for (i, slot, param) in [(LEFT, HAND_L, HAND_IK_L), (RIGHT, HAND_R, HAND_IK_R)] {
             let hold = holds[i].filter(|(_, w)| *w > 0.0).map(|(world, w)| ((drawn.to_local(world), None), w));
+            // A held prop's hand target (character space of its sampled frame).
+            let used = held.and_then(|(hands, space)| {
+                let (target, w) = hands.ik[i].filter(|(_, w)| *w > 0.0)?;
+                space.to_character(&target).map(|(local, rotation)| ((local, Some(rotation)), w))
+            });
             // A braced hand also turns its palm onto the face (model space = character space).
             let on_wall = brace.and_then(|b| b[i].target.map(|t| ((t, b[i].rotation), b[i].weight))).filter(|(_, w)| *w > 0.0);
-            let feed = hold.or(on_wall);
+            let feed = hold.or(used).or(on_wall);
             if let Some(k) = a.asset.graph.ik_target(slot)
                 && let Some(target) = a.drive.ik_targets.get_mut(k)
             {

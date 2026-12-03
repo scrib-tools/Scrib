@@ -138,6 +138,9 @@ pub struct InteractParams {
     pub use_keep_max_wrist_deg: f32,
     /// A dropped prop leaves with the hand's velocity times this, ratio (range 0-2, OU2).
     pub use_drop_velocity_mul: f32,
+    /// A carried prop moves between the spring (first person) and the hand (third person) over this, s
+    /// (range 0-1, IN35).
+    pub carry_present_blend_s: f32,
     /// Fixed simulation rate leases count in, ticks per second.
     pub tick_hz: f32,
 }
@@ -273,6 +276,8 @@ impl Default for InteractParams {
             use_keep_max_wrist_deg: 60.0,
             // tunables: const (bound from interact.use.drop_velocity_mul in sf_interaction_bevy (OU2); Guess)
             use_drop_velocity_mul: 1.0,
+            // tunables: const (bound from interact.carry.present_blend_s in sf_interaction_bevy (IN35); Guess)
+            carry_present_blend_s: 0.2,
             // tunables: const (bound from the app's fixed timestep in sf_interaction_bevy; net.md 60 Hz tick)
             tick_hz: 60.0,
         }

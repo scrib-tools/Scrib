@@ -51,6 +51,7 @@ pub mod defense;
 pub mod dummy;
 pub mod feel;
 pub mod grip;
+pub mod held;
 pub mod hit_feel;
 pub mod hit_tint;
 pub mod hud;
@@ -233,6 +234,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         .add_systems(Update, update_focus.in_set(FocusUpdate).in_set(FocusRay).before(ScriptSlot::Update))
         .add_systems(RunFixedMainLoop, regrid.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop).after(ActionSystems::Interpolate))
         .add_systems(PostUpdate, (avatar::link, avatar::feed::<Physics>, grip::feed).chain().in_set(sf_anim_bevy::AnimSystems::Probe));
+    held::add(app);
     // FP-2b: the view copies' material (first person with `ComfortSettings::view_model`).
     if !app.is_plugin_added::<sf_character_bevy::ViewModelPlugin>() {
         app.add_plugins(sf_character_bevy::ViewModelPlugin);

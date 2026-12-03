@@ -84,6 +84,7 @@ use sf_action_bevy::{ActionBody, ActionCharacter, AwaitingGround, NoClip};
 use sf_anim_bevy::{Animator, Hit};
 use sf_character_bevy::CharacterBody;
 use sf_controller_bevy::{Dormant, Held};
+use sf_interaction_bevy::HeldProp;
 use sf_controller_bevy::Mover;
 use sf_physics_bevy::{BodyProxies, ImpactOnCharacter, Ragdoll, RagdollFailed, RagdollGotUp, RagdollMode, RagdollSource, RagdollStats, clip_root_body};
 use sf_ragdoll::{RAGDOLL_COOK, RagdollDef, RagdollPolicy};
@@ -678,9 +679,38 @@ const CARRY_WITHHELD: [sf_action::ActionClass; 3] =
 /// attack press throws it and its guard press puts it down (IN-CARRY-KEYS, interaction-carry.md
 /// "Keys": Half-Life 2 and Dragon's Dogma 2 throw on the attack button), and the attack and guard
 /// classes never reach the chooser. From the tick command, so a remote player carries the same way.
-pub(crate) fn carry_commands(mut bodies: Query<(Entity, &Holder, &mut ActionCharacter)>, mut input: MessageWriter<CarryInput>) {
+///
+/// **Carry gates** (IN35, interaction-carry.md "Mass and class gates"): while it holds a
+/// [`HeldProp`], the prop's carry class (`sf.interact.carry_class` through its `<class>.carry` use)
+/// gates its moves in both views: no sprint (the held free-run class is dropped) and no roll (the
+/// dodge class is dropped) when the class forbids them, so those moves never start; and every mode
+/// profile's speed is scaled by `speed_mul` ([`GatedProfiles`] keeps the unscaled ones and puts them
+/// back when the holder lets go).
+pub(crate) fn carry_commands(
+    mut commands: Commands,
+    mut bodies: Query<CarryBody>,
+    mut input: MessageWriter<CarryInput>,
+) {
     use sf_action::ActionClass;
-    for (e, h, mut character) in &mut bodies {
+    for (e, h, mut character, held, gated) in &mut bodies {
+        let gates = held.filter(|_| h.carrier.held().is_some()).map(|p| p.gates);
+        let speed = gates.map_or(1.0, |g| g.speed_mul);
+        match (gated, (speed - 1.0).abs() > 1e-6) {
+            (None, true) => {
+                let p = &mut character.params;
+                let base = GatedProfiles([p.normal, p.sneak, p.free_run]);
+                for profile in [&mut p.normal, &mut p.sneak, &mut p.free_run] {
+                    profile.speed_scale *= speed;
+                }
+                commands.entity(e).insert(base);
+            }
+            (Some(base), false) => {
+                let p = &mut character.params;
+                [p.normal, p.sneak, p.free_run] = base.0;
+                commands.entity(e).remove::<GatedProfiles>();
+            }
+            _ => {}
+        }
         if h.carrier.held().is_none() {
             continue;
         }
@@ -690,7 +720,10 @@ pub(crate) fn carry_commands(mut bodies: Query<(Entity, &Holder, &mut ActionChar
         } else if command.pressed(ActionClass::Guard) {
             input.write(CarryInput::Drop(e));
         }
-        for class in CARRY_WITHHELD {
+        let gated_out = gates.into_iter().flat_map(|g| {
+            [(!g.can_sprint).then_some(ActionClass::Sprint), (!g.can_roll).then_some(ActionClass::Dodge)].into_iter().flatten()
+        });
+        for class in CARRY_WITHHELD.into_iter().chain(gated_out) {
             command.buttons.pressed.remove(class);
             command.buttons.held.remove(class);
             command.buttons.released.remove(class);
@@ -698,6 +731,13 @@ pub(crate) fn carry_commands(mut bodies: Query<(Entity, &Holder, &mut ActionChar
         }
     }
 }
+
+/// A character that may carry, as [`carry_commands`] reads it.
+type CarryBody<'a> = (Entity, &'a Holder, &'a mut ActionCharacter, Option<&'a HeldProp>, Option<&'a GatedProfiles>);
+
+/// A carry-gated character's mode profiles before [`carry_commands`] scaled their speed.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct GatedProfiles(pub [sf_action::ModeProfile; 3]);
 
 /// Logs grab results; a drag slows the camera by the holder's speed scale.
 #[allow(clippy::needless_pass_by_value)]

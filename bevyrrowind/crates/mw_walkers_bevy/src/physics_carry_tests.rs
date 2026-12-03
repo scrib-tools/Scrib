@@ -91,3 +91,33 @@ fn guard_puts_down_and_heavy_does_nothing_while_carrying() {
     assert!(!holds(&app, body), "put down");
     assert!(app.world().resource::<Outcomes>().0.contains(&CarryOutcome::Dropped));
 }
+
+/// IN35 carry gates: a held prop whose class forbids sprint and roll drops those classes from the
+/// command (the moves never start) and scales every mode profile's speed; letting go restores them.
+#[test]
+fn a_carry_class_gates_sprint_roll_and_speed_until_put_down() {
+    use sf_interaction_bevy::HeldProp;
+    use sf_interaction_bevy::sf_interaction::object_use::CarryGates;
+
+    let (mut app, body) = holding();
+    let base = app.world().get::<ActionCharacter>(body).unwrap().params;
+    let prop = app.world_mut().spawn_empty().id();
+    let gates = CarryGates { speed_mul: 0.6, can_sprint: false, can_roll: false };
+    app.world_mut().entity_mut(body).insert(HeldProp { prop, class: None, gates });
+    assert_eq!(press(&mut app, body, ActionClass::Sprint), (false, false), "no sprint while carrying");
+    assert_eq!(press(&mut app, body, ActionClass::Dodge), (false, false), "no roll while carrying");
+    assert_eq!(press(&mut app, body, ActionClass::Jump), (true, true), "other moves still reach the chooser");
+    let p = app.world().get::<ActionCharacter>(body).unwrap().params;
+    for (gated, was) in [(p.normal, base.normal), (p.sneak, base.sneak), (p.free_run, base.free_run)] {
+        assert!((gated.speed_scale - was.speed_scale * 0.6).abs() < 1e-6, "{gated:?} {was:?}");
+    }
+    // An override of the class changes the behaviour: a class that allows rolls lets the dodge through.
+    app.world_mut().get_mut::<HeldProp>(body).unwrap().gates.can_roll = true;
+    assert_eq!(press(&mut app, body, ActionClass::Dodge), (true, true));
+    // Put down: the speed comes back, the gates go.
+    assert_eq!(press(&mut app, body, ActionClass::Guard), (false, false));
+    app.update();
+    assert!(!holds(&app, body));
+    assert_eq!(app.world().get::<ActionCharacter>(body).unwrap().params.normal, base.normal);
+    assert_eq!(press(&mut app, body, ActionClass::Sprint), (true, true));
+}

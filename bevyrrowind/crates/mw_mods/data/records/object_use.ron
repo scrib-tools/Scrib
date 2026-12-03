@@ -65,6 +65,13 @@
     "Bip01 R Finger1": (0.0, 10.0, 0.0), "Bip01 R Finger2": (0.0, 10.0, 0.0), "Bip01 R Finger3": (0.0, 12.0, 0.0), "Bip01 R Finger4": (0.0, 15.0, 0.0),
   }) })),
 
+  // --- Carry classes (IN35): what holding for a carry use does to the holder's moves, in both views. Values Guess
+  // (RDR2/TLOU-era carries: two-handed loads walk slower and never sprint or roll; one hand keeps the pace but no
+  // roll, it would spill or drop the thing); tuned on the object-use test scene.
+  define(kind: "sf.interact.carry_class", id: "one_hand", value: (speed_mul: 1.0, can_sprint: true, can_roll: false)),
+  define(kind: "sf.interact.carry_class", id: "pole", value: (speed_mul: 0.95, can_sprint: true, can_roll: false)),
+  define(kind: "sf.interact.carry_class", id: "two_hand", value: (speed_mul: 0.75, can_sprint: false, can_roll: false)),
+
   // --- Classes: only geometry, as expressions over each model's bounds.
   define(kind: "sf.interact.prop_class", id: "cup", value: (keypoints: { "opening": "top", "base": "bottom", "body": "centre" })),
   define(kind: "sf.interact.prop_class", id: "bottle", value: (keypoints: { "opening": "top", "neck": "top-0.05", "body": "centre-0.02", "base": "bottom" })),
@@ -80,6 +87,7 @@
   define(kind: "sf.interact.use", id: "cup.carry", value: (
     grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.045), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
     keep: [(axis: "up", toward: "world_up", within: 15.0)],
+    carry_class: "one_hand",
     clips: "use.carry.cup",
   )),
   define(kind: "sf.interact.use", id: "cup.drink", value: (
@@ -90,6 +98,7 @@
   define(kind: "sf.interact.use", id: "bottle.carry", value: (
     grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.04), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
     keep: [(axis: "up", toward: "world_up", within: 20.0)],
+    carry_class: "one_hand",
     clips: "use.carry.bottle",
   )),
   define(kind: "sf.interact.use", id: "bottle.drink", value: (
@@ -104,6 +113,7 @@
       "right": (at: "seat", palm: (t: (0.15, -0.02, 0.1), r: (90.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.9),
     },
     keep: [(axis: "up", toward: "world_up", within: 25.0)],
+    carry_class: "two_hand",
     clips: "use.carry.chair",
   )),
   define(kind: "sf.interact.use", id: "chair.pull_out", value: (
@@ -115,6 +125,7 @@
     prop_motion: slide(axis: "-z", distance: 0.4),
     then: "slot:sit",
     on_interrupt: keep,
+    layer: full,
     clips: "use.pull_out.chair",
   )),
   define(kind: "sf.interact.use", id: "stool.carry", value: (
@@ -124,10 +135,12 @@
       "right": (at: "rim_right", palm: (t: (0.0, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
     },
     keep: [(axis: "up", toward: "world_up", within: 25.0)],
+    carry_class: "two_hand",
     clips: "use.carry.stool",
   )),
   define(kind: "sf.interact.use", id: "broom.carry", value: (
     grips: { "main": (at: "handle_mid", palm: (t: (0.0, 0.0, -0.02), r: (0.0, 0.0, 0.0)), pose: "pole_two_hand", curl: 0.9, pivot: "handle_mid", twist: 180.0) },
+    carry_class: "pole",
     clips: "use.carry.broom",
   )),
   define(kind: "sf.interact.use", id: "broom.sweep", value: (
@@ -141,6 +154,7 @@
   )),
   define(kind: "sf.interact.use", id: "book.carry", value: (
     grips: { "main": (at: "spine", palm: (t: (-0.01, 0.0, 0.0), r: (0.0, 90.0, 0.0)), pose: "flat_support", curl: 0.7, pivot: "body", twist: 180.0) },
+    carry_class: "one_hand",
     clips: "use.carry.book",
   )),
   define(kind: "sf.interact.use", id: "book.read", value: (
@@ -154,6 +168,7 @@
   )),
   define(kind: "sf.interact.use", id: "hammer.carry", value: (
     grips: { "main": (at: "handle", palm: (t: (0.0, 0.0, -0.02), r: (0.0, 0.0, 0.0)), pose: "pole_two_hand", curl: 1.0, pivot: "handle", twist: 180.0) },
+    carry_class: "one_hand",
     clips: "use.carry.hammer",
   )),
   define(kind: "sf.interact.use", id: "hammer.strike", value: (
@@ -163,6 +178,7 @@
   define(kind: "sf.interact.use", id: "bucket.carry", value: (
     grips: { "main": (at: "bail", palm: (t: (0.0, 0.03, 0.0), r: (90.0, 0.0, 0.0)), pose: "hook_handle", curl: 1.0, pivot: "bail", twist: 180.0) },
     keep: [(axis: "up", toward: "world_up", within: 10.0)],
+    carry_class: "two_hand",
     clips: "use.carry.bucket",
   )),
 

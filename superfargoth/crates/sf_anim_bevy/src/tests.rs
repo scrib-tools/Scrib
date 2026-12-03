@@ -361,3 +361,33 @@ fn write_bones_writes_posed_characters_only() {
         "a fully physical joint follows the physics pose: {held:?} vs {want:?}"
     );
 }
+
+/// IN35 finger step: a [`crate::PoseOverride`] sets the drawn bone's local rotation (weight 1); weight 0.5
+/// lands halfway between the graph's rotation and the target; other joints keep the graph's pose.
+#[test]
+fn pose_override_lays_joint_rotations_over_the_graph_pose() {
+    let asset = walk_asset();
+    let mut app = app();
+    let who = spawn(&mut app, &asset, AnimTier::A0);
+    app.update();
+    let joint = bones(&mut app, who).last().map(|(j, _)| *j).expect("a rig");
+    let target = Quat::from_rotation_x(1.0);
+    app.world_mut().entity_mut(who).insert(crate::PoseOverride {
+        joints: vec![crate::JointOverride { joint, rotation: target, weight: 1.0 }],
+    });
+    app.update();
+    let drawn = bones(&mut app, who).iter().find(|(j, _)| *j == joint).unwrap().1.rotation;
+    assert!(drawn.angle_between(target) < 1e-4, "{drawn:?}");
+    // The blend itself, on a pose: half way, and an out-of-range joint is skipped.
+    let mut pose = app.world().get::<Animator>(who).unwrap().output.pose.clone();
+    let other = (usize::from(joint) + 1) % pose.len();
+    let (from, keep) = (Quat::IDENTITY, pose.get(other).rotation);
+    pose.set_rotation(usize::from(joint), from);
+    crate::pose_override::blend(
+        &mut pose,
+        &[crate::JointOverride { joint, rotation: target, weight: 0.5 }, crate::JointOverride { joint: u16::MAX, rotation: target, weight: 1.0 }],
+    );
+    let half = pose.get(usize::from(joint)).rotation;
+    assert!((half.angle_between(from) - 0.5).abs() < 1e-4 && (half.angle_between(target) - 0.5).abs() < 1e-4, "{half:?}");
+    assert_eq!(pose.get(other).rotation, keep);
+}
