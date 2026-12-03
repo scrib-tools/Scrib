@@ -164,6 +164,33 @@ OU0 fixed the names):
 - Furniture `spots` in `motiongen/recipes/furniture.toml` duplicate the game's slot defs (entrances, slot frames);
   merging them into the same export is the motion-quality lane's call (logged as a follow-up, not part of OU).
 
+## Movables and hand-overs as data (owner 2026-12-03)
+
+> "It would be much easier to have a ledger of data for all these objects than having to recompile everything each
+> time."
+
+**Movables (OU6).** Today grips, uses and carry classes are records, but how heavy an object is and how it moves are
+code: every body's mass is collision volume x a fixed density (`sf_physics/src/body.rs:252`, 1000 kg/m3), the
+Strength-to-limits curves are literals (`mw_physics/src/lib.rs:47-55`), and a third-person drag has no data. OU6
+moves all of it into the same record files, hot-reloaded:
+- `sf.interact.prop_class` gains `mass_kg` (or `density` by `material`, from a `sf.physics.material` table) and
+  `move`: `carry | drag | slide | fixed` (a chair or a table slides on the floor, a wardrobe is `fixed`), overriding the
+  mass-threshold default.
+- `sf.interact.drag_class` records beside `carry_class`: `speed_mul`, `hands`, `push_pull` (pull back vs push
+  ahead), `clips` (`use.drag.<class>`), floor friction feel. A use names its drag class as it names its carry class.
+- The holder-limits curves (carry force, carry mass, drag mass, throw impulse per Strength) become one adapter record
+  (`mw.physics.holder_limits`), coefficients as data.
+- Reload: a changed mass or move rule applies to bodies on their next activation (a held one keeps its link until
+  released); a headless test shows an edited `mass_kg` flips a chair from carry to drag.
+
+**Synced hand-over (IN45b).** IN45 switches the link in one frame, so without clips the item jumps hands. The
+hand-over becomes a two-role use (UE Contextual Animation's roles + warp points, Industry comparison): `give.<class>`
+and `receive.<class>`, both aligned to one hand-over point between the two (warp target, from the giver's grip and
+the receiver's reach), marks `offer` (giver's hand at the point), `exchange` (both hands on it: the receiver's grip
+IKs onto the item, the link switches), `release` (giver's hand leaves). The clips are generated per role by
+scrib-motiongen against the same point, so they meet. Data: the point's offset and the exchange window are fields of
+the use.
+
 ## Tunables
 
 Framework defaults; per-use data overrides where it has a field.
@@ -194,6 +221,8 @@ pull-out) is the animation lane's (AN27, AN29), against these records.
 | OU3 | Pack data: hand frames + hand pose library for the humanoid skeleton, classes and uses for cup/tankard, bottle, chair, stool, broom, book, hammer, bucket; bindings to the pack's records | `mw_interaction`, base mod data | OU0 | exact: every bound record resolves a class; counts printed |
 | OU4 | Resolved export command + motiongen reads it (pose fit hand targets, preview attach) | game CLI, scrib-motiongen | OU0 | exact: export round trip; motiongen selftest reads a grip |
 | OU5 | Test scene `level-object-use`: table, cup, chair, broom; one NPC runs carry → drink → put down, pull out → sit; dev reload live | levels, `mw_exterior_bevy` | OU2, OU3, AN27 clips | reachability test over the scene's records; owner IN-OU |
+| OU6 | Movables as data: `mass_kg`/material density, `move` (carry, drag, slide, fixed), `sf.interact.drag_class`, holder-limits curves as an adapter record; reload applies on next activation | `sf_interaction(_bevy)`, `sf_physics`, `mw_physics`, base mod data | OU3, IN6a | headless: an edited `mass_kg` flips a chair carry -> drag; the census drops the literals |
+| IN45b | Synced hand-over: `give`/`receive` two-role use on one hand-over point, `offer`/`exchange`/`release` marks, receiver's grip IK at `exchange` | `sf_interaction_bevy`, `mw_walkers_bevy` | IN45, OU2 | headless: the item is in both hands only inside the window, never loose |
 
 IN35 (player) and IN9 (NPC) build on OU2 instead of MG7b; MG7b's runtime grip table is this spec.
 
