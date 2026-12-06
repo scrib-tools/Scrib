@@ -2224,6 +2224,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-06 (owner): the 8.3 ms frame target is provisional ("I just threw a number"): it is to be reset from a reference
   on the owner's laptop (a shipped game's built-in benchmark at 1440p DLSS Quality) plus published RTX 4060 Laptop numbers
   (53 fps KCD2 at 1440p DLSS Quality Ultra, 44-52 fps native in Ghost of Tsushima, Horizon FW, Cyberpunk; notebookcheck).
-- 2026-12-06 (owner): Embark's Kajiya (github.com/EmbarkStudios/kajiya, Rust, Apache-2.0 as listed) is a standing reference
-  and an approved code source for anything graphical: read how it does a technique before designing ours, port where it
-  fits (cite file + commit, THIRD_PARTY_NOTICES). Survey: `docs/research/kajiya-survey-2026-12-06.md`.
+- 2026-12-06 (owner): Embark's Kajiya (github.com/EmbarkStudios/kajiya, Rust, Apache-2.0 as listed) is a reference the
+  owner likes and an approved code source for graphics work. Not a mandate: whoever does the work judges whether it is
+  relevant to the problem at hand. Ported code cites file + commit. Survey: `docs/research/kajiya-survey-2026-12-06.md`.
