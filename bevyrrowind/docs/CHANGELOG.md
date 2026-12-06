@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-07 (GPU water, reflections): with DLSS on, the water's scene copy and reflections are now computed at the resolution the game actually renders instead of the window's (switch `water.targets.render_resolution`), same picture.
 - 2026-12-07 (GPU water, motion vectors): the water's motion-vector redraw now skips water hidden behind buildings and hills before shading it (switch `water.velocity.depth_test`), same result.
 - 2026-12-07 (GPU water, caustics): the underwater light pattern now refracts each point of the waves once per frame instead of 72 times (same picture, less GPU work, switch `water.caustics.land_once`); an opt-in `water.caustics.every_plane` off redraws half the depth planes a frame, waiting on the owner's look check WA-25.
 - 2026-12-06 (navmesh streaming): the navmesh around the player now streams with the world: tile files are read on worker threads and only the quick attach runs on the main thread, inside the streaming budget, so walking through a town no longer stalls the frame for each batch of new tiles (the ~28 ms hitch every 6-8 s in Balmora); NPCs also get navmesh around open doors' far side and keep it a few seconds after you leave a worldspace.

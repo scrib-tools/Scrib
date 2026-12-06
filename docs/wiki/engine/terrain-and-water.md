@@ -49,7 +49,7 @@ cascades share `h0` with the CPU twin (`sf_water/src/twin.rs`, `spectrum.rs`): w
 time and absolute XZ. Surface is a camera-centred clipmap with a horizon skirt (`mesh.rs`); the water pass takes a colour
 and depth snapshot of the opaque scene, draws in Bevy's transmissive pass (alpha 1, depth-write, no fog of its own; the
 sky, aerial perspective, clouds and fog run after it by its depth, W-ORDER), then redraws motion vectors for DLSS/TAA
-(`render.rs`, `lib.rs` `WaterCamera`). Local reflections: SSPR of the snapshot (`water_sspr.wesl`, `sspr_pass` in
+(`render.rs`, `lib.rs` `WaterCamera`). Snapshot and SSPR images are sized at the view's render resolution (DLSS's, reported by the render world: `MainPassReport`, `water.targets.render_resolution`, 2026-12-07). Local reflections: SSPR of the snapshot (`water_sspr.wesl`, `sspr_pass` in
 `PassStage::Reflection` between snapshot and water; plane = nearest shown body below the camera, `sf_water/src/sspr.rs`,
 keyed by source height above the plane); the water draw swaps the environment-map specular for it where it hits
 (`water_material.wesl` `sspr_sample`, `environment_specular`). `WaterReflections` (on, `wave_distortion` 0.6);

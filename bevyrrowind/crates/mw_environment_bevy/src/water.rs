@@ -226,11 +226,12 @@ pub(crate) fn bind_gate(app: &mut App) {
 }
 
 /// How the water's screen passes run (`sf_water_bevy::WaterPassSettings`; cost switches, same
-/// picture): `water.velocity.depth_test`, live.
+/// picture): `water.velocity.depth_test` and `water.targets.render_resolution`, live.
 pub(crate) fn bind_passes(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
-    use sf_water_bevy::{WaterPassSettings as P, WATER_VELOCITY_DEPTH_TEST};
+    use sf_water_bevy::{WaterPassSettings as P, WATER_TARGETS_RENDER_RESOLUTION, WATER_VELOCITY_DEPTH_TEST};
     let _velocity = app.add_tunable(&WATER_VELOCITY_DEPTH_TEST).bind_resource(|p: &mut P, v| p.velocity_depth_test = v);
+    let _targets = app.add_tunable(&WATER_TARGETS_RENDER_RESOLUTION).bind_resource(|p: &mut P, v| p.targets_render_resolution = v);
 }
 
 /// The camera medium (underwater U1, `sf_water_bevy::WaterMedium`): `water.underwater` (on by
@@ -987,7 +988,8 @@ mod tests {
         assert_eq!((l.density, l.refract, l.blur, l.trail_speed), (20, 0.01, 0.002, 0.5));
     }
 
-    /// The passes' cost switches (`water.velocity.depth_test`): on by default, live both ways.
+    /// The passes' cost switches (`water.velocity.depth_test`, `water.targets.render_resolution`): on
+    /// by default, live both ways.
     #[test]
     fn pass_switches_live() {
         use sf_water_bevy::WaterPassSettings as P;
@@ -995,10 +997,11 @@ mod tests {
         app.add_plugins(TunablesPlugin).init_resource::<P>();
         super::bind_passes(&mut app);
         app.update();
-        assert!(app.world().resource::<P>().velocity_depth_test, "on by default");
+        assert_eq!(*app.world().resource::<P>(), P { velocity_depth_test: true, targets_render_resolution: true }, "on by default");
         app.world_mut().write_message(SetTunable::new("water.velocity.depth_test", "off", SetBy::Console));
+        app.world_mut().write_message(SetTunable::new("water.targets.render_resolution", "off", SetBy::Console));
         app.update();
-        assert!(!app.world().resource::<P>().velocity_depth_test, "off live: the old shader-only test");
+        assert_eq!(*app.world().resource::<P>(), P { velocity_depth_test: false, targets_render_resolution: false }, "off live: the old passes");
     }
 
     /// U5b2: the caustics switch is registered, on by default, and it and every caustics tunable

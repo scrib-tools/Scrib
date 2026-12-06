@@ -371,7 +371,16 @@ Fresnel (Bevy SSR's composition, `environment_specular` recomputes the env term)
 of the opaque snapshot, so unfogged; the fog composite fogs camera → water surface afterwards
 (accepted). Tiers: Low off, Medium ½, High/Ultra full (`WaterQuality::sspr_scale`); switch
 `WaterReflections::sspr`, game `--off waterssr`. GPU timer `render/water_sspr/elapsed_gpu`
-(expected 0.1-0.25 ms at High, 1707×960). Not handled: reflections of what is off screen or
+(expected 0.1-0.25 ms at High, 1707×960). Size (2026-12-07, `water.targets.render_resolution`, live, default on): the
+snapshot and SSPR images are main-world assets (the material binds them) but an upscaler's render resolution is Bevy's
+`MainPassResolutionOverride`, which DLSS inserts on the render world's view only (`bevy_anti_alias` `dlss/prepare.rs`), so
+`size_targets` read none and sized them at the window (2560×1440 under DLSS Quality's 1707×960: the SSPR dispatched 2.25×
+the texels the view draws). Now `render.rs` `report_main_pass` (`PrepareResources`, after DLSS's `PrepareViews`) writes each
+water view's extent (`main_pass_extent`: viewport + override, Bevy's `Viewport::from_viewport_and_override`, as SSAO sizes its
+textures) into the shared `MainPassReport`, and `size_targets` uses it when it is for that camera at the current target size
+(`snapshot_size`), else its own size (before the first report, after a resize). A resolution change reaches the images a frame
+or two later: the snapshot pass clips its viewport to them (`fit_viewport`); readers load by pixel. Off = the window's size.
+Not handled: reflections of what is off screen or
 occluded on screen (the dynamic probe below is the fallback), translucents (not in the snapshot).
 
 **Off-screen reflections.** SSPR only knows what is on screen; the environment map knows only the sky.

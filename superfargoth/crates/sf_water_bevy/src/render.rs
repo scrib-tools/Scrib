@@ -18,7 +18,7 @@ use bevy_core_pipeline::FullscreenShader;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::IntoSystemSet;
 use bevy_image::Image;
-use bevy_math::{Mat4, UVec4, Vec4};
+use bevy_math::{Mat4, UVec2, UVec4, Vec4};
 use bevy_pbr::{ViewLightsUniformOffset, ViewShadowBindings};
 use bevy_render::camera::ExtractedCamera;
 use bevy_render::diagnostic::RecordDiagnostics;
@@ -37,7 +37,7 @@ use bevy_render::render_resource::{
     VertexState,
 };
 use bevy_render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
-use bevy_render::sync_world::RenderEntity;
+use bevy_render::sync_world::{MainEntity, RenderEntity};
 use bevy_render::texture::GpuImage;
 use bevy_render::view::{ExtractedView, Msaa, ViewDepthStencilTexture, ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
 use sf_render_order_bevy::PassStage;
@@ -374,8 +374,10 @@ pub(crate) struct WaterPipelineIds {
 }
 
 pub(crate) fn build(app: &mut App) {
+    let report = app.world().get_resource::<crate::MainPassReport>().cloned().unwrap_or_default();
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
     render_app
+        .insert_resource(report)
         .init_resource::<WaterRender>()
         .init_resource::<crate::WaterPassSettings>()
         .init_resource::<WaterGpu>()
@@ -386,6 +388,8 @@ pub(crate) fn build(app: &mut App) {
             Render,
             (
                 (queue_pipelines, queue_underwater).in_set(RenderSystems::Queue),
+                // After `PrepareViews`, where an upscaler (DLSS) sets the main pass resolution.
+                report_main_pass.in_set(RenderSystems::PrepareResources),
                 // `prepare_underwater` reads the views' `WaterViewBindings` (the caustics' snapshot args).
                 (prepare, prepare_underwater).chain().in_set(RenderSystems::PrepareBindGroups),
             ),
@@ -413,6 +417,17 @@ pub(crate) fn finish(app: &mut App) {
     let shafts = crate::shafts::shafts_pass;
     sf_render_order_bevy::add_pass(app, PassStage::Medium, shafts.into_system_set().intern(), &mine, shafts.before(underwater_pass));
     sf_render_order_bevy::add_pass(app, PassStage::Medium, underwater_pass.into_system_set().intern(), &mine, underwater_pass);
+}
+
+/// Reports each water view's main pass size to the main world ([`crate::MainPassReport`]): the
+/// snapshot and SSPR targets are main-world images, and an upscaler's render resolution
+/// (`MainPassResolutionOverride`) exists only here (`water.targets.render_resolution`).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn report_main_pass(views: Query<(&MainEntity, &ExtractedCamera, Option<&MainPassResolutionOverride>), With<WaterView>>, report: Res<crate::MainPassReport>) {
+    for (main, camera, resolution) in &views {
+        let target = camera.physical_target_size.unwrap_or(UVec2::ONE);
+        report.set(crate::MainPassSize { camera: main.id(), target, extent: crate::main_pass_extent(camera.viewport.as_ref(), resolution, target) });
+    }
 }
 
 #[allow(clippy::type_complexity)]
@@ -891,8 +906,14 @@ fn snapshot_pass(
     });
     let span = diagnostics.pass_span(&mut pass, "water_snapshot");
     if let Some(v) = Viewport::from_viewport_and_override(camera.viewport.as_ref(), resolution) {
+        // Within the targets: sized from the render world's report (`water.targets.render_resolution`),
+        // they lag a resolution change by a frame or two, and a viewport past the attachment is invalid.
+        let Some((at, size)) = fit_viewport(v.physical_position, v.physical_size, UVec2::new(color.texture.width(), color.texture.height())) else {
+            span.end(&mut pass);
+            return;
+        };
         #[allow(clippy::cast_precision_loss)]
-        pass.set_viewport(v.physical_position.x as f32, v.physical_position.y as f32, v.physical_size.x as f32, v.physical_size.y as f32, v.depth.start, v.depth.end);
+        pass.set_viewport(at.x as f32, at.y as f32, size.x as f32, size.y as f32, v.depth.start, v.depth.end);
     }
     pass.set_pipeline(pipeline);
     pass.set_bind_group(0, &bindings.snapshot, &[]);
@@ -901,6 +922,12 @@ fn snapshot_pass(
         None => pass.draw(0..3, 0..1),
     }
     span.end(&mut pass);
+}
+
+/// The part of the viewport at `at` of `size` inside an attachment of `dims` (`None`: nothing).
+pub(crate) fn fit_viewport(at: UVec2, size: UVec2, dims: UVec2) -> Option<(UVec2, UVec2)> {
+    let end = (at + size).min(dims);
+    (end.x > at.x && end.y > at.y).then(|| (at, end - at))
 }
 
 /// The gate's probe (CW-10a, `water_gate.wesl`): the view's water boxes depth-tested against its

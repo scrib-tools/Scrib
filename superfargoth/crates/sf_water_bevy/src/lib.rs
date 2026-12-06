@@ -40,6 +40,8 @@ mod rain;
 pub mod mesh;
 mod passes;
 #[cfg(test)]
+mod passes_tests;
+#[cfg(test)]
 mod mesh_body_tests;
 mod render;
 #[cfg(test)]
@@ -54,7 +56,7 @@ use bevy_app::{App, Plugin, PostUpdate, PreStartup};
 use bevy_asset::{embedded_asset, Assets, Handle, RenderAssetUsages};
 use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::{NoFrustumCulling, Visibility};
-use bevy_camera::{Camera, MainPassResolutionOverride, Viewport};
+use bevy_camera::{Camera, MainPassResolutionOverride};
 use bevy_ecs::prelude::*;
 use bevy_image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy_light::NotShadowCaster;
@@ -76,7 +78,7 @@ pub use flow::{
 };
 pub use rain::{WaterRain, WaterRainSettings, RAIN_CLOCK_WRAP_S, WATER_RAIN_RIPPLE_FADE_FAR_M, WATER_RAIN_RIPPLE_FADE_NEAR_M, WATER_RAIN_RIPPLE_STRENGTH};
 pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOXES, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
-pub use passes::{WaterPassSettings, WATER_VELOCITY_DEPTH_TEST};
+pub use passes::{main_pass_extent, snapshot_size, MainPassReport, MainPassSize, WaterPassSettings, WATER_TARGETS_RENDER_RESOLUTION, WATER_VELOCITY_DEPTH_TEST};
 pub use caustics::{
     CausticsArray, CausticsDims, CausticsFrame, CausticsGuard, CausticsUniform, WaterCausticsSettings, CAUSTICS, CAUSTICS_EVERY_PLANE, CAUSTICS_TUNABLES, MAX_CAUSTICS_PLANES, WATER_CAUSTICS, WATER_CAUSTICS_MARGIN_M,
     WATER_CAUSTICS_LAND_ONCE, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_EVERY_PLANE, WATER_CAUSTICS_STRENGTH, WaterCausticsSlots,
@@ -118,6 +120,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_FLOW_FOAM,
     &WATER_JOIN_FADE,
     &WATER_VELOCITY_DEPTH_TEST,
+    &WATER_TARGETS_RENDER_RESOLUTION,
 ];
 
 /// FFT grid per cascade at High/Ultra (water.md: 256²); Low and Medium use 128².
@@ -580,6 +583,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<ClipmapSettings>()
             .init_resource::<WaterGateSettings>()
             .init_resource::<WaterPassSettings>()
+            .init_resource::<MainPassReport>()
             .init_resource::<gate::WetTilesCache>()
             .init_resource::<render::WaterRender>()
             .add_plugins(MaterialPlugin::<WaterMaterial>::default())
@@ -958,21 +962,23 @@ fn upload_bakes(shore: Res<WaterShoreInput>, regions: Res<WaterRegionsInput>, im
     }
 }
 
-/// Keeps the snapshot targets at the active main-pass size (matching DLSS sub-viewports), and the
-/// SSPR image at that size / the tier's texel scale (1×1 without SSPR).
-#[allow(clippy::type_complexity)]
+/// Keeps the snapshot targets at the view's main pass size and the SSPR image at that size / the
+/// tier's texel scale (1×1 without SSPR). An upscaler's render resolution (DLSS: Bevy's
+/// `MainPassResolutionOverride`) exists only on the render world's view, so with
+/// `water.targets.render_resolution` the size is the one the render world reports
+/// ([`MainPassReport`]); off, or before a report, the main world's own (the target's).
+#[allow(clippy::type_complexity, clippy::needless_pass_by_value)]
 fn size_targets(
-    cameras: Query<(&Camera, Option<&MainPassResolutionOverride>), With<WaterCamera>>,
-    (quality, reflections): (Res<WaterQuality>, Res<WaterReflections>),
+    cameras: Query<(Entity, &Camera, Option<&MainPassResolutionOverride>), With<WaterCamera>>,
+    (quality, reflections, passes, report): (Res<WaterQuality>, Res<WaterReflections>, Res<WaterPassSettings>, Res<MainPassReport>),
     images: Option<ResMut<WaterImages>>,
     mut assets: ResMut<Assets<Image>>,
 ) {
     let Some(mut images) = images else { return };
-    let Some((camera, resolution)) = cameras.iter().next() else { return };
+    let Some((entity, camera, resolution)) = cameras.iter().next() else { return };
     let target_size = camera.physical_target_size().unwrap_or(UVec2::ONE);
-    let size = Viewport::from_viewport_and_override(camera.viewport.as_ref(), resolution)
-        .map_or(target_size, |v| (v.physical_position + v.physical_size).min(target_size))
-        .max(UVec2::ONE);
+    let own = main_pass_extent(camera.viewport.as_ref(), resolution, target_size);
+    let size = snapshot_size(passes.targets_render_resolution, entity, target_size, own, report.get(entity));
     if size != images.snapshot_size {
         images.snapshot_color = assets.add(snapshot_image(size, TextureFormat::Rgba16Float));
         images.snapshot_depth = assets.add(snapshot_image(size, TextureFormat::R32Float));
