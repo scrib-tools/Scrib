@@ -57,6 +57,7 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 - BG-14 | open | Far-field L1/L2/L3 F5 tint: rejected, all green to the horizon, L2/L3 never selected (2026-10-30). | visual-checks/rendering.md FF-2; hard-problems second tier | FF-2
 - BG-15 | open | F7 wireframe drawn away from the model (2026-10-30). | visual-checks/rendering.md RO-13 | RO-13
 - BG-115 | fixed `b11fa1ac` (awaiting the profiling+dlss build and the new perf baseline) | DLSS Super Resolution renders below its quality mode: our facade's `render_resolution()` returns NGX's minimum dynamic size, not the optimal one (`vendor/dlss_wgpu/src/super_resolution.rs:210`); Bevy sets `MainPassResolutionOverride` from it (`bevy_anti_alias` 0.20.1 `dlss/prepare.rs:111`) while the feature is created for the optimal size (`:72`). Upstream fix: dlss_wgpu 6.0.1 (found 2026-11-30, UP-5). DLSS perf numbers so far may be at the lower size. | `.ralph/upstream/dlss_wgpu-6.0.0-to-6.0.1.diff`; vendor/README.md dlss_wgpu row | -
+- BG-222 | open | The moons ignore the player's `Morrowind.ini`: the game only calls `mw_environment_bevy::night_sky::apply` (vanilla `[Moons]` values and day hours, `night_sky.rs` 64; `exterior.rs` 490, `render.rs` 462), never `apply_with(ini)`, so a modded `[Moons]` or `[Weather]` day length never moves Masser and Secunda (found 2026-12-06 fixing BG-83, same class). | `mw_weather/src/moons.rs` 300-311 | -
 
 ## Weather: clouds, fog, wind, precipitation
 
