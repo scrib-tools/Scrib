@@ -42,6 +42,8 @@ const CLIPS: &[(&str, f32)] = &[
     ("attack.test.thrust", 0.8),
     ("dodge.test.roll", 1.0),
     ("dodge.test.roll.left", 1.0),
+    ("dodge.test.roll.mid", 1.0),
+    ("dodge.test.roll.heavy", 1.0),
     ("react.test.small.front", 0.4),
     ("react.test.medium.front", 0.6),
     ("guard.test.raise", 0.2),
@@ -116,6 +118,8 @@ fn slot_table(sheet: &CompiledSheet, roll_root: bool) -> SlotTable {
     if roll_root {
         t.with_root("dodge.test.roll", Arc::new(Line { len: 1.0, to: Vec3::Z * ROLL_CLIP_DIST }))
             .with_root("dodge.test.roll.left", Arc::new(Line { len: 1.0, to: Vec3::X * ROLL_CLIP_DIST }))
+            .with_root("dodge.test.roll.mid", Arc::new(Line { len: 1.0, to: Vec3::Z * ROLL_CLIP_DIST }))
+            .with_root("dodge.test.roll.heavy", Arc::new(Line { len: 1.0, to: Vec3::Z * ROLL_CLIP_DIST }))
     } else {
         t
     }
@@ -398,6 +402,31 @@ fn sheet_load_errors_name_the_move() {
     // A chain into a move that doesn't take the class.
     let bad = SHEET.replace(r#"next: { Light: "light2" }"#, r#"next: { Light: "thrust" }"#);
     assert!(load(&bad, &clip_len).is_err());
+}
+
+/// BG-121: windows live on the slot, so two moves on one slot with different timing there are a load
+/// error naming the later move (never the last one's windows silently shared); the same timing shares it.
+#[test]
+fn two_moves_on_one_slot_share_it_only_with_the_same_timing() {
+    let shared = SHEET.replace(r#"slots: ["dodge.test.roll.left"]"#, r#"slots: ["dodge.test.roll"]"#);
+    // `roll_left`'s i-frames end at 0.36 s, `roll`'s at 0.40 s: other windows on the one slot.
+    let errs = load(&shared, &clip_len).unwrap_err();
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert_eq!(errs[0].mov.as_deref(), Some("roll_left"));
+    assert!(errs[0].message.contains("slot 'dodge.test.roll' is also played by 'roll'"), "{}", errs[0]);
+    // Another length (rate) on the one slot is refused too.
+    let rate = shared.replace(r#"slots: ["dodge.test.roll"], rate: 1.25, root_scale: 0.75, square_up: Lock"#, r#"slots: ["dodge.test.roll"], rate: 1.0, root_scale: 0.75, square_up: Lock"#);
+    assert_ne!(rate, shared);
+    assert!(load(&rate.replace("(0.02, 0.36, All)", "(0.02, 0.40, All)"), &clip_len).is_err());
+    // The same timing: both moves play the slot, which the sheet lists once with that timing.
+    let same = shared.replace("(0.02, 0.36, All)", "(0.02, 0.40, All)");
+    let s = load(&same, &clip_len).expect("one slot, the same timing");
+    let entries: Vec<_> = s.slots.iter().filter(|(n, _)| n == "dodge.test.roll").collect();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    let roll = s.moves.moves.get(&s.rule_key("roll")).unwrap();
+    let left = s.moves.moves.get(&s.rule_key("roll_left")).unwrap();
+    assert_eq!(roll.slots[0].key, left.slots[0].key);
+    assert_eq!(entries[0].1.length, Some(roll.length));
 }
 
 /// C4w: a `Step` window (m, m, deg) reaches its slot in whole cm and degrees; bad numbers, two steps on one
@@ -2517,7 +2546,8 @@ fn spend_on_start_spends_on_the_press_and_applies_at_the_sip() {
 // Roll by load (C27, combat-load.md)
 
 /// The knockdown sheet (roll + backstep) with a roll per load class: `roll` light, `roll_mid`
-/// medium (shorter), `roll_heavy` heavy (slower, shortest); the backstep in all but Over.
+/// medium (shorter), `roll_heavy` heavy (slower, shortest), each on its own slot (windows live on
+/// the slot, BG-121); the backstep in all but Over.
 fn load_text() -> String {
     let text = knockdown_text()
         .replace("rank: 20, still: true,", "rank: 20, still: true, load: [Light, Medium, Heavy],")
@@ -2529,13 +2559,13 @@ fn load_text() -> String {
             "        \"roll\": (",
             r#"        "roll_mid": (
             category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Medium],
-            slots: ["dodge.test.roll"], rate: 1.25, root_scale: 0.65, square_up: Stick,
+            slots: ["dodge.test.roll.mid"], rate: 1.25, root_scale: 0.65, square_up: Stick,
             cost: 12.0, iframes: [(0.02, 0.40, All)],
             windows: [Cancel([Light, Heavy], 0.66, End), Cancel([Dodge], 0.71, End), Cancel([Move], 0.76, End), NoTurn(0.0, End)],
         ),
         "roll_heavy": (
             category: Dodge, classes: [Dodge], from: [Any], rank: 10, load: [Heavy],
-            slots: ["dodge.test.roll"], rate: 1.0, root_scale: 0.55, square_up: Stick,
+            slots: ["dodge.test.roll.heavy"], rate: 1.0, root_scale: 0.55, square_up: Stick,
             cost: 12.0, iframes: [(0.02, 0.37, All)],
             windows: [Cancel([Light, Heavy], 0.75, End), Cancel([Dodge], 0.80, End), Cancel([Move], 0.85, End), NoTurn(0.0, End)],
         ),
