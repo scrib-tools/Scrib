@@ -607,19 +607,31 @@ fn queue_pipelines(
     cache: Res<PipelineCache>,
     mut ids: ResMut<CloudPipelineIds>,
     mut froxel_ids: ResMut<FroxelPipelineIds>,
+    mut plan: Option<ResMut<bevy_pbr::precache::ViewPipelinePlan>>,
 ) {
     let Some(pipelines) = pipelines else { return };
-    if froxel_ids.0.is_none() && !views.is_empty() {
+    // BG-233: the planned camera targets as well as the cloud cameras (a session that starts
+    // indoors exits with them built).
+    let planned: Vec<u32> = plan.as_ref().map(|p| p.views().iter().map(|v| v.msaa_samples).collect()).unwrap_or_default();
+    if froxel_ids.0.is_none() && (!views.is_empty() || !planned.is_empty()) {
         froxel_ids.0 = Some((
             cache.queue_compute_pipeline(pipelines.compute(&pipelines.froxel_inject, &pipelines.froxel_shaders[0], "inject")),
             cache.queue_compute_pipeline(pipelines.compute(&pipelines.froxel_integrate, &pipelines.froxel_shaders[1], "integrate")),
         ));
     }
-    for msaa in &views {
-        let samples = msaa.samples();
+    for samples in views.iter().map(Msaa::samples).chain(planned.iter().copied()) {
         for pass in [Pass::Shadow, Pass::Trace, Pass::Resolve, Pass::Composite, Pass::FogLight, Pass::Irradiance] {
-            ids.0.entry((pass, samples)).or_insert_with(|| cache.queue_render_pipeline(pipelines.descriptor(pass, samples)));
+            let id = *ids.0.entry((pass, samples)).or_insert_with(|| cache.queue_render_pipeline(pipelines.descriptor(pass, samples)));
+            if planned.contains(&samples)
+                && let Some(plan) = plan.as_deref_mut()
+            {
+                plan.note("clouds", id);
+            }
         }
+    }
+    if let (Some(plan), Some((inject, integrate)), false) = (plan.as_deref_mut(), froxel_ids.0, planned.is_empty()) {
+        plan.note("clouds", inject);
+        plan.note("clouds", integrate);
     }
 }
 

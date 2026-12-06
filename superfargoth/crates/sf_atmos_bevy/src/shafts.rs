@@ -364,6 +364,9 @@ const BLOOM: TextureFormat = TextureFormat::Rgba16Float;
 struct ShaftsFrame {
     settings: Option<LightShafts>,
     sun: Option<Vec3>,
+    /// The passes are on (sun or not), and with bloom: their pipelines are planned for the
+    /// catalog's views (BG-233).
+    planned: Option<bool>,
 }
 
 /// A render-world camera that gets the light shaft passes (while [`LightShafts::enabled`], with a
@@ -610,7 +613,7 @@ pub(crate) fn extract(
 ) {
     let on = settings.enabled && sun.0.is_some();
     let sun_vis_on = sun_vis.as_ref().is_some_and(|s| s.enabled) && sun.0.is_some();
-    commands.insert_resource(ShaftsFrame { settings: on.then_some(**settings), sun: sun.0 });
+    commands.insert_resource(ShaftsFrame { settings: on.then_some(**settings), sun: sun.0, planned: settings.enabled.then_some(settings.bloom) });
     for (entity, atmosphere) in &cameras {
         let mut e = commands.entity(entity);
         if on && atmosphere {
@@ -636,13 +639,25 @@ fn queue_pipelines(
     pipelines: Option<Res<ShaftsPipelines>>,
     cache: Res<PipelineCache>,
     mut ids: ResMut<ShaftsPipelineIds>,
+    frame: Res<ShaftsFrame>,
+    mut plan: Option<ResMut<bevy_pbr::precache::ViewPipelinePlan>>,
 ) {
     let Some(pipelines) = pipelines else { return };
-    for (msaa, bloom) in &views {
-        let samples = msaa.samples();
-        let bloom = bloom.then(|| bloom_pipes(samples));
-        for pipe in occlusion_pipes(samples).into_iter().chain(bloom.into_iter().flatten()) {
-            ids.0.entry(pipe).or_insert_with(|| cache.queue_render_pipeline(pipelines.descriptor(pipe)));
+    // BG-233: while the passes are on, the planned camera targets too (a session that starts
+    // indoors, with no sun, exits with them built).
+    let planned: Vec<(u32, bool)> = match (&plan, frame.planned) {
+        (Some(p), Some(bloom)) => p.views().iter().map(|v| (v.msaa_samples, bloom)).collect(),
+        _ => Vec::new(),
+    };
+    for (samples, bloom) in views.iter().map(|(msaa, bloom)| (msaa.samples(), bloom)).chain(planned.iter().copied()) {
+        let bloom_pipes = bloom.then(|| bloom_pipes(samples));
+        for pipe in occlusion_pipes(samples).into_iter().chain(bloom_pipes.into_iter().flatten()) {
+            let id = *ids.0.entry(pipe).or_insert_with(|| cache.queue_render_pipeline(pipelines.descriptor(pipe)));
+            if planned.contains(&(samples, bloom))
+                && let Some(plan) = plan.as_deref_mut()
+            {
+                plan.note("light_shafts", id);
+            }
         }
     }
 }

@@ -54,7 +54,7 @@ pub mod ready;
 pub use ready::{GateReceipt, GateStatus, GpuPending, ReadyGate};
 
 pub mod warmup;
-pub use warmup::{PendingDraws, PendingSample, Reveal, RevealProbe, RevealTerm, RevealWatchPlugin};
+pub use warmup::{PendingDraws, PendingSample, Reveal, RevealCover, RevealProbe, RevealTerm, RevealWatchPlugin};
 
 #[cfg(feature = "pipelines")]
 mod pipeline_watch;

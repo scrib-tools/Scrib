@@ -48,6 +48,15 @@
 //! and each of its specimens is then queued once more under [`OTHER_LOOKS_TAG`], a background tag,
 //! for the other looks.
 //!
+//! superfargoth patch (own, W3) BG-233. View pipelines: the pipelines a view's own passes need (sky,
+//! clouds, fog volumes: not mesh materials) are queued by their plugins when a view first has their
+//! marker, so a look that appears later (the sky outside a building the session started in) compiled
+//! them at its first frame. [`ViewPipelinePlan`] is the catalog's list of those sources: while it is
+//! active, it holds every camera view's target ([`PlannedView`]: MSAA samples, main texture format);
+//! each source queues its pipelines for the planned views as it would for a marked one and notes the
+//! ids ([`ViewPipelinePlan::note`]), so the framework can count them (UE's global shaders: compiled
+//! up front, not at first use).
+//!
 //! Known gaps: the draw path also requires the material's draw function for the pass (always there
 //! for materials of `MaterialPlugin`), which the precache does not check; a view key first seen after
 //! a specimen was resolved (a settings change, W6) does not re-run it.
@@ -56,6 +65,7 @@ use core::any::TypeId;
 
 use alloc::sync::Arc;
 use bevy_asset::{AssetId, UntypedAssetId};
+use bevy_camera::Camera3d;
 use bevy_core_pipeline::{
     core_3d::{AlphaMask3d, Opaque3d, Transparent3d},
     deferred::{AlphaMask3dDeferred, Opaque3dDeferred},
@@ -80,9 +90,13 @@ use bevy_render::{
     mesh::RenderMesh,
     render_asset::{prepare_assets, RenderAssets},
     render_phase::{ViewBinnedRenderPhases, ViewSortedRenderPhases},
-    render_resource::{CachedPipelineState, CachedRenderPipelineId, PipelineCache},
+    camera::ExtractedCamera,
+    render_resource::{
+        CachedComputePipelineId, CachedPipelineState, CachedRenderPipelineId, PipelineCache,
+        TextureFormat,
+    },
     sync_world::MainEntity,
-    view::{ExtractedView, Msaa, RenderVisibilityRanges},
+    view::{ExtractedView, Msaa, RenderVisibilityRanges, ViewTarget},
     RenderSystems,
 };
 use bevy_shader::ShaderCacheError;
@@ -937,6 +951,123 @@ pub fn precache_specimens_systems() -> ScheduleConfigs<ScheduleSystem> {
         .after(crate::check_views_lights_need_specialization)
         .after(crate::specialize_material_meshes)
         .after(crate::specialize_shadows)
+}
+
+// superfargoth patch (own, W3) BG-233: view pipelines.
+/// A camera view's target as view pipelines key on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PlannedView {
+    pub msaa_samples: u32,
+    pub main_texture_format: TextureFormat,
+}
+
+/// A view pipeline a source queued.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ViewPipelineId {
+    Render(CachedRenderPipelineId),
+    Compute(CachedComputePipelineId),
+}
+
+impl From<CachedRenderPipelineId> for ViewPipelineId {
+    fn from(id: CachedRenderPipelineId) -> Self {
+        Self::Render(id)
+    }
+}
+
+impl From<CachedComputePipelineId> for ViewPipelineId {
+    fn from(id: CachedComputePipelineId) -> Self {
+        Self::Compute(id)
+    }
+}
+
+impl ViewPipelineId {
+    /// Its state in `cache`.
+    #[must_use]
+    pub fn state(self, cache: &PipelineCache) -> &CachedPipelineState {
+        match self {
+            Self::Render(id) => cache.get_render_pipeline_state(id),
+            Self::Compute(id) => cache.get_compute_pipeline_state(id),
+        }
+    }
+}
+
+/// The view pipelines planned ahead of their views (see the module docs, BG-233). Render world;
+/// inert (no planned view) until [`Self::set_active`]. Sources read [`Self::views`] each frame and
+/// [`Self::note`] what they queued for them.
+#[derive(Resource, Default, Debug)]
+pub struct ViewPipelinePlan {
+    active: bool,
+    views: Vec<PlannedView>,
+    pipelines: Vec<(&'static str, ViewPipelineId)>,
+}
+
+impl ViewPipelinePlan {
+    /// Starts (or stops) planning: [`Self::views`] is empty while inactive.
+    pub fn set_active(&mut self, active: bool) {
+        self.active = active;
+    }
+
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
+    /// The camera targets to plan for (none while inactive; the last live ones while no camera
+    /// view is live).
+    #[must_use]
+    pub fn views(&self) -> &[PlannedView] {
+        if self.active {
+            &self.views
+        } else {
+            &[]
+        }
+    }
+
+    /// Replaces the planned views with `views` (deduplicated) unless it is empty.
+    pub fn set_views(&mut self, views: impl IntoIterator<Item = PlannedView>) {
+        let mut out = Vec::new();
+        for v in views {
+            if !out.contains(&v) {
+                out.push(v);
+            }
+        }
+        if !out.is_empty() {
+            self.views = out;
+        }
+    }
+
+    /// `source` queued `id` for a planned view (each id counted once).
+    pub fn note(&mut self, source: &'static str, id: impl Into<ViewPipelineId>) {
+        let id = id.into();
+        if self.active && !self.pipelines.iter().any(|&(_, p)| p == id) {
+            self.pipelines.push((source, id));
+        }
+    }
+
+    /// Every planned view pipeline with its source.
+    #[must_use]
+    pub fn pipelines(&self) -> &[(&'static str, ViewPipelineId)] {
+        &self.pipelines
+    }
+}
+
+/// Learns the camera views' targets for the [`ViewPipelinePlan`] (render world, `Queue`).
+pub fn plan_view_targets(
+    plan: Option<ResMut<ViewPipelinePlan>>,
+    views: Query<(&Msaa, &ViewTarget), (With<Camera3d>, With<ExtractedCamera>)>,
+) {
+    let Some(mut plan) = plan else { return };
+    if !plan.active {
+        return;
+    }
+    let live: Vec<PlannedView> = views
+        .iter()
+        .map(|(msaa, target)| PlannedView {
+            msaa_samples: msaa.samples(),
+            main_texture_format: target.main_texture_format(),
+        })
+        .collect();
+    plan.set_views(live);
 }
 
 /// Learns the live views' keys, then specialises the waiting specimens whose mesh and material

@@ -173,6 +173,17 @@ impl Reveal {
     }
 }
 
+/// A cover began (a door fade reached black and holds, a loading screen came up): the frames from
+/// here to the next [`Reveal`] are not shown, so the open after-reveal window ends (BG-233: an exit
+/// hold's compiles and skipped draws were charged to the interior's window). Written by the
+/// emitter when its hold starts.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct RevealCover {
+    /// `door`, `loading`, ...
+    pub kind: &'static str,
+    pub place: String,
+}
+
 /// What arrived late after one reveal ([`AfterReveal`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RevealSummary {
@@ -247,6 +258,14 @@ impl AfterReveal {
 
     pub fn is_open(&self) -> bool {
         self.open.is_some()
+    }
+
+    /// A cover began at `now` ([`RevealCover`]): closes the open window, returned (cut short).
+    pub fn cover(&mut self, now: f64) -> Option<RevealSummary> {
+        self.open.take().map(|(at, mut s)| {
+            s.secs = now - at;
+            s
+        })
     }
 
     /// Feeds one frame's sample; counts it if a window is open and not past
@@ -393,13 +412,14 @@ pub struct RevealWatchPlugin;
 
 impl Plugin for RevealWatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Reveal>().init_resource::<PendingDraws>().add_systems(PostUpdate, watch_reveals);
+        app.add_message::<Reveal>().add_message::<RevealCover>().init_resource::<PendingDraws>().add_systems(PostUpdate, watch_reveals);
     }
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)] // system parameters; counts
 fn watch_reveals(
     mut reveals: MessageReader<Reveal>,
+    mut covers: MessageReader<RevealCover>,
     pending: Res<PendingDraws>,
     time: Res<Time<Real>>,
     counters: Option<Res<DiagCounters>>,
@@ -407,6 +427,11 @@ fn watch_reveals(
 ) {
     let now = time.elapsed_secs_f64();
     let sample = pending.sample();
+    for cover in covers.read() {
+        if let Some(cut) = state.cover(now) {
+            log::info!("{} (cut short by the {} hold, \"{}\")", cut.line(), cover.kind, cover.place);
+        }
+    }
     for reveal in reveals.read() {
         log::info!("{}", reveal.line(&sample));
         if let Some(cut) = state.reveal(now, reveal.kind, &reveal.place) {

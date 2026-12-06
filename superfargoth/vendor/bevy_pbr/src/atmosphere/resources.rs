@@ -624,7 +624,26 @@ pub(super) fn queue_render_sky_pipelines(
     mut specializer: ResMut<SpecializedRenderPipelines<RenderSkyBindGroupLayouts>>,
     render_device: Res<RenderDevice>,
     mut commands: Commands,
+    // superfargoth patch (own, W3) BG-233: the planned views' pipelines, both variants.
+    plan: Option<ResMut<crate::precache::ViewPipelinePlan>>,
 ) {
+    if let Some(mut plan) = plan {
+        let dual_source_blending = render_device
+            .features()
+            .contains(WgpuFeatures::DUAL_SOURCE_BLENDING);
+        let planned: Vec<u32> = plan.views().iter().map(|v| v.msaa_samples).collect();
+        for msaa_samples in planned {
+            for light_shafts in [false, true] {
+                let key = RenderSkyPipelineKey {
+                    msaa_samples,
+                    dual_source_blending,
+                    light_shafts,
+                };
+                let id = specializer.specialize(&pipeline_cache, &layouts, key);
+                plan.note("atmosphere", id);
+            }
+        }
+    }
     for (entity, msaa, light_shafts) in &views {
         let key = RenderSkyPipelineKey {
             msaa_samples: msaa.samples(),

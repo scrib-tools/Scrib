@@ -25,6 +25,12 @@
 //! (M: specimens resolved, ready or failed; P: distinct pipelines the precache submitted so far,
 //! every tag; L: the view looks each camera key is planned in, BG-224; R: from the first reveal the
 //! warm-up saw).
+//! BG-233: starting the warm-up also plans the **view pipelines** ([`Precache::plan_view_pipelines`]):
+//! the sky, cloud and fog passes every camera target needs in any look, queued by their own plugins
+//! (`bevy_pbr::precache::ViewPipelinePlan`) whether a camera shows that look yet or not (a session
+//! that starts indoors). They count in [`CatalogWarmup::pending`] (so a precompiling hold waits for
+//! them) and in the line (`, V view pipelines (<source> <n>, ...)`). A builtin whose pipelines are
+//! view pipelines is [`BuiltinOutcome::Covered`].
 //! Industry: UE5 PSO precaching at load (bundled PSO cache), Unity `ShaderVariantCollection.WarmUp`.
 
 use std::collections::HashMap;
@@ -80,6 +86,9 @@ pub enum BuiltinOutcome {
     NotYet(String),
     /// Never: not a mesh material, or not built in this app (logged once).
     Skip(String),
+    /// Not a mesh material, and its pipelines are planned another way (BG-233: the view pipelines,
+    /// [`Precache::plan_view_pipelines`]); the reason says which.
+    Covered(String),
 }
 
 /// A builtin's builder.
@@ -203,14 +212,14 @@ impl CatalogWarmup {
     /// Catalog specimens still to come (shown by the reveal gate, never waited for since W4b3):
     /// every entry before the start, then representatives
     /// loading plus the tag's specimens waiting for assets, queued or compiling (failures never
-    /// wait). `0` without a catalog.
+    /// wait), plus the planned view pipelines queued or compiling (BG-233). `0` without a catalog.
     #[must_use]
     pub fn pending(&self, precache: Option<&Precache>) -> usize {
         let Some(catalog) = &self.catalog else { return 0 };
         let Some(run) = &self.run else { return catalog.entries.len() };
         let tag = precache.map_or(0, |p| {
             let s = p.status(CATALOG_TAG);
-            (s.pending_assets + s.queued + s.compiling) as usize
+            (s.pending_assets + s.queued + s.compiling + p.view_pipelines().pending) as usize
         });
         run.loading() + tag
     }
@@ -248,6 +257,10 @@ pub(crate) fn drive_catalog_warmup(world: &mut World) {
                 return;
             }
             warmup.run = Some(begin(world, catalog, warmup.loader.as_ref()));
+            // BG-233: the view pipelines of every look, from now on.
+            if let Some(precache) = world.get_resource::<Precache>() {
+                precache.plan_view_pipelines();
+            }
         }
         let run = warmup.run.as_mut().expect("begun");
         if holding {
@@ -486,6 +499,10 @@ fn poll_builtins(world: &mut World, run: &mut Run) -> Vec<WarmSpecimen> {
                 }
                 true
             }
+            BuiltinOutcome::Covered(reason) => {
+                log::info!("warmup: catalog builtin \"{name}\": {reason}");
+                false
+            }
             BuiltinOutcome::Skip(reason) if known => {
                 log::info!("warmup: catalog builtin \"{name}\" skipped: {reason}");
                 false
@@ -506,7 +523,8 @@ fn report(run: &mut Run, catalog: &Catalog, precache: Option<&Precache>) {
         return;
     }
     let status = precache.map(|p| p.status(CATALOG_TAG)).unwrap_or_default();
-    if !status.is_settled() {
+    let views = precache.map(Precache::view_pipelines).unwrap_or_default();
+    if !status.is_settled() || views.pending > 0 {
         return;
     }
     run.reported = true;
@@ -516,14 +534,19 @@ fn report(run: &mut Run, catalog: &Catalog, precache: Option<&Precache>) {
         (false, None) => String::new(),
     };
     log::info!(
-        "warmup: catalog {} specimens ({} builtins), {} resolved, {} pipelines planned ({} view looks), {:.2} s{when}",
+        "warmup: catalog {} specimens ({} builtins), {} resolved, {} pipelines planned ({} view looks), {} view pipelines ({}), {:.2} s{when}",
         run.kept.len(),
         run.builtin_specimens,
         status.ready + status.failed,
         precache.map_or(0, Precache::planned_pipelines),
         precache.map_or(0, Precache::view_look_count),
+        views.planned,
+        views.sources_text(),
         run.started.elapsed().as_secs_f32()
     );
+    if views.failed > 0 {
+        log::warn!("warmup: catalog: {} view pipelines failed to compile (counted as done)", views.failed);
+    }
     if status.failed > 0 {
         log::warn!("warmup: catalog: {} specimens failed to specialise or compile (counted as done)", status.failed);
     }

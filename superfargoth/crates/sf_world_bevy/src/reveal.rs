@@ -46,7 +46,7 @@ use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_time::{Real, Time};
-use sf_diag_bevy::{PendingDraws, PendingSample, Reveal, RevealProbe, RevealTerm};
+use sf_diag_bevy::{PendingDraws, PendingSample, Reveal, RevealCover, RevealProbe, RevealTerm};
 
 use crate::catalog_warm::CatalogWarmup;
 use crate::fade::NearTextures;
@@ -460,6 +460,7 @@ pub struct RevealCheck<'w, 's> {
     names: Query<'w, 's, &'static Name>,
     time: Option<Res<'w, Time<Real>>>,
     reveals: Option<ResMut<'w, Messages<Reveal>>>,
+    covers: Option<ResMut<'w, Messages<RevealCover>>>,
     warmup: Option<Res<'w, CatalogWarmup>>,
     resident: Option<Res<'w, ResidentWarmup>>,
     precache: Option<Res<'w, Precache>>,
@@ -493,6 +494,13 @@ impl RevealCheck<'_, '_> {
         let inputs = RevealInputs { cells, textures, sample, gated: ask.gated, give_up: ask.give_up, resident, catalog, holds, precompile };
         let dt = self.time.as_ref().map_or(0.0, |t| t.delta_secs());
         let center = focus.and_then(|f| self.near.at(f));
+        // A new hold: the last reveal's after-reveal window ends here (the frames under the cover
+        // are not late, BG-233).
+        if !gate.is_holding()
+            && let Some(covers) = self.covers.as_mut()
+        {
+            covers.write(RevealCover { kind: ask.kind, place: ask.place.to_owned() });
+        }
         let step = gate.step(ask.kind, ask.place, dt, &inputs);
         let cpu_ready = gate.cpu_ready() || matches!(step, RevealStep::Open { .. });
         match step {

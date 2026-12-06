@@ -46,6 +46,18 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
   other look follows as background work (`OTHER_LOOKS_TAG`), so a hold never waits for what it does not show. `sf_sky_bevy` `SkyEnvironmentStash` keeps the sky's
   environment map while indoors (made off camera, `SkyEnvironmentHolder`, when the camera left before it had one, e.g.
   a run that starts indoors) and gives it back in the frame the camera returns, so the exterior key arrives whole.
+- **View pipelines** (BG-233): the passes a look adds that are not mesh materials (Bevy's `render_sky`, the night sky,
+  clouds and froxel fog, sun visibility, light shafts) are planned with the catalog. Starting the catalog warm-up calls
+  `Precache::plan_view_pipelines`; the vendored `bevy_pbr::precache::ViewPipelinePlan` then holds every 3D camera's
+  target (`PlannedView`: MSAA samples, main texture format; `plan_view_targets`), and each source's own
+  `queue_pipelines` also queues for those targets and notes the ids (`ViewPipelinePlan::note`: `atmosphere` in the
+  vendored `atmosphere/resources.rs`, `night_sky` in `sf_sky_bevy` `night.rs`, `clouds`, `sun_visibility`,
+  `light_shafts` in `sf_atmos_bevy`). Their status (`Precache::view_pipelines`) counts in `CatalogWarmup::pending`, so
+  the first `Loading` hold precompiles the exterior's sky even when the session starts indoors. The catalog's `sky`
+  builtin is `BuiltinOutcome::Covered` by them. A new source (e.g. GPU particles) adds the same two lines.
+- **Look flip at black:** the active worldspace and the camera's layers change only at the fade's cut (alpha 1;
+  test `a_door_changes_the_look_only_once_the_fade_is_black`); the hold that follows writes `RevealCover`, which ends
+  the last reveal's `+10 s` window, so compiles and skipped draws under the cover are not charged to it (BG-233).
 - **Low priority:** `precache_limit` (`compile_pool.rs`): while a reveal holds, all compile threads, half of
   them while a draw-path pipeline waits; `stream.warmup.play_in_flight` (1) in play. Never unlimited: a later draw
   waits at most one task.
@@ -68,7 +80,8 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
 `stream.warmup.precompile_max_s`, `stream.warmup.play_in_flight`. Counters `pipelines/{compile,front,driver,wait,lock}_ms`,
 `pipelines/after_reveal`, `draws/skipped_late`, `precache/{requested,hit,missed,pending_assets,throttled,outstanding,draw_waiting,limit}`.
 Log lines: `reveal: <kind> held ...`, `reveal: <kind> +10.0 s: after_reveal ...`, `warmup: catalog N specimens (B builtins),
-M resolved, P pipelines planned (L view looks), T s ...`, `warmup: view looks interior and exterior (<bits>): ...`,
+M resolved, P pipelines planned (L view looks), V view pipelines (<source> <n>, ...), T s ...`,
+`reveal: <kind> +<s> s: ... (cut short by the <kind> hold, "<place>")`, `warmup: view looks interior and exterior (<bits>): ...`,
 `warmup: reveal <kind> "<place>": resident N specimens (P pending [textures, not reported, assets, queued, compiling (not
 drawn, never arrive); waiting: <term> mesh <path|id> material <path|id> ...]), ...` (the bracket only when P > 0; the cap
 warning carries the same bracket),

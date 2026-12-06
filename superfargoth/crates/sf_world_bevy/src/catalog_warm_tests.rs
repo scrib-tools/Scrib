@@ -97,8 +97,13 @@ pub(crate) fn set_pending_catalog(app: &mut App) {
 #[derive(Resource, Default)]
 struct Statuses(Vec<RevealStatus>);
 
-fn client(mut reveal: RevealCheck, mut seen: ResMut<Statuses>) {
-    let status = reveal.step(RevealAsk { kind: "loading", place: "census", focus: None, cells: true, gated: false, give_up: false, precompile: false });
+/// The client asks for the precompile (W7: the game's first `Loading` hold).
+#[derive(Resource)]
+struct ClientPrecompiles;
+
+fn client(mut reveal: RevealCheck, mut seen: ResMut<Statuses>, precompile: Option<Res<ClientPrecompiles>>) {
+    let precompile = precompile.is_some();
+    let status = reveal.step(RevealAsk { kind: "loading", place: "census", focus: None, cells: true, gated: false, give_up: false, precompile });
     seen.0.push(status);
 }
 
@@ -368,3 +373,60 @@ fn builtins_by_name_unknown_skipped_not_yet_retried() {
 
 #[derive(Resource)]
 struct TerrainLive;
+
+/// BG-233: the catalog's view pipelines (the sky, clouds and fog passes of the exterior look, not
+/// mesh materials) are planned when the warm-up starts, even while no camera shows that look (a
+/// session that starts indoors); a precompiling `Loading` hold waits for them, and the `sky`
+/// builtin is covered by them. The render world is played as `PrecachePlugin` does: the plan is
+/// switched on from the main world, a stand-in source notes what it queued for the planned camera
+/// target, the status goes back through `report_views`.
+#[test]
+fn the_view_pipelines_are_planned_and_a_precompiling_hold_waits_for_them() {
+    use bevy::render::render_resource::TextureFormat;
+    use bevy_material::descriptor::CachedRenderPipelineId;
+
+    use crate::{PlannedView, Progress, ViewPipelinePlan, ViewPipelineStatus};
+
+    let Fixture { mut app, .. } = fixture(&["sky"]);
+    app.world_mut().resource_mut::<BuiltinSpecimens>().register("sky", |_| BuiltinOutcome::Covered("view pipelines".to_owned()));
+    app.insert_resource(ClientPrecompiles);
+    app.update();
+    let precache = app.world().resource::<Precache>().clone();
+    assert!(precache.plans_view_pipelines(), "the warm-up's start plans them");
+
+    // Render world: the plan turns on; the camera (indoors, no sky marker) gives the target; a
+    // source queues its two pipelines for it.
+    let mut plan = ViewPipelinePlan::default();
+    assert!(plan.views().is_empty(), "inert until asked");
+    crate::precache::sync_view_plan(&precache, &mut plan);
+    plan.set_views([PlannedView { msaa_samples: 1, main_texture_format: TextureFormat::Rgba16Float }]);
+    let (sky, clouds) = (CachedRenderPipelineId::new(7), CachedRenderPipelineId::new(8));
+    for _ in plan.views().to_vec() {
+        plan.note("atmosphere", sky);
+        plan.note("clouds", clouds);
+        plan.note("clouds", clouds);
+    }
+    let report = |progress: Progress| precache.report_views(ViewPipelineStatus::of(plan.pipelines(), |_| progress));
+    // The catalog's specimens are done; the view pipelines compile.
+    let _ = sent(&app);
+    precache.report(vec![PrecacheStatus { ready: 3, ..PrecacheStatus::default() }]);
+    report(Progress::Compiling);
+    for _ in 0..20 {
+        app.update();
+    }
+    let world = app.world();
+    assert_eq!(world.resource::<CatalogWarmup>().pending(Some(&precache)), 2, "the view pipelines are the catalog's work");
+    assert_eq!(world.resource::<RevealGate>().precompiling(), Some(2), "the loading hold waits for them");
+    assert!(world.resource::<Statuses>().0.iter().all(|s| !s.open), "not revealed while they compile");
+    assert!(!world.resource::<CatalogWarmup>().is_resolved());
+
+    report(Progress::Ready);
+    for _ in 0..=SETTLE_FRAMES {
+        app.update();
+    }
+    let world = app.world();
+    assert!(world.resource::<Statuses>().0.iter().any(|s| s.open), "revealed once they are built");
+    assert!(world.resource::<CatalogWarmup>().is_resolved());
+    let views = precache.view_pipelines();
+    assert_eq!((views.planned, views.pending, views.sources_text()), (2, 0, "atmosphere 1, clouds 1".to_owned()));
+}
