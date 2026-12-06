@@ -14,6 +14,7 @@ use bevy_app::{App, Last, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_render::render_resource::{install_pipeline_compile_pool, pipeline_compile_pool_installed, set_pipeline_compile_boost};
 use bevy_tasks::TaskPoolBuilder;
+use sf_tunables_bevy::TunablesAppExt;
 
 use crate::{Precache, PrecacheLimit, RevealGate};
 
@@ -35,7 +36,10 @@ pub fn compile_pool_threads(available: usize) -> usize {
 impl Plugin for PipelineCompilePoolPlugin {
     fn build(&self, app: &mut App) {
         let threads = self.threads.unwrap_or_else(|| compile_pool_threads(bevy_tasks::available_parallelism()));
-        app.insert_resource(PipelineCompileThreads { pool: threads }).add_systems(Last, limit_precache);
+        app.insert_resource(PipelineCompileThreads { pool: threads, play_in_flight: usize::try_from(sf_world::warmup::PLAY_IN_FLIGHT.default_value()).unwrap_or(1) }).add_systems(Last, limit_precache);
+        let _bound = app
+            .add_tunable(&sf_world::warmup::PLAY_IN_FLIGHT)
+            .bind_resource(|t: &mut PipelineCompileThreads, v| t.play_in_flight = usize::try_from(v).unwrap_or(1));
         if threads == 0 {
             log::info!("sf_world_bevy: pipeline compile pool off (stock: async-compute threads)");
             return;
@@ -55,6 +59,8 @@ impl Plugin for PipelineCompilePoolPlugin {
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PipelineCompileThreads {
     pub pool: usize,
+    /// Precache (catalog) compiles in flight during play (W7; tunable `stream.warmup.play_in_flight`).
+    pub play_in_flight: usize,
 }
 
 impl PipelineCompileThreads {
@@ -69,15 +75,15 @@ impl PipelineCompileThreads {
 /// of the ones a draw needs, and does not cap them when nothing else waits). While a reveal holds:
 /// every compile thread while no draw-path pipeline is queued or compiling (never unlimited, so a
 /// draw arriving later waits for one task to finish, not behind the whole catalog), half of them
-/// while one is, so a visible draw's pipeline always finds a free thread. In play: one, so
-/// background precaching never takes more than one of Bevy's async-compute threads from the
-/// frame's late compiles.
+/// while one is, so a visible draw's pipeline always finds a free thread. In play: `play_in_flight`
+/// (W7, default 1), never more than the threads there are, so background precaching leaves the
+/// frame's late compiles their async-compute threads.
 #[must_use]
-pub fn precache_limit(threads: usize, holding: bool) -> PrecacheLimit {
+pub fn precache_limit(threads: usize, holding: bool, play_in_flight: usize) -> PrecacheLimit {
     if holding {
         PrecacheLimit { idle: threads.max(1), draw_waiting: (threads / 2).max(1) }
     } else {
-        PrecacheLimit::uniform(1)
+        PrecacheLimit::uniform(play_in_flight.clamp(1, threads.max(1)))
     }
 }
 
@@ -86,7 +92,7 @@ fn limit_precache(gate: Option<Res<RevealGate>>, threads: Res<PipelineCompileThr
     let Some(precache) = precache else { return };
     let holding = gate.is_some_and(|g| g.is_holding());
     let async_threads = bevy_tasks::AsyncComputeTaskPool::try_get().map_or(4, |pool| pool.thread_num());
-    precache.set_limits(Some(precache_limit(threads.now(holding, async_threads), holding)));
+    precache.set_limits(Some(precache_limit(threads.now(holding, async_threads), holding, threads.play_in_flight)));
 }
 
 /// Pipeline tasks spawned while a reveal holds go to the compile pool.

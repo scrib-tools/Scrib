@@ -540,6 +540,41 @@ fn a_blackout_queued_behind_a_door_fade_runs_its_hooks_and_travel_at_the_cut() {
     assert!(!app.world().resource::<FadeTransition>().is_active(), "faded back in");
 }
 
+/// W7: the reveal that ends a save load (`StartTravel { reload: true }`) also waits for the pipeline
+/// catalog behind the loading screen; a door does not.
+#[test]
+fn a_save_load_reveal_precompiles_and_a_door_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = streaming_app(dir.path());
+    {
+        let mut fade = app.world_mut().resource_mut::<FadeTransition>();
+        fade.fade_secs = 0.0;
+        fade.max_hold_secs = 0.05;
+    }
+    catalog_warm_tests::set_pending_catalog(&mut app);
+    let root = WorldspaceRegistry::ensure_in(app.world_mut(), &ws()).root;
+    let (cell, transform) = to_grid(WorldPos::ORIGIN);
+    let traveler = app.world_mut().spawn((cell, transform, ChildOf(root))).id();
+    let to = Location::new(ws(), WorldPos::from_f64(DVec3::new(40.0, 1.0, -8.0)));
+
+    app.world_mut().write_message(StartTravel { traveler, to: to.clone(), rotation: Quat::IDENTITY, reload: false });
+    let mut door_frames = 0;
+    while app.world().resource::<FadeTransition>().is_active() || door_frames == 0 {
+        app.update();
+        std::thread::sleep(Duration::from_millis(1));
+        door_frames += 1;
+        assert!(door_frames < 2000, "a door never waits for the catalog");
+    }
+
+    app.world_mut().write_message(StartTravel { traveler, to, rotation: Quat::IDENTITY, reload: true });
+    for _ in 0..400 {
+        app.update();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(app.world().resource::<FadeTransition>().is_holding(), "a save load's reveal waits for the catalog");
+    assert_eq!(app.world().resource::<RevealGate>().precompiling(), Some(1));
+}
+
 /// Worldspace layers (first-person.md "Layer plan", FP-1b): each worldspace gets a pair, its
 /// content layer and the shadow-only layer after it; lights carry both, cameras only layer 0 and
 /// the content layer, and a camera traveling between worldspaces takes the target's camera

@@ -836,13 +836,16 @@ fn never_more_than_the_full_limit() {
 /// (d) the limits from the compile threads: full pool, half with a draw waiting, 1 in play.
 #[test]
 fn precache_limit_full_pool_half_with_a_draw_one_in_play() {
-    assert_eq!(crate::precache_limit(14, true), PrecacheLimit { idle: 14, draw_waiting: 7 });
-    assert_eq!(crate::precache_limit(1, true), PrecacheLimit { idle: 1, draw_waiting: 1 });
-    assert_eq!(crate::precache_limit(0, true), PrecacheLimit { idle: 1, draw_waiting: 1 });
-    assert_eq!(crate::precache_limit(14, false), PrecacheLimit::uniform(1));
-    assert_eq!(crate::precache_limit(4, false), PrecacheLimit::uniform(1));
+    assert_eq!(crate::precache_limit(14, true, 1), PrecacheLimit { idle: 14, draw_waiting: 7 });
+    assert_eq!(crate::precache_limit(1, true, 1), PrecacheLimit { idle: 1, draw_waiting: 1 });
+    assert_eq!(crate::precache_limit(0, true, 1), PrecacheLimit { idle: 1, draw_waiting: 1 });
+    assert_eq!(crate::precache_limit(14, false, 1), PrecacheLimit::uniform(1));
+    assert_eq!(crate::precache_limit(4, false, 1), PrecacheLimit::uniform(1));
+    // W7: the play budget is the tunable's, never more than the async threads.
+    assert_eq!(crate::precache_limit(4, false, 2), PrecacheLimit::uniform(2));
+    assert_eq!(crate::precache_limit(4, false, 9), PrecacheLimit::uniform(4));
     // In play the render world submits one pipeline at a time, draw or not.
-    let (mut world, mut state, _) = limited_world(3, Some(crate::precache_limit(4, false)));
+    let (mut world, mut state, _) = limited_world(3, Some(crate::precache_limit(4, false, 1)));
     precache_specimens_with(&mut world, &mut state, fake_in_progress);
     assert_eq!(world.resource::<PipelinePrecache>().outstanding(), 1);
     draw_compiling(&mut world, draw_id());

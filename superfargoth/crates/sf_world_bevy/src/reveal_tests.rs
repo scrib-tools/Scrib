@@ -152,7 +152,7 @@ struct Ask(bool);
 
 fn client(mut reveal: RevealCheck, ask: Res<Ask>, mut seen: ResMut<Statuses>) {
     if ask.0 {
-        let status = reveal.step(RevealAsk { kind: "loading", place: "Seyda Neen", focus: None, cells: true, gated: false, give_up: false });
+        let status = reveal.step(RevealAsk { kind: "loading", place: "Seyda Neen", focus: None, cells: true, gated: false, give_up: false, precompile: false });
         seen.0.push(status);
     }
 }
@@ -317,4 +317,131 @@ fn a_client_pauses_the_background_only_to_drain() {
     assert_eq!(app.world().resource::<Statuses>().0.iter().filter(|s| s.open).count(), 1);
     assert!(!precache.is_background_paused(), "unpaused at the reveal");
     assert_eq!(app.world().resource::<RevealGate>().focus(), None);
+}
+
+/// W7 (BG-230): a hold that asks for the precompile also waits for the catalog; one that does not
+/// (a door) shows it as background work only; the switch off ignores the ask.
+#[test]
+fn a_precompiling_hold_waits_for_the_catalog() {
+    let compiling = RevealInputs { catalog: 5, precompile: true, ..ready() };
+    let mut gate = RevealGate::default();
+    assert_eq!(run(&mut gate, &compiling, 40), None, "the catalog holds it");
+    assert_eq!(gate.precompiling(), Some(5));
+    let (_, reveal, _) = run(&mut gate, &RevealInputs { catalog: 0, precompile: true, ..ready() }, 10).expect("opens");
+    assert_eq!(reveal.capped, None);
+    assert_eq!(gate.precompiling(), None, "no hold");
+    let door = RevealInputs { catalog: 5, ..ready() };
+    assert_eq!(run(&mut RevealGate::default(), &door, 10).map(|r| r.0), Some(SETTLE_FRAMES), "a door does not wait");
+    assert!(!compiling.drains_background(), "never paused while it is the work");
+}
+
+/// The catalog has its own cap; its seconds don't count against the other terms' cap.
+#[test]
+fn the_precompile_has_its_own_cap() {
+    let compiling = RevealInputs { catalog: 5, precompile: true, ..ready() };
+    let mut gate = RevealGate { max_secs: 1.0, precompile_max_secs: 3.0, ..RevealGate::default() };
+    let (frames, reveal, _) = run(&mut gate, &compiling, 100).expect("capped");
+    assert_eq!(reveal.capped, Some("reveal_cap"));
+    assert_eq!(frames, 24, "3 s of precompile, past the 1 s cap of the other terms");
+}
+
+/// W7 tunables: the streaming plugin registers `stream.warmup.*` and an override reaches the gate
+/// and the background compiles' limit in play.
+#[test]
+fn warmup_tunable_overrides_reach_the_gate_and_the_play_limit() {
+    use sf_tunables_bevy::Tunables;
+    use sf_tunables_bevy::sf_tunables::Type as _;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::mesh::MeshPlugin))
+        .init_asset::<StandardMaterial>()
+        .add_plugins(crate::WorldStreamingPlugin {
+            config: crate::StreamingConfig { pipeline_compile_threads: Some(0), ..crate::StreamingConfig::default() },
+        });
+    app.init_resource::<Precache>();
+    app.finish();
+    app.cleanup();
+    app.update();
+    let limit = |app: &App| app.world().resource::<Precache>().limit().map(|l| l.idle);
+    {
+        let gate = app.world().resource::<RevealGate>();
+        assert!(gate.precompile);
+        assert_eq!(gate.precompile_max_secs, 120.0);
+    }
+    assert_eq!(limit(&app), Some(1), "one background compile in play by default");
+    {
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        for (def, value) in [
+            (tunables.id_of(&sf_world::warmup::PRECOMPILE).expect("registered").untyped(), false.to_value()),
+            (tunables.id_of(&sf_world::warmup::PRECOMPILE_MAX_S).expect("registered").untyped(), 30.0_f32.to_value()),
+            (tunables.id_of(&sf_world::warmup::PLAY_IN_FLIGHT).expect("registered").untyped(), 2_u32.to_value()),
+        ] {
+            tunables.set(def, value).expect("in range");
+        }
+    }
+    app.update();
+    app.update();
+    let gate = app.world().resource::<RevealGate>();
+    assert!(!gate.precompile);
+    assert_eq!(gate.precompile_max_secs, 30.0);
+    assert_eq!(app.world().resource::<crate::PipelineCompileThreads>().play_in_flight, 2);
+    assert_eq!(limit(&app), Some(2), "the override reaches the precache");
+}
+
+/// A 0 precompile cap means "do not wait for the catalog" and nothing else: a hold that does not
+/// precompile still waits for its own terms up to their normal cap.
+#[test]
+fn a_zero_precompile_cap_leaves_other_holds_alone() {
+    let mut gate = RevealGate { precompile_max_secs: 0.0, ..RevealGate::default() };
+    let door = RevealInputs { resident: 2, ..ready() };
+    assert_eq!(run(&mut gate, &door, 40), None, "a door hold waits for its own terms");
+    let (frames, reveal, _) = run(&mut gate, &door, 100).expect("their own cap");
+    assert_eq!((frames, reveal.capped), (41, Some("reveal_cap")), "the normal 10 s cap, not an immediate one");
+}
+
+#[derive(Resource)]
+struct Precompiling(bool);
+
+fn precompile_client(mut reveal: RevealCheck, ask: Res<Precompiling>, mut seen: ResMut<Statuses>) {
+    let status = reveal.step(RevealAsk { kind: "loading", place: "x", focus: None, cells: true, gated: false, give_up: false, precompile: ask.0 });
+    seen.0.push(status);
+}
+
+/// The switch acts where it is read (`RevealCheck`): a real `CatalogWarmup` with specimens pending
+/// holds a loading ask while `stream.warmup.precompile` is on, not once an override turns it off,
+/// and never holds an ask that does not precompile (a door).
+#[test]
+fn the_precompile_switch_acts_through_the_reveal_check() {
+    use sf_model_bevy::CookedModelAsset;
+    use sf_tunables_bevy::Tunables;
+    use sf_tunables_bevy::sf_tunables::Type as _;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::mesh::MeshPlugin))
+        .init_asset::<StandardMaterial>()
+        .init_asset::<Image>()
+        .init_asset::<CookedModelAsset>()
+        .add_plugins(crate::WorldStreamingPlugin {
+            config: crate::StreamingConfig { pipeline_compile_threads: Some(0), ..crate::StreamingConfig::default() },
+        });
+    app.init_resource::<Precache>().init_resource::<Statuses>().insert_resource(Precompiling(true));
+    app.add_systems(Update, precompile_client);
+    app.finish();
+    app.cleanup();
+    crate::catalog_warm_tests::set_pending_catalog(&mut app);
+    let frames = |app: &mut App, n: usize| {
+        let from = app.world().resource::<Statuses>().0.len();
+        for _ in 0..n {
+            app.update();
+        }
+        app.world().resource::<Statuses>().0[from..].iter().filter(|s| s.open).count()
+    };
+    assert_eq!(frames(&mut app, 30), 0, "the catalog holds a loading ask");
+    assert_eq!(app.world().resource::<RevealGate>().precompiling(), Some(1));
+
+    // The switch off: the same ask no longer waits for it.
+    {
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        let def = tunables.id_of(&sf_world::warmup::PRECOMPILE).expect("registered").untyped();
+        tunables.set(def, false.to_value()).expect("in range");
+    }
+    assert!(frames(&mut app, 30) > 0, "the override stops the wait");
 }

@@ -79,11 +79,26 @@ fn model(meshes: &mut Assets<Mesh>, name: &str, parts: usize, skinned: bool) -> 
     (asset, handles)
 }
 
+/// Gives `app`'s [`CatalogWarmup`] a one-specimen catalog whose model is loaded, so the warm-up
+/// requests it under [`CATALOG_TAG`] and it stays pending (no render world reports it): work a
+/// precompiling hold waits for (W7 tests). Needs `Assets<Mesh>`, `Assets<CookedModelAsset>`, `Image`.
+pub(crate) fn set_pending_catalog(app: &mut App) {
+    let handle = app.world_mut().resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
+        let (asset, _) = model(&mut meshes, "rock.nif", 1, false);
+        world.resource_mut::<Assets<CookedModelAsset>>().add(asset)
+    });
+    let mut warmup = app.world_mut().resource_mut::<CatalogWarmup>();
+    warmup.loader = Some(Arc::new(move |_, _| Some(handle.clone())));
+    let entry = entry("rock.nif", VertexLayout::default(), EntityFlags::default(), 0, 0);
+    assert!(warmup.set_catalog(Catalog { entries: vec![entry], ..Catalog::default() }));
+    warmup.start();
+}
+
 #[derive(Resource, Default)]
 struct Statuses(Vec<RevealStatus>);
 
 fn client(mut reveal: RevealCheck, mut seen: ResMut<Statuses>) {
-    let status = reveal.step(RevealAsk { kind: "loading", place: "census", focus: None, cells: true, gated: false, give_up: false });
+    let status = reveal.step(RevealAsk { kind: "loading", place: "census", focus: None, cells: true, gated: false, give_up: false, precompile: false });
     seen.0.push(status);
 }
 
@@ -227,7 +242,7 @@ fn the_gate_does_not_wait_for_the_catalog() {
 struct Focus(Entity);
 
 fn focus_client(mut reveal: RevealCheck, focus: Res<Focus>, mut seen: ResMut<Statuses>) {
-    let status = reveal.step(RevealAsk { kind: "door", place: "census", focus: Some(focus.0), cells: true, gated: false, give_up: false });
+    let status = reveal.step(RevealAsk { kind: "door", place: "census", focus: Some(focus.0), cells: true, gated: false, give_up: false, precompile: false });
     seen.0.push(status);
 }
 

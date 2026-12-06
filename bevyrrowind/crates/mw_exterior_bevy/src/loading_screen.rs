@@ -13,14 +13,17 @@
 //!   loads the burst waits for, `Scheduler::update`), never moving backwards; unknown
 //!   (an animated sweep) until the first such request appears (the directory still loading, a
 //!   save's load still placing the player).
-//! - **Hint**: empty for now (a later slice adds tips as Fluent keys).
+//! - **Hint**: while the first load compiles the known pipelines behind this screen
+//!   (`sf_world_bevy::RevealGate::precompiling`, pipeline-warmup.md W7), Fluent `loading-shaders`
+//!   with the count left; empty otherwise (a later slice adds tips as Fluent keys).
 
 use bevy::prelude::*;
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::{DespawnOnExit, OnEnter, in_state};
 use sf_ui_screens::{LoadingModel, LoadingScreen, ScreenSystems};
 use sf_world::{Level, RequestKind};
-use sf_world_bevy::{ActiveWorldspace, Streaming};
+use sf_ui_bevy::UiLocalizer;
+use sf_world_bevy::{ActiveWorldspace, RevealGate, Streaming};
 
 /// Image extensions the asset server decodes for a splash.
 const IMAGE_EXTENSIONS: [&str; 4] = ["tga", "dds", "bmp", "png"];
@@ -122,12 +125,33 @@ fn fraction(pending: usize, peak: usize, was: Option<f32>) -> Option<f32> {
     Some(was.map_or(now, |w| w.max(now)))
 }
 
+/// The hint while pipelines precompile: `loading-shaders` with `left` (W7); empty when none are
+/// left or the message is missing.
+fn shaders_hint(localizer: Option<&UiLocalizer>, left: Option<usize>) -> String {
+    match (left, localizer.and_then(|l| l.0.template("loading-shaders", &["count"]))) {
+        (Some(n), Some(t)) if n > 0 => t.replace("{count}", &n.to_string()),
+        _ => String::new(),
+    }
+}
+
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn feed_progress(
     streaming: Option<Res<Streaming>>,
     active: Option<Res<ActiveWorldspace>>,
+    gate: Option<Res<RevealGate>>,
+    localizer: Option<Res<UiLocalizer>>,
     mut screens: Query<(&mut LoadingScreen, &mut LoadingPeak)>,
 ) {
+    // Written only while precompiling (W7), so another hint is never clobbered.
+    let left = gate.as_deref().and_then(RevealGate::precompiling);
+    if left.is_some() {
+        let hint = shaders_hint(localizer.as_deref(), left);
+        for (mut screen, _) in &mut screens {
+            if screen.model.hint != hint {
+                screen.model.hint.clone_from(&hint);
+            }
+        }
+    }
     let Some(streaming) = streaming else { return };
     let active = active.as_deref().and_then(|a| a.0.as_ref());
     let pending = streaming
@@ -185,6 +209,25 @@ mod tests {
     fn splash_pick_none_without_splash_images() {
         assert_eq!(pick_splash([], 7), None);
         assert_eq!(pick_splash(["textures/menu_morrowind.dds", "splash/notes.txt"], 7), None);
+    }
+
+    /// The hint: the Fluent template with the count while pipelines precompile, else empty.
+    #[test]
+    fn shaders_hint_counts_what_is_left() {
+        let en: sf_ui::LanguageIdentifier = "en".parse().expect("a locale");
+        let source = sf_ui::L10nSource {
+            mod_id: "bevyrrowind".into(),
+            locale: en.clone(),
+            path: "l10n/en/bevyrrowind.ftl".into(),
+            text: include_str!("../../mw_controls_bevy/l10n/en/bevyrrowind.ftl").into(),
+        };
+        let (localizer, issues) = sf_ui::Localizer::build(&[en], &[source], false);
+        assert!(issues.is_empty(), "{issues:?}");
+        let localizer = UiLocalizer(localizer);
+        assert_eq!(shaders_hint(Some(&localizer), Some(42)), "Preparing shaders: 42 left");
+        assert_eq!(shaders_hint(Some(&localizer), Some(0)), "");
+        assert_eq!(shaders_hint(Some(&localizer), None), "");
+        assert_eq!(shaders_hint(None, Some(3)), "");
     }
 
     #[test]

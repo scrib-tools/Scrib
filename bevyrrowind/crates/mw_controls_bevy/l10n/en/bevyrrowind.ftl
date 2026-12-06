@@ -270,3 +270,7 @@ main-menu-quit = Quit
 ## the entry back to the front end and its question.
 pause-main-menu = Main menu
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
+
+## Loading screen (mw_exterior_bevy loading_screen.rs): the hint while the first load compiles the
+## known shaders (pipeline-warmup.md W7; a first launch or a new graphics driver).
+loading-shaders = Preparing shaders: { $count } left

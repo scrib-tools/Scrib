@@ -133,6 +133,14 @@ impl Plugin for WorldStreamingPlugin {
         if !app.is_plugin_added::<PrecachePlugin>() {
             app.add_plugins(PrecachePlugin);
         }
+        // The first load's precompile (pipeline-warmup.md W7): switch and cap.
+        {
+            use sf_tunables_bevy::TunablesAppExt;
+            let _on = app.add_tunable(&sf_world::warmup::PRECOMPILE).bind_resource(|g: &mut RevealGate, v| g.precompile = v);
+            let _cap = app
+                .add_tunable(&sf_world::warmup::PRECOMPILE_MAX_S)
+                .bind_resource(|g: &mut RevealGate, v| g.precompile_max_secs = v);
+        }
         app.init_resource::<WorldspaceRegistry>()
             .init_resource::<WorldspaceParking>()
             .init_resource::<FarProxies>()
@@ -277,9 +285,12 @@ mod warmup_tests;
 // Pipeline warm-up W3: the precache's shared key functions (draw path = precache) and status accounting.
 #[cfg(test)]
 mod precache_tests;
+// BG-230: cold driver compile time of the PBR main pass per shader feature (measurement, needs a GPU).
+#[cfg(test)]
+mod pipeline_cost_tests;
 // Pipeline warm-up W4b1: the catalog warm-up requests its specimens; the gate waits on them.
 #[cfg(test)]
-mod catalog_warm_tests;
+pub(crate) mod catalog_warm_tests;
 // Live view distance (tunables T5c): a screen change re-ranges resident LOD chains as a fresh spawn would.
 #[cfg(test)]
 mod lod_live_tests;

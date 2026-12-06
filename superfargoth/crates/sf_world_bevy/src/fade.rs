@@ -58,7 +58,8 @@ pub struct StartTravel {
     pub rotation: Quat,
     /// At the cut (full black), reload every resident cell
     /// ([`Streaming::reload_resident`]): a save load, whose overlay replaced
-    /// the live one. The hold waits for the reload. False for doors.
+    /// the live one. The hold waits for the reload and, as the session's first world reveal, for the
+    /// pipeline catalog too (W7, `RevealAsk::precompile`). False for doors.
     pub reload: bool,
 }
 
@@ -103,8 +104,10 @@ pub enum FadePhase {
     Cut,
     /// At full black, waiting for the arrival (`frames`: since the move;
     /// `ready`: frames and seconds since the cells and textures were ready; `cells_at`: seconds
-    /// waited when the cells were first ready, for the `reveal:` line).
-    Hold { waited: f32, frames: u32, traveler: Entity, to: Location, ready: Option<(u32, f32)>, cells_at: Option<f32> },
+    /// waited when the cells were first ready, for the `reveal:` line; `precompile`: the hold also
+    /// waits for the pipeline catalog (W7: a save load, [`StartTravel::reload`], is the first
+    /// world reveal of a session; a door never precompiles).
+    Hold { waited: f32, frames: u32, traveler: Entity, to: Location, ready: Option<(u32, f32)>, cells_at: Option<f32>, precompile: bool },
     In { t: f32 },
 }
 
@@ -274,9 +277,9 @@ impl Cut<'_, '_> {
         if travel.reload {
             self.streaming.reload_resident();
         }
-        let (traveler, to) = (travel.traveler, travel.to.clone());
+        let (traveler, to, precompile) = (travel.traveler, travel.to.clone(), travel.reload);
         self.arrived.write(TravelArrived { traveler: travel.traveler, to: travel.to, rotation: travel.rotation });
-        FadePhase::Hold { waited: 0.0, frames: 0, traveler, to, ready: None, cells_at: None }
+        FadePhase::Hold { waited: 0.0, frames: 0, traveler, to, ready: None, cells_at: None, precompile }
     }
 }
 
@@ -330,7 +333,7 @@ pub(crate) fn run_fade(
             None => FadePhase::Cut,
         },
         FadePhase::Out { t, travel } => FadePhase::Out { t: t + dt, travel },
-        FadePhase::Hold { waited, frames, traveler, to, ready: prior, cells_at } => {
+        FadePhase::Hold { waited, frames, traveler, to, ready: prior, cells_at, precompile } => {
             let ws = &to.worldspace;
             let settled = frames >= MIN_HOLD_FRAMES;
             let cells = cut.streaming.has_directory(ws) && cut.streaming.scheduler().arrival_ready(ws, to.pos, fade.ready_margin_m);
@@ -346,13 +349,16 @@ pub(crate) fn run_fade(
             // pipelines (shadow views included) around the traveler, then the gates (shadow
             // captures, ...) up to their cap. Once ready the arrival stays ready (no unloading
             // at black): the gate remembers cells and textures.
+            // While the catalog is what a save load's hold waits for, its own cap comes on top of the hold's.
+            let extra = reveal.gate().filter(|g| g.precompiling().is_some_and(|n| n > 0)).map_or(0.0, |g| g.precompile_max_secs);
             let status = reveal.step(RevealAsk {
                 kind: "door",
                 place: ws.as_str(),
                 focus: Some(traveler),
                 cells: settled && cells,
                 gated,
-                give_up: waited >= fade.max_hold_secs,
+                give_up: waited >= fade.max_hold_secs + extra,
+                precompile,
             });
             let ready = prior.or(status.cpu_ready.then_some((0, 0.0)));
             if status.open {
@@ -361,7 +367,7 @@ pub(crate) fn run_fade(
                 FadePhase::In { t: 0.0 }
             } else {
                 let ready = ready.map(|(n, secs)| (n + 1, secs + dt));
-                FadePhase::Hold { waited, frames: frames + 1, traveler, to, ready, cells_at }
+                FadePhase::Hold { waited, frames: frames + 1, traveler, to, ready, cells_at, precompile }
             }
         }
         FadePhase::In { t } if t + dt >= fade_secs => {

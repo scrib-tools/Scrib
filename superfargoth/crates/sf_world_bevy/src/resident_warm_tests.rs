@@ -39,7 +39,7 @@ struct Focus(Entity);
 struct Opened(Vec<bool>);
 
 fn client(mut reveal: RevealCheck, focus: Res<Focus>, mut opened: ResMut<Opened>) {
-    let status = reveal.step(RevealAsk { kind: "door", place: "test", focus: Some(focus.0), cells: true, gated: false, give_up: false });
+    let status = reveal.step(RevealAsk { kind: "door", place: "test", focus: Some(focus.0), cells: true, gated: false, give_up: false, precompile: false });
     opened.0.push(status.open);
 }
 
