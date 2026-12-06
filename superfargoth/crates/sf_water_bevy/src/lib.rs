@@ -38,6 +38,7 @@ mod medium;
 mod medium_tests;
 mod rain;
 pub mod mesh;
+mod passes;
 #[cfg(test)]
 mod mesh_body_tests;
 mod render;
@@ -75,6 +76,7 @@ pub use flow::{
 };
 pub use rain::{WaterRain, WaterRainSettings, RAIN_CLOCK_WRAP_S, WATER_RAIN_RIPPLE_FADE_FAR_M, WATER_RAIN_RIPPLE_FADE_NEAR_M, WATER_RAIN_RIPPLE_STRENGTH};
 pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOXES, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
+pub use passes::{WaterPassSettings, WATER_VELOCITY_DEPTH_TEST};
 pub use caustics::{
     CausticsArray, CausticsDims, CausticsFrame, CausticsGuard, CausticsUniform, WaterCausticsSettings, CAUSTICS, CAUSTICS_EVERY_PLANE, CAUSTICS_TUNABLES, MAX_CAUSTICS_PLANES, WATER_CAUSTICS, WATER_CAUSTICS_MARGIN_M,
     WATER_CAUSTICS_LAND_ONCE, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_EVERY_PLANE, WATER_CAUSTICS_STRENGTH, WaterCausticsSlots,
@@ -115,6 +117,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_FLOW_FOAM_FULL_MPS,
     &WATER_FLOW_FOAM,
     &WATER_JOIN_FADE,
+    &WATER_VELOCITY_DEPTH_TEST,
 ];
 
 /// FFT grid per cascade at High/Ultra (water.md: 256²); Low and Medium use 128².
@@ -576,6 +579,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<WaterFlowSettings>()
             .init_resource::<ClipmapSettings>()
             .init_resource::<WaterGateSettings>()
+            .init_resource::<WaterPassSettings>()
             .init_resource::<gate::WetTilesCache>()
             .init_resource::<render::WaterRender>()
             .add_plugins(MaterialPlugin::<WaterMaterial>::default())

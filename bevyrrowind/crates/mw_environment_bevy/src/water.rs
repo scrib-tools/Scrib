@@ -225,6 +225,14 @@ pub(crate) fn bind_gate(app: &mut App) {
     let _idle = app.add_tunable(&WATER_GATE_IDLE_FFT_S).bind_resource(|g: &mut WaterGateSettings, v| g.idle_fft_s = v);
 }
 
+/// How the water's screen passes run (`sf_water_bevy::WaterPassSettings`; cost switches, same
+/// picture): `water.velocity.depth_test`, live.
+pub(crate) fn bind_passes(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water_bevy::{WaterPassSettings as P, WATER_VELOCITY_DEPTH_TEST};
+    let _velocity = app.add_tunable(&WATER_VELOCITY_DEPTH_TEST).bind_resource(|p: &mut P, v| p.velocity_depth_test = v);
+}
+
 /// The camera medium (underwater U1, `sf_water_bevy::WaterMedium`): `water.underwater` (on by
 /// default; off = always above) and its 1 cm hysteresis, live into `WaterMediumSettings`; the
 /// underwater post's light falloff and sky fill (U3), live too.
@@ -511,6 +519,7 @@ pub fn add(
     crate::worldgen_water::add(app, inputs.guide.zip(resolved), look_of(crate::worldgen_water::LOOK), guide_settings);
     let tier = bind_quality(app);
     bind_gate(app);
+    bind_passes(app);
     bind_medium(app);
     bind_flow(app);
     app.add_plugins(WaterPlugin)
@@ -976,6 +985,20 @@ mod tests {
         assert!(!l.lens.enabled);
         assert_eq!((l.lens.duration_s, l.lens.full_after_s, l.lens.min_wet), (2.0, 0.5, 0.25));
         assert_eq!((l.density, l.refract, l.blur, l.trail_speed), (20, 0.01, 0.002, 0.5));
+    }
+
+    /// The passes' cost switches (`water.velocity.depth_test`): on by default, live both ways.
+    #[test]
+    fn pass_switches_live() {
+        use sf_water_bevy::WaterPassSettings as P;
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<P>();
+        super::bind_passes(&mut app);
+        app.update();
+        assert!(app.world().resource::<P>().velocity_depth_test, "on by default");
+        app.world_mut().write_message(SetTunable::new("water.velocity.depth_test", "off", SetBy::Console));
+        app.update();
+        assert!(!app.world().resource::<P>().velocity_depth_test, "off live: the old shader-only test");
     }
 
     /// U5b2: the caustics switch is registered, on by default, and it and every caustics tunable

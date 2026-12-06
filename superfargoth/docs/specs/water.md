@@ -334,7 +334,14 @@ perspective, clouds and fog run after the water and cover it by its depth.
 4. **Velocity**: the water mesh is drawn again into the motion-vector texture (displacement now vs the
    previous frame's, kept one frame), depth-tested, colour off. Without it DLSS/TAA would smear waves
    with the bed's motion. Foam and sparkle also write the reactive/bias mask once weather.md open
-   question 9's upstream patch exists.
+   question 9's upstream patch exists. As built: until 2026-12-07 the redraw had no depth attachment and
+   only tested in the shader (`water_velocity.wesl`: discard where the scene is > 2 % nearer), so every
+   water fragment ran (908 k on a Balmora street view). Now (`water.velocity.depth_test`, live, default on)
+   the view's depth is bound read-only as the depth attachment (WebGPU allows the bind group to sample it in
+   the same pass), `GreaterEqual`, no write, bias `2^20` constant + 1 slope (`render.rs`
+   `VELOCITY_DEPTH_BIAS`: on a float depth buffer at least 6.25 % of the fragment's depth, a superset of
+   the shader's 2 % to 42 km), so occluded water is rejected before its fragment runs and the shader test
+   still decides: same picture. Off = the old shader-only test.
 5. **Underwater post** (only when the camera is below or split, next section).
 
 Not chosen: our own phase after the sky and fog (the pre-W-ORDER build; it needed its own fog and a

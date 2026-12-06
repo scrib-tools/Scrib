@@ -31,7 +31,7 @@ use bevy_render::render_resource::{
     BlendComponent, BlendFactor, BlendOperation, BlendState, WgpuFeatures,
     BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer, BufferDescriptor, BufferInitDescriptor, BufferUsages, CachedComputePipelineId, CompareFunction, ComputePipeline, DepthBiasState, DepthStencilState, PrimitiveState, PrimitiveTopology, RenderPipeline, StencilState,
     CachedRenderPipelineId, ColorTargetState, ColorWrites, ComputePassDescriptor, ComputePipelineDescriptor, Extent3d, FragmentState, LoadOp,
-    MultisampleState, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDescriptor, RenderPipelineDescriptor, SamplerBindingType,
+    MultisampleState, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDepthStencilAttachment, RenderPassDescriptor, RenderPipelineDescriptor, SamplerBindingType,
     ShaderStages, ShaderType, StorageTextureAccess, StoreOp, TextureFormat, TextureSampleType, TextureViewDescriptor, TextureViewDimension, UniformBuffer,
     FilterMode, Sampler, SamplerDescriptor, TextureDescriptor, TextureDimension, TextureUsages, TextureView,
     VertexState,
@@ -359,7 +359,8 @@ pub(crate) struct WaterPipelineIds {
     mips: Option<CachedComputePipelineId>,
     sspr: Option<[CachedComputePipelineId; 2]>,
     snapshot: HashMap<u32, CachedRenderPipelineId>,
-    velocity: HashMap<u32, CachedRenderPipelineId>,
+    /// The velocity redraw per (MSAA samples, hardware depth test: `water.velocity.depth_test`).
+    velocity: HashMap<(u32, bool), CachedRenderPipelineId>,
     gate_probe: HashMap<u32, CachedRenderPipelineId>,
     gate_args: Option<CachedComputePipelineId>,
     /// The underwater post per (MSAA samples, view target format, with the caustics from below, with
@@ -376,6 +377,7 @@ pub(crate) fn build(app: &mut App) {
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
     render_app
         .init_resource::<WaterRender>()
+        .init_resource::<crate::WaterPassSettings>()
         .init_resource::<WaterGpu>()
         .init_resource::<WaterPipelineIds>()
         .add_systems(ExtractSchedule, extract)
@@ -417,9 +419,11 @@ pub(crate) fn finish(app: &mut App) {
 fn extract(
     mut commands: Commands,
     state: Extract<Res<WaterRender>>,
+    passes: Extract<Res<crate::WaterPassSettings>>,
     cameras: Extract<Query<(RenderEntity, Has<WaterCamera>, Option<&WaterGate>), With<bevy_camera::Camera3d>>>,
 ) {
     commands.insert_resource(state.clone());
+    commands.insert_resource(**passes);
     for (entity, water, gate) in &cameras {
         let mut e = commands.entity(entity);
         if water && state.active {
@@ -485,11 +489,14 @@ impl WaterPipelines {
         }
     }
 
-    fn velocity_descriptor(&self, samples: u32) -> RenderPipelineDescriptor {
+    /// The velocity redraw; `depth_test`: against the view's depth as a read-only attachment
+    /// (reverse Z, no write) with [`VELOCITY_DEPTH_BIAS`], a superset of the shader's own test, so
+    /// hidden water is rejected before its fragment runs and every pixel the shader keeps still draws.
+    fn velocity_descriptor(&self, samples: u32, depth_test: bool) -> RenderPipelineDescriptor {
         let ms = samples > 1;
         let defs = if ms { vec!["MULTISAMPLED".into()] } else { Vec::new() };
         RenderPipelineDescriptor {
-            label: Some(format!("water_velocity_{samples}").into()),
+            label: Some(format!("water_velocity_{samples}{}", if depth_test { "_z" } else { "" }).into()),
             layout: vec![self.velocity[usize::from(ms)].clone()],
             vertex: VertexState {
                 shader: self.velocity_shader.clone(),
@@ -505,11 +512,28 @@ impl WaterPipelines {
                 targets: vec![Some(ColorTargetState { format: TextureFormat::Rg16Float, blend: None, write_mask: ColorWrites::ALL })],
                 ..FragmentState::default()
             }),
+            depth_stencil: depth_test.then(|| DepthStencilState {
+                format: CORE_3D_DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(CompareFunction::GreaterEqual),
+                stencil: StencilState::default(),
+                bias: DepthBiasState { constant: VELOCITY_DEPTH_BIAS, slope_scale: 1.0, clamp: 0.0 },
+            }),
             multisample: MultisampleState { count: samples, ..MultisampleState::default() },
             ..RenderPipelineDescriptor::default()
         }
     }
 }
+
+/// The velocity redraw's constant depth bias toward the camera (reverse Z: + is nearer), so the
+/// hardware test passes every fragment the shader's own test keeps (`water_velocity.wesl`: the
+/// scene at most 2 % nearer than the redraw, `scene <= z·1.02 + 1e-7`; the two draws differ by the
+/// jitter). On a float depth buffer the bias is `constant · 2^(e − 23)`, `e` the exponent of the
+/// primitive's largest depth (D3D "Depth Bias", Vulkan "Depth Bias": r = 2^(e − n), n = 23), so
+/// 2^20 adds at least z/16 = 6.25 % of the fragment's own depth: a superset of the 2 % up to
+/// z = 2.4e-6 (42 km at the game's 0.1 m near plane; the clipmap's skirt ends at 32 km). The slope
+/// term (1 × the depth slope) covers the jitter's half texel on a grazing surface.
+pub(crate) const VELOCITY_DEPTH_BIAS: i32 = 1 << 20; // tunables: const (maths: derived from the shader's 2 % tolerance)
 
 fn queue_pipelines(views: Query<&Msaa, With<WaterView>>, pipelines: Option<Res<WaterPipelines>>, cache: Res<PipelineCache>, mut ids: ResMut<WaterPipelineIds>) {
     let Some(p) = pipelines else { return };
@@ -528,7 +552,9 @@ fn queue_pipelines(views: Query<&Msaa, With<WaterView>>, pipelines: Option<Res<W
     let warm = std::iter::once(1);
     for s in views.iter().map(Msaa::samples).chain(warm) {
         ids.snapshot.entry(s).or_insert_with(|| cache.queue_render_pipeline(p.snapshot_descriptor(s)));
-        ids.velocity.entry(s).or_insert_with(|| cache.queue_render_pipeline(p.velocity_descriptor(s)));
+        for z in [false, true] {
+            ids.velocity.entry((s, z)).or_insert_with(|| cache.queue_render_pipeline(p.velocity_descriptor(s, z)));
+        }
         ids.gate_probe.entry(s).or_insert_with(|| cache.queue_render_pipeline(p.gate_probe_descriptor(s)));
     }
     if ids.gate_args.is_none() {
@@ -911,19 +937,32 @@ fn gate_probe(ctx: &mut RenderContext, g: &GateBindings, depth: &ViewDepthStenci
     pass.dispatch_workgroups(1, 1, 1);
 }
 
+#[allow(clippy::type_complexity)]
 fn velocity_pass(
-    view: ViewQuery<(&WaterViewBindings, &ExtractedCamera, Option<&MainPassResolutionOverride>, Option<&ViewPrepassTextures>)>,
+    view: ViewQuery<(&WaterViewBindings, &ExtractedCamera, Option<&MainPassResolutionOverride>, Option<&ViewPrepassTextures>, &ViewDepthStencilTexture)>,
     state: Res<WaterRender>,
+    passes: Res<crate::WaterPassSettings>,
     ids: Res<WaterPipelineIds>,
     cache: Res<PipelineCache>,
     mut ctx: RenderContext,
 ) {
-    let (bindings, camera, resolution, prepass) = view.into_inner();
+    let (bindings, camera, resolution, prepass, depth) = view.into_inner();
     if !state.clipmap {
         return;
     }
     let Some(motion) = prepass.and_then(|p| p.motion_vectors.as_ref()) else { return };
-    let Some(pipeline) = ids.velocity.get(&bindings.samples).and_then(|id| cache.get_render_pipeline(*id)) else { return };
+    let pipeline = |z: bool| ids.velocity.get(&(bindings.samples, z)).and_then(|id| cache.get_render_pipeline(*id));
+    // The hardware depth test (`water.velocity.depth_test`): the view's depth read-only, which the
+    // bind group also samples (WebGPU allows a read-only depth attachment to be bound as a texture
+    // in the same pass); the plain pipeline while the tested one compiles or with the switch off.
+    let tested = passes.velocity_depth_test.then(|| pipeline(true).zip(depth.attachment.depth_stencil_views().depth_only_view())).flatten();
+    let (pipeline, depth_stencil_attachment) = match tested {
+        Some((p, view)) => (p, Some(RenderPassDepthStencilAttachment { view, depth_ops: None, stencil_ops: None })),
+        None => match pipeline(false) {
+            Some(p) => (p, None),
+            None => return,
+        },
+    };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let (quads, rings) = (state.params.clip.y as u32, state.params.clip.z as u32);
     let diagnostics = ctx.diagnostic_recorder();
@@ -931,7 +970,7 @@ fn velocity_pass(
     let mut pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
         label: Some("water_velocity"),
         color_attachments: &[Some(motion.get_attachment())],
-        depth_stencil_attachment: None,
+        depth_stencil_attachment,
         timestamp_writes: None,
         occlusion_query_set: None,
         multiview_mask: None,

@@ -1252,3 +1252,35 @@ fn every_shader_is_registered() {
         assert!(registered, "{name} is not registered with embedded_asset! or load_shader_library!");
     }
 }
+
+/// `water.velocity.depth_test`: the velocity redraw tests the view's depth in hardware, read-only
+/// (no depth ops: the bind group samples the same texture), reverse Z with the bias toward the
+/// camera, both arms queued at startup; the bias keeps every fragment the shader's own 2 % test
+/// keeps (float depth bias = constant · 2^(e − 23), e the exponent of the primitive's largest depth,
+/// taken here at the fragment's own depth: the smallest it can be).
+#[test]
+fn velocity_depth_test_is_a_superset_of_the_shader_test() {
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let shader = read("src/shaders/water_velocity.wesl");
+    assert!(shader.contains("if scene > in.position.z * 1.02 + 1e-7 {"), "the shader's own test, which the bias is derived from");
+    let rust = read("src/render.rs");
+    for line in [
+        "depth_compare: Some(CompareFunction::GreaterEqual),",
+        "bias: DepthBiasState { constant: VELOCITY_DEPTH_BIAS, slope_scale: 1.0, clamp: 0.0 },",
+        "Some(RenderPassDepthStencilAttachment { view, depth_ops: None, stencil_ops: None })",
+        "ids.velocity.entry((s, z)).or_insert_with(|| cache.queue_render_pipeline(p.velocity_descriptor(s, z)));",
+    ] {
+        assert!(rust.contains(line), "render.rs: {line}");
+    }
+    let bias_at = |z: f32| {
+        let e = z.log2().floor();
+        f64::from(crate::render::VELOCITY_DEPTH_BIAS) * 2f64.powf(f64::from(e) - 23.0)
+    };
+    // From the near plane (z = 1) out to 42 km at a 0.1 m near plane (z = 2.4e-6).
+    let mut z = 1.0_f32;
+    while z > 2.4e-6 {
+        let keep = 0.02 * f64::from(z) + 1e-7;
+        assert!(bias_at(z) >= keep, "z {z}: bias {} under the shader's tolerance {keep}", bias_at(z));
+        z *= 0.93;
+    }
+}
