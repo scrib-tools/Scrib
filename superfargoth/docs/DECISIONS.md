@@ -2218,3 +2218,9 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-03 (owner, grip lab): the player carries objects floating in front of the character (physics hold), in
   first and third person, and throws them; no in-hand carry for the player. NPCs hold objects in their hands (grips,
   use clips). IN35's 3P attach stays for NPC-style uses only; player carry clips are not needed.
+- 2026-12-06 (owner): shaders are prepared before play, never at a door: the known pipeline set compiles during the
+  first loading screen (with progress), and after a driver or game update ("I agree with the plan of prebaking shaders").
+  Spec: pipeline-warmup.md 5.7 / W5. An own `wgpu::PipelineCache` file is not the fix (sourced: no gain once the driver cache hits).
+- 2026-12-06 (owner): the 8.3 ms frame target is provisional ("I just threw a number"): it is to be reset from a reference
+  on the owner's laptop (a shipped game's built-in benchmark at 1440p DLSS Quality) plus published RTX 4060 Laptop numbers
+  (53 fps KCD2 at 1440p DLSS Quality Ultra, 44-52 fps native in Ghost of Tsushima, Horizon FW, Cyberpunk; notebookcheck).
