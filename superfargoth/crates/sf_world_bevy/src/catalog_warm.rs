@@ -28,7 +28,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bevy_asset::{Asset, AssetServer, Assets, Handle, LoadState, RecursiveDependencyLoadState, UntypedHandle};
+use bevy_asset::{Asset, AssetServer, Assets, Handle, LoadState, RecursiveDependencyLoadState, UntypedAssetId, UntypedHandle};
 use bevy_camera::visibility::VisibilityRange;
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
@@ -373,29 +373,70 @@ fn poll_models(world: &mut World, catalog: &Catalog, run: &mut Run, skinned: Opt
     });
 }
 
-/// Where a material's textures stand: `Some(true)` loaded, `Some(false)` one failed, `None` loading.
+/// Whether an asset can still arrive (BG-223: a hold must not wait for one that never will).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Arrival {
+    /// In its `Assets` collection, or loaded (a render-world-only asset keeps its main-world
+    /// entry; a removed one keeps its render asset until its last handle drops).
+    Ready,
+    /// Its load is under way (or it is a labelled asset whose file is still loading).
+    Loading,
+    /// It failed, or nothing will ever produce it: not in its collection and the server has no
+    /// load for it (a reserved handle never filled, a removed asset; UUID handles excepted) or
+    /// knows the path but loads nothing (`NotLoaded`, e.g. a label its loader never added).
+    Never,
+}
+
+/// Where asset `id` stands (`present`: it is in its `Assets` collection).
+pub(crate) fn arrival(server: &AssetServer, id: impl Into<UntypedAssetId>, present: bool) -> Arrival {
+    if present {
+        return Arrival::Ready;
+    }
+    let id = id.into();
+    match server.get_load_state(id) {
+        Some(LoadState::Loaded) => Arrival::Ready,
+        Some(LoadState::Loading) => Arrival::Loading,
+        Some(LoadState::NotLoaded) => {
+            // A labelled asset is `NotLoaded` until its file's load adds it.
+            let file_loading = server.get_path(id).filter(|path| path.label().is_some()).is_some_and(|path| {
+                server.get_path_ids(path.without_label()).into_iter().any(|file| matches!(server.get_load_state(file), Some(LoadState::Loading)))
+            });
+            if file_loading { Arrival::Loading } else { Arrival::Never }
+        }
+        // A constant (UUID) handle an app inserts itself (e.g. matclass's flat normal map): the
+        // server never knows it, so trust the app, as before BG-223.
+        None if matches!(id, UntypedAssetId::Uuid { .. }) => Arrival::Ready,
+        Some(LoadState::Failed(_)) | None => Arrival::Never,
+    }
+}
+
+/// A `StandardMaterial`'s textures: `None` while one still loads, `Some(false)` if one never
+/// arrives (failed, or nothing loads it: [`Arrival::Never`]; the material would never prepare),
+/// `Some(true)` when all are in.
 pub(crate) fn textures(material: &StandardMaterial, images: &Assets<Image>, server: &AssetServer) -> Option<bool> {
-    let all = [
+    let mut loading = false;
+    for handle in texture_handles(material) {
+        match arrival(server, handle.id(), images.contains(handle.id())) {
+            Arrival::Ready => {}
+            Arrival::Loading => loading = true,
+            Arrival::Never => return Some(false),
+        }
+    }
+    (!loading).then_some(true)
+}
+
+/// The image handles a `StandardMaterial` binds (this workspace's Bevy features).
+pub(crate) fn texture_handles(material: &StandardMaterial) -> impl Iterator<Item = &Handle<Image>> {
+    [
         &material.base_color_texture,
         &material.normal_map_texture,
         &material.emissive_texture,
         &material.metallic_roughness_texture,
         &material.occlusion_texture,
         &material.depth_map,
-    ];
-    let mut loaded = true;
-    for handle in all.into_iter().flatten() {
-        if images.contains(handle.id()) {
-            continue;
-        }
-        // Not the server's (inserted, e.g. matclass's flat normal map, render-world only): ready.
-        match server.get_load_state(handle.id()) {
-            None | Some(LoadState::Loaded) => {}
-            Some(LoadState::Failed(_)) => return Some(false),
-            Some(_) => loaded = false,
-        }
-    }
-    loaded.then_some(true)
+    ]
+    .into_iter()
+    .flatten()
 }
 
 /// Specimens whose textures are in, for the precache (a failed texture fails the specimen: its

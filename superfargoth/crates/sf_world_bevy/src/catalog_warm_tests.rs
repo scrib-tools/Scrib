@@ -291,7 +291,8 @@ fn the_shown_set_is_requested_and_holds_the_reveal() {
     );
 
     // Compiling still holds; ready clears.
-    precache.report(vec![PrecacheStatus { compiling: 1, ready: 1, ..PrecacheStatus::default() }]);
+    let compiling = crate::PendingSpecimen { tag: 0, specimen: got[0], progress: crate::Progress::Compiling };
+    precache.report_with(vec![PrecacheStatus { compiling: 1, ready: 1, ..PrecacheStatus::default() }], vec![compiling]);
     app.update();
     assert!(app.world().resource::<Statuses>().0.iter().all(|s| !s.open));
     precache.report(vec![PrecacheStatus { ready: 2, ..PrecacheStatus::default() }]);

@@ -120,20 +120,46 @@ pub fn tag_status(
     tags: usize,
     waiting: &[PrecacheWaiting],
     resolved: &[PrecacheResolved],
-    mut pipeline: impl FnMut(bevy_render::render_resource::CachedRenderPipelineId) -> Progress,
+    pipeline: impl FnMut(bevy_render::render_resource::CachedRenderPipelineId) -> Progress,
 ) -> Vec<PrecacheStatus> {
+    tag_report(tags, waiting, resolved, |_| false, pipeline).0
+}
+
+/// A specimen not settled yet (pending assets, queued or compiling) and its tag, as the render
+/// world last reported it (BG-223: the shown set counts only the ones something still draws).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingSpecimen {
+    pub tag: u32,
+    pub specimen: Specimen,
+    pub progress: Progress,
+}
+
+/// [`tag_status`] plus every unsettled specimen of the tags `listed` accepts (in queue order:
+/// waiting, then resolved).
+#[must_use]
+pub fn tag_report(
+    tags: usize,
+    waiting: &[PrecacheWaiting],
+    resolved: &[PrecacheResolved],
+    listed: impl Fn(u32) -> bool,
+    mut pipeline: impl FnMut(bevy_render::render_resource::CachedRenderPipelineId) -> Progress,
+) -> (Vec<PrecacheStatus>, Vec<PendingSpecimen>) {
     let mut status = vec![PrecacheStatus::default(); tags];
-    for w in waiting {
-        if let Some(s) = status.get_mut(w.tag as usize) {
-            s.add(if w.assets_ready { Progress::Queued } else { Progress::PendingAssets });
+    let mut pending = Vec::new();
+    let mut add = |tag: u32, specimen: Specimen, progress: Progress| {
+        let Some(s) = status.get_mut(tag as usize) else { return };
+        s.add(progress);
+        if progress < Progress::Ready && listed(tag) {
+            pending.push(PendingSpecimen { tag, specimen, progress });
         }
+    };
+    for w in waiting {
+        add(w.tag, w.specimen, if w.assets_ready { Progress::Queued } else { Progress::PendingAssets });
     }
     for r in resolved {
-        if let Some(s) = status.get_mut(r.tag as usize) {
-            s.add(specimen_progress(r.pipelines.iter().map(|&id| pipeline(id)), r.errors));
-        }
+        add(r.tag, r.specimen, specimen_progress(r.pipelines.iter().map(|&id| pipeline(id)), r.errors));
     }
-    status
+    (status, pending)
 }
 
 /// The entity-level key bits of an entity with these components (what the draw path would read).
@@ -180,6 +206,8 @@ struct Shared {
     background: Vec<u32>,
     /// Background tags admit nothing new (W4b3: a reveal drains them).
     background_paused: bool,
+    /// The unsettled specimens of every foreground tag, as last reported (BG-223).
+    pending: Vec<PendingSpecimen>,
 }
 
 /// The precache, main world (added by [`PrecachePlugin`]). Cheap to clone (shared with the render
@@ -221,6 +249,25 @@ impl Precache {
         status
     }
 
+    /// `tag`'s specimens sent to the render world and not reported on yet, or not sent yet (they
+    /// count as queued in [`Self::status`]).
+    #[must_use]
+    pub fn unreported(&self, tag: &str) -> u32 {
+        let shared = self.lock();
+        let Some(id) = shared.tags.iter().position(|t| t == tag) else { return 0 };
+        let unsent = shared.inbox.iter().filter(|(t, _)| *t as usize == id).count();
+        u32::try_from(unsent).unwrap_or(u32::MAX) + shared.in_flight.get(id).copied().unwrap_or(0)
+    }
+
+    /// `tag`'s unsettled specimens (pending assets, queued or compiling) as the render world last
+    /// reported them, in queue order; background tags are not listed (counts only).
+    #[must_use]
+    pub fn pending_specimens(&self, tag: &str) -> Vec<(Specimen, Progress)> {
+        let shared = self.lock();
+        let Some(id) = shared.tags.iter().position(|t| t == tag) else { return Vec::new() };
+        shared.pending.iter().filter(|p| p.tag as usize == id).map(|p| (p.specimen, p.progress)).collect()
+    }
+
     /// Forgets `tag`'s specimens (their pipelines stay compiled).
     pub fn release(&self, tag: &str) {
         let mut shared = self.lock();
@@ -234,6 +281,7 @@ impl Precache {
             }
             let id = u32::try_from(id).unwrap_or(u32::MAX);
             shared.inbox.retain(|(t, _)| *t != id);
+            shared.pending.retain(|p| p.tag != id);
             shared.releases.push(id);
         }
     }
@@ -301,10 +349,18 @@ impl Precache {
         (inbox, releases)
     }
 
-    /// The render world's per-tag status, covering everything [`Self::take`] handed it.
+    /// The render world's per-tag status, covering everything [`Self::take`] handed it (no
+    /// specimen list: [`Self::report_with`]).
+    #[cfg(test)]
     pub(crate) fn report(&self, status: Vec<PrecacheStatus>) {
+        self.report_with(status, Vec::new());
+    }
+
+    /// [`Self::report`] with the foreground tags' unsettled specimens ([`tag_report`]).
+    pub(crate) fn report_with(&self, status: Vec<PrecacheStatus>, pending: Vec<PendingSpecimen>) {
         let mut shared = self.lock();
         shared.status = status;
+        shared.pending = pending;
         shared.in_flight.iter_mut().for_each(|n| *n = 0);
     }
 }
@@ -349,12 +405,17 @@ impl Plugin for PrecachePlugin {
 
 /// Moves new requests and releases into the render-world queue, and the limit.
 fn take_requests(link: Res<PrecacheLink>, mut precache: ResMut<PipelinePrecache>) {
-    let limit = link.0.limit();
+    sync_requests(&link.0, &mut precache);
+}
+
+/// [`take_requests`] without the system (tests play the render world with it).
+pub(crate) fn sync_requests(link: &Precache, precache: &mut PipelinePrecache) {
+    let limit = link.limit();
     if precache.limit() != limit.map(PrecacheLimit::normalized) {
         precache.set_limits(limit);
     }
     let (background, paused) = {
-        let shared = link.0.lock();
+        let shared = link.lock();
         (shared.background.clone(), shared.background_paused)
     };
     for tag in background {
@@ -365,7 +426,7 @@ fn take_requests(link: Res<PrecacheLink>, mut precache: ResMut<PipelinePrecache>
     if precache.is_background_paused() != paused {
         precache.pause_background(paused);
     }
-    let (inbox, releases) = link.0.take();
+    let (inbox, releases) = link.take();
     if inbox.is_empty() && releases.is_empty() {
         return;
     }
@@ -375,6 +436,19 @@ fn take_requests(link: Res<PrecacheLink>, mut precache: ResMut<PipelinePrecache>
     for (tag, specimen) in inbox {
         precache.request(tag, specimen);
     }
+}
+
+/// Per-tag status and the foreground tags' unsettled specimens back to the main world
+/// ([`report_status`] without the system; tests play the render world with it).
+pub(crate) fn report_tags(
+    link: &Precache,
+    precache: &PipelinePrecache,
+    pipeline: impl FnMut(bevy_render::render_resource::CachedRenderPipelineId) -> Progress,
+) {
+    let tags = link.lock().tags.len();
+    let (per_tag, pending) =
+        tag_report(tags, precache.waiting(), precache.resolved(), |tag| !precache.is_background(tag), pipeline);
+    link.report_with(per_tag, pending);
 }
 
 /// Per-tag status back to the main world, and the counters.
@@ -389,11 +463,7 @@ fn report_status(
     if stats.requested == 0 {
         return;
     }
-    let tags = link.0.lock().tags.len();
-    let per_tag = tag_status(tags, precache.waiting(), precache.resolved(), |id| {
-        pipeline_progress(cache.get_render_pipeline_state(id))
-    });
-    link.0.report(per_tag);
+    report_tags(&link.0, &precache, |id| pipeline_progress(cache.get_render_pipeline_state(id)));
     if let Some(c) = counters {
         let count = sf_diag_bevy::sf_diag::unit::COUNT;
         #[allow(clippy::cast_precision_loss)]

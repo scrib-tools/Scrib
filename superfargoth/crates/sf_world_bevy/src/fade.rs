@@ -215,10 +215,11 @@ impl NearTextures<'_, '_> {
         let Ok(at) = self.places.get(traveler) else { return true };
         let at = at.translation();
         let r2 = radius * radius;
+        // Loaded, or never will be (BG-223: failed, or nothing loads it).
         let loaded = |h: &Option<Handle<Image>>| {
             h.as_ref().is_none_or(|h| {
                 images.contains(h.id())
-                    || self.server.as_ref().is_some_and(|s| s.load_state(h.id()).is_failed())
+                    || self.server.as_ref().is_some_and(|s| crate::catalog_warm::arrival(s, h.id(), false) != crate::catalog_warm::Arrival::Loading)
             })
         };
         self.meshes.iter().filter(|(t, _)| t.translation().distance_squared(at) <= r2).all(|(_, m)| {

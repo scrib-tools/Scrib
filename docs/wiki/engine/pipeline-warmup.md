@@ -14,6 +14,12 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
   named readiness sources in `RevealHolds` (`reveal.rs:124`, e.g. GI: `sf_gi_bevy::GiReadiness`,
   `superfargoth/crates/sf_gi_bevy/src/lib.rs:68`, bridged by `bevyrrowind/crates/mw_exterior_bevy/src/gi_volume.rs:37`).
   Cap 10 s after the cells (`reveal.rs:30`), with a `warn!` naming what was pending.
+- **Shown set** `sf_world_bevy::ResidentWarmup` (`superfargoth/crates/sf_world_bevy/src/resident_warm.rs`): while a hold
+  runs, every shown mesh within the radius is requested under tag `resident`; the hold counts a specimen only while the
+  last scan found an entity drawing it whose mesh, material and textures can still arrive (`catalog_warm::arrival`:
+  failed, `NotLoaded` with nothing loading it, or absent with no load state = never), so a despawned entity, a swapped
+  material or a failed asset no longer holds to the cap (BG-223). The render world reports each foreground tag's
+  unsettled specimens (`Precache::pending_specimens`, `precache.rs` `tag_report`).
 - **Compile pool** `superfargoth/crates/sf_world_bevy/src/compile_pool.rs:31`: all cores but 2 while the gate holds
   (`boost_while_holding`, `compile_pool.rs:93`; vendored `bevy_render` W2b hunk,
   `superfargoth/vendor/bevy_render/src/render_resource/pipeline_cache.rs:1187`). Shader composition runs outside
@@ -46,6 +52,9 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
 `--env BEVYRROWIND_COMPILE_THREADS=<n>` (0 = stock threads). Counters `pipelines/{compile,front,driver,wait,lock}_ms`,
 `pipelines/after_reveal`, `draws/skipped_late`, `precache/{requested,hit,missed,pending_assets,throttled,outstanding,draw_waiting,limit}`.
 Log lines: `reveal: <kind> held ...`, `reveal: <kind> +10.0 s: after_reveal ...`, `warmup: catalog N specimens ...`,
+`warmup: reveal <kind> "<place>": resident N specimens (P pending [textures, not reported, assets, queued, compiling (not
+drawn, never arrive); waiting: <term> mesh <path|id> material <path|id> ...]), ...` (the bracket only when P > 0; the cap
+warning carries the same bracket),
 `pipelines: compiled ...` (`superfargoth/crates/sf_diag_bevy/src/pipeline_watch.rs`), `precache missed: ...` (a
 `waiting 0` line is a true miss).
 

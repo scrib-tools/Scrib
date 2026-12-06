@@ -403,6 +403,7 @@ pub struct RevealCheck<'w, 's> {
     resident: Option<Res<'w, ResidentWarmup>>,
     precache: Option<Res<'w, Precache>>,
     holds: Option<Res<'w, RevealHolds>>,
+    server: Option<Res<'w, bevy_asset::AssetServer>>,
 }
 
 impl RevealCheck<'_, '_> {
@@ -448,8 +449,13 @@ impl RevealCheck<'_, '_> {
                     precache.pause_background(false);
                 }
                 let shown = self.resident.as_ref().map_or(0, |r| r.requested());
+                // BG-223: what the shown set still waits for, by term, with the first few named.
+                let shown_pending = match &self.resident {
+                    Some(r) if resident > 0 => format!(" [{}]", r.describe(precache, self.server.as_deref())),
+                    _ => String::new(),
+                };
                 log::info!(
-                    "warmup: reveal {} \"{}\": resident {shown} specimens ({resident} pending), catalog {catalog} pending (background)",
+                    "warmup: reveal {} \"{}\": resident {shown} specimens ({resident} pending{shown_pending}), catalog {catalog} pending (background)",
                     reveal.kind,
                     reveal.place
                 );
@@ -467,7 +473,7 @@ impl RevealCheck<'_, '_> {
                     let pending_holds: Vec<&str> = self.holds.as_ref().map(|h| h.pending().collect()).unwrap_or_default();
                     let holds =
                         if pending_holds.is_empty() { String::new() } else { format!("; holds: {}", pending_holds.join(", ")) };
-                    log::warn!("sf_world_bevy: reveal gate: {} \"{}\" {warning}{holds}{near}; revealing", reveal.kind, reveal.place);
+                    log::warn!("sf_world_bevy: reveal gate: {} \"{}\" {warning}{holds}{shown_pending}{near}; revealing", reveal.kind, reveal.place);
                 }
                 if let Some(reveals) = self.reveals.as_mut() {
                     reveals.write(reveal);
